@@ -44,6 +44,14 @@ mod tests {
     use std::path::PathBuf;
 
     #[test]
+    fn the_end_of_a_file_follows_the_repeat_menu() {
+        use super::playlist::{Repeat::*, after_end};
+        assert_eq!([Off, File, List].map(|r| after_end(r, Some(0), 3)), [Some(1), Some(0), Some(1)]);
+        assert_eq!([Off, File, List].map(|r| after_end(r, Some(2), 3)), [None, Some(0), Some(1)]);
+        assert_eq!(after_end(Off, None, 0), None);
+    }
+
+    #[test]
     fn only_an_audible_volume_is_kept() {
         assert_eq!(kept_volume("35\r\n"), Some(0.35));
         assert_eq!(kept_volume("100"), Some(1.0));
@@ -52,12 +60,20 @@ mod tests {
 
     #[test]
     fn a_folder_plays_in_the_order_explorer_shows() {
+        use super::state::{CURRENT, Track, set_current, set_list};
+
         let d = std::env::temp_dir().join(format!("wr-player-order-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         for n in ["Episode 10.mkv", "Episode 2.mkv", "episode 1.mkv", "cover.jpg"] { std::fs::write(d.join(n), "").unwrap(); }
-        let names: Vec<_> = folder_of(&d.join("Episode 2.mkv")).iter().map(|f| f.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        let file = d.join("Episode 2.mkv");
+        let files = folder_of(&file);
+        let names: Vec<_> = files.iter().map(|f| f.file_name().unwrap().to_string_lossy().into_owned()).collect();
         let _ = std::fs::remove_dir_all(&d);
         assert_eq!(names, ["episode 1.mkv", "Episode 2.mkv", "Episode 10.mkv"]);
+        set_current(&Track::file(file).unwrap());
+        assert_eq!(CURRENT.get(), None);
+        set_list(files);
+        assert_eq!(CURRENT.get(), Some(1));
     }
 
     #[test]
@@ -70,17 +86,57 @@ mod tests {
 
     #[test]
     fn current_row_tracks_file_and_list_changes() {
-        use super::state::{CURRENT, set_current, set_list};
+        use super::state::{CURRENT, Track, set_current, set_list};
 
-        set_list(vec!["a".into(), "b".into(), "b".into()]);
-        set_current("b".into());
+        let list = |names: &[&str]| names.iter().map(|name| std::path::absolute(name).unwrap()).collect();
+        set_list(list(&["a", "b", "b"]));
+        set_current(&Track::file("b".into()).unwrap());
         assert_eq!(CURRENT.get(), Some(1));
-        set_list(vec!["a".into()]);
+        let pending = Track::row(2).unwrap();
+        set_list(list(&["a"]));
         assert_eq!(CURRENT.get(), None);
-        set_list(vec!["b".into(), "a".into()]);
+        set_list(list(&["b", "a", "c"]));
         assert_eq!(CURRENT.get(), Some(0));
-        set_current("a".into());
+        set_current(&pending);
+        assert_eq!(CURRENT.get(), Some(0));
+        set_current(&Track::file("a".into()).unwrap());
         assert_eq!(CURRENT.get(), Some(1));
+    }
+
+    #[test]
+    fn repeated_tracks_keep_their_rows_when_navigated_or_clicked() {
+        use super::{layout::hit, state::{CURRENT, EMPTY_GEOM, LIST, Geom, Part, Track, r, set_current, set_list}};
+        use crate::gui::px;
+
+        let dir = PathBuf::from("relative-playlist-folder");
+        set_list(m3u("a.wav\nb.wav\na.wav\nc.wav\n", &dir));
+        let select = |row, name| {
+            let track = Track::row(row).unwrap();
+            assert_eq!(track.path, std::path::absolute(dir.join(name)).unwrap());
+            set_current(&track);
+            assert_eq!(CURRENT.get(), Some(row));
+        };
+        let step = |by, row, name| {
+            let next = neighbour(LIST.with_borrow(Vec::len), CURRENT.get().unwrap(), by).unwrap();
+            assert_eq!(next, row);
+            select(next, name);
+        };
+        select(0, "a.wav");
+        step(1, 1, "b.wav");
+        step(1, 2, "a.wav");
+        step(1, 3, "c.wav");
+        step(1, 0, "a.wav");
+        step(-1, 3, "c.wav");
+        step(-1, 2, "a.wav");
+        step(-1, 1, "b.wav");
+
+        let g = Geom { playlist: r(0, 0, px(100), px(190)), list_shown: true, visible: 4, ..EMPTY_GEOM };
+        let Part::Row(clicked) = hit(&g, 1, px(45) + 2 * px(32) + 1) else { panic!("expected a playlist row") };
+        assert_eq!(clicked, 2);
+        select(clicked, "a.wav");
+        step(1, 3, "c.wav");
+        set_current(&Track::file(dir.join("a.wav")).unwrap());
+        assert_eq!(CURRENT.get(), Some(0));
     }
 
     #[test]
@@ -132,14 +188,11 @@ mod tests {
     }
 
     #[test]
-    fn playlist_wraps_and_skips_other_files() {
-        let f = |n: &str| PathBuf::from(n);
-        let all = vec![f("b.MP3"), f("a.mp4"), f("c.txt")];
-        assert_eq!(neighbour(&all, 0, 1), Some(f("a.mp4")));
-        assert_eq!(neighbour(&all, 1, -1), Some(f("b.MP3")));
-        assert_eq!(neighbour(&all, 0, -1), Some(f("c.txt")));
-        assert_eq!(neighbour(&[], 0, 1), None);
-        assert_eq!(m3u("#EXTM3U\r\na.mp3\r\nhttp://x/y\r\n", &f("d")), [f("d").join("a.mp3")]);
+    fn playlist_neighbours_and_parsing() {
+        assert_eq!(neighbour(1, 0, 1), Some(0));
+        assert_eq!(neighbour(3, 3, -1), None);
+        assert_eq!(neighbour(0, 0, 1), None);
+        assert_eq!(m3u("#EXTM3U\r\na.mp3\r\nhttp://x/y\r\n", std::path::Path::new("")), [std::path::absolute("a.mp3").unwrap()]);
         assert_eq!(clock(3723 * TICKS), "1:02:03");
     }
 

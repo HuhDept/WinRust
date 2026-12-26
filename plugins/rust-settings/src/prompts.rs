@@ -42,6 +42,12 @@ pub(super) unsafe fn open_prompt(hwnd: HWND, pr: Prompt) {
         SendMessageW(ed, WM_SETFONT, font as usize, 0);
         SendMessageW(ed, EM_LIMITTEXT, limit, 0);
         SendMessageW(ed, EM_SETMARGINS, 3, (6 * dpi / 96 * 0x10001) as isize); // left and right
+        if let Prompt::Dns(prefill) = &pr {
+            if !prefill.is_empty() {
+                SetWindowTextW(ed, wide(prefill).as_ptr());
+                SendMessageW(ed, EM_SETSEL, 0, -1);
+            }
+        }
         EDIT_PROC.store(SetWindowLongPtrW(ed, GWLP_WNDPROC, edit_proc as *const () as isize), std::sync::atomic::Ordering::Relaxed);
         SetFocus(ed);
         APP.with_borrow_mut(|a| (a.prompt, a.edit, a.msg) = (Some(pr), ed as isize, None));
@@ -160,6 +166,16 @@ pub(super) unsafe fn submit_prompt(hwnd: HWND) {
                 }
             }
             Some(Prompt::NightSchedule) => match ext::submit_schedule(&s) { Ok(()) => { close_prompt(hwnd); refresh_page(hwnd); } Err(m) => APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::NightSchedule), Some(m))) },
+            Some(Prompt::Dns(prefill)) => match net::dns::submit_custom(&s) {
+                Ok(msg) => {
+                    close_prompt(hwnd);
+                    APP.with_borrow_mut(|a| a.msg = msg);
+                }
+                Err(m) => {
+                    APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::Dns(prefill)), Some(m)));
+                    SendMessageW(ed as HWND, EM_SETSEL, 0, -1);
+                }
+            },
             None => {}
         }
         s.as_bytes_mut().fill(0);
@@ -174,6 +190,7 @@ pub(super) unsafe fn wifi_click(hwnd: HWND, n: wifi::Net) {
         match (&n.profile, n.sec) {
             _ if n.connected => APP.with_borrow_mut(|a| a.msg = Some(t!("Отключить или забыть: правая кнопка мыши", "Disconnect or forget: right click", ja: "切断または削除: 右クリック", pt: "Desconectar ou esquecer: botão direito", zh: "断开或忘记：右键", es: "Desconectar u olvidar: clic derecho", de: "Trennen oder entfernen: Rechtsklick", fr: "Déconnecter ou oublier : clic droit", tr: "Bağlantıyı kesmek veya unutmak için sağ tıklayın", tw: "中斷連線或忘記網路：按右鍵", uk: "Відключити або забути: права кнопка миші", ar: "لقطع الاتصال أو النسيان: انقر بزر الماوس الأيمن").into())),
             (Some(p), _) => {
+                winrust_common::portal::clear();
                 if wifi::connect(p, &n.iface) {
                     start_wait(hwnd, n.ssid.clone(), p.clone(), false);
                 } else {
@@ -242,9 +259,9 @@ pub(super) unsafe fn wifi_menu(hwnd: HWND, x: i32, y: i32) {
         let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, null());
         DestroyMenu(m);
         match cmd {
-            1 if n.connected => drop(wifi::disconnect(&n.iface)),
+            1 if n.connected => { winrust_common::portal::clear(); let _ = wifi::disconnect(&n.iface); }
             1 => wifi_click(hwnd, n),
-            2 => drop(wifi::forget(&profile)),
+            2 => { winrust_common::portal::clear(); let _ = wifi::forget(&profile); }
             _ => return,
         }
         SetTimer(hwnd, 2, 1500, None);

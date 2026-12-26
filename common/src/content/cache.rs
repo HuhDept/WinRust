@@ -3,8 +3,8 @@ use super::stamp::Stamp;
 use std::{collections::HashMap, fs, path::PathBuf};
 
 const BLOOM_MAX: usize = 4 << 10;
-// Format version 4 stores file identity and change metadata (`Stamp`), invalidating RSTXT003 and earlier caches.
-const MAGIC: &[u8; 8] = b"RSTXT004";
+// Rebuild filters that indexed numeric XML references as literal text in Office documents.
+const MAGIC: &[u8; 8] = b"RSTXT005";
 const RECORD_HEAD: usize = 64;
 // shortcut: entries of deleted files stay; the whole cache starts over past this size.
 const CACHE_MAX: u64 = 512 << 20;
@@ -169,7 +169,7 @@ mod tests {
         c.put(r"C:\doc.txt", sample_stamp(), bloom("needle"));
         let mut saved = c.to_bytes();
         assert_eq!(Cache::from_bytes(&saved).files.len(), 1);
-        for old in [b"RSTXT001", b"RSTXT002", b"RSTXT003"] {
+        for old in [b"RSTXT001", b"RSTXT002", b"RSTXT003", b"RSTXT004"] {
             saved[..8].copy_from_slice(old);
             assert!(Cache::from_bytes(&saved).files.is_empty());
         }

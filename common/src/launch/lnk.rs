@@ -1,4 +1,4 @@
-//! Reading the "Start in" folder of a Windows shortcut (MS-SHLLINK), without COM: only what starting a program needs.
+//! The "Start in" folder and arguments of a Windows shortcut (MS-SHLLINK), without COM.
 
 use std::path::{Path, PathBuf};
 
@@ -9,14 +9,22 @@ pub(super) fn working_dir(lnk: &Path) -> Option<PathBuf> {
     Path::new(&dir).is_dir().then(|| PathBuf::from(dir))
 }
 
-/// The WORKING_DIR string of an MS-SHLLINK file, None when it sets none or is not a shortcut.
 fn parse_working_dir(bytes: &[u8]) -> Option<String> {
+    string_data(bytes, 0x10)
+}
+
+/// Raw COMMAND_LINE_ARGUMENTS of a shortcut, empty when not specified.
+pub fn shortcut_arguments(bytes: &[u8]) -> String {
+    string_data(bytes, 0x20).unwrap_or_default()
+}
+
+fn string_data(bytes: &[u8], field: u32) -> Option<String> {
     const CLSID: [u8; 16] = [0x01, 0x14, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46];
     let u16_le = |o: usize| bytes.get(o..o.checked_add(2)?).map(|b| u16::from_le_bytes([b[0], b[1]]));
     let u32_le = |o: usize| bytes.get(o..o.checked_add(4)?).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
     if u32_le(0)? != 0x4C || bytes.get(4..20)? != CLSID { return None; }
     let flags = u32_le(0x14)?;
-    if flags & 0x10 == 0 { return None; } // no HasWorkingDir
+    if flags & field == 0 { return None; }
     let mut pos = 76usize;
     if flags & 0x01 != 0 { // HasLinkTargetIDList
         let id_len = u16_le(pos)? as usize;
@@ -35,14 +43,14 @@ fn parse_working_dir(bytes: &[u8]) -> Option<String> {
         let end = start.checked_add(if unicode { chars.checked_mul(2)? } else { chars })?;
         let raw = bytes.get(start..end)?;
         pos = end;
-        if bit == 0x10 {
-            let dir = if unicode {
+        if bit == field {
+            let value = if unicode {
                 let units: Vec<u16> = raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
                 String::from_utf16_lossy(&units)
             } else {
                 ansi(raw)
             };
-            return (!dir.trim().is_empty()).then_some(dir);
+            return (!value.trim().is_empty()).then_some(value);
         }
     }
     None
@@ -110,7 +118,9 @@ mod tests {
     fn start_in_is_read_after_the_earlier_string_fields() {
         let bytes = make(&[(0x04, "Name"), (0x08, r"..\rel"), (0x10, r"C:\My Work"), (0x20, "--arg")], true);
         assert_eq!(parse_working_dir(&bytes).as_deref(), Some(r"C:\My Work"));
+        assert_eq!(shortcut_arguments(&bytes), "--arg");
         let ansi = make(&[(0x10, r"C:\Plain")], false);
+        assert_eq!(shortcut_arguments(&ansi), "");
         assert_eq!(parse_working_dir(&ansi).as_deref(), Some(r"C:\Plain"));
         // no HasWorkingDir: nothing to apply
         assert_eq!(parse_working_dir(&make(&[(0x04, "Name")], true)), None);

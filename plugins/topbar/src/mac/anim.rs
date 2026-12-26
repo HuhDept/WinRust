@@ -7,6 +7,16 @@ thread_local! {
     static UNDER: Cell<(bool, [i32; 4])> = const { Cell::new((false, [0; 4])) }; // a window lies under the dock, and where
 }
 
+/// Releases Oxid-only GDI+ icon caches, bounce/seen maps, and hot-corner window when switching away from Oxid.
+pub(crate) unsafe fn release_unused() {
+    forget_icons();
+    forget_tray_icons();
+    corner::corner_destroy();
+    BOUNCE.with_borrow_mut(|m| { m.clear(); m.shrink_to_fit(); });
+    SEEN.with_borrow_mut(|m| { m.clear(); m.shrink_to_fit(); });
+    UNDER.set((false, [0; 4]));
+}
+
 /// The apps on the dock, written down for Oxid's settings app when they change (it lists them for the exceptions).
 unsafe fn seen_apps() {
     thread_local! { static LAST: RefCell<Vec<(String, String)>> = const { RefCell::new(Vec::new()) }; }
@@ -77,10 +87,11 @@ pub(crate) unsafe fn tick(hwnd: HWND) {
     }
     corner_place(hwnd);
     // the bell's number: notif::poll asks Windows now and then (in a thread), the answer is counted here
-    if i18n::style::glass_cfg().bell {
+    if i18n::style::glass_cfg().bell || second::any_bell() {
         let count = notif::LIST.lock().map(|l| l.as_ref().map_or(0, |v| v.len())).unwrap_or(0);
         if NOTES.replace(count) != count {
             InvalidateRect(hwnd, null(), 0);
+            second::invalidate();
         }
     }
     if IsWindowVisible(hwnd) == 0 {

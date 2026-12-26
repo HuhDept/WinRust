@@ -11,12 +11,14 @@ use winrust_common::{reg, startup::{self, Scope}};
 mod apps;
 mod boot_log;
 mod sources;
+mod switch;
 
 pub use boot_log::{BootLog, boot_impact, boot_log};
 #[cfg(test)]
 pub use boot_log::parse_boot_log;
 #[cfg(test)]
 pub use sources::{parse_task, third_party_image};
+pub use switch::{DECLINED, FLAG as SWITCH_FLAG, Switched, run_cli, switch, take_done};
 use sources::{SERVICES_KEY, SVC_OFF, create, dword, services, tasks};
 
 struct Source {
@@ -148,12 +150,16 @@ pub fn set_enabled(it: &Item, on: bool) -> Result<(), u32> {
 
 // ---------- задачи планировщика ----------
 
-/// Код 5 (нет прав), если команда не удалась: schtasks и sc без администратора отказывают именно так.
+/// The exit code of sc is the Win32 error; schtasks says 1 whatever happened, most often a missing right (5).
+fn refusal(code: Option<i32>) -> u32 {
+    code.and_then(|c| u32::try_from(c).ok()).filter(|&c| c > 1).unwrap_or(5)
+}
+
 fn cmd_ok(prog: &str, args: &[&str]) -> Result<(), u32> {
     use std::os::windows::process::CommandExt;
     match std::process::Command::new(prog).args(args).creation_flags(0x0800_0000 /*CREATE_NO_WINDOW*/).output() {
         Ok(o) if o.status.success() => Ok(()),
-        Ok(_) => Err(5),
+        Ok(o) => Err(refusal(o.status.code())),
         Err(e) => Err(e.raw_os_error().unwrap_or(1) as u32),
     }
 }
@@ -236,6 +242,12 @@ mod tests {
         assert!(!app("").needs_admin() && Item { source: SERVICE, ..app("") }.needs_admin());
         assert_eq!(boot_impact(&app(""), &log), Some(2100));
         assert_eq!(parse_boot_log(""), BootLog::default());
+    }
+
+    #[test]
+    fn a_failed_command_says_why() {
+        assert_eq!((refusal(Some(1)), refusal(None), refusal(Some(-1))), (5, 5, 5));
+        assert_eq!((refusal(Some(5)), refusal(Some(1072))), (5, 1072), "sc: marked for deletion, not a missing right");
     }
 
     #[test]

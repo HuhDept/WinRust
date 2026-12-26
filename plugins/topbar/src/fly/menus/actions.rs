@@ -69,7 +69,6 @@ unsafe fn app_menu_path_inner(hw: HWND, path: &str, app_idx: Option<usize>, x: i
                 run_act(Act::Fav(ai), zeroed(), 0); // opens it and closes Start
             } else {
                 launch_path(path);
-                close();
             }
             return;
         }
@@ -121,6 +120,7 @@ pub(crate) unsafe fn output_menu(back: bool) {
         return;
     }
     let bar = if back { second_bar() } else { None };
+    let back_kind = FLY.get().filter(|k| matches!(k, Kind::Quick | Kind::Volume)).unwrap_or(Kind::Quick);
     MENU_ADD.set((if devices.iter().any(|d| d.name.chars().count() > 26) { 80 } else { 0 }, 0));
     let head = (null_mut(), "\u{E767}", output_title().into(), String::new());
     let rows = output_items(&devices);
@@ -133,7 +133,7 @@ pub(crate) unsafe fn output_menu(back: bool) {
             MessageBoxW(null_mut(), wide(msg).as_ptr(), wide(output_title()).as_ptr(), MB_OK | MB_ICONWARNING);
         }
         if back {
-            toggle_on(Kind::Quick, bar);
+            toggle_on(back_kind, bar);
         }
     };
     if back {

@@ -5,19 +5,20 @@
 use std::{
     mem, ptr,
     sync::atomic::{AtomicIsize, Ordering},
+    time::{Duration, Instant},
 };
 use winapi::{
     shared::{
         minwindef::{BOOL, FALSE, LPARAM, TRUE},
         windef::{HWND, RECT},
-        winerror::ERROR_ALREADY_EXISTS,
+        winerror::{ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS},
     },
     um::{
         errhandlingapi::GetLastError,
         handleapi::CloseHandle,
         processthreadsapi::GetCurrentProcessId,
-        synchapi::CreateMutexW,
-        winnt::HANDLE,
+        synchapi::{CreateMutexW, OpenMutexW},
+        winnt::{HANDLE, SYNCHRONIZE},
         winuser::*,
     },
 };
@@ -57,6 +58,31 @@ fn claim_named(name: &str) -> bool {
 /// true — мы единственный экземпляр; false — диспетчер задач уже запущен (в этом же сеансе).
 pub fn claim() -> bool {
     claim_named(MUTEX)
+}
+
+fn appeared_named(name: &str, wait: Duration) -> bool {
+    let start = Instant::now();
+    loop {
+        unsafe {
+            let h = OpenMutexW(SYNCHRONIZE, FALSE, wide(name).as_ptr());
+            if !h.is_null() {
+                CloseHandle(h);
+                return true;
+            }
+            if GetLastError() == ERROR_ACCESS_DENIED {
+                return true; // held by an elevated instance
+            }
+        }
+        if start.elapsed() >= wait {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// `schtasks /run` also succeeds when the task then shows nothing (#3118): true once an instance really holds the mutex.
+pub fn appeared(wait: Duration) -> bool {
+    appeared_named(MUTEX, wait)
 }
 
 /// Помечает главное окно свойством: так его находит второй запуск, даже если первый работает с правами
@@ -230,5 +256,7 @@ mod tests {
         let name = format!("Local\\RTaskMgr-Test-{}", std::process::id());
         assert!(claim_named(&name), "первый запрос должен взять мьютекс");
         assert!(!claim_named(&name), "второй запрос должен увидеть занятый мьютекс");
+        assert!(appeared_named(&name, Duration::ZERO));
+        assert!(!appeared_named(&format!("{name}-nobody"), Duration::from_millis(150)));
     }
 }

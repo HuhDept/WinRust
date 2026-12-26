@@ -72,6 +72,17 @@ pub(super) fn glide_step(at: i32, to: i32, ms: u64) -> i32 {
     at + if by.abs() < 1.0 { (to - at).signum() } else { by.round() as i32 }
 }
 
+/// Where a name longer than its place has slid to at `ms`: out to the end of its room and back, at 24 px a
+/// second, so the whole word crosses the screen but never leaves its area. `span` = the room it has to gain.
+pub(super) fn slide_offset(span: i32, ms: u32) -> i32 {
+    if span <= 0 {
+        return 0;
+    }
+    let path = span as u64;
+    let t = (ms as u64 * 24 / 1000) % (2 * path);
+    (if t <= path { t } else { 2 * path - t }) as i32
+}
+
 /// The next row the keyboard can stand on after `from`, downwards or upwards; stays put at the ends.
 pub(super) fn step(live: &[bool], from: Option<usize>, down: bool) -> Option<usize> {
     let mut i = from;

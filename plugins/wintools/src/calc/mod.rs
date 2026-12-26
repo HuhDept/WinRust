@@ -3,15 +3,26 @@ use crate::gui::*;
 mod eval;
 mod history;
 mod keys;
+mod last;
 mod num;
+mod units;
 mod ui;
 
-use ui::{Mode, proc, set_mode};
-use winrust_common::t;
+use ui::{proc, set_mode};
+use winrust_common::{Lang, lang};
+
+pub(super) fn title_for(l: Lang) -> &'static str {
+    match l {
+        Lang::Ru => "Калькулятор", Lang::En => "Calculator", Lang::Ja => "電卓", Lang::Pt => "Calculadora",
+        Lang::Zh => "计算器", Lang::Cs => "Kalkulačka", Lang::Es => "Calculadora", Lang::De => "Rechner",
+        Lang::Fr => "Calculatrice", Lang::Tr => "Hesap Makinesi", Lang::ZhTw => "小算盤", Lang::Ko => "계산기", Lang::Uk => "Калькулятор", Lang::Ar => "الحاسبة",
+    }
+}
 
 pub fn run() {
-    let h = window("wintools-calc", t!("Калькулятор", "Calculator", ar: "الحاسبة", tw: "小算盤", uk: "Калькулятор", es: "Calculadora", fr: "Calculatrice", de: "Rechner", tr: "Hesap Makinesi"), 560, 500, proc, MAIN, 0);
-    set_mode(h, Mode::Standard);
+    let h = window("wintools-calc", title_for(lang!()), 560, 500, proc, MAIN, 0);
+    keep_focus(h);
+    set_mode(h, last::mode());
     let ctrl = |k: u8, id| (true, k as u16, id);
     crate::gui::run(h, &[(false, VK_RETURN, 8), (false, VK_ESCAPE, 9), ctrl(b'1', 10), ctrl(b'2', 11), ctrl(b'3', 12), ctrl(b'4', 13)]);
 }
@@ -26,7 +37,7 @@ fn after_result(r: &str, s: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{eval::{calc_with, clean, convert, eval, show}, keys::{memory_step, negated, with_hex_digit}, num::Num, ui::{closed, show_converted}};
+    use super::{eval::{calc_with, clean, convert, eval}, keys::{memory_step, negated, with_hex_digit}, num::{Num, show}, ui::{closed, show_converted}};
 
     #[test]
     fn the_sign_key_keeps_brackets_paired() {
@@ -63,6 +74,17 @@ mod tests {
         // fractions and larger numbers are rounded as before
         assert_eq!(show(1234567890123456.5), "(1.23456789012346*10^15)");
         assert_eq!(show(9e15), "(9*10^15)");
+    }
+
+    #[test]
+    fn displayed_subnormal_results_can_be_used_in_the_next_calculation() {
+        for expr in ["2^-1074", "-(2^-1074)", "2^-1073", "2^-1060", "2^-1023"] {
+            let result = calc_with(expr, false).unwrap();
+            assert!(result.v.is_subnormal());
+            let shown = result.show();
+            let reused = calc_with(&shown, false).unwrap().v;
+            assert!((reused / result.v - 1.0).abs() < 1e-14, "{expr} displayed as {shown} and evaluated as {reused:e}");
+        }
     }
 
     #[test]
@@ -131,6 +153,16 @@ mod tests {
     }
 
     #[test]
+    fn angles_are_in_degrees_or_radians() {
+        assert_eq!((eval("sin(90)"), eval("atan(1)")), (Some(1.0), Some(45.0)));
+        super::num::RADIANS.set(true);
+        for (s, v) in [("sin(π/2)", "1"), ("cos(π)", "-1"), ("sin(π)", "0"), ("asin(1)-π/2", "0"), ("sin(1)", "0.8414709848079"), ("4*atan(1)-π", "0")] {
+            assert_eq!(eval(s).map(show).as_deref(), Some(v), "{s}");
+        }
+        assert_eq!(eval("tan(π/2)"), None);
+    }
+
+    #[test]
     fn evaluates_with_precedence() {
         for (s, v) in [("1+2*3", "7"), ("0,1+0,2", "0.3"), ("-2^2", "-4"), ("2^3^2", "512"), ("sqrt(16)/2", "2"), ("50%*200", "100"), ("(1+2)×3", "9"),
             ("sin(180)", "0"), ("cos(60)", "0.5"), ("log(1000)", "3"), ("5!", "120"), ("0xff and 0x0f", "15"), ("1<<4|1", "17"), ("6 xor 3", "5"), ("7 mod 4", "3"), ("~0", "-1")] {
@@ -143,6 +175,21 @@ mod tests {
         assert!((eval(&show(big)).unwrap() / big - 1.0).abs() < 1e-9);
         assert_eq!(show(convert(5, 100.0, 0, 1)), "212");
         assert_eq!(show(convert(0, 1.0, 3, 2)), "1000");
+    }
+
+    #[test]
+    fn the_other_categories_convert_too() {
+        let to = |category: &str, v: f64, from: &str, to: &str| {
+            let all = super::eval::categories();
+            let c = all.iter().position(|c| c.0 == category).unwrap();
+            let unit = |name: &str| all[c].1.iter().position(|u| u.0 == name).unwrap();
+            show(convert(c, v, unit(from), unit(to)))
+        };
+        for (category, v, from, unit, want) in [("Объём", 1.0, "gal (US)", "l", "3.785411784"), ("Объём", 2.0, "cup (US)", "fl oz (US)", "16"), ("Время", 1.0, "wk", "h", "168"), ("Энергия", 1.0, "kWh", "kJ", "3600"),
+            ("Энергия", 1.0, "kcal", "J", "4184"), ("Мощность", 100.0, "kW", "PS", "135.96216173039"), ("Давление", 1.0, "atm", "hPa", "1013.25"), ("Давление", 1.0, "mmHg", "Pa", "133.322387415"), ("Угол", 200.0, "gon", "°", "180")] {
+            assert_eq!(to(category, v, from, unit), want, "{v} {from}");
+        }
+        assert_eq!(to("Угол", std::f64::consts::PI, "rad", "°"), "180");
     }
 
     #[test]
@@ -187,5 +234,21 @@ mod tests {
         let sum = memory_step(Num::from(10), Num::from(3), true);
         assert_eq!(sum.show(), "13");
         assert_eq!(memory_step(sum, Num::from(5), false).show(), "8");
+    }
+
+    #[test]
+    fn calculator_title_is_localized_across_all_ui_languages() {
+        use winrust_common::{Lang::*, lang};
+        assert_eq!(super::title_for(lang!()), "Калькулятор");
+        assert_eq!(super::title_for(En), "Calculator");
+        assert_eq!(super::title_for(Pt), "Calculadora");
+        assert_eq!(super::title_for(Ja), "電卓");
+        assert_eq!(super::title_for(Zh), "计算器");
+        assert_eq!(super::title_for(ZhTw), "小算盤");
+        assert_eq!(super::title_for(Ko), "계산기");
+        assert_eq!(super::title_for(Cs), "Kalkulačka");
+        for l in [Ru, Ja, Pt, Zh, Cs, Es, De, Fr, Tr, ZhTw, Ko, Uk] {
+            assert_ne!(super::title_for(l), "Calculator", "missing calculator title for {l:?}");
+        }
     }
 }

@@ -55,12 +55,12 @@ pub(crate) fn wu_rows() -> Vec<Row> {
     let s = wu::state();
     let found = s.found.clone().unwrap_or_default();
     let status = wu_status(&s);
-    let mut rows = vec![Row::Header(t!("Центр обновления Windows", "Windows Update", ar: "Windows Update", ja: "Windows Update", pt: "Windows Update", zh: "Windows 更新", es: "Windows Update", tw: "Windows Update", uk: "Центр оновлення Windows", fr: "Windows Update", de: "Windows Update", tr: "Windows Update").into()), Row::Info(t!("Состояние", "Status", ar: "الحالة", ja: "状態", pt: "Status", zh: "状态", es: "Estado", fr: "État", tr: "Durum", tw: "狀態", uk: "Стан").into(), status)];
+    let mut rows = vec![Row::Header(t!("Центр обновления Windows", "Windows Update", ar: "Windows Update", ja: "Windows Update", pt: "Windows Update", zh: "Windows 更新", es: "Windows Update", tw: "Windows Update", uk: "Центр оновлення Windows", fr: "Windows Update", de: "Windows Update", tr: "Windows Update").into()), Row::Info(t!("Состояние", "Status", ar: "الحالة", ja: "状態", pt: "Status", zh: "状态", es: "Estado", fr: "État", tr: "Durum", tw: "狀態", uk: "Стан", de: "Status").into(), status)];
     if !s.note.is_empty() {
         rows.push(Row::Info(t!("Результат", "Result", ar: "النتيجة", ja: "結果", pt: "Resultado", zh: "结果", es: "Resultado", de: "Ergebnis", fr: "Résultat", tr: "Sonuç", tw: "結果", uk: "Результат").into(), s.note.clone()));
     }
     for f in found.iter().filter(|f| !f.optional).take(30) {
-        rows.push(Row::Info(t!("Обновление", "Update", ar: "التحديث", ja: "更新", pt: "Atualizar", zh: "更新", es: "Actualizar", fr: "Mettre à jour", tr: "Güncelle", tw: "更新", uk: "Оновлення").into(), f.title.clone()));
+        rows.push(Row::Info(t!("Обновление", "Update", ar: "التحديث", ja: "更新", pt: "Atualizar", zh: "更新", es: "Actualizar", fr: "Mettre à jour", tr: "Güncelle", tw: "更新", uk: "Оновлення", de: "Update").into(), f.title.clone()));
     }
     let idle = s.busy.is_none();
     if idle {
@@ -91,12 +91,18 @@ pub(crate) fn wu_rows() -> Vec<Row> {
 }
 
 pub(crate) fn menu_rows() -> Vec<Row> {
-    let list = menu::entries();
     let mut rows = vec![
         Row::Header(t!("Пункты программ в меню правой кнопки", "What programs add to the right-click menu", ar: "ما تضيفه البرامج إلى قائمة النقر بزر الماوس الأيمن", ja: "プログラムが右クリック メニューに追加する項目", pt: "O que os programas adicionam ao menu do botão direito", zh: "程序添加到右键菜单的项目", es: "Lo que los programas añaden al menú contextual", de: "Was Programme zum Rechtsklick-Menü hinzufügen", fr: "Quels programmes ajoutent des éléments au menu contextuel", tr: "Programların sağ tık menüsüne ekledikleri", tw: "程式新增至右鍵選單的項目", uk: "Пункти програм у меню правої кнопки").into()),
         Row::Info(t!("Когда подействует", "Takes effect", ar: "يسري مفعوله", ja: "反映されるタイミング", pt: "Quando vale", zh: "生效时间", es: "Se aplica", de: "Wirksam", fr: "Prise en compte", tr: "Şu zaman uygulanır", tw: "生效時機", uk: "Коли подіє").into(), t!("после перезапуска проводника или входа", "after the file manager restarts or you sign in again", ar: "بعد إعادة تشغيل مدير الملفات أو تسجيل الدخول مرة أخرى", ja: "ファイル マネージャーの再起動か再サインイン後", pt: "após reiniciar o gerenciador de arquivos ou entrar de novo", zh: "重启文件管理器或重新登录后", es: "cuando se reinicia el administrador de archivos o vuelves a iniciar sesión", de: "nach einem Neustart des Dateimanagers oder erneuter Anmeldung", fr: "après le redémarrage du gestionnaire de fichiers ou une nouvelle ouverture de session", tr: "dosya yöneticisi yeniden başlayınca veya tekrar oturum açınca", tw: "重新啟動檔案管理器或重新登入後", uk: "після перезапуску Провідника або повторного входу").into()),
     ];
-    rows.extend(list.into_iter().map(Row::Menu));
+    for e in menu::entries() {
+        let open = menu::is_open(&e.clsid);
+        let details = e.details.clone();
+        rows.push(Row::Menu(e));
+        if open {
+            rows.extend(details.into_iter().map(Row::Detail));
+        }
+    }
     rows
 }
 

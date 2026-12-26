@@ -19,18 +19,16 @@ pub(super) unsafe extern "system" fn snap_proc(_: windows_sys::Win32::UI::Access
     drag_watch(ev == 0x000A);
     let _aware = tiler::Aware::new(); // real pixels on every monitor, for the whole of the drag's handling
     if ev == 0x000A {
-        tiler::cancel(w); // still gliding from the last drop
         unsnap::taken(w);
         // the drag starts: its size, so that the end can tell a move (magnet) from a resize (left alone)
         let r = frame(w);
         DRAG_SIZE.set((r.right - r.left, r.bottom - r.top));
-        if tiler::owns(w) {
-            tiler::grabbed(w);
-        }
+        tiler::grabbed(w);
         snapview::start(w);
         return;
     }
     snapview::stop(); // the preview goes before the snap
+    tiler::released();
     if tiler::owns(w) && IsZoomed(w) == 0 {
         let r = frame(w);
         tiler::dropped(w, DRAG_SIZE.get() == (r.right - r.left, r.bottom - r.top));

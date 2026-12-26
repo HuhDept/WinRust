@@ -1,4 +1,4 @@
-//! CPU usage sampling from kernel processor counters and per-process `GetProcessTimes`.
+//! CPU usage sampling from kernel processor counters and the times the kernel gives for every process at once.
 //! Avoids sysinfo's `.with_cpu()` (which calls `GetSystemTimes` once per process) and duplicate PDH CPU queries.
 use crate::sys;
 use std::collections::HashMap;
@@ -26,8 +26,9 @@ pub struct CpuReader {
 }
 
 impl CpuReader {
-    pub(super) fn read(&mut self, pids: impl IntoIterator<Item = u32>) -> CpuSample {
-        self.read_with(pids, sys::cpu_times_each, sys::process_cpu_time)
+    pub(super) fn read(&mut self, usage: &HashMap<u32, sys::Usage>) -> CpuSample {
+        // PID 0 is the time the processors had nothing to do
+        self.read_with(usage.keys().copied(), sys::cpu_times_each, |pid| usage.get(&pid).filter(|_| pid != 0).map(|u| (u.born, u.cpu)))
     }
 
     fn read_with(
@@ -54,7 +55,7 @@ impl CpuReader {
     }
 }
 
-/// Tracks each process's previous `(creation_time, kernel_plus_user)` from `GetProcessTimes`.
+/// Tracks each process's previous `(creation_time, kernel_plus_user)`.
 #[derive(Default)]
 struct ProcCpu {
     prev: HashMap<u32, (u64, u64)>,

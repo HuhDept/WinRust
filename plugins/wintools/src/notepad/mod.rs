@@ -1,9 +1,13 @@
 //! Tabs of RichEdit controls in plain-text mode: many-step undo and redo, find and replace, zoom, font and printing.
 mod actions;
+#[cfg(test)]
+mod close_tests;
+mod closed;
 mod codec;
 mod context;
 mod conflict;
 mod face;
+mod format;
 mod moves;
 mod place;
 mod print;
@@ -65,7 +69,7 @@ pub fn run(path: Option<PathBuf>) {
     crate::gui::run(h, &[
         ctrl(b'N' as u16, 1), ctrl(b'O' as u16, 2), ctrl(b'S' as u16, 3), ctrl(b'F' as u16, 6), (false, VK_F3, 7), ctrl(b'G' as u16, 26), (false, VK_F5, 27), ctrl(b'A' as u16, 8), ctrl(b'P' as u16, 9),
         ctrl(b'W' as u16, 10), ctrl(b'H' as u16, 13), ctrl(b'Y' as u16, 12), ctrl(VK_OEM_PLUS, 15), ctrl(VK_OEM_MINUS, 16), ctrl(b'0' as u16, 17), ctrl(VK_TAB, 18),
-        ctrl(SHIFT | b'S' as u16, 4), ctrl(SHIFT | VK_TAB, 20),
+        ctrl(SHIFT | b'S' as u16, 4), ctrl(SHIFT | b'T' as u16, 29), ctrl(SHIFT | VK_TAB, 20),
     ]);
 }
 
@@ -216,24 +220,25 @@ mod tests {
 
     #[test]
     fn replace_reuses_partial_matches_and_keeps_original_byte_boundaries() {
-        assert_eq!(replace_all("aaabaaaab", "aab", "X"), ("aXaaX".to_string(), 2));
-        assert_eq!(replace_all("🙂Kİki!", "ki", "x"), ("🙂xx!".to_string(), 2));
-        assert_eq!(replace_all("aBaBa", "aba", ""), ("Ba".to_string(), 1));
+        assert_eq!(replace_all("aaabaaaab", "aab", "X", false), ("aXaaX".to_string(), 2));
+        assert_eq!(replace_all("🙂Kİki!", "ki", "x", false), ("🙂xx!".to_string(), 2));
+        assert_eq!(replace_all("aBaBa", "aba", "", false), ("Ba".to_string(), 1));
     }
 
     #[test]
     fn the_caret_keeps_its_place_after_a_replacement() {
         let text = "one two\none two\none";
-        assert_eq!(place_after(text, 9, "one", "three"), 11); // after the "o" of the second line's "one"
-        assert_eq!(place_after(text, 0, "one", ""), 0);
-        assert_eq!(place_after(text, 19, "one", ""), 10);
-        assert_eq!(place_after("🙂 a b", 4, "a", "xyz"), 6); // the picture is two units
+        assert_eq!(place_after(text, 9, "one", "three", false), 11); // after the "o" of the second line's "one"
+        assert_eq!(place_after(text, 0, "one", "", false), 0);
+        assert_eq!(place_after(text, 19, "one", "", false), 10);
+        assert_eq!(place_after("🙂 a b", 4, "a", "xyz", false), 6); // the picture is two units
     }
 
     #[test]
     fn replaces_every_match_in_any_case() {
-        assert_eq!(replace_all("Да да дА!", "да", "нет"), ("нет нет нет!".to_string(), 3));
-        assert_eq!(replace_all("aaa", "aa", "b"), ("ba".to_string(), 1));
-        assert_eq!(replace_all("abc", "", "x"), ("abc".to_string(), 0));
+        assert_eq!(replace_all("Да да дА!", "да", "нет", false), ("нет нет нет!".to_string(), 3));
+        assert_eq!(replace_all("aaa", "aa", "b", false), ("ba".to_string(), 1));
+        assert_eq!(replace_all("abc", "", "x", false), ("abc".to_string(), 0));
+        assert_eq!(replace_all("One one ONE", "one", "two", true), ("One two ONE".to_string(), 1));
     }
 }

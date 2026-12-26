@@ -29,7 +29,7 @@
   <a href="CODE_SIGNING.md">Code signing policy</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <b>한국어</b> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <b>한국어</b> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a></p>
 
 <p align="center"><img src="docs/screenshots/taskbar.webp" alt="Normal 스타일의 WinRust 바탕 화면: 파란색과 주황색 배경 위의 Rust Explorer와 설정, 아래쪽 바에 표시된 앱 아이콘과 CPU, 메모리" width="100%"></p>
 
@@ -132,6 +132,7 @@ UAC에서 **다른 관리자 계정**의 암호를 입력하더라도 시작 프
 - 설치 프로그램 첫 화면의 **Remove WinRust**를 누르면 Windows Search, 작업 표시줄, 파일 탐색기, 서비스 설정을 되돌립니다.
 - 설치 프로그램이 없는 경우(예: 백신이 삭제한 경우) **설정 → 앱 → 설치된 앱 → WinRust → 제거**를 실행하면 동일하게 제거됩니다.
 - 플러그인 하나만 제거하려면 `plugin-launcher uninstall <plugin>`을 사용하세요 ([명령줄](#명령줄) 참고).
+- 모두 제거하면 캐시와 로그도 삭제되고, 설정도 삭제할지 묻습니다 (명령줄에서는 `--settings`). 모드, 저장하지 않은 메모장 텍스트, 레지스트리 백업은 항상 남습니다.
 - **작업 표시줄이나 바탕 화면이 보이지 않게 된 경우:** Ctrl+Alt+Del → 작업 관리자 → 새 작업 실행 → `explorer.exe`를 입력한 다음 설치 프로그램에서 **Remove WinRust**를 누르세요.
 
 제거 시 `rust-explorer`는 설치 전에 저장한 서비스 시작 값과 `svchost` 그룹 임계값을 복원합니다. 시작 설정이 변경된 서비스는 변경 전 실행/중지 상태도 복원합니다. 오래된 설치에서는 저장된 값만 복원할 수 있습니다.
@@ -152,7 +153,7 @@ topbar와 함께 사용하면 Win+R로 실행 모드가 열립니다. 실행 기
 <summary><b>rtaskmgr-win32</b> · 작업 관리자 (Ctrl+Shift+Esc로 실행)</summary>
 <br>
 
-**rs-du** 디스크 정리 도구도 설치합니다(30일 격리 항목은 매시간 실행되는 업데이트 작업이 백그라운드에서 정리하며, 드라이브 문자를 생략한 `--restore` / `--purge`는 모든 드라이브를 대상으로 합니다). 설정에서 여러 프로세스 또는 프로세스 트리 종료 전 확인을 끌 수도 있습니다. **Speed** 페이지에는 선택적으로 켜고 끌 수 있는 되돌릴 수 있는 기능이 있습니다. 게임/작업 프로필(백그라운드 서비스와 런처 중지, 동기화 앱 종료 및 재시작), 게임 모드 중 CPU 코어를 계속 사용하는 백그라운드 프로그램의 효율 모드 적용, 메모리 대기 목록 즉시/자동 정리, Windows 시작 메뉴·위젯·Phone Link 프로세스 차단, 타사 업데이트 프로그램 대신 주간 `winget upgrade`, 빌드 캐시와 게임 라이브러리에 대한 Defender 제외, 더 빠른 NTFS(마지막 액세스 시간 및 8.3 이름 미사용), 광고 차단 hosts 파일, 백그라운드 작업 감소(Store 앱 백그라운드 실행 제한, P2P 업데이트 공유 및 시작 지연 해제, Defender 예약 검사를 낮은 우선순위로 실행), 가상화 기반 보안/메모리 무결성 끄기(게임 성능이 향상되지만 커널 보호가 약해지며 실행 전 확인). **Startup**에는 로그인/부팅 작업과 타사 자동 시작 서비스, 최근 부팅에서의 지연 시간이 표시됩니다(Windows 부팅 로그 사용). **What's slow**에는 드라이버 시간(DPC/인터럽트), 응답 없는 창, 느린 디스크 및 부팅 시간이 표시됩니다.
+**rs-du** 디스크 정리 도구도 설치합니다(30일 격리 항목은 매시간 실행되는 업데이트 작업이 백그라운드에서 정리하며, 드라이브 문자를 생략한 `--restore` / `--purge`는 모든 드라이브를 대상으로 합니다). 설정에서 여러 프로세스 또는 프로세스 트리 종료 전 확인을 끌 수도 있습니다. **Speed** 페이지에는 선택적으로 켜고 끌 수 있는 되돌릴 수 있는 기능이 있습니다. 게임/작업 프로필(백그라운드 서비스와 런처 중지, 동기화 앱 종료 및 재시작), 게임 모드 중 CPU 코어를 계속 사용하는 백그라운드 프로그램의 효율 모드 적용, 메모리 대기 목록 즉시/자동 정리, 최소화된 프로그램을 효율 모드로 전환(topbar 실행 중, 창을 복원하면 즉시 원래 속도), Windows 시작 메뉴·위젯·Phone Link 프로세스 차단, 타사 업데이트 프로그램 대신 주간 `winget upgrade`, 빌드 캐시와 게임 라이브러리에 대한 Defender 제외, 더 빠른 NTFS(마지막 액세스 시간 및 8.3 이름 미사용), 광고 차단 hosts 파일, 백그라운드 작업 감소(Store 앱 백그라운드 실행 제한, P2P 업데이트 공유 및 시작 지연 해제, Defender 예약 검사를 낮은 우선순위로 실행), 가상화 기반 보안/메모리 무결성 끄기(게임 성능이 향상되지만 커널 보호가 약해지며 실행 전 확인). **Startup**에는 로그인/부팅 작업과 타사 자동 시작 서비스, 최근 부팅에서의 지연 시간이 표시됩니다(Windows 부팅 로그 사용). **What's slow**에는 드라이버 시간(DPC/인터럽트), 응답 없는 창, 느린 디스크 및 부팅 시간이 표시됩니다.
 
 **Windows에서 바뀌는 것:** `taskmgr.exe` 실행이 이 프로그램으로 연결됩니다(시스템 파일은 수정하지 않음).
 
@@ -220,6 +221,8 @@ topbar는 필요하지 않습니다.
 
 디스플레이(해상도, 주사율), 사운드(볼륨), 전원 관리 옵션과 디스크 공간, 앱별 볼륨 및 장치 선택, 야간 모드, **Topbar** 설정(`topbar` 설치 시), 드래그 방식 디스플레이 배치, 네트워크 어댑터, 모든 어댑터의 Wi-Fi(암호 또는 802.1X), VPN 및 프록시, 모바일 핫스팟(이름/암호), Bluetooth, 앱, Windows Update, 디스크 정리, 테마, 단축키 개요, 정보 등을 제공합니다. **Right-click menu** 페이지에서 프로그램이 우클릭 메뉴에 추가한 항목을 끌 수 있으며, 파일 관리자를 다시 시작하면 적용됩니다. Bluetooth 파일 전송, 어댑터별 송수신 데이터, 설치 크기/날짜가 포함된 프로그램 목록도 볼 수 있습니다. **보안** 페이지는 바이러스 백신과 방화벽 상태를 보여 주고 빠른 검사, 전체 검사, 폴더 검사와 바이러스 정의 업데이트를 실행하고 최근 탐지 항목과 SmartScreen, 메모리 무결성, 보안 부팅, TPM 상태를 보여 줍니다. 보호를 끄려면 Windows 창이 열립니다. **라이브 배경 화면:** 개인 설정 페이지에 Wallpaper Engine에서 구독한 동영상 배경이 표시되며, 선택한 영상이 바탕 화면 아이콘 뒤에서 재생됩니다(디스플레이별 지정, 음량, 속도, 채우기 또는 맞춤, 게임 및 전체 화면에서 일시 중지). 장면 및 웹 배경은 재생되지 않습니다. 직접 만든 동영상도 추가할 수 있습니다(**동영상 추가…**).
 
+**WinRust 모양의 터미널:** 개인 설정의 스위치를 켜면 Windows 터미널의 cmd와 PowerShell에 현재 스타일의 색이 적용되고, cmd를 열면 로고와 시스템 요약이 표시됩니다(AutoRun 값을 사용하며, 스위치를 끄면 제거됩니다).
+
 **Windows에서 바뀌는 것:** 프로그램 파일과 바로 가기 외에는 변경하지 않습니다. Win+I와 작업 표시줄 메뉴에서 Windows 설정 대신 이 창을 엽니다(일부 드문 페이지는 여전히 Windows 설정을 엽니다).
 
 </details>
@@ -243,10 +246,10 @@ topbar는 필요하지 않습니다.
 </details>
 
 <details>
-<summary><b>purge</b> · Tiny11처럼 Clipchamp, News, Weather, Xbox 오버레이, Teams, Cortana, Widgets, Skype 등 기본 제공 앱과 원격 분석 작업을 제거합니다 · <b>되돌릴 수 없습니다</b></summary>
+<summary><b>purge</b> · Tiny11처럼 Clipchamp, News, Weather, Xbox 오버레이, Cortana, Widgets, Skype 등 기본 제공 앱과 원격 분석 작업을 제거합니다 · <b>되돌릴 수 없습니다</b></summary>
 <br>
 
-**Windows에서 바뀌는 것:** **되돌릴 수 없습니다.** 모든 사용자와 Windows 이미지에서 앱을 제거하지만 Store, 설정, 시작 메뉴, 런타임은 유지합니다. 먼저 `purge.exe`를 실행하면 제거할 항목만 표시합니다. **명령줄 전용:** `install purge --yes` (OneDrive 및 Edge: `purge.exe --apply --onedrive --edge`)
+**Windows에서 바뀌는 것:** **되돌릴 수 없습니다.** 모든 사용자와 Windows 이미지에서 앱을 제거하지만 Store, 설정, 시작 메뉴, 런타임은 유지합니다. 먼저 `purge.exe`를 실행하면 제거할 항목만 표시합니다. **명령줄 전용:** `install purge --yes` (OneDrive, Edge 및 Outlook, Teams 등 자주 쓰는 앱: `purge.exe --apply --onedrive --edge --all`)
 
 </details>
 
@@ -296,6 +299,8 @@ Windows 테마를 따라가려면 **Bar settings → Saved looks → Follow Wind
 선택한 스타일은 `%ProgramData%\WinRust\style.txt`에 저장됩니다.
 
 청록색 플로팅 독을 원하면 [Mist Teal](assets/themes/mist-teal.txt)의 두 줄을 `%ProgramData%\WinRust\themes.txt`(UTF-8)에 추가한 뒤 **Bar settings → Saved looks**에서 **Mist Teal Light** 또는 **Mist Teal Dark**를 선택하세요.
+
+[Resource colors](assets/themes/resource-colors.txt)에는 같은 방법으로 추가할 수 있는 스타일이 10개 더 있습니다. **Resource Blue**, **Purple**, **Green**, **Amber**, **Red**가 각각 Light와 Dark로 제공되며, CPU, 메모리, 디스크, 네트워크, GPU에 색이 하나씩 대응합니다. 작업 표시줄, 파일 관리자, 검색, 그리고 메모장과 계산기 같은 도구에 적용되고, 작업 관리자는 자체 색을 유지합니다. 나만의 스타일을 만들려면 한 줄을 복사해 이름과 `RRGGBB` 값을 바꾸세요.
 
 작업 표시줄 설정(투명도 섹션)에서 **미리 보기 배경 투명하게**를 켜면 Alt+Tab 및 작업 표시줄 창 미리 보기의 가장자리가 반투명해집니다. 창 카드, 제목, 실시간 썸네일은 불투명하게 유지됩니다. 기본값은 꺼짐이며 **작업 표시줄 불투명도**와 별개입니다.
 
@@ -480,7 +485,7 @@ plugin-launcher list
 plugin-launcher install <plugin>... --yes (플러그인 이름 하나 이상 또는 기본 구성 요소 전체를 뜻하는 `all`; --yes가 없으면 경고만 표시)
 plugin-launcher update <plugin>|all        (cargo target\release 빌드에서 payload\에서 재설치)
 plugin-launcher uninstall <plugin>
-plugin-launcher rollback --yes           (모두 제거)
+plugin-launcher rollback --yes [--settings] (모두 제거)
 plugin-launcher try [minutes]            (임시 폴더에서 15분간 작업 표시줄 체험 후 원래 상태로 복귀)
 plugin-launcher autoupdate               (WinRust-update 작업이 실행하는 업데이트 확인을 즉시 수행)
 ```

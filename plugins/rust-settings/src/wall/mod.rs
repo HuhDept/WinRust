@@ -8,6 +8,7 @@ mod address;
 mod download;
 mod image;
 pub(super) mod link;
+pub(super) mod lock;
 
 fn not_saved(e: impl std::fmt::Display) -> String {
     tf!("Не удалось сохранить картинку: {}", "Could not save the picture: {}", ar: "تعذّر حفظ الصورة: {}", ja: "画像を保存できませんでした: {}", pt: "Não foi possível salvar a imagem: {}", zh: "无法保存图片：{}", es: "No se pudo guardar la imagen: {}", de: "Das Bild konnte nicht gespeichert werden: {}", fr: "Impossible d’enregistrer l’image : {}", tr: "Resim kaydedilemedi: {}", tw: "無法儲存圖片：{}", ko: "사진을 저장할 수 없습니다: {}", uk: "Не вдалося зберегти зображення: {}", e)

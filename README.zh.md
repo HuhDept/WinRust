@@ -29,7 +29,7 @@
   <a href="CODE_SIGNING.md">Code signing policy</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <b>简体中文</b> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <b>简体中文</b> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a></p>
 
 <p align="center"><img src="docs/screenshots/taskbar.webp" alt="正常主题下的 WinRust 桌面：蓝橙色壁纸上的 Rust Explorer 和设置，底部任务栏显示应用图标、CPU 与内存" width="100%"></p>
 
@@ -132,6 +132,7 @@ Windows 搜索是可选项：在精简过的 Windows 上（例如去掉 Windows 
 - 安装程序窗口里的**全部移除**会撤销一切：Windows 搜索、任务栏、资源管理器和相关服务都会回来。
 - 没有安装程序时（例如被杀毒软件删除）：**设置 → 应用 → 已安装的应用 → WinRust → 卸载**，效果与“移除 WinRust”相同。
 - 一次卸一个插件：`plugin-launcher uninstall <plugin>`（见[命令行](#命令行)）。
+- 全部移除时，缓存和日志也会删除，并询问是否删除你的设置（命令行用 `--settings`）。模组、记事本中未保存的文本和注册表备份始终保留。
 - **如果屏幕上的任务栏或桌面没了：** 按 Ctrl+Alt+Del → 任务管理器 → 运行新任务 → `explorer.exe`，然后运行安装程序并按「全部移除」。
 
 卸载时 `rust-explorer` 会还原安装前保存的服务启动类型和 svchost 分组阈值。没有这些备份的旧安装会保留当前值，并给出一条警告。
@@ -152,7 +153,7 @@ Windows 搜索是可选项：在精简过的 Windows 上（例如去掉 Windows 
 <summary><b>rtaskmgr-win32</b> · 任务管理器（Ctrl+Shift+Esc 打开它）</summary>
 <br>
 
-**对 Windows 的改动：** `taskmgr.exe` 被重定向到它（系统文件本身不动）。同时装 **rs-du** 磁盘清理（30 天隔离区会由每小时更新任务在后台清理，不带盘符的 `--restore` / `--purge` 会处理所有盘符）。设置中也支持关闭结束多个进程或进程树时的确认弹窗。**加速**页里有一批自愿开启、可逆的开关：游戏 / 工作配置文件（停止后台服务、关闭启动器或同步类应用，之后再把它们启动回来；游戏配置开启期间，占满一个核心的后台程序会进入效率模式）、清理内存备用缓存（立即，或 topbar 运行时自动）、拦截 Windows 开始菜单、小组件和「手机连接」的进程、用每周一次的 `winget upgrade` 代替第三方更新器、给构建缓存和游戏库加 Defender 排除项、更快的 NTFS（不记录最后访问时间、不用 8.3 短名）、广告拦截 hosts 文件、减少后台活动（商店应用不在后台运行、不在电脑间分享更新、启动项不再延迟、Defender 计划扫描以低优先级运行），以及关闭基于虚拟化的安全性和内存完整性（游戏更快，内核防护变弱；会先询问）。**启动项**页还会列出登录/启动任务和第三方自启动服务，并给出它们各自拖慢了最近几次启动多少（用 Windows 自己的启动日志）。**什么在变慢**页显示驱动耗时（DPC/中断）、无响应的窗口、慢磁盘和启动耗时。卸载会把这一切改回去
+**对 Windows 的改动：** `taskmgr.exe` 被重定向到它（系统文件本身不动）。同时装 **rs-du** 磁盘清理（30 天隔离区会由每小时更新任务在后台清理，不带盘符的 `--restore` / `--purge` 会处理所有盘符）。设置中也支持关闭结束多个进程或进程树时的确认弹窗。**加速**页里有一批自愿开启、可逆的开关：游戏 / 工作配置文件（停止后台服务、关闭启动器或同步类应用，之后再把它们启动回来；游戏配置开启期间，占满一个核心的后台程序会进入效率模式）、清理内存备用缓存（立即，或 topbar 运行时自动）、让已最小化的程序保持安静（topbar 运行时采用效率模式和较低的内存优先级，还原窗口后立即全速）、拦截 Windows 开始菜单、小组件和「手机连接」的进程、用每周一次的 `winget upgrade` 代替第三方更新器、给构建缓存和游戏库加 Defender 排除项、更快的 NTFS（不记录最后访问时间、不用 8.3 短名）、广告拦截 hosts 文件、减少后台活动（商店应用不在后台运行、不在电脑间分享更新、启动项不再延迟、Defender 计划扫描以低优先级运行），以及关闭基于虚拟化的安全性和内存完整性（游戏更快，内核防护变弱；会先询问）。**启动项**页还会列出登录/启动任务和第三方自启动服务，并给出它们各自拖慢了最近几次启动多少（用 Windows 自己的启动日志）。**什么在变慢**页显示驱动耗时（DPC/中断）、无响应的窗口、慢磁盘和启动耗时。卸载会把这一切改回去
 
 </details>
 
@@ -216,6 +217,8 @@ Windows 搜索是可选项：在精简过的 Windows 上（例如去掉 Windows 
 
 用 Rust 写的设置：显示（分辨率、刷新率）、声音（音量）、电源计划和驱动器空间、按应用调音量和选设备、夜间模式、**Topbar** 设置（安装 `topbar` 时）、拖动排列显示器、网络适配器、每个适配器上的 Wi-Fi（密码或 802.1X）、VPN 和代理、移动热点（名称、密码）、蓝牙、应用、Windows 更新、磁盘清理、主题、快捷键概览、关于。**右键菜单** 页面可以关闭各程序添加到右键菜单的项目（可恢复，文件管理器重启后生效）。蓝牙文件传输、每个网卡的收发流量、程序的大小和安装日期。**安全**页面显示防病毒和防火墙状态，可运行快速、全面或文件夹扫描、更新病毒定义，并显示最近的检测记录以及 SmartScreen、内存完整性、安全启动和 TPM 的状态；关闭保护会打开 Windows 自带的窗口。 **动态壁纸：**“个性化”页面列出你在 Wallpaper Engine 订阅的视频壁纸，并在桌面图标后面播放（可按显示器分别设置，支持音量、速度、填充或适应、游戏和全屏时暂停）；不支持场景和网页壁纸。也可以添加自己的视频（**“添加视频…”**）。
 
+**WinRust 风格终端：**“个性化”中的开关让 Windows 终端里的 cmd 和 PowerShell 使用当前风格的颜色，打开 cmd 时显示徽标和系统信息（通过 AutoRun 值实现，关闭开关即删除）。
+
 **对 Windows 的改动：** 除了一个文件和一个快捷方式，什么都不改。Win+I 和栏上的菜单会打开这个窗口而不是 Windows 设置（只有少数罕见页面仍然打开系统自带的）
 
 </details>
@@ -242,9 +245,9 @@ Windows 搜索是可选项：在精简过的 Windows 上（例如去掉 Windows 
 <summary><b>purge</b> · 像 Tiny11 那样移除捆绑的垃圾 · <b>不可逆，无法撤销</b></summary>
 <br>
 
-像 Tiny11 那样移除捆绑的垃圾：Clipchamp、新闻、天气、Xbox 覆盖层、Teams、Cortana、小组件、Skype 等等，外加遥测任务
+像 Tiny11 那样移除捆绑的垃圾：Clipchamp、新闻、天气、Xbox 覆盖层、Cortana、小组件、Skype 等等，外加遥测任务
 
-**对 Windows 的改动：** **不可逆，无法撤销。** 应用会对所有用户和镜像一并移除；应用商店、设置、开始菜单和运行库保留。先运行 `purge.exe`：它只列出清单。**仅命令行：** `install purge --yes`（OneDrive 和 Edge：`purge.exe --apply --onedrive --edge`）
+**对 Windows 的改动：** **不可逆，无法撤销。** 应用会对所有用户和镜像一并移除；应用商店、设置、开始菜单和运行库保留。先运行 `purge.exe`：它只列出清单。**仅命令行：** `install purge --yes`（OneDrive、Edge 以及 Outlook、Teams 等常用应用：`purge.exe --apply --onedrive --edge --all`）
 
 </details>
 
@@ -290,6 +293,8 @@ Windows 搜索是可选项：在精简过的 Windows 上（例如去掉 Windows 
 选择保存在 `%ProgramData%\WinRust\style.txt`。
 
 想要青色浮动停靠栏：把 [Mist Teal](assets/themes/mist-teal.txt) 中的两行追加到 `%ProgramData%\WinRust\themes.txt`（UTF-8），然后打开**任务栏设置 → 已保存的外观**并选择 **Mist Teal Light** 或 **Mist Teal Dark**。
+
+[Resource colors](assets/themes/resource-colors.txt) 另有十种外观，添加方式相同：**Resource Blue**、**Purple**、**Green**、**Amber** 和 **Red**，各有 Light 和 Dark。电脑的每种资源各有一种颜色：CPU、内存、磁盘、网络和 GPU。它们会应用到任务栏、文件管理器、搜索，以及记事本和计算器等工具；任务管理器保留自己的颜色。要制作自己的外观，请复制一行并更改名称和 `RRGGBB` 值。
 
 让外观跟随 Windows：**任务栏设置 → 已保存的外观 → 跟随 Windows**，分别为浅色（**Light**）和深色（**Dark**）选择一个已保存的外观。WinRust 跟随 Windows 的**应用**模式；选择**使用固定外观**或直接切换主题会退出自动切换。
 
@@ -461,7 +466,7 @@ plugin-launcher list
 plugin-launcher install <plugin>... --yes (一个或多个名字，或者 `all` 表示默认组件；不带 --yes 时只打印警告)
 plugin-launcher update <plugin>|all        (在 cargo target\release 构建中从 payload\ 重装)
 plugin-launcher uninstall <plugin>
-plugin-launcher rollback --yes           (全部移除)
+plugin-launcher rollback --yes [--settings] (全部移除)
 plugin-launcher try [分钟]               (从临时文件夹试用任务栏 15 分钟，之后一切恢复原样)
 plugin-launcher autoupdate               (立刻检查一次更新：WinRust-update 任务跑的就是它)
 ```

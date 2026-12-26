@@ -9,9 +9,8 @@ pub(crate) unsafe fn hit(hwnd: HWND, lp: isize) -> Option<usize> {
     GetClientRect(hwnd, &mut rc);
     let w = rc.right as f32 / s;
     let inside = |b: Box4| x >= b[0] * s && x <= b[2] * s && y >= b[1] * s && y <= b[3] * s;
-    if SETTINGS.get().is_some() {
-        let (_, _, closeb) = settings_boxes(w);
-        return if inside(switch_box(w)) { Some(ID_SWITCH) } else if inside(closeb) { Some(ID_CANCEL) } else { None };
+    if let Some(i) = SETTINGS.get() {
+        return hit_settings_panel(w, i, inside);
     }
     if DIALOG.with_borrow(|d| d.is_some()) {
         let (_, cancel, ok) = dialog_boxes(w);
@@ -32,6 +31,9 @@ pub(crate) unsafe fn hit(hwnd: HWND, lp: isize) -> Option<usize> {
             let upd = UPD_ONLY.get();
             if let Some(i) = desk::gear_at(inside).filter(|_| !upd) {
                 return Some(ID_GEAR + i);
+            }
+            if !upd && inside(wt_pill_box()) {
+                return Some(ID_WT_PILL);
             }
             if let Some(i) = desk::part_at(inside) {
                 return (!upd || STALE[i].load(Relaxed)).then_some(ID_CHECK + i);
@@ -71,17 +73,7 @@ pub(crate) unsafe fn hit(hwnd: HWND, lp: isize) -> Option<usize> {
 /// index, n = rollback.
 pub(crate) unsafe fn click(hwnd: HWND, id: usize) {
     if let Some(i) = SETTINGS.get() {
-        if id == ID_SWITCH && PLUGINS[i].name == "rust-search" {
-            switch_windows_search(hwnd);
-        } else if id == ID_SWITCH {
-            if let Err(e) = set_od_hidden(!od_hidden()) {
-                *MSG.lock().unwrap() = (tf!("Ошибка: {e}", "Error: {e}", ar: "خطأ: {e}", ja: "エラー: {e}", pt: "Erro: {e}", zh: "错误：{e}", es: "Error: {e}", de: "Fehler: {e}", fr: "Erreur : {e}", tr: "Hata: {e}", tw: "錯誤：{e}", uk: "Помилка: {e}"), false);
-            }
-        } else if id == ID_CANCEL {
-            SETTINGS.set(None);
-        }
-        HOVER.set(None);
-        InvalidateRect(hwnd, null(), 0);
+        click_settings_panel(hwnd, i, id);
         return;
     }
     if id == ID_OK || id == ID_CANCEL {
@@ -131,6 +123,9 @@ pub(crate) unsafe fn click(hwnd: HWND, id: usize) {
             HOVER.set(None);
             repaint();
         }
+        (0, ID_WT_PILL) => {
+            if let Some(wt) = wt_index() { SETTINGS.set(Some(wt)); HOVER.set(None); repaint(); }
+        }
         (0, i) if (ID_GEAR..ID_CHECK).contains(&i) => {
             SETTINGS.set(Some(i - ID_GEAR));
             HOVER.set(None);
@@ -145,18 +140,18 @@ pub(crate) unsafe fn click(hwnd: HWND, id: usize) {
         }
         (0, ID_MAIN) if UPD_ONLY.get() => {
             ask(hwnd, Dialog {
-                title: t!("Обновить выбранные?", "Update the selected?", ar: "هل تريد تحديث المحددة؟", ja: "選択したものを更新しますか?", pt: "Atualizar os selecionados?", zh: "更新所选项目？", es: "¿Actualizar lo seleccionado?", tw: "要更新所選項目嗎？", uk: "Оновити вибрані?").into(),
-                text: tf!("Будут обновлены из этой версии установщика: {}. Остальные компоненты не трогаются, настройки сохраняются.", "Updated from this installer: {}. The other components are left alone, settings are kept.", ar: "حُدّثت من هذا المثبّت: {}. وتُترك المكونات الأخرى كما هي، وتبقى الإعدادات.", ja: "このインストーラーから更新: {}。他のコンポーネントは変更されず、設定は保持されます。", pt: "Atualizados a partir deste instalador: {}. Os outros componentes ficam como estão, as configurações são mantidas.", zh: "将用此安装程序更新：{}。其他组件保持不变，设置会保留。", es: "Actualizado desde este instalador: {}. Los demás componentes se dejan como están, la configuración se conserva.", tw: "將由此安裝程式更新：{}。其他元件保持不變，設定將會保留。", uk: "Буде оновлено з цієї версії інсталятора: {}. Інші компоненти залишаться без змін, налаштування збережуться.", names(&picked())),
-                ok: t!("Обновить", "Update", ar: "التحديث", ja: "更新", pt: "Atualizar", zh: "更新", es: "Actualizar", tw: "更新", uk: "Оновити").into(),
+                title: t!("Обновить выбранные?", "Update the selected?", ar: "هل تريد تحديث المحددة؟", ja: "選択したものを更新しますか?", pt: "Atualizar os selecionados?", zh: "更新所选项目？", es: "¿Actualizar lo seleccionado?", tw: "要更新所選項目嗎？", uk: "Оновити вибрані?", de: "Die ausgewählten aktualisieren?").into(),
+                text: tf!("Будут обновлены из этой версии установщика: {}. Остальные компоненты не трогаются, настройки сохраняются.", "Updated from this installer: {}. The other components are left alone, settings are kept.", ar: "حُدّثت من هذا المثبّت: {}. وتُترك المكونات الأخرى كما هي، وتبقى الإعدادات.", ja: "このインストーラーから更新: {}。他のコンポーネントは変更されず、設定は保持されます。", pt: "Atualizados a partir deste instalador: {}. Os outros componentes ficam como estão, as configurações são mantidas.", zh: "将用此安装程序更新：{}。其他组件保持不变，设置会保留。", es: "Actualizado desde este instalador: {}. Los demás componentes se dejan como están, la configuración se conserva.", tw: "將由此安裝程式更新：{}。其他元件保持不變，設定將會保留。", uk: "Буде оновлено з цієї версії інсталятора: {}. Інші компоненти залишаться без змін, налаштування збережуться.", de: "Aus diesem Installer aktualisiert: {}. Die anderen Komponenten bleiben unberührt, Einstellungen bleiben erhalten.", names(&picked())),
+                ok: t!("Обновить", "Update", ar: "التحديث", ja: "更新", pt: "Atualizar", zh: "更新", es: "Actualizar", tw: "更新", uk: "Оновити", de: "Update").into(),
                 danger: false,
                 act: Act::UpdatePicked,
             })
         }
-        (0, i) if i >= ID_CHECK => {
+        (0, i) if (ID_CHECK..ID_CHECK + PLUGINS.len()).contains(&i) => {
             let i = i - ID_CHECK;
             if !locked(i) {
                 MSG.lock().unwrap().0.clear(); // an old error would hide what the choice does
-                let on = !SELECTED[i].fetch_xor(true, Relaxed);
+                let on = if PLUGINS[i].name == "wintools" { wt_toggle_bundle() } else { !SELECTED[i].fetch_xor(true, Relaxed) };
                 let link = linked(PLUGINS[i].name, on).and_then(|(other, v)| Some((PLUGINS.iter().position(|p| p.name == other)?, v)));
                 let (set, memory) = drag(DRAGGED.get(), i, link, |o| SELECTED[o].load(Relaxed));
                 if let Some((o, v)) = set {
@@ -186,7 +181,8 @@ pub(crate) unsafe fn click(hwnd: HWND, id: usize) {
             let mut big: Vec<usize> = add.iter().copied().filter(|&i| PLUGINS[i].name == RUST_EXPLORER || !PLUGINS[i].bulk).collect();
             big.sort_by_key(|&i| PLUGINS[i].name != "purge"); // the one that cannot be undone is read first
             for i in big {
-                text.push_str(&format!("\n\n{}: {}", PLUGINS[i].title.get(), PLUGINS[i].warn.get()));
+                let warn = if PLUGINS[i].name == "wintools" { wt_warning(wt_selected(), PLUGINS[i].warn.get()) } else { PLUGINS[i].warn.get().to_string() };
+                text.push_str(&format!("\n\n{}: {warn}", PLUGINS[i].title.get()));
                 if let Some(note) = (PLUGINS[i].name == RUST_EXPLORER).then(rx_guests_note).flatten() {
                     text.push_str(&format!("\n{note}"));
                 }
@@ -250,6 +246,8 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         WM_LBUTTONUP => {
             if let Some(i) = hit(hwnd, lp) {
                 click(hwnd, i);
+            } else if SETTINGS.get().is_some() {
+                close_settings_if_outside(hwnd, lp);
             }
         }
         WM_KEYDOWN if SETTINGS.get().is_some() && wp as u16 == VK_ESCAPE => {

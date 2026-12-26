@@ -166,41 +166,69 @@ fn sort_renamed(pairs: &[(PathBuf, PathBuf)], at: Vec<PathBuf>, undo: bool) -> (
     (done, left)
 }
 
-fn copy_forward_one(h: HWND, src: &Path, dst: &Path) -> Step {
+fn copy_forward_one(h: HWND, src: &Path, dst: &Path, tracker: &super::copies::Tracker) -> Step {
     if fs::symlink_metadata(src).is_err() { return Step::Failed(not_found_text(src)); }
     if fs::symlink_metadata(dst).is_ok() { return Step::Failed(already_exists_text(dst)); }
     let Some(parent) = dst.parent() else { return Step::Failed(dst.display().to_string()); };
     if fs::symlink_metadata(parent).is_err() { return Step::Failed(not_found_text(parent)); }
-    match sh::copy_as(h, src, dst) {
+    match sh::tracked_copy_as(h, src, dst, Some(tracker)) {
         sh::Outcome::Done => Step::Done,
         sh::Outcome::Cancelled => Step::Cancelled,
         sh::Outcome::Failed(e) => Step::Failed(e),
     }
 }
 
-pub(super) fn copy_forward(h: HWND, pairs: &[(PathBuf, PathBuf)]) -> UndoOutcome {
+pub(super) fn copy_forward(h: HWND, items: &[super::copies::CopyRecord]) -> UndoOutcome {
     let mut completed = Vec::new();
     let mut remaining = Vec::new();
     let mut errors = Vec::new();
-    for (i, pair) in pairs.iter().enumerate() {
-        let (src, dst) = pair;
-        match copy_forward_one(h, src, dst) {
-            Step::Done => completed.push(pair.clone()),
+    for (i, item) in items.iter().enumerate() {
+        let tracker = super::copies::Tracker::default();
+        match copy_forward_one(h, &item.src, &item.dst, &tracker) {
+            Step::Done => completed.extend(tracker.finish(vec![(item.src.clone(), item.dst.clone())])),
             Step::Cancelled => {
-                remaining.extend_from_slice(&pairs[i..]);
-                return UndoOutcome { remaining: Some(UndoAction::Copy(remaining)), completed: (!completed.is_empty()).then_some(UndoAction::Copy(completed)), error: None };
+                remaining.extend_from_slice(&items[i..]);
+                break;
             }
             Step::Failed(e) => {
                 errors.push(e);
-                remaining.push(pair.clone());
+                remaining.push(item.clone());
             }
         }
     }
+    // Redo creates new files with new identities even at the same paths.
     UndoOutcome {
         remaining: (!remaining.is_empty()).then_some(UndoAction::Copy(remaining)),
         completed: (!completed.is_empty()).then_some(UndoAction::Copy(completed)),
         error: (!errors.is_empty()).then(|| errors.join("\n")),
     }
+}
+
+#[cfg(test)]
+#[test]
+fn shell_copy_and_redo_record_the_actual_new_files() {
+    use std::fs;
+    sh::init();
+    let root = std::env::temp_dir().join(format!("rx-shell-copy-history-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let dest = root.join("out");
+    fs::create_dir(&dest).unwrap();
+    let source = root.join("notes.txt");
+    fs::write(&source, "original").unwrap();
+    let target = dest.join("notes.txt");
+    let tracker = super::copies::Tracker::default();
+    let outcome = sh::tracked_fileop(ptr::null_mut(), sh::Op::Copy, std::slice::from_ref(&source), &dest, Some(&tracker));
+    assert!(matches!(outcome, sh::Outcome::Done));
+    let old = tracker.finish(vec![(source, target.clone())]);
+    assert!(old[0].unchanged(|| true));
+    fs::rename(&target, root.join("aside")).unwrap();
+    let result = copy_forward(ptr::null_mut(), &old);
+    let Some(UndoAction::Copy(new)) = result.completed else { panic!("redo failed: {:?}", result.error) };
+    assert!(!old[0].unchanged(|| true));
+    assert!(new[0].unchanged(|| true));
+    fs::write(&target, "edited").unwrap();
+    assert!(!new[0].unchanged(|| true));
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[cfg(test)]

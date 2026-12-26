@@ -15,14 +15,6 @@ pub(super) fn is_on(val: Option<u32>, on_when: u32, default: u32) -> bool {
     val.unwrap_or(default) == on_when
 }
 
-pub(super) fn row_at(y: i32, top: i32, h: i32, n: usize) -> Option<usize> {
-    if y < top {
-        return None;
-    }
-    let i = ((y - top) / h) as usize;
-    (i < n).then_some(i)
-}
-
 pub(super) fn os_name(product: &str, build: u32) -> String {
     // the registry still says "Windows 10" on Windows 11
     if build >= 22000 { product.replace("Windows 10", "Windows 11") } else { product.to_string() }
@@ -47,8 +39,8 @@ pub(super) fn page_for_with(arg: &str, has_topbar: bool) -> usize {
     if a.contains("winrust") {
         return WINRUST_UPDATE_PAGE;
     }
-    if a.contains("personalization-background") {
-        return WALL_PAGE; // also says "personal"
+    if a.contains("personalization-background") || a.contains("lockscreen") {
+        return WALL_PAGE; // "personalization-background" also says "personal"
     }
     let idx = PAGE_KEYS.iter().position(|ks| ks.iter().any(|k| a.contains(k))).unwrap_or(0);
     if page_visible_with(idx, has_topbar) { idx } else { 0 }

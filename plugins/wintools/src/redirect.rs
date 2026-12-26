@@ -5,7 +5,7 @@ use windows_sys::Win32::{
     System::{Diagnostics::Debug::DebugActiveProcessStop, Diagnostics::Debug::DebugSetProcessKillOnExit, Environment::GetCommandLineW, Threading::*},
     UI::Shell::*,
 };
-use winrust_common::{assoc::WT_REPLACES, launch};
+use winrust_common::{assoc::WT_REPLACES, launch, wintools::{WtSelection, WtTool}};
 
 #[derive(PartialEq, Debug)]
 pub enum To {
@@ -127,12 +127,13 @@ fn full_path_with(program: &str, dirs: &TrustedDirs, is_file: impl Fn(&str) -> b
     if let Some(found) = candidates.iter().find(|c| normalized.eq_ignore_ascii_case(c)) {
         return Some(found.clone());
     }
-    // 32-bit processes may invoke 64-bit System32 tools via <Windows>\Sysnative\<exe>; map to System32.
-    if matches!(exe, "notepad.exe" | "calc.exe" | "mmc.exe") {
+    // 32-bit processes may invoke 64-bit System32 tools via <Windows>\Sysnative\<exe>; map to System32 (or Windows for regedit.exe).
+    if matches!(exe, "notepad.exe" | "calc.exe" | "mmc.exe" | "regedit.exe") {
         let win = dirs.windows.trim_end_matches(['\\', '/']);
         let sys32 = dirs.system32.trim_end_matches(['\\', '/']);
         if !win.is_empty() && !sys32.is_empty() && normalized.eq_ignore_ascii_case(&format!(r"{win}\Sysnative\{exe}")) {
-            return Some(format!(r"{sys32}\{exe}"));
+            let s32 = format!(r"{sys32}\{exe}");
+            return Some(if exe == "regedit.exe" && !is_file(&s32) { format!(r"{win}\{exe}") } else { s32 });
         }
     }
     None
@@ -150,27 +151,36 @@ fn full_path(program: &str) -> Option<String> {
     full_path_with(program, &TrustedDirs::system(), |p| std::path::Path::new(p).is_file())
 }
 
+#[cfg(test)]
 pub fn route(program: &str, args: &[String]) -> To {
+    route_with(program, args, WtSelection::ALL)
+}
+
+pub fn route_with(program: &str, args: &[String], enabled: WtSelection) -> To {
     let name = |p: &str| p.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
     match name(program).as_str() {
         // Notepad takes an unquoted path with spaces; its switches (/p prints) stay Windows'
-        "notepad.exe" if !args.iter().any(|a| a.starts_with('/')) => To::Tool("notepad", (!args.is_empty()).then(|| args.join(" "))),
-        "calc.exe" => To::Tool("calc", None),
+        "notepad.exe" if enabled.has(WtTool::Notepad) && !args.iter().any(|a| a.starts_with('/')) => {
+            To::Tool("notepad", (!args.is_empty()).then(|| args.join(" ")))
+        }
+        "calc.exe" if enabled.has(WtTool::Calc) => To::Tool("calc", None),
         // silent imports and exports (/s, /e, file.reg) must keep working
-        "regedit.exe" if args.iter().all(|a| a.eq_ignore_ascii_case("-m") || a.eq_ignore_ascii_case("/m")) => To::Tool("regedit", None),
+        "regedit.exe" if enabled.has(WtTool::Regedit) && args.iter().all(|a| a.eq_ignore_ascii_case("-m") || a.eq_ignore_ascii_case("/m")) => {
+            To::Tool("regedit", None)
+        }
         // another computer, or eventvwr's switches for a saved log (/l: opens an .evtx file), a channel or a query: ours has none of these
         "mmc.exe" if !args.iter().any(|a| ["/computer", "/l:", "/c:", "/f:", "/q:", "/v:"].iter().any(|s| a.to_lowercase().starts_with(s))) => {
             match args.iter().map(|a| name(a)).find(|a| a.ends_with(".msc")).as_deref() {
-                Some("eventvwr.msc") => To::Tool("events", None),
-                Some("devmgmt.msc") => To::Tool("devices", None),
-                Some("diskmgmt.msc") => To::Tool("disks", None),
+                Some("eventvwr.msc") if enabled.mmc_snapin_enabled("eventvwr.msc") => To::Tool("events", None),
+                Some("devmgmt.msc") if enabled.mmc_snapin_enabled("devmgmt.msc") => To::Tool("devices", None),
+                Some("diskmgmt.msc") if enabled.mmc_snapin_enabled("diskmgmt.msc") => To::Tool("disks", None),
                 _ => To::Windows,
             }
         }
         // Windows also starts Media Player as its OLE server (`wmplayer.exe /Play -Embedding`) for its own
         // file types: the file is not on the command line, it comes through COM. wintools cannot be that
         // server, and an empty Player window would leave the program that asked for it waiting.
-        "wmplayer.exe" => {
+        "wmplayer.exe" if enabled.has(WtTool::Player) => {
             let embedding = args.iter().any(|a| matches!(a.to_ascii_lowercase().as_str(), "-embedding" | "/embedding" | "-automation" | "/automation"));
             match args.iter().find(|a| std::path::Path::new(a).is_file()) {
                 _ if embedding => To::Exit,
@@ -203,14 +213,26 @@ fn wait(process: HANDLE) -> u32 {
     code
 }
 
+fn is_reg_file(arg: &str) -> bool {
+    std::path::Path::new(arg).extension().is_some_and(|e| e.eq_ignore_ascii_case("reg"))
+}
+
+/// True when `wintools.exe` was invoked directly with `.reg` file(s) (e.g. "Open with" or `wintools /s foo.reg`).
+pub fn is_reg_invocation(first: &str, rest: &[String]) -> bool {
+    is_reg_file(first)
+        || (matches!(first.to_ascii_lowercase().as_str(), "/s" | "-s" | "/i" | "-i" | "/e" | "-e" | "/a" | "-a" | "/c" | "-c")
+            && rest.iter().any(|a| is_reg_file(a)))
+}
+
 /// Starts `exe` through the shell ("runas" asks UAC) and waits for it: its exit code, or the Win32 error if it did not start.
-fn run_and_wait(verb: &str, exe: &str, args: &str, show: i32) -> Result<u32, u32> {
-    let (verb, exe, args) = (w(verb), w(exe), w(args));
+fn run_and_wait(verb: &str, exe: &str, args: &str, dir: Option<&str>, show: i32) -> Result<u32, u32> {
+    let ((verb, exe, args), dir) = ((w(verb), w(exe), w(args)), dir.map(w));
     unsafe {
         let mut sei: SHELLEXECUTEINFOW = std::mem::zeroed();
         sei.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
         sei.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI; // the caller reports the error
         (sei.lpVerb, sei.lpFile, sei.lpParameters, sei.nShow) = (verb.as_ptr(), exe.as_ptr(), args.as_ptr(), show);
+        sei.lpDirectory = dir.as_ref().map_or(null(), |d| d.as_ptr());
         if ShellExecuteExW(&mut sei) == 0 {
             return Err(GetLastError());
         }
@@ -219,43 +241,59 @@ fn run_and_wait(verb: &str, exe: &str, args: &str, show: i32) -> Result<u32, u32
     }
 }
 
-/// Starts the real program with the same command line. A process created for debugging skips IFEO.
-pub fn pass_through(program: &str) {
-    let Some(resolved) = full_path(program) else {
-        std::process::exit(ERROR_ACCESS_DENIED as i32);
-    };
-    let line = unsafe {
+fn command_line() -> String {
+    unsafe {
         let p = GetCommandLineW();
         let n = (0..).take_while(|&i| *p.add(i) != 0).count();
         String::from_utf16_lossy(std::slice::from_raw_parts(p, n))
-    };
-    let tail = tail(&line);
-    let mut cmd = w(tail);
+    }
+}
+
+/// Starts `exe` with `cmd_line` under `DEBUG_ONLY_THIS_PROCESS` (skipping IFEO), detaches, and waits for its exit code.
+fn spawn_unredirected(exe: &str, cmd_line: &str) -> Result<u32, u32> {
+    let mut cmd = w(cmd_line);
     unsafe {
         let mut si: STARTUPINFOW = std::mem::zeroed();
         si.cb = size_of::<STARTUPINFOW>() as u32;
         let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
-        if CreateProcessW(w(&resolved).as_ptr(), cmd.as_mut_ptr(), null(), null(), 0, DEBUG_ONLY_THIS_PROCESS, null(), null(), &si, &mut pi) != 0 {
-            DebugSetProcessKillOnExit(0);
-            DebugActiveProcessStop(pi.dwProcessId);
-            CloseHandle(pi.hThread);
-            std::process::exit(wait(pi.hProcess) as i32);
+        if CreateProcessW(w(exe).as_ptr(), cmd.as_mut_ptr(), null(), null(), 0, DEBUG_ONLY_THIS_PROCESS, null(), null(), &si, &mut pi) == 0 {
+            return Err(GetLastError());
         }
-        let mut error = GetLastError();
-        if error == ERROR_ELEVATION_REQUIRED {
-            // ask UAC for ourselves with the same arguments; elevated, the start above succeeds
-            if let Ok(me) = std::env::current_exe() {
-                match run_and_wait("runas", &me.display().to_string(), tail, SW_SHOW) {
-                    Ok(code) => std::process::exit(code as i32),
-                    Err(e) => error = e,
-                }
-            }
-        }
-        if error != ERROR_CANCELLED { // "No" in the UAC prompt needs no message
-            os_error(null_mut(), program, error);
-        }
-        std::process::exit(error as i32); // a script must not take this for success
+        DebugSetProcessKillOnExit(0);
+        DebugActiveProcessStop(pi.dwProcessId);
+        CloseHandle(pi.hThread);
+        Ok(wait(pi.hProcess))
     }
+}
+
+fn pass_through_cmd(program: &str, cmd_line: &str) {
+    let Some(resolved) = full_path(program) else { std::process::exit(ERROR_ACCESS_DENIED as i32) };
+    let mut error = match spawn_unredirected(&resolved, cmd_line) {
+        Ok(code) => std::process::exit(code as i32),
+        Err(e) => e,
+    };
+    if error == ERROR_ELEVATION_REQUIRED && let Ok(me) = std::env::current_exe() {
+        // ask UAC for ourselves with the same arguments and working directory; elevated, the start above succeeds
+        let cwd = std::env::current_dir().ok().map(|d| d.display().to_string());
+        match run_and_wait("runas", &me.display().to_string(), cmd_line, cwd.as_deref(), SW_SHOW) {
+            Ok(code) => std::process::exit(code as i32),
+            Err(e) => error = e,
+        }
+    }
+    if error != ERROR_CANCELLED { // "No" in the UAC prompt needs no message
+        os_error(null_mut(), program, error);
+    }
+    std::process::exit(error as i32); // a script must not take this for success
+}
+
+/// Starts the real program with the same command line. A process created for debugging skips IFEO.
+pub fn pass_through(program: &str) {
+    pass_through_cmd(program, tail(&command_line()));
+}
+
+/// Passes a direct `.reg` invocation (`wintools.exe foo.reg`) through to Windows' `regedit.exe`.
+pub fn pass_through_reg() {
+    pass_through_cmd("regedit.exe", &format!("regedit.exe {}", tail(&command_line())));
 }
 
 #[cfg(test)]
@@ -265,9 +303,52 @@ mod tests {
     #[test]
     fn a_shell_start_is_waited_for_and_hands_on_its_exit_code() {
         let cmd = std::env::var("ComSpec").unwrap();
-        assert_eq!(run_and_wait("open", &cmd, "/c exit 7", SW_HIDE), Ok(7));
+        assert_eq!(run_and_wait("open", &cmd, "/c exit 7", None, SW_HIDE), Ok(7));
         let missing = std::env::temp_dir().join(format!("wintools-missing-{}.exe", std::process::id()));
-        assert_eq!(run_and_wait("open", &missing.display().to_string(), "", SW_HIDE), Err(ERROR_FILE_NOT_FOUND));
+        assert_eq!(run_and_wait("open", &missing.display().to_string(), "", None, SW_HIDE), Err(ERROR_FILE_NOT_FOUND));
+        let tmp = std::env::temp_dir().join(format!("wintools-cwd-dir-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&tmp);
+        std::fs::write(tmp.join("marker.reg"), b"").unwrap();
+        let res = run_and_wait("open", &cmd, "/c if exist marker.reg (exit 0) else (exit 3)", Some(&tmp.display().to_string()), SW_HIDE);
+        let _ = std::fs::remove_dir_all(&tmp);
+        assert_eq!(res, Ok(0));
+    }
+
+    #[test]
+    fn spawn_unredirected_runs_child_and_returns_exit_code() {
+        let cmd = std::env::var("ComSpec").unwrap();
+        assert_eq!(spawn_unredirected(&cmd, "cmd.exe /c exit 7"), Ok(7));
+    }
+
+    #[test]
+    fn reg_invocations_and_cli_routing_cover_double_click_and_switches() {
+        let r = |p: &str, a: &[&str]| route(p, &a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(r("regedit.exe", &[]), To::Tool("regedit", None));
+        assert_eq!(r("regedit.exe", &["/m"]), To::Tool("regedit", None));
+        assert_eq!(r("regedit.exe", &["-m"]), To::Tool("regedit", None));
+        assert_eq!(r("regedit.exe", &[r"C:\my folder\test.reg"]), To::Windows);
+        assert_eq!(r(r"C:\Windows\regedit.exe", &[r"C:\my folder\test.reg"]), To::Windows);
+        assert_eq!(r("regedit.exe", &["/s", r"C:\my folder\test.reg"]), To::Windows);
+        assert_eq!(r("regedit.exe", &["-s", "test.reg"]), To::Windows);
+        assert_eq!(r("regedit.exe", &["/e", "out.reg", r"HKCU\Software"]), To::Windows);
+        assert_eq!(r("regedit.exe", &["/a", "out.reg", r"HKCU\Software"]), To::Windows);
+        assert_eq!(r("regedit.exe", &["/c", "in.reg"]), To::Windows);
+        assert_eq!(r("regedit.exe", &["/m", "test.reg"]), To::Windows);
+
+        let inv = |f: &str, a: &[&str]| is_reg_invocation(f, &a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert!(inv(r"C:\my folder\test.reg", &[]));
+        assert!(inv("TEST.REG", &[]));
+        assert!(inv("/s", &[r"C:\my folder\test.reg"]));
+        assert!(inv("-s", &["test.reg"]));
+        assert!(inv("/i", &["test.reg"]));
+        assert!(inv("/e", &["out.reg", r"HKCU\Software"]));
+        assert!(inv("/a", &["out.reg", r"HKCU\Software"]));
+        assert!(inv("/c", &["in.reg"]));
+        assert!(!inv("regedit", &[]));
+        assert!(!inv("notepad", &["test.reg"]));
+        assert!(!inv("/s", &[]));
+        assert!(!inv("/s", &["notes.txt"]));
+        assert!(!inv("notes.txt", &[]));
     }
 
     fn fake_dirs() -> TrustedDirs {
@@ -336,6 +417,11 @@ mod tests {
         assert_eq!(full_path_with(r"C:/Windows/System32/mmc.exe", &dirs, all_exist).as_deref(), Some(r"C:\Windows\System32\mmc.exe"));
         assert_eq!(full_path_with(r"\\?\C:\Windows\System32\calc.exe", &dirs, all_exist).as_deref(), Some(r"C:\Windows\System32\calc.exe"));
         assert_eq!(full_path_with(r"C:\Windows\Sysnative\mmc.exe", &dirs, all_exist).as_deref(), Some(r"C:\Windows\System32\mmc.exe"));
+        assert_eq!(full_path_with(r"C:\Windows\Sysnative\regedit.exe", &dirs, all_exist).as_deref(), Some(r"C:\Windows\System32\regedit.exe"));
+        assert_eq!(
+            full_path_with(r"C:\Windows\Sysnative\regedit.exe", &dirs, |p| !p.contains("System32")).as_deref(),
+            Some(r"C:\Windows\regedit.exe")
+        );
         assert_eq!(
             full_path_with(r"C:\Program Files (x86)\Windows Media Player\wmplayer.exe", &dirs, all_exist).as_deref(),
             Some(r"C:\Program Files (x86)\Windows Media Player\wmplayer.exe")
@@ -428,5 +514,26 @@ mod tests {
         assert_eq!(r("wmplayer.exe", &[]), To::Tool("player", None));
         assert_eq!(tail(r#""C:\a b\wintools.exe"  "C:\x\mmc.exe" gpedit.msc"#), r#""C:\x\mmc.exe" gpedit.msc"#);
         assert_eq!(tail("w.exe"), "");
+    }
+
+    #[test]
+    fn deselected_mmc_snapins_and_tools_pass_through_to_windows() {
+        let rw = |p: &str, a: &[&str], sel: WtSelection| {
+            route_with(p, &a.iter().map(|s| s.to_string()).collect::<Vec<_>>(), sel)
+        };
+        let events_only = WtSelection::EMPTY.with(WtTool::Events, true);
+        assert_eq!(rw("mmc.exe", &["eventvwr.msc"], events_only), To::Tool("events", None));
+        assert_eq!(rw("mmc.exe", &["devmgmt.msc"], events_only), To::Windows);
+        assert_eq!(rw("mmc.exe", &["diskmgmt.msc"], events_only), To::Windows);
+        assert_eq!(rw("notepad.exe", &["a.txt"], events_only), To::Windows);
+        assert_eq!(rw("calc.exe", &[], events_only), To::Windows);
+        assert_eq!(rw("regedit.exe", &[], events_only), To::Windows);
+        assert_eq!(rw("wmplayer.exe", &[], events_only), To::Windows);
+        assert_eq!(rw("wmplayer.exe", &["/Play", "-Embedding"], events_only), To::Windows);
+
+        let dev_disk = WtSelection::EMPTY.with(WtTool::Devices, true).with(WtTool::Disks, true);
+        assert_eq!(rw("mmc.exe", &["eventvwr.msc"], dev_disk), To::Windows);
+        assert_eq!(rw("mmc.exe", &[r"C:\Windows\System32\DEVMGMT.MSC"], dev_disk), To::Tool("devices", None));
+        assert_eq!(rw("mmc.exe", &["diskmgmt.msc"], dev_disk), To::Tool("disks", None));
     }
 }

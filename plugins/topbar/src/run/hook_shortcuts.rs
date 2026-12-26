@@ -3,7 +3,7 @@
 use super::*;
 use super::desktops::switch_desktop;
 use super::hook::held_mods;
-use super::hook_match::{ShellHook, ctrl_esc_start, first_press, match_shell_hook, match_window_mgmt_hook, matches_emoji_hook, matches_win_q_fallback, owns_shell_hook};
+use super::hook_match::{ShellHook, ctrl_esc_start, first_press, match_shell_hook, match_window_mgmt_hook, matches_bar_toggle, matches_emoji_hook, matches_win_q_fallback, owns_shell_hook, panel_key, win_digit};
 use super::synth::{queue_mask, suppress_start};
 
 pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool {
@@ -70,6 +70,14 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
             }
         }
     }
+    // HDR on or off (default Win+Alt+B, as in Windows, where only the Game Bar listens for it)
+    if is(Action::BarHdr) {
+        if first_press(&WIN_HELD, k.vkCode, down0) {
+            eat_win();
+            crate::quick::hdr_key();
+        }
+        return true;
+    }
     // Win+Shift+R: record the screen, or end the recording
     if opt(Opt::NoSnip) == 0 {
         for (action, command) in [(Action::BarPinClipboard, 6), (Action::BarPinsVisible, 7), (Action::BarPinsPass, 8)] {
@@ -127,10 +135,10 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
         return true;
     }
     // Win+1..9: the n-th app button of the bar (Windows 11 taskbar behaviour)
-    if (0x31..=0x39).contains(&k.vkCode) && held_win() && !held(VK_CONTROL) && !held(VK_MENU) && !held(VK_SHIFT) {
+    if let Some(n) = win_digit(cur, k.vkCode, opt(Opt::NoWinNum) != 0) {
         if first_press(&WIN_HELD, k.vkCode, down0) {
             suppress_start(); // a key between Win down and up: no Start menu on release
-            PostMessageW(BAR.load(Relaxed) as HWND, WIN_NUM, k.vkCode as usize - 0x31, 0);
+            PostMessageW(BAR.load(Relaxed) as HWND, WIN_NUM, n, 0);
         }
         return true;
     }
@@ -172,7 +180,7 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
                 if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
                     eat_win();
                     match act {
-                        ShellHook::Files => { crate::shared::spawn(|| unsafe { open(&wide(winrust_common::THIS_PC)); }); }
+                        ShellHook::Files => { crate::shared::spawn(|| unsafe { open_files_shortcut(); }); }
                         // Show desktop: the shortcut alone may be primary-only (setting read on each press)
                         ShellHook::Desktop => { crate::shared::spawn(winrust_common::desktop::toggle_shortcut); }
                         ShellHook::Settings => { crate::shared::spawn(|| winrust_common::settings::open("ms-settings:")); }
@@ -247,10 +255,17 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
         }
         return true;
     }
-    // Win+A / Win+N / Win+P while the shell is absent. Ignore auto-repeat.
-    if cur == sc::MOD_WIN && panel_key(&sc::cached_table(), cur, k.vkCode, EXPLORER_UP.load(Relaxed)) {
+    // Show or hide the taskbar (unbound by default, configurable in Shortcuts, #2950)
+    if matches_bar_toggle(&sc::cached_table(), cur, k.vkCode) {
+        if first_press(&WIN_HELD, k.vkCode, down0) { eat_win(); PostMessageW(BAR.load(Relaxed) as HWND, BAR_TOGGLE, 0, 0); }
+        return true;
+    }
+    // Win+A / Win+G / Win+N / Win+P while the shell is absent (or Win was swallowed over a protected game). Ignore auto-repeat.
+    let shell_sees_win = EXPLORER_UP.load(Relaxed) && SWALLOWED_WIN.load(Relaxed) == 0;
+    if cur == sc::MOD_WIN && panel_key(&sc::cached_table(), cur, k.vkCode, shell_sees_win) {
         if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
             eat_win();
+            SWALLOWED_KEYS.with_borrow_mut(|keys| if !keys.contains(&k.vkCode) { keys.push(k.vkCode); });
             PostMessageW(BAR.load(Relaxed) as HWND, WIN_PANEL, k.vkCode as usize, 0);
         }
         return true;
@@ -264,22 +279,4 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
         return true;
     }
     false
-}
-
-// Leave Explorer's bindings and any explicit global remap alone.
-fn panel_key(table: &sc::Table, mods: u32, vk: u32, explorer: bool) -> bool {
-    !explorer && mods == sc::MOD_WIN && matches!(vk, 0x41 | 0x4E | 0x50)
-        && !sc::ALL.iter().any(|a| a.global() && table[*a as usize].matches(mods, vk))
-}
-
-#[test]
-fn panel_keys_yield_to_explorer_and_remaps() {
-    let mut table = sc::ALL.map(|a| a.default());
-    for key in [0x41, 0x4E, 0x50] {
-        assert!(panel_key(&table, sc::MOD_WIN, key, false));
-        assert!(!panel_key(&table, sc::MOD_WIN, key, true));
-        assert!(!panel_key(&table, sc::MOD_WIN | sc::MOD_SHIFT, key, false));
-    }
-    table[Action::BarClip as usize] = sc::Shortcut::new(sc::MOD_WIN, 0x41);
-    assert!(!panel_key(&table, sc::MOD_WIN, 0x41, false));
 }

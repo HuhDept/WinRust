@@ -1,11 +1,12 @@
 use super::codec::Enc;
+use super::format;
 pub(super) use super::place::{invalidate_place, place_of, read};
 use crate::{draw::{self, Font}, gui::*, richedit::*, theme};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 use windows_sys::Win32::Graphics::Gdi::*;
-use winrust_common::{style::pal, t, tf};
+use winrust_common::{Lang, lang, style::pal, tf};
 
 #[derive(Clone)]
 pub(super) struct Doc {
@@ -59,6 +60,7 @@ thread_local! {
     pub(super) static CUR: Cell<usize> = const { Cell::new(0) };
     pub(super) static MAIN_H: Cell<isize> = const { Cell::new(0) };
     pub(super) static FIND: RefCell<(String, String)> = const { RefCell::new((String::new(), String::new())) };
+    pub(super) static CASE: Cell<bool> = const { Cell::new(false) }; // Find and Replace tell "One" from "one"
     pub(super) static FACE: RefCell<Option<LOGFONTW>> = const { RefCell::new(None) };
     pub(super) static EDITOR_FONT: FontCache = const { FontCache::new() };
     pub(super) static ZOOM: Cell<u32> = const { Cell::new(100) };
@@ -100,8 +102,28 @@ pub(super) fn modified(e: HWND) -> bool {
     send(e, EM_GETMODIFY, 0, 0) != 0
 }
 
+pub(super) fn untitled_for(l: Lang) -> &'static str {
+    match l {
+        Lang::Ru => "Без имени", Lang::En => "Untitled", Lang::Ja => "無題", Lang::Pt => "Sem título",
+        Lang::Zh => "无标题", Lang::Cs => "Bez názvu", Lang::Es => "Sin título", Lang::De => "Unbenannt",
+        Lang::Fr => "Sans titre", Lang::Tr => "Adsız", Lang::ZhTw => "未命名", Lang::Ko => "제목 없음", Lang::Uk => "Без імені", Lang::Ar => "بلا عنوان",
+    }
+}
+
+pub(super) fn app_title_for(l: Lang) -> &'static str {
+    match l {
+        Lang::Ru => "Блокнот", Lang::En => "Notepad", Lang::Ja => "メモ帳", Lang::Pt => "Bloco de Notas",
+        Lang::Zh => "记事本", Lang::Cs => "Poznámkový blok", Lang::Es => "Bloc de notas", Lang::De => "Editor",
+        Lang::Fr => "Bloc-notes", Lang::Tr => "Not Defteri", Lang::ZhTw => "記事本", Lang::Ko => "메모장", Lang::Uk => "Блокнот", Lang::Ar => "المفكرة",
+    }
+}
+
+pub(super) fn window_title_for(l: Lang, file_name: Option<&str>, dirty: bool) -> String {
+    format!("{}{} — {}", if dirty { "*" } else { "" }, file_name.unwrap_or_else(|| untitled_for(l)), app_title_for(l))
+}
+
 pub(super) fn name(d: &Doc) -> String {
-    d.path.as_ref().and_then(|p| p.file_name()).map_or_else(|| t!("Без имени", "Untitled", ar: "بلا عنوان", tw: "未命名", uk: "Без імені", es: "Sin título", fr: "Sans titre", de: "Unbenannt", tr: "Adsız").into(), |n| n.to_string_lossy().into_owned())
+    d.path.as_ref().and_then(|p| p.file_name()).map_or_else(|| untitled_for(lang!()).into(), |n| n.to_string_lossy().into_owned())
 }
 
 pub(super) fn titles() {
@@ -113,7 +135,8 @@ pub(super) fn titles() {
         }
     }
     let d = doc();
-    let title = format!("{}{} — {}", if modified(d.edit as HWND) { "*" } else { "" }, name(&d), t!("Блокнот", "Notepad", ar: "Notepad", tw: "記事本", uk: "Блокнот", es: "Bloc de notas", fr: "Bloc-notes", de: "Editor", tr: "Not Defteri"));
+    let file = d.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy());
+    let title = window_title_for(lang!(), file.as_deref(), modified(d.edit as HWND));
     set_text(main_h(), &title);
     status_redraw();
 }
@@ -214,15 +237,8 @@ pub(super) fn status_parts() -> Option<[String; 5]> {
     send(e, EM_EXGETSEL, 0, &mut sel as *mut _ as isize);
     let (line, col) = place_of(e, sel.cpMax);
     let n = length(e);
-    let enc = match d.enc {
-        Enc::Utf8 => "UTF-8",
-        Enc::Utf8Bom => "UTF-8 BOM",
-        Enc::Utf16Le => "UTF-16 LE",
-        Enc::Utf16Be => "UTF-16 BE",
-        Enc::Ansi => "ANSI",
-    };
-    let eol = if d.lf { "Unix (LF)" } else { "Windows (CRLF)" };
-    Some([tf!("Стр {}, стлб {}", "Ln {}, Col {}", ar: "Ln {}، Col {}", tw: "第 {} 行，第 {} 欄", uk: "Ряд {}, стп {}", es: "Lín {}, Col {}", fr: "Ln {}, Col {}", de: "Z {}, S {}", tr: "St {}, Stn {}", line + 1, col + 1), tf!("Символов: {n}", "{n} characters", ar: "{n} حرفًا", tw: "{n} 個字元", uk: "Символів: {n}", es: "{n} caracteres", fr: "{n} caractères", de: "{n} Zeichen", tr: "{n} karakter"), format!("{}%", ZOOM.get()), eol.into(), enc.into()])
+    let (enc, eol) = format::names(d.enc, d.lf);
+    Some([tf!("Стр {}, стлб {}", "Ln {}, Col {}", ar: "Ln {}، Col {}", ja: "{} 行、{} 列", pt: "Ln {}, Col {}", ar: "Ln {}، Col {}", zh: "第 {} 行，第 {} 列", cs: "Ř {}, Sl {}", tw: "第 {} 行，第 {} 欄", ko: "줄 {}, 열 {}", uk: "Ряд {}, стп {}", es: "Lín {}, Col {}", fr: "Ln {}, Col {}", ar: "Ln {}، Col {}", de: "Z {}, S {}", tr: "St {}, Stn {}", line + 1, col + 1), tf!("Символов: {n}", "{n} characters", ar: "{n} حرفًا", ja: "{n} 文字", pt: "{n} caracteres", zh: "{n} 个字符", cs: "{n} znaků", tw: "{n} 個字元", ko: "{n}자", uk: "Символів: {n}", es: "{n} caracteres", fr: "{n} caractères", de: "{n} Zeichen", tr: "{n} karakter"), format!("{}%", ZOOM.get()), eol.into(), enc.into()])
 }
 
 pub(super) fn status_redraw() {
@@ -255,6 +271,7 @@ pub(super) fn paint(h: HWND) {
             let w = draw::width(dc, part, &f);
             draw::text(dc, part, RECT { left: x - w - px(2), right: x, ..s }, p.dim, &f, DT_RIGHT | one);
             x -= w + px(16);
+            if i < 2 { format::SPOT.set(x) }
             if i < 2 {
                 draw::fill(dc, &RECT { left: x, right: x + 1, top: s.top + px(8), bottom: s.bottom - px(7) }, p.line);
                 x -= px(16);
@@ -335,6 +352,25 @@ mod tests {
             assert!(!valid(second), "teardown must delete the cached editor font");
             assert_eq!(EDITOR_FONT.with(FontCache::take), None);
             FACE.set(None);
+        }
+    }
+
+    #[test]
+    fn notepad_titles_are_localized_across_all_ui_languages() {
+        use Lang::*;
+        // Unit tests run with Russian as the active lang!() language.
+        assert_eq!(window_title_for(lang!(), None, false), "Без имени — Блокнот");
+        assert_eq!(window_title_for(Pt, None, false), "Sem título — Bloco de Notas");
+        assert_eq!(window_title_for(Pt, Some("notas.txt"), true), "*notas.txt — Bloco de Notas");
+        assert_eq!(window_title_for(En, None, false), "Untitled — Notepad");
+        assert_eq!(window_title_for(Ja, None, false), "無題 — メモ帳");
+        assert_eq!(window_title_for(Zh, None, false), "无标题 — 记事本");
+        assert_eq!(window_title_for(ZhTw, None, false), "未命名 — 記事本");
+        assert_eq!(window_title_for(Ko, None, false), "제목 없음 — 메모장");
+        assert_eq!(window_title_for(Cs, None, false), "Bez názvu — Poznámkový blok");
+        for l in [Ru, Ja, Pt, Zh, Cs, Es, De, Fr, Tr, ZhTw, Ko, Uk] {
+            assert_ne!(untitled_for(l), "Untitled", "missing untitled translation for {l:?}");
+            assert_ne!(app_title_for(l), "Notepad", "missing notepad title translation for {l:?}");
         }
     }
 }

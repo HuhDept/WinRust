@@ -125,14 +125,30 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     // tabs
     let drag = TABDRAG.get().filter(|d| d.moved);
     for (i, t) in l.tabs.iter().enumerate() {
+        if t.right <= t.left { continue; }
         let on = i == active;
+        let (th, ta) = (hv(TAB + i as i32, hot == TAB + i as i32 || hot == CLOSE + i as i32), hv(TAB_ACTIVE + i as i32, on));
+
         let th = hv(TAB + i as i32, hot == TAB + i as i32 || hot == CLOSE + i as i32);
         let ta = if modern { if on { 1.0 } else { 0.0 } } else { hv(1000 + i as i32, on) };
+
         let p = press_t(TAB + i as i32);
         let base = mix(mix(mix(pal().bg, pal().hover, th), if modern { band } else { pal().active }, ta), pal().accent, 0.35 * p);
         let (picked, pulled) = drag.map_or((false, false), |d| (d.from == i, d.from == i && d.outside && (l.tabs.len() > 1 || !d.target.is_null())));
         // the dragged tab is dimmed in its old place (or lit while it is being pulled out into a new window)
         fill(dc, *t, if pulled { mix(base, pal().accent, 0.45) } else if picked { mix(base, pal().bg, 0.55) } else { base }, sc(8));
+        if ta > 0.01 {
+            let half = sc(12).min((t.right - t.left) / 2);
+            let cx = (t.left + t.right) / 2;
+            fill(dc, rc(cx - half, t.bottom - sc(3), cx + half, t.bottom), mix(pal().active, pal().accent, ta), sc(3));
+        }
+        SelectObject(dc, f_txt);
+        let close = if labels.len() > 1 { l.close[i] } else { rc(0, 0, 0, 0) };
+        let (text_r, has_spot) = tab_caption(*t, close, colors[i].is_some());
+        if has_spot { if let Some(c) = colors[i] { spot(dc, t.left + sc(16), (t.top + t.bottom) / 2, c); } }
+        if text_r.right > text_r.left { text(dc, &labels[i], text_r, mix(pal().dim, pal().text, ta.max(th)), DT_LEFT); }
+        if labels.len() > 1 && l.close[i].right > 0 && (on || th > 0.05) {
+
         if modern {
             if on { fill(dc, rc(t.left, t.bottom - sc(5), t.right, t.bottom), band, 0); }
             SelectObject(dc, f_txt);
@@ -148,6 +164,7 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
             text(dc, &labels[i].0, rc(t.left + sc(if colors[i].is_some() { 26 } else { 14 }), t.top, t.right - sc(if labels.len() > 1 && l.close[i].right > 0 { 30 } else { 10 }), t.bottom), mix(pal().dim, pal().text, ta.max(th)), DT_LEFT);
         }
         if l.close[i].right > 0 && (modern || labels.len() > 1 && (on || th > 0.05)) {
+
             let c = l.close[i];
             glow(dc, CLOSE + i as i32, c, mix(pal().bg, pal().active, ta), pal().hover, sc(6), hot == CLOSE + i as i32);
             SelectObject(dc, f_small);
@@ -158,30 +175,71 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     // and a ghost of a locally dragged tab following the pointer
     let local = drag.filter(|d| !d.outside && l.tabs.len() > 1);
     if let Some(slot) = local.map(|d| d.slot).or(REMOTE_HOVER.get()) {
-        let n = l.tabs.len();
-        let gx = if slot == 0 {
-            l.tabs.first().map_or(sc(12), |t| t.left - sc(2))
-        } else if slot >= n {
-            l.tabs.last().map_or(sc(12), |t| t.right + sc(2))
-        } else {
-            l.tabs[slot].left - sc(2)
-        };
+        let gx = tab_gap_x(&l.tabs, slot, sc(12), sc(2));
         fill(dc, rc(gx - sc(5), sc(12), gx + sc(5), sc(32)), mix(pal().bg, pal().accent, 0.28), sc(5));
     }
     if let Some(d) = local {
-        if let Some(from_t) = l.tabs.get(d.from) {
+        if let (Some(from_t), Some(from_label)) = (l.tabs.get(d.from), labels.get(d.from)) {
             let gw = (from_t.right - from_t.left).clamp(sc(76), sc(180));
             let gl = (d.x - gw / 2).clamp(sc(8), (cr.right - sc(8) - gw).max(sc(8)));
             let g = rc(gl, sc(11), gl + gw, sc(33));
             fill(dc, g, pal().accent, sc(8));
             fill(dc, rc(g.left + 1, g.top + 1, g.right - 1, g.bottom - 1), mix(pal().active, pal().accent, 0.10), sc(7));
             SelectObject(dc, f_txt);
+            text(dc, from_label, rc(g.left + sc(10), g.top, g.right - sc(10), g.bottom), pal().text, DT_LEFT);
+
             text(dc, &labels[d.from].0, rc(g.left + sc(10), g.top, g.right - sc(10), g.bottom), pal().text, DT_LEFT);
+
         }
     }
-    glow(dc, PLUS, l.plus, pal().bg, pal().hover, sc(6), hot == PLUS);
     SelectObject(dc, f_small);
-    text(dc, "\u{E710}", l.plus, pal().dim, DT_CENTER);
+    for (k, r, g, enabled) in [(TABS_PREV, l.tabs_prev, "\u{E76B}", l.can_prev()), (TABS_NEXT, l.tabs_next, "\u{E76C}", l.can_next())] {
+        if r.right <= r.left { continue; }
+        if enabled { glow(dc, k, r, pal().bg, pal().hover, sc(6), hot == k); }
+        text(dc, g, r, if enabled { mix(pal().dim, pal().text, if hot == k { 1.0 } else { 0.4 }) } else { off() }, DT_CENTER);
+    }
+    if l.plus.right > l.plus.left {
+        glow(dc, PLUS, l.plus, pal().bg, pal().hover, sc(6), hot == PLUS);
+        text(dc, "\u{E710}", l.plus, pal().dim, DT_CENTER);
+    }
+
+    // toolbar buttons
+    SelectObject(dc, f_glyph);
+    for (k, r, g, enabled) in [(BACK, l.back, "\u{E72B}", can_back), (FWD, l.fwd, "\u{E72A}", can_fwd), (UP, l.up, "\u{E74A}", true), (RELOAD, l.reload, "\u{E72C}", true), (SEARCH, l.search, "\u{E721}", true), (VIEW, l.view, if thumbs { "\u{E80A}" } else { "\u{E8FD}" }, true), (MORE, l.more, "\u{E712}", true)] {
+        if r.right <= r.left { continue; }
+        if enabled { glow(dc, k, r, pal().bg, pal().hover, sc(8), hot == k); }
+        text(dc, g, r, if enabled { pal().text } else { off() }, DT_CENTER);
+    }
+    // the details pane toggle: lit while the pane is shown
+    if l.side.right > l.side.left {
+        let side_on = crate::details::enabled();
+        let side_base = if side_on { mix(pal().bg, pal().accent, 0.16) } else { pal().bg };
+        if side_on { fill(dc, l.side, side_base, sc(8)); }
+        glow(dc, SIDE, l.side, side_base, pal().hover, sc(8), hot == SIDE);
+        text(dc, "\u{E946}", l.side, if side_on { pal().accent } else { pal().text }, DT_CENTER);
+    }
+
+    // New button with its drop-down chevron
+    if l.new.right > l.new.left {
+        glow(dc, NEW, l.new, pal().bg, pal().hover, sc(8), hot == NEW);
+        SelectObject(dc, f_glyph);
+        text(dc, "\u{E710}", rc(l.new.left + sc(10), l.new.top, l.new.left + sc(26), l.new.bottom), pal().text, DT_CENTER);
+        if l.new.right - l.new.left > sc(36) {
+            SelectObject(dc, f_txt);
+            text(dc, new_label(), rc(l.new.left + sc(30), l.new.top, l.new.right - sc(20), l.new.bottom), pal().text, DT_LEFT);
+            SelectObject(dc, f_small);
+            text(dc, "\u{E70D}", rc(l.new.right - sc(20), l.new.top, l.new.right - sc(6), l.new.bottom), pal().dim, DT_CENTER);
+            SelectObject(dc, f_glyph);
+        }
+    }
+
+    for (i, r) in l.cmds.iter().enumerate() {
+        glow(dc, CMD + i as i32, *r, pal().bg, pal().hover, sc(8), hot == CMD + i as i32);
+        text(dc, CMD_GLYPHS[i], *r, pal().text, DT_CENTER);
+    }
+
+    // address pill: accent outline while it is being edited
+
 
     let focused = !edit.is_null() && GetFocus() == edit;
     let typing = modern && focused && asking();

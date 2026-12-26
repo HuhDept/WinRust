@@ -78,12 +78,7 @@ impl App {
     }
 
     pub fn btn_enabled(&self, ui: &Ui, d: &Data, b: Btn) -> bool {
-        let has_sel = ui.sel.is_some();
-        match b {
-            Btn::RunTask | Btn::More => true,
-            Btn::SvcStart | Btn::SvcStop | Btn::StartEnable | Btn::StartDisable => ui.rows.iter().find(|r| Some(&r.key) == ui.sel.as_ref()).is_some_and(|r| applies(d, r, b)),
-            Btn::EndTask | Btn::Restart | Btn::Efficiency | Btn::RuleDelete | Btn::BoostOn | Btn::BoostOff => has_sel,
-        }
+        enabled(ui, d, b)
     }
 
     /// The tip of the cell under the mouse: why a process is suspicious, or the whole text of a cell that is cut.
@@ -97,7 +92,7 @@ impl App {
         let text = row.cells.get(c).filter(|t| !t.is_empty())?;
         let need = unsafe {
             let dc = GetDC(hwnd);
-            let g = G { dc, s: self.scale, th: ui.th, fonts: &self.fonts };
+            let g = G { dc, seen: std::ptr::null_mut(), s: self.scale, th: ui.th, fonts: &self.fonts };
             let left = if c == 0 { name_x(&g, ui.page, row) } else { g.px(8.0) };
             let w = left + g.text_w(text, Font::Ui) + g.px(8.0);
             ReleaseDC(hwnd, dc);
@@ -217,6 +212,15 @@ pub(super) fn tip_text(s: &str) -> String {
     match s.char_indices().nth(600) {
         Some((i, _)) => format!("{}…", &s[..i]),
         None => s.into(),
+    }
+}
+
+/// Whether a button above the list can be pressed.
+pub(super) fn enabled(ui: &Ui, d: &Data, b: Btn) -> bool {
+    match b {
+        Btn::RunTask | Btn::More => true,
+        Btn::SvcStart | Btn::SvcStop | Btn::StartEnable | Btn::StartDisable => ui.rows.iter().find(|r| Some(&r.key) == ui.sel.as_ref()).is_some_and(|r| applies(d, r, b)),
+        Btn::EndTask | Btn::Restart | Btn::Efficiency | Btn::RuleDelete | Btn::BoostOn | Btn::BoostOff => ui.sel.is_some(),
     }
 }
 

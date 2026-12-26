@@ -116,12 +116,6 @@ pub(crate) fn type_char(a: &mut App, c: char) -> bool {
     true
 }
 
-/// The first line with something in it of a text from the clipboard, which ends at its zero.
-pub(crate) fn first_line(text: &[u16]) -> String {
-    let end = text.iter().position(|&c| c == 0).unwrap_or(text.len());
-    String::from_utf16_lossy(&text[..end]).lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default().to_string()
-}
-
 pub(crate) fn step_search_anim(current: f32, focused: bool, step: f32) -> (f32, bool) {
     let target = if focused { 1.0 } else { 0.0 };
     let diff = target - current;
@@ -254,12 +248,8 @@ pub(crate) fn row_reset_rect(right_x: i32, top: i32, bot: i32) -> [i32; 4] {
 
 pub(crate) fn hit_test(a: &App, cw_log: i32, ch_log: i32, lx: i32, ly: i32) -> Option<Hit> {
     let inside = |r: [i32; 4]| lx >= r[0] && lx <= r[2] && ly >= r[1] && ly <= r[3];
-    if inside(search_rect()) {
-        return Some(Hit::Search);
-    }
-    if inside(show_all_rect(ch_log)) {
-        return Some(Hit::ShowAll);
-    }
+    if inside(search_rect()) { return Some(Hit::Search); }
+    if inside(show_all_rect(ch_log)) { return Some(Hit::ShowAll); }
     let tools = sidebar_tools(&a.installed, a.show_all);
     for idx in 0..=tools.len() {
         if inside(nav_rect(idx)) {
@@ -386,13 +376,6 @@ mod tests {
         assert_eq!(a.query.chars().count(), 48, "characters, not bytes");
         a.recording = Some(Action::DiskUp);
         assert!(!should_translate_key(&a) && !type_char(&mut a, 'x'));
-    }
-
-    #[test]
-    fn a_pasted_text_gives_its_first_line() {
-        let line = |s: &str| first_line(&s.encode_utf16().collect::<Vec<_>>());
-        assert_eq!(line("\r\n  Close tab \r\nNew tab\0rest"), "Close tab");
-        assert_eq!((line("Поиск"), line("\0Close"), line(" \r\n")), ("Поиск".into(), String::new(), String::new()));
     }
 
     #[test]

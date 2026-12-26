@@ -80,6 +80,7 @@ pub(crate) fn stretch(mut pt: POINT, m: RECT, reach: i32, outside: impl Fn(POINT
 }
 
 /// `edge_rule` for a window: only a resizable window that is not maximized snaps.
+#[cfg(test)]
 pub(crate) fn decide(pt: POINT, m: RECT, a: RECT, resizable: bool, maximized: bool) -> Option<(Edge, RECT)> {
     if !resizable || maximized {
         return None;
@@ -120,6 +121,8 @@ pub(crate) const CAP_MS: u64 = 120_000;
 /// The preview sits this far inside the target, like Windows'.
 pub(crate) const INSET: i32 = 8;
 const TICK_MS: u32 = 16;
+/// Slower liveness poll when neither drag-snap nor auto-tiling can show a preview during this drag.
+const LIVENESS_TICK_MS: u32 = 250;
 const TIMER: usize = 1;
 /// Snap groups are read again once the dropped window has arrived.
 const ARRIVED: usize = 2;
@@ -190,11 +193,15 @@ pub(crate) fn check_drag(
 }
 
 
+mod cache;
+mod overlay;
 mod window;
 
-pub(crate) use window::{edge_target, from, moving, refresh_later, start, stop};
+pub(crate) use window::{edge_target, from, invalidate_monitors, moving, refresh_later, start, stop};
 #[cfg(test)]
-use window::{Pmv2, PREVIEW, DRAG, show_at};
+use overlay::{Pmv2, PREVIEW, show_at};
+#[cfg(test)]
+use window::DRAG;
 
 #[cfg(test)]
 mod tests {
