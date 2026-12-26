@@ -42,7 +42,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 InvalidateRect(h, ptr::null(), 1);
             } else {
                 ui::restyle(h);
-                winrust_common::icons::apply(h, 1);
+                winrust_common::icons::apply_explorer(h);
             }
             return 0;
         }

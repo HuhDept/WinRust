@@ -221,8 +221,11 @@ pub(crate) unsafe fn present(hwnd: HWND, wdc: HDC, dc: HDC, bits: *mut u32, bg: 
 /// Converts opacity percent (`0..=100`) to background alpha, floored at `1` so clicks still hit the bar.
 pub(super) fn bar_alpha_of(opacity: u8) -> u8 { ((255 * opacity.min(100) as u32 / 100) as u8).max(1) }
 
-/// The background's alpha for the chosen bar opacity (never 0 so the bar stays clickable).
-pub(crate) fn bar_alpha() -> u8 { bar_alpha_of(i18n::style::bar_opacity()) }
+/// The background's alpha for the chosen bar opacity (never 0 so the bar stays clickable). Solid while Windows'
+/// transparency effects are off.
+pub(crate) fn bar_alpha() -> u8 {
+    bar_alpha_of(i18n::style::shown_opacity(i18n::style::bar_opacity(), i18n::style::transparency_effects()))
+}
 
 /// Vertical inset of the bar's buttons from the bar's top and bottom edges; the Windows 7 style is a little lower.
 pub(crate) fn bar_btn_inset() -> i32 {

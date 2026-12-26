@@ -93,7 +93,7 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
                 if left {
                     fly_toggle();
                 } else if !mid {
-                    choose_shown(); // right-click / two-finger tap: manage which icons stay on the bar
+                    fly_toggle(); // the ellipsis opens the complete tray list directly
                 }
             } else if mid || (left && GetAsyncKeyState(VK_CONTROL as i32) < 0) {
                 if let Some(k) = bar_idx().get(slot - 1).and_then(|&i| TAPPS.with_borrow(|t| t.get(i).map(|x| x.key.clone()))) {
@@ -134,6 +134,7 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
                             }
                         }
                         if manager {
+                            here::expect(""); // a folder window
                             if let Some(exe) = file_manager::replacement() { open_file_manager(&exe, false); }
                         } else {
                             // a hidden main window is restored for apps that do not live in the tray (#1193); an app with
@@ -147,7 +148,7 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
                                 if let Some((w, _)) = hidden {
                                     let cmd = if IsIconic(w) != 0 { SW_RESTORE } else { SW_SHOW };
                                     ShowWindowAsync(w, cmd); // never wait for a busy app on the bar's thread
-                                    bring(w);
+                                    here::bring_here(w);
                                 }
                             } else {
                                 open(&lnk);

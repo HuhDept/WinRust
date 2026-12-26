@@ -87,6 +87,11 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
     r
 }
 
+/// The window of the panel or menu that is open.
+pub(crate) fn open_window() -> Option<HWND> {
+    FLY.get().map(|_| FH.get()).filter(|w| !w.is_null())
+}
+
 unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if msg == WM_TIMER && wp == 3 {
         anim_step(hw); // also for the fading-out ghost window
@@ -196,7 +201,8 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             // down: keep Start open so the drop can land on it, and close once the button is up (timer 6).
             if defer_close_for_drag(hw, k) {
                 return 0;
-            } else if crate::run::suppressing_stock_start()
+            } else if k == Kind::Start
+                && crate::run::suppressing_stock_start()
                 && (crate::run::is_stock_start(GetForegroundWindow()) || now_ms().saturating_sub(T0.get()) < 200)
             {
                 RECLAIM_TRIES.set(8);
@@ -276,6 +282,9 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         }
         WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_RBUTTONUP | WM_MBUTTONUP | WM_LBUTTONUP | WM_MOUSEWHEEL
             | winrust_common::touch::WM_GESTURENOTIFY | winrust_common::touch::WM_GESTURE => {
+            if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP) {
+                crate::here::pressed(hw);
+            }
             return wnd_mouse::on_mouse(hw, msg, wp, lp, k, x, y);
         }
         WM_KEYDOWN | WM_CHAR => {

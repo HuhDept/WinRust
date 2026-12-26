@@ -151,6 +151,11 @@ pub(crate) unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
             cancel_fly_press(hwnd);
             let hidden = over_idx();
             let cell = hidden.get(fly_cell_at(lp, hidden.len()) as usize).copied();
+            if cell.is_none() && msg == WM_RBUTTONDOWN {
+                hide_tray_flyout(hwnd);
+                choose_shown();
+                return 0;
+            }
             if let Some(i) = cell {
                 let (owner, cb, ver, key) = TAPPS.with_borrow(|icons| {
                     let t = &icons[i]; ((t.hwnd, t.uid, t.guid), t.cb, t.ver, t.key.clone())

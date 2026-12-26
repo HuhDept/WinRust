@@ -112,6 +112,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 }
             }
         }
+        crate::fullscreen::alt_esc_key(k.vkCode, down0, k.flags & LLKHF_INJECTED != 0);
         if track_alt_key(k.vkCode, down0, k.flags & LLKHF_INJECTED != 0) {
             return 1;
         }

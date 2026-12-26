@@ -299,6 +299,8 @@ Windows 테마를 따라가려면 **Bar settings → Saved looks → Follow Wind
 
 청록색 플로팅 독을 원하면 [Mist Teal](assets/themes/mist-teal.txt)의 두 줄을 `%ProgramData%\WinRust\themes.txt`(UTF-8)에 추가한 뒤 **Bar settings → Saved looks**에서 **Mist Teal Light** 또는 **Mist Teal Dark**를 선택하세요.
 
+[Resource colors](assets/themes/resource-colors.txt)에는 같은 방법으로 추가할 수 있는 스타일이 10개 더 있습니다. **Resource Blue**, **Purple**, **Green**, **Amber**, **Red**가 각각 Light와 Dark로 제공되며, CPU, 메모리, 디스크, 네트워크, GPU에 색이 하나씩 대응합니다. 작업 표시줄, 파일 관리자, 검색, 그리고 메모장과 계산기 같은 도구에 적용되고, 작업 관리자는 자체 색을 유지합니다. 나만의 스타일을 만들려면 한 줄을 복사해 이름과 `RRGGBB` 값을 바꾸세요.
+
 작업 표시줄 설정(투명도 섹션)에서 **미리 보기 배경 투명하게**를 켜면 Alt+Tab 및 작업 표시줄 창 미리 보기의 가장자리가 반투명해집니다. 창 카드, 제목, 실시간 썸네일은 불투명하게 유지됩니다. 기본값은 꺼짐이며 **작업 표시줄 불투명도**와 별개입니다.
 
 </details>

@@ -3,6 +3,7 @@
 use crate::{gui::*, regsearch::Search};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::cell::{Cell, RefCell};
+use windows_sys::Win32::System::Registry::KEY_QUERY_VALUE;
 use winrust_common::{reg, t};
 
 mod address;
@@ -12,7 +13,7 @@ mod ops;
 mod value;
 
 use ops::{delete, edit_value, export, import, new_key, new_value, rename};
-use value::{ROOTS, kind, preview, readable, same_name, show};
+use value::{ROOTS, UNSET, kind, listed, readable, same_name, show};
 
 thread_local! {
     pub(super) static TREE: Cell<isize> = const { Cell::new(0) };
@@ -75,11 +76,11 @@ pub(super) fn show_values() {
     clear(list_h());
     let mut v = if item == 0 { vec![] } else { reg::values(&readable(&path)) };
     v.sort_by_key(|v| v.0.to_lowercase());
+    if item != 0 && v.first().is_none_or(|v| !v.0.is_empty()) && value::open(&path, KEY_QUERY_VALUE).is_ok() {
+        v.insert(0, (String::new(), UNSET, vec![])); // every key has a default value, set or not
+    }
     for (name, ty, data) in &v {
-        let mut shown = preview(*ty, data, 300);
-        if *ty == 7 {
-            shown = shown.replace('|', " ");
-        }
+        let shown = if *ty == UNSET { t!("(значение не присвоено)", "(value not set)", ar: "(لم يتم تعيين القيمة)", ja: "(値の設定なし)", pt: "(valor não definido)", zh: "(数值未设置)", es: "(valor no establecido)", de: "(Wert nicht festgelegt)", fr: "(valeur non définie)", tr: "(değer atanmamış)", tw: "(值未設定)", uk: "(значення не встановлено)").to_string() } else { listed(*ty, data) };
         row(list_h(), &[if name.is_empty() { t!("(по умолчанию)", "(Default)", ar: "(افتراضي)", tw: "(預設值)", uk: "(за замовчуванням)", es: "(Predeterminado)", fr: "(par défaut)", de: "(Standard)", tr: "(Varsayılan)") } else { name }, kind(*ty), &shown]);
     }
     SHOWN.set(v);
@@ -296,7 +297,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::value::{parse, preview, show};
+    use super::value::{listed, parse, preview, show};
 
     #[test]
     fn typed_values_round_trip() {
@@ -308,6 +309,15 @@ mod tests {
         assert_eq!(parse(4, "0x100000000"), None);
         assert_eq!(parse(3, "abc"), None);
         assert_eq!(parse(3, "ёё"), None);
+    }
+
+    #[test]
+    fn the_list_tells_numbers_in_decimal_too() {
+        assert_eq!(listed(4, &4_294_967_295u32.to_le_bytes()), "0xffffffff (4294967295)");
+        assert_eq!(listed(11, &90u64.to_le_bytes()), "0x5a (90)");
+        assert_eq!(listed(4, &[1, 2]), "01 02"); // damaged: not a number
+        assert_eq!(listed(1, &parse(1, "0x10|a").unwrap()), "0x10|a");
+        assert_eq!(listed(7, &parse(7, "a\r\nb").unwrap()), "a b");
     }
 
     #[test]

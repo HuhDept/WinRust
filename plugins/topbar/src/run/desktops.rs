@@ -15,9 +15,13 @@ fn desktops() -> Option<(usize, usize)> {
     index_in(&get("VirtualDesktopIDs")?, &get("CurrentVirtualDesktop")?)
 }
 
-pub(super) fn index_in(ids: &[u8], cur: &[u8]) -> Option<(usize, usize)> {
+pub(crate) fn index_in(ids: &[u8], cur: &[u8]) -> Option<(usize, usize)> {
     let i = ids.as_chunks::<16>().0.iter().position(|c| c == cur)?;
     Some((i, ids.len() / 16))
+}
+
+pub(crate) fn default_desktop_name(index: usize) -> String {
+    tf!("Рабочий стол {}", "Desktop {}", ar: "سطح المكتب {}", ja: "デスクトップ {}", pt: "Área de trabalho {}", zh: "桌面 {}", es: "Escritorio {}", de: "Desktop {}", fr: "Bureau {}", tr: "Masaüstü {}", tw: "桌面 {}", ko: "데스크톱 {}", uk: "Робочий стіл {}", index + 1)
 }
 
 /// Switches to virtual desktop `target` using Win+Ctrl+Left/Right (if `with_win` is false, Win is already held by the user).
@@ -45,7 +49,7 @@ pub(super) fn switch_desktop(target: usize, with_win: bool) {
 pub(crate) unsafe fn desktops_menu(x: i32) {
     let (cur, count) = desktops().map_or((0, 1), |(c, n)| (c, n.clamp(1, 9)));
     let mut items: Vec<fly::MItem> = (0..count)
-        .map(|i| fly::MItem::new(tf!("Рабочий стол {}", "Desktop {}", ar: "سطح المكتب {}", ja: "デスクトップ {}", pt: "Área de trabalho {}", zh: "桌面 {}", es: "Escritorio {}", de: "Desktop {}", fr: "Bureau {}", tr: "Masaüstü {}", tw: "桌面 {}", ko: "데스크톱 {}", uk: "Робочий стіл {}", i + 1)).on(i == cur))
+        .map(|i| fly::MItem::new(default_desktop_name(i)).on(i == cur))
         .collect();
     items.push(fly::MItem::new(t!("Новый рабочий стол", "New desktop", ar: "سطح مكتب جديد", ja: "新しいデスクトップ", pt: "Nova área de trabalho", zh: "新建桌面", es: "Nuevo escritorio", de: "Neuer Desktop", fr: "Nouveau bureau", tr: "Yeni masaüstü", tw: "新增桌面", ko: "새 데스크톱", uk: "Новий робочий стіл")).hint("Ctrl+Win+D").sep());
     if count > 1 {

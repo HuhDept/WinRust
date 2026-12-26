@@ -60,8 +60,13 @@ fn lead_row(search: usize, taskview: bool, trash: bool) -> &'static [i32] {
 /// Each caller restores the original font before the next lookup.
 unsafe fn navigation_font(cell: RECT, fallback: HFONT) -> HFONT {
     let Some(px) = crate::paint::navigation_px(cell) else { return fallback };
+    symbol_font(px, fallback)
+}
+
+/// The icon font at `px` device pixels, or `fallback`.
+pub(crate) unsafe fn symbol_font(px: i32, fallback: HFONT) -> HFONT {
     thread_local! {
-        static NAV_FONTS: Cell<[(u64, HFONT); 3]> = const { Cell::new([(0, null_mut()); 3]) };
+        static NAV_FONTS: Cell<[(u64, HFONT); 4]> = const { Cell::new([(0, null_mut()); 4]) };
     }
     let face = winrust_common::style::icon_face();
     let key = key_of((px, face));
@@ -69,8 +74,8 @@ unsafe fn navigation_font(cell: RECT, fallback: HFONT) -> HFONT {
     if let Some((_, font)) = cache.iter().find(|(k, _)| *k == key) { return *font; }
     let font = CreateFontW(-px, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(face).as_ptr());
     if font.is_null() { return fallback; }
-    let [first, second, (_, old)] = cache;
-    NAV_FONTS.set([(key, font), first, second]);
+    let [first, second, third, (_, old)] = cache;
+    NAV_FONTS.set([(key, font), first, second, third]);
     if !old.is_null() { DeleteObject(old); }
     font
 }

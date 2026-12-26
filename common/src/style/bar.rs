@@ -1,6 +1,7 @@
 //! Taskbar placement, sizing, opacity, auto-hide, and Alt+Tab monitor preferences.
-use super::{CachedU8, Flag, Style, bar_style, windows_looks};
+use super::{CachedU8, Flag, Style, bar_style, now_ms, windows_looks};
 use std::io;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
 pub const OPACITIES: [u8; 6] = [100, 85, 70, 55, 40, 0];
 pub const ICON_SIZES: [u8; 6] = [50, 60, 70, 80, 90, 100];
@@ -183,6 +184,27 @@ pub fn bar_opacity() -> u8 {
     OPACITY.get(|s| s.and_then(|s| s.trim().parse::<u8>().ok()).map_or(100, |v| v.min(100)))
 }
 
+const PERSONALIZE: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+static TRANSPARENT: AtomicBool = AtomicBool::new(true);
+static TRANSPARENT_AT: AtomicU64 = AtomicU64::new(0); // when the switch was last read, ms; 0 = never
+
+/// Windows' "Transparency effects" switch (Personalization > Colors). Read again at most once a second, so a bar that asks
+/// follows whoever flips it.
+pub fn transparency_effects() -> bool {
+    let at = TRANSPARENT_AT.load(Relaxed);
+    if at == 0 || now_ms().saturating_sub(at) > 1000 {
+        TRANSPARENT.store(crate::reg::get_dword(PERSONALIZE, "EnableTransparency") != Some(0), Relaxed);
+        TRANSPARENT_AT.store(now_ms().max(1), Relaxed);
+    }
+    TRANSPARENT.load(Relaxed)
+}
+
+/// The opacity the bar is drawn with: the chosen one, or solid while Windows' transparency effects are off, as Windows' own
+/// taskbar is then.
+pub fn shown_opacity(chosen: u8, effects: bool) -> u8 {
+    if effects { chosen.min(100) } else { 100 }
+}
+
 pub fn try_set_bar_opacity(v: u8) -> io::Result<()> {
     let v = v.min(100);
     OPACITY.set(v, &v.to_string())?;
@@ -279,5 +301,19 @@ mod side_tests {
             assert!(!tiling_top_of(Style::Tiling, saved_side(Some(side.name()))), "{side:?}");
         }
         assert_eq!(saved_side(Some(" Bottom\r\n")), side_code(Side::Bottom));
+    }
+}
+
+#[cfg(test)]
+mod transparency_tests {
+    use super::shown_opacity;
+
+    #[test]
+    fn the_bar_is_solid_while_windows_transparency_effects_are_off() {
+        assert_eq!(shown_opacity(40, true), 40);
+        assert_eq!(shown_opacity(0, true), 0);
+        assert_eq!(shown_opacity(130, true), 100);
+        assert_eq!(shown_opacity(40, false), 100);
+        assert_eq!(shown_opacity(0, false), 100);
     }
 }

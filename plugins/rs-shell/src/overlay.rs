@@ -3,7 +3,7 @@ use crate::autostart::{
     mark_autostart_done, mark_session_value, missing_autostart, record_running, start_night_light,
     startup_folder_ran, startup_run,
 };
-use crate::overlay_boot::{claim_overlay_singleton, start_topbar_fast};
+use crate::overlay_boot::{claim_supervisor, start_topbar_fast};
 use crate::restarts::{PAUSE, Restarts};
 use crate::schedule;
 use crate::shell::{bar_up, dir, find_exe, find_explorer_exe, hotkey_loop, log, watch_stray_windows, wide};
@@ -74,7 +74,7 @@ fn start_native_explorer() {
 
 pub(crate) fn overlay() {
     unsafe { windows_sys::Win32::System::Console::FreeConsole() };
-    if !claim_overlay_singleton() {
+    if !claim_supervisor() {
         log("overlay already running: duplicate start skipped");
         return;
     }

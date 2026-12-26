@@ -11,8 +11,8 @@ pub(crate) enum Row {
     Progress(String, u8),
     /// A click does `Op`; the value shown is read live.
     Cycle(String, fn() -> String, Op),
-    /// The volume of the speakers, the microphone or one app, or the display's brightness.
-    Slider(String, Dial),
+    /// Volume (speakers, microphone, one app) or brightness; an app slider also has its icon (file, index).
+    Slider(String, Dial, Option<(String, i32)>),
     /// A row that does `Cmd` on a click; the value is shown dim on the right.
     Item(String, String, Cmd),
     /// One of the four slots of the display-arrangement picture; every slot draws its own quarter of it.

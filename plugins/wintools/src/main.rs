@@ -54,7 +54,7 @@ fn main() {
         "notepad" => notepad::run(file),
         "calc" => calc::run(),
         "regedit" => regedit::run(),
-        "events" => events::run(),
+        "events" => events::run(file),
         "devices" => devices::run(),
         "disks" => disks::run(),
         "player" => player::run(file),

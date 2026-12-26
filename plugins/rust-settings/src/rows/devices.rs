@@ -154,7 +154,7 @@ pub(super) fn display_rows_for(monitors: usize) -> Vec<Row> {
         Row::Switch(t!("HDR", "HDR", ar: "HDR", ja: "HDR", pt: "HDR", zh: "HDR", es: "HDR", tw: "HDR", uk: "HDR", fr: "HDR", de: "HDR", tr: "HDR").into(), hdr_on, Op::Hdr),
     ]);
     if bright::level().is_some() {
-        rows.push(Row::Slider(brightness_text().into(), Dial::Bright));
+        rows.push(Row::Slider(brightness_text().into(), Dial::Bright, None));
     }
     // the topbar's bar on a second display, or none there; the main display always keeps its own
     if multi && topbar_installed() {
@@ -173,11 +173,11 @@ pub(crate) fn sound_rows() -> Vec<Row> {
     let mut rows = vec![
         head(t!("Вывод", "Output", ar: "الإخراج", ja: "出力", pt: "Saída", zh: "输出", es: "Salida", de: "Ausgabe", fr: "Sortie", tr: "Çıkış", tw: "輸出", ko: "출력", uk: "Вивід")),
         Row::Cycle(t!("Устройство вывода", "Output device", ar: "جهاز الإخراج", ja: "出力デバイス", pt: "Dispositivo de saída", zh: "输出设备", es: "Dispositivo de salida", de: "Ausgabegerät", fr: "Périphérique de sortie", tr: "Çıkış aygıtı", tw: "輸出裝置", ko: "출력 장치", uk: "Пристрій виводу").into(), out_dev_text, Op::OutDev),
-        Row::Slider(t!("Громкость", "Volume", ar: "مستوى الصوت", ja: "音量", pt: "Volume", zh: "音量", es: "Volumen", de: "Lautstärke", tr: "Ses düzeyi", tw: "音量", ko: "볼륨", uk: "Гучність", fr: "Volume", de: "Lautstärke", tr: "Ses").into(), Dial::Sound(audio::Src::Out)),
+        Row::Slider(t!("Громкость", "Volume", ar: "مستوى الصوت", ja: "音量", pt: "Volume", zh: "音量", es: "Volumen", de: "Lautstärke", tr: "Ses düzeyi", tw: "音量", ko: "볼륨", uk: "Гучність", fr: "Volume", de: "Lautstärke", tr: "Ses").into(), Dial::Sound(audio::Src::Out), None),
         Row::Switch(t!("Без звука", "Mute", ar: "كتم الصوت", ja: "ミュート", pt: "Silenciar", zh: "静音", es: "Silenciar", de: "Stumm", fr: "Muet", tr: "Sessize al", tw: "靜音", ko: "음소거", uk: "Вимкнути звук").into(), sound_muted, Op::Mute),
         head(t!("Ввод", "Input", ar: "الإدخال", ja: "入力", pt: "Entrada", zh: "输入", es: "Entrada", de: "Eingabe", fr: "Entrée", tr: "Giriş", tw: "輸入", ko: "입력", uk: "Введення")),
         Row::Cycle(t!("Устройство ввода", "Input device", ar: "جهاز الإدخال", ja: "入力デバイス", pt: "Dispositivo de entrada", zh: "输入设备", es: "Dispositivo de entrada", de: "Eingabegerät", fr: "Périphérique d’entrée", tr: "Giriş aygıtı", tw: "輸入裝置", ko: "입력 장치", uk: "Пристрій вводу").into(), in_dev_text, Op::InDev),
-        Row::Slider(t!("Микрофон", "Microphone", ar: "الميكروفون", ja: "マイク", pt: "Microfone", zh: "麦克风", es: "Micrófono", de: "Mikrofon", tr: "Mikrofon", tw: "麥克風", ko: "마이크", uk: "Мікрофон", fr: "Microphone", de: "Mikrofon", tr: "Mikrofon").into(), Dial::Sound(audio::Src::Mic)),
+        Row::Slider(t!("Микрофон", "Microphone", ar: "الميكروفون", ja: "マイク", pt: "Microfone", zh: "麦克风", es: "Micrófono", de: "Mikrofon", tr: "Mikrofon", tw: "麥克風", ko: "마이크", uk: "Мікрофон", fr: "Microphone", de: "Mikrofon", tr: "Mikrofon").into(), Dial::Sound(audio::Src::Mic), None),
         Row::Switch(t!("Микрофон выключен", "Microphone muted", ar: "الميكروفون مكتوم", ja: "マイクをミュート中", pt: "Microfone silenciado", zh: "麦克风已静音", es: "Micrófono silenciado", de: "Mikrofon stummgeschaltet", fr: "Microphone coupé", tr: "Mikrofon sessizde", tw: "麥克風已靜音", ko: "마이크 음소거", uk: "Мікрофон вимкнено").into(), mic_muted, Op::MicMute),
         head(t!("Громкость приложений", "Volume per app", ar: "مستوى الصوت لكل تطبيق", ja: "アプリごとの音量", pt: "Volume por app", zh: "应用音量", es: "Volumen por aplicación", de: "Lautstärke pro App", fr: "Volume par application", tr: "Uygulama başına ses düzeyi", tw: "應用程式音量", ko: "앱별 볼륨", uk: "Гучність програм")),
     ];
@@ -186,8 +186,8 @@ pub(crate) fn sound_rows() -> Vec<Row> {
     if apps.is_empty() {
         rows.push(Row::Info(t!("Приложения со звуком", "Apps with sound", ar: "التطبيقات ذات الصوت", ja: "音を出しているアプリ", pt: "Apps com som", zh: "正在发声的应用", es: "Aplicaciones con sonido", de: "Apps mit Ton", fr: "Applications avec du son", tr: "Ses kullanan uygulamalar", tw: "正在播放音效的應用程式", uk: "Програми зі звуком").into(), t!("сейчас нет", "none right now", ar: "لا شيء الآن", ja: "現在なし", pt: "nenhum no momento", zh: "当前没有", es: "ninguna por ahora", de: "derzeit keine", fr: "aucune pour le moment", tr: "şu anda yok", tw: "目前無項目", uk: "зараз немає").into()));
     }
-    for (pid, name) in apps {
-        rows.push(Row::Slider(name, Dial::Sound(audio::Src::App(pid))));
+    for (pid, name, path) in apps {
+        rows.push(Row::Slider(name, Dial::Sound(audio::Src::App(pid)), path.map(|p| (p, 0))));
         if audio::app_out::offered(pid) {
             rows.push(Row::Cycle(t!("Устройство вывода", "Output device", ja: "出力デバイス", pt: "Dispositivo de saída", zh: "输出设备", es: "Dispositivo de salida", de: "Ausgabegerät", fr: "Périphérique de sortie", tr: "Çıkış aygıtı", tw: "輸出裝置", ko: "출력 장치", uk: "Пристрій виводу", ar: "جهاز الإخراج").into(), String::new, Op::AppOut(pid)));
         }
