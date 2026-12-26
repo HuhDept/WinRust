@@ -129,6 +129,8 @@ fn restoring_selection_uses_row_order_and_ignores_headers_and_missing_paths() {
 /// A refresh leaves the chosen files chosen, whatever came before them; so it does for the drives of This PC.
 #[test]
 fn a_refresh_keeps_the_selection() {
+    // Loading or closing this test window cancels folder walks across the process.
+    let _exclusive = finding::SIZE_TEST.lock().unwrap_or_else(|e| e.into_inner());
     use windows_sys::Win32::UI::Controls::{ICC_LISTVIEW_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx};
     let d = env::temp_dir().join(format!("rx-kept-{}", std::process::id()));
     let _ = fs::remove_dir_all(&d);
