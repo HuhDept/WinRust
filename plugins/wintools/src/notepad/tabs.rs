@@ -72,6 +72,9 @@ pub(super) fn close_tab(i: usize) {
         return;
     }
     let d = DOCS.with_borrow_mut(|d| d.remove(i));
+    if let Some(p) = d.path.clone() {
+        super::closed::keep(p);
+    }
     // before the windows go: destroying the focused one sends messages that look the current tab up
     let cur = if i < before { before - 1 } else { before.min(DOCS.with_borrow(Vec::len) - 1) };
     CUR.set(cur);

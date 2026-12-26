@@ -21,7 +21,7 @@ mod rules;
 
 pub(crate) use alt_esc::{ALT_ESC, hook_key as alt_esc_key, on_alt_esc};
 pub(crate) use autohide::{AutoHideState, KeepOpen, classic_menu_on, keep_bar_awake, on_primary, pointer_over_secondary_popup, primary_keep_open, primary_over_edge, should_dismiss_tray_flyout, step_primary_autohide, tray_in_use};
-pub(crate) use detect::{fullscreen_now, fullscreen_monitors, bare, covers_monitor};
+pub(crate) use detect::{desktop_class, fullscreen_now, fullscreen_monitors, bare, covers_monitor};
 pub(crate) use exclusive::{exclusive_fullscreen, quns_exclusive_fullscreen, quns_fullscreen};
 #[cfg(test)]
 pub(crate) use detect::keeps_fullscreen;

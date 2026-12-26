@@ -171,7 +171,7 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
                     // like the Windows taskbar: the active app's button minimizes it, a minimized one restores, any other raises
                     let fg = GetForegroundWindow();
                     let active = fg == w || (
-                        BTNS.with_borrow(|buttons| can_infer_active_window(fg, uncombine(), buttons))
+                        BTNS.with_borrow(|buttons| can_infer_active_window(fg, crate::fullscreen::desktop_class(fg), uncombine(), buttons))
                         && same_app_window(fg, w)
                     );
                     toggle_window(w, fg, active && IsIconic(fg) == 0);
@@ -185,8 +185,10 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
 
 /// A grouped button's cached list can miss a foreground window the app just made or swapped (#2211).
 /// A window with its own button, including on another monitor, already belongs to that button.
-fn can_infer_active_window(fg: HWND, uncombined: bool, buttons: &[Btn]) -> bool {
-    !fg.is_null() && !uncombined && !buttons.iter().any(|b| b.wins.contains(&fg))
+/// The desktop is no window of an app: it runs in rust-explorer.exe (or explorer.exe) as the folder windows do, and a click
+/// on their button minimized it while it had the focus (#3403).
+fn can_infer_active_window(fg: HWND, desktop: bool, uncombined: bool, buttons: &[Btn]) -> bool {
+    !fg.is_null() && !desktop && !uncombined && !buttons.iter().any(|b| b.wins.contains(&fg))
 }
 
 /// Whether `fg` is a window of the app the button's `w` stands for (#2211): the same executable and, when a
@@ -238,16 +240,22 @@ mod window_click_tests {
     fn a_foreground_window_on_another_button_cannot_activate_this_one() {
         let clicked = 1usize as HWND;
         let foreground = 2usize as HWND;
-        assert!(!can_infer_active_window(foreground, true, &[button(clicked, 0), button(foreground, 0)]));
-        assert!(!can_infer_active_window(foreground, false, &[button(clicked, 0), button(foreground, 1)]));
+        assert!(!can_infer_active_window(foreground, false, true, &[button(clicked, 0), button(foreground, 0)]));
+        assert!(!can_infer_active_window(foreground, false, false, &[button(clicked, 0), button(foreground, 1)]));
     }
 
     #[test]
     fn only_grouped_buttons_can_infer_membership_of_unlisted_windows() {
         let foreground = 2usize as HWND;
         let buttons = [button(1usize as HWND, 0)];
-        assert!(can_infer_active_window(foreground, false, &buttons));
-        assert!(!can_infer_active_window(foreground, true, &buttons));
-        assert!(!can_infer_active_window(null_mut(), false, &buttons));
+        assert!(can_infer_active_window(foreground, false, false, &buttons));
+        assert!(!can_infer_active_window(foreground, false, true, &buttons));
+        assert!(!can_infer_active_window(null_mut(), false, false, &buttons));
+    }
+
+    #[test]
+    fn the_desktop_is_never_the_active_window_of_the_file_managers_button() {
+        let buttons = [button(1usize as HWND, 0)];
+        assert!(!can_infer_active_window(2usize as HWND, true, false, &buttons));
     }
 }

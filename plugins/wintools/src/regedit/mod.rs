@@ -8,8 +8,11 @@ use winrust_common::{reg, t};
 
 mod address;
 mod context;
+mod last;
 mod multi;
 mod ops;
+mod refresh;
+mod split;
 mod value;
 
 use ops::{delete, edit_value, export, import, new_key, new_value, rename};
@@ -174,7 +177,6 @@ pub(super) fn select_value(name: &str) -> bool {
     at.is_some()
 }
 
-
 unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_CREATE => {
@@ -191,10 +193,10 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         }
         WM_SIZE => {
             let (cx, cy) = client(h);
-            let (top, left) = (px(26), cx / 3);
+            let (top, left) = (px(26), split::left(cx));
             place(PATH.get() as HWND, 0, 0, cx, top);
             place(tree_h(), 0, top, left, cy - top);
-            place(list_h(), left, top, cx - left, cy - top);
+            place(list_h(), left + split::gap(), top, cx - left - split::gap(), cy - top);
         }
         WM_NOTIFY => {
             let (id, code) = notification(lp);
@@ -218,22 +220,12 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 delete(h);
             }
         }
+        _ if split::mouse(h, msg, wp, lp) => return 1,
         WM_CONTEXTMENU if [tree_h(), list_h()].contains(&(wp as HWND)) => context::open(h, wp as HWND, lp),
         // menu and keys only: a control with the same id (the path field, the details box) sends WM_COMMAND too
         WM_COMMAND if lp == 0 => match wp & 0xffff {
-            1 => elevate(h, "regedit"),
-            2 => {
-                let item = current().0;
-                let mut c = tree_next(tree_h(), TVGN_CHILD, item);
-                if item != 0 && c != 0 {
-                    while c != 0 {
-                        send(tree_h(), TVM_DELETEITEM, 0, c as isize);
-                        c = tree_next(tree_h(), TVGN_CHILD, item);
-                    }
-                    fill_children(item);
-                }
-                show_values();
-            }
+            1 => last::elevate(h),
+            2 => refresh::all(),
             10 => edit_value(h),
             11 => delete(h),
             12 => new_key(h),
@@ -283,7 +275,10 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 }
             }
         }
-        WM_DESTROY => unsafe { PostQuitMessage(0) },
+        WM_DESTROY => {
+            last::keep();
+            unsafe { PostQuitMessage(0) }
+        }
         _ => return unsafe { DefWindowProcW(h, msg, wp, lp) },
     }
     0
@@ -292,6 +287,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
 pub fn run() {
     let h = window("wintools-regedit", t!("Редактор реестра", "Registry Editor", ar: "محرر السجل", tw: "登錄編輯程式", uk: "Редактор реєстру", es: "Editor del Registro", fr: "Éditeur du Registre", de: "Registrierungs-Editor", tr: "Kayıt Defteri Düzenleyicisi"), 960, 600, proc, MAIN, 0);
     keep_focus(h);
+    last::open();
     crate::gui::run(h, &[(false, VK_F5, 2), (true, b'F' as u16, 21), (true, b'L' as u16, 24), (true, b'C' as u16, 27), (false, VK_F3, 22), (false, VK_ESCAPE, 23), (false, VK_F2, 19)]);
 }
 
