@@ -111,11 +111,13 @@ mod tests {
         assert!(sb_no_undo.bar.top > mid.bottom && !sb_no_undo.above);
         let oval = sel_tool_rect(&sb_with_undo, Tool::Ellipse).unwrap();
         assert_eq!(hit_sel_bar(&sb_with_undo, (oval.left + 1, oval.top + 1)), Some(SelAction::Tool(Tool::Ellipse)));
-        // Text sits in the actions group, between Save and Copy
+        // Text tool sits in the tools group, and OCR sits in the actions group between Save and Copy
         let pos = |a: SelAction| sb_no_undo.items.iter().position(|(x, _)| *x == a).unwrap();
+        assert!(pos(SelAction::Tool(Tool::Arrow)) < pos(SelAction::Tool(Tool::Text)));
+        assert!(pos(SelAction::Tool(Tool::Text)) < pos(SelAction::Tool(Tool::Blur)));
         assert!(pos(SelAction::Tool(Tool::Blur)) < pos(SelAction::Tool(Tool::Redact)));
         assert!(pos(SelAction::Tool(Tool::Redact)) < pos(SelAction::Scroll));
-        assert!(pos(SelAction::Save) < pos(SelAction::Text) && pos(SelAction::Text) < pos(SelAction::Copy));
+        assert!(pos(SelAction::Save) < pos(SelAction::Ocr) && pos(SelAction::Ocr) < pos(SelAction::Copy));
 
         let low = Rect { left: 10, top: 500, right: 200, bottom: 710 };
         let sb_low = sel_bar_layout(low, bounds, tb.bar, false, true, 1.0);
