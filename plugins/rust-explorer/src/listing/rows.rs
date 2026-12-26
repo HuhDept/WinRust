@@ -32,16 +32,20 @@ fn resort(list: HWND, col: usize, asc: bool) -> usize {
     item.stateMask = LVIS_SELECTED | LVIS_FOCUSED; // the old indices hold other rows now
     put(list, LVM_SETITEMSTATE, usize::MAX, &item as *const _ as isize);
     let n = ST.with_borrow_mut(|st| sort_and_regroup(st, col, asc));
+    let mut focus_idx = None;
     ST.with_borrow(|st| {
         for (i, r) in st.rows.iter().enumerate() {
+            let is_focus = !r.hdr && focus.as_deref() == Some(r.name.as_str());
+            if is_focus { focus_idx = Some(i); }
             let state = (if !r.hdr && sel.contains(&r.name) { LVIS_SELECTED } else { 0 })
-                | (if !r.hdr && focus.as_deref() == Some(r.name.as_str()) { LVIS_FOCUSED } else { 0 });
+                | (if is_focus { LVIS_FOCUSED } else { 0 });
             if state == 0 { continue; }
             item.stateMask = state;
             item.state = state;
             put(list, LVM_SETITEMSTATE, i, &item as *const _ as isize);
         }
     });
+    put(list, LVM_SETSELECTIONMARK, 0, focus_idx.map_or(-1, |i| i as isize));
     n
 }
 
@@ -61,9 +65,9 @@ pub(crate) fn sort_column(h: HWND, list: HWND, c: usize, asc: bool) {
 
 /// Explorer's "Type" column in short form: "File folder", "TXT file", "File".
 pub(crate) fn type_text(name: &str, dir: bool) -> String {
-    if dir { return t!("Папка с файлами", "File folder", ja: "ファイル フォルダー", pt: "Pasta de arquivos", zh: "文件夹", es: "Carpeta de archivos", de: "Dateiordner", fr: "Dossier", tr: "Dosya klasörü", tw: "檔案資料夾", uk: "Тека з файлами").into(); }
+    if dir { return t!("Папка с файлами", "File folder", ar: "مجلد ملفات", ja: "ファイル フォルダー", pt: "Pasta de arquivos", zh: "文件夹", es: "Carpeta de archivos", de: "Dateiordner", fr: "Dossier", tr: "Dosya klasörü", tw: "檔案資料夾", uk: "Тека з файлами").into(); }
     let file = name.rsplit('\\').next().unwrap_or(name);
-    match file.rsplit_once('.') { Some((stem, e)) if !stem.is_empty() && !e.is_empty() => tf!("Файл {}", "{} file", ja: "{} ファイル", pt: "Arquivo {}", zh: "{} 文件", es: "Archivo {}", de: "{}-Datei", fr: "{} fichier", tr: "{} dosyası", tw: "{} 檔案", uk: "Файл {}", e.to_uppercase()), _ => t!("Файл", "File", ja: "ファイル", pt: "Arquivo", zh: "文件", es: "Archivo", de: "Datei", fr: "Fichier", tr: "Dosya", tw: "檔案", uk: "Файл").into() }
+    match file.rsplit_once('.') { Some((stem, e)) if !stem.is_empty() && !e.is_empty() => tf!("Файл {}", "{} file", ar: "ملف {}", ja: "{} ファイル", pt: "Arquivo {}", zh: "{} 文件", es: "Archivo {}", de: "{}-Datei", fr: "{} fichier", tr: "{} dosyası", tw: "{} 檔案", uk: "Файл {}", e.to_uppercase()), _ => t!("Файл", "File", ar: "ملف", ja: "ファイル", pt: "Arquivo", zh: "文件", es: "Archivo", de: "Datei", fr: "Fichier", tr: "Dosya", tw: "檔案", uk: "Файл").into() }
 }
 
 /// Explorer shows file sizes in KB; the bigger ones read better in MB / GB / TB.
