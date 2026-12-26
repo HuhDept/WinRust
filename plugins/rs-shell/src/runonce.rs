@@ -1,4 +1,4 @@
-use crate::autostart::{dispatch_shell, mark_session_value, session_value, Values};
+use crate::autostart::{claim_session_value, dispatch_shell, Values};
 use crate::autostart::command::{self, Target, exe_exists, expand_env, find_in_path, first_arg};
 use crate::shell::log;
 use winrust_common::{reg, startup};
@@ -144,16 +144,12 @@ pub(crate) fn run_once_with(
     out
 }
 
-pub(crate) fn should_run_once(replace: bool, handled: bool) -> bool {
-    replace && !handled
+fn should_run_once(replace: bool, claim: impl FnOnce(&str) -> bool) -> bool {
+    replace && claim(SESSION_MARKER)
 }
 
 pub(crate) fn pending_hkcu_run_once() -> Vec<RunOnceEntry> {
     plan_run_once(&reg::values(HKCU_RUN_ONCE))
-}
-
-pub(crate) fn runonce_handled() -> bool {
-    session_value(SESSION_MARKER)
 }
 
 fn in_safe_mode() -> bool {
@@ -193,10 +189,9 @@ pub(crate) fn run_hkcu_run_once() {
 
 /// Marks this session's `HKCU\...\RunOnce` pass as handled and runs pending entries on a background thread.
 pub(crate) fn start_hkcu_run_once(replace: bool) {
-    if !should_run_once(replace, runonce_handled()) {
+    if !should_run_once(replace, claim_session_value) {
         return;
     }
-    mark_session_value(SESSION_MARKER);
     std::thread::spawn(run_hkcu_run_once);
 }
 
@@ -227,14 +222,16 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rs-shell-retry-{}", std::process::id()));
         std::fs::create_dir(&dir).unwrap();
         std::fs::write(dir.join("License"), []).unwrap();
-        let exe = dir.join("License Manager.exe");
-        let entries = [entry("!Retry", &format!("{} -s", exe.display()))];
-        let result = run_once_with(&entries, false, |_| unreachable!(), |path| {
-            assert_eq!(std::path::Path::new(path), exe.as_path());
-            false
-        }, sys_path, |_| unreachable!());
+        for name in ["License Manager.exe", "License - Manager.exe"] {
+            let exe = dir.join(name);
+            let entries = [entry("!Retry", &format!("{} -s", exe.display()))];
+            let result = run_once_with(&entries, false, |_| unreachable!(), |path| {
+                assert_eq!(std::path::Path::new(path), exe.as_path());
+                false
+            }, sys_path, |_| unreachable!());
+            assert_eq!(result, [("!Retry".to_string(), Outcome::DeferredMissingExe)]);
+        }
         std::fs::remove_dir_all(dir).unwrap();
-        assert_eq!(result, [("!Retry".to_string(), Outcome::DeferredMissingExe)]);
     }
 
     #[test]
@@ -501,9 +498,9 @@ mod tests {
 
     #[test]
     fn only_runs_when_replacing_and_not_yet_handled() {
-        assert!(!should_run_once(false, false));
-        assert!(!should_run_once(false, true));
-        assert!(should_run_once(true, false));
-        assert!(!should_run_once(true, true));
+        assert!(!should_run_once(false, |_| unreachable!()));
+        let mut claimed = std::collections::HashSet::new();
+        assert!(should_run_once(true, |name| claimed.insert(name.to_owned())));
+        assert!(!should_run_once(true, |name| claimed.insert(name.to_owned())));
     }
 }

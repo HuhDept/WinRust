@@ -1,7 +1,7 @@
 use crate::autostart::{
     autostart, expected_autostart, fallback_commands, same_session, store,
-    OVERLAY_DONE, mark_autostart_done, missing_autostart, record_running, start_night_light,
-    session_markers, session_value,
+    OVERLAY_DONE, claim_autostart, claim_session_value, missing_autostart, record_running, start_night_light,
+    session_value,
 };
 use crate::overlay_boot::{claim_overlay_singleton, start_topbar_fast};
 use crate::restarts::{PAUSE, Restarts};
@@ -181,14 +181,13 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
                         let mut res: usize = 0;
                         unsafe { SendMessageTimeoutW(progman, 0x052C, 0xD, 1, SMTO_ABORTIFHUNG, 1000, &mut res) };
                     }
-                    let markers = session_markers();
+                    let markers = claim_autostart();
                     log(&format!("autostart markers: {markers:?}"));
                     let processes = winrust_common::proc::list();
                     record_running(&mut seen_procs, &processes);
                     store::observe(&mut pending, &processes);
-                    if markers.store_handled { pending.clear(); }
+                    if markers.store_handled || !claim_session_value(OVERLAY_DONE) { pending.clear(); }
                     let missing_cmds = fallback_commands(std::mem::take(&mut list), &seen_procs, markers);
-                    mark_autostart_done(OVERLAY_DONE);
                     if !pending.is_empty() {
                         start_app_runtime();
                         runtime_check = Some(Instant::now());

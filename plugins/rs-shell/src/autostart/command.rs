@@ -116,7 +116,7 @@ fn unquoted_target(line: &str) -> Option<Target> {
             if !Path::new(&path).is_file() { continue; }
             let args = line[end..].trim();
             if script(&path) { return Some(script_command(&path, raw, args)); }
-            if shell_target(&path) || !possible_path_tail(args) { return Some(Target::Other); }
+            if shell_target(&path) { return Some(Target::Other); }
             other = Some(Target::Other);
         }
     }
@@ -129,7 +129,9 @@ fn variable_command(expanded: &str, args: &str) -> Option<String> {
     let (name, switches) = first_arg(expanded);
     if !expanded.starts_with('"') {
         if switches.is_empty() || !file_command(name) || (!unc(expanded) && Path::new(expanded).is_file()) { return None; }
-        if host(expanded) && !host(name) && !script(name) && !name.to_ascii_lowercase().ends_with(".exe") { return None; }
+        if host(expanded) && !host(name) && !script(name) && split_explicit_exe(expanded).is_none_or(|(_, tail)| tail.is_empty()) {
+            return None;
+        }
     }
     Some(format!("{expanded} {args}"))
 }
@@ -160,9 +162,6 @@ fn parse_with(cmd: &str, system: impl FnOnce(&str) -> String, lookup: impl Fn(&s
         if is_script { return script_command(&first, raw, args); }
         if shell_target(&first) { return Target::Other; }
     }
-    if is_script && !first.contains(['\\', '/', ':']) && lookup(&first).is_some() {
-        return script_command(&first, raw, args);
-    }
     let host_exe = host(&first).then(|| {
         let exe = if first.to_ascii_lowercase().ends_with(".exe") { first.clone() } else { format!("{first}.exe") };
         if first.contains(['\\', '/', ':']) { return exe; }
@@ -172,6 +171,9 @@ fn parse_with(cmd: &str, system: impl FnOnce(&str) -> String, lookup: impl Fn(&s
     if !cmd.starts_with('"') && !args.is_empty() && !first.to_ascii_lowercase().ends_with(".exe")
         && host_exe.as_ref().is_none_or(|p| !Path::new(p).is_file())
     {
+        if is_script && !first.contains(['\\', '/', ':']) && !Path::new(&first).exists() && lookup(&first).is_some() {
+            return script_command(&first, raw, args);
+        }
         if let Some(full) = unquoted_target(cmd) { return full; }
         // If neither file exists, keep a stale "Node.js Tools\Agent.exe" subject to the missing-exe check.
         if (is_script || (host_exe.is_some() && first.contains(['\\', '/']))) && possible_path_tail(args) {
@@ -279,6 +281,8 @@ mod tests {
     #[test]
     fn expanded_commands_are_classified_by_the_program_not_the_argument() {
         for (line, expected) in [
+            (r"C:\Program Files\Tools\agent.exe --shell C:\Windows\System32\cmd.exe",
+                Target::Exe(r"C:\Program Files\Tools\agent.exe".into(), r"--shell C:\Windows\System32\cmd.exe".into())),
             (r"C:\Tools\agent.exe C:\Jobs\login.cmd", Target::Exe(r"C:\Tools\agent.exe".into(), r"C:\Jobs\login.cmd".into())),
             (r"C:\Jobs\login.cmd C:\Tools\sync.exe", Target::Script(r#"/d /s /c ""C:\Jobs\login.cmd" C:\Tools\sync.exe""#.into())),
         ] {
@@ -379,6 +383,18 @@ mod tests {
             Target::Script(r#"/d /s /c ""C:\My Scripts\go.BAT" "C:\My Tools\sync.exe"""#.into()));
         assert_eq!(parse(r#""%TEMP%\go.vbs" a.exe"#),
             Target::Script(r#"/d /c start "" "%TEMP%\go.vbs" a.exe"#.into()));
+    }
+
+    #[test]
+    fn unambiguous_scripts_do_not_search_path() {
+        let local = format!("local-{}.cmd", std::process::id());
+        std::fs::File::create_new(&local).unwrap();
+        let local_cmd = format!("{local} cleanup app.exe");
+        for line in ["no-args.cmd", r#""quoted.cmd" cleanup"#, local_cmd.as_str()] {
+            let target = parse_with(line, |_| unreachable!(), |_| unreachable!(), expand_env);
+            assert!(matches!(target, Target::Script(_)));
+        }
+        std::fs::remove_file(local).unwrap();
     }
 
     #[test]
