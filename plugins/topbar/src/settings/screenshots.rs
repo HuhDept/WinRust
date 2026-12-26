@@ -106,25 +106,6 @@ const SHOT_TEMPLATE: &str = "\
 # folder = D:\\Screenshots
 # name: %Y %m %d %H %M %S, %window (the program in front), %%
 name = Screenshot %Y-%m-%d %H-%M-%S
-#
-# Upload (switched on in Bar settings > Screenshots). Nothing is sent while there is no url.
-# method = POST            (GET, POST, PUT, PATCH)
-# body = multipart         (multipart, form, json, xml, binary)
-# file_field = file        (multipart: the field the picture goes in)
-# field.NAME = value       (multipart and form fields; in form, %base64 is the picture)
-# header.NAME = value
-# template = {\"image\":\"%base64\",\"name\":\"%name\"}     (the json / xml body)
-# link = attachments.0.url (where the address is in a JSON answer; empty: the whole answer is the address)
-#
-# catbox.moe:
-# url = https://catbox.moe/user/api.php
-# file_field = fileToUpload
-# field.reqtype = fileupload
-# field.userhash = your hash
-#
-# Discord webhook (keep ?wait=true, or Discord answers nothing):
-# url = https://discord.com/api/webhooks/ID/TOKEN?wait=true
-# link = attachments.0.url
 ";
 
 /// The text to change and write back. None when the file exists but cannot be read exactly: writing would lose the user's settings.
@@ -209,7 +190,7 @@ pub(super) unsafe fn shot_rows() -> Vec<Row> {
     ];
     names::rows(&mut v, &c.name);
     v.extend([
-        Row::new(t!("Шаблон имени и загрузка (текстовый файл)", "Name template and upload (text file)", ar: "قالب الاسم والرفع (ملف نصي)", ja: "ファイル名とアップロード (テキスト)", pt: "Nome do arquivo e envio (arquivo de texto)", zh: "文件名模板与上传（文本文件）", es: "Plantilla de nombre y subida (archivo de texto)", tw: "檔名範本與上傳（文字檔）", uk: "Шаблон імені та завантаження (текстовий файл)", fr: "Modèle de nom et envoi (fichier texte)", de: "Namensvorlage und Hochladen (Textdatei)", tr: "Ad şablonu ve karşıya yükleme (metin dosyası)"), Kind::Action, |_| edit_shot_file()).hint(if c.name.is_empty() { shotcfg::DEFAULT_NAME.to_string() } else { c.name.clone() }),
+        Row::new(t!("Шаблон имени (текстовый файл)", "Name template (text file)", ar: "قالب الاسم (ملف نصي)", ja: "ファイル名 (テキスト)", pt: "Nome do arquivo (arquivo de texto)", zh: "文件名模板（文本文件）", es: "Plantilla de nombre (archivo de texto)", tw: "檔名範本（文字檔）", uk: "Шаблон імені (текстовий файл)", fr: "Modèle de nom (fichier texte)", de: "Namensvorlage (Textdatei)", tr: "Ad şablonu (metin dosyası)"), Kind::Action, |_| edit_shot_file()).hint(if c.name.is_empty() { shotcfg::DEFAULT_NAME.to_string() } else { c.name.clone() }),
         head(t!("Формат", "Format", ar: "التنسيق", ja: "形式", pt: "Formato", zh: "格式", es: "Formato", tw: "格式", uk: "Формат", fr: "Format", de: "Format", tr: "Biçim")),
         choice(t!("Формат файла", "File format", ar: "تنسيق الملف", ja: "ファイル形式", pt: "Formato do arquivo", zh: "文件格式", es: "Formato de archivo", tw: "檔案格式", uk: "Формат файлу", fr: "Format du fichier", de: "Dateiformat", tr: "Dosya biçimi"), &[(0, "PNG".to_string()), (1, "JPG".to_string()), (2, "WEBP".to_string())], crate::opt(Opt::ShotFormat), |f| crate::set_opt(Opt::ShotFormat, f)),
     ]);
@@ -220,9 +201,6 @@ pub(super) unsafe fn shot_rows() -> Vec<Row> {
     v.push(head(t!("Запись экрана", "Screen recording", ar: "تسجيل الشاشة", ja: "画面録画", pt: "Gravação de tela", zh: "屏幕录制", cs: "Nahrávání obrazovky", es: "Grabación de pantalla", de: "Bildschirmaufnahme", fr: "Enregistrement d’écran", tr: "Ekran kaydı", tw: "螢幕錄影", ko: "화면 녹화", uk: "Запис екрана")));
     v.push(toggle(t!("Записывать звук компьютера", "Record the computer's sound", ar: "تسجيل صوت الكمبيوتر", ja: "PC の音声も録音", pt: "Gravar o som do computador", zh: "录制电脑声音", cs: "Nahrávat zvuk počítače", es: "Grabar el sonido del equipo", de: "Ton des Computers aufnehmen", fr: "Enregistrer le son de l’ordinateur", tr: "Bilgisayarın sesini kaydet", tw: "錄製電腦聲音", ko: "컴퓨터 소리 녹음", uk: "Записувати звук комп'ютера"), on(Opt::RecNoSound), || flip(Opt::RecNoSound)).hint(i18n::shortcuts::get(i18n::shortcuts::Action::BarRecord).display()));
     v.push(toggle(t!("Записывать микрофон", "Record the microphone", ar: "تسجيل الميكروفون", ja: "マイクも録音", pt: "Gravar o microfone", zh: "录制麦克风", cs: "Nahrávat mikrofon", es: "Grabar el micrófono", de: "Mikrofon aufnehmen", fr: "Enregistrer le micro", tr: "Mikrofonu kaydet", tw: "錄製麥克風", ko: "마이크 녹음", uk: "Записувати мікрофон"), !on(Opt::RecMic), || flip(Opt::RecMic)));
-    v.push(head(t!("Загрузка на сервер", "Upload", ar: "رفع", ja: "アップロード", pt: "Envio", zh: "上传", es: "Subir", tw: "上傳", uk: "Завантаження на сервер", fr: "Envoi", de: "Hochladen", tr: "Karşıya yükleme")));
-    let url = if c.url.is_empty() { t!("Адрес не задан (в текстовом файле)", "No address yet (in the text file)", ar: "لا يوجد عنوان بعد (في الملف النصي)", ja: "URL 未設定 (テキストファイル)", pt: "Sem endereço (no arquivo de texto)", zh: "未设置网址（见文本文件）", es: "Sin dirección aún (en el archivo de texto)", tw: "尚未設定網址（見文字檔）", uk: "Адресу не задано (у текстовому файлі)", fr: "Aucune adresse pour l’instant (dans le fichier texte)", de: "Noch keine Adresse (in der Textdatei)", tr: "Henüz adres yok (metin dosyasında)").to_string() } else { c.url.split("://").nth(1).and_then(|r| r.split('/').next()).unwrap_or("").to_string() };
-    v.push(toggle(t!("Загружать каждый снимок", "Upload every screenshot", ar: "رفع كل لقطة شاشة", ja: "撮影のたびにアップロード", pt: "Enviar cada captura", zh: "每次截图后上传", es: "Subir cada captura", tw: "每次截圖後上傳", uk: "Завантажувати кожен знімок", fr: "Envoyer chaque capture d’écran", de: "Jedes Bildschirmfoto hochladen", tr: "Her ekran görüntüsünü yükle"), !on(Opt::ShotUpload), || flip(Opt::ShotUpload)).hint(url));
     use crate::clip::toolbar;
     let mut prev = None;
     for (index, (label, tool, visible)) in toolbar::buttons().into_iter().enumerate() {
