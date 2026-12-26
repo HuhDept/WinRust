@@ -234,19 +234,14 @@ fn sized((thumbs, size): (bool, i32), usual: i32) -> (bool, i32) { (thumbs, if s
 /// The order and view `dir` is shown in, in one cache lookup.
 /// Sort defaults to the one picked for all folders, else Downloads newest first and the rest by name; view defaults to that of
 /// the nearest folder above with one, else the one picked for all folders, else `default_view()`, This PC's to details.
-pub(super) fn for_dir(dir: &Path) -> ((usize, bool), (bool, i32)) {
-    let c = synced();
-    resolve(&c.v, &c.index, dir, default_view())
-}
+pub(super) fn for_dir(dir: &Path) -> ((usize, bool), (bool, i32)) { let c = synced(); resolve(&c.v, &c.index, dir, default_view()) }
 
 fn resolve(v: &[Folder], idx: &HashMap<String, usize>, dir: &Path, usual: (bool, i32)) -> ((usize, bool), (bool, i32)) {
     let pc = this_pc(dir);
     let everywhere = idx.get(EVERYWHERE).filter(|_| !pc).map(|&i| &v[i]);
     let default_sort = everywhere.and_then(|f| f.sort).unwrap_or(if is_downloads(dir) { (1, false) } else { (0, true) });
     let own = idx.get(&norm(&dir.to_string_lossy())).map(|&i| &v[i]);
-    let view = own.and_then(|f| f.view)
-        .or_else(|| if pc { None } else { view_above(dir, |key| idx.get(key).and_then(|&i| v[i].view)) })
-        .or_else(|| everywhere.and_then(|f| f.view));
+    let view = own.and_then(|f| f.view).or_else(|| if pc { None } else { view_above(dir, |key| idx.get(key).and_then(|&i| v[i].view)) }).or_else(|| everywhere.and_then(|f| f.view));
     let default_v = if pc { (false, usual.1) } else { usual };
     (own.and_then(|f| f.sort).unwrap_or(default_sort), view.map_or(default_v, |v| sized(v, usual.1)))
 }
@@ -270,15 +265,10 @@ pub(super) fn sort_everywhere(from: HWND) {
     edit_entry(from, Path::new(EVERYWHERE), today(), |v, i| only_sort(v, i, sort));
 }
 
-fn only_sort(v: &mut [Folder], i: usize, sort: (usize, bool)) {
-    v.iter_mut().for_each(|f| f.sort = None);
-    v[i].sort = Some(sort);
-}
+fn only_sort(v: &mut [Folder], i: usize, sort: (usize, bool)) { v.iter_mut().for_each(|f| f.sort = None); v[i].sort = Some(sort); }
 
 /// The user picked the view `(thumbs, logical size)` shown now for `dir`.
-pub(super) fn remember_view(from: HWND, dir: &Path, view: (bool, i32)) {
-    edit_entry(from, dir, today(), |v, i| v[i].view = Some(view));
-}
+pub(super) fn remember_view(from: HWND, dir: &Path, view: (bool, i32)) { edit_entry(from, dir, today(), |v, i| v[i].view = Some(view)); }
 
 /// The user wants the view shown now in every folder: those picked for single folders go.
 pub(super) fn view_everywhere(from: HWND, view: (bool, i32)) { edit_entry(from, Path::new(EVERYWHERE), today(), |v, i| only_view(v, i, view)); }
