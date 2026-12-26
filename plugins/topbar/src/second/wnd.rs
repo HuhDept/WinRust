@@ -255,6 +255,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 return 0;
             }
             if !wins.is_empty() {
+                crate::thumbs::hide_preview();
                 crate::wheel_window(&wins, steps);
             } else if target == crate::bar_wheel::WheelTarget::Brightness {
                 crate::bar_wheel::add_brightness(hwnd, steps);

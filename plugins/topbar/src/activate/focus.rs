@@ -2,7 +2,7 @@ use super::*;
 
 static WAS_MAX: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 // generation of the newest switch request: an older request that finishes late must not steal the foreground back;
-// every minimize from a button toggle bumps it too, so an in-flight restore cannot undo the minimize
+// every minimize bumps it too, so an in-flight restore cannot undo the minimize
 static SWITCH_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// SetForegroundWindow that also works when the request comes from a keyboard hook (we have not "received input" then).
@@ -65,6 +65,8 @@ pub(crate) unsafe fn toggle_window(w: HWND, fg: HWND, active_now: bool) {
 
 /// A switch that has something to do first: its number, for `is_newest` when it is ready.
 pub(super) fn new_switch() -> u64 { SWITCH_GEN.fetch_add(1, Relaxed) + 1 }
+
+pub(super) fn cancel_switch() { SWITCH_GEN.fetch_add(1, Relaxed); }
 
 pub(super) fn is_newest(epoch: u64) -> bool { SWITCH_GEN.load(Relaxed) == epoch }
 

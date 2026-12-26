@@ -106,6 +106,7 @@ pub(super) unsafe fn wheel(hwnd: HWND, wp: WPARAM, lp: LPARAM) {
         return; // part of a notch, from a touchpad
     }
     if !wins.is_empty() {
+        crate::thumbs::hide_preview();
         return crate::wheel_window(&wins, steps);
     }
     if target == crate::bar_wheel::WheelTarget::Brightness {

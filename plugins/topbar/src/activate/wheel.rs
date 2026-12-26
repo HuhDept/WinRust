@@ -40,6 +40,8 @@ enum Shown { Minimized, Normal, Maximized }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Action {
     None,
+    /// Already minimized, scrolling down: cancel any in-flight restore thread without touching `WAS_MAX`.
+    CancelRestore,
     Minimize,
     /// Restore from minimized (back to its original maximized/normal state) or bring a background window to front.
     RestoreOrBring,
@@ -66,6 +68,7 @@ fn decide(mode: WheelWindowMode, from: Shown, steps: i32, can_maximize: bool, is
         WheelWindowMode::Off => Action::None,
         WheelWindowMode::MinRestore => match (from, steps) {
             (Shown::Normal | Shown::Maximized, ..=-1) => Action::Minimize,
+            (Shown::Minimized, ..=-1) => Action::CancelRestore,
             (Shown::Minimized, 1..) => Action::RestoreOrBring,
             (Shown::Normal | Shown::Maximized, 1..) if !is_fg => Action::RestoreOrBring,
             _ => Action::None,
@@ -73,7 +76,7 @@ fn decide(mode: WheelWindowMode, from: Shown, steps: i32, can_maximize: bool, is
         WheelWindowMode::MaxRestoreMin => {
             let to = after(from, steps, can_maximize);
             if to == from {
-                Action::None
+                if from == Shown::Minimized && steps < 0 { Action::CancelRestore } else { Action::None }
             } else if to == Shown::Minimized {
                 Action::Minimize
             } else if from == Shown::Minimized {
@@ -83,6 +86,11 @@ fn decide(mode: WheelWindowMode, from: Shown, steps: i32, can_maximize: bool, is
             }
         }
     }
+}
+
+/// Whether `fg` is `w` itself or an owned popup/dialog belonging to `w`.
+unsafe fn is_foreground(w: HWND, fg: HWND) -> bool {
+    !fg.is_null() && (fg == w || GetWindow(fg, GW_OWNER) == w || GetAncestor(fg, GA_ROOTOWNER) == w)
 }
 
 /// The window of a button the wheel works: the one it worked a moment ago, else the active or most recently used one.
@@ -111,13 +119,15 @@ pub(crate) unsafe fn wheel_window(wins: &[HWND], steps: i32) {
     LAST.set((w, now));
     let from = if IsIconic(w) != 0 { Shown::Minimized } else if IsZoomed(w) != 0 { Shown::Maximized } else { Shown::Normal };
     let can_maximize = GetWindowLongW(w, GWL_STYLE) as u32 & WS_MAXIMIZEBOX != 0;
-    match decide(mode, from, steps, can_maximize, w == fg) {
+    let is_fg = is_foreground(w, fg);
+    match decide(mode, from, steps, can_maximize, is_fg) {
         Action::None => {}
+        Action::CancelRestore => super::focus::cancel_switch(),
         Action::Minimize => minimize(w),
         Action::RestoreOrBring => bring(w), // like a click: a minimized one comes back as it was, one behind other windows comes to the front
         Action::Resize { maximize } => {
             ShowWindowAsync(w, if maximize { SW_MAXIMIZE } else { SW_RESTORE });
-            if w != fg {
+            if !is_fg {
                 bring(w);
             }
         }
@@ -156,11 +166,11 @@ mod tests {
     #[test]
     fn min_restore_toggles_between_minimized_and_original_state() {
         let m = WheelWindowMode::MinRestore;
-        // scrolling down minimizes any visible window (normal or maximized) and holds when already minimized
+        // scrolling down minimizes any visible window (normal or maximized), and when already minimized cancels any in-flight restore
         assert_eq!(decide(m, Normal, -1, true, true), Action::Minimize);
         assert_eq!(decide(m, Maximized, -1, true, true), Action::Minimize);
         assert_eq!(decide(m, Maximized, -1, true, false), Action::Minimize);
-        assert_eq!(decide(m, Minimized, -1, true, false), Action::None);
+        assert_eq!(decide(m, Minimized, -1, true, false), Action::CancelRestore);
         // scrolling up restores a minimized window to its original state, or brings a background window to front,
         // without ever maximizing a normal foreground window
         assert_eq!(decide(m, Minimized, 1, true, false), Action::RestoreOrBring);
@@ -182,8 +192,16 @@ mod tests {
         assert_eq!(decide(m, Maximized, -1, true, true), Action::Resize { maximize: false });
         assert_eq!(decide(m, Maximized, -2, true, true), Action::Minimize);
         assert_eq!(decide(m, Normal, -1, true, true), Action::Minimize);
-        assert_eq!(decide(m, Minimized, -1, true, false), Action::None);
+        assert_eq!(decide(m, Minimized, -1, true, false), Action::CancelRestore);
         assert_eq!(decide(WheelWindowMode::Off, Normal, -1, true, true), Action::None);
+    }
+
+    #[test]
+    fn cancel_switch_invalidates_pending_restore_epoch() {
+        let epoch = super::super::focus::new_switch();
+        assert!(super::super::focus::is_newest(epoch));
+        super::super::focus::cancel_switch();
+        assert!(!super::super::focus::is_newest(epoch));
     }
 
     #[test]

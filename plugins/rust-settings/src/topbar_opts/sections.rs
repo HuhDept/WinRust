@@ -40,6 +40,10 @@ pub(super) fn wheel_window_index(raw: u32) -> usize {
     match raw { 2 => 1, 1 => 2, _ => 0 }
 }
 
+pub(super) fn wheel_window_value(idx: usize) -> u32 {
+    [0, 2, 1].get(idx).copied().unwrap_or(0)
+}
+
 pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
     let idx = |arr: &[u32], val: u32| arr.iter().position(|&v| v == val);
     let sys_def = || t!("Системный", "System default", ar: "افتراضي النظام", tw: "系統預設", zh: "系统默认", ja: "システム既定", es: "Predeterminado del sistema", pt: "Padrão do sistema", uk: "Системний", fr: "Système", de: "Systemstandard", tr: "Sistem", pl: "Domyślny systemowy").into();
@@ -201,7 +205,7 @@ pub(super) fn choose(id: u8, i: usize) {
         25 => { let f = clock_format(); set_clock_format(ClockFormat { date: i.min(3) as u8, ..f }); }
         29 => write_opt(super::HIDE_SLIDE_FILE, if i <= 2 { i as u32 } else { 0 }, 0),
         30 => write_opt("topbar-start-icon.txt", match i { 1 => 1, 2 => 2, _ => 0 }, 0),
-        32 => write_opt("topbar-wheel-window.txt", [0, 2, 1].get(i).copied().unwrap_or(0), 0),
+        32 => write_opt("topbar-wheel-window.txt", wheel_window_value(i), 0),
         _ => { super::editors::extra_choose(id, i); }
     }
 }
