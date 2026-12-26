@@ -6,15 +6,7 @@
 //! waits 20 s for a window of its own that never comes. So the always-running desktop process also registers stand-ins for
 //! the common folders (Downloads...); their `SelectItem` opens a real window on the file.
 use std::{cell::RefCell, ffi::c_void, os::windows::ffi::OsStrExt, path::{Path, PathBuf}, sync::Mutex};
-use windows::{
-    core::*,
-    Win32::{
-        Foundation::*,
-        System::{Com::*, Ole::*, Variant::*},
-        UI::{Controls::*, Shell::Common::ITEMIDLIST, Shell::*, WindowsAndMessaging::*},
-    },
-};
-
+use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Ole::*, Variant::*}, UI::{Controls::*, Shell::{Common::ITEMIDLIST, *}, WindowsAndMessaging::*}}};
 
 struct Reg { sw: IShellWindows, cookie: i32, live: bool, desktop_pidl: bool } // live: the window whose folder changes (not a stand-in)
 thread_local! { static REG: RefCell<Vec<Reg>> = const { RefCell::new(Vec::new()) }; }
@@ -29,13 +21,9 @@ fn wide(s: &std::ffi::OsStr) -> Vec<u16> { s.encode_wide().chain([0]).collect() 
 pub(crate) fn norm_dir_key(s: &str) -> String {
     let low = s.replace('/', "\\").to_ascii_lowercase();
     let trimmed = low.trim_end_matches('\\');
-    if trimmed.len() == 2 && trimmed.as_bytes()[1] == b':' {
-        format!("{trimmed}\\")
-    } else if trimmed.is_empty() && !low.is_empty() {
-        "\\".into()
-    } else {
-        trimmed.to_string()
-    }
+    if trimmed.len() == 2 && trimmed.as_bytes()[1] == b':' { format!("{trimmed}\\") }
+    else if trimmed.is_empty() && !low.is_empty() { "\\".into() }
+    else { trimmed.to_string() }
 }
 
 fn pidl_variant(dir: &Path, desktop_pidl: bool) -> Option<VARIANT> {

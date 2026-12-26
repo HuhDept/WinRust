@@ -258,57 +258,7 @@ fn main() {
                     }
                 }
             }
-            if desk() && desk::context_key(&msg) { continue; }
-            // Shift+F10 arrives as WM_SYSKEYDOWN, which the list never reports as LVN_KEYDOWN: open the same menu as VK_APPS.
-            // Only the list or the window itself: while an edit has focus its own menu must stay untouched (#670).
-            if !desk() && (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) && msg.wParam == 0x79 /* VK_F10 */
-                && msg.lParam & (1 << 30) == 0
-            {
-                let mods = winrust_common::shortcuts::current_mods();
-                let shift_f10_free = !winrust_common::shortcuts::ALL.iter().any(|&a| {
-                    a.tool() == winrust_common::shortcuts::Tool::Explorer
-                        && winrust_common::shortcuts::get(a).matches(winrust_common::shortcuts::MOD_SHIFT, 0x79)
-                });
-                let root = GetAncestor(msg.hwnd, GA_ROOT);
-                if mods == winrust_common::shortcuts::MOD_SHIFT && shift_f10_free && (msg.hwnd == list || msg.hwnd == root) {
-                    keyboard_menu(root, list);
-                    continue;
-                }
-            }
-            if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) && msg.hwnd == list {
-                let mods = winrust_common::shortcuts::current_mods();
-                if handlers::handle_list_key(GetAncestor(msg.hwnd, GA_ROOT), msg.wParam as u32, mods) {
-                    continue;
-                }
-                if msg.message == WM_SYSKEYDOWN && !desk() && msg.wParam == 0x26 {
-                    use winrust_common::shortcuts::{ALL, get, Action, Tool, MOD_ALT};
-                    let alt_up_free = !ALL.iter().any(|&a| a.tool() == Tool::Explorer && get(a).matches(MOD_ALT, 0x26));
-                    if !get(Action::ExplorerParent).is_none() && mods == MOD_ALT && alt_up_free {
-                        PostMessageW(GetAncestor(msg.hwnd, GA_ROOT), WM_NAV, 4, 0);
-                        continue;
-                    }
-                }
-            } else if msg.message == WM_SYSKEYDOWN && !desk() {
-                // Alt+Left / Right / Up / Enter / D arrive as WM_SYSKEYDOWN at the list, which never reports them: handle them here
-                use winrust_common::shortcuts::{ALL, current_mods, get, Action, Tool, MOD_ALT};
-                let (vk, mods) = (msg.wParam as u32, current_mods());
-                let alt_d_free = !ALL.iter().any(|&a| a.tool() == Tool::Explorer && get(a).matches(MOD_ALT, 0x44));
-                let alt_up_free = !ALL.iter().any(|&a| a.tool() == Tool::Explorer && get(a).matches(MOD_ALT, 0x26));
-                let act = if get(Action::ExplorerBack).matches(mods, vk) {
-                    1
-                } else if get(Action::ExplorerForward).matches(mods, vk) {
-                    2
-                } else if get(Action::ExplorerProperties).matches(mods, vk) {
-                    3
-                } else if vk == 0x26 && mods == MOD_ALT && !get(Action::ExplorerParent).is_none() && alt_up_free {
-                    4
-                } else if vk == 0x44 && mods == MOD_ALT && alt_d_free {
-                    5
-                } else {
-                    0
-                };
-                if act != 0 { PostMessageW(GetAncestor(msg.hwnd, GA_ROOT), WM_NAV, act, 0); continue; }
-            }
+            if wndproc::dispatch_loop_key(&msg, list) { continue; }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
