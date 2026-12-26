@@ -8,6 +8,7 @@ thread_local! {
     pub(super) static FS_OFF: Cell<u64> = const { Cell::new(0) }; // when a fullscreen window was last missing, ms (0 = it is there)
     pub(super) static FS_POLL: Cell<bool> = const { Cell::new(true) }; // timer 3 runs (set in main)
     pub(super) static BAR_REVEAL: Cell<bool> = const { Cell::new(false) }; // explicit taskbar reveal shortcut hold (#2950)
+    static FS_MON: Cell<Option<[i32; 4]>> = const { Cell::new(None) }; // the monitor FS_WND was full screen on; None once seen in front as an ordinary window
     static FS_FRONT: Cell<(isize, u64)> = const { Cell::new((0, 0)) }; // the window that holds the front and since when, ms
 }
 
