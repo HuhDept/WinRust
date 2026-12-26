@@ -32,7 +32,7 @@ pub(super) unsafe fn look() {
     // a folded group between two open ones: the rows on screen are not in one piece
     let apart = grouped && (0..first).chain(last + 1..n).any(on_screen);
     thumbq::THUMBS.look_at(first, last, apart);
-    ST.with_borrow_mut(|st| if st.thumbs && !viewmode::small() {
+    ST.with_borrow_mut(|st| if st.thumbs && !viewmode::compact_icon() {
         let State { dir, rows, .. } = st;
         for i in thumbq::neighbours(first, last, n) { ask_picture(dir, &mut rows[i], i); }
     });

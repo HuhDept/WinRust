@@ -190,6 +190,7 @@ pub(super) unsafe fn wifi_click(hwnd: HWND, n: wifi::Net) {
         match (&n.profile, n.sec) {
             _ if n.connected => APP.with_borrow_mut(|a| a.msg = Some(t!("Отключить или забыть: правая кнопка мыши", "Disconnect or forget: right click", ja: "切断または削除: 右クリック", pt: "Desconectar ou esquecer: botão direito", zh: "断开或忘记：右键", es: "Desconectar u olvidar: clic derecho", de: "Trennen oder entfernen: Rechtsklick", fr: "Déconnecter ou oublier : clic droit", tr: "Bağlantıyı kesmek veya unutmak için sağ tıklayın", tw: "中斷連線或忘記網路：按右鍵", uk: "Відключити або забути: права кнопка миші", ar: "لقطع الاتصال أو النسيان: انقر بزر الماوس الأيمن").into())),
             (Some(p), _) => {
+                winrust_common::portal::clear();
                 if wifi::connect(p, &n.iface) {
                     start_wait(hwnd, n.ssid.clone(), p.clone(), false);
                 } else {
@@ -258,9 +259,9 @@ pub(super) unsafe fn wifi_menu(hwnd: HWND, x: i32, y: i32) {
         let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, null());
         DestroyMenu(m);
         match cmd {
-            1 if n.connected => drop(wifi::disconnect(&n.iface)),
+            1 if n.connected => { winrust_common::portal::clear(); let _ = wifi::disconnect(&n.iface); }
             1 => wifi_click(hwnd, n),
-            2 => drop(wifi::forget(&profile)),
+            2 => { winrust_common::portal::clear(); let _ = wifi::forget(&profile); }
             _ => return,
         }
         SetTimer(hwnd, 2, 1500, None);

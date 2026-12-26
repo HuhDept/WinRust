@@ -369,6 +369,57 @@ mod fly_tests {
     }
 
     #[test]
+    fn repeated_menu_replaces_previous_window_cleanly_and_dismisses_on_esc() {
+        let _guard = START_PANEL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        unsafe {
+            SetProcessDPIAware();
+            init(GetModuleHandleW(null()));
+            super::menu(200, None, vec![super::MItem::new("First")], |_| {});
+            let hw1 = FH.get();
+            assert!(is_open(Kind::Menu) && !hw1.is_null() && IsWindow(hw1) != 0);
+            assert_eq!(super::active_hwnd(), hw1);
+
+            // Second right-click while the menu is already open replaces hw1 cleanly without leaving a ghost/orphan.
+            super::menu(260, None, vec![super::MItem::new("Second")], |_| {});
+            let hw2 = FH.get();
+            assert!(is_open(Kind::Menu) && !hw2.is_null() && IsWindow(hw2) != 0);
+            assert_ne!(hw1, hw2);
+            assert_eq!(IsWindow(hw1), 0, "previous menu window must be destroyed after handoff");
+            assert!(super::REPLACING.get().is_null());
+            assert!(super::GHOST.get().0.is_null());
+            assert_eq!(super::active_hwnd(), hw2);
+
+            // Bare Esc delivered to the menu window closes it and clears active_hwnd().
+            proc(hw2, super::WM_KEYDOWN, super::VK_ESCAPE as usize, 0);
+            assert!(!is_open(Kind::Menu));
+            assert!(super::active_hwnd().is_null());
+            close_now();
+        }
+    }
+
+    #[test]
+    fn orphaned_visible_flyout_window_self_destructs_on_click() {
+        let _guard = START_PANEL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        unsafe {
+            SetProcessDPIAware();
+            init(GetModuleHandleW(null()));
+            close_now();
+            let cls = crate::wide("topbar_fly");
+            let orphan = super::CreateWindowExW(
+                super::WS_EX_TOOLWINDOW | super::WS_EX_NOACTIVATE,
+                cls.as_ptr(),
+                null(),
+                super::WS_POPUP | super::WS_VISIBLE,
+                -32000, -32000, 40, 40,
+                null_mut(), null_mut(), GetModuleHandleW(null()), null(),
+            );
+            assert!(!orphan.is_null() && IsWindow(orphan) != 0);
+            proc(orphan, super::WM_LBUTTONDOWN, 0, 0);
+            assert_eq!(IsWindow(orphan), 0, "orphaned visible flyout window must self-destruct on input");
+        }
+    }
+
+    #[test]
     fn ranking() {
         assert_eq!(score("visual studio code", "vis"), Some(0));
         assert_eq!(score("visual studio code", "cod"), Some(1));
@@ -675,6 +726,26 @@ mod disconnect_tests {
         set_wlan_radio(prev_radio);
         NETS.set(prev_nets);
         WIFI.set(prev_wifi);
+    }
+
+    #[test]
+    fn wifi_rows_expand_connected_card_when_portal_link_is_shown() {
+        let a = 0x1111_1111_1111_1111_1111_1111_1111_1111u128;
+        let nets = [net("campus", true, a), net("guest", false, a)];
+        let (rows_plain, label_plain, h_plain) = wifi_rows_for(&nets, false);
+        let (rows_portal, label_portal, h_portal) = wifi_rows_for(&nets, true);
+        assert_eq!(rows_plain[0], (64, 124));
+        assert_eq!(rows_portal[0], (64, 148));
+        assert_eq!(label_portal, label_plain.map(|y| y + 24));
+        assert_eq!(h_portal, h_plain + 24);
+        assert_eq!(rows_portal[1].0, rows_plain[1].0 + 24);
+        // The sign-in link sits strictly inside the connected card and clear of the 32 px Disconnect button.
+        let (t, b) = rows_portal[0];
+        let w = 360;
+        let disconnect = r(w - 12 - 108, t + 14, w - 24, t + 46);
+        let portal = r(12 + 44, b - 28, w - 24, b - 4);
+        assert!(portal.top >= t && portal.bottom <= b && portal.left >= 12 && portal.right <= w - 12);
+        assert!(portal.top >= disconnect.bottom);
     }
 }
 

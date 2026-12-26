@@ -137,12 +137,13 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
                     } else if others.last() != Some(&i) {
                         fill(dc, RECT { left: rc.left + sc(48), top: rc.bottom - 1, right: rc.right - sc(14), bottom: rc.bottom }, mix(card, pal().text, 0.08), 0);
                     }
-                    let open = hot(Act::Net(i)) || (n.connected && hot(Act::NetOff(i)));
+                    let open = hot(Act::Net(i)) || (n.connected && (hot(Act::NetOff(i)) || hot(Act::Portal)));
                     g(Act::Net(i), RECT { left: rc.left + sc(4), top: rc.top + sc(4), right: rc.right - sc(4), bottom: rc.bottom - sc(4) }, card, mix(card, pal().text, 0.045), sc(10));
                     // signal arcs; while joining they sweep up one after another
                     let lit = if busy { BUSY.set(true); (now / 230 % 4) as i32 } else { arcs_lit(n.q) };
                     let online = !matches!(state, Link::NoInternet(_));
-                    let cy = (rc.top + rc.bottom) / 2;
+                    let portal_rc = if n.connected { rs.iter().find(|(_, a)| *a == Act::Portal).map(|(pr, _)| *pr) } else { None };
+                    let cy = if portal_rc.is_some() { rc.top + sc(30) } else { (rc.top + rc.bottom) / 2 };
                     let arc = if n.connected || busy { pal().accent } else { pal().text };
                     wifi_glyph(dc, rc.left + sc(26), cy - sc(1), sc(16), lit, ink(arc), ink(mix(pal().dim, card, 0.55)), if n.connected && !online { 2 } else { 0 });
                     let saved = n.profile.is_some();
@@ -188,6 +189,7 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
                         fill(dc, RECT { left: a.max(l), top: rc.bottom - sc(5), right: b.min(rr), bottom: rc.bottom - sc(3) }, pal().accent, sc(2));
                     }
                     if n.connected {
+                        let top_rc = RECT { top: rc.top, bottom: if portal_rc.is_some() { rc.top + sc(60) } else { rc.bottom }, ..rc };
                         if open {
                             if let Some(&(ob, _)) = rs.iter().find(|(_, a)| *a == Act::NetOff(i)) {
                                 g(Act::NetOff(i), ob, card, mix(card, BAD, 0.14), ob.bottom - ob.top);
@@ -196,7 +198,13 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
                             }
                         } else {
                             SelectObject(dc, f_glyph);
-                            text(dc, "\u{E73E}", RECT { left: rc.right - sc(44), right: rc.right - sc(14), ..rc }, ink(pal().accent), DT_CENTER); // check mark
+                            text(dc, "\u{E73E}", RECT { left: rc.right - sc(44), right: rc.right - sc(14), ..top_rc }, ink(pal().accent), DT_CENTER); // check mark
+                        }
+                        if let Some(pr) = portal_rc {
+                            g(Act::Portal, pr, card, mix(card, pal().accent, 0.12), sc(8));
+                            SelectObject(dc, f_small);
+                            let label = t!("Требуется вход · открыть страницу", "Sign in required · click to sign in", ar: "يلزم تسجيل الدخول · انقر لتسجيل الدخول", ja: "サインインが必要です · クリックして開く", pt: "Login necessário · clique para entrar", zh: "需要登录 · 点击登录", cs: "Vyžaduje přihlášení · kliknutím otevřít", es: "Inicio de sesión requerido · clic para entrar", de: "Anmeldung erforderlich · klicken zum Anmelden", fr: "Connexion requise · cliquer pour se connecter", tr: "Oturum açma gerekli · açmak için tıklayın", tw: "需要登入 · 按一下登入", ko: "로그인 필요 · 클릭하여 로그인", uk: "Потрібен вхід · натисніть, щоб увійти");
+                            text(dc, label, RECT { left: pr.left + sc(4), right: pr.right - sc(6), ..pr }, ink(pal().accent), DT_LEFT | DT_END_ELLIPSIS);
                         }
                     } else if open && !busy {
                         SelectObject(dc, f_semi);

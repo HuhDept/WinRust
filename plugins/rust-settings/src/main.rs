@@ -119,6 +119,9 @@ fn main() {
         };
         std::process::exit(if r.is_ok() { 0 } else { 1 });
     }
+    if args.get(1).map(String::as_str) == Some("--fetch") {
+        return winrust_common::terminal::fetch(); // the greeting of the WinRust profile of Windows Terminal
+    }
     if args.get(1).map(String::as_str) == Some("--nightlight") {
         return ext::night_helper(); // the colour filter's background process, see ext.rs
     }

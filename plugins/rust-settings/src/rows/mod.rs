@@ -15,7 +15,7 @@ mod winrust_updates;
 pub(super) use layout::{max_scroll, reveal_open_menu, row_at, row_height, row_top, row_tops};
 
 pub(super) use devices::{
-    bars, bt_rows, display_rows, network_rows, power_rows, sound_rows, toggle_row,
+    bars, bt_rows, display_rows, network_rows, power_rows, sound_rows, toggle_row, wifi_offline,
 };
 pub(super) use pages::{drive_used_text, page_visible, page_visible_with, pages, pages_for, topbar_installed};
 #[cfg(test)]

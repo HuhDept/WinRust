@@ -65,6 +65,7 @@ pub struct DragGhostIcon {
 #[derive(Clone, PartialEq, Eq)]
 pub struct DragGhost {
     pub icons: Vec<DragGhostIcon>,
+    pub insert: Option<[i32; 4]>,
 }
 
 #[derive(Default)]
@@ -248,11 +249,13 @@ mod tests {
         let ghost = DragGhost { icons: vec![
             DragGhostIcon { sys_idx: 1, link: false, x: 100, y: 100 },
             DragGhostIcon { sys_idx: 2, link: false, x: 300, y: 50 },
-        ] };
+        ], insert: None };
         let r = drag_ghost_bounds(&ghost, 48).unwrap();
         assert!(r.left <= 98 && r.top <= 48);
         assert!(r.right >= 350 && r.bottom >= 150);
-        assert!(drag_ghost_bounds(&DragGhost { icons: vec![] }, 48).is_none());
+        assert!(drag_ghost_bounds(&DragGhost { icons: vec![], insert: None }, 48).is_none());
+        let b = drag_ghost_bounds(&DragGhost { icons: vec![], insert: Some([1, 2, 30, 8]) }, 48).unwrap();
+        assert!(b.left <= 1 && b.top <= 2 && b.right >= 30 && b.bottom >= 8);
     }
 
     #[test]

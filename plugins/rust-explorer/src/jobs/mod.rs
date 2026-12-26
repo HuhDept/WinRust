@@ -448,6 +448,36 @@ mod tests {
     }
 
     #[test]
+    fn move_cleanup_keeps_same_size_edits_with_preserved_timestamps() {
+        use std::time::{Duration, UNIX_EPOCH};
+        for cancel in [true, false] {
+            let d = tmp(if cancel { "edited-copy" } else { "edited-source" });
+            let (src, dst) = (d.join("src"), d.join("dst"));
+            fs::write(&src, "old").unwrap();
+            let stamp = UNIX_EPOCH + Duration::from_millis(1_700_000_000_500);
+            let touch = |path: &std::path::Path| fs::File::options().write(true).open(path).unwrap().set_modified(stamp).unwrap();
+            touch(&src);
+            let mut entries = vec![];
+            walk(&src, "src".into(), &mut entries).unwrap();
+            fs::copy(&src, &dst).unwrap();
+            let edited = if cancel { &dst } else { &src };
+            fs::write(edited, "NEW").unwrap();
+            touch(edited);
+            assert_eq!(fs::metadata(&src).unwrap().modified().unwrap(), fs::metadata(&dst).unwrap().modified().unwrap());
+            let tops = [(src.clone(), dst.clone())];
+            let result = finish_move_with(&tops, &entries, &Progress::new(String::new()), || !cancel);
+            assert_eq!(fs::read_to_string(edited).unwrap(), "NEW");
+            assert_eq!(fs::read_to_string(if cancel { &src } else { &dst }).unwrap(), "old");
+            if cancel {
+                assert!(matches!(result, Ok(Copied::Cancelled)));
+            } else {
+                assert!(result.unwrap_err().moved.is_empty());
+            }
+            fs::remove_dir_all(d).unwrap();
+        }
+    }
+
+    #[test]
     fn an_edit_within_two_seconds_counts_as_changed() {
         use std::time::{Duration, UNIX_EPOCH};
         let d = tmp("near");

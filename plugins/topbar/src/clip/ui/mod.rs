@@ -4,9 +4,9 @@ mod types;
 mod layout;
 mod hit;
 
-pub(crate) use types::{Mode, Tool, TopAction, SelAction, Handle, DragKind, Rect, RectF, Stroke, TopBarLayout, SelBarLayout};
-pub(crate) use layout::{ease_out_cubic, anim_offset, lerp_rect, indicator_rect, top_bar_layout, selection_layout, dim_chip_rect};
-pub(crate) use hit::{hit_top_bar, hit_sel_bar, top_rect, sel_tool_rect, hit_handle, apply_resize, apply_move, pin_aspect_rect, window_at, arrow_wings};
+pub(crate) use types::{Mode, Tool, ToolGroup, TopAction, SelAction, Handle, DragKind, Rect, RectF, Stroke, TopBarLayout, SelBarLayout};
+pub(crate) use layout::{ease_out_cubic, anim_offset, lerp_rect, indicator_rect, top_bar_layout, selection_layout, group_tools, dim_chip_rect};
+pub(crate) use hit::{hit_top_bar, hit_sel_bar, top_rect, sel_tool_rect, sel_tool_indicator_rect, hit_handle, apply_resize, apply_move, pin_aspect_rect, window_at, arrow_wings};
 
 #[cfg(test)]
 mod tests {
@@ -62,6 +62,35 @@ mod tests {
     }
 
     #[test]
+    fn compact_icon_bar_groups_shapes_and_privacy() {
+        let bounds = Rect { left: 0, top: 0, right: 1280, bottom: 720 };
+        let top = top_bar_layout(bounds, 1.0).bar;
+        let sel = Rect { left: 200, top: 200, right: 900, bottom: 500 };
+        let bar = sel_bar_layout(sel, bounds, top, false, true, 1.0);
+        assert!(bar.bar.w() < 500, "icon-only bar should stay compact, got {}", bar.bar.w());
+        assert_eq!(sel_tool_rect(&bar, Tool::Pen).unwrap().w(), 32);
+        assert_eq!(bar.items.iter().find(|(a, _)| *a == SelAction::Copy).unwrap().1.w(), 32);
+        let shapes = sel_tool_rect(&bar, Tool::Rect).unwrap();
+        assert_eq!(shapes.w(), 44);
+        assert_eq!(sel_tool_rect(&bar, Tool::Ellipse), Some(shapes));
+        assert_eq!(sel_tool_rect(&bar, Tool::Arrow), Some(shapes));
+        let privacy = sel_tool_rect(&bar, Tool::Blur).unwrap();
+        assert_eq!(privacy.w(), 44);
+        assert_eq!(sel_tool_rect(&bar, Tool::Redact), Some(privacy));
+        assert_eq!(sel_tool_indicator_rect(&bar, Tool::Pen, 1.0), sel_tool_rect(&bar, Tool::Pen));
+        let shapes_ind = sel_tool_indicator_rect(&bar, Tool::Rect, 1.0).unwrap();
+        assert_eq!((shapes_ind.left, shapes_ind.right), (shapes.left + 2, shapes.right - 14));
+        let bar_ind = indicator_rect(Some(shapes_ind), Some(shapes_ind), 1.0, 1.0, 1.0).unwrap();
+        assert!((bar_ind.right - (shapes.left + shapes.right) as f32 * 0.5).abs() < 0.01);
+        assert!(bar.items.windows(2).all(|p| p[0].1.right < p[1].1.left));
+
+        let hide_privacy = [(SelAction::Tool(Tool::Blur), false), (SelAction::Tool(Tool::Redact), false)];
+        assert!(group_tools(ToolGroup::Privacy, &hide_privacy).is_empty());
+        let pruned = selection_layout(sel, bounds, top, false, false, 1.0, &hide_privacy);
+        assert!(!pruned.items.iter().any(|(a, _)| *a == SelAction::Group(ToolGroup::Privacy)));
+    }
+
+    #[test]
     fn top_bar_centers_on_primary_and_hits_every_mode() {
         let primary = Rect { left: 1920, top: 0, right: 3840, bottom: 1080 };
         let tb = top_bar_layout(primary, 1.0);
@@ -104,19 +133,18 @@ mod tests {
         let mid = Rect { left: 200, top: 200, right: 600, bottom: 400 };
         let sb_no_undo = sel_bar_layout(mid, bounds, tb.bar, false, false, 1.0);
         let sb_with_undo = sel_bar_layout(mid, bounds, tb.bar, false, true, 1.0);
-        assert_eq!(sb_no_undo.items.len(), crate::clip::toolbar::BUTTONS.len() + 1);
+        assert_eq!(sb_no_undo.items.len(), crate::clip::toolbar::BUTTONS.len() - 2);
         assert!(!sb_no_undo.items.iter().any(|(a, _)| *a == SelAction::Undo));
-        assert_eq!(sb_with_undo.items.len(), crate::clip::toolbar::BUTTONS.len() + 2);
+        assert_eq!(sb_with_undo.items.len(), crate::clip::toolbar::BUTTONS.len() - 1);
         assert!(sb_with_undo.items.iter().any(|(a, _)| *a == SelAction::Undo));
         assert!(sb_no_undo.bar.top > mid.bottom && !sb_no_undo.above);
         let oval = sel_tool_rect(&sb_with_undo, Tool::Ellipse).unwrap();
-        assert_eq!(hit_sel_bar(&sb_with_undo, (oval.left + 1, oval.top + 1)), Some(SelAction::Tool(Tool::Ellipse)));
-        // Text tool sits in the tools group, and OCR sits in the actions group between Save and Copy
+        assert_eq!(hit_sel_bar(&sb_with_undo, (oval.left + 1, oval.top + 1)), Some(SelAction::Group(ToolGroup::Shapes)));
+        // Grouped tools sit in the tools section, and OCR sits in the actions section between Save and Copy
         let pos = |a: SelAction| sb_no_undo.items.iter().position(|(x, _)| *x == a).unwrap();
-        assert!(pos(SelAction::Tool(Tool::Arrow)) < pos(SelAction::Tool(Tool::Text)));
-        assert!(pos(SelAction::Tool(Tool::Text)) < pos(SelAction::Tool(Tool::Blur)));
-        assert!(pos(SelAction::Tool(Tool::Blur)) < pos(SelAction::Tool(Tool::Redact)));
-        assert!(pos(SelAction::Tool(Tool::Redact)) < pos(SelAction::Scroll));
+        assert!(pos(SelAction::Group(ToolGroup::Shapes)) < pos(SelAction::Tool(Tool::Text)));
+        assert!(pos(SelAction::Tool(Tool::Text)) < pos(SelAction::Group(ToolGroup::Privacy)));
+        assert!(pos(SelAction::Group(ToolGroup::Privacy)) < pos(SelAction::Scroll));
         assert!(pos(SelAction::Save) < pos(SelAction::Ocr) && pos(SelAction::Ocr) < pos(SelAction::Copy));
 
         let low = Rect { left: 10, top: 500, right: 200, bottom: 710 };

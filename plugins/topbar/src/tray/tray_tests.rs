@@ -38,9 +38,16 @@ mod tray_cases {
         let shown = SHOWN.replace(Some(vec!["a".into(), "d".into()]));
         let all = TEST_SHOW_ALL.replace(Some(false));
         assert_eq!((tray_count(), chevron_shown()), (3, true));
+        SHOWN.set(Some(vec!["b".into(), "d".into(), "a".into(), "b".into()]));
+        assert_eq!(bar_idx(), [2, 0, 1]);
+        TEST_SHOW_ALL.set(Some(true));
+        assert_eq!(bar_idx(), [2, 0, 1, 3]);
+        TEST_SHOW_ALL.set(Some(false));
         SHOWN.set(None);
+        assert!(bar_idx().is_empty());
         assert_eq!((tray_count(), chevron_shown()), (1, true));
         TEST_SHOW_ALL.set(Some(true));
+        assert_eq!(bar_idx(), [0, 1, 2, 3]);
         assert_eq!((tray_count(), chevron_shown()), (4, false));
         TEST_SHOW_ALL.set(Some(false));
         TAPPS.with_borrow_mut(|icons| icons.retain(|x| x.hidden));
