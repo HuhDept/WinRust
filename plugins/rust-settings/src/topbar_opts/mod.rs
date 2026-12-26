@@ -64,7 +64,6 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (46, "topbar-shot-always.txt", false),
     (48, "topbar-prtsc-windows.txt", false),
     (51, "topbar-record-no-sound.txt", true),
-    (52, "topbar-shot-upload.txt", false),
     (58, "topbar-no-sound.txt", true),
     (59, "topbar-no-clock.txt", true),
     (78, "topbar-no-emoji.txt", true),
