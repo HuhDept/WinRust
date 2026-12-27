@@ -32,11 +32,61 @@ fn read_links(entries: &[&[u16]], next: &std::sync::atomic::AtomicUsize) -> Vec<
     links
 }
 
+static START_WATCH: Mutex<Vec<isize>> = Mutex::new(Vec::new());
+
+fn start_program_dirs() -> impl Iterator<Item = PathBuf> {
+    [("ProgramData", r"Microsoft\Windows\Start Menu\Programs"), ("APPDATA", r"Microsoft\Windows\Start Menu\Programs")]
+        .into_iter()
+        .filter_map(|(var, sub)| std::env::var_os(var).map(|b| PathBuf::from(b).join(sub)))
+}
+
+/// Arms subtree change notifications on the Start Menu Programs folders (once) and drains any pending signals
+/// before scanning so changes made during or after the scan re-trigger on the next Start open.
+fn arm_start_watch() {
+    use windows_sys::Win32::Foundation::{INVALID_HANDLE_VALUE, WAIT_OBJECT_0};
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE,
+        FindFirstChangeNotificationW, FindNextChangeNotification,
+    };
+    use windows_sys::Win32::System::Threading::WaitForSingleObject;
+    let Ok(mut watch) = START_WATCH.lock() else { return };
+    if watch.is_empty() {
+        const MASK: u32 = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE;
+        for dir in start_program_dirs() {
+            let path = wide(&dir.to_string_lossy());
+            let h = unsafe { FindFirstChangeNotificationW(path.as_ptr(), 1, MASK) };
+            if !h.is_null() && h != INVALID_HANDLE_VALUE {
+                watch.push(h as isize);
+            }
+        }
+    } else {
+        for &h in watch.iter() {
+            for _ in 0..64 {
+                if unsafe { WaitForSingleObject(h as HANDLE, 0) } != WAIT_OBJECT_0 {
+                    break;
+                }
+                if unsafe { FindNextChangeNotification(h as HANDLE) } == 0 {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+/// Non-blocking check for whether either Start Menu Programs folder changed since the last scan.
+pub(in crate::fly) fn start_dirs_changed() -> bool {
+    use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
+    use windows_sys::Win32::System::Threading::WaitForSingleObject;
+    let Ok(watch) = START_WATCH.try_lock() else { return false };
+    watch.iter().any(|&h| unsafe { WaitForSingleObject(h as HANDLE, 0) } == WAIT_OBJECT_0)
+}
+
 /// Background: collects the Start menu shortcuts and precomputes search keys.
 pub fn load_apps() {
     if APPS_LOADING.swap(true, Acquire) {
         return;
     }
+    arm_start_watch();
     fn walk(dir: &std::path::Path, depth: u8, out: &mut Vec<AppEntry>, born: &mut std::collections::HashMap<String, u64>) {
         for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
             let p = e.path();
@@ -64,10 +114,8 @@ pub fn load_apps() {
     let folder_worker = std::thread::Builder::new().spawn(catalog);
     let mut born = std::collections::HashMap::new();
     let mut v = Vec::new();
-    for (var, sub) in [("ProgramData", r"Microsoft\Windows\Start Menu\Programs"), ("APPDATA", r"Microsoft\Windows\Start Menu\Programs")] {
-        if let Some(b) = std::env::var_os(var) {
-            walk(&PathBuf::from(b).join(sub), 0, &mut v, &mut born);
-        }
+    for dir in start_program_dirs() {
+        walk(&dir, 0, &mut v, &mut born);
     }
     let like = crate::opt(crate::Opt::StartAll) == 0;
     // like Windows' Start: a shortcut the Apps folder also lists (by its target) is one entry, under the Apps folder's name
@@ -95,9 +143,9 @@ pub fn load_apps() {
         for job in jobs { links.extend(job.join().unwrap()); }
         folder
     });
-    if like {
-        // the shortcut of an uninstalled program (#2092). `links` has the targets in lower case, which is not always the same name
-        // for the disk ("İ"): ask again with the name as written
+    {
+        // drop shortcuts of uninstalled programs in both Start modes (#2092, #3965). `links` has lower-case targets,
+        // which may not match on disk ("İ"): ask again with the name as written.
         let _com = Apartment::new();
         v.retain(|a| !is_gone(&links[&a.path].0) || !is_gone(&unsafe { crate::lnk_path(&a.path) }));
     }
@@ -130,7 +178,7 @@ pub fn load_apps() {
             }
             continue;
         }
-        if like && program_path(&id).is_some_and(|p| is_gone(&p)) {
+        if program_path(&id).is_some_and(|p| is_gone(&p)) {
             continue;
         }
         if ok && !uninstall::gone(&id) {
