@@ -54,6 +54,7 @@ pub(crate) unsafe fn item_menu(h: HWND, i: usize, k: usize, at: POINT) {
     // A mirrored folder refreshes on the next tick; item-sheet membership is reconciled against the filesystem too.
     if let Ok(sh::MenuChoice::Custom(id)) = sh::show(shell_host, &paths, &extra, Some(at), false) {
         if id == SHELL_RELEASE_ID { release_items(h, i, &selected); }
+        else if id == crate::MENU_OPEN_WITH && paths.len() == 1 { crate::openwith::open_with(shell_host, &paths[0]); }
     }
     }
 }

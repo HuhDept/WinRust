@@ -28,6 +28,21 @@ impl MenuTarget {
     fn intercept_properties(&self) -> bool {
         match self { Self::Selection(paths) => !paths.is_empty(), Self::FolderBg(_) => true }
     }
+    fn intercept_open_with(&self) -> bool {
+        matches!(self, Self::Selection(paths) if paths.len() == 1 && paths[0].is_file())
+    }
+    fn intercept_verb(&self, verb: Option<&str>, undoable: bool) -> Option<MenuChoice> {
+        match verb {
+            // the shell's "properties" verb fails from this host (#1106, #2625): ours opens it
+            Some("properties") if self.intercept_properties() => Some(MenuChoice::Custom(crate::MENU_PROPERTIES)),
+            // without Explorer as the shell, Windows' "openas" spawns an invisible OpenWith.exe (#3559, #3710): use ours
+            Some("openas") if self.intercept_open_with() && !winrust_common::settings::explorer_ready() => Some(MenuChoice::Custom(crate::MENU_OPEN_WITH)),
+            Some("delete") if undoable => Some(MenuChoice::Delete),
+            Some("rename") if undoable => Some(MenuChoice::Rename),
+            Some("paste") if undoable => Some(MenuChoice::Paste),
+            _ => None,
+        }
+    }
     fn invoke_dir(&self) -> Option<&Path> {
         match self { Self::Selection(_) => None, Self::FolderBg(dir) => Some(dir.as_path()) }
     }
@@ -54,15 +69,9 @@ unsafe fn show_inline(hwnd: HWND, target: &MenuTarget, extra: &[(u32, &str)], pt
             return Ok(if id == 0 { MenuChoice::Dismissed } else { MenuChoice::Custom(id as u32) });
         }
         if id > 0 {
-            if target.intercept_properties() && command_verb(&cm, id).as_deref() == Some("properties") {
-                return Ok(MenuChoice::Custom(crate::MENU_PROPERTIES));
-            }
-            let verb = if undoable { command_verb(&cm, id) } else { None };
-            match verb.as_deref() {
-                Some("delete") => return Ok(MenuChoice::Delete),
-                Some("rename") => return Ok(MenuChoice::Rename),
-                Some("paste") => return Ok(MenuChoice::Paste),
-                _ => {}
+            let verb = command_verb(&cm, id);
+            if let Some(choice) = target.intercept_verb(verb.as_deref(), undoable) {
+                return Ok(choice);
             }
             invoke_shell_verb(&cm, hwnd, id, pt, CMIC_MASK_ASYNCOK, target.invoke_dir())?;
             let mutates = undoable && !verb.as_deref().is_some_and(shell_verb_is_read_only);
@@ -228,19 +237,8 @@ pub(super) fn show_target(h: *mut c_void, target: MenuTarget, extra: &[(u32, &st
                 signal(Ok(if id == 0 { MenuChoice::Dismissed } else { MenuChoice::Custom(id as u32) }));
                 return;
             }
-            // the shell's "properties" verb fails from this host (the bin #1106, the desktop, folder windows #2625): ours opens it
-            if target.intercept_properties() && command_verb(&cm, id).as_deref() == Some("properties") {
-                signal(Ok(MenuChoice::Custom(crate::MENU_PROPERTIES)));
-                return;
-            }
-            let verb = if undoable { command_verb(&cm, id) } else { None };
-            let intercepted = match verb.as_deref() {
-                Some("delete") => Some(MenuChoice::Delete),
-                Some("rename") => Some(MenuChoice::Rename),
-                Some("paste") => Some(MenuChoice::Paste),
-                _ => None,
-            };
-            if let Some(choice) = intercepted {
+            let verb = command_verb(&cm, id);
+            if let Some(choice) = target.intercept_verb(verb.as_deref(), undoable) {
                 if !desktop && GetForegroundWindow() == host {
                     let _ = SetForegroundWindow(HWND(main_raw as *mut c_void));
                 }
@@ -342,6 +340,21 @@ mod menu_hang_tests {
         assert!(!is_plain_command(MFT_OWNERDRAW.0, false, 42));
         assert!(!is_plain_command(MFT_STRING.0, false, 0));
         assert!(!is_plain_command(MFT_STRING.0, false, 0x9001));
+    }
+
+    #[test]
+    fn open_with_interception_only_applies_to_single_files() {
+        let dir = std::env::temp_dir().join(format!("rx-openwith-target-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("clip.mp4");
+        std::fs::write(&file, b"video").unwrap();
+        assert!(MenuTarget::Selection(vec![file.clone()]).intercept_open_with());
+        assert!(!MenuTarget::Selection(vec![file.clone(), file.clone()]).intercept_open_with());
+        assert!(!MenuTarget::Selection(vec![dir.clone()]).intercept_open_with());
+        assert!(!MenuTarget::Selection(vec![]).intercept_open_with());
+        assert!(!MenuTarget::FolderBg(dir.clone()).intercept_open_with());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
