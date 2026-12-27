@@ -61,7 +61,6 @@ pub struct DiskSample {
     pub number: u32,
     pub letters: String, // «C:» или «D: E:»
     pub active: f32,
-    pub idle_pct: f32,
     pub rd: f64,
     pub wr: f64,
     pub ms: f32,

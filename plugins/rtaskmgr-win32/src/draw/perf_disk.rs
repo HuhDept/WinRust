@@ -44,9 +44,10 @@ fn disk_stats(active: f32, ms: f32, rd: f64, wr: f64, queue_len: f32, split_io: 
     ]
 }
 
-fn saturation_text(active: f32, idle_pct: f32, ms: f32, queue_len: f32, pages_per_sec: f64) -> String {
+fn saturation_text(active: f32, ms: f32, queue_len: f32, pages_per_sec: f64, mem_pct: f32) -> String {
     use crate::perf::{DiskSaturation, classify_saturation};
-    match classify_saturation(active, ms, queue_len, pages_per_sec) {
+    let idle_pct = (100.0 - active).clamp(0.0, 100.0);
+    match classify_saturation(active, ms, queue_len, pages_per_sec, mem_pct) {
         DiskSaturation::PagingThrash => tf!(
             "Подкачка ОЗУ↔диск ({:.0} стр./с)",
             "RAM↔Disk paging ({:.0} pages/s)",
@@ -143,7 +144,7 @@ pub(super) fn disk_item<'a>(d: &'a Data, i: usize, pool_idx: Option<usize>, colo
             (t!("Системный диск:", "System disk:", ja: "システム ディスク:", pt: "Disco do sistema:", zh: "系统盘：", es: "Disco del sistema:", de: "Systemdatenträger:", fr: "Disque système\u{00A0}:", tr: "Sistem diski:", tw: "系統磁碟：", uk: "Системний диск:", pl: "Dysk systemowy:").into(), if system { t!("Да", "Yes", ja: "はい", pt: "Sim", zh: "是", es: "Sí", de: "Ja", fr: "Oui", tr: "Evet", tw: "是", uk: "Так", pl: "Tak") } else { t!("Нет", "No", ja: "いいえ", pt: "Não", zh: "否", es: "No", de: "Nein", fr: "Non", tr: "Hayır", tw: "否", uk: "Ні", pl: "Nie") }.into()),
             (t!("Файл подкачки:", "Page file:", ja: "ページ ファイル:", pt: "Arquivo de paginação:", zh: "页面文件：", es: "Archivo de paginación:", de: "Auslagerungsdatei:", fr: "Fichier d’échange\u{00A0}:", tr: "Sayfalama dosyası:", tw: "分頁檔：", uk: "Файл підкачки:", pl: "Plik stronicowania:").into(), if crate::hw::has_page_file(&dk.letters) || pool_idx.is_some_and(|p| crate::hw::has_page_file(&d.pools[p].letters)) { t!("Да", "Yes", ja: "はい", pt: "Sim", zh: "是", es: "Sí", de: "Ja", fr: "Oui", tr: "Evet", tw: "是", uk: "Так", pl: "Tak") } else { t!("Нет", "No", ja: "いいえ", pt: "Não", zh: "否", es: "No", de: "Nein", fr: "Non", tr: "Hayır", tw: "否", uk: "Ні", pl: "Nie") }.into()),
             (t!("Тип:", "Type:", ja: "種類:", pt: "Tipo:", zh: "类型：", es: "Tipo:", de: "Typ:", fr: "Type\u{00A0}:", tr: "Tür:", tw: "類型：", uk: "Тип:", pl: "Typ:").into(), kind_txt.clone()),
-            (t!("Состояние:", "Status:", ar: "الحالة:", ja: "状態:", pt: "Status:", zh: "状态：", cs: "Stav:", es: "Estado:", de: "Status:", fr: "État\u{00A0}:", tr: "Durum:", tw: "狀態：", ko: "상태:", uk: "Стан:", pl: "Stan:").into(), saturation_text(dk.active, dk.idle_pct, dk.ms, dk.queue_len, d.sample.mem_pages_per_sec)),
+            (t!("Состояние:", "Status:", ar: "الحالة:", ja: "状態:", pt: "Status:", zh: "状态：", cs: "Stav:", es: "Estado:", de: "Status:", fr: "État\u{00A0}:", tr: "Durum:", tw: "狀態：", ko: "상태:", uk: "Стан:", pl: "Stan:").into(), saturation_text(dk.active, dk.ms, dk.queue_len, d.sample.mem_pages_per_sec, d.mem_pct)),
         ]
     };
     if full {
@@ -247,7 +248,6 @@ mod tests {
             info: crate::hw::DiskInfo { number, model: model.into(), kind: "HDD".into(), bus: "SATA".into(), capacity: cap_gb << 30, formatted: cap_gb << 30 },
             formatted: cap_gb << 30,
             active,
-            idle_pct: (100.0 - active).clamp(0.0, 100.0),
             rd: 0.0,
             wr: 0.0,
             ms: 0.0,
@@ -317,7 +317,6 @@ mod tests {
             free: 4_200 << 30,
             members: vec![0, 1, 3],
             active: 70.0,
-            idle_pct: 30.0,
             rd: 100.0 * 1_048_576.0,
             wr: 25.0 * 1_048_576.0,
             ms: 6.5,
@@ -396,6 +395,7 @@ mod tests {
     #[test]
     fn disk_view_shows_queue_split_and_saturation_without_idle_false_positives() {
         let mut d = Data::new(crate::store::Settings::default());
+        d.mem_pct = 85.0;
         d.sample.mem_pages_per_sec = 40.0;
         let mut busy = mk_disk(0, "C:", "WDC_HDD", 1000, 75.0);
         busy.ms = 30.0; // 0.03 * 40 = 1.2 > 0.1 and active > 15% -> PagingThrash

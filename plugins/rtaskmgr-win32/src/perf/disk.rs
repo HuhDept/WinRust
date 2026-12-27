@@ -33,7 +33,6 @@ fn fold_with(pdh: PdhDiskArrays, mut sample_ioctl: impl FnMut(u32) -> Option<Dis
                 number,
                 letters: letters.to_string(),
                 active: d.active_pct,
-                idle_pct: d.idle_pct,
                 rd: d.rd_bps,
                 wr: d.wr_bps,
                 ms: (d.avg_sec_per_transfer * 1000.0) as f32,
@@ -45,7 +44,6 @@ fn fold_with(pdh: PdhDiskArrays, mut sample_ioctl: impl FnMut(u32) -> Option<Dis
                 number,
                 letters: letters.to_string(),
                 active: active(idle),
-                idle_pct: idle.clamp(0.0, 100.0) as f32,
                 rd: rd.get(&name).copied().unwrap_or(0.0),
                 wr: wr.get(&name).copied().unwrap_or(0.0),
                 ms: (lat.get(&name).copied().unwrap_or(0.0) * 1000.0) as f32,
@@ -90,11 +88,11 @@ mod tests {
             &mut s,
         );
         assert_eq!(s.disk_active, 90.0);
-        let got: Vec<_> = s.disks.iter().map(|d| (d.number, d.letters.as_str(), d.active, d.idle_pct, d.rd, d.wr, d.ms, d.queue_len, d.split_io)).collect();
+        let got: Vec<_> = s.disks.iter().map(|d| (d.number, d.letters.as_str(), d.active, d.rd, d.wr, d.ms, d.queue_len, d.split_io)).collect();
         assert_eq!(got, [
-            (0, "C:", 90.0, 10.0, 5e6, 0.0, 4.0, 1.75, 3.5),
-            (1, "D: E:", 0.0, 100.0, 0.0, 7.0, 0.0, 0.0, 0.0),
-            (2, "", 40.0, 60.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            (0, "C:", 90.0, 5e6, 0.0, 4.0, 1.75, 3.5),
+            (1, "D: E:", 0.0, 0.0, 7.0, 0.0, 0.0, 0.0),
+            (2, "", 40.0, 0.0, 0.0, 0.0, 0.0, 0.0),
         ]);
     }
 
@@ -125,8 +123,8 @@ mod tests {
             &mut s,
         );
         assert_eq!(s.disk_active, 88.0);
-        assert_eq!((s.disks[0].active, s.disks[0].idle_pct, s.disks[0].ms, s.disks[0].queue_len, s.disks[0].split_io), (88.0, 12.0, 32.0, 3.25, 14.5));
-        assert_eq!((s.disks[1].active, s.disks[1].idle_pct, s.disks[1].ms, s.disks[1].queue_len, s.disks[1].split_io), (20.0, 80.0, 9.0, 0.4, 2.0));
+        assert_eq!((s.disks[0].active, s.disks[0].ms, s.disks[0].queue_len, s.disks[0].split_io), (88.0, 32.0, 3.25, 14.5));
+        assert_eq!((s.disks[1].active, s.disks[1].ms, s.disks[1].queue_len, s.disks[1].split_io), (20.0, 9.0, 0.4, 2.0));
     }
 
     #[test]

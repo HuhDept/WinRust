@@ -95,7 +95,6 @@ pub struct DiskState {
     pub info: hw::DiskInfo,
     pub formatted: u64,
     pub active: f32,
-    pub idle_pct: f32,
     pub rd: f64,
     pub wr: f64,
     pub ms: f32,

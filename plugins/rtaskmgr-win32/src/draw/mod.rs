@@ -219,7 +219,6 @@ mod tests {
             info: crate::hw::DiskInfo { number, model: "TEST_DISK".into(), kind: "HDD".into(), bus: "SATA".into(), capacity: 2 << 40, formatted: 0 },
             formatted: 1 << 40,
             active: 0.0,
-            idle_pct: 100.0,
             rd: 0.0,
             wr: 0.0,
             ms: 0.0,
