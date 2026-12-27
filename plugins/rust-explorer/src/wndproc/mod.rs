@@ -82,6 +82,9 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             WM_SETTINGCHANGE | WM_DISPLAYCHANGE if desk() => {
                 desk::work_area_changed();
                 if m == WM_DISPLAYCHANGE {
+                    ui::set_dpi(ui::dpi_default());
+                    desk_alpha::clear_label_cache(); // resolution or monitor DPI changed: refresh the font and cached labels
+                    apply_icon_size(ST.with_borrow(|st| st.list));
                     reload_wall(); // monitors came, went or changed resolution: each one gets its picture again
                     let (vx, vy, vw, vh) = virt();
                     SetWindowPos(h, HWND_BOTTOM, vx, vy, vw, vh, SWP_NOACTIVATE); // WM_SIZE lays out
