@@ -156,6 +156,7 @@ pub(crate) unsafe fn sync() {
             }).collect();
             BARS.set(made);
             for (w, _) in bars() {
+                ChangeWindowMessageFilterEx(w, CALLBACK, MSGFLT_ALLOW, null_mut());
                 crate::drop_target::install(w);
             }
         }
@@ -174,7 +175,7 @@ pub(crate) unsafe fn sync() {
             SetWindowPos(w, HWND_TOPMOST, px, py, b[2] - b[0], b[3] - b[1], SWP_NOACTIVATE);
             let s = strip(m, b, edge);
             let skip_spi = if crate::placement::explorer_appbar::enabled() {
-                if s > 0 { crate::placement::explorer_appbar::sync_bar(w, 0, m, edge, s).is_some() } else { crate::placement::explorer_appbar::remove(w) }
+                if s > 0 { crate::placement::explorer_appbar::sync_bar(w, CALLBACK, m, edge, s).is_some() } else { crate::placement::explorer_appbar::remove(w) }
             } else { false };
             if !skip_spi { set_work_area(rect(tray::appbar::work_for(m, work_edge(m, s, edge)))); }
             InvalidateRect(w, null(), 0);

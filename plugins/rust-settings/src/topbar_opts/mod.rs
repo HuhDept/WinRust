@@ -584,6 +584,8 @@ mod tests {
 
     #[test]
     fn win_snap_flag_is_unique_defaults_off_and_in_windows_section() {
+        assert_eq!(FLAGS.iter().filter(|f| f.0 == 105).count(), 1);
+        assert_eq!(FLAGS.iter().filter(|f| f.1 == "topbar-win-snap.txt").count(), 1);
         assert!(FLAGS.contains(&(105, "topbar-win-snap.txt", false)));
         assert!(!(START_POWER_FLAG_BASE..=96).contains(&105));
         assert_ne!(105, tiler::FLAG);

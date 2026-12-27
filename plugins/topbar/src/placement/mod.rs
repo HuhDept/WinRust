@@ -21,7 +21,7 @@ pub(super) unsafe fn place(hwnd: HWND) {
         appbar_new(hwnd);
     }
     let [mx, my, mr, mb] = barmon::rect();
-    let (cx, cy) = (mr - mx, mb - my);
+    let cy = mb - my;
     let mon = [mx, my, mr, mb];
     let edge = if vert() { if i18n::style::side() == i18n::style::Side::Left { workarea::Edge::Left } else { workarea::Edge::Right } } else if at_top() { workarea::Edge::Top } else { workarea::Edge::Bottom };
     // the bar has left another monitor: that monitor gets its whole work area back before the new one is reserved (one that
