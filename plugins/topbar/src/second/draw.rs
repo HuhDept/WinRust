@@ -51,7 +51,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         }
     }
     winrust_common::dwrite::begin_text_frame(dc, cr.right, cr.bottom);
-    if per_pixel { BG_SNAP.with(|s| background(bits, cr.right, cr.bottom, &mut s.borrow_mut())); }
+    let bg = if per_pixel { take_background(bits, cr.right, cr.bottom) } else { Vec::new() };
 
     fades::with(hwnd, || if vert() {
         vertical::paint_vert(hwnd, dc, cr, [f_txt, f_small, f_glyph, f_bold]);
@@ -61,7 +61,8 @@ pub(super) unsafe fn paint(hwnd: HWND) {
 
     winrust_common::dwrite::finish_text_frame();
     if per_pixel {
-        BG_SNAP.with(|s| present(hwnd, wdc, dc, bits, s.borrow().as_slice(), cr, alpha, per_pixel, crate::dim::amount(hwnd)));
+        present(hwnd, wdc, dc, bits, &bg, cr, alpha, per_pixel, crate::dim::amount(hwnd));
+        BG_SNAP.set(bg);
     } else {
         present(hwnd, wdc, dc, bits, &[], cr, alpha, per_pixel, crate::dim::amount(hwnd));
     }
