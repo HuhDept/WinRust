@@ -120,7 +120,7 @@ pub(crate) unsafe fn nav_scroll(hwnd: HWND, by: i32) {
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(hwnd, &mut cr);
     let s = nav_clamp(NAVSCROLL.get(), by, nav_content(), cr.bottom);
-    if NAVSCROLL.replace(s) != s { InvalidateRect(hwnd, ptr::null(), 0); }
+    if NAVSCROLL.replace(s) != s { glide::nav_follow(hwnd, cr.bottom, true); InvalidateRect(hwnd, ptr::null(), 0); }
 }
 
 /// Keep This PC and its drives on screen when the pins would push them below

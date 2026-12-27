@@ -18,6 +18,11 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
     let dc = FRAME.with(|f| f.get(wdc, cr.right, cr.bottom));
     if dc.is_null() { EndPaint(hwnd, &ps); return; }
     BUSY.set(false);
+    let part = ps.rcPaint; // a frame of the gliding highlight repaints only the rows it crosses
+    let whole = part.top <= 0 && part.bottom >= cr.bottom;
+    if whole { glide::nav_follow(hwnd, cr.bottom, false); }
+    let clip = SaveDC(dc);
+    IntersectClipRect(dc, part.left, part.top, part.right, part.bottom);
     let bg = CreateSolidBrush(pal().bg);
     FillRect(dc, &cr, bg);
     DeleteObject(bg);
@@ -30,26 +35,28 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
     let cur = if recent() { RECENT.into() } else { ST.with(|c| c.try_borrow().ok().map(|s| s.dir.to_string_lossy().to_lowercase())).unwrap_or_default() };
     let dragged = NAVDRAG.get().filter(|d| d.2).map(|d| d.0);
     let drag_sec = dragged.and_then(drag_range);
-    let hot = dragged.map_or(NAVHOT.get(), |d| d as i32); // the dragged item stays lit
     let pin_hot = NAVPINHOT.get();
     // where a dragged pin or favorite would land: a line in that gap
     let gap = NAVGAP.get().filter(|_| drag_sec.is_some());
     let gap_line = |dc: HDC, y: i32| fill(dc, rc(sc(24), y - sc(1), cr.right - sc(24), y + sc(1)), pal().accent, sc(1));
     let spacing = compact::cur();
     let right = cr.right - sc(8) - nav_bar::room(&cr); // where the rows end
+    glide::nav_paint(dc, right);
     NAV.with_borrow(|n| {
         let here = n.iter().enumerate().filter(|(_, it)| !it.path.as_os_str().is_empty() && is_inside(&cur, &it.path.to_string_lossy().to_lowercase())).max_by_key(|(_, it)| (it.path.as_os_str().len(), it.glyph != FAVORITE_GLYPH)).map(|(i, _)| i);
         for (i, it, y) in pane_rows(n, cr.bottom, NAVSCROLL.get()) {
-            if this_pc(&it.path) { fill(dc, rc(sc(12), y, cr.right - sc(12), y + 1), pal().line, 0); }
+            let hgt = nav_h(it);
+            if y > part.bottom || y + hgt < part.top { continue; }
+            let th = glide::nav_over(y, hgt);
+            if this_pc(&it.path) && th == 0.0 { fill(dc, rc(sc(12), y, cr.right - sc(12), y + 1), pal().line, 0); }
             if it.path.as_os_str().is_empty() {
-                paint_heading(dc, it, i, y, right, hot, pin_hot, f_head, f_glyph);
+                paint_heading(dc, it, i, y, right, th, pin_hot, f_head, f_glyph);
                 continue;
             }
-            let hgt = nav_h(it);
             let r = rc(sc(8), y, right, y + hgt);
-            let (th, ta) = (hv(5000 + i as i32, hot == i as i32), hv(6000 + i as i32, here == Some(i)));
+            let ta = hv(6000 + i as i32, here == Some(i));
             let p = press_t(5000 + i as i32);
-            if th.max(ta) > 0.01 || p > 0.0 { fill(dc, r, mix(mix(mix(pal().bg, pal().hover, th), pal().active, ta), pal().accent, 0.3 * p), sc(10)); }
+            if ta > 0.01 || p > 0.0 { fill(dc, r, mix(mix(mix(pal().bg, pal().hover, th), pal().active, ta), pal().accent, 0.3 * p), sc(10)); }
             if ta > 0.01 { fill(dc, rc(r.left, y + sc(10), r.left + sc(3), y + hgt - sc(10)), mix(pal().active, pal().accent, ta), sc(3)); }
             let label = labels::color(&it.path);
             let inset = if it.glyph == FAVORITE_GLYPH { sc(12) } else { 0 }; // below "Favorites"
@@ -96,7 +103,8 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
     fill(dc, rc(cr.right - gw, 0, cr.right, cr.bottom), mix(pal().line, pal().accent, grip), 0); // hairline/splitter between the pane and the list
     FRAME.with(|f| f.show(wdc, &cr));
     SelectObject(dc, of);
-    if BUSY.get() { winrust_common::frames::next(hwnd, 4); } else { KillTimer(hwnd, 4); }
+    RestoreDC(dc, clip);
+    if BUSY.get() { winrust_common::frames::next(hwnd, 4); } else if whole { KillTimer(hwnd, 4); }
     EndPaint(hwnd, &ps);
 }
 
@@ -137,6 +145,7 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
         WM_DESTROY => stop_nav_anim(h),
         WM_TIMER if wp == 4 => { InvalidateRect(h, ptr::null(), 0); }
         WM_TIMER if wp == 5 => step_nav_anim(h),
+        WM_TIMER if wp == glide::GLIDE_TIMER => glide::nav_frame(h),
         WM_SETCURSOR => {
             if (lp & 0xFFFF) as u32 == HTCLIENT {
                 let mut pt: POINT = std::mem::zeroed();
@@ -171,7 +180,8 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
             let k = if grip || bar { -1 } else { nav_row_at(y).map_or(-1, |i| i as i32) };
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
-            if NAVHOT.replace(k) != k || NAV_GRIP_HOT.replace(grip) != grip { InvalidateRect(h, ptr::null(), 0); }
+            glide::nav_point(h, k, y);
+            if NAV_GRIP_HOT.replace(grip) != grip { InvalidateRect(h, ptr::null(), 0); }
             // a pressed pin or favorite that moves past the drag distance is being dragged to another place in its list
             if let Some((i, y0, moving)) = NAVDRAG.get() {
                 if moving || (y - y0).abs() >= GetSystemMetrics(SM_CYDRAG) {

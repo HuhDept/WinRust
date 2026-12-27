@@ -33,6 +33,8 @@ pub(crate) mod drive_tiles;
 mod nav_bar;
 mod nav_layout;
 mod nav_paint;
+pub(crate) mod glide;
+pub(crate) mod glide_card;
 pub(crate) mod nav_icons;
 pub(crate) mod fitted;
 #[cfg(test)]

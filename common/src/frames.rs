@@ -20,6 +20,7 @@ struct Entry {
     hwnd: isize,
     id: usize,
     queued_at: Instant,
+    gap: Duration, // not before this much time has passed
 }
 
 struct Queue {
@@ -59,9 +60,16 @@ fn next_deadline(entries: &[Entry], now: Instant, limit: Duration) -> Duration {
         .max(Duration::from_millis(1))
 }
 
-fn enqueue(q: &mut Queue, hwnd: isize, id: usize, now: Instant) {
+/// Takes the entries whose gap has passed; the others wait for a later frame.
+fn take_due(entries: &mut Vec<Entry>, now: Instant) -> Vec<Entry> {
+    let (due, wait) = std::mem::take(entries).into_iter().partition(|e| now.saturating_duration_since(e.queued_at) >= e.gap);
+    *entries = wait;
+    due
+}
+
+fn enqueue(q: &mut Queue, hwnd: isize, id: usize, now: Instant, gap: Duration) {
     if !q.entries.iter().any(|e| e.hwnd == hwnd && e.id == id) {
-        q.entries.push(Entry { hwnd, id, queued_at: now });
+        q.entries.push(Entry { hwnd, id, queued_at: now, gap });
         WAKE.notify_one();
         if q.wd_parked {
             q.wd_parked = false;
@@ -82,7 +90,7 @@ fn deliver(due: Vec<Entry>, retry_at: Instant) {
     if !retry.is_empty() {
         let mut q = WAITING.lock().unwrap_or_else(|e| e.into_inner());
         for e in retry {
-            enqueue(&mut q, e.hwnd, e.id, e.queued_at);
+            enqueue(&mut q, e.hwnd, e.id, e.queued_at, Duration::ZERO);
         }
     }
 }
@@ -93,18 +101,35 @@ fn deliver(due: Vec<Entry>, retry_at: Instant) {
 /// # Safety
 /// `h` is a window of the calling thread.
 pub unsafe fn next(h: HWND, id: usize) {
+    unsafe { queue(h, id, Duration::ZERO) }
+}
+
+/// Like `next`, but on a screen of more than about 200 Hz after every second frame: a small thing on the move looks
+/// the same at 120 steps a second and costs half. It stops no `SetTimer`: `id` is for this alone.
+///
+/// # Safety
+/// `h` is a window of the calling thread.
+pub unsafe fn next_calm(h: HWND, id: usize) {
+    unsafe { queue(h, id, Duration::from_micros(4500)) }
+}
+
+unsafe fn queue(h: HWND, id: usize, gap: Duration) {
     static RUNNING: AtomicBool = AtomicBool::new(false);
+    static TIMED: AtomicBool = AtomicBool::new(false); // the ordinary timer below was used
     if !RUNNING.swap(true, Relaxed) {
         if std::thread::Builder::new().name("winrust-frames".into()).spawn(pace).is_err() {
             RUNNING.store(false, Relaxed); // out of memory: an ordinary timer this time, and try again on the next frame
+            TIMED.store(true, Relaxed);
             unsafe { SetTimer(h, id, 16, None) };
             return;
         }
         let _ = std::thread::Builder::new().name("winrust-frames-wd".into()).spawn(watchdog);
     }
-    unsafe { KillTimer(h, id) };
+    if gap.is_zero() || TIMED.load(Relaxed) {
+        unsafe { KillTimer(h, id) };
+    }
     let mut q = WAITING.lock().unwrap_or_else(|e| e.into_inner());
-    enqueue(&mut q, h as isize, id, Instant::now());
+    enqueue(&mut q, h as isize, id, Instant::now(), gap);
 }
 
 fn pace() {
@@ -116,7 +141,7 @@ fn pace() {
         if unsafe { DwmFlush() } < 0 || t.elapsed() < Duration::from_millis(1) {
             std::thread::sleep(Duration::from_millis(4));
         }
-        let due = std::mem::take(&mut WAITING.lock().unwrap_or_else(|e| e.into_inner()).entries);
+        let due = take_due(&mut WAITING.lock().unwrap_or_else(|e| e.into_inner()).entries, Instant::now());
         if !due.is_empty() {
             deliver(due, Instant::now());
         }
@@ -182,8 +207,8 @@ mod tests {
         let t0 = Instant::now();
         let t_fresh = t0 + Duration::from_millis(30);
         let mut entries = vec![
-            Entry { hwnd: 1, id: 5, queued_at: t0 },
-            Entry { hwnd: 2, id: 3, queued_at: t_fresh },
+            Entry { hwnd: 1, id: 5, queued_at: t0, gap: Duration::ZERO },
+            Entry { hwnd: 2, id: 3, queued_at: t_fresh, gap: Duration::ZERO },
         ];
         // At +40 ms nothing is overdue yet; next deadline is 10 ms for entry 1.
         let now_40 = t0 + Duration::from_millis(40);
@@ -204,6 +229,14 @@ mod tests {
     }
 
     #[test]
+    fn a_calm_entry_skips_a_frame_only_on_a_fast_screen() {
+        let (t0, gap) = (Instant::now(), Duration::from_micros(4500));
+        let after = |us: u64| take_due(&mut vec![Entry { hwnd: 1, id: 5, queued_at: t0, gap }], t0 + Duration::from_micros(us)).len();
+        assert_eq!((after(4_000), after(8_100)), (0, 1), "240 Hz: every second frame");
+        assert_eq!((after(5_900), after(16_400)), (1, 1), "165 and 60 Hz: every frame");
+    }
+
+    #[test]
     fn watchdog_recovers_entry_when_dwm_pacer_never_drains() {
         let queue = Arc::new(Mutex::new(Queue::new()));
         let wake = Arc::new(Condvar::new());
@@ -217,7 +250,7 @@ mod tests {
         });
         {
             let mut q = queue.lock().unwrap();
-            q.entries.push(Entry { hwnd: 42, id: 5, queued_at: Instant::now() });
+            q.entries.push(Entry { hwnd: 42, id: 5, queued_at: Instant::now(), gap: Duration::ZERO });
             q.wd_parked = false;
             wake.notify_one();
         }

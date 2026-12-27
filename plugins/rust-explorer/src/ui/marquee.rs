@@ -89,20 +89,20 @@ pub(crate) fn grid_card_rect(item: RECT) -> RECT {
     rc(item.left + sc(GRID_CARD_X), item.top + sc(GRID_CARD_TOP), item.right - sc(GRID_CARD_X), item.bottom - sc(GRID_CARD_BOTTOM))
 }
 
-/// True when the client point is on a detail row card, or on a date heading row (which is still a clickable row).
-pub(crate) unsafe fn point_on_row(h: HWND, cr: RECT, pt: POINT) -> bool {
-    if pt.y < 0 || pt.y >= cr.bottom { return false; }
-    let mut ht: LVHITTESTINFO = std::mem::zeroed();
-    ht.pt = pt;
-    let i = SendMessageW(h, LVM_HITTEST, 0, &mut ht as *mut _ as isize);
-    let Some(i) = usize::try_from(i).ok() else { return false };
-    let hdr = ST.with(|c| c.try_borrow().ok().and_then(|s| s.rows.get(i).map(|r| r.hdr)).unwrap_or(false));
-    if hdr { return pt.x >= 0 && pt.x < fitted::rows_right(h, cr.right); }
-    let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
-    if SendMessageW(h, LVM_GETITEMRECT, i, &mut r as *mut _ as isize) == 0 { return false; }
-    let card = card_rect(r, fitted::rows_right(h, cr.right));
-    pt.x >= card.left && pt.x < card.right && pt.y >= card.top && pt.y < card.bottom
+/// The details row at the client point, -1 in the margins beside the cards and below the last row. The rows touch each
+/// other: the narrow strip between two cards belongs to one of them, so the highlight and a click never fall between.
+pub(crate) unsafe fn row_under(h: HWND, cr: RECT, pt: POINT) -> isize {
+    let Some((top, pitch)) = (pt.y >= 0 && pt.y < cr.bottom).then(|| glide::rows_at(h)).flatten() else { return -1 };
+    // the rows are all of one height: this runs twice per move of the pointer, and LVM_HITTEST measures the texts
+    let i = (pt.y - top).div_euclid(pitch) as isize;
+    if i < SendMessageW(h, LVM_GETTOPINDEX, 0, 0) { return -1; } // the header
+    let Some(hdr) = ST.with(|c| c.try_borrow().ok().and_then(|s| s.rows.get(i as usize).map(|r| r.hdr))) else { return -1 };
+    let side = if hdr { 0 } else { sc(CARD_X) };
+    if pt.x >= side && pt.x < fitted::rows_right(h, cr.right) - side { i } else { -1 }
 }
+
+/// True when the client point is on a details row.
+pub(crate) unsafe fn point_on_row(h: HWND, cr: RECT, pt: POINT) -> bool { row_under(h, cr, pt) >= 0 }
 
 /// True when the client point is on a thumbnail grid item card; the gaps between the cards are margins.
 pub(crate) unsafe fn point_on_grid(h: HWND, cr: RECT, pt: POINT) -> bool {
@@ -177,7 +177,7 @@ pub unsafe fn start_margin_drag(list: HWND, pt: POINT) {
         if custom_rows(list) { for u in old { redraw_row(list, u as isize); } }
     }
     let hot = ROWHOT.replace(-1);
-    if hot >= 0 && custom_rows(list) { redraw_row(list, hot); }
+    if hot >= 0 && custom_rows(list) { glide::list_follow(list); redraw_row(list, hot); }
     MARQUEE.with_borrow_mut(|m| *m = Some(Marquee { hwnd: list, start: pt, cur: pt, base: selected, applied }));
 }
 

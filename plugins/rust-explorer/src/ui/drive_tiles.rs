@@ -96,7 +96,7 @@ pub(crate) unsafe fn draw(cd: &NMLVCUSTOMDRAW) -> LRESULT {
             FillRect(dc, &cell, b);
             DeleteObject(b);
             let sel = SendMessageW(list, LVM_GETITEMSTATE, i, (LVIS_SELECTED | LVIS_DROPHILITED) as isize) != 0; // or a drag is over it
-            draw_tile(dc, grid_card_rect(cell), t, &name, icon, card_bg(sel, ROWHOT.get() == i as isize, GetFocus() == list));
+            draw_tile(dc, grid_card_rect(cell), t, &name, icon, card_bg(sel, f32::from(ROWHOT.get() == i as isize), GetFocus() == list));
             CDRF_SKIPDEFAULT as isize
         }
         _ => CDRF_DODEFAULT as isize,

@@ -105,13 +105,13 @@ pub(crate) fn row_title(name: &str, drives: bool) -> String {
 /// Width of the usage bar in This PC's "Free space" column.
 pub(crate) const USAGE_W: i32 = 110;
 
-/// The colour of a row or tile card: the selection (stronger while the list has the focus), a soft one under the pointer.
-pub(crate) fn card_bg(sel: bool, hot: bool, focus: bool) -> u32 {
+/// The colour of a row or tile card: the selection (stronger while the list has the focus), a soft one under the pointer
+/// (`hot`: how much of the card is lit, 0..1).
+pub(crate) fn card_bg(sel: bool, hot: f32, focus: bool) -> u32 {
     match (sel, focus) {
-        (true, true) => mix(listbg(), pal().accent, if hot { 0.26 } else { 0.20 }),
+        (true, true) => mix(listbg(), pal().accent, 0.20 + 0.06 * hot),
         (true, false) => mix(listbg(), pal().text, 0.10),
-        _ if hot => mix(listbg(), pal().text, 0.055),
-        _ => listbg(),
+        _ => mix(listbg(), pal().text, 0.055 * hot),
     }
 }
 
@@ -200,6 +200,7 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             #[cfg(test)]
             overlays::record_test_overlay_pass(items.len());
             overlays::draw_link_arrows_for(list, dc, cr, clip, true, &items);
+            glide::list_painted(list, dc, cr, &items);
             if let Some(mr) = marquee_rect_for(list) {
                 draw_marquee(dc, rc(0, top, cr.right, cr.bottom), mr); // the drag box sits above the margins and the rows
             }
@@ -237,13 +238,13 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             let focus = GetFocus() == list;
             let spacing = compact::cur();
             let pill = rc(sc(CARD_X), r.top + sc(spacing.card_top), right - sc(CARD_X), r.bottom - sc(spacing.card_bottom));
-            let bg = card_bg(sel, hot, focus);
+            let bg = card_bg(sel, if sel { glide::list_over(i) } else { 0.0 }, focus); // over the others the gliding card is drawn last
             let card = if bg != base { bg } else { row_bg };
             if clip == clipcue::COPY {
                 // a copied file waiting to be pasted: a thin accent outline round the row
                 fill(dc, pill, mix(base, pal().accent, 0.55), sc(10));
                 fill(dc, rc(pill.left + 1, pill.top + 1, pill.right - 1, pill.bottom - 1), card, sc(10) - 2);
-            } else if bg != base { fill(dc, pill, bg, sc(10)); }
+            } else if sel { fill(dc, pill, bg, sc(10)); }
             if sel { fill(dc, rc(pill.left, pill.top + sc(8), pill.left + sc(3), pill.bottom - sc(8)), if focus { pal().accent } else { pal().dim }, sc(3)); }
             if checks::on() && !drives && (sel || hot) { checks::draw(dc, checks::row_box(r.left, pill), sel); }
             // columns from the header widths cached in CDDS_PREPAINT (left of the row = minus the horizontal scroll)

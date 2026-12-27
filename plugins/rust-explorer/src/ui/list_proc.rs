@@ -50,10 +50,20 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
         crate::listing::small_columns(h);
         return result;
     }
+    if m == WM_NCHITTEST && custom_rows(h) {
+        // Margins do not belong to a row: they pass through to the window, which starts the margin drag or opens the
+        // folder menu. The list view itself is asked only about what is not its client area (scroll bars).
+        let mut pt = POINT { x: lp as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 };
+        ScreenToClient(h, &mut pt);
+        let mut cr: RECT = std::mem::zeroed();
+        GetClientRect(h, &mut cr);
+        if inside(&cr, pt.x, pt.y) { return if point_on_row(h, cr, pt) { HTCLIENT as isize } else { HTTRANSPARENT as isize }; }
+    }
     if matches!(m, LVM_SETITEMCOUNT | WM_NCHITTEST) && ST.with(|c| c.try_borrow().is_ok_and(|s| s.main_list == h || s.glist == h)) {
         if m == LVM_SETITEMCOUNT {
             smooth_scroll::cancel(h);
             reset_hover();
+            if glide::list_lit() { glide::list_follow(h); } // until the next move no row is lit
             reset_empty_click();
             invalidate_heading_cache();
             if marquee_active(h) { finish_margin_drag(h, true, None); }
@@ -63,15 +73,13 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
             crate::listing::small_columns(h); // a new row count resets them
             if SendMessageW(h, LVM_GETVIEW, 0, 0) == LV_VIEW_DETAILS as isize { fit_browser_columns(h); } // the new row count may have added or removed the scrollbar
         } else if result == HTCLIENT as isize {
-            // Margins do not belong to a row: they pass through to the window, which starts the margin drag or opens
-            // the folder menu. Grouped headings span the full width (covering the native chevron); item rows keep the right margin.
+            // The margins of the icon views pass through too. Grouped headings span the full width (covering the native
+            // chevron); item rows keep the right margin.
             let mut pt = POINT { x: lp as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 };
             ScreenToClient(h, &mut pt);
             let mut cr: RECT = std::mem::zeroed();
             GetClientRect(h, &mut cr);
-            if custom_rows(h) {
-                if !point_on_row(h, cr, pt) { return HTTRANSPARENT as isize; }
-            } else if grid_view(h) {
+            if grid_view(h) {
                 if !point_on_grid(h, cr, pt) { return HTTRANSPARENT as isize; }
             } else if heading_at(h, pt.x, pt.y).is_none() && pt.x >= grid_right(cr.right) {
                 return HTTRANSPARENT as isize;
@@ -79,6 +87,13 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
         }
         return result;
     }
+    // the arrow over the rows: the list view asks every window above it first, which costs more than all else a move does
+    if m == WM_SETCURSOR && wp == h as usize && (lp & 0xFFFF) as u32 == HTCLIENT && custom_rows(h) && !crate::actions::single_click() {
+        let arrow = LoadCursorW(ptr::null_mut(), IDC_ARROW);
+        if GetCursor() != arrow { SetCursor(arrow); }
+        return 1;
+    }
+    if m == WM_TIMER && wp == glide::GLIDE_TIMER { glide::list_frame(h); return 0; }
     if m == WM_TIMER && wp == smooth_scroll::SMOOTH_TIMER { smooth_scroll::on_timer(h); return 0; }
     if matches!(m, WM_DESTROY | WM_VSCROLL | WM_KEYDOWN | WM_LBUTTONDOWN) { smooth_scroll::cancel(h); }
     if m == WM_MOUSEWHEEL && marquee_active(h) { smooth_scroll::cancel(h); return wheel_in_drag(h, wp, lp); }
@@ -142,21 +157,24 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
     }
     if m == WM_MOUSEMOVE {
         // hover row for list_draw
-        let mut ht: LVHITTESTINFO = std::mem::zeroed();
         let (mx, my) = ((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32);
         let pt = POINT { x: mx, y: my };
-        ht.pt = pt;
-        let mut i = SendMessageW(h, LVM_HITTEST, 0, &mut ht as *mut _ as isize);
-        if custom_rows(h) {
+        glide::POINTER_Y.set(my);
+        let own = custom_rows(h);
+        let i = if own {
             let mut cr: RECT = std::mem::zeroed();
             GetClientRect(h, &mut cr);
-            if !point_on_row(h, cr, pt) { i = -1; } // the space around the cards is margin, not a row
-        }
+            row_under(h, cr, pt) // the space beside the cards is margin, not a row
+        } else {
+            let mut ht: LVHITTESTINFO = std::mem::zeroed();
+            ht.pt = pt;
+            SendMessageW(h, LVM_HITTEST, 0, &mut ht as *mut _ as isize)
+        };
         let old = ROWHOT.replace(i);
         let mut moved = old != i;
         if moved {
-            redraw_row(h, old);
-            redraw_row(h, i);
+            if own || glide::list_lit() { glide::list_follow(h); }
+            for row in [old, i] { if !own || glide::own_look(row) { redraw_row(h, row); } }
         }
         // date heading under the pointer in the grouped icon view (same soft highlight as the details headings)
         let hb = if ST.with(|c| c.try_borrow().is_ok_and(|st| st.grouped_icons && st.glist == h)) { heading_at(h, mx, my).map_or(-1, |b| b as isize) } else { -1 };
@@ -170,8 +188,13 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
         }
+        // the list view would track a hot item of its own and repaint its rows for it, which look the same either way
+        // (it needs the moves while a button, 0x13, is down, and for the hand of the single-click mode)
+        if own && wp & 0x13 == 0 && !crate::actions::single_click() { return 0; }
     } else if m == WM_MOUSELEAVE {
-        redraw_row(h, ROWHOT.replace(-1));
+        let old = ROWHOT.replace(-1);
+        if custom_rows(h) || glide::list_lit() { glide::list_follow(h); }
+        if !custom_rows(h) || glide::own_look(old) { redraw_row(h, old); }
         let old_hb = HDRHOT.replace(-1);
         if old_hb != -1 { invalidate_heading(h, old_hb); }
     } else if m == WM_SETFOCUS || m == WM_KILLFOCUS {
