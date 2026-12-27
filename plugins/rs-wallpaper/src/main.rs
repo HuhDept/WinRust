@@ -74,10 +74,12 @@ struct Surface {
     display: Display,
     video: String,
     engine: IMFMediaEngine,
+    shared: bool, // made on the shared device (see Gpu)
     paused: std::cell::Cell<bool>, // what was asked for last
 }
 
 impl Surface {
+    /// Falls back to an engine with a device of its own when it will not take the shared one (another card, perhaps).
     fn new(host: HWND, display: Display, video: String, dxgi: Option<&IMFDXGIDeviceManager>) -> windows_core::Result<Surface> {
         let (l, t, r, b) = display.rect;
         unsafe {
@@ -88,25 +90,15 @@ impl Surface {
             if hwnd.is_null() {
                 return Err(windows_core::Error::from_thread());
             }
-            let made = (|| {
-                let factory: IMFMediaEngineClassFactory = CoCreateInstance(&CLSID_MFMediaEngineClassFactory, None, CLSCTX_INPROC_SERVER)?;
-                let mut attrs = None;
-                MFCreateAttributes(&mut attrs, 3)?;
-                let attrs: IMFAttributes = attrs.ok_or_else(windows_core::Error::empty)?;
-                let notify: IMFMediaEngineNotify = Notify(GetCurrentThreadId()).into();
-                attrs.SetUnknown(&MF_MEDIA_ENGINE_CALLBACK, &notify)?;
-                attrs.SetUINT64(&MF_MEDIA_ENGINE_PLAYBACK_HWND, hwnd as usize as u64)?;
-                if let Some(dxgi) = dxgi {
-                    attrs.SetUnknown(&MF_MEDIA_ENGINE_DXGI_MANAGER, dxgi)?;
+            let made = engine(hwnd, &video, dxgi).map(|e| (e, dxgi.is_some())).or_else(|e| match dxgi {
+                Some(_) => {
+                    eprintln!("player on the shared device: {e}");
+                    engine(hwnd, &video, None).map(|e| (e, false))
                 }
-                let engine = factory.CreateInstance(0, &attrs)?;
-                engine.SetLoop(true)?;
-                engine.SetAutoPlay(true)?;
-                engine.SetSource(&BSTR::from(video.as_str()))?;
-                Ok::<_, windows_core::Error>(engine)
-            })();
+                None => Err(e),
+            });
             match made {
-                Ok(engine) => Ok(Surface { hwnd, display, video, engine, paused: Default::default() }),
+                Ok((engine, shared)) => Ok(Surface { hwnd, display, video, engine, shared, paused: Default::default() }),
                 Err(e) => {
                     DestroyWindow(hwnd);
                     Err(e)
@@ -144,6 +136,12 @@ impl Surface {
         unsafe { self.engine.GetError() }.is_ok()
     }
 
+    /// Failed for a reason other than the file: on the shared device it is worth a try without it.
+    fn decode_failed(&self) -> bool {
+        let code = unsafe { self.engine.GetError() }.map(|e| unsafe { e.GetErrorCode() } as i32);
+        code.is_ok_and(|c| c != MF_MEDIA_ENGINE_ERR_NETWORK.0 && c != MF_MEDIA_ENGINE_ERR_SRC_NOT_SUPPORTED.0)
+    }
+
     /// Asks the engine, not a flag of ours: autoplay starts a video that was paused before it had loaded.
     fn pause(&self, on: bool) {
         self.paused.set(on);
@@ -152,6 +150,27 @@ impl Surface {
                 let _ = if on { self.engine.Pause() } else { self.engine.Play() };
             }
         }
+    }
+}
+
+/// A player in `hwnd`; `dxgi`: the shared device, None = the engine makes its own.
+fn engine(hwnd: HWND, video: &str, dxgi: Option<&IMFDXGIDeviceManager>) -> windows_core::Result<IMFMediaEngine> {
+    unsafe {
+        let factory: IMFMediaEngineClassFactory = CoCreateInstance(&CLSID_MFMediaEngineClassFactory, None, CLSCTX_INPROC_SERVER)?;
+        let mut attrs = None;
+        MFCreateAttributes(&mut attrs, 3)?;
+        let attrs: IMFAttributes = attrs.ok_or_else(windows_core::Error::empty)?;
+        let notify: IMFMediaEngineNotify = Notify(GetCurrentThreadId()).into();
+        attrs.SetUnknown(&MF_MEDIA_ENGINE_CALLBACK, &notify)?;
+        attrs.SetUINT64(&MF_MEDIA_ENGINE_PLAYBACK_HWND, hwnd as usize as u64)?;
+        if let Some(dxgi) = dxgi {
+            attrs.SetUnknown(&MF_MEDIA_ENGINE_DXGI_MANAGER, dxgi)?;
+        }
+        let engine = factory.CreateInstance(0, &attrs)?;
+        engine.SetLoop(true)?;
+        engine.SetAutoPlay(true)?;
+        engine.SetSource(&BSTR::from(video))?;
+        Ok(engine)
     }
 }
 
@@ -169,7 +188,8 @@ fn modified() -> Option<SystemTime> {
 }
 
 /// Makes the windows match the settings and the displays. true = something was made or removed.
-fn sync(surfaces: &mut Vec<Surface>, live: &Live, dxgi: Option<&IMFDXGIDeviceManager>) -> bool {
+/// `own`: displays whose engine would not play on the shared device.
+fn sync(surfaces: &mut Vec<Surface>, live: &Live, dxgi: Option<&IMFDXGIDeviceManager>, own: &[Display]) -> bool {
     let want: Vec<(Display, String)> = displays().into_iter().filter_map(|d| live.video_for(&d.key).map(|v| (d.clone(), v.to_string()))).collect();
     let before = surfaces.len();
     surfaces.retain(|s| unsafe { IsWindow(s.hwnd) != 0 } && want.iter().any(|(d, v)| *d == s.display && *v == s.video));
@@ -180,6 +200,7 @@ fn sync(surfaces: &mut Vec<Surface>, live: &Live, dxgi: Option<&IMFDXGIDeviceMan
     }
     let Some(host) = host() else { return changed };
     for (d, v) in missing {
+        let dxgi = dxgi.filter(|_| !own.contains(&d));
         match Surface::new(host, d, v, dxgi) {
             Ok(s) => {
                 surfaces.push(s);
@@ -205,18 +226,53 @@ fn heard(surfaces: &[Surface]) -> Vec<bool> {
 
 /// One D3D11 device for every player. Left to itself, the media engine in window mode kept each loop's decoded frames
 /// in video memory (4K: ~110 MB a loop per display, until the card ran out and the wallpaper flickered).
-fn device() -> windows_core::Result<IMFDXGIDeviceManager> {
-    unsafe {
-        let mut d = None;
-        let flags = D3D11_CREATE_DEVICE_VIDEO_SUPPORT | D3D11_CREATE_DEVICE_BGRA_SUPPORT;
-        D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, HMODULE::default(), flags, None, D3D11_SDK_VERSION, Some(&mut d), None, None)?;
-        let d = d.ok_or_else(windows_core::Error::empty)?;
-        let _ = d.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true);
-        let (mut token, mut m) = (0u32, None);
-        MFCreateDXGIDeviceManager(&mut token, &mut m)?;
-        let m = m.ok_or_else(windows_core::Error::empty)?;
-        m.ResetDevice(&d, token)?;
-        Ok(m)
+struct Gpu {
+    device: ID3D11Device,
+    manager: IMFDXGIDeviceManager,
+}
+
+impl Gpu {
+    fn new() -> windows_core::Result<Gpu> {
+        unsafe {
+            let mut d = None;
+            let flags = D3D11_CREATE_DEVICE_VIDEO_SUPPORT | D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+            D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, HMODULE::default(), flags, None, D3D11_SDK_VERSION, Some(&mut d), None, None)?;
+            let device = d.ok_or_else(windows_core::Error::empty)?;
+            let _ = device.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true);
+            let (mut token, mut m) = (0u32, None);
+            MFCreateDXGIDeviceManager(&mut token, &mut m)?;
+            let manager = m.ok_or_else(windows_core::Error::empty)?;
+            manager.ResetDevice(&device, token)?;
+            Ok(Gpu { device, manager })
+        }
+    }
+
+    /// A driver update or a GPU reset took the device, and every engine on it, down.
+    fn lost(&self) -> bool {
+        unsafe { self.device.GetDeviceRemovedReason() }.is_err()
+    }
+}
+
+/// Every 30 s: drops the failed players for sync to make again, and the device when it is gone or was never made.
+fn retry(surfaces: &mut Vec<Surface>, gpu: &mut Option<Gpu>, own: &mut Vec<Display>) {
+    let lost = gpu.as_ref().is_some_and(Gpu::lost);
+    if lost {
+        own.clear();
+    }
+    for s in surfaces.iter().filter(|s| s.failed()) {
+        if s.shared && !lost && s.decode_failed() {
+            own.push(s.display.clone()); // the next try without the shared device, the one after with it again
+        } else {
+            own.retain(|d| *d != s.display);
+        }
+    }
+    surfaces.retain(|s| !(s.failed() || lost && s.shared)); // tried again: its drive may be back
+    if gpu.is_none() || lost {
+        let had = gpu.is_some();
+        *gpu = Gpu::new().inspect_err(|e| eprintln!("d3d11: {e}")).ok();
+        if !had && gpu.is_some() {
+            surfaces.retain(|s| s.shared || own.contains(&s.display)); // made again on the device: without it they leak
+        }
     }
 }
 
@@ -234,8 +290,8 @@ fn main() -> windows_core::Result<()> {
         let wc = WNDCLASSW { lpfnWndProc: Some(DefWindowProcW), hInstance: GetModuleHandleW(null()), lpszClassName: class.as_ptr(), hbrBackground: GetStockObject(BLACK_BRUSH) as _, ..std::mem::zeroed() };
         RegisterClassW(&wc);
 
-        let dxgi = device().inspect_err(|e| eprintln!("d3d11: {e}")).ok(); // without one the engine makes its own
-        let mut surfaces = vec![];
+        let mut gpu = Gpu::new().inspect_err(|e| eprintln!("d3d11: {e}")).ok(); // without one the engine makes its own
+        let (mut surfaces, mut own) = (vec![], vec![]);
         let (mut live, mut stamp) = (Live::load(), modified());
         let mut ticks = 0u32;
         SetTimer(null_mut(), 0, 500, None);
@@ -255,9 +311,9 @@ fn main() -> windows_core::Result<()> {
                     }
                     ticks = ticks.wrapping_add(1);
                     if ticks.is_multiple_of(60) {
-                        surfaces.retain(|s: &Surface| !s.failed()); // tried again every 30 s: its drive may be back
+                        retry(&mut surfaces, &mut gpu, &mut own);
                     }
-                    if sync(&mut surfaces, &live, dxgi.as_ref()) || edited {
+                    if sync(&mut surfaces, &live, gpu.as_ref().map(|g| &g.manager), &own) || edited {
                         apply_all(&surfaces, &live);
                     }
                     let front = covering();
@@ -277,6 +333,7 @@ fn main() -> windows_core::Result<()> {
             }
         }
         drop(surfaces);
+        drop(gpu); // Media Foundation's objects go before it shuts down
         MFShutdown()?;
     }
     Ok(())
