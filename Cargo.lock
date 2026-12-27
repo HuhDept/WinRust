@@ -3088,6 +3088,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "tinyasr"
+version = "0.1.0"
+
+[[package]]
 name = "tinyvec"
 version = "1.13.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3290,6 +3294,15 @@ dependencies = [
  "windows 0.101.0",
  "windows-core 0.101.0",
  "windows-numerics 0.101.0",
+]
+
+[[package]]
+name = "voice-input"
+version = "0.2.0"
+dependencies = [
+ "flate2",
+ "sha2 0.10.9",
+ "tinyasr",
 ]
 
 [[package]]

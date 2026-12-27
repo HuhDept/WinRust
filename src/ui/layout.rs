@@ -13,6 +13,7 @@ const _: () = assert!(SAY_T < BAR_T && BAR_T < DESK_H);
 pub(crate) fn place(name: &str) -> Option<[f32; 4]> {
     let (l, t, w, h) = match name {
         "rust-settings" => (20.0, 20.0, 190.0, 130.0),
+        "voice-input" => (226.0, 378.0, 172.0, 70.0),
         "rust-shortcuts" => (20.0, 164.0, 190.0, 126.0),
         "wintools" => (20.0, 304.0, 190.0, 140.0),
         "rust-explorer" => (226.0, 20.0, 262.0, 190.0),

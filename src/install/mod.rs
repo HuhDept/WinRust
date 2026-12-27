@@ -203,7 +203,7 @@ fn starts_at_logon(name: &str, exe: &Path, args: &str) -> bool {
 pub(crate) fn leftovers(name: &str) -> bool {
     match name {
         "rust-search" => program_files().join(r"WinRust\journal\rust-search.txt").is_file(),
-        "topbar" | "wiztree" | "photoview" | "rust-settings" | "rust-shortcuts" | "rust-explorer-app" | "wintools" | "purge" => {
+        "topbar" | "wiztree" | "photoview" | "rust-settings" | "rust-shortcuts" | "voice-input" | "rust-explorer-app" | "wintools" | "purge" => {
             tool_files(name).is_ok_and(|files| !files.is_empty()) || tool_link(name).is_some() || match name {
                 "topbar" => ["topbar", "reshell"].iter().any(|n| {
                     let exe = bar_dir().join(format!("{n}.exe"));

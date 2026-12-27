@@ -63,6 +63,13 @@ pub(crate) fn ks_dir() -> PathBuf {
     program_files().join("rust-shortcuts")
 }
 
+pub(crate) fn voice_dir() -> PathBuf {
+    program_files().join("voice-input")
+}
+
+/// GPL text distributed alongside the Voice Input executable.
+pub(crate) const VOICE_LICENSE: &str = include_str!("../../../plugins/voice-input/vendor/tinyasr/LICENSE");
+
 pub(crate) fn pu_dir() -> PathBuf {
     program_files().join("purge")
 }
@@ -92,6 +99,7 @@ pub(crate) fn tool_files(name: &str) -> Result<Vec<PathBuf>, String> {
     if !owned::plain_dir(dir)? { return Ok(vec![]); }
     let mut files: Vec<_> = exes.iter().flat_map(|exe| crate::update::target_files(exe)).collect();
     let extra = match name {
+        "voice-input" => dir.join("LICENSE.txt"),
         "topbar" => cfg_path(),
         "wintools" => wintools::wt_selection_file(),
         "photoview" => dir.join("register.reg"),
@@ -101,6 +109,7 @@ pub(crate) fn tool_files(name: &str) -> Result<Vec<PathBuf>, String> {
     if fs::symlink_metadata(&extra).is_ok_and(|m| m.is_file() && m.len() <= 64 * 1024)
         && let Ok(text) = fs::read_to_string(&extra) {
         let ours = match name {
+            "voice-input" => text == VOICE_LICENSE,
             "topbar" => matches!(text.trim(), "hide_onedrive=0" | "hide_onedrive=1"),
             "wintools" => !text.is_empty() && i18n::wintools::WtSelection::parse_saved(&text).format_lines() == text,
             "photoview" => text == pv_registration(),
@@ -116,6 +125,7 @@ pub(crate) fn tool_link(name: &str) -> Option<PathBuf> {
     let label = match name {
         "rust-settings" => "WinRust Settings",
         "rust-shortcuts" => "WinRust Shortcuts",
+        "voice-input" => "WinRust Voice Input",
         "rust-explorer-app" => "WinRust Explorer",
         "wiztree" => "WinRust Disk",
         "photoview" => "Photo viewer",

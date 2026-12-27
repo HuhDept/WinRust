@@ -147,6 +147,7 @@ pub(crate) fn tile_color(name: &str) -> u32 {
         "rust-explorer" | "rust-explorer-app" => rgb(255, 159, 10),
         "wiztree" => rgb(191, 90, 242),
         "photoview" => rgb(255, 55, 95),
+        "voice-input" => rgb(64, 190, 170),
         "rust-shortcuts" => rgb(50, 173, 230),
         "wintools" => rgb(48, 176, 199),
         "debloat" => rgb(100, 210, 255),

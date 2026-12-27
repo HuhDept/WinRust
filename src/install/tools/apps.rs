@@ -35,6 +35,16 @@ pub(crate) fn st_uninstall() -> Result<(), String> {
     Ok(())
 }
 
+pub(crate) fn voice_install() -> Result<(), String> {
+    tool_install("voice-input.exe", &voice_dir(), Some("WinRust Voice Input"))?;
+    fs::write(voice_dir().join("LICENSE.txt"), VOICE_LICENSE).map_err(|e| e.to_string())
+}
+
+pub(crate) fn voice_uninstall() -> Result<(), String> {
+    tool_remove("voice-input");
+    Ok(())
+}
+
 pub(crate) fn ks_install() -> Result<(), String> {
     tool_install("rust-shortcuts.exe", &ks_dir(), Some("WinRust Shortcuts"))
 }
