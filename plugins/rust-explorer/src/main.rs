@@ -39,7 +39,7 @@ mod copy_conflicts;
 mod task_dialog; mod checksum; // "SHA-256 checksum" of a file, compared with the one on the clipboard
 mod power; // the desktop's Alt+F4: shut down, restart, sleep, sign out
 mod ui; // the look: palette, painted tabs / toolbar / address pill / status line, dark theme
-mod pins; mod jump_list; mod labels; // jump_list: the pins in the taskbar's menu (#3238); labels: colour labels of folders, the "Favorites" of the left pane (#2191)
+mod pins; mod jump_list; mod labels; mod start_pins; // jump_list: the pins in the taskbar's menu (#3238); labels: colour labels of folders, the "Favorites" of the left pane (#2191); start_pins: WinRust Start pins shared with topbar
 mod explorer_pins; // Windows Explorer's pinned Quick access folders, imported on first run (#1109)
 mod recycle; // rust-explorer --bin: the Recycle Bin window (restore, delete, empty) without Explorer
 mod desk_arrow; mod desk_icons; // high-DPI shell icons (SHIL_EXTRALARGE / SHIL_JUMBO) and drag ghost bitmaps; also the shortcut arrow
@@ -172,7 +172,7 @@ fn main() {
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(desk::workerw_proc), hInstance: inst, lpszClassName: w("WorkerW").as_ptr(), ..std::mem::zeroed() });
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(desk::defview_proc), hInstance: inst, lpszClassName: w("SHELLDLL_DefView").as_ptr(), ..std::mem::zeroed() });
             let (vx, vy, vw, vh) = virt(); // every monitor: the wallpaper reaches the secondary ones too (#67)
-            let d = CreateWindowExW(WS_EX_TOOLWINDOW, pm.as_ptr(), w("rs-desktop").as_ptr(), WS_POPUP, vx, vy, vw, vh, 0 as _, 0 as _, inst, ptr::null());
+            let d = CreateWindowExW(WS_EX_TOOLWINDOW, pm.as_ptr(), w("rs-desktop").as_ptr(), desk::DESKTOP_STYLE, vx, vy, vw, vh, 0 as _, 0 as _, inst, ptr::null());
             SetWindowPos(d, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
             ptr::null_mut()
         } else {

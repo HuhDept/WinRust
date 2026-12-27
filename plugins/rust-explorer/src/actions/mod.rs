@@ -147,7 +147,7 @@ mod as_admin;
 mod folder;
 pub(super) use folder::{folder_program, folder_program_label, switch_folder_program};
 mod from_zip;
-pub(super) use from_zip::{copy_paths, materialize, real_paths, taken, taken_out};
+pub(super) use from_zip::{copy_paths, materialize, drag_taken_by_job, real_paths, taken, taken_out};
 use from_zip::taken_by_job;
 #[cfg(test)]
 use from_zip::changed_after;

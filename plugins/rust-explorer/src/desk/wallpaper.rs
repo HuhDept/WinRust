@@ -5,7 +5,8 @@ pub use super::wallpaper_we::defview_proc;
 use std::cell::Cell;
 use windows_sys::Win32::Graphics::Gdi::{BeginPaint, EndPaint, FillRect, HDC, PAINTSTRUCT, ScreenToClient};
 
-const WPE_FAST_POLLS: u8 = 20;
+// 120 x 150 ms = 18 s: Wallpaper Engine's startup after logon often takes longer than 3 s (#3766).
+const WPE_FAST_POLLS: u8 = 120;
 
 pub unsafe fn spawn_workerw(h: HWND) {
     ensure_wpe_pair();
@@ -13,10 +14,12 @@ pub unsafe fn spawn_workerw(h: HWND) {
     if WORKERW.get() != 0 && IsWindow(WORKERW.get() as HWND) != 0 { SetTimer(h, 9, 150, None); return; }
     let mut r: RECT = std::mem::zeroed();
     GetClientRect(h, &mut r);
-    // clipped to what the icon list leaves free: once a live wallpaper stops, its static picture must not cover the icons
-    let ww = CreateWindowExW(0, w("WorkerW").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, 0, 0, r.right, r.bottom, h, 0 as _, GetModuleHandleW(ptr::null()), ptr::null());
-    SetWindowPos(ww, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); // under the icon list
-    WORKERW.set(ww as isize);
+    // clipped to what the icon list leaves free; created hidden and shown at HWND_BOTTOM so it never flashes above icons (#3771)
+    let ww = CreateWindowExW(0, w("WorkerW").as_ptr(), ptr::null(), WS_CHILD | WS_CLIPSIBLINGS, 0, 0, r.right, r.bottom, h, 0 as _, GetModuleHandleW(ptr::null()), ptr::null());
+    if !ww.is_null() {
+        SetWindowPos(ww, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW); // under the icon list
+        WORKERW.set(ww as isize);
+    }
     SetTimer(h, 9, 150, None);
 }
 
@@ -118,8 +121,7 @@ pub unsafe fn check_live(h: HWND, list: HWND) {
     scan_live_host(ww, h, &mons, &mut live, &mut cutouts, &mut screens);
     scan_live_host(WPE_ADOPTED.get() as HWND, h, &mons, &mut live, &mut cutouts, &mut screens);
     scan_live_host(h, h, &mons, &mut live, &mut cutouts, &mut screens);
-    // Only keep the 150ms fast-poll timer active during the short settle window after spawn_workerw;
-    // timer 7 (2s) still catches late Wallpaper Engine startups without waking the CPU at 150ms forever.
+    // Keep the 150ms fast poll during the logon window; timer 7 (2s) catches a much later startup.
     if WPE_ADOPTED.get() != 0 {
         WPE_POLL_LEFT.set(0);
     } else if WPE_POLL_LEFT.get() > 0 {
@@ -167,6 +169,7 @@ pub unsafe fn context_menu(h: HWND, list: HWND, lp: LPARAM) {
         let mut rc = RECT { left: LVIR_LABEL as i32, ..Default::default() };
         let mut at = POINT { x: desk_sides().0 + ui::sc(12), y: desk_top() };
         if row >= 0 && put(list, LVM_GETITEMRECT, row as usize, &mut rc as *mut _ as isize) != 0 {
+            if let Some(tile) = desk_alpha::scaled_tile(row) { rc = tile; }
             at = POINT { x: rc.left, y: rc.bottom };
             ClientToScreen(list, &mut at);
         } else {
