@@ -109,16 +109,40 @@ pub(in crate::fly) fn filtered() -> Vec<usize> {
     all.into_iter().zip(keep).filter(|k| k.1).map(|k| k.0).collect()
 }
 
+/// Pins from outside the catalog must still be searchable by the label shown on their tile.
+fn sync_search_pins(apps: &mut Vec<AppEntry>, pins: &[String]) -> bool {
+    let folded: Vec<String> = pins.iter().map(|p| p.to_lowercase()).collect();
+    let before = apps.len();
+    apps.retain(|a| !a.pin_search || folded.iter().any(|p| a.path_is(p)));
+    let mut changed = apps.len() != before;
+    for (path, key) in pins.iter().zip(&folded) {
+        if apps.iter().any(|a| a.path_is(key)) { continue; }
+        let name = crate::fly::app_name_for_path(apps, path);
+        let mut app = AppEntry::new(name, wide(path), true); // not a new entry in All
+        app.pin_search = true;
+        apps.push(app);
+        changed = true;
+    }
+    changed
+}
+
 /// The list as WinRust shows it: what matches the typed text, or the pinned apps and then the rest.
 fn filtered_all() -> (Vec<usize>, Seg) {
     let cfg = i18n::style::glass_cfg();
     let start_mac = crate::start_mac();
     let recent = if start_mac { cfg.recent as usize } else { 0 };
-    let key = (QUERY_GEN.get(), APPS_GEN.load(Acquire), PINNED_GEN.get(), OPEN_GROUP_GEN.get(), crate::RECENT_GEN.load(Relaxed) << 9 | (recent as u64) << 2 | (start_mac as u64) << 1 | cfg.favorites as u64, crate::start_prefs::generation());
+    let mut key = (QUERY_GEN.get(), APPS_GEN.load(Acquire), PINNED_GEN.get(), OPEN_GROUP_GEN.get(), crate::RECENT_GEN.load(Relaxed) << 9 | (recent as u64) << 2 | (start_mac as u64) << 1 | cfg.favorites as u64, crate::start_prefs::generation());
     if let Some(cached) = FILTER_CACHE.with_borrow(|c| c.as_ref().filter(|(k, ..)| *k == key).map(|(_, v, seg)| (v.clone(), *seg))) {
         return cached;
     }
     let q = QUERY.with_borrow(|q| q.trim().to_lowercase());
+    let search_pins: Vec<String> = if q.is_empty() { Vec::new() } else {
+        lock_pins().all_paths().into_iter().filter(|p| pin_alive(p)).map(str::to_string).collect()
+    };
+    // Do this before favorites() records catalog indices, and before the search walks the catalog.
+    if sync_search_pins(&mut lock_apps(), &search_pins) {
+        key.1 = APPS_GEN.fetch_add(1, Release).wrapping_add(1);
+    }
     // the tiles over the list are not recent apps a second time (asked for before APPS is held: it takes it too)
     let tiles = if recent > 0 && q.is_empty() && cfg.favorites { favorites() } else { vec![] };
     let mut seg = Seg { at: 0, n: 0, new: 0 };
@@ -230,4 +254,71 @@ pub(in crate::fly) fn enter_choice(pointer_inside: bool, hover: Option<EnterHove
         }
     }
     EnterTarget::Row(selected)
+}
+
+#[cfg(test)]
+mod pinned_search_tests {
+    use super::*;
+
+    #[test]
+    fn search_finds_pinned_paths_outside_the_catalog() {
+        let dir = std::env::temp_dir().join(format!("wr-pin-search-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("Pinned Demo App.lnk");
+        std::fs::write(&path, b"synthetic shortcut").unwrap();
+        let path = path.to_string_lossy().into_owned();
+        let old_apps = std::mem::take(&mut *lock_apps());
+        let old_pins = std::mem::take(&mut *lock_pins());
+        struct Restore(Vec<AppEntry>, crate::start_pins::PinLayout, String);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                *lock_apps() = std::mem::take(&mut self.0);
+                *lock_pins() = std::mem::take(&mut self.1);
+                QUERY.set(std::mem::take(&mut self.2));
+                FILTER_CACHE.set(None);
+            }
+        }
+        let _restore = Restore(old_apps, old_pins, QUERY.with_borrow(Clone::clone));
+        lock_pins().pin(&path);
+        let catalog_path = dir.join("Ordinary App.lnk").to_string_lossy().into_owned();
+        std::fs::write(&catalog_path, b"synthetic index entry").unwrap();
+        lock_apps().push(AppEntry::new("Ordinary App".into(), wide(&catalog_path), false));
+        let lookup = |q: &str| {
+            QUERY.set(q.to_string());
+            QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));
+            filtered_all().0.into_iter().map(|i| lock_apps()[i].path_str.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(lookup("Pinned Demo"), vec![path.clone()]);
+        {
+            // The background loose-file search can replace its own transient entries.
+            let mut apps = lock_apps();
+            apps.push(AppEntry::new("Transient".into(), wide("transient.exe"), true));
+            assert!(super::super::pins_io::discard_loose_results(&mut apps));
+            assert!(apps.iter().any(|a| a.pin_search && a.path_str == path));
+        }
+        APPS_GEN.fetch_add(1, Release);
+        assert_eq!(lookup("Pinned Demo"), vec![path.clone()]);
+        assert_eq!(lookup("Ordinary"), vec![catalog_path.clone()]);
+        assert_eq!(lookup("Pinned Demo"), vec![path.clone()]);
+        assert_eq!(lookup(""), vec![catalog_path.clone()]); // no extra All row
+        lock_pins().pin(&catalog_path); // an already-indexed path must not duplicate
+        PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
+        assert_eq!(lookup("Ordinary"), vec![catalog_path.clone()]);
+        assert_eq!(lookup("Pinned Demo"), vec![path.clone()]);
+        lock_pins().unpin(&path);
+        PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
+        assert!(lookup("Pinned Demo").is_empty());
+        std::fs::remove_file(&path).unwrap();
+        lock_pins().pin(&path);
+        PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
+        assert!(lookup("Pinned Demo").is_empty()); // missing file, even if pinned
+        let han = dir.join("\u{7ec8}\u{7aef}\u{5b9e}\u{9a8c}.lnk").to_string_lossy().into_owned();
+        std::fs::write(&han, b"synthetic Chinese shortcut").unwrap();
+        lock_pins().pin(&han);
+        PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
+        assert_eq!(lookup("\u{7ec8}\u{7aef}"), vec![han.clone()]);
+        std::fs::remove_file(&han).unwrap();
+        std::fs::remove_file(&catalog_path).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
+    }
 }
