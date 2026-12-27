@@ -149,7 +149,18 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
                 cr(mixc(pal().bg, pal().accent, 0.36)),
             );
         }
-        text(dc, v.fonts[F_INPUT], c_text(), RECT { left: origin, ..area }, &shown, DT_SINGLELINE | DT_VCENTER | DT_NOCLIP);
+        // BindDC does not reliably honour GDI IntersectClipRect, so clip to `area` explicitly
+        // when the scrolled input starts left of the visible field.
+        let old_font = SelectObject(dc, v.fonts[F_INPUT] as _);
+        let _ = winrust_common::dwrite::draw_text_clipped(
+            dc,
+            &shown,
+            RECT { left: origin, ..area },
+            area,
+            rgb(c_text()),
+            DT_SINGLELINE | DT_VCENTER | DT_NOCLIP | DT_NOPREFIX,
+        );
+        SelectObject(dc, old_font);
         if !v.run && !v.renaming {
             let count = completion(&shown);
             if count > 0 {
