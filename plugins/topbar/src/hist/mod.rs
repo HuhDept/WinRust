@@ -1,7 +1,7 @@
 //! Win+V without Explorer (#171): the bar listens to the clipboard and keeps the last texts and images copied;
 //! Win+V opens a Windows 11-style clipboard panel with multi-line text cards, image previews, pin/unpin,
-//! individual remove, and clear all (preserving pinned and protected entries). In memory only: nothing is written to disk,
-//! and copies a password manager marks as private are not kept.
+//! individual remove, and clear all (preserving pinned and protected entries). In memory only, except the pinned texts
+//! (`saved.rs`, #3684), and copies a password manager marks as private are not kept.
 use std::{
     cell::{Cell, RefCell},
     mem::{size_of, zeroed},
@@ -97,6 +97,7 @@ thread_local! {
 
 /// Starts listening (WM_CLIPBOARDUPDATE comes to `bar`).
 pub unsafe fn init(bar: HWND) {
+    HIST.set(saved::read());
     AddClipboardFormatListener(bar);
 }
 
@@ -127,9 +128,9 @@ pub unsafe fn forward_key(vk: u16, scan: u16, shift: bool, altgr: bool) -> bool 
 
 pub(super) fn empty_hint(snip: winrust_common::shortcuts::Shortcut) -> String {
     if snip.is_none() {
-        winrust_common::t!("Скопируйте текст или сделайте скриншот, чтобы сохранить изображение", "Copy text or take a screenshot to save an image", ar: "انسخ نصًا أو التقط لقطة شاشة لحفظ صورة", ja: "テキストのコピーやスクリーンショットで画像を保存できます", pt: "Copie texto ou faça uma captura de tela para salvar uma imagem", zh: "复制文本或截图以保存图片", es: "Copia texto o haz una captura de pantalla para guardar una imagen", de: "Text kopieren oder einen Screenshot für ein Bild machen", fr: "Copiez du texte ou faites une capture d’écran pour une image", tr: "Metin kopyala veya görsel kaydetmek için ekran görüntüsü al", tw: "複製文字或擷取螢幕畫面以儲存圖片", uk: "Скопіюйте текст або зробіть знімок екрана, щоб зберегти зображення", pl: "Skopiuj tekst lub zrób zrzut ekranu, aby zapisać obraz").into()
+        winrust_common::t!("Скопируйте текст или сделайте скриншот, чтобы сохранить изображение", "Copy text or take a screenshot to save an image", ar: "انسخ نصًا أو التقط لقطة شاشة لحفظ صورة", ja: "テキストのコピーやスクリーンショットで画像を保存できます", pt: "Copie texto ou faça uma captura de tela para salvar uma imagem", zh: "复制文本或截图以保存图片", es: "Copia texto o haz una captura de pantalla para guardar una imagen", de: "Text kopieren oder einen Screenshot machen, um ein Bild zu speichern", fr: "Copiez du texte ou faites une capture d’écran pour une image", tr: "Metin kopyala veya görsel kaydetmek için ekran görüntüsü al", tw: "複製文字或擷取螢幕畫面以儲存圖片", uk: "Скопіюйте текст або зробіть знімок екрана, щоб зберегти зображення", pl: "Skopiuj tekst lub zrób zrzut ekranu, aby zapisać obraz").into()
     } else {
-        winrust_common::tf!("Скопируйте текст или сделайте скриншот ({})", "Copy text or press {} to save an image", ar: "انسخ نصًا أو اضغط {} لحفظ صورة", ja: "テキストのコピーや {} で画像を保存できます", pt: "Copie texto ou use {} para salvar uma imagem", zh: "复制文本或按 {} 截取图片", es: "Copia texto o pulsa {} para guardar una imagen", de: "Text kopieren oder {} für ein Bild drücken", fr: "Copiez du texte ou utilisez {} pour une image", tr: "Metin kopyala veya {} ile görsel yakala", tw: "複製文字或按 {} 擷取圖片", uk: "Скопіюйте текст або зробіть знімок екрана ({})", pl: "Skopiuj tekst lub naciśnij {}, aby zapisać obraz", snip.format())
+        winrust_common::tf!("Скопируйте текст или сделайте скриншот ({})", "Copy text or press {} to save an image", ar: "انسخ نصًا أو اضغط {} لحفظ صورة", ja: "テキストのコピーや {} で画像を保存できます", pt: "Copie texto ou use {} para salvar uma imagem", zh: "复制文本或按 {} 截取图片", es: "Copia texto o pulsa {} para guardar una imagen", de: "Text kopieren oder {} drücken, um ein Bild zu speichern", fr: "Copiez du texte ou utilisez {} pour une image", tr: "Metin kopyala veya {} ile görsel yakala", tw: "複製文字或按 {} 擷取圖片", uk: "Скопіюйте текст або зробіть знімок екрана ({})", pl: "Skopiuj tekst lub naciśnij {}, aby zapisać obraz", snip.format())
     }
 }
 
@@ -140,6 +141,7 @@ mod layout;
 pub(crate) use layout::clamp_to_work;
 mod pack;
 mod panel;
+mod saved;
 mod search;
 pub use search::hook_key;
 mod store;

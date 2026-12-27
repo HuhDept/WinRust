@@ -78,7 +78,7 @@ pub(in crate::fly::draw) unsafe fn mac_menu_rows(dc: HDC, rs: &[(RECT, Act)], ho
             mac_menu_row(dc, rc, it, lit, if checks { sc(14) } else { 0 }, syms, [f_txt, f_small, f_glyph]);
             SelectObject(dc, f_gs);
             if it.on {
-                text(dc, "\u{E73E}", RECT { left: rc.left + sc(6), right: rc.left + sc(24), ..rc }, if lit { white } else { pal().text }, DT_CENTER);
+                text(dc, "\u{E73E}", RECT { left: rc.left + sc(6), right: rc.left + sc(24), ..rc }, if lit { white } else { icon_ink() }, DT_CENTER);
             }
             if let Some(&(xr, xa)) = rs.iter().find(|(_, b)| lit && *b == Act::MenuClose(i)) {
                 text(dc, "\u{E711}", xr, if hot(xa) { white } else { mix(white, pal().accent, 0.35) }, DT_CENTER);

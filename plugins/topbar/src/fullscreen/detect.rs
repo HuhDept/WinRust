@@ -146,7 +146,9 @@ pub(super) unsafe fn fg_covers(bar: HWND) -> Option<RECT> {
         return Some(m); // QUNS_RUNNING_D3D_FULL_SCREEN
     }
     if IsIconic(fg) != 0 {
-        return (fg as isize == FS_WND.get()).then_some(m);
+        // Not `m`: a minimized window is parked far off screen, so the monitor nearest to it is whichever lies that way.
+        // And not a window that has left full screen since: minimizing an ordinary app hid the bar for a second.
+        return if fg as isize == FS_WND.get() { FS_MON.get().map(second::rect) } else { None };
     }
     let mut cls = [0u16; 64];
     let n = GetClassNameW(fg, cls.as_mut_ptr(), 64).max(0) as usize;
@@ -166,11 +168,8 @@ pub(super) unsafe fn fg_covers(bar: HWND) -> Option<RECT> {
     let exe = if fs { exe_of(fg).to_lowercase() } else { String::new() };
     let file = exe.rsplit('\\').next().unwrap_or("");
     let capture = file.starts_with("sniplite")
-        || [
-            "snippingtool.exe", "screenclippinghost.exe", "snipaste.exe", "pixpin.exe", "fscapture.exe",
-            "greenshot.exe", "sharex.exe", "screentogif.exe", "flameshot.exe", "winshuncapture.exe",
-            "picpick.exe",
-        ].contains(&file);
+        || ["snippingtool.exe", "screenclippinghost.exe", "snipaste.exe", "pixpin.exe", "fscapture.exe", "greenshot.exe",
+            "sharex.exe", "screentogif.exe", "flameshot.exe", "winshuncapture.exe", "picpick.exe"].contains(&file);
     let exs = GetWindowLongW(fg, GWL_EXSTYLE) as u32;
     // QQ's screenshot overlay and its layers: topmost, no taskbar button, styles change while selecting (#2566)
     let qq_shot = file == "qq.exe"
@@ -182,6 +181,9 @@ pub(super) unsafe fn fg_covers(bar: HWND) -> Option<RECT> {
     }
     if fs {
         FS_WND.set(fg as isize);
+        FS_MON.set(Some([m.left, m.top, m.right, m.bottom]));
+    } else if fg as isize == FS_WND.get() && style & WS_CAPTION == WS_CAPTION {
+        FS_MON.set(None);
     }
     fs.then_some(m)
 }
@@ -250,7 +252,7 @@ pub(crate) fn bare(style: u32) -> bool {
 
 /// Does `w` cover whole the monitor it is on (a fullscreen game, video or viewer)?
 /// Fails closed (returns true) if monitor info cannot be queried during a display mode switch.
-unsafe fn covers_own_monitor(w: HWND) -> bool {
+pub(crate) unsafe fn covers_own_monitor(w: HWND) -> bool {
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
     if GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &mut mi) == 0 { return true; }

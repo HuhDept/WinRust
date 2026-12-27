@@ -77,7 +77,7 @@ pub(super) fn day_distance(today: (i32, i32, i32), picked: (i32, i32, i32)) -> O
             tr: "Kalan gün: {n}", ko: "오늘부터 {n}일 후", uk: "Днів до дати: {n}", pl: "Za dni: {n}")),
         std::cmp::Ordering::Less => Some(tf!("Дней назад: {n}", "Days ago: {n}", ar: "قبل أيام: {n}",
             ja: "{n}日前", pt: "Dias atrás: {n}", zh: "距今天已过 {n} 天", tw: "距今天已過 {n} 天",
-            cs: "Uplynulo dní: {n}", es: "Días transcurridos: {n}", de: "Tage zuvor: {n}", fr: "Jours écoulés : {n}",
+            cs: "Uplynulo dní: {n}", es: "Días transcurridos: {n}", de: "Vor {n} Tagen", fr: "Jours écoulés : {n}",
             tr: "Geçen gün: {n}", ko: "오늘부터 {n}일 전", uk: "Днів тому: {n}", pl: "Dni temu: {n}")),
     }
 }

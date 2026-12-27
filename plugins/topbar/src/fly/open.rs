@@ -60,6 +60,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         SELALL.set(false);
         SCROLL.set(0);
         SCROLL_Y.set(0);
+        reset_rail_scroll();
         reset_start_wheel();
         SEL.set(0);
         CHOSEN.set(false);
@@ -98,6 +99,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                     *n = None;
                 }
             }
+            Kind::Mixer => mixer::on_open(),
             Kind::Quick => {
                 read_volume();
                 // a refusal that came back after the last panel closed is old news: do not open Settings for it now
@@ -207,7 +209,8 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             T0.set(now_ms());
             ICON_WAIT.set(false);
             if !glass {
-                let rgn = if w7 { start_region(w, h) } else { CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(16), rr(16)) };
+                let d = menus::desktop::current(k).map_or_else(|| rr(winrust_common::style::MENU_CORNER_D), |look| look.diameter(16));
+                let rgn = if w7 { start_region(w, h) } else { CreateRoundRectRgn(0, 0, w + 1, h + 1, d, d) };
                 SetWindowRgn(hw, rgn, 1);
             }
             FH.set(hw);
@@ -252,9 +255,10 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             unfocused_watch();
         }
         crate::liquid::note("open: focused");
-        if matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Cal | Kind::Net) {
+        if matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Mixer | Kind::Net | Kind::Cal) {
             SetTimer(hw, 1, 1000, None);
         }
+        if k == Kind::Cal && cal_reminders_on() { reset_caret_timer(hw); }
         if animate {
             winrust_common::frames::next(hw, 3);
         }

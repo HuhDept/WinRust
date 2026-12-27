@@ -178,9 +178,17 @@ pub fn clip_text(h: *mut c_void, text: &str) -> Result<()> {
         let put = (|| {
             EmptyClipboard()?;
             let hg = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2)?;
-            std::ptr::copy_nonoverlapping(wide.as_ptr(), GlobalLock(hg) as *mut u16, wide.len());
+            let p = GlobalLock(hg) as *mut u16;
+            if p.is_null() {
+                let _ = GlobalFree(Some(hg));
+                return Err(E_OUTOFMEMORY.into());
+            }
+            std::ptr::copy_nonoverlapping(wide.as_ptr(), p, wide.len());
             let _ = GlobalUnlock(hg);
-            SetClipboardData(CF_UNICODETEXT.0 as u32, Some(HANDLE(hg.0)))?; // the clipboard owns the memory from here
+            if let Err(e) = SetClipboardData(CF_UNICODETEXT.0 as u32, Some(HANDLE(hg.0))) {
+                let _ = GlobalFree(Some(hg));
+                return Err(e);
+            } // the clipboard owns the memory from here
             Ok(())
         })();
         let _ = CloseClipboard();

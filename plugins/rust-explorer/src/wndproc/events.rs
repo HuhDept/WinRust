@@ -127,6 +127,8 @@ pub(super) unsafe fn on_go(h: HWND, wp: WPARAM) -> LRESULT {
             if !q.trim().is_empty() { search(h, q.trim()); SetFocus(list); return 0; } // keep the query in the bar
         } else if is_this_pc_address(text) || text.eq_ignore_ascii_case(pc_label()) {
             load(h, THIS_PC.into());
+        } else if is_home_address(text) || text.eq_ignore_ascii_case(home_label()) {
+            go(h, HOME.into());
         } else {
             open_path(h, typed_path(text, &cur_dir()));
         }
@@ -172,6 +174,7 @@ pub(super) unsafe fn on_timer(h: HWND, wp: WPARAM) -> Option<LRESULT> {
             w if w == listing::pictures::DRAIN_TIMER => { listing::pictures::drain(h); return Some(0); }
             w if w == thumbicons::DRAIN_TIMER => { thumbicons::drain(h); return Some(0); }
             w if w == rowicons::DRAIN_TIMER => { rowicons::drain(h); return Some(0); }
+            w if w == navigate::ejected::EJECT_TIMER => { navigate::ejected::close(h); return Some(0); }
             w if w == navigate::zoom::ZOOM_TIMER => { navigate::zoom::commit_zoom(h); return Some(0); }
             w if w == navigate::zoom::ZOOM_SAVE_TIMER => { navigate::zoom::flush_zoom_save(h); return Some(0); }
             w if w == RESORT_TIMER => {

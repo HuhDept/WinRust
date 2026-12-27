@@ -175,6 +175,7 @@ pub(crate) unsafe fn step(h: HWND) {
             // no easing: everything is at its target; a hide still runs through here to hide the window and drop the timers
             (s.alpha, s.height, s.slide, s.sel_f) = (s.ta, s.th, 0.0, want_row);
         }
+        menu_anim::step_menu(s, dt, winrust_common::motion::enabled(), &mut moving);
         let gone = s.ta == 0.0 && s.alpha == 0.0;
         (s.alpha, s.x, s.y + s.slide as i32, (W as f32 * s.scale) as i32, s.height.round() as i32, moving, gone, s.round_with_region)
     });
@@ -218,7 +219,7 @@ pub(crate) unsafe fn refresh(h: HWND) {
     }
     std::thread::spawn(move || {
         // pinned matches lead ask()'s answer; they go above the calculator, command and mod rows too, so Enter opens them
-        let mut found = ask(&q);
+        let mut found = ask_with_layout(&q);
         let pins = winrust_common::search::pins();
         let n = found.iter().take_while(|p| winrust_common::search::is_pinned(&pins, p)).count();
         let mut res: Vec<String> = found.drain(..n).collect();

@@ -113,7 +113,7 @@ pub(super) unsafe fn paint(dc: HDC, (bits, size): (*mut u32, (i32, i32)), glyph:
         crate::mac::field(dc, button(), 0.2, sc(9));
     }
     SelectObject(dc, glyph);
-    text(dc, "\u{E823}", button(), if enabled() { pal().text } else { pal().dim }, DT_CENTER);
+    text(dc, "\u{E823}", button(), if enabled() { icon_ink() } else { pal().dim }, DT_CENTER);
     let pane = r(CAL_W - 217, top() - 6, CAL_W - 66, cal_metrics().rem_y + 34);
     if !crate::mac() {
         if open() { list(dc, pane, base, accent, label); }

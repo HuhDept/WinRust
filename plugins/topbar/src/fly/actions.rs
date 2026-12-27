@@ -10,9 +10,7 @@ pub(super) fn slide_pick(k: Kind, mac: bool, a: Act, last: i32, x: i32, rect: RE
 pub(super) unsafe fn slide(k: Kind, a: Act, x: i32, rect: RECT) -> bool {
     let last = if a == Act::VolSlide { crate::slider::shown_volume(VOL.get()) } else { BRIGHT.get() };
     let (v, write) = slide_pick(k, crate::mac(), a, last, x, rect);
-    if a != Act::VolSlide {
-        BRIGHT.set(v);
-    }
+    if a != Act::VolSlide { BRIGHT.set(v); }
     if let Some(v) = write {
         // brightness writes each level the pointer passes, not only on release (#558)
         if a == Act::VolSlide { set_volume(v); } else { set_brightness(v); }
@@ -252,15 +250,13 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
             }
         }
         Act::Mute => toggle_mute(),
-        Act::Mixer => {
-            close();
-            open_mixer();
-        }
+        Act::Mixer => mixer::open(true, second_bar()),
         Act::Outputs => output_menu(true),
         Act::Menu(i) => pick_menu(i as usize),
         Act::MenuClose(i) => {
             close();
             MHEAD_ACT.take();
+            MBACK.take();
             if let Some(shut) = MCLOSE.take() {
                 shut(i as usize);
             }
@@ -268,10 +264,12 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
         Act::MenuHead => {
             close_now(); // drop the menu at once so its fade does not sit over what the header opens (#713)
             MCLOSE.take();
+            MBACK.take();
             if let Some(act) = MHEAD_ACT.take() {
                 act();
             }
         }
+        Act::MenuBack => run_menu_back(),
         Act::Tool(key) => {
             close_now();
             crate::click(key, true, false);
@@ -292,6 +290,10 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
                 note(t!("Магазин модов работает вместе с поиском rust-search: установите его в WinRust", "The mod store comes with rust-search: install it from WinRust", ar: "يأتي متجر الإضافات مع rust-search: ثبّته من WinRust", ja: "MOD ストアは rust-search と一緒に動作します: WinRust でインストールしてください", pt: "A loja de mods vem com o rust-search: instale-o pela WinRust", zh: "模组商店需要 rust-search：请在 WinRust 中安装", es: "La tienda de mods viene con rust-search: instálalo desde WinRust", de: "Der Mod-Store gehört zu rust-search: Installieren Sie es über WinRust", fr: "La boutique de mods est fournie avec rust-search : installez-le depuis WinRust", tr: "Mod mağazası rust-search ile gelir; WinRust üzerinden yükle", tw: "模組商店隨附於 rust-search：請從 WinRust 安裝", uk: "Магазин модів працює разом із пошуком rust-search: встановіть його у WinRust", pl: "Sklep z modami jest częścią rust-search: zainstaluj go przez WinRust"));
             }
         }
-        other => actions_panel::run_panel_act(other, rect, x),
+        other => {
+            if !mixer::handle_act(other, rect, x) {
+                actions_panel::run_panel_act(other, rect, x);
+            }
+        }
     }
 }

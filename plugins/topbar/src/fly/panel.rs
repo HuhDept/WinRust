@@ -23,7 +23,9 @@ fn detach_active() -> HWND {
     crate::liquid::pop::clear_inner();
     match FLY.replace(None) {
         Some(Kind::Start) => start_changed(),
-        Some(Kind::Net) => net::closed(), Some(Kind::Menu) => { MPICK.take(); } // release a pin's shell context menu even on dismissal
+        Some(Kind::Net) => net::closed(),
+        Some(Kind::Menu) => { MPICK.take(); MBACK.take(); } // release a pin's shell context menu even on dismissal
+        Some(Kind::Mixer) => unsafe { mixer::on_close(); },
         _ => {}
     }
     START_HW.store(0, Release);
@@ -35,6 +37,7 @@ fn detach_active() -> HWND {
 
 pub(super) fn close_with(glass: bool, motion_enabled: bool) {
     let h = detach_active();
+    if FLY.get().is_none() { unsafe { crate::notify_ui::flush_pending(); } }
     let fade = should_fade_out(glass, motion_enabled);
     if h.is_null() {
         if !fade { unsafe { kill_ghost() }; }
@@ -190,9 +193,7 @@ pub fn toggle_click(k: Kind) {
     // the island's month closed by this click is not this button's panel: the bar's clock opens the whole calendar
     let island_month = k == Kind::Cal && CAL_MINI.get();
     let open_alive = !FH.get().is_null() && unsafe { IsWindow(FH.get()) } != 0;
-    if should_suppress_toggle_click(FLY.get(), open_alive, deact, k, island_month, unsafe { now_ms() }) {
-        return;
-    }
+    if should_suppress_toggle_click(FLY.get(), open_alive, deact, k, island_month, unsafe { now_ms() }) { return; }
     toggle(k);
 }
 
@@ -297,4 +298,3 @@ pub(super) unsafe fn start_region(w: i32, h: i32) -> HRGN {
     DeleteObject(square);
     out
 }
-

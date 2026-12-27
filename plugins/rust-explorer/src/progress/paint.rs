@@ -123,7 +123,7 @@ unsafe fn paint_into(dc: HDC, rc: RECT) {
     ui::fill(dc, rc, p.bg, 0);
     let (f_head, f_body, f_small) = (ui::font(17, 600, ui::ui_face()) as HFONT, ui::font(13, 400, ui::ui_face()) as HFONT, ui::font(12, 400, ui::ui_face()) as HFONT);
     let snap = SNAP.with_borrow(|s| s.clone()).unwrap_or(Snap {
-        what: t!("Выполнение операции", "Working…", ar: "جارٍ العمل…", ja: "処理中…", pt: "Trabalhando…", zh: "正在执行操作…", es: "Trabajando…", de: "Arbeiten…", fr: "Opération en cours…", tr: "Çalışılıyor…", tw: "正在執行操作…", uk: "Виконується…", pl: "W toku…").to_string(),
+        what: t!("Выполнение операции", "Working…", ar: "جارٍ العمل…", ja: "処理中…", pt: "Trabalhando…", zh: "正在执行操作…", es: "Trabajando…", de: "Wird ausgeführt…", fr: "Opération en cours…", tr: "Çalışılıyor…", tw: "正在執行操作…", uk: "Виконується…", pl: "W toku…").to_string(),
         current: String::new(), files: 0, total_files: 0, bytes: 0, total_bytes: 0, pct: 0, done: false, failed: false, cancelled: false, paused: false, speed: 0, eta: None, panel: None,
     });
     let pad = ui::sc(24);

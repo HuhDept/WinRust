@@ -25,6 +25,19 @@ pub fn answers(q: &str, mods: &[Mod], procs: impl FnOnce() -> Vec<(u32, String)>
 }
 
 fn answers_for_language(q: &str, mods: &[Mod], procs: impl FnOnce() -> Vec<(u32, String)>, lang: winrust_common::Lang) -> Vec<String> {
+    let mut procs = Some(procs);
+    let direct = answers_direct(q, mods, &mut procs, lang);
+    if !direct.is_empty() {
+        return direct;
+    }
+    let flipped = winrust_common::search::flip_layout(q);
+    if flipped == q {
+        return direct;
+    }
+    answers_direct(&flipped, mods, &mut procs, lang)
+}
+
+fn answers_direct<F: FnOnce() -> Vec<(u32, String)>>(q: &str, mods: &[Mod], procs: &mut Option<F>, lang: winrust_common::Lang) -> Vec<String> {
     let q = q.trim();
     let ql = q.to_lowercase();
     let mut v = vec![];
@@ -47,7 +60,7 @@ fn answers_for_language(q: &str, mods: &[Mod], procs: impl FnOnce() -> Vec<(u32,
         v.push(row(&format!("= {s}"), t!("Калькулятор · ↵ результат · Shift+↵ выражение", "Calculator · ↵ copy · Shift+↵ copy equation", ar: "الآلة الحاسبة · ↵ نسخ · Shift+↵ نسخ المعادلة", zh: "计算器 · ↵ 复制 · Shift+↵ 复制算式", tw: "小算盤 · ↵ 複製 · Shift+↵ 複製算式", ja: "電卓 · ↵ コピー · Shift+↵ 式をコピー", pt: "Calculadora · ↵ copiar · Shift+↵ copiar equação", cs: "Kalkulačka · ↵ kopírovat · Shift+↵ kopírovat výraz", es: "Calculadora · ↵ copiar · Shift+↵ copiar operación", de: "Rechner · ↵ kopieren · Shift+↵ Gleichung kopieren", fr: "Calculatrice · ↵ copier · Shift+↵ copier le calcul", tr: "Hesap makinesi · ↵ kopyala · Shift+↵ işlemi kopyala", ko: "계산기 · ↵ 복사 · Shift+↵ 수식 복사", uk: "Калькулятор · ↵ результат · Shift+↵ вираз", pl: "Kalkulator · ↵ kopiuj · Shift+↵ kopiuj działanie"), "\u{E8EF}", &format!("copy:{s}")));
     }
     if let Some(name) = ql.strip_prefix("kill ").map(str::trim).filter(|n| !n.is_empty()) {
-        let mut p: Vec<(u32, String)> = procs().into_iter().filter(|(pid, n)| *pid > 4 && n.to_lowercase().contains(name)).collect();
+        let mut p: Vec<(u32, String)> = procs.take().map(|f| f()).unwrap_or_default().into_iter().filter(|(pid, n)| *pid > 4 && n.to_lowercase().contains(name)).collect();
         p.sort_by_key(|a| a.1.to_lowercase());
         for (pid, n) in p.into_iter().take(6) {
             v.push(row(&tf!("Завершить {n}", "End {n}", ar: "إنهاء {n}", ja: "{n} を終了", pt: "Encerrar {n}", zh: "结束 {n}", es: "Finalizar {n}", de: "{n} beenden", fr: "Fin {n}", tr: "{n} işlemini sonlandır", tw: "結束 {n}", uk: "Завершити {n}", pl: "Zakończ {n}"), &format!("PID {pid}"), "\u{E711}", &format!("kill:{pid}")));
@@ -121,7 +134,9 @@ fn store_rows(v: &mut Vec<String>) {
 }
 
 /// Normalize calculator input without changing the original search query.
-pub fn expression(s: &str) -> Option<(String, usize)> {
+pub fn expression(s: &str) -> Option<(String, usize)> { expression_with(s, winrust_common::numbers::decimal_comma()) }
+
+fn expression_with(s: &str, decimal_comma: bool) -> Option<(String, usize)> {
     let mut value = String::new();
     let mut missing = 0usize;
     for c in s.chars().filter(|c| !c.is_whitespace()) {
@@ -140,12 +155,14 @@ pub fn expression(s: &str) -> Option<(String, usize)> {
         value.push(c);
     }
     value.extend(std::iter::repeat_n(')', missing));
-    Some((winrust_common::numbers::points(&value, winrust_common::numbers::decimal_comma()), missing))
+    Some((winrust_common::numbers::points(&value, decimal_comma), missing))
 }
 /// The text as arithmetic (+ - * / % ^, parentheses, decimal point or comma), when it has at least one operator. `%` is the
 /// remainder in 7%3 and percent in 200+10%; "100%" alone is a search.
-pub fn calc(s: &str) -> Option<f64> {
-    let t: Vec<char> = expression(s)?.0.chars().collect();
+pub fn calc(s: &str) -> Option<f64> { calc_with(s, winrust_common::numbers::decimal_comma()) }
+
+fn calc_with(s: &str, decimal_comma: bool) -> Option<f64> {
+    let t: Vec<char> = expression_with(s, decimal_comma)?.0.chars().collect();
     let ops = t[..t.len() - usize::from(t.last() == Some(&'%'))].iter().skip(1).any(|c| "+-*/%^".contains(*c));
     if !ops || !t.iter().any(char::is_ascii_digit) {
         return None;
@@ -271,6 +288,18 @@ mod tests {
     }
 
     #[test]
+    fn grouped_decimal_comma_input() {
+        assert_eq!(calc_with("1.234,56+1", true).map(num).as_deref(), Some("1235.56"));
+        assert_eq!(calc_with("1.234.567,5*2", true).map(num).as_deref(), Some("2469135"));
+        assert!(calc_with("1.234,56+1", false).is_none());
+        assert_eq!(calc_with("1.234+1", true).map(num).as_deref(), Some("2.234"));
+        assert_eq!(calc_with("1,234.56+1.234,56", true).map(num).as_deref(), Some("2469.12"));
+        for s in ["1.23,56+1", "1.234,5,6+1", "0.123,45+1", "1..234,56+1"] {
+            assert!(calc_with(s, true).is_none(), "{s}");
+        }
+    }
+
+    #[test]
     fn rows() {
         let r = answers("2+2", &[], Vec::new);
         assert_eq!(split(&r[0]).map(|x| x.3), Some("copy:4"));
@@ -337,5 +366,16 @@ mod tests {
         assert_ne!(acts("report 2024"), acts("report"));
         assert_eq!(store_act("moddel:v:a.rhai"), Some((false, true, "a.rhai")));
         assert_eq!(store_act("run:x"), None);
+    }
+
+    #[test]
+    fn wrong_layout_matches_store_kill_and_tools() {
+        let acts = |q: &str| answers_for_language(q, &[], || vec![(42, "firefox.exe".into())], winrust_common::Lang::En)
+            .into_iter()
+            .filter_map(|r| split(&r).map(|x| x.3.to_string()))
+            .collect::<Vec<_>>();
+        assert_eq!(acts("ьщвы").first().map(String::as_str), Some("store"));
+        assert_eq!(acts("лшдд ашкуа"), vec!["kill:42".to_string()]);
+        assert!(acts("сфдс").contains(&"run:calc".to_string()));
     }
 }

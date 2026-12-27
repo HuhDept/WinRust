@@ -23,9 +23,7 @@ unsafe fn power_menu_at(hw: HWND, mut at: POINT, open: impl FnOnce(i32)) {
 pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind, x: i32, y: i32) -> LRESULT {
     match msg {
         WM_MOUSEMOVE => {
-            if start_bar::drag(hw, y) || start::launch_drag::moved(hw, wp, x, y) {
-                return 0;
-            }
+            if start_bar::drag(hw, y) || start::launch_drag::moved(hw, wp, x, y) { return 0; }
             handle_group_rename_move(hw, wp, x);
             if let Some((t, down, _)) = TILE_GRAB.get() {
                 TILE_GRAB.set(Some((t, down, (x, y))));
@@ -43,9 +41,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                     if started {
                         d.active = true;
                     }
-                    if start::launch_drag::lift_out(hw, d, x, y) {
-                        return 0;
-                    }
+                    if start::launch_drag::lift_out(hw, d, x, y) { return 0; }
                     if d.active {
                         live_pin_drag(&mut d);
                     }
@@ -59,8 +55,12 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                 }
             }
             if DRAG.get() != 0 {
-                let want = if DRAG.get() == 1 { Act::VolSlide } else { Act::BrightSlide };
-                let changed = rects(k).into_iter().find(|(_, a)| *a == want).is_some_and(|(rc, a)| slide(k, a, x, rc));
+                let changed = if DRAG.get() == 3 {
+                    mixer::drag_move(x)
+                } else {
+                    let want = if DRAG.get() == 1 { Act::VolSlide } else { Act::BrightSlide };
+                    rects(k).into_iter().find(|(_, a)| *a == want).is_some_and(|(rc, a)| slide(k, a, x, rc))
+                };
                 if changed {
                     InvalidateRect(hw, null(), 0);
                 }
@@ -184,9 +184,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
             }
         }
         WM_LBUTTONUP => {
-            if start_bar::release(hw) || start::launch_drag::finish(hw) {
-                return 0;
-            }
+            if start_bar::release(hw) || start::launch_drag::finish(hw) { return 0; }
             end_group_rename_drag();
             if start::hold::any() {
                 let at = act_at(k, x, y);
@@ -216,6 +214,9 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
             }
             let d = DRAG.replace(0);
             if d != 0 {
+                if d == 3 {
+                    mixer::drag_end(); // clear drag state before ReleaseCapture triggers WM_CAPTURECHANGED
+                }
                 ReleaseCapture();
                 InvalidateRect(hw, null(), 0); // the knob settles
                 if d == 2 {
@@ -239,22 +240,26 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
             } else if k == Kind::Volume {
                 let steps = crate::bar_input::wheel_notches(i32::MIN, wp);
                 if steps != 0 { add_volume(2 * steps); InvalidateRect(hw, null(), 0); repaint_bar(); }
+            } else if k == Kind::Mixer {
+                mixer::wheel(hw, delta);
             } else if matches!(k, Kind::Start | Kind::Group) {
                 start::ctx::dismiss();
                 wheel_start(hw, delta);
             }
         }
-        winrust_common::touch::WM_GESTURENOTIFY if k == Kind::Start => {
+        winrust_common::touch::WM_GESTURENOTIFY if matches!(k, Kind::Start | Kind::Mixer) => {
             winrust_common::touch::allow_vertical_pan(hw);
+            return DefWindowProcW(hw, msg, wp, lp);
+        }
+        winrust_common::touch::WM_GESTURE if k == Kind::Mixer => {
+            if mixer::touch_pan(hw, lp) { return 0; }
             return DefWindowProcW(hw, msg, wp, lp);
         }
         winrust_common::touch::WM_GESTURE if k == Kind::Start => {
             let step = crate::sc(28).max(1);
             if crate::start_mac() && OPEN_PIN_GROUP.get().is_none() {
                 if let Some(steps) = winrust_common::touch::vertical_pan_steps(hw, lp, step) {
-                    if steps != 0 && scroll_mac(steps) {
-                        InvalidateRect(hw, null(), 0);
-                    }
+                    if steps != 0 && scroll_mac(steps) { InvalidateRect(hw, null(), 0); }
                     return 0;
                 }
             } else if crate::start_win7() && !(OPEN_PIN_GROUP.get().is_some() && QUERY.with_borrow(|q| q.is_empty())) {

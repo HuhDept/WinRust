@@ -58,7 +58,7 @@ pub(crate) unsafe fn real_name(exe: &str, w: HWND, pin_id: &str) -> String {
     match found {
         Some(n) => n,
         None if low.is_empty() || is_host(exe) => String::new(),
-        None if low.ends_with("\\explorer.exe") => t!("Проводник", "File Explorer", ar: "مستكشف الملفات", ja: "エクスプローラー", pt: "Explorador de Arquivos", zh: "文件资源管理器", es: "Explorador de archivos", tw: "檔案總管", uk: "Провідник", fr: "Explorateur de fichiers", de: "Explorer", tr: "Dosya Gezgini", pl: "Eksplorator plików").into(),
+        None if low.ends_with("\\explorer.exe") => t!("Проводник", "File Explorer", ar: "مستكشف الملفات", ja: "エクスプローラー", pt: "Explorador de Arquivos", zh: "文件资源管理器", es: "Explorador de archivos", tw: "檔案總管", uk: "Провідник", fr: "Explorateur de fichiers", de: "Datei-Explorer", tr: "Dosya Gezgini", pl: "Eksplorator plików").into(),
         None => app_name(exe),
     }
 }

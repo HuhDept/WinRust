@@ -153,6 +153,8 @@ pub(crate) fn remind(text: &str) {
 }
 
 /// A notification came in (the bar shows them itself when Explorer is not there to).
+// Kept only as internal helper if needed; TOAST cards now render directly via `notify_ui`.
+#[allow(dead_code)]
 pub(crate) fn note(app: &str, text: &str) {
     let line = if text.is_empty() { app.to_string() } else { format!("{app}: {}", text.lines().next().unwrap_or("")) };
     announce(G_BELL, &line, 4000);
@@ -165,7 +167,7 @@ pub(crate) fn brightness(level: i32) {
     }
     let level = level.clamp(0, 100);
     let h = ST.with_borrow_mut(|s| {
-        if !s.hwnd.is_null() && !(s.hover || s.pinned) {
+        if !(s.hwnd.is_null() || s.hover || s.pinned) {
             s.bright = Some(level);
             s.answer(G_SUN, String::new(), level, 1600);
         }
@@ -174,6 +176,16 @@ pub(crate) fn brightness(level: i32) {
     if !h.is_null() {
         unsafe { SetTimer(h, TIMER, FRAME_MS, None) };
     }
+}
+
+/// Win+Space picked an input language while the bar that names it is hidden. Shown unless the short notices were
+/// switched off: by default they are off without the island, and then nothing else would tell which language is on.
+pub(crate) unsafe fn language(name: String) {
+    if crate::opt(Opt::IslandQuiet) == 1 {
+        return;
+    }
+    ST.with_borrow_mut(|s| s.answer(G_KEYS, name, -1, 1500));
+    update();
 }
 
 /// From the keyboard hook's thread: a volume key (0) or a lock key went down.

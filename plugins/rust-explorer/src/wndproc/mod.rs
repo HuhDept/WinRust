@@ -30,6 +30,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
         if style_changed || windows_changed {
             // the topbar switched the WinRust style or UI font: take it now (the desktop's list keeps its see-through colours)
             if style_changed { ownstyle::load(); winrust_common::style::reload(); }
+            menu::invalidate();
             if desk() {
                 ui::dark_mode();
                 desk_alpha::clear_label_cache(); fences::refresh_look();
@@ -39,9 +40,8 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                         set_desktop_spacing(list);
                         place_desk_list(list);
                     }
-                    InvalidateRect(list, ptr::null(), 1);
                 }
-                InvalidateRect(h, ptr::null(), 1);
+                redraw_desktop(h);
             } else {
                 rowicons::refresh_types();
                 thumbicons::clear_cache(); listing::pictures::clear_caches();
@@ -66,7 +66,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                     // The desktop spans the virtual screen, independently of the suggested window rectangle.
                     apply_icon_size(list);
                     place_desk_list(list);
-                    InvalidateRect(list, ptr::null(), 1);
+                    redraw_desktop(h);
                 } else {
                     rescale_thumbs();
                     ui::restyle(h); // re-measures the columns at the new DPI
@@ -82,11 +82,14 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             WM_SETTINGCHANGE | WM_DISPLAYCHANGE if desk() => {
                 desk::work_area_changed();
                 if m == WM_DISPLAYCHANGE {
+                    ui::set_dpi(ui::dpi_default());
+                    desk_alpha::clear_label_cache(); // resolution or monitor DPI changed: refresh the font and cached labels
+                    apply_icon_size(ST.with_borrow(|st| st.list));
                     reload_wall(); // monitors came, went or changed resolution: each one gets its picture again
                     let (vx, vy, vw, vh) = virt();
                     SetWindowPos(h, HWND_BOTTOM, vx, vy, vw, vh, SWP_NOACTIVATE); // WM_SIZE lays out
                     desk_alpha::invalidate_wallpaper(ST.with_borrow(|st| st.list));
-                    InvalidateRect(h, ptr::null(), 1);
+                    redraw_desktop(h);
                 } else if wp == SPI_SETDESKWALLPAPER as usize {
                     follow_wallpaper(h);
                 } else if wp == SPI_SETWORKAREA as usize {
@@ -177,7 +180,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             }
             wm::WM_UI => on_ui(h, wp, lp),
             // WM_DEVICECHANGE: a drive came or went (device tree changed, arrival, removal): debounce so bus resets don't stall (#186)
-            0x0219 if !desk() && matches!(wp, 0x0007 | 0x8000 | 0x8004) => { SetTimer(h, 9, 400, None); 1 }
+            0x0219 if !desk() && matches!(wp, 0x0007 | 0x8000 | 0x8004) => { navigate::ejected::device_event(h, wp, lp); SetTimer(h, 9, 400, None); 1 }
             WM_ERASEBKGND if desk() && desk::erase(wp as _, h) => 1,
             WM_WINDOWPOSCHANGING if desk() => { // the desktop never rises above other windows
                 let wp = &mut *(lp as *mut WINDOWPOS);

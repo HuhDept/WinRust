@@ -1,4 +1,4 @@
-use crate::autostart::{autostart, autostart_handled, mark_session_value, start_night_light, store};
+use crate::autostart::{autostart, claim_autostart, start_night_light, store};
 use crate::overlay::{DesktopPolicy, overlay, overlay_watch, start_app_runtime, start_shell_explorer};
 use crate::overlay_boot::{Handoff, desktop_window, start_topbar_fast};
 use crate::{onetime, quiet};
@@ -137,8 +137,7 @@ pub(crate) fn run_shell() {
         return overlay(); // as if Windows had started Explorer; it goes on in this process
     }
     // before anything that runs the Run keys itself when it finds no marker (ShellAppRuntime, an Explorer lent for Settings)
-    let first = !autostart_handled();
-    for name in ["RunStuffHasBeenRun", "StartupHasBeenRun", "WinRustAutostartDone"] { mark_session_value(name); }
+    let first = !claim_autostart().handled;
     let picture = thread::spawn(set_wallpaper);
     if !winrust_common::wallpaper::made() { let _ = picture.join(); } // the desktop paints this file
     let desktop = find_explorer_exe().unwrap_or_else(|| dir().join("rust-explorer.exe"));

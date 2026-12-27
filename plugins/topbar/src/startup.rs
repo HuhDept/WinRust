@@ -10,10 +10,7 @@ pub(crate) use late::{TIMER as LATE_TIMER, late};
 fn mark(what: &str) { winrust_common::startlog::mark("bar", what); }
 
 unsafe fn init_dpi_awareness() {
-    use windows_sys::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
-    if SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) == 0 {
-        SetProcessDPIAware();
-    }
+    let _ = winrust_common::dpi::per_monitor_aware_v2();
 }
 
 pub(crate) unsafe fn main_bar_scale() -> f32 {
@@ -99,7 +96,7 @@ pub(super) fn run() {
             return;
         }
         if let Some(p) = winrust_common::launch::args().skip_while(|a| a != "--preview").nth(1) {
-            init_dpi_awareness();
+            init_dpi_awareness(); let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             barmon::apply();
             let s = main_bar_scale();
             SCALE.set(s);
@@ -157,7 +154,7 @@ pub(super) fn run() {
                     fly::preview_type(&q); // as if this had been typed into the search
                 }
             } else {
-                fly::toggle(match p.as_str() { "wifi" => fly::Kind::Wifi, "bt" => fly::Kind::Bt, "net" => fly::Kind::Net, "cal" => fly::Kind::Cal, "volume" => fly::Kind::Volume, _ => fly::Kind::Quick });
+                fly::toggle(match p.as_str() { "wifi" => fly::Kind::Wifi, "bt" => fly::Kind::Bt, "net" => fly::Kind::Net, "cal" => fly::Kind::Cal, "mixer" => fly::Kind::Mixer, "volume" => fly::Kind::Volume, _ => fly::Kind::Quick });
             }
             let mut msg: MSG = zeroed();
             while winrust_common::msg::next(&mut msg) {

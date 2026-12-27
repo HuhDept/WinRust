@@ -120,7 +120,7 @@ pub(crate) unsafe fn toggle_bar_reveal(hwnd: HWND) {
     }
 }
 
-// Start or an explicit bar-reveal shortcut overrides fullscreen hiding, even during the settling delay.
+// Start, a menu of this bar or an explicit bar-reveal shortcut overrides fullscreen hiding, even during the settling delay.
 pub(crate) fn hide_for_fullscreen(fullscreen: bool, revealed: bool) -> bool {
     fullscreen && !revealed
 }
@@ -152,7 +152,7 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
     update_remote_fg(GetForegroundWindow());
     second::update(hwnd);
     let revealed = bar_revealed();
-    let fs = hide_for_fullscreen(fs_settled(fullscreen_now(hwnd)), fly::is_open(fly::Kind::Start) || revealed);
+    let fs = hide_for_fullscreen(fs_settled(fullscreen_now(hwnd)), flyout_holds_bar(fly::open_kind(), fly::open_on(crate::barmon::hmon())) || revealed);
     // a fullscreen game keeps the screen: the pointer at the bottom edge does not bring the bar (games park it at the
     // edges all the time); Win opens Start, which brings the bar with it
     let mut pt = POINT { x: 0, y: 0 };
@@ -192,10 +192,11 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
     }
     if FULLSCREEN.swap(fs, Relaxed) != fs {
         island::wake(); // hides over a fullscreen app, comes back after it
+        notify_ui::on_fullscreen(fs);
         if fs {
             mac::corner_hide(); // at once: the screen's corner is the film's (its "leave full screen" is often there)
-            fly::close_now();
-            liquid::pop::stop();
+            // a menu still open here is on another monitor's bar (flyout_holds_bar): the game does not need that screen
+            if !fly::is_open(fly::Kind::Menu) { fly::close_now(); liquid::pop::stop(); }
             popups::hide_tip_for_fullscreen(hwnd);
             thumbs::hide_preview();
         } else {
@@ -205,6 +206,7 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
             // (the "windows under the taskbar after a fullscreen video" report). One place() now, and the gate
             // is fresh for whatever Explorer answers with.
             reset_drift_gate();
+            hide_taskbar_if_shown();
             place(hwnd);
         }
         bar_anim(hwnd);

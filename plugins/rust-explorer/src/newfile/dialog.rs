@@ -104,7 +104,7 @@ unsafe fn dlg_submit() {
     let name = dlg_text(name_h);
     let ok = add_type(&ext, &name);
     DLG.with_borrow_mut(|d| if let Some(d) = d {
-        if ok { d.done = true; } else { d.error = t!("Не удалось записать в реестр", "Could not write to the registry", ar: "تعذرت الكتابة في السجل", ja: "レジストリに書き込めませんでした", pt: "Não foi possível gravar no registro", zh: "无法写入注册表", es: "No se pudo escribir en el registro", de: "Konnte nicht in die Registrierung schreiben", fr: "Impossible d’écrire dans le registre", tr: "Kayıt defterine yazılamadı", tw: "無法寫入登錄檔", uk: "Не вдалося записати в реєстр", pl: "Nie udało się zapisać do rejestru").into(); }
+        if ok { d.done = true; } else { d.error = t!("Не удалось записать в реестр", "Could not write to the registry", ar: "تعذرت الكتابة في السجل", ja: "レジストリに書き込めませんでした", pt: "Não foi possível gravar no registro", zh: "无法写入注册表", es: "No se pudo escribir en el registro", de: "In die Registrierung konnte nicht geschrieben werden", fr: "Impossible d’écrire dans le registre", tr: "Kayıt defterine yazılamadı", tw: "無法寫入登錄檔", uk: "Не вдалося записати в реєстр", pl: "Nie udało się zapisać do rejestru").into(); }
     });
     if !ok { InvalidateRect(win, ptr::null(), 0); }
 }

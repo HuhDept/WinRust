@@ -501,9 +501,9 @@ mod bar_tests {
         use crate::*;
         set_opt(Opt::NoLang, 0); // these tests are about the label being there
         let saved = LANG_LABEL.replace("ENG".to_string());
-        assert_eq!(lang_slot(), SYS_LANG);
+        assert_eq!(lang_slot(), tray_grid::SYS_LANG_FULL);
         LANG_LABEL.set("中".to_string());
-        if !vert() { assert_eq!(lang_slot(), 28); }
+        if !vert() { assert_eq!(lang_slot(), tray_grid::metrics().slot); }
         LANG_LABEL.set(saved);
     }
 
@@ -517,13 +517,15 @@ mod bar_tests {
         }
         set_opt(Opt::NoLang, 0);
         set_opt(Opt::NoNet, 0);
+        set_opt(Opt::NoSound, 0);
+        let g = tray_grid::metrics();
         BAT.set((-1, false)); // a desktop: no battery in the group
-        assert_eq!(sys_w(), SYS_LANG + SYS_WIFI + SYS_VOL + SYS_END);
+        assert_eq!(sys_w(), sc(g.lang + g.wifi + g.vol + g.end));
         BAT.set((80, false));
-        assert_eq!(sys_w(), SYS_LANG + SYS_WIFI + SYS_VOL + SYS_BAT + SYS_END);
+        assert_eq!(sys_w(), sc(g.lang + g.wifi + g.vol + g.bat + g.end));
         BAT.set((-1, false));
         set_opt(Opt::NoNet, 1);
-        assert_eq!(sys_w(), SYS_LANG + SYS_VOL + SYS_END);
+        assert_eq!(sys_w(), sc(g.lang + g.vol + g.end));
         set_opt(Opt::NoNet, 0);
     }
 
@@ -990,6 +992,13 @@ mod announce_tests {
         assert!(!back_to_own_window(true, true, false, false, false)); // the window in front is not shown
         assert!(!back_to_own_window(true, true, true, true, false)); // minimized
         assert!(!back_to_own_window(true, true, true, false, true)); // the window in front is fullscreen itself
+    }
+
+    #[test]
+    fn a_minimizing_window_is_told_its_button_in_eight_bytes() {
+        let rc = super::RECT { left: -1920, top: 4, right: -1880, bottom: 44 }; // on a monitor left of the primary
+        assert_eq!(super::hook_rect(rc), [-1920, 4, -1880, 44]);
+        assert_eq!(super::hook_rect(super::RECT { left: 40_000, ..rc })[0], i16::MAX);
     }
 
     #[test]

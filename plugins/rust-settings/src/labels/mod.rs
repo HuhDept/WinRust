@@ -96,6 +96,11 @@ pub(super) fn hdr_on() -> Option<bool> {
     display::hdr()
 }
 
+/// Adaptive brightness switch: None (drawn disabled) when no ambient light sensor is present.
+pub(super) fn adaptive_brightness_on() -> Option<bool> {
+    (bright::has_light_sensor() == Some(true)).then(winrust_common::adaptive_brightness::get).flatten()
+}
+
 thread_local! {
     // (read at, selected display, the switch): the row is painted on every hover frame, the display list need not be read each time
     static BAR_HERE: std::cell::Cell<Option<(std::time::Instant, usize, Option<bool>)>> = const { std::cell::Cell::new(None) };
@@ -122,7 +127,7 @@ pub(super) fn orient_text() -> String {
 }
 
 pub(super) fn orient_names() -> [&'static str; 4] {
-    [t!("Альбомная", "Landscape", ar: "أفقي", ja: "横", pt: "Paisagem", zh: "横向", es: "Horizontal", de: "Querformat", fr: "Paysage", tr: "Yatay", tw: "橫向", uk: "Альбомна", pl: "Pozioma"), t!("Книжная", "Portrait", ar: "عمودي", ja: "縦", pt: "Retrato", zh: "纵向", es: "Vertical", de: "Hochformat", tr: "Dikey", tw: "直向", uk: "Книжкова", fr: "Portrait", de: "Hochformat", tr: "Dikey", pl: "Pionowa"), t!("Альбомная (перевёрнутая)", "Landscape (flipped)", ar: "أفقي (مقلوب)", ja: "横 (反転)", pt: "Paisagem (invertida)", zh: "横向（翻转）", es: "Horizontal (volteada)", de: "Querformat (umgedreht)", fr: "Paysage (retourné)", tr: "Yatay (ters)", tw: "橫向（翻轉）", uk: "Альбомна (перевернута)", pl: "Pozioma (odwrócona)"), t!("Книжная (перевёрнутая)", "Portrait (flipped)", ar: "عمودي (مقلوب)", ja: "縦 (反転)", pt: "Retrato (invertido)", zh: "纵向（翻转）", es: "Vertical (volteada)", de: "Hochformat (umgedreht)", fr: "Portrait (retourné)", tr: "Dikey (ters)", tw: "直向（翻轉）", uk: "Книжкова (перевернута)", pl: "Pionowa (odwrócona)")]
+    [t!("Альбомная", "Landscape", ar: "أفقي", ja: "横", pt: "Paisagem", zh: "横向", es: "Horizontal", de: "Querformat", fr: "Paysage", tr: "Yatay", tw: "橫向", uk: "Альбомна", pl: "Pozioma"), t!("Книжная", "Portrait", ar: "عمودي", ja: "縦", pt: "Retrato", zh: "纵向", es: "Vertical", de: "Hochformat", tr: "Dikey", tw: "直向", uk: "Книжкова", fr: "Portrait", de: "Hochformat", tr: "Dikey", pl: "Pionowa"), t!("Альбомная (перевёрнутая)", "Landscape (flipped)", ar: "أفقي (مقلوب)", ja: "横 (反転)", pt: "Paisagem (invertida)", zh: "横向（翻转）", es: "Horizontal (volteada)", de: "Querformat (gedreht)", fr: "Paysage (retourné)", tr: "Yatay (ters)", tw: "橫向（翻轉）", uk: "Альбомна (перевернута)", pl: "Pozioma (odwrócona)"), t!("Книжная (перевёрнутая)", "Portrait (flipped)", ar: "عمودي (مقلوب)", ja: "縦 (反転)", pt: "Retrato (invertido)", zh: "纵向（翻转）", es: "Vertical (volteada)", de: "Hochformat (gedreht)", fr: "Portrait (retourné)", tr: "Dikey (ters)", tw: "直向（翻轉）", uk: "Книжкова (перевернута)", pl: "Pionowa (odwrócona)")]
 }
 
 pub(super) fn night_labels() -> Vec<String> {

@@ -144,7 +144,7 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
             let Some(&(glyph, ru, en, ja, pt, zh, _)) = i18n::style::START_LINKS.get(i as usize) else { continue };
             let rc = RECT { top: rc.top + sc(1), bottom: rc.bottom - sc(1), ..*rc };
             SelectObject(dc, f_link);
-            text(dc, glyph, RECT { left: rc.left + sc(6), right: rc.left + sc(28), ..rc }, if hot(*a) { pal().text } else { mix(pal().text, pal().dim, 0.6) }, DT_CENTER);
+            text(dc, glyph, RECT { left: rc.left + sc(6), right: rc.left + sc(28), ..rc }, if hot(*a) { icon_ink() } else { mix(icon_ink(), pal().dim, 0.6) }, DT_CENTER);
             SelectObject(dc, f_small);
             text(dc, winrust_common::tables::extra(en, t!(ru, en, ja: ja, pt: pt, zh: zh)), RECT { left: rc.left + sc(34), right: rc.right - sc(4), ..rc }, if hot(*a) { pal().text } else { mix(pal().text, pal().dim, 0.25) }, DT_LEFT | DT_END_ELLIPSIS);
         }
@@ -196,7 +196,7 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
             fill(dc, *rc, BAD, sc(10));
         }
         SelectObject(dc, f_glyph);
-        text(dc, power_face(p).0, *rc, if armed { white } else if hot(*a) { pal().text } else { pal().dim }, DT_CENTER);
+        text(dc, power_face(p).0, *rc, if armed { white } else if hot(*a) { icon_ink() } else { pal().dim }, DT_CENTER);
         if update && matches!(p, 2 | 3) && !armed {
             // a Windows update waits for this button: a dot in the accent at its corner
             let d = sc(6) as f32;

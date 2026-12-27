@@ -1,7 +1,7 @@
 //! topbar: lang (split out of main.rs; shares its items through `super::*`).
 use super::*;
 mod profile;
-pub(crate) use profile::{current_name, has_icon, paint_language};
+pub(crate) use profile::{current_name, paint_language};
 
 
 mod layouts;
@@ -13,7 +13,7 @@ pub(crate) use layouts::{lang_short_of as short_of, layouts, layout_names, CAN_S
 use layouts::{KlidHint, keyboard_tag, klid_hint, layout_short, one_service_each};
 pub(crate) use menu::{lang_menu, own_foreground, next_lang, preview_picker};
 #[cfg(test)]
-use menu::row_to_mark;
+use menu::{row_to_mark, switch_label};
 pub(crate) use worker::{lang_target, LangRetry, lang_retry, set_lang, init, stop, refresh_lang, lang_ready, sync_poll_rate, LANG_LABEL, SIG, LANG_IDLE_MS};
 #[cfg(test)]
 use worker::LANG_FAST_MS;
@@ -34,6 +34,14 @@ mod tests {
         assert_eq!(super::poll_ms(false, true), super::LANG_FAST_MS);
         assert_eq!(super::poll_ms(false, false), super::LANG_IDLE_MS);
         assert!(super::poll_ms(false, false) > super::LANG_FAST_MS);
+    }
+
+    #[test]
+    fn the_hidden_bars_notice_names_the_keyboard_only_when_the_language_has_several() {
+        let label = |several, method: &str| super::switch_label(several, "English".into(), || method.into());
+        assert_eq!(label(false, "US"), "English");
+        assert_eq!(label(true, "United Kingdom"), "United Kingdom");
+        assert_eq!(label(true, ""), "English"); // a method without a name
     }
 
     #[test]

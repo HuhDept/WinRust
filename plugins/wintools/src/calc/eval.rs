@@ -260,6 +260,7 @@ pub(super) fn categories() -> Vec<(&'static str, Units)> {
 
 pub fn convert(category: usize, v: f64, from: usize, to: usize) -> f64 {
     let units = categories()[category].1;
+    if from == to { return v; }
     if category == 5 {
         let c = match from {
             0 => v,
@@ -272,6 +273,11 @@ pub fn convert(category: usize, v: f64, from: usize, to: usize) -> f64 {
             _ => c + 273.15,
         };
     }
-    v * units[from].1 / units[to].1
+    let scaled = v * units[from].1;
+    // Preserve normal-case rounding; use the ratio when the intermediate would lose range or precision.
+    if v.is_finite() && (scaled.is_infinite() || (v != 0.0 && scaled.abs() < f64::MIN_POSITIVE)) {
+        return v * (units[from].1 / units[to].1);
+    }
+    scaled / units[to].1
 }
 

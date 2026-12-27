@@ -28,7 +28,7 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     drop(_l);
     let fg = GetForegroundWindow();
     let hot = HOT.get();
-    let ink = pal().text;
+    let (ink, mark) = (pal().text, icon_ink());
     let rest = icon_rest();
     let mid = h / 2;
     let n = primary_n() as i32;
@@ -60,7 +60,7 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
         let (cx, k) = wave.cell(a, b);
         let cy = (h as f32 + rest) / 2.0 - rest * k / 2.0; // it stands on the icons' foot
         for q in start_tiles(cx, cy, rest * 0.68 * k, wave.still) {
-            on.fill([q[0], q[1], q[2], q[2]], q[2] * 0.22, ink, 0.9 - 0.3 * press_t(0));
+            on.fill([q[0], q[1], q[2], q[2]], q[2] * 0.22, mark, 0.9 - 0.3 * press_t(0));
         }
     }
 
@@ -68,18 +68,18 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     let (sx, sw, pill) = search();
     if sw > 0 && !pill {
         wash(dc, tile(sx - sc(2), sw + sc(4)), lit(SEARCH, hot == SEARCH), sc(9));
-        magnifier(dc, (sx + sw / 2) as f32, mid as f32, (rest * 0.6).round(), ink, 0.9 - 0.3 * press_t(SEARCH));
+        magnifier(dc, (sx + sw / 2) as f32, mid as f32, (rest * 0.6).round(), mark, 0.9 - 0.3 * press_t(SEARCH));
     }
     // Task View: two windows, one behind the other
     let (tx, tw) = taskview();
     if tw > 0 {
         wash(dc, tile(tx - sc(2), tw + sc(4)), lit(TASKVIEW, hot == TASKVIEW || IsWindowVisible(SWWND.get()) != 0), sc(9));
-        windows_mark(dc, (tx + tw / 2) as f32, mid as f32, (rest * 0.62).round(), ink, 0.9 - 0.3 * press_t(TASKVIEW));
+        windows_mark(dc, (tx + tw / 2) as f32, mid as f32, (rest * 0.62).round(), mark, 0.9 - 0.3 * press_t(TASKVIEW));
     }
     if sw > 0 && pill {
         let r = RECT { left: sx, top: sc(6), right: sx + sw, bottom: h - sc(6) };
         field(dc, r, hv(SEARCH, hot == SEARCH) + press_t(SEARCH), (r.bottom - r.top) / 2);
-        magnifier(dc, (r.left + sc(19)) as f32, mid as f32, sc(13) as f32, ink, 0.6);
+        magnifier(dc, (r.left + sc(19)) as f32, mid as f32, sc(13) as f32, mark, 0.6);
         SelectObject(dc, f_txt);
         text(dc, t!("Поиск", "Search", ar: "البحث", ja: "検索", pt: "Pesquisar", zh: "搜索", es: "Buscar", tw: "搜尋", uk: "Пошук", fr: "Rechercher", de: "Suchen", tr: "Ara", pl: "Szukaj"), RECT { left: r.left + sc(34), right: r.right - sc(10), ..r }, pal().dim, DT_LEFT);
     }

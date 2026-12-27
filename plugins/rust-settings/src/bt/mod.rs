@@ -11,9 +11,13 @@ use windows::{
         Enumeration::DeviceInformation,
         Radios::{Radio, RadioKind, RadioState},
     },
-    core::HSTRING,
+    Foundation::IPropertyValue,
+    core::{HSTRING, Interface},
 };
-use winrust_common::radios::switch;
+use winrust_common::{
+    bt::{active_audio_endpoints, bt_dev_connected, format_mac},
+    radios::switch,
+};
 
 mod device;
 pub use device::{connect, disconnect, pair, unpair};
@@ -22,6 +26,8 @@ pub use device::{connect, disconnect, pair, unpair};
 pub struct Dev {
     pub id: String,
     pub name: String,
+    pub mac: String,
+    pub container_id: Option<u128>,
     pub connected: bool,
 }
 
@@ -74,15 +80,36 @@ pub fn refresh(done: impl FnOnce() + Send + 'static) {
     });
 }
 
+fn read_container_id(dev: &DeviceInformation) -> Option<u128> {
+    let val = dev.Properties().ok()?.Lookup(&HSTRING::from("System.Devices.ContainerId")).ok()?;
+    let guid = val.cast::<IPropertyValue>().ok()?.GetGuid().ok()?;
+    let raw = guid.to_u128();
+    (raw != 0).then_some(raw)
+}
+
 fn list(paired: bool) -> Vec<Dev> {
     let Ok(sel) = BluetoothDevice::GetDeviceSelectorFromPairingState(paired) else { return vec![] };
     let Ok(all) = DeviceInformation::FindAllAsyncAqsFilter(&sel).and_then(|a| a.join()) else { return vec![] };
+    let active_audio = if paired { active_audio_endpoints() } else { vec![] };
     let mut out: Vec<Dev> = all
         .into_iter()
         .filter_map(|d| {
             let (id, name) = (d.Id().ok()?.to_string(), d.Name().ok()?.to_string());
-            let connected = paired && BluetoothDevice::FromIdAsync(&HSTRING::from(&id)).and_then(|a| a.join()).and_then(|b| b.ConnectionStatus()).is_ok_and(|c| c.0 == 1);
-            (!name.trim().is_empty()).then_some(Dev { id, name, connected })
+            if name.trim().is_empty() {
+                return None;
+            }
+            let (driver_connected, mac, container_id) = if paired {
+                let bt = BluetoothDevice::FromIdAsync(&HSTRING::from(&id)).and_then(|a| a.join()).ok();
+                let conn = bt.as_ref().and_then(|b| b.ConnectionStatus().ok()).is_some_and(|c| c.0 == 1);
+                let mac = bt.as_ref().and_then(|b| b.BluetoothAddress().ok()).map(format_mac).unwrap_or_default();
+                let cid = read_container_id(&d)
+                    .or_else(|| bt.as_ref()?.DeviceInformation().ok().and_then(|di| read_container_id(&di)));
+                (conn, mac, cid)
+            } else {
+                (false, String::new(), None)
+            };
+            let connected = paired && bt_dev_connected(driver_connected, &mac, &name, container_id, &active_audio);
+            Some(Dev { id, name, mac, container_id, connected })
         })
         .collect();
     out.sort_by(|a, b| b.connected.cmp(&a.connected).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));

@@ -93,6 +93,7 @@ pub(crate) enum Op {
     Orient,
     Scale,
     Hdr,
+    AdaptiveBrightness,
     Monitor,  // which display the rows below act on
     Topology, // extend / duplicate / one screen only
     Primary,  // make the selected display the main one
@@ -200,6 +201,10 @@ pub(crate) enum Cmd {
     /// Removes a Defender path exclusion after a second click.
     RemoveExclusion(String),
     Reveal(String),
+    /// Opens a Windows Control Panel applet (e.g. `mmsys.cpl`) via `winrust_common::launch::program`.
+    ControlApplet(&'static str),
+    /// Opens Windows' own Settings at `uri`, bypassing the `rust-settings` redirect.
+    NativeSettings(&'static str),
 }
 pub(crate) struct Page {
     pub(crate) title: String,

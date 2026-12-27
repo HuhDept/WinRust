@@ -120,7 +120,7 @@ pub(super) fn typed_letter(h: HWND, letter: char) -> bool {
     let Some(typed) = prompt(h, &ask, "") else { return false };
     let same = typed.trim().eq_ignore_ascii_case(&letter.to_string());
     if !same {
-        info(h, t!("Введена другая буква. Ничего не изменено.", "That was not the letter. Nothing was done.", ar: "لم يكن ذلك الحرف. لم يُنفّذ شيء.", tw: "輸入的代號不符。未進行任何修改。", uk: "Введено іншу літеру. Нічого не змінено.", es: "Esa no era la letra. No se hizo ningún cambio.", fr: "Ce n’est pas la bonne lettre. Rien n’a été fait.", de: "Das war nicht der Buchstabe. Es wurde nichts getan.", tr: "Harf bu değildi. Hiçbir işlem yapılmadı.", pl: "To nie była ta litera. Nic nie zrobiono."));
+        info(h, t!("Введена другая буква. Ничего не изменено.", "That was not the letter. Nothing was done.", ar: "لم يكن ذلك الحرف. لم يُنفّذ شيء.", tw: "輸入的代號不符。未進行任何修改。", uk: "Введено іншу літеру. Нічого не змінено.", es: "Esa no era la letra. No se hizo ningún cambio.", fr: "Ce n’est pas la bonne lettre. Rien n’a été fait.", de: "Falscher Buchstabe. Es wurde nichts getan.", tr: "Harf bu değildi. Hiçbir işlem yapılmadı.", pl: "To nie była ta litera. Nic nie zrobiono."));
     }
     same
 }
@@ -176,8 +176,8 @@ pub fn gigabytes(s: &str) -> Option<u64> {
 pub(super) fn resize(h: HWND) {
     let Some((v, c)) = target(h) else { return };
     let Some(s) = prompt(h, &tf!("Новый размер {c}: в гигабайтах", "New size of {c}: in gigabytes", ar: "الحجم الجديد لـ {c}: بالغيغابايت", tw: "{c}: 的新大小 (GB)", uk: "Новий розмір {c}: у гігабайтах", es: "Nuevo tamaño de {c}: en gigabytes", fr: "Nouvelle taille de {c}: en gigaoctets", de: "Neue Größe von {c}: in Gigabyte", tr: "{c}: için gigabayt olarak yeni boyut", pl: "Nowy rozmiar {c}: w gigabajtach"), "") else { return };
-    let Some(bytes) = gigabytes(&s) else { return info(h, t!("Это не размер", "That is not a size", ar: "هذا ليس حجمًا", tw: "這不是有效的大小", uk: "Це не розмір", es: "Ese no es un tamaño", fr: "Ce n’est pas une taille", de: "Das ist keine Größe", tr: "Bu bir boyut değil", pl: "To nie jest rozmiar")) };
-    let what = tf!("Изменить размер {c}: на {s} ГБ?", "Resize {c}: to {s} GB?", ar: "تغيير حجم {c}: إلى {s} GB؟", tw: "要將 {c}: 調整大小為 {s} GB 嗎？", uk: "Змінити розмір {c}: на {s} ГБ?", es: "¿Cambiar {c}: a {s} GB?", fr: "Redimensionner {c}: à {s} Go ?", de: "{c}: auf {s} GB ändern?", tr: "{c}: boyutu {s} GB yapılsın mı?", pl: "Zmienić rozmiar {c}: na {s} GB?");
+    let Some(bytes) = gigabytes(&s) else { return info(h, t!("Это не размер", "That is not a size", ar: "هذا ليس حجمًا", tw: "這不是有效的大小", uk: "Це не розмір", es: "Ese no es un tamaño", fr: "Ce n’est pas une taille", de: "Ungültige Größe", tr: "Bu bir boyut değil", pl: "To nie jest rozmiar")) };
+    let what = tf!("Изменить размер {c}: на {s} ГБ?", "Resize {c}: to {s} GB?", ar: "تغيير حجم {c}: إلى {s} GB؟", tw: "要將 {c}: 調整大小為 {s} GB 嗎？", uk: "Змінити розмір {c}: на {s} ГБ?", es: "¿Cambiar {c}: a {s} GB?", fr: "Redimensionner {c}: à {s} Go ?", de: "Größe von {c}: auf {s} GB ändern?", tr: "{c}: boyutu {s} GB yapılsın mı?", pl: "Zmienić rozmiar {c}: na {s} GB?");
     if confirm(h, &what) && typed_letter(h, c) && still_there(h, &v) {
         storage(h, format!("Resize-Partition -DriveLetter {c} -Size {bytes}"));
     }
@@ -195,7 +195,7 @@ pub(super) fn create(h: HWND) {
     } else {
         match gigabytes(&s) {
             Some(b) => format!("-Size {b}"),
-            None => return info(h, t!("Это не размер", "That is not a size", ar: "هذا ليس حجمًا", tw: "這不是有效的大小", uk: "Це не розмір", es: "Ese no es un tamaño", fr: "Ce n’est pas une taille", de: "Das ist keine Größe", tr: "Bu bir boyut değil", pl: "To nie jest rozmiar")),
+            None => return info(h, t!("Это не размер", "That is not a size", ar: "هذا ليس حجمًا", tw: "這不是有效的大小", uk: "Це не розмір", es: "Ese no es un tamaño", fr: "Ce n’est pas une taille", de: "Ungültige Größe", tr: "Bu bir boyut değil", pl: "To nie jest rozmiar")),
         }
     };
     if confirm(h, &tf!("Создать новый том NTFS на диске {n}?", "Create a new NTFS volume on disk {n}?", ar: "إنشاء وحدة تخزين NTFS جديدة على القرص {n}؟", tw: "要在磁碟 {n} 上建立新的 NTFS 磁碟區嗎？", uk: "Створити новий том NTFS на диску {n}?", es: "¿Crear un nuevo volumen NTFS en el disco {n}?", fr: "Créer un nouveau volume NTFS sur le disque {n} ?", de: "Ein neues NTFS-Volume auf Datenträger {n} erstellen?", tr: "{n} numaralı diskte yeni bir NTFS birimi oluşturulsun mu?", pl: "Utworzyć nowy wolumin NTFS na dysku {n}?")) {

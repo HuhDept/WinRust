@@ -19,7 +19,7 @@ pub(super) fn load_read(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTim
 pub(crate) fn relist(h: HWND) {
     if ui::searching() { return relist_hits(h); }
     let dir = cur_dir();
-    if desk() || this_pc(&dir) || dir.as_os_str().is_empty() { return load(h, dir); }
+    if desk() || this_pc(&dir) || is_home(&dir) || dir.as_os_str().is_empty() { return load(h, dir); }
     let mut rows: Vec<Row> = ST.with_borrow_mut(|st| {
         let State { rows, hidden, .. } = st;
         rows.drain(..).chain(hidden.iter_mut().flat_map(std::mem::take)).filter(|r| !r.hdr).collect()
@@ -74,7 +74,7 @@ fn load_with(h: HWND, dir: PathBuf, ready: Option<Ready>) {
     let rows = match ready {
         Some((_, sort, mut rows)) => {
             let now = (SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed));
-            if now != sort { sort_rows(&mut rows, now.0, now.1, group_by(&dir)); } // a header was clicked meanwhile
+            if now != sort && !is_home(&dir) { sort_rows(&mut rows, now.0, now.1, group_by(&dir)); } // a header was clicked meanwhile
             Some(rows)
         }
         None => rows_of(&dir),
@@ -120,15 +120,17 @@ pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTim
     let (same, thumbs, prev_collapsed, old_active) = ST.with_borrow(|st| (st.dir == dir, st.thumbs, st.collapsed.clone(), st.list));
     if !same { navigate::zoom::cancel_pending(h); }
     let collapsed = if same { prev_collapsed } else { Default::default() };
-    let by = group_by(&dir);
+    let home_page = is_home(&dir);
+    let by = if home_page { None } else { group_by(&dir) };
     let list_mode = thumbs && viewmode::list() && !this_pc(&dir);
-    let grouped_icons = thumbs && !list_mode && by.is_some();
+    let grouped_icons = thumbs && !list_mode && (by.is_some() || home_page);
     let smart_sizes = smart::enabled() && can_calc_folder_sizes(&dir);
     // A background read could have filled these from the timestamp cache just before Enable.
     if smart_sizes {
         for row in rows.iter_mut().filter(|r| r.dir && !r.hdr) { row.size = SIZE_UNKNOWN; }
     }
-    let groups = group_titles(&rows, by);
+    let groups = if home_page { home::group_titles() } else { group_titles(&rows, by) };
+    let _frozen = (!same && !desk()).then(|| ui::freeze(h)).flatten(); // another folder comes up in one piece
     let mut hidden = if grouped_icons || list_mode { vec![] } else { insert_headers(&mut rows, &groups, &collapsed) };
     SEEN_CHANGE.set(seen);
     if !desk() { before_load(same); }
@@ -183,6 +185,7 @@ pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTim
     notify_shell_if_needed(network_refresh, &dir, || shellwin::navigated(h as isize, &dir));
     if !desk() { list_view(list, this_pc(&dir)); if !thumbs { unsafe { ui::measure_columns(main_list, same) }; } ui::place_edit(tab); }
     tab_text(tab, active, &label(&dir), false);
+    ui::nav_follow();
     ui::nav_dirty(); // the pane highlights where we are
     if desk() {
         put(list, LVM_DELETEALLITEMS, 0, 0);

@@ -100,8 +100,8 @@ pub(crate) unsafe fn chevron(dc: HDC, cx: i32, cy: i32, s: i32, deg: f32, c: u32
 
 /// The network icon of the bar and the panels, for the current state.
 pub(crate) unsafe fn net_icon(dc: HDC, cx: i32, cy: i32, s: i32, f_glyph: HFONT) {
-    if themes::network(dc, cx, cy, s * 5 / 4, pal().text) { return; }
-    let (on, off) = (pal().text, mix(pal().dim, pal().bg, 0.45));
+    if themes::network(dc, cx, cy, s * 5 / 4, icon_ink()) { return; }
+    let (on, off) = (icon_ink(), mix(pal().dim, pal().bg, 0.45));
     match net() {
         Link::Wifi(q) => wifi_glyph(dc, cx, cy, s, arcs_lit(q), on, off, 0),
         Link::NoInternet(q) => wifi_glyph(dc, cx, cy, s, arcs_lit(q), mix(on, pal().bg, 0.3), off, 2),

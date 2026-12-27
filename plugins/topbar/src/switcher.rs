@@ -44,8 +44,7 @@ pub(super) unsafe fn alt_tab(back: bool, by_row: bool) {
     let sw = SWWND.get();
     if IsWindowVisible(sw) == 0 {
         if by_row { return; } // A queued arrow must not reopen a dismissed switcher.
-        let mut v: Vec<HWND> = Vec::new();
-        EnumWindows(Some(collect), &mut v as *mut _ as LPARAM); // z-order: the active window first, then the one before it
+        let mut v = alt_tab_windows(); // z-order: the active window first, then the one before it
         let front = GetForegroundWindow(); // one snapshot: the order and the per-monitor pick must agree on the active window
         // per monitor: only the windows on the active window's monitor (the pointer's when the active window is not listed,
         // e.g. the desktop or the bar), shown on that monitor; one window or none too, never another monitor's. A minimized
@@ -146,8 +145,8 @@ pub(super) unsafe fn sw_remove_window(w: HWND) {
         Some(v.is_empty())
     });
     if empty == Some(true) {
-        alt_done(true);
         SWITCHING.store(false, Relaxed);
+        alt_done(true);
     } else if empty == Some(false) {
         sw_layout(SWWND.get());
         InvalidateRect(SWWND.get(), null(), 0);
@@ -226,6 +225,7 @@ pub(super) unsafe fn alt_done(cancel: bool) {
     if let Some((c, fg)) = SW_CLIP.take() {
         if GetForegroundWindow() == fg { ClipCursor(&c); }
     }
+    update_remote_fg(GetForegroundWindow());
 }
 
 pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -242,6 +242,7 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
         thumbs::CARD_ICON_READY => thumbs::take_exe_icons(),
         load::SW_LOAD => load::card(hwnd, wp, lp),
         WM_MOUSEACTIVATE => return MA_NOACTIVATE as isize,
+        WM_ACTIVATE if (wp & 0xffff) == WA_INACTIVE as usize => if SWITCHING.swap(false, Relaxed) && IsWindowVisible(hwnd) != 0 { alt_done(true); },
         WM_MOUSEMOVE => {
             if SW_PT.get().is_some_and(|p| nudged(p, cursor(), sc(10))) {
                 return 0;

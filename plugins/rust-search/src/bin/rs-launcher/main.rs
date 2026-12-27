@@ -22,6 +22,8 @@ mod script;
 mod signed;
 #[path = "../../store_win.rs"]
 mod store_win;
+#[path = "../../store_scroll.rs"]
+mod store_scroll;
 #[path = "../../issue_win.rs"]
 mod issue_win;
 #[path = "../../apps_win.rs"]
@@ -74,6 +76,7 @@ mod input;
 mod launch;
 mod lifecycle;
 mod menu;
+mod menu_anim;
 mod mods;
 mod purge;
 mod render;

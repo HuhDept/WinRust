@@ -4,6 +4,7 @@
 //! Lives in rs-launcher's process: installing goes through the same flow as before (download → show what it does →
 //! confirm → save, `mod_got`), and the hotkeys stay registered on the launcher's own window.
 use super::*;
+use std::sync::{Arc, Mutex};
 use windows_sys::Win32::Graphics::GdiPlus::{CombineModeReplace, GdipSetClipRectI};
 use winrust_common::{mods::{self, Entry}, t, tf};
 
@@ -26,7 +27,9 @@ const F_ICON: usize = 4;
 const F_GLYPH: usize = 5;
 const F_BUTTON: usize = 6;
 
-const WM_STORE_DATA: u32 = WM_APP + 20; // lParam = Box<Option<Vec<(Entry, bool)>>> from the catalog thread
+const WM_STORE_DATA: u32 = WM_APP + 20; // the catalog thread has filled its result mailbox
+type Catalog = Option<Vec<(Entry, bool)>>;
+type CatalogLoad = Arc<Mutex<Option<Catalog>>>;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Hit {
@@ -34,6 +37,7 @@ pub enum Hit {
     Min,
     Search,
     Tab(u8),
+    Retry,
     Card(usize),   // index into the visible list
     Button(usize), // its Install / Remove button
     Logs(usize),     // an installed script mod's log
@@ -57,15 +61,38 @@ struct Store {
     main: isize,
     scale: f32,
     fonts: Vec<isize>,
-    list: Option<Option<Vec<(Entry, bool)>>>, // None: loading; Some(None): no connection
+    list: Option<Catalog>, // None: loading; Some(None): no connection
+    pending: Option<CatalogLoad>,
     local: Vec<Local>,                       // mods in the mods folder that no catalog entry lists
     filter: String,
     tab: u8,
     scroll: i32,
+    bar: store_scroll::Bar,
     hover: Option<Hit>,
     busy: Option<String>, // the file being downloaded
 }
+impl Store {
+    fn can_retry(&self) -> bool { matches!(self.list, Some(None)) }
+    fn start_load(&mut self) -> Option<CatalogLoad> {
+        if self.pending.is_some() { return None; }
+        let result = Arc::new(Mutex::new(None));
+        self.pending = Some(result.clone());
+        self.list = None;
+        self.local.clear();
+        self.hover = None;
+        Some(result)
+    }
+    fn finish_load(&mut self) -> bool {
+        // Only the current window's current request can supply its catalog; a detached worker's result is ignored.
+        let Some(list) = self.pending.as_ref().and_then(|r| r.lock().unwrap().take()) else { return false };
+        self.pending = None;
+        self.list = Some(list);
+        true
+    }
+}
 thread_local!(static S: RefCell<Store> = RefCell::new(Store::default()));
+
+fn retry_rect() -> (i32, i32, i32, i32) { (SW / 2 - 88, GRID_TOP + 126, SW / 2 + 88, GRID_TOP + 162) }
 
 // short borrows only: Win32 calls re-enter the window proc
 fn ss<R>(f: impl FnOnce(&mut Store) -> R) -> R {
@@ -98,11 +125,6 @@ pub fn card_rect(k: usize, scroll: i32) -> (i32, i32, i32, i32) {
     let l = SIDE + col * (cw + GAP);
     let t = GRID_TOP + row * (CARD_H + GAP) - scroll;
     (l, t, l + cw, t + CARD_H)
-}
-
-fn max_scroll(n: usize) -> i32 {
-    let rows = n.div_ceil(2) as i32;
-    (rows * (CARD_H + GAP) - GAP + 8 - (SH - FOOT_H - GRID_TOP)).max(0)
 }
 
 fn button_rect((_, _, r, b): (i32, i32, i32, i32)) -> (i32, i32, i32, i32) {
@@ -222,6 +244,9 @@ fn hits() -> Vec<((i32, i32, i32, i32), Hit)> {
         let l = SIDE + i as i32 * (TAB_W + 10);
         v.push(((l, 130, l + TAB_W, 166), Hit::Tab(i)));
     }
+    if ss(|s| s.can_retry()) {
+        v.push((retry_rect(), Hit::Retry));
+    }
     let scroll = ss(|s| s.scroll);
     let rows = shown();
     for k in 0..rows.len() {
@@ -267,11 +292,58 @@ fn hit_at(x: i32, y: i32) -> Option<Hit> {
 mod paint;
 #[path = "store_win/wnd.rs"]
 mod wnd;
+use wnd::view;
 pub use wnd::{open, refresh};
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{*, wnd::max_scroll};
+
+    #[test]
+    fn retry_is_clickable_only_when_the_catalog_failed() {
+        let (l, t, r, b) = retry_rect();
+        let scale = 1.5;
+        let at = |x: i32, y: i32| hit_at((x as f32 * scale) as i32, (y as f32 * scale) as i32);
+        ss(|s| *s = Store { scale, ..Default::default() });
+        assert_eq!(at((l + r) / 2, (t + b) / 2), None);
+        ss(|s| s.list = Some(None));
+        assert_eq!(at((l + r) / 2, (t + b) / 2), Some(Hit::Retry));
+        assert_eq!(at(l - 4, t - 4), None);
+        ss(|s| s.list = Some(Some(vec![])));
+        assert_eq!(at((l + r) / 2, (t + b) / 2), None);
+    }
+
+    #[test]
+    fn a_failed_load_can_retry_without_overlapping_requests() {
+        let mut s = Store::default();
+        let first = s.start_load().unwrap();
+        assert!(s.start_load().is_none());
+        assert!(!s.finish_load());
+        *first.lock().unwrap() = Some(None);
+        assert!(s.finish_load());
+        assert!(s.can_retry());
+        let retry = s.start_load().unwrap();
+        assert!(!s.can_retry());
+        assert!(s.start_load().is_none());
+        assert!(s.list.is_none());
+        *retry.lock().unwrap() = Some(Some(vec![]));
+        assert!(s.finish_load());
+        assert!(!s.can_retry());
+        assert!(matches!(s.list, Some(Some(ref list)) if list.is_empty()));
+    }
+
+    #[test]
+    fn a_detached_request_cannot_overwrite_a_reopened_store() {
+        let old = Store::default().start_load().unwrap();
+        let mut s = Store::default();
+        let current = s.start_load().unwrap();
+        *old.lock().unwrap() = Some(None);
+        assert!(!s.finish_load());
+        assert!(s.list.is_none());
+        *current.lock().unwrap() = Some(Some(vec![]));
+        assert!(s.finish_load());
+        assert!(!s.can_retry());
+    }
 
     #[test]
     fn filter_and_tabs() {

@@ -1,7 +1,7 @@
 //! Background Start menu shortcut and UWP app discovery.
 
 use super::*;
-use super::catalog::{Shown, replaced_by_wintools, shown_like_windows, windows_tools};
+use super::catalog::{Shown, replaced_by_wintools, shown_like_windows, url_starts_app, windows_tools};
 use super::layout::has_exe_suffix;
 use super::catalog::catalog;
 use super::layout::BORN;
@@ -42,13 +42,17 @@ pub fn load_apps() {
             let p = e.path();
             if depth < 4 && e.file_type().is_ok_and(|t| t.is_dir() || (t.is_symlink() && p.is_dir())) {
                 walk(&p, depth + 1, out, born);
-            } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk") || x.eq_ignore_ascii_case("appref-ms")) {
-                // .appref-ms: a ClickOnce app's Start entry (it has no .lnk, and the Apps folder ids below skip it)
+                continue;
+            }
+            let is = |ext: &str| p.extension().is_some_and(|x| x.eq_ignore_ascii_case(ext));
+            // .appref-ms: a ClickOnce app's Start entry (it has no .lnk, and the Apps folder ids below skip it)
+            // .url: a game of Steam or Epic has no other shortcut
+            if is("lnk") || is("appref-ms") || (is("url") && std::fs::read(&p).is_ok_and(|b| url_starts_app(&String::from_utf8_lossy(&b)))) {
                 let name = p.file_stem().unwrap_or_default().to_string_lossy().to_string();
                 let entry = AppEntry::new(winrust_common::tables::start_name(&name).to_owned(), wide(&p.to_string_lossy()), false);
                 if !winrust_common::apps::is_uninstall_entry(&entry.lower) {
                     // On Windows the directory enumeration already returned these timestamps.
-                    if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk"))
+                    if !is("appref-ms")
                         && let Some(time) = e.metadata().and_then(|m| m.created()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()) {
                         born.insert(entry.path_str.clone(), time.as_secs());
                     }
@@ -156,7 +160,8 @@ pub fn load_apps() {
     if like {
         let windir = std::env::var("SystemRoot").unwrap_or_default().to_lowercase();
         v.retain_mut(|a| {
-            let shortcut = a.path_str.to_lowercase().ends_with(".lnk");
+            // a .url was looked into when it was found: only one that starts a program is here
+            let shortcut = [".lnk", ".url"].iter().any(|ext| a.path_str.to_lowercase().ends_with(ext));
             let target = if let Some(id) = a.path_str.strip_prefix(r"shell:AppsFolder\") {
                 id.to_lowercase()
             } else if shortcut {

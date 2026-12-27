@@ -101,6 +101,18 @@ mod tests {
     }
 
     #[test]
+    fn grouped_decimal_comma_input() {
+        assert_eq!(calc_with("1.234,56+1", true).map(|n| n.show()).as_deref(), Some("1235.56"));
+        assert_eq!(calc_with("1.234.567,5*2", true).map(|n| n.show()).as_deref(), Some("2469135"));
+        assert!(calc_with("1.234,56+1", false).is_none());
+        assert_eq!(calc_with("1.234+1", true).map(|n| n.show()).as_deref(), Some("2.234"));
+        assert_eq!(calc_with("1,234.56+1.234,56", true).map(|n| n.show()).as_deref(), Some("2469.12"));
+        for s in ["1.23,56+1", "1.234,5,6+1", "0.123,45+1", "1..234,56+1"] {
+            assert!(calc_with(s, true).is_none(), "{s}");
+        }
+    }
+
+    #[test]
     fn abs_preserves_exact_integers_and_fractional_behavior() {
         for decimal_comma in [false, true] {
             for (s, v) in [
@@ -201,6 +213,45 @@ mod tests {
         // f64::MAX / f64::MIN round past finite range under {:.14e}; show still formats them
         assert_eq!(show(f64::MAX), "(1.7976931348623157*10^308)");
         assert_eq!(show(f64::MIN), "(-1.7976931348623157*10^308)");
+    }
+
+    #[test]
+    fn converter_temperature_identity_preserves_ordinary_fraction() {
+        let n = calc_with("0.1", false).unwrap();
+        for unit in [1, 2] {
+            assert_eq!(show_converted(5, Some(n), unit, unit), "0.1", "unit {unit}");
+        }
+    }
+
+    #[test]
+    fn converter_identity_keeps_same_unit_value() {
+        for (category, unit) in [(0, 0), (0, 3), (5, 1), (5, 2)] {
+            for expr in ["0.1", "-0.1", "10^308", "-(10^308)", "2^-1074"] {
+                let n = calc_with(expr, false).unwrap();
+                assert_eq!(convert(category, n.v, unit, unit).to_bits(), n.v.to_bits(), "{expr}: {category}/{unit}");
+                assert_eq!(show_converted(category, Some(n), unit, unit), n.show());
+            }
+        }
+    }
+
+    #[test]
+    fn converter_finite_result_does_not_overflow_intermediate() {
+        for expr in ["10^308", "-(10^308)"] {
+            let n = calc_with(expr, false).unwrap();
+            let expected = n.v * (1000.0 / 1609.344);
+            let actual = convert(0, n.v, 3, 7);
+            assert!(actual.is_finite() && (actual / expected - 1.0).abs() < 1e-14, "{expr}: {actual}");
+            assert_eq!(show_converted(0, Some(n), 3, 7), show(expected));
+        }
+    }
+
+    #[test]
+    fn converter_finite_result_does_not_underflow_intermediate() {
+        let n = calc_with("2^-1074", false).unwrap();
+        assert!(n.v.is_subnormal());
+        // cm to mm is a factor of ten; the intermediate conversion through meters underflows.
+        assert_eq!(convert(0, n.v, 1, 0).to_bits(), 10);
+        assert_ne!(show_converted(0, Some(n), 1, 0), "0");
     }
 
     #[test]

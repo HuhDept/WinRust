@@ -38,7 +38,7 @@ pub(in crate::fly::draw) unsafe fn paint_bt(dc: HDC, k: Kind, w: i32, f_txt: HFO
             BUSY.set(true);
         } else {
             SelectObject(dc, f_glyph);
-            text(dc, "\u{E72C}", b, pal().text, DT_CENTER);
+            text(dc, "\u{E72C}", b, icon_ink(), DT_CENTER);
         }
     }
     let sw = r(w - 58, 18, w - 16, 42);
