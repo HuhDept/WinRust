@@ -13,7 +13,7 @@ pub(super) fn send(expiry: shotup::Expiry, name: String, mime: &'static str, byt
         if let Ok(mut u) = UPLOADED.lock() {
             *u = Some(result);
         }
-        unsafe { PostMessageW(BAR.load(Relaxed) as HWND, SNIP, 4, 0) };
+        unsafe { PostMessageW(BAR.load(Relaxed) as HWND, SNIP, NoticeMessage::UploadFinished as usize, 0) };
     };
     if BAR.load(Relaxed) == 0 {
         run(); // `--shot`: the process ends right after

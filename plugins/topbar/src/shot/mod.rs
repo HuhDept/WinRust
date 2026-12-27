@@ -5,6 +5,8 @@ use windows_sys::Win32::Graphics::Dwm::DwmGetWindowAttribute;
 
 pub(crate) mod auto_copy;
 mod capture;
+mod notice_message;
+pub(crate) use notice_message::NoticeMessage;
 mod upload;
 mod notice;
 mod editor;

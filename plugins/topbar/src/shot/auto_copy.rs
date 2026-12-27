@@ -158,7 +158,7 @@ pub(crate) unsafe fn finish(piece: HBITMAP) -> bool {
     if let Some(old) = displaced {
         free_bmp(old.bmp);
     }
-    if PostMessageW(bar, SNIP, 14, id as isize) == 0 {
+    if PostMessageW(bar, SNIP, NoticeMessage::AutoCopyReady as usize, id as isize) == 0 {
         let dropped = match PENDING.lock() {
             Ok(mut slot) => slot.take_if_id(id),
             Err(e) => e.into_inner().take_if_id(id),
