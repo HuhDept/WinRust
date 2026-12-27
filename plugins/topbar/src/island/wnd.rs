@@ -56,11 +56,11 @@ pub(super) unsafe fn button_at(x: i32, y: i32) -> Option<(RECT, Btn)> {
     if let Some(found) = card::button_at(x, y) {
         return found;
     }
-    let (w, hh, timer) = ST.with_borrow(|s| (sc(s.w as i32), sc(s.h as i32), s.timer_end != 0));
+    let (w, hh) = ST.with_borrow(|s| (sc(s.w as i32), sc(s.h as i32)));
     if !has_controls(hh) {
         return None;
     }
-    buttons(w, hh, media().is_some(), timer, DATE_W.get()).into_iter().find(|(r, _)| hit(r, x, y))
+    buttons(w, hh, media().is_some(), face::timer_w(), DATE_W.get()).into_iter().find(|(r, _)| hit(r, x, y))
 }
 
 pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -127,7 +127,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 } else {
                     over.is_some() && !s.block && !pressed && t.saturating_sub(s.enter) >= dwell_ms()
                 };
-                let c = s.hover != hover || s.hot != hot;
+                let c = face::moved(s.hot, hot) || s.hover != hover;
                 (s.hover, s.hot) = (hover, hot);
                 if asking {
                     (s.hover, s.pinned) = (false, false); // the card is all there is until it is answered
@@ -143,7 +143,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             // full frame rate only while the shape moves; the equalizer alone gets 20 fps; at rest ten looks a second
             let (hover, alpha, burst) = ST.with_borrow(|s| (s.hover, s.alpha, t < s.burst));
             let shape_moves = ST.with_borrow(|s| s.vw.abs() > 1.0 || s.vh.abs() > 1.0 || (s.alpha > 0.0 && s.alpha < 1.0 && s.alpha != NUB_ALPHA));
-            let ms = if shape_moves || changed {
+            let ms = if shape_moves || changed || face::timer_moves() {
                 FRAME_MS
             } else if waiting || burst {
                 FRAME_MS * 2 // the pointer rests on the edge, or the volume is about to change
@@ -219,7 +219,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             let host = HWND_ISL.load(Relaxed) as HWND;
             let (x, y) = ((lp & 0xFFFF) as i16 as i32, (lp >> 16 & 0xFFFF) as i16 as i32);
             let asking = agent::lock().card.is_some();
-            match button_at(x, y) {
+            match face::clicked(button_at(x, y)) {
                 Some((_, b @ (Btn::Deny | Btn::Term | Btn::Allow))) => card::click(b),
                 None if asking => {}
                 Some((_, Btn::Prev)) => crate::quick::media(0),
@@ -267,7 +267,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             let host = HWND_ISL.load(Relaxed) as HWND;
             ST.with_borrow_mut(|s| {
                 if s.hot == Some(Btn::Timer) && s.timer_end != 0 {
-                    s.timer_end = 0; // on the running timer: stop it
+                    s.timer_end = face::clicked(0); // on the running timer: stop it
                 } else {
                     s.fold(); // anywhere else: close
                 }

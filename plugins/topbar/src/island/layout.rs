@@ -200,10 +200,10 @@ pub(super) unsafe fn edge_y() -> i32 {
 }
 
 /// The open island's buttons, in window px. With a player: the track's name, its position line and previous, play / pause, next at the
-/// left of the bottom row. Always: mute, the next sound output, a screenshot and the timer (wider while it runs: it
-/// shows the time left) at the right, in the bottom row with a player and beside the clock without one. Without a player
+/// left of the bottom row. Always: mute, the next sound output, a screenshot and the timer (`tw` px wide: more
+/// while it shows a text, see face.rs) at the right, in the bottom row with a player and beside the clock without one. Without a player
 /// the date line under the clock (`date_w` px wide, 0 when it is not drawn) opens the month; it stops short of the battery.
-pub(super) fn buttons(w: i32, h: i32, has_media: bool, timer: bool, date_w: i32) -> Vec<(RECT, Btn)> {
+pub(super) fn buttons(w: i32, h: i32, has_media: bool, tw: i32, date_w: i32) -> Vec<(RECT, Btn)> {
     let mut v = Vec::with_capacity(9);
     if !has_media && date_w > 0 {
         let cy = h - sc(19);
@@ -222,7 +222,6 @@ pub(super) fn buttons(w: i32, h: i32, has_media: bool, timer: bool, date_w: i32)
         v.push((sq(sc(46), sc(30)), Btn::Play));
         v.push((sq(sc(82), sc(26)), Btn::Next));
     }
-    let tw = sc(if timer { 54 } else { 26 });
     let mut x = w - sc(14) - tw;
     v.push((RECT { left: x, top: cy - sc(13), right: x + tw, bottom: cy - sc(13) + sc(26) }, Btn::Timer));
     for b in [Btn::Shot, Btn::Output, Btn::Mute] {

@@ -114,17 +114,13 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
     } else if !alert && !asking && lh > (COMPACT.1 + EXPANDED_IDLE.1) / 2.0 {
         // open
         let y = |v: i32| top_pad + sc(v);
-        let btns = buttons(w, h, m.is_some(), timer, DATE_W.get());
+        let btns = buttons(w, h, m.is_some(), face::timer_w(), DATE_W.get());
         let muted = VOL.get().1;
-        // what the button under the pointer does, in the place of the second line
+        // the pointer's place in the track, or which output has the sound, in the place of the second line; what the other
+        // buttons do they show themselves (face.rs)
         let label: Option<String> = match hot {
             Some(Btn::Seek) => m.filter(|m| m.len > 0).map(|m| format!("{} / {}", mmss(pos_now(m)), mmss(m.len))),
-            Some(Btn::Source) => Some(t!("Открыть плеер", "Open the player", ar: "فتح المشغّل", tw: "開啟播放器", zh: "打开播放器", es: "Abrir el reproductor", uk: "Відкрити плеєр", cs: "Otevřít přehrávač", fr: "Ouvrir le lecteur", de: "Player öffnen", tr: "Oynatıcıyı aç", ja: "プレーヤーを開く", pt: "Abrir o player", ko: "플레이어 열기", pl: "Otwórz odtwarzacz").to_string()),
-            Some(Btn::Mute) => Some(if muted { t!("Включить звук", "Unmute", ar: "إلغاء كتم الصوت", tw: "取消靜音", zh: "取消静音", es: "Activar sonido", uk: "Увімкнути звук", fr: "Réactiver le son", de: "Ton ein", tr: "Sesi aç", pl: "Wyłącz wyciszenie") } else { t!("Выключить звук", "Mute", ar: "كتم الصوت", tw: "靜音", zh: "静音", es: "Silenciar", uk: "Вимкнути звук", fr: "Couper le son", de: "Ton aus", tr: "Sesi kapat", pl: "Wycisz") }.to_string()),
             Some(Btn::Output) => Some(OUTPUT_NAME.with_borrow(|n| if n.is_empty() { t!("Устройство звука", "Sound output", ar: "إخراج الصوت", tw: "音效輸出", zh: "声音输出", es: "Salida de sonido", uk: "Пристрій виведення звуку", fr: "Sortie audio", de: "Audioausgabe", tr: "Ses çıkışı", pl: "Wyjście dźwięku").to_string() } else { n.clone() })),
-            Some(Btn::Shot) => Some(t!("Снимок экрана", "Screenshot", ar: "لقطة الشاشة", tw: "截圖", zh: "截图", es: "Captura de pantalla", uk: "Знімок екрана", fr: "Capture d’écran", de: "Bildschirmfoto", tr: "Ekran görüntüsü", pl: "Zrzut ekranu").to_string()),
-            Some(Btn::Timer) if timer => Some(t!("+5 мин, правый клик — стоп", "+5 min, right click stops", ar: "+5 دقائق، النقر بزر الماوس الأيمن يوقف", tw: "+5 分鐘，按右鍵停止", zh: "增加 5 分钟，右键停止", es: "+5 min, clic derecho detiene", uk: "+5 хв, права кнопка — стоп", fr: "+5 min, clic droit pour arrêter", de: "+5 Min., Rechtsklick beendet", tr: "+5 dk, sağ tık durdurur", pl: "+5 min, prawy przycisk zatrzymuje").to_string()),
-            Some(Btn::Timer) => Some(t!("Таймер: 5 мин", "Timer: 5 min", ar: "المؤقّت: 5 دقائق", tw: "計時器：5 分鐘", zh: "计时 5 分钟", es: "Temporizador: 5 min", uk: "Таймер: 5 хв", fr: "Minuteur : 5 min", de: "Timer: 5 Min.", tr: "Zamanlayıcı: 5 dk", pl: "Minutnik: 5 min").to_string()),
             _ => None,
         };
         match m {
@@ -134,9 +130,10 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
                     round_fill(dc, *r, wash(0.1), sc(24) as f32);
                 }
                 let art = RECT { left: sc(14), top: y(12), right: sc(50), bottom: y(48) };
-                round_fill(dc, art, mix(bg, accent, 0.28), sc(18) as f32);
+                let open = hot == Some(Btn::Source);
+                round_fill(dc, art, mix(bg, accent, if open { 0.45 } else { 0.28 }), sc(18) as f32);
                 SelectObject(dc, fonts.art);
-                text(dc, G_NOTE, art, accent, DT_CENTER);
+                text(dc, if open { face::G_OPEN } else { G_NOTE }, art, if open { white } else { accent }, DT_CENTER);
                 let right = w - sc(if m.playing { 44 } else { 16 });
                 SelectObject(dc, fonts.title);
                 let title = if m.title.is_empty() { t!("Без названия", "Untitled", ar: "بلا عنوان", ja: "タイトルなし", pt: "Sem título", zh: "无标题", es: "Sin título", de: "Ohne Titel", fr: "Sans titre", tr: "Başlıksız", tw: "未命名", uk: "Без назви", pl: "Bez tytułu") } else { &m.title };
@@ -182,7 +179,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
         if has_controls(h) {
             for (r, b) in &btns {
                 let d = (r.bottom - r.top) as f32;
-                let is_hot = hot == Some(*b);
+                let (is_hot, ask) = (hot == Some(*b), face::asks(hot, *b));
                 SelectObject(dc, fonts.glyph);
                 match b {
                     Btn::Date | Btn::Source => {} // drawn with their lines above
@@ -204,22 +201,22 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
                         }
                         text(dc, if *b == Btn::Prev { "\u{E892}" } else { "\u{E893}" }, *r, white, DT_CENTER);
                     }
-                    Btn::Timer if timer => {
+                    Btn::Timer if timer || ask => {
                         round_fill(dc, *r, mix(bg, accent, if is_hot { 0.6 } else { 0.45 }), d);
-                        SelectObject(dc, fonts.semi);
-                        text(dc, &mmss(left_ms), *r, white, DT_CENTER);
+                        let label = if ask { face::five_more().to_string() } else { mmss(left_ms) };
+                        // while it still grows there is no room for the text
+                        if text_size(dc, fonts.semi, &label).0 + sc(6) <= r.right - r.left {
+                            SelectObject(dc, fonts.semi);
+                            text(dc, &label, *r, white, DT_CENTER);
+                        } else {
+                            text(dc, G_TIMER, *r, white, DT_CENTER);
+                        }
                     }
                     _ => {
-                        let lit = *b == Btn::Mute && muted;
-                        round_fill(dc, *r, if lit { mix(bg, accent, if is_hot { 0.6 } else { 0.45 }) } else { wash(if is_hot { 0.22 } else { 0.11 }) }, d);
-                        let g = match b {
-                            Btn::Mute if muted => G_MUTE,
-                            Btn::Mute => "\u{E767}",
-                            Btn::Output => G_OUTPUT,
-                            Btn::Shot => G_SHOT,
-                            _ => G_TIMER,
-                        };
-                        text(dc, g, *r, white, DT_CENTER);
+                        let (g, tone) = face::face(*b, is_hot, ask, muted);
+                        let (fill, ink) = tone.colors(bg, white, accent);
+                        round_fill(dc, *r, fill, d);
+                        text(dc, g, *r, ink, DT_CENTER);
                     }
                 }
             }

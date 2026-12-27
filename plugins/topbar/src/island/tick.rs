@@ -106,6 +106,8 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
         let at = std::time::Instant::now();
         let dt = s.last_frame.replace(at).map_or(0.016, |last| (at - last).as_secs_f32().clamp(0.001, 0.05)) * speed();
         let animate = winrust_common::motion::enabled();
+        // the timer's button is as wide as what it shows: its text, or just the clock face
+        face::timer_step(timer || face::asks(s.hot, Btn::Timer), dt, animate);
         let ta = match size {
             _ if stays_away(screen, s.hud.as_ref().is_some_and(|h| h.key)) => 0.0,
             Size::Hidden => 0.0,
@@ -136,7 +138,7 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
         // at rest the clock and the countdown are drawn once a second; the line never changes (drawn again now and
         // then all the same: the colours or the screen's scale may have)
         let every = if matches!(size, Size::Nub | Size::Hidden) { 10_000 } else { 1000 };
-        let draw = animating || s.dirty || s.hover || size == Size::Card || t.saturating_sub(s.last_draw) >= every;
+        let draw = animating || face::timer_moves() || s.dirty || s.hover || size == Size::Card || t.saturating_sub(s.last_draw) >= every;
         if draw {
             s.last_draw = t;
             s.dirty = false;

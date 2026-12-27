@@ -18,6 +18,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeySt
 
 mod card;
 mod draw;
+mod face;
 mod feed;
 mod gfx;
 mod layout;
@@ -311,9 +312,9 @@ mod tests {
     #[test]
     fn buttons_sit_inside_the_open_island_and_apart() {
         for (size, has_media) in [(EXPANDED, true), (EXPANDED_IDLE, false)] {
-            for (timer, date_w) in [(false, 0), (true, 0), (false, sc(140)), (true, sc(400))] {
+            for (timer, date_w) in [(26, 0), (54, 0), (26, sc(140)), (54, sc(400))] {
                 let (w, h) = (sc(size.0 as i32), sc(size.1 as i32));
-                let b = buttons(w, h, has_media, timer, date_w);
+                let b = buttons(w, h, has_media, sc(timer), date_w);
                 // the date is a button only without a player, and only once it has been drawn
                 assert_eq!(b.len(), if has_media { 9 } else if date_w > 0 { 5 } else { 4 });
                 assert!(b.iter().all(|(r, _)| r.left >= 0 && r.right <= w && r.top >= 0 && r.bottom <= h && r.left < r.right));
