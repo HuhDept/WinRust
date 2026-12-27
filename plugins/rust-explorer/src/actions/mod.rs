@@ -242,7 +242,11 @@ fn shell_open(h: HWND, p: PathBuf) {
     let path = p;
     let (on_desk, request) = (desk(), wm::NETWORK_NAV.current());
     std::thread::spawn(move || unsafe {
-        let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
+        struct ComGuard(bool);
+        impl Drop for ComGuard {
+            fn drop(&mut self) { if self.0 { unsafe { windows::Win32::System::Com::CoUninitialize(); } } }
+        }
+        let _com = ComGuard(windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED).is_ok());
         let lnk = open::is_lnk(&path);
         let run_as = lnk && open::link_runas(&path);
         // a normal shortcut to a folder is that folder: Windows would open it in its own Explorer (#2455)
@@ -253,12 +257,19 @@ fn shell_open(h: HWND, p: PathBuf) {
                 let _ = wm::NET.post(hw as isize, (request, dir, Ok(())));
                 return;
             }
-            open::OpenPlan::RunAs => open::shell_execute_path(hw as HWND, &path, None, true),
-            open::OpenPlan::Open => open::shell_execute_path(hw as HWND, &path, None, false),
+            open::OpenPlan::RunAs => {
+                let before = sh::top_windows();
+                open::shell_execute_path(hw as HWND, &path, None, true);
+                sh::keep_on_screen(before);
+            }
+            open::OpenPlan::Open => {
+                let before = sh::top_windows();
+                open::shell_execute_path(hw as HWND, &path, None, false);
+                // an unassociated file makes Windows show its "How do you want to open this file?" chooser, which lands partly off
+                // screen without Explorer as the shell (#191): pull it back in, as the context menu's own dialogs already are
+                sh::keep_on_screen(before);
+            }
         }
-        // an unassociated file makes Windows show its "How do you want to open this file?" chooser, which lands partly off
-        // screen without Explorer as the shell (#191): pull it back in, as the context menu's own dialogs already are
-        sh::keep_on_screen(sh::top_windows());
     });
 }
 
