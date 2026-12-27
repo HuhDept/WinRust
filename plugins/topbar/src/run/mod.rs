@@ -9,6 +9,7 @@ mod hook;
 mod hook_match;
 mod hook_shortcuts;
 mod synth;
+pub(crate) use synth::fg_blocks_synth as uipi_blocked;
 #[cfg(test)]
 mod run_tests;
 

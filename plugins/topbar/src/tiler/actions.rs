@@ -141,7 +141,7 @@ pub(crate) unsafe fn follow(w: HWND) -> bool {
             new && o != w // the dragged one is the user's until it is let go
         }).collect::<Vec<_>>()
     });
-    moves.into_iter().for_each(|(o, to)| put_now(o, to));
+    put_batch(&moves);
     true
 }
 

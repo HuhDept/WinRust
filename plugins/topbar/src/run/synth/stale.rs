@@ -265,9 +265,9 @@ fn own_uipi() -> Option<(u32, bool)> {
     })
 }
 
-/// True when the foreground process rejects our `TOKEN_QUERY` or sits above our UIPI boundary (higher integrity
-/// level or UIAccess at the same integrity level), meaning `SendInput` from this process will be blocked.
-pub(in crate::run) unsafe fn fg_blocks_synth(pid: u32) -> bool {
+/// True when the target process rejects our `TOKEN_QUERY` or sits above our UIPI boundary (higher integrity
+/// level or UIAccess at the same integrity level), meaning cross-process input or window placement will be blocked.
+pub(crate) unsafe fn fg_blocks_synth(pid: u32) -> bool {
     use windows_sys::Win32::{
         Foundation::{ERROR_ACCESS_DENIED, GetLastError},
         Security::TOKEN_QUERY,

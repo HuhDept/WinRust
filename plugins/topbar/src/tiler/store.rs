@@ -49,6 +49,20 @@ pub(crate) fn parse(text: &str) -> Saved {
     }
 }
 
+/// Resolves `%APPDATA%\topbar-tiler.txt`; `None` when `%APPDATA%` is unset or empty (e.g. SYSTEM/different account).
+pub(crate) fn restore_path(appdata: Option<&std::ffi::OsStr>) -> Option<std::path::PathBuf> {
+    appdata.filter(|v| !v.is_empty()).map(|dir| std::path::PathBuf::from(dir).join("topbar-tiler.txt"))
+}
+
+/// Clears saved window placements while preserving user settings; returns `true` iff any entry was removed.
+pub(crate) fn clear_wins(s: &mut Saved) -> bool {
+    if s.wins.is_empty() {
+        return false;
+    }
+    s.wins.clear();
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -65,5 +79,24 @@ mod tests {
         let s = parse("1 nonsense 999 x\n1 2 3\nbad line\n5 6 1 0 0 10 10");
         assert_eq!((s.on, s.mode, s.gap, s.ratio), (true, Mode::Dwindle, 64, 50));
         assert_eq!(s.wins, [(5, 6, 1, [0, 0, 10, 10])]);
+    }
+
+    #[test]
+    fn clear_wins_preserves_settings_and_is_idempotent() {
+        let mut s = Saved { on: true, mode: Mode::Master, gap: 14, ratio: 60, ring: false, wins: vec![(0x10, 99, 1, [0, 0, 800, 600])] };
+        assert!(clear_wins(&mut s));
+        assert!(s.wins.is_empty());
+        assert_eq!((s.on, s.mode, s.gap, s.ratio, s.ring), (true, Mode::Master, 14, 60, false));
+        assert_eq!(parse(&format(&s)), s);
+        // Second pass must report false so caller does not rewrite the file unnecessarily.
+        assert!(!clear_wins(&mut s));
+    }
+
+    #[test]
+    fn restore_path_is_none_when_appdata_missing_or_empty() {
+        use std::ffi::OsStr;
+        assert_eq!(restore_path(None), None);
+        assert_eq!(restore_path(Some(OsStr::new(""))), None);
+        assert_eq!(restore_path(Some(OsStr::new(r"C:\Users\u\AppData\Roaming"))), Some(std::path::PathBuf::from(r"C:\Users\u\AppData\Roaming\topbar-tiler.txt")));
     }
 }
