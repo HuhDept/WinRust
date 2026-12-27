@@ -50,7 +50,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         match menu::track(h, menu) as usize {
             0 => {}
             1 => { ui::nav_refresh(); reload_kept(h); }
-            id if id >= ownstyle::FIRST => ownstyle::pick(h, id),
+            id if (ownstyle::FIRST..=ownstyle::LAST).contains(&id) => ownstyle::pick(h, id),
             id if (start_dir::FIRST..=start_dir::LAST).contains(&id) => start_dir::pick(h, id, &dir),
             id => viewmode::pick(h, id),
         }
