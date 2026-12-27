@@ -101,6 +101,22 @@ pub(super) unsafe fn folder_bg_context_menu(hwnd: HWND, dir: &Path) -> Result<(I
     }
 }
 
+/// Binds the Windows desktop background `IContextMenu`
+/// (`HKCR\DesktopBackground\Shell` and `ShellEx\ContextMenuHandlers`).
+pub(super) unsafe fn desktop_bg_context_menu(hwnd: HWND) -> Result<IContextMenu> {
+    unsafe { SHGetDesktopFolder()?.CreateViewObject(hwnd) }
+}
+
+/// Shows Windows' native desktop background Shell context menu with `extra` appended at the bottom.
+pub fn show_desktop_bg(
+    h: *mut c_void,
+    dir: &Path,
+    extra: &[(u32, &str)],
+    at: Option<windows_sys::Win32::Foundation::POINT>,
+) -> Result<MenuChoice> {
+    show_target(h, MenuTarget::DesktopBg(dir.to_path_buf()), extra, at, true)
+}
+
 /// Shows Windows' native folder background Shell context menu for `dir` with `extra` appended at the bottom.
 pub fn show_folder_bg(
     h: *mut c_void,
@@ -115,11 +131,45 @@ pub fn show_folder_bg(
 mod tests {
     use super::*;
     use std::fs;
-    use windows::Win32::UI::WindowsAndMessaging::{
-        CreatePopupMenu, DestroyMenu, GetMenuItemCount, GetMenuItemID, GetMenuItemInfoW,
-        MENUITEMINFOW, MIIM_SUBMENU, WM_INITMENUPOPUP,
+    use windows::Win32::{
+        System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
+        UI::WindowsAndMessaging::{
+            CreatePopupMenu, DestroyMenu, GetMenuItemCount, GetMenuItemID, GetMenuItemInfoW,
+            MENUITEMINFOW, MIIM_SUBMENU, WM_INITMENUPOPUP,
+        },
     };
     use super::super::menu_util::insert_extra_items;
+
+    #[test]
+    fn desktop_bg_context_menu_populates_with_explore_flag_and_extra_at_bottom() {
+        struct ComGuard(bool);
+        impl Drop for ComGuard { fn drop(&mut self) { if self.0 { unsafe { CoUninitialize(); } } } }
+
+        let (count, after_extra, penult_id, last_id) = unsafe {
+            let _com = ComGuard(CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok());
+            let cm: IContextMenu = desktop_bg_context_menu(HWND::default()).unwrap();
+            let menu = CreatePopupMenu().unwrap();
+            let loaded = cm.QueryContextMenu(menu, 0, 1, 0x7FFF, CMF_NORMAL | CMF_EXPLORE);
+            let count = GetMenuItemCount(Some(menu));
+            let extra = [
+                (crate::MENU_NEW_FENCE, "New fence".to_string()),
+                (crate::MENU_BG_FULL, "Show full menu".to_string()),
+            ];
+            insert_extra_items(menu, &extra, true);
+            let after_extra = GetMenuItemCount(Some(menu));
+            let penult_id = GetMenuItemID(menu, after_extra - 2);
+            let last_id = GetMenuItemID(menu, after_extra - 1);
+            DestroyMenu(menu).unwrap();
+            drop(cm);
+            loaded.ok().unwrap();
+            (count, after_extra, penult_id, last_id)
+        };
+
+        assert!(count > 0, "expected Windows desktop background menu items, got {count}");
+        assert_eq!(after_extra, count + 3, "expected separator + two extra items appended at bottom");
+        assert_eq!(penult_id, crate::MENU_NEW_FENCE);
+        assert_eq!(last_id, crate::MENU_BG_FULL);
+    }
 
     #[test]
     fn folder_bg_context_menu_binds_and_populates_real_temp_directory() {

@@ -1,13 +1,14 @@
 use super::ole_pump::pump_ole_messages;
 use std::{ffi::c_void, path::{Path, PathBuf}};
 use windows::{core::*, Win32::{Foundation::*, System::Ole::*, UI::{Shell::*, WindowsAndMessaging::*}}};
-use super::{is_portable, bg_menu::{BgSiteGuard, folder_bg_context_menu}, clip::selection_ui, menu_util::{CMIC_MASK_ASYNCOK, CMIC_MASK_NOASYNC, QUERY_TIMEOUT_MS, MenuMessages, SHELL_MENU_BUSY, MENU_HOST_REG, MenuMessagesGuard, prepare_shell_menu, MenuChoice, command_verb, shell_verb_is_read_only, invoke_shell_verb, menu_host_proc, query_shell_menu}};
+use super::{is_portable, bg_menu::{BgSiteGuard, desktop_bg_context_menu, folder_bg_context_menu}, clip::selection_ui, menu_util::{CMIC_MASK_ASYNCOK, CMIC_MASK_NOASYNC, QUERY_TIMEOUT_MS, MenuMessages, SHELL_MENU_BUSY, MENU_HOST_REG, MenuMessagesGuard, prepare_shell_menu, MenuChoice, command_verb, shell_verb_is_read_only, invoke_shell_verb, menu_host_proc, query_shell_menu}};
 #[cfg(test)]
 use super::{clip::ui, menu_util::{is_plain_command, query_populated}};
 
 pub(super) enum MenuTarget {
     Selection(Vec<PathBuf>),
     FolderBg(PathBuf),
+    DesktopBg(PathBuf),
 }
 
 impl MenuTarget {
@@ -18,15 +19,16 @@ impl MenuTarget {
         match self {
             Self::Selection(paths) => selection_ui(hwnd, paths, desktop).map(|cm| (cm, BgSiteGuard::none())),
             Self::FolderBg(dir) => unsafe { folder_bg_context_menu(hwnd, dir) },
+            Self::DesktopBg(_) => unsafe { desktop_bg_context_menu(hwnd) },
         }
     }
     fn query_flags(&self, shift: bool) -> u32 {
-        let base = match self { Self::Selection(_) => CMF_NORMAL, Self::FolderBg(_) => CMF_NORMAL | CMF_EXPLORE };
+        let base = match self { Self::Selection(_) => CMF_NORMAL, Self::FolderBg(_) | Self::DesktopBg(_) => CMF_NORMAL | CMF_EXPLORE };
         if shift { base | CMF_EXTENDEDVERBS } else { base }
     }
-    fn extra_at_bottom(&self) -> bool { matches!(self, Self::FolderBg(_)) }
+    fn extra_at_bottom(&self) -> bool { matches!(self, Self::FolderBg(_) | Self::DesktopBg(_)) }
     fn intercept_properties(&self) -> bool {
-        match self { Self::Selection(paths) => !paths.is_empty(), Self::FolderBg(_) => true }
+        match self { Self::Selection(paths) => !paths.is_empty(), Self::FolderBg(_) | Self::DesktopBg(_) => true }
     }
     fn intercept_open_with(&self) -> bool {
         matches!(self, Self::Selection(paths) if paths.len() == 1 && paths[0].is_file())
@@ -52,7 +54,7 @@ impl MenuTarget {
     fn invoke_dir(&self) -> Option<&Path> {
         match self {
             Self::Selection(paths) => paths.first().filter(|p| p.is_absolute() && !is_portable(p)).and_then(|p| p.parent()),
-            Self::FolderBg(dir) => Some(dir.as_path()),
+            Self::FolderBg(dir) | Self::DesktopBg(dir) => Some(dir.as_path()),
         }
     }
 }
@@ -178,6 +180,7 @@ pub(super) fn show_target(h: *mut c_void, target: MenuTarget, extra: &[(u32, &st
         let target_fallback = match &target {
             MenuTarget::Selection(p) => MenuTarget::Selection(p.clone()),
             MenuTarget::FolderBg(d) => MenuTarget::FolderBg(d.clone()),
+            MenuTarget::DesktopBg(d) => MenuTarget::DesktopBg(d.clone()),
         };
 
         let spawned = std::thread::Builder::new().name("rx-shell-menu".into()).spawn(move || {
@@ -373,6 +376,7 @@ mod menu_hang_tests {
         assert!(MenuTarget::Selection(vec![dir.clone()]).intercept_verb(Some("openas"), true, false).is_none());
         assert!(MenuTarget::Selection(vec![]).intercept_verb(Some("openas"), true, false).is_none());
         assert!(MenuTarget::FolderBg(dir.clone()).intercept_verb(Some("openas"), true, false).is_none());
+        assert!(MenuTarget::DesktopBg(dir.clone()).intercept_verb(Some("openas"), true, false).is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -412,6 +416,22 @@ mod menu_hang_tests {
         });
         let _ = std::fs::remove_dir_all(&d);
         assert_eq!(seen.unwrap().trim().to_lowercase(), d.to_string_lossy().to_lowercase());
+    }
+
+    #[test]
+    fn desktop_bg_target_uses_explore_flags_bottom_extra_and_safe_verb_interception() {
+        let dir = PathBuf::from(r"C:\Users\Public\Desktop");
+        let target = MenuTarget::DesktopBg(dir.clone());
+        assert_eq!(target.query_flags(false), CMF_NORMAL | CMF_EXPLORE);
+        assert_eq!(target.query_flags(true), CMF_NORMAL | CMF_EXPLORE | CMF_EXTENDEDVERBS);
+        assert!(target.extra_at_bottom());
+        assert!(target.intercept_properties());
+        assert_eq!(target.invoke_dir(), Some(dir.as_path()));
+        assert!(matches!(target.intercept_verb(Some("properties"), true, false), Some(MenuChoice::Custom(id)) if id == crate::MENU_PROPERTIES));
+        assert!(matches!(target.intercept_verb(Some("paste"), true, false), Some(MenuChoice::Paste)));
+        assert!(target.intercept_verb(Some("display"), true, false).is_none());
+        assert!(target.intercept_verb(Some("personalize"), true, false).is_none());
+        assert!(target.intercept_verb(Some("openas"), true, false).is_none());
     }
 
     /// The handler of "Send to" finds the chosen row by its position (#4086).

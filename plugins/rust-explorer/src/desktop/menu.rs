@@ -15,24 +15,30 @@ fn is_real_folder_bg(dir: &Path, searching: bool) -> bool {
         && !sh::is_portable(&dir.to_path_buf()) && dir.is_absolute() && dir.is_dir()
 }
 
+fn should_reload_after_shell(desktop: bool, mutates: bool) -> bool { !desktop || mutates }
+fn new_fence_label() -> &'static str { t!("Новый фенс", "New fence", ja: "フェンスを新規作成", pt: "Nova cerca", zh: "新建收纳格", es: "Nueva valla", de: "Neuer Fence", fr: "Nouvelle fence", tr: "Yeni çit", tw: "新建收納格", ko: "새 펜스", uk: "Новий фенс", pl: "Nowa zagroda") }
+
 /// Opens Windows' native background Shell context menu (desktop or real directory) and handles WinRust actions.
 /// Returns `true` if the Shell menu ran, or `false` if busy/refused so the caller falls back to WinRust's menu.
 #[allow(unsafe_op_in_unsafe_fn)]
 unsafe fn try_shell_bg(h: HWND, dir: &Path, desktop: bool, at: Option<POINT>) -> bool {
     if sh::is_busy() { return false; }
     let custom_terms = if console_dir(dir) { terminals::load_entries() } else { Vec::new() };
-    let mut extra = vec![(MENU_BG_FULL, full_menu_label())];
+    let mut extra = Vec::new();
+    if desktop { extra.push((MENU_NEW_FENCE, new_fence_label())); }
+    extra.push((MENU_BG_FULL, full_menu_label()));
     if console_dir(dir) {
         for e in &custom_terms { extra.push((e.id, e.terminal.label.as_str())); }
         extra.push((terminals::MENU_CUSTOM_TERM_EDIT, terminals::edit_label()));
     }
-    let picked = if desktop { sh::show(h, &[], &extra, at, false) } else { sh::show_folder_bg(h, dir, &extra, at) };
+    let picked = if desktop { sh::show_desktop_bg(h, dir, &extra, at) } else { sh::show_folder_bg(h, dir, &extra, at) };
     match picked {
         Ok(sh::MenuChoice::Custom(id)) if id == MENU_BG_FULL => flip_marker(&full_menu_marker()),
+        Ok(sh::MenuChoice::Custom(id)) if id == MENU_NEW_FENCE && desktop => fences::create(h, Some(at)),
         Ok(sh::MenuChoice::Custom(id)) if terminals::handle_id(h, id, &custom_terms, dir) => {}
         Ok(sh::MenuChoice::Custom(id)) if id == MENU_PROPERTIES => properties(&dir.to_path_buf()),
         Ok(sh::MenuChoice::Paste) => { paste(h, &dir.to_path_buf()); reload(h); }
-        Ok(sh::MenuChoice::Shell { mutates }) if !desktop => {
+        Ok(sh::MenuChoice::Shell { mutates }) if should_reload_after_shell(desktop, mutates) => {
             if mutates { record_unsupported(); }
             reload(h);
         }
@@ -197,10 +203,12 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         if disk.is_some() { menu::item(m, 6, "\u{EDA2}", t!("Занятое место (WinRust Disk)", "Disk usage (WinRust Disk)", ar: "استخدام القرص (WinRust Disk)", ja: "ディスク使用量 (WinRust Disk)", pt: "Uso do disco (WinRust Disk)", zh: "磁盘占用（WinRust Disk）", es: "Uso del disco (WinRust Disk)", de: "Speicherbelegung (WinRust Disk)", fr: "Utilisation du disque (WinRust Disk)", tr: "Disk kullanımı (WinRust Disk)", tw: "磁碟使用量（WinRust Disk）", uk: "Зайняте місце (WinRust Disk)", pl: "Użycie dysku (WinRust Disk)"), false); }
         menu::item(m, 5, "\u{E946}", t!("Свойства", "Properties", ar: "خصائص", ja: "プロパティ", pt: "Propriedades", zh: "属性", es: "Propiedades", de: "Eigenschaften", fr: "Propriétés", tr: "Özellikler", tw: "內容", uk: "Властивості", pl: "Właściwości"), false);
         menu::sep(m);
-        menu::item(m, 56, "\u{E710}", t!("Создать группу", "New fence", ja: "フェンスを新規作成", pt: "Nova cerca", zh: "新建收纳格", es: "Nueva valla", de: "Neuer Fence", fr: "Nouvelle fence", tr: "Yeni çit", tw: "新建收納格", ko: "새 펜스", uk: "Новий фенс", pl: "Nowa zagroda"), false);
+        menu::item(m, 56, "\u{E710}", new_fence_label(), false);
         menu::sep(m);
         menu::item(m, 35, "\u{E7F4}", t!("Параметры экрана", "Display settings", ar: "إعدادات العرض", ja: "ディスプレイ設定", pt: "Configurações de exibição", zh: "显示设置", es: "Configuración de pantalla", de: "Anzeigeeinstellungen", fr: "Paramètres d’affichage", tr: "Ekran ayarları", tw: "顯示設定", uk: "Параметри екрана", pl: "Ustawienia ekranu"), false);
         menu::item(m, 36, "\u{E771}", t!("Персонализация", "Personalize", ar: "إضفاء طابع شخصي", ja: "個人用設定", pt: "Personalizar", zh: "个性化", es: "Personalizar", de: "Anpassen", fr: "Personnaliser", tr: "Kişiselleştir", tw: "個人化", uk: "Персоналізація", pl: "Personalizuj"), false);
+        menu::sep(m);
+        menu::item(m, MENU_MORE as usize, "\u{E712}", more_label(), false);
     }
     let id = menu::track_at(h, m, at);
     if apps.run(h, id) || choices.run_at(h, id, at) { return; }
@@ -294,10 +302,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         28 => return undo_last(h),
         29 => return redo_last(h),
         5 => properties(&dir),
-        id if id == MENU_MORE as i32 && !desk() && real_dir => {
-            try_shell_bg(h, &dir, false, menu_at);
-            return;
-        }
+        id if id == MENU_MORE as i32 && (desk() || real_dir) => { try_shell_bg(h, &dir, desk(), menu_at); return; }
         _ => {}
     }
     if id != 0 { reload_kept(h); }
@@ -372,5 +377,19 @@ mod tests {
         }
         assert!((viewmode::FIRST..=date_format::LAST).contains(&viewmode::ICONS_ONLY));
         assert!((viewmode::FIRST..=date_format::LAST).contains(&viewmode::SHORTCUT_ARROWS));
+        assert!(!(ownstyle::FIRST..=ownstyle::LAST).contains(&viewmode::SHORTCUT_ARROWS));
+        for id in [MENU_MORE, MENU_BG_FULL, MENU_NEW_FENCE] {
+            assert!(id > 0x7FFF, "shell extra/more menu id {id:#x} must be outside QueryContextMenu 1..=0x7FFF");
+            assert!(!(viewmode::FIRST..=date_format::LAST).contains(&(id as usize)));
+            assert!(!(ownstyle::FIRST..=ownstyle::LAST).contains(&(id as usize)));
+        }
+    }
+
+    #[test]
+    fn desktop_shell_command_reloads_when_mutating() {
+        assert!(should_reload_after_shell(true, true));
+        assert!(!should_reload_after_shell(true, false));
+        assert!(should_reload_after_shell(false, true));
+        assert!(should_reload_after_shell(false, false));
     }
 }
