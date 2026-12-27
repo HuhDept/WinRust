@@ -229,6 +229,8 @@ fn main() {
         mouse: (0, 0),
         scroll: 0.0,
         drag: None,
+        hscroll: 0.0,
+        hdrag: None,
         perf_sel: draw::PerfKind::Cpu,
         toast: None,
         tip: None,

@@ -114,7 +114,13 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
                 Some(0)
             }
             WM_MOUSEWHEEL => {
-                a.on_wheel(((w >> 16) & 0xFFFF) as i16);
+                let delta = ((w >> 16) & 0xFFFF) as i16;
+                // Shift turns the wheel sideways, as in Explorer: down goes right
+                if w & MK_SHIFT != 0 { a.on_hwheel(delta.saturating_neg()) } else { a.on_wheel(delta) }
+                Some(0)
+            }
+            WM_MOUSEHWHEEL => {
+                a.on_hwheel(((w >> 16) & 0xFFFF) as i16);
                 Some(0)
             }
             winrust_common::touch::WM_GESTURENOTIFY => unsafe {
