@@ -209,8 +209,15 @@ pub(crate) fn step_primary_autohide(fs: bool, hides: bool, keep: KeepOpen, now: 
     hide
 }
 
-/// Resets the primary bar's auto-hide countdown to `now` when an extension opens or closes.
+/// `w` is the macOS top bar or a panel that hangs from it.
+pub(super) unsafe fn of_top_bar(w: HWND) -> bool {
+    menubar::on() && (menubar::window() == Some(w) || (fly::current_hwnd() == Some(w) && !fly::open_on(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST))) || (w == TRAYFLY.get() && !popups::tray_flyout_on_primary()))
+}
+
+/// Resets the primary bar's auto-hide countdown to `now` when an extension opens or closes. A bar that is away stays away:
+/// a panel of the macOS top bar that closes would call the dock up for a moment.
 pub(crate) unsafe fn keep_bar_awake() {
+    if DESK_HIDE.load(Relaxed) { return; }
     let mut st = AUTOHIDE.get();
     st.keep_awake(now_ms());
     AUTOHIDE.set(st);
@@ -219,6 +226,18 @@ pub(crate) unsafe fn keep_bar_awake() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_panel_that_closes_does_not_call_a_hidden_bar_up() {
+        let was = DESK_HIDE.swap(true, Relaxed);
+        AUTOHIDE.set(AutoHideState::new());
+        unsafe { keep_bar_awake() };
+        assert!(step_primary_autohide(false, true, KeepOpen::default(), unsafe { now_ms() } + 10_000, 500), "it stays away");
+        DESK_HIDE.store(false, Relaxed);
+        unsafe { keep_bar_awake() };
+        assert!(!step_primary_autohide(false, true, KeepOpen::default(), unsafe { now_ms() }, 500), "one that is up gets its full delay");
+        DESK_HIDE.store(was, Relaxed);
+    }
 
     #[test]
     fn hidden_tray_overflow_keeps_bar_visible_even_with_zero_or_immediate_delay() {

@@ -74,7 +74,8 @@ pub(crate) unsafe fn front_covers(bar_wnd: HWND, bar: [i32; 4]) -> bool {
             rect: [r.left, r.top, r.right, r.bottom],
         }
     };
-    let focused = (!fg.is_null()).then(|| read(fg));
+    // the top bar's panel has the focus: the app behind it decides, as before the panel came
+    let focused = (!fg.is_null() && !super::autohide::of_top_bar(fg)).then(|| read(fg));
     let here = focused.as_ref().is_some_and(|w| w.monitor == monitor as isize);
     // a hidden window has the focus while a tray icon's menu is open: the bar it came from stays
     if fg == bar_wnd || (!fg.is_null() && IsWindowVisible(fg) == 0) || (here && IsIconic(fg) != 0) {

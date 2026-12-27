@@ -20,6 +20,13 @@ fn what_is_hidden_of_a_window() {
 }
 
 #[test]
+fn windows_lets_a_window_only_so_far_up() {
+    let up = |px| place::reach(px, 28, 43, 5);
+    assert_eq!([0, 23, 28, 43, 60].map(up), [0, 23, 28, 43, 60]);
+    assert_eq!((up(41), up(32)), (43, 28)); // two px more, or a strip of the row stays
+}
+
+#[test]
 fn a_row_with_something_to_use_in_it_is_no_title() {
     assert_eq!(place::row_height(10, 64, |_, y| y < 32), 32);
     assert_eq!(place::row_height(10, 64, |x, y| y < 32 && x > 35), 0); // buttons or tabs at the left
@@ -64,7 +71,7 @@ unsafe extern "system" fn plain_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     thread_local! { static SEEN: Cell<usize> = const { Cell::new(0) }; }
     match msg {
         WM_COMMAND => { SEEN.set(SEEN.get() * 1000 + wp); 0 }
-        WM_APP => SEEN.get() as LRESULT,
+        WM_APP => SEEN.replace(0) as LRESULT,
         _ => DefWindowProcW(h, msg, wp, lp),
     }
 }
@@ -90,12 +97,14 @@ fn title_row_goes_under_the_bar_and_comes_back() {
         let (menu, file) = (CreateMenu(), CreatePopupMenu());
         AppendMenuW(file, MF_STRING, 77, wide("&Open\tCtrl+O").as_ptr());
         AppendMenuW(menu, MF_POPUP, file as usize, wide("&File").as_ptr());
+        for menu in [menu, null_mut()] {
+        let names: &[&str] = if menu.is_null() { &[] } else { &["File"] };
         let w = CreateWindowExW(WS_EX_NOACTIVATE, class.as_ptr(), wide("test").as_ptr(), WS_OVERLAPPEDWINDOW, 300, 200, 600, 400, null_mut(), menu, null_mut(), null());
         ShowWindow(w, SW_SHOWMAXIMIZED);
         pump();
         let (mut before, mut after, mut c): (RECT, RECT, POINT) = (zeroed(), zeroed(), zeroed());
         GetWindowRect(w, &mut before);
-        assert_eq!(menus::names(w).iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), ["File"]);
+        assert_eq!(menus::names(w).iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), names);
         place::fit(w);
         pump();
         GetWindowRect(w, &mut after);
@@ -106,6 +115,7 @@ fn title_row_goes_under_the_bar_and_comes_back() {
         ShowWindow(w, SW_MINIMIZE);
         ShowWindow(w, SW_RESTORE);
         pump();
+        std::thread::sleep(std::time::Duration::from_millis(200));
         place::fit(w);
         pump();
         ClientToScreen(w, { c = zeroed(); &mut c });
@@ -117,7 +127,11 @@ fn title_row_goes_under_the_bar_and_comes_back() {
         pump();
         GetWindowRect(w, &mut after);
         assert_eq!((after.top, after.bottom, lifted(w)), (before.top, before.bottom, false));
+        let mut area: RECT = zeroed();
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut area as *mut _ as *mut _, 0);
+        assert!(!moving() && area.top == barmon::top() + height()); // the work area is as it was
         DestroyWindow(w);
+        }
     }
 }
 

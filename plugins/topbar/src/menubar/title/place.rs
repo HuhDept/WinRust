@@ -1,6 +1,7 @@
 //! Where a maximized window stands: moved up so far that its title row (and its menu row) lies under the top bar. Its lower
-//! edge stays. Windows refuses a maximized window larger than the work area while it asks the app about the change
-//! (WM_WINDOWPOSCHANGING), so the app is told after it. A normal maximize, or this bar going, puts the window right again.
+//! edge stays. Windows snaps a maximized window of nearly the size it maximizes to back into the work area (`Reach` has what it
+//! lets through), so for the moment of the move the work area is as large as the window. A normal maximize, or this bar
+//! going, puts the window right again.
 
 use super::*;
 
@@ -73,6 +74,43 @@ pub(super) fn hidden(above: i32, menu: i32, said: Option<bool>, title: i32, own:
     }
 }
 
+/// How far Windows lets a window be moved up when `px` are to be hidden. `bar`: the top bar's height, so far the work area can
+/// grow; `free`: from there on the title is off the screen and Windows does not interfere. Between the two there is nothing:
+/// a few px more are hidden, or the rest of the row stays in sight.
+pub(super) fn reach(px: i32, bar: i32, free: i32, more: i32) -> i32 {
+    if px <= bar || px >= free { px } else if free - px <= more { free } else { bar }
+}
+
+static MOVING: AtomicBool = AtomicBool::new(false);
+
+/// The work area is another one for a moment: nothing is wrong with it.
+pub(crate) fn moving() -> bool {
+    MOVING.load(Relaxed)
+}
+
+/// Moves `w` while the work area reaches up to `top + frame`. On a thread of its own: it waits for the app.
+unsafe fn shift_in_larger_area(w: HWND, r: RECT, top: i32, frame: i32) {
+    let w = w as isize;
+    crate::shared::spawn(move || {
+        static ONE: Mutex<()> = Mutex::new(());
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let w = w as HWND;
+        let (mut out, mut mi): (usize, MONITORINFO) = (0, zeroed());
+        mi.cbSize = size_of::<MONITORINFO>() as u32;
+        if SendMessageTimeoutW(w, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 150, &mut out) == 0 || GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &mut mi) == 0 {
+            return; // it is busy: the next round tries again
+        }
+        let mut area = RECT { top: top + frame, ..mi.rcWork };
+        MOVING.store(true, Relaxed);
+        SystemParametersInfoW(SPI_SETWORKAREA, 0, &mut area as *mut _ as *mut _, 0); // told to nobody
+        if IsZoomed(w) != 0 {
+            SetWindowPos(w, null_mut(), r.left, top, r.right - r.left, r.bottom - top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
+        }
+        SystemParametersInfoW(SPI_SETWORKAREA, 0, &mut mi.rcWork as *mut _ as *mut _, 0);
+        MOVING.store(false, Relaxed);
+    });
+}
+
 /// `w` was moved up, and holds.
 pub(crate) fn lifted(w: HWND) -> bool {
     LIFTS.with_borrow(|v| v.iter().any(|l| l.win == w as isize && l.tries < 6))
@@ -100,7 +138,8 @@ unsafe fn measure(w: HWND) -> Option<(RECT, i32, i32)> {
     let say = said(&exe);
     let own = || if say == Some(true) || PLAIN.contains(&exe.as_str()) { own_row(w, r, frame) } else { 0 };
     let px = hidden(c.y - r.top - frame, auto::row(w), say, sc(18), own);
-    Some((r, frame, px.clamp(0, sc(TALLEST))))
+    let free = height() - frame + GetSystemMetrics(SM_CYCAPTION);
+    Some((r, frame, reach(px.clamp(0, sc(TALLEST)), height(), free, sc(5))))
 }
 
 /// Moves the maximized window `w` to where its title row is hidden, or back when it is not to be.
@@ -120,11 +159,11 @@ pub(super) unsafe fn fit(w: HWND) {
             v.len() - 1
         });
         let l = &mut v[i];
-        if l.tries >= 6 || now.saturating_sub(l.at) < 60 {
+        if l.tries >= 6 || now.saturating_sub(l.at) < 250 {
             return; // it goes back every time: it is left alone; or its last move is still on its way
         }
         (l.tries, l.at) = (l.tries + 1, now);
-        shift(w, r, top);
+        if px > 0 && px <= height() { shift_in_larger_area(w, r, top, frame) } else { shift(w, r, top) }
     });
 }
 

@@ -15,7 +15,7 @@ mod words;
 pub(super) use draw::{paint_buttons, paint_left};
 pub(crate) use draw::room;
 pub(super) use input::{drag, empty, press, release, right, slide};
-pub(crate) use place::lifted;
+pub(crate) use place::{lifted, moving};
 pub(super) use words::setting_words;
 
 const MIN: i32 = -801;

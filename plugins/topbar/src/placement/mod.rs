@@ -196,6 +196,7 @@ pub(super) unsafe fn fix_work_area_drift(hwnd: HWND) {
 
 /// Explorer and display changes can reset the work area after the bar has already claimed its edge.
 pub(super) unsafe fn work_area_drifted() -> bool {
+    if menubar::title::moving() { return false; }
     let Some(want) = cached_work(BAR_WORK.get()) else { return false };
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
