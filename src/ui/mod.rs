@@ -1,4 +1,5 @@
 mod actions;
+mod anim;
 mod art;
 mod boxes;
 mod desk;

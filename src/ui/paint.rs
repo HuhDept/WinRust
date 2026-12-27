@@ -36,7 +36,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let w = cw as f32 / s;
     let hover = HOVER.get();
     let hot = |id: usize| hover == Some(id);
-    desk::paint(&ui, hover);
+    desk::paint(hwnd, &ui, hover);
 
     // confirmation dialog over the dimmed window
     let dialog = DIALOG.with_borrow(|d| d.as_ref().map(|d| (d.title.clone(), d.text.clone(), d.ok.clone(), d.danger)));

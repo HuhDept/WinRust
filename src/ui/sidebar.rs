@@ -74,7 +74,7 @@ pub(crate) unsafe fn paint(ui: &Ui, s: &State, hover: Option<usize>) {
             ui.round(b, 6.0, rgb(40, 40, 44), rgb(40, 40, 44));
         }
         let fg = if is_cur || hot { TEXT } else { DIM };
-        ui.text(tab_label(tab), [b[0] + 6.0, b[1], b[2] - 6.0, b[3] - 2.0], 12.5, if is_cur { 600 } else { 500 }, fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        ui.text(tab_label(tab), [b[0] + 6.0, b[1], b[2] - 6.0, b[3] - 2.0], 12.5, 600, fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         let has_stale = s.upd && tab_plugins(tab).into_iter().any(|i| STALE[i].load(Relaxed));
         if has_stale {
             ui.shape([b[2] - 10.0, b[1] + 5.0, b[2] - 4.0, b[1] + 11.0], 3.0, argb(ACCENT, 255));
@@ -101,12 +101,13 @@ pub(crate) unsafe fn paint(ui: &Ui, s: &State, hover: Option<usize>) {
         };
         ui.round(b, 8.0, fill, line);
 
-        // Clean monochrome left icon (no loud colored square behind it)
+        // Clean monochrome left icon (smoothly transitions with switch progress)
+        let t = anim::progress(i);
         let icon_y = if p.name == "wintools" && s.page == 0 && !s.upd { b[1] + 28.0 } else { (b[1] + b[3]) / 2.0 };
-        let icon_fg = if l.on { TEXT } else { DIM };
+        let icon_fg = lerp(DIM, TEXT, t);
         ui.text_in(p.glyph, [b[0] + 14.0, icon_y - 14.0, b[0] + 42.0, icon_y + 14.0], 17.0, 400, icon_fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE, icons);
 
-        // Right controls: Fluent switch + optional gear
+        // Right controls: animated Fluent switch + optional gear
         let sw = card_switch_box(slot);
         let right_lim = if p.settings && s.page == 0 && !s.upd {
             let gb = card_gear_box(slot);
@@ -119,7 +120,7 @@ pub(crate) unsafe fn paint(ui: &Ui, s: &State, hover: Option<usize>) {
         } else {
             sw[0] - 10.0
         };
-        switch(ui, sw, l.on, l.faded || s.page != 0 || locked(i));
+        switch_anim(ui, sw, t, l.faded || s.page != 0 || locked(i));
 
         // Title + concise subtitle/status line
         let wt_pill = p.name == "wintools" && s.page == 0 && !s.upd;

@@ -146,6 +146,7 @@ pub(crate) unsafe fn click(hwnd: HWND, id: usize) {
             let i = i - ID_CHECK;
             if STALE[i].load(Relaxed) {
                 PICK[i].fetch_xor(true, Relaxed);
+                anim::kick(hwnd);
             }
             repaint();
         }
@@ -169,6 +170,7 @@ pub(crate) unsafe fn click(hwnd: HWND, id: usize) {
                     SELECTED[o].store(v, Relaxed);
                 }
                 DRAGGED.set(memory);
+                anim::kick(hwnd);
             }
             repaint();
         }
@@ -273,11 +275,12 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         },
         WM_LANG_DONE => lang_changed(hwnd, wp != 0),
         WM_DONE => finished(hwnd),
-        WM_TIMER if wp == 1 => {
-            InvalidateRect(hwnd, null(), 0); // the progress page's animation
+        WM_TIMER if wp == 1 || wp == anim::ANIM_TIMER => {
+            InvalidateRect(hwnd, null(), 0);
         }
         WM_CLOSE if BUSY.load(Relaxed) => {} // closing mid-install would leave the system half-changed
         WM_DESTROY => {
+            anim::cleanup();
             LANG_OPEN.with(|o| {
                 if let Some(h) = o.take() {
                     DestroyWindow(h);

@@ -106,13 +106,13 @@ pub(crate) fn card_wt_pill_box(slot: usize) -> [f32; 4] {
     [b[0] + 48.0, b[3] - 28.0, b[0] + 204.0, b[3] - 8.0]
 }
 
-/// Interactive desktop preview windows on the left pane. None = taskbar (`PREVIEW_BAR`) or sidebar-only component.
+/// Interactive desktop preview windows on the left pane (right of the desktop icons). None = taskbar or sidebar-only.
 pub(crate) fn place(name: &str) -> Option<[f32; 4]> {
     let (l, t, w, h) = match name {
-        "rust-explorer" => (48.0, 74.0, 258.0, 192.0),
-        "rtaskmgr-win32" => (320.0, 74.0, 212.0, 192.0),
-        "rust-explorer-app" => (48.0, 280.0, 216.0, 162.0),
-        "rust-search" => (278.0, 280.0, 254.0, 162.0),
+        "rust-explorer" => (96.0, 72.0, 230.0, 184.0),
+        "rtaskmgr-win32" => (338.0, 72.0, 198.0, 184.0),
+        "rust-explorer-app" => (96.0, 268.0, 204.0, 176.0),
+        "rust-search" => (312.0, 268.0, 224.0, 176.0),
         _ => return None,
     };
     Some([l, t, l + w, t + h])

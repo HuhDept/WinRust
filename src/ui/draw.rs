@@ -122,22 +122,50 @@ pub(crate) unsafe fn button(ui: &Ui, b: Box4, label: &str, kind: u8, hot: bool) 
     ui.text(label, b, 13.5, wt, fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 }
 
-/// Fluent-style on/off toggle switch.
+/// Fluent-style on/off toggle switch (static convenience wrapper).
 pub(crate) unsafe fn switch(ui: &Ui, b: Box4, on: bool, dim: bool) {
+    switch_anim(ui, b, if on { 1.0 } else { 0.0 }, dim);
+}
+
+/// Animated Fluent-style on/off toggle switch (`t`: 0.0 = off, 1.0 = on) with smooth slide and subtle mid-flight stretch.
+pub(crate) unsafe fn switch_anim(ui: &Ui, b: Box4, t: f32, dim: bool) {
+    let t = t.clamp(0.0, 1.0);
     let h = b[3] - b[1];
-    let (fill, line, thumb) = if on {
-        let c = if dim { lerp(ACCENT, PANEL, 0.5) } else { ACCENT };
-        (c, c, rgb(255, 255, 255))
-    } else {
-        let f = rgb(40, 40, 44);
-        let l = if dim { rgb(64, 64, 68) } else { rgb(118, 118, 124) };
-        (f, l, if dim { rgb(110, 110, 115) } else { rgb(186, 186, 192) })
-    };
+    let fill_off = rgb(40, 40, 44);
+    let fill_on = if dim { lerp(ACCENT, PANEL, 0.5) } else { ACCENT };
+    let line_off = if dim { rgb(64, 64, 68) } else { rgb(118, 118, 124) };
+    let thumb_off = if dim { rgb(110, 110, 115) } else { rgb(186, 186, 192) };
+    let fill = lerp(fill_off, fill_on, t);
+    let line = lerp(line_off, fill_on, t);
+    let thumb = lerp(thumb_off, rgb(255, 255, 255), t);
     ui.round(b, h / 2.0, fill, line);
     let pad = 3.0;
     let k = h - pad * 2.0;
-    let x = if on { b[2] - pad - k } else { b[0] + pad };
-    ui.round([x, b[1] + pad, x + k, b[3] - pad], k / 2.0, thumb, thumb);
+    let stretch = 4.0 * t * (1.0 - t) * 3.5;
+    let tw = k + stretch;
+    let travel = (b[2] - b[0]) - pad * 2.0 - tw;
+    let x = b[0] + pad + travel * t;
+    ui.round([x, b[1] + pad, x + tw, b[3] - pad], k / 2.0, thumb, thumb);
+}
+
+/// Crisp, centered animated checkmark badge (`t`: 0.0 = off/plus, 1.0 = on/coral circle with white tick).
+pub(crate) unsafe fn check_badge(ui: &Ui, b: Box4, t: f32) {
+    let t = t.clamp(0.0, 1.0);
+    let icons = winrust_common::style::icon_face();
+    let (cx, cy) = ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
+    let r = ((b[2] - b[0]).min(b[3] - b[1]) / 2.0) * (0.72 + 0.28 * t);
+    if t > 0.04 {
+        let a = (t * 255.0).round() as u8;
+        ui.shape([cx - r, cy - r, cx + r, cy + r], r, argb(ACCENT, a));
+    } else {
+        ui.round(b, (b[2] - b[0]) / 2.0, rgb(42, 48, 60), rgb(82, 92, 110));
+    }
+    if t >= 0.42 {
+        let fg = lerp(ACCENT, rgb(255, 255, 255), ((t - 0.42) / 0.58).clamp(0.0, 1.0));
+        ui.text_in("\u{E73E}", b, 9.5, 600, fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE, icons);
+    } else {
+        ui.text_in("\u{E710}", b, 9.5, 400, DIM, DT_CENTER | DT_VCENTER | DT_SINGLELINE, icons);
+    }
 }
 
 /// The colour of a component's picture.

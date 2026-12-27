@@ -3,7 +3,6 @@ use super::*;
 
 pub(crate) const LIT: u32 = rgb(255, 150, 125); // the accent as text on a dark ground
 pub(crate) const SOFT: u32 = rgb(222, 232, 242); // small text on the desktop and the footer
-pub(crate) const INK: u32 = rgb(52, 59, 66); // text on a grey, not chosen part
 pub(crate) const GREY: u32 = rgb(154, 163, 173);
 
 /// How a component looks now.
@@ -101,8 +100,9 @@ pub(super) fn gear_at(inside: impl Fn(Box4) -> bool) -> Option<usize> {
     preview.or_else(|| sidebar::gear_at(inside))
 }
 
-pub(super) unsafe fn paint(ui: &Ui, hover: Option<usize>) {
+pub(super) unsafe fn paint(hwnd: HWND, ui: &Ui, hover: Option<usize>) {
     let s = State::read();
+    anim::step(hwnd, &s);
     ui.shape([0.0, 0.0, DESK_W, DESK_H], 0.0, argb(SURFACE, 255));
     ui.shape([SPLIT_X, 0.0, SPLIT_X + 1.0, DESK_H], 0.0, argb(CARD_LINE, 255));
     // Left pane outer container card
@@ -122,20 +122,19 @@ pub(super) unsafe fn paint(ui: &Ui, hover: Option<usize>) {
     ui.text(prev_title, [PREVIEW_BOX[0], 26.0, 300.0, 48.0], 13.5, 600, TEXT, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     ui.text(prev_hint, [300.0, 26.0, PREVIEW_BOX[2], 48.0], 11.5, 400, DIM, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 
-    // Framed live desktop preview with layered dark-blue Bloom backdrop
-    ui.round([PREVIEW_BOX[0] - 1.0, PREVIEW_BOX[1] - 1.0, PREVIEW_BOX[2] + 1.0, PREVIEW_BOX[3] + 1.0], 8.0, rgb(10, 20, 40), rgb(48, 56, 72));
-    ui.gradient(PREVIEW_BOX, rgb(8, 18, 38), rgb(15, 36, 72));
-    for (b, rad, col, a) in [([120.0, 96.0, 460.0, 420.0], 160.0, rgb(28, 86, 210), 72), ([175.0, 130.0, 415.0, 380.0], 120.0, rgb(48, 122, 245), 95), ([215.0, 175.0, 375.0, 345.0], 80.0, rgb(88, 158, 255), 75), ([230.0, 220.0, 360.0, 350.0], 65.0, rgb(14, 42, 108), 110)] {
-        ui.shape(b, rad, argb(col, a));
+    // Framed live desktop preview: user's real Windows wallpaper (fallback: dark-blue Bloom backdrop)
+    ui.round([PREVIEW_BOX[0] - 1.0, PREVIEW_BOX[1] - 1.0, PREVIEW_BOX[2] + 1.0, PREVIEW_BOX[3] + 1.0], 8.0, rgb(10, 20, 40), rgb(52, 58, 70));
+    if !anim::paint_wallpaper(ui, PREVIEW_BOX) {
+        ui.gradient(PREVIEW_BOX, rgb(8, 18, 38), rgb(15, 36, 72));
+        for (b, rad, col, a) in [([120.0, 96.0, 460.0, 420.0], 160.0, rgb(28, 86, 210), 72), ([175.0, 130.0, 415.0, 380.0], 120.0, rgb(48, 122, 245), 95), ([215.0, 175.0, 375.0, 345.0], 80.0, rgb(88, 158, 255), 75), ([230.0, 220.0, 360.0, 350.0], 65.0, rgb(14, 42, 108), 110)] {
+            ui.shape(b, rad, argb(col, a));
+        }
     }
+    desktop_icons(ui);
     for i in rows().filter(|&i| place(PLUGINS[i].name).is_some()) {
         window(ui, i, &s.look(i), hover == Some(ID_CHECK + i));
         if PLUGINS[i].settings && s.page == 0 && !s.upd {
-            let fg = match (s.look(i).on, hover == Some(ID_GEAR + i)) {
-                (true, false) => DIM,
-                (_, true) => TEXT,
-                _ => INK,
-            };
+            let fg = if hover == Some(ID_GEAR + i) { TEXT } else { DIM };
             ui.text_in("\u{E713}", gear_box(PLUGINS[i].name), 11.5, 400, fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE, winrust_common::style::icon_face());
         }
     }
@@ -146,6 +145,17 @@ pub(super) unsafe fn paint(ui: &Ui, hover: Option<usize>) {
     headline(ui, &s, over);
     sidebar::paint(ui, &s, hover);
     footer(ui, &s, hover);
+}
+
+unsafe fn desktop_icons(ui: &Ui) {
+    let icons = winrust_common::style::icon_face();
+    for (k, (glyph, name)) in [("\u{E7F4}", "This PC"), ("\u{E74D}", "Recycle"), ("\u{E8B7}", "Files")].into_iter().enumerate() {
+        let y = 74.0 + (k as f32) * 56.0;
+        ui.shape([46.0, y, 78.0, y + 30.0], 6.0, argb(rgb(18, 22, 32), 95));
+        ui.text_in(glyph, [46.0, y, 78.0, y + 30.0], 15.0, 400, rgb(228, 236, 248), DT_CENTER | DT_VCENTER | DT_SINGLELINE, icons);
+        ui.text(name, [37.0, y + 32.0, 89.0, y + 47.0], 9.5, 500, rgb(12, 16, 24), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        ui.text(name, [36.0, y + 31.0, 88.0, y + 46.0], 9.5, 500, rgb(232, 238, 246), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    }
 }
 
 /// 0..1 and back, for the outline of the running step.
@@ -160,33 +170,29 @@ pub(crate) fn clock(ms: u128) -> f32 {
 }
 
 pub(crate) unsafe fn window(ui: &Ui, i: usize, l: &Look, hot: bool) {
-    let p = &PLUGINS[i];
-    let b = part_box(p.name);
-    let grow = |d: f32| [b[0] - d, b[1] - d, b[2] + d, b[3] + d];
+    let (p, b, t) = (&PLUGINS[i], part_box(PLUGINS[i].name), anim::progress(i));
     let bad = l.word.is_some_and(|w| w.1);
-    ui.shape([b[0] - 1.0, b[1] + 4.0, b[2] + 1.0, b[3] + 7.0], 9.0, argb(0, 95));
+    ui.shape([b[0], b[1] + 4.0, b[2], b[3] + 6.0], 8.0, argb(0, 95));
     let rim = if l.now {
         argb(rgb(255, 255, 255), 90 + (165.0 * pulse()) as u8)
     } else if bad {
         argb(rgb(235, 118, 108), 255)
     } else if hot {
-        argb(ACCENT, 230)
-    } else if l.on {
-        argb(lerp(ACCENT, rgb(70, 74, 84), 0.55), 220)
+        argb(lerp(rgb(110, 120, 138), ACCENT, 0.55), 235)
     } else {
-        argb(rgb(64, 72, 86), 190)
+        argb(lerp(rgb(64, 72, 86), lerp(ACCENT, rgb(70, 74, 84), 0.58), t), 220)
     };
-    ui.shape(grow(1.0), 8.0, rim);
-    let (body, cap, fg) = if l.on { (rgb(22, 24, 28), rgb(32, 34, 40), TEXT) } else { (rgb(34, 40, 52), rgb(44, 52, 66), rgb(176, 184, 198)) };
-    let name = p.title.get();
-    let cap_r = b[2] - if p.settings { 48.0 } else { 24.0 };
+    ui.shape([b[0] - 1.0, b[1] - 1.0, b[2] + 1.0, b[3] + 1.0], 8.0, rim);
+    let body = lerp(rgb(34, 40, 52), rgb(22, 24, 28), t);
+    let cap = lerp(rgb(44, 52, 66), rgb(32, 34, 40), t);
+    let fg = lerp(rgb(176, 184, 198), TEXT, t);
+    let cap_r = b[2] - if p.settings { 48.0 } else { 28.0 };
     let cap_h = 26.0;
-    ui.shape([b[0], b[1] + 8.0, b[2], b[3]], 7.0, argb(body, 245));
-    ui.shape([b[0], b[1], b[2], b[1] + cap_h], 7.0, argb(cap, 255));
-    ui.shape([b[0], b[1] + 8.0, b[2], b[1] + cap_h], 0.0, argb(cap, 255));
-    ui.text(name, [b[0] + 10.0, b[1], cap_r, b[1] + cap_h], 11.5, 600, fg, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-    let mark_fg = if l.on { ACCENT } else { DIM };
-    ui.text_in(mark(l), [b[2] - 24.0, b[1], b[2] - 6.0, b[1] + cap_h], 10.5, 400, mark_fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE, winrust_common::style::icon_face());
+    ui.shape([b[0], b[1] + 8.0, b[2], b[3]], 7.0, argb(body, 238));
+    ui.shape([b[0], b[1], b[2], b[1] + cap_h], 7.0, argb(cap, 248));
+    ui.shape([b[0], b[1] + 8.0, b[2], b[1] + cap_h], 0.0, argb(cap, 248));
+    ui.text(p.title.get(), [b[0] + 10.0, b[1], cap_r, b[1] + cap_h], 11.5, 600, fg, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    check_badge(ui, [b[2] - 22.0, b[1] + 5.0, b[2] - 6.0, b[1] + 21.0], t);
     let foot = if l.word.is_some() { 22.0 } else { 8.0 };
     art(ui, p, [b[0] + 8.0, b[1] + cap_h + 6.0, b[2] - 8.0, b[3] - foot], l.on);
     if let Some((word, bad)) = l.word {
@@ -197,29 +203,21 @@ pub(crate) unsafe fn window(ui: &Ui, i: usize, l: &Look, hot: bool) {
     }
 }
 
-pub(crate) fn mark(l: &Look) -> &'static str {
-    if l.on { "\u{E73E}" } else { "\u{E710}" } // tick, plus
-}
-
 pub(crate) fn word_color(on: bool, bad: bool) -> u32 {
     if bad { rgb(255, 138, 128) } else if on { LIT } else { DIM }
 }
 
 pub(crate) unsafe fn taskbar(ui: &Ui, i: usize, s: &State, hover: Option<usize>) {
-    let (l, b, icons) = (s.look(i), part_box("topbar"), winrust_common::style::icon_face());
+    let (l, b, icons, t) = (s.look(i), part_box("topbar"), winrust_common::style::icon_face(), anim::progress(i));
     let hot = hover == Some(ID_CHECK + i);
-    let (bg, fg) = if l.on { (rgb(20, 22, 27), TEXT) } else { (rgb(28, 36, 52), rgb(180, 192, 210)) };
-    ui.shape(b, 0.0, argb(if hot { lerp(bg, GREY, 0.16) } else { bg }, 242));
-    if l.now {
-        ui.shape([b[0], b[1], b[2], b[1] + 2.0], 0.0, argb(rgb(255, 255, 255), 90 + (165.0 * pulse()) as u8));
-    } else if l.on {
-        ui.shape([b[0], b[1], b[2], b[1] + 1.5], 0.0, argb(ACCENT, 210));
-    } else {
-        ui.shape([b[0], b[1], b[2], b[1] + 1.0], 0.0, argb(rgb(64, 78, 102), 200));
-    }
-    ui.text_in(mark(&l), [b[0] + 10.0, b[1], b[0] + 26.0, b[3]], 11.0, 400, if l.on { ACCENT } else { DIM }, DT_CENTER | DT_VCENTER | DT_SINGLELINE, icons);
+    let bg = lerp(rgb(28, 36, 52), rgb(20, 22, 27), t);
+    let fg = lerp(rgb(180, 192, 210), TEXT, t);
+    ui.shape(b, 0.0, argb(if hot { lerp(bg, GREY, 0.14) } else { bg }, 236));
+    let top_col = if l.now { argb(rgb(255, 255, 255), 90 + (165.0 * pulse()) as u8) } else { argb(lerp(rgb(64, 78, 102), ACCENT, t), 210) };
+    ui.shape([b[0], b[1], b[2], b[1] + 1.5], 0.0, top_col);
+    check_badge(ui, [b[0] + 10.0, b[1] + 12.0, b[0] + 26.0, b[1] + 28.0], t);
     let name = format!("{} · {}", PLUGINS[i].title.get(), if l.on { "WinRust" } else { "Windows" });
-    ui.text(&name, [b[0] + 28.0, b[1], b[0] + 190.0, b[3]], 11.5, 600, fg, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    ui.text(&name, [b[0] + 32.0, b[1], b[0] + 190.0, b[3]], 11.5, 600, fg, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     let mid = (b[0] + b[2]) / 2.0;
     for (k, g) in ["\u{E80A}", "\u{E721}", "\u{E8B7}", "\u{E774}", "\u{E715}"].into_iter().enumerate() {
         let x = mid + (k as f32 - 2.0) * 26.0;
