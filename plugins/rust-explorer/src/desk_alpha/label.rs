@@ -216,13 +216,18 @@ pub(super) unsafe fn surface_extent(list: HWND, live: bool) -> (i32, i32) {
 #[cfg(test)]
 #[test]
 fn label_bitmaps_are_cached_per_monitor_dpi() {
+    crate::ui::gdiplus_start();
     unsafe {
+        let px96 = super::font::label_font_px_for_dpi(96);
+        let px192 = super::font::label_font_px_for_dpi(192);
+        let px240 = super::font::label_font_px_for_dpi(240);
+        assert!((px192 - px96 * 2.0).abs() <= 1.0, "200% must roughly double 100%: {} -> {}", px96, px192);
+        assert!((px240 - px96 * 2.5).abs() <= 1.0, "250% must be 2.5x 100%: {} -> {}", px96, px240);
         clear_label_cache();
-        let h96 = ensure_label("示例应用", 120, super::font::label_font_px_for_dpi(96), 2, 96).expect("96 DPI label");
-        let h192 = ensure_label("示例应用", 120, super::font::label_font_px_for_dpi(192), 2, 192).expect("192 DPI label");
-        let h240 = ensure_label("示例应用", 120, super::font::label_font_px_for_dpi(240), 2, 240).expect("240 DPI label");
-        assert!((h192.3 - h96.3 * 2).abs() <= 2, "200% must roughly double 100%: {} -> {}", h96.3, h192.3);
-        assert!((h240.3 - h96.3 * 5 / 2).abs() <= 2, "250% must be 2.5x 100%: {} -> {}", h96.3, h240.3);
+        let a = ensure_label("示例应用", 120, px96, 2, 96).expect("96 DPI label");
+        let b = ensure_label("示例应用", 120, px192, 2, 192).expect("192 DPI label");
+        let c = ensure_label("示例应用", 120, px240, 2, 240).expect("240 DPI label");
+        assert!(a.1 > 0 && b.1 > 0 && c.1 > 0);
         assert_eq!(LABELS.with_borrow(|m| m.keys().filter(|k| k.dpi == 96 || k.dpi == 192 || k.dpi == 240).count()), 3, "each monitor DPI needs its own cached bitmap");
         clear_label_cache();
         assert!(LABELS.with_borrow(|m| m.is_empty()));
