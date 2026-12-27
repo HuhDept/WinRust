@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// Windows 7 look family: every taskbar button is a wide pane with the app's name on it, a two-column Start menu and a
+/// Windows 7 look family: taskbar buttons are labeled by default, a two-column Start menu and a
 /// taskbar with its tools behind one dropdown.
 pub(crate) fn win7() -> bool {
     style().is_win7()
@@ -42,10 +42,17 @@ pub(crate) fn bar_gap() -> i32 {
     sc(if side_titles() { 2 } else if win7() { 3 } else { 4 })
 }
 
-/// Whether app buttons get a label and a wide slot: the never-combine option on any style, and always in Win7,
-/// where grouped icons are the one thing Windows 7's own taskbar never showed.
+/// Horizontal app buttons are labeled for never-combine or Win7, unless the Win7-only icon preference is on.
 pub(crate) fn show_labels() -> bool {
-    (uncombine() || win7()) && !vert()
+    show_labels_for(vert())
+}
+
+pub(crate) fn show_labels_for(vertical: bool) -> bool {
+    show_labels_of(uncombine(), win7(), vertical, opt(Opt::Win7IconOnly) != 0)
+}
+
+fn show_labels_of(uncombined: bool, win7_style: bool, vertical: bool, win7_icons_only: bool) -> bool {
+    !vertical && (uncombined || win7_style) && !(win7_style && win7_icons_only)
 }
 
 /// The width the show-desktop strip at the bar's right end takes in logical px (12 like Windows 7's own).
@@ -56,6 +63,21 @@ pub(crate) fn showdesk_w() -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn win7_icon_only_is_opt_in_and_does_not_change_other_styles_or_grouping() {
+        for uncombined in [false, true] {
+            assert!(show_labels_of(uncombined, true, false, false));
+            assert!(!show_labels_of(uncombined, true, false, true));
+            assert_eq!(show_labels_of(uncombined, false, false, true), uncombined);
+            assert_eq!(show_labels_of(uncombined, false, false, false), uncombined);
+            for win7_style in [false, true] {
+                for icons_only in [false, true] {
+                    assert!(!show_labels_of(uncombined, win7_style, true, icons_only));
+                }
+            }
+        }
+    }
 
     #[test]
     fn start_win7_is_on_for_win7_style_or_opt() {

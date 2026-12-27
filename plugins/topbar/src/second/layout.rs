@@ -234,7 +234,7 @@ pub(super) unsafe fn slots(width: i32, list: &[usize], side: i32) -> Vec<(i32, i
         return Vec::new();
     }
     let gap = sc(BTN_GAP);
-    if vert() || (!crate::uncombine() && !crate::win7()) {
+    if !crate::show_labels_for(vert()) {
         return row_slots(width, list.len(), gap, sc(16), sc(BTN_W + crate::spacing_delta()), side, i18n::style::align_left());
     }
     let own = crate::opt(crate::Opt::OwnMonitor) != 0;
