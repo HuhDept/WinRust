@@ -65,10 +65,10 @@ fn insert(text: &str) {
 fn transcribe(hwnd: Handle, samples: Vec<u8>) {
     std::thread::spawn(move || {
         let result = if samples.len() < 3200 {
-            Err("Запись слишком короткая".into())
+            Err(t!("Запись слишком короткая", "Recording is too short").into())
         } else {
             std::panic::catch_unwind(|| tiny::transcribe(&samples))
-                .unwrap_or_else(|_| Err("Ошибка распознавания TinyASR".into()))
+                .unwrap_or_else(|_| Err(t!("Ошибка распознавания TinyASR", "TinyASR recognition failed").into()))
         };
         let p = Box::into_raw(Box::new(result));
         if unsafe { PostMessageW(hwnd, 0x8001, p as usize, 0) } == 0 {
@@ -194,7 +194,7 @@ unsafe extern "system" fn wnd(h: Handle, m: u32, w: usize, l: isize) -> isize {
                         {
                             insert(&t)
                         }
-                        Ok(t) if !t.is_empty() => alert("Фокус изменился. Текст не вставлен."),
+                        Ok(t) if !t.is_empty() => alert(t!("Фокус изменился. Текст не вставлен.", "Focus changed. Text was not inserted.")),
                         Ok(_) => (),
                         Err(e) => alert(&e),
                     }

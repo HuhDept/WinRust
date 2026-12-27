@@ -144,8 +144,9 @@ def main():
     errors = []
     stale = []
     files = []
+    # Vendored third-party sources retain their upstream structure.
     for dirpath, dirnames, filenames in os.walk(ROOT):
-        dirnames[:] = [d for d in dirnames if d not in ('target', '.git', 'node_modules') and not (d == 'vendor' and Path(dirpath) == ROOT)]
+        dirnames[:] = [d for d in dirnames if d not in ('target', '.git', 'node_modules') and not (d == 'vendor' and Path(dirpath) in (ROOT, ROOT / 'plugins/voice-input'))]
         files += [Path(dirpath) / f for f in filenames if f.endswith('.rs')]
     for path in sorted(files):
         rel = path.relative_to(ROOT).as_posix()

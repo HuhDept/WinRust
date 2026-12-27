@@ -226,6 +226,13 @@ Rust 製の設定: ディスプレイ (解像度、リフレッシュ レート)
 </details>
 
 <details>
+<summary><b>voice-input</b> · 音声入力 (<code>WinRust Voice Input</code>)</summary>
+
+スタートメニューのショートカットを開き、設定で TinyASR パッケージをダウンロードします。対応する入力欄でマイクをクリックしてください。音声はローカルで処理されます。保護された入力欄などは利用できない場合があります。提供元とライセンスは[ガイド](plugins/voice-input/README.md)を参照してください。
+
+</details>
+
+<details>
 <summary><b>rust-shortcuts</b> · ショートカット設定 (スタート メニューの <code>WinRust Shortcuts</code>)</summary>
 <br>
 

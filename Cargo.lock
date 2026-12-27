@@ -3303,6 +3303,7 @@ dependencies = [
  "flate2",
  "sha2 0.10.9",
  "tinyasr",
+ "winrust-common",
 ]
 
 [[package]]

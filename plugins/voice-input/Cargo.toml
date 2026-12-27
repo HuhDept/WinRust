@@ -5,6 +5,7 @@ edition = "2024"
 license = "GPL-3.0-or-later"
 
 [dependencies]
+winrust-common = { path = "../../common" }
 tinyasr = { path = "vendor/tinyasr" }
 flate2 = "1"
 sha2 = "0.10"

@@ -226,6 +226,13 @@ Windows 搜尋是可選項：在精簡過的 Windows 上（例如已移除 Windo
 </details>
 
 <details>
+<summary><b>voice-input</b> · 語音輸入 (<code>WinRust Voice Input</code>)</summary>
+
+開啟開始功能表中的捷徑，在設定中下載 TinyASR 語言套件。在支援的文字欄位中點選麥克風。音訊在本機處理。部分受保護的欄位可能無法存取。來源與授權請見[指南](plugins/voice-input/README.md)。
+
+</details>
+
+<details>
 <summary><b>rust-shortcuts</b> · 快速鍵設定（開始功能表中的「WinRust Shortcuts」）</summary>
 <br>
 

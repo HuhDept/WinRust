@@ -11,15 +11,17 @@ pub enum Provider {
     AltHoster,
 }
 
-pub const LABELS: [&str; 7] = [
-    "Авто · GitHub → Hugging Face → HF Mirror → резервные",
+pub fn labels() -> [&'static str; 7] {
+    [
+    t!("Авто · GitHub → Hugging Face → HF Mirror → резервные", "Auto · GitHub → Hugging Face → HF Mirror → fallback"),
     "GitHub Raw",
     "jsDelivr",
     "Hugging Face",
     "Alhoster",
-    "HF Mirror · стороннее зеркало",
+    t!("HF Mirror · стороннее зеркало", "HF Mirror · third-party mirror"),
     "AltHoster",
-];
+]
+}
 const ALL: [Provider; 6] = [
     Provider::Github,
     Provider::HuggingFace,
@@ -39,8 +41,8 @@ pub struct Config {
 
 impl Config {
     pub fn from_fields(index: usize, alhoster: &str, alt_hoster: &str) -> Result<Self, String> {
-        if index >= LABELS.len() {
-            return Err("Неизвестный источник".into());
+        if index >= labels().len() {
+            return Err(t!("Неизвестный источник", "Unknown source").into());
         }
         let normalize = |s: &str| s.trim().trim_end_matches('/').to_owned();
         let alhoster = normalize(alhoster);
@@ -51,10 +53,10 @@ impl Config {
             }
         }
         if index == 4 && alhoster.is_empty() {
-            return Err("Для Alhoster укажите базовый HTTPS URL".into());
+            return Err(t!("Для Alhoster укажите базовый HTTPS URL", "Enter a base HTTPS URL for Alhoster").into());
         }
         if index == 6 && alt_hoster.is_empty() {
-            return Err("Для AltHoster укажите базовый HTTPS URL".into());
+            return Err(t!("Для AltHoster укажите базовый HTTPS URL", "Enter a base HTTPS URL for AltHoster").into());
         }
         Ok(Self {
             index,
@@ -158,7 +160,7 @@ impl Provider {
 }
 
 fn validate_base(base: &str) -> Result<(), String> {
-    let invalid = || "Укажите базовый HTTPS URL без логина, параметров и фрагмента".to_owned();
+    let invalid = || t!("Укажите базовый HTTPS URL без логина, параметров и фрагмента", "Enter a base HTTPS URL without credentials, parameters or a fragment").to_owned();
     let rest = base.strip_prefix("https://").ok_or_else(invalid)?;
     let (authority, path) = rest.split_once('/').unwrap_or((rest, ""));
     let (host, port) = match authority.split_once(':') {

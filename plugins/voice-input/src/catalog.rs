@@ -28,24 +28,24 @@ pub fn find(id: &str) -> Option<&'static Model> {
 
 pub fn language_name(code: &str) -> &str {
     match code {
-        "en" => "Английский",
-        "ru" => "Русский",
-        "uk" => "Украинский",
-        "es" => "Испанский",
-        "it" => "Итальянский",
-        "pt" => "Португальский",
-        "fr" => "Французский",
-        "de" => "Немецкий",
-        "ja" => "Японский",
-        "ko" => "Корейский",
-        "zh" => "Китайский",
-        "tr" => "Турецкий",
-        "pl" => "Польский",
-        "ar" => "Арабский",
-        "hi" => "Хинди",
-        "vi" => "Вьетнамский",
-        "fa" => "Персидский",
-        "he" => "Иврит",
+        "en" => t!("Английский", "English"),
+        "ru" => t!("Русский", "Russian"),
+        "uk" => t!("Украинский", "Ukrainian"),
+        "es" => t!("Испанский", "Spanish"),
+        "it" => t!("Итальянский", "Italian"),
+        "pt" => t!("Португальский", "Portuguese"),
+        "fr" => t!("Французский", "French"),
+        "de" => t!("Немецкий", "German"),
+        "ja" => t!("Японский", "Japanese"),
+        "ko" => t!("Корейский", "Korean"),
+        "zh" => t!("Китайский", "Chinese"),
+        "tr" => t!("Турецкий", "Turkish"),
+        "pl" => t!("Польский", "Polish"),
+        "ar" => t!("Арабский", "Arabic"),
+        "hi" => t!("Хинди", "Hindi"),
+        "vi" => t!("Вьетнамский", "Vietnamese"),
+        "fa" => t!("Персидский", "Persian"),
+        "he" => t!("Иврит", "Hebrew"),
         _ => code,
     }
 }
@@ -98,10 +98,10 @@ pub fn selection() -> Option<(&'static Model, String)> {
 
 pub fn select(model: &Model, language: &str) -> Result<(), String> {
     if !installed_model(model)? {
-        return Err("Модель ещё не скачана".into());
+        return Err(t!("Модель ещё не скачана", "Model has not been downloaded").into());
     }
     if language != "auto" && !model.languages.split('-').any(|l| l == language) {
-        return Err("Язык отсутствует в модели".into());
+        return Err(t!("Язык отсутствует в модели", "Language is not supported by this model").into());
     }
     let root = root()?;
     std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;

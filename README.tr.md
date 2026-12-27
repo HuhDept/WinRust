@@ -548,3 +548,10 @@ Seçiminize göre [MIT](LICENSE-MIT) veya [Apache-2.0](LICENSE-APACHE) lisansı 
 Rust ile geliştirildi · [Discord](https://discord.gg/5H4r7kBsxP) · [Hata bildir](https://github.com/HuhDept/WinRust/issues/new) · WinRust işinize yaradıysa depoya yıldız verebilirsiniz.
 
 [İngilizce kaynak metin](README.md)
+
+<details>
+<summary><b>voice-input</b> · Sesli giriş (<code>WinRust Voice Input</code>)</summary>
+
+Başlat menüsündeki kısayolu açın ve ayarlardan bir TinyASR paketi indirin. Desteklenen bir metin alanında mikrofona tıklayın. Ses yerel olarak işlenir. Bazı korumalı alanlara erişilemeyebilir. Kaynaklar ve lisans için [kılavuza](plugins/voice-input/README.md) bakın.
+
+</details>

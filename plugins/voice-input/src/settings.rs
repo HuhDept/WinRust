@@ -1,3 +1,8 @@
+mod messages;
+mod window;
+use messages::wnd;
+use window::create;
+
 use crate::{
     catalog::{self, Model},
     download,
@@ -83,7 +88,7 @@ fn language(w: &Window) -> String {
 fn read_text(hwnd: Handle) -> Result<String, String> {
     let len = unsafe { GetWindowTextLengthW(hwnd) };
     if len > 2048 {
-        return Err("Слишком длинный URL".into());
+        return Err(t!("Слишком длинный URL", "The URL is too long").into());
     }
     let mut buf = vec![0u16; len.max(0) as usize + 1];
     let count = unsafe { GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
@@ -98,13 +103,13 @@ fn provider_config(w: &Window) -> Result<providers::Config, String> {
 }
 fn active_text() -> String {
     catalog::selection().map_or_else(
-        || "Модель не выбрана".into(),
+        || t!("Модель не выбрана", "No model selected").into(),
         |(m, l)| {
-            format!(
-                "Активна: {} · {}",
+            tf!(
+                "Активна: {} · {}", "Active: {} · {}",
                 m.id,
                 if l == "auto" {
-                    "авто".into()
+                    t!("авто", "auto").into()
                 } else {
                     catalog::language_name(&l).to_owned()
                 }
@@ -124,7 +129,7 @@ fn refresh(w: &mut Window, reset_languages: bool) {
             add(
                 w.language,
                 if lang == "auto" {
-                    "Автоопределение"
+                    t!("Автоопределение", "Auto detect")
                 } else {
                     catalog::language_name(lang)
                 },
@@ -140,8 +145,9 @@ fn refresh(w: &mut Window, reset_languages: bool) {
     let active = catalog::selection().is_some_and(|(m, l)| m.id == model.id && l == language(w));
     set(
         w.detail,
-        &format!(
+        &tf!(
             "{} · {:.1} МБ в архиве\nVAD и определение языка скачиваются отдельно один раз.",
+            "{} · {:.1} MB archive\nVAD and language detection are downloaded once separately.",
             catalog::description(model),
             model.file.bytes as f64 / 1_000_000.0
         ),
@@ -164,9 +170,9 @@ fn refresh(w: &mut Window, reset_languages: bool) {
             &format!(
                 "{} · {}",
                 if installed {
-                    "Скачано"
+                    t!("Скачано", "Downloaded")
                 } else {
-                    "Не скачано"
+                    t!("Не скачано", "Not downloaded")
                 },
                 active_text()
             ),
@@ -238,109 +244,6 @@ unsafe fn control(parent: Handle, class: &str, title: &str, style: u32, id: usiz
         )
     }
 }
-unsafe fn create() -> Option<Window> {
-    unsafe {
-        let inst = GetModuleHandleW(std::ptr::null());
-        let class = wide("WinRustVoiceSettings");
-        let c = Class {
-            style: 0,
-            proc: Some(wnd),
-            cls_extra: 0,
-            wnd_extra: 0,
-            instance: inst,
-            icon: 0,
-            cursor: 0,
-            background: 0,
-            menu: std::ptr::null(),
-            name: class.as_ptr(),
-        };
-        RegisterClassW(&c);
-        let style = 0x00ca0000;
-        let d = theme::GetDpiForSystem().max(96);
-        let mut size = Rect {
-            left: 0,
-            top: 0,
-            right: theme::scale(d, 720),
-            bottom: theme::scale(d, 610),
-        };
-        theme::AdjustWindowRectExForDpi(&mut size, style, 0, 0, d);
-        let hwnd = CreateWindowExW(
-            0,
-            class.as_ptr(),
-            wide("Voice Input — настройки").as_ptr(),
-            style,
-            i32::MIN,
-            i32::MIN,
-            size.right - size.left,
-            size.bottom - size.top,
-            0,
-            0,
-            inst,
-            std::ptr::null_mut(),
-        );
-        if hwnd == 0 {
-            return None;
-        }
-        theme::apply(hwnd);
-        let combo_style = 0x00210213;
-        let model = control(hwnd, "COMBOBOX", "", combo_style, MODEL);
-        let language = control(hwnd, "COMBOBOX", "", combo_style, LANGUAGE);
-        let provider = control(hwnd, "COMBOBOX", "", combo_style, PROVIDER);
-        for h in [model, language, provider] {
-            theme::dark_control(h);
-        }
-        let mirror = control(hwnd, "EDIT", "", 0x00010080, MIRROR);
-        let alt_mirror = control(hwnd, "EDIT", "", 0x00010080, ALT_MIRROR);
-        for h in [mirror, alt_mirror] {
-            send(h, 0x00c5, 2048, 0);
-        }
-        let detail = control(hwnd, "STATIC", "", 0, DETAIL);
-        let status = control(hwnd, "STATIC", "", 0, STATUS);
-        let download = control(hwnd, "BUTTON", "Скачать", 0x0001000b, DOWNLOAD);
-        let apply = control(hwnd, "BUTTON", "Использовать", 0x0001000b, USE);
-        control(hwnd, "BUTTON", "Закрыть", 0x0001000b, CLOSE);
-        let exit = control(hwnd, "BUTTON", "Выход", 0x0001000b, EXIT);
-        layout(hwnd);
-        for m in catalog::MODELS {
-            add(
-                model,
-                &format!(
-                    "TinyASR {} · {:.1} МБ",
-                    m.id,
-                    m.file.bytes as f64 / 1_000_000.0
-                ),
-            );
-        }
-        let index = catalog::selection()
-            .and_then(|(m, _)| catalog::MODELS.iter().position(|v| v.id == m.id))
-            .unwrap_or(0);
-        send(model, CB_SETCURSEL, index, 0);
-        let config = providers::Config::load();
-        for label in providers::LABELS {
-            add(provider, label);
-        }
-        send(provider, CB_SETCURSEL, config.index, 0);
-        set(mirror, &config.alhoster);
-        set(alt_mirror, &config.alt_hoster);
-        let mut w = Window {
-            hwnd,
-            model,
-            language,
-            provider,
-            mirror,
-            alt_mirror,
-            detail,
-            status,
-            download,
-            apply,
-            exit,
-            languages: Vec::new(),
-            downloading: false,
-        };
-        refresh(&mut w, true);
-        Some(w)
-    }
-}
 pub fn show() {
     WINDOW.with(|slot| {
         if slot.borrow().is_none() {
@@ -378,134 +281,4 @@ fn save_config() {
             }
         }
     });
-}
-unsafe extern "system" fn wnd(h: Handle, msg: u32, wparam: usize, lparam: isize) -> isize {
-    match msg {
-        0x000f => {
-            theme::paint(h);
-            0
-        }
-        0x0014 => 1,
-        0x002b => {
-            if lparam != 0 {
-                theme::draw_item(unsafe { &*(lparam as *const theme::DrawItem) });
-            }
-            1
-        }
-        0x002c => 1,
-        0x0133 | 0x0134 => theme::control_color(h, wparam as Handle, true),
-        0x0138 => theme::control_color(h, wparam as Handle, false),
-        0x02e0 => {
-            if lparam != 0 {
-                let r = unsafe { &*(lparam as *const Rect) };
-                unsafe {
-                    SetWindowPos(
-                        h,
-                        0,
-                        r.left,
-                        r.top,
-                        r.right - r.left,
-                        r.bottom - r.top,
-                        0x0014,
-                    );
-                }
-                layout(h);
-                unsafe {
-                    InvalidateRect(h, std::ptr::null(), 1);
-                }
-            }
-            0
-        }
-        0x0010 => {
-            save_config();
-            unsafe {
-                ShowWindow(h, 0);
-            }
-            0
-        }
-        0x0111 => {
-            WINDOW.with(|slot| {
-                let Ok(mut slot) = slot.try_borrow_mut() else {
-                    return;
-                };
-                let Some(w) = slot.as_mut() else {
-                    return;
-                };
-                let id = wparam & 0xffff;
-                let notification = (wparam >> 16) & 0xffff;
-                match id {
-                    MODEL if notification == 1 => refresh(w, true),
-                    LANGUAGE if notification == 1 => refresh(w, false),
-                    DOWNLOAD if !w.downloading => {
-                        let config = match provider_config(w).and_then(|c| {
-                            c.save()?;
-                            Ok(c)
-                        }) {
-                            Ok(c) => c,
-                            Err(e) => {
-                                set(w.status, &e);
-                                return;
-                            }
-                        };
-                        let model = current(w);
-                        w.downloading = true;
-                        refresh(w, false);
-                        let hwnd = w.hwnd;
-                        std::thread::spawn(move || {
-                            let result = download::install_model(model, &config, |s| {
-                                post(hwnd, SETTINGS_PROGRESS, s.to_owned())
-                            });
-                            post(hwnd, SETTINGS_DONE, result);
-                        });
-                    }
-                    USE if !w.downloading => {
-                        let result = provider_config(w)
-                            .and_then(|c| c.save())
-                            .and_then(|_| catalog::select(current(w), &language(w)));
-                        match result {
-                            Ok(()) => refresh(w, false),
-                            Err(e) => set(w.status, &e),
-                        }
-                    }
-                    CLOSE => {
-                        if let Ok(config) = provider_config(w) {
-                            let _ = config.save();
-                        }
-                        unsafe {
-                            ShowWindow(h, 0);
-                        }
-                    }
-                    EXIT if !w.downloading => crate::app::shutdown(),
-                    _ => (),
-                }
-            });
-            0
-        }
-        SETTINGS_PROGRESS => {
-            let message = unsafe { *Box::from_raw(wparam as *mut String) };
-            WINDOW.with(|s| {
-                if let Some(w) = s.borrow().as_ref() {
-                    set(w.status, &message);
-                }
-            });
-            0
-        }
-        SETTINGS_DONE => {
-            let result = unsafe { *Box::from_raw(wparam as *mut Result<(), String>) };
-            WINDOW.with(|s| {
-                if let Some(w) = s.borrow_mut().as_mut() {
-                    w.downloading = false;
-                    if result.is_ok() && catalog::selection().is_none() {
-                        let _ = catalog::select(current(w), &language(w));
-                    }
-                    refresh(w, false);
-                    if let Err(e) = result {
-                        set(w.status, &format!("Ошибка: {e}"));
-                    }
-                }
-            });
-            0
-        }
-        _ => unsafe { DefWindowProcW(h, msg, wparam, lparam) },
-    }
 }
