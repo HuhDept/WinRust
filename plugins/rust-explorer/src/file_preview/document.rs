@@ -47,12 +47,34 @@ pub(super) fn page(path: &Path, index: u32) -> Option<(Bitmap, u32)> {
 }
 
 #[cfg(test)]
+struct TestRuntime;
+
+#[cfg(test)]
+impl Drop for TestRuntime {
+    fn drop(&mut self) {
+        unsafe { windows::Win32::System::WinRT::RoUninitialize(); }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     #[test]
     fn both_pages_render_at_the_current_desktop_dpi() {
         use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
         use std::{fs, fmt::Write};
+        // The native PDF renderer loads WinRT services with process-wide
+        // lifetime. Exercise their shutdown separately from the other Shell
+        // tests and require the child to exit cleanly, not just render.
+        const PROBE: &str = "WINRUST_PDF_TEST_CHILD";
+        if std::env::var_os(PROBE).is_none() {
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "file_preview::document::tests::both_pages_render_at_the_current_desktop_dpi", "--nocapture"])
+                .env(PROBE, "1").status().unwrap();
+            assert!(status.success(), "PDF render process failed: {status}");
+            return;
+        }
         unsafe { RoInitialize(RO_INIT_MULTITHREADED).unwrap(); }
+        let _runtime = super::TestRuntime;
         let path = std::env::temp_dir().join(format!("RustExplorer-{}-pages.pdf", std::process::id()));
         let mut pdf = "%PDF-1.4\n".to_string();
         let mut xref = "xref\n0 5\n0000000000 65535 f \n".to_string();
