@@ -208,32 +208,14 @@ pub(super) fn create(h: HWND) {
 mod tests {
     use super::*;
 
-    struct EnvGuard {
-        key: &'static str,
-        old: Option<std::ffi::OsString>,
-    }
-
-    impl EnvGuard {
-        fn set(key: &'static str, val: &str) -> Self {
-            let old = std::env::var_os(key);
-            unsafe { std::env::set_var(key, val) };
-            Self { key, old }
-        }
-    }
-
-    impl Drop for EnvGuard {
-        fn drop(&mut self) {
-            match &self.old {
-                Some(v) => unsafe { std::env::set_var(self.key, v) },
-                None => unsafe { std::env::remove_var(self.key) },
-            }
-        }
-    }
-
     #[test]
     fn powershell_program_ignores_system_root_env() {
         let bogus = r"C:\winrust-bogus-systemroot";
-        let _guard = EnvGuard::set("SystemRoot", bogus);
+        // in a process of its own: other tests start programs, and those need the real folder
+        if !crate::alone("disks::ops::tests::powershell_program_ignores_system_root_env", &[("SystemRoot", bogus)]) {
+            return;
+        }
+        assert_eq!(std::env::var("SystemRoot").as_deref(), Ok(bogus));
         let p = powershell_program();
         assert!(!p.to_ascii_lowercase().starts_with(&bogus.to_ascii_lowercase()), "{p}");
         assert!(p.to_ascii_lowercase().ends_with(r"\system32\windowspowershell\v1.0\powershell.exe"), "{p}");
