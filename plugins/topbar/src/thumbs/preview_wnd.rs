@@ -1,6 +1,7 @@
 //! Hover preview popup lifecycle, layout, and window procedure.
 
 use super::*;
+use super::preview_anim;
 use super::preview_draw::{paint_pv, register_pv_cards, release_pv};
 use super::preview_state::{DRAG_CARD, HoldInput, HoldStep, PV, PV_AWAY, PV_BAR, PV_BTN, PV_GEN, PV_HOLD, PVWND, PreviewCard, PreviewHold, PvState, layout_pv_rects, step_hold, strip_flags};
 use super::thumbbar::{self, TbButton};
@@ -91,16 +92,16 @@ unsafe fn layout_with_media(pv: HWND, cards: Vec<PreviewCard>, cx: i32, media: V
     PV_GEN.set(epoch);
     release_pv(&mut old);
     SetWindowRgn(pv, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(18), rr(18)), 1);
-    if let Some((bar, _)) = other {
-        let (x, y) = crate::second::preview_pos([ml, mt, ml + scw, mt + sch], [bar.left, bar.top, bar.right, bar.bottom], w, h, cx, sc(6), sc(4), crate::second::current_edge());
-        SetWindowPos(pv, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    let rest = if let Some((bar, _)) = other {
+        crate::second::preview_pos([ml, mt, ml + scw, mt + sch], [bar.left, bar.top, bar.right, bar.bottom], w, h, cx, sc(6), sc(4), crate::second::current_edge())
     } else if vert() {
         let y = (cx - h / 2).min(mt + sch - h - sc(4)).max(mt + sc(4));
-        SetWindowPos(pv, HWND_TOPMOST, side_x(w), y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        (side_x(w), y)
     } else {
         let x = (cx - w / 2).min(ml + scw - w - sc(4)).max(ml + sc(4));
-        SetWindowPos(pv, HWND_TOPMOST, x, if at_top() { mt + bar_h() - bar_off() + sc(6) } else { bar_top() + bar_off() - h - sc(6) }, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    }
+        (x, if at_top() { mt + bar_h() - bar_off() + sc(6) } else { bar_top() + bar_off() - h - sc(6) })
+    };
+    preview_anim::show(pv, PV_BTN.get(), rest, w, h);
     let (thumbs, icons) = register_pv_cards(pv, &cards, &rects, &media);
     if PV_GEN.get() == epoch {
         PV.set(PvState { cards, rects, thumbs, icons, sep_y, sel: None, media, media_hot: None, tb, cx });
@@ -137,6 +138,7 @@ pub(crate) unsafe fn hide_preview() {
         KillTimer(pv, 1);
         ShowWindow(pv, SW_HIDE);
     }
+    preview_anim::stop(pv);
     preview_material::release(pv);
     let mut old = PV.take();
     PV_GEN.set(PV_GEN.get().wrapping_add(1));
@@ -148,6 +150,23 @@ pub(crate) unsafe fn hide_preview() {
     if was_open {
         if prev_bar.is_null() { crate::fullscreen::keep_bar_awake(); } else { crate::second::keep_bar_awake(prev_bar); }
     }
+}
+
+unsafe fn inside(pv: HWND) -> bool {
+    let mut pt = POINT { x: 0, y: 0 };
+    GetCursorPos(&mut pt);
+    let mut wr: RECT = zeroed();
+    GetWindowRect(pv, &mut wr);
+    pt.x >= wr.left && pt.x < wr.right && pt.y >= wr.top && pt.y < wr.bottom
+}
+
+fn on_btn() -> bool {
+    if PV_BAR.get().is_null() { HOT.get() == PV_BTN.get() } else { crate::second::hovered() == (PV_BAR.get(), PV_BTN.get()) }
+}
+
+/// The pointer is on the previews or on their button.
+pub(super) unsafe fn hovering(pv: HWND) -> bool {
+    on_btn() || inside(pv)
 }
 
 pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -211,17 +230,13 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
             }
         }
         WM_LBUTTONUP | WM_MBUTTONUP => release(hwnd, msg, x, y),
+        WM_TIMER if wp == preview_anim::TIMER => preview_anim::step(hwnd),
         WM_TIMER if wp == 1 => {
             if DRAG_CARD.get().is_some() && GetCapture() == hwnd { return 0; }
-            let mut pt = POINT { x: 0, y: 0 };
-            GetCursorPos(&mut pt);
-            let mut wr: RECT = zeroed();
-            GetWindowRect(hwnd, &mut wr);
-            let inside = pt.x >= wr.left && pt.x < wr.right && pt.y >= wr.top && pt.y < wr.bottom;
             let hold = PV_HOLD.get();
             let input = HoldInput {
-                inside,
-                on_btn: if PV_BAR.get().is_null() { HOT.get() == PV_BTN.get() } else { crate::second::hovered() == (PV_BAR.get(), PV_BTN.get()) },
+                inside: inside(hwnd),
+                on_btn: on_btn(),
                 down: hold != PreviewHold::Hover && mouse_down(),
                 esc: hold != PreviewHold::Hover && GetAsyncKeyState(VK_ESCAPE as i32) < 0,
                 fly_open: fly::any_open(),
@@ -235,6 +250,7 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
                         SetTimer(hwnd, 1, 150, None);
                     }
                 }
+                HoldStep::Hide if hold == PreviewHold::Hover && !fly::any_open() => preview_anim::leave(hwnd),
                 HoldStep::Hide => hide_preview(),
             }
         }

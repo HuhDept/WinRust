@@ -129,6 +129,7 @@ pub(crate) fn card_at(rects: &[RECT], x: i32, y: i32) -> Option<usize> {
 mod cards;
 mod dirty;
 mod icons;
+mod preview_anim;
 mod preview_draw;
 mod preview_state;
 mod preview_click;
