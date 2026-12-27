@@ -6,6 +6,11 @@ pub(in crate::fly) fn start_vp_bottom() -> i32 {
     start_h() - foot()
 }
 
+/// Stable sort for the grouped view: the displayed bucket is the primary key, so equal letters stay one section.
+fn sort_grouped(f: &mut [usize], bucket: impl Fn(usize) -> String) {
+    f.sort_by_key(|&i| bucket(i));
+}
+
 pub(super) fn start_vp_h() -> i32 {
     (start_vp_bottom() - list_y()).max(1)
 }
@@ -52,8 +57,15 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
     let reserve_rail = query_empty && prefs.group_by_initial;
     let content_w = w - if reserve_rail { RAIL_RESERVED } else { 0 };
     let pin_count = visible_pin_count(query_empty);
-    let f = filtered();
+    let mut f = filtered();
     let recent_count = SEG.get().n;
+    if query_empty && prefs.group_by_initial {
+        let apps = lock_apps();
+        let from = recent_count.min(f.len());
+        // Group headers follow the displayed first character. The pinyin sort can interleave a Han name (设) with
+        // Latin S names; regroup by that displayed bucket (stable) so one letter is one section and no letter splits.
+        sort_grouped(&mut f[from..], |i| all_list::letter_bucket(apps.get(i).map_or("", |a| a.name.as_str())));
+    }
     let horizontal_recent = crate::start_recent_layout() == crate::StartRecentLayout::Horizontal;
     let app_count = f.len();
     let mut nodes = Vec::with_capacity(pin_count + app_count + 32);
@@ -231,7 +243,7 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
         1
     };
 
-    let rail = if reserve_rail { rail_geometry(w, &sections, list_y(), start_vp_h()) } else { Vec::new() };
+    let rail = if reserve_rail { rail_geometry_at_scroll(w, &sections, list_y(), start_vp_h()) } else { Vec::new() };
     StartLayout { nodes, filtered: f, content_h: y, pin_count, recent_count, horizontal_recent, app_count, all_grid: grid_all, grouped_grid, rail, all_cols }
 }
 
@@ -334,22 +346,39 @@ mod rail_and_group_layout_tests {
         assert!(rail.last().unwrap().bottom <= 66 + 378);
         assert!(rail.iter().all(|r| r.bottom > r.top));
         let short = rail_geometry(560, &sections, 66, 120);
-        assert_eq!(short.len(), 8, "a short viewport samples the rail instead of drawing every label into 4 px");
-        assert!(short.iter().all(|r| r.top >= 66 && r.bottom <= 66 + 120));
-        assert!(short.windows(2).all(|w| w[1].top - w[0].top >= 14));
-        assert_eq!(short.first().unwrap().label, "0");
-        assert_eq!(short.last().unwrap().label, "26");
+        assert_eq!(short.len(), 27, "a short viewport still keeps every label; the rail scrolls instead of dropping some");
+        assert_eq!(short[0].top, 66);
+        let max = rail_scroll_limit(120, 27);
+        assert!(max > 0);
+        set_rail_scroll(max);
+        let bottom = rail_geometry_at_scroll(560, &sections, 66, 120);
+        assert_eq!(bottom.len(), 27);
+        assert!(bottom.windows(2).all(|w| w[1].top - w[0].top >= 14));
+        assert!(bottom.iter().any(|r| r.top >= 66 && r.bottom <= 66 + 120), "a scrolled viewport still shows labels");
+        assert_eq!(bottom.last().unwrap().label, "26");
+        assert_eq!(bottom.last().unwrap().bottom, 66 + 120);
     }
 
     #[test]
-    fn crowded_rail_rows_stay_apart_and_cover_both_ends() {
+    fn crowded_rail_keeps_every_label_at_readable_spacing_and_scrolls_independently() {
         let sections: Vec<(String, i32)> = (0..70).map(|i| (format!("L{i}"), i * 20)).collect();
-        let rail = rail_geometry(560, &sections, 66, 378);
-        assert!(rail.len() <= 27);
-        assert!(rail.windows(2).all(|w| w[1].top - w[0].top >= 14));
-        assert_eq!(rail.first().unwrap().label, "L0");
-        assert_eq!(rail.last().unwrap().label, "L69");
-        assert!(rail.iter().all(|r| r.top >= 66 && r.bottom <= 66 + 378));
+        let top = rail_geometry(560, &sections, 66, 378);
+        assert_eq!(top.len(), 70);
+        assert!(top.windows(2).all(|w| w[1].top - w[0].top >= 14));
+        assert_eq!(top.first().unwrap().label, "L0");
+        assert_eq!(top.last().unwrap().label, "L69");
+        let max = rail_scroll_limit(378, 70);
+        assert!(max > 0);
+        set_rail_scroll(max);
+        let bottom = rail_geometry_at_scroll(560, &sections, 66, 378);
+        assert_eq!(bottom.len(), 70);
+        assert!(bottom.windows(2).all(|w| w[1].top - w[0].top >= 14));
+        assert_eq!(bottom.first().unwrap().label, "L0");
+        assert_eq!(bottom.last().unwrap().label, "L69");
+        assert!(bottom.iter().any(|r| r.top >= 66 && r.bottom <= 66 + 378), "scrolling keeps visible labels in the viewport");
+        assert_eq!(bottom.last().unwrap().bottom, 66 + 378);
+        assert!(bottom.iter().filter(|r| r.bottom > 66 && r.top < 66 + 378).count() >= 20);
+        reset_rail_scroll();
     }
 
     #[test]
@@ -360,6 +389,14 @@ mod rail_and_group_layout_tests {
         assert_eq!(navigation_origin(false, 0, 5, VK_LEFT as usize), 4);
         assert_eq!(navigation_origin(true, 2, 5, VK_DOWN as usize), 2);
         assert_eq!(navigation_origin(true, 9, 5, VK_UP as usize), 4, "stale index is clamped after the list shrinks");
+    }
+
+    #[test]
+    fn displayed_letter_groups_are_contiguous_after_a_pinyin_sort_interleaves() {
+        let keys = ["Steam", "设", "Sage", "设置"];
+        let mut f: Vec<usize> = (0..keys.len()).collect();
+        sort_grouped(&mut f, |i| all_list::letter_bucket(keys[i]));
+        assert_eq!(f, vec![0, 2, 1, 3], "Latin S entries stay in one S section and Han 设 stays separate");
     }
 
     #[test]

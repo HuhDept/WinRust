@@ -23,7 +23,6 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, bits: *mut u32, _k: Kind
     let pin_items = lock_pins().items.clone();
     let drop_preview = active_drag.and_then(|d| pin_drop_preview(w, d));
     warm_pin_names(&pin_items);
-    let apps = lock_apps();
     let use_gpu = gpu_panel::enabled() && active_drag.is_none() && OPEN_PIN_GROUP.get().is_none() && layout.pin_count + layout.app_count > 0 && !start_letters_active();
     let gpu_ui = use_gpu && q.is_empty() && !ime::composing();
     let draw_chrome = || {
@@ -55,6 +54,7 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, bits: *mut u32, _k: Kind
         if RectVisible(dc, &r(0, vp_bot, w, h)) != 0 { draw_start_footer(dc, w, h, f_glyph, f_small, over); }
         return;
     }
+    let apps = lock_apps();
     if use_gpu {
         if paint_start_gpu(dc, bits, w, h, &layout, &apps, &pin_items, sy, card, f_glyph, f_small, over) {
             return;
@@ -183,7 +183,7 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, bits: *mut u32, _k: Kind
     }
 
     RestoreDC(dc, saved);
-    draw_start_letter_rail(dc, &layout, sy, vp_top, vp_bot, card, f_txt, f_semi, f_small, over);
+    draw_start_letter_rail(dc, w, &layout, sy, vp_top, vp_bot, card, f_txt, f_semi, f_small, over);
     if RectVisible(dc, &r(0, vp_bot, w, h)) != 0 {
         draw_start_footer(dc, w, h, f_glyph, f_small, over);
     }
