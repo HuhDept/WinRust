@@ -35,6 +35,7 @@ pub(crate) unsafe fn apply_main_scale(s: f32) -> bool {
     }
     changed
 }
+
 pub(super) fn run() {
     unsafe {
         // `topbar --activate <app id>`: the short-lived helper of an elevated bar (see activate_app); no bar, no hooks
