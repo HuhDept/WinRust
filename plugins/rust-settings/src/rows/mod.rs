@@ -21,8 +21,8 @@ pub(super) use devices::{
 };
 pub(super) use pages::{drive_used_text, page_visible, page_visible_with, pages, pages_for, topbar_installed};
 #[cfg(test)]
-pub(super) use system::apps_rows;
-pub(super) use system::{dynamic, filter_apps, menu_rows, shortcuts_rows, wu_rows, wu_status};
+pub(super) use system::{apps_rows, fallback_unmatched_auto_query};
+pub(super) use system::{dynamic, filter_apps, menu_rows, normalize_app_query, shortcuts_rows, wu_rows, wu_status};
 pub(super) use winrust_apply::{run_winrust, run_winrust_apply, run_winrust_restart};
 pub(super) use winrust_channel::{
     download_dev_build, handle_dev_notice, retry_dev_plugin_refresh, toggle_dev_channel,
