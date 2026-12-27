@@ -97,21 +97,33 @@ impl Recycled {
     }
 }
 
+struct OleGuard;
+impl OleGuard {
+    fn init() -> Result<Self, String> {
+        unsafe { windows::Win32::System::Ole::OleInitialize(None) }
+            .map(|()| Self)
+            .map_err(|e| crate::sh::error_text(&e))
+    }
+}
+impl Drop for OleGuard {
+    fn drop(&mut self) { unsafe { windows::Win32::System::Ole::OleUninitialize() }; }
+}
+
 // Retry only the failed input, retaining the actual bin entries even on a later
 // cancellation. A skipped item is not a successful MOVE for an OLE drag source.
 fn recycle_queue(h: isize, from: &[PathBuf], asked: bool, p: &Arc<Progress>) -> Recycled {
-    crate::sh::init();
+    let _ole = match OleGuard::init() {
+        Ok(g) => g,
+        Err(e) => return Recycled::empty(crate::sh::Outcome::Failed(e)),
+    };
     recycle_with(from, p, |src| crate::sh::delete_recycle(h as *mut _, src, asked, p.clone()))
 }
 
 fn permanent_queue(h: isize, from: &[PathBuf], pidls: Vec<(PathBuf, crate::sh::PortablePidl)>, p: &Arc<Progress>) -> Recycled {
-    use windows::Win32::System::Ole::{OleInitialize, OleUninitialize};
-    struct OleGuard;
-    impl Drop for OleGuard { fn drop(&mut self) { unsafe { OleUninitialize() }; } }
-    if let Err(e) = unsafe { OleInitialize(None) } {
-        return Recycled::empty(crate::sh::Outcome::Failed(e.to_string()));
-    }
-    let _ole = OleGuard;
+    let _ole = match OleGuard::init() {
+        Ok(g) => g,
+        Err(e) => return Recycled::empty(crate::sh::Outcome::Failed(e)),
+    };
     let _portable = crate::sh::enter_portable(pidls);
     delete_queue_with(from, p, false, |src| crate::sh::delete_permanent(h as *mut _, src, p.clone()))
 }
@@ -206,7 +218,10 @@ pub(crate) fn delete_permanent_modal(h: isize, from: &[PathBuf]) -> Recycled {
 pub(crate) fn undo_copies(h: isize, items: &[CopyRecord]) -> (Recycled, std::collections::HashSet<PathBuf>) {
     let mut skipped = std::collections::HashSet::new();
     let result = modal(h, recycle_title(), |p| {
-        crate::sh::init();
+        let _ole = match OleGuard::init() {
+            Ok(g) => g,
+            Err(e) => return Recycled::empty(crate::sh::Outcome::Failed(e)),
+        };
         recycle_copies(items, p, &mut skipped, |src| crate::sh::delete_recycle(h as _, src, false, p.clone()))
     });
     (result, skipped)
@@ -382,5 +397,16 @@ mod copy_tests {
         let new = copies::capture(vec![pair], || true);
         assert!(new[0].unchanged(|| true));
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn recycle_failure_includes_hex_hresult_when_windows_message_is_empty() {
+        let path = PathBuf::from(r"E:\Downloads\sample.mp4");
+        let hr = windows::core::HRESULT(0x8027_0035u32 as i32);
+        let err = crate::sh::error_text(&windows::core::Error::from_hresult(hr));
+        let result = recycle_with(std::slice::from_ref(&path), &Progress::new(String::new()), |_| {
+            DeleteResult { outcome: Outcome::Failed(err.clone()), new_paths: vec![], deleted: vec![], locked: None }
+        });
+        assert!(matches!(result.outcome, Outcome::Failed(ref s) if s.contains("sample.mp4") && s.contains("0x80270035")), "{:?}", result.outcome);
     }
 }

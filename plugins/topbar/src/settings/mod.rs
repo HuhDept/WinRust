@@ -85,7 +85,14 @@ fn choice<T: Copy + PartialEq + 'static>(label: &str, opts: &[(T, String)], cur:
 }
 fn flip(o: Opt) {
     // Start layout now lives in the shared typed preferences, not in the legacy options atomics.
-    let on = if matches!(o, Opt::StartGrid) { crate::start_prefs::grid() } else { crate::opt(o) != 0 };
+    let on = match o {
+        Opt::StartGrid => crate::start_prefs::grid(),
+        Opt::NoSearch => !crate::search_state().0,
+        Opt::SearchPill => crate::search_state().1,
+        Opt::NoTaskView => !crate::taskview_shown(),
+        Opt::NoStore => !crate::store_shown(),
+        _ => crate::opt(o) != 0,
+    };
     crate::set_opt(o, (!on) as u32);
 }
 

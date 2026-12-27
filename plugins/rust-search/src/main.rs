@@ -6,7 +6,7 @@
 // rs --install / --uninstall   (admin) run the server at every boot as a SYSTEM scheduled task.
 use std::{
     env,
-    fs::{self, File},
+    fs::File,
     io::{self, Read, Write},
     mem::{size_of, ManuallyDrop},
     os::windows::io::FromRawHandle,
@@ -17,6 +17,8 @@ use std::{
     time::{Duration, Instant},
 };
 mod common;
+mod coverage;
+mod repair;
 use common::*;
 use winrust_common::content::{self, LIST};
 use winrust_common::search::{Exclude, NAMED, NAMED_ALL, NAMED_MAX, REQUEST_MAX, ask_excluding, excludes, is_launchable_ext, parse_excludes, path_tier, strip_app_ext};
@@ -27,8 +29,12 @@ use windows_sys::Win32::{
     System::{IO::DeviceIoControl, Ioctl::*, Pipes::*},
 };
 
+#[cfg(test)]
+use std::fs;
+
 mod index;
 mod install;
+mod io_prio;
 mod links;
 mod ntfs;
 mod refs;
@@ -55,7 +61,7 @@ fn pipe_security(allow: Option<&str>) -> Result<Option<SECURITY_ATTRIBUTES>, Str
 }
 
 fn start_ntfs_service(drive: char) -> Result<(Arc<Mutex<Shared>>, bool, usize), String> {
-    let h = open_volume(drive)?;
+    let h = open_volume_bg(drive)?;
     let j = journal(h)?; // read the cursor BEFORE scanning so no change is missed
     // A saved snapshot is only a head start: the journal replays everything that changed since it was written.
     let (idx, usn, loaded) = match load_saved(drive, &j) {
@@ -200,6 +206,11 @@ fn main() {
         return;
     }
     let mut args: Vec<String> = winrust_common::launch::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--add-index") {
+        let Some((d, sid)) = install::index_request(&args[1..]) else { std::process::exit(2) };
+        if repair::add(d, sid).is_err() { std::process::exit(1); }
+        return;
+    }
     let (mut drive, mut explicit) = ('C', None);
     if args.first().map(|a| a == "-d").unwrap_or(false) && args.len() >= 2 {
         drive = args[1].chars().next().unwrap_or('C').to_ascii_uppercase();

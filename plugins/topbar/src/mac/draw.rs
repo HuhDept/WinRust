@@ -185,8 +185,10 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
                 GdipDeleteGraphics(g);
             }
         }
-        SelectObject(dc, f_small);
-        text(dc, &format!("{pct}%"), RECT { left: tb.left + st.pct, top, right: tb.right + sc(40), bottom: bot }, ink, DT_LEFT | DT_NOCLIP);
+        if st.pct >= 0 {
+            SelectObject(dc, f_small);
+            text(dc, &format!("{pct}%"), RECT { left: tb.left + st.pct, top, right: tb.right + sc(40), bottom: bot }, ink, DT_LEFT | DT_NOCLIP);
+        }
     }
     if st.dev_n > 0 {
         let devs = crate::devbat::list();
@@ -200,20 +202,21 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     // the bell: lit in the accent with their number when notifications wait
     let bw = bell_w();
     if bw > 0 {
+        let bl = bell_layout();
         let b = cell(bell_x(&l), bw);
         let count = NOTES.get();
         wash(dc, b, lit(BELL, hot == BELL), sc(8));
         SelectObject(dc, f_glyph);
-        let gl = RECT { right: if count > 0 { b.left + sc(30) } else { b.right }, ..b };
+        let gl = RECT { right: b.left + bl.glyph_w, ..b };
         text(dc, if quiet::on() { "\u{E7ED}" } else { "\u{EA8F}" }, gl, if count > 0 { mark } else { mix(mark, pal().dim, 0.5) }, DT_CENTER);
         if count > 0 {
-            // the number in a small accent capsule
-            let s = if count > 9 { "9+".to_string() } else { count.to_string() };
-            let (pw, ph) = (sc(if count > 9 { 20 } else { 16 }) as f32, sc(16) as f32);
-            let px = (b.left + sc(27)) as f32;
-            fill_round(dc, px, mid as f32 - ph / 2.0, pw, ph, ph / 2.0, pal().accent, 1.0);
+            // the number in a small accent capsule scaled with the dock's side fonts
+            let s = badge_label(count);
+            let [bx, pw, ph] = bl.badge;
+            let px = b.left + bx;
+            fill_round(dc, px as f32, mid as f32 - ph as f32 / 2.0, pw as f32, ph as f32, ph as f32 / 2.0, pal().accent, 1.0);
             SelectObject(dc, f_small);
-            text(dc, &s, RECT { left: px as i32, top: b.top, right: (px + pw) as i32, bottom: b.bottom }, rgb(255, 255, 255), DT_CENTER);
+            text(dc, &s, RECT { left: px, top: b.top, right: px + pw, bottom: b.bottom }, rgb(255, 255, 255), DT_CENTER);
         }
     }
     // the clock: the time and the date on one line

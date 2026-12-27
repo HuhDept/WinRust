@@ -8,10 +8,19 @@ static REMOVABLE: Mutex<Vec<String>> = Mutex::new(Vec::new()); // package famili
 static LISTED: Mutex<Vec<String>> = Mutex::new(Vec::new()); // the families Start listed when REMOVABLE was last read
 static GONE: Mutex<Vec<String>> = Mutex::new(Vec::new()); // removed here: the Apps folder may list them a little longer
 
+const APPS_FOLDER_PREFIX: &str = r"shell:AppsFolder\";
+
+/// Strips a case-insensitive `shell:AppsFolder\` prefix from `path`.
+pub(super) fn strip_apps_folder(path: &str) -> Option<&str> {
+    let len = APPS_FOLDER_PREFIX.len();
+    path.get(..len).filter(|s| s.eq_ignore_ascii_case(APPS_FOLDER_PREFIX)).map(|_| &path[len..])
+}
+
 /// The package family (lower case) of a Start entry, None for anything but a packaged app. Its letters are checked: the pin
 /// list is a file any program can write, and the family goes into a command.
-fn family_of(path: &str) -> Option<String> {
-    let (family, _) = path.strip_prefix(r"shell:AppsFolder\")?.split_once('!')?;
+pub(super) fn family_of(path: &str) -> Option<String> {
+    let rest = strip_apps_folder(path)?;
+    let (family, _) = rest.split_once('!')?;
     let plain = family.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
     (plain && family.contains('_')).then(|| family.to_lowercase())
 }
@@ -87,7 +96,7 @@ pub(super) fn label() -> &'static str {
 /// Asks first (Cancel has the focus), then removes the package of `path` for this user in the background.
 pub(super) unsafe fn ask(path: &str) {
     let Some(family) = family_of(path) else { return };
-    let id = path.strip_prefix(r"shell:AppsFolder\").unwrap_or(path);
+    let id = strip_apps_folder(path).unwrap_or(path);
     let name = APP_NAMES.lock().unwrap().as_ref().map_or_else(|| vec![family.clone()], |(_, ids)| names_of(ids, id)).join(", ");
     let question = tf!("Удалить «{}»?\nПриложение и его данные будут удалены для вашей учётной записи.", "Uninstall \"{}\"?\nThe app and its data will be removed for your account.", ar: "إلغاء تثبيت \"{}\"؟\nستتم إزالة التطبيق وبياناته لحسابك.", ja: "「{}」をアンインストールしますか?\nアプリとそのデータがこのアカウントから削除されます。", pt: "Desinstalar \"{}\"?\nO app e os dados dele serão removidos da sua conta.", zh: "要卸载“{}”吗？\n将从你的帐户中删除该应用及其数据。", cs: "Odinstalovat „{}“?\nAplikace a její data budou odebrány z vašeho účtu.", es: "¿Desinstalar «{}»?\nLa aplicación y sus datos se quitarán de tu cuenta.", de: "„{}“ deinstallieren?\nDie App und ihre Daten werden für Ihr Konto entfernt.", fr: "Désinstaller « {} » ?\nL’application et ses données seront supprimées pour votre compte.", tr: "\"{}\" kaldırılsın mı?\nUygulama ve verileri hesabınızdan kaldırılacak.", tw: "要解除安裝「{}」嗎？\n應用程式及其資料將從您的帳戶中移除。", ko: "\"{}\"을(를) 제거할까요?\n앱과 앱 데이터가 이 계정에서 제거됩니다.", uk: "Видалити «{}»?\nПрограму та її дані буде видалено для вашого облікового запису.", pl: "Odinstalować „{}”?\nAplikacja i jej dane zostaną usunięte z Twojego konta.", name);
     if !crate::confirm("\u{E74D}", question, label(), true) {

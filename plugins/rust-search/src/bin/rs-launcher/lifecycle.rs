@@ -92,14 +92,14 @@ pub(crate) unsafe fn show(h: HWND, run: bool) {
         let mut mi: MONITORINFO = zeroed();
         mi.cbSize = size_of::<MONITORINFO>() as u32;
         GetMonitorInfoW(mon, &mut mi);
-        let w = st(|s| (W as f32 * s.scale) as i32);
-        (mi.rcWork.left + (mi.rcWork.right - mi.rcWork.left - w) / 2, mi.rcWork.top + (mi.rcWork.bottom - mi.rcWork.top) / 5)
+        st(|s| s.card_position(mi.rcWork))
     };
     let pins = if run { Vec::new() } else { winrust_common::search::pins() };
     winrust_common::apps::refresh_if_older(std::time::Duration::from_secs(30)); // apps installed or removed since
     st(|s| {
         s.pins = pins;
         s.run = run;
+        s.missing.clear();
         (s.folder, s.folder_asked) = Default::default(); // read again: it may have changed since
         s.restore_query();
         // Run mode opens on the recent history; search opens on the recently opened files
@@ -131,7 +131,7 @@ pub(crate) unsafe fn show(h: HWND, run: bool) {
     KillTimer(h, T_DEACTIVATE); // a re-check left over from an earlier open must not close this card
     SetTimer(h, T_CARET, 530, None);
     start_anim(h);
-    check_recent(h);
+    if !run { check_recent(h); drives::check(h, None); }
     if run { refresh_programs(h); } else if st(|s| !s.text.is_empty()) { refresh(h); }
     mods_rt::search_card(!run);
 }

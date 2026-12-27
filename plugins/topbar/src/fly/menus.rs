@@ -145,8 +145,7 @@ pub fn menu_keys(keys: Vec<&'static str>) {
 
 /// (top, bottom) of each menu item in logical px, and the panel height.
 pub(super) fn menu_rows() -> (Vec<(i32, i32)>, i32) {
-    let margin = winrust_common::style::MENU_OUTER_MARGIN;
-    let sep_h = winrust_common::style::MENU_SEP_H;
+    let (margin, sep_h) = (winrust_common::style::MENU_OUTER_MARGIN, winrust_common::style::MENU_SEP_H);
     let mut y = if MHEAD.with_borrow(|h| h.is_some()) { mhead_h() + sep_h } else { margin };
     // a long menu on a small or scaled screen gets lower rows instead of running off it
     let row = MITEMS.with_borrow(|m| {
@@ -158,9 +157,7 @@ pub(super) fn menu_rows() -> (Vec<(i32, i32)>, i32) {
     let rows = MITEMS.with_borrow(|m| {
         m.iter()
             .map(|it| {
-                if it.sep {
-                    y += sep_h;
-                }
+                if it.sep { y += sep_h; }
                 let h = if it.head { MCAPTION } else if it.sub.is_empty() { row } else { row + MSUB };
                 y += h;
                 (y - h, y)

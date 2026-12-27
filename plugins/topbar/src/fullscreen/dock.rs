@@ -159,7 +159,7 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
     // auto-hide: the bar leaves after HideDelay once nothing keeps it open (pointer, flyout, tray overflow, previews, menus, settings)
     let now = now_ms();
     let over = crate::barmon::with_others(|others| {
-        primary_over_edge(second::current_edge(), crate::barmon::rect(), others, bar_h(), dock_gap(), sc(2).max(1), BAR_P.get() > 0.0, (pt.x, pt.y))
+        primary_over_edge(second::current_edge(), crate::barmon::rect(), others, bar_h(), dock_gap(), crate::edge::edge_px(), BAR_P.get() > 0.0, (pt.x, pt.y))
     }) || shelf::under(pt);
     if mac_dock() {
         mac::fit_app(GetForegroundWindow()); // a window just maximized gets its app's height without waiting for the 1 s tick

@@ -42,12 +42,12 @@ pub(super) fn weekday_initials() -> [&'static str; 7] {
 
 /// Drawing and hit testing share the same rows. Expand into the existing notification area.
 pub(super) fn note_cards(list: &[crate::notif::Note], w: i32) -> impl Iterator<Item = (&crate::notif::Note, RECT, RECT)> {
-    let note_y = cal_metrics().note_y;
+    let cm = cal_metrics();
     let reading = READING.get().filter(|id| list.iter().any(|n| n.id == *id));
     list.iter().filter(move |n| reading.is_none_or(|id| id == n.id))
         .take(crate::notif::ROWS).enumerate().map(move |(i, n)| {
-            let top = note_y + 40 + 56 * i as i32;
-            let bottom = if reading.is_some() { note_y + NOTES_H - 10 } else { top + 50 };
+            let top = cm.note_y + 40 + 56 * i as i32;
+            let bottom = if reading.is_some() { cm.note_y + cm.note_h - 10 } else { top + 50 };
             (n, r(14, top, w - 14, bottom), r(w - 48, top + 8, w - 20, top + 36))
         })
 }
@@ -195,7 +195,7 @@ pub(super) struct CalendarPage {
     today: (i32, i32, i32),
     picked: (i32, i32, i32),
     mini: bool,
-    layout: (i32, bool, bool),
+    layout: (i32, bool, bool, i32),
     scale: i32,
     every: crate::rem::Every,
     pub(super) marks: u32,
@@ -236,7 +236,7 @@ fn note_start(first: usize, total: usize, steps: i32) -> usize {
 pub(super) unsafe fn wheel_notes(hw: HWND, mut pt: POINT, delta: i16) {
     let cm = cal_metrics();
     if rem_rows::wheel(hw, pt, delta) || !cm.show_notifs || ScreenToClient(hw, &mut pt) == 0 || pt.x < 0 || pt.x >= sc(CAL_W)
-        || pt.y < sc(cm.note_y + 40) || pt.y >= sc(cm.note_y + NOTES_H - 8) {
+        || pt.y < sc(cm.note_y + 40) || pt.y >= sc(cm.note_y + cm.note_h - 8) {
         return;
     }
     let (mut acc, mut rem) = WHEEL.get();
@@ -280,7 +280,7 @@ pub(super) fn refresh_calendar() -> bool {
         })
     };
     let next = CalendarPage {
-        month, today: (n.0, n.1, n.2), picked, mini, layout: (cm.clock_h, cm.show_rem, cm.show_notifs), scale: sc(96),
+        month, today: (n.0, n.1, n.2), picked, mini, layout: (cm.clock_h, cm.show_rem, cm.show_notifs, cm.total_h), scale: sc(96),
         every: REM_EVERY.get(),
         marks: if !cm.show_rem && !mini { 0 } else { crate::rem::marked_days(month) },
         days: crate::days::of_month(month),
@@ -290,7 +290,7 @@ pub(super) fn refresh_calendar() -> bool {
     };
     if *calendar_page() == next { return false; }
     PAGE.set(std::rc::Rc::new(next));
-    HITS.set(rects(Kind::Cal));
+    HITS.set(rects(Kind::Cal)); if FLY.get() == Some(Kind::Cal) && !FH.get().is_null() { unsafe { resize_state_panel(FH.get(), Kind::Cal); } }
     true
 }
 

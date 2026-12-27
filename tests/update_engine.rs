@@ -162,6 +162,57 @@ fn available_version_only_reports_strictly_newer_releases() {
 }
 
 #[test]
+fn stage_two_checks_the_restored_exe_even_without_a_sweep() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let root = temp_root("direct-recovery");
+    let target = root.join("rs-shell.exe");
+    let sha = sha256_hex(b"new");
+    assert!(!needs_update("rs-shell.exe", &target, &sha).unwrap());
+    let backup = root.join("rs-shell.exe.old");
+    fs::write(&backup, b"old").unwrap();
+    let busy = fs::OpenOptions::new().read(true).share_mode(1).open(&backup).unwrap();
+    assert!(needs_update("rs-shell.exe", &target, &sha).is_err());
+    drop(busy);
+    assert!(needs_update("rs-shell.exe", &target, &sha).unwrap());
+    assert_eq!(fs::read(&target).unwrap(), b"old");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn locked_swap_backup_keeps_release_pending_until_recovery() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let root = temp_root("pending-recovery");
+    let work = root.join("work");
+    fs::create_dir(&work).unwrap();
+    let target = root.join("rs-shell.exe");
+    let backup = root.join("rs-shell.exe.old42");
+    let marker = root.join("version.txt");
+    fs::write(&marker, "v0.8.7").unwrap();
+    fs::write(&backup, b"old").unwrap();
+    fs::write(root.join("rs-shell.exe.new"), b"staged").unwrap();
+    let busy = fs::OpenOptions::new().read(true).share_mode(1).open(&backup).unwrap();
+    swap::sweep_target(&target, true);
+    assert!(!target.exists() && backup.exists());
+
+    let base = "https://example.test/releases";
+    let (transport, key) = build_release(base, "v0.8.8", &[("rs-shell.exe", b"new")]);
+    let cfg = ReleaseConfig { base, work: &work, home: &root, running_own: None, key: &key, approved: None };
+    let resolve = |name: &str| vec![root.join(name)];
+    let result = check_release(&cfg, &transport, &resolve, &copy_place);
+    let recorded = fs::read_to_string(&marker).unwrap();
+    drop(busy);
+    swap::sweep_target(&target, true);
+    check_release(&cfg, &transport, &resolve, &copy_place).unwrap();
+    let installed = fs::read(&target).unwrap();
+    let _ = fs::remove_dir_all(&root);
+    let err = result.unwrap_err();
+    assert!(err.contains("rs-shell.exe"));
+    assert!(!err.contains(&winrust_common::install::up_to_date("v0.8.8")));
+    assert_eq!(recorded, "v0.8.7");
+    assert_eq!(installed, b"new");
+}
+
+#[test]
 fn unreadable_target_returns_error_and_does_not_advance_version_marker() {
     let root = temp_root("readerr");
     let (work, home, bar) = (root.join("work"), root.join("home"), root.join("topbar"));
