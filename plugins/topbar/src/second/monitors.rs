@@ -270,7 +270,7 @@ pub(crate) unsafe fn release() {
     for (w, _) in BARS.take() {
         crate::drop_target::uninstall(w);
         KEPT.with_borrow_mut(|k| k.remove(&(w as isize)));
-        dock::forget(w);
+        dock::forget(w); fades::forget(w);
         DestroyWindow(w);
         if let Some(slot) = FRAMES.with_borrow_mut(|frames| frames.remove(&w)) {
             slot.get().release();

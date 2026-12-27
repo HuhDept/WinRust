@@ -146,8 +146,10 @@ fn enable_privilege(name: &str) {
 }
 
 /// Starts cmdline with the token of the session's own shell host (sihost.exe, or Explorer when it is missing): the
-/// token a program started from the desktop gets. Only a token that is not elevated is borrowed (with UAC turned off
-/// there is none). Needs an elevated caller. Prefers the local CreateProcessAsUserW call over CreateProcessWithTokenW
+/// token a program started from the desktop gets. Only a token that is not elevated is borrowed while UAC is on. If
+/// this caller is inside a closed job and UAC is off (`EnableLUA = 0`), every process of an administrator is elevated,
+/// so after checking non-elevated donors it falls back to starting outside the job under an elevated donor (#3662).
+/// Needs an elevated caller. Prefers the local CreateProcessAsUserW call over CreateProcessWithTokenW
 /// (which makes a Secondary Logon service RPC that adds hundreds of milliseconds on a loaded machine), and passes the
 /// target user's own environment block. False when nothing was started.
 pub(super) fn as_session_user(cmdline: &str, cwd: Option<&Path>) -> bool {
@@ -165,6 +167,8 @@ pub(super) fn as_session_user(cmdline: &str, cwd: Option<&Path>) -> bool {
     });
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
     let leave = super::job::closed();
+    let uac_off = leave && super::job::uac_disabled();
+    let mut elevated_donors = Vec::new();
     let explicit_dir = cwd_wide(cwd);
     unsafe {
         for pid in session_donors() {
@@ -180,9 +184,12 @@ pub(super) fn as_session_user(cmdline: &str, cwd: Option<&Path>) -> bool {
             }
             if token_elevation(tok) == Some(true) {
                 CloseHandle(tok);
+                if uac_off {
+                    elevated_donors.push(pid);
+                }
                 continue;
             }
-            if leave && super::job::start_outside(pid, cmdline, true, cwd) {
+            if leave && super::job::start_outside(pid, cmdline, true, cwd, false) {
                 CloseHandle(tok);
                 return true;
             }
@@ -215,7 +222,7 @@ pub(super) fn as_session_user(cmdline: &str, cwd: Option<&Path>) -> bool {
                 return true;
             }
         }
-        false
+        elevated_donors.into_iter().any(|pid| super::job::start_outside(pid, cmdline, true, cwd, true))
     }
 }
 

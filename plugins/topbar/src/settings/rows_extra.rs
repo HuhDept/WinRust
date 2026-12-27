@@ -10,16 +10,14 @@ pub(super) unsafe fn windows_rows() -> Vec<Row> {
         (2, t!("Цикл", "Cycle", ar: "دوري", ja: "切替", pt: "Alternar", zh: "切换", es: "Alternar", de: "Wechseln", fr: "Alterner", tr: "Döngü", tw: "切換", ko: "전환", uk: "Цикл", pl: "Przełączaj kolejno").to_string()),
     ];
     let [normal, short, long] = delay_names();
-    // the monitor of the main bar: one chip per monitor; no choice stored = the primary one
-    let (mut devs, mut mons, mut primary) = (Vec::new(), Vec::new(), 0u32);
-    for (i, (dev, r, is_primary)) in unsafe { crate::barmon::all() }.into_iter().enumerate() {
-        if is_primary {
-            primary = i as u32;
-        }
+    // the monitor of the main bar: the primary one, whichever that is (no choice stored), then one chip per monitor
+    let mut devs = vec![String::new()];
+    let mut mons = vec![(0u32, t!("Основной монитор", "Main monitor", ar: "الشاشة الرئيسية", ja: "メイン モニター", pt: "Monitor principal", zh: "主显示器", cs: "Hlavní monitor", es: "Monitor principal", de: "Hauptmonitor", fr: "Écran principal", tr: "Ana ekran", tw: "主要顯示器", ko: "주 모니터", uk: "Основний монітор", pl: "Główny monitor").to_string())];
+    for (i, (dev, r, _)) in unsafe { crate::barmon::all() }.into_iter().enumerate() {
         devs.push(dev);
-        mons.push((i as u32, tf!("Экран {} — {} × {}", "Display {} — {} × {}", ar: "الشاشة {} — {} × {}", ja: "ディスプレイ {} — {} × {}", pt: "Tela {} — {} × {}", zh: "显示器 {} — {} × {}", es: "Pantalla {} — {} × {}", tw: "顯示器 {} — {} × {}", uk: "Екран {} — {} × {}", fr: "Écran {} — {} × {}", de: "Bildschirm {} — {} × {}", tr: "Ekran {} — {} × {}", pl: "Ekran {} — {} × {}", i + 1, r[2] - r[0], r[3] - r[1])));
+        mons.push((i as u32 + 1, format!("{} — {} × {}", i + 1, r[2] - r[0], r[3] - r[1]))); // short: four chips fit the row
     }
-    let cur = crate::barmon::chosen().and_then(|c| devs.iter().position(|d| *d == c)).unwrap_or(primary as usize) as u32;
+    let cur = crate::barmon::chosen().and_then(|c| devs.iter().position(|d| *d == c)).unwrap_or(0) as u32;
     let dev_row = devs.clone();
     let bar_mon = choice(t!("Монитор панели", "Bar's monitor", ar: "شاشة الشريط", ja: "バーのモニター", pt: "Monitor da barra", zh: "任务栏所在的显示器", es: "Monitor de la barra", de: "Monitor der Leiste", fr: "Écran de la barre", tr: "Çubuğun ekranı", tw: "工作列所在顯示器", ko: "작업 표시줄 모니터", uk: "Монітор панелі", pl: "Monitor paska"), &mons, cur, move |v| {
         let dev = dev_row.get(v as usize).cloned().unwrap_or_default();

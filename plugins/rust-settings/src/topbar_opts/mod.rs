@@ -545,6 +545,17 @@ mod tests {
     }
 
     #[test]
+    fn bar_monitor_follows_the_main_one_until_a_display_is_picked() {
+        let devices = [r"\\.\DISPLAY1".to_string(), r"\\.\DISPLAY2".to_string()];
+        let index = |stored| editors::bar_monitor_index(stored, &devices);
+        assert_eq!([index(""), index(r"\\.\DISPLAY9"), index("\\\\.\\DISPLAY2\r\n")], [0, 0, 2]); // none, unplugged, picked
+        assert_eq!(editors::bar_monitor_text(0, &devices), None); // "Main monitor" keeps no file
+        assert_eq!(editors::bar_monitor_text(2, &devices), Some(&devices[1]));
+        assert_eq!(choices(33).0[0], "Основной монитор");
+        assert!(sections::rows_for(cards::TopbarView::Windows).iter().any(|r| matches!(r, Row::Cycle(_, _, Op::BarOpt(33)))));
+    }
+
+    #[test]
     fn wheel_brightness_flag_is_unique_defaults_off_persists_and_resets() {
         let mut seen = std::collections::HashSet::new();
         for &(id, _, _) in FLAGS {
