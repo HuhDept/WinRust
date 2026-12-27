@@ -203,8 +203,8 @@ pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: 
         if !surf.ensure(cw, ch) { return; }
         let was_ready = surf.ready && !pre_dirty;
         let eff = if !was_ready { full } else { dirty };
+        surf.ready = false; // if GDI+ setup fails, keep the last frame on screen and repaint in full next time
         fill_bg_dirty(surf, eff, live, &cutouts);
-
         let mut gpbmp: *mut GpBitmap = ptr::null_mut();
         if GdipCreateBitmapFromScan0(cw, ch, cw * 4, PX_PARGB, surf.bits as *mut u8, &mut gpbmp) == 0 && !gpbmp.is_null() {
             let mut g: *mut GpGraphics = ptr::null_mut();
@@ -271,10 +271,11 @@ pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: 
                     draw_edit_text(g, txt, br, s0, s1, accent, blink_on());
                 }
                 GdipResetClip(g); GdipDeleteGraphics(g);
+                surf.ready = true;
             }
             GdipDisposeImage(gpbmp as *mut GpImage);
         }
-        surf.ready = true;
+        if !surf.ready { return; }
 
         if live {
             let (scr, pt0, sz) = (GetDC(ptr::null_mut()), POINT { x: 0, y: 0 }, SIZE { cx: cw, cy: ch });

@@ -195,17 +195,18 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 return 1;
             }
             if SWITCHING.load(Relaxed) {
-                if k.vkCode == VK_ESCAPE as u32 && down {
+                let vk = k.vkCode as u16;
+                if vk == VK_ESCAPE && down {
                     SWITCHING.store(false, Relaxed);
                     PostMessageW(bar, ALT_UP, 1, 0);
                     return 1;
                 }
                 // the switcher owns these keys while open (they must not reach the app behind it, #92)
-                if matches!(k.vkCode as u16, VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN | VK_DELETE | VK_RETURN) {
+                if matches!(vk, VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN | VK_DELETE | VK_RETURN) {
                     if down {
-                        match k.vkCode as u16 {
-                            VK_LEFT | VK_UP => { PostMessageW(bar, ALT_TAB, 1, 0); }
-                            VK_RIGHT | VK_DOWN => { PostMessageW(bar, ALT_TAB, 0, 0); }
+                        match vk {
+                            VK_LEFT | VK_RIGHT => { PostMessageW(bar, ALT_TAB, (vk == VK_LEFT) as WPARAM, 0); }
+                            VK_UP | VK_DOWN => { PostMessageW(bar, ALT_TAB, (vk == VK_UP) as WPARAM, 1); }
                             VK_DELETE => { PostMessageW(bar, ALT_UP, 2, 0); }
                             _ => {
                                 // Enter: mask Alt before switching so SendInput runs before an elevated target takes focus (#2952)
