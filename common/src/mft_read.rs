@@ -4,7 +4,7 @@ use std::{mem::size_of, ptr};
 use windows_sys::Win32::{Foundation::*, Storage::FileSystem::*, System::{IO::DeviceIoControl, Ioctl::*}};
 
 /// Where the file table of an open volume lies.
-pub struct Table { runs: Vec<(u64, u64)>, cluster: u64, record: usize, bytes: u64, sector: u32, drive: char, seeks: bool }
+pub struct Table { runs: Vec<(u64, u64)>, cluster: u64, record: usize, bytes: u64, vol_bytes: u64, sector: u32, drive: char, seeks: bool }
 
 impl Table {
     /// `h`: the volume, opened for reading.
@@ -25,24 +25,33 @@ impl Table {
         let runs = data_runs(&rec0).ok_or_else(|| t!("в записи $MFT нет потоков $DATA", "no $DATA runs in the $MFT record", ja: "$MFT レコードに $DATA のランがありません", pt: "não há runs $DATA no registro $MFT", zh: "$MFT 记录里没有 $DATA 数据运行", es: "el registro de $MFT no tiene tramos de $DATA", de: "keine $DATA-Läufe im $MFT-Eintrag", tr: "$MFT kaydında $DATA akışı yok", tw: "$MFT 記錄中沒有 $DATA 資料區段", uk: "у записі $MFT немає потоків $DATA", pl: "brak przebiegów $DATA w rekordzie $MFT").to_string())?;
         if vd.MftValidDataLength <= 0 { return Err(t!("размер таблицы MFT равен нулю", "the MFT valid data length is zero", tw: "MFT 有效資料長度為零", uk: "розмір таблиці MFT дорівнює нулю", es: "la longitud de datos válidos de la MFT es cero", de: "Die gültige Datenlänge der MFT ist null", pl: "długość prawidłowych danych MFT wynosi zero").to_string()); }
         let seeks = drive_seeks(drive).unwrap_or(false);
-        Ok(Self { runs, cluster: cl, record: rs, bytes: vd.MftValidDataLength as u64, sector: vd.BytesPerSector, drive, seeks })
+        let vol_bytes = (vd.NumberSectors.max(0) as u64).saturating_mul(u64::from(vd.BytesPerSector));
+        Ok(Self { runs, cluster: cl, record: rs, bytes: vd.MftValidDataLength as u64, vol_bytes, sector: vd.BytesPerSector, drive, seeks })
     }
 
     pub fn records(&self) -> usize { self.bytes as usize / self.record }
 
     /// `f(record number, raw record)` over the table as it is on the disk, fixups not undone. Returns how many bytes of it were
     /// out of reach: a table in very many pieces keeps the places of some of them outside its first record.
-    /// On seek-penalty volumes, records may be delivered in ascending LCN order with their original VCN `record_id`.
+    ///
+    /// On seek-penalty volumes, this opens a dedicated `FILE_FLAG_OVERLAPPED | FILE_FLAG_NO_BUFFERING` handle on `self.drive`
+    /// (bypassing `h` and the Windows file-system cache) and delivers records in ascending LCN order with their original VCN
+    /// `record_id`. If planning fails, a chunk would cross the end of the volume, the unbuffered handle cannot be opened, or
+    /// the first overlapped read fails before emitting any record, it falls back cleanly to the synchronous VCN reader on `h`.
+    /// Mid-stream I/O errors after records have already been delivered to `f` are returned directly.
     pub fn each(&self, h: HANDLE, mut f: impl FnMut(u32, &mut [u8])) -> Result<u64, String> {
-        if self.seeks && mft_plan::can_reorder_lcn(self.cluster, self.record) && self.sector <= mft_plan::ALIGN as u32 {
-            let plan = mft_plan::build_plan(
+        if self.seeks && mft_plan::can_reorder_lcn(self.cluster, self.record) && mft_plan::sector_compatible(self.sector)
+            && let Ok(plan) = mft_plan::build_plan(
                 &self.runs, self.cluster, self.record, self.bytes, true,
                 mft_plan::HDD_CHUNK_BYTES, mft_plan::MAX_COALESCE_GAP, mft_plan::ALIGN,
-            ).map_err(|_| overflow_err())?;
-            if let Some(vol) = mft_io::open_overlapped_no_buffering(self.drive) {
-                mft_io::read_plan_overlapped(vol, &plan, self.record, mft_plan::HDD_CHUNK_BYTES, &mut f)
-                    .map_err(|e| read_err(e.pos as i64, e.code))?;
-                return Ok(plan.left);
+            )
+            && (self.vol_bytes == 0 || plan.chunks.iter().all(|c| c.aligned_offset.saturating_add(c.aligned_len as u64) <= self.vol_bytes))
+            && let Some(vol) = mft_io::open_overlapped_no_buffering(self.drive)
+        {
+            match mft_io::read_plan_overlapped(vol, &plan, self.record, mft_plan::HDD_CHUNK_BYTES, &mut f) {
+                Ok(()) => return Ok(plan.left),
+                Err(e) if !e.emitted => {} // no record delivered yet: safe to fall back to synchronous VCN reader
+                Err(e) => return Err(read_err(e.pos as i64, e.code)),
             }
         }
         self.each_sync_vcn(h, f)

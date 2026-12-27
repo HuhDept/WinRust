@@ -54,6 +54,7 @@ pub(crate) fn open_overlapped_no_buffering(drive: char) -> Option<Volume> {
 pub(crate) struct ReadIoError {
     pub(crate) pos: u64,
     pub(crate) code: u32,
+    pub(crate) emitted: bool,
 }
 
 /// Pinned heap OVERLAPPED + manual-reset event + aligned buffer. Never moved while I/O is in flight.
@@ -68,10 +69,10 @@ struct Slot {
 
 impl Slot {
     fn new(buf_cap: usize) -> Result<Self, ReadIoError> {
-        let buf = AlignedBuf::new(buf_cap).ok_or(ReadIoError { pos: 0, code: ERROR_NOT_ENOUGH_MEMORY })?;
+        let buf = AlignedBuf::new(buf_cap).ok_or(ReadIoError { pos: 0, code: ERROR_NOT_ENOUGH_MEMORY, emitted: false })?;
         let event = unsafe { CreateEventW(ptr::null(), 1, 0, ptr::null()) };
         if event.is_null() {
-            return Err(ReadIoError { pos: 0, code: unsafe { GetLastError() } });
+            return Err(ReadIoError { pos: 0, code: unsafe { GetLastError() }, emitted: false });
         }
         Ok(Self { ov: Box::new(unsafe { std::mem::zeroed() }), event, buf, in_flight: false, sync_got: None, chunk_idx: 0 })
     }
@@ -99,11 +100,11 @@ impl IoPipeline {
     }
 
     fn issue(&mut self, slot_idx: usize, chunk_idx: usize, offset: u64, len: usize) -> Result<(), ReadIoError> {
-        let slot = self.slots[slot_idx].as_mut().ok_or(ReadIoError { pos: offset, code: ERROR_INVALID_HANDLE })?;
+        let slot = self.slots[slot_idx].as_mut().ok_or(ReadIoError { pos: offset, code: ERROR_INVALID_HANDLE, emitted: false })?;
         if len > slot.buf.len() || !offset.is_multiple_of(ALIGN as u64) || !len.is_multiple_of(ALIGN) {
-            return Err(ReadIoError { pos: offset, code: ERROR_INVALID_PARAMETER });
+            return Err(ReadIoError { pos: offset, code: ERROR_INVALID_PARAMETER, emitted: false });
         }
-        let len_u32 = u32::try_from(len).map_err(|_| ReadIoError { pos: offset, code: ERROR_INVALID_PARAMETER })?;
+        let len_u32 = u32::try_from(len).map_err(|_| ReadIoError { pos: offset, code: ERROR_INVALID_PARAMETER, emitted: false })?;
 
         *slot.ov = unsafe { std::mem::zeroed() };
         slot.ov.Anonymous.Anonymous.Offset = offset as u32;
@@ -114,7 +115,7 @@ impl IoPipeline {
         slot.in_flight = false;
 
         if unsafe { ResetEvent(slot.event) } == 0 {
-            return Err(ReadIoError { pos: offset, code: unsafe { GetLastError() } });
+            return Err(ReadIoError { pos: offset, code: unsafe { GetLastError() }, emitted: false });
         }
 
         let mut got = 0u32;
@@ -128,13 +129,13 @@ impl IoPipeline {
                 slot.in_flight = true;
                 Ok(())
             } else {
-                Err(ReadIoError { pos: offset, code: err })
+                Err(ReadIoError { pos: offset, code: err, emitted: false })
             }
         }
     }
 
     fn complete(&mut self, slot_idx: usize, offset: u64) -> Result<usize, ReadIoError> {
-        let slot = self.slots[slot_idx].as_mut().ok_or(ReadIoError { pos: offset, code: ERROR_INVALID_HANDLE })?;
+        let slot = self.slots[slot_idx].as_mut().ok_or(ReadIoError { pos: offset, code: ERROR_INVALID_HANDLE, emitted: false })?;
         if let Some(got) = slot.sync_got.take() {
             return Ok(got as usize);
         }
@@ -142,7 +143,7 @@ impl IoPipeline {
         let ok = unsafe { GetOverlappedResult(self.h.0, slot.ov.as_mut(), &mut got, 1) };
         slot.in_flight = false;
         if ok == 0 {
-            return Err(ReadIoError { pos: offset, code: unsafe { GetLastError() } });
+            return Err(ReadIoError { pos: offset, code: unsafe { GetLastError() }, emitted: false });
         }
         Ok(got as usize)
     }
@@ -199,17 +200,18 @@ pub(crate) fn read_plan_overlapped(
     let mut next_issue = initial;
     let mut completed = 0usize;
     let mut cur_slot = 0usize;
+    let mut emitted = false;
     while completed < total {
         let chunk_idx = pipe.slots[cur_slot].as_ref().map_or(0, |s| s.chunk_idx);
         let chunk = &plan.chunks[chunk_idx];
-        let got = pipe.complete(cur_slot, chunk.aligned_offset)?;
+        let got = pipe.complete(cur_slot, chunk.aligned_offset).map_err(|mut e| { e.emitted = emitted; e })?;
 
         // Validate every slice falls within the bytes actually transferred before touching the buffer.
         for s in &chunk.slices {
-            let end = s.buf_offset.checked_add(s.len).ok_or(ReadIoError { pos: chunk.aligned_offset, code: ERROR_HANDLE_EOF })?;
+            let end = s.buf_offset.checked_add(s.len).ok_or(ReadIoError { pos: chunk.aligned_offset, code: ERROR_HANDLE_EOF, emitted })?;
             let buf_len = pipe.slots[cur_slot].as_ref().map_or(0, |slot| slot.buf.len());
             if end > got || end > buf_len {
-                return Err(ReadIoError { pos: chunk.aligned_offset, code: ERROR_HANDLE_EOF });
+                return Err(ReadIoError { pos: chunk.aligned_offset, code: ERROR_HANDLE_EOF, emitted });
             }
         }
 
@@ -218,6 +220,7 @@ pub(crate) fn read_plan_overlapped(
             for s in &chunk.slices {
                 for (idx, rec) in (s.first_record..).zip(buf[s.buf_offset..s.buf_offset + s.len].chunks_exact_mut(record)) {
                     f(idx, rec);
+                    emitted = true;
                 }
             }
         }
@@ -225,7 +228,7 @@ pub(crate) fn read_plan_overlapped(
         completed += 1;
         if next_issue < total {
             let c = &plan.chunks[next_issue];
-            pipe.issue(cur_slot, next_issue, c.aligned_offset, c.aligned_len)?;
+            pipe.issue(cur_slot, next_issue, c.aligned_offset, c.aligned_len).map_err(|mut e| { e.emitted = emitted; e })?;
             next_issue += 1;
         }
         cur_slot ^= 1;
@@ -304,5 +307,32 @@ mod tests {
         for i in 0..8u32 { assert_eq!(got[&(12 + i)], (10, i as u64)); }
         for i in 0..4u32 { assert_eq!(got[&(20 + i)], (14, i as u64)); }
         for i in 0..8u32 { assert_eq!(got[&(24 + i)], (60, i as u64)); }
+    }
+
+    #[test]
+    fn read_plan_overlapped_reports_eof_before_emit_for_fallback() {
+        let cluster = 4096u64;
+        let record = 1024usize;
+        let path = std::env::temp_dir().join(format!("winrust-mft-io-eof-{}.bin", std::process::id()));
+        std::fs::write(&path, vec![0u8; 4 * cluster as usize]).unwrap();
+
+        let wpath: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        let h = unsafe {
+            CreateFileW(wpath.as_ptr(), GENERIC_READ, FILE_SHARE_READ, ptr::null(), OPEN_EXISTING, FILE_FLAG_OVERLAPPED | FILE_FLAG_NO_BUFFERING, ptr::null_mut())
+        };
+        assert_ne!(h, INVALID_HANDLE_VALUE);
+
+        // Plan points past EOF (LCN 20 on a 4-cluster file): must fail with emitted=false so Table::each falls back cleanly.
+        let plan = build_plan(&[(20, 2)], cluster, record, 2 * cluster, true, 16384, MAX_COALESCE_GAP, ALIGN).unwrap();
+        let mut called = 0usize;
+        let err = read_plan_overlapped(Volume(h), &plan, record, 16384, &mut |_, _| called += 1).unwrap_err();
+        let _ = std::fs::remove_file(&path);
+
+        assert_eq!(called, 0);
+        assert!(!err.emitted);
+        assert!(crate::mft_plan::sector_compatible(512));
+        assert!(crate::mft_plan::sector_compatible(4096));
+        assert!(!crate::mft_plan::sector_compatible(0));
+        assert!(!crate::mft_plan::sector_compatible(3000));
     }
 }

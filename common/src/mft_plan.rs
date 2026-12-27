@@ -1,8 +1,11 @@
 //! Pure planning for NTFS $MFT reads: VCN-to-LCN sorting on HDDs, small-gap coalescing, and 4 KiB alignment.
 //! Kept free of Windows API calls so every invariant can be unit-tested directly.
 
+/// 4 KiB sector alignment required by `FILE_FLAG_NO_BUFFERING` on both 512e and 4Kn drives.
 pub(crate) const ALIGN: usize = 4096;
+/// Coalesce gaps up to 128 KiB: reading 128 KiB sequentially (~1 ms at ~120 MB/s) is cheaper than an HDD seek (~4-12 ms).
 pub(crate) const MAX_COALESCE_GAP: u64 = 128 << 10;
+/// 2 MiB per slot * 2 QD slots = 4 MiB total RAM, matching the synchronous reader's 4 MiB buffer while keeping two reads in flight.
 pub(crate) const HDD_CHUNK_BYTES: usize = 2 << 20;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,6 +39,11 @@ struct RunExtent {
     disk_offset: u64,
     len: u64,
     first_record: u32,
+}
+
+/// True when `sector` is non-zero and `ALIGN` (4096) is an exact multiple of `sector`, as `FILE_FLAG_NO_BUFFERING` requires.
+pub(crate) fn sector_compatible(sector: u32) -> bool {
+    sector > 0 && (ALIGN as u32).is_multiple_of(sector)
 }
 
 /// LCN reordering is only safe when a single MFT record can never straddle two non-contiguous clusters.
