@@ -154,7 +154,7 @@ use from_zip::changed_after;
 mod opening;
 pub(super) use opening::{MOST, open_all, open_row};
 mod open;
-pub(crate) use open::{is_lnk, link_runas, shell_execute_path};
+pub(crate) use open::{is_lnk, link_runas, run_admin, shell_execute_path};
 mod paste;
 mod pasted;
 mod shell_transfer;
@@ -230,7 +230,7 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
 }
 
 /// Opens a file with the user's default program on a worker thread (a zip too, when the folder menu's option is on,
-/// #1788). Shortcuts marked "Run as administrator" (`SLDF_RUNAS_USER`) use the Shell's default context-menu verb so
+/// #1788). Shortcuts marked "Run as administrator" (`SLDF_RUNAS_USER`) use the Shell's runas verb so
 /// elevation is preserved instead of running the unelevated `"open"` verb (#3106).
 fn shell_open(h: HWND, p: PathBuf) {
     // On a worker: a handler can hold the call a long time (Media Player's "play" verb starts its COM
