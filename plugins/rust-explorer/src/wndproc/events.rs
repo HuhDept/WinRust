@@ -174,6 +174,7 @@ pub(super) unsafe fn on_timer(h: HWND, wp: WPARAM) -> Option<LRESULT> {
             w if w == listing::pictures::DRAIN_TIMER => { listing::pictures::drain(h); return Some(0); }
             w if w == thumbicons::DRAIN_TIMER => { thumbicons::drain(h); return Some(0); }
             w if w == rowicons::DRAIN_TIMER => { rowicons::drain(h); return Some(0); }
+            w if w == navigate::ejected::EJECT_TIMER => { navigate::ejected::close(h); return Some(0); }
             w if w == navigate::zoom::ZOOM_TIMER => { navigate::zoom::commit_zoom(h); return Some(0); }
             w if w == navigate::zoom::ZOOM_SAVE_TIMER => { navigate::zoom::flush_zoom_save(h); return Some(0); }
             w if w == RESORT_TIMER => {

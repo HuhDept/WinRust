@@ -233,6 +233,7 @@ pub(crate) fn current_edge() -> workarea::Edge {
 
 mod clock_width;
 mod draw;
+mod fades;
 mod layout;
 mod monitors;
 mod search;
@@ -244,6 +245,17 @@ mod second_tests;
 pub use monitors::others;
 pub(crate) use layout::{button_at_cursor, tray_icon_rects};
 pub(crate) use monitors::{drifted, invalidate, invalidate_widgets, keep_bar_awake, own_work_area, release, repair_work_areas, reserved_work_area, restore_work_areas, sync, update};
+
+/// Where button `i` is on the bar of `w`'s monitor, on screen: a window there minimizes into it. None on the main bar's monitor.
+pub(crate) unsafe fn button_rect(w: HWND, i: i32) -> Option<RECT> {
+    let on = MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
+    let (bar, _) = bars().into_iter().find(|b| MonitorFromWindow(b.0, MONITOR_DEFAULTTONEAREST) == on)?;
+    let c = at_monitor(bar, || if crate::mac_dock() { dock::button_cx(bar, i) } else { wnd::button_cx(bar, i) })?;
+    let mut b: RECT = zeroed();
+    GetWindowRect(bar, &mut b);
+    let half = (b.right - b.left).min(b.bottom - b.top) / 2; // as long as the bar is thick
+    Some(if vert() { RECT { top: c - half, bottom: c + half, ..b } } else { RECT { left: c - half, right: c + half, ..b } })
+}
 
 pub(crate) unsafe fn raise() {
     for (w, _) in bars() {
