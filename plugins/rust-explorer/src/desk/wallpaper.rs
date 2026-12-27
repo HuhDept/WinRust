@@ -15,8 +15,10 @@ pub unsafe fn spawn_workerw(h: HWND) {
     GetClientRect(h, &mut r);
     // clipped to what the icon list leaves free; created hidden and shown at HWND_BOTTOM so it never flashes above icons (#3771)
     let ww = CreateWindowExW(0, w("WorkerW").as_ptr(), ptr::null(), WS_CHILD | WS_CLIPSIBLINGS, 0, 0, r.right, r.bottom, h, 0 as _, GetModuleHandleW(ptr::null()), ptr::null());
-    SetWindowPos(ww, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW); // under the icon list
-    WORKERW.set(ww as isize);
+    if !ww.is_null() {
+        SetWindowPos(ww, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW); // under the icon list
+        WORKERW.set(ww as isize);
+    }
     SetTimer(h, 9, 150, None);
 }
 

@@ -448,6 +448,7 @@ mod tests {
 
     #[test]
     fn desktop_window_and_list_clip_children_and_siblings() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{WS_CLIPCHILDREN, WS_CLIPSIBLINGS};
         assert_ne!(super::DESKTOP_STYLE & WS_CLIPCHILDREN, 0);
         assert_ne!(super::LIST_VIEW & WS_CLIPCHILDREN, 0);
         assert_ne!(super::LIST_VIEW & WS_CLIPSIBLINGS, 0);
