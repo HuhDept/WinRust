@@ -168,40 +168,55 @@ mod pinyin_tests {
         assert_eq!(score_pre(full, ini, "xin", 3), Some(3));
     }
 
-    #[test]
-    fn dead_pins_are_pruned_and_live_or_uncertain_pins_stay() {
-        use super::pins_io::is_pin_gone_by;
-        use std::collections::HashSet;
+}
 
-        let folder: HashSet<String> = ["microsoft.windowscalculator_8wekyb3d8bbwe!app".into()].into_iter().collect();
-        let gone_paths = [
-            r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Deleted.lnk",
-            r"C:\Program Files\Removed\removed.exe",
-            r"C:\Program Files\OldApp\old.exe",
-        ];
-        let is_gone = |p: &str| gone_paths.iter().any(|g| g.eq_ignore_ascii_case(p));
-        let lnk_target = |p: &str| match p {
-            r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Orphan.lnk" => r"C:\Program Files\Removed\removed.exe".into(),
-            r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Live.lnk" => r"C:\Program Files\Live\live.exe".into(),
-            _ => String::new(),
-        };
-        let app_path = |id: &str| (id == r"{6D809377}\OldApp\old.exe").then(|| r"C:\Program Files\OldApp\old.exe".into());
-        let pkg = |f: &str| f == "microsoft.windowscalculator_8wekyb3d8bbwe";
-        let check = |p: &str, ids: &HashSet<String>| is_pin_gone_by(p, ids, is_gone, lnk_target, app_path, pkg);
+#[test]
+fn dead_pins_are_pruned_and_live_or_uncertain_pins_stay() {
+    use super::pins_io::is_pin_gone_by;
+    use std::collections::HashSet;
 
-        assert!(check(r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Deleted.lnk", &folder));
-        assert!(check(r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Orphan.lnk", &folder));
-        assert!(check(r"C:\Program Files\Removed\removed.exe", &folder));
-        assert!(check(r"shell:AppsFolder\{6D809377}\OldApp\old.exe", &folder));
-        assert!(check(r"shell:AppsFolder\Removed.App_12345!App", &folder));
-        assert!(check(r"SHELL:APPSFOLDER\Removed.App_12345!App", &folder));
+    let folder: HashSet<String> = ["microsoft.windowscalculator_8wekyb3d8bbwe!app".into()].into_iter().collect();
+    let gone_paths = [
+        r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Deleted.lnk",
+        r"C:\Program Files\Removed\removed.exe",
+        r"C:\Program Files\OldApp\old.exe",
+    ];
+    let is_gone = |p: &str| gone_paths.iter().any(|g| g.eq_ignore_ascii_case(p));
+    let lnk_target = |p: &str| match p {
+        r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Orphan.lnk" => r"C:\Program Files\Removed\removed.exe".into(),
+        r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Live.lnk" => r"C:\Program Files\Live\live.exe".into(),
+        _ => String::new(),
+    };
+    let app_path = |id: &str| (id == r"{6D809377}\OldApp\old.exe").then(|| r"C:\Program Files\OldApp\old.exe".into());
+    let pkg = |f: &str| f == "microsoft.windowscalculator_8wekyb3d8bbwe";
+    let check = |p: &str, ids: &HashSet<String>| is_pin_gone_by(p, ids, is_gone, lnk_target, app_path, pkg);
 
-        assert!(!check(r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Live.lnk", &folder));
-        assert!(!check(r"E:\Portable\tool.exe", &folder));
-        assert!(!check(r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", &folder));
-        assert!(!check(r"shell:AppsFolder\Removed.App_12345!App", &HashSet::new()));
-        assert!(!check(r"shell:AppsFolder\Microsoft.Windows.Explorer", &folder));
-        assert!(!check(r"shell:RecycleBinFolder", &folder));
-        assert!(!check("ПриветМир", &folder));
-    }
+    assert!(check(r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Deleted.lnk", &folder));
+    assert!(check(r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Orphan.lnk", &folder));
+    assert!(check(r"C:\Program Files\Removed\removed.exe", &folder));
+    assert!(check(r"shell:AppsFolder\{6D809377}\OldApp\old.exe", &folder));
+    assert!(check(r"shell:AppsFolder\Removed.App_12345!App", &folder));
+    assert!(check(r"SHELL:APPSFOLDER\Removed.App_12345!App", &folder));
+
+    assert!(!check(r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Live.lnk", &folder));
+    assert!(!check(r"E:\Portable\tool.exe", &folder));
+    assert!(!check(r"\\server\share\tool.lnk", &folder));
+    assert!(!check(r"\\?\C:\Program Files\Removed\removed.exe", &folder));
+    assert!(!check(r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", &folder));
+    assert!(!check(r"shell:AppsFolder\Removed.App_12345!App", &HashSet::new()));
+    assert!(!check(r"shell:AppsFolder\Microsoft.Windows.Explorer", &folder));
+    assert!(!check(r"shell:RecycleBinFolder", &folder));
+    assert!(!check("ПриветМир", &folder));
+}
+
+#[test]
+fn duplicate_shortcut_names_collapse_to_one_app() {
+    use super::pins_io::pin_name_key;
+    let a = r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Simple Live.lnk";
+    let b = r"C:\Users\June\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\simple_live.lnk";
+    let c = r"C:\softwares\SimpleLive\simple_live_app.exe";
+    assert_eq!(pin_name_key(a), "simplelive");
+    assert_eq!(pin_name_key(a), pin_name_key(b));
+    assert_eq!(pin_name_key(a), pin_name_key(c));
+    assert_ne!(pin_name_key(r"C:\x\Chrome.lnk"), pin_name_key(r"C:\x\Chrome Beta.lnk"));
 }

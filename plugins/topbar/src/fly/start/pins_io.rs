@@ -51,7 +51,7 @@ fn pin_exe_name(target: &str) -> Option<String> {
 
 /// Collapsed name of a pinned shortcut or exe, ignoring separators and a trailing "app" ("Simple Live.lnk",
 /// "simple_live.lnk" and "simple_live_app.exe" all become "simplelive").
-fn pin_name_key(path: &str) -> String {
+pub(super) fn pin_name_key(path: &str) -> String {
     let stem = std::path::Path::new(path).file_stem().and_then(|s| s.to_str()).unwrap_or_default();
     let key: String = stem.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect();
     match key.strip_suffix("app") {
@@ -232,8 +232,10 @@ pub(in crate::fly) fn find_loose_exes(hw: HWND) {
     cvar.notify_one();
 }
 
+const SHELL_PREFIX: &str = "shell:";
+
 /// Pure liveness rule for a Start pin: true only when the pinned file, shortcut target, or packaged app is
-/// confirmed uninstalled/deleted (preserving unplugged removable/network drives and built-in shell items).
+/// confirmed uninstalled/deleted (preserving removable/network/UNC/device paths and built-in shell items).
 pub(super) fn is_pin_gone_by(
     path: &str,
     folder_ids: &HashSet<String>,
@@ -243,24 +245,24 @@ pub(super) fn is_pin_gone_by(
     package_present: impl Fn(&str) -> bool,
 ) -> bool {
     let p = path.trim();
-    if p.is_empty() { return false; }
-    if let Some(rest) = p.get(..17).filter(|s| s.eq_ignore_ascii_case(r"shell:AppsFolder\")).map(|_| &p[17..]) {
-        if app_path(rest).is_some_and(&gone) { return true; }
+    if p.is_empty() || p.starts_with(r"\\") { return false; }
+    if let Some(rest) = uninstall::strip_apps_folder(p) {
+        if app_path(rest).is_some_and(|f| gone(&f)) { return true; }
         if let Some(family) = uninstall::family_of(p) {
             return !folder_ids.is_empty() && !folder_ids.contains(&rest.to_lowercase()) && !package_present(&family);
         }
         return false;
     }
-    if p.get(..6).is_some_and(|s| s.eq_ignore_ascii_case("shell:")) { return false; }
+    if p.get(..SHELL_PREFIX.len()).is_some_and(|s| s.eq_ignore_ascii_case(SHELL_PREFIX)) { return false; }
     if gone(p) { return true; }
     if std::path::Path::new(p).extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) {
         let target = lnk_target(p);
-        return !target.is_empty() && gone(&target);
+        return !target.is_empty() && !target.starts_with(r"\\") && gone(&target);
     }
     false
 }
 
-/// Worker-only: removes pins whose app or shortcut is confirmed gone, persisting the updated layout if any changed.
+/// Worker-only: removes pins whose app or shortcut is confirmed gone, persisting outside the layout lock.
 pub(super) fn prune_gone_pins(folder_ids: &HashSet<String>) -> bool {
     pinned_load();
     let paths: Vec<String> = lock_pins().all_paths().into_iter().map(str::to_string).collect();
@@ -273,26 +275,18 @@ pub(super) fn prune_gone_pins(folder_ids: &HashSet<String>) -> bool {
         |family| unsafe { crate::package_dir(family) }.is_some(),
     )).collect();
     if dead.is_empty() { return false; }
-    let mut layout = lock_pins();
-    let mut changed = false;
-    for p in &dead { changed |= layout.unpin(p); }
-    if changed { save_pins(&layout); }
-    changed
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn duplicate_shortcut_names_collapse_to_one_app() {
-        let a = r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Simple Live.lnk";
-        let b = r"C:\Users\June\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\simple_live.lnk";
-        let c = r"C:\softwares\SimpleLive\simple_live_app.exe";
-        assert_eq!(pin_name_key(a), "simplelive");
-        assert_eq!(pin_name_key(a), pin_name_key(b));
-        assert_eq!(pin_name_key(a), pin_name_key(c));
-        assert_ne!(pin_name_key(r"C:\x\Chrome.lnk"), pin_name_key(r"C:\x\Chrome Beta.lnk"));
-    }
+    pinned_load(); // pick up pins added by rs-launcher or the UI while scanning
+    let serialized = {
+        let mut layout = lock_pins();
+        let mut changed = false;
+        for p in &dead { changed |= layout.unpin(p); }
+        changed.then(|| {
+            PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
+            layout.serialize()
+        })
+    };
+    let Some(text) = serialized else { return false };
+    let _ = winrust_common::style::write_atomic_bytes(&pin_file(), text.as_bytes());
+    true
 }
 
