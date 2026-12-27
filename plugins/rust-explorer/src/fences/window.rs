@@ -46,6 +46,18 @@ pub(crate) unsafe extern "system" fn fence_proc(h: HWND, m: u32, wp: WPARAM, lp:
             }
             0
         }
+        WM_SIZING => {
+            if lp != 0 {
+                let r = &mut *(lp as *mut RECT);
+                let sheets = FENCES.lock().map(|f| f.get(i).map(|f| f.sheets.len()).unwrap_or(1)).unwrap_or(1);
+                let min_w = min_fence_width(sheets);
+                let min_h = title_h() + sc(PAD) * 2;
+                let (xs, ys) = snap_targets_for(i, r);
+                snap_sizing_rect(r, wp as u32, &xs, &ys, sc(SNAP_THRESHOLD), min_w, min_h);
+                return 1;
+            }
+            0
+        }
         // the bar's colour or opacity changed: repaint at once (the broadcast reaches owned popups too)
         m if m == winrust_common::style::msg() => { winrust_common::style::reload(); InvalidateRect(h, ptr::null(), 0); 0 }
         // the system move/resize (WM_NCHITTEST's HTCAPTION / HT edges) has ended: keep the new place and size
@@ -195,7 +207,13 @@ pub(crate) unsafe extern "system" fn fence_proc(h: HWND, m: u32, wp: WPARAM, lp:
             if let Some((hwnd, mode, x0, y0, w0, h0, _)) = track {
                 let pt = POINT { x: lp as i16 as i32, y: (lp >> 16) as i16 as i32 };
                 let mut sp = pt; ClientToScreen(h, &mut sp);
-                let (nx, ny) = (w0 + (sp.x - x0), h0 + (sp.y - y0));
+                let (raw_x, raw_y) = (w0 + (sp.x - x0), h0 + (sp.y - y0));
+                let mut wr = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+                GetWindowRect(h, &mut wr);
+                let raw = RECT { left: raw_x, top: raw_y, right: raw_x + (wr.right - wr.left), bottom: raw_y + (wr.bottom - wr.top) };
+                let (xs, ys) = snap_targets_for(i, &raw);
+                let snapped = snap_move_rect(raw, &xs, &ys, sc(SNAP_THRESHOLD));
+                let (nx, ny) = (snapped.left, snapped.top);
                 trace(&format!("move mode{mode} -> ({nx},{ny})"));
                 let _ = SetWindowPos(h, ptr::null_mut(), nx, ny, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_ASYNCWINDOWPOS);
                 if let Ok(mut f) = FENCES.lock() { if let Some(f) = f.get_mut(i) { f.x = nx; f.y = ny; } }

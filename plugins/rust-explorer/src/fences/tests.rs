@@ -738,3 +738,33 @@
         assert!(tab_indicator_rect(tab, true, false, false).is_none());
         assert!(tab_indicator_rect(tab, true, true, true).is_none());
     }
+
+    #[test]
+    fn move_snapping_aligns_edges_within_threshold_and_preserves_size() {
+        let r = RECT { left: 206, top: 95, right: 506, bottom: 295 };
+        let snapped = snap_move_rect(r, &[0, 200, 1920], &[0, 100, 1040], 10);
+        assert_eq!((snapped.left, snapped.top, snapped.right, snapped.bottom), (200, 100, 500, 300));
+
+        // Right/bottom edges snap too while keeping width and height intact.
+        let r2 = RECT { left: 1612, top: 834, right: 1912, bottom: 1034 };
+        let snapped2 = snap_move_rect(r2, &[0, 1920], &[0, 1040], 10);
+        assert_eq!((snapped2.left, snapped2.top, snapped2.right, snapped2.bottom), (1620, 840, 1920, 1040));
+
+        // Beyond threshold: untouched.
+        let far = RECT { left: 250, top: 250, right: 550, bottom: 450 };
+        let same = snap_move_rect(far, &[0, 200, 1920], &[0, 100, 1040], 10);
+        assert_eq!((same.left, same.top, same.right, same.bottom), (250, 250, 550, 450));
+    }
+
+    #[test]
+    fn sizing_snapping_only_moves_dragged_edges_and_respects_minimums() {
+        // Dragging bottom-right corner snaps right & bottom only, leaving left & top untouched.
+        let mut r = RECT { left: 105, top: 104, right: 394, bottom: 293 };
+        snap_sizing_rect(&mut r, WMSZ_BOTTOMRIGHT, &[100, 400], &[100, 300], 10, 120, 80);
+        assert_eq!((r.left, r.top, r.right, r.bottom), (105, 104, 400, 300));
+
+        // Never shrinks below min_w/min_h even when a snap target lies inside the minimum.
+        let mut tight = RECT { left: 100, top: 100, right: 222, bottom: 182 };
+        snap_sizing_rect(&mut tight, WMSZ_BOTTOMRIGHT, &[215], &[175], 10, 120, 80);
+        assert_eq!((tight.right, tight.bottom), (222, 182));
+    }
