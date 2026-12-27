@@ -6,12 +6,10 @@ use super::*;
 /// wheel/touch scrolling and click jumps, and the row hit targets come from the same layout items. The GPU scene
 /// draws the rail itself when active; GDI draws this one only when painting falls back to GDI.
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn draw_start_letter_rail(dc: HDC, w: i32, layout: &StartLayout, sy: i32, vp_top: i32, vp_bot: i32, card: u32, f_txt: HFONT, f_semi: HFONT, f_small: HFONT, over: Option<Act>) {
+pub(super) unsafe fn draw_start_letter_rail(dc: HDC, layout: &StartLayout, sy: i32, vp_top: i32, vp_bot: i32, card: u32, f_txt: HFONT, f_semi: HFONT, f_small: HFONT, over: Option<Act>) {
     if layout.rail.is_empty() {
         return;
     }
-    let saved = SaveDC(dc);
-    IntersectClipRect(dc, 0, sc(vp_top), sc(w), sc(vp_bot));
     let max_y = max_scroll_y(layout.content_h);
     if let Some(active) = active_rail(&layout.rail, sy, max_y) {
         for (i, item) in layout.rail.iter().enumerate() {
@@ -28,5 +26,4 @@ pub(super) unsafe fn draw_start_letter_rail(dc: HDC, w: i32, layout: &StartLayou
         }
         SelectObject(dc, f_txt);
     }
-    RestoreDC(dc, saved);
 }

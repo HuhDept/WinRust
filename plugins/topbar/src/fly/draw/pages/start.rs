@@ -183,7 +183,7 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, bits: *mut u32, _k: Kind
     }
 
     RestoreDC(dc, saved);
-    draw_start_letter_rail(dc, w, &layout, sy, vp_top, vp_bot, card, f_txt, f_semi, f_small, over);
+    draw_start_letter_rail(dc, &layout, sy, vp_top, vp_bot, card, f_txt, f_semi, f_small, over);
     if RectVisible(dc, &r(0, vp_bot, w, h)) != 0 {
         draw_start_footer(dc, w, h, f_glyph, f_small, over);
     }
