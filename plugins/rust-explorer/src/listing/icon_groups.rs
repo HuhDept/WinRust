@@ -56,10 +56,11 @@ pub(crate) unsafe fn fill_icon_groups_at(list: HWND, keep_y: Option<i32>) {
     ui::reset_hover();
     let (specs, present, titles, collapsed) = ST.with_borrow(|st| {
         let mut present = vec![false; st.groups.len().max(1)];
+        let full_paths = ui::searching() || is_home(&st.dir);
         let specs: Vec<(String, i32)> = st.rows.iter().filter(|r| !r.hdr).map(|r| {
             let b = (r.grp.max(0) as usize).min(present.len() - 1);
             present[b] = true;
-            (shown_name(&r.name, false), b as i32 + 1)
+            (display_label(&r.name, false, full_paths), b as i32 + 1)
         }).collect();
         (specs, present, st.groups.clone(), st.collapsed.clone())
     });
