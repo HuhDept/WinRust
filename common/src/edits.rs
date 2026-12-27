@@ -1,4 +1,5 @@
 //! What a plain text field of Windows (`EDIT`) does not do by itself.
+pub mod words;
 
 use windows_sys::Win32::{
     Foundation::HWND,

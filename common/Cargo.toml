@@ -5,6 +5,7 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 
 [dependencies]
+unicode-segmentation = "1"
 miniz_oxide = "0.9"
 quick-xml = "0.41"
 sha2 = "0.10.8"
