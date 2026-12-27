@@ -195,7 +195,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         CALLBACK => {
             if wp == ABN_FULLSCREENAPP as usize {
                 fs_update(hwnd);
-            } else if wp == ABN_POSCHANGED as usize && work_area_drifted() && may_fix_drift() {
+            } else if wp == ABN_POSCHANGED as usize && (placement::explorer_appbar::manages_hwnd(hwnd) || work_area_drifted()) && may_fix_drift() {
                 place(hwnd);
             }
         }
@@ -249,12 +249,12 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             lang::stop(); desk_icons::reset(); popups::stop_desktop_watch();
             drop_target::uninstall(hwnd);
             notify_ui::on_destroy();
-            let mut ab: APPBARDATA = zeroed();
-            ab.cbSize = size_of::<APPBARDATA>() as u32;
-            ab.hWnd = hwnd;
-            SHAppBarMessage(ABM_REMOVE, &mut ab);
             let [l, t, r, b] = tray::appbar::on_bar_destroy(barmon::rect());
-            set_work_area(RECT { left: l, top: t, right: r, bottom: b }); // ours: give the strip back
+            if !placement::explorer_appbar::remove(hwnd) {
+                let mut ab = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: hwnd, ..zeroed() };
+                SHAppBarMessage(ABM_REMOVE, &mut ab);
+                set_work_area(RECT { left: l, top: t, right: r, bottom: b }); // ours: give the strip back
+            }
             second::release();
             release_host(hwnd); touchpad::give_back(); system_theme::restore();
             show_taskbar(OLD_STATE.get());

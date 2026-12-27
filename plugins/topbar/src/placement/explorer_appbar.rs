@@ -27,40 +27,23 @@ struct Slots {
 }
 
 impl Slots {
-    fn sync_tray(&mut self, tray: isize) {
-        if self.tray != tray {
-            self.tray = tray;
-            self.bars.clear();
-        }
-    }
+    fn sync_tray(&mut self, tray: isize) { if self.tray != tray { self.tray = tray; self.bars.clear(); } }
     fn has(&self, hwnd: isize) -> bool { self.bars.iter().any(|b| b.hwnd == hwnd) }
     fn insert(&mut self, hwnd: isize, mon: [i32; 4]) {
-        if let Some(slot) = self.bars.iter_mut().find(|b| b.hwnd == hwnd) {
-            slot.mon = mon;
-        } else {
-            self.bars.push(BarSlot { hwnd, mon, last_pos: None });
-        }
+        if let Some(slot) = self.bars.iter_mut().find(|b| b.hwnd == hwnd) { slot.mon = mon; }
+        else { self.bars.push(BarSlot { hwnd, mon, last_pos: None }); }
     }
-    fn last_pos(&self, hwnd: isize) -> Option<(u32, [i32; 4])> {
-        self.bars.iter().find(|b| b.hwnd == hwnd).and_then(|b| b.last_pos)
-    }
+    fn last_pos(&self, hwnd: isize) -> Option<(u32, [i32; 4])> { self.bars.iter().find(|b| b.hwnd == hwnd).and_then(|b| b.last_pos) }
     fn set_pos(&mut self, hwnd: isize, mon: [i32; 4], pos: (u32, [i32; 4])) {
-        if let Some(slot) = self.bars.iter_mut().find(|b| b.hwnd == hwnd) {
-            slot.mon = mon;
-            slot.last_pos = Some(pos);
-        }
+        if let Some(slot) = self.bars.iter_mut().find(|b| b.hwnd == hwnd) { slot.mon = mon; slot.last_pos = Some(pos); }
     }
     fn remove(&mut self, hwnd: isize) -> bool {
         let before = self.bars.len();
         self.bars.retain(|b| b.hwnd != hwnd);
         self.bars.len() != before
     }
-    fn manages_hwnd(&self, hwnd: isize) -> bool {
-        self.bars.iter().any(|b| b.hwnd == hwnd && b.last_pos.is_some())
-    }
-    fn manages_monitor(&self, mon: [i32; 4]) -> bool {
-        self.bars.iter().any(|b| b.mon == mon && b.last_pos.is_some())
-    }
+    fn manages_hwnd(&self, hwnd: isize) -> bool { self.bars.iter().any(|b| b.hwnd == hwnd && b.last_pos.is_some()) }
+    fn manages_monitor(&self, mon: [i32; 4]) -> bool { self.bars.iter().any(|b| b.mon == mon && b.last_pos.is_some()) }
 }
 
 thread_local! {
@@ -76,6 +59,16 @@ pub(crate) fn edge_code(edge: workarea::Edge) -> u32 {
         workarea::Edge::Top => ABE_TOP,
         workarea::Edge::Right => ABE_RIGHT,
         workarea::Edge::Bottom => ABE_BOTTOM,
+    }
+}
+
+/// Work area on `mon` excluding the applied AppBar strip `rc` on `edge`.
+pub(crate) fn work_excluding_bar([mx, my, mr, mb]: [i32; 4], edge: workarea::Edge, rc: [i32; 4]) -> [i32; 4] {
+    match edge {
+        workarea::Edge::Left => [rc[2], my, mr, mb],
+        workarea::Edge::Right => [mx, my, rc[0], mb],
+        workarea::Edge::Top => [mx, rc[3], mr, mb],
+        workarea::Edge::Bottom => [mx, my, mr, rc[1]],
     }
 }
 
@@ -117,15 +110,7 @@ pub(crate) fn clamp_queried_rect(mon: [i32; 4], edge: workarea::Edge, strip: i32
 }
 
 /// Packs `APPBARMSGDATAV2` in native pointer-width layout (0x40 bytes on 64-bit, 0x38 bytes on 32-bit).
-pub(crate) fn pack_appbar_msg(
-    hwnd: u32,
-    callback: u32,
-    edge: u32,
-    rc: [i32; 4],
-    message: u32,
-    shared: usize,
-    pid: u32,
-) -> Vec<u8> {
+pub(crate) fn pack_appbar_msg(hwnd: u32, callback: u32, edge: u32, rc: [i32; 4], message: u32, shared: usize, pid: u32) -> Vec<u8> {
     let len = if size_of::<usize>() >= 8 { 0x40 } else { 0x38 };
     let mut d = vec![0u8; len];
     d[0x00..0x04].copy_from_slice(&APPBAR_DATA_V2_SIZE.to_le_bytes());
