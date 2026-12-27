@@ -129,7 +129,7 @@ fn main() {
         return;
     }
     let desktop = winrust_common::launch::args().nth(1).as_deref() == Some("--desktop");
-    if !desktop && !bin && startup::forward_file_window() { return; }
+    if !desktop && !bin && startup::stop_for_forwarding() { return; }
     let _desktop_guard = if desktop {
         match claim_desktop_instance() {
             Some(g) => Some(g),
@@ -172,7 +172,7 @@ fn main() {
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(desk::workerw_proc), hInstance: inst, lpszClassName: w("WorkerW").as_ptr(), ..std::mem::zeroed() });
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(desk::defview_proc), hInstance: inst, lpszClassName: w("SHELLDLL_DefView").as_ptr(), ..std::mem::zeroed() });
             let (vx, vy, vw, vh) = virt(); // every monitor: the wallpaper reaches the secondary ones too (#67)
-            let d = CreateWindowExW(WS_EX_TOOLWINDOW, pm.as_ptr(), w("rs-desktop").as_ptr(), WS_POPUP, vx, vy, vw, vh, 0 as _, 0 as _, inst, ptr::null());
+            let d = CreateWindowExW(WS_EX_TOOLWINDOW, pm.as_ptr(), w("rs-desktop").as_ptr(), desk::DESKTOP_STYLE, vx, vy, vw, vh, 0 as _, 0 as _, inst, ptr::null());
             SetWindowPos(d, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
             ptr::null_mut()
         } else {

@@ -36,7 +36,7 @@ pub(crate) unsafe fn battery(dc: HDC, cx: i32, cy: i32, side: i32, ink: u32) -> 
     let theme = opt(Opt::SystemIcons);
     let side = if theme == 5 { side * 9 / 10 } else { side }.max(1);
     let ink = if crate::paint::battery_moves(pct, ac) {
-        mix(ink, pal().text, pulse(now_ms()))
+        mix(ink, icon_ink(), pulse(now_ms()))
     } else { ink };
     if theme == 0 {
         // Classic uses the native outline, including in Quick Settings.

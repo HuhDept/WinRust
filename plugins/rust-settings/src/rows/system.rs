@@ -24,9 +24,9 @@ pub(crate) fn apps_rows(apps: &[ext::App], query: &str, order: AppOrder) -> Vec<
     let count = if query.is_empty() { apps.len().to_string() } else { format!("{} / {}", list.len(), apps.len()) };
     let mut rows = vec![Row::Header(tf!("Установленные программы: {}", "Installed programs: {}", ja: "インストール済みのプログラム: {}", pt: "Programas instalados: {}", zh: "已安装程序：{}", es: "Programas instalados: {}", de: "Installierte Programme: {}", fr: "Programmes installés\u{00a0}: {}", tr: "Kurulu programlar: {}", tw: "已安裝程式：{}", uk: "Установлені програми: {}", ar: "البرامج المثبّتة: {}", pl: "Zainstalowane programy: {}", count))];
     let label = match order {
-        AppOrder::Date => t!("по дате установки", "install date", ja: "インストール日", pt: "data de instalação", zh: "安装日期", es: "fecha de instalación", de: "nach Installationsdatum", fr: "date d’installation", tr: "kurulum tarihi", tw: "安裝日期", uk: "за датою встановлення", ar: "تاريخ التثبيت", pl: "data instalacji"),
-        AppOrder::Size => t!("по размеру", "size", ja: "サイズ", pt: "tamanho", zh: "大小", es: "tamaño", de: "nach Größe", fr: "taille", tr: "boyut", tw: "大小", uk: "за розміром", ar: "الحجم", pl: "rozmiar"),
-        AppOrder::Name => t!("по имени", "name", ja: "名前", pt: "nome", zh: "名称", es: "nombre", de: "nach Name", fr: "nom", tr: "ad", tw: "名稱", uk: "за назвою", ar: "الاسم", pl: "nazwa"),
+        AppOrder::Date => t!("по дате установки", "install date", ja: "インストール日", pt: "data de instalação", zh: "安装日期", es: "fecha de instalación", de: "Installationsdatum", fr: "date d’installation", tr: "kurulum tarihi", tw: "安裝日期", uk: "за датою встановлення", ar: "تاريخ التثبيت", pl: "data instalacji"),
+        AppOrder::Size => t!("по размеру", "size", ja: "サイズ", pt: "tamanho", zh: "大小", es: "tamaño", de: "Größe", fr: "taille", tr: "boyut", tw: "大小", uk: "за розміром", ar: "الحجم", pl: "rozmiar"),
+        AppOrder::Name => t!("по имени", "name", ja: "名前", pt: "nome", zh: "名称", es: "nombre", de: "Name", fr: "nom", tr: "ad", tw: "名稱", uk: "за назвою", ar: "الاسم", pl: "nazwa"),
     };
     rows.push(Row::Item(t!("Сортировка", "Sort by", ja: "並べ替え", pt: "Classificar por", zh: "排序方式", es: "Ordenar por", de: "Sortieren nach", fr: "Trier par", tr: "Sırala", tw: "排序方式", uk: "Сортування", ar: "فرز حسب", pl: "Sortuj według").into(), label.into(), Cmd::AppsSort));
     if list.is_empty() && !query.is_empty() {

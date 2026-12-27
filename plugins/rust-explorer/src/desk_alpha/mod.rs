@@ -47,12 +47,12 @@ impl Surface {
 }
 
 #[derive(Hash, PartialEq, Eq, Clone)]
-struct LabelKey { text: String, max_w: i32, px10: i32, lines: u8 }
+struct LabelKey { text: String, max_w: i32, px10: i32, lines: u8, dpi: u32 }
 struct CachedLabel { gp: *mut GpBitmap, w: i32, h: i32, text_h: i32, pad: i32, used: u64, _buf: Box<[u32]> }
 impl Drop for CachedLabel { fn drop(&mut self) { if !self.gp.is_null() { unsafe { GdipDisposeImage(self.gp as *mut GpImage); } } } }
 
 #[derive(Clone)]
-struct ItemLayout { idx: usize, name: String, sys_idx: i32, link: bool, thumb_path: Option<PathBuf>, cx: i32, iy: i32, lbl_top: i32, max_lbl_w: i32, tile: RECT, sel: bool, drop_lit: bool, clip: u8 }
+struct ItemLayout { idx: usize, name: String, sys_idx: i32, link: bool, thumb_path: Option<PathBuf>, cx: i32, iy: i32, lbl_top: i32, max_lbl_w: i32, tile: RECT, sel: bool, drop_lit: bool, clip: u8, dpi: u32 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct DragGhostIcon {
@@ -82,6 +82,7 @@ struct DeskState {
     font_px: f32,
     cw: i32,
     ch: i32,
+    dpi_gen: u32,
 }
 impl DeskState {
     /// The items for editing: copied only while a render still holds its snapshot of them.
@@ -99,7 +100,7 @@ thread_local! {
     static SURFACE: RefCell<Surface> = RefCell::new(Surface::default());
     static LABELS: RefCell<HashMap<LabelKey, CachedLabel>> = RefCell::new(HashMap::new());
     static LABEL_TICK: Cell<u64> = const { Cell::new(0) };
-    static SYS_FONT: RefCell<Option<(String, i32, LOGFONTW)>> = const { RefCell::new(None) };
+    static SYS_FONT: RefCell<Option<(u32, String, LOGFONTW)>> = const { RefCell::new(None) };
 }
 
 // ---------- Geometry & Gaussian Shadow Helpers ----------
@@ -197,7 +198,7 @@ mod label;
 mod rename;
 mod render;
 pub use label::{clear_label_cache, set_live, invalidate_wallpaper, request_render, set_drag_ghost, attach};
-pub(crate) use font::{label_font_px, label_max_width, wrap_label};
+pub(crate) use font::{label_font_px, label_max_width, wrap_label, desktop_logfont_for_dpi};
 pub(crate) use rename::{begin_rename, reset_blink};
 #[cfg(test)]
 use font::font_family_candidates;
@@ -347,7 +348,7 @@ mod tests {
     fn render_snapshot_shares_items_until_they_are_edited() {
         let item = |idx: usize| ItemLayout {
             idx, name: format!("Item {idx}"), sys_idx: 0, link: false, thumb_path: Some(PathBuf::from(format!(r"C:\Users\Public\Desktop\Item {idx}.png"))),
-            cx: 0, iy: 0, lbl_top: 0, max_lbl_w: 0, tile: RECT { left: 0, top: 0, right: 10, bottom: 10 }, sel: false, drop_lit: false, clip: 0,
+            cx: 0, iy: 0, lbl_top: 0, max_lbl_w: 0, tile: RECT { left: 0, top: 0, right: 10, bottom: 10 }, sel: false, drop_lit: false, clip: 0, dpi: 96,
         };
         let mut s = DeskState { items: Rc::new(vec![item(0), item(1)]), ..Default::default() };
         // a render snapshot is the same list, not a copy of every name and path
@@ -551,7 +552,7 @@ mod tests {
                 s.icon_px = 48;
                 s.items = Rc::new(vec![ItemLayout {
                     idx: 0, name: "App".into(), sys_idx: 0, link: false, thumb_path: None, cx, iy, lbl_top: iy + 53, max_lbl_w: 68,
-                    tile, sel: false, drop_lit: false, clip: 0,
+                    tile, sel: false, drop_lit: false, clip: 0, dpi: 96,
                 }]);
             });
             guard._suppress = Some(SuppressPostGuard::new());

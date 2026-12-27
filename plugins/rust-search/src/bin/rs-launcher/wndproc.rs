@@ -36,8 +36,18 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             // window taking the foreground back right after the card appeared both deactivate it for a few
             // milliseconds, and the foreground comes back on its own. Re-check after a delay and close only then, if
             // the card is still open and still not in front (#1829).
-            if (wp & 0xffff) as u32 == WA_INACTIVE && st(|s| s.ta > 0.0 && !s.busy && !matches!(s.purge, Some(Purge::Scanning(_) | Purge::Working(_)))) {
-                SetTimer(h, T_DEACTIVATE, 200, None);
+            if (wp & 0xffff) as u32 == WA_INACTIVE {
+                if st(|s| s.ta > 0.0 && !s.busy && !matches!(s.purge, Some(Purge::Scanning(_) | Purge::Working(_)))) {
+                    SetTimer(h, T_DEACTIVATE, 200, None);
+                }
+            } else {
+                // Back in front (for example after Win+Shift+S closes its overlay): the card owns no child controls,
+                // and Windows may hand activation back without restoring keyboard focus. Without this the card looks
+                // open but Esc and typing go nowhere until the user clicks it.
+                KillTimer(h, T_DEACTIVATE);
+                if GetFocus() != h {
+                    SetFocus(h);
+                }
             }
             0
         }
@@ -58,7 +68,11 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                     KillTimer(h, T_DEACTIVATE);
                     // a dialog or a purge in progress holds the card open, exactly as at the WM_ACTIVATE that scheduled this
                     let (blocked, ta) = st(|s| (s.busy || matches!(s.purge, Some(Purge::Scanning(_) | Purge::Working(_))), s.ta));
-                    if !blocked && close_after_deactivate(IsWindowVisible(h) != 0, ta, GetForegroundWindow() == h) {
+                    let front = GetForegroundWindow() == h;
+                    if front && GetFocus() != h {
+                        SetFocus(h); // active but without keyboard focus: restore it before deciding to stay open
+                    }
+                    if !blocked && close_after_deactivate(IsWindowVisible(h) != 0, ta, front) {
                         hide(h);
                     }
                 }

@@ -16,7 +16,7 @@ fn the_slide_stays_inside_its_area_and_comes_back() {
 
 #[test]
 fn look_names_are_clean_and_unique() {
-    let list = vec![i18n::style::Theme { name: "Night".into(), style: i18n::style::Style::Normal, colors: [u32::MAX; 7], opacity: 100 }];
+    let list = vec![i18n::style::Theme { name: "Night".into(), style: i18n::style::Style::Normal, colors: [u32::MAX; 8], opacity: 100 }];
     assert_eq!(clean_name("  a\tb\n "), "a b");
     assert_eq!(clean_name(""), "");
     assert_eq!(unique_look_name(&list, "Day"), "Day");
@@ -26,7 +26,7 @@ fn look_names_are_clean_and_unique() {
 #[test]
 fn a_look_stays_on_over_another_base_theme() {
     use i18n::style::{Style, Theme};
-    let mut colors = [u32::MAX; 7];
+    let mut colors = [u32::MAX; 8];
     colors[0] = 0x112233;
     let look = Theme { name: "Mine".into(), style: Style::Normal, colors, opacity: 100 };
     let mut other = Theme { style: Style::Mac, ..look.clone() };
@@ -34,7 +34,7 @@ fn a_look_stays_on_over_another_base_theme() {
     assert!(look_is_on(&look, &other)); // same colors, Oxid base
     other.colors[0] = 0x445566;
     assert!(!look_is_on(&look, &other));
-    let theme_only = Theme { name: "Oxid".into(), style: Style::Mac, colors: [u32::MAX; 7], opacity: 100 };
+    let theme_only = Theme { name: "Oxid".into(), style: Style::Mac, colors: [u32::MAX; 8], opacity: 100 };
     assert!(!look_is_on(&theme_only, &look.clone()));
     assert!(look_is_on(&theme_only, &Theme { style: Style::Mac, ..theme_only.clone() }));
 }

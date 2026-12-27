@@ -3,7 +3,7 @@
 //! high-DPI icon from `thumbicons` without allocating duplicate per-row fallback bitmaps (#3040).
 
 use std::{path::{Path, PathBuf}, sync::Mutex};
-use windows::{core::*, Win32::{Foundation::*, Graphics::Gdi::HBITMAP, System::Com::CoTaskMemFree, UI::Shell::{Common::ITEMIDLIST, *}}};
+use windows::{core::*, Win32::{Foundation::*, Graphics::Gdi::HBITMAP, System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize}, UI::Shell::{Common::ITEMIDLIST, *}}};
 use super::fileop::wide;
 
 /// WTS_E_EXTRACTIONPENDING / WTS_E_FAILEDEXTRACTION / WTS_E_EXTRACTIONTIMEDOUT
@@ -75,6 +75,24 @@ unsafe fn make_thumb(f: &IShellItemImageFactory, t: i32, main: isize, era: u32, 
         }
         Err(e) if is_definitive_no_thumb(e.code()) => ThumbFetch::NoThumb,
         Err(_) => ThumbFetch::Transient,
+    }
+}
+
+/// The picture of `path`, at most `size` on a side. While the shell still makes it: a smaller one it has already, if any, and `main`
+/// hears when the right one is there. A file that is only in the cloud (not `here`) is not read for it, nor for an icon. Blocks.
+pub fn image_so_far(path: &Path, size: i32, here: bool, main: isize, era: u32) -> Option<isize> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let size = SIZE { cx: size, cy: size };
+        let bmp = SHCreateItemFromParsingName::<_, _, IShellItemImageFactory>(PCWSTR(wide(&path.to_path_buf()).as_ptr()), None).and_then(|f| {
+            f.GetImage(size, SIIGBF_RESIZETOFIT | SIIGBF_THUMBNAILONLY).or_else(|e| {
+                let later = e.code() == STILL_MADE;
+                if later { listen(main, era, path); }
+                f.GetImage(size, if here && !later { SIIGBF_RESIZETOFIT } else { SIIGBF_RESIZETOFIT | SIIGBF_THUMBNAILONLY | SIIGBF_INCACHEONLY })
+            })
+        });
+        CoUninitialize();
+        bmp.ok().map(|b| b.0 as isize)
     }
 }
 

@@ -22,7 +22,7 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
         if let Some((kr, ka)) = rs.iter().copied().find(|(_, a)| *a == Act::Keyboard) {
             crate::mac::wash(dc, kr, if hot(ka) { 0.1 } else { 0.0 }, sc(8));
             SelectObject(dc, f_gs);
-            text(dc, "\u{E765}", kr, if hot(ka) { pal().text } else { mix(pal().dim, pal().bg, 0.3) }, DT_CENTER);
+            text(dc, "\u{E765}", kr, if hot(ka) { icon_ink() } else { mix(pal().dim, pal().bg, 0.3) }, DT_CENTER);
         }
         fill(dc, r(0, 66 - 4, w, 66 - 4 + 1), line, 0);
     }
@@ -95,7 +95,7 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
             let rc = RECT { top: rc.top + sc(1), bottom: rc.bottom - sc(1), ..*rc };
             crate::mac::wash(dc, rc, if hot(*a) { 0.08 } else { 0.0 }, sc(8));
             SelectObject(dc, f_link);
-            text(dc, glyph, RECT { left: rc.left + sc(6), right: rc.left + sc(28), ..rc }, if hot(*a) { pal().text } else { mix(pal().text, pal().dim, 0.6) }, DT_CENTER);
+            text(dc, glyph, RECT { left: rc.left + sc(6), right: rc.left + sc(28), ..rc }, if hot(*a) { icon_ink() } else { mix(icon_ink(), pal().dim, 0.6) }, DT_CENTER);
             SelectObject(dc, f_small);
             text(dc, winrust_common::tables::extra(en, t!(ru, en, ja: ja, pt: pt, zh: zh)), RECT { left: rc.left + sc(34), right: rc.right - sc(4), ..rc }, if hot(*a) { pal().text } else { mix(pal().text, pal().dim, 0.25) }, DT_LEFT | DT_END_ELLIPSIS);
         }
@@ -167,7 +167,7 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
             crate::mac::wash(dc, *rc, if hot(*a) { 0.1 } else { 0.0 }, sc(10));
         }
         SelectObject(dc, f_glyph);
-        text(dc, power_face(p).0, *rc, if armed { white } else if hot(*a) { pal().text } else { pal().dim }, DT_CENTER);
+        text(dc, power_face(p).0, *rc, if armed { white } else if hot(*a) { icon_ink() } else { pal().dim }, DT_CENTER);
         if update && matches!(p, 2 | 3) && !armed {
             // a Windows update waits for this button: a dot in the accent at its corner
             let d = sc(6) as f32;
@@ -242,7 +242,7 @@ pub(in crate::fly::draw) unsafe fn mac_menu_rows(dc: HDC, rs: &[(RECT, Act)], ho
             let mut lx = rc.left + if checks { sc(26) } else { sc(12) };
             if it.on {
                 SelectObject(dc, f_gs);
-                text(dc, "\u{E73E}", RECT { left: rc.left + sc(6), right: rc.left + sc(24), ..rc }, ink(pal().text), DT_CENTER);
+                text(dc, "\u{E73E}", RECT { left: rc.left + sc(6), right: rc.left + sc(24), ..rc }, ink(icon_ink()), DT_CENTER);
             }
             if !it.icon.is_null() {
                 crate::mac::draw_icon(dc, it.icon, lx as f32, ((rc.top + rc.bottom) / 2 - sc(8)) as f32, sc(16) as f32, 0.0);

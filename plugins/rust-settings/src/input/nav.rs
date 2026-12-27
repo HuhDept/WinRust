@@ -195,3 +195,13 @@ pub(crate) unsafe fn clamp_scroll(hwnd: HWND, by: i32) {
         });
     }
 }
+
+/// Is this WM_APPCOMMAND the back button? The bits above 12 tell the device it comes from.
+pub(crate) fn goes_back(lp: LPARAM) -> bool { (lp >> 16) & 0xFFF == 1 /* APPCOMMAND_BROWSER_BACKWARD */ }
+
+#[test]
+fn only_the_back_button_goes_back() {
+    assert!(goes_back(0x8001_0040)); // a mouse, its button still held
+    assert!(goes_back(0x0001_0000)); // a keyboard
+    assert!(!goes_back(0x8002_0000)); // forward
+}

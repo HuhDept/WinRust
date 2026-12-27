@@ -1,6 +1,6 @@
 use super::*;
 use std::result::Result::Ok;
-use super::font::{desktop_logfont, wrap_label};
+use super::font::{desktop_logfont_for_dpi, wrap_label};
 use super::input::{desk_list_sub};
 use super::render::{render_core};
 use std::{mem::size_of, ptr};
@@ -70,7 +70,7 @@ fn next_label_tick() -> u64 {
 unsafe fn build_cached_label(key: &LabelKey) -> Option<CachedLabel> {
     let max_w = key.max_w.max(24);
     let pad = 4i32; // the 5x5 blur reaches 2 px, the shadow sits 1 px down and right
-    let (alpha_mask, bw, bh, measured_h) = gdi_text_mask(&desktop_logfont(), &key.text, max_w, key.lines, pad)?;
+    let (alpha_mask, bw, bh, measured_h) = gdi_text_mask(&desktop_logfont_for_dpi(key.dpi), &key.text, max_w, key.lines, pad)?;
     let shadow = crate::desktop::shadow::desktop_label_shadows();
     let mut final_px = composite_label(&alpha_mask, bw as usize, bh as usize, shadow).into_boxed_slice();
     let mut gp: *mut GpBitmap = ptr::null_mut();
@@ -83,8 +83,8 @@ fn evict_cutoff(ticks: &mut [u64], evict: usize) -> u64 {
     *ticks.select_nth_unstable(idx).1
 }
 
-pub(super) unsafe fn ensure_label(text: &str, max_w: i32, font_px: f32, lines: u8) -> Option<(*mut GpBitmap, i32, i32, i32, i32)> {
-    let key = LabelKey { text: text.to_string(), max_w: max_w.max(24), px10: (font_px * 10.0).round() as i32, lines };
+pub(super) unsafe fn ensure_label(text: &str, max_w: i32, font_px: f32, lines: u8, dpi: u32) -> Option<(*mut GpBitmap, i32, i32, i32, i32)> {
+    let key = LabelKey { text: text.to_string(), max_w: max_w.max(24), px10: (font_px * 10.0).round() as i32, lines, dpi };
     if let Some(hit) = LABELS.with_borrow_mut(|m| m.get_mut(&key).map(|c| { c.used = next_label_tick(); (c.gp, c.w, c.h, c.text_h, c.pad) })) {
         return Some(hit);
     }
@@ -116,6 +116,7 @@ pub(super) unsafe fn draw_crisp_marquee(g: *mut GpGraphics, mr: RECT, accent: u3
 pub unsafe fn clear_label_cache() {
     LABELS.with_borrow_mut(|m| m.clear());
     SYS_FONT.with_borrow_mut(|f| *f = None);
+    super::font::clear_font_cache();
 }
 
 fn rects_eq(a: &[RECT], b: &[RECT]) -> bool {
@@ -209,6 +210,27 @@ pub(super) unsafe fn surface_extent(list: HWND, live: bool) -> (i32, i32) {
         let mut cr: RECT = std::mem::zeroed();
         if GetClientRect(list, &mut cr) == 0 { return (0, 0); }
         (cr.right, cr.bottom)
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn label_bitmaps_are_cached_per_monitor_dpi() {
+    crate::ui::gdiplus_start();
+    unsafe {
+        let px96 = super::font::label_font_px_for_dpi(96);
+        let px192 = super::font::label_font_px_for_dpi(192);
+        let px240 = super::font::label_font_px_for_dpi(240);
+        assert!((px192 - px96 * 2.0).abs() <= 1.0, "200% must roughly double 100%: {} -> {}", px96, px192);
+        assert!((px240 - px96 * 2.5).abs() <= 1.0, "250% must be 2.5x 100%: {} -> {}", px96, px240);
+        clear_label_cache();
+        let a = ensure_label("示例应用", 120, px96, 2, 96).expect("96 DPI label");
+        let b = ensure_label("示例应用", 120, px192, 2, 192).expect("192 DPI label");
+        let c = ensure_label("示例应用", 120, px240, 2, 240).expect("240 DPI label");
+        assert!(a.1 > 0 && b.1 > 0 && c.1 > 0);
+        assert_eq!(LABELS.with_borrow(|m| m.keys().filter(|k| k.dpi == 96 || k.dpi == 192 || k.dpi == 240).count()), 3, "each monitor DPI needs its own cached bitmap");
+        clear_label_cache();
+        assert!(LABELS.with_borrow(|m| m.is_empty()));
     }
 }
 
