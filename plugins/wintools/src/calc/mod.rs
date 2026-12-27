@@ -101,6 +101,18 @@ mod tests {
     }
 
     #[test]
+    fn grouped_decimal_comma_input() {
+        assert_eq!(calc_with("1.234,56+1", true).map(|n| n.show()).as_deref(), Some("1235.56"));
+        assert_eq!(calc_with("1.234.567,5*2", true).map(|n| n.show()).as_deref(), Some("2469135"));
+        assert!(calc_with("1.234,56+1", false).is_none());
+        assert_eq!(calc_with("1.234+1", true).map(|n| n.show()).as_deref(), Some("2.234"));
+        assert_eq!(calc_with("1,234.56+1.234,56", true).map(|n| n.show()).as_deref(), Some("2469.12"));
+        for s in ["1.23,56+1", "1.234,5,6+1", "0.123,45+1", "1..234,56+1"] {
+            assert!(calc_with(s, true).is_none(), "{s}");
+        }
+    }
+
+    #[test]
     fn abs_preserves_exact_integers_and_fractional_behavior() {
         for decimal_comma in [false, true] {
             for (s, v) in [
