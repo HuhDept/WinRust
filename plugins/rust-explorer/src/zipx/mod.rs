@@ -121,7 +121,7 @@ pub use write::{Prepared, prepare, Writer, dos_time};
 use names::{CP437_HIGH, decode_name};
 
 /// Path relative to the ZIP root and whether it was stored without a './' prefix.
-fn entry_path(name: &str) -> (&str, bool) {
+pub(crate) fn entry_path(name: &str) -> (&str, bool) {
     let plain = name.trim_start_matches('/');
     let mut path = plain;
     while let Some(rest) = path.strip_prefix("./") {

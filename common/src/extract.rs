@@ -127,8 +127,8 @@ fn le(d: &[u8], at: usize, n: usize) -> Option<usize> {
     Some(d.get(at..at.checked_add(n)?)?.iter().rev().fold(0, |v, &b| v << 8 | b as usize))
 }
 
-/// The parts of a document that hold its text, out of the zip's central directory.
-fn ooxml(zip: &[u8]) -> Option<String> {
+/// Original-case text from Office Open XML, bounded by MAX_TEXT after decompression.
+pub fn ooxml(zip: &[u8]) -> Option<String> {
     ooxml_with_budget(zip, MAX_TEXT)
 }
 

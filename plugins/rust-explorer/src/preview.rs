@@ -44,12 +44,12 @@ pub(crate) fn is_off() -> bool {
     off
 }
 
-fn is_media(p: &Path) -> bool {
+pub(super) fn is_media(p: &Path) -> bool {
     super::is_pic(p) || p.extension().and_then(|e| e.to_str()).is_some_and(|e| ["mp4", "mkv", "avi", "mov", "wmv", "webm", "m4v", "mpg", "mpeg", "ts"].contains(&e.to_ascii_lowercase().as_str()))
 }
 
 /// Only a file that is really here: reading a cloud-only one would download it (#134).
-fn local_file(p: &Path) -> bool {
+pub(super) fn local_file(p: &Path) -> bool {
     const REMOTE: u32 = 0x1000 | 0x0004_0000 | 0x0040_0000; // OFFLINE, RECALL_ON_OPEN, RECALL_ON_DATA_ACCESS
     fs::metadata(p).is_ok_and(|m| m.is_file() && m.file_attributes() & REMOTE == 0)
 }

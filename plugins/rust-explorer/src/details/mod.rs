@@ -262,6 +262,7 @@ pub(super) unsafe fn toggle(h: HWND) {
 
 /// The selection, the listing or a folder size changed: repaint the details.
 pub(super) fn refresh() {
+    crate::file_preview::refresh();
     let h = window();
     if !h.is_null() && !desk() { unsafe { InvalidateRect(h, ptr::null(), 0); } }
 }
@@ -270,5 +271,6 @@ pub(super) fn refresh() {
 mod layout;
 mod paint;
 mod snapshot;
+pub(crate) use snapshot::paint_image;
 mod window;
 pub(super) use window::proc;

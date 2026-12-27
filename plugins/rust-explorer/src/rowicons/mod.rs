@@ -427,3 +427,13 @@ mod tests {
         refresh_types();
     }
 }
+
+// Called only by the preview worker. Do not query shell extensions during paint.
+pub(crate) fn type_icon(name: &str, is_dir: bool) -> i32 {
+    let key = if is_dir { "\\".to_string() } else { suffix(name) };
+    if let Some(i) = BY_TYPE.with_borrow(|m| m.get(&key).copied()) { return i; }
+    let icon = general_icon(&if is_dir { "x".to_string() } else { format!("x{key}") }, is_dir);
+    BY_TYPE.with_borrow_mut(|m| m.insert(key, icon));
+    icon
+}
+

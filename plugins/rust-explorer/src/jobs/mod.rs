@@ -246,6 +246,7 @@ mod archive;
 mod copy;
 mod delete;
 mod tar_rar;
+pub(crate) use tar_rar::{preview_headers, preview_member, ArchiveItem};
 mod under;
 mod volume;
 mod walk;
