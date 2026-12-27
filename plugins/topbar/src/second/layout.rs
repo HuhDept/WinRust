@@ -216,7 +216,7 @@ pub(super) fn entries() -> Vec<Entry> {
 
 /// The BTNS indices this bar shows, Start first (unless hidden), and Search's slots (`SEARCH_SLOT`) next to Start.
 pub(super) unsafe fn shown(w: HWND) -> Vec<usize> {
-    let own = if crate::opt(crate::Opt::OwnMonitor) != 0 { Some(crate::mon_id(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST))) } else { None };
+    let own = if crate::opt(crate::Opt::OwnMonitor) != 0 { Some(crate::mon_id(super::monitor_of(w).unwrap_or_else(|| MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST)))) } else { None };
     search::placed(pick(&entries(), own, crate::opt(crate::Opt::SecondNoStart) != 0, crate::opt(crate::Opt::SecondNoPins) != 0))
 }
 
