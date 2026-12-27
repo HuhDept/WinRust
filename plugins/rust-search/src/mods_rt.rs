@@ -60,7 +60,6 @@ fn rt<R>(f: impl FnOnce(&mut Rt) -> R) -> R {
 static MAIN: AtomicIsize = AtomicIsize::new(0);
 static WIDGETS: Mutex<Vec<(usize, usize, String)>> = Mutex::new(Vec::new());
 static EXPAND: Mutex<Vec<(String, usize, usize)>> = Mutex::new(Vec::new()); // (trigger, script, block)
-static TYPED: Mutex<String> = Mutex::new(String::new());
 
 fn scripts() -> Scripts {
     st(|s| s.scripts.iter().map(|x| x.2.clone()).collect())
@@ -128,6 +127,7 @@ pub unsafe fn reset(h: HWND) {
     let timers = !every.is_empty() || !at.is_empty() || !widgets.is_empty() || battery;
     *EXPAND.lock().unwrap() = expand;
     let need_kb = !EXPAND.lock().unwrap().is_empty();
+    clear_kb_buffer();
     let (old_hooks, old_clip, old_kb) = rt(|r| {
         r.every = every;
         r.at = at;
@@ -149,6 +149,7 @@ pub unsafe fn reset(h: HWND) {
         rt(|r| r.clip = clip);
     }
     if need_kb && old_kb == 0 {
+        ensure_kb_worker();
         let k = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_hook), GetModuleHandleW(null()), 0);
         rt(|r| r.kb = k as isize);
     } else if !need_kb && old_kb != 0 {
@@ -243,7 +244,7 @@ use pace::next_run;
 #[path = "mods_rt/dispatch.rs"]
 mod dispatch;
 pub use dispatch::{check_cli, clipboard_changed, expand, search_card, search_rows};
-use dispatch::{event, kb_hook, win_event};
+use dispatch::{clear_kb_buffer, ensure_kb_worker, event, kb_hook, win_event};
 
 #[cfg(test)]
 mod tests {

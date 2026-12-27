@@ -27,7 +27,7 @@ service, or the journal is not read up to its end), it walks the folder after th
 | `recent.rs` | search history |
 | `run.rs`, `run/suggest.rs` | Run mode (Win+R through topbar), history, and suggestion ranking |
 | `regsweep.rs` | registry traces of a deleted file: scan, back up to a `.reg`, then delete |
-| `mods_rt.rs`, `mods_rt/{dispatch,pace}.rs` | the runtime: `every` / `at` timers, `on` events, hooks, search rows, and text expansion |
+| `mods_rt.rs`, `mods_rt/{dispatch,pace}.rs` | the runtime: `every` / `at` timers, `on` events, hooks, search rows, and text expansion (`WH_KEYBOARD_LL` sends lock-free `Copy` snapshots via bounded `try_send` to a lazy `rs-kb-expand` worker; dropped events bump an epoch that clears the buffer; async dispatch trades microsecond latency against never tripping `LowLevelHooksTimeout`) |
 | `script.rs`, `script/{host,syntax,engine}.rs`, `script_host.rs` | the Rhai mod language, syntax preprocessor, sandboxed engine, and Win32 host bindings |
 | `signed.rs` | checks `mods/verified.txt` against `mods/verified.sig` ("checked by a moderator") |
 | `store_win.rs`, `store_win/{wnd,paint}.rs` | the mod store window, drawn by hand |
