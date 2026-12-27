@@ -44,8 +44,7 @@ pub(super) unsafe fn alt_tab(back: bool, by_row: bool) {
     let sw = SWWND.get();
     if IsWindowVisible(sw) == 0 {
         if by_row { return; } // A queued arrow must not reopen a dismissed switcher.
-        let mut v: Vec<HWND> = Vec::new();
-        EnumWindows(Some(collect), &mut v as *mut _ as LPARAM); // z-order: the active window first, then the one before it
+        let mut v = alt_tab_windows(); // z-order: the active window first, then the one before it
         let front = GetForegroundWindow(); // one snapshot: the order and the per-monitor pick must agree on the active window
         // per monitor: only the windows on the active window's monitor (the pointer's when the active window is not listed,
         // e.g. the desktop or the bar), shown on that monitor; one window or none too, never another monitor's. A minimized
