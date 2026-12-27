@@ -685,3 +685,24 @@
         assert_eq!(back_sh.items, order);
         let _ = fs::remove_dir_all(&base);
     }
+
+    #[test]
+    fn item_hit_testing_ignores_blank_space_in_icon_and_list_views() {
+        ui::set_dpi(96);
+        let mut sh = Sheet::new("Fence 1");
+        sh.items = vec!["a.txt".into()];
+        let w = 340;
+        let (x, y, cw, ch) = icon_slot(0, w, sh.scale);
+        let ipx = sc(sh.px());
+        // Icon view: center of the icon hits, far side/corner blank space misses
+        assert_eq!(item_at(POINT { x: x + cw / 2, y: y + sc(4) + ipx / 2 }, &sh, w, 1), Some(0));
+        assert_eq!(item_at(POINT { x: x + 1, y: y + 1 }, &sh, w, 1), None);
+        assert_eq!(item_at(POINT { x: x + cw - 1, y: y + ch - 1 }, &sh, w, 1), None);
+        assert_eq!(item_at(POINT { x: w - 20, y: y + sc(4) + ipx / 2 }, &sh, w, 1), None);
+
+        // List view: clicking on the icon/label hits, clicking trailing blank space on the right misses
+        sh.view = View::List;
+        let (ly, lh) = list_slot(0);
+        assert_eq!(item_at(POINT { x: PAD + sc(28), y: ly + lh / 2 }, &sh, w, 1), Some(0));
+        assert_eq!(item_at(POINT { x: w - PAD - 4, y: ly + lh / 2 }, &sh, w, 1), None);
+    }
