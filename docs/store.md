@@ -56,7 +56,7 @@ One blocked pair per line: `commit sha256` or `commit | sha256`. `parse_deny_lis
    - download the archive, check its SHA-256 against the manifest;
    - extract a zip (`extract_zip`, which refuses path traversal) or write a single file under a name stripped of directories (`download_file_name`);
    - write `winrust.toml` into the folder as the installed marker.
-6. Removing (`remove_project`) deletes the per-user folder only. It does not run an uninstaller or remove registry entries, Start menu shortcuts or other changes a program made while it ran; those are the program's own responsibility (run its uninstaller before Remove), and a removal error (for example, while the program is running) is shown in the store window.
+6. Removing (`remove_project`) deletes the per-user folder only. It does not run an uninstaller or remove registry entries, Start menu shortcuts or other changes a program made while it ran; those are the program's own responsibility. The uninstaller usually sits in the folder that is deleted, so the window asks first, showing the folder and telling the user to close the program and run its uninstaller before going on. A removal error (for example, while the program is running) is shown in the store window.
 
 ## Security model
 

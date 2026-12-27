@@ -1,7 +1,7 @@
 //! App store window: lists approved projects from the store index, reusing the mod store's chrome
 //! (title bar, close/min, accent, fonts, scroll, search). Minimal but functional: name, author,
-//! category, "Reviewed" badge, Install (asks first, showing the declared permissions) / Remove, and a
-//! "Report an issue" footer link.
+//! category, "Reviewed" badge, Install (asks first, showing the declared permissions) / Remove (asks
+//! first, pointing to the program's own uninstaller), and a "Report an issue" footer link.
 use super::*;
 use winrust_common::store;
 use winrust_common::{t, tf};
@@ -249,9 +249,7 @@ unsafe fn click(h: HWND, hit: Option<Hit>) {
             let Some(e) = ss(|s| s.list.as_ref().and_then(|l| l.as_ref()).and_then(|l| l.get(i).cloned())) else { return };
             if ss(|s| s.busy) { return; }
             if store::is_installed(&e.name) {
-                let msg = actions::remove(&e.name);
-                ss(|s| s.status = msg);
-                InvalidateRect(h, null(), 0);
+                actions::remove(h, &e.name);
             } else {
                 actions::start_prepare(h, e);
             }
