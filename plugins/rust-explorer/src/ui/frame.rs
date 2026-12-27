@@ -29,6 +29,24 @@ pub fn show_painted(h: HWND, show: impl FnOnce()) {
     }
 }
 
+/// While it lives nothing of window `h` is painted; then all of it at once. Opening a folder moves, shows and refills several
+/// child windows, and each step was seen on its own.
+pub(crate) struct Frozen(HWND);
+
+/// None for a window that is not on screen: the message that ends the freeze would show it.
+pub(crate) fn freeze(h: HWND) -> Option<Frozen> {
+    unsafe { (IsWindowVisible(h) != 0).then(|| { SendMessageW(h, WM_SETREDRAW, 0, 0); Frozen(h) }) }
+}
+
+impl Drop for Frozen {
+    fn drop(&mut self) {
+        unsafe {
+            SendMessageW(self.0, WM_SETREDRAW, 1, 0);
+            RedrawWindow(self.0, ptr::null(), ptr::null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+        }
+    }
+}
+
 /// Dark context menus / scrollbars for the whole process (uxtheme's unnamed exports 135 and 136). Missing = stays light.
 pub fn dark_mode() {
     winrust_common::style::menus();
