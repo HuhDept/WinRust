@@ -67,6 +67,11 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
     GdipCreateFromHDC(dc, &mut g);
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
     GdipSetClipRectI(g, 0, p(GRID_TOP - 4), w, p(SH - FOOT_H) - p(GRID_TOP - 4), CombineModeReplace);
+    if state == Some(false) {
+        let b = retry_rect();
+        rr(g, b, 18, if hover == Some(Hit::Retry) { mix(acc, txt, 0.18) } else { acc });
+        text(dc, fonts[F_BUTTON], bg, rect(b), t!("Повторить", "Retry", ar: "إعادة المحاولة", ja: "再試行", pt: "Tentar novamente", zh: "重试", cs: "Zkusit znovu", es: "Reintentar", de: "Erneut versuchen", fr: "Réessayer", tr: "Yeniden dene", tw: "重試", ko: "다시 시도", uk: "Повторити", pl: "Ponów próbę"), DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+    }
     for (k, row) in vis.iter().enumerate() {
         let r = card_rect(k, scroll);
         if r.3 < GRID_TOP - 4 || r.1 > SH - FOOT_H {

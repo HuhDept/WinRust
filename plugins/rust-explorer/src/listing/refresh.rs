@@ -175,7 +175,7 @@ unsafe fn take_in_place(h: HWND, fresh: &[Row]) { unsafe {
 }}
 
 /// Not the moment to change the rows: under a drag, an open menu or a name box.
-unsafe fn in_use(list: HWND) -> bool { unsafe {
+pub(crate) unsafe fn in_use(list: HWND) -> bool { unsafe {
     !windows_sys::Win32::UI::Input::KeyboardAndMouse::GetCapture().is_null()
         || IsWindowVisible(FindWindowW(w("#32768").as_ptr(), ptr::null())) != 0
         || put(list, LVM_GETEDITCONTROL, 0, 0) != 0

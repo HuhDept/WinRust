@@ -29,9 +29,27 @@ pub(crate) fn needs_fs_poll(autohide: bool, dock: bool, desk_hide: bool, fullscr
     autohide || dock || desk_hide || fullscreen || fs_off_pending
 }
 
+/// Start brings the bar over a fullscreen game, and a menu opened from that bar keeps it: Start closes as the menu takes its
+/// place, and hiding the bar then closed the menu at once, so a game could not be closed from its button. A menu on another
+/// monitor's bar does not bring the main bar over the game.
+pub(crate) fn flyout_holds_bar(open: Option<crate::fly::Kind>, on_bar_monitor: bool) -> bool {
+    open == Some(crate::fly::Kind::Start) || (open == Some(crate::fly::Kind::Menu) && on_bar_monitor)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{needs_fs_poll, shell_hook_checks_fullscreen};
+    use super::{flyout_holds_bar, needs_fs_poll, shell_hook_checks_fullscreen};
+    use crate::fly::Kind;
+
+    #[test]
+    fn a_button_menu_keeps_the_bar_over_a_fullscreen_game() {
+        assert!(flyout_holds_bar(Some(Kind::Start), true));
+        assert!(flyout_holds_bar(Some(Kind::Start), false));
+        assert!(flyout_holds_bar(Some(Kind::Menu), true));
+        assert!(!flyout_holds_bar(Some(Kind::Menu), false)); // another monitor's bar: the game keeps this one
+        assert!(!flyout_holds_bar(Some(Kind::Cal), true));
+        assert!(!flyout_holds_bar(None, true));
+    }
 
     #[test]
     fn shell_hook_triggers_fullscreen_check_on_activation_and_tracked_destroy() {

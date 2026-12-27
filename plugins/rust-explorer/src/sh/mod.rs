@@ -15,6 +15,7 @@ mod later;
 mod menu_util;
 #[allow(clippy::duplicate_mod)]
 mod menu;
+mod ole_pump;
 mod bg_menu;
 mod drop_async;
 mod drop_util;
