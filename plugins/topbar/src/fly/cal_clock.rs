@@ -4,9 +4,6 @@
 
 use super::*;
 
-/// Arabic narrow weekday names, Monday first.
-pub(super) const AR_WEEKDAYS: [&str; 7] = ["ن", "ث", "ر", "خ", "ج", "س", "ح"];
-
 pub(super) const CAL_CLOCK_H: i32 = 76;
 
 /// Height of the live digital clock header above the calendar month grid (logical px).
@@ -137,7 +134,11 @@ mod tests {
 
     #[test]
     fn arabic_weekday_initials_are_the_usual_narrow_ones() {
-        assert_eq!(AR_WEEKDAYS, ["ن", "ث", "ر", "خ", "ج", "س", "ح"]);
+        // Tests run in Russian and scripts/check-zh-tw.py needs literal arms, so read the source.
+        let body = include_str!("calendar.rs").split("fn weekday_initials").nth(1).unwrap();
+        let body = body.split("\n}").next().unwrap();
+        let ar: Vec<&str> = body.split("ar: \"").skip(1).filter_map(|s| s.split('"').next()).collect();
+        assert_eq!(ar, ["ن", "ث", "ر", "خ", "ج", "س", "ح"]);
     }
 
     #[test]
