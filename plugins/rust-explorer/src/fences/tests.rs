@@ -706,3 +706,35 @@
         assert_eq!(item_at(POINT { x: PAD + sc(28), y: ly + lh / 2 }, &sh, w, 1), Some(0));
         assert_eq!(item_at(POINT { x: w - PAD - 4, y: ly + lh / 2 }, &sh, w, 1), None);
     }
+
+    #[test]
+    fn active_tab_visual_helpers_distinguish_multi_sheet_tabs() {
+        let c = Colors {
+            body: 0x001E_1816,
+            tab: 0x002B_2523,
+            tab_active: 0x0052_4D4B,
+            accent: 0x00FA_A560,
+            text: 0x00FF_FFFF,
+            dim: 0x0090_9090,
+            line: 0x0040_4040,
+            dark: true,
+        };
+        let active_multi = tab_fill_argb(&c, 96, true, true, false);
+        let inactive_multi = tab_fill_argb(&c, 96, false, true, false);
+        assert!(
+            (active_multi >> 24) > (inactive_multi >> 24),
+            "active tab pill should have stronger opacity than inactive tabs in multi-sheet fences"
+        );
+        assert_eq!(tab_text_color(&c, true, true, false), c.text);
+        assert_ne!(tab_text_color(&c, false, true, false), c.text);
+        assert_eq!(tab_text_color(&c, true, false, false), c.text);
+
+        let tab = RECT { left: 10, top: 4, right: 90, bottom: 28 };
+        let ind = tab_indicator_rect(tab, true, true, false).expect("multi-sheet active tab gets an accent indicator");
+        assert!(ind.left > tab.left && ind.right < tab.right);
+        assert_eq!(ind.bottom, tab.bottom);
+        assert!(ind.bottom > ind.top);
+        assert!(tab_indicator_rect(tab, false, true, false).is_none());
+        assert!(tab_indicator_rect(tab, true, false, false).is_none());
+        assert!(tab_indicator_rect(tab, true, true, true).is_none());
+    }

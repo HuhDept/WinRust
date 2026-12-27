@@ -4,6 +4,7 @@ pub(crate) const MAX_ICON_LABEL_LINES: usize = 2;
 
 thread_local! {
     static FENCE_TEXT_FONT: std::cell::RefCell<(u32, i32, String, isize)> = const { std::cell::RefCell::new((u32::MAX, 0, String::new(), 0)) };
+    static FENCE_TEXT_BOLD_FONT: std::cell::RefCell<(u32, i32, String, isize)> = const { std::cell::RefCell::new((u32::MAX, 0, String::new(), 0)) };
     static FENCE_LINE_H: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
     static WRAPPED_ICON_LABELS: std::cell::RefCell<std::collections::HashMap<(String, i32, usize), Vec<String>>> = std::cell::RefCell::new(std::collections::HashMap::new());
 }
@@ -45,19 +46,27 @@ pub(crate) unsafe fn wrapped_icon_label(dc: HDC, label: &str, max_w: i32, max_li
 /// GDI HFONT only supplies family/size/weight to the shared DirectWrite renderer. Regular 400 matches the clock's
 /// date line and the fence's previous GDI+ FontStyleRegular; weight is not synthesized by a dark halo.
 pub(crate) unsafe fn fence_text_font() -> HFONT {
+    unsafe { fence_text_font_weighted(false) }
+}
+
+pub(crate) unsafe fn fence_text_font_weighted(bold: bool) -> HFONT {
     // desktop label_font_px() is a physical height at the primary monitor's DPI; convert it back to
     // DIP before ui::font() scales it for this window, so fences match the desktop labels at 100/200/250%.
     let dpi = ui::dpi_default().max(96);
     let dip = (unsafe { desk_alpha::label_font_px() } * 96.0 / dpi as f32).round().max(9.0) as i32;
     let face = winrust_common::style::custom_ui_font().unwrap_or_else(|| ui_face().to_string());
     let key = (ui::dpi_gen(), dip, face);
-    FENCE_TEXT_FONT.with_borrow_mut(|slot| {
+    let cache = if bold { &FENCE_TEXT_BOLD_FONT } else { &FENCE_TEXT_FONT };
+    cache.with_borrow_mut(|slot| {
         if slot.3 != 0 && slot.0 == key.0 && slot.1 == key.1 && slot.2 == key.2 {
             return slot.3 as HFONT;
         }
-        FENCE_LINE_H.with(|h| h.set(0));
-        WRAPPED_ICON_LABELS.with_borrow_mut(|m| m.clear());
-        let font = ui::font(key.1, 400, &key.2) as HFONT;
+        if !bold {
+            FENCE_LINE_H.with(|h| h.set(0));
+            WRAPPED_ICON_LABELS.with_borrow_mut(|m| m.clear());
+        }
+        let weight = if bold { 700 } else { 400 };
+        let font = ui::font(key.1, weight, &key.2) as HFONT;
         *slot = (key.0, key.1, key.2, font as isize);
         font
     })
@@ -66,9 +75,13 @@ pub(crate) unsafe fn fence_text_font() -> HFONT {
 /// Draws fence text with DirectWrite through the shared `winrust_common::dwrite` renderer, on a premultiplied-alpha
 /// grayscale scratch target. Returns false when Direct2D/DirectWrite could not render (the caller then uses GDI+).
 pub(crate) unsafe fn draw_text_native(dc: HDC, s: &str, r: RECT, colorref: u32, left: bool) -> bool {
+    unsafe { draw_text_native_styled(dc, s, r, colorref, left, false) }
+}
+
+pub(crate) unsafe fn draw_text_native_styled(dc: HDC, s: &str, r: RECT, colorref: u32, left: bool, bold: bool) -> bool {
     unsafe {
         let _pm = winrust_common::dwrite::premultiplied_scope(true);
-        let font = fence_text_font();
+        let font = fence_text_font_weighted(bold);
         let old = SelectObject(dc, font as HGDIOBJ);
         let flags = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS | if left { DT_LEFT } else { DT_CENTER };
         let ok = winrust_common::dwrite::draw_text(dc, s, r, colorref, flags);
