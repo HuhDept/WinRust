@@ -5,7 +5,7 @@
 use std::ptr::null_mut;
 use windows_sys::{
     Win32::{
-        Foundation::{ERROR_SUCCESS, LocalFree},
+        Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS, LocalFree},
         System::Power::{
             ACCESS_AC_POWER_SETTING_INDEX, ACCESS_DC_POWER_SETTING_INDEX, GetSystemPowerStatus,
             PowerGetActiveScheme, PowerReadACValueIndex, PowerReadDCValueIndex,
@@ -46,12 +46,16 @@ fn read_scheme(scheme: &GUID) -> Option<(u32, u32)> {
     }
 }
 
-fn write_ac(scheme: &GUID, val: u32) -> bool {
-    unsafe { PowerWriteACValueIndex(null_mut(), scheme, &SUB_VIDEO, &ADAPTBRIGHT, val) == ERROR_SUCCESS }
+fn write_ac_rc(scheme: &GUID, val: u32) -> u32 {
+    unsafe { PowerWriteACValueIndex(null_mut(), scheme, &SUB_VIDEO, &ADAPTBRIGHT, val) }
 }
 
-fn write_dc(scheme: &GUID, val: u32) -> bool {
-    unsafe { PowerWriteDCValueIndex(null_mut(), scheme, &SUB_VIDEO, &ADAPTBRIGHT, val) == ERROR_SUCCESS }
+fn write_dc_rc(scheme: &GUID, val: u32) -> u32 {
+    unsafe { PowerWriteDCValueIndex(null_mut(), scheme, &SUB_VIDEO, &ADAPTBRIGHT, val) }
+}
+
+fn scheme_gone(rc: u32) -> bool {
+    matches!(rc, ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND)
 }
 
 fn apply_scheme(scheme: &GUID) -> bool {
@@ -157,24 +161,24 @@ pub fn set(on: bool) -> bool {
         return false;
     };
     let val = u32::from(on);
-    if !write_ac(&scheme, val) {
+    if write_ac_rc(&scheme, val) != ERROR_SUCCESS {
         if created_backup {
             let _ = crate::reg::delete_value(BACKUP_KEY, &name);
         }
         return false;
     }
-    if !write_dc(&scheme, val) {
-        let _ = write_ac(&scheme, orig_ac);
-        if created_backup {
+    if write_dc_rc(&scheme, val) != ERROR_SUCCESS {
+        let rolled_back = write_ac_rc(&scheme, orig_ac) == ERROR_SUCCESS;
+        if created_backup && rolled_back {
             let _ = crate::reg::delete_value(BACKUP_KEY, &name);
         }
         return false;
     }
     if !apply_scheme(&scheme) {
-        let _ = write_ac(&scheme, orig_ac);
-        let _ = write_dc(&scheme, orig_dc);
-        let _ = apply_scheme(&scheme);
-        if created_backup {
+        let rolled_back = write_ac_rc(&scheme, orig_ac) == ERROR_SUCCESS
+            && write_dc_rc(&scheme, orig_dc) == ERROR_SUCCESS
+            && apply_scheme(&scheme);
+        if created_backup && rolled_back {
             let _ = crate::reg::delete_value(BACKUP_KEY, &name);
         }
         return false;
@@ -182,7 +186,8 @@ pub fn set(on: bool) -> bool {
     true
 }
 
-/// Restores every saved scheme's original AC/DC adaptive brightness values and removes the backup registry key.
+/// Restores every saved scheme's original AC/DC adaptive brightness values.
+/// Keeps any backup entry that fails to restore so a subsequent uninstall or manual recovery can retry.
 pub fn restore() {
     let entries = crate::reg::values(BACKUP_KEY);
     if entries.is_empty() {
@@ -190,25 +195,42 @@ pub fn restore() {
         return;
     }
     let active = active_scheme();
-    let mut active_restored = false;
+    let mut all_cleaned = true;
     for (name, ty, data) in entries {
-        let Some(scheme) = parse_guid(&name) else { continue };
-        let Some((ac, dc)) = crate::reg::text(ty, &data).and_then(|s| decode_pair(&s)) else { continue };
-        let ok_ac = write_ac(&scheme, ac);
-        let ok_dc = write_dc(&scheme, dc);
-        if (ok_ac || ok_dc) && active.as_ref().is_some_and(|a| guid_eq(a, &scheme)) {
-            active_restored = true;
+        let Some(scheme) = parse_guid(&name) else {
+            all_cleaned = false;
+            continue;
+        };
+        let Some((ac, dc)) = crate::reg::text(ty, &data).and_then(|s| decode_pair(&s)) else {
+            all_cleaned = false;
+            continue;
+        };
+        let rc_ac = write_ac_rc(&scheme, ac);
+        let rc_dc = write_dc_rc(&scheme, dc);
+        let gone = scheme_gone(rc_ac) && scheme_gone(rc_dc);
+        let restored = rc_ac == ERROR_SUCCESS && rc_dc == ERROR_SUCCESS;
+        let is_active = active.as_ref().is_some_and(|a| guid_eq(a, &scheme));
+        let applied = !is_active || !restored || apply_scheme(&scheme);
+        if (gone || (restored && applied)) && crate::reg::delete_value(BACKUP_KEY, &name) {
+            continue;
         }
+        all_cleaned = false;
     }
-    if active_restored && let Some(scheme) = active {
-        let _ = apply_scheme(&scheme);
+    if all_cleaned {
+        let _ = crate::reg::delete_tree(BACKUP_KEY);
     }
-    let _ = crate::reg::delete_tree(BACKUP_KEY);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct CleanKey(&'static str);
+    impl Drop for CleanKey {
+        fn drop(&mut self) {
+            let _ = crate::reg::delete_tree(self.0);
+        }
+    }
 
     #[test]
     fn guid_round_trips_and_rejects_malformed() {
@@ -243,12 +265,12 @@ mod tests {
     #[test]
     fn ensure_backup_preserves_first_saved_pair() {
         let key = r"HKCU\Software\winrust-adaptbright-test-3682";
+        let _guard = CleanKey(key);
         let _ = crate::reg::delete_tree(key);
         let name = format_guid(&ADAPTBRIGHT);
         assert_eq!(ensure_backup(key, &name, 0, 1), Ok(true));
         assert_eq!(crate::reg::get_text(key, &name).as_deref(), Some("0,1"));
         assert_eq!(ensure_backup(key, &name, 1, 1), Ok(false));
         assert_eq!(crate::reg::get_text(key, &name).as_deref(), Some("0,1"));
-        let _ = crate::reg::delete_tree(key);
     }
 }
