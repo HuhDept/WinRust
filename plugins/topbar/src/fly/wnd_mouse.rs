@@ -23,7 +23,7 @@ unsafe fn power_menu_at(hw: HWND, mut at: POINT, open: impl FnOnce(i32)) {
 pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind, x: i32, y: i32) -> LRESULT {
     match msg {
         WM_MOUSEMOVE => {
-            if start_bar::drag(hw, y) {
+            if ime::pointer::drag(hw, x, wp & 1 != 0) || start_bar::drag(hw, y) {
                 return 0;
             }
             handle_group_rename_move(hw, wp, x);
@@ -111,9 +111,10 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                 } else {
                     run_act(a, rc, x);
                 }
-            } else if k == Kind::Start && GetActiveWindow() == hw && GetFocus().is_null() {
+            } else if k == Kind::Start {
                 // Search is painted by Start itself. No edit control takes focus when the user clicks the field.
-                SetFocus(hw);
+                if GetActiveWindow() == hw && GetFocus().is_null() { SetFocus(hw); }
+                ime::pointer::press(hw, x, y, wp & 4 != 0); // MK_SHIFT
             }
             if FLY.get().is_some() {
                 if k == Kind::Cal && refresh_calendar() { hover_calendar(hw); }
@@ -174,7 +175,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
             }
         }
         WM_LBUTTONUP => {
-            if start_bar::release(hw) {
+            if ime::pointer::drag(hw, x, false) || start_bar::release(hw) {
                 return 0;
             }
             end_group_rename_drag();

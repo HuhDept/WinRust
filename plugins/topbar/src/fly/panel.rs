@@ -18,7 +18,7 @@ fn detach_active() -> HWND {
     unsafe { unfocused_unwatch() };
     let h = FH.replace(null_mut());
     reset_start_wheel();
-    unsafe { close_start_letters(); close_pin_group(h, true); cancel_pin_drag(true); }
+    unsafe { ime::pointer::close(h); close_start_letters(); close_pin_group(h, true); cancel_pin_drag(true); }
     draw::release_canvas();
     match FLY.replace(None) {
         Some(Kind::Start) => start_changed(),

@@ -2,12 +2,13 @@
 //! text out of QUERY so Escape can cancel it without changing the results.
 use super::*;
 use windows_sys::Win32::UI::Input::Ime::*;
+pub(super) mod pointer;
 
 thread_local! {
     static PREEDIT: RefCell<String> = const { RefCell::new(String::new()) };
     static CURSOR: Cell<usize> = const { Cell::new(0) }; // UTF-16 units
     static QUERY_CARET: Cell<Option<usize>> = const { Cell::new(None) }; // UTF-8 byte offset, None at the end
-    static QUERY_ANCHOR: Cell<Option<usize>> = const { Cell::new(None) }; // fixed end of a Shift selection
+    static QUERY_ANCHOR: Cell<Option<usize>> = const { Cell::new(None) }; // fixed end of a selection
     static ANCHOR: Cell<Option<(i32, i32, i32)>> = const { Cell::new(None) };
 }
 
@@ -73,12 +74,24 @@ fn clear_selection() {
     QUERY_ANCHOR.set(None);
 }
 
+fn move_caret(query: &str, next: usize, extend: bool) {
+    let anchor = if SELALL.replace(false) { 0 } else { QUERY_ANCHOR.get().unwrap_or_else(|| query_caret(query)) };
+    QUERY_ANCHOR.set((extend && anchor != next).then_some(anchor));
+    set_query_caret(query, next);
+}
+
 fn insert(query: &mut String, text: &str) {
     let (i, end) = selection(query).unwrap_or_else(|| { let i = query_caret(query); (i, i) });
     clear_selection();
     query.replace_range(i..end, "");
     query.insert_str(i, text);
     set_query_caret(query, i + text.len());
+}
+
+/// A busy clipboard must leave the selection intact. Do not hold QUERY across clipboard calls.
+pub(super) fn copy_selection(cut: bool, copy: impl FnOnce(&str) -> bool) -> bool {
+    let Some(text) = QUERY.with_borrow(|q| selection(q).map(|(a, b)| q[a..b].to_owned())) else { return false };
+    copy(&text) && cut && query_key(VK_DELETE, false)
 }
 
 pub(super) fn composing() -> bool {
@@ -103,13 +116,7 @@ pub(super) fn query_key(key: u16, shift: bool) -> bool {
             }
             _ => return false,
         };
-        if shift {
-            let anchor = if SELALL.replace(false) { 0 } else { QUERY_ANCHOR.get().unwrap_or(i) };
-            QUERY_ANCHOR.set((anchor != next).then_some(anchor));
-        } else {
-            clear_selection();
-        }
-        set_query_caret(q, next);
+        move_caret(q, next, shift);
         false
     })
 }
@@ -175,6 +182,8 @@ fn compose(result: Option<String>, preedit: String, cursor: i32) -> bool {
 
 pub(super) unsafe fn message(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
     match msg {
+        WM_CAPTURECHANGED => { pointer::forget(); return None; }
+        WM_CANCELMODE => { pointer::cancel(hw); return None; }
         WM_SETFOCUS => {
             // A hidden system caret gives TSF clients the same position we paint.
             CreateCaret(hw, null_mut(), 1, sc(if FLY.get() == Some(Kind::Cal) { 16 } else if crate::start_mac() { 24 } else { 20 }));
@@ -182,12 +191,14 @@ pub(super) unsafe fn message(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Opti
             return None;
         }
         WM_KILLFOCUS => {
+            pointer::cancel(hw);
             DestroyCaret();
             reset();
             return None;
         }
         WM_IME_SETCONTEXT => return Some(DefWindowProcW(hw, msg, wp, lp & !(ISC_SHOWUICOMPOSITIONWINDOW as isize))),
         WM_IME_STARTCOMPOSITION => {
+            pointer::cancel(hw);
             PREEDIT.set(String::new());
             position(hw);
         }
@@ -215,7 +226,7 @@ pub(super) unsafe fn message(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Opti
     Some(0)
 }
 
-/// Use the selected font and actual field rectangle in both Start styles.
+/// Use the selected font and actual field rectangle in every Start layout.
 pub(super) unsafe fn paint(dc: HDC, query: &str, field: RECT) -> bool {
     let preedit = PREEDIT.with_borrow(Clone::clone);
     let selected = selection(query);
@@ -235,25 +246,26 @@ pub(super) unsafe fn paint(dc: HDC, query: &str, field: RECT) -> bool {
         winrust_common::dwrite::measure_text(dc, &sub, 0, DT_SINGLELINE | DT_NOPREFIX).0
     };
     let caret = width(cursor);
-    let x = field.left.min(field.right - caret - sc(2));
+    let x = if FLY.get() == Some(Kind::Start) {
+        pointer::origin(dc, field, caret, || width(len))
+    } else {
+        field.left.min(field.right - caret - sc(2))
+    };
     if len != 0 {
         let saved = SaveDC(dc);
         IntersectClipRect(dc, field.left, field.top, field.right, field.bottom);
         let rc = RECT { left: x, ..field };
-        winrust_common::dwrite::draw_text_clipped(dc, &full_str, rc, field, pal().text, DT_SINGLELINE | DT_NOPREFIX | DT_VCENTER);
         if let Some((a, b)) = selected.filter(|_| preedit.is_empty()) {
             let clip = RECT {
                 left: (x + width(query[..a].encode_utf16().count())).max(field.left),
                 right: (x + width(query[..b].encode_utf16().count())).min(field.right),
-                ..field
+                top: field.top + sc(6), bottom: field.bottom - sc(6),
             };
             if clip.left < clip.right {
-                let saved = SaveDC(dc);
-                IntersectClipRect(dc, clip.left, clip.top, clip.right, clip.bottom);
-                winrust_common::dwrite::draw_text_clipped(dc, &full_str, rc, clip, pal().accent, DT_SINGLELINE | DT_NOPREFIX | DT_VCENTER);
-                RestoreDC(dc, saved);
+                fill(dc, clip, mix(pal().bg, pal().accent, 0.40), 0);
             }
         }
+        winrust_common::dwrite::draw_text_clipped(dc, &full_str, rc, field, pal().text, DT_SINGLELINE | DT_NOPREFIX | DT_VCENTER);
         if !preedit.is_empty() {
             let y = field.bottom - sc(8);
             fill(dc, RECT { left: (x + width(base)).max(field.left), top: y, right: (x + width(preedit_end)).min(field.right), bottom: y + 1 }, pal().accent, 0);

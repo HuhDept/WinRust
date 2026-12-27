@@ -235,6 +235,11 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                         run_act(enter_target(hw), zeroed(), 0);
                         return 0;
                     }
+                } else if matches!(c, 3 | 24) && !ime::composing() { // Ctrl+C / Ctrl+X
+                    if ime::copy_selection(c == 24, |s| crate::hist::set_text(hw, s)) {
+                        CHOSEN.set(false);
+                        query_changed(hw);
+                    }
                 } else if c == 22 {
                     // Ctrl+V: the search field is owner-drawn, so no EDIT control ever receives WM_PASTE
                     let mut clip = None;
