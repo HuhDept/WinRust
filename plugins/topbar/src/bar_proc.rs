@@ -119,6 +119,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             dim::wake(hwnd);
         }
         BAR_TOGGLE => toggle_bar_reveal(hwnd),
+        HIDE_FLYOUTS => fly::close_now(),
         WIN_NUM => win_num(wp),
         WIN_ARROW => win_arrow(wp, lp == 1),
         WIN_MIN => min_windows(wp),
