@@ -145,14 +145,27 @@ fn enable_privilege(name: &str) {
     }
 }
 
+/// Starts a program under a non-elevated session donor. Inside a closed job, parent-process spawning runs first so the
+/// child escapes the job; outside a closed job, direct token spawning runs first and falls back to parent-process
+/// spawning when Secondary Logon (`CreateProcessWithTokenW`) is unavailable, avoiding `runas /trustlevel:0x20000`
+/// (which strips admin rights permanently so UAC cannot elevate tools like `sysdm.cpl`, #3907).
+fn spawn_non_elevated(leave: bool, mut via_parent: impl FnMut() -> bool, mut via_token: impl FnMut() -> bool) -> bool {
+    if leave {
+        via_parent() || via_token()
+    } else {
+        via_token() || via_parent()
+    }
+}
+
 /// Starts cmdline with the token of the session's own shell host (sihost.exe, or Explorer when it is missing): the
 /// token a program started from the desktop gets. Only a token that is not elevated is borrowed while UAC is on. With
 /// UAC off (`EnableLUA = 0`) every process of an administrator is elevated, so after the non-elevated donors it starts
 /// the program under an elevated one (#3662). Also outside a closed job, where the bar is after `leave_job`: `runas
 /// /trustlevel` would take the admin rights away, and nothing could ask for them back (#3492).
 /// Needs an elevated caller. Prefers the local CreateProcessAsUserW call over CreateProcessWithTokenW
-/// (which makes a Secondary Logon service RPC that adds hundreds of milliseconds on a loaded machine), and passes the
-/// target user's own environment block. False when nothing was started.
+/// (which makes a Secondary Logon service RPC that adds hundreds of milliseconds on a loaded machine), falls back to
+/// parent-process spawning under the donor when token spawning fails (#3907), and passes the target user's own
+/// environment block. False when nothing was started.
 pub(super) fn as_session_user(cmdline: &str, cwd: Option<&Path>) -> bool {
     use windows_sys::Win32::{
         Foundation::HANDLE,
@@ -180,7 +193,7 @@ pub(super) fn as_session_user(cmdline: &str, cwd: Option<&Path>) -> bool {
             if p.is_null() {
                 continue;
             }
-            let (mut tok, mut prim): (HANDLE, HANDLE) = (std::ptr::null_mut(), std::ptr::null_mut());
+            let mut tok: HANDLE = std::ptr::null_mut();
             let got = OpenProcessToken(p, TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY, &mut tok) != 0;
             if !got {
                 CloseHandle(p);
@@ -194,23 +207,28 @@ pub(super) fn as_session_user(cmdline: &str, cwd: Option<&Path>) -> bool {
                 }
                 continue;
             }
-            if leave && super::job::start_outside(pid, cmdline, true, cwd, false) {
-                CloseHandle(tok);
-                CloseHandle(p);
-                return true;
-            }
-            let dup = DuplicateTokenEx(tok, MAXIMUM_ALLOWED, std::ptr::null(), SecurityImpersonation, TokenPrimary, &mut prim) != 0;
+            let started = spawn_non_elevated(
+                leave,
+                || super::job::start_outside(pid, cmdline, true, cwd, false),
+                || {
+                    let mut prim: HANDLE = std::ptr::null_mut();
+                    if DuplicateTokenEx(tok, MAXIMUM_ALLOWED, std::ptr::null(), SecurityImpersonation, TokenPrimary, &mut prim) == 0 {
+                        return false;
+                    }
+                    let started = spawn_with_token(p, prim, cmdline, explicit_dir.as_deref());
+                    CloseHandle(prim);
+                    if let Some(pi) = started {
+                        CloseHandle(pi.hProcess);
+                        CloseHandle(pi.hThread);
+                        true
+                    } else {
+                        false
+                    }
+                },
+            );
             CloseHandle(tok);
-            if !dup {
-                CloseHandle(p);
-                continue;
-            }
-            let started = spawn_with_token(p, prim, cmdline, explicit_dir.as_deref());
-            CloseHandle(prim);
             CloseHandle(p);
-            if let Some(pi) = started {
-                CloseHandle(pi.hProcess);
-                CloseHandle(pi.hThread);
+            if started {
                 return true;
             }
         }
@@ -259,7 +277,7 @@ pub(super) unsafe fn spawn_with_token(
 
 #[cfg(test)]
 mod tests {
-    use super::{cwd_wide, token_profile_dir};
+    use super::{cwd_wide, spawn_non_elevated, token_profile_dir};
     use std::path::Path;
     use windows_sys::Win32::{
         Foundation::CloseHandle,
@@ -289,5 +307,28 @@ mod tests {
             assert!(!path.is_empty());
             assert!(Path::new(&path).is_dir(), "profile directory does not exist: {path}");
         }
+    }
+
+    #[test]
+    fn spawn_non_elevated_orders_parent_and_token_paths_by_job_state() {
+        let mut order = Vec::new();
+        assert!(spawn_non_elevated(true, || { order.push("parent"); true }, || { order.push("token"); true }));
+        assert_eq!(order, ["parent"]);
+
+        order.clear();
+        assert!(spawn_non_elevated(true, || { order.push("parent"); false }, || { order.push("token"); true }));
+        assert_eq!(order, ["parent", "token"]);
+
+        order.clear();
+        assert!(spawn_non_elevated(false, || { order.push("parent"); true }, || { order.push("token"); true }));
+        assert_eq!(order, ["token"]);
+
+        order.clear();
+        assert!(spawn_non_elevated(false, || { order.push("parent"); true }, || { order.push("token"); false }));
+        assert_eq!(order, ["token", "parent"]);
+
+        order.clear();
+        assert!(!spawn_non_elevated(false, || { order.push("parent"); false }, || { order.push("token"); false }));
+        assert_eq!(order, ["token", "parent"]);
     }
 }
