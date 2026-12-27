@@ -13,6 +13,9 @@ pub(super) struct Panel {
 
 impl App for Panel {
     fn update(&mut self, ctx: &mut Context, _: &FrameInfo) {
+        // The scene is an overlay on the GDI-painted panel (border, themed backdrop, grain): keep its canvas transparent
+        // instead of the default light-grey clear, which hid that background under an opaque layer.
+        ctx.clear_color = Color::TRANSPARENT;
         // the GDI side uses the style's UI face; rust-glass would otherwise pick "Segoe UI Variable" instead of the
         // style's "Segoe UI Variable Text" (or the user's chosen font)
         let face = winrust_common::style::ui_face();

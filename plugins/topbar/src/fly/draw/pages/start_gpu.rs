@@ -67,13 +67,19 @@ pub(super) unsafe fn paint_start_gpu(
     let list_start = cmds.len();
     let now = std::time::Instant::now();
     let f = &layout.filtered;
-    for node in &layout.nodes {
+    for (node_idx, node) in layout.nodes.iter().enumerate() {
         match node {
             StartNode::SectionHeader { text: heading, top, bottom } => {
                 let rc = start_node_rect(24, *top + 2, w - 24, *bottom - 6, sy);
                 cmds.push(gpu_panel::Cmd::Text { r: [rc.left, rc.top, rc.right, rc.bottom], text: heading.to_string(), font: gpu_panel::Font::Semi, color: argb(255, pal().text), align: 0 });
             }
             StartNode::LetterHeader { label, top, bottom } => {
+                let row_rc = start_node_rect(12, *top, w - 12, *bottom, sy);
+                if row_rc.bottom <= sc(vp_top) || row_rc.top >= sc(vp_bot) { continue; }
+                let is_hot = !drag_on && over == Some(Act::LetterHeader(node_idx));
+                if let Some(c) = glow_fill(5_000_000 + node_idx as i32, is_hot, pal().bg, hov) {
+                    cmds.push(gpu_panel::Cmd::Fill { r: [row_rc.left, row_rc.top, row_rc.right, row_rc.bottom], color: argb(255, c), rad: sc(6) });
+                }
                 let rc = start_node_rect(24, *top, w - 24, *bottom, sy);
                 cmds.push(gpu_panel::Cmd::Text { r: [rc.left, rc.top, rc.right, rc.bottom], text: label.to_string(), font: gpu_panel::Font::Label, color: argb(255, pal().text), align: 0 });
             }

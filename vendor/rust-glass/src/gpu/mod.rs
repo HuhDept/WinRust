@@ -995,8 +995,9 @@ impl Renderer {
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
                         blend,
-                        // The scene keeps no alpha; the half target needs it.
-                        write_mask: if format == HALF_FORMAT {
+                        // The scene target carries alpha: headless Start composites its transparent background over GDI.
+                        // Other windows clear with an opaque clear_color, so their alpha stays 1.
+                        write_mask: if format == HALF_FORMAT || format == SCENE_FORMAT || format == wgpu::TextureFormat::Rgba8Unorm {
                             wgpu::ColorWrites::ALL
                         } else {
                             wgpu::ColorWrites::COLOR
@@ -1968,7 +1969,7 @@ impl Renderer {
             }
             let load = if pi == 0 && whole {
                 let c = data.clear;
-                wgpu::LoadOp::Clear(wgpu::Color { r: c[0] as f64, g: c[1] as f64, b: c[2] as f64, a: 1.0 })
+                wgpu::LoadOp::Clear(wgpu::Color { r: c[0] as f64, g: c[1] as f64, b: c[2] as f64, a: c[3] as f64 })
             } else {
                 wgpu::LoadOp::Load
             };
