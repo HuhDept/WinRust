@@ -1,6 +1,7 @@
 //! Inline pin group title renaming (keyboard, mouse selection, clipboard).
 
 use super::*;
+use super::tile_size::rename_tile;
 use super::group::{group_rename_hit_char};
 use super::group::{reset_caret_timer, stop_caret_timer};
 
@@ -39,7 +40,11 @@ pub(in crate::fly) unsafe fn commit_group_rename(hw: HWND) {
     let Some(r) = GROUP_RENAME.take() else { return };
     let Some(og) = OPEN_PIN_GROUP.get() else { return };
     let mut layout = lock_pins();
+    let old = layout.items.get(og.idx).map(tile_key);
     if layout.rename_group(og.idx, &r.buf) {
+        if let (Some(old), Some(item)) = (old, layout.items.get(og.idx)) {
+            rename_tile(&old, tile_key(item)); // tiles are saved by name
+        }
         save_pins(&layout);
     }
 }

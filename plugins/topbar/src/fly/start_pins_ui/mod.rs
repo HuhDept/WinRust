@@ -122,12 +122,15 @@ pub(super) enum StartNode {
     LetterHeader { label: String, top: i32, bottom: i32 },
     PinTile { idx: usize, left: i32, top: i32, right: i32, bottom: i32 },
     AppRow { idx: usize, left: i32, top: i32, right: i32, bottom: i32, tile: bool },
+    Expand { top: i32, bottom: i32 }, // under "Recently added": all of them, or a few again
 }
 
 pub(super) struct StartLayout {
     pub(super) nodes: Vec<StartNode>,
     pub(super) filtered: Vec<usize>,
     pub(super) content_h: i32,
+    pub(super) split: Option<usize>, // Windows 10 layout: the first node of the list, the ones before it are tiles
+    pub(super) tiles_h: i32, // height of the tiles' page; `content_h` is the list's then
     pub(super) pin_count: usize,
     pub(super) recent_count: usize,
     pub(super) horizontal_recent: bool,
@@ -150,6 +153,8 @@ mod letters;
 mod nav;
 mod rail;
 mod rename;
+mod tile_size;
+pub(in crate::fly) mod win10;
 
 use grouped::{grouped_grid_nodes, list_row_left};
 use rail::{rail_geometry, RAIL_RESERVED};
@@ -161,6 +166,9 @@ pub(in crate::fly) use names::{app_name_for_path, resolve_uwp_pin_name, warm_pin
 pub(in crate::fly) use nav::{activate_start_sel, launch_path, move_start_sel, open_pin_group_at};
 pub(in crate::fly) use letters::{close_start_letters, jump_to_letter, paint_start_letters, start_content_rects, start_letters_active, toggle_start_letters};
 pub(in crate::fly) use group::{activate_pin_group_sel, char_byte_idx, close_pin_group, end_group_rename_drag, group_card_rect, group_member_rect, group_title_rect, group_visible_rows, move_pin_group_sel, open_group_snapshot, scroll_pin_group};
+pub(in crate::fly) use tile_size::{TileSize, set_tile_size, size_of_tile, tile_key};
+use win10::{letter_h, list_h};
+pub(in crate::fly) use win10::{ALL_ADDED, RAIL_OPEN, RAIL_OPEN_W, STRIP_W, TILES_Y, WIN10_H, WIN10_W, list_end, rail_page_rects, rail_rects, scroll_under_pointer, start_win10, tile_px, tiles_on, tiles_span};
 pub(in crate::fly) use rename::{commit_group_rename, handle_group_rename_char, handle_group_rename_key, handle_group_rename_move, start_group_rename};
 pub(in crate::fly) use drag::{cancel_pin_drag, clear_tile_glide, drag_crossed, group_member_glide_key, live_pin_drag, pin_drop_preview, pin_item_glide_key, tile_glide_offset};
 pub(in crate::fly) use drag_drop::{finish_pin_drag};

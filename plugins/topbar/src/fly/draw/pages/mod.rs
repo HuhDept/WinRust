@@ -11,6 +11,7 @@ mod start;
 mod start_group;
 mod start_rail;
 mod start_tiles;
+mod start_win10;
 mod volume;
 mod wifi;
 

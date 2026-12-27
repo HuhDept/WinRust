@@ -3,6 +3,8 @@
 use super::*;
 use super::nav::{activate_pin_item};
 use super::group::{pt_in_rect};
+use super::tile_size::{move_to_section, sections};
+use super::win10::{over_pins, pin_slots, section_at};
 use super::drag::{seed_tile_glide, tile_glide_current, top_drop_hit};
 
 pub(in crate::fly) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i32) {
@@ -38,32 +40,31 @@ pub(in crate::fly) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i3
     match d.src {
         PinDragSrc::Top(from) => {
             let mut layout = lock_pins();
-            let sy = SCROLL_Y.get();
-            let cw = (w - 24) / GRID_COLS as i32;
-            let slot_rect = |idx: usize| -> RECT {
-                let (c, row) = ((idx % GRID_COLS) as i32, (idx / GRID_COLS) as i32);
-                start_node_rect(12 + c * cw, START_HEADER_H + row * PIN_H, 12 + (c + 1) * cw, START_HEADER_H + (row + 1) * PIN_H, sy)
-            };
+            let slots = pin_slots(w, &layout.items);
             let old_pos: Vec<(String, f32, f32)> = layout.items.iter().enumerate().map(|(i, item)| {
                 let key = pin_item_glide_key(item);
-                let rc = slot_rect(i);
+                let rc = slots[i];
                 if i == from {
-                    (key, (x - (rc.right - rc.left) / 2) as f32, (y - sc(PIN_H) / 2) as f32)
+                    (key, (x - (rc.right - rc.left) / 2) as f32, (y - (rc.bottom - rc.top) / 2) as f32)
                 } else {
                     let (gx, gy) = tile_glide_current(&key, now);
                     (key, rc.left as f32 + gx, rc.top as f32 + gy)
                 }
             }).collect();
-            let hit_slot = top_drop_hit(&layout, w, from, (x, y)).map(|(_, action, _)| action);
+            let hit = top_drop_hit(&layout, w, from, (x, y));
+            let hit_slot = hit.map(|(_, action, _)| action);
+            if tiles_on() && over_pins(x) && !matches!(hit_slot, Some(crate::start_pins::DropAction::StackOn(_))) {
+                let section = hit.map_or_else(|| section_at(w, &layout.items, (x, y)), |(target, ..)| sections(&layout.items)[target]);
+                move_to_section(&layout.items, from, section);
+            }
             let changed = match hit_slot {
                 Some(crate::start_pins::DropAction::StackOn(target)) => {
                     layout.drop_on_top(from, target, default_group_name()).is_some() || layout.reorder_top(from, target)
                 }
                 Some(crate::start_pins::DropAction::Reorder(target)) => layout.reorder_top(from, target),
-                None if y >= sc(list_y()) && y < sc(start_vp_bottom()) && !layout.items.is_empty() => {
-                    let pin_top = sc(list_y() + START_HEADER_H - sy);
-                    let pin_bot = sc(list_y() + START_HEADER_H + layout.items.len().div_ceil(GRID_COLS) as i32 * PIN_H - sy);
-                    if y >= pin_top && y < pin_bot {
+                None if over_pins(x) && y >= sc(list_y()) && y < sc(start_vp_bottom()) && !layout.items.is_empty() => {
+                    let bottom = slots.iter().map(|rc| rc.bottom).max().unwrap_or(0);
+                    if y >= slots[0].top && (tiles_on() || y < bottom) {
                         let last = layout.items.len() - 1;
                         layout.reorder_top(from, last)
                     } else {
@@ -74,10 +75,7 @@ pub(in crate::fly) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i3
             };
             seed_tile_glide(
                 &old_pos,
-                layout.items.iter().enumerate().map(|(i, item)| {
-                    let rc = slot_rect(i);
-                    (pin_item_glide_key(item), rc.left, rc.top)
-                }),
+                layout.items.iter().zip(pin_slots(w, &layout.items)).map(|(item, rc)| (pin_item_glide_key(item), rc.left, rc.top)),
                 now,
             );
             if changed || d.dirty {

@@ -97,9 +97,9 @@ pub(super) unsafe fn fill_outline_alpha(dc: HDC, rc: RECT, fill_argb: u32, strok
 }
 
 // The open panel's picture and fonts, kept between its frames; released when it closes.
-thread_local! { static CANVAS: RefCell<crate::surface::Surface> = RefCell::default(); }
+thread_local! { pub(super) static CANVAS: RefCell<crate::surface::Surface> = RefCell::default(); }
 
-pub(super) fn release_canvas() { CANVAS.take(); forget_moving(); }
+pub(super) fn release_canvas() { CANVAS.take(); forget_moving(); forget_motion(); }
 pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     let _t = crate::liquid::Span::new("panel-frame");
     let mut ps: PAINTSTRUCT = zeroed();

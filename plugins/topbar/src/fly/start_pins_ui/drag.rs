@@ -2,6 +2,8 @@
 
 use super::*;
 use super::group::{pt_in_rect};
+use super::win10::pin_slots;
+use crate::fly::draw::inset;
 
 pub(in crate::fly) fn drag_crossed(down: (i32, i32), cur: (i32, i32)) -> bool {
     let (dx, dy) = (cur.0 - down.0, cur.1 - down.1);
@@ -14,13 +16,9 @@ pub(super) fn top_drop_hit(pin_layout: &crate::start_pins::PinLayout, w: i32, fr
         return None;
     }
     let dragged_is_group = matches!(pin_layout.items.get(from), Some(crate::start_pins::StartItem::Group { .. }));
-    let sy = SCROLL_Y.get();
-    let cw = (w - 24) / GRID_COLS as i32;
-    let pin_top = START_HEADER_H;
-    for idx in 0..pin_layout.items.len() {
-        let (c, row) = ((idx % GRID_COLS) as i32, (idx / GRID_COLS) as i32);
-        let rc = start_node_rect(12 + c * cw, pin_top + row * PIN_H, 12 + (c + 1) * cw, pin_top + (row + 1) * PIN_H, sy);
-        if pt_in_rect(rc, pt.0, pt.1) {
+    let gap = if tiles_on() { sc(2) } else { 0 }; // the gaps between the tiles belong to them
+    for (idx, rc) in pin_slots(w, &pin_layout.items).into_iter().enumerate() {
+        if pt_in_rect(inset(rc, -gap), pt.0, pt.1) {
             let action = crate::start_pins::classify_drop(dragged_is_group, from, idx, pt.0 - rc.left, rc.right - rc.left);
             return Some((idx, action, rc));
         }
@@ -123,6 +121,8 @@ pub(in crate::fly) fn sync_start_after_pin_change(empty_now: bool) {
 pub(in crate::fly) unsafe fn live_pin_drag(d: &mut PinDrag) {
     let (w, h) = size(Kind::Start);
     match d.src {
+        // tiles of different sizes would jump back and forth under the pointer: they move once the button is up
+        PinDragSrc::Top(_) if tiles_on() => {}
         PinDragSrc::Top(from) => {
             let mut layout = lock_pins();
             let Some((_, crate::start_pins::DropAction::Reorder(to), _)) = top_drop_hit(&layout, w, from, d.cur) else {
@@ -132,13 +132,8 @@ pub(in crate::fly) unsafe fn live_pin_drag(d: &mut PinDrag) {
                 return;
             }
             let now = std::time::Instant::now();
-            let sy = SCROLL_Y.get();
-            let cw = (w - 24) / GRID_COLS as i32;
-            let slot_xy = |idx: usize| -> (i32, i32) {
-                let (c, row) = ((idx % GRID_COLS) as i32, (idx / GRID_COLS) as i32);
-                let rc = start_node_rect(12 + c * cw, START_HEADER_H + row * PIN_H, 12 + (c + 1) * cw, START_HEADER_H + (row + 1) * PIN_H, sy);
-                (rc.left, rc.top)
-            };
+            let slots = pin_slots(w, &layout.items); // all of one size: the same places after the move
+            let slot_xy = |idx: usize| (slots[idx].left, slots[idx].top);
             let old_pos: Vec<(String, f32, f32)> = layout.items.iter().enumerate().map(|(i, item)| {
                 let key = pin_item_glide_key(item);
                 let (bx, by) = slot_xy(i);

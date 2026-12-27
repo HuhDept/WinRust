@@ -103,7 +103,7 @@ pub(super) fn layout_all_list(
 
     let flush_row = |y: &mut i32, col: &mut usize| {
         if *col > 0 {
-            *y += LIST_H;
+            *y += list_h();
             *col = 0;
         }
     };
@@ -115,10 +115,10 @@ pub(super) fn layout_all_list(
                 in_folder_children = true;
             }
             let (left, right) = all_list_column_bounds(w, col, cols, indent);
-            nodes.push(StartNode::AppRow { idx: entry.idx, left, top: y, right, bottom: y + LIST_H, tile: false });
+            nodes.push(StartNode::AppRow { idx: entry.idx, left, top: y, right, bottom: y + list_h(), tile: false });
             col += 1;
             if col >= cols {
-                y += LIST_H;
+                y += list_h();
                 col = 0;
             }
             continue;
@@ -131,15 +131,15 @@ pub(super) fn layout_all_list(
         let bucket = letter_bucket(entry.name);
         if last_bucket.as_deref() != Some(bucket.as_str()) {
             flush_row(&mut y, &mut col);
-            nodes.push(StartNode::LetterHeader { label: bucket.clone(), top: y, bottom: y + LETTER_H });
-            y += LETTER_H;
+            nodes.push(StartNode::LetterHeader { label: bucket.clone(), top: y, bottom: y + letter_h() });
+            y += letter_h();
             last_bucket = Some(bucket);
         }
         let (left, right) = all_list_column_bounds(w, col, cols, 0);
-        nodes.push(StartNode::AppRow { idx: entry.idx, left, top: y, right, bottom: y + LIST_H, tile: false });
+        nodes.push(StartNode::AppRow { idx: entry.idx, left, top: y, right, bottom: y + list_h(), tile: false });
         col += 1;
         if col >= cols {
-            y += LIST_H;
+            y += list_h();
             col = 0;
         }
     }
@@ -162,15 +162,16 @@ pub(super) struct NavItem {
     pub(super) left: i32,
     pub(super) top: i32,
     pub(super) right: i32,
+    pub(super) bottom: i32,
 }
 
 pub(super) fn nav_items(nodes: &[StartNode], pin_count: usize) -> Vec<NavItem> {
     nodes
         .iter()
         .filter_map(|n| match *n {
-            StartNode::PinTile { idx, left, top, right, .. } => Some(NavItem { sel: idx, left, top, right }),
-            StartNode::AppRow { idx, left, top, right, .. } => Some(NavItem { sel: pin_count + idx, left, top, right }),
-            StartNode::SectionHeader { .. } | StartNode::LetterHeader { .. } => None,
+            StartNode::PinTile { idx, left, top, right, bottom } => Some(NavItem { sel: idx, left, top, right, bottom }),
+            StartNode::AppRow { idx, left, top, right, bottom, .. } => Some(NavItem { sel: pin_count + idx, left, top, right, bottom }),
+            StartNode::SectionHeader { .. } | StartNode::LetterHeader { .. } | StartNode::Expand { .. } => None,
         })
         .collect()
 }

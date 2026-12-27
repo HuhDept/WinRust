@@ -26,6 +26,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
             if start_bar::drag(hw, y) {
                 return 0;
             }
+            if k == Kind::Start { rail_hover(hw, x, wp & 1 != 0); }
             handle_group_rename_move(hw, wp, x);
             if let Some((t, down, _)) = TILE_GRAB.get() {
                 TILE_GRAB.set(Some((t, down, (x, y))));
@@ -125,12 +126,11 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                 (Kind::Start, Some((_, Act::App(i)))) => app_menu(hw, i, x, y),
                 (Kind::Start, Some((_, Act::Fav(ai)))) => app_menu_of(hw, ai, x, y), // a tile has the menu of its app
                 (Kind::Start, Some((_, Act::PinItem(idx)))) => {
-                    let path = lock_pins().items.get(idx).and_then(|it| match it {
-                        crate::start_pins::StartItem::App(p) => Some(p.clone()),
-                        crate::start_pins::StartItem::Group { .. } => None,
-                    });
-                    if let Some(path) = path {
-                        app_menu_path(hw, &path, x, y);
+                    let item = lock_pins().items.get(idx).cloned();
+                    match item {
+                        Some(crate::start_pins::StartItem::App(path)) => app_menu_path(hw, &path, x, y),
+                        Some(group) if tiles_on() => group_tile_menu(hw, &group, x, y),
+                        _ => {}
                     }
                 }
                 (Kind::Start, Some((_, Act::PinGroupBackdrop))) => {
@@ -269,8 +269,8 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                 return 0;
             } else if let Some(dy) = winrust_common::touch::vertical_pan_logical(hw, lp, crate::sc(96).max(96) as u32) {
                 if dy != 0 {
-                    let max_y = max_scroll_y(start_layout(size(Kind::Start).0).content_h);
-                    SCROLL_Y.set(SCROLL_Y.get().saturating_add(dy).clamp(0, max_y));
+                    let (page, max_y) = scroll_under_pointer(hw);
+                    scroll_to(page, scroll_goal(page).saturating_add(dy).clamp(0, max_y), false);
                     clear_tile_glide();
                     InvalidateRect(hw, null(), 0);
                 }

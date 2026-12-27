@@ -25,6 +25,7 @@ pub(in crate::fly) fn start_letters_active() -> bool {
 
 pub(in crate::fly) fn close_start_letters() -> bool {
     if START_LETTERS.replace(false) {
+        view_changes(true);
         OVER.set(None);
         forget_moving();
         true
@@ -34,6 +35,7 @@ pub(in crate::fly) fn close_start_letters() -> bool {
 }
 
 pub(in crate::fly) fn toggle_start_letters() {
+    view_changes(START_LETTERS.get());
     START_LETTERS.set(!START_LETTERS.get());
     OVER.set(None);
     forget_moving();
@@ -150,29 +152,30 @@ fn first_app_under_letter(nodes: &[StartNode], bucket: &str) -> Option<usize> {
 }
 
 pub(in crate::fly) fn letter_grid_area(w: i32) -> RECT {
-    r(12, list_y(), w - 12, start_vp_bottom())
+    let (x, lw) = super::win10::list_span(w);
+    r(x + 12, list_y(), x + lw - 12, start_vp_bottom())
 }
 
 pub(in crate::fly) fn start_letter_cells(w: i32) -> Vec<LetterCell> {
     let layout = start_layout(w);
     let (present, extra) = collect_letter_buckets(&layout.nodes);
-    letter_cells(&present, &extra, letter_grid_area(w))
+    let mut cells = letter_cells(&present, &extra, letter_grid_area(w));
+    if start_win10() { super::win10::place_letters(&mut cells); }
+    cells
 }
 
 /// Hit-test rects for the default Start menu viewport: either the active letter grid or the scrolled list/pins.
 pub(in crate::fly) fn start_content_rects(w: i32) -> Vec<(RECT, Act)> {
-    if start_letters_active() {
-        return start_letter_cells(w)
-            .into_iter()
-            .enumerate()
-            .filter(|(_, cell)| cell.enabled)
-            .map(|(i, cell)| (cell.rect, Act::JumpLetter(i)))
-            .collect();
-    }
     let layout = start_layout(w);
-    let sy = SCROLL_Y.get();
     let mut nodes_v = Vec::new();
-    for (node_idx, node) in layout.nodes.iter().enumerate() {
+    let mut shown = layout.nodes.len();
+    if start_letters_active() {
+        let cells = start_letter_cells(w).into_iter().enumerate().filter(|(_, cell)| cell.enabled);
+        nodes_v.extend(cells.map(|(i, cell)| (cell.rect, Act::JumpLetter(i))));
+        shown = layout.split.unwrap_or(0); // the letters stand in for the list; the tiles stay
+    }
+    for (node_idx, node) in layout.nodes.iter().enumerate().take(shown) {
+        let (x0, x1, sy) = layout.page(node_idx, w);
         match *node {
             StartNode::PinTile { idx, left, top, right, bottom } => {
                 if let Some(rc) = clip_to_vp(start_node_rect(left, top, right, bottom, sy)) {
@@ -185,8 +188,13 @@ pub(in crate::fly) fn start_content_rects(w: i32) -> Vec<(RECT, Act)> {
                 }
             }
             StartNode::LetterHeader { top, bottom, .. } => {
-                if let Some(rc) = clip_to_vp(start_node_rect(12, top, w - 12, bottom, sy)) {
+                if let Some(rc) = clip_to_vp(start_node_rect(x0 + 12, top, x1 - 12, bottom, sy)) {
                     nodes_v.push((rc, Act::LetterHeader(node_idx)));
+                }
+            }
+            StartNode::Expand { top, bottom } => {
+                if let Some(rc) = clip_to_vp(start_node_rect(x0 + 12, top, x1 - 12, bottom, sy)) {
+                    nodes_v.push((rc, Act::StartMore));
                 }
             }
             StartNode::SectionHeader { .. } => {}
@@ -223,15 +231,16 @@ pub(in crate::fly) unsafe fn paint_start_letters(dc: HDC, w: i32, over: Option<A
     let font = if cell_h >= sc(34) { f_title } else { f_semi };
     SelectObject(dc, font);
     for (i, cell) in cells.iter().enumerate() {
-        if RectVisible(dc, &cell.rect) == 0 {
+        let rc = letter_rect(cell.rect);
+        if RectVisible(dc, &rc) == 0 {
             continue;
         }
         if cell.enabled {
             let is_hot = over == Some(Act::JumpLetter(i));
-            row_glow(dc, 6_000_000 + i as i32, is_hot, cell.rect, pal().bg, hov, sc(8));
-            text(dc, &cell.label, cell.rect, pal().text, DT_CENTER);
+            row_glow(dc, 6_000_000 + i as i32, is_hot, rc, pal().bg, hov, sc(8));
+            text(dc, &cell.label, rc, pal().text, DT_CENTER);
         } else {
-            text(dc, &cell.label, cell.rect, pal().dim, DT_CENTER);
+            text(dc, &cell.label, rc, pal().dim, DT_CENTER);
         }
     }
     SelectObject(dc, f_txt);

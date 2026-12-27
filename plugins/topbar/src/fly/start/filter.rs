@@ -56,6 +56,24 @@ pub(super) fn select_windows_recent(history: &[String], eligible: impl Fn(&str) 
     history.iter().filter_map(|path| eligible(path)).take(WINDOWS_RECENT_MAX).collect()
 }
 
+pub(in crate::fly) const ADDED_FEW: usize = 3; // rows of "Recently added" until it is expanded
+const ADDED_ALL: usize = 12;
+
+/// The Windows 10 layout's "Recently added": what was installed in the last two weeks, newest first. `new` counts what
+/// the expanded list has.
+fn recently_added(all: Vec<usize>) -> (Vec<usize>, Seg) {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let apps = lock_apps();
+    let born = BORN.lock().unwrap_or_else(|e| e.into_inner());
+    let mut new: Vec<(u64, usize)> = apps.iter().enumerate().filter(|(_, a)| !a.is_group && !a.loose)
+        .filter_map(|(i, a)| Some((born.as_ref()?.get(&a.path_str).copied()?, i)))
+        .filter(|&(t, _)| now.saturating_sub(t) < 14 * 24 * 3600).collect();
+    new.sort_unstable_by_key(|&(t, i)| (std::cmp::Reverse(t), i));
+    new.truncate(ADDED_ALL);
+    let n = if ALL_ADDED.get() { new.len() } else { new.len().min(ADDED_FEW) };
+    (new.iter().take(n).map(|a| a.1).chain(all).collect(), Seg { at: 0, n, new: new.len() })
+}
+
 /// Prepend Recent to the visible list while keeping All complete, so all row actions share the same indices.
 fn windows_recent(all: Vec<usize>) -> (Vec<usize>, Seg) {
     if crate::start_recent_layout() == crate::StartRecentLayout::Off || !QUERY.with_borrow(|q| q.is_empty()) {
@@ -91,7 +109,9 @@ fn windows_recent(all: Vec<usize>) -> (Vec<usize>, Seg) {
 
 pub(in crate::fly) fn filtered() -> Vec<usize> {
     let (mut all, mut seg) = filtered_all();
-    if !crate::start_mac() {
+    if tiles_on() {
+        (all, seg) = recently_added(all);
+    } else if !crate::start_mac() {
         (all, seg) = windows_recent(all);
     }
     if !(crate::start_mac() && i18n::style::glass_cfg().favorites) || !QUERY.with_borrow(|q| q.is_empty()) {

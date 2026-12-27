@@ -181,6 +181,17 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
             }
         }
         Act::PinGroupMember(_) => {}
+        Act::StartRail => {
+            CONFIRM.set(-1);
+            set_rail(!RAIL_OPEN.get());
+        }
+        Act::StartMore => {
+            view_changes(false);
+            ALL_ADDED.set(!ALL_ADDED.get());
+            clamp_start_scroll(size(Kind::Start).0);
+        }
+        Act::StartUser => rail_user_menu(FH.get(), rect),
+        Act::PowerMenu if start_win10() => rail_power_menu(FH.get(), rect),
         Act::PowerMenu => {
             // Two-column Win7 Start's shut-down arrow: open or close the power menu above the button.
             if crate::start_win7() {
@@ -195,6 +206,8 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
             }
         }
         Act::PowerMenuClose => {
+            CONFIRM.set(-1);
+            set_rail(false);
             POWER_MENU.set(false);
             OVER.set(None);
         }

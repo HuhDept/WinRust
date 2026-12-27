@@ -181,7 +181,7 @@ pub(crate) fn start_admin_key(msg: &MSG) -> bool {
     if msg.lParam & (1 << 30) != 0 { return true; }
     // outside the macOS layout plain Enter starts the keyboard selection, which counts the pins first, whatever is hovered
     let pins = if crate::start_win7() { win7_rows().0 } else if crate::start_mac() { 0 } else { visible_pin_count(QUERY.with_borrow(|q| q.is_empty())) };
-    let covered = !crate::start_mac() && (OPEN_PIN_GROUP.get().is_some() || (crate::start_win7() && POWER_MENU.get()) || asks_power());
+    let covered = !crate::start_mac() && (OPEN_PIN_GROUP.get().is_some() || (crate::start_win7() && POWER_MENU.get()) || asks_power() || (tiles_on() && !CHOSEN.get()));
     let target = if crate::start_mac() { enter_target(FH.get()) } else { Act::App(SEL.get()) };
     let index = match target {
         Act::Fav(ai) => Some(ai),

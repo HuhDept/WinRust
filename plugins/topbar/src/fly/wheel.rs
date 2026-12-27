@@ -117,11 +117,11 @@ pub(super) unsafe fn wheel_start(hw: HWND, delta: i16) {
         if px == 0 {
             return;
         }
-        let max_y = max_scroll_y(start_layout(size(Kind::Start).0).content_h);
-        let cur = SCROLL_Y.get();
+        let (page, max_y) = scroll_under_pointer(hw);
+        let cur = scroll_goal(page);
         let next = apply_scroll_y(cur, px, max_y);
         if next != cur {
-            SCROLL_Y.set(next);
+            scroll_to(page, next, delta % WHEEL_UNIT as i16 == 0);
             clear_tile_glide();
             InvalidateRect(hw, null(), 0);
         }

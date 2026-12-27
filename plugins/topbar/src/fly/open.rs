@@ -57,6 +57,9 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         SELALL.set(false);
         SCROLL.set(0);
         SCROLL_Y.set(0);
+        TILES_Y.set(0);
+        RAIL_OPEN.set(false);
+        ALL_ADDED.set(false);
         reset_start_wheel();
         SEL.set(0);
         CHOSEN.set(false);

@@ -224,7 +224,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                     let top = fav_y() + fav_h() + LINK_PAD;
                     v.extend(links().into_iter().enumerate().map(|(j, i)| (r(w - SIDE_W, top + LINK_H * j as i32, w - 12, top + LINK_H * (j as i32 + 1)), Act::Link(i as u8))));
                 }
-                v.extend(power_rects(w, h));
+                v.extend(if start_win10() { rail_page_rects(w, h) } else { power_rects(w, h) });
                 if show_start_search() { v.push((r(w - 58, 24, w - 26, 52), Act::Keyboard)); } // inside the search field, at its right end
                 if fav_on() {
                     let tw = (w - 32) / FAV_N as i32;

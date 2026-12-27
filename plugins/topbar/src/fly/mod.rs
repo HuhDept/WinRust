@@ -30,7 +30,7 @@ mod open;
 mod panel;
 mod panel_keys;
 mod pos;
-mod start_bar;
+mod start_bar; mod start_motion;
 mod state;
 mod sync;
 mod wheel;
@@ -42,7 +42,7 @@ mod tests;
 use actions::*;
 use actions::launch; // ours, not the bar's of the same name
 use actions_panel::launch_from_start;
-use hover::*;
+use hover::*; use start_motion::*;
 use layout::*;
 use open::*;
 pub(crate) use open::{move_over_second_pill, preview_start_settings};
@@ -138,7 +138,7 @@ enum Act {
     PinGroupTitle, // editable group title inside an open Pinned Group card
     PinGroupMember(usize), // member tile inside an open Pinned Group card
     Power(u8),  // 0 lock, 1 sleep, 2 restart, 3 shut down, 4 hibernate
-    PowerMenu,   // Win7 Start: the shut-down button's arrow opens the power menu
+    PowerMenu, StartRail, StartUser, StartMore, // Win7 and Win10 Start: the power menu; Win10: open the rail, the account, all recently added
     PowerMenuClose, // Win7 Start: a click beside the open power menu closes it
     PowerGo(u8), // the question that follows a power button: yes
     PowerNo,     // ...and no

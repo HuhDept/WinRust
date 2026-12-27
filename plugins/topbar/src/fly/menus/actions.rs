@@ -1,4 +1,5 @@
 use super::*;
+use super::win10;
 
 pub(in crate::fly) unsafe fn app_menu(hw: HWND, i: usize, x: i32, y: i32) {
     if let Some(&ai) = filtered().get(i) {
@@ -50,17 +51,31 @@ unsafe fn app_menu_path_inner(hw: HWND, path: &str, app_idx: Option<usize>, x: i
         (5, uninstall::label()),
     ];
     let removable = uninstall::removable(path);
-    for (id, label) in menu {
+    let add = |m: HMENU, (id, label): (usize, &str)| {
         if (file || id != 3) && (removable || id != 5) {
             let flags = if id == 2 && admin.is_none() { MF_GRAYED } else { MF_STRING };
             AppendMenuW(m, flags, id, wide(label).as_ptr());
         }
+    };
+    let tile = lock_pins().items.iter().find(|it| tiles_on() && matches!(it, crate::start_pins::StartItem::App(p) if p.eq_ignore_ascii_case(path))).cloned();
+    if start_win10() {
+        // in the order of Windows 10's: a click on the app opens it, so that is not in the menu
+        add(m, menu[3]);
+        if let Some(item) = &tile { win10::append_resize(m, item); }
+        let more = win10::append_more(m);
+        [menu[1], menu[2]].into_iter().for_each(|it| add(more, it));
+        add(m, menu[4]);
+    } else {
+        menu.into_iter().for_each(|it| add(m, it));
     }
     let mut pt = POINT { x, y };
     ClientToScreen(hw, &mut pt);
     i18n::style::menus();
     let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hw, null());
-    DestroyMenu(m);
+    DestroyMenu(m); // the menus in it too
+    if let Some(item) = tile.filter(|_| cmd >= win10::SIZE_ID as i32) {
+        return win10::pick_size(&item, cmd);
+    }
     match cmd {
         1 => {
             // by path: the app list may have been reloaded while the menu was open, so the old index can be another app
@@ -82,6 +97,10 @@ unsafe fn app_menu_path_inner(hw: HWND, path: &str, app_idx: Option<usize>, x: i
         4 => {
             start_toggle(path);
             return; // stay open, the list just changed
+        }
+        win10::TO_BAR => {
+            win10::pin_to_bar(path);
+            return;
         }
         5 => {
             close();

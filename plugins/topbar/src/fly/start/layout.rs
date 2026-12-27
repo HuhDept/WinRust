@@ -13,13 +13,13 @@ pub(super) fn search_visible(hide_empty: bool, empty: bool, composing: bool) -> 
 }
 
 pub(in crate::fly) fn show_start_search() -> bool {
-    search_visible(opt(Opt::NoStartSearch) != 0, QUERY.with_borrow(|s| s.is_empty()), ime::composing())
+    search_visible(opt(Opt::NoStartSearch) != 0 || start_win10(), QUERY.with_borrow(|s| s.is_empty()), ime::composing())
 }
 
-pub(in crate::fly) fn start_top() -> i32 { if show_start_search() { 66 } else { 14 } }
+pub(in crate::fly) fn start_top() -> i32 { if show_start_search() { 66 } else if start_win10() { 8 } else { 14 } }
 
 pub(in crate::fly) fn store_on() -> bool {
-    if crate::mac() { i18n::style::glass_cfg().store } else { crate::opt(crate::Opt::NoStore) == 0 }
+    if crate::mac() { i18n::style::glass_cfg().store } else { crate::opt(crate::Opt::NoStore) == 0 && !start_win10() }
 }
 /// Height of Start's favourites row in the macOS style (0 when it is off, a search is typed, or nothing qualifies).
 pub(in crate::fly) fn fav_h() -> i32 { if fav_on() { fav_full() } else { 0 } }
@@ -29,11 +29,11 @@ fn fav_full() -> i32 { if fav_show() { FAV_H + FAV_ROW * (fav_rows() - 1) } else
 // The macOS style's Start: narrower, rows a little lower, the list led by the recent apps under a caption, and a
 // column of places and tools at its right while nothing is typed.
 /// Start's width in logical px.
-pub(in crate::fly) fn start_w() -> i32 { if crate::start_win7() { win7::WIN7_W } else if crate::mac() { 500 } else { 560 } }
+pub(in crate::fly) fn start_w() -> i32 { if crate::start_win7() { win7::WIN7_W } else if crate::mac() { 500 } else if start_win10() { WIN10_W } else { 560 } }
 /// One row of the list.
 pub(super) fn row_h() -> i32 { if crate::mac() { 36 } else { 40 } }
 /// Start's height below its app list.
-pub(in crate::fly) fn foot() -> i32 { if crate::mac() { 72 } else { START_FOOT } }
+pub(in crate::fly) fn foot() -> i32 { if crate::mac() { 72 } else if start_win10() { 1 } else { START_FOOT } }
 /// The caption over the list ("Recent", "All apps").
 pub(in crate::fly) fn cap_h() -> i32 { if crate::mac() && QUERY.with_borrow(|q| q.is_empty()) { CAP_H } else { 0 } }
 pub(super) const CAP_H: i32 = 26;
@@ -148,7 +148,7 @@ pub(in crate::fly) fn start_h() -> i32 {
         let top = 66 + (if store_on() { 62 } else { 0 }) + fav_full();
         return room.min(top + CAP_H + MAC_ROWS * row_h() + foot()).max(top + CAP_H + row_h() * 3 + foot());
     }
-    room.min(640 + fav_h()).max(list_y() + 40 * 3 + START_FOOT)
+    room.min(if start_win10() { WIN10_H } else { 640 + fav_h() }).max(list_y() + 40 * 3 + START_FOOT)
 }
 
 /// App rows that fit in Start; in the grid, the tiles that fit.
@@ -161,7 +161,7 @@ pub(in crate::fly) fn start_rows() -> usize {
 
 /// Start as a grid of tiles, like Windows 11's (Settings), while nothing is typed: search results stay a list.
 pub(in crate::fly) fn grid() -> bool {
-    crate::start_prefs::grid() && QUERY.with_borrow(|q| q.is_empty())
+    crate::start_prefs::grid() && !start_win10() && QUERY.with_borrow(|q| q.is_empty())
 }
 
 /// Apps per step of the arrow keys and the wheel: a row of tiles in the grid, one row of the list.

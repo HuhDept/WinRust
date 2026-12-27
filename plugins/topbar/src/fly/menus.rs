@@ -283,6 +283,8 @@ pub(crate) fn admin_label() -> &'static str {
 
 
 mod actions;
+mod win10;
+pub(in crate::fly) use win10::{group_tile_menu, rail_power_menu, rail_user_menu};
 pub(in crate::fly) use actions::{app_menu, app_menu_of, app_menu_path, open_mixer, output_title, safe_admin_target};
 pub(crate) use actions::{output_menu, speaker_menu};
 #[cfg(test)]

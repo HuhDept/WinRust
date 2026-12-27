@@ -46,13 +46,14 @@ pub(super) fn wants_frame() -> bool {
     if BUSY.get() {
         WHOLE.set(true);
     }
-    WHOLE.get() || MOVING.get().right > 0
+    WHOLE.get() || MOVING.get().right > 0 || gliding()
 }
 
 /// The next animation frame is due.
 pub(super) unsafe fn next_frame(hw: HWND) {
     let rows = MOVING.replace(NONE);
-    let whole = WHOLE.replace(false) || rows.right <= 0;
+    let whole = WHOLE.replace(false) | gliding() || rows.right <= 0;
+    step_glides();
     InvalidateRect(hw, if whole { null() } else { &rows }, 0);
 }
 

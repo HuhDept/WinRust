@@ -250,7 +250,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
         }
         WM_DROPFILES => on_files(hw, wp as HDROP),
-        WM_TIMER if wp == 2 => next_frame(hw),
+        WM_TIMER if wp == 2 || wp == RAIL_TIMER => if wp == 2 { next_frame(hw) } else { rail_due(hw) },
         WM_TIMER if wp == CARET_TIMER_ID => {
             CARET_ON.set(!CARET_ON.get());
             InvalidateRect(hw, null(), 0);

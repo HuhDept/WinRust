@@ -57,6 +57,7 @@ pub(super) unsafe fn pointer_target(hw: HWND) -> (bool, Option<Act>) {
 pub(super) unsafe fn launch(i: usize) -> bool {
     let Some(app) = filtered().get(i).and_then(|&ai| lock_apps().get(ai).cloned()) else { return false };
     if let Some(g) = app.path_str.strip_prefix(GROUP) {
+        view_changes(false);
         let mut open = lock_open_group();
         *open = if *open == g { String::new() } else { g.to_string() };
         drop(open);

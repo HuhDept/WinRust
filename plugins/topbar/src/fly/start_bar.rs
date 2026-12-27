@@ -23,7 +23,7 @@ fn bar() -> Option<(Bar, i32)> {
         (list_y(), start_h() - foot() - list_y(), (scroll_max() / st) as i32, (start_rows() / st) as i32, right)
     } else {
         let view = start_vp_bottom() - list_y();
-        (list_y(), view, max_scroll_y(start_layout(w).content_h), view, w)
+        (list_y(), view, max_scroll_y(start_layout(w).content_h), view, list_end(w))
     };
     let bar = Bar { top: sc(top + 2), len: sc(view - 4), page, max, min_thumb: sc(32) };
     bar.thumb(0).map(|_| (bar, right))
@@ -68,6 +68,11 @@ pub(super) unsafe fn press(hw: HWND, y: i32) {
             GRAB.set(Some(at));
             SetCapture(hw);
         }
+        Some(Press::Page(to)) if start_win10() => {
+            scroll_to(0, to, true);
+            clear_tile_glide();
+            InvalidateRect(hw, null(), 0);
+        }
         Some(Press::Page(to)) => go(hw, to),
         None => {}
     }
@@ -90,6 +95,7 @@ pub(super) unsafe fn entered(hw: HWND) {
 
 /// The pointer left the panel: the thumb is thin again.
 pub(super) unsafe fn left(hw: HWND) {
+    rail_hover(hw, -1, false);
     if OVER.get() == Some(Act::StartScroll) {
         OVER.set(None);
         InvalidateRect(hw, null(), 0);

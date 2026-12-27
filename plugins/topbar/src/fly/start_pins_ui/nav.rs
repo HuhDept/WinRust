@@ -5,6 +5,7 @@ use super::all_list::{NavDir, nav_items, next_start_sel, scroll_target_for_sel};
 use super::grouped::grid_neighbor;
 use super::layout::{pin_tile_rect, start_vp_h, visible_pin_count};
 use super::rename::cancel_group_rename;
+use super::win10::{next_win10_sel, show_win10_sel};
 
 /// Starting entry for an arrow press. With nothing chosen yet, Down/Right selects the first item and Up/Left the last.
 /// SEL=0 is only a default-Enter slot, not a prior selection: treating it as one made the first Down jump to item 2.
@@ -59,6 +60,12 @@ pub(in crate::fly) fn move_start_sel(w: i32, wp: usize) -> bool {
     };
     let layout = start_layout(w);
     let items = nav_items(&layout.nodes, layout.pin_count);
+    if let Some(split) = layout.split {
+        if !CHOSEN.replace(true) { return !items.is_empty(); } // the first arrow shows where the selection is
+        let next = next_win10_sel(&items, layout.pin_count, SEL.get(), dir, (TILES_Y.get(), SCROLL_Y.get()));
+        if let Some(next) = next { show_win10_sel(&layout, split, next); }
+        return next.is_some();
+    }
     let total = items.len();
     if total == 0 { return false; }
     let was_chosen = CHOSEN.get();
@@ -108,6 +115,7 @@ pub(in crate::fly) unsafe fn activate_start_sel(w: i32) -> bool {
             return false;
         }
     }
+    if tiles_on() && !CHOSEN.get() { return false; }
     let query_empty = QUERY.with_borrow(|q| q.is_empty());
     let pin_count = visible_pin_count(query_empty);
     let sel = SEL.get();
