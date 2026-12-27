@@ -1,5 +1,6 @@
 //! What waits unread in WhatsApp and Discord: their icons with a red number behind the logo, only while something waits.
-//! The number is the one in the app's own title, else how many of its notifications came since it was last in front.
+//! The app itself says what is unread: the number in its title, or the badge it puts on its taskbar button. Both stay until
+//! the messages are read. Only an app that never said either is counted by its notifications since it was last in front.
 
 use super::*;
 
@@ -12,20 +13,23 @@ struct App {
     brands: &'static [&'static str], // what its title calls it
     ids: &'static [&'static str],    // how its notifications' app id starts, lower case
     open: &'static str,
+    web: bool, // its page is in a WebView2, whose own hidden window has the title with the number
 }
 
 const APPS: [App; 2] = [
-    App { exes: &["whatsapp.root.exe", "whatsapp.exe"], brands: &["WhatsApp"], ids: &["5319275a.whatsappdesktop"], open: "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App" },
-    App { exes: &["discord.exe", "discordptb.exe", "discordcanary.exe"], brands: &["Discord", "Discord PTB", "Discord Canary"], ids: &["com.squirrel.discord"], open: "com.squirrel.Discord.Discord" },
+    App { exes: &["whatsapp.root.exe", "whatsapp.exe"], brands: &["WhatsApp", "WhatsApp Business"], ids: &["5319275a.whatsappdesktop"], open: "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App", web: true },
+    App { exes: &["discord.exe", "discordptb.exe", "discordcanary.exe"], brands: &["Discord", "Discord PTB", "Discord Canary"], ids: &["com.squirrel.discord"], open: "com.squirrel.Discord.Discord", web: false },
 ];
 
-/// One app with something unread: `n` messages, 0 when it only says that there is something.
+/// One app with something unread: `n` messages, 0 when its own `badge` says it.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(super) struct Item { pub(super) app: usize, pub(super) n: u32, pub(super) win: HWND }
+pub(super) struct Item { pub(super) app: usize, pub(super) n: u32, pub(super) win: HWND, badge: HICON }
 
 thread_local! {
     static ITEMS: RefCell<Vec<Item>> = const { RefCell::new(Vec::new()) };
     static READ: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) }; // notifications that were there while their app was in front
+    static SPOKE: Cell<[bool; APPS.len()]> = const { Cell::new([false; APPS.len()]) }; // it said itself what is unread, once
+    static WEB: Cell<[HWND; APPS.len()]> = const { Cell::new([null_mut(); APPS.len()]) };
     static ICONS: Cell<[Option<HICON>; APPS.len()]> = const { Cell::new([None; APPS.len()]) };
 }
 
@@ -53,6 +57,45 @@ fn waiting(app: usize, notes: &[(u32, String)], read: &mut Vec<u32>, front: bool
     n
 }
 
+/// The number in a title of `app`; Some(0): its title, without a number. None: not its title.
+fn told_in(app: usize, title: &str) -> Option<u32> {
+    let title: String = title.chars().filter(|c| !matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}')).collect();
+    discord::count_in(&title, APPS[app].brands).or_else(|| discord::count_in(&format!("(0) {title}"), APPS[app].brands))
+}
+
+/// The number in the title of the page `app` shows in its WebView2.
+unsafe fn web_told(app: usize) -> u32 {
+    let told = |w: HWND| {
+        let mut b = [0u16; 256];
+        let n = GetWindowTextW(w, b.as_mut_ptr(), 256).max(0) as usize;
+        told_in(app, &String::from_utf16_lossy(&b[..n]))
+    };
+    let mut known = WEB.get();
+    if !APPS[app].web { return 0; }
+    if !known[app].is_null() && let Some(n) = told(known[app]) { return n; }
+    let (class, mut w) = (wide("Chrome_WidgetWin_1"), null_mut());
+    known[app] = null_mut();
+    for _ in 0..1000 {
+        w = FindWindowExW(null_mut(), w, class.as_ptr(), null());
+        if w.is_null() { break; }
+        // a browser's tab has the same title
+        if told(w).is_some() && exe_of(w).ends_with("\\msedgewebview2.exe") { known[app] = w; break; }
+    }
+    WEB.set(known);
+    if known[app].is_null() { 0 } else { told(known[app]).unwrap_or(0) }
+}
+
+/// The badge `app` has on its taskbar button, also while its window is hidden in the tray.
+unsafe fn badge_of(app: usize) -> HICON {
+    OVERLAYS.with_borrow(|v| v.iter().rev().find(|(w, _)| app_of(&exe_of(*w)) == Some(app)).map_or(null_mut(), |&(_, icon)| icon))
+}
+
+/// The number to show, 0: the badge. None: nothing is unread. `spoke`: the app has said it itself before, so its silence counts.
+fn verdict(told: u32, badge: bool, waits: u32, spoke: &mut bool) -> Option<u32> {
+    *spoke |= told > 0 || badge;
+    if told > 0 { Some(told) } else if badge { Some(0) } else { (!*spoke && waits > 0).then_some(waits.min(100)) }
+}
+
 /// Once a second: looks again. Whether what is shown changed.
 pub(super) unsafe fn read() -> bool {
     if !wanted() { return !ITEMS.take().is_empty(); }
@@ -70,20 +113,21 @@ pub(super) unsafe fn read() -> bool {
         read.retain(|id| notes.iter().any(|n| n.0 == *id));
         (0..APPS.len()).filter_map(|app| {
             let waits = waiting(app, &notes, read, front == Some(app));
-            let told = wins[app].iter().filter_map(|&w| discord::count_in(&win_title(w), APPS[app].brands)).max().unwrap_or(0);
-            let badge = !overlay_for(&wins[app]).is_null();
-            let n = if told > 0 { told } else { waits.min(100) };
-            (n > 0 || badge && front != Some(app)).then(|| Item { app, n, win: wins[app].first().copied().unwrap_or(null_mut()) })
+            let told = wins[app].iter().filter_map(|&w| told_in(app, &win_title(w))).max().unwrap_or(0).max(web_told(app));
+            let (badge, mut spoke) = (badge_of(app), SPOKE.get());
+            let n = verdict(told, !badge.is_null(), waits, &mut spoke[app]);
+            SPOKE.set(spoke);
+            n.map(|n| Item { app, n, win: wins[app].first().copied().unwrap_or(null_mut()), badge })
         }).collect()
     });
     ITEMS.with_borrow_mut(|i| { let new = *i != now; *i = now; new })
 }
 
-/// The width of one in the bar: air, the icon, and the number's pill or the dot.
+/// The width of one in the bar: air, the icon, and the number's pill or the app's badge.
 fn cell_w(n: u32) -> i32 { sc(6 + ICON + 3) + pill_w(n) + sc(6) }
 
 fn pill_w(n: u32) -> i32 {
-    if n == 0 { sc(7) } else { sc((7 * discord::label(n).len() as i32 + 6).max(PILL_H)) }
+    if n == 0 { sc(PILL_H) } else { sc((7 * discord::label(n).len() as i32 + 6).max(PILL_H)) }
 }
 
 /// The cells from `x` on: the element, its left and its right edge.
@@ -124,11 +168,14 @@ pub(super) unsafe fn paint(dc: HDC, cr: RECT, air: i32) {
         let (x, s) = (left + sc(6), sc(ICON));
         let ic = icon(&i);
         if !ic.is_null() { mac::draw_icon(dc, ic, x as f32, ((cr.bottom - s) / 2) as f32, s as f32, 0.0); }
-        let (px, pw, ph) = (x + s + sc(3), pill_w(i.n), if i.n == 0 { sc(7) } else { sc(PILL_H) });
+        let (px, pw, ph) = (x + s + sc(3), pill_w(i.n), sc(PILL_H));
         let top = (cr.bottom - ph) / 2;
         let pill = RECT { left: px, top, right: px + pw, bottom: top + ph };
-        fill(dc, pill, BAD, ph);
-        if i.n > 0 {
+        if i.n == 0 {
+            let badge = badge_of(i.app); // asked again: the one of the last look may be gone
+            if !badge.is_null() { mac::draw_icon(dc, badge, px as f32, top as f32, ph as f32, 0.0); }
+        } else {
+            fill(dc, pill, BAD, ph);
             let font = CreateFontW(-sc(10), 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, wide("Segoe UI").as_ptr());
             let was = SelectObject(dc, font as HGDIOBJ);
             text(dc, &discord::label(i.n), pill, 0xFF_FF_FF, DT_CENTER);
@@ -147,7 +194,7 @@ pub(super) unsafe fn click(h: i32) -> bool {
 
 /// For the preview and the tests: what to show.
 pub(super) fn sample(v: &[(usize, u32)]) {
-    ITEMS.set(v.iter().map(|&(app, n)| Item { app, n, win: null_mut() }).collect());
+    ITEMS.set(v.iter().map(|&(app, n)| Item { app, n, win: null_mut(), badge: null_mut() }).collect());
 }
 
 #[test]
@@ -159,6 +206,30 @@ fn notifications_count_until_their_app_is_used() {
     assert_eq!(waiting(0, &notes, &mut read, false), 0); // and they stay read after it
     let more = [notes.to_vec(), vec![(9, notes[0].1.clone())]].concat();
     assert_eq!((waiting(0, &more, &mut read, false), waiting(1, &more, &mut read, false)), (1, 1));
+}
+
+#[test]
+fn what_the_app_says_stays_until_it_is_read() {
+    let mut spoke = false;
+    assert_eq!(verdict(0, false, 2, &mut spoke), Some(2)); // it has said nothing yet: its notifications
+    assert_eq!(verdict(0, true, 0, &mut spoke), Some(0)); // opened, but its badge is still there
+    assert_eq!(verdict(3, true, 0, &mut spoke), Some(3));
+    assert_eq!(verdict(0, false, 2, &mut spoke), None); // read: old notifications do not bring it back
+}
+
+#[test]
+fn whatsapps_own_title_has_the_number() {
+    for (title, n) in [("(3) WhatsApp Business", Some(3)), ("WhatsApp Business", Some(0)), ("\u{200e}(12) WhatsApp", Some(12)), ("(3) WhatsApp - Google Chrome", None), ("Mail", None), ("", None)] {
+        assert_eq!(told_in(0, title), n, "{title}");
+    }
+}
+
+/// With WhatsApp open: its page is found. Prints no title.
+#[test]
+#[ignore]
+fn whatsapps_page_is_found() {
+    let n = unsafe { web_told(0) };
+    println!("found: {}, unread: {n}", !WEB.get()[0].is_null());
 }
 
 #[test]
