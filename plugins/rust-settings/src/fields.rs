@@ -33,9 +33,9 @@ thread_local! {
     static SETTING_APP_SEARCH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-struct SearchGuard;
+struct SearchGuard(bool);
 impl Drop for SearchGuard {
-    fn drop(&mut self) { SETTING_APP_SEARCH.set(false); }
+    fn drop(&mut self) { SETTING_APP_SEARCH.set(self.0); }
 }
 
 pub(crate) fn setting_app_search() -> bool { SETTING_APP_SEARCH.get() }
@@ -45,8 +45,7 @@ pub(crate) unsafe fn set_app_search_text(hwnd: HWND, text: &str) {
     unsafe {
         let ed = GetDlgItem(hwnd, APP_SEARCH);
         if ed.is_null() { return; }
-        SETTING_APP_SEARCH.set(true);
-        let _guard = SearchGuard;
+        let _guard = SearchGuard(SETTING_APP_SEARCH.replace(true));
         SetWindowTextW(ed, wide(text).as_ptr());
         let n = text.encode_utf16().count();
         SendMessageW(ed, EM_SETSEL, n, n as isize);

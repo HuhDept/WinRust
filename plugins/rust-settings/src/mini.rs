@@ -125,14 +125,16 @@ pub(crate) unsafe fn reuse(old: HWND, page: Option<usize>, app_query: Option<&st
         if ours && popup == old && IsWindowEnabled(old)!=0 {
             if let Some(q) = app_query.filter(|q| page == Some(APPS_PAGE) && !q.is_empty()) {
                 let bytes = q.as_bytes();
-                let cds = windows_sys::Win32::System::DataExchange::COPYDATASTRUCT {
-                    dwData: COPY_APP_SEARCH,
-                    cbData: bytes.len() as u32,
-                    lpData: bytes.as_ptr() as *mut _,
-                };
-                let mut res = 0usize;
-                if SendMessageTimeoutW(old, WM_COPYDATA, 0, (&raw const cds) as LPARAM, SMTO_ABORTIFHUNG | SMTO_NORMAL, 1000, &mut res) != 0 {
-                    return true;
+                if let Ok(cb) = u32::try_from(bytes.len()) {
+                    let cds = windows_sys::Win32::System::DataExchange::COPYDATASTRUCT {
+                        dwData: COPY_APP_SEARCH,
+                        cbData: cb,
+                        lpData: bytes.as_ptr() as *mut _,
+                    };
+                    let mut res = 0usize;
+                    if SendMessageTimeoutW(old, WM_COPYDATA, 0, (&raw const cds) as LPARAM, SMTO_ABORTIFHUNG | SMTO_NORMAL, 1000, &mut res) != 0 && res != 0 {
+                        return true;
+                    }
                 }
             }
             PostMessageW(old,REOPEN,page.map_or(0, |p| p+1),0);
@@ -174,29 +176,30 @@ pub(crate) unsafe fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Op
                 return Some(0);
             }
             WM_COPYDATA if lp != 0 => {
-                let cds = &*(lp as *const windows_sys::Win32::System::DataExchange::COPYDATASTRUCT);
+                let cds = std::ptr::read_unaligned(lp as *const windows_sys::Win32::System::DataExchange::COPYDATASTRUCT);
                 if cds.dwData == COPY_APP_SEARCH {
-                    if !cds.lpData.is_null() && cds.cbData > 0 && cds.cbData <= 1024 {
+                    if !cds.lpData.is_null() && cds.cbData > 0 && cds.cbData <= 1024 && window::can_switch(hwnd) {
                         let bytes = std::slice::from_raw_parts(cds.lpData as *const u8, cds.cbData as usize);
                         if let Some(q) = std::str::from_utf8(bytes).ok().map(normalize_app_query).filter(|s| !s.is_empty()) {
-                            if window::can_switch(hwnd) {
-                                if active() {
-                                    window::expand(hwnd, Some(APPS_PAGE));
-                                } else if APP.with_borrow(|a| a.home || a.page != APPS_PAGE) {
-                                    sidebar::close_search(hwnd);
-                                    goto(hwnd, APPS_PAGE);
-                                } else {
-                                    sidebar::close_search(hwnd);
-                                    if GetDlgItem(hwnd, APP_SEARCH).is_null() {
-                                        open_app_search(hwnd);
-                                    }
+                            if active() {
+                                window::expand(hwnd, Some(APPS_PAGE));
+                            } else if APP.with_borrow(|a| a.home || a.page != APPS_PAGE) {
+                                sidebar::close_search(hwnd);
+                                goto(hwnd, APPS_PAGE);
+                            } else {
+                                sidebar::close_search(hwnd);
+                                APP.with_borrow_mut(|a| a.apps = None);
+                                if GetDlgItem(hwnd, APP_SEARCH).is_null() {
+                                    open_app_search(hwnd);
                                 }
-                                apply_app_query(hwnd, &q);
+                                ext::read_programs(ping);
                             }
+                            apply_app_query(hwnd, &q);
                             if IsIconic(hwnd)==0 && IsWindowVisible(hwnd)!=0 { motion::pulse(hwnd); }
+                            return Some(1);
                         }
                     }
-                    return Some(1);
+                    return Some(0);
                 }
             }
             SHORTCUT => {
