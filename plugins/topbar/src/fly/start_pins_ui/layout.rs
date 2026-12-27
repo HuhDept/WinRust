@@ -330,11 +330,26 @@ mod rail_and_group_layout_tests {
         let rail = rail_geometry(560, &sections, 66, 378);
         let h = rail[0].bottom - rail[0].top;
         assert_eq!(h, 14);
+        assert_eq!(rail.len(), 27);
         assert!(rail.last().unwrap().bottom <= 66 + 378);
         assert!(rail.iter().all(|r| r.bottom > r.top));
         let short = rail_geometry(560, &sections, 66, 120);
-        assert!(short.iter().all(|r| r.top >= 66 && r.bottom <= 66 + 120), "even a minimum-height viewport keeps every letter visible");
-        assert!(short.iter().all(|r| r.bottom > r.top));
+        assert_eq!(short.len(), 8, "a short viewport samples the rail instead of drawing every label into 4 px");
+        assert!(short.iter().all(|r| r.top >= 66 && r.bottom <= 66 + 120));
+        assert!(short.windows(2).all(|w| w[1].top - w[0].top >= 14));
+        assert_eq!(short.first().unwrap().label, "0");
+        assert_eq!(short.last().unwrap().label, "26");
+    }
+
+    #[test]
+    fn crowded_rail_rows_stay_apart_and_cover_both_ends() {
+        let sections: Vec<(String, i32)> = (0..70).map(|i| (format!("L{i}"), i * 20)).collect();
+        let rail = rail_geometry(560, &sections, 66, 378);
+        assert!(rail.len() <= 27);
+        assert!(rail.windows(2).all(|w| w[1].top - w[0].top >= 14));
+        assert_eq!(rail.first().unwrap().label, "L0");
+        assert_eq!(rail.last().unwrap().label, "L69");
+        assert!(rail.iter().all(|r| r.top >= 66 && r.bottom <= 66 + 378));
     }
 
     #[test]

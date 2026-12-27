@@ -14,18 +14,30 @@ pub(in crate::fly) struct StartRailItem {
 pub(in crate::fly) const RAIL_W: i32 = 22;
 pub(in crate::fly) const RAIL_RESERVED: i32 = 26;
 const RAIL_ITEM_MAX: i32 = 22;
+const RAIL_ITEM_MIN: i32 = 14; // keep one logical font line of clear space between rail labels
 
-/// Pure navigation geometry shared by painting and hit-testing. Items are viewport-fixed and centred vertically;
-/// when there are many locale letters their row height shrinks just enough to keep the whole rail on screen.
+/// Pure navigation geometry shared by painting and hit-testing. Items are viewport-fixed and centred vertically.
+/// Locale letter sets can be larger than the rail: keep readable rows by sampling sections evenly (always including
+/// the first and last); the letter grid remains the full index.
 pub(in crate::fly) fn rail_geometry(w: i32, sections: &[(String, i32)], vp_top: i32, vp_h: i32) -> Vec<StartRailItem> {
-    let n = sections.len() as i32;
-    if n < 2 || vp_h <= 0 { return Vec::new(); }
-    let item_h = (vp_h / n).clamp(1, RAIL_ITEM_MAX);
+    if sections.len() < 2 || vp_h <= 0 { return Vec::new(); }
+    let capacity = (vp_h / RAIL_ITEM_MIN) as usize;
+    if capacity < 2 { return Vec::new(); }
+    let step = sections.len().div_ceil(capacity).max(1);
+    let mut shown: Vec<usize> = (0..sections.len()).step_by(step).collect();
+    let last = sections.len() - 1;
+    if shown.last() != Some(&last) {
+        if shown.len() == capacity { shown.pop(); }
+        shown.push(last);
+    }
+    let n = shown.len() as i32;
+    let item_h = (vp_h / n).clamp(RAIL_ITEM_MIN, RAIL_ITEM_MAX);
     let total = item_h * n;
     let top = vp_top + (vp_h - total) / 2;
     let right = w - 12;
-    sections.iter().enumerate().map(|(i, (label, anchor))| StartRailItem {
-        label: label.clone(), anchor: *anchor, top: top + i as i32 * item_h, left: right - RAIL_W, right, bottom: top + (i as i32 + 1) * item_h,
+    shown.into_iter().enumerate().map(|(i, at)| {
+        let (label, anchor) = &sections[at];
+        StartRailItem { label: label.clone(), anchor: *anchor, top: top + i as i32 * item_h, left: right - RAIL_W, right, bottom: top + (i as i32 + 1) * item_h }
     }).collect()
 }
 
