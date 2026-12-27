@@ -17,21 +17,7 @@ mod ui;
 mod update;
 mod updater_ui;
 use {cli::*, install::*, selection::*, ui::*, update::*};
-use std::{
-    cell::Cell,
-    env, fs,
-    io::Write,
-    mem::{size_of, zeroed},
-    os::windows::process::CommandExt,
-    path::{Path, PathBuf},
-    process::Command,
-    ptr::{null, null_mut},
-    sync::{
-        Mutex,
-        atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
-    },
-    thread,
-};
+use std::{cell::Cell, env, fs, io::Write, mem::{size_of, zeroed}, os::windows::process::CommandExt, path::{Path, PathBuf}, process::Command, ptr::{null, null_mut}, sync::{Mutex, atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed}}, thread};
 use windows_sys::Win32::{
     Foundation::*,
     Graphics::{
@@ -183,6 +169,18 @@ const PLUGINS: &[Plugin] = &[
         settings: false,
         bulk: true,
         glyph: "\u{E765}", // keyboard
+    },
+    Plugin {
+        name: "deskgrid",
+        title: Tr("Виджеты рабочего стола", "Desktop widgets", "デスクトップ ウィジェット", "Widgets da área de trabalho", "桌面小组件"),
+        group: APPS,
+        desc: Tr("Виджеты рабочего стола в стиле Liquid Glass с синхронизацией Oxid: часы, погода, календарь, CPU, память, батарея, диски и сеть. ПКМ по рабочему столу для настройки.", "Liquid Glass desktop widgets synced with Oxid: clock, weather, calendar, CPU, memory, battery, drives and network. Right-click the desktop to edit.", "Oxid と連動する Liquid Glass デスクトップ ウィジェット: 時計、天気、カレンダー、CPU、メモリ、バッテリー、ドライブ、ネットワーク。デスクトップを右クリックして編集できます。", "Widgets da área de trabalho em Liquid Glass sincronizados com o Oxid: relógio, clima, calendário, CPU, memória, bateria, discos e rede. Clique com o botão direito na área de trabalho para editar.", "与 Oxid 实时同步的 Liquid Glass 桌面小组件：时钟、天气、日历、CPU、内存、电池、磁盘和网络。右键点击桌面即可编辑。"),
+        warn: Tr("Ничего системного не меняется: файл в Program Files, ярлык «WinRust Widgets» в меню Пуск, пункт «Widgets» в меню рабочего стола и автозапуск.", "Nothing in the system is changed: a file in Program Files, a 'WinRust Widgets' Start menu shortcut, desktop right-click 'Widgets' entry, and logon autostart.", "システムは変更されません: Program Files 内のファイル、スタート メニューの「WinRust Widgets」、デスクトップ右クリックの「Widgets」、およびログオン時の自動起動のみ追加されます。", "Nada no sistema é alterado: um arquivo em Program Files, um atalho 'WinRust Widgets' no menu Iniciar, o item 'Widgets' no menu de contexto da área de trabalho e inicialização automática.", "不更改系统文件：仅在 Program Files 放入程序，添加「WinRust Widgets」开始菜单快捷方式、桌面右键「Widgets」菜单项及开机自启。"),
+        installed: || dg_dir().join("deskgrid.exe").is_file(),
+        actions: Some((dg_install, dg_uninstall)),
+        settings: false,
+        bulk: false,
+        glyph: "\u{F246}", // widgets
     },
     Plugin {
         name: "rust-explorer-app",

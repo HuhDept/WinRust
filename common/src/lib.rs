@@ -345,6 +345,7 @@ mod tests {
             r"rust-settings\rust-settings.exe",
             r"rust-settings\rs-wallpaper.exe",
             r"rust-shortcuts\rust-shortcuts.exe",
+            r"deskgrid\deskgrid.exe",
             r"WinRust\WinRust.exe",
             r"WinRust\version.txt",
             r"rs-search\rs.exe",
