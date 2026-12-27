@@ -99,6 +99,41 @@ pub fn should_send_auth(hop: usize, target_host: &str) -> bool {
     hop == 0 && target_host.eq_ignore_ascii_case("api.github.com")
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum DownloadStep {
+    Redirect(ParsedUrl),
+    Done,
+    Error(DevError),
+}
+
+pub(super) fn is_redirect_status(status: u16) -> bool {
+    matches!(status, 301 | 302 | 303 | 307 | 308)
+}
+
+pub(super) fn classify_download_response(hop: usize, status: u16, headers: &[(String, String)], body_hint: &str) -> DownloadStep {
+    if is_redirect_status(status) {
+        if hop >= MAX_REDIRECTS {
+            return DownloadStep::Error(DevError::InvalidRedirect("too many redirects".into()));
+        }
+        let Some(loc) = headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("Location")).map(|(_, v)| v.as_str()) else {
+            return DownloadStep::Error(DevError::InvalidRedirect("missing Location header".into()));
+        };
+        let next = match parse_https_url(loc) {
+            Ok(u) => u,
+            Err(e) => return DownloadStep::Error(e),
+        };
+        if !is_allowed_redirect_host(&next.host) {
+            return DownloadStep::Error(DevError::InvalidRedirect(format!("disallowed redirect host: {}", next.host)));
+        }
+        return DownloadStep::Redirect(next);
+    }
+    if (200..300).contains(&status) {
+        DownloadStep::Done
+    } else {
+        DownloadStep::Error(map_http_status(status, headers, body_hint))
+    }
+}
+
 fn last_err(prefix: &str) -> DevError {
     let code = unsafe { windows_sys::Win32::Foundation::GetLastError() };
     DevError::Network(format!("{prefix} (winhttp error {code})"))
@@ -224,24 +259,18 @@ impl HttpClient for WinHttpClient {
             };
             let (_s, _c, req) = unsafe { open_request(&current, extra, send_auth.then_some(token))? };
             let (status, headers) = unsafe { query_status_and_headers(req.0)? };
-            if matches!(status, 301 | 302 | 303 | 307 | 308) {
-                if hop == MAX_REDIRECTS {
-                    return Err(DevError::InvalidRedirect("too many redirects".into()));
-                }
-                let loc = headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("Location")).map(|(_, v)| v.as_str()).ok_or_else(|| DevError::InvalidRedirect("missing Location header".into()))?;
-                let next = parse_https_url(loc)?;
-                if !is_allowed_redirect_host(&next.host) {
-                    return Err(DevError::InvalidRedirect(format!("disallowed redirect host: {}", next.host)));
-                }
-                current = next;
-                continue;
-            }
-            if !(200..300).contains(&status) {
+            let err_hint = if !(200..300).contains(&status) && !is_redirect_status(status) {
                 let mut err_body = Vec::new();
                 let _ = unsafe { read_body_to_writer(req.0, 4096, &mut err_body) };
-                return Err(map_http_status(status, &headers, &String::from_utf8_lossy(&err_body)));
+                String::from_utf8_lossy(&err_body).into_owned()
+            } else {
+                String::new()
+            };
+            match classify_download_response(hop, status, &headers, &err_hint) {
+                DownloadStep::Redirect(next) => current = next,
+                DownloadStep::Done => return unsafe { read_body_to_writer(req.0, max_bytes, dst) },
+                DownloadStep::Error(e) => return Err(e),
             }
-            return unsafe { read_body_to_writer(req.0, max_bytes, dst) };
         }
         Err(DevError::InvalidRedirect("too many redirects".into()))
     }

@@ -152,6 +152,9 @@ pub struct SystemCmdRunner;
 
 impl CmdRunner for SystemCmdRunner {
     fn run(&self, program: &str, args: &[&str], stdin_data: Option<&[u8]>, gcm_interactive: Option<&str>) -> Result<CmdOutput, std::io::Error> {
+        if let Err(e) = current_auth_context() {
+            return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, e.message()));
+        }
         let mut cmd = Command::new(program);
         cmd.args(args)
             .env("GIT_TERMINAL_PROMPT", "0")
@@ -176,9 +179,19 @@ impl CmdRunner for SystemCmdRunner {
     }
 }
 
-fn is_gcm_helper(line: &str) -> bool {
-    let low = line.trim().to_ascii_lowercase();
-    low == "manager" || low == "manager-core" || low.contains("git-credential-manager")
+// Advisory check only: `request_token` invokes `git credential-manager get` directly and never runs configured helpers.
+pub(super) fn is_gcm_helper(line: &str) -> bool {
+    let s = line.trim();
+    let s = s.strip_prefix('!').unwrap_or(s).trim_start();
+    let tok = if let Some(rest) = s.strip_prefix('"') {
+        rest.split('"').next().unwrap_or("")
+    } else if let Some(rest) = s.strip_prefix('\'') {
+        rest.split('\'').next().unwrap_or("")
+    } else {
+        s.split_whitespace().next().unwrap_or("")
+    };
+    let name = tok.rsplit(['/', '\\']).next().unwrap_or("").to_ascii_lowercase();
+    matches!(name.as_str(), "manager" | "manager-core" | "git-credential-manager" | "git-credential-manager.exe" | "git-credential-manager-core" | "git-credential-manager-core.exe")
 }
 
 /// Applies Git's empty-string reset rule and returns active helpers after the last blank entry.
@@ -208,6 +221,11 @@ fn check_helper_list(config_stdout: &str, require_present: bool) -> Result<Optio
 
 /// Detects Git for Windows, GCM (`git credential-manager --version`), and verifies only GCM helpers are active.
 pub fn detect_gcm(runner: &impl CmdRunner) -> Result<GcmStatus, DevError> {
+    detect_gcm_with_context(current_auth_context(), runner)
+}
+
+pub(super) fn detect_gcm_with_context(ctx: Result<AuthContext, DevError>, runner: &impl CmdRunner) -> Result<GcmStatus, DevError> {
+    let _ = ctx?;
     let git_out = runner.run("git", &["--version"], None, None).map_err(|_| DevError::GitMissing)?;
     if !git_out.success {
         return Err(DevError::GitMissing);
@@ -249,8 +267,8 @@ pub fn request_token(mode: AuthMode, runner: &impl CmdRunner) -> Result<Token, D
 }
 
 pub(super) fn request_token_with_context(mode: AuthMode, ctx: Result<AuthContext, DevError>, runner: &impl CmdRunner) -> Result<Token, DevError> {
-    let _ = ctx?;
-    let _ = detect_gcm(runner)?;
+    let ctx = ctx?;
+    let _ = detect_gcm_with_context(Ok(ctx), runner)?;
     let interactive = match mode {
         AuthMode::ExistingOnly => "never",
         AuthMode::AllowInteractive => "always",

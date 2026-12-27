@@ -1,4 +1,5 @@
-use super::gcm::request_token_with_context;
+use super::gcm::{detect_gcm_with_context, is_gcm_helper, request_token_with_context};
+use super::winhttp::{DownloadStep, classify_download_response};
 use super::*;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -44,32 +45,46 @@ fn context_evaluation_fails_closed_on_unknown_system_or_elevated() {
 
 #[test]
 fn helper_restriction_blocks_unrelated_helpers_and_allows_reset_to_gcm() {
+    let user_ok = Ok(AuthContext { is_elevated: false, is_system: false });
     assert_eq!(active_credential_helpers("manager\n"), vec!["manager"]);
     assert_eq!(active_credential_helpers("store\n\nmanager\n"), vec!["manager"]);
     assert_eq!(active_credential_helpers("store\nmanager\n"), vec!["store", "manager"]);
+    for ok in ["manager", "manager-core", "git-credential-manager", "\"C:/Program Files/Git/mingw64/bin/git-credential-manager.exe\" --no-ui", "!/usr/bin/git-credential-manager-core"] {
+        assert!(is_gcm_helper(ok), "should allow: {ok}");
+    }
+    for bad in ["store", "manager-fake", "!/path/git-credential-manager-fake", "!/evil.exe git-credential-manager.exe", "\"/tmp/not-gcm.exe\" git-credential-manager"] {
+        assert!(!is_gcm_helper(bad), "should reject: {bad}");
+    }
 
     let mut mixed = MockRunner::with_working_gcm();
     mixed.replies.insert("git config --get-all credential.helper".into(), Ok(CmdOutput { success: true, code: Some(0), stdout: b"store\nmanager\n".to_vec(), stderr: String::new() }));
-    assert_eq!(detect_gcm(&mixed), Err(DevError::GcmMissing));
+    assert_eq!(detect_gcm_with_context(user_ok.clone(), &mixed), Err(DevError::GcmMissing));
+
+    let mut fake = MockRunner::with_working_gcm();
+    fake.replies.insert("git config --get-all credential.helper".into(), Ok(CmdOutput { success: true, code: Some(0), stdout: b"!/path/git-credential-manager-fake\n".to_vec(), stderr: String::new() }));
+    assert_eq!(detect_gcm_with_context(user_ok.clone(), &fake), Err(DevError::GcmMissing));
 
     let mut url_override = MockRunner::with_working_gcm();
     url_override.replies.insert("git config --get-all credential.https://github.com.helper".into(), Ok(CmdOutput { success: true, code: Some(0), stdout: b"store\n".to_vec(), stderr: String::new() }));
-    assert_eq!(detect_gcm(&url_override), Err(DevError::GcmMissing));
+    assert_eq!(detect_gcm_with_context(user_ok.clone(), &url_override), Err(DevError::GcmMissing));
 
     let mut reset_to_gcm = MockRunner::with_working_gcm();
     reset_to_gcm.replies.insert("git config --get-all credential.helper".into(), Ok(CmdOutput { success: true, code: Some(0), stdout: b"store\n\nmanager\n".to_vec(), stderr: String::new() }));
-    assert!(detect_gcm(&reset_to_gcm).is_ok());
+    assert!(detect_gcm_with_context(user_ok, &reset_to_gcm).is_ok());
 }
 
 #[test]
 fn gcm_uses_direct_subcommand_redacts_debug_and_maps_cancel() {
     let user_ok = Ok(AuthContext { is_elevated: false, is_system: false });
-    assert_eq!(request_token_with_context(AuthMode::ExistingOnly, Err(DevError::AuthContextUnknown("fail".into())), &MockRunner::with_working_gcm()).err(), Some(DevError::AuthContextUnknown("fail".into())));
-    assert_eq!(request_token_with_context(AuthMode::ExistingOnly, Err(DevError::ElevatedContextBlocked), &MockRunner::with_working_gcm()).err(), Some(DevError::ElevatedContextBlocked));
-    assert_eq!(request_token_with_context(AuthMode::AllowInteractive, Err(DevError::SystemContextBlocked), &MockRunner::with_working_gcm()).err(), Some(DevError::SystemContextBlocked));
+    for blocked in [Err(DevError::AuthContextUnknown("fail".into())), Err(DevError::ElevatedContextBlocked), Err(DevError::SystemContextBlocked)] {
+        let runner = MockRunner::with_working_gcm();
+        assert_eq!(detect_gcm_with_context(blocked.clone(), &runner).err(), blocked.clone().err());
+        assert_eq!(request_token_with_context(AuthMode::AllowInteractive, blocked.clone(), &runner).err(), blocked.err());
+        assert!(runner.seen_calls.lock().unwrap().is_empty());
+    }
 
     let missing_git = MockRunner { replies: HashMap::new(), seen_calls: Mutex::new(Vec::new()) };
-    assert_eq!(detect_gcm(&missing_git), Err(DevError::GitMissing));
+    assert_eq!(detect_gcm_with_context(user_ok.clone(), &missing_git), Err(DevError::GitMissing));
 
     let mut fail_auth = MockRunner::with_working_gcm();
     fail_auth.replies.insert("git credential-manager get".into(), Ok(CmdOutput { success: false, code: Some(1), stdout: Vec::new(), stderr: "cancelled".into() }));
@@ -135,6 +150,31 @@ fn replacement_failure_preserves_existing_file_content() {
     assert_eq!(fs::read(&existing).unwrap(), b"previous-verified-bytes");
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn winhttp_redirect_classification_and_auth_stripping() {
+    let loc = |u: &str| vec![("Location".to_string(), u.to_string())];
+    let blob = "https://productionresultssa3.blob.core.windows.net/a/b.zip?sig=1";
+    assert!(should_send_auth(0, "api.github.com"));
+    match classify_download_response(0, 302, &loc(blob), "") {
+        DownloadStep::Redirect(next) => {
+            assert_eq!(next.host, "productionresultssa3.blob.core.windows.net");
+            assert!(!should_send_auth(1, &next.host));
+        }
+        other => panic!("expected redirect, got {other:?}"),
+    }
+    for st in [301u16, 303, 307, 308] {
+        assert!(matches!(classify_download_response(1, st, &loc("https://objects.githubusercontent.com/x"), ""), DownloadStep::Redirect(_)));
+    }
+    assert!(!should_send_auth(1, "api.github.com"));
+    assert_eq!(classify_download_response(2, 200, &[], ""), DownloadStep::Done);
+    assert!(matches!(classify_download_response(MAX_REDIRECTS, 302, &loc(blob), ""), DownloadStep::Error(DevError::InvalidRedirect(_))));
+    assert!(matches!(classify_download_response(0, 302, &[], ""), DownloadStep::Error(DevError::InvalidRedirect(_))));
+    assert!(matches!(classify_download_response(0, 302, &loc("http://objects.githubusercontent.com/x"), ""), DownloadStep::Error(DevError::InvalidRedirect(_))));
+    assert!(matches!(classify_download_response(0, 302, &loc("https://example.com/x.zip"), ""), DownloadStep::Error(DevError::InvalidRedirect(_))));
+    assert_eq!(classify_download_response(0, 403, &[], "forbidden"), DownloadStep::Error(DevError::Forbidden("forbidden".into())));
+    assert_eq!(classify_download_response(0, 410, &[], ""), DownloadStep::Error(DevError::Expired));
 }
 
 #[test]

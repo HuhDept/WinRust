@@ -84,6 +84,8 @@ fn discovery_requires_repo_workflow_and_matching_artifact_id() {
             {{"id": 102, "run_number": 498, "event": "push", "head_branch": "main", "status": "completed", "conclusion": "failure", "path": ".github/workflows/build.yml", "head_sha": "{SHA_C}", "repository": {{"full_name": "HuhDept/WinRust"}}, "head_repository": {{"full_name": "HuhDept/WinRust"}}, "artifacts_url": "https://api.github.com/repos/HuhDept/WinRust/actions/runs/102/artifacts"}},
             {{"id": 103, "run_number": 497, "event": "push", "head_branch": "main", "status": "in_progress", "conclusion": null, "path": ".github/workflows/build.yml", "head_sha": "{SHA_C}", "repository": {{"full_name": "HuhDept/WinRust"}}, "head_repository": {{"full_name": "HuhDept/WinRust"}}, "artifacts_url": "https://api.github.com/repos/HuhDept/WinRust/actions/runs/103/artifacts"}},
             {{"id": 104, "run_number": 496, "event": "push", "head_branch": "main", "status": "completed", "conclusion": "success", "path": ".github/workflows/other.yml", "head_sha": "{SHA_C}", "repository": {{"full_name": "HuhDept/WinRust"}}, "head_repository": {{"full_name": "HuhDept/WinRust"}}, "artifacts_url": "https://api.github.com/repos/HuhDept/WinRust/actions/runs/104/artifacts"}},
+            {{"id": 198, "run_number": 497, "event": "push", "head_branch": "main", "status": "completed", "conclusion": "success", "path": ".github/workflows/build.yml", "head_sha": "{SHA_C}", "repository": {{"full_name": "HuhDept/WinRust"}}, "head_repository": {{"full_name": "HuhDept/WinRust"}}, "artifacts_url": "https://api.github.com/repos/HuhDept/WinRust/actions/runs/198/artifacts"}},
+            {{"id": 199, "run_number": 496, "event": "push", "head_branch": "main", "status": "completed", "conclusion": "success", "path": ".github/workflows/build.yml", "head_sha": "{SHA_C}", "repository": {{"full_name": "HuhDept/WinRust"}}, "head_repository": {{"full_name": "HuhDept/WinRust"}}, "artifacts_url": "https://api.github.com/repos/HuhDept/WinRust/actions/runs/199/artifacts"}},
             {{"id": 200, "run_number": 495, "event": "push", "head_branch": "main", "status": "completed", "conclusion": "success", "path": ".github/workflows/build.yml", "head_sha": "{SHA_B}", "repository": {{"full_name": "HuhDept/WinRust"}}, "head_repository": {{"full_name": "HuhDept/WinRust"}}, "artifacts_url": "https://api.github.com/repos/HuhDept/WinRust/actions/runs/200/artifacts"}},
             {{"id": 201, "run_number": 494, "event": "push", "head_branch": "main", "status": "completed", "conclusion": "success", "path": ".github/workflows/build.yml", "head_sha": "{SHA_A}", "repository": {{"full_name": "HuhDept/WinRust"}}, "head_repository": {{"full_name": "HuhDept/WinRust"}}, "artifacts_url": "https://api.github.com/repos/HuhDept/WinRust/actions/runs/201/artifacts"}}
         ]
@@ -98,12 +100,17 @@ fn discovery_requires_repo_workflow_and_matching_artifact_id() {
 
     let arts_201 = format!(r#"{{
         "artifacts": [
+            {{"id": 9010, "name": "WinRust", "expired": true, "size_in_bytes": {}, "digest": "{dig_x64}", "archive_download_url": "https://api.github.com/repos/HuhDept/WinRust/actions/artifacts/9010/zip"}},
+            {{"id": 9011, "name": "WinRust", "expired": false, "size_in_bytes": {}, "archive_download_url": "https://api.github.com/repos/HuhDept/WinRust/actions/artifacts/9011/zip"}},
+            {{"id": 9012, "name": "WinRust", "expired": false, "size_in_bytes": {}, "digest": "{dig_x64}", "archive_download_url": "https://api.github.com/repos/HuhDept/WinRust/actions/artifacts/9012/zip"}},
             {{"id": 9003, "name": "WinRust", "expired": false, "size_in_bytes": {}, "digest": "{dig_x64}", "archive_download_url": "https://api.github.com/repos/HuhDept/WinRust/actions/artifacts/9003/zip"}}
         ]
-    }}"#, zip_x64.len());
+    }}"#, zip_x64.len(), zip_x64.len(), MAX_ARCHIVE_BYTES + 1, zip_x64.len());
 
     let mut http = MockHttp::new();
     http.json_routes.insert(runs_api_url(), ok_json(runs_json));
+    http.json_routes.insert("https://api.github.com/repos/HuhDept/WinRust/actions/runs/198/artifacts".into(), HttpResponse { status: 410, headers: Vec::new(), body: Vec::new() });
+    http.json_routes.insert("https://api.github.com/repos/HuhDept/WinRust/actions/runs/199/artifacts".into(), HttpResponse { status: 404, headers: Vec::new(), body: Vec::new() });
     http.json_routes.insert("https://api.github.com/repos/HuhDept/WinRust/actions/runs/200/artifacts".into(), ok_json(arts_200));
     http.json_routes.insert("https://api.github.com/repos/HuhDept/WinRust/actions/runs/201/artifacts".into(), ok_json(arts_201));
 
@@ -194,13 +201,28 @@ fn download_verifies_digest_sha_and_archive_and_preserves_existing_on_failure() 
     let mut http = MockHttp::new();
     http.download_resp = Ok(good_zip.clone());
 
-    // Invalid commit SHA and mismatched artifact ID rejected before touching disk.
+    // Invalid pre-download metadata is rejected before touching disk.
     let mut bad_sha_id = build.clone();
     bad_sha_id.commit_sha = "../bad".into();
     assert!(matches!(download_and_verify(&bad_sha_id, &dir, &http, &tok), Err(DevError::InvalidResponse(_))));
     let mut bad_url_id = build.clone();
     bad_url_id.artifact_id = 1;
     assert!(matches!(download_and_verify(&bad_url_id, &dir, &http, &tok), Err(DevError::InvalidRedirect(_))));
+    let mut bad_run = build.clone();
+    bad_run.run_number = 0;
+    assert!(matches!(download_and_verify(&bad_run, &dir, &http, &tok), Err(DevError::InvalidResponse(_))));
+    let mut bad_hex = build.clone();
+    bad_hex.sha256 = "z".repeat(64);
+    assert!(matches!(download_and_verify(&bad_hex, &dir, &http, &tok), Err(DevError::InvalidResponse(_))));
+    let mut short_hex = build.clone();
+    short_hex.sha256 = "a".repeat(63);
+    assert!(matches!(download_and_verify(&short_hex, &dir, &http, &tok), Err(DevError::InvalidResponse(_))));
+    let mut zero_sz = build.clone();
+    zero_sz.size_bytes = 0;
+    assert!(matches!(download_and_verify(&zero_sz, &dir, &http, &tok), Err(DevError::SizeMismatch { .. })));
+    let mut huge_sz = build.clone();
+    huge_sz.size_bytes = MAX_ARCHIVE_BYTES + 1;
+    assert!(matches!(download_and_verify(&huge_sz, &dir, &http, &tok), Err(DevError::SizeMismatch { .. })));
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
 
     // Failed replacement (target locked / directory collision) leaves existing destination untouched and cleans `.part`.
