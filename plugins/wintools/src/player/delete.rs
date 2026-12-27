@@ -7,15 +7,33 @@ use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use windows_sys::Win32::{
     Graphics::Gdi::InvalidateRect,
-    UI::Shell::{FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_WANTNUKEWARNING, SHFILEOPSTRUCTW, SHFileOperationW},
+    UI::Shell::{FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_NORECURSION, FOF_WANTNUKEWARNING, SHFILEOPSTRUCTW, SHFileOperationW},
 };
+
+const DE_OPCANCELLED: i32 = 0x75;
+
+enum DeleteOutcome {
+    Deleted,
+    Cancelled,
+    Failed(i32),
+}
 use winrust_common::{t, tf};
 
-pub(super) fn double_null(path: &Path) -> Vec<u16> {
-    let mut out: Vec<u16> = path.as_os_str().encode_wide().collect();
+pub(super) fn double_null(path: &Path) -> Option<Vec<u16>> {
+    if !path.is_absolute() {
+        return None;
+    }
+    let wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+    if wide.is_empty() || wide.starts_with(&[b'\\' as u16, b'\\' as u16, b'?' as u16, b'\\' as u16]) {
+        return None;
+    }
+    if wide.iter().any(|&c| c == 0 || c == b'*' as u16 || c == b'?' as u16) {
+        return None;
+    }
+    let mut out = wide;
     out.push(0);
     out.push(0);
-    out
+    Some(out)
 }
 
 pub(super) fn confirm_text(path: &Path) -> String {
@@ -78,31 +96,45 @@ fn reset_empty(h: HWND) {
     if SCREEN_HWND.get() != 0 {
         unsafe { InvalidateRect(SCREEN_HWND.get() as HWND, std::ptr::null(), 0) };
     }
-    set_text(h, t!("Плеер", "Player", tw: "媒體播放器", uk: "Плеєр", ar: "المشغّل", es: "Reproductor", fr: "Lecteur", de: "Player", tr: "Oynatıcı", pl: "Odtwarzacz"));
+    set_text(h, t!("Плеер", "Player", ar: "المشغّل", ja: "プレーヤー", pt: "Reprodutor", zh: "播放器", es: "Reproductor", de: "Player", fr: "Lecteur", tr: "Oynatıcı", tw: "媒體播放器", uk: "Плеєр", pl: "Odtwarzacz"));
     layout(h);
 }
 
-fn move_to_recycle_bin(h: HWND, path: &Path) -> Result<(), i32> {
-    let from = double_null(path);
+fn move_to_recycle_bin(h: HWND, path: &Path) -> DeleteOutcome {
+    let Some(from) = double_null(path) else {
+        return DeleteOutcome::Failed(123); // ERROR_INVALID_NAME
+    };
     let mut op: SHFILEOPSTRUCTW = unsafe { std::mem::zeroed() };
     op.hwnd = h;
     op.wFunc = FO_DELETE;
     op.pFrom = from.as_ptr();
     // FOF_WANTNUKEWARNING still prompts before a permanent delete when the Recycle Bin cannot hold the file.
-    op.fFlags = (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_WANTNUKEWARNING) as u16;
+    op.fFlags = (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_NORECURSION | FOF_WANTNUKEWARNING) as u16;
     let rc = unsafe { SHFileOperationW(&mut op) };
     if rc == 0 && op.fAnyOperationsAborted == 0 {
-        Ok(())
-    } else if op.fAnyOperationsAborted != 0 {
-        Err(0)
+        DeleteOutcome::Deleted
+    } else if op.fAnyOperationsAborted != 0 || rc == DE_OPCANCELLED {
+        DeleteOutcome::Cancelled
     } else {
-        Err(rc)
+        DeleteOutcome::Failed(rc)
+    }
+}
+
+fn remove_and_advance(h: HWND, cur: Option<usize>, path: &Path) {
+    let next = LIST.with_borrow_mut(|files| next_after_remove(files, cur, path));
+    if let Some(i) = next {
+        open_row(h, i);
+    } else {
+        reset_empty(h);
     }
 }
 
 pub(super) fn delete_current(h: HWND) {
     let Some(path) = current_file() else { return };
     if !confirm(h, &confirm_text(&path)) {
+        return;
+    }
+    if current_file().as_ref() != Some(&path) {
         return;
     }
     let cur = CURRENT.get();
@@ -114,16 +146,9 @@ pub(super) fn delete_current(h: HWND) {
     PLAYED.set(false);
     WAIT.set(0);
     match move_to_recycle_bin(h, &path) {
-        Ok(()) => {
-            let next = LIST.with_borrow_mut(|files| next_after_remove(files, cur, &path));
-            if let Some(i) = next {
-                open_row(h, i);
-            } else {
-                reset_empty(h);
-            }
-        }
-        Err(rc) => {
-            if rc != 0 {
+        DeleteOutcome::Deleted => remove_and_advance(h, cur, &path),
+        outcome => {
+            if let DeleteOutcome::Failed(rc) = outcome {
                 let msg = tf!(
                     "Не удалось переместить файл в корзину (код {rc})",
                     "Could not move file to the Recycle Bin (code {rc})",
@@ -141,13 +166,13 @@ pub(super) fn delete_current(h: HWND) {
                 );
                 info(h, &msg);
             }
-            if path.exists() {
-                let track = cur.and_then(Track::row).filter(|t| t.path == path).or_else(|| Track::file(path));
-                if let Some(t) = track {
-                    open(h, t);
-                } else {
-                    reset_empty(h);
-                }
+            if !path.exists() {
+                remove_and_advance(h, cur, &path);
+                return;
+            }
+            let track = cur.and_then(Track::row).filter(|t| t.path == path).or_else(|| Track::file(path));
+            if let Some(t) = track {
+                open(h, t);
             } else {
                 reset_empty(h);
             }
