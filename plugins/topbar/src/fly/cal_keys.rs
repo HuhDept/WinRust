@@ -41,7 +41,9 @@ pub(super) unsafe fn press(hw: HWND, vk: u16) -> bool {
         run_panel_act(Act::CalToday, RECT::default(), 0);
     } else {
         // the buttons may have left the picked day's month: go on in the one in view
-        let ((y, m), d) = (CAL.get(), pick_day().2);
+        // with no day picked, from the today the calendar marks: the bar's clock may be set to another UTC offset (#3914)
+        let d = if SELDAY.get().0 == 0 { display_now().wDay as i32 } else { pick_day().2 };
+        let (y, m) = CAL.get();
         let Some(to) = step((y, m, d.min(cal_grid(y, m).1)), vk) else { return false };
         CAL.set((to.0, to.1));
         SELDAY.set(to);
