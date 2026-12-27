@@ -9,6 +9,8 @@ thread_local! {
     pub(super) static FS_POLL: Cell<bool> = const { Cell::new(true) }; // timer 3 runs (set in main)
     pub(super) static BAR_REVEAL: Cell<bool> = const { Cell::new(false) }; // explicit taskbar reveal shortcut hold (#2950)
     static FS_FRONT: Cell<(isize, u64)> = const { Cell::new((0, 0)) }; // the window that holds the front and since when, ms
+    static SCREEN_WAS_OWNED: Cell<bool> = const { Cell::new(false) }; // screen_owned() on the previous look
+    static STRAY_REFIT_UNTIL: Cell<u64> = const { Cell::new(0) }; // brief window after a fullscreen state ends: re-seat stray windows
 }
 
 
@@ -34,13 +36,26 @@ pub(crate) use dock::{bar_revealed, clear_bar_reveal, front_covers, fs_update, h
 #[cfg(test)]
 pub(crate) use dock::{in_the_way, hide_for_fullscreen};
 
+/// True for a short time after a fullscreen app, the clip overlay or a capture overlay released the screen: the only
+/// time stray maximized windows that kept the fullscreen frame are re-seated. Outside it the timer enumerates nothing.
+pub(crate) fn stray_refit_due() -> bool {
+    unsafe { now_ms() < STRAY_REFIT_UNTIL.get() }
+}
+
 /// True while a fullscreen app, the WinRust clip overlay, or a capture overlay owns the screen. Windows sets the
 /// work area to the whole monitor for them: that is not drift to correct, and the maximized windows are left alone
-/// until the fullscreen state is over. Fighting it used up the correction budget mid-transition, so leaving
-/// fullscreen was left uncorrected for up to a minute (a browser restored with its top edge under the bar).
+/// until the fullscreen state is over.
 pub(crate) unsafe fn screen_owned() -> bool {
     let bar = BAR.load(Relaxed) as HWND;
-    FULLSCREEN.load(Relaxed) || clip::running() || capture_overlay_fullscreen() || (!bar.is_null() && fullscreen_now(bar))
+    let owned = FULLSCREEN.load(Relaxed) || clip::running() || capture_overlay_fullscreen() || (!bar.is_null() && fullscreen_now(bar));
+    if SCREEN_WAS_OWNED.replace(owned) && !owned {
+        // A fullscreen app or capture overlay resets the work area by design: the drift left when it ends is a new
+        // event, not Explorer answering a failed correction. Give it a fresh correction budget so rapid F11/overlay
+        // cycles are not delayed by the anti-fight backoff, and arm the brief stray-window refit.
+        reset_drift_gate();
+        STRAY_REFIT_UNTIL.set(unsafe { now_ms() } + 5000);
+    }
+    owned
 }
 
 #[cfg(test)]

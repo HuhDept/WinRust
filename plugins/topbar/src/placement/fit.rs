@@ -199,6 +199,9 @@ pub(crate) unsafe fn fit_restored(w: HWND) {
 /// screenshot overlay closing) still have their top edge under the bar although the work area is right again: the
 /// work area did not change, so `set_work_area` never re-seated them. Fit them back without restoring (#569's case).
 pub(crate) unsafe fn refit_strays() {
+    if !stray_refit_due() {
+        return; // only during the brief window after a fullscreen app / capture overlay released the screen
+    }
     let Some(want) = cached_work(BAR_WORK.get()) else { return };
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
@@ -206,6 +209,6 @@ pub(crate) unsafe fn refit_strays() {
     if GetMonitorInfoW(mon, &mut mi) == 0 {
         return;
     }
-    let wf = WorkFit { mon, screen: mi.rcMonitor, old: want, want, refit_all: true };
+    let wf = WorkFit { mon, screen: mi.rcMonitor, old: want, want, refit_all: false };
     EnumWindows(Some(fit_maximized), &wf as *const WorkFit as isize);
 }

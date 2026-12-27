@@ -260,7 +260,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
                 if may_fix_drift() { fix_work_area_drift(hwnd); }
             } else if !screen_owned() {
                 note_work_area_healthy();
-                refit_strays();
+                if stray_refit_due() { refit_strays(); }
             }
             if wp == 1 { keep_maximized_clear_of_bar(GetForegroundWindow()); }
             refresh_status();
