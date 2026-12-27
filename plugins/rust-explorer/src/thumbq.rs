@@ -584,7 +584,7 @@ mod tests {
         // Big scroll far away: old batch rows 0..5 are now offscreen -> cancelled
         q.look_at(100, 105, false);
         assert!(q.is_stale_offscreen(gen0, 4), "scrolled-away row with stale view_gen must be cancelled");
-        assert!(!q.is_stale_offscreen(view_gen(), 4), "current view_gen is not stale");
+        assert!(!q.is_stale_offscreen(gen0, 102), "on-screen row is never cancelled even with older view_gen");
 
         // Folder change (prune_era) bumps VIEW_GEN and drops obsolete era without touching live era
         let gen_before_nav = view_gen();
