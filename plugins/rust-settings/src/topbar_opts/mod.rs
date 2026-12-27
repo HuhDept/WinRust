@@ -47,6 +47,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (28, "topbar-widget-gpu.txt", false),
     (30, "topbar-compact-stats.txt", false),
     (31, "topbar-no-drag-snap.txt", true),
+    (105, "topbar-win-snap.txt", false),
     (32, "topbar-own-monitor.txt", false),
     (33, "topbar-second-no-start.txt", true),
     (101, "topbar-second-no-search.txt", true),
@@ -579,5 +580,15 @@ mod tests {
         assert!(windows.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(104))))));
         // Reset action 6 iterates FLAGS to remove every flag file.
         assert!(include_str!("editors.rs").contains("for &(_, f, _) in FLAGS"));
+    }
+
+    #[test]
+    fn win_snap_flag_is_unique_defaults_off_and_in_windows_section() {
+        assert!(FLAGS.contains(&(105, "topbar-win-snap.txt", false)));
+        assert!(!(START_POWER_FLAG_BASE..=96).contains(&105));
+        assert_ne!(105, tiler::FLAG);
+        assert!(editors::extra_flag_state(105).is_none());
+        let windows = sections::rows_for(cards::TopbarView::Windows);
+        assert!(windows.iter().any(|r| matches!(r, Row::Switch(_, _, Op::BarFlag(105)))));
     }
 }
