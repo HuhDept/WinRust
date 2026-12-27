@@ -122,11 +122,7 @@ pub fn open_with_files(h: HWND, target: &Path, paths: &[PathBuf]) {
     let target = target.to_path_buf();
     let hw = h.0 as usize;
     std::thread::spawn(move || unsafe {
-        struct ComGuard(bool);
-        impl Drop for ComGuard {
-            fn drop(&mut self) { if self.0 { unsafe { windows::Win32::System::Com::CoUninitialize(); } } }
-        }
-        let _com = ComGuard(CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok());
+        let _com = crate::actions::ComGuard::init_sta();
         let run_as = crate::actions::link_runas(&target);
         crate::actions::shell_execute_path(hw as windows_sys::Win32::Foundation::HWND, &target, Some(&params), run_as);
     });

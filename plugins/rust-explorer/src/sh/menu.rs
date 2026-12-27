@@ -31,12 +31,12 @@ impl MenuTarget {
     fn intercept_open_with(&self) -> bool {
         matches!(self, Self::Selection(paths) if paths.len() == 1 && paths[0].is_file())
     }
-    fn intercept_verb(&self, verb: Option<&str>, undoable: bool) -> Option<MenuChoice> {
+    fn intercept_verb(&self, verb: Option<&str>, undoable: bool, explorer_ready: bool) -> Option<MenuChoice> {
         match verb {
             // the shell's "properties" verb fails from this host (#1106, #2625): ours opens it
             Some("properties") if self.intercept_properties() => Some(MenuChoice::Custom(crate::MENU_PROPERTIES)),
             // without Explorer as the shell, Windows' "openas" spawns an invisible OpenWith.exe (#3559, #3710): use ours
-            Some("openas") if self.intercept_open_with() && !winrust_common::settings::explorer_ready() => Some(MenuChoice::Custom(crate::MENU_OPEN_WITH)),
+            Some("openas") if !explorer_ready && self.intercept_open_with() => Some(MenuChoice::Custom(crate::MENU_OPEN_WITH)),
             Some("delete") if undoable => Some(MenuChoice::Delete),
             Some("rename") if undoable => Some(MenuChoice::Rename),
             Some("paste") if undoable => Some(MenuChoice::Paste),
@@ -70,7 +70,7 @@ unsafe fn show_inline(hwnd: HWND, target: &MenuTarget, extra: &[(u32, &str)], pt
         }
         if id > 0 {
             let verb = command_verb(&cm, id);
-            if let Some(choice) = target.intercept_verb(verb.as_deref(), undoable) {
+            if let Some(choice) = target.intercept_verb(verb.as_deref(), undoable, winrust_common::settings::explorer_ready()) {
                 return Ok(choice);
             }
             invoke_shell_verb(&cm, hwnd, id, pt, CMIC_MASK_ASYNCOK, target.invoke_dir())?;
@@ -238,7 +238,7 @@ pub(super) fn show_target(h: *mut c_void, target: MenuTarget, extra: &[(u32, &st
                 return;
             }
             let verb = command_verb(&cm, id);
-            if let Some(choice) = target.intercept_verb(verb.as_deref(), undoable) {
+            if let Some(choice) = target.intercept_verb(verb.as_deref(), undoable, winrust_common::settings::explorer_ready()) {
                 if !desktop && GetForegroundWindow() == host {
                     let _ = SetForegroundWindow(HWND(main_raw as *mut c_void));
                 }
@@ -349,11 +349,13 @@ mod menu_hang_tests {
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("clip.mp4");
         std::fs::write(&file, b"video").unwrap();
-        assert!(MenuTarget::Selection(vec![file.clone()]).intercept_open_with());
-        assert!(!MenuTarget::Selection(vec![file.clone(), file.clone()]).intercept_open_with());
-        assert!(!MenuTarget::Selection(vec![dir.clone()]).intercept_open_with());
-        assert!(!MenuTarget::Selection(vec![]).intercept_open_with());
-        assert!(!MenuTarget::FolderBg(dir.clone()).intercept_open_with());
+        let single = MenuTarget::Selection(vec![file.clone()]);
+        assert!(matches!(single.intercept_verb(Some("openas"), true, false), Some(MenuChoice::Custom(id)) if id == crate::MENU_OPEN_WITH));
+        assert!(single.intercept_verb(Some("openas"), true, true).is_none());
+        assert!(MenuTarget::Selection(vec![file.clone(), file.clone()]).intercept_verb(Some("openas"), true, false).is_none());
+        assert!(MenuTarget::Selection(vec![dir.clone()]).intercept_verb(Some("openas"), true, false).is_none());
+        assert!(MenuTarget::Selection(vec![]).intercept_verb(Some("openas"), true, false).is_none());
+        assert!(MenuTarget::FolderBg(dir.clone()).intercept_verb(Some("openas"), true, false).is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

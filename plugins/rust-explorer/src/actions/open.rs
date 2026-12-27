@@ -81,9 +81,26 @@ pub(crate) const fn open_probe_flags() -> u32 {
     SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI
 }
 
+/// RAII guard that pairs `CoInitializeEx(COINIT_APARTMENTTHREADED)` with `CoUninitialize` on worker exit.
+pub(crate) struct ComGuard(bool);
+
+impl ComGuard {
+    pub(crate) unsafe fn init_sta() -> Self {
+        Self(unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED) }.is_ok())
+    }
+}
+
+impl Drop for ComGuard {
+    fn drop(&mut self) {
+        if self.0 { unsafe { windows::Win32::System::Com::CoUninitialize(); } }
+    }
+}
+
 /// Flags for the final default-verb (`lpVerb = NULL`) launch on a short-lived worker thread.
-pub(crate) const fn default_verb_flags() -> u32 {
-    SEE_MASK_NOASYNC
+/// Uses `SEE_MASK_INVOKEIDLIST` when no explicit parameters are passed so shell-namespace and DelegateExecute
+/// handlers resolve identically to Explorer double-clicks.
+pub(crate) const fn default_verb_flags(has_params: bool) -> u32 {
+    if has_params { SEE_MASK_NOASYNC } else { SEE_MASK_INVOKEIDLIST | SEE_MASK_NOASYNC }
 }
 
 /// Flags for launching a `.lnk` marked `SLDF_RUNAS_USER` on a short-lived worker thread.
@@ -130,10 +147,7 @@ pub(crate) unsafe fn shell_execute_path(hw: HWND, path: &Path, params: Option<&s
                 let (ok, err) = exec_verb(hw, None, &file, params_ptr, dir_ptr, link_runas_flags());
                 if try_fallback_after_ex(ok, err) {
                     let runas = w("runas");
-                    let (ok, err) = exec_verb(hw, Some(&runas), &file, params_ptr, dir_ptr, open_probe_flags());
-                    if try_fallback_after_ex(ok, err) {
-                        let _ = exec_verb(hw, None, &file, params_ptr, dir_ptr, default_verb_flags());
-                    }
+                    let _ = exec_verb(hw, Some(&runas), &file, params_ptr, dir_ptr, SEE_MASK_NOASYNC);
                 }
             }
             ShellVerbPlan::OpenThenDefault => {
@@ -141,7 +155,7 @@ pub(crate) unsafe fn shell_execute_path(hw: HWND, path: &Path, params: Option<&s
                 let (ok, err) = exec_verb(hw, Some(&open), &file, params_ptr, dir_ptr, open_probe_flags());
                 if try_fallback_after_ex(ok, err) {
                     // a type that has no "open" verb keeps the default one
-                    let _ = exec_verb(hw, None, &file, params_ptr, dir_ptr, default_verb_flags());
+                    let _ = exec_verb(hw, None, &file, params_ptr, dir_ptr, default_verb_flags(params_w.is_some()));
                 }
             }
         }
@@ -196,8 +210,11 @@ mod tests {
     fn worker_shell_execute_flags_wait_for_async_completion() {
         assert_ne!(open_probe_flags() & SEE_MASK_NOASYNC, 0);
         assert_ne!(open_probe_flags() & SEE_MASK_FLAG_NO_UI, 0);
-        assert_ne!(default_verb_flags() & SEE_MASK_NOASYNC, 0);
-        assert_eq!(default_verb_flags() & SEE_MASK_FLAG_NO_UI, 0);
+        assert_ne!(default_verb_flags(false) & SEE_MASK_NOASYNC, 0);
+        assert_ne!(default_verb_flags(false) & SEE_MASK_INVOKEIDLIST, 0);
+        assert_eq!(default_verb_flags(false) & SEE_MASK_FLAG_NO_UI, 0);
+        assert_ne!(default_verb_flags(true) & SEE_MASK_NOASYNC, 0);
+        assert_eq!(default_verb_flags(true) & SEE_MASK_INVOKEIDLIST, 0);
         assert_ne!(link_runas_flags() & SEE_MASK_NOASYNC, 0);
         assert_ne!(link_runas_flags() & SEE_MASK_INVOKEIDLIST, 0);
     }
