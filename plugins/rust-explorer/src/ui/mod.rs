@@ -9,6 +9,7 @@ use windows_sys::Win32::{Graphics::Gdi::*, System::SystemInformation::GetTickCou
 mod frame;
 mod thumb_rename;
 mod list_draw;
+pub(crate) mod open_anim;
 mod overlays;
 pub(crate) mod zebra;
 pub(crate) mod smooth_scroll;

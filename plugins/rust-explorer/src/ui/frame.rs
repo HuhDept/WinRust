@@ -18,14 +18,17 @@ pub fn dark_title(h: HWND) {
 
 /// Shows a new window with `show`, but on screen only once it is painted: Windows puts a window up at once, and until its
 /// first WM_PAINT what it had at its first size is plain white (#2552). Painting right after `show` is still too late now and
-/// then; a cloaked window counts as visible, so it can paint before anyone sees it. The price is Windows' opening animation.
+/// then; a cloaked window counts as visible, so it can paint before anyone sees it. The price is Windows' opening animation: it plays
+/// once, for the first show, and the window is cloaked then. With `open_anim` on the window is shown and painted right after instead;
+/// the animation starts see-through, which hides most of those first milliseconds.
 pub fn show_painted(h: HWND, show: impl FnOnce()) {
     unsafe {
         let cloak = |on: i32| { DwmSetWindowAttribute(h, DWMWA_CLOAK as u32, &on as *const _ as _, 4); };
-        cloak(1);
+        let hide = !open_anim::on();
+        if hide { cloak(1); }
         show();
         RedrawWindow(h, ptr::null(), ptr::null_mut(), RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW);
-        cloak(0);
+        if hide { cloak(0); }
     }
 }
 
