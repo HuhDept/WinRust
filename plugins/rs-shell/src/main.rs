@@ -19,6 +19,7 @@ mod restarts;
 mod runonce;
 mod schedule;
 mod shell;
+mod watch;
 
 use autostart::{autostart, night_light_cmd, startup_run};
 use overlay::{DesktopPolicy, bootstrap, overlay, replace_on};

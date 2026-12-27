@@ -41,7 +41,9 @@ pub(crate) fn find_explorer_exe() -> Option<PathBuf> {
     find_explorer(&dir(), &program_files())
 }
 
-pub(crate) fn bar_up() -> bool { unsafe { !FindWindowW(wide("topbar").as_ptr(), std::ptr::null()).is_null() } }
+pub(crate) fn bar_hwnd() -> HWND { unsafe { FindWindowW(wide("topbar").as_ptr(), std::ptr::null()) } }
+
+pub(crate) fn bar_up() -> bool { !bar_hwnd().is_null() }
 
 /// The bar's program runs in this session, with its window or before it: it holds this mutex from its start to its end.
 pub(crate) fn bar_running() -> bool { mutex_held(r"Local\topbar-single") }
@@ -83,30 +85,49 @@ unsafe fn keep_inside(h: HWND) {
 }
 
 /// Keeps stray dialogs on screen for sessions without Explorer. A WinEvent hook, not a poll: nothing runs until a window
-/// shows, and only that window is looked at. Installed on its own thread, which pumps the messages the hook needs.
-pub(crate) fn watch_stray_windows() {
-    use windows_sys::Win32::UI::Accessibility::SetWinEventHook;
+/// shows, and only that window is looked at. When `park_minimized` is true (shell mode), also parks minimized windows on
+/// `EVENT_SYSTEM_MINIMIZESTART` and on `EVENT_OBJECT_SHOW` (windows created already minimized). Installed on its own
+/// thread, which pumps the messages the hooks need and releases them via `UnhookWinEvent` on exit.
+pub(crate) fn watch_stray_windows(park_minimized: bool) {
+    use crate::watch::WinEventHook;
     unsafe extern "system" fn on_show(_hook: *mut std::ffi::c_void, _event: u32, h: HWND, id_object: i32, id_child: i32, _thread: u32, _time: u32) {
         if id_object == OBJID_WINDOW && id_child == CHILDID_SELF as i32 { unsafe { keep_inside(h) }; }
     }
-    thread::spawn(|| unsafe {
-        SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, ptr::null_mut(), Some(on_show), 0, 0, WINEVENT_OUTOFCONTEXT);
+    unsafe extern "system" fn on_show_shell(_hook: *mut std::ffi::c_void, _event: u32, h: HWND, id_object: i32, id_child: i32, _thread: u32, _time: u32) {
+        if id_object == OBJID_WINDOW && id_child == CHILDID_SELF as i32 {
+            unsafe {
+                keep_inside(h);
+                park_window(h);
+            }
+        }
+    }
+    unsafe extern "system" fn on_minimize(_hook: *mut std::ffi::c_void, _event: u32, h: HWND, id_object: i32, id_child: i32, _thread: u32, _time: u32) {
+        if id_object == OBJID_WINDOW && id_child == CHILDID_SELF as i32 { unsafe { park_window(h) }; }
+    }
+    thread::spawn(move || unsafe {
+        let _show = WinEventHook::install(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, Some(if park_minimized { on_show_shell } else { on_show }));
+        let _min = park_minimized.then(|| WinEventHook::install(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZESTART, Some(on_minimize)));
         let mut m: MSG = std::mem::zeroed();
         while winrust_common::msg::next(&mut m) { TranslateMessage(&m); DispatchMessageW(&m); }
     });
 }
 
-/// A minimized window left on screen (or minimized before the hide setting was applied) shows as a caption stub on
-/// the desktop: park it where Windows itself parks hidden minimized windows.
-unsafe extern "system" fn park(h: HWND, _: LPARAM) -> BOOL {
+/// Parks one minimized window off-screen where Windows itself parks hidden minimized windows.
+unsafe fn park_window(h: HWND) {
     unsafe {
-        if IsWindowVisible(h) != 0 && IsIconic(h) != 0 {
+        if !h.is_null() && IsWindowVisible(h) != 0 && IsIconic(h) != 0 {
             let mut r: RECT = std::mem::zeroed();
             GetWindowRect(h, &mut r);
             if r.left > -30000 { SetWindowPos(h, ptr::null_mut(), -32000, -32000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); }
         }
-        1
     }
+}
+
+/// A minimized window left on screen (or minimized before the hide setting was applied) shows as a caption stub on
+/// the desktop: park it where Windows itself parks hidden minimized windows.
+unsafe extern "system" fn park(h: HWND, _: LPARAM) -> BOOL {
+    unsafe { park_window(h) };
+    1
 }
 
 /// HKCU\Control Panel\Desktop\WallPaper through the registry API: `reg query` prints in the OEM code page, which garbled
@@ -132,7 +153,7 @@ pub(crate) fn run_shell() {
     winrust_common::launch::detach_console();
     log("start");
     start_app_runtime();
-    watch_stray_windows(); // Explorer is gone here: keep its dialogs (the "open this file" chooser) on screen (#191)
+    watch_stray_windows(true); // Explorer is gone here: keep its dialogs on screen (#191) and park minimized stubs by event
     // without explorer a minimized window is drawn as a little caption stub on the desktop (apps started with
     // --minimized left grey rectangles over the icons): hide them, the bar lists the windows anyway
     let mut mm = MINIMIZEDMETRICS { cbSize: size_of::<MINIMIZEDMETRICS>() as u32, iWidth: 0, iHorzGap: 0, iVertGap: 0, iArrange: ARW_HIDE };
@@ -235,24 +256,46 @@ pub(crate) fn hotkey_loop() {
     }
 }
 
-/// Keeps topbar alive; if it will not stay up, hands the session to explorer.exe and ends the shell.
+/// Keeps topbar alive via `WaitForMultipleObjects` on its process handle (0% CPU at rest and instant recovery when
+/// accessible; bounded 1 s fallback if `topbar.exe` is elevated and refuses `SYNCHRONIZE` under UIPI). If it will not
+/// stay up, hands the session to explorer.exe and ends the shell.
 pub(crate) fn supervise() {
-    let (mut bar, mut misses, mut missing) = (Restarts::new(Instant::now()), 0, None);
+    use crate::watch::{ProcHandle, StopEvent, plan::{BarAction, ShellWaitInput, WaitOutcome, shell_wait_ms, step_bar}, sync_window_handle, wait_handles};
+    let (mut bar, mut misses, mut missing) = (Restarts::new(Instant::now()), 0u32, None);
+    let stop = StopEvent::new();
+    let mut bar_h: Option<ProcHandle> = None;
+    unsafe { EnumWindows(Some(park), 0) };
     loop {
-        unsafe { EnumWindows(Some(park), 0) };
-        if bar_up() { (misses, missing) = (0, None); } else { misses += 1; }
-        if misses >= 6 && !still_starting(*missing.get_or_insert_with(Instant::now), Instant::now(), bar_running) { // ~6 s: the loop ticks every second now
-            if !bar.allow(Instant::now()) {
+        let bar_state = sync_window_handle(&mut bar_h, bar_hwnd());
+        let extra = bar_h.as_ref().map_or(ptr::null_mut(), ProcHandle::raw);
+        let outcome = wait_handles(stop.as_ref(), &[extra], shell_wait_ms(ShellWaitInput { bar: bar_state, misses }));
+        let handle_exited = matches!(outcome, WaitOutcome::Signaled(1));
+        if handle_exited { bar_h = None; }
+        let up_now = bar_up();
+        if up_now {
+            missing = None;
+        } else if !handle_exited {
+            let since = *missing.get_or_insert_with(Instant::now);
+            if still_starting(since, Instant::now(), bar_running) {
+                misses = misses.saturating_add(1).min(6);
+                continue;
+            }
+        }
+        match step_bar(up_now, handle_exited, &mut misses, 6, || bar.allow(Instant::now())) {
+            BarAction::Ok | BarAction::Wait => {}
+            BarAction::Respawn => {
+                missing = None;
+                crate::overlay_boot::start_topbar_fast();
+                unsafe { EnumWindows(Some(park), 0) };
+            }
+            BarAction::RestoreAndExit => {
                 log("shell: topbar keeps dying, system shell restored");
                 // topbar will not stay up: hand the session to explorer so the user is never left with nothing
                 let _ = quiet(find_exe("topbar.exe")).arg("--restore").creation_flags(NO_WINDOW).status();
                 start_shell_explorer(); // ends ShellAppRuntime first, or Explorer never takes the desktop
                 std::process::exit(0);
             }
-            crate::overlay_boot::start_topbar_fast();
-            misses = 0;
         }
-        thread::sleep(Duration::from_secs(1));
     }
 }
 
