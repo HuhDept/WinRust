@@ -1,13 +1,198 @@
-use std::{ffi::c_void, path::Path, ptr};
+use std::{collections::HashSet, ffi::c_void, mem::size_of, path::Path, ptr};
 use windows::{
     core::*,
     Win32::{
         Foundation::*,
         System::{Com::{IServiceProvider, IServiceProvider_Impl}, Ole::IObjectWithSite},
-        UI::Shell::*,
+        UI::{Shell::*, WindowsAndMessaging::*},
     },
 };
-use super::{fileop::item, menu::{MenuTarget, show_target}, menu_util::MenuChoice};
+use super::{
+    fileop::item,
+    menu::{MenuTarget, show_target},
+    menu_util::{MenuChoice, MenuHandler, MenuMessages, command_verb_offset, hide_shell_open_location, hide_shell_pins, hide_shell_start_pins, insert_extra_items, insert_selection_extras, is_plain_command, query_shell_menu_range},
+};
+
+pub(super) const SINGLE_FIRST: u32 = 1;
+pub(super) const SINGLE_LAST: u32 = 0x7FFF;
+pub(super) const PRIMARY_FIRST: u32 = 1;
+pub(super) const PRIMARY_LAST: u32 = 0x3FFF;
+pub(super) const SECONDARY_FIRST: u32 = 0x4000;
+pub(super) const SECONDARY_LAST: u32 = 0x7FFF;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ShellCmdSlot {
+    Primary(u32),
+    Secondary(u32),
+}
+
+pub(super) fn resolve_shell_cmd(id: i32, has_secondary: bool) -> Option<ShellCmdSlot> {
+    if id <= 0 { return None; }
+    let uid = id as u32;
+    if !has_secondary {
+        return (SINGLE_FIRST..=SINGLE_LAST).contains(&uid).then_some(ShellCmdSlot::Primary(uid - SINGLE_FIRST));
+    }
+    if (PRIMARY_FIRST..=PRIMARY_LAST).contains(&uid) {
+        Some(ShellCmdSlot::Primary(uid - PRIMARY_FIRST))
+    } else if (SECONDARY_FIRST..=SECONDARY_LAST).contains(&uid) {
+        Some(ShellCmdSlot::Secondary(uid - SECONDARY_FIRST))
+    } else {
+        None
+    }
+}
+
+pub(super) struct ContextMenus {
+    primary: IContextMenu,
+    _primary_site: BgSiteGuard,
+    secondary: Option<IContextMenu>,
+}
+
+impl ContextMenus {
+    pub(super) fn single(primary: IContextMenu, site: BgSiteGuard) -> Self {
+        Self { primary, _primary_site: site, secondary: None }
+    }
+
+    pub(super) unsafe fn populate(&self, menu: HMENU, flags: u32) -> Result<()> {
+        let Some(ref sec) = self.secondary else {
+            return unsafe { query_shell_menu_range(&self.primary, menu, 0, SINGLE_FIRST, SINGLE_LAST, flags) };
+        };
+        let p_res = unsafe { query_shell_menu_range(&self.primary, menu, 0, PRIMARY_FIRST, PRIMARY_LAST, flags) };
+        let (seen_labels, seen_verbs) = unsafe { collect_top_level(&self.primary, menu, PRIMARY_FIRST, PRIMARY_LAST) };
+        let primary_count = unsafe { GetMenuItemCount(Some(menu)).max(0) as u32 };
+        if primary_count > 0 {
+            let _ = unsafe { AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null()) };
+        }
+        let sec_start = unsafe { GetMenuItemCount(Some(menu)).max(0) as u32 };
+        let s_res = unsafe { query_shell_menu_range(sec, menu, sec_start, SECONDARY_FIRST, SECONDARY_LAST, flags) };
+        if p_res.is_err() && s_res.is_err() {
+            return p_res;
+        }
+        unsafe {
+            dedup_secondary(sec, menu, sec_start, &seen_labels, &seen_verbs);
+            collapse_separators(menu);
+        }
+        Ok(())
+    }
+
+    pub(super) fn hide_open_location(&self, menu: HMENU) {
+        let p_last = if self.secondary.is_some() { PRIMARY_LAST } else { SINGLE_LAST };
+        hide_shell_open_location(&self.primary, menu, PRIMARY_FIRST, p_last);
+        if let Some(ref sec) = self.secondary {
+            hide_shell_open_location(sec, menu, SECONDARY_FIRST, SECONDARY_LAST);
+        }
+    }
+
+    pub(super) fn hide_pins(&self, menu: HMENU, hide_home: bool) {
+        let p_last = if self.secondary.is_some() { PRIMARY_LAST } else { SINGLE_LAST };
+        if hide_home { hide_shell_pins(&self.primary, menu, PRIMARY_FIRST, p_last); }
+        hide_shell_start_pins(&self.primary, menu, PRIMARY_FIRST, p_last);
+        if let Some(ref sec) = self.secondary {
+            if hide_home { hide_shell_pins(sec, menu, SECONDARY_FIRST, SECONDARY_LAST); }
+            hide_shell_start_pins(sec, menu, SECONDARY_FIRST, SECONDARY_LAST);
+        }
+    }
+
+    pub(super) fn prepare<T: AsRef<str>>(&self, menu: HMENU, extra: &[(u32, T)], at_bottom: bool) {
+        if extra.iter().any(|(id, _)| *id == crate::MENU_LOCATION) { self.hide_open_location(menu); }
+        self.hide_pins(menu, extra.iter().any(|(id, _)| *id == crate::MENU_PIN));
+        unsafe {
+            if at_bottom {
+                insert_extra_items(menu, extra, true);
+            } else {
+                insert_selection_extras(&self.primary, menu, extra);
+            }
+        }
+    }
+
+    pub(super) fn messages(&self, themed: bool) -> Vec<MenuHandler> {
+        let mut out = Vec::new();
+        let p_last = if self.secondary.is_some() { PRIMARY_LAST } else { SINGLE_LAST };
+        if let Some(msg) = MenuMessages::from_cm(&self.primary, themed) {
+            out.push(MenuHandler { first: PRIMARY_FIRST, last: p_last, msg });
+        }
+        if let Some(ref sec) = self.secondary
+            && let Some(msg) = MenuMessages::from_cm(sec, themed)
+        {
+            out.push(MenuHandler { first: SECONDARY_FIRST, last: SECONDARY_LAST, msg });
+        }
+        out
+    }
+
+    pub(super) fn resolve(&self, id: i32) -> Option<(&IContextMenu, usize)> {
+        match resolve_shell_cmd(id, self.secondary.is_some())? {
+            ShellCmdSlot::Primary(off) => Some((&self.primary, off as usize)),
+            ShellCmdSlot::Secondary(off) => self.secondary.as_ref().map(|cm| (cm, off as usize)),
+        }
+    }
+}
+
+fn norm_label(s: &str) -> String { s.replace('&', "").trim().to_lowercase() }
+
+unsafe fn item_label(menu: HMENU, pos: u32) -> String {
+    let mut b = [0u16; 256];
+    let n = unsafe { GetMenuStringW(menu, pos, Some(&mut b), MF_BYPOSITION) };
+    norm_label(&String::from_utf16_lossy(&b[..n.max(0) as usize]))
+}
+
+unsafe fn collect_top_level(cm: &IContextMenu, menu: HMENU, first: u32, last: u32) -> (HashSet<String>, HashSet<String>) {
+    let (mut labels, mut verbs) = (HashSet::new(), HashSet::new());
+    let count = unsafe { GetMenuItemCount(Some(menu)).max(0) as u32 };
+    for pos in 0..count {
+        let mut mi = MENUITEMINFOW { cbSize: size_of::<MENUITEMINFOW>() as u32, fMask: MIIM_FTYPE | MIIM_ID | MIIM_SUBMENU, ..Default::default() };
+        if unsafe { GetMenuItemInfoW(menu, pos, true, &mut mi) }.is_err() { continue; }
+        if (mi.fType.0 & MFT_SEPARATOR.0) != 0 { continue; }
+        let lbl = unsafe { item_label(menu, pos) };
+        if !lbl.is_empty() { labels.insert(lbl); }
+        if (first..=last).contains(&mi.wID) && is_plain_command(mi.fType.0, !mi.hSubMenu.is_invalid(), mi.wID)
+            && let Some(v) = command_verb_offset(cm, (mi.wID - first) as usize)
+            && !v.is_empty()
+        {
+            verbs.insert(v);
+        }
+    }
+    (labels, verbs)
+}
+
+unsafe fn dedup_secondary(cm: &IContextMenu, menu: HMENU, sec_start: u32, seen_labels: &HashSet<String>, seen_verbs: &HashSet<String>) {
+    let count = unsafe { GetMenuItemCount(Some(menu)).max(0) as u32 };
+    for pos in (sec_start..count).rev() {
+        let mut mi = MENUITEMINFOW { cbSize: size_of::<MENUITEMINFOW>() as u32, fMask: MIIM_FTYPE | MIIM_ID | MIIM_SUBMENU, ..Default::default() };
+        if unsafe { GetMenuItemInfoW(menu, pos, true, &mut mi) }.is_err() { continue; }
+        if (mi.fType.0 & MFT_SEPARATOR.0) != 0 { continue; }
+        let lbl = unsafe { item_label(menu, pos) };
+        let dup_label = !lbl.is_empty() && seen_labels.contains(&lbl);
+        let dup_verb = (SECONDARY_FIRST..=SECONDARY_LAST).contains(&mi.wID)
+            && is_plain_command(mi.fType.0, !mi.hSubMenu.is_invalid(), mi.wID)
+            && command_verb_offset(cm, (mi.wID - SECONDARY_FIRST) as usize).is_some_and(|v| !v.is_empty() && seen_verbs.contains(&v));
+        if dup_label || dup_verb {
+            let _ = unsafe { DeleteMenu(menu, pos, MF_BYPOSITION) };
+        }
+    }
+}
+
+unsafe fn collapse_separators(menu: HMENU) {
+    let is_sep = |pos: u32| -> bool {
+        let mut mi = MENUITEMINFOW { cbSize: size_of::<MENUITEMINFOW>() as u32, fMask: MIIM_FTYPE, ..Default::default() };
+        unsafe { GetMenuItemInfoW(menu, pos, true, &mut mi).is_ok() && (mi.fType.0 & MFT_SEPARATOR.0) != 0 }
+    };
+    let mut prev_sep = true;
+    let mut pos = 0u32;
+    while (pos as i32) < unsafe { GetMenuItemCount(Some(menu)).max(0) } {
+        if is_sep(pos) {
+            if prev_sep {
+                let _ = unsafe { DeleteMenu(menu, pos, MF_BYPOSITION) };
+                continue;
+            }
+            prev_sep = true;
+        } else {
+            prev_sep = false;
+        }
+        pos += 1;
+    }
+    while let count = unsafe { GetMenuItemCount(Some(menu)) } && count > 0 && is_sep((count - 1) as u32) {
+        let _ = unsafe { DeleteMenu(menu, (count - 1) as u32, MF_BYPOSITION) };
+    }
+}
 
 /// Minimal `IServiceProvider` + `IFolderView` site for folder-background `IContextMenu` instances.
 /// Cascading `ExtendedSubCommandsKey` / `SubCommands` handlers (e.g. PowerShell 7, Give access to)
@@ -107,6 +292,18 @@ pub(super) unsafe fn desktop_bg_context_menu(hwnd: HWND) -> Result<IContextMenu>
     unsafe { SHGetDesktopFolder()?.CreateViewObject(hwnd) }
 }
 
+/// Combines `Directory\Background` for `dir` (primary `1..=0x3FFF`) with `DesktopBackground`
+/// (secondary `0x4000..=0x7FFF`) so right-clicking the desktop shows both custom folder handlers
+/// and desktop-only actions (Display settings, Personalize, GPU panels).
+pub(super) unsafe fn desktop_combined_context_menus(hwnd: HWND, dir: &Path) -> Result<ContextMenus> {
+    match (unsafe { folder_bg_context_menu(hwnd, dir) }, unsafe { desktop_bg_context_menu(hwnd) }) {
+        (Ok((primary, site)), Ok(secondary)) => Ok(ContextMenus { primary, _primary_site: site, secondary: Some(secondary) }),
+        (Ok((primary, site)), Err(_)) => Ok(ContextMenus::single(primary, site)),
+        (Err(_), Ok(primary)) => Ok(ContextMenus::single(primary, BgSiteGuard::none())),
+        (Err(e), Err(_)) => Err(e),
+    }
+}
+
 /// Shows Windows' native desktop background Shell context menu with `extra` appended at the bottom.
 pub fn show_desktop_bg(
     h: *mut c_void,
@@ -141,16 +338,54 @@ mod tests {
     use super::super::menu_util::insert_extra_items;
 
     #[test]
-    fn desktop_bg_context_menu_populates_with_explore_flag_and_extra_at_bottom() {
+    fn resolve_shell_cmd_dispatches_disjoint_ranges_and_rejects_custom_ids() {
+        assert_eq!(resolve_shell_cmd(0, true), None);
+        assert_eq!(resolve_shell_cmd(-1, true), None);
+        assert_eq!(resolve_shell_cmd(1, true), Some(ShellCmdSlot::Primary(0)));
+        assert_eq!(resolve_shell_cmd(0x3FFF, true), Some(ShellCmdSlot::Primary(0x3FFE)));
+        assert_eq!(resolve_shell_cmd(0x4000, true), Some(ShellCmdSlot::Secondary(0)));
+        assert_eq!(resolve_shell_cmd(0x4005, true), Some(ShellCmdSlot::Secondary(5)));
+        assert_eq!(resolve_shell_cmd(0x7FFF, true), Some(ShellCmdSlot::Secondary(0x3FFF)));
+        assert_eq!(resolve_shell_cmd(crate::MENU_NEW_FENCE as i32, true), None);
+        assert_eq!(resolve_shell_cmd(crate::MENU_BG_FULL as i32, true), None);
+        assert_eq!(resolve_shell_cmd(crate::MENU_MORE as i32, true), None);
+        // Single-menu mode spans 1..=0x7FFF against Primary.
+        assert_eq!(resolve_shell_cmd(0x4000, false), Some(ShellCmdSlot::Primary(0x3FFF)));
+        assert_eq!(resolve_shell_cmd(0x7FFF, false), Some(ShellCmdSlot::Primary(0x7FFE)));
+        assert_eq!(resolve_shell_cmd(crate::MENU_BG_FULL as i32, false), None);
+    }
+
+    #[test]
+    fn desktop_combined_menu_merges_folder_and_desktop_without_duplicate_submenus() {
         struct ComGuard(bool);
         impl Drop for ComGuard { fn drop(&mut self) { if self.0 { unsafe { CoUninitialize(); } } } }
 
-        let (count, after_extra, penult_id, last_id) = unsafe {
+        let dir = std::env::temp_dir().join(format!("rx-desktop-combined-menu-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let (count, after_extra, penult_id, last_id, has_primary, has_secondary, dup_submenus) = unsafe {
             let _com = ComGuard(CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok());
-            let cm: IContextMenu = desktop_bg_context_menu(HWND::default()).unwrap();
+            let cms = desktop_combined_context_menus(HWND::default(), &dir).unwrap();
             let menu = CreatePopupMenu().unwrap();
-            let loaded = cm.QueryContextMenu(menu, 0, 1, 0x7FFF, CMF_NORMAL | CMF_EXPLORE);
+            cms.populate(menu, CMF_NORMAL | CMF_EXPLORE | CMF_NODEFAULT).unwrap();
             let count = GetMenuItemCount(Some(menu));
+            let (mut has_primary, mut has_secondary) = (false, false);
+            let mut submenu_names = HashSet::new();
+            let mut dup_submenus = Vec::new();
+            for pos in 0..count.max(0) as u32 {
+                let mut mi = MENUITEMINFOW { cbSize: size_of::<MENUITEMINFOW>() as u32, fMask: MIIM_ID | MIIM_SUBMENU | MIIM_FTYPE, ..Default::default() };
+                if GetMenuItemInfoW(menu, pos, true, &mut mi).is_ok() {
+                    if (PRIMARY_FIRST..=PRIMARY_LAST).contains(&mi.wID) { has_primary = true; }
+                    if (SECONDARY_FIRST..=SECONDARY_LAST).contains(&mi.wID) { has_secondary = true; }
+                    if !mi.hSubMenu.is_invalid() {
+                        let lbl = item_label(menu, pos);
+                        if !lbl.is_empty() && !submenu_names.insert(lbl.clone()) {
+                            dup_submenus.push(lbl);
+                        }
+                    }
+                }
+            }
             let extra = [
                 (crate::MENU_NEW_FENCE, "New fence".to_string()),
                 (crate::MENU_BG_FULL, "Show full menu".to_string()),
@@ -160,12 +395,15 @@ mod tests {
             let penult_id = GetMenuItemID(menu, after_extra - 2);
             let last_id = GetMenuItemID(menu, after_extra - 1);
             DestroyMenu(menu).unwrap();
-            drop(cm);
-            loaded.ok().unwrap();
-            (count, after_extra, penult_id, last_id)
+            drop(cms);
+            (count, after_extra, penult_id, last_id, has_primary, has_secondary, dup_submenus)
         };
 
-        assert!(count > 0, "expected Windows desktop background menu items, got {count}");
+        let _ = fs::remove_dir_all(&dir);
+        assert!(count > 0, "expected combined desktop menu items, got {count}");
+        assert!(has_primary, "expected items from Directory\\Background (1..=0x3FFF)");
+        assert!(has_secondary, "expected items from DesktopBackground (0x4000..=0x7FFF)");
+        assert!(dup_submenus.is_empty(), "duplicate top-level submenus after merge: {dup_submenus:?}");
         assert_eq!(after_extra, count + 3, "expected separator + two extra items appended at bottom");
         assert_eq!(penult_id, crate::MENU_NEW_FENCE);
         assert_eq!(last_id, crate::MENU_BG_FULL);

@@ -9,37 +9,58 @@ const CMIC_MASK_UNICODE: u32 = SEE_MASK_UNICODE; // 0x0000_4000
 pub(super) const QUERY_TIMEOUT_MS: u64 = 10_000;
 
 #[derive(Clone)]
-pub(super) enum MenuMessages {
-    Native(IContextMenu2),
-    Themed(IContextMenu3),
+pub(super) enum MenuMessages { Native(IContextMenu2), Themed(IContextMenu3) }
+
+#[derive(Clone)]
+pub(super) struct MenuHandler { pub(super) first: u32, pub(super) last: u32, pub(super) msg: MenuMessages }
+
+impl MenuMessages {
+    pub(super) fn from_cm(cm: &IContextMenu, themed: bool) -> Option<Self> {
+        let msg = if themed { cm.cast::<IContextMenu3>().ok().map(Self::Themed) } else { None };
+        msg.or_else(|| cm.cast::<IContextMenu2>().ok().map(Self::Native))
+    }
+    unsafe fn dispatch(&self, m: u32, wp: usize, lp: isize, handled: isize) -> Option<isize> {
+        unsafe {
+            match self {
+                Self::Themed(cm) => {
+                    let mut result = LRESULT(handled);
+                    cm.HandleMenuMsg2(m, WPARAM(wp), LPARAM(lp), Some(&mut result)).ok()?;
+                    Some(if handled != 0 { handled } else { result.0 })
+                }
+                Self::Native(cm) if m != crate::WM_MENUCHAR => cm.HandleMenuMsg(m, WPARAM(wp), LPARAM(lp)).ok().map(|_| handled),
+                _ => None,
+            }
+        }
+    }
 }
 
-thread_local! { static MENU_MESSAGES: RefCell<Option<MenuMessages>> = const { RefCell::new(None) }; }
+thread_local! { static MENU_MESSAGES: RefCell<Vec<MenuHandler>> = const { RefCell::new(Vec::new()) }; }
 pub(super) static SHELL_MENU_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub(super) static MENU_HOST_REG: std::sync::Once = std::sync::Once::new();
 
 pub(super) struct MenuMessagesGuard;
-impl MenuMessagesGuard {
-    pub(super) fn set(msg: Option<MenuMessages>) -> Self { MENU_MESSAGES.set(msg); Self }
-}
-impl Drop for MenuMessagesGuard {
-    fn drop(&mut self) { MENU_MESSAGES.set(None); }
-}
+impl MenuMessagesGuard { pub(super) fn set(msgs: Vec<MenuHandler>) -> Self { MENU_MESSAGES.set(msgs); Self } }
+impl Drop for MenuMessagesGuard { fn drop(&mut self) { MENU_MESSAGES.set(Vec::new()); } }
 
 /// Forward popup initialization and drawing back to the Shell, including dynamic submenus.
-/// Clones the COM interface out of TLS before invoking it so nested Shell callbacks cannot re-enter RefCell.
+/// Clones the COM interfaces out of TLS before invoking them so nested Shell callbacks cannot re-enter RefCell.
 pub fn menu_msg(m: u32, wp: usize, lp: isize) -> Option<isize> {
-    let handled = if matches!(m, crate::WM_DRAWITEM | crate::WM_MEASUREITEM) { 1 } else { 0 };
-    let active = MENU_MESSAGES.with_borrow(|c| c.clone())?;
+    let active = MENU_MESSAGES.with_borrow(|c| c.clone());
+    if active.is_empty() { return None; }
     unsafe {
-        match active {
-            MenuMessages::Themed(cm) => {
-                let mut result = LRESULT(handled);
-                cm.HandleMenuMsg2(m, WPARAM(wp), LPARAM(lp), Some(&mut result)).ok()?;
-                Some(if handled != 0 { handled } else { result.0 })
+        match m {
+            crate::WM_DRAWITEM | crate::WM_MEASUREITEM => {
+                let item_id = (lp != 0).then(|| if m == crate::WM_DRAWITEM {
+                    (*(lp as *const windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT)).itemID
+                } else {
+                    (*(lp as *const windows_sys::Win32::UI::Controls::MEASUREITEMSTRUCT)).itemID
+                });
+                let target = item_id.and_then(|id| active.iter().find(|h| (h.first..=h.last).contains(&id)))
+                    .or_else(|| (active.len() == 1).then(|| &active[0]))?;
+                target.msg.dispatch(m, wp, lp, 1)
             }
-            MenuMessages::Native(cm) if m != crate::WM_MENUCHAR => cm.HandleMenuMsg(m, WPARAM(wp), LPARAM(lp)).ok().map(|_| handled),
-            _ => None,
+            crate::WM_MENUCHAR => active.iter().find_map(|h| h.msg.dispatch(m, wp, lp, 0).filter(|&r| r != 0)),
+            _ => active.iter().fold(None, |acc, h| h.msg.dispatch(m, wp, lp, 0).or(acc)),
         }
     }
 }
@@ -49,33 +70,33 @@ pub(super) fn is_plain_command(ftype: u32, has_submenu: bool, id: u32) -> bool {
 }
 
 /// Replace the Shell's built-in "Open file location" verb (`opencontaining`) when WinRust provides its own tab/window items.
-pub(super) fn hide_shell_open_location(cm: &IContextMenu, menu: HMENU) {
-    delete_verbs(cm, menu, |v| v.eq_ignore_ascii_case("opencontaining"));
+pub(super) fn hide_shell_open_location(cm: &IContextMenu, menu: HMENU, first: u32, last: u32) {
+    delete_verbs(cm, menu, first, last, |v| v.eq_ignore_ascii_case("opencontaining"));
 }
 
 /// Replace the Shell's Home pin verbs without probing submenus, separators, or third-party owner-draw entries.
-pub(super) fn hide_shell_pins(cm: &IContextMenu, menu: HMENU) {
-    delete_verbs(cm, menu, |v| v.eq_ignore_ascii_case("pintohome") || v.eq_ignore_ascii_case("unpinfromhome"));
+pub(super) fn hide_shell_pins(cm: &IContextMenu, menu: HMENU, first: u32, last: u32) {
+    delete_verbs(cm, menu, first, last, |v| v.eq_ignore_ascii_case("pintohome") || v.eq_ignore_ascii_case("unpinfromhome"));
 }
 
 /// Windows' Pin/Unpin from Start verbs belong to appresolver.dll: outside an Explorer shell they fail (access denied),
 /// and their state is Windows' Start layout, not WinRust's bar pins. WinRust draws its own Start pin item instead.
-pub(super) fn hide_shell_start_pins(cm: &IContextMenu, menu: HMENU) {
-    delete_verbs(cm, menu, is_start_pin_verb);
+pub(super) fn hide_shell_start_pins(cm: &IContextMenu, menu: HMENU, first: u32, last: u32) {
+    delete_verbs(cm, menu, first, last, is_start_pin_verb);
 }
 
 fn is_start_pin_verb(verb: &str) -> bool {
     matches!(verb.to_ascii_lowercase().as_str(), "pintostartscreen" | "unpinfromstartscreen" | "pintostart" | "unpinfromstart" | "pin" | "unpin")
 }
 
-fn delete_verbs(cm: &IContextMenu, menu: HMENU, matches: impl Fn(&str) -> bool) {
+fn delete_verbs(cm: &IContextMenu, menu: HMENU, first: u32, last: u32, matches: impl Fn(&str) -> bool) {
     unsafe {
         for pos in (0..GetMenuItemCount(Some(menu)).max(0)).rev() {
             let mut mi = MENUITEMINFOW { cbSize: size_of::<MENUITEMINFOW>() as u32, fMask: MIIM_FTYPE | MIIM_ID | MIIM_SUBMENU, ..Default::default() };
             if GetMenuItemInfoW(menu, pos as u32, true, &mut mi).is_err() { continue; }
-            if !is_plain_command(mi.fType.0, !mi.hSubMenu.is_invalid(), mi.wID) { continue; }
+            if !(first..=last).contains(&mi.wID) || !is_plain_command(mi.fType.0, !mi.hSubMenu.is_invalid(), mi.wID) { continue; }
             let mut verb = [0u16; 64];
-            if cm.GetCommandString((mi.wID - 1) as usize, GCS_VERBW, None, PSTR(verb.as_mut_ptr().cast()), verb.len() as u32).is_err() { continue; }
+            if cm.GetCommandString((mi.wID - first) as usize, GCS_VERBW, None, PSTR(verb.as_mut_ptr().cast()), verb.len() as u32).is_err() { continue; }
             let end = verb.iter().position(|&c| c == 0).unwrap_or(verb.len());
             let verb = String::from_utf16_lossy(&verb[..end]);
             if matches(&verb) {
@@ -119,10 +140,13 @@ pub(crate) fn keep_on_screen(before: Vec<isize>) {
 
 pub enum MenuChoice { Dismissed, Shell { mutates: bool }, Delete, Rename, Paste, EmptyBin, Custom(u32) }
 
-pub(super) fn command_verb(cm: &IContextMenu, id: i32) -> Option<String> {
+#[cfg(test)]
+pub(super) fn command_verb(cm: &IContextMenu, id: i32) -> Option<String> { command_verb_offset(cm, (id - 1) as usize) }
+
+pub(super) fn command_verb_offset(cm: &IContextMenu, offset: usize) -> Option<String> {
     unsafe {
         let mut verb = [0u16; 128];
-        cm.GetCommandString((id - 1) as usize, GCS_VERBW, None, PSTR(verb.as_mut_ptr().cast()), verb.len() as u32).ok()?;
+        cm.GetCommandString(offset, GCS_VERBW, None, PSTR(verb.as_mut_ptr().cast()), verb.len() as u32).ok()?;
         let end = verb.iter().position(|&c| c == 0).unwrap_or(verb.len());
         Some(String::from_utf16_lossy(&verb[..end]).to_ascii_lowercase())
     }
@@ -167,7 +191,7 @@ unsafe fn find_verb_pos(cm: &IContextMenu, menu: HMENU, target_verb: &str) -> Op
             let mut mi = MENUITEMINFOW { cbSize: size_of::<MENUITEMINFOW>() as u32, fMask: MIIM_FTYPE | MIIM_ID | MIIM_SUBMENU, ..Default::default() };
             if GetMenuItemInfoW(menu, pos, true, &mut mi).is_err() { continue; }
             if !is_plain_command(mi.fType.0, !mi.hSubMenu.is_invalid(), mi.wID) { continue; }
-            if command_verb(cm, mi.wID as i32).is_some_and(|v| v == target_verb) { return Some(pos); }
+            if command_verb_offset(cm, (mi.wID - 1) as usize).is_some_and(|v| v == target_verb) { return Some(pos); }
         }
         None
     }
@@ -211,16 +235,6 @@ pub(super) unsafe fn insert_selection_extras<T: AsRef<str>>(cm: &IContextMenu, m
     }
 }
 
-/// Strips duplicate Shell verbs replaced by WinRust entries and inserts custom items into `menu`.
-pub(super) unsafe fn prepare_shell_menu<T: AsRef<str>>(cm: &IContextMenu, menu: HMENU, extra: &[(u32, T)], at_bottom: bool) {
-    unsafe {
-        if extra.iter().any(|(id, _)| *id == crate::MENU_LOCATION) { hide_shell_open_location(cm, menu); }
-        if extra.iter().any(|(id, _)| *id == crate::MENU_PIN) { hide_shell_pins(cm, menu); }
-        hide_shell_start_pins(cm, menu);
-        if at_bottom { insert_extra_items(menu, extra, true); } else { insert_selection_extras(cm, menu, extra); }
-    }
-}
-
 /// Adds custom WinRust entries to a Shell menu, either prepended at the top or appended at the bottom.
 pub(super) unsafe fn insert_extra_items<T: AsRef<str>>(menu: HMENU, extra: &[(u32, T)], at_bottom: bool) {
     if extra.is_empty() { return; }
@@ -246,10 +260,12 @@ pub(super) unsafe fn insert_extra_items<T: AsRef<str>>(menu: HMENU, extra: &[(u3
 
 pub(super) fn query_populated(hr: HRESULT, items: i32) -> bool { hr.is_ok() || items > 0 }
 
-/// Populates `menu` from `cm`, keeping any items already inserted if a shell extension reports an error afterwards.
-pub(super) unsafe fn query_shell_menu(cm: &IContextMenu, menu: HMENU, flags: u32) -> Result<()> {
-    let hr = unsafe { cm.QueryContextMenu(menu, 0, 1, 0x7FFF, flags) };
-    if !query_populated(hr, unsafe { GetMenuItemCount(Some(menu)) }) { hr.ok()?; }
+/// Populates `menu` from `cm` in `[first..=last]` starting at `index`, keeping any items already inserted if a shell extension reports an error afterwards.
+pub(super) unsafe fn query_shell_menu_range(cm: &IContextMenu, menu: HMENU, index: u32, first: u32, last: u32, flags: u32) -> Result<()> {
+    let before = unsafe { GetMenuItemCount(Some(menu)).max(0) };
+    let hr = unsafe { cm.QueryContextMenu(menu, index, first, last, flags) };
+    let added = unsafe { GetMenuItemCount(Some(menu)).max(0) } - before;
+    if !query_populated(hr, added) { hr.ok()?; }
     Ok(())
 }
 
@@ -268,10 +284,9 @@ fn path_to_acp(dir: &Path) -> Vec<u8> {
 /// `wait`: CMIC_MASK_ASYNCOK on a thread with a message loop, CMIC_MASK_NOASYNC on one that ends after the call.
 /// When `dir` is `Some`, passes both `lpDirectoryW` (with `CMIC_MASK_UNICODE`) and ANSI `lpDirectory` so
 /// `Directory\Background\shell` verbs execute in that folder.
-pub(super) unsafe fn invoke_shell_verb(cm: &IContextMenu, hwnd: HWND, id: i32, pt: POINT, wait: u32, dir: Option<&Path>) -> Result<()> {
+pub(super) unsafe fn invoke_shell_verb_offset(cm: &IContextMenu, hwnd: HWND, offset: usize, pt: POINT, wait: u32, dir: Option<&Path>) -> Result<()> {
     let dir_w: Option<Vec<u16>> = dir.map(|d| d.as_os_str().encode_wide().chain([0]).collect());
     let dir_a: Vec<u8> = dir.map(path_to_acp).unwrap_or_default();
-    let offset = (id - 1) as usize;
     let mut ci = CMINVOKECOMMANDINFOEX {
         cbSize: size_of::<CMINVOKECOMMANDINFOEX>() as u32,
         fMask: CMIC_MASK_PTINVOKE | wait,

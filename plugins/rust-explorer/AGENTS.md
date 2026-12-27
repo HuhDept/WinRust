@@ -46,7 +46,7 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `progress/` | Windows 11 style file-operation progress dialog and `panel.rs`. |
 | `recycle/` | rust-explorer --bin: the Recycle Bin window (reads `$Recycle.Bin\<SID>\$I*`; `follow.rs`: the open window follows the bin). |
 | `rowicons/` | the icons of the file list (`mod.rs`, `queue.rs`): extension and per-file icons read on background threads and drained in coalesced UI slices, the row drawn last first. |
-| `sh/` | Shell COM integration: file ops, portable/MTP, clipboard/thumbs, context menu, drag-and-drop (`mod.rs`, `portable.rs`, `fileop.rs`, `rename_sink.rs`, `clip.rs`, `later.rs` = pictures Windows is still making (OneDrive), `menu_util.rs`, `menu.rs`, `bg_menu.rs` = native folder and desktop (`SHGetDesktopFolder::CreateViewObject` + `CMF_EXPLORE`) background context menus, `drop_util.rs`, `drop.rs`, `tab_drop.rs`). |
+| `sh/` | Shell COM integration: file ops, portable/MTP, clipboard/thumbs, context menu, drag-and-drop (`mod.rs`, `portable.rs`, `fileop.rs`, `rename_sink.rs`, `clip.rs`, `later.rs` = pictures Windows is still making (OneDrive), `menu_util.rs`, `menu.rs`, `bg_menu.rs` = native folder (`Directory\Background`) and combined desktop (`Directory\Background` + `DesktopBackground` with `CMF_EXPLORE | CMF_NODEFAULT` and deduplicated submenus) background context menus, `drop_util.rs`, `drop.rs`, `tab_drop.rs`). |
 | `selmenu.rs` | "Select" in the folder's menu: all, none, invert. |
 | `share/` | The Share submenu: the Windows share dialog, the share window of the program that syncs the files (`cloud.rs`), apps, `share.txt`. |
 | `shellwin.rs` | Makes the file manager findable as a shell window (`SHOpenFolderAndSelectItems`). |
