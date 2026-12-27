@@ -32,42 +32,50 @@ fn read_links(entries: &[&[u16]], next: &std::sync::atomic::AtomicUsize) -> Vec<
     links
 }
 
-static START_WATCH: Mutex<Vec<isize>> = Mutex::new(Vec::new());
+const WATCH_SUBTREE: i32 = 1;
+const DRAIN_LIMIT: usize = 64;
+static START_WATCH: Mutex<[Option<isize>; 2]> = Mutex::new([None; 2]);
 
-fn start_program_dirs() -> impl Iterator<Item = PathBuf> {
-    [("ProgramData", r"Microsoft\Windows\Start Menu\Programs"), ("APPDATA", r"Microsoft\Windows\Start Menu\Programs")]
-        .into_iter()
-        .filter_map(|(var, sub)| std::env::var_os(var).map(|b| PathBuf::from(b).join(sub)))
+fn start_program_dir_slots() -> [Option<PathBuf>; 2] {
+    let dir = |var| std::env::var_os(var).map(|b| PathBuf::from(b).join(r"Microsoft\Windows\Start Menu\Programs"));
+    [dir("ProgramData"), dir("APPDATA")]
 }
 
-/// Arms subtree change notifications on the Start Menu Programs folders (once) and drains any pending signals
-/// before scanning so changes made during or after the scan re-trigger on the next Start open.
+fn start_program_dirs() -> impl Iterator<Item = PathBuf> {
+    start_program_dir_slots().into_iter().flatten()
+}
+
+/// Arms subtree change notifications per Start Menu Programs folder and drains pending signals before scanning.
+/// Failed handles are closed and cleared so the next scan re-arms them.
 fn arm_start_watch() {
     use windows_sys::Win32::Foundation::{INVALID_HANDLE_VALUE, WAIT_OBJECT_0};
     use windows_sys::Win32::Storage::FileSystem::{
         FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE,
-        FindFirstChangeNotificationW, FindNextChangeNotification,
+        FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification,
     };
     use windows_sys::Win32::System::Threading::WaitForSingleObject;
+    const MASK: u32 = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE;
     let Ok(mut watch) = START_WATCH.lock() else { return };
-    if watch.is_empty() {
-        const MASK: u32 = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE;
-        for dir in start_program_dirs() {
-            let path = wide(&dir.to_string_lossy());
-            let h = unsafe { FindFirstChangeNotificationW(path.as_ptr(), 1, MASK) };
-            if !h.is_null() && h != INVALID_HANDLE_VALUE {
-                watch.push(h as isize);
-            }
-        }
-    } else {
-        for &h in watch.iter() {
-            for _ in 0..64 {
+    for (slot, dir) in watch.iter_mut().zip(start_program_dir_slots()) {
+        if let Some(h) = *slot {
+            for _ in 0..DRAIN_LIMIT {
                 if unsafe { WaitForSingleObject(h as HANDLE, 0) } != WAIT_OBJECT_0 {
                     break;
                 }
                 if unsafe { FindNextChangeNotification(h as HANDLE) } == 0 {
+                    unsafe { FindCloseChangeNotification(h as HANDLE) };
+                    *slot = None;
                     break;
                 }
+            }
+        }
+        if slot.is_none()
+            && let Some(dir) = dir
+        {
+            let path = wide(&dir.to_string_lossy());
+            let h = unsafe { FindFirstChangeNotificationW(path.as_ptr(), WATCH_SUBTREE, MASK) };
+            if !h.is_null() && h != INVALID_HANDLE_VALUE {
+                *slot = Some(h as isize);
             }
         }
     }
@@ -78,7 +86,14 @@ pub(in crate::fly) fn start_dirs_changed() -> bool {
     use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
     use windows_sys::Win32::System::Threading::WaitForSingleObject;
     let Ok(watch) = START_WATCH.try_lock() else { return false };
-    watch.iter().any(|&h| unsafe { WaitForSingleObject(h as HANDLE, 0) } == WAIT_OBJECT_0)
+    watch.iter().flatten().any(|&h| unsafe { WaitForSingleObject(h as HANDLE, 0) } == WAIT_OBJECT_0)
+}
+
+struct LoadingGuard;
+impl Drop for LoadingGuard {
+    fn drop(&mut self) {
+        APPS_LOADING.store(false, Release);
+    }
 }
 
 /// Background: collects the Start menu shortcuts and precomputes search keys.
@@ -86,6 +101,7 @@ pub fn load_apps() {
     if APPS_LOADING.swap(true, Acquire) {
         return;
     }
+    let _loading = LoadingGuard;
     arm_start_watch();
     fn walk(dir: &std::path::Path, depth: u8, out: &mut Vec<AppEntry>, born: &mut std::collections::HashMap<String, u64>) {
         for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
@@ -252,7 +268,7 @@ pub fn load_apps() {
     drop(apps);
     let pins_changed = super::pins_io::prune_gone_pins(&folder_ids);
     LAST_APPS_LOAD.store(unsafe { now_ms() }, Relaxed);
-    APPS_LOADING.store(false, Release);
+    drop(_loading);
     if same && !pins_changed {
         return;
     }
@@ -261,6 +277,7 @@ pub fn load_apps() {
     }
     let hw = START_HW.load(Relaxed);
     if hw != 0 {
+        // wp == 1 signals that pins were pruned so fly/wnd.rs reloads pins before repainting.
         unsafe { PostMessageW(hw as HWND, WM_APP_APPS, usize::from(pins_changed), 0) };
     }
 }
