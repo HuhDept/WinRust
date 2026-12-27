@@ -231,7 +231,7 @@ mod imagelist_resize_tests {
     #[test]
     fn repitch_details_applies_the_compact_pitch_in_place() {
         let _spacing = compact::TESTING.lock().unwrap_or_else(|e| e.into_inner());
-        for dpi in [96, 120] {
+        for dpi in [96, 120, 240] {
             ui::set_dpi(dpi);
             check_repitch_details();
         }
@@ -245,6 +245,10 @@ mod imagelist_resize_tests {
             let host = CreateWindowExW(0, w("STATIC").as_ptr(), ptr::null(), WS_POPUP, 0, 0, 360, 500, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
             let lv = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | LVS_REPORT | LVS_OWNERDATA | LVS_SHAREIMAGELISTS, 0, 0, 340, 480, host, ptr::null_mut(), inst, ptr::null());
             assert!(!lv.is_null());
+            // The app's font at the simulated DPI: the default one follows the real screen, and at 250% it alone made
+            // both pitches equal.
+            let font = ui::font(14, 400, ui::ui_face());
+            put(lv, WM_SETFONT, font as usize, 0);
             let il = ImageList_Create(16, 16, ILC_COLOR32, 4, 4) as isize;
             put(lv, LVM_SETIMAGELIST, LVSIL_SMALL as usize, il);
             let h = || { let mut r: RECT = std::mem::zeroed(); assert_ne!(put(lv, LVM_GETITEMRECT, 0, &mut r as *mut _ as isize), 0); r.bottom - r.top };
@@ -281,6 +285,7 @@ mod imagelist_resize_tests {
             compact::set(false);
             DestroyWindow(lv);
             DestroyWindow(host);
+            windows_sys::Win32::Graphics::Gdi::DeleteObject(font as _);
             ImageList_Destroy(il as _);
         }
     }
