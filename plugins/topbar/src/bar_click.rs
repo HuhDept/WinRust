@@ -194,8 +194,19 @@ fn can_infer_active_window(fg: HWND, desktop: bool, uncombined: bool, buttons: &
 /// Whether `fg` is a window of the app the button's `w` stands for (#2211): the same executable and, when a
 /// host process needs it to tell hosted apps apart, the same AppUserModelID — the rule the buttons group by
 /// (`grouping::same_app`). Read fresh rather than from the button's cached list, which is what can lag.
+/// A desktop window (Progman/WorkerW, e.g. rust-explorer's `rs-desktop`) is never the app in front: it
+/// becomes the foreground on a click on the wallpaper and shares rust-explorer.exe with the file manager,
+/// so the exe check alone minimized the desktop instead of restoring the file manager.
 unsafe fn same_app_window(fg: HWND, w: HWND) -> bool {
-    grouping::same_app(&exe_of(fg), &win_meta(fg).0, &exe_of(w), &win_meta(w).0)
+    !is_desktop_window(fg) && grouping::same_app(&exe_of(fg), &win_meta(fg).0, &exe_of(w), &win_meta(w).0)
+}
+
+/// Whether `h` is a shell desktop window (Explorer's Progman, the rs-desktop of `rust-explorer --desktop`, or a WorkerW).
+unsafe fn is_desktop_window(h: HWND) -> bool {
+    let mut buf = [0u16; 32];
+    let n = windows_sys::Win32::UI::WindowsAndMessaging::GetClassNameW(h, buf.as_mut_ptr(), buf.len() as i32).max(0) as usize;
+    let cls = String::from_utf16_lossy(&buf[..n.min(buf.len())]).to_owned();
+    cls == "Progman" || cls == "WorkerW"
 }
 
 /// Which flyout a click on a system-tray icon opens.
