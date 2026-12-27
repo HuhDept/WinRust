@@ -34,8 +34,19 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
             0
         }
         WM_ERASEBKGND => 1,
+        WM_CTLCOLOREDIT if lp as HWND == text_tool::window() => text_tool::colors(wp as HDC),
+        text_tool::DONE_EDITING => {
+            if wp as HWND == text_tool::window() {
+                text_tool::finish(hw, lp != 0);
+            }
+            0
+        }
         WM_SETCURSOR => {
-            let cur = ST.with_borrow(|slot| slot.as_ref().map_or(IDC_CROSS, |s| s.cursor));
+            let cur = if wp as HWND == text_tool::window() {
+                IDC_IBEAM
+            } else {
+                ST.with_borrow(|slot| slot.as_ref().map_or(IDC_CROSS, |s| s.cursor))
+            };
             set_pointer(cur);
             1
         }
@@ -130,16 +141,12 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
         WM_RBUTTONUP => {
             if RBTN_CANCEL.replace(false) {
                 if GetCapture() == hw { ReleaseCapture(); }
-                DestroyWindow(hw);
+                if !text_tool::finish(hw, false) { DestroyWindow(hw); }
             }
             0
         }
         WM_CAPTURECHANGED => {
             if lp as HWND != hw { RBTN_CANCEL.set(false); }
-            0
-        }
-        WM_CHAR => {
-            text_tool::on_char(hw, wp);
             0
         }
         WM_KEYDOWN => {
@@ -150,12 +157,8 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
                 slot.as_ref().map_or((false, false, false), |s| (s.video, s.sel.is_some(), text_tool::active(s)))
             });
             if editing_text {
-                if wp == VK_ESCAPE as usize {
-                    ST.with_borrow_mut(|slot| if let Some(s) = slot.as_mut() { text_tool::cancel(s); });
-                    InvalidateRect(hw, null(), 0);
-                } else if wp == VK_RETURN as usize {
-                    ST.with_borrow_mut(|slot| if let Some(s) = slot.as_mut() { text_tool::commit(s); });
-                    InvalidateRect(hw, null(), 0);
+                if matches!(wp as u16, VK_ESCAPE | VK_RETURN) {
+                    text_tool::finish(hw, wp as u16 == VK_RETURN);
                 }
                 return 0;
             }
@@ -195,6 +198,7 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
         }
         WM_DESTROY => {
             RBTN_CANCEL.set(false);
+            text_tool::close();
             modes::listen(null_mut(), 0);
             scroll::clear();
             KillTimer(hw, ANIM_TIMER);

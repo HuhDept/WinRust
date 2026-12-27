@@ -215,7 +215,7 @@ pub(super) unsafe fn draw_stroke(dc: HDC, src: HDC, stroke: &Stroke, ox: i32, oy
     // Redactions are composited last, after any source-sampling blur.
     if matches!(stroke, Stroke::Redact(..)) { return; }
     if let Stroke::Text(pos, text) = stroke {
-        text_tool::draw(dc, *pos, text, ox, oy, scale, ink, false);
+        text_tool::draw(dc, *pos, text, ox, oy, scale, ink);
         return;
     }
     let mut g: *mut GpGraphics = null_mut();

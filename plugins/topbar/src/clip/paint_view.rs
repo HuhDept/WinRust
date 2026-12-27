@@ -38,11 +38,9 @@ pub(super) unsafe fn paint(hw: HWND) {
                 }
                 if !s.video
                     && let Some(st) = &s.active_stroke
+                    && !matches!(st.stroke, Stroke::Text(..))
                 {
-                    match &st.stroke {
-                        Stroke::Text(pos, text) => text_tool::draw(hdc, *pos, text, 0, 0, s.scale, st.ink, true),
-                        _ => draw_stroke(hdc, mem, st, 0, 0, s.scale, st.ink),
-                    }
+                    draw_stroke(hdc, mem, st, 0, 0, s.scale, st.ink);
                 }
                 if !s.video {
                     redact::masks(hdc, s, 0, 0);

@@ -160,7 +160,7 @@ pub(super) unsafe fn run_with_key(video: bool, key: u32) {
     wc.hCursor = LoadCursorW(null_mut(), IDC_CROSS);
     wc.lpszClassName = cls.as_ptr();
     RegisterClassW(&wc); // 0 when it exists already (a second clip): fine
-    let hw = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, cls.as_ptr(), null(), WS_POPUP | WS_VISIBLE, vx, vy, w, h, null_mut(), null_mut(), hi, null());
+    let hw = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, cls.as_ptr(), null(), WS_POPUP | WS_VISIBLE | WS_CLIPCHILDREN, vx, vy, w, h, null_mut(), null_mut(), hi, null());
     if !hw.is_null() {
         OVERLAY.store(hw as usize, Relaxed);
         crate::force_fg(hw);

@@ -73,17 +73,14 @@ pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
         let index = palette.hit(pt)?;
         s.ink.choose(index);
         s.ink.save();
-        if let Some(st) = s.active_stroke.as_mut()
-            && matches!(st.stroke, Stroke::Text(..))
-        {
-            st.ink = s.ink;
-        }
         Some(())
     });
     if ink_hit.is_some() {
+        text_tool::update_ink();
         InvalidateRect(hw, null(), 0);
         return 0;
     }
+    if text_tool::click(hw, pt) { return 0; }
     let mut need_capture = false;
     let mut start_anim = false;
     let mut auto_complete = false;
@@ -92,16 +89,9 @@ pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
         if let (Some(tool), Some(sel)) = (s.tool, s.sel)
             && sel.contains(pt)
         {
-            if tool == Tool::Text {
-                text_tool::commit(s);
-                s.active_stroke = Some(ink::Mark { stroke: Stroke::begin(tool, pt), ink: s.ink });
-                return;
-            }
+            if tool == Tool::Text { return; }
             s.active_stroke = Some(ink::Mark { stroke: Stroke::begin(tool, pt), ink: s.ink });
             need_capture = true;
-            return;
-        }
-        if text_tool::commit(s) {
             return;
         }
         if s.mode == Mode::Full && s.tool.is_none() && s.sel.is_some() && auto_copy_on(s.video) {

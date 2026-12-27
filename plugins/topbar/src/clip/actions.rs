@@ -72,7 +72,7 @@ pub(super) fn auto_copy_on(video: bool) -> bool {
 }
 
 pub(super) unsafe fn complete(hw: HWND, kind: CompleteKind) {
-    ST.with_borrow_mut(|slot| if let Some(s) = slot.as_mut() { text_tool::commit(s); });
+    text_tool::finish(hw, true);
     let Some((piece, app, r, vx, vy)) = render_selection_bitmap() else {
         DestroyWindow(hw);
         return;
@@ -110,12 +110,14 @@ fn full_rect(s: &St) -> Rect {
 
 /// Photo or Video. The selection stays, so a picture can become a recording after all.
 pub(super) unsafe fn set_video(hw: HWND, video: bool) {
+    if ST.with_borrow(|slot| slot.as_ref().is_some_and(|s| s.video != video)) {
+        text_tool::finish(hw, true);
+    }
     ST.with_borrow_mut(|slot| {
         let Some(s) = slot.as_mut() else { return };
         if s.video == video { return; }
         s.video = video;
         s.video_anim = Some(Instant::now());
-        text_tool::commit(s);
         s.tool = None;
         s.tool_anim = None;
         menu::dismiss(s);
@@ -142,6 +144,7 @@ pub(super) unsafe fn record(hw: HWND) {
 }
 
 pub(super) unsafe fn set_mode(hw: HWND, mode: Mode) {
+    text_tool::finish(hw, false);
     let mut start_anim = false;
     ST.with_borrow_mut(|slot| {
         let Some(s) = slot.as_mut() else { return };
@@ -182,9 +185,9 @@ pub(super) unsafe fn handle_sel_action(hw: HWND, act: SelAction) {
             InvalidateRect(hw, null(), 0);
         }
         SelAction::Tool(t) => {
+            text_tool::finish(hw, true);
             ST.with_borrow_mut(|slot| {
                 if let Some(s) = slot.as_mut() {
-                    text_tool::commit(s);
                     let prev = s.tool;
                     s.tool = if prev == Some(t) { None } else { Some(t) };
                     s.tool_anim = Some((prev, Instant::now()));
@@ -197,8 +200,9 @@ pub(super) unsafe fn handle_sel_action(hw: HWND, act: SelAction) {
             SetTimer(hw, ANIM_TIMER, ANIM_TICK_MS, None);
             InvalidateRect(hw, null(), 0);
         }
-        SelAction::Undo => history_step(hw, false),
+        SelAction::Undo => { if !text_tool::undo() { history_step(hw, false); } }
         SelAction::Clear => {
+            text_tool::finish(hw, false);
             ST.with_borrow_mut(|slot| {
                 if let Some(s) = slot.as_mut() {
                     s.sel = None;
@@ -234,7 +238,10 @@ pub(super) unsafe fn handle_sel_action(hw: HWND, act: SelAction) {
         SelAction::Copy => complete(hw, CompleteKind::Copy),
         SelAction::Save => complete(hw, CompleteKind::Save),
         SelAction::Edit => complete(hw, CompleteKind::Edit),
-        SelAction::Scroll => scroll::start(hw),
+        SelAction::Scroll => {
+            text_tool::finish(hw, true);
+            scroll::start(hw);
+        }
         SelAction::Pin => complete(hw, CompleteKind::Pin),
         SelAction::Ocr => {
             let pixels = ST.with_borrow(|slot| slot.as_ref().and_then(|s| unsafe { selection_pixels(s) }));
