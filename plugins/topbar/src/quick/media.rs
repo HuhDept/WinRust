@@ -93,13 +93,9 @@ fn session() -> Option<Session> {
     preferred_session(&manager()?)
 }
 
-/// Keep the previous track label only when a metadata read fails on the same live session.
-pub(super) fn props_or_keep(props: Option<(String, String)>, prev: Option<&Media>, same_session: bool) -> (String, String) {
-    match props {
-        Some(p) => p,
-        None if same_session => prev.map(|m| (m.title.clone(), m.artist.clone())).unwrap_or_default(),
-        None => (String::new(), String::new()),
-    }
+/// Keep the previous title and artist when a metadata read fails on the same live session.
+pub(super) fn props_or_keep(props: Option<(String, String)>, prev: Option<&Media>) -> (String, String) {
+    props.or_else(|| prev.map(|m| (m.title.clone(), m.artist.clone()))).unwrap_or_default()
 }
 
 pub(crate) fn read_media() {
@@ -135,22 +131,26 @@ pub(crate) fn read_media() {
             return None;
         }
         let app_id = s.SourceAppUserModelId().map(|a| a.to_string()).unwrap_or_default();
-        Some((props, playing, app_id, pos, len, at, s))
+        Some((props, Media { playing, app_id, pos, len, at, ..Default::default() }, s))
     });
-    let mut media_guard = MEDIA.lock().unwrap();
-    let mut session_guard = SESSION.lock().unwrap();
-    match m {
-        Some((props, playing, app_id, pos, len, at, s)) => {
-            let same_session = session_guard.as_ref() == Some(&s);
-            let (title, artist) = props_or_keep(props, media_guard.as_ref(), same_session);
-            *media_guard = Some(Media { title, artist, playing, app_id, pos, len, at });
-            *session_guard = Some(s);
+    let old_session = {
+        let mut media_guard = MEDIA.lock().unwrap();
+        let mut session_guard = SESSION.lock().unwrap();
+        match m {
+            Some((props, mut media, s)) => {
+                let same_session = session_guard.as_ref() == Some(&s);
+                let prev = media_guard.as_ref().filter(|_| same_session);
+                (media.title, media.artist) = props_or_keep(props, prev);
+                *media_guard = Some(media);
+                session_guard.replace(s)
+            }
+            None => {
+                *media_guard = None;
+                session_guard.take()
+            }
         }
-        None => {
-            *media_guard = None;
-            *session_guard = None;
-        }
-    }
+    };
+    drop(old_session);
 }
 
 /// True when an SMTC `SourceAppUserModelId` belongs to the window's executable or AppUserModelID.

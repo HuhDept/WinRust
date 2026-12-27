@@ -99,9 +99,10 @@ mod tests {
     fn metadata_read_failure_keeps_live_session_labels_only_for_same_session() {
         use super::media::{props_or_keep, Media};
         let prev = Media { title: "Track".into(), artist: "Artist".into(), playing: true, ..Default::default() };
-        assert_eq!(props_or_keep(None, Some(&prev), true), ("Track".into(), "Artist".into()));
-        assert_eq!(props_or_keep(None, Some(&prev), false), (String::new(), String::new()));
-        assert_eq!(props_or_keep(Some(("New".into(), "Band".into())), Some(&prev), true), ("New".into(), "Band".into()));
+        assert_eq!(props_or_keep(None, Some(&prev)), ("Track".into(), "Artist".into()));
+        assert_eq!(props_or_keep(None, None), (String::new(), String::new()));
+        assert_eq!(props_or_keep(Some(("New".into(), "Band".into())), Some(&prev)), ("New".into(), "Band".into()));
+        assert_eq!(props_or_keep(Some(("New".into(), "Band".into())), None), ("New".into(), "Band".into()));
     }
 
     #[test]
