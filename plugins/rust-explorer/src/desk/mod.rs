@@ -150,7 +150,9 @@ pub fn snapshot(list: HWND) -> (String, Vec<String>) {
     let names = names();
     if names.is_empty() || put(list, LVM_GETITEMCOUNT, 0, 0) as usize != names.len() { return (String::new(), Vec::new()); }
     let g = Grid::of(list);
-    let lines: String = names.iter().enumerate().map(|(i, n)| { let (x, y) = pos(list, &g, i); format!("{x}\t{y}\t{n}\n") }).collect();
+    let icons: Vec<_> = names.iter().enumerate().map(|(i, n)| (pos(list, &g, i), n.as_str())).collect();
+    let old = saved();
+    let lines = place::layout_text(&icons, |p, n| old.get(n).and_then(|&s| g.loose_cell(s)) == Some(p));
     (lines, names)
 }
 
