@@ -142,6 +142,16 @@ pub(crate) fn ask(q: &str) -> Vec<String> {
     winrust_common::search::ask_all(q)
 }
 
+/// Asks every drive's service; if nothing matched, retries with the query flipped to the opposite keyboard layout.
+pub(crate) fn ask_with_layout(q: &str) -> Vec<String> {
+    let found = ask(q);
+    if !found.is_empty() {
+        return found;
+    }
+    let flipped = winrust_common::search::flip_layout(q);
+    if flipped == q { found } else { ask(&flipped) }
+}
+
 pub(crate) fn is_app(path: &str) -> bool {
     let l = path.to_lowercase();
     l.ends_with(".lnk") && l.contains("\\start menu\\programs\\")
