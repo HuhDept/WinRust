@@ -193,6 +193,16 @@ pub(super) unsafe fn slots(width: i32, list: &[usize], side: i32) -> Vec<(i32, i
     if list.is_empty() {
         return Vec::new();
     }
+    if side_titles() {
+        let gap = bar_gap();
+        let inset = sc(GEAR_X.0);
+        let room = (width - side - sc(8) - inset).max(1);
+        let n = list.len() as i32;
+        let bh = fit::compact_slot(n, room, gap, fit::compact_width(icon_px(), icon_air()), sc(16));
+        let used = n * (bh + gap) - gap;
+        let top = if i18n::style::align_left() { inset } else { ((width - used) / 2).min(inset + room - used).max(inset) };
+        return (0..n).map(|i| (top + i * (bh + gap), bh)).collect();
+    }
     let gap = sc(BTN_GAP);
     if vert() || (!crate::uncombine() && !crate::win7()) {
         return row_slots(width, list.len(), gap, sc(16), sc(BTN_W + crate::spacing_delta()), side, i18n::style::align_left());

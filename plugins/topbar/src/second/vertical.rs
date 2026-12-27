@@ -194,7 +194,7 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
             } else if act {
                 fill(dc, r, mix(pal().active, pal().accent, 0.12), rad);
             } else {
-                let rest = if titles && !away && !b.wins.is_empty() { mix(pal().bg, pal().text, 0.05) } else { pal().bg };
+                let rest = crate::paint::side_button_bg(titles && i != 0 && !away && !b.wins.is_empty());
                 if rest != pal().bg {
                     fill(dc, r, rest, rad);
                 }
