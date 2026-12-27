@@ -136,9 +136,7 @@ pub(super) unsafe fn fg_covers(bar: HWND) -> Option<RECT> {
     if IsIconic(fg) != 0 {
         return (fg as isize == FS_WND.get()).then_some(m);
     }
-    let mut cls = [0u16; 64];
-    let n = GetClassNameW(fg, cls.as_mut_ptr(), 64).max(0) as usize;
-    if matches!(String::from_utf16_lossy(&cls[..n]).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "RustExplorer" | "WinRustClip" | "WinRustBarSettings") {
+    if capture::shell_foreground(fg) {
         return None; // the desktop itself is full size (rs-shell's desktop is a rust-explorer window; a file manager is never "fullscreen")
     }
     // a maximized window that fills the screen under the macOS dock is an app, not a game: the dock decides for itself.
@@ -150,15 +148,10 @@ pub(super) unsafe fn fg_covers(bar: HWND) -> Option<RECT> {
     // the selection is made: the bar sliding away under it flickered (#224) and, for overlays held for the whole
     // capture, the bar sat the capture out and only came back ~1.5 s after it. Keep the bar in place for them.
     // Known exes first (portable builds rename the exe, so Sniplite is matched by its file-name prefix), then any
-    let file = if fs { capture::exe_file(fg) } else { String::new() };
-    let capture = fs && capture::is_capture_exe(&file);
+    let exe = if fs { exe_of(fg).to_lowercase() } else { String::new() };
+    let file = exe.rsplit('\\').next().unwrap_or("");
     let exs = GetWindowLongW(fg, GWL_EXSTYLE) as u32;
-    // QQ's screenshot overlay and its layers: topmost, no taskbar button, styles change while selecting (#2566)
-    let qq_shot = file == "qq.exe"
-        && exs & WS_EX_TOPMOST != 0 && exs & WS_EX_APPWINDOW == 0
-        && (exs & (WS_EX_TOOLWINDOW | WS_EX_LAYERED) != 0
-            || !GetWindow(fg, GW_OWNER).is_null() || exs & 0x0020_0000 != 0 || style & WS_CAPTION != WS_CAPTION);
-    if capture || capture::is_capture_overlay(exs) || qq_shot {
+    if capture::is_capture_foreground(fg, file, style, exs) {
         return None;
     }
     if fs {

@@ -14,20 +14,6 @@ pub(super) fn is_capture_exe(file: &str) -> bool {
     file.starts_with("sniplite") || CAPTURE_EXES.contains(&file)
 }
 
-/// The lower-case file name of the executable that owns `w`, cached per window: this runs on the UI thread's timer,
-/// and resolving the process path every tick is wasteful when the foreground window has not changed.
-pub(super) unsafe fn exe_file(w: HWND) -> String {
-    thread_local!(static LAST: RefCell<(isize, String)> = const { RefCell::new((0, String::new())) });
-    LAST.with(|last| {
-        let mut last = last.borrow_mut();
-        if last.0 != w as isize || last.0 == 0 {
-            let exe = exe_of(w).to_lowercase();
-            *last = (w as isize, exe.rsplit('\\').next().unwrap_or("").to_string());
-        }
-        last.1.clone()
-    })
-}
-
 /// A borderless overlay without `WS_EX_APPWINDOW` is a screen-capture overlay rather than a fullscreen
 /// game or video: either a topmost tool/layered/DirectComposition (`WS_EX_NOREDIRECTIONBITMAP`) window
 /// (including Chromium/Electron overlays like QQ's), or a non-activatable tool backdrop (`WS_EX_TOOLWINDOW
@@ -40,13 +26,40 @@ pub(super) fn is_capture_overlay(ex: u32) -> bool {
         || (ex & WS_EX_TOOLWINDOW != 0 && ex & WS_EX_NOACTIVATE != 0)
 }
 
+/// Windows that are the desktop, a bar or another shell surface, never a fullscreen capture overlay even when
+/// they cover the monitor. Shared by `fg_covers` and `capture_overlay_fullscreen`.
+pub(super) unsafe fn shell_foreground(fg: HWND) -> bool {
+    let mut cls = [0u16; 64];
+    let n = GetClassNameW(fg, cls.as_mut_ptr(), 64).max(0) as usize;
+    matches!(String::from_utf16_lossy(&cls[..n]).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "RustExplorer" | "WinRustClip" | "WinRustBarSettings")
+}
+
+/// Whether the foreground window is a screen-capture overlay rather than a fullscreen game or video: a known
+/// capture-tool exe (portable builds rename it, so Sniplite matches by its file-name prefix), a borderless topmost
+/// tool/layered/DirectComposition overlay, or QQ's screenshot overlay and its layers. `file` is the lower-case
+/// executable file name. Shared by `fg_covers` and `capture_overlay_fullscreen` so both classify it the same way.
+pub(super) unsafe fn is_capture_foreground(fg: HWND, file: &str, style: u32, exs: u32) -> bool {
+    let capture = is_capture_exe(file);
+    // QQ's screenshot overlay and its layers: topmost, no taskbar button, styles change while selecting (#2566)
+    let qq_shot = file == "qq.exe"
+        && exs & WS_EX_TOPMOST != 0 && exs & WS_EX_APPWINDOW == 0
+        && (exs & (WS_EX_TOOLWINDOW | WS_EX_LAYERED) != 0
+            || !GetWindow(fg, GW_OWNER).is_null() || exs & 0x0020_0000 != 0 || style & WS_CAPTION != WS_CAPTION);
+    capture || is_capture_overlay(exs) || qq_shot
+}
+
 /// True while a full-screen capture overlay owns the foreground (Windows Snipping Tool / ScreenClippingHost, Snipaste,
 /// PixPin, QQ's screenshot overlay and the other tools listed in `CAPTURE_EXES`). `fg_covers` lets the bar stay
 /// visible under them; the work area they reset in the meantime is not drift to fight, or the correction budget would
-/// be spent before they close.
+/// be spent before they close. Uses the same foreground predicate as `fg_covers`; a framed, maximized capture-tool
+/// window is an ordinary app window, not an overlay.
 pub(crate) unsafe fn capture_overlay_fullscreen() -> bool {
     let fg = GetForegroundWindow();
-    if fg.is_null() || IsWindowVisible(fg) == 0 {
+    if fg.is_null() || IsWindowVisible(fg) == 0 || shell_foreground(fg) {
+        return false;
+    }
+    let style = GetWindowLongW(fg, GWL_STYLE) as u32;
+    if IsZoomed(fg) != 0 && !bare(style) {
         return false;
     }
     let mut r: RECT = zeroed();
@@ -60,12 +73,26 @@ pub(crate) unsafe fn capture_overlay_fullscreen() -> bool {
         return false;
     }
     let exs = GetWindowLongW(fg, GWL_EXSTYLE) as u32;
-    is_capture_overlay(exs) || is_capture_exe(&exe_file(fg))
+    let exe = exe_of(fg).to_lowercase();
+    is_capture_foreground(fg, exe.rsplit('\\').next().unwrap_or(""), style, exs)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capture_exe_matches_known_tools_and_sniplite_prefix() {
+        assert!(CAPTURE_EXES.iter().all(|f| is_capture_exe(f)));
+        assert!(is_capture_exe("snippingtool.exe"));
+        assert!(is_capture_exe("snipaste.exe"));
+        assert!(is_capture_exe("sharex.exe"));
+        assert!(is_capture_exe("sniplite.exe"));
+        assert!(is_capture_exe("sniplite64.exe"));
+        assert!(!is_capture_exe("qq.exe"));
+        assert!(!is_capture_exe("notepad.exe"));
+        assert!(!is_capture_exe(""));
+    }
 
     #[test]
     fn capture_overlay_matches_tool_layered_and_directcomp_topmost_windows() {

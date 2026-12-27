@@ -4,7 +4,10 @@
 use super::*;
 
 unsafe fn init_dpi_awareness() {
-    let _ = winrust_common::dpi::per_monitor_aware_v2();
+    use windows_sys::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
+    if SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) == 0 {
+        SetProcessDPIAware();
+    }
 }
 
 pub(crate) unsafe fn main_bar_scale() -> f32 {
