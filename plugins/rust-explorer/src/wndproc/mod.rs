@@ -43,7 +43,8 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 }
                 InvalidateRect(h, ptr::null(), 1);
             } else {
-                rowicons::refresh_types(); thumbicons::clear_cache();
+                rowicons::refresh_types();
+                thumbicons::clear_cache(); listing::pictures::clear_caches();
                 ui::restyle(h);
                 winrust_common::icons::apply_explorer(h);
             }
@@ -238,10 +239,10 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             WM_DIRSIZE => events::on_dirsize(h, wp),
             wm::WM_SIZE_OPTIONS if !desk() => { smart::changed(h, wp != 0); 0 }
             wm::WM_SIZE_RESULTS if !desk() => { smart::deliver(h, wp as u32); 0 }
-            WM_ICON => { on_found(wp); 0 }
+            WM_ICON => { rowicons::drain(h); 0 }
             WM_SEARCH => { on_search_step(h, wm::SEARCH.take(wp)); 0 }
             wm::WM_GONE => { drop_hits(h, wm::GONE.take(wp)); 0 }
-            WM_LOOK => { look(); 0 }
+            WM_LOOK => { look(h); 0 }
             WM_PICTURE => { listing::pictures::made_later(wp, lp); 0 }
             WM_THUMB => { listing::pictures::drain(h); 0 }
             WM_THUMB_ICON => { thumbicons::drain(h); 0 }
@@ -283,7 +284,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             // offers to shut down; DefWindowProcW would destroy the desktop, wallpaper and icons included (#189)
             WM_CLOSE if desk() => { power::ask(); 0 }
             WM_CLOSE if defer_job_close(h) => 0,
-            WM_DESTROY => { fences::trace("chrome WM_DESTROY (main window destroyed -> quit)"); wm::NETWORK_NAV.bump(); wm::LISTING.bump(); cancel_dir_sizes(); listing::pictures::clear_inbox(); thumbicons::clear_cache(); if !desk() && GetWindowLongW(h, GWL_STYLE) as u32 & WS_OVERLAPPEDWINDOW != 0 { save_place(h); } clipcue::leave(h); shellwin::revoke(); PostQuitMessage(0); 0 }
+            WM_DESTROY => { fences::trace("chrome WM_DESTROY (main window destroyed -> quit)"); navigate::zoom::flush_zoom_save(h); ui::smooth_scroll::cancel_all(); wm::NETWORK_NAV.bump(); wm::LISTING.bump(); cancel_dir_sizes(); rowicons::clear_inbox(); listing::pictures::clear_inbox(); listing::pictures::clear_caches(); thumbicons::clear_cache(); if !desk() && GetWindowLongW(h, GWL_STYLE) as u32 & WS_OVERLAPPEDWINDOW != 0 { save_place(h); } clipcue::leave(h); shellwin::revoke(); PostQuitMessage(0); 0 }
             _ => DefWindowProcW(h, m, wp, lp),
         }
     }
