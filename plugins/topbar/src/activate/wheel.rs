@@ -76,7 +76,7 @@ fn decide(mode: WheelWindowMode, from: Shown, steps: i32, can_maximize: bool, is
         WheelWindowMode::MaxRestoreMin => {
             let to = after(from, steps, can_maximize);
             if to == from {
-                if from == Shown::Minimized && steps < 0 { Action::CancelRestore } else { Action::None }
+                Action::None
             } else if to == Shown::Minimized {
                 Action::Minimize
             } else if from == Shown::Minimized {
@@ -122,7 +122,7 @@ pub(crate) unsafe fn wheel_window(wins: &[HWND], steps: i32) {
     let is_fg = is_foreground(w, fg);
     match decide(mode, from, steps, can_maximize, is_fg) {
         Action::None => {}
-        Action::CancelRestore => super::focus::cancel_switch(),
+        Action::CancelRestore => { super::switch::cancel(w as usize); }
         Action::Minimize => minimize(w),
         Action::RestoreOrBring => bring(w), // like a click: a minimized one comes back as it was, one behind other windows comes to the front
         Action::Resize { maximize } => {
@@ -192,16 +192,8 @@ mod tests {
         assert_eq!(decide(m, Maximized, -1, true, true), Action::Resize { maximize: false });
         assert_eq!(decide(m, Maximized, -2, true, true), Action::Minimize);
         assert_eq!(decide(m, Normal, -1, true, true), Action::Minimize);
-        assert_eq!(decide(m, Minimized, -1, true, false), Action::CancelRestore);
+        assert_eq!(decide(m, Minimized, -1, true, false), Action::None);
         assert_eq!(decide(WheelWindowMode::Off, Normal, -1, true, true), Action::None);
-    }
-
-    #[test]
-    fn cancel_switch_invalidates_pending_restore_epoch() {
-        let epoch = super::super::focus::new_switch();
-        assert!(super::super::focus::is_newest(epoch));
-        super::super::focus::cancel_switch();
-        assert!(!super::super::focus::is_newest(epoch));
     }
 
     #[test]

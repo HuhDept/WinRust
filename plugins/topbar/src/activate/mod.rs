@@ -8,6 +8,7 @@ use super::*;
 mod focus;
 pub(crate) mod here;
 mod launch;
+mod switch;
 mod wheel;
 
 pub(crate) use focus::{force_fg, clear_toggle, toggle_window, minimize, note_minimize, bring, bring_fast, restore_card, bring_group, click_group, key_input, tap_e8, masked_release};

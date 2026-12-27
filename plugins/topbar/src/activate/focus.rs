@@ -1,9 +1,7 @@
 use super::*;
+use super::switch;
 
 static WAS_MAX: Mutex<Vec<usize>> = Mutex::new(Vec::new());
-// generation of the newest switch request: an older request that finishes late must not steal the foreground back;
-// every minimize bumps it too, so an in-flight restore cannot undo the minimize
-static SWITCH_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// SetForegroundWindow that also works when the request comes from a keyboard hook (we have not "received input" then).
 pub(crate) unsafe fn force_fg(hw: HWND) {
@@ -63,32 +61,36 @@ pub(crate) unsafe fn toggle_window(w: HWND, fg: HWND, active_now: bool) {
     }
 }
 
-/// A switch that has something to do first: its number, for `is_newest` when it is ready.
-pub(super) fn new_switch() -> u64 { SWITCH_GEN.fetch_add(1, Relaxed) + 1 }
-
-pub(super) fn cancel_switch() { SWITCH_GEN.fetch_add(1, Relaxed); }
-
-pub(super) fn is_newest(epoch: u64) -> bool { SWITCH_GEN.load(Relaxed) == epoch }
-
 pub(crate) fn clear_toggle() { LAST_TOGGLE.take(); }
 
-/// Records that `w` is being minimized from a maximized state, so `bring` returns it maximized.
-pub(crate) unsafe fn note_minimize(w: HWND) {
+/// Records whether `w` was maximized when minimized, so `bring` returns it maximized.
+unsafe fn set_maximized(w: HWND, maximized: bool) {
     let mut v = WAS_MAX.lock().unwrap_or_else(|e| e.into_inner());
     v.retain(|&x| x != w as usize && IsWindow(x as HWND) != 0);
-    if IsZoomed(w) != 0 {
-        v.push(w as usize);
+    if maximized { v.push(w as usize); }
+}
+
+/// Records that `w` is being minimized from a maximized state, so `bring` returns it maximized.
+pub(crate) unsafe fn note_minimize(w: HWND) { set_maximized(w, IsZoomed(w) != 0); }
+
+unsafe fn send_minimize(w: HWND) {
+    if PostMessageW(w, WM_SYSCOMMAND, SC_MINIMIZE as usize, 0) == 0 {
+        ShowWindowAsync(w, SW_MINIMIZE);
     }
+}
+
+unsafe fn undo_cancelled_restore(w: HWND, was_max: bool) {
+    if IsWindow(w) == 0 { return; }
+    if was_max { set_maximized(w, true); }
+    send_minimize(w);
 }
 
 /// Minimizes a window as the Windows taskbar does: the app gets the command and can act on it, for example go to the tray
 /// (#2319). A window that may not be sent it (an administrator's program) is minimized directly.
 pub(crate) unsafe fn minimize(w: HWND) {
-    SWITCH_GEN.fetch_add(1, Relaxed);
+    switch::on_minimize();
     note_minimize(w);
-    if PostMessageW(w, WM_SYSCOMMAND, SC_MINIMIZE as usize, 0) == 0 {
-        ShowWindowAsync(w, SW_MINIMIZE);
-    }
+    send_minimize(w);
 }
 
 /// Switches to a window (Alt+Tab, its button, a preview, a menu). A maximized one comes back maximized in a single step; any
@@ -119,9 +121,12 @@ unsafe fn switch_to(w: HWND, fast: bool) {
     // One worker thread per click instead of one shared serial queue: previously a single slow window
     // (IsHungAppWindow taking seconds, or a synchronous ShowWindow waiting on D3D restore) blocked every
     // click behind it, so clicking Helium after another busy window appeared to ignore the click.
-    let req_gen = SWITCH_GEN.fetch_add(1, Relaxed) + 1;
+    let guard = switch::begin(w as usize);
     let raw = w as usize;
-    if std::thread::Builder::new().name("switch".into()).spawn(move || unsafe { bring_ex(raw as HWND, fast, req_gen) }).is_err() {
+    if std::thread::Builder::new().name("switch".into()).spawn(move || unsafe {
+        let _guard = guard;
+        bring_ex(raw as HWND, fast, _guard.epoch());
+    }).is_err() {
         bring_ex(w, fast, 0);
     }
 }
@@ -138,17 +143,16 @@ pub(crate) unsafe fn restore_card(w: HWND) {
 }
 
 unsafe fn bring_ex(w: HWND, fast: bool, epoch: u64) {
-    let latest = || epoch == 0 || SWITCH_GEN.load(Relaxed) == epoch;
-    // queued on the switch thread, the window may have closed or been minimized again before its turn came
-    if IsWindow(w) == 0 || !latest() {
+    // queued on the switch thread, the window may have closed or been minimized/cancelled before its turn came
+    if IsWindow(w) == 0 || !switch::is_active(epoch) {
         return;
     }
     if IsHungAppWindow(w) != 0 {
-        let _no_transitions = (IsIconic(w) != 0).then(|| winrust_common::fg::NoTransitions::new(w));
-        if IsIconic(w) != 0 {
-            ShowWindowAsync(w, SW_RESTORE);
-        }
-        if latest() {
+        let was_iconic = IsIconic(w) != 0;
+        let _no_transitions = was_iconic.then(|| winrust_common::fg::NoTransitions::new(w));
+        if was_iconic {
+            switch::run_restore(epoch, || { ShowWindowAsync(w, SW_RESTORE); }, || undo_cancelled_restore(w, false), || {}, || { SetForegroundWindow(w); });
+        } else if switch::is_active(epoch) {
             SetForegroundWindow(w);
         }
         return;
@@ -159,37 +163,46 @@ unsafe fn bring_ex(w: HWND, fast: bool, epoch: u64) {
     wp.length = size_of::<WINDOWPLACEMENT>() as u32;
     let placed = GetWindowPlacement(w, &mut wp) != 0;
     let was_iconic = IsIconic(w) != 0;
-    let remembered = take_maximized(w);
-    let was_max = was_iconic && (remembered || (placed && wp.flags & RESTORE_TO_MAX != 0));
-    if !latest() {
+    if !switch::is_active(epoch) {
         return;
     }
+    let remembered = take_maximized(w);
+    let was_max = was_iconic && (remembered || (placed && wp.flags & RESTORE_TO_MAX != 0));
     if was_max && placed {
-        let _no_transitions = winrust_common::fg::NoTransitions::new(w);
-        if wp.rcNormalPosition.right > wp.rcNormalPosition.left && wp.rcNormalPosition.bottom > wp.rcNormalPosition.top {
-            let mut mi: MONITORINFO = zeroed();
-            mi.cbSize = size_of::<MONITORINFO>() as u32;
-            if GetMonitorInfoW(MonitorFromRect(&wp.rcNormalPosition, MONITOR_DEFAULTTONEAREST), &mut mi) != 0 {
-                clamp_rect(&mut wp.rcNormalPosition, workspace(mi.rcWork, mi.rcMonitor));
-            }
-        }
-        wp.showCmd = 3; // SW_SHOWMAXIMIZED
-        if SetWindowPlacement(w, &wp) == 0 {
-            SwitchToThisWindow(w, 1);
-        }
-        nudge_repaint(w);
-        if GetForegroundWindow() != w && latest() {
-            force_fg(w);
-        }
+        let ran = switch::run_restore(
+            epoch,
+            || restore_maximized(w, &mut wp),
+            || undo_cancelled_restore(w, true),
+            || nudge_repaint(w),
+            || if GetForegroundWindow() != w { force_fg(w); },
+        );
+        if !ran && remembered { set_maximized(w, true); }
     } else if was_iconic {
-        if fast {
-            force_fg_restore_async(w);
-        } else {
-            force_fg_restore(w);
-        }
-        nudge_repaint(w);
-    } else if GetForegroundWindow() != w && latest() {
+        let ran = switch::run_restore(
+            epoch,
+            || if fast { force_fg_restore_async(w); } else { force_fg_restore(w); },
+            || undo_cancelled_restore(w, was_max),
+            || nudge_repaint(w),
+            || {},
+        );
+        if !ran && remembered { set_maximized(w, true); }
+    } else if GetForegroundWindow() != w && switch::is_active(epoch) {
         force_fg(w);
+    }
+}
+
+unsafe fn restore_maximized(w: HWND, wp: &mut WINDOWPLACEMENT) {
+    let _no_transitions = winrust_common::fg::NoTransitions::new(w);
+    if wp.rcNormalPosition.right > wp.rcNormalPosition.left && wp.rcNormalPosition.bottom > wp.rcNormalPosition.top {
+        let mut mi: MONITORINFO = zeroed();
+        mi.cbSize = size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(MonitorFromRect(&wp.rcNormalPosition, MONITOR_DEFAULTTONEAREST), &mut mi) != 0 {
+            clamp_rect(&mut wp.rcNormalPosition, workspace(mi.rcWork, mi.rcMonitor));
+        }
+    }
+    wp.showCmd = 3; // SW_SHOWMAXIMIZED
+    if SetWindowPlacement(w, wp) == 0 {
+        SwitchToThisWindow(w, 1);
     }
 }
 
