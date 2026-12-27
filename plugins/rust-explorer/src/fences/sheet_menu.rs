@@ -47,6 +47,9 @@ pub(crate) unsafe fn item_menu(h: HWND, i: usize, k: usize, at: POINT) {
     let owner = GetWindow(h, GW_OWNER);
     let shell_host = if owner.is_null() { h } else { owner };
     let mut extra: Vec<(u32, &str)> = vec![];
+    if paths.iter().all(|p| p.is_absolute() && p.file_name().is_some() && !crate::is_bin(p)) {
+        extra.push((crate::MENU_SHORTCUT_DESKTOP, crate::send_to_desktop_label()));
+    }
     if items_sheet {
         extra.push((SHELL_RELEASE_ID, t!("移出到桌面", "Move back to the desktop", ja: "デスクトップへ戻す", pt: "Devolver à área de trabalho", zh: "移出到桌面", es: "Devolver al escritorio", de: "Zurück auf den Desktop", fr: "Renvoyer au bureau", tr: "Masaüstüne geri koy", tw: "移出到桌面", ko: "바탕 화면으로 꺼내기", pl: "Przenieś z powrotem na pulpit")));
     }
@@ -55,6 +58,7 @@ pub(crate) unsafe fn item_menu(h: HWND, i: usize, k: usize, at: POINT) {
     if let Ok(sh::MenuChoice::Custom(id)) = sh::show(shell_host, &paths, &extra, Some(at), false) {
         if id == SHELL_RELEASE_ID { release_items(h, i, &selected); }
         else if id == crate::MENU_OPEN_WITH && paths.len() == 1 { crate::openwith::open_with(shell_host, &paths[0]); }
+        else if id == crate::MENU_SHORTCUT_DESKTOP { crate::send_to_desktop(shell_host, &paths); }
     }
     }
 }

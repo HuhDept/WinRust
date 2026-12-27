@@ -45,28 +45,44 @@ pub fn menu_msg(m: u32, wp: usize, lp: isize) -> Option<isize> {
     }
 }
 
+fn sendto_file(dir: &Path, ext: &str) -> Option<PathBuf> {
+    std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path())
+        .find(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case(ext)))
+}
+
+fn sendto_display_name(ext: &str) -> Option<String> {
+    let dir = PathBuf::from(std::env::var_os("APPDATA")?).join(r"Microsoft\Windows\SendTo");
+    let f = sendto_file(&dir, ext)?;
+    let mut fi: crate::SHFILEINFOW = unsafe { std::mem::zeroed() };
+    let ok = unsafe { crate::SHGetFileInfoW(wide(&f).as_ptr(), 0, &mut fi, size_of::<crate::SHFILEINFOW>() as u32, crate::SHGFI_DISPLAYNAME) };
+    if ok != 0 {
+        let end = fi.szDisplayName.iter().position(|&c| c == 0).unwrap_or(fi.szDisplayName.len());
+        let s = String::from_utf16_lossy(&fi.szDisplayName[..end]);
+        if !s.is_empty() { return Some(s); }
+    }
+    f.file_stem().map(|s| s.to_string_lossy().into_owned())
+}
+
 /// Localized display name of Windows' "Send to > Compressed (zipped) folder", cached once to avoid per-click disk I/O.
 pub(crate) fn system_zip_name() -> Option<String> {
     static NAME: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-    NAME.get_or_init(|| {
-        let dir = PathBuf::from(std::env::var_os("APPDATA")?).join(r"Microsoft\Windows\SendTo");
-        let f = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path())
-            .find(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("ZFSendToTarget")))?;
-        let mut fi: crate::SHFILEINFOW = unsafe { std::mem::zeroed() };
-        let ok = unsafe { crate::SHGetFileInfoW(wide(&f).as_ptr(), 0, &mut fi, size_of::<crate::SHFILEINFOW>() as u32, crate::SHGFI_DISPLAYNAME) };
-        if ok != 0 {
-            let end = fi.szDisplayName.iter().position(|&c| c == 0).unwrap_or(fi.szDisplayName.len());
-            let s = String::from_utf16_lossy(&fi.szDisplayName[..end]);
-            if !s.is_empty() { return Some(s); }
-        }
-        f.file_stem().map(|s| s.to_string_lossy().into_owned())
-    }).clone()
+    NAME.get_or_init(|| sendto_display_name("ZFSendToTarget")).clone()
 }
 
-/// Strips matching Windows "Compressed (zipped) folder" rows from a single populated menu level without expanding submenus.
+/// Localized display name of Windows' "Send to > Desktop (create shortcut)", cached once: from this host (no Explorer
+/// shell) the Shell's own command copies the folder to the Desktop instead of making a `.lnk`, so it is stripped and
+/// WinRust's own action takes its place.
+pub(crate) fn system_desktop_link_name() -> Option<String> {
+    static NAME: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| sendto_display_name("DeskLink")).clone()
+}
+
+/// Strips matching Windows "Compressed (zipped) folder" and "Desktop (create shortcut)" rows from a single populated
+/// menu level without expanding submenus.
 pub(crate) unsafe fn strip_system_zip(menu: HMENU) {
-    let Some(name) = system_zip_name() else { return };
-    unsafe { strip_menu_name(menu, &name); }
+    for name in [system_zip_name(), system_desktop_link_name()].into_iter().flatten() {
+        unsafe { strip_menu_name(menu, &name); }
+    }
 }
 
 pub(super) unsafe fn strip_menu_name(menu: HMENU, name: &str) {
@@ -248,4 +264,22 @@ pub(super) unsafe fn invoke_shell_verb(cm: &IContextMenu, hwnd: HWND, id: i32, p
     let res = unsafe { cm.InvokeCommand(&ci as *const _ as *const CMINVOKECOMMANDINFO) };
     if res.is_ok() { keep_on_screen(before); }
     res
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sendto_file_finds_the_desk_link_entry_ignoring_case() {
+        let dir = std::env::temp_dir().join(format!("rx-sendto-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("Mail recipient.MAPIMail"), b"").unwrap();
+        let desk = dir.join("Desktop (create shortcut).desklink");
+        std::fs::write(&desk, b"Desktop").unwrap();
+        assert_eq!(sendto_file(&dir, "DeskLink"), Some(desk));
+        assert_eq!(sendto_file(&dir, "ZFSendToTarget"), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -189,7 +189,8 @@ pub unsafe fn context_menu(h: HWND, list: HWND, lp: LPARAM) {
         bg_menu(h, Some(at));
     } else if let Some(name) = ST.with_borrow(|st| st.rows.get(row as usize).map(|r| r.name.clone())).filter(|n| is_special_row(n)) {
         // the namespace rows and the home folder: the Shell's own menu on the address; the bin's "properties" answers from ShellExecuteEx (#1106)
-        if let Ok(sh::MenuChoice::Custom(MENU_PROPERTIES)) = sh::show(h, &[PathBuf::from(&name)], &[], Some(at), false) { properties(&PathBuf::from(&name)); }
+        let path = PathBuf::from(&name); let extra: Vec<(u32, &str)> = (path.is_absolute() && path.file_name().is_some()).then_some((MENU_SHORTCUT_DESKTOP, send_to_desktop_label())).into_iter().collect();
+        match sh::show(h, std::slice::from_ref(&path), &extra, Some(at), false) { Ok(sh::MenuChoice::Custom(MENU_PROPERTIES)) => properties(&path), Ok(sh::MenuChoice::Custom(MENU_SHORTCUT_DESKTOP)) => send_to_desktop(h, std::slice::from_ref(&path)), _ => {} }
     } else {
         if put(list, LVM_GETITEMSTATE, row as usize, LVIS_SELECTED as isize) == 0 {
             let mut item = LVITEMW { stateMask: LVIS_SELECTED | LVIS_FOCUSED, ..Default::default() };

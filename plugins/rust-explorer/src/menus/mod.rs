@@ -242,14 +242,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
             let made = make_shortcuts(h, paths, dir);
             reload_then(h, move || if !desk() && !made.is_empty() { unsafe { select_paths(&made) } });
         }
-        Ok(sh::MenuChoice::Custom(MENU_SHORTCUT_DESKTOP)) => {
-            // WinRust's own SendTo-desktop action: the Shell's SendTo Desktop item is missing from the menu built off the
-            // shell's folder view, so create the shortcut on the user's Desktop directly (the desktop watcher refreshes it).
-            if let Some(desktop_dir) = sh::desktop_dirs().into_iter().next() {
-                let made = make_shortcuts(h, paths, &desktop_dir);
-                if desk() && !made.is_empty() { reload(h); }
-            }
-        }
+        Ok(sh::MenuChoice::Custom(MENU_SHORTCUT_DESKTOP)) => send_to_desktop(h, paths),
         Ok(sh::MenuChoice::Custom(MENU_PROPERTIES)) => properties_many(h, paths),
         Ok(sh::MenuChoice::Custom(MENU_WALLPAPER)) => set_wallpaper(h, &paths[0]),
         Ok(sh::MenuChoice::Custom(id)) if screens.iter().any(|s| s.0 == id) => set_screen_wallpaper(h, (id - MENU_WALLPAPER_SCREEN) as usize, &paths[0]),
@@ -270,6 +263,16 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         Ok(sh::MenuChoice::Custom(MENU_EXTRACT)) => _ = jobs::extract(h as isize, paths.iter().map(|p| (p.clone(), item_folder(dir, p, searching).to_path_buf())).collect()),
         Ok(sh::MenuChoice::Dismissed) | Err(_) => {} // keep the selection when no command ran
         _ => after_job(h),
+    }
+}
+
+/// WinRust's own Send-to-desktop action: the Shell's SendTo Desktop item is missing from the menu built off the shell's
+/// folder view, and from this host (no Explorer shell) its command copies the folder instead of making a `.lnk`, so the
+/// shortcut is created on the user's Desktop directly (the desktop watcher refreshes it).
+pub(super) fn send_to_desktop(h: HWND, paths: &[PathBuf]) {
+    if let Some(desktop_dir) = sh::desktop_dirs().into_iter().next() {
+        let made = make_shortcuts(h, paths, &desktop_dir);
+        if desk() && !made.is_empty() { reload(h); }
     }
 }
 
