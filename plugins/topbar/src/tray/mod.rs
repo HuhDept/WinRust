@@ -2,10 +2,12 @@
 use super::*;
 
 pub(crate) mod appbar;
+mod delivery;
 pub(super) mod hover;
 mod msg;
 mod proc;
 mod order;
+mod reserve;
 #[cfg(test)]
 mod appbar_tests;
 #[cfg(test)]
@@ -52,6 +54,9 @@ pub(super) unsafe fn create_host() {
     HOST_RECT.set(None);
     NOTIFY_RECT.set(None);
     HOST_HWND.store(host as isize, Relaxed);
+    if !host.is_null() {
+        reserve::start_if_requested();
+    }
     // The bar may run elevated while apps and explorer do not; UIPI would drop their messages to us (icon data).
     for m in [WM_COPYDATA, SET_OVERLAY, progress::SET_VALUE, progress::SET_STATE, THUMBBAR_ADD, THUMBBAR_UPDATE, THUMBBAR_SET_IMAGELIST, DESKTOP_SWIPE, SH_MSG.get()] {
         ChangeWindowMessageFilterEx(host, m, MSGFLT_ALLOW, null_mut());
