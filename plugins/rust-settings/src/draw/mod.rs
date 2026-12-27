@@ -31,20 +31,22 @@ pub(crate) struct Theme {
     pub(crate) on_accent: u32,
 }
 
-pub(super) fn theme_for(p: &winrust_common::style::Pal, s: winrust_common::style::Style, custom_bg: Option<u32>, aurora_on: bool, card: u32) -> Theme {
+pub(super) fn theme_for(p: &winrust_common::style::Pal, s: winrust_common::style::Style, custom: Option<[u32; 8]>, aurora_on: bool, card: u32) -> Theme {
     use winrust_common::style as st;
     let (good, warn, bad) = (st::GOOD, st::WARN, st::BAD);
     let (glass, light, white) = (glass::use_aurora(s, aurora_on), s.light(), rgb(255, 255, 255));
+    let custom_at = |i: usize| custom.and_then(|c| (c[i] != u32::MAX).then_some(c[i]));
+    let custom_bg = custom_at(0);
     if !glass {
         let bg = glass::solid_base_color(p.bg, custom_bg);
         let up = |t: f32| mix(bg, p.text, t);
-        return Theme { bg, card, sep: up(0.1), hover: mix(card, p.text, 0.045), accent: p.accent, fg: p.text, dim: p.dim, off: up(0.2), square: s.square(), glass, light, themed: false, online: None, good, warn, bad, on_accent: white };
+        return Theme { bg, card, sep: custom_at(1).unwrap_or_else(|| up(0.1)), hover: custom_at(2).unwrap_or_else(|| mix(card, p.text, 0.045)), accent: p.accent, fg: p.text, dim: p.dim, off: up(0.2), square: s.square(), glass, light, themed: false, online: None, good, warn, bad, on_accent: white };
     }
     // the slate of the glass, unless the user picked a background; the solid colours stand in where nothing shines through
     let bg = glass::solid_base_color(if light { rgb(220, 228, 242) } else { rgb(34, 40, 58) }, custom_bg);
     let card = mix(bg, white, if light { 0.72 } else { 0.10 });
-    let accent = if light { p.accent } else { mix(p.accent, white, 0.42) };
-    Theme { bg, card, sep: mix(card, p.text, 0.14), hover: mix(card, p.text, 0.08), accent, fg: p.text, dim: mix(bg, p.text, 0.66), off: mix(card, p.text, 0.22), square: s.square(), glass, light, themed: false, online: None, good, warn, bad, on_accent: white }
+    let accent = custom_at(4).unwrap_or_else(|| if light { p.accent } else { mix(p.accent, white, 0.42) });
+    Theme { bg, card, sep: custom_at(1).unwrap_or_else(|| mix(card, p.text, 0.14)), hover: custom_at(2).unwrap_or_else(|| mix(card, p.text, 0.08)), accent, fg: p.text, dim: custom_at(6).unwrap_or_else(|| mix(bg, p.text, 0.66)), off: mix(card, p.text, 0.22), square: s.square(), glass, light, themed: false, online: None, good, warn, bad, on_accent: white }
 }
 
 pub(super) fn theme() -> Theme {
@@ -58,7 +60,7 @@ pub(super) fn theme() -> Theme {
             fg: p.text, dim: p.dim, off: mix(p.bg, p.text, 0.24), square: s.square(), glass: false, light: false,
         };
     }
-    theme_for(st::pal(), s, st::custom_colors().map(|c| c[0]), glass::aurora_enabled(), st::card())
+    theme_for(st::pal(), s, st::custom_colors(), glass::aurora_enabled(), st::card())
 }
 
 /// Fills `r`; `d` is the corner diameter (0 = square corners). Rounded shapes go through GDI+ for smooth edges;
@@ -321,14 +323,57 @@ mod tests {
         assert_eq!(solid.bg, rgb(22, 22, 24));
         assert_eq!(solid.card, card_dark);
 
-        let custom = rgb(16, 32, 48);
-        let solid_custom = theme_for(norm, Style::Normal, Some(custom), false, mix(custom, norm.text, 0.06));
+        let mut custom = [u32::MAX; 8];
+        custom[0] = rgb(16, 32, 48);
+        let solid_custom = theme_for(norm, Style::Normal, Some(custom), false, mix(custom[0], norm.text, 0.06));
         assert!(!solid_custom.glass);
-        assert_eq!(solid_custom.bg, custom);
+        assert_eq!(solid_custom.bg, custom[0]);
 
         let light = theme_for(pal(Style::Win11Light), Style::Win11Light, None, false, rgb(255, 255, 255));
         assert!(!light.glass && light.light);
         assert_eq!(light.bg, rgb(243, 243, 243));
         assert_eq!(light.card, rgb(255, 255, 255));
+    }
+
+    #[test]
+    fn theme_for_respects_custom_colors_in_solid_and_aurora() {
+        use winrust_common::style::{ALL, PALS, Pal, Style};
+        let norm = &PALS[ALL.iter().position(|&v| v == Style::Normal).unwrap()];
+        let mut custom = [u32::MAX; 8];
+        custom[0] = rgb(16, 32, 48);
+        custom[1] = rgb(80, 90, 100);
+        custom[2] = rgb(40, 50, 60);
+        custom[4] = rgb(250, 120, 30);
+        custom[6] = rgb(150, 160, 170);
+        let p = Pal { bg: custom[0], line: custom[1], hover: custom[2], active: norm.active, accent: custom[4], text: norm.text, dim: custom[6] };
+        let card = mix(p.bg, p.text, 0.06);
+
+        let solid = theme_for(&p, Style::Normal, Some(custom), false, card);
+        assert!(!solid.glass);
+        assert_eq!(solid.bg, custom[0]);
+        assert_eq!(solid.sep, custom[1]);
+        assert_eq!(solid.hover, custom[2]);
+        assert_eq!(solid.accent, custom[4]);
+        assert_eq!(solid.dim, custom[6]);
+
+        let aurora = theme_for(&p, Style::Normal, Some(custom), true, card);
+        assert!(aurora.glass);
+        assert_eq!(aurora.bg, custom[0]);
+        assert_eq!(aurora.sep, custom[1]);
+        assert_eq!(aurora.hover, custom[2]);
+        assert_eq!(aurora.accent, custom[4]);
+        assert_eq!(aurora.dim, custom[6]);
+
+        let default_solid = theme_for(norm, Style::Normal, None, false, mix(norm.bg, norm.text, 0.06));
+        assert_eq!(default_solid.sep, mix(norm.bg, norm.text, 0.1));
+        assert_eq!(default_solid.hover, mix(mix(norm.bg, norm.text, 0.06), norm.text, 0.045));
+
+        let default_aurora = theme_for(norm, Style::Normal, None, true, mix(norm.bg, norm.text, 0.06));
+        let aurora_bg = rgb(34, 40, 58);
+        let aurora_card = mix(aurora_bg, rgb(255, 255, 255), 0.10);
+        assert_eq!(default_aurora.accent, mix(norm.accent, rgb(255, 255, 255), 0.42));
+        assert_eq!(default_aurora.sep, mix(aurora_card, norm.text, 0.14));
+        assert_eq!(default_aurora.hover, mix(aurora_card, norm.text, 0.08));
+        assert_eq!(default_aurora.dim, mix(aurora_bg, norm.text, 0.66));
     }
 }
