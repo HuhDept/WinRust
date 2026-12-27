@@ -53,14 +53,25 @@ pub(crate) fn files_dir() -> PathBuf {
 pub(crate) const FILES_EXE: &str = "rs-files.exe";
 
 pub(crate) fn files_install() -> Result<(), String> {
-    with_payload(&["rust-explorer.exe"], |d| {
-        let dst = files_dir().join(FILES_EXE);
+    let dst = files_dir().join(FILES_EXE);
+    let mut windows = 0;
+    let r = with_payload(&["rust-explorer.exe"], |d| {
+        windows = i18n::install::keep_folder_windows(&i18n::proc::pids(FILES_EXE));
         i18n::proc::kill_exe(&dst);
         fs::create_dir_all(files_dir()).map_err(|e| e.to_string())?;
         put(&d.join("rust-explorer.exe"), &dst)?;
         soft("WinRust Explorer", shortcut(&start_lnk("WinRust Explorer"), &dst, ""));
         Ok(())
-    })
+    });
+    reopen_folder_windows(windows, &dst);
+    r
+}
+
+/// The folder windows an update ended are opened again, by the version that is there now: the old one if the update failed.
+pub(crate) fn reopen_folder_windows(windows: usize, exe: &Path) {
+    if windows > 0 && exe.is_file() {
+        i18n::launch::program(&exe.to_string_lossy());
+    }
 }
 
 pub(crate) fn files_uninstall() -> Result<(), String> {

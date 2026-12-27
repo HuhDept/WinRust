@@ -15,6 +15,7 @@ mod stale;
 mod transition;
 mod updates;
 
+pub use close::keep_folder_windows;
 pub use channel::{
     DEV_WAIT_BASELINE_VALUE, DevBuildIdentity, DevCheckState, DevUpdateDecision,
     UPDATE_CHANNEL_VALUE, UpdateChannel, clear_dev_build_in, compare_dev_build,
