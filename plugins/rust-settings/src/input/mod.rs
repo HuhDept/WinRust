@@ -57,7 +57,7 @@ pub(super) fn click(x: i32, y: i32, cw: i32, ch: i32) -> Option<Act> {
                 Some(Act::Pick(*op, idx, RECT { left, top, right: right - p(12), bottom: top + p(row_height(row)) - p(8) }))
             }
             Row::Cycle(_, _, op) => Some(Act::Do(*op)),
-            Row::Slider(_, src) => {
+            Row::Slider(_, src, ..) => {
                 let (l, r) = track(cw, a.dpi);
                 (x >= l - p(12) && x <= r + p(12)).then_some(Act::Slide(*src, x))
             }
@@ -112,6 +112,11 @@ pub(super) unsafe fn finish_confirm(hwnd: HWND, keep: bool) {
 /// The rows that act on a click (the others open a list, see `choose`).
 pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
     match op {
+        Op::MiniButton => mini::toggle_button(),
+        Op::Gallery => look::gallery(None),
+        // Outside Normal the theme picker is unavailable. Lead straight to the matching style.
+        Op::Appearance(look::Appearance::Theme) => look::gallery(Some(true)),
+        Op::Appearance(setting) => setting.apply(None),
         Op::Mute => audio::set_mute(false, !audio::muted(false).unwrap_or(false)),
         Op::MicMute => audio::set_mute(true, !audio::muted(true).unwrap_or(false)),
         Op::Primary => drop(display::make_primary()),
@@ -175,6 +180,7 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
                 note(e.to_string());
             }
         }
+        Op::Aurora if winrust_common::style::atmos::current().is_some() => note(look::colors::original_hint().into()),
         Op::Aurora => {
             if let Err(e) = glass::set_aurora_enabled(!glass::aurora_enabled()) {
                 note(e.to_string());
@@ -182,6 +188,7 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
                 unsafe { frame(_hwnd) };
             }
         }
+        Op::StartList | Op::StartGroups => startmenu_rows::toggle(op, _hwnd),
         _ => {}
     }
 }

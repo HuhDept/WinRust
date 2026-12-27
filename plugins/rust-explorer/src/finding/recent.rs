@@ -9,9 +9,9 @@ const MOST: usize = 100;
 /// Files for the list on screen, unless the user went on; `done` = no more to come.
 pub(crate) struct Recent { request: u32, rows: Vec<Row>, done: bool }
 
-pub(crate) fn recent_label() -> &'static str { t!("Недавние файлы", "Recent files", ar: "الملفات الأخيرة", ja: "最近使ったファイル", pt: "Arquivos recentes", zh: "最近使用的文件", es: "Archivos recientes", de: "Zuletzt verwendete Dateien", fr: "Fichiers récents", tr: "Son kullanılan dosyalar", tw: "最近使用的檔案", ko: "최근 파일", uk: "Нещодавні файли") }
+pub(crate) fn recent_label() -> &'static str { t!("Недавние файлы", "Recent files", ar: "الملفات الأخيرة", ja: "最近使ったファイル", pt: "Arquivos recentes", zh: "最近使用的文件", es: "Archivos recientes", de: "Zuletzt verwendete Dateien", fr: "Fichiers récents", tr: "Son kullanılan dosyalar", tw: "最近使用的檔案", ko: "최근 파일", uk: "Нещодавні файли", pl: "Ostatnie pliki") }
 /// What the date column means here.
-pub(crate) fn opened_label() -> &'static str { t!("Дата открытия", "Last opened", ar: "آخر فتح", ja: "最後に開いた日時", pt: "Última abertura", zh: "上次打开时间", es: "Última apertura", de: "Zuletzt geöffnet", fr: "Dernière ouverture", tr: "Son açılma", tw: "上次開啟時間", ko: "마지막으로 연 날짜", uk: "Дата відкриття") }
+pub(crate) fn opened_label() -> &'static str { t!("Дата открытия", "Last opened", ar: "آخر فتح", ja: "最後に開いた日時", pt: "Última abertura", zh: "上次打开时间", es: "Última apertura", de: "Zuletzt geöffnet", fr: "Dernière ouverture", tr: "Son açılma", tw: "上次開啟時間", ko: "마지막으로 연 날짜", uk: "Дата відкриття", pl: "Ostatnio otwarte") }
 
 /// Windows may show recent items: its privacy switch ("Show recently opened items in Start, Jump Lists and File Explorer"),
 /// File Explorer's own "Show recently used files" and the policy against keeping them.
@@ -92,6 +92,15 @@ fn rows_from(mut found: Vec<(PathBuf, u64, u64)>) -> Vec<Row> {
     found.sort_by_key(|f| std::cmp::Reverse(f.1));
     found.truncate(MOST);
     found.into_iter().map(|(p, time, size)| Row { display_date: None, name: p.to_string_lossy().into_owned(), dir: false, size, time, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect()
+}
+
+/// Local recent files for the Home page (skips offline remote paths so opening a new tab never stalls).
+pub(crate) fn home_recent_rows(limit: usize) -> Vec<Row> {
+    let near: Vec<_> = targets().into_iter().filter(|(p, _)| !remote(p)).collect();
+    let mut rows = rows_from(existing(near));
+    rows.truncate(limit);
+    for r in &mut rows { r.grp = 2; }
+    rows
 }
 
 #[cfg(test)]

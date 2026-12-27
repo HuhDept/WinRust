@@ -13,7 +13,8 @@ pub unsafe fn spawn_workerw(h: HWND) {
     if WORKERW.get() != 0 && IsWindow(WORKERW.get() as HWND) != 0 { SetTimer(h, 9, 150, None); return; }
     let mut r: RECT = std::mem::zeroed();
     GetClientRect(h, &mut r);
-    let ww = CreateWindowExW(0, w("WorkerW").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE, 0, 0, r.right, r.bottom, h, 0 as _, GetModuleHandleW(ptr::null()), ptr::null());
+    // clipped to what the icon list leaves free: once a live wallpaper stops, its static picture must not cover the icons
+    let ww = CreateWindowExW(0, w("WorkerW").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, 0, 0, r.right, r.bottom, h, 0 as _, GetModuleHandleW(ptr::null()), ptr::null());
     SetWindowPos(ww, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); // under the icon list
     WORKERW.set(ww as isize);
     SetTimer(h, 9, 150, None);
@@ -63,11 +64,19 @@ unsafe fn web_wallpaper(child: HWND) -> bool {
     class[..len].iter().copied().eq("WPEDesktopCEFWindow".encode_utf16())
 }
 
+/// A window of another program. Directly under the desktop window such a one is a wallpaper: as on Windows 11 24H2, where the icons'
+/// DefView is a child of Progman, frame-rust puts its own next to it and not into the WorkerW.
+unsafe fn foreign(child: HWND) -> bool {
+    let mut pid = 0;
+    windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(child, &mut pid);
+    pid != 0 && pid != std::process::id()
+}
+
 unsafe fn scan_live_host(host: HWND, h: HWND, mons: &[RECT], live: &mut bool, cutouts: &mut Vec<RECT>, screens: &mut Vec<RECT>) {
-    if host.is_null() || IsWindow(host) == 0 || GetParent(host) != h { return; }
+    if host.is_null() || IsWindow(host) == 0 || (host != h && GetParent(host) != h) { return; }
     let mut child = GetWindow(host, GW_CHILD);
     while !child.is_null() {
-        if IsWindowVisible(child) != 0 {
+        if IsWindowVisible(child) != 0 && (host != h || foreign(child)) {
             *live = true;
             let mut wr: RECT = std::mem::zeroed();
             if GetWindowRect(child, &mut wr) != 0 && wr.right > wr.left && wr.bottom > wr.top {
@@ -75,14 +84,14 @@ unsafe fn scan_live_host(host: HWND, h: HWND, mons: &[RECT], live: &mut bool, cu
                 ScreenToClient(h, &mut tl); ScreenToClient(h, &mut br);
                 let cr = RECT { left: tl.x, top: tl.y, right: br.x, bottom: br.y };
                 if !mons.iter().any(|&m| desk_alpha::covers_monitor(cr, m)) { cutouts.push(cr); }
-                else if web_wallpaper(child) { screens.push(cr); }
+                else if host == h || web_wallpaper(child) { screens.push(cr); }
             }
         }
         child = GetWindow(child, GW_HWNDNEXT);
     }
 }
 
-/// Checks for visible children inside WorkerW and updates live-alpha mode + non-fullscreen widget cutouts.
+/// Checks for visible wallpapers inside WorkerW or next to it and updates live-alpha mode + non-fullscreen widget cutouts.
 pub unsafe fn check_live(h: HWND, list: HWND) {
     let (vx, vy, ..) = virt();
     let mons = super::wall::monitors(vx, vy);
@@ -108,6 +117,7 @@ pub unsafe fn check_live(h: HWND, list: HWND) {
     let ww = WORKERW.get() as HWND;
     scan_live_host(ww, h, &mons, &mut live, &mut cutouts, &mut screens);
     scan_live_host(WPE_ADOPTED.get() as HWND, h, &mons, &mut live, &mut cutouts, &mut screens);
+    scan_live_host(h, h, &mons, &mut live, &mut cutouts, &mut screens);
     // Only keep the 150ms fast-poll timer active during the short settle window after spawn_workerw;
     // timer 7 (2s) still catches late Wallpaper Engine startups without waking the CPU at 150ms forever.
     if WPE_ADOPTED.get() != 0 {
@@ -175,8 +185,9 @@ pub unsafe fn context_menu(h: HWND, list: HWND, lp: LPARAM) {
     };
     if row < 0 {
         bg_menu(h, Some(at));
-    } else if ST.with_borrow(|st| st.rows.get(row as usize).is_some_and(|r| r.name == BIN)) {
-        if let Ok(sh::MenuChoice::Custom(MENU_PROPERTIES)) = sh::show(h, &[BIN.into()], &[], Some(at), false) { properties(&BIN.into()); }
+    } else if let Some(name) = ST.with_borrow(|st| st.rows.get(row as usize).map(|r| r.name.clone())).filter(|n| is_special_row(n)) {
+        // the namespace rows and the home folder: the Shell's own menu on the address; the bin's "properties" answers from ShellExecuteEx (#1106)
+        if let Ok(sh::MenuChoice::Custom(MENU_PROPERTIES)) = sh::show(h, &[PathBuf::from(&name)], &[], Some(at), false) { properties(&PathBuf::from(&name)); }
     } else {
         if put(list, LVM_GETITEMSTATE, row as usize, LVIS_SELECTED as isize) == 0 {
             let mut item = LVITEMW { stateMask: LVIS_SELECTED | LVIS_FOCUSED, ..Default::default() };

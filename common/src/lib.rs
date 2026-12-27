@@ -20,6 +20,7 @@ pub mod bt;
 pub mod calm;
 pub mod crash;
 pub mod desktop;
+pub mod deskicons;
 #[cfg(feature = "dwrite")]
 pub mod dwrite;
 pub mod eco;
@@ -43,6 +44,7 @@ pub mod hdr;
 pub mod motion;
 pub mod msg;
 pub mod place;
+pub mod window_memory;
 pub mod policy;
 pub mod portal;
 pub mod power;
@@ -59,6 +61,7 @@ pub mod search;
 pub mod settings;
 pub mod shell_block;
 pub mod shortcuts;
+pub mod startmenu;
 pub mod startup;
 pub mod store;
 pub mod style;
@@ -74,7 +77,7 @@ pub mod wallpaper;
 pub mod window_list;
 pub mod wintools;
 
-pub use i18n::{Lang, lang, reload_lang, set_lang};
+pub use i18n::{Lang, lang, oem_to_utf8, reload_lang, set_lang};
 #[cfg(test)]
 use i18n::file;
 
@@ -230,16 +233,17 @@ macro_rules! __lang {
     (es) => { $crate::Lang::Es };
     (uk) => { $crate::Lang::Uk };
     (ar) => { $crate::Lang::Ar };
+    (pl) => { $crate::Lang::Pl };
 }
 
 #[cfg(test)]
 mod tests {
     #[test]
     fn tests_run_in_russian() {
-        assert_eq!(t!("да", "yes", ar: "نعم"), "да");
-        assert_eq!(tf!("{} шт", "{} pcs", ar: "{} قطعة", 3), "3 шт");
-        assert_eq!(t!("да", "yes", ar: "نعم", ja: "はい", pt: "sim", zh: "是", uk: "так"), "да");
-        assert_eq!(tf!("{} шт", "{} pcs", ar: "{} قطعة", ja: "{} 個", pt: "{} un.", zh: "{} 个", uk: "{} шт", 3), "3 шт");
+        assert_eq!(t!("да", "yes", ar: "نعم", pl: "tak"), "да");
+        assert_eq!(tf!("{} шт", "{} pcs", ar: "{} قطعة", pl: "{} szt.", 3), "3 шт");
+        assert_eq!(t!("да", "yes", ar: "نعم", ja: "はい", pt: "sim", zh: "是", uk: "так", pl: "tak"), "да");
+        assert_eq!(tf!("{} шт", "{} pcs", ar: "{} قطعة", ja: "{} 個", pt: "{} un.", zh: "{} 个", uk: "{} шт", pl: "{} szt.", 3), "3 шт");
     }
 
     #[test]
@@ -257,7 +261,9 @@ mod tests {
         assert_eq!(Lang::ZhTw.next(), Lang::Ko);
         assert_eq!(Lang::Ko.next(), Lang::Uk);
         assert_eq!(Lang::Uk.next(), Lang::Ar);
-        assert_eq!(Lang::Ar.next(), Lang::En);
+        assert_eq!(Lang::Ar.next(), Lang::Pl);
+        assert_eq!(Lang::Pl.next(), Lang::En);
+        assert_eq!(Lang::parse("pl-PL"), Lang::Pl);
         assert_eq!(Lang::parse("ar-SA"), Lang::Ar);
         assert_eq!(Lang::parse("ar"), Lang::Ar);
         assert_eq!(Lang::parse("uk-UA"), Lang::Uk);

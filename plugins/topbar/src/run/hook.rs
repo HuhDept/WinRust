@@ -147,18 +147,15 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 }
                 return r;
             }
-            // The clipboard panel is WS_EX_NOACTIVATE: it never owns the focus, so its navigation keys
+            // The clipboard panel is WS_EX_NOACTIVATE: it never owns the focus, so its navigation keys and the letters of its search
             // must be routed here instead of arriving as WM_KEYDOWN. Eat them so the window behind it
             // (Start's search box, an input field) does not act on the same press.
             if down0
                 && crate::hist::is_open()
                 && GetAsyncKeyState(VK_LWIN as i32) >= 0
                 && GetAsyncKeyState(VK_RWIN as i32) >= 0
-                && GetAsyncKeyState(VK_CONTROL as i32) >= 0
-                && GetAsyncKeyState(VK_MENU as i32) >= 0
-                && matches!(k.vkCode as u16, VK_UP | VK_DOWN | VK_HOME | VK_END | VK_PRIOR | VK_NEXT | VK_RETURN | VK_DELETE | VK_ESCAPE)
+                && crate::hist::hook_key(k.vkCode as u16, k.scanCode as u16)
             {
-                crate::hist::forward_key(k.vkCode as u16);
                 return 1;
             }
             if down0
@@ -198,17 +195,18 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 return 1;
             }
             if SWITCHING.load(Relaxed) {
-                if k.vkCode == VK_ESCAPE as u32 && down {
+                let vk = k.vkCode as u16;
+                if vk == VK_ESCAPE && down {
                     SWITCHING.store(false, Relaxed);
                     PostMessageW(bar, ALT_UP, 1, 0);
                     return 1;
                 }
                 // the switcher owns these keys while open (they must not reach the app behind it, #92)
-                if matches!(k.vkCode as u16, VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN | VK_DELETE | VK_RETURN) {
+                if matches!(vk, VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN | VK_DELETE | VK_RETURN) {
                     if down {
-                        match k.vkCode as u16 {
-                            VK_LEFT | VK_UP => { PostMessageW(bar, ALT_TAB, 1, 0); }
-                            VK_RIGHT | VK_DOWN => { PostMessageW(bar, ALT_TAB, 0, 0); }
+                        match vk {
+                            VK_LEFT | VK_RIGHT => { PostMessageW(bar, ALT_TAB, (vk == VK_LEFT) as WPARAM, 0); }
+                            VK_UP | VK_DOWN => { PostMessageW(bar, ALT_TAB, (vk == VK_UP) as WPARAM, 1); }
                             VK_DELETE => { PostMessageW(bar, ALT_UP, 2, 0); }
                             _ => {
                                 // Enter: mask Alt before switching so SendInput runs before an elevated target takes focus (#2952)

@@ -81,10 +81,7 @@ impl IDropTarget_Impl for TabDrop_Impl {
         let copy = eff == DROPEFFECT_COPY;
         let paths: Vec<PathBuf> = to_do(paths, &to, copy).into_iter().filter(|p| !to.starts_with(p)).collect();
         if paths.is_empty() || eff == DROPEFFECT_NONE { return Ok(()); }
-        if crate::undo::shell_paste(self.main as *mut c_void, !copy, &paths, &to) {
-            unsafe { *e = eff };
-        }
-        unsafe { let _ = PostMessageW(Some(HWND(self.main as *mut c_void)), WM_APP, WPARAM(0), LPARAM(0)); }
+        unsafe { *e = super::drop_async::dispatch_drop(self.main, o.ok().ok(), paths, to, !copy, eff, crate::actions::AfterTransfer::Refresh) };
         Ok(())
     }
 }
@@ -165,6 +162,22 @@ mod drop_tests {
         assert!(effect(12, &d) == windows::Win32::System::Ole::DROPEFFECT_NONE); // both ask for a shortcut: never a transfer
     }
 
+    fn encode_descriptor_name(name: &str) -> [u16; 260] {
+        let mut buf = [0u16; 260];
+        for (dst, src) in buf[..259].iter_mut().zip(name.encode_utf16()) {
+            *dst = src;
+        }
+        buf
+    }
+
+    #[test]
+    fn encode_descriptor_name_always_nul_terminates() {
+        let long_name = "a".repeat(300);
+        let out = encode_descriptor_name(&long_name);
+        assert_eq!(out[259], 0);
+        assert_eq!(out[258], b'a' as u16);
+    }
+
     #[test]
     fn paste_data_object_transfers_virtual_rdp_files() {
         use windows::{core::*, Win32::{Foundation::*, System::{Com::*, DataExchange::RegisterClipboardFormatW, Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock}, Ole::*}, UI::Shell::*}};
@@ -186,17 +199,17 @@ mod drop_tests {
                         let elem = size_of::<FILEDESCRIPTORW>();
                         let hg = GlobalAlloc(GMEM_MOVEABLE, header + elem * self.items.len())?;
                         let base = GlobalLock(hg) as *mut u8;
+                        if base.is_null() {
+                            let _ = GlobalFree(Some(hg));
+                            return Err(E_OUTOFMEMORY.into());
+                        }
                         std::ptr::write_unaligned(base as *mut u32, self.items.len() as u32);
                         for (i, (name, is_dir, data)) in self.items.iter().enumerate() {
                             let mut fd: FILEDESCRIPTORW = std::mem::zeroed();
                             fd.dwFlags = (FD_ATTRIBUTES.0 | FD_FILESIZE.0) as u32;
                             fd.dwFileAttributes = if *is_dir { 0x10 } else { 0x80 };
                             fd.nFileSizeLow = data.len() as u32;
-                            let mut buf = [0u16; 260];
-                            for (dst, src) in buf.iter_mut().zip(name.encode_utf16()) {
-                                *dst = src;
-                            }
-                            fd.cFileName = buf;
+                            fd.cFileName = encode_descriptor_name(name);
                             std::ptr::write_unaligned(base.add(header + i * elem) as *mut FILEDESCRIPTORW, fd);
                         }
                         let _ = GlobalUnlock(hg);
@@ -218,7 +231,12 @@ mod drop_tests {
                     }
                     if f.cfFormat == self.cf_effect && (f.tymed & TYMED_HGLOBAL.0 as u32) != 0 {
                         let hg = GlobalAlloc(GMEM_MOVEABLE, 4)?;
-                        *(GlobalLock(hg) as *mut u32) = DROPEFFECT_COPY.0;
+                        let ptr = GlobalLock(hg) as *mut u32;
+                        if ptr.is_null() {
+                            let _ = GlobalFree(Some(hg));
+                            return Err(E_OUTOFMEMORY.into());
+                        }
+                        *ptr = DROPEFFECT_COPY.0;
                         let _ = GlobalUnlock(hg);
                         return Ok(STGMEDIUM {
                             tymed: TYMED_HGLOBAL.0 as u32,

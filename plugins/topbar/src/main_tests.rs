@@ -107,7 +107,7 @@ mod appcommand_tests {
 
 #[cfg(test)]
 mod pin_match_tests {
-    use crate::pin_of_other_exe;
+    use crate::{pin_of_a_copy, pin_of_other_exe};
 
     #[test]
     fn windows_find_their_pin_across_exes() {
@@ -123,6 +123,36 @@ mod pin_match_tests {
         assert!(!pin_of_other_exe(up, "--processStart Slack.exe", "", app, ""));
         assert!(!pin_of_other_exe(r"c:\x\launcher.exe", "", "", app, ""));
         assert!(!pin_of_other_exe("", "", "", app, ""));
+    }
+
+    #[test]
+    fn steams_own_windows_join_its_pin_but_its_games_do_not() {
+        let pin = r"c:\program files (x86)\steam\steam.exe";
+        let of = |exe: &str| pin_of_other_exe(pin, "", "", exe, "");
+        assert!(of(r"c:\program files (x86)\steam\bin\cef\cef.win64\steamwebhelper.exe"));
+        assert!(!of(r"c:\program files (x86)\steam\steamapps\common\portal\portal.exe"));
+        assert!(!of(r"d:\other\bin\steamwebhelper.exe"));
+        assert!(!of(""));
+        // a program that only ends in "steam.exe" keeps the usual match
+        assert!(pin_of_other_exe(r"c:\a\app-1.0\mysteam.exe", "", "", r"c:\a\app-1.1\mysteam.exe", ""));
+    }
+
+    #[test]
+    fn another_copy_of_the_pinned_program_joins_its_pin() {
+        let name = |f: &str| match f {
+            r"c:\desk\app\chat.exe" | r"c:\programs\chat\chat.exe" => "Chat",
+            r"c:\a\launcher.exe" => "Game A",
+            r"c:\b\launcher.exe" => "Game B",
+            r"c:\a\tool.exe" | r"c:\b\tool.exe" => "tool", // the files name no product
+            _ => "Same",
+        }.to_string();
+        assert!(pin_of_a_copy(r"c:\desk\app\chat.exe", r"c:\programs\chat\chat.exe", name));
+        assert!(!pin_of_a_copy(r"c:\a\launcher.exe", r"c:\b\launcher.exe", name));
+        assert!(!pin_of_a_copy(r"c:\a\tool.exe", r"c:\b\tool.exe", name));
+        assert!(!pin_of_a_copy(r"c:\a\electron.exe", r"c:\b\electron.exe", name));
+        assert!(!pin_of_a_copy(r"c:\a\javaw.exe", r"c:\b\javaw.exe", name));
+        assert!(!pin_of_a_copy(r"c:\a\x.exe", r"c:\a\y.exe", name));
+        assert!(!pin_of_a_copy("", "", name));
     }
 }
 
@@ -246,7 +276,7 @@ mod bar_tests {
             SendMessageW(sw, WM_TIMER, switcher_hover::SW_HOVER_TIMER, 0);
             assert_eq!(SW.with_borrow(|(_, i)| *i), 0, "hover picks a card after the 0.2 s dwell");
             opt.store(1, Relaxed);
-            alt_tab(false);
+            alt_tab(false, false);
 
             let close = SW_CARDS.with_borrow(|(cards, _)| thumbs::close_rect(&cards[0]));
             let at_close = ((close.top + 2) << 16 | (close.left + 2)) as isize;
@@ -303,7 +333,7 @@ mod bar_tests {
         let key = |to: &str| super::WINX_KEYS[targets.iter().position(|&t| t == to).unwrap()];
         // the letters Windows' own Win+X menu uses
         for (to, k) in [("mblctr.exe", "b"), ("ms-settings:appsfeatures", "f"), ("powercfg.cpl", "o"), ("eventvwr.msc", "v"), ("ms-settings:about", "y"),
-            ("devmgmt.msc", "m"), ("ms-settings:network", "w"), ("diskmgmt.msc", "k"), ("compmgmt.msc", "g"), ("!term", "i"), ("taskmgr.exe", "t"),
+            ("devmgmt.msc", "m"), ("ms-settings:network", "w"), ("diskmgmt.msc", "k"), ("compmgmt.msc", "g"), ("!term", "i"), ("!term_admin", "a"), ("taskmgr.exe", "t"),
             ("ms-settings:", "n"), ("shell:MyComputerFolder", "e"), ("!run", "r"), ("!desktop", "d"), ("!sleep", "us"), ("!hibernate", "uh"),
             ("!restart", "ur"), ("!shutdown", "uu")]
         {
@@ -618,7 +648,8 @@ mod bar_tests {
     #[test]
     fn stale_claude_pin_resolves_to_installed_version() {
         // real system check: skipped where the Claude package is not installed (CI)
-        let old = r"c:\program files\windowsapps\claude_5.11492.5.0_x64__pzs8sxrjxfjjc\app\claude.exe";
+        // A real release number can match the installed version, leaving no stale path to repair.
+        let old = r"c:\program files\windowsapps\claude_0.0.0.0_x64__pzs8sxrjxfjjc\app\claude.exe";
         let Some((fam, _)) = super::msix_family(old) else { panic!() };
         let mut n = 0u32;
         let mut len = 0u32;
