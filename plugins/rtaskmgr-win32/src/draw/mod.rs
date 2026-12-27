@@ -219,9 +219,12 @@ mod tests {
             info: crate::hw::DiskInfo { number, model: "TEST_DISK".into(), kind: "HDD".into(), bus: "SATA".into(), capacity: 2 << 40, formatted: 0 },
             formatted: 1 << 40,
             active: 0.0,
+            idle_pct: 100.0,
             rd: 0.0,
             wr: 0.0,
             ms: 0.0,
+            queue_len: 0.0,
+            split_io: 0.0,
             s_active: Default::default(),
             s_rd: Default::default(),
             s_wr: Default::default(),
@@ -419,9 +422,9 @@ mod tests {
         d.series.cores = vec![VecDeque::new(); 8];
         let pairs = |items: &[PerfItem]| items.iter().map(|i| i.stats.len() + i.facts.len()).sum::<usize>();
         let full = perf_items(&d);
-        // CPU 6+8, memory 6+6, two disks 4+5, two adapters 2+3, two GPUs 4+5
-        assert_eq!(pairs(&full), 72);
-        assert_eq!(pairs(&perf_items_for(&d, Some(PerfKind::Disk(1)))), 9);
+        // CPU 6+8, memory 6+6, two disks 6+6, two adapters 2+3, two GPUs 4+5
+        assert_eq!(pairs(&full), 78);
+        assert_eq!(pairs(&perf_items_for(&d, Some(PerfKind::Disk(1)))), 12);
         for sel in perf_kinds(&d) {
             let part = perf_items_for(&d, Some(sel));
             assert_eq!(part.len(), full.len());

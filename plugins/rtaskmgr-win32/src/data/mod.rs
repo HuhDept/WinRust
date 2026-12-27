@@ -1,11 +1,7 @@
 //! Данные системы: процессы, службы, автозагрузка, история, правила, показатели производительности.
 //! Не знает ничего об интерфейсе.
 use crate::{gpu, hw, perf, net, res::ResCache, startup, store, suspect, sys};
-use std::{
-    collections::{HashMap, VecDeque},
-    sync::{Arc, Mutex},
-    time::Instant,
-};
+use std::{collections::{HashMap, VecDeque}, sync::{Arc, Mutex}, time::Instant};
 use store::Rule;
 use sysinfo::{CpuRefreshKind, Networks, System};
 mod assess;
@@ -99,9 +95,12 @@ pub struct DiskState {
     pub info: hw::DiskInfo,
     pub formatted: u64,
     pub active: f32,
+    pub idle_pct: f32,
     pub rd: f64,
     pub wr: f64,
     pub ms: f32,
+    pub queue_len: f32,
+    pub split_io: f32,
     pub s_active: VecDeque<f32>,
     pub s_rd: VecDeque<f32>, // МБ/с
     pub s_wr: VecDeque<f32>,

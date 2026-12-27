@@ -194,9 +194,12 @@ impl Data {
                             info,
                             formatted,
                             active: 0.0,
+                            idle_pct: 100.0,
                             rd: 0.0,
                             wr: 0.0,
                             ms: 0.0,
+                            queue_len: 0.0,
+                            split_io: 0.0,
                             s_active: Default::default(),
                             s_rd: Default::default(),
                             s_wr: Default::default(),
@@ -205,7 +208,8 @@ impl Data {
                     }
                 };
                 let d = &mut self.disks[i];
-                (d.letters, d.active, d.rd, d.wr, d.ms) = (ds.letters.clone(), ds.active, ds.rd, ds.wr, ds.ms);
+                (d.letters, d.active, d.idle_pct, d.rd, d.wr, d.ms, d.queue_len, d.split_io) =
+                    (ds.letters.clone(), ds.active, ds.idle_pct, ds.rd, ds.wr, ds.ms, ds.queue_len, ds.split_io);
                 push(&mut d.s_active, ds.active);
                 push(&mut d.s_rd, (ds.rd / 1_048_576.0) as f32);
                 push(&mut d.s_wr, (ds.wr / 1_048_576.0) as f32);
@@ -383,8 +387,8 @@ mod tests {
         };
         let mut sample = perf::Sample::default();
         sample.disks = vec![
-            perf::DiskSample { number: 0, letters: String::new(), active: 30.0, rd: 20.0 * 1_048_576.0, wr: 5.0 * 1_048_576.0, ms: 4.0 },
-            perf::DiskSample { number: 1, letters: String::new(), active: 80.0, rd: 60.0 * 1_048_576.0, wr: 15.0 * 1_048_576.0, ms: 8.0 },
+            perf::DiskSample { number: 0, letters: String::new(), active: 30.0, idle_pct: 70.0, rd: 20.0 * 1_048_576.0, wr: 5.0 * 1_048_576.0, ms: 4.0, queue_len: 0.4, split_io: 1.0 },
+            perf::DiskSample { number: 1, letters: String::new(), active: 80.0, idle_pct: 20.0, rd: 60.0 * 1_048_576.0, wr: 15.0 * 1_048_576.0, ms: 8.0, queue_len: 1.8, split_io: 3.0 },
         ];
         d.apply(Gathered { dt: 1.0, real: 1.0, cpu: Default::default(), sample, slow: SlowSample { storage: Some(topo), ..Default::default() } });
 

@@ -20,11 +20,15 @@ pub struct Perf {
     disk_read_a: Option<Counter>,
     disk_write_a: Option<Counter>,
     disk_lat_a: Option<Counter>,
+    disk_queue_a: Option<Counter>,
+    disk_split_a: Option<Counter>,
+    disk_ioctl: disk_ioctl::DiskIoctlSampler,
     mem_mod: Option<Counter>,
     mem_sb_res: Option<Counter>,
     mem_sb_norm: Option<Counter>,
     mem_sb_core: Option<Counter>,
     mem_free: Option<Counter>,
+    mem_pages: Option<Counter>,
     gpu_eng: Option<Counter>,
     gpu_ded: Option<Counter>,
     gpu_shr: Option<Counter>,
@@ -57,9 +61,12 @@ pub struct DiskSample {
     pub number: u32,
     pub letters: String, // «C:» или «D: E:»
     pub active: f32,
+    pub idle_pct: f32,
     pub rd: f64,
     pub wr: f64,
     pub ms: f32,
+    pub queue_len: f32,
+    pub split_io: f32,
 }
 
 #[derive(Clone, Default)]
@@ -70,6 +77,7 @@ pub struct Sample {
     pub mem_modified: u64,
     pub mem_standby: u64,
     pub mem_free: u64,
+    pub mem_pages_per_sec: f64,
     pub disk_active: f32, // % of the busiest disk
     pub disk_read: f64,   // байт/с
     pub disk_write: f64,
@@ -113,11 +121,15 @@ impl Perf {
                 disk_read_a: add(r"\PhysicalDisk(*)\Disk Read Bytes/sec"),
                 disk_write_a: add(r"\PhysicalDisk(*)\Disk Write Bytes/sec"),
                 disk_lat_a: add(r"\PhysicalDisk(*)\Avg. Disk sec/Transfer"),
+                disk_queue_a: add(r"\PhysicalDisk(*)\Avg. Disk Queue Length"),
+                disk_split_a: add(r"\PhysicalDisk(*)\Split IO/Sec"),
+                disk_ioctl: disk_ioctl::DiskIoctlSampler::default(),
                 mem_mod: add(r"\Memory\Modified Page List Bytes"),
                 mem_sb_res: add(r"\Memory\Standby Cache Reserve Bytes"),
                 mem_sb_norm: add(r"\Memory\Standby Cache Normal Priority Bytes"),
                 mem_sb_core: add(r"\Memory\Standby Cache Core Bytes"),
                 mem_free: add(r"\Memory\Free & Zero Page List Bytes"),
+                mem_pages: add(r"\Memory\Pages/sec"),
                 gpu_eng: add(r"\GPU Engine(*)\Utilization Percentage"),
                 gpu_ded: add(r"\GPU Adapter Memory(*)\Dedicated Usage"),
                 gpu_shr: add(r"\GPU Adapter Memory(*)\Shared Usage"),
@@ -186,12 +198,24 @@ impl Perf {
         // каждый массив GPU читается из PDH один раз: общая сводка и сводка по адаптерам берутся из одних данных
         gpu::fold(&Self::array(&self.gpu_eng), &Self::array(&self.gpu_ded), &Self::array(&self.gpu_shr), &mut s);
 
-        disk::fold(Self::array(&self.disk_idle_a), Self::array(&self.disk_read_a), Self::array(&self.disk_write_a), Self::array(&self.disk_lat_a), &mut s);
+        disk::fold(
+            disk::PdhDiskArrays {
+                idle: Self::array(&self.disk_idle_a),
+                rd: Self::array(&self.disk_read_a),
+                wr: Self::array(&self.disk_write_a),
+                lat: Self::array(&self.disk_lat_a),
+                queue: Self::array(&self.disk_queue_a),
+                split: Self::array(&self.disk_split_a),
+            },
+            &mut self.disk_ioctl,
+            &mut s,
+        );
 
         // состав памяти
         s.mem_modified = Self::value(&self.mem_mod) as u64;
         s.mem_standby = (Self::value(&self.mem_sb_res) + Self::value(&self.mem_sb_norm) + Self::value(&self.mem_sb_core)) as u64;
         s.mem_free = Self::value(&self.mem_free) as u64;
+        s.mem_pages_per_sec = Self::value(&self.mem_pages).max(0.0);
 
         let (rx, tx, bw) = (Self::array(&self.net_rx), Self::array(&self.net_tx), Self::array(&self.net_bw));
         let tx: HashMap<String, f64> = tx.into_iter().collect();
@@ -227,8 +251,10 @@ impl Drop for Perf {
 
 
 mod disk;
+mod disk_ioctl;
 mod gpu;
 mod sysinfo;
+pub use disk_ioctl::{DiskSaturation, classify_saturation};
 pub use sysinfo::{MemInfo, SysInfo, mem_info, static_info, uptime_secs};
 
 #[cfg(test)]
