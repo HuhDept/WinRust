@@ -98,19 +98,40 @@ const WINRUST_DIRS: [&str; 14] = [
     "winrust-disk", "wintools", "debloat", "purge", "plugin-launcher",
 ];
 
-fn is_under_dir(path_lower: &str, dir_lower: &str) -> bool {
-    let dir = dir_lower.trim_end_matches(['\\', '/']);
-    !dir.is_empty() && path_lower.strip_prefix(dir).is_some_and(|r| r.is_empty() || r.starts_with('\\') || r.starts_with('/'))
+/// Normalizes Windows paths for containment checks: strips `\\?\`, lowercases,
+/// collapses duplicate/`.` separators, and resolves `..` without popping past root.
+fn norm_path(raw: &str) -> String {
+    let s = raw.trim().trim_matches('"');
+    let s = s.strip_prefix(r"\\?\").unwrap_or(s).to_lowercase().replace('/', "\\");
+    let is_unc = s.starts_with(r"\\");
+    let mut parts: Vec<&str> = Vec::new();
+    for seg in s.split('\\') {
+        if seg.is_empty() || seg == "." {
+            continue;
+        }
+        if seg == ".." {
+            let min = usize::from(!is_unc && parts.first().is_some_and(|p| p.len() == 2 && p.ends_with(':')));
+            if parts.len() > min {
+                parts.pop();
+            }
+            continue;
+        }
+        parts.push(seg);
+    }
+    if is_unc { format!(r"\\{}", parts.join("\\")) } else { parts.join("\\") }
 }
 
-fn is_winrust_path(path_lower: &str, roots_lower: &[&str]) -> bool {
-    roots_lower.iter().any(|root| {
-        let root = root.trim_end_matches(['\\', '/']);
+fn is_under_dir(path_norm: &str, dir_norm: &str) -> bool {
+    !dir_norm.is_empty() && path_norm.strip_prefix(dir_norm).is_some_and(|r| r.is_empty() || r.starts_with('\\'))
+}
+
+fn is_winrust_path(path_norm: &str, roots_norm: &[&str]) -> bool {
+    roots_norm.iter().any(|root| {
         !root.is_empty()
-            && path_lower
+            && path_norm
                 .strip_prefix(root)
-                .and_then(|r| r.strip_prefix('\\').or_else(|| r.strip_prefix('/')))
-                .is_some_and(|rest| WINRUST_DIRS.contains(&rest.split(['\\', '/']).next().unwrap_or("")))
+                .and_then(|r| r.strip_prefix('\\'))
+                .is_some_and(|rest| WINRUST_DIRS.contains(&rest.split('\\').next().unwrap_or("")))
     })
 }
 
@@ -121,16 +142,16 @@ fn is_desktop_removable(path: &str, target: &str, windir: &str, roots: &[&str]) 
     if p.is_empty() || p.starts_with(GROUP) || family_of(p).is_some() {
         return false;
     }
-    let windir = windir.to_lowercase();
-    let roots_lower: Vec<String> = roots.iter().map(|r| r.to_lowercase()).collect();
-    let root_refs: Vec<&str> = roots_lower.iter().map(String::as_str).collect();
+    let windir = norm_path(windir);
+    let roots_norm: Vec<String> = roots.iter().map(|r| norm_path(r)).collect();
+    let root_refs: Vec<&str> = roots_norm.iter().map(String::as_str).collect();
     if let Some(id) = strip_apps_folder(p) {
-        let low = id.trim().to_lowercase();
+        let low = norm_path(id);
         if low.is_empty() || low.starts_with("microsoft.windows.") || WIN_FOLDER_IDS.iter().any(|g| low.starts_with(g)) {
             return false;
         }
         if let Some(rest) = PROGFILES_IDS.iter().find_map(|g| low.strip_prefix(g)) {
-            let first = rest.split(['\\', '/']).next().unwrap_or("");
+            let first = rest.split('\\').next().unwrap_or("");
             return !WINRUST_DIRS.contains(&first);
         }
         return !is_under_dir(&low, &windir) && !is_winrust_path(&low, &root_refs);
@@ -138,14 +159,14 @@ fn is_desktop_removable(path: &str, target: &str, windir: &str, roots: &[&str]) 
     if p.get(..6).is_some_and(|s| s.eq_ignore_ascii_case("shell:")) {
         return false;
     }
-    let p_low = p.to_lowercase();
-    if let Some(folder) = p_low.split_once(r"\start menu\programs\").and_then(|(_, rest)| rest.split_once('\\')).map(|(f, _)| f) {
+    let p_norm = norm_path(p);
+    if let Some(folder) = p_norm.split_once(r"\start menu\programs\").and_then(|(_, rest)| rest.split_once('\\')).map(|(f, _)| f) {
         if WIN_TOOLS_FOLDERS.contains(&folder) || folder == "winrust" {
             return false;
         }
     }
-    let t_low = target.trim().trim_matches('"').to_lowercase();
-    for candidate in [p_low.as_str(), t_low.as_str()] {
+    let t_norm = norm_path(target);
+    for candidate in [p_norm.as_str(), t_norm.as_str()] {
         if !candidate.is_empty() && (is_under_dir(candidate, &windir) || is_winrust_path(candidate, &root_refs)) {
             return false;
         }
@@ -158,7 +179,7 @@ fn desktop_target(path: &str) -> String {
         return String::new();
     }
     let w = wide(path);
-    if let Some(target) = LNK_SEEN.lock().unwrap().as_ref().and_then(|m| m.get(&w).map(|(t, _)| t.clone())) {
+    if let Some(target) = LNK_SEEN.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(&w).map(|(t, _)| t.clone())) {
         return target;
     }
     unsafe { crate::lnk_path(&w) }
@@ -166,7 +187,7 @@ fn desktop_target(path: &str) -> String {
 
 fn desktop_removable(path: &str) -> bool {
     let windir = std::env::var("SystemRoot").unwrap_or_default();
-    let roots: Vec<String> = ["ProgramFiles", "ProgramFiles(x86)", "ProgramData"]
+    let roots: Vec<String> = ["ProgramFiles", "ProgramFiles(x86)", "ProgramData", "LOCALAPPDATA"]
         .into_iter()
         .filter_map(|k| std::env::var(k).ok())
         .collect();
@@ -192,7 +213,7 @@ fn desktop_query_from(path: &str, apps_name: Option<&str>, ids: Option<&HashMap<
 
 fn desktop_query(path: &str) -> String {
     let apps_name = lock_apps().iter().find(|a| a.path_str.eq_ignore_ascii_case(path)).map(|a| a.name.clone());
-    let names = APP_NAMES.lock().unwrap();
+    let names = APP_NAMES.lock().unwrap_or_else(|e| e.into_inner());
     let ids = names.as_ref().map(|(_, ids)| ids);
     desktop_query_from(path, apps_name.as_deref(), ids)
 }
@@ -223,8 +244,8 @@ pub(super) unsafe fn ask(path: &str) {
             return;
         }
         let query = desktop_query(path);
-        AllowSetForegroundWindow(u32::MAX);
         let opened = crate::launch::winrust_settings().is_some_and(|exe| {
+            AllowSetForegroundWindow(u32::MAX);
             if query.is_empty() {
                 winrust_common::launch::executable_args(&exe, &["apps"])
             } else {
@@ -311,7 +332,7 @@ mod tests {
     #[test]
     fn desktop_classifier_excludes_windows_tools_winrust_and_store_apps() {
         let win = r"C:\Windows";
-        let roots = [r"C:\Program Files", r"C:\Program Files (x86)", r"C:\ProgramData"];
+        let roots = [r"C:\Program Files", r"C:\Program Files (x86)", r"C:\ProgramData", r"C:\Users\me\AppData\Local"];
         // Regular desktop programs are offered
         assert!(is_desktop_removable(
             r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Firefox.lnk",
@@ -359,9 +380,14 @@ mod tests {
             (r"C:\Program Files\WinRust\WinRust.exe", ""),
             (r"shell:AppsFolder\{6D809377-6AF0-444B-8957-A3773F02200E}\rust-settings\rust-settings.exe", ""),
             (r"C:\ProgramData\plugin-launcher\plugin-launcher.exe", ""),
+            (r"C:\Users\me\AppData\Local\WinRust\topbar.exe", ""),
+            (r"\\?\C:\Program Files\.\\WinRust\\WinRust.exe", ""),
         ] {
             assert!(!is_desktop_removable(p, t, win, &roots), "should exclude WinRust component: {p}");
         }
+        // Path traversal out of WinRust or into Windows
+        assert!(is_desktop_removable(r"C:\Program Files\WinRust\..\OtherApp\app.exe", "", win, &roots));
+        assert!(!is_desktop_removable(r"C:\Program Files\..\Windows\System32\cmd.exe", "", win, &roots));
     }
 
     #[test]
