@@ -44,6 +44,27 @@ pub(crate) fn ks_uninstall() -> Result<(), String> {
     Ok(())
 }
 
+pub(crate) const DG_MENU_KEY: &str = r"HKCU\Software\Classes\Directory\Background\shell\WinRustWidgets";
+
+pub(crate) fn dg_install() -> Result<(), String> {
+    tool_install("deskgrid.exe", &dg_dir(), Some("WinRust Widgets"))?;
+    let exe = dg_dir().join("deskgrid.exe");
+    let cmd = format!("\"{}\" --edit", exe.display());
+    soft("Widgets menu", reg_add_str(DG_MENU_KEY, "", "Widgets")
+        .and_then(|_| reg_add_str(DG_MENU_KEY, "Icon", &format!("\"{}\",0", exe.display())))
+        .and_then(|_| reg_add_str(&format!(r"{DG_MENU_KEY}\command"), "", &cmd)));
+    soft("DeskGrid autostart", reg_add_str(RUN_KEY, "DeskGrid", &format!("\"{}\"", exe.display())));
+    let _ = winrust_common::launch::executable_args(&exe, &[]);
+    Ok(())
+}
+
+pub(crate) fn dg_uninstall() -> Result<(), String> {
+    let _ = reg_del_val(RUN_KEY, "DeskGrid");
+    let _ = reg_del_tree(DG_MENU_KEY);
+    tool_remove("deskgrid");
+    Ok(())
+}
+
 /// rust-explorer as a plain file manager next to the Windows taskbar (#196): nothing replaced, no topbar needed.
 /// The copy has its own name: installing or removing it must not end the rust-explorer that is the shell.
 pub(crate) fn files_dir() -> PathBuf {
