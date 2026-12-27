@@ -130,12 +130,13 @@ pub(crate) fn toggle_row(label: &str, key: &'static str, name: &'static str, on_
 }
 
 pub(crate) fn display_rows() -> Vec<Row> {
+    bright::probe_light_sensor(ping);
     // One read of the layout per refresh: each read enumerates every display device and its current mode.
-    display_rows_for(display::layout().len())
+    display_rows_for(display::layout().len(), bright::has_light_sensor())
 }
 
-/// The Display page for `monitors` attached displays.
-pub(super) fn display_rows_for(monitors: usize) -> Vec<Row> {
+/// The Display page for `monitors` attached displays and `sensor` ambient light sensor presence.
+pub(super) fn display_rows_for(monitors: usize, sensor: Option<bool>) -> Vec<Row> {
     let head = |s: &str| Row::Header(s.into());
     let multi = monitors > 1;
     let mut rows = vec![head(t!("Дисплеи", "Displays", ar: "الشاشات", ja: "ディスプレイ", pt: "Telas", zh: "显示器", es: "Pantallas", de: "Bildschirme", fr: "Écrans", tr: "Ekranlar", tw: "顯示器", ko: "디스플레이", uk: "Дисплеї", pl: "Ekrany"))];
@@ -155,6 +156,12 @@ pub(super) fn display_rows_for(monitors: usize) -> Vec<Row> {
     ]);
     if bright::level().is_some() {
         rows.push(Row::Slider(brightness_text().into(), Dial::Bright, None));
+    }
+    let adaptive = Row::Switch(t!("Адаптивная яркость", "Adaptive brightness", ar: "السطوع التكيفي", ja: "自動輝度調整", pt: "Brilho adaptável", zh: "自适应亮度", cs: "Adaptivní jas", es: "Brillo adaptable", de: "Adaptive Helligkeit", fr: "Luminosité adaptative", tr: "Uyarlanabilir parlaklık", tw: "自動調整亮度", ko: "자동 밝기 조절", uk: "Адаптивна яскравість", pl: "Jasność adaptacyjna").into(), adaptive_brightness_on, Op::AdaptiveBrightness);
+    if sensor == Some(false) {
+        rows.push(Row::Hint(Box::new(adaptive), t!("Датчик освещённости не найден", "No ambient light sensor detected", ar: "لم يتم العثور على مستشعر الإضاءة المحيطة", ja: "環境光センサーが検出されません", pt: "Nenhum sensor de luz ambiente detectado", zh: "未检测到环境光传感器", cs: "Nebyl nalezen senzor okolního světla", es: "No se detectó ningún sensor de luz ambiental", de: "Kein Umgebungslichtsensor erkannt", fr: "Aucun capteur de lumière ambiante détecté", tr: "Ortam ışığı sensörü algılanmadı", tw: "未偵測到環境光感應器", ko: "주변광 센서가 감지되지 않음", uk: "Датчик освітленості не знайдено", pl: "Nie wykryto czujnika światła otoczenia").into()));
+    } else {
+        rows.push(adaptive);
     }
     // the topbar's bar on a second display, or none there; the main display always keeps its own
     if multi && topbar_installed() {

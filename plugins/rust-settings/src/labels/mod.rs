@@ -96,6 +96,11 @@ pub(super) fn hdr_on() -> Option<bool> {
     display::hdr()
 }
 
+/// Adaptive brightness switch: None (drawn disabled) when no ambient light sensor is present.
+pub(super) fn adaptive_brightness_on() -> Option<bool> {
+    (bright::has_light_sensor() == Some(true)).then(winrust_common::adaptive_brightness::get).flatten()
+}
+
 thread_local! {
     // (read at, selected display, the switch): the row is painted on every hover frame, the display list need not be read each time
     static BAR_HERE: std::cell::Cell<Option<(std::time::Instant, usize, Option<bool>)>> = const { std::cell::Cell::new(None) };
