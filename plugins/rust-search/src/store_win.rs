@@ -67,6 +67,7 @@ struct Store {
     filter: String,
     tab: u8,
     scroll: i32,
+    bar: store_scroll::Bar,
     hover: Option<Hit>,
     busy: Option<String>, // the file being downloaded
 }
@@ -124,11 +125,6 @@ pub fn card_rect(k: usize, scroll: i32) -> (i32, i32, i32, i32) {
     let l = SIDE + col * (cw + GAP);
     let t = GRID_TOP + row * (CARD_H + GAP) - scroll;
     (l, t, l + cw, t + CARD_H)
-}
-
-fn max_scroll(n: usize) -> i32 {
-    let rows = n.div_ceil(2) as i32;
-    (rows * (CARD_H + GAP) - GAP + 8 - (SH - FOOT_H - GRID_TOP)).max(0)
 }
 
 fn button_rect((_, _, r, b): (i32, i32, i32, i32)) -> (i32, i32, i32, i32) {
@@ -296,11 +292,12 @@ fn hit_at(x: i32, y: i32) -> Option<Hit> {
 mod paint;
 #[path = "store_win/wnd.rs"]
 mod wnd;
+use wnd::view;
 pub use wnd::{open, refresh};
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{*, wnd::max_scroll};
 
     #[test]
     fn retry_is_clickable_only_when_the_catalog_failed() {
