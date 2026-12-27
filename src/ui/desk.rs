@@ -71,71 +71,64 @@ impl State {
     }
 }
 
-/// The component under the point: its window, or the taskbar.
+/// The component under the point: a preview window, the preview taskbar, or a sidebar card.
 pub(super) fn part_at(inside: impl Fn(Box4) -> bool) -> Option<usize> {
-    rows().find(|&i| inside(part_box(PLUGINS[i].name)))
+    let preview = rows().find(|&i| {
+        let n = PLUGINS[i].name;
+        (place(n).is_some() || n == "topbar") && inside(part_box(n))
+    });
+    preview.or_else(|| sidebar::card_at(inside))
 }
 
 pub(crate) fn part_box(name: &str) -> Box4 {
-    place(name).unwrap_or(if name == "topbar" { [0.0, BAR_T, DESK_W, DESK_H] } else { [0.0; 4] })
+    place(name).unwrap_or(if name == "topbar" { PREVIEW_BAR } else { [0.0; 4] })
 }
 
-/// The settings gear: at the right end of the taskbar, in a window's caption before the tick.
+/// The settings gear in the preview: at the right end of the preview taskbar, or in a preview window's caption before the tick.
 pub(super) fn gear_box(name: &str) -> Box4 {
     match place(name) {
         Some(b) => [b[2] - 49.0, b[1], b[2] - 27.0, b[1] + 25.0],
-        None => [DESK_W - 44.0, BAR_T + 8.0, DESK_W - 14.0, DESK_H - 8.0],
+        None => [PREVIEW_BAR[2] - 36.0, PREVIEW_BAR[1] + 6.0, PREVIEW_BAR[2] - 10.0, PREVIEW_BAR[3] - 6.0],
     }
 }
 
-/// The plugin whose gear is under the point.
+/// The plugin whose gear is under the point (preview or sidebar).
 pub(super) fn gear_at(inside: impl Fn(Box4) -> bool) -> Option<usize> {
-    rows().find(|&i| PLUGINS[i].settings && inside(gear_box(PLUGINS[i].name)))
-}
-
-/// The primary button: its label and kind (see `button`).
-pub(super) fn primary() -> (String, u8) {
-    if PAGE.get() == 3 {
-        return (t!("Закрыть", "Close", ar: "إغلاق", ja: "閉じる", pt: "Fechar", zh: "关闭", es: "Cerrar", de: "Schließen", fr: "Fermer", tr: "Kapat", tw: "關閉", uk: "Закрити", pl: "Zamknij").into(), 0);
-    }
-    if UPD_ONLY.get() {
-        let n_pick = picked().len();
-        return if n_pick == 0 { (t!("Ничего не выбрано", "Nothing selected", ar: "لم يُحدّد شيء", ja: "未選択", pt: "Nada selecionado", zh: "未选择", es: "No hay nada seleccionado", tw: "未選取任何項目", uk: "Нічого не вибрано", de: "Nichts ausgewählt", pl: "Nic nie wybrano").into(), 3) } else { (tf!("Обновить ({n_pick})", "Update ({n_pick})", ar: "تحديث ({n_pick})", ja: "更新 ({n_pick})", pt: "Atualizar ({n_pick})", zh: "更新（{n_pick}）", es: "Actualizar ({n_pick})", tw: "更新（{n_pick}）", uk: "Оновити ({n_pick})", de: "Aktualisieren ({n_pick})", pl: "Zaktualizuj ({n_pick})"), 0) };
-    }
-    let (rm, add) = diff();
-    match (rm.len(), add.len()) {
-        (0, 0) if !rows().any(|i| INSTALLED[i].load(Relaxed)) => (t!("Ничего не выбрано", "Nothing selected", de: "Nichts ausgewählt", ar: "لم يُحدّد شيء", ja: "未選択", pt: "Nada selecionado", zh: "未选择", es: "No hay nada seleccionado", tw: "未選取任何項目", uk: "Нічого не вибрано", pl: "Nic nie wybrano").into(), 3),
-        (0, 0) if any_stale() => (t!("Обновить…", "Update…", de: "Aktualisieren…", ar: "تحديث…", ja: "更新…", pt: "Atualizar…", zh: "更新…", es: "Actualizar…", tw: "更新…", uk: "Оновити…", pl: "Zaktualizuj…").into(), 0), // not a dead button on an installed set (#932)
-        (0, 0) => (t!("Всё актуально", "Up to date", ar: "محدّث", ja: "最新です", pt: "Atualizado", zh: "已是最新", es: "Al día", de: "Aktuell", fr: "À jour", tr: "Güncel", tw: "已是最新版本", ko: "최신 상태입니다", uk: "Усе актуально", pl: "Aktualne").into(), 3),
-        (0, 1) if wt_action() == WtAction::Reconfigure && wt_index() == Some(add[0]) => (t!("Применить", "Apply", ja: "適用", pt: "Aplicar", zh: "应用", es: "Aplicar", de: "Anwenden", fr: "Appliquer", tr: "Uygula", tw: "套用", uk: "Застосувати", pl: "Zastosuj").into(), 0),
-        (0, a) => (tf!("Установить ({a})", "Install ({a})", ar: "تثبيت ({a})", ja: "インストール ({a})", pt: "Instalar ({a})", zh: "安装（{a}）", es: "Instalar ({a})", de: "Installieren ({a})", fr: "Installer ({a})", tr: "Yükle ({a})", tw: "安裝（{a}）", uk: "Установити ({a})", pl: "Zainstaluj ({a})"), 0),
-        (r, 0) => (tf!("Удалить ({r})", "Remove ({r})", ar: "إزالة ({r})", ja: "削除 ({r})", pt: "Remover ({r})", zh: "移除（{r}）", es: "Quitar ({r})", de: "Entfernen ({r})", fr: "Supprimer ({r})", tr: "Kaldır ({r})", tw: "移除（{r}）", uk: "Видалити ({r})", pl: "Usuń ({r})"), 2),
-        (r, a) => (tf!("Применить +{a} −{r}", "Apply +{a} −{r}", ar: "تطبيق +{a} −{r}", ja: "適用 +{a} −{r}", pt: "Aplicar +{a} −{r}", zh: "应用 +{a} −{r}", es: "Aplicar +{a} −{r}", de: "Anwenden +{a} −{r}", fr: "Appliquer +{a} −{r}", tr: "Uygula +{a} -{r}", tw: "套用 +{a} −{r}", uk: "Застосувати +{a} −{r}", pl: "Zastosuj +{a} −{r}"), 0),
-    }
-}
-
-/// The button left of the primary one: (id, label).
-pub(super) fn secondary() -> Option<(usize, &'static str)> {
-    match PAGE.get() {
-        3 => Some((ID_BACK, t!("К параметрам", "Options", ar: "الخيارات", ja: "オプション", pt: "Opções", zh: "选项", es: "Opciones", de: "Zu den Optionen", tr: "Seçenekler", tw: "選項", uk: "До параметрів", pl: "Opcje"))),
-        0 if UPD_ONLY.get() => Some((ID_BACK, t!("Назад", "Back", ar: "رجوع", ja: "戻る", pt: "Voltar", zh: "上一步", es: "Atrás", de: "Zurück", fr: "Retour", tr: "Geri", tw: "上一步", ko: "뒤로", uk: "Назад", pl: "Wstecz"))),
-        0 if any_stale() && diff() != (vec![], vec![]) => Some((ID_UPD_PAGE, t!("Обновить…", "Update…", de: "Aktualisieren…", ar: "تحديث…", ja: "更新…", pt: "Atualizar…", zh: "更新…", es: "Actualizar…", tw: "更新…", uk: "Оновити…", pl: "Zaktualizuj…"))), // else the primary button is this one
-        _ => None,
-    }
+    let preview = rows().find(|&i| {
+        let n = PLUGINS[i].name;
+        PLUGINS[i].settings && (place(n).is_some() || n == "topbar") && inside(gear_box(n))
+    });
+    preview.or_else(|| sidebar::gear_at(inside))
 }
 
 pub(super) unsafe fn paint(ui: &Ui, hover: Option<usize>) {
     let s = State::read();
-    ui.gradient([0.0, 0.0, DESK_W, DESK_H], rgb(15, 42, 71), rgb(40, 112, 160));
+    ui.shape([0.0, 0.0, DESK_W, DESK_H], 0.0, argb(SURFACE, 255));
+    // Left pane header
+    let prev_title = t!(
+        "Предпросмотр рабочего стола", "Desktop preview",
+        ar: "معاينة سطح المكتب", ja: "デスクトップ プレビュー", pt: "Prévia da área de trabalho", zh: "桌面预览",
+        cs: "Náhled plochy", es: "Vista previa del escritorio", de: "Desktop-Vorschau", fr: "Aperçu du bureau",
+        tr: "Masaüstü önizlemesi", tw: "桌面預覽", ko: "데스크톱 미리보기", uk: "Попередній перегляд", pl: "Podgląd pulpitu"
+    );
+    let prev_hint = t!(
+        "Нажмите на элемент для переключения", "Click a part to toggle",
+        ar: "انقر على عنصر للتبديل", ja: "クリックして切り替え", pt: "Clique em uma parte para alternar", zh: "点击部件即可切换",
+        cs: "Kliknutím přepnete", es: "Haz clic para alternar", de: "Zum Umschalten anklicken", fr: "Cliquez pour activer",
+        tr: "Değiştirmek için tıklayın", tw: "點選即可切換", ko: "항목을 클릭해 전환", uk: "Натисніть для перемикання", pl: "Kliknij, aby przełączyć"
+    );
+    ui.text(prev_title, [PREVIEW_BOX[0], 16.0, 320.0, 40.0], 13.5, 600, TEXT, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    ui.text(prev_hint, [320.0, 16.0, PREVIEW_BOX[2], 40.0], 11.5, 400, DIM, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+
+    // Framed live desktop preview
+    ui.round([PREVIEW_BOX[0] - 1.0, PREVIEW_BOX[1] - 1.0, PREVIEW_BOX[2] + 1.0, PREVIEW_BOX[3] + 1.0], 8.0, rgb(18, 28, 46), rgb(56, 64, 76));
+    ui.gradient(PREVIEW_BOX, rgb(16, 28, 48), rgb(30, 56, 92));
     for i in rows().filter(|&i| place(PLUGINS[i].name).is_some()) {
         window(ui, i, &s.look(i), hover == Some(ID_CHECK + i));
-        if PLUGINS[i].name == "wintools" && s.page == 0 && !s.upd {
-            paint_wt_pill(ui, s.look(i).on, hover == Some(ID_WT_PILL));
-        }
         if PLUGINS[i].settings && s.page == 0 && !s.upd {
             let fg = match (s.look(i).on, hover == Some(ID_GEAR + i)) {
-                (true, false) => ON_ACCENT,
-                (false, true) => ACCENT,
+                (true, false) => SOFT,
+                (_, true) => ACCENT,
                 _ => INK,
             };
             ui.text_in("\u{E713}", gear_box(PLUGINS[i].name), 12.0, 400, fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE, winrust_common::style::icon_face());
@@ -146,6 +139,7 @@ pub(super) unsafe fn paint(ui: &Ui, hover: Option<usize>) {
     }
     let over = if hover == Some(ID_WT_PILL) { wt_index() } else { hover.filter(|&h| (ID_CHECK..ID_CHECK + PLUGINS.len()).contains(&h)).map(|h| h - ID_CHECK) };
     headline(ui, &s, over);
+    sidebar::paint(ui, &s, hover);
     footer(ui, &s, hover);
 }
 
@@ -173,25 +167,29 @@ pub(crate) unsafe fn window(ui: &Ui, i: usize, l: &Look, hot: bool) {
     } else if hot {
         ui.shape(grow(2.0), 8.0, argb(rgb(255, 255, 255), 200));
     }
-    let (body, cap, fg) = if l.on { (rgb(28, 31, 34), ACCENT, ON_ACCENT) } else { (rgb(233, 236, 239), rgb(211, 216, 221), INK) };
+    let (body, cap, fg) = if l.on { (rgb(26, 29, 34), rgb(40, 44, 52), TEXT) } else { (rgb(228, 232, 238), rgb(206, 212, 220), INK) };
     // the caption: one line, or two when the name is long
     let name = p.title.get();
     let cap_r = b[2] - if p.settings { 49.0 } else { 25.0 };
-    let cap_h = if ui.width(name, 12.0, 600) > cap_r - b[0] - 9.0 { 38.0 } else { 25.0 };
+    let cap_h = if ui.width(name, 12.0, 600) > cap_r - b[0] - 9.0 { 36.0 } else { 25.0 };
+    if l.on {
+        ui.shape(grow(1.5), 8.0, argb(ACCENT, 255));
+    }
     ui.shape([b[0], b[1] + 10.0, b[2], b[3]], 7.0, argb(body, 255));
     ui.shape([b[0], b[1], b[2], b[1] + cap_h], 7.0, argb(cap, 255));
     ui.shape([b[0], b[1] + 10.0, b[2], b[1] + cap_h], 0.0, argb(cap, 255)); // square lower corners
     let one_line = if cap_h > 30.0 { DT_WORDBREAK | DT_EDITCONTROL } else { DT_SINGLELINE | DT_VCENTER };
     let top = if cap_h > 30.0 { 3.0 } else { 0.0 };
     ui.text(name, [b[0] + 9.0, b[1] + top, cap_r, b[1] + cap_h], 12.0, 600, fg, DT_LEFT | DT_END_ELLIPSIS | one_line);
-    ui.text_in(mark(l), [b[2] - 25.0, b[1], b[2] - 7.0, b[1] + 25.0], 11.0, 400, fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE, winrust_common::style::icon_face());
-    let foot = if p.name == "wintools" && PAGE.get() == 0 && !UPD_ONLY.get() { 46.0 } else if l.word.is_some() { 22.0 } else { 8.0 };
+    let mark_fg = if l.on { ACCENT } else { fg };
+    ui.text_in(mark(l), [b[2] - 25.0, b[1], b[2] - 7.0, b[1] + 25.0], 11.0, 400, mark_fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE, winrust_common::style::icon_face());
+    let foot = if l.word.is_some() { 22.0 } else { 8.0 };
     art(ui, p, [b[0] + 8.0, b[1] + cap_h + 6.0, b[2] - 8.0, b[3] - foot], l.on);
     if let Some((word, bad)) = l.word {
         ui.text(word, [b[0] + 6.0, b[3] - 21.0, b[2] - 6.0, b[3] - 4.0], 11.0, 600, word_color(l.on, bad), DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     }
     if l.faded {
-        ui.shape(b, 7.0, argb(rgb(22, 62, 98), 170));
+        ui.shape(b, 7.0, argb(rgb(18, 28, 46), 170));
     }
 }
 
@@ -211,27 +209,30 @@ pub(crate) fn word_color(on: bool, bad: bool) -> u32 {
 pub(crate) unsafe fn taskbar(ui: &Ui, i: usize, s: &State, hover: Option<usize>) {
     let (l, b, icons) = (s.look(i), part_box("topbar"), winrust_common::style::icon_face());
     let hot = hover == Some(ID_CHECK + i);
-    let (bg, fg) = if l.on { (rgb(21, 24, 27), LIT) } else { (rgb(227, 232, 238), INK) };
-    ui.shape(b, 0.0, argb(if hot { lerp(bg, GREY, 0.25) } else { bg }, 255));
+    let (bg, fg) = if l.on { (rgb(21, 24, 29), TEXT) } else { (rgb(224, 229, 236), INK) };
+    ui.shape(b, 0.0, argb(if hot { lerp(bg, GREY, 0.2) } else { bg }, 255));
     if l.now {
-        ui.shape([b[0], b[1], b[2], b[1] + 3.0], 0.0, argb(rgb(255, 255, 255), 90 + (165.0 * pulse()) as u8));
+        ui.shape([b[0], b[1], b[2], b[1] + 2.5], 0.0, argb(rgb(255, 255, 255), 90 + (165.0 * pulse()) as u8));
+    } else if l.on {
+        ui.shape([b[0], b[1], b[2], b[1] + 2.0], 0.0, argb(ACCENT, 255));
     }
-    ui.text_in(mark(&l), [14.0, b[1], 32.0, b[3]], 12.0, 400, fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE, icons);
+    ui.text_in(mark(&l), [b[0] + 10.0, b[1], b[0] + 28.0, b[3]], 11.5, 400, if l.on { ACCENT } else { fg }, DT_CENTER | DT_VCENTER | DT_SINGLELINE, icons);
     let name = format!("{} · {}", PLUGINS[i].title.get(), if l.on { "WinRust" } else { "Windows" });
-    ui.text(&name, [40.0, b[1], 390.0, b[3]], 13.0, 600, fg, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    ui.text(&name, [b[0] + 32.0, b[1], b[0] + 210.0, b[3]], 12.0, 600, fg, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    let mid = (b[0] + b[2]) / 2.0;
     for (k, g) in ["\u{E80A}", "\u{E721}", "\u{E8B7}", "\u{E774}", "\u{E715}"].into_iter().enumerate() {
-        let x = DESK_W / 2.0 + (k as f32 - 2.0) * 36.0;
-        ui.text_in(g, [x - 14.0, b[1], x + 14.0, b[3]], 17.0, 400, fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE, icons);
+        let x = mid + (k as f32 - 2.0) * 28.0;
+        ui.text_in(g, [x - 12.0, b[1], x + 12.0, b[3]], 15.0, 400, fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE, icons);
     }
     let gear = gear_box("topbar");
     if let Some((word, bad)) = l.word {
-        ui.text(word, [600.0, b[1], gear[0] - 8.0, b[3]], 12.0, 600, word_color(l.on, bad), DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        ui.text(word, [mid + 76.0, b[1], gear[0] - 6.0, b[3]], 11.0, 600, word_color(l.on, bad), DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
     if l.faded {
-        ui.shape(b, 0.0, argb(rgb(22, 62, 98), 170));
+        ui.shape(b, 0.0, argb(rgb(18, 28, 46), 170));
     }
     if s.page == 0 && !s.upd {
-        ui.text_in("\u{E713}", gear, 15.0, 400, if hover == Some(ID_GEAR + i) { ACCENT } else { fg }, DT_CENTER | DT_VCENTER | DT_SINGLELINE, icons);
+        ui.text_in("\u{E713}", gear, 14.0, 400, if hover == Some(ID_GEAR + i) { ACCENT } else { fg }, DT_CENTER | DT_VCENTER | DT_SINGLELINE, icons);
     }
 }
 
@@ -289,6 +290,7 @@ pub(crate) unsafe fn headline(ui: &Ui, s: &State, over: Option<usize>) {
             (head, sub, if ok { SOFT } else { red })
         }
     };
-    ui.text(head, [40.0, SAY_T, DESK_W - 40.0, SAY_T + 30.0], 21.0, 600, TEXT, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-    ui.text(&sub, [60.0, SAY_T + 32.0, DESK_W - 60.0, BAR_T - 4.0], 13.0, 400, fg, DT_CENTER | DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS);
+    ui.round(STATUS_BOX, 8.0, CARD, CARD_LINE);
+    ui.text(head, [STATUS_BOX[0] + 16.0, STATUS_BOX[1] + 10.0, STATUS_BOX[2] - 16.0, STATUS_BOX[1] + 36.0], 15.5, 600, TEXT, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+    ui.text(&sub, [STATUS_BOX[0] + 16.0, STATUS_BOX[1] + 38.0, STATUS_BOX[2] - 16.0, STATUS_BOX[3] - 10.0], 12.0, 400, fg, DT_LEFT | DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS);
 }

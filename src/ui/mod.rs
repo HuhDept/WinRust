@@ -7,6 +7,7 @@ mod input;
 mod lang;
 mod layout;
 mod paint;
+mod sidebar;
 mod state;
 mod wintools_panel;
 mod wintools_state;

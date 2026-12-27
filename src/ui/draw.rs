@@ -1,8 +1,12 @@
 //! Colours, the painter and the small controls.
 use super::*;
 
-/// The installer window's accent, Rust's own colour. It shadows the crate's lime one, which the update windows keep.
-pub(crate) const ACCENT: u32 = rgb(206, 66, 43);
+/// The installer window's accent, a calm warm coral-rust. It shadows the crate's lime one, which the update windows keep.
+pub(crate) const ACCENT: u32 = rgb(224, 90, 71);
+pub(crate) const SURFACE: u32 = rgb(27, 27, 27); // main matte dark window canvas
+pub(crate) const CARD: u32 = rgb(38, 38, 38); // sidebar cards and status panel
+pub(crate) const CARD_HOT: u32 = rgb(46, 46, 46);
+pub(crate) const CARD_LINE: u32 = rgb(58, 58, 58);
 
 // ---------- drawing ----------
 //

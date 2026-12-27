@@ -29,10 +29,13 @@ pub(crate) unsafe fn hit(hwnd: HWND, lp: isize) -> Option<usize> {
     match PAGE.get() {
         0 => {
             let upd = UPD_ONLY.get();
+            if let Some(tab) = sidebar::tab_at(inside) {
+                return Some(ID_TAB + tab as usize);
+            }
             if let Some(i) = desk::gear_at(inside).filter(|_| !upd) {
                 return Some(ID_GEAR + i);
             }
-            if !upd && inside(wt_pill_box()) {
+            if !upd && wt_pill_box().is_some_and(inside) {
                 return Some(ID_WT_PILL);
             }
             if let Some(i) = desk::part_at(inside) {
@@ -48,11 +51,14 @@ pub(crate) unsafe fn hit(hwnd: HWND, lp: isize) -> Option<usize> {
                 return Some(ID_TRY);
             }
             if inside(back_box()) {
-                return desk::secondary().map(|(id, _)| id);
+                return paint::secondary().map(|(id, _)| id);
             }
-            (inside(primary_box()) && desk::primary().1 != 3).then_some(ID_MAIN)
+            (inside(primary_box()) && paint::primary().1 != 3).then_some(ID_MAIN)
         }
         3 => {
+            if let Some(tab) = sidebar::tab_at(inside) {
+                return Some(ID_TAB + tab as usize);
+            }
             // a failed component shows its own error when pointed at
             if let Some(i) = desk::part_at(inside) {
                 return RESULTS.lock().unwrap().iter().any(|r| r.0 == i && r.2.is_some()).then_some(ID_CHECK + i);
@@ -125,6 +131,11 @@ pub(crate) unsafe fn click(hwnd: HWND, id: usize) {
         }
         (0, ID_WT_PILL) => {
             if let Some(wt) = wt_index() { SETTINGS.set(Some(wt)); HOVER.set(None); repaint(); }
+        }
+        (0 | 3, i) if (ID_TAB..ID_TAB + ALL_TABS.len()).contains(&i) => {
+            ACTIVE_TAB.set((i - ID_TAB) as u8);
+            HOVER.set(None);
+            repaint();
         }
         (0, i) if (ID_GEAR..ID_CHECK).contains(&i) => {
             SETTINGS.set(Some(i - ID_GEAR));

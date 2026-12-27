@@ -28,10 +28,9 @@ pub(crate) fn wt_toggle_all_box(w: f32) -> Box4 {
     [d[0] + 24.0, closeb[1], d[0] + 24.0 + 170.0, closeb[3]]
 }
 
-/// Compact customize pill on the `wintools` desktop tile (only visible on page 0 outside update mode).
-pub(crate) fn wt_pill_box() -> Box4 {
-    let b = part_box("wintools");
-    [b[0] + 10.0, b[3] - 43.0, b[2] - 10.0, b[3] - 23.0]
+/// Compact customize pill on the `wintools` sidebar card (visible on page 0 outside update mode when on the Apps tab).
+pub(crate) fn wt_pill_box() -> Option<Box4> {
+    sidebar::wt_pill_box_current()
 }
 
 pub(crate) fn settings_panel_rect(w: f32, i: usize) -> Box4 {
@@ -141,7 +140,7 @@ pub(crate) fn wt_hover_desc(default_desc: &str) -> String {
 }
 
 pub(crate) unsafe fn paint_wt_pill(ui: &Ui, on: bool, hot: bool) {
-    let b = wt_pill_box();
+    let Some(b) = wt_pill_box() else { return };
     let sel = wt_selected();
     let count = sel.count();
     let label = if count == 0 {
