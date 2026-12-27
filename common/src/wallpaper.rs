@@ -255,9 +255,20 @@ pub fn bitmap(p: &Path) -> isize {
     }
 }
 
-/// Makes the BMP and returns the file to show. A failed conversion leaves no stale or missing path behind: the old code
-/// then pointed Windows at a file that did not exist, and the desktop went black until the next reboot (#108, #111).
-/// `changed`: the wallpaper was just switched, so the copy is stale even if the new picture is an older file.
+fn needs_convert(changed: bool, dst_exists: bool, dst_mtime: Option<SystemTime>, src_mtime: Option<SystemTime>, recorded_src: Option<&str>, src: &Path) -> bool {
+    changed || !dst_exists || dst_mtime < src_mtime || recorded_src.is_none_or(|r| !r.trim().eq_ignore_ascii_case(&src.to_string_lossy()))
+}
+
+fn replace_file(tmp: &Path, dst: &Path) -> bool {
+    use windows_sys::Win32::Storage::FileSystem::{MOVEFILE_REPLACE_EXISTING, MoveFileExW};
+    let ok = unsafe { MoveFileExW(wide(&tmp.to_string_lossy()).as_ptr(), wide(&dst.to_string_lossy()).as_ptr(), MOVEFILE_REPLACE_EXISTING) != 0 };
+    if !ok { let _ = std::fs::remove_file(tmp); }
+    ok
+}
+
+/// Makes the BMP and returns the file to show. Writes via a temp file and replaces atomically so a concurrent
+/// desktop reload never reads a missing or half-written BMP, and records the source path so switching to an
+/// older image before restart is never skipped (#108, #111, #3771).
 pub fn bmp(changed: bool) -> Option<PathBuf> {
     let src = source()?;
     let dst = copy_path()?;
@@ -266,14 +277,23 @@ pub fn bmp(changed: bool) -> Option<PathBuf> {
         return Some(src);
     }
     std::fs::create_dir_all(dst.parent()?).ok()?;
+    let stamp = dst.with_extension("src");
+    let tmp = dst.with_file_name(format!("wallpaper.{}.tmp", std::process::id()));
+    let recorded = std::fs::read_to_string(&stamp).ok();
     if src.extension().is_some_and(|e| e.eq_ignore_ascii_case("bmp")) {
-        let _ = std::fs::remove_file(&dst); // the desktop must not keep painting an old conversion
-        let _ = std::fs::copy(&src, &dst);
+        if std::fs::copy(&src, &tmp).is_ok() && replace_file(&tmp, &dst) {
+            let _ = std::fs::write(&stamp, src.to_string_lossy().as_bytes());
+        } else {
+            let _ = std::fs::remove_file(&tmp);
+        }
         return Some(src);
     }
-    if changed || !dst.is_file() || modified(&dst) < modified(&src) {
-        let _ = std::fs::remove_file(&dst);
-        to_bmp(&src.to_string_lossy(), &dst);
+    if needs_convert(changed, dst.is_file(), modified(&dst), modified(&src), recorded.as_deref(), &src) {
+        let _ = std::fs::remove_file(&tmp);
+        to_bmp(&src.to_string_lossy(), &tmp);
+        if tmp.is_file() && replace_file(&tmp, &dst) {
+            let _ = std::fs::write(&stamp, src.to_string_lossy().as_bytes());
+        }
     }
     dst.is_file().then_some(dst)
 }
@@ -339,5 +359,21 @@ mod tests {
         super::to_bmp(src, &dst);
         assert_eq!(&std::fs::read(&dst).unwrap()[..2], b"BM");
         let _ = std::fs::remove_file(dst);
+    }
+
+    #[test]
+    fn needs_convert_catches_source_change_even_when_new_file_is_older() {
+        use std::{path::Path, time::{Duration, UNIX_EPOCH}};
+        let older = Some(UNIX_EPOCH + Duration::from_secs(100));
+        let newer = Some(UNIX_EPOCH + Duration::from_secs(200));
+        let a = Path::new(r"C:\Walls\a.jpg");
+        let b = Path::new(r"C:\Walls\b.jpg");
+        // Same source and up-to-date mtime: skip conversion.
+        assert!(!super::needs_convert(false, true, newer, older, Some(r"c:\walls\a.jpg"), a));
+        // Different source with older mtime: must reconvert instead of keeping stale BMP.
+        assert!(super::needs_convert(false, true, newer, older, Some(r"C:\Walls\a.jpg"), b));
+        // Missing source stamp or missing dst: must convert.
+        assert!(super::needs_convert(false, true, newer, older, None, a));
+        assert!(super::needs_convert(false, false, None, older, Some(r"C:\Walls\a.jpg"), a));
     }
 }
