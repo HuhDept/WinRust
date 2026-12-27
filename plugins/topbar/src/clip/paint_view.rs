@@ -151,10 +151,13 @@ pub(super) unsafe fn paint(hw: HWND) {
                 let label = if s.video { label } else { "" };
                 let is_primary = matches!(act, SelAction::Copy | SelAction::Record);
                 let is_active = matches!(act, SelAction::Tool(t) if s.tool == Some(t));
+                let is_menu = act == SelAction::Upload && s.upload_menu;
                 let st = if is_primary {
                     BtnStyle { fg: on_accent(), bg: Some(pal.accent) }
                 } else if is_active {
                     BtnStyle { fg: pal.text, bg: None }
+                } else if is_menu {
+                    BtnStyle { fg: pal.text, bg: Some(pal.active) }
                 } else if is_hover {
                     BtnStyle { fg: pal.text, bg: Some(pal.hover) }
                 } else {
@@ -183,6 +186,34 @@ pub(super) unsafe fn paint(hw: HWND) {
             }
         }
         lens::paint(hdc, s);
+
+        // Upload expiry menu (matches ToolMenu styling from menu.rs)
+        if let Some(um) = current_upload_menu(s)
+            && um.menu.intersects(paint_r)
+        {
+            let rad = (12.0 * s.scale).round() as i32;
+            let row_rad = (8.0 * s.scale).round() as i32;
+            draw_bar_frame(hdc, um.menu, pal.bg, pal.line, rad);
+            SetBkMode(hdc, TRANSPARENT as i32);
+            SetTextColor(hdc, pal.text);
+            let px = |v: i32| ((v as f32) * s.scale.max(1.0)).round() as i32;
+            let (ico_x, ico_w, lbl_x, pad_r) = (px(10), px(20), px(34), px(10));
+            let clock = crate::wide("\u{E823}");
+            let old_f = SelectObject(hdc, s.f_ico);
+            for (e, r) in um.items {
+                if s.hover_expiry == Some(e) {
+                    draw_rrect(hdc, r, pal.hover, None, row_rad);
+                }
+                SelectObject(hdc, s.f_ico);
+                let mut ir = RECT { left: r.left + ico_x, top: r.top, right: r.left + ico_x + ico_w, bottom: r.bottom };
+                DrawTextW(hdc, clock.as_ptr(), -1, &mut ir, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                SelectObject(hdc, s.f_ui);
+                let txt = crate::wide(expiry_label(e));
+                let mut lr = RECT { left: r.left + lbl_x, top: r.top, right: r.right - pad_r, bottom: r.bottom };
+                DrawTextW(hdc, txt.as_ptr(), -1, &mut lr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            }
+            SelectObject(hdc, old_f);
+        }
         if let (Some(message), Some(sel)) = (s.scroll_hint, s.sel) {
             let width = (410.0 * s.scale) as i32;
             let (cx, cy) = ((sel.left + sel.right) / 2, (sel.top + sel.bottom) / 2);
