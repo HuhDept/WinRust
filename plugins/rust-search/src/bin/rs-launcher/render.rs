@@ -219,7 +219,7 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
             let label = if item == 4 && v.menu_pinned {
                 winrust_common::t!("Убрать из Пуска", "Remove from Start", ar: "الإزالة من ابدأ", ja: "スタートから削除", pt: "Remover do Iniciar", zh: "从开始菜单移除", es: "Quitar de Inicio", de: "Aus Start entfernen", fr: "Retirer de Démarrer", tr: "Başlat'tan kaldır", tw: "從開始功能表移除", uk: "Прибрати з Пуску", pl: "Usuń z menu Start")
             } else if item == 5 && v.menu_search_pinned {
-                winrust_common::t!("Открепить в поиске", "Unpin from search", ar: "إلغاء التثبيت من البحث", ja: "検索のピン留めを外す", pt: "Desafixar da busca", zh: "取消搜索置顶", es: "Dejar de fijar en la búsqueda", de: "In der Suche lösen", fr: "Désépingler de la recherche", tr: "Aramadaki sabitlemeyi kaldır", tw: "取消搜尋置頂", ko: "검색 고정 해제", uk: "Відкріпити з пошуку", pl: "Odepnij od wyszukiwania")
+                winrust_common::t!("Открепить в поиске", "Unpin from search", ar: "إلغاء التثبيت من البحث", ja: "検索のピン留めを外す", pt: "Desafixar da busca", zh: "取消搜索置顶", es: "Dejar de fijar en la búsqueda", de: "Aus der Suche lösen", fr: "Désépingler de la recherche", tr: "Aramadaki sabitlemeyi kaldır", tw: "取消搜尋置頂", ko: "검색 고정 해제", uk: "Відкріпити з пошуку", pl: "Odepnij od wyszukiwania")
             } else {
                 label
             };

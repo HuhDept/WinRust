@@ -101,7 +101,7 @@ pub(super) fn notify_title(ver: &str) -> String {
 
 pub(super) fn notify_body(ver: &str) -> &'static str {
     if installed(ver) {
-        return t!("Перезапустите открытые программы, чтобы они перешли на новую версию.", "Restart the running programs to use the new version.", ar: "أعد تشغيل البرامج قيد التشغيل لاستخدام الإصدار الجديد.", ja: "実行中のプログラムを再起動すると、新しいバージョンになります。", pt: "Reinicie os programas em execução para usar a nova versão.", zh: "重启正在运行的程序即可使用新版本。", es: "Reinicia los programas en ejecución para usar la nueva versión.", de: "Starte die laufenden Programme neu, um die neue Version zu verwenden.", fr: "Redémarrez les programmes en cours pour utiliser la nouvelle version.", tr: "Yeni sürümü kullanmak için çalışan programları yeniden başlatın.", tw: "重新啟動執行中的程式即可使用新版本。", ko: "실행 중인 프로그램을 다시 시작하면 새 버전이 적용됩니다.", uk: "Перезапустіть відкриті програми, щоб вони перейшли на нову версію.", pl: "Uruchom ponownie działające programy, aby używać nowej wersji.");
+        return t!("Перезапустите открытые программы, чтобы они перешли на новую версию.", "Restart the running programs to use the new version.", ar: "أعد تشغيل البرامج قيد التشغيل لاستخدام الإصدار الجديد.", ja: "実行中のプログラムを再起動すると、新しいバージョンになります。", pt: "Reinicie os programas em execução para usar a nova versão.", zh: "重启正在运行的程序即可使用新版本。", es: "Reinicia los programas en ejecución para usar la nueva versión.", de: "Starten Sie die laufenden Programme neu, um die neue Version zu verwenden.", fr: "Redémarrez les programmes en cours pour utiliser la nouvelle version.", tr: "Yeni sürümü kullanmak için çalışan programları yeniden başlatın.", tw: "重新啟動執行中的程式即可使用新版本。", ko: "실행 중인 프로그램을 다시 시작하면 새 버전이 적용됩니다.", uk: "Перезапустіть відкриті програми, щоб вони перейшли на нову версію.", pl: "Uruchom ponownie działające programy, aby używać nowej wersji.");
     }
     t!(
         "Нажмите «Обновить», чтобы обновить установленные компоненты.",
@@ -110,7 +110,7 @@ pub(super) fn notify_body(ver: &str) -> &'static str {
         pt: "Atualize seus componentes instalados do WinRust quando quiser.",
         zh: "随时更新已安装的 WinRust 组件。",
         es: "Actualiza los componentes instalados de WinRust cuando quieras.",
-        de: "Aktualisiere deine installierten WinRust-Komponenten, wenn du bereit bist.",
+        de: "Aktualisieren Sie Ihre installierten WinRust-Komponenten, wenn Sie bereit sind.",
         fr: "Mettez à jour vos composants WinRust installés quand vous êtes prêt.",
         tr: "Hazır olduğunuzda kurulu WinRust bileşenlerini güncelleyin.",
         tw: "準備好後即可更新已安裝的 WinRust 元件。",

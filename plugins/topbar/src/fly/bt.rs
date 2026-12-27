@@ -225,7 +225,7 @@ pub(super) fn bt_toggle_conn(dev: BtDev, connect: bool) {
                     pt: "\"{}\" conecta sozinho quando está ligado",
                     zh: "“{}”开启后会自行连接",
                     es: "«{}» se conecta solo cuando está encendido",
-                    de: "„{}“ verbindet sich selbst, wenn eingeschaltet",
+                    de: "„{}“ verbindet sich von selbst, wenn es eingeschaltet ist",
                     fr: "« {} » se connecte seul lorsqu’il est allumé",
                     tr: "\"{}\" açıkken kendisi bağlanır",
                     tw: "「{}」開啟後會自行連線", uk: "«{}» підключається автоматично, коли увімкнено", pl: "„{}” łączy się samo, gdy jest włączone",
