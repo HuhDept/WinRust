@@ -4,6 +4,9 @@
 
 use super::*;
 
+/// Arabic narrow weekday names, Monday first.
+pub(super) const AR_WEEKDAYS: [&str; 7] = ["ن", "ث", "ر", "خ", "ج", "س", "ح"];
+
 pub(super) const CAL_CLOCK_H: i32 = 76;
 
 /// Height of the live digital clock header above the calendar month grid (logical px).
@@ -131,6 +134,11 @@ pub(super) unsafe fn cal_clock_date(t: &SYSTEMTIME) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arabic_weekday_initials_are_the_usual_narrow_ones() {
+        assert_eq!(AR_WEEKDAYS, ["ن", "ث", "ر", "خ", "ج", "س", "ح"]);
+    }
 
     #[test]
     fn clock_height_and_visibility_helpers_respect_mini_and_options() {
