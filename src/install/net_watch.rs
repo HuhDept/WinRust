@@ -60,6 +60,8 @@ unsafe fn limit(s: SC_HANDLE) -> Result<(), String> {
     let d = SERVICE_DESCRIPTIONW { lpDescription: text.as_mut_ptr() };
     unsafe {
         ChangeServiceConfig2W(s, SERVICE_CONFIG_DESCRIPTION, (&raw const d).cast());
+        let sid = SERVICE_SID_INFO { dwServiceSidType: SERVICE_SID_TYPE_UNRESTRICTED }; // a restricted one gets no network events
+        ChangeServiceConfig2W(s, SERVICE_CONFIG_SERVICE_SID_INFO, (&raw const sid).cast());
         if ChangeServiceConfig2W(s, SERVICE_CONFIG_REQUIRED_PRIVILEGES_INFO, (&raw const p).cast()) == 0 { Err(failed("privileges")) } else { Ok(()) }
     }
 }
