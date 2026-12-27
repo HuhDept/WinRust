@@ -101,6 +101,11 @@ pub(super) unsafe fn ensure_label(text: &str, max_w: i32, font_px: f32, lines: u
     Some(info)
 }
 
+pub(super) unsafe fn label_height(text: &str, max_w: i32, m: &Metrics, sel: bool) -> i32 {
+    let font_px = super::font::label_font_px_for_dpi(m.dpi);
+    ensure_label(text, max_w, font_px, label_lines(sel), m.dpi).map_or((font_px * 1.4).ceil() as i32, |v| v.3)
+}
+
 pub(super) unsafe fn draw_crisp_marquee(g: *mut GpGraphics, mr: RECT, accent: u32) {
     let (w, h) = (mr.right - mr.left, mr.bottom - mr.top);
     if w <= 1 || h <= 1 { return; }
@@ -166,10 +171,10 @@ pub unsafe fn request_render(list: HWND) {
     }
 }
 
-pub(super) fn drag_ghost_bounds(g: &DragGhost, px: i32) -> Option<RECT> {
+pub(super) fn drag_ghost_bounds(g: &DragGhost) -> Option<RECT> {
     let mut bounds = RECT { left: 0, top: 0, right: 0, bottom: 0 };
     for icon in &g.icons {
-        let r = RECT { left: icon.x - 2, top: icon.y - 2, right: icon.x + px + 2, bottom: icon.y + px + 2 };
+        let r = RECT { left: icon.x - 2, top: icon.y - 2, right: icon.x + icon.px + 2, bottom: icon.y + icon.px + 2 };
         bounds = rect_union(bounds, r);
     }
     if let Some([left, top, right, bottom]) = g.insert { bounds = rect_union(bounds, RECT { left, top, right, bottom }); }
@@ -177,14 +182,13 @@ pub(super) fn drag_ghost_bounds(g: &DragGhost, px: i32) -> Option<RECT> {
 }
 
 pub unsafe fn set_drag_ghost(list: HWND, ghost: Option<DragGhost>) {
-    let px = STATE.with_borrow(|s| s.icon_px.max(1));
     let same = STATE.with_borrow(|s| s.drag_ghost == ghost);
     if same { return; }
-    let new_rect = ghost.as_ref().and_then(|g| drag_ghost_bounds(g, px));
+    let new_rect = ghost.as_ref().and_then(drag_ghost_bounds);
     let old = STATE.with_borrow_mut(|s| std::mem::replace(&mut s.drag_ghost, ghost));
     let mut dirty = new_rect.unwrap_or(RECT { left: 0, top: 0, right: 0, bottom: 0 });
     if let Some(g) = old {
-        if let Some(r) = drag_ghost_bounds(&g, px) { dirty = rect_union(dirty, r); }
+        if let Some(r) = drag_ghost_bounds(&g) { dirty = rect_union(dirty, r); }
     }
     if !rect_empty(dirty) { render_core(list, Some(dirty), None); }
 }
