@@ -12,10 +12,18 @@ thread_local! {
     static CLICKED: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Something was clicked: passes `t` on.
-pub(super) fn clicked<T>(t: T) -> T {
+/// A click on what `button_at` found, passed on. The button counts as pointed at from here on: a quick click comes before the
+/// timer has looked where the pointer is, and its look must not take the button for a new one.
+pub(super) fn clicked(at: Option<(RECT, Btn)>) -> Option<(RECT, Btn)> {
+    ST.with_borrow_mut(|s| s.hot = at.map(|(_, b)| b));
     CLICKED.set(true);
-    t
+    at
+}
+
+/// The timer under the pointer was stopped.
+pub(super) fn stopped() -> u64 {
+    CLICKED.set(true);
+    0
 }
 
 /// The pointer went from one button to another; whether it did.
@@ -118,9 +126,20 @@ mod tests {
     #[test]
     fn a_click_holds_until_the_pointer_leaves() {
         assert!(moved(None, Some(Btn::Mute)) && asks(Some(Btn::Mute), Btn::Mute));
-        assert_eq!(clicked(5), 5);
+        assert!(clicked(Some((RECT { left: 0, top: 0, right: 1, bottom: 1 }, Btn::Mute))).is_some());
         assert!(!moved(Some(Btn::Mute), Some(Btn::Mute)) && !asks(Some(Btn::Mute), Btn::Mute));
         assert!(moved(Some(Btn::Mute), None) && moved(None, Some(Btn::Mute)) && asks(Some(Btn::Mute), Btn::Mute));
+        ST.with_borrow_mut(|s| s.hot = None);
+    }
+
+    #[test]
+    fn a_click_before_the_timer_looked_holds_too() {
+        ST.with_borrow_mut(|s| s.hot = None); // the pointer has just come: not seen on the button yet
+        let r = RECT { left: 0, top: 0, right: 26, bottom: 26 };
+        assert!(clicked(Some((r, Btn::Timer))).is_some());
+        let seen = ST.with_borrow(|s| s.hot);
+        assert!(!moved(seen, Some(Btn::Timer)) && !asks(Some(Btn::Timer), Btn::Timer));
+        ST.with_borrow_mut(|s| s.hot = None);
     }
 
     #[test]

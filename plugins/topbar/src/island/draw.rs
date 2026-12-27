@@ -209,6 +209,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
                             SelectObject(dc, fonts.semi);
                             text(dc, &label, *r, white, DT_CENTER);
                         } else {
+                            SelectObject(dc, fonts.glyph); // measuring the text has selected its font
                             text(dc, G_TIMER, *r, white, DT_CENTER);
                         }
                     }

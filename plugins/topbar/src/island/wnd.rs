@@ -267,7 +267,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             let host = HWND_ISL.load(Relaxed) as HWND;
             ST.with_borrow_mut(|s| {
                 if s.hot == Some(Btn::Timer) && s.timer_end != 0 {
-                    s.timer_end = face::clicked(0); // on the running timer: stop it
+                    s.timer_end = face::stopped(); // on the running timer: stop it
                 } else {
                     s.fold(); // anywhere else: close
                 }
