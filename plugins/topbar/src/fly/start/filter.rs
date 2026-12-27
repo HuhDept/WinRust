@@ -94,7 +94,7 @@ pub(in crate::fly) fn filtered() -> Vec<usize> {
     if !crate::start_mac() {
         (all, seg) = windows_recent(all);
     }
-    if !(crate::start_mac() && i18n::style::glass_cfg().favorites) || !QUERY.with_borrow(|q| q.is_empty()) {
+    if !(crate::start_mac() && i18n::style::glass_cfg().favorites && QUERY.with_borrow(|q| q.is_empty())) {
         SEG.set(seg);
         return all;
     }

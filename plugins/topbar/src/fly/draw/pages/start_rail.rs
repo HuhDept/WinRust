@@ -3,13 +3,15 @@
 use super::*;
 
 /// Fixed first-letter rail for the grouped list. It does not move with SCROLL_Y; the active letter follows both
-/// wheel/touch scrolling and click jumps, and the row hit targets come from the same layout items. GDI draws it
-/// above the GPU scene too (the GPU branch returns before the GDI list loop, which also carries the rail).
+/// wheel/touch scrolling and click jumps, and the row hit targets come from the same layout items. GDI paints it
+/// above the list; the caller clips it to the list viewport.
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn draw_start_letter_rail(dc: HDC, layout: &StartLayout, sy: i32, vp_top: i32, vp_bot: i32, card: u32, f_txt: HFONT, f_semi: HFONT, f_small: HFONT, over: Option<Act>) {
+pub(super) unsafe fn draw_start_letter_rail(dc: HDC, w: i32, layout: &StartLayout, sy: i32, vp_top: i32, vp_bot: i32, card: u32, f_txt: HFONT, f_semi: HFONT, f_small: HFONT, over: Option<Act>) {
     if layout.rail.is_empty() {
         return;
     }
+    let saved = SaveDC(dc);
+    IntersectClipRect(dc, 0, sc(vp_top), sc(w), sc(vp_bot));
     let max_y = max_scroll_y(layout.content_h);
     if let Some(active) = active_rail(&layout.rail, sy, max_y) {
         for (i, item) in layout.rail.iter().enumerate() {
@@ -26,4 +28,5 @@ pub(super) unsafe fn draw_start_letter_rail(dc: HDC, layout: &StartLayout, sy: i
         }
         SelectObject(dc, f_txt);
     }
+    RestoreDC(dc, saved);
 }
