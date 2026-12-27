@@ -8,7 +8,7 @@ mod writer;
 pub(in crate::fly) use audio::MixerApp;
 pub(in crate::fly) use layout::{
     APPS_CARD_TOP, APPS_LABEL_TOP, MASTER_CARD_H, MASTER_OUT_H, MASTER_TOP,
-    app_row_y, app_slide_rect, clamp_scroll, current_metrics, mixer_rects, mixer_size,
+    app_row_y, app_slide_rect, clamp_scroll, current_metrics, mixer_rects, mixer_size, shown_scroll,
     scrollbar_thumb,
 };
 pub(in crate::fly) use meta::{sound_settings_label, title};
@@ -159,7 +159,7 @@ pub(in crate::fly) fn start_read(generation: u64, wake: impl FnOnce() + Send + '
 }
 
 fn slide_app(id: u64, x: i32, rect: RECT) -> bool {
-    let span = slider_span(Kind::Mixer, false, rect);
+    let span = slider_span(Kind::Mixer, crate::mac(), rect);
     let cur_vol = MIXER_APPS.with_borrow(|apps| {
         apps.iter().find(|a| a.id == id).map_or(-1, |a| crate::slider::shown_volume((a.vol, a.muted)))
     });

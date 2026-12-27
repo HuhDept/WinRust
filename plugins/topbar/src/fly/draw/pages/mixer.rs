@@ -7,6 +7,68 @@ use crate::fly::mixer::{
     icon_for, scrollbar_thumb, sound_settings_label, title,
 };
 
+/// The caption over the apps.
+pub(in crate::fly::draw) fn apps_label() -> &'static str {
+    t!(
+        "Приложения",
+        "Apps",
+        ar: "التطبيقات",
+        ja: "アプリ",
+        pt: "Aplicativos",
+        zh: "应用",
+        cs: "Aplikace",
+        es: "Aplicaciones",
+        de: "Apps",
+        fr: "Applications",
+        tr: "Uygulamalar",
+        tw: "應用程式",
+        ko: "앱",
+        uk: "Програми",
+        pl: "Aplikacje"
+    )
+}
+
+/// What stands in the place of the apps when there are none.
+pub(in crate::fly::draw) fn no_apps() -> &'static str {
+    if !MIXER_READY.get() {
+        t!(
+            "Загрузка…",
+            "Loading…",
+            ar: "جارٍ التحميل…",
+            ja: "読み込み中…",
+            pt: "Carregando…",
+            zh: "正在加载…",
+            cs: "Načítání…",
+            es: "Cargando…",
+            de: "Wird geladen…",
+            fr: "Chargement…",
+            tr: "Yükleniyor…",
+            tw: "正在載入…",
+            ko: "불러오는 중…",
+            uk: "Завантаження…",
+            pl: "Ładowanie…"
+        )
+    } else {
+        t!(
+            "Нет приложений со звуком",
+            "No apps playing sound",
+            ar: "لا توجد تطبيقات تُشغّل الصوت",
+            ja: "音を再生しているアプリはありません",
+            pt: "Nenhum app reproduzindo som",
+            zh: "没有正在播放声音的应用",
+            cs: "Žádné aplikace nepřehrávají zvuk",
+            es: "No hay aplicaciones reproduciendo sonido",
+            de: "Keine Apps geben Ton wieder",
+            fr: "Aucune application ne diffuse de son",
+            tr: "Ses çalan uygulama yok",
+            tw: "沒有正在播放音效的應用程式",
+            ko: "소리를 재생 중인 앱이 없습니다",
+            uk: "Немає програм зі звуком",
+            pl: "Brak aplikacji odtwarzających dźwięk"
+        )
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(in crate::fly::draw) unsafe fn paint_mixer(
     dc: HDC,
@@ -99,29 +161,11 @@ pub(in crate::fly::draw) unsafe fn paint_mixer(
     let scroll = clamp_scroll(MIXER_SCROLL.get(), m.max_scroll);
     if m.apps_h > 0 {
         SelectObject(dc, f_small);
-        let apps_label = t!(
-            "Приложения",
-            "Apps",
-            ar: "التطبيقات",
-            ja: "アプリ",
-            pt: "Aplicativos",
-            zh: "应用",
-            cs: "Aplikace",
-            es: "Aplicaciones",
-            de: "Apps",
-            fr: "Applications",
-            tr: "Uygulamalar",
-            tw: "應用程式",
-            ko: "앱",
-            uk: "Програми",
-            pl: "Aplikacje"
-        );
-        text(dc, apps_label, r(20, APPS_LABEL_TOP, w - 20, APPS_LABEL_TOP + 20), pal().dim, DT_LEFT);
+        text(dc, apps_label(), r(20, APPS_LABEL_TOP, w - 20, APPS_LABEL_TOP + 20), pal().dim, DT_LEFT);
 
         let apps_card = r(16, APPS_CARD_TOP, w - 16, APPS_CARD_TOP + m.apps_h);
         draw_card(apps_card, sc(20));
 
-        let ready = MIXER_READY.get();
         let pad_r = if m.max_scroll > 0 { 26 } else { 22 };
         let clip = inset(apps_card, sc(2));
         if clip.bottom > clip.top {
@@ -132,44 +176,7 @@ pub(in crate::fly::draw) unsafe fn paint_mixer(
             MIXER_APPS.with_borrow(|apps| {
                 if apps.is_empty() {
                     SelectObject(dc, f_txt);
-                    let msg = if !ready {
-                        t!(
-                            "Загрузка…",
-                            "Loading…",
-                            ar: "جارٍ التحميل…",
-                            ja: "読み込み中…",
-                            pt: "Carregando…",
-                            zh: "正在加载…",
-                            cs: "Načítání…",
-                            es: "Cargando…",
-                            de: "Wird geladen…",
-                            fr: "Chargement…",
-                            tr: "Yükleniyor…",
-                            tw: "正在載入…",
-                            ko: "불러오는 중…",
-                            uk: "Завантаження…",
-                            pl: "Ładowanie…"
-                        )
-                    } else {
-                        t!(
-                            "Нет приложений со звуком",
-                            "No apps playing sound",
-                            ar: "لا توجد تطبيقات تُشغّل الصوت",
-                            ja: "音を再生しているアプリはありません",
-                            pt: "Nenhum app reproduzindo som",
-                            zh: "没有正在播放声音的应用",
-                            cs: "Žádné aplikace nepřehrávají zvuk",
-                            es: "No hay aplicaciones reproduciendo sonido",
-                            de: "Keine Apps geben Ton wieder",
-                            fr: "Aucune application ne diffuse de son",
-                            tr: "Ses çalan uygulama yok",
-                            tw: "沒有正在播放音效的應用程式",
-                            ko: "소리를 재생 중인 앱이 없습니다",
-                            uk: "Немає програм зі звуком",
-                            pl: "Brak aplikacji odtwarzających dźwięk"
-                        )
-                    };
-                    text(dc, msg, RECT { left: apps_card.left + sc(16), right: apps_card.right - sc(16), ..apps_card }, pal().dim, DT_LEFT);
+                    text(dc, no_apps(), RECT { left: apps_card.left + sc(16), right: apps_card.right - sc(16), ..apps_card }, pal().dim, DT_LEFT);
                     return;
                 }
                 let vp_top = APPS_CARD_TOP;

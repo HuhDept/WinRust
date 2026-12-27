@@ -272,7 +272,7 @@ pub(super) fn quick_slider_rect(w: i32, y: i32, glass: bool, a: Act) -> RECT {
 
 /// The room of an Oxid slider's line inside its hit-test row `rc`.
 pub(super) fn slider_capsule(k: Kind, rc: RECT) -> RECT {
-    if k == Kind::Volume {
+    if matches!(k, Kind::Volume | Kind::Mixer) { // the percentage stands beside it
         RECT { left: rc.left + sc(4), top: rc.top + sc(7), right: rc.right - sc(SL_PCT_W + 4), bottom: rc.bottom - sc(7) }
     } else {
         RECT { left: rc.left, top: rc.top + sc(5), right: rc.right, bottom: rc.bottom - sc(5) }
@@ -281,7 +281,7 @@ pub(super) fn slider_capsule(k: Kind, rc: RECT) -> RECT {
 
 /// Active thumb-center travel span shared by slider drawing and pointer hit mapping.
 pub(super) fn slider_span(k: Kind, mac: bool, rc: RECT) -> crate::slider::Span {
-    if mac && k != Kind::Mixer {
+    if mac {
         let c = slider_capsule(k, rc);
         crate::slider::Span::line(c.left, c.right, sc(100) as f32 / 100.0)
     } else {

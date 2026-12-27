@@ -977,7 +977,7 @@ mod classic_flyout_tests {
 
     fn drawn_thumb_x(k: Kind, mac: bool, rc: RECT, pct: i32) -> i32 {
         let frac = pct as f32 / 100.0;
-        if mac && k != Kind::Mixer {
+        if mac {
             slider_span(k, true, rc).thumb_px(frac)
         } else {
             crate::slider::track_draw(slider_span(k, false, rc), frac).thumb_x
@@ -1026,6 +1026,8 @@ mod classic_flyout_tests {
                 (Kind::Mixer, true, Act::VolSlide, mixer_vol_rc, 0),
                 (Kind::Mixer, false, Act::VolSlide, mixer::app_slide_rect(0), 0),
                 (Kind::Mixer, false, Act::VolSlide, mixer::app_slide_rect(100), 0),
+                (Kind::Mixer, true, Act::VolSlide, mixer::app_slide_rect(0), 0),
+                (Kind::Mixer, true, Act::VolSlide, mixer::app_slide_rect(100), 0),
             ];
             for (k, mac, act, rc, min_v) in cases {
                 if mac && k != Kind::Mixer {

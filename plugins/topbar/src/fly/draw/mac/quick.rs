@@ -108,7 +108,7 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
         slider(y, rc, vpct as f32 / 100.0, if muted || vol == 0 { "\u{E74F}" } else { "\u{E767}" }, if muted { BAD } else { icon_ink() }, 1, Some(Act::Mute));
     }
     if let Some(mr) = at(Act::Mixer) {
-        wash(dc, mr, if hot(Act::Mixer) { 0.18 } else { 0.09 }, sc(16));
+        drops::button(dc, 102, mr, false, hot(Act::Mixer));
         SelectObject(dc, f_glyph);
         let mixer = if winrust_common::style::icon_face() == "Segoe Fluent Icons" { "\u{F4C3}" } else { "\u{E9E9}" };
         crate::status::themes::control(dc, mixer, mr, pal().text, DT_CENTER);

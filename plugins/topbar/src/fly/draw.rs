@@ -189,6 +189,7 @@ unsafe fn paint_panel(hw: HWND, k: Kind, canvas: &mut crate::surface::Surface, c
         Kind::Wifi => paint_wifi(dc, k, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs),
         Kind::Bt => paint_bt(dc, k, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs),
         Kind::Net => mac_net(dc, w, h, &hot, [f_txt, f_small, f_semi, f_title]),
+        Kind::Mixer if crate::mac() => mac_mixer(dc, w, &hot, [f_txt, f_small, f_glyph, f_title, f_semi, f_gs]),
         Kind::Mixer => paint_mixer(dc, k, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs),
         Kind::Menu => paint_menu(dc, k, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs),
         Kind::Tools => paint_tools(dc, w, h, f_glyph),
@@ -201,8 +202,7 @@ unsafe fn paint_panel(hw: HWND, k: Kind, canvas: &mut crate::surface::Surface, c
     if k != Kind::Cal { drops::settle(dc); winrust_common::dwrite::finish_text_frame(); }
     if matches!(k, Kind::Start | Kind::Group) { folders(dc, bits, (cr.right, cr.bottom), [f_small, f_title]); }
     if k == Kind::Start { start::ctx::paint(dc, bits, (cr.right, cr.bottom), [f_txt, f_small, f_glyph]); }
-    drop(_pc);
-    SelectObject(dc, of);
+    drop(_pc); SelectObject(dc, of);
 }
 
 /// The section captions of the open menu (a jump list's "Tasks", "Recently closed"): small dim text over their rows, a

@@ -19,7 +19,7 @@ mod wifi;
 pub(in crate::fly::draw) use bt::paint_bt;
 pub(in crate::fly::draw) use cal::paint_cal;
 pub(in crate::fly::draw) use menu::{menu_two_lines, paint_menu};
-pub(in crate::fly::draw) use mixer::paint_mixer;
+pub(in crate::fly::draw) use mixer::{apps_label, no_apps, paint_mixer};
 pub(in crate::fly::draw) use quick::paint_quick;
 pub(in crate::fly::draw) use start::paint_start;
 pub(in crate::fly::draw) use start_group::paint_open_group;

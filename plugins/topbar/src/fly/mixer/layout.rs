@@ -54,7 +54,22 @@ pub(in crate::fly) fn available_logical_h() -> i32 {
 /// Current metrics for the live mixer app list.
 pub(in crate::fly) fn current_metrics() -> MixerMetrics {
     let n = super::MIXER_APPS.with_borrow(Vec::len);
-    mixer_metrics(n, available_logical_h())
+    let m = mixer_metrics(n, available_logical_h());
+    if crate::mac() { whole_rows(m) } else { m }
+}
+
+/// `m` with a list that ends with a whole row: Oxid's drops of glass are not cut off at an edge.
+fn whole_rows(m: MixerMetrics) -> MixerMetrics {
+    if m.max_scroll == 0 { return m; }
+    let rows = (m.apps_h - APPS_PAD * 2).max(0) / APP_ROW_H;
+    let apps_h = if rows == 0 { 0 } else { rows * APP_ROW_H + APPS_PAD * 2 };
+    MixerMetrics { apps_h, max_scroll: m.content_h - apps_h, panel_h: m.panel_h - (m.apps_h - apps_h), ..m }
+}
+
+/// How far the list is scrolled as it is drawn and clicked; in Oxid row by row (`whole_rows`).
+pub(in crate::fly) fn shown_scroll(m: &MixerMetrics) -> i32 {
+    let at = clamp_scroll(super::MIXER_SCROLL.get(), m.max_scroll);
+    if crate::mac() { (at + APP_ROW_H / 2) / APP_ROW_H * APP_ROW_H } else { at }
 }
 
 pub(in crate::fly) fn mixer_size() -> (i32, i32) {
@@ -107,14 +122,15 @@ pub(in crate::fly) fn mixer_rects() -> Vec<(RECT, Act)> {
         v.push((r(w - 46, 13, w - 14, 45), Act::MixerBack));
     }
     let out_top = MASTER_TOP + 4;
-    v.push((r(22, out_top, w - 22, out_top + MASTER_OUT_H), Act::MixerOutputs));
+    let side = if crate::mac() { 16 } else { 22 }; // in Oxid the row is a capsule as wide as the cards
+    v.push((r(side, out_top, w - side, out_top + MASTER_OUT_H), Act::MixerOutputs));
     let mv_top = out_top + MASTER_OUT_H + 2;
     v.push((r(22, mv_top + 1, 58, mv_top + 39), Act::Mute));
     v.push((r(60, mv_top, w - 22, mv_top + 40), Act::VolSlide));
 
     let vp_top = APPS_CARD_TOP;
     let vp_bot = APPS_CARD_TOP + m.apps_h;
-    let scroll = clamp_scroll(super::MIXER_SCROLL.get(), m.max_scroll);
+    let scroll = shown_scroll(&m);
     let pad_r = if m.max_scroll > 0 { 26 } else { 22 };
     super::MIXER_APPS.with_borrow(|apps| {
         for (i, app) in apps.iter().enumerate() {
@@ -133,7 +149,8 @@ pub(in crate::fly) fn mixer_rects() -> Vec<(RECT, Act)> {
     });
 
     if h > FOOT_H {
-        v.push((r(12, h - FOOT_H, w - 12, h - 8), Act::Settings("ms-settings:sound")));
+        let side = if crate::mac() { 16 } else { 12 };
+        v.push((r(side, h - FOOT_H, w - side, h - 8), Act::Settings("ms-settings:sound")));
     }
     v
 }
@@ -181,6 +198,16 @@ mod tests {
         let tiny_empty = mixer_metrics(0, 200);
         assert_eq!(tiny_empty.panel_h, 200);
         assert_eq!(tiny_empty.apps_h, 0);
+    }
+
+    #[test]
+    fn on_glass_the_list_ends_with_a_whole_row() {
+        let m = whole_rows(mixer_metrics(8, 460));
+        assert!(m.panel_h <= 460 && m.apps_h > 0);
+        assert_eq!((m.apps_h - APPS_PAD * 2) % APP_ROW_H, 0);
+        assert_eq!(m.max_scroll % APP_ROW_H, 0);
+        assert_eq!(whole_rows(mixer_metrics(8, 200)).apps_h, 0);
+        assert_eq!(whole_rows(mixer_metrics(3, 0)), mixer_metrics(3, 0));
     }
 
     #[test]
