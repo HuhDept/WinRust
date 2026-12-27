@@ -182,6 +182,9 @@ fn main() {
         if win_dpi > 0 && win_dpi != dpi {
             APP.with_borrow_mut(|a| a.dpi = win_dpi);
             refresh_fonts();
+            // The window was centered and sized for the primary monitor's scale: fit it to this monitor at its DPI
+            let q = winrust_common::place::centered(1010 * win_dpi / 96, 740 * win_dpi / 96);
+            SetWindowPos(hwnd, null_mut(), q.x, q.y, q.w, q.h, SWP_NOZORDER | SWP_NOACTIVATE);
         }
         let show = winrust_common::window_memory::restore(hwnd, "settings");
         if mini_start { mini::startup(hwnd, show); } else { bright::refresh(ping); }
