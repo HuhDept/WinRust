@@ -5,7 +5,10 @@ pub use super::wallpaper_we::defview_proc;
 use std::cell::Cell;
 use windows_sys::Win32::Graphics::Gdi::{BeginPaint, EndPaint, FillRect, HDC, PAINTSTRUCT, ScreenToClient};
 
-const WPE_FAST_POLLS: u8 = 20;
+// 120 x 150 ms = 18 s: Wallpaper Engine's own startup after logon often takes longer than the 3 s a short
+// settle window gave it (especially while Explorer's autostart is delayed), and until it is adopted the
+// desktop shows our static picture next to its live one. Polling stops as soon as its window is adopted.
+const WPE_FAST_POLLS: u8 = 120;
 
 pub unsafe fn spawn_workerw(h: HWND) {
     ensure_wpe_pair();
@@ -118,8 +121,8 @@ pub unsafe fn check_live(h: HWND, list: HWND) {
     scan_live_host(ww, h, &mons, &mut live, &mut cutouts, &mut screens);
     scan_live_host(WPE_ADOPTED.get() as HWND, h, &mons, &mut live, &mut cutouts, &mut screens);
     scan_live_host(h, h, &mons, &mut live, &mut cutouts, &mut screens);
-    // Only keep the 150ms fast-poll timer active during the short settle window after spawn_workerw;
-    // timer 7 (2s) still catches late Wallpaper Engine startups without waking the CPU at 150ms forever.
+    // Keep the 150ms fast-poll timer active during the logon settle window; once Wallpaper Engine is adopted
+    // it stops (the check above). Timer 7 (2s) still catches a much later startup without polling at 150ms forever.
     if WPE_ADOPTED.get() != 0 {
         WPE_POLL_LEFT.set(0);
     } else if WPE_POLL_LEFT.get() > 0 {
