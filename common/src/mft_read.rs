@@ -1,10 +1,10 @@
 //! Raw reading of a volume's $MFT and of the names in its records.
-use crate::{mft::{MASK, data_runs, fixup, rd}, t, tf};
+use crate::{mft::{MASK, data_runs, fixup, rd}, mft_io, mft_plan, mft_walk::drive_seeks, t, tf};
 use std::{mem::size_of, ptr};
 use windows_sys::Win32::{Foundation::*, Storage::FileSystem::*, System::{IO::DeviceIoControl, Ioctl::*}};
 
 /// Where the file table of an open volume lies.
-pub struct Table { runs: Vec<(u64, u64)>, cluster: u64, record: usize, bytes: u64 }
+pub struct Table { runs: Vec<(u64, u64)>, cluster: u64, record: usize, bytes: u64, sector: u32, drive: char, seeks: bool }
 
 impl Table {
     /// `h`: the volume, opened for reading.
@@ -24,26 +24,43 @@ impl Table {
         // the ioctl already hands back a record with the fixups undone (raw reads below do not)
         let runs = data_runs(&rec0).ok_or_else(|| t!("в записи $MFT нет потоков $DATA", "no $DATA runs in the $MFT record", ja: "$MFT レコードに $DATA のランがありません", pt: "não há runs $DATA no registro $MFT", zh: "$MFT 记录里没有 $DATA 数据运行", es: "el registro de $MFT no tiene tramos de $DATA", de: "keine $DATA-Läufe im $MFT-Eintrag", tr: "$MFT kaydında $DATA akışı yok", tw: "$MFT 記錄中沒有 $DATA 資料區段", uk: "у записі $MFT немає потоків $DATA", pl: "brak przebiegów $DATA w rekordzie $MFT").to_string())?;
         if vd.MftValidDataLength <= 0 { return Err(t!("размер таблицы MFT равен нулю", "the MFT valid data length is zero", tw: "MFT 有效資料長度為零", uk: "розмір таблиці MFT дорівнює нулю", es: "la longitud de datos válidos de la MFT es cero", de: "Die gültige Datenlänge der MFT ist null", pl: "długość prawidłowych danych MFT wynosi zero").to_string()); }
-        Ok(Self { runs, cluster: cl, record: rs, bytes: vd.MftValidDataLength as u64 })
+        let seeks = drive_seeks(drive).unwrap_or(false);
+        Ok(Self { runs, cluster: cl, record: rs, bytes: vd.MftValidDataLength as u64, sector: vd.BytesPerSector, drive, seeks })
     }
 
     pub fn records(&self) -> usize { self.bytes as usize / self.record }
 
     /// `f(record number, raw record)` over the table as it is on the disk, fixups not undone. Returns how many bytes of it were
     /// out of reach: a table in very many pieces keeps the places of some of them outside its first record.
+    /// On seek-penalty volumes, records may be delivered in ascending LCN order with their original VCN `record_id`.
     pub fn each(&self, h: HANDLE, mut f: impl FnMut(u32, &mut [u8])) -> Result<u64, String> {
+        if self.seeks && mft_plan::can_reorder_lcn(self.cluster, self.record) && self.sector <= mft_plan::ALIGN as u32 {
+            let plan = mft_plan::build_plan(
+                &self.runs, self.cluster, self.record, self.bytes, true,
+                mft_plan::HDD_CHUNK_BYTES, mft_plan::MAX_COALESCE_GAP, mft_plan::ALIGN,
+            ).map_err(|_| overflow_err())?;
+            if let Some(vol) = mft_io::open_overlapped_no_buffering(self.drive) {
+                mft_io::read_plan_overlapped(vol, &plan, self.record, mft_plan::HDD_CHUNK_BYTES, &mut f)
+                    .map_err(|e| read_err(e.pos as i64, e.code))?;
+                return Ok(plan.left);
+            }
+        }
+        self.each_sync_vcn(h, f)
+    }
+
+    fn each_sync_vcn(&self, h: HANDLE, mut f: impl FnMut(u32, &mut [u8])) -> Result<u64, String> {
         let (rs, mut left) = (self.record, self.bytes);
         let (mut idx, mut buf) = (0u32, vec![0u8; 4 << 20]);
         for &(lcn, clusters) in &self.runs {
             let mut len = clusters.saturating_mul(self.cluster).min(left);
             left -= len;
             if lcn == 0 { idx += (len / rs as u64) as u32; continue; } // sparse hole
-            let mut pos = run_byte_offset(lcn, self.cluster, len).ok_or_else(|| t!("смещение фрагмента MFT выходит за пределы допустимого диапазона", "MFT data run byte offset overflow", ja: "MFT データランのバイトオフセットがオーバーフローしました", pt: "estouro no deslocamento de bytes do trecho de dados da MFT", zh: "MFT 数据运行的字节偏移溢出", cs: "přetečení bajtového posunu úseku dat MFT", es: "desbordamiento del desplazamiento de bytes del tramo de datos de la MFT", de: "Byte-Offset-Überlauf im MFT-Datenlauf", fr: "dépassement du décalage d’octets d’un segment de données MFT", tr: "MFT veri akışı bayt konumu taşması", tw: "MFT 資料區段的位元組位移溢位", ko: "MFT 데이터 런의 바이트 오프셋이 오버플로되었습니다", uk: "зміщення фрагмента MFT виходить за межі допустимого діапазону", pl: "przepełnienie przesunięcia bajtowego przebiegu danych MFT").to_string())?;
+            let mut pos = run_byte_offset(lcn, self.cluster, len).ok_or_else(overflow_err)?;
             while len > 0 {
                 let want = len.min(buf.len() as u64) as usize;
                 let mut got = 0u32;
                 let ok = unsafe { SetFilePointerEx(h, pos, ptr::null_mut(), FILE_BEGIN) != 0 && ReadFile(h, buf.as_mut_ptr() as _, want as u32, &mut got, ptr::null_mut()) != 0 };
-                if !ok || got as usize != want { return Err(tf!("не удалось прочитать MFT на байте {0}, код {1}", "reading the MFT failed at byte {0}, error {1}", ja: "バイト {0} で MFT を読めません、エラー {1}", pt: "falha ao ler a MFT no byte {0}, erro {1}", zh: "读取 MFT 在字节 {0} 处失败，错误 {1}", es: "falló la lectura de la MFT en el byte {0}, error {1}", de: "Lesen der MFT bei Byte {0} fehlgeschlagen, Fehler {1}", tr: "MFT okuması {0} bayt konumunda başarısız, hata {1}", tw: "讀取 MFT 時在位元組 {0} 處失敗，錯誤 {1}", uk: "не вдалося прочитати MFT на байті {0}, код {1}", pl: "odczyt MFT nie powiódł się na bajcie {0}, błąd {1}", pos, unsafe { GetLastError() })); }
+                if !ok || got as usize != want { return Err(read_err(pos, unsafe { GetLastError() })); }
                 for c in buf[..want].chunks_exact_mut(rs) {
                     f(idx, c);
                     idx += 1;
@@ -54,6 +71,14 @@ impl Table {
         }
         Ok(left)
     }
+}
+
+fn overflow_err() -> String {
+    t!("смещение фрагмента MFT выходит за пределы допустимого диапазона", "MFT data run byte offset overflow", ja: "MFT データランのバイトオフセットがオーバーフローしました", pt: "estouro no deslocamento de bytes do trecho de dados da MFT", zh: "MFT 数据运行的字节偏移溢出", cs: "přetečení bajtového posunu úseku dat MFT", es: "desbordamiento del desplazamiento de bytes del tramo de datos de la MFT", de: "Byte-Offset-Überlauf im MFT-Datenlauf", fr: "dépassement du décalage d’octets d’un segment de données MFT", tr: "MFT veri akışı bayt konumu taşması", tw: "MFT 資料區段的位元組位移溢位", ko: "MFT 데이터 런의 바이트 오프셋이 오버플로되었습니다", uk: "зміщення фрагмента MFT виходить за межі допустимого діапазону", pl: "przepełnienie przesunięcia bajtowego przebiegu danych MFT").to_string()
+}
+
+fn read_err(pos: i64, code: u32) -> String {
+    tf!("не удалось прочитать MFT на байте {0}, код {1}", "reading the MFT failed at byte {0}, error {1}", ja: "バイト {0} で MFT を読めません、エラー {1}", pt: "falha ao ler a MFT no byte {0}, erro {1}", zh: "读取 MFT 在字节 {0} 处失败，错误 {1}", es: "falló la lectura de la MFT en el byte {0}, error {1}", de: "Lesen der MFT bei Byte {0} fehlgeschlagen, Fehler {1}", tr: "MFT okuması {0} bayt konumunda başarısız, hata {1}", tw: "讀取 MFT 時在位元組 {0} 處失敗，錯誤 {1}", uk: "не вдалося прочитати MFT на байті {0}, код {1}", pl: "odczyt MFT nie powiódł się na bajcie {0}, błąd {1}", pos, code)
 }
 
 fn run_byte_offset(lcn: u64, cl: u64, len: u64) -> Option<i64> {
