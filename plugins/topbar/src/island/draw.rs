@@ -116,11 +116,12 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
         let y = |v: i32| top_pad + sc(v);
         let btns = buttons(w, h, m.is_some(), face::timer_w(), DATE_W.get());
         let muted = VOL.get().1;
-        // the pointer's place in the track, or which output has the sound, in the place of the second line; what the other
-        // buttons do they show themselves (face.rs)
+        // in the place of the second line: the pointer's place in the track, which output has the sound, and what no picture
+        // says of the running timer; what a click does the buttons show themselves (face.rs)
         let label: Option<String> = match hot {
             Some(Btn::Seek) => m.filter(|m| m.len > 0).map(|m| format!("{} / {}", mmss(pos_now(m)), mmss(m.len))),
             Some(Btn::Output) => Some(OUTPUT_NAME.with_borrow(|n| if n.is_empty() { t!("Устройство звука", "Sound output", ar: "إخراج الصوت", tw: "音效輸出", zh: "声音输出", es: "Salida de sonido", uk: "Пристрій виведення звуку", fr: "Sortie audio", de: "Audioausgabe", tr: "Ses çıkışı", pl: "Wyjście dźwięku").to_string() } else { n.clone() })),
+            Some(Btn::Timer) if timer => Some(t!("Правый клик останавливает таймер", "Right click stops the timer", ar: "النقر بالزر الأيمن يوقف المؤقّت", tw: "按右鍵停止計時", zh: "右键停止计时", ja: "右クリックでタイマーを停止", ko: "오른쪽 클릭으로 타이머 중지", es: "Clic derecho detiene el temporizador", uk: "Правий клік зупиняє таймер", fr: "Un clic droit arrête le minuteur", de: "Rechtsklick stoppt den Timer", tr: "Sağ tık zamanlayıcıyı durdurur", pt: "Clique direito para o temporizador", pl: "Prawy przycisk zatrzymuje minutnik").to_string()),
             _ => None,
         };
         match m {
