@@ -91,7 +91,6 @@ pub fn set(file: &str) -> Result<(), String> {
     if let Some(key) = chosen() {
         wallpaper::set_screen(&key, Path::new(file)).map_err(|e| e.to_string())?;
         live_wallpaper::off_on(&key);
-        wallpaper::end_slideshow();
         return Ok(());
     }
     wallpaper::clear_screens().map_err(|e| e.to_string())?;

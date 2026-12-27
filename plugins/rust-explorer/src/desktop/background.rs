@@ -21,10 +21,7 @@ pub(crate) fn set_wallpaper(h: HWND, p: &Path) {
 pub(crate) fn set_screen_wallpaper(h: HWND, screen: usize, p: &Path) {
     let Some(d) = winrust_common::live_wallpaper::displays().into_iter().nth(screen).filter(|d| !d.key.is_empty()) else { return };
     match winrust_common::wallpaper::set_screen(&d.key, p) {
-        Ok(()) => {
-            winrust_common::live_wallpaper::off_on(&d.key);
-            winrust_common::wallpaper::end_slideshow();
-        }
+        Ok(()) => winrust_common::live_wallpaper::off_on(&d.key),
         Err(e) => warn(h, &e.to_string()),
     }
 }
