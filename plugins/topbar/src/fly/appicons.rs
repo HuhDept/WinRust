@@ -19,6 +19,20 @@ impl IconQueue {
         self.queued.clear();
     }
 
+    /// False when it already waits; `first`: it is on screen, so before the ones that wait, itself included.
+    fn add(&mut self, path: Vec<u16>, px: i32, first: bool) -> bool {
+        let new = self.queued.insert(path.clone());
+        if first {
+            let waits = self.fifo.iter().position(|q| q.0 == path);
+            if !new && waits.is_none() { return false; } // being loaded right now
+            if let Some(i) = waits { self.fifo.remove(i); }
+            self.fifo.push_front((path, px, self.generation));
+        } else if new {
+            self.fifo.push_back((path, px, self.generation));
+        }
+        new
+    }
+
     fn finish(&mut self, path: &[u16], generation: u64) -> bool {
         generation == self.generation && self.queued.remove(path)
     }
@@ -29,10 +43,10 @@ static ICON_DONE: Mutex<Vec<(Vec<u16>, isize)>> = Mutex::new(Vec::new());
 
 fn icon_worker() -> &'static (Mutex<IconQueue>, Condvar) {
     ICON_WORK.get_or_init(|| {
-        let pair = (Mutex::new(IconQueue::default()), Condvar::new());
-        crate::shared::spawn(|| unsafe {
+        // several: the shell takes up to a second for some icons it has not cached, and all the others waited behind them
+        for _ in 0..4 { crate::shared::spawn(|| unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-            let (lock, cvar) = ICON_WORK.get().unwrap();
+            let (lock, cvar) = icon_worker(); // waits until the pair below is in place
             loop {
                 let item = {
                     let mut q = lock.lock().unwrap();
@@ -57,17 +71,14 @@ fn icon_worker() -> &'static (Mutex<IconQueue>, Condvar) {
                     PostMessageW(hw as HWND, WM_APP_ICON, 0, 0);
                 }
             }
-        });
-        pair
+        }); }
+        (Mutex::new(IconQueue::default()), Condvar::new())
     })
 }
 
-pub(super) fn enqueue_icon(path: Vec<u16>, px: i32) {
+pub(super) fn enqueue_icon(path: Vec<u16>, px: i32, first: bool) {
     let (lock, cvar) = icon_worker();
-    let mut q = lock.lock().unwrap();
-    if q.queued.insert(path.clone()) {
-        let generation = q.generation;
-        q.fifo.push_back((path, px, generation));
+    if lock.lock().unwrap().add(path, px, first) {
         cvar.notify_one();
     }
 }
@@ -81,18 +92,19 @@ pub(super) fn enqueue_missing_icons() {
     ICONS.with_borrow_mut(|m| {
         for a in apps.iter().filter(|a| !a.is_group) {
             if !m.contains_key(&a.path) {
-                enqueue_icon(a.path.clone(), px);
+                enqueue_icon(a.path.clone(), px, false);
             }
         }
         for path in pin_paths {
             if !m.contains_key(&path) {
-                enqueue_icon(path, px);
+                enqueue_icon(path, px, false);
             }
         }
     });
 }
 
-/// Clears cached Start icons (e.g. when the user changes icon size) so they reload at the new size.
+/// Clears cached Start icons (e.g. when the user changes icon size) so they reload at the new size: right away, not when
+/// Start opens next.
 pub unsafe fn clear_icons() {
     if let Some((lock, _)) = ICON_WORK.get() {
         lock.lock().unwrap().reset();
@@ -110,6 +122,7 @@ pub unsafe fn clear_icons() {
             DestroyIcon(ic as HICON);
         }
     }
+    enqueue_missing_icons();
 }
 
 pub(super) unsafe fn drain_ready_icons() -> bool {
@@ -155,4 +168,18 @@ fn old_icon_result_cannot_consume_a_new_request_for_the_same_path() {
     assert!(q.queued.insert(path.clone()));
     assert!(!q.finish(&path, old));
     assert!(q.finish(&path, q.generation));
+}
+
+#[test]
+fn icons_on_screen_are_loaded_before_the_rest_of_the_list() {
+    let mut q = IconQueue::default();
+    let order = |q: &IconQueue| q.fifo.iter().map(|x| x.0[0]).collect::<Vec<_>>();
+    assert!(q.add(vec![1], 48, false) && q.add(vec![2], 48, false) && q.add(vec![3], 48, false));
+    assert!(!q.add(vec![2], 48, false));
+    assert!(!q.add(vec![3], 48, true)); // waited: moves up, once
+    assert!(q.add(vec![4], 48, true));
+    assert_eq!(order(&q), [4, 3, 1, 2]);
+    q.fifo.pop_front();
+    assert!(!q.add(vec![4], 48, true)); // being loaded: not a second time
+    assert_eq!(order(&q), [3, 1, 2]);
 }

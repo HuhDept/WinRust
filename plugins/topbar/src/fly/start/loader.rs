@@ -207,7 +207,7 @@ pub fn load_apps() {
         return;
     }
     for path in warm {
-        enqueue_icon(path, px);
+        enqueue_icon(path, px, false);
     }
     let hw = START_HW.load(Relaxed);
     if hw != 0 {
