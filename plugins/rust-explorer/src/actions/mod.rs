@@ -154,7 +154,7 @@ use from_zip::changed_after;
 mod opening;
 pub(super) use opening::{MOST, open_all, open_row};
 mod open;
-pub(crate) use open::{is_lnk, link_runas, run_admin, shell_execute_path};
+pub(crate) use open::{is_lnk, link_runas, run_admin, run_admin_in, shell_execute_path};
 mod paste;
 mod pasted;
 mod shell_transfer;
