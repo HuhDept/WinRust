@@ -132,8 +132,8 @@ pub(super) unsafe fn queue_enter_switch(bar: HWND) {
     }
 }
 
-pub(super) fn should_probe_win(fullscreen: bool, blocked: bool, already_down: bool) -> bool {
-    !already_down && (fullscreen || blocked)
+pub(super) fn should_probe_win(fullscreen: bool, blocked: bool, already_down: bool, explorer_up: bool) -> bool {
+    explorer_up && !already_down && (fullscreen || blocked)
 }
 
 pub(super) fn arm_suppress(now: u64, sent: bool, fullscreen: bool) -> u64 {
