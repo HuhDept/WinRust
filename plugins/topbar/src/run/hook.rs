@@ -3,8 +3,8 @@
 use super::*;
 use super::desktops::lock_pressed;
 use super::hook_match::{
-    InjectedAction, chord_needs_masked_release, held_after, is_lock_key, is_win_mask_vk, match_touchpad_gesture,
-    should_open_start_on_win_up, should_swallow_win_down, step_injected_gesture, volume_key,
+    InjectedAction, chord_needs_masked_release, held_after, is_lock_key, is_own_injected, is_win_mask_vk, match_touchpad_gesture,
+    should_handle_hook_event, should_open_start_on_win_up, should_swallow_win_down, step_injected_gesture, volume_key,
 };
 use super::hook_shortcuts::handle_shortcuts;
 use super::remote::{AltTabAction, alt_tab_action};
@@ -39,8 +39,8 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
         } else if down0 && [VK_VOLUME_UP, VK_VOLUME_DOWN, VK_VOLUME_MUTE].iter().any(|&vk| k.vkCode == vk as u32) {
             island::keys(0);
         }
-        // without explorer nobody handles the volume keys, and Surface's power + volume-up arrives as an injected Win+PrtSc
-        // (the injected events are skipped below, so these two are taken before that check)
+        // Without Explorer nobody handles the volume keys, and Surface's power + volume-up arrives as an injected Win+PrtSc.
+        // Kept before the main pipeline so volume keys and Surface PrtSc map directly to VOLKEY / SNIP before shortcut matching.
         if !EXPLORER_UP.load(Relaxed) {
             // let through, a key nobody took comes back as a shell APPCOMMAND and still changes the volume (`handle_appcommand`)
             if let Some(v) = volume_key(k.vkCode, opt(Opt::NoVolKeys) != 0) {
@@ -50,7 +50,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 }
                 return 1;
             }
-            if k.flags & LLKHF_INJECTED != 0 && crate::snip::owns_injected(opt(Opt::NoSnip) != 0, crate::snip::external_capture_running(), k.vkCode) {
+            if k.flags & LLKHF_INJECTED != 0 && !is_own_injected(k.flags, k.dwExtraInfo) && crate::snip::owns_injected(opt(Opt::NoSnip) != 0, crate::snip::external_capture_running(), k.vkCode) {
                 static PRINT: AtomicBool = AtomicBool::new(false);
                 if lock_pressed(&PRINT, down0) {
                     let alt = GetAsyncKeyState(VK_MENU as i32) < 0;
@@ -59,12 +59,13 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 return 1;
             }
         }
+        let own_injected = is_own_injected(k.flags, k.dwExtraInfo);
         // Precision Touchpad gestures arrive as injected Win chords (tap -> Win+Ctrl+Shift+F22, swipe down -> Win+D,
-        // swipe up -> Win+Tab). Injected keys are skipped below, so handle them here and mask Win's release with 0xE8.
-        if k.flags & LLKHF_INJECTED != 0 {
+        // swipe up -> Win+Tab). Handle them before the main pipeline and mask Win's release with 0xE8.
+        if k.flags & LLKHF_INJECTED != 0 && !own_injected {
             static SWALLOWED: AtomicU32 = AtomicU32::new(0);
             static MASK_WIN: AtomicBool = AtomicBool::new(false);
-            let g = match_touchpad_gesture(k.vkCode, held_mods(k), REMOTE_FG.load(Relaxed), EXPLORER_UP.load(Relaxed), k.dwExtraInfo == PROBE_TAG);
+            let g = match_touchpad_gesture(k.vkCode, held_mods(k), REMOTE_FG.load(Relaxed), EXPLORER_UP.load(Relaxed));
             match step_injected_gesture(&SWALLOWED, &MASK_WIN, k.vkCode, down0, g) {
                 InjectedAction::Trigger(g) => { dispatch_touchpad_gesture(g); return 1; }
                 InjectedAction::Swallow => return 1,
@@ -80,11 +81,11 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
         if is_win_mask_vk(k.vkCode, down0) {
             WIN_ALONE.store(false, Relaxed);
         }
-        let ((prev_win, next_win), win_swallowed) = track_win_key(k.vkCode, down0, k.flags & LLKHF_INJECTED != 0);
-        if win_swallowed || track_alt_key(k.vkCode, down0, k.flags & LLKHF_INJECTED != 0) {
+        let ((prev_win, next_win), win_swallowed) = track_win_key(k.vkCode, down0, own_injected);
+        if win_swallowed || track_alt_key(k.vkCode, down0, own_injected) {
             return 1;
         }
-        if k.flags & LLKHF_INJECTED == 0 {
+        if should_handle_hook_event(k.flags, k.dwExtraInfo) {
             WIN_HELD.store(held_after(WIN_HELD.load(Relaxed), k.vkCode, down0), Relaxed); // also when Win was let go first
             // the release of a key swallowed at key-down (SendInput blocked) is swallowed too
             if !down0 {

@@ -2,6 +2,18 @@
 
 use super::*;
 
+/// True when a `WH_KEYBOARD_LL` event was injected by `topbar` itself (`SendInput` / `keybd_event`).
+/// External injected keys (e.g. Sunshine / Apollo at same or lower IL, macros, Precision Touchpad) return `false` (#3816).
+pub(super) fn is_own_injected(flags: u32, extra_info: usize) -> bool {
+    flags & LLKHF_INJECTED != 0 && matches!(extra_info, SYNTH_TAG | PROBE_TAG)
+}
+
+/// True when `kb_hook` should run its main shortcut, Win-key, and Alt+Tab pipeline:
+/// physical keys and external injected keys (Sunshine / Apollo), never `topbar`'s own synthetic input (#3816).
+pub(super) fn should_handle_hook_event(flags: u32, extra_info: usize) -> bool {
+    !is_own_injected(flags, extra_info)
+}
+
 /// The modifiers Windows holds around the F22 it injects for a three-finger tap set to "Search": exactly Win+Ctrl+Shift.
 pub(super) fn touchpad_search_tap(mods: u32) -> bool {
     mods == sc::MOD_WIN | sc::MOD_CONTROL | sc::MOD_SHIFT
@@ -20,9 +32,8 @@ pub(super) fn match_touchpad_gesture(
     mods: u32,
     remote_fg: bool,
     explorer_up: bool,
-    own_probe: bool,
 ) -> Option<TouchpadGesture> {
-    if remote_fg || own_probe {
+    if remote_fg {
         return None;
     }
     if vk == VK_F22 as u32 && touchpad_search_tap(mods) {

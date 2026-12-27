@@ -17,7 +17,6 @@ mod run_tests;
 pub(super) static WIN_ALONE: AtomicBool = AtomicBool::new(false);
 pub(super) static REMOTE_FG: AtomicBool = AtomicBool::new(false);
 
-const PROBE_TAG: usize = 0x5752_5442;
 static TILE_KEY_DOWN: AtomicBool = AtomicBool::new(false);
 static TILE_VK: AtomicU32 = AtomicU32::new(0);
 static WIN_DOWN: AtomicU8 = AtomicU8::new(0); // LWin 1, RWin 2, from every event the hook sees

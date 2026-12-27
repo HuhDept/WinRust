@@ -129,7 +129,11 @@ pub(super) unsafe fn start_menu(cx: i32) {
             "!term_admin" => open_terminal_admin(),
             "!run" => run_box(),
             "!desktop" => winrust_common::desktop::toggle(),
-            "!taskview" => keys(&[VK_LWIN, VK_TAB]), // virtual desktops (#83)
+            "!taskview" => if EXPLORER_UP.load(Relaxed) {
+                keys(&[VK_LWIN, VK_TAB]); // virtual desktops (#83)
+            } else {
+                PostMessageW(BAR.load(Relaxed) as HWND, WIN_TAB, 0, 0);
+            },
             "!lock" => if ask_power(0) { quiet(Command::new("rundll32.exe").args(["user32.dll,LockWorkStation"])) },
             "!sleep" => if ask_power(1) { fly::sleep_now() },
             "!hibernate" => if ask_power(4) { let _ = winrust_common::power::shutdown_exe(&["/h"]); },
