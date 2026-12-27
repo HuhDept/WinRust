@@ -172,6 +172,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
             if c == 27 {
                 return 0; // handled in WM_KEYDOWN(VK_ESCAPE)
             } else if k == Kind::Cal && cal_reminders_on() {
+                reset_caret_timer(hw); // shown while typing
                 // typing in the calendar goes to the reminder field (the month alone has none)
                 quick_time::dismiss();
                 REM_PAST.set(false);
