@@ -9,7 +9,20 @@ mod swap;
 mod engine;
 
 use ed25519_dalek::{Signer, SigningKey};
-use engine::{ReleaseConfig, ReleaseTransport, check_release, combine_outcomes, available_version, needs_update, place_own};
+use engine::{ReleaseConfig, ReleaseTransport, combine_outcomes, needs_update, place_own};
+
+fn available_version(base: &str, work: &Path, key: &str, current_ver: &str, transport: &impl ReleaseTransport) -> Result<Option<String>, String> {
+    engine::available_version_for(base, work, key, current_ver, false, transport)
+}
+
+fn check_release(
+    cfg: &ReleaseConfig<'_>,
+    transport: &impl ReleaseTransport,
+    resolve_targets: &impl Fn(&str) -> Vec<PathBuf>,
+    place_missing: &impl Fn(&Path, &Path) -> Result<(), String>,
+) -> Result<String, String> {
+    engine::check_release_with_restore(cfg, false, transport, resolve_targets, place_missing)
+}
 use manifest::{hex, sha256_hex};
 use std::{
     collections::HashMap,
@@ -247,7 +260,7 @@ fn manual_check_requires_consent_and_pins_the_version() {
     let work = temp_root("manual");
     let base = "https://example.test/releases";
     let (transport, key) = build_release(base, "v0.8.8", &[]);
-    let check = |current| engine::available_version(base, &work, &key, current, &transport);
+    let check = |current| available_version(base, &work, &key, current, &transport);
     let never = |_: &str| -> Result<String, String> { panic!("unexpected installation") };
     assert!(engine::manual_update(check("v0.8.7"), |_| false, never).unwrap().is_none());
     assert!(engine::manual_update(check("v0.8.8"), |_| panic!(), never).unwrap().is_none());
@@ -357,5 +370,44 @@ fn explicit_stable_restore_keeps_ed25519_mandatory() {
     // Explicit restore with matching owner signature and exact approved version restores Stable.
     assert!(engine::check_release_with_restore(&cfg, true, &transport, &|_| vec![target.clone()], &copy_place).is_ok());
     assert_eq!(fs::read(&target).unwrap(), b"stable-bytes");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn wait_for_next_stable_allows_equal_semver_over_dev_build_but_refuses_downgrade() {
+    let root = temp_root("wait-equal");
+    let (work, home) = (root.join("work"), root.join("home"));
+    fs::create_dir_all(&work).unwrap();
+    fs::create_dir_all(&home).unwrap();
+    fs::write(home.join("version.txt"), "v0.9.0").unwrap();
+    let dev = winrust_common::install::DevBuildIdentity {
+        commit_sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
+        run_id: 700, run_number: 4500, arch: winrust_common::dev_updates::Arch::X64, version: "v0.9.0".into(),
+    };
+    winrust_common::install::write_dev_build_in(&home, &dev).unwrap();
+    let target = root.join("WinRust.exe");
+    fs::write(&target, b"dev-090").unwrap();
+    let base = "https://example.test/releases";
+    let (transport, key) = build_release(base, "v0.9.0", &[("WinRust.exe", b"stable-090")]);
+
+    // Probe allows equal semver only when allow_equal = true.
+    assert_eq!(engine::available_version_for(base, &work, &key, "v0.9.0", false, &transport).unwrap(), None);
+    assert_eq!(engine::available_version_for(base, &work, &key, "v0.9.0", true, &transport).unwrap().as_deref(), Some("v0.9.0"));
+
+    // Baseline v0.9.0 suppresses v0.9.0; baseline v0.8.10 allows replacing dev v0.9.0 with Stable v0.9.0.
+    let cfg = ReleaseConfig { base, work: &work, home: &home, running_own: None, key: &key, approved: None };
+    let skipped = engine::check_release_with_policy(&cfg, false, Some("v0.9.0"), &transport, &|_| vec![target.clone()], &copy_place).unwrap();
+    assert!(winrust_common::install::is_up_to_date(&skipped));
+    assert_eq!(fs::read(&target).unwrap(), b"dev-090");
+
+    let replaced = engine::check_release_with_policy(&cfg, false, Some("v0.8.10"), &transport, &|_| vec![target.clone()], &copy_place).unwrap();
+    assert!(replaced.contains("WinRust.exe"));
+    assert_eq!(fs::read(&target).unwrap(), b"stable-090");
+
+    // Older Stable v0.8.9 is still refused as Rollback even with a wait baseline of v0.8.8.
+    let (old_transport, old_key) = build_release(base, "v0.8.9", &[("WinRust.exe", b"old-089")]);
+    let old_cfg = ReleaseConfig { key: &old_key, ..cfg };
+    assert!(engine::check_release_with_policy(&old_cfg, false, Some("v0.8.8"), &old_transport, &|_| vec![target.clone()], &copy_place).is_err());
+    assert_eq!(fs::read(&target).unwrap(), b"stable-090");
     let _ = fs::remove_dir_all(&root);
 }

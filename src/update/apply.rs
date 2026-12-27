@@ -72,11 +72,10 @@ pub(crate) fn autoupdate_apply() -> Result<String, String> {
     let work = home().join(format!("update-{}", std::process::id()));
     let _ = fs::remove_dir_all(&work);
     fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
-    let pending_stable = i18n::install::read_pending_stable_entry_in(&home());
-    let r = dev_channel::run_stage2_with_dev_backup_in(&home(), None, || from_self(&work), dev_channel::persist_stable_channel_reg);
-    if r.is_ok() && pending_stable.as_ref().is_some_and(|p| p.kind == i18n::install::PendingStableKind::Wait) {
-        dev_channel::clear_dev_after_stable_apply(true);
-    }
+    let r = dev_channel::run_stage2_with_dev_backup_in(
+        &home(), None, || from_self(&work),
+        dev_channel::persist_stable_channel_reg, dev_channel::clear_wait_baseline_reg,
+    );
     let _ = fs::remove_dir_all(&work);
     sync_updater_presence(&self_exe());
     if autoupdate_enabled() && PLUGINS.iter().any(|p| (p.installed)()) {
@@ -139,7 +138,10 @@ pub(crate) fn autoupdate(approved: Option<&str>) -> Result<String, String> {
             // Release UpdateLock before invoking the newly swapped WinRust.exe: its `autoupdate apply` (and legacy
             // releases like v0.8.7 that fall back to `WinRust.exe autoupdate`) acquires the same mutex itself.
             drop(lock);
-            dev_channel::run_stage2_with_dev_backup_in(&home(), transition_stable.as_ref(), run_self_apply, dev_channel::persist_stable_channel_reg)
+            dev_channel::run_stage2_with_dev_backup_in(
+                &home(), transition_stable.as_ref(), run_self_apply,
+                dev_channel::persist_stable_channel_reg, dev_channel::clear_wait_baseline_reg,
+            )
         }
         // A failed manual check, or the standalone updater, which never overwrites plugins with its own payload.
         Stage2::Skip => Ok(String::new()),
@@ -147,7 +149,10 @@ pub(crate) fn autoupdate(approved: Option<&str>) -> Result<String, String> {
             // The lock stays held here: `from_self` swaps plugin exes and writes plugins.txt.
             let w2 = home().join(format!("update-self-{}", std::process::id()));
             let _ = fs::create_dir_all(&w2);
-            let out = dev_channel::run_stage2_with_dev_backup_in(&home(), transition_stable.as_ref(), || from_self(&w2), dev_channel::persist_stable_channel_reg);
+            let out = dev_channel::run_stage2_with_dev_backup_in(
+                &home(), transition_stable.as_ref(), || from_self(&w2),
+                dev_channel::persist_stable_channel_reg, dev_channel::clear_wait_baseline_reg,
+            );
             let _ = fs::remove_dir_all(&w2);
             out
         }
@@ -158,9 +163,6 @@ pub(crate) fn autoupdate(approved: Option<&str>) -> Result<String, String> {
             Ok(m) => log(&format!("autoupdate: {m}")),
             Err(e) => log(&tf!("autoupdate: ОШИБКА {e}", "autoupdate: ERROR {e}", ar: "التحديث التلقائي: خطأ {e}", ja: "自動更新: エラー {e}", pt: "autoupdate: ERRO {e}", zh: "autoupdate: 错误 {e}", es: "actualización automática: ERROR {e}", de: "autoupdate: FEHLER {e}", fr: "mise à jour automatique : ERREUR {e}", tr: "autoupdate: HATA {e}", tw: "autoupdate：錯誤 {e}", uk: "autoupdate: ПОМИЛКА {e}", pl: "autoaktualizacja: BŁĄD {e}")),
         }
-    }
-    if own.is_ok() && !matches!(stage2, Stage2::Skip) && transition_stable.as_ref().is_some_and(|p| p.kind == i18n::install::PendingStableKind::Wait) {
-        dev_channel::clear_dev_after_stable_apply(true);
     }
     let outcome = combine_outcomes(r, own);
     if outcome.is_ok() {

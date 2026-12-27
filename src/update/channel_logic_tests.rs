@@ -72,26 +72,26 @@ fn updater_retry_invokes_installed_exe_with_apply_only_and_verifies_markers() {
 
     // Failed child leaves markers pending.
     let mut seen = Vec::new();
-    let err = retry_installed_apply_in(&updater, &installed, &dir, "v0.8.9", |exe, args| {
+    let err = retry_installed_apply_in(&updater, &installed, &dir, |exe, args| {
         seen.push((exe.to_path_buf(), args.iter().map(|s| (*s).to_string()).collect::<Vec<_>>()));
         Err("exit 1".into())
-    });
+    }, || Ok(()), || Ok(()));
     assert!(err.is_err());
     assert_eq!(seen, vec![(installed.clone(), vec!["autoupdate".into(), "apply".into()])]);
     assert!(pending_in(&dir, "v0.8.9"));
 
     // Child returning Ok without updating markers must NOT report success.
-    let stale = retry_installed_apply_in(&updater, &installed, &dir, "v0.8.9", |_exe, _args| Ok(String::new()));
+    let stale = retry_installed_apply_in(&updater, &installed, &dir, |_exe, _args| Ok(String::new()), || Ok(()), || Ok(()));
     assert!(stale.is_err());
     assert!(pending_in(&dir, "v0.8.9"));
 
     // Child invoking installed WinRust.exe autoupdate apply updates markers and succeeds with zero downloads.
-    let ok = retry_installed_apply_in(&updater, &installed, &dir, "v0.8.9", |exe, args| {
+    let ok = retry_installed_apply_in(&updater, &installed, &dir, |exe, args| {
         assert_eq!(exe, installed);
         assert_eq!(args, &["autoupdate", "apply"]);
         write_plugin_markers_in(&dir, "v0.8.9", &expected_plugin_marker(&dir, "v0.8.9"))?;
         Ok("refreshed".into())
-    });
+    }, || Ok(()), || Ok(()));
     assert!(ok.is_ok());
     assert!(!pending_in(&dir, "v0.8.9"));
     let _ = fs::remove_dir_all(&dir);
@@ -123,22 +123,65 @@ fn marker_write_failure_and_manual_same_semver_stable_restore_stay_pending_until
 }
 
 #[test]
-fn finalize_restore_preserves_previous_identity_on_failure_and_clears_on_success() {
-    let dir = temp_dir("restore");
+fn restore_without_swapping_launcher_requires_verified_refresh_and_allows_already_current() {
+    let dir = temp_dir("restore-no-swap");
     let id = DevBuildIdentity {
         commit_sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
-        run_id: 500, run_number: 4306, arch: Arch::X64, version: "v0.8.9".into(),
+        run_id: 500, run_number: 4306, arch: Arch::X64, version: "v0.9.0".into(),
     };
+    fs::write(dir.join("version.txt"), "v0.9.0").unwrap();
+    fs::write(dir.join("plugins.txt"), "v0.9.0").unwrap();
+    fs::write(plugins_build_file_in(&dir), id.plugin_marker()).unwrap();
     write_dev_build_in(&dir, &id).unwrap();
+    let restore = PendingStable::restore("v0.9.0");
     let mut reg_called = false;
-    assert!(finalize_restore_in(&dir, "v0.8.9", Err("sig failed".into()), || { reg_called = true; Ok(()) }).is_err());
-    assert!(!reg_called);
-    assert_eq!(installed_dev_build_in(&dir), Some(id));
-    assert!(finalize_restore_in(&dir, "v0.8.9", Ok("v0.8.9: updated".into()), || { reg_called = true; Ok(()) }).is_ok());
-    assert!(reg_called);
+
+    // 1. Standalone Updater (swapped_self=false, is_installed_launcher=false) with stale dev plugins:
+    //    must route to child `WinRust.exe autoupdate apply`, never accept empty Ok without updating markers,
+    //    and preserve dev-build.txt + pending-stable.txt + Developer channel on failure.
+    let mut used_child = None;
+    let err = run_restore_stage2_in(&dir, "v0.9.0", false, false, |uc| {
+        used_child = Some(uc);
+        assert_eq!(installed_dev_build_in(&dir), None);
+        assert_eq!(expected_plugin_marker(&dir, "v0.9.0"), "stable:v0.9.0");
+        Ok(String::new())
+    }, || { reg_called = true; Ok(()) }, || panic!("Restore must not call clear_wait_reg"));
+    assert_eq!(used_child, Some(true));
+    assert!(err.is_err() && !reg_called);
+    assert_eq!(installed_dev_build_in(&dir), Some(id.clone()));
+    assert_eq!(read_pending_stable_entry_in(&dir), Some(restore.clone()));
+    assert_eq!(fs::read_to_string(plugins_build_file_in(&dir)).unwrap(), id.plugin_marker());
+
+    // 2. Installed launcher (swapped_self=false, is_installed_launcher=true) with stale dev plugins:
+    //    runs in-process with dev-build.txt hidden and pending-stable.txt set, so marker is `stable:v0.9.0`.
+    let mut used_in_proc = None;
+    let ok_in_proc = run_restore_stage2_in(&dir, "v0.9.0", false, true, |uc| {
+        used_in_proc = Some(uc);
+        let marker = expected_plugin_marker(&dir, "v0.9.0");
+        assert_eq!(marker, "stable:v0.9.0");
+        assert!(should_refresh_plugins("v0.9.0", "v0.9.0", "v0.9.0", &id.plugin_marker(), &marker));
+        write_plugin_markers_in(&dir, "v0.9.0", &marker)?;
+        Ok("refreshed".into())
+    }, || { reg_called = true; Ok(()) }, || panic!("Restore must not call clear_wait_reg"));
+    assert_eq!(used_in_proc, Some(false));
+    assert!(ok_in_proc.is_ok() && reg_called);
     assert_eq!(installed_dev_build_in(&dir), None);
-    assert_eq!(fs::read_to_string(plugins_build_file_in(&dir)).unwrap(), "stable:v0.8.9");
-    assert_eq!(fs::read_to_string(dir.join("plugins.txt")).unwrap(), "v0.8.9");
+    assert_eq!(read_pending_stable_entry_in(&dir), None);
+    assert_eq!(fs::read_to_string(plugins_build_file_in(&dir)).unwrap(), "stable:v0.9.0");
+
+    // 3. Legitimate already-current Stable installation (version/plugins/plugins-build already `stable:v0.9.0`):
+    //    standalone Updater still routes through child (no-op) and completes finalization cleanly.
+    reg_called = false;
+    write_dev_build_in(&dir, &id).unwrap();
+    let ok_current = run_restore_stage2_in(&dir, "v0.9.0", false, false, |uc| {
+        assert!(uc);
+        assert!(!should_refresh_plugins("v0.9.0", "v0.9.0", "v0.9.0", "stable:v0.9.0", &expected_plugin_marker(&dir, "v0.9.0")));
+        Ok(String::new())
+    }, || { assert!(read_pending_stable_in(&dir).is_some()); reg_called = true; Ok(()) }, || panic!("Restore must not call clear_wait_reg"));
+    assert!(ok_current.is_ok() && reg_called);
+    assert_eq!(installed_dev_build_in(&dir), None);
+    assert_eq!(read_pending_stable_entry_in(&dir), None);
+    assert_eq!(fs::read_to_string(plugins_build_file_in(&dir)).unwrap(), "stable:v0.9.0");
     assert!(!should_offer_stable_after_wait("v0.8.9", "v0.8.9"));
     assert!(should_offer_stable_after_wait("v0.8.9", "v0.8.10"));
     let _ = fs::remove_dir_all(&dir);
@@ -176,24 +219,31 @@ fn failed_stable_stage2_recovers_after_restart_without_forcing_hide_dev() {
         assert_eq!(installed_dev_build_in(&dir), None);
         assert_eq!(expected_plugin_marker(&dir, "v0.8.10"), "stable:v0.8.10");
         Err("plugin locked".into())
-    }, || panic!("Wait must not force channel reg write"));
+    }, || panic!("Wait must not force channel reg write"), || panic!("Wait must not clear baseline on failure"));
     assert!(fail.is_err());
-    clear_wait_after_stage2_in(&dir, true, UpdateChannel::Stable, true, || wait_cleared = true);
     assert!(!wait_cleared, "wait baseline must remain while pending-stable.txt exists");
     assert_eq!(installed_dev_build_in(&dir), Some(id.clone()));
-    assert_eq!(read_pending_stable_entry_in(&dir), Some(wait_target));
+    assert_eq!(read_pending_stable_entry_in(&dir), Some(wait_target.clone()));
     assert!(pending_in(&dir, "v0.8.10"));
 
-    // Fresh process retry (target_stable = None, no forced hide_dev): reads pending-stable.txt from disk.
-    let ok = run_stage2_with_dev_backup_in(&dir, None, || {
+    // Attempt 1b: DevWaitBaseline delete fails -> recovery metadata stays intact.
+    let reg_fail = run_stage2_with_dev_backup_in(&dir, None, || {
         let marker = expected_plugin_marker(&dir, "v0.8.10");
         assert_eq!(marker, "stable:v0.8.10");
         write_plugin_markers_in(&dir, "v0.8.10", &marker)?;
         Ok("v0.8.10: updated".into())
-    }, || panic!("Wait must not force channel reg write"));
+    }, || panic!("Wait must not force channel reg write"), || Err("win32 5".into()));
+    assert!(reg_fail.unwrap_err().contains("clear wait baseline:"));
+    assert_eq!(installed_dev_build_in(&dir), Some(id));
+    assert_eq!(read_pending_stable_entry_in(&dir), Some(wait_target));
+    assert!(pending_in(&dir, "v0.8.10"));
+
+    // Fresh process retry (target_stable = None, no forced hide_dev): clears baseline BEFORE removing metadata.
+    let ok = run_stage2_with_dev_backup_in(&dir, None, || Ok("v0.8.10: updated".into()),
+        || panic!("Wait must not force channel reg write"),
+        || { assert!(read_pending_stable_in(&dir).is_some()); wait_cleared = true; Ok(()) });
     assert!(ok.is_ok());
-    clear_wait_after_stage2_in(&dir, true, UpdateChannel::Stable, true, || wait_cleared = true);
-    assert!(wait_cleared, "wait baseline must clear once pending-stable.txt is cleared");
+    assert!(wait_cleared, "wait baseline must clear before pending-stable.txt is cleared");
     assert_eq!(installed_dev_build_in(&dir), None);
     assert_eq!(read_pending_stable_in(&dir), None);
     assert!(!dir.join(".dev-build.restore-bak").exists());
@@ -214,7 +264,7 @@ fn explicit_restore_retry_persists_stable_preserves_on_reg_failure_and_is_idempo
     let restore = PendingStable::restore("v0.8.10");
     let mut channel = UpdateChannel::Developer;
     // Attempt 1: Stage 2 fails -> dev-build restored, restore:v0.8.10 kept, channel stays Developer.
-    assert!(run_stage2_with_dev_backup_in(&dir, Some(&restore), || Err("locked".into()), || { channel = UpdateChannel::Stable; Ok(()) }).is_err());
+    assert!(run_stage2_with_dev_backup_in(&dir, Some(&restore), || Err("locked".into()), || { channel = UpdateChannel::Stable; Ok(()) }, || panic!("Restore must not call clear_wait_reg")).is_err());
     assert_eq!(channel, UpdateChannel::Developer);
     assert_eq!(installed_dev_build_in(&dir), Some(id.clone()));
     assert_eq!(read_pending_stable_entry_in(&dir), Some(restore.clone()));
@@ -223,21 +273,21 @@ fn explicit_restore_retry_persists_stable_preserves_on_reg_failure_and_is_idempo
     let reg_err = run_stage2_with_dev_backup_in(&dir, None, || {
         write_plugin_markers_in(&dir, "v0.8.10", &expected_plugin_marker(&dir, "v0.8.10"))?;
         Ok("ok".into())
-    }, || Err("access denied".into()));
+    }, || Err("access denied".into()), || panic!("Restore must not call clear_wait_reg"));
     assert!(reg_err.unwrap_err().contains("persist stable channel:"));
     assert_eq!(channel, UpdateChannel::Developer);
     assert_eq!(installed_dev_build_in(&dir), Some(id));
     assert_eq!(read_pending_stable_entry_in(&dir), Some(restore));
     assert!(pending_in(&dir, "v0.8.10"));
     // Attempt 3 (retry): persists Stable, clears dev-build and pending-stable, keeps stable:v0.8.10 marker.
-    assert!(run_stage2_with_dev_backup_in(&dir, None, || Ok(String::new()), || { channel = UpdateChannel::Stable; Ok(()) }).is_ok());
+    assert!(run_stage2_with_dev_backup_in(&dir, None, || Ok(String::new()), || { channel = UpdateChannel::Stable; Ok(()) }, || panic!("Restore must not call clear_wait_reg")).is_ok());
     assert_eq!(channel, UpdateChannel::Stable);
     assert_eq!(installed_dev_build_in(&dir), None);
     assert_eq!(read_pending_stable_in(&dir), None);
     assert_eq!(fs::read_to_string(plugins_build_file_in(&dir)).unwrap(), "stable:v0.8.10");
     assert!(!pending_in(&dir, "v0.8.10"));
     // Attempt 4 (repeated retry): idempotent no-op, never invokes registry callback or mutates state.
-    assert!(run_stage2_with_dev_backup_in(&dir, None, || Ok(String::new()), || panic!("already finalized")).is_ok());
+    assert!(run_stage2_with_dev_backup_in(&dir, None, || Ok(String::new()), || panic!("already finalized"), || panic!("already finalized")).is_ok());
     assert_eq!(channel, UpdateChannel::Stable);
     assert_eq!(installed_dev_build_in(&dir), None);
     assert_eq!(read_pending_stable_in(&dir), None);
@@ -258,7 +308,7 @@ fn backup_rename_failure_and_interrupted_transition_fail_explicitly_and_recover(
     fs::create_dir_all(&bak).unwrap();
     let mut ran = false;
     let wait = PendingStable::wait("v0.8.10");
-    let err = run_stage2_with_dev_backup_in(&dir, Some(&wait), || { ran = true; Ok(String::new()) }, || Ok(()));
+    let err = run_stage2_with_dev_backup_in(&dir, Some(&wait), || { ran = true; Ok(String::new()) }, || Ok(()), || Ok(()));
     assert!(err.is_err() && !ran, "must fail explicitly without running Stage 2");
     assert_eq!(installed_dev_build_in(&dir), Some(id.clone()));
     fs::remove_dir_all(&bak).unwrap();
@@ -267,13 +317,13 @@ fn backup_rename_failure_and_interrupted_transition_fail_explicitly_and_recover(
     let restore_err = run_stage2_with_dev_backup_in(&dir, Some(&wait), || {
         fs::create_dir_all(dev_build_file_in(&dir)).unwrap();
         Err("stage2 failed".into())
-    }, || Ok(()));
+    }, || Ok(()), || Ok(()));
     assert!(restore_err.unwrap_err().contains("restore dev-build.txt:"));
     fs::remove_dir_all(dev_build_file_in(&dir)).unwrap();
 
     // Simulate crash mid-Stage-2: dev-build.txt already moved to .dev-build.restore-bak, pending-stable.txt on disk.
     assert!(pending_in(&dir, "v0.8.10"));
-    let ok_no_marker = run_stage2_with_dev_backup_in(&dir, None, || Ok(String::new()), || Ok(()));
+    let ok_no_marker = run_stage2_with_dev_backup_in(&dir, None, || Ok(String::new()), || Ok(()), || Ok(()));
     assert!(ok_no_marker.is_err(), "Ok without writing stable marker must fail and restore backup");
     assert_eq!(installed_dev_build_in(&dir), Some(id));
     assert!(pending_in(&dir, "v0.8.10"));
@@ -281,10 +331,58 @@ fn backup_rename_failure_and_interrupted_transition_fail_explicitly_and_recover(
         let m = expected_plugin_marker(&dir, "v0.8.10");
         write_plugin_markers_in(&dir, "v0.8.10", &m)?;
         Ok("recovered".into())
-    }, || Ok(()));
+    }, || Ok(()), || Ok(()));
     assert!(ok.is_ok());
     assert_eq!(installed_dev_build_in(&dir), None);
     assert_eq!(read_pending_stable_in(&dir), None);
     assert!(!pending_in(&dir, "v0.8.10"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn legacy_stable_restore_completes_without_plugins_build_marker_and_rejects_incomplete_plugins() {
+    let dir = temp_dir("legacy-restore");
+    let id = DevBuildIdentity {
+        commit_sha: "1234567890abcdef1234567890abcdef12345678".into(),
+        run_id: 601, run_number: 4401, arch: Arch::X64, version: "v0.9.0".into(),
+    };
+    // Case 1: old Stable v0.8.10 updates version.txt & plugins.txt, leaves dev:* marker untouched.
+    write_dev_build_in(&dir, &id).unwrap();
+    fs::write(dir.join("version.txt"), "v0.8.10").unwrap();
+    fs::write(dir.join("plugins.txt"), "v0.9.0").unwrap();
+    fs::write(plugins_build_file_in(&dir), id.plugin_marker()).unwrap();
+    let mut channel = UpdateChannel::Developer;
+    let restore = PendingStable::restore("v0.8.10");
+    let ok = run_stage2_with_dev_backup_in(&dir, Some(&restore), || {
+        fs::write(dir.join("plugins.txt"), "v0.8.10").unwrap();
+        Ok("legacy updated".into())
+    }, || { channel = UpdateChannel::Stable; Ok(()) }, || panic!("Restore must not call clear_wait_reg"));
+    assert!(ok.is_ok(), "legacy restore with updated plugins.txt must succeed: {ok:?}");
+    assert_eq!(channel, UpdateChannel::Stable);
+    assert_eq!(installed_dev_build_in(&dir), None);
+    assert_eq!(read_pending_stable_in(&dir), None);
+    assert_eq!(fs::read_to_string(plugins_build_file_in(&dir)).unwrap(), "stable:v0.8.10");
+
+    // Case 2: absent plugins-build.txt with matching version.txt & plugins.txt (Wait transition).
+    write_dev_build_in(&dir, &id).unwrap();
+    fs::remove_file(plugins_build_file_in(&dir)).unwrap();
+    let wait = PendingStable::wait("v0.8.10");
+    let ok_wait = run_stage2_with_dev_backup_in(&dir, Some(&wait), || Ok("legacy wait".into()), || Ok(()), || Ok(()));
+    assert!(ok_wait.is_ok(), "legacy wait with absent plugins-build.txt must succeed: {ok_wait:?}");
+    assert_eq!(fs::read_to_string(plugins_build_file_in(&dir)).unwrap(), "stable:v0.8.10");
+
+    // Case 3: plugins.txt did NOT reach target version -> must fail and restore dev-build.txt.
+    write_dev_build_in(&dir, &id).unwrap();
+    fs::write(dir.join("plugins.txt"), "v0.9.0").unwrap();
+    fs::write(plugins_build_file_in(&dir), id.plugin_marker()).unwrap();
+    assert!(run_stage2_with_dev_backup_in(&dir, Some(&restore), || Ok("partial".into()), || Ok(()), || Ok(())).is_err());
+    assert_eq!(installed_dev_build_in(&dir), Some(id.clone()));
+    assert_eq!(read_pending_stable_entry_in(&dir), Some(restore.clone()));
+
+    // Case 4: conflicting stable marker -> must still fail explicitly.
+    fs::write(dir.join("plugins.txt"), "v0.8.10").unwrap();
+    fs::write(plugins_build_file_in(&dir), "stable:v0.8.9").unwrap();
+    assert!(run_stage2_with_dev_backup_in(&dir, Some(&restore), || Ok("mismatch".into()), || Ok(()), || Ok(())).is_err());
+    assert_eq!(installed_dev_build_in(&dir), Some(id));
     let _ = fs::remove_dir_all(&dir);
 }

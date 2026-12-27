@@ -4,17 +4,9 @@ use super::winrust_apply::{ElevatedErr, run_elevated_hidden};
 use super::winrust_channel_io::{GIT_DOWNLOAD_URL, ask_settings, resolve_latest_stable_readonly};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use winrust_common::dev_updates::{
-    Arch, AuthMode, DevBuild, DevError, SystemCmdRunner, WinHttpClient, discover_latest,
-    download_and_verify, enable_dev_spec, gcm_missing_spec, gcm_signin_spec, request_token,
-    stable_restore_spec,
-};
+use winrust_common::dev_updates::{Arch, AuthMode, DevBuild, DevError, SystemCmdRunner, WinHttpClient, discover_latest, download_and_verify, enable_dev_spec, gcm_missing_spec, gcm_signin_spec, request_token, stable_restore_spec};
 use winrust_common::dialog::{BTN_PRIMARY, BTN_SECONDARY};
-use winrust_common::install::{
-    DevUpdateDecision, UpdateChannel, compare_dev_build, dev_downloads_dir,
-    installed_dev_build, plugins_refresh_pending, read_dev_update_state, update_channel,
-    write_dev_update_state,
-};
+use winrust_common::install::{DevUpdateDecision, UpdateChannel, compare_dev_build, dev_downloads_dir, installed_dev_build, plugins_refresh_pending, read_dev_update_state, update_channel, write_dev_update_state};
 
 #[derive(Clone, Default)]
 pub(super) struct DevUiState {
@@ -49,16 +41,9 @@ pub(super) fn invalidate_dev_state() {
 
 /// Checks `busy` BEFORE bumping `epoch` so rapid clicks never invalidate an active worker.
 fn begin_dev_check(slot: &mut Option<DevUiState>, epoch: &AtomicU64) -> Option<u64> {
-    if slot.as_ref().is_some_and(|s| s.busy) {
-        return None;
-    }
+    if slot.as_ref().is_some_and(|s| s.busy) { return None; }
     let ep = epoch.fetch_add(1, Ordering::AcqRel) + 1;
-    *slot = Some(DevUiState {
-        busy: true,
-        epoch: ep,
-        note: t!("Поиск сборок разработчика…", "Checking for developer builds…", tw: "正在檢查開發者建置…").into(),
-        ..Default::default()
-    });
+    *slot = Some(DevUiState { busy: true, epoch: ep, note: t!("Поиск сборок разработчика…", "Checking for developer builds…", ar: "جارٍ البحث عن إصدارات المطورين…", ja: "開発者ビルドを確認中…", pt: "Verificando builds de desenvolvedor…", zh: "正在检查开发者构建…", cs: "Kontrola vývojářských sestavení…", es: "Buscando compilaciones de desarrollador…", de: "Suche nach Entwickler-Builds…", fr: "Recherche de versions de développement…", tr: "Geliştirici derlemeleri denetleniyor…", tw: "正在檢查開發者建置…", ko: "개발자 빌드 확인 중…", uk: "Пошук збірок розробника…", pl: "Sprawdzanie kompilacji deweloperskich…").into(), ..Default::default() });
     Some(ep)
 }
 
@@ -108,7 +93,7 @@ fn finish_dev_check(ep: u64, res: Result<DevBuild, DevError>, installed: Option<
                 DevUiState {
                     available: Some(b),
                     epoch: ep,
-                    note: tf!("Доступна сборка: Commit {short}", "Available: Commit {short}", tw: "可用建置：Commit {short}"),
+                    note: tf!("Доступна сборка: Commit {short}", "Available: Commit {short}", ar: "متوفر: Commit {short}", ja: "利用可能: Commit {short}", pt: "Disponível: Commit {short}", zh: "可用：Commit {short}", cs: "K dispozici: Commit {short}", es: "Disponible: Commit {short}", de: "Verfügbar: Commit {short}", fr: "Disponible : Commit {short}", tr: "Mevcut: Commit {short}", tw: "可用建置：Commit {short}", ko: "사용 가능: Commit {short}", uk: "Доступно: Commit {short}", pl: "Dostępna: Commit {short}"),
                     ..Default::default()
                 }
             }
@@ -118,7 +103,7 @@ fn finish_dev_check(ep: u64, res: Result<DevBuild, DevError>, installed: Option<
                     DevUiState { is_error: true, epoch: ep, note: super::winrust_channel_io::pending_note(), ..Default::default() }
                 } else {
                     let _ = write_dev_update_state(now_secs(), None, "Up to date");
-                    DevUiState { epoch: ep, note: t!("Установлена последняя сборка разработчика", "Already on the latest developer build", tw: "已是最新開發者建置").into(), ..Default::default() }
+                    DevUiState { epoch: ep, note: t!("Установлена последняя сборка разработчика", "Already on the latest developer build", ar: "لديك بالفعل أحدث إصدار للمطورين", ja: "すでに最新の開発者ビルドです", pt: "Já está na build de desenvolvedor mais recente", zh: "已是最新开发者构建", cs: "Již máte nejnovější vývojářské sestavení", es: "Ya tienes la última compilación de desarrollador", de: "Bereits auf dem neuesten Entwickler-Build", fr: "Vous utilisez déjà la dernière version de développement", tr: "Zaten en son geliştirici derlemesindesiniz", tw: "已是最新開發者建置", ko: "이미 최신 개발자 빌드입니다", uk: "Установлено останню збірку розробника", pl: "Masz już najnowszą kompilację deweloperską").into(), ..Default::default() }
                 }
             }
         },
@@ -141,7 +126,7 @@ pub(crate) fn download_dev_build(hwnd: HWND) {
         st.busy = true;
         st.is_error = false;
         st.needs_git = false;
-        st.note = t!("Проверка входа в GitHub (GCM)…", "Checking GitHub sign-in (GCM)…", tw: "正在檢查 GitHub 登入狀態 (GCM)…").into();
+        st.note = t!("Проверка входа в GitHub (GCM)…", "Checking GitHub sign-in (GCM)…", ar: "جارٍ التحقق من تسجيل الدخول إلى GitHub (GCM)…", ja: "GitHub サインインを確認中 (GCM)…", pt: "Verificando login no GitHub (GCM)…", zh: "正在检查 GitHub 登录状态 (GCM)…", cs: "Kontrola přihlášení k GitHubu (GCM)…", es: "Comprobando sesión de GitHub (GCM)…", de: "GitHub-Anmeldung wird geprüft (GCM)…", fr: "Vérification de la connexion GitHub (GCM)…", tr: "GitHub oturumu denetleniyor (GCM)…", tw: "正在檢查 GitHub 登入狀態 (GCM)…", ko: "GitHub 로그인 확인 중 (GCM)…", uk: "Перевірка входу в GitHub (GCM)…", pl: "Sprawdzanie logowania GitHub (GCM)…").into();
         b
     };
     let ep = bump_epoch();
@@ -165,7 +150,7 @@ pub(crate) fn download_dev_build(hwnd: HWND) {
             Ok(token) => {
                 if ep == current_epoch() {
                     if let Some(st) = DEV_STATE.lock().unwrap().as_mut() {
-                        st.note = t!("Загрузка и проверка SHA-256 архива…", "Downloading and verifying archive SHA-256…", tw: "正在下載並驗證壓縮檔 SHA-256…").into();
+                        st.note = t!("Загрузка и проверка SHA-256 архива…", "Downloading and verifying archive SHA-256…", ar: "جارٍ التنزيل والتحقق من SHA-256 للأرشيف…", ja: "アーカイブをダウンロードして SHA-256 を検証中…", pt: "Baixando e verificando SHA-256 do arquivo…", zh: "正在下载并校验压缩包 SHA-256…", cs: "Stahování a ověřování SHA-256 archivu…", es: "Descargando y verificando SHA-256 del archivo…", de: "Archiv wird heruntergeladen und SHA-256 geprüft…", fr: "Téléchargement et vérification SHA-256 de l’archive…", tr: "Arşiv indiriliyor ve SHA-256 doğrulanıyor…", tw: "正在下載並驗證壓縮檔 SHA-256…", ko: "아카이브 다운로드 및 SHA-256 검증 중…", uk: "Завантаження та перевірка SHA-256 архіву…", pl: "Pobieranie i weryfikacja SHA-256 archiwum…").into();
                     }
                     ping();
                 }
@@ -174,7 +159,7 @@ pub(crate) fn download_dev_build(hwnd: HWND) {
                         available: Some(build),
                         downloaded_zip: Some(art.zip_path),
                         epoch: ep,
-                        note: t!("Архив проверен (SHA-256). Требуется ручная установка, пока dev-сборки не подписываются.", "Archive verified (SHA-256). Manual install required until dev builds are publisher-signed.", tw: "壓縮檔已驗證 (SHA-256)。在開發者建置具備發行者簽章前需手動安裝。").into(),
+                        note: t!("Архив проверен (SHA-256). Требуется ручная установка, пока dev-сборки не подписываются.", "Archive verified (SHA-256). Manual install required until dev builds are publisher-signed.", ar: "تم التحقق من الأرشيف (SHA-256). يلزم التثبيت اليدوي حتى يتم توقيع إصدارات المطورين.", ja: "アーカイブを検証しました (SHA-256)。開発者ビルドが署名されるまで手動インストールが必要です。", pt: "Arquivo verificado (SHA-256). Instalação manual necessária até que builds de desenvolvedor sejam assinadas.", zh: "压缩包已验证 (SHA-256)。在开发者构建具备发布者签名前需要手动安装。", cs: "Archiv ověřen (SHA-256). Dokud nebudou vývojářská sestavení podepsána, je nutná ruční instalace.", es: "Archivo verificado (SHA-256). Se requiere instalación manual hasta que las compilaciones se firmen.", de: "Archiv geprüft (SHA-256). Manuelle Installation erforderlich, bis Entwickler-Builds signiert werden.", fr: "Archive vérifiée (SHA-256). Installation manuelle requise tant que les builds dev ne sont pas signés.", tr: "Arşiv doğrulandı (SHA-256). Geliştirici derlemeleri imzalanana kadar elle kurulum gerekir.", tw: "壓縮檔已驗證 (SHA-256)。在開發者建置具備發行者簽章前需手動安裝。", ko: "아카이브가 검증되었습니다(SHA-256). 개발자 빌드에 서명이 적용될 때까지 수동 설치가 필요합니다.", uk: "Архів перевірено (SHA-256). Потрібне ручне встановлення, доки dev-збірки не підписуються.", pl: "Archiwum zweryfikowane (SHA-256). Do czasu podpisywania kompilacji wymagana jest instalacja ręczna.").into(),
                         ..Default::default()
                     },
                     Err(e) => DevUiState { is_error: true, available: Some(build), epoch: ep, note: e.message(), ..Default::default() },
@@ -208,17 +193,10 @@ pub(crate) fn toggle_dev_channel(hwnd: HWND) {
     if !exe.is_file() { return; }
     let currently_dev = update_channel() == UpdateChannel::Developer;
     if !currently_dev {
-        if ask_settings(hwnd, &enable_dev_spec()) != BTN_PRIMARY {
-            return;
-        }
+        if ask_settings(hwnd, &enable_dev_spec()) != BTN_PRIMARY { return; }
         super::winrust_updates::clear_wr_check();
         invalidate_dev_state();
-        std::thread::spawn(move || {
-            if matches!(run_elevated_hidden(&exe, "autoupdate channel dev"), Ok(0)) {
-                check_dev_builds_anon();
-            }
-            ping();
-        });
+        std::thread::spawn(move || { if matches!(run_elevated_hidden(&exe, "autoupdate channel dev"), Ok(0)) { check_dev_builds_anon(); } ping(); });
         return;
     }
     if installed_dev_build().is_none() {
@@ -244,13 +222,13 @@ pub(crate) fn toggle_dev_channel(hwnd: HWND) {
         };
         super::winrust_updates::clear_wr_check();
         bump_epoch();
-        *DEV_STATE.lock().unwrap() = Some(DevUiState { busy: true, epoch: current_epoch(), note: t!("Переключение канала…", "Switching channel…", tw: "正在切換頻道…").into(), ..Default::default() });
+        *DEV_STATE.lock().unwrap() = Some(DevUiState { busy: true, epoch: current_epoch(), note: t!("Переключение канала…", "Switching channel…", ar: "جارٍ تبديل القناة…", ja: "チャンネルを切り替え中…", pt: "Alternando canal…", zh: "正在切换频道…", cs: "Přepínání kanálu…", es: "Cambiando de canal…", de: "Kanal wird gewechselt…", fr: "Changement de canal…", tr: "Kanal değiştiriliyor…", tw: "正在切換頻道…", ko: "채널 전환 중…", uk: "Перемикання каналу…", pl: "Przełączanie kanału…").into(), ..Default::default() });
         ping();
         let res = run_elevated_hidden(&exe, &args);
         let next = match res {
-            Ok(0) => DevUiState { epoch: current_epoch(), note: t!("Канал обновлён.", "Channel updated.", tw: "已更新頻道設定。").into(), ..Default::default() },
-            Err(ElevatedErr::Canceled) => DevUiState { epoch: current_epoch(), note: t!("Переключение отменено.", "Channel change canceled.", tw: "已取消切換頻道。").into(), ..Default::default() },
-            _ => DevUiState { is_error: true, epoch: current_epoch(), note: t!("Не удалось переключить канал.", "Could not switch update channel.", tw: "無法切換更新頻道。").into(), ..Default::default() },
+            Ok(0) => DevUiState { epoch: current_epoch(), note: t!("Канал обновлён.", "Channel updated.", ar: "تم تحديث القناة.", ja: "チャンネルを更新しました。", pt: "Canal atualizado.", zh: "已更新频道。", cs: "Kanál aktualizován.", es: "Canal actualizado.", de: "Kanal aktualisiert.", fr: "Canal mis à jour.", tr: "Kanal güncellendi.", tw: "已更新頻道設定。", ko: "채널이 업데이트되었습니다.", uk: "Канал оновлено.", pl: "Kanał zaktualizowany.").into(), ..Default::default() },
+            Err(ElevatedErr::Canceled) => DevUiState { epoch: current_epoch(), note: t!("Переключение отменено.", "Channel change canceled.", ar: "أُلغي تغيير القناة.", ja: "チャンネル変更をキャンセルしました。", pt: "Mudança de canal cancelada.", zh: "已取消切换频道。", cs: "Změna kanálu zrušena.", es: "Cambio de canal cancelado.", de: "Kanalwechsel abgebrochen.", fr: "Changement de canal annulé.", tr: "Kanal değişikliği iptal edildi.", tw: "已取消切換頻道。", ko: "채널 변경이 취소되었습니다.", uk: "Перемикання скасовано.", pl: "Anulowano zmianę kanału.").into(), ..Default::default() },
+            _ => DevUiState { is_error: true, epoch: current_epoch(), note: t!("Не удалось переключить канал.", "Could not switch update channel.", ar: "تعذّر تبديل قناة التحديث.", ja: "更新チャンネルを切り替えられませんでした。", pt: "Não foi possível alternar o canal.", zh: "无法切换更新频道。", cs: "Nelze přepnout kanál aktualizací.", es: "No se pudo cambiar el canal de actualización.", de: "Update-Kanal konnte nicht gewechselt werden.", fr: "Impossible de changer le canal de mise à jour.", tr: "Güncelleme kanalı değiştirilemedi.", tw: "無法切換更新頻道。", ko: "업데이트 채널을 전환할 수 없습니다.", uk: "Не вдалося перемкнути канал.", pl: "Nie udało się przełączyć kanału aktualizacji.").into(), ..Default::default() },
         };
         *DEV_STATE.lock().unwrap() = Some(next);
         ping();
@@ -260,18 +238,27 @@ pub(crate) fn toggle_dev_channel(hwnd: HWND) {
 pub(crate) fn retry_dev_plugin_refresh() {
     let exe = winrust_common::install::self_exe();
     if !exe.is_file() { return; }
+    let has_pending_stable = winrust_common::install::read_pending_stable_entry_in(&winrust_common::install::home()).is_some();
+    let me = std::env::current_exe().ok();
     let ep = bump_epoch();
-    *DEV_STATE.lock().unwrap() = Some(DevUiState { busy: true, epoch: ep, note: t!("Повторное обновление плагинов…", "Retrying plugin refresh…", tw: "正在重試重新整理外掛程式…").into(), ..Default::default() });
+    *DEV_STATE.lock().unwrap() = Some(DevUiState { busy: true, epoch: ep, note: t!("Повторное обновление плагинов…", "Retrying plugin refresh…", ar: "إعادة محاولة تحديث الإضافات…", ja: "プラグイン更新を再試行中…", pt: "Tentando atualizar plugins novamente…", zh: "正在重试刷新插件…", cs: "Opakování obnovení zásuvných modulů…", es: "Reintentando actualizar complementos…", de: "Plugin-Aktualisierung wird wiederholt…", fr: "Nouvelle tentative d’actualisation des plugins…", tr: "Eklenti yenileme yeniden deneniyor…", tw: "正在重試重新整理外掛程式…", ko: "플러그인 새로 고침 재시도 중…", uk: "Повторне оновлення плагінів…", pl: "Ponawianie odświeżania wtyczek…").into(), ..Default::default() });
     ping();
     std::thread::spawn(move || {
-        let res = run_elevated_hidden(&exe, "autoupdate apply");
+        let res = match me.as_deref() {
+            Some(cur) => {
+                let (target, args) = super::winrust_channel_io::retry_elevation_target(&exe, cur, has_pending_stable);
+                run_elevated_hidden(target, args)
+            }
+            None if !has_pending_stable => run_elevated_hidden(&exe, "autoupdate apply"),
+            None => Err(ElevatedErr::Failed),
+        };
         let next = match (res, plugins_refresh_pending()) {
             (Ok(0), false) => {
                 let _ = write_dev_update_state(now_secs(), None, "Up to date");
-                DevUiState { epoch: ep, note: t!("Плагины обновлены.", "Plugins refreshed.", tw: "外掛程式已重新整理。").into(), ..Default::default() }
+                DevUiState { epoch: ep, note: t!("Плагины обновлены.", "Plugins refreshed.", ar: "تم تحديث الإضافات.", ja: "プラグインを更新しました。", pt: "Plugins atualizados.", zh: "插件已刷新。", cs: "Zásuvné moduly obnoveny.", es: "Complementos actualizados.", de: "Plugins aktualisiert.", fr: "Plugins actualisés.", tr: "Eklentiler yenilendi.", tw: "外掛程式已重新整理。", ko: "플러그인이 새로 고쳐졌습니다.", uk: "Плагіни оновлено.", pl: "Wtyczki odświeżone.").into(), ..Default::default() }
             }
-            (Err(ElevatedErr::Canceled), _) => DevUiState { is_error: true, epoch: ep, note: t!("Повтор отменён. Обновление плагинов всё ещё не завершено.", "Retry canceled. Plugin refresh is still incomplete.", tw: "已取消重試，外掛程式重新整理仍未完成。").into(), ..Default::default() },
-            _ => DevUiState { is_error: true, epoch: ep, note: t!("Обновление плагинов не завершено — повторите попытку.", "Plugin refresh is still incomplete — retry again.", tw: "外掛程式重新整理仍未完成，請再試一次。").into(), ..Default::default() },
+            (Err(ElevatedErr::Canceled), _) => DevUiState { is_error: true, epoch: ep, note: t!("Повтор отменён. Обновление плагинов всё ещё не завершено.", "Retry canceled. Plugin refresh is still incomplete.", ar: "أُلغيت إعادة المحاولة. لا يزال تحديث الإضافات غير مكتمل.", ja: "再試行をキャンセルしました。プラグインの更新はまだ完了していません。", pt: "Tentativa cancelada. A atualização dos plugins continua incompleta.", zh: "已取消重试，插件刷新仍未完成。", cs: "Opakování zrušeno. Obnovení zásuvných modulů je stále neúplné.", es: "Reintento cancelado. La actualización de complementos sigue incompleta.", de: "Wiederholung abgebrochen. Plugin-Aktualisierung ist weiterhin unvollständig.", fr: "Nouvelle tentative annulée. L’actualisation des plugins est toujours incomplète.", tr: "Yeniden deneme iptal edildi. Eklenti yenileme hâlâ eksik.", tw: "已取消重試，外掛程式重新整理仍未完成。", ko: "재시도가 취소되었습니다. 플러그인 새로 고침이 아직 완료되지 않았습니다.", uk: "Повтор скасовано. Оновлення плагінів усе ще не завершено.", pl: "Ponowienie anulowane. Odświeżanie wtyczek jest nadal niekompletne.").into(), ..Default::default() },
+            _ => DevUiState { is_error: true, epoch: ep, note: t!("Обновление плагинов не завершено — повторите попытку.", "Plugin refresh is still incomplete — retry again.", ar: "لا يزال تحديث الإضافات غير مكتمل — أعد المحاولة.", ja: "プラグインの更新はまだ完了していません。再試行してください。", pt: "A atualização dos plugins ainda está incompleta — tente novamente.", zh: "插件刷新仍未完成，请重试。", cs: "Obnovení zásuvných modulů je stále neúplné — zkuste to znovu.", es: "La actualización de complementos sigue incompleta; inténtalo de nuevo.", de: "Plugin-Aktualisierung weiterhin unvollständig — bitte erneut versuchen.", fr: "L’actualisation des plugins est toujours incomplète — réessayez.", tr: "Eklenti yenileme hâlâ eksik — tekrar deneyin.", tw: "外掛程式重新整理仍未完成，請再試一次。", ko: "플러그인 새로 고침이 아직 완료되지 않았습니다. 다시 시도하세요.", uk: "Оновлення плагінів не завершено — повторіть спробу.", pl: "Odświeżanie wtyczek jest nadal niekompletne — spróbuj ponownie.").into(), ..Default::default() },
         };
         if ep == current_epoch() { *DEV_STATE.lock().unwrap() = Some(next); ping(); }
     });
@@ -279,8 +266,8 @@ pub(crate) fn retry_dev_plugin_refresh() {
 
 pub(super) fn winrust_dev_rows() -> Vec<Row> {
     let mut rows = vec![
-        Row::Header(t!("Канал разработчика", "Developer", tw: "開發者").into()),
-        Row::Switch(t!("Получать сборки разработчика", "Receive developer builds", tw: "接收開發者建置").into(), winrust_dev_channel_on, Op::WinRustDevChannel),
+        Row::Header(t!("Канал разработчика", "Developer", ar: "المطور", ja: "開発者", pt: "Desenvolvedor", zh: "开发者", cs: "Vývojář", es: "Desarrollador", de: "Entwickler", fr: "Développeur", tr: "Geliştirici", tw: "開發者", ko: "개발자", uk: "Розробник", pl: "Deweloper").into()),
+        Row::Switch(t!("Получать сборки разработчика", "Receive developer builds", ar: "استلام إصدارات المطورين", ja: "開発者ビルドを受け取る", pt: "Receber builds de desenvolvedor", zh: "接收开发者构建", cs: "Přijímat vývojářská sestavení", es: "Recibir compilaciones de desarrollador", de: "Entwickler-Builds erhalten", fr: "Recevoir les versions de développement", tr: "Geliştirici derlemelerini al", tw: "接收開發者建置", ko: "개발자 빌드 받기", uk: "Отримувати збірки розробника", pl: "Otrzymuj kompilacje deweloperskie").into(), winrust_dev_channel_on, Op::WinRustDevChannel),
     ];
     if update_channel() == UpdateChannel::Developer {
         return rows; // status and actions are shown in the primary update controls
@@ -291,7 +278,7 @@ pub(super) fn winrust_dev_rows() -> Vec<Row> {
         return rows;
     }
     let note = if pending && (st.note.is_empty() || winrust_common::install::is_up_to_date(&st.note)) { super::winrust_channel_io::pending_note() } else { st.note.clone() };
-    if !note.is_empty() { rows.push(Row::Info(t!("Сборка main", "Main build", tw: "main 建置").into(), note)); }
+    if !note.is_empty() { rows.push(Row::Info(t!("Сборка main", "Main build", ar: "إصدار main", ja: "main ビルド", pt: "Build main", zh: "main 构建", cs: "Sestavení main", es: "Compilación main", de: "main-Build", fr: "Build main", tr: "main derlemesi", tw: "main 建置", ko: "main 빌드", uk: "Збірка main", pl: "Kompilacja main").into(), note)); }
     rows.extend(super::winrust_channel_io::dev_action_rows(&st, pending));
     rows
 }

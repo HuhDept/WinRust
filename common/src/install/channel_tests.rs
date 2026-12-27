@@ -100,3 +100,20 @@ fn dev_update_state_roundtrips_and_discards_invalid_commit() {
     let bad = parse_dev_update_state("checked=5\ncommit=not-a-sha\nrun_id=0\nrun_number=abc\nnote=err\n");
     assert_eq!((bad.checked, bad.commit_sha, bad.run_id, bad.run_number), (Some(5), None, None, None));
 }
+
+#[test]
+fn pending_refresh_uses_version_txt_when_ahead_of_plugins_txt() {
+    let dir = std::env::temp_dir().join(format!("winrust-ch-pend-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("version.txt"), "v0.9.1").unwrap();
+    fs::write(dir.join("plugins.txt"), "v0.9.0").unwrap();
+    assert!(plugins_refresh_pending_for_home(&dir), "version.txt ahead of plugins.txt must stay pending");
+    fs::write(dir.join("plugins.txt"), "v0.9.1").unwrap();
+    assert!(!plugins_refresh_pending_for_home(&dir));
+    // Missing version.txt with pending-stable.txt still reports pending.
+    fs::remove_file(dir.join("version.txt")).unwrap();
+    super::super::write_pending_stable_in(&dir, "v0.9.1").unwrap();
+    assert!(plugins_refresh_pending_for_home(&dir));
+    let _ = fs::remove_dir_all(&dir);
+}

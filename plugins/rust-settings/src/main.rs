@@ -122,6 +122,9 @@ fn main() {
         };
         std::process::exit(if r.is_ok() { 0 } else { 1 });
     }
+    if args.get(1).map(String::as_str) == Some("--retry-plugin-refresh") {
+        std::process::exit(rows::run_retry_plugin_refresh_cli()); // elevated offline helper for legacy-safe retry
+    }
     if args.get(1).map(String::as_str) == Some("--fetch") {
         return winrust_common::terminal::fetch(); // the greeting of the WinRust profile of Windows Terminal
     }
@@ -138,9 +141,10 @@ fn main() {
     let start = start_page(arg1);
     let class = wide("WinRustSettings");
     let apply_ver = arg1.and_then(winrust_common::install::parse_apply_uri);
-    let mini_start = mini::load() && start.is_none() && apply_ver.is_none();
-    // Share one window per desktop. An update URI must always run its own action.
-    let _home_instance = if apply_ver.is_none() {
+    let dev_action = arg1.and_then(winrust_common::install::parse_dev_uri);
+    let mini_start = mini::load() && start.is_none() && apply_ver.is_none() && dev_action.is_none();
+    // Share one window per desktop. Update URIs must always run their own action.
+    let _home_instance = if apply_ver.is_none() && dev_action.is_none() {
         use std::os::windows::io::{FromRawHandle, OwnedHandle};
         let name = wide(&format!(r"Local\WinRust.Settings.Home.{}", unsafe { GetDesktopWindow() } as usize));
         unsafe {
@@ -160,8 +164,6 @@ fn main() {
         windows_sys::Win32::Graphics::GdiPlus::GdiplusStartup(&mut token, &input, null_mut()); // for the smooth rounded shapes
         let _ = winrust_common::dpi::per_monitor_aware_v2();
         let dpi = GetDpiForSystem() as i32;
-        let apply_ver = arg1.and_then(winrust_common::install::parse_apply_uri);
-        let dev_action = arg1.and_then(winrust_common::install::parse_dev_uri);
         // the overview takes some labels from Display and Sound; the other pages are read after the first paint
         let (pg, lay) = (pages_for(|i| start.is_none() && i < 2), display::layout()); // read before the borrow: COM calls inside can run the window procedure
         APP.with_borrow_mut(|a| (a.pages, a.page, a.dpi, a.layout) = (pg, start.unwrap_or(0), dpi, lay));

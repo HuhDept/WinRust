@@ -2,6 +2,47 @@
 //! Notification identifiers are untrusted input: developer notices never enter Stable apply paths.
 use super::{UpdateChannel, parse_ver, should_offer_stable_after_wait};
 
+/// Shared Stable update offer predicate. Suppresses Stable in Developer mode, enforces any active
+/// `dev_wait_baseline`, and allows replacing an installed developer build with an equal-semver Stable
+/// release once the baseline advances (never downgrading below the installed version).
+pub fn stable_release_offered(
+    candidate: &str,
+    installed_ver: Option<&str>,
+    wait_baseline: Option<&str>,
+    has_dev_build: bool,
+    channel: UpdateChannel,
+) -> bool {
+    if channel == UpdateChannel::Developer {
+        return false;
+    }
+    let Some(lv) = parse_ver(candidate) else {
+        return false;
+    };
+    if let Some(b) = wait_baseline {
+        if !should_offer_stable_after_wait(b, candidate) {
+            return false;
+        }
+        if has_dev_build {
+            return installed_ver.and_then(parse_ver).is_none_or(|cv| lv >= cv);
+        }
+    }
+    match installed_ver.and_then(parse_ver) {
+        Some(cv) => lv > cv,
+        None => true,
+    }
+}
+
+/// Pure variant of [`filter_stable_release`] with explicit `has_dev_build`.
+pub fn filter_stable_release_for(
+    raw_latest: Option<String>,
+    installed_ver: Option<&str>,
+    wait_baseline: Option<&str>,
+    has_dev_build: bool,
+    channel: UpdateChannel,
+) -> Option<String> {
+    raw_latest.filter(|l| stable_release_offered(l, installed_ver, wait_baseline, has_dev_build, channel))
+}
+
 /// Shared Stable update availability filter for Settings, standalone Updater, and launcher checks.
 /// Suppresses all Stable offers in Developer mode and enforces any active `dev_wait_baseline`.
 pub fn filter_stable_release(
@@ -10,18 +51,8 @@ pub fn filter_stable_release(
     wait_baseline: Option<&str>,
     channel: UpdateChannel,
 ) -> Option<String> {
-    if channel == UpdateChannel::Developer {
-        return None;
-    }
-    let cur = installed_ver.and_then(parse_ver);
-    raw_latest.filter(|l| {
-        let newer = match (parse_ver(l), &cur) {
-            (Some(lv), Some(cv)) => lv > *cv,
-            (Some(_), None) => true,
-            (None, _) => false,
-        };
-        newer && wait_baseline.is_none_or(|b| should_offer_stable_after_wait(b, l))
-    })
+    let has_dev = wait_baseline.is_some() && super::installed_dev_build().is_some();
+    filter_stable_release_for(raw_latest, installed_ver, wait_baseline, has_dev, channel)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -167,10 +198,16 @@ mod tests {
 
     #[test]
     fn stable_filter_suppresses_dev_mode_and_respects_wait_baseline() {
-        assert_eq!(filter_stable_release(Some("v0.9.0".into()), Some("v0.8.8"), None, UpdateChannel::Developer), None);
-        assert_eq!(filter_stable_release(Some("v0.8.9".into()), Some("v0.8.8"), Some("v0.8.9"), UpdateChannel::Stable), None);
-        assert_eq!(filter_stable_release(Some("v0.8.8".into()), Some("v0.8.7"), Some("v0.8.9"), UpdateChannel::Stable), None);
-        assert_eq!(filter_stable_release(Some("v0.8.10".into()), Some("v0.8.8"), Some("v0.8.9"), UpdateChannel::Stable).as_deref(), Some("v0.8.10"));
-        assert_eq!(filter_stable_release(Some("v0.8.9".into()), Some("v0.8.8"), None, UpdateChannel::Stable).as_deref(), Some("v0.8.9"));
+        assert_eq!(filter_stable_release_for(Some("v0.9.0".into()), Some("v0.8.8"), None, false, UpdateChannel::Developer), None);
+        assert_eq!(filter_stable_release_for(Some("v0.8.9".into()), Some("v0.8.8"), Some("v0.8.9"), false, UpdateChannel::Stable), None);
+        assert_eq!(filter_stable_release_for(Some("v0.8.8".into()), Some("v0.8.7"), Some("v0.8.9"), false, UpdateChannel::Stable), None);
+        assert_eq!(filter_stable_release_for(Some("v0.8.10".into()), Some("v0.8.8"), Some("v0.8.9"), false, UpdateChannel::Stable).as_deref(), Some("v0.8.10"));
+        assert_eq!(filter_stable_release_for(Some("v0.8.9".into()), Some("v0.8.8"), None, false, UpdateChannel::Stable).as_deref(), Some("v0.8.9"));
+        // Dev build carrying v0.9.0 waiting past v0.8.10 must accept Stable v0.9.0, suppress <= v0.8.10, and refuse v0.8.9.
+        assert_eq!(filter_stable_release_for(Some("v0.9.0".into()), Some("v0.9.0"), Some("v0.8.10"), true, UpdateChannel::Stable).as_deref(), Some("v0.9.0"));
+        assert_eq!(filter_stable_release_for(Some("v0.9.0".into()), Some("v0.9.0"), Some("v0.9.0"), true, UpdateChannel::Stable), None);
+        assert_eq!(filter_stable_release_for(Some("v0.8.9".into()), Some("v0.9.0"), Some("v0.8.8"), true, UpdateChannel::Stable), None);
+        assert_eq!(filter_stable_release_for(Some("v0.9.0".into()), Some("v0.9.0"), None, true, UpdateChannel::Stable), None);
+        assert_eq!(filter_stable_release_for(Some("v0.9.0".into()), Some("v0.9.0"), Some("v0.8.10"), false, UpdateChannel::Stable), None);
     }
 }

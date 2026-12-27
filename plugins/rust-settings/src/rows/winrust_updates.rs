@@ -40,7 +40,8 @@ fn filter_latest_version(raw_latest: Option<String>, installed_ver: Option<&str>
 }
 
 fn filter_latest_with_wait(raw_latest: Option<String>, installed_ver: Option<&str>, wait_baseline: Option<&str>) -> Option<String> {
-    winrust_common::install::filter_stable_release(raw_latest, installed_ver, wait_baseline, winrust_common::install::UpdateChannel::Stable)
+    let has_dev = wait_baseline.is_some() && winrust_common::install::installed_dev_build().is_some();
+    winrust_common::install::filter_stable_release_for(raw_latest, installed_ver, wait_baseline, has_dev, winrust_common::install::UpdateChannel::Stable)
 }
 
 pub(super) fn current_wr_state() -> WrCheck {
@@ -156,7 +157,7 @@ pub(crate) fn winrust_update_rows() -> Vec<Row> {
         } else if !dev_st.note.is_empty() {
             dev_st.note.clone()
         } else {
-            t!("Не проверялось", "Not checked yet", ar: "لم يُتحقق بعد", ja: "まだ確認されていません", pt: "Ainda não verificado", zh: "尚未检查", es: "Aún no comprobado", de: "Noch nicht geprüft", fr: "Pas encore vérifié", tr: "Henüz denetlenmedi", tw: "尚未檢查", ko: "아직 확인하지 않음", uk: "Ще не перевірялося").into()
+            t!("Не проверялось", "Not checked yet", ar: "لم يُتحقق بعد", ja: "まだ確認されていません", pt: "Ainda não verificado", zh: "尚未检查", cs: "Zatím nekontrolováno", es: "Aún no comprobado", de: "Noch nicht geprüft", fr: "Pas encore vérifié", tr: "Henüz denetlenmedi", tw: "尚未檢查", ko: "아직 확인하지 않음", uk: "Ще не перевірялося", pl: "Jeszcze nie sprawdzono").into()
         }
     } else if st.busy || st.is_error {
         st.note.clone()
@@ -175,9 +176,9 @@ pub(crate) fn winrust_update_rows() -> Vec<Row> {
     };
 
     let installed_row = if let Some(dev) = winrust_common::install::installed_dev_build() {
-        Row::Item(t!("Установленная версия", "Installed version", ar: "الإصدار المثبّت", ja: "インストール済みバージョン", pt: "Versão instalada", zh: "已安装版本", es: "Versión instalada", de: "Installierte Version", fr: "Version installée", tr: "Kurulu sürüm", tw: "已安裝版本", ko: "설치된 버전", uk: "Встановлена версія", pl: "Zainstalowana wersja").into(), dev.display_label(), Cmd::WinRustDevOpenUrl(dev.commit_url()))
+        Row::Item(t!("Установленная версия", "Installed version", ar: "الإصدار المثبّت", ja: "インストール済みバージョン", pt: "Versão instalada", zh: "已安装版本", cs: "Nainstalovaná verze", es: "Versión instalada", de: "Installierte Version", fr: "Version installée", tr: "Kurulu sürüm", tw: "已安裝版本", ko: "설치된 버전", uk: "Встановлена версія", pl: "Zainstalowana wersja").into(), dev.display_label(), Cmd::WinRustDevOpenUrl(dev.commit_url()))
     } else {
-        Row::Info(t!("Установленная версия", "Installed version", ar: "الإصدار المثبّت", ja: "インストール済みバージョン", pt: "Versão instalada", zh: "已安装版本", es: "Versión instalada", de: "Installierte Version", fr: "Version installée", tr: "Kurulu sürüm", tw: "已安裝版本", ko: "설치된 버전", uk: "Встановлена версія", pl: "Zainstalowana wersja").into(), winrust_version())
+        Row::Info(t!("Установленная версия", "Installed version", ar: "الإصدار المثبّت", ja: "インストール済みバージョン", pt: "Versão instalada", zh: "已安装版本", cs: "Nainstalovaná verze", es: "Versión instalada", de: "Installierte Version", fr: "Version installée", tr: "Kurulu sürüm", tw: "已安裝版本", ko: "설치된 버전", uk: "Встановлена версія", pl: "Zainstalowana wersja").into(), winrust_version())
     };
     let mut rows = vec![
         head("WinRust"),

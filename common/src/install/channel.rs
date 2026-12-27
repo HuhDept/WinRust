@@ -7,24 +7,14 @@ pub const UPDATE_CHANNEL_VALUE: &str = "UpdateChannel";
 pub const DEV_WAIT_BASELINE_VALUE: &str = "DevWaitBaseline";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum UpdateChannel {
-    Stable,
-    Developer,
-}
+pub enum UpdateChannel { Stable, Developer }
 
 impl UpdateChannel {
     pub fn from_dword(v: Option<u32>) -> Self {
-        match v {
-            Some(1) => Self::Developer,
-            _ => Self::Stable,
-        }
+        if v == Some(1) { Self::Developer } else { Self::Stable }
     }
-
     pub const fn to_dword(self) -> u32 {
-        match self {
-            Self::Stable => 0,
-            Self::Developer => 1,
-        }
+        match self { Self::Stable => 0, Self::Developer => 1 }
     }
 }
 
@@ -38,21 +28,10 @@ pub struct DevBuildIdentity {
 }
 
 impl DevBuildIdentity {
-    pub fn short_sha(&self) -> &str {
-        self.commit_sha.get(..7).unwrap_or(&self.commit_sha)
-    }
-
-    pub fn display_label(&self) -> String {
-        format!("Commit {}", self.short_sha())
-    }
-
-    pub fn commit_url(&self) -> String {
-        format!("https://github.com/{OFFICIAL_REPO}/commit/{}", self.commit_sha)
-    }
-
-    pub fn plugin_marker(&self) -> String {
-        format!("dev:{}:{}", self.run_id, self.commit_sha)
-    }
+    pub fn short_sha(&self) -> &str { self.commit_sha.get(..7).unwrap_or(&self.commit_sha) }
+    pub fn display_label(&self) -> String { format!("Commit {}", self.short_sha()) }
+    pub fn commit_url(&self) -> String { format!("https://github.com/{OFFICIAL_REPO}/commit/{}", self.commit_sha) }
+    pub fn plugin_marker(&self) -> String { format!("dev:{}:{}", self.run_id, self.commit_sha) }
 
     pub fn from_build(build: &DevBuild, version: &str) -> Self {
         Self {
@@ -139,10 +118,13 @@ pub fn plugins_refresh_pending_in(home_dir: &Path, own_ver: &str) -> bool {
     )
 }
 
-pub fn plugins_refresh_pending() -> bool {
-    let v = super::installed_version().unwrap_or_default();
-    !v.trim().is_empty() && plugins_refresh_pending_in(&home(), &v)
+pub fn plugins_refresh_pending_for_home(home_dir: &Path) -> bool {
+    let v = fs::read_to_string(home_dir.join("version.txt")).map(|s| s.trim().to_string()).unwrap_or_default();
+    if v.is_empty() { return super::transition::read_pending_stable_in(home_dir).is_some(); }
+    plugins_refresh_pending_in(home_dir, &v)
 }
+
+pub fn plugins_refresh_pending() -> bool { plugins_refresh_pending_for_home(&home()) }
 
 pub fn format_dev_build(id: &DevBuildIdentity) -> String {
     format!(

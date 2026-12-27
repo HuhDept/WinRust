@@ -18,14 +18,15 @@ pub use channel::{
     dev_build_file_in, dev_downloads_dir, dev_update_state_file, dev_wait_baseline,
     format_dev_build, installed_dev_build, installed_dev_build_in, installed_version_display,
     parse_dev_build, parse_dev_update_state, plugin_build_marker, plugins_build_file_in,
-    plugins_refresh_pending, plugins_refresh_pending_in, read_dev_update_state,
-    should_offer_stable_after_wait, should_refresh_plugins, update_channel,
-    write_dev_build_in, write_dev_update_state,
+    plugins_refresh_pending, plugins_refresh_pending_for_home, plugins_refresh_pending_in,
+    read_dev_update_state, should_offer_stable_after_wait, should_refresh_plugins,
+    update_channel, write_dev_build_in, write_dev_update_state,
 };
 
 pub use notify::{
-    DevLaunchPlan, DevNoticeAction, UpdateNotice, filter_stable_release, format_notice_uri,
-    format_updater_args, parse_dev_uri, parse_notify_id, resolve_dev_action,
+    DevLaunchPlan, DevNoticeAction, UpdateNotice, filter_stable_release,
+    filter_stable_release_for, format_notice_uri, format_updater_args, parse_dev_uri,
+    parse_notify_id, resolve_dev_action, stable_release_offered,
 };
 pub use stale::{
     CompState, component_exe_paths, component_statuses, is_running_stale, matches_exe_or_old,
@@ -33,13 +34,16 @@ pub use stale::{
     running_exe_snapshot, stale_components,
 };
 pub use transition::{
-    PendingStable, PendingStableKind, clear_pending_stable_in, expected_marker_for_home,
-    parse_pending_stable, pending_stable_file_in, read_pending_stable_entry_in,
-    read_pending_stable_in, write_pending_stable_entry_in, write_pending_stable_in,
+    PendingStable, PendingStableKind, clear_pending_stable_in, clear_wait_baseline_reg,
+    expected_marker_for_home, map_wait_baseline_delete, parse_pending_stable,
+    pending_stable_file_in, persist_stable_channel_reg, read_pending_stable_entry_in,
+    read_pending_stable_in, retry_installed_apply_in, run_stage2_with_dev_backup_in,
+    write_pending_stable_entry_in, write_pending_stable_in, write_plugin_markers_in,
 };
 pub use updates::{
     RELEASE_BASE, RELEASES_FIT_CPU, check_latest_unelevated, friendly_update_error,
-    is_fullscreen_or_busy, is_up_to_date, no_release_for_cpu, parse_apply_uri, parse_manifest_version, parse_ver, up_to_date,
+    is_fullscreen_or_busy, is_up_to_date, latest_stable_version, no_release_for_cpu,
+    parse_apply_uri, parse_manifest_version, parse_ver, up_to_date,
 };
 
 /// The "Installed apps" entry in HKLM: WinRust can be removed from Windows Settings even when the downloaded exe is gone (#178).

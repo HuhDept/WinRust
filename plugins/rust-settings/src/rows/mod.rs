@@ -27,7 +27,7 @@ pub(super) use winrust_apply::{run_winrust, run_winrust_apply, run_winrust_resta
 pub(super) use winrust_channel::{
     download_dev_build, handle_dev_notice, retry_dev_plugin_refresh, toggle_dev_channel,
 };
-pub(super) use winrust_channel_io::{open_dev_folder, open_dev_url};
+pub(super) use winrust_channel_io::{open_dev_folder, open_dev_url, run_retry_plugin_refresh_cli};
 pub(super) use winrust_updates::{
     check_winrust_for_channel, maybe_auto_check_winrust, set_winrust_autoupdate,
     set_winrust_notify_only, winrust_autoupdate_on, winrust_notify_only_on, winrust_update_rows,

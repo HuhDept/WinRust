@@ -98,11 +98,17 @@ pub(super) fn max_visible_rows(prog_active: bool) -> usize {
     ((lb[3] - lb[1] - 12.0) / row_h()) as usize
 }
 
-pub(super) fn hit_at(x: i32, y: i32, restart_mode: bool, prog_active: bool, comp_count: usize) -> Option<usize> {
+pub(super) fn hit_at(x: i32, y: i32, restart_mode: bool, prog_active: bool, comp_count: usize, busy: bool) -> Option<usize> {
     let s = SCALE.get();
     let lx = x as f32 / s;
     let ly = y as f32 / s;
     let inside = |b: Box4| lx >= b[0] && lx < b[2] && ly >= b[1] && ly < b[3];
+    if inside(super::channel::header_ver_box()) && i18n::install::installed_dev_build().is_some() {
+        return Some(ID_VER_LINK);
+    }
+    if busy {
+        return None;
+    }
     if inside(btn_check(restart_mode)) {
         return Some(ID_CHECK);
     }
@@ -120,9 +126,6 @@ pub(super) fn hit_at(x: i32, y: i32, restart_mode: bool, prog_active: bool, comp
     }
     if inside(super::channel::row_dev()) {
         return Some(ID_DEV);
-    }
-    if inside(super::channel::header_ver_box()) && i18n::install::installed_dev_build().is_some() {
-        return Some(ID_VER_LINK);
     }
     if restart_mode {
         let vis = comp_count.min(max_visible_rows(prog_active));

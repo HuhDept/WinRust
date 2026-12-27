@@ -2,10 +2,10 @@
 use super::*;
 pub(crate) use super::channel_logic::DevProbeOutcome;
 pub(super) use super::channel_logic::{
-    clear_wait_after_stage2_in, did_apply_newer_stable, evaluate_dev_probe, expected_plugin_marker,
-    finalize_restore_in, parse_embedded_dev_build, pending_in as plugins_refresh_pending_in,
-    record_manual_build_in, retry_installed_apply_in, run_stage2_with_dev_backup_in,
-    write_plugin_markers_in,
+    did_apply_newer_stable, evaluate_dev_probe, expected_plugin_marker,
+    parse_embedded_dev_build, pending_in as plugins_refresh_pending_in,
+    record_manual_build_in, retry_installed_apply_in, run_restore_stage2_in,
+    run_stage2_with_dev_backup_in, write_plugin_markers_in,
 };
 pub(super) use i18n::install::should_refresh_plugins;
 use i18n::install::DevBuildIdentity;
@@ -17,49 +17,45 @@ pub(super) fn embedded_dev_build() -> Option<DevBuildIdentity> {
 }
 use i18n::dev_updates::{self, Arch, DevError, WinHttpClient};
 use i18n::install::{
-    DEV_WAIT_BASELINE_VALUE, PendingStable, UPDATE_CHANNEL_VALUE,
+    DEV_WAIT_BASELINE_VALUE, UPDATE_CHANNEL_VALUE,
     UpdateChannel, dev_wait_baseline,
-    installed_dev_build, should_offer_stable_after_wait, update_channel, write_dev_update_state,
+    installed_dev_build, should_offer_stable_after_wait, write_dev_update_state,
 };
 
-pub(super) fn persist_stable_channel_reg() -> Result<(), String> {
-    run("reg", &["add", ARP, "/v", UPDATE_CHANNEL_VALUE, "/t", "REG_DWORD", "/d", "0", "/f"])?;
-    let _ = run("reg", &["delete", ARP, "/v", DEV_WAIT_BASELINE_VALUE, "/f"]);
-    Ok(())
-}
+pub(super) use i18n::install::{clear_wait_baseline_reg, persist_stable_channel_reg};
 
 pub(crate) fn set_channel(channel: UpdateChannel) -> Result<String, String> {
     let val = channel.to_dword().to_string();
     run("reg", &["add", ARP, "/v", UPDATE_CHANNEL_VALUE, "/t", "REG_DWORD", "/d", &val, "/f"])?;
     if channel == UpdateChannel::Developer {
         let _ = run("reg", &["delete", ARP, "/v", DEV_WAIT_BASELINE_VALUE, "/f"]);
-        return Ok(t!("Канал обновлений: Developer", "Update channel: Developer", tw: "更新頻道：開發者").into());
+        return Ok(t!("Канал обновлений: Developer", "Update channel: Developer", ar: "قناة التحديث: المطور", ja: "更新チャンネル: 開発者", pt: "Canal de atualização: Desenvolvedor", zh: "更新频道：开发者", cs: "Kanál aktualizací: Vývojář", es: "Canal de actualización: Desarrollador", de: "Update-Kanal: Entwickler", fr: "Canal de mise à jour : Développeur", tr: "Güncelleme kanalı: Geliştirici", tw: "更新頻道：開發者", ko: "업데이트 채널: 개발자", uk: "Канал оновлень: Developer", pl: "Kanał aktualizacji: Deweloper").into());
     }
-    Ok(t!("Канал обновлений: Stable", "Update channel: Stable", tw: "更新頻道：穩定版").into())
+    Ok(t!("Канал обновлений: Stable", "Update channel: Stable", ar: "قناة التحديث: مستقر", ja: "更新チャンネル: 安定版", pt: "Canal de atualização: Estável", zh: "更新频道：稳定版", cs: "Kanál aktualizací: Stable", es: "Canal de actualización: Estable", de: "Update-Kanal: Stable", fr: "Canal de mise à jour : Stable", tr: "Güncelleme kanalı: Kararlı", tw: "更新頻道：穩定版", ko: "업데이트 채널: 안정판", uk: "Канал оновлень: Stable", pl: "Kanał aktualizacji: Stable").into())
 }
 
 /// Switches channel back to Stable without downgrading, waiting until a Stable release newer than `baseline`.
 pub(crate) fn wait_for_next_stable(baseline: &str) -> Result<String, String> {
     if ver(baseline.trim()).is_none() {
-        return Err(tf!("Неверная версия Stable: {baseline}", "Invalid Stable version: {baseline}", tw: "無效的穩定版版本：{baseline}"));
+        return Err(tf!("Неверная версия Stable: {baseline}", "Invalid Stable version: {baseline}", ar: "إصدار مستقر غير صالح: {baseline}", ja: "無効な安定版バージョン: {baseline}", pt: "Versão Estável inválida: {baseline}", zh: "无效的稳定版版本：{baseline}", cs: "Neplatná verze Stable: {baseline}", es: "Versión Estable no válida: {baseline}", de: "Ungültige Stable-Version: {baseline}", fr: "Version Stable non valide : {baseline}", tr: "Geçersiz Kararlı sürüm: {baseline}", tw: "無效的穩定版版本：{baseline}", ko: "잘못된 안정판 버전: {baseline}", uk: "Неправильна версія Stable: {baseline}", pl: "Nieprawidłowa wersja Stable: {baseline}"));
     }
     run("reg", &["add", ARP, "/v", UPDATE_CHANNEL_VALUE, "/t", "REG_DWORD", "/d", "0", "/f"])?;
     run("reg", &["add", ARP, "/v", DEV_WAIT_BASELINE_VALUE, "/t", "REG_SZ", "/d", baseline.trim(), "/f"])?;
     let _ = write_dev_update_state(now_secs(), None, &format!("Waiting for Stable newer than {}", baseline.trim()));
-    Ok(tf!("Ожидание следующего стабильного выпуска после {}", "Waiting for next Stable release after {}", tw: "將等待 {} 之後的下一個穩定版發行", baseline.trim()))
+    Ok(tf!("Ожидание следующего стабильного выпуска после {}", "Waiting for next Stable release after {}", ar: "بانتظار الإصدار المستقر التالي بعد {}", ja: "{} の次の安定版リリースを待機中", pt: "Aguardando próxima versão Estável após {}", zh: "正在等待 {} 之后的下一个稳定版", cs: "Čekání na další vydání Stable po {}", es: "Esperando la próxima versión Estable tras {}", de: "Warten auf nächstes Stable-Release nach {}", fr: "En attente de la prochaine version Stable après {}", tr: "{} sonrasındaki Kararlı sürüm bekleniyor", tw: "將等待 {} 之後的下一個穩定版發行", ko: "{} 이후 다음 안정판 릴리스 대기 중", uk: "Очікування наступного стабільного випуску після {}", pl: "Oczekiwanie na kolejne wydanie Stable po {}", baseline.trim()))
 }
 
 /// Explicitly restores the owner-signed official Stable release (`approved_ver`).
 /// Allows same-version or older Stable restoration ONLY here, keeping full Ed25519 + SHA-256 verification mandatory.
 pub(crate) fn return_to_stable(approved_ver: &str) -> Result<String, String> {
     if ver(approved_ver.trim()).is_none() {
-        return Err(tf!("Неверная версия Stable: {approved_ver}", "Invalid Stable version: {approved_ver}", tw: "無效的穩定版版本：{approved_ver}"));
+        return Err(tf!("Неверная версия Stable: {approved_ver}", "Invalid Stable version: {approved_ver}", ar: "إصدار مستقر غير صالح: {approved_ver}", ja: "無効な安定版バージョン: {approved_ver}", pt: "Versão Estável inválida: {approved_ver}", zh: "无效的稳定版版本：{approved_ver}", cs: "Neplatná verze Stable: {approved_ver}", es: "Versión Estable no válida: {approved_ver}", de: "Ungültige Stable-Version: {approved_ver}", fr: "Version Stable non valide : {approved_ver}", tr: "Geçersiz Kararlı sürüm: {approved_ver}", tw: "無效的穩定版版本：{approved_ver}", ko: "잘못된 안정판 버전: {approved_ver}", uk: "Неправильна версія Stable: {approved_ver}", pl: "Nieprawidłowa wersja Stable: {approved_ver}"));
     }
     if !i18n::install::RELEASES_FIT_CPU {
         return Err(i18n::install::no_release_for_cpu());
     }
     let Some(lock) = UpdateLock::acquire() else {
-        return Err(t!("обновление уже выполняется", "autoupdate: already running", ar: "التحديث التلقائي: يعمل بالفعل", ja: "自動更新: 実行中です", pt: "autoupdate: já em execução", zh: "自动更新：正在运行", es: "actualización automática: ya está en ejecución", tw: "自動更新：正在執行中", uk: "автооновлення: уже виконується").into());
+        return Err(t!("обновление уже выполняется", "autoupdate: already running", ar: "التحديث التلقائي: يعمل بالفعل", ja: "自動更新: 実行中です", pt: "autoupdate: já em execução", zh: "自动更新：正在运行", cs: "autoaktualizace: již běží", es: "actualización automática: ya está en ejecución", de: "Auto-Update: läuft bereits", fr: "mise à jour automatique : déjà en cours", tr: "otomatik güncelleme: zaten çalışıyor", tw: "自動更新：正在執行中", ko: "자동 업데이트: 이미 실행 중", uk: "автооновлення: уже виконується", pl: "autoaktualizacja: już działa").into());
     };
     sweep();
     let work = home().join(format!("update-{}", std::process::id()));
@@ -74,19 +70,34 @@ pub(crate) fn return_to_stable(approved_ver: &str) -> Result<String, String> {
     let _ = fs::remove_dir_all(&work);
     let own = if r.is_err() {
         Ok(String::new())
-    } else if swapped_self {
-        // Persist restore:<ver> and hide dev-build.txt so Stage 2 computes `stable:<ver>` and retries persist Stable.
-        drop(lock);
-        let pending = PendingStable::restore(approved_ver.trim());
-        run_stage2_with_dev_backup_in(&home(), Some(&pending), run_self_apply, persist_stable_channel_reg)
     } else {
-        let w2 = home().join(format!("update-self-{}", std::process::id()));
-        let _ = fs::create_dir_all(&w2);
-        let out = from_self(&w2);
-        let _ = fs::remove_dir_all(&w2);
-        out
+        let me = env::current_exe().ok().and_then(|p| p.canonicalize().ok());
+        let is_installed = me.is_some() && me == self_exe().canonicalize().ok();
+        if swapped_self || !is_installed {
+            // Release UpdateLock before spawning the installed `WinRust.exe autoupdate apply`.
+            drop(lock);
+        }
+        run_restore_stage2_in(
+            &home(),
+            approved_ver.trim(),
+            swapped_self,
+            is_installed,
+            |use_child| {
+                if use_child {
+                    run_self_apply()
+                } else {
+                    let w2 = home().join(format!("update-self-{}", std::process::id()));
+                    let _ = fs::create_dir_all(&w2);
+                    let out = from_self(&w2);
+                    let _ = fs::remove_dir_all(&w2);
+                    out
+                }
+            },
+            persist_stable_channel_reg,
+            clear_wait_baseline_reg,
+        )
     };
-    let res = finalize_restore_in(&home(), approved_ver.trim(), combine_outcomes(r, own), persist_stable_channel_reg);
+    let res = combine_outcomes(r, own);
     match &res {
         Ok(m) => {
             log(&format!("autoupdate return-stable: {m}"));
@@ -100,14 +111,12 @@ pub(crate) fn return_to_stable(approved_ver: &str) -> Result<String, String> {
     res
 }
 
-/// Fetches the latest Stable manifest version without modifying `update-state.txt`.
+/// Fetches the latest Stable manifest version over stdout without creating temp files or writing `update-state.txt`.
 pub(crate) fn probe_stable_version_readonly() -> Result<String, String> {
-    let work = env::temp_dir().join(format!("winrust-stable-probe-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&work);
-    fs::create_dir_all(&work).map_err(|e| e.to_string())?;
-    let res = available_version(BASE, &work, KEY, "v0.0.0", &CurlTransport);
-    let _ = fs::remove_dir_all(&work);
-    res?.ok_or_else(|| t!("Не удалось определить последнюю стабильную версию.", "Could not resolve the latest Stable release.", tw: "無法取得最新的穩定版版本。").into())
+    if !i18n::install::RELEASES_FIT_CPU {
+        return Err(i18n::install::no_release_for_cpu());
+    }
+    i18n::install::latest_stable_version()
 }
 
 /// Strictly retries `autoupdate apply` on the installed `WinRust.exe` without ever falling back to downloads or Stable.
@@ -115,24 +124,31 @@ pub(crate) fn retry_plugin_refresh() -> Result<(), String> {
     let me = env::current_exe().map_err(|e| e.to_string())?;
     let target = self_exe();
     let same = me.canonicalize().ok().zip(target.canonicalize().ok()).is_some_and(|(a, b)| a == b);
-    retry_installed_apply_in(&me, &target, &home(), current(), |exe, args| {
-        if same {
-            autoupdate_apply()
-        } else {
-            let o = Command::new(exe).args(args).creation_flags(0x0800_0000).output().map_err(|e| format!("autoupdate apply: {e}"))?;
-            let out = String::from_utf8_lossy(&o.stdout).trim().to_string();
-            let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
-            if o.status.success() {
-                Ok(out)
-            } else if !err.is_empty() {
-                Err(err)
-            } else if !out.is_empty() {
-                Err(out)
+    retry_installed_apply_in(
+        &me,
+        &target,
+        &home(),
+        |exe, args| {
+            if same {
+                autoupdate_apply()
             } else {
-                Err(format!("autoupdate apply: exit {}", o.status))
+                let o = Command::new(exe).args(args).creation_flags(0x0800_0000).output().map_err(|e| format!("autoupdate apply: {e}"))?;
+                let out = String::from_utf8_lossy(&o.stdout).trim().to_string();
+                let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
+                if o.status.success() {
+                    Ok(out)
+                } else if !err.is_empty() {
+                    Err(err)
+                } else if !out.is_empty() {
+                    Err(out)
+                } else {
+                    Err(format!("autoupdate apply: exit {}", o.status))
+                }
             }
-        }
-    })
+        },
+        persist_stable_channel_reg,
+        clear_wait_baseline_reg,
+    )
 }
 
 /// Strictly anonymous check for the newest eligible `main` build or pending local plugin refresh.
@@ -177,11 +193,4 @@ pub(super) fn stable_allowed_by_wait(stable_ver: &str) -> bool {
         Some(baseline) => should_offer_stable_after_wait(&baseline, stable_ver),
         None => true,
     }
-}
-
-/// Clears `dev-build.txt` and `DevWaitBaseline` only after a newer Stable release actually finishes applying.
-pub(super) fn clear_dev_after_stable_apply(applied_newer_stable: bool) {
-    clear_wait_after_stage2_in(&home(), applied_newer_stable, update_channel(), dev_wait_baseline().is_some(), || {
-        let _ = run("reg", &["delete", ARP, "/v", DEV_WAIT_BASELINE_VALUE, "/f"]);
-    });
 }
