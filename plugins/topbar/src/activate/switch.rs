@@ -125,16 +125,20 @@ pub(super) fn run_restore_on(
     repaint: impl FnOnce(),
     focus: impl FnOnce(),
 ) -> bool {
-    if !state.lock().unwrap_or_else(|e| e.into_inner()).is_active(epoch) {
+    let active = state.lock().unwrap_or_else(|e| e.into_inner()).is_active(epoch);
+    if !active {
         return false;
     }
     restore();
-    match state.lock().unwrap_or_else(|e| e.into_inner()).post_restore(epoch) {
+    // Bind before `match` so the MutexGuard drops before any arm runs; re-locking in `Complete` would self-deadlock.
+    let post = state.lock().unwrap_or_else(|e| e.into_inner()).post_restore(epoch);
+    match post {
         PostRestore::ReMinimize => reminimize(),
         PostRestore::Yield => repaint(),
         PostRestore::Complete => {
             repaint();
-            if state.lock().unwrap_or_else(|e| e.into_inner()).is_active(epoch) {
+            let still_active = state.lock().unwrap_or_else(|e| e.into_inner()).is_active(epoch);
+            if still_active {
                 focus();
             }
         }
@@ -207,6 +211,7 @@ mod tests {
                     release_rx.recv().unwrap();
                 },
                 || {
+                    assert!(s2.try_lock().is_ok(), "reminimize must run without holding SwitchState lock");
                     *w2.lock().unwrap() = true;
                     *r2.lock().unwrap() = true;
                 },
@@ -266,5 +271,74 @@ mod tests {
         assert_eq!(s.post_restore(b), PostRestore::Complete);
         s.on_minimize();
         assert_eq!(s.post_restore(b), PostRestore::Yield);
+    }
+
+    #[test]
+    fn normal_restore_completes_without_holding_state_lock() {
+        let state = Mutex::new(SwitchState::new());
+        let first = state.lock().unwrap().begin(100);
+        for epoch in [first, 0] {
+            let order = std::cell::RefCell::new(Vec::new());
+            let ran = run_restore_on(
+                &state,
+                epoch,
+                || {
+                    assert!(state.try_lock().is_ok(), "restore must not hold SwitchState lock");
+                    order.borrow_mut().push("restore");
+                },
+                || panic!("reminimize must not run on active restore"),
+                || {
+                    assert!(state.try_lock().is_ok(), "repaint must not hold SwitchState lock");
+                    order.borrow_mut().push("repaint");
+                },
+                || {
+                    assert!(state.try_lock().is_ok(), "focus must not hold SwitchState lock");
+                    order.borrow_mut().push("focus");
+                },
+            );
+            assert!(ran);
+            assert_eq!(*order.borrow(), vec!["restore", "repaint", "focus"]);
+            state.lock().unwrap().finish(epoch);
+        }
+    }
+
+    #[test]
+    fn restore_yields_and_skips_focus_when_superseded_during_restore_or_repaint() {
+        let state = Mutex::new(SwitchState::new());
+        let a = state.lock().unwrap().begin(100);
+        let steps = std::cell::RefCell::new(Vec::new());
+        let ran = run_restore_on(
+            &state,
+            a,
+            || {
+                let _b = state.lock().unwrap().begin(200);
+                steps.borrow_mut().push("restore");
+            },
+            || panic!("reminimize must not run on yield"),
+            || {
+                assert!(state.try_lock().is_ok(), "repaint on yield must not hold SwitchState lock");
+                steps.borrow_mut().push("repaint");
+            },
+            || panic!("focus must not run on yield"),
+        );
+        assert!(ran);
+        assert_eq!(*steps.borrow(), vec!["restore", "repaint"]);
+
+        // Superseded between repaint and focus: repaint runs, focus is skipped.
+        let c = state.lock().unwrap().begin(300);
+        let steps2 = std::cell::RefCell::new(Vec::new());
+        let ran2 = run_restore_on(
+            &state,
+            c,
+            || steps2.borrow_mut().push("restore"),
+            || panic!("reminimize must not run"),
+            || {
+                state.lock().unwrap().on_minimize();
+                steps2.borrow_mut().push("repaint");
+            },
+            || panic!("focus must not run after on_minimize"),
+        );
+        assert!(ran2);
+        assert_eq!(*steps2.borrow(), vec!["restore", "repaint"]);
     }
 }
