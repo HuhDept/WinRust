@@ -285,7 +285,7 @@ pub(crate) unsafe fn pinned_page_option_changed() {
 }
 
 /// Whether flyout `k` uses the glass window surface (Win7 Start paints an opaque GDI panel even in macOS style).
-pub(super) fn fly_glass(k: Kind) -> bool { fly_glass_of(style().glass(), k, crate::start_win7()) }
+pub(super) fn fly_glass(k: Kind) -> bool { menus::desktop::current(k).is_none() && fly_glass_of(style().glass(), k, crate::start_win7()) }
 pub(super) fn fly_glass_of(glass: bool, k: Kind, start_win7: bool) -> bool { glass && !(k == Kind::Start && start_win7) }
 
 /// Short status line shown at the bottom of the open panel (Start: "Added to Start: ...").
