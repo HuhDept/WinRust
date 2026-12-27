@@ -51,8 +51,7 @@ pub(super) unsafe fn reset_section(h: HWND, s: usize) {
             crate::set_stick(false);
             crate::tiler::stop();
             st::set_alttab_per_monitor(false);
-            off!(Opt::OwnMonitor, Opt::MenuClick, Opt::PreviewDelay, Opt::GroupClick, Opt::MidNew, Opt::WheelWindow, Opt::WheelVolIcon, Opt::NoDragSnap, Opt::NoKill, Opt::BigAltTab, Opt::NoAltHover, Opt::AltTabPointer, Opt::NoToasts, Opt::NoLowBattery, Opt::SecondNoStart, Opt::SecondNoPins, Opt::SecondNoTray, Opt::SecondNoClock, Opt::SecondNoWidgets, Opt::DragCancel, Opt::NoEmoji, Opt::NoVolKeys, Opt::NoWinNum, Opt::OpenHere);
-            off!(Opt::OwnMonitor, Opt::MenuClick, Opt::PreviewDelay, Opt::GroupClick, Opt::MidNew, Opt::WheelWindow, Opt::WheelVolIcon, Opt::NoDragSnap, Opt::NoKill, Opt::BigAltTab, Opt::NoAltHover, Opt::AltTabPointer, Opt::NoToasts, Opt::NoLowBattery, Opt::SecondNoStart, Opt::SecondNoSearch, Opt::SecondNoPins, Opt::SecondNoTray, Opt::SecondNoClock, Opt::SecondNoWidgets, Opt::DragCancel, Opt::NoEmoji, Opt::NoVolKeys, Opt::OpenHere);
+            off!(Opt::OwnMonitor, Opt::MenuClick, Opt::PreviewDelay, Opt::GroupClick, Opt::MidNew, Opt::WheelWindow, Opt::WheelVolIcon, Opt::WheelBright, Opt::NoDragSnap, Opt::NoKill, Opt::BigAltTab, Opt::NoAltHover, Opt::AltTabPointer, Opt::NoToasts, Opt::NoLowBattery, Opt::SecondNoStart, Opt::SecondNoSearch, Opt::SecondNoPins, Opt::SecondNoTray, Opt::SecondNoClock, Opt::SecondNoWidgets, Opt::DragCancel, Opt::NoEmoji, Opt::NoVolKeys, Opt::NoWinNum, Opt::OpenHere);
             crate::barmon::set_chosen("");
             second::set_enabled(true);
             second::invalidate();
@@ -66,7 +65,7 @@ pub(super) unsafe fn reset_section(h: HWND, s: usize) {
         }
         6 => {
             crate::clip::toolbar::reset();
-            off!(Opt::NoSnip, Opt::ShotAlways, Opt::PrtScRegion, Opt::PrtScWindows, Opt::ShotNoClip, Opt::ShotNoFile, Opt::ShotFormat, Opt::ShotQuality, Opt::ShotUpload, Opt::ShotKey, Opt::ShotLens, Opt::ColorRgb, Opt::ShotHint, Opt::ShotAutoCopy, Opt::RecNoSound, Opt::RecMic);
+            off!(Opt::NoSnip, Opt::ShotAlways, Opt::PrtScRegion, Opt::PrtScWindows, Opt::ShotNoClip, Opt::ShotNoFile, Opt::ShotFormat, Opt::ShotQuality, Opt::ShotKey, Opt::ShotLens, Opt::ColorRgb, Opt::ShotHint, Opt::ShotAutoCopy, Opt::RecNoSound, Opt::RecMic);
         }
         7 => {
             // the default is Windows' own display language: the choice file goes away, the reload follows Windows

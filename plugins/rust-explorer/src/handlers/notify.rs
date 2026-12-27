@@ -17,7 +17,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 }
             }
             LVN_ITEMCHANGED | LVN_ODSTATECHANGED => { ui::trim_pending_shift(nm.hwndFrom); ui::status_dirty(h); details::refresh(); if desk() { desk_alpha::request_render(list); } }
-            LVN_GETDISPINFOW => {
+            LVN_GETDISPINFOW if nm.hwndFrom == list => {
                 let it = &mut (*(lp as *mut NMLVDISPINFOW)).item;
                 // a request that arrives while ST is borrowed is skipped; icon extraction runs outside the borrow (#722)
                 let need_icon = ST.with(|c| {
@@ -46,8 +46,8 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     if it.mask & LVIF_IMAGE != 0 && *thumbs && !drives && !viewmode::compact_icon() {
                         let no_thumbs = icons_only::on();
                         if !no_thumbs {
-                            if r.thumb < 0 { look_soon(list, i); }
-                            ask_picture(dir, r, i);
+                            ask_picture(h, dir, r, i);
+                            if r.thumb == -1 { look_soon(list, i); }
                         }
                         it.iImage = if !no_thumbs && r.thumb >= 0 { r.thumb } else { I_IMAGENONE };
                         // until the picture comes (or when thumbnails are off): the file type's HD icon,
@@ -72,7 +72,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                         None => cached,
                     };
                     it.iImage = match thumb_list {
-                        Some((himl, grouped)) => thumbicons::thumb_icon(h, himl, grouped, sys, is_dir).unwrap_or(I_IMAGENONE),
+                        Some((himl, grouped)) => thumbicons::thumb_icon(h, himl, grouped, sys, is_dir, Some(i)).unwrap_or(I_IMAGENONE),
                         None if desk() => desktop_icon(sys),
                         None => sys,
                     };
@@ -106,7 +106,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                         let b = ST.with_borrow(|st| usize::try_from(a.iItem).ok().and_then(|i| st.rows.get(i)).filter(|r| r.hdr).map(|r| r.grp as usize));
                         if let Some(b) = b { toggle_collapse(h, b); return 1; }
                     }
-                } else if (nm.code == NM_CLICK) == single_click() {
+                } else if (nm.code == NM_CLICK) == single_click() && !(nm.code == NM_CLICK && ui::in_grouped_margin_press()) {
                     // a double click on empty space (a single one in single-click mode) goes up one folder, like QTTabBar (#139)
                     PostMessageW(h, WM_NAV, 4, 0);
                 }
@@ -234,9 +234,9 @@ unsafe fn list_menu(h: HWND, i: isize, at: POINT) {
     if showing_drives() {
         if let Some(drive) = drive_at(i) {
             let menu = CreatePopupMenu();
-            menu::item(menu, 1, "\u{E838}", t!("Открыть", "Open", ar: "فتح", ja: "開く", pt: "Abrir", zh: "打开", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기", uk: "Відкрити"), false);
+            menu::item(menu, 1, "\u{E838}", t!("Открыть", "Open", ar: "فتح", ja: "開く", pt: "Abrir", zh: "打开", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기", uk: "Відкрити", pl: "Otwórz"), false);
             menu::item(menu, 3, "\u{E8A7}", open_tab_label(), false);
-            menu::item(menu, 2, "\u{E946}", t!("Свойства", "Properties", ar: "خصائص", ja: "プロパティ", pt: "Propriedades", zh: "属性", es: "Propiedades", de: "Eigenschaften", fr: "Propriétés", tr: "Özellikler", tw: "內容", uk: "Властивості"), false);
+            menu::item(menu, 2, "\u{E946}", t!("Свойства", "Properties", ar: "خصائص", ja: "プロパティ", pt: "Propriedades", zh: "属性", es: "Propiedades", de: "Eigenschaften", fr: "Propriétés", tr: "Özellikler", tw: "內容", uk: "Властивості", pl: "Właściwości"), false);
             match menu::track(h, menu) { 1 => go(h, drive), 3 => tab_open(drive), 2 => properties(&drive), _ => {} }
         } else { bg_menu(h, Some(at)); }
         return;

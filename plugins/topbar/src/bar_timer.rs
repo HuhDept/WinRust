@@ -49,7 +49,7 @@ pub(crate) unsafe fn apply_style_change(hwnd: HWND) {
     reload_icons();
     relook(true);
     second::invalidate();
-    fly::invalidate();
+    crate::paint::atmosphere::refresh_popups();
     island::update();
     if !hwnd.is_null() {
         InvalidateRect(hwnd, null(), 0);
@@ -230,6 +230,11 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             repaint_if_changed(hwnd, false);
         }
         _ => {
+            // Settings may have lower integrity than this bar. Reuse the main
+            // bar's one-second tick when its style broadcast cannot reach us.
+            if wp == 1 && BAR.load(Relaxed) == hwnd as isize && i18n::style::atmos::changed() {
+                PostMessageW(hwnd, i18n::style::msg(), 0, 0);
+            }
             poll_style_change(hwnd); // catches direct style.txt / glass.txt edits without broadcast
             second::follow_hidden(); // a display taken off or put back on the list in rust-settings
             outside_click::sweep(); // expire a swallowed outside-click whose button-up was lost

@@ -77,6 +77,7 @@ pub(super) struct Frame {
 
 impl Frame {
     pub(super) unsafe fn new(host: HWND, dc: HDC, bounds: RECT, rc_paint: RECT, glass: bool) -> Option<Self> {
+        let glass = glass || crate::paint::atmosphere::fade(1.0) < 255;
         let (w, h) = (bounds.right - bounds.left, bounds.bottom - bounds.top);
         if w <= 0 || h <= 0 { return None; }
         let old = !host.is_null() && GetWindowLongPtrW(host, GWLP_USERDATA) != 0;
@@ -115,11 +116,14 @@ impl Frame {
         if let Some(mask) = &coverage {
             SelectClipRgn(mask.dc, null_mut());
             IntersectClipRect(mask.dc, paint.left, paint.top, paint.right, paint.bottom);
-            fill(mask.dc, full, rgb(224, 224, 224), 0);
+            let a = crate::paint::atmosphere::fade(1.0);
+            let edge = a.min(224);
+            fill(mask.dc, full, rgb(edge, edge, edge), 0);
             let rim = sc(7);
             let interior = RECT { left: rim, top: rim, right: w - rim, bottom: h - rim };
             // Keep the interior quiet, even when the window behind the preview is full of text.
-            fill(mask.dc, interior, rgb(251, 251, 251), sc(6));
+            let inside = a.min(251);
+            fill(mask.dc, interior, rgb(inside, inside, inside), sc(6));
         }
         Some(Self {
             host: host as usize,

@@ -56,6 +56,7 @@ pub const WARN: u32 = rgb(255, 214, 10);
 pub const BAD: u32 = rgb(255, 69, 58);
 
 pub fn pal() -> &'static Pal {
+    if let Some(t) = super::atmos::current() { return &t.pal; }
     let base = if style() == Style::Mac && mac_light() { &MAC_LIGHT } else { &PALS[ALL.iter().position(|&s| s == style()).unwrap_or(0)] };
     let Some(o) = custom_colors() else { return base };
     // one leaked copy per (style, overrides): a handful at most, and pal() has to hand out a reference
@@ -162,13 +163,14 @@ pub(super) fn save_colors(c: [u32; 8]) -> io::Result<()> {
 }
 
 
-/// The bar's own icons: the text colour unless the user gave them one.
+/// The bar's own icons: the text colour unless the user gave them one. A preset has its own colours, as in `pal`.
 pub fn icon_ink() -> u32 {
-    custom_colors().map(|c| c[7]).filter(|&c| c != u32::MAX).unwrap_or(pal().text)
+    custom_colors().filter(|_| super::atmos::current().is_none()).map(|c| c[7]).filter(|&c| c != u32::MAX).unwrap_or(pal().text)
 }
 
 /// A raised surface (a card, a tile): pure white on the light style, a step up from the background on the dark ones.
 pub fn card() -> u32 {
+    if let Some(t) = super::atmos::current() { return t.surface; }
     if style().light() { rgb(255, 255, 255) } else { mix(pal().bg, pal().text, 0.06) }
 }
 

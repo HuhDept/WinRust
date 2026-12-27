@@ -48,7 +48,8 @@ mod status;
 mod devbat; // the battery of connected mice, headsets and controllers
 mod run;
 mod snip; // which capture hotkey the bar owns (pure: host-tested)
-mod shotcfg; // screenshot settings, names, upload arguments (pure: host-tested)
+mod shotcfg; // screenshot settings and names (pure: host-tested)
+mod shotup; // litterbox upload (pure: host-tested)
 mod shot;
 mod lang;
 mod settings;
@@ -125,6 +126,7 @@ mod bar_click;
 mod bar_proc;
 mod bar_timer;
 mod bar_input;
+mod bar_wheel;
 mod startup;
 mod start_program; // the program Start opens instead of ours
 #[cfg(test)]

@@ -96,7 +96,11 @@ pub unsafe fn fit_browser_columns(list: HWND) {
 }
 
 pub(crate) unsafe fn fit_browser_columns_w(list: HWND, client_width: i32) {
-    if client_width <= 0 { return; } // not sized yet: the columns wait for the first WM_SIZE
+    fit_browser_columns_opt(list, client_width, false);
+}
+
+pub(crate) unsafe fn fit_browser_columns_opt(list: HWND, client_width: i32, redraw_suppressed: bool) {
+    if client_width <= 0 || SendMessageW(list, LVM_GETVIEW, 0, 0) != LV_VIEW_DETAILS as isize { return; }
     let (mut want, mut min) = (COL_W.with(|c| c.get()), COL_MIN.with(|c| c.get()));
     if want == [0; 3] {
         want = [1, 2, 3].map(|k| SendMessageW(list, LVM_GETCOLUMNWIDTH, k, 0) as i32);
@@ -107,20 +111,26 @@ pub(crate) unsafe fn fit_browser_columns_w(list: HWND, client_width: i32) {
     let widths = fitted::fit(list, column_widths(avail, want, min, name_floor(avail, min[order[0]]), order));
     let cur = widths_now(list);
     if widths == cur { return; }
-    set_widths(list, cur, widths);
-    InvalidateRect(list, ptr::null(), 0);
+    set_widths_opt(list, cur, widths, redraw_suppressed);
+    if !redraw_suppressed { InvalidateRect(list, ptr::null(), 0); }
 }
 
 /// All changed widths at once, then one repaint by the caller: a drag or a folder-size arrival never paints a column
 /// beside an old layout or leaves an old divider line behind (that looked like ghosting on fast moves).
 pub(crate) unsafe fn set_widths(list: HWND, cur: [i32; 4], widths: [i32; 4]) {
-    SendMessageW(list, WM_SETREDRAW, 0, 0);
+    set_widths_opt(list, cur, widths, false);
+}
+
+unsafe fn set_widths_opt(list: HWND, cur: [i32; 4], widths: [i32; 4], redraw_suppressed: bool) {
+    if !redraw_suppressed { SendMessageW(list, WM_SETREDRAW, 0, 0); }
     for k in 0..4 {
         if widths[k] != cur[k] { SendMessageW(list, LVM_SETCOLUMNWIDTH, k, widths[k] as isize); }
     }
-    SendMessageW(list, WM_SETREDRAW, 1, 0);
-    let hdr = SendMessageW(list, LVM_GETHEADER, 0, 0) as HWND;
-    if !hdr.is_null() { InvalidateRect(hdr, ptr::null(), 0); }
+    if !redraw_suppressed {
+        SendMessageW(list, WM_SETREDRAW, 1, 0);
+        let hdr = SendMessageW(list, LVM_GETHEADER, 0, 0) as HWND;
+        if !hdr.is_null() { InvalidateRect(hdr, ptr::null(), 0); }
+    }
 }
 
 /// The first pixel that looks different after the widths went from `cur` to `next`: a name cut short changes only in front of
@@ -264,13 +274,13 @@ pub unsafe fn folder_size_fits(list: HWND, size: u64) {
     fit_browser_columns(list);
 }
 
-pub(crate) fn free_label() -> &'static str { t!("Свободно", "Free space", ja: "空き領域", pt: "Espaço livre", zh: "可用空间", es: "Espacio libre", tw: "可用空間", uk: "Вільно", fr: "Espace libre", de: "Freier Speicher", tr: "Boş alan") }
+pub(crate) fn free_label() -> &'static str { t!("Свободно", "Free space", ja: "空き領域", pt: "Espaço livre", zh: "可用空间", es: "Espacio libre", tw: "可用空間", uk: "Вільно", fr: "Espace libre", de: "Freier Speicher", tr: "Boş alan", pl: "Wolne miejsce") }
 
 /// This PC shows free and total space where a folder shows date and size.
 pub fn drive_columns(list: HWND, drives: bool) {
-    let date = t!("Дата изменения", "Date modified", ar: "تاريخ التعديل", ja: "更新日時", pt: "Data de modificação", zh: "修改日期", es: "Fecha de modificación", de: "Änderungsdatum", fr: "Date de modification", tr: "Değiştirilme tarihi", tw: "修改日期", uk: "Дата змінення");
-    let size = t!("Размер", "Size", ar: "الحجم", ja: "サイズ", pt: "Tamanho", zh: "大小", es: "Tamaño", de: "Größe", fr: "Taille", tr: "Boyut", tw: "大小", ko: "크기", uk: "Розмір");
-    let cap = t!("Ёмкость", "Capacity", ar: "السعة", ja: "容量", pt: "Capacidade", zh: "容量", es: "Capacidad", tw: "容量", uk: "Місткість", fr: "Capacité", de: "Kapazität", tr: "Kapasite");
+    let date = t!("Дата изменения", "Date modified", ar: "تاريخ التعديل", ja: "更新日時", pt: "Data de modificação", zh: "修改日期", es: "Fecha de modificación", de: "Änderungsdatum", fr: "Date de modification", tr: "Değiştirilme tarihi", tw: "修改日期", uk: "Дата змінення", pl: "Data modyfikacji");
+    let size = t!("Размер", "Size", ar: "الحجم", ja: "サイズ", pt: "Tamanho", zh: "大小", es: "Tamaño", de: "Größe", fr: "Taille", tr: "Boyut", tw: "大小", ko: "크기", uk: "Розмір", pl: "Rozmiar");
+    let cap = t!("Ёмкость", "Capacity", ar: "السعة", ja: "容量", pt: "Capacidade", zh: "容量", es: "Capacidad", tw: "容量", uk: "Місткість", fr: "Capacité", de: "Kapazität", tr: "Kapasite", pl: "Pojemność");
     for (i, txt) in [(1, if drives { free_label() } else if recent() { opened_label() } else { date }), (3, if drives { cap } else { size })] {
         let mut text = w(txt);
         let col = LVCOLUMNW { mask: LVCF_TEXT, pszText: text.as_mut_ptr(), ..Default::default() };

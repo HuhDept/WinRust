@@ -133,6 +133,8 @@ pub(super) unsafe fn run_with_key(video: bool, key: u32) {
         hover_menu: None,
         shape_tool: Tool::Rect,
         privacy_tool: Tool::Blur,
+        hover_expiry: None,
+        upload_menu: false,
         top_bar,
         open_at: Instant::now(),
         sel_bar_at: None,
