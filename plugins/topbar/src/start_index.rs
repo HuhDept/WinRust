@@ -27,7 +27,7 @@ impl Profile {
     /// Keep native headings for other scripts even when the sort key is romanised.
     pub(crate) fn letter_bucket(self, name: &str) -> String {
         match name.trim_start().chars().next() {
-            Some(c) if self.uses_pinyin() && is_han(c) => pinyin_initial(c).unwrap_or('#').to_string(),
+            Some(c) if self.uses_pinyin() && is_han(c) => name_pinyin_initial(name).unwrap_or('#').to_string(),
             Some(c) if c.is_alphabetic() => c.to_uppercase().to_string(),
             _ => "#".to_string(),
         }

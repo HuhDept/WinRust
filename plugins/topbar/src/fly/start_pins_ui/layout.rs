@@ -60,12 +60,12 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
     let pin_count = visible_pin_count(query_empty);
     let mut f = filtered();
     let recent_count = SEG.get().n;
+    let profile = start_index::profile_for(start_index::system_locale());
     if query_empty && prefs.group_by_initial {
         let apps = lock_apps();
         let from = recent_count.min(f.len());
-        // Group headers follow the displayed first character. The pinyin sort can interleave a Han name (设) with
-        // Latin S names; regroup by that displayed bucket (stable) so one letter is one section and no letter splits.
-        sort_grouped(&mut f[from..], |i| all_list::letter_bucket(apps.get(i).map_or("", |a| a.name.as_str())));
+        // Group headers follow the displayed bucket. Regroup by that bucket (stable) so one letter stays one section.
+        sort_grouped(&mut f[from..], |i| profile.letter_bucket(apps.get(i).map_or("", |a| a.name.as_str())));
     }
     let horizontal_recent = crate::start_recent_layout() == crate::StartRecentLayout::Horizontal;
     let app_count = f.len();
@@ -156,19 +156,23 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
         y += START_HEADER_H;
     }
 
-    let profile = start_index::profile_for(start_index::system_locale());
     let all_cols = if grouped_grid {
         let apps = lock_apps();
         let open_folder = lock_open_group().clone();
-        let mut current = String::new();
-        let mut entries = Vec::with_capacity(app_count.saturating_sub(recent_count));
-        for (idx, &ai) in f.iter().enumerate().skip(recent_count) {
-            let Some(app) = apps.get(ai) else { continue };
-            if !is_open_folder_child(app, &open_folder) { current = profile.letter_bucket(&app.name); }
-            if current.is_empty() { current = "#".to_string(); }
-            entries.push((idx, current.clone()));
-        }
-        let (mut grid_nodes, mut grid_sections, end_y) = grouped_grid_nodes(w, y, &entries);
+        let entries: Vec<all_list::AllListEntry<'_>> = f
+            .iter()
+            .enumerate()
+            .skip(recent_count)
+            .filter_map(|(idx, &ai)| {
+                let app = apps.get(ai)?;
+                Some(all_list::AllListEntry {
+                    idx,
+                    name: app.name.as_str(),
+                    is_open_folder_child: is_open_folder_child(app, &open_folder),
+                })
+            })
+            .collect();
+        let (mut grid_nodes, mut grid_sections, end_y) = grouped_grid_for_entries(&entries, profile, w, y);
         nodes.append(&mut grid_nodes);
         sections.append(&mut grid_sections);
         y = end_y;
@@ -193,25 +197,23 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
         let apps = lock_apps();
         let open_folder = lock_open_group().clone();
         let indent = folder_indent();
-        let mut last_bucket: Option<String> = None;
-        for (idx, &ai) in f.iter().enumerate().skip(recent_count) {
-            let mut left = 12;
-            if let Some(app) = apps.get(ai) {
-                if is_open_folder_child(app, &open_folder) {
-                    left = list_row_left(left, indent, true);
-                } else {
-                    let bucket = profile.letter_bucket(&app.name);
-                    if last_bucket.as_deref() != Some(bucket.as_str()) {
-                        nodes.push(StartNode::LetterHeader { label: bucket.clone(), top: y, bottom: y + LETTER_H });
-                        sections.push((bucket.clone(), y));
-                        y += LETTER_H;
-                        last_bucket = Some(bucket);
-                    }
-                }
-            }
-            nodes.push(StartNode::AppRow { idx, left, top: y, right: content_w - 12, bottom: y + LIST_H, tile: false });
-            y += LIST_H;
-        }
+        let entries: Vec<all_list::AllListEntry<'_>> = f
+            .iter()
+            .enumerate()
+            .skip(recent_count)
+            .filter_map(|(idx, &ai)| {
+                let app = apps.get(ai)?;
+                Some(all_list::AllListEntry {
+                    idx,
+                    name: app.name.as_str(),
+                    is_open_folder_child: is_open_folder_child(app, &open_folder),
+                })
+            })
+            .collect();
+        let (mut list_nodes, mut list_sections, end_y) = grouped_list_nodes(&entries, profile, content_w, y, indent);
+        nodes.append(&mut list_nodes);
+        sections.append(&mut list_sections);
+        y = end_y;
         1
     } else if query_empty {
         let apps = lock_apps();
@@ -395,10 +397,15 @@ mod rail_and_group_layout_tests {
 
     #[test]
     fn displayed_letter_groups_are_contiguous_after_a_pinyin_sort_interleaves() {
-        let keys = ["Steam", "设", "Sage", "设置"];
-        let mut f: Vec<usize> = (0..keys.len()).collect();
-        sort_grouped(&mut f, |i| all_list::letter_bucket(keys[i]));
-        assert_eq!(f, vec![0, 2, 1, 3], "Latin S entries stay in one S section and Han 设 stays separate");
+        let zh_keys = ["Steam", "设", "Sage", "设置"];
+        let mut zh_f: Vec<usize> = (0..zh_keys.len()).collect();
+        sort_grouped(&mut zh_f, |i| start_index::profile_for("zh-CN").letter_bucket(zh_keys[i]));
+        assert_eq!(zh_f, vec![0, 1, 2, 3], "Chinese names share the S bucket with Latin S entries under zh-CN");
+
+        let ja_keys = ["Steam", "設定", "Sage", "設計"];
+        let mut ja_f: Vec<usize> = (0..ja_keys.len()).collect();
+        sort_grouped(&mut ja_f, |i| start_index::profile_for("ja-JP").letter_bucket(ja_keys[i]));
+        assert_eq!(ja_f, vec![0, 2, 1, 3], "Latin S entries stay in one S section and native Japanese 設 stays separate");
     }
 
     #[test]
