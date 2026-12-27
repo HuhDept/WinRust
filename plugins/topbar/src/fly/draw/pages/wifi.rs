@@ -22,7 +22,26 @@ pub(in crate::fly) fn empty_wifi_kind(ready: bool, denied: bool, on: bool) -> Em
     }
 }
 
+/// The links at the bottom: Windows' network page and its VPN page.
+pub(super) unsafe fn paint_footer(dc: HDC, k: Kind, f_txt: HFONT, f_gs: HFONT) {
+    let rs = rects(k);
+    let g = |a: Act, rc: RECT, from: u32, to: u32, rad: i32| glow(dc, rc.top * 4096 + rc.left + 1_000_000, OVER.get() == Some(a), rc, from, to, rad);
+    if let Some(&(lr, la)) = rs.iter().find(|(_, a)| matches!(a, Act::Settings(_))) {
+        g(la, lr, pal().bg, mix(pal().bg, pal().text, 0.05), sc(10));
+        SelectObject(dc, f_txt);
+        text(dc, t!("Параметры сети", "Network settings", ar: "إعدادات الشبكة", ja: "ネットワーク設定", pt: "Configurações de rede", zh: "网络设置", es: "Configuración de red", de: "Netzwerkeinstellungen", fr: "Paramètres réseau", tr: "Ağ ayarları", tw: "網路設定", uk: "Параметри мережі", pl: "Ustawienia sieci"), RECT { left: lr.left + sc(8), ..lr }, pal().accent, DT_LEFT);
+        SelectObject(dc, f_gs);
+        text(dc, "\u{E76C}", RECT { left: lr.right - sc(34), ..lr }, pal().dim, DT_CENTER); // chevron right
+    }
+    if let Some(&(vr, va)) = rs.iter().find(|(_, a)| matches!(a, Act::Settings("ms-settings:network-vpn"))) {
+        g(va, vr, pal().bg, mix(pal().bg, pal().text, 0.05), sc(10));
+        SelectObject(dc, f_txt);
+        text(dc, "VPN", vr, pal().accent, DT_CENTER);
+    }
+}
+
 pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: HFONT, f_small: HFONT, f_glyph: HFONT, f_title: HFONT, f_semi: HFONT, f_gs: HFONT) {
+    if cable_only() { return super::cable::paint_cable(dc, k, w, f_txt, f_small, f_title, f_semi, f_gs); }
     let card = card();
     let over = OVER.get();
     let hot = |a: Act| over == Some(a);
@@ -217,18 +236,7 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
                 }
             });
         }
-        if let Some(&(lr, la)) = rs.iter().find(|(_, a)| matches!(a, Act::Settings(_))) {
-            g(la, lr, pal().bg, mix(pal().bg, pal().text, 0.05), sc(10));
-            SelectObject(dc, f_txt);
-            text(dc, t!("Параметры сети", "Network settings", ar: "إعدادات الشبكة", ja: "ネットワーク設定", pt: "Configurações de rede", zh: "网络设置", es: "Configuración de red", de: "Netzwerkeinstellungen", fr: "Paramètres réseau", tr: "Ağ ayarları", tw: "網路設定", uk: "Параметри мережі", pl: "Ustawienia sieci"), RECT { left: lr.left + sc(8), ..lr }, pal().accent, DT_LEFT);
-            SelectObject(dc, f_gs);
-            text(dc, "\u{E76C}", RECT { left: lr.right - sc(34), ..lr }, pal().dim, DT_CENTER); // chevron right
-        }
-        if let Some(&(vr, va)) = rs.iter().find(|(_, a)| matches!(a, Act::Settings("ms-settings:network-vpn"))) {
-            g(va, vr, pal().bg, mix(pal().bg, pal().text, 0.05), sc(10));
-            SelectObject(dc, f_txt);
-            text(dc, "VPN", vr, pal().accent, DT_CENTER);
-        }
+        paint_footer(dc, k, f_txt, f_gs);
         // the right-click menu unfolds downward from where it was opened (drawn whole with animation effects off)
         if let Some((ssid, ag, mx, my, t0)) = CTX.with_borrow(|c| c.clone()) {
             let items = ctx_items(&ssid, &ag);

@@ -76,7 +76,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
             }
             v
         }
-        Kind::Wifi => {
+        Kind::Wifi if cable_only() => cable_rects(w, h), Kind::Wifi => {
             // the password box covers the list: no row under it takes a click
             let portal = wifi_portal_shown();
             let rows = if PASS.with_borrow(|p| p.is_some()) { Vec::new() } else { wifi_rows().0 };

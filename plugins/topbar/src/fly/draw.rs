@@ -2,7 +2,7 @@
 //! (split out of fly.rs; shares its items through `super::*`).
 mod pages;
 use pages::*;
-pub(in crate::fly) use pages::{volume_key_delta, volume_rects, volume_size};
+pub(in crate::fly) use pages::{CABLE_H, volume_key_delta, volume_rects, volume_size};
 mod mac;
 use mac::*;
 pub(crate) mod win7;
