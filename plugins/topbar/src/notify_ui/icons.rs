@@ -10,21 +10,21 @@ pub(super) fn action_label(act: CardAction, card: &ToastCard) -> String {
         CardAction::EditShot if matches!(card.source, ToastSource::ScreenshotSaved { video: true, .. }) => {
             t!("Открыть", "Open", ar: "فتح", ja: "開く", pt: "Abrir", zh: "打开", cs: "Otevřít", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기", uk: "Відкрити").to_string()
         }
-        CardAction::EditShot => t!("Изменить", "Edit", ar: "تحرير", ja: "編集", pt: "Editar", zh: "编辑", es: "Editar", de: "Bearbeiten", fr: "Modifier", tr: "Düzenle", tw: "編輯", ko: "편집", uk: "Змінити").to_string(),
-        CardAction::RetryCopy => t!("Повторить", "Retry copy", ar: "إعادة النسخ", ja: "再コピー", pt: "Copiar de novo", zh: "重试复制", es: "Reintentar", de: "Erneut kop.", fr: "Réessayer", tr: "Tekrar kopyala", tw: "重試複製", ko: "다시 복사", uk: "Повторити").to_string(),
-        CardAction::CopySaved => t!("Копировать", "Copy", ar: "نسخ", ja: "コピー", pt: "Copiar", zh: "复制", es: "Copiar", de: "Kopieren", fr: "Copier", tr: "Kopyala", tw: "複製", ko: "복사", uk: "Копіювати").to_string(),
-        CardAction::ToggleExpand if card.expanded => t!("Свернуть", "Less", ar: "أقل", ja: "折りたたむ", pt: "Menos", zh: "收起", es: "Menos", de: "Weniger", fr: "Réduire", tr: "Daralt", tw: "收合", ko: "접기", uk: "Згорнути").to_string(),
-        CardAction::ToggleExpand => t!("Ещё", "More", ar: "المزيد", ja: "もっと見る", pt: "Mais", zh: "展开", es: "Más", de: "Mehr", fr: "Plus", tr: "Daha fazla", tw: "展開", ko: "더 보기", uk: "Більше").to_string(),
+        CardAction::EditShot => t!("Изменить", "Edit", cs: "Upravit", ar: "تحرير", ja: "編集", pt: "Editar", zh: "编辑", es: "Editar", de: "Bearbeiten", fr: "Modifier", tr: "Düzenle", tw: "編輯", ko: "편집", uk: "Змінити").to_string(),
+        CardAction::RetryCopy => t!("Повторить", "Retry copy", cs: "Zkusit znovu zkopírovat", ar: "إعادة النسخ", ja: "再コピー", pt: "Copiar de novo", zh: "重试复制", es: "Reintentar", de: "Erneut kop.", fr: "Réessayer", tr: "Tekrar kopyala", tw: "重試複製", ko: "다시 복사", uk: "Повторити").to_string(),
+        CardAction::CopySaved => t!("Копировать", "Copy", cs: "Kopírovat", ar: "نسخ", ja: "コピー", pt: "Copiar", zh: "复制", es: "Copiar", de: "Kopieren", fr: "Copier", tr: "Kopyala", tw: "複製", ko: "복사", uk: "Копіювати").to_string(),
+        CardAction::ToggleExpand if card.expanded => t!("Свернуть", "Less", cs: "Méně", ar: "أقل", ja: "折りたたむ", pt: "Menos", zh: "收起", es: "Menos", de: "Weniger", fr: "Réduire", tr: "Daralt", tw: "收合", ko: "접기", uk: "Згорнути").to_string(),
+        CardAction::ToggleExpand => t!("Ещё", "More", cs: "Více", ar: "المزيد", ja: "もっと見る", pt: "Mais", zh: "展开", es: "Más", de: "Mehr", fr: "Plus", tr: "Daha fazla", tw: "展開", ko: "더 보기", uk: "Більше").to_string(),
         _ => String::new(),
     }
 }
 
 pub(super) fn more_label(count: usize) -> String {
-    tf!("+{} ещё", "+{} more", ar: "+{} أخرى", ja: "ほか {} 件", pt: "+{} mais", zh: "另有 {} 条", es: "+{} más", de: "+{} weitere", fr: "+{} autres", tr: "+{} daha", tw: "另有 {} 則", ko: "+{}개 더", uk: "+{} ще", count)
+    tf!("+{} ещё", "+{} more", cs: "Další: +{}", ar: "+{} أخرى", ja: "ほか {} 件", pt: "+{} mais", zh: "另有 {} 条", es: "+{} más", de: "+{} weitere", fr: "+{} autres", tr: "+{} daha", tw: "另有 {} 則", ko: "+{}개 더", uk: "+{} ще", count)
 }
 
 pub(super) fn clear_all_label() -> String {
-    t!("Очистить", "Clear all", ar: "مسح الكل", ja: "すべて消去", pt: "Limpar", zh: "全部清除", es: "Borrar", de: "Leeren", fr: "Effacer", tr: "Temizle", tw: "全部清除", ko: "모두 지우기", uk: "Очистити").to_string()
+    t!("Очистить", "Clear all", cs: "Vymazat vše", ar: "مسح الكل", ja: "すべて消去", pt: "Limpar", zh: "全部清除", es: "Borrar", de: "Leeren", fr: "Effacer", tr: "Temizle", tw: "全部清除", ko: "모두 지우기", uk: "Очистити").to_string()
 }
 
 pub(super) fn argb(c: u32, a: u8) -> u32 {

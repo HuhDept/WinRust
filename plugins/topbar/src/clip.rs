@@ -174,9 +174,9 @@ pub(in crate::clip) fn top_item_meta(act: TopAction) -> (&'static str, &'static 
         TopAction::Video(false) => ("\u{E722}", t!("Снимок", "Photo", ar: "صورة", ja: "静止画", pt: "Foto", zh: "截图", cs: "Snímek", es: "Foto", de: "Foto", fr: "Photo", tr: "Fotoğraf", tw: "截圖", ko: "캡처", uk: "Знімок", pl: "Zdjęcie")),
         TopAction::Video(true) if crate::rec::running() => ("\u{E71A}", crate::rec::stop_text()),
         TopAction::Video(true) => ("\u{E714}", t!("Видео", "Video", ar: "الفيديو", ja: "動画", pt: "Vídeo", zh: "视频", cs: "Video", es: "Vídeo", de: "Video", fr: "Vidéo", tr: "Video", tw: "影片", ko: "동영상", uk: "Відео", pl: "Wideo")),
-        TopAction::Mode(Mode::Region) => ("\u{E7A8}", t!("Область", "Region", ar: "منطقة", tw: "區域", zh: "区域", es: "Región", uk: "Регіон", fr: "Zone", de: "Bereich", tr: "Bölge", pl: "Obszar")),
-        TopAction::Mode(Mode::Window) => ("\u{E737}", t!("Окно", "Window", ar: "نافذة", tw: "視窗", zh: "窗口", es: "Ventana", uk: "Вікно", fr: "Fenêtre", de: "Fenster", tr: "Pencere", pl: "Okno")),
-        TopAction::Mode(Mode::Full) => ("\u{E740}", t!("Весь", "Full", ar: "كامل", tw: "全螢幕", zh: "全屏", es: "Pantalla completa", uk: "Повний", fr: "Tout l’écran", de: "Vollbild", tr: "Tam ekran", pl: "Całość")),
+        TopAction::Mode(Mode::Region) => ("\u{E7A8}", t!("Область", "Region", cs: "Oblast", ar: "منطقة", tw: "區域", zh: "区域", es: "Región", uk: "Регіон", fr: "Zone", de: "Bereich", tr: "Bölge", pl: "Obszar")),
+        TopAction::Mode(Mode::Window) => ("\u{E737}", t!("Окно", "Window", cs: "Okno", ar: "نافذة", tw: "視窗", zh: "窗口", es: "Ventana", uk: "Вікно", fr: "Fenêtre", de: "Fenster", tr: "Pencere", pl: "Okno")),
+        TopAction::Mode(Mode::Full) => ("\u{E740}", t!("Весь", "Full", cs: "Celá obrazovka", ar: "كامل", tw: "全螢幕", zh: "全屏", es: "Pantalla completa", uk: "Повний", fr: "Tout l’écran", de: "Vollbild", tr: "Tam ekran", pl: "Całość")),
         TopAction::Close => ("\u{E8BB}", ""),
     }
 }
@@ -200,12 +200,12 @@ pub(in crate::clip) fn sel_item_meta(act: SelAction) -> (&'static str, &'static 
         SelAction::Tool(Tool::Redact) => ("\u{E72E}", t!("Скрыть", "Redact", ar: "حجب", zh: "防破解马赛克", tw: "隨機遮蔽", ja: "墨消し", pt: "Ocultar", cs: "Začernit", es: "Censurar", de: "Schwärzen", fr: "Masquer", tr: "Maskele", ko: "가리기", uk: "Приховати", pl: "Zakryj")),
         SelAction::Undo => ("\u{E7A7}", ""),
         SelAction::Scroll => ("\u{E74B}", scroll::label()),
-        SelAction::Pin => ("\u{E718}", t!("Закреп.", "Pin", ar: "تثبيت", tw: "釘選", zh: "贴图", es: "Fijar", uk: "Закріп.", fr: "Épingler", de: "Anheften", tr: "Sabitle", pl: "Przypnij")),
-        SelAction::Edit => ("\u{E790}", t!("Изм.", "Edit", ar: "تحرير", tw: "編輯", zh: "编辑", es: "Editar", uk: "Змін.", fr: "Modifier", de: "Bearbeiten", tr: "Düzenle", pl: "Edytuj")),
-        SelAction::Save => ("\u{E74E}", t!("Сохр.", "Save", ar: "حفظ", tw: "儲存", zh: "保存", es: "Guardar", uk: "Збер.", fr: "Enregistrer", de: "Speichern", tr: "Kaydet", pl: "Zapisz")),
-        SelAction::Upload => ("\u{E898}", t!("Загр.", "Upload", ar: "رفع", tw: "上傳", zh: "上传", es: "Subir", uk: "Завантаж.", fr: "Envoyer", de: "Hochladen", tr: "Yükle", pl: "Wyślij")),
+        SelAction::Pin => ("\u{E718}", t!("Закреп.", "Pin", cs: "Připnout", ar: "تثبيت", tw: "釘選", zh: "贴图", es: "Fijar", uk: "Закріп.", fr: "Épingler", de: "Anheften", tr: "Sabitle", pl: "Przypnij")),
+        SelAction::Edit => ("\u{E790}", t!("Изм.", "Edit", cs: "Upravit", ar: "تحرير", tw: "編輯", zh: "编辑", es: "Editar", uk: "Змін.", fr: "Modifier", de: "Bearbeiten", tr: "Düzenle", pl: "Edytuj")),
+        SelAction::Save => ("\u{E74E}", t!("Сохр.", "Save", cs: "Uložit", ar: "حفظ", tw: "儲存", zh: "保存", es: "Guardar", uk: "Збер.", fr: "Enregistrer", de: "Speichern", tr: "Kaydet", pl: "Zapisz")),
+        SelAction::Upload => ("\u{E898}", t!("Загр.", "Upload", cs: "Nahrát", ar: "رفع", tw: "上傳", zh: "上传", es: "Subir", uk: "Завантаж.", fr: "Envoyer", de: "Hochladen", tr: "Yükle", pl: "Wyślij")),
         SelAction::Ocr => ("\u{E8FE}", "OCR"),
-        SelAction::Copy => ("\u{E8C8}", t!("Копир.", "Copy", ar: "نسخ", tw: "複製", zh: "复制", es: "Copia", uk: "Копіюв.", fr: "Copier", de: "Kopieren", tr: "Kopyala", pl: "Kopiuj")),
+        SelAction::Copy => ("\u{E8C8}", t!("Копир.", "Copy", cs: "Kopírovat", ar: "نسخ", tw: "複製", zh: "复制", es: "Copia", uk: "Копіюв.", fr: "Copier", de: "Kopieren", tr: "Kopyala", pl: "Kopiuj")),
         SelAction::Clear => ("\u{E8BB}", ""),
         SelAction::Sound if sound_on() => ("\u{E767}", t!("Со звуком", "Sound on", ar: "الصوت يعمل", ja: "音声あり", pt: "Com som", zh: "有声音", cs: "Se zvukem", es: "Con sonido", de: "Mit Ton", fr: "Avec son", tr: "Sesli", tw: "有聲音", ko: "소리 켬", uk: "Зі звуком", pl: "Dźwięk wł.")),
         SelAction::Sound => ("\u{E74F}", t!("Без звука", "Sound off", ar: "الصوت متوقف", ja: "音声なし", pt: "Sem som", zh: "无声音", cs: "Bez zvuku", es: "Sin sonido", de: "Ohne Ton", fr: "Sans son", tr: "Sessiz", tw: "無聲音", ko: "소리 끔", uk: "Звук вимкнено", pl: "Dźwięk wył.")),
@@ -268,10 +268,10 @@ impl St { pub(in crate::clip) fn close_upload(&mut self) { self.upload_menu = fa
 
 pub(in crate::clip) fn expiry_label(e: Expiry) -> &'static str {
     match e {
-        Expiry::H1 => t!("1 час", "1 hour", ar: "ساعة واحدة", tw: "1 小時", de: "1 Stunde"),
-        Expiry::H12 => t!("12 часов", "12 hours", ar: "12 ساعة", tw: "12 小時", de: "12 Stunden"),
-        Expiry::H24 => t!("24 часа", "24 hours", ar: "24 ساعة", tw: "24 小時", de: "24 Stunden"),
-        Expiry::H72 => t!("72 часа", "72 hours", ar: "72 ساعة", tw: "72 小時", de: "72 Stunden"),
+        Expiry::H1 => t!("1 час", "1 hour", cs: "1 hodina", ar: "ساعة واحدة", tw: "1 小時", de: "1 Stunde"),
+        Expiry::H12 => t!("12 часов", "12 hours", cs: "12 hodin", ar: "12 ساعة", tw: "12 小時", de: "12 Stunden"),
+        Expiry::H24 => t!("24 часа", "24 hours", cs: "24 hodin", ar: "24 ساعة", tw: "24 小時", de: "24 Stunden"),
+        Expiry::H72 => t!("72 часа", "72 hours", cs: "72 hodin", ar: "72 ساعة", tw: "72 小時", de: "72 Stunden"),
     }
 }
 

@@ -34,7 +34,7 @@ fn text() -> String {
 
 /// Which display the rows below act on (a picture, a color, a link); no row with a single display.
 pub fn row() -> Option<Row> {
-    (displays().len() > 1).then(|| Row::Cycle(t!("Экран", "Display", ja: "ディスプレイ", pt: "Tela", zh: "显示器", es: "Pantalla", de: "Bildschirm", fr: "Écran", tr: "Ekran", tw: "顯示器", ko: "디스플레이", uk: "Екран", ar: "الشاشة", pl: "Ekran").into(), text, Op::PictureScreen))
+    (displays().len() > 1).then(|| Row::Cycle(t!("Экран", "Display", cs: "Obrazovka", ja: "ディスプレイ", pt: "Tela", zh: "显示器", es: "Pantalla", de: "Bildschirm", fr: "Écran", tr: "Ekran", tw: "顯示器", ko: "디스플레이", uk: "Екран", ar: "الشاشة", pl: "Ekran").into(), text, Op::PictureScreen))
 }
 
 /// Localized name of a static wallpaper fit mode.

@@ -8,7 +8,7 @@ pub fn conn_name(adapter: &str) -> &'static str {
     } else if l.contains("bluetooth") {
         "Bluetooth"
     } else if l.contains("vmware") || l.contains("virtual") || l.contains("hyper-v") || l.contains("vethernet") || l.contains("vpn") || l.contains("tap-") || l.contains("tunnel") {
-        t!("Виртуальный адаптер", "Virtual adapter", ja: "仮想アダプター", pt: "Adaptador virtual", zh: "虚拟适配器", es: "Adaptador virtual", de: "Virtueller Adapter", fr: "Adaptateur virtuel", tr: "Sanal bağdaştırıcı", tw: "虛擬介面卡", uk: "Віртуальний адаптер", pl: "Karta wirtualna")
+        t!("Виртуальный адаптер", "Virtual adapter", cs: "Virtuální adaptér", ja: "仮想アダプター", pt: "Adaptador virtual", zh: "虚拟适配器", es: "Adaptador virtual", de: "Virtueller Adapter", fr: "Adaptateur virtuel", tr: "Sanal bağdaştırıcı", tw: "虛擬介面卡", uk: "Віртуальний адаптер", pl: "Karta wirtualna")
     } else {
         "Ethernet"
     }
