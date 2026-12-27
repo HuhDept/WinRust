@@ -128,7 +128,7 @@ fn read_sorted(dir: &PathBuf, (col, asc): (usize, bool), complete: bool) -> Resu
     }
     let by = group_by(dir);
     if sh::is_portable(dir) {
-        let mut rows: Vec<Row> = sh::portable_rows(dir).ok_or(None)?.into_iter().map(|(name, folder)| Row { display_date: None, name, dir: folder, size: if folder { SIZE_UNKNOWN } else { 0 }, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+        let mut rows: Vec<Row> = sh::portable_rows(dir).ok_or(None)?.into_iter().map(|(name, folder, size)| Row { display_date: None, name, dir: folder, size: size.unwrap_or(SIZE_UNKNOWN), time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
         sort_rows(&mut rows, col, asc, None);
         return Ok(rows);
     }
