@@ -37,6 +37,15 @@ fn joined(words: &[Word]) -> String {
     out
 }
 
+/// The glyph and the label of the two buttons under the read text: mark all of it (`all`), copy it.
+pub(super) fn button(all: bool) -> (&'static str, &'static str) {
+    if all {
+        ("\u{E8B3}", t!("Выделить всё", "Select all", ar: "تحديد الكل", ja: "すべて選択", pt: "Selecionar tudo", zh: "全选", cs: "Vybrat vše", es: "Seleccionar todo", de: "Alles auswählen", fr: "Tout sélectionner", tr: "Tümünü seç", tw: "全選", ko: "모두 선택", uk: "Виділити все", pl: "Zaznacz wszystko"))
+    } else {
+        ("\u{E8C8}", t!("Копировать", "Copy", ar: "نسخ", ja: "コピー", pt: "Copiar", zh: "复制", cs: "Kopírovat", es: "Copiar", de: "Kopieren", fr: "Copier", tr: "Kopyala", tw: "複製", ko: "복사", uk: "Копіювати", pl: "Kopiuj"))
+    }
+}
+
 impl Pick {
     fn words(&self) -> &[Word] {
         match &self.words { Some(Ok(words)) => words, _ => &[] }

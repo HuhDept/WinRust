@@ -60,6 +60,7 @@ pub(crate) enum SelAction {
     Pin,
     Edit,
     Save,
+    Upload,
     Ocr,
     Copy,
     AllText,  // Text: mark all of it
