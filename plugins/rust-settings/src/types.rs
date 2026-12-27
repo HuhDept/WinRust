@@ -93,6 +93,7 @@ pub(crate) enum Op {
     Orient,
     Scale,
     Hdr,
+    AdaptiveBrightness,
     Monitor,  // which display the rows below act on
     Topology, // extend / duplicate / one screen only
     Primary,  // make the selected display the main one

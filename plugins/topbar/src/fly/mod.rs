@@ -26,7 +26,7 @@ mod actions;
 mod actions_panel;
 mod layout;
 mod menu_keys;
-mod open;
+mod open; mod own_click;
 mod panel;
 mod panel_keys;
 mod pos;

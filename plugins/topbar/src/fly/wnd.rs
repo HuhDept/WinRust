@@ -8,7 +8,7 @@ thread_local! {
     static NOFG_HOOK: Cell<HHOOK> = const { Cell::new(null_mut()) };
 }
 
-unsafe fn point_in_window(w: HWND, pt: POINT) -> bool {
+pub(super) unsafe fn point_in_window(w: HWND, pt: POINT) -> bool {
     if w.is_null() || IsWindowVisible(w) == 0 {
         return false;
     }
@@ -20,7 +20,7 @@ unsafe fn point_in_window(w: HWND, pt: POINT) -> bool {
     ok && pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom
 }
 
-unsafe fn point_in_any_bar(pt: POINT) -> bool {
+pub(super) unsafe fn point_in_any_bar(pt: POINT) -> bool {
     point_in_window(BAR.load(Relaxed) as HWND, pt)
         || crate::second::bars().into_iter().any(|(b, _)| point_in_window(b, pt))
 }
@@ -74,7 +74,7 @@ pub(crate) unsafe fn on_external_foreground() {
     if hw.is_null() || GetForegroundWindow() == hw {
         return;
     }
-    if !defer_close_for_drag(hw, k) {
+    if !defer_close_for_drag(hw, k) && !own_click::holds(hw) {
         close();
     }
 }
@@ -208,7 +208,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         WM_ACTIVATE if wp & 0xffff == 0 && !PREVIEW.load(Relaxed) => {
             // A file drag that began elsewhere (desktop icon, folder window) deactivates this panel with the button still
             // down: keep Start open so the drop can land on it, and close once the button is up (timer 6).
-            if defer_close_for_drag(hw, k) {
+            if defer_close_for_drag(hw, k) || own_click::holds(hw) {
                 return 0;
             } else if k == Kind::Start
                 && crate::run::suppressing_stock_start()

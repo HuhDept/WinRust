@@ -132,6 +132,11 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
                 display::set_hdr(!on);
             }
         }
+        Op::AdaptiveBrightness => {
+            if let Some(on) = adaptive_brightness_on() {
+                let _ = winrust_common::adaptive_brightness::set(!on);
+            }
+        }
         Op::Bt => {
             if let Some(on) = bt::state().bt {
                 bt::set_bluetooth(!on, ping);

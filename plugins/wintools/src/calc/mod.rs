@@ -204,6 +204,45 @@ mod tests {
     }
 
     #[test]
+    fn converter_temperature_identity_preserves_ordinary_fraction() {
+        let n = calc_with("0.1", false).unwrap();
+        for unit in [1, 2] {
+            assert_eq!(show_converted(5, Some(n), unit, unit), "0.1", "unit {unit}");
+        }
+    }
+
+    #[test]
+    fn converter_identity_keeps_same_unit_value() {
+        for (category, unit) in [(0, 0), (0, 3), (5, 1), (5, 2)] {
+            for expr in ["0.1", "-0.1", "10^308", "-(10^308)", "2^-1074"] {
+                let n = calc_with(expr, false).unwrap();
+                assert_eq!(convert(category, n.v, unit, unit).to_bits(), n.v.to_bits(), "{expr}: {category}/{unit}");
+                assert_eq!(show_converted(category, Some(n), unit, unit), n.show());
+            }
+        }
+    }
+
+    #[test]
+    fn converter_finite_result_does_not_overflow_intermediate() {
+        for expr in ["10^308", "-(10^308)"] {
+            let n = calc_with(expr, false).unwrap();
+            let expected = n.v * (1000.0 / 1609.344);
+            let actual = convert(0, n.v, 3, 7);
+            assert!(actual.is_finite() && (actual / expected - 1.0).abs() < 1e-14, "{expr}: {actual}");
+            assert_eq!(show_converted(0, Some(n), 3, 7), show(expected));
+        }
+    }
+
+    #[test]
+    fn converter_finite_result_does_not_underflow_intermediate() {
+        let n = calc_with("2^-1074", false).unwrap();
+        assert!(n.v.is_subnormal());
+        // cm to mm is a factor of ten; the intermediate conversion through meters underflows.
+        assert_eq!(convert(0, n.v, 1, 0).to_bits(), 10);
+        assert_ne!(show_converted(0, Some(n), 1, 0), "0");
+    }
+
+    #[test]
     fn converter_overflow_shows_empty_without_panicking() {
         assert_eq!(show(convert(0, 1e308, 7, 0)), ""); // 1e308 mi -> mm
         assert_eq!(show(convert(2, 1e300, 5, 0)), ""); // 1e300 TB -> bit

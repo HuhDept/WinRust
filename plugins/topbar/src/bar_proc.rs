@@ -113,7 +113,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             if wp == 1 || !start_program::open_chosen() { fly::toggle(fly::Kind::Start) }
             dim::wake(hwnd);
         }
-        ALT_TAB => { dim::wake(hwnd); alt_tab(wp == 1); }
+        ALT_TAB => { dim::wake(hwnd); alt_tab(wp == 1, lp == 1); }
         WIN_TAB => {
             toggle_task_grid();
             dim::wake(hwnd);
@@ -169,6 +169,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         SNIP if wp == 1 && !prtsc_region() => screenshot_notice(hwnd, false),
         SNIP if wp == 3 => screenshot_notice(hwnd, true), // Alt: the window in front
         SNIP if wp == 4 => upload_notice(hwnd),
+        SNIP if wp == 14 => uploading_notice(hwnd),
         SNIP if wp == 2 => clip_notice(hwnd),
         SNIP if wp == 5 => clip::text_notice(hwnd), // OCR of the selection: copied, or why not
         SNIP if wp == 7 => rec_notice(hwnd),
@@ -284,8 +285,10 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     if diff(Opt::NoDeviceBattery) { devbat::on_opt_change(next[Opt::NoDeviceBattery as usize] != 0); }
     if diff(Opt::CpuWidget) || diff(Opt::MemWidget) || diff(Opt::GpuWidget) || diff(Opt::NetWidget) || diff(Opt::CompactStats) { widgets::poll(); }
     if diff(Opt::AppIconPx) { reload_icons(); }
+    let moved = barmon::apply(); // another monitor for the main bar
+    if moved { apply_main_scale(main_bar_scale()); refresh_windows(); }
     if hint == 1 { island::preview_size(next[Opt::IslandAlertSize as usize]); } else { island::update(); }
     if diff(Opt::NeverCombine) || diff(Opt::SideTitles) || diff(Opt::AppIconPx) || diff(Opt::JoinCopies) { refresh_buttons(); }
     second::invalidate();
-    if second::follow_settings() | clock_changed || old != next { relook(true); }
+    if second::follow_settings() | clock_changed | moved || old != next { relook(true); }
 }
