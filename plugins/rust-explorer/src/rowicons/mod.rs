@@ -525,4 +525,35 @@ mod tests {
         assert_eq!(BY_TYPE.with_borrow(|m| m.get(".pdf").copied()), Some(42));
         refresh_types();
     }
+
+    #[test]
+    fn reset_row_restores_only_matching_icon_asked_row() {
+        let _lock = wm::LISTING_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        refresh_types();
+        let era = wm::LISTING.bump();
+        let epoch = type_gen();
+        let dir = PathBuf::from(r"C:\reset-test");
+        let prev = ST.with_borrow_mut(|st| {
+            let old = (std::mem::replace(&mut st.dir, dir.clone()), std::mem::take(&mut st.rows), std::mem::take(&mut st.hidden), std::mem::replace(&mut st.list, ptr::null_mut()));
+            let mk = |name: &str, icon: i32| Row { display_date: None, name: name.into(), dir: false, size: 0, time: 0, icon, thumb: -2, hdr: false, grp: -1 };
+            st.rows = vec![
+                mk("a.exe", ICON_ASKED),
+                mk("b.exe", 77),
+                mk("c.exe", ICON_ASKED),
+            ];
+            old
+        });
+        // Matching ICON_ASKED row resets to -1; already-loaded row (77) and mismatched name stay untouched.
+        queue::push_test_found(Found::ResetRow { era, epoch, dir: dir.clone(), i: 0, name: "a.exe".into(), is_dir: false });
+        queue::push_test_found(Found::ResetRow { era, epoch, dir: dir.clone(), i: 1, name: "b.exe".into(), is_dir: false });
+        queue::push_test_found(Found::ResetRow { era, epoch, dir: dir.clone(), i: 2, name: "other.exe".into(), is_dir: false });
+        unsafe { drain(ptr::null_mut()); }
+        ST.with_borrow(|st| {
+            assert_eq!(st.rows[0].icon, -1, "matching ICON_ASKED row must reset to -1");
+            assert_eq!(st.rows[1].icon, 77, "already-resolved row must not be overwritten");
+            assert_eq!(st.rows[2].icon, ICON_ASKED, "mismatched name must not be reset");
+        });
+        ST.with_borrow_mut(|st| { st.dir = prev.0; st.rows = prev.1; st.hidden = prev.2; st.list = prev.3; });
+        refresh_types();
+    }
 }

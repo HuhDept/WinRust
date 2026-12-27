@@ -133,7 +133,21 @@ pub(super) unsafe fn run_thumb_worker(main: isize) {
                 crate::listing::pictures::enqueue_retry(main, era, cgen, row, path, time, size);
                 continue;
             }
-            let _permit = if make && hdd { crate::hdd_io::acquire_for_path(&path) } else { None };
+            let _permit = if make && hdd {
+                match crate::hdd_io::acquire_for_path_until(&path, || {
+                    !crate::wm::LISTING.is_live(era) || cgen != crate::listing::pictures::cache_gen() || THUMBS.is_stale_offscreen(view_gen, row)
+                }) {
+                    Ok(p) => p,
+                    Err(()) => {
+                        if crate::wm::LISTING.is_live(era) && cgen == crate::listing::pictures::cache_gen() {
+                            crate::listing::pictures::enqueue_retry(main, era, cgen, row, path, time, size);
+                        }
+                        continue;
+                    }
+                }
+            } else {
+                None
+            };
             if !crate::wm::LISTING.is_live(era) || cgen != crate::listing::pictures::cache_gen() { continue; }
             if THUMBS.is_stale_offscreen(view_gen, row) {
                 crate::listing::pictures::enqueue_retry(main, era, cgen, row, path, time, size);
