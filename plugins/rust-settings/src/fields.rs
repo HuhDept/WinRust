@@ -67,3 +67,28 @@ pub(super) unsafe extern "system" fn edit_proc(h: HWND, msg: u32, wp: WPARAM, lp
         }
     }
 }
+
+/// Moves the edit fields (the prompt's field, the Apps search and the sidebar search) to where the layout at `dpi` draws them.
+pub(crate) unsafe fn place_edits(hwnd: HWND, dpi: i32) {
+    unsafe {
+        let ed = APP.with_borrow(|a| a.edit);
+        let search = GetDlgItem(hwnd, APP_SEARCH);
+        let nav = GetDlgItem(hwnd, sidebar::NAV_SEARCH);
+        if ed != 0 || !search.is_null() || !nav.is_null() {
+            let mut rc: RECT = std::mem::zeroed();
+            GetClientRect(hwnd, &mut rc);
+            if ed != 0 {
+                let e = bar(rc.right, rc.bottom, dpi).1;
+                MoveWindow(ed as HWND, e.left, e.top, e.right - e.left, e.bottom - e.top, 1);
+            }
+            if !search.is_null() {
+                let e = search_rect(rc.right, dpi).1;
+                MoveWindow(search, e.left, e.top, e.right - e.left, e.bottom - e.top, 1);
+            }
+            if !nav.is_null() {
+                let e = sidebar::field(dpi);
+                MoveWindow(nav, e.left, e.top, e.right - e.left, e.bottom - e.top, 1);
+            }
+        }
+    }
+}

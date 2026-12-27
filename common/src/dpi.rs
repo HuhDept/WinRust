@@ -1,4 +1,4 @@
-//! Display DPI helpers shared by the WinRust programs that draw their own windows.
+//! Per-monitor DPI helpers shared by the WinRust programs that draw their own windows (awareness setup; scale system metrics with `GetSystemMetricsForDpi`).
 
 /// Makes the calling process per-monitor DPI aware (V2): Windows then sends `WM_DPICHANGED` when the display scale
 /// changes and does not bitmap-stretch the windows. Call it before any window is created.

@@ -89,14 +89,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             WM_SIZE | WM_SETTINGCHANGE => {
                 APP.with_borrow_mut(|a| a.pick = None);
                 clamp_scroll(hwnd, 0);
-                let (ed, dpi) = APP.with_borrow(|a| (a.edit, a.dpi));
-                let search = GetDlgItem(hwnd, APP_SEARCH);
-                if ed != 0 || !search.is_null() {
-                    let mut rc: RECT = std::mem::zeroed();
-                    GetClientRect(hwnd, &mut rc);
-                    let (field, e) = if ed != 0 { (ed as HWND, bar(rc.right, rc.bottom, dpi).1) } else { (search, search_rect(rc.right, dpi).1) };
-                    MoveWindow(field, e.left, e.top, e.right - e.left, e.bottom - e.top, 1);
-                }
+                place_edits(hwnd, APP.with_borrow(|a| a.dpi));
                 InvalidateRect(hwnd, null(), 0); // a changed theme repaints in it
                 0
             }

@@ -15,6 +15,15 @@ pub(crate) unsafe fn changed(hwnd: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 let r = *(lp as *const RECT);
                 SetWindowPos(hwnd, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
             }
+            // The edit fields do not inherit the new font or follow the rescaled layout by themselves.
+            let font = APP.with_borrow(|a| a.fonts[0]);
+            let ed = APP.with_borrow(|a| a.edit);
+            for ctrl in [ed as HWND, GetDlgItem(hwnd, APP_SEARCH), GetDlgItem(hwnd, sidebar::NAV_SEARCH)] {
+                if !ctrl.is_null() && IsWindow(ctrl) != 0 {
+                    SendMessageW(ctrl, WM_SETFONT, font as WPARAM, 1);
+                }
+            }
+            place_edits(hwnd, dpi);
             frame(hwnd);
             refresh_page(hwnd);
             InvalidateRect(hwnd, null(), 0);
