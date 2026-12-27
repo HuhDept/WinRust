@@ -72,7 +72,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (85, "topbar-no-volume-keys.txt", true),
     (100, "topbar-no-win-num.txt", true),
     (79, "topbar-no-device-battery.txt", true),
-    (86, "topbar-wheel-volume-icon.txt", false),
+    (86, "topbar-wheel-volume-icon.txt", false), (104, "topbar-wheel-brightness.txt", false),
     (87, "topbar-no-power-confirm.txt", true),
     (88, "topbar-classic-flyouts.txt", false),
     (80, "topbar-cal-clock.txt", false),
@@ -230,13 +230,8 @@ pub(super) fn flag_state(id: u8) -> Option<bool> {
 pub(crate) fn toggle_flag(id: u8) {
     match id {
         tiler::FLAG => tiler::toggle(),
-        0 => {
-            // Preserve the legacy link when IslandQuiet has never been set explicitly.
-            if read_opt("topbar-island-quiet.txt") == 0 {
-                write_opt("topbar-island-quiet.txt", if island_hud_on() { 2 } else { 1 }, 0);
-            }
-            write_opt("topbar-island.txt", (read_opt("topbar-island.txt") == 0) as u32, 0);
-        }
+        // topbar-island-quiet.txt stays as it is: 0 follows this switch, so an island switched off is silent too (#3417)
+        0 => write_opt("topbar-island.txt", (read_opt("topbar-island.txt") == 0) as u32, 0),
         1 => write_opt("topbar-island-quiet.txt", if island_hud_on() { 1 } else { 2 }, 0),
         47 => write_opt("topbar-prtsc-region.txt", if read_opt("topbar-prtsc-region.txt") == 1 { 2 } else { 1 }, 0),
         49 => {
@@ -547,5 +542,31 @@ mod tests {
         assert_eq!(read_opt_in(&dir, editors::ISLAND_OPACITY_FILE), None);
         assert!(!dir.join(editors::ISLAND_OPACITY_FILE).exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn wheel_brightness_flag_is_unique_defaults_off_persists_and_resets() {
+        let mut seen = std::collections::HashSet::new();
+        for &(id, _, _) in FLAGS {
+            assert!(seen.insert(id), "duplicate flag id {id}");
+        }
+        assert!(FLAGS.contains(&(104, "topbar-wheel-brightness.txt", false)));
+        assert!(!(START_POWER_FLAG_BASE..=96).contains(&104));
+        assert_ne!(104, tiler::FLAG);
+        assert!(editors::extra_flag_state(104).is_none());
+        let dir = std::env::temp_dir().join(format!("wr_wheel_bright_opt_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(read_opt_in(&dir, "topbar-wheel-brightness.txt"), None);
+        write_opt_in(&dir, "topbar-wheel-brightness.txt", 1);
+        assert_eq!(read_opt_in(&dir, "topbar-wheel-brightness.txt"), Some(1));
+        write_opt_in(&dir, "topbar-wheel-brightness.txt", 0);
+        assert_eq!(read_opt_in(&dir, "topbar-wheel-brightness.txt"), None);
+        assert!(!dir.join("topbar-wheel-brightness.txt").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+        let windows = sections::rows_for(cards::TopbarView::Windows);
+        assert!(windows.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(104))))));
+        // Reset action 6 iterates FLAGS to remove every flag file.
+        assert!(include_str!("editors.rs").contains("for &(_, f, _) in FLAGS"));
     }
 }

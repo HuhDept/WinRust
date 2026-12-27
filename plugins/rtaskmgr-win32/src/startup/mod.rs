@@ -11,12 +11,14 @@ use winrust_common::{reg, startup::{self, Scope}};
 mod apps;
 mod boot_log;
 mod sources;
+mod switch;
 
 pub use boot_log::{BootLog, boot_impact, boot_log};
 #[cfg(test)]
 pub use boot_log::parse_boot_log;
 #[cfg(test)]
 pub use sources::{parse_task, third_party_image};
+pub use switch::{DECLINED, FLAG as SWITCH_FLAG, Switched, run_cli, switch, take_done};
 use sources::{SERVICES_KEY, SVC_OFF, create, dword, services, tasks};
 
 struct Source {
@@ -25,11 +27,11 @@ struct Source {
 }
 
 static SOURCES: std::sync::LazyLock<[Source; 5]> = std::sync::LazyLock::new(|| [
-    Source { label: t!("Реестр, текущий пользователь", "Registry, current user", ar: "السجل، المستخدم الحالي", ja: "レジストリ (現在のユーザー)", pt: "Registro, usuário atual", zh: "注册表，当前用户", es: "Registro, usuario actual", de: "Registrierung, aktueller Benutzer", fr: "Registre, utilisateur actuel", tr: "Kayıt defteri, mevcut kullanıcı", tw: "登錄檔，目前使用者", uk: "Реєстр, поточний користувач"), scope: Scope::HkcuRun },
-    Source { label: t!("Реестр, все пользователи", "Registry, all users", ar: "السجل، جميع المستخدمين", ja: "レジストリ (全ユーザー)", pt: "Registro, todos os usuários", zh: "注册表，所有用户", es: "Registro, todos los usuarios", de: "Registrierung, alle Benutzer", fr: "Registre, tous les utilisateurs", tr: "Kayıt defteri, tüm kullanıcılar", tw: "登錄檔，所有使用者", uk: "Реєстр, усі користувачі"), scope: Scope::HklmRun },
-    Source { label: t!("Реестр, все пользователи (32-бит)", "Registry, all users (32-bit)", ar: "السجل، جميع المستخدمين (32-bit)", ja: "レジストリ (全ユーザー、32 ビット)", pt: "Registro, todos os usuários (32 bits)", zh: "注册表，所有用户（32 位）", es: "Registro, todos los usuarios (32 bits)", de: "Registrierung, alle Benutzer (32 Bit)", fr: "Registre, tous les utilisateurs (32 bits)", tr: "Kayıt defteri, tüm kullanıcılar (32 bit)", tw: "登錄檔，所有使用者（32 位元）", uk: "Реєстр, усі користувачі (32-біт)"), scope: Scope::HklmRun32 },
-    Source { label: t!("Папка автозагрузки (пользователь)", "Startup folder (user)", ar: "مجلد بدء التشغيل (المستخدم)", ja: "スタートアップ フォルダー (ユーザー)", pt: "Pasta Inicializar (usuário)", zh: "启动文件夹（当前用户）", es: "Carpeta Inicio (usuario)", de: "Autostart-Ordner (Benutzer)", fr: "Dossier de démarrage (utilisateur)", tr: "Başlangıç klasörü (kullanıcı)", tw: "啟動資料夾（目前使用者）", uk: "Тека автозавантаження (користувач)"), scope: Scope::HkcuStartupFolder },
-    Source { label: t!("Папка автозагрузки (все)", "Startup folder (all users)", ar: "مجلد بدء التشغيل (جميع المستخدمين)", ja: "スタートアップ フォルダー (全ユーザー)", pt: "Pasta Inicializar (todos os usuários)", zh: "启动文件夹（所有用户）", es: "Carpeta Inicio (todos los usuarios)", de: "Autostart-Ordner (alle)", fr: "Dossier de démarrage (tous les utilisateurs)", tr: "Başlangıç klasörü (tüm kullanıcılar)", tw: "啟動資料夾（所有使用者）", uk: "Тека автозавантаження (усі)"), scope: Scope::HklmStartupFolder },
+    Source { label: t!("Реестр, текущий пользователь", "Registry, current user", ar: "السجل، المستخدم الحالي", ja: "レジストリ (現在のユーザー)", pt: "Registro, usuário atual", zh: "注册表，当前用户", es: "Registro, usuario actual", de: "Registrierung, aktueller Benutzer", fr: "Registre, utilisateur actuel", tr: "Kayıt defteri, mevcut kullanıcı", tw: "登錄檔，目前使用者", uk: "Реєстр, поточний користувач", pl: "Rejestr, bieżący użytkownik"), scope: Scope::HkcuRun },
+    Source { label: t!("Реестр, все пользователи", "Registry, all users", ar: "السجل، جميع المستخدمين", ja: "レジストリ (全ユーザー)", pt: "Registro, todos os usuários", zh: "注册表，所有用户", es: "Registro, todos los usuarios", de: "Registrierung, alle Benutzer", fr: "Registre, tous les utilisateurs", tr: "Kayıt defteri, tüm kullanıcılar", tw: "登錄檔，所有使用者", uk: "Реєстр, усі користувачі", pl: "Rejestr, wszyscy użytkownicy"), scope: Scope::HklmRun },
+    Source { label: t!("Реестр, все пользователи (32-бит)", "Registry, all users (32-bit)", ar: "السجل، جميع المستخدمين (32-bit)", ja: "レジストリ (全ユーザー、32 ビット)", pt: "Registro, todos os usuários (32 bits)", zh: "注册表，所有用户（32 位）", es: "Registro, todos los usuarios (32 bits)", de: "Registrierung, alle Benutzer (32 Bit)", fr: "Registre, tous les utilisateurs (32 bits)", tr: "Kayıt defteri, tüm kullanıcılar (32 bit)", tw: "登錄檔，所有使用者（32 位元）", uk: "Реєстр, усі користувачі (32-біт)", pl: "Rejestr, wszyscy użytkownicy (32-bit)"), scope: Scope::HklmRun32 },
+    Source { label: t!("Папка автозагрузки (пользователь)", "Startup folder (user)", ar: "مجلد بدء التشغيل (المستخدم)", ja: "スタートアップ フォルダー (ユーザー)", pt: "Pasta Inicializar (usuário)", zh: "启动文件夹（当前用户）", es: "Carpeta Inicio (usuario)", de: "Autostart-Ordner (Benutzer)", fr: "Dossier de démarrage (utilisateur)", tr: "Başlangıç klasörü (kullanıcı)", tw: "啟動資料夾（目前使用者）", uk: "Тека автозавантаження (користувач)", pl: "Folder autostartu (użytkownik)"), scope: Scope::HkcuStartupFolder },
+    Source { label: t!("Папка автозагрузки (все)", "Startup folder (all users)", ar: "مجلد بدء التشغيل (جميع المستخدمين)", ja: "スタートアップ フォルダー (全ユーザー)", pt: "Pasta Inicializar (todos os usuários)", zh: "启动文件夹（所有用户）", es: "Carpeta Inicio (todos los usuarios)", de: "Autostart-Ordner (alle)", fr: "Dossier de démarrage (tous les utilisateurs)", tr: "Başlangıç klasörü (tüm kullanıcılar)", tw: "啟動資料夾（所有使用者）", uk: "Тека автозавантаження (усі)", pl: "Folder autostartu (wszyscy użytkownicy)"), scope: Scope::HklmStartupFolder },
 ]);
 
 #[derive(Clone)]
@@ -50,9 +52,9 @@ pub const APP: usize = 7;
 impl Item {
     pub fn source_label(&self) -> &'static str {
         match self.source {
-            TASK => t!("Планировщик заданий (при входе или загрузке)", "Task Scheduler (at sign-in or boot)", ar: "جدولة المهام (عند تسجيل الدخول أو الإقلاع)", ja: "タスク スケジューラ (サインイン時または起動時)", pt: "Agendador de Tarefas (no logon ou na inicialização)", zh: "任务计划程序（登录或启动时）", es: "Programador de tareas (al iniciar sesión o arrancar)", de: "Aufgabenplanung (bei Anmeldung oder Start)", fr: "Planificateur de tâches (à l’ouverture de session ou au démarrage)", tr: "Görev Zamanlayıcı (oturum açılışında veya sistem açılışında)", tw: "工作排程器（登入或開機時）", uk: "Планувальник завдань (під час входу або завантаження)"),
-            SERVICE => t!("Служба с автозапуском (отключение = запуск вручную)", "Auto-start service (disabling = manual start)", ar: "خدمة بدء تلقائي (التعطيل = بدء يدوي)", ja: "自動開始サービス (無効にすると手動開始)", pt: "Serviço de início automático (desativar = início manual)", zh: "自动启动服务（禁用 = 手动启动）", es: "Servicio de inicio automático (deshabilitar = inicio manual)", de: "Dienst mit Autostart (Deaktivieren = manueller Start)", fr: "Service à démarrage automatique (la désactivation entraîne un démarrage manuel)", tr: "Otomatik hizmet (devre dışı bırakılınca elle başlar)", tw: "自動啟動服務（停用 = 手動啟動）", uk: "Служба з автозапуском (вимкнення = запуск вручну)"),
-            APP => t!("Приложение из Store", "Store app", ar: "تطبيق المتجر", ja: "ストア アプリ", pt: "Aplicativo da Store", zh: "应用商店应用", cs: "Aplikace ze Storu", es: "Aplicación de la Store", de: "Store-App", fr: "Application du Store", tr: "Mağaza uygulaması", tw: "市集應用程式", ko: "스토어 앱", uk: "Застосунок зі Store"),
+            TASK => t!("Планировщик заданий (при входе или загрузке)", "Task Scheduler (at sign-in or boot)", ar: "جدولة المهام (عند تسجيل الدخول أو الإقلاع)", ja: "タスク スケジューラ (サインイン時または起動時)", pt: "Agendador de Tarefas (no logon ou na inicialização)", zh: "任务计划程序（登录或启动时）", es: "Programador de tareas (al iniciar sesión o arrancar)", de: "Aufgabenplanung (bei Anmeldung oder Start)", fr: "Planificateur de tâches (à l’ouverture de session ou au démarrage)", tr: "Görev Zamanlayıcı (oturum açılışında veya sistem açılışında)", tw: "工作排程器（登入或開機時）", uk: "Планувальник завдань (під час входу або завантаження)", pl: "Harmonogram zadań (przy logowaniu lub starcie)"),
+            SERVICE => t!("Служба с автозапуском (отключение = запуск вручную)", "Auto-start service (disabling = manual start)", ar: "خدمة بدء تلقائي (التعطيل = بدء يدوي)", ja: "自動開始サービス (無効にすると手動開始)", pt: "Serviço de início automático (desativar = início manual)", zh: "自动启动服务（禁用 = 手动启动）", es: "Servicio de inicio automático (deshabilitar = inicio manual)", de: "Dienst mit Autostart (Deaktivieren = manueller Start)", fr: "Service à démarrage automatique (la désactivation entraîne un démarrage manuel)", tr: "Otomatik hizmet (devre dışı bırakılınca elle başlar)", tw: "自動啟動服務（停用 = 手動啟動）", uk: "Служба з автозапуском (вимкнення = запуск вручну)", pl: "Usługa z autostartem (wyłączenie = uruchamianie ręczne)"),
+            APP => t!("Приложение из Store", "Store app", ar: "تطبيق المتجر", ja: "ストア アプリ", pt: "Aplicativo da Store", zh: "应用商店应用", cs: "Aplikace ze Storu", es: "Aplicación de la Store", de: "Store-App", fr: "Application du Store", tr: "Mağaza uygulaması", tw: "市集應用程式", ko: "스토어 앱", uk: "Застосунок зі Store", pl: "Aplikacja ze Sklepu"),
             i => SOURCES[i].label,
         }
     }
@@ -148,12 +150,16 @@ pub fn set_enabled(it: &Item, on: bool) -> Result<(), u32> {
 
 // ---------- задачи планировщика ----------
 
-/// Код 5 (нет прав), если команда не удалась: schtasks и sc без администратора отказывают именно так.
+/// The exit code of sc is the Win32 error; schtasks says 1 whatever happened, most often a missing right (5).
+fn refusal(code: Option<i32>) -> u32 {
+    code.and_then(|c| u32::try_from(c).ok()).filter(|&c| c > 1).unwrap_or(5)
+}
+
 fn cmd_ok(prog: &str, args: &[&str]) -> Result<(), u32> {
     use std::os::windows::process::CommandExt;
     match std::process::Command::new(prog).args(args).creation_flags(0x0800_0000 /*CREATE_NO_WINDOW*/).output() {
         Ok(o) if o.status.success() => Ok(()),
-        Ok(_) => Err(5),
+        Ok(o) => Err(refusal(o.status.code())),
         Err(e) => Err(e.raw_os_error().unwrap_or(1) as u32),
     }
 }
@@ -236,6 +242,12 @@ mod tests {
         assert!(!app("").needs_admin() && Item { source: SERVICE, ..app("") }.needs_admin());
         assert_eq!(boot_impact(&app(""), &log), Some(2100));
         assert_eq!(parse_boot_log(""), BootLog::default());
+    }
+
+    #[test]
+    fn a_failed_command_says_why() {
+        assert_eq!((refusal(Some(1)), refusal(None), refusal(Some(-1))), (5, 5, 5));
+        assert_eq!((refusal(Some(5)), refusal(Some(1072))), (5, 1072), "sc: marked for deletion, not a missing right");
     }
 
     #[test]

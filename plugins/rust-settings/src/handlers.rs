@@ -141,10 +141,12 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
             Some(Act::Part(i, part, r)) => overview::press(hwnd, i, part, r, x),
             Some(Act::Nav(n)) => match n {
                 sidebar::Nav::Logo => {
+                    mini::forget_back();
                     security::close_view();
                     topbar_opts::go_cards();
                     go_home(hwnd);
                 }
+                sidebar::Nav::Mini => { mini::enter(hwnd); return 0; }
                 sidebar::Nav::Search => sidebar::focus_search(hwnd),
                 sidebar::Nav::Item(i) => sidebar::open(hwnd, i),
                 sidebar::Nav::User => goto(hwnd, PAGE_KEYS.len() - 1),
