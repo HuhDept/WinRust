@@ -62,6 +62,7 @@ pub(crate) static HOT_TASKVIEW: AtomicBool = AtomicBool::new(false); // pointer 
 pub(crate) static FULLSCREEN: AtomicBool = AtomicBool::new(false);
 pub(crate) static DESK_HIDE: AtomicBool = AtomicBool::new(false); // the desktop in front and the pointer away from the bar for 2 s
 pub(crate) static BAR: AtomicIsize = AtomicIsize::new(0); // the bar window, for the hook thread
+pub(crate) static OWN_APPBAR: AtomicIsize = AtomicIsize::new(0); // bar being registered via ABM_NEW, before BAR is stored
 pub(crate) static HOST_HWND: AtomicIsize = AtomicIsize::new(0); // our Shell_TrayWnd host, readable from any thread
 pub(crate) static CLOSING: AtomicBool = AtomicBool::new(false); // close_bar handoff to Explorer is in progress
 pub(crate) const WIN_NUM: u32 = WM_APP + 15; // posted by the keyboard hook: Win+1..9 (wp 0..8) = the n-th button of the bar

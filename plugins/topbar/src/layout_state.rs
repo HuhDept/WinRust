@@ -229,6 +229,7 @@ pub(crate) unsafe fn bar_layout(hwnd: HWND) -> Layout {
 
 /// Registers the bar as an appbar with explorer (again after explorer restarts: its list starts empty).
 pub(crate) unsafe fn appbar_new(hwnd: HWND) {
+    OWN_APPBAR.store(hwnd as isize, Relaxed); // before ABM_NEW: without Explorer the message loops back before BAR is stored
     let mut ab: APPBARDATA = zeroed();
     ab.cbSize = size_of::<APPBARDATA>() as u32;
     ab.hWnd = hwnd;
