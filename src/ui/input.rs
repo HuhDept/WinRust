@@ -243,6 +243,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             let h = hit(hwnd, lp);
             if h != HOVER.get() {
                 HOVER.set(h);
+                anim::kick(hwnd);
                 InvalidateRect(hwnd, null(), 0);
             }
             let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
@@ -254,6 +255,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         }
         WM_MOUSELEAVE => {
             HOVER.set(None);
+            anim::kick(hwnd);
             InvalidateRect(hwnd, null(), 0);
         }
         WM_LBUTTONUP => {

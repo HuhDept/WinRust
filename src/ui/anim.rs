@@ -1,14 +1,24 @@
-//! Smooth UI transition timers (switches, checkmarks) and cached Windows desktop wallpaper for the preview.
+//! Smooth UI transition timers (switches, checkmarks, hover-to-front) and cached desktop wallpaper.
 use super::*;
 use std::cell::RefCell;
 use std::path::PathBuf;
-use windows_sys::Win32::UI::WindowsAndMessaging::{KillTimer, SPI_GETDESKWALLPAPER, SetTimer, SystemParametersInfoW};
+use windows_sys::Win32::Graphics::GdiPlus::{
+    GdipCreateImageAttributes, GdipDisposeImage, GdipDisposeImageAttributes,
+    GdipDrawImageRectRectI, GdipGetImageHeight, GdipGetImageWidth, GdipLoadImageFromFile,
+    GdipSetImageAttributesWrapMode, GdipSetInterpolationMode, GpImage,
+    InterpolationModeHighQualityBicubic,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    KillTimer, SPI_GETDESKWALLPAPER, SetTimer, SystemParametersInfoW,
+};
 
 pub(crate) const ANIM_TIMER: usize = 2;
 
 struct AnimState {
     init: bool,
     pos: [f32; PLUGINS.len()],
+    lift: [f32; PLUGINS.len()],
+    front: Option<usize>,
     last_ms: u128,
     running: bool,
     wp_checked: bool,
@@ -21,6 +31,8 @@ impl AnimState {
         Self {
             init: false,
             pos: [0.0; PLUGINS.len()],
+            lift: [0.0; PLUGINS.len()],
+            front: None,
             last_ms: 0,
             running: false,
             wp_checked: false,
@@ -38,7 +50,7 @@ fn now_ms() -> u128 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis())
 }
 
-/// Start the 60fps transition timer immediately after a user toggle.
+/// Start the 60fps transition timer immediately after a user toggle or hover change.
 pub(crate) unsafe fn kick(hwnd: HWND) {
     ANIM.with_borrow_mut(|a| {
         a.last_ms = now_ms();
@@ -49,13 +61,19 @@ pub(crate) unsafe fn kick(hwnd: HWND) {
     });
 }
 
-/// Advance all switch/checkmark animations toward the current target states; stops the timer once settled.
-pub(crate) unsafe fn step(hwnd: HWND, s: &State) {
+/// Advance all switch, checkmark, and preview hover-lift animations; stops the timer once settled.
+pub(crate) unsafe fn step(hwnd: HWND, s: &State, hovered: Option<usize>) {
     let now = now_ms();
     ANIM.with_borrow_mut(|a| {
+        if let Some(idx) = hovered
+            && place(PLUGINS[idx].name).is_some()
+        {
+            a.front = Some(idx);
+        }
         if !a.init {
             for i in 0..PLUGINS.len() {
                 a.pos[i] = if s.look(i).on { 1.0 } else { 0.0 };
+                a.lift[i] = if hovered == Some(i) { 1.0 } else { 0.0 };
             }
             a.init = true;
             a.last_ms = now;
@@ -63,7 +81,8 @@ pub(crate) unsafe fn step(hwnd: HWND, s: &State) {
         }
         let dt = ((now.saturating_sub(a.last_ms)) as f32 / 1000.0).clamp(0.008, 0.05);
         a.last_ms = now;
-        let k = 1.0 - (-dt * 18.0).exp();
+        let k_pos = 1.0 - (-dt * 24.0).exp();
+        let k_lift = 1.0 - (-dt * 16.0).exp();
         let mut active = false;
         for i in 0..PLUGINS.len() {
             let target = if s.look(i).on { 1.0 } else { 0.0 };
@@ -71,7 +90,15 @@ pub(crate) unsafe fn step(hwnd: HWND, s: &State) {
             if diff.abs() < 0.004 {
                 a.pos[i] = target;
             } else {
-                a.pos[i] += diff * k;
+                a.pos[i] += diff * k_pos;
+                active = true;
+            }
+            let l_target = if hovered == Some(i) { 1.0 } else { 0.0 };
+            let l_diff = l_target - a.lift[i];
+            if l_diff.abs() < 0.004 {
+                a.lift[i] = l_target;
+            } else {
+                a.lift[i] += l_diff * k_lift;
                 active = true;
             }
         }
@@ -88,6 +115,16 @@ pub(crate) unsafe fn step(hwnd: HWND, s: &State) {
 /// Current animated progress (0.0 = off, 1.0 = on) for plugin `i`.
 pub(crate) fn progress(i: usize) -> f32 {
     ANIM.with_borrow(|a| a.pos.get(i).copied().unwrap_or(0.0))
+}
+
+/// Current hover elevation (0.0 = resting, 1.0 = brought to front) for plugin `i`.
+pub(crate) fn lift(i: usize) -> f32 {
+    ANIM.with_borrow(|a| a.lift.get(i).copied().unwrap_or(0.0))
+}
+
+/// Preview window index currently elevated to the front of the z-order.
+pub(crate) fn front_window() -> Option<usize> {
+    ANIM.with_borrow(|a| a.front)
 }
 
 fn current_wallpaper_path() -> Option<PathBuf> {
@@ -152,8 +189,7 @@ pub(crate) unsafe fn paint_wallpaper(ui: &Ui, b: Box4) -> bool {
     GdipSetImageAttributesWrapMode(attrs, WrapModeTileFlipXY, 0, 0);
     GdipDrawImageRectRectI(ui.g, img, x, y, dw, dh, cx, cy, cw, ch, UnitPixel, attrs, 0, null_mut());
     GdipDisposeImageAttributes(attrs);
-    // Subtle dark scrim so preview windows and desktop icons stay legible over bright wallpapers
-    ui.shape(b, 0.0, argb(rgb(10, 14, 24), 76));
+    ui.shape(b, 0.0, argb(rgb(10, 14, 24), 84));
     true
 }
 

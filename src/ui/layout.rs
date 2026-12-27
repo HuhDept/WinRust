@@ -7,11 +7,11 @@ pub(crate) const DESK_H: f32 = 594.0;
 /// Vertical divider between the preview pane and the right sidebar.
 pub(crate) const SPLIT_X: f32 = 580.0;
 
-/// Left pane: outer dark preview container, inner desktop frame (with `PREVIEW_BAR`), and compact status strip below.
-pub(crate) const PREVIEW_CARD: [f32; 4] = [18.0, 16.0, 562.0, 514.0];
-pub(crate) const PREVIEW_BOX: [f32; 4] = [32.0, 56.0, 548.0, 498.0];
-pub(crate) const PREVIEW_BAR: [f32; 4] = [32.0, 458.0, 548.0, 498.0];
-pub(crate) const STATUS_BOX: [f32; 4] = [18.0, 524.0, 562.0, 580.0];
+/// Left pane: outer dark preview container, full-height desktop frame (with `PREVIEW_BAR`), and contextual overlay strip.
+pub(crate) const PREVIEW_CARD: [f32; 4] = [18.0, 16.0, 562.0, 580.0];
+pub(crate) const PREVIEW_BOX: [f32; 4] = [28.0, 48.0, 552.0, 570.0];
+pub(crate) const PREVIEW_BAR: [f32; 4] = [28.0, 530.0, 552.0, 570.0];
+pub(crate) const STATUS_BOX: [f32; 4] = [38.0, 464.0, 542.0, 520.0];
 
 /// Right pane: unified 3-tab Fluent bar with up to 5 stacked component cards per tab.
 pub(crate) const SIDE_X: f32 = 598.0;
@@ -25,7 +25,7 @@ pub(crate) const MAX_CARDS_PER_TAB: usize = 5;
 const _: () = assert!(PREVIEW_CARD[2] < SPLIT_X && SPLIT_X < SIDE_X && SIDE_X + SIDE_W <= DESK_W);
 const _: () = assert!(PREVIEW_BOX[0] > PREVIEW_CARD[0] && PREVIEW_BOX[2] < PREVIEW_CARD[2] && PREVIEW_BOX[3] < PREVIEW_CARD[3]);
 const _: () = assert!(PREVIEW_BAR[1] > PREVIEW_BOX[1] && PREVIEW_BAR[3] == PREVIEW_BOX[3]);
-const _: () = assert!(STATUS_BOX[1] > PREVIEW_CARD[3] && STATUS_BOX[3] < DESK_H);
+const _: () = assert!(STATUS_BOX[0] > PREVIEW_BOX[0] && STATUS_BOX[2] < PREVIEW_BOX[2] && STATUS_BOX[3] < PREVIEW_BAR[1]);
 const _: () = assert!(CARD_Y + (MAX_CARDS_PER_TAB as f32) * CARD_H + ((MAX_CARDS_PER_TAB - 1) as f32) * CARD_GAP <= DESK_H - 12.0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,13 +106,13 @@ pub(crate) fn card_wt_pill_box(slot: usize) -> [f32; 4] {
     [b[0] + 48.0, b[3] - 28.0, b[0] + 204.0, b[3] - 8.0]
 }
 
-/// Interactive desktop preview windows on the left pane (right of the desktop icons). None = taskbar or sidebar-only.
+/// Interactive desktop preview windows on the left pane (overlapping real-desktop layout). None = taskbar or sidebar-only.
 pub(crate) fn place(name: &str) -> Option<[f32; 4]> {
     let (l, t, w, h) = match name {
-        "rust-explorer" => (96.0, 72.0, 230.0, 184.0),
-        "rtaskmgr-win32" => (338.0, 72.0, 198.0, 184.0),
-        "rust-explorer-app" => (96.0, 268.0, 204.0, 176.0),
-        "rust-search" => (312.0, 268.0, 224.0, 176.0),
+        "rust-explorer" => (96.0, 64.0, 278.0, 224.0),
+        "rtaskmgr-win32" => (282.0, 108.0, 256.0, 220.0),
+        "rust-explorer-app" => (108.0, 272.0, 260.0, 228.0),
+        "rust-search" => (276.0, 296.0, 260.0, 212.0),
         _ => return None,
     };
     Some([l, t, l + w, t + h])
@@ -148,7 +148,7 @@ mod tests {
     }
 
     #[test]
-    fn preview_windows_stay_inside_preview_and_apart() {
+    fn preview_windows_stay_inside_preview_and_reachable() {
         let all: Vec<_> = plugin_names().into_iter().filter_map(|n| Some((n, place(n)?))).collect();
         assert_eq!(all.len(), 4, "expected 4 desktop preview windows");
         for (k, (n, a)) in all.iter().enumerate() {
@@ -157,7 +157,9 @@ mod tests {
                 "{n} leaves the preview frame"
             );
             for (m, b) in &all[k + 1..] {
-                assert!(a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1], "{n} covers {m}");
+                let a_in_b = a[0] >= b[0] && a[1] >= b[1] && a[2] <= b[2] && a[3] <= b[3];
+                let b_in_a = b[0] >= a[0] && b[1] >= a[1] && b[2] <= a[2] && b[3] <= a[3];
+                assert!(!a_in_b && !b_in_a, "{n} completely hides {m}");
             }
         }
     }

@@ -1,11 +1,12 @@
 //! Colours, the painter and the small controls.
 use super::*;
+use windows_sys::Win32::Graphics::GdiPlus::GdipFillEllipse;
 
 /// The installer window's accent, a calm warm coral-rust. It shadows the crate's lime one, which the update windows keep.
 pub(crate) const ACCENT: u32 = rgb(224, 90, 71);
 pub(crate) const SURFACE: u32 = rgb(24, 24, 26); // main matte dark window canvas
-pub(crate) const PANEL_DARK: u32 = rgb(30, 30, 33); // left preview outer container
-pub(crate) const CARD: u32 = rgb(35, 35, 38); // sidebar cards, tab bar, status strip
+pub(crate) const PANEL_DARK: u32 = rgb(30, 30, 33); // preview container and modal backdrop
+pub(crate) const CARD: u32 = rgb(35, 35, 38); // sidebar cards, tab bar, modal cells
 pub(crate) const CARD_HOT: u32 = rgb(44, 44, 48);
 pub(crate) const CARD_LINE: u32 = rgb(54, 54, 58);
 
@@ -54,12 +55,19 @@ impl Ui {
         GdipDeleteBrush(br as *mut GpBrush);
         GdipDeletePath(path);
     }
+    pub(crate) unsafe fn circle(&self, cx: f32, cy: f32, r: f32, color: u32) {
+        let mut br = null_mut::<GpSolidFill>();
+        GdipCreateSolidFill(color, &mut br);
+        let d = r * 2.0 * self.s;
+        GdipFillEllipse(self.g, br as *mut GpBrush, (cx - r) * self.s, (cy - r) * self.s, d, d);
+        GdipDeleteBrush(br as *mut GpBrush);
+    }
     /// Rounded box with a 1 px outline (`line` == `fill` for none).
     pub(crate) unsafe fn round(&self, b: Box4, rad: f32, fill: u32, line: u32) {
         if line != fill {
             self.shape(b, rad, argb(line, 255));
             let i = 1.0 / self.s;
-            self.shape([b[0] + i, b[1] + i, b[2] - i, b[3] - i], rad - i, argb(fill, 255));
+            self.shape([b[0] + i, b[1] + i, b[2] - i, b[3] - i], (rad - i).max(0.0), argb(fill, 255));
         } else {
             self.shape(b, rad, argb(fill, 255));
         }
@@ -107,15 +115,13 @@ impl Ui {
     }
 }
 
-// layout, logical px: the desktop (layout.rs), under it a footer with the links on the left and the buttons on the right.
-
 /// A button: `kind` 0 = primary (accent), 1 = secondary (outlined), 2 = danger (red), 3 = disabled.
 pub(crate) unsafe fn button(ui: &Ui, b: Box4, label: &str, kind: u8, hot: bool) {
     let (fill, line, fg, wt) = match kind {
         0 => (ACCENT, ACCENT, ON_ACCENT, 600),
         1 => (CARD, CARD_LINE, TEXT, 500),
         2 => (BAD, BAD, rgb(255, 255, 255), 600),
-        _ => (rgb(44, 44, 46), rgb(52, 52, 56), lerp(DIM, BG, 0.25), 500),
+        _ => (rgb(44, 44, 46), rgb(52, 52, 56), lerp(DIM, SURFACE, 0.25), 500),
     };
     let (fill, line) = if hot && kind != 3 { (lerp(fill, rgb(255, 255, 255), 0.1), lerp(line, rgb(255, 255, 255), 0.18)) } else { (fill, line) };
     ui.round(b, 6.0, fill, line);
@@ -127,44 +133,50 @@ pub(crate) unsafe fn switch(ui: &Ui, b: Box4, on: bool, dim: bool) {
     switch_anim(ui, b, if on { 1.0 } else { 0.0 }, dim);
 }
 
-/// Animated Fluent-style on/off toggle switch (`t`: 0.0 = off, 1.0 = on) with smooth slide and subtle mid-flight stretch.
+/// Animated Fluent-style on/off toggle switch (`t`: 0.0 = off, 1.0 = on) with crisp circular knob.
 pub(crate) unsafe fn switch_anim(ui: &Ui, b: Box4, t: f32, dim: bool) {
     let t = t.clamp(0.0, 1.0);
+    let e = t * t * (3.0 - 2.0 * t);
     let h = b[3] - b[1];
-    let fill_off = rgb(40, 40, 44);
-    let fill_on = if dim { lerp(ACCENT, PANEL, 0.5) } else { ACCENT };
-    let line_off = if dim { rgb(64, 64, 68) } else { rgb(118, 118, 124) };
-    let thumb_off = if dim { rgb(110, 110, 115) } else { rgb(186, 186, 192) };
-    let fill = lerp(fill_off, fill_on, t);
-    let line = lerp(line_off, fill_on, t);
-    let thumb = lerp(thumb_off, rgb(255, 255, 255), t);
+    let fill_off = rgb(38, 38, 42);
+    let fill_on = if dim { lerp(ACCENT, PANEL_DARK, 0.5) } else { ACCENT };
+    let line_off = if dim { rgb(66, 66, 72) } else { rgb(112, 112, 120) };
+    let thumb_off = if dim { rgb(118, 118, 124) } else { rgb(196, 196, 204) };
+    let fill = lerp(fill_off, fill_on, e);
+    let line = lerp(line_off, fill_on, e);
+    let thumb = lerp(thumb_off, rgb(255, 255, 255), e);
     ui.round(b, h / 2.0, fill, line);
-    let pad = 3.0;
-    let k = h - pad * 2.0;
-    let stretch = 4.0 * t * (1.0 - t) * 3.5;
-    let tw = k + stretch;
-    let travel = (b[2] - b[0]) - pad * 2.0 - tw;
-    let x = b[0] + pad + travel * t;
-    ui.round([x, b[1] + pad, x + tw, b[3] - pad], k / 2.0, thumb, thumb);
+    let cy = (b[1] + b[3]) / 2.0;
+    let r = (h * 0.5 - 3.6) + 0.6 * e;
+    let left_cx = b[0] + h * 0.5;
+    let right_cx = b[2] - h * 0.5;
+    let cx = left_cx + (right_cx - left_cx) * e;
+    ui.circle(cx, cy, r, argb(thumb, 255));
 }
 
-/// Crisp, centered animated checkmark badge (`t`: 0.0 = off/plus, 1.0 = on/coral circle with white tick).
+/// Unified Fluent rounded-square checkbox badge with mathematically centered draw-on checkmark.
 pub(crate) unsafe fn check_badge(ui: &Ui, b: Box4, t: f32) {
     let t = t.clamp(0.0, 1.0);
-    let icons = winrust_common::style::icon_face();
-    let (cx, cy) = ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
-    let r = ((b[2] - b[0]).min(b[3] - b[1]) / 2.0) * (0.72 + 0.28 * t);
-    if t > 0.04 {
-        let a = (t * 255.0).round() as u8;
-        ui.shape([cx - r, cy - r, cx + r, cy + r], r, argb(ACCENT, a));
-    } else {
-        ui.round(b, (b[2] - b[0]) / 2.0, rgb(42, 48, 60), rgb(82, 92, 110));
-    }
-    if t >= 0.42 {
-        let fg = lerp(ACCENT, rgb(255, 255, 255), ((t - 0.42) / 0.58).clamp(0.0, 1.0));
-        ui.text_in("\u{E73E}", b, 9.5, 600, fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE, icons);
-    } else {
-        ui.text_in("\u{E710}", b, 9.5, 400, DIM, DT_CENTER | DT_VCENTER | DT_SINGLELINE, icons);
+    let fill = lerp(rgb(36, 36, 40), ACCENT, t);
+    let border = lerp(rgb(112, 112, 120), ACCENT, t);
+    ui.round(b, 4.0, fill, border);
+    if t > 0.2 {
+        let p = ((t - 0.2) / 0.8).clamp(0.0, 1.0);
+        let (cx, cy) = ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
+        let sz = (b[2] - b[0]).min(b[3] - b[1]);
+        let p0 = (cx - 0.25 * sz, cy + 0.02 * sz);
+        let p1 = (cx - 0.05 * sz, cy + 0.22 * sz);
+        let p2 = (cx + 0.27 * sz, cy - 0.18 * sz);
+        let col = argb(rgb(255, 255, 255), (p * 255.0).round() as u8);
+        if p <= 0.42 {
+            let f = p / 0.42;
+            let mid = (p0.0 + (p1.0 - p0.0) * f, p0.1 + (p1.1 - p0.1) * f);
+            ui.polyline(&[p0, mid], 1.8, col);
+        } else {
+            let f = (p - 0.42) / 0.58;
+            let end = (p1.0 + (p2.0 - p1.0) * f, p1.1 + (p2.1 - p1.1) * f);
+            ui.polyline(&[p0, p1, end], 1.8, col);
+        }
     }
 }
 
