@@ -145,11 +145,11 @@ fn enable_privilege(name: &str) {
     }
 }
 
-/// Starts a program under a non-elevated session donor. Inside a closed job, parent-process spawning runs first so the
-/// child escapes the job; outside a closed job, direct token spawning runs first and falls back to parent-process
-/// spawning when Secondary Logon (`CreateProcessWithTokenW`) is unavailable, avoiding `runas /trustlevel:0x20000`
-/// (which strips admin rights permanently so UAC cannot elevate tools like `sysdm.cpl`, #3907).
-fn spawn_non_elevated(leave: bool, mut via_parent: impl FnMut() -> bool, mut via_token: impl FnMut() -> bool) -> bool {
+/// Starts a program under a session donor. Inside a closed job, parent-process spawning runs first so the child escapes
+/// the job; outside a closed job, direct token spawning runs first and falls back to parent-process spawning when
+/// token duplication or process creation fails, avoiding `runas /trustlevel:0x20000` (which strips admin rights
+/// permanently so UAC cannot elevate tools like `sysdm.cpl`, #3907).
+fn spawn_for_donor(leave: bool, mut via_parent: impl FnMut() -> bool, mut via_token: impl FnMut() -> bool) -> bool {
     if leave {
         via_parent() || via_token()
     } else {
@@ -196,20 +196,34 @@ pub(super) fn as_session_user(cmdline: &str, cwd: Option<&Path>) -> bool {
             let mut tok: HANDLE = std::ptr::null_mut();
             let got = OpenProcessToken(p, TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY, &mut tok) != 0;
             if !got {
+                // Fall back to parent-process spawn, which only needs TOKEN_QUERY on the donor.
+                let started = super::job::start_under_parent(pid, cmdline, true, cwd, false, leave);
                 CloseHandle(p);
-                continue;
-            }
-            if token_elevation(tok) == Some(true) {
-                CloseHandle(tok);
-                CloseHandle(p);
-                if uac_off {
-                    elevated_donors.push(pid);
+                if started {
+                    return true;
                 }
                 continue;
             }
-            let started = spawn_non_elevated(
+            match token_elevation(tok) {
+                Some(false) => {}
+                Some(true) => {
+                    CloseHandle(tok);
+                    CloseHandle(p);
+                    if uac_off {
+                        elevated_donors.push(pid);
+                    }
+                    continue;
+                }
+                None => {
+                    // Fail closed when elevation cannot be determined.
+                    CloseHandle(tok);
+                    CloseHandle(p);
+                    continue;
+                }
+            }
+            let started = spawn_for_donor(
                 leave,
-                || super::job::start_outside(pid, cmdline, true, cwd, false),
+                || super::job::start_under_parent(pid, cmdline, true, cwd, false, leave),
                 || {
                     let mut prim: HANDLE = std::ptr::null_mut();
                     if DuplicateTokenEx(tok, MAXIMUM_ALLOWED, std::ptr::null(), SecurityImpersonation, TokenPrimary, &mut prim) == 0 {
@@ -277,7 +291,8 @@ pub(super) unsafe fn spawn_with_token(
 
 #[cfg(test)]
 mod tests {
-    use super::{cwd_wide, spawn_non_elevated, token_profile_dir};
+    use super::{cwd_wide, spawn_for_donor, token_profile_dir};
+    use std::cell::RefCell;
     use std::path::Path;
     use windows_sys::Win32::{
         Foundation::CloseHandle,
@@ -310,25 +325,34 @@ mod tests {
     }
 
     #[test]
-    fn spawn_non_elevated_orders_parent_and_token_paths_by_job_state() {
-        let mut order = Vec::new();
-        assert!(spawn_non_elevated(true, || { order.push("parent"); true }, || { order.push("token"); true }));
-        assert_eq!(order, ["parent"]);
+    fn spawn_for_donor_orders_parent_and_token_paths_by_job_state() {
+        let order = RefCell::new(Vec::new());
+        let record = |name: &'static str, ok: bool| {
+            order.borrow_mut().push(name);
+            ok
+        };
 
-        order.clear();
-        assert!(spawn_non_elevated(true, || { order.push("parent"); false }, || { order.push("token"); true }));
-        assert_eq!(order, ["parent", "token"]);
+        assert!(spawn_for_donor(true, || record("parent", true), || record("token", true)));
+        assert_eq!(*order.borrow(), ["parent"]);
 
-        order.clear();
-        assert!(spawn_non_elevated(false, || { order.push("parent"); true }, || { order.push("token"); true }));
-        assert_eq!(order, ["token"]);
+        order.borrow_mut().clear();
+        assert!(spawn_for_donor(true, || record("parent", false), || record("token", true)));
+        assert_eq!(*order.borrow(), ["parent", "token"]);
 
-        order.clear();
-        assert!(spawn_non_elevated(false, || { order.push("parent"); true }, || { order.push("token"); false }));
-        assert_eq!(order, ["token", "parent"]);
+        order.borrow_mut().clear();
+        assert!(!spawn_for_donor(true, || record("parent", false), || record("token", false)));
+        assert_eq!(*order.borrow(), ["parent", "token"]);
 
-        order.clear();
-        assert!(!spawn_non_elevated(false, || { order.push("parent"); false }, || { order.push("token"); false }));
-        assert_eq!(order, ["token", "parent"]);
+        order.borrow_mut().clear();
+        assert!(spawn_for_donor(false, || record("parent", true), || record("token", true)));
+        assert_eq!(*order.borrow(), ["token"]);
+
+        order.borrow_mut().clear();
+        assert!(spawn_for_donor(false, || record("parent", true), || record("token", false)));
+        assert_eq!(*order.borrow(), ["token", "parent"]);
+
+        order.borrow_mut().clear();
+        assert!(!spawn_for_donor(false, || record("parent", false), || record("token", false)));
+        assert_eq!(*order.borrow(), ["token", "parent"]);
     }
 }
