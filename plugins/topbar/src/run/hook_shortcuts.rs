@@ -81,7 +81,8 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
     if is(Action::BarAlwaysOnTop) {
         if first_press(&WIN_HELD, k.vkCode, down0) {
             eat_win();
-            PostMessageW(BAR.load(Relaxed) as HWND, ALWAYS_ON_TOP, 0, 0);
+            let bar = BAR.load(Relaxed) as HWND;
+            if !bar.is_null() { PostMessageW(bar, ALWAYS_ON_TOP, 0, 0); }
         }
         return true;
     }

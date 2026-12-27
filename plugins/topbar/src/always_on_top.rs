@@ -59,8 +59,17 @@ fn reconcile<F: FnMut(isize, u32) -> WindowProbe>(list: &mut Vec<Pinned>, mut pr
     restore
 }
 
-fn all_are_topmost<F: FnMut(isize) -> bool>(wins: &[isize], mut check: F) -> bool {
-    !wins.is_empty() && wins.iter().all(|&w| check(w))
+fn all_are_topmost<T: Copy, F: FnMut(T) -> Option<bool>>(wins: &[T], mut check: F) -> bool {
+    let mut seen = false;
+    for &w in wins {
+        if let Some(top) = check(w) {
+            seen = true;
+            if !top {
+                return false;
+            }
+        }
+    }
+    seen
 }
 
 pub(crate) unsafe fn is_topmost(w: HWND) -> bool {
@@ -68,8 +77,9 @@ pub(crate) unsafe fn is_topmost(w: HWND) -> bool {
 }
 
 pub(crate) unsafe fn all_topmost(wins: &[HWND]) -> bool {
-    let raw: Vec<isize> = wins.iter().map(|&w| w as isize).collect();
-    all_are_topmost(&raw, |h| is_topmost(h as HWND))
+    all_are_topmost(wins, |w| {
+        (!w.is_null() && IsWindow(w) != 0 && IsHungAppWindow(w) == 0).then(|| is_topmost(w))
+    })
 }
 
 unsafe fn window_class(w: HWND) -> String {
@@ -95,8 +105,22 @@ unsafe fn target_foreground() -> Option<HWND> {
 }
 
 unsafe fn set_border(w: HWND, show: bool) {
+    if w.is_null() || IsWindow(w) == 0 || IsHungAppWindow(w) != 0 {
+        return;
+    }
     let color = if show { pal().accent } else { DWMWA_COLOR_DEFAULT };
     let _ = DwmSetWindowAttribute(w, DWMWA_BORDER_COLOR, &color as *const u32 as *const _, size_of::<u32>() as u32);
+}
+
+unsafe fn raise_bars() {
+    if FULLSCREEN.load(Relaxed) {
+        return;
+    }
+    let bar = BAR.load(Relaxed) as HWND;
+    if !bar.is_null() && IsWindowVisible(bar) != 0 {
+        SetWindowPos(bar, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+    second::raise();
 }
 
 unsafe fn apply_window(w: HWND, on: bool) -> bool {
@@ -104,12 +128,12 @@ unsafe fn apply_window(w: HWND, on: bool) -> bool {
         return false;
     }
     let pid = pid_of(w);
-    if pid == 0 || pid == std::process::id() {
+    if pid == 0 || pid == std::process::id() || is_shell_class(&window_class(w)) {
         return false;
     }
     let after = if on { HWND_TOPMOST } else { HWND_NOTOPMOST };
-    SetWindowPos(w, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-    if is_topmost(w) != on {
+    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
+    if SetWindowPos(w, after, 0, 0, 0, 0, flags) == 0 {
         return false;
     }
     if on {
@@ -117,6 +141,7 @@ unsafe fn apply_window(w: HWND, on: bool) -> bool {
         if border_on() {
             set_border(w, true);
         }
+        raise_bars();
     } else if PINNED.with_borrow_mut(|v| track_remove(v, w as isize)) {
         set_border(w, false);
     }
@@ -125,9 +150,9 @@ unsafe fn apply_window(w: HWND, on: bool) -> bool {
 
 fn notice_text(on: bool) -> String {
     if on {
-        t!("Поверх всех окон: вкл", "Always on top: On", ar: "دائمًا في المقدمة: تشغيل", ja: "常に手前に表示: オン", pt: "Sempre no topo: ativado", zh: "窗口置顶：开", tw: "視窗置頂：開", uk: "Поверх усіх вікон: увімк.", es: "Siempre visible: activado", fr: "Toujours au premier plan : activé", de: "Immer im Vordergrund: Ein", tr: "Her zaman üstte: Açık", pl: "Zawsze na wierzchu: wł.").into()
+        t!("Поверх всех окон: вкл", "Always on top: On", ar: "دائمًا في المقدمة: تشغيل", ja: "常に手前に表示: オン", pt: "Sempre no topo: ativado", zh: "窗口置顶：开", tw: "視窗置頂：開", ko: "항상 위: 켜짐", uk: "Поверх усіх вікон: увімк.", es: "Siempre visible: activado", fr: "Toujours au premier plan : activé", de: "Immer im Vordergrund: Ein", tr: "Her zaman üstte: Açık", pl: "Zawsze na wierzchu: wł.").into()
     } else {
-        t!("Поверх всех окон: выкл", "Always on top: Off", ar: "دائمًا في المقدمة: إيقاف", ja: "常に手前に表示: オフ", pt: "Sempre no topo: desativado", zh: "窗口置顶：关", tw: "視窗置頂：關", uk: "Поверх усіх вікон: вимк.", es: "Siempre visible: desactivado", fr: "Toujours au premier plan : désactivé", de: "Immer im Vordergrund: Aus", tr: "Her zaman üstte: Kapalı", pl: "Zawsze na wierzchu: wył.").into()
+        t!("Поверх всех окон: выкл", "Always on top: Off", ar: "دائمًا في المقدمة: إيقاف", ja: "常に手前に表示: オフ", pt: "Sempre no topo: desativado", zh: "窗口置顶：关", tw: "視窗置頂：關", ko: "항상 위: 꺼짐", uk: "Поверх усіх вікон: вимк.", es: "Siempre visible: desactivado", fr: "Toujours au premier plan : désactivé", de: "Immer im Vordergrund: Aus", tr: "Her zaman üstte: Kapalı", pl: "Zawsze na wierzchu: wył.").into()
     }
 }
 
@@ -222,9 +247,11 @@ mod tests {
     }
 
     #[test]
-    fn all_are_topmost_requires_non_empty_and_all_pinned() {
-        assert!(!all_are_topmost(&[], |_| true));
-        assert!(all_are_topmost(&[1, 2], |h| h == 1 || h == 2));
-        assert!(!all_are_topmost(&[1, 2], |h| h == 1));
+    fn all_are_topmost_requires_non_empty_responsive_and_all_pinned() {
+        assert!(!all_are_topmost(&[] as &[isize], |_| Some(true)));
+        assert!(!all_are_topmost(&[1, 2], |_| None));
+        assert!(all_are_topmost(&[1, 2], |h| Some(h == 1 || h == 2)));
+        assert!(all_are_topmost(&[1, 2], |h| if h == 2 { None } else { Some(true) }));
+        assert!(!all_are_topmost(&[1, 2], |h| Some(h == 1)));
     }
 }

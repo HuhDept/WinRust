@@ -140,7 +140,7 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
         }
     }
     if !wins.is_empty() {
-        let mut aot = fly::MItem::new(t!("Поверх всех окон", "Always on top", ar: "دائمًا في المقدمة", ja: "常に手前に表示", pt: "Sempre no topo", zh: "置顶显示", es: "Siempre visible", de: "Immer im Vordergrund", fr: "Toujours au premier plan", tr: "Her zaman üstte", tw: "最上層顯示", ko: "항상 위에 표시", uk: "Поверх усіх вікон", pl: "Zawsze na wierzchu")).on(always_on_top::all_topmost(&wins));
+        let mut aot = fly::MItem::new(t!("Поверх всех окон", "Always on top", ar: "دائمًا في المقدمة", ja: "常に手前に表示", pt: "Sempre no topo", zh: "窗口置顶", es: "Siempre visible", de: "Immer im Vordergrund", fr: "Toujours au premier plan", tr: "Her zaman üstte", tw: "視窗置頂", ko: "항상 위에 표시", uk: "Поверх усіх вікон", pl: "Zawsze na wierzchu")).on(always_on_top::all_topmost(&wins));
         if opt(Opt::NoMenuHints) == 0 {
             let hint = i18n::shortcuts::get(i18n::shortcuts::Action::BarAlwaysOnTop).display();
             if !hint.is_empty() { aot = aot.hint(hint); }
