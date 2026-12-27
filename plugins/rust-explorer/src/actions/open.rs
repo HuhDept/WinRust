@@ -82,11 +82,15 @@ pub(crate) fn try_default_verb(r: isize, error: u32) -> bool {
 /// Keep the shortcut intact for its arguments and working directory. Wait for
 /// dispatch on short-lived STA workers and never retry a denied UAC prompt.
 pub(crate) fn run_admin(hw: HWND, path: &Path, params: Option<&str>) {
+    run_admin_in(hw, path, params, path.parent());
+}
+
+pub(crate) fn run_admin_in(hw: HWND, path: &Path, params: Option<&str>, cwd: Option<&Path>) {
     use windows_sys::Win32::UI::Shell::{SEE_MASK_NOASYNC, SEE_MASK_FLAG_NO_UI};
     use std::os::windows::ffi::OsStrExt;
     let wide = |p: &Path| p.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<_>>();
     let file = wide(path);
-    let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).map(wide);
+    let dir = cwd.filter(|d| !d.as_os_str().is_empty()).map(wide);
     let args = params.filter(|s| !s.is_empty()).map(w);
     let verb = w("runas");
     unsafe {
