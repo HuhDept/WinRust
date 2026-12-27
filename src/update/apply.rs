@@ -161,7 +161,6 @@ fn update_widget(work: &Path) -> Option<Result<bool, String>> {
         return Some(Err(format!("{NAME}: {e}")));
     }
     i18n::launch::as_user(|| {
-        super::swap::recover(&exe);
         let stale = needs_update(NAME, &exe, &sha256_hex(bytes))?;
         if stale {
             apply_targets(&tmp, std::slice::from_ref(&exe), &put)?;

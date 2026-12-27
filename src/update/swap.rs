@@ -47,15 +47,16 @@ pub(crate) fn target_files(t: &Path) -> Vec<PathBuf> {
 }
 
 /// A swap cut between its two renames leaves no exe, only `.old*` and `.new`: puts the version it had just moved aside back.
-pub(crate) fn recover(t: &Path) {
-    if t.try_exists().is_ok_and(|e| !e) && let Some((_, old)) = olds(t).pop() {
-        let _ = fs::rename(old, t);
+pub(crate) fn recover(t: &Path) -> std::io::Result<()> {
+    if !t.try_exists()? && let Some((_, old)) = olds(t).pop() {
+        fs::rename(old, t)?;
     }
+    Ok(())
 }
 
 /// Only remove leftovers belonging to this target. Keep the backups if recovery failed.
 pub(crate) fn sweep_target(t: &Path, restore: bool) {
-    if restore { recover(t); }
+    if restore && recover(t).is_err() { return; }
     let backups = olds(t);
     if restore && !backups.is_empty() && !t.is_file() { return; }
     for (_, old) in backups {
@@ -291,7 +292,7 @@ mod tests {
         let runs = fs::OpenOptions::new().read(true).share_mode(1).open(d.join("a.exe.old")).unwrap(); // v1 cannot be deleted
         swap_all(&n, std::slice::from_ref(&t)).unwrap();
         fs::remove_file(&t).unwrap();
-        recover(&t);
+        recover(&t).unwrap();
         assert_eq!(fs::read_to_string(&t).unwrap(), "v2");
         drop(runs);
         swap_all(&n, std::slice::from_ref(&t)).unwrap();
@@ -328,10 +329,10 @@ mod tests {
         let d = dir("cut");
         let t = d.join("a.exe");
         fs::write(with_ext(&t, "old"), "old").unwrap();
-        recover(&t);
+        recover(&t).unwrap();
         assert_eq!(fs::read_to_string(&t).unwrap(), "old");
         fs::write(with_ext(&t, "old"), "stale").unwrap();
-        recover(&t);
+        recover(&t).unwrap();
         assert_eq!(fs::read_to_string(&t).unwrap(), "old");
     }
 
