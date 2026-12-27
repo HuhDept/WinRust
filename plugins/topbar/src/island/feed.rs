@@ -176,6 +176,16 @@ pub(crate) fn brightness(level: i32) {
     }
 }
 
+/// Win+Space picked an input language while the bar that names it is hidden. Shown unless the short notices were
+/// switched off: by default they are off without the island, and then nothing else would tell which language is on.
+pub(crate) unsafe fn language(name: String) {
+    if crate::opt(Opt::IslandQuiet) == 1 {
+        return;
+    }
+    ST.with_borrow_mut(|s| s.answer(G_KEYS, name, -1, 1500));
+    update();
+}
+
 /// From the keyboard hook's thread: a volume key (0) or a lock key went down.
 pub(crate) fn keys(kind: usize) {
     let h = HWND_ISL.load(Relaxed) as HWND;
