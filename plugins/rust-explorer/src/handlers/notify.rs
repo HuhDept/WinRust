@@ -17,7 +17,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 }
             }
             LVN_ITEMCHANGED | LVN_ODSTATECHANGED => { ui::trim_pending_shift(nm.hwndFrom); ui::status_dirty(h); details::refresh(); if desk() { desk_alpha::request_render(list); } }
-            LVN_GETDISPINFOW => {
+            LVN_GETDISPINFOW if nm.hwndFrom == list => {
                 let it = &mut (*(lp as *mut NMLVDISPINFOW)).item;
                 // a request that arrives while ST is borrowed is skipped; icon extraction runs outside the borrow (#722)
                 let need_icon = ST.with(|c| {
@@ -46,8 +46,8 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     if it.mask & LVIF_IMAGE != 0 && *thumbs && !drives && !viewmode::compact_icon() {
                         let no_thumbs = icons_only::on();
                         if !no_thumbs {
-                            if r.thumb < 0 { look_soon(list, i); }
-                            ask_picture(dir, r, i);
+                            ask_picture(h, dir, r, i);
+                            if r.thumb == -1 { look_soon(list, i); }
                         }
                         it.iImage = if !no_thumbs && r.thumb >= 0 { r.thumb } else { I_IMAGENONE };
                         // until the picture comes (or when thumbnails are off): the file type's HD icon,
@@ -72,7 +72,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                         None => cached,
                     };
                     it.iImage = match thumb_list {
-                        Some((himl, grouped)) => thumbicons::thumb_icon(h, himl, grouped, sys, is_dir).unwrap_or(I_IMAGENONE),
+                        Some((himl, grouped)) => thumbicons::thumb_icon(h, himl, grouped, sys, is_dir, Some(i)).unwrap_or(I_IMAGENONE),
                         None if desk() => desktop_icon(sys),
                         None => sys,
                     };

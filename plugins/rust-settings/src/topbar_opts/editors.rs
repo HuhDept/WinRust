@@ -30,7 +30,7 @@ pub(super) fn island_opacity_index(raw: u32) -> Option<usize> {
         Some(pct) => st::OPACITIES.iter().position(|&v| v == pct).map(|i| i + 1),
     }
 }
-const SHOT_TEMPLATE: &str = "# WinRust screenshots.\r\n# folder = D:\\Screenshots\r\nname = Screenshot %Y-%m-%d %H-%M-%S\r\n# Upload:\r\n# url = https://catbox.moe/user/api.php\r\n# file_field = fileToUpload\r\n# field.reqtype = fileupload\r\n";
+const SHOT_TEMPLATE: &str = "# WinRust screenshots.\r\n# folder = D:\\Screenshots\r\nname = Screenshot %Y-%m-%d %H-%M-%S\r\n";
 const HIDE_TRAY_TEMPLATE: &str = "# Tray icons to hide, one per line: exe name (steam.exe) or 32-hex-digit GUID.\r\n# Restart topbar to apply.\r\n";
 
 pub(super) fn with_kv_line(text: &str, key: &str, val: &str) -> String {

@@ -111,6 +111,7 @@ fn prepare_search_list(h: HWND, q: &str, rows: Vec<Row>, where_: &str, more: &st
     let list = ST.with_borrow_mut(|st| {
         if st.grouped_icons { st.list = st.main_list; st.grouped_icons = false; st.hidden = Vec::new(); }
         st.rows = rows;
+        st.labels.clear();
         st.list
     });
     list_view(list, false);

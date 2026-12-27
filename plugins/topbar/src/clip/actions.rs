@@ -64,6 +64,7 @@ pub(super) enum CompleteKind {
     Save,
     Edit,
     Pin,
+    Upload(crate::shotup::Expiry),
 }
 
 pub(super) fn auto_copy_on(video: bool) -> bool {
@@ -86,9 +87,7 @@ pub(super) unsafe fn complete(hw: HWND, kind: CompleteKind) {
                 PostMessageW(crate::BAR.load(Relaxed) as HWND, crate::SNIP, 2, 0);
             }
         }
-        CompleteKind::AutoCopy => {
-            crate::shot::auto_copy::finish(piece);
-        }
+        CompleteKind::AutoCopy => { crate::shot::auto_copy::finish(piece); }
         CompleteKind::Save => {
             if let Some(path) = crate::save_bitmap(piece, &app, true) {
                 if let Ok(mut d) = DONE.lock() {
@@ -106,9 +105,8 @@ pub(super) unsafe fn complete(hw: HWND, kind: CompleteKind) {
                 crate::open_editor(&path);
             }
         }
-        CompleteKind::Pin => {
-            pin::spawn_pinned_window(piece, vx + r.left, vy + r.top, r.w(), r.h());
-        }
+        CompleteKind::Pin => pin::spawn_pinned_window(piece, vx + r.left, vy + r.top, r.w(), r.h()),
+        CompleteKind::Upload(expiry) => crate::upload_bitmap(piece, &app, expiry),
     }
 }
 
@@ -128,6 +126,7 @@ pub(super) unsafe fn set_video(hw: HWND, video: bool) {
         s.tool = None;
         s.tool_anim = None;
         menu::dismiss(s);
+        s.close_upload();
         if s.mode == Mode::Full { s.sel = Some(full_rect(s)); }
         if s.sel.is_some() { s.sel_bar_at = Some(Instant::now()); }
     });
@@ -163,6 +162,7 @@ pub(super) unsafe fn set_mode(hw: HWND, mode: Mode) {
         s.hover_sel = None;
         s.hover_ink = None;
         menu::dismiss(s);
+        s.close_upload();
         s.sel_pressed = false;
         s.sel_press_anim = None;
         s.strokes.clear();
@@ -218,6 +218,7 @@ pub(super) unsafe fn handle_sel_action(hw: HWND, act: SelAction) {
                     s.tool_anim = None;
                     s.hover_sel = None;
                     s.hover_ink = None;
+                    s.close_upload();
                     s.sel_pressed = false;
                     s.sel_press_anim = None;
                 }
@@ -233,6 +234,10 @@ pub(super) unsafe fn handle_sel_action(hw: HWND, act: SelAction) {
             InvalidateRect(hw, null(), 0);
         }
         SelAction::Record => record(hw),
+        SelAction::Upload => {
+            ST.with_borrow_mut(|slot| if let Some(s) = slot.as_mut() { menu::dismiss(s); s.upload_menu = !s.upload_menu; s.hover_expiry = None; });
+            InvalidateRect(hw, null(), 0);
+        }
         SelAction::Copy => complete(hw, CompleteKind::Copy),
         SelAction::Save => complete(hw, CompleteKind::Save),
         SelAction::Edit => complete(hw, CompleteKind::Edit),
