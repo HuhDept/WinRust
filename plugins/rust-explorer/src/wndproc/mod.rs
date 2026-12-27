@@ -5,6 +5,7 @@ pub(crate) use events::dispatch_loop_key;
 
 pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
+        if !desk() && let Some(result) = ui::win11::window_frame(h, m, wp, lp) { return result; }
         if !desk() && m != WM_NULL && m == pins::changed_msg() { if wp != h as usize { ui::nav_refresh_pins(); } return 0; }
         if !desk() && m != WM_NULL && m == folders::changed_msg() { if wp != h as usize && !ui::searching() && folders::changed_is(lp, &cur_dir()) { reload_kept(h); } return 0; }
         if !desk() && m == WM_ACTIVATE {
@@ -14,9 +15,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             if wp != h as usize { desktop::shadow::sync_desktop(h, ST.with_borrow(|st| st.list), true); }
             return 0;
         }
-        if desk() && m == WM_SETTINGCHANGE {
-            desktop::shadow::sync_desktop(h, ST.with_borrow(|st| st.list), false);
-        }
+        if desk() && m == WM_SETTINGCHANGE { desktop::shadow::sync_desktop(h, ST.with_borrow(|st| st.list), false); }
         if m != WM_NULL && m == icons_only::msg() {
             if icons_only::reload() { icons_only::apply(h); }
             return 0;

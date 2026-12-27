@@ -4,7 +4,6 @@
 // Keys: Enter open, Backspace up, F2 rename, Del / Ctrl+D recycle, Ctrl+Z undo, Ctrl+Y redo, Ctrl+C/X/V copy/cut/paste,
 // Ctrl+N new folder, Ctrl+T new tab, Ctrl+W close tab/window, Ctrl+Tab / Ctrl+Shift+Tab / Ctrl+1..9 switch tabs, Ctrl+M thumbnails, Ctrl+L/F4 address bar,
 // Ctrl+F or "? terms" in the bar = instant search through the rs service, right click / Menu key = shell context menu.
-// Look: topbar's palette, painted tabs / toolbar / address pill and status line (src/ui.rs), dark title bar and list.
 // Clipboard is the system one (Ctrl+C/X/V interoperate with Explorer). Also: Alt+Left/Right back/forward, Alt+Up up,
 // Alt+Enter properties, F5 refresh, Ctrl+H hidden files, click a column header to sort, right click on empty space = folder menu,
 // middle click on a folder = open it in a new tab. Like Explorer: Ctrl+wheel steps the thumbnail size (below the smallest:
@@ -144,7 +143,7 @@ fn main() {
     if !bin { pins::import_explorer_once(&pins::known_folders()); }
     unsafe {
         // DPI awareness is declared in the manifest. The screen DPI is just the startup default.
-        ui::init_scale();
+        ui::init_scale(); if !desktop && !bin { ui::win11::load(); }
         ui::gdiplus_start(); ownstyle::load(); icons_only::reload(); desk_arrow::reload();
         ui::dark_mode();
         InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
@@ -180,6 +179,7 @@ fn main() {
             let saved = saved_place();
             let p = saved.map_or_else(|| winrust_common::place::centered(ui::sc(1000), ui::sc(660)), |(_, _, p)| p);
             let win = CreateWindowExW(0, cls.as_ptr(), ptr::null(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, p.x, p.y, p.w, p.h, 0 as _, 0 as _, inst, ptr::null());
+            if ui::win11::enabled() { ui::prepare_browser_frame(win); }
             winrust_common::icons::apply_explorer(win);
             ui::show_painted(win, || match saved {
                 // the same API that saved it: rcNormalPosition is in work-area coordinates, which CreateWindow does not use

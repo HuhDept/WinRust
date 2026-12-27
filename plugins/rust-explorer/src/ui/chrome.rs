@@ -41,6 +41,12 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
         layout(r.right, ST.with(|c| c.try_borrow().map_or(1, |s| s.tabs.len())))
     };
     match m {
+        WM_NCHITTEST if win11::enabled() => {
+            let mut pt = POINT { x, y };
+            ScreenToClient(h, &mut pt);
+            if pt.y < sc(40) && hit(&layout_now(), pt.x, pt.y) == NONE { return HTTRANSPARENT as isize; }
+            return HTCLIENT as isize;
+        }
         WM_PAINT => paint_chrome(h),
         WM_ERASEBKGND => return 1,
         WM_SIZE => { hide_tip(h); place_edit(h); InvalidateRect(h, ptr::null(), 0); } // the pill and the tabs re-flow: repaint it all
@@ -111,7 +117,7 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                     PRESS.set((CRUMB + i as i32, now()));
                     PostMessageW(GetParent(h), WM_UI, 21, i as isize); // a path part: go there
                 } else if inside(&l.pill, x, y) {
-                    if searching() { crate::edits::search_focus(); } else { crate::edits::address_focus(); }
+                    if searching() && !win11::enabled() { crate::edits::search_focus(); } else { crate::edits::address_focus(); }
                 }
                 InvalidateRect(h, ptr::null(), 0);
                 return 0;
@@ -141,12 +147,13 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             if k == 0 { return 0; } // dismissed the overflow menu
             let shift = if from_overflow { GetKeyState(VK_SHIFT as i32) < 0 } else { wp & 0x0004 != 0 };
             let (act, idx) = match k {
-                k if (CMD..CMD_END).contains(&k) => (k as usize - CMD as usize + 10, shift as isize), NEW => (24, 0), BACK => (4, 0), FWD => (5, 0), UP => (6, 0), RELOAD => (7, 0), SEARCH => (9, 0), VIEW => (8, 0), MORE => (23, 0), SCOPE => (25, 0), SIDE => (26, 0), PLUS => (3, 0),
+                k if (CMD..CMD_END).contains(&k) => (k as usize - CMD as usize + 10, shift as isize), NEW => (24, 0), BACK => (4, 0), FWD => (5, 0), UP => (6, 0), RELOAD => (7, 0), SORT => (33, 0), SHARE => (31, 0), SEARCH => (9, 0), VIEW => (8, 0), MORE => (23, 0), SCOPE => (25, 0), SIDE => (26, 0), PLUS => (3, 0),
                 k if (CLOSE..CRUMB).contains(&k) => (2, (k - CLOSE) as isize),
                 k if (TAB..CLOSE).contains(&k) => (if m == WM_MBUTTONDOWN { 2 } else { 1 }, (k - TAB) as isize), // middle click on a tab closes it
                 _ => return 0,
             };
-            PostMessageW(GetParent(h), WM_UI, act, idx);
+            if win11::enabled() && act == 2 && l.tabs.len() == 1 { PostMessageW(GetParent(h), WM_CLOSE, 0, 0); }
+            else { PostMessageW(GetParent(h), WM_UI, act, idx); }
         }
         WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
             if wp & 0x0008 != 0 { return 0; } // Ctrl+wheel zooms the folder view
@@ -218,6 +225,7 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             }
         }
         WM_COMMAND if (wp >> 16) == 0x0100 || (wp >> 16) == 0x0200 => {
+            if win11::enabled() { place_edit(h); }
             // edit got / lost focus: shown only while typing (the path parts otherwise), outline colour
             ShowWindow(lp as HWND, if (wp >> 16) == 0x0100 { SW_SHOW } else { SW_HIDE });
             if (wp >> 16) == 0x0200 {

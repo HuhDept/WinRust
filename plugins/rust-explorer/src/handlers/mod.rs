@@ -197,19 +197,19 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             24 => new_menu(h, ui::new_menu_anchor()), // the New button's drop-down
             25 => {
                 let dir = cur_dir();
-                let next = next_scope(effective_scope(ui::search_scope(), &dir), &dir);
-                ui::set_search_scope(next);
+                ui::set_search_scope(next_scope(effective_scope(ui::search_scope(), &dir), &dir));
                 let tab = ST.with_borrow(|st| st.tab);
                 if ui::asking() {
                     update_search_hint();
-                    let edit = ST.with_borrow(|st| st.edit);
-                    unsafe { SetFocus(edit); }
+                    unsafe { SetFocus(ST.with_borrow(|st| st.edit)); }
                 } else if let Some(q) = ui::search_query() {
                     search(h, &q);
                     ui::place_edit(tab);
                 }
                 unsafe { InvalidateRect(tab, ptr::null(), 0); }
             }
+            33 => ui::win11::sort_menu(h),
+            31 => ui::win11::share_selected(h),
             26 => details::toggle(h), // the toolbar's details pane button
             27 => tab_move((lp as usize) & 0xffff, ((lp as usize) >> 16) & 0xffff), // a tab was dragged to a new place on the bar
             28 => tab_detach(h, lp as usize), // a tab was dragged out of the bar: open it in a new window

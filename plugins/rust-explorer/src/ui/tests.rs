@@ -863,6 +863,58 @@ mod new_button_tests {
         assert!(pc.cmds.is_empty());
         assert_eq!((pc.new.left, pc.new.right), (0, 0), "no New button in This PC");
     }
+
+    #[test]
+    fn only_title_tabs_expand_a_small_saved_frame() {
+        let mut r = rc(-1100, 40, -900, 190);
+        win11::set_test_layout(false);
+        win11::fit_frame(&mut r);
+        assert_eq!((r.right, r.bottom), (-900, 190));
+        win11::set_test_layout(true);
+        for dpi in [96, 120, 144, 168, 192] {
+            set_dpi(dpi);
+            win11::fit_frame(&mut r);
+            assert_eq!((r.right - r.left, r.bottom - r.top), (sc(440), sc(280)));
+            let l = layout(sc(424), 12);
+            assert!(l.pill.left < l.pill.right && l.pill.right < l.search.left);
+            assert!(l.more.right <= l.side.left);
+        }
+        win11::set_test_layout(false);
+        set_dpi(96);
+    }
+
+    #[test]
+    fn commands_below_navigation() {
+        set_dpi(96);
+        win11::set_test_layout(true);
+        ST.with_borrow_mut(|st| st.dir = PathBuf::from(r"C:\Users"));
+        let l = layout(sc(900), 1);
+        assert!(l.new.right > l.new.left, "the New button is shown in a folder");
+        assert!(l.new.top > l.reload.bottom);
+        assert_eq!(l.cmds.len(), 5);
+        assert!(l.new.right <= l.cmds[0].left);
+        assert!(l.cmds.windows(2).all(|p| p[0].right <= p[1].left));
+        assert!(l.cmds[4].right <= l.sort.left);
+        assert!(l.pill.right - l.pill.left >= sc(120), "the address pill keeps a usable width");
+        for width in [420, 600, 700, 760, 980, 1920] {
+            let bar = layout(sc(width), 1);
+            assert!(bar.pill.right < bar.search.left && bar.pill.left < bar.pill.right);
+            assert!(bar.view.right <= bar.more.left && bar.more.right <= bar.side.left);
+            assert!(bar.plus.right < sc(width - 138));
+            let crowded = layout(sc(width), 50);
+            assert!(crowded.plus.right <= sc(width - 138));
+            assert!(crowded.can_next());
+            assert!(crowded.tabs.iter().all(|t| t.right <= sc(width - 138)));
+            reset_tab_scroll();
+            for (r, key) in [(bar.sort, SORT), (bar.view, VIEW), (bar.search, SEARCH), (bar.side, SIDE)] {
+                assert_eq!(hit(&bar, r.left + 1, r.top + 1), key);
+            }
+        }
+        ST.with_borrow_mut(|st| st.dir = PathBuf::from(THIS_PC));
+        let pc = layout(sc(1000), 1);
+        win11::set_test_layout(false);
+        assert_eq!((pc.new.left, pc.new.right), (0, 0), "no New button in This PC");
+    }
 }
 
 #[cfg(test)]

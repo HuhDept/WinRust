@@ -15,8 +15,9 @@ pub(super) const DETAILS: usize = LIST + 1;
 pub(super) const APPLY_ALL: usize = DETAILS + 1;
 /// Menu id of "Decrease space between items (compact view)" (#1786).
 pub(super) const COMPACT_VIEW: usize = APPLY_ALL + 1;
+const TITLE_TABS: usize = COMPACT_VIEW + 1;
 /// Menu id of "Alternating row colors" (#2773).
-pub(super) const ZEBRA_ROWS: usize = COMPACT_VIEW + 1;
+pub(super) const ZEBRA_ROWS: usize = TITLE_TABS + 1;
 /// Menu id of "Smooth scrolling" (#2773).
 pub(super) const SMOOTH_SCROLL: usize = ZEBRA_ROWS + 1;
 /// Menu id of "Colored icons in the left pane".
@@ -90,6 +91,7 @@ pub(super) unsafe fn append(m: HMENU) {
         menu::item(m, TYPE_BADGES, "\u{EB9F}", ui::type_badges::label(), ui::type_badges::on());
         menu::item(m, ICONS_ONLY, "\u{E8A5}", icons_only::label(), icons_only::on());
         menu::item(m, SHORTCUT_ARROWS, "\u{E8A7}", desk_arrow::label(), desk_arrow::shown());
+        menu::item(m, TITLE_TABS, "\u{E8A7}", ui::win11::title(), ui::win11::enabled());
         ownstyle::append(m);
     }
 }
@@ -111,6 +113,7 @@ pub(super) fn pick(h: HWND, id: usize) {
         return;
     }
     if id == LIST { return set_list(h); }
+    if id == TITLE_TABS { return ui::win11::toggle(h); }
     if id == COMPACT_VIEW { return toggle_compact(); }
     if id == ZEBRA_ROWS { return ui::zebra::toggle(); }
     if id == SMOOTH_SCROLL { return ui::smooth_scroll::toggle(); }
@@ -153,6 +156,7 @@ mod tests {
         for id in [FIRST, LIST, DETAILS, APPLY_ALL, COMPACT_VIEW, ZEBRA_ROWS, SMOOTH_SCROLL, NAV_ICONS, FIT_COLUMNS, TYPE_BADGES, ICONS_ONLY, SHORTCUT_ARROWS, CHECKS] {
             assert!(range.contains(&id), "{id} must stay inside FIRST..=CHECKS");
         }
+        assert!(range.contains(&TITLE_TABS));
         const { assert!(CHECKS < ownstyle::FIRST, "View menu ids must stay below ownstyle::FIRST") };
         const { assert!(FIRST >= 100, "View menu ids must not collide with folder menu ids 1..=99") };
     }

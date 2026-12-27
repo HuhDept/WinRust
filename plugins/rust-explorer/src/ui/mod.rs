@@ -1,6 +1,4 @@
-//! The look of the file manager window, in the same palette as topbar: the top part (tabs, back / forward / up / reload,
-//! address pill) and the status line are painted by hand (double buffered, eased hover, click flash); the file list is the
-//! native list themed dark with taller rows. Its metrics follow the window DPI.
+//! File manager chrome, status line and themed native list. Both layouts use the window DPI and topbar palette.
 #![allow(unsafe_op_in_unsafe_fn)]
 use super::*;
 use std::{cell::{Cell, RefCell}, collections::HashMap, path::Path};
@@ -23,6 +21,8 @@ mod list_proc;
 mod tab_bar;
 mod layout;
 mod paint;
+pub(crate) mod win11;
+use win11::{SORT, SHARE, caption, folder_icon, root_display, tab_display};
 mod status;
 mod tips;
 mod chrome;
@@ -38,7 +38,7 @@ pub(crate) mod fitted;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use frame::freeze;
+pub(crate) use frame::{freeze, prepare_browser_frame};
 pub use frame::{dark_mode, dark_title, show_painted, restyle, style_browser_list, style_list};
 pub use thumb_rename::{DETAILS_ROW_H, ROW_H, begin_rename, clamp_rename_pos, end_rename, row_height};
 pub(crate) use thumb_rename::*;

@@ -128,7 +128,8 @@ pub(super) fn workspace_to_screen(r: RECT, monitor: RECT, work: RECT) -> winrust
 /// The saved place and its initial screen-coordinate rect for `CreateWindowExW`, if still on a monitor.
 pub(super) fn saved_place() -> Option<(bool, RECT, winrust_common::place::Place)> {
     use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITORINFO, MONITOR_DEFAULTTONULL, MonitorFromRect};
-    let (max, r) = parse_place(&fs::read_to_string(place_file()).ok()?)?;
+    let (max, mut r) = parse_place(&fs::read_to_string(place_file()).ok()?)?;
+    ui::win11::fit_frame(&mut r);
     let mon = unsafe { MonitorFromRect(&r, MONITOR_DEFAULTTONULL) };
     if mon.is_null() { return None; }
     let mut mi: MONITORINFO = unsafe { std::mem::zeroed() };
