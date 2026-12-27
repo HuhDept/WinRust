@@ -70,6 +70,17 @@ pub fn set_start(name: &str, mode: &str) -> bool {
     .unwrap_or(false)
 }
 
+/// The process of a running service. Windows' own answer, for whoever has to know that a pipe is really the service's.
+pub fn pid(name: &str) -> Option<u32> {
+    with(name, SERVICE_QUERY_STATUS, |s| unsafe {
+        let mut st: SERVICE_STATUS_PROCESS = std::mem::zeroed();
+        let mut need = 0;
+        let ok = QueryServiceStatusEx(s, SC_STATUS_PROCESS_INFO, (&raw mut st).cast(), size_of::<SERVICE_STATUS_PROCESS>() as u32, &mut need) != 0;
+        (ok && st.dwCurrentState == SERVICE_RUNNING && st.dwProcessId != 0).then_some(st.dwProcessId)
+    })
+    .flatten()
+}
+
 /// Asks a running service to stop and does not wait. true when the request was accepted.
 pub fn stop(name: &str) -> bool {
     with(name, SERVICE_STOP, |s| unsafe {

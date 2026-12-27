@@ -23,7 +23,7 @@ static PAST: Mutex<Vec<(u64, u64)>> = Mutex::new(Vec::new());
 /// What the panel draws.
 pub(in crate::fly) struct View {
     pub(in crate::fly) past: Vec<(u64, u64)>,
-    pub(in crate::fly) apps: Option<Vec<AppRate>>, // None: Windows does not tell this program
+    pub(in crate::fly) apps: Option<Vec<AppRate>>, // None: the service that knows does not run
     pub(in crate::fly) today: (u64, u64),
     pub(in crate::fly) month: (u64, u64),
     pub(in crate::fly) link: LinkInfo,
@@ -53,7 +53,6 @@ pub(super) fn closed() { apps::watch(false); }
 /// Once a second while it is open.
 pub(super) fn tick() {
     if PREVIEW.load(Relaxed) { return; }
-    apps::read();
     link::ask();
 }
 

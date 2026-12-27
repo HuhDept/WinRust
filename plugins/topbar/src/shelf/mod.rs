@@ -1,8 +1,10 @@
 //! topbar: the dock's notch. A dock that got out of an app's way (it lies flat: see liquid::tilt) leaves a miniature of
 //! itself on the bottom edge of the screen: a tab of the dock's own glass with the icons of the apps that run, a dot
 //! under the one in front, the typing language, the battery and the time. Clicks go through it, and it is gone
-//! while the dock stands or a fullscreen app runs. The pointer on it, or at the screen's bottom edge as without the
-//! notch, stands the dock up again.
+//! while the dock stands or a fullscreen app runs. What stands the dock up again is the pointer at the screen's very
+//! edge, not on the notch: the app's own buttons are under it, and could not be reached.
+//!
+//! Beside a top bar, which shows all of this, it is no more than a thin line on the edge (line.rs).
 //!
 //! The glass is the dock's (liquid::base, with the dock's tint, clarity and light or dark): a rounded shape whose
 //! lower corners lie under the screen's edge, so the tab grows out of the edge. Two feet widen it where it meets the
@@ -67,22 +69,6 @@ pub(crate) fn short_lang(label: &str) -> String {
 /// Where the notch's top edge is, while it is on screen.
 pub(crate) unsafe fn top() -> Option<i32> {
     st(MAIN, |s| s.shown.then(|| crate::barmon::top() + crate::barmon::height() - s.h))
-}
-
-/// The pointer is on the notch: pointing at it stands the dock up, like the screen's edge under it.
-pub(crate) unsafe fn under(pt: POINT) -> bool {
-    under_at(MAIN, crate::barmon::rect(), pt)
-}
-
-/// The same for the notch `key` on the monitor `m`.
-pub(crate) unsafe fn under_at(key: isize, m: [i32; 4], pt: POINT) -> bool {
-    st(key, |s| s.shown && s.v >= 1.0 && on_tab(m, (s.w, s.h), (pt.x, pt.y)))
-}
-
-/// The point is on a notch `w` wide and `h` high, in the middle of the bottom edge of the monitor.
-fn on_tab([l, _, r, b]: [i32; 4], (w, h): (i32, i32), (x, y): (i32, i32)) -> bool {
-    let left = l + (r - l - w) / 2;
-    x >= left && x < left + w && y >= b - h && y < b
 }
 
 /// `update` for the notch `key`, as its own dock.
@@ -159,6 +145,34 @@ pub(crate) unsafe fn update_at(key: isize, m: [i32; 4], p: f32, active: bool) {
     } else {
         hwnd
     };
+    let new = if menubar::on() { line::draw(key) } else { picture(key, m, hwnd, v, p, t) };
+    st(key, |s| {
+        if s.dc.is_null() {
+            return;
+        }
+        let e = 1.0 - (1.0 - v) * (1.0 - v) * (1.0 - v);
+        let y = m[3] - s.h + ((1.0 - e) * s.h as f32 * 0.8) as i32;
+        let a = (v * 255.0) as u8;
+        if new || s.drawn != (a, y) || !s.shown {
+            let dst = POINT { x: m[0] + (m[2] - m[0] - s.w) / 2, y };
+            let (size, src) = (SIZE { cx: s.w, cy: s.h }, POINT { x: 0, y: 0 });
+            let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: a, AlphaFormat: AC_SRC_ALPHA as u8 };
+            UpdateLayeredWindow(s.hwnd, null_mut(), &dst, &size, s.dc, &src, 0, &blend, ULW_ALPHA);
+            if !s.shown {
+                SetWindowPos(s.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            }
+            (s.shown, s.drawn) = (true, (a, y));
+        }
+    });
+    if v < 1.0 && p <= 0.0 {
+        winrust_common::frames::next(hwnd, 1);
+    } else {
+        KillTimer(hwnd, 1);
+    }
+}
+
+/// Draws the notch again if what it shows or the glass behind it changed. `v`: how far out it is; `t`: now.
+unsafe fn picture(key: isize, m: [i32; 4], hwnd: HWND, v: f32, p: f32, t: u64) -> bool {
     let apps = running();
     let (time, _) = clock_texts();
     let p_ = pal();
@@ -183,7 +197,6 @@ pub(crate) unsafe fn update_at(key: isize, m: [i32; 4], p: f32, active: bool) {
         words.push((time, p_.text));
     }
     let sig = hs.finish() | 1;
-    if menubar::on() && !apps.is_empty() { words.clear(); } // the top bar shows all of them
     // the glass looks behind itself again when more than the time changed, and now and then while it rests (not on its
     // way: the dock is still in the picture then)
     let (fresh, look) = st(key, |s| (s.sig != sig, s.sig != 0 && looks_again(s.still != still, v >= 1.0 && p <= 0.0, t.saturating_sub(s.look), look_ms())));
@@ -209,31 +222,10 @@ pub(crate) unsafe fn update_at(key: isize, m: [i32; 4], p: f32, active: bool) {
             }
         });
     }
-    st(key, |s| {
-        if s.dc.is_null() {
-            return;
-        }
-        let e = 1.0 - (1.0 - v) * (1.0 - v) * (1.0 - v);
-        let y = m[3] - s.h + ((1.0 - e) * s.h as f32 * 0.8) as i32;
-        let a = (v * 255.0) as u8;
-        if fresh || look || glass || s.drawn != (a, y) || !s.shown {
-            let dst = POINT { x: m[0] + (m[2] - m[0] - s.w) / 2, y };
-            let (size, src) = (SIZE { cx: s.w, cy: s.h }, POINT { x: 0, y: 0 });
-            let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: a, AlphaFormat: AC_SRC_ALPHA as u8 };
-            UpdateLayeredWindow(s.hwnd, null_mut(), &dst, &size, s.dc, &src, 0, &blend, ULW_ALPHA);
-            if !s.shown {
-                SetWindowPos(s.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-            }
-            (s.shown, s.drawn) = (true, (a, y));
-        }
-    });
-    if v < 1.0 && p <= 0.0 {
-        winrust_common::frames::next(hwnd, 1);
-    } else {
-        KillTimer(hwnd, 1);
-    }
+    fresh || look || glass
 }
 
+mod line;
 mod render;
 mod state;
 
@@ -258,16 +250,6 @@ mod tests {
         assert!(out(1.0, 0.05, 15.0, true) < 1.0); // the dock stands up: back in
         assert_eq!(out(1.0, 0.12, 15.0, true), 0.0); // and gone before the dock is seen
         assert_eq!(out(1.0, 0.0, 15.0, false), 0.0); // a fullscreen app, or the setting off
-    }
-
-    #[test]
-    fn a_notch_is_pointed_at_on_its_own_monitor_only() {
-        let (left, right) = ([-1920, 0, 0, 1080], [0, 0, 1920, 1080]);
-        assert!(on_tab(left, (300, 26), (-960, 1070)));
-        assert!(!on_tab(right, (300, 26), (-960, 1070)));
-        assert!(on_tab(right, (300, 26), (960, 1079)));
-        assert!(!on_tab(left, (300, 26), (-960, 1053))); // above it
-        assert!(!on_tab(left, (300, 26), (-1200, 1070))); // beside it
     }
 
     #[test]
