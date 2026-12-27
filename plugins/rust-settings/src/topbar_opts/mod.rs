@@ -83,7 +83,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (89, "topbar-shot-autocopy.txt", false),
     (98, "topbar-no-bar-hibernate.txt", true),
     (99, "topbar-join-copies.txt", false), // 90..=96 are the Start power buttons, 97 the tiler
-    (102, "topbar-cal-jump.txt", true), // on: the months glide
+    (102, "topbar-cal-jump.txt", true), (105, "topbar-no-aot-border.txt", true), // on: the months glide; accent border on always-on-top windows
 ];
 fn appdata_dir() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(PathBuf::from)

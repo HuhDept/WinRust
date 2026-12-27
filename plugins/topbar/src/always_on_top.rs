@@ -25,7 +25,7 @@ thread_local! {
 }
 
 fn border_on() -> bool {
-    true
+    opt(Opt::NoAlwaysOnTopBorder) == 0
 }
 
 fn is_shell_class(class: &str) -> bool {
