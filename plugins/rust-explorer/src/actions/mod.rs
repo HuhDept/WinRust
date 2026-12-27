@@ -255,7 +255,6 @@ fn shell_open(h: HWND, p: PathBuf) {
             open::OpenPlan::Folder(dir) => {
                 if on_desk { return folder::open_desk_folder(hw as HWND, dir); }
                 let _ = wm::NET.post(hw as isize, (request, dir, Ok(())));
-                return;
             }
             open::OpenPlan::RunAs => {
                 let before = sh::top_windows();
