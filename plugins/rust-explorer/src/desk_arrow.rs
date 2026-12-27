@@ -15,12 +15,14 @@ fn marker() -> PathBuf { crate::place_file().with_file_name("no-shortcut-arrows"
 
 pub(crate) fn load_in(path: &Path) -> bool { !path.exists() }
 
-pub(crate) fn set_in(path: &Path, show: bool) {
+pub(crate) fn set_in(path: &Path, show: bool) -> bool {
     if show {
-        let _ = fs::remove_file(path);
+        fs::remove_file(path).map_or_else(|e| e.kind() == std::io::ErrorKind::NotFound, |()| true)
     } else {
-        if let Some(d) = path.parent() { let _ = fs::create_dir_all(d); }
-        let _ = fs::write(path, "1");
+        if let Some(d) = path.parent() {
+            if fs::create_dir_all(d).is_err() { return false; }
+        }
+        fs::write(path, "1").is_ok()
     }
 }
 
@@ -37,6 +39,14 @@ pub(crate) fn reload() -> bool {
 pub(crate) fn msg() -> u32 {
     static MSG: OnceLock<u32> = OnceLock::new();
     *MSG.get_or_init(|| unsafe { RegisterWindowMessageW(w("WinRustShortcutArrowsChanged").as_ptr()) })
+}
+
+/// Allows `WinRustShortcutArrowsChanged` across UIPI boundaries between elevated and standard windows.
+pub(crate) fn allow_broadcast(h: HWND) {
+    let m = msg();
+    if m != 0 && !h.is_null() {
+        unsafe { ChangeWindowMessageFilterEx(h, m, MSGFLT_ALLOW, ptr::null_mut()); }
+    }
 }
 
 /// Repaints this desktop or folder window after the shortcut arrow toggle changes.
@@ -63,7 +73,7 @@ pub(crate) fn apply(h: HWND) {
 /// Menu switch: toggles the marker file, repaints this window live, and broadcasts to other windows.
 pub(crate) fn flip(h: HWND) {
     let next = !load_in(&marker());
-    set_in(&marker(), next);
+    if !set_in(&marker(), next) { return; }
     SHOWN.store(next, Relaxed);
     apply(h);
     let m = msg();
@@ -237,9 +247,10 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         let path = dir.join("no-shortcut-arrows");
         assert!(load_in(&path));
-        set_in(&path, false);
+        assert!(set_in(&path, true)); // idempotent when marker is already absent
+        assert!(set_in(&path, false));
         assert!(!load_in(&path));
-        set_in(&path, true);
+        assert!(set_in(&path, true));
         assert!(load_in(&path));
         let _ = fs::remove_dir_all(&dir);
     }
