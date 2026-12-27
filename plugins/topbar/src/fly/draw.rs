@@ -100,7 +100,6 @@ thread_local! { static CANVAS: RefCell<crate::surface::Surface> = RefCell::defau
 pub(super) fn release_canvas() { CANVAS.take(); forget_moving(); }
 pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     let _t = crate::liquid::Span::new("panel-frame");
-    let t_paint = std::time::Instant::now();
     let mut ps: PAINTSTRUCT = zeroed();
     let wdc = BeginPaint(hw, &mut ps);
     let mut cr: RECT = zeroed();
@@ -137,7 +136,7 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
         fill(dc, inset(cr, 1), pal().bg, sc(16));
         crate::paint::atmosphere::flyout_background(dc, inset(cr, 1), win7_start);
     }
-    drop(_pb); let t_base = t_paint.elapsed().as_micros() as u64;
+    drop(_pb);
     let _pc = crate::liquid::Span::new("  p-content");
     SetBkMode(dc, TRANSPARENT as i32);
     let (face, gface) = (ui_face(), winrust_common::style::icon_face());
@@ -176,13 +175,13 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
 
     if k != Kind::Cal { winrust_common::dwrite::finish_text_frame(); }
     panel_keys::ring(dc, k);
-    drop(_pc); let t_content = t_paint.elapsed().as_micros() as u64;
+    drop(_pc);
     if glass {
         crate::liquid::present(hw, dc, bits, cr.right, cr.bottom);
     } else {
         BitBlt(wdc, 0, 0, cr.right, cr.bottom, dc, 0, 0, SRCCOPY);
     }
-    let t_present = t_paint.elapsed().as_micros() as u64; SelectObject(dc, of);
+    SelectObject(dc, of);
     RestoreDC(dc, clean);
     CANVAS.set(canvas);
     if wants_frame() {
@@ -191,7 +190,6 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
         KillTimer(hw, 2);
     }
     EndPaint(hw, &ps);
-    if matches!(k, Kind::Start) { crate::gpu_panel::paint_done(t_paint.elapsed().as_micros() as u64, crate::gpu_panel::enabled(), t_base, t_content - t_base, t_present - t_content); }
 }
 
 /// The section captions of the open menu (a jump list's "Tasks", "Recently closed"): small dim text over their rows, a

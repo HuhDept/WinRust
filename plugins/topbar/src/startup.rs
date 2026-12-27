@@ -91,7 +91,6 @@ pub(super) fn run() {
             end_app(&[h as HWND], winrust_common::launch::args().any(|a| a == "dry"));
             return;
         }
-        if gpu_probe::preview_from_args() { return; } // `topbar --gpu-preview [file]`: one Start scene through rust-glass, for experiments
         if let Some(p) = winrust_common::launch::args().skip_while(|a| a != "--preview").nth(1) {
             init_dpi_awareness();
             barmon::apply();

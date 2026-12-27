@@ -1,14 +1,12 @@
-//! Phase 2 experiment: the Start panel's scrolling list drawn by rust-glass on the GPU.
+//! Start panel GPU renderer: the list, search bar, mod-store banner, letter rail and footer are built as rust-glass
+//! commands and alpha-blitted into the frame DIB; the rest of the panel stays GDI.
 //!
-//! `fly/draw/pages/start_gpu.rs` builds a command list from the same layout the GDI loop reads; this module renders
-//! it with a thread-local Headless renderer at physical size and alpha-over blits the strip into the frame DIB, so the glass
-//! and elements outside the list (search bar, keyboard button, banners, footer) stay exactly as they were. Off unless
-//! the shared Start preference `gpu` is set; any render problem falls back to the GDI loop.
+//! The thread-local Headless uses the same Vulkan/card guard as the liquid worker. Device loss is recovered once
+//! with fresh image uploads; a failed or unavailable device is remembered so later paints fall back to GDI without
+//! retrying setup or logging on every frame.
 //!
-//! Icons: extracted from the app icons with `DrawIconEx` (the same compositing the GDI path uses, so mask-only and
-//! legacy icons come out right), cached per app path on disk (`gpu-icon-cache`) so the next launch paints them
-//! from disk without touching the icon handles.
-
+//! Icons come from `DrawIconEx` and a per-app, per-size disk cache in `%APPDATA%\WinRust\gpu-icon-cache`, written
+//! only below a verified non-reparse AppData directory. The cache is an acceleration only.
 use super::*;
 use rust_glass::prelude::*;
 
@@ -60,4 +58,4 @@ pub(crate) fn enabled() -> bool {
 mod icons;
 mod paint;
 mod render;
-pub(crate) use render::{draw, gpu_log, paint_done, ps_note};
+pub(crate) use render::draw;

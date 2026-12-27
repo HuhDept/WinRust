@@ -167,6 +167,8 @@ pub(crate) fn bar_uninstall() -> Result<(), String> {
             }
             let _ = fs::remove_file(ra.join(r"WinRust\mods\view-bar-spotify.txt"));
             let _ = fs::remove_file(la.join(r"Microsoft\WindowsApps\viewbar.cmd"));
+            let gpu_cache = ra.join(r"WinRust\gpu-icon-cache");
+            if super::owned::plain_dir(&gpu_cache) == Ok(true) { let _ = fs::remove_dir_all(&gpu_cache); }
         });
     }
     let _ = profile_uninstall();

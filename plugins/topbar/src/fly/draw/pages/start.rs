@@ -6,7 +6,6 @@ use super::start_rail::draw_start_letter_rail;
 use super::start_gpu::paint_start_gpu;
 #[allow(clippy::too_many_arguments)]
 pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, bits: *mut u32, _k: Kind, w: i32, h: i32, f_txt: HFONT, f_small: HFONT, f_glyph: HFONT, f_semi: HFONT, f_title: HFONT, f_label: HFONT) {
-    let t_ps = std::time::Instant::now();
     let card = card();
     let icons = start_icon_sizes();
     let over = OVER.get();
@@ -26,8 +25,8 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, bits: *mut u32, _k: Kind
     warm_pin_names(&pin_items);
     let apps = lock_apps();
     let use_gpu = gpu_panel::enabled() && active_drag.is_none() && OPEN_PIN_GROUP.get().is_none() && layout.pin_count + layout.app_count > 0 && !start_letters_active();
-    let gpu_ui = use_gpu && q.is_empty();
-    if !gpu_ui {
+    let gpu_ui = use_gpu && q.is_empty() && !ime::composing();
+    let draw_chrome = || {
         if show_start_search() && RectVisible(dc, &r(0, 0, w, start_top())) != 0 {
             // Search bar
             surface(dc, r(20, 20, w - 20, 56), card, sc(36));
@@ -46,7 +45,8 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, bits: *mut u32, _k: Kind
         }
         // Optional mod store banner
         if store_on() { draw_store_banner(dc, w, card, hot(Act::Store), f_glyph, f_txt, f_small); }
-    }
+    };
+    if !gpu_ui { draw_chrome(); }
     if start_letters_active() {
         let saved = SaveDC(dc);
         IntersectClipRect(dc, 0, sc(vp_top), sc(w), sc(vp_bot));
@@ -56,10 +56,10 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, bits: *mut u32, _k: Kind
         return;
     }
     if use_gpu {
-        if paint_start_gpu(dc, bits, w, h, &layout, &apps, &pin_items, sy, card, f_glyph, f_small, over, t_ps) {
+        if paint_start_gpu(dc, bits, w, h, &layout, &apps, &pin_items, sy, card, f_glyph, f_small, over) {
             return;
         }
-        gpu_panel::gpu_log("draw returned false: gdi fallback");
+        if gpu_ui { draw_chrome(); } // the failed scene did not draw the search bar/banner
     }
     let chosen = CHOSEN.get();
     let saved = SaveDC(dc);

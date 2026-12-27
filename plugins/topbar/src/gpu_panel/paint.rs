@@ -55,14 +55,16 @@ impl App for Panel {
                 }
             }
         }
-        // one line inside the tile: a name wider than its rect is truncated with an ellipsis
+        // unwrapped text is clipped by width; align 3 is a two-line tile label wrapped to its rect width
         let layouts: Vec<Option<std::rc::Rc<rust_glass::text::TextLayout>>> = self.cmds.iter().map(|c| match c {
-            Cmd::Text { r, text, font, .. } => {
+            Cmd::Text { r, text, font, align, .. } => {
                 let size = (crate::sc(font.px()) as f32).max(6.0);
-                let style = font.style(size);
                 let avail = ((r[2] - r[0]) as f32).max(1.0);
+                let max_h = ((r[3] - r[1]) as f32).max(1.0);
+                let wrapped = *align == 3;
+                let style = if wrapped { font.style(size).wrap(avail).align(rust_glass::text::TextAlign::Center) } else { font.style(size) };
                 let full = ctx.text.layout(text, &style);
-                if full.size.x <= avail {
+                if (!wrapped && full.size.x <= avail) || (wrapped && full.size.y <= max_h) {
                     Some(full)
                 } else {
                     let chars: Vec<char> = text.chars().collect();
@@ -70,7 +72,8 @@ impl App for Panel {
                     while lo < hi {
                         let mid = (lo + hi + 1).div_ceil(2);
                         let s: String = chars[..mid].iter().collect::<String>() + "…";
-                        if ctx.text.layout(&s, &style).size.x <= avail { lo = mid; } else { hi = mid.saturating_sub(1); }
+                        let fits = if wrapped { ctx.text.layout(&s, &style).size.y <= max_h } else { ctx.text.layout(&s, &style).size.x <= avail };
+                        if fits { lo = mid; } else { hi = mid.saturating_sub(1); }
                     }
                     let mut s: String = chars[..lo].iter().collect();
                     s.push('…');
@@ -135,11 +138,11 @@ fn paint_cmd(p: &mut rust_glass::Painter<'_>, c: &Cmd, layout: Option<&std::rc::
             let ls = layout.size;
             let (rw, rh) = ((r[2] - r[0]) as f32, (r[3] - r[1]) as f32);
             let x = match align {
-                1 => r[0] as f32 + ((rw - ls.x) * 0.5).max(0.0),
+                1 | 3 => r[0] as f32 + ((rw - ls.x) * 0.5).max(0.0),
                 2 => r[2] as f32 - ls.x.max(0.0),
                 _ => r[0] as f32,
             };
-            let y = r[1] as f32 + ((rh - ls.y) * 0.5).max(0.0);
+            let y = if *align == 3 { r[1] as f32 } else { r[1] as f32 + ((rh - ls.y) * 0.5).max(0.0) };
             p.text(vec2(x, y), layout, argb_color(*color));
         }
     }

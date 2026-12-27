@@ -11,8 +11,8 @@ pub(crate) use args::proc_args;
 mod load;
 mod store;
 pub(crate) use store::{pin_store_app, store_window_id};
-pub(crate) use load::{key_line, load_pins};
-use load::{unpinned_file, real_dir};
+pub(crate) use load::{key_line, load_pins, real_dir};
+use load::unpinned_file;
 #[cfg(test)]
 use load::{arrange_pins, order_rank, unique_by_key};
 #[cfg(test)]

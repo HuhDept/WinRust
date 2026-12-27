@@ -1,6 +1,6 @@
 //! GPU panel icon resources: HICON/glyph rasterization and the persistent per-app icon cache.
 
-use super::render::gpu_log;
+use std::os::windows::fs::MetadataExt as _;
 use super::*;
 
 /// HICON to straight BGRA pixels at `size` x `size`, drawn with `DrawIconEx` — the same compositing the GDI
@@ -99,12 +99,12 @@ pub(super) unsafe fn glyph_rgba(ch: char, size: i32, color: u32) -> Option<(u32,
     Some((s as u32, s as u32, px))
 }
 
-fn icon_cache_dir() -> std::path::PathBuf {
-    std::env::var_os("APPDATA").map(|d| std::path::PathBuf::from(d).join("WinRust").join("gpu-icon-cache")).unwrap_or_default()
+fn icon_cache_dir() -> Option<std::path::PathBuf> {
+    std::env::var_os("APPDATA").map(|d| std::path::PathBuf::from(d).join("WinRust").join("gpu-icon-cache"))
 }
 
 /// Stable file name for one app's icon at one size (FNV-1a over the path and size).
-fn icon_cache_file(key: &str, size: i32) -> std::path::PathBuf {
+fn icon_cache_file(dir: &std::path::Path, key: &str, size: i32) -> std::path::PathBuf {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     let mut bytes = b"v2".to_vec(); // bump when the extraction changes: old cache files are then ignored
     bytes.extend_from_slice(key.as_bytes());
@@ -113,39 +113,42 @@ fn icon_cache_file(key: &str, size: i32) -> std::path::PathBuf {
         hash ^= b as u64;
         hash = hash.wrapping_mul(0x1000_0000_01b3);
     }
-    icon_cache_dir().join(format!("{hash:016x}.bin"))
+    dir.join(format!("{hash:016x}.bin"))
+}
+
+/// The cache is a pure acceleration in user-writable AppData: use it only below real, non-reparse directories.
+fn cache_file(key: &str, size: i32) -> Option<std::path::PathBuf> {
+    if size <= 0 { return None; }
+    let dir = icon_cache_dir()?;
+    if !crate::pins::real_dir(&dir) { return None; }
+    let path = icon_cache_file(&dir, key, size);
+    let meta = std::fs::symlink_metadata(&path).ok()?;
+    (meta.file_type().is_file() && meta.file_attributes() & 0x400 == 0).then_some(path)
 }
 
 /// Persistent icon cache: `[u32 w][u32 h][BGRA]`, so a launch paints app icons from disk without
-/// touching the icon handles.
+/// touching the icon handles. Files whose size does not match the requested square are rejected.
 pub(super) fn disk_load(key: &str, size: i32) -> Option<Vec<u8>> {
-    let data = std::fs::read(icon_cache_file(key, size)).ok()?;
-    if data.len() < 8 {
-        return None;
-    }
+    let data = std::fs::read(cache_file(key, size)?).ok()?;
+    if data.len() < 8 { return None; }
     let (w, h) = (u32::from_le_bytes(data[0..4].try_into().ok()?), u32::from_le_bytes(data[4..8].try_into().ok()?));
-    if w == 0 || h == 0 || data.len() != 8 + (w * h * 4) as usize {
-        return None;
-    }
+    if w != size as u32 || h != size as u32 { return None; }
+    let want = 8usize.checked_add((w as usize).checked_mul(h as usize)?.checked_mul(4)?)?;
+    if data.len() != want { return None; }
     Some(data[8..].to_vec())
 }
 
 pub(super) fn disk_store(key: &str, w: i32, h: i32, px: &[u8]) {
-    let path = icon_cache_file(key, w);
-    let mut err = String::new();
-    if let Some(dir) = path.parent() {
-        if let Err(e) = std::fs::create_dir_all(dir) {
-            err.push_str(&format!("mkdir {}: {e}; ", dir.display()));
-        }
+    if w <= 0 || h <= 0 || px.len() != (w as usize).saturating_mul(h as usize).saturating_mul(4) { return; }
+    let Some(dir) = icon_cache_dir() else { return };
+    if std::fs::create_dir_all(&dir).is_err() || !crate::pins::real_dir(&dir) { return; }
+    let path = icon_cache_file(&dir, key, w);
+    if let Ok(meta) = std::fs::symlink_metadata(&path) {
+        if !meta.file_type().is_file() || meta.file_attributes() & 0x400 != 0 { return; }
     }
     let mut out = Vec::with_capacity(8 + px.len());
     out.extend_from_slice(&(w as u32).to_le_bytes());
     out.extend_from_slice(&(h as u32).to_le_bytes());
     out.extend_from_slice(px);
-    if let Err(e) = std::fs::write(&path, out) {
-        err.push_str(&format!("write {}: {e}", path.display()));
-    }
-    if !err.is_empty() {
-        gpu_log(&format!("icon store failed: {err}"));
-    }
+    let _ = std::fs::write(&path, out);
 }

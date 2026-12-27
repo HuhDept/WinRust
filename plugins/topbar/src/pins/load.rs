@@ -52,7 +52,7 @@ pub(super) fn arrange_pins(files: Vec<PathBuf>, key_of: impl Fn(&PathBuf) -> (St
 
 /// The bar runs elevated and the folders under %APPDATA% are the user's to change: it deletes there only when no part
 /// of the path below %APPDATA% is a junction or a symlink.
-pub(super) fn real_dir(dir: &std::path::Path) -> bool {
+pub(crate) fn real_dir(dir: &std::path::Path) -> bool {
     let Some(mut p) = std::env::var_os("APPDATA").map(PathBuf::from) else { return false };
     let Ok(rest) = dir.strip_prefix(&p) else { return false };
     rest.components().all(|c| {
