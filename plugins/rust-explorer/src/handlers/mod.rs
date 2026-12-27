@@ -209,6 +209,8 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 }
                 unsafe { InvalidateRect(tab, ptr::null(), 0); }
             }
+            33 => ui::sort_menu(h),
+            31 => ui::win11::share_selected(h),
             26 => details::toggle(h), // the toolbar's details pane button
             27 => tab_move((lp as usize) & 0xffff, ((lp as usize) >> 16) & 0xffff), // a tab was dragged to a new place on the bar
             28 => tab_detach(h, lp as usize), // a tab was dragged out of the bar: open it in a new window
