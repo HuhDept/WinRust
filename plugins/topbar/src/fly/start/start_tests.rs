@@ -40,6 +40,28 @@ fn hidden_search_returns_for_typing_and_ime() {
 }
 
 #[test]
+fn kbd_button_visibility_and_search_row_symmetry() {
+    assert!(!kbd_button_visible(0, true));
+    assert!(kbd_button_visible(0, false));
+    assert!(kbd_button_visible(1, true));
+    assert!(kbd_button_visible(1, false));
+    assert!(!kbd_button_visible(2, true));
+    assert!(!kbd_button_visible(2, false));
+    assert!(is_physical_kbd_name(r"\\?\HID#VID_046D&PID_C31C#7&1234#{884b96c3-56ef-11d1-bc8c-00a0c91405dd}"));
+    assert!(!is_physical_kbd_name(r"\\?\ROOT#TabTip#0000"));
+    assert!(!is_physical_kbd_name(r"\\?\ROOT#VirtualKeyboard#0000"));
+    assert!(!is_physical_kbd_name(""));
+    let (mag, fld, kbd) = mac_search_rects(500, true);
+    let kbd = kbd.unwrap();
+    assert_eq!(mag[0], 500 - kbd[2]); // matching left and right outer gutters
+    assert!(fld[2] < kbd[0]); // no overlap between field and button
+    assert_eq!(fld[0] - mag[2], kbd[0] - fld[2]); // matching inner gaps
+    let (mag_h, fld_h, kbd_h) = mac_search_rects(500, false);
+    assert!(kbd_h.is_none());
+    assert_eq!(mag_h[0], 500 - fld_h[2]); // field expands to the shared right gutter
+}
+
+#[test]
 fn recent_path_match_folds_like_to_lowercase() {
     // what Recent used to do: lower-case the whole path again on every layout
     let old = |a: &AppEntry, p: &str| a.path_str.eq_ignore_ascii_case(p) || (!a.path_str.is_ascii() && a.path_str.to_lowercase() == p);

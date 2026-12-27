@@ -151,7 +151,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                     }
                 }
                 // Search box at the bottom of the left column — only the glyph button opens OSK.
-                if show_start_search() { nodes_v.push((win7::keyboard_rect(h), Act::Keyboard)); }
+                if show_start_kbd() { nodes_v.push((win7::keyboard_rect(h), Act::Keyboard)); }
                 // Right column links, as many as clear the shut-down button.
                 for (j, &li) in win7_links(h).iter().enumerate() {
                     nodes_v.push((win7::link_rect(j, w), Act::Link(li as u8)));
@@ -229,7 +229,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                     v.extend(links().into_iter().enumerate().map(|(j, i)| (r(w - SIDE_W, top + LINK_H * j as i32, w - 12, top + LINK_H * (j as i32 + 1)), Act::Link(i as u8))));
                 }
                 v.extend(power_rects(w, h));
-                if show_start_search() { v.push((r(w - 58, 24, w - 26, 52), Act::Keyboard)); } // inside the search field, at its right end
+                if show_start_kbd() { v.push((start_kbd_rect(w), Act::Keyboard)); } // inside the search field, at its right end
                 if fav_on() {
                     let tw = (w - 32) / FAV_N as i32;
                     v.extend(favorites().into_iter().enumerate().map(|(j, ai)| {
