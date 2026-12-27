@@ -202,7 +202,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             T0.set(now_ms());
             ICON_WAIT.set(false);
             if !glass {
-                let d = menus::desktop::current(k).map_or_else(|| rr(16), |look| look.diameter(16));
+                let d = menus::desktop::current(k).map_or_else(|| rr(winrust_common::style::MENU_CORNER_D), |look| look.diameter(16));
                 let rgn = if w7 { start_region(w, h) } else { CreateRoundRectRgn(0, 0, w + 1, h + 1, d, d) };
                 SetWindowRgn(hw, rgn, 1);
             }

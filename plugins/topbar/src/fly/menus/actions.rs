@@ -177,13 +177,18 @@ pub(in crate::fly) unsafe fn output_menu_returning(back: Option<Kind>) {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum SpeakerAction { Mixer, Output, Settings }
+enum SpeakerAction { Mixer, Output, Settings, MoreSettings }
 
-fn speaker_items() -> [(SpeakerAction, &'static str); 3] {
+fn more_sound_settings_label() -> &'static str {
+    t!("Дополнительные параметры звука", "More sound settings", ar: "المزيد من إعدادات الصوت", ja: "サウンドの詳細設定", pt: "Mais configurações de som", zh: "更多声音设置", cs: "Další nastavení zvuku", es: "Más opciones de configuración de sonido", de: "Weitere Soundeinstellungen", fr: "Autres paramètres audio", tr: "Diğer ses ayarları", tw: "更多音效設定", ko: "기타 소리 설정", uk: "Додаткові параметри звуку", pl: "Więcej ustawień dźwięku")
+}
+
+fn speaker_items() -> [(SpeakerAction, &'static str); 4] {
     [
         (SpeakerAction::Mixer, crate::fly::mixer::title()),
         (SpeakerAction::Output, output_title()),
         (SpeakerAction::Settings, crate::fly::mixer::sound_settings_label()),
+        (SpeakerAction::MoreSettings, more_sound_settings_label()),
     ]
 }
 
@@ -194,13 +199,15 @@ pub(crate) unsafe fn speaker_menu(cx: i32) {
         SpeakerAction::Mixer => crate::fly::mixer::open(false, PICK_BAR.take()),
         SpeakerAction::Output => output_menu(false),
         SpeakerAction::Settings => open(&wide("ms-settings:sound")),
+        SpeakerAction::MoreSettings => open(&wide("mmsys.cpl")),
     });
 }
 
 #[test]
 fn speaker_menu_keeps_mixer_first_and_links_the_output_picker() {
     let rows = speaker_items();
-    assert_eq!(rows.map(|(action, _)| action), [SpeakerAction::Mixer, SpeakerAction::Output, SpeakerAction::Settings]);
+    assert_eq!(rows.map(|(action, _)| action), [SpeakerAction::Mixer, SpeakerAction::Output, SpeakerAction::Settings, SpeakerAction::MoreSettings]);
     assert_eq!(rows[1].1, output_title());
+    assert_eq!(rows[3].1, more_sound_settings_label());
     assert!(rows.iter().all(|(_, label)| !label.is_empty()));
 }

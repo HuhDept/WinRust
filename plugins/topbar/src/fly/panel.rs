@@ -297,4 +297,3 @@ pub(super) unsafe fn start_region(w: i32, h: i32) -> HRGN {
     DeleteObject(square);
     out
 }
-
