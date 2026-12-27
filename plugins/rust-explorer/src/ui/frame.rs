@@ -97,5 +97,6 @@ pub(crate) fn style_list_with_font(list: HWND, body: isize) {
         SendMessageW(list, WM_SETFONT, body as usize, 1);
         row_height(list, SendMessageW(list, LVM_GETVIEW, 0, 0) == LV_VIEW_DETAILS as isize);
         SetWindowSubclass(list, Some(list_sub), 1, 0); // paints the column header (the theme alone leaves it dim)
+        if list_bar::on() { list_bar::attach(list); }
     }
 }

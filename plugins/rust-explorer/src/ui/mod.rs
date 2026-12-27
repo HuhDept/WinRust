@@ -16,6 +16,7 @@ pub(crate) mod type_badges;
 mod groups;
 mod columns;
 mod column_drag;
+pub(crate) mod list_bar;
 mod marquee;
 mod range_sel;
 mod empty_click;
