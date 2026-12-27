@@ -185,8 +185,10 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
                 GdipDeleteGraphics(g);
             }
         }
-        SelectObject(dc, f_small);
-        text(dc, &format!("{pct}%"), RECT { left: tb.left + st.pct, top, right: tb.right + sc(40), bottom: bot }, ink, DT_LEFT | DT_NOCLIP);
+        if st.pct >= 0 {
+            SelectObject(dc, f_small);
+            text(dc, &format!("{pct}%"), RECT { left: tb.left + st.pct, top, right: tb.right + sc(40), bottom: bot }, ink, DT_LEFT | DT_NOCLIP);
+        }
     }
     if st.dev_n > 0 {
         let devs = crate::devbat::list();
