@@ -38,7 +38,7 @@ unsafe fn under(dc: HDC, rs: &[(RECT, Act)]) {
             Act::Link(_) => (0, 1, 8),
             Act::Settings(_) => (0, 0, 12),
             Act::Power(p) if CONFIRM.get() != p as i32 => (0, 0, 10),
-            Act::Keyboard => (0, 0, 8),
+            Act::Keyboard => (0, 0, 18),
             _ => return None,
         };
         Some((RECT { left: rc.left + sc(x), top: rc.top + sc(y), right: rc.right - sc(x), bottom: rc.bottom - sc(y) }, sc(rad), Face::Clear))
@@ -65,10 +65,11 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
         // the search line
         let big = CreateFontW(-sc(20), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(ui_face()).as_ptr());
         let gbig = CreateFontW(-sc(18), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::icon_face()).as_ptr());
+        let (mag, fld, _) = mac_search_rects(w, show_start_kbd());
         SelectObject(dc, gbig);
-        text(dc, "\u{E721}", r(18, 18, 50, 58), pal().dim, DT_CENTER);
+        text(dc, "\u{E721}", r(mag[0], mag[1], mag[2], mag[3]), pal().dim, DT_CENTER);
         SelectObject(dc, big);
-        let field = r(58, 18, w - 64, 58);
+        let field = r(fld[0], fld[1], fld[2], fld[3]);
         if !ime::paint(dc, &q, field) {
             text(dc, hint, field, mix(pal().dim, pal().bg, 0.2), DT_LEFT);
         }

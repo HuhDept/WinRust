@@ -21,6 +21,10 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             if icons_only::reload() { icons_only::apply(h); }
             return 0;
         }
+        if m != WM_NULL && m == desk_arrow::msg() {
+            if wp != h as usize && desk_arrow::reload() { desk_arrow::apply(h); }
+            return 0;
+        }
         if m == WM_SETTINGCHANGE && icons_only::reload() { icons_only::apply(h); }
         // Explorer can run without topbar. Desktop labels have a separate Windows font.
         let style_changed = m == winrust_common::style::msg()
@@ -70,8 +74,10 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 } else {
                     rescale_thumbs();
                     ui::restyle(h); // re-measures the columns at the new DPI
-                    let r = &*(lp as *const RECT);
-                    SetWindowPos(h, ptr::null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+                    if !restoring_place() && lp != 0 {
+                        let r = &*(lp as *const RECT);
+                        SetWindowPos(h, ptr::null_mut(), r.left, r.top, r.right.saturating_sub(r.left), r.bottom.saturating_sub(r.top), SWP_NOZORDER | SWP_NOACTIVATE);
+                    }
                     let mut client = RECT::default();
                     GetClientRect(h, &mut client);
                     ui::layout_children(client.right, client.bottom);

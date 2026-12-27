@@ -24,7 +24,7 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
             // the clock with the month, the reminders and the notifications, each that is shown on a pane of its own
             plate(dc, r(6, 6, w - 6, cm.rem_y - 5), card, sc(30));
             if cm.show_rem { plate(dc, r(6, cm.rem_y + 1, w - 6, cm.note_y - 4), card, sc(30)); }
-            if cm.show_notifs { plate(dc, r(6, cm.note_y + 2, w - 6, cm.note_y + NOTES_H - 6), card, sc(30)); }
+            if cm.show_notifs { plate(dc, r(6, cm.note_y + 2, w - 6, cm.note_y + cm.note_h - 6), card, sc(30)); }
         }
         if cm.show_clock {
             let now = display_now();
@@ -101,9 +101,11 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
             if !ime::paint(dc, &typed, inner) {
                 text(dc, t!("Напр. 15:30 позвонить — Enter", "e.g. 15:30 call mum, then Enter", ja: "例: 15:30 電話 — Enter", pt: "ex.: 15:30 ligar — Enter", zh: "例如 15:30 打电话，回车", es: "p. ej., 15:30 llamar a mamá, luego Enter", tw: "例如：15:30 打電話，按 Enter", uk: "Напр. 15:30 зателефонувати — Enter", fr: "15:30 appeler maman, Entrée", de: "z. B. 15:30 Mama anrufen, dann Enter", tr: "15:30 annemi ara, Enter", pl: "np. 15:30 zadzwonić do mamy, potem Enter"), inner, pal().dim, DT_LEFT);
             }
-            if glass { crate::mac::glass_accent(dc, add, pal().accent, 0.2, sc(10)) } else { fill(dc, add, pal().accent, sc(10)) } // g() only paints while hovered, so the button itself is drawn first
-            g(Act::RemAdd, add, pal().accent, mix(pal().accent, pal().text, 0.25), sc(10));
-            text(dc, t!("Добавить", "Add", ja: "追加", pt: "Add", zh: "添加", es: "Agregar", tw: "新增", uk: "Додати", fr: "Ajouter", de: "Hinzufügen", tr: "Ekle", pl: "Dodaj"), add, over_accent(), DT_CENTER);
+            // g() only paints while hovered, so the button itself is drawn first
+            let (add_bg, add_ink) = if glass { (pal().accent, over_accent()) } else { (mix(card, pal().text, 0.08), pal().accent) };
+            if glass { crate::mac::glass_accent(dc, add, add_bg, 0.2, sc(10)) } else { fill(dc, add, add_bg, sc(10)) }
+            g(Act::RemAdd, add, add_bg, if glass { mix(add_bg, pal().text, 0.25) } else { mix(card, pal().text, 0.16) }, sc(10));
+            text(dc, t!("Добавить", "Add", ja: "追加", pt: "Add", zh: "添加", es: "Agregar", tw: "新增", uk: "Додати", fr: "Ajouter", de: "Hinzufügen", tr: "Ekle", pl: "Dodaj"), add, add_ink, DT_CENTER);
             for (i, rm) in rems.iter().enumerate() {
                 let top = ry + 74 + 30 * i as i32;
                 if glass { crate::mac::glass_button(dc, rem_del(w, i as i32), 0.0) } else { tint(dc, rem_del(w, i as i32), card, mix(card, pal().text, 0.08), sc(13)) } // the delete button, visible without hover
@@ -136,7 +138,7 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
                 SelectObject(dc, f_small);
                 text(dc, t!("Очистить", "Clear all", ar: "مسح الكل", ja: "すべて消去", pt: "Limpar tudo", zh: "全部清除", es: "Borrar todo", de: "Alle löschen", fr: "Tout effacer", tr: "Hepsini temizle", tw: "全部清除", uk: "Очистити", pl: "Wyczyść wszystko"), clear, pal().dim, DT_CENTER);
                 if READING.get().is_none() && page.total > crate::notif::ROWS {
-                    scroll_mark(dc, w, ny + 40, NOTES_H - 48, crate::notif::ROWS, page.first, page.total);
+                    scroll_mark(dc, w, ny + 40, cm.note_h - 48, crate::notif::ROWS, page.first, page.total);
                 }
                 for (n, rect, x) in note_cards(notes, w) {
                     if glass { crate::mac::glass_card(dc, rect, 0.1, sc(10)); }
@@ -174,7 +176,7 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
             other => {
                 SelectObject(dc, f_small);
                 let msg = if other.is_some() { t!("Новых уведомлений нет", "No new notifications", ar: "لا توجد إشعارات جديدة", ja: "新しい通知はありません", pt: "Nenhuma notificação nova", zh: "没有新通知", es: "No hay notificaciones nuevas", de: "Keine neuen Benachrichtigungen", fr: "Aucune nouvelle notification", tr: "Yeni bildirim yok", tw: "沒有新通知", uk: "Нових сповіщень немає", pl: "Brak nowych powiadomień") } else { t!("Windows не отдаёт уведомления", "Windows does not share notifications", ar: "لا يشارك Windows الإشعارات", ja: "Windows が通知を共有していません", pt: "O Windows não compartilha as notificações", zh: "Windows 未提供通知", es: "Windows no comparte las notificaciones", de: "Windows gibt keine Benachrichtigungen weiter", fr: "Windows ne partage pas les notifications", tr: "Windows bildirimleri paylaşmıyor", tw: "Windows 未提供通知", uk: "Windows не передає сповіщення", pl: "Windows nie udostępnia powiadomień") };
-                text(dc, msg, r(16, ny + 72, w - 16, ny + 100), pal().dim, DT_CENTER);
+                text(dc, msg, r(16, ny + 38, w - 16, ny + 66), pal().dim, DT_CENTER);
             }
         }
 }

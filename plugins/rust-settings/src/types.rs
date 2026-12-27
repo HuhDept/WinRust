@@ -32,8 +32,8 @@ pub(crate) enum Row {
     Menu(menu::Entry),
     /// A compact, indented detail line under an expanded right-click menu entry.
     Detail(menu::Detail),
-    /// An optional Windows update (id, title, picked): its switch picks it for "Install selected".
-    Optional(String, String, bool),
+    /// An optional Windows update, or all of them (command, title, picked): its switch picks it for "Install selected".
+    Optional(Cmd, String, bool),
     /// One row of the style gallery; like `Arrange`, every row draws its part of a two-row line of cards.
     Styles(u8), Walls(Vec<live::Video>, u8), // Walls: a line of wallpaper thumbnails, in two rows like Styles
     /// The colour circles, over two rows.
@@ -166,6 +166,7 @@ pub(crate) enum Cmd {
     Install,
     InstallPicked,
     PickUpdate(String),
+    PickAllUpdates, InstallAll, // every optional update; everything that waits
     Wallpaper, LockWallpaper, LockFromDesktop,
     /// Opens a site with free wallpapers in the browser.
     WallpaperSite(&'static str),

@@ -907,7 +907,7 @@ mod classic_flyout_tests {
 
         // Clock ON, reminders ON, notifs OFF: reminder rects shift too and do not overlap day cells
         set_cal_opts(1, 0, 1);
-        assert_eq!(size(Kind::Cal).1, CAL_CLOCK_H + CAL_H + REM_H);
+        assert_eq!(size(Kind::Cal).1, CAL_CLOCK_H + CAL_H + cal_metrics().rem_h);
         let rem_rs = rects(Kind::Cal);
         let add_rc = rem_rs.iter().find(|(_, a)| *a == Act::RemAdd).unwrap().0;
         assert!(add_rc.top >= sc(CAL_CLOCK_H + CAL_H));

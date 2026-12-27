@@ -33,7 +33,7 @@ impl Glass {
             self.font = 3;
         }
         let (mut tint, mut clarity, mut appearance, mut round, mut font, mut icon, mut accent) = (self.tint, self.clarity, self.appearance, self.round, self.font, self.icon, self.accent);
-        let (mut search, mut fill, mut float) = (self.search, self.fill, self.float);
+        let (mut search, mut fill, mut float, mut kbd) = (self.search, self.fill, self.float, self.kbd);
         // the apps to offer: the ones on the dock now, and the ones already chosen
         self.frame += 1;
         if self.frame % 90 == 1 {
@@ -51,7 +51,7 @@ impl Glass {
             self.pick_screen(0); // Start and the clock are one for all bars
             cfg = self.cfg;
             (tint, clarity, appearance, round, icon) = (self.tint, self.clarity, self.appearance, self.round, self.icon);
-            (search, fill, float) = (self.search, self.fill, self.float);
+            (search, fill, float, kbd) = (self.search, self.fill, self.float, self.kbd);
         }
         let (mut picked, mut own, mut parts) = (self.screens.picked, self.screens.own, self.screens.parts);
         let bars = &self.screens.bars;
@@ -213,6 +213,10 @@ impl Glass {
                         } else {
                             t!("По шесть приложений в строке: только закреплённые в Пуске. Если закреплено больше, добавляется строка. Правый клик по приложению в списке закрепляет его.", "Six apps a row: only the ones pinned to Start. More pins than the rows hold add a row. Right-click an app in the list to pin it.", zh: "每行显示六个应用，仅显示固定到开始菜单的应用。固定项超出时会自动增加行数。右击列表中的应用即可固定。", es: "Seis aplicaciones por fila: solo las ancladas a Inicio. Más ancladas de las que caben en las filas añaden una fila. Haga clic derecho en una aplicación de la lista para anclarla.", tw: "每列顯示六個應用程式：僅顯示釘選至「開始」的項目。若釘選數量超過列數上限會自動增加一列。在清單中的應用程式按右鍵即可釘選。", uk: "По шість програм у рядку: лише закріплені в Пуску. Якщо закріплено більше, додається рядок. Правий клік по програмі у списку закріплює її.", ar: "ستة تطبيقات في الصف: المثبّتة في قائمة ابدأ فقط. وإذا زادت المثبّتات عما تتسع له الصفوف أُضيف صف. انقر بزر الماوس الأيمن على تطبيق في القائمة لتثبيته.", de: "Sechs Apps pro Zeile: nur die an Start angehefteten. Sind mehr Apps angeheftet, als in die Zeilen passen, wird eine Zeile hinzugefügt. Rechtsklick auf eine App in der Liste heftet sie an.", pl: "Sześć aplikacji w wierszu: tylko przypięte do menu Start. Gdy przypiętych jest więcej, niż mieszczą wiersze, dochodzi kolejny wiersz. Kliknij aplikację na liście prawym przyciskiem, aby ją przypiąć.")
                         });
+                        ui.separator();
+                        SettingsRow::new(t!("Кнопка экранной клавиатуры", "On-screen keyboard button", ja: "スクリーンキーボードボタン", pt: "Botão de teclado virtual", zh: "屏幕键盘按钮", cs: "Tlačítko klávesnice na obrazovce", es: "Botón de teclado en pantalla", de: "Bildschirmtastatur-Taste", fr: "Bouton du clavier visuel", tr: "Ekran klavyesi düğmesi", tw: "螢幕小鍵盤按鈕", ko: "화상 키보드 버튼", uk: "Кнопка екранної клавіатури", ar: "زر لوحة المفاتيح على الشاشة", pl: "Przycisk klawiatury ekranowej")).icon(Icon::Search, Color::TEAL).show(ui, |ui| {
+                            ui.add(Segmented::new(&mut kbd, &[t!("Авто", "Auto", ja: "自動", pt: "Automático", zh: "自动", cs: "Automaticky", es: "Automático", de: "Auto", fr: "Auto", tr: "Otomatik", tw: "自動", ko: "자동", uk: "Авто", ar: "تلقائي", pl: "Auto"), t!("Всегда", "Always", ja: "常に表示", pt: "Sempre", zh: "始终显示", cs: "Vždy", es: "Siempre", de: "Immer", fr: "Toujours", tr: "Her zaman", tw: "一律顯示", ko: "항상", uk: "Завжди", ar: "دائمًا", pl: "Zawsze"), t!("Никогда", "Never", ja: "表示しない", pt: "Nunca", zh: "从不显示", cs: "Nikdy", es: "Nunca", de: "Nie", fr: "Jamais", tr: "Asla", tw: "永不顯示", ko: "안 함", uk: "Ніколи", ar: "أبدًا", pl: "Nigdy")]).width(240.0));
+                        });
                     });
                     section(ui, t!("Список приложений", "App list", ar: "قائمة التطبيقات", zh: "应用列表", es: "Lista de aplicaciones", tw: "應用程式清單", uk: "Список програм", de: "App-Liste", pl: "Lista aplikacji"), |ui| {
                         ui.spacing = 4.0;
@@ -263,7 +267,7 @@ impl Glass {
         (self.screens.picked, self.screens.own, self.screens.parts) = (picked, own, parts);
         self.cfg = cfg;
         (self.tint, self.clarity, self.appearance, self.round, self.font, self.icon, self.accent) = (tint, clarity, appearance, round, font, icon, accent);
-        (self.search, self.fill, self.float) = (search, fill, float);
+        (self.search, self.fill, self.float, self.kbd) = (search, fill, float, kbd);
         if apps != self.apps {
             st::set_dock_apps(&apps);
             self.apps = apps;

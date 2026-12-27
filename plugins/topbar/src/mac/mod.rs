@@ -10,6 +10,7 @@ use windows_sys::Win32::Graphics::GdiPlus::{
 };
 
 mod anim;
+mod bell;
 mod corner;
 mod draw;
 mod folder;
@@ -24,6 +25,7 @@ mod system;
 pub(crate) mod zoom;
 
 pub(crate) use anim::{bounce, release_unused, tick, under};
+pub(crate) use bell::{badge_label, bell_layout, bell_w, bell_x};
 pub(crate) use corner::{corner_hide, corner_place, covered, fit_app, floats, is_desktop_class};
 #[cfg(test)]
 pub(crate) use corner::corner_wanted;
@@ -161,15 +163,6 @@ thread_local! {
     static NOTES: Cell<usize> = const { Cell::new(0) }; // notifications that wait, as last counted
 }
 
-/// The notification bell's width: wider when it shows a number (0 when it is switched off).
-pub(crate) fn bell_w() -> i32 {
-    if !i18n::style::glass_cfg().bell || menubar::part() == menubar::Part::Dock { 0 } else if NOTES.get() > 0 { sc(50) } else { sc(34) }
-}
-
-/// The bell's left edge: it stands left of the clock.
-pub(crate) fn bell_x(l: &Layout) -> i32 {
-    l.clock.0 - menubar::speed::room(menubar::speed::Place::Clock) - group_gap() - bell_w()
-}
 
 /// Where the apps end (`n`: buttons on the bar, Start included).
 fn apps_end(n: i32) -> i32 {

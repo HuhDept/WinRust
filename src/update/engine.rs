@@ -29,6 +29,9 @@ pub(crate) struct ReleaseConfig<'a> {
 /// Companion checks assume `resolve_targets` places each companion in the same directory as its host exe.
 /// Non-NotFound read errors are surfaced so a locked file is retried rather than silently skipped.
 pub(crate) fn needs_update(name: &str, t: &Path, sha: &str) -> Result<bool, String> {
+    // Stage 2 can run without a sweep. A locked backup must keep the update pending:
+    // treating its missing live exe as uninstalled would advance the version and skip the retry.
+    swap::recover(t).map_err(|e| format!("{}: {e}", t.display()))?;
     match fs::read(t) {
         Ok(b) => Ok(sha256_hex(&b) != sha),
         // a companion that a newer release added to an installed plugin (lives in the same folder as its host exe)
@@ -173,6 +176,9 @@ pub(crate) fn check_release(
             Ok(()) => done.push(name.as_str()),
             Err(e) => errs.push(e),
         }
+    }
+    if done.is_empty() && !errs.is_empty() {
+        return Err(errs.join("; "));
     }
     let msg = if done.is_empty() { winrust_common::install::up_to_date(&m.version) } else { tf!("{}: обновлено {}", "{}: updated {}", ar: "{}: حُدّث {}", ja: "{}: {} を更新しました", pt: "{}: atualizado {}", zh: "{}：已更新 {}", es: "{}: actualizado {}", de: "{}: {} aktualisiert", fr: "{} : {} mis à jour", tr: "{}: {} güncellendi", tw: "{}：已更新 {}", uk: "{}: оновлено {}", pl: "{}: zaktualizowano {}", m.version, done.join(", ")) };
     if errs.is_empty() {
