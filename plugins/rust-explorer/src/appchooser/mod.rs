@@ -4,7 +4,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 use super::*;
 use super::ui::{pal, sc, ui_face};
-use super::openwith::{App, enum_handlers, find_handler, run_exe, run_handler, run_other};
+use super::openwith::{App, enum_handlers, find_handler, run_exe, run_handler_or_exe, run_other};
 use std::{cell::RefCell, collections::HashMap, sync::{Arc, Mutex}};
 use windows::Win32::{
     System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
@@ -270,7 +270,7 @@ pub(super) unsafe fn choose(h: HWND, file: &Path) {
         Some(Out::Browse) => run_other(h, file),
         Some(Out::App(a)) if a.program => run_exe(h, &a.exe, file),
         Some(Out::App(a)) => match find_handler(file, &a) {
-            Some(handler) => if let Err(e) = run_handler(&handler, file) { warn(h, &e.message()); },
+            Some(handler) => run_handler_or_exe(h, &handler, &a.exe, file),
             None => super::openwith::cant_start(h, &a.name),
         },
         None => {}

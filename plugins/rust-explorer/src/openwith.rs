@@ -118,19 +118,46 @@ pub(super) unsafe fn enum_handlers(file: &Path, filter: ASSOC_FILTER) -> Vec<(Ap
 }
 
 /// The programs registered for the file's type, without duplicates, in the order of the menu.
-unsafe fn handlers(file: &Path) -> Vec<(String, Option<(String, i32)>, IAssocHandler)> {
-    ordered(enum_handlers(file, ASSOC_FILTER_RECOMMENDED), |(a, _)| (&a.name, &a.exe)).into_iter().map(|(a, h)| (a.name, a.icon, h)).collect()
+unsafe fn handlers(file: &Path) -> Vec<(String, String, Option<(String, i32)>, IAssocHandler)> {
+    ordered(enum_handlers(file, ASSOC_FILTER_RECOMMENDED), |(a, _)| (&a.name, &a.exe))
+        .into_iter()
+        .map(|(a, h)| (a.name, a.exe, a.icon, h))
+        .collect()
 }
 
 /// The handler object of `app` (found again by name and exe: the lists of the chooser carry only text).
 pub(super) unsafe fn find_handler(file: &Path, app: &App) -> Option<IAssocHandler> {
     [ASSOC_FILTER_RECOMMENDED, ASSOC_FILTER_NONE].into_iter().find_map(|f| enum_handlers(file, f).into_iter().find(|(a, _)| a.name == app.name && a.exe.eq_ignore_ascii_case(&app.exe)).map(|(_, h)| h))
 }
+
+/// Windows' built-in `"openas"` picker (`OpenWith.exe`) requires Explorer as the shell; without it,
+/// `ShellExecuteW("openas")` returns `> 32` while leaving an invisible ghost `OpenWith.exe` process (#3559, #3710).
+pub(super) fn use_windows_openas(explorer_is_shell: bool) -> bool {
+    explorer_is_shell
+}
+
+/// Returns a classic desktop `.exe` path from an `IAssocHandler::GetName()` string when direct launch fallback is valid.
+pub(super) fn exe_fallback_path(exe: &str) -> Option<&str> {
+    let exe = exe.trim().trim_matches('"');
+    (!exe.is_empty() && Path::new(exe).extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"))).then_some(exe)
+}
+
 /// Runs `handler` on the file, as Explorer does for an entry of its "Open with" list.
 pub(super) unsafe fn run_handler(handler: &IAssocHandler, file: &Path) -> windows::core::Result<()> {
     let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(file.as_os_str()), None)?;
     let data: IDataObject = item.BindToHandler(None, &BHID_DataObject)?;
     handler.Invoke(&data)
+}
+
+/// Runs `handler` on `file`, falling back to launching its desktop `.exe` directly if COM `Invoke` fails.
+pub(super) unsafe fn run_handler_or_exe(h: HWND, handler: &IAssocHandler, exe: &str, file: &Path) {
+    if let Err(e) = run_handler(handler, file) {
+        if let Some(path) = exe_fallback_path(exe).filter(|p| Path::new(p).is_file()) {
+            run_exe(h, path, file);
+        } else {
+            warn(h, &e.message());
+        }
+    }
 }
 
 /// "Choose another app on this PC…": a program picked in a file dialog gets the file as its argument. A program that asks for more
@@ -172,19 +199,21 @@ pub(super) fn cant_start(h: HWND, what: &str) {
     warn(h, &tf!("Не удалось запустить {}", "Couldn't start {}", ar: "تعذر بدء {}", ja: "{} を起動できませんでした", pt: "Não foi possível iniciar {}", zh: "无法启动 {}", es: "No se pudo iniciar {}", tw: "無法啟動 {}", uk: "Не вдалося запустити {}", fr: "Impossible de démarrer {}", de: "{} konnte nicht gestartet werden", tr: "{} başlatılamadı", pl: "Nie udało się uruchomić {}", what));
 }
 
-/// "Open with…" for one file. Windows' picker first (it works when Explorer is the shell); without Explorer our own list at the pointer.
+/// "Open with…" for one file. Windows' picker first (only when Explorer is the shell); without Explorer our own list at the pointer.
 pub(super) fn open_with(h: HWND, file: &Path) {
-    let before = sh::top_windows();
-    let r = unsafe { ShellExecuteW(h, w("openas").as_ptr(), w(&file.to_string_lossy()).as_ptr(), ptr::null(), ptr::null(), SW_SHOWNORMAL) } as usize;
-    if r > 32 {
-        sh::keep_on_screen(before);
-        return;
+    if use_windows_openas(winrust_common::settings::explorer_shell()) {
+        let before = sh::top_windows();
+        let r = unsafe { ShellExecuteW(h, w("openas").as_ptr(), w(&file.to_string_lossy()).as_ptr(), ptr::null(), ptr::null(), SW_SHOWNORMAL) } as usize;
+        if r > 32 {
+            sh::keep_on_screen(before);
+            return;
+        }
     }
     unsafe {
         let found = handlers(file);
         let m = CreatePopupMenu();
         let mut bitmaps: Vec<HBITMAP> = vec![];
-        for (i, (name, icon, _)) in found.iter().enumerate() {
+        for (i, (name, _, icon, _)) in found.iter().enumerate() {
             let bitmap = icon.as_ref().map_or(ptr::null_mut(), |(f, index)| icon_bitmap(f, *index));
             if bitmap.is_null() { menu::item(m, i + 1, "\u{E7AC}", name, false); } else { menu::item_icon(m, i + 1, name, bitmap); bitmaps.push(bitmap); }
         }
@@ -195,7 +224,8 @@ pub(super) fn open_with(h: HWND, file: &Path) {
         match id {
             MENU_OTHER => appchooser::choose(h, file),
             i if i >= 1 && (i as usize) <= found.len() => {
-                if let Err(e) = run_handler(&found[i as usize - 1].2, file) { warn(h, &e.message()); }
+                let (_, ref exe, _, ref handler) = found[i as usize - 1];
+                run_handler_or_exe(h, handler, exe, file);
             }
             _ => {}
         }
@@ -242,5 +272,19 @@ mod tests {
         let mut new = [0u32, 0x80_40_00_00, 0x00FF_0000];
         fix_alpha(&mut new);
         assert_eq!(new, [0, 0x80_40_00_00, 0x00FF_0000]);
+    }
+
+    #[test]
+    fn openas_is_only_used_when_explorer_is_the_shell() {
+        assert!(use_windows_openas(true));
+        assert!(!use_windows_openas(false));
+    }
+
+    #[test]
+    fn exe_fallback_accepts_desktop_executables_and_rejects_aumids() {
+        assert_eq!(exe_fallback_path(r"C:\Program Files\VideoLAN\VLC\vlc.exe"), Some(r"C:\Program Files\VideoLAN\VLC\vlc.exe"));
+        assert_eq!(exe_fallback_path(r#" "C:\Tools\PLAYER.EXE" "#), Some(r"C:\Tools\PLAYER.EXE"));
+        assert_eq!(exe_fallback_path("Microsoft.ZuneVideo_8wekyb3d8bbwe!Microsoft.ZuneVideo"), None);
+        assert_eq!(exe_fallback_path("  "), None);
     }
 }

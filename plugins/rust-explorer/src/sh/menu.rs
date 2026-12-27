@@ -1,7 +1,7 @@
 use super::ole_pump::pump_ole_messages;
 use std::{ffi::c_void, path::{Path, PathBuf}};
 use windows::{core::*, Win32::{Foundation::*, System::Ole::*, UI::{Shell::*, WindowsAndMessaging::*}}};
-use super::{is_portable, bg_menu::folder_bg_context_menu, clip::selection_ui, menu_util::{CMIC_MASK_ASYNCOK, CMIC_MASK_NOASYNC, QUERY_TIMEOUT_MS, MenuMessages, SHELL_MENU_BUSY, MENU_HOST_REG, MenuMessagesGuard, strip_system_zip, hide_shell_pins, insert_extra_items, MenuChoice, command_verb, shell_verb_is_read_only, invoke_shell_verb, menu_host_proc, query_shell_menu}};
+use super::{is_portable, bg_menu::folder_bg_context_menu, clip::selection_ui, menu_util::{CMIC_MASK_ASYNCOK, CMIC_MASK_NOASYNC, QUERY_TIMEOUT_MS, MenuMessages, SHELL_MENU_BUSY, MENU_HOST_REG, MenuMessagesGuard, strip_system_zip, hide_shell_pins, insert_extra_items, MenuChoice, command_verb, intercepted_choice, shell_verb_is_read_only, invoke_shell_verb, menu_host_proc, query_shell_menu}};
 #[cfg(test)]
 use super::{clip::ui, menu_util::{is_plain_command, query_populated}};
 
@@ -27,6 +27,9 @@ impl MenuTarget {
     fn extra_at_bottom(&self) -> bool { matches!(self, Self::FolderBg(_)) }
     fn intercept_properties(&self) -> bool {
         match self { Self::Selection(paths) => !paths.is_empty(), Self::FolderBg(_) => true }
+    }
+    fn intercept_open_with(&self, undoable: bool) -> bool {
+        undoable && matches!(self, Self::Selection(paths) if paths.len() == 1 && paths[0].is_file())
     }
     fn invoke_dir(&self) -> Option<&Path> {
         match self { Self::Selection(_) => None, Self::FolderBg(dir) => Some(dir.as_path()) }
@@ -54,15 +57,9 @@ unsafe fn show_inline(hwnd: HWND, target: &MenuTarget, extra: &[(u32, &str)], pt
             return Ok(if id == 0 { MenuChoice::Dismissed } else { MenuChoice::Custom(id as u32) });
         }
         if id > 0 {
-            if target.intercept_properties() && command_verb(&cm, id).as_deref() == Some("properties") {
-                return Ok(MenuChoice::Custom(crate::MENU_PROPERTIES));
-            }
-            let verb = if undoable { command_verb(&cm, id) } else { None };
-            match verb.as_deref() {
-                Some("delete") => return Ok(MenuChoice::Delete),
-                Some("rename") => return Ok(MenuChoice::Rename),
-                Some("paste") => return Ok(MenuChoice::Paste),
-                _ => {}
+            let verb = command_verb(&cm, id);
+            if let Some(choice) = intercepted_choice(verb.as_deref(), target.intercept_properties(), target.intercept_open_with(undoable), winrust_common::settings::explorer_shell(), undoable) {
+                return Ok(choice);
             }
             invoke_shell_verb(&cm, hwnd, id, pt, CMIC_MASK_ASYNCOK, target.invoke_dir())?;
             let mutates = undoable && !verb.as_deref().is_some_and(shell_verb_is_read_only);
@@ -228,20 +225,9 @@ pub(super) fn show_target(h: *mut c_void, target: MenuTarget, extra: &[(u32, &st
                 signal(Ok(if id == 0 { MenuChoice::Dismissed } else { MenuChoice::Custom(id as u32) }));
                 return;
             }
-            // the shell's "properties" verb fails from this host (the bin #1106, the desktop, folder windows #2625): ours opens it
-            if target.intercept_properties() && command_verb(&cm, id).as_deref() == Some("properties") {
-                signal(Ok(MenuChoice::Custom(crate::MENU_PROPERTIES)));
-                return;
-            }
-            let verb = if undoable { command_verb(&cm, id) } else { None };
-            let intercepted = match verb.as_deref() {
-                Some("delete") => Some(MenuChoice::Delete),
-                Some("rename") => Some(MenuChoice::Rename),
-                Some("paste") => Some(MenuChoice::Paste),
-                _ => None,
-            };
-            if let Some(choice) = intercepted {
-                if !desktop && GetForegroundWindow() == host {
+            let verb = command_verb(&cm, id);
+            if let Some(choice) = intercepted_choice(verb.as_deref(), target.intercept_properties(), target.intercept_open_with(undoable), winrust_common::settings::explorer_shell(), undoable) {
+                if !desktop && !matches!(choice, MenuChoice::Custom(crate::MENU_PROPERTIES)) && GetForegroundWindow() == host {
                     let _ = SetForegroundWindow(HWND(main_raw as *mut c_void));
                 }
                 signal(Ok(choice));

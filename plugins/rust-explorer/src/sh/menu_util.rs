@@ -136,7 +136,21 @@ pub(crate) fn keep_on_screen(before: Vec<isize>) {
     });
 }
 
+#[derive(Debug, PartialEq, Eq)]
 pub enum MenuChoice { Dismissed, Shell { mutates: bool }, Delete, Rename, Paste, Custom(u32) }
+
+/// Maps shell context-menu verbs that rust-explorer handles itself (Properties, Delete/Rename/Paste, and
+/// Open With when Explorer is not the shell, #3559 / #3710).
+pub(super) fn intercepted_choice(verb: Option<&str>, allow_props: bool, allow_open_with: bool, explorer_is_shell: bool, undoable: bool) -> Option<MenuChoice> {
+    match verb {
+        Some("properties") if allow_props => Some(MenuChoice::Custom(crate::MENU_PROPERTIES)),
+        Some("openas" | "openwith") if allow_open_with && !explorer_is_shell => Some(MenuChoice::Custom(crate::MENU_OPEN_WITH)),
+        Some("delete") if undoable => Some(MenuChoice::Delete),
+        Some("rename") if undoable => Some(MenuChoice::Rename),
+        Some("paste") if undoable => Some(MenuChoice::Paste),
+        _ => None,
+    }
+}
 
 pub(super) fn command_verb(cm: &IContextMenu, id: i32) -> Option<String> {
     unsafe {
@@ -248,4 +262,20 @@ pub(super) unsafe fn invoke_shell_verb(cm: &IContextMenu, hwnd: HWND, id: i32, p
     let res = unsafe { cm.InvokeCommand(&ci as *const _ as *const CMINVOKECOMMANDINFO) };
     if res.is_ok() { keep_on_screen(before); }
     res
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_with_verbs_are_intercepted_only_without_explorer_shell() {
+        assert_eq!(intercepted_choice(Some("openas"), true, true, false, true), Some(MenuChoice::Custom(crate::MENU_OPEN_WITH)));
+        assert_eq!(intercepted_choice(Some("openwith"), true, true, false, true), Some(MenuChoice::Custom(crate::MENU_OPEN_WITH)));
+        assert_eq!(intercepted_choice(Some("openas"), true, true, true, true), None);
+        assert_eq!(intercepted_choice(Some("openas"), true, false, false, true), None);
+        assert_eq!(intercepted_choice(Some("properties"), true, true, false, false), Some(MenuChoice::Custom(crate::MENU_PROPERTIES)));
+        assert_eq!(intercepted_choice(Some("delete"), true, true, false, true), Some(MenuChoice::Delete));
+        assert_eq!(intercepted_choice(Some("delete"), true, true, false, false), None);
+    }
 }
