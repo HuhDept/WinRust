@@ -134,7 +134,7 @@ pub fn test_provider_conflicts(dir: &PathBuf, files: &[PathBuf]) -> Option<Vec<b
 /// A name that is taken in `to` gets Explorer's own box (replace, skip, decide for each); a copy into the folder it came
 /// from still becomes "name - Copy". Renaming every clash on the quiet doubled folders and left the old file under the
 /// name people open (#433).
-pub fn fileop(h: *mut c_void, op: Op, from: &[PathBuf], to: &PathBuf) -> Outcome {
+#[cfg(test)] pub fn fileop(h: *mut c_void, op: Op, from: &[PathBuf], to: &PathBuf) -> Outcome {
     tracked_fileop(h, op, from, to, None)
 }
 

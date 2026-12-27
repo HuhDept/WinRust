@@ -1,5 +1,5 @@
 use std::{cell::RefCell, ffi::c_void, path::{Path, PathBuf}};
-use windows::{core::*, Win32::{Foundation::*, System::Com::*, UI::{Shell::{Common::ITEMIDLIST, PropertiesSystem::PROPERTYKEY, *}, WindowsAndMessaging::SW_SHOWNORMAL}}};
+use windows::{core::*, Win32::{Foundation::*, System::Com::*, UI::{Shell::{Common::ITEMIDLIST, *}, WindowsAndMessaging::SW_SHOWNORMAL}}};
 
 // ---------- phones, cameras and other portable (MTP) devices ----------
 // They are not drives: Windows shows them under This PC through the shell. Their folders get readable paths here

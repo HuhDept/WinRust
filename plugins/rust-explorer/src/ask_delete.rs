@@ -57,7 +57,7 @@ pub(super) fn confirm(h: HWND, paths: &[PathBuf]) -> Option<bool> {
 
 /// Always asks before a permanent deletion (Shift+Delete, or portable/MTP items where the Recycle Bin is unavailable).
 pub(super) fn confirm_permanent(h: HWND, paths: &[PathBuf]) -> bool {
-    unsafe { MessageBoxW(h, w(&permanent_question(paths)).as_ptr(), w(delete_title()).as_ptr(), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND) } == IDYES
+    unsafe { MessageBoxW(h, w(&permanent_question(paths)).as_ptr(), w(delete_title()).as_ptr(), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND) == IDYES }
 }
 
 #[cfg(test)]
