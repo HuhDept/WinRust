@@ -79,6 +79,7 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
     let mut claimed: Vec<(usize, String)> = Vec::new();
     let explorer = file_explorer_exe();
     let explorer_pinned = !active && PINS.with_borrow(|p| p.iter().any(|p| p.target == explorer));
+    let has_doc_pins = PINS.with_borrow(|p| p.iter().any(|p| !p.file_manager && pinmatch::pin_document(&p.target, &p.args).is_some()));
     for w in ordered {
         let exe = unsafe { exe_of(w) };
         if active && unsafe { file_manager::window(w, &exe) } {
@@ -90,15 +91,17 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
             continue;
         }
         let exe = as_pinned_exe(&exe, &explorer, explorer_pinned);
-        // pins of one exe (two browser profiles, #132) tell their windows apart by AppUserModelID; a pin without one
-        // stands for a single web app, never for all of them (#508)
+        // pins of one exe (#132, #508) tell windows apart by AppUserModelID; document pins match by target document title (#3711)
         let pin = PINS.with_borrow(|p| {
             let id = unsafe { win_meta(w).0 };
-            let keys = pinmatch::candidates(p.iter().enumerate().filter(|(_, p)| !p.file_manager).map(|(i, p)| (p.target.as_str(), (i, p.aumid.as_str()))), &exe, &id);
-            if keys.is_empty() {
-                return pin_for_other_exe(p, &exe, &id);
+            if has_doc_pins {
+                let title = unsafe { win_title(w) };
+                let docs = p.iter().enumerate().filter(|(_, p)| !p.file_manager).map(|(i, p)| (i, p.target.as_str(), p.args.as_str(), p.aumid.as_str()));
+                if let Some(i) = pinmatch::pick_doc_pin(docs, &exe, &id, &title) { return Some(i); }
             }
-            pinmatch::pick_pin(&keys, &mut claimed, &id)
+            let app_pins = p.iter().enumerate().filter(|(_, p)| !p.file_manager && (!has_doc_pins || pinmatch::pin_document(&p.target, &p.args).is_none()));
+            let keys = pinmatch::candidates(app_pins.map(|(i, p)| (p.target.as_str(), (i, p.aumid.as_str()))), &exe, &id);
+            if keys.is_empty() { pin_for_other_exe(p, &exe, &id) } else { pinmatch::pick_pin(&keys, &mut claimed, &id) }
         });
         match pin {
             Some(i) if !split || btns[1 + i].wins.is_empty() => {
