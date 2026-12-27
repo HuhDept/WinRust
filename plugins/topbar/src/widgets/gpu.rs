@@ -180,7 +180,7 @@ fn busiest_engine(items: impl Iterator<Item = (String, f64)>) -> u32 {
 fn parse_luid(name: &str) -> Option<(u32, i32)> {
     let rest = name.split("luid_").nth(1)?;
     let mut it = rest.split('_');
-    let strip_hex = |s: &str| s.strip_prefix("0x").or_else(|| s.strip_prefix("0X"));
+    fn strip_hex(s: &str) -> Option<&str> { s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) }
     let high = u32::from_str_radix(strip_hex(it.next()?)?, 16).ok()?;
     let low = u32::from_str_radix(strip_hex(it.next()?)?, 16).ok()?;
     Some((low, high as i32))
