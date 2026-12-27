@@ -4,8 +4,7 @@
 //! expressible as a Latin initial shares `# A–Z`: accented Latin folds to its base letter, Chinese reads pinyin,
 //! Japanese kana and Korean syllables use romanised initials, and tested Cyrillic/Greek transliterations may join.
 //! Anything without a reliable reading/transliteration is `#`, never a random letter. Native Cyrillic/Greek systems
-//! keep their own alphabet. These functions are pure when given an explicit locale; only `compare_apps` asks Windows
-//! for the current user locale.
+//! keep their own alphabet. Only `system_locale` asks Windows for the current user locale.
 
 use std::cmp::Ordering;
 use std::sync::OnceLock;
@@ -20,7 +19,20 @@ const GREEK: &[&str] = &["#", "Α", "Β", "Γ", "Δ", "Ε", "Ζ", "Η", "Θ", "�
 enum Kind { Latin, Cyrillic, Greek }
 
 #[derive(Clone, Copy, Debug)]
-struct Profile { kind: Kind, lang: &'static str }
+pub(crate) struct Profile { kind: Kind, lang: &'static str }
+
+impl Profile {
+    fn uses_pinyin(self) -> bool { self.kind == Kind::Latin && self.lang != "ja" }
+
+    /// Keep native headings for other scripts even when the sort key is romanised.
+    pub(crate) fn letter_bucket(self, name: &str) -> String {
+        match name.trim_start().chars().next() {
+            Some(c) if self.uses_pinyin() && is_han(c) => pinyin_initial(c).unwrap_or('#').to_string(),
+            Some(c) if c.is_alphabetic() => c.to_uppercase().to_string(),
+            _ => "#".to_string(),
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct IndexKey {
@@ -31,7 +43,7 @@ pub(crate) struct IndexKey {
 
 fn lang_code(locale: &str) -> String { locale.split(['-', '_']).next().unwrap_or("en").to_ascii_lowercase() }
 
-fn profile_for(locale: &str) -> Profile {
+pub(crate) fn profile_for(locale: &str) -> Profile {
     let lang = lang_code(locale);
     let kind = match lang.as_str() {
         "ru" | "uk" | "bg" | "be" | "sr" | "mk" | "kk" | "ky" | "tg" | "mn" => Kind::Cyrillic,
@@ -45,7 +57,7 @@ fn profile_for(locale: &str) -> Profile {
     Profile { kind, lang }
 }
 
-fn system_locale() -> &'static str {
+pub(crate) fn system_locale() -> &'static str {
     static LOCALE: OnceLock<String> = OnceLock::new();
     LOCALE.get_or_init(|| unsafe {
         let mut buf = [0u16; 85];
@@ -217,7 +229,7 @@ pub(crate) fn index_key_for(name: &str, locale: &str) -> IndexKey {
             (GREEK[rank].to_string(), rank)
         }
     };
-    let sort_key = if profile.kind == Kind::Latin && first.is_some_and(is_han) && profile.lang != "ja" {
+    let sort_key = if profile.uses_pinyin() && first.is_some_and(is_han) {
         zh_sort_key(name)
     } else { name.to_lowercase() };
     IndexKey { bucket, rank, sort_key }

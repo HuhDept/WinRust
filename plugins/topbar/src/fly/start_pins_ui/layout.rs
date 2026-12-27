@@ -1,6 +1,7 @@
 //! Start menu viewport geometry, pin grid layout, and scroll clamping.
 
 use super::*;
+use crate::start_index;
 
 pub(in crate::fly) fn start_vp_bottom() -> i32 {
     start_h() - foot()
@@ -155,6 +156,7 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
         y += START_HEADER_H;
     }
 
+    let profile = start_index::profile_for(start_index::system_locale());
     let all_cols = if grouped_grid {
         let apps = lock_apps();
         let open_folder = lock_open_group().clone();
@@ -162,7 +164,7 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
         let mut entries = Vec::with_capacity(app_count.saturating_sub(recent_count));
         for (idx, &ai) in f.iter().enumerate().skip(recent_count) {
             let Some(app) = apps.get(ai) else { continue };
-            if !is_open_folder_child(app, &open_folder) { current = all_list::letter_bucket(&app.name); }
+            if !is_open_folder_child(app, &open_folder) { current = profile.letter_bucket(&app.name); }
             if current.is_empty() { current = "#".to_string(); }
             entries.push((idx, current.clone()));
         }
@@ -198,7 +200,7 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
                 if is_open_folder_child(app, &open_folder) {
                     left = list_row_left(left, indent, true);
                 } else {
-                    let bucket = all_list::letter_bucket(&app.name);
+                    let bucket = profile.letter_bucket(&app.name);
                     if last_bucket.as_deref() != Some(bucket.as_str()) {
                         nodes.push(StartNode::LetterHeader { label: bucket.clone(), top: y, bottom: y + LETTER_H });
                         sections.push((bucket.clone(), y));
@@ -226,7 +228,7 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
                 all_list::AllListEntry { idx, name, is_open_folder_child: child }
             })
             .collect();
-        let (next_y, cols) = all_list::layout_all_list(&entries, w, y, indent, &mut nodes);
+        let (next_y, cols) = all_list::layout_all_list(&entries, profile, w, y, indent, &mut nodes);
         y = next_y;
         cols
     } else {
