@@ -1,81 +1,26 @@
 use crate::apply::{Log, done};
-use crate::probe::{Val, reg_set, reg_val};
-use std::process::Command;
+use crate::probe::{Val, ps, reg_set, reg_val};
 use winrust_common::{reg, t, tf};
 
 pub(crate) const DO_POLICY_KEY: &str = r"HKLM\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization";
-pub(crate) const NTFS_FS_KEY: &str = r"HKLM\SYSTEM\CurrentControlSet\Control\FileSystem";
 
-/// Services explicitly forbidden from modification by the safe HDD profile.
-pub(crate) const VETOED_SERVICES: &[&str] = &["DoSvc", "DefragSvc", "SysMain"];
-
-/// Registry values explicitly forbidden from modification by the safe HDD profile (pagefile.sys, write-cache flush).
-pub(crate) const VETOED_REG_VALUES: &[&str] = &[
-    "PagingFiles",
-    "ExistingPageFiles",
-    "CacheIsPowerProtected",
-    "WriteCacheEnableOverride",
-    "DiskWriteCache",
-    "EnableWriteCache",
-];
-
-/// MMAgent features explicitly forbidden from modification by the safe HDD profile.
-pub(crate) const VETOED_MMAGENT_FEATURES: &[&str] = &["MemoryCompression"];
-
-/// Registry tweaks of the safe HDD optimization profile.
-/// Trade-offs: `DODownloadMode=0` keeps Windows Update/Store over HTTP without P2P; `DOAbsoluteMaxCacheSize=2`
-/// caps the cache at 2 GB; NTFS tweaks take effect after a reboot and 8.3 only affects newly created files.
-pub(crate) fn hdd_regs(include_8dot3: bool) -> Vec<(&'static str, &'static str, u32, &'static str)> {
-    let mut v = vec![
-        (DO_POLICY_KEY, "DODownloadMode", 0, t!("обновления только по HTTP без P2P (Windows Update и Store работают)", "HTTP-only updates without P2P (Windows Update and Store keep working)", ar: "تحديثات عبر HTTP فقط دون P2P (يستمر Windows Update وStore بالعمل)", ja: "P2P なしの HTTP のみで更新 (Windows Update と Store は継続動作)", pt: "atualizações somente via HTTP sem P2P (Windows Update e Store continuam funcionando)", zh: "仅通过 HTTP 更新且禁用 P2P（Windows Update 和 Store 正常工作）", es: "actualizaciones solo por HTTP sin P2P (Windows Update y Store siguen funcionando)", de: "Updates nur per HTTP ohne P2P (Windows Update und Store funktionieren weiter)", fr: "Mises à jour HTTP uniquement sans P2P (Windows Update et le Store continuent de fonctionner)", tr: "P2P olmadan yalnızca HTTP güncellemeleri (Windows Update ve Store çalışır)", tw: "僅透過 HTTP 更新且停用 P2P（Windows Update 與 Store 正常運作）", uk: "оновлення лише через HTTP без P2P (Windows Update і Store працюють)", pl: "aktualizacje tylko przez HTTP bez P2P (Windows Update i Store działają)")),
-        (DO_POLICY_KEY, "DOAbsoluteMaxCacheSize", 2, t!("ограничение кэша Delivery Optimization до 2 ГБ", "caps Delivery Optimization cache at 2 GB", ar: "تحديد ذاكرة التخزين المؤقت لـ Delivery Optimization بـ 2 غيغابايت", ja: "配信の最適化キャッシュを 2 GB に制限", pt: "limita o cache da Otimização de Entrega a 2 GB", zh: "将传递优化缓存限制为 2 GB", es: "limita la caché de Optimización de distribución a 2 GB", de: "begrenzt den Übermittlungsoptimierungs-Cache auf 2 GB", fr: "Limite le cache d’Optimisation de la distribution à 2 Go", tr: "Teslim İyileştirme önbelleğini 2 GB ile sınırlar", tw: "將傳遞最佳化快取上限設為 2 GB", uk: "обмеження кешу Delivery Optimization до 2 ГБ", pl: "ogranicza pamięć podręczną Optymalizacji dostarczania do 2 GB")),
-        (NTFS_FS_KEY, "NtfsDisableLastAccessUpdate", 1, t!("время последнего доступа NTFS не пишется при чтении (после перезагрузки)", "no NTFS last-access time written on reads (after reboot)", ar: "لا يُكتب وقت آخر وصول NTFS عند القراءة (بعد إعادة التشغيل)", ja: "読み取り時の NTFS 最終アクセス日時更新を停止 (再起動後)", pt: "não grava hora do último acesso NTFS ao ler (após reiniciar)", zh: "读取时不写入 NTFS 最后访问时间（重启后生效）", es: "no escribe hora de último acceso NTFS al leer (tras reiniciar)", de: "schreibt bei Lesevorgängen keine NTFS-Zugriffszeitstempel (nach Neustart)", fr: "N’écrit plus la date de dernier accès NTFS en lecture (après redémarrage)", tr: "okumalarda NTFS son erişim zamanı yazılmaz (yeniden başlatma sonrası)", tw: "讀取時不寫入 NTFS 最後存取時間（重開機後生效）", uk: "час останнього доступу NTFS не записується під час читання (після перезавантаження)", pl: "brak zapisu czasu ostatniego dostępu NTFS przy odczycie (po restarcie)")),
-    ];
-    if include_8dot3 {
-        v.push((NTFS_FS_KEY, "NtfsDisable8dot3NameCreation", 1, t!("короткие имена 8.3 не создаются для новых файлов (после перезагрузки)", "no 8.3 short names for newly created files (after reboot)", ar: "لا تُنشأ أسماء 8.3 القصيرة للملفات الجديدة فقط (بعد إعادة التشغيل)", ja: "新規ファイルのみ 8.3 短縮名を作成しない (再起動後)", pt: "sem nomes curtos 8.3 apenas para novos arquivos (após reiniciar)", zh: "仅为新创建的文件禁用 8.3 短名称（重启后生效）", es: "sin nombres cortos 8.3 solo para archivos nuevos (tras reiniciar)", de: "keine 8.3-Kurznamen nur für neue Dateien (nach Neustart)", fr: "Aucun nom court 8.3 pour les nouveaux fichiers uniquement (après redémarrage)", tr: "yalnızca yeni dosyalar için 8.3 kısa ad oluşturulmaz (yeniden başlatma sonrası)", tw: "僅對新建立的檔案停用 8.3 短檔名（重開機後生效）", uk: "короткі імена 8.3 не створюються лише для нових файлів (після перезавантаження)", pl: "brak krótkich nazw 8.3 tylko dla nowych plików (po restarcie)")));
-    }
-    v
+/// Registry tweaks exclusive to the `hdd` profile (disjoint from `ntfs` and `background` so per-group
+/// undo journals never overwrite each other's saved original values).
+pub(crate) fn hdd_regs() -> Vec<(&'static str, &'static str, u32, &'static str)> {
+    vec![(
+        DO_POLICY_KEY,
+        "DOAbsoluteMaxCacheSize",
+        2,
+        t!("ограничение кэша Delivery Optimization до 2 ГБ", "caps Delivery Optimization cache at 2 GB", ar: "تحديد ذاكرة التخزين المؤقت لـ Delivery Optimization بـ 2 غيغابايت", ja: "配信の最適化キャッシュを 2 GB に制限", pt: "limita o cache da Otimização de Entrega a 2 GB", zh: "将传递优化缓存限制为 2 GB", es: "limita la caché de Optimización de distribución a 2 GB", de: "begrenzt den Übermittlungsoptimierungs-Cache auf 2 GB", fr: "Limite le cache d’Optimisation de la distribution à 2 Go", tr: "Teslim İyileştirme önbelleğini 2 GB ile sınırlar", tw: "將傳遞最佳化快取上限設為 2 GB", uk: "обмеження кешу Delivery Optimization до 2 ГБ", pl: "ogranicza pamięć podręczną Optymalizacji dostarczania do 2 GB"),
+    )]
 }
 
 pub(crate) fn all_hdd_regs() -> Vec<(&'static str, &'static str, u32, &'static str)> {
-    hdd_regs(true)
-}
-
-/// `NtfsDisableLastAccessUpdate` is a u32 bitmask since Win10 1803: legacy `1`, `0x80000000` (System Managed Disabled)
-/// and `0x80000002` (User Managed Disabled) all mean last-access updates are already disabled.
-pub(crate) fn is_last_access_disabled(val: u32) -> bool {
-    matches!(val, 1 | 0x8000_0000 | 0x8000_0002)
-}
-
-pub(crate) fn reg_already_satisfied(key: &str, value: &str, target: u32, current: u32) -> bool {
-    if key.eq_ignore_ascii_case(NTFS_FS_KEY) && value.eq_ignore_ascii_case("NtfsDisableLastAccessUpdate") {
-        is_last_access_disabled(current)
-    } else {
-        current == target
-    }
+    hdd_regs()
 }
 
 pub(crate) fn created_key_allowed(key: &str) -> bool {
     key.eq_ignore_ascii_case(DO_POLICY_KEY)
-}
-
-pub(crate) fn is_vetoed_service(name: &str) -> bool {
-    VETOED_SERVICES.iter().any(|s| s.eq_ignore_ascii_case(name))
-}
-
-pub(crate) fn is_vetoed_reg(key: &str, value: &str) -> bool {
-    let k = key.to_ascii_lowercase();
-    let v = value.to_ascii_lowercase();
-    VETOED_REG_VALUES.iter().any(|bad| bad.eq_ignore_ascii_case(value))
-        || v.contains("pagefile")
-        || v.contains("writecache")
-        || k.contains("pagefile")
-        || (k.contains(r"\memory management") && v.contains("paging"))
-}
-
-pub(crate) fn is_vetoed_mmagent(feature: &str) -> bool {
-    VETOED_MMAGENT_FEATURES.iter().any(|f| f.eq_ignore_ascii_case(feature))
-        || MmAgentFeature::parse(feature).is_none()
 }
 
 /// Whitelisted MMAgent features. Only `ApplicationPreLaunch` may ever be toggled; `SysMain` and `MemoryCompression`
@@ -102,33 +47,20 @@ impl MmAgentFeature {
 
     pub(crate) fn query_cmd(self) -> &'static str {
         match self {
-            Self::ApplicationPreLaunch => "$ErrorActionPreference='Stop'; (Get-MMAgent).ApplicationPreLaunch",
+            Self::ApplicationPreLaunch => "(Get-MMAgent).ApplicationPreLaunch",
         }
     }
 
     pub(crate) fn disable_cmd(self) -> &'static str {
         match self {
-            Self::ApplicationPreLaunch => "$ErrorActionPreference='Stop'; Disable-MMAgent -ApplicationPreLaunch",
+            Self::ApplicationPreLaunch => "Disable-MMAgent -ApplicationPreLaunch",
         }
     }
 
     pub(crate) fn enable_cmd(self) -> &'static str {
         match self {
-            Self::ApplicationPreLaunch => "$ErrorActionPreference='Stop'; Enable-MMAgent -ApplicationPreLaunch",
+            Self::ApplicationPreLaunch => "Enable-MMAgent -ApplicationPreLaunch",
         }
-    }
-}
-
-/// Runs a constant PowerShell command using the absolute System32 WindowsPowerShell path and system PSModulePath.
-fn run_ps_const(script: &'static str) -> (bool, String) {
-    let ps_exe = winrust_common::launch::system_program("powershell.exe");
-    match Command::new(ps_exe)
-        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script])
-        .env("PSModulePath", winrust_common::launch::system_modules())
-        .output()
-    {
-        Ok(o) => (o.status.success(), String::from_utf8_lossy(&o.stdout).into_owned()),
-        Err(e) => (false, e.to_string()),
     }
 }
 
@@ -143,30 +75,18 @@ pub(crate) fn parse_mmagent_bool((ok, out): (bool, String)) -> Result<bool, Stri
     }
 }
 
-pub(crate) fn can_apply_hdd(undo_exists: bool) -> bool {
-    !undo_exists
-}
-
-pub(crate) fn guard_hdd_reapply(path: &std::path::Path) -> bool {
-    if !can_apply_hdd(path.is_file()) {
-        println!("{}", t!("пропуск hdd: уже применено (сначала выполните --undo hdd, чтобы не перезаписать резервную копию)", "skip   hdd: already applied (run --undo hdd first so the original backup is not overwritten)", ar: "تخطي   hdd: مطبّق بالفعل (شغّل --undo hdd أولًا حتى لا تُستبدل النسخة الاحتياطية الأصلية)", ja: "スキップ hdd: 適用済みです (元のバックアップを上書きしないよう先に --undo hdd を実行してください)", pt: "ignorar hdd: já aplicado (execute --undo hdd primeiro para não sobrescrever o backup original)", zh: "跳过   hdd：已应用（请先运行 --undo hdd，以免覆盖原始备份）", es: "omite  hdd: ya aplicado (ejecuta --undo hdd primero para no sobrescribir el respaldo original)", de: "überspr. hdd: bereits angewendet (zuerst --undo hdd ausführen, um das Original-Backup nicht zu überschreiben)", fr: "ignoré   hdd : déjà appliqué (exécutez d’abord --undo hdd pour ne pas écraser la sauvegarde d’origine)", tr: "atla   hdd: zaten uygulandı (özgün yedeğin üzerine yazmamak için önce --undo hdd çalıştırın)", tw: "略過   hdd：已套用（請先執行 --undo hdd，以免覆寫原始備份）", uk: "пропуск hdd: уже застосовано (спочатку виконайте --undo hdd, щоб не перезаписати резервну копію)", pl: "pominięto hdd: już zastosowano (najpierw uruchom --undo hdd, aby nie nadpisać oryginalnej kopii zapasowej)"));
-        return false;
-    }
-    true
-}
-
-pub(crate) fn plan_hdd(include_8dot3: bool) {
-    println!("{}", t!("Профиль: Оптимизация для HDD (SysMain, MemoryCompression, DoSvc, DefragSvc, pagefile.sys и кэш записи не затрагиваются).", "Profile: Safe HDD optimization (SysMain, MemoryCompression, DoSvc, DefragSvc, pagefile.sys and write-cache are preserved).", ar: "ملف التعريف: تحسين آمن لـ HDD (يُحافظ على SysMain وMemoryCompression وDoSvc وDefragSvc وpagefile.sys وذاكرة التخزين المؤقت للكتابة).", ja: "プロファイル: 安全な HDD 最適化 (SysMain、MemoryCompression、DoSvc、DefragSvc、pagefile.sys、ライト キャッシュは維持されます)。", pt: "Perfil: Otimização segura para HDD (SysMain, MemoryCompression, DoSvc, DefragSvc, pagefile.sys e cache de gravação são preservados).", zh: "配置文件：HDD 安全优化（保留 SysMain、MemoryCompression、DoSvc、DefragSvc、pagefile.sys 和写入缓存）。", es: "Perfil: Optimización segura para HDD (se preservan SysMain, MemoryCompression, DoSvc, DefragSvc, pagefile.sys y caché de escritura).", de: "Profil: Sichere HDD-Optimierung (SysMain, MemoryCompression, DoSvc, DefragSvc, pagefile.sys und Schreibcache bleiben unverändert).", fr: "Profil : Optimisation sûre pour HDD (SysMain, MemoryCompression, DoSvc, DefragSvc, pagefile.sys et le cache d’écriture sont préservés).", tr: "Profil: Güvenli HDD optimizasyonu (SysMain, MemoryCompression, DoSvc, DefragSvc, pagefile.sys ve yazma önbelleği korunur).", tw: "設定檔：HDD 安全最佳化（保留 SysMain、MemoryCompression、DoSvc、DefragSvc、pagefile.sys 與寫入快取）。", uk: "Профіль: Безпечна оптимізація для HDD (SysMain, MemoryCompression, DoSvc, DefragSvc, pagefile.sys і кеш запису не змінюються).", pl: "Profil: Bezpieczna optymalizacja HDD (SysMain, MemoryCompression, DoSvc, DefragSvc, pagefile.sys i bufor zapisu pozostają nienaruszone)."));
-    for (key, value, data, why) in hdd_regs(include_8dot3) {
+pub(crate) fn plan_hdd() {
+    println!("{}", t!("Профиль: Оптимизация для HDD (SysMain, MemoryCompression, DoSvc, DefragSvc, pagefile.sys и кэш записи не затрагиваются; сочетайте с группами ntfs и background).", "Profile: Safe HDD optimization (SysMain, MemoryCompression, DoSvc, DefragSvc, pagefile.sys and write-cache are preserved; combine with ntfs and background groups).", ar: "ملف التعريف: تحسين آمن لـ HDD (يُحافظ على SysMain وMemoryCompression وDoSvc وDefragSvc وpagefile.sys وذاكرة التخزين المؤقت للكتابة؛ ادمجه مع مجموعتي ntfs وbackground).", ja: "プロファイル: 安全な HDD 最適化 (SysMain、MemoryCompression、DoSvc、DefragSvc、pagefile.sys、ライト キャッシュは維持されます。ntfs および background グループと併用してください)。", pt: "Perfil: Otimização segura para HDD (SysMain, MemoryCompression, DoSvc, DefragSvc, pagefile.sys e cache de gravação são preservados; combine com os grupos ntfs e background).", zh: "配置文件：HDD 安全优化（保留 SysMain、MemoryCompression、DoSvc、DefragSvc、pagefile.sys 和写入缓存；可与 ntfs 和 background 组配合使用）。", es: "Perfil: Optimización segura para HDD (se preservan SysMain, MemoryCompression, DoSvc, DefragSvc, pagefile.sys y caché de escritura; combinalo con los grupos ntfs y background).", de: "Profil: Sichere HDD-Optimierung (SysMain, MemoryCompression, DoSvc, DefragSvc, pagefile.sys und Schreibcache bleiben unverändert; kombinierbar mit ntfs und background).", fr: "Profil : Optimisation sûre pour HDD (SysMain, MemoryCompression, DoSvc, DefragSvc, pagefile.sys et le cache d’écriture sont préservés ; à combiner avec les groupes ntfs et background).", tr: "Profil: Güvenli HDD optimizasyonu (SysMain, MemoryCompression, DoSvc, DefragSvc, pagefile.sys ve yazma önbelleği korunur; ntfs ve background gruplarıyla birlikte kullanın).", tw: "設定檔：HDD 安全最佳化（保留 SysMain、MemoryCompression、DoSvc、DefragSvc、pagefile.sys 與寫入快取；可搭配 ntfs 與 background 群組使用）。", uk: "Профіль: Безпечна оптимізація для HDD (SysMain, MemoryCompression, DoSvc, DefragSvc, pagefile.sys і кеш запису не змінюються; поєднуйте з групами ntfs і background).", pl: "Profil: Bezpieczna optymalizacja HDD (SysMain, MemoryCompression, DoSvc, DefragSvc, pagefile.sys i bufor zapisu pozostają nienaruszone; łącz z grupami ntfs i background)."));
+    for (key, value, data, why) in hdd_regs() {
         let state = match reg_val(key, value) {
-            Val::Dword(d) if reg_already_satisfied(key, value, data, d) => t!("уже установлено", "already set", ar: "مضبوطة بالفعل", ja: "設定済み", pt: "já definido", zh: "已设置", es: "ya establecido", de: "bereits gesetzt", fr: "déjà configuré", tr: "zaten ayarlı", tw: "已設定", uk: "уже встановлено", pl: "już ustawione").to_string(),
+            Val::Dword(d) if d == data => t!("уже установлено", "already set", ar: "مضبوطة بالفعل", ja: "設定済み", pt: "já definido", zh: "已设置", es: "ya establecido", de: "bereits gesetzt", fr: "déjà configuré", tr: "zaten ayarlı", tw: "已設定", uk: "уже встановлено", pl: "już ustawione").to_string(),
             Val::Dword(d) => format!("{d} -> {data}"),
             Val::Missing => tf!("(нет) -> {data}", "(none) -> {data}", ar: "(لا شيء) -> {data}", ja: "(なし) -> {data}", pt: "(nenhum) -> {data}", zh: "（无） -> {data}", es: "(nada) -> {data}", de: "(keine) -> {data}", fr: "(aucun) -> {data}", tr: "(yok) -> {data}", tw: "（無） -> {data}", uk: "(немає) -> {data}", pl: "(brak) -> {data}"),
             Val::Other => t!("не DWORD, не трогаем", "not a DWORD, left alone", ar: "ليست DWORD، تُركت كما هي", ja: "DWORD ではないため変更しません", pt: "não é DWORD, mantido", zh: "不是 DWORD，保持不变", es: "no es un DWORD, se deja como está", de: "kein DWORD, bleibt unverändert", fr: "n’est pas un DWORD, laissé inchangé", tr: "DWORD değil, dokunulmadı", tw: "非 DWORD 類型，保持不變", uk: "не DWORD, не чіпаємо", pl: "to nie DWORD, pozostawiono bez zmian").into(),
         };
         println!("{}", tf!("  политика  {0:<34} {1}   ({2})", "  policy  {0:<34} {1}   ({2})", ar: "  سياسة  {0:<34} {1}   ({2})", ja: "  ポリシー  {0:<34} {1}   ({2})", pt: "  política  {0:<34} {1}   ({2})", zh: "  策略    {0:<34} {1}   ({2})", es: "  directiva {0:<34} {1}   ({2})", de: "  Richtlinie {0:<34} {1}   ({2})", fr: "  stratégie  {0 :<34} {1}   ({2})", tr: "  ilke    {0:<34} {1}   ({2})", tw: "  原則    {0:<34} {1}   ({2})", uk: "  політика  {0:<34} {1}   ({2})", pl: "  zasada  {0:<34} {1}   ({2})", value, state, why));
     }
-    let mm_state = match parse_mmagent_bool(run_ps_const(MmAgentFeature::ApplicationPreLaunch.query_cmd())) {
+    let mm_state = match parse_mmagent_bool(ps(MmAgentFeature::ApplicationPreLaunch.query_cmd())) {
         Ok(true) => t!("включено -> выключено", "on -> off", ar: "تشغيل -> إيقاف", ja: "オン -> オフ", pt: "ligado -> desligado", zh: "开 -> 关", es: "activado -> desactivado", de: "an -> aus", fr: "activé -> désactivé", tr: "açık -> kapalı", tw: "開啟 -> 關閉", uk: "увімкнено -> вимкнено", pl: "włączone -> wyłączone"),
         Ok(false) => t!("уже выключено", "already off", ar: "متوقف بالفعل", ja: "すでにオフ", pt: "já desligado", zh: "已关闭", es: "ya desactivado", de: "bereits aus", fr: "déjà désactivé", tr: "zaten kapalı", tw: "已關閉", uk: "уже вимкнено", pl: "już wyłączone"),
         Err(_) => t!("недоступно (будет пропущено)", "unavailable (will be skipped)", ar: "غير متاح (سيتم التخطي)", ja: "利用不可 (スキップされます)", pt: "indisponível (será ignorado)", zh: "不可用（将跳过）", es: "no disponible (se omitirá)", de: "nicht verfügbar (wird übersprungen)", fr: "indisponible (sera ignoré)", tr: "kullanılamıyor (atlanacak)", tw: "無法使用（將略過）", uk: "недоступно (буде пропущено)", pl: "niedostępne (zostanie pominięte)"),
@@ -175,19 +95,17 @@ pub(crate) fn plan_hdd(include_8dot3: bool) {
     println!("{}", tf!("  MMAgent   {0:<34} {1}   ({2})", "  MMAgent {0:<34} {1}   ({2})", ar: "  MMAgent {0:<34} {1}   ({2})", ja: "  MMAgent {0:<34} {1}   ({2})", pt: "  MMAgent {0:<34} {1}   ({2})", zh: "  MMAgent {0:<34} {1}   ({2})", es: "  MMAgent   {0:<34} {1}   ({2})", de: "  MMAgent    {0:<34} {1}   ({2})", fr: "  MMAgent    {0 :<34} {1}   ({2})", tr: "  MMAgent {0:<34} {1}   ({2})", tw: "  MMAgent {0:<34} {1}   ({2})", uk: "  MMAgent   {0:<34} {1}   ({2})", pl: "  MMAgent {0:<34} {1}   ({2})", MmAgentFeature::ApplicationPreLaunch.as_str(), mm_state, mm_why));
 }
 
-pub(crate) fn apply_hdd(include_8dot3: bool, log: &mut Log) -> Result<u32, String> {
+pub(crate) fn apply_hdd(log: &mut Log) -> Result<u32, String> {
     apply_hdd_with(
-        include_8dot3,
         log,
         |k| reg::exists(&reg::user_path(k), None),
         reg_val,
         reg_set,
-        run_ps_const,
+        ps,
     )
 }
 
 pub(crate) fn apply_hdd_with(
-    include_8dot3: bool,
     log: &mut Log,
     mut key_exists: impl FnMut(&str) -> bool,
     mut query_reg: impl FnMut(&str, &str) -> Val,
@@ -197,12 +115,9 @@ pub(crate) fn apply_hdd_with(
     let mut failed = 0;
     let do_key_existed = key_exists(DO_POLICY_KEY);
     let mut do_key_logged = false;
-    for (key, value, data, _) in hdd_regs(include_8dot3) {
-        if is_vetoed_reg(key, value) {
-            continue;
-        }
+    for (key, value, data, _) in hdd_regs() {
         let old = match query_reg(key, value) {
-            Val::Dword(d) if reg_already_satisfied(key, value, data, d) => {
+            Val::Dword(d) if d == data => {
                 println!("{}", tf!("пропуск {value}: уже {d}", "skip   {value}: already {d}", ar: "تخطي   {value}: بالفعل {d}", ja: "スキップ {value}: すでに {d}", pt: "ignorar {value}: já é {d}", zh: "跳过   {value}：已经是 {d}", es: "omite  {value}: ya es {d}", de: "überspr. {value}: bereits {d}", fr: "ignoré   {value} : déjà {d}", tr: "atla   {value}: zaten {d}", tw: "略過   {value}：已經是 {d}", uk: "пропуск {value}: уже {d}", pl: "pominięto {value}: już ma wartość {d}"));
                 continue;
             }
@@ -223,7 +138,7 @@ pub(crate) fn apply_hdd_with(
             if ok { do_key_logged = true; } else { log.cut(before_key); }
         }
         failed += !ok as u32;
-        println!("{}", tf!("{0}  {value} = {data}", "{0}  {value} = {data}", ar: "{0}  {value} = {data}", ja: "{0}  {value} = {data}", pt: "{0}  {value} = {data}", zh: "{0}  {value} = {data}", es: "{0}  {value} = {data}", tw: "{0}  {value} = {data}", uk: "{0}  {value} = {data}", de: "{0}  {value} = {data}", pl: "{0}  {value} = {data}", done(ok)));
+        println!("{}", tf!("{0}  {value} = {data}", "{0}  {value} = {data}", ar: "{0}  {value} = {data}", ja: "{0}  {value} = {data}", pt: "{0}  {value} = {data}", zh: "{0}  {value} = {data}", es: "{0}  {value} = {data}", fr: "{0}  {value} = {data}", tr: "{0}  {value} = {data}", tw: "{0}  {value} = {data}", uk: "{0}  {value} = {data}", de: "{0}  {value} = {data}", pl: "{0}  {value} = {data}", done(ok)));
     }
     apply_mmagent_with(MmAgentFeature::ApplicationPreLaunch, log, &mut run_ps)?;
     Ok(failed)
@@ -255,7 +170,7 @@ fn apply_mmagent_with(
 }
 
 pub(crate) fn restore_mmagent(feature: MmAgentFeature, enabled: bool) -> bool {
-    restore_mmagent_with(feature, enabled, run_ps_const)
+    restore_mmagent_with(feature, enabled, ps)
 }
 
 pub(crate) fn restore_mmagent_with(
@@ -315,59 +230,23 @@ mod tests {
     }
 
     #[test]
-    fn veto_invariants_block_forbidden_services_regs_and_mmagent() {
+    fn undo_whitelists_reject_forbidden_services_regs_and_mmagent() {
         for svc in ["DoSvc", "dosvc", "DefragSvc", "SysMain", "sysmain"] {
-            assert!(is_vetoed_service(svc), "{svc} must be vetoed");
             let line = format!("svc|{svc}|auto");
             let entry = parse_undo_line(&line).unwrap();
-            assert!(!known(&entry), "undo::known must reject vetoed service {svc}");
+            assert!(!known(&entry), "undo::known must reject {svc}");
         }
         for (k, v) in [
             (r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management", "PagingFiles"),
-            (r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management", "ExistingPageFiles"),
             (r"HKLM\SYSTEM\CurrentControlSet\Enum\SCSI\Disk\Device Parameters\Disk", "CacheIsPowerProtected"),
-            (r"HKLM\SYSTEM\CurrentControlSet\Enum\SCSI\Disk\Device Parameters\Disk", "WriteCacheEnableOverride"),
         ] {
-            assert!(is_vetoed_reg(k, v), "{k}\\{v} must be vetoed");
             let line = format!("reg|{k}|{v}|0");
             let entry = parse_undo_line(&line).unwrap();
-            assert!(!known(&entry), "undo::known must reject vetoed reg {k}\\{v}");
+            assert!(!known(&entry), "undo::known must reject {k}\\{v}");
         }
-        assert!(is_vetoed_mmagent("MemoryCompression"));
         assert!(MmAgentFeature::parse("MemoryCompression").is_none());
         assert!(parse_undo_line("mmagent|MemoryCompression|true").is_none());
         assert!(parse_undo_line("mmagent|ApplicationPreLaunch; calc|true").is_none());
-        for (k, v, _, _) in all_hdd_regs() {
-            assert!(!is_vetoed_reg(k, v), "hdd profile must never include vetoed reg {k}\\{v}");
-        }
-    }
-
-    #[test]
-    fn last_access_bitmask_u32_high_bit_is_preserved_and_recognized() {
-        for disabled in [1u32, 0x8000_0000, 0x8000_0002] {
-            assert!(is_last_access_disabled(disabled), "{disabled:#x}");
-            assert!(reg_already_satisfied(NTFS_FS_KEY, "NtfsDisableLastAccessUpdate", 1, disabled));
-        }
-        for enabled in [0u32, 0x8000_0001, 0x8000_0003] {
-            assert!(!is_last_access_disabled(enabled), "{enabled:#x}");
-            assert!(!reg_already_satisfied(NTFS_FS_KEY, "NtfsDisableLastAccessUpdate", 1, enabled));
-        }
-        // 0x80000003 (2147483651) overflows i32 and must round-trip cleanly as u32 in undo-hdd.txt
-        let line = format!("reg|{NTFS_FS_KEY}|NtfsDisableLastAccessUpdate|{}", 0x8000_0003u32);
-        let parsed = parse_undo_line(&line).expect("u32 with high bit must parse");
-        assert!(known(&parsed));
-        let UndoEntry::Registry { previous, .. } = parsed else { panic!("expected Registry") };
-        assert_eq!(previous.parse::<u32>().unwrap(), 0x8000_0003u32);
-    }
-
-    #[test]
-    fn hdd_regs_8dot3_is_opt_in() {
-        let base = hdd_regs(false);
-        assert_eq!(base.len(), 3);
-        assert!(base.iter().all(|(_, v, _, _)| *v != "NtfsDisable8dot3NameCreation"));
-        let with = hdd_regs(true);
-        assert_eq!(with.len(), 4);
-        assert!(with.iter().any(|(_, v, d, _)| *v == "NtfsDisable8dot3NameCreation" && *d == 1));
     }
 
     #[test]
@@ -384,13 +263,9 @@ mod tests {
         let (mut log, path) = temp_log();
         let mut written = Vec::new();
         let failed = apply_hdd_with(
-            false,
             &mut log,
             |_| false,
-            |_, v| match v {
-                "NtfsDisableLastAccessUpdate" => Val::Dword(0x8000_0003),
-                _ => Val::Missing,
-            },
+            |_, _| Val::Missing,
             |k, v, d| {
                 written.push((k.to_string(), v.to_string(), d));
                 true
@@ -404,12 +279,11 @@ mod tests {
             },
         ).unwrap();
         assert_eq!(failed, 0, "MMAgent failure must warn without failing registry tweaks");
-        assert_eq!(written.len(), 3);
+        assert_eq!(written.len(), 1);
         drop(log);
         let text = fs::read_to_string(&path).unwrap();
         assert!(!text.contains("mmagent|"), "failed MMAgent entry must be truncated from undo log");
         assert!(text.contains(&format!("regkey|{DO_POLICY_KEY}\n")));
-        assert!(text.contains(&format!("reg|{NTFS_FS_KEY}|NtfsDisableLastAccessUpdate|2147483651\n")));
         let _ = fs::remove_file(path);
     }
 
@@ -417,12 +291,10 @@ mod tests {
     fn apply_and_undo_round_trip_lifo_and_delete_newly_created_policy_key() {
         let (mut log, path) = temp_log();
         let store: RefCell<HashMap<(String, String), u32>> = RefCell::new(HashMap::new());
-        store.borrow_mut().insert((NTFS_FS_KEY.into(), "NtfsDisableLastAccessUpdate".into()), 0x8000_0003);
         let do_key_exists = Cell::new(false);
         let mut prelaunch = true;
 
         let failed = apply_hdd_with(
-            true,
             &mut log,
             |k| if k.eq_ignore_ascii_case(DO_POLICY_KEY) { do_key_exists.get() } else { true },
             |k, v| store.borrow().get(&(k.into(), v.into())).copied().map_or(Val::Missing, Val::Dword),
@@ -448,17 +320,8 @@ mod tests {
         drop(log);
         assert!(do_key_exists.get());
         assert!(!prelaunch);
-        assert_eq!(store.borrow().get(&(DO_POLICY_KEY.into(), "DODownloadMode".into())), Some(&0));
         assert_eq!(store.borrow().get(&(DO_POLICY_KEY.into(), "DOAbsoluteMaxCacheSize".into())), Some(&2));
-        assert_eq!(store.borrow().get(&(NTFS_FS_KEY.into(), "NtfsDisableLastAccessUpdate".into())), Some(&1));
-        assert_eq!(store.borrow().get(&(NTFS_FS_KEY.into(), "NtfsDisable8dot3NameCreation".into())), Some(&1));
 
-        // Double-apply protection: while undo file exists, guard_hdd_reapply refuses to overwrite backup
-        let backup_snapshot = fs::read_to_string(&path).unwrap();
-        assert!(!guard_hdd_reapply(&path));
-        assert_eq!(fs::read_to_string(&path).unwrap(), backup_snapshot);
-
-        // Now replay undo LIFO
         let mut steps = Vec::new();
         undo_journal(&path, fs::read_to_string(&path), |entry| {
             assert!(known(&entry));
@@ -466,7 +329,7 @@ mod tests {
                 UndoEntry::MmAgent { feature, enabled } => {
                     steps.push(format!("mmagent:{}:{enabled}", feature.as_str()));
                     restore_mmagent_with(feature, enabled, |cmd| {
-                        assert_eq!(cmd, "$ErrorActionPreference='Stop'; Enable-MMAgent -ApplicationPreLaunch");
+                        assert_eq!(cmd, "Enable-MMAgent -ApplicationPreLaunch");
                         prelaunch = true;
                         (true, String::new())
                     })
@@ -498,16 +361,10 @@ mod tests {
             }
         }).unwrap();
 
-        assert!(!backup_snapshot.is_empty());
         assert!(!path.exists(), "undo file removed after full restore");
-        assert!(guard_hdd_reapply(&path));
         assert!(!do_key_exists.get(), "newly created DeliveryOptimization key deleted once empty");
         assert!(prelaunch, "ApplicationPreLaunch re-enabled");
-        assert_eq!(store.borrow().get(&(NTFS_FS_KEY.into(), "NtfsDisableLastAccessUpdate".into())), Some(&0x8000_0003));
-        assert!(!store.borrow().contains_key(&(NTFS_FS_KEY.into(), "NtfsDisable8dot3NameCreation".into())));
-        assert!(!store.borrow().contains_key(&(DO_POLICY_KEY.into(), "DODownloadMode".into())));
         assert!(!store.borrow().contains_key(&(DO_POLICY_KEY.into(), "DOAbsoluteMaxCacheSize".into())));
-        // Verify LIFO order: values deleted before the newly created key is removed
         assert_eq!(steps.last().unwrap(), &format!("delkey:{DO_POLICY_KEY}"));
     }
 

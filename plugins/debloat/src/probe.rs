@@ -30,7 +30,7 @@ pub(crate) fn ps(script: &str) -> (bool, String) {
 pub(crate) fn ps_with(script: &str, run: impl FnOnce(&str, &[&str]) -> (bool, String)) -> (bool, String) {
     // -ErrorAction does not cover a missing cmdlet: without this the script goes on and exits 0
     let script = format!("$ErrorActionPreference='Stop'; {script}");
-    run("powershell.exe", &["-NoProfile", "-NonInteractive", "-Command", &script])
+    run("powershell.exe", &["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &script])
 }
 
 /// A PowerShell single-quoted string.

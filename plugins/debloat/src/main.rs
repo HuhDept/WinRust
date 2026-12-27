@@ -9,8 +9,9 @@
 //   background Store apps kept out of the background, no peer-to-peer update sharing, startup apps without Explorer's delay,
 //              Defender's scheduled scans at low CPU priority
 //   vbs        virtualization-based security and memory integrity off (opt-in: faster games, weaker protection; after a reboot)
-//   hdd        safe HDD optimization (opt-in: DoSvc HTTP-only + 2 GB cache cap, NTFS last-access off, optional --with-8dot3,
-//              MMAgent ApplicationPreLaunch off; preserves SysMain, MemoryCompression, DoSvc, DefragSvc, pagefile.sys, write-cache)
+//   hdd        safe HDD optimization (CLI-only, opt-in: Delivery Optimization 2 GB cache cap and MMAgent ApplicationPreLaunch
+//              off; combine with `ntfs` and `background` for last-access/8.3 and P2P policies without journal overlap;
+//              preserves SysMain, MemoryCompression, DoSvc, DefragSvc, pagefile.sys, write-cache)
 // debloat --status <group>...  prints on/off; exit code 0 = all applied (their undo files exist)
 //
 // Only reversible things. Not touched on purpose: Windows Update, Print Spooler, Xbox/Game services, SysMain, installed apps,
@@ -45,7 +46,6 @@ fn main() {
         groups.push(Group::Base);
     }
     let has = |f: &str| args.iter().any(|a| a == f);
-    let with_8dot3 = has("--with-8dot3");
     let mut failed = false;
     for (i, &group) in groups.iter().enumerate() {
         let r = if has("--status") {
@@ -55,11 +55,11 @@ fn main() {
             failed |= !on;
             Ok(())
         } else if has("--apply") {
-            apply(group, with_8dot3)
+            apply(group)
         } else if has("--undo") {
             undo(group)
         } else {
-            plan(group, with_8dot3);
+            plan(group);
             Ok(())
         };
         if let Err(e) = r {
@@ -202,7 +202,7 @@ mod tests {
     #[test]
     fn every_registry_item_is_hkcu_or_hklm_and_unique() {
         let mut seen = std::collections::HashSet::new();
-        for (k, v, _, _) in regs().into_iter().chain(ntfs_regs()).chain(bg_regs()).chain(vbs_regs()) {
+        for (k, v, _, _) in regs().into_iter().chain(ntfs_regs()).chain(bg_regs()).chain(vbs_regs()).chain(crate::hdd::hdd_regs()) {
             assert!(k.starts_with("HKLM\\") || k.starts_with("HKCU\\"), "{k}");
             assert!(seen.insert((k, v)), "duplicate {k} {v}");
         }
