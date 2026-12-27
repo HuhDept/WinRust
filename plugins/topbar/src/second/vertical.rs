@@ -211,7 +211,7 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
         search::paint(dc, RECT { left: lft, top, right: rgt, bottom: top + len }, hot == SEARCH, f_glyph);
     }
 
-    if side.width() > 0 {
+    if side.width() > 0 && crate::opt(crate::Opt::NoSeparator) == 0 {
         let sep_y = cr.bottom - side.width() - sc(3);
         fill(dc, RECT { left: cx - sc(9), top: sep_y, right: cx + sc(9), bottom: sep_y + 1 }, pal().line, 0);
     }
