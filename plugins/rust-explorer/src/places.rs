@@ -112,13 +112,6 @@ pub(super) fn parse_sort(s: &str) -> Option<(usize, bool)> {
     (c <= 3).then_some((c, a == "1"))
 }
 
-/// The saved place, if it is still on a monitor (one may have been unplugged since).
-pub(super) fn saved_place() -> Option<(bool, RECT)> {
-    use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromRect};
-    let (max, r) = parse_place(&fs::read_to_string(place_file()).ok()?)?;
-    (!unsafe { MonitorFromRect(&r, MONITOR_DEFAULTTONULL) }.is_null()).then_some((max, r))
-}
-
 /// Converts a `WINDOWPLACEMENT::rcNormalPosition` (workspace coordinates) into screen coordinates
 /// for `CreateWindowExW` using the monitor's `(rcMonitor, rcWork)` pair.
 pub(super) fn workspace_to_screen(r: RECT, monitor: RECT, work: RECT) -> winrust_common::place::Place {
@@ -132,27 +125,20 @@ pub(super) fn workspace_to_screen(r: RECT, monitor: RECT, work: RECT) -> winrust
     }
 }
 
-/// Initial `CreateWindowExW` rectangle: the saved monitor's screen rect when available so startup
-/// does not cross a DPI boundary during `SetWindowPlacement`, else centered under the pointer.
-pub(super) fn initial_place(saved: Option<(bool, RECT)>) -> winrust_common::place::Place {
-    if let Some((_, r)) = saved {
-        use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITORINFO, MONITOR_DEFAULTTONULL, MonitorFromRect};
-        let mon = unsafe { MonitorFromRect(&r, MONITOR_DEFAULTTONULL) };
-        if !mon.is_null() {
-            let mut mi: MONITORINFO = unsafe { std::mem::zeroed() };
-            mi.cbSize = size_of::<MONITORINFO>() as u32;
-            if unsafe { GetMonitorInfoW(mon, &mut mi) } != 0 {
-                return workspace_to_screen(r, mi.rcMonitor, mi.rcWork);
-            }
-        }
-        return winrust_common::place::Place {
-            x: r.left,
-            y: r.top,
-            w: r.right.saturating_sub(r.left),
-            h: r.bottom.saturating_sub(r.top),
-        };
-    }
-    winrust_common::place::centered(ui::sc(1000), ui::sc(660))
+/// The saved place and its initial screen-coordinate rect for `CreateWindowExW`, if still on a monitor.
+pub(super) fn saved_place() -> Option<(bool, RECT, winrust_common::place::Place)> {
+    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITORINFO, MONITOR_DEFAULTTONULL, MonitorFromRect};
+    let (max, r) = parse_place(&fs::read_to_string(place_file()).ok()?)?;
+    let mon = unsafe { MonitorFromRect(&r, MONITOR_DEFAULTTONULL) };
+    if mon.is_null() { return None; }
+    let mut mi: MONITORINFO = unsafe { std::mem::zeroed() };
+    mi.cbSize = size_of::<MONITORINFO>() as u32;
+    let screen = if unsafe { GetMonitorInfoW(mon, &mut mi) } != 0 {
+        workspace_to_screen(r, mi.rcMonitor, mi.rcWork)
+    } else {
+        workspace_to_screen(r, r, r)
+    };
+    Some((max, r, screen))
 }
 
 pub(super) fn restoring_place() -> bool { RESTORING_PLACE.get() }

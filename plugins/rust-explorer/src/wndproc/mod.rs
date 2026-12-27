@@ -70,9 +70,9 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 } else {
                     rescale_thumbs();
                     ui::restyle(h); // re-measures the columns at the new DPI
-                    if !restoring_place() {
+                    if !restoring_place() && lp != 0 {
                         let r = &*(lp as *const RECT);
-                        SetWindowPos(h, ptr::null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+                        SetWindowPos(h, ptr::null_mut(), r.left, r.top, r.right.saturating_sub(r.left), r.bottom.saturating_sub(r.top), SWP_NOZORDER | SWP_NOACTIVATE);
                     }
                     let mut client = RECT::default();
                     GetClientRect(h, &mut client);

@@ -178,12 +178,12 @@ fn main() {
         } else {
             // where it was last closed, maximized again if it was (#71); a first start gets the default size
             let saved = saved_place();
-            let p = initial_place(saved);
+            let p = saved.map_or_else(|| winrust_common::place::centered(ui::sc(1000), ui::sc(660)), |(_, _, p)| p);
             let win = CreateWindowExW(0, cls.as_ptr(), ptr::null(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, p.x, p.y, p.w, p.h, 0 as _, 0 as _, inst, ptr::null());
             winrust_common::icons::apply_explorer(win);
             ui::show_painted(win, || match saved {
                 // the same API that saved it: rcNormalPosition is in work-area coordinates, which CreateWindow does not use
-                Some((max, r)) => {
+                Some((max, r, _)) => {
                     let mut wp: WINDOWPLACEMENT = std::mem::zeroed();
                     wp.length = size_of::<WINDOWPLACEMENT>() as u32;
                     wp.showCmd = if max { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL } as u32;

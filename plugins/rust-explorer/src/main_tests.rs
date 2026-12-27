@@ -189,7 +189,7 @@ mod tests {
     }
 
     #[test]
-    fn saved_place_maps_workspace_coords_to_screen_and_guards_restore() {
+    fn workspace_to_screen_applies_work_area_offset() {
         let rc = |l, t, r, b| RECT { left: l, top: t, right: r, bottom: b };
         // Primary with bottom taskbar: workspace origin matches monitor origin
         let p = super::workspace_to_screen(rc(100, 100, 1100, 800), rc(0, 0, 1920, 1080), rc(0, 0, 1920, 1040));
@@ -203,11 +203,24 @@ mod tests {
         // Secondary monitor to the left (negative coordinates)
         let p = super::workspace_to_screen(rc(-1800, 50, -1000, 650), rc(-1920, 0, 0, 1080), rc(-1920, 0, 0, 1040));
         assert_eq!(p.rect(), (-1800, 50, 800, 600));
+    }
 
+    #[test]
+    fn with_restoring_place_restores_flag_across_nesting_and_panic() {
         assert!(!super::restoring_place());
         super::with_restoring_place(|| {
             assert!(super::restoring_place());
+            super::with_restoring_place(|| assert!(super::restoring_place()));
+            assert!(super::restoring_place());
         });
+        assert!(!super::restoring_place());
+        let panicked = std::panic::catch_unwind(|| {
+            super::with_restoring_place(|| {
+                assert!(super::restoring_place());
+                panic!("unwind check");
+            });
+        });
+        assert!(panicked.is_err());
         assert!(!super::restoring_place());
     }
 
