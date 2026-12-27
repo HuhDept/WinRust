@@ -126,7 +126,8 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                 if MBACK.with_borrow(Option::is_some) { v.push((menu_back_rect(w), Act::MenuBack)); }
             }
             // a section caption has no rect: it cannot be clicked or lit
-            MITEMS.with_borrow(|m| v.extend(rows.iter().enumerate().filter(|(i, _)| !m.get(*i).is_some_and(|it| it.head)).map(|(i, &(t, b))| (r(6, t, w - 6, b), Act::Menu(i as u8)))));
+            let m = winrust_common::style::MENU_OUTER_MARGIN;
+            MITEMS.with_borrow(|m_items| v.extend(rows.iter().enumerate().filter(|(i, _)| !m_items.get(*i).is_some_and(|it| it.head)).map(|(i, &(t, b))| (r(m, t, w - m, b), Act::Menu(i as u8)))));
             // after the rows: the × wins over the row it sits on
             MITEMS.with_borrow(|m| {
                 let closable = rows.iter().enumerate().filter(|(i, _)| m.get(*i).is_some_and(|it| it.close));
@@ -270,7 +271,6 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
         }
     }
 }
-
 /// Slider row hit-test rect in `Kind::Quick` (`glass` = Oxid style) for `a` at logical row top `y`.
 pub(super) fn quick_slider_rect(w: i32, y: i32, glass: bool, a: Act) -> RECT {
     if glass { r(QM + 38, y, if a == Act::BrightSlide { w - QM } else { w - QM - 38 }, y + 40) }
