@@ -6,6 +6,9 @@ use super::nav_pins::NAV;
 use std::cell::Cell;
 use std::path::PathBuf;
 
+mod save;
+pub(crate) use save::*;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Section { Quick, Drives, Network }
 
@@ -91,6 +94,7 @@ pub fn nav_init(h: HWND) {
         }
         v.push(NavItem { title: t!("Подключить сетевой диск…", "Map network drive…", ar: "تعيين محرك أقراص الشبكة…", ja: "ネットワーク ドライブの割り当て…", pt: "Mapear unidade de rede…", zh: "映射网络驱动器…", es: "Conectar a unidad de red…", fr: "Connecter un lecteur réseau…", ko: "네트워크 드라이브 연결…", tw: "連線網路磁碟機…", uk: "Підключити мережевий диск…", de: "Netzlaufwerk verbinden…", pl: "Mapuj dysk sieciowy…").into(), path: PathBuf::from(MAPDRIVE), glyph: "\u{E710}", cap: None, sec: None });
     }
+    set_save_row(&mut v, place_to_save().is_some());
     DRIVES.set(drives);
     nav_icons::ask_again();
     PIN_COUNT.set(pin_count);
