@@ -214,7 +214,9 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
                 if let Some((i, path)) = nav_at(y).filter(|(_, p)| !command_row(p)) {
                     let mut at = POINT { x, y };
                     ClientToScreen(h, &mut at);
-                    crate::nav_menu(GetParent(h), path, (FIRST_PIN..FIRST_PIN + PIN_COUNT.get()).contains(&i), i, at);
+                    crate::nav_menu(GetParent(h), path, is_pin(i), i, at);
+                } else if nav_row_at(y).is_some_and(|i| NAV.with_borrow(|n| n.get(i).is_some_and(|it| it.sec.is_some()))) {
+                    parts::choose(GetParent(h), true);
                 }
             }
         }

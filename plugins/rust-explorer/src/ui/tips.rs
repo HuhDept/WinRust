@@ -51,7 +51,7 @@ pub(crate) fn key_rect(l: &Layout, k: i32) -> Option<RECT> {
         TABS_NEXT => (l.tabs_next.right > l.tabs_next.left).then_some(l.tabs_next),
         PLUS => (l.plus.right > l.plus.left).then_some(l.plus),
         SCOPE => { let r = SCOPE_RECT.get(); (r.right > r.left).then_some(r) }
-        k if (CMD..CMD_END).contains(&k) => l.cmds.get((k - CMD) as usize).copied(),
+        k if (CMD..CMD_END).contains(&k) => l.cmds.get((k - CMD) as usize).copied().filter(|r| r.right > r.left),
         k if (TAB..CLOSE).contains(&k) => l.tabs.get((k - TAB) as usize).copied().filter(|r| r.right > r.left),
         _ => None,
     }

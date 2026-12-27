@@ -14,14 +14,14 @@ unsafe fn overflow(h: HWND, l: &Layout) -> i32 {
         (VIEW, l.view, "\u{E8FD}", true), (SIDE, l.side, "\u{E946}", true),
     ];
     let mut hidden = items.into_iter().filter(|(_, r, _, enabled)| *enabled && r.right <= r.left).peekable();
-    let commands = !ST.with_borrow(|s| this_pc(&s.dir)) && l.cmds.len() < CMD_GLYPHS.len();
+    let commands = !ST.with_borrow(|s| this_pc(&s.dir)) && (l.cmds.len()..CMD_GLYPHS.len()).any(parts::shown);
     if !commands && hidden.peek().is_none() { return MORE; }
     let m = CreatePopupMenu();
     for (key, _, glyph, _) in hidden {
         menu::item(m, key as usize, glyph, tip_text(key), key == SIDE && crate::details::enabled());
     }
     if commands {
-        for (i, glyph) in CMD_GLYPHS.iter().enumerate().skip(l.cmds.len()) {
+        for (i, glyph) in CMD_GLYPHS.iter().enumerate().skip(l.cmds.len()).filter(|&(i, _)| parts::shown(i)) {
             let key = CMD + i as i32;
             menu::item(m, key as usize, glyph, tip_text(key), false);
         }
@@ -220,6 +220,8 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             let l = layout_now();
             if y >= sc(40) && hit(&l, x, y) == NONE && !inside(&l.pill, x, y) {
                 PostMessageW(GetParent(h), WM_UI, 23, 0);
+            } else if matches!(hit(&l, x, y), BACK | FWD | UP | RELOAD | NEW | SEARCH | VIEW | SIDE | MORE | CMD..CMD_END) {
+                parts::choose(GetParent(h), false);
             }
         }
         WM_COMMAND if (wp >> 16) == 0x0100 || (wp >> 16) == 0x0200 => {

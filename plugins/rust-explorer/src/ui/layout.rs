@@ -87,8 +87,10 @@ pub(crate) fn layout(cw: i32, n: usize) -> Layout {
     let reserve = if separate_address(cw) { 0 } else { sc(120) + sc(8) };
     let limit = search.left - sc(8) - reserve;
     let cmds: Vec<RECT> = if drives || slots < 8 { vec![] } else {
-        (0..CMD_GLYPHS.len() as i32).map(|i| {
-            let x = start + i * step;
+        let mut x = start - step;
+        (0..CMD_GLYPHS.len()).map(|i| {
+            if !parts::shown(i) { return hidden; } // keeps its place in the list, takes none in the bar
+            x += step;
             rc(x, by0, x + bs, by1)
         }).take_while(|r| r.right <= limit).collect()
     };
@@ -96,7 +98,7 @@ pub(crate) fn layout(cw: i32, n: usize) -> Layout {
         let left = sc(12).min(cw / 2);
         rc(left, sc(CHROME_H), cw - left, chrome_height(cw) - sc(8))
     } else {
-        rc(cmds.last().map_or(start, |r| r.right + sc(8)), by0, search.left - sc(8), by1)
+        rc(cmds.iter().map(|r| r.right).max().filter(|&r| r > 0).map_or(start, |r| r + sc(8)), by0, search.left - sc(8), by1)
     };
     Layout { tabs, close, tabs_prev, tabs_next, tab_first, tab_visible, plus, back, fwd, up, reload, new, pill, search, view, side, more, cmds }
 }

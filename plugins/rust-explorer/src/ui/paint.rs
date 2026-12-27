@@ -202,7 +202,7 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
         }
     }
 
-    for (i, r) in l.cmds.iter().enumerate() {
+    for (i, r) in l.cmds.iter().enumerate().filter(|(_, r)| r.right > r.left) {
         glow(dc, CMD + i as i32, *r, pal().bg, pal().hover, sc(8), hot == CMD + i as i32);
         text(dc, CMD_GLYPHS[i], *r, pal().text, DT_CENTER);
     }

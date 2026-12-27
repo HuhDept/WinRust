@@ -82,12 +82,13 @@ pub(crate) unsafe fn nav_on_grip(h: HWND, x: i32) -> bool {
 
 /// The Home row: its menu offers "Show OneDrive in Quick access" while that row is hidden.
 pub const HOME_ROW: usize = 1;
-pub(crate) const FIRST_PIN: usize = HOME_ROW + 1; // after the Quick access heading and Home
+/// After the Quick access heading and Home.
+pub(crate) fn first_pin() -> usize { HOME_ROW + usize::from(parts::shown(parts::HOME)) }
 /// The fixed OneDrive row's glyph; pinned rows never use it, so it tells that row apart from a pin of the same folder.
 pub(crate) const ONEDRIVE_GLYPH: &str = "\u{E753}";
 
 pub(crate) fn is_pin(i: usize) -> bool {
-    (FIRST_PIN..FIRST_PIN + PIN_COUNT.get()).contains(&i)
+    (first_pin()..first_pin() + PIN_COUNT.get()).contains(&i)
 }
 
 /// The contiguous range of visible "Favorites" rows in `NAV`, if any.
@@ -101,7 +102,7 @@ pub(crate) fn fav_range() -> Option<std::ops::Range<usize>> {
 
 /// The reorderable section (Quick access pins or Favorites) that row `i` belongs to when it has at least two items.
 pub(crate) fn drag_range(i: usize) -> Option<std::ops::Range<usize>> {
-    if is_pin(i) && PIN_COUNT.get() > 1 { return Some(FIRST_PIN..FIRST_PIN + PIN_COUNT.get()); }
+    if is_pin(i) && PIN_COUNT.get() > 1 { return Some(first_pin()..first_pin() + PIN_COUNT.get()); }
     fav_range().filter(|r| r.len() > 1 && r.contains(&i))
 }
 
@@ -207,6 +208,7 @@ pub fn set_onedrive_hidden(hide: bool) -> std::io::Result<()> {
 /// Update pins without rescanning the drives and portable devices.
 pub fn nav_refresh_pins() {
     if NAVWND.get() == 0 { return; }
+    if parts::reload() { parts::refresh(); return; }
     if labels::reload() {
         nav_refresh();
         let tabs = ST.with_borrow(|st| st.tab);
@@ -217,10 +219,10 @@ pub fn nav_refresh_pins() {
     // another window hid or showed the OneDrive row: rebuild the pane (only the fixed row counts, not a pin of that folder);
     // so does Windows' switch for recent items
     let (shown, files) = NAV.with_borrow(|nav| (nav.iter().any(|x| x.glyph == ONEDRIVE_GLYPH), nav.iter().any(|x| x.path.as_os_str() == RECENT)));
-    if shown != (onedrive().is_some() && !onedrive_hidden()) || files != recent_allowed() { nav_refresh(); return; }
+    if shown != (onedrive().is_some() && !onedrive_hidden()) || files != (recent_allowed() && parts::shown(parts::RECENT_FILES)) { nav_refresh(); return; }
     let rows = pin_rows();
     let changed = NAV.with_borrow_mut(|nav| {
-        let range = FIRST_PIN..FIRST_PIN + PIN_COUNT.get();
+        let range = first_pin()..first_pin() + PIN_COUNT.get();
         let Some(old) = nav.get(range.clone()) else { return false; };
         if old == rows { return false; }
         PIN_COUNT.set(rows.len());
