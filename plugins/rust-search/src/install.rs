@@ -115,6 +115,24 @@ pub(crate) fn uninstall_script() -> String {
     format!("Get-ScheduledTask -TaskName '{TASK}*' -ErrorAction SilentlyContinue | ForEach-Object {{ Stop-ScheduledTask -InputObject $_; Unregister-ScheduledTask -InputObject $_ -Confirm:$false }}; Start-Sleep 1")
 }
 
+/// rs --pinyin on|off: write the setting file and restart the drive tasks, so the change takes
+/// effect at once (a running service only reads the setting when it starts). Needs an admin
+/// shell: the file lives in ProgramData and the tasks run as SYSTEM.
+pub(crate) fn pinyin_cmd(arg: Option<&str>) -> Result<(), String> {
+    let on = match arg.map(|s| s.to_ascii_lowercase()).as_deref() {
+        Some("on" | "1" | "true") => true,
+        Some("off" | "0" | "false") => false,
+        _ => return Err("usage: rs --pinyin on|off   (writes %ProgramData%\\WinRust\\search-pinyin.txt and restarts the search tasks)".into()),
+    };
+    winrust_common::search::pinyin::set(on)?;
+    println!("pinyin {} ({})", if on { "on" } else { "off" }, winrust_common::search::pinyin::file().unwrap_or_default().display());
+    // restarting brings every name's tail in line at once (a running service applies the setting
+    // only to names that change after it)
+    ps(&format!("Get-ScheduledTask -TaskName '{TASK}-*' -ErrorAction SilentlyContinue | ForEach-Object {{ Stop-ScheduledTask -InputObject $_; Start-Sleep 1; Start-ScheduledTask -InputObject $_ }}"))?;
+    println!("search tasks restarted; the index is rebuilt with {}pinyin", if on { "" } else { "out " });
+    Ok(())
+}
+
 pub(crate) fn uninstall() -> Result<(), String> {
     ps(&uninstall_script())?;
     let _ = std::fs::remove_dir_all(install_dir());

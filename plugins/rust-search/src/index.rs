@@ -1,16 +1,23 @@
 use crate::*;
+use crate::pinyin; // the module, imported over the glob so `pinyin::` never means the extern crate
 
 mod snapshot;
+pub(crate) use snapshot::{index_path, index_path_for, rebuild, start_index};
 
 /// Compact file index. A file's slot is its MFT record number (the low 48 bits of the FRN; the sequence
 /// number is dropped), so lookup is a plain Vec index. Names live in one byte arena instead of one
 /// String each. ~12 bytes per slot + the name bytes, about a third of a HashMap<u64, (u64, String)>.
+///
+/// A name with a Han character also has its pinyin (when the pinyin option is on). It sits in the same
+/// arena right after the name: `[name][u16 tail len][tail]`, and the top bit of `len` marks it (see the
+/// `pinyin` module). That keeps `Ent` at 10 bytes: an index built without the option is byte-for-byte
+/// what it was before.
 #[derive(Clone, Copy, Default)]
 #[repr(C, packed(2))] // 10 bytes, not 12: ~3 MB less per 1.6 M slots (the snapshot file keeps its 12-byte slots)
 pub(crate) struct Ent {
     pub(crate) parent: u32, // parent's record number
     pub(crate) off: u32,    // name offset in the arena
-    pub(crate) len: u16,    // name length in bytes; 0 = slot unused
+    pub(crate) len: u16,    // name length in bytes (top bit: a pinyin tail follows); 0 = slot unused
 }
 
 const _: () = assert!(size_of::<Ent>() == 10);
@@ -101,7 +108,7 @@ impl Index {
         if self.links.len() == self.links.capacity() {
             self.links.reserve_exact(self.slack(1 << 12, self.links.len()));
         }
-        let name = Ent { parent, off: self.push_name(name), len: name.len() as u16 };
+        let name = Ent { parent, off: self.push_name(name, None), len: name.len() as u16 };
         self.links.push(Link { rec, name });
     }
 
@@ -130,28 +137,43 @@ impl Index {
         self.sort_links();
     }
 
-    fn push_name(&mut self, name: &str) -> u32 {
-        if self.arena.capacity() - self.arena.len() < name.len() {
+    /// The name, then its pinyin tail when it has one, in the arena: `[name][u16 tail len][tail]`.
+    fn push_name(&mut self, name: &str, tail: Option<&[u8]>) -> u32 {
+        let need = name.len() + tail.map_or(0, |t| 2 + t.len());
+        if self.arena.capacity() - self.arena.len() < need {
             self.arena.reserve_exact(self.slack(1 << 20, self.arena.len()));
         }
         let off = self.arena.len() as u32; // the callers checked MAX_ARENA
         self.arena.extend_from_slice(name.as_bytes());
+        if let Some(t) = tail {
+            self.arena.extend_from_slice(&(t.len() as u16).to_le_bytes());
+            self.arena.extend_from_slice(t);
+        }
         off
     }
 
     fn insert_with_limit(&mut self, frn: u64, parent: u64, name: &str, arena_limit: usize) {
         let rec = (frn & REC_MASK) as usize;
-        if rec >= MAX_REC || name.len() > u16::MAX as usize {
+        if rec >= MAX_REC || name.len() > pinyin::NAME_MAX {
             return;
         }
+        // The pinyin tail, only when the option is on and the name has a Han character. It sits
+        // right after the name and its bytes count as garbage when the entry dies.
+        let tail = if pinyin::on() && pinyin::wants_pinyin(name) {
+            let t = pinyin::tail_bytes(name);
+            (t.len() <= u16::MAX as usize).then_some(t)
+        } else {
+            None
+        };
+        let need = name.len() + tail.as_ref().map_or(0, |t| 2 + t.len());
         let limit = arena_limit.min(MAX_ARENA);
-        let old = self.ents.get(rec).map_or(0, |e| e.len as usize);
-        if !arena_fits(self.arena.len(), name.len(), limit) {
+        let old = self.ents.get(rec).map_or(0, |e| pinyin::entry_bytes(&self.arena, e));
+        if !arena_fits(self.arena.len(), need, limit) {
             if self.garbage == 0 && old == 0 {
                 return;
             }
             let live_after = self.arena.len().saturating_sub(self.garbage).saturating_sub(old);
-            if !arena_fits(live_after, name.len(), limit) {
+            if !arena_fits(live_after, need, limit) {
                 return;
             }
             if old > 0 {
@@ -160,7 +182,7 @@ impl Index {
                 self.live -= 1;
             }
             self.compact();
-            if !arena_fits(self.arena.len(), name.len(), limit) {
+            if !arena_fits(self.arena.len(), need, limit) {
                 return;
             }
         }
@@ -170,14 +192,15 @@ impl Index {
             }
             self.ents.resize(rec + 1, Ent::default());
         }
-        let cur = self.ents[rec].len as usize;
+        let cur = pinyin::entry_bytes(&self.arena, &self.ents[rec]);
         if cur > 0 {
             self.garbage += cur;
         } else {
             self.live += 1;
         }
-        let off = self.push_name(name);
-        self.ents[rec] = Ent { parent: (parent & REC_MASK) as u32, off, len: name.len() as u16 };
+        let off = self.push_name(name, tail.as_deref());
+        let len = name.len() as u16 | if tail.is_some() { pinyin::PY_BIT } else { 0 };
+        self.ents[rec] = Ent { parent: (parent & REC_MASK) as u32, off, len };
         // a dead name is kept until it is an eighth of the arena (was a third: ~4 MB held for nothing on a busy disk)
         if self.garbage > (2 << 20) && self.garbage * 8 > self.arena.len() {
             self.compact();
@@ -192,18 +215,20 @@ impl Index {
 
     pub(crate) fn remove(&mut self, frn: u64) {
         self.drop_links((frn & REC_MASK) as u32);
-        if let Some(e) = self.ents.get_mut((frn & REC_MASK) as usize) {
+        let rec = (frn & REC_MASK) as usize;
+        if let Some(e) = self.ents.get(rec).copied() {
             if e.len > 0 {
-                self.garbage += e.len as usize;
-                e.len = 0;
+                self.garbage += pinyin::entry_bytes(&self.arena, &e);
+                self.ents[rec].len = 0;
                 self.live -= 1;
             }
         }
     }
 
     pub(crate) fn name(&self, e: &Ent) -> &str {
+        let n = (e.len & !pinyin::PY_BIT) as usize;
         // SAFETY: the arena only ever receives bytes of a &str, and (off, len) always span one whole name.
-        unsafe { std::str::from_utf8_unchecked(&self.arena[e.off as usize..e.off as usize + e.len as usize]) }
+        unsafe { std::str::from_utf8_unchecked(&self.arena[e.off as usize..e.off as usize + n]) }
     }
 
     /// (parent record, name) of a live slot: a record number, or a further name of a file as `par_filter_map` gives it.
@@ -215,8 +240,9 @@ impl Index {
         e.filter(|e| e.len > 0).map(|e| (e.parent, self.name(&e)))
     }
 
-    /// `f(slot, name)` over every live name, split across all cores; results keep the order of the slots.
-    pub(crate) fn par_filter_map<T: Send>(&self, f: impl Fn(u32, &str) -> Option<T> + Sync) -> Vec<T> {
+    /// `f(slot, name, pinyin)` over every live name, split across all cores; results keep the order of the slots.
+    /// The pinyin is None for an ASCII name and for an index built without the pinyin option.
+    pub(crate) fn par_filter_map<T: Send>(&self, f: impl Fn(u32, &str, Option<&str>) -> Option<T> + Sync) -> Vec<T> {
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8);
         let chunk = self.ents.len().div_ceil(threads).max(1);
         std::thread::scope(|s| {
@@ -228,12 +254,12 @@ impl Index {
                 .map(|(ci, c)| {
                     s.spawn(move || {
                         let live = c.iter().enumerate().filter(|(_, e)| e.len > 0);
-                        live.filter_map(|(i, e)| f((ci * chunk + i) as u32, self.name(e))).collect::<Vec<T>>()
+                        live.filter_map(|(i, e)| f((ci * chunk + i) as u32, self.name(e), pinyin::py_name(&self.arena, e))).collect::<Vec<T>>()
                     })
                 })
                 .collect();
             jobs.extend(self.links.chunks(chunk).enumerate().map(|(ci, c)| {
-                s.spawn(move || c.iter().enumerate().filter_map(|(i, l)| f(LINKS + (ci * chunk + i) as u32, self.name(&{ l.name }))).collect())
+                s.spawn(move || c.iter().enumerate().filter_map(|(i, l)| f(LINKS + (ci * chunk + i) as u32, self.name(&{ l.name }), pinyin::py_name(&self.arena, &{ l.name }))).collect())
             }));
             jobs.into_iter().flat_map(|j| j.join().unwrap()).collect()
         })
@@ -245,11 +271,16 @@ impl Index {
         for e in self.ents.iter_mut().filter(|e| e.len > 0).chain(self.links.iter_mut().map(|l| &mut l.name)) {
             let s = e.off as usize;
             let off = u32::try_from(arena.len()).expect("live arena fits in u32");
-            arena.extend_from_slice(&self.arena[s..s + e.len as usize]);
+            arena.extend_from_slice(&self.arena[s..s + pinyin::entry_bytes(&self.arena, e)]);
             e.off = off;
         }
         self.arena = arena;
         self.garbage = 0;
+    }
+
+    /// Does the index hold pinyin tails? (The option was on when it was built.)
+    pub(crate) fn has_pinyin(&self) -> bool {
+        self.ents.iter().any(|e| e.len & pinyin::PY_BIT != 0)
     }
 
     /// Drop the slack left by growth; call once after the initial scan.

@@ -330,7 +330,7 @@ mod tests {
             }
             thread::sleep(Duration::from_secs(1)); // what was made during the walk arrives
             let g = lock(&sh);
-            let known: std::collections::HashSet<String> = g.idx.par_filter_map(|slot, _| Some(full_path(&g.idx, drive, slot).to_lowercase())).into_iter().collect();
+            let known: std::collections::HashSet<String> = g.idx.par_filter_map(|slot, _, _| Some(full_path(&g.idx, drive, slot).to_lowercase())).into_iter().collect();
             let missing: Vec<_> = seen.iter().filter(|p| !known.contains(&p.to_string_lossy().to_lowercase()) && p.symlink_metadata().is_ok()).collect();
             eprintln!("walk of {dir}: {} names, {} not in the index: {:?}", seen.len(), missing.len(), &missing[..missing.len().min(20)]);
             assert!(missing.is_empty() && !g.idx.lost);
