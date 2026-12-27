@@ -221,32 +221,33 @@ pub(crate) fn tracked_copy_as(h: *mut c_void, from: &Path, to: &Path, tracker: O
     }
 }
 
-/// Delete to the Recycle Bin with a progress sink, so the undo record knows exactly which items succeeded and
-/// where the shell put them without scanning every drive twice. `asked`: the user agreed in our own box already.
+/// Flags for permanent Shell deletes (caller already confirmed, so no Recycle Bin or duplicate prompt).
+const DELETE_PERMANENT_FLAGS: FILEOPERATION_FLAGS = FILEOPERATION_FLAGS(FOF_SILENT.0 | FOF_NOERRORUI.0 | FOFX_EARLYFAILURE.0 | FOFX_SHOWELEVATIONPROMPT.0 | FOF_NOCONFIRMATION.0);
+
+/// Delete to the Recycle Bin (`delete_recycle`) or permanently (`delete_permanent`) with a progress sink.
 pub fn delete_recycle(h: *mut c_void, from: &PathBuf, asked: bool, job: std::sync::Arc<crate::jobs::Progress>) -> DeleteResult {
+    let quiet = if asked { FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING } else { FILEOPERATION_FLAGS(0) };
+    delete_shell_item(h, from, FOF_ALLOWUNDO | FOF_SILENT | FOF_NOERRORUI | FOFX_EARLYFAILURE | FOFX_SHOWELEVATIONPROMPT | quiet, job)
+}
+pub fn delete_permanent(h: *mut c_void, from: &PathBuf, job: std::sync::Arc<crate::jobs::Progress>) -> DeleteResult { delete_shell_item(h, from, DELETE_PERMANENT_FLAGS, job) }
+fn delete_shell_item(h: *mut c_void, from: &PathBuf, flags: FILEOPERATION_FLAGS, job: std::sync::Arc<crate::jobs::Progress>) -> DeleteResult {
     let items = std::sync::Arc::new(std::sync::Mutex::new(Deleted::default()));
     unsafe {
         let run = || -> Result<IFileOperation> {
             let fo: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
             fo.SetOwnerWindow(HWND(h))?;
-            // The job owns errors and progress, but never approves elevation or permanent deletion.
-            // After our own question the shell keeps only its warning about what cannot be recycled.
-            let quiet = if asked { FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING } else { FILEOPERATION_FLAGS(0) };
-            fo.SetOperationFlags(FOF_ALLOWUNDO | FOF_SILENT | FOF_NOERRORUI | FOFX_EARLYFAILURE | FOFX_SHOWELEVATIONPROMPT | quiet)?;
+            fo.SetOperationFlags(flags)?;
             fo.DeleteItem(&item(from)?, None)?;
             let sink: IFileOperationProgressSink = DeleteSink { items: items.clone(), job }.into();
             let cookie = fo.Advise(&sink)?;
             let result = fo.PerformOperations();
             let _ = fo.Unadvise(cookie);
-            result?;
-            Ok(fo)
+            result.map(|_| fo)
         };
         let result = run();
         let Deleted { deleted, new_paths, failure } = std::mem::take(&mut *items.lock().unwrap());
-        // PerformOperations may return S_OK despite a failing PostDeleteItem.
         let (outcome, locked) = match (failure, result) {
-            (Some((hr, path)), _) if crate::in_use::locked(hr.0) =>
-                (failed(Error::from_hresult(hr)), Some(path.unwrap_or_else(|| from.clone()))),
+            (Some((hr, path)), _) if crate::in_use::locked(hr.0) => (failed(Error::from_hresult(hr)), Some(path.unwrap_or_else(|| from.clone()))),
             (_, Err(e)) if crate::in_use::locked(e.code().0) => (failed(e), Some(from.clone())),
             (Some((hr, _)), _) => (failed(Error::from_hresult(hr)), None),
             (_, Err(e)) => (failed(e), None),
@@ -336,6 +337,17 @@ mod tests {
         assert_ne!(RENAME_FLAGS.0 & FOFX_SHOWELEVATIONPROMPT.0, 0);
         assert_eq!(RENAME_FLAGS.0 & FOF_NOCONFIRMATION.0, 0);
         assert_eq!(RENAME_FLAGS.0 & FOF_NOERRORUI.0, 0);
+    }
+
+    #[test]
+    fn delete_permanent_flags_bypass_recycle_bin_and_skip_confirmation() {
+        assert_eq!(DELETE_PERMANENT_FLAGS.0 & FOF_ALLOWUNDO.0, 0);
+        assert_eq!(DELETE_PERMANENT_FLAGS.0 & FOF_WANTNUKEWARNING.0, 0);
+        assert_ne!(DELETE_PERMANENT_FLAGS.0 & FOF_NOCONFIRMATION.0, 0);
+        assert_ne!(DELETE_PERMANENT_FLAGS.0 & FOF_SILENT.0, 0);
+        assert_ne!(DELETE_PERMANENT_FLAGS.0 & FOF_NOERRORUI.0, 0);
+        assert_ne!(DELETE_PERMANENT_FLAGS.0 & FOFX_EARLYFAILURE.0, 0);
+        assert_ne!(DELETE_PERMANENT_FLAGS.0 & FOFX_SHOWELEVATIONPROMPT.0, 0);
     }
 
     #[test]

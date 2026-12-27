@@ -254,8 +254,8 @@ pub use archive::{zip, is_archive, extract, extract_names, take_out};
 use archive::{extract_one, zip_name, zip_now};
 #[cfg(test)]
 use copy::{Copied, changed_since_copy, copy_now, finish_move_with};
-pub use delete::{delete, recycle_delete};
-pub(crate) use delete::{recycle_modal, undo_copies};
+pub use delete::{delete, delete_permanent, recycle_delete};
+pub(crate) use delete::{delete_permanent_modal, recycle_modal, undo_copies};
 #[cfg(test)]
 use delete::{recycle_with};
 #[cfg(test)]
