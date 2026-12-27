@@ -114,7 +114,7 @@ pub(crate) fn refresh_look(h: HWND) {
     poll_folder_sheets();
     prune_missing_item_members(); // Shell delete/cut/rename from an item menu removes or renames the real desktop file
     let hwnds: Vec<isize> = FENCES.lock().map(|f| f.iter().map(|f| f.hwnd.get()).collect()).unwrap_or_default();
-    for hwnd in hwnds { if hwnd != 0 { lower_fence(hwnd as *mut _); apply_opacity(hwnd as *mut _); unsafe { InvalidateRect(hwnd as *mut _, ptr::null(), 0) }; } }
+    for hwnd in hwnds { if hwnd != 0 { lower_fence(hwnd as *mut _); apply_opacity(hwnd as *mut _); } }
 }
 
 // (the former self-probe on the 2 s timer is gone: the UI thread probing itself proved nothing; the independent

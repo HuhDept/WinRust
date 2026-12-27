@@ -29,7 +29,15 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         WM_WINDOWPOSCHANGING => {
             if lp != 0 {
                 let pos = &mut *(lp as *mut WINDOWPOS);
-                if pos.flags & SWP_NOZORDER == 0 { pos.hwndInsertAfter = HWND_BOTTOM; }
+                if pos.flags & SWP_NOZORDER == 0 {
+                    // Place directly after the lowest app below us rather than HWND_BOTTOM, or keep our current
+                    // Z-order when no app is below us, so DWM never drops the fence behind the desktop for a frame.
+                    if let Some(target) = lowest_app_below(h) {
+                        pos.hwndInsertAfter = target;
+                    } else {
+                        pos.flags |= SWP_NOZORDER;
+                    }
+                }
             }
             0
         }
@@ -46,6 +54,7 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 let mm = &mut *(lp as *mut MINMAXINFO);
                 let sheets = FENCES.lock().map(|f| f.get(i).map(|f| f.sheets.len()).unwrap_or(1)).unwrap_or(1);
                 mm.ptMinTrackSize.x = min_fence_width(sheets);
+                mm.ptMinTrackSize.y = min_fence_height();
             }
             0
         }
@@ -54,7 +63,19 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         m if m == winrust_common::style::msg() => { winrust_common::style::reload(); menu::invalidate(); InvalidateRect(h, ptr::null(), 0); 0 }
         // the system move/resize ended, and every size change in between: keep the stored geometry in step
         WM_EXITSIZEMOVE => { exit_size_move(h, i); 0 }
-        WM_SIZE => { note_size(h, i, wp, lp); 0 }
+        WM_SIZE => {
+            let (w, ht) = (lp as u16 as i32, (lp >> 16) as u16 as i32);
+            if wp == SIZE_RESTORED as usize && w > 0 && ht > 0 {
+                let changed = FENCES.lock().ok().is_some_and(|mut f| f.get_mut(i).filter(|f| f.hwnd.get() == h as isize).is_some_and(|f| {
+                    let same = f.w == w && f.h == ht;
+                    f.w = w; f.h = ht;
+                    !same
+                }));
+                if changed { paint(h, i); ValidateRect(h, ptr::null()); }
+            }
+            0
+        }
+        WM_ERASEBKGND => 1,
         WM_RENAME_TAB => { open_tab_edit(h, wp); 0 }
         WM_PAINT => {
             // a layered window: the paint validates the region and draws the whole surface through UpdateLayeredWindow

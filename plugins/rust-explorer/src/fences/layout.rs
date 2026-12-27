@@ -31,6 +31,12 @@ pub(crate) fn min_fence_width(sheets: usize) -> i32 {
     plus_left(sheets) + sc(PLUS_W) + sc(PLUS_TRAILING_GAP) + sc(EDGE).max(6).max(sc(TITLE_INSET))
 }
 
+/// The shortest fence that keeps the title bar and at least one usable row/icon area visible, so vertical resizing
+/// cannot collapse a fence into a thin strip.
+pub(crate) fn min_fence_height() -> i32 {
+    (title_h() + sc(PAD) * 2 + sc(ROW) * 3).max(sc(120))
+}
+
 /// The non-client code for a borderless fence: each side resizes only along its own axis, only a corner is diagonal,
 /// and everything else (the tabs' blank title-bar area included) stays client area for the fence's own handling.
 /// `screen` is the cursor position from WM_NCHITTEST and `origin` the client area's screen origin.

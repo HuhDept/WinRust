@@ -49,7 +49,7 @@ pub(crate) fn load_text(s: &str) -> Vec<Fence> {
         match f[0] {
             "fence" if f.len() == 5 => {
                 let n = |i: usize| f[i].parse::<i32>().unwrap_or(0);
-                out.push((Fence { sheets: vec![], active: 0, x: n(1), y: n(2), w: n(3), h: n(4).max(sc(80)), hwnd: std::cell::Cell::new(0), sel: std::cell::RefCell::new(Selection::default()) }, None));
+                out.push((Fence { sheets: vec![], active: 0, x: n(1), y: n(2), w: n(3), h: n(4).max(min_fence_height()), hwnd: std::cell::Cell::new(0), sel: std::cell::RefCell::new(Selection::default()) }, None));
             }
             "active" if f.len() == 2 => {
                 let Some((_, saved)) = out.last_mut() else { continue };
