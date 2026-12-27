@@ -10,9 +10,37 @@ const TALLEST: i32 = 160; // logical px: more than this is no title row
 #[derive(Clone, Copy, Default)]
 struct Lift {
     win: isize,
-    tries: u32, // moves in a row that did not last
-    at: u64,    // the last move
+    moves: Moves,
+    up: bool, // it is to stand higher than Windows puts it
     own: Option<(i32, i32)>, // the row the app draws itself, for a window so wide
+}
+
+/// When a window was moved, ms. An app that puts itself back, or changes its title row with every move, would go up and
+/// down without end and the bar's glass with it: it is left alone for a while.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Moves {
+    last: [u64; 5],
+    quiet: u64, // until then
+}
+
+impl Moves {
+    /// Whether it may be moved now. The fifth move within half a minute was the last one.
+    pub(super) fn may(&mut self, now: u64) -> bool {
+        if now < self.quiet || now.saturating_sub(self.last[4]) < 250 {
+            return false; // or its last move is still on its way
+        }
+        if self.last[0] != 0 && now - self.last[0] < 30_000 {
+            (self.quiet, self.last) = (now + 120_000, [0; 5]);
+            return false;
+        }
+        self.last.rotate_left(1);
+        self.last[4] = now;
+        true
+    }
+
+    pub(super) fn quiet(&self, now: u64) -> bool {
+        now < self.quiet
+    }
 }
 
 thread_local! {
@@ -59,7 +87,7 @@ pub(super) unsafe fn say(w: HWND, hide: bool) {
         all.iter().map(|(e, h)| format!("{}{e}\n", if *h { '+' } else { '-' })).collect::<String>()
     });
     let _ = std::fs::write(file(), text);
-    LIFTS.with_borrow_mut(|v| if let Some(l) = v.iter_mut().find(|l| l.win == w as isize) { (l.tries, l.own) = (0, None) });
+    LIFTS.with_borrow_mut(|v| if let Some(l) = v.iter_mut().find(|l| l.win == w as isize) { (l.moves, l.own) = (Moves::default(), None) });
 }
 
 /// How many px of a window are hidden. `above`: what Windows draws over the content (title and menu row), `menu`: a menu row
@@ -113,7 +141,7 @@ unsafe fn shift_in_larger_area(w: HWND, r: RECT, top: i32, frame: i32) {
 
 /// `w` was moved up, and holds.
 pub(crate) fn lifted(w: HWND) -> bool {
-    LIFTS.with_borrow(|v| v.iter().any(|l| l.win == w as isize && l.tries < 6))
+    LIFTS.with_borrow(|v| v.iter().any(|l| l.win == w as isize && l.up))
 }
 
 /// Whether the row of `w` is hidden now.
@@ -146,24 +174,27 @@ unsafe fn measure(w: HWND) -> Option<(RECT, i32, i32)> {
 pub(super) unsafe fn fit(w: HWND) {
     let Some((r, frame, px)) = measure(w) else { return };
     let base = barmon::top() + height() - frame;
-    let (top, now) = (base - px, now_ms());
+    let (mut top, now) = (base - px, now_ms());
     LIFTS.with_borrow_mut(|v| {
         v.retain(|l| IsWindow(l.win as HWND) != 0);
-        if r.top == top {
-            if px == 0 { v.retain(|l| l.win != w as isize || l.own.is_some()); }
-            if let Some(l) = v.iter_mut().find(|l| l.win == w as isize && now.saturating_sub(l.at) > 3000) { l.tries = 0; }
-            return;
+        if px == 0 && r.top == top && v.iter().all(|l| l.win != w as isize) {
+            return; // nothing to do with it
         }
         let i = v.iter().position(|l| l.win == w as isize).unwrap_or_else(|| {
             v.push(Lift { win: w as isize, ..Default::default() });
             v.len() - 1
         });
         let l = &mut v[i];
-        if l.tries >= 6 || now.saturating_sub(l.at) < 250 {
-            return; // it goes back every time: it is left alone; or its last move is still on its way
+        let moves = r.top != top && l.moves.may(now);
+        let quiet = l.moves.quiet(now);
+        l.up = px > 0 && !quiet;
+        if quiet && r.top < base {
+            top = base; // left alone, with its title in sight
+        } else if !moves {
+            return;
         }
-        (l.tries, l.at) = (l.tries + 1, now);
-        if px > 0 && px <= height() { shift_in_larger_area(w, r, top, frame) } else { shift(w, r, top) }
+        crate::liquid::note(&format!("title: {} from {} to {top}{}", exe_name(w), r.top, if quiet { ", left alone" } else { "" }));
+        if px > 0 && px <= height() && !quiet { shift_in_larger_area(w, r, top, frame) } else { shift(w, r, top) }
     });
 }
 
@@ -202,7 +233,7 @@ pub(super) unsafe fn behind() -> bool {
         if IsWindowVisible(w) != 0 && IsIconic(w) == 0 && GetWindowRect(w, &mut r) != 0 && r.left <= x && x < r.right && r.top <= y && y < r.bottom {
             GetWindowThreadProcessId(w, &mut pid);
             DwmGetWindowAttribute(w, 14, &mut cloaked as *mut _ as _, 4);
-            let through = GetWindowLongW(w, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT != 0;
+            let through = GetWindowLongW(w, GWL_EXSTYLE) as u32 & (WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW) != 0; // an overlay
             if pid != std::process::id() && cloaked == 0 && !through {
                 return lifted(w);
             }

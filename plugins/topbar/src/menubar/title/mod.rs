@@ -92,6 +92,7 @@ pub(crate) unsafe fn update() {
     }
     let behind = on && place::behind();
     if BEHIND.replace(behind) != behind || SHOWN.with_borrow(|s| *s != now) {
+        crate::liquid::note(&format!("title: app {:x}, {} menus, behind {behind}", now.win, now.menus.len()));
         SHOWN.set(now);
         invalidate();
     }

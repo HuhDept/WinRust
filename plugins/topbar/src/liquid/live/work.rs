@@ -28,6 +28,12 @@ impl Pace {
     }
 }
 
+/// How long to wait before live glass comes back after its `n`th loss in a row: a program that takes the screen again and
+/// again (at the sign-in many start) would switch every surface between the two kinds of glass, and they would flash.
+pub(super) fn rest(n: u32) -> Duration {
+    Duration::from_secs([1, 2, 5, 15, 30][n.min(4) as usize])
+}
+
 /// The feed runs: the glass follows what is behind it.
 pub(crate) fn on() -> bool {
     ON.load(Relaxed)
@@ -71,6 +77,7 @@ fn end() {
 unsafe fn run() {
     let mut feed: Option<Feed> = None;
     let (mut room, mut held, mut missed, mut pace) = (Vec::new(), false, 0u32, Pace::default());
+    let (mut losses, mut since, mut dropped) = (0u32, Instant::now(), 0u32);
     while USED.load(Relaxed) != 0 {
         if !wanted() {
             if feed.take().is_some() || on() { end(); }
@@ -88,8 +95,11 @@ unsafe fn run() {
             feed = Feed::open(monitor());
             if feed.is_none() {
                 missed += 1;
-                if missed > 1 { end(); }
-                std::thread::sleep(Duration::from_millis(if missed > 1 { 1000 } else { 60 }));
+                if missed > 1 && on() {
+                    losses = if since.elapsed() > Duration::from_secs(60) { 0 } else { losses + 1 };
+                    end();
+                }
+                std::thread::sleep(if missed > 1 { rest(losses) } else { Duration::from_millis(60) });
             }
             continue;
         };
@@ -99,13 +109,19 @@ unsafe fn run() {
             windows_sys::Win32::Graphics::Dwm::DwmFlush();
             windows_sys::Win32::Graphics::Dwm::DwmFlush();
             for (_, s) in surfaces() { lock(&s).due = true; }
-            if !ON.swap(true, Relaxed) { note("live on"); }
+            if !ON.swap(true, Relaxed) {
+                note("live on");
+                since = Instant::now();
+            }
             (held, missed) = (false, 0);
         }
         let t0 = Instant::now();
         let seen = f.next(100);
         if matches!(seen, Seen::Lost) {
             feed = None;
+            dropped += 1;
+            if dropped.is_power_of_two() { note(&format!("feed lost, {dropped} times")); }
+            std::thread::sleep(EVERY);
             continue;
         }
         let every = pace.every(look(f, seen, &mut room), t0);

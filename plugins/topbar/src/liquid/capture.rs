@@ -231,9 +231,11 @@ fn since_start() -> f32 {
 /// A line in the trace (see `trace`).
 pub(crate) fn note(what: &str) {
     static F: OnceLock<Option<String>> = OnceLock::new();
-    if let Some(f) = F.get_or_init(|| std::env::var("WINRUST_GLASS_TRACE").ok()) {
+    // or, for these few lines alone, an (empty) file of this name: for what cannot be started by hand, like a sign-in
+    let file = || Some(crate::appdata_file("topbar-notes.txt")).filter(|f| !cfg!(test) && f.exists()).map(|f| f.to_string_lossy().into_owned());
+    if let Some(f) = F.get_or_init(|| std::env::var("WINRUST_GLASS_TRACE").ok().or_else(file)) {
         use std::io::Write;
-        if let Ok(mut o) = std::fs::OpenOptions::new().create(true).append(true).open(f) {
+        if let Ok(mut o) = std::fs::OpenOptions::new().append(true).create(true).open(f) && o.metadata().is_ok_and(|m| m.len() < 400_000) {
             let _ = writeln!(o, "[{:>7.1}] {what}", since_start());
         }
     }

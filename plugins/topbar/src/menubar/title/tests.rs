@@ -27,6 +27,17 @@ fn windows_lets_a_window_only_so_far_up() {
 }
 
 #[test]
+fn a_window_that_goes_back_is_left_alone() {
+    let mut m = place::Moves::default();
+    let moved = (0..400u64).filter(|i| m.may(100_000 + i * 100)).count(); // tried ten times a second for 40 s
+    assert_eq!((moved, m.quiet(140_000)), (5, true));
+    let mut slow = place::Moves::default();
+    assert_eq!((0..60u64).filter(|i| slow.may(100_000 + i * 3_500)).count(), 5 + 5); // back after 3.5 s each time, for 3.5 minutes
+    let mut fine = place::Moves::default();
+    assert!((0..20u64).all(|i| fine.may(100_000 + i * 8_000))); // minimized and back now and then
+}
+
+#[test]
 fn a_row_with_something_to_use_in_it_is_no_title() {
     assert_eq!(place::row_height(10, 64, |_, y| y < 32), 32);
     assert_eq!(place::row_height(10, 64, |x, y| y < 32 && x > 35), 0); // buttons or tabs at the left
@@ -100,6 +111,7 @@ fn title_row_goes_under_the_bar_and_comes_back() {
         for menu in [menu, null_mut()] {
         let names: &[&str] = if menu.is_null() { &[] } else { &["File"] };
         let w = CreateWindowExW(WS_EX_NOACTIVATE, class.as_ptr(), wide("test").as_ptr(), WS_OVERLAPPEDWINDOW, 300, 200, 600, 400, null_mut(), menu, null_mut(), null());
+        let front = GetForegroundWindow();
         ShowWindow(w, SW_SHOWMAXIMIZED);
         pump();
         let (mut before, mut after, mut c): (RECT, RECT, POINT) = (zeroed(), zeroed(), zeroed());
@@ -123,10 +135,19 @@ fn title_row_goes_under_the_bar_and_comes_back() {
         menus::send(w, file, 0, 77); // what is picked arrives once
         pump();
         assert_eq!(SendMessageW(w, WM_APP, 0, 0), 77);
-        place::all_back();
+        // the bar that runs on this PC acts on the window in front: not on this one, then
+        SetForegroundWindow(front);
+        std::thread::sleep(std::time::Duration::from_millis(400));
         pump();
-        GetWindowRect(w, &mut after);
-        assert_eq!((after.top, after.bottom, lifted(w)), (before.top, before.bottom, false));
+        place::all_back();
+        let (mut stood, mut m): (Vec<(i32, i32)>, MSG) = (Vec::new(), zeroed());
+        for _ in 0..100 {
+            while PeekMessageW(&mut m, null_mut(), 0, 0, PM_REMOVE) != 0 { DispatchMessageW(&m); }
+            GetWindowRect(w, &mut after);
+            if stood.last() != Some(&(after.top, after.bottom)) { stood.push((after.top, after.bottom)); }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert!(stood.contains(&(before.top, before.bottom)) && !lifted(w), "{stood:?}");
         let mut area: RECT = zeroed();
         SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut area as *mut _ as *mut _, 0);
         assert!(!moving() && area.top == barmon::top() + height()); // the work area is as it was

@@ -130,6 +130,7 @@ pub(crate) unsafe fn sync() {
 pub(crate) unsafe fn show(on: bool) {
     let Some(w) = window() else { return };
     if (IsWindowVisible(w) != 0) != on {
+        liquid::note(if on { "top bar shown" } else { "top bar hidden" });
         if !on { tray::hover::leave(w); }
         ShowWindow(w, if on { SW_SHOWNOACTIVATE } else { SW_HIDE });
         InvalidateRect(w, null(), 0);
