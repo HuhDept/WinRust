@@ -189,6 +189,7 @@ pub(crate) fn toggle_icon_group(list: HWND, b: usize) {
         fold
     });
     unsafe {
+        let _g = ui::layout_guard(list);
         let mut g: LVGROUP = std::mem::zeroed();
         g.cbSize = size_of::<LVGROUP>() as u32;
         g.mask = LVGF_STATE;
@@ -199,6 +200,7 @@ pub(crate) fn toggle_icon_group(list: HWND, b: usize) {
         let mut none: LVITEMW = std::mem::zeroed();
         none.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
         put(list, LVM_SETITEMSTATE, usize::MAX, &none as *const _ as isize); // a heading click is not a file selection
+        ui::invalidate_heading_cache();
         InvalidateRect(list, ptr::null(), 0);
         details::refresh();
     }
@@ -208,10 +210,16 @@ pub(crate) fn toggle_icon_group(list: HWND, b: usize) {
 pub(crate) fn sort_and_regroup(st: &mut State, col: usize, asc: bool) -> usize {
     for v in st.hidden.iter_mut() { st.rows.append(v); }
     st.rows.retain(|r| !r.hdr);
-    let by = group_by(&st.dir);
-    sort_rows(&mut st.rows, col, asc, by);
-    st.groups = group_titles(&st.rows, by);
+    if is_home(&st.dir) {
+        home::sort_rows_in_groups(&mut st.rows, col, asc);
+        st.groups = home::group_titles();
+    } else {
+        let by = group_by(&st.dir);
+        sort_rows(&mut st.rows, col, asc, by);
+        st.groups = group_titles(&st.rows, by);
+    }
     st.hidden = insert_headers(&mut st.rows, &st.groups, &st.collapsed);
     st.rows.iter_mut().filter(|r| r.thumb == -1).for_each(|r| r.thumb = -2); // asked for by its old number
+    st.labels.clear();
     st.rows.len()
 }

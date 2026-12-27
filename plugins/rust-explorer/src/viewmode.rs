@@ -102,6 +102,7 @@ fn compact_label() -> &'static str { t!("Уменьшить интервал м�
 pub(super) fn pick(h: HWND, id: usize) {
     if id == APPLY_ALL {
         if can_apply_all() {
+            navigate::zoom::discard_pending_save(h);
             folders::view_everywhere(h, current_view());
         }
         return;
