@@ -326,11 +326,11 @@ mod dpi_tests {
     #[test]
     fn set_dpi_bumps_generation_only_when_dpi_changes() {
         crate::ui::set_dpi(192);
-        let gen = crate::ui::dpi_gen();
+        let before = crate::ui::dpi_gen();
         crate::ui::set_dpi(192);
-        assert_eq!(crate::ui::dpi_gen(), gen, "same DPI again (a new window on the same monitor) must not bump");
+        assert_eq!(crate::ui::dpi_gen(), before, "same DPI again (a new window on the same monitor) must not bump");
         crate::ui::set_dpi(96);
-        assert_eq!(crate::ui::dpi_gen(), gen + 1, "a real DPI change must bump");
+        assert_eq!(crate::ui::dpi_gen(), before + 1, "a real DPI change must bump");
         crate::ui::set_dpi(192); // back where this thread started, as far as the scale goes
     }
 }
