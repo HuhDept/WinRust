@@ -53,7 +53,10 @@ pub(super) fn unique_look_name(list: &[i18n::style::Theme], base: &str) -> Strin
 }
 
 pub(super) fn open_field(mode: FieldMode, text: String) {
-    FIELD.set(Some(Field { mode, line: Line::selected(text), error: String::new() }));
+    let mut line = Line::selected(text);
+    line.compact_paste(mode == FieldMode::Import);
+    FIELD.set(Some(Field { mode, line, error: String::new() }));
+    FIELD_ID.set(FIELD_ID.get().wrapping_add(1));
     COPIED.set(None);
 }
 
@@ -130,6 +133,28 @@ fn with_line<R>(op: impl FnOnce(&mut Line, Option<FieldMode>, usize) -> R) -> R 
     })
 }
 
+/// Native clipboard calls and popup menus may run the window proc before returning.
+/// Leave the original visible during that time and only write back to the same field.
+unsafe fn external_edit(h: HWND, op: impl FnOnce(&mut Line, usize) -> bool) -> (bool, bool) {
+    let (mut line, mode, limit) = with_line(|line, mode, limit| (line.clone(), mode, limit));
+    let id = FIELD_ID.get();
+    let original = line.text.clone();
+    if EXTERNAL_EDIT.replace(true) { return (true, false) }
+    let handled = op(&mut line, limit);
+    EXTERNAL_EDIT.set(false);
+    let modified = line.text != original;
+    if WIN.get() != h || FIELD_ID.get() != id { return (handled, false) }
+    let saved = with_line(|live, current, _| {
+        if current == mode && live.text == original {
+            *live = line;
+            true
+        } else {
+            false
+        }
+    });
+    (handled, modified && saved)
+}
+
 fn changed() {
     FIELD.with_borrow_mut(|field| match field {
         Some(f) => f.error.clear(),
@@ -157,10 +182,16 @@ pub(super) unsafe fn edit_key(h: HWND, vk: u16) -> bool {
     if !field && !SEARCH_F.get() && vk != VK_BACK {
         return false;
     }
-    let (handled, modified) = with_line(|line, mode, limit| {
-        let before = line.text.clone();
-        (line.key(h, vk, mode, limit), line.text != before)
-    });
+    let ctrl = GetKeyState(VK_CONTROL as i32) < 0 && GetKeyState(VK_MENU as i32) >= 0;
+    let shift = GetKeyState(VK_SHIFT as i32) < 0;
+    let (handled, modified) = if Line::uses_clipboard(vk, ctrl, shift) {
+        external_edit(h, |line, limit| line.input(h, vk, ctrl, shift, limit))
+    } else {
+        with_line(|line, _, limit| {
+            let before = line.text.clone();
+            (line.input(h, vk, ctrl, shift, limit), line.text != before)
+        })
+    };
     if modified {
         changed();
         super::invalidate(); // Delete can change search results without a WM_CHAR
@@ -171,21 +202,78 @@ pub(super) unsafe fn edit_key(h: HWND, vk: u16) -> bool {
 }
 
 pub(super) unsafe fn edit_char(h: HWND, unit: u16) {
-    with_line(|line, _, limit| line.character(unit, limit));
-    changed();
+    let modified = with_line(|line, _, limit| {
+        let before = line.text.clone();
+        line.character(unit, limit);
+        line.text != before
+    });
+    if modified { changed(); }
     InvalidateRect(h, null(), 0);
 }
 
 thread_local! {
     pub(super) static SELECTING: Cell<bool> = const { Cell::new(false) };
+    pub(super) static EXTERNAL_EDIT: Cell<bool> = const { Cell::new(false) };
+    static FIELD_ID: Cell<u64> = const { Cell::new(0) };
 }
 
-pub(super) unsafe fn point(h: HWND, x: i32, press: bool) {
-    let extend = !press || GetKeyState(VK_SHIFT as i32) < 0;
-    with_line(|line, _, _| line.point(x, extend));
-    if press {
-        SELECTING.set(true);
-        SetCapture(h);
-    }
+pub(super) fn release_edit() {
+    SELECTING.set(false);
+    with_line(|line, _, _| line.release());
+}
+
+pub(super) unsafe fn select_press(h: HWND, x: i32, double: bool) {
+    let shift = GetKeyState(VK_SHIFT as i32) < 0;
+    with_line(|line, _, _| line.press(x, shift, double));
+    SetCapture(h);
+    SELECTING.set(GetCapture() == h);
     InvalidateRect(h, null(), 0);
+}
+
+pub(super) unsafe fn select_drag(h: HWND, x: i32) {
+    with_line(|line, _, _| line.point(x, true));
+    InvalidateRect(h, null(), 0);
+}
+
+pub(super) fn field_at(clicked: Option<Hit>) -> bool {
+    match clicked {
+        Some(Hit::Search) => true,
+        Some(Hit::Row(i)) => page().get(i).is_some_and(|r| matches!(r.kind, Kind::Field)),
+        _ => false,
+    }
+}
+
+pub(super) fn edit_caret() -> Option<POINT> {
+    if !SEARCH_F.get() && FIELD.with_borrow(Option::is_none) { return None }
+    with_line(|line, _, _| line.caret_point())
+}
+
+pub(super) unsafe fn edit_menu(h: HWND, mouse: Option<POINT>) -> bool {
+    let pt = if let Some(pt) = mouse {
+        let clicked = hit(pt.x, pt.y);
+        if !field_at(clicked) { return false }
+        if clicked == Some(Hit::Search) {
+            FIELD.take();
+            SEARCH_F.set(true);
+            IN_SIDE.set(false);
+        }
+        with_line(|line, _, _| line.context_point(pt.x));
+        pt
+    } else {
+        let Some(pt) = edit_caret() else { return false };
+        pt
+    };
+    InvalidateRect(h, null(), 0);
+    UpdateWindow(h);
+    let (_, modified) = external_edit(h, |line, limit| {
+        line.context(h, pt, limit);
+        true
+    });
+    if modified {
+        changed();
+        super::invalidate();
+    } else if WIN.get() == h {
+        InvalidateRect(h, null(), 0);
+    }
+    true
 }

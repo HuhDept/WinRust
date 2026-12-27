@@ -100,7 +100,7 @@ mod dialogs;
 mod draw;
 mod draw_rows;
 mod field;
-mod line;
+pub(crate) mod line;
 mod nav;
 mod preferences;
 mod reset;

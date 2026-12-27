@@ -78,12 +78,9 @@ pub(super) unsafe fn paint(h: HWND) {
     text(dc, "\u{E721}", RECT { left: sb.left + sc(8), right: sb.left + sc(34), ..sb }, if SEARCH_F.get() { p.accent } else { p.dim }, DT_CENTER);
     SelectObject(dc, f_body);
     let tx = RECT { left: sb.left + sc(40), right: sb.right - sc(10), ..sb };
+    Q.with_borrow_mut(|q| q.draw_focus(dc, tx, SEARCH_F.get()));
     if q.is_empty() {
         text(dc, t!("Найти настройку", "Find a setting", ar: "البحث عن إعداد", ja: "設定を検索", pt: "Localizar uma configuração", zh: "查找设置", es: "Buscar una configuración", de: "Einstellung suchen", fr: "Rechercher un paramètre", tr: "Bir ayar bul", tw: "尋找設定", ko: "설정 검색", uk: "Знайти налаштування", pl: "Znajdź ustawienie"), tx, p.dim, DT_LEFT);
-    } else if SEARCH_F.get() {
-        Q.with_borrow_mut(|q| q.draw(dc, tx));
-    } else {
-        text(dc, &q, tx, p.text, DT_LEFT);
     }
     hits.push((sb, Hit::Search));
 

@@ -1,6 +1,7 @@
 //! Bar settings: window creation and Win32 message procedure.
 
 use super::*;
+mod edit;
 
 pub(crate) unsafe fn is_open() -> bool {
     let w = WIN.get();
@@ -18,7 +19,7 @@ pub(crate) unsafe fn bar_settings() {
     }
     fly::close(); // a flyout still open (the clock's, a menu) fades out
     let (hi, class) = (GetModuleHandleW(null()), wide(CLASS));
-    let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: hi, hIcon: LoadIconW(hi, 1 as _), hCursor: LoadCursorW(null_mut(), IDC_ARROW), lpszClassName: class.as_ptr(), ..zeroed() };
+    let wc = WNDCLASSW { style: CS_DBLCLKS, lpfnWndProc: Some(proc), hInstance: hi, hIcon: LoadIconW(hi, 1 as _), hCursor: LoadCursorW(null_mut(), IDC_ARROW), lpszClassName: class.as_ptr(), ..zeroed() };
     RegisterClassW(&wc); // 0 the second time: the class is there already
     // in the middle of the monitor the bar is on
     let mut mi: MONITORINFO = zeroed();
@@ -46,6 +47,7 @@ unsafe fn track_pointer(h: HWND, x: i32, y: i32) {
 }
 
 unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if let Some(result) = edit::message(h, msg, wp, lp) { return result }
     let (x, y) = ((lp & 0xFFFF) as i16 as i32, (lp >> 16 & 0xFFFF) as i16 as i32);
     match msg {
         m if m == WM_APP + 86 => commit_key(h, wp as u32),
@@ -53,7 +55,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             refresh_page();
             InvalidateRect(h, null(), 0);
         }
-        WM_PAINT => paint(h),
+        WM_PAINT => { paint(h); edit::position_caret(h); }
         WM_ERASEBKGND => return 1,
         WM_SIZE => {
             clear_measurements();
@@ -71,8 +73,9 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             let mm = &mut *(lp as *mut MINMAXINFO);
             mm.ptMinTrackSize = POINT { x: sc(620), y: sc(480) }; // the section list and the search field under it
         }
-        WM_LBUTTONUP if SELECTING.replace(false) => {
-            point(h, x, false);
+        WM_LBUTTONUP if SELECTING.get() => {
+            select_drag(h, x);
+            release_edit();
             ReleaseCapture();
         }
         WM_LBUTTONUP if scroll::release(h) => {}
@@ -82,7 +85,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 return 0;
             }
             if SELECTING.get() {
-                point(h, x, false);
+                select_drag(h, x);
                 return 0;
             }
             let now = hit(x, y);
@@ -96,7 +99,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 InvalidateRect(h, null(), 0);
             }
         }
-        WM_LBUTTONDOWN => {
+        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
             KEYS.set(false);
             autoscroll(h, false, x, y);
             let clicked = hit(x, y);
@@ -109,16 +112,15 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 if !on_field {
                     FIELD.with(|f| *f.borrow_mut() = None); // a click elsewhere drops the open text box
                 } else {
-                    point(h, x, true);
+                    select_press(h, x, msg == WM_LBUTTONDBLCLK);
                     return 0;
                 }
             }
             match clicked {
                 Some(Hit::Search) => {
-                    point(h, x, true);
                     SEARCH_F.set(true); // the caret comes up: what is typed goes to the search
                     IN_SIDE.set(false);
-                    InvalidateRect(h, null(), 0);
+                    select_press(h, x, msg == WM_LBUTTONDBLCLK);
                 }
                 Some(Hit::Reset) => {
                     // the first click asks (the pill turns red), the second resets this section's settings
@@ -164,7 +166,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             autoscroll(h, false, x, y);
         }
         WM_CAPTURECHANGED => {
-            SELECTING.set(false);
+            release_edit();
             scroll::forget();
             MID_ON.set(false);
             KillTimer(h, MID_TIMER);
@@ -228,7 +230,8 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         WM_KEYDOWN => {
             autoscroll(h, false, 0, 0); // any key lets go of the autoscroll, Esc included
             SPACE_USED.set(false);
-            if SELECTING.replace(false) {
+            if SELECTING.get() {
+                release_edit();
                 ReleaseCapture();
             }
             if !edit_key(h, wp as u16) {
@@ -273,7 +276,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         }
         _ => return DefWindowProcW(h, msg, wp, lp),
     }
-    if !WIN.get().is_null() && (matches!(msg, WM_LBUTTONDOWN | WM_CHAR)
+    if !WIN.get().is_null() && (matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_CHAR)
         || (msg == WM_KEYDOWN && matches!(wp as u16, VK_RETURN | VK_ESCAPE | VK_SPACE | VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT))
         || msg == WM_APP + 86 || msg == i18n::style::msg() || msg == i18n::shortcuts::msg()) {
         refresh_page();

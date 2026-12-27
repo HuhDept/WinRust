@@ -1,242 +1,284 @@
-//! Single-line editing shared by settings search, look names, import codes and screenshot prefixes.
+//! Editing state for the single-line fields drawn by topbar.
 use super::*;
-use std::{collections::VecDeque, ops::Range};
+use std::{collections::VecDeque, ops::Range, time::{Duration, Instant}};
+use unicode_segmentation::UnicodeSegmentation;
+use windows_sys::Win32::System::DataExchange::IsClipboardFormatAvailable;
+use winrust_common::edits::{menu::{Command, popup}, words};
 
-#[derive(Default)]
-pub(super) struct Line {
-    pub(super) text: String,
+mod pointer;
+
+const HISTORY_LIMIT: usize = 32;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Group { Typing, Backspace, Delete, Single }
+
+#[derive(Clone)]
+struct Snapshot {
+    text: String,
     caret: usize,
     anchor: usize,
-    undo: VecDeque<(String, usize, usize)>,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct Line {
+    pub(crate) text: String,
+    caret: usize,
+    anchor: usize,
+    undo: VecDeque<Snapshot>,
+    redo: VecDeque<Snapshot>,
+    group: Option<(Group, Instant)>,
     high: Option<u16>,
-    offset: i32,
-    stops: Vec<(usize, i32)>, // UTF-8 boundary and client x at the last paint
+    compact_paste: bool,
+    skip_brackets: bool,
+    password: bool,
+    pointer: pointer::View,
 }
 
 impl Line {
-    pub(super) fn selected(text: String) -> Self {
+    pub(crate) fn selected(text: String) -> Self {
         Self { caret: text.len(), text, ..Self::default() }
     }
 
-    fn range(&self) -> Range<usize> {
-        self.anchor.min(self.caret)..self.anchor.max(self.caret)
+    pub(crate) fn password() -> Self {
+        Self { password: true, ..Self::default() }
     }
 
-    pub(super) fn collapse(&mut self) {
+    pub(super) fn compact_paste(&mut self, compact: bool) {
+        self.compact_paste = compact;
+    }
+
+    pub(crate) fn skip_brackets(&mut self) {
+        self.skip_brackets = true;
+    }
+
+    fn allow_char(&self, c: char) -> bool {
+        !c.is_control() && !(self.skip_brackets && matches!(c, '[' | ']'))
+    }
+
+    fn range(&self) -> Range<usize> {
+        let (anchor, caret) = self.selection();
+        anchor.min(caret)..anchor.max(caret)
+    }
+
+    pub(crate) fn selection(&self) -> (usize, usize) {
+        (self.text.floor_char_boundary(self.anchor), self.text.floor_char_boundary(self.caret))
+    }
+
+    pub(crate) fn has_selection(&self) -> bool {
+        !self.range().is_empty()
+    }
+
+    pub(crate) fn insert(&mut self, text: &str, limit: usize) {
+        if text.chars().any(|c| self.allow_char(c)) {
+            self.replace(self.range(), text, limit, Group::Single);
+        }
+    }
+
+    pub(crate) fn collapse(&mut self) {
         self.anchor = self.caret;
     }
 
     fn position(&mut self, to: usize, extend: bool) {
         self.caret = to;
-        if !extend {
-            self.collapse();
+        if !extend { self.collapse(); }
+    }
+
+    fn step(&self, right: bool, ctrl: bool) -> usize {
+        let at = self.text.floor_char_boundary(self.caret);
+        match (right, ctrl) {
+            (true, true) => words::next(&self.text, at),
+            (false, true) => words::previous(&self.text, at),
+            (true, false) => self.text.grapheme_indices(true).find(|&(i, _)| i > at).map_or(self.text.len(), |(i, _)| i),
+            (false, false) => self.text.grapheme_indices(true).take_while(|&(i, _)| i < at).last().map_or(0, |(i, _)| i),
         }
     }
 
-    fn step(&self, right: bool) -> usize {
-        if right {
-            self.text[self.caret..].chars().next().map_or(self.caret, |c| self.caret + c.len_utf8())
-        } else {
-            self.text[..self.caret].char_indices().next_back().map_or(0, |(i, _)| i)
-        }
+    fn snapshot(&self) -> Snapshot {
+        Snapshot { text: self.text.clone(), caret: self.caret, anchor: self.anchor }
     }
 
-    fn replace(&mut self, range: Range<usize>, value: &str, limit: usize) {
+    fn remember(stack: &mut VecDeque<Snapshot>, value: Snapshot) {
+        if stack.len() == HISTORY_LIMIT { stack.pop_front(); }
+        stack.push_back(value);
+    }
+
+    fn track_edit(&mut self, group: Group, extend: bool) {
+        if self.password { return }
+        let now = Instant::now();
+        let coalesce = extend && matches!(self.group, Some((g, prev)) if g == group && now.duration_since(prev) < Duration::from_secs(1));
+        if !coalesce {
+            let before = self.snapshot();
+            Self::remember(&mut self.undo, before);
+        }
+        self.group = (group != Group::Single).then_some((group, now));
+        self.redo.clear();
+    }
+
+    fn replace(&mut self, range: Range<usize>, value: &str, limit: usize, group: Group) {
         let used = self.text[..range.start].chars().count() + self.text[range.end..].chars().count();
-        let add: String = value.chars().filter(|c| !c.is_control()).take(limit.saturating_sub(used)).collect();
-        if range.is_empty() && add.is_empty() {
-            return;
+        let clean: String = value.chars().filter(|&c| self.allow_char(c)).collect();
+        let mut room = limit.saturating_sub(used);
+        let add = clean.graphemes(true).take_while(|g| {
+            let n = g.chars().count();
+            if n > room { return false }
+            room -= n;
+            true
+        }).map(str::len).sum::<usize>();
+        if add == 0 && !clean.is_empty() { return }
+        let stop = range.start + add;
+        if self.text[range.clone()] != clean[..add] {
+            self.track_edit(group, self.range().is_empty());
+            self.text.replace_range(range, &clean[..add]);
+            self.pointer.stops.clear();
+        } else {
+            self.group = None;
         }
-        if self.undo.len() == 64 {
-            self.undo.pop_front();
-        }
-        self.undo.push_back((self.text.clone(), self.caret, self.anchor));
-        self.text.replace_range(range.clone(), &add);
-        self.position(range.start + add.len(), false);
-        self.stops.clear();
+        // A newly inserted combining mark or ZWJ can join the clusters on either side.
+        let next = if stop == 0 { 0 } else {
+            self.text.grapheme_indices(true).find(|&(i, _)| i >= stop).map_or(self.text.len(), |(i, _)| i)
+        };
+        self.position(next, false);
     }
 
-    fn undo(&mut self) {
-        if let Some((text, caret, anchor)) = self.undo.pop_back() {
+    fn restore(&mut self, redo: bool) {
+        self.group = None;
+        let saved = if redo { self.redo.pop_back() } else { self.undo.pop_back() };
+        if let Some(Snapshot { text, caret, anchor }) = saved {
+            let before = self.snapshot();
+            Self::remember(if redo { &mut self.undo } else { &mut self.redo }, before);
             (self.text, self.caret, self.anchor) = (text, caret, anchor);
-            self.stops.clear();
+            self.pointer.stops.clear();
         }
     }
 
-    pub(super) fn character(&mut self, unit: u16, limit: usize) {
+    pub(crate) fn character(&mut self, unit: u16, limit: usize) {
+        self.pointer.double = None;
         if (0xd800..=0xdbff).contains(&unit) {
             self.high = Some(unit);
             return;
         }
         let units = self.high.take().filter(|_| (0xdc00..=0xdfff).contains(&unit)).into_iter().chain([unit]);
         let Some(Ok(c)) = char::decode_utf16(units).next() else { return };
-        if !c.is_control() {
-            self.replace(self.range(), c.encode_utf8(&mut [0; 4]), limit);
+        if self.allow_char(c) {
+            self.replace(self.range(), c.encode_utf8(&mut [0; 4]), limit, Group::Typing);
         }
     }
 
-    fn paste(&mut self, pasted: &str, mode: Option<FieldMode>, limit: usize) {
-        let add = match mode {
-            Some(FieldMode::Import) => pasted.chars().filter(|c| !c.is_whitespace() && !c.is_control()).collect(),
-            _ => pasted.replace(['\t', '\r', '\n'], " "),
+    fn paste(&mut self, pasted: &str, limit: usize) {
+        let add = if self.compact_paste {
+            pasted.chars().filter(|c| !c.is_whitespace() && !c.is_control()).collect()
+        } else if self.password {
+            pasted.chars().filter(|c| !c.is_control()).collect()
+        } else {
+            pasted.replace("\r\n", " ").replace(['\t', '\r', '\n'], " ")
         };
-        if add.chars().any(|c| !c.is_control()) {
-            self.replace(self.range(), &add, limit);
+        if add.chars().any(|c| self.allow_char(c)) {
+            self.replace(self.range(), &add, limit, Group::Single);
         }
     }
 
     fn copy(&mut self, cut: bool, write: impl FnOnce(&str) -> bool) {
+        if self.password { return }
         let range = self.range();
         if !range.is_empty() && write(&self.text[range.clone()]) && cut {
-            self.replace(range, "", 0);
+            self.replace(range, "", 0, Group::Single);
         }
     }
 
-    pub(super) unsafe fn key(&mut self, h: HWND, vk: u16, mode: Option<FieldMode>, limit: usize) -> bool {
-        let ctrl = GetKeyState(VK_CONTROL as i32) < 0 && GetKeyState(VK_MENU as i32) >= 0;
-        let shift = GetKeyState(VK_SHIFT as i32) < 0;
+    fn clipboard_key(vk: u16, ctrl: bool, shift: bool) -> Option<Command> {
+        match (vk, ctrl, shift) {
+            (VK_C, true, _) | (VK_INSERT, true, false) => Some(Command::Copy),
+            (VK_X, true, _) | (VK_DELETE, false, true) => Some(Command::Cut),
+            (VK_V, true, _) | (VK_INSERT, false, true) => Some(Command::Paste),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn uses_clipboard(vk: u16, ctrl: bool, shift: bool) -> bool {
+        Self::clipboard_key(vk, ctrl, shift).is_some()
+    }
+
+    pub(crate) unsafe fn command(&mut self, h: HWND, command: Command, limit: usize) {
+        self.high = None;
+        self.pointer.double = None;
+        self.group = None;
+        match command {
+            Command::Undo => self.restore(false),
+            Command::Redo => self.restore(true),
+            Command::Cut | Command::Copy => self.copy(matches!(command, Command::Cut), |s| hist::set_text(h, s)),
+            Command::Paste => {
+                if let Some(pasted) = hist::get_text_capped(h, limit.saturating_mul(2)) {
+                    self.paste(&pasted, limit);
+                }
+            }
+            Command::Delete => self.replace(self.range(), "", limit, Group::Single),
+            Command::SelectAll => {
+                self.anchor = 0;
+                self.caret = self.text.len();
+            }
+        }
+    }
+
+    /// Only keep flags while Windows tracks the menu. A password must never leave the field.
+    pub(crate) fn menu_options(&self) -> impl Fn(Command) -> bool + use<> {
+        let has_selection = !self.range().is_empty();
+        let (undo, redo) = (!self.undo.is_empty(), !self.redo.is_empty());
+        let (password, any) = (self.password, !self.text.is_empty());
+        move |command| match command {
+            Command::Undo => undo,
+            Command::Redo => redo,
+            Command::Cut | Command::Copy => has_selection && !password,
+            Command::Delete => has_selection,
+            Command::Paste => unsafe { IsClipboardFormatAvailable(hist::CF_UNICODETEXT) != 0 },
+            Command::SelectAll => any,
+        }
+    }
+
+    /// Call outside a borrow of UI state because native popup menus and the clipboard can re-enter Win32.
+    pub(crate) unsafe fn context(&mut self, h: HWND, pt: POINT, limit: usize) {
+        if let Some(command) = popup(h, pt, self.menu_options()) {
+            self.command(h, command, limit);
+        }
+    }
+
+    pub(crate) unsafe fn input(&mut self, h: HWND, vk: u16, ctrl: bool, shift: bool, limit: usize) -> bool {
+        self.pointer.double = None;
+        let command = Self::clipboard_key(vk, ctrl, shift).or(match (vk, ctrl, shift) {
+            (VK_A, true, _) => Some(Command::SelectAll),
+            (VK_Z, true, false) => Some(Command::Undo),
+            (VK_Y, true, _) | (VK_Z, true, true) => Some(Command::Redo),
+            _ => None,
+        });
+        if let Some(command) = command {
+            self.command(h, command, limit);
+            return true;
+        }
         let mut range = self.range();
         match vk {
             VK_LEFT | VK_RIGHT | VK_HOME | VK_END => {
+                self.group = None;
                 let to = match vk {
                     VK_HOME => 0,
                     VK_END => self.text.len(),
-                    VK_LEFT if !shift && !range.is_empty() => range.start,
-                    VK_RIGHT if !shift && !range.is_empty() => range.end,
-                    _ => self.step(vk == VK_RIGHT),
+                    VK_LEFT if !ctrl && !shift && !range.is_empty() => range.start,
+                    VK_RIGHT if !ctrl && !shift && !range.is_empty() => range.end,
+                    _ => self.step(vk == VK_RIGHT, ctrl),
                 };
                 self.position(to, shift);
             }
             VK_BACK | VK_DELETE => {
+                let group = if ctrl || !range.is_empty() { Group::Single } else if vk == VK_BACK { Group::Backspace } else { Group::Delete };
                 if range.is_empty() {
-                    if vk == VK_BACK {
-                        range.start = self.step(false);
-                    } else {
-                        range.end = self.step(true);
-                    }
+                    if vk == VK_BACK { range.start = self.step(false, ctrl); } else { range.end = self.step(true, ctrl); }
                 }
-                self.replace(range, "", limit);
+                self.replace(range, "", limit, group);
             }
-            VK_A if ctrl => {
-                self.anchor = 0;
-                self.caret = self.text.len();
-            }
-            VK_C | VK_X if ctrl => self.copy(vk == VK_X, |s| hist::set_text(h, s)),
-            VK_V if ctrl => {
-                if let Some(pasted) = hist::get_text_capped(h, 2048) {
-                    self.paste(&pasted, mode, limit);
-                }
-            }
-            VK_Z if ctrl => self.undo(),
             _ => return false,
         }
+        self.high = None;
         true
-    }
-
-    pub(super) fn point(&mut self, x: i32, extend: bool) {
-        if let Some(&(to, _)) = self.stops.iter().min_by_key(|&&(_, px)| (px - x).abs()) {
-            self.position(to, extend);
-        }
-    }
-
-    // Measure and draw with the same selected GDI font. Advances are per UTF-16 code unit,
-    // but a mouse press must land on a whole character, including a surrogate pair.
-    pub(super) unsafe fn draw(&mut self, dc: HDC, rect: RECT) {
-        let p = pal();
-        let units: Vec<u16> = self.text.encode_utf16().collect();
-        let mut dx = vec![0; units.len() + 1];
-        if !units.is_empty() {
-            GetTextExtentExPointW(dc, units.as_ptr(), units.len() as i32, i32::MAX, null_mut(), dx[1..].as_mut_ptr(), &mut SIZE::default());
-        }
-        self.stops.clear();
-        let mut n = 0;
-        for (i, c) in self.text.char_indices() {
-            self.stops.push((i, dx[n]));
-            n += c.len_utf16();
-        }
-        self.stops.push((self.text.len(), dx[n]));
-        let at = |i| self.stops.iter().find(|(b, _)| *b == i).map_or(0, |&(_, x)| x);
-        let (a, b) = (at(self.anchor), at(self.caret));
-        let room = (rect.right - rect.left - sc(2)).max(1);
-        self.offset = self.offset.min(b).max(b - room).min((dx[n] - room).max(0));
-        let x = rect.left - self.offset;
-        for (_, px) in &mut self.stops {
-            *px += x;
-        }
-        let saved = SaveDC(dc);
-        IntersectClipRect(dc, rect.left, rect.top, rect.right, rect.bottom);
-        let mid = (rect.top + rect.bottom) / 2;
-        if a != b {
-            fill(dc, RECT { left: x + a.min(b), right: x + a.max(b), top: mid - sc(11), bottom: mid + sc(11) }, mix(p.bg, p.accent, 0.45), sc(4));
-        }
-        if n > 0 {
-            SetTextColor(dc, p.text);
-            DrawTextW(dc, units.as_ptr(), n as i32, &mut RECT { left: x, right: x + dx[n] + sc(5), ..rect }, DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-        }
-        fill(dc, RECT { left: x + b, right: x + b + sc(2), top: mid - sc(9), bottom: mid + sc(9) }, p.accent, 0);
-        RestoreDC(dc, saved);
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reversed_drag_copy_cut_and_undo_preserve_utf8_boundaries() {
-        let mut line = Line::selected("A中🙂B".into());
-        line.stops = vec![(0, 10), (1, 20), (4, 35), (8, 50), (9, 60)];
-        line.point(51, false);
-        line.point(19, true);
-        assert_eq!(&line.text[line.range()], "中🙂");
-        let mut copied = String::new();
-        line.copy(false, |s| { copied = s.into(); true });
-        assert_eq!(copied, "中🙂");
-        line.copy(true, |_| false);
-        assert_eq!(line.text, "A中🙂B"); // clipboard busy
-        line.copy(true, |_| true);
-        assert_eq!(line.text, "AB");
-        line.undo();
-        assert_eq!((line.anchor, line.caret), (8, 1));
-        line.character('文' as u16, 60);
-        assert_eq!(line.text, "A文B");
-    }
-
-    #[test]
-    fn pastes_keep_field_rules_and_count_characters_after_replacement() {
-        let mut line = Line::selected("old".into());
-        line.paste(" 外\t观\n名 ", Some(FieldMode::Rename(0)), 60);
-        assert_eq!(line.text, " 外 观 名 ");
-        line.undo();
-        line.paste("雨\t100%\n", Some(FieldMode::ShotPrefix), 60);
-        assert_eq!(line.text, "雨 100% ");
-        line.undo();
-        line.paste(" A\tB\r\nC ", Some(FieldMode::Import), 1024);
-        assert_eq!(line.text, "ABC");
-        line.paste(&"ü".repeat(1024), Some(FieldMode::Import), 1024);
-        assert_eq!(line.text.chars().count(), 1024);
-        let mut name = Line::selected("中".repeat(60));
-        name.position(3, false);
-        name.position(6, true);
-        name.paste("XY", Some(FieldMode::Rename(0)), 60);
-        assert_eq!(name.text, format!("中X{}", "中".repeat(58)));
-    }
-
-    #[test]
-    fn search_accepts_surrogate_pairs_and_clears_undo_with_the_query() {
-        let mut line = Line::default();
-        for unit in format!("{}🙂X", "中".repeat(63)).encode_utf16() {
-            line.character(unit, 64);
-        }
-        assert!(line.text.ends_with('🙂'));
-        assert_eq!(line.text.chars().count(), 64);
-        line.undo();
-        assert_eq!(line.text, "中".repeat(63));
-        Q.set(line);
-        Q.take();
-        Q.with_borrow_mut(|q| {
-            q.undo();
-            assert!(q.text.is_empty());
-        });
-    }
-}
+mod tests;
