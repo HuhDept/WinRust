@@ -26,7 +26,6 @@ struct Dlg {
     hot: Hot,
     tracking: bool,
     brush: HBRUSH,
-    fonts: [isize; 2], // labels, the rest
 }
 
 impl Dlg {
@@ -43,7 +42,17 @@ fn with<T>(f: impl FnOnce(&mut Dlg) -> T) -> Option<T> { DLG.with_borrow_mut(|d|
 unsafe fn lay_of(hw: HWND) -> Lay {
     let mut rc: RECT = std::mem::zeroed();
     GetClientRect(hw, &mut rc);
-    lay(rc.right, rc.bottom, with(|d| d.replace).unwrap_or(false))
+    let replace = with(|d| d.replace).unwrap_or(false);
+    ui::at_dpi_of(hw, || lay(rc.right, rc.bottom, replace))
+}
+
+/// The edit boxes in their fields: when the window opens and when it comes to a monitor of another scale.
+unsafe fn fit(hw: HWND, edits: [HWND; 2]) {
+    let l = lay_of(hw);
+    ui::at_dpi_of(hw, || for (e, r) in edits.into_iter().zip(l.pills) {
+        let (dx, dy) = (ui::sc(10), ui::sc(5));
+        ui::fit_edit(e, RECT { left: r.left + dx, top: r.top + dy, right: r.right - dx, bottom: r.bottom - dy });
+    });
 }
 
 fn problem_text(p: &Problem) -> String {
@@ -79,7 +88,8 @@ unsafe fn draw(dc: HDC, rc: RECT, d: &Dlg, focus: bool) {
     let p = ui::pal();
     ui::fill(dc, rc, p.bg, 0);
     let l = lay(rc.right, rc.bottom, d.replace);
-    let old = SelectObject(dc, d.fonts[1] as _);
+    let [small, font] = [13, 14].map(|px| ui::kept_font(px, 400, ui::ui_face()));
+    let old = SelectObject(dc, font as _);
     let modes = [
         t!("Имя и номер", "Name and number", ar: "الاسم والرقم", ja: "名前と番号", pt: "Nome e número", zh: "名称和编号", es: "Nombre y número", de: "Name und Nummer", fr: "Nom et numéro", tr: "Ad ve numara", tw: "名稱和編號", ko: "이름과 번호", uk: "Ім'я та номер", pl: "Nazwa i numer"),
         t!("Найти и заменить", "Find and replace", ar: "بحث واستبدال", ja: "検索と置換", pt: "Localizar e substituir", zh: "查找和替换", es: "Buscar y reemplazar", de: "Suchen und ersetzen", fr: "Rechercher et remplacer", tr: "Bul ve değiştir", tw: "尋找和取代", ko: "찾기 및 바꾸기", uk: "Знайти й замінити", pl: "Znajdź i zamień"),
@@ -98,7 +108,7 @@ unsafe fn draw(dc: HDC, rc: RECT, d: &Dlg, focus: bool) {
     } else {
         [t!("Новое имя", "New name", ar: "الاسم الجديد", ja: "新しい名前", pt: "Novo nome", zh: "新名称", es: "Nuevo nombre", de: "Neuer Name", fr: "Nouveau nom", tr: "Yeni ad", tw: "新名稱", ko: "새 이름", uk: "Нове ім'я", pl: "Nowa nazwa"), ""]
     };
-    SelectObject(dc, d.fonts[0] as _);
+    SelectObject(dc, small as _);
     for (r, label) in l.pills.iter().zip(labels).filter(|(_, label)| !label.is_empty()) {
         ui::text(dc, label, RECT { top: r.top - ui::sc(22), bottom: r.top - ui::sc(2), ..*r }, p.dim, DT_LEFT);
         ui::fill(dc, *r, ui::pill(), ui::sc(8));
@@ -120,7 +130,7 @@ unsafe fn draw(dc: HDC, rc: RECT, d: &Dlg, focus: bool) {
         ui::text(dc, &more, RECT { top, bottom: top + row, ..l.preview }, p.dim, DT_LEFT);
     }
     if let Some(e) = &d.plan.problem { ui::text(dc, &problem_text(e), l.problem, ui::error_red(), DT_LEFT); }
-    SelectObject(dc, d.fonts[1] as _);
+    SelectObject(dc, font as _);
     ui::fill(dc, l.cancel, mix(p.bg, p.text, if d.hot == Hot::Cancel { 0.14 } else { 0.08 }), ui::sc(16));
     ui::text(dc, t!("Отмена", "Cancel", ar: "إلغاء الأمر", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消", ko: "취소", uk: "Скасувати", pl: "Anuluj"), l.cancel, p.text, DT_CENTER);
     let (bg, fg) = if !d.ready() { (mix(p.bg, p.text, 0.05), p.dim) } else { (mix(p.accent, p.text, if d.hot == Hot::Rename { 0.15 } else { 0.0 }), on_accent()) };
@@ -201,8 +211,12 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: usize, lp: isize) -> LRES
         [(&l.modes[0], Hot::Number), (&l.modes[1], Hot::Replace), (&l.cancel, Hot::Cancel), (&l.rename, Hot::Rename)].into_iter().find(|(r, _)| inside(r)).map_or(Hot::None, |(_, h)| h)
     };
     match msg {
-        WM_PAINT => on_paint(hw),
+        WM_PAINT => ui::at_dpi_of(hw, || on_paint(hw)),
         WM_ERASEBKGND => return 1,
+        WM_DPICHANGED => {
+            ui::take_dpi_rect(hw, lp);
+            if let Some(edits) = with(|d| d.edits) { fit(hw, edits); }
+        }
         WM_CTLCOLOREDIT => {
             SetTextColor(wp as HDC, ui::pal().text);
             SetBkColor(wp as HDC, ui::pill());
@@ -259,15 +273,15 @@ pub(super) unsafe fn ask(h: HWND, items: Vec<Item>, taken: HashSet<String>) -> O
     let (x, y) = appchooser::centred(owner, ww, wh);
     let win = CreateWindowExW(ex, class.as_ptr(), w(&title).as_ptr(), style, x, y, ww, wh, owner, ptr::null_mut(), inst, ptr::null());
     if win.is_null() { return None; }
-    let (brush, fonts) = (CreateSolidBrush(ui::pill()), [ui::font(13, 400, ui::ui_face()), ui::font(14, 400, ui::ui_face())]);
-    DLG.set(Some(Dlg { win, edits: [ptr::null_mut(); 2], replace: false, items, taken, plan: Plan::default(), first: 0, ok: false, done: false, hot: Hot::None, tracking: false, brush, fonts }));
-    let edits = lay_of(win).pills.map(|r| {
-        let e = CreateWindowExW(0, w("EDIT").as_ptr(), ptr::null(), WS_CHILD | ES_AUTOHSCROLL as u32, r.left + ui::sc(10), r.top + ui::sc(5), r.right - r.left - ui::sc(20), r.bottom - r.top - ui::sc(10), win, 0 as _, inst, ptr::null());
-        SendMessageW(e, WM_SETFONT, fonts[1] as usize, 1);
+    let brush = CreateSolidBrush(ui::pill());
+    DLG.set(Some(Dlg { win, edits: [ptr::null_mut(); 2], replace: false, items, taken, plan: Plan::default(), first: 0, ok: false, done: false, hot: Hot::None, tracking: false, brush }));
+    let edits = [(); 2].map(|_| {
+        let e = CreateWindowExW(0, w("EDIT").as_ptr(), ptr::null(), WS_CHILD | ES_AUTOHSCROLL as u32, 0, 0, 0, 0, win, 0 as _, inst, ptr::null());
         SendMessageW(e, EM_LIMITTEXT, 255, 0);
         SetWindowSubclass(e, Some(edit_proc), 1, 0);
         e
     });
+    fit(win, edits);
     with(|d| d.edits = edits);
     SetWindowTextW(edits[0], w(&stem).as_ptr()); // EN_CHANGE makes the first preview
     SendMessageW(edits[0], EM_SETSEL, 0, -1);
@@ -288,6 +302,5 @@ pub(super) unsafe fn ask(h: HWND, items: Vec<Item>, taken: HashSet<String>) -> O
     if !owner.is_null() { SetForegroundWindow(owner); }
     let d = DLG.take()?;
     DeleteObject(d.brush as _);
-    for f in d.fonts { DeleteObject(f as _); }
     d.ok.then_some(d.plan.pairs)
 }

@@ -6,6 +6,7 @@ use super::*;
 use std::{cell::{Cell, RefCell}, collections::HashMap, path::Path};
 use windows_sys::Win32::{Graphics::Gdi::*, System::SystemInformation::GetTickCount64};
 
+mod dialog_dpi;
 mod frame;
 mod thumb_rename;
 mod list_draw;
@@ -38,6 +39,7 @@ pub(crate) mod fitted;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use dialog_dpi::*;
 pub(crate) use frame::freeze;
 pub use frame::{dark_mode, dark_title, show_painted, restyle, style_browser_list, style_list};
 pub use thumb_rename::{DETAILS_ROW_H, ROW_H, begin_rename, clamp_rename_pos, end_rename, row_height};
