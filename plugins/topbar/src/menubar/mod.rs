@@ -83,7 +83,7 @@ pub(crate) fn window() -> Option<HWND> {
 
 /// The panel `k` belongs to what stands in the top bar, so it opens under it.
 pub(crate) fn holds(k: fly::Kind) -> bool {
-    on() && matches!(k, fly::Kind::Quick | fly::Kind::Wifi | fly::Kind::Bt | fly::Kind::Net | fly::Kind::Cal)
+    on() && matches!(k, fly::Kind::Quick | fly::Kind::Volume | fly::Kind::Mixer | fly::Kind::Wifi | fly::Kind::Bt | fly::Kind::Net | fly::Kind::Cal)
 }
 
 /// The button of the panel `k` in the bar: its middle on the screen and half its width. The one under the pointer `at`,

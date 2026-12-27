@@ -85,7 +85,7 @@ fn its_panels_hang_from_it_and_start_stays_at_the_dock() {
     use fly::Kind::*;
     oxid(3, true);
     if !mac_dock() { return; }
-    assert!([Quick, Wifi, Bt, Cal].into_iter().all(holds));
+    assert!([Quick, Volume, Mixer, Wifi, Bt, Net, Cal].into_iter().all(holds));
     assert!(![Start, Menu, Tools].into_iter().any(holds));
     let (screen, bar) = ([0, 0, 1920, 1080], [0, 0, 1920, 28]);
     let top = workarea::Edge::Top;
@@ -93,7 +93,7 @@ fn its_panels_hang_from_it_and_start_stays_at_the_dock() {
     assert_eq!(second::menu_pos(20, Some(screen), bar, 200, 300, 8, top), (8, 36)); // the logo's menu
     assert_eq!(second::menu_pos(1900, Some(screen), bar, 200, 300, 8, top), (1712, 36));
     TEST_ON.set(false);
-    assert!(![Quick, Wifi, Bt, Cal].into_iter().any(holds));
+    assert!(![Quick, Volume, Mixer, Wifi, Bt, Net, Cal].into_iter().any(holds));
 }
 
 #[test]

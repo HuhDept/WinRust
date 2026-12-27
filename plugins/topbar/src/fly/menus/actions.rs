@@ -209,7 +209,10 @@ pub(crate) unsafe fn speaker_menu(cx: i32) {
     let rows = entries.iter().map(|&(_, label)| MItem::new(label)).collect();
     menu(cx, None, rows, move |i| match entries[i].0 {
         SpeakerAction::Mixer => crate::fly::mixer::open(false, PICK_BAR.take()),
-        SpeakerAction::Output => output_menu(false),
+        SpeakerAction::Output => match PICK_BAR.take() { // over the bar this menu was on
+            Some(bar) => pop_from::menu_on(bar, MENU_X.get(), crate::at_top(), || output_menu(false)),
+            None => output_menu(false),
+        },
         SpeakerAction::Settings => open(&wide("ms-settings:sound")),
         SpeakerAction::MoreSettings => open(&wide("mmsys.cpl")),
     });
