@@ -1,6 +1,7 @@
 //! Audio and video through Media Foundation (MFPlay), so whatever codecs Windows has. The playlist is the file's folder,
 //! or what was dropped / loaded from .m3u. Subtitles come from .srt files and show in a strip under the picture.
 //! The window is hand-painted in the WinRust palette (draw.rs, theme.rs): it takes the style picked in the bar live.
+mod delete;
 mod gdip;
 mod icons;
 mod layout;
