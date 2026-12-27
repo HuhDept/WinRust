@@ -92,9 +92,10 @@ pub enum Style {
     Sakura,     // blush pink, light, with soft glows
     Lagoon,     // deep turquoise, dark, with soft glows
     Caelestia,  // a side bar on the left inside a rounded screen frame, coloured from the wallpaper
+    Win81,      // Windows 8.1 Metro: flat solid colours, square corners, no glass
 }
 
-pub const ALL: [Style; 15] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7, Style::Win7Dark, Style::Win11Light, Style::Win11Dark, Style::Mac, Style::Sakura, Style::Lagoon, Style::Caelestia];
+pub const ALL: [Style; 16] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7, Style::Win7Dark, Style::Win11Light, Style::Win11Dark, Style::Mac, Style::Sakura, Style::Lagoon, Style::Caelestia, Style::Win81];
 
 impl Style {
     pub fn name(self) -> &'static str {
@@ -114,6 +115,7 @@ impl Style {
             Style::Win11Light => "win11-light",
             Style::Win11Dark => "win11-dark",
             Style::Mac => "oxid",
+            Style::Win81 => "win81",
         }
     }
     /// The name the user sees.
@@ -134,6 +136,7 @@ impl Style {
             Style::Caelestia => "Caelestia",
             Style::Sakura => crate::t!("Сакура", "Sakura", ar: "ساكورا", ja: "さくら", pt: "Sakura", zh: "樱花", es: "Sakura", tw: "櫻花", uk: "Сакура", fr: "Sakura", de: "Sakura", tr: "Sakura", ko: "벚꽃", pl: "Sakura"),
             Style::Lagoon => crate::t!("Лагуна", "Lagoon", ar: "لاغون", ja: "ラグーン", pt: "Lagoa", zh: "泻湖", es: "Laguna", tw: "潟湖", uk: "Лагуна", fr: "Lagon", de: "Lagune", tr: "Lagün", ko: "라군", pl: "Laguna"),
+            Style::Win81 => "Windows 8.1",
         }
     }
     /// Unknown or empty text (no file yet, a hand edit) is the normal style.
@@ -361,6 +364,18 @@ mod tests {
         assert_eq!(PALS[10].bg, rgb(32, 32, 32));
         assert_eq!(PALS[9].accent, rgb(0, 103, 192));
         assert_eq!(PALS[10].accent, rgb(96, 205, 255));
+    }
+
+    #[test]
+    fn win81_is_flat_solid_metro_with_square_corners() {
+        assert_eq!(Style::parse(Style::Win81.name()), Style::Win81);
+        assert_eq!(Style::parse("WIN81"), Style::Win81);
+        assert_eq!(Style::Win81.title(), "Windows 8.1");
+        assert!(!Style::Win81.light() && !Style::Win81.glass() && !Style::Win81.beta() && Style::Win81.glows().is_none());
+        assert!(square_with(Style::Win81, Corners::Style));
+        assert!(!square_with(Style::Win81, Corners::Round));
+        let pal = &PALS[ALL.iter().position(|&s| s == Style::Win81).unwrap()];
+        assert_eq!((pal.bg, pal.accent), (rgb(24, 24, 24), rgb(27, 161, 226)));
     }
 
     #[test]

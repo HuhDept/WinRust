@@ -40,7 +40,7 @@ pub(super) fn invalidate_corners() {
 pub(super) fn square_with(s: Style, c: Corners) -> bool {
     match c {
         _ if s == Style::Win98 => true,
-        Corners::Style => s == Style::Terminal,
+        Corners::Style => matches!(s, Style::Terminal | Style::Win81),
         Corners::Round => false,
         Corners::Square => true,
     }
@@ -54,7 +54,7 @@ mod tests {
     #[test]
     fn the_choice_goes_over_the_style_except_in_windows_98() {
         for s in ALL {
-            assert_eq!(square_with(s, Corners::Style), matches!(s, Style::Terminal | Style::Win98), "{s:?}");
+            assert_eq!(square_with(s, Corners::Style), matches!(s, Style::Terminal | Style::Win98 | Style::Win81), "{s:?}");
             assert_eq!(square_with(s, Corners::Round), s == Style::Win98, "{s:?}");
             assert!(square_with(s, Corners::Square), "{s:?}");
         }
