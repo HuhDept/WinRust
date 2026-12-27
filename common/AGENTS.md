@@ -41,6 +41,7 @@ Use it with `#[macro_use] extern crate winrust_common;` at the crate root.
 | `mods.rs` | `.txt` mods (see `mods/README.md`) |
 | `edits.rs` | Ctrl+Backspace for a plain `EDIT` field, which would type a small box instead |
 | `brightness.rs` | brightness of the built-in panel |
+| `adaptive_brightness.rs` | Windows adaptive brightness (`SUB_VIDEO` / `ADAPTBRIGHT`) read, write, and per-scheme uninstall restore |
 | `bt.rs` | which audio endpoint belongs to a paired Bluetooth device |
 | `hdr.rs` | HDR of one display (`state`, `set`) or of all of them at once (`toggle`) |
 | `mem.rs`, `eco.rs`, `calm.rs`, `shell_block.rs`, `audio.rs`, `utf16.rs` | memory lists, efficiency mode (busy programs during a game; minimized programs), shell-process block guard (topbar + rtaskmgr), Core Audio (feature `audio`), UTF-16 rules |
