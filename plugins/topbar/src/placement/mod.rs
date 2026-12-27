@@ -248,6 +248,7 @@ pub(super) unsafe fn note_work_area_healthy() {
 }
 
 
+pub(crate) mod explorer_appbar;
 mod fit;
 mod unlock;
 
