@@ -4,7 +4,7 @@
 #![windows_subsystem = "windows"]
 
 use std::{ptr::null, ptr::null_mut, time::SystemTime};
-use windows::Win32::{Media::MediaFoundation::*, System::Com::*};
+use windows::Win32::{Foundation::HMODULE, Graphics::{Direct3D::*, Direct3D11::*}, Media::MediaFoundation::*, System::Com::*};
 use windows_core::{BSTR, Interface, implement};
 use windows_sys::Win32::{
     Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, POINT},
@@ -78,7 +78,7 @@ struct Surface {
 }
 
 impl Surface {
-    fn new(host: HWND, display: Display, video: String) -> windows_core::Result<Surface> {
+    fn new(host: HWND, display: Display, video: String, dxgi: Option<&IMFDXGIDeviceManager>) -> windows_core::Result<Surface> {
         let (l, t, r, b) = display.rect;
         unsafe {
             let mut at = POINT { x: l, y: t };
@@ -91,11 +91,14 @@ impl Surface {
             let made = (|| {
                 let factory: IMFMediaEngineClassFactory = CoCreateInstance(&CLSID_MFMediaEngineClassFactory, None, CLSCTX_INPROC_SERVER)?;
                 let mut attrs = None;
-                MFCreateAttributes(&mut attrs, 2)?;
+                MFCreateAttributes(&mut attrs, 3)?;
                 let attrs: IMFAttributes = attrs.ok_or_else(windows_core::Error::empty)?;
                 let notify: IMFMediaEngineNotify = Notify(GetCurrentThreadId()).into();
                 attrs.SetUnknown(&MF_MEDIA_ENGINE_CALLBACK, &notify)?;
                 attrs.SetUINT64(&MF_MEDIA_ENGINE_PLAYBACK_HWND, hwnd as usize as u64)?;
+                if let Some(dxgi) = dxgi {
+                    attrs.SetUnknown(&MF_MEDIA_ENGINE_DXGI_MANAGER, dxgi)?;
+                }
                 let engine = factory.CreateInstance(0, &attrs)?;
                 engine.SetLoop(true)?;
                 engine.SetAutoPlay(true)?;
@@ -166,7 +169,7 @@ fn modified() -> Option<SystemTime> {
 }
 
 /// Makes the windows match the settings and the displays. true = something was made or removed.
-fn sync(surfaces: &mut Vec<Surface>, live: &Live) -> bool {
+fn sync(surfaces: &mut Vec<Surface>, live: &Live, dxgi: Option<&IMFDXGIDeviceManager>) -> bool {
     let want: Vec<(Display, String)> = displays().into_iter().filter_map(|d| live.video_for(&d.key).map(|v| (d.clone(), v.to_string()))).collect();
     let before = surfaces.len();
     surfaces.retain(|s| unsafe { IsWindow(s.hwnd) != 0 } && want.iter().any(|(d, v)| *d == s.display && *v == s.video));
@@ -177,7 +180,7 @@ fn sync(surfaces: &mut Vec<Surface>, live: &Live) -> bool {
     }
     let Some(host) = host() else { return changed };
     for (d, v) in missing {
-        match Surface::new(host, d, v) {
+        match Surface::new(host, d, v, dxgi) {
             Ok(s) => {
                 surfaces.push(s);
                 changed = true;
@@ -200,6 +203,23 @@ fn heard(surfaces: &[Surface]) -> Vec<bool> {
     surfaces.iter().enumerate().map(|(i, s)| plays(s) && !surfaces[..i].iter().any(|o| plays(o) && o.video == s.video)).collect()
 }
 
+/// One D3D11 device for every player. Left to itself, the media engine in window mode kept each loop's decoded frames
+/// in video memory (4K: ~110 MB a loop per display, until the card ran out and the wallpaper flickered).
+fn device() -> windows_core::Result<IMFDXGIDeviceManager> {
+    unsafe {
+        let mut d = None;
+        let flags = D3D11_CREATE_DEVICE_VIDEO_SUPPORT | D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+        D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, HMODULE::default(), flags, None, D3D11_SDK_VERSION, Some(&mut d), None, None)?;
+        let d = d.ok_or_else(windows_core::Error::empty)?;
+        let _ = d.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true);
+        let (mut token, mut m) = (0u32, None);
+        MFCreateDXGIDeviceManager(&mut token, &mut m)?;
+        let m = m.ok_or_else(windows_core::Error::empty)?;
+        m.ResetDevice(&d, token)?;
+        Ok(m)
+    }
+}
+
 fn main() -> windows_core::Result<()> {
     unsafe {
         let name = wide(r"Local\WinRustWallpaper");
@@ -214,6 +234,7 @@ fn main() -> windows_core::Result<()> {
         let wc = WNDCLASSW { lpfnWndProc: Some(DefWindowProcW), hInstance: GetModuleHandleW(null()), lpszClassName: class.as_ptr(), hbrBackground: GetStockObject(BLACK_BRUSH) as _, ..std::mem::zeroed() };
         RegisterClassW(&wc);
 
+        let dxgi = device().inspect_err(|e| eprintln!("d3d11: {e}")).ok(); // without one the engine makes its own
         let mut surfaces = vec![];
         let (mut live, mut stamp) = (Live::load(), modified());
         let mut ticks = 0u32;
@@ -236,7 +257,7 @@ fn main() -> windows_core::Result<()> {
                     if ticks.is_multiple_of(60) {
                         surfaces.retain(|s: &Surface| !s.failed()); // tried again every 30 s: its drive may be back
                     }
-                    if sync(&mut surfaces, &live) || edited {
+                    if sync(&mut surfaces, &live, dxgi.as_ref()) || edited {
                         apply_all(&surfaces, &live);
                     }
                     let front = covering();
