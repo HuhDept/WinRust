@@ -125,6 +125,9 @@ fn notify_state(explorer: usize, fullscreen: bool, quiet: bool) -> LRESULT {
 }
 
 pub(crate) unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if msg == super::delivery::SHARED_DELIVERY && super::delivery::release(lp) {
+        return 0;
+    }
     if msg == SET_OVERLAY {
         set_overlay(wp as HWND, lp as HICON);
         return 0;
