@@ -59,17 +59,10 @@ pub(crate) unsafe fn capture_overlay_fullscreen() -> bool {
         return false;
     }
     let style = GetWindowLongW(fg, GWL_STYLE) as u32;
-    if IsZoomed(fg) != 0 && !bare(style) {
-        return false;
-    }
-    let mut r: RECT = zeroed();
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
-    if GetWindowRect(fg, &mut r) == 0 || GetMonitorInfoW(MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST), &mut mi) == 0 {
-        return false;
-    }
-    let m = mi.rcMonitor;
-    if r.left > m.left || r.top > m.top || r.right < m.right || r.bottom < m.bottom {
+    if GetMonitorInfoW(MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST), &mut mi) == 0 { return false; }
+    if !super::detect::window_covers_monitor(fg, mi.rcMonitor, style, IsZoomed(fg) != 0) {
         return false;
     }
     let exs = GetWindowLongW(fg, GWL_EXSTYLE) as u32;

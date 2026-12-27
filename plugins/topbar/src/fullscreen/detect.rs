@@ -231,7 +231,7 @@ unsafe fn covers_own_monitor(w: HWND) -> bool {
     window_covers_monitor(w, mi.rcMonitor, GetWindowLongW(w, GWL_STYLE) as u32, IsZoomed(w) != 0)
 }
 
-unsafe fn window_covers_monitor(w: HWND, monitor: RECT, style: u32, zoomed: bool) -> bool {
+pub(super) unsafe fn window_covers_monitor(w: HWND, monitor: RECT, style: u32, zoomed: bool) -> bool {
     if zoomed && !bare(style) {
         return false;
     }

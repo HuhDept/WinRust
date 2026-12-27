@@ -193,6 +193,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             if wp == ABN_FULLSCREENAPP as usize {
                 fs_update(hwnd);
             } else if wp == ABN_POSCHANGED as usize && work_area_drifted() {
+                DRIFT_NEED_PLACE.set(true);
                 SetTimer(hwnd, DRIFT_DEBOUNCE_TIMER, 150, None);
             }
         }

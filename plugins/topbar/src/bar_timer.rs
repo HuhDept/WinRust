@@ -159,8 +159,9 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             // Explorer broadcasts SPI_SETWORKAREA several times while a fullscreen app or capture overlay opens and
             // closes: fuse the burst into one correction instead of spending the whole budget on one transition
             KillTimer(hwnd, DRIFT_DEBOUNCE_TIMER);
+            let need_place = DRIFT_NEED_PLACE.replace(false);
             if work_area_drifted() && may_fix_drift() {
-                fix_work_area_drift(hwnd);
+                if need_place { place(hwnd); } else { fix_work_area_drift(hwnd); }
             }
         }
         _ if wp == 7 => {
