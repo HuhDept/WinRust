@@ -1,4 +1,5 @@
-//! The top bar's picture: its glass, the logo and the app's name, then the dock's right group.
+//! The top bar's picture: its glass, the logo, the app's name and menus, the dock's right group, and a maximized app's
+//! window buttons.
 
 use super::*;
 
@@ -33,12 +34,9 @@ unsafe fn content(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     SelectObject(dc, fonts[3]);
     unread::paint(dc, cr, air);
     let from = logo.1 + unread::width();
-    let name = RECT { left: from + sc(8), right: (from + sc(368)).min(speed::name_limit(&l)), ..cr };
-    let app = left::app_in_front();
-    text(dc, &app, name, pal().text, DT_LEFT);
-    let (w, _) = winrust_common::dwrite::measure_text(dc, &app, 0, DT_SINGLELINE | DT_NOPREFIX);
-    speed::name_ends((name.left + w).min(name.right));
+    speed::name_ends(title::paint_left(dc, cr, &left::app_in_front(), (from, speed::name_limit(&l)), fonts, air));
     speed::paint(dc, cr, &l, fonts[1], air);
     mac::right_group(dc, cr, &l, fonts, air);
+    title::paint_buttons(dc, cr, fonts, air);
     winrust_common::dwrite::finish_text_frame();
 }

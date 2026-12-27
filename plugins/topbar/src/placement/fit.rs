@@ -47,7 +47,7 @@ pub(crate) fn trim_reserved_edges(outer: [i32; 4], visible: [i32; 4], screen: [i
 /// Check the foreground window on the existing timer so maximizing in place needs no extra WinEvent hook.
 pub(crate) unsafe fn keep_maximized_clear_of_bar(w: HWND) {
     let candidate = || {
-        if w.is_null() || IsWindowVisible(w) == 0 || IsIconic(w) != 0 || IsZoomed(w) == 0 {
+        if w.is_null() || IsWindowVisible(w) == 0 || IsIconic(w) != 0 || IsZoomed(w) == 0 || menubar::title::lifted(w) {
             return None;
         }
         let mut mi: MONITORINFO = zeroed();

@@ -23,7 +23,7 @@ pub(crate) fn next_spot((x, y): (i32, i32), mons: &[[i32; 4]]) -> Option<(i32, i
 }
 
 /// Moves a window to the next monitor, left to right and round again (#314); a maximized one stays maximized.
-pub(super) unsafe fn next_monitor(w: HWND) {
+pub(crate) unsafe fn next_monitor(w: HWND) {
     if IsHungAppWindow(w) != 0 {
         return; // moving it would wait for its thread and freeze the bar
     }

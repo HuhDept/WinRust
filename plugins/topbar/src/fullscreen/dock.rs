@@ -163,6 +163,7 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
     });
     if mac_dock() {
         mac::fit_app(GetForegroundWindow()); // a window just maximized gets its app's height without waiting for the 1 s tick
+        menubar::title::update();
     }
     let mac_cov = mac_dock() && mac::covered(hwnd);
     let keep = primary_keep_open(pt, over);

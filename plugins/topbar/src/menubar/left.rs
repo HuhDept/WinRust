@@ -10,6 +10,7 @@ pub(super) fn logo() -> (i32, i32) {
 /// What the app in front is called; over the desktop, the desktop's own name.
 pub(super) unsafe fn app_in_front() -> String {
     thread_local! { static LAST: RefCell<(isize, String)> = const { RefCell::new((0, String::new())) }; }
+    if let Some(name) = title::sampled() { return name; }
     let w = APP_FG.get(); // not our own panels: the app they were opened over stays
     let mut class = [0u16; 32];
     let n = GetClassNameW(w, class.as_mut_ptr(), 32).max(0) as usize;

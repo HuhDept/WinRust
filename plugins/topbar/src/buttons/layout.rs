@@ -14,7 +14,8 @@ pub(crate) fn layout_with_inset(w: i32, inset: i32) -> Layout {
             let end = (w - pad + mac::divider_room(), w - pad + mac::divider_room());
             return dock_layout(pad, Right { apps: end, wid: end, sys: end, power: end, clock: end });
         }
-        let clock = (w - pad - clock_w(), w - pad);
+        let edge = w - pad - menubar::title::room(); // a maximized app's window buttons stand in the corner
+        let clock = (edge - clock_w(), edge);
         let speed = |at| menubar::speed::room(at); // the network speed, in the place it was given
         let bell = if mac::bell_w() > 0 { mac::bell_w() + g } else { 0 }; // the bell stands between them and the clock
         let end = clock.0 - speed(menubar::speed::Place::Clock) - g - bell;

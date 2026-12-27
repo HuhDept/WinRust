@@ -10,6 +10,7 @@ mod mouse;
 pub(crate) mod speed;
 #[cfg(test)]
 mod tests;
+pub(crate) mod title;
 pub(crate) mod unread;
 
 const H: i32 = 28; // logical px
@@ -53,6 +54,9 @@ thread_local! { pub(crate) static TEST_ON: Cell<bool> = const { Cell::new(false)
 pub(crate) fn part() -> Part {
     if GROUP.get() { Part::Group } else if on() && !second::lent() { Part::Dock } else { Part::Whole }
 }
+
+/// The setting for the title bars in it.
+pub(crate) fn title_words() -> (&'static str, &'static str) { title::setting_words() }
 
 /// Runs `f` with the dock's code laying out and drawing the top bar.
 unsafe fn as_group<R>(f: impl FnOnce() -> R) -> R {
@@ -151,6 +155,7 @@ pub(crate) unsafe fn tick() {
     if speed::read() | unread::read() {
         InvalidateRect(w, null(), 0);
     }
+    title::update();
     let now = mac::under(GetForegroundWindow(), w);
     let was = UNDER.replace(now);
     if now.0 != was.0 || (now.0 && now.1 != was.1) {
@@ -201,6 +206,7 @@ pub(crate) unsafe fn preview() {
     LANG_LABEL.set(lang::short_of(GetKeyboardLayout(0) as u32 & 0xffff));
     refresh_status();
     speed::sample();
+    if std::env::var_os("OXID_PREVIEW_TITLE").is_some() { title::sample(); }
     if std::env::var_os("OXID_PREVIEW_UNREAD").is_some() { unread::sample(&[(0, 3), (1, 12)]); }
     sync();
 }

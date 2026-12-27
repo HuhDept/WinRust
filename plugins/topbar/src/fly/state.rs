@@ -99,11 +99,12 @@ pub struct MItem {
     pub close: bool, // a window's row: a × on hover (and a middle click) closes that window only (#401)
     pub sym: &'static str, // a symbol of the icon font in place of an icon (the macOS style)
     pub head: bool,  // a section caption (a jump list's "Tasks"): small dim text, not clickable
+    pub off: bool,   // grey: it is there but cannot be picked now
 }
 
 impl MItem {
     pub fn new(label: impl Into<String>) -> Self {
-        MItem { icon: null_mut(), label: label.into(), sub: String::new(), tag: Default::default(), hint: "".into(), on: false, danger: false, sep: false, close: false, sym: "", head: false }
+        MItem { icon: null_mut(), label: label.into(), sub: String::new(), tag: Default::default(), hint: "".into(), on: false, danger: false, sep: false, close: false, sym: "", head: false, off: false }
     }
     pub fn head(label: impl Into<String>) -> Self {
         MItem { head: true, ..MItem::new(label) }

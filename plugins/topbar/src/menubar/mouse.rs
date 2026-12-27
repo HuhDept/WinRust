@@ -12,6 +12,9 @@ pub(super) unsafe fn hit(hwnd: HWND, x: i32) -> i32 {
         return LOGO; // it reaches the screen's corner
     }
     if let Some(h) = unread::hit(x) { return h; }
+    let mut c: RECT = zeroed();
+    GetClientRect(hwnd, &mut c);
+    if let Some(h) = title::hit(x, c.right) { return h; }
     as_group(|| {
         let l = group_layout(hwnd);
         if speed::at(&l).is_some_and(|(a, b)| (a..b).contains(&x)) {
@@ -58,7 +61,7 @@ unsafe fn hover(hwnd: HWND, h: i32) {
     tray::hover::leave(hwnd);
     InvalidateRect(hwnd, null(), 0);
     if fly::any_open() {
-        return;
+        return title::slide(hwnd, h);
     }
     let Some(cell) = cell(hwnd, h) else { return };
     let icon = usize::try_from(h - TAPP - 1).ok().and_then(|k| tray::bar_idx().get(k).copied()).filter(|_| h < TAPP + 100);
@@ -74,10 +77,12 @@ unsafe fn press_at(hwnd: HWND, x: i32, left: bool) {
     let h = hit(hwnd, x);
     HELD.set(None);
     if h == NONE {
-        if left && fly::any_open() { fly::close(); }
+        if left && fly::any_open() { return fly::close(); }
+        if left { title::empty(hwnd, x); }
         return;
     }
     press(hwnd, h);
+    if title::is(h) { return title::press(hwnd, h, left); }
     // a tray icon's click waits for the release, as on the dock
     if let Some(key) = tray_key(h).filter(|_| left) {
         if fly::any_open() { fly::close(); }
@@ -105,8 +110,9 @@ unsafe fn right_click(hwnd: HWND, x: i32) {
     if h != NONE {
         press(hwnd, h);
     }
+    if title::right(hwnd, h) { return; }
     fly::menu_on(hwnd, cx, true, || match h {
-        h if h == NONE || h == SPEED || unread::is(h) => fly::context_menu(cx),
+        h if h == NONE || title::is(h) || h == SPEED || unread::is(h) => fly::context_menu(cx),
         LOGO => start_menu(cx),
         CLOCK | BELL => clock_menu(cx),
         _ => click(h, false, false),
@@ -130,6 +136,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         WM_TIMER if wp == WALL_TIMER => refresh(hwnd),
         WM_SETTINGCHANGE if wp == 0x14 => _ = SetTimer(hwnd, WALL_TIMER, 700, None), // the wallpaper, once it is on screen
         WM_DISPLAYCHANGE => refresh(hwnd),
+        WM_MOUSEMOVE if title::drag() => {}
         WM_MOUSEMOVE => {
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
@@ -142,6 +149,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         WM_LBUTTONDOWN | WM_MBUTTONDOWN => press_at(hwnd, x, msg == WM_LBUTTONDOWN),
         WM_LBUTTONUP => {
             let h = hit(hwnd, x);
+            if title::release(h) { return 0; }
             if HELD.take().is_some_and(|k| tray_key(h) == Some(k)) {
                 click(h, true, false);
             }

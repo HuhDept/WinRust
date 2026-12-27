@@ -116,7 +116,7 @@ pub(crate) unsafe fn glass_bar(hwnd: HWND, round: bool, content: impl FnOnce(HDC
     if !dc.is_null() && !bits.is_null() {
         std::slice::from_raw_parts_mut(bits, (w * h) as usize).fill(0);
         let _frame = liquid::frame(dc, bits, w, h);
-        liquid::home(super::dock_anim::home_pos(hwnd));
+        liquid::home(super::dock_anim::home_pos(hwnd).or_else(|| crate::menubar::title::looks_at(hwnd)));
         liquid::base(hwnd, bits, w, h, if round { mac::radius(h) } else { 0 }, if round { liquid::Mat::Bar } else { liquid::Mat::Strip }, true);
         liquid::home(None);
         SetBkMode(dc, TRANSPARENT as i32);

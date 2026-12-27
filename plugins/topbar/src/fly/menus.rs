@@ -96,6 +96,7 @@ pub fn mark_menu(on: usize) {
 }
 
 pub(super) fn pick_menu(i: usize) {
+    if MITEMS.with_borrow(|m| m.get(i).is_some_and(|it| it.off)) { return; }
     let pick = MPICK.take();
     close();
     MCLOSE.take();

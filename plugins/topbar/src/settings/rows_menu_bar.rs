@@ -36,6 +36,17 @@ pub(super) unsafe fn unread_row() -> Row {
     })
 }
 
+/// The title bars of maximized apps in that bar.
+pub(super) unsafe fn titles_row() -> Row {
+    let (name, hint) = crate::menubar::title_words();
+    toggle(name, crate::opt(Opt::NoTitles) == 0, || {
+        flip(Opt::NoTitles);
+        crate::menubar::title::update();
+        relook(true);
+    })
+    .hint(hint)
+}
+
 /// The glass follows what moves behind it.
 pub(super) unsafe fn live_row() -> Row {
     toggle(t!("Живое стекло", "Live glass", ar: "زجاج حي", ja: "ライブガラス", pt: "Vidro ao vivo", zh: "实时玻璃", es: "Cristal en vivo", de: "Live-Glas", fr: "Verre en direct", tr: "Canlı cam", tw: "即時玻璃", uk: "Живе скло", pl: "Szkło na żywo"), crate::opt(Opt::NoLiveGlass) == 0, || {

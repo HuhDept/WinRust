@@ -272,6 +272,6 @@ mod monitor;
 
 pub(crate) use drag_hook::drag_watch;
 pub(crate) use monitor::send_to;
-use monitor::next_monitor;
+pub(crate) use monitor::next_monitor;
 #[cfg(test)]
 pub(crate) use monitor::{same_spot, next_spot};

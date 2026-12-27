@@ -20,11 +20,12 @@ pub(in crate::fly) unsafe fn mac_menu_row(dc: HDC, rc: RECT, it: &MItem, lit: bo
     if it.sep {
         group_line(dc, rc);
     }
+    let lit = lit && !it.off;
     if lit {
         crate::mac::glass_accent(dc, rc, if it.danger { BAD } else { pal().accent }, 0.2, sc(7));
     }
     let white = rgb(255, 255, 255);
-    let col = if lit { white } else if it.danger { readable(BAD) } else { pal().text };
+    let col = if lit { white } else if it.danger { readable(BAD) } else if it.off { mix(pal().dim, card(), 0.35) } else { pal().text };
     let mut lx = rc.left + sc(12) + lead;
     if !it.sym.is_empty() {
         SelectObject(dc, f_glyph);
