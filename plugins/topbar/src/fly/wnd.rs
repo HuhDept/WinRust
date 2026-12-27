@@ -32,7 +32,7 @@ unsafe extern "system" fn nofg_mouse_hook(n: i32, w: WPARAM, l: LPARAM) -> LRESU
             unfocused_unwatch();
         } else {
             let pt = (*(l as *const MSLLHOOKSTRUCT)).pt;
-            if !point_in_window(hw, pt) && !point_in_any_bar(pt) {
+            if !ime::menu::active() && !point_in_window(hw, pt) && !point_in_any_bar(pt) {
                 unfocused_unwatch();
                 PostMessageW(hw, FLY_DISMISS, 0, 0);
             }
@@ -66,7 +66,7 @@ unsafe fn defer_close_for_drag(hw: HWND, k: Kind) -> bool {
 
 /// Dismisses an open flyout when foreground moves to another process (covers flyouts that never became active).
 pub(crate) unsafe fn on_external_foreground() {
-    if PREVIEW.load(Relaxed) || RECLAIM_TRIES.get() > 0 {
+    if PREVIEW.load(Relaxed) || RECLAIM_TRIES.get() > 0 || ime::menu::active() {
         return;
     }
     let hw = FH.get();
@@ -118,7 +118,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         }
         return DefWindowProcW(hw, msg, wp, lp);
     }
-    let zombie_dismiss = matches!(msg, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_KEYDOWN | FLY_DISMISS)
+    let zombie_dismiss = matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_KEYDOWN | FLY_DISMISS)
         || (msg == WM_ACTIVATE && wp & 0xffff == 0);
     if hw != FH.get() {
         if hw != REPLACING.get() && IsWindowVisible(hw) != 0 && zombie_dismiss {
@@ -205,7 +205,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         }
         FLY_DISMISS => close(),
         WM_ACTIVATE if wp & 0xffff != 0 => unfocused_unwatch(),
-        WM_ACTIVATE if wp & 0xffff == 0 && !PREVIEW.load(Relaxed) => {
+        WM_ACTIVATE if wp & 0xffff == 0 && !PREVIEW.load(Relaxed) && !ime::menu::active() => {
             // A file drag that began elsewhere (desktop icon, folder window) deactivates this panel with the button still
             // down: keep Start open so the drop can land on it, and close once the button is up (timer 6).
             if defer_close_for_drag(hw, k) || own_click::holds(hw) {
@@ -284,9 +284,9 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             TILE_GRAB.set(None); // the button came up elsewhere: the tile must not stay stuck to the pointer
             InvalidateRect(hw, null(), 0);
         }
-        WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_RBUTTONUP | WM_MBUTTONUP | WM_LBUTTONUP | WM_MOUSEWHEEL
+        WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_RBUTTONUP | WM_MBUTTONUP | WM_LBUTTONUP | WM_MOUSEWHEEL
             | winrust_common::touch::WM_GESTURENOTIFY | winrust_common::touch::WM_GESTURE => {
-            if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP) {
+            if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_LBUTTONUP) {
                 crate::here::pressed(hw);
             }
             return wnd_mouse::on_mouse(hw, msg, wp, lp, k, x, y);

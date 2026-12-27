@@ -3163,6 +3163,7 @@ dependencies = [
  "pinyin",
  "rust-glass",
  "serde_json",
+ "unicode-segmentation",
  "windows 0.62.2",
  "windows-core 0.62.2",
  "windows-sys 0.61.2",

@@ -79,7 +79,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
         WM_MOUSELEAVE if k == Kind::Cal => {
             if OVER.take().is_some() { InvalidateRect(hw, null(), 0); }
         }
-        WM_LBUTTONDOWN => {
+        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
             let hit = act_at(k, x, y);
             if k == Kind::Cal && hit.is_none() && quick_time::dismiss() {
                 InvalidateRect(hw, null(), 0);
@@ -114,7 +114,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
             } else if k == Kind::Start {
                 // Search is painted by Start itself. No edit control takes focus when the user clicks the field.
                 if GetActiveWindow() == hw && GetFocus().is_null() { SetFocus(hw); }
-                ime::pointer::press(hw, x, y, wp & 4 != 0); // MK_SHIFT
+                ime::pointer::press(hw, x, y, wp, msg == WM_LBUTTONDBLCLK);
             }
             if FLY.get().is_some() {
                 if k == Kind::Cal && refresh_calendar() { hover_calendar(hw); }
@@ -123,6 +123,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
         }
         WM_RBUTTONUP => {
             match (k, act_at(k, x, y)) {
+                (Kind::Start, None) if ime::pointer::inside(x, y) => ime::pointer::context(hw, x, y),
                 (Kind::Start, Some((_, Act::App(i)))) => app_menu(hw, i, x, y),
                 (Kind::Start, Some((_, Act::Fav(ai)))) => app_menu_of(hw, ai, x, y), // a tile has the menu of its app
                 (Kind::Start, Some((_, Act::PinItem(idx)))) => {

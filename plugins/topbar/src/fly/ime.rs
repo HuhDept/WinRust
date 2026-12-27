@@ -2,10 +2,20 @@
 //! text out of QUERY so Escape can cancel it without changing the results.
 use super::*;
 use windows_sys::Win32::UI::Input::Ime::*;
+mod edit;
+pub(super) mod history;
+pub(super) mod menu;
 pub(super) mod pointer;
+mod words;
+
+pub(super) use edit::{EditCommand, can_execute, clear_query, query_char, run_edit_command, search_keydown};
+use edit::{insert, move_caret};
+#[cfg(test)]
+use edit::{clear_selection, copy_selection, query_key, query_paste};
 
 thread_local! {
     static PREEDIT: RefCell<String> = const { RefCell::new(String::new()) };
+    static COMPOSING: Cell<bool> = const { Cell::new(false) };
     static CURSOR: Cell<usize> = const { Cell::new(0) }; // UTF-16 units
     static QUERY_CARET: Cell<Option<usize>> = const { Cell::new(None) }; // UTF-8 byte offset, None at the end
     static QUERY_ANCHOR: Cell<Option<usize>> = const { Cell::new(None) }; // fixed end of a selection
@@ -13,9 +23,11 @@ thread_local! {
 }
 
 pub(super) fn reset() {
+    COMPOSING.set(false);
     PREEDIT.set(String::new());
     ANCHOR.set(None);
     reset_query_caret();
+    history::clear();
 }
 
 unsafe fn read(ctx: HIMC, kind: IME_COMPOSITION_STRING) -> Option<String> {
@@ -54,14 +66,6 @@ fn set_query_caret(query: &str, i: usize) {
     QUERY_CARET.set((i < query.len()).then_some(i));
 }
 
-fn previous_boundary(query: &str, i: usize) -> usize {
-    query[..i].char_indices().next_back().map_or(0, |(i, _)| i)
-}
-
-fn next_boundary(query: &str, i: usize) -> usize {
-    i + query[i..].chars().next().map_or(0, char::len_utf8)
-}
-
 fn selection(query: &str) -> Option<(usize, usize)> {
     if SELALL.get() && !query.is_empty() { return Some((0, query.len())) }
     let anchor = QUERY_ANCHOR.get().filter(|&a| query.is_char_boundary(a))?;
@@ -69,99 +73,8 @@ fn selection(query: &str) -> Option<(usize, usize)> {
     (anchor != i).then_some((anchor.min(i), anchor.max(i)))
 }
 
-fn clear_selection() {
-    SELALL.set(false);
-    QUERY_ANCHOR.set(None);
-}
-
-fn move_caret(query: &str, next: usize, extend: bool) {
-    let anchor = if SELALL.replace(false) { 0 } else { QUERY_ANCHOR.get().unwrap_or_else(|| query_caret(query)) };
-    QUERY_ANCHOR.set((extend && anchor != next).then_some(anchor));
-    set_query_caret(query, next);
-}
-
-fn insert(query: &mut String, text: &str) {
-    let (i, end) = selection(query).unwrap_or_else(|| { let i = query_caret(query); (i, i) });
-    clear_selection();
-    query.replace_range(i..end, "");
-    query.insert_str(i, text);
-    set_query_caret(query, i + text.len());
-}
-
-/// A busy clipboard must leave the selection intact. Do not hold QUERY across clipboard calls.
-pub(super) fn copy_selection(cut: bool, copy: impl FnOnce(&str) -> bool) -> bool {
-    let Some(text) = QUERY.with_borrow(|q| selection(q).map(|(a, b)| q[a..b].to_owned())) else { return false };
-    copy(&text) && cut && query_key(VK_DELETE, false)
-}
-
 pub(super) fn composing() -> bool {
-    PREEDIT.with_borrow(|s| !s.is_empty())
-}
-
-pub(super) fn query_key(key: u16, shift: bool) -> bool {
-    QUERY.with_borrow_mut(|q| {
-        let i = query_caret(q);
-        let selected = selection(q);
-        let next = match key {
-            VK_LEFT => if !shift { selected.map_or_else(|| previous_boundary(q, i), |(start, _)| start) } else { previous_boundary(q, i) },
-            VK_RIGHT => if !shift { selected.map_or_else(|| next_boundary(q, i), |(_, end)| end) } else { next_boundary(q, i) },
-            VK_HOME => 0,
-            VK_END => q.len(),
-            VK_DELETE => {
-                let (start, end) = selected.unwrap_or_else(|| (i, next_boundary(q, i)));
-                clear_selection();
-                q.replace_range(start..end, "");
-                set_query_caret(q, start);
-                return start != end;
-            }
-            _ => return false,
-        };
-        move_caret(q, next, shift);
-        false
-    })
-}
-
-pub(super) fn query_char(c: u32) -> bool {
-    QUERY.with_borrow_mut(|q| {
-        if c == 1 {
-            clear_selection();
-            SELALL.set(!q.is_empty()); // Ctrl+A
-            set_query_caret(q, q.len());
-            return false;
-        }
-        if matches!(c, 8 | 127) {
-            let (start, end) = selection(q).unwrap_or_else(|| {
-                let end = query_caret(q);
-                let start = if c == 127 {
-                    let prefix = q[..end].trim_end();
-                    prefix.rfind(' ').map_or(0, |i| i + 1)
-                } else {
-                    previous_boundary(q, end)
-                };
-                (start, end)
-            });
-            clear_selection();
-            q.replace_range(start..end, "");
-            set_query_caret(q, start);
-            return start != end;
-        }
-        if let Some(ch) = char::from_u32(c).filter(|_| c >= 32) {
-            insert(q, ch.encode_utf8(&mut [0; 4]));
-            return true;
-        }
-        false
-    })
-}
-
-/// Ctrl+V in the owner-drawn search field: collapse line breaks to spaces, drop other control chars.
-pub(super) fn query_paste(text: &str) -> bool {
-    let one_line = text.replace("\r\n", " ").replace(['\r', '\n', '\t'], " ");
-    let clean: String = one_line.chars().filter(|ch| !ch.is_control()).collect();
-    if clean.is_empty() { return false }
-    QUERY.with_borrow_mut(|q| {
-        insert(q, &clean);
-        true
-    })
+    COMPOSING.get() || PREEDIT.with_borrow(|s| !s.is_empty())
 }
 
 fn compose(result: Option<String>, preedit: String, cursor: i32) -> bool {
@@ -175,15 +88,17 @@ fn compose(result: Option<String>, preedit: String, cursor: i32) -> bool {
             t.extend(result.chars().take(left));
         });
     } else {
-        QUERY.with_borrow_mut(|q| insert(q, &result));
+        return QUERY.with_borrow_mut(|q| insert(q, &result, history::Group::Single));
     }
     true
 }
 
 pub(super) unsafe fn message(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+    if FLY.get() == Some(Kind::Start) && let Some(result) = pointer::message(hw, msg, wp, lp) {
+        return Some(result);
+    }
     match msg {
         WM_CAPTURECHANGED => { pointer::forget(); return None; }
-        WM_CANCELMODE => { pointer::cancel(hw); return None; }
         WM_SETFOCUS => {
             // A hidden system caret gives TSF clients the same position we paint.
             CreateCaret(hw, null_mut(), 1, sc(if FLY.get() == Some(Kind::Cal) { 16 } else if crate::start_mac() { 24 } else { 20 }));
@@ -191,15 +106,19 @@ pub(super) unsafe fn message(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Opti
             return None;
         }
         WM_KILLFOCUS => {
-            pointer::cancel(hw);
             DestroyCaret();
-            reset();
+            if !menu::active() {
+                COMPOSING.set(false);
+                PREEDIT.set(String::new());
+                history::break_group();
+            }
             return None;
         }
         WM_IME_SETCONTEXT => return Some(DefWindowProcW(hw, msg, wp, lp & !(ISC_SHOWUICOMPOSITIONWINDOW as isize))),
         WM_IME_STARTCOMPOSITION => {
-            pointer::cancel(hw);
+            COMPOSING.set(true);
             PREEDIT.set(String::new());
+            history::break_group();
             position(hw);
         }
         WM_IME_COMPOSITION => {
@@ -219,7 +138,10 @@ pub(super) unsafe fn message(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Opti
             }
             // Consumed the result here. DefWindowProc would send it again as WM_CHAR.
         }
-        WM_IME_ENDCOMPOSITION => PREEDIT.set(String::new()),
+        WM_IME_ENDCOMPOSITION => {
+            COMPOSING.set(false);
+            PREEDIT.set(String::new());
+        }
         _ => return None,
     }
     InvalidateRect(hw, null(), 0);

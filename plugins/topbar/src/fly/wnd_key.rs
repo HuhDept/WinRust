@@ -71,6 +71,7 @@ fn an_emoji_is_typed_in_two_halves() {
 
 pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind) -> LRESULT {
     match msg {
+        WM_KEYDOWN if k == Kind::Start && ime::composing() => return DefWindowProcW(hw, msg, wp, lp),
         WM_KEYDOWN if wp as u16 == VK_ESCAPE => {
             if k == Kind::Cal && quick_time::dismiss() {
                 OVER.set(None);
@@ -91,8 +92,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
             } else if PASS.with_borrow(|p| p.is_some()) {
                 PASS.set(None);
             } else if k == Kind::Start && QUERY.with_borrow(|q| !q.is_empty()) {
-                QUERY.set(String::new()); // Esc clears the search first, the next one closes
-                ime::reset_query_caret();
+                ime::clear_query(); // Esc clears the search first, the next one closes
                 QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));
                 SCROLL.set(0);
                 SCROLL_Y.set(0);
@@ -129,17 +129,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                 InvalidateRect(hw, null(), 0);
             }
         }
-        WM_KEYDOWN if k == Kind::Start && OPEN_PIN_GROUP.get().is_none() && QUERY.with_borrow(|q| !q.is_empty())
-            && matches!(wp as u16, VK_LEFT | VK_RIGHT | VK_HOME | VK_END | VK_DELETE) => {
-            if ime::composing() {
-                return DefWindowProcW(hw, msg, wp, lp);
-            }
-            if ime::query_key(wp as u16, GetKeyState(VK_SHIFT as i32) < 0) {
-                CHOSEN.set(false);
-                query_changed(hw);
-            }
-            InvalidateRect(hw, null(), 0);
-        }
+        WM_KEYDOWN if k == Kind::Start && OPEN_PIN_GROUP.get().is_none() && ime::search_keydown(hw, wp as u16, lp) => {}
         WM_KEYDOWN if !(k != Kind::Start || crate::start_mac() || start_letters_active() || crate::start_win7() && POWER_MENU.get())
             && matches!(wp as u16, VK_DOWN | VK_UP | VK_LEFT | VK_RIGHT) => {
             if move_start_sel(size(Kind::Start).0, wp) {
@@ -215,6 +205,9 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                     return 0;
                 }
             } else if k == Kind::Start {
+                if ime::composing() {
+                    return DefWindowProcW(hw, msg, wp, lp);
+                }
                 if c == 13 {
                     if crate::start_win7() && POWER_MENU.get() {
                         POWER_MENU.set(false); // Enter closes the power menu, it does not launch a row behind it
@@ -235,30 +228,12 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                         run_act(enter_target(hw), zeroed(), 0);
                         return 0;
                     }
-                } else if matches!(c, 3 | 24) && !ime::composing() { // Ctrl+C / Ctrl+X
-                    if ime::copy_selection(c == 24, |s| crate::hist::set_text(hw, s)) {
-                        CHOSEN.set(false);
-                        query_changed(hw);
-                    }
-                } else if c == 22 {
-                    // Ctrl+V: the search field is owner-drawn, so no EDIT control ever receives WM_PASTE
-                    let mut clip = None;
-                    for _ in 0..3 {
-                        clip = unsafe { crate::hist::get_text_capped(hw, 256) };
-                        if clip.is_some() { break }
-                        std::thread::sleep(std::time::Duration::from_millis(20));
-                    }
-                    if let Some(clip) = clip {
-                        if ime::query_paste(&clip) {
-                            CHOSEN.set(false);
-                            query_changed(hw);
-                        }
-                    }
-                } else {
-                    if ime::query_char(c) {
-                        CHOSEN.set(false);
-                        query_changed(hw);
-                    }
+                } else if let Some(command) = ime::EditCommand::from_character(c) {
+                    ime::run_edit_command(hw, command);
+                    return 0;
+                } else if ime::query_char(c) {
+                    CHOSEN.set(false);
+                    query_changed(hw);
                 }
             }
             InvalidateRect(hw, null(), 0);
