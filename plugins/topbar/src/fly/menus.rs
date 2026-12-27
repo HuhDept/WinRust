@@ -4,7 +4,7 @@
 use super::*;
 
 /// The right-click menu's items for a network: (label, what it does: 0 connect, 1 disconnect, 2 forget, 3 known networks,
-/// `CTX_WAY` + k connect with adapter k of its `ways`, when there is a choice).
+/// 4 re-enter password, `CTX_WAY` + k connect with adapter k of its `ways`, when there is a choice).
 pub(super) fn ctx_items(ssid: &str, g: &windows_sys::core::GUID) -> Vec<(String, u8)> {
     NETS.with_borrow(|n| {
         let Some(n) = row_of(n, ssid, g).map(|i| &n[i]) else { return vec![] };
@@ -18,6 +18,7 @@ pub(super) fn ctx_items(ssid: &str, g: &windows_sys::core::GUID) -> Vec<(String,
             v.push((t!("Забыть сеть", "Forget network", ar: "نسيان الشبكة", ja: "ネットワークを削除", pt: "Esquecer rede", zh: "忘记网络", es: "Olvidar red", de: "Netzwerk entfernen", fr: "Oublier le réseau", tr: "Ağı unut", tw: "忘記網路", uk: "Забути мережу", pl: "Zapomnij sieć").into(), 2));
         }
         v.push((t!("Известные сети…", "Known networks…", ar: "الشبكات المعروفة…", ja: "既知のネットワーク…", pt: "Redes conhecidas…", zh: "已知网络…", es: "Redes conocidas…", de: "Bekannte Netzwerke …", fr: "Réseaux connus…", tr: "Bilinen ağlar…", tw: "已知網路…", uk: "Відомі мережі…", pl: "Znane sieci…").into(), 3));
+        if n.can_reenter_password(g) { v.push((t!("Ввести пароль заново…", "Re-enter password…", ar: "إعادة إدخال كلمة المرور…", ja: "パスワードを再入力…", pt: "Redigitar senha…", zh: "重新输入密码…", cs: "Zadat heslo znovu…", es: "Reintroducir contraseña…", de: "Passwort neu eingeben…", fr: "Ressaisir le mot de passe…", tr: "Parolayı yeniden gir…", tw: "重新輸入密碼…", ko: "암호 다시 입력…", uk: "Ввести пароль знову…", pl: "Wpisz hasło ponownie…").into(), 4)); }
         v
     })
 }
@@ -79,7 +80,6 @@ pub(crate) fn power_face(p: u8) -> (&'static str, &'static str) {
 pub fn menu(cx: i32, head: Option<(HICON, &'static str, String, String)>, items: Vec<MItem>, pick: impl FnOnce(usize) + 'static) {
     show_menu(cx, head, items, None, pick);
 }
-
 pub(super) mod desktop;
 
 fn show_menu(cx: i32, head: Option<(HICON, &'static str, String, String)>, items: Vec<MItem>, desktop: Option<desktop::Look>, pick: impl FnOnce(usize) + 'static) {
@@ -290,8 +290,6 @@ pub fn context_menu(x: i32) {
 pub(crate) fn admin_label() -> &'static str {
     t!("Запуск от имени администратора", "Run as administrator", ar: "تشغيل كمسؤول", ja: "管理者として実行", pt: "Executar como administrador", zh: "以管理员身份运行", es: "Ejecutar como administrador", de: "Als Administrator ausführen", fr: "Exécuter en tant qu’administrateur", tr: "Yönetici olarak çalıştır", tw: "以系統管理員身分執行", ko: "관리자 권한으로 실행", uk: "Запуск від імені адміністратора", pl: "Uruchom jako administrator")
 }
-
-
 mod actions;
 pub(in crate::fly) use actions::{app_menu, app_menu_of, app_menu_path, menu_back_rect, output_menu_returning, output_title, run_menu_back, safe_admin_target};
 pub(crate) use actions::{output_menu, speaker_menu};
