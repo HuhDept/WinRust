@@ -44,6 +44,7 @@ pub(crate) fn classify_shell_outcome(outcome: &sh::Outcome, cut: bool, count: us
 /// tell its source what happened; everything else uses `delete_in_background`.
 pub(crate) fn delete_to_bin(h: HWND, paths: &[PathBuf], _dir: &Path) -> bool {
     let (done, history) = if paths.iter().any(sh::is_portable) {
+        if paths.iter().any(|p| sh::is_portable(p) && p.components().count() <= 2) { return false; }
         if !ask_delete::confirm_permanent(h, paths) { return false; }
         let r = jobs::delete_permanent_modal(h as isize, paths);
         if let sh::Outcome::Failed(e) = &r.outcome { warn(h, e); }
@@ -81,6 +82,7 @@ fn recycle_paths(h: HWND, paths: &[PathBuf], asked: bool) -> (bool, Option<Histo
 /// Portable (MTP) items have no Recycle Bin, so they confirm and delete permanently instead.
 pub(crate) fn delete_in_background(h: HWND, paths: &[PathBuf]) {
     if paths.iter().any(sh::is_portable) {
+        if paths.iter().any(|p| sh::is_portable(p) && p.components().count() <= 2) { return; }
         if !ask_delete::confirm_permanent(h, paths) { return; }
         if !jobs::delete_permanent(h as isize, paths.to_vec()) { super::run::warn_busy(h); }
         return;

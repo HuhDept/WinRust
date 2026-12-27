@@ -221,14 +221,14 @@ pub(crate) fn tracked_copy_as(h: *mut c_void, from: &Path, to: &Path, tracker: O
     }
 }
 
-/// Flags for permanent Shell deletes (caller already confirmed, so no Recycle Bin or duplicate prompt).
-const DELETE_PERMANENT_FLAGS: FILEOPERATION_FLAGS = FILEOPERATION_FLAGS(FOF_SILENT.0 | FOF_NOERRORUI.0 | FOFX_EARLYFAILURE.0 | FOFX_SHOWELEVATIONPROMPT.0 | FOF_NOCONFIRMATION.0);
-
-/// Delete to the Recycle Bin (`delete_recycle`) or permanently (`delete_permanent`) with a progress sink.
+const DELETE_BASE_FLAGS: u32 = FOF_SILENT.0 | FOF_NOERRORUI.0 | FOFX_EARLYFAILURE.0 | FOFX_SHOWELEVATIONPROMPT.0;
+const DELETE_PERMANENT_FLAGS: FILEOPERATION_FLAGS = FILEOPERATION_FLAGS(DELETE_BASE_FLAGS | FOF_NOCONFIRMATION.0);
+/// Delete to the Recycle Bin with a progress sink (`asked`: user already confirmed in `ask_delete`).
 pub fn delete_recycle(h: *mut c_void, from: &PathBuf, asked: bool, job: std::sync::Arc<crate::jobs::Progress>) -> DeleteResult {
-    let quiet = if asked { FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING } else { FILEOPERATION_FLAGS(0) };
-    delete_shell_item(h, from, FOF_ALLOWUNDO | FOF_SILENT | FOF_NOERRORUI | FOFX_EARLYFAILURE | FOFX_SHOWELEVATIONPROMPT | quiet, job)
+    let quiet = if asked { FOF_NOCONFIRMATION.0 | FOF_WANTNUKEWARNING.0 } else { 0 };
+    delete_shell_item(h, from, FILEOPERATION_FLAGS(FOF_ALLOWUNDO.0 | DELETE_BASE_FLAGS | quiet), job)
 }
+/// Permanently delete a shell item (e.g. portable/MTP) after the caller has confirmed with the user.
 pub fn delete_permanent(h: *mut c_void, from: &PathBuf, job: std::sync::Arc<crate::jobs::Progress>) -> DeleteResult { delete_shell_item(h, from, DELETE_PERMANENT_FLAGS, job) }
 fn delete_shell_item(h: *mut c_void, from: &PathBuf, flags: FILEOPERATION_FLAGS, job: std::sync::Arc<crate::jobs::Progress>) -> DeleteResult {
     let items = std::sync::Arc::new(std::sync::Mutex::new(Deleted::default()));
@@ -245,7 +245,7 @@ fn delete_shell_item(h: *mut c_void, from: &PathBuf, flags: FILEOPERATION_FLAGS,
             result.map(|_| fo)
         };
         let result = run();
-        let Deleted { deleted, new_paths, failure } = std::mem::take(&mut *items.lock().unwrap());
+        let Deleted { deleted, new_paths, failure } = std::mem::take(&mut *items.lock().unwrap_or_else(|e| e.into_inner()));
         let (outcome, locked) = match (failure, result) {
             (Some((hr, path)), _) if crate::in_use::locked(hr.0) => (failed(Error::from_hresult(hr)), Some(path.unwrap_or_else(|| from.clone()))),
             (_, Err(e)) if crate::in_use::locked(e.code().0) => (failed(e), Some(from.clone())),

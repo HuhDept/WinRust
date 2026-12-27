@@ -160,14 +160,15 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
         return true;
     }
     if mods == sc::MOD_SHIFT && vk == 0x2E && !paths.is_empty() && !in_zip() {
+        if paths.iter().any(|p| sh::is_portable(p) && p.components().count() <= 2) { return true; }
         // permanent delete: ask first (like Explorer), then background, multi-threaded, so a huge folder never freezes the UI
         if ask_delete::confirm_permanent(h, &paths) {
-            if paths.iter().all(|p| p.has_root() && exact::symlink_metadata(p).is_ok()) {
-                if !jobs::delete(h as isize, paths.clone()) { crate::undo::warn_busy(h); }
-            } else if !jobs::delete_permanent(h as isize, paths.clone()) {
-                crate::undo::warn_busy(h);
-            }
-            after_job(h);
+            let started = if paths.iter().all(|p| p.has_root() && exact::symlink_metadata(p).is_ok()) {
+                jobs::delete(h as isize, paths.clone())
+            } else {
+                jobs::delete_permanent(h as isize, paths.clone())
+            };
+            if started { after_job(h); } else { crate::undo::warn_busy(h); }
         }
         return true;
     }

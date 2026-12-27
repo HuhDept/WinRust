@@ -7,7 +7,7 @@ use winrust_common::{t, tf};
 use crate::undo::{UndoAction, copies::CopyRecord};
 
 fn delete_title() -> String {
-    t!("Удаление", "Deleting", ar: "جارٍ الحذف", ja: "削除中", pt: "Excluindo", zh: "正在删除", es: "Eliminando", de: "Löschen", fr: "Suppression", tr: "Siliniyor", tw: "正在刪除", uk: "Видалення", pl: "Usuwanie").to_string()
+    t!("Удаление", "Deleting", ar: "جارٍ الحذف", ja: "削除中", pt: "Excluindo", zh: "正在删除", es: "Eliminando", de: "Löschen", fr: "Suppression", tr: "Siliniyor", tw: "正在刪除", ko: "삭제 중", uk: "Видалення", pl: "Usuwanie").to_string()
 }
 
 /// Deletes files and folders on the background thread instead of blocking the UI on a huge tree. Files are removed
@@ -106,15 +106,14 @@ fn recycle_queue(h: isize, from: &[PathBuf], asked: bool, p: &Arc<Progress>) -> 
 
 fn permanent_queue(h: isize, from: &[PathBuf], pidls: Vec<(PathBuf, crate::sh::PortablePidl)>, p: &Arc<Progress>) -> Recycled {
     use windows::Win32::System::Ole::{OleInitialize, OleUninitialize};
+    struct OleGuard;
+    impl Drop for OleGuard { fn drop(&mut self) { unsafe { OleUninitialize() }; } }
     if let Err(e) = unsafe { OleInitialize(None) } {
         return Recycled::empty(crate::sh::Outcome::Failed(e.to_string()));
     }
-    let result = {
-        let _portable = crate::sh::enter_portable(pidls);
-        delete_queue_with(from, p, false, |src| crate::sh::delete_permanent(h as *mut _, src, p.clone()))
-    };
-    unsafe { OleUninitialize() };
-    result
+    let _ole = OleGuard;
+    let _portable = crate::sh::enter_portable(pidls);
+    delete_queue_with(from, p, false, |src| crate::sh::delete_permanent(h as *mut _, src, p.clone()))
 }
 
 pub(super) fn recycle_with(from: &[PathBuf], p: &Progress, delete: impl FnMut(&PathBuf) -> crate::sh::DeleteResult) -> Recycled {
