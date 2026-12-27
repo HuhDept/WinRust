@@ -251,6 +251,7 @@ mod menu_ui;
 mod paint;
 mod popups;
 mod rows;
+mod segment;
 mod values;
 mod video;
 

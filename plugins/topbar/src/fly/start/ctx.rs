@@ -92,6 +92,7 @@ unsafe fn lay(hw: HWND, path: &str, mut items: Vec<(MItem, Do)>, x: i32, y: i32)
     let at = place((x, y), (sc(width(wide)), sc(height(&items))), (sc(w), sc(h)), sc(8));
     MENU.set(Some(Menu { path: path.into(), items, at, wide, from: (x, y) }));
     OVER.set(None);
+    drops::leave(drops::Mark::Pane);
     InvalidateRect(hw, null(), 0);
 }
 

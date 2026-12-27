@@ -9,6 +9,7 @@ pub(super) enum Value {
     Text(Rc<str>),
     Switch(Option<bool>),
     Level(Option<f32>),
+    Names(Option<super::segment::Names>),
 }
 
 thread_local! {

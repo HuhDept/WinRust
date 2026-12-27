@@ -31,6 +31,13 @@ fn apply_legacy_mask(px: &mut [u8], mask: &[u8]) {
 
 /// Reads `ic` into a GDI+ bitmap and keeps the pixels alive for it. The caller disposes the image.
 unsafe fn load_bitmap(ic: HICON) -> Option<(*mut GpBitmap, Vec<u8>)> {
+    let (w, h, mut px) = icon_pixels(ic)?;
+    let mut b: *mut GpBitmap = null_mut();
+    (GdipCreateBitmapFromScan0(w, h, w * 4, PIXEL_FORMAT_32BPP_ARGB, px.as_mut_ptr(), &mut b) == 0 && !b.is_null()).then_some((b, px))
+}
+
+/// The size of `ic` and its BGRA pixels from the top.
+pub(crate) unsafe fn icon_pixels(ic: HICON) -> Option<(i32, i32, Vec<u8>)> {
     let mut ii: ICONINFO = zeroed();
     if GetIconInfo(ic, &mut ii) == 0 {
         return None;
@@ -53,10 +60,7 @@ unsafe fn load_bitmap(ic: HICON) -> Option<(*mut GpBitmap, Vec<u8>)> {
             apply_legacy_mask(&mut px, &m);
         }
         ReleaseDC(null_mut(), dc);
-        let mut b: *mut GpBitmap = null_mut();
-        if GdipCreateBitmapFromScan0(w, h, w * 4, PIXEL_FORMAT_32BPP_ARGB, px.as_mut_ptr(), &mut b) == 0 && !b.is_null() {
-            out = Some((b, px));
-        }
+        out = Some((w, h, px));
     }
     if !ii.hbmColor.is_null() {
         DeleteObject(ii.hbmColor);
@@ -79,7 +83,7 @@ unsafe fn bitmap_of(ic: HICON) -> *mut GpBitmap {
         return null_mut();
     };
     BMPS.with_borrow_mut(|m| {
-        if m.len() > 200 {
+        if m.len() > 500 {
             forget_icons_in(m);
         }
         m.insert(ic as isize, (b as usize, px));
@@ -99,6 +103,14 @@ unsafe fn forget_icons_in(m: &mut HashMap<isize, (usize, Vec<u8>)>) {
 pub(crate) unsafe fn forget_icons() {
     sized::forget();
     BMPS.with_borrow_mut(|m| forget_icons_in(m));
+}
+
+/// Drops the cached bitmap of one icon that is about to be destroyed.
+pub(crate) unsafe fn forget_icon(ic: HICON) {
+    sized::forget_one(ic);
+    if let Some((b, _)) = BMPS.with_borrow_mut(|m| m.remove(&(ic as isize))) {
+        GdipDisposeImage(b as *mut GpImage);
+    }
 }
 
 /// A GDI+ canvas over `dc`, smoothing on.

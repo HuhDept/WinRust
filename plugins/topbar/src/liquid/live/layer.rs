@@ -7,8 +7,12 @@ use super::super::lens;
 /// The two grounds it is painted over: with these the difference of the two is what is seen through, in 128ths.
 pub(super) const GROUNDS: [u32; 2] = [0xFF00_0000, 0xFF80_8080];
 
-/// A lens painted meanwhile: left, top, width and height, corner radius, `crate::SCALE`.
-pub(crate) type Lens = ([f32; 4], f32, f32);
+/// A lens painted meanwhile: left, top, width and height; its corner radius and `crate::SCALE`, or how the drop looks.
+#[derive(Clone, Copy)]
+pub(crate) enum Lens {
+    Edge([f32; 4], f32, f32),
+    Drop([f32; 4], winrust_common::drop::Look),
+}
 
 pub(super) struct Layer {
     pub(super) size: (i32, i32),
@@ -32,7 +36,14 @@ impl Layer {
         let plain = keep.chunks(w as usize).zip(add.chunks(w as usize)).map(|(k, a)| k.iter().all(|k| *k == 0x80_8080) && a.iter().all(|a| *a == 0)).collect();
         let mut bent = Vec::new();
         for l in lenses {
-            lens::bends(l, (w, h), &mut bent);
+            match l {
+                Lens::Edge(at, rad, k) => lens::bends((*at, *rad, *k), (w, h), &mut bent),
+                Lens::Drop(at, look) => {
+                    let mut to = Vec::new();
+                    winrust_common::drop::bends(*at, look, (w, h), &mut to);
+                    bent.extend(to.into_iter().map(|(at, from)| (at, [from; 3])));
+                }
+            }
         }
         Some(Layer { size: (w, h), keep, add, plain, bent })
     }
@@ -92,6 +103,23 @@ mod tests {
             assert!([0, 8, 16].iter().all(|s| (a >> s & 255).abs_diff(b >> s & 255) <= 3), "{i}: {a:08x} {b:08x}");
         }
         assert!(Layer::new((w, h), [&black[1..], &grey], &[]).is_none());
+    }
+
+    #[test]
+    fn a_drop_looks_the_same_when_the_glass_behind_it_changes() {
+        use winrust_common::drop::{Look, draw};
+        let (w, h) = (120, 60);
+        for (look, at) in [(Look::knob(1.0, 0.0, true, 1.0), [35.0, 13.0, 50.4, 34.6]), (Look::knob(0.0, 0.0, true, 1.0), [40.0, 18.0, 37.0, 24.0]), (Look::calm((0xFFFFFF, 0.13), 10.0, true, 1.0), [20.0, 10.0, 80.0, 40.0])] {
+            let paint = |mut px: Vec<u32>| { draw(&mut px, (w, h), at, &look, 1.0, None); px };
+            let grounds = GROUNDS.map(|g| paint(vec![g; (w * h) as usize]));
+            let layer = Layer::new((w, h), [&grounds[0], &grounds[1]], &[Lens::Drop(at, look)]).unwrap();
+            let glass: Vec<u32> = (0..w * h).map(|i| 0xFF20_2040 + ((i % w) as u32 / 2 * 0x01_0000) + ((i / w) as u32 * 0x0100)).collect();
+            let (want, mut out) = (paint(glass.clone()), vec![0; glass.len()]);
+            layer.over(&glass, &mut out, &mut Vec::new());
+            let far: Vec<u32> = out.iter().zip(&want).map(|(a, b)| [0, 8, 16].iter().map(|s| (a >> s & 255).abs_diff(b >> s & 255)).max().unwrap()).collect();
+            let off = far.iter().filter(|f| **f > 10).count();
+            assert!(off < far.len() / 60 && *far.iter().max().unwrap() < 60, "{off} of {} px, up to {}", far.len(), far.iter().max().unwrap());
+        }
     }
 
     #[test]

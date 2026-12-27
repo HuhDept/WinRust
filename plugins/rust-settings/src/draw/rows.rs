@@ -16,8 +16,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
         // a switch at the right end of `inner`: None is drawn disabled
         let switch_text = |r: RECT| if t.themed { RECT { right: r.right - p(54), ..r } } else { r };
         let switch = |i: usize, inner: RECT, r: RECT, on: Option<bool>| {
-            let at = fx::FX.with_borrow_mut(|f| f.knob(i, on == Some(true))); // the knob glides
-            glass::with_canvas(mem, |g| glass::switch(g, inner.right, (r.top + r.bottom) / 2, on.map(|_| at), &t, a.dpi, false));
+            glass::with_canvas(mem, |g| glass::switch(g, inner.right, (r.top + r.bottom) / 2, on, &t, a.dpi, i, false));
         };
         let (cl, cr) = col(cw, a.dpi);
         let tops = row_tops(&pg.rows);
@@ -118,6 +117,14 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     });
                 }
                 Row::Cycle(label, value, op) => {
+                    let side = segment::names(mem, a, i, *op, &t).and_then(|n| {
+                        Some((segment::place(inner, n.size().0, n.size().1, text_width(mem, body, label), &p)?, n))
+                    });
+                    if let Some((at, names)) = side {
+                        row_label(ink, label, hint, r, RECT { right: at.left - p(16), ..inner }, t.fg, t.dim, &p);
+                        segment::paint(mem, ink, a, &t, i, at, &names);
+                        continue;
+                    }
                     let chev = !matches!(op, Op::Nop | Op::Hidden) && (listed(*op) || !matches!(op, Op::Topology));
                     let vr = RECT { right: inner.right - if chev { p(22) } else { 0 }, ..inner };
                     let gallery = matches!(op, Op::Gallery);
@@ -272,7 +279,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                         _ => None,
                     };
                     let colors = if matches!(dial, Dial::Bright) { glass::blue(&t) } else { glass::sound(&t) };
-                    glass::with_canvas(mem, |g| glass::slider(g, l, rt, (r.top + r.bottom) / 2, v, colors, &t, a.dpi));
+                    glass::with_canvas(mem, |g| glass::slider(g, l, rt, (r.top + r.bottom) / 2, v, colors, &t, a.dpi, (i, a.drag.as_ref().is_some_and(|d| d.dial == *dial))));
                     ink.body(14.5, &percent_text(v), RECT { left: l - p(64), right: l - p(16), ..inner }, t.dim, DT_RIGHT);
                 }
             }

@@ -47,6 +47,7 @@ pub(crate) const PANEL: [(f32, f32); 2] = [(0.02, 0.255), (0.82, 1.0)];
 
 mod bake;
 mod capture;
+mod drop;
 mod fade;
 mod gpu;
 mod lens;
@@ -80,6 +81,7 @@ pub(super) fn wanted() -> bool {
 }
 
 pub(crate) use capture::{aside, forget, home, note, refresh};
+pub(crate) use drop::lay_drop;
 pub(crate) use lens::{lens, lens_on};
 
 /// What is on the screen in `at` (left, top, right, bottom).

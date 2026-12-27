@@ -20,8 +20,8 @@ pub(super) unsafe fn search_field(dc: HDC, w: i32, hint: &str, f_gs: HFONT) {
     DeleteObject(font);
 }
 
-/// The captions and the tiles in view. `chosen`: the app the arrows stand on.
-pub(super) unsafe fn draw(dc: HDC, w: i32, hot: &dyn Fn(Act) -> bool, chosen: Option<usize>, [f_small, f_semi]: [HFONT; 2]) {
+/// The captions and the tiles in view.
+pub(super) unsafe fn draw(dc: HDC, w: i32, hot: &dyn Fn(Act) -> bool, [f_small, f_semi]: [HFONT; 2]) {
     launch_drag::step();
     let (hand, onto, mark) = state().unwrap_or((String::new(), None, None));
     let (now, mut pin) = (std::time::Instant::now(), 0);
@@ -59,8 +59,9 @@ pub(super) unsafe fn draw(dc: HDC, w: i32, hot: &dyn Fn(Act) -> bool, chosen: Op
         let rc = RECT { left: rc.left + gx, top: rc.top + gy, right: rc.right + gx, bottom: rc.bottom + gy };
         let cell = RECT { left: rc.left + sc(4), right: rc.right - sc(4), top: rc.top + sc(1), bottom: rc.bottom - sc(1) };
         let held = crate::fly::start::hold::pressed(Act::App(i));
-        let under = hot(Act::App(i)) || crate::fly::start::ctx::is_for(&app.path_str);
-        crate::mac::wash(dc, cell, if chosen == Some(i) || held { 0.2 } else if under { 0.1 } else { 0.0 } + 0.2 * super::start::pulse(app), sc(16));
+        let asked = crate::fly::start::ctx::is_for(&app.path_str); // its menu is open
+        let under = hot(Act::App(i)) || asked;
+        crate::mac::wash(dc, cell, if asked { 0.1 } else { 0.0 } + 0.2 * super::start::pulse(app), sc(16));
         let (x, y) = ((rc.left + rc.right - icon) / 2, rc.top + sc(9));
         let give = if held { icon as f32 * 0.04 } else { 0.0 }; // it gives a little under the press
         let at = RECT { left: x, top: y, right: x + icon, bottom: y + icon };

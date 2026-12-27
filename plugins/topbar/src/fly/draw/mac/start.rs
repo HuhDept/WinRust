@@ -24,6 +24,33 @@ pub(super) unsafe fn pulse(app: &AppEntry) -> f32 {
     left
 }
 
+/// The drops under what the pointer and the arrows are on. None while an app is in hand.
+unsafe fn under(dc: HDC, rs: &[(RECT, Act)]) {
+    use drops::{Face, Mark};
+    drops::scrolled(SCROLL.get(), OPEN_PIN_GROUP.get().map_or(0, |g| g.scroll_row));
+    let free = crate::fly::start::launch_drag::state().is_none_or(|s| s.0.is_empty());
+    let place = |rc: RECT, a: Act| {
+        let (x, y, rad) = match a {
+            Act::App(_) if grid() => (4, 1, 16),
+            Act::App(_) => (0, 2, 10),
+            Act::Fav(_) => (0, 0, 14),
+            Act::Store => (0, 4, 10),
+            Act::Link(_) => (0, 1, 8),
+            Act::Settings(_) => (0, 0, 12),
+            Act::Power(p) if CONFIRM.get() != p as i32 => (0, 0, 10),
+            Act::Keyboard => (0, 0, 8),
+            _ => return None,
+        };
+        Some((RECT { left: rc.left + sc(x), top: rc.top + sc(y), right: rc.right - sc(x), bottom: rc.bottom - sc(y) }, sc(rad), Face::Clear))
+    };
+    let find = |act: Option<Act>| rs.iter().find(|(_, a)| free && Some(*a) == act).and_then(|&(rc, a)| place(rc, a));
+    // in the list the row Enter opens is always shown, among the tiles the one the arrows went to
+    let pick = if grid() { CHOSEN.get() } else { !favs_lead() }.then_some(Act::App(SEL.get()));
+    let over = OVER.get().filter(|a| Some(*a) != pick);
+    drops::glide(dc, Mark::Pick, find(pick).map(|(rc, rad, _)| (rc, rad, if grid() { Face::Clear } else { Face::Accent })));
+    drops::glide(dc, Mark::Item, find(over));
+}
+
 pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn Fn(Act) -> bool, [f_txt, f_small, f_glyph, f_gs, f_semi]: [HFONT; 5]) {
     let k = Kind::Start;
     let rs = rects(k);
@@ -50,16 +77,15 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
         DeleteObject(gbig);
         fill(dc, r(0, 66 - 4, w, 66 - 4 + 1), line, 0);
     }
+    under(dc, &rs);
     if let Some((kr, ka)) = rs.iter().copied().find(|(_, a)| *a == Act::Keyboard) {
-        crate::mac::wash(dc, kr, if hot(ka) { 0.1 } else { 0.0 }, sc(8));
         SelectObject(dc, f_gs);
         text(dc, "\u{E765}", kr, if hot(ka) { pal().text } else { mix(pal().dim, pal().bg, 0.3) }, DT_CENTER);
     }
     let sel = SEL.get();
     // the mod store: a row like an app's, its tile in the accent
-    if let Some((sr, sa)) = rs.iter().copied().find(|(_, a)| *a == Act::Store) {
+    if let Some((sr, _)) = rs.iter().copied().find(|(_, a)| *a == Act::Store) {
         let sr = RECT { top: sr.top + sc(4), bottom: sr.bottom - sc(4), ..sr };
-        crate::mac::wash(dc, sr, if hot(sa) { 0.08 } else { 0.0 }, sc(10));
         let tile = RECT { left: sr.left + sc(10), top: (sr.top + sr.bottom) / 2 - sc(14), right: sr.left + sc(38), bottom: (sr.top + sr.bottom) / 2 + sc(14) };
         crate::mac::glass_accent(dc, tile, pal().accent, 0.2, sc(14));
         SelectObject(dc, f_glyph);
@@ -85,9 +111,8 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
             let Act::Fav(_) = *a else { continue };
             let Some(app) = names.get(n) else { break };
             n += 1;
-            crate::mac::wash(dc, *rc, if hot(*a) { 0.09 } else { 0.0 }, sc(14));
             let sz = sc(44);
-            let ic = ICONS.with_borrow_mut(|m| *m.entry(app.1.clone()).or_insert_with(|| lnk_icon_at(&app.1, sz.max(sc(48)).max(icon_px()))));
+            let ic = cached_icon(&app.1, sz.max(icon_px()));
             let ix = (rc.left + rc.right - sz) / 2;
             if !ic.is_null() {
                 crate::mac::draw_icon(dc, ic, ix as f32, (rc.top + sc(10)) as f32, sz as f32, 0.0);
@@ -103,7 +128,7 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
     let seg = SEG.get();
     let top = SCROLL.get();
     if grid() {
-        launchpad::draw(dc, w, hot, (CHOSEN.get()).then_some(sel), [f_small, f_semi]);
+        launchpad::draw(dc, w, hot, [f_small, f_semi]);
     } else if cap_h() > 0 && !f.is_empty() {
         let cap = caption(if top < seg.at { 0 } else if top < seg.at + seg.n { 1 } else { 2 });
         SelectObject(dc, f_small);
@@ -118,7 +143,6 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
             let Act::Link(i) = *a else { continue };
             let Some(&(glyph, ru, en, ja, pt, zh, _)) = i18n::style::START_LINKS.get(i as usize) else { continue };
             let rc = RECT { top: rc.top + sc(1), bottom: rc.bottom - sc(1), ..*rc };
-            crate::mac::wash(dc, rc, if hot(*a) { 0.08 } else { 0.0 }, sc(8));
             SelectObject(dc, f_link);
             text(dc, glyph, RECT { left: rc.left + sc(6), right: rc.left + sc(28), ..rc }, if hot(*a) { pal().text } else { mix(pal().text, pal().dim, 0.6) }, DT_CENTER);
             SelectObject(dc, f_small);
@@ -139,11 +163,7 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
         let rc = RECT { top: rc.top + sc(2), bottom: rc.bottom - sc(2), ..*rc };
         let chosen = i == sel && !lead;
         let pulse = pulse(app);
-        if chosen {
-            fill(dc, rc, mix(pal().accent, white, 0.25 * pulse), sc(12));
-        } else {
-            crate::mac::wash(dc, rc, if hot(*a) { 0.07 } else { 0.0 } + 0.2 * pulse, sc(12));
-        }
+        crate::mac::wash(dc, rc, 0.2 * pulse, sc(12));
         let ink = |c: u32| if chosen { white } else { c };
         let id = app.path_str.as_str();
         let icon = RECT { left: rc.left + sc(10), top: (rc.top + rc.bottom) / 2 - sc(12), right: rc.left + sc(34), bottom: (rc.top + rc.bottom) / 2 + sc(12) };
@@ -152,12 +172,7 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
             SelectObject(dc, f_glyph);
             text(dc, if folder == open_group { "\u{E838}" } else { "\u{E8B7}" }, icon, ink(mix(pal().accent, white, 0.15)), DT_CENTER);
         } else {
-            let ic = ICONS.with_borrow_mut(|m| {
-                *m.entry(app.path.clone()).or_insert_with(|| {
-                    let t = lnk_target(&app.path);
-                    lnk_icon(&app.path, &t)
-                })
-            });
+            let ic = cached_icon(&app.path, start_icon_px());
             if !ic.is_null() {
                 crate::mac::draw_icon(dc, ic, icon.left as f32, icon.top as f32, sc(24) as f32, 0.0);
             }
@@ -179,8 +194,6 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
         let armed = CONFIRM.get() == p as i32;
         if armed {
             fill(dc, *rc, BAD, sc(10));
-        } else {
-            crate::mac::wash(dc, *rc, if crate::fly::start::hold::pressed(*a) { 0.2 } else if hot(*a) { 0.1 } else { 0.0 }, sc(10));
         }
         SelectObject(dc, f_glyph);
         text(dc, power_face(p).0, *rc, if armed { white } else if hot(*a) { pal().text } else { pal().dim }, DT_CENTER);
@@ -210,11 +223,7 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
     // who is signed in: the account's picture (a plain disc without one) and its name; a click opens the account's
     // page. A hint (what a power button does, a note) takes the name's place while there is one.
     let named = hint.is_empty();
-    let me = rs.iter().copied().find(|(_, a)| matches!(a, Act::Settings(_)));
     if named {
-        if let Some((rc, a)) = me {
-            crate::mac::wash(dc, rc, if hot(a) { 0.08 } else { 0.0 }, sc(12));
-        }
         let (ax, ay, d) = (sc(20), sc(h - 32) - sc(14), sc(28));
         if !crate::mac::draw_avatar(dc, ax as f32, ay as f32, d as f32) {
             crate::mac::fill_round(dc, ax as f32, ay as f32, d as f32, d as f32, d as f32 / 2.0, pal().text, 0.12);

@@ -29,7 +29,7 @@ pub(crate) use corner::{corner_hide, corner_place, covered, fit_app, floats, is_
 pub(crate) use corner::corner_wanted;
 pub(crate) use draw::paint;
 pub(crate) use folder::{SHOWN, tile as folder_tile};
-pub(crate) use icons::{canvas, dock_icon, draw_icon, draw_icon_temp, draw_tray_icon, forget_icons, forget_tray_icons};
+pub(crate) use icons::{canvas, dock_icon, draw_icon, draw_icon_temp, draw_tray_icon, forget_icon, forget_icons, icon_pixels, forget_tray_icons};
 pub(crate) use labels::{app_name, clock_line, label, real_name};
 pub(crate) use right::right_group;
 pub(crate) use shapes::{field, fill_round, glass_accent, glass_button, glass_card, glass_pill, hair, start_mark, wash};

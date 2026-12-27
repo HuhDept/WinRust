@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::fly::net::{self, View};
-use crate::mac::{draw_icon, fill_round, glass_card, wash};
+use crate::mac::{draw_icon, fill_round, glass_card};
 
 const DOWN: (u8, u8, u8) = (52, 170, 255);
 const UP: (u8, u8, u8) = (255, 120, 190);
@@ -114,7 +114,7 @@ pub(in crate::fly::draw) unsafe fn mac_net(dc: HDC, w: i32, h: i32, hot: &dyn Fn
     let go = Act::Settings("ms-settings:network");
     let b = r(12, h - 44, w - 12, h - 10);
     glass_card(dc, b, 0.0, (b.bottom - b.top) / 2);
-    wash(dc, b, if hot(go) { 0.1 } else { 0.0 }, (b.bottom - b.top) / 2);
+    if hot(go) { drops::mark(b, (b.bottom - b.top) / 2); }
     SelectObject(dc, f_txt);
     text(dc, t!("Параметры сети", "Network settings", ar: "إعدادات الشبكة", ja: "ネットワーク設定", pt: "Configurações de rede", zh: "网络设置", es: "Configuración de red", de: "Netzwerkeinstellungen", fr: "Paramètres réseau", tr: "Ağ ayarları", tw: "網路設定", uk: "Параметри мережі", pl: "Ustawienia sieci"), b, pal().text, DT_CENTER);
 }

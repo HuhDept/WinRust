@@ -93,7 +93,7 @@ pub(crate) unsafe fn lens_on(bits: *mut u32, (fw, fh): (i32, i32), [x, y, w, h]:
     if w < 2.0 || h < 2.0 || xa >= xb || ya >= yb {
         return;
     }
-    live::note_lens(([x, y, w, h], rad, k));
+    live::note_lens(live::Lens::Edge([x, y, w, h], rad, k));
     GdiFlush();
     let px = std::slice::from_raw_parts_mut(bits, (fw * fh) as usize);
     let (cw, ch) = (xb - xa, yb - ya);
@@ -200,9 +200,9 @@ pub(crate) unsafe fn lens_on(bits: *mut u32, (fw, fh): (i32, i32), [x, y, w, h]:
     }
 }
 
-/// Where the lens `l` in a picture of `fw` x `fh` px shows glass of another place (see `live::layer`): the pixel, and the
+/// Where a lens (its place, corners and scale) in a picture of `fw` x `fh` px shows glass of another place (see `live::layer`): the pixel, and the
 /// ones it shows in blue, green and red.
-pub(super) fn bends(&([x, y, w, h], rad, k): &live::Lens, (fw, fh): (i32, i32), out: &mut Vec<(u32, [u32; 3])>) {
+pub(super) fn bends(([x, y, w, h], rad, k): ([f32; 4], f32, f32), (fw, fh): (i32, i32), out: &mut Vec<(u32, [u32; 3])>) {
     let (hw, hh) = (w / 2.0, h / 2.0);
     let rad = rad.min(hw).min(hh);
     let band = (11.0 * k).min(hw.min(hh) * 0.6);

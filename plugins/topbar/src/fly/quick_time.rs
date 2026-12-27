@@ -133,9 +133,13 @@ unsafe fn list(dc: HDC, pane: RECT, base: u32, accent: u32, label: HFONT) {
     // The grid text batch has already been flushed, so its numbers stay under this surface.
     draw::surface(dc, pane, base, sc(12));
     SelectObject(dc, label);
+    if crate::mac() {
+        let on = (0..TIMES.len()).find(|&i| hot(Some(i)));
+        drops::glide(dc, drops::Mark::Times, on.map(|i| (row(i), sc(8), drops::Face::Accent)));
+    }
     for (i, preset) in TIMES.iter().enumerate() {
         let rc = row(i);
-        if hot(Some(i)) { fill(dc, rc, accent, sc(8)); }
+        if hot(Some(i)) && !crate::mac() { fill(dc, rc, accent, sc(8)); }
         text(dc, &preset.label(), RECT { left: rc.left + sc(12), ..rc }, pal().text, DT_LEFT);
     }
 }

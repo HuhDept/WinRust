@@ -14,16 +14,19 @@ pub(in crate::fly) unsafe fn mac_menu_head(dc: HDC, rc: RECT, it: &MItem, f_smal
     text(dc, &it.label, RECT { left: rc.left + sc(12), right: rc.right - sc(8), ..rc }, pal().dim, DT_LEFT);
 }
 
+/// The drop under the lit row of a menu, on its way from the one before.
+pub(in crate::fly) unsafe fn mac_menu_drop(dc: HDC, mark: drops::Mark, row: Option<(RECT, &MItem)>) {
+    let face = |it: &MItem| if it.danger { drops::Face::Danger } else { drops::Face::Accent };
+    drops::glide(dc, mark, row.filter(|(_, it)| !it.off).map(|(rc, it)| (rc, sc(8), face(it))));
+}
+
 /// An item of one line in `rc`: its symbol or icon, its name, its shortcut in grey at the right. `lead`: room kept free in
 /// front; `syms`: the names stand in line behind the symbols of the menu.
 pub(in crate::fly) unsafe fn mac_menu_row(dc: HDC, rc: RECT, it: &MItem, lit: bool, lead: i32, syms: bool, [f_txt, f_small, f_glyph]: [HFONT; 3]) {
     if it.sep {
         group_line(dc, rc);
     }
-    let lit = lit && !it.off;
-    if lit {
-        crate::mac::glass_accent(dc, rc, if it.danger { BAD } else { pal().accent }, 0.2, sc(7));
-    }
+    let lit = lit && !it.off; // the drop is under it already
     let white = rgb(255, 255, 255);
     let col = if lit { white } else if it.danger { readable(BAD) } else if it.off { mix(pal().dim, card(), 0.35) } else { pal().text };
     let mut lx = rc.left + sc(12) + lead;
@@ -53,18 +56,19 @@ pub(in crate::fly::draw) unsafe fn mac_menu_rows(dc: HDC, rs: &[(RECT, Act)], ho
         let syms = items.iter().any(|it| !it.sym.is_empty());
         let (ground, rim) = lit(card());
         let white = rgb(255, 255, 255);
+        let row = |rc: &RECT| RECT { top: rc.top + sc(1), bottom: rc.bottom - sc(1), ..*rc };
+        let on = rs.iter().find_map(|(rc, a)| match *a { Act::Menu(i) if hot(*a) || hot(Act::MenuClose(i)) => Some((row(rc), &items[i as usize])), _ => None });
+        mac_menu_drop(dc, drops::Mark::Menu, on);
         for (rc, a) in rs.iter() {
             let Act::Menu(i) = *a else { continue };
             let it = &items[i as usize];
-            let rc = RECT { top: rc.top + sc(1), bottom: rc.bottom - sc(1), ..*rc };
+            let rc = row(rc);
             let lit = hot(*a) || hot(Act::MenuClose(i));
             if !it.sub.is_empty() {
                 if it.sep {
                     group_line(dc, rc);
                 }
-                if lit {
-                    crate::mac::glass_accent(dc, rc, if it.danger { BAD } else { pal().accent }, 0.2, sc(7));
-                } else if it.on {
+                if it.on && !lit {
                     panel(dc, rc, ground, rim, sc(10));
                 }
                 let dim = if lit { mix(white, pal().accent, 0.25) } else if it.on { lit_dim(pal().dim, pal().text) } else { pal().dim };

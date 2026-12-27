@@ -98,6 +98,11 @@ pub(super) unsafe fn press(hwnd: HWND, k: VIRTUAL_KEY) -> bool {
         });
         let Some((i, part, dial, r)) = at else { return false };
         let (x, y) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+        if part.is_none() && hold::key(hwnd, i, k) {
+            stale();
+            InvalidateRect(hwnd, null(), 0);
+            return true;
+        }
         match (k, dial, part) {
             (VK_LEFT | VK_RIGHT, Some(dial), _) => {
                 if let Some(v) = dial.level() {

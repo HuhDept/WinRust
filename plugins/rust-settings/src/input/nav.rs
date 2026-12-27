@@ -37,7 +37,7 @@ pub(crate) unsafe fn net_arrived(hwnd: HWND) {
 
 unsafe fn show_page(hwnd: HWND) {
     unsafe {
-        let (page, busy, mut apps) = APP.with_borrow_mut(|a| (a.page, a.pick.is_some() || a.drag.is_some() || a.arr.is_some(), a.apps.take()));
+        let (page, busy, mut apps) = APP.with_borrow_mut(|a| (a.page, hold::on() || a.pick.is_some() || a.drag.is_some() || a.arr.is_some(), a.apps.take()));
         let (rows, layout) = if busy { (None, None) } else { (dynamic(page, &mut apps), (page == 0).then(display::layout)) };
         APP.with_borrow_mut(|a| {
             a.apps = apps;

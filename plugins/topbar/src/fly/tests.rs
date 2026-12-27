@@ -951,8 +951,7 @@ mod classic_flyout_tests {
     fn drawn_thumb_x(k: Kind, mac: bool, rc: RECT, pct: i32) -> i32 {
         let frac = pct as f32 / 100.0;
         if mac {
-            let c = slider_capsule(k, rc);
-            crate::slider::capsule_draw(c.left, c.top, c.right, c.bottom, frac).center_x().round() as i32
+            slider_span(k, true, rc).thumb_px(frac)
         } else {
             crate::slider::track_draw(slider_span(k, false, rc), frac).thumb_x
         }

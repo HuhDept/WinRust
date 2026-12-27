@@ -173,6 +173,7 @@ struct Back {
     key: Key,
     bits: *mut u32,
     frost: Vec<u32>, // the frosted picture at half the size; empty: no liquid glass
+    cards: Vec<((i32, i32, i32, i32, i32, bool), Vec<u32>)>, // the glass made lately
 }
 
 impl Drop for Back {
@@ -212,7 +213,7 @@ unsafe fn draw_back(like: HDC, key: Key, t: &Theme) -> Option<Back> {
     unsafe {
         let (bmp, bits) = dib(like, cw, ch)?;
         let dc = CreateCompatibleDC(like);
-        let mut back = Back { dc, bmp, old: SelectObject(dc, bmp as _), key, bits, frost: vec![] };
+        let mut back = Back { dc, bmp, old: SelectObject(dc, bmp as _), key, bits, frost: vec![], cards: vec![] };
         let all = RECT { left: 0, top: 0, right: cw, bottom: ch };
         let side = p(SIDE);
         let dst = std::slice::from_raw_parts_mut(bits, cw as usize * ch as usize);
@@ -258,12 +259,16 @@ fn film(light: bool) -> (f32, f32) { if light { CARD_LIGHT } else { CARD } }
 
 /// Draws a card of liquid glass; false when the picture behind is not made for it.
 pub(super) unsafe fn liquid(g: *mut GpGraphics, r: RECT, d: i32, light: bool) -> bool {
-    BACK.with_borrow(|b| {
-        let Some(b) = b.as_ref().filter(|b| !b.frost.is_empty() && r.right > r.left && r.bottom > r.top) else { return false };
+    BACK.with_borrow_mut(|b| {
+        let Some(b) = b.as_mut().filter(|b| !b.frost.is_empty() && r.right > r.left && r.bottom > r.top) else { return false };
         let ((w, h, dpi, ..), m) = (b.key, lens::room(b.key.2));
         let clear = unsafe { std::slice::from_raw_parts(b.bits, w as usize * h as usize) };
-        let mut px = lens::glass(&lens::Under { clear, frost: &b.frost, w: w as usize, h: h as usize }, r, d, film(light), light, dpi);
-        unsafe { lens::put(g, &mut px, r.right - r.left + 2 * m, (r.left - m, r.top - m)) };
+        let key = (r.left, r.top, r.right, r.bottom, d, light); // the picture behind stays, so it looks the same there
+        let at = b.cards.iter().position(|c| c.0 == key);
+        let mut card = at.map_or_else(|| (key, lens::glass(&lens::Under { clear, frost: &b.frost, w: w as usize, h: h as usize }, r, d, film(light), light, dpi)), |i| b.cards.remove(i));
+        unsafe { lens::put(g, &mut card.1, r.right - r.left + 2 * m, (r.left - m, r.top - m)) };
+        b.cards.push(card); // the last used at the end
+        while b.cards.iter().map(|c| c.1.len() * 4).sum::<usize>() > 6 << 20 { b.cards.remove(0); }
         true
     })
 }
@@ -272,9 +277,7 @@ pub(super) unsafe fn liquid(g: *mut GpGraphics, r: RECT, d: i32, light: bool) ->
 pub(crate) unsafe fn fade(mem: HDC, r: RECT, a: f32) {
     let alpha = (a.clamp(0.0, 1.0) * 255.0) as u8;
     let (w, h) = (r.right - r.left, r.bottom - r.top);
-    if alpha == 0 || w <= 0 || h <= 0 {
-        return;
-    }
+    if alpha == 0 || w <= 0 || h <= 0 { return; }
     BACK.with_borrow(|b| {
         if let Some(b) = b {
             let f = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: alpha, AlphaFormat: 0 };

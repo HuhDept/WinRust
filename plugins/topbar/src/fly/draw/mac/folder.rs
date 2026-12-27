@@ -103,6 +103,10 @@ unsafe fn card(dc: HDC, (w, h): (i32, i32), [f_small, f_title]: [HFONT; 2]) {
     super::super::pages::group_title(dc, title, &name, pal().bg, f_title);
     let list = lock_apps();
     let (rows, clock) = (group_visible_rows(lh, apps.len()), std::time::Instant::now());
+    // the drop under the app the pointer is on, or else the arrows
+    let on = if let Some(Act::PinGroupMember(j)) = over { Some(j) } else { CHOSEN.get().then_some(og.sel) };
+    let on = on.filter(|_| drag.is_none()).and_then(|j| group_member_rect(whole, j, apps.len(), og.scroll_row, rows));
+    drops::glide(dc, drops::Mark::Group, on.map(|rc| (RECT { left: rc.left + sc(3), top: rc.top + sc(2), right: rc.right - sc(3), bottom: rc.bottom - sc(2) }, sc(14), drops::Face::Clear)));
     let mut lifted = None;
     for (j, path) in apps.iter().enumerate() {
         let Some(rc) = group_member_rect(whole, j, apps.len(), og.scroll_row, rows) else { continue };
@@ -112,8 +116,7 @@ unsafe fn card(dc: HDC, (w, h): (i32, i32), [f_small, f_title]: [HFONT; 2]) {
         }
         let (gx, gy) = tile_glide_offset(&group_member_glide_key(path), clock);
         let rc = RECT { left: rc.left + gx + sc(3), top: rc.top + gy + sc(2), right: rc.right + gx - sc(3), bottom: rc.bottom + gy - sc(2) };
-        let chosen = CHOSEN.get() && og.sel == j;
-        wash(dc, rc, if chosen { 0.2 } else if drag.is_none() && over == Some(Act::PinGroupMember(j)) || crate::fly::start::ctx::is_for(path) { 0.1 } else { 0.0 }, sc(14));
+        wash(dc, rc, if crate::fly::start::ctx::is_for(path) { 0.1 } else { 0.0 }, sc(14));
         let s = sc(44);
         let (x, y) = ((rc.left + rc.right - s) / 2, rc.top + sc(6));
         let (label, ic, runs) = if is_on() { mac::groups::face(path) } else { (app_name_for_path(&list, path), icon(path), false) };

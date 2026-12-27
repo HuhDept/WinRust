@@ -1,6 +1,6 @@
 // Own flyouts instead of the stock Windows ones: Start (search + all apps + power), Wi-Fi, volume, battery
 // (+ brightness), calendar. One popup window; what it shows depends on `Kind`.
-mod appicons;
+mod appicons; mod iconstore;
 mod start;
 mod start_pins_ui;
 mod radio; pub(crate) mod net;
@@ -15,7 +15,7 @@ pub(crate) mod menus; // the bar's right-click menu; its labels are shown in the
 mod admin; mod uninstall;
 pub(super) use admin::{Launcher, start_admin_key};
 pub(crate) use admin::diff_user_label;
-mod draw;
+mod draw; pub(crate) mod drops;
 pub(crate) use draw::{tint, win7};
 mod hover;
 mod ime;

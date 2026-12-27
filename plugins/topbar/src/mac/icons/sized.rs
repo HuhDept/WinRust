@@ -45,6 +45,14 @@ fn extent(px: &[u8], w: usize) -> f32 {
     if r == 0 { 0.0 } else { (r - l).max(b - t) as f32 / w.max(px.len() / 4 / w) as f32 }
 }
 
+/// Drops the pictures made of one icon.
+pub(super) unsafe fn forget_one(ic: HICON) {
+    MADE.with_borrow_mut(|m| m.retain(|k, b| {
+        if k.0 == ic as isize { GdipDisposeImage(b.0 as *mut GpImage); }
+        k.0 != ic as isize
+    }));
+}
+
 /// `src` at `s` px, None when it is not larger than that (or `s` is not a whole size): it is drawn as it is then.
 pub(super) unsafe fn at(ic: HICON, src: *mut GpBitmap, s: f32) -> Option<*mut GpBitmap> {
     let n = s.round() as i32;

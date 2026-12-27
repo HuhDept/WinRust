@@ -217,6 +217,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
             let d = DRAG.replace(0);
             if d != 0 {
                 ReleaseCapture();
+                InvalidateRect(hw, null(), 0); // the knob settles
                 if d == 2 {
                     set_brightness(BRIGHT.get());
                 } else if d == 1 {

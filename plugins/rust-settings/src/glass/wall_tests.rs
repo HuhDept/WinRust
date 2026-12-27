@@ -77,6 +77,11 @@ unsafe fn gdiplus() {
 #[test]
 #[ignore]
 fn glass_pictures() {
+    let cfg = style::GlassCfg { appearance: std::env::var("WALL_LIGHT").map_or(1, |l| (l != "1") as u8), ..style::glass_cfg() };
+    style::lend(Some((cfg, style::AutoHide::Off)), pictures);
+}
+
+fn pictures() {
     let Some(out) = std::env::var("WALL_OUT").ok() else { return };
     unsafe {
         gdiplus();
@@ -85,20 +90,28 @@ fn glass_pictures() {
         winrust_common::style::load_private_fonts();
         let t0 = std::time::Instant::now();
         println!("wall {:?} in {:?}, light {}", wall().map(|w| (w.size, w.mean)), t0.elapsed(), style::mac_light());
-        for (name, home, page) in [("home", true, 0), ("display", false, 0), ("look", false, page_for("personalization"))] {
-            APP.with_borrow_mut(|a| { (a.pages, a.page, a.dpi) = (pages_for(|i| home && i < 2 || i == page), page, 96); a.home = home });
+        for (name, home, page) in [("home", true, 0), ("display", false, 0), ("look", false, page_for("personalization")), ("power", false, 2), ("bar", false, TOPBAR_PAGE), ("list", false, page_for("personalization")), ("held", false, TOPBAR_PAGE)] {
+            APP.with_borrow_mut(|a| { (a.pages, a.page, a.dpi) = (pages_for(|i| home && i < 2 || i == page), page, 96); a.home = home; a.scroll = 0; });
             refresh_fonts();
+            overview::set_volume(0.62);
+            if page == TOPBAR_PAGE { topbar_opts::click_card(0); }
+            crate::draw::stale();
             let class = crate::wide("WallTest");
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(quiet), lpszClassName: class.as_ptr(), ..std::mem::zeroed() });
             let h = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class.as_ptr(), null(), WS_POPUP, -4000, -4000, 1010, 740, null_mut(), null_mut(), null_mut(), null());
             ShowWindow(h, SW_SHOWNOACTIVATE);
-            for i in 0..40 {
+            let mut took = vec![];
+            for i in 0..70 {
+                if i == 20 { show_controls(h, name); }
                 InvalidateRect(h, null(), 0);
                 let t0 = std::time::Instant::now();
                 UpdateWindow(h);
-                if i == 0 || i == 39 { println!("wall: {name}, frame {i}: {:?}", t0.elapsed()); }
+                took.push(t0.elapsed().as_secs_f32() * 1000.0);
                 std::thread::sleep(std::time::Duration::from_millis(16));
             }
+            let (first, end) = (took[0], &mut took[40..]);
+            end.sort_by(f32::total_cmp);
+            println!("wall: {name}: first frame {first:.1} ms, at rest {:.1} ms, slowest {:.1} ms", end[15], end[29]);
             let (bmp, w, hh) = crate::draw::surface().unwrap();
             let mut d: DIBSECTION = std::mem::zeroed();
             GetObjectW(bmp as _, size_of::<DIBSECTION>() as i32, &mut d as *mut _ as _);
@@ -109,6 +122,25 @@ fn glass_pictures() {
             std::fs::write(format!("{out}_{name}.bmp"), f).unwrap();
             DestroyWindow(h);
         }
+    }
+}
+
+/// For the pictures "list" and "held": an open list with the pointer in it, and a choice in the hand.
+unsafe fn show_controls(h: HWND, name: &str) {
+    let ops: Vec<(usize, Op)> = APP.with_borrow(|a| a.pages[a.page].rows.iter().enumerate().filter_map(|(i, r)| match r {
+        Row::Cycle(_, _, op) => Some((i, *op)),
+        Row::Hint(r, _) => if let Row::Cycle(_, _, op) = r.as_ref() { Some((i, *op)) } else { None },
+        _ => None,
+    }).collect());
+    drops::HELD.set(None);
+    APP.with_borrow_mut(|a| a.pick = None);
+    if name == "list" {
+        let Some((i, op)) = ops.iter().find(|(i, op)| drops::spot(*i).is_none() && choices(*op).is_some()) else { return };
+        unsafe { open_pick(h, *op, *i, RECT { left: 300, top: 180, right: 960, bottom: 224 }) };
+        APP.with_borrow_mut(|a| if let Some(p) = a.pick.as_mut() { p.hover = Some(p.top + 1); });
+    } else if name == "held" {
+        let Some((id, s)) = ops.iter().find_map(|(i, _)| Some((*i, drops::spot(*i)?))) else { return };
+        drops::HELD.set(Some(drops::Held { id, x: (s.at.left * 2 + s.at.right) / 3, moved: true }));
     }
 }
 

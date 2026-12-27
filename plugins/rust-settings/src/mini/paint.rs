@@ -109,7 +109,7 @@ impl Panel {
                         let color = if i==EXIT && prefs.hide_all {
                             // Use the same glass edge as All settings, tinted only for this action.
                             let exit = Theme { accent: EXIT_RED, ..t };
-                            glass::chosen(g,r,&exit,panel_d);
+                            if t.liquid { glass::drops::tinted(g,r,panel_d,EXIT_RED,&t); } else { glass::chosen(g,r,&exit,panel_d); }
                             mix(t.fg,EXIT_RED,if t.light {0.35} else {0.10})
                         } else {
                             if i==FULL { glass::chosen(g,r,&t,panel_d); }
@@ -136,9 +136,17 @@ impl Panel {
         unsafe {
             let mem = self.work.dc;
             BitBlt(mem,0,0,rc.right,rc.bottom,self.base.dc,0,0,SRCCOPY);
-            let (levels,moving)=motion::frame();
+            let (levels,mut moving)=motion::frame();
             let rd=if self.t.square {0} else {panel_diameter(self.dpi)};
-            if levels.iter().any(|&a|a>0.) || PRESS.get().is_some() {
+            if self.t.liquid {
+                use glass::drops::{Mark,glide,over_face};
+                let (white,a)=over_face(&self.t);
+                let to = motion::hot().or(KEY.get()).filter(|&i|self.cells[i].right>self.cells[i].left).map(|i| {
+                    let press=PRESS.get()==Some(i);
+                    (self.cells[i],rd,(white,if press {a*0.4} else {a}))
+                });
+                glass::with_canvas(mem,|g|moving |= glide(g,Mark::Mini,to,&self.t,self.dpi));
+            } else if levels.iter().any(|&a|a>0.) || PRESS.get().is_some() {
                 glass::with_canvas(mem,|g| {
                     for (i,k) in levels.into_iter().enumerate() {
                         let press=PRESS.get()==Some(i) && motion::hot()==Some(i);

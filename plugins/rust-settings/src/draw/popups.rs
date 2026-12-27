@@ -60,24 +60,35 @@ pub(super) unsafe fn paint_pick(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32) 
             let hh = ((pr.bottom - pr.top) as f32 * (0.35 + 0.65 * k)) as i32;
             let r = if down { RECT { bottom: pr.top + hh, ..pr } } else { RECT { top: pr.bottom - hh, ..pr } };
             let rad = rd(12) * 2;
-            glass::with_canvas(mem, |g| {
+            if !t.liquid { glass::with_canvas(mem, |g| {
                 for n in [5, 3, 1] {
                     // a soft shadow, a little lower than the list
                     let s = inset(r, -p(n));
                     glass::fill_rounded_on(g, RECT { top: s.top + p(3), bottom: s.bottom + p(3), ..s }, 0, if t.light { 0.05 } else { 0.13 }, if t.square { 0 } else { rad + 2 * p(n) });
                 }
-            });
-            shape(mem, r, t.sep, rad);
-            shape(mem, inset(r, 1), t.card, rad);
+            }); }
+            if t.liquid {
+                glass::pane(mem, r, rad, t, a.dpi);
+            } else {
+                shape(mem, r, t.sep, rad);
+                shape(mem, inset(r, 1), t.card, rad);
+            }
             let saved = SaveDC(mem);
             IntersectClipRect(mem, r.left, r.top + p(2), r.right, r.bottom - p(2));
             let off = if down { 0 } else { r.top - pr.top }; // unfolding upward: the items ride with the top edge
             let mut ink = Ink::new(RECT { top: r.top + p(2), bottom: r.bottom - p(2), ..r }, 1.0);
+            if t.liquid {
+                let over = pk.hover.filter(|h| (pk.top..pk.top + n).contains(h)).map(|h| pr.top + off + p(6 + PICK_ROW * (h - pk.top) as i32));
+                let to = over.map(|y| (RECT { left: pr.left + p(6), top: y, right: pr.right - p(6), bottom: y + p(PICK_ROW) }, rd(8) * 2, glass::drops::over_face(t)));
+                glass::with_canvas(mem, |g| {
+                    if glass::drops::glide(g, glass::drops::Mark::Pick, to, t, a.dpi) { fx::FX.with_borrow_mut(|f| f.stir()); }
+                });
+            }
             for j in 0..n {
                 let idx = pk.top + j;
                 let ir = RECT { left: pr.left + p(6), top: pr.top + off + p(6 + PICK_ROW * j as i32), right: pr.right - p(6), bottom: pr.top + off + p(6 + PICK_ROW * (j as i32 + 1)) };
                 let tone = |c: u32| mix(t.card, c, k);
-                if pk.hover == Some(idx) {
+                if pk.hover == Some(idx) && !t.liquid {
                     shape(mem, ir, tone(t.hover), rd(8) * 2);
                 }
                 let sel = pk.cur == Some(idx);
@@ -95,6 +106,8 @@ pub(super) unsafe fn paint_pick(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32) 
             }
             RestoreDC(mem, saved);
             ink.flush(mem, r, a);
+        } else {
+            glass::drops::leave(glass::drops::Mark::Pick);
         }
     }
 }

@@ -110,6 +110,7 @@ pub(super) unsafe fn hv(key: i32, on: bool) -> f32 {
 
 /// Rounded highlight that fades in and out; `from` is the colour it sits on. A click also flashes it in the accent colour.
 pub(super) unsafe fn glow(dc: HDC, key: i32, on: bool, r: RECT, from: u32, to: u32, rad: i32) {
+    if key >= 1_000_000 && fly::drops::takes(on, r, (from, to), rad) { return; } // a drop of glass runs there
     // The notification area is a single selection. Never retain a trail across cells.
     let tray = (TAPP..TAPP + 100).contains(&key);
     let to = if tray || matches!(key, LANG | CLOCK | BELL) { crate::tray::hover::color() } else { to };

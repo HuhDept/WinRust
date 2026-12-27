@@ -5,7 +5,7 @@ use pages::*;
 pub(in crate::fly) use pages::{volume_key_delta, volume_rects, volume_size};
 mod mac;
 use mac::*;
-pub(super) use mac::{mac_menu_head, mac_menu_row};
+pub(super) use mac::{mac_menu_drop, mac_menu_head, mac_menu_row};
 mod glass;
 pub(crate) use glass::*;
 pub(crate) mod win7;
@@ -108,7 +108,7 @@ pub(super) unsafe fn fill_outline_alpha(dc: HDC, rc: RECT, fill_argb: u32, strok
 // The open panel's picture and fonts, kept between its frames; released when it closes.
 thread_local! { static CANVAS: RefCell<crate::surface::Surface> = RefCell::default(); }
 
-pub(super) fn release_canvas() { CANVAS.take(); forget_moving(); }
+pub(super) fn release_canvas() { CANVAS.take(); forget_moving(); drops::forget(); }
 
 pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     let _t = crate::liquid::Span::new("panel-frame");
@@ -168,6 +168,7 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
         Kind::Cal => {
             winrust_common::dwrite::begin_text_frame(dc, cr.right, cr.bottom);
             paint_cal(dc, w, f_txt, f_small, f_glyph, f_title, f_big, f_semi, f_gs, f_label, f_tiny);
+            drops::settle(dc);
             winrust_common::dwrite::finish_text_frame();
             quick_time::paint(dc, (bits, (cr.right, cr.bottom)), f_glyph, f_txt);
         }
@@ -182,7 +183,7 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
         Kind::Start => paint_start(dc, k, w, h, f_txt, f_small, f_glyph, f_semi, f_title, f_label),
     }
     if k == Kind::Start { start_bar::paint(dc); }
-    if k != Kind::Cal { winrust_common::dwrite::finish_text_frame(); }
+    if k != Kind::Cal { drops::settle(dc); winrust_common::dwrite::finish_text_frame(); }
     if matches!(k, Kind::Start | Kind::Group) { folders(dc, bits, (cr.right, cr.bottom), [f_small, f_title]); }
     if k == Kind::Start { start::ctx::paint(dc, bits, (cr.right, cr.bottom), [f_txt, f_small, f_glyph]); }
     panel_keys::ring(dc, k);

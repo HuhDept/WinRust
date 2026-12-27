@@ -64,7 +64,8 @@ pub(super) unsafe fn paint(dc: HDC, cy: i32, g: &dyn Fn(Act, RECT, u32, u32, i32
                 if whole && style().glass() { crate::mac::glass_accent(dc, seen, p.accent, 0.2, round) } else { fill(dc, seen, p.accent, if whole { round } else { 0 }) }
             } else if picked == date {
                 tint(dc, seen, p.bg, mix(p.bg, p.text, 0.14), if whole { round } else { 0 }); // the day the reminders below are for
-            } else if !moving {
+            }
+            if !moving && (crate::mac() || !today && picked != date) {
                 g(Act::CalDay(day_no - first + 1), cell, p.bg, mix(p.bg, p.text, 0.07), round);
             }
             if (date.0, date.1) != (y, m) {

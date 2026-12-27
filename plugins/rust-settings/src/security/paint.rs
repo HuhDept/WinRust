@@ -78,7 +78,7 @@ pub(crate) unsafe fn paint_home(dc: HDC, a: &App, t: &Theme, cw: i32, ch: i32, s
             glass::with_canvas(dc, |g| {
                 glass::card(g, r, t, rd(28));
                 if hot {
-                    glass::chosen(g, r, t, rd(28));
+                    glass::over(g, r, t, rd(28));
                 }
             });
             draw_card_art(dc, r, i, c.badge, matches!(c.target, CardTarget::Uri(_)), a.dpi, t.card, glyph, if hot { t.accent } else { hint });

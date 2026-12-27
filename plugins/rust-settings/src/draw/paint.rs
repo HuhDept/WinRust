@@ -16,7 +16,7 @@ pub(super) fn forget_frame() { STILL.set(None); }
 
 fn can_reuse(a: &App) -> bool {
     if a.pick.is_some() || a.drag.is_some() || a.arr.is_some() || a.thumb.is_some()
-        || a.pending != 0 || a.prompt.is_some() || a.edit != 0 || a.msg.is_some() || a.connecting.is_some() {
+        || a.pending != 0 || hold::on() || a.prompt.is_some() || a.edit != 0 || a.msg.is_some() || a.connecting.is_some() {
         return false;
     }
     // The clock and island previews read the current time while painting.
@@ -164,6 +164,7 @@ unsafe fn render(hwnd: HWND, dc: HDC, rc: RECT, zoomed: bool, present: bool) -> 
         let t = theme();
         let hz = frame::display_refresh_hz(hwnd);
         fx::FX.with_borrow_mut(|f| f.begin(hz));
+        glass::drops::frame();
         let has = |id: i32| !GetDlgItem(hwnd, id).is_null();
         let (searching, app_search) = (has(sidebar::NAV_SEARCH), has(APP_SEARCH) ||
             APP.with_borrow(|a| !a.home && a.page==APPS_PAGE));
