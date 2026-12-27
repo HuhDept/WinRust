@@ -1055,3 +1055,13 @@ mod classic_flyout_tests {
         }
     }
 }
+
+#[test]
+fn shift_down_and_up_repaint_the_gear_once_each() {
+    use super::wnd_key::shift_turned;
+    let held = 1 << 30; // the key was down before this message
+    assert!(shift_turned(WM_KEYDOWN, VK_SHIFT, 1) && shift_turned(WM_KEYUP, VK_SHIFT, held | 1 << 31));
+    assert!(!shift_turned(WM_KEYDOWN, VK_SHIFT, held));
+    assert!(!shift_turned(WM_CHAR, VK_SHIFT, 1)); // a character with the same number
+    assert!(!shift_turned(WM_KEYDOWN, VK_ESCAPE, 1) && !shift_turned(WM_KEYUP, VK_ESCAPE, held));
+}

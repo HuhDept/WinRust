@@ -69,9 +69,14 @@ fn an_emoji_is_typed_in_two_halves() {
     assert_eq!((typed_char(0xD83D), typed_char(b'b'.into())), (None, Some('b' as u32)));
 }
 
+/// Shift went down or up; its repeats while it is held are no change.
+pub(super) fn shift_turned(msg: u32, vk: u16, lp: LPARAM) -> bool {
+    vk == VK_SHIFT && (msg == WM_KEYUP || msg == WM_KEYDOWN && lp & (1 << 30) == 0)
+}
+
 pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind) -> LRESULT {
     // Shift, down or up, changes the settings gear under the pointer
-    if k == Kind::Start && msg != WM_CHAR && wp as u16 == VK_SHIFT && (msg == WM_KEYUP || lp & (1 << 30) == 0) {
+    if k == Kind::Start && shift_turned(msg, wp as u16, lp) {
         InvalidateRect(hw, null(), 0);
     }
     if msg == WM_KEYUP {

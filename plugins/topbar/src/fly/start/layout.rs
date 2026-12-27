@@ -41,7 +41,7 @@ pub(super) const CAP_H: i32 = 26;
 /// and Windows 7 styles have a Settings link of their own, and the question after a power button takes the whole foot.
 pub(in crate::fly) fn gear_rect(h: i32) -> Option<(RECT, Act)> {
     let shown = crate::start_power_shown(opt(Opt::HideStartPower), crate::START_GEAR);
-    (shown && !asks_power() && !crate::start_mac() && !crate::start_win7()).then(|| (r(16, h - 52, 56, h - 12), Act::StartGear))
+    (shown && !asks_power() && crate::start_has_gear()).then(|| (r(16, h - 52, 56, h - 12), Act::StartGear))
 }
 /// Rows of the list the macOS style is as tall as, with nothing typed.
 const MAC_ROWS: i32 = 8;

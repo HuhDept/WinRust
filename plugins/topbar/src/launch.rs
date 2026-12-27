@@ -133,9 +133,14 @@ pub(crate) unsafe fn open_bar_settings() {
 /// The gear in Start: WinRust Settings, whatever "Win+I opens" says. Windows' own with Shift, or when ours is not installed.
 pub(crate) unsafe fn open_start_settings(shift: bool) {
     AllowSetForegroundWindow(u32::MAX);
-    if shift || !winrust_settings().is_some_and(|exe| winrust_common::launch::executable_args(&exe, &[])) {
+    if !gear_opens(shift, winrust_settings()).is_some_and(|exe| winrust_common::launch::executable_args(&exe, &[])) {
         winrust_common::settings::open_native("ms-settings:");
     }
+}
+
+/// The program the gear starts, out of our Settings when installed; None: Windows' own.
+fn gear_opens(shift: bool, ours: Option<PathBuf>) -> Option<PathBuf> {
+    ours.filter(|_| !shift)
 }
 
 pub(super) unsafe fn open_file_manager(exe: &std::path::Path, new_window: bool) {
@@ -198,6 +203,15 @@ pub(super) unsafe fn handle_appcommand(hwnd: HWND, cmd: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_gear_opens_our_settings_and_windows_own_with_shift_or_without_ours() {
+        // what "Win+I opens" says is no input here on purpose
+        let ours = || Some(PathBuf::from("rust-settings.exe"));
+        assert_eq!(gear_opens(false, ours()), ours());
+        assert_eq!(gear_opens(true, ours()), None);
+        assert_eq!((gear_opens(false, None), gear_opens(true, None)), (None, None));
+    }
 
     #[test]
     fn custom_start_dir_detection_ignores_missing_and_blank_files() {

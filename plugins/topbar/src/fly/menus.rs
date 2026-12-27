@@ -55,7 +55,7 @@ pub(crate) fn base_power_order() -> &'static [u8] {
     ORDER.get_or_init(|| crate::start_power(winrust_common::power::can_hibernate(), crate::has_other_accounts()))
 }
 
-/// Start's visible power buttons, filtered live by `Opt::HideStartPower`.
+/// Start's visible power buttons, filtered live by `Opt::HideStartPower` (its bit 7 is the settings gear, see `gear_rect`).
 pub(super) fn power_order() -> Vec<u8> {
     crate::visible_start_power(base_power_order(), crate::opt(Opt::HideStartPower))
 }

@@ -232,7 +232,7 @@ pub(crate) const OPTS: [(Opt, &str); 117] = [
     (Opt::NoEmoji, "topbar-no-emoji.txt"), // 1: Win+. / Win+; reach Windows' own emoji picker instead of ours (#2775)
     (Opt::FlatBar, "topbar-flat.txt"), // 1: a plain bar, no edge line or glow (the frosted look off)
     (Opt::SystemIcons, "topbar-system-icons.txt"),
-    (Opt::HideStartPower, "topbar-hide-start-power.txt"), // bitmask (1 << id) of hidden Start menu power/session buttons
+    (Opt::HideStartPower, "topbar-hide-start-power.txt"), // bitmask (1 << id) of what Start's foot hides: the power/session buttons (0 to 6), the settings gear (7, START_GEAR)
     (Opt::NoDeviceBattery, "topbar-no-device-battery.txt"), // 1: hide Bluetooth and wireless device battery icons from the taskbar
     (Opt::NoVolKeys, "topbar-no-volume-keys.txt"), // 1: the volume keys reach Volume2 and the like first (#3235)
     (Opt::WheelVolIcon, "topbar-wheel-volume-icon.txt"), // 1: the wheel changes the volume only over the sound icon (#3244)

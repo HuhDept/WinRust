@@ -179,7 +179,7 @@ pub(super) unsafe fn draw_start_footer(dc: HDC, w: i32, h: i32, f_glyph: HFONT, 
         glow(dc, rc.top * 4096 + rc.left + 1_000_000, over == Some(a), rc, pal().bg, pal().hover, sc(8));
         SelectObject(dc, f_glyph);
         text(dc, "\u{E713}", rc, pal().text, DT_CENTER);
-        if over == Some(Act::StartGear) && GetAsyncKeyState(VK_SHIFT as i32) < 0 {
+        if gear_shows_window(over, GetAsyncKeyState(VK_SHIFT as i32) < 0) {
             gear_window(dc, rc);
         }
     }
@@ -201,6 +201,11 @@ pub(super) unsafe fn draw_start_footer(dc: HDC, w: i32, h: i32, f_glyph: HFONT, 
         }
     }
     text(dc, &hint, label, ink, DT_LEFT);
+}
+
+/// Whether a click would open Windows' own settings: the pointer is on the gear and Shift is held.
+fn gear_shows_window(over: Option<Act>, shift: bool) -> bool {
+    shift && over == Some(Act::StartGear)
 }
 
 /// With Shift the gear opens Windows' own settings: a small window in the gear's line style at its lower right corner.
@@ -233,6 +238,13 @@ fn power_hint(over: Option<Act>, confirm: i32, note: &str, user: impl FnOnce() -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_gear_shows_a_window_only_under_the_pointer_with_shift() {
+        assert!(gear_shows_window(Some(Act::StartGear), true));
+        assert!(!gear_shows_window(Some(Act::StartGear), false));
+        assert!(!gear_shows_window(Some(Act::Power(3)), true) && !gear_shows_window(None, true));
+    }
 
     #[test]
     fn start_power_hint_labels_all_buttons_including_switch_user() {

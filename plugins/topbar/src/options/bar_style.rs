@@ -21,6 +21,9 @@ pub(crate) fn start_win7_of(style_win7: bool, opt_val: u32) -> bool { style_win7
 pub(crate) fn start_mac() -> bool { start_mac_of(mac(), start_win7()) }
 pub(crate) fn start_mac_of(is_mac: bool, is_win7: bool) -> bool { is_mac && !is_win7 }
 
+/// Whether this layout of Start has the settings gear in its foot: the macOS and Windows 7 ones have a Settings link of their own.
+pub(crate) fn start_has_gear() -> bool { !start_mac() && !start_win7() }
+
 /// Whether the Settings gear shows at the bar's left end. The Windows 7 style keeps it in the tools dropdown.
 pub(crate) fn gear_on_bar() -> bool {
     opt(Opt::NoGear) == 0 && !win7()

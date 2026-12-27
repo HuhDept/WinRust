@@ -2,6 +2,7 @@
 
 use super::{clock_format, preview, read_opt, sections::{ch, ch_h, preview_pair, sw, sw_h}};
 use crate::*;
+use winrust_common::style as st;
 
 pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
     use super::cards::TopbarView as V;
@@ -34,6 +35,18 @@ fn has_other_accounts() -> bool {
             .count();
         people > 1 && get_dword(r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", "HideFastUserSwitching") != Some(1)
     })
+}
+
+/// The settings gear is in the foot of the standard Start only: the macOS and Windows 7 ones have a Settings link of their own.
+fn start_has_gear(style: st::Style, win7_start: bool) -> bool {
+    !win7_start && !matches!(style, st::Style::Mac | st::Style::Win7)
+}
+
+#[test]
+fn the_gears_switch_shows_only_where_start_has_the_gear() {
+    assert!(start_has_gear(st::Style::Normal, false) && start_has_gear(st::Style::Dock, false));
+    assert!(!start_has_gear(st::Style::Mac, false) && !start_has_gear(st::Style::Win7, false));
+    assert!(!start_has_gear(st::Style::Normal, true)); // the two-column Start in another style
 }
 
 fn buttons_rows() -> Vec<Row> {
@@ -77,7 +90,11 @@ fn buttons_rows() -> Vec<Row> {
     v.extend([
         sw::<92>(t!("Перезагрузка", "Restart", ja: "再起動", pt: "Reiniciar", zh: "重启", cs: "Restartovat", es: "Reiniciar", tw: "重新啟動", ko: "다시 시작", uk: "Перезавантаження", fr: "Redémarrer", de: "Neu starten", tr: "Yeniden başlat", pl: "Uruchom ponownie")),
         sw::<93>(t!("Завершение работы", "Shut down", ja: "シャットダウン", pt: "Desligar", zh: "关机", cs: "Vypnout", es: "Apagar", tw: "關機", ko: "종료", uk: "Завершити роботу", fr: "Arrêter", de: "Herunterfahren", tr: "Kapat", pl: "Zamknij system")),
-        sw::<109>(t!("Настройки WinRust", "WinRust Settings", ar: "إعدادات WinRust", ja: "WinRust の設定", pt: "Configurações do WinRust", zh: "WinRust 设置", es: "Configuración de WinRust", de: "WinRust-Einstellungen", fr: "Paramètres de WinRust", tr: "WinRust ayarları", tw: "WinRust 設定", ko: "WinRust 설정", uk: "Налаштування WinRust", pl: "Ustawienia WinRust")),
+    ]);
+    if start_has_gear(st::style(), read_opt("topbar-start-win7.txt") != 0) {
+        v.push(sw::<109>(t!("Настройки WinRust", "WinRust Settings", ar: "إعدادات WinRust", ja: "WinRust の設定", pt: "Configurações do WinRust", zh: "WinRust 设置", es: "Configuración de WinRust", de: "WinRust-Einstellungen", fr: "Paramètres de WinRust", tr: "WinRust ayarları", tw: "WinRust 設定", ko: "WinRust 설정", uk: "Налаштування WinRust", pl: "Ustawienia WinRust")));
+    }
+    v.extend([
         head(t!("Кнопки панели", "Taskbar buttons", ar: "أزرار شريط المهام", zh: "任务栏按钮", tw: "工作列按鈕", es: "Botones de la barra", ja: "バーのボタン", pt: "Botões da barra", uk: "Кнопки панелі", fr: "Boutons de la barre des tâches", de: "Schaltflächen der Taskleiste", tr: "Görev çubuğu düğmeleri", pl: "Przyciski paska zadań")),
         sw::<14>(t!("Поиск", "Search", ar: "البحث", ja: "検索", pt: "Pesquisa", zh: "搜索", es: "Buscar", tw: "搜尋", uk: "Пошук", fr: "Rechercher", de: "Suchen", tr: "Ara", pl: "Szukaj")),
     ]);
