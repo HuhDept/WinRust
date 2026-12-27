@@ -130,6 +130,7 @@ mod bar_click;
 mod bar_proc;
 mod bar_timer;
 mod bar_input;
+mod side_resize;
 mod bar_wheel;
 mod startup;
 mod start_program; // the program Start opens instead of ours
