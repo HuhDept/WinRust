@@ -1,10 +1,11 @@
 //! Saved look templates (themes.txt), shareable look codes, and bar settings reset.
 use super::{
-    AutoHide, Corners, Style, ThemeExtra, bar_opacity, broadcast, clear_tray_all, colors_text, corners,
-    custom_ui_font, parse_colors, read_colors, read_file, reset_side, save_colors, set_align_left,
-    set_alttab_per_monitor, set_autohide_mode, set_bar_opacity, set_bar_size, set_custom_ui_font,
-    set_floating, set_icon_size, set_start_left, set_style, style, tools_style, try_set_corners,
-    try_set_tools_style, windows_looks, write_file,
+    AutoHide, Corners, Style, ThemeExtra, align_left, bar_opacity, bar_size, broadcast, clear_tray_all,
+    colors_text, corners, custom_ui_font, floating, icon_size, parse_colors, read_colors, read_file,
+    reset_side, save_colors, set_align_left, set_alttab_per_monitor, set_autohide_mode, set_bar_opacity,
+    set_bar_size, set_custom_ui_font, set_floating, set_icon_size, set_start_left, set_style, side,
+    start_left, style, tools_style, try_set_align_left, try_set_bar_size, try_set_corners,
+    try_set_icon_size, try_set_side, try_set_start_left, try_set_tools_style, windows_looks, write_file,
 };
 
 /// Upper bound on encoded share-code payload bytes before base64 decoding (untrusted input guard).
@@ -48,8 +49,9 @@ impl Theme {
         let colors = windows_looks::active().map_or_else(read_colors, |look| look.colors);
         Theme { name: name.into(), style: style(), colors, opacity: bar_opacity(), extra: ThemeExtra::default() }
     }
-    /// Full snapshot including shared extended attributes (`corners`, custom UI `font`, `icon_var`, `tools`).
-    /// Used by the Theme Builder; `aurora` is per-user in `rust-settings` and populated there.
+    /// Full snapshot including shared extended attributes (`corners`, custom UI `font`, `icon_var`,
+    /// `explorer_look`, `tools`, and taskbar layout fields). Used by the Theme Builder; per-user
+    /// `aurora` and `flat_bar` are populated by `rust-settings`.
     pub fn current_full(name: &str) -> Theme {
         let mut t = Self::current(name);
         t.extra = ThemeExtra {
@@ -57,7 +59,15 @@ impl Theme {
             font: custom_ui_font(),
             aurora: None,
             icon_var: Some(crate::icons::variant()),
+            explorer_look: Some(crate::icons::explorer_look()),
             tools: Some(tools_style()),
+            side: Some(side()),
+            bar_size: Some(bar_size()),
+            icon_size: Some(icon_size()),
+            align_left: Some(align_left()),
+            start_left: Some(start_left()),
+            floating: Some(floating()),
+            flat_bar: None,
         };
         t
     }
@@ -65,18 +75,17 @@ impl Theme {
     pub fn apply(&self) {
         set_bar_opacity(self.opacity);
         let _ = save_colors(self.colors);
-        if let Some(c) = self.extra.corners {
-            let _ = try_set_corners(c);
-        }
-        if let Some(f) = self.extra.font.as_deref() {
-            let _ = set_custom_ui_font(f);
-        }
-        if let Some(v) = self.extra.icon_var {
-            let _ = crate::icons::try_set_variant(v);
-        }
-        if let Some(t) = self.extra.tools {
-            let _ = try_set_tools_style(t);
-        }
+        if let Some(c) = self.extra.corners { let _ = try_set_corners(c); }
+        if let Some(f) = self.extra.font.as_deref() { let _ = set_custom_ui_font(f); }
+        if let Some(v) = self.extra.icon_var { let _ = crate::icons::try_set_variant(v); }
+        if let Some(v) = self.extra.explorer_look { let _ = crate::icons::try_set_explorer_look(v); }
+        if let Some(t) = self.extra.tools { let _ = try_set_tools_style(t); }
+        if let Some(s) = self.extra.side { let _ = try_set_side(s); }
+        if let Some(v) = self.extra.bar_size { let _ = try_set_bar_size(v); }
+        if let Some(v) = self.extra.icon_size { let _ = try_set_icon_size(v); }
+        if let Some(b) = self.extra.align_left { let _ = try_set_align_left(b); }
+        if let Some(b) = self.extra.start_left { let _ = try_set_start_left(b); }
+        if let Some(b) = self.extra.floating { set_floating(b); }
         set_style(self.style);
     }
     /// A single-line code that carries this look, for chat or Discord.
@@ -215,7 +224,15 @@ mod tests {
                 font: Some("Inter;Bold=1".into()),
                 aurora: Some(false),
                 icon_var: Some(2),
+                explorer_look: Some(1),
                 tools: Some(OwnStyle::Windows),
+                side: Some(super::super::Side::Top),
+                bar_size: Some(2),
+                icon_size: Some(70),
+                align_left: Some(true),
+                start_left: Some(true),
+                floating: Some(true),
+                flat_bar: Some(true),
             },
             ..plain
         };
@@ -247,7 +264,15 @@ mod tests {
                 font: Some("Segoe UI".into()),
                 aurora: Some(true),
                 icon_var: Some(0),
+                explorer_look: Some(2),
                 tools: Some(OwnStyle::Bar),
+                side: Some(super::super::Side::Bottom),
+                bar_size: Some(1),
+                icon_size: Some(60),
+                align_left: Some(false),
+                start_left: Some(false),
+                floating: Some(false),
+                flat_bar: Some(false),
             },
         };
         let code = t.share_code();

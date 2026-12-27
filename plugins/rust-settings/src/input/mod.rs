@@ -121,7 +121,7 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
         Op::Appearance(look::Appearance::Theme) => look::gallery(Some(true)),
         Op::Appearance(setting) => setting.apply(None),
         Op::TransparencyToggle(part) => unsafe { look::transparency::toggle(_hwnd, part) },
-        Op::Builder(theme_builder::Field::Aurora) => theme_builder::actions::toggle_aurora(),
+        Op::Builder(f) if f.is_switch() => theme_builder::actions::toggle(f),
         Op::Mute => audio::set_mute(false, !audio::muted(false).unwrap_or(false)),
         Op::MicMute => audio::set_mute(true, !audio::muted(true).unwrap_or(false)),
         Op::Primary => drop(display::make_primary()),

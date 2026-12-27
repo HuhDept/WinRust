@@ -97,9 +97,9 @@ fn write_opt_in(dir: &std::path::Path, name: &str, v: u32) {
     let f = dir.join(name);
     let _ = if v == 0 { std::fs::remove_file(f) } else { std::fs::write(f, v.to_string()) };
 }
-pub(super) fn read_opt(name: &str) -> u32 { appdata_dir().and_then(|d| read_opt_in(&d, name)).unwrap_or(0) }
+pub(crate) fn read_opt(name: &str) -> u32 { appdata_dir().and_then(|d| read_opt_in(&d, name)).unwrap_or(0) }
 
-pub(super) fn write_opt(name: &str, v: u32, hint: usize) {
+pub(crate) fn write_opt(name: &str, v: u32, hint: usize) {
     if let Some(d) = appdata_dir() {
         write_opt_in(&d, name, v);
     }

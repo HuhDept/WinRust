@@ -5,7 +5,16 @@ use crate::*;
 use winrust_common::style as st;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Field { Saved, Style, Opacity, Corners, Aurora, IconVar, Tools }
+pub(crate) enum Field {
+    Saved, Style, Opacity, Corners, Aurora, IconVar, ExplorerLook, Tools,
+    Side, BarSize, IconSize, AlignLeft, StartLeft, Floating, FlatBar,
+}
+
+impl Field {
+    pub(crate) fn is_switch(self) -> bool {
+        matches!(self, Self::Aurora | Self::AlignLeft | Self::StartLeft | Self::Floating | Self::FlatBar)
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Action { Open, ResetColors, PickFont, ResetFont, Apply, Save, Share, Import, Restore, Cancel }
@@ -31,24 +40,24 @@ unsafe fn apply_theme(hwnd: HWND, t: &st::Theme) {
     let locked = st::atmos::current().is_some();
     if locked {
         st::set_bar_opacity(t.opacity);
-        if let Some(c) = t.extra.corners {
-            let _ = st::try_set_corners(c);
-        }
-        if let Some(f) = t.extra.font.as_deref() {
-            let _ = st::set_custom_ui_font(f);
-        }
-        if let Some(v) = t.extra.icon_var {
-            let _ = winrust_common::icons::try_set_variant(v);
-        }
-        if let Some(tools) = t.extra.tools {
-            let _ = st::try_set_tools_style(tools);
-        }
+        if let Some(c) = t.extra.corners { let _ = st::try_set_corners(c); }
+        if let Some(f) = t.extra.font.as_deref() { let _ = st::set_custom_ui_font(f); }
+        if let Some(v) = t.extra.icon_var { let _ = winrust_common::icons::try_set_variant(v); }
+        if let Some(v) = t.extra.explorer_look { let _ = winrust_common::icons::try_set_explorer_look(v); }
+        if let Some(tools) = t.extra.tools { let _ = st::try_set_tools_style(tools); }
+        if let Some(s) = t.extra.side { let _ = st::try_set_side(s); }
+        if let Some(v) = t.extra.bar_size { let _ = st::try_set_bar_size(v); }
+        if let Some(v) = t.extra.icon_size { let _ = st::try_set_icon_size(v); }
+        if let Some(b) = t.extra.align_left { let _ = st::try_set_align_left(b); }
+        if let Some(b) = t.extra.start_left { let _ = st::try_set_start_left(b); }
+        if let Some(b) = t.extra.floating { st::set_floating(b); }
         st::set_style(t.style);
     } else {
         t.apply();
-        if let Some(a) = t.extra.aurora {
-            let _ = glass::set_aurora_enabled(a);
-        }
+        if let Some(a) = t.extra.aurora { let _ = glass::set_aurora_enabled(a); }
+    }
+    if let Some(flat) = t.extra.flat_bar {
+        topbar_opts::write_opt("topbar-flat.txt", u32::from(flat), 0);
     }
     st::broadcast();
     unsafe {
@@ -57,14 +66,18 @@ unsafe fn apply_theme(hwnd: HWND, t: &st::Theme) {
     }
 }
 
-pub(crate) fn toggle_aurora() {
-    if st::atmos::current().is_some() {
+pub(crate) fn toggle(f: Field) {
+    if f == Field::Aurora && st::atmos::current().is_some() {
         note(look::colors::original_hint().into());
         return;
     }
-    with_draft_mut(|d| {
-        let cur = d.draft.extra.aurora.unwrap_or(true);
-        d.draft.extra.aurora = Some(!cur);
+    with_draft_mut(|d| match f {
+        Field::Aurora => d.draft.extra.aurora = Some(!d.draft.extra.aurora.unwrap_or(true)),
+        Field::AlignLeft => d.draft.extra.align_left = Some(!d.draft.extra.align_left.unwrap_or(false)),
+        Field::StartLeft => d.draft.extra.start_left = Some(!d.draft.extra.start_left.unwrap_or(false)),
+        Field::Floating => d.draft.extra.floating = Some(!d.draft.extra.floating.unwrap_or(false)),
+        Field::FlatBar => d.draft.extra.flat_bar = Some(!d.draft.extra.flat_bar.unwrap_or(false)),
+        _ => {}
     });
     stale();
 }

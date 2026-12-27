@@ -26,6 +26,7 @@ impl ThemeDraft {
     pub(crate) fn from_current() -> Self {
         let mut cur = st::Theme::current_full("");
         cur.extra.aurora = Some(glass::aurora_enabled());
+        cur.extra.flat_bar = Some(topbar_opts::read_opt("topbar-flat.txt") != 0);
         Self::new(cur)
     }
 
@@ -112,45 +113,59 @@ pub(crate) fn with_draft_mut<R>(f: impl FnOnce(&mut ThemeDraft) -> R) -> Option<
     STATE.with_borrow_mut(|s| s.as_mut().map(f))
 }
 
+/// Computes `(box_r, inner, card, pill, bar)` rectangles for the live preview card so every element stays strictly
+/// contained inside `inner` and `pill` stays vertically centered inside `card` at every DPI.
+pub(super) fn preview_rects(r: RECT, dpi: i32, floating: bool) -> (RECT, RECT, RECT, RECT, RECT) {
+    let p = |v: i32| (v as f64 * (dpi as f64 / 96.0)) as i32;
+    let box_r = RECT { left: r.left + p(16), top: r.top + p(8), right: r.right - p(16), bottom: r.bottom - p(8) };
+    let inner = draw::inset(box_r, 1);
+    let card = RECT { left: inner.left + p(14), top: inner.top + p(10), right: inner.right - p(14), bottom: inner.bottom - p(28) };
+    let pill_h = p(24).min((card.bottom - card.top - p(8)).max(1));
+    let pill_top = (card.top + card.bottom - pill_h) / 2;
+    let pill = RECT { left: (card.right - p(76)).max(card.left + p(8)), top: pill_top, right: card.right - p(10), bottom: pill_top + pill_h };
+    let bar_pad = if floating { p(28) } else { p(8) };
+    let bar = RECT { left: inner.left + bar_pad, top: inner.bottom - p(22), right: inner.right - bar_pad, bottom: inner.bottom - p(6) };
+    (box_r, inner, card, pill, bar)
+}
+
 /// Draws the 2-row live preview card inside `r` purely from the in-memory `ThemeDraft`.
 pub(crate) unsafe fn paint_preview(dc: HDC, ink: &mut Ink, r: RECT, outer_t: &Theme, dpi: i32) {
-    let Some((pt, style_title, opacity, font_name, aurora_on)) = with_draft(|d| {
+    let Some((pt, style_title, opacity, font_name, aurora_on, floating, align_left, flat_bar)) = with_draft(|d| {
         let font = d.draft.extra.font.clone().unwrap_or_default();
-        (d.preview_theme(), d.draft.style.title().to_string(), d.draft.opacity, font, d.draft.extra.aurora.unwrap_or(true))
+        (
+            d.preview_theme(), d.draft.style.title().to_string(), d.draft.opacity, font,
+            d.draft.extra.aurora.unwrap_or(true), d.draft.extra.floating.unwrap_or(false),
+            d.draft.extra.align_left.unwrap_or(false), d.draft.extra.flat_bar.unwrap_or(false),
+        )
     }) else { return };
     let p = |v: i32| (v as f64 * (dpi as f64 / 96.0)) as i32;
     let rd = |v: i32| if pt.square { 0 } else { p(v) * 2 };
-    let box_r = RECT { left: r.left + p(16), top: r.top + p(8), right: r.right - p(16), bottom: r.bottom - p(8) };
+    let (box_r, inner, card, pill, bar) = preview_rects(r, dpi, floating);
     unsafe {
         draw::shape(dc, box_r, outer_t.sep, rd(10));
-        let inner = draw::inset(box_r, 1);
+        let sv = SaveDC(dc);
+        IntersectClipRect(dc, inner.left, inner.top, inner.right, inner.bottom);
         draw::shape(dc, inner, pt.bg, rd(9));
         if pt.glass && aurora_on {
-            glass::with_canvas(dc, |g| {
-                let glow = RECT { left: inner.right - p(160), top: inner.top + p(4), right: inner.right - p(12), bottom: inner.top + p(44) };
-                glass::fill_rounded_on(g, glow, pt.accent, 0.22, rd(16));
-            });
+            glass::with_canvas(dc, |g| glass::fill_rounded_on(g, inner, pt.accent, 0.12, rd(9)));
         }
-        // Mini card + accent pill inside the preview window
-        let card = RECT { left: inner.left + p(14), top: inner.top + p(10), right: inner.right - p(14), bottom: inner.bottom - p(28) };
         draw::shape(dc, card, pt.card, rd(7));
-        let pill = RECT { left: card.right - p(74), top: card.top + p(11), right: card.right - p(12), bottom: card.top + p(33) };
         draw::shape(dc, pill, pt.accent, rd(6));
         let summary = if font_name.is_empty() {
             format!("{style_title} · {opacity} %")
         } else {
             format!("{style_title} · {opacity} % · {font_name}")
         };
-        ink.bold(14.5, &summary, RECT { left: card.left + p(12), top: card.top + p(6), right: pill.left - p(10), bottom: card.top + p(26) }, pt.fg, DT_LEFT);
-        ink.body(12.0, t!("Предпросмотр в реальном времени", "Live preview", ar: "معاينة مباشرة", ja: "ライブ プレビュー", pt: "Pré-visualização ao vivo", zh: "实时预览", cs: "Živý náhled", es: "Vista previa en vivo", de: "Live-Vorschau", fr: "Aperçu en direct", tr: "Canlı önizleme", tw: "即時預覽", ko: "실시간 미리 보기", uk: "Попередній перегляд", pl: "Podgląd na żywo"), RECT { left: card.left + p(12), top: card.top + p(24), right: pill.left - p(10), bottom: card.bottom - p(4) }, pt.dim, DT_LEFT);
+        ink.bold(14.5, &summary, RECT { left: card.left + p(12), top: card.top + p(5), right: pill.left - p(10), bottom: card.top + p(25) }, pt.fg, DT_LEFT);
+        ink.body(12.0, t!("Предпросмотр в реальном времени", "Live preview", ar: "معاينة مباشرة", ja: "ライブ プレビュー", pt: "Pré-visualização ao vivo", zh: "实时预览", cs: "Živý náhled", es: "Vista previa en vivo", de: "Live-Vorschau", fr: "Aperçu en direct", tr: "Canlı önizleme", tw: "即時預覽", ko: "실시간 미리 보기", uk: "Попередній перегляд", pl: "Podgląd na żywo"), RECT { left: card.left + p(12), top: card.top + p(23), right: pill.left - p(10), bottom: card.bottom - p(4) }, pt.dim, DT_LEFT);
         ink.body(12.0, t!("Акцент", "Accent", ar: "لون التمييز", ja: "アクセント", pt: "Destaque", zh: "强调色", cs: "Zvýraznění", es: "Énfasis", de: "Akzent", fr: "Accent", tr: "Vurgu", tw: "強調色", ko: "강조색", uk: "Акцент", pl: "Akcent"), pill, pt.on_accent, DT_CENTER);
-        // Mini taskbar at the bottom of the preview
-        let bar = RECT { left: inner.left + p(8), top: inner.bottom - p(22), right: inner.right - p(8), bottom: inner.bottom - p(6) };
-        draw::shape(dc, bar, pt.hover, rd(5));
+        draw::shape(dc, bar, if flat_bar { pt.card } else { pt.hover }, rd(5));
+        let start_x = if align_left { bar.left + p(8) } else { (bar.left + bar.right) / 2 - p(28) };
         for (k, c) in [pt.accent, pt.fg, pt.dim, pt.sep].into_iter().enumerate() {
-            let x = (bar.left + bar.right) / 2 - p(28) + p(16) * k as i32;
+            let x = start_x + p(16) * k as i32;
             draw::shape(dc, RECT { left: x, top: bar.top + p(3), right: x + p(9), bottom: bar.bottom - p(3) }, c, rd(3));
         }
+        RestoreDC(dc, sv);
     }
 }
 
@@ -237,5 +252,21 @@ mod tests {
         assert_eq!(d.draft.extra.font, None);
         assert_eq!(d.draft.extra.corners, Some(Corners::Square));
         assert_eq!(d.original, orig, "original snapshot must remain untouched");
+    }
+
+    #[test]
+    fn preview_rects_keep_card_pill_and_bar_strictly_inside_inner() {
+        let inside = |a: RECT, b: RECT| a.left >= b.left && a.top >= b.top && a.right <= b.right && a.bottom <= b.bottom;
+        for dpi in [96, 120, 144, 192] {
+            let r = RECT { left: 0, top: 0, right: 640 * dpi / 96, bottom: ROW_H * 2 * dpi / 96 };
+            for floating in [false, true] {
+                let (box_r, inner, card, pill, bar) = preview_rects(r, dpi, floating);
+                assert!(inside(inner, box_r));
+                assert!(inside(card, inner));
+                assert!(inside(pill, card), "accent pill must stay strictly inside card at dpi={dpi}");
+                assert!(inside(bar, inner));
+                assert!(bar.top >= card.bottom, "bar must not overlap card");
+            }
+        }
     }
 }
