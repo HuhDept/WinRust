@@ -3,13 +3,24 @@ use std::cell::RefCell;
 
 struct State {
     recording: Option<Recording>,
-    target: (Handle, u64),
-    bounds: Option<Rect>,
+    focus: Option<accessibility::Focused>,
     busy: bool,
 }
+impl State {
+    fn refresh(&mut self, current: impl FnOnce() -> Option<accessibility::Focused>) {
+        if self.recording.is_none() && !self.busy {
+            self.focus = current();
+        }
+    }
+
+    fn same_target(&self, current: Option<accessibility::Focused>) -> bool {
+        self.focus.as_ref().zip(current).is_some_and(|(saved, now)| saved.target == now.target)
+    }
+}
+
 thread_local! {
     static STATE: RefCell<State> = const { RefCell::new(State {
-        recording: None, target: (0, 0), bounds: None, busy: false
+        recording: None, focus: None, busy: false
     }) };
 }
 
@@ -103,45 +114,17 @@ unsafe extern "system" fn wnd(h: Handle, m: u32, w: usize, l: isize) -> isize {
                         s.busy = true;
                         transcribe(h, samples);
                     }
-                    let target = if s.recording.is_some() || s.busy {
-                        Some(s.target)
-                    } else {
-                        accessibility::editable().map(|f| {
-                            s.bounds = f.bounds;
-                            f.target
-                        })
-                    };
-                    if let Some(t) = target {
-                        s.target = t;
-                        let mut r = Rect::default();
-                        if GetWindowRect(t.0, &mut r) != 0 {
-                            let mut g = GuiInfo {
-                                size: std::mem::size_of::<GuiInfo>() as u32,
-                                ..Default::default()
-                            };
-                            let tid = GetWindowThreadProcessId(t.0, std::ptr::null_mut());
-                            let (x, y) = if let Some(b) = s.bounds {
-                                (b.right + 4, b.top)
-                            } else if GetGUIThreadInfo(tid, &mut g) != 0 && g.caret != 0 {
-                                let mut p = Point {
-                                    x: g.caret_rect.right,
-                                    y: g.caret_rect.bottom,
-                                };
-                                ClientToScreen(g.caret, &mut p);
-                                (p.x + 8, p.y + 4)
-                            } else {
-                                (r.right - 42, r.top + 36)
-                            };
-                            let d = crate::theme::dpi(h);
-                            let (width, height) =
-                                (crate::theme::scale(d, 40), crate::theme::scale(d, 36));
-                            let (x, y) =
-                                accessibility::fit_to_monitor(x, y, width, height, s.bounds);
-                            SetWindowPos(h, -1, x, y, width, height, 0x0010 | 0x0040);
-                        }
-                    } else {
-                        ShowWindow(h, 0);
+                    s.refresh(accessibility::editable);
+                    let d = crate::theme::dpi(h);
+                    let (width, height) = (crate::theme::scale(d, 40), crate::theme::scale(d, 40));
+                    let position = s.focus.as_ref().and_then(|f|
+                        accessibility::fit_to_monitor(f, width, height));
+                    if let Some((x, y)) = position
+                        && SetWindowPos(h, -1, x, y, width, height, 0x0010 | 0x0040) != 0
+                    {
+                        return;
                     }
+                    ShowWindow(h, 0);
                 });
                 0
             }
@@ -189,8 +172,7 @@ unsafe extern "system" fn wnd(h: Handle, m: u32, w: usize, l: isize) -> isize {
                     match result {
                         Ok(t)
                             if !t.is_empty()
-                                && accessibility::editable().map(|f| f.target)
-                                    == Some(s.target) =>
+                                && s.same_target(accessibility::editable()) =>
                         {
                             insert(&t)
                         }
@@ -264,8 +246,8 @@ pub fn run() {
             0x80000000,
             0,
             0,
-            36,
-            32,
+            40,
+            40,
             0,
             0,
             inst,
@@ -290,5 +272,28 @@ pub fn run() {
         if mutex != 0 {
             CloseHandle(mutex);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn focus_change_resize_and_loss_replace_the_entire_snapshot() {
+        let mut state = State { recording: None, focus: None, busy: false };
+        let field = |id, bounds| Some(accessibility::Focused {
+            target: (1, id), bounds, protected: Vec::new(),
+        });
+        state.refresh(|| field(1, Some(Rect::default())));
+        assert!(state.same_target(field(1, None)));
+        assert!(!state.same_target(field(2, None)));
+        state.refresh(|| field(1, Some(Rect { right: 100, ..Default::default() })));
+        assert_eq!(state.focus.as_ref().unwrap().bounds.unwrap().right, 100);
+        state.refresh(|| field(2, None));
+        assert!(state.focus.as_ref().unwrap().bounds.is_none());
+        assert!(!state.same_target(None));
+        state.refresh(|| None);
+        assert!(state.focus.is_none());
     }
 }

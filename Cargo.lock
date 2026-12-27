@@ -3300,6 +3300,7 @@ dependencies = [
 name = "voice-input"
 version = "0.2.0"
 dependencies = [
+ "embed-resource",
  "flate2",
  "sha2 0.10.9",
  "tinyasr",

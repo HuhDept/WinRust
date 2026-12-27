@@ -1,4 +1,6 @@
 mod position;
+mod controls;
+use controls::{Access, Properties, neighbors};
 pub use position::fit_to_monitor;
 
 use crate::native::*;
@@ -58,6 +60,7 @@ unsafe extern "system" {
 }
 #[link(name = "user32")]
 unsafe extern "system" {
+    fn IsWindowEnabled(h: Handle) -> i32;
     fn GetClassNameW(h: Handle, name: *mut u16, size: i32) -> i32;
     fn GetWindowLongPtrW(h: Handle, index: i32) -> isize;
     fn MonitorFromPoint(point: Point, flags: u32) -> Handle;
@@ -75,6 +78,7 @@ struct MonitorInfo {
 pub struct Focused {
     pub target: (Handle, u64),
     pub bounds: Option<Rect>,
+    pub protected: Vec<Rect>,
 }
 unsafe fn method(p: *mut c_void, n: usize) -> *const c_void {
     unsafe { *(*(p as *mut *mut *const c_void)).add(n) }
@@ -196,7 +200,9 @@ unsafe fn native_edit(hwnd: Handle) -> Option<Focused> {
             size: std::mem::size_of::<GuiInfo>() as u32,
             ..Default::default()
         };
-        if GetGUIThreadInfo(tid, &mut g) == 0 || g.focus == 0 {
+        if tid == 0 || GetGUIThreadInfo(tid, &mut g) == 0 || g.focus == 0
+            || IsWindowVisible(g.focus) == 0 || IsWindowEnabled(g.focus) == 0
+        {
             return None;
         }
         let mut name = [0u16; 128];
@@ -217,6 +223,7 @@ unsafe fn native_edit(hwnd: Handle) -> Option<Focused> {
         Some(Focused {
             target: (hwnd, g.focus as u64),
             bounds,
+            protected: Vec::new(),
         })
     }
 }
@@ -258,27 +265,29 @@ pub fn editable() -> Option<Focused> {
         if focus(a, &mut e) >= 0 && !e.is_null() {
             let kind = property(e, 30003);
             let kind = (kind.vt == 3).then_some(kind.value[0] as i32);
-            let password = property(e, 30019).boolean();
-            let enabled = property(e, 30010).boolean();
-            let offscreen = property(e, 30022).boolean();
-            blocked = password == Some(true) || enabled == Some(false) || offscreen == Some(true);
-            if !blocked && password == Some(false) && matches!(kind, Some(50004 | 50030)) {
-                let ro = property(e, 30046).boolean().or_else(|| text_read_only(e));
-                blocked = ro == Some(true);
-                let writable = ro == Some(false) || (kind == Some(50004) && ro.is_none());
-                if writable {
-                    if let Some(id) = runtime_id(e) {
-                        result = Some(Focused {
-                            target: (hwnd, id),
-                            bounds: bounds(e),
-                        });
-                    }
-                }
+            let props = Properties {
+                kind,
+                password: property(e, 30019).boolean(),
+                enabled: property(e, 30010).boolean(),
+                offscreen: property(e, 30022).boolean(),
+                value_ro: property(e, 30046).boolean(),
+                focusable: property(e, 30009).boolean(),
+            };
+            let access = props.access(|| text_read_only(e));
+            blocked = access == Access::Blocked;
+            if access == Access::Writable && let Some(id) = runtime_id(e) {
+                result = Some(Focused {
+                    target: (hwnd, id),
+                    bounds: bounds(e),
+                    protected: neighbors(a, e),
+                });
             }
             release(e);
         }
         release(a);
-        if result.is_some() || blocked {
+        if GetForegroundWindow() != hwnd {
+            None
+        } else if result.is_some() || blocked {
             result
         } else {
             native_edit(hwnd)

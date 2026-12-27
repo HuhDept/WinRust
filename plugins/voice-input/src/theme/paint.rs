@@ -78,7 +78,7 @@ pub(crate) fn paint(hwnd: Handle) {
         glass(
             dc,
             r(24, 22, 72, 70),
-            s(19),
+            s(48),
             rgb(69, 139, 186),
             rgb(46, 75, 129),
             rgb(115, 192, 232),
