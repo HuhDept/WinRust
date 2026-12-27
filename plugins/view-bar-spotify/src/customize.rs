@@ -2,7 +2,9 @@
 //! Desenhada aqui mesmo, no jeito do Windows 11, claro ou escuro; so existe na memoria enquanto esta aberta.
 use crate::{app, design::*, gfx::*, settings, t, theme::Rgb, widget::{SCENERIES, TITLES}};
 use std::cell::RefCell;
-use windows::{Win32::{Foundation::*, Graphics::{Direct2D::ID2D1PathGeometry, Dwm::*, Gdi::*}, System::{Com::*, DataExchange::*, LibraryLoader::GetModuleHandleW, Memory::*, Ole::CF_UNICODETEXT, Registry::*}, UI::{HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::*, Shell::{Common::COMDLG_FILTERSPEC, *}, WindowsAndMessaging::*}}, core::*};
+use windows::{Win32::{Foundation::*, Graphics::{Direct2D::ID2D1PathGeometry, Dwm::*, Gdi::*}, System::{Com::*, LibraryLoader::GetModuleHandleW, Registry::*}, UI::{HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::*, Shell::{Common::COMDLG_FILTERSPEC, *}, WindowsAndMessaging::*}}, core::*};
+
+mod text_field;
 
 const COLORS: [&str; 8] = ["8B5CF6", "3B82F6", "06B6D4", "22C55E", "EAB308", "F97316", "EF4444", "EC4899"];
 const CLASS: PCWSTR = w!("ViewBarSpotifyCustomize");
@@ -21,11 +23,12 @@ enum Kind {
 }
 #[derive(Clone, Copy)]
 enum Run { Places, Pick, Restore }
-struct Item { kind: Kind, name: &'static str, y: f64, h: f64 }
+struct Item { kind: Kind, name: &'static str, y: f64, h: f64, edit: text_field::Editor }
 
 struct Win {
     hwnd: HWND, g: Gfx, font: String, dark: bool, accent: Rgb, scale: f64, w: f64, h: f64, scroll: f64, total: f64, arrow: ID2D1PathGeometry, check: ID2D1PathGeometry,
     items: Vec<Item>, focus: Option<usize>, keys: bool, drop: Option<(usize, usize)>, drag: Option<usize>, bar: Option<f64>, over: (f64, f64), wait: Vec<(&'static str, Option<String>)>,
+    edit_font: HFONT,
 }
 thread_local!(static WIN: RefCell<Option<Win>> = const { RefCell::new(None) });
 
@@ -37,7 +40,6 @@ pub fn set_scenery(v: Scenery) {
     if v == Scenery::Image && (Scenery::load() == v || !std::path::Path::new(&file).is_file()) { app::pick() } else { v.save() }
     if let Some(h) = hwnd() { unsafe { let _ = InvalidateRect(Some(h), None, false); } }
 }
-
 pub fn pick_image() {
     let file = unsafe {
         (|| -> Result<String> {
@@ -73,7 +75,7 @@ pub fn open() {
         let mut room = RECT::default();
         let _ = SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(&mut room as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
         let title = HSTRING::from(t("View Bar Spotify · Customize", "View Bar Spotify · Personalizar"));
-        let Ok(h) = CreateWindowExW(WINDOW_EX_STYLE(0), CLASS, &title, WS_OVERLAPPEDWINDOW, room.left, room.top, 100, 100, None, None, Some(inst.into()), None) else { return };
+        let Ok(h) = CreateWindowExW(WINDOW_EX_STYLE(0), CLASS, &title, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, room.left, room.top, 100, 100, None, None, Some(inst.into()), None) else { return };
         let (Ok(g), scale) = (Gfx::new(), GetDpiForWindow(h) as f64 / 96.0) else { let _ = DestroyWindow(h); return };
         let dark = dword(w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"), w!("AppsUseLightTheme")) == Some(0);
         let _ = DwmSetWindowAttribute(h, DWMWA_USE_IMMERSIVE_DARK_MODE, &(dark as i32) as *const _ as _, 4);
@@ -81,7 +83,9 @@ pub fn open() {
         let accent = crate::cover::readable(Rgb(a as u8, (a >> 8) as u8, (a >> 16) as u8), if dark { Rgb(32, 32, 32) } else { WHITE });
         let (Ok(arrow), Ok(check)) = (g.path("M0,0 L4,4 L8,0"), g.path("M0,4 L3.5,7.5 L10,0")) else { let _ = DestroyWindow(h); return };
         let font = g.font(&["Segoe UI Variable Text".into(), "Segoe UI".into()]);
-        WIN.set(Some(Win { hwnd: h, g, font, dark, accent, scale, w: 0.0, h: 0.0, scroll: 0.0, total: 0.0, arrow, check, items: items(), focus: None, keys: false, drop: None, drag: None, bar: None, over: (-1.0, -1.0), wait: vec![] }));
+        let mut win = Win { hwnd: h, g, font, dark, accent, scale, w: 0.0, h: 0.0, scroll: 0.0, total: 0.0, arrow, check, items: items(), focus: None, keys: false, drop: None, drag: None, bar: None, over: (-1.0, -1.0), wait: vec![], edit_font: HFONT::default() };
+        win.create_editors(inst.into());
+        WIN.set(Some(win));
         let (w, high) = ((460.0 * scale) as i32, ((820.0 * scale) as i32).min(room.bottom - room.top - 48));
         let _ = SetWindowPos(h, None, room.left + 24, room.top + (room.bottom - room.top - high) / 2, w, high, SWP_NOZORDER);
         let _ = ShowWindow(h, SW_SHOW);
@@ -91,7 +95,7 @@ pub fn open() {
 
 fn items() -> Vec<Item> {
     use Kind::*;
-    let i = |kind: Kind, en: &'static str, pt: &'static str| Item { kind, name: t(en, pt), y: 0.0, h: 0.0 };
+    let i = |kind: Kind, en: &'static str, pt: &'static str| Item { kind, name: t(en, pt), y: 0.0, h: 0.0, edit: text_field::Editor::default() };
     let l = |v: &[(&'static str, &'static str, &'static str)]| v.iter().map(|(e, p, k)| (t(e, p), *k)).collect::<List>();
     vec![
         i(Note, "With the 3D backdrop on, changes show on the desktop right away. Minimize other windows to watch them.", "Com o fundo 3D ligado, as mudanças aparecem na hora na área de trabalho. Minimize as outras janelas para acompanhar."),
@@ -143,7 +147,7 @@ fn items() -> Vec<Item> {
 fn normal(key: &str) -> &'static str { match key { "fundo" => "desligado", "fundo_tipo" => "paisagem", "fundo_ajuste" => "preencher", "fundo_efeito" => "rodizio", _ => "inferiordireito" } }
 
 unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    if msg == WM_DESTROY { if let Some(w) = WIN.take() { w.flush_all() } return LRESULT(0) }
+    if msg == WM_NCDESTROY { return unsafe { text_field::destroy(h, wp, lp) }; }
     let done = WIN.with(|w| w.try_borrow_mut().ok().and_then(|mut w| w.as_mut().and_then(|w| w.handle(msg, wp, lp))));
     done.unwrap_or_else(|| unsafe { DefWindowProcW(h, msg, wp, lp) })
 }
@@ -165,7 +169,11 @@ impl Win {
         self.wait.clear();
         if motion { app::keep() }
     }
-    fn clear(&mut self, keys: &[&'static str]) { self.wait.clear(); settings::set_many(&keys.iter().map(|k| (*k, None)).collect::<Vec<_>>()) }
+    fn clear(&mut self, keys: &[&'static str]) {
+        self.wait.clear();
+        settings::set_many(&keys.iter().map(|k| (*k, None)).collect::<Vec<_>>());
+        unsafe { self.sync_editors() };
+    }
 
     fn index(&self, key: &str, list: &List) -> usize { let v = self.text(key).to_lowercase(); let f = |v: &str| list.iter().position(|l| l.1 == v); f(&v).or_else(|| f(normal(key))).unwrap_or(0) }
     fn number(&self, key: &str, n: i32, min: i32, max: i32) -> i32 { self.text(key).parse::<i32>().map_or(n, |v| v.clamp(min, max)) }
@@ -192,7 +200,11 @@ impl Win {
     fn act(&mut self, i: usize) {
         match &self.items[i].kind {
             Kind::Switch(key) => { let key = *key; let on = self.text(key) != "nao"; self.later(key, on.then(|| "nao".into())) }
-            Kind::Auto => { let on = self.text("fundo_cor").is_empty(); self.later("fundo_cor", on.then(|| COLORS[0].into())) }
+            Kind::Auto => {
+                let on = self.text("fundo_cor").is_empty();
+                self.later("fundo_cor", on.then(|| COLORS[0].into()));
+                unsafe { self.sync_editors() };
+            }
             Kind::Choice(key, list) => { let n = self.index(key, list); self.drop = if self.drop.is_some() { None } else { Some((i, n)) } }
             Kind::Push(Run::Places) => self.clear(&["fundo_lugar", "nome_x", "nome_y"]),
             Kind::Push(Run::Restore) => self.clear(&KEYS),
@@ -287,13 +299,10 @@ impl Win {
                     Kind::Write(key, _) => {
                         name(g);
                         field(x, w);
-                        let s = self.text(key);
-                        let s = if *key == "fundo_cor" && !s.is_empty() && !s.starts_with('#') { format!("#{s}") } else { s };
-                        let full = g.text(&s, &self.font, 14.0, false, None, 1e4, 1.0);
-                        let wide = full.as_ref().map_or(0.0, |t| t.width);
-                        let shift = (wide - (w - 24.0)).max(0.0);
-                        g.clip(rc(x + 8.0, y, w - 16.0, h), || { if let Some(l) = &full { g.write(&full, x + 11.0 - shift, mid - l.height() / 2.0, ink, 1.0, true) } });
-                        if self.focus == Some(i) { g.rect(rc(x + 11.5 + wide - shift, mid - 9.0, 1.0, 18.0), 0.0, ink, 1.0); g.rect(rc(x + 1.0, y + h - 2.0, w - 2.0, 2.0), 1.0, a, 1.0) }
+                        if !it.edit.visible() {
+                            word(&text_field::display_text(key, &self.text(key)), x + 11.0, mid, 1.0, w - 22.0);
+                        }
+                        if self.focus == Some(i) { g.rect(rc(x + 1.0, y + h - 2.0, w - 2.0, 2.0), 1.0, a, 1.0) }
                     }
                     Kind::Push(_) => { field(x, w); let t = g.text(it.name, &self.font, 14.0, false, None, w, 1.0); if let Some(l) = &t { g.write(&t, x + (w - l.width) / 2.0, mid - l.height() / 2.0, ink, 1.0, true) } }
                 }
@@ -343,14 +352,17 @@ impl Win {
             },
             WM_ERASEBKGND => return Some(LRESULT(1)),
             WM_GETMINMAXINFO => { let m = unsafe { &mut *(lp.0 as *mut MINMAXINFO) }; m.ptMinTrackSize = POINT { x: (400.0 * self.scale) as i32, y: (420.0 * self.scale) as i32 }; return Some(LRESULT(0)) }
-            WM_SIZE => { (self.w, self.h) = ((lp.0 & 0xFFFF) as f64 / self.scale, ((lp.0 >> 16) & 0xFFFF) as f64 / self.scale); if self.w > 0.0 { self.layout() } }
+            WM_SIZE => unsafe { self.resize_client() },
             WM_DPICHANGED => {
                 self.scale = (wp.0 & 0xFFFF) as f64 / 96.0;
+                unsafe { self.update_edit_font(); }
                 // o novo tamanho chega por WM_SIZE, depois desta mensagem
                 let r = unsafe { *(lp.0 as *const RECT) };
-                unsafe { let _ = SetWindowPos(self.hwnd, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS); let _ = GetClientRect(self.hwnd, &mut RECT::default()); }
+                unsafe { let _ = SetWindowPos(self.hwnd, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS); self.resize_client(); }
             }
             WM_TIMER => self.flush(),
+            WM_CTLCOLOREDIT => return Some(unsafe { self.edit_colors(HDC(wp.0 as _)) }),
+            WM_COMMAND if unsafe { self.edit_command(wp, lp) } => {}
             WM_ACTIVATE => {} // o arrasto do painel e o menu tambem mudam as opcoes
             WM_MOUSEWHEEL => { self.drop = None; self.scroll -= (wp.0 >> 16) as i16 as f64 / 120.0 * 60.0; self.layout() }
             WM_MOUSEMOVE => {
@@ -369,7 +381,11 @@ impl Win {
                     self.focus = self.at(p);
                     if let Some(i) = self.focus { match self.items[i].kind {
                         Kind::Num(..) => { self.drag = Some(i); unsafe { SetCapture(self.hwnd); } self.drag_to(i, p.0) }
-                        Kind::Dots => { let (x, _, w, _) = self.control(i); self.later("fundo_cor", Some(COLORS[(((p.0 - x) / (w / 8.0)) as usize).min(7)].into())) }
+                        Kind::Dots => {
+                            let (x, _, w, _) = self.control(i);
+                            self.later("fundo_cor", Some(COLORS[(((p.0 - x) / (w / 8.0)) as usize).min(7)].into()));
+                            unsafe { self.sync_editors() };
+                        }
                         Kind::Push(_) => {}
                         _ => self.act(i),
                     } }
@@ -381,15 +397,11 @@ impl Win {
             }
             WM_CAPTURECHANGED => (self.drag, self.bar) = (None, None),
             WM_KEYDOWN => self.key(wp.0 as u16),
-            WM_CHAR => {
-                let c = char::from_u32(wp.0 as u32)?;
-                if let Some(i) = self.focus && let Kind::Write(key, _) = self.items[i].kind {
-                    let mut s = self.text(key);
-                    match c { '\u{8}' => { s.pop(); } '\u{16}' => s += &paste(), c if c.is_control() => return Some(LRESULT(0)), c => s.push(c) }
-                    self.write(i, s);
-                }
-            }
             _ => return None,
+        }
+        unsafe { self.position_editors() };
+        if msg == WM_LBUTTONDOWN || msg == WM_KEYDOWN && VIRTUAL_KEY(wp.0 as u16) == VK_TAB {
+            unsafe { self.focus_editor() };
         }
         unsafe { let _ = InvalidateRect(Some(self.hwnd), None, false); }
         if msg == WM_ACTIVATE { None } else { Some(LRESULT(0)) }
@@ -434,22 +446,5 @@ impl Win {
                 _ => {}
             } },
         }
-    }
-}
-
-fn paste() -> String {
-    unsafe {
-        if OpenClipboard(None).is_err() { return String::new() }
-        let s = GetClipboardData(CF_UNICODETEXT.0 as u32).ok().and_then(|h| {
-            let g = HGLOBAL(h.0);
-            let p = GlobalLock(g) as *const u16;
-            if p.is_null() { return None }
-            let n = (0..GlobalSize(g) / 2).take(200).take_while(|i| *p.add(*i) != 0).count();
-            let s = String::from_utf16_lossy(std::slice::from_raw_parts(p, n));
-            let _ = GlobalUnlock(g);
-            Some(s)
-        });
-        let _ = CloseClipboard();
-        s.unwrap_or_default()
     }
 }
