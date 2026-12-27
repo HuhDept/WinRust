@@ -4,6 +4,7 @@ use crate::*;
 mod explorer;
 mod journal;
 mod lyrics;
+mod net_watch;
 mod owned;
 mod put;
 mod search;

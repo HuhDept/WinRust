@@ -67,8 +67,7 @@ fn claim_named(name: &str, held: &std::sync::OnceLock<isize>) -> bool {
     }
 }
 
-/// Starts the elevated topbar via its registered scheduled task. `rs-shell` runs non-elevated (from HKCU Run), and a
-/// non-elevated `rs-shell` can trigger the user's HighestAvailable task without a UAC prompt (verified on this system).
+/// Starts topbar via its registered scheduled task, which gives it the user's normal rights whoever asks.
 pub(crate) fn start_topbar_fast() {
     if bar_up() { return; }
     let task_ok = quiet("schtasks.exe").args(["/Run", "/TN", "topbar"]).creation_flags(NO_WINDOW).status().map(|s| s.success()).unwrap_or(false);

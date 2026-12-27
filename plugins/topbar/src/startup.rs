@@ -276,7 +276,7 @@ pub(super) fn run() {
             // GetMessageW on this thread, so swapping here never delivers a key twice.
             SetTimer(null_mut(), 0, 30_000, None);
             let mut m: MSG = zeroed();
-            while winrust_common::msg::next(&mut m) {
+            while run::admin::next(&mut m) {
                 if m.message == WM_TIMER {
                     if !REMOTE_FG.load(Relaxed) {
                         let new = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_hook), GetModuleHandleW(null()), 0);

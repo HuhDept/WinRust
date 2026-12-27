@@ -1,5 +1,5 @@
 //! topbar: the bottom bar instead of the taskbar, plus reshell hotkeys and the PowerShell profile block.
-use super::lyrics;
+use super::{lyrics, net_watch};
 use crate::*;
 
 pub(crate) fn bar_dir() -> PathBuf {
@@ -95,7 +95,7 @@ fn widget_install(src: &Path) {
 }
 
 pub(crate) fn bar_install() -> Result<(), String> {
-    with_payload(&["topbar.exe", "rs-du.exe", "reshell.exe", "oxid-settings.exe", "view-bar-spotify.exe", "rusty-lyrics.exe"], |d| {
+    with_payload(&["topbar.exe", "rs-du.exe", "reshell.exe", "oxid-settings.exe", "view-bar-spotify.exe", "rusty-lyrics.exe", "net-watch.exe"], |d| {
         fs::create_dir_all(bar_dir()).map_err(|e| e.to_string())?;
         let _ = run("taskkill", &["/f", "/im", "oxid-settings.exe"]);
         put(&d.join("oxid-settings.exe"), &bar_dir().join("oxid-settings.exe"))?;
@@ -115,13 +115,16 @@ pub(crate) fn bar_install() -> Result<(), String> {
         }
         let _ = winrust_common::launch::program(&rsh.to_string_lossy());
         run(dst.to_str().unwrap(), &["--restore"])?; // clean state in case a killed instance left the taskbar hidden
-        // The bar runs elevated (a task with the highest run level starts it at logon without a UAC prompt): that lets it close
-        // elevated windows and click elevated apps' tray icons. It starts everything else through explorer, i.e. unelevated.
-        // Fallback when the task cannot be made: the plain Run key and a normal-rights bar.
-        if user_task("topbar", &dst, "", true, crate::task::When::Logon).is_ok() && crate::task::run("topbar").is_ok() {
+        // The bar runs with the user's normal rights, like Explorer: it reads settings, icons, shortcuts and messages that any
+        // program can write. "Run as administrator" and ending an elevated app ask through UAC. The one thing it was elevated
+        // for that has no such way, the network events, comes from a service with fewer rights than the user (net_watch.rs).
+        // Fallback when the task cannot be made: the plain Run key.
+        winrust_common::style::let_users_write(); // files a bar of an older version made as administrator
+        soft("net-watch", net_watch::install(&d.join("net-watch.exe")));
+        if user_task("topbar", &dst, "", false, crate::task::When::Logon).is_ok() && crate::task::run("topbar").is_ok() {
             let _ = reg_del_val(RUN_KEY, "topbar");
         } else {
-            WARN.lock().unwrap().push(t!("задача topbar не создана: запуск через Run, без прав администратора", "topbar task was not created: it starts via Run, without administrator rights", ar: "لم تُنشأ مهمة topbar: فهي تبدأ عبر Run، دون صلاحيات المسؤول", ja: "topbar タスクを作成できませんでした: 管理者権限なしで Run 経由で起動します", pt: "a tarefa topbar não foi criada: ela inicia pelo Run, sem direitos de administrador", zh: "topbar 计划任务未创建：它将通过 Run 启动，没有管理员权限", es: "no se creó la tarea topbar: se inicia mediante Run, sin permisos de administrador", de: "Aufgabe topbar wurde nicht erstellt: Sie startet über Run, ohne Administratorrechte", fr: "la tâche topbar n’a pas été créée : elle démarre via Run, sans droits d’administrateur", tr: "topbar görevi oluşturulamadı: yönetici izni olmadan Çalıştır üzerinden başlayacak", tw: "未建立 topbar 排程工作：它將透過 Run 機碼啟動，且不具系統管理員權限", uk: "завдання topbar не створено: запуск через Run, без прав адміністратора", pl: "nie utworzono zadania topbar: uruchamia się przez Run, bez uprawnień administratora").into());
+WARN.lock().unwrap().push(t!("задача topbar не создана: запуск через Run", "topbar task was not created: it starts via Run", ar: "لم تُنشأ مهمة topbar: فهي تبدأ عبر Run", ja: "topbar タスクを作成できませんでした: Run 経由で起動します", pt: "a tarefa topbar não foi criada: ela inicia pelo Run", zh: "topbar 计划任务未创建：它将通过 Run 启动", es: "no se creó la tarea topbar: se inicia mediante Run", de: "Aufgabe topbar wurde nicht erstellt: Sie startet über Run", fr: "la tâche topbar n’a pas été créée : elle démarre via Run", tr: "topbar görevi oluşturulamadı: Çalıştır üzerinden başlayacak", tw: "未建立 topbar 排程工作：它將透過 Run 機碼啟動", uk: "завдання topbar не створено: запуск через Run", pl: "nie utworzono zadania topbar: uruchamia się przez Run").into());
             reg_add_str(RUN_KEY, "topbar", &format!("\"{}\"", dst.display()))?;
             let _ = winrust_common::launch::program(&dst.to_string_lossy()); // normal user token, like rs-launcher
         }
@@ -146,6 +149,7 @@ pub(crate) fn bar_uninstall() -> Result<(), String> {
     unblock_start();
     let _ = reg_del_val(RUN_KEY, "topbar");
     let _ = crate::task::delete("topbar");
+    soft("net-watch", net_watch::remove());
     let _ = reg_del_val(RUN_KEY, "reshell");
     let _ = crate::task::delete("reshell");
     let _ = run("taskkill", &["/f", "/im", "reshell.exe"]);

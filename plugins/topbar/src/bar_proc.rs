@@ -51,6 +51,10 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         if wp == HSHELL_APPCOMMAND as usize && !EXPLORER_UP.load(Relaxed) {
             return handle_appcommand(hwnd, appcommand_of(lp)) as isize;
         }
+        if wp == HSHELL_TASKMAN as usize && run::admin::in_front() {
+            PostMessageW(hwnd, WIN_START, 0, 0); // Win alone: our hook does not see it over an administrator's window
+            return 1;
+        }
         let w = lp as HWND;
         match wp {
             0x8006 => {

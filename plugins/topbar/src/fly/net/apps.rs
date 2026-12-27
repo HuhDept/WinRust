@@ -37,7 +37,9 @@ pub(super) fn watch(on: bool) {
     LIST.lock().unwrap().clear();
     if !READER.swap(true, Relaxed) {
         crate::shared::spawn(|| {
-            while ON.load(Relaxed) && listen().is_some() {}
+            while ON.load(Relaxed) {
+                if listen().is_none() { break; }
+            }
             READER.store(false, Relaxed);
         });
     }
