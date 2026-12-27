@@ -289,7 +289,6 @@ thread_local! {
 pub(crate) static SCALE_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3F80_0000); // 1.0f32 shared across worker threads
 // ---------- taskbar / appbar ----------
 pub(crate) const FCELL: i32 = 38;
-
 /// The first arm that matches takes a tick: HOST_TIMER was once 45, a number `bar_timer` uses for a drag, and never ran.
 #[test]
 fn named_bar_timers_do_not_reuse_a_number_of_bar_timer() {
