@@ -62,8 +62,24 @@ pub(super) unsafe extern "system" fn edit_proc(h: HWND, msg: u32, wp: WPARAM, lp
                 0
             }
             WM_CHAR if wp == 13 || wp == 27 || (matches!(wp, 1 | 6 | 9 | 11) && GetDlgCtrlID(h) == APP_SEARCH) => 0,
+            WM_CHAR if wp == 1 => { SendMessageW(h, EM_SETSEL, 0, -1); 0 } // Ctrl+A in a prompt
             WM_CHAR if wp == winrust_common::edits::CTRL_BACKSPACE => { winrust_common::edits::delete_word(h); 0 }
             _ => CallWindowProcW(std::mem::transmute::<isize, WNDPROC>(EDIT_PROC.load(std::sync::atomic::Ordering::Relaxed)), h, msg, wp, lp),
         }
+    }
+}
+
+#[test]
+fn ctrl_a_selects_the_custom_dns_text() {
+    unsafe {
+        open_prompt(HWND_MESSAGE, Prompt::Dns("192.0.2.1, 192.0.2.2".into()));
+        let h = APP.with_borrow(|a| a.edit as HWND);
+        assert!(!h.is_null());
+        SendMessageW(h, EM_SETSEL, 4, 4); // move the caret off the initial selection
+        SendMessageW(h, WM_CHAR, 1, 1); // Ctrl+A
+        SendMessageW(h, WM_CHAR, b'9' as usize, 1);
+        let text = edit_text(h as isize);
+        close_prompt(HWND_MESSAGE);
+        assert_eq!(text, "9");
     }
 }

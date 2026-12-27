@@ -263,6 +263,7 @@ mod nav_tab_tests {
             r"\\wsl.localhost\Ubuntu\",
             r"\\server\share",
             crate::THIS_PC,
+            crate::HOME,
             crate::sh::PORTABLE,
         ] {
             assert!(can_open_nav_in_tab(Path::new(p)), "expected tab-openable: {p}");
