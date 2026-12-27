@@ -231,19 +231,6 @@ video = "https://youtu.be/abc"
 permissions = ["network"]
 "#;
 
-    /// The manifest DeskGrid was reviewed with at 29dea153 (#3863).
-    const DESKGRID: &str = r#"
-name = "DeskGrid"
-description = "Native Rust macOS-style Liquid Glass desktop widgets synced live with WinRust Oxid"
-category = "Apps"
-version = "1.0.0"
-download = "https://github.com/Kavin-Amudhan/DeskGrid/releases/download/v1.0.0/deskgrid.zip"
-sha256 = "f7dadce8bd1841f1457c9b33a364027cc949702b8c3490519433e16309708271"
-icon = "store/icon.png"
-screenshots = ["store/screenshot-desktop.png"]
-permissions = ["network", "registry-hkcu"]
-"#;
-
     #[test]
     fn parse_manifest() {
         let m = Manifest::parse(SAMPLE).unwrap();
@@ -373,18 +360,24 @@ permissions = ["network", "registry-hkcu"]
         assert!(!pin_matches(&m, &e, "c2"));
     }
 
+    /// The repository's approved index: every listed line parses and has a pinned commit, hash, category and safe name.
     #[test]
-    fn repo_index_pins_deskgrid_manifest() {
-        let entries = parse_index(include_str!("../../../store/index.txt"));
-        let e = entries.iter().find(|e| e.repo == "Kavin-Amudhan/DeskGrid").expect("DeskGrid entry in store/index.txt");
-        let m = Manifest::parse(DESKGRID).unwrap();
-        assert!(m.validate().is_ok());
-        assert!(safe_project_name(&e.name));
-        assert_eq!((e.file.as_str(), e.name.as_str(), e.category.as_str(), e.author.as_str()), ("deskgrid.zip", "DeskGrid", "Apps", "Kavin-Amudhan"));
-        assert!(pin_matches(&m, e, "29dea153ffdede06bda128717e1d958e992edc91"));
-        assert!(!pin_matches(&m, e, "later-commit"));
-        let mut changed = m.clone();
-        changed.sha256 = "0".repeat(64);
-        assert!(!pin_matches(&changed, e, "29dea153ffdede06bda128717e1d958e992edc91"));
+    fn repo_index_lines_are_well_formed() {
+        let d = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../store");
+        let text = std::fs::read_to_string(d.join("index.txt")).unwrap();
+        let lines = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).count();
+        let entries = parse_index(&text);
+        assert_eq!(entries.len(), lines, "store/index.txt has a malformed line");
+        assert!(!entries.is_empty(), "store/index.txt has no approved projects");
+        for e in &entries {
+            let (commit, sha) = (e.commit.as_bytes(), e.sha256.as_bytes());
+            assert!(commit.len() == 40 && commit.iter().all(u8::is_ascii_hexdigit), "{}: commit must be 40 hex", e.name);
+            assert!(sha.len() == 64 && sha.iter().all(u8::is_ascii_hexdigit), "{}: sha256 must be 64 hex", e.name);
+            assert!(CATEGORIES.iter().any(|c| c.eq_ignore_ascii_case(&e.category)), "{}: unknown category {}", e.name, e.category);
+            assert!(safe_project_name(&e.name), "{}: unsafe project name", e.name);
+            assert!(!e.author.is_empty(), "{}: missing author", e.name);
+            assert!(!e.repo.is_empty(), "{}: missing repo", e.name);
+            assert!(!e.file.is_empty() && download_file_name(&format!("https://example.invalid/{}", e.file)) == e.file, "{}: bad file name {}", e.name, e.file);
+        }
     }
 }
