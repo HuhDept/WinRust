@@ -39,6 +39,14 @@ pub(super) unsafe extern "system" fn snap_proc(_: windows_sys::Win32::UI::Access
     }
     let r = frame(w);
     let moved = DRAG_SIZE.get() == (r.right - r.left, r.bottom - r.top);
+    // Shift held: into the zone under the pointer
+    if let Some(to) = snapview::zone_target(w) {
+        arrow::remember_drag(w);
+        unsnap::remember(w, to);
+        tiler::put(w, [to.left, to.top, to.right, to.bottom]);
+        snapview::refresh_later();
+        return;
+    }
     // resizable, pointer on an edge
     match snapview::edge_target(w) {
         Some((snapview::Edge::Max, to)) => {

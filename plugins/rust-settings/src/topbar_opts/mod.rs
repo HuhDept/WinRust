@@ -10,6 +10,7 @@ pub(crate) mod preview;
 mod preview_buttons;
 pub(crate) mod enhancements;
 pub(crate) mod tiler;
+mod zones; pub(crate) use zones::changes_rows;
 pub(crate) mod sections;
 mod sections_more;
 
@@ -280,11 +281,13 @@ pub(crate) fn choice_value<const ID: u8>() -> String {
 
 pub(crate) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
     if matches!(id, 80..=84) { return enhancements::choices(id); }
+    if zones::IDS.contains(&id) { return zones::choices(id); }
     sections::choices(id)
 }
 
 pub(crate) fn choose(id: u8, i: usize) {
     if matches!(id, 80..=84) { return enhancements::choose(id, i); }
+    if zones::IDS.contains(&id) { return zones::choose(id, i); }
     sections::choose(id, i);
 }
 

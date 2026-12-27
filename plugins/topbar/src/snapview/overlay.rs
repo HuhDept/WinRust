@@ -79,13 +79,8 @@ pub(super) unsafe fn hide(p: HWND) {
     }
 }
 
-/// Shows the preview on `r` (physical pixels), just below window `w` in the z-order (topmost too when `w` is).
-pub(super) unsafe fn show_at(w: HWND, r: RECT) {
-    let p = window();
-    if p.is_null() || SHOWN.get() == Some((w as isize, t(r))) {
-        return;
-    }
-    let _pm = Pmv2::enter();
+/// Puts our window `p` just below window `w` in the z-order (topmost too when `w` is).
+pub(super) unsafe fn below(p: HWND, w: HWND) {
     let topmost = |h: HWND| GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0;
     let top = topmost(w);
     if topmost(p) != top || GetWindow(w, GW_HWNDNEXT) != p {
@@ -100,6 +95,16 @@ pub(super) unsafe fn show_at(w: HWND, r: RECT) {
             }
         }
     }
+}
+
+/// Shows the preview on `r` (physical pixels), just below window `w` in the z-order (topmost too when `w` is).
+pub(super) unsafe fn show_at(w: HWND, r: RECT) {
+    let p = window();
+    if p.is_null() || SHOWN.get() == Some((w as isize, t(r))) {
+        return;
+    }
+    let _pm = Pmv2::enter();
+    below(p, w);
     if IsWindowVisible(p) == 0 {
         // it grows out of the dragged window into the place
         let f = crate::frame(w);
@@ -121,16 +126,20 @@ unsafe fn accent() -> u32 {
     }
 }
 
+pub(super) unsafe fn cached_accent() -> u32 {
+    ACCENT.get().unwrap_or_else(|| {
+        let c = accent();
+        ACCENT.set(Some(c));
+        c
+    })
+}
+
 unsafe fn paint(h: HWND) {
     let mut ps: PAINTSTRUCT = zeroed();
     let dc = BeginPaint(h, &mut ps);
     let mut cr: RECT = zeroed();
     GetClientRect(h, &mut cr);
-    let fill = ACCENT.get().unwrap_or_else(|| {
-        let c = accent();
-        ACCENT.set(Some(c));
-        c
-    });
+    let fill = cached_accent();
     let edge = mix(fill, rgb(255, 255, 255), 0.45);
     let dpi = GetDpiForWindow(h).max(96) as i32;
     let (bw, rad) = ((2 * dpi / 96).max(1), 16 * dpi / 96);

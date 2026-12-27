@@ -113,6 +113,7 @@ mod snap;
 mod tiler; // automatic tiling while it is switched on
 mod snap_group;
 mod unsnap; // a snapped window gets its size back when pulled away
+mod zone_edit; // the editor of the Shift-drag zones (`topbar --zones`)
 mod snapview; // the drag-to-edge snap's rule and its preview while dragging
 mod winkeys; // Win+arrow keys without Explorer: the snap table and its geometry, pure (host-tested)
 mod jump; // the apps' own jump lists in the right-click menu
@@ -227,6 +228,9 @@ fn main() {
     winrust_common::crash::log_panics("topbar");
     if std::env::args().len() == 1 && winrust_common::launch::leave_job() {
         return; // the bar of an account without admin rights, from its logon task
+    }
+    if winrust_common::launch::args().any(|a| a == "--zones") {
+        return unsafe { zone_edit::run() }; // the editor of the Shift-drag zones, without a bar
     }
     startup::run();
 }

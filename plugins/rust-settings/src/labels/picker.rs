@@ -95,7 +95,10 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
             bright::refresh(ping);
         },
         (Op::Look(id), _) => look::choose(id, i),
-        (Op::BarOpt(id), _) => topbar_opts::choose(id, i),
+        (Op::BarOpt(id), _) => {
+            topbar_opts::choose(id, i);
+            if topbar_opts::changes_rows(id) { unsafe { refresh_page(hwnd) }; }
+        }
         (Op::PictureScreen, _) => backdrop::pick(i),
         (Op::PictureFit, _) if !backdrop::pick_fit(i) => note(t!("Не удалось изменить положение обоев.", "Could not change the wallpaper fit.", ar: "تعذّر تغيير ملاءمة الخلفية.", ja: "壁紙の調整方法を変更できませんでした。", pt: "Não foi possível alterar o ajuste do papel de parede.", zh: "无法更改壁纸契合度。", cs: "Přizpůsobení tapety se nepodařilo změnit.", es: "No se pudo cambiar el ajuste del fondo de pantalla.", de: "Die Anpassung des Hintergrundbilds konnte nicht geändert werden.", fr: "Impossible de modifier l’ajustement du fond d’écran.", tr: "Duvar kâğıdı uyumu değiştirilemedi.", tw: "無法變更桌布顯示方式。", ko: "배경 화면 맞춤 방식을 변경할 수 없습니다.", uk: "Не вдалося змінити розміщення шпалер.", pl: "Nie udało się zmienić dopasowania tapety.").into()),
         (Op::LiveScreen, _) => live::pick_screen(i),

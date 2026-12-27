@@ -1,8 +1,9 @@
 //! Drag session lifecycle, cached monitor queries, and fast-path tick handling for `snapview`.
 
 use super::*;
-use super::cache::{MonitorSnap, PreviewAction, drop_edges, hover_edge, preview_transition};
+use super::cache::{MonitorSnap, PreviewAction, drop_edges, hover_edge, pick_monitor, preview_transition};
 use super::overlay::{PREVIEW, Pmv2, SHOWN, hide, refresh_accent, show_at, window};
+use super::{zone_overlay, zones};
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 
 /// Captures every monitor's physical rectangle, work area, and effective DPI once in PMv2.
@@ -35,6 +36,7 @@ unsafe fn with_monitors<R>(f: impl FnOnce(&[MonitorSnap]) -> R) -> R {
 /// Drops the cached monitor geometry (called on `WM_DISPLAYCHANGE`).
 pub(crate) fn invalidate_monitors() {
     MONITORS.with_borrow_mut(Vec::clear);
+    ZONES.with_borrow_mut(Vec::clear);
 }
 
 unsafe fn window_can_snap_now(w: HWND, resizable: bool) -> bool {
@@ -81,7 +83,50 @@ pub(crate) unsafe fn edge_target(w: HWND) -> Option<(Edge, RECT)> {
     drop_target(&DWELL.get(), rested, plain, GetTickCount64())
 }
 
+/// The zones of the monitor under the pointer and the place picked among them, for a window that has been moved.
+unsafe fn zone_under(w: HWND) -> Option<(Rt, Vec<Rt>, Rt)> {
+    let _pm = Pmv2::enter();
+    let (mut pt, mut now): (POINT, RECT) = (zeroed(), zeroed());
+    if GetCursorPos(&mut pt) == 0 || GetWindowRect(w, &mut now) == 0 || t(now) == FROM.get() || !window_can_snap_now(w, RESIZABLE.get()) {
+        return None;
+    }
+    let m = MONITORS.with_borrow(|m| pick_monitor(m, pt))?;
+    ZONES.with_borrow(|z| z.iter().find(|z| z.0 == m).map(|(_, plan)| (m.work, plan.zones(), plan.pick(pt, m.dpi))))
+}
+
+unsafe fn shift_held() -> bool {
+    windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_SHIFT as i32) < 0
+}
+
+/// The zone where a drop of `w` with Shift held puts it, in physical pixels (None: no zone, the edges decide).
+pub(crate) unsafe fn zone_target(w: HWND) -> Option<RECT> {
+    if crate::tiler::on() || !zones::shift_counts(shift_held(), SHIFT_SEEN.get(), GetTickCount64()) {
+        return None;
+    }
+    zone_under(w).map(|(_, _, (left, top, right, bottom))| RECT { left, top, right, bottom })
+}
+
+/// Shows the zones while Shift is held; true when they, not the edges, decide where the window goes.
+unsafe fn zones_tick(w: HWND, now: u64) -> bool {
+    let zone = if shift_held() { zone_under(w) } else { None };
+    match zone {
+        Some((area, zones, to)) => {
+            SHIFT_SEEN.set(Some(now));
+            zone_overlay::show(w, area, &zones, to);
+            true
+        }
+        None => {
+            zone_overlay::hide();
+            false
+        }
+    }
+}
+
 thread_local! {
+    /// the zones of each monitor that has some, made when a drag starts
+    static ZONES: RefCell<Vec<(MonitorSnap, zones::Plan)>> = const { RefCell::new(Vec::new()) };
+    /// when the zones were last on screen during this drag
+    static SHIFT_SEEN: Cell<Option<u64>> = const { Cell::new(None) };
     /// the dragged window and when its drag started (GetTickCount64)
     pub(super) static DRAG: Cell<Option<(isize, u64)>> = const { Cell::new(None) };
     /// `start` resets it, not `stop`: the drop still asks it after the watch has ended
@@ -112,13 +157,17 @@ pub(crate) unsafe fn start(w: HWND) {
         GetWindowRect(w, &mut r);
         FROM.set(t(r));
     }
-    if drag_snap {
+    let layout = (resizable && !crate::tiler::on()).then(winrust_common::zones::Zones::load).filter(|l| !l.is_off());
+    SHIFT_SEEN.set(None);
+    invalidate_monitors();
+    if drag_snap || layout.is_some() {
         MONITORS.set(snapshot_monitors());
         refresh_accent();
-    } else {
-        MONITORS.with_borrow_mut(Vec::clear);
     }
-    let interval = if drag_snap || crate::tiler::on() { TICK_MS } else { LIVENESS_TICK_MS };
+    if let Some(l) = &layout {
+        ZONES.set(MONITORS.with_borrow(|m| m.iter().filter_map(|&m| Some((m, zones::Plan::new(l, m.monitor, m.work, m.dpi)?))).collect()));
+    }
+    let interval = if drag_snap || layout.is_some() || crate::tiler::on() { TICK_MS } else { LIVENESS_TICK_MS };
     SetTimer(p, TIMER, interval, None);
 }
 
@@ -129,6 +178,7 @@ pub(crate) fn from() -> [i32; 4] {
 
 unsafe fn clear_preview() {
     DRAG.set(None);
+    zone_overlay::hide();
     let p = PREVIEW.get();
     if !p.is_null() {
         KillTimer(p, TIMER);
@@ -181,6 +231,8 @@ pub(super) unsafe fn on_tick() {
             let edge = if crate::tiler::owns(w) { None } else { hover_target(w) };
             edge.or_else(|| crate::tiler::under_pointer(w).map(|r| (Edge::Max, r)))
         }
+    } else if zones_tick(w, now) {
+        None
     } else {
         hover_target(w)
     };

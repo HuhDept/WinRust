@@ -200,8 +200,10 @@ pub(crate) fn check_drag(
 mod cache;
 mod overlay;
 mod window;
+mod zone_overlay;
+pub(crate) mod zones;
 
-pub(crate) use window::{edge_target, from, invalidate_monitors, moving, refresh_later, start, stop};
+pub(crate) use window::{edge_target, from, invalidate_monitors, moving, refresh_later, start, stop, zone_target};
 #[cfg(test)]
 use overlay::{Pmv2, PREVIEW, show_at};
 #[cfg(test)]

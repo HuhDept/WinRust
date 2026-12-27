@@ -76,6 +76,7 @@ pub mod vulkan;
 pub mod wallpaper;
 pub mod window_list;
 pub mod wintools;
+pub mod zones;
 
 pub use i18n::{Lang, lang, oem_to_utf8, reload_lang, set_lang};
 #[cfg(test)]
