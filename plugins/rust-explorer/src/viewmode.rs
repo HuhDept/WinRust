@@ -28,7 +28,9 @@ pub(super) const TYPE_BADGES: usize = FIT_COLUMNS + 1;
 /// Menu id of "Item check boxes" (#2759).
 /// Menu id of "Always show icons, never thumbnails" (#2856).
 pub(super) const ICONS_ONLY: usize = TYPE_BADGES + 1;
-pub(super) const CHECKS: usize = ICONS_ONLY + 1;
+/// Menu id of "Dense rows, as in Explorer".
+pub(super) const DENSE_ROWS: usize = ICONS_ONLY + 1;
+pub(super) const CHECKS: usize = DENSE_ROWS + 1;
 /// Picture sizes of the named icon views, in logical pixels.
 const VIEWS: [i32; 4] = [256, 96, 48, SMALL];
 
@@ -80,6 +82,7 @@ pub(super) unsafe fn append(m: HMENU) {
         }
         menu::sep(m);
         menu::item(m, COMPACT_VIEW, "\u{E8A9}", compact_label(), compact::on());
+        menu::item(m, DENSE_ROWS, "\u{E8FD}", dense_label(), compact::dense());
         menu::item(m, CHECKS, "\u{E73A}", ui::checks::label(), ui::checks::on());
         menu::item(m, ZEBRA_ROWS, "\u{E700}", ui::zebra::label(), ui::zebra::on());
         menu::item(m, FIT_COLUMNS, "\u{E90C}", ui::fitted::label(), ui::fitted::on());
@@ -96,6 +99,7 @@ fn can_apply_all() -> bool { !ui::searching() && !this_pc(&cur_dir()) && !in_zip
 fn apply_all_label() -> &'static str { t!("Применить ко всем папкам", "Apply to all folders", ar: "تطبيق على كل المجلدات", ja: "すべてのフォルダーに適用", pt: "Aplicar a todas as pastas", zh: "应用到所有文件夹", cs: "Použít na všechny složky", es: "Aplicar a todas las carpetas", de: "Für alle Ordner übernehmen", fr: "Appliquer à tous les dossiers", tr: "Tüm klasörlere uygula", tw: "套用到所有資料夾", ko: "모든 폴더에 적용", uk: "Застосувати до всіх тек", pl: "Zastosuj do wszystkich folderów") }
 
 /// Explorer's Folder Options switch for tighter rows and gaps (#1786).
+fn dense_label() -> &'static str { t!("Плотные строки, как в Проводнике", "Dense rows, as in Explorer", ar: "صفوف متراصة كما في مستكشف الملفات", ja: "エクスプローラーと同じ密度の行", pt: "Linhas densas, como no Explorador", zh: "紧密行距（与资源管理器相同）", cs: "Husté řádky jako v Průzkumníku", es: "Filas densas, como en el Explorador", de: "Dichte Zeilen wie im Explorer", fr: "Lignes denses, comme dans l’Explorateur", tr: "Gezgin’deki gibi sık satırlar", tw: "緊密列距（與檔案總管相同）", ko: "탐색기처럼 촘촘한 행", uk: "Щільні рядки, як у Провіднику", pl: "Gęste wiersze, jak w Eksploratorze") }
 fn compact_label() -> &'static str { t!("Уменьшить интервал между элементами (компактный вид)", "Decrease space between items (compact view)", ar: "تقليل المسافة بين العناصر (عرض مضغوط)", ja: "項目の間隔を縮小 (コンパクト表示)", pt: "Diminuir o espaçamento entre itens (exibição compacta)", zh: "减小项目间距（紧凑视图）", es: "Disminuir el espacio entre elementos (vista compacta)", de: "Abstand zwischen Elementen verringern (kompakte Ansicht)", fr: "Réduire l’espacement entre les éléments (affichage compact)", tr: "Öğeler arasındaki boşluğu azalt (kompakt görünüm)", tw: "減少項目間的間距（精簡檢視）", ko: "항목 사이의 간격 줄이기(간단히 보기)", cs: "Zmenšit mezery mezi položkami (kompaktní zobrazení)", uk: "Зменшити проміжок між елементами (компактний вигляд)", pl: "Zmniejsz odstępy między elementami (widok kompaktowy)") }
 
 /// The view picked as menu id `id`.
@@ -107,7 +111,7 @@ pub(super) fn pick(h: HWND, id: usize) {
         return;
     }
     if id == LIST { return set_list(h); }
-    if id == COMPACT_VIEW { return toggle_compact(); }
+    if id == COMPACT_VIEW { return toggle_spacing(1); }
     if id == ZEBRA_ROWS { return ui::zebra::toggle(); }
     if id == SMOOTH_SCROLL { return ui::smooth_scroll::toggle(); }
     if id == NAV_ICONS { return ui::nav_icons::toggle(); }
@@ -115,6 +119,7 @@ pub(super) fn pick(h: HWND, id: usize) {
     if id == CHECKS { return ui::checks::toggle(); }
     if id == TYPE_BADGES { return ui::type_badges::toggle(h); }
     if id == ICONS_ONLY { return icons_only::flip(h); }
+    if id == DENSE_ROWS { return toggle_spacing(compact::DENSE); }
     match id.checked_sub(FIRST).and_then(|i| VIEWS.get(i)) {
         Some(&size) => set_thumb_size(h, size),
         None => set_thumbs(h, false),
@@ -145,7 +150,7 @@ mod tests {
     #[test]
     fn view_menu_ids_are_covered_and_disjoint_from_ownstyle() {
         let range = FIRST..=CHECKS;
-        for id in [FIRST, LIST, DETAILS, APPLY_ALL, COMPACT_VIEW, ZEBRA_ROWS, SMOOTH_SCROLL, NAV_ICONS, FIT_COLUMNS, TYPE_BADGES, ICONS_ONLY, CHECKS] {
+        for id in [FIRST, LIST, DETAILS, APPLY_ALL, COMPACT_VIEW, ZEBRA_ROWS, SMOOTH_SCROLL, NAV_ICONS, FIT_COLUMNS, TYPE_BADGES, ICONS_ONLY, DENSE_ROWS, CHECKS] {
             assert!(range.contains(&id), "{id} must stay inside FIRST..=CHECKS");
         }
         const { assert!(CHECKS < ownstyle::FIRST, "View menu ids must stay below ownstyle::FIRST") };

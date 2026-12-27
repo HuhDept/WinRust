@@ -75,14 +75,15 @@ fn choose_again(keep: &[PathBuf]) { if !desk() && !keep.is_empty() { unsafe { se
 /// Thumbnails (true) or details, whichever is not showing yet.
 pub(crate) fn set_thumbs(h: HWND, on: bool) { if ST.with_borrow(|st| st.thumbs) != on { toggle_view(h); } }
 
-/// Explorer's "Decrease space between items": remembers the choice for the next windows and lays this one out anew (#1786).
-pub(crate) fn toggle_compact() {
-    let on = !compact::on();
-    compact::set(on);
+/// Explorer's "Decrease space between items" (1) or its dense rows (2), or back to normal when `level` is on already:
+/// remembers the choice for the next windows and lays this one out anew (#1786).
+pub(crate) fn toggle_spacing(level: u8) {
+    let level = if compact::level() == level { 0 } else { level };
+    compact::set_level(level);
     let f = compact_marker();
-    if on {
+    if level != 0 {
         if let Some(d) = f.parent() { let _ = fs::create_dir_all(d); }
-        let _ = fs::write(&f, "");
+        let _ = fs::write(&f, if compact::dense() { "dense" } else { "" });
     } else {
         let _ = fs::remove_file(&f);
     }
@@ -96,6 +97,11 @@ pub(crate) fn toggle_compact() {
         if active != glist { InvalidateRect(main_list, ptr::null(), 0); }
     }
     ui::nav_dirty(); // the navigation pane rows are shorter or taller now
+    unsafe {
+        let mut cr: RECT = std::mem::zeroed();
+        GetClientRect(GetParent(main_list), &mut cr);
+        ui::layout_children(cr.right, cr.bottom); // so may be the bar on top
+    }
 }
 
 /// A details list's row pitch is the height of its state image list, and SysListView32 reads that height only when

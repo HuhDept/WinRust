@@ -18,6 +18,8 @@ pub(crate) const GRID_CARD_BOTTOM: i32 = 2; // margin below a grid item card
 /// The thumbnail view instead gets icon cells sized by `thumb_spacing`, which always leaves room for two lines.
 pub fn row_height(list: HWND, on: bool) {
     unsafe {
+        // a row is never shorter than a line of the list's own font
+        if !desk() { SendMessageW(list, WM_SETFONT, if on { row_fonts().0 } else { list_fonts().0 } as usize, 0); }
         let il = if on { ImageList_Create(1, sc(compact::cur().details_row_h), ILC_COLOR32, 1, 1) as isize } else { 0 };
         let old = SendMessageW(list, LVM_SETIMAGELIST, LVSIL_STATE as usize, il);
         if old != 0 { ImageList_Destroy(old as _); }
@@ -188,14 +190,14 @@ pub unsafe fn begin_rename(list: HWND, edit: HWND, item: usize, is_dir: bool, na
     let himl = SendMessageW(list, LVM_GETIMAGELIST, LVSIL_SMALL as usize, 0);
     let (mut iw, mut ih) = (0, 0);
     ImageList_GetIconSize(himl as _, &mut iw, &mut ih);
-    let left = r.left + icon_x() + iw + sc(12);
+    let left = r.left + icon_x() + iw + name_gap();
     let right = (r.left + cw0 - sc(12)).max(left + sc(48));
     let eh = sc(20).min((r.bottom - r.top - sc(8)).max(sc(16)));
     let top = (r.top + r.bottom - eh) / 2;
     let er = rc(left, top, right, top + eh);
     EDIT_ROW.set(item as isize);
     EDIT_RECT.set(er);
-    SendMessageW(edit, WM_SETFONT, list_fonts().0 as usize, 1);
+    SendMessageW(edit, WM_SETFONT, row_fonts().0 as usize, 1);
     let style = GetWindowLongPtrW(edit, GWL_STYLE);
     SetWindowLongPtrW(edit, GWL_STYLE, style & !(WS_BORDER as isize));
     SetWindowPos(edit, ptr::null_mut(), er.left, er.top, er.right - er.left, er.bottom - er.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
@@ -219,6 +221,16 @@ pub unsafe fn end_rename(list: HWND) {
     let prev = EDIT_ROW.replace(-1);
     if prev >= 0 { redraw_row(list, prev); }
 }
+
+/// Name and detail fonts of a details row: Explorer's 9 pt when the rows are dense.
+pub(crate) fn row_fonts() -> (isize, isize) {
+    if !compact::dense() { return list_fonts(); }
+    let f = kept_font(12, 400, ui_face());
+    (f, f)
+}
+
+/// Space between a details row's icon and its name.
+pub(crate) fn name_gap() -> i32 { sc(if compact::dense() { 5 } else { 12 }) }
 
 pub(crate) fn list_fonts() -> (isize, isize) {
     if FONTS.get().0 == 0 { FONTS.set((font(14, 400, ui_face()), font(13, 400, ui_face()))); }

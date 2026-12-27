@@ -148,13 +148,13 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     let local = drag.filter(|d| !d.outside && l.tabs.len() > 1);
     if let Some(slot) = local.map(|d| d.slot).or(REMOTE_HOVER.get()) {
         let gx = tab_gap_x(&l.tabs, slot, sc(12), sc(2));
-        fill(dc, rc(gx - sc(5), sc(12), gx + sc(5), sc(32)), mix(pal().bg, pal().accent, 0.28), sc(5));
+        fill(dc, rc(gx - sc(5), l.plus.top + sc(2), gx + sc(5), l.plus.bottom - sc(2)), mix(pal().bg, pal().accent, 0.28), sc(5));
     }
     if let Some(d) = local {
         if let (Some(from_t), Some(from_label)) = (l.tabs.get(d.from), labels.get(d.from)) {
             let gw = (from_t.right - from_t.left).clamp(sc(76), sc(180));
             let gl = (d.x - gw / 2).clamp(sc(8), (cr.right - sc(8) - gw).max(sc(8)));
-            let g = rc(gl, sc(11), gl + gw, sc(33));
+            let g = rc(gl, l.plus.top + sc(1), gl + gw, l.plus.bottom - sc(1));
             fill(dc, g, pal().accent, sc(8));
             fill(dc, rc(g.left + 1, g.top + 1, g.right - 1, g.bottom - 1), mix(pal().active, pal().accent, 0.10), sc(7));
             SelectObject(dc, f_txt);

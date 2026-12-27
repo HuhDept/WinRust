@@ -448,6 +448,7 @@ mod tip_tests {
 
     #[test]
     fn toolbar_keys_map_to_their_boxes() {
+        let _spacing = crate::compact::TESTING.lock().unwrap_or_else(|e| e.into_inner());
         let l = layout(1200, 1);
         let box_of = |r: Option<RECT>| r.map(|r| (r.left, r.top, r.right, r.bottom));
         assert_eq!(box_of(key_rect(&l, BACK)), box_of(Some(l.back)));
@@ -490,6 +491,7 @@ mod new_button_tests {
 
     #[test]
     fn address_row_tracks_width_and_dpi() {
+        let _spacing = crate::compact::TESTING.lock().unwrap_or_else(|e| e.into_inner());
         for dpi in [96, 120, 144, 192] {
             set_dpi(dpi);
             for dir in [r"C:\Users", THIS_PC] {
@@ -513,6 +515,7 @@ mod new_button_tests {
 
     #[test]
     fn compact_toolbar_keeps_buttons_separate_and_clickable() {
+        let _spacing = crate::compact::TESTING.lock().unwrap_or_else(|e| e.into_inner());
         ST.with_borrow_mut(|st| st.dir = PathBuf::from(r"C:\Users"));
         for dpi in [96, 120, 144, 192] {
             set_dpi(dpi);
@@ -539,7 +542,29 @@ mod new_button_tests {
     }
 
     #[test]
+    fn dense_rows_come_with_a_lower_bar() {
+        let _spacing = crate::compact::TESTING.lock().unwrap_or_else(|e| e.into_inner());
+        for dpi in [96, 120, 144, 192] {
+            set_dpi(dpi);
+            for dir in [r"C:\Users", THIS_PC] {
+                ST.with_borrow_mut(|st| st.dir = PathBuf::from(dir));
+                for cw in [sc(520), sc(1099), sc(1100), sc(1300)] {
+                    let normal = chrome_height(cw);
+                    crate::compact::set_level(crate::compact::DENSE);
+                    let (l, height) = (layout(cw, 2), chrome_height(cw));
+                    crate::compact::set_level(0);
+                    assert!(height < normal);
+                    assert!(l.tabs[0].top >= 0 && l.tabs[0].bottom < l.back.top && l.pill.bottom < height);
+                    if cw < sc(1100) { assert!(l.pill.top > l.back.bottom); } else { assert_eq!((l.pill.top, l.pill.bottom), (l.back.top, l.back.bottom)); }
+                }
+            }
+        }
+        set_dpi(96);
+    }
+
+    #[test]
     fn new_button_sits_between_reload_and_the_command_buttons() {
+        let _spacing = crate::compact::TESTING.lock().unwrap_or_else(|e| e.into_inner());
         set_dpi(96);
         ST.with_borrow_mut(|st| st.dir = PathBuf::from(r"C:\Users"));
         let l = layout(sc(900), 1);

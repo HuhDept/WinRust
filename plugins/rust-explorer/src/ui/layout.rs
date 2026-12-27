@@ -40,14 +40,26 @@ pub(crate) fn new_button_w() -> i32 {
 // Use only the client width so navigation and search never move the file list vertically.
 fn separate_address(cw: i32) -> bool { cw < sc(1100) }
 
+/// The rows of the window's top in logical pixels: the tabs and the buttons (top, bottom), and the height of both.
+pub(crate) struct Bar { pub(crate) tabs: (i32, i32), buttons: (i32, i32), height: i32 }
+
+/// Dense rows come with a lower bar.
+pub(crate) fn bar() -> Bar {
+    if compact::dense() { Bar { tabs: (3, 31), buttons: (34, 64), height: 70 } } else { Bar { tabs: (8, 36), buttons: (44, 80), height: CHROME_H } }
+}
+
+/// Where the tab strip ends, halfway to the buttons (px): below it a dragged tab is outside.
+pub(crate) fn tabs_end() -> i32 { let b = bar(); sc((b.tabs.1 + b.buttons.0) / 2) }
+
 pub(crate) fn chrome_height(cw: i32) -> i32 {
-    sc(CHROME_H) + if separate_address(cw) { sc(44) } else { 0 }
+    let b = bar();
+    sc(b.height) + if separate_address(cw) { sc(b.buttons.1 - b.buttons.0 + 8) } else { 0 }
 }
 
 pub(crate) fn layout(cw: i32, n: usize) -> Layout {
     let active = ST.with(|s| s.try_borrow().map_or(0, |s| s.active));
     let TabStrip { tabs, close, prev: tabs_prev, next: tabs_next, plus, first: tab_first, visible: tab_visible } = layout_tabs(cw, n, active);
-    let (by0, by1, bs) = (sc(44), sc(80), sc(36));
+    let (by0, by1, bs) = (sc(bar().buttons.0), sc(bar().buttons.1), sc(36));
     let gap = sc(4);
     let step = bs + gap;
     let pad = sc(12).min(((cw - bs) / 2).max(0));
@@ -94,7 +106,7 @@ pub(crate) fn layout(cw: i32, n: usize) -> Layout {
     };
     let pill = if separate_address(cw) {
         let left = sc(12).min(cw / 2);
-        rc(left, sc(CHROME_H), cw - left, chrome_height(cw) - sc(8))
+        rc(left, sc(bar().height), cw - left, chrome_height(cw) - sc(8))
     } else {
         rc(cmds.last().map_or(start, |r| r.right + sc(8)), by0, search.left - sc(8), by1)
     };
@@ -161,7 +173,7 @@ pub unsafe fn remote_tab_drag(h: HWND, sx: i32, sy: i32) -> Option<usize> {
     ScreenToClient(chrome, &mut p);
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(chrome, &mut cr);
-    let slot = if p.y >= 0 && p.y < sc(40) { tab_gap(&layout(cr.right, n).tabs, p.x) } else { n };
+    let slot = if p.y >= 0 && p.y < tabs_end() { tab_gap(&layout(cr.right, n).tabs, p.x) } else { n };
     if REMOTE_HOVER.replace(Some(slot)) != Some(slot) { InvalidateRect(chrome, ptr::null(), 0); }
     Some(slot)
 }

@@ -2,15 +2,27 @@
 //! The spacing numbers (logical pixels) of the folder window: rows of the details list, the gaps between icon cells
 //! and the rows of the navigation pane. Normal spacing is the default and equals the values used before the switch.
 
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
 
-/// The folder windows show the compact spacing (set from the marker file at startup and by the View menu).
-static COMPACT: AtomicBool = AtomicBool::new(false);
+/// How tight the folder windows are: 0 normal, 1 compact, 2 dense (set from the marker file at startup and by the View menu).
+static LEVEL: AtomicU8 = AtomicU8::new(0);
+pub(crate) const DENSE: u8 = 2;
 
+pub(crate) fn level() -> u8 { LEVEL.load(Relaxed) }
+/// The marker file is the caller's job.
+pub(crate) fn set_level(level: u8) { LEVEL.store(level, Relaxed); }
 /// Compact spacing is on.
-pub(crate) fn on() -> bool { COMPACT.load(Relaxed) }
-/// Turns compact spacing on or off (the marker file is the caller's job).
-pub(crate) fn set(on: bool) { COMPACT.store(on, Relaxed); }
+pub(crate) fn on() -> bool { level() == 1 }
+/// Explorer's own density is on (#3605).
+pub(crate) fn dense() -> bool { level() == DENSE }
+/// Turns compact spacing on or off.
+#[cfg(test)]
+pub(crate) fn set(on: bool) { set_level(on.into()); }
+
+/// The level the marker file stands for: it is empty for compact, as before there was a second level.
+pub(crate) fn stored(marker: &std::path::Path) -> u8 {
+    match std::fs::read_to_string(marker) { Ok(s) if s.trim() == "dense" => DENSE, Ok(_) => 1, Err(_) => 0 }
+}
 
 /// Spacing of the folder window in logical pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,11 +60,14 @@ pub(crate) const COMPACT_SPACING: Spacing = Spacing {
     nav_head: 24, nav_row: 26, nav_drive: 46, nav_bar: 24,
 };
 
+/// As tight as Explorer's compact view: 21 px rows (the list adds 1 px).
+pub(crate) const DENSE_SPACING: Spacing = Spacing { details_row_h: 20, card_top: 0, card_bottom: 0, ..COMPACT_SPACING };
+
 /// The spacing of the switch's position `compact`.
 pub(crate) fn metrics(compact: bool) -> Spacing { if compact { COMPACT_SPACING } else { NORMAL } }
 
 /// The spacing in effect now.
-pub(crate) fn cur() -> Spacing { metrics(on()) }
+pub(crate) fn cur() -> Spacing { if dense() { DENSE_SPACING } else { metrics(on()) } }
 
 /// Held by the tests that switch the spacing or measure rows by it: they run at the same time.
 #[cfg(test)]
@@ -98,6 +113,20 @@ mod tests {
         assert!(c.nav_row >= 24 && c.nav_head >= 20, "navigation rows stay clickable");
         assert!(c.nav_drive - (c.nav_bar + 4) >= 16, "a drive's usage label fits under its bar");
         assert!(c.nav_bar >= c.nav_row - 4, "the bar stays below a normal row's title line");
+    }
+
+    #[test]
+    fn dense_rows_are_explorers_and_the_marker_tells_the_levels_apart() {
+        let d = DENSE_SPACING;
+        assert!(d.details_row_h < COMPACT_SPACING.details_row_h && d.details_row_h - d.card_top - d.card_bottom >= 20);
+        let f = std::env::temp_dir().join(format!("rust-explorer-dense-{}", std::process::id()));
+        let _ = std::fs::remove_file(&f);
+        assert_eq!(stored(&f), 0);
+        std::fs::write(&f, "").unwrap();
+        assert_eq!(stored(&f), 1);
+        std::fs::write(&f, "dense").unwrap();
+        assert_eq!(stored(&f), DENSE);
+        let _ = std::fs::remove_file(&f);
     }
 
     #[test]

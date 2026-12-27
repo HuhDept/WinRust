@@ -97,7 +97,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             put(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, himl as isize);
             sh::start_thumbs(h as isize);
             THUMBS.store(thumbs, Relaxed);
-            compact::set(compact_marker().exists());
+            compact::set_level(compact::stored(&compact_marker()));
             ui::checks::load();
             load_show_hidden();
             ST.with_borrow_mut(|st| { st.himl = himl as isize; st.thumbs = thumbs; });
