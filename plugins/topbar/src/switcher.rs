@@ -3,6 +3,8 @@
 
 use super::*;
 
+mod navigation;
+pub(super) use navigation::alt_row;
 mod load; // the cards' icons and previews, one at a time
 
 thread_local! {

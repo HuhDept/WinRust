@@ -204,8 +204,11 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 if matches!(k.vkCode as u16, VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN | VK_DELETE | VK_RETURN) {
                     if down {
                         match k.vkCode as u16 {
-                            VK_LEFT | VK_UP => { PostMessageW(bar, ALT_TAB, 1, 0); }
-                            VK_RIGHT | VK_DOWN => { PostMessageW(bar, ALT_TAB, 0, 0); }
+                            vk @ (VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN) => {
+                                let back = matches!(vk, VK_LEFT | VK_UP);
+                                let vertical = matches!(vk, VK_UP | VK_DOWN);
+                                PostMessageW(bar, ALT_TAB, back as WPARAM, vertical as LPARAM);
+                            }
                             VK_DELETE => { PostMessageW(bar, ALT_UP, 2, 0); }
                             _ => {
                                 // Enter: mask Alt before switching so SendInput runs before an elevated target takes focus (#2952)
