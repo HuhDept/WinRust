@@ -21,13 +21,13 @@ thread_local! {
 }
 
 /// Whether a raw-input keyboard device path looks like a physical keyboard rather than a virtual/TabTip device.
-pub(super) fn is_physical_kbd_name(name: &str) -> bool {
+pub(in crate::fly) fn is_physical_kbd_name(name: &str) -> bool {
     let low = name.to_ascii_lowercase();
     !low.is_empty() && !low.contains("tabtip") && !low.contains("virtual")
 }
 
 /// Whether Start's on-screen keyboard button is shown for `mode` (0=Auto, 1=Always, 2=Never) and `phys_kbd`.
-pub(super) fn kbd_button_visible(mode: u8, phys_kbd: bool) -> bool {
+pub(in crate::fly) fn kbd_button_visible(mode: u8, phys_kbd: bool) -> bool {
     match mode { 1 => true, 2 => false, _ => !phys_kbd }
 }
 
