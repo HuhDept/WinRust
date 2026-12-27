@@ -32,8 +32,21 @@ fn unavailable(reason: &str) {
     if !UNAVAILABLE.replace(true) { trace(reason); }
 }
 
+/// Composite a premultiplied rust-glass readback pixel over an opaque DIB pixel. The readback already has
+/// color scaled by alpha, so do not multiply `r/g/b` by alpha again (that produced alpha^2 fringes).
+#[inline]
+fn over_premultiplied(d: u32, r: u8, g: u8, b: u8, a: u8) -> u32 {
+    let a = a as u32;
+    let inv = 255 - a;
+    let out_r = (r as u32 + ((d >> 16 & 255) * inv) / 255).min(255);
+    let out_g = (g as u32 + ((d >> 8 & 255) * inv) / 255).min(255);
+    let out_b = (b as u32 + ((d & 255) * inv) / 255).min(255);
+    let out_a = (a + ((d >> 24 & 255) * inv) / 255).min(255);
+    (out_a << 24) | (out_r << 16) | (out_g << 8) | out_b
+}
+
 /// Renders the commands off screen and alpha-over blits the strip `[y0, y1)` into the frame DIB `bits`
-/// (premultiplied BGRA). Returns false when there is no GPU: the caller paints with GDI.
+/// (straight BGRA DIB readback with premultiplied scene pixels). Returns false when there is no GPU: the caller paints with GDI.
 pub(crate) unsafe fn draw(cmds: &[Cmd], bits: *mut u32, w: i32, h: i32, y0: i32, y1: i32, clip: Option<(usize, usize, [i32; 4])>) -> bool {
     if bits.is_null() || w <= 0 || h <= 0 || y1 <= y0 { return false; }
     GPU.with_borrow_mut(|gpu| {
@@ -73,20 +86,29 @@ pub(crate) unsafe fn draw(cmds: &[Cmd], bits: *mut u32, w: i32, h: i32, y0: i32,
             return false;
         }
         ICONS.with_borrow_mut(|m| *m = app.icons.clone()); // new icons are reused, not re-extracted, next frame
+        // GDI/GDI+ draws are batched: flush the themed backdrop into the DIB before reading its pixels for the blend.
+        GdiFlush();
         let frame = std::slice::from_raw_parts_mut(bits, (w * h) as usize);
         for row in y0.max(0)..y1.min(h) {
             let srow = (row * w) as usize * 4;
             let drow = (row * w) as usize;
             for (i, d) in frame[drow..drow + w as usize].iter_mut().enumerate() {
-                let a = rgba[srow + i * 4 + 3] as u32;
-                let inv = 255 - a;
-                let sr = (rgba[srow + i * 4] as u32 * a / 255) + ((*d >> 16 & 255) * inv / 255);
-                let sg = (rgba[srow + i * 4 + 1] as u32 * a / 255) + ((*d >> 8 & 255) * inv / 255);
-                let sb = (rgba[srow + i * 4 + 2] as u32 * a / 255) + ((*d & 255) * inv / 255);
-                let sa = a + ((*d >> 24 & 255) * inv / 255);
-                *d = (sa << 24) | (sr << 16) | (sg << 8) | sb;
+                let p = srow + i * 4;
+                *d = over_premultiplied(*d, rgba[p], rgba[p + 1], rgba[p + 2], rgba[p + 3]);
             }
         }
         true
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::over_premultiplied;
+
+    #[test]
+    fn premultiplied_source_is_not_scaled_by_alpha_twice() {
+        assert_eq!(over_premultiplied(0, 128, 0, 0, 128), 0x8080_0000);
+        assert_eq!(over_premultiplied(0, 255, 255, 255, 255), 0xFFFF_FFFF);
+        assert_eq!(over_premultiplied(0x0011_2233, 0, 0, 0, 0), 0x0011_2233);
+    }
 }

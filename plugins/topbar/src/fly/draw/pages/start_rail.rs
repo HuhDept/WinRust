@@ -3,8 +3,8 @@
 use super::*;
 
 /// Fixed first-letter rail for the grouped list. It does not move with SCROLL_Y; the active letter follows both
-/// wheel/touch scrolling and click jumps, and the row hit targets come from the same layout items. GDI draws it
-/// above the GPU scene too (the GPU branch returns before the GDI list loop, which also carries the rail).
+/// wheel/touch scrolling and click jumps, and the row hit targets come from the same layout items. The GPU scene
+/// draws the rail itself when active; GDI draws this one only when painting falls back to GDI.
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn draw_start_letter_rail(dc: HDC, w: i32, layout: &StartLayout, sy: i32, vp_top: i32, vp_bot: i32, card: u32, f_txt: HFONT, f_semi: HFONT, f_small: HFONT, over: Option<Act>) {
     if layout.rail.is_empty() {

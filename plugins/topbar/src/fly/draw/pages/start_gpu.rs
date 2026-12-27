@@ -209,7 +209,6 @@ pub(super) unsafe fn paint_start_gpu(
             }
         }
     }
-    let list_end = cmds.len();
     // the fixed first-letter rail goes into the GPU scene as well: its GDI text draws are costly per frame
     if !layout.rail.is_empty() {
         let max_y = max_scroll_y(layout.content_h);
@@ -235,8 +234,12 @@ pub(super) unsafe fn paint_start_gpu(
             }
         }
     }
-    // the resting footer goes into the scene too: a confirm dialog or a hovered power button keeps the GDI footer
-    let gpu_footer = !asks_power() && !matches!(over, Some(Act::Power(_)));
+    // The rail commands are inside the list clip too: when the rail scrolls, its edge rows meet the search bar/footer.
+    let list_end = cmds.len();
+    // the resting footer goes into the scene too: a confirm dialog or a hovered power button keeps the GDI footer.
+    // Atmosphere scenery also has to stay on GDI: the footer paints its illustration and narrows the hint around it.
+    let atmos_art = i18n::style::atmos::current().is_some() && i18n::style::atmos::config().scenery;
+    let gpu_footer = !asks_power() && !matches!(over, Some(Act::Power(_))) && !atmos_art;
     if gpu_footer {
         for (rc, a) in power_rects(w, h) {
             if let Act::Power(p) = a {
@@ -256,6 +259,10 @@ pub(super) unsafe fn paint_start_gpu(
     let y1 = if gpu_footer { sc(h) } else { sc(vp_bot) };
     let clip = if gpu_ui || gpu_footer { Some((list_start, list_end, [0, sc(vp_top), gw, sc(vp_bot)])) } else { None };
     if gpu_panel::draw(&cmds, bits, gw, gh, y0, y1, clip) {
+        if gpu_ui && show_start_search() {
+            // The GPU scene draws the placeholder only; ime::paint restores the empty-field caret (and anchor).
+            ime::paint(dc, &q, r(64, 20, w - 64, 56));
+        }
         if !gpu_footer {
             draw_start_footer(dc, w, h, f_glyph, f_small, over); // confirm dialog / hovered power: GDI footer
         }

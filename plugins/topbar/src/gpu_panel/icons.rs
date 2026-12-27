@@ -3,6 +3,17 @@
 use std::os::windows::fs::MetadataExt as _;
 use super::*;
 
+/// `MetadataExt::number_of_links` is not stable yet; query the opened file handle instead. Opening with
+/// `FILE_FLAG_OPEN_REPARSE_POINT` also refuses to follow a symlink planted at the cache path.
+fn has_one_link(path: &std::path::Path) -> bool {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    use std::os::windows::io::AsRawHandle as _;
+    use windows_sys::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ, GetFileInformationByHandle};
+    let Ok(f) = std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT).open(path) else { return false };
+    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    unsafe { GetFileInformationByHandle(f.as_raw_handle() as _, &mut info) != 0 && info.nNumberOfLinks == 1 && info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT == 0 }
+}
+
 /// HICON to straight BGRA pixels at `size` x `size`, drawn with `DrawIconEx` — the same compositing the GDI
 /// path uses, so mask-only and legacy icons come out right (GetIconInfo + GetDIBits lost them).
 pub(super) unsafe fn icon_rgba(ic: isize, size: i32) -> Option<(u32, u32, Vec<u8>)> {
@@ -123,7 +134,51 @@ fn cache_file(key: &str, size: i32) -> Option<std::path::PathBuf> {
     if !crate::pins::real_dir(&dir) { return None; }
     let path = icon_cache_file(&dir, key, size);
     let meta = std::fs::symlink_metadata(&path).ok()?;
-    (meta.file_type().is_file() && meta.file_attributes() & 0x400 == 0).then_some(path)
+    (meta.file_type().is_file() && meta.file_attributes() & 0x400 == 0 && has_one_link(&path)).then_some(path)
+}
+
+/// Make the cache directory one real, non-reparse component at a time. In particular, never run `create_dir_all`
+/// through an existing user-planted junction just to reach the cache: verify each component before creating the next.
+fn ensure_cache_dir() -> Option<std::path::PathBuf> {
+    let dir = icon_cache_dir()?;
+    if crate::pins::real_dir(&dir) { return Some(dir); }
+    let appdata = std::path::PathBuf::from(std::env::var_os("APPDATA")?);
+    let rest = dir.strip_prefix(&appdata).ok()?;
+    let mut p = appdata;
+    for c in rest.components() {
+        p.push(c);
+        let meta = match std::fs::symlink_metadata(&p) {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if std::fs::create_dir(&p).is_err() { return None; }
+                std::fs::symlink_metadata(&p).ok()?
+            }
+            Err(_) => return None,
+        };
+        if !meta.is_dir() || meta.file_attributes() & 0x400 != 0 { return None; }
+    }
+    crate::pins::real_dir(&dir).then_some(dir)
+}
+
+/// Write through a fresh file object, never an existing path: the bar is elevated and AppData is user-writable, so a
+/// hard link planted at the predictable cache name must not let the write truncate its target.
+fn write_cache_file(path: &std::path::Path, data: &[u8]) -> bool {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) => {
+            if !meta.file_type().is_file() || meta.file_attributes() & 0x400 != 0 || !has_one_link(path) { return false; }
+            if std::fs::remove_file(path).is_err() { return false; }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(_) => return false,
+    }
+    let Ok(mut f) = std::fs::OpenOptions::new().write(true).create_new(true).open(path) else { return false; };
+    use std::io::Write as _;
+    if f.write_all(data).is_err() {
+        drop(f);
+        let _ = std::fs::remove_file(path);
+        return false;
+    }
+    true
 }
 
 /// Persistent icon cache: `[u32 w][u32 h][BGRA]`, so a launch paints app icons from disk without
@@ -140,15 +195,31 @@ pub(super) fn disk_load(key: &str, size: i32) -> Option<Vec<u8>> {
 
 pub(super) fn disk_store(key: &str, w: i32, h: i32, px: &[u8]) {
     if w <= 0 || h <= 0 || px.len() != (w as usize).saturating_mul(h as usize).saturating_mul(4) { return; }
-    let Some(dir) = icon_cache_dir() else { return };
-    if std::fs::create_dir_all(&dir).is_err() || !crate::pins::real_dir(&dir) { return; }
+    let Some(dir) = ensure_cache_dir() else { return };
     let path = icon_cache_file(&dir, key, w);
-    if let Ok(meta) = std::fs::symlink_metadata(&path) {
-        if !meta.file_type().is_file() || meta.file_attributes() & 0x400 != 0 { return; }
-    }
     let mut out = Vec::with_capacity(8 + px.len());
     out.extend_from_slice(&(w as u32).to_le_bytes());
     out.extend_from_slice(&(h as u32).to_le_bytes());
     out.extend_from_slice(px);
-    let _ = std::fs::write(&path, out);
+    write_cache_file(&path, &out);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hardlinked_cache_file_is_never_overwritten() {
+        let base = std::env::temp_dir().join(format!("winrust-gpu-icon-cache-test-{}", std::process::id()));
+        let victim = base.with_extension("victim");
+        let link = base.with_extension("link");
+        let _ = std::fs::remove_file(&victim);
+        let _ = std::fs::remove_file(&link);
+        std::fs::write(&victim, b"original").unwrap();
+        std::fs::hard_link(&victim, &link).unwrap();
+        assert!(!write_cache_file(&link, b"new data"), "a hard link at the cache path must be rejected");
+        assert_eq!(std::fs::read(&victim).unwrap(), b"original", "the linked target must be left untouched");
+        let _ = std::fs::remove_file(&link);
+        let _ = std::fs::remove_file(&victim);
+    }
 }
