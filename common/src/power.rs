@@ -71,9 +71,13 @@ fn resolve_shutdown_error(initial_code: i32, is_elevated: bool, retry_elevated: 
     }
 }
 
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain([0]).collect()
+}
+
 fn format_args(args: &[&str]) -> String {
     args.iter()
-        .map(|a| if a.is_empty() || a.contains([' ', '\t', '"']) { crate::launch::quoted_arg(a) } else { (*a).to_string() })
+        .map(|a| if a.is_empty() || a.chars().any(|c| c.is_whitespace() || c == '"') { crate::launch::quoted_arg(a) } else { (*a).to_string() })
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -90,10 +94,9 @@ fn run_elevated(exe: &str, params: &str) -> ElevatedOutcome {
             WindowsAndMessaging::SW_HIDE,
         },
     };
-    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
     let verb = wide("runas");
     let file = wide(exe);
-    let params_w = wide(params);
+    let params_w = (!params.is_empty()).then(|| wide(params));
     unsafe {
         let com_hr = CoInitializeEx(null(), (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32);
         let mut sei: SHELLEXECUTEINFOW = std::mem::zeroed();
@@ -101,7 +104,7 @@ fn run_elevated(exe: &str, params: &str) -> ElevatedOutcome {
         sei.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI;
         sei.lpVerb = verb.as_ptr();
         sei.lpFile = file.as_ptr();
-        sei.lpParameters = if params.is_empty() { null() } else { params_w.as_ptr() };
+        sei.lpParameters = params_w.as_ref().map_or(null(), |p| p.as_ptr());
         sei.nShow = SW_HIDE;
         let outcome = if ShellExecuteExW(&mut sei) == 0 {
             let err = GetLastError();
@@ -110,8 +113,15 @@ fn run_elevated(exe: &str, params: &str) -> ElevatedOutcome {
             let waited = WaitForSingleObject(sei.hProcess, INFINITE) == WAIT_OBJECT_0;
             let mut exit_code: u32 = 0;
             let got = waited && GetExitCodeProcess(sei.hProcess, &mut exit_code) != 0;
+            let err = (!got).then(|| GetLastError());
             CloseHandle(sei.hProcess);
-            if got && exit_code != 0 { ElevatedOutcome::Failed(exit_code as i32) } else { ElevatedOutcome::Succeeded }
+            if let Some(err) = err {
+                ElevatedOutcome::Failed(err as i32)
+            } else if exit_code != 0 {
+                ElevatedOutcome::Failed(exit_code as i32)
+            } else {
+                ElevatedOutcome::Succeeded
+            }
         } else {
             ElevatedOutcome::Succeeded
         };
@@ -123,7 +133,8 @@ fn run_elevated(exe: &str, params: &str) -> ElevatedOutcome {
 }
 
 /// Runs `shutdown.exe` from System32. If an unelevated process is refused for missing shutdown rights, retries elevated
-/// via `ShellExecuteExW("runas")`. When Windows still refuses (another user signed in, policy), shows the reason (#3656).
+/// via `ShellExecuteExW("runas")` (UAC cancellation is intentionally silent). When Windows still refuses (another user
+/// signed in, policy), shows the reason (#3656).
 pub fn shutdown_exe(args: &[&str]) -> io::Result<()> {
     let exe = crate::launch::system_program("shutdown.exe");
     let params = format_args(args);
@@ -133,7 +144,6 @@ pub fn shutdown_exe(args: &[&str]) -> io::Result<()> {
         // its exit code is the Win32 error, so Windows words it in the user's language
         let Some(code) = child.wait().ok().and_then(|s| s.code()).filter(|&c| c != 0) else { return };
         let Some(final_code) = resolve_shutdown_error(code, crate::launch::elevated(), || run_elevated(&exe, &params)) else { return };
-        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
         let text = wide(&io::Error::from_raw_os_error(final_code).to_string());
         unsafe { MessageBoxW(null_mut(), text.as_ptr(), wide("WinRust").as_ptr(), MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND) };
     });
@@ -208,23 +218,25 @@ mod tests {
 
     #[test]
     fn elevated_retry_only_runs_for_unelevated_privilege_failures() {
+        const ERROR_SHUTDOWN_USERS_LOGGED_ON: i32 = 1191;
         for code in [ERROR_ACCESS_DENIED, ERROR_NOT_ALL_ASSIGNED, ERROR_PRIVILEGE_NOT_HELD] {
             assert!(should_retry_elevated(code as i32, false));
             assert!(!should_retry_elevated(code as i32, true));
         }
-        assert!(!should_retry_elevated(1191, false));
-        assert!(!should_retry_elevated(1191, true));
+        assert!(!should_retry_elevated(ERROR_SHUTDOWN_USERS_LOGGED_ON, false));
+        assert!(!should_retry_elevated(ERROR_SHUTDOWN_USERS_LOGGED_ON, true));
     }
 
     #[test]
     fn resolve_shutdown_error_handles_retry_outcomes() {
+        const ERROR_SHUTDOWN_USERS_LOGGED_ON: i32 = 1191;
         let access_denied = ERROR_ACCESS_DENIED as i32;
         assert_eq!(resolve_shutdown_error(access_denied, false, || ElevatedOutcome::Succeeded), None);
         assert_eq!(resolve_shutdown_error(access_denied, false, || ElevatedOutcome::Cancelled), None);
-        assert_eq!(resolve_shutdown_error(access_denied, false, || ElevatedOutcome::Failed(1191)), Some(1191));
+        assert_eq!(resolve_shutdown_error(access_denied, false, || ElevatedOutcome::Failed(ERROR_SHUTDOWN_USERS_LOGGED_ON)), Some(ERROR_SHUTDOWN_USERS_LOGGED_ON));
         assert_eq!(resolve_shutdown_error(access_denied, false, || ElevatedOutcome::Failed(0)), Some(access_denied));
         assert_eq!(resolve_shutdown_error(access_denied, true, || panic!("already elevated")), Some(access_denied));
-        assert_eq!(resolve_shutdown_error(1191, false, || panic!("non-privilege error")), Some(1191));
+        assert_eq!(resolve_shutdown_error(ERROR_SHUTDOWN_USERS_LOGGED_ON, false, || panic!("non-privilege error")), Some(ERROR_SHUTDOWN_USERS_LOGGED_ON));
     }
 
     #[test]
@@ -232,5 +244,6 @@ mod tests {
         assert_eq!(format_args(&["/s", "/hybrid", "/t", "0"]), "/s /hybrid /t 0");
         assert_eq!(format_args(&["/r", "/t", "0"]), "/r /t 0");
         assert_eq!(format_args(&["/c", "two words", ""]), r#"/c "two words" """#);
+        assert_eq!(format_args(&["/c", "line1\r\nline2"]), "/c \"line1\r\nline2\"");
     }
 }
