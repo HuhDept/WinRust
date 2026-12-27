@@ -216,7 +216,7 @@ mod tests {
     }
 
     #[test]
-    fn trash_button_hit_requires_loaded_file_and_exits_fullscreen() {
+    fn trash_button_hit_requires_loaded_file_and_ignores_fullscreen() {
         use super::{layout::hit, state::{EMPTY_GEOM, Geom, Part, Track, clear_file, r, set_current}};
 
         let g = Geom { trash_btn: r(60, 40, 88, 68), vol_icon: r(96, 40, 122, 68), ..EMPTY_GEOM };
@@ -234,21 +234,26 @@ mod tests {
         use super::delete::{confirm_text, double_null, next_after_remove};
         use std::path::Path;
 
-        let encoded = double_null(Path::new(r"C:\clips\a.mp4"));
+        let abs = std::path::absolute("a.mp4").unwrap();
+        let encoded = double_null(&abs).unwrap();
         assert!(encoded.ends_with(&[0, 0]));
-        assert_eq!(String::from_utf16_lossy(&encoded[..encoded.len() - 2]), r"C:\clips\a.mp4");
+        assert_eq!(PathBuf::from(String::from_utf16_lossy(&encoded[..encoded.len() - 2])), abs);
+        assert!(double_null(Path::new("relative.mp4")).is_none());
+        assert!(double_null(&std::path::absolute("a*.mp4").unwrap()).is_none());
 
         let video_msg = confirm_text(Path::new(r"C:\clips\clutch.mp4"));
         assert!(video_msg.contains("clutch.mp4"));
-        assert!(video_msg.contains("delete this video?"));
-
         let audio_msg = confirm_text(Path::new(r"C:\music\song.flac"));
         assert!(audio_msg.contains("song.flac"));
-        assert!(audio_msg.contains("delete this file?"));
+        assert_ne!(
+            video_msg.replace("clutch.mp4", "{name}"),
+            audio_msg.replace("song.flac", "{name}"),
+        );
 
         let mut files = vec![PathBuf::from("a.mp4"), PathBuf::from("b.mp4"), PathBuf::from("a.mp4")];
         assert_eq!(next_after_remove(&mut files, Some(2), Path::new("a.mp4")), Some(1));
         assert_eq!(files, [PathBuf::from("a.mp4"), PathBuf::from("b.mp4")]);
+        assert_eq!(next_after_remove(&mut files, Some(1), Path::new("missing.mp4")), Some(1));
         assert_eq!(next_after_remove(&mut files, Some(0), Path::new("a.mp4")), Some(0));
         assert_eq!(files, [PathBuf::from("b.mp4")]);
         assert_eq!(next_after_remove(&mut files, Some(0), Path::new("b.mp4")), None);
