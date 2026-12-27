@@ -99,13 +99,15 @@ pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTim
     let collapsed = if same { prev_collapsed } else { Default::default() };
     let by = group_by(&dir);
     let list_mode = thumbs && viewmode::list() && !this_pc(&dir);
-    let grouped_icons = thumbs && !list_mode && by.is_some();
+    let places = thumbs && this_pc(&dir) && ui::pc_rows::on();
+    if places { rows = ui::place_rows(h, rows); }
+    let grouped_icons = places || thumbs && !list_mode && by.is_some();
     let smart_sizes = smart::enabled() && can_calc_folder_sizes(&dir);
     // A background read could have filled these from the timestamp cache just before Enable.
     if smart_sizes {
         for row in rows.iter_mut().filter(|r| r.dir && !r.hdr) { row.size = SIZE_UNKNOWN; }
     }
-    let groups = group_titles(&rows, by);
+    let groups = if places { ui::place_groups() } else { group_titles(&rows, by) };
     let hidden = if grouped_icons || list_mode { vec![] } else { insert_headers(&mut rows, &groups, &collapsed) };
     SEEN_CHANGE.set(seen);
     if !desk() { before_load(same); }

@@ -73,7 +73,7 @@ pub(crate) fn drive_inventory() -> Vec<Drive> {
 }
 
 /// (free, total) bytes of the drive with root `root`; None when Windows cannot tell.
-fn capacity(root: &str) -> Option<(u64, u64)> {
+pub(crate) fn capacity(root: &str) -> Option<(u64, u64)> {
     use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
     let (mut free, mut total) = (0u64, 0u64);
     let ok = unsafe { GetDiskFreeSpaceExW(w(root).as_ptr(), &mut free, &mut total, ptr::null_mut()) };

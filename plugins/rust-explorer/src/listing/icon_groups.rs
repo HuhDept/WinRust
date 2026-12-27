@@ -38,11 +38,12 @@ pub(crate) fn icon_group_label(i: usize, label: String) {
 /// other list) keeps the items it still has, and their places; only what came, went or moved is touched.
 pub(crate) unsafe fn fill_icon_groups(list: HWND, keep: bool) {
     let (specs, present, titles, collapsed) = ST.with_borrow(|st| {
+        let pc = this_pc(&st.dir);
         let mut present = vec![false; st.groups.len().max(1)];
         let specs: Vec<(String, i32)> = st.rows.iter().filter(|r| !r.hdr).map(|r| {
             let b = (r.grp.max(0) as usize).min(present.len() - 1);
             present[b] = true;
-            (shown_name(&r.name, false), b as i32 + 1)
+            (if pc { ui::place_title(&r.name) } else { shown_name(&r.name, false) }, b as i32 + 1)
         }).collect();
         (specs, present, st.groups.clone(), st.collapsed.clone())
     });

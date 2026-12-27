@@ -1,4 +1,4 @@
-//! This PC in the icon views: a drive is a tile with its icon, name, usage bar and free space, in every size Ctrl+wheel steps
+//! This PC in the icon views: a folder is a tile with its icon and name (pc_rows.rs), a drive one with its icon, name, usage bar and free space, in every size Ctrl+wheel steps
 //! through, as in Explorer. The list view knows a tile as one big (empty) picture plus the label's line, so its own hit
 //! test, keyboard and scrolling work on whole tiles; the tile itself is painted here.
 #![allow(unsafe_op_in_unsafe_fn)]
@@ -28,7 +28,7 @@ thread_local! { static IMAGES: Cell<isize> = const { Cell::new(0) }; } // the em
 
 /// `list` shows This PC as tiles now.
 pub(crate) fn on(list: HWND) -> bool {
-    ST.with(|c| c.try_borrow().is_ok_and(|s| s.thumbs && s.main_list == list && this_pc(&s.dir))) && !searching()
+    ST.with(|c| c.try_borrow().is_ok_and(|s| s.thumbs && s.list == list && this_pc(&s.dir))) && !searching()
 }
 
 /// Gives `list` cells of the current tile size.
@@ -44,12 +44,12 @@ pub(crate) unsafe fn lay_out(list: HWND, line_h: i32) {
     put(list, LVM_SETICONSPACING, 0, (((ch + sc(gap.grid_gap_y)) as isize) << 16) | (cw + sc(gap.grid_gap_x)) as isize);
 }
 
-/// `list` shows something else again: it gets the pictures' image list back.
-pub(crate) unsafe fn leave(list: HWND) {
+/// The lists show something else again: the one that had tiles gets its pictures' image list back.
+pub(crate) unsafe fn leave() {
     let il = IMAGES.replace(0);
     if il == 0 { return; }
-    if put(list, LVM_GETIMAGELIST, LVSIL_NORMAL as usize, 0) == il {
-        put(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, ST.with_borrow(|s| s.himl));
+    for (list, own) in ST.with_borrow(|s| [(s.main_list, s.himl), (s.glist, s.ghiml)]) {
+        if put(list, LVM_GETIMAGELIST, LVSIL_NORMAL as usize, 0) == il { put(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, own); }
     }
     ImageList_Destroy(il as _);
 }
@@ -84,7 +84,7 @@ pub(crate) unsafe fn draw(cd: &NMLVCUSTOMDRAW) -> LRESULT {
             if let Some(mr) = marquee_rect_for(list) { draw_marquee(dc, cr, mr); }
             CDRF_DODEFAULT as isize
         }
-        CDDS_ITEMPREPAINT => {
+        CDDS_ITEMPREPAINT if cd.dwItemType != LVCDI_GROUP => {
             let row = ST.with(|c| c.try_borrow().ok().and_then(|s| s.rows.get(i).map(|r| (r.name.clone(), r.icon))));
             let Some((name, icon)) = row else { return CDRF_DODEFAULT as isize };
             let t = tile(view_size());
@@ -104,10 +104,11 @@ pub(crate) unsafe fn draw(cd: &NMLVCUSTOMDRAW) -> LRESULT {
 }
 
 unsafe fn draw_tile(dc: HDC, card: RECT, t: Tile, root: &str, icon: i32, back: u32) {
-    let Some((title, kind, cap)) = drive_info(root) else { return };
+    let Some((title, kind, cap)) = drive_info(root).or_else(|| Some((folder_label(root)?, "", None))) else { return };
+    let cap = cap.or_else(|| net_cap(root));
     if back != listbg() { fill(dc, card, back, sc(10)); }
     let (pad, px) = (sc(PAD), sc(t.icon));
-    let text_h = sc(if cap.is_some() { TEXT_H } else { TITLE_H + NOTE_H }); // a drive without a known capacity has no bar
+    let text_h = sc(if cap.is_some() { TEXT_H } else if kind.is_empty() { TITLE_H } else { TITLE_H + NOTE_H }); // a drive without a known capacity has no bar, a folder only its name
     let (ix, iy, left, mut y) = if t.beside {
         let mid = (card.top + card.bottom) / 2;
         (card.left + pad, mid - px / 2, card.left + 2 * pad + px, mid - text_h / 2)

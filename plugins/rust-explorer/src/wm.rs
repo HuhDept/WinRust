@@ -53,6 +53,7 @@ pub(crate) const WM_SHELL_TRANSFER: u32 = WM_APP + 54; // background shell copy/
 pub(crate) const WM_DROP_TRANSFER: u32 = WM_APP + 55; // OLE IDropTarget::Drop -> UI (next loop turn so Drop returns immediately)
 
 pub(crate) const WM_SIZE_OPTIONS: u32 = WM_APP + 57; // another Explorer window changed the size cache settings
+pub(crate) const WM_NET_CAP: u32 = WM_APP + 59; // share-space worker -> UI: wp = Box<(drive root, (free, total) bytes)>
 pub(crate) const WM_SIZE_RESULTS: u32 = WM_APP + 58; // a batch of folder sizes is ready for this generation
 
 /// Typed handle for a `WM_APP` message whose `WPARAM` carries an owned `Box<T>`.
@@ -111,6 +112,7 @@ pub(crate) const LABEL_FULL: Msg<(Vec<u16>, usize)> = Msg::new(WM_LABEL_FULL);
 pub(crate) const NET: Msg<(u32, PathBuf, std::io::Result<()>)> = Msg::new(WM_NET);
 pub(crate) const ROWS: Msg<crate::listing::Answer> = Msg::new(WM_ROWS);
 pub(crate) const DESTHUMB: Msg<crate::desk_thumbs::ThumbResult> = Msg::new(WM_DESTHUMB);
+pub(crate) const NET_CAP: Msg<(String, Option<(u64, u64)>)> = Msg::new(WM_NET_CAP);
 pub(crate) const LINK_MADE: Msg<Result<PathBuf, String>> = Msg::new(WM_LINK_MADE);
 pub(crate) const SHELL_TRANSFER: Msg<crate::actions::ShellTransferDone> = Msg::new(WM_SHELL_TRANSFER);
 pub(crate) const DROP_TRANSFER: Msg<crate::actions::DropTransfer> = Msg::new(WM_DROP_TRANSFER);
@@ -187,6 +189,7 @@ mod tests {
             ("WM_SHELL_TRANSFER", WM_SHELL_TRANSFER),
             ("WM_DROP_TRANSFER", WM_DROP_TRANSFER),
             ("WM_ROWS", WM_ROWS),
+            ("WM_NET_CAP", WM_NET_CAP),
             ("WM_LINK_MADE", WM_LINK_MADE),
             ("WM_THUMB_ICON", WM_THUMB_ICON),
             ("WM_SIZE_OPTIONS", WM_SIZE_OPTIONS),

@@ -240,6 +240,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             wm::WM_SIZE_RESULTS if !desk() => { smart::deliver(h, wp as u32); 0 }
             WM_ICON => { on_found(wp); 0 }
             WM_SEARCH => { on_search_step(h, wm::SEARCH.take(wp)); 0 }
+            wm::WM_NET_CAP => { ui::net_cap_arrived(wm::NET_CAP.take(wp)); 0 }
             wm::WM_GONE => { drop_hits(h, wm::GONE.take(wp)); 0 }
             WM_LOOK => { look(); 0 }
             WM_PICTURE => { listing::pictures::made_later(wp, lp); 0 }

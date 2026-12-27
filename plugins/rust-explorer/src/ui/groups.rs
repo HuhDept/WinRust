@@ -44,7 +44,7 @@ pub(crate) unsafe fn fit_group_metrics(list: HWND) {
     let mut gm: LVGROUPMETRICS = std::mem::zeroed();
     gm.cbSize = size_of::<LVGROUPMETRICS>() as u32;
     gm.mask = LVGMF_BORDERSIZE | LVGMF_BORDERCOLOR;
-    gm.Bottom = (sc(ROW_H) - band).max(0) as u32;
+    gm.Bottom = if drive_tiles::on(list) { sc(8) } else { (sc(ROW_H) - band).max(0) } as u32; // the tiles' headings keep to their band
     (gm.crLeft, gm.crTop, gm.crRight, gm.crBottom) = (bg, bg, bg, bg);
     SendMessageW(list, LVM_SETGROUPMETRICS, 0, &gm as *const _ as isize);
 }
@@ -84,7 +84,7 @@ pub(crate) unsafe fn icon_heading_bands(list: HWND) -> Vec<(usize, RECT, bool)> 
     if header_h <= 0 { header_h = sc(26); }
     HDR_H.set(header_h);
     // small icons have no blank strip above their first row, as the pictures do: the heading keeps to its own band
-    heading_rows(found, grid_right(cr.right), cr.bottom, if viewmode::small() { header_h } else { sc(ROW_H) })
+    heading_rows(found, grid_right(cr.right), cr.bottom, if viewmode::small() || drive_tiles::on(list) { header_h } else { sc(ROW_H) })
 }
 
 /// Builds the heading rows from the groups' boxes: `found` holds (bucket, group top, folded, band bottom) in any order.
@@ -128,17 +128,20 @@ pub(crate) unsafe fn draw_group_heading(dc: HDC, area: RECT, title: &str, folded
 /// same style as the details view's heading rows once the list is done.
 pub(crate) unsafe fn grouped_icons_draw(lp: LPARAM) -> LRESULT {
     let cd = &*(lp as *const NMLVCUSTOMDRAW);
+    let tiles = drive_tiles::on(cd.nmcd.hdr.hwndFrom); // This PC in sections
+    if tiles && cd.nmcd.dwDrawStage != CDDS_POSTPAINT { return drive_tiles::draw(cd); }
     match cd.nmcd.dwDrawStage {
         CDDS_PREPAINT => CDRF_NOTIFYPOSTPAINT as isize,
         CDDS_POSTPAINT => {
             let (list, dc) = (cd.nmcd.hdr.hwndFrom, cd.nmcd.hdc);
             let hot = HDRHOT.get();
-            for (b, band, folded) in icon_heading_bands(list) {
-                let title = ST.with(|c| c.try_borrow().ok().and_then(|s| s.groups.get(b).cloned())).unwrap_or_default();
-                draw_group_heading(dc, band, &title, folded, hot == b as isize);
-            }
             let mut cr: RECT = std::mem::zeroed();
             GetClientRect(list, &mut cr);
+            for (b, band, folded) in icon_heading_bands(list) {
+                let title = ST.with(|c| c.try_borrow().ok().and_then(|s| s.groups.get(b).cloned())).unwrap_or_default();
+                if tiles { fill_rect_solid(dc, &rc(band.right, band.top, cr.right, band.bottom), listbg()); } // the list's own chevron
+                draw_group_heading(dc, band, &title, folded, hot == b as isize);
+            }
             draw_link_arrows(list, dc, cr, false);
             if !desk() && type_badges::on() { type_badges::draw_all(list, dc, cr); }
             checks::draw_all(list, dc);

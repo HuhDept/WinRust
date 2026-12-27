@@ -83,7 +83,7 @@ pub(super) fn snapshot() -> Info {
     }
     if drive_view {
         if let Some((root, _, _, _, icon)) = sel.first.as_ref().filter(|_| sel.count == 1) {
-            let (title, kind, cap) = ui::drive_info(root).unwrap_or_else(|| (root.clone(), "", None));
+            let (title, kind, cap) = ui::drive_info(root).unwrap_or_else(|| (ui::place_title(root), "", None));
             let fields = drive_fields(kind, cap);
             let path = PathBuf::from(root);
             let icon = if *icon >= 0 { *icon } else { info_icon(&path, true) };

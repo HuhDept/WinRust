@@ -6,6 +6,8 @@ pub(crate) fn list_view(list: HWND, drives: bool) {
     unsafe { ui::margin_dirty(list) };
     let list_mode = viewmode::list() && !drives;
     let icons = if list_mode { LV_VIEW_LIST } else if viewmode::small() && !drives { LV_VIEW_SMALLICON } else { LV_VIEW_ICON };
+    let thumbs = ST.with_borrow(|st| st.thumbs);
+    if !(thumbs && drives) { unsafe { ui::drive_tiles::leave() }; }
     if ST.with_borrow(|st| st.grouped_icons) {
         if put(list, LVM_GETVIEW, 0, 0) != icons as isize { put(list, LVM_SETVIEW, icons as usize, 0); }
         small_columns(list);
@@ -13,8 +15,6 @@ pub(crate) fn list_view(list: HWND, drives: bool) {
         return;
     }
     ui::drive_columns(list, drives);
-    let thumbs = ST.with_borrow(|st| st.thumbs);
-    if !(thumbs && drives) { unsafe { ui::drive_tiles::leave(list) }; }
     let mode = if thumbs { icons } else { LV_VIEW_DETAILS };
     if put(list, LVM_GETVIEW, 0, 0) != mode as isize {
         ui::row_height(list, !thumbs);
