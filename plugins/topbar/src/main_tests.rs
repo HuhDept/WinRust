@@ -276,7 +276,7 @@ mod bar_tests {
             SendMessageW(sw, WM_TIMER, switcher_hover::SW_HOVER_TIMER, 0);
             assert_eq!(SW.with_borrow(|(_, i)| *i), 0, "hover picks a card after the 0.2 s dwell");
             opt.store(1, Relaxed);
-            alt_tab(false);
+            alt_tab(false, false);
 
             let close = SW_CARDS.with_borrow(|(cards, _)| thumbs::close_rect(&cards[0]));
             let at_close = ((close.top + 2) << 16 | (close.left + 2)) as isize;
@@ -990,6 +990,13 @@ mod announce_tests {
         assert!(!back_to_own_window(true, true, false, false, false)); // the window in front is not shown
         assert!(!back_to_own_window(true, true, true, true, false)); // minimized
         assert!(!back_to_own_window(true, true, true, false, true)); // the window in front is fullscreen itself
+    }
+
+    #[test]
+    fn a_minimizing_window_is_told_its_button_in_eight_bytes() {
+        let rc = super::RECT { left: -1920, top: 4, right: -1880, bottom: 44 }; // on a monitor left of the primary
+        assert_eq!(super::hook_rect(rc), [-1920, 4, -1880, 44]);
+        assert_eq!(super::hook_rect(super::RECT { left: 40_000, ..rc })[0], i16::MAX);
     }
 
     #[test]

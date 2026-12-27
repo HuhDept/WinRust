@@ -15,6 +15,7 @@ thread_local! {
 mod exe;
 mod icons;
 mod process;
+mod shown;
 mod win_icon;
 mod msix;
 mod msix_id;

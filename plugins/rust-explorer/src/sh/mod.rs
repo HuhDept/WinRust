@@ -15,6 +15,7 @@ mod later;
 mod menu_util;
 #[allow(clippy::duplicate_mod)]
 mod menu;
+mod ole_pump;
 mod bg_menu;
 mod drop_async;
 mod drop_util;
@@ -29,7 +30,7 @@ pub use fileop::{paste_items, fileop, move_as, copy_as, delete_recycle, rename};
 #[cfg(test)]
 pub use fileop::test_provider_conflicts;
 
-pub use later::picture_path;
+pub use later::{image_so_far, picture_path};
 pub use clip::{start_thumbs, image, pad_group, clip_set, has_files, can_paste, can_paste_link, clip_get, clip_clear, clip_text, clip_text_get, data_object_for, when_free};
 
 pub use menu_util::{menu_msg, MenuChoice};
