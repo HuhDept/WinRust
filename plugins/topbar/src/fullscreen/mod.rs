@@ -47,7 +47,7 @@ pub(crate) fn stray_refit_due() -> bool {
 /// until the fullscreen state is over.
 pub(crate) unsafe fn screen_owned() -> bool {
     let bar = BAR.load(Relaxed) as HWND;
-    let owned = FULLSCREEN.load(Relaxed) || clip::running() || capture_overlay_fullscreen() || (!bar.is_null() && fullscreen_now(bar));
+    let owned = FULLSCREEN.load(Relaxed) || clip::running() || capture_overlay_fullscreen() || (!bar.is_null() && !fullscreen_monitors(bar).is_empty());
     if SCREEN_WAS_OWNED.replace(owned) && !owned {
         // A fullscreen app or capture overlay resets the work area by design: the drift left when it ends is a new
         // event, not Explorer answering a failed correction. Give it a fresh correction budget so rapid F11/overlay

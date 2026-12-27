@@ -428,6 +428,22 @@ mod bar_tests {
     }
 
     #[test]
+    fn maximized_rect_stray_refit_trims_overhang_and_leaves_correct_windows_alone() {
+        use windows_sys::Win32::Foundation::RECT;
+        let eq = |a: RECT, b: RECT| (a.left, a.top, a.right, a.bottom) == (b.left, b.top, b.right, b.bottom);
+        let want = RECT { left: 0, top: 60, right: 1920, bottom: 1080 };
+        // A monitor-sized stray left by a fullscreen state overhangs the top: old == want, refit_all = false trims it.
+        let stray = RECT { left: -8, top: -8, right: 1928, bottom: 1088 };
+        assert!(eq(super::maximized_rect(stray, want, want, 8, 8, false), RECT { left: -8, top: 52, right: 1928, bottom: 1088 }));
+        // An already correctly maximized window is left unchanged in this mode.
+        let normal = RECT { left: -8, top: 52, right: 1928, bottom: 1088 };
+        assert!(eq(super::maximized_rect(normal, want, want, 8, 8, false), normal));
+        // A narrower maximized window is not expanded when refit_all is false.
+        let narrow = RECT { left: -8, top: 52, right: 1000, bottom: 1088 };
+        assert!(eq(super::maximized_rect(narrow, want, want, 8, 8, false), narrow));
+    }
+
+    #[test]
     fn trims_visible_top_overlap_without_removing_invisible_resize_border() {
         let screen = [0, 0, 1920, 1080];
         let work = [0, 60, 1920, 1080];

@@ -202,13 +202,25 @@ pub(crate) unsafe fn refit_strays() {
     if !stray_refit_due() {
         return; // only during the brief window after a fullscreen app / capture overlay released the screen
     }
-    let Some(want) = cached_work(BAR_WORK.get()) else { return };
-    let mut mi: MONITORINFO = zeroed();
-    mi.cbSize = size_of::<MONITORINFO>() as u32;
-    let mon = MonitorFromRect(&want, MONITOR_DEFAULTTONEAREST);
-    if GetMonitorInfoW(mon, &mut mi) == 0 {
-        return;
+    let refit = |mon: HMONITOR, screen: RECT, want: RECT| {
+        let wf = WorkFit { mon, screen, old: want, want, refit_all: false };
+        EnumWindows(Some(fit_maximized), &wf as *const WorkFit as isize);
+    };
+    if let Some(want) = cached_work(BAR_WORK.get()) {
+        let mut mi: MONITORINFO = zeroed();
+        mi.cbSize = size_of::<MONITORINFO>() as u32;
+        let mon = MonitorFromRect(&want, MONITOR_DEFAULTTONEAREST);
+        if GetMonitorInfoW(mon, &mut mi) != 0 {
+            refit(mon, mi.rcMonitor, want);
+        }
     }
-    let wf = WorkFit { mon, screen: mi.rcMonitor, old: want, want, refit_all: false };
-    EnumWindows(Some(fit_maximized), &wf as *const WorkFit as isize);
+    // Other monitors with a secondary bar reserve a strip too: a window left monitor-sized by a fullscreen app
+    // or capture overlay there is re-seated by the same pass.
+    for m in second::others() {
+        let Some(want) = second::reserved_work_area(m) else { continue };
+        let screen = RECT { left: m[0], top: m[1], right: m[2], bottom: m[3] };
+        let want = RECT { left: want[0], top: want[1], right: want[2], bottom: want[3] };
+        let mon = MonitorFromRect(&screen, MONITOR_DEFAULTTONEAREST);
+        refit(mon, screen, want);
+    }
 }
