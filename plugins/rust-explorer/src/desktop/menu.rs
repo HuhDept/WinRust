@@ -15,6 +15,10 @@ fn is_real_folder_bg(dir: &Path, searching: bool) -> bool {
         && !sh::is_portable(&dir.to_path_buf()) && dir.is_absolute() && dir.is_dir()
 }
 
+fn is_desktop_layout_cmd(id: i32) -> bool {
+    matches!(id, 90 | 91 | 1000..=2000)
+}
+
 fn should_reload_after_shell(desktop: bool, mutates: bool) -> bool { !desktop || mutates }
 fn new_fence_label() -> &'static str { t!("Новый фенс", "New fence", ja: "フェンスを新規作成", pt: "Nova cerca", zh: "新建收纳格", es: "Nueva valla", de: "Neuer Fence", fr: "Nouvelle fence", tr: "Yeni çit", tw: "新建收納格", ko: "새 펜스", uk: "Новий фенс", pl: "Nowa zagroda") }
 
@@ -214,7 +218,8 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
     if apps.run(h, id) || choices.run_at(h, id, at) { return; }
     let dir = cur_dir();
     match id {
-        90 | 91 | 1000.. if desk() => return layouts_menu.run(h, id),
+        id if id == MENU_MORE as i32 && (desk() || real_dir) => { try_shell_bg(h, &dir, desk(), menu_at); return; }
+        id if desk() && is_desktop_layout_cmd(id) => return layouts_menu.run(h, id),
         69 if desk() => {
             if desk::autosort::enabled() { desk::autosort::disable(); return; }
             let list = ST.with_borrow(|st| st.list);
@@ -302,7 +307,6 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         28 => return undo_last(h),
         29 => return redo_last(h),
         5 => properties(&dir),
-        id if id == MENU_MORE as i32 && (desk() || real_dir) => { try_shell_bg(h, &dir, desk(), menu_at); return; }
         _ => {}
     }
     if id != 0 { reload_kept(h); }
@@ -378,6 +382,16 @@ mod tests {
         assert!((viewmode::FIRST..=date_format::LAST).contains(&viewmode::ICONS_ONLY));
         assert!((viewmode::FIRST..=date_format::LAST).contains(&viewmode::SHORTCUT_ARROWS));
         assert!(!(ownstyle::FIRST..=ownstyle::LAST).contains(&viewmode::SHORTCUT_ARROWS));
+        let all_menu_ids = [
+            MENU_CMD_ADMIN, MENU_PS_ADMIN, MENU_HIDE_ONEDRIVE, MENU_SHOW_ONEDRIVE,
+            MENU_OPEN, MENU_OPEN_WITH, MENU_CUT, MENU_COPY, MENU_COPY_PATH, MENU_DELETE,
+            MENU_PROPERTIES, MENU_MORE, MENU_WALLPAPER, MENU_LOCATION, MENU_OPEN_TAB,
+            MENU_RUNAS, MENU_EDIT, MENU_SHORTCUT, MENU_SHORTCUT_DESKTOP, MENU_BG_FULL,
+            MENU_NEW_FENCE, MENU_START_PIN, MENU_CHECKSUM, MENU_LABEL, MENU_PS_RUN, MENU_COLOR,
+        ];
+        let unique: std::collections::HashSet<u32> = all_menu_ids.iter().copied().collect();
+        assert_eq!(unique.len(), all_menu_ids.len(), "MENU_* constants must be distinct");
+        assert!(!is_desktop_layout_cmd(MENU_MORE as i32), "MENU_MORE must not be captured by desktop layout arm");
         for id in [MENU_MORE, MENU_BG_FULL, MENU_NEW_FENCE] {
             assert!(id > 0x7FFF, "shell extra/more menu id {id:#x} must be outside QueryContextMenu 1..=0x7FFF");
             assert!(!(viewmode::FIRST..=date_format::LAST).contains(&(id as usize)));

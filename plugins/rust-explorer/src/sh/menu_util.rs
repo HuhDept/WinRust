@@ -60,7 +60,18 @@ pub fn menu_msg(m: u32, wp: usize, lp: isize) -> Option<isize> {
                 target.msg.dispatch(m, wp, lp, 1)
             }
             crate::WM_MENUCHAR => active.iter().find_map(|h| h.msg.dispatch(m, wp, lp, 0).filter(|&r| r != 0)),
-            _ => active.iter().fold(None, |acc, h| h.msg.dispatch(m, wp, lp, 0).or(acc)),
+            crate::WM_INITMENUPOPUP if active.len() > 1 => {
+                let popup = HMENU(wp as *mut c_void);
+                let owner = (0..GetMenuItemCount(Some(popup)).max(0) as u32).find_map(|pos| {
+                    let id = GetMenuItemID(popup, pos as i32);
+                    (id != u32::MAX).then(|| active.iter().find(|h| (h.first..=h.last).contains(&id))).flatten()
+                });
+                match owner {
+                    Some(h) => h.msg.dispatch(m, wp, lp, 0),
+                    None => active.iter().find_map(|h| h.msg.dispatch(m, wp, lp, 0)),
+                }
+            }
+            _ => active.iter().find_map(|h| h.msg.dispatch(m, wp, lp, 0)),
         }
     }
 }
@@ -159,7 +170,8 @@ pub(super) fn shell_verb_is_read_only(verb: &str) -> bool {
         "open" | "openas" | "openwith" | "opennew" | "opencontaining" | "explore" | "find" |
         "properties" | "copy" | "cut" | "copyaspath" | "print" | "printto" | "preview" | "share" |
         "pintohome" | "unpinfromhome" | "pintostart" | "unpinfromstart" | "pin" | "unpin" |
-        "link" | "edit" | "play" | "browse" | "select" | "view" | "refresh" | "customize" | "tiles" | "window"
+        "link" | "edit" | "play" | "browse" | "select" | "view" | "refresh" | "customize" | "tiles" | "window" |
+        "display" | "personalize" | "nextdesktopbackground"
     )
 }
 

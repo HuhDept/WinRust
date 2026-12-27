@@ -57,7 +57,7 @@ impl ContextMenus {
             return unsafe { query_shell_menu_range(&self.primary, menu, 0, SINGLE_FIRST, SINGLE_LAST, flags) };
         };
         let p_res = unsafe { query_shell_menu_range(&self.primary, menu, 0, PRIMARY_FIRST, PRIMARY_LAST, flags) };
-        let (seen_labels, seen_verbs) = unsafe { collect_top_level(&self.primary, menu, PRIMARY_FIRST, PRIMARY_LAST) };
+        let seen_verbs = unsafe { collect_top_level_verbs(&self.primary, menu, PRIMARY_FIRST, PRIMARY_LAST) };
         let primary_count = unsafe { GetMenuItemCount(Some(menu)).max(0) as u32 };
         if primary_count > 0 {
             let _ = unsafe { AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null()) };
@@ -68,7 +68,7 @@ impl ContextMenus {
             return p_res;
         }
         unsafe {
-            dedup_secondary(sec, menu, sec_start, &seen_labels, &seen_verbs);
+            dedup_secondary(sec, menu, sec_start, &seen_verbs);
             collapse_separators(menu);
         }
         Ok(())
@@ -126,23 +126,13 @@ impl ContextMenus {
     }
 }
 
-fn norm_label(s: &str) -> String { s.replace('&', "").trim().to_lowercase() }
-
-unsafe fn item_label(menu: HMENU, pos: u32) -> String {
-    let mut b = [0u16; 256];
-    let n = unsafe { GetMenuStringW(menu, pos, Some(&mut b), MF_BYPOSITION) };
-    norm_label(&String::from_utf16_lossy(&b[..n.max(0) as usize]))
-}
-
-unsafe fn collect_top_level(cm: &IContextMenu, menu: HMENU, first: u32, last: u32) -> (HashSet<String>, HashSet<String>) {
-    let (mut labels, mut verbs) = (HashSet::new(), HashSet::new());
+unsafe fn collect_top_level_verbs(cm: &IContextMenu, menu: HMENU, first: u32, last: u32) -> HashSet<String> {
+    let mut verbs = HashSet::new();
     let count = unsafe { GetMenuItemCount(Some(menu)).max(0) as u32 };
     for pos in 0..count {
         let mut mi = MENUITEMINFOW { cbSize: size_of::<MENUITEMINFOW>() as u32, fMask: MIIM_FTYPE | MIIM_ID | MIIM_SUBMENU, ..Default::default() };
         if unsafe { GetMenuItemInfoW(menu, pos, true, &mut mi) }.is_err() { continue; }
         if (mi.fType.0 & MFT_SEPARATOR.0) != 0 { continue; }
-        let lbl = unsafe { item_label(menu, pos) };
-        if !lbl.is_empty() { labels.insert(lbl); }
         if (first..=last).contains(&mi.wID) && is_plain_command(mi.fType.0, !mi.hSubMenu.is_invalid(), mi.wID)
             && let Some(v) = command_verb_offset(cm, (mi.wID - first) as usize)
             && !v.is_empty()
@@ -150,21 +140,19 @@ unsafe fn collect_top_level(cm: &IContextMenu, menu: HMENU, first: u32, last: u3
             verbs.insert(v);
         }
     }
-    (labels, verbs)
+    verbs
 }
 
-unsafe fn dedup_secondary(cm: &IContextMenu, menu: HMENU, sec_start: u32, seen_labels: &HashSet<String>, seen_verbs: &HashSet<String>) {
+unsafe fn dedup_secondary(cm: &IContextMenu, menu: HMENU, sec_start: u32, seen_verbs: &HashSet<String>) {
     let count = unsafe { GetMenuItemCount(Some(menu)).max(0) as u32 };
     for pos in (sec_start..count).rev() {
         let mut mi = MENUITEMINFOW { cbSize: size_of::<MENUITEMINFOW>() as u32, fMask: MIIM_FTYPE | MIIM_ID | MIIM_SUBMENU, ..Default::default() };
         if unsafe { GetMenuItemInfoW(menu, pos, true, &mut mi) }.is_err() { continue; }
         if (mi.fType.0 & MFT_SEPARATOR.0) != 0 { continue; }
-        let lbl = unsafe { item_label(menu, pos) };
-        let dup_label = !lbl.is_empty() && seen_labels.contains(&lbl);
         let dup_verb = (SECONDARY_FIRST..=SECONDARY_LAST).contains(&mi.wID)
             && is_plain_command(mi.fType.0, !mi.hSubMenu.is_invalid(), mi.wID)
             && command_verb_offset(cm, (mi.wID - SECONDARY_FIRST) as usize).is_some_and(|v| !v.is_empty() && seen_verbs.contains(&v));
-        if dup_label || dup_verb {
+        if dup_verb {
             let _ = unsafe { DeleteMenu(menu, pos, MF_BYPOSITION) };
         }
     }
@@ -356,7 +344,7 @@ mod tests {
     }
 
     #[test]
-    fn desktop_combined_menu_merges_folder_and_desktop_without_duplicate_submenus() {
+    fn desktop_combined_menu_merges_folder_and_desktop_preserving_submenus() {
         struct ComGuard(bool);
         impl Drop for ComGuard { fn drop(&mut self) { if self.0 { unsafe { CoUninitialize(); } } } }
 
@@ -364,26 +352,18 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
 
-        let (count, after_extra, penult_id, last_id, has_primary, has_secondary, dup_submenus) = unsafe {
+        let (count, after_extra, penult_id, last_id, has_primary, has_secondary) = unsafe {
             let _com = ComGuard(CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok());
             let cms = desktop_combined_context_menus(HWND::default(), &dir).unwrap();
             let menu = CreatePopupMenu().unwrap();
             cms.populate(menu, CMF_NORMAL | CMF_EXPLORE | CMF_NODEFAULT).unwrap();
             let count = GetMenuItemCount(Some(menu));
             let (mut has_primary, mut has_secondary) = (false, false);
-            let mut submenu_names = HashSet::new();
-            let mut dup_submenus = Vec::new();
             for pos in 0..count.max(0) as u32 {
                 let mut mi = MENUITEMINFOW { cbSize: size_of::<MENUITEMINFOW>() as u32, fMask: MIIM_ID | MIIM_SUBMENU | MIIM_FTYPE, ..Default::default() };
                 if GetMenuItemInfoW(menu, pos, true, &mut mi).is_ok() {
                     if (PRIMARY_FIRST..=PRIMARY_LAST).contains(&mi.wID) { has_primary = true; }
                     if (SECONDARY_FIRST..=SECONDARY_LAST).contains(&mi.wID) { has_secondary = true; }
-                    if !mi.hSubMenu.is_invalid() {
-                        let lbl = item_label(menu, pos);
-                        if !lbl.is_empty() && !submenu_names.insert(lbl.clone()) {
-                            dup_submenus.push(lbl);
-                        }
-                    }
                 }
             }
             let extra = [
@@ -396,14 +376,13 @@ mod tests {
             let last_id = GetMenuItemID(menu, after_extra - 1);
             DestroyMenu(menu).unwrap();
             drop(cms);
-            (count, after_extra, penult_id, last_id, has_primary, has_secondary, dup_submenus)
+            (count, after_extra, penult_id, last_id, has_primary, has_secondary)
         };
 
         let _ = fs::remove_dir_all(&dir);
         assert!(count > 0, "expected combined desktop menu items, got {count}");
         assert!(has_primary, "expected items from Directory\\Background (1..=0x3FFF)");
         assert!(has_secondary, "expected items from DesktopBackground (0x4000..=0x7FFF)");
-        assert!(dup_submenus.is_empty(), "duplicate top-level submenus after merge: {dup_submenus:?}");
         assert_eq!(after_extra, count + 3, "expected separator + two extra items appended at bottom");
         assert_eq!(penult_id, crate::MENU_NEW_FENCE);
         assert_eq!(last_id, crate::MENU_BG_FULL);
