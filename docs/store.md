@@ -48,7 +48,7 @@ One blocked pair per line: `commit sha256` or `commit | sha256`. `parse_deny_lis
 
 1. The author puts `winrust.toml` at the root of their repository and opens a submission issue (pre-filled by `issue_url` + `submission_body`) or a pull request (pre-filled by `compare_url`).
 2. CI runs `scripts/check-store-manifest.py` on every `winrust.toml` in the pull request (`.github/workflows/store-manifest.yml`). A manifest that fails validation fails the workflow.
-3. A moderator reads the repository at a specific commit, checks the manifest and the media, and adds a line to `store/index.txt` pinning that commit and hash. A unit test in `common/src/store/mod.rs` checks every line's shape (40-hex commit, 64-hex sha256, known category, safe folder name, non-empty author and repo).
+3. A moderator reads the repository at a specific commit, checks the manifest and the media, and adds a line to `store/index.txt` pinning that commit and hash. A unit test in `common/src/store/mod.rs` checks every line's shape (40-hex commit, 64-hex sha256, known category, safe file and folder names, non-empty author and repo).
 4. The store window reads `store/index.txt` (`mods::store_apps_catalog`) and lists what is approved.
 5. Installing: clicking Install first fetches and validates `winrust.toml` from the repository at the pinned commit and asks for confirmation, showing the declared permissions. Then `store::install_project`:
    - `pin_matches`: the commit, the hash and the file name must match the index entry;
@@ -56,7 +56,7 @@ One blocked pair per line: `commit sha256` or `commit | sha256`. `parse_deny_lis
    - download the archive, check its SHA-256 against the manifest;
    - extract a zip (`extract_zip`, which refuses path traversal) or write a single file under a name stripped of directories (`download_file_name`);
    - write `winrust.toml` into the folder as the installed marker.
-6. Removing (`remove_project`) deletes the per-user folder only. It does not run an uninstaller or remove registry entries, Start menu shortcuts or other changes a program made while it ran; those are the program's own responsibility, and a removal error (for example, while the program is running) is shown in the store window.
+6. Removing (`remove_project`) deletes the per-user folder only. It does not run an uninstaller or remove registry entries, Start menu shortcuts or other changes a program made while it ran; those are the program's own responsibility (run its uninstaller before Remove), and a removal error (for example, while the program is running) is shown in the store window.
 
 ## Security model
 

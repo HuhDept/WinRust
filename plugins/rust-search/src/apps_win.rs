@@ -1,6 +1,7 @@
 //! App store window: lists approved projects from the store index, reusing the mod store's chrome
 //! (title bar, close/min, accent, fonts, scroll, search). Minimal but functional: name, author,
-//! category, "Reviewed" badge, Open (author page) / Remove, and a "Report an issue" footer link.
+//! category, "Reviewed" badge, Install (asks first, showing the declared permissions) / Remove, and a
+//! "Report an issue" footer link.
 use super::*;
 use winrust_common::store;
 use winrust_common::{t, tf};

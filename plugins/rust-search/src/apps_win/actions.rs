@@ -101,7 +101,9 @@ mod tests {
 
     #[test]
     fn confirm_prompt_lists_the_claimed_permissions() {
-        assert!(prompt(&manifest(&["network", "registry-hkcu"])).contains("network, registry-hkcu"));
-        assert!(!prompt(&manifest(&[])).contains("network"));
+        let some = prompt(&manifest(&["network", "registry-hkcu"]));
+        assert!(some.contains("DeskGrid") && some.contains("network, registry-hkcu") && some.contains("не гарантия"));
+        let none = prompt(&manifest(&[]));
+        assert!(none.contains("не заявлены") && !none.contains("network"));
     }
 }
