@@ -44,9 +44,6 @@ pub(crate) fn reg_del_tree(key: &str) -> Result<(), String> {
 }
 
 pub(crate) fn svc_config_start(name: &str, mode: &str) -> Result<(), String> {
-    if i18n::svc::set_start(name, mode) {
-        Ok(())
-    } else {
-        Err(format!("sc config {name} start= {mode}: {}", std::io::Error::last_os_error()))
-    }
+    i18n::svc::set_start_err(name, mode)
+        .map_err(|rc| format!("sc config {name} start= {mode}: {}", std::io::Error::from_raw_os_error(rc as i32)))
 }
