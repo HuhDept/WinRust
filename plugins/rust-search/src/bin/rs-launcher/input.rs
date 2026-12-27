@@ -9,8 +9,9 @@ pub(crate) fn move_sel(delta: isize) {
         if std::mem::replace(&mut s.sel, sel) != sel {
             s.set_stale(false); // picked among the rows on screen: Enter opens that one
         }
-        if s.sel >= s.top + MAX_ROWS {
-            s.top = s.sel + 1 - MAX_ROWS;
+        let page = drives::rows(s);
+        if s.sel >= s.top + page {
+            s.top = s.sel + 1 - page;
         }
         if s.sel < s.top {
             s.top = s.sel;
@@ -22,7 +23,7 @@ pub(crate) fn row_at(y: i32) -> Option<usize> {
     st(|s| {
         let rel = y as f32 - (history_h(s)+INPUT_H + PAD) as f32 * s.scale;
         let row = (rel / (ROW_H as f32 * s.scale)).floor();
-        (s.purge.is_none() && rel >= 0.0 && (row as usize) < MAX_ROWS && s.top + (row as usize) < s.results.len()).then(|| s.top + row as usize)
+        (s.purge.is_none() && rel >= 0.0 && (row as usize) < drives::rows(s) && s.top + (row as usize) < s.results.len()).then(|| s.top + row as usize)
     })
 }
 

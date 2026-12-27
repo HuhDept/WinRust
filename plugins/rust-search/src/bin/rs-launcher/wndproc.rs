@@ -161,8 +161,8 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                 }
                 VK_DOWN => move_sel(1),
                 VK_UP => move_sel(-1),
-                VK_NEXT => move_sel(MAX_ROWS as isize),
-                VK_PRIOR => move_sel(-(MAX_ROWS as isize)),
+                VK_NEXT => move_sel(st(|s| drives::rows(s)) as isize),
+                VK_PRIOR => move_sel(-(st(|s| drives::rows(s)) as isize)),
                 key @ (VK_BACK | VK_DELETE) => {
                     st(|s| s.erase(key == VK_DELETE, ctrl));
                     text_changed(h);

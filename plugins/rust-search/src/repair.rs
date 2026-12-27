@@ -91,7 +91,7 @@ pub(crate) fn add(drive: char, sid: &str) -> Result<(), String> {
     let exe = installed.to_str().ok_or_else(|| error(ERROR_INVALID_PARAMETER))?;
     let _com = coverage::com().map_err(|e| e.to_string())?;
     let folder = coverage::root().map_err(|e| e.to_string())?;
-    add_one(drive, sid, exe, |name| sibling(&folder, name).ok().flatten(), coverage::missing, |name, xml, flags| {
+    add_one(drive, sid, exe, |name| sibling(&folder, name).ok().flatten(), || coverage::missing().drives, |name, xml, flags| {
         let v = VARIANT::default();
         unsafe {
             let task = folder.RegisterTask(&BSTR::from(name), &BSTR::from(xml), flags, &v, &v, TASK_LOGON_SERVICE_ACCOUNT, &v)

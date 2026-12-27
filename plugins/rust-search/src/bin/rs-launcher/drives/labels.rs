@@ -1,5 +1,12 @@
 use winrust_common::{t, tf};
 
+pub(super) fn reinstall() -> &'static str {
+    t!("Переустановите rust-search", "Reinstall rust-search", ar: "أعد تثبيت rust-search", ja: "rust-search を再インストールしてください",
+        pt: "Reinstale o rust-search", zh: "请重新安装 rust-search", tw: "請重新安裝 rust-search", ko: "rust-search를 다시 설치하세요",
+        cs: "Přeinstalujte rust-search", de: "rust-search neu installieren", es: "Reinstala rust-search", fr: "Réinstallez rust-search",
+        tr: "rust-search uygulamasını yeniden yükleyin", uk: "Перевстановіть rust-search", pl: "Zainstaluj ponownie rust-search")
+}
+
 pub(super) fn missing(drives: &str) -> String {
     tf!("Нет индекса для {drives}", "Not indexed: {drives}",
         ar: "غير مفهرس: {drives}", ja: "インデックス未作成のドライブ {drives}", pt: "Sem índice: {drives}",

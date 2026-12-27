@@ -68,7 +68,9 @@ pub(crate) struct St {
     pub(crate) pending_input: Option<u16>,
     pub(crate) results: Vec<String>,
     pub(crate) missing: Vec<char>,
+    pub(crate) needs_install: bool,
     pub(crate) checking_drives: bool,
+    pub(crate) room: i32,
     pub(crate) recent: bool, // `results` is the search history (empty query), not an answer to a query
     pub(crate) top: usize, // first visible result
     pub(crate) sel: usize,
@@ -106,6 +108,12 @@ pub(crate) struct St {
 /// A slower answer than this does not act on the Enter: the user may have given up on it.
 const ENTER_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 impl St {
+    pub(crate) fn card_position(&mut self, work: RECT) -> (i32, i32) {
+        let y = work.top + (work.bottom - work.top) / 5;
+        self.room = work.bottom - y;
+        (work.left + (work.right - work.left - (W as f32 * self.scale) as i32) / 2, y)
+    }
+
     /// Enter on the selected row: Some = open it now, None = wait, the rows are not those of the typed text yet.
     pub(crate) fn press_enter(&mut self, ctrl: bool, now: Instant) -> Option<bool> {
         if self.ta == 0.0 {
@@ -190,7 +198,7 @@ pub(crate) fn run_labels(line: &str, src: Option<run::Src>) -> (String, String) 
 
 pub(crate) fn target_height(s: &St) -> f32 {
     let p = |v: i32| v as f32 * s.scale;
-    let rows = s.results.len().clamp(1, MAX_ROWS) as i32;
+    let rows = s.results.len().clamp(1, drives::rows(s)) as i32;
     let base = p(history_h(s)) + if s.text.is_empty() && s.results.is_empty() { p(INPUT_H) } else { p(INPUT_H + PAD + rows * ROW_H + if s.results.is_empty() { PAD } else { FOOT_H }) };
     if s.purge.is_some() {
         p(history_h(s)+INPUT_H + PAD + PANEL_H)
