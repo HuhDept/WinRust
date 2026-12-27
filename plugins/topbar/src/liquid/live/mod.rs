@@ -7,6 +7,7 @@
 
 mod feed;
 mod layer;
+mod turn;
 mod veil;
 mod work;
 #[cfg(test)]
@@ -58,6 +59,7 @@ struct Surf {
     dib: Option<Dib>,
     pacer: isize,
     calm: Option<Vec<u16>>, // see `lens::calming`
+    beat: u64, // the surface has a copy of its own of this serial, newer than ours (see `turn`)
     room: (Vec<u8>, Vec<u32>), // memory for the next glass
 }
 // SAFETY: the window and device context handles in it are used under its lock only
@@ -97,7 +99,7 @@ pub(super) fn fill(hwnd: HWND, key: Key, want: Area, scene: Area, e: &mut Cache)
         match all.iter().find(|(h, _)| *h == id) {
             Some((_, s)) => s.clone(),
             None => {
-                let s = Arc::new(Mutex::new(Surf { key, want, scene, scale: 1.0, cap: Vec::new(), cap_at: Area::default(), serial: 0, glass: None, layer: None, shown: Shown::Away, dim: 0, painted: 0, seen: 0, due: false, asked: 0, dib: None, pacer: 0, calm: None, room: Default::default() }));
+                let s = Arc::new(Mutex::new(Surf { key, want, scene, scale: 1.0, cap: Vec::new(), cap_at: Area::default(), serial: 0, glass: None, layer: None, shown: Shown::Away, dim: 0, painted: 0, seen: 0, due: false, asked: 0, dib: None, pacer: 0, calm: None, beat: 0, room: Default::default() }));
                 all.push((id, s.clone()));
                 s
             }
@@ -119,7 +121,7 @@ pub(super) fn fill(hwnd: HWND, key: Key, want: Area, scene: Area, e: &mut Cache)
     if !on() {
         return false;
     }
-    if let Some(g) = &s.glass && g.serial >= e.serial {
+    if s.leads(e.serial) && let Some(g) = &s.glass {
         if e.key != (Key { serial: g.serial, ..key }) {
             e.baked.clear();
             e.baked.extend_from_slice(&g.px);

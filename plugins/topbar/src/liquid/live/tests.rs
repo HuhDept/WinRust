@@ -1,10 +1,10 @@
 use super::feed::{part, touches};
 use super::*;
 
-fn surf(id: isize, shown: Shown) -> Arc<Mutex<Surf>> {
+pub(super) fn surf(id: isize, shown: Shown) -> Arc<Mutex<Surf>> {
     let key = Key { x: 0, y: 0, w: 40, h: 20, ..Key::default() };
     let at = Area { left: 0, top: 0, right: 40, bottom: 20 };
-    let s = Arc::new(Mutex::new(Surf { key, want: at, scene: at, scale: 1.0, cap: Vec::new(), cap_at: Area::default(), serial: 0, glass: None, layer: None, shown, dim: 0, painted: 0, seen: 0, due: false, asked: 0, dib: None, pacer: 0, calm: None, room: Default::default() }));
+    let s = Arc::new(Mutex::new(Surf { key, want: at, scene: at, scale: 1.0, cap: Vec::new(), cap_at: Area::default(), serial: 0, glass: None, layer: None, shown, dim: 0, painted: 0, seen: 0, due: false, asked: 0, dib: None, pacer: 0, calm: None, beat: 0, room: Default::default() }));
     book().push((id, s.clone()));
     s
 }

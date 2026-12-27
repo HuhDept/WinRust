@@ -1,7 +1,7 @@
 //! The thread of the live glass.
 
 use super::super::bake::{backdrop_into, one_to_one};
-use super::super::capture::{SERIAL, cut, grab, trace};
+use super::super::capture::{cut, grab, trace};
 use super::super::gpu::{Job, ask};
 use super::super::lens::{calm_by, calming};
 use super::feed::{Feed, Seen, touches};
@@ -178,11 +178,8 @@ unsafe fn look(f: &mut Feed, seen: Seen, room: &mut Vec<u32>) -> bool {
         // taken while a screenshot had our own glass back in the picture, or for another place
         if veil::still() || !veiled() || g.want != want { continue; }
         g.due = false;
-        match new {
-            Some(true) => g.serial = SERIAL.fetch_add(1, Relaxed),
-            Some(false) => {}
-            None => { g.due = true; continue; }
-        }
+        let Some(new) = new else { g.due = true; continue; };
+        g.looked(new);
         (g.cap, g.cap_at) = (px, at);
         let have = g.glass.as_ref().is_some_and(|x| x.serial == g.serial);
         drop(g);
