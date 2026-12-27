@@ -84,6 +84,8 @@ pub(crate) fn should_defer_for_slide(sliding: bool, overdue: bool) -> bool {
 pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
     match wp {
         _ if wp == DIM_TIMER => dim::tick(hwnd),
+        _ if wp == startup::LATE_TIMER => startup::late(hwnd),
+        _ if wp == pins::kept::TIMER => pins::kept::check(hwnd),
         _ if wp == 41 => mac::width_step(hwnd),
         _ if wp == 43 => {
             KillTimer(hwnd, 43);
@@ -246,6 +248,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
                 }
                 bar_step(hwnd);
             }
+            if asked_too_early() { appbar_new(hwnd); hide_taskbar(); place(hwnd); } // Explorer was too busy at the start
             hide_taskbar_if_shown();
             desk_icons::ensure();
             tray::appbar::prune_dead();

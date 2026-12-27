@@ -3,6 +3,7 @@
 //! start Explorer for as long as Settings is open, then end it again, which keeps the RAM saving. Done on a background thread:
 //! it waits for processes, a hook or UI thread must not. Shared by Win+I (reshell) and the topbar's menus.
 mod explorer;
+pub mod own_shell;
 
 pub use explorer::{
     ensure_explorer_shell, explorer_comes, explorer_lent, explorer_ready, explorer_shell,

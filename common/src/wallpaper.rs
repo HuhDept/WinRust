@@ -255,6 +255,12 @@ pub fn bitmap(p: &Path) -> isize {
     }
 }
 
+/// Whether the BMP copy is there and up to date: `bmp` has nothing to make then.
+pub fn made() -> bool {
+    let (Some(src), Some(dst)) = (source(), copy_path()) else { return true };
+    dst.is_file() && modified(&dst) >= modified(&src)
+}
+
 /// Makes the BMP and returns the file to show. A failed conversion leaves no stale or missing path behind: the old code
 /// then pointed Windows at a file that did not exist, and the desktop went black until the next reboot (#108, #111).
 /// `changed`: the wallpaper was just switched, so the copy is stale even if the new picture is an older file.

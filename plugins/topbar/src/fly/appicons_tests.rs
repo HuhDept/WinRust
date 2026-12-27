@@ -47,10 +47,10 @@ fn icon_times() {
         }
         let all: iconstore::Pictures = paths.iter().filter_map(|p| { let ic = lnk_icon_at(p, 48); let k = iconstore::Kept::of(ic, 48); DestroyIcon(ic); Some((p.clone(), k?)) }).collect();
         let f = std::env::temp_dir().join("winrust-icon-times.bin");
-        iconstore::save(&f, &all).unwrap();
+        winrust_common::pictures::save(&f, &all).unwrap();
         let t = std::time::Instant::now();
         let data = std::fs::read(&f).unwrap();
-        let made: Vec<HICON> = iconstore::parse(&data).values().map(|k| k.icon()).collect();
+        let made: Vec<HICON> = winrust_common::pictures::parse(&data).values().map(|k| k.icon()).collect();
         println!("from the disk: {} icons, {} KB in {:?}", made.len(), data.len() / 1024, t.elapsed());
         made.into_iter().for_each(|i| { DestroyIcon(i); });
         std::fs::remove_file(f).unwrap();

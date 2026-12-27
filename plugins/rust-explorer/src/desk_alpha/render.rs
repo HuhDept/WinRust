@@ -19,31 +19,9 @@ unsafe fn refresh_layout(list: HWND, cw: i32, ch: i32) {
         let snap: Vec<(String, String, bool, bool, i32)> = st.rows.iter().map(|r| (r.name.clone(), shown_name(&r.name, true), r.dir, r.hdr, r.icon)).collect();
         Some((st.dir.clone(), snap))
     }) else { RERENDER.set(true); return; };
-    let mut resolved = false;
-    for (raw_name, _, is_dir, hdr, icon) in &mut rows_snap {
-        if *icon < 0 && !*hdr {
-            *icon = crate::icon_of(&dir.join(raw_name.as_str()), *is_dir);
-            resolved = true;
-        }
-    }
-    if resolved {
-        let drifted = ST.with(|c| match c.try_borrow_mut() {
-            Ok(mut st) if st.dir == dir => {
-                for (i, (raw_name, _, is_dir, _, icon)) in rows_snap.iter().enumerate() {
-                    if *icon >= 0 {
-                        if let Some(r) = st.rows.get_mut(i).filter(|r| r.name == *raw_name && r.dir == *is_dir && r.icon < 0) {
-                            r.icon = *icon;
-                        }
-                    }
-                }
-                st.rows.len() != rows_snap.len()
-            }
-            _ => true,
-        });
-        if drifted { RERENDER.set(true); }
-    }
     let font_px = label_font_px();
     let icon_px = ui::sc(crate::desk_metrics::desktop_metrics(crate::desktop_scale()).0).max(1);
+    crate::desk_pics::fill(GetAncestor(list, GA_ROOT) as isize, &dir, icon_px, &mut rows_snap);
     let sp = put(list, LVM_GETITEMSPACING, 0, 0) as u32;
     let cell_w = ((sp & 0xFFFF) as i32).max(icon_px + ui::sc(28));
     let count = (put(list, LVM_GETITEMCOUNT, 0, 0).max(0) as usize).min(rows_snap.len());
@@ -67,7 +45,8 @@ unsafe fn refresh_layout(list: HWND, cw: i32, ch: i32) {
         let text_h = ensure_label(name, max_lbl_w, font_px, label_lines(sel)).map_or((font_px * 1.4).ceil() as i32, |v| v.3);
         let (tile, _, lbl_top) = compute_tile_rect(cx, iy, icon_px, cell_w, text_h, pad_top, gap, pad_bot, cw, ch);
         let thumb_path = crate::desk_thumbs::thumb_path(&dir, raw, is_dir, hdr);
-        items.push(ItemLayout { idx: i, name: name.clone(), sys_idx, link, thumb_path, cx, iy, lbl_top, max_lbl_w, tile, sel, drop_lit, clip });
+        let old = (sys_idx < 0 && !hdr).then(|| dir.join(raw));
+        items.push(ItemLayout { idx: i, name: name.clone(), sys_idx, old, link, thumb_path, cx, iy, lbl_top, max_lbl_w, tile, sel, drop_lit, clip });
     }
     STATE.with_borrow_mut(|s| { s.items = Rc::new(items); s.icon_px = icon_px; s.font_px = font_px; s.cw = cw; s.ch = ch; });
 }
@@ -225,7 +204,7 @@ pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: 
 
                     let (ix, iy) = (it.cx - icon_px / 2, it.iy);
                     let gp_thumb = it.thumb_path.as_ref().map_or(ptr::null_mut(), |p| crate::desk_thumbs::get(p, icon_px));
-                    let gp_icon = if gp_thumb.is_null() { desk_icons::get_cached(it.sys_idx, icon_px) } else { gp_thumb };
+                    let gp_icon = if !gp_thumb.is_null() { gp_thumb } else if let Some(p) = &it.old { crate::desk_pics::old(p, icon_px) } else { desk_icons::get_cached(it.sys_idx, icon_px) };
                     if !gp_icon.is_null() && it.clip == crate::clipcue::CUT {
                         draw_faded(g, gp_icon, ix, iy, icon_px); // cut: half-faded, like Explorer
                         if it.link { draw_link_arrow(g, ix, iy, icon_px, true); }

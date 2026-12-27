@@ -39,25 +39,25 @@ pub(super) unsafe fn place(hwnd: HWND) {
         let left = i18n::style::side() == i18n::style::Side::Left;
         ab.uEdge = if left { ABE_LEFT } else { ABE_RIGHT };
         ab.rc = if left { RECT { left: mx, top: my, right: mx + strip, bottom: my + cy } } else { RECT { left: mx + cx - strip, top: my, right: mx + cx, bottom: my + cy } };
-        SHAppBarMessage(ABM_QUERYPOS, &mut ab);
+        ask_appbar(ABM_QUERYPOS, &mut ab);
         if left { ab.rc.left = mx + sane_edge(ab.rc.left - mx, cx) } else { ab.rc.right = mx + cx - sane_edge(mx + cx - ab.rc.right, cx) }
         if left { ab.rc.right = ab.rc.left + strip } else { ab.rc.left = ab.rc.right - strip }
     } else if at_top() {
         ab.uEdge = ABE_TOP;
         ab.rc = RECT { left: mx, top: my, right: mx + cx, bottom: my + strip };
-        SHAppBarMessage(ABM_QUERYPOS, &mut ab);
+        ask_appbar(ABM_QUERYPOS, &mut ab);
         ab.rc.top = my + sane_edge(ab.rc.top - my, cy);
         ab.rc.bottom = ab.rc.top + strip;
     } else {
         ab.uEdge = ABE_BOTTOM;
         ab.rc = RECT { left: mx, top: my + cy - strip, right: mx + cx, bottom: my + cy };
-        SHAppBarMessage(ABM_QUERYPOS, &mut ab);
+        ask_appbar(ABM_QUERYPOS, &mut ab);
         ab.rc.bottom = my + cy - sane_edge(my + cy - ab.rc.bottom, cy);
         ab.rc.top = ab.rc.bottom - strip;
     }
     let ab_key = (ab.uEdge, ab.rc.left, ab.rc.top, ab.rc.right, ab.rc.bottom);
     if LAST_APPBAR.replace(ab_key) != ab_key {
-        SHAppBarMessage(ABM_SETPOS, &mut ab);
+        ask_appbar(ABM_SETPOS, &mut ab);
     }
     // No explorer (rs-shell / rust-explorer): nobody handles appbars, so set the work area ourselves. Without it maximized
     // windows slide under the bar and, covering the whole monitor, count as "fullscreen" and hide the bar.

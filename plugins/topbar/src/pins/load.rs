@@ -1,4 +1,5 @@
 use super::*;
+use super::kept;
 
 pub(super) fn unpinned_file() -> PathBuf {
     appdata_file(r"topbar-taskband\unpinned.txt")
@@ -157,11 +158,10 @@ pub(crate) unsafe fn load_pins() {
     // keep a copy of every pin shortcut, for taskband_links() to restore from (copies of pins removed in Windows are harmless: only a pin Windows still lists is restored)
     let bk = appdata_file(r"topbar-taskband\backup");
     let _ = std::fs::create_dir_all(&bk);
-    for f in &files {
-        if let Some(n) = f.file_name() {
-            copy_pin(f, &bk.join(n));
-        }
-    }
+    let all = files.clone();
+    crate::shared::spawn(move || for f in &all { // beside the start: nothing waits for the copies
+        if let Some(n) = f.file_name() { copy_pin(f, &bk.join(n)); }
+    });
     files.sort_by_cached_key(|f| std::cmp::Reverse(lnk_uses(f))); // most used first (stable: ties stay alphabetical)
     // the Windows taskbar's own order (#90) and the pins that have no file in the folder (#93)
     let fav = taskband_links();
@@ -193,13 +193,13 @@ pub(crate) unsafe fn load_pin_files(files: Vec<PathBuf>, replacement: Option<&st
         if let Some(rx) = replacement.filter(|rx| file_manager::is_alias(Some(&lnk), &target, &args, &aumid, rx)) {
             if !manager_seen {
                 let target = rx.to_string_lossy().into_owned();
-                let icon = lnk_icon(&wide(&target), &target);
+                let icon = kept::icon(&lnk, &target, true);
                 pins.push(Pin { lnk, target: target.to_lowercase(), args, aumid, icon, file_manager: true });
                 manager_seen = true;
             }
         } else {
             let target = fix_msix_pin(&lnk, &target).unwrap_or(target);
-            let icon = lnk_icon(&lnk, &target);
+            let icon = kept::icon(&lnk, &target, false);
             pins.push(Pin { lnk, target, args, aumid, icon, file_manager: false });
         }
     }

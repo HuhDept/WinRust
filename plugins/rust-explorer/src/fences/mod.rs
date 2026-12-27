@@ -103,7 +103,7 @@ pub(super) fn start_hang_watchdog(chrome: isize) {
     std::thread::spawn(move || unsafe {
         let chrome = chrome as *mut std::ffi::c_void;
         let pid = std::process::id() as u32;
-        let mut dumped = 0usize;
+        let (mut dumped, began) = (0usize, std::time::Instant::now());
         loop {
             windows_sys::Win32::System::Threading::Sleep(500);
             PROBE_DONE.store(false, Relaxed);
@@ -115,7 +115,8 @@ pub(super) fn start_hang_watchdog(chrome: isize) {
             }
             if !hung { continue; }
             trace(&format!("UI THREAD UNRESPONSIVE >1.5s (probe #{})", dumped + 1));
-            if dumped >= 3 { continue; } // three dumps per instance are plenty
+            // three dumps per instance are plenty; at a sign-in the disk is what everything waits for, and a dump is more of it
+            if dumped >= 3 || began.elapsed().as_secs() < 60 { continue; }
             dumped += 1;
             let Some(dir) = env::var_os("APPDATA") else { continue };
             let path = PathBuf::from(dir).join(format!(r"WinRust\selfhang-{}.dmp", dumped));

@@ -1,6 +1,6 @@
 // Own flyouts instead of the stock Windows ones: Start (search + all apps + power), Wi-Fi, volume, battery
 // (+ brightness), calendar. One popup window; what it shows depends on `Kind`.
-mod appicons; mod iconstore;
+mod appicons; mod iconstore; pub(crate) use iconstore::{AsIcon, Kept, Pictures};
 mod start;
 mod start_pins_ui;
 mod radio; pub(crate) mod net;

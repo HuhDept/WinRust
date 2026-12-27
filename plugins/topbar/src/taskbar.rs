@@ -6,8 +6,29 @@ use super::*;
 thread_local! {
     // the state last asked of each Explorer taskbar window (ABM_SETSTATE): a taskbar that did not take it is not asked
     // again on every tick (#1778)
+    static EARLY: Cell<bool> = const { Cell::new(false) }; // a message was not sent because Explorer was busy
     static ASKED: RefCell<HashMap<isize, usize>> = RefCell::new(HashMap::new());
 }
+
+/// Whether Explorer's taskbar (when there is one) takes messages. At a sign-in Explorer is busy for seconds, and a plain
+/// SHAppBarMessage waits for it: the bar was not on the screen until then.
+unsafe fn tray_answers() -> bool {
+    let t = find_other("Shell_TrayWnd");
+    let mut out = 0usize;
+    t.is_null() || SendMessageTimeoutW(t, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 60, &mut out) != 0 || IsWindow(t) == 0
+}
+
+/// `SHAppBarMessage` that does not wait for a busy Explorer: 0 then, and `asked_too_early` tells it once Explorer answers.
+pub(crate) unsafe fn ask_appbar(msg: u32, ab: &mut APPBARDATA) -> usize {
+    if !tray_answers() {
+        if !EARLY.replace(true) { winrust_common::startlog::mark("bar", "Explorer is busy: not waiting for it"); }
+        return 0;
+    }
+    SHAppBarMessage(msg, ab)
+}
+
+/// True once, when Explorer answers again after it was too busy for one of the bar's messages.
+pub(crate) unsafe fn asked_too_early() -> bool { EARLY.get() && tray_answers() && EARLY.replace(false) }
 
 pub(super) unsafe fn set_state(hwnd: HWND, state: usize) {
     let mut ab: APPBARDATA = zeroed();
@@ -41,6 +62,7 @@ unsafe fn taskbar_state(hwnd: HWND) -> usize {
 /// Puts taskbar `hwnd` into the mode `want` (auto-hide while the bar replaces it, the user's own when given back),
 /// asking Explorer once for a state it does not take.
 unsafe fn ask_state(hwnd: HWND, want: usize) {
+    if !tray_answers() { return EARLY.set(true); } // not noted as asked: it is asked later
     let cur = taskbar_state(hwnd);
     let asked = ASKED.with_borrow(|m| m.get(&(hwnd as isize)).copied());
     if let Some(s) = state_to_set(cur, want, asked) {
@@ -58,7 +80,8 @@ pub(super) unsafe fn hide_taskbar() {
     for t in ours_to_hide() {
         ask_state(t, ABS_AUTOHIDE as usize);
         if IsWindowVisible(t) != 0 {
-            ShowWindow(t, SW_HIDE);
+            // ShowWindow waits for the window's own thread
+            if tray_answers() { ShowWindow(t, SW_HIDE); } else { ShowWindowAsync(t, SW_HIDE); }
         }
     }
 }
@@ -98,7 +121,7 @@ pub(super) unsafe fn remember_taskbar_state() -> usize {
         return s;
     }
     let tb = tray()[0];
-    if tb.is_null() {
+    if tb.is_null() || !tray_answers() {
         return ABS_ALWAYSONTOP as usize;
     }
     let mut ab: APPBARDATA = zeroed();

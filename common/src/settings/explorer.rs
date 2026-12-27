@@ -247,6 +247,11 @@ pub fn wait_for_explorer(max: Duration) -> bool {
     true
 }
 
+/// Our desktop's window (class Progman as Explorer's, with a title of its own).
+pub(super) fn desktop_window_up() -> bool {
+    unsafe { !FindWindowExW(std::ptr::null_mut(), std::ptr::null_mut(), w("Progman").as_ptr(), w("rs-desktop").as_ptr()).is_null() }
+}
+
 pub(super) fn has_desktop(p: u32) -> bool {
     proc::cmdline(p).is_some_and(|c| c.contains("--desktop"))
 }

@@ -9,6 +9,7 @@ pub(crate) use relaunch::{pin_relaunch, relaunch_of};
 mod args;
 pub(crate) use args::proc_args;
 mod load;
+pub(crate) mod kept;
 mod store;
 mod desktop;
 pub(crate) use desktop::{properties, put_on_desktop};

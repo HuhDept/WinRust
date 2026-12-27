@@ -83,9 +83,14 @@ fn wait_exit(pids: &[u32], max: std::time::Duration) {
     }
 }
 
-fn stop_with_arg(exe: &str, arg: &'static str) -> Vec<SavedProc> {
+/// A program that runs with `arg`; with `bare` one without any arguments as well (rs-shell when Windows started it as the shell).
+fn runs_as(cmdline: &str, arg: &str, bare: bool) -> bool {
+    cmdline.contains(arg) || bare && winrust_common::proc::split_exe(cmdline).is_some_and(|(_, args)| args.trim().is_empty())
+}
+
+fn stop_with_arg(exe: &str, arg: &'static str, bare: bool) -> Vec<SavedProc> {
     use winrust_common::proc;
-    let pids: Vec<u32> = proc::pids(exe).into_iter().filter(|&p| proc::cmdline(p).is_some_and(|c| c.contains(arg))).collect();
+    let pids: Vec<u32> = proc::pids(exe).into_iter().filter(|&p| proc::cmdline(p).is_some_and(|c| runs_as(&c, arg, bare))).collect();
     let mut saved: Vec<SavedProc> = Vec::new();
     for &p in &pids {
         if let Some(path) = proc::exe_path(p).map(PathBuf::from) {
@@ -108,13 +113,13 @@ impl CloseEnv for RealCloseEnv {
         winrust_common::settings::explorer_ready()
     }
     fn stop_overlay(&mut self) -> Vec<SavedProc> {
-        stop_with_arg("rs-shell.exe", "--overlay")
+        stop_with_arg("rs-shell.exe", "--overlay", true)
     }
     fn release_host(&mut self) {
         unsafe { SendMessageW(self.bar, CLOSE_HOST, 0, 0); }
     }
     fn stop_desktop(&mut self) -> Vec<SavedProc> {
-        stop_with_arg("rust-explorer.exe", "--desktop")
+        stop_with_arg("rust-explorer.exe", "--desktop", false)
     }
     fn start_explorer(&mut self) -> bool {
         use winrust_common::{proc, settings};
@@ -172,5 +177,16 @@ pub(crate) fn close_bar() {
     });
     if !started {
         CLOSING.store(false, std::sync::atomic::Ordering::Release);
+    }
+}
+
+#[cfg(test)]
+mod shell_tests {
+    #[test]
+    fn the_shell_windows_started_is_stopped_like_the_overlay() {
+        for (cmd, stop) in [(r#""C:\Program Files\rust-explorer\rs-shell.exe""#, true), (r"C:\x\rs-shell.exe", true), (r"C:\x\rs-shell.exe --overlay", true), (r"C:\x\rs-shell.exe --dry-run", false)] {
+            assert_eq!(super::runs_as(cmd, "--overlay", true), stop, "{cmd}");
+        }
+        assert!(!super::runs_as(r"C:\x\rust-explorer.exe", "--desktop", false));
     }
 }

@@ -230,7 +230,7 @@ pub(crate) unsafe fn appbar_new(hwnd: HWND) {
     ab.cbSize = size_of::<APPBARDATA>() as u32;
     ab.hWnd = hwnd;
     ab.uCallbackMessage = CALLBACK;
-    SHAppBarMessage(ABM_NEW, &mut ab);
+    ask_appbar(ABM_NEW, &mut ab);
     LAST_APPBAR.set((u32::MAX, 0, 0, 0, 0));
     EXP_TRAY.set(tray()[0]);
     watch_explorer(hwnd, EXP_TRAY.get());
