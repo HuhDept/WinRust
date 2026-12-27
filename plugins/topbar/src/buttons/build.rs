@@ -26,14 +26,16 @@ thread_local! {
 /// button carries its name even before it runs.
 unsafe fn win7_label(pin: Option<usize>, w: HWND) -> String {
     if let Some(p) = pin {
-        let (target, aumid) = PINS.with_borrow(|pins| pins.get(p).map(|p| (p.target.clone(), p.aumid.clone())).unwrap_or_default());
-        if !target.is_empty() {
-            return mac::app_name(&target);
-        }
+        let (target, aumid, doc_stem) = PINS.with_borrow(|pins| pins.get(p).map(|p| {
+            let stem = if !p.file_manager && pinmatch::pin_document(&p.target, &p.args).is_some() {
+                std::path::Path::new(&wstr_of(&p.lnk)).file_stem().unwrap_or_default().to_string_lossy().into_owned()
+            } else { String::new() };
+            (p.target.clone(), p.aumid.clone(), stem)
+        }).unwrap_or_default());
+        if !doc_stem.is_empty() { return doc_stem; }
+        if !target.is_empty() { return mac::app_name(&target); }
         let name = mac::real_name("", null_mut(), &aumid);
-        if !name.is_empty() {
-            return name;
-        }
+        if !name.is_empty() { return name; }
     }
     if w.is_null() {
         return String::new();
