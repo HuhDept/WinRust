@@ -191,10 +191,10 @@ unsafe fn bring_ex(w: HWND, fast: bool, epoch: u64) {
     }
 }
 
-/// Try `force_fg` first, then fall back to `SwitchToThisWindow` when foreground lock or UIPI blocks activation.
+/// Try `force_fg` first, then best-effort `SwitchToThisWindow` if foreground lock kept another window on top.
 unsafe fn ensure_foreground(w: HWND, latest: impl Fn() -> bool) {
     force_fg(w);
-    if GetForegroundWindow() != w && latest() && IsWindow(w) != 0 {
+    if GetForegroundWindow() != w && latest() && IsWindow(w) != 0 && IsIconic(w) == 0 {
         SwitchToThisWindow(w, 1);
     }
 }

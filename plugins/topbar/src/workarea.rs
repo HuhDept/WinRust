@@ -101,7 +101,7 @@ pub(crate) fn drifted(primary: Option<([i32; 4], [i32; 4])>, others: &[([i32; 4]
     drifted_edge(primary, others, Edge::from_top(top))
 }
 
-/// True when pointer `pt` calls an auto-hidden bar at `edge` of monitor `m` (within `edge_px`) or keeps a `shown` bar `b` on screen.
+/// True when pointer `(x, y)` calls an auto-hidden bar at `edge` of monitor `m` (within `edge_px`) or keeps a `shown` bar `b` on screen.
 pub(crate) fn over_edge(m: [i32; 4], b: [i32; 4], (x, y): (i32, i32), shown: bool, edge: Edge, edge_px: i32) -> bool {
     let strip = edge_px.max(1);
     match edge {
@@ -197,8 +197,11 @@ mod tests {
         assert!(over_edge(SIDE, tb, (2500, 0), false, Edge::Top, 4));
         assert!(over_edge(SIDE, tb, (2500, 3), false, Edge::Top, 4));
         assert!(!over_edge(SIDE, tb, (2500, 4), false, Edge::Top, 4));
+        assert!(!over_edge(SIDE, tb, (2500, -1), false, Edge::Top, 4));
         assert!(!over_edge(SIDE, tb, (2500, 20), false, Edge::Top, 4));
         assert!(over_edge(SIDE, tb, (2500, 20), true, Edge::Top, 4));
+        assert!(over_edge(SIDE, tb, (2500, 0), false, Edge::Top, 0)); // clamps to 1 px
+        assert!(!over_edge(SIDE, tb, (2500, 1), false, Edge::Top, 0));
 
         let bb = bar_rect_edge(SIDE, 48, Edge::Bottom);
         assert!(over_edge(SIDE, bb, (2500, 1279), false, Edge::Bottom, 4));
