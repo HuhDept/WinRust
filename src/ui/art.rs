@@ -51,11 +51,16 @@ pub(crate) unsafe fn art(ui: &Ui, plugin: &Plugin, b: Box4, on: bool) {
             p.line(&g, 3.0, c);
         }
         "rust-explorer" => {
-            p.rect(4.0, 4.0, 38.0, 92.0, n, 77);
+            p.rect(4.0, 4.0, 38.0, 92.0, n, 46);
+            for y in [14.0, 28.0, 42.0, 56.0] {
+                p.rect(10.0, y, 24.0, 5.0, n, 120);
+            }
+            let fc = if on { rgb(92, 98, 110) } else { rgb(74, 82, 96) };
+            let ft = if on { rgb(120, 128, 142) } else { rgb(90, 98, 112) };
             for x in [54.0, 90.0, 126.0] {
                 for y in [18.0, 58.0] {
-                    p.rect(x, y, 12.0, 8.0, c, 255);
-                    p.rect(x, y + 4.0, 26.0, 20.0, c, 255);
+                    p.rect(x, y, 12.0, 7.0, ft, 255);
+                    p.rect(x, y + 4.0, 26.0, 19.0, fc, 255);
                 }
             }
         }

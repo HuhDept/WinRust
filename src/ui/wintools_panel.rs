@@ -151,12 +151,11 @@ pub(crate) unsafe fn paint_wt_pill(ui: &Ui, on: bool, hot: bool) {
         tf!("{count} из 8 приложений ▾", "{count} of 8 apps ▾", ja: "{count} / 8 アプリ ▾", pt: "{count} de 8 apps ▾", zh: "已选 {count} / 8 项 ▾", cs: "{count} z 8 aplikací ▾", es: "{count} de 8 apps ▾", de: "{count} von 8 Apps ▾", fr: "{count} sur 8 apps ▾", tr: "{count} / 8 uygulama ▾", tw: "已選 {count} / 8 項 ▾", ko: "{count} / 8개 앱 ▾", uk: "{count} із 8 програм ▾", pl: "{count} z 8 aplikacji ▾")
     };
     let (fill, line, fg) = match (on, hot) {
-        (true, true) => (rgb(66, 74, 82), ACCENT, ON_ACCENT),
-        (true, false) => (rgb(44, 49, 54), rgb(76, 84, 92), SOFT),
-        (false, true) => (rgb(206, 214, 222), ACCENT, INK),
-        (false, false) => (rgb(218, 223, 228), rgb(186, 193, 200), INK),
+        (_, true) => (rgb(52, 52, 58), rgb(96, 96, 104), TEXT),
+        (true, false) => (rgb(44, 44, 48), rgb(72, 72, 78), SOFT),
+        (false, false) => (rgb(40, 40, 44), CARD_LINE, DIM),
     };
-    ui.round(b, 4.0, fill, line);
+    ui.round(b, 5.0, fill, line);
     ui.text(&label, [b[0] + 6.0, b[1], b[2] - 6.0, b[3]], 10.5, 600, fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 }
 

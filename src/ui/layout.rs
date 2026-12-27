@@ -4,28 +4,28 @@
 pub(crate) const DESK_W: f32 = 980.0;
 /// The workspace ends here and the footer with the buttons starts.
 pub(crate) const DESK_H: f32 = 594.0;
-/// Kept for compatibility with footer/status alignment.
-pub(crate) const BAR_T: f32 = 404.0;
-pub(crate) const SAY_T: f32 = 458.0;
+/// Vertical divider between the preview pane and the right sidebar.
+pub(crate) const SPLIT_X: f32 = 580.0;
 
-/// Left pane: rounded live desktop preview frame (with `PREVIEW_BAR` at its bottom) and status card underneath.
-pub(crate) const PREVIEW_BOX: [f32; 4] = [16.0, 44.0, 556.0, 446.0];
-pub(crate) const PREVIEW_BAR: [f32; 4] = [16.0, BAR_T, 556.0, 446.0];
-pub(crate) const STATUS_BOX: [f32; 4] = [16.0, SAY_T, 556.0, 578.0];
+/// Left pane: outer dark preview container, inner desktop frame (with `PREVIEW_BAR`), and compact status strip below.
+pub(crate) const PREVIEW_CARD: [f32; 4] = [18.0, 16.0, 562.0, 514.0];
+pub(crate) const PREVIEW_BOX: [f32; 4] = [32.0, 56.0, 548.0, 498.0];
+pub(crate) const PREVIEW_BAR: [f32; 4] = [32.0, 458.0, 548.0, 498.0];
+pub(crate) const STATUS_BOX: [f32; 4] = [18.0, 524.0, 562.0, 580.0];
 
-/// Right pane: 3-tab Fluent sidebar with up to 5 stacked component cards per tab.
-pub(crate) const SIDE_X: f32 = 572.0;
-pub(crate) const SIDE_W: f32 = 392.0;
-pub(crate) const TAB_Y: f32 = 16.0;
-pub(crate) const TAB_H: f32 = 34.0;
-pub(crate) const CARD_Y: f32 = 62.0;
-pub(crate) const CARD_H: f32 = 92.0;
+/// Right pane: unified 3-tab Fluent bar with up to 5 stacked component cards per tab.
+pub(crate) const SIDE_X: f32 = 598.0;
+pub(crate) const SIDE_W: f32 = 364.0;
+pub(crate) const TAB_BAR: [f32; 4] = [SIDE_X, 16.0, SIDE_X + SIDE_W, 54.0];
+pub(crate) const CARD_Y: f32 = 66.0;
+pub(crate) const CARD_H: f32 = 94.0;
 pub(crate) const CARD_GAP: f32 = 10.0;
 pub(crate) const MAX_CARDS_PER_TAB: usize = 5;
 
-const _: () = assert!(PREVIEW_BOX[2] < SIDE_X && SIDE_X + SIDE_W <= DESK_W);
+const _: () = assert!(PREVIEW_CARD[2] < SPLIT_X && SPLIT_X < SIDE_X && SIDE_X + SIDE_W <= DESK_W);
+const _: () = assert!(PREVIEW_BOX[0] > PREVIEW_CARD[0] && PREVIEW_BOX[2] < PREVIEW_CARD[2] && PREVIEW_BOX[3] < PREVIEW_CARD[3]);
 const _: () = assert!(PREVIEW_BAR[1] > PREVIEW_BOX[1] && PREVIEW_BAR[3] == PREVIEW_BOX[3]);
-const _: () = assert!(STATUS_BOX[1] > PREVIEW_BOX[3] && STATUS_BOX[3] < DESK_H);
+const _: () = assert!(STATUS_BOX[1] > PREVIEW_CARD[3] && STATUS_BOX[3] < DESK_H);
 const _: () = assert!(CARD_Y + (MAX_CARDS_PER_TAB as f32) * CARD_H + ((MAX_CARDS_PER_TAB - 1) as f32) * CARD_GAP <= DESK_H - 12.0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,10 +77,11 @@ pub(crate) fn tab_order(name: &str) -> u8 {
 }
 
 pub(crate) fn tab_box(tab: Tab) -> [f32; 4] {
-    let gap = 6.0;
-    let w = (SIDE_W - gap * 2.0) / 3.0;
-    let l = SIDE_X + (tab as u8 as f32) * (w + gap);
-    [l, TAB_Y, l + w, TAB_Y + TAB_H]
+    let pad = 3.0;
+    let inner_w = (TAB_BAR[2] - TAB_BAR[0]) - pad * 2.0;
+    let w = inner_w / 3.0;
+    let l = TAB_BAR[0] + pad + (tab as u8 as f32) * w;
+    [l, TAB_BAR[1] + pad, l + w, TAB_BAR[3] - pad]
 }
 
 pub(crate) fn card_box(slot: usize) -> [f32; 4] {
@@ -90,8 +91,8 @@ pub(crate) fn card_box(slot: usize) -> [f32; 4] {
 
 pub(crate) fn card_switch_box(slot: usize) -> [f32; 4] {
     let b = card_box(slot);
-    let mid = b[1] + 28.0;
-    [b[2] - 14.0 - 38.0, mid - 10.0, b[2] - 14.0, mid + 10.0]
+    let mid = (b[1] + b[3]) / 2.0;
+    [b[2] - 16.0 - 40.0, mid - 10.0, b[2] - 16.0, mid + 10.0]
 }
 
 pub(crate) fn card_gear_box(slot: usize) -> [f32; 4] {
@@ -102,16 +103,16 @@ pub(crate) fn card_gear_box(slot: usize) -> [f32; 4] {
 
 pub(crate) fn card_wt_pill_box(slot: usize) -> [f32; 4] {
     let b = card_box(slot);
-    [b[0] + 54.0, b[3] - 28.0, b[0] + 216.0, b[3] - 8.0]
+    [b[0] + 48.0, b[3] - 28.0, b[0] + 204.0, b[3] - 8.0]
 }
 
 /// Interactive desktop preview windows on the left pane. None = taskbar (`PREVIEW_BAR`) or sidebar-only component.
 pub(crate) fn place(name: &str) -> Option<[f32; 4]> {
     let (l, t, w, h) = match name {
-        "rust-explorer" => (30.0, 58.0, 260.0, 184.0),
-        "rtaskmgr-win32" => (304.0, 58.0, 238.0, 184.0),
-        "rust-explorer-app" => (30.0, 256.0, 206.0, 134.0),
-        "rust-search" => (250.0, 256.0, 292.0, 134.0),
+        "rust-explorer" => (48.0, 74.0, 258.0, 192.0),
+        "rtaskmgr-win32" => (320.0, 74.0, 212.0, 192.0),
+        "rust-explorer-app" => (48.0, 280.0, 216.0, 162.0),
+        "rust-search" => (278.0, 280.0, 254.0, 162.0),
         _ => return None,
     };
     Some([l, t, l + w, t + h])
@@ -166,7 +167,7 @@ mod tests {
         let boxes: Vec<_> = ALL_TABS.iter().map(|&t| tab_box(t)).collect();
         for (k, a) in boxes.iter().enumerate() {
             assert_eq!(Tab::from_index(k as u8), ALL_TABS[k]);
-            assert!(a[0] >= SIDE_X - 0.1 && a[2] <= SIDE_X + SIDE_W + 0.1);
+            assert!(a[0] >= TAB_BAR[0] && a[2] <= TAB_BAR[2] + 0.1);
             for b in &boxes[k + 1..] {
                 assert!(a[2] <= b[0] + 0.1 || b[2] <= a[0] + 0.1);
             }

@@ -129,8 +129,8 @@ pub(crate) unsafe fn footer(ui: &Ui, s: &State, hover: Option<usize>) {
     }
     let lb = lang_box();
     let open = LANG_OPEN.get().is_some();
-    ui.round(lb, 4.0, if hot(ID_LANG) || open { rgb(38, 54, 72) } else { HEAD }, if open { LIT } else { rgb(82, 98, 116) });
-    ui.text(i18n::lang().name(), [lb[0] + 10.0, lb[1], lb[2] - 26.0, lb[3]], 13.0, 400, TEXT, left);
+    ui.round(lb, 6.0, if hot(ID_LANG) || open { CARD_HOT } else { CARD }, if open { ACCENT } else { CARD_LINE });
+    ui.text(i18n::lang().name(), [lb[0] + 10.0, lb[1], lb[2] - 26.0, lb[3]], 12.5, 500, TEXT, left);
     ui.text_in(if open { "\u{E70D}" } else { "\u{E70E}" }, [lb[2] - 22.0, lb[1], lb[2] - 8.0, lb[3]], 9.0, 400, DIM, DT_RIGHT | DT_SINGLELINE | DT_VCENTER, icons); // the list opens upwards
     if let Some((id, label)) = secondary() {
         button(ui, back_box(), label, 1, hot(id));

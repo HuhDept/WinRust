@@ -104,34 +104,39 @@ pub(super) fn gear_at(inside: impl Fn(Box4) -> bool) -> Option<usize> {
 pub(super) unsafe fn paint(ui: &Ui, hover: Option<usize>) {
     let s = State::read();
     ui.shape([0.0, 0.0, DESK_W, DESK_H], 0.0, argb(SURFACE, 255));
-    // Left pane header
+    ui.shape([SPLIT_X, 0.0, SPLIT_X + 1.0, DESK_H], 0.0, argb(CARD_LINE, 255));
+    // Left pane outer container card
+    ui.round(PREVIEW_CARD, 10.0, PANEL_DARK, rgb(46, 46, 50));
     let prev_title = t!(
-        "Предпросмотр рабочего стола", "Desktop preview",
+        "Предпросмотр рабочего стола", "Interactive Desktop Preview",
         ar: "معاينة سطح المكتب", ja: "デスクトップ プレビュー", pt: "Prévia da área de trabalho", zh: "桌面预览",
         cs: "Náhled plochy", es: "Vista previa del escritorio", de: "Desktop-Vorschau", fr: "Aperçu du bureau",
         tr: "Masaüstü önizlemesi", tw: "桌面預覽", ko: "데스크톱 미리보기", uk: "Попередній перегляд", pl: "Podgląd pulpitu"
     );
     let prev_hint = t!(
-        "Нажмите на элемент для переключения", "Click a part to toggle",
+        "Нажмите на элемент для переключения", "Click any piece to toggle",
         ar: "انقر على عنصر للتبديل", ja: "クリックして切り替え", pt: "Clique em uma parte para alternar", zh: "点击部件即可切换",
         cs: "Kliknutím přepnete", es: "Haz clic para alternar", de: "Zum Umschalten anklicken", fr: "Cliquez pour activer",
         tr: "Değiştirmek için tıklayın", tw: "點選即可切換", ko: "항목을 클릭해 전환", uk: "Натисніть для перемикання", pl: "Kliknij, aby przełączyć"
     );
-    ui.text(prev_title, [PREVIEW_BOX[0], 16.0, 320.0, 40.0], 13.5, 600, TEXT, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-    ui.text(prev_hint, [320.0, 16.0, PREVIEW_BOX[2], 40.0], 11.5, 400, DIM, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    ui.text(prev_title, [PREVIEW_BOX[0], 26.0, 300.0, 48.0], 13.5, 600, TEXT, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    ui.text(prev_hint, [300.0, 26.0, PREVIEW_BOX[2], 48.0], 11.5, 400, DIM, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 
-    // Framed live desktop preview
-    ui.round([PREVIEW_BOX[0] - 1.0, PREVIEW_BOX[1] - 1.0, PREVIEW_BOX[2] + 1.0, PREVIEW_BOX[3] + 1.0], 8.0, rgb(18, 28, 46), rgb(56, 64, 76));
-    ui.gradient(PREVIEW_BOX, rgb(16, 28, 48), rgb(30, 56, 92));
+    // Framed live desktop preview with layered dark-blue Bloom backdrop
+    ui.round([PREVIEW_BOX[0] - 1.0, PREVIEW_BOX[1] - 1.0, PREVIEW_BOX[2] + 1.0, PREVIEW_BOX[3] + 1.0], 8.0, rgb(10, 20, 40), rgb(48, 56, 72));
+    ui.gradient(PREVIEW_BOX, rgb(8, 18, 38), rgb(15, 36, 72));
+    for (b, rad, col, a) in [([120.0, 96.0, 460.0, 420.0], 160.0, rgb(28, 86, 210), 72), ([175.0, 130.0, 415.0, 380.0], 120.0, rgb(48, 122, 245), 95), ([215.0, 175.0, 375.0, 345.0], 80.0, rgb(88, 158, 255), 75), ([230.0, 220.0, 360.0, 350.0], 65.0, rgb(14, 42, 108), 110)] {
+        ui.shape(b, rad, argb(col, a));
+    }
     for i in rows().filter(|&i| place(PLUGINS[i].name).is_some()) {
         window(ui, i, &s.look(i), hover == Some(ID_CHECK + i));
         if PLUGINS[i].settings && s.page == 0 && !s.upd {
             let fg = match (s.look(i).on, hover == Some(ID_GEAR + i)) {
-                (true, false) => SOFT,
-                (_, true) => ACCENT,
+                (true, false) => DIM,
+                (_, true) => TEXT,
                 _ => INK,
             };
-            ui.text_in("\u{E713}", gear_box(PLUGINS[i].name), 12.0, 400, fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE, winrust_common::style::icon_face());
+            ui.text_in("\u{E713}", gear_box(PLUGINS[i].name), 11.5, 400, fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE, winrust_common::style::icon_face());
         }
     }
     if let Some(i) = PLUGINS.iter().position(|p| p.name == "topbar") {
@@ -159,37 +164,36 @@ pub(crate) unsafe fn window(ui: &Ui, i: usize, l: &Look, hot: bool) {
     let b = part_box(p.name);
     let grow = |d: f32| [b[0] - d, b[1] - d, b[2] + d, b[3] + d];
     let bad = l.word.is_some_and(|w| w.1);
-    ui.shape([b[0] - 1.0, b[1] + 3.0, b[2] + 1.0, b[3] + 5.0], 8.0, argb(0, 70));
-    if l.now {
-        ui.shape(grow(3.0), 9.0, argb(rgb(255, 255, 255), 90 + (165.0 * pulse()) as u8));
+    ui.shape([b[0] - 1.0, b[1] + 4.0, b[2] + 1.0, b[3] + 7.0], 9.0, argb(0, 95));
+    let rim = if l.now {
+        argb(rgb(255, 255, 255), 90 + (165.0 * pulse()) as u8)
     } else if bad {
-        ui.shape(grow(3.0), 9.0, argb(rgb(255, 138, 128), 255));
+        argb(rgb(235, 118, 108), 255)
     } else if hot {
-        ui.shape(grow(2.0), 8.0, argb(rgb(255, 255, 255), 200));
-    }
-    let (body, cap, fg) = if l.on { (rgb(26, 29, 34), rgb(40, 44, 52), TEXT) } else { (rgb(228, 232, 238), rgb(206, 212, 220), INK) };
-    // the caption: one line, or two when the name is long
+        argb(ACCENT, 230)
+    } else if l.on {
+        argb(lerp(ACCENT, rgb(70, 74, 84), 0.55), 220)
+    } else {
+        argb(rgb(64, 72, 86), 190)
+    };
+    ui.shape(grow(1.0), 8.0, rim);
+    let (body, cap, fg) = if l.on { (rgb(22, 24, 28), rgb(32, 34, 40), TEXT) } else { (rgb(34, 40, 52), rgb(44, 52, 66), rgb(176, 184, 198)) };
     let name = p.title.get();
-    let cap_r = b[2] - if p.settings { 49.0 } else { 25.0 };
-    let cap_h = if ui.width(name, 12.0, 600) > cap_r - b[0] - 9.0 { 36.0 } else { 25.0 };
-    if l.on {
-        ui.shape(grow(1.5), 8.0, argb(ACCENT, 255));
-    }
-    ui.shape([b[0], b[1] + 10.0, b[2], b[3]], 7.0, argb(body, 255));
+    let cap_r = b[2] - if p.settings { 48.0 } else { 24.0 };
+    let cap_h = 26.0;
+    ui.shape([b[0], b[1] + 8.0, b[2], b[3]], 7.0, argb(body, 245));
     ui.shape([b[0], b[1], b[2], b[1] + cap_h], 7.0, argb(cap, 255));
-    ui.shape([b[0], b[1] + 10.0, b[2], b[1] + cap_h], 0.0, argb(cap, 255)); // square lower corners
-    let one_line = if cap_h > 30.0 { DT_WORDBREAK | DT_EDITCONTROL } else { DT_SINGLELINE | DT_VCENTER };
-    let top = if cap_h > 30.0 { 3.0 } else { 0.0 };
-    ui.text(name, [b[0] + 9.0, b[1] + top, cap_r, b[1] + cap_h], 12.0, 600, fg, DT_LEFT | DT_END_ELLIPSIS | one_line);
-    let mark_fg = if l.on { ACCENT } else { fg };
-    ui.text_in(mark(l), [b[2] - 25.0, b[1], b[2] - 7.0, b[1] + 25.0], 11.0, 400, mark_fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE, winrust_common::style::icon_face());
+    ui.shape([b[0], b[1] + 8.0, b[2], b[1] + cap_h], 0.0, argb(cap, 255));
+    ui.text(name, [b[0] + 10.0, b[1], cap_r, b[1] + cap_h], 11.5, 600, fg, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    let mark_fg = if l.on { ACCENT } else { DIM };
+    ui.text_in(mark(l), [b[2] - 24.0, b[1], b[2] - 6.0, b[1] + cap_h], 10.5, 400, mark_fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE, winrust_common::style::icon_face());
     let foot = if l.word.is_some() { 22.0 } else { 8.0 };
     art(ui, p, [b[0] + 8.0, b[1] + cap_h + 6.0, b[2] - 8.0, b[3] - foot], l.on);
     if let Some((word, bad)) = l.word {
-        ui.text(word, [b[0] + 6.0, b[3] - 21.0, b[2] - 6.0, b[3] - 4.0], 11.0, 600, word_color(l.on, bad), DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+        ui.text(word, [b[0] + 8.0, b[3] - 20.0, b[2] - 8.0, b[3] - 4.0], 10.5, 600, word_color(l.on, bad), DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     }
     if l.faded {
-        ui.shape(b, 7.0, argb(rgb(18, 28, 46), 170));
+        ui.shape(b, 7.0, argb(rgb(14, 20, 34), 175));
     }
 }
 
@@ -198,41 +202,38 @@ pub(crate) fn mark(l: &Look) -> &'static str {
 }
 
 pub(crate) fn word_color(on: bool, bad: bool) -> u32 {
-    match (on, bad) {
-        (true, true) => rgb(255, 138, 128),
-        (true, false) => LIT,
-        (false, true) => rgb(176, 28, 20),
-        (false, false) => INK,
-    }
+    if bad { rgb(255, 138, 128) } else if on { LIT } else { DIM }
 }
 
 pub(crate) unsafe fn taskbar(ui: &Ui, i: usize, s: &State, hover: Option<usize>) {
     let (l, b, icons) = (s.look(i), part_box("topbar"), winrust_common::style::icon_face());
     let hot = hover == Some(ID_CHECK + i);
-    let (bg, fg) = if l.on { (rgb(21, 24, 29), TEXT) } else { (rgb(224, 229, 236), INK) };
-    ui.shape(b, 0.0, argb(if hot { lerp(bg, GREY, 0.2) } else { bg }, 255));
+    let (bg, fg) = if l.on { (rgb(20, 22, 27), TEXT) } else { (rgb(28, 36, 52), rgb(180, 192, 210)) };
+    ui.shape(b, 0.0, argb(if hot { lerp(bg, GREY, 0.16) } else { bg }, 242));
     if l.now {
-        ui.shape([b[0], b[1], b[2], b[1] + 2.5], 0.0, argb(rgb(255, 255, 255), 90 + (165.0 * pulse()) as u8));
+        ui.shape([b[0], b[1], b[2], b[1] + 2.0], 0.0, argb(rgb(255, 255, 255), 90 + (165.0 * pulse()) as u8));
     } else if l.on {
-        ui.shape([b[0], b[1], b[2], b[1] + 2.0], 0.0, argb(ACCENT, 255));
+        ui.shape([b[0], b[1], b[2], b[1] + 1.5], 0.0, argb(ACCENT, 210));
+    } else {
+        ui.shape([b[0], b[1], b[2], b[1] + 1.0], 0.0, argb(rgb(64, 78, 102), 200));
     }
-    ui.text_in(mark(&l), [b[0] + 10.0, b[1], b[0] + 28.0, b[3]], 11.5, 400, if l.on { ACCENT } else { fg }, DT_CENTER | DT_VCENTER | DT_SINGLELINE, icons);
+    ui.text_in(mark(&l), [b[0] + 10.0, b[1], b[0] + 26.0, b[3]], 11.0, 400, if l.on { ACCENT } else { DIM }, DT_CENTER | DT_VCENTER | DT_SINGLELINE, icons);
     let name = format!("{} · {}", PLUGINS[i].title.get(), if l.on { "WinRust" } else { "Windows" });
-    ui.text(&name, [b[0] + 32.0, b[1], b[0] + 210.0, b[3]], 12.0, 600, fg, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    ui.text(&name, [b[0] + 28.0, b[1], b[0] + 190.0, b[3]], 11.5, 600, fg, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     let mid = (b[0] + b[2]) / 2.0;
     for (k, g) in ["\u{E80A}", "\u{E721}", "\u{E8B7}", "\u{E774}", "\u{E715}"].into_iter().enumerate() {
-        let x = mid + (k as f32 - 2.0) * 28.0;
-        ui.text_in(g, [x - 12.0, b[1], x + 12.0, b[3]], 15.0, 400, fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE, icons);
+        let x = mid + (k as f32 - 2.0) * 26.0;
+        ui.text_in(g, [x - 11.0, b[1], x + 11.0, b[3]], 14.0, 400, fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE, icons);
     }
     let gear = gear_box("topbar");
     if let Some((word, bad)) = l.word {
-        ui.text(word, [mid + 76.0, b[1], gear[0] - 6.0, b[3]], 11.0, 600, word_color(l.on, bad), DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        ui.text(word, [mid + 72.0, b[1], gear[0] - 6.0, b[3]], 10.5, 600, word_color(l.on, bad), DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
     if l.faded {
-        ui.shape(b, 0.0, argb(rgb(18, 28, 46), 170));
+        ui.shape(b, 0.0, argb(rgb(14, 20, 34), 175));
     }
     if s.page == 0 && !s.upd {
-        ui.text_in("\u{E713}", gear, 14.0, 400, if hover == Some(ID_GEAR + i) { ACCENT } else { fg }, DT_CENTER | DT_VCENTER | DT_SINGLELINE, icons);
+        ui.text_in("\u{E713}", gear, 13.0, 400, if hover == Some(ID_GEAR + i) { TEXT } else { DIM }, DT_CENTER | DT_VCENTER | DT_SINGLELINE, icons);
     }
 }
 
@@ -291,6 +292,6 @@ pub(crate) unsafe fn headline(ui: &Ui, s: &State, over: Option<usize>) {
         }
     };
     ui.round(STATUS_BOX, 8.0, CARD, CARD_LINE);
-    ui.text(head, [STATUS_BOX[0] + 16.0, STATUS_BOX[1] + 10.0, STATUS_BOX[2] - 16.0, STATUS_BOX[1] + 36.0], 15.5, 600, TEXT, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-    ui.text(&sub, [STATUS_BOX[0] + 16.0, STATUS_BOX[1] + 38.0, STATUS_BOX[2] - 16.0, STATUS_BOX[3] - 10.0], 12.0, 400, fg, DT_LEFT | DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS);
+    ui.text(head, [STATUS_BOX[0] + 14.0, STATUS_BOX[1] + 7.0, STATUS_BOX[2] - 14.0, STATUS_BOX[1] + 27.0], 12.5, 600, TEXT, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+    ui.text(&sub, [STATUS_BOX[0] + 14.0, STATUS_BOX[1] + 28.0, STATUS_BOX[2] - 14.0, STATUS_BOX[3] - 6.0], 11.5, 400, fg, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
 }

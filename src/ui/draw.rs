@@ -3,10 +3,11 @@ use super::*;
 
 /// The installer window's accent, a calm warm coral-rust. It shadows the crate's lime one, which the update windows keep.
 pub(crate) const ACCENT: u32 = rgb(224, 90, 71);
-pub(crate) const SURFACE: u32 = rgb(27, 27, 27); // main matte dark window canvas
-pub(crate) const CARD: u32 = rgb(38, 38, 38); // sidebar cards and status panel
-pub(crate) const CARD_HOT: u32 = rgb(46, 46, 46);
-pub(crate) const CARD_LINE: u32 = rgb(58, 58, 58);
+pub(crate) const SURFACE: u32 = rgb(24, 24, 26); // main matte dark window canvas
+pub(crate) const PANEL_DARK: u32 = rgb(30, 30, 33); // left preview outer container
+pub(crate) const CARD: u32 = rgb(35, 35, 38); // sidebar cards, tab bar, status strip
+pub(crate) const CARD_HOT: u32 = rgb(44, 44, 48);
+pub(crate) const CARD_LINE: u32 = rgb(54, 54, 58);
 
 // ---------- drawing ----------
 //
@@ -104,16 +105,6 @@ impl Ui {
     pub(crate) unsafe fn text(&self, s: &str, b: Box4, size: f32, weight: i32, color: u32, flags: u32) {
         self.text_in(s, b, size, weight, color, flags, winrust_common::style::sans_face());
     }
-    /// Width of a single line of text, logical px.
-    pub(crate) unsafe fn width(&self, s: &str, size: f32, weight: i32) -> f32 {
-        let f = self.font(size, weight, winrust_common::style::sans_face());
-        let of = SelectObject(self.dc, f);
-        let mut r: RECT = zeroed();
-        DrawTextW(self.dc, wide(s).as_ptr(), -1, &mut r, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
-        SelectObject(self.dc, of);
-        DeleteObject(f);
-        r.right as f32 / self.s
-    }
 }
 
 // layout, logical px: the desktop (layout.rs), under it a footer with the links on the left and the buttons on the right.
@@ -121,25 +112,32 @@ impl Ui {
 /// A button: `kind` 0 = primary (accent), 1 = secondary (outlined), 2 = danger (red), 3 = disabled.
 pub(crate) unsafe fn button(ui: &Ui, b: Box4, label: &str, kind: u8, hot: bool) {
     let (fill, line, fg, wt) = match kind {
-        0 => (ACCENT, ACCENT, ON_ACCENT, 700),
-        1 => (rgb(38, 46, 56), rgb(110, 124, 140), TEXT, 600),
-        2 => (BAD, BAD, rgb(255, 255, 255), 700),
-        _ => (rgb(52, 52, 52), rgb(52, 52, 52), lerp(DIM, BG, 0.3), 600),
+        0 => (ACCENT, ACCENT, ON_ACCENT, 600),
+        1 => (CARD, CARD_LINE, TEXT, 500),
+        2 => (BAD, BAD, rgb(255, 255, 255), 600),
+        _ => (rgb(44, 44, 46), rgb(52, 52, 56), lerp(DIM, BG, 0.25), 500),
     };
-    let (fill, line) = if hot && kind != 3 { (lerp(fill, rgb(255, 255, 255), 0.12), lerp(line, rgb(255, 255, 255), 0.2)) } else { (fill, line) };
-    ui.round(b, 4.0, fill, line);
+    let (fill, line) = if hot && kind != 3 { (lerp(fill, rgb(255, 255, 255), 0.1), lerp(line, rgb(255, 255, 255), 0.18)) } else { (fill, line) };
+    ui.round(b, 6.0, fill, line);
     ui.text(label, b, 13.5, wt, fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 }
 
-/// The on/off switch of the settings panel.
+/// Fluent-style on/off toggle switch.
 pub(crate) unsafe fn switch(ui: &Ui, b: Box4, on: bool, dim: bool) {
-    let track = if on { ACCENT } else { rgb(72, 72, 74) };
-    let track = if dim { lerp(track, PANEL, 0.5) } else { track };
     let h = b[3] - b[1];
-    ui.round(b, h / 2.0, track, track);
-    let k = h - 4.0;
-    let x = if on { b[2] - 2.0 - k } else { b[0] + 2.0 };
-    ui.round([x, b[1] + 2.0, x + k, b[3] - 2.0], k / 2.0, rgb(255, 255, 255), rgb(255, 255, 255));
+    let (fill, line, thumb) = if on {
+        let c = if dim { lerp(ACCENT, PANEL, 0.5) } else { ACCENT };
+        (c, c, rgb(255, 255, 255))
+    } else {
+        let f = rgb(40, 40, 44);
+        let l = if dim { rgb(64, 64, 68) } else { rgb(118, 118, 124) };
+        (f, l, if dim { rgb(110, 110, 115) } else { rgb(186, 186, 192) })
+    };
+    ui.round(b, h / 2.0, fill, line);
+    let pad = 3.0;
+    let k = h - pad * 2.0;
+    let x = if on { b[2] - pad - k } else { b[0] + pad };
+    ui.round([x, b[1] + pad, x + k, b[3] - pad], k / 2.0, thumb, thumb);
 }
 
 /// The colour of a component's picture.
