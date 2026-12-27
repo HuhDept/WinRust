@@ -18,9 +18,7 @@ unsafe fn for_each_wlan(mut f: impl FnMut(HANDLE, &windows_sys::core::GUID)) {
 }
 
 unsafe fn open_wlan() -> Result<HANDLE, u32> {
-    if !winrust_common::wlan_api() {
-        return Err(windows_sys::Win32::Foundation::ERROR_MOD_NOT_FOUND);
-    }
+    if !winrust_common::wlan_api() { return Err(windows_sys::Win32::Foundation::ERROR_MOD_NOT_FOUND); }
     let (mut h, mut ver) = (null_mut(), 0u32);
     let rc = WlanOpenHandle(2, null(), &mut ver, &mut h);
     if rc == 0 { Ok(h) } else { Err(rc) }
@@ -136,30 +134,23 @@ pub(in crate::fly) unsafe fn apply_networks(n: NetworkSnapshot) {
     NETS.set(n.nets);
     NO_ACCESS.set(n.denied);
     set_wlan_radio(n.radio);
+    if n.radio == Some(false) { CONNECTING.set(None); }
     NET_READY.set(true);
-    // the joining animation ends when the network shows up as connected, or gives up after 25 s
-    if let Some((ssid, t0, g)) = CONNECTING.with_borrow(|c| c.clone()) {
-        if NETS.with_borrow(|n| n.iter().any(|n| n.connected && n.ssid == ssid && same_adapter(&n.g, &g))) {
-            CONNECTING.set(None);
-            NOTE.set(String::new());
-        } else if now_ms().saturating_sub(t0) > 25_000 {
-            CONNECTING.set(None);
-            connection_failed(&ssid);
-        }
-    }
+    NETS.with_borrow(|nets| connection::reconcile(nets));
 }
 
-fn connection_failed(ssid: &str) {
+pub(super) fn connection_failed(ssid: &str) {
     NOTE.set(tf!("Не удалось подключиться к «{ssid}»", "Could not connect to “{ssid}”", ar: "تعذّر الاتصال بـ“{ssid}”", ja: "「{ssid}」に接続できませんでした", pt: "Não foi possível conectar a “{ssid}”", zh: "无法连接到“{ssid}”", es: "No se pudo conectar a «{ssid}»", de: "Verbindung mit „{ssid}“ nicht möglich", fr: "Impossible de se connecter à « {ssid} »", tr: "\"{ssid}\" ağına bağlanılamadı", tw: "無法連線至「{ssid}」", uk: "Не вдалося підключитися до «{ssid}»", pl: "Nie udało się połączyć z „{ssid}”"));
 }
 
-fn submission(ssid: &str, g: &windows_sys::core::GUID, result: Result<(), u32>) -> Result<(), u32> {
+fn submission(attempt: Attempt, result: Result<(), u32>) -> Result<(), u32> {
+    connection::clear_failure();
     if result.is_ok() {
-        CONNECTING.set(Some((ssid.to_string(), unsafe { now_ms() }, *g)));
+        CONNECTING.set(Some(attempt));
         NOTE.set(String::new());
     } else {
         CONNECTING.set(None);
-        connection_failed(ssid);
+        attempt.failed();
     }
     networks_changed();
     result
@@ -178,13 +169,14 @@ pub(in crate::fly) unsafe fn forget(ssid: &str) {
 pub(super) unsafe fn wifi_connect(profile: &str, ssid: &str, g: &windows_sys::core::GUID) -> Result<(), u32> {
     winrust_common::portal::clear();
     let p = wide(profile);
+    let mut attempt = Attempt::new(profile, ssid, g);
     let result = open_wlan().and_then(|h| {
+        attempt.watch(h);
         let params = WLAN_CONNECTION_PARAMETERS { wlanConnectionMode: wlan_connection_mode_profile, strProfile: p.as_ptr(), pDot11Ssid: null_mut(), pDesiredBssidList: null_mut(), dot11BssType: dot11_BSS_type_any, dwFlags: 0 };
         let rc = WlanConnect(h, g, &params, null());
-        WlanCloseHandle(h, null());
         if rc == 0 { Ok(()) } else { Err(rc) }
     });
-    submission(ssid, g, result)
+    submission(attempt, result)
 }
 
 fn esc(s: &str) -> String {
@@ -223,6 +215,7 @@ pub(in crate::fly) unsafe fn wifi_join(n: &Net, pass: &str, g: &windows_sys::cor
     if ok {
         let _ = wifi_connect(&n.ssid, &n.ssid, g);
     } else {
+        CONNECTING.set(None);
         NOTE.set(t!("Не удалось сохранить сеть (неверный формат пароля?)", "Could not save the network (wrong password format?)", ar: "تعذّر حفظ الشبكة (تنسيق كلمة المرور غير صحيح؟)", ja: "ネットワークを保存できませんでした (パスワードの形式が違いませんか?)", pt: "Não foi possível salvar a rede (formato de senha errado?)", zh: "无法保存网络（密码格式有误？）", es: "No se pudo guardar la red (¿formato de contraseña incorrecto?)", de: "Das Netzwerk konnte nicht gespeichert werden (falsches Kennwortformat?)", fr: "Impossible d’enregistrer le réseau (format de mot de passe incorrect ?)", tr: "Ağ kaydedilemedi (parola biçimi yanlış olabilir mi?)", tw: "無法儲存網路（密碼格式錯誤？）", uk: "Не вдалося зберегти мережу (неправильний формат пароля?)", pl: "Nie udało się zapisać sieci (nieprawidłowy format hasła?)").into());
     }
 }
@@ -253,6 +246,7 @@ pub(in crate::fly) fn wifi_rows() -> (Vec<(i32, i32)>, Option<i32>, i32) {
 
 /// Wi-Fi radio on/off (the Wi-Fi tile), software radio of every adapter (first PHY of each).
 pub(in crate::fly) unsafe fn wifi_radio(on: bool) {
+    if !on { CONNECTING.set(None); }
     NET_READ.with_borrow_mut(ReadSlot::invalidate);
     if wlan_radio_on().is_some() {
         set_wlan_radio(Some(on));
@@ -277,9 +271,9 @@ mod submission_tests {
     fn wifi_rejection_preserves_the_error_and_clears_any_previous_attempt() {
         let g = windows_sys::core::GUID::from_u128(1);
         for error in [5, 87, 1168] {
-            assert_eq!(submission("old", &g, Ok(())), Ok(()));
+            assert_eq!(submission(Attempt::new("old", "old", &g), Ok(())), Ok(()));
             assert!(CONNECTING.with_borrow(Option::is_some));
-            assert_eq!(submission("new", &g, Err(error)), Err(error));
+            assert_eq!(submission(Attempt::new("new", "new", &g), Err(error)), Err(error));
             assert!(CONNECTING.with_borrow(Option::is_none));
             assert!(NOTE.take().contains("new"));
         }

@@ -51,7 +51,10 @@ fn ssid_label(b: &[u8]) -> String {
 
 mod adapters;
 mod brightness;
+mod connection;
 mod wlan;
+
+pub(in crate::fly) use connection::{Attempt, poll_connection};
 
 pub(crate) use brightness::brightness_fast;
 pub(in crate::fly) use adapters::{CTX_WAY, Way, ctx_w, join_with, open_ctx, row_of, same_adapter};

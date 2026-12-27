@@ -23,7 +23,7 @@ thread_local! {
     pub(super) static BRIGHT: Cell<i32> = const { Cell::new(-1) }; // -1 = no controllable display
     pub(super) static PASS: RefCell<Option<(usize, String, GUID)>> = const { RefCell::new(None) }; // the password being typed: network, text, adapter to join with
     pub(super) static NOTE: RefCell<String> = const { RefCell::new(String::new()) };
-    pub(super) static CONNECTING: RefCell<Option<(String, u64, GUID)>> = const { RefCell::new(None) }; // the network being joined, since when and by which adapter: its row animates
+    pub(super) static CONNECTING: RefCell<Option<Attempt>> = const { RefCell::new(None) }; // the network being joined, since when and by which adapter: its row animates
     pub(super) static CTX: RefCell<Option<(String, GUID, i32, i32, u64)>> = const { RefCell::new(None) }; // Wi-Fi right-click menu: network (by name and adapter: the list reorders), x, y (px), opened at
     pub(super) static QUERY: RefCell<String> = const { RefCell::new(String::new()) };
     pub(super) static QUERY_GEN: Cell<u64> = const { Cell::new(0) };

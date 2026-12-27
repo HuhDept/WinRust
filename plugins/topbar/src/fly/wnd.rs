@@ -106,6 +106,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     if k == Kind::Menu { MPICK.take(); MBACK.take(); }
                     flyout_changed();
                 }
+                Some(Kind::Wifi) => CONNECTING.set(None),
                 Some(Kind::Mixer) => mixer::on_close(),
                 _ => {}
             }
