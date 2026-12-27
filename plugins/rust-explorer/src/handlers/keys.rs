@@ -116,7 +116,7 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
             Action::ExplorerSearch => search_focus(),
             Action::ExplorerAddress => address_focus(),
             Action::ExplorerToggleView => toggle_view(h),
-            Action::ExplorerNewTab => { tab_new(); reload(h); }
+            Action::ExplorerNewTab => tab_new(h),
             Action::ExplorerCloseTab => tab_close(h),
             Action::ExplorerNextTab => {
                 let next = ST.with_borrow(|st| (st.active + 1) % st.tabs.len());
