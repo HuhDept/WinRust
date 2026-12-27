@@ -98,7 +98,7 @@ pub(super) fn parse_start_target_with(args: impl Iterator<Item = String>, defaul
         }
         return (p, None);
     }
-    if this_pc(&p) {
+    if this_pc(&p) || is_home(&p) {
         return (p, None);
     }
     // a .zip is an archive, opened like a folder: the archive itself, not its folder with the file selected (#1788)
