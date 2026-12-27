@@ -6,10 +6,13 @@ use std::{cell::{Cell, RefCell}, collections::{HashMap, HashSet}};
 
 pub const SPAWN_WORKERW: u32 = 0x052C; // what wallpaper apps send to "Progman" to get a window behind the icons
 
+/// The desktop window clips its children so `WM_ERASEBKGND` never paints bare wallpaper over the icon list (#3771).
+pub const DESKTOP_STYLE: u32 = WS_POPUP | WS_CLIPCHILDREN;
+
 /// The view style of the desktop's icon list. It must not scroll: a list smaller than its icons (it is filled at 0x0, and a
 /// monitor can be unplugged) would scroll to the first of them and stay there when it grows, so every icon would be drawn
 /// that far up and left of its cell.
-pub const LIST_VIEW: u32 = LVS_ICON | LVS_NOSCROLL | WS_CLIPCHILDREN;
+pub const LIST_VIEW: u32 = LVS_ICON | LVS_NOSCROLL | WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
 
 struct DragItem {
     cell: (i32, i32),
@@ -441,5 +444,12 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn desktop_window_and_list_clip_children_and_siblings() {
+        assert_ne!(super::DESKTOP_STYLE & WS_CLIPCHILDREN, 0);
+        assert_ne!(super::LIST_VIEW & WS_CLIPCHILDREN, 0);
+        assert_ne!(super::LIST_VIEW & WS_CLIPSIBLINGS, 0);
     }
 }

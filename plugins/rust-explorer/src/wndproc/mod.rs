@@ -39,9 +39,8 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                         set_desktop_spacing(list);
                         place_desk_list(list);
                     }
-                    InvalidateRect(list, ptr::null(), 1);
                 }
-                InvalidateRect(h, ptr::null(), 1);
+                redraw_desktop(h);
             } else {
                 rowicons::refresh_types();
                 thumbicons::clear_cache(); listing::pictures::clear_caches();
@@ -89,7 +88,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                     let (vx, vy, vw, vh) = virt();
                     SetWindowPos(h, HWND_BOTTOM, vx, vy, vw, vh, SWP_NOACTIVATE); // WM_SIZE lays out
                     desk_alpha::invalidate_wallpaper(ST.with_borrow(|st| st.list));
-                    InvalidateRect(h, ptr::null(), 1);
+                    redraw_desktop(h);
                 } else if wp == SPI_SETDESKWALLPAPER as usize {
                     follow_wallpaper(h);
                 } else if wp == SPI_SETWORKAREA as usize {

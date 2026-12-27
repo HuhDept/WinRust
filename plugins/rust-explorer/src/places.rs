@@ -16,6 +16,15 @@ pub(super) fn place_desk_list(list: HWND) {
     desk::relayout(list); // the bar's strips or a monitor changed
 }
 
+/// Invalidates the desktop window and its children (`WorkerW` margins + icon list) with erase so wallpaper/theme
+/// updates repaint cleanly once `rs-desktop` clips its children (#3771).
+pub(crate) unsafe fn redraw_desktop(h: HWND) {
+    use windows_sys::Win32::Graphics::Gdi::{RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE, RedrawWindow};
+    if !h.is_null() {
+        unsafe { RedrawWindow(h, ptr::null(), ptr::null_mut(), RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN); }
+    }
+}
+
 /// Renders the wallpaper for the current monitor layout (at start and when monitors change), freeing the old one.
 pub(super) fn reload_wall() {
     let ((vx, vy, cw, ch), fit) = (virt(), wall::fit());
@@ -53,9 +62,8 @@ pub(super) fn follow_wallpaper(h: HWND) {
     );
     if READY.swap(false, Relaxed) || refit {
         reload_wall();
-        unsafe { InvalidateRect(h, ptr::null(), 1) };
         let list = ST.with_borrow(|st| st.list);
-        unsafe { desk_alpha::invalidate_wallpaper(list); InvalidateRect(list, ptr::null(), 1); }
+        unsafe { desk_alpha::invalidate_wallpaper(list); redraw_desktop(h); }
     }
 }
 
