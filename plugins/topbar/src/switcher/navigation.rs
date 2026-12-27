@@ -1,15 +1,16 @@
-//! Vertical navigation follows the displayed rows, including a centered short last row.
+//! Selection changes in the open Alt+Tab grid.
 use super::*;
 
-pub(crate) unsafe fn alt_row(up: bool) {
-    let sw = SWWND.get();
-    if IsWindowVisible(sw) == 0 { return; }
-    switcher_hover::cancel(sw);
-    let (old, new) = SW.with_borrow_mut(|(_, i)| {
+pub(super) unsafe fn step(sw: HWND, back: bool, by_row: bool) {
+    let (old, new) = SW.with_borrow_mut(|(wins, i)| {
         let old = *i;
-        *i = SW_CARDS.with_borrow(|(cards, _)| adjacent(cards, old, up));
+        let n = wins.len();
+        *i = if by_row {
+            SW_CARDS.with_borrow(|(cards, _)| adjacent(cards, old, back))
+        } else if back { (old + n - 1) % n } else { (old + 1) % n };
         (old, *i)
     });
+    switcher_hover::cancel(sw);
     if old != new { invalidate_sw_cards(sw, &[Some(old), Some(new)]); }
 }
 
