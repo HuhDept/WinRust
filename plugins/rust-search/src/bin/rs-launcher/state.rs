@@ -67,6 +67,8 @@ pub(crate) struct St {
     pub(crate) text: Vec<u16>,
     pub(crate) pending_input: Option<u16>,
     pub(crate) results: Vec<String>,
+    pub(crate) missing: Vec<char>,
+    pub(crate) checking_drives: bool,
     pub(crate) recent: bool, // `results` is the search history (empty query), not an answer to a query
     pub(crate) top: usize, // first visible result
     pub(crate) sel: usize,
@@ -195,7 +197,7 @@ pub(crate) fn target_height(s: &St) -> f32 {
     } else if let Some(m) = &s.menu {
         base.max(p(history_h(s)+INPUT_H + PAD + MENU_PAD * 2 + m.len as i32 * MENU_ITEM_H + 6))
     } else {
-        base
+        base + if drives::visible(s) { p(FOOT_H + PAD) } else { 0.0 }
     }
 }
 
@@ -224,6 +226,26 @@ mod tests {
         let mut s = St { results: vec![r"C:\old.txt".into(), r"C:\old2.txt".into()], ta: 1.0, ..St::default() };
         s.set_stale(true);
         s
+    }
+
+    #[test]
+    fn missing_drive_notice_has_its_own_space_even_when_a_shortcut_matches() {
+        for results in [vec![], vec![r"C:\Examples\Budget.xlsb.lnk".to_string()]] {
+            let mut s = St { scale: 1.5, results, text: "Budget xlsb".encode_utf16().collect(), ..St::default() };
+            let normal = target_height(&s);
+            s.missing = vec!['D'];
+            assert!(target_height(&s) >= normal + FOOT_H as f32 * s.scale);
+            s.run = true;
+            assert_eq!(target_height(&s), normal);
+            s.run = false;
+            s.rename = Some("Budget.xlsb.lnk".into());
+            assert_eq!(target_height(&s), normal);
+            s.rename = None;
+            s.text.clear();
+            let recent = target_height(&s);
+            s.missing.clear();
+            assert_eq!(target_height(&s), recent);
+        }
     }
 
     #[test]

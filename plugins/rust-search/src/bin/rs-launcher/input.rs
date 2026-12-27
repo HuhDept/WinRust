@@ -200,6 +200,7 @@ pub(crate) unsafe fn handle_pointer(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
                 None => {}
             }
             if st(|s| s.ta == 0.0) { return Some(0); } // fading out: a double click's second press must not open the row again
+            if drives::click(h, lp as i16 as i32, (lp >> 16) as i16 as i32) { return Some(0); }
             if let Some(i) = row_at(((lp >> 16) & 0xffff) as i16 as i32) {
                 st(|s| s.sel = i);
                 open(h, false);

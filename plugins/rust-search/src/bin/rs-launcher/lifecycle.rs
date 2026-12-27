@@ -131,7 +131,7 @@ pub(crate) unsafe fn show(h: HWND, run: bool) {
     KillTimer(h, T_DEACTIVATE); // a re-check left over from an earlier open must not close this card
     SetTimer(h, T_CARET, 530, None);
     start_anim(h);
-    check_recent(h);
+    if !run { check_recent(h); drives::check(h, None); }
     if run { refresh_programs(h); } else if st(|s| !s.text.is_empty()) { refresh(h); }
     mods_rt::search_card(!run);
 }
