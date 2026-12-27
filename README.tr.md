@@ -299,6 +299,7 @@ Kaldırma işlemi değişikliklerden önce kaydedilen ayarları geri yükler. `p
 </tr>
 <tr>
 <td width="33%" valign="top"><img src="docs/screenshots/styles/lagoon.webp" alt="Lagün"><br><b>Lagün</b><br><sub>Yeşilden maviye geçişli koyu turkuaz</sub></td>
+<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>Klasik Windows 8.1 mavi vurgulu düz Metro kömür rengi, dik köşeler, cam veya geçiş yok</sub></td>
 </tr>
 </table>
 

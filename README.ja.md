@@ -284,6 +284,7 @@ WinRust のデスクトップの空白部分を右クリックして **アイコ
 </tr>
 <tr>
 <td width="33%" valign="top"><img src="docs/screenshots/styles/lagoon.webp" alt="ラグーン"><br><b>ラグーン</b><br><sub>緑から青へ移る深い青緑のグラデーション</sub></td>
+<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>フラットな Metro チャコールにクラシックな Windows 8.1 ブルーのアクセント、直角コーナー、ガラスやグラデーションなし</sub></td>
 </tr>
 </table>
 

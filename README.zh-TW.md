@@ -284,6 +284,7 @@ Windows 搜尋是可選項：在精簡過的 Windows 上（例如已移除 Windo
 </tr>
 <tr>
 <td width="33%" valign="top"><img src="docs/screenshots/styles/lagoon.webp" alt="潟湖"><br><b>潟湖</b><br><sub>深青色，由綠到藍的漸層</sub></td>
+<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>平面 Metro 炭灰色搭配經典 Windows 8.1 藍色強調色，直角設計，無玻璃或漸層效果</sub></td>
 </tr>
 </table>
 
