@@ -162,9 +162,18 @@ pub(super) unsafe fn on_timer(h: HWND, wp: WPARAM) -> Option<LRESULT> {
                 if showing_drives() { reload_kept(h); }
                 return Some(0);
             }
-            11 => { refresh_if_changed(h); return Some(0); }
+            11 => {
+                if listing::pictures::has_pending() { listing::pictures::drain(h); }
+                if thumbicons::has_pending() { thumbicons::drain(h); }
+                if rowicons::has_pending() { rowicons::drain(h); }
+                refresh_if_changed(h);
+                return Some(0);
+            }
             w if w == listing::pictures::DRAIN_TIMER => { listing::pictures::drain(h); return Some(0); }
             w if w == thumbicons::DRAIN_TIMER => { thumbicons::drain(h); return Some(0); }
+            w if w == rowicons::DRAIN_TIMER => { rowicons::drain(h); return Some(0); }
+            w if w == navigate::zoom::ZOOM_TIMER => { navigate::zoom::commit_zoom(h); return Some(0); }
+            w if w == navigate::zoom::ZOOM_SAVE_TIMER => { navigate::zoom::flush_zoom_save(h); return Some(0); }
             w if w == RESORT_TIMER => {
                 KillTimer(h, RESORT_TIMER);
                 // a name box was open: try again shortly
