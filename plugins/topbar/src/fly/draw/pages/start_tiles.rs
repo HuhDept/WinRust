@@ -179,6 +179,9 @@ pub(super) unsafe fn draw_start_footer(dc: HDC, w: i32, h: i32, f_glyph: HFONT, 
         glow(dc, rc.top * 4096 + rc.left + 1_000_000, over == Some(a), rc, pal().bg, pal().hover, sc(8));
         SelectObject(dc, f_glyph);
         text(dc, "\u{E713}", rc, pal().text, DT_CENTER);
+        if over == Some(Act::StartGear) && GetAsyncKeyState(VK_SHIFT as i32) < 0 {
+            gear_window(dc, rc);
+        }
     }
     SelectObject(dc, f_small);
     let note = NOTE.with_borrow(|n| n.clone());
@@ -200,12 +203,25 @@ pub(super) unsafe fn draw_start_footer(dc: HDC, w: i32, h: i32, f_glyph: HFONT, 
     text(dc, &hint, label, ink, DT_LEFT);
 }
 
+/// With Shift the gear opens Windows' own settings: a small window in the gear's line style at its lower right corner.
+unsafe fn gear_window(dc: HDC, rc: RECT) {
+    winrust_common::dwrite::flush_text_frame(); // the window covers a corner of the gear
+    let (line, pane) = (sc(1).max(1), sc(3).max(2));
+    let side = 2 * pane + 3 * line;
+    let (x, y) = ((rc.left + rc.right) / 2 + sc(4), (rc.top + rc.bottom) / 2 + sc(3));
+    let back = GetPixel(dc, rc.left + sc(5), (rc.top + rc.bottom) / 2);
+    let sq = |x: i32, y: i32, d: i32| RECT { left: x, top: y, right: x + d, bottom: y + d };
+    let gap = line;
+    fill(dc, sq(x - gap, y - gap, side + 2 * gap), back, sc(4));
+    fill(dc, sq(x, y, side), pal().text, sc(3));
+    for (i, j) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+        fill(dc, sq(x + line + i * (pane + line), y + line + j * (pane + line), pane), back, 0);
+    }
+}
+
 fn power_hint(over: Option<Act>, confirm: i32, note: &str, user: impl FnOnce() -> String) -> String {
     if let Some(Act::Power(p)) = over {
         return power_face(p).1.to_string();
-    }
-    if over == Some(Act::StartGear) {
-        return t!("Настройки (Shift: Windows)", "Settings (Shift: Windows)", ar: "الإعدادات (Shift: ‏Windows)", ja: "設定 (Shift: Windows)", pt: "Configurações (Shift: Windows)", zh: "设置（Shift：Windows）", es: "Configuración (Shift: Windows)", de: "Einstellungen (Shift: Windows)", fr: "Paramètres (Maj : Windows)", tr: "Ayarlar (Shift: Windows)", tw: "設定（Shift：Windows）", ko: "설정(Shift: Windows)", uk: "Налаштування (Shift: Windows)", pl: "Ustawienia (Shift: Windows)").to_string();
     }
     match confirm {
         p @ 0..=6 => crate::power_question(p as u8).to_string(),

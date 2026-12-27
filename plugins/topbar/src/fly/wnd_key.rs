@@ -70,6 +70,13 @@ fn an_emoji_is_typed_in_two_halves() {
 }
 
 pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind) -> LRESULT {
+    // Shift, down or up, changes the settings gear under the pointer
+    if k == Kind::Start && msg != WM_CHAR && wp as u16 == VK_SHIFT && (msg == WM_KEYUP || lp & (1 << 30) == 0) {
+        InvalidateRect(hw, null(), 0);
+    }
+    if msg == WM_KEYUP {
+        return DefWindowProcW(hw, msg, wp, lp);
+    }
     match msg {
         WM_KEYDOWN if wp as u16 == VK_ESCAPE => {
             if k == Kind::Cal && quick_time::dismiss() {
