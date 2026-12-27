@@ -8,6 +8,7 @@
 //! asynchronous activation `SwitchToThisWindow` performs, the injected Alt arrived while the restored window was not ready for
 //! input, and Edge hung. Nothing here injects keys any more: when sharing the input queue is not enough, the window asks for
 //! the foreground from inside its own message loop (`WM_FORCE`), which Windows grants without any keystroke.
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use windows_sys::Win32::{
     Foundation::HWND,
     Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DwmSetWindowAttribute},
@@ -63,6 +64,9 @@ pub fn force(h: HWND) {
     }
 }
 
+/// The user prefers Windows' animation to the faster restore: `NoTransitions` then does nothing.
+pub static KEEP_TRANSITIONS: AtomicBool = AtomicBool::new(false);
+
 /// Asks DWM to skip the minimize/maximize/restore transition for `h` while this guard lives. Chromium/Electron
 /// windows can otherwise stay off screen for 600–1000 ms after a taskbar restore; with the transition disabled the
 /// restored frame is on screen in ~80 ms. Dropping the guard puts the window back on DWM's normal transitions.
@@ -74,7 +78,7 @@ pub struct NoTransitions {
 impl NoTransitions {
     pub fn new(h: HWND) -> Self {
         let mut active = false;
-        if !h.is_null() {
+        if !h.is_null() && !KEEP_TRANSITIONS.load(Relaxed) {
             unsafe {
                 let on: u32 = 1;
                 active = DwmSetWindowAttribute(h, DWMWA_TRANSITIONS_FORCEDISABLED as u32, (&on as *const u32).cast(), size_of::<u32>() as u32) == 0;

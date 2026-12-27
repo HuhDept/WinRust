@@ -46,6 +46,7 @@ pub(super) fn opt_vals() -> &'static [std::sync::atomic::AtomicU32; OPTS.len()] 
             raw[Opt::IslandKeepOpen as usize],
         );
         vals[Opt::Attention as usize] = attention::Mode::from_opt(vals[Opt::Attention as usize]) as u32;
+        winrust_common::fg::KEEP_TRANSITIONS.store(vals[Opt::RestoreAnim as usize] != 0, Relaxed);
         vals.map(Into::into)
     })
 }
@@ -158,6 +159,7 @@ pub(crate) fn set_opt(o: Opt, v: u32) {
     let _ = if v == 0 { std::fs::remove_file(f) } else { std::fs::write(f, v.to_string()) };
     if matches!(o, Opt::NoDeviceBattery) { devbat::on_opt_change(v != 0); }
     if matches!(o, Opt::StartProgram) { start_program::forget(); }
+    if matches!(o, Opt::RestoreAnim) { winrust_common::fg::KEEP_TRANSITIONS.store(v != 0, Relaxed); }
     // The global reset uses the same setting path as the explicit Off choice.
     if matches!(o, Opt::StartRecent) && StartRecentLayout::from_opt(v) == StartRecentLayout::Off {
         crate::fly::clear_windows_recent();
