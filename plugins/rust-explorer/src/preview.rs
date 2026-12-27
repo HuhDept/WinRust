@@ -1,7 +1,7 @@
 //! A bigger picture next to the pointer while it rests on a picture or a video (#139), like QTTabBar.
 //! shortcut: a video shows its thumbnail frame, it does not play; playing needs Media Foundation.
 #![allow(unsafe_op_in_unsafe_fn)]
-use std::{cell::Cell, fs, os::windows::fs::MetadataExt, path::{Path, PathBuf}, ptr, sync::{Arc, Condvar, Mutex, OnceLock, atomic::{AtomicUsize, Ordering::Relaxed}}, time::{Duration, Instant}};
+use std::{cell::{Cell, RefCell}, fs, os::windows::fs::MetadataExt, path::{Path, PathBuf}, ptr, sync::{Arc, Condvar, Mutex, OnceLock, atomic::{AtomicUsize, Ordering::Relaxed}}, time::{Duration, Instant}};
 use windows_sys::Win32::{
     Foundation::*,
     Graphics::Gdi::*,
@@ -12,7 +12,8 @@ use windows_sys::Win32::{
 use crate::wm::WM_IMAGE;
 const SIZE: i32 = 400;
 
-type PreviewJob = (usize, usize, PathBuf);
+#[derive(Clone)]
+struct PreviewJob { asked: usize, list: usize, main: isize, era: u32, path: PathBuf }
 static LATEST: AtomicUsize = AtomicUsize::new(0);
 static PREVIEW_SLOT: OnceLock<Arc<(Mutex<Option<PreviewJob>>, Condvar)>> = OnceLock::new();
 
@@ -24,6 +25,7 @@ thread_local! {
     static POPUP: Cell<isize> = const { Cell::new(0) };
     static ROW: Cell<isize> = const { Cell::new(-1) }; // the row being previewed
     static ASKED: Cell<usize> = const { Cell::new(0) }; // counts requests: a late picture of an earlier one is dropped
+    static JOB: RefCell<Option<PreviewJob>> = const { RefCell::new(None) }; // the last request
     static BMP: Cell<isize> = const { Cell::new(0) };
     static OFF_CACHE: Cell<Option<(Instant, bool)>> = const { Cell::new(None) };
 }
@@ -48,10 +50,13 @@ fn is_media(p: &Path) -> bool {
     super::is_pic(p) || p.extension().and_then(|e| e.to_str()).is_some_and(|e| ["mp4", "mkv", "avi", "mov", "wmv", "webm", "m4v", "mpg", "mpeg", "ts"].contains(&e.to_ascii_lowercase().as_str()))
 }
 
-/// Only a file that is really here: reading a cloud-only one would download it (#134).
-fn local_file(p: &Path) -> bool {
-    const REMOTE: u32 = 0x1000 | 0x0004_0000 | 0x0040_0000; // OFFLINE, RECALL_ON_OPEN, RECALL_ON_DATA_ACCESS
-    fs::metadata(p).is_ok_and(|m| m.is_file() && m.file_attributes() & REMOTE == 0)
+/// Whether the file is on this disk, or only in the cloud: reading it would download it (#134), but the cloud has a small picture of it.
+/// None: it is neither, as a file in an archive.
+fn here(p: &Path) -> Option<bool> {
+    const CLOUD: u32 = 0x0040_0000; // RECALL_ON_DATA_ACCESS
+    const AWAY: u32 = 0x1000 | 0x0004_0000; // OFFLINE, RECALL_ON_OPEN
+    let has = fs::metadata(p).ok().filter(|m| m.is_file())?.file_attributes();
+    if has & CLOUD != 0 { Some(false) } else { (has & AWAY == 0).then_some(true) }
 }
 
 /// Top left of a w x h popup at the pointer: below right of it, on the other side where the work area ends.
@@ -108,11 +113,22 @@ unsafe fn ask(list: HWND) {
     hide();
     let Some(path) = path.filter(|p| is_media(p)) else { return };
     ROW.set(row);
-    let (asked, to) = (ASKED.get(), list as usize);
+    let job = PreviewJob { asked: ASKED.get(), list: list as usize, main: GetAncestor(list, GA_ROOT) as isize, era: crate::wm::LISTING.current(), path };
+    JOB.set(Some(job.clone()));
+    push(job);
+}
+
+/// The shell has the picture of `path` now: asked for once more when it is the one being previewed.
+pub(crate) fn made_later(path: &Path) {
+    let job = JOB.with_borrow(|j| j.as_ref().filter(|j| j.asked == ASKED.get() && crate::pins::same_path(&j.path, path)).cloned());
+    if let Some(job) = job { push(job); }
+}
+
+fn push(job: PreviewJob) {
     let shared = PREVIEW_SLOT.get_or_init(|| {
         let shared = Arc::new((Mutex::new(None::<PreviewJob>), Condvar::new()));
         let worker = Arc::clone(&shared);
-        std::thread::spawn(move || {
+        std::thread::spawn(move || unsafe {
             let (lock, cvar) = &*worker;
             loop {
                 let job = {
@@ -122,21 +138,20 @@ unsafe fn ask(list: HWND) {
                     }
                     slot.take()
                 };
-                let Some((asked, to, path)) = job else { continue };
-                if !should_decode(asked, &LATEST) || !local_file(&path) {
+                let Some(job) = job else { continue };
+                if !should_decode(job.asked, &LATEST) {
                     continue;
                 }
-                if let Some(bmp) = super::sh::image(&path, SIZE) {
-                    if !should_decode(asked, &LATEST) || PostMessageW(to as HWND, WM_IMAGE, asked, bmp) == 0 {
-                        DeleteObject(bmp as _);
-                    }
+                let Some(here) = here(&job.path) else { continue };
+                if let Some(bmp) = super::sh::image_so_far(&job.path, SIZE, here, job.main, job.era) && (!should_decode(job.asked, &LATEST) || PostMessageW(job.list as HWND, WM_IMAGE, job.asked, bmp) == 0) {
+                    DeleteObject(bmp as _);
                 }
             }
         });
         shared
     });
     if let Ok(mut slot) = shared.0.lock() {
-        *slot = Some((asked, to, path));
+        *slot = Some(job);
         shared.1.notify_one();
     }
 }

@@ -272,6 +272,7 @@ pub(crate) unsafe fn drain(h: HWND) {
 /// re-queue for their finished thumbnail (#3040).
 pub(crate) unsafe fn made_later(wp: WPARAM, lp: LPARAM) {
     let Some(path) = (unsafe { sh::picture_path(wp, lp) }) else { return };
+    crate::preview::made_later(&path);
     let key = norm_path_key(&path);
     let era = wm::LISTING.current();
     let expected = {
