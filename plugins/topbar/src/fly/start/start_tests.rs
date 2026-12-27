@@ -167,4 +167,41 @@ mod pinyin_tests {
         assert_eq!(score_pre(full, ini, "wx", 2), Some(2));
         assert_eq!(score_pre(full, ini, "xin", 3), Some(3));
     }
+
+    #[test]
+    fn dead_pins_are_pruned_and_live_or_uncertain_pins_stay() {
+        use super::pins_io::is_pin_gone_by;
+        use std::collections::HashSet;
+
+        let folder: HashSet<String> = ["microsoft.windowscalculator_8wekyb3d8bbwe!app".into()].into_iter().collect();
+        let gone_paths = [
+            r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Deleted.lnk",
+            r"C:\Program Files\Removed\removed.exe",
+            r"C:\Program Files\OldApp\old.exe",
+        ];
+        let is_gone = |p: &str| gone_paths.iter().any(|g| g.eq_ignore_ascii_case(p));
+        let lnk_target = |p: &str| match p {
+            r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Orphan.lnk" => r"C:\Program Files\Removed\removed.exe".into(),
+            r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Live.lnk" => r"C:\Program Files\Live\live.exe".into(),
+            _ => String::new(),
+        };
+        let app_path = |id: &str| (id == r"{6D809377}\OldApp\old.exe").then(|| r"C:\Program Files\OldApp\old.exe".into());
+        let pkg = |f: &str| f == "microsoft.windowscalculator_8wekyb3d8bbwe";
+        let check = |p: &str, ids: &HashSet<String>| is_pin_gone_by(p, ids, is_gone, lnk_target, app_path, pkg);
+
+        assert!(check(r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Deleted.lnk", &folder));
+        assert!(check(r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Orphan.lnk", &folder));
+        assert!(check(r"C:\Program Files\Removed\removed.exe", &folder));
+        assert!(check(r"shell:AppsFolder\{6D809377}\OldApp\old.exe", &folder));
+        assert!(check(r"shell:AppsFolder\Removed.App_12345!App", &folder));
+        assert!(check(r"SHELL:APPSFOLDER\Removed.App_12345!App", &folder));
+
+        assert!(!check(r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Live.lnk", &folder));
+        assert!(!check(r"E:\Portable\tool.exe", &folder));
+        assert!(!check(r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", &folder));
+        assert!(!check(r"shell:AppsFolder\Removed.App_12345!App", &HashSet::new()));
+        assert!(!check(r"shell:AppsFolder\Microsoft.Windows.Explorer", &folder));
+        assert!(!check(r"shell:RecycleBinFolder", &folder));
+        assert!(!check("ПриветМир", &folder));
+    }
 }

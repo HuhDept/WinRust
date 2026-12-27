@@ -10,8 +10,9 @@ static GONE: Mutex<Vec<String>> = Mutex::new(Vec::new()); // removed here: the A
 
 /// The package family (lower case) of a Start entry, None for anything but a packaged app. Its letters are checked: the pin
 /// list is a file any program can write, and the family goes into a command.
-fn family_of(path: &str) -> Option<String> {
-    let (family, _) = path.strip_prefix(r"shell:AppsFolder\")?.split_once('!')?;
+pub(super) fn family_of(path: &str) -> Option<String> {
+    let rest = path.get(..17).filter(|s| s.eq_ignore_ascii_case(r"shell:AppsFolder\")).map(|_| &path[17..])?;
+    let (family, _) = rest.split_once('!')?;
     let plain = family.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
     (plain && family.contains('_')).then(|| family.to_lowercase())
 }

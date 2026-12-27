@@ -167,6 +167,7 @@ pub fn load_apps() {
         let ids = folder.iter().map(|(name, id, _, _)| (id.to_lowercase(), name.clone())).collect();
         *APP_NAMES.lock().unwrap() = Some((exes.into_iter().map(|(k, v)| (k, v.1)).collect(), ids));
     }
+    let folder_ids: HashSet<String> = folder.iter().map(|(_, id, _, _)| id.to_lowercase()).collect();
     // Store apps (Settings, Calculator, Terminal, Photos...) have no .lnk: the shell's Apps folder lists them
     let have: HashSet<String> = v.iter().map(|a| a.lower.clone()).collect();
     for (name, id, target, time) in folder {
@@ -249,9 +250,10 @@ pub fn load_apps() {
         APPS_GEN.fetch_add(1, Release);
     }
     drop(apps);
+    let pins_changed = super::pins_io::prune_gone_pins(&folder_ids);
     LAST_APPS_LOAD.store(unsafe { now_ms() }, Relaxed);
     APPS_LOADING.store(false, Release);
-    if same {
+    if same && !pins_changed {
         return;
     }
     for path in warm {
@@ -259,6 +261,6 @@ pub fn load_apps() {
     }
     let hw = START_HW.load(Relaxed);
     if hw != 0 {
-        unsafe { PostMessageW(hw as HWND, WM_APP_APPS, 0, 0) };
+        unsafe { PostMessageW(hw as HWND, WM_APP_APPS, usize::from(pins_changed), 0) };
     }
 }

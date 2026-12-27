@@ -232,6 +232,54 @@ pub(in crate::fly) fn find_loose_exes(hw: HWND) {
     cvar.notify_one();
 }
 
+/// Pure liveness rule for a Start pin: true only when the pinned file, shortcut target, or packaged app is
+/// confirmed uninstalled/deleted (preserving unplugged removable/network drives and built-in shell items).
+pub(super) fn is_pin_gone_by(
+    path: &str,
+    folder_ids: &HashSet<String>,
+    gone: impl Fn(&str) -> bool,
+    lnk_target: impl Fn(&str) -> String,
+    app_path: impl Fn(&str) -> Option<String>,
+    package_present: impl Fn(&str) -> bool,
+) -> bool {
+    let p = path.trim();
+    if p.is_empty() { return false; }
+    if let Some(rest) = p.get(..17).filter(|s| s.eq_ignore_ascii_case(r"shell:AppsFolder\")).map(|_| &p[17..]) {
+        if app_path(rest).is_some_and(&gone) { return true; }
+        if let Some(family) = uninstall::family_of(p) {
+            return !folder_ids.is_empty() && !folder_ids.contains(&rest.to_lowercase()) && !package_present(&family);
+        }
+        return false;
+    }
+    if p.get(..6).is_some_and(|s| s.eq_ignore_ascii_case("shell:")) { return false; }
+    if gone(p) { return true; }
+    if std::path::Path::new(p).extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) {
+        let target = lnk_target(p);
+        return !target.is_empty() && gone(&target);
+    }
+    false
+}
+
+/// Worker-only: removes pins whose app or shortcut is confirmed gone, persisting the updated layout if any changed.
+pub(super) fn prune_gone_pins(folder_ids: &HashSet<String>) -> bool {
+    pinned_load();
+    let paths: Vec<String> = lock_pins().all_paths().into_iter().map(str::to_string).collect();
+    if paths.is_empty() { return false; }
+    let _com = super::loader::Apartment::new();
+    let dead: Vec<String> = paths.into_iter().filter(|p| is_pin_gone_by(
+        p, folder_ids, winrust_common::apps::is_gone,
+        |lnk| unsafe { crate::lnk_path(&wide(lnk)) },
+        winrust_common::apps::program_path,
+        |family| unsafe { crate::package_dir(family) }.is_some(),
+    )).collect();
+    if dead.is_empty() { return false; }
+    let mut layout = lock_pins();
+    let mut changed = false;
+    for p in &dead { changed |= layout.unpin(p); }
+    if changed { save_pins(&layout); }
+    changed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
