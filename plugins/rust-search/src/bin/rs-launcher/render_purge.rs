@@ -25,6 +25,9 @@ pub(crate) struct View {
     pub(crate) purge: Option<PView>,
     pub(crate) run: bool,
     pub(crate) recent: bool, // rows are the search history (empty query)
+    pub(crate) pinyin: bool, // the pinyin search switch: on or off
+    pub(crate) pinyin_hot: bool, // the pointer is on it
+    pub(crate) pinyin_state: Option<String>, // what it is doing, shown in the footer
 }
 
 /// What the purge panel shows, snapshotted for one paint.

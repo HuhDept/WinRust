@@ -156,6 +156,10 @@ pub(crate) unsafe fn handle_pointer(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
                     start_anim(h);
                 }
             }
+            // the pinyin switch under the pointer: hover highlight
+            if pinyin::hover(h, pos.0, pos.1) {
+                InvalidateRect(h, null(), 0);
+            }
             0
         }
         WM_MOUSEWHEEL => {
@@ -202,6 +206,11 @@ pub(crate) unsafe fn handle_pointer(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
             }
             if st(|s| s.ta == 0.0) { return Some(0); } // fading out: a double click's second press must not open the row again
             if drives::click(h, lp as i16 as i32, (lp >> 16) as i16 as i32) { return Some(0); }
+            // the pinyin switch at the right of the input row: a click toggles it, the row list
+            // stays as it is
+            if pinyin::click(h, (lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32) {
+                return Some(0);
+            }
             if let Some(i) = row_at(((lp >> 16) & 0xffff) as i16 as i32) {
                 st(|s| s.sel = i);
                 open(h, false);
