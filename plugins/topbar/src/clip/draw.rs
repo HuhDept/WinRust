@@ -287,3 +287,12 @@ pub(super) fn current_sel_bar(s: &St) -> Option<SelBarLayout> {
     Some(sb.offset_y(dy))
 }
 
+pub(super) fn current_upload_menu(s: &St) -> Option<ui::UploadMenuLayout> {
+    if !s.upload_menu {
+        return None;
+    }
+    let sb = current_sel_bar(s)?;
+    let anchor = ui::sel_action_rect(&sb, SelAction::Upload)?;
+    let bounds = Rect { left: 0, top: 0, right: s.w, bottom: s.h };
+    Some(ui::upload_menu_layout(anchor, bounds, s.scale))
+}
