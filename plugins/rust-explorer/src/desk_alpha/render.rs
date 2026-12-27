@@ -7,7 +7,6 @@ use std::{mem::size_of, ptr};
 use crate::{ST, WALL, desk, put, shown_name, ui, desk_icons::{self, PX_PARGB, argb, draw_rounded_rect}};
 
 // ---------- Dirty-Rect Compositor ----------
-
 struct RenderGuard;
 impl Drop for RenderGuard { fn drop(&mut self) { RENDERING.set(false); } }
 
