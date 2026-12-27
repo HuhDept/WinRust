@@ -127,6 +127,8 @@ pub(super) unsafe fn on_go(h: HWND, wp: WPARAM) -> LRESULT {
             if !q.trim().is_empty() { search(h, q.trim()); SetFocus(list); return 0; } // keep the query in the bar
         } else if is_this_pc_address(text) || text.eq_ignore_ascii_case(pc_label()) {
             load(h, THIS_PC.into());
+        } else if is_home_address(text) || text.eq_ignore_ascii_case(home_label()) {
+            go(h, HOME.into());
         } else {
             open_path(h, typed_path(text, &cur_dir()));
         }
