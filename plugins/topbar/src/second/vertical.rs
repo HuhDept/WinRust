@@ -4,13 +4,37 @@ use super::*;
 use super::HOT;
 use super::layout::*;
 
+pub(super) unsafe fn system_click(hwnd: HWND, key: i32, left: bool, mid: bool) {
+    click(key, left, mid);
+    if key == LANG && !left { return; }
+    match fly::open_kind() {
+        Some(fly::Kind::Menu) => {
+            let center = at_monitor(hwnd, || {
+                let mut b = RECT::default();
+                GetWindowRect(hwnd, &mut b);
+                b.top + right(hwnd).0.system_span(b.bottom - b.top).0 + system_center(key)
+            });
+            fly::move_menu(center, hwnd, at_top());
+        }
+        Some(k) => fly::move_to_bar(k, hwnd, at_top()),
+        None => {}
+    }
+}
+
 /// Vertical space reserved at the bottom of a Left/Right secondary bar for the stacked clock (including 6 px bottom inset).
 pub(super) fn clock_h() -> i32 {
     crate::paint::vert_clock_h() + sc(6)
 }
 
+pub(super) fn tray_cell(client: RECT, side: &Side, k: usize) -> RECT {
+    if let Some(g) = side.grid { return g.bounds(side.tray_x(client.bottom, 0), k); }
+    let top = side.tray_x(client.bottom, k);
+    RECT { left: sc(6), top, right: client.right - sc(6), bottom: top + side.cell }
+}
+
 /// Tray icon `slot` of `side`, `size` px square, on a vertical bar whose client area is `client`.
 pub(super) fn tray_icon_bounds(client: RECT, side: &Side, slot: usize, size: i32) -> RECT {
+    if let Some(g) = side.grid { return g.icon(side.tray_x(client.bottom, 0), slot + 1, size); }
     let left = client.right / 2 - size / 2;
     let top = side.tray_x(client.bottom, slot + 1) + (side.cell - size) / 2;
     RECT { left, top, right: left + size, bottom: top + size }
@@ -214,19 +238,16 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
     }
 
     if side.width() > 0 {
-        let sep_y = cr.bottom - side.width() - sc(3);
+        let sep_y = cr.bottom - side.width() - sc(if titles { 5 } else { 3 });
         fill(dc, RECT { left: cx - sc(9), top: sep_y, right: cx + sc(9), bottom: sep_y + 1 }, pal().line, 0);
     }
 
     if side.tray {
-        let cell = |k: usize| {
-            let top = side.tray_x(cr.bottom, k);
-            RECT { left: lft, top, right: rgt, bottom: top + side.cell }
-        };
+        let cell = |k| tray_cell(cr, &side, k);
         let c0 = cell(0);
         glow(dc, CHEV, hot == CHEV, c0, pal().bg, tray::hover::color(), sc(8));
         let chev_s = crate::tray_grid::glyph_px_for_dpi(crate::display_scale(), (crate::tray_grid::metrics().glyph_box().1 / 2).max(5));
-        chevron(dc, cx, (c0.top + c0.bottom) / 2, chev_s, if left { 90.0 } else { 270.0 }, pal().dim);
+        chevron(dc, (c0.left + c0.right) / 2, (c0.top + c0.bottom) / 2, chev_s, if left { 90.0 } else { 270.0 }, if titles { icon_ink() } else { pal().dim });
         let size = sc(crate::tray::tray_px());
         TAPPS.with_borrow(|t| {
             for (k, &i) in kept.iter().enumerate() {
@@ -239,6 +260,11 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
                 tray_attention(dc, i, bounds.left, bounds.top, size);
             }
         });
+    }
+
+    if side.system > 0 {
+        let (start, end) = side.system_span(cr.bottom);
+        crate::tray_grid::paint_system_v(dc, (start, end - sc(4)), hot, lft, rgt, f_small, f_bold);
     }
 
     if side.clock {
