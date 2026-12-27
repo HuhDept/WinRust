@@ -6,7 +6,7 @@ pub fn init(hi: HINSTANCE) {
     pinned_load();
     unsafe {
         let class = wide("topbar_fly");
-        let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: hi, hCursor: LoadCursorW(null_mut(), IDC_ARROW), lpszClassName: class.as_ptr(), ..zeroed() };
+        let wc = WNDCLASSW { style: CS_DBLCLKS, lpfnWndProc: Some(proc), hInstance: hi, hCursor: LoadCursorW(null_mut(), IDC_ARROW), lpszClassName: class.as_ptr(), ..zeroed() };
         RegisterClassW(&wc);
     }
 }
@@ -17,6 +17,7 @@ pub fn close() { close_with(crate::mac(), winrust_common::motion::enabled()); }
 fn detach_active() -> HWND {
     unsafe { unfocused_unwatch() };
     let h = FH.replace(null_mut());
+    fields::reset();
     reset_start_wheel();
     unsafe { close_start_letters(); close_pin_group(h, true); cancel_pin_drag(true); }
     draw::release_canvas();

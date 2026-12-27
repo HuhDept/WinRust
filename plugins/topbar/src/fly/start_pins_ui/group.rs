@@ -1,7 +1,7 @@
-//! Pin group overlay geometry, selection, and rename caret/hit-testing helpers.
+//! Pin group overlay geometry, selection, and navigation.
 
 use super::*;
-use super::rename::{cancel_group_rename};
+use super::rename::cancel_group_rename;
 
 pub(super) fn pt_in_rect(rc: RECT, x: i32, y: i32) -> bool {
     x >= rc.left && x < rc.right && y >= rc.top && y < rc.bottom
@@ -127,77 +127,3 @@ pub(in crate::fly) unsafe fn close_pin_group(hw: HWND, commit: bool) {
     OPEN_PIN_GROUP.set(None);
     reset_start_wheel();
 }
-
-pub(in crate::fly) fn char_byte_idx(s: &str, ci: usize) -> usize {
-    s.char_indices().nth(ci).map_or(s.len(), |(b, _)| b)
-}
-
-pub(super) unsafe fn group_rename_hit_char(hw: HWND, title_rc: RECT, buf: &str, x: i32) -> usize {
-    let dc = GetDC(hw);
-    if dc.is_null() {
-        return buf.chars().count();
-    }
-    let face = wide(ui_face());
-    let f = CreateFontW(-sc(15), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr());
-    let old = SelectObject(dc, f);
-    let inner_l = title_rc.left + sc(10);
-    let inner_r = title_rc.right - sc(10);
-    let mut full_rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-    if !buf.is_empty() {
-        DrawTextW(dc, wide(buf).as_ptr(), -1, &mut full_rc, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
-    }
-    let tx = ((inner_l + inner_r - full_rc.right) / 2).max(inner_l);
-    let rel = x - tx;
-    let count = buf.chars().count();
-    let mut best = count;
-    let mut prev_w = 0;
-    for i in 0..=count {
-        let w = if i == 0 {
-            0
-        } else {
-            let b = char_byte_idx(buf, i);
-            let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-            DrawTextW(dc, wide(&buf[..b]).as_ptr(), -1, &mut rc, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
-            rc.right
-        };
-        if i > 0 && rel < (prev_w + w) / 2 {
-            best = i - 1;
-            break;
-        }
-        prev_w = w;
-    }
-    SelectObject(dc, old);
-    DeleteObject(f);
-    ReleaseDC(hw, dc);
-    best
-}
-
-pub(super) unsafe fn reset_caret_timer(hw: HWND) {
-    CARET_ON.set(true);
-    if !hw.is_null() {
-        SetTimer(hw, CARET_TIMER_ID, 530, None);
-    }
-}
-
-pub(super) unsafe fn stop_caret_timer(hw: HWND) {
-    CARET_ON.set(true);
-    if !hw.is_null() {
-        KillTimer(hw, CARET_TIMER_ID);
-    }
-}
-
-pub(in crate::fly) unsafe fn end_group_rename_drag() {
-    let was_dragging = GROUP_RENAME.with_borrow_mut(|slot| {
-        if let Some(r) = slot.as_mut() {
-            let d = r.dragging;
-            r.dragging = false;
-            d
-        } else {
-            false
-        }
-    });
-    if was_dragging {
-        ReleaseCapture();
-    }
-}
-

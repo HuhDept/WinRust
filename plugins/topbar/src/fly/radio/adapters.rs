@@ -91,7 +91,7 @@ pub(in crate::fly) unsafe fn join_with(i: usize, way: usize) {
     } else if !secure {
         NETS.with_borrow(|l| wifi_join(&l[i], "", &g));
     } else if matches!(auth, 4 | 7 | 9) {
-        PASS.set(Some((i, String::new(), g)));
+        PASS.set(Some((i, Line::password(), g)));
     } else {
         open(&wide("ms-settings:network-wifi"));
         close();

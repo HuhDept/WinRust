@@ -61,7 +61,6 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         reset_start_wheel();
         SEL.set(0);
         CHOSEN.set(false);
-        PASS.set(None);
         NOTE.set(String::new());
         CONFIRM.set(-1);
         POWER_MENU.set(false);
@@ -73,7 +72,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             cal_wheel::glide::rest(); // and the weeks stand: they glide only when the month is turned
         }
         SELDAY.set((0, 0, 0)); // each opening starts on today
-        REM_TEXT.set(String::new());
+        fields::reset();
         REM_EVERY.set(crate::rem::Every::Once);
         quick_time::dismiss();
         REM_PAST.set(false);

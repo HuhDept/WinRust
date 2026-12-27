@@ -79,7 +79,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
         WM_MOUSELEAVE if k == Kind::Cal => {
             if OVER.take().is_some() { InvalidateRect(hw, null(), 0); }
         }
-        WM_LBUTTONDOWN => {
+        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
             let hit = act_at(k, x, y);
             if k == Kind::Cal && hit.is_none() && quick_time::dismiss() {
                 InvalidateRect(hw, null(), 0);
@@ -97,6 +97,8 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                     SetCapture(hw);
                 } else if a == Act::StartScroll {
                     start_bar::press(hw, y);
+                } else if a == Act::PinGroupTitle {
+                    group_rename_press(hw, rc, x, wp & 4 != 0, msg == WM_LBUTTONDBLCLK); // MK_SHIFT
                 } else if let Act::PinItem(idx) = a {
                     if crate::start_win7() {
                         run_act(a, rc, x);
@@ -135,6 +137,9 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                 }
                 (Kind::Start, Some((_, Act::PinGroupBackdrop))) => {
                     close_pin_group(hw, true);
+                }
+                (Kind::Start, Some((rc, Act::PinGroupTitle))) => {
+                    group_rename_context(hw, Some((rc, POINT { x, y })));
                 }
                 (Kind::Start, Some((_, Act::PinGroupMember(m)))) => {
                     commit_group_rename(hw);
@@ -177,6 +182,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
             if start_bar::release(hw) {
                 return 0;
             }
+            handle_group_rename_move(hw, 1, x); // final selection position before releasing capture
             end_group_rename_drag();
             if let Some(d) = PIN_DRAG.take() {
                 finish_pin_drag(hw, d, x, y);

@@ -55,8 +55,9 @@ pub(super) fn dismiss() -> bool { OPEN.replace(false) }
 fn apply(index: usize, now: (i32, i32, i32, i32, i32)) {
     let (y, m, d, h, min) = TIMES[index].target(now);
     REM_TEXT.with_borrow_mut(|draft| {
-        let body = crate::rem::without_time(draft);
-        *draft = format!("{h:02}:{min:02} {body}");
+        let body = crate::rem::without_time(&draft.text);
+        *draft = Line::selected(format!("{h:02}:{min:02} {body}"));
+        draft.collapse();
     });
     CAL.set((y, m));
     SELDAY.set((y, m, d));
@@ -83,7 +84,7 @@ fn row(i: usize) -> RECT {
 
 fn enabled() -> bool {
     // Never truncate a full draft to fit the six-character time prefix.
-    REM_TEXT.with_borrow(|draft| crate::rem::without_time(draft).chars().count() <= 74)
+    REM_TEXT.with_borrow(|draft| crate::rem::without_time(&draft.text).chars().count() <= 74)
 }
 
 pub(super) fn hit(x: i32, y: i32) -> Option<(RECT, Act)> {
@@ -138,18 +139,18 @@ mod tests {
     fn preset_replaces_only_the_clock_and_selects_the_target_day() {
         let now = (2026, 12, 31, 23, 55);
         REM_PAST.set(true);
-        REM_TEXT.set("9:05 Позвонить 家人".into());
+        REM_TEXT.set(Line::selected("9:05 Позвонить 家人".into()));
         apply(0, now);
         assert_eq!(CAL.get(), (2027, 1));
         assert_eq!(pick_day(), (2027, 1, 1));
         assert!(!REM_PAST.get());
-        assert_eq!(REM_TEXT.take(), "00:25 Позвонить 家人");
-        REM_TEXT.set("Plan: tomorrow".into());
+        assert_eq!(REM_TEXT.take().text, "00:25 Позвонить 家人");
+        REM_TEXT.set(Line::selected("Plan: tomorrow".into()));
         apply(6, now);
-        assert_eq!(REM_TEXT.take(), "15:00 Plan: tomorrow");
+        assert_eq!(REM_TEXT.take().text, "15:00 Plan: tomorrow");
         apply(1, now);
-        assert_eq!(REM_TEXT.take(), "00:55 ");
-        REM_TEXT.set("字".repeat(75));
+        assert_eq!(REM_TEXT.take().text, "00:55 ");
+        REM_TEXT.set(Line::selected("字".repeat(75)));
         assert!(!enabled());
     }
 

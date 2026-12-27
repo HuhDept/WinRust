@@ -1,5 +1,5 @@
 //! The keys of the calendar: the arrows pick another day, PageUp and PageDown another month, Home is today.
-//! The field below the month has no caret to move, so they are free while a reminder is typed.
+//! When the reminder has focus, fields::message handles horizontal navigation first.
 
 use super::*;
 use super::actions_panel::run_panel_act;

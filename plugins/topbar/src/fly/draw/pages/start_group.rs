@@ -1,7 +1,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use super::*;
-use super::start_tiles::{lerp_rect, tile_inset, accent_argb, draw_pin_tile};
+use super::start_tiles::{lerp_rect, tile_inset, draw_pin_tile};
 
 #[allow(clippy::too_many_arguments)]
 pub(in crate::fly::draw) unsafe fn paint_open_group(dc: HDC, w: i32, h: i32, apps: &[AppEntry], card: u32, f_small: HFONT, f_txt: HFONT, f_title: HFONT, px: i32, active_drag: Option<PinDrag>) {
@@ -27,9 +27,8 @@ pub(in crate::fly::draw) unsafe fn paint_open_group(dc: HDC, w: i32, h: i32, app
     let clip = inset(cur, sc(2));
     IntersectClipRect(dc, clip.left, clip.top, clip.right, clip.bottom);
     let title_rc = group_title_rect(target);
-    let rename = GROUP_RENAME.with_borrow(|r| r.clone());
-    let renaming = rename.is_some();
-    if let Some(ren) = rename {
+    let renaming = GROUP_RENAME.with_borrow(Option::is_some);
+    if renaming {
         fill(dc, title_rc, mix(card, pal().text, 0.06), sc(8));
         let line_h = sc(2).max(2);
         let us = SaveDC(dc);
@@ -37,36 +36,7 @@ pub(in crate::fly::draw) unsafe fn paint_open_group(dc: HDC, w: i32, h: i32, app
         fill(dc, title_rc, pal().accent, sc(8));
         RestoreDC(dc, us);
         SelectObject(dc, f_title);
-        let inner = RECT { left: title_rc.left + sc(10), right: title_rc.right - sc(10), ..title_rc };
-        let mut full_rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-        if !ren.buf.is_empty() {
-            DrawTextW(dc, wide(&ren.buf).as_ptr(), -1, &mut full_rc, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
-        }
-        let tx = ((inner.left + inner.right - full_rc.right) / 2).max(inner.left);
-        let (lo, hi) = ren.sel_range();
-        if lo < hi {
-            let measure = |ci: usize| -> i32 {
-                if ci == 0 {
-                    return 0;
-                }
-                let b = char_byte_idx(&ren.buf, ci);
-                let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-                DrawTextW(dc, wide(&ren.buf[..b]).as_ptr(), -1, &mut rc, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
-                rc.right
-            };
-            let (x0, x1) = ((tx + measure(lo)).max(inner.left), (tx + measure(hi)).min(inner.right));
-            fill_alpha(dc, RECT { left: x0 - sc(1), top: title_rc.top + sc(4), right: x1 + sc(1), bottom: title_rc.bottom - sc(5) }, accent_argb(0x48), sc(4));
-        }
-        text(dc, &ren.buf, RECT { left: tx, right: inner.right, ..title_rc }, pal().text, DT_LEFT);
-        if lo == hi && CARET_ON.get() {
-            let b = char_byte_idx(&ren.buf, ren.cursor.min(ren.buf.chars().count()));
-            let mut pre_rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-            if b > 0 {
-                DrawTextW(dc, wide(&ren.buf[..b]).as_ptr(), -1, &mut pre_rc, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
-            }
-            let caret_x = (tx + pre_rc.right).min(inner.right - sc(2));
-            fill(dc, RECT { left: caret_x, top: title_rc.top + sc(6), right: caret_x + sc(2).max(1), bottom: title_rc.bottom - sc(6) }, pal().accent, 0);
-        }
+        paint_group_rename(dc, title_rc);
     } else {
         glow(dc, title_rc.top * 4096 + title_rc.left + 1_000_000, !drag_on && over == Some(Act::PinGroupTitle), title_rc, card, mix(card, pal().text, 0.06), sc(8));
         SelectObject(dc, f_title);

@@ -163,10 +163,8 @@ fn compose(result: Option<String>, preedit: String, cursor: i32) -> bool {
     let Some(result) = result.filter(|s| !s.is_empty()) else { return false };
     if FLY.get() == Some(Kind::Cal) {
         REM_PAST.set(false);
-        REM_TEXT.with_borrow_mut(|t| {
-            let left = 80usize.saturating_sub(t.chars().count());
-            t.extend(result.chars().take(left));
-        });
+        fields::focus_reminder();
+        REM_TEXT.with_borrow_mut(|line| line.insert(&result, 80));
     } else {
         QUERY.with_borrow_mut(|q| insert(q, &result));
     }
@@ -218,8 +216,23 @@ pub(super) unsafe fn message(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Opti
 /// Use the selected font and actual field rectangle in both Start styles.
 pub(super) unsafe fn paint(dc: HDC, query: &str, field: RECT) -> bool {
     let preedit = PREEDIT.with_borrow(Clone::clone);
-    let selected = selection(query);
-    let at = query_caret(query);
+    let (selected, at) = if FLY.get() == Some(Kind::Cal) {
+        if preedit.is_empty() {
+            let point = REM_TEXT.with_borrow_mut(|line| {
+                line.draw_focus(dc, field, fields::reminder_focused());
+                line.caret_point()
+            });
+            if let Some(pt) = point {
+                let anchor = (pt.x, field.top + sc(8), field.bottom - sc(8));
+                if ANCHOR.replace(Some(anchor)) != Some(anchor) { position(FH.get()); }
+            }
+            return !query.is_empty();
+        }
+        let (a, b) = REM_TEXT.with_borrow(Line::selection);
+        (Some((a.min(b), a.max(b))), b)
+    } else {
+        (selection(query), query_caret(query))
+    };
     let (start, end) = if preedit.is_empty() { (at, at) } else { selected.unwrap_or((at, at)) };
     let mut line: Vec<u16> = query[..start].encode_utf16().collect();
     let base = line.len();
@@ -427,19 +440,21 @@ mod tests {
         reset();
         FLY.set(Some(Kind::Cal));
         QUERY.set("keep".into());
-        REM_TEXT.set("15:30 ".into());
+        REM_TEXT.set(Line::selected("15:30 ".into()));
+        REM_TEXT.with_borrow_mut(Line::collapse);
         REM_PAST.set(true);
         assert!(!compose(None, "dadian".into(), 6));
-        assert_eq!(REM_TEXT.with_borrow(Clone::clone), "15:30 ");
+        assert_eq!(REM_TEXT.with_borrow(|t| t.text.clone()), "15:30 ");
         assert!(REM_PAST.get());
         assert!(compose(Some("打电话".into()), String::new(), 0));
-        assert_eq!(REM_TEXT.with_borrow(Clone::clone), "15:30 打电话");
+        assert_eq!(REM_TEXT.with_borrow(|t| t.text.clone()), "15:30 打电话");
         assert!(!REM_PAST.get());
         assert_eq!(QUERY.with_borrow(Clone::clone), "keep");
-        REM_TEXT.set("a".repeat(78));
+        REM_TEXT.set(Line::selected("a".repeat(78)));
+        REM_TEXT.with_borrow_mut(Line::collapse);
         assert!(compose(Some("中文字".into()), String::new(), 0));
-        assert_eq!(REM_TEXT.with_borrow(|t| t.chars().count()), 80);
-        assert!(REM_TEXT.with_borrow(|t| t.ends_with("中文")));
+        assert_eq!(REM_TEXT.with_borrow(|t| t.text.chars().count()), 80);
+        assert!(REM_TEXT.with_borrow(|t| t.text.ends_with("中文")));
         FLY.set(None);
         reset();
     }

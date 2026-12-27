@@ -144,12 +144,12 @@ pub(super) fn every_label(e: crate::rem::Every) -> &'static str {
 
 /// Adds what is typed as a reminder for the picked day (Enter / the Add button).
 pub(super) fn rem_commit() {
-    let text = REM_TEXT.take();
+    let draft = REM_TEXT.take();
     let now = crate::rem::now();
-    match crate::rem::parse(&text, pick_day(), now).map(|r| crate::rem::repeating(r, REM_EVERY.get(), now)) {
+    match crate::rem::parse(&draft.text, pick_day(), now).map(|r| crate::rem::repeating(r, REM_EVERY.get(), now)) {
         // a time already gone would fire at once and vanish: refuse it and say so
         Some(r) if r.at <= now => {
-            REM_TEXT.set(text);
+            REM_TEXT.set(draft);
             REM_PAST.set(true);
         }
         Some(r) => {
@@ -157,8 +157,8 @@ pub(super) fn rem_commit() {
             crate::rem::add(r);
         }
         None => {
-            REM_PAST.set(crate::rem::bad_time(&text));
-            REM_TEXT.set(text);
+            REM_PAST.set(crate::rem::bad_time(&draft.text));
+            REM_TEXT.set(draft);
         }
     }
 }

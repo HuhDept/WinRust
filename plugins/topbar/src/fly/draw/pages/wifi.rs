@@ -78,24 +78,16 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
         let ky = (sw.top + sw.bottom) / 2;
         fill(dc, RECT { left: kx - kr, top: ky - kr, right: kx + kr, bottom: ky + kr }, rgb(255, 255, 255), 2 * kr);
         let rs = rects(k);
-        let pass = PASS.with_borrow(|p| p.clone());
-        if let Some((i, p, _)) = pass {
+        let pass = PASS.with_borrow(|p| p.as_ref().map(|(i, _, _)| *i));
+        if let Some(i) = pass {
             let name = NETS.with_borrow(|n| n.get(i).map(|n| n.ssid.clone()).unwrap_or_default());
             SelectObject(dc, f_txt);
             text(dc, &tf!("Пароль для «{name}»", "Password for “{name}”", ar: "كلمة المرور لـ“{name}”", ja: "「{name}」のパスワード", pt: "Senha de “{name}”", zh: "“{name}”的密码", es: "Contraseña para «{name}»", de: "Kennwort für „{name}“", fr: "Mot de passe de « {name} »", tr: "\"{name}\" parolası", tw: "「{name}」的密碼", uk: "Пароль для «{name}»", pl: "Hasło do „{name}”"), r(18, 62, w - 18, 84), pal().text, DT_LEFT);
             fill(dc, r(16, 90, w - 16, 128), pal().accent, sc(10));
             fill(dc, r(18, 92, w - 18, 126), card, sc(8));
-            let dots = "•".repeat(p.chars().count());
-            text(dc, &dots, r(30, 90, w - 30, 128), pal().text, DT_LEFT);
-            // a blinking caret after the dots
-            if (now_ms() / 530).is_multiple_of(2) {
-                let mut tr = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-                let wd = wide(&dots);
-                DrawTextW(dc, wd.as_ptr(), -1, &mut tr, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
-                let cx = sc(30) + tr.right - tr.left + sc(2);
-                fill(dc, RECT { left: cx, top: sc(100), right: cx + sc(2), bottom: sc(118) }, pal().accent, 0);
-            }
-            BUSY.set(true);
+            PASS.with_borrow_mut(|pass| {
+                if let Some((_, line, _)) = pass { line.draw(dc, r(30, 90, w - 30, 128)); }
+            });
             SelectObject(dc, f_small);
             text(dc, t!("Enter — подключиться · Esc — отмена", "Enter — connect · Esc — cancel", ar: "Enter — اتصال · Esc — إلغاء", ja: "Enter — 接続 · Esc — キャンセル", pt: "Enter — conectar · Esc — cancelar", zh: "Enter — 连接 · Esc — 取消", es: "Enter — conectar · Esc — cancelar", de: "Enter — verbinden · Esc — abbrechen", fr: "Entrée — connecter · Échap — annuler", tr: "Enter - bağlan · Esc - iptal", tw: "Enter — 連線 · Esc — 取消", uk: "Enter — підключитися · Esc — скасувати", pl: "Enter — połącz · Esc — anuluj"), r(18, 136, w - 18, 156), pal().dim, DT_LEFT);
         } else {
