@@ -151,6 +151,10 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
             t!("Windows 10", "Windows 10", ja: "Windows 10", pt: "Windows 10", zh: "Windows 10", cs: "Windows 10", es: "Windows 10", de: "Windows 10", fr: "Windows 10", tr: "Windows 10", tw: "Windows 10", ko: "Windows 10", uk: "Windows 10", pl: "Windows 10").into(),
             t!("Windows 11", "Windows 11", ja: "Windows 11", pt: "Windows 11", zh: "Windows 11", cs: "Windows 11", es: "Windows 11", de: "Windows 11", fr: "Windows 11", tr: "Windows 11", tw: "Windows 11", ko: "Windows 11", uk: "Windows 11", pl: "Windows 11").into(),
         ], Some(start_logo_index(read_opt("topbar-start-icon.txt")))),
+        32 => (vec![
+            t!("Справа", "Right", ar: "يمين", ja: "右", pt: "Direita", zh: "右侧", es: "Derecha", de: "Rechts", fr: "Droite", tr: "Sağ", tw: "右側", ko: "오른쪽", uk: "Справа").into(),
+            t!("Слева", "Left", ar: "يسار", ja: "左", pt: "Esquerda", zh: "左侧", es: "Izquierda", de: "Links", fr: "Gauche", tr: "Sol", tw: "左側", ko: "왼쪽", uk: "Зліва").into(),
+        ], Some(read_opt("topbar-notify-side.txt").min(1) as usize)),
         _ => super::editors::extra_choices(id).unwrap_or((vec![], None)),
     }
 }
@@ -192,6 +196,7 @@ pub(super) fn choose(id: u8, i: usize) {
         25 => { let f = clock_format(); set_clock_format(ClockFormat { date: i.min(3) as u8, ..f }); }
         29 => write_opt(super::HIDE_SLIDE_FILE, if i <= 2 { i as u32 } else { 0 }, 0),
         30 => write_opt("topbar-start-icon.txt", match i { 1 => 1, 2 => 2, _ => 0 }, 0),
+        32 => write_opt("topbar-notify-side.txt", i.min(1) as u32, 0),
         _ => { super::editors::extra_choose(id, i); }
     }
 }

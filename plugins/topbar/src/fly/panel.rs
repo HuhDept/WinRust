@@ -34,6 +34,7 @@ fn detach_active() -> HWND {
 
 pub(super) fn close_with(glass: bool, motion_enabled: bool) {
     let h = detach_active();
+    if FLY.get().is_none() { unsafe { crate::notify_ui::flush_pending(); } }
     let fade = should_fade_out(glass, motion_enabled);
     if h.is_null() {
         if !fade { unsafe { kill_ghost() }; }

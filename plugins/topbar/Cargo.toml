@@ -20,6 +20,8 @@ dhat = { version = "0.3", optional = true } # heap profiling behind the `dhat` f
 [features]
 # Heap-profile the bar's allocations: cargo test -p topbar --features dhat bench_background -- --ignored --nocapture
 dhat = ["dep:dhat"]
+# Standalone interactive notification preview binary: never touches the live shell or taskbar.
+notify-preview = []
 
 [build-dependencies]
 embed-resource = "3"

@@ -15,6 +15,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
     }
     if msg != 0 && msg == winrust_common::quiet::msg() {
         quiet::reload(); // the notification centre turned "Do not disturb"
+        notify_ui::on_quiet_changed();
         return 0;
     }
     if msg != 0 && msg == i18n::style::bar_settings_msg() {
@@ -37,6 +38,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         for popup in [SWWND.get(), thumbs::PVWND.get(), TIPWND.get(), TRAYFLY.get()] {
             if !popup.is_null() && IsWindowVisible(popup) != 0 { InvalidateRect(popup, null(), 0); }
         }
+        notify_ui::on_theme_changed();
     }
     // another program (Settings) changed the look: the bar moves, resizes and repaints at once
     if msg == i18n::style::msg() && BAR.load(Relaxed) == hwnd as isize {
@@ -150,14 +152,10 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         DESKTOP_CHANGED => popups::show_desktop_osd(hwnd),
         BRIGHTNESS_SET => bar_wheel::on_brightness_set(hwnd, wp as i32),
         TOAST => {
-            let fresh: Vec<notif::Note> = notif::FRESH.lock().unwrap().drain(..).collect();
-            if !fly::any_open() {
-                if let Some(n) = fresh.last() { island::note(&n.app, &n.text); }
-                let text = fresh.iter().map(|n| format!("{}\n{}", n.app, n.text)).collect::<Vec<_>>().join("\n\n");
-                if !text.is_empty() && show_tip(text, tip_cx(&bar_layout(hwnd), CLOCK), false) {
-                    SetTimer(hwnd, 6, 6000, None);
-                }
-            }
+            notify_ui::drain_and_show();
+        }
+        crate::notif_activate::ACTIVATE_DONE => {
+            notify_ui::apply_activate_result(wp as u64, lp);
         }
         SNIP if wp == 13 => say(hwnd, clip::color_notice(lp)), SNIP if wp == 14 => shot::auto_copy::show_pending(hwnd),
         SNIP if wp == 8 => clip::pin::global(lp as usize),
@@ -224,6 +222,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             if !apply_main_scale(main_bar_scale()) {
                 second::clear_icons();
             }
+            hide_taskbar_if_shown();
             place(hwnd);
         }
         // WM_DEVICECHANGE: DBT_DEVICEREMOVECOMPLETE / DBT_DEVICEREMOVEPENDING. Let the shell send NIM_DELETE first, then prune
@@ -234,6 +233,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             SetTimer(hwnd, 43, 700, None);
         }
         WM_SETTINGCHANGE if wp == SPI_SETWORKAREA as usize => {
+            hide_taskbar_if_shown();
             if work_area_drifted() && may_fix_drift() { fix_work_area_drift(hwnd); }
         }
         WM_WTSSESSION_CHANGE => session_changed(hwnd, wp as u32),
@@ -244,6 +244,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             liquid::stop(); shelf::release(); mac::release_unused();
             lang::stop(); desk_icons::reset(); popups::stop_desktop_watch();
             drop_target::uninstall(hwnd);
+            notify_ui::on_destroy();
             let mut ab: APPBARDATA = zeroed();
             ab.cbSize = size_of::<APPBARDATA>() as u32;
             ab.hWnd = hwnd;
@@ -289,6 +290,7 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     if moved { apply_main_scale(main_bar_scale()); refresh_windows(); }
     if hint == 1 { island::preview_size(next[Opt::IslandAlertSize as usize]); } else { island::update(); }
     if diff(Opt::NeverCombine) || diff(Opt::SideTitles) || diff(Opt::AppIconPx) || diff(Opt::JoinCopies) { refresh_buttons(); }
+    if diff(Opt::NotifySide) || diff(Opt::NoToasts) || diff(Opt::FloatDock) { notify_ui::on_theme_changed(); }
     second::invalidate();
     if second::follow_settings() | clock_changed | moved || old != next { relook(true); }
 }
