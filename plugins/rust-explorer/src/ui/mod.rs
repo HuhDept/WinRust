@@ -29,6 +29,7 @@ mod chrome;
 mod nav_pins;
 mod drives;
 mod nav_sections;
+mod nav_save;
 pub(crate) mod drive_tiles;
 mod nav_bar;
 mod nav_layout;
@@ -70,6 +71,8 @@ pub use drives::{command_row, FAVORITES, MAPDRIVE, drive_rows, drive_text, nav_d
 pub(crate) use drives::*;
 pub use nav_sections::{nav_init, section_folded, set_section_folded, Section};
 pub(crate) use nav_sections::*;
+pub use nav_save::{nav_follow, place_to_save, SAVENET};
+pub(crate) use nav_save::*;
 pub(crate) use drive_tiles::{free_text, usage_bar};
 pub use nav_layout::{layout_children};
 pub(crate) use nav_layout::*;
