@@ -173,9 +173,11 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         SNIP if wp == 7 => rec_notice(hwnd),
         SNIP if wp == 6 && rec::running() => rec::stop(), // Win+Shift+R again
         SNIP => match shot::NoticeMessage::from_id(wp) {
-            Some(shot::NoticeMessage::AutoCopyReady) => shot::auto_copy::show_pending(hwnd),
-            Some(shot::NoticeMessage::UploadStarted) => uploading_notice(hwnd),
-            Some(shot::NoticeMessage::UploadFinished) => upload_notice(hwnd),
+            Some(notice) => notice.dispatch(
+                || shot::auto_copy::show_pending(hwnd),
+                || uploading_notice(hwnd),
+                || upload_notice(hwnd),
+            ),
             None => {
                 // the screen is copied as it is now: an open menu is in the picture, and the dimmed copy then covers
                 // everything of ours (the desktop corner would take the selection's first click)

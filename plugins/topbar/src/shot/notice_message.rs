@@ -18,6 +18,15 @@ impl NoticeMessage {
             _ => None,
         }
     }
+
+    /// Execute only the handler selected by this notice.
+    pub(crate) fn dispatch<R>(self, auto_copy: impl FnOnce() -> R, upload_started: impl FnOnce() -> R, upload_finished: impl FnOnce() -> R) -> R {
+        match self {
+            Self::AutoCopyReady => auto_copy(),
+            Self::UploadStarted => upload_started(),
+            Self::UploadFinished => upload_finished(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -31,6 +40,20 @@ mod tests {
         }
         // Keep completion on the existing ID; preserve auto-copy and give upload-start a new ID.
         assert_eq!((UploadFinished as usize, AutoCopyReady as usize, UploadStarted as usize), (4, 14, 15));
+    }
+
+    #[test]
+    fn dispatch_runs_only_the_matching_handler() {
+        use std::cell::RefCell;
+        let calls = RefCell::new(Vec::new());
+        for id in [15, 14, 4] {
+            super::NoticeMessage::from_id(id).unwrap().dispatch(
+                || calls.borrow_mut().push("auto-copy"),
+                || calls.borrow_mut().push("upload-start"),
+                || calls.borrow_mut().push("upload-finished"),
+            );
+        }
+        assert_eq!(calls.into_inner(), ["upload-start", "auto-copy", "upload-finished"]);
     }
 
     #[test]
