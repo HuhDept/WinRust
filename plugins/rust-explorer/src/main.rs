@@ -145,7 +145,7 @@ fn main() {
     unsafe {
         // DPI awareness is declared in the manifest. The screen DPI is just the startup default.
         ui::init_scale();
-        ui::gdiplus_start(); ownstyle::load(); icons_only::reload();
+        ui::gdiplus_start(); ownstyle::load(); icons_only::reload(); desk_arrow::reload();
         ui::dark_mode();
         InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
         if bin { sh::init(); return recycle::run(); } // OLE: for dragging out
