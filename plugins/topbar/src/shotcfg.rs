@@ -1,19 +1,11 @@
-//! topbar: the screenshot settings that are text (topbar-shot.txt), the file name template, the capture hotkey and the
-//! upload's command line. No window and no network here, so all of it is tested on the host.
+//! topbar: the screenshot settings that are text (topbar-shot.txt), the file name template and the capture hotkey.
+//! No window and no network here, so all of it is tested on the host.
 
-/// `%APPDATA%\topbar-shot.txt`: `key = value` lines, `#` comments.
+/// `%APPDATA%\topbar-shot.txt`: `key = value` lines, `#` comments. Unknown keys are left alone.
 #[derive(Default, Clone, PartialEq, Debug)]
 pub(crate) struct Cfg {
     pub folder: String, // empty: Pictures\Screenshots
     pub name: String,
-    pub url: String,
-    pub method: String,
-    pub body: String,
-    pub file_field: String,
-    pub fields: Vec<(String, String)>,
-    pub headers: Vec<(String, String)>,
-    pub template: String, // the json / xml body
-    pub link: String,     // where the picture's address is in a JSON answer ("attachments.0.url"); empty: the whole answer
 }
 
 pub(crate) const DEFAULT_NAME: &str = "Screenshot %Y-%m-%d %H-%M-%S";
@@ -26,19 +18,7 @@ pub(crate) fn parse(text: &str) -> Cfg {
         match k {
             "folder" => c.folder = v,
             "name" => c.name = v,
-            "url" => c.url = v,
-            "method" => c.method = v.to_ascii_uppercase(),
-            "body" => c.body = v.to_ascii_lowercase(),
-            "file_field" => c.file_field = v,
-            "template" => c.template = v,
-            "link" => c.link = v,
-            _ => {
-                if let Some(k) = k.strip_prefix("field.") {
-                    c.fields.push((k.to_string(), v));
-                } else if let Some(k) = k.strip_prefix("header.") {
-                    c.headers.push((k.to_string(), v));
-                }
-            }
+            _ => {}
         }
     }
     c
@@ -184,93 +164,13 @@ pub(crate) fn hotkey_allowed(set: u32) -> bool {
 // ---------- after the capture ----------
 
 /// What `save_bitmap` hands back: the file's path ("": none wanted) when anything worked. Err: a file was wanted and not
-/// written; it holds whether the picture is on the clipboard all the same.
+/// written; it holds whether the picture is on the clipboard all the same. `sent` is false since the generic uploader is gone.
 pub(crate) fn outcome(file_wanted: bool, saved: String, clip: bool, sent: bool) -> Result<Option<String>, bool> {
     if file_wanted && saved.is_empty() {
         return Err(clip);
     }
     Ok((!saved.is_empty() || clip || sent).then_some(saved))
 }
-
-// ---------- upload ----------
-
-fn base64(data: &[u8]) -> String {
-    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
-    for c in data.chunks(3) {
-        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
-        for i in 0..4 {
-            out.push(if i <= c.len() { A[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
-        }
-    }
-    out
-}
-
-/// The arguments of curl.exe for this upload and what goes to its standard input. The bar runs elevated and the settings
-/// file is the user's to write, so nothing from it may make curl read a local file or speak anything but HTTP(S).
-pub(crate) fn upload(c: &Cfg, name: &str, mime: &str, picture: &[u8]) -> Result<(Vec<String>, Vec<u8>), &'static str> {
-    let method = if c.method.is_empty() { "POST" } else { &c.method };
-    if !["GET", "POST", "PUT", "PATCH"].contains(&method) {
-        return Err("method");
-    }
-    let url = c.url.replace("%name", &name.replace('%', "%25").replace(' ', "%20").replace('#', "%23").replace('?', "%3F").replace('&', "%26"));
-    if !url.starts_with("https://") && !url.starts_with("http://") {
-        return Err("url");
-    }
-    // -q first: no .curlrc from the user's profile
-    let mut a: Vec<String> = ["-q", "-sS", "--fail-with-body", "--max-time", "60", "--proto", "=http,https", "--globoff", "-X", method].map(String::from).to_vec();
-    let header = |a: &mut Vec<String>, k: &str, v: &str| {
-        if !k.starts_with('@') {
-            a.extend(["-H".to_string(), format!("{k}: {v}")]);
-        }
-    };
-    for (k, v) in &c.headers {
-        header(&mut a, k, v);
-    }
-    let body = if c.body.is_empty() { "multipart" } else { &c.body };
-    let fill = |v: &str| if v.contains("%base64") { v.replace("%base64", &base64(picture)).replace("%name", name) } else { v.replace("%name", name) };
-    let mut stdin = Vec::new();
-    match body {
-        _ if method == "GET" => {}
-        "multipart" => {
-            for (k, v) in &c.fields {
-                a.extend(["--form-string".to_string(), format!("{k}={}", v.replace("%name", name))]);
-            }
-            let field = if c.file_field.is_empty() { "file" } else { &c.file_field };
-            if field.contains(['=', ';']) {
-                return Err("file_field");
-            }
-            let safe = name.replace(['"', ';', ','], "_");
-            a.extend(["-F".to_string(), format!("{field}=@-;filename=\"{safe}\";type={mime}")]);
-            stdin = picture.to_vec();
-        }
-        "form" | "json" | "xml" | "binary" => {
-            let kind = match body {
-                "form" => "application/x-www-form-urlencoded",
-                "json" => "application/json",
-                "xml" => "application/xml",
-                _ => mime,
-            };
-            if !c.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("content-type")) {
-                header(&mut a, "Content-Type", kind);
-            }
-            stdin = match body {
-                "binary" => picture.to_vec(),
-                "form" => c.fields.iter().map(|(k, v)| format!("{}={}", percent(k), percent(&fill(v)))).collect::<Vec<_>>().join("&").into_bytes(),
-                _ => fill(&c.template).into_bytes(),
-            };
-            a.extend(["--data-binary".to_string(), "@-".to_string()]);
-        }
-        _ => return Err("body"),
-    }
-    a.extend(["--url".to_string(), url]);
-    Ok((a, stdin))
-}
-
-fn percent(s: &str) -> String {
-    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -297,31 +197,30 @@ mod tests {
 
     #[test]
     fn config_round_trip() {
-        let text = "\u{feff}# c\nname = %window\nmethod=put\nfield.reqtype = fileupload\nheader.X = a=b\n";
-        let c = parse(text);
-        assert_eq!((c.name.as_str(), c.method.as_str()), ("%window", "PUT"));
-        assert_eq!(c.fields, [("reqtype".into(), "fileupload".into())]);
-        assert_eq!(c.headers, [("X".into(), "a=b".into())]);
+        let text = "\u{feff}# c\nname = %window\nurl = https://old.test/u\nfield.reqtype = fileupload\n";
+        assert_eq!(parse(text).name, "%window");
+        assert_eq!(parse(text).folder, "");
         assert_eq!(parse(&with_line(text, "name", "n")).name, "n");
         assert_eq!(parse(&with_line(text, "folder", r"D:\s")).folder, r"D:\s");
+        assert!(with_line(text, "name", "n").contains("url = https://old.test/u")); // unknown keys stay
     }
 
     #[test]
     fn settings_saved_as_utf16_or_ansi_are_read() {
-        let text = "folder = D:\\Снимки\nurl = https://x.test\n";
+        let text = "folder = D:\\Снимки\nname = Shot\n";
         let utf16 = |unit: fn(u16) -> [u8; 2]| "\u{feff}".encode_utf16().chain(text.encode_utf16()).flat_map(unit).collect::<Vec<u8>>();
         let latin1 = |b: &[u8]| b.iter().map(|&b| b as char).collect::<String>(); // stands for the ANSI code page
         for bytes in [text.into(), format!("\u{feff}{text}").into_bytes(), utf16(u16::to_le_bytes), utf16(u16::to_be_bytes)] {
             assert_eq!(parse(&decode(&bytes, latin1)), parse(text), "{:?}", &bytes[..4]);
         }
-        let c = parse(&decode(b"folder = D:\\Espa\xf1a\nurl = https://x.test\n", latin1));
-        assert_eq!((c.folder.as_str(), c.url.as_str()), ("D:\\España", "https://x.test"));
+        let c = parse(&decode(b"folder = D:\\Espa\xf1a\nname = Shot\n", latin1));
+        assert_eq!((c.folder.as_str(), c.name.as_str()), ("D:\\España", "Shot"));
     }
 
     #[test]
     fn settings_not_read_exactly_are_not_written_back() {
-        let ansi = b"name = Caf\xe9\nurl = https://x.test\n";
-        assert_eq!(parse(&decode(ansi, |b| String::from_utf8_lossy(b).into())).url, "https://x.test"); // read all the same
+        let ansi = b"name = Caf\xe9\nfolder = D:\\Shots\n";
+        assert_eq!(parse(&decode(ansi, |b| String::from_utf8_lossy(b).into())).folder, "D:\\Shots"); // read all the same
         assert_eq!(exact(ansi), None);
         assert_eq!(exact("name = Снимок\n# é\n".as_bytes()).as_deref(), Some("name = Снимок\n# é\n"));
         assert_eq!(exact(&["name = Снимок\n# ".as_bytes(), b"\xe9\n"].concat()), None); // UTF-8 but for one byte
@@ -353,22 +252,5 @@ mod tests {
         assert_eq!(outcome(false, s(""), true, false), Ok(Some(s("")))); // "To a file" is off
         assert_eq!(outcome(false, s(""), false, true), Ok(Some(s(""))));
         assert_eq!(outcome(false, s(""), false, false), Ok(None));
-    }
-
-    #[test]
-    fn uploads() {
-        assert_eq!(base64(b"Ma"), "TWE=");
-        let c = parse("url = https://x.test/u?n=%name\nfile_field = fileToUpload\nfield.userhash = @C:\\secret");
-        let (a, stdin) = upload(&c, "a b.png", "image/png", b"PNG").unwrap();
-        assert!(a.windows(2).any(|w| w == ["--form-string", "userhash=@C:\\secret"])); // never read as a file
-        assert!(a.contains(&"fileToUpload=@-;filename=\"a b.png\";type=image/png".to_string()));
-        assert!(a.contains(&"https://x.test/u?n=a%20b.png".to_string()));
-        assert_eq!(stdin, b"PNG");
-        assert!(upload(&parse("url = file:///c:/x"), "a", "image/png", b"").is_err());
-        assert!(upload(&parse("url = https://x.test\nmethod = DELETE"), "a", "image/png", b"").is_err());
-        let j = parse("url = https://x.test\nbody = json\ntemplate = {\"i\":\"%base64\"}\nheader.@f = x");
-        let (a, stdin) = upload(&j, "a", "image/png", b"Ma").unwrap();
-        assert_eq!(stdin, b"{\"i\":\"TWE=\"}");
-        assert!(!a.iter().any(|x| x.starts_with("@f")));
     }
 }

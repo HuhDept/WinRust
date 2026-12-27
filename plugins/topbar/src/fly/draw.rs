@@ -106,20 +106,13 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     let wdc = BeginPaint(hw, &mut ps);
     let mut cr: RECT = zeroed();
     GetClientRect(hw, &mut cr);
-    if cr.right <= 0 || cr.bottom <= 0 {
-        EndPaint(hw, &ps);
-        return;
-    }
+    if cr.right <= 0 || cr.bottom <= 0 { EndPaint(hw, &ps); return; }
     BUSY.set(false);
     // Keep the many antialiased GDI+ writes in a CPU-accessible DIB.
     let glass = fly_glass(k);
-    let win7_start = k == Kind::Start && crate::start_win7();
     let needs_dib = matches!(k, Kind::Start | Kind::Menu | Kind::Quick | Kind::Volume) || glass;
     let mut canvas = CANVAS.take();
-    if !canvas.resize(wdc, cr.right, cr.bottom, needs_dib) {
-        EndPaint(hw, &ps);
-        return;
-    }
+    if !canvas.resize(wdc, cr.right, cr.bottom, needs_dib) { EndPaint(hw, &ps); return; }
     let (dc, bits) = (canvas.dc, canvas.bits);
     let clean = SaveDC(dc); // a painter may leave a clip or colours behind
     if k == Kind::Start && !glass {
@@ -127,9 +120,31 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
         IntersectClipRect(dc, ps.rcPaint.left, ps.rcPaint.top, ps.rcPaint.right, ps.rcPaint.bottom);
     }
     PatBlt(dc, 0, 0, cr.right, cr.bottom, BLACKNESS); // the smooth corners blend with what is under them
-    // rounded shapes go straight into the pixels: GDI+ took most of a frame for the tiles of the quick panel, which
-    // clips nothing (the direct fill knows no clip region)
     let _frame = (glass || matches!(k, Kind::Quick | Kind::Volume)).then(|| crate::liquid::frame(dc, bits, cr.right, cr.bottom));
+    if let Some(look) = menus::desktop::current(k) {
+        look.paint(&mut canvas, cr);
+    } else {
+        paint_panel(hw, k, &mut canvas, cr, glass);
+    }
+    panel_keys::ring(dc, k);
+    if glass {
+        crate::liquid::present(hw, dc, bits, cr.right, cr.bottom);
+    } else {
+        BitBlt(wdc, 0, 0, cr.right, cr.bottom, dc, 0, 0, SRCCOPY);
+    }
+    RestoreDC(dc, clean);
+    CANVAS.set(canvas);
+    if wants_frame() {
+        winrust_common::frames::next(hw, 2); // next animation frame
+    } else {
+        KillTimer(hw, 2);
+    }
+    EndPaint(hw, &ps);
+}
+
+unsafe fn paint_panel(hw: HWND, k: Kind, canvas: &mut crate::surface::Surface, cr: RECT, glass: bool) {
+    let (dc, bits) = (canvas.dc, canvas.bits);
+    let win7_start = k == Kind::Start && crate::start_win7();
     let _pb = crate::liquid::Span::new("  p-base");
     if glass {
         crate::liquid::base(hw, bits, cr.right, cr.bottom, glass_radius(k), crate::liquid::Mat::Panel, false);
@@ -171,27 +186,11 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
         Kind::Start if crate::start_mac() => mac_start(dc, w, h, &hot, [f_txt, f_small, f_glyph, f_gs, f_semi]),
         Kind::Start => paint_start(dc, k, w, h, f_txt, f_small, f_glyph, f_semi, f_title, f_label),
     }
-    if k == Kind::Start {
-        start_bar::paint(dc);
-    }
+    if k == Kind::Start { start_bar::paint(dc); }
 
     if k != Kind::Cal { winrust_common::dwrite::finish_text_frame(); }
-    panel_keys::ring(dc, k);
     drop(_pc);
-    if glass {
-        crate::liquid::present(hw, dc, bits, cr.right, cr.bottom);
-    } else {
-        BitBlt(wdc, 0, 0, cr.right, cr.bottom, dc, 0, 0, SRCCOPY);
-    }
     SelectObject(dc, of);
-    RestoreDC(dc, clean);
-    CANVAS.set(canvas);
-    if wants_frame() {
-        winrust_common::frames::next(hw, 2); // next animation frame
-    } else {
-        KillTimer(hw, 2);
-    }
-    EndPaint(hw, &ps);
 }
 
 /// The section captions of the open menu (a jump list's "Tasks", "Recently closed"): small dim text over their rows, a

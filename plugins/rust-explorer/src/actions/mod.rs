@@ -147,14 +147,14 @@ mod as_admin;
 mod folder;
 pub(super) use folder::{folder_program, folder_program_label, switch_folder_program};
 mod from_zip;
-pub(super) use from_zip::{copy_paths, materialize, real_paths, taken, taken_out};
+pub(super) use from_zip::{copy_paths, materialize, drag_taken_by_job, real_paths, taken, taken_out};
 use from_zip::taken_by_job;
 #[cfg(test)]
 use from_zip::changed_after;
 mod opening;
 pub(super) use opening::{MOST, open_all, open_row};
 mod open;
-pub(crate) use open::{is_lnk, link_runas, shell_execute_path};
+pub(crate) use open::{ComGuard, is_lnk, link_runas, run_admin, run_admin_in, shell_execute_path};
 mod paste;
 mod pasted;
 mod shell_transfer;
@@ -230,7 +230,7 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
 }
 
 /// Opens a file with the user's default program on a worker thread (a zip too, when the folder menu's option is on,
-/// #1788). Shortcuts marked "Run as administrator" (`SLDF_RUNAS_USER`) use the Shell's default context-menu verb so
+/// #1788). Shortcuts marked "Run as administrator" (`SLDF_RUNAS_USER`) use the Shell's runas verb so
 /// elevation is preserved instead of running the unelevated `"open"` verb (#3106).
 fn shell_open(h: HWND, p: PathBuf) {
     // On a worker: a handler can hold the call a long time (Media Player's "play" verb starts its COM
@@ -242,7 +242,7 @@ fn shell_open(h: HWND, p: PathBuf) {
     let path = p;
     let (on_desk, request) = (desk(), wm::NETWORK_NAV.current());
     std::thread::spawn(move || unsafe {
-        let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
+        let _com = open::ComGuard::init_sta();
         let lnk = open::is_lnk(&path);
         let run_as = lnk && open::link_runas(&path);
         // a normal shortcut to a folder is that folder: Windows would open it in its own Explorer (#2455)

@@ -11,6 +11,8 @@ use winapi::um::winuser::*;
 mod actions;
 mod clicks;
 mod columns;
+mod hscroll;
+pub(crate) use hscroll::draw_bar;
 mod keyboard;
 mod layout;
 pub mod looks;
@@ -65,6 +67,7 @@ pub enum Hit {
     Row(usize),
     Chevron(usize),
     VBar,
+    HBar,
     PerfItem(usize),
     Setting(usize),
 }
@@ -86,6 +89,11 @@ pub struct Lay {
     /// The shown columns, left to right, as indices in `columns()`; `col_x` has their borders, one more than columns.
     pub cols: Vec<usize>,
     pub col_x: Vec<i32>,
+    /// The columns' own widths in pixels, and how far the table can be scrolled sideways (`hscroll`).
+    pub col_w: Vec<i32>,
+    pub hmax: i32,
+    /// The right edge of the first column, which stays in place.
+    pub pin: i32,
     pub vbar: R,
     pub perf_list: R,
     pub perf_items: Vec<R>,
@@ -119,6 +127,9 @@ pub struct Ui {
     pub mouse: (i32, i32),
     pub scroll: f64,
     pub drag: Option<(i32, f64)>,
+    /// Sideways position of a table, and the drag of its bar: (x of the press, the position then).
+    pub hscroll: f64,
+    pub hdrag: Option<(i32, f64)>,
     pub perf_sel: PerfKind,
     pub toast: Option<(String, Instant)>,
     pub tip: Option<(String, (i32, i32))>,

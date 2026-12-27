@@ -88,7 +88,7 @@ pub(super) unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
 }
 
 /// Screen x (horizontal) or screen y (vertical) of the middle of button `i` on this bar, when the bar shows it.
-unsafe fn button_cx(hwnd: HWND, i: i32) -> Option<i32> {
+pub(super) unsafe fn button_cx(hwnd: HWND, i: i32) -> Option<i32> {
     let (mut r, mut b): (RECT, RECT) = (zeroed(), zeroed());
     if GetClientRect(hwnd, &mut r) == 0 || GetWindowRect(hwnd, &mut b) == 0 {
         return None;

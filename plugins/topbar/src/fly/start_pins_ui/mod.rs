@@ -150,10 +150,16 @@ mod letters;
 mod nav;
 mod rail;
 mod rename;
+#[cfg(test)]
+mod all_list_tests;
 
-use grouped::{grouped_grid_nodes, list_row_left};
-use rail::{rail_geometry, RAIL_RESERVED};
-pub(in crate::fly) use rail::{active_rail, rail_jump_target, StartRailItem};
+use grouped::{grouped_grid_for_entries, grouped_list_nodes, list_row_left};
+#[cfg(test)]
+use grouped::grouped_grid_nodes;
+use rail::{rail_geometry_at_scroll, RAIL_RESERVED};
+#[cfg(test)]
+use rail::rail_geometry;
+pub(in crate::fly) use rail::{active_rail, rail_jump_target, rail_scroll, rail_scroll_limit, reset_rail_scroll, set_rail_scroll, StartRailItem};
 pub(in crate::fly) use all_list::{row_text_bounds, start_icon_sizes};
 use all_list::START_LIST_ICON_PX;
 pub(in crate::fly) use layout::{visible_pin_count, clamp_start_scroll, clip_to_vp, max_scroll_y, start_layout, start_node_rect, start_vp_bottom};

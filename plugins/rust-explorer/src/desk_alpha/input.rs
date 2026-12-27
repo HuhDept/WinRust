@@ -152,7 +152,7 @@ unsafe fn tile_lbutton_down(h: HWND, wp: WPARAM, pt: POINT, idx: usize) {
 
 unsafe fn apply_item_sel(list: HWND, mut want_fn: impl FnMut(&ItemLayout) -> bool, sync_list: bool) -> RECT {
     let sp = put(list, LVM_GETITEMSPACING, 0, 0) as u32;
-    let (cw, ch, px, fpx) = STATE.with_borrow(|s| (s.cw, s.ch, s.icon_px.max(1), s.font_px.max(10.0)));
+    let (cw, ch, px) = STATE.with_borrow(|s| (s.cw, s.ch, s.icon_px.max(1)));
     let cell_w = ((sp & 0xFFFF) as i32).max(px + ui::sc(28));
     let (pad_top, gap, pad_bot) = (ui::sc(6), ui::sc(5), ui::sc(6));
     let (mut changes, mut dirty) = (vec![], RECT { left: 0, top: 0, right: 0, bottom: 0 });
@@ -162,7 +162,8 @@ unsafe fn apply_item_sel(list: HWND, mut want_fn: impl FnMut(&ItemLayout) -> boo
             if want != it.sel {
                 let old = it.tile;
                 it.sel = want;
-                let th = ensure_label(&it.name, it.max_lbl_w, fpx, label_lines(want)).map_or((fpx * 1.4).ceil() as i32, |v| v.3);
+                let f = super::font::label_font_px_for_dpi(it.dpi);
+                let th = ensure_label(&it.name, it.max_lbl_w, f, label_lines(want), it.dpi).map_or((f * 1.4).ceil() as i32, |v| v.3);
                 let (new_r, _, lbl_top) = compute_tile_rect(it.cx, it.iy, px, cell_w, th, pad_top, gap, pad_bot, cw, ch);
                 it.tile = new_r; it.lbl_top = lbl_top;
                 dirty = rect_union(dirty, rect_inflate(rect_union(old, new_r), 6));

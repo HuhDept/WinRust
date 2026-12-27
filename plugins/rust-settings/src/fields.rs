@@ -62,8 +62,49 @@ pub(super) unsafe extern "system" fn edit_proc(h: HWND, msg: u32, wp: WPARAM, lp
                 0
             }
             WM_CHAR if wp == 13 || wp == 27 || (matches!(wp, 1 | 6 | 9 | 11) && GetDlgCtrlID(h) == APP_SEARCH) => 0,
+            WM_CHAR if wp == 1 => { SendMessageW(h, EM_SETSEL, 0, -1); 0 } // Ctrl+A in a prompt
             WM_CHAR if wp == winrust_common::edits::CTRL_BACKSPACE => { winrust_common::edits::delete_word(h); 0 }
             _ => CallWindowProcW(std::mem::transmute::<isize, WNDPROC>(EDIT_PROC.load(std::sync::atomic::Ordering::Relaxed)), h, msg, wp, lp),
         }
+    }
+}
+
+/// Moves the edit fields (the prompt's field, the Apps search and the sidebar search) to where the layout at `dpi` draws them.
+pub(crate) unsafe fn place_edits(hwnd: HWND, dpi: i32) {
+    unsafe {
+        let ed = APP.with_borrow(|a| a.edit);
+        let search = GetDlgItem(hwnd, APP_SEARCH);
+        let nav = GetDlgItem(hwnd, sidebar::NAV_SEARCH);
+        if ed != 0 || !search.is_null() || !nav.is_null() {
+            let mut rc: RECT = std::mem::zeroed();
+            GetClientRect(hwnd, &mut rc);
+            if ed != 0 {
+                let e = bar(rc.right, rc.bottom, dpi).1;
+                MoveWindow(ed as HWND, e.left, e.top, e.right - e.left, e.bottom - e.top, 1);
+            }
+            if !search.is_null() {
+                let e = search_rect(rc.right, dpi).1;
+                MoveWindow(search, e.left, e.top, e.right - e.left, e.bottom - e.top, 1);
+            }
+            if !nav.is_null() {
+                let e = sidebar::field(dpi);
+                MoveWindow(nav, e.left, e.top, e.right - e.left, e.bottom - e.top, 1);
+            }
+        }
+    }
+}
+
+#[test]
+fn ctrl_a_selects_the_custom_dns_text() {
+    unsafe {
+        open_prompt(HWND_MESSAGE, Prompt::Dns("192.0.2.1, 192.0.2.2".into()));
+        let h = APP.with_borrow(|a| a.edit as HWND);
+        assert!(!h.is_null());
+        SendMessageW(h, EM_SETSEL, 4, 4); // move the caret off the initial selection
+        SendMessageW(h, WM_CHAR, 1, 1); // Ctrl+A
+        SendMessageW(h, WM_CHAR, b'9' as usize, 1);
+        let text = edit_text(h as isize);
+        close_prompt(HWND_MESSAGE);
+        assert_eq!(text, "9");
     }
 }

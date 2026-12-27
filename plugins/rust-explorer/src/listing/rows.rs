@@ -56,11 +56,13 @@ pub(crate) fn sort_column(h: HWND, list: HWND, c: usize, asc: bool) {
     if !desk() && !ui::searching() { folders::remember_sort(h, &cur_dir()); }
     let n = resort(list, c, asc);
     unsafe { ui::measure_columns(list, true) }; // the sort arrow moved: keep the widths the user set, widen if the arrow needs it
+    unsafe { InvalidateRect(put(list, LVM_GETHEADER, 0, 0) as HWND, ptr::null(), 0) }; // the header repaints only the clicked column by itself
     // a new era would also stop a search still streaming in
     if !search_live() { pictures::renumber(); }
     if ST.with_borrow(|st| st.thumbs) && !viewmode::list() { unsafe { ui::thumb_spacing(list) }; } // rows moved: fit their labels again
     put(list, LVM_REDRAWITEMS, 0, n as isize - 1);
     if c == 3 && !desk() { calc_dir_folder_sizes(h, true, None); }
+    if !desk() { unsafe { ui::status_dirty(h) }; } // it names the sort order
 }
 
 /// Explorer's "Type" column in short form: "File folder", "TXT file", "File".
@@ -113,6 +115,7 @@ pub(super) fn rows_sorted_complete(dir: &PathBuf, order: (usize, bool)) -> Optio
 
 fn read_sorted(dir: &PathBuf, (col, asc): (usize, bool), complete: bool) -> Result<Vec<Row>, Option<i32>> {
     if this_pc(dir) { return Ok(ui::drive_rows()); }
+    if is_home(dir) { return Ok(home::rows()); }
     if is_network(dir) {
         let mut rows: Vec<Row> = computers().ok_or(None)?.into_iter().map(|name| Row { display_date: None, name, dir: true, size: SIZE_UNKNOWN, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
         sort_rows(&mut rows, col, asc, None);
@@ -125,7 +128,7 @@ fn read_sorted(dir: &PathBuf, (col, asc): (usize, bool), complete: bool) -> Resu
     }
     let by = group_by(dir);
     if sh::is_portable(dir) {
-        let mut rows: Vec<Row> = sh::portable_rows(dir).ok_or(None)?.into_iter().map(|(name, folder)| Row { display_date: None, name, dir: folder, size: if folder { SIZE_UNKNOWN } else { 0 }, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+        let mut rows: Vec<Row> = sh::portable_rows(dir).ok_or(None)?.into_iter().map(|(name, folder, size)| Row { display_date: None, name, dir: folder, size: size.unwrap_or(SIZE_UNKNOWN), time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
         sort_rows(&mut rows, col, asc, None);
         return Ok(rows);
     }

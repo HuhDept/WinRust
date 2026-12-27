@@ -39,11 +39,11 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                         set_desktop_spacing(list);
                         place_desk_list(list);
                     }
-                    InvalidateRect(list, ptr::null(), 1);
                 }
-                InvalidateRect(h, ptr::null(), 1);
+                redraw_desktop(h);
             } else {
-                rowicons::refresh_types(); thumbicons::clear_cache();
+                rowicons::refresh_types();
+                thumbicons::clear_cache(); listing::pictures::clear_caches();
                 ui::restyle(h);
                 winrust_common::icons::apply_explorer(h);
             }
@@ -65,7 +65,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                     // The desktop spans the virtual screen, independently of the suggested window rectangle.
                     apply_icon_size(list);
                     place_desk_list(list);
-                    InvalidateRect(list, ptr::null(), 1);
+                    redraw_desktop(h);
                 } else {
                     rescale_thumbs();
                     ui::restyle(h); // re-measures the columns at the new DPI
@@ -81,11 +81,14 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             WM_SETTINGCHANGE | WM_DISPLAYCHANGE if desk() => {
                 desk::work_area_changed();
                 if m == WM_DISPLAYCHANGE {
+                    ui::set_dpi(ui::dpi_default());
+                    desk_alpha::clear_label_cache(); // resolution or monitor DPI changed: refresh the font and cached labels
+                    apply_icon_size(ST.with_borrow(|st| st.list));
                     reload_wall(); // monitors came, went or changed resolution: each one gets its picture again
                     let (vx, vy, vw, vh) = virt();
                     SetWindowPos(h, HWND_BOTTOM, vx, vy, vw, vh, SWP_NOACTIVATE); // WM_SIZE lays out
                     desk_alpha::invalidate_wallpaper(ST.with_borrow(|st| st.list));
-                    InvalidateRect(h, ptr::null(), 1);
+                    redraw_desktop(h);
                 } else if wp == SPI_SETDESKWALLPAPER as usize {
                     follow_wallpaper(h);
                 } else if wp == SPI_SETWORKAREA as usize {
@@ -176,7 +179,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             }
             wm::WM_UI => on_ui(h, wp, lp),
             // WM_DEVICECHANGE: a drive came or went (device tree changed, arrival, removal): debounce so bus resets don't stall (#186)
-            0x0219 if !desk() && matches!(wp, 0x0007 | 0x8000 | 0x8004) => { SetTimer(h, 9, 400, None); 1 }
+            0x0219 if !desk() && matches!(wp, 0x0007 | 0x8000 | 0x8004) => { navigate::ejected::device_event(h, wp, lp); SetTimer(h, 9, 400, None); 1 }
             WM_ERASEBKGND if desk() && desk::erase(wp as _, h) => 1,
             WM_WINDOWPOSCHANGING if desk() => { // the desktop never rises above other windows
                 let wp = &mut *(lp as *mut WINDOWPOS);
@@ -238,10 +241,10 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             WM_DIRSIZE => events::on_dirsize(h, wp),
             wm::WM_SIZE_OPTIONS if !desk() => { smart::changed(h, wp != 0); 0 }
             wm::WM_SIZE_RESULTS if !desk() => { smart::deliver(h, wp as u32); 0 }
-            WM_ICON => { on_found(wp); 0 }
+            WM_ICON => { rowicons::drain(h); 0 }
             WM_SEARCH => { on_search_step(h, wm::SEARCH.take(wp)); 0 }
             wm::WM_GONE => { drop_hits(h, wm::GONE.take(wp)); 0 }
-            WM_LOOK => { look(); 0 }
+            WM_LOOK => { look(h); 0 }
             WM_PICTURE => { listing::pictures::made_later(wp, lp); 0 }
             WM_THUMB => { listing::pictures::drain(h); 0 }
             WM_THUMB_ICON => { thumbicons::drain(h); 0 }
@@ -283,7 +286,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             // offers to shut down; DefWindowProcW would destroy the desktop, wallpaper and icons included (#189)
             WM_CLOSE if desk() => { power::ask(); 0 }
             WM_CLOSE if defer_job_close(h) => 0,
-            WM_DESTROY => { fences::trace("chrome WM_DESTROY (main window destroyed -> quit)"); wm::NETWORK_NAV.bump(); wm::LISTING.bump(); cancel_dir_sizes(); listing::pictures::clear_inbox(); thumbicons::clear_cache(); if !desk() && GetWindowLongW(h, GWL_STYLE) as u32 & WS_OVERLAPPEDWINDOW != 0 { save_place(h); } clipcue::leave(h); shellwin::revoke(); PostQuitMessage(0); 0 }
+            WM_DESTROY => { fences::trace("chrome WM_DESTROY (main window destroyed -> quit)"); navigate::zoom::flush_zoom_save(h); ui::smooth_scroll::cancel_all(); wm::NETWORK_NAV.bump(); wm::LISTING.bump(); cancel_dir_sizes(); rowicons::clear_inbox(); listing::pictures::clear_inbox(); listing::pictures::clear_caches(); thumbicons::clear_cache(); if !desk() && GetWindowLongW(h, GWL_STYLE) as u32 & WS_OVERLAPPEDWINDOW != 0 { save_place(h); } clipcue::leave(h); shellwin::revoke(); PostQuitMessage(0); 0 }
             _ => DefWindowProcW(h, m, wp, lp),
         }
     }

@@ -55,12 +55,13 @@ pub unsafe fn refresh() {
 }
 
 unsafe fn load(h: HWND) {
-    ss(|s| (s.list, s.local) = (None, vec![]));
+    let Some(result) = ss(|s| s.start_load()) else { return };
     InvalidateRect(h, null(), 0);
     let hw = h as isize;
     std::thread::spawn(move || {
         let l = store_catalog();
-        unsafe { PostMessageW(hw as HWND, WM_STORE_DATA, 0, Box::into_raw(Box::new(l)) as isize) };
+        *result.lock().unwrap() = Some(l);
+        unsafe { PostMessageW(hw as HWND, WM_STORE_DATA, 0, 0) };
     });
 }
 
@@ -155,10 +156,10 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
             0
         }
         WM_STORE_DATA => {
-            let l = *Box::from_raw(lp as *mut Option<Vec<(Entry, bool)>>);
-            ss(|s| s.list = Some(l));
-            rescan();
-            InvalidateRect(h, null(), 0);
+            if ss(|s| s.hwnd == h as isize && s.finish_load()) {
+                rescan();
+                InvalidateRect(h, null(), 0);
+            }
             0
         }
         WM_ERASEBKGND => 1,
@@ -170,7 +171,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
             for f in ss(|s| std::mem::take(&mut s.fonts)) {
                 DeleteObject(f as _);
             }
-            ss(|s| s.hwnd = 0); // the launcher keeps running: no PostQuitMessage here
+            ss(|s| { s.hwnd = 0; s.pending = None; }); // the launcher keeps running: no PostQuitMessage here
             0
         }
         _ => DefWindowProcW(h, m, wp, lp),
@@ -183,6 +184,7 @@ unsafe fn click(h: HWND, hit: Option<Hit>) {
         Some(Hit::Close) => _ = DestroyWindow(h),
         Some(Hit::Min) => _ = ShowWindow(h, SW_MINIMIZE),
         Some(Hit::Tab(i)) => ss(|s| (s.tab, s.scroll) = (i, 0)),
+        Some(Hit::Retry) if ss(|s| s.can_retry()) => load(h),
         Some(Hit::Button(k)) => {
             let Some(Row::Mod(i)) = shown().get(k).copied() else { return };
             let Some((e, ok)) = ss(|s| s.list.as_ref().and_then(|l| l.as_ref()).and_then(|l| l.get(i).cloned())) else { return };

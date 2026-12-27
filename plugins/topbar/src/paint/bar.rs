@@ -26,6 +26,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         std::slice::from_raw_parts_mut(bits, (cr.right * h) as usize).fill(0);
     }
     let _frame = style().glass().then(|| liquid::frame(dc, bits, cr.right, h));
+    let mut bg = Vec::new();
     if style().glass() {
         let _b = liquid::Span::new("  bar-base");
         // the glass is made for where the bar stands, also while it slides in or out
@@ -35,7 +36,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     } else {
         // the background (gradient, facets, hairlines) is the same every frame: drawn once per size / style, then copied
         BitBlt(dc, 0, 0, cr.right, h, bg_layer(wdc, cr), 0, 0, SRCCOPY);
-        if per_pixel { BG_SNAP.with(|s| background(bits, cr.right, h, &mut s.borrow_mut())); }
+        if per_pixel { bg = take_background(bits, cr.right, h); }
     }
     let _pm = winrust_common::dwrite::premultiplied_scope(!style().glass() && alpha < 255);
     SetBkMode(dc, TRANSPARENT as i32);
@@ -172,7 +173,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         let open_tf = IsWindowVisible(TRAYFLY.get()) != 0;
         let turn = hv(TF_KEY, open_tf); // the chevron turns over as the flyout opens, and back
         let cc = cell(l.apps.0, sc(24));
-        chevron(dc, (cc.left + cc.right) / 2, mid, status_sc(5), if at_top() { 180.0 } else { 0.0 } + 180.0 * turn, mix(pal().text, pal().accent, turn));
+        chevron(dc, (cc.left + cc.right) / 2, mid, status_sc(5), if at_top() { 180.0 } else { 0.0 } + 180.0 * turn, mix(icon_ink(), pal().accent, turn));
     }
     SelectObject(dc, f_txt);
     let bar = bar_idx();
@@ -210,15 +211,15 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     if net_slot() > 0 { net_icon(dc, x + sc(SYS_WIFI) / 2, mid, status_sc(17), f_stat); }
     SelectObject(dc, f_stat);
     let xv = x + sc(net_slot());
-    if vol_slot() > 0 && !crate::status::themes::speaker(dc, xv + sc(SYS_VOL)/2, mid, status_sc(19).min(sc(SYS_VOL)), pal().text) {
+    if vol_slot() > 0 && !crate::status::themes::speaker(dc, xv + sc(SYS_VOL)/2, mid, status_sc(19).min(sc(SYS_VOL)), icon_ink()) {
         let (vol, muted) = VOL.get();
         let vg = if muted || vol == 0 { "\u{E74F}" } else if vol < 34 { "\u{E993}" } else if vol < 67 { "\u{E994}" } else { "\u{E995}" };
-        text(dc, vg, cell(xv, sc(SYS_VOL)), if muted { BAD } else { pal().text }, DT_CENTER);
+        text(dc, vg, cell(xv, sc(SYS_VOL)), if muted { BAD } else { icon_ink() }, DT_CENTER);
     }
     let (pct, ac) = BAT.get();
     if pct >= 0 {
         let x = xv + sc(vol_slot());
-        let col = atmosphere::signal(battery_color(pct, ac, SAVER.load(Relaxed), pal().text));
+        let col = atmosphere::signal(battery_color(pct, ac, SAVER.load(Relaxed), icon_ink()));
         let (bw, bh) = (status_sc(SYS_BAT_W).min(sc(SYS_BAT_W)), status_sc(11).min(sc(11)));
         let by = mid - bh / 2;
         if !crate::status::themes::battery(dc, x + (bw + sc(3))/2, mid, bw + sc(1), col) {
@@ -234,7 +235,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let mut xd = xv + sc(vol_slot()) + if pct >= 0 { sc(SYS_BAT) } else { 0 };
     for d in devs {
         SelectObject(dc, f_stat);
-        text(dc, d.glyph, cell(xd, sc(22)), pal().text, DT_CENTER);
+        text(dc, d.glyph, cell(xd, sc(22)), icon_ink(), DT_CENTER);
         SelectObject(dc, f_txt);
         text(dc, &format!("{}%", d.pct), cell(xd + sc(24), sc(SYS_DEV - 24)), if d.pct <= 15 { BAD } else { pal().text }, DT_LEFT);
         xd += sc(SYS_DEV);
@@ -268,7 +269,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     if style().glass() {
         liquid::present(hwnd, dc, bits, cr.right, h);
     } else if per_pixel {
-        BG_SNAP.with(|s| present(hwnd, wdc, dc, bits, s.borrow().as_slice(), cr, alpha, per_pixel, crate::dim::amount(hwnd)));
+        present(hwnd, wdc, dc, bits, &bg, cr, alpha, per_pixel, crate::dim::amount(hwnd)); BG_SNAP.set(bg);
     } else {
         present(hwnd, wdc, dc, bits, &[], cr, alpha, per_pixel, crate::dim::amount(hwnd));
     }

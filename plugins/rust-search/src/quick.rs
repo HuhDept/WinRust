@@ -121,7 +121,9 @@ fn store_rows(v: &mut Vec<String>) {
 }
 
 /// Normalize calculator input without changing the original search query.
-pub fn expression(s: &str) -> Option<(String, usize)> {
+pub fn expression(s: &str) -> Option<(String, usize)> { expression_with(s, winrust_common::numbers::decimal_comma()) }
+
+fn expression_with(s: &str, decimal_comma: bool) -> Option<(String, usize)> {
     let mut value = String::new();
     let mut missing = 0usize;
     for c in s.chars().filter(|c| !c.is_whitespace()) {
@@ -140,12 +142,14 @@ pub fn expression(s: &str) -> Option<(String, usize)> {
         value.push(c);
     }
     value.extend(std::iter::repeat_n(')', missing));
-    Some((winrust_common::numbers::points(&value, winrust_common::numbers::decimal_comma()), missing))
+    Some((winrust_common::numbers::points(&value, decimal_comma), missing))
 }
 /// The text as arithmetic (+ - * / % ^, parentheses, decimal point or comma), when it has at least one operator. `%` is the
 /// remainder in 7%3 and percent in 200+10%; "100%" alone is a search.
-pub fn calc(s: &str) -> Option<f64> {
-    let t: Vec<char> = expression(s)?.0.chars().collect();
+pub fn calc(s: &str) -> Option<f64> { calc_with(s, winrust_common::numbers::decimal_comma()) }
+
+fn calc_with(s: &str, decimal_comma: bool) -> Option<f64> {
+    let t: Vec<char> = expression_with(s, decimal_comma)?.0.chars().collect();
     let ops = t[..t.len() - usize::from(t.last() == Some(&'%'))].iter().skip(1).any(|c| "+-*/%^".contains(*c));
     if !ops || !t.iter().any(char::is_ascii_digit) {
         return None;
@@ -268,6 +272,18 @@ mod tests {
             assert_eq!(calc(s).map(num).as_deref(), Some(v), "{s}");
         }
         assert_eq!(calc("100%"), None);
+    }
+
+    #[test]
+    fn grouped_decimal_comma_input() {
+        assert_eq!(calc_with("1.234,56+1", true).map(num).as_deref(), Some("1235.56"));
+        assert_eq!(calc_with("1.234.567,5*2", true).map(num).as_deref(), Some("2469135"));
+        assert!(calc_with("1.234,56+1", false).is_none());
+        assert_eq!(calc_with("1.234+1", true).map(num).as_deref(), Some("2.234"));
+        assert_eq!(calc_with("1,234.56+1.234,56", true).map(num).as_deref(), Some("2469.12"));
+        for s in ["1.23,56+1", "1.234,5,6+1", "0.123,45+1", "1..234,56+1"] {
+            assert!(calc_with(s, true).is_none(), "{s}");
+        }
     }
 
     #[test]

@@ -26,6 +26,7 @@ pub(crate) unsafe fn paint(h: HWND) {
             let (l, t, ..) = menu_rect(s, m);
             (l, t, m.hot, m.len)
         }),
+        menu_f: s.menu.as_ref().map_or(1.0, |m| m.f),
         menu_items: s.menu.as_ref().map(|m| m.items.clone()).unwrap_or_default(),
         menu_pinned: !s.run && s.menu.as_ref().is_some_and(|m| start_pinned(&m.path)),
         menu_search_pinned: !s.run && s.menu.as_ref().is_some_and(|m| winrust_common::search::is_pinned(&s.pins, &m.path)),
@@ -38,16 +39,19 @@ pub(crate) unsafe fn paint(h: HWND) {
     let mut rc: RECT = zeroed();
     GetClientRect(h, &mut rc);
     let (w, hgt) = (rc.right, rc.bottom);
-    let mem = CreateCompatibleDC(dc);
-    let bmp = CreateCompatibleBitmap(dc, w, hgt);
-    let old = SelectObject(mem, bmp);
+    let mem = FRAME.with(|f| f.get(dc, w, hgt));
+    if mem.is_null() {
+        EndPaint(h, &ps);
+        return;
+    }
     draw(mem, w, hgt, &v);
-    BitBlt(dc, 0, 0, w, hgt, mem, 0, 0, SRCCOPY);
-    SelectObject(mem, old);
-    DeleteObject(bmp);
-    DeleteDC(mem);
+    FRAME.with(|f| f.show(dc, &rc));
     EndPaint(h, &ps);
 }
+
+// The card animates its height, selection and menu: reuse one offscreen picture instead of making a window-sized
+// bitmap for every frame of a fade or a glide.
+thread_local!(static FRAME: winrust_common::backbuf::BackBuffer = const { winrust_common::backbuf::BackBuffer::new() });
 
 pub(crate) unsafe fn fill(dc: HDC, l: i32, t: i32, r: i32, b: i32, c: Rgb) {
     let br = CreateSolidBrush(rgb(c));
@@ -207,24 +211,29 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
     if let Some((l, t, hot, len)) = v.menu {
         let (mw, pad, ih) = (p(MENU_W), p(MENU_PAD), p(MENU_ITEM_H));
         let mh = pad * 2 + len as i32 * ih;
+        // open: fade out of the card and rise a little into place; nothing extra is kept in memory for it
+        let f = v.menu_f.clamp(0.0, 1.0);
+        let t = t + ((1.0 - f) * 6.0 * s).round() as i32;
+        let fade = |c: Rgb| cr(mixc(rgb(c_bg()), rgb(c), f));
+        let (border, bg, hot_bg) = (fade(c_border()), fade(c_menu_bg()), fade(c_menu_hot()));
         let mut g: *mut GpGraphics = null_mut();
         GdipCreateFromHDC(dc, &mut g);
         GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
-        round_rect(g, l as f32, t as f32, mw as f32, mh as f32, 10.0 * s, c_border());
-        round_rect(g, (l + 1) as f32, (t + 1) as f32, (mw - 2) as f32, (mh - 2) as f32, 9.0 * s, c_menu_bg());
-        round_rect(g, (l + pad) as f32, (t + pad + hot as i32 * ih) as f32, (mw - 2 * pad) as f32, ih as f32, 7.0 * s, c_menu_hot());
+        round_rect(g, l as f32, t as f32, mw as f32, mh as f32, 10.0 * s, border);
+        round_rect(g, (l + 1) as f32, (t + 1) as f32, (mw - 2) as f32, (mh - 2) as f32, 9.0 * s, bg);
+        round_rect(g, (l + pad) as f32, (t + pad + hot as i32 * ih) as f32, (mw - 2 * pad) as f32, ih as f32, 7.0 * s, hot_bg);
         GdipDeleteGraphics(g);
         for (i, &item) in v.menu_items.iter().enumerate().take(len) {
             let label = menu_labels()[item];
             let label = if item == 4 && v.menu_pinned {
                 winrust_common::t!("Убрать из Пуска", "Remove from Start", ar: "الإزالة من ابدأ", ja: "スタートから削除", pt: "Remover do Iniciar", zh: "从开始菜单移除", es: "Quitar de Inicio", de: "Aus Start entfernen", fr: "Retirer de Démarrer", tr: "Başlat'tan kaldır", tw: "從開始功能表移除", uk: "Прибрати з Пуску", pl: "Usuń z menu Start")
             } else if item == 5 && v.menu_search_pinned {
-                winrust_common::t!("Открепить в поиске", "Unpin from search", ar: "إلغاء التثبيت من البحث", ja: "検索のピン留めを外す", pt: "Desafixar da busca", zh: "取消搜索置顶", es: "Dejar de fijar en la búsqueda", de: "In der Suche lösen", fr: "Désépingler de la recherche", tr: "Aramadaki sabitlemeyi kaldır", tw: "取消搜尋置頂", ko: "검색 고정 해제", uk: "Відкріпити з пошуку", pl: "Odepnij od wyszukiwania")
+                winrust_common::t!("Открепить в поиске", "Unpin from search", ar: "إلغاء التثبيت من البحث", ja: "検索のピン留めを外す", pt: "Desafixar da busca", zh: "取消搜索置顶", es: "Dejar de fijar en la búsqueda", de: "Aus der Suche lösen", fr: "Désépingler de la recherche", tr: "Aramadaki sabitlemeyi kaldır", tw: "取消搜尋置頂", ko: "검색 고정 해제", uk: "Відкріпити з пошуку", pl: "Odepnij od wyszukiwania")
             } else {
                 label
             };
             let y0 = t + pad + i as i32 * ih;
-            let c = if !v.run && item == menu_labels().len() - 1 { DANGER } else { c_text() };
+            let c = if !v.run && item == menu_labels().len() - 1 { fade(DANGER) } else { fade(c_text()) };
             text(dc, v.fonts[F_PATH], c, RECT { left: l + pad + p(12), top: y0, right: l + mw - pad, bottom: y0 + ih }, label, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
         }
     }

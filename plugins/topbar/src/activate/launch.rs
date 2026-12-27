@@ -156,7 +156,7 @@ pub(crate) unsafe fn open(path: &[u16]) {
     if winrust_common::open_this_pc(&p) {
         return;
     }
-    if p.to_lowercase().ends_with(".lnk") || p.to_lowercase().ends_with(".appref-ms") {
+    if [".lnk", ".appref-ms", ".url"].iter().any(|ext| p.to_lowercase().ends_with(ext)) {
         bump(&p);
     }
     if p.to_lowercase().starts_with("ms-settings:") {

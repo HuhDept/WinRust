@@ -59,6 +59,7 @@ fn source(path: &Path, home: &Path, onedrive: Option<&Path>) -> Source {
         RECENT | FAVORITES => Source::Glyph,
         MAPDRIVE => Source::Shell(NETWORK.into()),
         THIS_PC => Source::Shell(PC.into()),
+        HOME => Source::Shell(HOME.into()),
         t if t == crate::sh::PORTABLE => Source::Glyph,
         t if t.starts_with(r"\\wsl.localhost\") || t.starts_with(r"\\wsl$\") => Source::Shell(LINUX.into()),
         t if t.starts_with(r"\\") => Source::Stock(SIID_SERVERSHARE),

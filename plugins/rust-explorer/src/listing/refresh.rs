@@ -144,15 +144,19 @@ fn sorted_by() -> (usize, bool) { (SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed
 fn update(st: &mut State, fresh: &[Row]) -> Vec<usize> {
     let fresh: std::collections::HashMap<&str, &Row> = fresh.iter().filter(|r| !r.dir).map(|r| (r.name.as_str(), r)).collect();
     let mut free = Vec::new();
+    let mut dirty_paths = Vec::new();
+    let dir = st.dir.clone();
     let mut take = |r: &mut Row| {
         let Some(f) = fresh.get(r.name.as_str()).filter(|f| !r.hdr && !r.dir && (f.size, f.time) != (r.size, r.time)) else { return false };
         (r.size, r.time, r.display_date) = (f.size, f.time, f.display_date);
         if r.thumb >= 0 { free.push(r.thumb); }
         r.thumb = -2; // another picture
+        dirty_paths.push(crate::exact::row_path(&dir, &r.name));
         true
     };
     st.hidden.iter_mut().flatten().for_each(|r| _ = take(r));
     let rows = st.rows.iter_mut().enumerate().filter_map(|(i, r)| take(r).then_some(i)).collect();
+    pictures::forget_paths(&dirty_paths);
     pictures::release(free);
     rows
 }
@@ -171,7 +175,7 @@ unsafe fn take_in_place(h: HWND, fresh: &[Row]) { unsafe {
 }}
 
 /// Not the moment to change the rows: under a drag, an open menu or a name box.
-unsafe fn in_use(list: HWND) -> bool { unsafe {
+pub(crate) unsafe fn in_use(list: HWND) -> bool { unsafe {
     !windows_sys::Win32::UI::Input::KeyboardAndMouse::GetCapture().is_null()
         || IsWindowVisible(FindWindowW(w("#32768").as_ptr(), ptr::null())) != 0
         || put(list, LVM_GETEDITCONTROL, 0, 0) != 0

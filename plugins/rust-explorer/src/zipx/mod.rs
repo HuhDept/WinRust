@@ -137,7 +137,9 @@ fn plain_name(name: &str) -> String {
         s.pop();
         s.push('_');
     }
-    if winrust_common::files::is_device_name(&s) { s.insert(0, '_'); }
+    // Windows 10 also resolves device names followed by an extension, e.g. AUX.h.
+    let stem = s.split('.').next().unwrap_or_default().trim_end_matches(' ');
+    if winrust_common::files::is_device_name(stem) { s.insert(0, '_'); }
     s
 }
 
@@ -629,7 +631,7 @@ mod tests {
         }
         w.finish().unwrap();
         extract(&d.join("o.zip"), &d.join("out"), |_| {}, |_| true).unwrap();
-        for n in ["_NUL", "q_.txt", "q_ (2).txt", "dir_/foo_", "aux.h", "ok.txt"] {
+        for n in ["_NUL", "q_.txt", "q_ (2).txt", "dir_/foo_", "_aux.h", "ok.txt"] {
             assert_eq!(fs::read_to_string(d.join("out").join(n)).unwrap(), "x", "{n}");
         }
         fs::remove_dir_all(&d).unwrap();

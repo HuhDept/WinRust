@@ -77,8 +77,15 @@ pub(crate) fn power_face(p: u8) -> (&'static str, &'static str) {
 /// Menu flyout above the bar, centered on screen x `cx`. `pick` gets the index of the chosen item (not called on cancel).
 /// A right click while a menu is open replaces it.
 pub fn menu(cx: i32, head: Option<(HICON, &'static str, String, String)>, items: Vec<MItem>, pick: impl FnOnce(usize) + 'static) {
+    show_menu(cx, head, items, None, pick);
+}
+
+pub(super) mod desktop;
+
+fn show_menu(cx: i32, head: Option<(HICON, &'static str, String, String)>, items: Vec<MItem>, desktop: Option<desktop::Look>, pick: impl FnOnce(usize) + 'static) {
     MENU_ADD.set((0, MENU_ADD.get().0));
     let old = detach_for_replace();
+    desktop::LOOK.set(desktop);
     MITEMS.set(items);
     MHEAD.set(head);
     MHEAD_ACT.set(None);
@@ -239,7 +246,9 @@ pub fn context_menu(x: i32) {
         items.push(it);
         ids.push(Some(i));
     }
-    menu(x, None, items, move |i| unsafe {
+    let look = desktop::Look::load(&ids);
+    widen_next_menu(48);
+    show_menu(x, None, items, Some(look), move |i| unsafe {
         let choice = ids.get(i).copied().flatten();
         // The isolated preview can show the confirmation, but never perform a command.
         if PREVIEW.load(Relaxed) && choice != Some(B::CloseBar) { return; }
