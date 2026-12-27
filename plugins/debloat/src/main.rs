@@ -9,6 +9,8 @@
 //   background Store apps kept out of the background, no peer-to-peer update sharing, startup apps without Explorer's delay,
 //              Defender's scheduled scans at low CPU priority
 //   vbs        virtualization-based security and memory integrity off (opt-in: faster games, weaker protection; after a reboot)
+//   hdd        safe HDD optimization (opt-in: DoSvc HTTP-only + 2 GB cache cap, NTFS last-access off, optional --with-8dot3,
+//              MMAgent ApplicationPreLaunch off; preserves SysMain, MemoryCompression, DoSvc, DefragSvc, pagefile.sys, write-cache)
 // debloat --status <group>...  prints on/off; exit code 0 = all applied (their undo files exist)
 //
 // Only reversible things. Not touched on purpose: Windows Update, Print Spooler, Xbox/Game services, SysMain, installed apps,
@@ -16,6 +18,7 @@
 // Side effect worth knowing: Edge shows "managed by your organization" while its two policies below are set.
 mod apply;
 mod catalog;
+mod hdd;
 mod probe;
 mod undo;
 
@@ -33,7 +36,7 @@ fn main() {
     let mut groups = vec![];
     for g in &names {
         let Some(group) = Group::parse(g) else {
-            eprintln!("{}", tf!("неизвестная группа '{g}' (updaters, defender, ntfs, dns, background, vbs)", "unknown group '{g}' (updaters, defender, ntfs, dns, background, vbs)", ar: "مجموعة غير معروفة '{g}' (updaters, defender, ntfs, dns, background, vbs)", ja: "不明なグループ '{g}' (updaters、defender、ntfs、dns、background、vbs)", pt: "grupo desconhecido '{g}' (updaters, defender, ntfs, dns, background, vbs)", zh: "未知的组 '{g}'（updaters、defender、ntfs、dns、background、vbs）", es: "grupo desconocido '{g}' (updaters, defender, ntfs, dns, background, vbs)", de: "unbekannte Gruppe '{g}' (updaters, defender, ntfs, dns, background, vbs)", fr: "groupe inconnu '{g}' (updaters, defender, ntfs, dns, background, vbs)", tr: "'{g}' grubu bilinmiyor (updaters, defender, ntfs, dns, background, vbs)", tw: "未知的群組 '{g}'（updaters、defender、ntfs、dns、background、vbs）", uk: "невідома група '{g}' (updaters, defender, ntfs, dns, background, vbs)", pl: "nieznana grupa '{g}' (updaters, defender, ntfs, dns, background, vbs)"));
+            eprintln!("{}", tf!("неизвестная группа '{g}' (updaters, defender, ntfs, dns, background, vbs, hdd)", "unknown group '{g}' (updaters, defender, ntfs, dns, background, vbs, hdd)", ar: "مجموعة غير معروفة '{g}' (updaters, defender, ntfs, dns, background, vbs, hdd)", ja: "不明なグループ '{g}' (updaters、defender、ntfs、dns、background、vbs、hdd)", pt: "grupo desconhecido '{g}' (updaters, defender, ntfs, dns, background, vbs, hdd)", zh: "未知的组 '{g}'（updaters、defender、ntfs、dns、background、vbs、hdd）", es: "grupo desconocido '{g}' (updaters, defender, ntfs, dns, background, vbs, hdd)", de: "unbekannte Gruppe '{g}' (updaters, defender, ntfs, dns, background, vbs, hdd)", fr: "groupe inconnu '{g}' (updaters, defender, ntfs, dns, background, vbs, hdd)", tr: "'{g}' grubu bilinmiyor (updaters, defender, ntfs, dns, background, vbs, hdd)", tw: "未知的群組 '{g}'（updaters、defender、ntfs、dns、background、vbs、hdd）", uk: "невідома група '{g}' (updaters, defender, ntfs, dns, background, vbs, hdd)", pl: "nieznana grupa '{g}' (updaters, defender, ntfs, dns, background, vbs, hdd)"));
             std::process::exit(2); // before anything is changed
         };
         groups.push(group);
@@ -42,6 +45,7 @@ fn main() {
         groups.push(Group::Base);
     }
     let has = |f: &str| args.iter().any(|a| a == f);
+    let with_8dot3 = has("--with-8dot3");
     let mut failed = false;
     for (i, &group) in groups.iter().enumerate() {
         let r = if has("--status") {
@@ -51,11 +55,11 @@ fn main() {
             failed |= !on;
             Ok(())
         } else if has("--apply") {
-            apply(group)
+            apply(group, with_8dot3)
         } else if has("--undo") {
             undo(group)
         } else {
-            plan(group);
+            plan(group, with_8dot3);
             Ok(())
         };
         if let Err(e) = r {
@@ -275,10 +279,11 @@ mod tests {
 
     #[test]
     fn groups_parse_and_have_own_files() {
-        let gs = ["updaters", "defender", "ntfs", "dns", "background", "vbs"].map(|g| Group::parse(g).unwrap());
+        let gs = ["updaters", "defender", "ntfs", "dns", "background", "vbs", "hdd"].map(|g| Group::parse(g).unwrap());
         let files: std::collections::HashSet<_> = gs.iter().map(|g| g.file()).chain([Group::Base.file()]).collect();
-        assert_eq!(files.len(), 7);
-        assert_eq!((Group::parse("x"), Group::parse("DEFENDER")), (None, Some(Group::Defender)));
+        assert_eq!(files.len(), 8);
+        assert_eq!((Group::parse("x"), Group::parse("DEFENDER"), Group::parse("HDD")), (None, Some(Group::Defender), Some(Group::Hdd)));
+        assert_eq!(Group::Hdd.file(), "undo-hdd.txt");
     }
 
     #[test]

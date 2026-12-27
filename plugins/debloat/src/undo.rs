@@ -1,4 +1,5 @@
 use crate::catalog::{Group, UPD_TASKS, WINGET_TASK, regs, services, upd_services};
+use crate::hdd::{MmAgentFeature, all_hdd_regs, created_key_allowed, is_vetoed_mmagent, is_vetoed_reg, is_vetoed_service, restore_created_key, restore_mmagent};
 use crate::probe::{
     hosts_path, ps, psq, read_hosts, reg_set, run, starts_with_any, strip_block, undo_path,
     write_hosts,
@@ -27,6 +28,8 @@ fn restored(ok: bool) -> &'static str {
 pub(crate) enum UndoEntry<'a> {
     Service { name: &'a str, mode: &'a str },
     Registry { key: &'a str, value: &'a str, previous: &'a str },
+    CreatedRegKey(&'a str),
+    MmAgent { feature: MmAgentFeature, enabled: bool },
     EnableTask(&'a str),
     DeleteTask(&'a str),
     DefenderExclusion { kind: &'static str, value: &'a str },
@@ -47,6 +50,10 @@ pub(crate) fn parse_undo_line(line: &str) -> Option<UndoEntry<'_>> {
             && (*previous == "-" || previous.parse::<u32>().is_ok()) =>
         {
             UndoEntry::Registry { key, value, previous }
+        }
+        ["regkey", key] if present(key) => UndoEntry::CreatedRegKey(key),
+        ["mmagent", feature, state @ ("true" | "false")] => {
+            UndoEntry::MmAgent { feature: MmAgentFeature::parse(feature)?, enabled: *state == "true" }
         }
         ["task", name] if present(name) => UndoEntry::EnableTask(name),
         ["newtask", name] if present(name) => UndoEntry::DeleteTask(name),
@@ -117,10 +124,12 @@ pub(crate) fn restore_defender_exclusion(
 /// An undo file sits in ProgramData, where another user could have planted one: only what debloat itself changes is put back.
 pub(crate) fn known(entry: &UndoEntry<'_>) -> bool {
     match *entry {
-        UndoEntry::Service { name, .. } => services().iter().chain(&upd_services()).any(|s| s.0.eq_ignore_ascii_case(name)),
+        UndoEntry::Service { name, .. } => !is_vetoed_service(name) && services().iter().chain(&upd_services()).any(|s| s.0.eq_ignore_ascii_case(name)),
         // debloat up to 0.8.8 wrote SubscribedContent-<id>Value, a name Windows does not read: its undo files must still work
         UndoEntry::Registry { key, value, .. } if value.starts_with("SubscribedContent-") && value.ends_with("Value") => known(&UndoEntry::Registry { key, value: &value.replace("Value", "Enabled"), previous: "-" }),
-        UndoEntry::Registry { key, value, .. } => regs().into_iter().chain(ntfs_regs()).chain(bg_regs()).chain(vbs_regs()).any(|r| r.0.eq_ignore_ascii_case(key) && r.1.eq_ignore_ascii_case(value)),
+        UndoEntry::Registry { key, value, .. } => !is_vetoed_reg(key, value) && regs().into_iter().chain(ntfs_regs()).chain(bg_regs()).chain(vbs_regs()).chain(all_hdd_regs()).any(|r| r.0.eq_ignore_ascii_case(key) && r.1.eq_ignore_ascii_case(value)),
+        UndoEntry::CreatedRegKey(key) => created_key_allowed(key),
+        UndoEntry::MmAgent { feature, .. } => !is_vetoed_mmagent(feature.as_str()),
         UndoEntry::EnableTask(name) => starts_with_any(name, UPD_TASKS) || starts_with_any(name, TELEMETRY_TASKS),
         UndoEntry::DeleteTask(name) => name == WINGET_TASK,
         UndoEntry::DefenderExclusion { .. } | UndoEntry::HostsBlock => true,
@@ -138,6 +147,8 @@ pub(crate) fn restore_entry(entry: UndoEntry<'_>) -> bool {
         UndoEntry::Registry { key, value, previous } => {
             previous.parse().is_ok_and(|data| reg_set(key, value, data))
         }
+        UndoEntry::CreatedRegKey(key) => restore_created_key(key),
+        UndoEntry::MmAgent { feature, enabled } => restore_mmagent(feature, enabled),
         UndoEntry::EnableTask(name) => task::enable(name),
         UndoEntry::DeleteTask(name) => {
             run("schtasks.exe", &["/delete", "/tn", name, "/f"]).0 || task_is_missing(name, ps)

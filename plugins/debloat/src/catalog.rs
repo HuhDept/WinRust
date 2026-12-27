@@ -130,6 +130,7 @@ pub(crate) enum Group {
     Dns,
     Background,
     Vbs,
+    Hdd,
 }
 
 impl Group {
@@ -141,6 +142,7 @@ impl Group {
             "dns" => Group::Dns,
             "background" => Group::Background,
             "vbs" => Group::Vbs,
+            "hdd" => Group::Hdd,
             _ => return None,
         })
     }
@@ -153,6 +155,7 @@ impl Group {
             Group::Dns => "undo-dns.txt",
             Group::Background => "undo-background.txt",
             Group::Vbs => "undo-vbs.txt",
+            Group::Hdd => "undo-hdd.txt",
         }
     }
 }
