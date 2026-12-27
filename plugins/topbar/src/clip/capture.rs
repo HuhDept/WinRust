@@ -54,6 +54,36 @@ unsafe fn pointer_monitor(vx: i32, vy: i32, bounds: Rect) -> Rect {
     Rect { left: r.left, top: r.top, right: r.right, bottom: r.bottom }.offset(-vx, -vy).clamp_to(bounds)
 }
 
+/// The scale of the monitor at `p`, a point of the screen.
+unsafe fn scale_at(p: POINT) -> f32 {
+    use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+    let (mut dx, mut dy) = (96u32, 96u32);
+    GetDpiForMonitor(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
+    (dx as f32 / 96.0).max(1.0)
+}
+
+/// `f_ui`, `f_ico` and `f_dim` at `scale`.
+unsafe fn fonts(scale: f32) -> [HFONT; 3] {
+    [(13.0, ui_face()), (15.0, icon_face()), (12.0, ui_face())]
+        .map(|(px, face)| CreateFontW(-((px * scale).round() as i32), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, crate::wide(face).as_ptr()))
+}
+
+/// The toolbar, its menus, the size and the lens take the scale of the monitor they are on: the one of the selection (or
+/// of the window that would become it), else the one of the pointer.
+pub(super) unsafe fn follow_monitor(s: &mut St) {
+    let p = s.sel.or(s.hover_win).map(|r| scroll::center(r.offset(s.vx, s.vy))).unwrap_or_else(|| {
+        let mut p: POINT = zeroed();
+        GetCursorPos(&mut p);
+        p
+    });
+    let scale = scale_at(p);
+    if scale != s.scale {
+        for f in [s.f_ui, s.f_ico, s.f_dim] { DeleteObject(f); }
+        s.scale = scale;
+        [s.f_ui, s.f_ico, s.f_dim] = fonts(scale);
+    }
+}
+
 /// The overlay from opening to the end. `topbar --clip` calls it directly.
 pub(crate) unsafe fn run(video: bool) {
     run_with_key(video, 0);
@@ -67,7 +97,6 @@ pub(super) unsafe fn run_with_key(video: bool, key: u32) {
         return;
     }
     let scr = GetDC(null_mut());
-    let scale = (GetDeviceCaps(scr, LOGPIXELSX as i32) as f32 / 96.0).max(1.0);
     let (mem, dd, ds, one) = (CreateCompatibleDC(scr), CreateCompatibleDC(scr), CreateCompatibleDC(scr), CreateCompatibleDC(scr));
     let (orig, dim, dim_sel, black) = (
         CreateCompatibleBitmap(scr, w, h),
@@ -95,10 +124,9 @@ pub(super) unsafe fn run_with_key(video: bool, key: u32) {
     let bounds = Rect { left: 0, top: 0, right: w, bottom: h };
     let primary = Rect { left: -vx, top: -vy, right: -vx + GetSystemMetrics(SM_CXSCREEN), bottom: -vy + GetSystemMetrics(SM_CYSCREEN) }.clamp_to(bounds);
     let (windows, handles) = collect_windows(vx, vy, bounds);
+    let scale = scale_at(zeroed()); // the primary monitor holds the point 0, 0
     let top_bar = ui::top_bar_layout(primary, scale);
-    let f_ui = CreateFontW(-((13.0 * scale).round() as i32), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, crate::wide(ui_face()).as_ptr());
-    let f_ico = CreateFontW(-((15.0 * scale).round() as i32), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, crate::wide(icon_face()).as_ptr());
-    let f_dim = CreateFontW(-((12.0 * scale).round() as i32), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, crate::wide(ui_face()).as_ptr());
+    let [f_ui, f_ico, f_dim] = fonts(scale);
 
     let initial = if video { Mode::Region } else { modes::load() };
     ST.set(Some(St {
@@ -111,6 +139,8 @@ pub(super) unsafe fn run_with_key(video: bool, key: u32) {
         w,
         h,
         scale,
+        top_scale: scale,
+        top_fonts: fonts(scale),
         mode: initial,
         video,
         scroll_hint: None,
@@ -173,13 +203,11 @@ pub(super) unsafe fn run_with_key(video: bool, key: u32) {
         }
         OVERLAY.store(0, Relaxed);
     }
-    DeleteObject(f_ui);
-    DeleteObject(f_ico);
-    DeleteObject(f_dim);
     DeleteObject(orig);
     DeleteObject(dim);
     DeleteObject(dim_sel);
     let state = ST.take().unwrap();
+    for f in [state.f_ui, state.f_ico, state.f_dim].into_iter().chain(state.top_fonts) { DeleteObject(f); }
     if !video && !state.video && state.mode != initial {
         modes::save(state.mode);
     }
