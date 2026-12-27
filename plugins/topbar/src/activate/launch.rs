@@ -153,7 +153,7 @@ pub(crate) unsafe fn open(path: &[u16]) {
     // front either; it did get the click, which lets it hand that right on (#207)
     AllowSetForegroundWindow(u32::MAX); // ASFW_ANY
     here::expect(&p);
-    if winrust_common::open_this_pc(&p) {
+    if winrust_common::open_this_pc(&p) || winrust_common::open_recycle_bin(&p) {
         return;
     }
     if [".lnk", ".appref-ms", ".url"].iter().any(|ext| p.to_lowercase().ends_with(ext)) {
