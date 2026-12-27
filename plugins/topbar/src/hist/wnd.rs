@@ -1,4 +1,4 @@
-//! Clipboard history popup keyboard handling and WndProc.
+//! Clipboard history popup WndProc.
 
 use super::*;
 use super::clipboard::*;
@@ -28,73 +28,6 @@ unsafe fn acted_hit(x: i32, y: i32) -> Option<Hit> {
     })
 }
 
-unsafe fn on_key(hw: HWND, vk: u16, lp: isize) {
-    let len = search::with_view(|v| v.len());
-    let searching = PANEL.with_borrow(|p| p.as_ref().is_some_and(|st| !st.query.is_empty()));
-    match vk {
-        VK_ESCAPE if searching => retype(hw, |q| { q.clear(); true }), // the first Esc gives the search up, the second the panel
-        VK_ESCAPE => close_panel(),
-        VK_BACK => retype(hw, |q| search::typed(q, '\u{8}')),
-        VK_UP if len > 0 => {
-            let next = PANEL.with_borrow_mut(|p| {
-                let st = p.as_mut()?;
-                st.sel = st.sel.saturating_sub(1);
-                Some(st.sel)
-            });
-            if let Some(s) = next {
-                ensure_visible(s);
-                InvalidateRect(hw, null(), 0);
-            }
-        }
-        VK_DOWN if len > 0 => {
-            let next = PANEL.with_borrow_mut(|p| {
-                let st = p.as_mut()?;
-                st.sel = (st.sel + 1).min(len - 1);
-                Some(st.sel)
-            });
-            if let Some(s) = next {
-                ensure_visible(s);
-                InvalidateRect(hw, null(), 0);
-            }
-        }
-        VK_HOME | VK_END | VK_PRIOR | VK_NEXT if len > 0 => {
-            let Some(sel) = PANEL.with_borrow(|p| p.as_ref().map(|st| st.sel)) else { return };
-            let to = search::with_view(|v| jump(&card_spans(v), content_and_panel_h(v).1 - HEAD_H, sel, vk));
-            PANEL.with_borrow_mut(|p| if let Some(st) = p.as_mut() { st.sel = to });
-            ensure_visible(to);
-            InvalidateRect(hw, null(), 0);
-        }
-        VK_RETURN if len > 0 => {
-            if let Some(s) = PANEL.with_borrow(|p| p.as_ref().map(|st| st.sel)).and_then(search::real) {
-                paste_index(s);
-            }
-        }
-        VK_DELETE if len > 0 => {
-            if let Some(s) = PANEL.with_borrow(|p| p.as_ref().map(|st| st.sel)).and_then(search::real) {
-                HIST.with_borrow_mut(|v| remove(v, s));
-                resize_and_repaint(hw);
-            }
-        }
-        VK_UP | VK_DOWN | VK_HOME | VK_END | VK_PRIOR | VK_NEXT | VK_RETURN | VK_DELETE => {} // nothing on show to go to
-        _ => {
-            let target = PANEL.with_borrow(|p| p.as_ref().map_or(null_mut(), |st| st.target));
-            let typed = search::chars(target, vk, lp);
-            retype(hw, |q| typed.iter().fold(false, |any, &c| search::typed(q, c) || any));
-        }
-    }
-}
-
-/// The search text changes: the first card that is left is the selected one, at the top.
-unsafe fn retype(hw: HWND, change: impl FnOnce(&mut String) -> bool) {
-    let changed = PANEL.with_borrow_mut(|p| {
-        let st = p.as_mut()?;
-        change(&mut st.query).then(|| (st.sel, st.scroll) = (0, 0))
-    });
-    if changed.is_some() {
-        resize_and_repaint(hw);
-    }
-}
-
 pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let x = (lp & 0xffff) as i16 as i32;
     let y = ((lp >> 16) & 0xffff) as i16 as i32;
@@ -106,9 +39,12 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
         }
         WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT, // a click (or hover activation) must never focus us
         WM_TIMER if wp == CLOSE_TIMER => {
+            if search::IN_MENU.load(Ordering::SeqCst) { return 0 }
             // A no-activate panel never gets WA_INACTIVE, so light-dismiss by polling for a click
             // outside our rect. Skip while dragging: the pointer legitimately leaves the rect then.
-            let (dragging, target) = PANEL.with_borrow(|p| p.as_ref().map_or((false, null_mut()), |s| (s.dragging, s.target)));
+            let (dragging, target) = PANEL.with_borrow(|p| {
+                p.as_ref().map_or((false, null_mut()), |s| (s.dragging || s.search_drag, s.target))
+            });
             let fg = GetForegroundWindow();
             if !fg.is_null() && fg != target && !target.is_null() && crate::layout_state::pid_of(target) != std::process::id() {
                 close_panel(); // Alt+Tab, or a window that opened: the keys and the paste belong to it now
@@ -124,10 +60,20 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
             0
         }
         KEY => {
-            on_key(hw, wp as u16, lp);
+            search::on_key(hw, wp as u16, lp);
             0
         }
+        WM_SETCURSOR if lp as u16 == HTCLIENT as u16 => {
+            let mut pt = POINT::default();
+            if GetCursorPos(&mut pt) != 0 && ScreenToClient(hw, &mut pt) != 0
+                && current_hit(pt.x, pt.y) == Some(Hit::Search) {
+                SetCursor(LoadCursorW(null_mut(), IDC_IBEAM));
+                return 1;
+            }
+            DefWindowProcW(hw, msg, wp, lp)
+        }
         WM_MOUSEMOVE => {
+            if wp & 1 != 0 && search::drag(hw, x) { return 0 } // MK_LBUTTON
             let hit = current_hit(x, y);
             let mut need_paint = false;
             PANEL.with_borrow_mut(|p| {
@@ -158,9 +104,17 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
             InvalidateRect(hw, null(), 0);
             0
         }
-        WM_LBUTTONDOWN => {
+        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
+            PANEL.with_borrow_mut(|p| {
+                if let Some(st) = p.as_mut() { st.search_pressed = false; }
+            });
+            let hit = current_hit(x, y);
+            if hit == Some(Hit::Search) {
+                search::press(hw, x, wp & 4 != 0, msg == WM_LBUTTONDBLCLK); // MK_SHIFT
+                return 0;
+            }
             // Clicking empty space in the header lets the user drag the panel smoothly.
-            if current_hit(x, y).is_none() && y < crate::sc(HEAD_H) {
+            if hit.is_none() && y < crate::sc(HEAD_H) {
                 ReleaseCapture();
                 PANEL.with_borrow_mut(|p| {
                     if let Some(st) = p.as_mut() {
@@ -177,6 +131,11 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
             0
         }
         WM_LBUTTONUP => {
+            search::finish_drag(hw);
+            let search_pressed = PANEL.with_borrow_mut(|p| {
+                p.as_mut().is_some_and(|st| std::mem::take(&mut st.search_pressed))
+            });
+            if search_pressed { return 0 }
             match acted_hit(x, y) {
                 Some(Hit::Close) => close_panel(),
                 Some(Hit::Clear) => {
@@ -196,13 +155,19 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
                     resize_and_repaint(hw);
                 }
                 Some(Hit::Card(i)) => paste_index(i),
-                None => {}
+                Some(Hit::Search) | None => {}
             }
+            0
+        }
+        WM_CAPTURECHANGED | WM_CANCELMODE => {
+            search::finish_drag(hw);
             0
         }
         WM_RBUTTONUP => {
             let hit = acted_hit(x, y);
-            if let Some(Hit::Protect(i)) = hit {
+            if hit == Some(Hit::Search) {
+                search::context(hw, Some(POINT { x, y }));
+            } else if let Some(Hit::Protect(i)) = hit {
                 HIST.with_borrow_mut(|v| toggle_protection(v, i));
                 resize_and_repaint(hw);
             } else if let Some(Hit::Card(i) | Hit::Pin(i) | Hit::Remove(i)) = hit {
@@ -256,7 +221,9 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
             }
         }
         WM_KEYDOWN => {
-            on_key(hw, wp as u16, search::pack((lp >> 16) as u8 as u16, GetKeyState(VK_SHIFT as i32) < 0, false));
+            let ctrl = GetKeyState(VK_CONTROL as i32) < 0;
+            let shift = GetKeyState(VK_SHIFT as i32) < 0;
+            search::on_key(hw, wp as u16, search::pack((lp >> 16) as u8 as u16, ctrl, shift, false));
             0
         }
         WM_DESTROY => {

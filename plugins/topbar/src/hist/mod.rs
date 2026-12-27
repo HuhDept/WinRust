@@ -70,6 +70,7 @@ impl Entry {
 pub(super) enum Hit {
     Close,
     Clear,
+    Search,
     Card(usize),
     Remove(usize),
     Protect(usize),
@@ -85,7 +86,11 @@ pub(super) struct PanelState {
     pub(super) hover: Option<Hit>,
     pub(super) tracking: bool,
     pub(super) dragging: bool,
-    pub(super) query: String,     // what was typed to search (#3397); empty: every card shows
+    pub(super) query: crate::settings::line::Line,
+    pub(super) search_focus: bool,
+    pub(super) search_drag: bool,
+    pub(super) search_pressed: bool,
+    pub(super) edit_revision: u64,
     pub(super) shown: Vec<usize>, // the places in HIST of the cards on show, in their order
 }
 
@@ -116,13 +121,13 @@ pub fn is_open() -> bool {
 
 /// Forward a navigation key or a typed one to the panel (called from the hook thread). Returns true if the
 /// panel is open, so the hook eats the key instead of letting it reach the focused window.
-pub unsafe fn forward_key(vk: u16, scan: u16, shift: bool, altgr: bool) -> bool {
+unsafe fn forward_key(vk: u16, scan: u16, ctrl: bool, shift: bool, altgr: bool) -> bool {
     let hw = PANEL_HW.load(Ordering::SeqCst) as HWND;
-    if hw.is_null() {
+    if hw.is_null() || search::IN_MENU.load(Ordering::SeqCst)
+        || GetForegroundWindow() as isize != search::TARGET_HW.load(Ordering::SeqCst) {
         return false;
     }
-    PostMessageW(hw, KEY, vk as usize, search::pack(scan, shift, altgr));
-    true
+    PostMessageW(hw, KEY, vk as usize, search::pack(scan, ctrl, shift, altgr)) != 0
 }
 
 pub(super) fn empty_hint(snip: winrust_common::shortcuts::Shortcut) -> String {

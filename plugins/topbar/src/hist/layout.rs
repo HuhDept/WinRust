@@ -85,6 +85,10 @@ pub(super) fn clear_btn_rect() -> RECT {
     rc(PANEL_W - PAD_X - 88, 30, PANEL_W - PAD_X, 56)
 }
 
+pub(super) fn search_rect() -> RECT {
+    rc(PAD_X, 30, PANEL_W - PAD_X - 96, 56)
+}
+
 /// Logical `(top, bottom)` of each card inside the scroll container (before scroll offset).
 pub(super) fn card_spans<E: Borrow<Entry>>(v: &[E]) -> Vec<(i32, i32)> {
     let mut y = 2;
@@ -127,6 +131,9 @@ pub(super) fn hit_test<E: Borrow<Entry>>(v: &[E], scroll: i32, panel_h: i32, x: 
     }
     if v.iter().any(|e| !e.borrow().kept()) && pt_in(clear_btn_rect(), x, y) {
         return Some(Hit::Clear);
+    }
+    if pt_in(search_rect(), x, y) {
+        return Some(Hit::Search);
     }
     let view_top = crate::sc(HEAD_H);
     let view_bot = crate::sc(panel_h);

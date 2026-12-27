@@ -4,6 +4,10 @@
 //! picker's way), and the app that will get the paste keeps the caret. Nothing is stored: the search is over what
 //! is in memory and is gone with the panel.
 use super::*;
+mod edit;
+mod input;
+pub(super) use edit::{context, drag, finish_drag, press, IN_MENU, TARGET_HW};
+pub(super) use input::on_key;
 
 /// Longer than anyone types to find a copy; the header has room for about this much.
 pub(super) const MAX_QUERY: usize = 48;
@@ -23,51 +27,59 @@ pub(super) fn visible(v: &[Entry], query: &str) -> Vec<usize> {
     (0..v.len()).filter(|&i| needle.is_empty() || matches(&v[i], &needle)).collect()
 }
 
-/// One typed character: 8 is Backspace. Returns whether the search changed.
-pub(super) fn typed(query: &mut String, c: char) -> bool {
-    match c {
-        '\u{8}' => query.pop().is_some(),
-        c if c.is_control() => false,
-        ' ' if query.is_empty() => false, // nothing starts with a space, and a lone one would hide the images for nothing
-        c if query.chars().count() < MAX_QUERY => {
-            query.push(c);
-            true
-        }
-        _ => false,
-    }
-}
-
 /// A key press seen by the keyboard hook while the panel is open: true when the panel took it. AltGr is Ctrl+Alt and
-/// types a character; Ctrl or Alt alone is a shortcut of the app behind the panel, and stays that.
+/// types a character. Only text-editing combinations with Ctrl belong to the panel.
 pub unsafe fn hook_key(vk: u16, scan: u16) -> bool {
     let down = |k: u16| GetAsyncKeyState(k as i32) < 0;
     let (ctrl, lalt, ralt) = (down(VK_CONTROL), down(VK_LMENU), down(VK_RMENU));
     let altgr = ctrl && ralt && !lalt;
-    wants_key(vk) && (altgr || !(ctrl || lalt || ralt)) && forward_key(vk, scan, down(VK_SHIFT), altgr)
+    let (shift, edit_ctrl) = (down(VK_SHIFT), ctrl && !altgr);
+    (altgr || !(lalt || ralt)) && wants_key(vk, edit_ctrl, shift) && forward_key(vk, scan, edit_ctrl, shift, altgr)
 }
 
 /// The keys the open panel takes from the app behind it: its navigation keys, and what types into the search.
-fn wants_key(vk: u16) -> bool {
+fn wants_key(vk: u16, ctrl: bool, shift: bool) -> bool {
+    if ctrl {
+        return matches!(vk, VK_BACK | VK_DELETE | VK_LEFT | VK_RIGHT | VK_HOME | VK_END | VK_INSERT
+            | VK_A | VK_C | VK_X | VK_V | VK_Z | VK_Y);
+    }
     matches!(
         vk,
-        VK_UP | VK_DOWN | VK_HOME | VK_END | VK_PRIOR | VK_NEXT | VK_RETURN | VK_DELETE | VK_ESCAPE | VK_BACK | VK_SPACE
+        VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT | VK_HOME | VK_END | VK_PRIOR | VK_NEXT | VK_RETURN
+            | VK_DELETE | VK_ESCAPE | VK_BACK | VK_SPACE | VK_TAB | VK_APPS
             | 0x30..=0x39 | 0x41..=0x5A | 0x60..=0x6F | 0xBA..=0xC0 | 0xDB..=0xDF | 0xE2
-    )
+    ) || shift && matches!(vk, VK_F10 | VK_INSERT)
 }
 
-/// A key as the hook posts it in `KEY`'s lParam: the scan code, then Shift and AltGr.
-pub(super) fn pack(scan: u16, shift: bool, altgr: bool) -> isize {
-    scan as isize | (shift as isize) << 16 | (altgr as isize) << 17
+/// The hook posts the scan code and the modifiers to the UI thread.
+pub(super) fn pack(scan: u16, ctrl: bool, shift: bool, altgr: bool) -> isize {
+    scan as isize | (shift as isize) << 16 | (altgr as isize) << 17 | (ctrl as isize) << 18
 }
 
-pub(super) fn unpack(lp: isize) -> (u16, bool, bool) {
-    (lp as u16, lp >> 16 & 1 != 0, lp >> 17 & 1 != 0)
+pub(super) fn unpack(lp: isize) -> (u16, bool, bool, bool) {
+    (lp as u16, lp >> 18 & 1 != 0, lp >> 16 & 1 != 0, lp >> 17 & 1 != 0)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Key { List, Edit, Type, Menu, Toggle }
+
+pub(super) fn key(vk: u16, ctrl: bool, shift: bool, search: bool) -> Key {
+    match vk {
+        VK_TAB => Key::Toggle,
+        VK_APPS => Key::Menu,
+        VK_F10 if shift => Key::Menu,
+        VK_ESCAPE | VK_RETURN | VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT => Key::List,
+        VK_HOME | VK_END | VK_DELETE if !search && !ctrl && !shift => Key::List,
+        VK_LEFT | VK_RIGHT | VK_HOME | VK_END | VK_BACK | VK_DELETE | VK_INSERT => Key::Edit,
+        _ if ctrl => Key::Edit,
+        _ => Key::Type,
+    }
 }
 
 /// What the key types in the layout of the window the paste goes to. The keyboard state is not touched (0x4), so
 /// a dead key pressed for that window is still its own.
 pub(super) unsafe fn chars(target: HWND, vk: u16, lp: isize) -> Vec<char> {
-    let (scan, shift, altgr) = unpack(lp);
+    let (scan, _, shift, altgr) = unpack(lp);
     let mut ks = [0u8; 256];
     if shift {
         ks[VK_SHIFT as usize] = 0x80;
@@ -106,7 +118,7 @@ pub(super) fn refilter() {
     HIST.with_borrow(|v| {
         PANEL.with_borrow_mut(|p| {
             if let Some(st) = p.as_mut() {
-                st.shown = visible(v, &st.query);
+                st.shown = visible(v, &st.query.text);
             }
         })
     });
@@ -143,35 +155,31 @@ mod tests {
     }
 
     #[test]
-    fn typing_builds_the_search_and_backspace_takes_it_back() {
-        let mut q = String::new();
-        assert!(!typed(&mut q, ' '), "a leading space is no search");
-        assert!(!typed(&mut q, '\u{8}'), "nothing to take back");
-        assert!(typed(&mut q, 'a') && typed(&mut q, ' ') && typed(&mut q, 'é'));
-        assert_eq!(q, "a é");
-        assert!(!typed(&mut q, '\r') && !typed(&mut q, '\u{1b}'), "Enter and Esc are keys of the panel, not text");
-        assert!(typed(&mut q, '\u{8}'));
-        assert_eq!(q, "a ");
-        let mut long = "x".repeat(MAX_QUERY);
-        assert!(!typed(&mut long, 'y'));
-        assert_eq!(long.chars().count(), MAX_QUERY);
+    fn delete_in_the_search_never_removes_a_card() {
+        assert_eq!(key(VK_DELETE, false, false, true), Key::Edit);
+        assert_eq!(key(VK_DELETE, false, true, true), Key::Edit);
+        assert_eq!(key(VK_DELETE, false, false, false), Key::List);
+        assert_eq!(key(VK_HOME, false, false, true), Key::Edit);
+        assert_eq!(key(VK_HOME, false, false, false), Key::List);
+        assert_eq!(key(VK_DELETE, true, false, false), Key::Edit);
     }
 
     #[test]
     fn the_panel_takes_letters_and_its_own_keys_only() {
         for vk in [VK_UP, VK_DOWN, VK_RETURN, VK_ESCAPE, VK_DELETE, VK_BACK, VK_SPACE, b'A' as u16, b'Z' as u16, b'0' as u16, 0x60, 0xBA] {
-            assert!(wants_key(vk), "{vk:#x}");
+            assert!(wants_key(vk, false, false), "{vk:#x}");
         }
-        // Tab, the function keys, the modifiers and Print Screen belong to the app behind the panel or to the bar
-        for vk in [VK_TAB, VK_F4, VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_SNAPSHOT, VK_LEFT, VK_RIGHT] {
-            assert!(!wants_key(vk), "{vk:#x}");
+        for vk in [VK_F4, VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_SNAPSHOT] {
+            assert!(!wants_key(vk, false, false), "{vk:#x}");
         }
+        assert!(!wants_key(VK_P, true, false));
+        assert!(wants_key(VK_V, true, false));
     }
 
     #[test]
     fn a_key_keeps_its_scan_code_and_modifiers_on_the_way_to_the_panel() {
-        for (scan, shift, altgr) in [(0x1E, false, false), (0x10, true, false), (0x03, false, true), (0xFFFF, true, true)] {
-            assert_eq!(unpack(pack(scan, shift, altgr)), (scan, shift, altgr));
+        for (scan, ctrl, shift, altgr) in [(0x1E, false, false, false), (0x10, true, true, false), (0x03, false, false, true), (0xFFFF, false, true, true)] {
+            assert_eq!(unpack(pack(scan, ctrl, shift, altgr)), (scan, ctrl, shift, altgr));
         }
     }
 }

@@ -18,6 +18,7 @@ mod font;
 mod input;
 mod keys;
 mod recent;
+mod search;
 mod state;
 mod symbols;
 use state::*;
@@ -144,29 +145,16 @@ unsafe fn paint(hw: HWND) {
     let sr = RECT { left: sc(12), top: sc(58), right: w - sc(12), bottom: sc(88) };
     fill(mem, sr, mix(p.bg, p.text, 0.06), sc(6));
     let accent_line = RECT { left: sr.left + sc(2), top: sr.bottom - sc(2), right: sr.right - sc(2), bottom: sr.bottom };
-    fill(mem, accent_line, p.accent, sc(2));
+    if search::focused() { fill(mem, accent_line, p.accent, sc(2)); }
     push_hit(sr, Hit::Search);
     SelectObject(mem, f_ui as _);
-    let sel_all = SEL_ALL.get();
-    QUERY.with_borrow(|q| {
+    QUERY.with_borrow_mut(|q| {
         let txt_r = RECT { left: sr.left + sc(10), top: sr.top, right: sr.right - sc(28), bottom: sr.bottom - sc(2) };
-        let caret_top = sr.top + sc(6);
-        let caret_bot = sr.bottom - sc(7);
-        if q.is_empty() {
+        if q.text.is_empty() {
             let ph = if sym_mode { t!("Поиск символов", "Search symbols", ar: "البحث في الرموز", zh: "搜索符号", es: "Buscar símbolos", tw: "搜尋符號", uk: "Пошук символів", fr: "Rechercher un symbole", de: "Symbole suchen", tr: "Simge ara", pl: "Szukaj symboli") } else { t!("Поиск эмодзи", "Search emoji", ar: "البحث في الرموز التعبيرية", zh: "搜索表情", es: "Buscar emoji", tw: "搜尋表情符號", uk: "Пошук емоджі", fr: "Rechercher un emoji", de: "Emoji suchen", tr: "Emoji ara", pl: "Szukaj emoji") };
             text(mem, ph, txt_r, p.dim, DT_LEFT);
-            fill(mem, RECT { left: txt_r.left, top: caret_top, right: txt_r.left + sc(1).max(1), bottom: caret_bot }, p.text, 0);
-        } else {
-            let tw = text_size(mem, f_ui, q).0.min((txt_r.right - txt_r.left).max(0));
-            if sel_all {
-                fill(mem, RECT { left: txt_r.left - sc(1), top: caret_top - sc(1), right: txt_r.left + tw + sc(1), bottom: caret_bot + sc(1) }, mix(p.bg, p.accent, 0.45), sc(3));
-            }
-            text(mem, q, txt_r, p.text, DT_LEFT);
-            if !sel_all {
-                let cx = (txt_r.left + tw + sc(1)).min(txt_r.right - sc(1));
-                fill(mem, RECT { left: cx, top: caret_top, right: cx + sc(1).max(1), bottom: caret_bot }, p.text, 0);
-            }
         }
+        q.draw_focus(mem, txt_r, search::focused());
     });
     text(mem, "⌕", RECT { left: sr.right - sc(24), top: sr.top, right: sr.right - sc(6), bottom: sr.bottom }, p.dim, DT_CENTER);
 
@@ -178,7 +166,7 @@ unsafe fn paint(hw: HWND) {
     let pad_x = sc(12);
     let cell_w = (w - pad_x * 2) / COLS as i32;
     let cell_h = sc(38);
-    let query_empty = QUERY.with_borrow(|q| q.is_empty());
+    let query_empty = QUERY.with_borrow(|q| q.text.is_empty());
 
     if !sym_mode && query_empty && cat != 0 {
         SelectObject(mem, f_sec as _);

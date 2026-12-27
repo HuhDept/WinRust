@@ -147,6 +147,7 @@ pub unsafe fn show(bar: HWND, _cx: i32) {
     let cls = crate::wide("WinRustClipboard");
     if !CLASS_READY.replace(true) {
         let wc = WNDCLASSW {
+            style: CS_DBLCLKS,
             lpfnWndProc: Some(proc),
             hInstance: hi,
             hCursor: LoadCursorW(null_mut(), IDC_ARROW),
@@ -178,7 +179,12 @@ pub unsafe fn show(bar: HWND, _cx: i32) {
     }
     apply_window_style(hw, pw_px, ph_px);
 
-    PANEL.set(Some(PanelState { hwnd: hw, bar, target, scroll: 0, sel: 0, hover: None, tracking: false, dragging: false, query: String::new(), shown }));
+    PANEL.set(Some(PanelState {
+        hwnd: hw, bar, target, scroll: 0, sel: 0, hover: None, tracking: false, dragging: false,
+        query: Default::default(), search_focus: false, search_drag: false, search_pressed: false,
+        edit_revision: 0, shown,
+    }));
+    search::TARGET_HW.store(target as isize, Ordering::SeqCst);
     PANEL_HW.store(hw as isize, Ordering::SeqCst);
     ShowWindow(hw, SW_SHOWNOACTIVATE); // never take the foreground: Start (or any input window) stays active
     clicked(); // forget the clicks before

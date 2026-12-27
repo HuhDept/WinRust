@@ -1,9 +1,7 @@
 use super::*;
-use super::input::wnd_proc;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
-use std::sync::Once;
 use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
 use windows_sys::Win32::Graphics::Gdi::{
     CLEARTYPE_QUALITY, ClientToScreen, CreateFontW, DEFAULT_CHARSET, DEFAULT_PITCH,
@@ -37,8 +35,7 @@ thread_local! {
     pub(super) static SCROLL: Cell<usize> = const { Cell::new(0) };
     pub(super) static VISIBLE_ROWS: Cell<usize> = const { Cell::new(4) };
     pub(super) static HOVER: Cell<Option<Hit>> = const { Cell::new(None) };
-    pub(super) static SEL_ALL: Cell<bool> = const { Cell::new(false) };
-    pub(super) static QUERY: RefCell<String> = const { RefCell::new(String::new()) };
+    pub(super) static QUERY: RefCell<crate::settings::line::Line> = RefCell::default();
     pub(super) static MRU: RefCell<Vec<&'static str>> = RefCell::new(super::recent::load());
     pub(super) static HITS: RefCell<Vec<(RECT, Hit)>> = const { RefCell::new(Vec::new()) };
 }
@@ -162,6 +159,7 @@ pub unsafe fn close_picker() {
         KillTimer(hw, super::input::CLOSE_TIMER);
         ShowWindow(hw, SW_HIDE);
     }
+    super::search::reset();
 }
 
 pub(super) unsafe fn pick_char(ch: &'static str) {
@@ -173,7 +171,7 @@ pub(super) unsafe fn pick_char(ch: &'static str) {
     if inputs.is_empty() || SendInput(inputs.len() as u32, inputs.as_ptr(), size_of::<INPUT>() as i32) == 0 {
         return;
     }
-    if !SYM_MODE.get() && (CAT.get() != 0 || QUERY.with_borrow(|q| !q.is_empty())) {
+    if !SYM_MODE.get() && (CAT.get() != 0 || QUERY.with_borrow(|q| !q.text.is_empty())) {
         MRU.with_borrow_mut(|v| { push_mru(v, ch); super::recent::save(v); });
         let hw = HW.get();
         if !hw.is_null() { InvalidateRect(hw, null(), 0); }
@@ -219,7 +217,7 @@ fn cached_items(sym_mode: bool, cat: u8, query: &str, mru: &[&'static str], tw: 
 
 pub(super) fn current_items() -> Rc<[&'static str]> {
     let tw = lang!() == winrust_common::Lang::ZhTw;
-    QUERY.with_borrow(|q| MRU.with_borrow(|mru| cached_items(SYM_MODE.get(), CAT.get(), q, mru, tw)))
+    QUERY.with_borrow(|q| MRU.with_borrow(|mru| cached_items(SYM_MODE.get(), CAT.get(), &q.text, mru, tw)))
 }
 
 pub(super) unsafe fn draw_color_emojis(mem: HDC, rc: &RECT, draws: &[(&str, RECT, bool, u32)]) -> bool {
@@ -241,19 +239,6 @@ pub(super) unsafe fn draw_color_emojis(mem: HDC, rc: &RECT, draws: &[(&str, RECT
 
 /// Win+. / Win+;: opens the emoji picker near the active caret (or cursor), toggling closed if already open.
 pub unsafe fn show() {
-    static REG: Once = Once::new();
-    let cls = wide("topbar_emoji");
-    REG.call_once(|| {
-        let wc = WNDCLASSW {
-            lpfnWndProc: Some(wnd_proc),
-            hInstance: GetModuleHandleW(null()),
-            lpszClassName: cls.as_ptr(),
-            hCursor: LoadCursorW(null_mut(), IDC_ARROW),
-            ..zeroed()
-        };
-        RegisterClassW(&wc);
-    });
-
     let mut hw = HW.get();
     if !hw.is_null() && IsWindowVisible(hw) != 0 {
         close_picker();
@@ -265,8 +250,7 @@ pub unsafe fn show() {
     SEL.set(0);
     SCROLL.set(0);
     HOVER.set(None);
-    SEL_ALL.set(false);
-    QUERY.with_borrow_mut(|q| q.clear());
+    super::search::reset();
 
     let anchor = anchor(target);
     let (mut dpi, mut dy) = (96, 96);
@@ -274,6 +258,7 @@ pub unsafe fn show() {
     super::input::PICKER_SCALE.set(dpi as f32 / 96.0);
     let (w, h) = super::input::at_scale(|| (sc(W_DP), sc(H_DP)));
     if hw.is_null() {
+        let cls = super::input::register_class();
         hw = CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
             cls.as_ptr(),
@@ -292,6 +277,7 @@ pub unsafe fn show() {
 
     let (x, y) = anchor_pos(anchor, w, h);
     SetWindowPos(hw, HWND_TOPMOST, x, y, w, h, SWP_SHOWWINDOW | SWP_NOACTIVATE);
+    super::keys::TARGET_HW.store(target as isize, Ordering::SeqCst);
     super::keys::OPEN_HW.store(hw as isize, Ordering::SeqCst);
     super::input::sync_mouse_state();
     SetTimer(hw, super::input::CLOSE_TIMER, super::input::CLOSE_POLL_MS, None);

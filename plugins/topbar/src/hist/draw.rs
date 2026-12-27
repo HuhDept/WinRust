@@ -78,7 +78,6 @@ pub(super) unsafe fn paint(hw: HWND) {
     let f_glyph_lg = mk_font(16, FW_NORMAL as i32, ico);
 
     let (scroll, sel, hover) = PANEL.with_borrow(|st| st.as_ref().map_or((0, 0, None), |s| (s.scroll, s.sel, s.hover)));
-    let query = PANEL.with_borrow(|st| st.as_ref().map_or(String::new(), |s| s.query.clone()));
 
     // Top drag pill handle (matches Windows 11 clipboard flyout).
     crate::fill(dc, rc(PANEL_W / 2 - 18, 10, PANEL_W / 2 + 18, 13), crate::mix(bg, p.dim, 0.45), crate::sc(3));
@@ -91,13 +90,23 @@ pub(super) unsafe fn paint(hw: HWND) {
     SelectObject(dc, f_glyph);
     crate::text(dc, "\u{E711}", close_rc, if hover == Some(Hit::Close) { p.text } else { p.dim }, DT_CENTER);
 
-    // Header row: Clipboard icon + title on left, "Clear all" flush with card right edge. While a search is typed
-    // (#3397) its text stands where the title is, under a magnifier.
+    // Keep search discoverable while the query is empty, alongside the Clear all button.
+    let field = search_rect();
+    let inner = RECT { left: field.left + crate::sc(28), right: field.right - crate::sc(8), ..field };
+    crate::fill(dc, field, crate::mix(bg, p.text, 0.06), crate::sc(6));
     SelectObject(dc, f_glyph_lg);
-    crate::text(dc, if query.is_empty() { "\u{E77F}" } else { "\u{E721}" }, rc(PAD_X, 30, PAD_X + 22, 56), p.accent, DT_CENTER);
+    crate::text(dc, "\u{E721}", rc(PAD_X, 30, PAD_X + 24, 56), p.accent, DT_CENTER);
     SelectObject(dc, f_title);
-    let title = winrust_common::t!("Буфер обмена", "Clipboard", ar: "الحافظة", ja: "クリップボード", pt: "Área de transferência", zh: "剪贴板", es: "Portapapeles", de: "Zwischenablage", fr: "Presse-papiers", tr: "Pano", tw: "剪貼簿", uk: "Буфер обміну", pl: "Schowek");
-    crate::text(dc, if query.is_empty() { title } else { &query }, rc(PAD_X + 26, 30, PANEL_W - PAD_X - 96, 56), p.text, DT_LEFT | DT_END_ELLIPSIS);
+    let has_query = PANEL.with_borrow_mut(|pnl| {
+        let Some(st) = pnl.as_mut() else { return false };
+        let has_query = !st.query.text.is_empty();
+        if !has_query {
+            let hint = winrust_common::t!("Поиск в буфере обмена", "Search clipboard", ar: "البحث في الحافظة", ja: "クリップボードを検索", pt: "Pesquisar na área de transferência", zh: "搜索剪贴板", es: "Buscar en el portapapeles", de: "Zwischenablage durchsuchen", fr: "Rechercher dans le presse-papiers", tr: "Panoda ara", tw: "搜尋剪貼簿", uk: "Пошук у буфері обміну", pl: "Przeszukaj schowek");
+            crate::text(dc, hint, inner, p.dim, DT_LEFT | DT_END_ELLIPSIS);
+        }
+        st.query.draw_focus(dc, inner, st.search_focus);
+        has_query
+    });
 
     search::with_view(|v| {
         if !v.is_empty() {
@@ -112,7 +121,7 @@ pub(super) unsafe fn paint(hw: HWND) {
         }
 
         let (_, panel_h) = content_and_panel_h(v);
-        if v.is_empty() && !query.is_empty() {
+        if v.is_empty() && has_query {
             SelectObject(dc, f_glyph_lg);
             crate::text(dc, "\u{E721}", rc(0, HEAD_H + 30, PANEL_W, HEAD_H + 62), p.dim, DT_CENTER);
             SelectObject(dc, f_title);

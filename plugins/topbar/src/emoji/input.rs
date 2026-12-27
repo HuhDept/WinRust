@@ -1,5 +1,6 @@
 use super::*;
 use super::keys::{KEY, OPEN_HW, on_forwarded_key};
+use std::sync::Once;
 use std::sync::atomic::Ordering;
 use windows_sys::Win32::Graphics::Gdi::PtInRect;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON};
@@ -52,7 +53,24 @@ unsafe fn hit_at(pt: POINT) -> Option<Hit> {
     })
 }
 
-pub(super) unsafe extern "system" fn wnd_proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+pub(super) unsafe fn register_class() -> Vec<u16> {
+    static REG: Once = Once::new();
+    let cls = wide("topbar_emoji");
+    REG.call_once(|| {
+        let wc = WNDCLASSW {
+            style: CS_DBLCLKS,
+            lpfnWndProc: Some(wnd_proc),
+            hInstance: GetModuleHandleW(null()),
+            lpszClassName: cls.as_ptr(),
+            hCursor: LoadCursorW(null_mut(), IDC_ARROW),
+            ..zeroed()
+        };
+        RegisterClassW(&wc);
+    });
+    cls
+}
+
+unsafe extern "system" fn wnd_proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_PAINT => {
             at_scale(|| paint(hw));
@@ -60,6 +78,7 @@ pub(super) unsafe extern "system" fn wnd_proc(hw: HWND, msg: u32, wp: WPARAM, lp
         }
         WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
         WM_TIMER if wp == CLOSE_TIMER => {
+            if super::search::IN_MENU.load(Ordering::SeqCst) { return 0 }
             let target = TARGET.get();
             let fg = GetForegroundWindow();
             if !fg.is_null() && fg != target && fg != hw && crate::layout_state::pid_of(fg) != std::process::id() {
@@ -76,11 +95,24 @@ pub(super) unsafe extern "system" fn wnd_proc(hw: HWND, msg: u32, wp: WPARAM, lp
             0
         }
         KEY => {
-            on_forwarded_key(hw, wp, lp);
+            if OPEN_HW.load(Ordering::SeqCst) == hw as isize
+                && GetForegroundWindow() == TARGET.get()
+                && !super::search::IN_MENU.load(Ordering::SeqCst) {
+                on_forwarded_key(hw, wp, lp);
+            }
             0
+        }
+        WM_SETCURSOR if lp as u16 == HTCLIENT as u16 => {
+            let mut pt = POINT::default();
+            if GetCursorPos(&mut pt) != 0 && ScreenToClient(hw, &mut pt) != 0 && hit_at(pt) == Some(Hit::Search) {
+                SetCursor(LoadCursorW(null_mut(), IDC_IBEAM));
+                return 1;
+            }
+            DefWindowProcW(hw, msg, wp, lp)
         }
         WM_MOUSEMOVE => {
             let pt = POINT { x: (lp & 0xFFFF) as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 };
+            if wp & 1 != 0 && super::search::drag(hw, pt.x) { return 0 } // MK_LBUTTON
             let next = hit_at(pt);
             if next != HOVER.get() {
                 HOVER.set(next);
@@ -88,7 +120,7 @@ pub(super) unsafe extern "system" fn wnd_proc(hw: HWND, msg: u32, wp: WPARAM, lp
             }
             0
         }
-        WM_LBUTTONDOWN => {
+        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
             sync_mouse_state();
             let pt = POINT { x: (lp & 0xFFFF) as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 };
             match hit_at(pt) {
@@ -100,38 +132,45 @@ pub(super) unsafe extern "system" fn wnd_proc(hw: HWND, msg: u32, wp: WPARAM, lp
                     DRAGGING.set(false);
                     sync_mouse_state();
                 }
-                Some(Hit::Search) => {
-                    if SEL_ALL.replace(false) {
-                        InvalidateRect(hw, null(), 0);
-                    }
-                }
+                Some(Hit::Search) => at_scale(|| super::search::press(hw, pt.x, wp & 4 != 0, msg == WM_LBUTTONDBLCLK)), // MK_SHIFT
                 Some(Hit::Mode(sym)) => {
                     SYM_MODE.set(sym);
                     SEL.set(0);
                     SCROLL.set(0);
-                    SEL_ALL.set(false);
-                    QUERY.with_borrow_mut(|q| q.clear());
+                    super::search::reset();
                     InvalidateRect(hw, null(), 0);
                 }
                 Some(Hit::Cat(c)) => {
                     CAT.set(c);
                     SEL.set(0);
                     SCROLL.set(0);
-                    SEL_ALL.set(false);
-                    QUERY.with_borrow_mut(|q| q.clear());
+                    super::search::reset();
                     InvalidateRect(hw, null(), 0);
                 }
                 Some(Hit::Quick(i)) => {
+                    super::search::focus(hw, false);
                     if let Some(ch) = MRU.with_borrow(|v| v.get(i).copied()) {
                         pick_char(ch);
                     }
                 }
                 Some(Hit::Pick(i)) => {
+                    super::search::focus(hw, false);
                     if let Some(ch) = current_items().get(i).copied() {
                         pick_char(ch);
                     }
                 }
                 None => {}
+            }
+            0
+        }
+        WM_LBUTTONUP | WM_CAPTURECHANGED | WM_CANCELMODE => {
+            super::search::finish_drag(hw);
+            0
+        }
+        WM_RBUTTONUP => {
+            let pt = POINT { x: (lp & 0xFFFF) as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 };
+            if hit_at(pt) == Some(Hit::Search) {
+                at_scale(|| super::search::context(hw, Some(pt)));
             }
             0
         }
@@ -175,6 +214,7 @@ pub(super) unsafe extern "system" fn wnd_proc(hw: HWND, msg: u32, wp: WPARAM, lp
         }
         WM_DESTROY => {
             OPEN_HW.store(0, Ordering::SeqCst);
+            super::search::reset();
             KillTimer(hw, CLOSE_TIMER);
             HW.set(null_mut());
             0

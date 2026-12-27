@@ -156,6 +156,9 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 && GetAsyncKeyState(VK_RWIN as i32) >= 0
                 && crate::hist::hook_key(k.vkCode as u16, k.scanCode as u16)
             {
+                SWALLOWED_KEYS.with_borrow_mut(|keys| {
+                    if !keys.contains(&k.vkCode) { keys.push(k.vkCode); }
+                });
                 return 1;
             }
             if down0
@@ -170,8 +173,8 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 let altgr = ctrl && ralt && !lalt;
                 let alt_only = (lalt || ralt || k.flags & LLKHF_ALTDOWN != 0) && !altgr;
                 let eff_ctrl = ctrl && !altgr;
-                if !alt_only && crate::emoji::wants_key(k.vkCode as u16, eff_ctrl) {
-                    let shift = GetAsyncKeyState(VK_SHIFT as i32) < 0;
+                let shift = GetAsyncKeyState(VK_SHIFT as i32) < 0;
+                if !alt_only && crate::emoji::wants_key(k.vkCode as u16, eff_ctrl, shift) {
                     if crate::emoji::forward_key(k.vkCode as u16, k.scanCode as u16, eff_ctrl, shift, altgr) {
                         SWALLOWED_KEYS.with_borrow_mut(|keys| {
                             if !keys.contains(&k.vkCode) { keys.push(k.vkCode); }
