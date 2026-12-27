@@ -15,7 +15,7 @@ thread_local! {
 
 fn alert(s: &str) {
     unsafe {
-        MessageBoxW(0, wide(s).as_ptr(), wide("Voice Input").as_ptr(), 0x10);
+        MessageBoxW(0, wide(s).as_ptr(), wide(t!("Voice Input", "Voice Input", tw: "語音輸入")).as_ptr(), 0x10);
     }
 }
 fn insert(text: &str) {
@@ -65,10 +65,10 @@ fn insert(text: &str) {
 fn transcribe(hwnd: Handle, samples: Vec<u8>) {
     std::thread::spawn(move || {
         let result = if samples.len() < 3200 {
-            Err(t!("Запись слишком короткая", "Recording is too short").into())
+            Err(t!("Запись слишком короткая", "Recording is too short", tw: "錄音時間太短").into())
         } else {
             std::panic::catch_unwind(|| tiny::transcribe(&samples))
-                .unwrap_or_else(|_| Err(t!("Ошибка распознавания TinyASR", "TinyASR recognition failed").into()))
+                .unwrap_or_else(|_| Err(t!("Ошибка распознавания TinyASR", "TinyASR recognition failed", tw: "TinyASR 語音辨識失敗").into()))
         };
         let p = Box::into_raw(Box::new(result));
         if unsafe { PostMessageW(hwnd, 0x8001, p as usize, 0) } == 0 {
@@ -194,7 +194,7 @@ unsafe extern "system" fn wnd(h: Handle, m: u32, w: usize, l: isize) -> isize {
                         {
                             insert(&t)
                         }
-                        Ok(t) if !t.is_empty() => alert(t!("Фокус изменился. Текст не вставлен.", "Focus changed. Text was not inserted.")),
+                        Ok(t) if !t.is_empty() => alert(t!("Фокус изменился. Текст не вставлен.", "Focus changed. Text was not inserted.", tw: "輸入焦點已變更。未插入文字。")),
                         Ok(_) => (),
                         Err(e) => alert(&e),
                     }
@@ -254,7 +254,7 @@ pub fn run() {
             name: name.as_ptr(),
         };
         if RegisterClassW(&c) == 0 {
-            alert("Cannot register window");
+            alert(t!("Cannot register window", "Cannot register window", tw: "無法註冊視窗類別"));
             return;
         }
         let h = CreateWindowExW(
@@ -272,7 +272,7 @@ pub fn run() {
             std::ptr::null_mut(),
         );
         if h == 0 {
-            alert("Cannot create window");
+            alert(t!("Cannot create window", "Cannot create window", tw: "無法建立視窗"));
             return;
         }
         crate::theme::overlay_shape(h);

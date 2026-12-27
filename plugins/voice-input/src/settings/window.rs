@@ -29,7 +29,7 @@ pub(super) unsafe fn create() -> Option<Window> {
         let hwnd = CreateWindowExW(
             0,
             class.as_ptr(),
-            wide(t!("Voice Input — настройки", "Voice Input — settings")).as_ptr(),
+            wide(t!("Voice Input — настройки", "Voice Input — settings", tw: "語音輸入 — 設定")).as_ptr(),
             style,
             i32::MIN,
             i32::MIN,
@@ -58,10 +58,10 @@ pub(super) unsafe fn create() -> Option<Window> {
         }
         let detail = control(hwnd, "STATIC", "", 0, DETAIL);
         let status = control(hwnd, "STATIC", "", 0, STATUS);
-        let download = control(hwnd, "BUTTON", t!("Скачать", "Download"), 0x0001000b, DOWNLOAD);
-        let apply = control(hwnd, "BUTTON", t!("Использовать", "Use"), 0x0001000b, USE);
-        control(hwnd, "BUTTON", t!("Закрыть", "Close"), 0x0001000b, CLOSE);
-        let exit = control(hwnd, "BUTTON", t!("Выход", "Exit"), 0x0001000b, EXIT);
+        let download = control(hwnd, "BUTTON", t!("Скачать", "Download", tw: "下載"), 0x0001000b, DOWNLOAD);
+        let apply = control(hwnd, "BUTTON", t!("Использовать", "Use", tw: "使用"), 0x0001000b, USE);
+        control(hwnd, "BUTTON", t!("Закрыть", "Close", tw: "關閉"), 0x0001000b, CLOSE);
+        let exit = control(hwnd, "BUTTON", t!("Выход", "Exit", tw: "結束"), 0x0001000b, EXIT);
         layout(hwnd);
         for m in catalog::MODELS {
             add(

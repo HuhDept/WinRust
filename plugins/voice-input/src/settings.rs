@@ -88,7 +88,7 @@ fn language(w: &Window) -> String {
 fn read_text(hwnd: Handle) -> Result<String, String> {
     let len = unsafe { GetWindowTextLengthW(hwnd) };
     if len > 2048 {
-        return Err(t!("Слишком длинный URL", "The URL is too long").into());
+        return Err(t!("Слишком длинный URL", "The URL is too long", tw: "網址過長").into());
     }
     let mut buf = vec![0u16; len.max(0) as usize + 1];
     let count = unsafe { GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
@@ -103,13 +103,14 @@ fn provider_config(w: &Window) -> Result<providers::Config, String> {
 }
 fn active_text() -> String {
     catalog::selection().map_or_else(
-        || t!("Модель не выбрана", "No model selected").into(),
+        || t!("Модель не выбрана", "No model selected", tw: "尚未選取模型").into(),
         |(m, l)| {
             tf!(
                 "Активна: {} · {}", "Active: {} · {}",
+                tw: "使用中：{} · {}",
                 m.id,
                 if l == "auto" {
-                    t!("авто", "auto").into()
+                    t!("авто", "auto", tw: "自動").into()
                 } else {
                     catalog::language_name(&l).to_owned()
                 }
@@ -129,7 +130,7 @@ fn refresh(w: &mut Window, reset_languages: bool) {
             add(
                 w.language,
                 if lang == "auto" {
-                    t!("Автоопределение", "Auto detect")
+                    t!("Автоопределение", "Auto detect", tw: "自動偵測")
                 } else {
                     catalog::language_name(lang)
                 },
@@ -148,6 +149,7 @@ fn refresh(w: &mut Window, reset_languages: bool) {
         &tf!(
             "{} · {:.1} МБ в архиве\nVAD и определение языка скачиваются отдельно один раз.",
             "{} · {:.1} MB archive\nVAD and language detection are downloaded once separately.",
+            tw: "{} · 壓縮檔大小為 {:.1} MB\n語音活動偵測（VAD）和語言偵測模型會另行下載，只需下載一次。",
             catalog::description(model),
             model.file.bytes as f64 / 1_000_000.0
         ),
@@ -170,9 +172,9 @@ fn refresh(w: &mut Window, reset_languages: bool) {
             &format!(
                 "{} · {}",
                 if installed {
-                    t!("Скачано", "Downloaded")
+                    t!("Скачано", "Downloaded", tw: "已下載")
                 } else {
-                    t!("Не скачано", "Not downloaded")
+                    t!("Не скачано", "Not downloaded", tw: "尚未下載")
                 },
                 active_text()
             ),

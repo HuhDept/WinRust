@@ -119,7 +119,7 @@ pub(crate) fn paint(hwnd: Handle) {
         DeleteObject(pen);
         text(
             dc,
-            "Voice Input",
+            t!("Voice Input", "Voice Input", tw: "語音輸入"),
             r(85, 16, 600, 52),
             f.title,
             TEXT,
@@ -127,7 +127,7 @@ pub(crate) fn paint(hwnd: Handle) {
         );
         text(
             dc,
-            t!("Локальная диктовка · Telegram TinyASR", "Local dictation · Telegram TinyASR"),
+            t!("Локальная диктовка · Telegram TinyASR", "Local dictation · Telegram TinyASR", tw: "本機聽寫 · Telegram TinyASR"),
             r(86, 53, 680, 78),
             f.small,
             MUTED,
@@ -151,7 +151,7 @@ pub(crate) fn paint(hwnd: Handle) {
         );
         text(
             dc,
-            t!("Модель распознавания", "Recognition model"),
+            t!("Модель распознавания", "Recognition model", tw: "辨識模型"),
             r(44, 104, 660, 132),
             f.heading,
             TEXT,
@@ -159,7 +159,7 @@ pub(crate) fn paint(hwnd: Handle) {
         );
         text(
             dc,
-            t!("Модель", "Model"),
+            t!("Модель", "Model", tw: "模型"),
             r(44, 134, 440, 154),
             f.small,
             MUTED,
@@ -167,7 +167,7 @@ pub(crate) fn paint(hwnd: Handle) {
         );
         text(
             dc,
-            t!("Язык", "Language"),
+            t!("Язык", "Language", tw: "語言"),
             r(467, 134, 670, 154),
             f.small,
             MUTED,
@@ -175,7 +175,7 @@ pub(crate) fn paint(hwnd: Handle) {
         );
         text(
             dc,
-            t!("Загрузка моделей", "Model downloads"),
+            t!("Загрузка моделей", "Model downloads", tw: "模型下載"),
             r(44, 264, 670, 292),
             f.heading,
             TEXT,
@@ -183,7 +183,7 @@ pub(crate) fn paint(hwnd: Handle) {
         );
         text(
             dc,
-            t!("Источник", "Source"),
+            t!("Источник", "Source", tw: "來源"),
             r(44, 295, 670, 314),
             f.small,
             MUTED,
@@ -191,7 +191,7 @@ pub(crate) fn paint(hwnd: Handle) {
         );
         text(
             dc,
-            "Alhoster · HTTPS URL",
+            t!("Alhoster · HTTPS URL", "Alhoster · HTTPS URL", tw: "Alhoster · HTTPS 網址"),
             r(44, 350, 670, 369),
             f.small,
             MUTED,
@@ -199,7 +199,7 @@ pub(crate) fn paint(hwnd: Handle) {
         );
         text(
             dc,
-            "AltHoster · HTTPS URL",
+            t!("AltHoster · HTTPS URL", "AltHoster · HTTPS URL", tw: "AltHoster · HTTPS 網址"),
             r(44, 405, 670, 424),
             f.small,
             MUTED,

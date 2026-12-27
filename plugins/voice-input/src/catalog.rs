@@ -18,7 +18,7 @@ mod data;
 pub use data::{LID, MODELS, REVISION, VAD};
 
 pub fn root() -> Result<PathBuf, String> {
-    let base = std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA is unavailable")?;
+    let base = std::env::var_os("LOCALAPPDATA").ok_or(t!("LOCALAPPDATA is unavailable", "LOCALAPPDATA is unavailable", tw: "無法取得 LOCALAPPDATA 環境變數"))?;
     Ok(PathBuf::from(base).join("WinRust").join("VoiceInput"))
 }
 
@@ -28,24 +28,24 @@ pub fn find(id: &str) -> Option<&'static Model> {
 
 pub fn language_name(code: &str) -> &str {
     match code {
-        "en" => t!("Английский", "English"),
-        "ru" => t!("Русский", "Russian"),
-        "uk" => t!("Украинский", "Ukrainian"),
-        "es" => t!("Испанский", "Spanish"),
-        "it" => t!("Итальянский", "Italian"),
-        "pt" => t!("Португальский", "Portuguese"),
-        "fr" => t!("Французский", "French"),
-        "de" => t!("Немецкий", "German"),
-        "ja" => t!("Японский", "Japanese"),
-        "ko" => t!("Корейский", "Korean"),
-        "zh" => t!("Китайский", "Chinese"),
-        "tr" => t!("Турецкий", "Turkish"),
-        "pl" => t!("Польский", "Polish"),
-        "ar" => t!("Арабский", "Arabic"),
-        "hi" => t!("Хинди", "Hindi"),
-        "vi" => t!("Вьетнамский", "Vietnamese"),
-        "fa" => t!("Персидский", "Persian"),
-        "he" => t!("Иврит", "Hebrew"),
+        "en" => t!("Английский", "English", tw: "英文"),
+        "ru" => t!("Русский", "Russian", tw: "俄文"),
+        "uk" => t!("Украинский", "Ukrainian", tw: "烏克蘭文"),
+        "es" => t!("Испанский", "Spanish", tw: "西班牙文"),
+        "it" => t!("Итальянский", "Italian", tw: "義大利文"),
+        "pt" => t!("Португальский", "Portuguese", tw: "葡萄牙文"),
+        "fr" => t!("Французский", "French", tw: "法文"),
+        "de" => t!("Немецкий", "German", tw: "德文"),
+        "ja" => t!("Японский", "Japanese", tw: "日文"),
+        "ko" => t!("Корейский", "Korean", tw: "韓文"),
+        "zh" => t!("Китайский", "Chinese", tw: "中文"),
+        "tr" => t!("Турецкий", "Turkish", tw: "土耳其文"),
+        "pl" => t!("Польский", "Polish", tw: "波蘭文"),
+        "ar" => t!("Арабский", "Arabic", tw: "阿拉伯文"),
+        "hi" => t!("Хинди", "Hindi", tw: "印地文"),
+        "vi" => t!("Вьетнамский", "Vietnamese", tw: "越南文"),
+        "fa" => t!("Персидский", "Persian", tw: "波斯文"),
+        "he" => t!("Иврит", "Hebrew", tw: "希伯來文"),
         _ => code,
     }
 }
@@ -98,10 +98,10 @@ pub fn selection() -> Option<(&'static Model, String)> {
 
 pub fn select(model: &Model, language: &str) -> Result<(), String> {
     if !installed_model(model)? {
-        return Err(t!("Модель ещё не скачана", "Model has not been downloaded").into());
+        return Err(t!("Модель ещё не скачана", "Model has not been downloaded", tw: "尚未下載模型").into());
     }
     if language != "auto" && !model.languages.split('-').any(|l| l == language) {
-        return Err(t!("Язык отсутствует в модели", "Language is not supported by this model").into());
+        return Err(t!("Язык отсутствует в модели", "Language is not supported by this model", tw: "此模型不支援這個語言").into());
     }
     let root = root()?;
     std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;

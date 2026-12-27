@@ -121,7 +121,7 @@ pub(super) unsafe extern "system" fn wnd(h: Handle, msg: u32, wparam: usize, lpa
                     }
                     refresh(w, false);
                     if let Err(e) = result {
-                        set(w.status, &tf!("Ошибка: {}", "Error: {}", e));
+                        set(w.status, &tf!("Ошибка: {}", "Error: {}", tw: "錯誤：{}", e));
                     }
                 }
             });

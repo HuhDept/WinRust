@@ -13,12 +13,12 @@ pub enum Provider {
 
 pub fn labels() -> [&'static str; 7] {
     [
-    t!("Авто · GitHub → Hugging Face → HF Mirror → резервные", "Auto · GitHub → Hugging Face → HF Mirror → fallback"),
+    t!("Авто · GitHub → Hugging Face → HF Mirror → резервные", "Auto · GitHub → Hugging Face → HF Mirror → fallback", tw: "自動 · GitHub → Hugging Face → HF Mirror → 備用來源"),
     "GitHub Raw",
     "jsDelivr",
     "Hugging Face",
     "Alhoster",
-    t!("HF Mirror · стороннее зеркало", "HF Mirror · third-party mirror"),
+    t!("HF Mirror · стороннее зеркало", "HF Mirror · third-party mirror", tw: "HF Mirror · 第三方鏡像站"),
     "AltHoster",
 ]
 }
@@ -42,7 +42,7 @@ pub struct Config {
 impl Config {
     pub fn from_fields(index: usize, alhoster: &str, alt_hoster: &str) -> Result<Self, String> {
         if index >= labels().len() {
-            return Err(t!("Неизвестный источник", "Unknown source").into());
+            return Err(t!("Неизвестный источник", "Unknown source", tw: "未知的來源").into());
         }
         let normalize = |s: &str| s.trim().trim_end_matches('/').to_owned();
         let alhoster = normalize(alhoster);
@@ -53,10 +53,10 @@ impl Config {
             }
         }
         if index == 4 && alhoster.is_empty() {
-            return Err(t!("Для Alhoster укажите базовый HTTPS URL", "Enter a base HTTPS URL for Alhoster").into());
+            return Err(t!("Для Alhoster укажите базовый HTTPS URL", "Enter a base HTTPS URL for Alhoster", tw: "請輸入 Alhoster 的 HTTPS 基底網址").into());
         }
         if index == 6 && alt_hoster.is_empty() {
-            return Err(t!("Для AltHoster укажите базовый HTTPS URL", "Enter a base HTTPS URL for AltHoster").into());
+            return Err(t!("Для AltHoster укажите базовый HTTPS URL", "Enter a base HTTPS URL for AltHoster", tw: "請輸入 AltHoster 的 HTTPS 基底網址").into());
         }
         Ok(Self {
             index,
@@ -160,7 +160,7 @@ impl Provider {
 }
 
 fn validate_base(base: &str) -> Result<(), String> {
-    let invalid = || t!("Укажите базовый HTTPS URL без логина, параметров и фрагмента", "Enter a base HTTPS URL without credentials, parameters or a fragment").to_owned();
+    let invalid = || t!("Укажите базовый HTTPS URL без логина, параметров и фрагмента", "Enter a base HTTPS URL without credentials, parameters or a fragment", tw: "請輸入不含認證資訊、參數或片段的 HTTPS 基底網址").to_owned();
     let rest = base.strip_prefix("https://").ok_or_else(invalid)?;
     let (authority, path) = rest.split_once('/').unwrap_or((rest, ""));
     let (host, port) = match authority.split_once(':') {

@@ -2,7 +2,7 @@ use crate::catalog;
 use std::fs;
 
 pub fn transcribe(samples: &[u8]) -> Result<String, String> {
-    let (model, language) = catalog::selection().ok_or(t!("Выберите модель в настройках", "Select a model in settings"))?;
+    let (model, language) = catalog::selection().ok_or(t!("Выберите модель в настройках", "Select a model in settings", tw: "請在設定中選取模型"))?;
     transcribe_with(model, &language, samples)
 }
 
@@ -12,7 +12,7 @@ fn transcribe_with(
     samples: &[u8],
 ) -> Result<String, String> {
     if !catalog::installed_model(model)? {
-        return Err(t!("Скачайте выбранную модель", "Download the selected model").into());
+        return Err(t!("Скачайте выбранную модель", "Download the selected model", tw: "請下載所選的模型").into());
     }
     let vad = fs::read(catalog::model_path(catalog::VAD)?).map_err(|e| e.to_string())?;
     let lid_path = catalog::model_path(catalog::LID)?;
@@ -32,7 +32,7 @@ fn transcribe_with(
         lid.set_vad(&vad).map_err(str::to_owned)?;
         lid.detect(&audio, &models.langs())
             .map(|(l, _)| l)
-            .ok_or(t!("Не удалось определить язык. Выберите его в настройках", "Could not detect the language. Select it in settings"))?
+            .ok_or(t!("Не удалось определить язык. Выберите его в настройках", "Could not detect the language. Select it in settings", tw: "無法偵測語言。請在設定中選取語言"))?
     } else if language == "auto" {
         model.languages.to_owned()
     } else {

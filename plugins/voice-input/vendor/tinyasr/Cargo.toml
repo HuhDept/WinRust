@@ -19,8 +19,7 @@ c-api = []
 
 [dependencies]
 
-# The upstream source is vendored unchanged. Keep its lint policy independent
-# from the host workspace's strict checks.
+# Keep the vendored crate's lint policy independent from the host workspace.
 [lints.rust]
 dead_code = "allow"
 

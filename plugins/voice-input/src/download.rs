@@ -25,7 +25,7 @@ fn verify(
     let alternative = git_lid && path.metadata().is_ok_and(|m| m.len() == 3_878_012);
     let input = fs::File::open(path).map_err(|e| e.to_string())?;
     if input.metadata().map_err(|e| e.to_string())?.len() != file.bytes && !alternative {
-        return Err(t!("Размер файла не совпадает с каталогом", "File size does not match the catalog").into());
+        return Err(t!("Размер файла не совпадает с каталогом", "File size does not match the catalog", tw: "檔案大小與目錄記載的不符").into());
     }
     let mut reader = io::BufReader::new(input);
     let mut hash = Sha256::new();
@@ -41,20 +41,20 @@ fn verify(
     let git_lid_digest =
         alternative && digest == "3c5a84e8ef21c8245f07a9fe1f3ea2c0bf1366b2a2db7ecc26668d491ecf8e79";
     if digest != file.sha256 && !git_lid_digest {
-        return Err(t!("Контрольная сумма SHA-256 не совпадает", "SHA-256 checksum does not match").into());
+        return Err(t!("Контрольная сумма SHA-256 не совпадает", "SHA-256 checksum does not match", tw: "SHA-256 校驗碼不符").into());
     }
     Ok(())
 }
 
 fn curl_error(code: Option<i32>) -> &'static str {
     match code {
-        Some(6) => t!("не найден адрес сервера", "server address not found"),
-        Some(7) => t!("нет соединения", "no connection"),
-        Some(22) => t!("ошибка HTTP", "HTTP error"),
-        Some(28) => t!("истекло время ожидания", "timed out"),
-        Some(35 | 60) => t!("ошибка TLS", "TLS error"),
-        Some(23) => t!("ошибка записи файла", "file write error"),
-        _ => t!("ошибка curl", "curl error"),
+        Some(6) => t!("не найден адрес сервера", "server address not found", tw: "找不到伺服器位址"),
+        Some(7) => t!("нет соединения", "no connection", tw: "無法連線"),
+        Some(22) => t!("ошибка HTTP", "HTTP error", tw: "HTTP 錯誤"),
+        Some(28) => t!("истекло время ожидания", "timed out", tw: "連線逾時"),
+        Some(35 | 60) => t!("ошибка TLS", "TLS error", tw: "TLS 錯誤"),
+        Some(23) => t!("ошибка записи файла", "file write error", tw: "寫入檔案時發生錯誤"),
+        _ => t!("ошибка curl", "curl error", tw: "curl 錯誤"),
     }
 }
 
@@ -63,7 +63,7 @@ fn install(file: File, config: &Config, progress: &mut impl FnMut(&str)) -> Resu
         return Ok(());
     }
     let dest = catalog::model_path(file)?;
-    let dir = dest.parent().ok_or(t!("Недопустимый путь модели", "Invalid model path"))?;
+    let dir = dest.parent().ok_or(t!("Недопустимый путь модели", "Invalid model path", tw: "模型路徑無效"))?;
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let gz = dest.with_extension("download.tmp");
     let unpack = dest.with_extension("unpack.tmp");
@@ -85,6 +85,7 @@ fn install(file: File, config: &Config, progress: &mut impl FnMut(&str)) -> Resu
             let _ = fs::remove_file(&gz);
             progress(&tf!(
                 "{} · {} · скачивание…", "{} · {} · downloading…",
+                tw: "{} · {} · 下載中…",
                 catalog::unpacked_name(file),
                 provider.label()
             ));
@@ -117,7 +118,7 @@ fn install(file: File, config: &Config, progress: &mut impl FnMut(&str)) -> Resu
                 .arg(&gz)
                 .arg(config.url(provider, file))
                 .status()
-                .map_err(|e| tf!("Не удалось запустить curl.exe: {}", "Could not start curl.exe: {}", e))?;
+                .map_err(|e| tf!("Не удалось запустить curl.exe: {}", "Could not start curl.exe: {}", tw: "無法啟動 curl.exe：{}", e))?;
             let attempt = if status.success() {
                 verify(&gz, file, provider)
             } else {
@@ -138,6 +139,7 @@ fn install(file: File, config: &Config, progress: &mut impl FnMut(&str)) -> Resu
         if !verified {
             return Err(tf!(
                 "Не удалось скачать {}. {}", "Could not download {}. {}",
+                tw: "無法下載 {}。{}",
                 catalog::unpacked_name(file),
                 errors.join("; ")
             ));
@@ -147,7 +149,7 @@ fn install(file: File, config: &Config, progress: &mut impl FnMut(&str)) -> Resu
         let mut output = fs::File::create(&unpack).map_err(|e| e.to_string())?;
         let n = io::copy(&mut decoder, &mut output).map_err(|e| e.to_string())?;
         if n == 0 || n > 512 * 1024 * 1024 {
-            return Err(t!("Недопустимый размер модели", "Invalid model size").into());
+            return Err(t!("Недопустимый размер модели", "Invalid model size", tw: "模型大小無效").into());
         }
         output.sync_all().map_err(|e| e.to_string())?;
         drop(output);
@@ -203,6 +205,6 @@ mod tests {
 
     #[test]
     fn curl_timeout_is_explained() {
-        assert_eq!(curl_error(Some(28)), t!("истекло время ожидания", "timed out"));
+        assert_eq!(curl_error(Some(28)), t!("истекло время ожидания", "timed out", tw: "連線逾時"));
     }
 }

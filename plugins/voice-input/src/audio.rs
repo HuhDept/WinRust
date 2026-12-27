@@ -55,7 +55,7 @@ impl Recording {
             };
             let mut h = 0;
             if waveInOpen(&mut h, u32::MAX, &f, 0, 0, 0) != 0 {
-                return Err("Microphone unavailable".into());
+                return Err(t!("Microphone unavailable", "Microphone unavailable", tw: "麥克風無法使用").into());
             }
             let mut data = vec![0u8; 32000 * 30];
             let mut header = Box::new(Header {
@@ -71,13 +71,13 @@ impl Recording {
             let size = std::mem::size_of::<Header>() as u32;
             if waveInPrepareHeader(h, &mut *header, size) != 0 {
                 waveInClose(h);
-                return Err("Cannot prepare audio".into());
+                return Err(t!("Cannot prepare audio", "Cannot prepare audio", tw: "無法準備音訊").into());
             }
             if waveInAddBuffer(h, &mut *header, size) != 0 || waveInStart(h) != 0 {
                 waveInReset(h);
                 waveInUnprepareHeader(h, &mut *header, size);
                 waveInClose(h);
-                return Err("Cannot start microphone".into());
+                return Err(t!("Cannot start microphone", "Cannot start microphone", tw: "無法啟動麥克風").into());
             }
             Ok(Self { h, header, data })
         }
