@@ -55,6 +55,10 @@ pub(super) unsafe fn paint(h: HWND) {
         let fg = if installed { txt } else { bg };
         draw_text(dc, &label, p(br.0) + p(8), p(br.1) + p(4), fg, 11, 700, sc);
     }
+    if let Some((t, b)) = view(rows.len()).thumb() {
+        let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * 0.25) as u8;
+        fill(dc, p(AW - 12), p(t), p(AW - 7), p(b), (mix(bg.0, txt.0), mix(bg.1, txt.1), mix(bg.2, txt.2)));
+    }
     // status line
     let n = match &ss(|s| s.list.clone()) { Some(Some(v)) => v.len(), Some(None) => 0, None => 0 };
     let loading = ss(|s| s.list.is_none());

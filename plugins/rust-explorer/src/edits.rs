@@ -6,12 +6,29 @@ use winrust_common::edits::{CTRL_BACKSPACE, delete_word};
 
 /// F4 / Ctrl+L / Alt+D: the address box, its text selected.
 pub(super) fn address_focus() {
-    let edit = ST.with_borrow(|st| st.edit);
+    let (edit, bar) = ST.with_borrow(|st| (st.edit, st.tab));
+    if ui::asking() || ui::searching() {
+        ui::set_asking(false);
+        unsafe {
+            SendMessageW(edit, 0x1501, 0, w("").as_ptr() as isize); // clear the search cue even if focus stays
+            SetWindowTextW(edit, w(&address_text(&cur_dir())).as_ptr());
+            InvalidateRect(bar, ptr::null(), 0);
+        }
+        ui::place_edit(bar);
+    }
     unsafe {
         ShowWindow(edit, SW_SHOW);
         SetFocus(edit);
     }
     put(edit, EM_SETSEL, 0, -1);
+}
+
+/// A path being edited needs the whole address field even when results are visible.
+pub(crate) fn show_search_scope() -> bool {
+    if ui::asking() { return true; }
+    if !ui::searching() || ui::recent() { return false; }
+    let focus = unsafe { GetFocus() };
+    focus.is_null() || !ST.with(|s| s.try_borrow().is_ok_and(|st| st.edit == focus))
 }
 
 /// Updates the address box's search cue text and width for the active search scope.
@@ -23,16 +40,60 @@ pub(super) fn update_search_hint() {
     unsafe { InvalidateRect(tab, ptr::null(), 0) };
 }
 
-/// Address box in search mode: empty, a grey hint says what typing does (a "?" in front still works, for those used to it).
+/// Reopen the current query for editing. Recent is a virtual page, not a query.
+fn search_edit_text(query: Option<&str>) -> &str {
+    query.filter(|q| *q != ui::RECENT).unwrap_or_default()
+}
+
 pub(super) fn search_focus() {
     let edit = ST.with_borrow(|st| st.edit);
-    ui::set_asking(true);
-    unsafe {
-        SetWindowTextW(edit, w("").as_ptr());
-        SetFocus(edit);
+    if !ui::asking() {
+        let query = ui::search_query();
+        ui::set_asking(true);
+        unsafe { SetWindowTextW(edit, w(search_edit_text(query.as_deref())).as_ptr()); }
     }
+    unsafe { SetFocus(edit); }
     ui::set_asking(true); // SetFocus ran the focus handlers; the box is still taking a search
     update_search_hint();
+    put(edit, EM_SETSEL, 0, -1);
+}
+
+#[test]
+fn search_reentry_preserves_results_but_never_exposes_recent_marker() {
+    assert_eq!(search_edit_text(Some("report 2026")), "report 2026");
+    assert_eq!(search_edit_text(Some(ui::RECENT)), "");
+    assert_eq!(search_edit_text(None), "");
+}
+
+#[test]
+fn shared_edit_switches_between_query_and_address() {
+    unsafe {
+        let inst = GetModuleHandleW(ptr::null());
+        let bar = CreateWindowExW(0, w("STATIC").as_ptr(), ptr::null(), WS_POPUP,
+            0, 0, 900, 150, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
+        let edit = CreateWindowExW(0, w("EDIT").as_ptr(), ptr::null(), WS_CHILD,
+            0, 0, 100, 24, bar, ptr::null_mut(), inst, ptr::null());
+        assert!(!bar.is_null() && !edit.is_null());
+        let read = || {
+            let mut buf = [0u16; 128];
+            let n = GetWindowTextW(edit, buf.as_mut_ptr(), buf.len() as i32);
+            String::from_utf16_lossy(&buf[..n as usize])
+        };
+        let dir = r"C:\Example";
+        ST.with_borrow_mut(|st| { st.edit = edit; st.tab = bar; st.dir = dir.into(); });
+        ui::set_search(Some("report".into()));
+        search_focus();
+        assert_eq!(read(), "report");
+        SetWindowTextW(edit, w("draft").as_ptr());
+        search_focus();
+        assert_eq!(read(), "draft");
+        address_focus();
+        assert!(!ui::asking());
+        assert_eq!(read(), dir);
+        search_focus();
+        assert_eq!(read(), "report");
+        DestroyWindow(bar);
+    }
 }
 
 /// Trace of the icon drags (%TEMP%\rx-drag.log), to find out where one stops working. Cheap: a few lines per drag.

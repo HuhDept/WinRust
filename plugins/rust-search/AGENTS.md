@@ -31,6 +31,7 @@ service, or the journal is not read up to its end), it walks the folder after th
 | `signed.rs` | checks `mods/verified.txt` against `mods/verified.sig` ("checked by a moderator") |
 | `store_win.rs`, `store_win/{wnd,paint}.rs` | the mod store window, drawn by hand |
 | `apps_win.rs`, `apps_win/paint.rs` | the WinRust app store window |
+| `store_scroll.rs` | the wheel, keys and scroll bar of both store windows |
 | `issue_win.rs` | in-app issue reporting dialog |
 
 ## Mods

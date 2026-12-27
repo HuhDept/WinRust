@@ -153,6 +153,8 @@ pub(crate) fn remind(text: &str) {
 }
 
 /// A notification came in (the bar shows them itself when Explorer is not there to).
+// Kept only as internal helper if needed; TOAST cards now render directly via `notify_ui`.
+#[allow(dead_code)]
 pub(crate) fn note(app: &str, text: &str) {
     let line = if text.is_empty() { app.to_string() } else { format!("{app}: {}", text.lines().next().unwrap_or("")) };
     announce(G_BELL, &line, 4000);

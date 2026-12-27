@@ -178,6 +178,9 @@ pub(crate) fn launch(entry: Entry) -> Option<(String, String)> {
         log(&format!("start {exe} -> {ok}"));
         return ok.then_some((exe, args));
     }
+    if matches!(&target, Target::Other) && entry.cmd.trim().trim_matches('"').to_ascii_lowercase().ends_with(".lnk") {
+        return crate::lnk::launch_shortcut(&entry.cmd);
+    }
     let args = if let Target::Script(args) = target { args } else { command::start_args(&entry.cmd) };
     let cmd = dispatch_shell(&args)?;
     Some(lnk_target(&entry.cmd).unwrap_or((cmd, args)))

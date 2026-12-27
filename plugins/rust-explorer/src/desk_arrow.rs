@@ -1,8 +1,9 @@
 //! The shell's shortcut arrow overlay: %SystemRoot%\System32\imageres.dll icon 163 (the blue arrow in a
 //! white rounded square that Explorer puts at the bottom-left of .lnk and .url icons), cached per icon size.
+//! Windows' own setting for another arrow, or none (a blank icon), comes first: "Shell Icons" value 29 (#3778).
 #![allow(unsafe_op_in_unsafe_fn)]
 use std::{cell::RefCell, collections::HashMap, ptr};
-use windows_sys::Win32::{Foundation::*, Graphics::{Gdi::HDC, GdiPlus::*}, System::LibraryLoader::*, UI::WindowsAndMessaging::*};
+use windows_sys::Win32::{Foundation::*, Graphics::{Gdi::HDC, GdiPlus::*}, System::LibraryLoader::*, UI::{Shell::SHDefExtractIconW, WindowsAndMessaging::*}};
 use crate::{desk_icons, w};
 
 struct CachedArrow { gp: *mut GpBitmap, _buf: Box<[u32]> }
@@ -18,6 +19,29 @@ thread_local! {
 pub(crate) fn is_shortcut_name(name: &str) -> bool {
     let lower = name.to_lowercase();
     lower.ends_with(".lnk") || lower.ends_with(".url")
+}
+
+/// "file,index" as the registry holds it; the index may be missing or negative (a resource id).
+fn icon_location(text: &str) -> Option<(String, i32)> {
+    let (file, index) = text.rsplit_once(',').and_then(|(f, i)| Some((f, i.trim().parse().ok()?))).unwrap_or((text, 0));
+    let file = crate::newfile::expand_env(file.trim().trim_matches('"'));
+    (!file.is_empty()).then_some((file, index))
+}
+
+/// The icon Windows is told to use instead of its arrow, scaled to `px`; None when nothing is set or it cannot be read.
+unsafe fn load_custom(px: i32) -> Option<(Box<[u32]>, *mut GpBitmap)> {
+    let text = winrust_common::reg::get_text(r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons", "29")?;
+    let (file, index) = icon_location(&text)?;
+    load_file(&file, index, px)
+}
+
+unsafe fn load_file(file: &str, index: i32, px: i32) -> Option<(Box<[u32]>, *mut GpBitmap)> {
+    let mut hi: HICON = ptr::null_mut();
+    if SHDefExtractIconW(w(file).as_ptr(), index, 0, &mut hi, ptr::null_mut(), px as u32 & 0xFFFF) != 0 || hi.is_null() { return None; }
+    let ext = desk_icons::hicon_pixels(hi);
+    DestroyIcon(hi);
+    let (sw, sh, src) = ext?;
+    desk_icons::scale_to_px(sw, sh, src, px)
 }
 
 /// Loads the arrow from imageres.dll (RT_GROUP_ICON 163, its largest RT_ICON = 256 px) and scales it to `px`.
@@ -66,7 +90,7 @@ pub(crate) unsafe fn ensure(px: i32) -> *mut GpBitmap {
     if px <= 0 { return ptr::null_mut(); }
     let hit = get(px);
     if !hit.is_null() { return hit; }
-    let Some((buf, gp)) = load_arrow(px) else { return ptr::null_mut(); };
+    let Some((buf, gp)) = load_custom(px).or_else(|| load_arrow(px)) else { return ptr::null_mut(); };
     ARROW.with_borrow_mut(|m| { m.insert(px, CachedArrow { gp, _buf: buf }); });
     gp
 }
@@ -93,6 +117,35 @@ mod tests {
         assert!(is_shortcut_name(r"C:\Users\Public\Desktop\video.url"));
         assert!(!is_shortcut_name("notes.txt"));
         assert!(!is_shortcut_name("shortcut.lnk.txt"));
+    }
+
+    #[test]
+    fn the_registry_names_a_file_and_an_icon_in_it() {
+        let windir = std::env::var("windir").unwrap();
+        assert_eq!(icon_location(r"%windir%\System32\shell32.dll,-50"), Some((format!(r"{windir}\System32\shell32.dll"), -50)));
+        assert_eq!(icon_location(r#""C:\a, b\blank.ico", 0"#), Some((r"C:\a, b\blank.ico".into(), 0)));
+        assert_eq!(icon_location(r"C:\a, b\blank.ico"), Some((r"C:\a, b\blank.ico".into(), 0)));
+        assert_eq!(icon_location(" "), None);
+    }
+
+    /// The usual way to hide the arrow: it must draw nothing, not fall back to the stock arrow or a black square.
+    #[test]
+    fn a_blank_icon_draws_nothing() {
+        let mut ico: Vec<u8> = vec![0, 0, 1, 0, 1, 0, 16, 16, 0, 0, 1, 0, 32, 0];
+        for v in [40u32 + 1024 + 64, 22, 40, 16, 32, 1 | 32 << 16, 0, 0, 0, 0, 0, 0] { ico.extend(v.to_le_bytes()); }
+        ico.extend([0; 1024]); // clear pixels
+        ico.extend([0xFF; 64]); // and a mask that hides all of them
+        let file = std::env::temp_dir().join(format!("rx-blank-{}.ico", std::process::id()));
+        std::fs::write(&file, ico).unwrap();
+        unsafe {
+            let (mut tok, mut inp): (usize, GdiplusStartupInput) = (0, std::mem::zeroed());
+            inp.GdiplusVersion = 1;
+            assert_eq!(GdiplusStartup(&mut tok, &inp, ptr::null_mut()), 0);
+            let loaded = load_file(&file.to_string_lossy(), 0, 48).map(|(buf, gp)| { GdipDisposeImage(gp as *mut GpImage); buf });
+            GdiplusShutdown(tok);
+            let _ = std::fs::remove_file(&file);
+            assert!(loaded.expect("the icon loads").iter().all(|&p| p == 0));
+        }
     }
 
     #[test]

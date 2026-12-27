@@ -2,7 +2,7 @@
 //!
 //! A program started from the desktop runs with the token of sihost.exe (or Explorer when it is missing), which is
 //! never elevated: an elevated bar or installer must not hand admin rights to the apps it opens. With UAC turned off
-//! every process of an administrator is elevated, so then there is no such token to borrow.
+//! every process of an administrator is elevated, so then a program gets the elevated token, as from Explorer.
 
 use std::path::Path;
 use windows_sys::Win32::Foundation::CloseHandle;
@@ -146,9 +146,10 @@ fn enable_privilege(name: &str) {
 }
 
 /// Starts cmdline with the token of the session's own shell host (sihost.exe, or Explorer when it is missing): the
-/// token a program started from the desktop gets. Only a token that is not elevated is borrowed while UAC is on. If
-/// this caller is inside a closed job and UAC is off (`EnableLUA = 0`), every process of an administrator is elevated,
-/// so after checking non-elevated donors it falls back to starting outside the job under an elevated donor (#3662).
+/// token a program started from the desktop gets. Only a token that is not elevated is borrowed while UAC is on. With
+/// UAC off (`EnableLUA = 0`) every process of an administrator is elevated, so after the non-elevated donors it starts
+/// the program under an elevated one (#3662). Also outside a closed job, where the bar is after `leave_job`: `runas
+/// /trustlevel` would take the admin rights away, and nothing could ask for them back (#3492).
 /// Needs an elevated caller. Prefers the local CreateProcessAsUserW call over CreateProcessWithTokenW
 /// (which makes a Secondary Logon service RPC that adds hundreds of milliseconds on a loaded machine), and passes the
 /// target user's own environment block. False when nothing was started.
@@ -167,7 +168,7 @@ pub(super) fn as_session_user(cmdline: &str, cwd: Option<&Path>) -> bool {
     });
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
     let leave = super::job::closed();
-    let uac_off = leave && super::job::uac_disabled();
+    let uac_off = super::job::uac_disabled();
     let mut elevated_donors = Vec::new();
     let explicit_dir = cwd_wide(cwd);
     unsafe {

@@ -5,7 +5,8 @@ pub use super::wallpaper_we::defview_proc;
 use std::cell::Cell;
 use windows_sys::Win32::Graphics::Gdi::{BeginPaint, EndPaint, FillRect, HDC, PAINTSTRUCT, ScreenToClient};
 
-const WPE_FAST_POLLS: u8 = 20;
+// 120 x 150 ms = 18 s: Wallpaper Engine's startup after logon often takes longer than 3 s (#3766).
+const WPE_FAST_POLLS: u8 = 120;
 
 pub unsafe fn spawn_workerw(h: HWND) {
     ensure_wpe_pair();
@@ -120,8 +121,7 @@ pub unsafe fn check_live(h: HWND, list: HWND) {
     scan_live_host(ww, h, &mons, &mut live, &mut cutouts, &mut screens);
     scan_live_host(WPE_ADOPTED.get() as HWND, h, &mons, &mut live, &mut cutouts, &mut screens);
     scan_live_host(h, h, &mons, &mut live, &mut cutouts, &mut screens);
-    // Only keep the 150ms fast-poll timer active during the short settle window after spawn_workerw;
-    // timer 7 (2s) still catches late Wallpaper Engine startups without waking the CPU at 150ms forever.
+    // Keep the 150ms fast poll during the logon window; timer 7 (2s) catches a much later startup.
     if WPE_ADOPTED.get() != 0 {
         WPE_POLL_LEFT.set(0);
     } else if WPE_POLL_LEFT.get() > 0 {
@@ -169,6 +169,7 @@ pub unsafe fn context_menu(h: HWND, list: HWND, lp: LPARAM) {
         let mut rc = RECT { left: LVIR_LABEL as i32, ..Default::default() };
         let mut at = POINT { x: desk_sides().0 + ui::sc(12), y: desk_top() };
         if row >= 0 && put(list, LVM_GETITEMRECT, row as usize, &mut rc as *mut _ as isize) != 0 {
+            if let Some(tile) = desk_alpha::scaled_tile(row) { rc = tile; }
             at = POINT { x: rc.left, y: rc.bottom };
             ClientToScreen(list, &mut at);
         } else {
