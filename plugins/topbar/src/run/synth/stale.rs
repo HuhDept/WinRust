@@ -178,9 +178,9 @@ unsafe fn token_uipi(tok: HANDLE) -> Result<(u32, bool), u32> {
         Foundation::GetLastError,
         Security::{GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TOKEN_MANDATORY_LABEL, TokenIntegrityLevel, TokenUIAccess},
     };
-    let mut buf = [0u8; 128];
+    let mut buf = [0u64; 16]; // u64: TOKEN_MANDATORY_LABEL holds a pointer, a byte array is not aligned for it
     let mut len = 0u32;
-    if GetTokenInformation(tok, TokenIntegrityLevel, buf.as_mut_ptr().cast(), buf.len() as u32, &mut len) == 0 {
+    if GetTokenInformation(tok, TokenIntegrityLevel, buf.as_mut_ptr().cast(), size_of_val(&buf) as u32, &mut len) == 0 {
         return Err(GetLastError());
     }
     let sid = (*(buf.as_ptr() as *const TOKEN_MANDATORY_LABEL)).Label.Sid;
@@ -240,5 +240,15 @@ pub(in crate::run) unsafe fn fg_blocks_synth(pid: u32) -> bool {
         (Err(e), _) => e == ERROR_ACCESS_DENIED,
         (Ok((fg_il, fg_ui)), Some((my_il, my_ui))) => uipi_blocks_send_input(my_il, my_ui, fg_il, fg_ui),
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Debug builds stop at a misaligned read; whether a byte buffer was one depended on the stack.
+    #[test]
+    fn our_own_token_is_read() {
+        let (level, _) = super::own_uipi().expect("our own token");
+        assert!(level >= 0x1000, "{level:#x}"); // SECURITY_MANDATORY_LOW_RID, the least a test can run with
     }
 }

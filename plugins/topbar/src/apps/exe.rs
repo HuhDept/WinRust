@@ -1,4 +1,5 @@
 use super::*;
+use super::alt_tab::out_of_sight;
 use super::winfilter::{hidden_app_score, is_helper_window, is_tray_main_window, too_small, visible_listable, WinFacts};
 use winrust_common::window_list::{is_proxy_owner, OwnerFacts};
 
@@ -98,8 +99,16 @@ unsafe fn owner_is_proxy(mut cur: HWND) -> bool {
 }
 
 pub(crate) unsafe extern "system" fn collect(h: HWND, lp: LPARAM) -> i32 {
+    if on_the_list(h, |_| false) {
+        (*(lp as *mut Vec<HWND>)).push(h);
+    }
+    1
+}
+
+/// Whether `h` is a window of an app; `elsewhere` says which cloaked ones to take because they are on another desktop.
+pub(super) unsafe fn on_the_list(h: HWND, elsewhere: impl FnOnce(HWND) -> bool) -> bool {
     if IsWindowVisible(h) == 0 {
-        return 1;
+        return false;
     }
     let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
     let mut cloaked = 0u32; // UWP windows that are suspended / on another desktop are visible but cloaked
@@ -117,7 +126,7 @@ pub(crate) unsafe extern "system" fn collect(h: HWND, lp: LPARAM) -> i32 {
         style: GetWindowLongW(h, GWL_STYLE) as u32,
         owned: !owner.is_null(),
         owner_proxy,
-        cloaked: cloaked != 0,
+        cloaked: out_of_sight(cloaked, || elsewhere(h)),
         skipped: SKIP.with_borrow(|s| s.contains(&h)),
         iconic: IsIconic(h) != 0,
         width: 0,
@@ -125,15 +134,14 @@ pub(crate) unsafe extern "system" fn collect(h: HWND, lp: LPARAM) -> i32 {
         hung: false,
     };
     if !visible_listable(&facts) {
-        return 1;
+        return false;
     }
     let mut r: RECT = std::mem::zeroed();
     if GetWindowRect(h, &mut r) != 0 && too_small(&WinFacts { width: r.right - r.left, height: r.bottom - r.top, ..facts }) {
-        return 1;
+        return false;
     }
     super::shown::note(h);
-    (*(lp as *mut Vec<HWND>)).push(h);
-    1
+    true
 }
 
 /// Shared with `winrust_common::desktop` (Win+D) so taskbar, Alt+Tab, and Show Desktop apply one rule.

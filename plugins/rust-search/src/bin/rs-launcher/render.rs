@@ -77,10 +77,18 @@ pub(crate) unsafe fn round_rect(g: *mut GpGraphics, x: f32, y: f32, w: f32, h: f
 }
 
 pub(crate) unsafe fn text(dc: HDC, font: isize, c: Rgb, mut r: RECT, s: &str, flags: u32) {
-    let w: Vec<u16> = s.encode_utf16().collect();
+    let color = rgb(c); // COLORREF 0x00BBGGRR, the convention dwrite::draw_text expects
     let old = SelectObject(dc, font as _);
-    SetTextColor(dc, rgb(c));
-    DrawTextW(dc, w.as_ptr(), w.len() as i32, &mut r, flags | DT_NOPREFIX);
+    SetTextColor(dc, color);
+    if flags & DT_PATH_ELLIPSIS == 0 {
+        // DirectWrite rasterises CJK variable fonts (Noto Serif SC VF) with proper AA and weight;
+        // draw_text falls back to GDI DrawTextW itself if Direct2D/DirectWrite is unavailable.
+        winrust_common::dwrite::draw_text(dc, s, r, color, flags | DT_NOPREFIX);
+    } else {
+        // DT_PATH_ELLIPSIS is a GDI-only flag: keep the original DrawTextW path for those lines.
+        let w: Vec<u16> = s.encode_utf16().collect();
+        DrawTextW(dc, w.as_ptr(), w.len() as i32, &mut r, flags | DT_NOPREFIX);
+    }
     SelectObject(dc, old);
 }
 
@@ -141,7 +149,18 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
                 cr(mixc(pal().bg, pal().accent, 0.36)),
             );
         }
-        text(dc, v.fonts[F_INPUT], c_text(), RECT { left: origin, ..area }, &shown, DT_SINGLELINE | DT_VCENTER | DT_NOCLIP);
+        // BindDC does not reliably honour GDI IntersectClipRect, so clip to `area` explicitly
+        // when the scrolled input starts left of the visible field.
+        let old_font = SelectObject(dc, v.fonts[F_INPUT] as _);
+        let _ = winrust_common::dwrite::draw_text_clipped(
+            dc,
+            &shown,
+            RECT { left: origin, ..area },
+            area,
+            rgb(c_text()),
+            DT_SINGLELINE | DT_VCENTER | DT_NOCLIP | DT_NOPREFIX,
+        );
+        SelectObject(dc, old_font);
         if !v.run && !v.renaming {
             let count = completion(&shown);
             if count > 0 {

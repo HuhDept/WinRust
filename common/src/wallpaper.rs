@@ -2,6 +2,9 @@
 //! sign-in; the desktop makes it again when the wallpaper changes while it runs (#188).
 use std::{path::{Path, PathBuf}, ptr, time::SystemTime};
 
+mod screens;
+pub use screens::{clear_screens, screens, set_everywhere, set_screen};
+
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
@@ -199,44 +202,6 @@ pub fn screen_stamp(key: &str) -> (Option<PathBuf>, Option<SystemTime>) {
     own.map_or_else(stamp, |(_, p)| { let time = modified(&p); (Some(p), time) })
 }
 
-/// The screens with a picture of their own: `monitor key<TAB>file`, one per line.
-fn screens_file() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join(r"WinRust\wallpaper-screens.txt"))
-}
-
-fn parse_screens(s: &str) -> Vec<(String, PathBuf)> {
-    s.lines().filter_map(|l| l.split_once('\t')).filter(|(k, p)| !k.is_empty() && !p.is_empty()).map(|(k, p)| (k.to_owned(), PathBuf::from(p))).collect()
-}
-
-/// `list` with the picture `p` for the screen `key` (device paths do not keep their case the same everywhere).
-fn with_screen(mut list: Vec<(String, PathBuf)>, key: &str, p: &Path) -> Vec<(String, PathBuf)> {
-    list.retain(|(k, _)| !k.eq_ignore_ascii_case(key));
-    list.push((key.to_owned(), p.to_owned()));
-    list
-}
-
-pub fn screens() -> Vec<(String, PathBuf)> {
-    screens_file().and_then(|f| std::fs::read_to_string(f).ok()).map(|s| parse_screens(&s)).unwrap_or_default()
-}
-
-/// Gives the screen `key` a picture of its own; the other screens keep theirs.
-pub fn set_screen(key: &str, p: &Path) -> std::io::Result<()> {
-    let f = screens_file().ok_or(std::io::ErrorKind::NotFound)?;
-    std::fs::create_dir_all(f.parent().unwrap_or(&f))?;
-    let list = with_screen(screens(), key, p);
-    std::fs::write(f, list.iter().map(|(k, p)| format!("{k}\t{}\n", p.display())).collect::<String>())?;
-    end_slideshow();
-    Ok(())
-}
-
-/// Every screen shows the common picture again.
-pub fn clear_screens() -> std::io::Result<()> {
-    match screens_file().map(std::fs::remove_file) {
-        Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-        _ => Ok(()),
-    }
-}
-
 /// The picture file as an HBITMAP the caller deletes. 0 = missing, or not a picture GDI+ reads.
 pub fn bitmap(p: &Path) -> isize {
     use windows_sys::Win32::Graphics::GdiPlus::*;
@@ -321,15 +286,6 @@ mod tests {
         }
         unsafe { windows_sys::Win32::System::Registry::RegDeleteTreeW(windows_sys::Win32::System::Registry::HKEY_CURRENT_USER, wide(&sub).as_ptr()) };
         assert_eq!(read_fit_from(&key), Fit::Fill); // missing key defaults to Fill
-    }
-
-    #[test]
-    fn a_screen_keeps_one_picture_of_its_own() {
-        use std::path::{Path, PathBuf};
-        let list = super::parse_screens("A\tC:\\a b.png\r\nbroken line\n\tC:\\x.png\nB\tC:\\b.jpg\n");
-        assert_eq!(list, [("A".to_owned(), PathBuf::from(r"C:\a b.png")), ("B".to_owned(), PathBuf::from(r"C:\b.jpg"))]);
-        let list = super::with_screen(list, "a", Path::new(r"C:\new.png"));
-        assert_eq!(list, [("B".to_owned(), PathBuf::from(r"C:\b.jpg")), ("a".to_owned(), PathBuf::from(r"C:\new.png"))]);
     }
 
     #[test]

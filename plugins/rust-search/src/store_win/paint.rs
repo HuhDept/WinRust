@@ -148,13 +148,8 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
         }
     }
     // scrollbar
-    let ms = max_scroll(vis.len());
-    if ms > 0 {
-        let (top, bot) = (GRID_TOP, SH - FOOT_H - 8);
-        let span = bot - top;
-        let th = (span * span / (span + ms)).max(40);
-        let y = top + (span - th) * scroll / ms;
-        rr(g, (SW - 12, y, SW - 7, y + th), 3, mix(bg, txt, 0.25));
+    if let Some((t, b)) = view(vis.len()).thumb() {
+        rr(g, (SW - 12, t, SW - 7, b), 3, mix(bg, txt, 0.25));
     }
     GdipDeleteGraphics(g);
     RestoreDC(dc, saved);

@@ -160,6 +160,10 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
             t!("Windows 11", "Windows 11", ja: "Windows 11", pt: "Windows 11", zh: "Windows 11", cs: "Windows 11", es: "Windows 11", de: "Windows 11", fr: "Windows 11", tr: "Windows 11", tw: "Windows 11", ko: "Windows 11", uk: "Windows 11", pl: "Windows 11").into(),
         ], Some(start_logo_index(read_opt("topbar-start-icon.txt")))),
         32 => (vec![
+            t!("Справа", "Right", ar: "يمين", ja: "右", pt: "Direita", zh: "右侧", es: "Derecha", de: "Rechts", fr: "Droite", tr: "Sağ", tw: "右側", ko: "오른쪽", uk: "Справа").into(),
+            t!("Слева", "Left", ar: "يسار", ja: "左", pt: "Esquerda", zh: "左侧", es: "Izquierda", de: "Links", fr: "Gauche", tr: "Sol", tw: "左側", ko: "왼쪽", uk: "Зліва").into(),
+        ], Some(read_opt("topbar-notify-side.txt").min(1) as usize)),
+        34 => (vec![
             t!("Выкл.", "Off", ar: "إيقاف", ja: "オフ", pt: "Desligado", zh: "关", cs: "Vypnuto", es: "Desactivado", de: "Aus", fr: "Désactivé", tr: "Kapalı", tw: "關閉", ko: "끔", uk: "Вимк.", pl: "Wył.").into(),
             t!("Свернуть / Вернуть", "Minimize / Original", ar: "تصغير / الحالة الأصلية", ja: "最小化 / 元の状態", pt: "Minimizar / Original", zh: "最小化 / 恢复原状", cs: "Minimalizovat / Původní", es: "Minimizar / Original", de: "Minimieren / Original", fr: "Réduire / État d’origine", tr: "Küçült / Özgün", tw: "最小化 / 恢復原狀", ko: "최소화 / 원래 상태", uk: "Згорнути / Повернути", pl: "Minimalizuj / Oryginalny").into(),
             t!("Макс. / Обычн. / Мин.", "Max / Restore / Min", ar: "تكبير / استعادة / تصغير", ja: "最大化 / 元に戻す / 最小化", pt: "Max / Restaurar / Min", zh: "最大化 / 还原 / 最小化", cs: "Max / Obnovit / Min", es: "Máx / Restaurar / Mín", de: "Max / Normal / Min", fr: "Agrandir / Normal / Réduire", tr: "Büyüt / Geri yükle / Küçült", tw: "最大化 / 還原 / 最小化", ko: "최대화 / 복원 / 최소화", uk: "Макс. / Звич. / Мін.", pl: "Maks. / Przywróć / Min.").into(),
@@ -205,7 +209,8 @@ pub(super) fn choose(id: u8, i: usize) {
         25 => { let f = clock_format(); set_clock_format(ClockFormat { date: i.min(3) as u8, ..f }); }
         29 => write_opt(super::HIDE_SLIDE_FILE, if i <= 2 { i as u32 } else { 0 }, 0),
         30 => write_opt("topbar-start-icon.txt", match i { 1 => 1, 2 => 2, _ => 0 }, 0),
-        32 => write_opt("topbar-wheel-window.txt", wheel_window_value(i), 0),
+        32 => write_opt("topbar-notify-side.txt", i.min(1) as u32, 0),
+        34 => write_opt("topbar-wheel-window.txt", wheel_window_value(i), 0),
         _ => { super::editors::extra_choose(id, i); }
     }
 }

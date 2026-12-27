@@ -581,7 +581,7 @@ mod tests {
 
     #[test]
     fn wheel_window_choice_is_unique_preserves_legacy_value_and_resets() {
-        let (labels, _) = choices(32);
+        let (labels, _) = choices(34);
         assert_eq!(labels, vec!["Выкл.", "Свернуть / Вернуть", "Макс. / Обычн. / Мин."]);
         assert_eq!(sections::wheel_window_index(0), 0);
         assert_eq!(sections::wheel_window_index(2), 1);
@@ -594,11 +594,11 @@ mod tests {
         for i in 0..3 {
             assert_eq!(sections::wheel_window_index(sections::wheel_window_value(i)), i);
         }
-        assert!(editors::extra_choices(32).is_none());
+        assert!(editors::extra_choices(34).is_none());
         assert!(!FLAGS.iter().any(|&(id, f, _)| id == 38 || f == "topbar-wheel-window.txt"));
         assert!(include_str!("editors.rs").contains("\"topbar-wheel-window.txt\""));
         let windows = sections::rows_for(cards::TopbarView::Windows);
-        assert!(windows.iter().any(|r| matches!(r, Row::Cycle(_, _, Op::BarOpt(32)))));
+        assert!(windows.iter().any(|r| matches!(r, Row::Cycle(_, _, Op::BarOpt(34)))));
 
         let dir = std::env::temp_dir().join(format!("wr_wheel_window_opt_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
