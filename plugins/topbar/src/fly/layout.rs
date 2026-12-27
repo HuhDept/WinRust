@@ -90,10 +90,10 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                     }
                 }
             });
-            v.push((r(w - 58, 18, w - 16, 42), Act::WifiSwitch));
-            if wifi_on() {
-                v.push((r(w - 96, 14, w - 64, 46), Act::WifiScan));
-            }
+            let hdr = detail_header::detail_header_rects(w, detail_header::wifi_back(), false, wifi_on());
+            if let Some([l, t, ri, b]) = hdr.back { v.push((r(l, t, ri, b), Act::WifiBack)); }
+            v.push((r(hdr.switch[0], hdr.switch[1], hdr.switch[2], hdr.switch[3]), Act::WifiSwitch));
+            if let Some([l, t, ri, b]) = hdr.scan { v.push((r(l, t, ri, b), Act::WifiScan)); }
             v.push((r(12, h - 44, w - 84, h - 8), Act::Settings("ms-settings:network-wifi")));
             v.push((r(w - 80, h - 44, w - 12, h - 8), Act::Settings("ms-settings:network-vpn"))); // #340
             v.extend(ctx_rects()); // last: on top of the rows
@@ -110,10 +110,10 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                     }
                 }
             });
-            v.push((r(w - 58, 18, w - 16, 42), Act::BtSwitch));
-            if BT_ON.get() == Some(true) {
-                v.push((r(w - 96, 14, w - 64, 46), Act::BtScan));
-            }
+            let hdr = detail_header::detail_header_rects(w, detail_header::bt_back(), false, BT_ON.get() == Some(true));
+            if let Some([l, t, ri, b]) = hdr.back { v.push((r(l, t, ri, b), Act::BtBack)); }
+            v.push((r(hdr.switch[0], hdr.switch[1], hdr.switch[2], hdr.switch[3]), Act::BtSwitch));
+            if let Some([l, t, ri, b]) = hdr.scan { v.push((r(l, t, ri, b), Act::BtScan)); }
             v.push((r(12, h - 44, w - 12, h - 8), Act::Settings("ms-settings:bluetooth")));
             v
         }
