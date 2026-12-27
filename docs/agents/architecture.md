@@ -11,7 +11,7 @@ parts of Windows. Each program is its own exe; none of them links to another. Th
 | Install code | `src/install/` | Per plugin: what it changes in Windows and how that is undone. See `src/install/AGENTS.md`. |
 | Shared crate | `common/` | `winrust-common`: translations, style, registry, services, MFT, change journal format. See `common/AGENTS.md`. |
 | Programs | `plugins/*`, `ReShell/` | The exes that run on the user's machine. |
-| Glass UI | `vendor/rust-glass` | Renderer for the macOS-style look (used by topbar and oxid-settings). Own project, not in the workspace. |
+| Glass UI | `vendor/rust-glass` | Renderer for the macOS-style look (used by topbar and oxid-settings). Own project, not in the workspace. Surface acquisition failures (`Outdated`/`Lost`/errors in `src/app.rs`) use bounded retries (`MAX_SURFACE_RETRIES = 4`) with exponential backoff via `wake_at`, resetting on `Success`/`Suboptimal` or window events (`Resized`, `Focused(true)`, `ScaleFactorChanged`, `Occluded(false)`). |
 | Signing tool | `tools/winrust-sign` | Signs the update manifest and checks it. |
 | Mods | `mods/` | Scripts for rust-search (`.rhai`, `.txt`) plus the signed list of reviewed ones. |
 
@@ -30,7 +30,7 @@ parts of Windows. Each program is its own exe; none of them links to another. Th
 | `rust-shortcuts` | `rust-shortcuts.exe` | Keyboard shortcut settings UI backed by `%APPDATA%\WinRust\shortcuts.txt` (`common/src/shortcuts.rs`). See `docs/agents/shortcuts.md`. |
 | `wintools` | `wintools.exe` | Notepad, calculator, registry editor, event viewer and other small tools. `plugins/wintools/AGENTS.md`. |
 | `debloat`, `purge` | `debloat.exe`, `purge.exe` | Turn off / remove Windows junk. `purge` has no undo. |
-| (no entry) | `oxid-settings.exe` | Settings dock for the glass style, installed with topbar. |
+| (no entry) | `oxid-settings.exe` | Settings dock for the glass style, installed with topbar. `plugins/oxid-settings/src/bg.rs` debounces `save_glass`/`write_accent`/`broadcast` (140 ms, flushed on close and bar switch) and runs wallpaper decoding and `dock_seen()` polling off the UI thread (headless `--shot` stays synchronous). |
 | (no entry) | `rusty-lyrics.exe` | Synced Spotify lyrics over the bar, installed with topbar, off until the user switches it on. `plugins/rusty-lyrics/README.md`. |
 
 ## How the pieces connect
