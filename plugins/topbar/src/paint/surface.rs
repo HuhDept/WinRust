@@ -74,6 +74,19 @@ pub(super) unsafe fn bg_layer(wdc: HDC, cr: RECT) -> HDC {
         win7::win7_layer(dc, cr);
         return dc;
     }
+    if style() == i18n::style::Style::Win81 {
+        // flat solid Windows 8.1 taskbar with a crisp 1 px edge facing the windows
+        fill(dc, cr, p.bg, 0);
+        let edge = if vert() {
+            let x = if i18n::style::side() == i18n::style::Side::Left { cr.right - 1 } else { 0 };
+            RECT { left: x, top: 0, right: x + 1, bottom: h }
+        } else {
+            let y = if at_top() { h - 1 } else { 0 };
+            RECT { left: 0, top: y, right: cr.right, bottom: y + 1 }
+        };
+        fill(dc, edge, p.line, 0);
+        return dc;
+    }
     super::frosted::frosted_layer(dc, cr, flat);
     dc
 }

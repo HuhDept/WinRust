@@ -176,7 +176,7 @@ impl Style {
     }
     /// Dark text on a light background.
     pub fn light(self) -> bool {
-        matches!(self, Style::Road | Style::Win98 | Style::Win11Light | Style::Sakura) || (self == Style::Mac && mac_light()) || (self == Style::Caelestia && scheme::light())
+        matches!(self, Style::Road | Style::Win98 | Style::Win11Light | Style::Sakura | Style::Win81) || (self == Style::Mac && mac_light()) || (self == Style::Caelestia && scheme::light())
     }
 }
 
@@ -371,11 +371,11 @@ mod tests {
         assert_eq!(Style::parse(Style::Win81.name()), Style::Win81);
         assert_eq!(Style::parse("WIN81"), Style::Win81);
         assert_eq!(Style::Win81.title(), "Windows 8.1");
-        assert!(!Style::Win81.light() && !Style::Win81.glass() && !Style::Win81.beta() && Style::Win81.glows().is_none());
+        assert!(Style::Win81.light() && !Style::Win81.glass() && !Style::Win81.beta() && Style::Win81.glows().is_none());
         assert!(square_with(Style::Win81, Corners::Style));
         assert!(!square_with(Style::Win81, Corners::Round));
         let pal = &PALS[ALL.iter().position(|&s| s == Style::Win81).unwrap()];
-        assert_eq!((pal.bg, pal.accent), (rgb(24, 24, 24), rgb(27, 161, 226)));
+        assert_eq!((pal.bg, pal.accent), (rgb(112, 174, 232), rgb(24, 111, 194)));
     }
 
     #[test]

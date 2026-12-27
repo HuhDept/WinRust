@@ -70,7 +70,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let hot = if dragging.is_some() { -1 } else if pv != NONE { pv } else { HOT.get() };
     let active_bg = mix(pal().active, pal().accent, 0.12); // the focused app's button: a hint of the accent, not plain grey
     let rad = bar_btn_rad();
-    let win98 = style() == i18n::style::Style::Win98;
+    let (win98, win81) = (style() == i18n::style::Style::Win98, style() == i18n::style::Style::Win81);
     let mark_gap = bar_mark_gap();
 
     paint_lead(dc, &l, hot, f_glyph, cell);
@@ -105,10 +105,10 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             if th > 0.01 || ta > 0.01 || tp > 0.0 {
                 let base = if labeled { mix(pal().bg, pal().text, 0.05) } else { pal().bg };
                 fill(dc, r, mix(mix(mix(base, pal().hover, th), active_bg, ta), pal().accent, 0.5 * tp), rad);
-            } else if labeled || win98 || (win7_aero() && !b.wins.is_empty()) {
-                // 98 buttons are always raised; 7 puts a glass tile under every running app
-                let base = if win98 { pal().bg } else { mix(pal().bg, pal().text, 0.05) };
-                fill(dc, r, base, rad);
+            } else if labeled || win98 || ((win7_aero() || win81) && !b.wins.is_empty()) {
+                // 98 buttons are always raised; 7 and 8.1 put a tile under every running app
+                let base = if win98 { pal().bg } else if win81 { mix(pal().bg, rgb(255, 255, 255), 0.16) } else { mix(pal().bg, pal().text, 0.05) };
+                fill(dc, r, base, if win81 { 0 } else { rad });
             }
             if att {
                 fill(dc, r, mix(pal().bg, pal().accent, 0.4), rad);

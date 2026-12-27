@@ -50,8 +50,8 @@ pub const PALS: [Pal; 16] = [
     Pal { bg: rgb(6, 30, 34), line: rgb(24, 74, 80), hover: rgb(12, 48, 54), active: rgb(18, 62, 69), accent: rgb(45, 212, 191), text: rgb(226, 250, 247), dim: rgb(128, 176, 178) },
     // caelestia: used until the wallpaper's colours are ready
     Pal { bg: rgb(19, 19, 24), line: rgb(70, 70, 80), hover: rgb(31, 31, 37), active: rgb(42, 41, 48), accent: rgb(190, 194, 255), text: rgb(229, 225, 233), dim: rgb(199, 197, 208) },
-    // win81: flat Metro charcoal, crisp borders, classic Windows 8.1 blue accent
-    Pal { bg: rgb(24, 24, 24), line: rgb(56, 56, 56), hover: rgb(42, 42, 42), active: rgb(58, 58, 58), accent: rgb(27, 161, 226), text: rgb(255, 255, 255), dim: rgb(166, 166, 166) },
+    // win81: classic Windows 8.1 sky-blue solid frame and crisp borders
+    Pal { bg: rgb(112, 174, 232), line: rgb(78, 142, 204), hover: rgb(146, 196, 240), active: rgb(176, 214, 246), accent: rgb(24, 111, 194), text: rgb(16, 24, 34), dim: rgb(44, 68, 96) },
 ];
 
 /// Status colours shared by every style (Apple's dark-mode system green, yellow, red).

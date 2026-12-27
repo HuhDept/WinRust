@@ -42,9 +42,11 @@ pub(crate) enum ResolvedStartLogo {
     Custom,
 }
 
-pub(crate) fn resolve_start_logo(opt_val: u32, is_win7: bool) -> ResolvedStartLogo {
+pub(crate) fn resolve_start_logo(opt_val: u32, is_win7: bool, is_win81: bool) -> ResolvedStartLogo {
     match StartLogoStyle::from_opt(opt_val) {
-        StartLogoStyle::FollowTheme => if is_win7 { ResolvedStartLogo::Win7Orb } else { ResolvedStartLogo::Win11 },
+        StartLogoStyle::FollowTheme if is_win7 => ResolvedStartLogo::Win7Orb,
+        StartLogoStyle::FollowTheme if is_win81 => ResolvedStartLogo::Win10,
+        StartLogoStyle::FollowTheme => ResolvedStartLogo::Win11,
         StartLogoStyle::Win10 => ResolvedStartLogo::Win10,
         StartLogoStyle::Win11 => ResolvedStartLogo::Win11,
         StartLogoStyle::Custom => ResolvedStartLogo::Custom,
@@ -107,7 +109,7 @@ unsafe fn win7_orb_logo(dc: HDC, r: RECT, hover: f32, press: f32) {
 }
 
 pub(crate) unsafe fn start_logo(dc: HDC, r: RECT, hover: f32, press: f32) {
-    match resolve_start_logo(opt(Opt::StartLogo), win7()) {
+    match resolve_start_logo(opt(Opt::StartLogo), win7(), style() == i18n::style::Style::Win81) {
         ResolvedStartLogo::Custom if start_icon::draw(dc, r, hover, press) => {}
         ResolvedStartLogo::Custom if win7() => win7_orb_logo(dc, r, hover, press),
         ResolvedStartLogo::Custom | ResolvedStartLogo::Win11 => win11_logo(dc, r, hover, press),
@@ -193,17 +195,19 @@ mod tests {
 
     #[test]
     fn resolve_start_logo_dispatches_all_modes_and_out_of_range() {
-        assert_eq!(resolve_start_logo(0, true), ResolvedStartLogo::Win7Orb);
-        assert_eq!(resolve_start_logo(0, false), ResolvedStartLogo::Win11);
-        assert_eq!(resolve_start_logo(1, true), ResolvedStartLogo::Win10);
-        assert_eq!(resolve_start_logo(1, false), ResolvedStartLogo::Win10);
-        assert_eq!(resolve_start_logo(2, true), ResolvedStartLogo::Win11);
-        assert_eq!(resolve_start_logo(2, false), ResolvedStartLogo::Win11);
-        assert_eq!(resolve_start_logo(3, true), ResolvedStartLogo::Custom);
-        assert_eq!(resolve_start_logo(3, false), ResolvedStartLogo::Custom);
+        assert_eq!(resolve_start_logo(0, true, false), ResolvedStartLogo::Win7Orb);
+        assert_eq!(resolve_start_logo(0, false, true), ResolvedStartLogo::Win10);
+        assert_eq!(resolve_start_logo(0, false, false), ResolvedStartLogo::Win11);
+        assert_eq!(resolve_start_logo(1, true, false), ResolvedStartLogo::Win10);
+        assert_eq!(resolve_start_logo(1, false, false), ResolvedStartLogo::Win10);
+        assert_eq!(resolve_start_logo(2, true, false), ResolvedStartLogo::Win11);
+        assert_eq!(resolve_start_logo(2, false, true), ResolvedStartLogo::Win11);
+        assert_eq!(resolve_start_logo(3, true, false), ResolvedStartLogo::Custom);
+        assert_eq!(resolve_start_logo(3, false, false), ResolvedStartLogo::Custom);
         for bad in [4, 99, u32::MAX] {
-            assert_eq!(resolve_start_logo(bad, true), ResolvedStartLogo::Win7Orb);
-            assert_eq!(resolve_start_logo(bad, false), ResolvedStartLogo::Win11);
+            assert_eq!(resolve_start_logo(bad, true, false), ResolvedStartLogo::Win7Orb);
+            assert_eq!(resolve_start_logo(bad, false, true), ResolvedStartLogo::Win10);
+            assert_eq!(resolve_start_logo(bad, false, false), ResolvedStartLogo::Win11);
         }
     }
 
