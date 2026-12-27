@@ -1,10 +1,12 @@
 //! Windows Update through the Windows Update Agent COM API (documented): look for updates, download and install them.
 //! Searching and installing take minutes, so they run in a thread; the window shows `state()`. Installing needs administrator
-//! rights (Windows says "access denied" otherwise, which is reported as such).
+//! rights: without them a helper that has them installs (see `elevate`).
 //! Like the Settings app, the updates Windows installs by itself ("Available updates") are kept apart from the optional
 //! ones ("Optional updates": drivers, previews and the like), which are installed only when picked, one by one or all at
 //! once, or with "Install all now" (#335).
+mod elevate;
 mod outcome;
+pub use elevate::run_cli;
 use outcome::reason;
 pub use outcome::Outcome;
 use std::sync::Mutex;
@@ -31,8 +33,11 @@ pub struct State {
     pub found: Option<Vec<Found>>, // the updates waiting; None: not looked yet
     pub picked: Vec<String>,       // the optional updates picked to install, by id
     pub note: String,              // the result of the last action
-    pub results: Vec<(Found, Outcome)>, // when that was an install: what became of each update
+    pub results: Results,          // when that was an install: what became of each update
 }
+
+/// What became of each update of an install.
+pub type Results = Vec<(Found, Outcome)>;
 
 /// What `install` installs.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -212,6 +217,9 @@ fn succeeded(c: OperationResultCode) -> bool {
 
 /// The last install in one line.
 fn summary(results: &[(Found, Outcome)]) -> String {
+    if results.is_empty() {
+        return t!("Нечего устанавливать", "Nothing to install", ar: "لا شيء لتثبيته", ja: "インストールするものはありません", pt: "Nada para instalar", zh: "没有要安装的内容", es: "Nada que instalar", tw: "沒有可安裝的項目", uk: "Немає чого встановлювати", fr: "Rien à installer", de: "Nichts zu installieren", tr: "Yüklenecek bir şey yok", pl: "Nie ma nic do zainstalowania").into();
+    }
     let failed = results.iter().filter(|(_, o)| !o.installed()).count();
     if failed > 0 {
         return tf!("Не установлено обновлений: {} из {}", "{} of {} updates were not installed", ar: "لم يُثبّت {} من {} تحديثات", ja: "{} / {} 件の更新プログラムをインストールできませんでした", pt: "{} de {} atualizações não foram instaladas", zh: "有 {} 个更新未安装（共 {} 个）", es: "No se instalaron {} de {} actualizaciones", de: "{} von {} Updates wurden nicht installiert", fr: "{} mises à jour sur {} n’ont pas été installées", tr: "{}/{} güncelleme yüklenemedi", tw: "有 {} 個更新未安裝（共 {} 個）", uk: "Не встановлено оновлень: {} із {}", pl: "Niezainstalowane aktualizacje: {} z {}", failed, results.len());
@@ -223,64 +231,10 @@ fn summary(results: &[(Found, Outcome)]) -> String {
 pub fn install(which: Which, done: impl FnOnce() + Send + 'static) {
     let optional = state().optional_for(which);
     start(t!("Загрузка и установка обновлений…", "Downloading and installing updates…", ar: "جارٍ تنزيل التحديثات وتثبيتها…", ja: "更新プログラムをダウンロードしてインストールしています…", pt: "Baixando e instalando atualizações…", zh: "正在下载并安装更新…", es: "Descargando e instalando actualizaciones…", de: "Updates werden heruntergeladen und installiert …", fr: "Téléchargement et installation des mises à jour…", tr: "Güncellemeler indiriliyor ve yükleniyor…", tw: "正在下載並安裝更新…", uk: "Завантаження та встановлення оновлень…", pl: "Pobieranie i instalowanie aktualizacji…"), done, move || {
-        let mut results: Vec<(Found, Outcome)> = Vec::new();
-        let mut run = || -> windows::core::Result<String> {
-            unsafe {
-                let s = session()?;
-                let all = search(&s)?;
-                let collection = || CoCreateInstance::<_, IUpdateCollection>(&UpdateCollection, None, CLSCTX_INPROC_SERVER);
-                let (found, ready) = (collection()?, collection()?);
-                let mut asked = Vec::new();
-                for i in 0..all.Count()? {
-                    let u = all.get_Item(i)?;
-                    if let Some(f) = describe(&u).filter(|f| wanted(f, which, &optional)) {
-                        if !u.EulaAccepted()?.as_bool() {
-                            if !agrees(&f.title, &u.EulaText()?.to_string()) {
-                                continue;
-                            }
-                            u.AcceptEula()?;
-                        }
-                        found.Add(&u)?;
-                        asked.push(f);
-                    }
-                }
-                if asked.is_empty() {
-                    return Ok(t!("Нечего устанавливать", "Nothing to install", ar: "لا شيء لتثبيته", ja: "インストールするものはありません", pt: "Nada para instalar", zh: "没有要安装的内容", es: "Nada que instalar", tw: "沒有可安裝的項目", uk: "Немає чого встановлювати", fr: "Rien à installer", de: "Nichts zu installieren", tr: "Yüklenecek bir şey yok", pl: "Nie ma nic do zainstalowania").into());
-                }
-                let d = s.CreateUpdateDownloader()?;
-                d.SetUpdates(&found)?;
-                let r = d.Download()?;
-                // the updates that did download are installed without the others
-                let mut downloaded = Vec::new();
-                for (i, f) in (0..).zip(asked) {
-                    let r = r.GetUpdateResult(i)?;
-                    if succeeded(r.ResultCode()?) {
-                        ready.Add(&found.get_Item(i)?)?;
-                        downloaded.push(f);
-                    } else {
-                        results.push((f, Outcome::NotDownloaded(HRESULT(r.HResult()?))));
-                    }
-                }
-                if !downloaded.is_empty() {
-                    let inst = s.CreateUpdateInstaller()?;
-                    inst.SetUpdates(&ready)?;
-                    let r = inst.Install()?;
-                    for (i, f) in (0..).zip(downloaded) {
-                        let r = r.GetUpdateResult(i)?;
-                        let o = match succeeded(r.ResultCode()?) {
-                            true if r.RebootRequired()?.as_bool() => Outcome::Restart,
-                            true => Outcome::Installed,
-                            false => Outcome::Failed(HRESULT(r.HResult()?)),
-                        };
-                        results.push((f, o));
-                    }
-                }
-                Ok(summary(&results))
-            }
-        };
-        let r = run();
+        let r = if winrust_common::proc::elevated() { run(which, &optional).map_err(|e| e.code()) } else { elevate::install(which, &optional) };
         match r {
-            Ok(m) => {
+            Ok(results) => {
+                let note = summary(&results);
                 with(|s| {
                     let installed = |id: &String| results.iter().any(|(f, o)| &f.id == id && o.installed());
                     if let Some(f) = s.found.as_mut() {
@@ -289,11 +243,68 @@ pub fn install(which: Which, done: impl FnOnce() + Send + 'static) {
                     s.picked.retain(|p| !installed(p));
                     s.results = results;
                 });
-                m
+                note
             }
-            Err(e) => tf!("Не удалось установить: {}", "Could not install: {}", ar: "تعذّر التثبيت: {}", ja: "インストールできませんでした: {}", pt: "Não foi possível instalar: {}", zh: "无法安装：{}", es: "No se pudo instalar: {}", de: "Installation nicht möglich: {}", fr: "Impossible d’installer les mises à jour : {}", tr: "Yüklenemedi: {}", tw: "無法安裝：{}", uk: "Не вдалося встановити: {}", pl: "Nie udało się zainstalować: {}", reason(e.code())),
+            Err(e) => tf!("Не удалось установить: {}", "Could not install: {}", ar: "تعذّر التثبيت: {}", ja: "インストールできませんでした: {}", pt: "Não foi possível instalar: {}", zh: "无法安装：{}", es: "No se pudo instalar: {}", de: "Installation nicht möglich: {}", fr: "Impossible d’installer les mises à jour : {}", tr: "Yüklenemedi: {}", tw: "無法安裝：{}", uk: "Не вдалося встановити: {}", pl: "Nie udało się zainstalować: {}", reason(e)),
         }
     });
+}
+
+/// The install itself, in a process with administrator rights: `which`, with these optional updates.
+fn run(which: Which, optional: &[String]) -> windows::core::Result<Results> {
+    let mut results = Vec::new();
+    unsafe {
+        let s = session()?;
+        let all = search(&s)?;
+        let collection = || CoCreateInstance::<_, IUpdateCollection>(&UpdateCollection, None, CLSCTX_INPROC_SERVER);
+        let (found, ready) = (collection()?, collection()?);
+        let mut asked = Vec::new();
+        for i in 0..all.Count()? {
+            let u = all.get_Item(i)?;
+            if let Some(f) = describe(&u).filter(|f| wanted(f, which, optional)) {
+                if !u.EulaAccepted()?.as_bool() {
+                    if !agrees(&f.title, &u.EulaText()?.to_string()) {
+                        continue;
+                    }
+                    u.AcceptEula()?;
+                }
+                found.Add(&u)?;
+                asked.push(f);
+            }
+        }
+        if asked.is_empty() {
+            return Ok(results);
+        }
+        let d = s.CreateUpdateDownloader()?;
+        d.SetUpdates(&found)?;
+        let r = d.Download()?;
+        // the updates that did download are installed without the others
+        let mut downloaded = Vec::new();
+        for (i, f) in (0..).zip(asked) {
+            let r = r.GetUpdateResult(i)?;
+            if succeeded(r.ResultCode()?) {
+                ready.Add(&found.get_Item(i)?)?;
+                downloaded.push(f);
+            } else {
+                results.push((f, Outcome::NotDownloaded(HRESULT(r.HResult()?))));
+            }
+        }
+        if !downloaded.is_empty() {
+            let inst = s.CreateUpdateInstaller()?;
+            inst.SetUpdates(&ready)?;
+            let r = inst.Install()?;
+            for (i, f) in (0..).zip(downloaded) {
+                let r = r.GetUpdateResult(i)?;
+                let o = match succeeded(r.ResultCode()?) {
+                    true if r.RebootRequired()?.as_bool() => Outcome::Restart,
+                    true => Outcome::Installed,
+                    false => Outcome::Failed(HRESULT(r.HResult()?)),
+                };
+                results.push((f, o));
+            }
+        }
+        Ok(results)
+    }
 }
 
 #[cfg(test)]

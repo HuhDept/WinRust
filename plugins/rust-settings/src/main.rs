@@ -115,6 +115,9 @@ fn main() {
     if args.get(1).map(String::as_str) == Some("--sec") {
         std::process::exit(security::run_cli(&args[2..])); // elevated helper for system security writes
     }
+    if args.get(1).map(String::as_str) == Some("--wu-install") {
+        std::process::exit(wu::run_cli(&args[2..])); // elevated helper that installs Windows updates
+    }
     if args.get(1).map(String::as_str) == Some("--set-dns") {
         std::process::exit(net::dns::run_cli(&args[2..])); // elevated helper for adapter DNS writes
     }
