@@ -53,6 +53,8 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Check Traditional Chinese labels and placeholders
         run: python -X utf8 scripts/check-zh-tw.py
+      - name: Check Simplified Chinese placeholders and shortcuts
+        run: python -X utf8 scripts/check-zh-cn.py
       - name: Check ADR-0001 300-line file ceiling
         run: python -X utf8 scripts/check-adr-lines.py
       - name: Build all (plugins, payload, installer)
