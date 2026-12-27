@@ -12,7 +12,7 @@ pub(crate) fn refresh_buttons() {
         false
     }));
     progress::forget_closed();
-    unsafe { crate::tiler::sync(&wins); }
+    unsafe { crate::tiler::sync(&wins); crate::always_on_top::prune(); }
     BTNS.set(build_buttons(wins));
     unsafe { snap_group::refresh(); }
 }

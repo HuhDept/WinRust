@@ -47,6 +47,7 @@ pub(crate) const WIN_START: u32 = WM_APP + 10; // posted by the keyboard hook: W
 pub(crate) const ALT_TAB: u32 = WM_APP + 11; // posted by the keyboard hook: Alt+Tab (wp 1 = backwards, lp 1 = move by row)
 pub(crate) const WIN_TAB: u32 = WM_APP + 90; pub(crate) const BAR_TOGGLE: u32 = WM_APP + 91; // hook: Win+Tab (#1424) / toggle bar (#2950)
 pub(crate) const HIDE_FLYOUTS: u32 = WM_APP + 92; // posted by the keyboard hook: Show desktop closes our flyouts first
+pub(crate) const ALWAYS_ON_TOP: u32 = WM_APP + 93; // posted by the keyboard hook: toggle Always on top (#3943)
 pub(crate) const ALT_UP: u32 = WM_APP + 12; // posted by the keyboard hook: Alt released while switching (wp 1 = Esc: cancel)
 pub(crate) static SWITCHING: AtomicBool = AtomicBool::new(false); // Alt+Tab switcher open (the hook thread reads it)
 pub(crate) static HOT_TASKVIEW: AtomicBool = AtomicBool::new(false); // pointer is on the bar's Task View button (outside-click hook reads it)
