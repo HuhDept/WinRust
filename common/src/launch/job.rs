@@ -24,10 +24,12 @@ use windows_sys::Win32::{
 };
 
 /// Starts this program again outside the scheduled task's job, with the same command line: true when the caller has to
-/// exit and leave the work to the new copy. False outside such a job, and for an elevated process: the copy would lose its
-/// admin rights (what an elevated bar opens leaves the job through `as_session_user`).
+/// exit and leave the work to the new copy. False outside such a job, and for an elevated process while UAC is on (the
+/// copy would lose its admin rights). When UAC is off (`EnableLUA = 0`), the session's `sihost.exe` / `explorer.exe`
+/// share the same elevated token, so an elevated caller can relaunch outside the job without losing rights (#3662).
 pub fn leave_job() -> bool {
-    if elevated() || !closed() {
+    let caller_elevated = elevated();
+    if !can_leave_job(caller_elevated, uac_disabled(), closed()) {
         return false;
     }
     let line = unsafe {
@@ -35,7 +37,21 @@ pub fn leave_job() -> bool {
         let len = (0..).take_while(|&i| *p.add(i) != 0).count();
         String::from_utf16_lossy(std::slice::from_raw_parts(p, len))
     };
-    session_donors().into_iter().any(|pid| start_outside(pid, &line, false, None))
+    session_donors().into_iter().any(|pid| start_outside(pid, &line, false, None, caller_elevated))
+}
+
+/// True when UAC is explicitly disabled (`EnableLUA = 0`). Missing or unreadable values stay false (fail-closed).
+pub(super) fn uac_disabled() -> bool {
+    crate::reg::get_dword(r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", "EnableLUA") == Some(0)
+}
+
+pub(super) fn can_leave_job(caller_elevated: bool, uac_off: bool, in_closed_job: bool) -> bool {
+    in_closed_job && (!caller_elevated || uac_off)
+}
+
+/// Ensures `start_outside` never drops an elevated caller's rights or escalates an unelevated caller.
+pub(super) fn can_spawn_under(want_elevated: bool, donor_elevated: Option<bool>) -> bool {
+    donor_elevated == Some(want_elevated)
 }
 
 /// This process is in a job its children cannot leave.
@@ -54,15 +70,26 @@ pub(super) fn closed() -> bool {
 
 /// Starts `line` as a child of the process `host`, with that one's token and outside our job. An `app` gets what
 /// CreateProcessWithTokenW gives one (a fresh environment, the user's folder, its own console); our own copy keeps ours,
-/// without a console window. False when nothing was started, also when `host` is in a job itself.
-pub(super) fn start_outside(host: u32, line: &str, app: bool, cwd: Option<&std::path::Path>) -> bool {
+/// without a console window. False when nothing was started, when `host` is in a job itself, or when `host`'s token
+/// elevation does not match `want_elevated`.
+pub(super) fn start_outside(host: u32, line: &str, app: bool, cwd: Option<&std::path::Path>, want_elevated: bool) -> bool {
     unsafe {
         let parent = OpenProcess(PROCESS_CREATE_PROCESS | PROCESS_QUERY_LIMITED_INFORMATION | READ_CONTROL, 0, host);
         if parent.is_null() {
             return false;
         }
         let mut inside = 0;
-        let started = if IsProcessInJob(parent, null_mut(), &mut inside) != 0 && inside == 0 { create_under(parent, line, app, cwd) } else { None };
+        let mut tok: HANDLE = null_mut();
+        let donor_elev = (OpenProcessToken(parent, TOKEN_QUERY, &mut tok) != 0).then(|| {
+            let e = super::session::token_elevation(tok);
+            CloseHandle(tok);
+            e
+        }).flatten();
+        let started = if IsProcessInJob(parent, null_mut(), &mut inside) != 0 && inside == 0 && can_spawn_under(want_elevated, donor_elev) {
+            create_under(parent, line, app, cwd)
+        } else {
+            None
+        };
         CloseHandle(parent);
         if let Some(pi) = &started {
             CloseHandle(pi.hProcess);
@@ -185,5 +212,28 @@ mod tests {
             assert!(app.is_some());
             assert_eq!(opened, [true; 3], "process, thread, token");
         }
+    }
+
+    #[test]
+    fn leave_job_policy_allows_elevated_relaunch_only_when_uac_is_off_and_donor_matches() {
+        // Not in a closed job: never relaunch regardless of elevation or UAC setting.
+        for caller_elev in [false, true] {
+            for uac_off in [false, true] {
+                assert!(!can_leave_job(caller_elev, uac_off, false));
+            }
+        }
+        // In a closed job: unelevated callers always escape; elevated callers only when UAC is disabled.
+        assert!(can_leave_job(false, false, true));
+        assert!(can_leave_job(false, true, true));
+        assert!(!can_leave_job(true, false, true));
+        assert!(can_leave_job(true, true, true));
+
+        // Donor elevation must match exactly (fail-closed on None or mismatch).
+        assert!(can_spawn_under(false, Some(false)));
+        assert!(!can_spawn_under(false, Some(true)));
+        assert!(!can_spawn_under(false, None));
+        assert!(can_spawn_under(true, Some(true)));
+        assert!(!can_spawn_under(true, Some(false)));
+        assert!(!can_spawn_under(true, None));
     }
 }
