@@ -180,7 +180,7 @@ pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTim
             ui::layout_children(cr.right, cr.bottom);
         }
     }
-    unsafe { SetWindowTextW(edit, w(&address_text(&dir)).as_ptr()) };
+    unsafe { refresh_address(edit, GetFocus(), same, &dir); }
     notify_shell_if_needed(network_refresh, &dir, || shellwin::navigated(h as isize, &dir));
     if !desk() { list_view(list, this_pc(&dir)); if !thumbs { unsafe { ui::measure_columns(main_list, same) }; } ui::place_edit(tab); }
     tab_text(tab, active, &label(&dir), false);
@@ -219,9 +219,38 @@ fn came_from(from: &std::path::Path, dir: &std::path::Path) -> Option<String> {
     Some(from.strip_prefix(dir).ok()?.components().next()?.as_os_str().to_string_lossy().into_owned())
 }
 
+/// A folder refresh can finish while a path or a search query is being edited.
+unsafe fn refresh_address(edit: HWND, focus: HWND, same_folder: bool, dir: &Path) {
+    if !edit.is_null() && (!same_folder || focus != edit) {
+        unsafe { SetWindowTextW(edit, w(&address_text(dir)).as_ptr()); }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn same_folder_refresh_preserves_the_typed_path_and_selection() {
+        unsafe {
+            let edit = CreateWindowExW(0, w("EDIT").as_ptr(), w("a typed path").as_ptr(),
+                WS_CHILD, 0, 0, 100, 20, HWND_MESSAGE, ptr::null_mut(), ptr::null_mut(), ptr::null());
+            assert!(!edit.is_null());
+            SendMessageW(edit, EM_SETSEL, 2, 7);
+            let dir = Path::new(r"C:\NewDir");
+            let read = || {
+                let mut text = [0; 32];
+                let n = GetWindowTextW(edit, text.as_mut_ptr(), text.len() as i32);
+                String::from_utf16_lossy(&text[..n as usize])
+            };
+            refresh_address(edit, edit, true, dir);
+            assert_eq!(read(), "a typed path");
+            assert_eq!(SendMessageW(edit, EM_GETSEL, 0, 0), 2 | (7 << 16));
+            refresh_address(edit, edit, false, dir);
+            assert_eq!(read(), r"C:\NewDir");
+            DestroyWindow(edit);
+        }
+    }
 
     #[test]
     fn came_from_names_the_child_we_left() {

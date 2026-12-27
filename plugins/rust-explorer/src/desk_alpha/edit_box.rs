@@ -6,6 +6,8 @@ use std::{mem::size_of, ptr};
 
 pub(super) struct EditLayout { pub lines: Vec<WrapLine>, pub widths: Vec<i32>, pub line_h: i32 }
 
+pub(super) fn padding() -> (i32, i32) { (crate::ui::sc(8).max(6), crate::ui::sc(4).max(2)) }
+
 fn utf16_len(s: &str) -> usize { s.encode_utf16().count() }
 
 /// Byte offset in `s` after `units` UTF-16 code units (clamped to the string).
@@ -22,12 +24,7 @@ unsafe fn layout_edit_text_dc(hdc: HDC, text: &str, max_w: i32) -> EditLayout {
     let mut tm: TEXTMETRICW = std::mem::zeroed();
     GetTextMetricsW(hdc, &mut tm);
     let line_h = (tm.tmHeight + tm.tmExternalLeading).max(1);
-    let measure = |s: &str| -> i32 {
-        let u: Vec<u16> = s.encode_utf16().collect();
-        let mut sz: SIZE = std::mem::zeroed();
-        GetTextExtentPoint32W(hdc, u.as_ptr(), u.len() as i32, &mut sz);
-        sz.cx
-    };
+    let measure = |s: &str| advance(hdc, s);
     let max_w = max_w.max(24);
     let lines = wrap_lines_ranges(text, max_w, &measure);
     let widths: Vec<i32> = lines.iter().map(|l| measure(&l.text)).collect();
@@ -36,17 +33,52 @@ unsafe fn layout_edit_text_dc(hdc: HDC, text: &str, max_w: i32) -> EditLayout {
 
 /// Wraps and measures the rename text with the same GDI font and the same label wrapper the desktop
 /// labels use, so the box wraps exactly like the label and its caret/selection sit on the glyph edges.
-pub(super) unsafe fn layout_edit_text(text: &str, max_w: i32) -> Option<EditLayout> {
+unsafe fn with_edit_dc<T>(draw: impl FnOnce(HDC) -> T) -> Option<T> {
     let hdc = CreateCompatibleDC(ptr::null_mut());
     if hdc.is_null() { return None; }
     let hfont = CreateFontIndirectW(&desktop_logfont());
     if hfont.is_null() { DeleteDC(hdc); return None; }
     let old_font = SelectObject(hdc, hfont as HGDIOBJ);
-    let layout = layout_edit_text_dc(hdc, text, max_w);
+    let result = draw(hdc);
     SelectObject(hdc, old_font);
     DeleteObject(hfont as HGDIOBJ);
     DeleteDC(hdc);
-    Some(layout)
+    Some(result)
+}
+
+pub(super) unsafe fn layout_edit_text(text: &str, max_w: i32) -> Option<EditLayout> {
+    with_edit_dc(|dc| layout_edit_text_dc(dc, text, max_w))
+}
+
+/// (Nearest caret stop, grapheme under the pointer), in UTF-16 units of the whole name.
+fn line_hit(line: &WrapLine, x: i32, measure: impl Fn(&str) -> i32) -> (usize, Option<usize>) {
+    if x < 0 { return (line.start, None); }
+    let mut previous_width = 0;
+    let mut previous_units = line.start;
+    for (offset, unit) in winrust_common::edits::words::grapheme_indices(&line.text) {
+        let next_width = measure(&line.text[..offset + unit.len()]);
+        let next_units = previous_units + utf16_len(unit);
+        if x < next_width {
+            let caret = if x - previous_width < next_width - x { previous_units } else { next_units };
+            return (caret, Some(previous_units));
+        }
+        previous_width = next_width;
+        previous_units = next_units;
+    }
+    (line.end, None)
+}
+
+pub(super) unsafe fn hit_text(text: &str, width: i32, pt: POINT) -> Option<(usize, Option<usize>)> {
+    let (pad_x, pad_y) = padding();
+    let wrap_w = (width - 2 * pad_x).max(24);
+    with_edit_dc(|dc| {
+        let layout = layout_edit_text_dc(dc, text, wrap_w);
+        if pt.y < pad_y { return (0, None); }
+        let row = ((pt.y - pad_y) / layout.line_h) as usize;
+        let Some(line) = layout.lines.get(row) else { return (utf16_len(text), None); };
+        let x = pt.x - pad_x - (wrap_w - layout.widths[row]) / 2;
+        line_hit(line, x, |s| advance(dc, s))
+    })
 }
 
 /// Which line and UTF-16 column `idx` falls on. For the caret (active end) a position exactly at a
@@ -73,8 +105,7 @@ fn locate_in_lines(lines: &[WrapLine], idx: usize, prefer_next: bool) -> (usize,
 /// cannot paint on the layered desktop surface, so the compositor draws all of this from its text and
 /// EM_GETSEL selection.
 pub(super) unsafe fn draw_edit_text(g: *mut GpGraphics, s: &str, r: RECT, sel_start: usize, sel_end: usize, accent: u32, caret_on: bool) {
-    let pad_x = crate::ui::sc(8).max(6);
-    let pad_y = crate::ui::sc(4).max(2);
+    let (pad_x, pad_y) = padding();
     let max_w = (r.right - r.left - pad_x * 2).max(24);
     let hdc = CreateCompatibleDC(ptr::null_mut());
     if hdc.is_null() { return; }
@@ -160,14 +191,32 @@ pub(super) unsafe fn draw_edit_text(g: *mut GpGraphics, s: &str, r: RECT, sel_st
 
 /// GDI advance (pixels) of `s[..utf16 ranges]` using an already-prepared DC + desktop label font.
 unsafe fn edit_span_dc(hdc: HDC, s: &str, from: usize, to: usize) -> (i32, i32) {
-    let measure = |units: usize| -> i32 {
-        let len = byte_at_utf16(s, units);
-        let u: Vec<u16> = s[..len].encode_utf16().collect();
-        let mut sz: SIZE = std::mem::zeroed();
-        GetTextExtentPoint32W(hdc, u.as_ptr(), u.len() as i32, &mut sz);
-        sz.cx
-    };
-    (measure(from), measure(to))
+    (advance(hdc, &s[..byte_at_utf16(s, from)]), advance(hdc, &s[..byte_at_utf16(s, to)]))
+}
+
+unsafe fn advance(hdc: HDC, text: &str) -> i32 {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let mut size = SIZE::default();
+    GetTextExtentPoint32W(hdc, units.as_ptr(), units.len() as i32, &mut size);
+    size.cx
+}
+
+#[test]
+fn drawn_lines_and_pointer_offsets_keep_spaces_and_graphemes_whole() {
+    let text = "  cats  👩‍💻 tail ";
+    let width = |s: &str| s.chars().count() as i32 * 4;
+    let lines = wrap_lines_ranges(text, 24, &width);
+    assert_eq!(lines.iter().map(|line| line.text.as_str()).collect::<String>(), text);
+    for (first, second) in lines.iter().zip(lines.iter().skip(1)) {
+        assert_eq!(first.end, second.start);
+    }
+    let emoji = "👩‍💻";
+    let line = lines.iter().find(|line| line.text.contains(emoji)).unwrap();
+    let prefix = &line.text[..line.text.find(emoji).unwrap()];
+    let left = width(prefix);
+    let offset = line.start + utf16_len(prefix);
+    assert_eq!(line_hit(line, left + 1, width), (offset, Some(offset)));
+    assert_eq!(line_hit(line, left + 11, width), (offset + utf16_len(emoji), Some(offset)));
 }
 
 // ---------- Public Control API ----------

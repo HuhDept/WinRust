@@ -116,10 +116,9 @@ pub(super) unsafe extern "system" fn dlg_edit_proc(h: HWND, m: u32, wp: WPARAM, 
             return 0;
         }
         WM_CHAR if wp == 9 || wp == 13 || wp == 27 => return 0, // no beep; the parent handles the key
-        WM_CHAR if wp == winrust_common::edits::CTRL_BACKSPACE => { winrust_common::edits::delete_word(h); return 0; }
         _ => {}
     }
-    DefSubclassProc(h, m, wp, lp)
+    winrust_common::edits::handle(h, m, wp, lp).unwrap_or_else(|| DefSubclassProc(h, m, wp, lp))
 }
 
 unsafe extern "system" fn dlg_proc(hw: HWND, msg: u32, wp: usize, lp: isize) -> LRESULT {

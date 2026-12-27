@@ -35,6 +35,10 @@ fn ctrl() -> bool { unsafe { GetKeyState(VK_CONTROL as i32) < 0 && GetKeyState(V
 /// The field's own procedure, which keeps Enter and Esc (a single-line edit only beeps at them) for the window.
 pub(super) unsafe extern "system" fn edit_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
+        let original = std::mem::transmute::<isize, WNDPROC>(EDIT_PROC.load(std::sync::atomic::Ordering::Relaxed));
+        if matches!(msg, WM_KEYDOWN | WM_CHAR | WM_SYSKEYDOWN) && winrust_common::edits::is_composing(h) {
+            return CallWindowProcW(original, h, msg, wp, lp);
+        }
         if GetDlgCtrlID(h) == sidebar::NAV_SEARCH {
             match (msg, wp as u16) {
                 (WM_KEYDOWN, VK_RETURN | VK_ESCAPE | VK_UP | VK_DOWN) => { PostMessageW(GetParent(h), WM_NAV_KEY, wp, 0); return 0; }
@@ -62,24 +66,35 @@ pub(super) unsafe extern "system" fn edit_proc(h: HWND, msg: u32, wp: WPARAM, lp
                 0
             }
             WM_CHAR if wp == 13 || wp == 27 || (matches!(wp, 1 | 6 | 9 | 11) && GetDlgCtrlID(h) == APP_SEARCH) => 0,
-            WM_CHAR if wp == 1 => { SendMessageW(h, EM_SETSEL, 0, -1); 0 } // Ctrl+A in a prompt
-            WM_CHAR if wp == winrust_common::edits::CTRL_BACKSPACE => { winrust_common::edits::delete_word(h); 0 }
-            _ => CallWindowProcW(std::mem::transmute::<isize, WNDPROC>(EDIT_PROC.load(std::sync::atomic::Ordering::Relaxed)), h, msg, wp, lp),
+            _ => {
+                if let Some(result) = winrust_common::edits::handle(h, msg, wp, lp) {
+                    return result;
+                }
+                CallWindowProcW(original, h, msg, wp, lp)
+            }
         }
     }
 }
 
 #[test]
-fn ctrl_a_selects_the_custom_dns_text() {
+fn custom_dns_supports_text_shortcuts() {
     unsafe {
-        open_prompt(HWND_MESSAGE, Prompt::Dns("192.0.2.1, 192.0.2.2".into()));
+        let prefill = "192.0.2.1, localhost";
+        open_prompt(HWND_MESSAGE, Prompt::Dns(prefill.into()));
         let h = APP.with_borrow(|a| a.edit as HWND);
         assert!(!h.is_null());
+        SendMessageW(h, EM_SETSEL, prefill.len(), prefill.len() as LPARAM);
+        SendMessageW(h, WM_CHAR, 0x7f, 1); // Ctrl+Backspace
+        let after_delete = edit_text(h as isize);
+        SendMessageW(h, WM_UNDO, 0, 0);
+        let after_undo = edit_text(h as isize);
         SendMessageW(h, EM_SETSEL, 4, 4); // move the caret off the initial selection
         SendMessageW(h, WM_CHAR, 1, 1); // Ctrl+A
         SendMessageW(h, WM_CHAR, b'9' as usize, 1);
         let text = edit_text(h as isize);
         close_prompt(HWND_MESSAGE);
+        assert_eq!(after_delete, "192.0.2.1, ");
+        assert_eq!(after_undo, prefill);
         assert_eq!(text, "9");
     }
 }

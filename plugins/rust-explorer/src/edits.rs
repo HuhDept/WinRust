@@ -2,7 +2,7 @@
 //! (split out of main.rs; shares its items through `super::*`).
 
 use super::*;
-use winrust_common::edits::{CTRL_BACKSPACE, delete_word};
+use winrust_common::edits::handle;
 
 /// F4 / Ctrl+L / Alt+D: the address box, its text selected.
 pub(super) fn address_focus() {
@@ -42,16 +42,11 @@ pub(super) fn drag_log(s: &str) {
     if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(p) { let _ = writeln!(f, "{s}"); }
 }
 
-/// Rename box subclass: Ctrl+Backspace plus layered-desktop refresh while typing.
+/// Rename box subclass: standard text editing plus layered-desktop refresh.
 pub(super) unsafe extern "system" fn label_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         if m == WM_WINDOWPOSCHANGING {
             ui::clamp_rename_pos(lp);
-        }
-        if m == WM_CHAR && wp == CTRL_BACKSPACE {
-            delete_word(h);
-            if desk() { desk_alpha::request_render(ST.with_borrow(|st| st.list)); }
-            return 0;
         }
         if m == WM_LABEL_FULL {
             // the thumbnail view shows a shortened label: replace what the list put in the box with the whole name
@@ -60,8 +55,11 @@ pub(super) unsafe extern "system" fn label_proc(h: HWND, m: u32, wp: WPARAM, lp:
             SendMessageW(h, EM_SETSEL, 0, sel as isize);
             return 1;
         }
-        let r = CallWindowProcW(std::mem::transmute::<isize, WNDPROC>(LABEL_OLD.load(std::sync::atomic::Ordering::Relaxed)), h, m, wp, lp);
-        if desk() && (matches!(m, WM_CHAR | WM_KEYDOWN | WM_KEYUP | WM_PASTE | WM_CUT | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_LBUTTONDBLCLK | WM_MOUSEMOVE) || m == 0x00B1 /* EM_SETSEL */) {
+        let r = handle(h, m, wp, lp)
+            .or_else(|| desk().then(|| desk_alpha::rename_mouse(h, m, wp, lp)).flatten())
+            .unwrap_or_else(|| CallWindowProcW(std::mem::transmute::<isize, WNDPROC>(LABEL_OLD.load(std::sync::atomic::Ordering::Relaxed)), h, m, wp, lp));
+        if desk() && IsWindow(h) != 0 && matches!(m, WM_CHAR | WM_KEYDOWN | WM_KEYUP | WM_SETTEXT | WM_PASTE | WM_CUT | WM_CLEAR | WM_UNDO
+            | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_LBUTTONDBLCLK | WM_MOUSEMOVE | EM_SETSEL | EM_REPLACESEL | EM_UNDO) {
             HideCaret(h);
             desk_alpha::reset_blink();
             desk_alpha::request_render(ST.with_borrow(|st| st.list));
@@ -77,7 +75,8 @@ pub(super) unsafe extern "system" fn edit_proc(h: HWND, m: u32, wp: WPARAM, lp: 
             if m == WM_KEYDOWN { PostMessageW(GetAncestor(h, GA_ROOT), WM_GO, wp, 0); }
             return 0; // WM_CHAR swallowed so there is no beep
         }
-        if m == WM_CHAR && wp == CTRL_BACKSPACE { delete_word(h); return 0; }
-        CallWindowProcW(std::mem::transmute::<isize, WNDPROC>(EDIT_OLD.load(std::sync::atomic::Ordering::Relaxed)), h, m, wp, lp)
+        handle(h, m, wp, lp).unwrap_or_else(|| {
+            CallWindowProcW(std::mem::transmute::<isize, WNDPROC>(EDIT_OLD.load(std::sync::atomic::Ordering::Relaxed)), h, m, wp, lp)
+        })
     }
 }

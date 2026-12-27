@@ -146,7 +146,6 @@ pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: 
         let mut tb = vec![0u16; n + 1];
         GetWindowTextW(edit_hwnd, tb.as_mut_ptr(), (n + 1) as i32);
         let txt = String::from_utf16_lossy(&tb[..n]);
-        let (mut s0, mut s1) = (0u32, 0u32); SendMessageW(edit_hwnd, EM_GETSEL, &mut s0 as *mut u32 as usize, &mut s1 as *mut u32 as isize);
         // Keep the native EDIT on the box wrapped like the labels: the list view can shift it while typing.
         let br = match box_for_text(&txt) {
             Some(er) => {
@@ -168,7 +167,8 @@ pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: 
             }
         };
         HideCaret(edit_hwnd);
-        Some((br, txt, s0 as usize, s1 as usize))
+        let (anchor, caret) = super::rename::selection_ends(edit_hwnd);
+        Some((br, txt, anchor, caret))
     }).flatten();
 
     let (items, cutouts, hot, marquee, drag_ghost, icon_px, font_px) = STATE.with_borrow_mut(|s| {

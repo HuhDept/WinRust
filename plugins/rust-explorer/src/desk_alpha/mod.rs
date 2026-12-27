@@ -198,7 +198,7 @@ mod rename;
 mod render;
 pub use label::{clear_label_cache, set_live, invalidate_wallpaper, request_render, set_drag_ghost, attach};
 pub(crate) use font::{label_font_px, label_max_width, wrap_label};
-pub(crate) use rename::{begin_rename, reset_blink};
+pub(crate) use rename::{begin_rename, rename_mouse, reset_blink};
 #[cfg(test)]
 use font::font_family_candidates;
 #[cfg(test)]

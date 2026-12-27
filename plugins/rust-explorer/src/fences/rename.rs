@@ -126,6 +126,7 @@ pub(crate) unsafe extern "system" fn tab_edit_proc(h: HWND, m: u32, wp: WPARAM, 
         }
         _ => {}
     }
+    if let Some(result) = winrust_common::edits::handle(h, m, wp, lp) { return result; }
     if old != 0 { CallWindowProcW(std::mem::transmute::<isize, WNDPROC>(old), h, m, wp, lp) } else { DefWindowProcW(h, m, wp, lp) }
     }
 }
