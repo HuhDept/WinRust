@@ -1,5 +1,8 @@
 //! Shared WinRust themed modal dialog specs and pure DPI-aware layout math.
-pub use crate::dialog_ui::{ask, ask_with_theme, paint_preview, paint_preview_with_theme};
+mod glass;
+mod paint;
+mod ui;
+pub use ui::{ask, ask_with_theme, paint_preview, paint_preview_with_theme};
 
 /// Optional appearance override so `rust-settings` dialogs inherit its theme/glass surfaces without changing standalone callers.
 #[derive(Clone, Copy, Debug)]

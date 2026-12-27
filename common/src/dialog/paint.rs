@@ -1,7 +1,7 @@
 //! GDI+ anti-aliased painting and text measurement helpers for `crate::dialog`.
-use crate::dialog::{DialogButton, DialogLayout, DialogSpec, DialogTheme, RectPx, Tone, scale_px};
-use crate::dialog_glass::contrast_ink;
-use crate::style::{BAD, Pal, card, icon_face, mix, on_accent, pal, rgb, style, ui_face};
+use super::{DialogButton, DialogLayout, DialogSpec, DialogTheme, RectPx, Tone, scale_px};
+use super::glass::contrast_ink;
+use crate::style::{BAD, Pal, argb_u8, card, icon_face, mix, on_accent, pal, rgb, style, ui_face};
 use std::ptr::null_mut;
 use windows_sys::Win32::{
     Foundation::{COLORREF, RECT},
@@ -11,7 +11,7 @@ use windows_sys::Win32::{
 const WHITE: u32 = rgb(255, 255, 255);
 
 #[derive(Clone, Copy)]
-pub(crate) struct Colors {
+pub(super) struct Colors {
     pub bg: u32,
     pub card: u32,
     pub footer: u32,
@@ -28,7 +28,7 @@ pub(crate) struct Colors {
     pub use_style_backdrop: bool,
 }
 
-pub(crate) fn current_colors() -> Colors {
+pub(super) fn current_colors() -> Colors {
     let p: &Pal = pal();
     let light = style().light();
     Colors {
@@ -39,7 +39,7 @@ pub(crate) fn current_colors() -> Colors {
     }
 }
 
-pub(crate) fn colors_from_theme(t: DialogTheme) -> Colors {
+pub(super) fn colors_from_theme(t: DialogTheme) -> Colors {
     Colors {
         bg: t.bg, card: t.card, footer: mix(t.bg, t.fg, if t.light { 0.04 } else { 0.03 }),
         line: t.sep, text: t.fg, dim: t.dim, accent: t.accent, on_accent: contrast_ink(t.accent),
@@ -48,7 +48,7 @@ pub(crate) fn colors_from_theme(t: DialogTheme) -> Colors {
     }
 }
 
-pub(crate) fn tone_colors(c: Colors, tone: Tone) -> (u32, u32) {
+pub(super) fn tone_colors(c: Colors, tone: Tone) -> (u32, u32) {
     if c.accent_primary_buttons && matches!(tone, Tone::Accent | Tone::Warn) {
         return (c.accent, c.on_accent);
     }
@@ -59,7 +59,7 @@ pub(crate) fn tone_colors(c: Colors, tone: Tone) -> (u32, u32) {
     }
 }
 
-pub(crate) fn icon_tint(c: Colors, tone: Tone) -> u32 {
+pub(super) fn icon_tint(c: Colors, tone: Tone) -> u32 {
     match tone {
         Tone::Accent => if c.light { c.accent } else { mix(c.accent, c.text, 0.16) },
         Tone::Warn => if c.light { rgb(176, 102, 0) } else { rgb(255, 198, 66) },
@@ -67,9 +67,8 @@ pub(crate) fn icon_tint(c: Colors, tone: Tone) -> u32 {
     }
 }
 
-pub(crate) fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
-pub(crate) fn to_rect(r: RectPx) -> RECT { RECT { left: r.l, top: r.t, right: r.r, bottom: r.b } }
-fn argb(c: u32, a: u8) -> u32 { (a as u32) << 24 | (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255) }
+pub(super) fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
+pub(super) fn to_rect(r: RectPx) -> RECT { RECT { left: r.l, top: r.t, right: r.r, bottom: r.b } }
 
 unsafe fn round_path(x: f32, y: f32, w: f32, h: f32, rad: f32) -> *mut GpPath {
     unsafe {
@@ -85,12 +84,12 @@ unsafe fn round_path(x: f32, y: f32, w: f32, h: f32, rad: f32) -> *mut GpPath {
     }
 }
 
-pub(crate) unsafe fn round_fill(g: *mut GpGraphics, r: RECT, rad: f32, color: u32, alpha: u8) {
+pub(super) unsafe fn round_fill(g: *mut GpGraphics, r: RECT, rad: f32, color: u32, alpha: u8) {
     let (x, y, w, h) = (r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32);
     if w <= 0.0 || h <= 0.0 { return; }
     unsafe {
         let mut br = null_mut::<GpSolidFill>();
-        GdipCreateSolidFill(argb(color, alpha), &mut br);
+        GdipCreateSolidFill(argb_u8(color, alpha), &mut br);
         if rad <= 0.5 {
             GdipFillRectangle(g, br as *mut GpBrush, x, y, w, h);
         } else {
@@ -108,7 +107,7 @@ unsafe fn round_grad_v(g: *mut GpGraphics, r: RECT, rad: f32, top: u32, a_top: u
     unsafe {
         let mut br = null_mut::<GpLineGradient>();
         let (p0, p1) = (PointF { X: x, Y: y }, PointF { X: x, Y: y + h });
-        if GdipCreateLineBrush(&p0, &p1, argb(top, a_top), argb(bot, a_bot), WrapModeTileFlipXY, &mut br) != 0 || br.is_null() {
+        if GdipCreateLineBrush(&p0, &p1, argb_u8(top, a_top), argb_u8(bot, a_bot), WrapModeTileFlipXY, &mut br) != 0 || br.is_null() {
             return;
         }
         if rad <= 0.5 {
@@ -127,7 +126,7 @@ unsafe fn round_stroke(g: *mut GpGraphics, r: RECT, rad: f32, color: u32, alpha:
     if w <= 0.0 || h <= 0.0 { return; }
     unsafe {
         let mut pen = null_mut::<GpPen>();
-        if GdipCreatePen1(argb(color, alpha), width, UnitPixel, &mut pen) != 0 || pen.is_null() { return; }
+        if GdipCreatePen1(argb_u8(color, alpha), width, UnitPixel, &mut pen) != 0 || pen.is_null() { return; }
         let half = width * 0.5;
         let path = round_path(r.left as f32 + half, r.top as f32 + half, w, h, (rad - half).max(0.0));
         GdipDrawPath(g, pen, path);
@@ -136,7 +135,7 @@ unsafe fn round_stroke(g: *mut GpGraphics, r: RECT, rad: f32, color: u32, alpha:
     }
 }
 
-pub(crate) unsafe fn round_box(g: *mut GpGraphics, r: RECT, rad: f32, fill: u32, border: u32) {
+pub(super) unsafe fn round_box(g: *mut GpGraphics, r: RECT, rad: f32, fill: u32, border: u32) {
     unsafe {
         round_fill(g, r, rad, border, 255);
         let inn = RECT { left: r.left + 1, top: r.top + 1, right: r.right - 1, bottom: r.bottom - 1 };
@@ -157,7 +156,7 @@ unsafe fn draw_txt(dc: HDC, text: &str, r: RectPx, dpi: i32, size: i32, weight: 
     }
 }
 
-pub(crate) unsafe fn measure_txt(dc: HDC, text: &str, max_w: i32, dpi: i32, size: i32, weight: i32, multi: bool) -> (i32, i32) {
+pub(super) unsafe fn measure_txt(dc: HDC, text: &str, max_w: i32, dpi: i32, size: i32, weight: i32, multi: bool) -> (i32, i32) {
     unsafe {
         let f = CreateFontW(-scale_px(size, dpi), 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, wide(ui_face()).as_ptr());
         let old = SelectObject(dc, f);
@@ -170,7 +169,7 @@ pub(crate) unsafe fn measure_txt(dc: HDC, text: &str, max_w: i32, dpi: i32, size
     }
 }
 
-pub(crate) unsafe fn paint_button(
+pub(super) unsafe fn paint_button(
     dc: HDC, g: *mut GpGraphics, btn: &DialogButton, r: RectPx, c: Colors, dpi: i32,
     focused: bool, hovered: bool, pressed: bool, backdrop: Option<(HDC, i32, i32)>,
 ) {
@@ -215,7 +214,7 @@ pub(crate) unsafe fn paint_button(
     }
 }
 
-pub(crate) unsafe fn paint_dialog_surface(
+pub(super) unsafe fn paint_dialog_surface(
     dc: HDC, spec: &DialogSpec, lo: &DialogLayout, c: Colors, dpi: i32,
     draw_btns: bool, focused: i32, hovered: i32, backdrop: Option<HDC>,
 ) {

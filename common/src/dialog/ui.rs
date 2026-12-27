@@ -1,7 +1,7 @@
 //! Win32 modal dialog loop and preview surface renderer for `crate::dialog::DialogSpec`.
-use crate::dialog::{BTN_CANCEL, DialogLayout, DialogSpec, DialogTheme, RectPx, answer, compute_layout, scale_px};
-use crate::dialog_glass::{build_backdrop, center_rect, free_backdrop};
-use crate::dialog_paint::{Colors, colors_from_theme, current_colors, measure_txt, paint_button, paint_dialog_surface, wide};
+use super::{BTN_CANCEL, DialogLayout, DialogSpec, DialogTheme, RectPx, answer, compute_layout, scale_px};
+use super::glass::{build_backdrop, center_rect, free_backdrop};
+use super::paint::{Colors, colors_from_theme, current_colors, measure_txt, paint_button, paint_dialog_surface, wide};
 use crate::style::mix;
 use std::{mem::zeroed, ptr::{null, null_mut}};
 use windows_sys::Win32::{
@@ -9,6 +9,7 @@ use windows_sys::Win32::{
     Graphics::{Dwm::DwmSetWindowAttribute, Gdi::*, GdiPlus::*},
     System::LibraryLoader::GetModuleHandleW,
     UI::{
+        HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetThreadDpiAwarenessContext},
         Input::KeyboardAndMouse::{GetFocus, SetFocus, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent},
         WindowsAndMessaging::*,
     },
@@ -32,13 +33,6 @@ struct DrawItemStruct {
     hdc: HDC,
     rc_item: RECT,
     item_data: usize,
-}
-
-#[link(name = "user32")]
-unsafe extern "system" {
-    fn GetDpiForWindow(hwnd: HWND) -> u32;
-    fn SetThreadDpiAwarenessContext(ctx: isize) -> isize;
-    fn CallWindowProcW(prev: WNDPROC, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT;
 }
 
 struct State<'a> {
@@ -178,7 +172,7 @@ pub fn ask_with_theme(owner: HWND, spec: &DialogSpec, theme: Option<DialogTheme>
         let (mut tok, mut inp): (usize, GdiplusStartupInput) = (0, zeroed());
         inp.GdiplusVersion = 1;
         let gdip = GdiplusStartup(&mut tok, &inp, null_mut()) == 0;
-        let ctx = SetThreadDpiAwarenessContext(-4isize);
+        let ctx = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let mon = if !owner.is_null() {
             MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST)
         } else {

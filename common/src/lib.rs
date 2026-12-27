@@ -24,9 +24,6 @@ pub mod desktop;
 pub mod deskicons;
 pub mod dev_updates;
 pub mod dialog;
-mod dialog_glass;
-mod dialog_paint;
-mod dialog_ui;
 pub mod dpi;
 #[cfg(feature = "dwrite")]
 pub mod dwrite;
