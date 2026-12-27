@@ -4,12 +4,12 @@ use super::capture::{window_shot};
 use super::notice::{notice, notice_as};
 
 /// What the last upload gave: the picture's address, or what went wrong.
-static UPLOADED: std::sync::Mutex<Option<Result<String, String>>> = std::sync::Mutex::new(None);
+pub(super) static UPLOADED: std::sync::Mutex<Option<Result<String, String>>> = std::sync::Mutex::new(None);
 
 /// Uploads with Windows' own curl.exe on its own thread; `upload_notice` says how it went.
-pub(super) fn send(c: shotcfg::Cfg, name: String, mime: &'static str, bytes: Vec<u8>) {
+pub(super) fn send(expiry: shotup::Expiry, name: String, mime: &'static str, bytes: Vec<u8>) {
     let run = move || {
-        let result = curl(&c, &name, mime, &bytes);
+        let result = curl(expiry, &name, mime, bytes);
         if let Ok(mut u) = UPLOADED.lock() {
             *u = Some(result);
         }
@@ -22,15 +22,15 @@ pub(super) fn send(c: shotcfg::Cfg, name: String, mime: &'static str, bytes: Vec
     }
 }
 
-fn curl(c: &shotcfg::Cfg, name: &str, mime: &str, bytes: &[u8]) -> Result<String, String> {
+fn curl(expiry: shotup::Expiry, name: &str, mime: &str, input: Vec<u8>) -> Result<String, String> {
     use std::{io::Write, os::windows::process::CommandExt, process::{Command, Stdio}};
-    let (args, input) = shotcfg::upload(c, name, mime, bytes).map_err(|what| format!("topbar-shot.txt: {what}"))?;
+    let args = shotup::curl_args(expiry, name, mime);
     let mut dir = [0u16; 260];
     let n = unsafe { windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW(dir.as_mut_ptr(), 260) } as usize;
     let exe = PathBuf::from(String::from_utf16_lossy(&dir[..n.min(260)])).join("curl.exe"); // not by PATH: the bar runs elevated
     let mut child = Command::new(exe).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).creation_flags(0x0800_0000).spawn().map_err(|e| e.to_string())?;
-    let mut pipe = child.stdin.take();
-    let writer = std::thread::spawn(move || pipe.take().map(|mut p| p.write_all(&input)));
+    let pipe = child.stdin.take();
+    let writer = std::thread::spawn(move || pipe.map(|mut p| p.write_all(&input)));
     let out = child.wait_with_output().map_err(|e| e.to_string())?;
     let _ = writer.join();
     let body = String::from_utf8_lossy(&out.stdout).trim().to_string();
@@ -38,21 +38,14 @@ fn curl(c: &shotcfg::Cfg, name: &str, mime: &str, bytes: &[u8]) -> Result<String
         let err = String::from_utf8_lossy(&out.stderr);
         return Err(format!("{} {}", err.trim(), body).chars().take(200).collect());
     }
-    let link = if c.link.is_empty() { Some(body.clone()) } else { json_at(&body, &c.link) };
-    link.filter(|l| l.starts_with("http") && !l.contains(char::is_whitespace)).ok_or_else(|| body.chars().take(200).collect())
+    shotup::parse_response(&body).map_err(|body| {
+        if body.is_empty() { t!("пустой ответ сервера", "empty answer from the server", ar: "رد فارغ من الخادم", tw: "伺服器回應為空").to_string() } else { body.chars().take(200).collect() }
+    })
 }
 
-/// The string at `path` ("attachments.0.url") of a JSON answer.
-fn json_at(body: &str, path: &str) -> Option<String> {
-    use windows::{Data::Json::JsonValue, core::HSTRING};
-    let mut v = JsonValue::Parse(&HSTRING::from(body)).ok()?;
-    for key in path.split('.') {
-        v = match key.parse::<u32>() {
-            Ok(i) => windows::core::Interface::cast(&v.GetArray().ok()?.GetAt(i).ok()?).ok()?,
-            Err(_) => windows::core::Interface::cast(&v.GetObject().ok()?.GetNamedValue(&HSTRING::from(key)).ok()?).ok()?,
-        };
-    }
-    Some(v.GetString().ok()?.to_string())
+/// The upload is going; the bar says so until the link or the error comes.
+pub(crate) unsafe fn uploading_notice(bar: HWND) {
+    say(bar, t!("Загрузка скриншота…", "Uploading the screenshot…", ar: "جارٍ رفع لقطة الشاشة…", tw: "正在上傳截圖…").to_string());
 }
 
 /// The upload is over: the address goes to the clipboard, and either way the bar says so.
