@@ -79,7 +79,8 @@ pub(crate) unsafe fn begin_rename(list: HWND, edit: HWND, item: usize, is_dir: b
     let mut lr = RECT { left: LVIR_ICON as i32, ..std::mem::zeroed() };
     let live_cx = (SendMessageW(list, LVM_GETITEMRECT, item, &mut lr as *mut _ as isize) != 0 && lr.right > lr.left)
         .then(|| (lr.left + lr.right) / 2);
-    if STATE.with_borrow(|s| anchor_is_stale(&s.items, item, live_cx)) { super::render::render_core(list, None, None); }
+    let was_stale = STATE.with_borrow(|s| anchor_is_stale(&s.items, item, live_cx));
+    if was_stale { super::render::render_core(list, None, None); }
     let (cw, anchor) = STATE.with_borrow(|s| {
         (s.cw.max(1), s.items.iter().find(|it| it.idx == item).filter(|it| !anchor_is_stale(std::slice::from_ref(it), item, live_cx)).map(|it| (it.cx, it.lbl_top, it.max_lbl_w, it.m.dpi)))
     });
