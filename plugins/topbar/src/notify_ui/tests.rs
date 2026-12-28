@@ -4,7 +4,7 @@
 use super::anim::CardAnim;
 use super::app_icon::{exact_stem_matches, resolve_identity};
 use super::draw::sdf_shadow_alpha;
-use super::measure::{BTN_H, BTN_ROW_GAP, CHIP_GAP, PAD_X, CardMetrics, btn_origin_x, card_button_rects, card_buttons_for_card, compute_card_height, est_btn_widths, est_text_w, estimate_card_height, layout_button_rows};
+use super::measure::{BTN_H, BTN_ROW_GAP, CHIP_GAP, PAD_X, CardMetrics, btn_origin_x, card_button_rects, card_buttons_for_card, compute_card_height, est_btn_widths, est_text_w, estimate_card_height, fallback_measure, layout_button_rows};
 use super::model::{CardAction, DEFAULT_TIMEOUT_MS, MAX_PENDING, MAX_VISIBLE, SHOT_TIMEOUT_MS, ToastCard, ToastSource, actions_for};
 use super::place::{AnchorInput, BarEdge, NotifySide, PresentMode, card_width, fit_active_with_leaving, fit_visible_count, mode_for, notify_side_from_opt, s, stack_rects};
 use super::queue::{DeferredQueue, NotifyQueue};
@@ -326,8 +326,10 @@ fn screenshot_actions_and_capture_ids_are_strictly_isolated() {
     assert!(actions_for(&shot_auto(3, false, false)).is_empty());
     let vid = ToastCard::new(ToastSource::ScreenshotSaved { path: PathBuf::from("a.mp4"), size: "1 MB".into(), video: true }, "S".into(), "R".into(), "".into(), "12:00".into(), SHOT_TIMEOUT_MS);
     assert_eq!(actions_for(&vid), [CardAction::EditShot, CardAction::OpenFolder]);
-    // Third-party app cards expose only OpenApp (when AUMID exists) + optional expand.
-    let app = app_card(7, "Mail!App", "hi");
+    // The app footer is reserved for the expanded view.
+    let mut app = app_card(7, "Mail!App", "hi");
+    assert!(actions_for(&app).is_empty());
+    app.expanded = true;
     assert_eq!(actions_for(&app), [CardAction::OpenApp]);
 
     // Consecutive captures remain distinct and removing #1 never removes #2.
@@ -373,62 +375,99 @@ fn animated_hitboxes_follow_rendered_content_during_entrance_and_reposition() {
 
     let inp = anchor_side(PresentMode::Floating, BarEdge::Bottom, NotifySide::Right, 1.0, true);
     let slot = stack_rects(&inp, &[112], 0).cards[0];
-    let card = app_card(9, "Discord!App", "hi");
-    let acts = actions_for(&card);
-    let bx0 = btn_origin_x(false, 1.0);
-    let bw = est_btn_widths(&card, &acts, 1.0);
+    let card = app_card(9, "Discord!App", "First line\nSecond line\nThird line");
+    let measure = fallback_measure(&card, slot.target[2] - slot.target[0], 1.0);
 
-    // 1. Invisible/faint content during entrance suppresses all clicks (never activates OpenCard/OpenApp).
+    // 1. Invisible/faint content during entrance suppresses all clicks.
     let cx = (slot.seed.x + slot.seed.w * 0.5) as i32;
     let cy = (slot.seed.y + slot.seed.h * 0.5) as i32;
     let early = ShapeFrame { shape: slot.seed, opacity: 0.5, content_alpha: 0.0 };
-    assert_eq!(hit_test_card(early, false, slot.anchor, slot.target, cx, cy, bx0, &bw, 1.0), None);
+    assert_eq!(hit_test_card(early, false, slot.anchor, slot.target, cx, cy, &measure, 1.0), None);
     let faint = ShapeFrame { shape: slot.target_shape, opacity: 0.9, content_alpha: ACTIONABLE_ALPHA - 0.05 };
-    assert_eq!(hit_test_card(faint, false, slot.anchor, slot.target, slot.target[0] + 20, slot.target[1] + 20, bx0, &bw, 1.0), None);
+    assert_eq!(hit_test_card(faint, false, slot.anchor, slot.target, slot.target[0] + 20, slot.target[1] + 20, &measure, 1.0), None);
 
     // 2. Visible, non-leaving card accepts both body clicks and button clicks.
     let visible = ShapeFrame { shape: slot.target_shape, opacity: 1.0, content_alpha: ACTIONABLE_ALPHA };
-    assert_eq!(hit_test_card(visible, false, slot.anchor, slot.target, slot.target[0] + 20, slot.target[1] + 20, bx0, &bw, 1.0), Some(None));
-    let full_open = card_button_rects(slot.target, bx0, &bw, 1.0).into_iter().find(|(_, a)| *a == CardAction::OpenApp).unwrap().0;
-    assert_eq!(full_open[0], slot.target[0] + bx0, "action pill shares unified left margin across all providers");
-    assert_eq!(hit_test_card(visible, false, slot.anchor, slot.target, (full_open[0] + full_open[2]) / 2, (full_open[1] + full_open[3]) / 2, bx0, &bw, 1.0), Some(Some(CardAction::OpenApp)));
+    assert_eq!(hit_test_card(visible, false, slot.anchor, slot.target, slot.target[0] + 20, slot.target[1] + 20, &measure, 1.0), Some(None));
+    let details = measure.button_rects(slot.target, 1.0).into_iter().find(|(_, a)| *a == CardAction::ToggleExpand).unwrap().0;
+    let (dx, dy) = ((details[0] + details[2]) / 2, (details[1] + details[3]) / 2);
+    assert_eq!(hit_test_card(visible, false, slot.anchor, slot.target, dx, dy, &measure, 1.0), Some(Some(CardAction::ToggleExpand)));
 
     // 3. Card retracting during dismissal blocks action dispatch while remaining hover-catchable.
     let retracting = ShapeFrame { shape: slot.target_shape, opacity: 0.85, content_alpha: 0.85 };
     assert!(pointer_in_frame(retracting, slot.target[0] + 20, slot.target[1] + 20));
-    assert_eq!(hit_test_card(retracting, true, slot.anchor, slot.target, slot.target[0] + 20, slot.target[1] + 20, bx0, &bw, 1.0), None);
-    assert_eq!(hit_test_card(retracting, true, slot.anchor, slot.target, (full_open[0] + full_open[2]) / 2, (full_open[1] + full_open[3]) / 2, bx0, &bw, 1.0), None);
+    assert_eq!(hit_test_card(retracting, true, slot.anchor, slot.target, slot.target[0] + 20, slot.target[1] + 20, &measure, 1.0), None);
+    assert_eq!(hit_test_card(retracting, true, slot.anchor, slot.target, dx, dy, &measure, 1.0), None);
 
     // 4. Rapid clicks during stack repositioning track live rendered button positions and ignore stale targets.
     let shifted_shape = super::anim::CardShape { y: slot.target_shape.y - 60.0, ..slot.target_shape };
     let shifted = ShapeFrame { shape: shifted_shape, opacity: 1.0, content_alpha: 1.0 };
     let rendered_content = content_rect_for_frame(shifted_shape, slot.anchor, slot.target);
-    let open_btn = card_button_rects(rendered_content, bx0, &bw, 1.0).into_iter().find(|(_, a)| *a == CardAction::OpenApp).unwrap().0;
-    let (bx, by) = ((open_btn[0] + open_btn[2]) / 2, (open_btn[1] + open_btn[3]) / 2);
-    assert_eq!(hit_test_card(shifted, false, slot.anchor, slot.target, bx, by, bx0, &bw, 1.0), Some(Some(CardAction::OpenApp)));
-    assert_eq!(hit_test_card(shifted, false, slot.anchor, slot.target, bx, by + 60, bx0, &bw, 1.0), None);
-    assert_eq!(hit_test_card(shifted, true, slot.anchor, slot.target, bx, by, bx0, &bw, 1.0), None);
+    let details = measure.button_rects(rendered_content, 1.0).into_iter().find(|(_, a)| *a == CardAction::ToggleExpand).unwrap().0;
+    let (bx, by) = ((details[0] + details[2]) / 2, (details[1] + details[3]) / 2);
+    assert_eq!(hit_test_card(shifted, false, slot.anchor, slot.target, bx, by, &measure, 1.0), Some(Some(CardAction::ToggleExpand)));
+    assert_ne!(hit_test_card(shifted, false, slot.anchor, slot.target, dx, dy, &measure, 1.0), Some(Some(CardAction::ToggleExpand)));
+    assert_eq!(hit_test_card(shifted, true, slot.anchor, slot.target, bx, by, &measure, 1.0), None);
+}
+
+#[test]
+fn compact_app_cards_expand_when_the_title_or_body_is_clipped() {
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+        let w = card_width(s(260, scale), scale);
+        let short = app_card(1, "Mail!App", "First line\nSecond line");
+        let m = fallback_measure(&short, w, scale);
+        assert_eq!(m.btn_rows, 0);
+        assert!(!m.header_expand, "two short body lines fit in the preview");
+        assert_eq!(m.button_rects([0, 0, w, m.height], scale).len(), 1);
+
+        let long = app_card(2, "Mail!App", "First line\nSecond line\nThird line");
+        let collapsed = fallback_measure(&long, w, scale);
+        assert_eq!(collapsed.body_h, m.body_h);
+        assert_eq!(collapsed.height, m.height);
+        let buttons = collapsed.button_rects([0, 0, w, collapsed.height], scale);
+        let [(close, CardAction::Dismiss), (expand, CardAction::ToggleExpand)] = buttons.as_slice()
+            else { panic!("expected two header controls") };
+        assert!(expand[0] >= 0 && expand[2] < close[0]);
+        assert_eq!(expand[0], collapsed.header_buttons_left(w, scale));
+
+        let mut title_only = app_card(3, "", "");
+        title_only.title = "新しい通知のタイトルは一行では収まりません".into();
+        let title_preview = fallback_measure(&title_only, w, scale);
+        assert!(title_preview.header_expand);
+        assert_eq!(title_preview.title_h, m.title_h);
+
+        let mut queue = NotifyQueue::new();
+        queue.push(long, MAX_VISIBLE);
+        let uid = queue.visible[0].uid;
+        assert!(queue.toggle_expand(uid));
+        let expanded = fallback_measure(queue.find(uid).unwrap(), w, scale);
+        assert!(expanded.height > collapsed.height);
+        assert_eq!(expanded.button_rects([0, 0, w, expanded.height], scale)[..2], buttons[..]);
+        assert!(expanded.btn_widths.iter().any(|(action, _)| *action == CardAction::OpenApp));
+        assert!(queue.toggle_expand(uid));
+        assert_eq!(fallback_measure(queue.find(uid).unwrap(), w, scale), collapsed);
+    }
 }
 
 #[test]
 fn dynamic_heights_eliminate_dead_space_and_never_overlap_across_layouts() {
     let w = 364;
     let short_no_btn = ToastCard::new(ToastSource::Reminder, "Reminder".into(), "Ping".into(), "".into(), "12:00".into(), DEFAULT_TIMEOUT_MS);
-    let short_btn = app_card(1, "Discord!App", "Ready.");
+    let short_body = app_card(1, "Discord!App", "Ready.");
     let mut long_exp = app_card(2, "Mail!App", "Line one of a detailed update\nLine two with additional context\nLine three for expansion testing\nLine four verifies growth");
     long_exp.expanded = true;
     let shot = shot_auto(5, false, true);
 
     let h_no_btn = estimate_card_height(&short_no_btn, w, 1.0);
-    let h_btn = estimate_card_height(&short_btn, w, 1.0);
+    let h_short = estimate_card_height(&short_body, w, 1.0);
     let h_exp = estimate_card_height(&long_exp, w, 1.0);
     let h_shot = estimate_card_height(&shot, w, 1.0);
-    assert!(h_no_btn < h_btn, "compact no-button card ({h_no_btn}) < button card ({h_btn})");
-    assert!(h_btn < h_exp, "button card ({h_btn}) < expanded multiline card ({h_exp})");
+    assert!(h_no_btn < h_short, "single title ({h_no_btn}) < title and body ({h_short})");
+    assert!(h_short < h_exp, "short preview ({h_short}) < expanded multiline card ({h_exp})");
     assert!(h_shot >= compute_card_height(CardMetrics { meta_h: 16, title_h: 22, body_h: 18, thumb_h: 66, btn_rows: 1, is_screenshot: true }, 1.0));
 
     // Mixed dynamic heights + integrated overflow strip must never overlap across edges or sides.
-    let heights = [h_shot, h_no_btn, h_exp, h_btn];
+    let heights = [h_shot, h_no_btn, h_exp, h_short];
     for edge in [BarEdge::Bottom, BarEdge::Top, BarEdge::Left, BarEdge::Right] {
         for side in [NotifySide::Right, NotifySide::Left] {
             let inp = anchor_side(PresentMode::Floating, edge, side, 1.0, true);

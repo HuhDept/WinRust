@@ -60,8 +60,9 @@ pub(super) unsafe fn set_card_feedback(hwnd: HWND, uid: u64, msg: String) {
 pub(crate) unsafe fn apply_activate_result(uid: u64, code: isize) {
     let ok = code == crate::notif_activate::ACT_OK;
     let hwnd = HOST.with_borrow_mut(|h| {
+        let can_expand = h.measures.get(&uid).is_some_and(|(_, measure)| measure.header_expand);
         let Some(c) = h.queue.visible.iter_mut().find(|c| c.uid == uid && !c.leaving) else { return null_mut() };
-        match super::input::app_activation_outcome(ok, c.can_expand(), c.expanded) {
+        match super::input::app_activation_outcome(ok, can_expand, c.expanded) {
             super::input::AppOutcome::Dismiss => { c.leaving = true; c.hovered = false; }
             super::input::AppOutcome::Expand => {
                 c.expanded = true;

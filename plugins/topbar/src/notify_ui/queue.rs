@@ -127,8 +127,9 @@ impl NotifyQueue {
         }
     }
 
+    /// Toggle a live card after a caller resolves an expand action from its measured controls.
     pub(crate) fn toggle_expand(&mut self, uid: u64) -> bool {
-        if let Some(c) = self.visible.iter_mut().find(|c| c.uid == uid && c.can_expand()) {
+        if let Some(c) = self.visible.iter_mut().find(|c| c.uid == uid && !c.leaving) {
             c.expanded = !c.expanded;
             return true;
         }

@@ -40,7 +40,13 @@ pub(super) enum BadgeGlyph {
     Camera,
     Video,
     Close,
+    Chevron { up: bool },
     Folder,
+}
+
+fn chevron_points(up: bool) -> [(f32, f32); 3] {
+    let (ends, center) = if up { (14.5, 9.5) } else { (9.5, 14.5) };
+    [(6.0, ends), (12.0, center), (18.0, ends)]
 }
 
 unsafe fn stroke_lines(path: *mut GpPath, o: (f32, f32), k: f32, pts: &[(f32, f32)], close: bool) {
@@ -117,6 +123,7 @@ pub(super) unsafe fn draw_glyph(dc: HDC, glyph: BadgeGlyph, r: RECT, color: u32)
                 stroke_lines(path, o, k, &[(6.5, 6.5), (17.5, 17.5)], false);
                 stroke_lines(path, o, k, &[(17.5, 6.5), (6.5, 17.5)], false);
             }
+            BadgeGlyph::Chevron { up } => stroke_lines(path, o, k, &chevron_points(up), false),
         }
         let mut pen: *mut GpPen = null_mut();
         GdipCreatePen1(argb(color, 255), (2.0 * k).max(1.1), UnitPixel, &mut pen);
@@ -154,6 +161,11 @@ unsafe fn draw_glyph_gdi(dc: HDC, glyph: BadgeGlyph, r: RECT, color: u32) {
     };
     match glyph {
         BadgeGlyph::Close => { line((6.5, 6.5), (17.5, 17.5)); line((17.5, 6.5), (6.5, 17.5)); }
+        BadgeGlyph::Chevron { up } => {
+            let [left, center, right] = chevron_points(up);
+            line(left, center);
+            line(center, right);
+        }
         BadgeGlyph::Battery => { box_r(2.5, 7.0, 16.5, 10.0); line((21.0, 10.0), (21.0, 14.0)); line((6.5, 10.0), (6.5, 14.0)); }
         BadgeGlyph::Clock => {
             let (x0, y0) = pt(3.5, 3.5);

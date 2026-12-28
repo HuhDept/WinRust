@@ -2,8 +2,8 @@
 
 use super::*;
 use super::anim::ShapeFrame;
-use super::measure::{btn_origin_x, card_button_rects, est_btn_widths};
-use super::model::{CardAction, ToastSource, actions_for};
+use super::measure::{CardMeasure, fallback_measure};
+use super::model::{CardAction, ToastSource};
 use super::place::content_rect_for_frame;
 use super::wnd::{COUNT_TIMER, FRAME_TIMER, HOST, tick_and_render};
 use std::time::Instant;
@@ -64,15 +64,14 @@ pub(super) fn hit_test_card(
     target: [i32; 4],
     sx: i32,
     sy: i32,
-    btn_x: i32,
-    btn_widths: &[(CardAction, i32)],
+    measure: &CardMeasure,
     scale: f32,
 ) -> Option<Option<CardAction>> {
     if leaving || frame.content_alpha < ACTIONABLE_ALPHA || !pointer_in_frame(frame, sx, sy) {
         return None;
     }
     let content_rect = content_rect_for_frame(frame.shape, anchor, target);
-    let btn = card_button_rects(content_rect, btn_x, btn_widths, scale)
+    let btn = measure.button_rects(content_rect, scale)
         .into_iter()
         .find(|(r, _)| sx >= r[0] && sx < r[2] && sy >= r[1] && sy < r[3])
         .map(|(_, a)| a);
@@ -97,11 +96,11 @@ unsafe fn hit_test(sx: i32, sy: i32) -> (Option<u64>, Option<(u64, CardAction)>,
                 hover_uid = Some(c.uid);
             }
             let fallback;
-            let (bx, bw): (i32, &[(CardAction, i32)]) = match h.measures.get(&c.uid) {
-                Some((_, m)) => (m.btn_x, &m.btn_widths),
-                None => { fallback = est_btn_widths(c, &actions_for(c), scale); (btn_origin_x(c.source.is_screenshot(), scale), &fallback) }
+            let measure = match h.measures.get(&c.uid) {
+                Some((_, m)) => m,
+                None => { fallback = fallback_measure(c, slot.target[2] - slot.target[0], scale); &fallback }
             };
-            if let Some(btn) = hit_test_card(frame, c.leaving, slot.anchor, slot.target, sx, sy, bx, bw, scale) {
+            if let Some(btn) = hit_test_card(frame, c.leaving, slot.anchor, slot.target, sx, sy, measure, scale) {
                 return (Some(c.uid), btn.map(|a| (c.uid, a)), false);
             }
         }
@@ -176,11 +175,11 @@ unsafe fn actionable_card_at(sx: i32, sy: i32) -> Option<(u64, Option<CardAction
         for (c, slot) in h.queue.visible.iter().zip(layout.cards.iter()) {
             let frame = h.anims.get(&c.uid).map_or(ShapeFrame { shape: slot.target_shape, opacity: 1.0, content_alpha: 1.0 }, |a| a.sample(now));
             let fallback;
-            let (bx, bw): (i32, &[(CardAction, i32)]) = match h.measures.get(&c.uid) {
-                Some((_, m)) => (m.btn_x, &m.btn_widths),
-                None => { fallback = est_btn_widths(c, &actions_for(c), scale); (btn_origin_x(c.source.is_screenshot(), scale), &fallback) }
+            let measure = match h.measures.get(&c.uid) {
+                Some((_, m)) => m,
+                None => { fallback = fallback_measure(c, slot.target[2] - slot.target[0], scale); &fallback }
             };
-            if let Some(btn) = hit_test_card(frame, c.leaving, slot.anchor, slot.target, sx, sy, bx, bw, scale) {
+            if let Some(btn) = hit_test_card(frame, c.leaving, slot.anchor, slot.target, sx, sy, measure, scale) {
                 return Some((c.uid, btn));
             }
         }

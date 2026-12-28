@@ -48,7 +48,7 @@ pub(super) fn mk_demo_card(n: u32, id: usize) -> ToastCard {
         103 => ToastCard::new(ToastSource::ScreenshotAuto { capture_id: n as u64, copied: false, w: 1280, h: 720, has_bmp: true }, "Screenshot".into(), "Could not copy screenshot to clipboard".into(), "1280 × 720 · Retry available".into(), tm, SHOT_TIMEOUT_MS),
         105 => ToastCard::new(ToastSource::Reminder, "Reminder".into(), "Stand up & stretch".into(), "".into(), tm, DEFAULT_TIMEOUT_MS),
         106 => ToastCard::new(ToastSource::LowBattery { pct: 12 }, "Battery".into(), "Low battery".into(), "12% left, plug in the charger".into(), tm, DEFAULT_TIMEOUT_MS),
-        107 => ToastCard::new(ToastSource::App { notif_id: n, aumid: "Mail!App".into() }, "Mail".into(), "Build review complete".into(), "The updated notification layout aligns icons, metadata, titles, body text, and action buttons consistently across every theme.\nClick More to expand or collapse details.".into(), tm, DEFAULT_TIMEOUT_MS),
+        107 => ToastCard::new(ToastSource::App { notif_id: n, aumid: "Mail!App".into() }, "Mail".into(), "Build review complete".into(), "The review covers notification spacing in light and dark themes.\nThe examples include short messages and longer updates that take several lines to read.".into(), tm, DEFAULT_TIMEOUT_MS),
         _ => ToastCard::new(ToastSource::App { notif_id: n, aumid: "Discord!App".into() }, "Discord".into(), format!("Alex in #winrust (#{n})"), "Continuous dock emergence with zero countdown clutter.".into(), tm, DEFAULT_TIMEOUT_MS),
     }
 }
