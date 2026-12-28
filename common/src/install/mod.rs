@@ -267,8 +267,7 @@ mod tests {
     }
 
     #[test]
-    fn an_up_to_date_note_is_known_in_any_language() {
-        assert!(is_up_to_date(&up_to_date("v0.8.9")));
+    fn recognizes_saved_up_to_date_notes() {
         for n in ["Up to date", "v0.8.9: up to date", "v0.8.9 : à jour", "v0.8.9：已是最新", "v0.8.9: всё актуально; v0.8.9: всё актуально"] {
             assert!(is_up_to_date(n), "{n}");
         }

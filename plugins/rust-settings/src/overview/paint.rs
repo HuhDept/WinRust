@@ -9,7 +9,7 @@ pub(crate) fn connected_text() -> &'static str {
 }
 
 pub(crate) fn title() -> &'static str {
-    t!("Экран и система", "Display & System", ar: "العرض والنظام", ja: "ディスプレイとシステム", pt: "Tela e sistema", zh: "显示与系统", cs: "Displej a systém", es: "Pantalla y sistema", de: "Anzeige und System", fr: "Écran et système", tr: "Ekran ve sistem", tw: "顯示與系統", ko: "디스플레이 및 시스템", uk: "Екран і система", pl: "Ekran i system")
+    t!("Экран и система", "Display & System", ar: "العرض والنظام", ja: "ディスプレイとシステム", pt: "Tela e sistema", zh: "显示与系统", cs: "Obrazovka a systém", es: "Pantalla y sistema", de: "Anzeige und System", fr: "Écran et système", tr: "Ekran ve sistem", tw: "顯示與系統", ko: "디스플레이 및 시스템", uk: "Екран і система", pl: "Ekran i system")
 }
 
 pub(crate) fn subtitle() -> String {

@@ -62,7 +62,7 @@ pub fn picker(ui: &mut Ui, bars: &[(usize, String)], picked: &mut usize, own: &m
         return;
     }
     let main = t!("Главная", "Main bar", ar: "الرئيسي", ja: "メイン", pt: "Principal", zh: "主任务栏", cs: "Hlavní", es: "Principal", de: "Hauptleiste", fr: "Principale", tr: "Ana çubuk", tw: "主工作列", ko: "기본", uk: "Головна", pl: "Pasek główny").to_string();
-    let display = t!("Экран", "Display", ar: "العرض", ja: "ディスプレイ", pt: "Tela", zh: "显示器", cs: "Displej", es: "Pantalla", de: "Bildschirm", fr: "Écran", tr: "Ekran", tw: "顯示器", ko: "디스플레이", uk: "Екран", pl: "Ekran");
+    let display = t!("Экран", "Display", ar: "العرض", ja: "ディスプレイ", pt: "Tela", zh: "显示器", cs: "Obrazovka", es: "Pantalla", de: "Bildschirm", fr: "Écran", tr: "Ekran", tw: "顯示器", ko: "디스플레이", uk: "Екран", pl: "Ekran");
     let names: Vec<String> = std::iter::once(main).chain(bars.iter().map(|b| format!("{display} {}", b.0))).collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     section(ui, t!("Панель", "Bar", ar: "الشريط", ja: "バー", pt: "Barra", zh: "任务栏", cs: "Lišta", es: "Barra", de: "Leiste", fr: "Barre", tr: "Çubuk", tw: "工作列", ko: "작업 표시줄", uk: "Панель", pl: "Pasek"), |ui| {
