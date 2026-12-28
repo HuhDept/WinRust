@@ -1,6 +1,7 @@
 //! Core Audio endpoint selection shared by Settings and the bar. The caller initializes COM.
 #![allow(non_snake_case)] // the method names of the COM interface below
 pub mod app_out;
+pub mod name;
 use std::ffi::c_void;
 use windows::{
     Win32::{
@@ -174,7 +175,7 @@ pub fn playing() -> Option<std::collections::HashSet<u32>> {
 }
 
 // The system's own switch of the default device. It has no documented API: this is the COM class Windows' sound panel and every
-// third-party switcher use (PolicyConfigClient); we use SetDefaultEndpoint and SetEndpointVisibility. The other methods
+// third-party switcher use (PolicyConfigClient); we use SetDefaultEndpoint, SetEndpointVisibility and SetPropertyValue. The other methods
 // keep the vtable in place.
 #[windows::core::interface("f8679f50-850a-41cf-9c72-430f290290c8")]
 unsafe trait IPolicyConfig: windows::core::IUnknown {

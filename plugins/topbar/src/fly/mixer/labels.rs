@@ -56,6 +56,18 @@ pub(in crate::fly) fn error() -> &'static str {
     t!("Проверьте устройство или приложение", "Check the device or app", ja: "デバイスまたはアプリを確認", pt: "Verifique o dispositivo ou app", zh: "请检查设备或应用", cs: "Zkontrolujte zařízení nebo aplikaci", es: "Comprueba el dispositivo o la app", de: "Gerät oder App prüfen", fr: "Vérifiez l’appareil ou l’appli", tr: "Cihazı veya uygulamayı kontrol edin", tw: "請檢查裝置或應用程式", ko: "장치 또는 앱 확인", uk: "Перевірте пристрій або програму", ar: "تحقق من الجهاز أو التطبيق", pl: "Sprawdź urządzenie lub aplikację")
 }
 
+pub(super) fn rename() -> &'static str {
+    t!("Переименовать", "Rename", ja: "名前の変更", pt: "Renomear", zh: "重命名", cs: "Přejmenovat", es: "Cambiar nombre", de: "Umbenennen", fr: "Renommer", tr: "Yeniden adlandır", tw: "重新命名", ko: "이름 바꾸기", uk: "Перейменувати", ar: "إعادة تسمية", pl: "Zmień nazwę")
+}
+
+pub(super) fn properties() -> &'static str {
+    t!("Свойства", "Properties", ja: "プロパティ", pt: "Propriedades", zh: "属性", cs: "Vlastnosti", es: "Propiedades", de: "Eigenschaften", fr: "Propriétés", tr: "Özellikler", tw: "內容", ko: "속성", uk: "Властивості", ar: "خصائص", pl: "Właściwości")
+}
+
+pub(super) fn rename_failed() -> &'static str {
+    t!("Не удалось переименовать устройство. Открыть его свойства в Windows?", "Couldn’t rename the device. Open its Windows properties?", ja: "デバイス名を変更できませんでした。Windows のプロパティを開きますか？", pt: "Não foi possível renomear o dispositivo. Abrir as propriedades no Windows?", zh: "无法重命名设备。打开 Windows 设备属性吗？", cs: "Zařízení se nepodařilo přejmenovat. Otevřít jeho vlastnosti ve Windows?", es: "No se pudo cambiar el nombre del dispositivo. ¿Abrir sus propiedades en Windows?", de: "Das Gerät konnte nicht umbenannt werden. Windows-Eigenschaften öffnen?", fr: "Impossible de renommer l’appareil. Ouvrir ses propriétés Windows ?", tr: "Aygıt yeniden adlandırılamadı. Windows özellikleri açılsın mı?", tw: "無法重新命名裝置。要開啟 Windows 裝置內容嗎？", ko: "장치 이름을 변경할 수 없습니다. Windows 속성을 여시겠습니까?", uk: "Не вдалося перейменувати пристрій. Відкрити його властивості у Windows?", ar: "تعذرت إعادة تسمية الجهاز. هل تريد فتح خصائصه في Windows؟", pl: "Nie udało się zmienić nazwy urządzenia. Otworzyć jego właściwości w systemie Windows?")
+}
+
 pub(in crate::fly) fn selected() -> &'static str {
     t!("Выбрано", "Selected", ja: "選択中", pt: "Selecionado", zh: "已选择", cs: "Vybráno", es: "Seleccionado", de: "Ausgewählt", fr: "Sélectionné", tr: "Seçildi", tw: "已選取", ko: "선택됨", uk: "Вибрано", ar: "محدد", pl: "Wybrano")
 }

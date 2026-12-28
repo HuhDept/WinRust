@@ -1,6 +1,8 @@
 //! topbar flyouts: built-in Volume Mixer window (master output + per-app sliders).
 
 mod audio;
+pub(in crate::fly) mod context;
+mod rename;
 pub(in crate::fly) mod devices;
 pub(in crate::fly) mod labels;
 mod layout;

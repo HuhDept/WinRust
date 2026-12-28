@@ -39,6 +39,7 @@ pub(super) fn reset() {
     SAVED_SCROLL.set(0);
 }
 
+pub(super) fn fail() { FAILED.set(true); }
 pub(in crate::fly) fn busy() -> bool { WRITE.with_borrow(Option::is_some) }
 pub(in crate::fly) fn failed() -> bool { FAILED.get() || LIST.with_borrow(|s| s.failed) }
 
