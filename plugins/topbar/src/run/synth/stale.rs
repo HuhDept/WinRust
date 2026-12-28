@@ -86,8 +86,9 @@ fn note_swallowed_key(vk: u32) {
 }
 
 /// Tracks `WIN_DOWN` and recovers a stuck Win release (or stale `WIN_DOWN`) on real non-Win key-downs.
+/// `own_synth` is true only for topbar's own tagged synthetic events, not external injected input.
 /// Returns `((prev_win, next_win), swallowed)`.
-pub(in crate::run) unsafe fn track_win_key(vk: u32, down: bool, injected: bool) -> ((u8, u8), bool) {
+pub(in crate::run) unsafe fn track_win_key(vk: u32, down: bool, own_synth: bool) -> ((u8, u8), bool) {
     let prev = WIN_DOWN.load(Relaxed);
     let next = win_down_after(prev, vk, down);
     if next != prev {
@@ -97,7 +98,7 @@ pub(in crate::run) unsafe fn track_win_key(vk: u32, down: bool, injected: bool) 
         }
         return ((prev, next), false);
     }
-    if matches!(vk as u16, VK_LWIN | VK_RWIN) || !down || injected {
+    if matches!(vk as u16, VK_LWIN | VK_RWIN) || !down || own_synth {
         return ((prev, next), false);
     }
     // a lost release leaves Win held: typing G then opened the Game Bar (#308). Win+V's panel steals the keyboard
@@ -134,9 +135,10 @@ pub(in crate::run) unsafe fn track_win_key(vk: u32, down: bool, injected: bool) 
 }
 
 /// Pure Alt key transition used by `track_alt_key`: updates tracked state, clears stale L/R bits when both physical
-/// keys are up, then queues recovery. Returns whether the key-down must be swallowed.
+/// keys are up, then queues recovery. `own_synth` is true only for topbar's own tagged synthetic events, not external
+/// injected input. Returns whether the key-down must be swallowed.
 pub(in crate::run) fn track_alt_state(
-    alt_down: &AtomicU8, vk: u32, down: bool, injected: bool, sys_alt: u8, ctrl_down: bool, remote_fg: bool,
+    alt_down: &AtomicU8, vk: u32, down: bool, own_synth: bool, sys_alt: u8, ctrl_down: bool, remote_fg: bool,
     switching: bool, mut queue: impl FnMut(u16, bool) -> bool, mut swallow: impl FnMut(u32),
 ) -> bool {
     let prev = alt_down.load(Relaxed);
@@ -145,7 +147,7 @@ pub(in crate::run) fn track_alt_state(
         alt_down.store(next, Relaxed);
         return false;
     }
-    if matches!(vk as u16, VK_LMENU | VK_RMENU | VK_MENU) || !down || injected || switching {
+    if matches!(vk as u16, VK_LMENU | VK_RMENU | VK_MENU) || !down || own_synth || switching {
         return false;
     }
     let mut seen = next;
@@ -171,14 +173,15 @@ pub(in crate::run) fn track_alt_state(
 }
 
 /// Tracks `ALT_DOWN` and recovers a stuck Alt release (or stale `ALT_DOWN`) on real non-Alt key-downs.
-pub(in crate::run) unsafe fn track_alt_key(vk: u32, down: bool, injected: bool) -> bool {
+/// `own_synth` is true only for topbar's own tagged synthetic events, not external injected input.
+pub(in crate::run) unsafe fn track_alt_key(vk: u32, down: bool, own_synth: bool) -> bool {
     let sys = alt_system_bits(
         GetAsyncKeyState(VK_LMENU as i32) < 0,
         GetAsyncKeyState(VK_RMENU as i32) < 0,
         GetAsyncKeyState(VK_MENU as i32) < 0,
     );
     track_alt_state(
-        &ALT_DOWN, vk, down, injected, sys, GetAsyncKeyState(VK_CONTROL as i32) < 0, REMOTE_FG.load(Relaxed),
+        &ALT_DOWN, vk, down, own_synth, sys, GetAsyncKeyState(VK_CONTROL as i32) < 0, REMOTE_FG.load(Relaxed),
         SWITCHING.load(Relaxed), queue_recover_release, note_swallowed_key,
     )
 }
