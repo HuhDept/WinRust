@@ -81,6 +81,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (81, "topbar-cal-no-reminders.txt", false),
     (82, "topbar-cal-no-notifs.txt", false),
     (89, "topbar-shot-autocopy.txt", false),
+    (108, "topbar-record-autocopy.txt", false),
     (98, "topbar-no-bar-hibernate.txt", true),
     (99, "topbar-join-copies.txt", false), // 90..=96 are the Start power buttons, 97 the tiler
     (102, "topbar-cal-jump.txt", true), // on: the months glide
