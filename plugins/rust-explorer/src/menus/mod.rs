@@ -49,8 +49,8 @@ pub(super) fn zip_menu(h: HWND, paths: &[PathBuf], at: Option<POINT>) {
 
 
 /// The short menu for the selection: WinRust's own, so it shows at once. `extra` = the items the long menu has on top,
-/// their labels are reused here. Returns `(picked_id, share_entries)` (id 0: none).
-pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], shortcut: bool, at: Option<POINT>) -> (u32, Vec<share::ShareEntry>) {
+/// their labels are reused here. Returns `(picked_id, share_entries, goto_entries)` (id 0: none).
+pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], shortcut: bool, at: Option<POINT>) -> (u32, Vec<share::ShareEntry>, Vec<goto::GotoEntry>) {
     let single = paths.len() == 1;
     unsafe {
         let m = CreatePopupMenu();
@@ -87,6 +87,7 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], shor
         add(MENU_COPY, "\u{E8C8}", t!("Копировать", "Copy", ar: "نسخ", ja: "コピー", pt: "Copiar", zh: "复制", es: "Copiar", de: "Kopieren", fr: "Copier", tr: "Kopyala", tw: "複製", uk: "Копіювати", pl: "Kopiuj"));
         add(MENU_COPY_PATH, "\u{E71B}", copy_path_label());
         let share_entries = share::append_submenu(m, paths);
+        let goto_entries = goto::append_submenu(m, paths, None);
         if shortcut {
             add(MENU_SHORTCUT, "\u{E71B}", create_shortcut_label()); // Windows' own is in the long menu only (#1888)
             add(MENU_SHORTCUT_DESKTOP, "\u{E71B}", send_to_desktop_label());
@@ -106,7 +107,7 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], shor
         reuse(MENU_CHECKSUM, "\u{E928}");
         add(MENU_PROPERTIES, "\u{E946}", properties_label());
         add(MENU_MORE, "\u{E712}", more_label());
-        (menu::track_at(h, m, at) as u32, share_entries)
+        (menu::track_at(h, m, at) as u32, share_entries, goto_entries)
     }
 }
 
@@ -225,7 +226,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
     let picked = if extra.is_empty() || unsafe { GetKeyState(0x10) } < 0 || full_menu_marker().exists() {
         sh::show(h, paths, extra, at, true)
     } else {
-        let (id, share_entries) = quick_menu(h, paths, extra, can_make_shortcuts(paths, dir), at);
+        let (id, share_entries, goto_entries) = quick_menu(h, paths, extra, can_make_shortcuts(paths, dir), at);
         match id {
             0 => return,
             MENU_MORE => sh::show(h, paths, extra, at, true),
@@ -233,6 +234,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
                 share::execute(h, id, &share_entries, paths);
                 return;
             }
+            id if goto::is_goto_id(id) => { goto::execute(h, id, &goto_entries, paths); return; }
             id => Ok(sh::MenuChoice::Custom(id)),
         }
     };
