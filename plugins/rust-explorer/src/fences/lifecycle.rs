@@ -1,4 +1,5 @@
 use super::*;
+use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND};
 
 // ---------- showing ----------
 
@@ -59,8 +60,16 @@ pub(crate) fn show(h: HWND, i: usize) {
 }
 
 /// The bar's opacity reaches the fence through its own paint (the body's alpha), so a change just repaints it.
+/// A see-through body also gets what is behind it blurred (frosted glass); an opaque one has nothing to blur.
 pub(crate) fn apply_opacity(hwnd: HWND) {
-    unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
+    let glass = style::bar_opacity() < 100;
+    // Windows 11 rounds the window like the body's painted corners, or the blur would show square ones; 1 = square
+    let corner: i32 = if glass { DWMWCP_ROUND } else { DWMWCP_DONOTROUND };
+    unsafe {
+        style::set_blur(hwnd, glass);
+        DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32, (&raw const corner).cast(), size_of::<i32>() as u32);
+        InvalidateRect(hwnd, ptr::null(), 0);
+    }
 }
 
 /// Every fence takes the bar's current opacity and colour: the desktop's 2 s tick calls it.
