@@ -34,7 +34,7 @@ pub(crate) fn check(explorer: bool) {
         SAID.store(level, Relaxed); // Windows' own notice is Explorer's to show: not a second one when Explorer goes
         return;
     }
-    if opt(Opt::NoToasts) != 0 || opt(Opt::NoLowBattery) != 0 || FULLSCREEN.load(Relaxed) || fly::any_open() {
+    if !crate::toast_enabled(opt(Opt::NoToasts)) || opt(Opt::NoLowBattery) != 0 || FULLSCREEN.load(Relaxed) || fly::any_open() {
         return;
     }
     shared::spawn_one(&BUSY, move || {
