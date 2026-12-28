@@ -57,7 +57,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
             ];
             let (y, m) = CAL.get();
             // six weeks: the grey days around the month count on from its 1st, before (< 1) and after it (past its last)
-            let first = cal_grid(y, m).0;
+            let first = cal_wheel::glide::column((y, m), week_rule().first_day);
             v.extend((1 - first..=42 - first).map(|d| {
                 let (col, row) = ((first + d - 1) % 7, (first + d - 1) / 7);
                 (rm(18 + 42 * col, cy + 84 + 40 * row, 60 + 42 * col, cy + 120 + 40 * row), Act::CalDay(d))
