@@ -206,6 +206,8 @@ pub(crate) enum Cmd {
     ControlApplet(&'static str),
     /// Opens Windows' own Settings at `uri`, bypassing the `rust-settings` redirect.
     NativeSettings(&'static str),
+    /// Opens the Windows Network Connection Status (when `up`) or Properties dialog for an adapter GUID.
+    AdapterStatus(String, bool),
 }
 pub(crate) struct Page {
     pub(crate) title: String,
