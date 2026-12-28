@@ -52,9 +52,13 @@ pub(crate) unsafe fn item_menu(h: HWND, i: usize, k: usize, at: POINT) {
     }
     // `undoable = false`: these are real desktop / mirrored-folder files, so the Shell invokes its own verbs directly.
     // A mirrored folder refreshes on the next tick; item-sheet membership is reconciled against the filesystem too.
-    if let Ok(sh::MenuChoice::Custom(id)) = sh::show(shell_host, &paths, &extra, Some(at), false) {
-        if id == SHELL_RELEASE_ID { release_items(h, i, &selected); }
-        else if id == crate::MENU_OPEN_WITH && paths.len() == 1 { crate::openwith::open_with(shell_host, &paths[0]); }
+    match sh::show(shell_host, &paths, &extra, Some(at), false) {
+        Ok(sh::MenuChoice::Custom(id)) => {
+            if id == SHELL_RELEASE_ID { release_items(h, i, &selected); }
+            else if id == crate::MENU_OPEN_WITH && paths.len() == 1 { crate::openwith::open_with(shell_host, &paths[0]); }
+        }
+        Ok(sh::MenuChoice::EmptyBin) => crate::recycle::empty_from_menu(shell_host),
+        _ => {}
     }
     }
 }

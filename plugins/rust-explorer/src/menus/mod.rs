@@ -282,6 +282,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
             jobs::zip(h as isize, paths.to_vec(), dest);
         }
         Ok(sh::MenuChoice::Custom(MENU_EXTRACT)) => _ = jobs::extract(h as isize, paths.iter().map(|p| (p.clone(), item_folder(dir, p, searching).to_path_buf())).collect()),
+        Ok(sh::MenuChoice::EmptyBin) => recycle::empty_from_menu(h),
         Ok(sh::MenuChoice::Dismissed) | Err(_) => {} // keep the selection when no command ran
         _ => after_job(h),
     }

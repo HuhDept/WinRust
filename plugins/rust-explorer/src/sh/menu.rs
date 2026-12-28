@@ -31,8 +31,13 @@ impl MenuTarget {
     fn intercept_open_with(&self) -> bool {
         matches!(self, Self::Selection(paths) if paths.len() == 1 && paths[0].is_file())
     }
+    fn is_bin_item(&self) -> bool {
+        matches!(self, Self::Selection(paths) if paths.len() == 1 && crate::is_bin(&paths[0]))
+    }
     fn intercept_verb(&self, verb: Option<&str>, undoable: bool, explorer_ready: bool) -> Option<MenuChoice> {
         match verb {
+            // the native verb's confirmation/progress UI needs a pumping STA; this thread has none and ends after the call (#4225)
+            Some("empty") if self.is_bin_item() => Some(MenuChoice::EmptyBin),
             // the shell's "properties" verb fails from this host (#1106, #2625): ours opens it
             Some("properties") if self.intercept_properties() => Some(MenuChoice::Custom(crate::MENU_PROPERTIES)),
             // without Explorer as the shell, Windows' "openas" spawns an invisible OpenWith.exe (#3559, #3710): use ours
@@ -339,6 +344,19 @@ mod menu_hang_tests {
         assert!(!is_plain_command(MFT_OWNERDRAW.0, false, 42));
         assert!(!is_plain_command(MFT_STRING.0, false, 0));
         assert!(!is_plain_command(MFT_STRING.0, false, 0x9001));
+    }
+
+    #[test]
+    fn recycle_bin_empty_verb_is_intercepted_only_for_the_bin_item() {
+        let bin = MenuTarget::Selection(vec![PathBuf::from(crate::BIN)]);
+        assert!(matches!(bin.intercept_verb(Some("empty"), false, true), Some(MenuChoice::EmptyBin)));
+        assert!(bin.intercept_verb(Some("open"), false, true).is_none());
+        let file = MenuTarget::Selection(vec![PathBuf::from(r"C:\Windows\empty.txt")]);
+        assert!(file.intercept_verb(Some("empty"), false, true).is_none());
+        let two = MenuTarget::Selection(vec![PathBuf::from(crate::BIN), PathBuf::from(r"C:\Windows\empty.txt")]);
+        assert!(two.intercept_verb(Some("empty"), false, true).is_none());
+        let folder = MenuTarget::FolderBg(PathBuf::from(crate::BIN));
+        assert!(folder.intercept_verb(Some("empty"), true, true).is_none());
     }
 
     #[test]
