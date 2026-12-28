@@ -110,6 +110,15 @@ pub(crate) fn count_text(n: usize, ru: (&str, &str, &str), en: &str, ja: &str, p
         winrust_common::Lang::Pt => format!("{n} {pt}"),
         winrust_common::Lang::Zh => format!("{n} {zh}"),
         winrust_common::Lang::Ar => count_ar(n, en),
+        winrust_common::Lang::He => {
+            let forms = match en {
+                "file" => ("קובץ אחד", "קבצים"),
+                "item" => ("פריט אחד", "פריטים"),
+                "registry entry" => ("רשומת רישום אחת", "רשומות רישום"),
+                _ => ("תוצאה אחת", "תוצאות"),
+            };
+            if n == 1 { forms.0.to_string() } else { format!("{n} {}", forms.1) }
+        }
         winrust_common::Lang::En | winrust_common::Lang::Cs => format!("{n} {en}{}", if n == 1 { "" } else { "s" }),
     }
 }

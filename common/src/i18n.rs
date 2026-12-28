@@ -25,6 +25,8 @@ pub enum Lang {
     /// full RTL mirroring is a separate change.
     Ar,
     Pl,
+    /// Hebrew: texts without `he:` show the English one. Like Arabic, the UI layout is still left-to-right.
+    He,
 }
 
 impl Lang {
@@ -46,6 +48,7 @@ impl Lang {
             Lang::Uk => "Українська",
             Lang::Ar => "العربية",
             Lang::Pl => "Polski",
+            Lang::He => "עברית",
         }
     }
     /// The language after this one: the switch button goes round them.
@@ -65,13 +68,14 @@ impl Lang {
             Lang::Ko => Lang::Uk,
             Lang::Uk => Lang::Ar,
             Lang::Ar => Lang::Pl,
-            Lang::Pl => Lang::En,
+            Lang::Pl => Lang::He,
+            Lang::He => Lang::En,
         }
     }
     fn code(self) -> &'static str {
-        ["en", "ru", "ja", "pt", "zh", "cs", "es", "de", "fr", "tr", "zh-TW", "ko", "uk", "ar", "pl"][self as usize]
+        ["en", "ru", "ja", "pt", "zh", "cs", "es", "de", "fr", "tr", "zh-TW", "ko", "uk", "ar", "pl", "he"][self as usize]
     }
-    /// The language of a code or a lang.txt line (`en`, `ru`, `ja`, `pt`, `zh`, `uk`, `ar`, `pl`; `zh-CN`, `zh_CN`, `ar-SA`, and `ar_SA` work too).
+    /// The language of a code or a lang.txt line (`en`, `ru`, `ja`, `pt`, `zh`, `uk`, `ar`, `pl`, `he`; `zh-CN`, `zh_CN`, `ar-SA`, `ar_SA`, `he-IL` and the old code `iw` work too).
     pub fn parse(s: &str) -> Lang {
         let s = s.strip_prefix('\u{feff}').unwrap_or(s).trim().to_ascii_lowercase().replace('_', "-");
         if ["zh-tw", "zh-hk", "zh-mo", "zh-hant"].iter().any(|p| s.starts_with(p)) {
@@ -91,6 +95,7 @@ impl Lang {
             Some("uk") => Lang::Uk,
             Some("ar") => Lang::Ar,
             Some("pl") => Lang::Pl,
+            Some("he" | "iw") => Lang::He,
             _ => Lang::En,
         }
     }
@@ -130,6 +135,7 @@ pub fn lang() -> Lang {
         12 => Lang::Uk,
         13 => Lang::Ar,
         14 => Lang::Pl,
+        15 => Lang::He,
         _ => {
             let l = file().and_then(|f| std::fs::read_to_string(f).ok()).map_or_else(system_lang, |s| Lang::parse(&s));
             LANG.store(l as u8, Relaxed);
@@ -162,6 +168,7 @@ fn lang_of_langid(id: u16) -> Lang {
         0x22 => Lang::Uk,
         0x01 => Lang::Ar,
         0x15 => Lang::Pl,
+        0x0D => Lang::He,
         _ => Lang::En,
     }
 }
@@ -241,6 +248,7 @@ mod tests {
         assert_eq!(lang_of_langid(0x0422), Lang::Uk); // uk-UA
         assert_eq!(lang_of_langid(0x0401), Lang::Ar); // ar-SA
         assert_eq!(lang_of_langid(0x0415), Lang::Pl); // pl-PL
+        assert_eq!(lang_of_langid(0x040D), Lang::He); // he-IL
     }
 
     #[test]

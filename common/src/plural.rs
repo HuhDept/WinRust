@@ -63,6 +63,11 @@ pub const fn category(lang: Lang, n: u64) -> PluralForm {
                 PluralForm::Many
             }
         }
+        Lang::He => match n {
+            1 => PluralForm::One,
+            2 => PluralForm::Two,
+            _ => PluralForm::Other,
+        },
         Lang::Cs => match n {
             1 => PluralForm::One,
             2..=4 => PluralForm::Few,

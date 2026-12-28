@@ -38,6 +38,7 @@ pub(crate) fn windows_ru(n: usize) -> String {
             _ => "okien",
         },
         Lang::Ar => return windows_ar(n),
+        Lang::He => if n == 1 { return "חלון אחד".into() } else { "חלונות" },
     };
     format!("{n} {w}")
 }

@@ -109,7 +109,7 @@ pub(super) fn day_heading(picked: (i32, i32, i32), day: Option<&crate::days::Day
     let month = month_title(picked.0, picked.1);
     let date = match winrust_common::lang!() {
         winrust_common::Lang::Ja | winrust_common::Lang::Zh | winrust_common::Lang::ZhTw => format!("{month}{}日", picked.2),
-        winrust_common::Lang::Pl => format!("{}.{:02}.{}", picked.2, picked.1, picked.0), _ => format!("{} {month}", picked.2),
+        winrust_common::Lang::Pl => format!("{}.{:02}.{}", picked.2, picked.1, picked.0), winrust_common::Lang::He => format!("{} ב{month}", picked.2), _ => format!("{} {month}", picked.2),
     };
     let Some(day) = day else {
         return format!("{} · {date}", tr!("topbar.reminders"));
