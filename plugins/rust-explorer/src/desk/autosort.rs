@@ -165,8 +165,10 @@ pub(crate) fn pin_new_item(list: HWND, name: &str, cell: (i32, i32)) {
 /// The layout_grid hook: pin the right-click-created item of this pass, when there was one.
 pub(crate) fn hold_new_at(list: HWND, pending_name: Option<&str>, new_entries: &[(String, (i32, i32))]) {
     let Some(name) = pending_name else { return };
-    if let Some((_, cell)) = new_entries.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)) {
-        pin_new_item(list, name, *cell);
+    // Pin under the entry's own spelling: `p.pins` is looked up by the exact list names, so the pending
+    // name's casing would silently miss when it differs.
+    if let Some((actual, cell)) = new_entries.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)) {
+        pin_new_item(list, actual, *cell);
     }
 }
 
