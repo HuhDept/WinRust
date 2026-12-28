@@ -196,7 +196,6 @@ pub(crate) unsafe extern "system" fn fence_proc(h: HWND, m: u32, wp: WPARAM, lp:
                 let pt = POINT { x: lp as i16 as i32, y: (lp >> 16) as i16 as i32 };
                 let mut sp = pt; ClientToScreen(h, &mut sp);
                 let (nx, ny) = (w0 + (sp.x - x0), h0 + (sp.y - y0));
-                trace(&format!("move mode{mode} -> ({nx},{ny})"));
                 let _ = SetWindowPos(h, ptr::null_mut(), nx, ny, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_ASYNCWINDOWPOS);
                 if let Ok(mut f) = FENCES.lock() { if let Some(f) = f.get_mut(i) { f.x = nx; f.y = ny; } }
                 TRACK.lock().unwrap_or_else(|e| e.into_inner()).replace((hwnd, mode, x0, y0, w0, h0, 0));

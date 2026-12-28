@@ -65,7 +65,7 @@ pub(crate) fn apply_opacity(hwnd: HWND) {
 
 /// Every fence takes the bar's current opacity and colour: the desktop's 2 s tick calls it.
 pub(crate) fn refresh_look() {
-    refresh_folder_sheets(); // mapped folders also pick up added/removed files on this periodic refresh
+    poll_folder_sheets();
     prune_missing_item_members(); // Shell delete/cut/rename from an item menu removes or renames the real desktop file
     let hwnds: Vec<isize> = FENCES.lock().map(|f| f.iter().map(|f| f.hwnd.get()).collect()).unwrap_or_default();
     for hwnd in hwnds { if hwnd != 0 { lower_fence(hwnd as *mut _); apply_opacity(hwnd as *mut _); unsafe { InvalidateRect(hwnd as *mut _, ptr::null(), 0) }; } }

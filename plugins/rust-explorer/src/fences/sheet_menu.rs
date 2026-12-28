@@ -113,6 +113,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, i: usize, at: POINT) {
                     let position = f.active + 1;
                     if let Some(s) = f.sheets.get_mut(f.active) {
                         if s.folder.take().is_some() {
+                            s.watch = None;
                             s.items.clear();
                             s.title = default_sheet_title(position); // freshly initialized blank storage sheet name
                             f.sel.borrow_mut().clear();
@@ -144,6 +145,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, i: usize, at: POINT) {
                 if let Some(f) = f.get_mut(i) {
                     if let Some(s) = f.sheets.get_mut(f.active) {
                         s.folder = Some(folder);
+                        s.watch = None;
                         s.items = names;
                         if let Some(title) = title { s.title = title; }
                         f.sel.borrow_mut().clear();
