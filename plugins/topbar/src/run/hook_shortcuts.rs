@@ -195,7 +195,7 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
                             PostMessageW(BAR.load(Relaxed) as HWND, HIDE_FLYOUTS, 0, 0);
                             crate::shared::spawn(winrust_common::desktop::toggle_shortcut);
                         }
-                        ShellHook::Settings => { crate::shared::spawn(|| winrust_common::settings::open("ms-settings:")); }
+                        ShellHook::Settings => { crate::shared::spawn(|| winrust_common::settings::open_shortcut("ms-settings:")); }
                         ShellHook::Terminal => { crate::shared::spawn(|| unsafe { open_terminal(); }); }
                     }
                 }

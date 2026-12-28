@@ -208,3 +208,11 @@ pub(crate) unsafe fn open(path: &[u16]) {
     }
 }
 
+/// Opens a Settings address from the bar menu's Windows Settings row, keeping the foreground handoff and monitor
+/// placement of `open` while following the configurable "Win+I opens" choice.
+pub(crate) unsafe fn open_settings_shortcut(uri: &str) {
+    AllowSetForegroundWindow(u32::MAX); // ASFW_ANY
+    here::expect(uri);
+    winrust_common::settings::open_shortcut(uri);
+}
+
