@@ -74,13 +74,10 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         return 0;
     }
     if msg != 0 && msg == TB_MSG.get() {
-        // also our own announce(): act only when explorer's taskbar is a new window (explorer restarted / came back)
-        let t = tray()[0];
-        if !t.is_null() && t != EXP_TRAY.get() {
-            reset_drift_gate();
-            appbar_new(hwnd);
-            hide_taskbar();
-            place(hwnd);
+        // also our own announce(): act only when explorer's taskbar is a new window or PID (explorer restarted / came back)
+        if !CLOSING.load(Relaxed) && taskbar::explorer_changed() {
+            reset_drift_gate(); appbar_new(hwnd);
+            hide_taskbar(); place(hwnd);
         }
         return 0;
     }
@@ -124,6 +121,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         }
         BAR_TOGGLE => toggle_bar_reveal(hwnd),
         HIDE_FLYOUTS => fly::close_now(),
+        taskbar::DEFER_PLACE => taskbar::run_deferred_place(hwnd),
         WIN_NUM => win_num(wp),
         WIN_ARROW => win_arrow(wp, lp == 1),
         WIN_MIN => min_windows(wp),
@@ -243,6 +241,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         WM_WTSSESSION_CHANGE => session_changed(hwnd, wp as u32),
         0x0218 if on_power_broadcast(hwnd, wp) => return 1, // WM_POWERBROADCAST
         WM_DESTROY => {
+            taskbar::begin_shutdown();
             snapview::stop();
             tiler::close(); always_on_top::cleanup(); dim::shutdown(hwnd); outside_click::shutdown(); // the tiled windows go back where they were
             liquid::stop(); shelf::release(); mac::release_unused();

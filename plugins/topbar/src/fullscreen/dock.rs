@@ -205,7 +205,7 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
             // is fresh for whatever Explorer answers with.
             reset_drift_gate();
             hide_taskbar_if_shown();
-            place(hwnd);
+            taskbar::place_or_defer(hwnd);
         }
         bar_anim(hwnd);
     } else if fs {
