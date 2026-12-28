@@ -274,7 +274,7 @@ pub(crate) unsafe fn relook(moved: bool) {
     if moved {
         fs_update(bar); bar_anim(bar);
     }
-    crate::system_theme::sync(); apply_opacity(bar); crate::island::update();
+    crate::system_theme::sync(); apply_opacity(bar); crate::island::update(); crate::always_on_top::sync_borders();
     InvalidateRect(bar, null(), 0);
 }
 
@@ -284,7 +284,7 @@ pub(crate) unsafe fn apply_opacity(hwnd: HWND) {
     if !GetPropW(hwnd, crate::wide("liquid").as_ptr()).is_null() {
         return;
     }
-    layer(hwnd, crate::paint::bar_alpha() < 255);
+    layer(hwnd, crate::paint::bar_alpha_for(hwnd) < 255);
 }
 
 fn pct(v: impl std::fmt::Display) -> String {

@@ -23,7 +23,7 @@ unsafe fn power_menu_at(hw: HWND, mut at: POINT, open: impl FnOnce(i32)) {
 pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind, x: i32, y: i32) -> LRESULT {
     match msg {
         WM_MOUSEMOVE => {
-            if start_bar::drag(hw, y) || start::launch_drag::moved(hw, wp, x, y) { return 0; }
+            if start_bar::drag(hw, y, wp & 1 != 0) || start::launch_drag::moved(hw, wp, x, y) { return 0; }
             handle_group_rename_move(hw, wp, x);
             if let Some((t, down, _)) = TILE_GRAB.get() {
                 TILE_GRAB.set(Some((t, down, (x, y))));
@@ -117,6 +117,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                     start::launch_drag::press(a, x, y);
                     SetCapture(hw); // it acts when the button comes up over it
                 } else {
+                    if let Act::StartLetter(i) = a { start_bar::press_letter(hw, i, rc); }
                     run_act(a, rc, x);
                 }
             } else if k == Kind::Start && GetActiveWindow() == hw && GetFocus().is_null() {
@@ -184,7 +185,12 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
             }
         }
         WM_LBUTTONUP => {
-            if start_bar::release(hw) || start::launch_drag::finish(hw) { return 0; }
+            let letter = start_bar::held_letter().is_some();
+            if start_bar::release(hw) {
+                if letter { OVER.set(act_at(k, x, y).map(|(_, a)| a)); }
+                return 0;
+            }
+            if start::launch_drag::finish(hw) { return 0; }
             end_group_rename_drag();
             if start::hold::any() {
                 let at = act_at(k, x, y);
@@ -242,7 +248,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                 if steps != 0 { add_volume(2 * steps); InvalidateRect(hw, null(), 0); repaint_bar(); }
             } else if k == Kind::Mixer {
                 mixer::wheel(hw, delta);
-            } else if matches!(k, Kind::Start | Kind::Group) {
+            } else if matches!(k, Kind::Start | Kind::Group) && start_bar::held_letter().is_none() {
                 start::ctx::dismiss();
                 wheel_start(hw, delta);
             }

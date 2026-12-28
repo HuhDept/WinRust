@@ -49,14 +49,13 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
         text(dc, "\u{E70E}", rm(CAL_W - 84, cy + 10, CAL_W - 52, cy + 42), icon_ink(), DT_CENTER);
         text(dc, "\u{E70D}", rm(CAL_W - 48, cy + 10, CAL_W - 16, cy + 42), icon_ink(), DT_CENTER);
         SelectObject(dc, f_small);
-        let n = crate::rem::now();
         let picked = pick_day();
-        if (picked.0, picked.1) == (y, m) {
-            if let Some(label) = day_distance((n.0, n.1, n.2), picked) {
+        if SELDAY.get().0 != 0 && (picked.0, picked.1) == (y, m) {
+            if let Some(label) = day_distance(cal_today(), picked) {
                 text(dc, &label, rm(18, cy + 37, CAL_W - 18, cy + 55), accent_ink(), DT_LEFT);
             }
         }
-        for (i, d) in weekday_initials().iter().enumerate() {
+        for (i, d) in crate::fly::cal_wheel::glide::header(week_rule().first_day).iter().enumerate() {
             text(dc, d, rm(18 + 42 * i as i32, cy + 54, 60 + 42 * i as i32, cy + 78), pal().dim, DT_CENTER);
         }
         SelectObject(dc, f_txt);

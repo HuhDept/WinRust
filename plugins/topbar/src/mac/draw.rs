@@ -175,7 +175,7 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
         divider(dc, a - divider_room() / 2, h);
     }
     if menubar::part() != menubar::Part::Dock {
-        divider(dc, bin.map_or(apps_right, |b| b.1) + divider_room() / 2, h);
+        if crate::opt(crate::Opt::NoTrayLine) == 0 { divider(dc, bin.map_or(apps_right, |b| b.1) + divider_room() / 2, h); }
         right_group(dc, cr, &l, fonts, sc(6));
     }
     winrust_common::dwrite::finish_text_frame();

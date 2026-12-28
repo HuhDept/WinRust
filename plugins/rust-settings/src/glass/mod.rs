@@ -20,9 +20,7 @@ const WHITE: u32 = 0xFF_FFFF;
 const CARD: (f32, f32) = (0.045, 0.085); // the film of a card on the Oxid glass, below and at its top
 const CARD_LIGHT: (f32, f32) = (0.42, 0.60);
 
-pub(super) fn argb(color: u32, a: f32) -> u32 {
-    ((a.clamp(0.0, 1.0) * 255.0) as u32) << 24 | (color & 255) << 16 | (color & 0xFF00) | (color >> 16 & 255)
-}
+pub(super) use style::argb;
 
 /// Runs `f` on an anti-aliased GDI+ canvas for `dc`, always releasing it afterwards. When `dc` draws into a `dib`, GDI+
 /// writes its pixels directly: through the DC every translucent shape is read back and copied, ten times slower.

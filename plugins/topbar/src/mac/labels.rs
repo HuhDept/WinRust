@@ -86,6 +86,11 @@ pub(crate) unsafe fn label(i: i32) -> String {
         return g.name;
     }
     let Some((exe, w, pin_id, stem)) = button_app(i as usize) else { return String::new() };
+    let is_doc = BTNS.with_borrow(|b| b.get(i as usize).and_then(|b| b.pin))
+        .is_some_and(|p| PINS.with_borrow(|pins| pins.get(p).is_some_and(|p| !p.file_manager && pinmatch::pin_document(&p.target, &p.args).is_some())));
+    if is_doc && !stem.is_empty() {
+        return stem;
+    }
     let name = real_name(&exe, w, &pin_id);
     if !name.is_empty() {
         name

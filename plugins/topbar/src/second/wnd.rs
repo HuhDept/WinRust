@@ -1,6 +1,7 @@
 //! Secondary bar click handling and WndProc.
 
 use super::*;
+use super::tray_prefs::choose;
 use super::HOT;
 use super::draw::paint;
 use super::layout::*;
@@ -46,12 +47,13 @@ pub(super) unsafe fn wins_here(hwnd: HWND, i: i32) -> Vec<HWND> {
 pub(super) unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
     match i {
         NONE if msg == WM_LBUTTONDOWN => if fly::any_open() { fly::close(); },
+        LANG | WIFI_I | VOL_I | BAT_I => vertical::system_click(hwnd, i, msg == WM_LBUTTONDOWN, msg == WM_MBUTTONDOWN),
         CLOCK if msg == WM_LBUTTONDOWN => panel(hwnd, fly::Kind::Cal),
         CHEV if msg == WM_LBUTTONDOWN => choose(hwnd),
         SEARCH if msg == WM_LBUTTONDOWN => search::open(hwnd),
         0 if msg == WM_LBUTTONDOWN => if !crate::start_program::open_chosen() { panel(hwnd, fly::Kind::Start) },
         1.. => {
-            fly::pressed(); if msg == WM_LBUTTONDOWN && fly::any_open() { fly::close(); }
+            if msg == WM_LBUTTONDOWN && fly::any_open() { fly::close(); }
             if let Some(g) = crate::mac::groups::at(i) {
                 if msg == WM_LBUTTONDOWN && let Some(cx) = at_monitor(hwnd, || dock::button_cx(hwnd, i)) {
                     fly::click_dock_group(g.idx, cx); fly::move_menu(cx, hwnd, at_top());
@@ -111,7 +113,7 @@ pub(super) unsafe fn button_cx(hwnd: HWND, i: i32) -> Option<i32> {
 unsafe fn right_click(hwnd: HWND, x: i32, y: i32) {
     let (h, cx) = at_monitor(hwnd, || {
         let v = vert();
-        let h = hit(hwnd, if v { y } else { x });
+        let h = hit(hwnd, x, y);
         let mut b: RECT = zeroed();
         GetWindowRect(hwnd, &mut b);
         let fallback = if v { b.top + y } else { b.left + x };
@@ -123,6 +125,7 @@ unsafe fn right_click(hwnd: HWND, x: i32, y: i32) {
         (h, cx)
     });
     let top = at_top();
+    if matches!(h, LANG | WIFI_I | VOL_I | BAT_I) { return vertical::system_click(hwnd, h, false, false); }
     fly::menu_on(hwnd, cx, top, || match h {
         NONE => fly::context_menu(cx),
         CHEV => choose(hwnd),
@@ -143,8 +146,9 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
     if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP | WM_MBUTTONDOWN) { here::pressed(hwnd); }
     if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP) { drop_target::bar_press(msg == WM_LBUTTONDOWN); } // a held click of our own is no file drag
     // the pointer's position along the bar is in this bar's real pixels: the buttons are looked up at its monitor's own scale
-    let over = || at_monitor(hwnd, || hit(hwnd, if vert() { y } else { x }));
+    let over = || at_monitor(hwnd, || hit(hwnd, x, y));
     match msg {
+        _ if drag::input(hwnd, msg, x, y, over) => return 0,
         WM_PAINT => at_monitor(hwnd, || paint(hwnd)),
         WM_DROPFILES => {
             let hd = wp as HDROP;
@@ -155,7 +159,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             let (h, inside) = at_monitor(hwnd, || {
                 let mut r: RECT = zeroed();
                 GetClientRect(hwnd, &mut r);
-                (hit(hwnd, if vert() { pt.y } else { pt.x }), dropopen::inside(r.right, r.bottom, pt.x, pt.y))
+                (hit(hwnd, pt.x, pt.y), dropopen::inside(r.right, r.bottom, pt.x, pt.y))
             });
             // Only app buttons gain a drop handler here. Never pin a miss or a drop over this bar's tray.
             let files = if inside && button_key(h).is_some() { pins::dropped_files(hd) } else { Vec::new() };
@@ -200,15 +204,18 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                     if let Some((index, cell)) = dock::tray_cell(hwnd, now.1) {
                         tray::hover::start(hwnd, index, if index.is_none() { TAPP } else { NONE }, cell);
                     }
-                } else if (TAPP..TAPP + 64).contains(&now.1) || matches!(now.1, CLOCK | CHEV) { at_monitor(hwnd, || {
+                } else if (TAPP..TAPP + 64).contains(&now.1) || matches!(now.1, CLOCK | CHEV | LANG | WIFI_I | VOL_I | BAT_I) { at_monitor(hwnd, || {
                     let mut cr = RECT::default();
                     GetClientRect(hwnd, &mut cr);
                     let (side, shown) = right(hwnd);
-                    if matches!(now.1, CLOCK | CHEV) {
+                    if matches!(now.1, LANG | WIFI_I | VOL_I | BAT_I) {
+                        let top = side.system_span(cr.bottom).0 + system_center(now.1);
+                        tray::hover::start(hwnd, None, now.1, RECT { top, bottom: top, ..cr });
+                    } else if matches!(now.1, CLOCK | CHEV) {
                         let cell = match (now.1, vert()) {
                             (CLOCK, true) => RECT { top: cr.bottom - side.clock_w, bottom: cr.bottom - sc(6), ..cr },
                             (CLOCK, false) => RECT { left: cr.right - side.clock_w, right: cr.right - sc(6), ..cr },
-                            (_, true) => { let top = side.tray_x(cr.bottom, 0); RECT { top, bottom: top + side.cell, ..cr } }
+                            (_, true) => vertical::tray_cell(cr, &side, 0),
                             (_, false) => { let left = side.tray_x(cr.right, 0); RECT { left, right: left + side.cell, ..cr } }
                         };
                         tray::hover::start(hwnd, None, if now.1 == CHEV { TAPP } else { CLOCK }, cell);
@@ -235,6 +242,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         }
         WM_LBUTTONDOWN | WM_MBUTTONDOWN => {
             let h = over();
+            if msg == WM_LBUTTONDOWN && drag::begin(hwnd, h, x, y, wp) { return 0; }
             press_button(hwnd, h, msg, wp);
             InvalidateRect(hwnd, null(), 0);
         }
@@ -276,6 +284,11 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         WM_DPICHANGED => {
             clear_icons();
             sync();
+        }
+        m if m == CALLBACK && wp == ABN_POSCHANGED as usize => {
+            if placement::explorer_appbar::manages_hwnd(hwnd) && may_fix_drift() {
+                sync();
+            }
         }
         _ => return DefWindowProcW(hwnd, msg, wp, lp),
     }

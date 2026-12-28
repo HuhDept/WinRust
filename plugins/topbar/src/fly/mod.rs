@@ -130,7 +130,7 @@ enum Act {
     CalNext,
     CalToday,
     CalDay(i32), // a day counted from the shown month's 1st, the grey days around it too: the reminders below are for it
-    RemEvery, // the reminder being typed: once, every day, week or month
+    RemEvery, // the reminder being typed: once, every day, weekday, week or month
     RemAdd,
     RemTime(Option<usize>), // clock button, or one of its presets
     RemDel(usize), // the picked day's reminder, by row

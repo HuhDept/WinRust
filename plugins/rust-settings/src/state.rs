@@ -36,6 +36,7 @@ pub(crate) struct App {
     pub(crate) prompt: Option<Prompt>, // the bottom bar asks for a Wi-Fi password or a hidden network's name
     pub(crate) edit: isize,            // its text field (HWND), 0 when no prompt
     pub(crate) app_query: String,      // lowercase search text on the Apps page
+    pub(crate) app_query_auto: bool,   // pre-filled from CLI/reopen: fall back to full list if nothing matches (#3923)
     pub(crate) found: Option<(String, String)>, // the row (section, label) a search result opened: it is marked
     pub(crate) msg: Option<String>,    // a Wi-Fi status shown in the bottom bar
     pub(crate) connecting: Option<(String, String, bool)>, // (SSID, profile, profile made just now): waiting for the result
@@ -103,6 +104,7 @@ pub(crate) const ICONS: [(&str, u32); 16] = [
 
 pub(crate) const ROW_H: i32 = 52;
 pub(crate) const DETAIL_H: i32 = 34; // an expanded detail line of the Right-click menu page
+pub(crate) const SIDE_BTN: i32 = 34; // the button at the right end of a row: a folder or a trash can
 pub(crate) const DETAIL_INDENT: i32 = 26; // its extra left indent
 pub(crate) const HEAD_GAP: i32 = 14; // the space between two cards, inside the height of a header row
 pub(crate) const HEAD: i32 = 100; // the strip above the page: title and caption buttons
@@ -119,6 +121,7 @@ pub(crate) const WM_REFRESH: u32 = 0x8000 + 4; // WM_APP + 4: a thread finished,
 
 pub(crate) const WM_NAV_KEY: u32 = 0x8000 + 6; // WM_APP + 6: Enter, Esc or an arrow in the sidebar's search (wParam = the key)
 pub(crate) const WM_EDIT_KEY: u32 = 0x8000 + 2; // WM_APP + 2: Enter or Esc in the prompt's field (wParam = the key)
+pub(crate) const WM_ASK_DIALOG: u32 = 0x8000 + 11; // WM_APP + 11: show a modal DialogSpec on the UI thread
 pub(crate) const APP_SEARCH: i32 = 101;
 pub(crate) const EM_LIMITTEXT: u32 = 0xC5;
 pub(crate) const EM_SETSEL: u32 = 0xB1;

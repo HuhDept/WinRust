@@ -1,6 +1,6 @@
 //! Reminders of the calendar flyout: added for a day with "HH:MM text", kept in `%APPDATA%\topbar-reminders.txt`
 //! (one `yyyy-mm-dd hh:mm|text` per line). One that fell due is asked about: done, or remind again later. One that repeats says
-//! so after the time: `hh:mm:daily`, `hh:mm:weekly`, `hh:mm:monthly31`; a bar that does not know this yet reads it as a single one.
+//! so after the time: `hh:mm:daily`, `hh:mm:weekdays`, `hh:mm:weekly`, `hh:mm:monthly31`; a bar that does not know this yet reads it as a single one.
 //! One that fell due hours ago, while the PC was off or asleep, was missed: it stays in the calendar until it is deleted,
 //! or moves on to its next time if it repeats.
 
@@ -295,7 +295,7 @@ mod tests {
         let r = Rem { at: (2026, 1, 2, 3, 4), text: "x y".into(), every: Every::Once };
         assert_eq!(line("2026-01-02 03:04|x y"), Some(r.clone()));
         assert_eq!(to_line(&r), "2026-01-02 03:04|x y\n"); // a single one is written as before
-        for (every, l) in [(Every::Day, "2026-01-02 03:04:daily|x y"), (Every::Week, "2026-01-02 03:04:weekly|x y"), (Every::Month(31), "2026-01-02 03:04:monthly31|x y")] {
+        for (every, l) in [(Every::Day, "2026-01-02 03:04:daily|x y"), (Every::Weekday, "2026-01-02 03:04:weekdays|x y"), (Every::Week, "2026-01-02 03:04:weekly|x y"), (Every::Month(31), "2026-01-02 03:04:monthly31|x y")] {
             let r = Rem { every, ..r.clone() };
             assert_eq!(to_line(&r), format!("{l}\n"));
             assert_eq!(line(l), Some(r));
@@ -325,6 +325,21 @@ mod tests {
         assert_eq!(next_after(&rem((2026, 12, 2, 14, 30), Every::Week), NOW), (2026, 12, 16, 14, 30)); // Wednesday stays Wednesday
         assert_eq!(next_after(&rem((2026, 12, 28, 9, 0), Every::Week), (2026, 12, 28, 9, 0)), (2027, 1, 4, 9, 0));
         assert_eq!(next_after(&rem((2026, 12, 9, 9, 0), Every::Once), NOW), (2026, 12, 9, 9, 0));
+    }
+
+    #[test]
+    fn weekday_repeats_skip_weekends() {
+        assert_eq!(next_after(&rem((2026, 12, 10, 9, 0), Every::Weekday), (2026, 12, 10, 9, 0)), (2026, 12, 11, 9, 0)); // Thu -> Fri
+        assert_eq!(next_after(&rem((2026, 12, 11, 9, 0), Every::Weekday), (2026, 12, 11, 9, 0)), (2026, 12, 14, 9, 0)); // Fri -> Mon
+        assert_eq!(next_after(&rem((2026, 12, 4, 9, 0), Every::Weekday), (2026, 12, 12, 14, 0)), (2026, 12, 14, 9, 0)); // missed -> next Mon
+        assert_eq!(next_after(&rem((2027, 12, 31, 9, 0), Every::Weekday), (2027, 12, 31, 9, 0)), (2028, 1, 3, 9, 0)); // Fri across year end
+        assert_eq!(repeating(rem((2026, 12, 12, 9, 0), Every::Once), Every::Weekday, (2026, 12, 11, 8, 0)).at, (2026, 12, 14, 9, 0)); // picked Sat -> Mon
+        assert_eq!(repeating(rem((2026, 12, 13, 9, 0), Every::Once), Every::Weekday, (2026, 12, 13, 8, 0)).at, (2026, 12, 14, 9, 0)); // picked Sun -> Mon
+        assert_eq!(day_mask(&[rem((2026, 12, 10, 9, 0), Every::Weekday)], (2026, 12)) & ((1 << 16) - 1), 1 << 10 | 1 << 11 | 1 << 14 | 1 << 15);
+        let fri = rem((2026, 12, 11, 9, 0), Every::Weekday);
+        let mut rows = vec![fri.clone()];
+        settle(&mut rows, std::slice::from_ref(&fri), Some(Snooze::Tomorrow), (2026, 12, 11, 9, 1));
+        assert_eq!(rows, [rem((2026, 12, 12, 9, 0), Every::Once), rem((2026, 12, 14, 9, 0), Every::Weekday)]);
     }
 
     #[test]

@@ -232,7 +232,7 @@ unsafe fn pinned(key: &DragButton) -> Option<String> {
     } else if !exe.is_empty() {
         let mut pid = 0;
         GetWindowThreadProcessId(w, &mut pid);
-        pin_exe(&exe, &proc_args(pid, &exe));
+        pin_window(pid, &exe);
     }
     let lnk = PINS.with_borrow(|p| p.get(had).map(|p| p.lnk.clone()))?; // none: it cannot be pinned
     BUTTON_ORDER.with_borrow_mut(|o| if let Some(k) = o.iter_mut().find(|k| *k == key) { *k = DragButton::Pin(lnk.clone()) });

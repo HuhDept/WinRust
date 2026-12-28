@@ -242,6 +242,7 @@ mod label;
 mod rename;
 mod render;
 pub use hit::{drop_row, scaled_tile};
+pub(crate) use label::label_line_height;
 pub use label::{clear_label_cache, set_live, invalidate_wallpaper, request_render, set_drag_ghost, attach};
 use label::label_height;
 pub(crate) use font::{label_font_px, label_max_width, wrap_label, desktop_logfont_for_dpi};

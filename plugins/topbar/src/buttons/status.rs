@@ -103,17 +103,6 @@ pub(crate) unsafe fn refresh_battery(poll_overlay: bool) {
     }
 }
 
-/// Pure gating: WinRust pops app notifications unless Explorer owns native toast banners
-/// (visible taskbar, or hidden taskbar while Explorer itself is the Windows shell) or the user turned toasts off.
-pub(crate) fn should_pop_toasts(tray_present: bool, tray_visible: bool, explorer_shell: bool, no_toasts: bool) -> bool {
-    !no_toasts && !(tray_visible || (tray_present && explorer_shell))
-}
-
-/// Pure gating: poll WinRT notifications (and run the DB watcher) whenever WinRust pops banners or Oxid's bell is on.
-pub(crate) fn should_poll_notifs(pop: bool, mac_bell: bool) -> bool {
-    pop || mac_bell
-}
-
 /// Everything polled once a second: battery, volume, wifi, explorer, dead tray icons.
 pub(crate) fn refresh_status() {
     let n = TICK.get();
@@ -137,10 +126,15 @@ pub(crate) fn refresh_status() {
         // asked again only for a new shell window: it walks the process list
         thread_local!(static SHELL: Cell<usize> = const { Cell::new(usize::MAX) });
         let shell = GetShellWindow() as usize;
-        if SHELL.replace(shell) != shell {
+        let shell_changed = SHELL.replace(shell) != shell;
+        if shell_changed {
             SHELL_EXPLORER.store(winrust_common::settings::explorer_shell(), Relaxed);
         }
+        if should_poll_native_toast_host(n, shell_changed) {
+            NATIVE_TOAST_HOST.store(detect_native_toast_host(), Relaxed);
+        }
         let shell_exp = SHELL_EXPLORER.load(Relaxed);
+        let native_host = NATIVE_TOAST_HOST.load(Relaxed);
         let was_up = EXPLORER_UP.swap(up, Relaxed);
         if was_up && !up {
             place(BAR.load(Relaxed) as HWND); // Explorer (started for Settings) is gone and took the reserved strip with it
@@ -150,7 +144,7 @@ pub(crate) fn refresh_status() {
         } else if !was_up && up {
             hide_taskbar_if_shown();
         }
-        let pop = should_pop_toasts(up, tray_vis, shell_exp, opt(Opt::NoToasts) != 0);
+        let pop = should_pop_toasts(up, tray_vis, shell_exp, native_host, toast_mode_from_opt(opt(Opt::NoToasts)));
         let mac_bell = mac_dock() && (i18n::style::glass_cfg().bell || menubar::unread::wanted()); // the bell and the top bar count the list
         notif::set_pop_allowed(pop);
         if should_poll_notifs(pop, mac_bell) {
@@ -347,21 +341,4 @@ mod tests {
         assert_eq!(power_broadcast_action(0x8013), PowerAction::None); // PBT_POWERSETTINGCHANGE
     }
 
-    #[test]
-    fn notification_gating_distinguishes_hidden_and_shell_explorer_taskbars() {
-        // Explorer absent (rs-shell): WinRust pops and polls.
-        assert!(should_pop_toasts(false, false, false, false));
-        assert!(should_poll_notifs(true, false));
-        // Explorer launched temporarily as helper (hidden tray, non-shell): WinRust still pops.
-        assert!(should_pop_toasts(true, false, false, false));
-        // Explorer visible OR acting as Windows shell (even with hidden tray): avoid duplicate banners.
-        assert!(!should_pop_toasts(true, true, false, false));
-        assert!(!should_pop_toasts(true, true, true, false));
-        assert!(!should_pop_toasts(true, false, true, false));
-        assert!(!should_poll_notifs(false, false));
-        assert!(should_poll_notifs(false, true)); // Oxid bell still counts
-        // Opt::NoToasts suppresses pops regardless of Explorer state.
-        assert!(!should_pop_toasts(false, false, false, true));
-        assert!(!should_pop_toasts(true, false, false, true));
-    }
 }

@@ -32,6 +32,8 @@ pub(super) fn sample(s: &str) -> &str {
         "RAM 100%"
     } else if reading("GPU ") {
         "GPU 100%"
+    } else if reading("VRAM ") {
+        "VRAM 100%"
     } else if s.starts_with('↓') {
         if s.contains("Mb/s") {
             "↓9999Mb/s ↑9999Mb/s"
@@ -106,6 +108,8 @@ mod tests {
         assert_eq!(sample("CPU 4%"), "CPU 100%");
         assert_eq!(sample("CPU 4% · RAM 38%"), "CPU 4% · RAM 38%");
         assert_eq!(sample("RAM 90% !"), "RAM 90% !");
+        assert_eq!(sample("VRAM 7%"), "VRAM 100%");
+        assert_eq!(sample("VRAM 90% !"), "VRAM 90% !");
     }
 
     #[test]
