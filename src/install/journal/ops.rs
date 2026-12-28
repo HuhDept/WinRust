@@ -33,12 +33,13 @@ fn record_entry(path: &Path, e: Entry) -> Result<Option<u64>, String> {
     Ok(Some(before))
 }
 
-/// Appends `e` to the journal before running `op`, truncating back to the previous length if `op` fails.
-/// A pre-existing entry for the same key or service is never removed when `op` fails.
+/// Appends `e` before running `op`. Service changes can fail after modifying the service,
+/// so their original state must remain available for restoration even on error.
 pub(crate) fn record_and_apply(path: &Path, e: Entry, op: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+    let keep_on_error = matches!(&e, Entry::Svc { .. });
     let before = record_entry(path, e)?;
     let res = op();
-    if res.is_err() {
+    if res.is_err() && !keep_on_error {
         if let Some(len) = before {
             cut_file(path, len);
         }
@@ -296,6 +297,17 @@ mod tests {
     fn missing_service_needs_no_restore() {
         let entry = Entry::Svc { name: "WSearch".into(), mode: "delayed-auto".into() };
         assert_eq!(restore_mode(&entry, Err(1060)), Ok(()));
+    }
+
+    #[test]
+    fn record_and_apply_keeps_service_state_after_partial_failure() {
+        let path = temp_journal("");
+        let err = record_and_apply(&path, Entry::Svc { name: "WSearch".into(), mode: "delayed-auto".into() }, || {
+            Err("delayed start update failed".into())
+        });
+        assert_eq!(err, Err("delayed start update failed".into()));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "svc|WSearch|delayed-auto\n");
+        let _ = fs::remove_file(path);
     }
 
     #[test]

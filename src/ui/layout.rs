@@ -9,6 +9,16 @@ pub(crate) const BAR_T: f32 = 548.0;
 pub(crate) const SAY_T: f32 = 456.0;
 const _: () = assert!(SAY_T < BAR_T && BAR_T < DESK_H);
 
+/// Center the initial window in the work area, keeping its top left visible
+/// when the requested size exceeds the available space.
+pub(crate) fn window_origin(area: [i32; 4], width: i32, height: i32) -> (i32, i32) {
+    let center = |start: i32, end: i32, size: i32| {
+        let spare = (i64::from(end) - i64::from(start) - i64::from(size.max(0))).max(0);
+        (i64::from(start) + spare / 2).min(i64::from(i32::MAX)) as i32
+    };
+    (center(area[0], area[2], width), center(area[1], area[3], height))
+}
+
 /// A component's window on the desktop: left, top, right, bottom. None = the taskbar (topbar), or a component nobody placed.
 pub(crate) fn place(name: &str) -> Option<[f32; 4]> {
     let (l, t, w, h) = match name {
@@ -31,6 +41,17 @@ pub(crate) fn place(name: &str) -> Option<[f32; 4]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn window_is_centered_in_the_work_area() {
+        assert_eq!(window_origin([0, 0, 1024, 728], 980, 664), (22, 32));
+        assert_eq!(window_origin([-1920, 40, 0, 1080], 980, 664), (-1450, 228));
+    }
+
+    #[test]
+    fn oversized_window_keeps_its_top_left_visible() {
+        assert_eq!(window_origin([10, 20, 810, 620], 980, 664), (10, 20));
+    }
 
     /// `name: ..` of every entry of the PLUGINS table.
     fn plugin_names() -> Vec<&'static str> {

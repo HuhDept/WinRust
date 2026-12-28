@@ -131,7 +131,25 @@ pub(crate) unsafe fn close_dialog(hwnd: HWND, run: bool) {
         return;
     }
     match d.act {
-        Act::Rollback => start(hwnd, PLUGINS.len(), || rollback(Settings::Ask)),
+        Act::Rollback => {
+            let h = hwnd as isize;
+            start(hwnd, PLUGINS.len(), move || {
+                let result = rollback_with_progress(Settings::Ask, |plugins, i, result| {
+                    if let Some(result) = result {
+                        RESULTS.lock().unwrap().push((i, false, result.as_ref().err().cloned()));
+                        if plugins.last() == Some(&i) {
+                            JOB.store(STARTING, Relaxed);
+                        }
+                    } else {
+                        *STEPS.lock().unwrap() = plugins.iter().map(|&p| (p, false)).collect();
+                        JOB.store(i, Relaxed);
+                    }
+                    unsafe { InvalidateRect(h as HWND, null(), 0) };
+                });
+                STEPS.lock().unwrap().clear();
+                result
+            });
+        }
         Act::InstallAll => {
             let h = hwnd as isize;
             start(hwnd, STARTING, move || apply(h))

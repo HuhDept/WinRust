@@ -253,10 +253,30 @@ fn sweep(what: Settings) {
 }
 
 pub(crate) fn rollback(settings: Settings) -> Result<String, String> {
+    rollback_with_progress(settings, |_, _, _| {})
+}
+
+/// Report each component before and after removal, in the same order used for rollback.
+pub(crate) fn rollback_with_progress(
+    settings: Settings,
+    mut progress: impl FnMut(&[usize], usize, Option<&Result<(), String>>),
+) -> Result<String, String> {
     WARN.lock().unwrap().clear();
     init_soft();
     // reverse install order: rust-explorer (which switched Explorer off) goes before topbar, else the session is left with no panel and no shell
-    let errs: Vec<String> = PLUGINS.iter().rev().filter(|p| (p.installed)() || leftovers(p.name)).filter_map(|p| p.actions.and_then(|a| a.1().err().map(|e| format!("{}: {e}", p.name)))).collect();
+    let plugins: Vec<usize> = (0..PLUGINS.len()).rev().filter(|&i| {
+        let p = &PLUGINS[i];
+        p.actions.is_some() && ((p.installed)() || leftovers(p.name))
+    }).collect();
+    let mut errs = Vec::new();
+    for &i in &plugins {
+        progress(&plugins, i, None);
+        let result = (PLUGINS[i].actions.unwrap().1)();
+        progress(&plugins, i, Some(&result));
+        if let Err(e) = result {
+            errs.push(format!("{}: {e}", PLUGINS[i].name));
+        }
+    }
     updater_sync(); // nothing left: the update task and the installer copy go too
     if errs.is_empty() && !PLUGINS.iter().any(|p| (p.installed)()) {
         sweep(settings);

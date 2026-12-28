@@ -90,6 +90,9 @@ fn parse(text: &str) -> Result<Manifest, String> {
         }
         files.push((sha.to_ascii_lowercase(), name.to_string()));
     }
+    if files.is_empty() {
+        return Err("manifest has no files".into());
+    }
     Ok(Manifest { version: version.to_string(), files })
 }
 
@@ -125,6 +128,12 @@ mod tests {
         let (t, s, _) = signed(GOOD);
         let other = hex(SigningKey::from_bytes(&[8; 32]).verifying_key().as_bytes());
         assert!(verify(&t, &s, &other).is_err());
+    }
+
+    #[test]
+    fn empty_manifest_is_refused() {
+        let (t, s, k) = signed("winrust-manifest 1\nversion v1\n");
+        assert!(verify(&t, &s, &k).is_err());
     }
 
     #[test]
