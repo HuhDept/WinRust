@@ -3,16 +3,16 @@
 use super::{Found, Outcome, Results, Which};
 use std::{
     io::{Read, Write},
-    os::windows::{fs::OpenOptionsExt, io::{FromRawHandle, OwnedHandle}},
+    os::windows::{fs::OpenOptionsExt, io::{AsRawHandle, FromRawHandle, OwnedHandle}},
     ptr::{null, null_mut},
 };
-use windows::core::HRESULT;
+use windows::core::{GUID, HRESULT};
 use windows_sys::Win32::{
-    Foundation::{CloseHandle, GetLastError, INVALID_HANDLE_VALUE},
+    Foundation::{CloseHandle, GetLastError, INVALID_HANDLE_VALUE, WAIT_TIMEOUT},
     Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_INBOUND, SECURITY_IDENTIFICATION},
     System::{
-        Pipes::{CreateNamedPipeW, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE},
-        Threading::{INFINITE, WaitForSingleObject},
+        Pipes::{CreateNamedPipeW, GetNamedPipeClientProcessId, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE},
+        Threading::{GetProcessId, INFINITE, WaitForSingleObject},
     },
     UI::{
         Shell::{SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW},
@@ -24,8 +24,17 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
 
-fn pipe_path(id: u32) -> String {
-    format!(r"\\.\pipe\WinRust.Settings.WU.{id}")
+/// The name of the pipe of one install: random, so that no other program can wait for it.
+fn new_token() -> Result<String, HRESULT> {
+    GUID::new().map(|g| format!("{:032x}", g.to_u128())).map_err(|e| e.code())
+}
+
+fn is_token(s: &str) -> bool {
+    s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn pipe_path(token: &str) -> String {
+    format!(r"\\.\pipe\WinRust.Settings.WU.{token}")
 }
 
 fn last_error() -> HRESULT {
@@ -33,20 +42,33 @@ fn last_error() -> HRESULT {
 }
 
 /// The end of the pipe that this window reads. Its buffer holds the whole answer, so the helper never waits for a reader.
-fn listen(id: u32) -> Result<std::fs::File, HRESULT> {
+fn listen(token: &str) -> Result<std::fs::File, HRESULT> {
     unsafe {
-        let h = CreateNamedPipeW(wide(&pipe_path(id)).as_ptr(), PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_TYPE_BYTE | PIPE_REJECT_REMOTE_CLIENTS, 1, 0, 1 << 20, 0, null());
+        let h = CreateNamedPipeW(wide(&pipe_path(token)).as_ptr(), PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_TYPE_BYTE | PIPE_REJECT_REMOTE_CLIENTS, 1, 0, 1 << 20, 0, null());
         if h == INVALID_HANDLE_VALUE { Err(last_error()) } else { Ok(OwnedHandle::from_raw_handle(h).into()) }
     }
 }
 
+/// Whether `process` opened the other end of the pipe.
+fn opened_by(pipe: &std::fs::File, process: u32) -> bool {
+    let mut id = 0;
+    unsafe { GetNamedPipeClientProcessId(pipe.as_raw_handle(), &mut id) != 0 && id != 0 && id == process }
+}
+
+/// What the helper wrote, once it has ended. Nothing is there if it died.
+fn answer(mut pipe: std::fs::File) -> Result<Results, HRESULT> {
+    let mut text = Vec::new();
+    let _ = pipe.read_to_end(&mut text);
+    decode(&String::from_utf8_lossy(&text)).unwrap_or(Err(HRESULT(0)))
+}
+
 /// Installs through the helper; blocks until it is done. A "No" to Windows' question comes back as its error code.
 pub fn install(which: Which, optional: &[String]) -> Result<Results, HRESULT> {
-    let id = std::process::id();
-    let mut pipe = listen(id)?;
+    let token = new_token()?;
+    let pipe = listen(&token)?;
     let me = std::env::current_exe().map_err(|_| last_error())?;
     // ids are GUIDs: nothing to quote
-    let args = format!("--wu-install {id} {} {}", word(which), optional.join(" "));
+    let args = format!("--wu-install {token} {} {}", word(which), optional.join(" "));
     let (verb, exe, args) = (wide("runas"), wide(&me.to_string_lossy()), wide(&args));
     unsafe {
         let mut info: SHELLEXECUTEINFOW = std::mem::zeroed();
@@ -56,21 +78,32 @@ pub fn install(which: Which, optional: &[String]) -> Result<Results, HRESULT> {
         if ShellExecuteExW(&mut info) == 0 || info.hProcess.is_null() {
             return Err(last_error());
         }
+        // the helper opens the pipe first of all; Windows is asked who did while it still holds it
+        let helper = GetProcessId(info.hProcess);
+        let ours = loop {
+            let ended = WaitForSingleObject(info.hProcess, 10) != WAIT_TIMEOUT;
+            let ours = opened_by(&pipe, helper);
+            if ended || ours {
+                break ours;
+            }
+        };
         WaitForSingleObject(info.hProcess, INFINITE);
         CloseHandle(info.hProcess);
+        // another process in its place made its answer up: the helper then could not open the pipe and installed nothing
+        if ours { answer(pipe) } else { Err(HRESULT(0)) }
     }
-    // the helper has ended: what it wrote waits in the pipe, and nothing is there if it died
-    let mut text = Vec::new();
-    let _ = pipe.read_to_end(&mut text);
-    decode(&String::from_utf8_lossy(&text)).unwrap_or(Err(HRESULT(0)))
 }
 
-/// `rust-settings.exe --wu-install <pipe> <which> [ids]`: the helper. Returns the exit code.
+/// The end of the pipe that the helper writes to. Whoever made the pipe learns who writes, but cannot act with these rights.
+fn open(token: &str) -> std::io::Result<std::fs::File> {
+    std::fs::OpenOptions::new().write(true).security_qos_flags(SECURITY_IDENTIFICATION).open(pipe_path(token))
+}
+
+/// `rust-settings.exe --wu-install <token> <which> [ids]`: the helper. Returns the exit code.
 pub fn run_cli(args: &[String]) -> i32 {
-    let [id, which, optional @ ..] = args else { return 2 };
-    let (Ok(id), Some(which)) = (id.parse(), [Which::Available, Which::Picked, Which::All].into_iter().find(|w| word(*w) == which)) else { return 2 };
-    // whoever made the pipe learns who writes, but cannot act with these rights
-    let Ok(mut pipe) = std::fs::OpenOptions::new().write(true).security_qos_flags(SECURITY_IDENTIFICATION).open(pipe_path(id)) else { return 1 };
+    let [token, which, optional @ ..] = args else { return 2 };
+    let (true, Some(which)) = (is_token(token), [Which::Available, Which::Picked, Which::All].into_iter().find(|w| word(*w) == which)) else { return 2 };
+    let Ok(mut pipe) = open(token) else { return 1 };
     let r = super::run(which, optional).map_err(|e| e.code());
     if pipe.write_all(encode(&r).as_bytes()).is_ok() { 0 } else { 1 }
 }
@@ -157,14 +190,28 @@ mod tests {
 
     #[test]
     fn the_pipe_keeps_the_answer_after_the_helper_has_gone() {
-        let id = u32::MAX - 7; // no process has this id
-        let mut pipe = listen(id).unwrap();
-        assert!(listen(id).is_err(), "nobody else can answer in its place");
+        let token = new_token().unwrap();
+        let pipe = listen(&token).unwrap();
+        assert!(listen(&token).is_err(), "nobody else can answer in its place");
         let sent = encode(&Ok((0..200).flat_map(|_| sample()).collect()));
-        std::fs::OpenOptions::new().write(true).security_qos_flags(SECURITY_IDENTIFICATION).open(pipe_path(id)).unwrap().write_all(sent.as_bytes()).unwrap();
-        let mut got = String::new();
-        let _ = pipe.read_to_string(&mut got);
-        assert_eq!(got.len(), sent.len());
-        assert_eq!(decode(&got).unwrap().unwrap().len(), 800);
+        open(&token).unwrap().write_all(sent.as_bytes()).unwrap();
+        assert_eq!(answer(pipe).unwrap().len(), 800);
+    }
+
+    #[test]
+    fn only_the_process_that_opened_the_pipe_counts_as_the_helper() {
+        let (token, me) = (new_token().unwrap(), std::process::id());
+        let pipe = listen(&token).unwrap();
+        assert!(!opened_by(&pipe, me), "nobody has opened it yet");
+        let _end = open(&token).unwrap();
+        assert!(opened_by(&pipe, me) && !opened_by(&pipe, me + 4) && !opened_by(&pipe, 0));
+        assert!(open(&token).is_err(), "there is room for one");
+    }
+
+    #[test]
+    fn each_install_has_its_own_pipe_and_the_helper_opens_no_other() {
+        let (a, b) = (new_token().unwrap(), new_token().unwrap());
+        assert!(a != b && is_token(&a) && is_token(&b));
+        assert!(!is_token("") && !is_token(&a[1..]) && !is_token(&format!("..\\{}", &a[3..])));
     }
 }

@@ -100,7 +100,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     let vr = inner.right - if check { p(22) } else { 0 };
                     // with a hint the value is short and the label a long title: the label gets the rest
                     let lr = match hint {
-                        Some(_) => vr - text_width(mem, body, value) - p(16),
+                        Some(_) => (vr - text_width(mem, body, value) - p(16)).max(inner.left),
                         None => inner.left + text_width(mem, body, label).min((inner.right - inner.left) / 2),
                     };
                     row_label(ink, label, hint, r, RECT { right: lr, ..inner }, t.fg, t.dim, &p);
