@@ -5,10 +5,10 @@ use super::*;
 
 mod groups;
 mod header;
-use groups::{Entry, GROUP_GAP, entry_tops, first_item, scroll_to, step_item};
+use groups::{Entry, GROUP_GAP, entry_tops, resolve_item, scroll_to, step_item};
 pub(super) use groups::{entries, max_scroll};
 #[cfg(test)]
-use groups::{entries_with, page_group, total_height};
+use groups::{entries_with, first_item, page_group, total_height};
 use header::header;
 pub(super) use header::header_at;
 
@@ -121,8 +121,7 @@ pub(super) unsafe fn key(hwnd: HWND, k: VIRTUAL_KEY) {
             return;
         }
         if k == VK_RETURN {
-            let target = picked.or_else(|| APP.with_borrow(|a| first_item(&entries(&a.pages, &a.nav_query))));
-            if let Some(i) = target {
+            if let Some(i) = APP.with_borrow(|a| resolve_item(&entries(&a.pages, &a.nav_query), picked)) {
                 open(hwnd, i);
             }
         }
@@ -260,7 +259,7 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: boo
             match entry {
                 Entry::Group(g) => {
                     let top = r.top + if i == 0 { p(2) } else { p(GROUP_GAP + 2) };
-                    ink.bold(11.0, g.title(), RECT { left: r.left + p(8), top, right: r.right - p(8), bottom: r.bottom }, t.dim, DT_LEFT);
+                    ink.bold(11.0, g.title(), RECT { left: r.left + p(8), top, right: r.right - p(8), bottom: p(NAV_TOP + tops[i + 1]) - scroll }, t.dim, DT_LEFT);
                 }
                 Entry::Item(e) => {
                     let (glyph, color) = ICONS[e.page];

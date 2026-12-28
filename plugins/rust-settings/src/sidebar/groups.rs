@@ -2,7 +2,7 @@
 
 use super::*;
 
-pub(super) const GROUP_H: i32 = 22;
+const GROUP_H: i32 = 22;
 pub(super) const GROUP_GAP: i32 = 6;
 
 /// Non-clickable section captions grouping the sidebar pages when search is empty.
@@ -53,7 +53,7 @@ impl Entry {
 }
 
 /// Height of sidebar entry `i` in logical px.
-pub(super) fn entry_h(entries: &[Entry], i: usize) -> i32 {
+fn entry_h(entries: &[Entry], i: usize) -> i32 {
     match entries[i] {
         Entry::Group(_) => if i == 0 { GROUP_H } else { GROUP_H + GROUP_GAP },
         Entry::Item(_) => NAV_H,
@@ -80,9 +80,13 @@ pub(super) fn first_item(entries: &[Entry]) -> Option<usize> {
     entries.iter().position(Entry::is_item)
 }
 
+pub(super) fn resolve_item(entries: &[Entry], picked: Option<usize>) -> Option<usize> {
+    picked.filter(|&i| entries.get(i).is_some_and(Entry::is_item)).or_else(|| first_item(entries))
+}
+
 /// Next clickable item index when moving up or down, skipping group captions.
 pub(super) fn step_item(entries: &[Entry], picked: Option<usize>, up: bool) -> Option<usize> {
-    let Some(cur) = picked else {
+    let Some(cur) = picked.filter(|&i| i < entries.len()) else {
         return first_item(entries);
     };
     if up {
@@ -94,7 +98,7 @@ pub(super) fn step_item(entries: &[Entry], picked: Option<usize>, up: bool) -> O
 }
 
 /// The lines for `query`: every visible page grouped under section captions when empty, else search hits only.
-pub(crate) fn entries_with(pages: &[Page], query: &str, visible: impl Fn(usize) -> bool) -> Vec<Entry> {
+pub(super) fn entries_with(pages: &[Page], query: &str, visible: impl Fn(usize) -> bool) -> Vec<Entry> {
     if query.trim().is_empty() {
         let mut out = Vec::with_capacity(pages.len() + 5);
         let mut last = None;
@@ -126,5 +130,5 @@ pub(super) fn scroll_to(list: &[Entry], i: usize, scroll: i32, ch: i32) -> i32 {
         return scroll.clamp(0, max_scroll(list, ch));
     }
     let top = if i > 0 && matches!(list[i - 1], Entry::Group(_)) { tops[i - 1] } else { tops[i] };
-    scroll.max(NAV_TOP + tops[i + 1] + 6 + FOOT - ch).min(top).max(0)
+    scroll.max(NAV_TOP + tops[i + 1] + 6 + FOOT - ch).min(top).clamp(0, max_scroll(list, ch))
 }

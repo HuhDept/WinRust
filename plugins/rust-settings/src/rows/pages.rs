@@ -177,7 +177,7 @@ fn personalization_rows() -> Vec<Row> {
     rows.push(hinted(Row::Switch(t!("Кнопка «Мини» (Ctrl+M)", "Show Mini button (Ctrl+M)", ar: "إظهار زر العرض المصغّر (Ctrl+M)", ja: "ミニボタンを表示 (Ctrl+M)", pt: "Mostrar botão Mini (Ctrl+M)", zh: "显示迷你按钮 (Ctrl+M)", cs: "Zobrazit tlačítko Mini (Ctrl+M)", es: "Mostrar botón Mini (Ctrl+M)", de: "Mini-Schaltfläche anzeigen (Strg+M)", fr: "Afficher le bouton Mini (Ctrl+M)", tr: "Mini düğmesini göster (Ctrl+M)", tw: "顯示迷你按鈕 (Ctrl+M)", ko: "미니 버튼 표시 (Ctrl+M)", uk: "Кнопка «Міні» (Ctrl+M)", pl: "Pokazuj przycisk Mini (Ctrl+M)").into(), || Some(crate::mini::button_visible()), Op::MiniButton),
                     t!("Показывает кнопку компактного окна настроек в заголовке", "Shows the compact Mini window toggle in the title bar", ar: "يعرض زر التبديل إلى النافذة المصغرة في شريط العنوان", ja: "タイトルバーにコンパクトなミニウィンドウ切替ボタンを表示します", pt: "Mostra o botão da janela compacta Mini na barra de título", zh: "在标题栏显示紧凑迷你窗口切换按钮", es: "Muestra el botón de la ventana compacta Mini en la barra de título", de: "Zeigt die Schaltfläche für das kompakte Mini-Fenster in der Titelleiste", fr: "Affiche le bouton de fenêtre compacte Mini dans la barre de titre", tr: "Başlık çubuğunda kompakt Mini pencere düğmesini gösterir", tw: "在標題列顯示精簡迷你視窗切換按鈕", ko: "제목 표시줄에 컴팩트 미니 창 전환 버튼을 표시합니다", uk: "Показує кнопку компактного вікна налаштувань у заголовку", pl: "Pokazuje przycisk kompaktowego okna Mini na pasku tytułu")));
     rows.extend(startmenu_rows::rows());
-    crate::deskicon_rows::append(&mut rows);
+    crate::deskicon_rows::append(&mut rows); // desktop icons controlled by Windows' desktop icon settings
     rows.extend([
         head(t!("Тема Windows", "Windows theme", ar: "سمة Windows", ja: "Windows テーマ", pt: "Tema do Windows", zh: "Windows 主题", cs: "Motiv Windows", es: "Tema de Windows", de: "Windows-Design", fr: "Thème Windows", tr: "Windows teması", tw: "Windows 佈景主題", ko: "Windows 테마", uk: "Тема Windows", pl: "Motyw Windows")),
         hinted(toggle_row(t!("Тёмная тема для приложений", "Dark theme for apps", ar: "السمة الداكنة للتطبيقات", ja: "アプリのダーク テーマ", pt: "Tema escuro para apps", zh: "应用深色主题", es: "Tema oscuro para las aplicaciones", de: "Dunkles Design für Apps", fr: "Thème sombre pour les applications", tr: "Uygulamalar için koyu tema", tw: "應用程式深色主題", ko: "앱에 어두운 테마 사용", uk: "Темна тема для програм", pl: "Ciemny motyw aplikacji"), PERSONALIZE, "AppsUseLightTheme", 0, 1),
@@ -224,6 +224,8 @@ mod tests {
             pos(|r| matches!(r, Row::Switch(_, _, Op::StartGroups))),
             pos(|r| matches!(r, Row::Item(_, _, Cmd::ThemesPage))),
             pos(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Toggle { name: "AppsUseLightTheme", .. }))),
+            pos(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Toggle { name: "SystemUsesLightTheme", .. }))),
+            pos(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Toggle { name: "EnableTransparency", .. }))),
             pos(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Toggle { name: "ColorPrevalence", .. }))),
             pos(|r| matches!(r, Row::Item(_, _, Cmd::UiFont))),
             pos(|r| matches!(r, Row::Item(_, _, Cmd::ResetUiFont))),
