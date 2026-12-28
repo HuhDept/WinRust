@@ -188,7 +188,7 @@ pub(super) fn delete(h: HWND) {
             // RegDeleteTreeW leaves the key itself on some builds
             0 => {
                 unsafe { RegDeleteKeyW(root, sub.as_ptr()) };
-                send(tree_h(), TVM_DELETEITEM, 0, item);
+                super::refresh::remove_item(tree_h(), item);
             }
             e => os_error(h, &path, e),
         }
