@@ -125,7 +125,7 @@ fn is_capture_overlay(ex: u32) -> bool {
     if ex & WS_EX_APPWINDOW != 0 {
         return false;
     }
-    (ex & WS_EX_TOPMOST != 0 && ex & (WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOREDIRECTIONBITMAP) != 0)
+    (ex & WS_EX_TOPMOST != 0 && ex & (WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOREDIRECTIONBITMAP | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE) != 0)
         || (ex & WS_EX_TOOLWINDOW != 0 && ex & WS_EX_NOACTIVATE != 0)
 }
 
@@ -348,6 +348,8 @@ mod cover_tests {
         assert!(is_capture_overlay(WS_EX_TOPMOST | WS_EX_TOOLWINDOW));
         assert!(is_capture_overlay(WS_EX_TOPMOST | WS_EX_LAYERED));
         assert!(is_capture_overlay(WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP));
+        assert!(is_capture_overlay(WS_EX_TOPMOST | WS_EX_TRANSPARENT));
+        assert!(is_capture_overlay(WS_EX_TOPMOST | WS_EX_NOACTIVATE));
         assert!(is_capture_overlay(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE));
         // Normal Chromium/Electron/UWP windows are not topmost while fullscreen.
         assert!(!is_capture_overlay(WS_EX_NOREDIRECTIONBITMAP));
