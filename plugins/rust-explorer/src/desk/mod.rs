@@ -272,8 +272,9 @@ fn layout_grid(list: HWND, persist_new: bool) {
     let stale = pending.as_ref().and_then(|(n, _)| names.iter().find(|name| name.eq_ignore_ascii_case(n))).filter(|n| old.remove(*n).is_some());
     let mut taken = HashSet::new();
     let mut later = vec![];
+    let minimum = desktop_row_minimum();
     for (i, name) in names.iter().enumerate() {
-        match old.get(name).and_then(|&p| g.loose_cell(p)).filter(|c| !taken.contains(c)) {
+        match old.get(name).and_then(|&p| g.visible_cell(p, minimum)).filter(|c| !taken.contains(c)) {
             Some(c) => { taken.insert(c); set_pos(list, &g, i, c); }
             None => later.push(i),
         }

@@ -118,6 +118,13 @@ impl Grid {
             || (i64::from(x) + i64::from(a.cx / 2) <= i64::from(a.r)
                 && i64::from(y) + i64::from(a.cy / 2) <= i64::from(a.b)))).then_some((x, y))
     }
+    /// A partial right column can still work, but a saved row must leave room for its label.
+    pub(super) fn visible_cell(&self, p: (i32, i32), minimum: i32) -> Option<(i32, i32)> {
+        self.loose_cell(p).filter(|&c| {
+            let a = self.area(c);
+            c.1.saturating_add(desk_metrics::scaled(minimum, a.scale)) <= a.b
+        })
+    }
     /// The cell of its monitor's lattice that holds a position, for a click (#1763); `cell` rounds, for an icon's corner.
     pub(super) fn under(&self, (x, y): (i32, i32)) -> (i32, i32) {
         let a = self.area((x, y));
@@ -175,6 +182,16 @@ mod tests {
     /// Monitors at the window's scale with cells of any size: one cell size for all, as on main.
     fn single(cx: i32, cy: i32, areas: &[(i32, i32, i32, i32)]) -> Grid {
         Grid::new((0, 0), 48, areas.iter().map(|&a| Area::new(a, (cx, cy), 1.0, 8)).collect())
+    }
+
+    #[test]
+    fn saved_half_row_must_fit_the_label_on_its_own_monitor() {
+        let grid = same_scale(&[(0, 0, 450, 315), (500, 0, 1000, 720)]);
+        assert_eq!(grid.visible_cell((0, 270), 85), None);
+        assert_eq!(grid.visible_cell((500, 270), 85), Some((500, 270)));
+        assert_eq!(grid.visible_cell((400, 180), 85), Some((400, 180)));
+        let restored = same_scale(&[(0, 0, 450, 360)]);
+        assert_eq!(restored.visible_cell((0, 270), 85), Some((0, 270)));
     }
 
     #[test]
