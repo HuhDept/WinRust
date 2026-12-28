@@ -65,13 +65,13 @@ pub fn is_paging_thrashing(avg_transfer_sec: f64, pages_per_sec: f64) -> bool {
         && (avg_transfer_sec * pages_per_sec) > 0.1
 }
 
-/// Classifies per-disk real saturation. Requires real activity on this disk AND real memory pressure
-/// (`mem_pct >= 80%`) before attributing system-wide `Pages/sec` to RAM↔disk paging thrash, avoiding
-/// false positives on idle secondary drives or normal app/game loads from HDD.
-pub fn classify_saturation(active_pct: f32, ms: f32, queue_len: f32, pages_per_sec: f64, mem_pct: f32) -> DiskSaturation {
+/// Classifies per-disk real saturation. Requires this disk to host a pagefile, have real activity, AND
+/// system memory pressure (`mem_pct >= 80%`) before attributing system-wide `Pages/sec` to RAM↔disk
+/// paging thrash, avoiding false positives on idle or non-pagefile secondary drives.
+pub fn classify_saturation(active_pct: f32, ms: f32, queue_len: f32, pages_per_sec: f64, mem_pct: f32, has_pagefile: bool) -> DiskSaturation {
     let avg_sec = (ms as f64) / 1000.0;
     let disk_busy = active_pct > 15.0 || queue_len >= 0.25;
-    if mem_pct >= 80.0 && disk_busy && is_paging_thrashing(avg_sec, pages_per_sec) {
+    if has_pagefile && mem_pct >= 80.0 && disk_busy && is_paging_thrashing(avg_sec, pages_per_sec) {
         DiskSaturation::PagingThrash
     } else if queue_len >= 2.0 || (active_pct > 80.0 && ms > 50.0) {
         DiskSaturation::Saturated
@@ -312,15 +312,17 @@ mod tests {
         assert!(!is_paging_thrashing(-0.05, 20.0));
 
         // Idle secondary drive must NOT be marked PagingThrash even under high RAM pressure and Pages/sec.
-        assert_eq!(classify_saturation(5.0, 25.0, 0.05, 50.0, 90.0), DiskSaturation::Normal);
+        assert_eq!(classify_saturation(5.0, 25.0, 0.05, 50.0, 90.0, true), DiskSaturation::Normal);
+        // Busy non-pagefile drive (e.g. second HDD loading a game) must NOT be marked PagingThrash.
+        assert_eq!(classify_saturation(40.0, 25.0, 0.5, 50.0, 90.0, false), DiskSaturation::Normal);
         // Normal app/game load from HDD (plenty of free RAM, mem_pct < 80%) must NOT be marked PagingThrash.
-        assert_eq!(classify_saturation(40.0, 25.0, 0.5, 50.0, 55.0), DiskSaturation::Normal);
-        // Busy drive with high memory pressure and paging correlation -> PagingThrash.
-        assert_eq!(classify_saturation(40.0, 25.0, 0.5, 50.0, 85.0), DiskSaturation::PagingThrash);
+        assert_eq!(classify_saturation(40.0, 25.0, 0.5, 50.0, 55.0, true), DiskSaturation::Normal);
+        // Busy pagefile drive with high memory pressure and paging correlation -> PagingThrash.
+        assert_eq!(classify_saturation(40.0, 25.0, 0.5, 50.0, 85.0, true), DiskSaturation::PagingThrash);
         // High queue depth without paging -> Saturated.
-        assert_eq!(classify_saturation(90.0, 15.0, 2.5, 0.0, 50.0), DiskSaturation::Saturated);
+        assert_eq!(classify_saturation(90.0, 15.0, 2.5, 0.0, 50.0, true), DiskSaturation::Saturated);
         // High latency + high active without paging -> Saturated.
-        assert_eq!(classify_saturation(85.0, 60.0, 1.0, 0.0, 50.0), DiskSaturation::Saturated);
+        assert_eq!(classify_saturation(85.0, 60.0, 1.0, 0.0, 50.0, true), DiskSaturation::Saturated);
     }
 
     #[test]

@@ -44,10 +44,10 @@ fn disk_stats(active: f32, ms: f32, rd: f64, wr: f64, queue_len: f32, split_io: 
     ]
 }
 
-fn saturation_text(active: f32, ms: f32, queue_len: f32, pages_per_sec: f64, mem_pct: f32) -> String {
+fn saturation_text(active: f32, ms: f32, queue_len: f32, pages_per_sec: f64, mem_pct: f32, has_pagefile: bool) -> String {
     use crate::perf::{DiskSaturation, classify_saturation};
     let idle_pct = (100.0 - active).clamp(0.0, 100.0);
-    match classify_saturation(active, ms, queue_len, pages_per_sec, mem_pct) {
+    match classify_saturation(active, ms, queue_len, pages_per_sec, mem_pct, has_pagefile) {
         DiskSaturation::PagingThrash => tf!(
             "Подкачка ОЗУ↔диск ({:.0} стр./с)",
             "RAM↔Disk paging ({:.0} pages/s)",
@@ -135,6 +135,7 @@ pub(super) fn disk_item<'a>(d: &'a Data, i: usize, pool_idx: Option<usize>, colo
     let title = disk_title(dk.number, dk.letters.trim());
     let system = dk.letters.to_uppercase().contains("C:");
     let temp = d.disk_temps.get(&dk.number).copied().map(celsius);
+    let has_pagefile = crate::hw::has_page_file(&dk.letters) || pool_idx.is_some_and(|p| crate::hw::has_page_file(&d.pools[p].letters));
     let mut facts = if !full {
         vec![]
     } else {
@@ -142,9 +143,9 @@ pub(super) fn disk_item<'a>(d: &'a Data, i: usize, pool_idx: Option<usize>, colo
             (t!("Ёмкость:", "Capacity:", ja: "容量:", pt: "Capacidade:", zh: "容量：", es: "Capacidad:", de: "Kapazität:", fr: "Capacité\u{00A0}:", tr: "Kapasite:", tw: "容量：", uk: "Ємність:", pl: "Pojemność:").into(), gb(info.capacity.max(dk.formatted))),
             (t!("Форматированный объём:", "Formatted:", ja: "フォーマット済み:", pt: "Formatada:", zh: "已格式化：", es: "Formateado:", de: "Formatiert:", fr: "Formaté\u{00A0}:", tr: "Biçimlendirilmiş:", tw: "已格式化：", uk: "Відформатований обсяг:", pl: "Sformatowano:").into(), gb(dk.formatted)),
             (t!("Системный диск:", "System disk:", ja: "システム ディスク:", pt: "Disco do sistema:", zh: "系统盘：", es: "Disco del sistema:", de: "Systemdatenträger:", fr: "Disque système\u{00A0}:", tr: "Sistem diski:", tw: "系統磁碟：", uk: "Системний диск:", pl: "Dysk systemowy:").into(), if system { t!("Да", "Yes", ja: "はい", pt: "Sim", zh: "是", es: "Sí", de: "Ja", fr: "Oui", tr: "Evet", tw: "是", uk: "Так", pl: "Tak") } else { t!("Нет", "No", ja: "いいえ", pt: "Não", zh: "否", es: "No", de: "Nein", fr: "Non", tr: "Hayır", tw: "否", uk: "Ні", pl: "Nie") }.into()),
-            (t!("Файл подкачки:", "Page file:", ja: "ページ ファイル:", pt: "Arquivo de paginação:", zh: "页面文件：", es: "Archivo de paginación:", de: "Auslagerungsdatei:", fr: "Fichier d’échange\u{00A0}:", tr: "Sayfalama dosyası:", tw: "分頁檔：", uk: "Файл підкачки:", pl: "Plik stronicowania:").into(), if crate::hw::has_page_file(&dk.letters) || pool_idx.is_some_and(|p| crate::hw::has_page_file(&d.pools[p].letters)) { t!("Да", "Yes", ja: "はい", pt: "Sim", zh: "是", es: "Sí", de: "Ja", fr: "Oui", tr: "Evet", tw: "是", uk: "Так", pl: "Tak") } else { t!("Нет", "No", ja: "いいえ", pt: "Não", zh: "否", es: "No", de: "Nein", fr: "Non", tr: "Hayır", tw: "否", uk: "Ні", pl: "Nie") }.into()),
+            (t!("Файл подкачки:", "Page file:", ja: "ページ ファイル:", pt: "Arquivo de paginação:", zh: "页面文件：", es: "Archivo de paginación:", de: "Auslagerungsdatei:", fr: "Fichier d’échange\u{00A0}:", tr: "Sayfalama dosyası:", tw: "分頁檔：", uk: "Файл підкачки:", pl: "Plik stronicowania:").into(), if has_pagefile { t!("Да", "Yes", ja: "はい", pt: "Sim", zh: "是", es: "Sí", de: "Ja", fr: "Oui", tr: "Evet", tw: "是", uk: "Так", pl: "Tak") } else { t!("Нет", "No", ja: "いいえ", pt: "Não", zh: "否", es: "No", de: "Nein", fr: "Non", tr: "Hayır", tw: "否", uk: "Ні", pl: "Nie") }.into()),
             (t!("Тип:", "Type:", ja: "種類:", pt: "Tipo:", zh: "类型：", es: "Tipo:", de: "Typ:", fr: "Type\u{00A0}:", tr: "Tür:", tw: "類型：", uk: "Тип:", pl: "Typ:").into(), kind_txt.clone()),
-            (t!("Состояние:", "Status:", ar: "الحالة:", ja: "状態:", pt: "Status:", zh: "状态：", cs: "Stav:", es: "Estado:", de: "Status:", fr: "État\u{00A0}:", tr: "Durum:", tw: "狀態：", ko: "상태:", uk: "Стан:", pl: "Stan:").into(), saturation_text(dk.active, dk.ms, dk.queue_len, d.sample.mem_pages_per_sec, d.mem_pct)),
+            (t!("Состояние:", "Status:", ar: "الحالة:", ja: "状態:", pt: "Status:", zh: "状态：", cs: "Stav:", es: "Estado:", de: "Status:", fr: "État\u{00A0}:", tr: "Durum:", tw: "狀態：", ko: "상태:", uk: "Стан:", pl: "Stan:").into(), saturation_text(dk.active, dk.ms, dk.queue_len, d.sample.mem_pages_per_sec, d.mem_pct, has_pagefile)),
         ]
     };
     if full {
