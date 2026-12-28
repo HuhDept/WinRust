@@ -61,9 +61,11 @@ pub(super) unsafe fn box_for_text(text: &str) -> Option<RECT> {
 
 /// True when the drawn snapshot's anchor for `item` disagrees with the list's live icon centre: the snapshot
 /// predates a reload, so the anchor belongs to another icon and the box would open there.
-fn anchor_is_stale(items: &[ItemLayout], item: usize, live_cx: Option<i32>) -> bool {
+/// Compared on both centre axes: a reload can shift rows within the same desktop column, where `cx` alone
+/// still agrees and the box would open on another row.
+fn anchor_is_stale(items: &[ItemLayout], item: usize, live: Option<(i32, i32)>, icon_px: i32) -> bool {
     match items.iter().find(|it| it.idx == item) {
-        Some(it) => live_cx.is_none_or(|cx| (it.cx - cx).abs() > 1),
+        Some(it) => live.is_none_or(|(cx, cy)| (it.cx - cx).abs() > 1 || (it.iy + icon_px / 2 - cy).abs() > 1),
         None => true,
     }
 }
@@ -77,12 +79,12 @@ pub(crate) unsafe fn begin_rename(list: HWND, edit: HWND, item: usize, is_dir: b
     // there while the file itself appeared at its new cell. Rebuild the layout when it disagrees with the live
     // list; if that cannot run, fall back to the native item rect like a missing anchor would.
     let mut lr = RECT { left: LVIR_ICON as i32, ..std::mem::zeroed() };
-    let live_cx = (SendMessageW(list, LVM_GETITEMRECT, item, &mut lr as *mut _ as isize) != 0 && lr.right > lr.left)
-        .then(|| (lr.left + lr.right) / 2);
-    let was_stale = STATE.with_borrow(|s| anchor_is_stale(&s.items, item, live_cx));
+    let live = (SendMessageW(list, LVM_GETITEMRECT, item, &mut lr as *mut _ as isize) != 0 && lr.right > lr.left)
+        .then(|| ((lr.left + lr.right) / 2, (lr.top + lr.bottom) / 2));
+    let was_stale = STATE.with_borrow(|s| anchor_is_stale(&s.items, item, live, s.icon_px));
     if was_stale { super::render::render_core(list, None, None); }
     let (cw, anchor) = STATE.with_borrow(|s| {
-        (s.cw.max(1), s.items.iter().find(|it| it.idx == item).filter(|it| !anchor_is_stale(std::slice::from_ref(it), item, live_cx)).map(|it| (it.cx, it.lbl_top, it.max_lbl_w, it.m.dpi)))
+        (s.cw.max(1), s.items.iter().find(|it| it.idx == item).filter(|it| !anchor_is_stale(std::slice::from_ref(it), item, live, s.icon_px)).map(|it| (it.cx, it.lbl_top, it.max_lbl_w, it.m.dpi)))
     });
     let dpi = anchor.map_or_else(crate::ui::dpi_default, |(_, _, _, dpi)| dpi);
     let lf = desktop_logfont_for_dpi(dpi);
@@ -145,11 +147,24 @@ mod tests {
     fn a_snapshot_anchor_that_disagrees_with_the_live_icon_is_stale() {
         // The snapshot was drawn before the reload: index 1 held another icon then, and the new row took the index.
         let items = vec![drawn(0, 100), drawn(1, 300)];
-        assert!(!anchor_is_stale(&items, 1, Some(300)), "an agreeing anchor is fresh");
-        assert!(!anchor_is_stale(&items, 1, Some(301)), "within a pixel the layout agrees with itself");
-        assert!(anchor_is_stale(&items, 1, Some(400)), "the live icon sits elsewhere: the anchor is another icon's place");
-        assert!(anchor_is_stale(&items, 2, Some(400)), "a row the snapshot does not know (the new file) has no anchor");
-        assert!(anchor_is_stale(&items, 1, None), "no live rect to compare: never trust the snapshot");
-        assert!(anchor_is_stale(&[], 0, Some(100)));
+        let (icon_px, cy) = (48, 10 + 48 / 2); // the fixture draws a 48 px icon on iy 10
+        assert!(!anchor_is_stale(&items, 1, Some((300, cy)), icon_px), "an agreeing anchor is fresh");
+        assert!(!anchor_is_stale(&items, 1, Some((301, cy)), icon_px), "within a pixel the layout agrees with itself");
+        assert!(anchor_is_stale(&items, 1, Some((400, cy)), icon_px), "the live icon sits elsewhere: the anchor is another icon's place");
+        assert!(anchor_is_stale(&items, 2, Some((400, cy)), icon_px), "a row the snapshot does not know (the new file) has no anchor");
+        assert!(anchor_is_stale(&items, 1, None, icon_px), "no live rect to compare: never trust the snapshot");
+        assert!(anchor_is_stale(&[], 0, Some((100, 34)), icon_px));
+    }
+
+    #[test]
+    fn a_same_column_shifted_row_is_stale() {
+        // A reload can move rows within one desktop column (the usual top-to-bottom layout): cx still agrees,
+        // the vertical centre does not, and cx alone would trust the anchor of another row.
+        let mut items = vec![drawn(0, 100), drawn(1, 100)];
+        items[1].iy = 108; // one cell below the fixture's first-row iy of 10
+        assert!(!anchor_is_stale(&items, 1, Some((100, items[1].iy + 24)), 48), "the anchor of the row that holds the icon is fresh");
+        assert!(anchor_is_stale(&items, 1, Some((100, items[0].iy + 24)), 48), "same column, the live icon sits one row up: the anchor is another row's place");
+        assert!(!anchor_is_stale(&items, 1, Some((100, items[1].iy + 25)), 48), "within a pixel the vertical centre agrees with itself");
+        assert!(anchor_is_stale(&items, 1, Some((100, items[1].iy + 26)), 48), "two pixels off vertically is another row's place");
     }
 }
