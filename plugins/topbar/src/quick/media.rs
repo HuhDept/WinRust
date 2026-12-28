@@ -98,6 +98,41 @@ pub(super) fn props_or_keep(props: Option<(String, String)>, prev: Option<&Media
     props.or_else(|| prev.map(|m| (m.title.clone(), m.artist.clone()))).unwrap_or_default()
 }
 
+/// Bumped whenever a new cover has been written to `art_file`; 0 = the track has none.
+pub(crate) static ART: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub(crate) fn art_file() -> std::path::PathBuf {
+    std::env::temp_dir().join("caelestia-cover.img")
+}
+
+/// Saves the playing track's cover once per track. A player that hands it over late is asked again next time.
+fn keep_art(p: &windows::Media::Control::GlobalSystemMediaTransportControlsSessionMediaProperties) {
+    use std::sync::atomic::Ordering::Relaxed;
+    static HAVE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+    static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let key = format!("{:?}|{:?}", p.Title(), p.AlbumTitle());
+    let mut have = HAVE.lock().unwrap();
+    if *have == key {
+        return;
+    }
+    let bytes = || -> windows::core::Result<Vec<u8>> {
+        let stream = p.Thumbnail()?.OpenReadAsync()?.join()?;
+        let size = stream.Size()?.min(8_000_000) as u32;
+        let reader = windows::Storage::Streams::DataReader::CreateDataReader(&stream.GetInputStreamAt(0)?)?;
+        reader.LoadAsync(size)?.join()?;
+        let mut data = vec![0; size as usize];
+        reader.ReadBytes(&mut data)?;
+        Ok(data)
+    };
+    match bytes() {
+        Ok(data) if !data.is_empty() && std::fs::write(art_file(), &data).is_ok() => {
+            ART.store(COUNT.fetch_add(1, Relaxed) + 1, Relaxed);
+            *have = key;
+        }
+        _ => ART.store(0, Relaxed),
+    }
+}
+
 pub(crate) fn read_media() {
     let m = session().and_then(|s| {
         let status = status_of(&s);
@@ -109,6 +144,7 @@ pub(crate) fn read_media() {
             .TryGetMediaPropertiesAsync()
             .ok()
             .and_then(|a| a.join().ok())
+            .inspect(|p| if winrust_common::style::caelestia() { keep_art(p) })
             .map(|p| (p.Title().map(|t| t.to_string()).unwrap_or_default(), p.Artist().map(|t| t.to_string()).unwrap_or_default()));
         let at = wall_ms();
         let (pos, len) = s

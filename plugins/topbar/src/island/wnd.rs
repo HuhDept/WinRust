@@ -218,6 +218,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 Some((_, Btn::Play)) => crate::quick::media(1),
                 Some((_, Btn::Next)) => crate::quick::media(2),
                 Some((r, Btn::Seek)) => crate::quick::seek(((x - r.left) as f32 / (r.right - r.left).max(1) as f32).clamp(0.0, 1.0)),
+                Some((r, Btn::Level)) => crate::status::set_volume(super::dashboard::level_at(&r, y)),
                 Some((_, Btn::Mute)) => {
                     toggle_mute();
                     ST.with_borrow_mut(|s| s.vol = None); // its own doing: nothing to announce

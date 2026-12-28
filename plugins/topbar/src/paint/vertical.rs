@@ -5,6 +5,9 @@ use super::*;
 /// The side bar: the same layout as the bottom one, run along the height (top to bottom: gear, search, Start, pins and windows,
 /// tray, system, clock), icons only, or with the windows' titles (side_titles).
 pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
+    if winrust_common::style::caelestia() {
+        return super::caelestia_bar::paint_bar(dc, cr, fonts);
+    }
     let [f_txt, f_small, f_glyph, f_bold] = fonts;
     let l = layout(cr.bottom);
     tray::note_notify_span(argus::tray_start(l.apps.0, l.sys.0), l.clock.1, cr.bottom, true);

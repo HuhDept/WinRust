@@ -109,6 +109,7 @@ mod dim;
 mod fullscreen;
 mod activate;
 mod attention;
+mod frame;
 mod paint;
 mod progress; // an app's progress on its button
 mod events;
@@ -231,6 +232,10 @@ const WINX_KEYS: [&str; 22] = ["b", "f", "o", "v", "y", "m", "w", "k", "g", "i",
 fn main() {
     winrust_common::launch::trust_env();
     winrust_common::crash::log_panics("topbar");
+    if std::env::args().nth(1).is_some_and(|a| a == "--caelestia-restore") {
+        frame::restore();
+        return;
+    }
     #[cfg(feature = "notify-preview")]
     if std::env::args().nth(1).is_some_and(|a| a == "--notify-preview" || a == "--export-v4" || a == "--export-v5" || a == "--bench-v5")
         || std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase().contains("notify-preview"))).unwrap_or(false)

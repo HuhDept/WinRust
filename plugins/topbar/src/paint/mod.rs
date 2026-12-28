@@ -4,6 +4,13 @@
 use super::*;
 
 pub(crate) mod atmosphere;
+mod caelestia;
+mod caelestia_bar;
+mod app_logo;
+pub(crate) mod caelestia_text;
+pub(crate) mod symbols;
+pub(crate) use caelestia::{secondary, symbol, symbol_px, window_label, STATUS_SLOT};
+pub(crate) use winrust_common::style::caelestia_ini::setting;
 mod bar;
 mod frosted;
 mod icons;

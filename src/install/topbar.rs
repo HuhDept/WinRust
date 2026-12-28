@@ -151,6 +151,11 @@ pub(crate) fn bar_uninstall() -> Result<(), String> {
     let _ = run("taskkill", &["/f", "/im", "reshell.exe"]);
     let _ = run("taskkill", &["/f", "/im", "topbar.exe"]);
     winrust_common::calm::wake_all(); // the bar was the one to wake the programs it had slowed
+    // give Windows back the light/dark setting the Caelestia style changed
+    let bar = bar_dir().join("topbar.exe");
+    if bar.is_file() {
+        winrust_common::launch::executable_args(&bar, &["--caelestia-restore"]);
+    }
     let _ = run("taskkill", &["/f", "/im", "oxid-settings.exe"]);
     let _ = run("taskkill", &["/f", "/im", "rusty-lyrics.exe"]);
     let _ = run("taskkill", &["/f", "/im", "view-bar-spotify.exe"]);
