@@ -76,6 +76,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::submenu(m, "\u{E756}", tr!("rust_explorer.terminal"), term);
     }
     let goto_entries = goto::append_submenu(m, &[], Some(&dir));
+    if lan_qr::enabled() && console_dir(&dir) { menu::item(m, 74, "\u{ED14}", lan_qr::label(), false); }
     menu::sep(m);
     if !desk() {
         let sort = CreatePopupMenu();
@@ -118,6 +119,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::item(options, 13, "\u{E81C}", tr!("rust_explorer.group_by_date"), group_by(&cur_dir()) == Some(Group::Date));
         menu::item(options, 58, "\u{E7C3}", tr!("rust_explorer.group_by_type"), group_by(&cur_dir()) == Some(Group::Type));
         menu::item(options, 32, "\u{E737}", tr!("rust_explorer.all_folders_in_one_window"), single_marker().exists());
+        menu::item(options, 75, "\u{ED14}", lan_qr::toggle_label(), lan_qr::enabled());
         start_dir::append(options, &cur_dir());
         smart::add_menu(options);
         if !smart::enabled() {
@@ -205,6 +207,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
     match id {
         id if id == MENU_MORE as i32 && (desk() || real_dir) => { try_shell_bg(h, &dir, desk(), menu_at, shift_down); return; }
         id if desk() && is_desktop_layout_cmd(id) => return layouts_menu.run(h, id),
+        74 | 75 => return if id == 74 { lan_qr::launch(h, Vec::new(), dir) } else { flip_marker(&lan_qr::enabled_marker()) },
         69 if desk() => {
             if desk::autosort::enabled() { desk::autosort::disable(); return; }
             let list = ST.with_borrow(|st| st.list);
@@ -341,7 +344,7 @@ mod tests {
         let bg_ids: &[usize] = &[
             1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
             20, 21, 22, 23, 28, 29, 30, 31, 32, 33, 34, 35, 36, 40, 41, 42, 43, 44,
-            45, 46, 47, 48, 49, 56, 57, 58, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 90, 91, MENU_MORE as usize,
+            45, 46, 47, 48, 49, 56, 57, 58, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 74, 75, 90, 91, MENU_MORE as usize,
         ];
         let ranges = [
             ("folder selection", selmenu::ALL..=selmenu::INVERT),
@@ -372,7 +375,7 @@ mod tests {
             MENU_OPEN, MENU_OPEN_WITH, MENU_CUT, MENU_COPY, MENU_COPY_PATH, MENU_DELETE,
             MENU_PROPERTIES, MENU_MORE, MENU_WALLPAPER, MENU_LOCATION, MENU_OPEN_TAB,
             MENU_RUNAS, MENU_EDIT, MENU_SHORTCUT, MENU_SHORTCUT_DESKTOP, MENU_BG_FULL,
-            MENU_NEW_FENCE, MENU_START_PIN, MENU_CHECKSUM, MENU_LABEL, MENU_PS_RUN, MENU_COLOR,
+            MENU_NEW_FENCE, MENU_START_PIN, MENU_CHECKSUM, MENU_LABEL, MENU_PS_RUN, MENU_LAN_QR, MENU_COLOR,
             MENU_DESK_ICON_LARGE, MENU_DESK_ICON_MED, MENU_DESK_ICON_SMALL, MENU_DESK_ARRANGE,
             MENU_DESK_AUTOSORT, MENU_DESK_TOGGLE_ICONS, MENU_DESK_SORT_NAME, MENU_DESK_SORT_SIZE,
             MENU_DESK_SORT_TYPE, MENU_DESK_SORT_DATE, MENU_DESK_REFRESH, MENU_DESK_PASTE,

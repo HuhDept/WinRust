@@ -320,6 +320,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         }
         Ok(sh::MenuChoice::Custom(id @ (MENU_CUT | MENU_COPY))) => if let Err(e) = sh::clip_set(h, paths, id == MENU_CUT) { warn(h, &e.message()) },
         Ok(sh::MenuChoice::Custom(MENU_COPY_PATH)) => if let Err(e) = sh::clip_text(h, &path_text(paths)) { warn(h, &e.message()) },
+        Ok(sh::MenuChoice::Custom(MENU_LAN_QR)) => lan_qr::launch_selection(h, dir, own, paths),
         Ok(sh::MenuChoice::Custom(MENU_DELETE)) | Ok(sh::MenuChoice::Delete) => {
             if unsafe { GetKeyState(0x10) } < 0 { delete_permanently(h, paths, true); } else { delete_key(h, paths); }
         }
