@@ -51,6 +51,7 @@ pub(crate) unsafe fn apply_style_change(hwnd: HWND) {
     clear_clock_prefs();
     reload_icons();
     relook(true);
+    crate::frame::sync(); // start the Caelestia frame as soon as the style changes
     second::invalidate();
     crate::paint::atmosphere::refresh_popups();
     island::update();
