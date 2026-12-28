@@ -43,8 +43,12 @@ impl MenuTarget {
             _ => None,
         }
     }
+    /// Where the verb's program starts: the folder on screen, as in Explorer. Without it a program starts in our own folder (#4352).
     fn invoke_dir(&self) -> Option<&Path> {
-        match self { Self::Selection(_) => None, Self::FolderBg(dir) => Some(dir.as_path()) }
+        match self {
+            Self::Selection(paths) => paths.first().filter(|p| p.is_absolute() && !is_portable(p)).and_then(|p| p.parent()),
+            Self::FolderBg(dir) => Some(dir.as_path()),
+        }
     }
 }
 
@@ -356,6 +360,44 @@ mod menu_hang_tests {
         assert!(MenuTarget::Selection(vec![]).intercept_verb(Some("openas"), true, false).is_none());
         assert!(MenuTarget::FolderBg(dir.clone()).intercept_verb(Some("openas"), true, false).is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_verb_starts_in_the_folder_of_the_selection() {
+        let dir = |paths: &[&str]| MenuTarget::Selection(paths.iter().map(PathBuf::from).collect()).invoke_dir().map(Path::to_path_buf);
+        assert_eq!(dir(&[r"C:\work\a.txt", r"C:\work\b.txt"]), Some(PathBuf::from(r"C:\work")));
+        assert_eq!(dir(&[r"C:\work\sub"]), Some(PathBuf::from(r"C:\work"))); // a folder: the one that holds it
+        assert_eq!(dir(&[r"\\srv\share\d\a.txt"]), Some(PathBuf::from(r"\\srv\share\d")));
+        for none in [&[r"C:\"][..], &["::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"], &[]] {
+            assert_eq!(dir(none), None, "{none:?}");
+        }
+        assert_eq!(MenuTarget::FolderBg(PathBuf::from(r"C:\work")).invoke_dir(), Some(Path::new(r"C:\work")));
+    }
+
+    #[test]
+    #[ignore = "starts a console program"]
+    fn a_bat_run_from_the_menu_sees_its_own_folder() {
+        super::super::init();
+        let d = std::env::temp_dir().join(format!("rx-verb-dir-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (bat, out) = (d.join("where.bat"), d.join("out.txt"));
+        std::fs::write(&bat, "@cd > \"%~dp0out.txt\"\r\n").unwrap();
+        let target = MenuTarget::Selection(vec![bat]);
+        unsafe {
+            let cm = target.context_menu(HWND::default(), false).unwrap();
+            let menu = CreatePopupMenu().unwrap();
+            query_shell_menu(&cm, menu, CMF_NORMAL).unwrap();
+            let id = (0..GetMenuItemCount(Some(menu))).map(|i| GetMenuItemID(menu, i) as i32)
+                .find(|&id| (1..=0x7FFF).contains(&id) && command_verb(&cm, id).as_deref() == Some("open")).unwrap();
+            invoke_shell_verb(&cm, HWND::default(), id, POINT::default(), CMIC_MASK_NOASYNC, target.invoke_dir()).unwrap();
+            let _ = DestroyMenu(menu);
+        }
+        let seen = (0..50).find_map(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            std::fs::read_to_string(&out).ok().filter(|t| !t.trim().is_empty())
+        });
+        let _ = std::fs::remove_dir_all(&d);
+        assert_eq!(seen.unwrap().trim().to_lowercase(), d.to_string_lossy().to_lowercase());
     }
 
     /// The handler of "Send to" finds the chosen row by its position (#4086).
