@@ -2,10 +2,18 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 use super::{bitmap_info, chrome, metrics, ours, parts, sc};
 use crate::ui::{fill, pal, ui_face};
-use std::{cell::Cell, ptr};
+use std::{cell::{Cell, RefCell}, collections::HashMap, ptr};
 use windows_sys::Win32::{Foundation::*, Graphics::Gdi::*, UI::{Controls::*, WindowsAndMessaging::*}};
 
-fn font(px: i32, weight: i32, face: &str) -> isize { crate::ui::font_px(sc(px), weight, face) }
+thread_local! {
+    // Fonts stay alive for the process: menu rows are drawn and measured on every right-click.
+    static FONTS: RefCell<HashMap<(i32, i32, &'static str), isize>> = RefCell::new(HashMap::new());
+}
+
+fn font(px: i32, weight: i32, face: &'static str) -> isize {
+    let height = sc(px);
+    FONTS.with_borrow_mut(|f| *f.entry((height, weight, face)).or_insert_with(|| crate::ui::font_px(height, weight, face)))
+}
 
 /// Windows can leave the shared menu DC in OPAQUE / black-background state during a partial
 /// redraw (when a submenu opens). Reset it before every DrawTextW to avoid black boxes.
@@ -63,9 +71,10 @@ thread_local! {
     static SHAPED: Cell<[Shaped; 8]> = const { Cell::new([Shaped { hwnd: 0, w: 0, h: 0, square: false }; 8]) };
 }
 
-/// Drops cached popup-window corner shapes so theme switches re-apply square vs rounded regions immediately.
+/// Drops cached popup-window corner shapes and fonts so theme switches apply immediately.
 pub fn invalidate() {
     SHAPED.set([Shaped { hwnd: 0, w: 0, h: 0, square: false }; 8]);
+    FONTS.with_borrow_mut(|f| f.clear());
 }
 
 struct Found {
@@ -140,7 +149,6 @@ pub unsafe fn message(h: HWND, msg: u32, lp: LPARAM) -> bool {
             extent.cx + hint
         };
         SelectObject(dc, old);
-        DeleteObject(f);
         ReleaseDC(h, dc);
         let overhead = m.text_offset + m.content_margin + m.icon_px;
         (mi.itemWidth, mi.itemHeight) = ((width + overhead) as u32, m.row_height as u32);
@@ -199,8 +207,6 @@ pub unsafe fn message(h: HWND, msg: u32, lp: LPARAM) -> bool {
     let prefix = if !e.shell { DT_NOPREFIX } else if di.itemState & ODS_NOACCEL != 0 { DT_HIDEPREFIX } else { 0 };
     draw_text_w(dc, label, bounds, text_color, DT_END_ELLIPSIS | prefix);
     SelectObject(dc, old);
-    DeleteObject(f_txt);
-    DeleteObject(f_glyph);
     RestoreDC(dc, saved);
     SetBkMode(dc, TRANSPARENT as i32);
     SetBkColor(dc, pal().bg);
@@ -213,6 +219,21 @@ pub unsafe fn message(h: HWND, msg: u32, lp: LPARAM) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn menu_fonts_are_cached_per_height_and_cleared_on_invalidate() {
+        unsafe {
+            super::super::with_popup_scale(Some(1.0), || {
+                let first = font(14, 400, "Segoe UI");
+                let again = font(14, 400, "Segoe UI");
+                assert_eq!(first, again);
+                assert_ne!(first, font(14, 400, "Segoe UI Symbol"));
+                assert_ne!(first, font(16, 400, "Segoe UI"));
+            });
+            invalidate();
+            assert!(FONTS.with_borrow(|f| f.is_empty()));
+        }
+    }
 
     #[test]
     fn draw_text_w_enforces_transparent_background_even_when_dc_was_opaque() {
