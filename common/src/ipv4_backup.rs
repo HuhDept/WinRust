@@ -6,6 +6,13 @@ use std::{
     os::windows::process::CommandExt,
     process::{Command, Stdio},
 };
+use windows_sys::{
+    Win32::NetworkManagement::{
+        IpHelper::{ConvertInterfaceGuidToLuid, ConvertInterfaceLuidToIndex},
+        Ndis::NET_LUID_LH,
+    },
+    core::GUID,
+};
 
 const BACKUP_KEY: &str = r"HKLM\Software\WinRust\Ipv4Backup";
 const NET_CLASS_KEY: &str = r"HKLM\SYSTEM\CurrentControlSet\Control\Network\{4D36E972-E325-11CE-BFC1-08002BE10318}";
@@ -99,16 +106,67 @@ pub fn decode(raw: &str) -> Option<SavedIpv4> {
     }
 }
 
-/// Saves the original IPv4 mode of `guid` once (never overwriting an existing backup).
-pub fn ensure_backup(guid: &str, saved: SavedIpv4) -> bool {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BackupState {
+    Existing,
+    Created,
+    Failed,
+}
+
+/// Returns true iff `guid` already has a decodable IPv4 backup stored in the registry.
+pub fn has_valid_backup(guid: &str) -> bool {
+    is_valid_guid(guid) && reg::get_text(BACKUP_KEY, guid).and_then(|s| decode(&s)).is_some()
+}
+
+/// Saves the original IPv4 mode of `guid` once (never overwriting an existing valid backup).
+pub fn ensure_backup(guid: &str, saved: SavedIpv4) -> BackupState {
     if !is_valid_guid(guid) {
-        return false;
+        return BackupState::Failed;
     }
-    if reg::exists(BACKUP_KEY, Some(guid)) {
-        return true;
+    if has_valid_backup(guid) {
+        return BackupState::Existing;
     }
-    let Some(encoded) = encode(saved) else { return false };
-    reg::set_text(BACKUP_KEY, guid, &encoded)
+    let Some(encoded) = encode(saved) else { return BackupState::Failed };
+    if reg::set_text(BACKUP_KEY, guid, &encoded) { BackupState::Created } else { BackupState::Failed }
+}
+
+/// Removes a stored IPv4 backup for `guid` (used to roll back a newly created backup on apply failure).
+pub fn remove_backup(guid: &str) {
+    if is_valid_guid(guid) {
+        let _ = reg::delete_value(BACKUP_KEY, guid);
+    }
+}
+
+fn parse_win_guid(guid: &str) -> Option<GUID> {
+    if !is_valid_guid(guid) {
+        return None;
+    }
+    let data1 = u32::from_str_radix(&guid[1..9], 16).ok()?;
+    let data2 = u16::from_str_radix(&guid[10..14], 16).ok()?;
+    let data3 = u16::from_str_radix(&guid[15..19], 16).ok()?;
+    let mut data4 = [0u8; 8];
+    data4[0] = u8::from_str_radix(&guid[20..22], 16).ok()?;
+    data4[1] = u8::from_str_radix(&guid[22..24], 16).ok()?;
+    for i in 0..6 {
+        let off = 25 + i * 2;
+        data4[2 + i] = u8::from_str_radix(&guid[off..off + 2], 16).ok()?;
+    }
+    Some(GUID { data1, data2, data3, data4 })
+}
+
+fn resolve_current_if_index(guid: &str) -> Option<u32> {
+    let win_guid = parse_win_guid(guid)?;
+    let mut luid = NET_LUID_LH { Value: 0 };
+    // SAFETY: valid pointers to stack-allocated GUID and NET_LUID_LH.
+    if unsafe { ConvertInterfaceGuidToLuid(&win_guid, &mut luid) } != 0 {
+        return None;
+    }
+    let mut if_index = 0u32;
+    // SAFETY: valid pointers to initialized NET_LUID_LH and stack-allocated u32.
+    if unsafe { ConvertInterfaceLuidToIndex(&luid, &mut if_index) } != 0 || if_index == 0 {
+        return None;
+    }
+    Some(if_index)
 }
 
 fn run_netsh(args: &[String]) -> bool {
@@ -122,17 +180,56 @@ fn run_netsh(args: &[String]) -> bool {
         .is_ok_and(|s| s.success())
 }
 
-fn restore_adapter(guid: &str, saved: SavedIpv4) -> bool {
-    // Prefer the GUID-bound Connection\Name so Windows if_index reassignment cannot hit a different adapter.
-    let conn_key = format!(r"{NET_CLASS_KEY}\{guid}\Connection");
-    if reg::get_text(&conn_key, "Name")
+fn restore_adapter_with(
+    guid: &str,
+    saved: SavedIpv4,
+    conn_name: impl Fn(&str) -> Option<String>,
+    resolve_index: impl Fn(&str) -> Option<u32>,
+    mut exec_netsh: impl FnMut(&[String]) -> bool,
+) -> bool {
+    // Prefer the GUID-bound Connection\Name; if that fails, only fall back to the live GUID-resolved index.
+    if conn_name(guid)
         .and_then(|name| netsh_set_address_args(&name, saved.mode))
-        .is_some_and(|args| run_netsh(&args))
+        .is_some_and(|args| exec_netsh(&args))
     {
         return true;
     }
-    let idx = saved.if_index.to_string();
-    netsh_set_address_args(&idx, saved.mode).is_some_and(|args| run_netsh(&args))
+    let Some(current_idx) = resolve_index(guid).filter(|&i| i > 0) else {
+        return false;
+    };
+    let idx = current_idx.to_string();
+    netsh_set_address_args(&idx, saved.mode).is_some_and(|args| exec_netsh(&args))
+}
+
+fn restore_adapter(guid: &str, saved: SavedIpv4) -> bool {
+    restore_adapter_with(
+        guid,
+        saved,
+        |g| reg::get_text(&format!(r"{NET_CLASS_KEY}\{g}\Connection"), "Name"),
+        resolve_current_if_index,
+        run_netsh,
+    )
+}
+
+fn restore_with(
+    entries: impl IntoIterator<Item = (String, Option<String>)>,
+    iface_exists: impl Fn(&str) -> bool,
+    mut restore_one: impl FnMut(&str, SavedIpv4) -> bool,
+    mut delete_value: impl FnMut(&str),
+) {
+    for (guid, text) in entries {
+        if !is_valid_guid(&guid) {
+            delete_value(&guid);
+            continue;
+        }
+        let Some(saved) = text.and_then(|s| decode(&s)) else {
+            delete_value(&guid);
+            continue;
+        };
+        if !iface_exists(&guid) || restore_one(&guid, saved) {
+            delete_value(&guid);
+        }
+    }
 }
 
 /// Restores every backed-up adapter's pre-WinRust IPv4 configuration on uninstall and removes restored entries.
@@ -141,19 +238,12 @@ pub fn restore() {
     if entries.is_empty() {
         return;
     }
-    for (guid, ty, data) in entries {
-        if !is_valid_guid(&guid) {
-            let _ = reg::delete_value(BACKUP_KEY, &guid);
-            continue;
-        }
-        let Some(saved) = reg::text(ty, &data).and_then(|s| decode(&s)) else {
-            let _ = reg::delete_value(BACKUP_KEY, &guid);
-            continue;
-        };
-        if !reg::exists(&format!(r"{TCPIP_IFACES_KEY}\{guid}"), None) || restore_adapter(&guid, saved) {
-            let _ = reg::delete_value(BACKUP_KEY, &guid);
-        }
-    }
+    restore_with(
+        entries.into_iter().map(|(guid, ty, data)| (guid, reg::text(ty, &data))),
+        |guid| reg::exists(&format!(r"{TCPIP_IFACES_KEY}\{guid}"), None),
+        restore_adapter,
+        |guid| { let _ = reg::delete_value(BACKUP_KEY, guid); },
+    );
     if reg::values(BACKUP_KEY).is_empty() {
         let _ = reg::delete_tree(BACKUP_KEY);
     }
@@ -223,5 +313,79 @@ mod tests {
             ])
         );
         assert_eq!(netsh_set_address_args("bad=name", SavedIpv4Mode::Dhcp), None);
+    }
+
+    #[test]
+    fn parse_win_guid_parses_valid_and_rejects_invalid() {
+        let g = parse_win_guid("{12345678-9ABC-DEF0-1234-56789ABCDEF0}").unwrap();
+        assert_eq!(g.data1, 0x1234_5678);
+        assert_eq!(g.data2, 0x9ABC);
+        assert_eq!(g.data3, 0xDEF0);
+        assert_eq!(g.data4, [0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC, 0xDE, 0xF0]);
+        assert!(parse_win_guid("12345678-9ABC-DEF0-1234-56789ABCDEF0").is_none());
+        assert!(parse_win_guid("{bad}").is_none());
+    }
+
+    #[test]
+    fn restore_skips_reassigned_index_and_retains_backup_on_resolver_failure() {
+        let guid_a = "{11111111-2222-3333-4444-555555555555}";
+        let saved = SavedIpv4 {
+            if_index: 7,
+            mode: SavedIpv4Mode::Static { addr: Ipv4Addr::new(192, 0, 2, 1), prefix: 24, gateway: None },
+        };
+        let mut calls = Vec::<Vec<String>>::new();
+        let mut deleted = Vec::<String>::new();
+
+        restore_with(
+            vec![(guid_a.to_string(), encode(saved))],
+            |_| true,
+            |g, s| {
+                let ok = restore_adapter_with(
+                    g,
+                    s,
+                    |_| Some("Original".into()),
+                    |_| None,
+                    |args| {
+                        calls.push(args.to_vec());
+                        args.iter().any(|a| a == "name=7")
+                    },
+                );
+                assert!(!ok);
+                ok
+            },
+            |g| deleted.push(g.to_string()),
+        );
+
+        assert_eq!(calls.len(), 1);
+        assert!(calls[0].iter().any(|a| a == "name=Original"));
+        assert!(!calls.iter().flatten().any(|a| a == "name=7"));
+        assert!(deleted.is_empty());
+    }
+
+    #[test]
+    fn restore_uses_guid_resolved_index_after_name_failure() {
+        let guid_a = "{11111111-2222-3333-4444-555555555555}";
+        let saved = SavedIpv4 {
+            if_index: 7,
+            mode: SavedIpv4Mode::Static { addr: Ipv4Addr::new(192, 0, 2, 1), prefix: 24, gateway: None },
+        };
+        let mut calls = Vec::<Vec<String>>::new();
+
+        let ok = restore_adapter_with(
+            guid_a,
+            saved,
+            |_| Some("Original".into()),
+            |g| (g == guid_a).then_some(12),
+            |args| {
+                calls.push(args.to_vec());
+                args.iter().any(|a| a == "name=12")
+            },
+        );
+
+        assert!(ok);
+        assert_eq!(calls.len(), 2);
+        assert!(calls[0].iter().any(|a| a == "name=Original"));
+        assert!(calls[1].iter().any(|a| a == "name=12"));
+        assert!(!calls.iter().flatten().any(|a| a == "name=7"));
     }
 }
