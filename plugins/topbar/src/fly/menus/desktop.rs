@@ -68,6 +68,18 @@ impl Look {
         if self.style.square() { 0 } else { sc(dip) }
     }
 
+    pub(in crate::fly) fn is_win11(self) -> bool {
+        self.style.is_win11()
+    }
+
+    pub(in crate::fly) fn square(self) -> bool {
+        self.style.square()
+    }
+
+    pub(in crate::fly) fn border(self) -> u32 {
+        self.colors.line
+    }
+
     pub(in crate::fly) unsafe fn paint(self, canvas: &mut crate::surface::Surface, cr: RECT) {
         let dc = canvas.dc;
         let p = self.colors;
@@ -92,7 +104,8 @@ impl Look {
                     fill(dc, RECT { top: y, bottom: y + 1, ..row }, p.line, 0);
                 }
                 if OVER.get() == Some(act) {
-                    fill(dc, row, if item.danger { mix(p.bg, BAD, 0.22) } else { p.hover }, self.diameter(8));
+                    let r = if self.style.is_win11() { 4 } else { 8 };
+                    fill(dc, row, if item.danger { mix(p.bg, BAD, 0.22) } else { p.hover }, self.diameter(r));
                 }
                 SelectObject(dc, symbol);
                 let icon = RECT { left: sc(14), right: sc(40), ..row };

@@ -207,8 +207,26 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             ICON_WAIT.set(false);
             if !glass {
                 let d = menus::desktop::current(k).map_or_else(|| rr(winrust_common::style::MENU_CORNER_D), |look| look.diameter(16));
-                let rgn = if w7 { start_region(w, h) } else { CreateRoundRectRgn(0, 0, w + 1, h + 1, d, d) };
-                SetWindowRgn(hw, rgn, 1);
+                let use_dwm = !w7 && menus::desktop::current(k).map_or_else(
+                    || style().is_win11() && !style().square(),
+                    |look| look.is_win11() && !look.square(),
+                );
+                let dwm = if use_dwm {
+                    let round: u32 = 2; // DWMWCP_ROUND
+                    if DwmSetWindowAttribute(hw, 33, &round as *const u32 as _, 4) == 0 {
+                        let border = menus::desktop::current(k).map_or(pal().line, |look| look.border());
+                        let _ = DwmSetWindowAttribute(hw, 34, &border as *const u32 as _, 4);
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                };
+                if !dwm {
+                    let rgn = if w7 { start_region(w, h) } else { CreateRoundRectRgn(0, 0, w + 1, h + 1, d, d) };
+                    SetWindowRgn(hw, rgn, 1);
+                }
             }
             FH.set(hw);
             FLY.set(Some(k));

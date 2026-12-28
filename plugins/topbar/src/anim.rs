@@ -98,7 +98,7 @@ pub(super) unsafe fn hv(key: i32, on: bool) -> f32 {
         let e = m.entry(key).or_insert((0.0, now));
         let dt = now.saturating_sub(e.1).min(50) as f32; // a long pause must not make the first frame jump
         e.1 = now;
-        let (up, down) = if mac() { (85.0, 150.0) } else { (130.0, 180.0) };
+        let (up, down) = if mac() { (85.0, 150.0) } else if style().is_win11() { (75.0, 110.0) } else { (130.0, 180.0) };
         e.0 = if e.0 < target { (e.0 + dt / up).min(target) } else { (e.0 - dt / down).max(target) };
         e.0
     });

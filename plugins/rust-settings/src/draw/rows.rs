@@ -28,7 +28,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                 let r = RECT { left: cl, top: row_y(from) + if heads[from] { p(HEAD_GAP) } else { 0 }, right: cr, bottom: row_y(end) };
                 if r.bottom > view.top && r.top < view.bottom {
                     // a list of hundreds of rows: only its part near the window is a shape
-                    glass::card(g, RECT { top: r.top.max(view.top - p(60)), bottom: r.bottom.min(view.bottom + p(60)), ..r }, &t, rd(28));
+                    glass::card(g, RECT { top: r.top.max(view.top - p(60)), bottom: r.bottom.min(view.bottom + p(60)), ..r }, &t, rd(16));
                 }
             }
         });
@@ -54,12 +54,12 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                 }
                 if found == Some(i) {
                     // the row a search result opened, until another page opens
-                    glass::fill_rounded_on(g, inset(r, p(4)), t.fg, 0.1, rd(20));
+                    glass::fill_rounded_on(g, inset(r, p(4)), t.fg, 0.08, rd(10));
                     glass::fill_rounded_on(g, RECT { left: r.left + p(6), top: r.top + p(14), right: r.left + p(9), bottom: r.bottom - p(14) }, t.accent, 1.0, rd(3));
                 }
                 if hover == Some(i) {
                     let k = fx::FX.with_borrow_mut(|f| f.row_hover(hover));
-                    glass::fill_rounded_on(g, inset(r, p(4)), t.fg, 0.07 * k, rd(20));
+                    glass::fill_rounded_on(g, inset(r, p(4)), t.fg, 0.06 * k, rd(10));
                 }
             });
             let (row, hint) = match row { Row::Hint(inner, h) => (inner.as_ref(), Some(h.as_str())), r => (r, None) };
@@ -130,7 +130,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     row_label(ink, label, hint, r, lr, if matches!(op, Op::Hidden) { t.accent } else { t.fg }, t.dim, &p);
                     if list {
                         let f = RECT { left: inner.right - fw, right: inner.right + p(6), top: r.top + p(10), bottom: r.bottom - p(10) };
-                        glass::with_canvas(mem, |g| glass::field(g, f, &t, rd(16), if open { 1.0 } else { 0.0 }));
+                        glass::with_canvas(mem, |g| glass::field(g, f, &t, rd(10), if open { 1.0 } else { 0.0 }));
                     }
                     let vr = RECT { left: inner.right - (inner.right - inner.left) * 3 / 5 + p(12), right: vr.right - if list { p(4) } else { 0 }, ..vr };
                     ink.body(14.5, &value, vr, if open { t.accent } else if list { t.fg } else { t.dim }, DT_RIGHT);
@@ -195,7 +195,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     let (path, mtime) = preview.get_or_insert_with(|| {
                         backdrop::shown(playing.get_or_insert_with(winrust_common::live_wallpaper::Live::load))
                     });
-                    preview_picture(mem, RECT { left: mid - w / 2, top: top + p(10), right: mid - w / 2 + w, bottom: top + p(10) + h }, rd(12), (path.as_deref(), *mtime));
+                    preview_picture(mem, RECT { left: mid - w / 2, top: top + p(10), right: mid - w / 2 + w, bottom: top + p(10) + h }, rd(10), (path.as_deref(), *mtime));
                     RestoreDC(mem, sv);
                 }
                 Row::PowerOrder => topbar_opts::position_ui::paint_power_order(mem, ink, r, &t, a.dpi),

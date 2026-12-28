@@ -263,8 +263,8 @@ pub(crate) fn cli(args: &[String]) -> i32 {
         ["autoupdate", "now"] => {
             let r = manual_check(|new| {
                 let old = current();
-                let prompt = tf!("Установить WinRust {new} вместо {old}? Локальные изменения будут заменены.", "Install WinRust {new} over {old}? This replaces local builds.", ar: "هل تريد تثبيت WinRust {new} فوق {old}؟ سيستبدل هذا الإصدارات المحلية.", tw: "要將 WinRust 從 {old} 更新到 {new} 嗎？更新會覆蓋目前的客製版本。", uk: "Установити WinRust {new} замість {old}? Локальні збірки буде замінено.", es: "¿Instalar WinRust {new} sobre {old}? Esto reemplaza las compilaciones locales.", de: "WinRust {new} über {old} installieren? Lokale Builds werden dabei ersetzt.", pl: "Zainstalować WinRust {new} w miejsce {old}? To zastąpi lokalne kompilacje.");
-                unsafe { MessageBoxW(std::ptr::null_mut(), wide(&prompt).as_ptr(), wide("WinRust").as_ptr(), MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES }
+                let prompt = tf!("Установить WinRusty {new} вместо {old}? Локальные изменения будут заменены.", "Install WinRusty {new} over {old}? This replaces local builds.", ar: "هل تريد تثبيت WinRusty {new} فوق {old}؟ سيستبدل هذا الإصدارات المحلية.", tw: "要將 WinRusty 從 {old} 更新到 {new} 嗎？更新會覆蓋目前的客製版本。", uk: "Установити WinRusty {new} замість {old}? Локальні збірки буде замінено.", es: "¿Instalar WinRusty {new} sobre {old}? Esto reemplaza las compilaciones locales.", de: "WinRusty {new} über {old} installieren? Lokale Builds werden dabei ersetzt.", pl: "Zainstalować WinRusty {new} w miejsce {old}? To zastąpi lokalne kompilacje.");
+                unsafe { MessageBoxW(std::ptr::null_mut(), wide(&prompt).as_ptr(), wide("WinRusty").as_ptr(), MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES }
             });
             let text = match &r {
                 Ok(m) if m.is_empty() => t!("Всё актуально", "Up to date", ar: "محدّث", ja: "最新です", pt: "Atualizado", zh: "已是最新", es: "Al día", de: "Auf dem neuesten Stand", fr: "À jour", tr: "Güncel", tw: "已是最新版本", ko: "최신 상태입니다", uk: "Усе актуально", pl: "Aktualne").to_string(),
@@ -272,7 +272,7 @@ pub(crate) fn cli(args: &[String]) -> i32 {
             };
             let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
             let icon = if r.is_ok() { MB_ICONINFORMATION } else { MB_ICONWARNING };
-            unsafe { MessageBoxW(std::ptr::null_mut(), wide(&text).as_ptr(), wide("WinRust").as_ptr(), icon) };
+            unsafe { MessageBoxW(std::ptr::null_mut(), wide(&text).as_ptr(), wide("WinRusty").as_ptr(), icon) };
             r
         }
         ["autoupdate", "on"] => set_autoupdate(true),

@@ -1,8 +1,10 @@
 # Code signing policy
 
-**Status:** WinRust releases are **not code-signed yet**, so Windows SmartScreen may warn about them. We intend to apply to the SignPath Foundation. If accepted, this applies to signed releases:
+**Status:** WinRusty releases are **not code-signed yet**, so Windows SmartScreen may warn about them. We intend to apply to the SignPath Foundation. If accepted, this applies to signed releases:
 
 > Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/)
+
+For details on why unsigned builds trigger Defender/SmartScreen warnings, SHA-256 verification, building from source, local dev signing (`scripts/sign-dev.ps1`), and reporting false positives to Microsoft, see [docs/DEFENDER_AND_VERIFICATION.md](docs/DEFENDER_AND_VERIFICATION.md).
 
 ## Team
 

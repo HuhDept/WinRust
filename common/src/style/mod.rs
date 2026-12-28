@@ -87,9 +87,13 @@ pub enum Style {
     Mac,      // Oxid: a Liquid Glass dock hugging its icons, glass menus, Inter type
     Sakura,     // blush pink, light, with soft glows
     Lagoon,     // deep turquoise, dark, with soft glows
+    Win11Fluent, // crisp Win11 charcoal with Fluent sky accent
+    Nord,       // classic Nord frost palette
+    Obsidian,   // deep OLED-friendly charcoal with cyan accent
+    Sandstone,  // warm editorial light palette with amber accent
 }
 
-pub const ALL: [Style; 14] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7, Style::Win7Dark, Style::Win11Light, Style::Win11Dark, Style::Mac, Style::Sakura, Style::Lagoon];
+pub const ALL: [Style; 18] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7, Style::Win7Dark, Style::Win11Light, Style::Win11Dark, Style::Mac, Style::Sakura, Style::Lagoon, Style::Win11Fluent, Style::Nord, Style::Obsidian, Style::Sandstone];
 
 impl Style {
     pub fn name(self) -> &'static str {
@@ -108,6 +112,10 @@ impl Style {
             Style::Win11Light => "win11-light",
             Style::Win11Dark => "win11-dark",
             Style::Mac => "oxid",
+            Style::Win11Fluent => "win11-fluent",
+            Style::Nord => "nord",
+            Style::Obsidian => "obsidian",
+            Style::Sandstone => "sandstone",
         }
     }
     /// The name the user sees.
@@ -127,6 +135,10 @@ impl Style {
             Style::Mac => "Oxid",
             Style::Sakura => crate::t!("Сакура", "Sakura", ar: "ساكورا", ja: "さくら", pt: "Sakura", zh: "樱花", es: "Sakura", tw: "櫻花", uk: "Сакура", fr: "Sakura", de: "Sakura", tr: "Sakura", ko: "벚꽃", pl: "Sakura"),
             Style::Lagoon => crate::t!("Лагуна", "Lagoon", ar: "لاغون", ja: "ラグーン", pt: "Lagoa", zh: "泻湖", es: "Laguna", tw: "潟湖", uk: "Лагуна", fr: "Lagon", de: "Lagune", tr: "Lagün", ko: "라군", pl: "Laguna"),
+            Style::Win11Fluent => "Windows 11 Fluent",
+            Style::Nord => "Nord",
+            Style::Obsidian => "Obsidian",
+            Style::Sandstone => "Sandstone",
         }
     }
     /// Unknown or empty text (no file yet, a hand edit) is the normal style.
@@ -149,6 +161,10 @@ impl Style {
     pub fn is_win7(self) -> bool {
         matches!(self, Style::Win7 | Style::Win7Dark)
     }
+    /// The Windows 11 look family: native Fluent geometry, tight corners, crisp 1px hairlines, and snappy timings.
+    pub fn is_win11(self) -> bool {
+        matches!(self, Self::Win11Light | Self::Win11Dark | Self::Win11Fluent)
+    }
     /// Frosted glass: the bar and its panels blur what is behind them (DWM acrylic), drawn on black that DWM keys out.
     pub fn glass(self) -> bool {
         self == Style::Mac
@@ -166,7 +182,7 @@ impl Style {
     }
     /// Dark text on a light background.
     pub fn light(self) -> bool {
-        matches!(self, Style::Road | Style::Win98 | Style::Win11Light | Style::Sakura) || (self == Style::Mac && mac_light())
+        matches!(self, Style::Road | Style::Win98 | Style::Win11Light | Style::Sakura | Style::Sandstone) || (self == Style::Mac && mac_light())
     }
 }
 
@@ -339,6 +355,29 @@ mod tests {
         assert_eq!(PALS[10].bg, rgb(32, 32, 32));
         assert_eq!(PALS[9].accent, rgb(0, 103, 192));
         assert_eq!(PALS[10].accent, rgb(96, 205, 255));
+    }
+
+    #[test]
+    fn curated_themes_and_is_win11_family() {
+        assert_eq!(ALL.len(), 18);
+        assert_eq!(PALS.len(), 18);
+        assert_eq!(Style::parse("win11-fluent"), Style::Win11Fluent);
+        assert_eq!(Style::parse("NORD"), Style::Nord);
+        assert_eq!(Style::parse("obsidian"), Style::Obsidian);
+        assert_eq!(Style::parse("Sandstone"), Style::Sandstone);
+
+        assert!(Style::Win11Light.is_win11());
+        assert!(Style::Win11Dark.is_win11());
+        assert!(Style::Win11Fluent.is_win11());
+        assert!(!Style::Normal.is_win11() && !Style::Nord.is_win11() && !Style::Obsidian.is_win11() && !Style::Sandstone.is_win11() && !Style::Win7Dark.is_win11());
+
+        assert!(!Style::Win11Fluent.light() && !Style::Nord.light() && !Style::Obsidian.light());
+        assert!(Style::Sandstone.light());
+        assert_eq!(PALS[14].bg, rgb(28, 28, 31));
+        assert_eq!(PALS[14].accent, rgb(96, 205, 255));
+        assert_eq!(PALS[15].bg, rgb(46, 52, 64));
+        assert_eq!(PALS[16].bg, rgb(17, 17, 20));
+        assert_eq!(PALS[17].bg, rgb(245, 242, 235));
     }
 
     #[test]

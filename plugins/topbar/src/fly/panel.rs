@@ -110,7 +110,8 @@ pub(super) fn opening_opacity(now: u64) -> f32 {
     if !winrust_common::motion::enabled() {
         return 1.0; // there at once with Windows' animation effects off
     }
-    let t = (now.saturating_sub(T0.get()) as f32 / 220.0).min(1.0);
+    let dur = if style().is_win11() { 130.0 } else { 220.0 };
+    let t = (now.saturating_sub(T0.get()) as f32 / dur).min(1.0);
     1.0 - (1.0 - t).powi(3)
 }
 
@@ -146,7 +147,8 @@ pub(super) unsafe fn anim_step(hw: HWND) {
         return;
     }
     if hw == g {
-        let t = (now.saturating_sub(gt0) as f32 / 150.0).min(1.0);
+        let dur = if style().is_win11() { 95.0 } else { 150.0 };
+        let t = (now.saturating_sub(gt0) as f32 / dur).min(1.0);
         let q = t * t;
         SetLayeredWindowAttributes(hw, 0, crate::paint::atmosphere::fade(1.0 - q), LWA_ALPHA);
         SetWindowPos(hw, null_mut(), gpos.0, gpos.1 + (q * sc(10) as f32) as i32, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
@@ -160,7 +162,8 @@ pub(super) unsafe fn anim_step(hw: HWND) {
         SetLayeredWindowAttributes(hw, 0, crate::paint::atmosphere::fade(p), LWA_ALPHA);
         let (x, y) = FIN.get();
         SetWindowPos(hw, null_mut(), x, y + ((1.0 - p) * sc(14) as f32) as i32, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-        if now.saturating_sub(T0.get()) >= 220 {
+        let open_ms = if style().is_win11() { 130 } else { 220 };
+        if now.saturating_sub(T0.get()) >= open_ms {
             if is_open(Kind::Cal) { hover_calendar(hw); }
             KillTimer(hw, 3);
         } else {

@@ -191,7 +191,6 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: boo
     let hot = |n: Nav| if a.nav_hover == Some(n) { 1.0 } else { 0.0 };
     let (lg, mini) = header(a.dpi, mini::button_visible());
     let (sp, us, foot) = (search_pill(a.dpi), user_pill(ch, a.dpi), ch - p(FOOT));
-    let tint = |c: u32| if t.themed { mix(t.fg, t.accent, 0.22) } else if t.square { t.accent } else if t.light { c } else { mix(c, rgb(255, 255, 255), 0.3) };
     let row = |i: usize| RECT { left: p(16), top: p(NAV_TOP + NAV_H * i as i32) - scroll, right: p(SIDE - 16), bottom: p(NAV_TOP + NAV_H * (i as i32 + 1) - 3) - scroll };
     let shown = |r: &RECT| r.bottom > p(NAV_TOP) && r.top < foot;
     let current = |e: &find::Hit| !a.home && e.page == a.page && e.name.is_empty();
@@ -210,24 +209,24 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: boo
         };
         glass::with_canvas(mem, |g| {
             if let Some(mini) = mini {
-                glass::card(g, mini, t, rd(22));
-                glass::fill_rounded_on(g, mini, t.accent, 0.1 + 0.14 * hot(Nav::Mini), rd(22));
+                glass::card(g, mini, t, rd(16));
+                glass::fill_rounded_on(g, mini, t.accent, 0.1 + 0.14 * hot(Nav::Mini), rd(16));
             }
-            glass::card(g, lg, t, rd(24));
+            glass::card(g, lg, t, rd(16));
             if a.home {
-                glass::chosen(g, lg, t, rd(24));
+                glass::chosen(g, lg, t, rd(16));
             } else {
-                glass::fill_rounded_on(g, lg, t.fg, 0.05 * hot(Nav::Logo), rd(24));
+                glass::fill_rounded_on(g, lg, t.fg, 0.05 * hot(Nav::Logo), rd(16));
             }
             let mark = RECT { left: lg.left + p(10), top: lg.top + p(12), right: lg.left + p(42), bottom: lg.top + p(44) };
-            glass::fill_rounded_on(g, mark, if t.light || t.themed { t.accent } else { mix(t.accent, rgb(255, 255, 255), 0.25) }, if t.square || t.themed { 1.0 } else { 0.75 }, rd(16));
-            glass::field(g, sp, t, rd(30), hot(Nav::Search));
+            glass::fill_rounded_on(g, mark, if t.light || t.themed { t.accent } else { mix(t.accent, rgb(255, 255, 255), 0.25) }, if t.square || t.themed { 1.0 } else { 0.85 }, rd(10));
+            glass::field(g, sp, t, rd(10), hot(Nav::Search));
             if searching {
                 let r = RECT { left: sp.left + 1, top: sp.top + 1, right: sp.right - 1, bottom: sp.bottom - 1 };
-                glass::fill_rounded_on(g, r, t.card, 1.0, rd(30) - 2); // the solid colour of the edit control in it
+                glass::fill_rounded_on(g, r, t.card, 1.0, rd(10) - 2); // the solid colour of the edit control in it
             }
             glass::fill_rounded_on(g, RECT { left: p(16), top: foot, right: p(SIDE - 16), bottom: foot + 1 }, t.fg, 0.13, 0);
-            glass::field(g, us, t, rd(16), hot(Nav::User));
+            glass::field(g, us, t, rd(10), hot(Nav::User));
         });
         header::labels(ink, lg, mini, a.dpi, t);
         ink.icon(14.0, "\u{E721}", RECT { right: sp.left + p(30), ..sp }, t.dim, DT_CENTER);
@@ -248,26 +247,26 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: boo
         glass::with_canvas(mem, |g| {
             for (i, e) in list.iter().enumerate().filter(|(i, _)| shown(&row(*i))) {
                 if current(e) {
-                    glass::chosen(g, row(i), t, rd(16));
+                    glass::chosen(g, row(i), t, rd(10));
                 } else {
-                    glass::fill_rounded_on(g, row(i), t.fg, 0.07 * hot(Nav::Item(i)), rd(16));
+                    glass::fill_rounded_on(g, row(i), t.fg, 0.06 * hot(Nav::Item(i)), rd(10));
                 }
             }
             for (i, b, w) in &badges {
                 match b {
-                    overview::Badge::Good(_) => glass::fill_rounded_on(g, pill(*i, *w), t.online.unwrap_or(t.good), if t.themed { winrust_common::style::atmos::ONLINE_TINT } else { 0.18 }, rd(20)),
-                    overview::Badge::Plain(_) => glass::fill_rounded_on(g, pill(*i, *w), t.fg, 0.12, rd(20)),
+                    overview::Badge::Good(_) => glass::fill_rounded_on(g, pill(*i, *w), t.online.unwrap_or(t.good), if t.themed { winrust_common::style::atmos::ONLINE_TINT } else { 0.18 }, rd(10)),
+                    overview::Badge::Plain(_) => glass::fill_rounded_on(g, pill(*i, *w), t.fg, 0.12, rd(10)),
                     _ => {}
                 }
             }
         });
         for (i, e) in list.iter().enumerate().filter(|(i, _)| shown(&row(*i))) {
             let r = row(i);
-            let (glyph, color) = ICONS[e.page];
+            let (glyph, _) = ICONS[e.page];
             let on = current(e);
-            ink.icon(16.0, glyph, RECT { left: r.left + p(8), right: r.left + p(28), ..r }, tint(color), DT_CENTER);
+            ink.icon(16.0, glyph, RECT { left: r.left + p(8), right: r.left + p(28), ..r }, if on { t.accent } else { t.dim }, DT_CENTER);
             let room = badges.iter().find(|b| b.0 == i).map_or(0, |b| b.2 + p(6));
-            ink.body(13.5, &line_text(e, &list, &a.pages), RECT { left: r.left + p(36), right: r.right - p(8) - room, ..r }, if on || t.square { t.fg } else { mix(t.dim, t.fg, 0.8) }, DT_LEFT);
+            ink.body(13.5, &line_text(e, &list, &a.pages), RECT { left: r.left + p(36), right: r.right - p(8) - room, ..r }, if on || t.square { t.fg } else { mix(t.dim, t.fg, 0.72) }, DT_LEFT);
         }
         for (i, b, w) in &badges {
             let r = pill(*i, *w);

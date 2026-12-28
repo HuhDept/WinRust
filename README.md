@@ -1,8 +1,8 @@
-<p align="center"><img src="assets/logo.svg" alt="WinRust" width="120"></p>
+<p align="center"><img src="assets/logo.svg" alt="WinRusty" width="120"></p>
 
-<h1 align="center">WinRust</h1>
+<h1 align="center">WinRusty</h1>
 
-<p align="center"><b>Your Windows, minus the bloat.</b><br>The taskbar, File Explorer, file search and Task Manager rebuilt in Rust: native, tiny and fast.</p>
+<p align="center"><b>Your Windows, minus the bloat.</b><br>The taskbar, File Explorer, file search and Task Manager rebuilt in Rust: native, tiny and fast.<br><sub>Fork of <a href="https://github.com/HuhDept/WinRust">HuhDept/WinRust</a>.</sub></p>
 
 <p align="center">
   <a href="https://github.com/HuhDept/WinRust/releases/latest"><img src="https://img.shields.io/github/v/release/HuhDept/WinRust?style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>
@@ -20,13 +20,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/HuhDept/WinRust/releases/latest"><b>Download WinRust.exe</b></a> ·
+  <a href="https://github.com/franktj91/WinRusty/releases/latest"><b>Download WinRusty.exe</b></a> ·
   <a href="#install">Install</a> ·
   <a href="#what-gets-installed">What's inside</a> ·
   <a href="#benchmark">Benchmarks</a> ·
   <a href="#community">Community</a> ·
   <a href="https://discord.gg/5H4r7kBsxP">Discord</a> ·
-  <a href="CODE_SIGNING.md">Code signing policy</a>
+  <a href="CODE_SIGNING.md">Code signing policy</a> ·
+  <a href="docs/DEFENDER_AND_VERIFICATION.md">Defender &amp; verification</a>
 </p>
 
 <p align="center"><b>English</b> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a></p>
@@ -129,7 +130,7 @@ To check what you downloaded:
 - `Get-FileHash WinRust.exe` must match the hash in the same release's `manifest.txt` (signed with the project's key, the auto-updater checks the same file);
 - all the source is in this repository, and CI builds and tests every push.
 
-If the installer says a file was removed, your antivirus took it: restore it from quarantine, and please report it to the vendor as a false positive (most have a web form for that).
+If the installer says a file was removed, your antivirus took it: restore it from quarantine, and please report it to the vendor as a false positive (most have a web form for that). For full details on Defender/SmartScreen false positives, SHA-256 verification, building from source, local dev signing (`scripts/sign-dev.ps1`), and Microsoft Security Intelligence submissions, see [docs/DEFENDER_AND_VERIFICATION.md](docs/DEFENDER_AND_VERIFICATION.md).
 
 ## Remove
 

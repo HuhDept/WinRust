@@ -16,8 +16,9 @@ pub(super) unsafe fn frosted_layer(dc: HDC, cr: RECT, flat: bool) {
     let h = cr.bottom;
     let lit = mix(pal().bg, pal().text, 0.045);
     let themed = i18n::style::atmos::current().is_some();
+    let w11 = style().is_win11();
     // The themed backdrop fills every pixel, including at zero grain.
-    if !themed && vert() {
+    if !themed && (vert() || w11) {
         fill(dc, cr, pal().bg, 0);
     } else if !themed {
         for y in 0..h {
@@ -37,7 +38,7 @@ pub(super) unsafe fn frosted_layer(dc: HDC, cr: RECT, flat: bool) {
     if !vert() {
         fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + 1 }, pal().line, 0);
     }
-    if !at_top() && !vert() && !themed {
+    if !at_top() && !vert() && !themed && !w11 {
         fill(dc, RECT { left: 0, top: 1, right: cr.right, bottom: 2 }, mix(pal().bg, pal().text, 0.08), 0);
     }
 }

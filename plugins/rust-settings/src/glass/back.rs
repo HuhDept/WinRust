@@ -16,9 +16,9 @@ fn settings_dir() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("WinRust"))
 }
 
-/// Parses `settings-no-aurora.txt`: `"1"` disables Aurora; absent or any other content keeps it enabled.
+/// Parses `settings-no-aurora.txt`: `"0"` explicitly enables Aurora; absent, `"1"`, or any other content keeps it disabled by default.
 pub(super) fn parse_aurora_enabled(text: Option<&str>) -> bool {
-    text.map(str::trim) != Some("1")
+    text.map(str::trim) == Some("0")
 }
 
 /// Reads the Aurora preference from `dir` without touching the in-process cache or `%APPDATA%`.
@@ -27,22 +27,14 @@ pub(super) fn aurora_enabled_in(dir: Option<&Path>) -> bool {
     parse_aurora_enabled(text.as_deref())
 }
 
-/// Persists the Aurora preference in `dir` atomically (removing the flag file when re-enabled).
+/// Persists the Aurora preference in `dir` atomically (`"0"` = enabled, `"1"` = disabled).
 pub(super) fn set_aurora_enabled_in(dir: Option<&Path>, on: bool) -> io::Result<()> {
     let dir = dir.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "APPDATA"))?;
     let path = dir.join(NO_AURORA_FILE);
-    if on {
-        match std::fs::remove_file(&path) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(e),
-        }
-    } else {
-        style::write_atomic_bytes(&path, b"1")
-    }
+    style::write_atomic_bytes(&path, if on { b"0" } else { b"1" })
 }
 
-/// Whether the Aurora gradient backdrop is enabled in Settings (default: `true`).
+/// Whether the Aurora gradient backdrop is enabled in Settings (default: `false`).
 pub(crate) fn aurora_enabled() -> bool {
     match AURORA_CACHE.load(Relaxed) {
         0 => false,
@@ -97,12 +89,12 @@ struct Glow {
 }
 
 const GLOWS: [Glow; 6] = [
-    Glow { at: (0.90, 0.16), r: (0.34, 0.26), tilt: -0.5, color: rgb(86, 186, 172), a: 0.50 },
-    Glow { at: (0.72, 0.84), r: (0.42, 0.16), tilt: -0.45, color: rgb(66, 158, 168), a: 0.42 },
-    Glow { at: (0.40, 0.56), r: (0.30, 0.22), tilt: -0.6, color: rgb(98, 140, 226), a: 0.46 },
-    Glow { at: (0.10, 0.82), r: (0.26, 0.24), tilt: 0.0, color: rgb(128, 96, 196), a: 0.34 },
-    Glow { at: (0.14, 0.12), r: (0.26, 0.26), tilt: 0.0, color: rgb(122, 124, 190), a: 0.30 },
-    Glow { at: (1.02, 0.98), r: (0.30, 0.30), tilt: 0.0, color: rgb(64, 96, 176), a: 0.28 },
+    Glow { at: (0.90, 0.16), r: (0.34, 0.26), tilt: -0.5, color: rgb(86, 186, 172), a: 0.30 },
+    Glow { at: (0.72, 0.84), r: (0.42, 0.16), tilt: -0.45, color: rgb(66, 158, 168), a: 0.24 },
+    Glow { at: (0.40, 0.56), r: (0.30, 0.22), tilt: -0.6, color: rgb(98, 140, 226), a: 0.26 },
+    Glow { at: (0.10, 0.82), r: (0.26, 0.24), tilt: 0.0, color: rgb(128, 96, 196), a: 0.20 },
+    Glow { at: (0.14, 0.12), r: (0.26, 0.26), tilt: 0.0, color: rgb(122, 124, 190), a: 0.18 },
+    Glow { at: (1.02, 0.98), r: (0.30, 0.30), tilt: 0.0, color: rgb(64, 96, 176), a: 0.16 },
 ];
 
 const CELL: usize = 16;
@@ -310,23 +302,24 @@ mod tests {
     fn aurora_preference_round_trips_in_temp_dir() {
         let dir = std::env::temp_dir().join(format!("winrust-settings-aurora-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(aurora_enabled_in(Some(&dir)), "missing file defaults to aurora ON");
-        assert!(aurora_enabled_in(None));
-        assert!(set_aurora_enabled_in(None, false).is_err());
+        assert!(!aurora_enabled_in(Some(&dir)), "missing file defaults to aurora OFF");
+        assert!(!aurora_enabled_in(None));
+        assert!(set_aurora_enabled_in(None, true).is_err());
+
+        set_aurora_enabled_in(Some(&dir), true).unwrap();
+        assert!(aurora_enabled_in(Some(&dir)));
+        assert_eq!(std::fs::read_to_string(dir.join(NO_AURORA_FILE)).unwrap(), "0");
 
         set_aurora_enabled_in(Some(&dir), false).unwrap();
         assert!(!aurora_enabled_in(Some(&dir)));
         assert_eq!(std::fs::read_to_string(dir.join(NO_AURORA_FILE)).unwrap(), "1");
+        // Calling set(false) again stays idempotent.
+        set_aurora_enabled_in(Some(&dir), false).unwrap();
 
-        set_aurora_enabled_in(Some(&dir), true).unwrap();
-        assert!(aurora_enabled_in(Some(&dir)));
-        assert!(!dir.join(NO_AURORA_FILE).exists());
-        // Calling set(true) again when already absent stays idempotent.
-        set_aurora_enabled_in(Some(&dir), true).unwrap();
-
-        assert!(parse_aurora_enabled(None));
+        assert!(!parse_aurora_enabled(None));
         assert!(parse_aurora_enabled(Some("0")));
-        assert!(parse_aurora_enabled(Some("")));
+        assert!(parse_aurora_enabled(Some(" 0\r\n")));
+        assert!(!parse_aurora_enabled(Some("")));
         assert!(!parse_aurora_enabled(Some("1")));
         assert!(!parse_aurora_enabled(Some(" 1\r\n")));
         let _ = std::fs::remove_dir_all(&dir);

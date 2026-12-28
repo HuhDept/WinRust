@@ -140,7 +140,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     FillRect(mem, &RECT { left: 0, top: px(63.0), right: cw, bottom: px(65.0) }, abr);
     DeleteObject(abr);
 
-    let title = if is_demo { "WinRust Updater (Demo)" } else { "WinRust Updater" };
+    let title = if is_demo { "WinRusty Updater (Demo)" } else { "WinRusty Updater" };
     draw_txt(mem, title, [24.0, 12.0, UW_W - 24.0, 38.0], 19.0, 600, TEXT, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
     let ver_line = tf!("Установлена версия {} · Проверка: {}", "Installed {} · Last check: {}", ar: "المثبّت {} · آخر تحقق: {}", ja: "インストール済み {} · 最終確認: {}", pt: "Instalado {} · Última verificação: {}", zh: "已安装 {} · 上次检查：{}", es: "Instalado {} · Última comprobación: {}", de: "Installiert {} · Letzte Prüfung: {}", fr: "Installé {} · Dernière vérification : {}", tr: "Kurulu {} · Son denetim: {}", tw: "已安裝 {} · 上次檢查：{}", ko: "설치됨 {} · 마지막 확인: {}", uk: "Встановлена версія {} · Перевірка: {}", pl: "Zainstalowano {} · Ostatnie sprawdzenie: {}", update::tracked_version(), fmt_age(checked));
     draw_txt(mem, &ver_line, [24.0, 38.0, UW_W - 24.0, 58.0], 12.0, 400, DIM, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
@@ -207,7 +207,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     let lb = list_box(prog_active);
     round_box(g, lb, 6.0, PANEL, BORDER);
     if components.is_empty() {
-        draw_txt(mem, t!("Компоненты WinRust не найдены", "No WinRust components installed", ar: "لا توجد مكونات WinRust مثبّتة", ja: "WinRust コンポーネントが見つかりません", pt: "Nenhum componente instalado", zh: "未找到已安装的 WinRust 组件", es: "No hay componentes de WinRust instalados", de: "Keine WinRust-Komponenten installiert", fr: "Aucun composant WinRust installé", tr: "Kurulu WinRust bileşeni yok", tw: "找不到已安裝的 WinRust 元件", ko: "설치된 WinRust 구성 요소가 없습니다", uk: "Компоненти WinRust не знайдено", pl: "Brak zainstalowanych składników WinRust"), [36.0, lb[1] + 10.0, UW_W - 36.0, lb[1] + 38.0], 13.0, 400, DIM, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+        draw_txt(mem, t!("Компоненты WinRusty не найдены", "No WinRusty components installed", ar: "لا توجد مكونات WinRusty مثبّتة", ja: "WinRusty コンポーネントが見つかりません", pt: "Nenhum componente instalado", zh: "未找到已安装的 WinRusty 组件", es: "No hay componentes de WinRusty instalados", de: "Keine WinRusty-Komponenten installiert", fr: "Aucun composant WinRusty installé", tr: "Kurulu WinRusty bileşeni yok", tw: "找不到已安裝的 WinRusty 元件", ko: "설치된 WinRusty 구성 요소가 없습니다", uk: "Компоненти WinRusty не знайдено", pl: "Brak zainstalowanych składników WinRusty"), [36.0, lb[1] + 10.0, UW_W - 36.0, lb[1] + 38.0], 13.0, 400, DIM, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
     } else {
         let rh = row_h();
         let max_rows = max_visible_rows(prog_active);

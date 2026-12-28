@@ -252,7 +252,7 @@ pub(crate) fn bar_btn_inset() -> i32 {
 
 /// Corner radius of the bar's app buttons.
 pub(crate) fn bar_btn_rad() -> i32 {
-    sc(if win7() { 7 } else { 8 })
+    sc(if win7() { 7 } else if style().is_win11() { 4 } else { 8 })
 }
 
 /// Distance from a button's bottom edge to the running-app mark.

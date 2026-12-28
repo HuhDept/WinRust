@@ -35,12 +35,11 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
     let visible = |r: &RECT| r.bottom > p(HEAD) && r.top < ch;
     let label = |page: usize, want: &dyn Fn(&Row) -> bool| a.pages[page].rows.iter().find(|r| want(r)).and_then(find::label).unwrap_or_default();
     let above = |r: RECT, dy: i32| RECT { top: r.top - p(dy), bottom: r.top - p(dy) + p(20), ..r };
-    let white = rgb(255, 255, 255);
-    let icon = |page: usize| if t.themed { mix(t.fg, t.accent, 0.22) } else if t.square { t.accent } else if t.light { ICONS[page].1 } else { mix(ICONS[page].1, white, 0.35) };
+    let icon = |_page: usize| if t.themed { mix(t.fg, t.accent, 0.22) } else { t.dim };
     unsafe {
         glass::with_canvas(mem, |g| {
             for c in lay.cards.iter().map(on).filter(visible) {
-                glass::card(g, c, t, rd(28));
+                glass::card(g, c, t, rd(16));
             }
             for (i, (part, r)) in lay.parts.iter().enumerate() {
                 let r = on(r);
@@ -71,7 +70,7 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
                         ink.bold(13.5, &percent_text(snap.volume), row, t.fg, DT_RIGHT);
                     }
                     Part::Scale | Part::Out => {
-                        glass::field(g, r, t, rd(16), lit);
+                        glass::field(g, r, t, rd(10), lit);
                         let (value, name) = if *part == Part::Out {
                             (snap.out.as_str(), label(1, &|r| matches!(r, Row::Cycle(_, _, Op::OutDev))))
                         } else {
@@ -86,7 +85,7 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
                         let hz = d.rates[d.segs[k]];
                         if k == 0 {
                             let band = RECT { right: r.left + p(lay.cards[0].right - lay.cards[0].left - 2 * PAD), ..r };
-                            glass::field(g, band, t, rd(16), 0.0);
+                            glass::field(g, band, t, rd(10), 0.0);
                             ink.body(13.5, label(0, &|r| matches!(r, Row::Cycle(_, _, Op::Hz))), above(band, 24), mix(t.dim, t.fg, 0.6), DT_LEFT);
                         } else {
                             glass::fill_rounded_on(g, RECT { left: r.left, right: r.left + 1, top: r.top + p(8), bottom: r.bottom - p(8) }, t.fg, 0.16, 0);
@@ -94,11 +93,11 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
                         let cur = d.cur.is_some_and(|c| c.hz == hz);
                         let cell = RECT { left: r.left + p(2), top: r.top + p(2), right: r.right - p(2), bottom: r.bottom - p(2) };
                         if cur && t.themed {
-                            glass::chosen(g, cell, t, rd(13));
+                            glass::chosen(g, cell, t, rd(8));
                         } else if cur {
-                            glass::field(g, cell, t, rd(13), 1.0);
+                            glass::field(g, cell, t, rd(8), 1.0);
                         } else {
-                            glass::fill_rounded_on(g, cell, t.fg, 0.07 * lit, rd(13));
+                            glass::fill_rounded_on(g, cell, t.fg, 0.07 * lit, rd(8));
                         }
                         let s = format!("{hz} Hz");
                         if cur { ink.bold(13.5, &s, r, t.fg, DT_CENTER) } else { ink.body(13.5, &s, r, mix(t.dim, t.fg, 0.4), DT_CENTER) }
@@ -109,7 +108,7 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
                         glass::fill_rounded_on(g, RECT { top: r.bottom + p(8), bottom: r.bottom + p(8) + 1, ..r }, t.fg, 0.12, 0);
                     }
                     Part::Res => {
-                        glass::fill_rounded_on(g, r, t.fg, 0.07 * lit, rd(16));
+                        glass::fill_rounded_on(g, r, t.fg, 0.06 * lit, rd(10));
                         let text = d.cur.map_or("?".into(), |c| {
                             let best = d.best == Some((c.w, c.h));
                             format!("{} × {}{}", c.w, c.h, if best { t!(" (рекомендуется)", " (Recommended)", ar: " (موصى به)", ja: " (推奨)", pt: " (recomendada)", zh: "（推荐）", cs: " (doporučeno)", es: " (recomendada)", de: " (empfohlen)", fr: " (recommandée)", tr: " (önerilen)", tw: "（建議）", ko: " (권장)", uk: " (рекомендовано)", pl: " (zalecane)") } else { "" })
@@ -118,20 +117,20 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
                         ink.icon(11.0, "\u{E70D}", box_text, t.dim, DT_RIGHT);
                     }
                     Part::Disk => {
-                        glass::field(g, r, t, rd(16), lit);
+                        glass::field(g, r, t, rd(10), lit);
                         if let Some((letter, free, total)) = snap.disk.filter(|d| d.2 > 0) {
                             let used = (1.0 - free as f32 / total as f32).clamp(0.0, 1.0);
                             let full = RECT { right: r.left + ((r.right - r.left) as f32 * used) as i32, ..r };
-                            glass::fill_rounded_on(g, full, if used > 0.92 { t.bad } else { t.accent }, 0.38, rd(16));
+                            glass::fill_rounded_on(g, full, if used > 0.92 { t.bad } else { t.accent }, 0.38, rd(10));
                             ink.body(12.0, &disk_text(letter, free, total), RECT { left: r.left + p(8), right: r.right - p(4), ..r }, t.fg, DT_LEFT);
                         }
                     }
                     Part::Power => {
-                        glass::field(g, r, t, rd(16), lit);
+                        glass::field(g, r, t, rd(10), lit);
                         ink.body(12.0, &snap.power, RECT { left: r.left + p(8), right: r.right - p(4), ..r }, mix(t.dim, t.fg, 0.6), DT_LEFT);
                     }
                     Part::Net | Part::Bt => {
-                        glass::field(g, r, t, rd(16), lit);
+                        glass::field(g, r, t, rd(10), lit);
                         let net = *part == Part::Net;
                         let (glyph, text, dot) = if net {
                             match &snap.net {
@@ -161,19 +160,19 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
                             _ => wu_status(&wu),
                         };
                         let r = RECT { right: (r.left + p(48) + text_width(mem, a.fonts[0], &text)).min(r.right), ..r };
-                        if none { glass::chosen(g, r, t, rd(16)) } else { glass::field(g, r, t, rd(16), lit) }
+                        if none { glass::chosen(g, r, t, rd(10)) } else { glass::field(g, r, t, rd(10), lit) }
                         ink.icon(14.0, if none { "\u{E73E}" } else { "\u{E895}" }, RECT { right: r.left + p(34), ..r }, if none { sidebar::good(t) } else { icon(WU_PAGE) }, DT_CENTER);
                         ink.body(13.5, &text, RECT { left: r.left + p(36), right: r.right - p(4), ..r }, if none && t.themed { t.good } else { t.fg }, DT_LEFT);
                     }
                     Part::Check => {
                         let s = t!("Проверить", "Check now", ar: "التحقق الآن", ja: "今すぐ確認", pt: "Verificar agora", zh: "立即检查", cs: "Zkontrolovat", es: "Comprobar", de: "Jetzt prüfen", fr: "Vérifier", tr: "Şimdi denetle", tw: "立即檢查", ko: "지금 확인", uk: "Перевірити", pl: "Sprawdź teraz");
                         let r = RECT { left: (r.right - p(32) - text_width(mem, a.fonts[0], s)).max(r.left), ..r };
-                        glass::field(g, r, t, rd(16), lit);
+                        glass::field(g, r, t, rd(10), lit);
                         ink.body(13.5, s, r, if wu.busy.is_some() { t.dim } else { t.fg }, DT_CENTER);
                     }
                     Part::Tile(k) => {
                         let page = TILES[k];
-                        glass::field(g, r, t, rd(18), lit);
+                        glass::field(g, r, t, rd(10), lit);
                         let (sub, ok) = match page {
                             SECURITY_PAGE if t.themed && snap.secure.is_none() => (Some(t!("Неизвестно", "Unknown", ar: "غير معروف", ja: "不明", pt: "Desconhecido", zh: "未知", cs: "Neznámé", es: "Desconocido", de: "Unbekannt", fr: "Inconnu", tr: "Bilinmiyor", tw: "未知", ko: "알 수 없음", uk: "Невідомо").into()), None),
                             SECURITY_PAGE => (snap.secure.map(|ok| if ok { t!("Система защищена", "System protected", ar: "النظام محمي", ja: "システムは保護されています", pt: "Sistema protegido", zh: "系统受保护", cs: "Systém je chráněn", es: "Sistema protegido", de: "System geschützt", fr: "Système protégé", tr: "Sistem korunuyor", tw: "系統受保護", ko: "시스템이 보호됨", uk: "Систему захищено", pl: "System chroniony") } else { t!("Требует внимания", "Needs attention", ar: "يحتاج إلى انتباه", ja: "確認が必要です", pt: "Requer atenção", zh: "需要注意", cs: "Vyžaduje pozornost", es: "Requiere atención", de: "Aktion erforderlich", fr: "Attention requise", tr: "Dikkat gerekiyor", tw: "需要注意", ko: "주의 필요", uk: "Потребує уваги", pl: "Wymaga uwagi") }.to_string()), snap.secure),
@@ -187,7 +186,7 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
                         };
                         if t.themed && ok.is_some() {
                             let mark = RECT { left: r.left + p(5), right: r.left + p(33), top: r.top + p(10), bottom: r.bottom - p(10) };
-                            glass::fill_rounded_on(g, mark, color, 0.13, rd(28));
+                            glass::fill_rounded_on(g, mark, color, 0.13, rd(10));
                         }
                         let glyph = match (t.themed, ok) {
                             (true, Some(true)) => "\u{E73E}",

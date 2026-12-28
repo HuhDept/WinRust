@@ -27,7 +27,7 @@ pub(crate) fn lang_box() -> Box4 {
     [b[0] - 10.0 - 134.0, BTN_Y + 4.0, b[0] - 10.0, BTN_Y + BTN_H - 4.0]
 }
 
-/// "Remove WinRust": plain red text at the bottom left.
+/// "Remove WinRusty": plain red text at the bottom left.
 pub(crate) fn rollback_box() -> Box4 {
     [PAD, LINK_T, PAD + 180.0, LINK_T + LINK_H]
 }

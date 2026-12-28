@@ -50,9 +50,9 @@ fn toast_command() -> String {
 
 fn register_toast() {
     let cmd = toast_command();
-    let _ = run("reg", &["add", AUMID_KEY, "/v", "DisplayName", "/t", "REG_SZ", "/d", "WinRust Updater", "/f"]);
+    let _ = run("reg", &["add", AUMID_KEY, "/v", "DisplayName", "/t", "REG_SZ", "/d", "WinRusty Updater", "/f"]);
     let _ = run("reg", &["add", AUMID_KEY, "/v", "ShowInSettings", "/t", "REG_DWORD", "/d", "1", "/f"]);
-    let _ = run("reg", &["add", PROTO_KEY, "/ve", "/t", "REG_SZ", "/d", "URL:WinRust Update", "/f"]);
+    let _ = run("reg", &["add", PROTO_KEY, "/ve", "/t", "REG_SZ", "/d", "URL:WinRusty Update", "/f"]);
     let _ = run("reg", &["add", PROTO_KEY, "/v", "URL Protocol", "/t", "REG_SZ", "/d", "", "/f"]);
     let _ = run("reg", &["add", &format!(r"{PROTO_KEY}\shell\open\command"), "/ve", "/t", "REG_SZ", "/d", &cmd, "/f"]);
 }
@@ -82,20 +82,20 @@ fn installed(ver: &str) -> bool {
 
 pub(super) fn notify_title(ver: &str) -> String {
     if installed(ver) {
-        return tf!("WinRust обновлён до {ver}", "WinRust was updated to {ver}", ar: "حُدّث WinRust إلى {ver}", ja: "WinRust を {ver} に更新しました", pt: "WinRust foi atualizado para {ver}", zh: "WinRust 已更新到 {ver}", es: "WinRust se actualizó a {ver}", de: "WinRust wurde auf {ver} aktualisiert", fr: "WinRust a été mis à jour vers {ver}", tr: "WinRust {ver} sürümüne güncellendi", tw: "WinRust 已更新至 {ver}", ko: "WinRust가 {ver}(으)로 업데이트되었습니다", uk: "WinRust оновлено до {ver}", pl: "Zaktualizowano WinRust do {ver}");
+        return tf!("WinRusty обновлён до {ver}", "WinRusty was updated to {ver}", ar: "حُدّث WinRusty إلى {ver}", ja: "WinRusty を {ver} に更新しました", pt: "WinRusty foi atualizado para {ver}", zh: "WinRusty 已更新到 {ver}", es: "WinRusty se actualizó a {ver}", de: "WinRusty wurde auf {ver} aktualisiert", fr: "WinRusty a été mis à jour vers {ver}", tr: "WinRusty {ver} sürümüne güncellendi", tw: "WinRusty 已更新至 {ver}", ko: "WinRusty가 {ver}(으)로 업데이트되었습니다", uk: "WinRusty оновлено до {ver}", pl: "Zaktualizowano WinRusty do {ver}");
     }
     tf!(
-        "Доступно обновление WinRust {ver}",
-        "WinRust {ver} is available", ar: "WinRust {ver} متوفر",
-        ja: "WinRust {ver} が利用可能です",
-        pt: "WinRust {ver} está disponível",
-        zh: "WinRust {ver} 可用",
-        es: "WinRust {ver} está disponible",
-        de: "WinRust {ver} ist verfügbar",
-        fr: "WinRust {ver} est disponible",
-        tr: "WinRust {ver} kullanılabilir",
-        tw: "WinRust {ver} 已推出",
-        ko: "WinRust {ver} 업데이트 사용 가능", uk: "Доступне оновлення WinRust {ver}", pl: "Dostępny jest WinRust {ver}"
+        "Доступно обновление WinRusty {ver}",
+        "WinRusty {ver} is available", ar: "WinRusty {ver} متوفر",
+        ja: "WinRusty {ver} が利用可能です",
+        pt: "WinRusty {ver} está disponível",
+        zh: "WinRusty {ver} 可用",
+        es: "WinRusty {ver} está disponible",
+        de: "WinRusty {ver} ist verfügbar",
+        fr: "WinRusty {ver} est disponible",
+        tr: "WinRusty {ver} kullanılabilir",
+        tw: "WinRusty {ver} 已推出",
+        ko: "WinRusty {ver} 업데이트 사용 가능", uk: "Доступне оновлення WinRusty {ver}", pl: "Dostępny jest WinRusty {ver}"
     )
 }
 
@@ -105,16 +105,16 @@ pub(super) fn notify_body(ver: &str) -> &'static str {
     }
     t!(
         "Нажмите «Обновить», чтобы обновить установленные компоненты.",
-        "Update your installed WinRust components when you're ready.", ar: "حدّث مكونات WinRust المثبّتة لديك عندما تكون مستعدًا.",
+        "Update your installed WinRusty components when you're ready.", ar: "حدّث مكونات WinRusty المثبّتة لديك عندما تكون مستعدًا.",
         ja: "準備ができたらインストール済みコンポーネントを更新できます。",
-        pt: "Atualize seus componentes instalados do WinRust quando quiser.",
-        zh: "随时更新已安装的 WinRust 组件。",
-        es: "Actualiza los componentes instalados de WinRust cuando quieras.",
-        de: "Aktualisieren Sie Ihre installierten WinRust-Komponenten, wenn Sie bereit sind.",
-        fr: "Mettez à jour vos composants WinRust installés quand vous êtes prêt.",
-        tr: "Hazır olduğunuzda kurulu WinRust bileşenlerini güncelleyin.",
-        tw: "準備好後即可更新已安裝的 WinRust 元件。",
-        ko: "준비가 되면 설치된 WinRust 구성 요소를 업데이트하세요.", uk: "Натисніть «Оновити», щоб оновити встановлені компоненти.", pl: "Zaktualizuj zainstalowane składniki WinRust w dogodnym momencie."
+        pt: "Atualize seus componentes instalados do WinRusty quando quiser.",
+        zh: "随时更新已安装的 WinRusty 组件。",
+        es: "Actualiza los componentes instalados de WinRusty cuando quieras.",
+        de: "Aktualisieren Sie Ihre installierten WinRusty-Komponenten, wenn Sie bereit sind.",
+        fr: "Mettez à jour vos composants WinRusty installés quand vous êtes prêt.",
+        tr: "Hazır olduğunuzda kurulu WinRusty bileşenlerini güncelleyin.",
+        tw: "準備好後即可更新已安裝的 WinRusty 元件。",
+        ko: "준비가 되면 설치된 WinRusty 구성 요소를 업데이트하세요.", uk: "Натисніть «Оновити», щоб оновити встановлені компоненти.", pl: "Zaktualizuj zainstalowane składniki WinRusty w dogodnym momencie."
     )
 }
 
