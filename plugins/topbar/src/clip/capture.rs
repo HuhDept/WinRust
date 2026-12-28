@@ -68,10 +68,16 @@ unsafe fn fonts(scale: f32) -> [HFONT; 3] {
         .map(|(px, face)| CreateFontW(-((px * scale).round() as i32), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, crate::wide(face).as_ptr()))
 }
 
-/// The toolbar, its menus, the size and the lens take the scale of the monitor they are on: the one of the selection (or
-/// of the window that would become it), else the one of the pointer.
+/// What the overlay is about: the selection, or in Window mode the window a click would select. `hover_win` is only kept up
+/// to date in that mode: in the others it is a window the pointer left long ago.
+pub(super) fn active_rect(sel: Option<Rect>, mode: Mode, hover_win: Option<Rect>) -> Option<Rect> {
+    sel.or(hover_win.filter(|_| mode == Mode::Window))
+}
+
+/// The toolbar, its menus, the size and the lens take the scale of the monitor they are on: the one of `active_rect`, else
+/// the one of the pointer.
 pub(super) unsafe fn follow_monitor(s: &mut St) {
-    let p = s.sel.or(s.hover_win).map(|r| scroll::center(r.offset(s.vx, s.vy))).unwrap_or_else(|| {
+    let p = active_rect(s.sel, s.mode, s.hover_win).map(|r| scroll::center(r.offset(s.vx, s.vy))).unwrap_or_else(|| {
         let mut p: POINT = zeroed();
         GetCursorPos(&mut p);
         p
@@ -221,3 +227,12 @@ pub(super) unsafe fn run_with_key(video: bool, key: u32) {
     }
 }
 
+#[test]
+fn a_window_hovered_earlier_does_not_set_the_scale_of_another_mode() {
+    let (sel, win) = (Rect { left: 0, top: 0, right: 50, bottom: 50 }, Rect { left: 4000, top: 0, right: 4500, bottom: 400 });
+    assert_eq!(active_rect(None, Mode::Window, Some(win)), Some(win));
+    for mode in [Mode::Region, Mode::Full] {
+        assert_eq!(active_rect(None, mode, Some(win)), None, "the pointer's monitor, not the window's");
+    }
+    assert_eq!(active_rect(Some(sel), Mode::Window, Some(win)), Some(sel));
+}

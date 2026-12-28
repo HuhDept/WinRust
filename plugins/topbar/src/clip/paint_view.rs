@@ -22,8 +22,7 @@ pub(super) unsafe fn paint(hw: HWND) {
         BitBlt(hdc, p.left, p.top, pw, ph, mem, p.left, p.top, SRCCOPY);
 
         let top_bar = current_top_bar(s);
-        let active_rect = s.sel.or(if s.mode == Mode::Window { s.hover_win } else { None });
-        if let Some(r) = active_rect
+        if let Some(r) = super::capture::active_rect(s.sel, s.mode, s.hover_win)
             && r.w() > 2
             && r.h() > 2
         {
