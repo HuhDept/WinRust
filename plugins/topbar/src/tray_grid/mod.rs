@@ -164,9 +164,11 @@ mod tests {
         assert_eq!(g.dev, g.bat);
         assert_eq!(g.glyph_box(), (20, 11));
 
-        // Single CJK character ("中" / "英") shares the uniform icon slot horizontally.
-        let cjk = Grid::new(16, 30, "中", false, true);
-        assert_eq!(cjk.lang, cjk.slot);
+        // Single-character IME mode markers ("中" / "英" / "あ" / "ア" / "ｱ" / "A") share the uniform icon slot horizontally.
+        for mark in ["中", "英", "あ", "ア", "ｱ", "A"] {
+            let cjk = Grid::new(16, 30, mark, false, true);
+            assert_eq!(cjk.lang, cjk.slot);
+        }
         let cjk_v = Grid::new(16, 30, "中", true, true);
         assert_eq!(cjk_v.lang, SYS_LANG_FULL);
         assert_eq!(cjk_v.bat, cjk_v.slot + VERT_BAT_PCT_H);
