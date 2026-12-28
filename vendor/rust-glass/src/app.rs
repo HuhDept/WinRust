@@ -296,7 +296,7 @@ struct Host<A: App> {
     was_animating: bool,
     surface_failures: u32,
     error: Option<String>,
-    /// When the app asked for a frame with `request_repaint_after`.
+    /// Next scheduled wake-up time, set by `request_repaint_after` or surface retry backoff.
     wake_at: Option<Instant>,
     peaks: Peaks,
     trace: Option<Trace>,
@@ -571,7 +571,10 @@ impl<A: App> Host<A> {
                     }
                 }
                 HostCommand::OpenUrl(u) => open_url(&u),
-                HostCommand::Close => el.exit(),
+                HostCommand::Close => {
+                    self.app.close_requested(&mut self.ctx);
+                    el.exit();
+                }
                 HostCommand::Hide => {
                     if let Some(l) = &self.live {
                         l.window.set_visible(false);
