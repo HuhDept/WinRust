@@ -42,7 +42,7 @@ pub(crate) fn parse_file_id_entries(bytes: &[u8], out: &mut HashMap<String, u64>
         let raw_id = i64::from_ne_bytes(bytes[offset + FILE_ID_OFF..offset + FILE_ID_OFF + 8].try_into().unwrap());
         let Some(name_start) = offset.checked_add(NAME_OFFSET) else { break };
         let Some(name_end) = name_start.checked_add(name_len) else { break };
-        if name_len % 2 != 0 || name_end > bytes.len() { break; }
+        if !name_len.is_multiple_of(2) || name_end > bytes.len() { break; }
         if name_len > 0 {
             let units: Vec<u16> = bytes[name_start..name_end]
                 .chunks_exact(2)
