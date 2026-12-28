@@ -119,7 +119,7 @@ pub(crate) unsafe fn footer(ui: &Ui, s: &State, hover: Option<usize>) {
     if s.page == 2 {
         // the bar along the footer's top edge: how many steps are behind, or a sweep when there are none to count
         let (a, b) = match s.steps.iter().position(|&(i, _)| i == s.job) {
-            Some(q) if !REMOVING_ALL.get() => (0.0, (q as f32 + 0.5) / s.steps.len() as f32),
+            Some(q) => (0.0, (q as f32 + 0.5) / s.steps.len() as f32),
             _ => ((-0.3 + 1.3 * clock(1400)).max(0.0), (1.3 * clock(1400)).min(1.0)),
         };
         ui.shape([0.0, DESK_H, WIN_W, DESK_H + 5.0], 0.0, argb(rgb(52, 66, 82), 255));

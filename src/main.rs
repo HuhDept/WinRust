@@ -290,8 +290,15 @@ fn main() {
         let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
         let mut r = RECT { left: 0, top: 0, right: (WIN_W * s) as i32, bottom: (WIN_H * s) as i32 };
         AdjustWindowRect(&mut r, style, 0);
+        let (width, height) = (r.right - r.left, r.bottom - r.top);
+        let mut work: RECT = zeroed();
+        let (x, y) = if SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut work as *mut _ as *mut _, 0) != 0 {
+            ui::window_origin([work.left, work.top, work.right, work.bottom], width, height)
+        } else {
+            (CW_USEDEFAULT, CW_USEDEFAULT)
+        };
         let title = wide("WinRust");
-        let hwnd = CreateWindowExW(0, cls.as_ptr(), title.as_ptr(), style | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, null_mut(), null_mut(), hi, null());
+        let hwnd = CreateWindowExW(0, cls.as_ptr(), title.as_ptr(), style | WS_VISIBLE, x, y, width, height, null_mut(), null_mut(), hi, null());
         winrust_common::icons::apply(hwnd, 1);
         let h = hwnd as isize;
         thread::spawn(move || {
