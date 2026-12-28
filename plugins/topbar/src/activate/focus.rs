@@ -61,6 +61,8 @@ pub(crate) unsafe fn toggle_window(w: HWND, fg: HWND, active_now: bool) {
     }
 }
 
+/// Invalidates any older pending switch so it yields instead of stealing focus once ready.
+pub(crate) fn new_switch() -> u64 { switch::bump() }
 pub(crate) fn clear_toggle() { LAST_TOGGLE.take(); }
 
 /// Records whether `w` was maximized when minimized, so `bring` returns it maximized.
@@ -144,7 +146,11 @@ pub(super) fn take_maximized(w: HWND) -> bool {
 }
 
 pub(crate) unsafe fn restore_card(w: HWND) {
-    ShowWindowAsync(w, if take_maximized(w) { SW_SHOWMAXIMIZED } else { SW_RESTORE });
+    const RESTORE_TO_MAX: u32 = 0x0002;
+    let mut wp: WINDOWPLACEMENT = zeroed();
+    wp.length = size_of::<WINDOWPLACEMENT>() as u32;
+    let was_max = take_maximized(w) || (GetWindowPlacement(w, &mut wp) != 0 && wp.flags & RESTORE_TO_MAX != 0);
+    ShowWindowAsync(w, if was_max { SW_SHOWMAXIMIZED } else { SW_RESTORE });
 }
 
 unsafe fn bring_ex(w: HWND, fast: bool, epoch: u64) {

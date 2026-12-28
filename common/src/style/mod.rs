@@ -6,11 +6,13 @@ use std::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{HWND_BROADCAST, PostMessageW, RegisterWindowMessageW};
 
+mod aurora;
 mod backdrop;
 pub mod atmos;
 mod bar;
 mod cache;
 mod corners;
+mod dwm;
 mod font_probe;
 mod fonts;
 mod glass;
@@ -24,6 +26,7 @@ mod windows_looks;
 mod classic;
 pub use classic::finish;
 
+pub use aurora::{argb, argb_u8, aurora_pixels, colorref_to_rgb};
 pub use backdrop::{backdrop, set_glass};
 pub use bar::{
     AUTOHIDES, AutoHide, BAR_SIZES, ICON_SIZES, OPACITIES, SIDES, Side, align_left,
@@ -34,6 +37,7 @@ pub use bar::{
     try_set_icon_size, try_set_side, try_set_start_left,
 };
 pub use corners::{CORNERS, Corners, corners, try_set_corners};
+pub use dwm::{dark_title_bar_attr, set_dark_title_bar};
 pub use font_probe::icon_face_for;
 pub use fonts::{
     custom_ui_font, icon_face, load_private_fonts, mac_face, sans_face,

@@ -32,6 +32,9 @@ const ISLAND_SIZES: [u32; 5] = [1, 0, 2, 3, 4];
 const SPACINGS: [u32; 5] = [1, 2, 0, 3, 4];
 const JPG_QUALS: [u32; 6] = [60, 75, 85, 90, 95, 100];
 
+pub(super) const NO_TOASTS_FILE: &str = "topbar-no-toasts.txt";
+pub(super) fn toast_mode_index(v: u32) -> usize { match v { 0 => 0, 2 => 1, _ => 2 } }
+pub(super) fn toast_mode_value(index: usize) -> u32 { match index { 0 => 0, 1 => 2, _ => 1 } }
 pub(super) fn start_logo_index(raw: u32) -> usize {
     match raw { 1 => 1, 2 => 2, _ => 0 }
 }
@@ -160,10 +163,15 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
             t!("Windows 11", "Windows 11", ja: "Windows 11", pt: "Windows 11", zh: "Windows 11", cs: "Windows 11", es: "Windows 11", de: "Windows 11", fr: "Windows 11", tr: "Windows 11", tw: "Windows 11", ko: "Windows 11", uk: "Windows 11", pl: "Windows 11").into(),
         ], Some(start_logo_index(read_opt("topbar-start-icon.txt")))),
         32 => (vec![
-            t!("Справа", "Right", ar: "يمين", ja: "右", pt: "Direita", zh: "右侧", es: "Derecha", de: "Rechts", fr: "Droite", tr: "Sağ", tw: "右側", ko: "오른쪽", uk: "Справа").into(),
-            t!("Слева", "Left", ar: "يسار", ja: "左", pt: "Esquerda", zh: "左侧", es: "Izquierda", de: "Links", fr: "Gauche", tr: "Sol", tw: "左側", ko: "왼쪽", uk: "Зліва").into(),
+            t!("Справа", "Right", ar: "يمين", ja: "右", pt: "Direita", zh: "右侧", es: "Derecha", de: "Rechts", fr: "Droite", tr: "Sağ", tw: "右側", ko: "오른쪽", uk: "Справа", pl: "Po prawej").into(),
+            t!("Слева", "Left", ar: "يسار", ja: "左", pt: "Esquerda", zh: "左侧", es: "Izquierda", de: "Links", fr: "Gauche", tr: "Sol", tw: "左側", ko: "왼쪽", uk: "Зліва", pl: "Po lewej").into(),
         ], Some(read_opt("topbar-notify-side.txt").min(1) as usize)),
         34 => (vec![
+            t!("Авто", "Auto", ar: "تلقائي", ja: "自動", pt: "Auto", zh: "自动", cs: "Automaticky", es: "Automático", de: "Auto", fr: "Auto", tr: "Otomatik", tw: "自動", ko: "자동", uk: "Авто", pl: "Auto").into(),
+            t!("Всегда", "Always", ar: "دائمًا", ja: "常に", pt: "Sempre", zh: "始终", cs: "Vždy", es: "Siempre", de: "Immer", fr: "Toujours", tr: "Her zaman", tw: "始終", ko: "항상", uk: "Завжди", pl: "Zawsze").into(),
+            t!("Выкл.", "Off", ar: "إيقاف", ja: "オフ", pt: "Desligado", zh: "关", cs: "Vypnuto", es: "Desactivado", de: "Aus", fr: "Désactivé", tr: "Kapalı", tw: "關閉", ko: "끔", uk: "Вимк.", pl: "Wył.").into(),
+        ], Some(toast_mode_index(read_opt(NO_TOASTS_FILE)))),
+        35 => (vec![
             t!("Выкл.", "Off", ar: "إيقاف", ja: "オフ", pt: "Desligado", zh: "关", cs: "Vypnuto", es: "Desactivado", de: "Aus", fr: "Désactivé", tr: "Kapalı", tw: "關閉", ko: "끔", uk: "Вимк.", pl: "Wył.").into(),
             t!("Свернуть / Вернуть", "Minimize / Original", ar: "تصغير / الحالة الأصلية", ja: "最小化 / 元の状態", pt: "Minimizar / Original", zh: "最小化 / 恢复原状", cs: "Minimalizovat / Původní", es: "Minimizar / Original", de: "Minimieren / Original", fr: "Réduire / État d’origine", tr: "Küçült / Özgün", tw: "最小化 / 恢復原狀", ko: "최소화 / 원래 상태", uk: "Згорнути / Повернути", pl: "Minimalizuj / Oryginalny").into(),
             t!("Макс. / Обычн. / Мин.", "Max / Restore / Min", ar: "تكبير / استعادة / تصغير", ja: "最大化 / 元に戻す / 最小化", pt: "Max / Restaurar / Min", zh: "最大化 / 还原 / 最小化", cs: "Max / Obnovit / Min", es: "Máx / Restaurar / Mín", de: "Max / Normal / Min", fr: "Agrandir / Normal / Réduire", tr: "Büyüt / Geri yükle / Küçült", tw: "最大化 / 還原 / 最小化", ko: "최대화 / 복원 / 최소화", uk: "Макс. / Звич. / Мін.", pl: "Maks. / Przywróć / Min.").into(),
@@ -210,7 +218,8 @@ pub(super) fn choose(id: u8, i: usize) {
         29 => write_opt(super::HIDE_SLIDE_FILE, if i <= 2 { i as u32 } else { 0 }, 0),
         30 => write_opt("topbar-start-icon.txt", match i { 1 => 1, 2 => 2, _ => 0 }, 0),
         32 => write_opt("topbar-notify-side.txt", i.min(1) as u32, 0),
-        34 => write_opt("topbar-wheel-window.txt", wheel_window_value(i), 0),
+        34 => write_opt(NO_TOASTS_FILE, toast_mode_value(i), 0),
+        35 => write_opt("topbar-wheel-window.txt", wheel_window_value(i), 0),
         _ => { super::editors::extra_choose(id, i); }
     }
 }

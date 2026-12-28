@@ -12,7 +12,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     GetClientRect(hwnd, &mut cr);
     let h = cr.bottom;
     if cr.right <= 0 || h <= 0 { EndPaint(hwnd, &ps); return; }
-    let alpha = bar_alpha();
+    let alpha = bar_alpha_for(hwnd);
     let per_pixel = alpha < 255;
     let dib = style().glass() || per_pixel || crate::dim::enabled();
     let previous = FRAME.get().bmp;
@@ -191,7 +191,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         }
     });
 
-    draw_widgets(dc, &l, top, bot);
+    draw_widgets(dc, &l, top, bot, alpha);
     argus::place_tray(l.sys.0, l.sys.1, top, bot); // the tray stand-in Argus measures its strip's place from
     tray::note_notify_span(argus::tray_start(l.apps.0, l.sys.0), l.clock.1, cr.right, false);
     // system group: language on its own, then one pill for wifi + volume + battery (like Windows 11: they open one panel)

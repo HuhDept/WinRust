@@ -229,6 +229,5 @@ pub(crate) fn wt_uninstall() -> Result<(), String> {
     wt_restore()?; // first: with the exe gone, Notepad and the rest would not start at all
     wt_sync_links(WtSelection::EMPTY);
     wt_open_without();
-    tool_remove("wintools");
-    Ok(())
+    tool_remove("wintools")
 }

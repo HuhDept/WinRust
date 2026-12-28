@@ -123,6 +123,18 @@ pub(in crate::fly) fn grouped(keys: &[(Option<&str>, Option<&str>)], first: Vec<
     v
 }
 
+/// The .exe an entry starts, for the search by a program's file name: the Apps folder id of a desktop program, or what a
+/// shortcut without arguments opens. With arguments it is something else (a Visual Studio prompt is cmd.exe too), and so
+/// is most of what Windows' own hosts open.
+pub(super) fn program(path: &str, link: Option<&(String, bool)>) -> String {
+    let target = match path.strip_prefix(r"shell:AppsFolder\") {
+        Some(id) => winrust_common::apps::program_path(id).unwrap_or_default().to_lowercase(),
+        None => link.filter(|l| !l.1).map(|l| l.0.clone()).unwrap_or_default(),
+    };
+    let file = target.rsplit('\\').next().unwrap_or_default();
+    if file.ends_with(".exe") && !["explorer.exe", "rundll32.exe", "mmc.exe", "control.exe"].contains(&file) { target } else { String::new() }
+}
+
 // Resolve package dates and shortcut aliases while the Start Menu folders are still being read.
 pub(super) fn catalog() -> Vec<(String, String, Option<String>, u64)> {
     let _com = Apartment::new();

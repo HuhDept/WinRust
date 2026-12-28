@@ -42,6 +42,11 @@ impl SwitchState {
         epoch
     }
 
+    pub(super) fn bump(&mut self) -> u64 {
+        self.seq += 1;
+        self.seq
+    }
+
     pub(super) fn on_minimize(&mut self, window: usize) {
         self.seq += 1;
         self.cancel(window);
@@ -102,6 +107,10 @@ impl Drop for SwitchGuard {
 
 pub(super) fn begin(window: usize) -> SwitchGuard {
     SwitchGuard(STATE.lock().unwrap_or_else(|e| e.into_inner()).begin(window))
+}
+
+pub(super) fn bump() -> u64 {
+    STATE.lock().unwrap_or_else(|e| e.into_inner()).bump()
 }
 
 pub(super) fn on_minimize(window: usize) {

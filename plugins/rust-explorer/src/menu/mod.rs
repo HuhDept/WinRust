@@ -24,6 +24,7 @@ struct Entry {
     icon: Option<assets::Icon>,
     width: Option<i32>,
     checkmarks: [HBITMAP; 2], // unchecked, checked: borrowed from the Shell menu
+    accel: Option<char>, // a key of its own: the label shows it ("删除(D)"), pressing it picks the row
     sep: bool,
     sub: bool,
     off: bool, // greyed out: shown, but nothing to do now
@@ -60,7 +61,7 @@ unsafe fn insert(m: HMENU, id: usize, label: &str, glyph: &'static str, checked:
 #[allow(clippy::too_many_arguments)]
 unsafe fn insert_as(m: HMENU, id: usize, label: &str, glyph: &'static str, checked: bool, sep: bool, sub: HMENU, off: bool) {
     let label: Vec<u16> = label.encode_utf16().chain([0]).collect();
-    let mut e = Box::new(Entry { msaa_sig: 0xAA0D_F00D, msaa_len: label.len() as u32 - 1, msaa_text: ptr::null(), label, glyph, checked, shell: false, default: false, bitmap: ptr::null_mut(), icon: None, width: None, checkmarks: [ptr::null_mut(); 2], sep, sub: !sub.is_null(), off });
+    let mut e = Box::new(Entry { msaa_sig: 0xAA0D_F00D, msaa_len: label.len() as u32 - 1, msaa_text: ptr::null(), label, glyph, checked, shell: false, default: false, bitmap: ptr::null_mut(), icon: None, width: None, checkmarks: [ptr::null_mut(); 2], accel: None, sep, sub: !sub.is_null(), off });
     e.msaa_text = e.label.as_ptr();
     let mut mi: MENUITEMINFOW = std::mem::zeroed();
     mi.cbSize = size_of::<MENUITEMINFOW>() as u32;
@@ -83,6 +84,13 @@ unsafe fn insert_as(m: HMENU, id: usize, label: &str, glyph: &'static str, check
 
 pub unsafe fn item(m: HMENU, id: usize, glyph: &'static str, label: &str, checked: bool) {
     insert(m, id, label, glyph, checked, false, std::ptr::null_mut());
+}
+
+/// An item whose key is shown in the label itself, e.g. "删除(D)": pressing D while the menu is open picks the row.
+/// Unlike the Shell's "&" mnemonics this does not touch the label, so a "&" in text still shows as written.
+pub unsafe fn item_key(m: HMENU, id: usize, glyph: &'static str, label: &str, key: char) {
+    insert(m, id, label, glyph, false, false, std::ptr::null_mut());
+    ITEMS.with_borrow_mut(|v| if let Some(e) = v.last_mut() { e.accel = Some(key); });
 }
 
 /// An item with a picture of its own (a 32-bit bitmap, e.g. a program's icon) in the place of the glyph. The caller deletes the bitmap
@@ -218,6 +226,7 @@ pub unsafe fn init_shell_popup(m: HMENU) {
             checked: false, shell: true, default: mi.fState & MFS_DEFAULT != 0,
             bitmap: mi.hbmpItem, icon: None, width: None,
             checkmarks: [mi.hbmpUnchecked, mi.hbmpChecked],
+            accel: None,
             sep, sub: !mi.hSubMenu.is_null(),
         });
         mi.fMask = MIIM_FTYPE | MIIM_DATA | MIIM_BITMAP;
@@ -271,7 +280,8 @@ pub unsafe fn menu_char(m: HMENU, pressed: u16) -> Option<LRESULT> {
         if mi.fState & MFS_HILITE != 0 { hi = Some(pos); }
         if mi.fState & MFS_DISABLED != 0 { continue; }
         let Some(e) = ours(ODT_MENU, mi.dwItemData) else { continue };
-        if e.shell && accelerator(parts(e).0).and_then(|c| char::from_u32(c as u32)).and_then(|c| c.to_lowercase().next()) == Some(key) {
+        let accel = if e.shell { accelerator(parts(e).0).and_then(|c| char::from_u32(c as u32)) } else { e.accel };
+        if accel.and_then(|c| c.to_lowercase().next()) == Some(key) {
             hits.push(pos);
         }
     }
@@ -415,6 +425,22 @@ mod tests {
             assert_eq!(GetMenuItemCount(sub), 3);
             assert_ne!(GetMenuItemInfoW(sub, 1, 1, &mut item), 0);
             assert_eq!((item.wID, item.fType, item.dwItemData), (21, MFT_STRING, 0));
+        }
+    }
+
+    #[test]
+    fn own_row_key_answers_to_its_letter_while_the_menu_is_open() {
+        unsafe {
+            let m = CreatePopupMenu();
+            item_key(m, crate::MENU_DELETE as usize, "", "删除(D)", 'D');
+            item_key(m, crate::MENU_PROPERTIES as usize, "", "属性(R)", 'R');
+            item(m, 3, "", "AT&T", false); // a literal "&" stays text: it must not become a key of its own
+            assert_eq!(menu_char(m, b'd' as u16), Some((MNC_EXECUTE << 16) as isize));
+            assert_eq!(menu_char(m, b'D' as u16), Some((MNC_EXECUTE << 16) as isize));
+            assert_eq!(menu_char(m, b'R' as u16), Some((1 | MNC_EXECUTE << 16) as isize));
+            assert_eq!(menu_char(m, b'T' as u16), None);
+            DestroyMenu(m);
+            ITEMS.with_borrow_mut(Vec::clear);
         }
     }
 }

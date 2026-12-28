@@ -167,9 +167,9 @@ pub(super) fn bar_strips(side: winrust_common::style::Side, theme: winrust_commo
 }
 
 /// What a non-autohide left/right bar reserves on the primary monitor, including when slid offscreen for fullscreen.
-pub(super) fn bar_side_strips(side: winrust_common::style::Side, autohide: bool, b: RECT, sw: i32) -> (i32, i32) {
+pub(super) fn bar_side_strips(side: winrust_common::style::Side, autohide: bool, b: RECT, (sw, sh): (i32, i32)) -> (i32, i32) {
     use winrust_common::style::Side;
-    if autohide { return (0, 0); }
+    if autohide || b.bottom <= 0 || b.top >= sh { return (0, 0); }
     let thick = b.right - b.left;
     if thick <= 0 || thick > (sw / 4).max(1) { return (0, 0); }
     match side {
@@ -207,7 +207,7 @@ pub(super) fn work_strips() -> (i32, i32) {
 /// What a side bar covers on the left and right (#295), including a small breathing gap.
 pub(super) fn desk_sides() -> (i32, i32) {
     use winrust_common::style::{self, Side};
-    let sw = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+    let (sw, sh) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
     let mut r: RECT = unsafe { std::mem::zeroed() };
     let fallback = if unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut r as *mut _ as *mut _, 0) } != 0 {
         (r.left.clamp(0, (sw / 4).max(0)), (sw - r.right).clamp(0, (sw / 4).max(0)))
@@ -224,7 +224,7 @@ pub(super) fn desk_sides() -> (i32, i32) {
     let mut b: RECT = unsafe { std::mem::zeroed() };
     if unsafe { GetWindowRect(bar, &mut b) } == 0 { return pad(fallback); }
     let side = style::side();
-    let bar_s = bar_side_strips(side, false, b, sw);
+    let bar_s = bar_side_strips(side, false, b, (sw, sh));
     let raw = match side {
         Side::Left => (bar_s.0.max(fallback.0), 0),
         Side::Right => (0, bar_s.1.max(fallback.1)),

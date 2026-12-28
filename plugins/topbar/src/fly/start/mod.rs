@@ -15,6 +15,8 @@ pub(super) struct AppEntry {
     pub(super) is_store: bool,
     pub(super) is_group: bool,
     pub(super) loose: bool,
+    pub(super) pin_search: bool, // a search-only entry for a pin absent from the app catalog
+    pub(super) program: String, // the .exe it starts, lower case (`catalog::program`); "" when that says nothing about the app
     pub(super) group: Option<String>, // the folder row it is listed under: its Start menu folder, or Windows Tools
 }
 
@@ -22,12 +24,14 @@ pub(super) struct AppEntry {
 /// Empty when the name has no Han characters at all, so other names keep matching by their own letters only.
 fn pinyin_keys(name: &str) -> Vec<(String, String)> {
     use pinyin::ToPinyinMulti;
+    // Names without a pinyin reading have nothing to index. Skip building keys we would discard.
+    if name.is_ascii() || !name.chars().any(|c| c.to_pinyin_multi().is_some()) {
+        return Vec::new();
+    }
     const MAX: usize = 32; // readings multiply: a sane ceiling for names with many polyphonic characters
-    let mut han = false;
     let mut keys: Vec<(String, String)> = vec![(String::new(), String::new())];
     for c in name.chars() {
         let parts: Vec<(String, String)> = if let Some(multi) = c.to_pinyin_multi() {
-            han = true;
             let mut v: Vec<(String, String)> = Vec::new();
             for p in multi {
                 let plain = p.plain();
@@ -55,7 +59,7 @@ fn pinyin_keys(name: &str) -> Vec<(String, String)> {
         }
         keys = next;
     }
-    if han { keys } else { Vec::new() }
+    keys
 }
 
 impl AppEntry {
@@ -68,8 +72,11 @@ impl AppEntry {
         let is_store = path_str.starts_with("shell:");
         let is_group = path_str.starts_with(GROUP);
         let group = catalog::group_of(&path_str).map(str::to_string);
-        Self { name, lower, initials, pinyin, path, path_str, path_folded, is_store, is_group, loose, group }
+        Self { name, lower, initials, pinyin, path, path_str, path_folded, is_store, is_group, loose, pin_search: false, program: String::new(), group }
     }
+
+    /// A search-only pin does not extend Start's existing administrator eligibility.
+    pub(super) fn admin_eligible(&self) -> bool { !self.pin_search }
 
     /// Whether this entry's path is `folded`, a path lower-cased with `to_lowercase`, without allocating.
     pub(super) fn path_is(&self, folded: &str) -> bool {
