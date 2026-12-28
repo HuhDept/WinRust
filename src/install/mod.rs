@@ -166,11 +166,18 @@ pub(crate) fn require_admin() -> Result<(), String> {
     if winrust_common::proc::elevated() { Ok(()) } else { Err(not_admin_msg().into()) }
 }
 
+/// Held while programs are installed or removed. A second installer on top of the first finds half of them "already
+/// installed" and replaces files the first one is still starting. The same thread may take it again.
+pub(crate) fn only_installer() -> Result<UpdateLock, String> {
+    UpdateLock::named(r"Global\WinRust-Install").ok_or_else(|| t!("Другая установка или удаление WinRust ещё не закончены: дождитесь их и повторите", "Another WinRust install or removal is still running: wait for it to finish, then try again", ar: "ما زال تثبيت أو إزالة أخرى لـ WinRust قيد التشغيل: انتظر حتى تنتهي ثم أعد المحاولة", ja: "WinRust の別のインストールまたは削除が実行中です。終了してからもう一度お試しください", pt: "Outra instalação ou remoção do WinRust ainda está em andamento: aguarde e tente de novo", zh: "另一个 WinRust 安装或卸载仍在进行：请等待其完成后重试", es: "Otra instalación o eliminación de WinRust sigue en curso: espere a que termine y vuelva a intentarlo", de: "Eine andere Installation oder Entfernung von WinRust läuft noch: Warten Sie, bis sie fertig ist, und versuchen Sie es erneut", fr: "Une autre installation ou suppression de WinRust est en cours : attendez la fin, puis réessayez", tr: "Başka bir WinRust kurulumu veya kaldırması sürüyor: bitmesini bekleyip yeniden deneyin", tw: "另一個 WinRust 安裝或移除仍在進行：請等待其完成後再試一次", uk: "Інше встановлення або видалення WinRust ще триває: дочекайтеся завершення й повторіть", pl: "Inna instalacja lub usuwanie WinRust jeszcze trwa: poczekaj na zakończenie i spróbuj ponownie").into())
+}
+
 // Shared by the window and the command line, so both do exactly the same thing.
 pub(crate) fn install_plugin(i: usize) -> Result<String, String> {
     let p = &PLUGINS[i];
     let (inst, uninst) = p.actions.ok_or(t!("установка недоступна", "installation is not available", ar: "التثبيت غير متوفر", ja: "インストールは利用できません", pt: "a instalação não está disponível", zh: "安装不可用", es: "la instalación no está disponible", de: "Installation nicht verfügbar", fr: "l’installation n’est pas disponible", tr: "yükleme maalesef mevcut değil", tw: "安裝功能無法使用", uk: "установлення недоступне", pl: "instalacja jest niedostępna"))?;
     require_admin()?;
+    let _only = only_installer()?;
     init().inspect_err(|e| log(&tf!("{}: ОШИБКА {e}", "{}: ERROR {e}", ar: "{}: خطأ {e}", ja: "{}: エラー {e}", pt: "{}: ERRO {e}", zh: "{}：错误 {e}", es: "{}: ERROR {e}", de: "{}: FEHLER {e}", fr: "{} : ERREUR {e}", tr: "{}: HATA {e}", tw: "{}：錯誤 {e}", uk: "{}: ПОМИЛКА {e}", pl: "{}: BŁĄD {e}", p.name)))?; // before anything is written: no user, no install
     let was = (p.installed)(); // already installed = an update: a failure must not remove the working copy
     WARN.lock().unwrap().clear();
@@ -202,6 +209,7 @@ pub(crate) fn uninstall_plugin(i: usize) -> Result<String, String> {
     let p = &PLUGINS[i];
     let (_, uninst) = p.actions.ok_or(t!("удаление недоступно", "uninstall is not available", ar: "إلغاء التثبيت غير متوفر", ja: "アンインストールは利用できません", pt: "a desinstalação não está disponível", zh: "卸载不可用", es: "la desinstalación no está disponible", de: "Deinstallation nicht verfügbar", fr: "la désinstallation n’est pas disponible", tr: "gerikaldırma'n mümkün değil", tw: "解除安裝功能無法使用", uk: "видалення недоступне", pl: "odinstalowanie jest niedostępne"))?;
     require_admin()?;
+    let _only = only_installer()?;
     WARN.lock().unwrap().clear();
     init_soft();
     uninst().inspect_err(|e| log(&tf!("{}: ОШИБКА удаления {e}", "{}: uninstall ERROR {e}", ar: "{}: خطأ في إلغاء التثبيت {e}", ja: "{}: アンインストール エラー {e}", pt: "{}: ERRO ao desinstalar {e}", zh: "{}：卸载错误 {e}", es: "{}: ERROR al desinstalar {e}", de: "{}: FEHLER bei der Deinstallation {e}", fr: "{} : ERREUR de désinstallation {e}", tr: "{}: kaldırma HATASI {e}", tw: "{}：解除安裝錯誤 {e}", uk: "{}: ПОМИЛКА видалення {e}", pl: "{}: BŁĄD odinstalowywania {e}", p.name)))?;
@@ -272,6 +280,7 @@ pub(crate) fn rollback(settings: Settings) -> Result<String, String> { rollback_
 
 pub(crate) fn rollback_with(settings: Settings, mut on_result: impl FnMut(usize, Result<(), &str>)) -> Result<String, String> {
     require_admin()?;
+    let _only = only_installer()?;
     WARN.lock().unwrap().clear();
     init_soft();
     // reverse install order: rust-explorer (which switched Explorer off) goes before topbar, else the session is left with no panel and no shell

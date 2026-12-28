@@ -35,13 +35,13 @@ mod stage2;
 mod watch;
 
 use apply::*;
-use locks::*;
 use settings::*;
 use release_targets::*;
 use stage2::*;
 use watch::*;
 
 pub(crate) use apply::{autoupdate, autoupdate_apply};
+pub(crate) use locks::UpdateLock;
 pub(crate) use dev_channel::{DevProbeOutcome, probe_dev_outcome, probe_stable_version_readonly, retry_plugin_refresh, return_to_stable, set_channel, wait_for_next_stable};
 pub(crate) use dev_install::{dev_cli, install_signed_dev, install_unsigned_dev_with_consent, set_dev_autoupdate, set_dev_notify_only};
 pub(crate) use settings::{
