@@ -71,13 +71,14 @@ pub(super) fn failed(e: Error) -> Outcome {
 }
 
 pub(super) unsafe fn finish(fo: &IFileOperation, r: Result<()>) -> Outcome {
+    // Check GetAnyOperationsAborted even when PerformOperations returned Err: cancelling on MTP/portable
+    // devices or conflict dialogs can return a provider HRESULT while marking the operation aborted.
+    let aborted = unsafe { fo.GetAnyOperationsAborted() }.is_ok_and(|a| a.as_bool());
     match r {
+        Err(_) if aborted => Outcome::Cancelled,
         Err(e) => failed(e),
-        Ok(()) => match unsafe { fo.GetAnyOperationsAborted() } {
-            Ok(aborted) if aborted.as_bool() => Outcome::Cancelled,
-            Ok(_) => Outcome::Done,
-            Err(e) => Outcome::Failed(error_text(&e)),
-        },
+        Ok(()) if aborted => Outcome::Cancelled,
+        Ok(()) => Outcome::Done,
     }
 }
 

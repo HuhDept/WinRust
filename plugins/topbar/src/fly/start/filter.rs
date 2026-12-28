@@ -350,6 +350,7 @@ mod pinned_search_tests {
                 .env("PROGRAMDATA", profile.join("Program"))
                 .env("TEMP", profile.join("Temp"))
                 .env("TMP", profile.join("Temp"))
+                .env("WINRUST_STYLE", "") // the style file is outside the profile folders above
                 .output().unwrap();
             let _ = std::fs::remove_dir_all(&profile);
             assert!(output.status.success(), "{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));

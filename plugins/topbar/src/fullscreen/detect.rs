@@ -147,9 +147,15 @@ pub(super) unsafe fn fg_covers(bar: HWND) -> Vec<RECT> {
     let mons = all_monitors(fg_mon);
     // A fullscreen game brought back with Alt+Tab gets the foreground while still minimized and only then switches the screen
     // over: if the bar stayed on top then, the game lost fullscreen again. The window that was fullscreen counts as such
-    // while it comes back, and so does any Direct3D game Windows itself reports as fullscreen.
+    // while it comes back, and so does any Direct3D game Windows itself reports as fullscreen — unless the foreground
+    // window is an ordinary framed app window (the shared QUNS decision in exclusive.rs, #4136): Electron/WebView2 apps
+    // such as ChatGPT report D3D fullscreen / busy while merely maximized or starting, and trusting it hid the bar until
+    // the app closed. A frameless popup (exclusive game, #723) and a bare window (browser fullscreen video) still count;
+    // a framed window falls through to the geometry check below, which already exempts the maximized ones.
+    let style = GetWindowLongW(fg, GWL_STYLE) as u32;
+    let zoomed = IsZoomed(fg) != 0;
     let mut quns = 0;
-    if windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut quns) >= 0 && quns == 3 {
+    if windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut quns) >= 0 && quns == 3 && super::exclusive::quns_counts(quns, style, true) {
         let covered = window_covered_monitors(fg, &mons);
         if !covered.is_empty() { super::shrunk::note_fullscreen(fg); }
         return with_own_monitor(covered, m); // QUNS_RUNNING_D3D_FULL_SCREEN
@@ -166,8 +172,6 @@ pub(super) unsafe fn fg_covers(bar: HWND) -> Vec<RECT> {
     }
     // a maximized window that fills the screen under the macOS dock is an app, not a game: the dock decides for itself.
     // Not one that dropped its whole frame, though: that is a browser's video or a player gone full screen
-    let style = GetWindowLongW(fg, GWL_STYLE) as u32;
-    let zoomed = IsZoomed(fg) != 0;
     let covered = window_covered_monitors(fg, &mons);
     let fs = !covered.is_empty() && !(zoomed && mac_dock() && mac::floats() && !bare(style));
     // Screen-capture tools keep their own full-screen overlay (topmost, borderless, usually a tool window) up while
@@ -489,4 +493,3 @@ mod cover_tests {
         assert_eq!(arr(with_own_monitor(vec![], own)), vec![[1280, 0, 3840, 1440]]);
     }
 }
-

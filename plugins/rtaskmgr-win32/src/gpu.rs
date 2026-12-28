@@ -128,7 +128,14 @@ fn locations() -> Vec<Device> {
     devices(winapi::shared::guiddef::GUID { Data1: 0x4d36e968, Data2: 0xe325, Data3: 0x11ce, Data4: [0xbf, 0xc1, 0x08, 0x00, 0x2b, 0xe1, 0x03, 0x18] })
 }
 
-/// The present devices of a setup class that have a bus address.
+/// A device's (bus, device, function) as D3DKMT reports it. An ACPI device (the NPU of a Snapdragon PC) has a bus number
+/// but no address: the kernel gives 0xFFFF for its device and function.
+fn bus_address(bus: u32, address: Option<u32>) -> (u32, u32, u32) {
+    let a = address.unwrap_or(u32::MAX);
+    (bus, a >> 16, a & 0xFFFF)
+}
+
+/// The present devices of a setup class that have a bus number. The location text is empty for one without an address.
 fn devices(class: winapi::shared::guiddef::GUID) -> Vec<Device> {
     use winapi::um::setupapi::*;
     let mut out = vec![];
@@ -151,10 +158,13 @@ fn devices(class: winapi::shared::guiddef::GUID) -> Vec<Device> {
             };
             let mut desc = [0u8; 512];
             let (mut bus, mut addr) = ([0u8; 4], [0u8; 4]);
-            if prop(SPDRP_DEVICEDESC, &mut desc) && prop(SPDRP_BUSNUMBER, &mut bus) && prop(SPDRP_ADDRESS, &mut addr) {
+            if prop(SPDRP_DEVICEDESC, &mut desc) && prop(SPDRP_BUSNUMBER, &mut bus) {
+                let address = prop(SPDRP_ADDRESS, &mut addr).then(|| u32::from_le_bytes(addr));
                 let w: Vec<u16> = desc.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
-                let (b, a) = (u32::from_le_bytes(bus), u32::from_le_bytes(addr));
-                out.push((String::from_utf16_lossy(&w), (b, (a >> 16) & 0xFFFF, a & 0xFFFF), tf!("PCI-шина {b}, устройство {}, функция {}", "PCI bus {b}, device {}, function {}", ar: "ناقل PCI {b}، الجهاز {}، الوظيفة {}", ja: "PCI バス {b}、デバイス {}、機能 {}", pt: "Barramento PCI {b}, dispositivo {}, função {}", zh: "PCI 总线 {b}，设备 {}，功能 {}", es: "Bus PCI {b}, dispositivo {}, función {}", de: "PCI-Bus {b}, Gerät {}, Funktion {}", fr: "Bus PCI {b}, périphérique {}, fonction {}", tr: "PCI veri yolu {b}, aygıt {}, işlev {}", tw: "PCI 匯流排 {b}、裝置 {}、函式 {}", uk: "PCI-шина {b}, пристрій {}, функція {}", pl: "magistrala PCI {b}, urządzenie {}, funkcja {}", (a >> 16) & 0xFFFF, a & 0xFFFF)));
+                let at = bus_address(u32::from_le_bytes(bus), address);
+                let (b, a) = (at.0, address.unwrap_or(0));
+                let location = address.map(|_| tf!("PCI-шина {b}, устройство {}, функция {}", "PCI bus {b}, device {}, function {}", ar: "ناقل PCI {b}، الجهاز {}، الوظيفة {}", ja: "PCI バス {b}、デバイス {}、機能 {}", pt: "Barramento PCI {b}, dispositivo {}, função {}", zh: "PCI 总线 {b}，设备 {}，功能 {}", es: "Bus PCI {b}, dispositivo {}, función {}", de: "PCI-Bus {b}, Gerät {}, Funktion {}", fr: "Bus PCI {b}, périphérique {}, fonction {}", tr: "PCI veri yolu {b}, aygıt {}, işlev {}", tw: "PCI 匯流排 {b}、裝置 {}、函式 {}", uk: "PCI-шина {b}, пристрій {}, функція {}", pl: "magistrala PCI {b}, urządzenie {}, funkcja {}", (a >> 16) & 0xFFFF, a & 0xFFFF));
+                out.push((String::from_utf16_lossy(&w), at, location.unwrap_or_default()));
             }
         }
         SetupDiDestroyDeviceInfoList(set);
