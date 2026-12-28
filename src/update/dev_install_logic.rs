@@ -184,13 +184,13 @@ fn remove_if_exists(p: &Path) -> Result<(), String> {
 ///   `expected` is still the current on-disk installation (no newer dev build or Stable restore took over)
 ///   BEFORE touching any file or marker during recovery, returning the held post-lock alongside the outcome
 ///   so callers can finalize progress and state files while still synchronized.
-pub(crate) fn execute_dev_swap_in<L>(
+pub(crate) fn execute_dev_swap_in<L, B>(
     home_dir: &Path,
     target_exe: &Path,
     expected: &DevBuildIdentity,
     revalidate_prefs: impl FnOnce() -> Result<(), String>,
-    swap_exe: impl FnOnce() -> Result<(), String>,
-    restore_exe: impl FnOnce(&Path) -> Result<(), String>,
+    swap_exe: impl FnOnce() -> Result<B, String>,
+    restore_backup: impl FnOnce(&Path, B) -> Result<(), String>,
     run_stage2: impl FnOnce() -> Result<String, String>,
     reacquire_lock: impl FnOnce() -> Result<L, String>,
 ) -> (DevRecoveryOutcome, Option<L>) {
@@ -200,9 +200,11 @@ pub(crate) fn execute_dev_swap_in<L>(
     let prev_dev = fs::read_to_string(dev_build_file_in(home_dir)).ok();
     let prev_ver = fs::read_to_string(home_dir.join("version.txt")).ok();
     let prev_pb = fs::read_to_string(plugins_build_file_in(home_dir)).ok();
-    if let Err(e) = swap_exe() {
-        return (DevRecoveryOutcome::AbortedBeforeSwap(e), None);
-    }
+    let backup = match swap_exe() {
+        Ok(backup) => backup,
+        Err(e) => return (DevRecoveryOutcome::AbortedBeforeSwap(e), None),
+    };
+    let restore_exe = |target: &Path| restore_backup(target, backup);
     let write_res = write_dev_build_in(home_dir, expected)
         .and_then(|()| write_atomic(&home_dir.join("version.txt"), &expected.version));
     if let Err(e) = write_res {
