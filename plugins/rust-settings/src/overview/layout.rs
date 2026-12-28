@@ -20,7 +20,7 @@ pub(super) fn layout(w: i32, rates: usize, bright: bool, new_items: usize) -> La
     let (mut y0, mut new_card) = (0, None);
     if new_items > 0 {
         let cols = if two { 2 } else { 1 };
-        let lines = (new_items as i32).div_ceil(cols);
+        let lines = new_items.div_ceil(cols as usize) as i32;
         let h = 44 + lines * 46;
         let nc = at(0, 0, w, h);
         cards.push(nc);
