@@ -263,10 +263,16 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
     })
     .unwrap();
     let a = app.clone();
-    let _search_keys = nwg::bind_raw_event_handler(&app.search.handle, 0x10002, move |_, msg, w, _| -> Option<isize> {
+    let _search_keys = nwg::bind_raw_event_handler(&app.search.handle, 0x10002, move |edit, msg, w, _| -> Option<isize> {
         match (msg, w) {
             (WM_GETDLGCODE, _) => Some(EDIT_KEYS),
             (WM_CHAR, 9 | 13 | 27) => Some(0),
+            (WM_CHAR, winrust_common::edits::CTRL_BACKSPACE) => {
+                if a.search.selection().end > 0 { // avoid EN_CHANGE and a list rebuild when there is nothing to delete
+                    unsafe { winrust_common::edits::delete_word(edit.cast()) };
+                }
+                Some(0)
+            }
             (WM_KEYDOWN, _) => a.on_search_key(hwnd, w as u32).then_some(0),
             _ => None,
         }

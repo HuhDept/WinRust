@@ -221,10 +221,23 @@ pub(super) fn should_swallow_on_recovery(queued: bool, is_modifier: bool) -> boo
     queued && !is_modifier
 }
 
-/// Swallow a fresh `Win` down when `SendInput` is blocked, unless Windows already considers that `Win` key stuck down
-/// (then the hardware press+release must pass through so Windows clears its stuck state).
-pub(super) fn should_swallow_win_down(blocked: bool, sys_down: bool) -> bool {
-    blocked && !sys_down
+/// Swallow a fresh `Win` down when `SendInput` is blocked and Explorer is running (so stock Start cannot be
+/// masked), unless Windows already considers that `Win` key stuck down (#3152). When Explorer is absent (#3941),
+/// never swallow `Win` so third-party `Win+` shortcuts (e.g. PowerToys `Win+Ctrl+T`) keep seeing the real key.
+pub(super) fn should_swallow_win_down(blocked: bool, sys_down: bool, explorer_up: bool) -> bool {
+    explorer_up && blocked && !sys_down
+}
+
+/// Whether a lone `Win` release opens our Start menu: when `[0xE8, Win-up]` was queued to suppress Explorer's Start,
+/// or whenever Explorer is absent (no stock Start can double-open even if `SendInput` is blocked, #3941).
+pub(super) fn should_open_start_on_win_up(queued: bool, explorer_up: bool) -> bool {
+    queued || !explorer_up
+}
+
+/// Synthetic mask events that mark `Win` as used by a chord (`0xE8` key-down used by Windows/WinRust, or `0xFF`
+/// key-up/down injected by third-party hooks such as PowerToys and AutoHotkey, #3941).
+pub(super) fn is_win_mask_vk(vk: u32, down: bool) -> bool {
+    (vk == 0xE8 && down) || vk == 0xFF
 }
 
 /// True when a `Win+<key>` chord requested `0xE8` masking during this `Win` hold and `kb-synth` has not confirmed it yet.

@@ -39,13 +39,13 @@ pub(crate) struct Grid {
 }
 
 impl Grid {
-    pub(crate) fn new(icon: i32, pct: i32, label: &str, vertical: bool) -> Self {
+    pub(crate) fn new(icon: i32, pct: i32, label: &str, vertical: bool, show_pct: bool) -> Self {
         let icon = icon.clamp(16, 22);
         let slot = icon + 8;
         let gap = 4;
         let pct = pct.max(20);
         let lang = if !vertical && label.chars().count() == 1 { slot } else { SYS_LANG_FULL };
-        let bat = if vertical { slot + VERT_BAT_PCT_H } else { slot + gap + pct };
+        let bat = if !show_pct { slot } else if vertical { slot + VERT_BAT_PCT_H } else { slot + gap + pct };
         let dev = slot + gap + pct;
         Self { icon, slot, gap, pct, lang, wifi: slot, vol: slot, bat, dev, end: SYS_END_PAD }
     }
@@ -156,7 +156,7 @@ mod tests {
 
     #[test]
     fn grid_unifies_slots_clamps_icon_and_compacts_single_cjk_label() {
-        let g = Grid::new(16, 30, "ENG", false);
+        let g = Grid::new(16, 30, "ENG", false, true);
         assert_eq!((g.icon, g.slot, g.gap, g.pct), (16, 24, 4, 30));
         assert_eq!((g.wifi, g.vol), (24, 24));
         assert_eq!(g.lang, SYS_LANG_FULL);
@@ -165,25 +165,32 @@ mod tests {
         assert_eq!(g.glyph_box(), (20, 11));
 
         // Single CJK character ("中" / "英") shares the uniform icon slot horizontally.
-        let cjk = Grid::new(16, 30, "中", false);
+        let cjk = Grid::new(16, 30, "中", false, true);
         assert_eq!(cjk.lang, cjk.slot);
-        let cjk_v = Grid::new(16, 30, "中", true);
+        let cjk_v = Grid::new(16, 30, "中", true, true);
         assert_eq!(cjk_v.lang, SYS_LANG_FULL);
         assert_eq!(cjk_v.bat, cjk_v.slot + VERT_BAT_PCT_H);
 
         // Icon size clamps to 16..=22 and pct floors at 20.
-        let lo = Grid::new(8, 10, "ENG", false);
+        let lo = Grid::new(8, 10, "ENG", false, true);
         assert_eq!((lo.icon, lo.slot, lo.pct), (16, 24, 20));
-        let hi = Grid::new(32, 48, "ENG", false);
+        let hi = Grid::new(32, 48, "ENG", false, true);
         assert_eq!((hi.icon, hi.slot, hi.pct), (22, 30, 48));
         assert_eq!(hi.glyph_box(), (26, 15));
+
+        // Hiding the PC battery percentage collapses the battery slot to the icon slot on both orientations.
+        let no_pct_h = Grid::new(16, 30, "ENG", false, false);
+        assert_eq!(no_pct_h.bat, no_pct_h.slot);
+        assert_eq!(no_pct_h.dev, no_pct_h.slot + no_pct_h.gap + no_pct_h.pct);
+        let no_pct_v = Grid::new(16, 30, "ENG", true, false);
+        assert_eq!(no_pct_v.bat, no_pct_v.slot);
     }
 
     #[test]
     fn glyph_box_depends_only_on_dpi_never_text_scale() {
         // Increasing pct (text scale FontPct) widens percentage slots without altering icon/glyph_box.
-        let small_text = Grid::new(16, 28, "ENG", false);
-        let large_text = Grid::new(16, 46, "ENG", false);
+        let small_text = Grid::new(16, 28, "ENG", false, true);
+        let large_text = Grid::new(16, 46, "ENG", false, true);
         assert_eq!(small_text.icon, large_text.icon);
         assert_eq!(small_text.slot, large_text.slot);
         assert_eq!(small_text.glyph_box(), large_text.glyph_box());

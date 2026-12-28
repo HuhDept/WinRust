@@ -62,7 +62,7 @@ fn pct_logical_width() -> i32 {
 pub(crate) fn metrics() -> Grid {
     let icon = crate::tray::tray_px();
     let pct = pct_logical_width();
-    LANG_LABEL.with_borrow(|label| Grid::new(icon, pct, label, vert()))
+    LANG_LABEL.with_borrow(|label| Grid::new(icon, pct, label, vert(), opt(Opt::NoBatteryPct) == 0))
 }
 
 pub(super) fn measure_mask(face: &'static str, ch: char) -> Option<GlyphMask> {

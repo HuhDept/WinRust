@@ -43,6 +43,8 @@ jobs:
       - name: Disable Windows Defender real-time scanning
         run: Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2 # the ADR-0001 check compares a pull request with the main it merges into (HEAD^1)
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
@@ -53,9 +55,18 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Check Traditional Chinese labels and placeholders
         run: python -X utf8 scripts/check-zh-tw.py
-      - name: Check ADR-0001 300-line file ceiling
-        run: python -X utf8 scripts/check-adr-lines.py
+      # A pull request fails only for files it takes over the limit itself. On main it only warns: two merged
+      # pull requests can add up to a file over the limit, and that must not fail everyone's build.
+      - name: Self-check of the ADR-0001 check
+        run: python -X utf8 scripts/test_check_adr_lines.py
+      - name: Check ADR-0001 file length
+        run: python -X utf8 scripts/check-adr-lines.py ${{ github.event_name == 'pull_request' && '--base HEAD^1' || '--warn-only' }}
       - name: Build all (plugins, payload, installer)
+        env:
+          WINRUST_DEV_BUILD: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'HuhDept/WinRust') && '1' || '0' }}
+          WINRUST_DEV_SHA: ${{ github.sha }}
+          WINRUST_DEV_RUN_ID: ${{ github.run_id }}
+          WINRUST_DEV_RUN_NUMBER: ${{ github.run_number }}
         run: powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
       - name: Test localized WinTools shortcuts
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-wintools-links.ps1

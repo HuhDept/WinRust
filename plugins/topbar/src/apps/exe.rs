@@ -137,7 +137,7 @@ pub(super) unsafe fn on_the_list(h: HWND, elsewhere: impl FnOnce(HWND) -> bool) 
         return false;
     }
     let mut r: RECT = std::mem::zeroed();
-    if GetWindowRect(h, &mut r) != 0 && too_small(&WinFacts { width: r.right - r.left, height: r.bottom - r.top, ..facts }) {
+    if GetWindowRect(h, &mut r) != 0 && too_small(&WinFacts { width: r.right - r.left, height: r.bottom - r.top, ..facts }) && !was_fullscreen(h) {
         return false;
     }
     super::shown::note(h);

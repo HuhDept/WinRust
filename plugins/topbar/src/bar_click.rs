@@ -83,10 +83,13 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
         // WinRust Settings, as asked (#852); the bar's own settings are on right-click. Without it: the bar's.
         TOOLS if left => fly::toggle_click(fly::Kind::Tools),
         TOOLS => {}
-        GEAR => match winrust_settings().map(|exe| i18n::launch::program(&exe.to_string_lossy())) {
-            Some(true) => {}
-            _ => bar_settings(),
-        },
+        GEAR => {
+            AllowSetForegroundWindow(u32::MAX); // else it opens behind the window in front
+            match winrust_settings().map(|exe| i18n::launch::program(&exe.to_string_lossy())) {
+                Some(true) => {}
+                _ => bar_settings(),
+            }
+        }
         TAPP..=-900 => {
             let slot = (h - TAPP) as usize;
             if slot == 0 {

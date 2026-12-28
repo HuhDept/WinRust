@@ -13,7 +13,8 @@ pub(super) unsafe fn draw_start_letter_rail(dc: HDC, w: i32, layout: &StartLayou
     let saved = SaveDC(dc);
     IntersectClipRect(dc, 0, sc(vp_top), sc(w), sc(vp_bot));
     let max_y = max_scroll_y(layout.content_h);
-    if let Some(active) = active_rail(&layout.rail, sy, max_y) {
+    // Several trailing letters can share the same clamped scroll position.
+    if let Some(active) = start_bar::held_letter().or_else(|| active_rail(&layout.rail, sy, max_y)) {
         for (i, item) in layout.rail.iter().enumerate() {
             let rc = r(item.left, item.top, item.right, item.bottom);
             if rc.bottom <= sc(vp_top) || rc.top >= sc(vp_bot) { continue; }
