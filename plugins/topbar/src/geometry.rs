@@ -26,12 +26,17 @@ pub(super) fn floats(s: Style, side: i18n::style::Side, autohide: bool, enabled:
 }
 
 pub(super) fn floating_bar() -> bool {
-    !matches!(style(), Style::Dock | Style::Mac) && floats(style(), i18n::style::side(), i18n::style::autohide(), i18n::style::floating(), opt(Opt::FloatDock) != 0)
+    !matches!(style(), Style::Dock | Style::Mac) && floats(style(), i18n::style::side(), i18n::style::autohide(), i18n::style::floating(), float_dock())
 }
 
 /// The floating dock (a pill in the middle of the bottom edge); the macOS style is a dock too.
 pub(super) fn dock() -> bool {
-    floats(style(), i18n::style::side(), i18n::style::autohide(), i18n::style::floating(), opt(Opt::FloatDock) != 0)
+    floats(style(), i18n::style::side(), i18n::style::autohide(), i18n::style::floating(), float_dock())
+}
+
+/// The floating dock option, from the bar's own settings or from WinRust Settings (the shared dock.txt).
+pub(super) fn float_dock() -> bool {
+    opt(Opt::FloatDock) != 0 || i18n::style::floating_dock()
 }
 /// The macOS style.
 pub(super) fn mac() -> bool {
@@ -65,7 +70,7 @@ pub(super) unsafe fn axis_len() -> i32 {
 
 /// Gap under the floating dock.
 pub(super) fn dock_gap() -> i32 {
-    if mac_dock() { sc(4) } else if dock() { sc(8) } else { 0 }
+    if mac_dock() { sc(4) } else if dock() { sc([8, 0, 4, 16][i18n::style::dock_gap() as usize]) } else { 0 }
 }
 
 /// Screen x and width of the bar: the whole screen, the dock, or a centered bar sized to its contents.
@@ -75,8 +80,15 @@ pub(super) unsafe fn bar_x_w() -> (i32, i32) {
         let w = mac::width();
         (left + (cx - w) / 2, w)
     } else if dock() {
-        let default_w = (cx * 3 / 5).max(sc(720));
-        let w = fit::dock_width(cx, default_w, fit_content_w(), sc(720), sc(240));
+        let pct = i18n::style::dock_width() as i32;
+        let w = if pct > 0 {
+            // the chosen width, but never narrower than its buttons nor wider than the screen less the gaps
+            let want = (cx * pct / 100).max(fit_content_w().unwrap_or(0));
+            fit::fitted_width(cx - 2 * dock_gap(), want, sc(240))
+        } else {
+            let default_w = (cx * 3 / 5).max(sc(720));
+            fit::dock_width(cx, default_w, fit_content_w(), sc(720), sc(240))
+        };
         (left + fit::centered_x(cx, w), w)
     } else if let Some(w) = fit_content_w() {
         let w = fit::fitted_width(cx, w, sc(240));

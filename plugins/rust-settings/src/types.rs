@@ -50,6 +50,8 @@ pub(crate) enum Row {
 pub(crate) enum Dial {
     Sound(audio::Src),
     Bright,
+    /// Not a level of the system: the floating dock's width (look/dock.rs).
+    DockWidth,
 }
 
 impl Dial {
@@ -57,12 +59,14 @@ impl Dial {
         match self {
             Dial::Sound(src) => audio::volume(src),
             Dial::Bright => bright::level(),
+            Dial::DockWidth => crate::look::dock::level(),
         }
     }
     pub(crate) fn set(self, v: f32) {
         match self {
             Dial::Sound(src) => audio::set_volume(src, v),
             Dial::Bright => bright::set(v),
+            Dial::DockWidth => crate::look::dock::set_level(v),
         }
         if self == Dial::Sound(audio::Src::Out) {
             overview::set_volume(v);
@@ -121,6 +125,7 @@ pub(crate) enum Op {
     HotPass, // asks for the hotspot's password
     UiLang, // the language of every WinRust program
     MiniButton,
+    DockFloat, DockFit, // the floating dock's switches (look/dock.rs)
     Look(u8), Aurora, Terminal, // WinRust look settings (look.rs), the Aurora backdrop toggle (glass/back.rs), the WinRust look in Windows Terminal
     Appearance(crate::look::Appearance),
     Gallery, // show or hide the standard WinRust styles below this row
