@@ -1,4 +1,4 @@
-pub const LIMIT_SECONDS: u64 = 30;
+pub const LIMIT_SECONDS: u64 = 60 * 60;
 const RATE: u32 = 16_000;
 const FRAME: usize = size_of::<i16>();
 const BYTES_PER_SECOND: usize = RATE as usize * FRAME;
@@ -97,7 +97,7 @@ impl Recording {
         if unsafe { waveInOpen(&mut h, u32::MAX, &f, 0, 0, 0) } != 0 {
             return Err(t!("Microphone unavailable", "Microphone unavailable", tw: "麥克風無法使用").into());
         }
-        let mut rec = Self { h, blocks: VecDeque::new(), data: Vec::with_capacity(CAPACITY), level: 0.0, failed: false };
+        let mut rec = Self { h, blocks: VecDeque::new(), data: Vec::new(), level: 0.0, failed: false };
         let size = size_of::<Header>() as u32;
         for _ in 0..BLOCK_COUNT {
             let mut block = Block::new();
@@ -189,10 +189,10 @@ mod tests {
     use super::*;
     #[test]
     fn finish_keeps_only_complete_pcm_frames() {
-        assert_eq!(CAPACITY, 960_000);
+        assert_eq!(CAPACITY, 115_200_000);
         assert_eq!(MIN_BYTES, 3_200);
-        assert_eq!(usable_bytes(959_999, 960_000), 959_998);
-        assert_eq!(usable_bytes(960_002, 960_000), 960_000);
+        assert_eq!(usable_bytes(115_199_999, CAPACITY), 115_199_998);
+        assert_eq!(usable_bytes(115_200_002, CAPACITY), CAPACITY);
     }
     #[test]
     fn rms_tracks_signal_and_ignores_silence() {

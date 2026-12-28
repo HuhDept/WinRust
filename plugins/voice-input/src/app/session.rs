@@ -123,10 +123,11 @@ mod tests {
     fn elapsed_tracks_capture_and_clamps_at_limit() {
         let start = Instant::now();
         let session = Session::Recording((), start);
-        assert!(!session.expired(start + Duration::from_secs(29)));
-        assert!(session.expired(start + Duration::from_secs(30)));
+        assert!(!session.expired(start + Duration::from_secs(1800)));
+        assert!(!session.expired(start + Duration::from_secs(LIMIT_SECONDS - 1)));
+        assert!(session.expired(start + Duration::from_secs(LIMIT_SECONDS)));
         for (sec, label, near_limit) in [(0, "00:00", false), (24, "00:24", false),
-            (25, "00:25", true), (29, "00:29", true), (30, "00:30", true), (31, "00:30", true)] {
+            (1800, "30:00", false), (3594, "59:54", false), (3595, "59:55", true), (3600, "60:00", true), (3601, "60:00", true)] {
             assert_eq!(session.view(start + Duration::from_secs(sec)),
                 View::Recording { elapsed: label.into(), near_limit });
         }

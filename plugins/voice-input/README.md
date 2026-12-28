@@ -34,7 +34,8 @@ download also retrieves the Windows x64 Vosk runtime. Packages are stored under
 
 Run voice-input.exe without arguments, focus an accessible text field and click
 the microphone beside it. Click again to stop early. The microphone captures
-16 kHz, 16-bit mono PCM. Capture ends after 30 seconds or when the buffer fills.
+16 kHz, 16-bit mono PCM. Capture ends after 60 minutes or if the audio device fails. Audio memory grows as needed. One hour
+contains approximately 110 MiB of PCM data, plus buffer allocation overhead.
 A recording of at least 0.1 seconds is processed locally. The panel expands and
 retracts smoothly, and its bars follow the measured microphone level. The
 indicator turns orange during the final five seconds and rotates during
