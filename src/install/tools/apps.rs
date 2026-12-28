@@ -75,9 +75,10 @@ pub(crate) fn wz_install() -> Result<(), String> {
 }
 
 pub(crate) fn wz_uninstall() -> Result<(), String> {
-    let removed = tool_remove("wiztree");
-    let old = wz_drop_old();
-    removed.and(old)
+    match (tool_remove("wiztree"), wz_drop_old()) {
+        (Ok(()), r) | (r, Ok(())) => r,
+        (Err(a), Err(b)) => Err(format!("{a}; {b}")),
+    }
 }
 
 /// "Open with" entry and a Default apps entry; the default itself stays the user's choice (Windows does not allow setting it from code).
