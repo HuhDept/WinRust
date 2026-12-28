@@ -348,8 +348,10 @@ terminal = Missing Exe | \"\"
 
     #[test]
     fn custom_term_ids_are_disjoint_from_share_and_bg_ranges() {
-        assert!(MENU_CUSTOM_TERM_BASE > crate::share::MENU_SHARE_BASE + 0xFF);
-        assert!(MENU_CUSTOM_TERM_MAX < MENU_CUSTOM_TERM_EDIT);
+        const {
+            assert!(MENU_CUSTOM_TERM_BASE > crate::share::MENU_SHARE_BASE + 0xFF);
+            assert!(MENU_CUSTOM_TERM_MAX < MENU_CUSTOM_TERM_EDIT);
+        }
         for id in [MENU_CUSTOM_TERM_BASE as usize, MENU_CUSTOM_TERM_MAX as usize, MENU_CUSTOM_TERM_EDIT as usize] {
             assert!(!(crate::viewmode::FIRST..=crate::date_format::LAST).contains(&id));
             assert!(!(crate::ownstyle::FIRST..=crate::ownstyle::LAST).contains(&id));
