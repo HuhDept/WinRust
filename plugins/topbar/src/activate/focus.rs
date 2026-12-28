@@ -8,14 +8,6 @@ pub(crate) unsafe fn force_fg(hw: HWND) {
     winrust_common::fg::force(hw);
 }
 
-unsafe fn force_fg_restore(hw: HWND) {
-    winrust_common::fg::force_restore(hw);
-}
-
-unsafe fn force_fg_restore_async(hw: HWND) {
-    winrust_common::fg::force_restore_async(hw);
-}
-
 // Covers ShowWindowAsync / switch-thread lag so rapid clicks alternate cleanly without the GetDoubleClickTime() lockout (#1507).
 pub(super) const PENDING_MS: u32 = 250;
 
@@ -72,6 +64,10 @@ unsafe fn set_maximized(w: HWND, maximized: bool) {
     if maximized { v.push(w as usize); }
 }
 
+fn has_maximized(w: HWND) -> bool {
+    WAS_MAX.lock().unwrap_or_else(|e| e.into_inner()).contains(&(w as usize))
+}
+
 /// Records that `w` is being minimized from a maximized state, so `bring` returns it maximized.
 /// Ignored when `w` is already iconic so a rapid re-minimize never clears its remembered maximized state.
 pub(crate) unsafe fn note_minimize(w: HWND) {
@@ -90,6 +86,13 @@ unsafe fn undo_cancelled_restore(w: HWND, was_max: bool) {
     if IsWindow(w) == 0 || IsWindowVisible(w) == 0 { return; }
     if was_max { set_maximized(w, true); }
     send_minimize(w);
+}
+
+/// Cancels any in-flight restore for `w`; for a hung window whose async `ShowWindowAsync` already returned, queues `SW_MINIMIZE` behind it without touching `WAS_MAX`.
+pub(super) unsafe fn cancel_restore(w: HWND) {
+    if !switch::cancel(w as usize) && IsHungAppWindow(w) != 0 {
+        ShowWindowAsync(w, SW_MINIMIZE);
+    }
 }
 
 /// Minimizes a window as the Windows taskbar does: the app gets the command and can act on it, for example go to the tray
@@ -123,6 +126,7 @@ unsafe fn switch_to(w: HWND, fast: bool) {
     let mut pid = 0u32;
     GetWindowThreadProcessId(w, &mut pid);
     if pid == windows_sys::Win32::System::Threading::GetCurrentProcessId() {
+        switch::bump();
         return bring_ex(w, fast, 0); // our own windows take the foreground on the bar's thread (fg::force)
     }
     // One worker thread per click instead of one shared serial queue: previously a single slow window
@@ -162,7 +166,9 @@ unsafe fn bring_ex(w: HWND, fast: bool, epoch: u64) {
         let was_iconic = IsIconic(w) != 0;
         let _no_transitions = was_iconic.then(|| winrust_common::fg::NoTransitions::new(w));
         if was_iconic {
-            switch::run_restore(epoch, || { ShowWindowAsync(w, SW_RESTORE); }, || undo_cancelled_restore(w, false), || {}, || { SetForegroundWindow(w); });
+            let was_max = has_maximized(w);
+            let cmd = if was_max { SW_SHOWMAXIMIZED } else { SW_RESTORE };
+            switch::run_restore(epoch, || { ShowWindowAsync(w, cmd); }, || undo_cancelled_restore(w, was_max), || {}, || { SetForegroundWindow(w); });
         } else if switch::is_active(epoch) {
             SetForegroundWindow(w);
         }
@@ -177,28 +183,45 @@ unsafe fn bring_ex(w: HWND, fast: bool, epoch: u64) {
     if !switch::is_active(epoch) {
         return;
     }
-    let remembered = was_iconic && take_maximized(w);
+    // Peek `WAS_MAX` instead of consuming up front so a second concurrent restore while `w` is still iconic still sees it.
+    let remembered = was_iconic && has_maximized(w);
     let was_max = remembered || (was_iconic && placed && wp.flags & RESTORE_TO_MAX != 0);
     if was_max && placed {
-        let ran = switch::run_restore(
+        switch::run_restore(
             epoch,
             || restore_maximized(w, &mut wp),
             || undo_cancelled_restore(w, true),
-            || nudge_repaint(w),
+            || { if remembered && !switch::is_cancelled(epoch) { set_maximized(w, false); } nudge_repaint(w); },
             || if GetForegroundWindow() != w { ensure_foreground(w, epoch); },
         );
-        if !ran && remembered { set_maximized(w, true); }
     } else if was_iconic {
-        let ran = switch::run_restore(
+        switch::run_restore(
             epoch,
-            || if fast { force_fg_restore_async(w); } else { force_fg_restore(w); },
+            || restore_normal(w, fast, epoch),
             || undo_cancelled_restore(w, was_max),
-            || nudge_repaint(w),
+            || { if remembered && !switch::is_cancelled(epoch) { set_maximized(w, false); } nudge_repaint(w); },
             || {},
         );
-        if !ran && remembered { set_maximized(w, true); }
     } else if GetForegroundWindow() != w && switch::is_active(epoch) {
         ensure_foreground(w, epoch);
+    }
+}
+
+/// Restores a non-maximized iconic window and confirms activation, exiting early if another switch or cancel supersedes `epoch`.
+unsafe fn restore_normal(w: HWND, fast: bool, epoch: u64) {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+    let _no_transitions = winrust_common::fg::NoTransitions::new(w);
+    ShowWindow(w, SW_RESTORE);
+    SwitchToThisWindow(w, 1);
+    if !fast {
+        for _ in 0..12 {
+            if !switch::is_active(epoch) { return; }
+            if GetForegroundWindow() == w { SetFocus(w); return; }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+    if switch::is_active(epoch) && GetForegroundWindow() != w {
+        force_fg(w);
     }
 }
 

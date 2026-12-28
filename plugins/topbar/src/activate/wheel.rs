@@ -76,7 +76,13 @@ fn decide(mode: WheelWindowMode, from: Shown, steps: i32, can_maximize: bool, is
         WheelWindowMode::MaxRestoreMin => {
             let to = after(from, steps, can_maximize);
             if to == from {
-                if from == Shown::Minimized && steps < 0 { Action::CancelRestore } else { Action::None }
+                if from == Shown::Minimized && steps < 0 {
+                    Action::CancelRestore
+                } else if steps > 0 && !is_fg {
+                    Action::RestoreOrBring
+                } else {
+                    Action::None
+                }
             } else if to == Shown::Minimized {
                 Action::Minimize
             } else if from == Shown::Minimized {
@@ -126,7 +132,7 @@ pub(crate) unsafe fn wheel_window(wins: &[HWND], steps: i32) {
     }
     match action {
         Action::None => {}
-        Action::CancelRestore => { super::switch::cancel(w as usize); }
+        Action::CancelRestore => focus::cancel_restore(w),
         Action::Minimize => minimize(w),
         Action::RestoreOrBring => bring(w), // like a click: a minimized one comes back as it was, one behind other windows comes to the front
         Action::Resize { maximize } => {
@@ -192,7 +198,9 @@ mod tests {
         assert_eq!(decide(m, Minimized, 1, true, false), Action::RestoreOrBring);
         assert_eq!(decide(m, Normal, 1, true, true), Action::Resize { maximize: true });
         assert_eq!(decide(m, Normal, 1, false, true), Action::None);
+        assert_eq!(decide(m, Normal, 1, false, false), Action::RestoreOrBring);
         assert_eq!(decide(m, Maximized, 1, true, true), Action::None);
+        assert_eq!(decide(m, Maximized, 1, true, false), Action::RestoreOrBring);
         assert_eq!(decide(m, Maximized, -1, true, true), Action::Resize { maximize: false });
         assert_eq!(decide(m, Maximized, -2, true, true), Action::Minimize);
         assert_eq!(decide(m, Normal, -1, true, true), Action::Minimize);

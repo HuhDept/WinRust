@@ -125,6 +125,10 @@ pub(super) fn is_active(epoch: u64) -> bool {
     STATE.lock().unwrap_or_else(|e| e.into_inner()).is_active(epoch)
 }
 
+pub(super) fn is_cancelled(epoch: u64) -> bool {
+    STATE.lock().unwrap_or_else(|e| e.into_inner()).is_cancelled(epoch)
+}
+
 /// Runs a blocking restore step under `state`, checking `is_active` before and `post_restore` after.
 /// Returns `false` if the request was already superseded before `restore` ran.
 pub(super) fn run_restore_on(
@@ -294,6 +298,12 @@ mod tests {
         let c2 = s.begin(400);
         assert_eq!(s.post_restore(c), PostRestore::Yield);
         assert_eq!(s.post_restore(c2), PostRestore::Complete);
+        // Bumping the generation (e.g. own-process switch or Minimize All) yields without re-minimizing.
+        let bumped = s.bump();
+        assert!(bumped > c2);
+        assert!(!s.is_active(c2));
+        assert!(!s.is_cancelled(c2));
+        assert_eq!(s.post_restore(c2), PostRestore::Yield);
     }
 
     #[test]
