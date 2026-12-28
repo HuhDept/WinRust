@@ -1,6 +1,6 @@
 //! Dedicated Developer Updates section, signed/unsigned installation, and live progress polling in Settings.
 use super::*;
-use super::winrust_apply::{ElevatedErr, run_elevated_hidden};
+use super::winrust_apply::{ElevatedErr, run_elevated_hidden, run_elevated_shown};
 use super::winrust_channel::{DEV_STATE, DevUiState, bump_epoch, current_epoch};
 use super::winrust_channel_io::{begin_channel_op, channel_op_busy};
 use std::path::Path;
@@ -69,11 +69,16 @@ fn spawn_elevated_dev_install(args: String, expected_sha: String, signed_verifie
     });
     std::thread::spawn(move || {
         let _guard = guard;
-        let code = run_elevated_hidden(&exe, &args);
+        let code = if signed_verified {
+            run_elevated_hidden(&exe, &args)
+        } else {
+            run_elevated_shown(&exe, &args)
+        };
         done.store(true, Ordering::Release);
         let pr = read_dev_progress();
         let pending = plugins_refresh_pending();
         let installed_ok = !pending && installed_dev_build().is_some_and(|id| id.commit_sha.eq_ignore_ascii_case(&expected_sha));
+        let lock_busy = matches!(code, Ok(c) if c != 0) && pr.active;
         let next = match code {
             Ok(0) if installed_ok => DevUiState {
                 prog_pct: 100, epoch: ep,
@@ -87,12 +92,42 @@ fn spawn_elevated_dev_install(args: String, expected_sha: String, signed_verifie
             },
             _ => DevUiState {
                 is_error: true, signed_verified, available: avail, downloaded_zip: zip, epoch: ep,
-                note: pr.error.map(|e| winrust_common::dev_updates::progress_label(&e).to_owned()).unwrap_or_else(|| if pending { super::winrust_channel_io::pending_note() } else { t!("Не удалось установить сборку разработчика.", "Could not install developer build.", ar: "تعذّر تثبيت إصدار المطورين.", ja: "開発者ビルドをインストールできませんでした。", pt: "Não foi possível instalar a build de desenvolvedor.", zh: "无法安装开发者构建。", cs: "Nelze nainstalovat vývojářské sestavení.", es: "No se pudo instalar la compilación de desarrollador.", de: "Entwickler-Build konnte nicht installiert werden.", fr: "Impossible d’installer la version de développement.", tr: "Geliştirici derlemesi yüklenemedi.", tw: "無法安裝開發者建置。", ko: "개발자 빌드를 설치할 수 없습니다.", uk: "Не вдалося встановити збірку розробника.", pl: "Nie udało się zainstalować kompilacji deweloperskiej.").into() }),
+                note: install_failed_note(lock_busy, pr.error.as_deref(), pending),
                 ..Default::default()
             },
         };
         if ep == current_epoch() { *DEV_STATE.lock().unwrap() = Some(next); ping(); }
     });
+}
+
+fn install_failed_note(lock_busy: bool, pr_error: Option<&str>, pending: bool) -> String {
+    if let Some(e) = pr_error {
+        return winrust_common::dev_updates::progress_label(e).to_owned();
+    }
+    if lock_busy {
+        return t!(
+            "Другая установка или обновление WinRust уже выполняется.",
+            "Another WinRust installation or update is already running.",
+            ar: "يجري بالفعل تثبيت أو تحديث آخر لـ WinRust.",
+            ja: "別の WinRust のインストールまたは更新がすでに実行中です。",
+            pt: "Outra instalação ou atualização do WinRust já está em execução.",
+            zh: "另一个 WinRust 安装或更新正在运行。",
+            cs: "Již probíhá jiná instalace nebo aktualizace WinRust.",
+            es: "Ya hay otra instalación o actualización de WinRust en curso.",
+            de: "Eine andere Installation oder Aktualisierung von WinRust läuft bereits.",
+            fr: "Une autre installation ou mise à jour de WinRust est déjà en cours.",
+            tr: "Başka bir WinRust kurulumu veya güncellemesi zaten çalışıyor.",
+            tw: "另一個 WinRust 安裝或更新正在執行中。",
+            ko: "다른 WinRust 설치 또는 업데이트가 이미 실행 중입니다.",
+            uk: "Інше встановлення або оновлення WinRust уже виконується.",
+            pl: "Trwa już inna instalacja lub aktualizacja WinRust."
+        ).into();
+    }
+    if pending {
+        super::winrust_channel_io::pending_note()
+    } else {
+        t!("Не удалось установить сборку разработчика.", "Could not install developer build.", ar: "تعذّر تثبيت إصدار المطورين.", ja: "開発者ビルドをインストールできませんでした。", pt: "Não foi possível instalar a build de desenvolvedor.", zh: "无法安装开发者构建。", cs: "Nelze nainstalovat vývojářské sestavení.", es: "No se pudo instalar la compilación de desarrollador.", de: "Entwickler-Build konnte nicht installiert werden.", fr: "Impossible d’installer la version de développement.", tr: "Geliştirici derlemesi yüklenemedi.", tw: "無法安裝開發者建置。", ko: "개발자 빌드를 설치할 수 없습니다.", uk: "Не вдалося встановити збірку розробника.", pl: "Nie udało się zainstalować kompilacji deweloperskiej.").into()
+    }
 }
 
 pub(crate) fn install_signed_dev(sha: String, run_id: u64) {
@@ -228,5 +263,14 @@ mod tests {
         }
         assert_eq!(unsigned_install_args(Path::new(r"C:\tmp\a.zip"), sha, 0, 7), None);
         assert_eq!(unsigned_install_args(Path::new(r"C:\tmp\a.zip"), sha, 42, 0), None);
+    }
+
+    #[test]
+    fn install_failed_note_reports_lock_contention_instead_of_generic_error() {
+        assert_eq!(install_failed_note(true, Some("Canceled"), false), "Отменено");
+        let busy = install_failed_note(true, None, false);
+        assert!(busy.contains("уже выполняется"), "{busy}");
+        assert_ne!(busy, install_failed_note(false, None, false));
+        assert_eq!(install_failed_note(false, None, true), super::super::winrust_channel_io::pending_note());
     }
 }
