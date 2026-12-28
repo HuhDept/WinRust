@@ -155,7 +155,13 @@ impl RegWatch {
         let (key, subtree) = open_key_notify(r"Software\WinRust\NightLight")
             .map(|k| (k, false))
             .or_else(|| open_key_notify(r"Software\WinRust").map(|k| (k, true)))?;
-        let event = OwnedHandle::new(unsafe { CreateEventW(ptr::null(), 1, 0, ptr::null()) })?;
+        let event = match OwnedHandle::new(unsafe { CreateEventW(ptr::null(), 1, 0, ptr::null()) }) {
+            Some(e) => e,
+            None => {
+                unsafe { RegCloseKey(key) };
+                return None;
+            }
+        };
         let w = Self { key, event, subtree };
         if !w.arm() {
             return None;

@@ -155,6 +155,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
                 policy.custom_desktop && desktop.exists() && !lent_now && now >= desk_rest,
                 replace && killed && !lent_now,
                 replace && killed && !lent_now,
+                lent_now,
                 native_retry_ms,
                 desk_rest_ms,
                 misses,
@@ -209,7 +210,9 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
         }
         // The runtime can exit later, leaving Snipping Tool's clipboard formats without image data.
         // Once Explorer has ended, a shell window does not mean the runtime is up: the topbar can own it, and then no Store app opens.
-        if replace && (wake.rt_exited || runtime_check.is_none_or(|last| last.elapsed() >= Duration::from_secs(30)))
+        // Keep a minimum 5 s cooldown even on early runtime handle exit so a crashing ShellAppRuntime never spin-loops.
+        let rt_cooldown = if wake.rt_exited { Duration::from_secs(5) } else { Duration::from_secs(30) };
+        if replace && runtime_check.is_none_or(|last| last.elapsed() >= rt_cooldown)
             && (unsafe { GetShellWindow().is_null() } || (killed && !winrust_common::settings::explorer_lent()))
         {
             start_app_runtime();

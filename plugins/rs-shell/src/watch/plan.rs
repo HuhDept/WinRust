@@ -77,6 +77,7 @@ pub(crate) struct OverlayWaitInput {
     pub(crate) desktop: Option<TargetState>,
     pub(crate) runtime: Option<TargetState>,
     pub(crate) stray_explorer_watch: bool,
+    pub(crate) explorer_lent: bool,
     pub(crate) native_retry_ms: Option<u32>,
     pub(crate) desk_rest_ms: Option<u32>,
     pub(crate) night_light_ms: Option<u32>,
@@ -96,7 +97,7 @@ pub(crate) fn overlay_wait_ms(inp: &OverlayWaitInput) -> u32 {
     if matches!(inp.runtime, Some(TargetState::Missing | TargetState::Fallback)) {
         ms = ms.min(RUNTIME_FALLBACK_MS);
     }
-    if inp.stray_explorer_watch {
+    if inp.stray_explorer_watch || inp.explorer_lent {
         ms = ms.min(STEADY_FALLBACK_MS);
     }
     for deadline in [inp.native_retry_ms, inp.desk_rest_ms, inp.night_light_ms].into_iter().flatten() {
@@ -113,8 +114,8 @@ pub(crate) enum BarAction {
     RestoreAndExit,
 }
 
-/// One supervision step for `topbar`. Preserves exact `Restarts` / grace-period semantics while allowing instant
-/// recovery when a watched process handle signals exit.
+/// One supervision step for `topbar`. Keeps the miss-counter grace period on polling ticks, while allowing
+/// immediate recovery (skipping the miss counter) when a watched process handle signals exit.
 pub(crate) fn step_bar(
     up: bool,
     handle_exited: bool,
@@ -210,6 +211,7 @@ mod tests {
             desktop: Some(TargetState::Handle),
             runtime: None,
             stray_explorer_watch: false,
+            explorer_lent: false,
             native_retry_ms: None,
             desk_rest_ms: None,
             night_light_ms: Some(3_600_000), // 1 hour away: must be capped at 60 s for suspend/DST safety
@@ -217,6 +219,8 @@ mod tests {
             desk_misses: 0,
         };
         assert_eq!(overlay_wait_ms(&base), MAX_WAIT_MS);
+        // While Settings holds the lent mutex, cap wait at 3 s so releasing it is noticed promptly.
+        assert_eq!(overlay_wait_ms(&OverlayWaitInput { explorer_lent: true, ..base }), STEADY_FALLBACK_MS);
 
         // Elevated topbar (ACCESS_DENIED) falls back to 3 s bounded polling.
         assert_eq!(overlay_wait_ms(&OverlayWaitInput { bar: TargetState::Fallback, ..base }), STEADY_FALLBACK_MS);
