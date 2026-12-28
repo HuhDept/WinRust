@@ -46,4 +46,8 @@ fn each_bar_draws_with_its_own_fades_and_leaves_the_main_bars_alone() {
         forget(a);
         with(a, || assert_eq!(level(3), None));
     }
+    // with one test thread the next test would start with a lit button, a press and a running fade
+    HV.with_borrow_mut(|m| m.clear());
+    PRESS.set((i32::MIN, 0));
+    crate::BUSY.set(false);
 }
