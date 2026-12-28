@@ -129,10 +129,12 @@ pub(crate) fn network_rows() -> Vec<Row> {
     let expanded = EXPANDED.with_borrow(|e| e.clone());
     push_adapter_rows(&mut rows, adapters, expanded.as_deref());
     if let Some(hint) = dns_hint {
-        rows.push(Row::Header("DNS".into()));
+        rows.push(Row::Header(t!("IP и DNS", "IP & DNS", ar: "IP وDNS", ja: "IP と DNS", pt: "IP e DNS", zh: "IP 与 DNS", cs: "IP a DNS", es: "IP y DNS", de: "IP & DNS", fr: "IP et DNS", tr: "IP ve DNS", tw: "IP 與 DNS", ko: "IP 및 DNS", uk: "IP та DNS", pl: "IP i DNS").into()));
         if multi_ad {
             rows.push(Row::Cycle(t!("Адаптер", "Adapter", ar: "المحوّل", ja: "アダプター", pt: "Adaptador", zh: "适配器", cs: "Adaptér", es: "Adaptador", de: "Adapter", fr: "Carte réseau", tr: "Bağdaştırıcı", tw: "介面卡", ko: "어댑터", uk: "Адаптер", pl: "Karta").into(), net::dns::adapter_text, Op::DnsAdapter));
         }
+        rows.push(Row::Cycle(t!("Адрес IP", "IP assignment", ar: "تعيين IP", ja: "IP の割り当て", pt: "Atribuição de IP", zh: "IP 分配", cs: "Přiřazení IP", es: "Asignación de IP", de: "IP-Zuweisung", fr: "Attribution IP", tr: "IP ataması", tw: "IP 指派", ko: "IP 할당", uk: "Призначення IP", pl: "Przypisanie IP").into(), net::ip::mode_text, Op::IpMode));
+        rows.push(Row::Cycle(t!("Адрес IPv4", "IPv4 address", ar: "عنوان IPv4", ja: "IPv4 アドレス", pt: "Endereço IPv4", zh: "IPv4 地址", cs: "Adresa IPv4", es: "Dirección IPv4", de: "IPv4-Adresse", fr: "Adresse IPv4", tr: "IPv4 adresi", tw: "IPv4 位址", ko: "IPv4 주소", uk: "Адреса IPv4", pl: "Adres IPv4").into(), net::ip::address_text, Op::IpCustom));
         let preset_row = Row::Cycle(t!("DNS-сервер", "DNS server", ar: "خادم DNS", ja: "DNS サーバー", pt: "Servidor DNS", zh: "DNS 服务器", cs: "Server DNS", es: "Servidor DNS", de: "DNS-Server", fr: "Serveur DNS", tr: "DNS sunucusu", tw: "DNS 伺服器", ko: "DNS 서버", uk: "DNS-сервер", pl: "Serwer DNS").into(), net::dns::preset_text, Op::DnsPreset);
         rows.push(Row::Hint(Box::new(preset_row), hint));
         rows.push(Row::Cycle(t!("Адреса DNS", "DNS addresses", ar: "عناوين DNS", ja: "DNS アドレス", pt: "Endereços DNS", zh: "DNS 地址", cs: "Adresy DNS", es: "Direcciones DNS", de: "DNS-Adressen", fr: "Adresses DNS", tr: "DNS adresleri", tw: "DNS 位址", ko: "DNS 주소", uk: "Адреси DNS", pl: "Adresy DNS").into(), net::dns::addresses_text, Op::DnsCustom));

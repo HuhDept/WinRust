@@ -1,7 +1,9 @@
 //! Pure IPv4 assignment parsing, validation, CLI encoding, and netsh planning.
 
 use super::Adapter;
-pub(crate) use super::ip_apply::run_cli;
+pub(crate) use super::ip_apply::{
+    address_text, choose_mode, manual_prefill, mode_choices, mode_text, run_cli, submit_manual,
+};
 use std::net::{Ipv4Addr, Ipv6Addr};
 use winrust_common::ipv4_backup::{SavedIpv4Mode, netsh_set_address_args, prefix_to_mask};
 
