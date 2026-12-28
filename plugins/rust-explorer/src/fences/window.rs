@@ -4,6 +4,9 @@ use windows::Win32::System::Ole::RevokeDragDrop;
 // ---------- the window ----------
 
 pub(crate) unsafe extern "system" fn fence_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    crate::ui::at_dpi_of(h, || unsafe { fence_message(h, m, wp, lp) }) // at the scale of the fence's own monitor
+}
+unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
     let i = GetWindowLongPtrW(h, GWLP_USERDATA) as usize;
     match m {
