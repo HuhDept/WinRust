@@ -549,7 +549,7 @@ mod tests {
         let dir = PathBuf::from(r"C:\reset-test");
         let prev = ST.with_borrow_mut(|st| {
             let old = (std::mem::replace(&mut st.dir, dir.clone()), std::mem::take(&mut st.rows), std::mem::take(&mut st.hidden), std::mem::replace(&mut st.list, ptr::null_mut()));
-            let mk = |name: &str, icon: i32| Row { display_date: None, name: name.into(), dir: false, size: 0, time: 0, icon, thumb: -2, hdr: false, grp: -1 };
+            let mk = |name: &str, icon: i32| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 0, time: 0, icon, thumb: -2, hdr: false, grp: -1 };
             st.rows = vec![
                 mk("a.exe", ICON_ASKED),
                 mk("b.exe", 77),
