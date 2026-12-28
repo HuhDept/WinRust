@@ -73,7 +73,7 @@ fn numeric_width(shape: &str, measure: &impl Fn(&str) -> i32) -> i32 {
 /// Time shapes across all 24 formatted hours, with minute/second digits
 /// reserved from the actual font. The other (date-only) line stays natural.
 /// One-line formats contain both in the first line.
-pub(super) fn natural_reserve(samples: &[(String, String)], time_first: bool, first: impl Fn(&str) -> i32, second: impl Fn(&str) -> i32) -> (i32, i32) {
+pub(crate) fn natural_reserve(samples: &[(String, String)], time_first: bool, first: impl Fn(&str) -> i32, second: impl Fn(&str) -> i32) -> (i32, i32) {
     let mut a = 0;
     let mut b = 0;
     let mut seen = std::collections::BTreeSet::new();
