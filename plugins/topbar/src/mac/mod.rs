@@ -11,8 +11,10 @@ use windows_sys::Win32::Graphics::GdiPlus::{
 
 mod anim;
 mod bell;
+pub(crate) mod bin;
 mod corner;
 mod draw;
+mod follow;
 mod folder;
 pub(crate) mod group_drag;
 pub(crate) mod groups;
@@ -25,6 +27,7 @@ mod system;
 pub(crate) mod zoom;
 
 pub(crate) use anim::{bounce, release_unused, tick, under};
+pub(crate) use follow::follow_sizes;
 pub(crate) use bell::{badge_label, bell_layout, bell_w, bell_x};
 pub(crate) use corner::{corner_hide, corner_place, covered, fit_app, floats, is_desktop_class};
 #[cfg(test)]
@@ -100,7 +103,7 @@ pub(crate) fn bar_height() -> i32 {
 
 /// One app's cell.
 pub(crate) fn cell() -> i32 {
-    icon_rest().round() as i32 + sc(18)
+    icon_rest().round() as i32 + sc(18 + spacing_delta())
 }
 
 /// The size app icons are loaded at elsewhere than on the dock (there: `dock_icon`).
@@ -164,6 +167,11 @@ thread_local! {
 }
 
 
+/// How far to the right the apps may go on the dock laid out as `l`.
+pub(crate) fn apps_limit(l: &Layout) -> i32 {
+    l.apps.0 - divider_room() - bin::room()
+}
+
 /// Where the apps end (`n`: buttons on the bar, Start included).
 fn apps_end(n: i32) -> i32 {
     if n > 1 { apps_x0() + (n - 1) * cell() } else { apps_x0() - divider_room() }
@@ -177,7 +185,7 @@ unsafe fn target_w() -> i32 {
 /// The same on a monitor `room` px wide, for the buttons in effect.
 pub(crate) unsafe fn fitted_w(room: i32) -> i32 {
     let (big, l) = (100_000, layout(100_000));
-    let w = apps_end(primary_n() as i32) + divider_room() + (big - l.apps.0);
+    let w = apps_end(primary_n() as i32) + divider_room() + bin::room() + (big - l.apps.0);
     w.min(room - sc(16))
 }
 

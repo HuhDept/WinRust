@@ -30,6 +30,8 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     let hot = HOT.get();
     let (ink, mark) = (pal().text, icon_ink());
     let rest = icon_rest();
+    // Start, search and Task View: a part of the app icons' size, or the size of their own setting
+    let symbol = |part: f32| navigation_px(RECT { left: 0, top: 0, right: cell(), bottom: h }).map_or(rest * part, |px| px as f32);
     let mid = h / 2;
     let n = primary_n() as i32;
     let tile = |x: i32, w: i32| {
@@ -59,7 +61,7 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
         veil(&mut on, a, b, lit(0, (hot == 0 && !wave.up()) || fly::is_open(fly::Kind::Start)));
         let (cx, k) = wave.cell(a, b);
         let cy = (h as f32 + rest) / 2.0 - rest * k / 2.0; // it stands on the icons' foot
-        for q in start_tiles(cx, cy, rest * 0.68 * k, wave.still) {
+        for q in start_tiles(cx, cy, symbol(0.68) * k, wave.still) {
             on.fill([q[0], q[1], q[2], q[2]], q[2] * 0.22, mark, 0.9 - 0.3 * press_t(0));
         }
     }
@@ -68,13 +70,13 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     let (sx, sw, pill) = search();
     if sw > 0 && !pill {
         wash(dc, tile(sx - sc(2), sw + sc(4)), lit(SEARCH, hot == SEARCH), sc(9));
-        magnifier(dc, (sx + sw / 2) as f32, mid as f32, (rest * 0.6).round(), mark, 0.9 - 0.3 * press_t(SEARCH));
+        magnifier(dc, (sx + sw / 2) as f32, mid as f32, symbol(0.6).round(), mark, 0.9 - 0.3 * press_t(SEARCH));
     }
     // Task View: two windows, one behind the other
     let (tx, tw) = taskview();
     if tw > 0 {
         wash(dc, tile(tx - sc(2), tw + sc(4)), lit(TASKVIEW, hot == TASKVIEW || IsWindowVisible(SWWND.get()) != 0), sc(9));
-        windows_mark(dc, (tx + tw / 2) as f32, mid as f32, (rest * 0.62).round(), mark, 0.9 - 0.3 * press_t(TASKVIEW));
+        windows_mark(dc, (tx + tw / 2) as f32, mid as f32, symbol(0.62).round(), mark, 0.9 - 0.3 * press_t(TASKVIEW));
     }
     if sw > 0 && pill {
         let r = RECT { left: sx, top: sc(6), right: sx + sw, bottom: h - sc(6) };
@@ -90,11 +92,11 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
 
     // the apps: a tile behind the one in front, a dot under each running one
     let a0 = apps_x0();
-    let apps_limit = (l.apps.0 - divider_room()).max(a0);
+    let apps_limit = apps_limit(&l).max(a0);
     let app_rest = if l.bw >= cell() {
         rest
     } else {
-        let air = (sc(18) as f32 * l.bw as f32 / cell().max(1) as f32).round().clamp(sc(4) as f32, sc(18) as f32);
+        let air = ((cell() as f32 - rest) * l.bw as f32 / cell().max(1) as f32).round().clamp(sc(4) as f32, sc(18) as f32);
         rest.min((l.bw as f32 - air).max(sc(10) as f32))
     };
     let saved = SaveDC(dc);
@@ -156,11 +158,24 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
         }
     });
     RestoreDC(dc, saved);
+    let bin = bin::at(&l);
+    if let Some((a, b)) = bin {
+        veil(&mut on, a as f32, b as f32, lit(TRASH, hot == TRASH && !wave.up()));
+        let (cx, grown) = wave.cell(a as f32, b as f32);
+        let s = wave.snap(rest * grown);
+        let ic = bin::icon();
+        if !ic.is_null() {
+            on.icon(ic, [wave.snap(cx - s / 2.0), wave.snap((h as f32 + rest) / 2.0 - sc(1) as f32 - s), s], press_t(TRASH));
+        }
+    }
     on.done();
     let apps_right = if n > 1 { (a0 + (n - 1) * l.bw).min(apps_limit) } else { a0 - divider_room() };
     drop(_a);
+    if let Some((a, _)) = bin {
+        divider(dc, a - divider_room() / 2, h);
+    }
     if menubar::part() != menubar::Part::Dock {
-        divider(dc, apps_right + divider_room() / 2, h);
+        divider(dc, bin.map_or(apps_right, |b| b.1) + divider_room() / 2, h);
         right_group(dc, cr, &l, fonts, sc(6));
     }
     winrust_common::dwrite::finish_text_frame();

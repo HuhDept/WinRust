@@ -3,12 +3,29 @@
 
 use winrust_common::mods::parts::Part;
 
+const BESIDE: &str = "   RAM "; // the second reading of the compact pill beside the first
+
+/// The compact pill for a bar too thin for two lines, like the Oxid top bar: its readings side by side.
+pub(super) fn one_line(s: &str) -> String {
+    s.replace('\n', "   ")
+}
+
+#[test]
+fn the_compact_pill_fits_a_thin_bar() {
+    let s = one_line("CPU 9%\nRAM 7%");
+    assert_eq!(s, "CPU 9%   RAM 7%");
+    assert_eq!(sample(&s), one_line("CPU 100%\nRAM 100%")); // as wide as it gets
+    assert_eq!(one_line("GPU 5%"), "GPU 5%");
+}
+
 /// The widest a built-in pill can get: a percentage is 0..100, so "CPU 100%" needs the room "CPU 9%" gets as well.
 pub(super) fn sample(s: &str) -> &str {
     // only a bare reading: a mod's "CPU 4% · RAM 38%" was measured as "CPU 100%" and cut
     let reading = |name: &str| s.strip_prefix(name).and_then(|v| v.strip_suffix('%')).is_some_and(|v| v.parse::<u8>().is_ok());
     if s.contains('\n') {
         "CPU 100%\nRAM 100%" // the compact pill: each of its lines is measured at its own widest
+    } else if s.starts_with("CPU ") && s.contains(BESIDE) {
+        "CPU 100%   RAM 100%"
     } else if reading("CPU ") {
         "CPU 100%"
     } else if reading("RAM ") {

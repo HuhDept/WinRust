@@ -207,6 +207,7 @@ pub(crate) unsafe fn preview() {
     LANG_LABEL.set(lang::short_of(GetKeyboardLayout(0) as u32 & 0xffff));
     refresh_status();
     speed::sample();
+    widgets::poll();
     if std::env::var_os("OXID_PREVIEW_TITLE").is_some() { title::sample(); }
     if std::env::var_os("OXID_PREVIEW_UNREAD").is_some() { unread::sample(&[(0, 3), (1, 12)]); }
     sync();

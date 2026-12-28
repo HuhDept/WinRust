@@ -119,7 +119,7 @@ fn dock_layout(pad: i32, Right { apps, wid, sys, power, clock }: Right) -> Layou
     let start_w = mac::start_w();
     let n = primary_n() as i32;
     let a0 = mac::apps_x0();
-    let room = (apps.0 - mac::divider_room() - a0).max(0);
+    let room = (apps.0 - mac::divider_room() - mac::bin::room() - a0).max(0);
     let bw = fit::dock_cell(n - 1, room, mac::cell(), sc(16));
     let btn_x = (0..n).map(|i| if i == 0 { pad } else { a0 + (i - 1) * bw }).collect();
     let btn_w = (0..n).map(|i| if i == 0 { start_w } else { bw }).collect();
@@ -160,9 +160,12 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
             return BELL;
         }
         let a0 = mac::apps_x0();
-        let apps_end = (a0 + (n - 1) * l.bw).min(l.apps.0 - mac::divider_room());
+        let apps_end = (a0 + (n - 1) * l.bw).min(mac::apps_limit(&l));
         if n > 1 && l.bw > 0 && x >= a0 && x < apps_end {
             return 1 + (x - a0) / l.bw;
+        }
+        if mac::bin::at(&l).is_some_and(|(a, b)| (a..b).contains(&x)) {
+            return TRASH;
         }
         if x < l.apps.0 {
             return NONE; // a divider's air

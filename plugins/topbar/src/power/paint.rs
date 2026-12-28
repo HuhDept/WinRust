@@ -38,7 +38,7 @@ pub(crate) fn lead_keys() -> &'static [i32] {
         return if tools_keys().is_empty() { &[] } else { &[TOOLS] };
     }
     if mac_dock() {
-        return &[]; // shortcut: no Recycle Bin button in the Oxid dock either, it needs a tile of its own there
+        return &[]; // the Oxid dock has places of its own for them (mac::search, mac::taskview, mac::bin)
     }
     lead_row(search_slots(), opt(Opt::NoTaskView) == 0, opt(Opt::RecycleBin) != 0)
 }

@@ -139,3 +139,18 @@ fn the_logo_menu_has_its_groups() {
     let to = |i: u8| v[2].iter().find_map(|p| if let Power(k, to) = *p { (k == i).then_some(to) } else { None });
     assert_eq!([0, 1, 2, 3, 5].map(to), ["!lock", "!sleep", "!restart", "!shutdown", "!signout"].map(Some));
 }
+
+#[test]
+fn the_speed_meter_stands_for_the_network_speed_widget() {
+    use speed::Place::*;
+    assert_eq!([0, 1, 2, 3, 4].map(|own| speed::place_of(own, 0)), [Off, Tray, Network, Clock, Name]);
+    assert_eq!([0, 1, 2, 3, 4].map(|own| speed::place_of(own, 3)), [Tray, Tray, Network, Clock, Name]);
+    oxid(3, true);
+    if !mac_dock() { return; }
+    speed::TEST_PLACE.set(Clock);
+    let short = as_group_room(Clock);
+    speed::TEST_UNIT.set(widgets::NetUnit::MegaBits); // "999Mb/s" needs more
+    assert!(as_group_room(Clock) > short);
+}
+
+fn as_group_room(at: speed::Place) -> i32 { unsafe { as_group(|| speed::room(at)) } }

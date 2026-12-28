@@ -159,9 +159,11 @@ fn move_key(order: &mut Vec<DragButton>, groups: &[Vec<isize>], from: &DragButto
 }
 
 pub(crate) fn save_button_order() {
+    if cfg!(test) { return; } // the pins of a test are not the ones on this PC
     BUTTON_ORDER.with_borrow(|order| {
         let pins = order.iter().filter_map(|key| match key { DragButton::Pin(path) => Some(std::path::Path::new(&wstr_of(path)).file_name().unwrap_or_default().to_string_lossy().into_owned()), _ => None }).collect::<Vec<_>>().join("\n");
-        let _ = std::fs::write(appdata_file("topbar-pin-order.txt"), pins);
+        if pins.is_empty() { return; } // none read (yet): that is no order
+        let _ = winrust_common::style::write_atomic_bytes(&pin_order_file(), pins.as_bytes()); // never half a list
     });
 }
 
@@ -181,7 +183,7 @@ pub(crate) unsafe fn drag_target(hwnd: HWND, x: i32, y: i32) -> Option<DragButto
     let layout = layout(length);
     let count = primary_n() as i32;
     let lead = layout.lead - i32::from(i18n::style::start_left()); // the same slots as Layout::btn_pos
-    let limit = if mac_dock() { layout.apps.0 - mac::divider_room() } else { layout.apps.0 };
+    let limit = if mac_dock() { mac::apps_limit(&layout) } else { layout.apps.0 };
     let slot = if layout.btn_x.is_empty() {
         drag_slot(axis, layout.x0, layout.bw, layout.gap, count, limit, lead)
     } else if count <= 1 || axis < if mac_dock() { mac::apps_x0() } else { layout.x0 } || axis >= limit {

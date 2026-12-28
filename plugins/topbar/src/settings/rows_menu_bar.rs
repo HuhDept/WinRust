@@ -22,8 +22,8 @@ pub(super) unsafe fn speed_row() -> Row {
         t!("У имени", "App name", ar: "اسم التطبيق", ja: "アプリ名", pt: "Nome do app", zh: "应用名称", es: "Nombre de la app", de: "App-Name", fr: "Nom de l’app", tr: "Uygulama adı", tw: "應用程式名稱", uk: "Біля назви", pl: "Nazwa aplikacji"),
     ];
     let places: Vec<(u32, String)> = (0..).zip(places.map(str::to_string)).collect();
-    choice(t!("Скорость сети в панели вверху: рядом с", "Network speed in the top bar, next to", ar: "سرعة الشبكة في الشريط العلوي بجوار", ja: "上部バーのネットワーク速度の位置", pt: "Velocidade da rede na barra superior, junto a", zh: "顶部菜单栏网速的位置", es: "Velocidad de red en la barra superior, junto a", de: "Netzwerkgeschwindigkeit in der oberen Leiste neben", fr: "Débit réseau dans la barre du haut, près de", tr: "Üst çubukta ağ hızının yeri", tw: "頂端列網路速度的位置", uk: "Швидкість мережі у верхній панелі", pl: "Prędkość sieci na górnym pasku, obok"), &places, crate::opt(Opt::BarSpeed), |v| {
-        crate::set_opt(Opt::BarSpeed, v);
+    choice(t!("Скорость сети в панели вверху: рядом с", "Network speed in the top bar, next to", ar: "سرعة الشبكة في الشريط العلوي بجوار", ja: "上部バーのネットワーク速度の位置", pt: "Velocidade da rede na barra superior, junto a", zh: "顶部菜单栏网速的位置", es: "Velocidad de red en la barra superior, junto a", de: "Netzwerkgeschwindigkeit in der oberen Leiste neben", fr: "Débit réseau dans la barre du haut, près de", tr: "Üst çubukta ağ hızının yeri", tw: "頂端列網路速度的位置", uk: "Швидкість мережі у верхній панелі", pl: "Prędkość sieci na górnym pasku, obok"), &places, crate::menubar::speed::place() as u32, |v| {
+        crate::menubar::speed::set_own(v);
         relook(true);
     })
 }

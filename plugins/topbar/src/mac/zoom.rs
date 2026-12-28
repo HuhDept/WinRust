@@ -18,14 +18,14 @@ const REST_MS: u64 = 90; // it stands still this long: whole pixels then
 pub(super) const PARGB: i32 = 0x000E_200B;
 
 /// The wave for one frame: where its top is, how far it reaches, how much it adds there (0: none), and the stretches of
-/// the dock that grow (Start; the apps). What lies between them only moves.
+/// the dock that grow (Start; the apps; the bin). What lies between them only moves.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub(crate) struct Wave {
     pub still: bool,
     at: f32,
     reach: f32,
     add: f32,
-    grows: [(f32, f32); 2],
+    grows: [(f32, f32); 3],
 }
 
 impl Wave {
@@ -101,7 +101,7 @@ struct State {
 }
 
 thread_local! {
-    static ST: RefCell<State> = const { RefCell::new(State { on: false, to: 0.0, at: 0.0, up: (0.0, 0.0), last: 0, moved: 0, wave: Wave { still: true, at: 0.0, reach: 1.0, add: 0.0, grows: [(0.0, 0.0); 2] } }) };
+    static ST: RefCell<State> = const { RefCell::new(State { on: false, to: 0.0, at: 0.0, up: (0.0, 0.0), last: 0, moved: 0, wave: Wave { still: true, at: 0.0, reach: 1.0, add: 0.0, grows: [(0.0, 0.0); 3] } }) };
 }
 
 /// The pointer moved to `x` on the dock: the wave follows, at the screen's rate.
@@ -117,10 +117,10 @@ pub(crate) fn left() {
     ST.with_borrow_mut(|s| s.on = false);
 }
 
-fn grows(l: &Layout) -> [(f32, f32); 2] {
+fn grows(l: &Layout) -> [(f32, f32); 3] {
     let (a, n) = (apps_x0(), primary_n() as i32 - 1);
-    let end = (a + n.max(0) * l.bw).min((l.apps.0 - divider_room()).max(a));
-    [(l.start_x as f32, (l.start_x + l.btn_width(0)) as f32), (a as f32, end as f32)]
+    let end = (a + n.max(0) * l.bw).min(apps_limit(l).max(a));
+    [(l.start_x as f32, (l.start_x + l.btn_width(0)) as f32), (a as f32, end as f32), bin::at(l).map_or((0.0, 0.0), |(a, b)| (a as f32, b as f32))]
 }
 
 /// The wave for the frame being drawn on a dock `w` px wide. Only the main dock has one, and only while it stands still at
@@ -136,7 +136,7 @@ pub(super) unsafe fn wave(l: &Layout, w: i32) -> Wave {
     let most = most((crate::barmon::width() - w - sc(16)) as f32, reach);
     ST.with_borrow_mut(|s| {
         let dt = now.saturating_sub(std::mem::replace(&mut s.last, now)).min(34) as f32; // after a rest the first step is a frame's
-        let on = s.on && !busy && s.to < grows[1].1 + pad() as f32;
+        let on = s.on && !busy && s.to < grows[1].1.max(grows[2].1) + pad() as f32;
         // coming up: right where the pointer is, not from where it left last time
         s.at = if s.up.0 > 0.0 { follow(s.at, s.to, dt) } else { s.to };
         s.up = if flat { (0.0, 0.0) } else { spring(s.up, on as i32 as f32, dt) };
@@ -160,12 +160,12 @@ pub(crate) fn place(x: i32) -> i32 {
 
 /// How much higher than usual a label or a preview has to stand to clear the icon under the pointer.
 pub(crate) unsafe fn headroom() -> i32 {
-    if !mac_dock() || at_top() || HOT.get() < 0 || !winrust_common::motion::enabled() {
+    if !mac_dock() || at_top() || HOT.get() < 0 && HOT.get() != TRASH || !winrust_common::motion::enabled() {
         return 0;
     }
     let (icon, c, w) = (icon_rest(), cell() as f32, target_w());
     let reach = c * REACH;
-    let top = Wave { still: true, at: 0.0, reach, add: most((crate::barmon::width() - w - sc(16)) as f32, reach), grows: [(-9e4, 9e4), (0.0, 0.0)] };
+    let top = Wave { still: true, at: 0.0, reach, add: most((crate::barmon::width() - w - sc(16)) as f32, reach), grows: [(-9e4, 9e4), (0.0, 0.0), (0.0, 0.0)] };
     over(bar_height() as f32, icon, icon * top.cell(-c / 2.0, c / 2.0).1).ceil() as i32
 }
 

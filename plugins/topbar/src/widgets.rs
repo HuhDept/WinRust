@@ -224,6 +224,10 @@ fn texts() -> Vec<String> {
         return Vec::new();
     }
     let mut v = OWN.lock().unwrap().clone();
+    if crate::menubar::part() == crate::menubar::Part::Group {
+        v.retain(|t| !t.starts_with('↓')); // the top bar has a speed meter of its own
+        v.iter_mut().for_each(|t| *t = parts::one_line(t));
+    }
     v.extend(TEXTS.lock().unwrap().iter().cloned());
     v
 }

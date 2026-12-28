@@ -262,6 +262,8 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             refresh_status();
             note_front();
             argus::poll(hwnd); // an Argus readings strip is taken over, followed, or given back here
+            mac::bin::tick();
+            mac::follow_sizes();
             if widgets::poll() {
                 if HOT.get() == CPU_METER && IsWindowVisible(TIPWND.get()) != 0 {
                     show_tip(widgets::cpu_tip(), tip_cx(&bar_layout(hwnd), CPU_METER), false);

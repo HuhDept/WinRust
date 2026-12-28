@@ -10,7 +10,7 @@ pub(crate) enum NetUnit {
 }
 
 impl NetUnit {
-    pub(super) fn from_opt(v: u32) -> Self {
+    pub(crate) fn from_opt(v: u32) -> Self {
         match v {
             2 => Self::MegaBytes,
             3 => Self::MegaBits,

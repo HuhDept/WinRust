@@ -195,6 +195,7 @@ pub(crate) unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
         // the volume's readout and the like, while the dock's right group is in the top bar: over the dock's middle
         CLOCK | LANG | WIFI_I | VOL_I | BAT_I | DEV_I | BELL | CPU_METER if menubar::part() == menubar::Part::Dock => bar_x_w().1 / 2,
         GEAR => l.gear_x + sc(GEAR_X.1 / 2),
+        TRASH if mac_dock() => mac::bin::cx(l),
         TRASH => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
         TOOLS => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
         SEARCH | TASKVIEW if mac_dock() => mac::lead_cx(h),

@@ -2,11 +2,52 @@
 
 use super::*;
 
-const W: i32 = 118; // logical px: an arrow and room for "888M", twice
+/// Logical px: its width, and where its second half starts. An arrow and room for "888M", or "999MB/s", twice.
+fn size() -> (i32, i32) {
+    if unit() == widgets::NetUnit::Auto { (118, 54) } else { (154, 72) }
+}
+
+/// The unit chosen for WinRust's network speed widget.
+fn unit() -> widgets::NetUnit {
+    #[cfg(test)]
+    return TEST_UNIT.get();
+    #[cfg(not(test))]
+    widgets::NetUnit::from_opt(opt(Opt::NetWidget))
+}
+
+/// The place for the two settings: this bar's own and WinRust's network speed widget, which this meter stands for here.
+pub(super) fn place_of(own: u32, widget: u32) -> Place {
+    match own {
+        1 => Place::Tray,
+        2 => Place::Network,
+        3 => Place::Clock,
+        4 => Place::Name,
+        _ if widget != 0 => Place::Tray,
+        _ => Place::Off,
+    }
+}
+
+/// What the setting of WinRust's network speed widget shows: on while this meter is.
+pub(crate) fn widget_value() -> u32 {
+    let v = opt(Opt::NetWidget);
+    if v == 0 && on() && place() != Place::Off { 1 } else { v }
+}
+
+/// That setting was changed: off is off for this meter too.
+pub(crate) fn set_widget(v: u32) {
+    set_opt(Opt::NetWidget, v);
+    if v == 0 && on() { set_opt(Opt::BarSpeed, 0); }
+}
+
+/// This bar's own setting: off switches the widget off too, else it would stay.
+pub(crate) fn set_own(v: u32) {
+    set_opt(Opt::BarSpeed, v);
+    if v == 0 { set_opt(Opt::NetWidget, 0); }
+}
 
 /// Where it stands (`Opt::BarSpeed`).
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) enum Place { Off, Tray, Network, Clock, Name }
+pub(crate) enum Place { Off, Tray, Network, Clock, Name } // in the order of the setting's values
 
 thread_local! {
     static SHOWN: RefCell<(String, String)> = const { RefCell::new((String::new(), String::new())) };
@@ -14,46 +55,41 @@ thread_local! {
     static NAME_END: Cell<i32> = const { Cell::new(0) }; // where the app's name ended when it was drawn
 }
 #[cfg(test)]
-thread_local! { pub(super) static TEST_PLACE: Cell<Place> = const { Cell::new(Place::Off) }; }
+thread_local! { pub(super) static TEST_PLACE: Cell<Place> = const { Cell::new(Place::Off) }; pub(super) static TEST_UNIT: Cell<widgets::NetUnit> = const { Cell::new(widgets::NetUnit::Auto) }; }
 
-fn place() -> Place {
+pub(crate) fn place() -> Place {
     #[cfg(test)]
     return TEST_PLACE.get(); // not this PC's own setting
     #[cfg(not(test))]
-    match opt(Opt::BarSpeed) {
-        1 => Place::Tray,
-        2 => Place::Network,
-        3 => Place::Clock,
-        4 => Place::Name,
-        _ => Place::Off,
-    }
+    place_of(opt(Opt::BarSpeed), opt(Opt::NetWidget))
 }
 
 /// The px the right group's layout keeps free for it at `at`.
 pub(crate) fn room(at: Place) -> i32 {
-    if part() == Part::Group && place() == at { sc(W) + mac::group_gap() } else { 0 }
+    if part() == Part::Group && place() == at { sc(size().0) + mac::group_gap() } else { 0 }
 }
 
 /// Its left and right edges in the bar laid out as `l`.
 pub(super) fn at(l: &Layout) -> Option<(i32, i32)> {
-    let before = |x: i32| (x - mac::group_gap() - sc(W), x - mac::group_gap());
+    let w = sc(size().0);
+    let before = |x: i32| (x - mac::group_gap() - w, x - mac::group_gap());
     match place() {
         Place::Off => None,
         Place::Tray => Some(before(l.apps.0)),
         Place::Network => Some(before(l.sys.0)),
         Place::Clock => Some(before(l.clock.0)),
-        Place::Name => Some((NAME_END.get() + sc(10), NAME_END.get() + sc(10) + sc(W))),
+        Place::Name => Some((NAME_END.get() + sc(10), NAME_END.get() + sc(10) + w)),
     }
 }
 
 /// How far to the right the app's name may go, and the speed behind it.
 pub(super) fn name_limit(l: &Layout) -> i32 {
-    l.apps.0 - sc(12) - match place() { Place::Tray => sc(W) + mac::group_gap(), Place::Name => sc(W) + sc(10), _ => 0 }
+    l.apps.0 - sc(12) - match place() { Place::Tray => sc(size().0) + mac::group_gap(), Place::Name => sc(size().0) + sc(10), _ => 0 }
 }
 
 pub(super) fn name_ends(x: i32) { NAME_END.set(x); }
 
-fn rate(bytes: u64) -> String { widgets::format_rate(bytes, widgets::NetUnit::Auto) } // the short one: the room is small
+fn rate(bytes: u64) -> String { widgets::format_rate(bytes, unit()) }
 
 /// Once a second: reads the traffic. Whether the numbers changed.
 pub(super) fn read() -> bool {
@@ -77,10 +113,11 @@ pub(super) unsafe fn paint(dc: HDC, cr: RECT, l: &Layout, font: HFONT, air: i32)
     let lit = hv(SPEED, HOT.get() == SPEED) * 0.1 + press_t(SPEED) * 0.07;
     mac::wash(dc, RECT { left, right, top: air, bottom: cr.bottom - air }, lit, sc(8));
     SelectObject(dc, font);
+    let half = size().1;
     SHOWN.with_borrow(|s| {
-        for (x, arrow, n) in [(left + sc(8), "↓", &s.0), (left + sc(62), "↑", &s.1)] {
+        for (x, arrow, n) in [(left + sc(8), "↓", &s.0), (left + sc(8 + half), "↑", &s.1)] {
             text(dc, arrow, RECT { left: x, right: x + sc(12), ..cr }, pal().dim, DT_LEFT);
-            text(dc, if n.is_empty() { "–" } else { n }, RECT { left: x + sc(12), right: x + sc(48), ..cr }, pal().text, DT_LEFT);
+            text(dc, if n.is_empty() { "–" } else { n }, RECT { left: x + sc(12), right: x + sc(half - 6), ..cr }, pal().text, DT_LEFT);
         }
     });
 }

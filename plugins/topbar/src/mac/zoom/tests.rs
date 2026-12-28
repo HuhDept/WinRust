@@ -5,7 +5,7 @@ use crate::paint::{FrameBuf, frame_buffer};
 /// Start and eight apps of `cell` px after a divider, the pointer at `at`.
 fn wave(up: f32, at: f32, cell: f32) -> Wave {
     let apps = cell + 41.0;
-    Wave { still: true, at, reach: cell * REACH, add: (MOST - 1.0) * up, grows: [(12.0, 12.0 + cell), (apps, apps + 8.0 * cell)] }
+    Wave { still: true, at, reach: cell * REACH, add: (MOST - 1.0) * up, grows: [(12.0, 12.0 + cell), (apps, apps + 8.0 * cell), (0.0, 0.0)] }
 }
 
 const CELLS: [f32; 5] = [16.0, 24.0, 46.0, 56.0, 112.0];
@@ -163,15 +163,17 @@ fn dock_picture() {
         crate::SCALE.set(1.0); // the text too
         assert!(mac_dock());
         crate::menubar::TEST_ON.set(std::env::var_os("ZOOM_TOP_BAR").is_some()); // the dock beside a top bar
+        if std::env::var_os("ZOOM_BIN").is_some() { crate::mac::bin::sample(); }
         BAR_P.set(1.0);
         let (w, h) = (fitted_w(1920), bar_height());
         let (side, up) = over::margins(h);
         let (ow, oh) = (w + 2 * side, h + up);
         let mut rows: Vec<u32> = Vec::new();
         let l = layout(w);
-        // at rest, on the fourth app, between two, at the last one, on Start
-        let spots = [None, Some(l.btn_pos(4) + l.bw / 2), Some(l.btn_pos(5)), Some(l.btn_pos(8) + l.bw / 2), Some(l.start_x + l.bw / 2)];
-        for spot in spots {
+        // at rest, on the fourth app, between two, at the last one, on Start, on the bin
+        let mut spots = vec![None, Some(l.btn_pos(4) + l.bw / 2), Some(l.btn_pos(5)), Some(l.btn_pos(8) + l.bw / 2), Some(l.start_x + l.bw / 2)];
+        spots.extend(crate::mac::bin::at(&l).map(|(a, b)| Some((a + b) / 2)));
+        for &spot in &spots {
             HOT.set(spot.map_or(NONE, |_| 1));
             ST.with_borrow_mut(|s| (s.on, s.to, s.at, s.up, s.last, s.moved) = (spot.is_some(), spot.unwrap_or(0) as f32, spot.unwrap_or(0) as f32, (spot.is_some() as i32 as f32, 0.0), now_ms(), 0));
             let slot = Cell::new(FrameBuf::EMPTY);
