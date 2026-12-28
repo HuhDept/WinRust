@@ -76,12 +76,14 @@ pub(crate) fn fit_min_width(h: HWND, i: usize) {
 /// missed WM_EXITSIZEMOVE left f.w stale, the double click hit-tested another cell, and fit_min_width then snapped
 /// the fence to its minimum width. WM_SIZE also fires inside CreateWindowExW before GWLP_USERDATA is set, so only
 /// the window already registered for this fence may write its state.
-pub(crate) fn note_size(h: HWND, i: usize, wp: WPARAM, lp: LPARAM) {
+pub(crate) fn note_size(h: HWND, i: usize, wp: WPARAM, lp: LPARAM) -> bool {
     let (w, ht) = (lp as u16 as i32, (lp >> 16) as u16 as i32);
-    if wp != SIZE_RESTORED as usize || w <= 0 || ht <= 0 { return; }
-    if let Ok(mut f) = FENCES.lock() {
-        if let Some(f) = f.get_mut(i).filter(|f| f.hwnd.get() == h as isize) { f.w = w; f.h = ht; }
-    }
+    if wp != SIZE_RESTORED as usize || w <= 0 || ht <= 0 { return false; }
+    FENCES.lock().ok().is_some_and(|mut f| f.get_mut(i).filter(|f| f.hwnd.get() == h as isize).is_some_and(|f| {
+        let changed = f.w != w || f.h != ht;
+        f.w = w; f.h = ht;
+        changed
+    }))
 }
 
 /// The system move/resize (WM_NCHITTEST's HT edges) ended: keep the new place and size, and persist them.

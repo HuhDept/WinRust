@@ -268,3 +268,22 @@ pub(crate) fn lower_fence(h: HWND) {
         }
     }
 }
+
+/// Clamps a `WM_WINDOWPOSCHANGING` z-order change to sit directly behind the lowest app below `h` (or keeps the
+/// current z-order when none exists) so DWM never momentarily drops the fence behind the desktop.
+pub(crate) unsafe fn clamp_fence_zorder(h: HWND, lp: LPARAM) {
+    if lp == 0 { return; }
+    unsafe {
+        let pos = &mut *(lp as *mut WINDOWPOS);
+        if pos.flags & SWP_NOZORDER == 0 {
+            if let Some(target) = lowest_app_below(h) { pos.hwndInsertAfter = target; }
+            else { pos.flags |= SWP_NOZORDER; }
+        }
+    }
+}
+
+/// Repaints a layered fence immediately on `WM_SIZE` only when its dimensions actually changed, then validates the
+/// region so no redundant follow-up `WM_PAINT` fires.
+pub(crate) unsafe fn sync_fence_size(h: HWND, i: usize, wp: WPARAM, lp: LPARAM) {
+    if note_size(h, i, wp, lp) { unsafe { paint(h, i); ValidateRect(h, ptr::null()); } }
+}

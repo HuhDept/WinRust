@@ -26,21 +26,7 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         // that ends over another fence merges into it), including the blank space after the tabs and "+".
         // Activation from a click or SetFocus may try to raise an owned popup above normal applications. A fence is a
         // wallpaper-level widget: clamp every z-order change back to the bottom of the non-bottommost windows.
-        WM_WINDOWPOSCHANGING => {
-            if lp != 0 {
-                let pos = &mut *(lp as *mut WINDOWPOS);
-                if pos.flags & SWP_NOZORDER == 0 {
-                    // Place directly after the lowest app below us rather than HWND_BOTTOM, or keep our current
-                    // Z-order when no app is below us, so DWM never drops the fence behind the desktop for a frame.
-                    if let Some(target) = lowest_app_below(h) {
-                        pos.hwndInsertAfter = target;
-                    } else {
-                        pos.flags |= SWP_NOZORDER;
-                    }
-                }
-            }
-            0
-        }
+        WM_WINDOWPOSCHANGING => { clamp_fence_zorder(h, lp); 0 }
         WM_NCHITTEST => {
             let screen = mouse_point(lp);
             let mut origin = POINT { x: 0, y: 0 };
@@ -63,18 +49,7 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         m if m == winrust_common::style::msg() => { winrust_common::style::reload(); menu::invalidate(); InvalidateRect(h, ptr::null(), 0); 0 }
         // the system move/resize ended, and every size change in between: keep the stored geometry in step
         WM_EXITSIZEMOVE => { exit_size_move(h, i); 0 }
-        WM_SIZE => {
-            let (w, ht) = (lp as u16 as i32, (lp >> 16) as u16 as i32);
-            if wp == SIZE_RESTORED as usize && w > 0 && ht > 0 {
-                let changed = FENCES.lock().ok().is_some_and(|mut f| f.get_mut(i).filter(|f| f.hwnd.get() == h as isize).is_some_and(|f| {
-                    let same = f.w == w && f.h == ht;
-                    f.w = w; f.h = ht;
-                    !same
-                }));
-                if changed { paint(h, i); ValidateRect(h, ptr::null()); }
-            }
-            0
-        }
+        WM_SIZE => { sync_fence_size(h, i, wp, lp); 0 }
         WM_ERASEBKGND => 1,
         WM_RENAME_TAB => { open_tab_edit(h, wp); 0 }
         WM_PAINT => {
