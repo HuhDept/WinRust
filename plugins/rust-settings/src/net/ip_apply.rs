@@ -7,9 +7,22 @@ use super::ip::{
     mode_choice_labels, mode_label, parse_cli, parse_ip_input, plan_netsh_args,
 };
 use crate::{APP, Prompt, netdata, note, open_prompt};
-use std::time::Duration;
+use std::{
+    net::Ipv4Addr,
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
 use windows_sys::Win32::Foundation::HWND;
 use winrust_common::ipv4_backup::{SavedIpv4, SavedIpv4Mode, ensure_backup};
+
+static APPLYING: AtomicBool = AtomicBool::new(false);
+
+struct ApplyGuard;
+impl Drop for ApplyGuard {
+    fn drop(&mut self) {
+        APPLYING.store(false, Ordering::Release);
+    }
+}
 
 pub(crate) fn mode_text() -> String {
     current_adapter().map_or_else(|| "—".into(), |a| mode_label(detect_mode(&a)).into())
@@ -40,7 +53,13 @@ fn target_if_index(ad: &Adapter) -> Result<u32, &'static str> {
 fn already_matches(ad: &Adapter, config: &Ipv4Config) -> bool {
     match *config {
         Ipv4Config::Dhcp => ad.dhcp,
-        Ipv4Config::Static { addr, prefix, gateway } => !ad.dhcp && current_ipv4_tuple(ad) == Some((addr, prefix, gateway)),
+        Ipv4Config::Static { addr, prefix, gateway } => {
+            let v4_gws = ad.gateway.iter().filter(|g| g.parse::<Ipv4Addr>().is_ok()).count();
+            !ad.dhcp
+                && ad.ipv4.len() == 1
+                && v4_gws == usize::from(gateway.is_some())
+                && current_ipv4_tuple(ad) == Some((addr, prefix, gateway))
+        }
     }
 }
 
@@ -57,8 +76,9 @@ pub(crate) unsafe fn choose_mode(hwnd: HWND, i: usize) {
     }
     match target_if_index(&ad) {
         Ok(idx) => {
-            APP.with_borrow_mut(|a| a.msg = Some(applying_msg().into()));
-            dispatch_apply(idx, ad.name, Ipv4Config::Dhcp);
+            if dispatch_apply(idx, ad.name, Ipv4Config::Dhcp) {
+                APP.with_borrow_mut(|a| a.msg = Some(applying_msg().into()));
+            }
         }
         Err(e) => note(e.into()),
     }
@@ -74,16 +94,19 @@ pub(crate) fn submit_manual(input: &str) -> Result<Option<String>, String> {
         return Ok(None);
     }
     let idx = target_if_index(&ad).map_err(str::to_string)?;
-    dispatch_apply(idx, ad.name, config);
-    Ok(Some(applying_msg().into()))
+    Ok(dispatch_apply(idx, ad.name, config).then(|| applying_msg().into()))
 }
 
 fn applying_msg() -> &'static str {
     t!("Применение IPv4…", "Applying IPv4…", ar: "جارٍ تطبيق IPv4…", ja: "IPv4 を適用中…", pt: "Aplicando IPv4…", zh: "正在应用 IPv4…", cs: "Používání IPv4…", es: "Aplicando IPv4…", de: "IPv4 wird angewendet…", fr: "Application d’IPv4…", tr: "IPv4 uygulanıyor…", tw: "正在套用 IPv4…", ko: "IPv4 적용 중…", uk: "Застосування IPv4…", pl: "Stosowanie IPv4…")
 }
 
-fn dispatch_apply(if_index: u32, adapter_name: String, config: Ipv4Config) {
+fn dispatch_apply(if_index: u32, adapter_name: String, config: Ipv4Config) -> bool {
+    if APPLYING.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_err() {
+        return false;
+    }
     std::thread::spawn(move || {
+        let _guard = ApplyGuard;
         let ok = if is_admin() {
             Some(apply_ip(if_index, &config))
         } else {
@@ -100,6 +123,7 @@ fn dispatch_apply(if_index: u32, adapter_name: String, config: Ipv4Config) {
             None => note(t!("Отменено", "Cancelled", ar: "أُلغي", ja: "キャンセルされました", pt: "Cancelado", zh: "已取消", cs: "Zrušeno", es: "Cancelado", de: "Abgebrochen", fr: "Annulé", tr: "İptal edildi", tw: "已取消", ko: "취소됨", uk: "Скасовано", pl: "Anulowano").into()),
         }
     });
+    true
 }
 
 /// Entry point for elevated helper calls: `rust-settings.exe --set-ip <if_index> dhcp|<ip>/<prefix> [gateway]`.
@@ -109,19 +133,25 @@ pub(crate) fn run_cli(args: &[String]) -> i32 {
     if apply_ip(if_index, &config) { 0 } else { 1 }
 }
 
-fn backup_before_apply(if_index: u32) {
-    let Some(ad) = super::adapters().into_iter().find(|a| a.if_index == if_index) else { return };
+fn snapshot_before_apply(if_index: u32) -> Option<(String, SavedIpv4)> {
+    let ad = super::adapters_without_internet().into_iter().find(|a| a.if_index == if_index)?;
     let mode = if ad.dhcp {
         SavedIpv4Mode::Dhcp
     } else {
-        let Some((addr, prefix, gateway)) = current_ipv4_tuple(&ad) else { return };
+        let (addr, prefix, gateway) = current_ipv4_tuple(&ad)?;
         SavedIpv4Mode::Static { addr, prefix, gateway }
     };
-    let _ = ensure_backup(&ad.guid, SavedIpv4 { if_index, mode });
+    Some((ad.guid, SavedIpv4 { if_index, mode }))
 }
 
 fn apply_ip(if_index: u32, config: &Ipv4Config) -> bool {
     let Some(args) = plan_netsh_args(if_index, config) else { return false };
-    backup_before_apply(if_index);
-    run_netsh(&args)
+    let snapshot = snapshot_before_apply(if_index);
+    if !run_netsh(&args) {
+        return false;
+    }
+    if let Some((guid, saved)) = snapshot {
+        let _ = ensure_backup(&guid, saved);
+    }
+    true
 }

@@ -36,6 +36,8 @@ pub(super) unsafe fn paint_bar(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32) {
             let mut label = RECT { left: r.left + p(18), right: e.left - p(14), ..r };
             if matches!(pr, Prompt::Ipv4(_)) || matches!((pr, &a.msg), (Prompt::Dns(_), Some(_))) {
                 use winrust_common::dwrite::{draw_text, measure_text};
+                label.top += p(4);
+                label.bottom -= p(4);
                 let shown = a.msg.as_deref().unwrap_or(&ask);
                 let color = if a.msg.is_some() { winrust_common::style::BAD } else { t.fg };
                 let flags = DT_WORDBREAK | DT_NOPREFIX | DT_END_ELLIPSIS;

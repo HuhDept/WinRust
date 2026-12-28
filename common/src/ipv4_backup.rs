@@ -123,14 +123,16 @@ fn run_netsh(args: &[String]) -> bool {
 }
 
 fn restore_adapter(guid: &str, saved: SavedIpv4) -> bool {
-    let idx = saved.if_index.to_string();
-    if netsh_set_address_args(&idx, saved.mode).is_some_and(|args| run_netsh(&args)) {
-        return true;
-    }
+    // Prefer the GUID-bound Connection\Name so Windows if_index reassignment cannot hit a different adapter.
     let conn_key = format!(r"{NET_CLASS_KEY}\{guid}\Connection");
-    reg::get_text(&conn_key, "Name")
+    if reg::get_text(&conn_key, "Name")
         .and_then(|name| netsh_set_address_args(&name, saved.mode))
         .is_some_and(|args| run_netsh(&args))
+    {
+        return true;
+    }
+    let idx = saved.if_index.to_string();
+    netsh_set_address_args(&idx, saved.mode).is_some_and(|args| run_netsh(&args))
 }
 
 /// Restores every backed-up adapter's pre-WinRust IPv4 configuration on uninstall and removes restored entries.
@@ -141,6 +143,7 @@ pub fn restore() {
     }
     for (guid, ty, data) in entries {
         if !is_valid_guid(&guid) {
+            let _ = reg::delete_value(BACKUP_KEY, &guid);
             continue;
         }
         let Some(saved) = reg::text(ty, &data).and_then(|s| decode(&s)) else {

@@ -245,6 +245,7 @@ fn run_elevated(if_index: u32, config: &DnsConfig) -> Option<bool> {
 }
 
 /// Launches `rust-settings.exe <args>` elevated via UAC. Returns None if cancelled by user.
+/// Callers must pass only validated ASCII tokens without spaces or quotes.
 pub(super) fn run_elevated_args(cli_args: &[String]) -> Option<bool> {
     let me = std::env::current_exe().ok()?;
     let args = cli_args.join(" ");

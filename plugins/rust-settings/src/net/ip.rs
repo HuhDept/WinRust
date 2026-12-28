@@ -132,8 +132,11 @@ pub fn parse_ip_input(raw: &str) -> Result<Ipv4Config, IpError> {
             return Err(IpError::Ipv6Unsupported);
         }
         let addr: Ipv4Addr = ip_s.parse().map_err(|_| IpError::InvalidAddress)?;
-        if pfx_s.parse::<Ipv4Addr>().is_ok() {
-            return Err(IpError::NetmaskNotPrefix);
+        if pfx_s.is_empty() {
+            return Err(IpError::MissingPrefix);
+        }
+        if let Ok(mask_ip) = pfx_s.parse::<Ipv4Addr>() {
+            return Err(if is_dotted_netmask(mask_ip) { IpError::NetmaskNotPrefix } else { IpError::InvalidPrefix });
         }
         let prefix: u8 = pfx_s.parse().map_err(|_| IpError::InvalidPrefix)?;
         let gateway = tokens.get(1).map(|g| parse_gateway(g)).transpose()?;
@@ -146,14 +149,15 @@ pub fn parse_ip_input(raw: &str) -> Result<Ipv4Config, IpError> {
     match tokens.len() {
         1 => Err(IpError::MissingPrefix),
         2 | 3 => {
-            if let Ok(second_ip) = tokens[1].parse::<Ipv4Addr>() {
-                return Err(if tokens.len() == 3 || is_dotted_netmask(second_ip) {
+            let pfx_s = tokens[1].strip_prefix('/').unwrap_or(tokens[1]);
+            if let Ok(second_ip) = pfx_s.parse::<Ipv4Addr>() {
+                return Err(if is_dotted_netmask(second_ip) {
                     IpError::NetmaskNotPrefix
                 } else {
                     IpError::MissingPrefix
                 });
             }
-            let prefix: u8 = tokens[1].parse().map_err(|_| IpError::InvalidPrefix)?;
+            let prefix: u8 = pfx_s.parse().map_err(|_| IpError::InvalidPrefix)?;
             let gateway = tokens.get(2).map(|g| parse_gateway(g)).transpose()?;
             validate_static(addr, prefix, gateway)
         }
@@ -252,6 +256,10 @@ mod tests {
             parse_ip_input("172.16.0.5 24 172.16.0.1"),
             Ok(Ipv4Config::Static { addr: Ipv4Addr::new(172, 16, 0, 5), prefix: 24, gateway: Some(Ipv4Addr::new(172, 16, 0, 1)) })
         );
+        assert_eq!(
+            parse_ip_input("192.168.1.50 /24 192.168.1.1"),
+            Ok(Ipv4Config::Static { addr: Ipv4Addr::new(192, 168, 1, 50), prefix: 24, gateway: Some(Ipv4Addr::new(192, 168, 1, 1)) })
+        );
     }
 
     #[test]
@@ -259,11 +267,14 @@ mod tests {
         assert_eq!(parse_ip_input("192.168.1.50/255.255.255.0"), Err(IpError::NetmaskNotPrefix));
         assert_eq!(parse_ip_input("192.168.1.50 255.255.255.0"), Err(IpError::NetmaskNotPrefix));
         assert_eq!(parse_ip_input("192.168.1.50, 255.255.255.0, 192.168.1.1"), Err(IpError::NetmaskNotPrefix));
+        assert_eq!(parse_ip_input("192.168.1.50/192.168.1.1"), Err(IpError::InvalidPrefix));
+        assert_eq!(parse_ip_input("192.168.1.50/"), Err(IpError::MissingPrefix));
         assert_eq!(parse_ip_input("192.168.1.50/0"), Err(IpError::InvalidPrefix));
         assert_eq!(parse_ip_input("192.168.1.50/31"), Err(IpError::InvalidPrefix));
         assert_eq!(parse_ip_input("192.168.1.50/32"), Err(IpError::InvalidPrefix));
         assert_eq!(parse_ip_input("192.168.1.50"), Err(IpError::MissingPrefix));
         assert_eq!(parse_ip_input("192.168.1.50 192.168.1.1"), Err(IpError::MissingPrefix));
+        assert_eq!(parse_ip_input("192.168.1.50 192.168.1.1 192.168.1.2"), Err(IpError::MissingPrefix));
     }
 
     #[test]

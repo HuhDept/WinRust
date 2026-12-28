@@ -174,6 +174,15 @@ fn guid_of(name: &str) -> Option<windows::core::GUID> {
 
 /// The Wi-Fi and Ethernet cards (virtual ones left out), connected ones first.
 pub fn adapters() -> Vec<Adapter> {
+    adapters_inner(true)
+}
+
+/// Same as `adapters()`, skipping COM Network List Manager lookups on non-COM worker/CLI threads.
+pub(super) fn adapters_without_internet() -> Vec<Adapter> {
+    adapters_inner(false)
+}
+
+fn adapters_inner(with_internet: bool) -> Vec<Adapter> {
     let mut n = 16 * 1024u32;
     // u64 words: the structures need 8-byte alignment
     let mut buf: Vec<u64> = vec![0; n as usize / 8 + 1];
@@ -186,7 +195,7 @@ pub fn adapters() -> Vec<Adapter> {
         if rc != ERROR_SUCCESS {
             break;
         }
-        let net = internet();
+        let net = if with_internet { internet() } else { vec![] };
         let mut out: Vec<Adapter> = walk!(buf.as_ptr() as *const IP_ADAPTER_ADDRESSES_LH)
             .into_iter()
             .filter(|a| a.IfType == IF_ETHERNET || a.IfType == IF_WIFI)
