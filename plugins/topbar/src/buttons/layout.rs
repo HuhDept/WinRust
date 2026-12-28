@@ -26,7 +26,7 @@ pub(crate) fn layout_with_inset(w: i32, inset: i32) -> Layout {
     }
     let gap = bar_gap();
     // Keep Show Desktop at the screen edge. Only the clock and the groups to its left move.
-    let (pad, sliver) = if win7() && !vert() { (sc(6), sc(showdesk_w())) } else { (sc(6), 0) };
+    let (pad, sliver) = if (win7() || win11_fluent()) && !vert() { (sc(6), sc(showdesk_w())) } else { (sc(6), 0) };
     let showdesk_x = w - pad - sliver;
     let end = showdesk_x - inset;
     let clock = (end - clock_w(), end);
@@ -64,7 +64,7 @@ pub(crate) fn layout_with_inset(w: i32, inset: i32) -> Layout {
         let centered = (w - row_w) / 2;
         let x0 = if i18n::style::align_left() { left_min } else { centered }.min(right_limit).max(left_min);
         let edge = x0 == left_min;
-        let start_x = if sl { start_left_x } else { x0 + if opt(Opt::StartFirst) != 0 { 0 } else { lead * (bw + gap) } };
+        let start_x = if sl { start_left_x } else { x0 + if start_first() { 0 } else { lead * (bw + gap) } };
         let mut btn_x = Vec::with_capacity(labeled.len());
         let mut btn_w = Vec::with_capacity(labeled.len());
         if !labeled.is_empty() {
@@ -99,7 +99,7 @@ pub(crate) fn layout_with_inset(w: i32, inset: i32) -> Layout {
     let start_left_x = if sl { sc(GEAR_X.0) } else { 0 };
     let gear_x = if sl { sc(GEAR_X.0) + bw + gap } else { sc(GEAR_X.0) };
     let x0 = if i18n::style::align_left() { left_min } else { ((w - group_w) / 2).clamp(left_min, right_limit) };
-    let start_x = if sl { start_left_x } else { x0 + if opt(Opt::StartFirst) != 0 { 0 } else { lead * (bw + gap) } };
+    let start_x = if sl { start_left_x } else { x0 + if start_first() { 0 } else { lead * (bw + gap) } };
     Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, showdesk_x, btn_x: Vec::new(), btn_w: Vec::new(), edge: x0 == left_min }
 }
 
@@ -151,7 +151,7 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         let (bx, by) = bar_pos();
         if vert() { by <= 0 } else { bx <= 0 }
     };
-    let first = || slot_key(0, lead_keys(), opt(Opt::StartFirst) != 0, sl);
+    let first = || slot_key(0, lead_keys(), start_first(), sl);
     if x >= l.clock.1 {
         // The transparent parts of the player must not trigger Show Desktop.
         return if mac_dock() || x < l.showdesk_x { NONE } else { SHOWDESK };
@@ -202,7 +202,7 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         let step = (l.bw + l.gap).max(1);
         let slot = d / step;
         if slot < lead_n {
-            return if d % step >= l.bw { NONE } else { slot_key(slot, lead_keys(), opt(Opt::StartFirst) != 0, sl) };
+            return if d % step >= l.bw { NONE } else { slot_key(slot, lead_keys(), start_first(), sl) };
         }
         for i in 1..l.btn_x.len() {
             let bx = l.btn_x[i];
@@ -215,5 +215,5 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
     let n = primary_n() as i32 + l.lead - i32::from(sl);
     let step = (l.bw + l.gap).max(1);
     let (d, i) = (x - l.x0, (x - l.x0) / step);
-    if d < 0 && corner && n > 0 { first() } else if d < 0 || d % step >= l.bw || i >= n { NONE } else { slot_key(i, lead_keys(), opt(Opt::StartFirst) != 0, sl) }
+    if d < 0 && corner && n > 0 { first() } else if d < 0 || d % step >= l.bw || i >= n { NONE } else { slot_key(i, lead_keys(), start_first(), sl) }
 }

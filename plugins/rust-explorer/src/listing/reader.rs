@@ -160,6 +160,13 @@ pub(crate) fn reload_kept(h: HWND) {
 
 /// `reload`, and `then` once the new rows are on screen; not at all if the window went to another folder first.
 pub(crate) fn reload_then(h: HWND, then: impl FnOnce() + 'static) {
+    if desk() {
+        winrust_common::style::reload();
+        let list = ST.with_borrow(|st| st.list);
+        if !list.is_null() {
+            place_desk_list(list);
+        }
+    }
     let dir = cur_dir();
     if ui_only(&dir) { load(h, dir); return then(); }
     let (request, search) = (RELOADS.get().wrapping_add(1), ui::searching());

@@ -14,6 +14,15 @@ pub(crate) fn win7_aero() -> bool {
     style() == Style::Win7
 }
 
+/// Exact native Windows 11 Fluent taskbar mode.
+pub(crate) fn win11_fluent() -> bool {
+    style() == Style::Win11Fluent
+}
+
+/// Start button before Search and Task View: always on in Windows 11 styles (matching native Win11), or opt-in elsewhere.
+pub(crate) fn start_first() -> bool { start_first_of(style().is_win11(), opt(Opt::StartFirst)) }
+pub(crate) fn start_first_of(is_win11: bool, opt_val: u32) -> bool { is_win11 || opt_val != 0 }
+
 /// Windows 7 two-column Start menu: always on in the Windows 7 style, or opt-in on any other style.
 pub(crate) fn start_win7() -> bool { start_win7_of(win7(), opt(Opt::StartWin7)) }
 pub(crate) fn start_win7_of(style_win7: bool, opt_val: u32) -> bool { style_win7 || opt_val != 0 }
@@ -21,9 +30,13 @@ pub(crate) fn start_win7_of(style_win7: bool, opt_val: u32) -> bool { style_win7
 pub(crate) fn start_mac() -> bool { start_mac_of(mac(), start_win7()) }
 pub(crate) fn start_mac_of(is_mac: bool, is_win7: bool) -> bool { is_mac && !is_win7 }
 
-/// Whether the Settings gear shows at the bar's left end. The Windows 7 style keeps it in the tools dropdown.
+/// Whether the Settings gear shows at the bar's left end. Windows 7 keeps it in the tools dropdown and Windows 11
+/// Fluent omits it to match the native Windows 11 taskbar.
 pub(crate) fn gear_on_bar() -> bool {
-    opt(Opt::NoGear) == 0 && !win7()
+    gear_on_bar_of(opt(Opt::NoGear), win7(), win11_fluent())
+}
+pub(crate) fn gear_on_bar_of(no_gear: u32, is_win7: bool, is_win11_fluent: bool) -> bool {
+    no_gear == 0 && !is_win7 && !is_win11_fluent
 }
 
 /// Bar button width limits in bar pixels for the current style and bar size: (smallest compact, largest compact,
@@ -48,9 +61,9 @@ pub(crate) fn show_labels() -> bool {
     (uncombine() || win7()) && !vert()
 }
 
-/// The width the show-desktop strip at the bar's right end takes in logical px (12 like Windows 7's own).
+/// The width the show-desktop strip at the bar's right end takes in logical px (6 in Windows 11 Fluent, 12 like Win7).
 pub(crate) fn showdesk_w() -> i32 {
-    12
+    if win11_fluent() { 6 } else { 12 }
 }
 
 /// Effective Search state for the current bar style: `(shown, wide_pill)`.
@@ -136,6 +149,18 @@ mod tests {
         assert!(start_win7_of(false, 1));
         assert!(start_win7_of(true, 0));
         assert!(start_win7_of(true, 1));
+    }
+
+    #[test]
+    fn win11_fluent_matches_native_taskbar_defaults() {
+        assert!(!start_first_of(false, 0));
+        assert!(start_first_of(false, 1));
+        assert!(start_first_of(true, 0));
+        assert!(start_first_of(true, 1));
+        assert!(gear_on_bar_of(0, false, false));
+        assert!(!gear_on_bar_of(1, false, false));
+        assert!(!gear_on_bar_of(0, true, false));
+        assert!(!gear_on_bar_of(0, false, true));
     }
 
     #[test]

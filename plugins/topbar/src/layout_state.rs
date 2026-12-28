@@ -65,7 +65,7 @@ impl Layout {
 
     /// Where a lead button (search, Task View) starts; None when it is hidden.
     pub(crate) fn lead_pos(&self, key: i32) -> Option<i32> {
-        let first = opt(Opt::StartFirst) != 0 && !i18n::style::start_left();
+        let first = start_first() && !i18n::style::start_left();
         lead_keys().iter().position(|&k| k == key).map(|i| self.x0 + (i as i32 + first as i32) * (self.bw + self.gap))
     }
 }
@@ -203,7 +203,7 @@ pub(crate) unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
         BELL => mac::bell_x(l) + mac::bell_w() / 2,
         SEARCH | TASKVIEW => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
         CLOCK => (l.clock.0 + l.clock.1) / 2,
-        SHOWDESK if win7() && !vert() => l.showdesk_x + sc(showdesk_w() / 2),
+        SHOWDESK if (win7() || win11_fluent()) && !vert() => l.showdesk_x + sc(showdesk_w() / 2),
         SHOWDESK => l.showdesk_x + sc(3),
         POW_R | POW_S | POW_H | KEYB => l.power.0 + power_keys().iter().position(|&k| k == h).unwrap_or(0) as i32 * sc(32) + sc(16),
         CPU_METER => l.wid.0 + widgets::meter_width() / 2,

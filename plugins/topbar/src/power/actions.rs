@@ -10,9 +10,9 @@ pub(crate) fn show_pill_hibernate(can_hibernate: bool, hide_opt: u32) -> bool {
 }
 
 /// The buttons of the pill; none when switched off in the bar's settings (#208), and the pill takes no room then.
-/// The Windows 7 style shows only the touch keyboard here: Restart and Shut down live in Start's shut-down button.
+/// The Windows 7 and Windows 11 Fluent styles show only the touch keyboard here: Restart and Shut down live in Start.
 pub(crate) fn power_keys() -> Vec<i32> {
-    if win7() {
+    if win7() || win11_fluent() {
         return if opt(Opt::Keyboard) != 0 { vec![KEYB] } else { Vec::new() };
     }
     static HIB: std::sync::OnceLock<bool> = std::sync::OnceLock::new();

@@ -15,6 +15,7 @@ pub(super) fn place_desk_list(list: HWND) {
     set_desktop_spacing(list);
     desk::place_list(list);
     desk::relayout(list); // the bar's strips or a monitor changed
+    unsafe { desk_alpha::request_render(list) };
 }
 
 /// Invalidates the desktop window and its children (`WorkerW` margins + icon list) with erase so wallpaper/theme

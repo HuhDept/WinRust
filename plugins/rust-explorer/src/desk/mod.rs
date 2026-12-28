@@ -101,11 +101,21 @@ pub(super) fn rename_file(h: HWND, from: &PathBuf, new: &str) -> (sh::Outcome, O
     (outcome, name)
 }
 
+/// Keeps the primary monitor's icon origin from going negative when `SPI_GETWORKAREA` (`list_off`)
+/// and `FindWindowW("topbar")` (`margin`) briefly disagree during a top <-> bottom bar switch.
+fn clamp_primary_origin(v_origin: i32, margin: i32, list_off: i32, min_pad: i32) -> i32 {
+    let raw = -v_origin + margin - list_off;
+    if -v_origin <= list_off { raw.max(min_pad) } else { raw }
+}
+
 /// Where the primary monitor's icon area starts in list pixels. Positions are relative to it, so a monitor plugged in on
 /// the left or a bar on top does not shift the saved icons.
 fn origin() -> (i32, i32) {
     let (vx, vy, ..) = virt();
-    (-vx + desk_sides().0 - list_offset().0, -vy + desk_top() - list_offset().1)
+    (
+        clamp_primary_origin(vx, desk_sides().0, list_offset().0, 0),
+        clamp_primary_origin(vy, desk_top(), list_offset().1, ui::sc(8)),
+    )
 }
 
 /// How far right of its cell an icon-view item's position lies: the list view puts the item's icon, not its cell, where
@@ -380,5 +390,17 @@ mod tests {
         assert_ne!(super::DESKTOP_STYLE & WS_CLIPCHILDREN, 0);
         assert_ne!(super::LIST_VIEW & WS_CLIPCHILDREN, 0);
         assert_ne!(super::LIST_VIEW & WS_CLIPSIBLINGS, 0);
+    }
+
+    #[test]
+    fn primary_origin_never_clips_negative_during_top_to_bottom_bar_switch() {
+        // Single monitor switching top -> bottom before SPI_GETWORKAREA settles: margin=8, list_off=48 must clamp to 8, not -40.
+        assert_eq!(super::clamp_primary_origin(0, 8, 48, 8), 8);
+        // Steady-state top bar (margin = bar_h + 8 = 56, list_off = 48).
+        assert_eq!(super::clamp_primary_origin(0, 56, 48, 8), 8);
+        // Steady-state bottom bar (margin = 8, list_off = 0).
+        assert_eq!(super::clamp_primary_origin(0, 8, 0, 8), 8);
+        // Secondary monitor above primary keeps full offset.
+        assert_eq!(super::clamp_primary_origin(-1080, 8, 0, 8), 1088);
     }
 }
