@@ -55,9 +55,29 @@ pub(super) fn confirm(h: HWND, paths: &[PathBuf]) -> Option<bool> {
     yes.then_some(true)
 }
 
+/// Marker file for opting out of Windows Explorer's default-Yes button on Shift+Delete (#4160).
+fn permanent_default_no_marker() -> PathBuf {
+    mixed_marker().with_file_name("permanent-delete-default-no")
+}
+
+fn permanent_default_yes_at(marker: &Path) -> bool {
+    !marker.exists()
+}
+
+/// True when the Shift+Delete confirmation dialog defaults to Yes (matching Windows Explorer).
+pub(super) fn permanent_default_yes() -> bool {
+    permanent_default_yes_at(&permanent_default_no_marker())
+}
+
+fn permanent_flags(default_yes: bool) -> MESSAGEBOX_STYLE {
+    let base = MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND;
+    if default_yes { base } else { base | MB_DEFBUTTON2 }
+}
+
 /// Always asks before a permanent deletion (Shift+Delete, or portable/MTP items where the Recycle Bin is unavailable).
 pub(super) fn confirm_permanent(h: HWND, paths: &[PathBuf]) -> bool {
-    unsafe { MessageBoxW(h, w(&permanent_question(paths)).as_ptr(), w(delete_title()).as_ptr(), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND) == IDYES }
+    let flags = permanent_flags(permanent_default_yes());
+    unsafe { MessageBoxW(h, w(&permanent_question(paths)).as_ptr(), w(delete_title()).as_ptr(), flags) == IDYES }
 }
 
 #[cfg(test)]
@@ -71,5 +91,31 @@ mod tests {
         assert_eq!(question(&v), "Переместить эти элементы (2) в корзину?");
         assert_eq!(permanent_question(&v[..1]), "Вы действительно хотите безвозвратно удалить «a.txt»?");
         assert_eq!(permanent_question(&v), "Вы действительно хотите безвозвратно удалить эти элементы (2)?");
+    }
+
+    #[test]
+    fn permanent_flags_match_default_button_choice() {
+        let yes = permanent_flags(true);
+        let no = permanent_flags(false);
+        assert_eq!(yes & MB_DEFBUTTON2, 0, "default-Yes must not set MB_DEFBUTTON2");
+        assert_eq!(no & MB_DEFBUTTON2, MB_DEFBUTTON2, "default-No must set MB_DEFBUTTON2");
+        for flags in [yes, no] {
+            assert_eq!(flags & MB_YESNO, MB_YESNO);
+            assert_eq!(flags & MB_ICONWARNING, MB_ICONWARNING);
+            assert_eq!(flags & MB_SETFOREGROUND, MB_SETFOREGROUND);
+        }
+    }
+
+    #[test]
+    fn permanent_default_marker_flips_between_yes_and_no() {
+        let dir = env::temp_dir().join(format!("rx-shift-del-default-{}", std::process::id()));
+        let marker = dir.join("permanent-delete-default-no");
+        let _ = fs::remove_dir_all(&dir);
+        assert!(permanent_default_yes_at(&marker), "absent marker defaults to Yes");
+        flip_marker(&marker);
+        assert!(!permanent_default_yes_at(&marker), "present marker switches default to No");
+        flip_marker(&marker);
+        assert!(permanent_default_yes_at(&marker), "second flip restores default Yes");
+        let _ = fs::remove_dir_all(&dir);
     }
 }
