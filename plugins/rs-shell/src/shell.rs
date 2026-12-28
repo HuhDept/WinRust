@@ -196,6 +196,11 @@ pub(crate) fn run_shell() {
     crate::overlay_boot::start_topbar_fast();
     let hotkeys = find_exe("reshell.exe"); // lives in topbar's folder, not ours
     if hotkeys.exists() { log(&format!("reshell spawn -> {:?}", quiet(&hotkeys).spawn().map(|_| ()))); }
+    // Wait briefly for topbar to come up before dismissing the Winlogon logon screen.
+    for _ in 0..30 {
+        if bar_up() { break; }
+        thread::sleep(Duration::from_millis(100));
+    }
     signal_winlogon_shell_ready();
     // the supervisor runs on its own thread; this one owns the hotkeys (RegisterHotKey needs the thread's message loop)
     thread::spawn(supervise);
@@ -284,8 +289,10 @@ pub(crate) fn supervise() {
         if misses >= 6 && !still_starting(*missing.get_or_insert_with(Instant::now), Instant::now(), bar_running) { // ~6 s: the loop ticks every second now
             if !bar.allow(Instant::now()) {
                 log("shell: topbar keeps dying, system shell restored");
-                // topbar will not stay up: hand the session to explorer and clear any custom Winlogon\Shell to prevent a crash loop
+                // topbar will not stay up: hand the session to explorer, clear any custom Winlogon\Shell, and mark fallback
+                // per-user so the installer and settings toggle do not re-arm the failing shell on the next update.
                 let _ = quiet(find_exe("topbar.exe")).arg("--restore").creation_flags(NO_WINDOW).status();
+                let _ = winrust_common::reg::set_dword(r"HKCU\Software\rs-shell", "ShellFallback", 1);
                 let r = winrust_common::proc::start_shell_explorer_fallback();
                 log(&format!("explorer fallback shell started -> {:?}", r.map(|_| ())));
                 std::process::exit(0);

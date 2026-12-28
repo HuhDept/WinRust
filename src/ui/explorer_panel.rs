@@ -112,7 +112,10 @@ pub(crate) unsafe fn paint_rx_panel(ui: &Ui, w: f32, i: usize, hover: Option<usi
     switch(ui, sw, skip_explorer_shell(), BUSY.load(Relaxed));
 
     // Mandatory trade-off warning box right below the toggle.
-    let warn_box = [d[0] + 24.0, group[3] + 12.0, d[2] - 24.0, closeb[1] - 14.0];
+    let (msg, ok) = MSG.lock().unwrap().clone();
+    let show_err = !ok && !msg.is_empty();
+    let warn_bottom = if show_err { closeb[1] - 34.0 } else { closeb[1] - 14.0 };
+    let warn_box = [d[0] + 24.0, group[3] + 12.0, d[2] - 24.0, warn_bottom];
     let warn_bg = rgb(54, 46, 30);
     let warn_border = rgb(196, 152, 42);
     ui.round(warn_box, 3.0, warn_bg, warn_border);
@@ -122,6 +125,9 @@ pub(crate) unsafe fn paint_rx_panel(ui: &Ui, w: f32, i: usize, hover: Option<usi
         [warn_box[0] + 40.0, warn_box[1] + 10.0, warn_box[2] - 14.0, warn_box[3] - 10.0],
         11.5, 400, SOFT, DT_LEFT | DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS,
     );
+    if show_err {
+        ui.text(&msg, [d[0] + 24.0, warn_bottom + 4.0, d[2] - 24.0, closeb[1] - 4.0], 11.5, 500, rgb(255, 176, 168), DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    }
 
     button(ui, closeb, t!("Готово", "Done", ar: "تم", ja: "完了", pt: "Concluído", zh: "完成", cs: "Hotovo", es: "Listo", de: "Fertig", fr: "Terminé", tr: "Tamamlandı", tw: "完成", ko: "완료", uk: "Готово", pl: "Gotowe"), 0, hot(ID_CANCEL));
 }

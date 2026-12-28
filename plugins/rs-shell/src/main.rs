@@ -47,7 +47,12 @@ fn main() {
     let a: Vec<String> = winrust_common::launch::args().skip(1).collect();
     let code = match a.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         [] => { if !bootstrap() && overlay_boot::claim_supervisor() { run_shell(); } 0 }
-        ["--overlay"] => { if !winrust_common::launch::leave_job() { overlay(); } 0 }
+        ["--overlay"] => {
+            let safe = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetSystemMetrics(windows_sys::Win32::UI::WindowsAndMessaging::SM_CLEANBOOT) != 0 };
+            let custom_shell = reg::get_text(WINLOGON, "Shell").is_some_and(|s| s.to_ascii_lowercase().contains("rs-shell.exe"));
+            if !safe && !custom_shell && !winrust_common::launch::leave_job() { overlay(); }
+            0
+        }
         ["--dry-run"] => {
             println!("{}", winrust_common::tf!("desktop policy: {:?}", "desktop policy: {:?}", ar: "سياسة سطح المكتب: {:?}", tw: "桌面原則：{:?}", uk: "політика робочого столу: {:?}", es: "política del escritorio: {:?}", de: "Desktop-Richtlinie: {:?}", pl: "desktop policy: {:?}", DesktopPolicy::new(replace_on(), reg::get_dword(r"HKCU\Software\rs-shell", "NativeDesktop") == Some(1))));
             println!("{}", winrust_common::tf!("wallpaper: {:?}", "wallpaper: {:?}", ar: "الخلفية: {:?}", tw: "桌布：{:?}", uk: "шпалери: {:?}", es: "fondo de pantalla: {:?}", de: "Hintergrundbild: {:?}", pl: "wallpaper: {:?}", reg::get_text(r"HKCU\Control Panel\Desktop", "WallPaper")));

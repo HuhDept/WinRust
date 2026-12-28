@@ -273,8 +273,13 @@ fn start_shell_explorer_with(
     wait_for_shell: impl FnOnce(),
 ) -> std::io::Result<()> {
     let mut guard = match read_shell().filter(|(_, data)| is_custom_shell_value(data)) {
-        Some((ty, data)) if clear_shell() => Some(ShellOverrideGuard { saved: Some((ty, data)), restore: restore_shell }),
-        _ => None,
+        Some((ty, data)) => {
+            if !clear_shell() {
+                return Err(std::io::Error::other("could not clear custom Winlogon\\Shell"));
+            }
+            Some(ShellOverrideGuard { saved: Some((ty, data)), restore: restore_shell })
+        }
+        None => None,
     };
     if permanent {
         if let Some(g) = guard.as_mut() {
