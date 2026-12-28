@@ -220,17 +220,10 @@ pub(crate) fn maintain(drive: char, sh: Arc<Mutex<Shared>>) {
     }
 }
 
-/// Per-drive snapshot path. Under the account's own LOCALAPPDATA: for the SYSTEM service that is its private
-/// profile, so other users cannot read a listing of every file name on the disk.
-pub(crate) fn index_path(drive: char) -> Option<PathBuf> {
-    Some(PathBuf::from(env::var_os("LOCALAPPDATA")?).join("rs-search").join(format!("index-{drive}.bin")))
-}
-
-/// The saved index and the journal position to resume from, if it still fits this volume's journal.
-pub(crate) fn load_saved(drive: char, j: &USN_JOURNAL_DATA_V0) -> Option<(Index, i64)> {
-    let (idx, jid, usn) = Index::read_from(&io_prio::read_snapshot(&index_path(drive)?).ok()?)?;
-    (jid != refs::REFS_JID && jid == j.UsnJournalID && usn >= j.FirstUsn && usn <= j.NextUsn).then_some((idx, usn))
-}
+// The per-drive snapshot paths and the load that picks the kind the pinyin option asks for live
+// in `index::snapshot` (`index_path`, `usable_snapshot`, `index_path_for`): the two kinds are kept
+// side by side, and the one the option asks for is read with the same low-priority sequential read
+// as before (`io_prio::read_snapshot`).
 
 /// Only the periodic writer calls this. The position is noted while it and the names are consistent, so journal events
 /// that come during the write count towards the next snapshot. A failed write leaves `saved` at None: tried again.
@@ -256,7 +249,9 @@ pub(crate) fn save_with(sh: &Mutex<Shared>, persist: impl FnOnce(&[u8]) -> io::R
 
 /// Queries and journal updates can run while the filesystem writes and renames the snapshot.
 pub(crate) fn save_drive(drive: char, sh: &Mutex<Shared>, step: i64) {
-    let Some(path) = index_path(drive) else { return };
+    // the file of the kind the running index was built with (the other kind keeps its own file)
+    let pinyin = lock(sh).idx.has_pinyin();
+    let Some(path) = index_path_for(drive, pinyin) else { return };
     let r = save_with_step(sh, step, |bytes| io_prio::write_snapshot_atomic(&path, bytes));
     if let Err(e) = r {
         eprintln!("{}", winrust_common::tf!("не удалось сохранить индекс в {}: {e}", "cannot save index to {}: {e}", ar: "تعذر حفظ الفهرس في {}: {e}", zh: "无法将索引保存到 {}：{e}", ja: "索引を {} に保存できません：{e}", pt: "Não foi possível salvar o índice em {}: {e}", cs: "Index nelze uložit do {}: {e}", de: "Index kann nicht unter {} gespeichert werden: {e}", fr: "Impossible d’enregistrer l’index dans {} : {e}", tr: "Dizin {} konumuna kaydedilemedi: {e}", ko: "{}에 색인을 저장할 수 없습니다: {e}", tw: "無法將索引儲存至 {}：{e}", uk: "не вдалося зберегти індекс до {}: {e}", es: "no se puede guardar el índice en {}: {e}", pl: "nie można zapisać indeksu w {}: {e}", path.display()));

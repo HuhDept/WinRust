@@ -4,6 +4,7 @@
 // `rs text:<phrase> [*.ext] [C:\folder]` searches inside files (needs the server).
 // With a server running, `rs <term>` answers in milliseconds; without one it scans the volume itself.
 // rs --install / --uninstall   (admin) run the server at every boot as a SYSTEM scheduled task.
+// rs --pinyin on|off   (admin) a plain ASCII query also finds Han-character names ("gaojing" -> 告警规则.md).
 use std::{
     env,
     fs::File,
@@ -37,6 +38,7 @@ mod install;
 mod io_prio;
 mod links;
 mod ntfs;
+mod pinyin;
 mod refs;
 mod search;
 mod watch;
@@ -63,14 +65,17 @@ fn pipe_security(allow: Option<&str>) -> Result<Option<SECURITY_ATTRIBUTES>, Str
 fn start_ntfs_service(drive: char) -> Result<(Arc<Mutex<Shared>>, bool, usize), String> {
     let h = open_volume_bg(drive)?;
     let j = journal(h)?; // read the cursor BEFORE scanning so no change is missed
-    // A saved snapshot is only a head start: the journal replays everything that changed since it was written.
-    let (idx, usn, loaded) = match load_saved(drive, &j) {
-        Some((idx, usn)) => (idx, usn, true),
-        None => (scan(drive, h)?, j.NextUsn, false),
-    };
+    let want = winrust_common::search::pinyin::on();
+    pinyin::set(want);
+    let (idx, usn, loaded) = start_index(drive, &j, want, || Ok((scan(drive, h)?, j.NextUsn)))?;
     unsafe { CloseHandle(h) };
     let count = idx.len();
     let idx = Arc::new(Mutex::new(Shared { idx, jid: j.UsnJournalID, usn, saved: loaded.then_some(usn) }));
+    // the index served does not match the option: build the one that does, behind the service
+    if lock(&idx).idx.has_pinyin() != want {
+        let sh = idx.clone();
+        thread::spawn(move || rebuild(drive, sh, want));
+    }
     let sh = idx.clone();
     thread::spawn(move || maintain(drive, sh));
     let sh = idx.clone();
@@ -96,6 +101,9 @@ fn scan_volume(drive: char) -> Result<Index, String> {
 fn serve(drive: char, allow: Option<String>) -> Result<(), String> {
     let sa = pipe_security(allow.as_deref())?;
     winrust_common::mem::enable_privilege("SeBackupPrivilege"); // `names_of` / ReFS walk also opens files closed to SYSTEM
+    // read once: the option the index is built with (the NTFS service picks the snapshot to match;
+    // a ReFS service, which keeps one snapshot, applies it to the names that arrive from now on)
+    pinyin::set(winrust_common::search::pinyin::on());
     let t = Instant::now();
     let (idx, loaded, count) = match volume_fs(drive) {
         Ok(Some(VolumeFs::Refs)) => refs::start_service(drive)?,
@@ -221,12 +229,13 @@ fn main() {
     if cmd == Some("--serve") {
         serve_log(drive);
     }
-    if matches!(cmd, Some("--serve" | "--install" | "--uninstall" | "--bench")) {
+    if matches!(cmd, Some("--serve" | "--install" | "--uninstall" | "--bench" | "--pinyin")) {
         let allow = args.iter().position(|a| a == "--allow").and_then(|i| args.get(i + 1)).cloned();
         let r = match cmd {
             Some("--serve") => serve(drive, allow),
             Some("--install") => install(),
             Some("--bench") => bench(drive, &args[1..]),
+            Some("--pinyin") => pinyin_cmd(args.get(1).map(String::as_str)),
             _ => uninstall(),
         };
         if let Err(e) = r {
@@ -420,15 +429,74 @@ mod tests {
 
     #[test]
     fn leading_star_matches_a_name_suffix() {
-        assert!(term_matches("report123", "*123"));
-        assert!(!term_matches("report123.xls", "*123"));
-        assert!(term_matches("report123.xls", "123"));
-        assert!(term_matches("RÉSUMÉ", "*mé"));
-        assert!(!term_matches("report123", "*"));
-        assert!(term_matches("Song.MP3", "*.mp3"));
-        assert!(!term_matches("song.mp3.txt", "*.mp3"));
-        assert!(!term_matches("a", "*.mp3"));
-        assert!(term_matches("my.mp3.bak", ".mp3"));
+        assert!(term_matches("report123", None, "*123"));
+        assert!(!term_matches("report123.xls", None, "*123"));
+        assert!(term_matches("report123.xls", None, "123"));
+        assert!(term_matches("RÉSUMÉ", None, "*mé"));
+        assert!(!term_matches("report123", None, "*"));
+        assert!(term_matches("Song.MP3", None, "*.mp3"));
+        assert!(!term_matches("song.mp3.txt", None, "*.mp3"));
+        assert!(!term_matches("a", None, "*.mp3"));
+        assert!(term_matches("my.mp3.bak", None, ".mp3"));
+        // an ASCII term tries the pinyin tail when the index has one; a Han term is compared with
+        // the name only
+        assert!(term_matches("告警规则.md", Some("gaojingguize.md"), "gaojing"));
+        assert!(term_matches("告警规则.md", Some("gaojingguize.md"), "jinggui"));
+        assert!(!term_matches("报告.txt", Some("baogao.txt"), "gaojing"), "one name's tail says nothing about another");
+        assert!(!term_matches("告警规则.md", Some("gaojingguize.md"), "报告"), "a Han term never looks at the tail");
+        assert!(term_matches("告警规则.md", Some("gaojingguize.md"), "规则"), "the name itself still matches");
+        assert!(!term_matches("告警规则.md", None, "gaojing"), "no tail in the index, no pinyin match");
+    }
+
+    /// The pinyin tests flip the service's pinyin flag: serialize them so a parallel test cannot
+    /// turn the option on or off in the middle of one.
+    static PY_TEST: Mutex<()> = Mutex::new(());
+
+    /// The pinyin option on: a Han name is found by its pinyin, its file name, and not by a query
+    /// that matches neither; it leads the ASCII-named match. The tail survives the snapshot and a
+    /// rename (compaction).
+    #[test]
+    fn pinyin_matches_han_names_and_roundtrips() {
+        let _g = PY_TEST.lock().unwrap();
+        pinyin::set(true);
+        let mut idx = Index::new();
+        idx.insert(5, 0, "Docs");
+        idx.insert(6, 5, "告警规则.md");
+        idx.insert(7, 5, "gaojingimg.png");
+        idx.insert(8, 5, "报告.txt");
+        // a Han term matches the name itself; a pinyin term matches the tail, and the Han name leads
+        assert_eq!(query(&idx, 'C', &["告警".into()], &[]).1, 1);
+        let (p, n) = query(&idx, 'C', &["gaojing".into()], &[]);
+        assert!(n >= 2, "both the Han and the ASCII gaojing name: {p:?}");
+        assert!(p[0].ends_with("告警规则.md"), "the Han name leads: {p:?}");
+        assert!(p.iter().any(|x| x.ends_with("gaojingimg.png")), "{p:?}");
+        // a pinyin fragment works too
+        assert!(query(&idx, 'C', &["guize".into()], &[]).1 >= 1);
+        assert_eq!(query(&idx, 'C', &["baogao".into()], &[]).1, 1, "报告.txt by pinyin");
+        // the tail survives the snapshot
+        let mut b = Vec::new();
+        idx.write_to(&mut b, 42, 1000).unwrap();
+        let (back, _, _) = Index::read_from(&b).unwrap();
+        assert_eq!(query(&back, 'C', &["gaojing".into()], &[]).1, n);
+        // and a rename (compact) keeps it: the old tail is gone, the new one is there
+        idx.insert(6, 5, "报告规则.md");
+        idx.compact();
+        assert_eq!(query(&idx, 'C', &["baogao".into()], &[]).1, 2, "报告.txt and 报告规则.md");
+        assert!(query(&idx, 'C', &["guize".into()], &[]).1 >= 1, "报告规则.md by pinyin");
+        pinyin::set(false);
+    }
+
+    /// The pinyin option off (the default): no tail is written, and a pinyin query finds nothing
+    /// extra — the index behaves exactly as before the option existed.
+    #[test]
+    fn pinyin_off_writes_no_tails() {
+        let _g = PY_TEST.lock().unwrap();
+        pinyin::set(false);
+        let mut idx = Index::new();
+        idx.insert(5, 0, "告警规则.md");
+        assert!(!idx.has_pinyin());
+        assert_eq!(query(&idx, 'C', &["gaojing".into()], &[]).1, 0);
+        assert_eq!(query(&idx, 'C', &["告警".into()], &[]).1, 1, "the name itself still matches");
     }
 
     // cargo test --release -- --ignored --nocapture

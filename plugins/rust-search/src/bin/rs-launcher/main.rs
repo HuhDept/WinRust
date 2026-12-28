@@ -82,6 +82,7 @@ mod menu;
 mod menu_anim;
 mod mods;
 mod purge;
+mod pinyin;
 mod render;
 mod render_purge;
 mod state;

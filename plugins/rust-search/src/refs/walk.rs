@@ -266,7 +266,7 @@ mod tests {
     }
 
     fn all_paths(idx: &Index, drive: char) -> Vec<String> {
-        let mut v = idx.par_filter_map(|slot, _| Some(full_path(idx, drive, slot)));
+        let mut v = idx.par_filter_map(|slot, _, _| Some(full_path(idx, drive, slot)));
         v.sort();
         v
     }

@@ -72,6 +72,7 @@ pub(crate) struct St {
     pub(crate) checking_drives: bool,
     pub(crate) room: i32,
     pub(crate) recent: bool, // `results` is the search history (empty query), not an answer to a query
+    pub(crate) pinyin_hot: bool, // the pointer is on the pinyin switch in the input row
     pub(crate) top: usize, // first visible result
     pub(crate) sel: usize,
     pub(crate) stale: bool, // the text changed, `results` still belong to the old one

@@ -17,6 +17,8 @@ use windows_sys::Win32::{
 mod layout;
 pub use layout::flip_layout;
 
+pub mod pinyin; // the file-name pinyin option, read by the service and switched by the search card
+
 const ERROR_PIPE_BUSY: i32 = 231;
 const PIPE_RETRY_ATTEMPTS: usize = 25;
 const PIPE_RETRY_DELAY: Duration = Duration::from_millis(5);

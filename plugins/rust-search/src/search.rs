@@ -61,12 +61,19 @@ pub(crate) fn excluded(idx: &Index, drive: char, mut rec: u32, rules: &[Exclude]
     rules.iter().any(|r| r.hides(drive, &names))
 }
 
-/// A leading `*` anchors a nonempty suffix to the end of the file name; plain terms match anywhere.
-pub(crate) fn term_matches(name: &str, t: &str) -> bool {
+/// A leading `*` anchors a nonempty suffix to the end of the file name; plain terms match anywhere
+/// in the name or — when the index was built with pinyin on — in the pinyin. A Han term goes to the
+/// name only; an ASCII term tries the pinyin too, so "gaojing" finds "告警规则.md" and
+/// "gaojingimg.png" alike (the latter matches on its name).
+pub(crate) fn term_matches(name: &str, py: Option<&str>, t: &str) -> bool {
     match t.strip_prefix('*').filter(|e| !e.is_empty()) {
         Some(e) if !e.is_ascii() => !name.is_ascii() && name.to_lowercase().ends_with(e),
         Some(e) => name.len() >= e.len() && name.as_bytes()[name.len() - e.len()..].eq_ignore_ascii_case(e.as_bytes()),
-        None => contains_ci(name, t),
+        None if contains_ci(name, t) => true,
+        None => match py {
+            Some(tail) if t.is_ascii() => pinyin::tail_contains(tail, t),
+            _ => false,
+        },
     }
 }
 
@@ -113,12 +120,15 @@ fn needed(terms: &[String]) -> Vec<String> {
 pub(crate) fn query_page(idx: &Index, drive: char, terms: &[String], rules: &[Exclude], offset: usize) -> (Vec<String>, usize) {
     let terms = &needed(terms)[..];
     // Launchable entries are candidates first so a name-length cut cannot drop them behind data files or folders.
-    let mut hits: Vec<(u8, u8, usize, u32)> = idx.par_filter_map(|rec, n| {
-        if !terms.iter().all(|t| term_matches(n, t)) || (!rules.is_empty() && excluded(idx, drive, rec, rules)) {
+    let mut hits: Vec<(u8, u8, u8, usize, u32)> = idx.par_filter_map(|rec, n, py| {
+        if !terms.iter().all(|t| term_matches(n, py, t)) || (!rules.is_empty() && excluded(idx, drive, rec, rules)) {
             return None;
         }
         let (launch, rank, stem) = hit_key(n, &terms[0]);
-        Some((launch, rank, stem, rec))
+        // with pinyin on, a file whose name is Chinese sorts ahead of the ASCII-named matches:
+        // the user typed pinyin to reach the Chinese name
+        let han = if pinyin::on() && pinyin::wants_pinyin(n) { 0u8 } else { 1u8 };
+        Some((launch, han, rank, stem, rec))
     });
     let total = hits.len();
     if offset >= total { return (Vec::new(), total); }
@@ -130,17 +140,17 @@ pub(crate) fn query_page(idx: &Index, drive: char, terms: &[String], rules: &[Ex
     let block = &mut hits[start..];
     if block.len() > CAND { block.select_nth_unstable(CAND - 1); }
     // Ties: OS component stores (WinSxS, WindowsApps) last, then shorter paths first.
-    let mut paths: Vec<(u8, u8, u8, usize, String)> = block.iter().take(CAND).copied()
-        .map(|(_, rank, _, f)| {
+    let mut paths: Vec<(u8, u8, u8, u8, usize, String)> = block.iter().take(CAND).copied()
+        .map(|(_, han, rank, _, f)| {
             let p = full_path(idx, drive, f);
             let l = p.to_lowercase();
             let tier = path_tier(&l);
             let junk = JUNK.iter().any(|j| l.contains(j)) as u8;
-            (tier, rank, junk, p.len(), p)
+            (tier, han, rank, junk, p.len(), p)
         })
         .collect();
     paths.sort_unstable();
-    (paths.into_iter().skip(offset - start).take(SHOW).map(|t| t.4).collect(), total)
+    (paths.into_iter().skip(offset - start).take(SHOW).map(|t| t.5).collect(), total)
 }
 
 pub(crate) const JUNK: [&str; 2] = ["\\winsxs\\", "\\windowsapps\\"];
@@ -174,7 +184,7 @@ pub(crate) fn list_named(idx: &Index, drive: char, folder: &str, text: &str, rul
     let folder = folder.replace('/', "\\").to_lowercase();
     // without the drive: `C:\Users\Docs` -> ["users", "docs"]
     let within: Vec<&str> = folder.split('\\').skip(1).filter(|c| !c.is_empty()).collect();
-    let mut recs = idx.par_filter_map(|rec, n| (contains_ci(n, text) && below(idx, rec, &within) && !excluded(idx, drive, rec, rules)).then_some(rec));
+    let mut recs = idx.par_filter_map(|rec, n, _| (contains_ci(n, text) && below(idx, rec, &within) && !excluded(idx, drive, rec, rules)).then_some(rec));
     if recs.len() > NAMED_MAX { return String::new(); }
     recs.sort_unstable();
     let paths: Vec<String> = recs.into_iter().map(|rec| full_path(idx, drive, rec)).collect();
@@ -199,7 +209,7 @@ pub(crate) fn list_files(idx: &Index, drive: char, request: &str, rules: &[Exclu
     if let Some(text) = exts.strip_prefix(LIST) { return if text.is_empty() { String::new() } else { list_named(idx, drive, folder, text, rules) }; }
     let folder = format!("{}\\", folder.replace('/', "\\").trim_end_matches('\\').to_lowercase());
     let exts: Vec<&str> = exts.split(',').collect();
-    let paths = idx.par_filter_map(|rec, n| {
+    let paths = idx.par_filter_map(|rec, n, _| {
         let (_, ext) = n.rsplit_once('.')?;
         if !exts.iter().any(|e| ext.eq_ignore_ascii_case(e)) || excluded(idx, drive, rec, rules) {
             return None;
@@ -220,7 +230,7 @@ mod hit_key_tests {
             let terms: Vec<String> = q.split(' ').map(String::from).collect();
             assert_eq!(needed(&terms).join(" "), want, "{q}");
             for n in ["a.txt", "Notepad.exe", "xnotepad", "txt.a", "aaa"] {
-                assert_eq!(terms.iter().all(|t| term_matches(n, t)), needed(&terms).iter().all(|t| term_matches(n, t)), "{q} {n}");
+                assert_eq!(terms.iter().all(|t| term_matches(n, None, t)), needed(&terms).iter().all(|t| term_matches(n, None, t)), "{q} {n}");
             }
         }
     }
