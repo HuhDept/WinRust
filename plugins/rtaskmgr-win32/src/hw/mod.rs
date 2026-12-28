@@ -73,6 +73,18 @@ mod tests {
     }
 
     #[test]
+    fn smbios_counts_populated_devices_when_the_array_reports_no_slots() {
+        let mut t = table();
+        t[0x0D] = 0; // Type 16 reports zero slots despite one populated Type 17 record.
+        let hw = parse_smbios(&t);
+        assert_eq!((hw.slots, hw.dimms.len(), hw.installed_mb()), (1, 1, 16384));
+
+        // The same devices without the Type 16 record or its double NUL.
+        let devices = &t[usize::from(t[1]) + 2..];
+        assert_eq!(parse_smbios(devices), hw);
+    }
+
+    #[test]
     fn smbios_parser_survives_garbage() {
         assert_eq!(parse_smbios(&[]), MemHw::default());
         assert_eq!(parse_smbios(&[17, 200, 0, 0, 1, 2, 3]), MemHw::default());

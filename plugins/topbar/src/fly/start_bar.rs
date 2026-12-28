@@ -6,10 +6,17 @@ use winrust_common::scrollbar::{Bar, Press};
 
 const STRIP_W: i32 = 14; // what takes the press, logical px
 
-thread_local!(static GRAB: Cell<Option<i32>> = const { Cell::new(None) }); // the thumb is held: px below its top
+#[derive(Clone, Copy)]
+enum Grab {
+    Thumb(i32), // px below the top of the thumb
+    Letter { index: usize, top: i32, bottom: i32 },
+}
+
+thread_local!(static GRAB: Cell<Option<Grab>> = const { Cell::new(None) });
 
 /// The bar and the logical x of its strip's right end. Takes the app list's lock: never call it with that held.
-fn bar() -> Option<(Bar, i32)> {
+/// `content_h`: how high the list is, from a caller that has its layout already.
+fn bar(content_h: Option<i32>) -> Option<(Bar, i32)> {
     if OPEN_PIN_GROUP.get().is_some() && QUERY.with_borrow(|q| q.is_empty()) {
         return None;
     }
@@ -23,7 +30,7 @@ fn bar() -> Option<(Bar, i32)> {
         (list_y(), start_h() - foot() - list_y(), (scroll_max() / st) as i32, (start_rows() / st) as i32, right)
     } else {
         let view = start_vp_bottom() - list_y();
-        (list_y(), view, max_scroll_y(start_layout(w).content_h), view, w)
+        (list_y(), view, max_scroll_y(content_h.unwrap_or_else(|| start_layout(w).content_h)), view, w)
     };
     let bar = Bar { top: sc(top + 2), len: sc(view - 4), page, max, min_thumb: sc(32) };
     bar.thumb(0).map(|_| (bar, right))
@@ -47,25 +54,25 @@ unsafe fn go(hw: HWND, to: i32) {
 }
 
 /// Where a press scrolls; None when everything fits.
-pub(super) fn strip() -> Option<RECT> {
-    bar().map(|(b, right)| RECT { left: sc(right - STRIP_W), top: b.top, right: sc(right), bottom: b.top + b.len })
+pub(super) fn strip(content_h: Option<i32>) -> Option<RECT> {
+    bar(content_h).map(|(b, right)| RECT { left: sc(right - STRIP_W), top: b.top, right: sc(right), bottom: b.top + b.len })
 }
 
 /// The thumb: thin at rest, wider while it is pointed at or held.
 pub(super) unsafe fn paint(dc: HDC) {
-    let Some((b, right)) = bar() else { return };
+    let Some((b, right)) = bar(None) else { return };
     let Some((top, bottom)) = b.thumb(scroll()) else { return };
-    let (held, lit) = (GRAB.get().is_some(), OVER.get() == Some(Act::StartScroll));
+    let (held, lit) = (matches!(GRAB.get(), Some(Grab::Thumb(_))), OVER.get() == Some(Act::StartScroll));
     let w = sc(if held || lit { 8 } else { 4 });
     let right = sc(right - 3);
     fill(dc, RECT { left: right - w, top, right, bottom }, mix(pal().bg, pal().text, if held { 0.55 } else if lit { 0.42 } else { 0.28 }), w);
 }
 
 pub(super) unsafe fn press(hw: HWND, y: i32) {
-    let Some((b, _)) = bar() else { return };
+    let Some((b, _)) = bar(None) else { return };
     match b.press(scroll(), y) {
         Some(Press::Grab(at)) => {
-            GRAB.set(Some(at));
+            GRAB.set(Some(Grab::Thumb(at)));
             SetCapture(hw);
         }
         Some(Press::Page(to)) => go(hw, to),
@@ -73,13 +80,51 @@ pub(super) unsafe fn press(hw: HWND, y: i32) {
     }
 }
 
-/// The pointer moved to height `y`: true while it holds the thumb.
-pub(super) unsafe fn drag(hw: HWND, y: i32) -> bool {
-    let Some(at) = GRAB.get() else { return false };
-    if let Some((b, _)) = bar() {
-        go(hw, b.drag(at, y));
+pub(super) fn held_letter() -> Option<usize> {
+    match GRAB.get() {
+        Some(Grab::Letter { index, .. }) => Some(index),
+        _ => None,
+    }
+}
+
+pub(super) unsafe fn press_letter(hw: HWND, index: usize, rc: RECT) {
+    GRAB.set(Some(Grab::Letter { index, top: rc.top, bottom: rc.bottom }));
+    OVER.set(Some(Act::StartLetter(index)));
+    SetCapture(hw);
+}
+
+/// Follow the pointer vertically even if it strays sideways off the narrow rail.
+/// Reuse the current hit bounds so moving inside a letter never rebuilds the app list.
+pub(super) unsafe fn drag(hw: HWND, y: i32, down: bool) -> bool {
+    match GRAB.get() {
+        None => return false,
+        Some(Grab::Thumb(at)) => {
+            if let Some((b, _)) = bar(None) { go(hw, b.drag(at, y)); }
+        }
+        Some(Grab::Letter { index, top, bottom }) => {
+            if !down { return release(hw); }
+            if (top..bottom).contains(&y) { return true; }
+            let layout = start_layout(size(Kind::Start).0);
+            let Some((i, top, bottom)) = letter_at(&layout.rail, y, sc(list_y()), sc(start_vp_bottom()), sc) else {
+                return release(hw);
+            };
+            if i != index {
+                GRAB.set(Some(Grab::Letter { index: i, top, bottom }));
+                OVER.set(Some(Act::StartLetter(i)));
+                jump(hw, &layout, i);
+            }
+        }
     }
     true
+}
+
+pub(super) unsafe fn jump(hw: HWND, layout: &StartLayout, index: usize) {
+    if let Some(target) = rail_jump_target(&layout.rail, index, max_scroll_y(layout.content_h)) {
+        SCROLL_Y.set(target);
+        clear_tile_glide();
+        BUSY.set(true);
+        InvalidateRect(hw, null(), 0);
+    }
 }
 
 /// The pointer came onto the strip: it is at the panel's edge, so leaving the panel must be noticed too.
@@ -96,7 +141,7 @@ pub(super) unsafe fn left(hw: HWND) {
     }
 }
 
-/// The button came up: true when it held the thumb.
+/// The button came up: true when it held the thumb or a letter.
 pub(super) unsafe fn release(hw: HWND) -> bool {
     let held = forget();
     if held {
@@ -106,7 +151,9 @@ pub(super) unsafe fn release(hw: HWND) -> bool {
     held
 }
 
-/// The capture went elsewhere or Start closed: true when the thumb was held.
+/// The capture went elsewhere or Start closed: drop either grab.
 pub(super) fn forget() -> bool {
-    GRAB.take().is_some()
+    let grab = GRAB.take();
+    if matches!(grab, Some(Grab::Letter { .. })) { OVER.set(None); }
+    grab.is_some()
 }

@@ -252,6 +252,7 @@ pub(crate) unsafe fn grouped_icons_draw(lp: LPARAM) -> LRESULT {
         CDDS_ITEMPREPAINT => {
             if cd.dwItemType == overlays::LVCDI_ITEM {
                 overlays::record_painted_item(list, cd.nmcd.hdc, cd.nmcd.dwItemSpec);
+                overlays::opaque_selected_backing(list, cd);
             }
             CDRF_DODEFAULT as isize
         }

@@ -61,6 +61,7 @@ pub(super) fn click(x: i32, y: i32, cw: i32, ch: i32) -> Option<Act> {
                 let (l, r) = track(cw, a.dpi);
                 (x >= l - p(12) && x <= r + p(12)).then_some(Act::Slide(*src, x))
             }
+            Row::Item(_, _, Cmd::BtDevice(id)) if x >= col(cw, a.dpi).1 - p(18 + SIDE_BTN + 6) => Some(Act::Cmd(Cmd::BtRemove(id.clone()))),
             Row::Item(_, _, cmd) => Some(Act::Cmd(cmd.clone())),
             Row::Arrange(_) => Some(Act::Arr(x, y)),
             Row::Styles(k) => Some(Act::Gallery(x, *k)),
@@ -162,6 +163,7 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
         Op::Proxy => unsafe { open_prompt(_hwnd, Prompt::Proxy(false)) },
         Op::Pac => unsafe { open_prompt(_hwnd, Prompt::Proxy(true)) },
         Op::DnsCustom => unsafe { open_prompt(_hwnd, Prompt::Dns(net::dns::custom_prefill())) },
+        Op::IpCustom => unsafe { open_prompt(_hwnd, Prompt::Ipv4(net::ip::manual_prefill())) },
         Op::NightSchedule => unsafe { open_prompt(_hwnd, Prompt::NightSchedule) },
         Op::WinRustAutoUpdate => {
             if let Some(on) = winrust_autoupdate_on() {
@@ -171,6 +173,17 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
         Op::WinRustNotifyOnly => {
             if let Some(on) = winrust_notify_only_on() {
                 set_winrust_notify_only(!on);
+            }
+        }
+        Op::WinRustDevChannel => toggle_dev_channel(_hwnd),
+        Op::WinRustDevAuto => {
+            if let Some(on) = winrust_dev_auto_on() {
+                set_dev_autoupdate(!on);
+            }
+        }
+        Op::WinRustDevNotify => {
+            if let Some(on) = winrust_dev_notify_on() {
+                set_dev_notify_only(!on);
             }
         }
         Op::BarFlag(id) => topbar_opts::toggle_flag(id),
@@ -198,9 +211,14 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
     }
 }
 
-/// Asks the window (from any thread) to read the page again.
+/// Asks the window (from any thread) to read the page again, and the overview with it.
 pub(super) fn ping() {
     unsafe { PostMessageW(MAIN.load(std::sync::atomic::Ordering::Relaxed) as HWND, WM_REFRESH, 0, 0) };
+}
+
+/// The same without the overview, for what comes many times and does not show there (a device found nearby).
+pub(super) fn ping_page() {
+    unsafe { PostMessageW(MAIN.load(std::sync::atomic::Ordering::Relaxed) as HWND, WM_REFRESH, 1, 0) };
 }
 
 /// Shows `s` in the bottom bar and reads the page again (from any thread).

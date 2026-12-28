@@ -103,7 +103,7 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     });
     RestoreDC(dc, saved);
     let apps_right = if n > 1 { (a0 + (n - 1) * l.bw).min(apps_limit) } else { a0 - divider_room() };
-    divider(dc, apps_right + divider_room() / 2, h);
+    if crate::opt(crate::Opt::NoTrayLine) == 0 { divider(dc, apps_right + divider_room() / 2, h); }
 
     drop(_a);
     let _r = liquid::Span::new("    right");
@@ -135,7 +135,7 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
         }
     });
     SelectObject(dc, f_txt);
-    draw_widgets(dc, &l, top, bot);
+    draw_widgets(dc, &l, top, bot, bar_alpha());
     paint_power(dc, &l, hot, f_glyph, |s, len| RECT { left: s, top, right: s + len, bottom: bot });
     let tb = RECT { left: l.sys.0, top, right: l.sys.1, bottom: bot };
     let (st, vink) = status();

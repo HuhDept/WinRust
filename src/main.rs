@@ -256,21 +256,7 @@ thread_local! { static HOVER: Cell<Option<usize>> = const { Cell::new(None) }; }
 fn main() {
     winrust_common::launch::trust_env();
     let args: Vec<String> = winrust_common::launch::args().skip(1).collect();
-    if args.first().map(String::as_str) == Some("--apply-uri") {
-        let raw = args.get(1).map(String::as_str).unwrap_or("");
-        if let Some(ver) = notify_ui::parse_apply_uri(raw) { notify_ui::launch_update(&ver); }
-        return;
-    }
-    if args.first().map(String::as_str) == Some("--notify") {
-        let ver = args.get(1).map(String::as_str).unwrap_or("latest");
-        let force = cfg!(debug_assertions) && args.iter().any(|a| a == "--force");
-        if !notify_ui::show(ver, force) { std::process::exit(NOTIFY_SUPPRESSED as i32); }
-        return;
-    }
-    if args.first().map(String::as_str) == Some("--updater") {
-        let demo = cfg!(debug_assertions) && args.iter().any(|a| a == "--demo-update");
-        let apply = args.iter().position(|a| a == "--apply").and_then(|i| args.get(i + 1)).cloned();
-        updater_ui::run(demo, apply);
+    if notify_ui::handle_mode_args(&args) {
         return;
     }
     if !args.is_empty() {

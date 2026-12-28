@@ -285,6 +285,9 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
         toggle(t!("Загрузка видеокарты", "Graphics card load", ar: "حِمل بطاقة الرسومات", ja: "GPU 使用率", pt: "Uso da placa de vídeo", zh: "显卡占用", es: "Carga de la GPU", de: "GPU-Auslastung", fr: "Charge du GPU", tr: "Ekran kartı yükü", tw: "GPU 使用率", ko: "GPU 사용량", uk: "Завантаження відеокарти", pl: "Obciążenie karty graficznej"), crate::opt(Opt::GpuWidget) != 0, tb(|| {
             flip(Opt::GpuWidget); crate::widgets::poll();
         })),
+        toggle(t!("Занятая видеопамять", "Graphics card memory", ar: "ذاكرة بطاقة الرسومات", ja: "GPU メモリ使用率", pt: "Memória da placa de vídeo", zh: "显存占用", es: "Memoria de la GPU", de: "GPU-Speicher", fr: "Mémoire du GPU", tr: "Ekran kartı belleği", tw: "GPU 記憶體使用率", ko: "GPU 메모리 사용량", uk: "Зайнята відеопам'ять", pl: "Pamięć karty graficznej"), crate::opt(Opt::VramWidget) != 0, tb(|| {
+            flip(Opt::VramWidget); crate::widgets::poll();
+        })),
         choice(t!("Скорость сети", "Network speed", ar: "سرعة الشبكة", ja: "ネットワーク速度", pt: "Velocidade da rede", zh: "网速", es: "Velocidad de red", de: "Netzwerkgeschwindigkeit", fr: "Débit réseau", tr: "Ağ hızı", tw: "網路速度", ko: "네트워크 속도", uk: "Швидкість мережі", pl: "Szybkość sieci"), &[(0, cpu[0].1.clone()), (1, t!("Авто", "Auto", ja: "自動", pt: "Auto", zh: "自动", es: "Automático", de: "Auto", fr: "Auto", tr: "Otomatik", tw: "自動", ko: "자동", uk: "Авто", pl: "Auto").into()), (2, "MB/s".into()), (3, "Mb/s".into())], match crate::opt(Opt::NetWidget) { 0 => 0, 2 => 2, 3 => 3, _ => 1 }, |v| {
             crate::set_opt(Opt::NetWidget, v); crate::widgets::poll(); crate::island::update(); relook(true);
         }),

@@ -81,7 +81,7 @@ pub(crate) fn refresh() {
     }
     let old = SNAP.with_borrow(Arc::clone);
     std::thread::spawn(move || {
-        unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED).ok().ok() };
+        crate::com::hold_mta();
         let s = Snap::read();
         BUSY.store(false, Relaxed);
         if s != *old {
@@ -134,7 +134,7 @@ pub(crate) fn badge(page: usize) -> Option<Badge> {
     match page {
         NET_PAGE => SNAP.with_borrow(|s| s.net.as_ref().map(|n| if n.good { Badge::Good(connected_text().into()) } else { Badge::Warn })),
         BT_PAGE => {
-            let n = bt::state().paired.iter().filter(|d| d.connected).count();
+            let n = bt::connected_count();
             (n > 0).then(|| Badge::Plain(n.to_string()))
         }
         WU_PAGE => {

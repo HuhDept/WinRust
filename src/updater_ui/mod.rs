@@ -1,3 +1,5 @@
+mod channel;
+mod dev_panel;
 mod layout;
 mod paint;
 mod restart;

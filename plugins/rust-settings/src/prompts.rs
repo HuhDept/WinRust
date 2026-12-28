@@ -42,7 +42,7 @@ pub(super) unsafe fn open_prompt(hwnd: HWND, pr: Prompt) {
         SendMessageW(ed, WM_SETFONT, font as usize, 0);
         SendMessageW(ed, EM_LIMITTEXT, limit, 0);
         SendMessageW(ed, EM_SETMARGINS, 3, (6 * dpi / 96 * 0x10001) as isize); // left and right
-        if let Prompt::Dns(prefill) = &pr {
+        if let Prompt::Dns(prefill) | Prompt::Ipv4(prefill) = &pr {
             if !prefill.is_empty() {
                 SetWindowTextW(ed, wide(prefill).as_ptr());
                 SendMessageW(ed, EM_SETSEL, 0, -1);
@@ -176,6 +176,16 @@ pub(super) unsafe fn submit_prompt(hwnd: HWND) {
                     SendMessageW(ed as HWND, EM_SETSEL, 0, -1);
                 }
             },
+            Some(Prompt::Ipv4(prefill)) => match net::ip::submit_manual(&s) {
+                Ok(msg) => {
+                    close_prompt(hwnd);
+                    APP.with_borrow_mut(|a| a.msg = msg);
+                }
+                Err(m) => {
+                    APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::Ipv4(prefill)), Some(m)));
+                    SendMessageW(ed as HWND, EM_SETSEL, 0, -1);
+                }
+            },
             None => {}
         }
         s.as_bytes_mut().fill(0);
@@ -218,7 +228,7 @@ pub(super) unsafe fn wifi_menu(hwnd: HWND, x: i32, y: i32) {
             })
         });
         if let Some((name, id)) = device {
-            let connected = bt::state().paired.iter().any(|d| d.id == id && d.connected);
+            let connected = bt::connected(&id);
             let act_label = if connected {
                 wide(t!("Отключить", "Disconnect", ar: "قطع الاتصال", ja: "切断", pt: "Desconectar", zh: "断开连接", es: "Desconectar", de: "Trennen", fr: "Déconnecter", tr: "Bağlantıyı kes", tw: "中斷連線", uk: "Відключити", pl: "Rozłącz"))
             } else {
@@ -234,8 +244,7 @@ pub(super) unsafe fn wifi_menu(hwnd: HWND, x: i32, y: i32) {
             let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, null());
             DestroyMenu(m);
             match cmd {
-                1 if connected => bt::disconnect(id, name, ping),
-                1 => bt::connect(id, name, ping),
+                1 => bt::connect(id, name, !connected, ping),
                 2 => bt::unpair(id, ping),
                 _ => {}
             }

@@ -130,7 +130,7 @@ enum Act {
     CalNext,
     CalToday,
     CalDay(i32), // a day counted from the shown month's 1st, the grey days around it too: the reminders below are for it
-    RemEvery, // the reminder being typed: once, every day, week or month
+    RemEvery, // the reminder being typed: once, every day, weekday, week or month
     RemAdd,
     RemTime(Option<usize>), // clock button, or one of its presets
     RemDel(usize), // the picked day's reminder, by row
@@ -183,6 +183,12 @@ static OPEN_GROUP: Mutex<String> = Mutex::new(String::new());
 /// The same keys typed in the other layout: "сркщьу" -> "chrome", "ntktuhfv" -> "телеграм".
 fn flip_layout(q: &str) -> String {
     winrust_common::search::flip_layout(q)
+}
+
+/// Whether a click on Start's search area must claim the keyboard. The field is owner-drawn, with no child edit
+/// control, and Windows can activate the flyout without focusing it, so any focus other than Start needs `force_fg` (#1744).
+fn needs_focus_on_start_click(focus: HWND, hw: HWND, preview: bool) -> bool {
+    !preview && focus != hw
 }
 
 // ---------- apps pinned to the Start panel (empty at first; added from right-click menus) ----------
