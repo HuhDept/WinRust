@@ -219,11 +219,12 @@ unsafe fn is_desktop_window(h: HWND) -> bool {
 }
 
 /// Which flyout a click on a system-tray icon opens.
-/// When `classic` is true (Windows 10 style, #2709), Volume/Devices open `Kind::Volume`,
+/// When `classic` is true (Windows 10 style, #2709), Devices opens `Kind::Volume`,
 /// Network opens `Kind::Wifi`, and Battery still opens `Kind::Quick`.
 pub(crate) fn tray_click_kind(slot: i32, classic: bool) -> Option<fly::Kind> {
     match slot {
-        VOL_I | DEV_I => Some(if classic { fly::Kind::Volume } else { fly::Kind::Quick }),
+        VOL_I => Some(fly::Kind::Mixer),
+        DEV_I => Some(if classic { fly::Kind::Volume } else { fly::Kind::Quick }),
         WIFI_I => Some(if classic { fly::Kind::Wifi } else { fly::Kind::Quick }),
         BAT_I => Some(fly::Kind::Quick),
         _ => None,
@@ -235,11 +236,12 @@ mod tray_click_tests {
     use super::*;
 
     #[test]
-    fn tray_click_dispatch_separates_flyouts_only_in_classic_mode() {
-        for slot in [VOL_I, DEV_I, WIFI_I, BAT_I] {
+    fn speaker_opens_mixer_in_both_tray_layouts() {
+        assert_eq!(tray_click_kind(VOL_I, false), Some(fly::Kind::Mixer));
+        for slot in [DEV_I, WIFI_I, BAT_I] {
             assert_eq!(tray_click_kind(slot, false), Some(fly::Kind::Quick));
         }
-        assert_eq!(tray_click_kind(VOL_I, true), Some(fly::Kind::Volume));
+        assert_eq!(tray_click_kind(VOL_I, true), Some(fly::Kind::Mixer));
         assert_eq!(tray_click_kind(DEV_I, true), Some(fly::Kind::Volume));
         assert_eq!(tray_click_kind(WIFI_I, true), Some(fly::Kind::Wifi));
         assert_eq!(tray_click_kind(BAT_I, true), Some(fly::Kind::Quick));

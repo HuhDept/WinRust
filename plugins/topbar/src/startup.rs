@@ -81,7 +81,7 @@ pub(super) fn run() {
             }
             return;
         }
-        // `topbar --preview quick|wifi|start|menu|lang|month|settings`: one flyout (or the settings window) on its own (no bar, no hooks),
+        // `topbar --preview quick|volume|mixer|wifi|start|menu|lang|month|settings`: one flyout on its own (no bar, no hooks),
         // to look at a style change (`month`: the calendar the island's date opens); the process is closed by hand
         // `topbar --end-app <window handle> [dry]`: what "End process" does for that window's app, without a bar (to
         // check it on a window made for the test); with `dry` it only lists the processes in the trace file
@@ -151,7 +151,7 @@ pub(super) fn run() {
                 fly::toggle(match p.as_str() { "wifi" => fly::Kind::Wifi, "bt" => fly::Kind::Bt, "volume" => fly::Kind::Volume, "mixer" => fly::Kind::Mixer, _ => fly::Kind::Quick });
             }
             let mut msg: MSG = zeroed();
-            while winrust_common::msg::next(&mut msg) {
+            while (p != "mixer" || fly::open_kind().is_some()) && winrust_common::msg::next(&mut msg) {
                 if fly::start_admin_key(&msg) { continue; }
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);

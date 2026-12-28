@@ -100,6 +100,8 @@ enum Act {
     Mixer, // the button after the volume slider: built-in Volume Mixer flyout
     MixerBack,
     MixerOutputs,
+    MixerPage(mixer::devices::Page),
+    Endpoint(u64, mixer::devices::Change),
     AppMute(u64),
     AppSlide(u64),
     BrightSlide,
