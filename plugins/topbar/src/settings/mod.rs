@@ -283,7 +283,7 @@ pub(crate) unsafe fn apply_opacity(hwnd: HWND) {
     if !GetPropW(hwnd, crate::wide("liquid").as_ptr()).is_null() {
         return;
     }
-    layer(hwnd, crate::paint::bar_alpha() < 255);
+    layer(hwnd, crate::paint::bar_alpha_for(hwnd) < 255);
 }
 
 fn pct(v: impl std::fmt::Display) -> String {
