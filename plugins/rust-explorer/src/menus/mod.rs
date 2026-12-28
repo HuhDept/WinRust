@@ -5,6 +5,7 @@ use super::*;
 
 mod launch;
 mod nav;
+pub(crate) mod terminals;
 pub(super) use launch::*;
 pub(super) use nav::*;
 
@@ -98,6 +99,7 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], shor
         reuse(MENU_EXTRACT, "\u{E896}");
         reuse(MENU_ZIP, "\u{E8B7}");
         reuse(if extra.iter().any(|e| e.0 == MENU_TERM) { MENU_TERM } else { MENU_CMD }, "\u{E756}");
+        for &(id, label) in extra { if terminals::is_custom_term_id(id) { add(id, "\u{E756}", label); } }
         reuse(MENU_CODE, "\u{E943}");
         reuse(MENU_PIN, "\u{E718}");
         reuse(MENU_START_PIN, "\u{E718}");
@@ -172,6 +174,10 @@ fn a_search_hit_is_worked_on_in_its_own_folder() {
 /// The menu for the selection: the short one first, the shell's own behind "Show more options".
 pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT>) {
     if zipx::split_zip(dir).is_some() { return zip_menu(h, paths, at); }
+    let searching = ui::searching();
+    let own = paths.first().map_or(dir, |p| item_folder(dir, p, searching));
+    let here = match paths { [p] if p.is_dir() => p.as_path(), _ => own };
+    let custom_terms = if console_dir(here) { terminals::load_entries() } else { Vec::new() };
     let screens = match paths { [p] if is_wallpaper_image(p) => screen_wallpaper_items(), _ => Vec::new() };
     let mut extra = vec![
         (MENU_CMD, cmd_label()),
@@ -182,10 +188,8 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
     if !paths.is_empty() && code().is_some() && (paths.len() == 1 || paths.iter().all(|p| p.is_file())) {
         extra.insert(1, (MENU_CODE, code_label()));
     }
-    let searching = ui::searching();
-    let own = paths.first().map_or(dir, |p| item_folder(dir, p, searching));
-    let here = match paths { [p] if p.is_dir() => p.as_path(), _ => own };
     if console_dir(here) {
+        for e in custom_terms.iter().rev() { extra.insert(1, (e.id, e.terminal.label.as_str())); }
         if wt().is_some() { extra.insert(1, (MENU_TERM, term_label())); }
         extra.splice(1..1, [(MENU_CMD_ADMIN, cmd_admin_label()), (MENU_PS_ADMIN, ps_admin_label())]);
     } else {
@@ -266,6 +270,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         Ok(sh::MenuChoice::Custom(id)) if screens.iter().any(|s| s.0 == id) => set_screen_wallpaper(h, (id - MENU_WALLPAPER_SCREEN) as usize, &paths[0]),
         Ok(sh::MenuChoice::Custom(MENU_CMD)) => open_cmd(here),
         Ok(sh::MenuChoice::Custom(MENU_TERM)) => open_term(h, here),
+        Ok(sh::MenuChoice::Custom(id)) if terminals::handle_id(h, id, &custom_terms, here) => {},
         Ok(sh::MenuChoice::Custom(MENU_CMD_ADMIN)) => open_admin(h, here, false),
         Ok(sh::MenuChoice::Custom(MENU_PS_ADMIN)) => open_admin(h, here, true),
         Ok(sh::MenuChoice::Custom(MENU_CODE)) => open_code(h, paths),
