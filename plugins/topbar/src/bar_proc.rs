@@ -64,7 +64,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 // HSHELL_WINDOWACTIVATED / RUDEAPPACTIVATED: clear the flash of this window AND of hidden windows
                 // of the same process (WeChat flashes a hidden window, so opening the chat window never cleared it, #632).
                 let pid = pid_of(w);
-                FLASH.with_borrow_mut(|f| f.retain(|&x| x != w && !(pid != 0 && pid_of(x) == pid)));
+                FLASH.with_borrow_mut(|f| attention::remaining_flash(f, w, pid, |x| pid_of(x)));
             }
             2 => FLASH.with_borrow_mut(|f| f.retain(|&x| x != w)), // destroyed
             _ => return 0,

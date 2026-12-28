@@ -253,6 +253,8 @@ pub(crate) unsafe fn redraw_attention(hwnd: HWND) {
     second::invalidate();
     let fly = TRAYFLY.get();
     if !fly.is_null() { InvalidateRect(fly, null(), 0); }
+    let pv = thumbs::PVWND.get();
+    if !pv.is_null() && IsWindowVisible(pv) != 0 { InvalidateRect(pv, null(), 0); }
 }
 
 pub(crate) unsafe fn sync_attention(hwnd: HWND) {
