@@ -8,14 +8,14 @@ pub fn fit_to_monitor(f: &Focused, width: i32, height: i32) -> Option<(i32, i32)
             Point { x: b.left.midpoint(b.right), y: b.top.midpoint(b.bottom) }
         } else {
             let mut g = GuiInfo {
-                size: std::mem::size_of::<GuiInfo>() as u32,
+                cbSize: std::mem::size_of::<GuiInfo>() as u32,
                 ..Default::default()
             };
             let tid = GetWindowThreadProcessId(hwnd, std::ptr::null_mut());
             let mut r = Rect::default();
-            if tid != 0 && GetGUIThreadInfo(tid, &mut g) != 0 && g.caret != 0 {
-                let mut pt = Point { x: g.caret_rect.right, y: g.caret_rect.bottom };
-                if ClientToScreen(g.caret, &mut pt) == 0 {
+            if tid != 0 && GetGUIThreadInfo(tid, &mut g) != 0 && !g.hwndCaret.is_null() {
+                let mut pt = Point { x: g.rcCaret.right, y: g.rcCaret.bottom };
+                if ClientToScreen(g.hwndCaret as Handle, &mut pt) == 0 {
                     return None;
                 }
                 pt

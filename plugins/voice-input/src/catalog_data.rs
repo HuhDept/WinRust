@@ -47,7 +47,7 @@ const MEMBERS_2: &[Member] = &[
 const FILE_2: File = File { name: "vosk-win64-0.3.45", sha256: "f1dcc9cca460630f81ea8f71794f69c80bed6556d2a4e6237b5785e1d2dff34b", bytes: 14882445, members: MEMBERS_2 };
 
 pub const RUNTIME: File = FILE_2;
-pub const MODELS: &[Model] = &[
-    Model { id: "ru", file: FILE_0, languages: "ru" },
-    Model { id: "en", file: FILE_1, languages: "en" },
-];
+
+#[path = "catalog_extra/mod.rs"]
+mod extra;
+include!("catalog_extra/models.rs");

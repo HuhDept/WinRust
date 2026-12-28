@@ -1,50 +1,19 @@
 use std::ffi::c_void;
 pub type Handle = isize;
-pub type Proc = unsafe extern "system" fn(Handle, u32, usize, isize) -> isize;
-#[repr(C)]
-#[derive(Default, Clone, Copy)]
-pub struct Rect {
-    pub left: i32,
-    pub top: i32,
-    pub right: i32,
-    pub bottom: i32,
-}
-#[repr(C)]
-#[derive(Default)]
-pub struct Point {
-    pub x: i32,
-    pub y: i32,
-}
+pub use windows_sys::Win32::Foundation::{POINT as Point, RECT as Rect};
 pub use windows_sys::Win32::UI::WindowsAndMessaging::MSG as Msg;
-#[repr(C)]
-pub struct Class {
-    pub style: u32,
-    pub proc: Option<Proc>,
-    pub cls_extra: i32,
-    pub wnd_extra: i32,
-    pub instance: Handle,
-    pub icon: Handle,
-    pub cursor: Handle,
-    pub background: Handle,
-    pub menu: *const u16,
-    pub name: *const u16,
+pub fn register_class(name: *const u16, proc: unsafe extern "system" fn(windows_sys::Win32::Foundation::HWND, u32, usize, isize) -> isize,
+    instance: Handle, icon: Handle, background: Handle) -> u16 {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{RegisterClassW, WNDCLASSW};
+    let class = WNDCLASSW {
+        lpfnWndProc: Some(proc), hInstance: instance as _, hIcon: icon as _,
+        lpszClassName: name, hbrBackground: background as _, ..Default::default()
+    };
+    unsafe { RegisterClassW(&class) }
 }
-#[repr(C)]
-#[derive(Default)]
-pub struct GuiInfo {
-    pub size: u32,
-    pub flags: u32,
-    pub active: Handle,
-    pub focus: Handle,
-    pub capture: Handle,
-    pub menu: Handle,
-    pub move_size: Handle,
-    pub caret: Handle,
-    pub caret_rect: Rect,
-}
+pub use windows_sys::Win32::UI::WindowsAndMessaging::GUITHREADINFO as GuiInfo;
 #[link(name = "user32")]
 unsafe extern "system" {
-    pub fn RegisterClassW(c: *const Class) -> u16;
     pub fn CreateWindowExW(
         ex: u32,
         class: *const u16,
@@ -87,16 +56,7 @@ unsafe extern "system" {
     pub fn DrawTextW(dc: Handle, s: *const u16, n: i32, rect: *mut Rect, flags: u32) -> i32;
     pub fn SetWindowTextW(h: Handle, s: *const u16) -> i32;
 }
-#[repr(C)]
-#[derive(Default)]
-pub struct Paint {
-    pub dc: Handle,
-    pub erase: i32,
-    pub rect: Rect,
-    pub restore: i32,
-    pub inc_update: i32,
-    pub reserved: [u8; 32],
-}
+pub use windows_sys::Win32::Graphics::Gdi::PAINTSTRUCT as Paint;
 #[link(name = "gdi32")]
 unsafe extern "system" {
     pub fn CreateSolidBrush(color: u32) -> Handle;

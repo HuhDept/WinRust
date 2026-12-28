@@ -19,13 +19,6 @@ const fn rgb(r: u32, g: u32, b: u32) -> Color {
 use winrust_common::style::{self, pal};
 
 #[repr(C)]
-struct Margin {
-    left: i32,
-    right: i32,
-    top: i32,
-    bottom: i32,
-}
-#[repr(C)]
 struct Vertex {
     x: i32,
     y: i32,
@@ -55,7 +48,6 @@ pub struct DrawItem {
 #[link(name = "dwmapi")]
 unsafe extern "system" {
     fn DwmSetWindowAttribute(hwnd: Handle, attr: u32, value: *const u32, size: u32) -> i32;
-    fn DwmExtendFrameIntoClientArea(hwnd: Handle, margins: *const Margin) -> i32;
 }
 #[link(name = "msimg32")]
 unsafe extern "system" {
@@ -185,13 +177,6 @@ pub fn apply(hwnd: Handle) {
         DwmSetWindowAttribute(hwnd, 38, &mica, 4);
         DwmSetWindowAttribute(hwnd, 33, &rounded, 4);
         DwmSetWindowAttribute(hwnd, 34, &border, 4);
-        let m = Margin {
-            left: -1,
-            right: -1,
-            top: -1,
-            bottom: -1,
-        };
-        DwmExtendFrameIntoClientArea(hwnd, &m);
     }
 }
 pub fn dark_control(hwnd: Handle) {

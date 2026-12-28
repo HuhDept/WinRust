@@ -12,3 +12,19 @@ pub(super) const VOICE_PLUGIN: Plugin = Plugin {
         bulk: false, // opt in to background focus polling
         glyph: "\u{E720}", // microphone
     };
+
+#[cfg(test)]
+mod tests {
+    use super::VOICE_PLUGIN;
+    use winrust_common::{Lang, tables};
+
+    #[test]
+    fn registry_text_is_translated() {
+        let languages = [Lang::Cs, Lang::Es, Lang::De, Lang::Fr, Lang::Tr, Lang::ZhTw, Lang::Ko, Lang::Uk, Lang::Ar, Lang::Pl];
+        for lang in languages {
+            for text in [VOICE_PLUGIN.title.1, VOICE_PLUGIN.desc.1, VOICE_PLUGIN.warn.1] {
+                assert!(tables::text(lang, text).is_some(), "{lang:?}: {text}");
+            }
+        }
+    }
+}

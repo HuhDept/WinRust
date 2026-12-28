@@ -19,7 +19,8 @@ unsafe extern "system" {
 }
 #[link(name="kernel32")]
 unsafe extern "system" { fn LoadLibraryW(name: *const u16) -> Handle; }
-unsafe extern "system" fn wnd(hwnd: Handle, msg: u32, w: usize, l: isize) -> isize {
+unsafe extern "system" fn wnd(hwnd: windows_sys::Win32::Foundation::HWND, msg: u32, w: usize, l: isize) -> isize {
+    let hwnd = hwnd as Handle;
     unsafe {
         match msg {
             1 => {
@@ -89,9 +90,7 @@ fn main() {
     unsafe {
         let inst = GetModuleHandleW(std::ptr::null());
         let name = wide("VoiceInputFocusTest");
-        let class = Class { style:0, proc:Some(wnd), cls_extra:0, wnd_extra:0, instance:inst,
-            icon:0, cursor:0, background:6, menu:std::ptr::null(), name:name.as_ptr() };
-        RegisterClassW(&class);
+        register_class(name.as_ptr(), wnd, inst, 0, 6);
         let hwnd = CreateWindowExW(0, name.as_ptr(), wide("Voice Input — test field").as_ptr(),
             0x10cf0000, i32::MIN, i32::MIN, 520, 280, 0, 0, inst, std::ptr::null_mut());
         if hwnd == 0 { return; }

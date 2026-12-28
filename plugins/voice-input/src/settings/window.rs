@@ -4,19 +4,7 @@ pub(super) unsafe fn create() -> Option<Window> {
     unsafe {
         let inst = GetModuleHandleW(std::ptr::null());
         let class = wide("WinRustVoiceSettings");
-        let c = Class {
-            style: 0,
-            proc: Some(wnd),
-            cls_extra: 0,
-            wnd_extra: 0,
-            instance: inst,
-            icon: application_icon(inst),
-            cursor: 0,
-            background: 0,
-            menu: std::ptr::null(),
-            name: class.as_ptr(),
-        };
-        RegisterClassW(&c);
+        register_class(class.as_ptr(), wnd, inst, application_icon(inst), 0);
         let style = 0x00ca0000;
         let d = theme::GetDpiForSystem().max(96);
         let mut size = Rect {
@@ -52,7 +40,7 @@ pub(super) unsafe fn create() -> Option<Window> {
         for h in [model, language, ui_language, provider] {
             theme::dark_control(h);
         }
-        for label in ["WinRust", "Русский", "English (US)"] { add(ui_language, label); }
+        for label in ui_language::labels() { add(ui_language, label); }
         send(ui_language, CB_SETCURSEL, ui_language::choice(), 0);
         let mirror = control(hwnd, "EDIT", "", 0x00010080, MIRROR);
         let alt_mirror = control(hwnd, "EDIT", "", 0x00010080, ALT_MIRROR);
@@ -66,20 +54,10 @@ pub(super) unsafe fn create() -> Option<Window> {
         control(hwnd, "BUTTON", t!("Закрыть", "Close", tw: "關閉"), 0x0001000b, CLOSE);
         let exit = control(hwnd, "BUTTON", t!("Выход", "Exit", tw: "結束"), 0x0001000b, EXIT);
         layout(hwnd);
-        for m in catalog::MODELS {
-            add(
-                model,
-                &format!(
-                    "Vosk {} · {:.1} MB",
-                    m.id,
-                    m.file.bytes as f64 / 1_000_000.0
-                ),
-            );
-        }
         let index = catalog::selection()
             .and_then(|(m, _)| catalog::MODELS.iter().position(|v| v.id == m.id))
             .unwrap_or(0);
-        send(model, CB_SETCURSEL, index, 0);
+        fill_models(model, index);
         let config = providers::Config::load();
         for label in providers::labels() {
             add(provider, label);

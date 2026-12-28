@@ -73,7 +73,7 @@ impl Config {
                 Some(format!("https://github.com/alphacep/vosk-api/releases/download/v0.3.45/{archive}")),
             Official => Some(format!("https://alphacephei.com/vosk/models/{archive}")),
             HuggingFace if file.name != catalog::RUNTIME.name => {
-                let lang = if file.name.contains("-ru-") { "ru" } else { "en" };
+                let lang = catalog::MODELS.iter().find(|m| m.file.name == file.name)?.mirror;
                 Some(format!("https://huggingface.co/rhasspy/vosk-models/resolve/e7ac2109d134b5f2404ba95389b2fb51916d4cab/{lang}/{archive}"))
             }
             HuggingFace => None,

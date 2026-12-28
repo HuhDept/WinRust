@@ -45,23 +45,23 @@ fn model_path(path: &Path) -> Result<CString, String> {
     let mut used = 0;
     let used_ptr = if cp == 65001 { std::ptr::null_mut() } else { &mut used };
     let len = unsafe { WideCharToMultiByte(cp, flags, source.as_ptr(), -1, std::ptr::null_mut(), 0, std::ptr::null(), used_ptr) };
-    if len <= 0 { return Err("Cannot encode Vosk model path".into()); }
+    if len <= 0 { return Err(t!("Не удалось закодировать путь к модели Vosk", "Cannot encode Vosk model path", tw: "無法編碼 Vosk 模型路徑").into()); }
     let mut bytes = vec![0; len as usize];
     let written = unsafe { WideCharToMultiByte(cp, flags, source.as_ptr(), -1, bytes.as_mut_ptr(), len, std::ptr::null(), used_ptr) };
-    if written != len || used != 0 { return Err("Vosk cannot represent the model path in the Windows code page".into()); }
+    if written != len || used != 0 { return Err(t!("Путь к модели не поддерживается кодовой страницей Windows", "Vosk cannot represent the model path in the Windows code page", tw: "Windows 字碼頁無法表示模型路徑").into()); }
     CString::from_vec_with_nul(bytes).map_err(|e| e.to_string())
 }
 
 impl Api {
     pub fn load(path: &Path) -> Result<Self, String> {
-        if !path.is_absolute() { return Err("Vosk library path must be absolute".into()); }
+        if !path.is_absolute() { return Err(t!("Путь к библиотеке Vosk должен быть абсолютным", "Vosk library path must be absolute", tw: "Vosk 程式庫路徑必須是絕對路徑").into()); }
         let module = unsafe { LoadLibraryExW(wide(path).as_ptr(), std::ptr::null_mut(), 0x100 | 0x800) };
-        if module.is_null() { return Err(format!("Cannot load Vosk: {}", std::io::Error::last_os_error())); }
+        if module.is_null() { return Err(tf!("Не удалось загрузить Vosk: {}", "Cannot load Vosk: {}", tw: "無法載入 Vosk：{}", std::io::Error::last_os_error())); }
         let library = Library(module);
         macro_rules! symbol {
             ($name:literal, $ty:ty) => {{
                 let p = unsafe { GetProcAddress(module, concat!($name, "\0").as_ptr().cast()) };
-                if p.is_null() { return Err(format!("Missing Vosk symbol {}", $name)); }
+                if p.is_null() { return Err(tf!("Отсутствует символ Vosk {}", "Missing Vosk symbol {}", tw: "缺少 Vosk 符號 {}", $name)); }
                 unsafe { std::mem::transmute::<*mut c_void, $ty>(p) }
             }};
         }
@@ -78,17 +78,17 @@ impl Api {
     }
 
     pub fn recognize(&self, path: &Path, samples: &[u8]) -> Result<String, String> {
-        if !samples.len().is_multiple_of(2) { return Err("Invalid 16-bit PCM length".into()); }
+        if !samples.len().is_multiple_of(2) { return Err(t!("Неверная длина 16-битного PCM", "Invalid 16-bit PCM length", tw: "16 位元 PCM 長度無效").into()); }
         let path = model_path(path)?;
         let model = unsafe { (self.model_new)(path.as_ptr()) };
-        if model.is_null() { return Err("Vosk could not load the model".into()); }
+        if model.is_null() { return Err(t!("Vosk не удалось загрузить модель", "Vosk could not load the model", tw: "Vosk 無法載入模型").into()); }
         struct ModelGuard<'a>(&'a Api, Handle);
         impl Drop for ModelGuard<'_> {
             fn drop(&mut self) { unsafe { (self.0.model_free)(self.1); } }
         }
         let _model = ModelGuard(self, model);
         let rec = unsafe { (self.recognizer_new)(model, 16000.0) };
-        if rec.is_null() { return Err("Vosk could not create a recognizer".into()); }
+        if rec.is_null() { return Err(t!("Vosk не удалось создать распознаватель", "Vosk could not create a recognizer", tw: "Vosk 無法建立辨識器").into()); }
         struct RecGuard<'a>(&'a Api, Handle);
         impl Drop for RecGuard<'_> {
             fn drop(&mut self) { unsafe { (self.0.recognizer_free)(self.1); } }
@@ -97,7 +97,7 @@ impl Api {
         let mut parts = Vec::new();
         for chunk in samples.chunks(8000) {
             let status = unsafe { (self.accept)(rec, chunk.as_ptr().cast(), chunk.len() as i32) };
-            if status < 0 { return Err("Vosk rejected the audio".into()); }
+            if status < 0 { return Err(t!("Vosk отклонил аудио", "Vosk rejected the audio", tw: "Vosk 拒絕音訊").into()); }
             if status == 1 { append_result(unsafe { (self.result)(rec) }, &mut parts)?; }
         }
         append_result(unsafe { (self.final_result)(rec) }, &mut parts)?;
@@ -106,10 +106,10 @@ impl Api {
 }
 
 fn append_result(ptr: *const c_char, parts: &mut Vec<String>) -> Result<(), String> {
-    if ptr.is_null() { return Err("Vosk returned no result".into()); }
+    if ptr.is_null() { return Err(t!("Vosk вернул недопустимый результат", "Vosk returned an invalid result", tw: "Vosk 傳回無效結果").into()); }
     let bytes = unsafe { CStr::from_ptr(ptr) }.to_bytes();
-    let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-    let text = value.get("text").and_then(|v| v.as_str()).ok_or("Vosk result has no text")?.trim();
+    let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| t!("Vosk вернул недопустимый результат", "Vosk returned an invalid result", tw: "Vosk 傳回無效結果").to_owned())?;
+    let text = value.get("text").and_then(|v| v.as_str()).ok_or(t!("Vosk вернул недопустимый результат", "Vosk returned an invalid result", tw: "Vosk 傳回無效結果"))?.trim();
     if !text.is_empty() { parts.push(text.to_owned()); }
     Ok(())
 }

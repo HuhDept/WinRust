@@ -20,6 +20,8 @@ pub struct Model {
     pub id: &'static str,
     pub file: File,
     pub languages: &'static str,
+    pub mirror: &'static str,
+    pub license: &'static str,
 }
 
 #[path = "catalog_data.rs"]
@@ -43,6 +45,25 @@ pub fn language_name(code: &str) -> &str {
     match code {
         "en" => t!("Английский (США)", "English (US)", tw: "英文（美國）"),
         "ru" => t!("Русский", "Russian", tw: "俄文"),
+        "ca" => t!("Каталанский", "Catalan", tw: "加泰隆尼亞文"),
+        "zh" => t!("Китайский", "Chinese", tw: "中文"),
+        "de" => t!("Немецкий", "German", tw: "德文"),
+        "eo" => t!("Эсперанто", "Esperanto", tw: "世界語"),
+        "es" => t!("Испанский", "Spanish", tw: "西班牙文"),
+        "fa" => t!("Персидский", "Persian", tw: "波斯文"),
+        "fr" => t!("Французский", "French", tw: "法文"),
+        "hi" => t!("Хинди", "Hindi", tw: "印地文"),
+        "it" => t!("Итальянский", "Italian", tw: "義大利文"),
+        "ja" => t!("Японский", "Japanese", tw: "日文"),
+        "nl" => t!("Нидерландский", "Dutch", tw: "荷蘭文"),
+        "pt" => t!("Португальский", "Portuguese", tw: "葡萄牙文"),
+        "tr" => t!("Турецкий", "Turkish", tw: "土耳其文"),
+        "uz" => t!("Узбекский", "Uzbek", tw: "烏茲別克文"),
+        "vi" => t!("Вьетнамский", "Vietnamese", tw: "越南文"),
+        "ko" => t!("Корейский", "Korean", tw: "韓文"),
+        "uk" => t!("Украинский", "Ukrainian", tw: "烏克蘭文"),
+        "pl" => t!("Польский", "Polish", tw: "波蘭文"),
+        "cs" => t!("Чешский", "Czech", tw: "捷克文"),
         _ => code,
     }
 }
@@ -122,6 +143,14 @@ pub fn installed(file: File) -> Result<bool, String> {
     Ok(installed_at(&package_path(file)?, file, false))
 }
 
+pub fn damaged(model: &Model) -> bool {
+    [model.file, RUNTIME].into_iter().any(|file| {
+        package_path(file).ok().is_some_and(|path| {
+            std::fs::symlink_metadata(&path).is_ok() && !installed_at(&path, file, false)
+        })
+    })
+}
+
 pub fn installed_model(model: &Model) -> Result<bool, String> {
     Ok(installed(model.file)? && installed(RUNTIME)?)
 }
@@ -153,14 +182,20 @@ mod tests {
 
     #[test]
     fn catalog_is_pinned_and_paths_are_safe() {
-        assert_eq!(MODELS.len(), 2);
+        assert!(MODELS.len() >= 15);
+        let mut ids = std::collections::HashSet::new();
+        for model in MODELS {
+            assert!(ids.insert(model.id));
+            assert!(!model.mirror.is_empty());
+            assert!(matches!(model.license, "Apache-2.0" | "MIT"));
+        }
         for file in MODELS.iter().map(|m| m.file).chain([RUNTIME]) {
             assert_eq!(file.sha256.len(), 64);
             assert!(file.sha256.bytes().all(|b| b.is_ascii_hexdigit()));
             assert!(file.bytes > 0 && !file.members.is_empty());
             for member in file.members {
                 assert_eq!(member.sha256.len(), 64);
-                assert!(member.bytes > 0);
+                assert!(member.bytes > 0 || member.sha256 == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
                 assert!(!member.path.contains(['\\', ':']));
                 assert!(Path::new(member.path).components().all(|c| matches!(c, std::path::Component::Normal(_))));
             }

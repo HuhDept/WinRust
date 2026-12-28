@@ -73,6 +73,15 @@ fn enable(h: Handle, yes: bool) {
 fn add(h: Handle, s: &str) {
     send(h, CB_ADDSTRING, 0, wide(s).as_ptr() as isize);
 }
+fn fill_models(h: Handle, index: usize) {
+    send(h, 0x014b, 0, 0);
+    for model in catalog::MODELS {
+        let version = model.file.name.split('-').find(|part| part.bytes().any(|b| b.is_ascii_digit())).unwrap_or_default();
+        add(h, &format!("{} · Vosk {} · {:.1} MB", catalog::description(model),
+            version, model.file.bytes as f64 / 1_000_000.0));
+    }
+    send(h, CB_SETCURSEL, index, 0);
+}
 fn selected(h: Handle) -> Option<usize> {
     usize::try_from(send(h, CB_GETCURSEL, 0, 0)).ok()
 }
@@ -144,11 +153,12 @@ fn refresh(w: &mut Window, reset_languages: bool) {
     set(
         w.detail,
         &tf!(
-            "{} · {:.1} МБ в архиве\nДвижок Vosk скачивается отдельно один раз.",
-            "{} · {:.1} MB archive\nThe Vosk runtime is downloaded once separately.",
-            tw: "{} · 壓縮檔大小為 {:.1} MB\nVosk 執行環境只需另外下載一次。",
+            "{} · {} МБ · {} в архиве\nДвижок Vosk скачивается отдельно один раз.",
+            "{} · {} MB archive · {}\nThe Vosk runtime is downloaded once separately.",
+            tw: "{} · 壓縮檔大小為 {} MB · {}\nVosk 執行環境只需另外下載一次。",
             catalog::description(model),
-            model.file.bytes as f64 / 1_000_000.0
+            format!("{:.1}", model.file.bytes as f64 / 1_000_000.0),
+            model.license
         ),
     );
     for h in [
@@ -164,13 +174,17 @@ fn refresh(w: &mut Window, reset_languages: bool) {
     }
     enable(w.download, !w.downloading && !installed);
     enable(w.apply, !w.downloading && installed && !active);
-    if !w.downloading {
+    if w.downloading {
+        set(w.status, t!("Скачивание…", "Downloading…", tw: "下載中…"));
+    } else {
         set(
             w.status,
             &format!(
                 "{} · {}",
                 if installed {
                     t!("Скачано", "Downloaded", tw: "已下載")
+                } else if catalog::damaged(model) {
+                    t!("Повреждено · скачайте снова", "Damaged · download again", tw: "已損毀 · 請重新下載")
                 } else {
                     t!("Не скачано", "Not downloaded", tw: "尚未下載")
                 },

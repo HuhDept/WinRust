@@ -20,27 +20,27 @@ fn extract(archive: &Path, output: &Path, file: File) -> Result<(), String> {
         let entry = zip.by_index(index).map_err(|e| e.to_string())?;
         let name = entry.name().map_err(|e| e.to_string())?;
         if !name.starts_with(&prefix) || name.contains('\\') || entry.enclosed_name().is_none() {
-            return Err("Invalid archive path".into());
+            return Err(t!("Недопустимый или повреждённый архив", "Invalid or damaged archive", tw: "封存檔無效或已損毀").into());
         }
         if entry.is_dir() { continue; }
         let relative = &name[prefix.len()..];
         if !seen.insert(relative.to_owned()) || !file.members.iter().any(|m| m.path == relative) {
-            return Err("Unexpected or duplicate archive member".into());
+            return Err(t!("Недопустимый или повреждённый архив", "Invalid or damaged archive", tw: "封存檔無效或已損毀").into());
         }
     }
-    if seen.len() != file.members.len() { return Err("Incomplete archive".into()); }
+    if seen.len() != file.members.len() { return Err(t!("Недопустимый или повреждённый архив", "Invalid or damaged archive", tw: "封存檔無效或已損毀").into()); }
     fs::create_dir(output).map_err(|e| e.to_string())?;
     for member in file.members {
         let name = format!("{prefix}{}", member.path);
         let entry = zip.by_name(&name).map_err(|e| e.to_string())?;
-        if entry.size() != member.bytes { return Err("Unexpected archive member size".into()); }
+        if entry.size() != member.bytes { return Err(t!("Недопустимый или повреждённый архив", "Invalid or damaged archive", tw: "封存檔無效或已損毀").into()); }
         let dest = output.join(member.path);
         if let Some(parent) = dest.parent() { fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
         let mut target = fs::OpenOptions::new().write(true).create_new(true).open(&dest).map_err(|e| e.to_string())?;
         let n = io::copy(&mut entry.take(member.bytes + 1), &mut target).map_err(|e| e.to_string())?;
         drop(target);
         if n != member.bytes || !catalog::check_file(&dest, member.bytes, Some(member.sha256)) {
-            return Err("Archive member checksum does not match".into());
+            return Err(t!("Недопустимый или повреждённый архив", "Invalid or damaged archive", tw: "封存檔無效或已損毀").into());
         }
     }
     fs::write(output.join(".verified"), file.sha256).map_err(|e| e.to_string())
@@ -49,7 +49,7 @@ fn extract(archive: &Path, output: &Path, file: File) -> Result<(), String> {
 fn install(file: File, config: &Config, progress: &mut impl FnMut(&str)) -> Result<(), String> {
     if catalog::installed(file)? { return Ok(()); }
     let dest = catalog::package_path(file)?;
-    let parent = dest.parent().ok_or("Invalid package path")?;
+    let parent = dest.parent().ok_or(t!("Недопустимый путь к пакету", "Invalid package path", tw: "套件路徑無效"))?;
     fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     let stage = unique_stage(parent)?;
     let result = (|| {

@@ -4,6 +4,7 @@ extern crate winrust_common;
 
 #[macro_use]
 mod ui_language;
+mod translations;
 
 #[cfg(all(windows, not(target_pointer_width = "64")))]
 compile_error!("Voice Input currently supports 64-bit Windows only.");

@@ -52,6 +52,14 @@ def check():
         'plugins/wintools/src/gui/mod.rs': ('const TOOLS:', '\n];', 2),
         'src/install/wintools_links.rs': ('pub(crate) const WT_LINKS:', '\n];', 1),
     }
+    voice = (ROOT / 'src/voice_plugin.rs').read_text(encoding='utf-8')
+    voice_strings = re.findall(r'\bTr\(\s*' + STRING + r'\s*,\s*(' + STRING + r')', voice)
+    if len(voice_strings) != 3:
+        yield 'Voice plugin must have title, description and warning translations.'
+    for key in voice_strings:
+        if key not in keys:
+            yield f'Voice plugin: missing table entry for {key}'
+
     for name, (start, end, index) in groups.items():
         source = (ROOT / name).read_text(encoding='utf-8')
         rows = source.split(start, 1)[1].split(end, 1)[0].splitlines()

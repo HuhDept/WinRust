@@ -197,16 +197,16 @@ unsafe fn native_edit(hwnd: Handle) -> Option<Focused> {
     unsafe {
         let tid = GetWindowThreadProcessId(hwnd, std::ptr::null_mut());
         let mut g = GuiInfo {
-            size: std::mem::size_of::<GuiInfo>() as u32,
+            cbSize: std::mem::size_of::<GuiInfo>() as u32,
             ..Default::default()
         };
-        if tid == 0 || GetGUIThreadInfo(tid, &mut g) == 0 || g.focus == 0
-            || IsWindowVisible(g.focus) == 0 || IsWindowEnabled(g.focus) == 0
+        if tid == 0 || GetGUIThreadInfo(tid, &mut g) == 0 || (g.hwndFocus as Handle) == 0
+            || IsWindowVisible(g.hwndFocus as Handle) == 0 || IsWindowEnabled(g.hwndFocus as Handle) == 0
         {
             return None;
         }
         let mut name = [0u16; 128];
-        let n = GetClassNameW(g.focus, name.as_mut_ptr(), name.len() as i32);
+        let n = GetClassNameW(g.hwndFocus as Handle, name.as_mut_ptr(), name.len() as i32);
         if n <= 0 {
             return None;
         }
@@ -215,13 +215,13 @@ unsafe fn native_edit(hwnd: Handle) -> Option<Focused> {
             return None;
         }
         // ES_READONLY and ES_PASSWORD
-        if GetWindowLongPtrW(g.focus, -16) & (0x0800 | 0x0020) != 0 {
+        if GetWindowLongPtrW(g.hwndFocus as Handle, -16) & (0x0800 | 0x0020) != 0 {
             return None;
         }
         let mut rect = Rect::default();
-        let bounds = (GetWindowRect(g.focus, &mut rect) != 0).then_some(rect);
+        let bounds = (GetWindowRect(g.hwndFocus as Handle, &mut rect) != 0).then_some(rect);
         Some(Focused {
-            target: (hwnd, g.focus as u64),
+            target: (hwnd, (g.hwndFocus as Handle) as u64),
             bounds,
             protected: Vec::new(),
         })

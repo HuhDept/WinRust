@@ -1,15 +1,23 @@
 use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
 use winrust_common::Lang;
 
-// 0 follows WinRust, 1 selects Russian, 2 selects English.
+// Zero follows WinRust. The remaining entries use WinRust's language names.
 static CHOICE: AtomicU8 = AtomicU8::new(0);
+const LANGUAGES: &[(Lang, &str)] = &[
+    (Lang::En, "en"), (Lang::Ru, "ru"), (Lang::Ja, "ja"), (Lang::Pt, "pt"),
+    (Lang::Zh, "zh"), (Lang::Cs, "cs"), (Lang::Es, "es"), (Lang::De, "de"),
+    (Lang::Fr, "fr"), (Lang::Tr, "tr"), (Lang::ZhTw, "zh-TW"), (Lang::Ko, "ko"),
+    (Lang::Uk, "uk"), (Lang::Ar, "ar"), (Lang::Pl, "pl"),
+];
 
 fn path() -> Result<std::path::PathBuf, String> {
     Ok(crate::catalog::root()?.join("ui-language.txt"))
 }
 
 fn parse(text: &str) -> u8 {
-    match text.trim() { "ru" => 1, "en-US" => 2, _ => 0 }
+    let code = text.trim();
+    if code == "en-US" { return 1; }
+    LANGUAGES.iter().position(|(_, c)| *c == code).map_or(0, |i| i as u8 + 1)
 }
 
 pub fn load() {
@@ -19,8 +27,14 @@ pub fn load() {
 
 pub fn choice() -> usize { CHOICE.load(Relaxed) as usize }
 
+pub fn labels() -> impl Iterator<Item = &'static str> {
+    std::iter::once("WinRust").chain(LANGUAGES.iter().map(|(lang, _)| lang.name()))
+}
+
 pub fn save(index: usize) -> Result<(), String> {
-    let code = match index { 0 => "auto", 1 => "ru", 2 => "en-US", _ => return Err("Invalid language".into()) };
+    let code = if index == 0 { "auto" } else {
+        LANGUAGES.get(index - 1).ok_or("Invalid language")?.1
+    };
     let path = path()?;
     std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
     std::fs::write(path, code).map_err(|e| e.to_string())?;
@@ -29,43 +43,28 @@ pub fn save(index: usize) -> Result<(), String> {
 }
 
 pub fn lang() -> Lang {
-    match choice() {
-        1 => Lang::Ru,
-        2 => Lang::En,
-        _ if cfg!(test) => Lang::Ru,
-        _ => winrust_common::lang(),
+    if let Some((lang, _)) = choice().checked_sub(1).and_then(|i| LANGUAGES.get(i)) {
+        return *lang;
     }
+    if cfg!(test) { Lang::Ru } else { winrust_common::lang() }
 }
 
-// Keep the WinRust translation syntax and its other languages when following WinRust.
 macro_rules! t {
-    ($ru:expr, $en:expr $(, $k:ident : $v:expr)* $(,)?) => {{
-        let l = crate::ui_language::lang();
-        #[allow(clippy::never_loop)]
-        'text: loop {
-            $( if l == winrust_common::__lang!($k) { break 'text $v; } )*
-            break 'text if l == winrust_common::Lang::Ru { $ru } else { $en };
+    ($ru:literal, $en:literal, tw: $tw:literal $(,)?) => {{
+        match crate::ui_language::lang() {
+            winrust_common::Lang::Ru => $ru,
+            winrust_common::Lang::ZhTw => $tw,
+            winrust_common::Lang::En => $en,
+            lang => crate::translations::lookup(lang, $en).unwrap_or($en),
         }
     }};
 }
 
 macro_rules! tf {
-    (@arms $ru:literal $en:literal [$($acc:tt)*] , $k:ident : $v:literal $($rest:tt)*) => {
-        tf!(@arms $ru $en [$($acc)* ($k $v)] $($rest)*)
-    };
-    (@arms $ru:literal $en:literal $arms:tt $($args:tt)*) => {
-        tf!(@pick $ru $en $arms [$($args)*])
-    };
-    (@pick $ru:literal $en:literal [$(($k:ident $v:literal))*] $args:tt) => {{
-        let l = crate::ui_language::lang();
-        #[allow(clippy::never_loop)]
-        'text: loop {
-            $( if l == winrust_common::__lang!($k) { break 'text tf!(@fmt $v $args); } )*
-            break 'text if l == winrust_common::Lang::Ru { tf!(@fmt $ru $args) } else { tf!(@fmt $en $args) };
-        }
+    ($ru:literal, $en:literal, tw: $tw:literal $(, $arg:expr)* $(,)?) => {{
+        let template = t!($ru, $en, tw: $tw);
+        crate::translations::interpolate(template, &[$(format!("{}", $arg)),*])
     }};
-    (@fmt $f:literal [$(, $a:expr)* $(,)?]) => { format!($f $(, $a)*) };
-    ($ru:literal, $en:literal $($rest:tt)*) => { tf!(@arms $ru $en [] $($rest)*) };
 }
 
 #[cfg(test)]
@@ -73,8 +72,12 @@ mod tests {
     use super::*;
     #[test]
     fn reads_supported_choices() {
-        assert_eq!(parse("ru\n"), 1);
-        assert_eq!(parse("en-US"), 2);
+        assert_eq!(parse("ru\n"), 2);
+        assert_eq!(parse("en-US"), 1);
         assert_eq!(parse("unknown"), 0);
+        for (i, (_, code)) in LANGUAGES.iter().enumerate() {
+            assert_eq!(parse(code) as usize, i + 1);
+        }
+        assert_eq!(labels().count(), 16);
     }
 }

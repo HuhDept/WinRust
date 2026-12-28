@@ -16,6 +16,13 @@ installer:
           - 'app.manifest'
           - 'app.rc'
 
+voice-input:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'plugins/voice-input/**'
+          - 'src/voice_plugin.rs'
+          - 'src/install/tools/apps.rs'
+
 rust-search:
   - changed-files:
       - any-glob-to-any-file:

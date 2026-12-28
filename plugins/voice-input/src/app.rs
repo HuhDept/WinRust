@@ -41,46 +41,18 @@ fn alert(s: &str) {
     }
 }
 fn insert(text: &str) {
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    struct Key {
-        vk: u16,
-        scan: u16,
-        flags: u32,
-        time: u32,
-        extra: usize,
-    }
-    #[repr(C)]
-    union Data {
-        key: Key,
-        pad: [usize; 4],
-    }
-    #[repr(C)]
-    struct Input {
-        kind: u32,
-        data: Data,
-    }
-    #[link(name = "user32")]
-    unsafe extern "system" {
-        fn SendInput(n: u32, p: *const Input, size: i32) -> u32;
-    }
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_UNICODE, KEYEVENTF_KEYUP,
+    };
     for ch in text.encode_utf16() {
-        for flags in [4, 6] {
-            let input = Input {
-                kind: 1,
-                data: Data {
-                    key: Key {
-                        vk: 0,
-                        scan: ch,
-                        flags,
-                        time: 0,
-                        extra: 0,
-                    },
+        for flags in [KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP] {
+            let input = INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT { wScan: ch, dwFlags: flags, ..Default::default() },
                 },
             };
-            unsafe {
-                SendInput(1, &input, std::mem::size_of::<Input>() as i32);
-            }
+            unsafe { SendInput(1, &input, std::mem::size_of::<INPUT>() as i32); }
         }
     }
 }
@@ -112,7 +84,8 @@ pub fn shutdown() {
         }
     });
 }
-unsafe extern "system" fn wnd(h: Handle, m: u32, w: usize, l: isize) -> isize {
+unsafe extern "system" fn wnd(h: windows_sys::Win32::Foundation::HWND, m: u32, w: usize, l: isize) -> isize {
+    let h = h as Handle;
     unsafe {
         if m == winrust_common::style::msg() {
             winrust_common::style::reload();
@@ -224,19 +197,7 @@ pub fn run() {
         }
         let inst = GetModuleHandleW(std::ptr::null());
         let name = wide("WinRustVoiceInput");
-        let c = Class {
-            style: 0,
-            proc: Some(wnd),
-            cls_extra: 0,
-            wnd_extra: 0,
-            instance: inst,
-            icon: application_icon(inst),
-            cursor: 0,
-            background: 0,
-            menu: std::ptr::null(),
-            name: name.as_ptr(),
-        };
-        if RegisterClassW(&c) == 0 {
+        if register_class(name.as_ptr(), wnd, inst, application_icon(inst), 0) == 0 {
             alert(t!("Cannot register window", "Cannot register window", tw: "無法註冊視窗類別"));
             return;
         }

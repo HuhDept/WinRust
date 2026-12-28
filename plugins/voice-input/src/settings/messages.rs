@@ -13,6 +13,8 @@ fn relabel(w: &mut Window) {
     ] {
         set(unsafe { GetDlgItem(w.hwnd, id as i32) }, label);
     }
+    let model = selected(w.model).unwrap_or(0);
+    fill_models(w.model, model);
     let provider = selected(w.provider).unwrap_or(0);
     send(w.provider, 0x014b, 0, 0);
     for label in providers::labels() { add(w.provider, label); }
@@ -21,7 +23,8 @@ fn relabel(w: &mut Window) {
     unsafe { InvalidateRect(w.hwnd, std::ptr::null(), 1); }
 }
 
-pub(super) unsafe extern "system" fn wnd(h: Handle, msg: u32, wparam: usize, lparam: isize) -> isize {
+pub(super) unsafe extern "system" fn wnd(h: windows_sys::Win32::Foundation::HWND, msg: u32, wparam: usize, lparam: isize) -> isize {
+    let h = h as Handle;
     if msg == winrust_common::style::msg() {
         theme::reload(|| {
             theme::apply(h);
