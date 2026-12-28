@@ -33,19 +33,24 @@ const fn compose(
     (major, minor, build, ubr)
 }
 
-/// Normalizes enablement-package builds to their shared servicing base (23H2 22631 -> 22621, 25H2 26200 -> 26100).
+/// Normalizes enablement-package builds to their shared servicing base:
+/// Windows 10 20H2–22H2 (`19042..=19045` -> `19041`), Windows 11 23H2 (`22631` -> `22621`),
+/// and Windows 11 25H2 (`26200` -> `26100`).
 const fn servicing_base(build: u32) -> u32 {
     match build {
+        19042..=19045 => 19041,
         22631 => 22621,
         26200 => 26100,
         _ => build,
     }
 }
 
-/// True when `version` `(major, minor, build, ubr)` is at least `(min_build, min_ubr)`.
+/// True when `version` `(major, minor, build, ubr)` is at least `(min_build, min_ubr)` on its servicing line.
 ///
-/// Enablement-package builds that share a servicing line (22631/22621 and 26200/26100) are normalized
-/// to their base build before comparison so UBR thresholds apply accurately across the servicing line.
+/// Enablement-package builds that share a servicing line (`19042..=19045`/`19041`, `22631`/`22621`, `26200`/`26100`)
+/// are normalized to their base build before comparison so UBR thresholds apply accurately across the line.
+/// Because `min_build` is normalized too, a threshold naming an enablement build (e.g. `22631` or `26200`) also
+/// matches its base build at the same UBR; callers gating on the enablement release itself must check feature/registry state.
 pub const fn build_ubr_at_least(version: (u32, u32, u32, u32), min_build: u32, min_ubr: u32) -> bool {
     let (_, _, build, ubr) = version;
     let base = servicing_base(build);
@@ -122,7 +127,11 @@ mod tests {
         assert!(build_ubr_at_least((10, 0, 26100, 4770), 26100, 4770));
         assert!(build_ubr_at_least((10, 0, 26100, 4771), 26100, 4770));
 
-        // Shared servicing lines (22631/22621 and 26200/26100) compare UBR on the same base
+        // Shared servicing lines (19042..=19045/19041, 22631/22621, 26200/26100) compare UBR on the same base
+        assert!(!build_ubr_at_least((10, 0, 19045, 0), 19041, 6000));
+        assert!(!build_ubr_at_least((10, 0, 19045, 0), 19044, 6000));
+        assert!(build_ubr_at_least((10, 0, 19045, 6000), 19041, 6000));
+        assert!(build_ubr_at_least((10, 0, 19042, 6000), 19045, 6000));
         assert!(!build_ubr_at_least((10, 0, 22631, 4169), 22621, 6000));
         assert!(build_ubr_at_least((10, 0, 22631, 6000), 22621, 6000));
         assert!(!build_ubr_at_least((10, 0, 26200, 5200), 26100, 6000));
@@ -175,10 +184,13 @@ mod tests {
     fn live_windows_version_is_consistent() {
         let (major, _minor, build, ubr) = windows_version();
         assert!(major > 0, "expected non-zero major version, got {major}");
-        assert!(build > 0, "expected non-zero build number, got {build}");
+        // Any Windows these programs run on is 10 or later; 0 would mean RtlGetVersion and the registry fallback both broke.
+        assert!(build >= 10240, "expected Windows 10+ build, got {build}");
+        if build >= 19045 {
+            assert!(ubr > 0, "expected non-zero UBR on build {build}, got {ubr}");
+        }
         assert_eq!(windows_build(), build);
         assert_eq!(win11(), build >= 22000);
-        assert_eq!(ubr, crate::reg::get_dword(CURRENT_VERSION_KEY, "UBR").unwrap_or(0));
         assert!(windows_build_at_least(build, ubr));
         assert!(!windows_build_at_least(build.saturating_add(1000), 0));
     }

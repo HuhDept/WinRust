@@ -470,13 +470,6 @@ mod tests {
     }
 
     #[test]
-    fn the_build_number_is_read() {
-        // any Windows these programs run on is 10 or later; 0 would mean the registry read broke
-        assert!(super::windows_build() >= 10240, "{}", super::windows_build());
-        assert_eq!(super::win11(), super::windows_build() >= 22000);
-    }
-
-    #[test]
     fn load_system_dll_loads_system32_and_rejects_missing() {
         let h = super::load_system_dll("kernel32.dll");
         assert!(!h.is_null(), "kernel32.dll must load from System32");
