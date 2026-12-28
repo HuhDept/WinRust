@@ -6,6 +6,7 @@ use std::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{HWND_BROADCAST, PostMessageW, RegisterWindowMessageW};
 
+mod aurora;
 mod backdrop;
 pub mod atmos;
 mod bar;
@@ -24,6 +25,7 @@ mod windows_looks;
 mod classic;
 pub use classic::finish;
 
+pub use aurora::{argb, argb_u8, aurora_pixels, colorref_to_rgb};
 pub use backdrop::{backdrop, set_glass};
 pub use bar::{
     AUTOHIDES, AutoHide, BAR_SIZES, ICON_SIZES, OPACITIES, SIDES, Side, align_left,

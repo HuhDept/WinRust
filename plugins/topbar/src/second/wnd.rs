@@ -274,6 +274,11 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             clear_icons();
             sync();
         }
+        m if m == CALLBACK && wp == ABN_POSCHANGED as usize => {
+            if placement::explorer_appbar::manages_hwnd(hwnd) && may_fix_drift() {
+                sync();
+            }
+        }
         _ => return DefWindowProcW(hwnd, msg, wp, lp),
     }
     0

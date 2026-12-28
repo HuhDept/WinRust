@@ -23,6 +23,7 @@ pub mod crash;
 pub mod desktop;
 pub mod deskicons;
 pub mod dev_updates;
+pub mod dialog;
 pub mod dpi;
 #[cfg(feature = "dwrite")]
 pub mod dwrite;

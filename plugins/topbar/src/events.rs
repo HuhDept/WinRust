@@ -148,6 +148,9 @@ pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Access
             true
         }
         _ => {
+            if fullscreen::win_event_checks_fullscreen(ev, w as isize, FS_WND.get()) {
+                fs_update(bar);
+            }
             let known = known();
             let top = if known { false } else { top() };
             let visible = if top { IsWindowVisible(w) != 0 } else { false };

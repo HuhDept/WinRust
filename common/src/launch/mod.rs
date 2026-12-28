@@ -273,7 +273,7 @@ pub fn executable_cmdline(exe: &Path, args: &str) -> bool {
 
 /// This process really has admin rights: the Administrators group is on. The "basic user" token says it is elevated too
 /// (High integrity), but there the group is deny-only.
-pub(crate) fn elevated() -> bool {
+pub fn elevated() -> bool {
     unsafe { windows_sys::Win32::UI::Shell::IsUserAnAdmin() != 0 }
 }
 

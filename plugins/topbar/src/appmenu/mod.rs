@@ -27,6 +27,7 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
         Right,
         Start,
         Monitor,
+        AlwaysOnTop,
         Close,
         Kill,
         Color,
@@ -139,6 +140,12 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
         }
     }
     if !wins.is_empty() {
+        let mut aot = fly::MItem::new(t!("Поверх всех окон", "Always on top", ar: "دائمًا في المقدمة", ja: "常に手前に表示", pt: "Sempre no topo", zh: "窗口置顶", es: "Siempre visible", de: "Immer im Vordergrund", fr: "Toujours au premier plan", tr: "Her zaman üstte", tw: "視窗置頂", ko: "항상 위에 표시", uk: "Поверх усіх вікон", pl: "Zawsze na wierzchu")).on(always_on_top::all_topmost(&wins));
+        if opt(Opt::NoMenuHints) == 0 {
+            let hint = i18n::shortcuts::get(i18n::shortcuts::Action::BarAlwaysOnTop).display();
+            if !hint.is_empty() { aot = aot.hint(hint); }
+        }
+        items.push((aot, A::AlwaysOnTop));
         if GetSystemMetrics(SM_CMONITORS) > 1 {
             items.push((fly::MItem::new(t!("На следующий монитор", "Move to the next monitor", ar: "نقل إلى الشاشة التالية", ja: "次のモニターへ移動", pt: "Mover para o próximo monitor", zh: "移到下一个显示器", es: "Mover al siguiente monitor", de: "Auf den nächsten Monitor", fr: "Déplacer vers l’écran suivant", tr: "Sonraki ekrana taşı", tw: "移至下一個顯示器", uk: "На наступний монітор", pl: "Przenieś na następny monitor", ko: "다음 모니터로 이동")), A::Monitor));
         }
@@ -212,6 +219,7 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
             }
             Some(A::Start) => fly::start_toggle(&launch),
             Some(A::Monitor) => wins.iter().for_each(|&w| next_monitor(w)),
+            Some(A::AlwaysOnTop) => always_on_top::set_windows(&wins, !always_on_top::all_topmost(&wins)),
             Some(A::Color) => if let Some(c) = settings::ask_color(hwnd, mark_colors(|m| m.get(&exe).copied()).unwrap_or(pal().accent)) { set_mark_color(&exe, Some(c)) },
             Some(A::NoColor) => set_mark_color(&exe, None),
             Some(A::Jump(j)) => {

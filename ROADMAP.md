@@ -10,6 +10,7 @@ Each item says how far it was checked: **tests** (unit tests), **built** (compil
 
 - **Built-in Volume Mixer** (*built, tests; not run on a live system*): Quick Settings' mixer button and the speaker context menu now open a built-in flyout with master output switching and per-app volume/mute sliders instead of launching legacy `SndVol.exe`.
 - **Quiet background programs** (*tests; not run on a live system, gain not measured*): a new switch on the Speed page, off by default: programs with all windows minimized get efficiency mode and a lower memory priority, and full speed again once a window is restored.
+- **Developer update channel** (*tests, isolated UI previews; not run on a live system*): optional **Receive developer builds** toggle (off by default) in WinRust Settings → WinRust Updates and standalone WinRust Updater. Tracks `HuhDept/WinRust` `main` push builds anonymously in the background (notify-only), downloads unsigned artifacts in unelevated Settings through Git Credential Manager after SHA-256 verification (manual install until publisher signing exists for CI builds), supports same-semver commit tracking and plugin-refresh recovery, and offers verified Stable restoration or wait-for-next-Stable when switching back.
 
 ### v0.8.9
 
