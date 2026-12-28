@@ -251,4 +251,71 @@ mod tests {
             assert!(mask.is_some(), "expected ink mask for U+{:04X} in {face}", ch as u32);
         }
     }
+
+    /// Placement used by the 250% DPI real-machine measurement (Issue #4307).
+    fn cell_250dpi() -> (Grid, RECT, (i32, i32)) {
+        let g = Grid::new(18, 30, "中", false, true);
+        let (bw, bh) = g.glyph_box();
+        let target = (glyph_px_for_dpi(2.5, bw), glyph_px_for_dpi(2.5, bh));
+        let cell = RECT { left: 100, top: 40, right: 100 + glyph_px_for_dpi(2.5, g.slot), bottom: 100 };
+        (g, cell, target)
+    }
+
+    fn body_center_px(mask: &glyph::GlyphMask, dst: RECT, rh: i32) -> f32 {
+        let band_center = (mask.body_y0 + mask.body_y1 + 1) as f32 / 2.0;
+        dst.top as f32 + band_center * rh as f32 / mask.h as f32
+    }
+
+    #[test]
+    fn every_battery_charge_level_aligns_shell_axis_with_slot_center_at_250dpi() {
+        let (_g, cell, (tw, th)) = cell_250dpi();
+        let center = (cell.top + cell.bottom) as f32 / 2.0;
+        let mut checked = 0;
+        for pct in 0..=100 {
+            for ac in [false, true] {
+                let g = bat_glyph(pct, ac);
+                let ch = g.chars().next().unwrap();
+                let face = winrust_common::style::icon_face_for(ch);
+                let Some(mask) = glyph::measure_mask(face, ch) else { continue };
+                let Some((rw, rh)) = fit_scale((mask.w, mask.h), tw, th) else { continue };
+                let dst = glyph::optical_rect(cell, &mask, rw, rh);
+                let body = body_center_px(&mask, dst, rh);
+                assert!((body - center).abs() <= 1.0,
+                    "U+{:04X} pct={pct} ac={ac}: body center {body:.2} vs slot {center:.2}", ch as u32);
+                assert!(rw <= tw && rh <= th, "glyph must stay inside the fitted box");
+                assert_eq!(dst.right - dst.left, rw);
+                assert_eq!(dst.bottom - dst.top, rh);
+                assert!(dst.top >= 0, "glyph must not be clipped above the bar");
+                if ac {
+                    assert!(mask.body_y0 > 0, "U+{:04X}: charging bolt must be excluded from the body band", ch as u32);
+                } else {
+                    assert_eq!(mask.body_y0, 0, "U+{:04X}: discharge shell starts at the ink top", ch as u32);
+                }
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 202); // all 11 discharge + 11 charge levels, 101 pct values each
+    }
+
+    #[test]
+    fn network_and_volume_glyphs_keep_their_full_ink_placement() {
+        let (_g, cell, (tw, th)) = cell_250dpi();
+        let center = (cell.top + cell.bottom) as f32 / 2.0;
+        let glyphs = [
+            net_glyph(Link::Wifi(10)).0, net_glyph(Link::Wifi(50)).0, net_glyph(Link::Wifi(90)).0,
+            net_glyph(Link::NoInternet(80)).0, net_glyph(Link::Cable).0, net_glyph(Link::Offline).0,
+            vol_glyph(0, true), vol_glyph(20, false), vol_glyph(50, false), vol_glyph(80, false),
+        ];
+        for g in glyphs {
+            let ch = g.chars().next().unwrap();
+            let face = winrust_common::style::icon_face_for(ch);
+            let Some(mask) = glyph::measure_mask(face, ch) else { continue };
+            let Some((rw, rh)) = fit_scale((mask.w, mask.h), tw, th) else { continue };
+            let old = center_rect(cell, rw, rh);
+            let dst = glyph::optical_rect(cell, &mask, rw, rh);
+            assert_eq!((dst.left, dst.top, dst.right, dst.bottom),
+                       (old.left, old.top, old.right, old.bottom), "U+{:04X} placement changed", ch as u32);
+            assert!((body_center_px(&mask, dst, rh) - center).abs() <= 1.0);
+        }
+    }
 }
