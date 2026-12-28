@@ -1,6 +1,7 @@
 use super::*;
 use super::layout::*;
 use super::layout::clock_w;
+use super::tray_prefs::{kept, customize};
 
 #[test]
 fn strip_at_the_monitors_edge() {
@@ -14,11 +15,15 @@ fn strip_at_the_monitors_edge() {
 #[test]
 fn each_monitor_keeps_its_own_tray_icons() {
     let (a, b) = ([1920, 0, 3840, 1080], [-1280, 0, 0, 1024]);
-    let f = flipped("", a, "steam");
-    let f = flipped(&f, b, "discord");
+    let f = customize("", a, &[], "steam");
+    let f = customize(&f, b, &[], "discord");
     assert_eq!(kept(&f, a), ["steam"]);
     assert_eq!(kept(&f, b), ["discord"]);
-    assert_eq!(kept(&flipped(&f, a, "steam"), a), Vec::<String>::new());
+    let empty = customize(&f, a, &kept(&f, a), "steam");
+    assert_eq!(kept(&empty, a), [""]);
+    assert_eq!(kept(&empty, b), ["discord"]);
+    let mirrored = ["a".to_string(), "a".to_string(), "b".to_string()];
+    assert_eq!(kept(&customize("", a, &mirrored, "b"), a), ["a"]);
 }
 
 #[test]
@@ -441,6 +446,26 @@ fn vertical_bar_column_layout_and_hit_testing() {
 }
 
 #[test]
+fn wrapped_tray_reserves_system_controls_with_or_without_a_clock() {
+    let client = RECT { right: 144, bottom: 900, ..RECT::default() };
+    for clock in [true, false] {
+        let grid = tray::Rows::side(client.right, 10);
+        let mut side = Side::new(true, clock, 9, 60, 28);
+        side.grid = Some(grid);
+        side.system = 124;
+        let start = client.bottom - side.width();
+        let (sys, end) = side.system_span(client.bottom);
+        assert_eq!(end, if clock { 840 } else { 900 });
+        assert_eq!(sys, start + grid.height());
+        for slot in 0..=side.icons {
+            let r = vertical::tray_cell(client, &side, slot);
+            assert!(r.top >= start && r.bottom <= sys);
+            assert_eq!(grid.hit(start, r.left, r.top), Some(slot));
+        }
+    }
+}
+
+#[test]
 fn vertical_tray_icon_bounds_center_horizontally_and_stack_along_y() {
     let client = RECT { left: 0, top: 0, right: 60, bottom: 1080 };
     let side = Side::new(true, true, 2, 50, 28);
@@ -489,4 +514,20 @@ fn flyouts_menus_and_previews_open_beside_left_and_right_secondary_bars() {
     let narrow = [1920, 0, 2320, 1080]; // 400 px wide
     let narrow_left = bar_rect_edge(narrow, 60, Edge::Left);
     assert_eq!(panel_pos(false, Some(narrow), narrow_left, 360, 400, false, None, 8, Edge::Left), (1952, 672));
+}
+
+#[test]
+fn a_window_minimizes_into_the_bar_of_its_own_monitor() {
+    // two monitors one above the other, the main bar on the lower one: the hidden dock of the upper one waits down there
+    let upper = [0, -1080, 1920, 0];
+    let (dock, side) = (1 as HWND, 2 as HWND);
+    let bars = [(dock, upper), (side, [1920, 0, 3840, 1080])];
+    let id = |x: i32, y: i32| ((x as i64) << 32 | (y as i64 & 0xffff_ffff)) as isize;
+    assert_eq!(bar_on(&bars, id(0, -1080)), Some(dock));
+    assert_eq!(bar_on(&bars, id(1920, 0)), Some(side));
+    assert_eq!(bar_on(&bars, isize::MIN + 1), None); // the main bar's monitor, at the origin
+    // the button is where the bar stands when shown, on the bottom edge and on a side
+    let r = |b: RECT| [b.left, b.top, b.right, b.bottom];
+    assert_eq!(r(button_box([600, -70, 1300, -10], 900, false)), [870, -70, 930, -10]);
+    assert_eq!(r(button_box([1920, 0, 1968, 1080], 500, true)), [1920, 476, 1968, 524]);
 }

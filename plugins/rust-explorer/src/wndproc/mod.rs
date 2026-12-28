@@ -17,6 +17,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
         if desk() && m == WM_SETTINGCHANGE {
             desktop::shadow::sync_desktop(h, ST.with_borrow(|st| st.list), false);
         }
+        if !desk() && date_format::changed(m) { date_format::repaint(); return 0; }
         if m != WM_NULL && m == icons_only::msg() {
             if icons_only::reload() { icons_only::apply(h); }
             return 0;
@@ -200,7 +201,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 if menu::themed_shell_active() { menu::init_shell_popup(wp as HMENU); }
                 result.unwrap_or_else(|| DefWindowProcW(h, m, wp, lp))
             }
-            WM_MENUCHAR if menu::themed_shell_active() => sh::menu_msg(m, wp, lp).filter(|&r| r != 0)
+            WM_MENUCHAR => sh::menu_msg(m, wp, lp).filter(|&r| r != 0) // our own popups need it as much as themed Shell rows
                 .or_else(|| menu::menu_char(lp as HMENU, wp as u16))
                 .unwrap_or_else(|| DefWindowProcW(h, m, wp, lp)),
             WM_DRAWITEM | WM_MEASUREITEM => sh::menu_msg(m, wp, lp)

@@ -1,4 +1,4 @@
-use super::{REQUEST_MAX, sort_paths};
+use super::{REQUEST_MAX, is_wildcard, sort_paths, wildcard_match};
 use std::{fs, io, path::{Path, PathBuf}};
 
 /// One line of `%APPDATA%\WinRust\search-exclude.txt`. `D:\Builds` hides that folder and everything in it, `W:` the whole
@@ -163,7 +163,7 @@ pub fn pin_first(paths: &mut Vec<String>, q: &str, pins: &[String], exists: impl
     for pin in pins {
         let l = pin.to_lowercase();
         let file = l.rsplit('\\').next().unwrap_or(&l);
-        if !terms.iter().all(|t| file.contains(t.as_str())) || front.iter().any(|f| f.eq_ignore_ascii_case(pin)) {
+        if !terms.iter().all(|t| if is_wildcard(t) { wildcard_match(file, t) } else { file.contains(t.as_str()) }) || front.iter().any(|f| f.eq_ignore_ascii_case(pin)) {
             continue;
         }
         match paths.iter().position(|p| p.eq_ignore_ascii_case(pin)) {

@@ -113,7 +113,7 @@ pub(crate) enum Op {
     NightSchedule, // the times Night Light turns on and off
     Proxy,  // asks for the proxy address
     Pac,    // asks for the proxy script address
-    DnsAdapter, DnsPreset, DnsCustom, // adapter DNS configuration on the Network page
+    DnsAdapter, DnsPreset, DnsCustom, IpMode, IpCustom, // adapter IPv4 and DNS configuration on the Network page
     Bt,     // Bluetooth radio
     Air,    // airplane mode
     Hot,    // mobile hotspot on/off
@@ -255,6 +255,8 @@ pub(crate) enum Prompt {
     NightSchedule,
     /// Custom DNS servers for the selected adapter (prefill text).
     Dns(String),
+    /// Manual IPv4 address, prefix length, and optional gateway for the selected adapter (prefill text).
+    Ipv4(String),
 }
 
 /// Desktop pixels <-> device pixels of the arrangement picture.
