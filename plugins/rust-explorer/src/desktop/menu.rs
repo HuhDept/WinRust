@@ -339,15 +339,28 @@ mod tests {
             20, 21, 22, 23, 28, 29, 30, 31, 32, 33, 34, 35, 36, 40, 41, 42, 43, 44,
             45, 46, 47, 48, 49, 56, 57, 58, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 90, 91, MENU_MORE as usize,
         ];
-        let selection = selmenu::ALL..=selmenu::INVERT;
+        let ranges = [
+            ("folder selection", selmenu::ALL..=selmenu::INVERT),
+            ("viewmode", viewmode::FIRST..=date_format::LAST),
+            ("ownstyle", ownstyle::FIRST..=ownstyle::LAST),
+            ("desktop apps", super::super::app_menu::IDS),
+            ("smart folders", 601..=607),
+            ("start folder", start_dir::FIRST..=start_dir::LAST),
+        ];
+        let mut used = std::collections::BTreeMap::new();
         for &id in bg_ids {
-            assert!(!selection.contains(&id), "bg_menu id {id} collides with folder selection");
-            assert!(!(viewmode::FIRST..=date_format::LAST).contains(&id), "bg_menu id {id} collides with viewmode");
-            assert!(!(ownstyle::FIRST..=ownstyle::LAST).contains(&id), "bg_menu id {id} collides with ownstyle");
+            assert!(used.insert(id, "bg_menu").is_none(), "duplicate bg_menu id {id}");
+        }
+        for (name, range) in ranges {
+            // Zero cancels the menu. Desktop layouts handle IDs from 1000 up.
+            assert!(!range.is_empty() && *range.start() > 0 && *range.end() < 1000, "{name}: {range:?}");
+            for id in range {
+                if let Some(other) = used.insert(id, name) {
+                    panic!("{other} id {id} collides with {name}");
+                }
+            }
         }
         assert!((viewmode::FIRST..=date_format::LAST).contains(&viewmode::ICONS_ONLY));
-        assert!(!(ownstyle::FIRST..=ownstyle::LAST).contains(&viewmode::ICONS_ONLY));
         assert!((viewmode::FIRST..=date_format::LAST).contains(&viewmode::SHORTCUT_ARROWS));
-        assert!(!(ownstyle::FIRST..=ownstyle::LAST).contains(&viewmode::SHORTCUT_ARROWS));
     }
 }
