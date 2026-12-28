@@ -967,7 +967,7 @@ mod classic_flyout_tests {
         let base_day1 = base_rs.iter().find(|(_, a)| *a == Act::CalDay(1)).unwrap().0;
         assert!(base_rs.iter().any(|(_, a)| *a == Act::RemAdd));
         // a click finds the day where it is painted: 1 June 2026 is a Monday
-        assert_eq!(base_day1.left, rm(18 + 42 * ((7 - week_rule().first_day) % 7), 0, 0, 0).left);
+        assert_eq!(base_day1.left, rm(18 + 42 * ((7 - cal_first_day()) % 7), 0, 0, 0).left);
 
         // Clock ON, reminders + notifs OFF: compact height, month shifted by CAL_CLOCK_H, zero reminder/notif rects
         set_cal_opts(1, 1, 1);

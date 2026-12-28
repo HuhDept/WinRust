@@ -84,7 +84,7 @@ pub(super) unsafe fn reset_section(h: HWND, s: usize) {
         }
         10 => {
             clock_format::reset();
-            off!(Opt::NoClock, Opt::CalClock, Opt::CalNoReminders, Opt::CalNoNotifs, Opt::CalJump);
+            off!(Opt::NoClock, Opt::CalClock, Opt::CalNoReminders, Opt::CalNoNotifs, Opt::CalJump, Opt::CalWeekStart);
             relook(true);
         }
         about::SECTION => {} // no settings there

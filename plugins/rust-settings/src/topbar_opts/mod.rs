@@ -484,6 +484,11 @@ mod tests {
         assert_eq!(sections::start_logo_index(2), 2);
         assert_eq!(sections::start_logo_index(3), 0);
         assert_eq!(sections::start_logo_index(u32::MAX), 0);
+        assert_eq!(sections::cal_week_start_index(0), 0); // the region's first day
+        assert_eq!(sections::cal_week_start_index(1), 1); // Monday
+        assert_eq!(sections::cal_week_start_index(2), 2); // Sunday
+        assert_eq!(sections::cal_week_start_index(3), 0); // anything else reads as the region's, like the bar does
+        assert_eq!(sections::cal_week_start_index(u32::MAX), 0);
         let dir = std::env::temp_dir().join(format!("wr_start_logo_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
