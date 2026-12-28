@@ -1,6 +1,9 @@
 //! Desktop background right-click menu.
 use crate::*;
 use super::{desktop_label_size, desktop_scale, icons_hidden, set_desktop_label_size, set_desktop_scale, set_icons_hidden, toggle_bin_hidden, desktop_menu_theme, DESKTOP_SIZES, LABEL_SIZES};
+use super::shell_bg::{new_fence_label, try_shell_bg};
+#[cfg(test)]
+use super::shell_bg::should_reload_after_shell;
 
 /// "Show the full Windows menu on right-click" replaces WinRust's background menu with Windows'
 /// on the desktop (#2584) and on right-clicked real folders (#2882); the 3-lines toolbar button
@@ -19,42 +22,10 @@ fn is_desktop_layout_cmd(id: i32) -> bool {
     matches!(id, 90 | 91 | 1000..=2000)
 }
 
-fn should_reload_after_shell(desktop: bool, mutates: bool) -> bool { !desktop || mutates }
-fn new_fence_label() -> &'static str { t!("Новый фенс", "New fence", ja: "フェンスを新規作成", pt: "Nova cerca", zh: "新建收纳格", es: "Nueva valla", de: "Neuer Fence", fr: "Nouvelle fence", tr: "Yeni çit", tw: "新建收納格", ko: "새 펜스", uk: "Новий фенс", pl: "Nowa zagroda") }
-
-/// Opens Windows' native background Shell context menu (desktop or real directory) and handles WinRust actions.
-/// Returns `true` if the Shell menu ran, or `false` if busy/refused so the caller falls back to WinRust's menu.
-#[allow(unsafe_op_in_unsafe_fn)]
-unsafe fn try_shell_bg(h: HWND, dir: &Path, desktop: bool, at: Option<POINT>) -> bool {
-    if sh::is_busy() { return false; }
-    let custom_terms = if console_dir(dir) { terminals::load_entries() } else { Vec::new() };
-    let mut extra = Vec::new();
-    if desktop { extra.push((MENU_NEW_FENCE, new_fence_label())); }
-    extra.push((MENU_BG_FULL, full_menu_label()));
-    if console_dir(dir) {
-        for e in &custom_terms { extra.push((e.id, e.terminal.label.as_str())); }
-        extra.push((terminals::MENU_CUSTOM_TERM_EDIT, terminals::edit_label()));
-    }
-    let picked = if desktop { sh::show_desktop_bg(h, dir, &extra, at) } else { sh::show_folder_bg(h, dir, &extra, at) };
-    match picked {
-        Ok(sh::MenuChoice::Custom(id)) if id == MENU_BG_FULL => flip_marker(&full_menu_marker()),
-        Ok(sh::MenuChoice::Custom(id)) if id == MENU_NEW_FENCE && desktop => fences::create(h, Some(at)),
-        Ok(sh::MenuChoice::Custom(id)) if terminals::handle_id(h, id, &custom_terms, dir) => {}
-        Ok(sh::MenuChoice::Custom(id)) if id == MENU_PROPERTIES => properties(&dir.to_path_buf()),
-        Ok(sh::MenuChoice::Paste) => { paste(h, &dir.to_path_buf()); reload(h); }
-        Ok(sh::MenuChoice::Shell { mutates }) if should_reload_after_shell(desktop, mutates) => {
-            if mutates { record_unsupported(); }
-            reload(h);
-        }
-        Ok(_) => {}
-        Err(_) => return false,
-    }
-    true
-}
-
 /// Right click on empty space: the folder's own menu.
 #[allow(unsafe_op_in_unsafe_fn)]
 pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
+    let shift_down = GetKeyState(0x10) < 0; // VK_SHIFT
     let dir = cur_dir();
     if this_pc(&dir) {
         let menu = CreatePopupMenu();
@@ -74,7 +45,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
     }
     let real_dir = is_real_folder_bg(&dir, ui::searching());
     let from_right_click = at.is_some();
-    if use_shell_bg(desk(), full_menu_marker().exists(), from_right_click, real_dir) && try_shell_bg(h, &dir, desk(), at) {
+    if use_shell_bg(desk(), full_menu_marker().exists(), from_right_click, real_dir) && try_shell_bg(h, &dir, desk(), at, shift_down) {
         return;
     }
     let menu_at = at.or_else(|| { let mut pt = POINT::default(); GetCursorPos(&mut pt); Some(pt) });
@@ -218,7 +189,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
     if apps.run(h, id) || choices.run_at(h, id, at) { return; }
     let dir = cur_dir();
     match id {
-        id if id == MENU_MORE as i32 && (desk() || real_dir) => { try_shell_bg(h, &dir, desk(), menu_at); return; }
+        id if id == MENU_MORE as i32 && (desk() || real_dir) => { try_shell_bg(h, &dir, desk(), menu_at, shift_down); return; }
         id if desk() && is_desktop_layout_cmd(id) => return layouts_menu.run(h, id),
         69 if desk() => {
             if desk::autosort::enabled() { desk::autosort::disable(); return; }
@@ -388,6 +359,9 @@ mod tests {
             MENU_PROPERTIES, MENU_MORE, MENU_WALLPAPER, MENU_LOCATION, MENU_OPEN_TAB,
             MENU_RUNAS, MENU_EDIT, MENU_SHORTCUT, MENU_SHORTCUT_DESKTOP, MENU_BG_FULL,
             MENU_NEW_FENCE, MENU_START_PIN, MENU_CHECKSUM, MENU_LABEL, MENU_PS_RUN, MENU_COLOR,
+            MENU_DESK_ICON_LARGE, MENU_DESK_ICON_MED, MENU_DESK_ICON_SMALL, MENU_DESK_ARRANGE,
+            MENU_DESK_AUTOSORT, MENU_DESK_TOGGLE_ICONS, MENU_DESK_SORT_NAME, MENU_DESK_SORT_SIZE,
+            MENU_DESK_SORT_TYPE, MENU_DESK_SORT_DATE, MENU_DESK_REFRESH, MENU_DESK_PASTE,
         ];
         let unique: std::collections::HashSet<u32> = all_menu_ids.iter().copied().collect();
         assert_eq!(unique.len(), all_menu_ids.len(), "MENU_* constants must be distinct");

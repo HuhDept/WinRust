@@ -57,7 +57,7 @@ impl ContextMenus {
             return unsafe { query_shell_menu_range(&self.primary, menu, 0, SINGLE_FIRST, SINGLE_LAST, flags) };
         };
         let p_res = unsafe { query_shell_menu_range(&self.primary, menu, 0, PRIMARY_FIRST, PRIMARY_LAST, flags) };
-        let seen_verbs = unsafe { collect_top_level_verbs(&self.primary, menu, PRIMARY_FIRST, PRIMARY_LAST) };
+        let (seen_submenus, seen_verbs) = unsafe { collect_top_level(&self.primary, menu, PRIMARY_FIRST, PRIMARY_LAST) };
         let primary_count = unsafe { GetMenuItemCount(Some(menu)).max(0) as u32 };
         if primary_count > 0 {
             let _ = unsafe { AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null()) };
@@ -68,7 +68,7 @@ impl ContextMenus {
             return p_res;
         }
         unsafe {
-            dedup_secondary(sec, menu, sec_start, &seen_verbs);
+            dedup_secondary(sec, menu, sec_start, &seen_submenus, &seen_verbs);
             collapse_separators(menu);
         }
         Ok(())
@@ -126,33 +126,109 @@ impl ContextMenus {
     }
 }
 
-unsafe fn collect_top_level_verbs(cm: &IContextMenu, menu: HMENU, first: u32, last: u32) -> HashSet<String> {
-    let mut verbs = HashSet::new();
+/// Custom menu entries (plain items, separators, or nested submenus) prepended to a native Shell menu.
+#[derive(Clone, Debug)]
+pub enum ShellEntry {
+    Item { id: u32, text: String, checked: bool },
+    Sep,
+    Submenu { text: String, items: Vec<ShellEntry> },
+}
+
+pub(super) fn entry_contains_id(entries: &[ShellEntry], id: u32) -> bool {
+    entries.iter().any(|e| match e {
+        ShellEntry::Item { id: item_id, .. } => *item_id == id,
+        ShellEntry::Submenu { items, .. } => entry_contains_id(items, id),
+        ShellEntry::Sep => false,
+    })
+}
+
+unsafe fn append_entries(menu: HMENU, entries: &[ShellEntry]) {
+    for entry in entries {
+        match entry {
+            ShellEntry::Sep => { let _ = unsafe { AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null()) }; }
+            ShellEntry::Item { id, text, checked } => {
+                let t: Vec<u16> = text.encode_utf16().chain([0]).collect();
+                let flags = if *checked { MF_STRING | MF_CHECKED } else { MF_STRING };
+                let _ = unsafe { AppendMenuW(menu, flags, *id as usize, PCWSTR(t.as_ptr())) };
+            }
+            ShellEntry::Submenu { text, items } => {
+                if let Ok(sub) = unsafe { CreatePopupMenu() } {
+                    unsafe { append_entries(sub, items); }
+                    let t: Vec<u16> = text.encode_utf16().chain([0]).collect();
+                    let _ = unsafe { AppendMenuW(menu, MF_POPUP, sub.0 as usize, PCWSTR(t.as_ptr())) };
+                }
+            }
+        }
+    }
+}
+
+/// Prepends `entries` (plus a trailing separator) at the top of `menu` so desktop View/Sort/Refresh/Paste
+/// sit where `SHELLDLL_DefView` places them in Windows Explorer.
+pub(super) unsafe fn insert_top_entries(menu: HMENU, entries: &[ShellEntry]) {
+    if entries.is_empty() { return; }
+    let mut pos = 0u32;
+    for entry in entries {
+        match entry {
+            ShellEntry::Sep => { let _ = unsafe { InsertMenuW(menu, pos, MF_BYPOSITION | MF_SEPARATOR, 0, PCWSTR::null()) }; }
+            ShellEntry::Item { id, text, checked } => {
+                let t: Vec<u16> = text.encode_utf16().chain([0]).collect();
+                let flags = MF_BYPOSITION | MF_STRING | if *checked { MF_CHECKED } else { MENU_ITEM_FLAGS(0) };
+                let _ = unsafe { InsertMenuW(menu, pos, flags, *id as usize, PCWSTR(t.as_ptr())) };
+            }
+            ShellEntry::Submenu { text, items } => {
+                if let Ok(sub) = unsafe { CreatePopupMenu() } {
+                    unsafe { append_entries(sub, items); }
+                    let t: Vec<u16> = text.encode_utf16().chain([0]).collect();
+                    let _ = unsafe { InsertMenuW(menu, pos, MF_BYPOSITION | MF_POPUP, sub.0 as usize, PCWSTR(t.as_ptr())) };
+                }
+            }
+        }
+        pos += 1;
+    }
+    let _ = unsafe { InsertMenuW(menu, pos, MF_BYPOSITION | MF_SEPARATOR, 0, PCWSTR::null()) };
+}
+
+unsafe fn item_label(menu: HMENU, pos: u32) -> String {
+    let mut b = [0u16; 256];
+    let n = unsafe { GetMenuStringW(menu, pos, Some(&mut b), MF_BYPOSITION) };
+    String::from_utf16_lossy(&b[..n.max(0) as usize]).replace('&', "").trim().to_lowercase()
+}
+
+unsafe fn collect_top_level(cm: &IContextMenu, menu: HMENU, first: u32, last: u32) -> (HashSet<String>, HashSet<String>) {
+    let (mut submenus, mut verbs) = (HashSet::new(), HashSet::new());
     let count = unsafe { GetMenuItemCount(Some(menu)).max(0) as u32 };
     for pos in 0..count {
         let mut mi = MENUITEMINFOW { cbSize: size_of::<MENUITEMINFOW>() as u32, fMask: MIIM_FTYPE | MIIM_ID | MIIM_SUBMENU, ..Default::default() };
         if unsafe { GetMenuItemInfoW(menu, pos, true, &mut mi) }.is_err() { continue; }
         if (mi.fType.0 & MFT_SEPARATOR.0) != 0 { continue; }
-        if (first..=last).contains(&mi.wID) && is_plain_command(mi.fType.0, !mi.hSubMenu.is_invalid(), mi.wID)
+        if !mi.hSubMenu.is_invalid() {
+            let lbl = unsafe { item_label(menu, pos) };
+            if !lbl.is_empty() { submenus.insert(lbl); }
+        } else if (first..=last).contains(&mi.wID) && is_plain_command(mi.fType.0, false, mi.wID)
             && let Some(v) = command_verb_offset(cm, (mi.wID - first) as usize)
             && !v.is_empty()
         {
             verbs.insert(v);
         }
     }
-    verbs
+    (submenus, verbs)
 }
 
-unsafe fn dedup_secondary(cm: &IContextMenu, menu: HMENU, sec_start: u32, seen_verbs: &HashSet<String>) {
+unsafe fn dedup_secondary(cm: &IContextMenu, menu: HMENU, sec_start: u32, seen_submenus: &HashSet<String>, seen_verbs: &HashSet<String>) {
     let count = unsafe { GetMenuItemCount(Some(menu)).max(0) as u32 };
     for pos in (sec_start..count).rev() {
         let mut mi = MENUITEMINFOW { cbSize: size_of::<MENUITEMINFOW>() as u32, fMask: MIIM_FTYPE | MIIM_ID | MIIM_SUBMENU, ..Default::default() };
         if unsafe { GetMenuItemInfoW(menu, pos, true, &mut mi) }.is_err() { continue; }
         if (mi.fType.0 & MFT_SEPARATOR.0) != 0 { continue; }
-        let dup_verb = (SECONDARY_FIRST..=SECONDARY_LAST).contains(&mi.wID)
-            && is_plain_command(mi.fType.0, !mi.hSubMenu.is_invalid(), mi.wID)
+        let dup_submenu = !mi.hSubMenu.is_invalid() && {
+            let lbl = unsafe { item_label(menu, pos) };
+            !lbl.is_empty() && seen_submenus.contains(&lbl)
+        };
+        let dup_verb = mi.hSubMenu.is_invalid()
+            && (SECONDARY_FIRST..=SECONDARY_LAST).contains(&mi.wID)
+            && is_plain_command(mi.fType.0, false, mi.wID)
             && command_verb_offset(cm, (mi.wID - SECONDARY_FIRST) as usize).is_some_and(|v| !v.is_empty() && seen_verbs.contains(&v));
-        if dup_verb {
+        if dup_submenu || dup_verb {
             let _ = unsafe { DeleteMenu(menu, pos, MF_BYPOSITION) };
         }
     }
@@ -292,14 +368,17 @@ pub(super) unsafe fn desktop_combined_context_menus(hwnd: HWND, dir: &Path) -> R
     }
 }
 
-/// Shows Windows' native desktop background Shell context menu with `extra` appended at the bottom.
+/// Shows Windows' native desktop background Shell context menu with `top` (View/Sort/Refresh/Paste)
+/// prepended at the top and `extra` appended at the bottom.
 pub fn show_desktop_bg(
     h: *mut c_void,
     dir: &Path,
+    top: Vec<ShellEntry>,
     extra: &[(u32, &str)],
     at: Option<windows_sys::Win32::Foundation::POINT>,
+    force_shift: bool,
 ) -> Result<MenuChoice> {
-    show_target(h, MenuTarget::DesktopBg(dir.to_path_buf()), extra, at, true)
+    show_target(h, MenuTarget::DesktopBg { dir: dir.to_path_buf(), top, force_shift }, extra, at, true)
 }
 
 /// Shows Windows' native folder background Shell context menu for `dir` with `extra` appended at the bottom.

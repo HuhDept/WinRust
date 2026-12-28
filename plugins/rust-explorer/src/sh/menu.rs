@@ -1,34 +1,51 @@
 use super::ole_pump::pump_ole_messages;
 use std::{ffi::c_void, path::{Path, PathBuf}};
 use windows::{core::*, Win32::{Foundation::*, System::Ole::*, UI::{Shell::*, WindowsAndMessaging::*}}};
+<<<<<<< HEAD
 use super::{is_portable, bg_menu::{BgSiteGuard, ContextMenus, desktop_combined_context_menus, folder_bg_context_menu}, clip::selection_ui, menu_util::{CMIC_MASK_ASYNCOK, CMIC_MASK_NOASYNC, QUERY_TIMEOUT_MS, SHELL_MENU_BUSY, MENU_HOST_REG, MenuMessagesGuard, MenuChoice, command_verb_offset, shell_verb_is_read_only, invoke_shell_verb_offset, menu_host_proc}};
+=======
+use super::{is_portable, bg_menu::{ContextMenus, ShellEntry, desktop_combined_context_menus, entry_contains_id, folder_bg_context_menu, insert_top_entries}, clip::selection_ui, menu_util::{CMIC_MASK_ASYNCOK, CMIC_MASK_NOASYNC, QUERY_TIMEOUT_MS, SHELL_MENU_BUSY, MENU_HOST_REG, MenuMessagesGuard, insert_extra_items, MenuChoice, command_verb_offset, shell_verb_is_read_only, invoke_shell_verb_offset, menu_host_proc}};
+>>>>>>> 84d96c97 (fix(rust-explorer): add desktop View/Sort/Refresh/Paste, dedup duplicate New submenu, preserve Shift extended verbs (#3884))
 #[cfg(test)]
 use super::{clip::ui, menu_util::{command_verb, is_plain_command, query_populated}};
 
 pub(super) enum MenuTarget {
     Selection(Vec<PathBuf>),
     FolderBg(PathBuf),
-    DesktopBg(PathBuf),
+    DesktopBg { dir: PathBuf, top: Vec<ShellEntry>, force_shift: bool },
 }
 
 impl MenuTarget {
     fn is_portable(&self) -> bool {
         matches!(self, Self::Selection(paths) if paths.iter().any(is_portable))
     }
+    fn top_entries(&self) -> &[ShellEntry] {
+        match self { Self::DesktopBg { top, .. } => top, _ => &[] }
+    }
     unsafe fn context_menus(&self, hwnd: HWND, desktop: bool) -> Result<ContextMenus> {
         match self {
+<<<<<<< HEAD
             Self::Selection(paths) => selection_ui(hwnd, paths, desktop).map(|cm| ContextMenus::single(cm, BgSiteGuard::none())),
             Self::FolderBg(dir) => unsafe { folder_bg_context_menu(hwnd, dir).map(|(cm, site)| ContextMenus::single(cm, site)) },
             Self::DesktopBg(dir) => unsafe { desktop_combined_context_menus(hwnd, dir) },
+=======
+            Self::Selection(paths) => selection_ui(hwnd, paths, desktop).map(ContextMenus::single),
+            Self::FolderBg(dir) => unsafe { folder_bg_context_menu(hwnd, dir).map(ContextMenus::single) },
+            Self::DesktopBg { dir, .. } => unsafe { desktop_combined_context_menus(hwnd, dir) },
+>>>>>>> 84d96c97 (fix(rust-explorer): add desktop View/Sort/Refresh/Paste, dedup duplicate New submenu, preserve Shift extended verbs (#3884))
         }
     }
     fn query_flags(&self, shift: bool) -> u32 {
-        let base = match self { Self::Selection(_) => CMF_NORMAL, Self::FolderBg(_) => CMF_NORMAL | CMF_EXPLORE, Self::DesktopBg(_) => CMF_NORMAL | CMF_EXPLORE | CMF_NODEFAULT };
-        if shift { base | CMF_EXTENDEDVERBS } else { base }
+        let (base, ext) = match self {
+            Self::Selection(_) => (CMF_NORMAL, shift),
+            Self::FolderBg(_) => (CMF_NORMAL | CMF_EXPLORE, shift),
+            Self::DesktopBg { force_shift, .. } => (CMF_NORMAL | CMF_EXPLORE | CMF_NODEFAULT, shift || *force_shift),
+        };
+        if ext { base | CMF_EXTENDEDVERBS } else { base }
     }
-    fn extra_at_bottom(&self) -> bool { matches!(self, Self::FolderBg(_) | Self::DesktopBg(_)) }
+    fn extra_at_bottom(&self) -> bool { matches!(self, Self::FolderBg(_) | Self::DesktopBg { .. }) }
     fn intercept_properties(&self) -> bool {
-        match self { Self::Selection(paths) => !paths.is_empty(), Self::FolderBg(_) | Self::DesktopBg(_) => true }
+        match self { Self::Selection(paths) => !paths.is_empty(), Self::FolderBg(_) | Self::DesktopBg { .. } => true }
     }
     fn intercept_open_with(&self) -> bool {
         matches!(self, Self::Selection(paths) if paths.len() == 1 && paths[0].is_file())
@@ -54,7 +71,7 @@ impl MenuTarget {
     fn invoke_dir(&self) -> Option<&Path> {
         match self {
             Self::Selection(paths) => paths.first().filter(|p| p.is_absolute() && !is_portable(p)).and_then(|p| p.parent()),
-            Self::FolderBg(dir) | Self::DesktopBg(dir) => Some(dir.as_path()),
+            Self::FolderBg(dir) | Self::DesktopBg { dir, .. } => Some(dir.as_path()),
         }
     }
 }
@@ -66,6 +83,7 @@ unsafe fn show_inline(hwnd: HWND, target: &MenuTarget, extra: &[(u32, &str)], pt
         let menu = CreatePopupMenu()?;
         let mut popup = crate::menu::Popup::new(menu.0);
         cms.populate(menu, target.query_flags(shift))?;
+        insert_top_entries(menu, target.top_entries());
         cms.prepare(menu, extra, target.extra_at_bottom());
         if themed { popup.apply_shell_theme(); }
         let _guard = MenuMessagesGuard::set(cms.messages(crate::menu::themed_shell_active()));
@@ -73,7 +91,7 @@ unsafe fn show_inline(hwnd: HWND, target: &MenuTarget, extra: &[(u32, &str)], pt
         let id = TrackPopupMenuEx(menu, TPM_RETURNCMD.0 | TPM_RIGHTBUTTON.0, pt.x, pt.y, hwnd, None).0;
         let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
         drop(_guard);
-        if id == 0 || extra.iter().any(|e| e.0 as i32 == id) {
+        if id == 0 || extra.iter().any(|e| e.0 as i32 == id) || (id > 0 && entry_contains_id(target.top_entries(), id as u32)) {
             return Ok(if id == 0 { MenuChoice::Dismissed } else { MenuChoice::Custom(id as u32) });
         }
         if let Some((cm, offset)) = cms.resolve(id) {
@@ -179,7 +197,7 @@ pub(super) fn show_target(h: *mut c_void, target: MenuTarget, extra: &[(u32, &st
         let target_fallback = match &target {
             MenuTarget::Selection(p) => MenuTarget::Selection(p.clone()),
             MenuTarget::FolderBg(d) => MenuTarget::FolderBg(d.clone()),
-            MenuTarget::DesktopBg(d) => MenuTarget::DesktopBg(d.clone()),
+            MenuTarget::DesktopBg { dir, top, force_shift } => MenuTarget::DesktopBg { dir: dir.clone(), top: top.clone(), force_shift: *force_shift },
         };
 
         let spawned = std::thread::Builder::new().name("rx-shell-menu".into()).spawn(move || {
@@ -226,6 +244,7 @@ pub(super) fn show_target(h: *mut c_void, target: MenuTarget, extra: &[(u32, &st
             };
             if cancel_w.load(Relaxed) { return; }
 
+            insert_top_entries(menu, target.top_entries());
             cms.prepare(menu, &extra_owned, target.extra_at_bottom());
             if themed { popup.apply_shell_theme(); }
             let _guard = MenuMessagesGuard::set(cms.messages(crate::menu::themed_shell_active()));
@@ -236,7 +255,7 @@ pub(super) fn show_target(h: *mut c_void, target: MenuTarget, extra: &[(u32, &st
             let _ = PostMessageW(Some(host), WM_NULL, WPARAM(0), LPARAM(0));
             drop(_guard);
 
-            if id == 0 || extra_owned.iter().any(|e| e.0 as i32 == id) {
+            if id == 0 || extra_owned.iter().any(|e| e.0 as i32 == id) || (id > 0 && entry_contains_id(target.top_entries(), id as u32)) {
                 if !desktop && GetForegroundWindow() == host {
                     let _ = SetForegroundWindow(HWND(main_raw as *mut c_void));
                 }
@@ -375,7 +394,7 @@ mod menu_hang_tests {
         assert!(MenuTarget::Selection(vec![dir.clone()]).intercept_verb(Some("openas"), true, false).is_none());
         assert!(MenuTarget::Selection(vec![]).intercept_verb(Some("openas"), true, false).is_none());
         assert!(MenuTarget::FolderBg(dir.clone()).intercept_verb(Some("openas"), true, false).is_none());
-        assert!(MenuTarget::DesktopBg(dir.clone()).intercept_verb(Some("openas"), true, false).is_none());
+        assert!(MenuTarget::DesktopBg { dir: dir.clone(), top: vec![], force_shift: false }.intercept_verb(Some("openas"), true, false).is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -425,7 +444,7 @@ mod menu_hang_tests {
     #[test]
     fn desktop_bg_target_uses_explore_flags_bottom_extra_and_safe_verb_interception() {
         let dir = PathBuf::from(r"C:\Users\Public\Desktop");
-        let target = MenuTarget::DesktopBg(dir.clone());
+        let target = MenuTarget::DesktopBg { dir: dir.clone(), top: vec![], force_shift: false };
         assert_eq!(target.query_flags(false), CMF_NORMAL | CMF_EXPLORE | CMF_NODEFAULT);
         assert_eq!(target.query_flags(true), CMF_NORMAL | CMF_EXPLORE | CMF_NODEFAULT | CMF_EXTENDEDVERBS);
         assert!(target.extra_at_bottom());
