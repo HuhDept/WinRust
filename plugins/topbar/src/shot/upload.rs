@@ -28,7 +28,7 @@ fn curl(expiry: shotup::Expiry, name: &str, mime: &str, input: Vec<u8>) -> Resul
     let mut dir = [0u16; 260];
     let n = unsafe { windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW(dir.as_mut_ptr(), 260) } as usize;
     let exe = PathBuf::from(String::from_utf16_lossy(&dir[..n.min(260)])).join("curl.exe"); // not by PATH: the bar runs elevated
-    let mut child = Command::new(exe).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).creation_flags(0x0800_0000).spawn().map_err(|e| e.to_string())?;
+    let mut child = Command::new(exe).args(args).args(winrust_common::proxy::curl_args()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).creation_flags(0x0800_0000).spawn().map_err(|e| e.to_string())?;
     let pipe = child.stdin.take();
     let writer = std::thread::spawn(move || pipe.map(|mut p| p.write_all(&input)));
     let out = child.wait_with_output().map_err(|e| e.to_string())?;
@@ -39,13 +39,13 @@ fn curl(expiry: shotup::Expiry, name: &str, mime: &str, input: Vec<u8>) -> Resul
         return Err(format!("{} {}", err.trim(), body).chars().take(200).collect());
     }
     shotup::parse_response(&body).map_err(|body| {
-        if body.is_empty() { t!("пустой ответ сервера", "empty answer from the server", ar: "رد فارغ من الخادم", tw: "伺服器回應為空", de: "Leere Antwort vom Server").to_string() } else { body.chars().take(200).collect() }
+        if body.is_empty() { t!("пустой ответ сервера", "empty answer from the server", ar: "رد فارغ من الخادم", tw: "伺服器回應為空", de: "Leere Antwort vom Server", pl: "pusta odpowiedź serwera").to_string() } else { body.chars().take(200).collect() }
     })
 }
 
 /// The upload is going; the bar says so until the link or the error comes.
 pub(crate) unsafe fn uploading_notice(bar: HWND) {
-    say(bar, t!("Загрузка скриншота…", "Uploading the screenshot…", ar: "جارٍ رفع لقطة الشاشة…", tw: "正在上傳截圖…", de: "Bildschirmfoto wird hochgeladen…").to_string());
+    say(bar, t!("Загрузка скриншота…", "Uploading the screenshot…", ar: "جارٍ رفع لقطة الشاشة…", tw: "正在上傳截圖…", de: "Bildschirmfoto wird hochgeladen…", pl: "Przesyłanie zrzutu ekranu…").to_string());
 }
 
 /// The upload is over: the address goes to the clipboard, and either way the bar says so.

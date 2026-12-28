@@ -15,7 +15,7 @@ pub(super) unsafe fn reset_section(h: HWND, s: usize) {
     match s {
         0 => {
             st::Theme { name: String::new(), style: Style::Normal, colors: [u32::MAX; 8], opacity: 100 }.apply();
-            off!(Opt::PreviewGlass, Opt::DimIdle, Opt::DimStrength, Opt::DimDelay, Opt::FlatBar);
+            off!(Opt::PreviewGlass, Opt::DimIdle, Opt::DimStrength, Opt::DimDelay, Opt::FlatBar, Opt::OpaqueMaximized);
             relook(false);
             second::invalidate();
         }
@@ -51,7 +51,7 @@ pub(super) unsafe fn reset_section(h: HWND, s: usize) {
             crate::set_stick(false);
             crate::tiler::stop();
             st::set_alttab_per_monitor(false);
-            off!(Opt::OwnMonitor, Opt::MenuClick, Opt::PreviewDelay, Opt::GroupClick, Opt::MidNew, Opt::WheelWindow, Opt::WheelVolIcon, Opt::WheelBright, Opt::NoDragSnap, Opt::WinSnap, Opt::NoKill, Opt::BigAltTab, Opt::NoAltHover, Opt::AltTabPointer, Opt::NoToasts, Opt::NotifySide, Opt::NoLowBattery, Opt::SecondNoStart, Opt::SecondNoSearch, Opt::SecondNoPins, Opt::SecondNoTray, Opt::SecondNoClock, Opt::SecondNoWidgets, Opt::DragCancel, Opt::NoEmoji, Opt::NoVolKeys, Opt::NoWinNum, Opt::OpenHere);
+            off!(Opt::OwnMonitor, Opt::MenuClick, Opt::PreviewDelay, Opt::GroupClick, Opt::MidNew, Opt::WheelWindow, Opt::WheelVolIcon, Opt::WheelBright, Opt::NoDragSnap, Opt::WinSnap, Opt::NoKill, Opt::BigAltTab, Opt::NoAltHover, Opt::AltTabPointer, Opt::NoToasts, Opt::NotifySide, Opt::NoLowBattery, Opt::SecondNoStart, Opt::SecondNoSearch, Opt::SecondNoPins, Opt::SecondNoTray, Opt::SecondNoClock, Opt::SecondNoWidgets, Opt::DragCancel, Opt::NoEmoji, Opt::NoVolKeys, Opt::NoWinNum, Opt::OpenHere, Opt::NoAlwaysOnTopBorder);
             crate::barmon::set_chosen("");
             second::set_enabled(true);
             second::invalidate();

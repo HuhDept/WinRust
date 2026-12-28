@@ -162,6 +162,7 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
         Op::Proxy => unsafe { open_prompt(_hwnd, Prompt::Proxy(false)) },
         Op::Pac => unsafe { open_prompt(_hwnd, Prompt::Proxy(true)) },
         Op::DnsCustom => unsafe { open_prompt(_hwnd, Prompt::Dns(net::dns::custom_prefill())) },
+        Op::IpCustom => unsafe { open_prompt(_hwnd, Prompt::Ipv4(net::ip::manual_prefill())) },
         Op::NightSchedule => unsafe { open_prompt(_hwnd, Prompt::NightSchedule) },
         Op::WinRustAutoUpdate => {
             if let Some(on) = winrust_autoupdate_on() {
@@ -174,6 +175,16 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
             }
         }
         Op::WinRustDevChannel => toggle_dev_channel(_hwnd),
+        Op::WinRustDevAuto => {
+            if let Some(on) = winrust_dev_auto_on() {
+                set_dev_autoupdate(!on);
+            }
+        }
+        Op::WinRustDevNotify => {
+            if let Some(on) = winrust_dev_notify_on() {
+                set_dev_notify_only(!on);
+            }
+        }
         Op::BarFlag(id) => topbar_opts::toggle_flag(id),
         Op::Terminal => {
             use winrust_common::terminal;

@@ -115,8 +115,14 @@ fn main() {
     if args.get(1).map(String::as_str) == Some("--sec") {
         std::process::exit(security::run_cli(&args[2..])); // elevated helper for system security writes
     }
+    if args.get(1).map(String::as_str) == Some("--wu-install") {
+        std::process::exit(wu::run_cli(&args[2..])); // elevated helper that installs Windows updates
+    }
     if args.get(1).map(String::as_str) == Some("--set-dns") {
         std::process::exit(net::dns::run_cli(&args[2..])); // elevated helper for adapter DNS writes
+    }
+    if args.get(1).map(String::as_str) == Some("--set-ip") {
+        std::process::exit(net::ip::run_cli(&args[2..])); // elevated helper for adapter IPv4 writes
     }
     if args.get(1).map(String::as_str) == Some("--restart-component") {
         let target = args.get(2).map(String::as_str).unwrap_or("all");

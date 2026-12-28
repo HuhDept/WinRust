@@ -60,7 +60,6 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (39, "topbar-no-kill.txt", true),
     (40, "topbar-big-alttab.txt", false),
     (41, "topbar-no-alttab-hover.txt", true),
-    (42, "topbar-no-toasts.txt", true),
     (43, "topbar-no-low-battery.txt", true),
     (44, "topbar-no-snip.txt", true),
     (45, "topbar-shot-lens.txt", false),
@@ -81,10 +80,11 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (81, "topbar-cal-no-reminders.txt", false),
     (82, "topbar-cal-no-notifs.txt", false),
     (89, "topbar-shot-autocopy.txt", false),
-    (108, "topbar-record-autocopy.txt", false),
     (98, "topbar-no-bar-hibernate.txt", true),
     (99, "topbar-join-copies.txt", false), // 90..=96 are the Start power buttons, 97 the tiler
-    (102, "topbar-cal-jump.txt", true), // on: the months glide
+    (102, "topbar-cal-jump.txt", true), (108, "topbar-no-aot-border.txt", true), // on: the months glide; accent border on always-on-top windows
+    (109, "topbar-opaque-maximized.txt", false), // 1: bar turns 100% opaque while a window is maximized on its monitor (#4153)
+    (110, "topbar-record-autocopy.txt", false),
 ];
 fn appdata_dir() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(PathBuf::from)
@@ -407,6 +407,33 @@ mod tests {
     }
 
     #[test]
+    fn toast_mode_choice_round_trips_and_is_cleared_on_reset() {
+        let (labels, sel) = choices(34);
+        assert_eq!(labels, ["Авто", "Всегда", "Выкл."]);
+        assert!(sel.is_some_and(|i| i < 3));
+        assert_eq!(sections::toast_mode_index(0), 0);
+        assert_eq!(sections::toast_mode_index(2), 1);
+        assert_eq!(sections::toast_mode_index(1), 2);
+        assert_eq!(sections::toast_mode_index(99), 2);
+        assert_eq!(sections::toast_mode_value(0), 0);
+        assert_eq!(sections::toast_mode_value(1), 2);
+        assert_eq!(sections::toast_mode_value(2), 1);
+        let dir = std::env::temp_dir().join(format!("wr_toast_mode_opt_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        write_opt_in(&dir, sections::NO_TOASTS_FILE, sections::toast_mode_value(1));
+        assert_eq!(read_opt_in(&dir, sections::NO_TOASTS_FILE), Some(2));
+        write_opt_in(&dir, sections::NO_TOASTS_FILE, sections::toast_mode_value(2));
+        assert_eq!(read_opt_in(&dir, sections::NO_TOASTS_FILE), Some(1));
+        write_opt_in(&dir, sections::NO_TOASTS_FILE, sections::toast_mode_value(0));
+        assert_eq!(read_opt_in(&dir, sections::NO_TOASTS_FILE), None);
+        assert!(!dir.join(sections::NO_TOASTS_FILE).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(editors::extra_choices(34).is_none());
+        assert!(include_str!("editors.rs").contains("\"topbar-no-toasts.txt\""));
+    }
+
+    #[test]
     fn hide_slide_choice_id_is_unique_and_cleared_on_reset() {
         use std::collections::HashSet;
         let (list, sel) = choices(29);
@@ -618,5 +645,19 @@ mod tests {
         assert_eq!(read_opt_in(&dir, "topbar-widget-vram.txt"), None);
         assert!(!dir.join("topbar-widget-vram.txt").exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn opaque_maximized_flag_is_unique_defaults_off_and_exposed_on_taskbar_page() {
+        let mut seen = std::collections::HashSet::new();
+        for &(id, _, _) in FLAGS {
+            assert!(seen.insert(id), "duplicate flag id {id}");
+        }
+        assert!(FLAGS.contains(&(109, "topbar-opaque-maximized.txt", false)));
+        assert!(!(START_POWER_FLAG_BASE..=96).contains(&109));
+        assert_ne!(109, tiler::FLAG);
+        assert!(editors::extra_flag_state(109).is_none());
+        let taskbar = sections::rows_for(cards::TopbarView::Taskbar);
+        assert!(taskbar.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(109))))));
     }
 }

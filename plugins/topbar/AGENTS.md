@@ -7,6 +7,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `agent/` | Claude Code in the island: `topbar --hook` (the client, run by Claude Code with the user's rights) talks to the elevated bar over a named pipe (`pipe.rs`), `event.rs` (pure), `hooks.rs` (settings.json; written only by `topbar --claude-hooks on/off`, never elevated). The card is `island/card.rs`. No answer always means "ask in the terminal". |
 | `activate/` | bringing a window to the front, opening and closing apps. |
 | `alt_order.rs` | Alt+Tab order for the switcher |
+| `always_on_top.rs` | Built-in "Always on top" toggle (shortcut + app menu) and optional Windows 11 accent border on pinned windows (#3943). |
 | `anim.rs` | easing, hover and press animation, the bar sliding in and out. |
 | `edge.rs` | the pointer at the screen's edge: when the hidden dock comes back or leaves. |
 | `app_icon.rs` | The app-icon size rule, kept free of Windows calls so it can be tested on any host. |
