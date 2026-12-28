@@ -148,7 +148,9 @@ pub(crate) fn hide_delay() -> u64 {
 }
 
 pub(crate) unsafe fn fs_update(hwnd: HWND) {
-    update_remote_fg(GetForegroundWindow());
+    let fg = GetForegroundWindow();
+    update_remote_fg(fg);
+    if sample_exclusive_on_fg(fg) { notify_ui::on_fullscreen(true); }
     second::update(hwnd);
     let revealed = bar_revealed();
     let fs = hide_for_fullscreen(fs_settled(fullscreen_now(hwnd)), flyout_holds_bar(fly::open_kind(), fly::open_on(crate::barmon::hmon())) || revealed);

@@ -205,6 +205,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             // Win opened it. Only the scale of the bar's own monitor counts, not the one of the monitor it is passing over.
             let s = main_bar_scale();
             if (SCALE.get() - s).abs() < 0.001 {
+                fs_update(hwnd);
                 return 0;
             }
             fly::close_now();
@@ -214,6 +215,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             barmon::apply();
             apply_main_scale(s);
             place(hwnd);
+            fs_update(hwnd);
         }
         WM_DISPLAYCHANGE => {
             snapview::invalidate_monitors();
@@ -227,7 +229,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 second::clear_icons();
             }
             hide_taskbar_if_shown();
-            place(hwnd);
+            place(hwnd); fs_update(hwnd); // display mode changes can turn exclusive fullscreen on/off in place (Alt+Enter)
         }
         // WM_DEVICECHANGE: DBT_DEVICEREMOVECOMPLETE / DBT_DEVICEREMOVEPENDING. Let the shell send NIM_DELETE first, then prune
         // any leftover Safely Remove icon once the last removable device is confirmed gone.
