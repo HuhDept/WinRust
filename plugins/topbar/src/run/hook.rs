@@ -3,7 +3,7 @@
 use super::*;
 use super::desktops::lock_pressed;
 use super::hook_match::{
-    InjectedAction, chord_needs_masked_release, held_after, is_win_mask_vk, match_touchpad_gesture,
+    InjectedAction, chord_needs_masked_release, held_after, is_win_mask_vk, match_touchpad_gesture, own_alt_tab,
     should_open_start_on_win_up, should_swallow_win_down, step_injected_gesture, volume_key,
 };
 use super::hook_shortcuts::handle_shortcuts;
@@ -155,7 +155,9 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             let bar = BAR.load(Relaxed) as HWND;
             // Alt+Tab: our own switcher. Without explorer Windows only flips to the next window blindly, and a fullscreen
             // game often takes the focus straight back.
-            if k.vkCode == VK_TAB as u32 && k.flags & LLKHF_ALTDOWN != 0 && GetAsyncKeyState(VK_CONTROL as i32) >= 0 {
+            if k.vkCode == VK_TAB as u32 && k.flags & LLKHF_ALTDOWN != 0 && GetAsyncKeyState(VK_CONTROL as i32) >= 0
+                && own_alt_tab(opt(Opt::NoAltTab) != 0, EXPLORER_UP.load(Relaxed), SWITCHING.load(Relaxed))
+            {
                 if down {
                     SWITCHING.store(true, Relaxed);
                     PostMessageW(bar, ALT_TAB, (GetAsyncKeyState(VK_SHIFT as i32) < 0) as usize, 0);

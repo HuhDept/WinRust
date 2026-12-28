@@ -56,7 +56,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (37, "topbar-menu-click.txt", true),
     (38, "topbar-wheel-window.txt", false),
     (39, "topbar-no-kill.txt", true),
-    (40, "topbar-big-alttab.txt", false),
+    (107, "topbar-no-alttab.txt", true), (40, "topbar-big-alttab.txt", false),
     (41, "topbar-no-alttab-hover.txt", true),
     (42, "topbar-no-toasts.txt", true),
     (43, "topbar-no-low-battery.txt", true),

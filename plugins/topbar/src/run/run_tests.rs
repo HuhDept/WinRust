@@ -664,3 +664,12 @@ fn win_ctrl_t_and_third_party_win_chords_pass_through_without_explorer() {
     assert!(!is_win_mask_vk(VK_LWIN as u32, true));
     assert!(!is_win_mask_vk(VK_LWIN as u32, false));
 }
+
+#[test]
+fn alt_tab_goes_to_windows_only_when_explorer_can_show_it() {
+    use super::hook_match::own_alt_tab;
+    assert!(own_alt_tab(false, true, false)); // the default: ours
+    assert!(!own_alt_tab(true, true, false)); // switched off: Windows' own
+    assert!(own_alt_tab(true, false, false)); // no Explorer: nothing else would show the windows
+    assert!(own_alt_tab(true, true, true)); // ours is open (the Task View button): Tab still moves in it
+}
