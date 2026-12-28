@@ -1000,9 +1000,7 @@ mod tab_overflow_tests {
                             parts.push(t);
                             if c.right > c.left {
                                 assert!(c.left >= t.left && c.right <= t.right && c.top >= t.top && c.bottom <= t.bottom, "close out of tab: dpi={dpi} cw={cw} n={n} i={i}");
-                                if n > 1 {
-                                    assert_eq!(hit(&l, (c.left + c.right) / 2, (c.top + c.bottom) / 2), CLOSE + i as i32);
-                                }
+                                assert_eq!(hit(&l, (c.left + c.right) / 2, (c.top + c.bottom) / 2), CLOSE + i as i32);
                             }
                             assert_eq!(hit(&l, t.left + 1, (t.top + t.bottom) / 2), TAB + i as i32);
                         }
