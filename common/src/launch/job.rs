@@ -41,7 +41,7 @@ pub fn leave_job() -> bool {
 }
 
 /// True when UAC is explicitly disabled (`EnableLUA = 0`). Missing or unreadable values stay false (fail-closed).
-pub(super) fn uac_disabled() -> bool {
+pub fn uac_disabled() -> bool {
     crate::reg::get_dword(r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", "EnableLUA") == Some(0)
 }
 
@@ -52,6 +52,18 @@ pub(super) fn can_leave_job(caller_elevated: bool, uac_off: bool, in_closed_job:
 /// Ensures `start_outside` never drops an elevated caller's rights or escalates an unelevated caller.
 pub(super) fn can_spawn_under(want_elevated: bool, donor_elevated: Option<bool>) -> bool {
     donor_elevated == Some(want_elevated)
+}
+
+/// Checks whether `donor` may be used as a `PROC_THREAD_ATTRIBUTE_PARENT_PROCESS` parent: when `require_outside_job`
+/// is true, the donor must be confirmed outside every job; otherwise any job membership is allowed as long as elevation
+/// matches `want_elevated`.
+pub(super) fn can_spawn_with_parent(
+    require_outside_job: bool,
+    donor_in_job: Option<bool>,
+    want_elevated: bool,
+    donor_elevated: Option<bool>,
+) -> bool {
+    (!require_outside_job || donor_in_job == Some(false)) && can_spawn_under(want_elevated, donor_elevated)
 }
 
 /// This process is in a job its children cannot leave.
@@ -70,22 +82,30 @@ pub(super) fn closed() -> bool {
 
 /// Starts `line` as a child of the process `host`, with that one's token and outside our job. An `app` gets what
 /// CreateProcessWithTokenW gives one (a fresh environment, the user's folder, its own console); our own copy keeps ours,
-/// without a console window. False when nothing was started, when `host` is in a job itself, or when `host`'s token
-/// elevation does not match `want_elevated`.
-pub(super) fn start_outside(host: u32, line: &str, app: bool, cwd: Option<&std::path::Path>, want_elevated: bool) -> bool {
+/// without a console window. False when nothing was started, when `host` is in a job itself (unless `require_outside_job`
+/// is false), or when `host`'s token elevation does not match `want_elevated`.
+pub(super) fn start_under_parent(
+    host: u32,
+    line: &str,
+    app: bool,
+    cwd: Option<&std::path::Path>,
+    want_elevated: bool,
+    require_outside_job: bool,
+) -> bool {
     unsafe {
         let parent = OpenProcess(PROCESS_CREATE_PROCESS | PROCESS_QUERY_LIMITED_INFORMATION | READ_CONTROL, 0, host);
         if parent.is_null() {
             return false;
         }
         let mut inside = 0;
+        let donor_in_job = (IsProcessInJob(parent, null_mut(), &mut inside) != 0).then_some(inside != 0);
         let mut tok: HANDLE = null_mut();
         let donor_elev = (OpenProcessToken(parent, TOKEN_QUERY, &mut tok) != 0).then(|| {
             let e = super::session::token_elevation(tok);
             CloseHandle(tok);
             e
         }).flatten();
-        let started = if IsProcessInJob(parent, null_mut(), &mut inside) != 0 && inside == 0 && can_spawn_under(want_elevated, donor_elev) {
+        let started = if can_spawn_with_parent(require_outside_job, donor_in_job, want_elevated, donor_elev) {
             create_under(parent, line, app, cwd)
         } else {
             None
@@ -97,6 +117,11 @@ pub(super) fn start_outside(host: u32, line: &str, app: bool, cwd: Option<&std::
         }
         started.is_some()
     }
+}
+
+/// Starts `line` as a child of `host`, requiring `host` to be outside any job object.
+pub(super) fn start_outside(host: u32, line: &str, app: bool, cwd: Option<&std::path::Path>, want_elevated: bool) -> bool {
+    start_under_parent(host, line, app, cwd, want_elevated, true)
 }
 
 /// Gives the new program the access rules `parent` has. A process created under another parent or token gets that one's token,
@@ -258,5 +283,14 @@ mod tests {
         assert!(can_spawn_under(true, Some(true)));
         assert!(!can_spawn_under(true, Some(false)));
         assert!(!can_spawn_under(true, None));
+
+        // Requiring outside-job enforces donor_in_job == Some(false); fallback outside a closed job allows any job state.
+        assert!(can_spawn_with_parent(true, Some(false), false, Some(false)));
+        assert!(!can_spawn_with_parent(true, Some(true), false, Some(false)));
+        assert!(!can_spawn_with_parent(true, None, false, Some(false)));
+        assert!(can_spawn_with_parent(false, Some(true), false, Some(false)));
+        assert!(can_spawn_with_parent(false, None, false, Some(false)));
+        assert!(!can_spawn_with_parent(false, Some(true), false, Some(true)));
+        assert!(!can_spawn_with_parent(false, Some(false), false, None));
     }
 }

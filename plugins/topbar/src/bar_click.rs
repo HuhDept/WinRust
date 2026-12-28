@@ -41,7 +41,8 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
         // right click: the virtual desktops (#367). Windows' own shortcuts for them need Explorer, like Win+Tab above
         TASKVIEW if !left && !mid && !find_other("Shell_TrayWnd").is_null() => desktops_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), TASKVIEW)),
         TASKVIEW if left => toggle_task_grid(),
-        // left: the language picker; right: straight to the next one (Win+Space is explorer's, gone under rs-shell)
+        // left: the language picker; right: straight to the next one (Win+Space is taken by the bar when there is more
+        // than one input method, and is gone under rs-shell)
         LANG if left => lang_menu(BAR.load(Relaxed) as HWND),
         LANG => next_lang(BAR.load(Relaxed) as HWND, false),
         WIFI_I if left => if let Some(k) = tray_click_kind(WIFI_I, opt(Opt::ClassicFlyouts) != 0) { fly::toggle_click(k); },
@@ -127,9 +128,10 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
                         if !p.file_manager {
                             p.target = fix_msix_pin(&p.lnk, &p.target).unwrap_or(std::mem::take(&mut p.target));
                         }
-                        (p.file_manager, p.lnk.clone(), p.target.clone())
+                        let direct = !p.args.is_empty() || pinmatch::pin_document(&p.target, &p.args).is_some();
+                        (p.file_manager, p.lnk.clone(), p.target.clone(), direct)
                     }));
-                    if let Some((manager, lnk, target)) = launch {
+                    if let Some((manager, lnk, target, direct)) = launch {
                         if mac_dock() {
                             // the Mac's launch bounce, until the app's window shows up
                             if let Some(p) = pin {
@@ -139,6 +141,8 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
                         if manager {
                             here::expect(""); // a folder window
                             if let Some(exe) = file_manager::replacement() { open_file_manager(&exe, false); }
+                        } else if direct {
+                            open(&lnk);
                         } else {
                             // a hidden main window is restored for apps that do not live in the tray (#1193); an app with
                             // a tray icon, a hidden helper or a Chromium/CEF frame is launched through its shortcut so it
