@@ -10,6 +10,7 @@ struct IconQueue {
     generation: u64,
     fifo: VecDeque<(Vec<u16>, i32, u64)>,
     queued: HashSet<Vec<u16>>,
+    painted: usize, // how many at the front the current paint asked for
 }
 
 impl IconQueue {
@@ -17,20 +18,28 @@ impl IconQueue {
         self.generation = self.generation.wrapping_add(1);
         self.fifo.clear();
         self.queued.clear();
+        self.painted = 0;
     }
 
-    /// False when it already waits; `first`: it is on screen, so before the ones that wait, itself included.
+    /// False when it already waits; `first`: it is on screen, so before the rest, in the order it is painted (top first).
     fn add(&mut self, path: Vec<u16>, px: i32, first: bool) -> bool {
         let new = self.queued.insert(path.clone());
         if first {
             let waits = self.fifo.iter().position(|q| q.0 == path);
             if !new && waits.is_none() { return false; } // being loaded right now
+            if waits.is_some_and(|i| i < self.painted) { return false; } // painted twice: keeps its first place
             if let Some(i) = waits { self.fifo.remove(i); }
-            self.fifo.push_front((path, px, self.generation));
+            self.fifo.insert(self.painted, (path, px, self.generation));
+            self.painted += 1;
         } else if new {
             self.fifo.push_back((path, px, self.generation));
         }
         new
+    }
+
+    fn next(&mut self) -> Option<(Vec<u16>, i32, u64)> {
+        self.painted = self.painted.saturating_sub(1);
+        self.fifo.pop_front()
     }
 
     fn finish(&mut self, path: &[u16], generation: u64) -> bool {
@@ -50,10 +59,10 @@ fn icon_worker() -> &'static (Mutex<IconQueue>, Condvar) {
             loop {
                 let item = {
                     let mut q = lock.lock().unwrap();
-                    while q.fifo.is_empty() {
+                    loop {
+                        if let Some(item) = q.next() { break item; }
                         q = cvar.wait(q).unwrap();
                     }
-                    q.fifo.pop_front().unwrap()
                 };
                 let ic = lnk_icon_at(&item.0, item.1);
                 {
@@ -81,6 +90,11 @@ pub(super) fn enqueue_icon(path: Vec<u16>, px: i32, first: bool) {
     if lock.lock().unwrap().add(path, px, first) {
         cvar.notify_one();
     }
+}
+
+/// A new paint of Start begins: what it asks for goes before what an earlier one did (rows scrolled away since).
+pub(super) fn icons_new_paint() {
+    if let Some((lock, _)) = ICON_WORK.get() { lock.lock().unwrap().painted = 0; }
 }
 
 /// Queues every app icon that is not cached yet (UI thread only: `ICONS` is thread-local). Opening Start warms the
@@ -178,8 +192,13 @@ fn icons_on_screen_are_loaded_before_the_rest_of_the_list() {
     assert!(!q.add(vec![2], 48, false));
     assert!(!q.add(vec![3], 48, true)); // waited: moves up, once
     assert!(q.add(vec![4], 48, true));
-    assert_eq!(order(&q), [4, 3, 1, 2]);
-    q.fifo.pop_front();
-    assert!(!q.add(vec![4], 48, true)); // being loaded: not a second time
-    assert_eq!(order(&q), [3, 1, 2]);
+    assert_eq!(order(&q), [3, 4, 1, 2]); // as painted: the top row first
+    assert_eq!(q.next().unwrap().0, [3]);
+    assert!(!q.add(vec![3], 48, true)); // being loaded: not a second time
+    assert!(!q.add(vec![4], 48, true)); // painted twice
+    assert!(q.add(vec![5], 48, true));
+    assert_eq!(order(&q), [4, 5, 1, 2]);
+    q.painted = 0; // the list was scrolled: the rows of the new paint come first
+    assert!(q.add(vec![6], 48, true) && !q.add(vec![2], 48, true));
+    assert_eq!(order(&q), [6, 2, 4, 5, 1]);
 }
