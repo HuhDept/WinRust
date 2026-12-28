@@ -5,6 +5,7 @@ pub(crate) mod appbar;
 mod delivery;
 pub(super) mod hover;
 mod msg;
+pub(crate) mod print;
 mod proc;
 mod order;
 mod rows;
