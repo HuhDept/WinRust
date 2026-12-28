@@ -3,7 +3,7 @@
 use super::*;
 use super::desktops::lock_pressed;
 use super::hook_match::{
-    InjectedAction, chord_needs_masked_release, held_after, is_win_mask_vk, match_touchpad_gesture,
+    InjectedAction, chord_needs_masked_release, held_after, is_lock_key, is_win_mask_vk, match_touchpad_gesture,
     should_open_start_on_win_up, should_swallow_win_down, step_injected_gesture, volume_key,
 };
 use super::hook_shortcuts::handle_shortcuts;
@@ -29,7 +29,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             }
         }
         // Auto-repeat must not flash a second state. Each lock is independent.
-        if matches!(k.vkCode as u16, VK_CAPITAL | VK_NUMLOCK | VK_SCROLL) {
+        if is_lock_key(k.vkCode) {
             static CAPS: AtomicBool = AtomicBool::new(false);
             static NUM: AtomicBool = AtomicBool::new(false);
             static SCROLL: AtomicBool = AtomicBool::new(false);
@@ -263,7 +263,8 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 if SWALLOWED_KEYS.with_borrow(|keys| keys.contains(&k.vkCode)) {
                     return 1;
                 }
-                if SWALLOWED_WIN.load(Relaxed) != 0 && !sc::is_modifier_vk(k.vkCode) {
+                // lock keys are exempt: eaten here, Scroll/Caps/Num Lock never toggles (#2936)
+                if SWALLOWED_WIN.load(Relaxed) != 0 && !sc::is_modifier_vk(k.vkCode) && !is_lock_key(k.vkCode) {
                     SWALLOWED_KEYS.with_borrow_mut(|keys| keys.push(k.vkCode));
                     return 1; // prevent unhandled Win+key (e.g. Win+Tab, Win+G) from leaking a bare key into the game
                 }
