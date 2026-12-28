@@ -222,7 +222,7 @@ pub(super) fn new_key(h: HWND) {
                 c = tree_next(tree_h(), TVGN_NEXT, c);
             }
             if c == 0 {
-                node(tree_h(), item, &name, 0, true);
+                node(tree_h(), item, &name, 0, I_CHILDRENCALLBACK);
                 expand(tree_h(), item);
             }
         }

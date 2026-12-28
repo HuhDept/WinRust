@@ -69,7 +69,7 @@ pub(super) fn fill_children(item: HTREEITEM) {
     let mut names = reg::subkeys(&readable(&path_of(item)));
     names.sort_by_key(|n| n.to_lowercase());
     for n in names {
-        node(tree_h(), item, &n, 0, true); // shortcut: every key shows [+]; asking each one for subkeys is slow
+        node(tree_h(), item, &n, 0, I_CHILDRENCALLBACK);
     }
 }
 
@@ -148,7 +148,7 @@ pub(super) fn go_to(path: &str, value: Option<&str>) {
             c = tree_next(tree_h(), TVGN_NEXT, c);
         }
         if c == 0 && item != 0 && let Some(actual) = reg::subkeys(&readable(&path_of(item))).into_iter().find(|n| same_name(n, part)) {
-            c = node(tree_h(), item, &actual, 0, true); // made after its parent was opened here
+            c = node(tree_h(), item, &actual, 0, I_CHILDRENCALLBACK); // made after its parent was opened here
         }
         if c == 0 {
             reached = false; // the value belongs to another key than the one selected now
@@ -200,7 +200,12 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         }
         WM_NOTIFY => {
             let (id, code) = notification(lp);
-            if id == 2 && (code == TVN_SELCHANGEDW || code == TVN_ITEMEXPANDINGW) {
+            if id == 2 && code == TVN_GETDISPINFOW {
+                let item = unsafe { &mut (*(lp as *mut NMTVDISPINFOW)).item };
+                if item.mask & TVIF_CHILDREN != 0 {
+                    item.cChildren = reg::has_subkeys(&readable(&path_of(item.hItem))) as i32;
+                }
+            } else if id == 2 && (code == TVN_SELCHANGEDW || code == TVN_ITEMEXPANDINGW) {
                 let n = unsafe { &*(lp as *const NMTREEVIEWW) };
                 if code == TVN_SELCHANGEDW {
                     show_values();

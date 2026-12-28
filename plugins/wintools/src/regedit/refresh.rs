@@ -41,7 +41,7 @@ fn below(item: HTREEITEM, path: &str) {
                 below(c, &full);
                 c
             }
-            None => node_after(tree_h(), item, after, name, 0, true),
+            None => node_after(tree_h(), item, after, name, 0, I_CHILDRENCALLBACK),
         };
     }
     for gone in had.into_values() {
