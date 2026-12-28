@@ -50,7 +50,7 @@ name = "update-manifest"
 path = "src/update/manifest.rs"
 [[test]]
 name = "update-swap"
-path = "src/update/swap.rs"
+path = "tests/update_swap.rs"
 
 [[test]]
 name = "update-schedule"

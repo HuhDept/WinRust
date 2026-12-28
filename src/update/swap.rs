@@ -3,11 +3,7 @@
 //! moved in with one rename, so a power cut never leaves a half-written exe. Also a test target (std only).
 use std::{fs, io::Read, path::{Path, PathBuf}};
 
-#[cfg(not(test))]
-use crate::install::staging;
-#[cfg(test)]
-#[path = "../install/staging.rs"]
-mod staging;
+use crate::staging;
 
 fn with_ext(p: &Path, ext: &str) -> PathBuf {
     PathBuf::from(format!("{}.{ext}", p.display()))
