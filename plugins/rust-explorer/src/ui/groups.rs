@@ -18,8 +18,8 @@ struct HeadingCache {
 thread_local! {
     static HEADING_GEN: Cell<u32> = const { Cell::new(1) };
     static HEADING_CACHE: RefCell<Option<HeadingCache>> = const { RefCell::new(None) };
-    pub(crate) static COL_W: Cell<[i32; 3]> = const { Cell::new([0; 3]) }; // current widths of Date modified, Type, Size (0: not measured yet)
-    pub(crate) static COL_MIN: Cell<[i32; 3]> = const { Cell::new([0; 3]) }; // their smallest widths: the header and the widest value must fit
+    pub(crate) static COL_W: Cell<[i32; 4]> = const { Cell::new([0; 4]) }; // current widths of Date modified, Type, Size, Availability (0: not measured yet)
+    pub(crate) static COL_MIN: Cell<[i32; 4]> = const { Cell::new([0; 4]) }; // their smallest widths: the header and the widest value must fit
 }
 
 /// Invalidates cached grouped heading geometry (group fold/unfold, rebuild, view/DPI/style change).

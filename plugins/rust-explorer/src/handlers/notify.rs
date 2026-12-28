@@ -36,7 +36,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                                 if labels.len() != n { labels.resize(n, String::new()); }
                                 if labels[i].is_empty() { labels[i] = ui::thumb_label(list, &display_label(&r.name, false, full_paths)); }
                                 labels[i].clone()
-                            }, 0 => display_label(&r.name, desk(), full_paths), 1 => date_text(r.shown_time()), 2 => type_text(&r.name, r.dir), _ if r.size == SIZE_UNKNOWN => String::new(), _ => size_text(r.size) } };
+                            }, 0 => display_label(&r.name, desk(), full_paths), 1 => date_text(r.shown_time()), 2 => type_text(&r.name, r.dir), 3 if r.size != SIZE_UNKNOWN => size_text(r.size), 4 => crate::availability::text(r.avail).to_string(), _ => String::new() } };
                         let u: Vec<u16> = s.encode_utf16().take(utf16_prefix_len(&s, it.cchTextMax as usize - 1)).collect();
                         ptr::copy_nonoverlapping(u.as_ptr(), it.pszText, u.len());
                         *it.pszText.add(u.len()) = 0;
@@ -284,7 +284,7 @@ mod tests {
     fn show(dir: &str, names: &[&str]) {
         ST.with_borrow_mut(|st| {
             st.dir = PathBuf::from(dir);
-            st.rows = names.iter().map(|n| Row { display_date: None, name: n.to_string(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+            st.rows = names.iter().map(|n| Row { avail: 0, display_date: None, name: n.to_string(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
         });
     }
 
