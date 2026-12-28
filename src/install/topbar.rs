@@ -20,6 +20,27 @@ pub(crate) fn user_roaming_appdata() -> Option<PathBuf> {
     winrust_common::launch::user_profile().map(|p| p.join(r"AppData\Roaming"))
 }
 
+/// The bar's theme backups that are still there: it could not be started as the user, or did not finish. Done with the
+/// user's own rights (a registry or folder link of theirs then leads nowhere they could not write anyway). With another
+/// account's UAC, `HKCU` here is aimed at the signed-in user (WINRUST_SID). A failed write keeps the backup.
+fn restore_theme_left_behind() {
+    const KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+    let Some(roaming) = user_roaming_appdata() else { return };
+    winrust_common::launch::as_user(|| {
+        for (file, name) in [("topbar-system-theme.txt", "SystemUsesLightTheme"), ("topbar-apps-theme.txt", "AppsUseLightTheme")] {
+            let file = roaming.join(file);
+            let Ok(text) = fs::read_to_string(&file) else { continue };
+            let done = match text.trim() {
+                "none" => i18n::reg::delete_value(KEY, name),
+                v => v.parse().is_ok_and(|v| i18n::reg::set_dword(KEY, name, v)),
+            };
+            if done {
+                let _ = fs::remove_file(file);
+            }
+        }
+    });
+}
+
 pub(crate) const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 
 // topbar.cfg next to topbar.exe (the bar re-reads it every few seconds). Missing file = OneDrive hidden.
@@ -214,6 +235,7 @@ pub(crate) fn bar_uninstall() -> Result<(), String> {
             }
         }
     }
+    restore_theme_left_behind();
     let _ = run("taskkill", &["/f", "/im", "oxid-settings.exe"]);
     let _ = run("taskkill", &["/f", "/im", "rusty-lyrics.exe"]);
     let _ = run("taskkill", &["/f", "/im", "view-bar-spotify.exe"]);
