@@ -2,6 +2,8 @@
 //! whether Windows sees the internet through each (Network List Manager), plus DNS configuration in `dns`.
 pub mod dns;
 mod dns_apply;
+pub mod ip;
+mod ip_apply;
 pub mod status;
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
