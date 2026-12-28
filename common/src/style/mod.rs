@@ -147,7 +147,7 @@ impl Style {
         ALL.into_iter().find(|v| v.name().eq_ignore_ascii_case(s.trim())).unwrap_or(Style::Normal)
     }
     /// Square corners everywhere: the user's choice, else the style's own.
-    // only the terminal keeps the monospace, square look; tiling uses the same sans and rounded shapes as the rest
+    // Terminal and Windows 8.1 default to square corners (Win98 is always square in square_with).
     pub fn square(self) -> bool {
         square_with(self, corners())
     }

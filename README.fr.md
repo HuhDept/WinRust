@@ -59,7 +59,7 @@
 
 ## Pourquoi WinRust
 
-<p align="center"><b>185×</b> recherche plus rapide · <b>46 Mo</b> de shell · <b>13</b> styles · <b>15</b> langues</p>
+<p align="center"><b>185×</b> recherche plus rapide · <b>46 Mo</b> de shell · <b>15</b> styles · <b>15</b> langues</p>
 
 <table>
 <tr>
@@ -83,7 +83,7 @@
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/settings.webp" alt="Vue d’ensemble Affichage et système des Paramètres WinRust avec barre latérale et cartes Affichage, Son, Alimentation et stockage, Réseau, Windows Update et Sécurité"><br><sub><b>Paramètres</b> · Barre latérale et vue d’ensemble Affichage et système</sub></td>
-<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="Page Personnalisation des Paramètres WinRust avec l’aperçu des 13 styles"><br><sub><b>Personnalisation</b> · Les 13 styles, vos propres couleurs, la langue</sub></td>
+<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="Page Personnalisation des Paramètres WinRust avec l’aperçu des 15 styles"><br><sub><b>Personnalisation</b> · Les 15 styles, vos propres couleurs, la langue</sub></td>
 </tr>
 </table>
 
@@ -282,7 +282,7 @@ L’engrenage à gauche de la barre ouvre **Bar settings** ; le style choisi dan
 </tr>
 <tr>
 <td width="33%" valign="top"><img src="docs/screenshots/styles/lagoon.webp" alt="Lagon"><br><b>Lagon</b><br><sub>Bleu canard profond avec un dégradé du vert au bleu.</sub></td>
-<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>Anthracite Metro plat avec accent bleu classique de Windows 8.1, coins carrés, sans verre ni dégradés.</sub></td>
+<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>Bleu ciel Metro plat avec bordures nettes et accent bleu classique de Windows 8.1, coins carrés, sans verre ni dégradés.</sub></td>
 </tr>
 </table>
 

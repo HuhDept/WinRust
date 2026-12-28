@@ -59,7 +59,7 @@
 
 ## Почему WinRust
 
-<p align="center"><b>185×</b> быстрее поиск · <b>46 МБ</b> оболочка · <b>13</b> стилей · <b>15</b> языков</p>
+<p align="center"><b>185×</b> быстрее поиск · <b>46 МБ</b> оболочка · <b>15</b> стилей · <b>15</b> языков</p>
 
 <table>
 <tr>
@@ -83,7 +83,7 @@
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/settings.webp" alt="Обзор «Экран и система» в параметрах WinRust с боковой панелью и карточками экрана, звука, питания, сети, обновлений и безопасности"><br><sub><b>Параметры</b> · Боковая панель и обзор «Экран и система»</sub></td>
-<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="Страница «Персонализация» в параметрах WinRust с превью всех 13 стилей"><br><sub><b>Персонализация</b> · Все 13 стилей, свои цвета, язык</sub></td>
+<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="Страница «Персонализация» в параметрах WinRust с превью всех 15 стилей"><br><sub><b>Персонализация</b> · Все 15 стилей, свои цвета, язык</sub></td>
 </tr>
 </table>
 
@@ -282,7 +282,7 @@
 </tr>
 <tr>
 <td width="33%" valign="top"><img src="docs/screenshots/styles/lagoon.webp" alt="Лагуна"><br><b>Лагуна</b><br><sub>Глубокий бирюзовый с переходом от зелёного к синему</sub></td>
-<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>Плоский угольный стиль Metro с классическим синим акцентом Windows 8.1, прямые углы, без стекла и градиентов</sub></td>
+<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>Плоский небесно-голубой стиль Metro с чёткими границами и классическим синим акцентом Windows 8.1, прямые углы, без стекла и градиентов</sub></td>
 </tr>
 </table>
 

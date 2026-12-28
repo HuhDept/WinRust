@@ -59,7 +59,7 @@
 
 ## Por que WinRust
 
-<p align="center"><b>185×</b> busca mais rápida · <b>46 MB</b> de shell · <b>13</b> estilos · <b>15</b> idiomas</p>
+<p align="center"><b>185×</b> busca mais rápida · <b>46 MB</b> de shell · <b>15</b> estilos · <b>15</b> idiomas</p>
 
 <table>
 <tr>
@@ -83,7 +83,7 @@
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/settings.webp" alt="Visão geral Tela e sistema das Configurações do WinRust com barra lateral e cartões de Tela, Som, Energia e armazenamento, Rede, Windows Update e Segurança"><br><sub><b>Configurações</b> · Barra lateral e visão geral Tela e sistema</sub></td>
-<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="Página Personalização das Configurações do WinRust com prévias dos 13 estilos"><br><sub><b>Personalização</b> · Os 13 estilos, suas próprias cores, o idioma</sub></td>
+<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="Página Personalização das Configurações do WinRust com prévias dos 15 estilos"><br><sub><b>Personalização</b> · Os 15 estilos, suas próprias cores, o idioma</sub></td>
 </tr>
 </table>
 
@@ -282,7 +282,7 @@ A engrenagem na ponta esquerda da barra abre as **Configurações da barra**; um
 </tr>
 <tr>
 <td width="33%" valign="top"><img src="docs/screenshots/styles/lagoon.webp" alt="Lagoa"><br><b>Lagoa</b><br><sub>Verde-azulado profundo com um degradê do verde ao azul</sub></td>
-<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>Carvão Metro plano com acento azul clássico do Windows 8.1, cantos retos, sem vidro ou degradês</sub></td>
+<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>Azul-celeste Metro plano com bordas nítidas e acento azul clássico do Windows 8.1, cantos retos, sem vidro ou degradês</sub></td>
 </tr>
 </table>
 

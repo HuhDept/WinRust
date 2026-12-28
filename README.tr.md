@@ -81,7 +81,7 @@
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/settings.webp" alt="WinRust Ayarları — kenar çubuğu ve Ekran ve Sistem genel görünümü"><br><sub><b>Ayarlar</b> · Ekran, ses, güç, depolama ve ağ seçenekleri</sub></td>
-<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="WinRust Ayarları’nın 13 stilin önizlemelerini gösteren Kişiselleştirme sayfası"><br><sub><b>Kişiselleştirme</b> · 13 stilin tamamı, kendi renkleriniz ve dil seçimi</sub></td>
+<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="WinRust Ayarları’nın 15 stilin önizlemelerini gösteren Kişiselleştirme sayfası"><br><sub><b>Kişiselleştirme</b> · 15 stilin tamamı, kendi renkleriniz ve dil seçimi</sub></td>
 </tr>
 </table>
 
@@ -299,7 +299,7 @@ Kaldırma işlemi değişikliklerden önce kaydedilen ayarları geri yükler. `p
 </tr>
 <tr>
 <td width="33%" valign="top"><img src="docs/screenshots/styles/lagoon.webp" alt="Lagün"><br><b>Lagün</b><br><sub>Yeşilden maviye geçişli koyu turkuaz</sub></td>
-<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>Klasik Windows 8.1 mavi vurgulu düz Metro kömür rengi, dik köşeler, cam veya geçiş yok</sub></td>
+<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>Keskin kenarlıklar ve klasik Windows 8.1 mavi vurgulu düz Metro gök mavisi, dik köşeler, cam veya geçiş yok</sub></td>
 </tr>
 </table>
 

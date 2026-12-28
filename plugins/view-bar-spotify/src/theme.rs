@@ -11,7 +11,7 @@ pub struct Theme { pub bg: Rgb, pub line: Rgb, pub hover: Rgb, pub accent: Rgb, 
 const NAMES: [&str; 6] = ["bg", "line", "hover", "accent", "text", "dim"];
 
 // paleta de cada estilo do WinRust: bg, line, hover, accent, text, dim
-const PALETTES: [(&str, [u32; 6]); 13] = [
+const PALETTES: [(&str, [u32; 6]); 14] = [
     ("normal", [0x161618, 0x2E2E32, 0x242428, 0x0A84FF, 0xF5F5F7, 0x8E8E93]),
     ("terminal", [0x080B09, 0x1E3023, 0x101C14, 0x4ADE80, 0xCCE8D4, 0x62846C]),
     ("dock", [0x111219, 0x282A38, 0x1D1F2A, 0x7C86FF, 0xF0F1F6, 0x8A8EA0]),
@@ -25,6 +25,7 @@ const PALETTES: [(&str, [u32; 6]); 13] = [
     ("win11-dark", [0x202020, 0x3B3B3B, 0x2A2A2A, 0x60CDFF, 0xFFFFFF, 0x9D9D9D]),
     ("oxid", [0x1E1E20, 0x3E3E42, 0x323236, 0x0A84FF, 0xF2F2F7, 0x98989E]),
     ("oxid-light", [0xECEEF2, 0xCCCED4, 0xE0E2E7, 0x007AFF, 0x1C1C1E, 0x62646C]),
+    ("win81", [0x70AEE8, 0x4E8ECC, 0x8EC3F2, 0x186FC2, 0x0F172A, 0x263B59]),
 ];
 
 fn palette(name: &str) -> Option<[Rgb; 6]> { PALETTES.iter().find(|p| p.0 == name).map(|p| p.1.map(rgb)) }
@@ -76,7 +77,7 @@ pub fn load() -> Theme {
     let mut style = style.trim().to_lowercase();
     if style == "macos" { style = "oxid".into() }
     if palette(&style).is_none() { style = "normal".into() }
-    let square = style == "win98" || match read("corners.txt").as_str() { "round" => false, "square" => true, _ => style == "terminal" };
+    let square = style == "win98" || match read("corners.txt").as_str() { "round" => false, "square" => true, _ => matches!(style.as_str(), "terminal" | "win81") };
     let p = palette(if style == "oxid" && oxid_light() { "oxid-light" } else { &style }).unwrap();
     let mut own = [None; 6];
     for (k, v) in colors.split(['\n', ';']).filter_map(|s| s.split_once('=')) {

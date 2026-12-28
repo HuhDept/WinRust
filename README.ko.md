@@ -284,7 +284,7 @@ WinRust 바탕 화면의 빈 공간을 마우스 오른쪽 버튼으로 클릭�
 </tr>
 <tr>
 <td width="33%" valign="top"><img src="docs/screenshots/styles/lagoon.webp" alt="라군"><br><b>라군</b><br><sub>초록에서 파랑으로 이어지는 짙은 청록 그라데이션</sub></td>
-<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>플랫 Metro 차콜과 클래식 Windows 8.1 블루 강조색, 직각 모서리, 유리 효과 및 그라데이션 없음</sub></td>
+<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>플랫 Metro 스카이블루와 선명한 테두리, 클래식 Windows 8.1 블루 강조색, 직각 모서리, 유리 효과 및 그라데이션 없음</sub></td>
 </tr>
 </table>
 

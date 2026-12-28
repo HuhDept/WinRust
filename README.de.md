@@ -63,7 +63,7 @@
 
 ## Warum WinRust
 
-<p align="center"><b>185×</b> schnellere Suche · <b>46 MB</b> Shell-Speicher · <b>13</b> Stile · <b>15</b> Sprachen</p>
+<p align="center"><b>185×</b> schnellere Suche · <b>46 MB</b> Shell-Speicher · <b>15</b> Stile · <b>15</b> Sprachen</p>
 
 <table>
 <tr>
@@ -87,7 +87,7 @@
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/settings.webp" alt="WinRust Einstellungen, Übersicht Anzeige &amp; System, mit Seitenleiste und Karten für Anzeige, Sound, Energie &amp; Speicher, Netzwerk, Windows Update und Sicherheit"><br><sub><b>Einstellungen</b> · Seitenleiste und Übersicht Anzeige &amp; System</sub></td>
-<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="Die Seite Personalisierung der WinRust Einstellungen mit Vorschauen aller 13 Stile"><br><sub><b>Personalisierung</b> · Alle 13 Stile, eigene Farben, die Sprache</sub></td>
+<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="Die Seite Personalisierung der WinRust Einstellungen mit Vorschauen aller 15 Stile"><br><sub><b>Personalisierung</b> · Alle 15 Stile, eigene Farben, die Sprache</sub></td>
 </tr>
 </table>
 
@@ -286,7 +286,7 @@ Das Zahnrad am linken Ende der Leiste öffnet die **Leisteneinstellungen**; ein 
 </tr>
 <tr>
 <td width="33%" valign="top"><img src="docs/screenshots/styles/lagoon.webp" alt="Lagune"><br><b>Lagune</b><br><sub>Tiefes Petrol mit Verlauf von Grün zu Blau</sub></td>
-<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>Flaches Metro-Anthrazit mit klassischem Windows-8.1-Blau-Akzent, eckige Ecken, ohne Glas oder Verläufe</sub></td>
+<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>Flaches Metro-Himmelblau mit klaren Rahmen und klassischem Windows-8.1-Blau-Akzent, eckige Ecken, ohne Glas oder Verläufe</sub></td>
 </tr>
 </table>
 

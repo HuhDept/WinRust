@@ -63,7 +63,7 @@
 
 ## Por qué WinRust
 
-<p align="center">Búsqueda <b>185×</b> más rápida · <b>46 MB</b> de memoria del shell · <b>13</b> estilos · <b>15</b> idiomas</p>
+<p align="center">Búsqueda <b>185×</b> más rápida · <b>46 MB</b> de memoria del shell · <b>15</b> estilos · <b>15</b> idiomas</p>
 
 <table>
 <tr>
@@ -87,7 +87,7 @@
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/settings.webp" alt="Vista general Pantalla y sistema de Configuración de WinRust, con navegación lateral y tarjetas de Pantalla, Sonido, Energía y almacenamiento, Red, Windows Update y Seguridad"><br><sub><b>Configuración</b> · Navegación lateral y vista general Pantalla y sistema</sub></td>
-<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="La página Personalización de Configuración de WinRust con vistas previas de los 13 estilos"><br><sub><b>Personalización</b> · Los 13 estilos, tus propios colores, el idioma</sub></td>
+<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="La página Personalización de Configuración de WinRust con vistas previas de los 15 estilos"><br><sub><b>Personalización</b> · Los 15 estilos, tus propios colores, el idioma</sub></td>
 </tr>
 </table>
 
@@ -285,7 +285,7 @@ El engranaje del extremo izquierdo de la barra abre **Configuración de la barra
 </tr>
 <tr>
 <td width="33%" valign="top"><img src="docs/screenshots/styles/lagoon.webp" alt="Laguna"><br><b>Laguna</b><br><sub>Verde azulado profundo con un degradado de verde a azul</sub></td>
-<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>Carbón Metro plano con acento azul clásico de Windows 8.1, esquinas rectas, sin cristal ni degradados</sub></td>
+<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>Celeste Metro plano con bordes nítidos y acento azul clásico de Windows 8.1, esquinas rectas, sin cristal ni degradados</sub></td>
 </tr>
 </table>
 

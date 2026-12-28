@@ -63,7 +63,7 @@
 
 ## Why WinRust
 
-<p align="center"><b>185×</b> faster search · <b>46 MB</b> shell memory · <b>13</b> styles · <b>15</b> languages</p>
+<p align="center"><b>185×</b> faster search · <b>46 MB</b> shell memory · <b>15</b> styles · <b>15</b> languages</p>
 
 <table>
 <tr>
@@ -73,7 +73,7 @@
 </tr>
 <tr>
 <td width="33%" valign="top"><b>Reversible</b><br>Every value is saved before it changes and put back on uninstall. One button removes everything.</td>
-<td width="33%" valign="top"><b>Yours</b><br>Thirteen styles plus saved looks, including the Liquid Glass Oxid dock (BETA), any colour, the bar on any edge, 15 languages.</td>
+<td width="33%" valign="top"><b>Yours</b><br>Fifteen styles plus saved looks, including the Liquid Glass Oxid dock (BETA), any colour, the bar on any edge, 15 languages.</td>
 <td width="33%" valign="top"><b>Together</b><br>Help, ideas and setups in English and Russian on <a href="https://discord.gg/5H4r7kBsxP">Discord</a>.</td>
 </tr>
 </table>
@@ -87,7 +87,7 @@
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/settings.webp" alt="WinRust Settings Display & System overview with sidebar navigation and cards for Display, Sound, Power & storage, Network, Windows Update and Security"><br><sub><b>Settings</b> · Sidebar navigation and Display &amp; System overview</sub></td>
-<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="The Personalization page of WinRust Settings with previews of all 13 styles"><br><sub><b>Personalization</b> · All 13 styles, your own colors, the language</sub></td>
+<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="The Personalization page of WinRust Settings with previews of all 15 styles"><br><sub><b>Personalization</b> · All 15 styles, your own colors, the language</sub></td>
 </tr>
 </table>
 
@@ -286,7 +286,7 @@ The gear at the left end of the bar opens **Bar settings**; a style picked on it
 </tr>
 <tr>
 <td width="33%" valign="top"><img src="docs/screenshots/styles/lagoon.webp" alt="Lagoon"><br><b>Lagoon</b><br><sub>Deep teal with a gradient from green to blue</sub></td>
-<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>Flat Metro charcoal with a classic Windows 8.1 blue accent, square corners, no glass or gradients</sub></td>
+<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>Flat Metro sky blue with crisp borders and a classic Windows 8.1 blue accent, square corners, no glass or gradients</sub></td>
 </tr>
 </table>
 

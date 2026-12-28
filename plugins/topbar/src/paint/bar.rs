@@ -108,7 +108,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             } else if labeled || win98 || ((win7_aero() || win81) && !b.wins.is_empty()) {
                 // 98 buttons are always raised; 7 and 8.1 put a tile under every running app
                 let base = if win98 { pal().bg } else if win81 { mix(pal().bg, rgb(255, 255, 255), 0.16) } else { mix(pal().bg, pal().text, 0.05) };
-                fill(dc, r, base, if win81 { 0 } else { rad });
+                fill(dc, r, base, rad);
             }
             if att {
                 fill(dc, r, mix(pal().bg, pal().accent, 0.4), rad);

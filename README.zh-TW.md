@@ -59,7 +59,7 @@
 
 ## 為什麼選擇 WinRust
 
-<p align="center"><b>185×</b> 搜尋提速 · <b>46 MB</b> 外殼記憶體 · <b>13</b> 種樣式 · <b>15</b> 種語言</p>
+<p align="center"><b>185×</b> 搜尋提速 · <b>46 MB</b> 外殼記憶體 · <b>15</b> 種樣式 · <b>15</b> 種語言</p>
 
 <table>
 <tr>
@@ -284,7 +284,7 @@ Windows 搜尋是可選項：在精簡過的 Windows 上（例如已移除 Windo
 </tr>
 <tr>
 <td width="33%" valign="top"><img src="docs/screenshots/styles/lagoon.webp" alt="潟湖"><br><b>潟湖</b><br><sub>深青色，由綠到藍的漸層</sub></td>
-<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>平面 Metro 炭灰色搭配經典 Windows 8.1 藍色強調色，直角設計，無玻璃或漸層效果</sub></td>
+<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>平面 Metro 天空藍搭配清晰邊框與經典 Windows 8.1 藍色強調色，直角設計，無玻璃或漸層效果</sub></td>
 </tr>
 </table>
 

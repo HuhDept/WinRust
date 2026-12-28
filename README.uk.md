@@ -62,7 +62,7 @@
 
 ## Чому WinRust
 
-<p align="center"><b>185×</b> швидший пошук · <b>46 МБ</b> пам'яті оболонки · <b>13</b> стилів · <b>15</b> мов</p>
+<p align="center"><b>185×</b> швидший пошук · <b>46 МБ</b> пам'яті оболонки · <b>15</b> стилів · <b>15</b> мов</p>
 
 <table>
 <tr>
@@ -86,7 +86,7 @@
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/settings.webp" alt="Огляд «Дисплей і система» у Параметрах WinRust із бічною панеллю та картками дисплея, звуку, живлення, мережі, оновлень і безпеки"><br><sub><b>Параметри</b> · Бічна панель і огляд «Дисплей і система»</sub></td>
-<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="Сторінка «Персоналізація» в Параметрах WinRust із мініатюрами всіх 13 стилів"><br><sub><b>Персоналізація</b> · Усі 13 стилів, власні кольори, мова</sub></td>
+<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="Сторінка «Персоналізація» в Параметрах WinRust із мініатюрами всіх 15 стилів"><br><sub><b>Персоналізація</b> · Усі 15 стилів, власні кольори, мова</sub></td>
 </tr>
 </table>
 
@@ -283,7 +283,7 @@
 </tr>
 <tr>
 <td width="33%" valign="top"><img src="docs/screenshots/styles/lagoon.webp" alt="Лагуна"><br><b>Лагуна</b><br><sub>Глибокий бірюзовий із переходом від зеленого до синього</sub></td>
-<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>Плаский вугільний стиль Metro із класичним синім акцентом Windows 8.1, прямі кути, без скла та градієнтів</sub></td>
+<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>Плаский небесно-блакитний стиль Metro із чіткими межами та класичним синім акцентом Windows 8.1, прямі кути, без скла та градієнтів</sub></td>
 </tr>
 </table>
 

@@ -59,7 +59,7 @@
 
 ## 特徴
 
-<p align="center"><b>185×</b> 高速検索 · <b>46 MB</b> シェル · <b>13</b> スタイル · <b>15</b> 言語</p>
+<p align="center"><b>185×</b> 高速検索 · <b>46 MB</b> シェル · <b>15</b> スタイル · <b>15</b> 言語</p>
 
 <table>
 <tr>
@@ -83,7 +83,7 @@
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/settings.webp" alt="サイドバーとディスプレイ・システム概要カードを備えた WinRust 設定画面"><br><sub><b>設定</b> · サイドバーとディスプレイ・システム概要</sub></td>
-<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="全 13 スタイルのプレビューが並ぶ WinRust 設定の個人用設定ページ"><br><sub><b>個人用設定</b> · 13 のスタイル、好きな色、言語</sub></td>
+<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="全 15 スタイルのプレビューが並ぶ WinRust 設定の個人用設定ページ"><br><sub><b>個人用設定</b> · 13 のスタイル、好きな色、言語</sub></td>
 </tr>
 </table>
 
@@ -284,7 +284,7 @@ WinRust のデスクトップの空白部分を右クリックして **アイコ
 </tr>
 <tr>
 <td width="33%" valign="top"><img src="docs/screenshots/styles/lagoon.webp" alt="ラグーン"><br><b>ラグーン</b><br><sub>緑から青へ移る深い青緑のグラデーション</sub></td>
-<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>フラットな Metro チャコールにクラシックな Windows 8.1 ブルーのアクセント、直角コーナー、ガラスやグラデーションなし</sub></td>
+<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>フラットな Metro スカイブルーにくっきりした枠線とクラシックな Windows 8.1 ブルーのアクセント、直角コーナー、ガラスやグラデーションなし</sub></td>
 </tr>
 </table>
 
