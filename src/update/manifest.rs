@@ -131,6 +131,12 @@ mod tests {
     }
 
     #[test]
+    fn empty_manifest_is_refused() {
+        let (t, s, k) = signed("winrust-manifest 1\nversion v1\n");
+        assert!(verify(&t, &s, &k).is_err());
+    }
+
+    #[test]
     fn unsafe_names_are_refused_even_when_signed() {
         for bad in [r"..\x.exe", "a/b.exe", "evil.dll", r"C:\x.exe"] {
             let (t, s, k) = signed(&format!("winrust-manifest 1\nversion v1\n{} {bad}\n", "0".repeat(64)));
