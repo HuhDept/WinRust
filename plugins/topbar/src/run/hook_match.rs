@@ -132,6 +132,17 @@ pub(super) fn match_window_mgmt_hook(table: &i18n::shortcuts::Table, cur: u32, v
     None
 }
 
+/// Default Win+Q closes the foreground window, but yields to any other global action the user explicitly bound
+/// to that chord (e.g. `search.win_s = Win+Q`): the launcher skips Win global hotkeys while the bar runs, so
+/// shadowing it here would silently retarget the user's configured search. An explicit close remap wins on its chord.
+pub(super) fn matches_close_foreground(table: &sc::Table, cur: u32, vk: u32) -> bool {
+    let configured = table[Action::BarCloseWindow as usize];
+    configured.matches(cur, vk)
+        && (configured != Action::BarCloseWindow.default()
+            || !sc::ALL.iter().any(|&a| a != Action::BarCloseWindow && a.global()
+                && table[a as usize] != a.default() && table[a as usize].matches(cur, vk)))
+}
+
 pub(super) fn matches_win_q_fallback(table: &i18n::shortcuts::Table, cur: u32, vk: u32) -> bool {
     use i18n::shortcuts::{self as sc, Action};
     vk == 0x51

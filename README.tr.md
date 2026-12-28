@@ -143,7 +143,7 @@ Kaldırma sırasında `rust-explorer`, hizmetlerin başlangıç ayarlarını ve 
 
 ### rust-search
 
-Alt+Boşluk ile tüm NTFS sürücülerinde dosya arayın. topbar kuruluysa Win+R, geçmiş ve Tab ile klasör tamamlama özelliklerini içeren Çalıştır modunu açar. Ctrl+Shift+Enter komutu yönetici olarak çalıştırır. Win+S ve Win+Q da aramayı açar.
+Alt+Boşluk ile tüm NTFS sürücülerinde dosya arayın. topbar kuruluysa Win+R, geçmiş ve Tab ile klasör tamamlama özelliklerini içeren Çalıştır modunu açar. Ctrl+Shift+Enter komutu yönetici olarak çalıştırır. Win+S aramayı açar; Win+Q etkin pencereyi kapatır (yapılandırılabilir).
 
 Dosya sonuçlarının üzerinde hesap makinesi (`2+2*2` yazın, Enter ile sonucu kopyalayın), ada göre Windows araçları ve ayarları, program sonlandırma (`kill <name>`) ve mod komutları görünür.
 

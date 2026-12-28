@@ -146,6 +146,7 @@ fn a_win_key_the_remote_client_leaves_opens_our_start() {
 #[test]
 fn a_win_release_over_a_remote_client_clears_only_its_swallowed_press() {
     use super::*;
+    let _guard = super::hook::HOOK_GLOBALS.lock().unwrap_or_else(|e| e.into_inner());
     // Both Win presses and K were swallowed locally. Focus moved to a VM before the Win releases.
     let k = KBDLLHOOKSTRUCT { vkCode: b'K' as u32, ..Default::default() };
     SWALLOWED_KEYS.with_borrow_mut(|keys| keys.push(k.vkCode));
@@ -375,7 +376,8 @@ fn emoji_and_win_q_fallbacks_respect_remaps_and_disables() {
     assert!(!matches_emoji_hook(&t, MOD_WIN, semi, true, false));
     assert!(!matches_emoji_hook(&t, MOD_WIN, dot, false, true));
     assert!(!matches_emoji_hook(&t, MOD_WIN, semi, false, true));
-    assert!(matches_win_q_fallback(&t, MOD_WIN, 0x51));
+    // Default Win+Q belongs to BarCloseWindow, so the legacy search fallback yields
+    assert!(!matches_win_q_fallback(&t, MOD_WIN, 0x51));
 
     // Remapping BarEmoji takes over even while Explorer runs, and stops Win+; fallback
     let mut custom = t;
@@ -663,4 +665,101 @@ fn win_ctrl_t_and_third_party_win_chords_pass_through_without_explorer() {
     assert!(!is_win_mask_vk(vk_t, false));
     assert!(!is_win_mask_vk(VK_LWIN as u32, true));
     assert!(!is_win_mask_vk(VK_LWIN as u32, false));
+}
+
+#[test]
+fn close_foreground_chord_resolution_and_win_q_fallback() {
+    use super::hook_match::{matches_close_foreground, matches_win_q_fallback};
+    use super::sc::{self, Action, MOD_ALT, MOD_WIN, NONE, parse_table};
+
+    let t = sc::defaults();
+    assert!(matches_close_foreground(&t, MOD_WIN, 0x51));
+    assert!(!matches_close_foreground(&t, MOD_WIN | MOD_ALT, 0x51));
+    assert!(!matches_close_foreground(&t, MOD_WIN, 0x53));
+    // Default Win+Q closes the window, so the guarded Win+Q search fallback yields
+    assert!(!matches_win_q_fallback(&t, MOD_WIN, 0x51));
+
+    // Disabling it frees Win+Q for the search fallback; remapping retargets the close action
+    let off = parse_table("topbar.close_window = none\n");
+    assert!(!matches_close_foreground(&off, MOD_WIN, 0x51));
+    assert!(matches_win_q_fallback(&off, MOD_WIN, 0x51));
+    let remapped = parse_table("topbar.close_window = Win+Alt+Q\n");
+    assert!(!matches_close_foreground(&remapped, MOD_WIN, 0x51));
+    assert!(matches_close_foreground(&remapped, MOD_WIN | MOD_ALT, 0x51));
+    assert!(matches_win_q_fallback(&remapped, MOD_WIN, 0x51));
+    assert_eq!(t[Action::BarCloseWindow as usize], Action::BarCloseWindow.default());
+    assert_eq!(off[Action::BarCloseWindow as usize], NONE);
+
+    // Default close yields to another global action explicitly configured on Win+Q (no tracker shadowing)
+    let search = parse_table("search.win_s = Win+Q\n");
+    assert!(!matches_close_foreground(&search, MOD_WIN, 0x51));
+    assert!(search[Action::SearchWinS as usize].matches(MOD_WIN, 0x51));
+    assert!(!matches_win_q_fallback(&search, MOD_WIN, 0x51));
+    let search_open = parse_table("search.open = Win+Q\n");
+    assert!(!matches_close_foreground(&search_open, MOD_WIN, 0x51));
+    assert!(search_open[Action::SearchOpen as usize].matches(MOD_WIN, 0x51));
+    let clip = parse_table("topbar.clipboard = Win+Q\n");
+    assert!(!matches_close_foreground(&clip, MOD_WIN, 0x51));
+    assert!(clip[Action::BarClip as usize].matches(MOD_WIN, 0x51));
+    assert!(!matches_win_q_fallback(&clip, MOD_WIN, 0x51));
+
+    // An explicit close remap still wins on its chord, even if another global action is on the same chord
+    let explicit = parse_table("topbar.close_window = Win+Alt+Q\ntopbar.clipboard = Win+Alt+Q\n");
+    assert!(matches_close_foreground(&explicit, MOD_WIN | MOD_ALT, 0x51));
+    assert!(explicit[Action::BarClip as usize].matches(MOD_WIN | MOD_ALT, 0x51));
+}
+
+#[test]
+fn close_dispatch_precedes_tile_hdr_and_always_on_top_groups() {
+    use super::*;
+    use super::hook_match::matches_close_foreground;
+    use super::hook_shortcuts::handle_shortcuts;
+    use super::sc::{self, Action, MOD_ALT, MOD_CONTROL, MOD_WIN, Shortcut, parse_table};
+    use super::{TILE_KEY_DOWN, TILE_VK, WIN_DOWN, WIN_HELD};
+    use std::sync::atomic::Ordering::Relaxed;
+    let _guard = super::hook::HOOK_GLOBALS.lock().unwrap_or_else(|e| e.into_inner());
+
+    // Every global group dispatched after the close hook can be claimed by an explicit close remap
+    let base = sc::defaults();
+    for (id, mods, vk) in [
+        ("topbar.tile", MOD_WIN | MOD_ALT, 0x54),
+        ("tiler.toggle", MOD_WIN | MOD_ALT, 0x59),
+        ("tiler.focus_left", MOD_WIN | MOD_ALT, 0x25),
+        ("topbar.hdr", MOD_WIN | MOD_ALT, 0x42),
+        ("topbar.always_on_top", MOD_WIN | MOD_CONTROL, 0x54),
+    ] {
+        let chord = Shortcut::new(mods, vk).format();
+        let t = parse_table(&format!("{id} = {chord}\ntopbar.close_window = {chord}\n"));
+        assert!(matches_close_foreground(&t, mods, vk), "{id}");
+        assert!(!matches_close_foreground(&base, mods, vk), "{id} default");
+    }
+    // Conversely, an earlier global group explicitly bound to Win+Q beats default close
+    let tile_q = parse_table("topbar.tile = Win+Q\n");
+    assert!(!matches_close_foreground(&tile_q, MOD_WIN, 0x51));
+    assert!(tile_q[Action::BarTile as usize].matches(MOD_WIN, 0x51));
+
+    // Real dispatch: default BarTile still runs, and its key-up swallow stays ahead of the close hook
+    WIN_DOWN.store(1, Relaxed);
+    WIN_HELD.store(0, Relaxed);
+    TILE_VK.store(0, Relaxed);
+    TILE_KEY_DOWN.store(false, Relaxed);
+    let down = KBDLLHOOKSTRUCT { vkCode: 0x54, flags: LLKHF_ALTDOWN, ..Default::default() };
+    let tile_taken = unsafe { handle_shortcuts(&down, true) };
+    let tile_down = TILE_KEY_DOWN.load(Relaxed);
+    let tile_vk = TILE_VK.load(Relaxed);
+    let held = WIN_HELD.load(Relaxed);
+    WIN_HELD.store(0x54, Relaxed);
+    let up = KBDLLHOOKSTRUCT { vkCode: 0x54, flags: LLKHF_ALTDOWN, ..Default::default() };
+    let swallowed = unsafe { handle_shortcuts(&up, false) };
+    let tile_down_after_up = TILE_KEY_DOWN.load(Relaxed);
+    let held_after_up = WIN_HELD.load(Relaxed);
+    WIN_HELD.store(0, Relaxed);
+    WIN_DOWN.store(0, Relaxed);
+    assert!(tile_taken);
+    assert!(tile_down);
+    assert_eq!(tile_vk, 0x54);
+    assert_eq!(held, 0, "close hook must not claim default BarTile's chord");
+    assert!(swallowed);
+    assert!(!tile_down_after_up);
+    assert_eq!(held_after_up, 0x54);
 }

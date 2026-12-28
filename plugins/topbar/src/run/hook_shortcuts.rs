@@ -3,7 +3,7 @@
 use super::*;
 use super::desktops::switch_desktop;
 use super::hook::held_mods;
-use super::hook_match::{ShellHook, ctrl_esc_start, first_press, match_shell_hook, match_window_mgmt_hook, matches_bar_toggle, matches_emoji_hook, matches_win_q_fallback, owns_shell_hook, panel_key, win_digit};
+use super::hook_match::{ShellHook, ctrl_esc_start, first_press, match_shell_hook, match_window_mgmt_hook, matches_bar_toggle, matches_close_foreground, matches_emoji_hook, matches_win_q_fallback, owns_shell_hook, panel_key, win_digit};
 use super::synth::{queue_mask, suppress_start};
 
 pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool {
@@ -38,6 +38,12 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
     };
     // the tiling shortcut (default Ctrl+Alt+T) runs the same action as the bar settings window, once per key press
     if k.vkCode == TILE_VK.load(Relaxed) && !down0 && TILE_KEY_DOWN.swap(false, Relaxed) {
+        return true;
+    }
+    // Close the active window (#4318): async WM_CLOSE on the eligible foreground root, no focus change
+    // Before BarTile/tiler/HDR/always-on-top so an explicit close remap on their chords is not swallowed first
+    if matches_close_foreground(&sc::cached_table(), cur, k.vkCode) {
+        if first_press(&WIN_HELD, k.vkCode, down0) { eat_win(); if let Some(w) = crate::always_on_top::target_foreground() { close_window(w); } }
         return true;
     }
     if down0 && is(Action::BarTile) {
