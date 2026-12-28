@@ -45,8 +45,10 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (26, "topbar-no-menu-hints.txt", true),
     (27, "topbar-widget-memory.txt", false),
     (28, "topbar-widget-gpu.txt", false),
+    (107, "topbar-widget-vram.txt", false),
     (30, "topbar-compact-stats.txt", false),
     (31, "topbar-no-drag-snap.txt", true),
+    (105, "topbar-win-snap.txt", false),
     (32, "topbar-own-monitor.txt", false),
     (33, "topbar-second-no-start.txt", true),
     (101, "topbar-second-no-search.txt", true),
@@ -81,7 +83,8 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (89, "topbar-shot-autocopy.txt", false),
     (98, "topbar-no-bar-hibernate.txt", true),
     (99, "topbar-join-copies.txt", false), // 90..=96 are the Start power buttons, 97 the tiler
-    (102, "topbar-cal-jump.txt", true), // on: the months glide
+    (102, "topbar-cal-jump.txt", true), (108, "topbar-no-aot-border.txt", true), // on: the months glide; accent border on always-on-top windows
+    (109, "topbar-opaque-maximized.txt", false), // 1: bar turns 100% opaque while a window is maximized on its monitor (#4153)
 ];
 fn appdata_dir() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(PathBuf::from)
@@ -579,5 +582,55 @@ mod tests {
         assert!(windows.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(104))))));
         // Reset action 6 iterates FLAGS to remove every flag file.
         assert!(include_str!("editors.rs").contains("for &(_, f, _) in FLAGS"));
+    }
+
+    #[test]
+    fn win_snap_flag_is_unique_defaults_off_and_in_windows_section() {
+        assert_eq!(FLAGS.iter().filter(|f| f.0 == 105).count(), 1);
+        assert_eq!(FLAGS.iter().filter(|f| f.1 == "topbar-win-snap.txt").count(), 1);
+        assert!(FLAGS.contains(&(105, "topbar-win-snap.txt", false)));
+        assert!(!(START_POWER_FLAG_BASE..=96).contains(&105));
+        assert_ne!(105, tiler::FLAG);
+        assert!(editors::extra_flag_state(105).is_none());
+        let windows = sections::rows_for(cards::TopbarView::Windows);
+        assert!(windows.iter().any(|r| matches!(r, Row::Switch(_, _, Op::BarFlag(105)))));
+    }
+
+    #[test]
+    fn vram_widget_flag_is_unique_defaults_off_persists_and_resets() {
+        let mut seen = std::collections::HashSet::new();
+        for &(id, _, _) in FLAGS {
+            assert!(seen.insert(id), "duplicate flag id {id}");
+        }
+        assert!(FLAGS.contains(&(107, "topbar-widget-vram.txt", false)));
+        assert!(!(START_POWER_FLAG_BASE..=96).contains(&107));
+        assert_ne!(107, tiler::FLAG);
+        assert!(editors::extra_flag_state(107).is_none());
+        let buttons = sections::rows_for(cards::TopbarView::Buttons);
+        assert!(buttons.iter().any(|r| matches!(r, Row::Switch(_, _, Op::BarFlag(107)))));
+        let dir = std::env::temp_dir().join(format!("wr_vram_opt_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(read_opt_in(&dir, "topbar-widget-vram.txt"), None);
+        write_opt_in(&dir, "topbar-widget-vram.txt", 1);
+        assert_eq!(read_opt_in(&dir, "topbar-widget-vram.txt"), Some(1));
+        write_opt_in(&dir, "topbar-widget-vram.txt", 0);
+        assert_eq!(read_opt_in(&dir, "topbar-widget-vram.txt"), None);
+        assert!(!dir.join("topbar-widget-vram.txt").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn opaque_maximized_flag_is_unique_defaults_off_and_exposed_on_taskbar_page() {
+        let mut seen = std::collections::HashSet::new();
+        for &(id, _, _) in FLAGS {
+            assert!(seen.insert(id), "duplicate flag id {id}");
+        }
+        assert!(FLAGS.contains(&(109, "topbar-opaque-maximized.txt", false)));
+        assert!(!(START_POWER_FLAG_BASE..=96).contains(&109));
+        assert_ne!(109, tiler::FLAG);
+        assert!(editors::extra_flag_state(109).is_none());
+        let taskbar = sections::rows_for(cards::TopbarView::Taskbar);
+        assert!(taskbar.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(109))))));
     }
 }

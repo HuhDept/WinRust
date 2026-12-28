@@ -1,6 +1,6 @@
 //! Shared UI row, command, action, prompt, and geometry types for rust-settings.
 
-use crate::{audio, bright, ext, live, menu, net, overview, power, sidebar, wifi};
+use crate::{audio, bright, ext, live, menu, net, overview, power, sidebar, wifi, wu};
 use windows_sys::Win32::Foundation::RECT;
 
 pub(crate) enum Row {
@@ -128,6 +128,9 @@ pub(crate) enum Op {
     BarFlag(u8), StartList, StartGroups, // topbar flag; Start list and letter groups
     WinRustAutoUpdate, // turns WinRust's scheduled auto-update on/off
     WinRustNotifyOnly, // switch between silent auto-install and notify-before-install
+    WinRustDevChannel, // opt-in Developer update channel toggle
+    WinRustDevAuto, // Developer auto-update toggle (independent from Stable)
+    WinRustDevNotify, // Developer notify-before-install toggle
     PictureScreen, PictureFit, LiveScreen, // which display "Choose a picture…", its fit mode, and the video rows act on
     LiveVolume,
     LiveSpeed,
@@ -147,14 +150,17 @@ pub(crate) enum Cmd {
     Vpn(ext::Vpn),
     CleanTemp,
     EmptyBin,
-    /// Check for a newer WinRust without admin rights (read-only).
-    WinRustUpdate,
-    /// Apply a detected WinRust update in-place inside Settings (asks UAC when clicked).
-    WinRustApply(String),
-    /// Restart one stale updated component in-place from Settings.
-    WinRustRestart(&'static str),
-    /// Restart all stale updated components in-place from Settings.
-    WinRustRestartAll,
+    WinRustUpdate, // check for a newer WinRust without admin rights
+    WinRustApply(String), // apply a detected WinRust update in-place inside Settings (asks UAC)
+    WinRustRestart(&'static str), // restart one stale updated component in-place
+    WinRustRestartAll, // restart all stale updated components in-place
+    WinRustDevRetry, // retry local plugin refresh without downloading
+    WinRustDevDownload, // interactive unelevated GCM download + verification
+    WinRustDevOpenUrl(String), // open allowlisted GitHub commit or Git download URL
+    WinRustDevOpenFolder(String), // open verified dev download directory
+    WinRustDevInstallSigned(String, u64), // install verified signed rolling dev build
+    WinRustDevInstallUnsigned, // explicit per-build confirmed install of downloaded unsigned artifact
+    WinRustDevReturnStable, // switch back to Stable from Developer section
     /// The uninstall command and the program's icon (file, index).
     Uninstall(String, Option<(String, i32)>),
     BtPair(String),
@@ -163,10 +169,9 @@ pub(crate) enum Cmd {
     AppsSort,
     BtFiles(&'static str), // fsquirt.exe -send / -receive
     Check,
-    Install,
-    InstallPicked,
+    Install(wu::Which),
     PickUpdate(String),
-    PickAllUpdates, InstallAll, // every optional update; everything that waits
+    PickAllUpdates, // every optional update
     Wallpaper, LockWallpaper, LockFromDesktop,
     /// Opens a site with free wallpapers in the browser.
     WallpaperSite(&'static str),
@@ -206,6 +211,8 @@ pub(crate) enum Cmd {
     ControlApplet(&'static str),
     /// Opens Windows' own Settings at `uri`, bypassing the `rust-settings` redirect.
     NativeSettings(&'static str),
+    /// Opens the Windows Network Connection Status (when `up`) or Properties dialog for an adapter GUID.
+    AdapterStatus(String, bool),
 }
 pub(crate) struct Page {
     pub(crate) title: String,

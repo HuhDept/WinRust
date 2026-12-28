@@ -1,6 +1,11 @@
 use super::*;
-use super::rules::{back_to_own_window, left_for_real};
+use super::rules::{back_to_own_window, cloaked_on_other_desktop, left_for_real};
 use windows_sys::Win32::Graphics::Dwm::DWMWA_CLOAKED;
+
+unsafe fn dwm_cloaked(w: HWND) -> u32 {
+    let mut cloaked = 0u32;
+    if DwmGetWindowAttribute(w, DWMWA_CLOAKED as u32, &mut cloaked as *mut _ as *mut _, 4) == 0 { cloaked } else { 0 }
+}
 
 /// How long `fg` has held the front, when it is an ordinary shown window of another program than `w`.
 unsafe fn front_of_another_program(w: HWND, fg: HWND) -> Option<u64> {
@@ -63,11 +68,9 @@ unsafe fn covered_on_monitor(w: HWND, bar: HWND, monitor: RECT) -> bool {
         if above == bar || second::is_bar(above) || IsWindowVisible(above) == 0 || IsIconic(above) != 0 {
             continue;
         }
-        let mut cloaked = 0u32;
-        DwmGetWindowAttribute(above, DWMWA_CLOAKED as u32, &mut cloaked as *mut _ as *mut _, 4);
         // Use the visible frame so a resize border on the next screen does not count.
         let mut overlap: RECT = zeroed();
-        if cloaked != 0 || IntersectRect(&mut overlap, &snap::frame(above), &monitor) == 0 {
+        if dwm_cloaked(above) != 0 || IntersectRect(&mut overlap, &snap::frame(above), &monitor) == 0 {
             continue;
         }
         let owned = GetWindow(above, GW_OWNER) == w || GetAncestor(above, GA_ROOTOWNER) == w;
@@ -94,17 +97,15 @@ pub(crate) unsafe fn fullscreen_monitors(bar: HWND) -> Vec<[i32; 4]> {
         }
         held.retain(|&h| {
             let w = h as HWND;
-            let mut cloaked = 0u32;
             if IsWindow(w) == 0 || IsWindowVisible(w) == 0 || IsIconic(w) != 0 {
                 return false;
             }
-            DwmGetWindowAttribute(w, DWMWA_CLOAKED as u32, &mut cloaked as *mut _ as *mut _, 4);
             let mon = MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
             let mut mi: MONITORINFO = zeroed();
             mi.cbSize = size_of::<MONITORINFO>() as u32;
             if GetMonitorInfoW(mon, &mut mi) == 0 { return false; }
             let m = mi.rcMonitor;
-            let keep = cloaked == 0 && window_covers_monitor(w, m, GetWindowLongW(w, GWL_STYLE) as u32, IsZoomed(w) != 0)
+            let keep = dwm_cloaked(w) == 0 && window_covers_monitor(w, m, GetWindowLongW(w, GWL_STYLE) as u32, IsZoomed(w) != 0)
                 && keeps_fullscreen(w == fg, desktop, mon == fg_mon,
                     w != fg && (desktop || mon != fg_mon) && covered_on_monitor(w, bar, m));
             if keep {
@@ -131,7 +132,7 @@ fn is_capture_overlay(ex: u32) -> bool {
 /// The monitor the foreground window covers whole, if it covers one.
 pub(super) unsafe fn fg_covers(bar: HWND) -> Option<RECT> {
     let fg = GetForegroundWindow();
-    if fg.is_null() || fg == bar || IsWindowVisible(fg) == 0 {
+    if fg.is_null() || fg == bar || IsWindowVisible(fg) == 0 || dwm_cloaked(fg) != 0 {
         return None;
     }
     let mut mi: MONITORINFO = zeroed();
@@ -210,6 +211,11 @@ pub(super) unsafe fn fs_settled(now_fs: bool) -> bool {
     let fg = GetForegroundWindow();
     if !w.is_null() && (IsWindow(w) == 0 || (fg == w && IsIconic(w) == 0 && !bare(GetWindowLongW(w, GWL_STYLE) as u32))) {
         FS_OFF.set(0);
+        return false;
+    }
+    // Switching to another virtual desktop cloaks the fullscreen window on the previous desktop (#3990): no wait.
+    if !w.is_null() && cloaked_on_other_desktop(dwm_cloaked(w)) {
+        FS_WND.set(0); FS_MON.set(None); FS_OFF.set(0);
         return false;
     }
     // minimized or hidden, and another program's window has held the front for a moment: the user left it, no waiting (a

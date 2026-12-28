@@ -44,11 +44,55 @@ pub(super) fn save_state(latest: Option<&str>, note: &str) {
 /// Up to 0.8.8 this was a loop that never ended; the name stays because installed tasks call it.
 pub(crate) fn autoupdate_watch() -> Result<String, String> {
     crate::install::purge_old_quarantine();
+    if i18n::install::update_channel() == i18n::install::UpdateChannel::Developer {
+        if !i18n::install::dev_autoupdate_enabled() {
+            return Ok(t!("автообновление отключено", "autoupdate: disabled", ar: "التحديث التلقائي: معطّل", ja: "自動更新: 無効", pt: "autoupdate: desativado", zh: "自动更新：已禁用", cs: "autoaktualizace: vypnuta", es: "autoupdate: desactivado", de: "autoupdate: deaktiviert", fr: "autoupdate : désactivé", tr: "autoupdate: devre dışı", tw: "自動更新：已停用", ko: "자동 업데이트: 사용 안 함", uk: "автооновлення: вимкнено", pl: "autoaktualizacja: wyłączona").into());
+        }
+        if !internet_online() {
+            return Ok("autoupdate watch: offline".into());
+        }
+        let notify = i18n::install::dev_notify_only_enabled();
+        match dev_channel::probe_dev_outcome().map_err(|e| e.message()).inspect_err(|e| log(&format!("autoupdate watch (dev): {e}")))? {
+            dev_channel::DevProbeOutcome::SignedAvailable(m) => {
+                match i18n::install::dev_watch_action(true, notify, true, true) {
+                    i18n::install::DevWatchAction::InstallSigned => {
+                        return dev_install::install_signed_dev(&m.commit_sha, m.run_id, true);
+                    }
+                    i18n::install::DevWatchAction::Notify => remind(&format!("dev-{}", m.short_sha()), Some(schedule::AGAIN)),
+                    i18n::install::DevWatchAction::Skip => {}
+                }
+            }
+            dev_channel::DevProbeOutcome::UpdateAvailable(build) => {
+                // Unsigned artifacts never auto-install; always notify and require explicit per-build confirmation.
+                if i18n::install::dev_watch_action(true, notify, false, true) == i18n::install::DevWatchAction::Notify {
+                    remind(&format!("dev-{}", build.short_sha()), Some(schedule::AGAIN));
+                }
+            }
+            dev_channel::DevProbeOutcome::RefreshPending(Some(id)) => {
+                log(&format!("autoupdate watch (dev): plugin refresh pending for Commit {}", id.short_sha()));
+                remind(&format!("dev-{}-refresh", id.short_sha()), Some(schedule::AGAIN));
+            }
+            dev_channel::DevProbeOutcome::RefreshPending(None) => {
+                log("autoupdate watch (dev): plugin refresh pending");
+                remind("dev-refresh", Some(schedule::AGAIN));
+            }
+            dev_channel::DevProbeOutcome::UpToDate => {}
+        }
+        return Ok(String::new());
+    }
     if !autoupdate_enabled() {
-        return Ok(t!("автообновление отключено", "autoupdate: disabled", ar: "التحديث التلقائي: معطّل", ja: "自動更新: 無効", pt: "autoupdate: desativado", zh: "自动更新：已禁用", es: "autoupdate: desactivado", de: "autoupdate: deaktiviert", fr: "autoupdate : désactivé", tr: "autoupdate: devre dışı", tw: "自動更新：已停用", ko: "자동 업데이트: 사용 안 함", uk: "автооновлення: вимкнено", pl: "autoaktualizacja: wyłączona").into());
+        return Ok(t!("автообновление отключено", "autoupdate: disabled", ar: "التحديث التلقائي: معطّل", ja: "自動更新: 無効", pt: "autoupdate: desativado", zh: "自动更新：已禁用", cs: "autoaktualizace: vypnuta", es: "autoupdate: desactivado", de: "autoupdate: deaktiviert", fr: "autoupdate : désactivé", tr: "autoupdate: devre dışı", tw: "自動更新：已停用", ko: "자동 업데이트: 사용 안 함", uk: "автооновлення: вимкнено", pl: "autoaktualizacja: wyłączona").into());
     }
     if !internet_online() {
         return Ok("autoupdate watch: offline".into()); // the task only knows that some network is up
+    }
+    if i18n::install::dev_wait_baseline().is_some() {
+        let Some(v) = probe().inspect_err(|e| log(&format!("autoupdate watch (wait-stable): {e}")))? else {
+            return Ok(String::new());
+        };
+        if !dev_channel::stable_allowed_by_wait(&v) {
+            return Ok(String::new());
+        }
     }
     if i18n::install::notify_only_enabled() {
         if let Some(v) = probe_latest().inspect_err(|e| log(&format!("autoupdate watch: {e}")))? {

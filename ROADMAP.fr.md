@@ -10,6 +10,7 @@ Chaque élément indique le niveau de vérification : **tests** (tests unitaires
 
 - **Mélangeur de volume intégré** (*compilé, testé ; jamais lancé sur un système réel*) : le bouton du mélangeur dans les réglages rapides et le menu du haut-parleur ouvrent désormais un panneau intégré avec changement de sortie audio et curseurs par application, au lieu de lancer l’ancien `SndVol.exe`.
 - **Programmes discrets en arrière-plan** (*testé ; jamais lancé sur un système réel, gain non mesuré*) : une nouvelle option de la page Vitesse, désactivée par défaut : les programmes dont toutes les fenêtres sont réduites passent en mode efficacité avec une priorité mémoire plus basse, et retrouvent leur pleine vitesse dès qu’une fenêtre est restaurée.
+- **Canal de mise à jour développeur** (*tests, aperçus UI isolés ; jamais lancé sur un système réel*) : option facultative **Recevoir les versions de développement** (désactivée par défaut) dans Paramètres WinRust → Mises à jour WinRust et dans WinRust Updater. La recherche est anonyme. Si les mises à jour automatiques sont activées et « Notifier uniquement » désactivé, WinRust installe automatiquement les versions signées et vérifiées. Les téléchargements non signés depuis Actions utilisent Git Credential Manager sans élévation et exigent une confirmation à chaque installation. À la désactivation, vous pouvez restaurer la version Stable signée ou attendre la prochaine version Stable. Le suivi distingue les commits de même version et permet de réessayer une mise à jour interrompue des modules.
 
 ### v0.8.9
 

@@ -32,8 +32,24 @@ pub(super) unsafe fn paint_bar(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32) {
                 Prompt::Key(n, true) => tf!("Пароль «{}» (пусто: открытая)", "Password for \"{}\" (empty: open)", ja: "「{}」のパスワード (空欄: オープン)", pt: "Senha de \"{}\" (vazio: aberta)", zh: "“{}”的密码（留空：开放网络）", es: "Contraseña para «{}» (vacía: red abierta)", de: "Kennwort für „{}“ (leer: offen)", fr: "Mot de passe pour « {} » (vide : réseau ouvert)", tr: "\"{}\" için parola (boş bırakın: açık ağ)", tw: "「{}」的密碼（留空：開放式網路）", uk: "Пароль «{}» (порожньо: відкрита)", ar: "كلمة المرور لـ\"{}\" (فارغ: مفتوحة)", pl: "Hasło do „{}” (puste: sieć otwarta)", n.ssid),
                 Prompt::Key(n, false) => tf!("Пароль «{}»", "Password for \"{}\"", ja: "「{}」のパスワード", pt: "Senha de \"{}\"", zh: "“{}”的密码", es: "Contraseña para «{}»", de: "Kennwort für „{}“", fr: "Mot de passe pour « {} »", tr: "\"{}\" için parola", tw: "「{}」的密碼", uk: "Пароль «{}»", ar: "كلمة المرور لـ\"{}\"", pl: "Hasło do „{}”", n.ssid),
             };
-            let label = a.msg.clone().unwrap_or(ask);
-            text(mem, body, &label, RECT { left: r.left + p(18), right: e.left - p(14), ..r }, if a.msg.is_some() { winrust_common::style::BAD } else { t.fg }, DT_LEFT);
+            let mut label = RECT { left: r.left + p(18), right: e.left - p(14), ..r };
+            if let (Prompt::Dns(_), Some(msg)) = (pr, &a.msg) {
+                use winrust_common::dwrite::{draw_text, measure_text};
+                let flags = DT_WORDBREAK | DT_NOPREFIX | DT_END_ELLIPSIS;
+                SetBkMode(mem, TRANSPARENT as _);
+                // A narrow window may need the smaller hint font to fit the whole error beside the edit.
+                for font in [body, a.fonts[3]] {
+                    SelectObject(mem, font as _);
+                    let h = measure_text(mem, msg, label.right - label.left, flags).1;
+                    if h <= label.bottom - label.top {
+                        label.top += (label.bottom - label.top - h) / 2;
+                        break;
+                    }
+                }
+                draw_text(mem, msg, label, winrust_common::style::BAD, flags);
+            } else {
+                text(mem, body, a.msg.as_deref().unwrap_or(&ask), label, if a.msg.is_some() { winrust_common::style::BAD } else { t.fg }, DT_LEFT);
+            }
         } else if let Some(m) = &a.msg {
             shape(mem, r, t.sep, rad);
             shape(mem, inset(r, 1), t.card, rad);

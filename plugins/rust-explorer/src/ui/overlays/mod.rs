@@ -179,6 +179,22 @@ pub(crate) unsafe fn draw_link_arrows_for(list: HWND, dc: HDC, cr: RECT, clip: R
     }
 }
 
+/// In Explorer-themed icon views, ComCtl32 paints an expanded selected item on top of lower rows using a
+/// translucent `LVP_LISTITEM` fill, letting the thumbnail and text underneath bleed through. Filling the
+/// item's full bounding rectangle with opaque `listbg()` (white in light mode, dark in dark mode) right
+/// before ComCtl32 draws the selected item keeps expanded long filenames crisp and completely opaque.
+pub(crate) unsafe fn opaque_selected_backing(list: HWND, cd: &NMLVCUSTOMDRAW) {
+    if desk() || cd.dwItemType != LVCDI_ITEM { return; }
+    let i = cd.nmcd.dwItemSpec;
+    let selected = (cd.nmcd.uItemState & CDIS_SELECTED) != 0
+        || (SendMessageW(list, LVM_GETITEMSTATE, i, LVIS_SELECTED as isize) as u32 & LVIS_SELECTED) != 0;
+    if !selected { return; }
+    let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
+    if SendMessageW(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize) != 0 && non_empty_rect(r) {
+        fill_rect_solid(cd.nmcd.hdc, &r, listbg());
+    }
+}
+
 /// Custom-draw handler for the ungrouped icon/thumbnail/list view: ignores layout/measurement notifications and
 /// active transitions, collects genuinely painted items, and paints overlays once on completed surface POSTPAINT.
 pub(crate) unsafe fn icon_list_draw(cd: &NMLVCUSTOMDRAW) -> LRESULT {
@@ -191,7 +207,10 @@ pub(crate) unsafe fn icon_list_draw(cd: &NMLVCUSTOMDRAW) -> LRESULT {
             (CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT) as isize
         }
         CDDS_ITEMPREPAINT => {
-            if cd.dwItemType == LVCDI_ITEM { record_painted_item(list, cd.nmcd.hdc, cd.nmcd.dwItemSpec); }
+            if cd.dwItemType == LVCDI_ITEM {
+                record_painted_item(list, cd.nmcd.hdc, cd.nmcd.dwItemSpec);
+                opaque_selected_backing(list, cd);
+            }
             CDRF_DODEFAULT as isize
         }
         CDDS_POSTPAINT => {

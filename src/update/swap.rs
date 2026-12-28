@@ -66,6 +66,22 @@ pub(crate) fn sweep_target(t: &Path, restore: bool) {
 }
 
 pub(crate) fn swap_all(new: &Path, targets: &[PathBuf]) -> Result<(), String> {
+    swap_with_backups(new, targets).map(drop)
+}
+
+/// Keep the path chosen by this swap. An older, still running launcher may also have a backup.
+pub(crate) fn swap_launcher(new: &Path, target: &Path) -> Result<PathBuf, String> {
+    let target = target.to_owned();
+    let mut done = swap_with_backups(new, std::slice::from_ref(&target))?;
+    Ok(done.pop().expect("one launcher target").1)
+}
+
+/// Replace in one rename. A missing or busy backup must never leave WinRust.exe absent.
+pub(crate) fn restore_launcher(target: &Path, backup: PathBuf) -> Result<(), String> {
+    fs::rename(&backup, target).map_err(|e| format!("{}: {e}", backup.display()))
+}
+
+fn swap_with_backups<'a>(new: &Path, targets: &'a [PathBuf]) -> Result<Vec<(&'a PathBuf, PathBuf)>, String> {
     let err = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
     for t in targets {
         let stage = with_ext(t, "new");
@@ -94,7 +110,7 @@ pub(crate) fn swap_all(new: &Path, targets: &[PathBuf]) -> Result<(), String> {
             }
         }
     }
-    Ok(())
+    Ok(done)
 }
 
 /// Removes a folder, trying again for up to `tries` x 100 ms: a program that was just ended holds its exe a little longer.
@@ -278,6 +294,41 @@ mod tests {
         fs::rename(&t, &old).unwrap();
         sweep_target(&t, false);
         assert!(!t.exists() && !old.exists());
+    }
+
+    #[test]
+    fn launcher_rollback_keeps_live_file_when_backup_is_locked_then_retries() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = dir("launcher-locked");
+        let (t, n) = (d.join("WinRust.exe"), d.join("staged.exe"));
+        fs::write(&t, "original").unwrap();
+        fs::write(&n, "new").unwrap();
+        let backup = swap_launcher(&n, &t).unwrap();
+        let lock = fs::OpenOptions::new().read(true).share_mode(0).open(&backup).unwrap();
+        assert!(restore_launcher(&t, backup.clone()).is_err());
+        assert_eq!(fs::read_to_string(&t).unwrap(), "new");
+        drop(lock);
+        restore_launcher(&t, backup).unwrap();
+        assert_eq!(fs::read_to_string(&t).unwrap(), "original");
+    }
+
+    #[test]
+    fn launcher_rollback_never_substitutes_an_older_backup() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = dir("launcher-missing");
+        let (t, n) = (d.join("WinRust.exe"), d.join("staged.exe"));
+        let older = d.join("WinRust.exe.old");
+        fs::write(&older, "v1").unwrap();
+        let lock = fs::OpenOptions::new().read(true).share_mode(0).open(&older).unwrap();
+        fs::write(&t, "v2").unwrap();
+        fs::write(&n, "v3").unwrap();
+        let backup = swap_launcher(&n, &t).unwrap();
+        drop(lock);
+        assert_eq!(fs::read_to_string(&backup).unwrap(), "v2");
+        fs::remove_file(&backup).unwrap();
+        assert!(restore_launcher(&t, backup).is_err());
+        assert_eq!(fs::read_to_string(&t).unwrap(), "v3");
+        assert_eq!(fs::read_to_string(&older).unwrap(), "v1");
     }
 
     #[test]

@@ -27,6 +27,13 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                     say(if ext::uninstall(&c) { tf!("Запущено удаление «{}»", "Uninstalling \"{}\"", ar: "جارٍ إلغاء تثبيت \"{}\"", ja: "「{}」をアンインストールしています", pt: "Desinstalando \"{}\"", zh: "正在卸载“{}”", es: "Desinstalando «{}»", de: "„{}“ wird deinstalliert", fr: "Désinstallation de « {} »", tr: "\"{}\" kaldırılıyor", tw: "正在解除安裝「{}」", uk: "Запущено видалення «{}»", pl: "Odinstalowywanie „{}”", label) } else { tf!("Не удалось запустить удаление «{}»", "Could not start uninstalling \"{}\"", ar: "تعذر بدء إلغاء تثبيت \"{}\"", ja: "「{}」のアンインストールを開始できませんでした", pt: "Não foi possível iniciar a desinstalação de \"{}\"", zh: "无法开始卸载“{}”", es: "No se pudo iniciar la desinstalación de «{}»", de: "Deinstallation von „{}“ konnte nicht gestartet werden", fr: "Impossible de démarrer la désinstallation de « {} »", tr: "\"{}\" kaldırma işlemi başlatılamadı", tw: "無法開始解除安裝「{}」", uk: "Не вдалося запустити видалення «{}»", pl: "Nie udało się rozpocząć odinstalowywania „{}”", label) });
                 }
             }
+            // many drivers at once
+            Cmd::Install(wu::Which::All) => {
+                if once_more(label) {
+                    wu::install(wu::Which::All, ping);
+                    ping();
+                }
+            }
             Cmd::Restore(path) => {
                 if once_more(label) {
                     security::restore(path);
@@ -197,10 +204,17 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                             say(t!("Мастер передачи файлов Bluetooth (fsquirt.exe) не найден", "The Bluetooth file transfer wizard (fsquirt.exe) was not found", ar: "لم يتم العثور على معالج نقل ملفات Bluetooth (fsquirt.exe)", ja: "Bluetooth ファイル転送ウィザード (fsquirt.exe) が見つかりません", pt: "O assistente de transferência de arquivos Bluetooth (fsquirt.exe) não foi encontrado", zh: "找不到蓝牙文件传输向导（fsquirt.exe）", es: "No se encontró el asistente de transferencia de archivos Bluetooth (fsquirt.exe)", de: "Der Bluetooth-Dateiübertragungs-Assistent (fsquirt.exe) wurde nicht gefunden", fr: "L’assistant de transfert de fichiers Bluetooth (fsquirt.exe) est introuvable", tr: "Bluetooth dosya aktarım sihirbazı (fsquirt.exe) bulunamadı", tw: "找不到藍牙檔案傳輸精靈（fsquirt.exe）", uk: "Майстер передавання файлів Bluetooth (fsquirt.exe) не знайдено", pl: "Nie znaleziono kreatora transferu plików Bluetooth (fsquirt.exe)").into());
                         }
                     }
-                    Cmd::WinRustUpdate => check_winrust_unelevated(),
+                    Cmd::WinRustUpdate => check_winrust_for_channel(),
                     Cmd::WinRustApply(ver) => run_winrust_apply(ver.clone()),
                     Cmd::WinRustRestart(id) => run_winrust_restart(Some(id)),
                     Cmd::WinRustRestartAll => run_winrust_restart(None),
+                    Cmd::WinRustDevRetry => retry_dev_plugin_refresh(),
+                    Cmd::WinRustDevDownload => download_dev_build(hwnd),
+                    Cmd::WinRustDevOpenUrl(url) => open_dev_url(&url),
+                    Cmd::WinRustDevOpenFolder(dir) => open_dev_folder(&dir),
+                    Cmd::WinRustDevInstallSigned(sha, rid) => install_signed_dev(sha, rid),
+                    Cmd::WinRustDevInstallUnsigned => install_unsigned_dev(hwnd),
+                    Cmd::WinRustDevReturnStable => toggle_dev_channel(hwnd),
                     Cmd::Check => {
                         wu::check(ping);
                         ping();
@@ -209,8 +223,8 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                         if let Ok(mut order) = APP_ORDER.lock() { *order = order.next(); }
                         ping();
                     }
-                    Cmd::Install | Cmd::InstallPicked | Cmd::InstallAll => {
-                        wu::install(match c { Cmd::Install => wu::Which::Available, Cmd::InstallPicked => wu::Which::Picked, _ => wu::Which::All }, ping);
+                    Cmd::Install(which) => {
+                        wu::install(which, ping);
                         ping();
                     }
                     Cmd::Reveal(path) => {
@@ -231,6 +245,11 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                         }
                     }
                     Cmd::NativeSettings(uri) => winrust_common::settings::open_native(uri),
+                    Cmd::AdapterStatus(guid, up) => {
+                        if !net::status::open(hwnd, &guid, up) {
+                            say(t!("Не удалось открыть состояние адаптера", "Could not open adapter status", ar: "تعذّر فتح حالة المحوّل", ja: "アダプターの状態を開けませんでした", pt: "Não foi possível abrir o status do adaptador", zh: "无法打开适配器状态", cs: "Nepodařilo se otevřít stav adaptéru", es: "No se pudo abrir el estado del adaptador", de: "Adapterstatus konnte nicht geöffnet werden", fr: "Impossible d’ouvrir l’état de la carte", tr: "Bağdaştırıcı durumu açılamadı", tw: "無法開啟介面卡狀態", ko: "어댑터 상태를 열 수 없습니다", uk: "Не вдалося відкрити стан адаптера", pl: "Nie udało się otworzyć stanu karty").into());
+                        }
+                    }
                     Cmd::Uninstall(..) | Cmd::BtDevice(_) | Cmd::Restore(_) | Cmd::RemoveExclusion(_) | Cmd::RemoveVideo(_) => {}
                 }
             }

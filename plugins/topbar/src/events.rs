@@ -142,12 +142,16 @@ pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Access
             second::notches();
             clear_bar_reveal();
             fs_update(bar); // EVENT_SYSTEM_FOREGROUND: the active button and fullscreen may change
+            paint::sync_opaque_maximized(bar);
             if opt(Opt::NoLang) == 0 || mac_dock() {
                 refresh_lang();
             }
             true
         }
         _ => {
+            if fullscreen::win_event_checks_fullscreen(ev, w as isize, FS_WND.get()) {
+                fs_update(bar);
+            }
             let known = known();
             let top = if known { false } else { top() };
             let visible = if top { IsWindowVisible(w) != 0 } else { false };
@@ -194,7 +198,7 @@ pub(super) unsafe fn view_sig() -> u64 {
     });
     let p = pal();
     (uncombine(), GetForegroundWindow() as usize, BAT.get(), (CHARGING.load(Relaxed), SAVER.load(Relaxed)), VOL.get(), WIFI.get(), INET.get(), EXPLORER_UP.load(Relaxed), clock_texts()).hash(&mut h);
-    (style().name(), p.bg, p.text, p.accent, i18n::style::bar_opacity(), opt(Opt::FlatBar), i18n::style::glass_cfg(), i18n::style::icon_size(), i18n::style::custom_colors()).hash(&mut h);
+    (style().name(), p.bg, p.text, p.accent, i18n::style::bar_opacity(), opt(Opt::OpaqueMaximized), opt(Opt::FlatBar), i18n::style::glass_cfg(), i18n::style::icon_size(), i18n::style::custom_colors()).hash(&mut h);
     PINS.with_borrow(|pins| pins.iter().for_each(|p| (p.icon as usize, p.file_manager).hash(&mut h)));
     TAPPS.with_borrow(|t| t.iter().for_each(|x| (x.hwnd as usize, x.uid, x.icon as usize, x.hidden, &x.tip).hash(&mut h)));
     h.finish()

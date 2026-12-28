@@ -202,28 +202,52 @@ fn filtered_all() -> (Vec<usize>, Seg) {
         // the programs only a search found are no part of the list, unless pinned
         grouped(&keys, v, &lock_open_group()).into_iter().enumerate().filter(|&(n, i)| n < first || !apps[i].loose).map(|(_, i)| i).collect()
     } else {
-        // typed in the wrong layout: those matches come after the direct ones
-        let fq = flip_layout(&q);
-        let same_layout = fq == q;
-        let (q, fq) = (Query::new(&q), Query::new(&fq));
-        let mut v: Vec<(u8, u32, u8, usize)> = winrust_common::usage::with(|usage_map| apps
-            .iter()
-            .enumerate()
-            .filter(|(_, a)| !a.is_group)
-            .filter_map(|(i, a)| {
-                // a Chinese name's pinyin (full and initials) matches after its own letters
-                let s = score_query(&a.lower, &a.initials, &q)
-                    .or_else(|| a.pinyin.iter().filter_map(|(full, ini)| score_query(full, ini, &q)).min().map(|s| s + 4))
-                    .or_else(|| if same_layout { None } else { score_query(&a.lower, &a.initials, &fq).map(|s| s + 4) })?;
-                let u = usage_map.get(&a.lower).copied().unwrap_or(0);
-                Some((winrust_common::apps::rank_level(s), u32::MAX - u, s, i))
-            })
-            .collect());
-        v.sort_unstable(); // kind of match (rank_level), then most launched, then best match, then alphabetical (the list is sorted by name)
-        v.into_iter().map(|x| x.3).collect()
+        winrust_common::usage::with(|used| search(&apps, &q, |name| used.get(name).copied().unwrap_or(0)))
     };
     FILTER_CACHE.set(Some((key, res.clone(), seg)));
     (res, seg)
+}
+
+/// The entries that `q` (lower case, not empty) finds, best first. `uses`: the launches of an app by its lower-case name.
+pub(super) fn search(apps: &[AppEntry], q: &str, uses: impl Fn(&str) -> u32) -> Vec<usize> {
+    // typed in the wrong layout: those matches come after the direct ones
+    let flipped = flip_layout(q);
+    let same_layout = flipped == q;
+    let (query, fquery) = (Query::new(q), Query::new(&flipped));
+    let mut v: Vec<(u8, u32, u8, usize)> = apps
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| !a.is_group)
+        .filter_map(|(i, a)| {
+            // a Chinese name's pinyin (full and initials) matches after its own letters
+            let s = score_query(&a.lower, &a.initials, &query)
+                .or_else(|| a.pinyin.iter().filter_map(|(full, ini)| score_query(full, ini, &query)).min().map(|s| s + 4))
+                .or_else(|| if same_layout { None } else { score_query(&a.lower, &a.initials, &fquery).map(|s| s + 4) })
+                .or_else(|| (runs(&a.program, q) || runs(&a.program, &flipped)).then_some(8))?; // after every match by name
+            Some((winrust_common::apps::rank_level(s), u32::MAX - uses(&a.lower), s, i))
+        })
+        .collect();
+    v.sort_unstable(); // kind of match (rank_level), then most launched, then best match, then alphabetical (the list is sorted by name)
+    let mut found: Vec<usize> = v.into_iter().map(|x| x.3).collect();
+    // a loose file that is the very program of an app found too is no second row: the app takes the better place of the two
+    let mut row = 0;
+    while let Some(&i) = found.get(row) {
+        match found.iter().position(|&app| apps[i].loose && !apps[app].program.is_empty() && apps[i].path_is(&apps[app].program)) {
+            Some(app) => {
+                found[row.min(app)] = found[app];
+                found.remove(row.max(app));
+            }
+            None => row += 1,
+        }
+    }
+    found
+}
+
+/// Whether `q` starts the file name of `program`: "regedit" and "regedit.exe" find Registry Editor. A shorter one than
+/// three letters would bring too many, so it counts only when it is the whole name.
+fn runs(program: &str, q: &str) -> bool {
+    let file = program.rsplit('\\').next().unwrap_or_default();
+    file.starts_with(q) && (q.chars().count() >= 3 || file.strip_suffix(".exe") == Some(q))
 }
 
 /// The row the arrows pick. With no explicit selection, Down starts at the first row and Up at the last;
