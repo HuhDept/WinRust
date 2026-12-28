@@ -7,14 +7,14 @@ use std::{mem::size_of, sync::OnceLock};
 const CURRENT_VERSION_KEY: &str = r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion";
 
 /// Parses a `CurrentBuildNumber` registry string without panicking on whitespace or malformed values.
-pub(crate) fn parse_build(text: Option<&str>) -> Option<u32> {
+fn parse_build(text: Option<&str>) -> Option<u32> {
     text.and_then(|s| s.trim().parse().ok())
 }
 
 /// Composes `(major, minor, build, ubr)` from `RtlGetVersion` output, registry fallback values, and `UBR`.
 ///
 /// Pure helper so fallback and boundary behavior are unit-tested without Win32 calls.
-pub const fn compose(
+const fn compose(
     rtl: Option<(u32, u32, u32)>,
     reg_major: Option<u32>,
     reg_minor: Option<u32>,
@@ -33,14 +33,24 @@ pub const fn compose(
     (major, minor, build, ubr)
 }
 
+/// Normalizes enablement-package builds to their shared servicing base (23H2 22631 -> 22621, 25H2 26200 -> 26100).
+const fn servicing_base(build: u32) -> u32 {
+    match build {
+        22631 => 22621,
+        26200 => 26100,
+        _ => build,
+    }
+}
+
 /// True when `version` `(major, minor, build, ubr)` is at least `(min_build, min_ubr)`.
 ///
-/// Windows 11 24H2/25H2 (26100/26200) and 22H2/23H2 (22621/22631) share servicing UBR lines through
-/// enablement packages. Lexicographic `(build, ubr)` comparison works in practice because 25H2 GA
-/// started with a higher UBR than 4770 (so any 26200 build satisfies `26100.4770+` and `26100.2605+`).
+/// Enablement-package builds that share a servicing line (22631/22621 and 26200/26100) are normalized
+/// to their base build before comparison so UBR thresholds apply accurately across the servicing line.
 pub const fn build_ubr_at_least(version: (u32, u32, u32, u32), min_build: u32, min_ubr: u32) -> bool {
     let (_, _, build, ubr) = version;
-    build > min_build || (build == min_build && ubr >= min_ubr)
+    let base = servicing_base(build);
+    let min_base = servicing_base(min_build);
+    base > min_base || (base == min_base && ubr >= min_ubr)
 }
 
 fn rtl_get_version() -> Option<(u32, u32, u32)> {
@@ -112,8 +122,16 @@ mod tests {
         assert!(build_ubr_at_least((10, 0, 26100, 4770), 26100, 4770));
         assert!(build_ubr_at_least((10, 0, 26100, 4771), 26100, 4770));
 
-        // Higher build with UBR 0 still satisfies earlier build threshold (e.g. 25H2 26200)
-        assert!(build_ubr_at_least((10, 0, 26200, 0), 26100, 4770));
+        // Shared servicing lines (22631/22621 and 26200/26100) compare UBR on the same base
+        assert!(!build_ubr_at_least((10, 0, 22631, 4169), 22621, 6000));
+        assert!(build_ubr_at_least((10, 0, 22631, 6000), 22621, 6000));
+        assert!(!build_ubr_at_least((10, 0, 26200, 5200), 26100, 6000));
+        assert!(build_ubr_at_least((10, 0, 26200, 6000), 26100, 6000));
+        assert!(build_ubr_at_least((10, 0, 26200, 4770), 26100, 4770));
+        assert!(!build_ubr_at_least((10, 0, 26200, 0), 26100, 4770));
+
+        // Truly newer build line still passes older build thresholds regardless of UBR
+        assert!(build_ubr_at_least((10, 0, 27000, 0), 26100, 4770));
 
         // Older build with very high UBR never satisfies newer build threshold
         assert!(!build_ubr_at_least((10, 0, 22631, 9999), 26100, 2605));
@@ -160,7 +178,8 @@ mod tests {
         assert!(build > 0, "expected non-zero build number, got {build}");
         assert_eq!(windows_build(), build);
         assert_eq!(win11(), build >= 22000);
+        assert_eq!(ubr, crate::reg::get_dword(CURRENT_VERSION_KEY, "UBR").unwrap_or(0));
         assert!(windows_build_at_least(build, ubr));
-        assert!(!windows_build_at_least(build.saturating_add(1), 0));
+        assert!(!windows_build_at_least(build.saturating_add(1000), 0));
     }
 }
