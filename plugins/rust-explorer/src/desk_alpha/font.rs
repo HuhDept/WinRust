@@ -5,10 +5,18 @@ use crate::ui;
 // ---------- Native Icon Font & Per-Item Cached Shadowed Labels ----------
 
 thread_local! {
-    /// Last (custom UI face, DPI generation, label size) used for the desktop label font.
+    /// Last (custom UI face, primary-monitor DPI, label size) used for the desktop label font.
     /// A change to any of these invalidates the cached label bitmaps; the per-item monitor DPI is
     /// already part of `LabelKey` and must not clear the whole cache on every monitor switch.
     static FONT_KEY: RefCell<(String, u32, u32)> = const { RefCell::new((String::new(), 0, 0)) };
+}
+
+/// The cache key above: the face, the primary-monitor DPI the base font was normalised at
+/// (`query_dpi`, the same value `SYS_FONT` is keyed on) and the user's label size. Deliberately not
+/// the global DPI generation (#3837): a new window on a differently scaled monitor bumps that
+/// generation without the desktop font changing, which used to clear every label bitmap.
+fn font_key(face: &str, query_dpi: u32, label: u32) -> (String, u32, u32) {
+    (face.to_string(), query_dpi, label)
 }
 
 /// Writes `face` into `lf.lfFaceName`, truncated to LOGFONT's 32-unit limit.
@@ -64,7 +72,7 @@ pub(crate) unsafe fn desktop_logfont_for_dpi(dpi: u32) -> LOGFONTW {
     let physical = (lf.lfHeight.abs() as f32 * scale).round() as i32;
     let h = crate::desk_metrics::label_font_px(physical, scale).round() as i32;
     lf.lfHeight = -crate::desk_metrics::scaled_label_px(h, label).clamp(9, 96);
-    let key = (face, ui::dpi_gen(), label);
+    let key = font_key(&face, query_dpi, label);
     let changed = FONT_KEY.with_borrow_mut(|prev| { if *prev == key { false } else { *prev = key; true } });
     if changed { LABELS.with_borrow_mut(|m| m.clear()); }
     lf
@@ -283,7 +291,7 @@ pub(super) fn label_width(icon_px: i32, cell_w: i32, rim: i32, pad_x: i32) -> i3
 mod dpi_tests {
     use super::*;
 
-    fn font_key() -> (String, u32, u32) {
+    fn stored_font_key() -> (String, u32, u32) {
         FONT_KEY.with_borrow(|k| k.clone())
     }
 
@@ -293,16 +301,36 @@ mod dpi_tests {
             super::super::label::clear_label_cache();
             assert!(SYS_FONT.with_borrow(|s| s.is_none()), "clearing the cache must drop the system font");
             let h96 = desktop_logfont_for_dpi(96).lfHeight.abs();
-            let key = font_key();
-            assert_eq!(key.1, crate::ui::dpi_gen());
+            let key = stored_font_key();
+            assert_eq!(key.1, crate::ui::dpi_default(), "the key holds the primary-monitor DPI the base font was normalised at");
             let h192 = desktop_logfont_for_dpi(192).lfHeight.abs();
             let h240 = desktop_logfont_for_dpi(240).lfHeight.abs();
-            assert_eq!(font_key(), key, "per-item monitor DPI must not thrash the global label cache");
+            assert_eq!(stored_font_key(), key, "per-item monitor DPI must not thrash the global label cache");
             assert!((h192 - h96 * 2).abs() <= 1, "200% must double the 100% label height: {h96} -> {h192}");
             assert!((h240 - h96 * 5 / 2).abs() <= 1, "250% must be 2.5x the 100% label height: {h96} -> {h240}");
             clear_font_cache();
-            assert_eq!(font_key().0, "");
+            assert_eq!(stored_font_key().0, "");
             assert!(SYS_FONT.with_borrow(|s| s.is_some()), "base font stays valid until clear_label_cache");
         }
+    }
+
+    #[test]
+    fn font_key_depends_on_face_query_dpi_and_label_only() {
+        let key = font_key("Segoe UI", 96, 2);
+        assert_eq!(key, font_key("Segoe UI", 96, 2));
+        assert_ne!(key, font_key("Consolas", 96, 2), "another face must invalidate");
+        assert_ne!(key, font_key("Segoe UI", 192, 2), "a primary-monitor DPI change must invalidate");
+        assert_ne!(key, font_key("Segoe UI", 96, 3), "another label size must invalidate");
+    }
+
+    #[test]
+    fn set_dpi_bumps_generation_only_when_dpi_changes() {
+        crate::ui::set_dpi(192);
+        let before = crate::ui::dpi_gen();
+        crate::ui::set_dpi(192);
+        assert_eq!(crate::ui::dpi_gen(), before, "same DPI again (a new window on the same monitor) must not bump");
+        crate::ui::set_dpi(96);
+        assert_eq!(crate::ui::dpi_gen(), before + 1, "a real DPI change must bump");
+        crate::ui::set_dpi(192); // back where this thread started, as far as the scale goes
     }
 }

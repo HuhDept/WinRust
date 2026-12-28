@@ -6,7 +6,7 @@
 // rs --install / --uninstall   (admin) run the server at every boot as a SYSTEM scheduled task.
 use std::{
     env,
-    fs::{self, File},
+    fs::File,
     io::{self, Read, Write},
     mem::{size_of, ManuallyDrop},
     os::windows::io::FromRawHandle,
@@ -29,8 +29,12 @@ use windows_sys::Win32::{
     System::{IO::DeviceIoControl, Ioctl::*, Pipes::*},
 };
 
+#[cfg(test)]
+use std::fs;
+
 mod index;
 mod install;
+mod io_prio;
 mod links;
 mod ntfs;
 mod refs;
@@ -57,7 +61,7 @@ fn pipe_security(allow: Option<&str>) -> Result<Option<SECURITY_ATTRIBUTES>, Str
 }
 
 fn start_ntfs_service(drive: char) -> Result<(Arc<Mutex<Shared>>, bool, usize), String> {
-    let h = open_volume(drive)?;
+    let h = open_volume_bg(drive)?;
     let j = journal(h)?; // read the cursor BEFORE scanning so no change is missed
     // A saved snapshot is only a head start: the journal replays everything that changed since it was written.
     let (idx, usn, loaded) = match load_saved(drive, &j) {

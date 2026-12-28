@@ -6,6 +6,7 @@ use super::*;
 use std::{cell::{Cell, RefCell}, collections::HashMap, path::Path};
 use windows_sys::Win32::{Graphics::Gdi::*, System::SystemInformation::GetTickCount64};
 
+mod dialog_dpi;
 mod frame;
 mod thumb_rename;
 mod list_draw;
@@ -38,6 +39,7 @@ pub(crate) mod fitted;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use dialog_dpi::*;
 pub(crate) use frame::freeze;
 pub use frame::{dark_mode, dark_title, show_painted, restyle, style_browser_list, style_list};
 pub use thumb_rename::{DETAILS_ROW_H, ROW_H, begin_rename, clamp_rename_pos, end_rename, row_height};
@@ -193,19 +195,6 @@ thread_local! {
 
 }
 
-/// Effective DPI of the monitor containing physical point `(x, y)`; falls back to the process scale.
-pub(crate) fn dpi_at(x: i32, y: i32) -> u32 {
-    unsafe {
-        use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
-        let mon = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
-        let (mut dx, mut dy) = (0, 0);
-        if !mon.is_null() && GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) == 0 && dx != 0 { return dx; }
-    }
-    (SCALE.get() * 96.0).round().max(96.0) as u32
-}
-
-/// Primary monitor's effective DPI (the desktop's own DPI authority on a single-scale display).
-pub(crate) fn dpi_default() -> u32 { dpi_at(0, 0) }
 pub(crate) fn dpi_gen() -> u32 { DPI_GEN.get() }
 
 pub fn init_scale() {
@@ -218,9 +207,9 @@ pub fn init_scale() {
 
 pub fn set_dpi(dpi: u32) {
     if dpi != 0 {
+        if (SCALE.get() * 96.0).round() as u32 != dpi { DPI_GEN.set(DPI_GEN.get().wrapping_add(1)); } // only a real change bumps (#3837)
         SCALE.set(dpi as f32 / 96.0);
         NEW_W.set(0);
-        DPI_GEN.set(DPI_GEN.get().wrapping_add(1));
     }
 }
 
