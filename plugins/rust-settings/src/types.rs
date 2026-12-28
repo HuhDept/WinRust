@@ -1,6 +1,6 @@
 //! Shared UI row, command, action, prompt, and geometry types for rust-settings.
 
-use crate::{audio, bright, ext, live, menu, net, overview, power, sidebar, wifi};
+use crate::{audio, bright, ext, live, menu, net, overview, power, sidebar, wifi, wu};
 use windows_sys::Win32::Foundation::RECT;
 
 pub(crate) enum Row {
@@ -165,10 +165,9 @@ pub(crate) enum Cmd {
     AppsSort,
     BtFiles(&'static str), // fsquirt.exe -send / -receive
     Check,
-    Install,
-    InstallPicked,
+    Install(wu::Which),
     PickUpdate(String),
-    PickAllUpdates, InstallAll, // every optional update; everything that waits
+    PickAllUpdates, // every optional update
     Wallpaper, LockWallpaper, LockFromDesktop,
     /// Opens a site with free wallpapers in the browser.
     WallpaperSite(&'static str),

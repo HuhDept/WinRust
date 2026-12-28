@@ -99,7 +99,6 @@ impl StaleCheck {
 }
 
 /// curl.exe ships with Windows 10 1803+ and Windows 11 (schannel TLS, the system's certificates).
-/// shortcut: no proxy from the user's settings (the task runs as SYSTEM); switch to WinHTTP if someone needs one.
 pub(super) struct CurlTransport;
 
 impl ReleaseTransport for CurlTransport {
@@ -107,6 +106,7 @@ impl ReleaseTransport for CurlTransport {
         let o = Command::new(i18n::launch::system_program("curl.exe"))
             // -q first: the .curlrc of the user would be read with our rights, and it can name a file to write
             .args(["-q", "-sSL", "--proto", "=https", "--proto-redir", "=https", "--retry", "2", "--max-time", "600", "-w", "%{http_code}", "-o", &dst.to_string_lossy(), url])
+            .args(i18n::proxy::curl_args())
             .creation_flags(0x0800_0000)
             .output()
             .map_err(|e| i18n::install::friendly_update_error(&e.to_string()))?;

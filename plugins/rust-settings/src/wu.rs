@@ -60,10 +60,14 @@ pub fn pick(id: &str) {
 
 /// Picks every optional update, or unpicks them when all are picked.
 pub fn pick_all() {
-    with(|s| s.picked = if s.all_picked() { Vec::new() } else { s.optional_ids() });
+    with(State::toggle_all);
 }
 
 impl State {
+    fn toggle_all(&mut self) {
+        self.picked = if self.all_picked() { Vec::new() } else { self.optional_ids() };
+    }
+
     fn optional_ids(&self) -> Vec<String> {
         self.found.iter().flatten().filter(|f| f.optional).map(|f| f.id.clone()).collect()
     }
@@ -303,6 +307,16 @@ mod tests {
         let mut later = s.found.clone().unwrap();
         later.extend([update("firmware", true), update("defender", false)]);
         assert_eq!(installs(&s, Which::All, &later), ["security", "driver", "preview", "defender"]);
+    }
+
+    #[test]
+    fn select_all_picks_every_optional_update_then_clears_them() {
+        let mut s = found();
+        s.picked = vec!["preview".into()];
+        s.toggle_all();
+        assert_eq!(s.picked, ["driver", "preview"], "the ones not picked yet are added");
+        s.toggle_all();
+        assert!(s.picked.is_empty());
     }
 
     #[test]
