@@ -88,7 +88,7 @@ impl IDropTarget_Impl for TabDrop_Impl {
 
 pub fn register_tab_drop(chrome: *mut c_void, main: isize) -> Result<()> {
     let t: IDropTarget = TabDrop { main, chrome: chrome as isize, dragged: Default::default(), right: Default::default() }.into();
-    unsafe { RegisterDragDrop(HWND(chrome), &t) }
+    super::drop::lifetime::register(HWND(chrome), &t)
 }
 
 #[cfg(test)]

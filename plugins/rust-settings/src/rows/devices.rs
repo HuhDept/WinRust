@@ -45,6 +45,63 @@ fn portal_row() -> Row {
     )
 }
 
+fn adapter_status_row(guid: String, up: bool) -> Row {
+    let label = if up {
+        t!(
+            "Состояние подключения…",
+            "Connection status…",
+            ar: "حالة الاتصال…",
+            ja: "接続の状態…",
+            pt: "Status da conexão…",
+            zh: "连接状态…",
+            cs: "Stav připojení…",
+            es: "Estado de la conexión…",
+            de: "Verbindungsstatus …",
+            fr: "État de la connexion…",
+            tr: "Bağlantı durumu…",
+            tw: "連線狀態…",
+            ko: "연결 상태…",
+            uk: "Стан підключення…",
+            pl: "Stan połączenia…"
+        )
+    } else {
+        t!(
+            "Свойства адаптера…",
+            "Adapter properties…",
+            ar: "خصائص المحوّل…",
+            ja: "アダプターのプロパティ…",
+            pt: "Propriedades do adaptador…",
+            zh: "适配器属性…",
+            cs: "Vlastnosti adaptéru…",
+            es: "Propiedades del adaptador…",
+            de: "Adaptereigenschaften …",
+            fr: "Propriétés de la carte…",
+            tr: "Bağdaştırıcı özellikleri…",
+            tw: "介面卡內容…",
+            ko: "어댑터 속성…",
+            uk: "Властивості адаптера…",
+            pl: "Właściwości karty…"
+        )
+    };
+    Row::Item(label.into(), String::new(), Cmd::AdapterStatus(guid, up))
+}
+
+fn push_adapter_rows(rows: &mut Vec<Row>, adapters: Vec<net::Adapter>, expanded: Option<&str>) {
+    for a in adapters {
+        let open = expanded == Some(a.name.as_str());
+        let details = if open { a.details() } else { vec![] };
+        let guid = a.guid.clone();
+        let up = a.up;
+        rows.push(Row::Adapter(a, open));
+        if open {
+            rows.extend(details.into_iter().map(|(l, v)| Row::Info(l, v)));
+            if net::status::is_braced_guid(&guid) {
+                rows.push(adapter_status_row(guid, up));
+            }
+        }
+    }
+}
+
 fn push_wifi_rows(rows: &mut Vec<Row>, networks: Vec<wifi::Net>, has_portal: bool) {
     for n in networks.into_iter().take(12) {
         let connected = n.connected;
@@ -69,12 +126,8 @@ pub(crate) fn network_rows() -> Vec<Row> {
     }
     let multi_ad = adapters.len() > 1;
     let dns_hint = net::dns::selected_adapter_from(&adapters).map(|ad| net::dns::preset_hint(ad, !multi_ad));
-    for a in adapters {
-        let open = EXPANDED.with_borrow(|e| e.as_deref() == Some(a.name.as_str()));
-        let details = if open { a.details() } else { vec![] };
-        rows.push(Row::Adapter(a, open));
-        rows.extend(details.into_iter().map(|(l, v)| Row::Info(l, v)));
-    }
+    let expanded = EXPANDED.with_borrow(|e| e.clone());
+    push_adapter_rows(&mut rows, adapters, expanded.as_deref());
     if let Some(hint) = dns_hint {
         rows.push(Row::Header("DNS".into()));
         if multi_ad {
@@ -272,7 +325,7 @@ pub(crate) fn bt_rows() -> Vec<Row> {
         }
         rows.push(head(t!("Устройства поблизости", "Nearby devices", ar: "الأجهزة القريبة", ja: "近くのデバイス", pt: "Dispositivos próximos", zh: "附近的设备", es: "Dispositivos cercanos", de: "Geräte in der Nähe", fr: "Appareils à proximité", tr: "Yakındaki aygıtlar", tw: "附近的裝置", uk: "Пристрої поблизу", pl: "Urządzenia w pobliżu")));
         rows.push(Row::Item(t!("Найти устройства", "Find devices", ar: "البحث عن الأجهزة", ja: "デバイスを検索", pt: "Procurar dispositivos", zh: "查找设备", es: "Buscar dispositivos", de: "Geräte suchen", fr: "Rechercher des appareils", tr: "Aygıtları bul", tw: "尋找裝置", uk: "Знайти пристрої", pl: "Znajdź urządzenia").into(), if s.scanning { t!("поиск…", "searching…", ar: "جارٍ البحث…", ja: "検索中…", pt: "procurando…", zh: "正在搜索…", es: "buscando…", de: "Suche läuft …", fr: "recherche…", tr: "aranıyor…", tw: "正在搜尋…", uk: "пошук…", pl: "wyszukiwanie…").into() } else { String::new() }, Cmd::BtScan));
-        for d in s.nearby.iter().filter(|d| !s.paired.iter().any(|p| p.id == d.id)) {
+        for d in s.nearby.iter().filter(|d| !s.paired.iter().any(|p| p.same_device(d))) {
             rows.push(Row::Item(d.name.clone(), t!("Сопрячь", "Pair", ar: "إقران", ja: "ペアリング", pt: "Parear", zh: "配对", es: "Emparejar", de: "Koppeln", fr: "Associer", tr: "Eşleştir", tw: "配對", uk: "Сполучити", pl: "Sparuj").into(), Cmd::BtPair(d.id.clone())));
         }
         // Explorer's tray icon for this is gone without Explorer (#341)
@@ -333,5 +386,33 @@ mod tests {
         assert!(matches!(rows[0], Row::Header(_)));
         assert!(matches!(rows[1], Row::Item(_, ref val, Cmd::ControlApplet("mmsys.cpl")) if val == "mmsys.cpl"));
         assert!(matches!(rows[2], Row::Item(_, _, Cmd::NativeSettings("ms-settings:sound"))));
+    }
+
+    #[test]
+    fn push_adapter_rows_adds_status_action_only_when_expanded_with_valid_guid() {
+        let mut collapsed = vec![];
+        push_adapter_rows(&mut collapsed, vec![adapter(false, true, Some(true))], None);
+        assert_eq!(collapsed.len(), 1);
+        assert!(matches!(collapsed[0], Row::Adapter(_, false)));
+
+        let mut expanded_up = vec![];
+        push_adapter_rows(&mut expanded_up, vec![adapter(false, true, Some(true))], Some("Net"));
+        assert!(matches!(
+            expanded_up.last(),
+            Some(Row::Item(_, v, Cmd::AdapterStatus(g, true))) if v.is_empty() && g == "{00000000-0000-0000-0000-000000000001}"
+        ));
+
+        let mut expanded_down = vec![];
+        push_adapter_rows(&mut expanded_down, vec![adapter(false, false, None)], Some("Net"));
+        assert!(matches!(
+            expanded_down.last(),
+            Some(Row::Item(_, v, Cmd::AdapterStatus(g, false))) if v.is_empty() && g == "{00000000-0000-0000-0000-000000000001}"
+        ));
+
+        let mut bad_guid = adapter(false, true, Some(true));
+        bad_guid.guid = "not-a-guid".into();
+        let mut expanded_bad = vec![];
+        push_adapter_rows(&mut expanded_bad, vec![bad_guid], Some("Net"));
+        assert!(expanded_bad.iter().all(|r| !matches!(r, Row::Item(_, _, Cmd::AdapterStatus(..)))));
     }
 }

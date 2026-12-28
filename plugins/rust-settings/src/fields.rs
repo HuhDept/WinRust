@@ -29,6 +29,43 @@ pub(super) unsafe fn open_app_search(hwnd: HWND) {
 
 pub(super) static EDIT_PROC: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 
+thread_local! {
+    static SETTING_APP_SEARCH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+struct SearchGuard(bool);
+impl Drop for SearchGuard {
+    fn drop(&mut self) { SETTING_APP_SEARCH.set(self.0); }
+}
+
+pub(crate) fn setting_app_search() -> bool { SETTING_APP_SEARCH.get() }
+
+/// Updates the Apps search box text without triggering a user-edit `EN_CHANGE` cycle.
+pub(crate) unsafe fn set_app_search_text(hwnd: HWND, text: &str) {
+    unsafe {
+        let ed = GetDlgItem(hwnd, APP_SEARCH);
+        if ed.is_null() { return; }
+        let _guard = SearchGuard(SETTING_APP_SEARCH.replace(true));
+        SetWindowTextW(ed, wide(text).as_ptr());
+        let n = text.encode_utf16().count();
+        SendMessageW(ed, EM_SETSEL, n, n as isize);
+    }
+}
+
+/// Pre-fills the Installed apps search box from a CLI or reopen request and refreshes the page.
+pub(crate) unsafe fn apply_app_query(hwnd: HWND, query: &str) {
+    let q = normalize_app_query(query);
+    if q.is_empty() { return; }
+    APP.with_borrow_mut(|a| {
+        filter_apps(a, &q);
+        a.app_query_auto = true;
+    });
+    unsafe {
+        set_app_search_text(hwnd, &q);
+        refresh_page(hwnd);
+    }
+}
+
 /// Ctrl without Alt: AltGr is Ctrl+Alt and types letters.
 fn ctrl() -> bool { unsafe { GetKeyState(VK_CONTROL as i32) < 0 && GetKeyState(VK_MENU as i32) >= 0 } }
 

@@ -54,6 +54,7 @@ pub mod portal;
 pub mod power;
 pub mod power_mode;
 pub mod proc;
+pub mod proxy;
 pub mod quiet;
 #[cfg(feature = "radios")]
 pub mod radios;
@@ -67,6 +68,7 @@ pub mod shell_block;
 pub mod shortcuts;
 pub mod startmenu;
 pub mod startup;
+pub mod storage;
 pub mod store;
 pub mod style;
 pub mod tables;

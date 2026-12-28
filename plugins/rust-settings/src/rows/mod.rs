@@ -12,6 +12,7 @@ mod system;
 mod winrust_apply;
 mod winrust_channel;
 mod winrust_channel_io;
+mod winrust_dev_install;
 mod winrust_updates;
 
 pub(super) use layout::{max_scroll, reveal_open_menu, row_at, row_height, row_top, row_tops};
@@ -21,13 +22,17 @@ pub(super) use devices::{
 };
 pub(super) use pages::{drive_used_text, page_visible, page_visible_with, pages, pages_for, topbar_installed};
 #[cfg(test)]
-pub(super) use system::apps_rows;
-pub(super) use system::{dynamic, filter_apps, menu_rows, shortcuts_rows, wu_rows, wu_status};
+pub(super) use system::{apps_rows, fallback_unmatched_auto_query};
+pub(super) use system::{dynamic, filter_apps, menu_rows, normalize_app_query, shortcuts_rows, wu_rows, wu_status};
 pub(super) use winrust_apply::{run_winrust, run_winrust_apply, run_winrust_restart};
 pub(super) use winrust_channel::{
     download_dev_build, handle_dev_notice, retry_dev_plugin_refresh, toggle_dev_channel,
 };
 pub(super) use winrust_channel_io::{drain_ask_dialogs, handle_ask_dialog, open_dev_folder, open_dev_url, run_retry_plugin_refresh_cli};
+pub(super) use winrust_dev_install::{
+    install_signed_dev, install_unsigned_dev, set_dev_autoupdate, set_dev_notify_only,
+    winrust_dev_auto_on, winrust_dev_notify_on,
+};
 pub(super) use winrust_updates::{
     check_winrust_for_channel, maybe_auto_check_winrust, set_winrust_autoupdate,
     set_winrust_notify_only, winrust_autoupdate_on, winrust_notify_only_on, winrust_update_rows,

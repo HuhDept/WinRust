@@ -223,7 +223,7 @@ fn poll_inner(pop: bool, from_event: bool, src: &'static str, origin: Instant) -
             crate::notif_watch::write_timing_log(&crate::notif_watch::TimingMeta {
                 src, delta_ms: origin.elapsed().as_millis() as u64, stats, fresh: fresh_count,
                 access_ok: LAST_ACCESS_OK.load(Relaxed), tray_present, tray_visible,
-                shell_explorer: super::SHELL_EXPLORER.load(Relaxed), quns: quns_opt.unwrap_or(-1),
+                shell_explorer: super::SHELL_EXPLORER.load(Relaxed), native_toast_host: super::NATIVE_TOAST_HOST.load(Relaxed), quns: quns_opt.unwrap_or(-1),
                 quiet, fullscreen: super::FULLSCREEN.load(Relaxed), pop, shown: allow, retry, busy_skip, gap_skip,
             });
         }

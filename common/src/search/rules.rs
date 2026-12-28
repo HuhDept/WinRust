@@ -13,11 +13,15 @@ pub struct Exclude {
 impl Exclude {
     /// `comps`: a path's names below the drive's root, outermost first, as stored (any case).
     pub fn hides(&self, drive: char, comps: &[&str]) -> bool {
-        let same = |c: &&str, p: &String| c.eq_ignore_ascii_case(p) || (!c.is_ascii() && lower_eq(c, p));
         match self.drive {
-            Some(d) => d == drive.to_ascii_uppercase() && comps.len() >= self.parts.len() && comps.iter().zip(&self.parts).all(|(c, p)| same(c, p)),
-            None => comps.windows(self.parts.len()).any(|w| w.iter().zip(&self.parts).all(|(c, p)| same(c, p))),
+            Some(d) => d == drive.to_ascii_uppercase() && comps.len() >= self.parts.len() && comps.iter().zip(&self.parts).all(|(c, p)| same_name(c, p)),
+            None => comps.windows(self.parts.len()).any(|w| w.iter().zip(&self.parts).all(|(c, p)| same_name(c, p))),
         }
+    }
+
+    /// False: no path that ends with `name` is hidden by this rule unless its folder is.
+    pub fn may_end_at(&self, name: &str) -> bool {
+        self.parts.last().is_none_or(|p| same_name(name, p))
     }
 
     /// The whole drive `d`.
@@ -30,6 +34,10 @@ impl Exclude {
         let rest = self.parts.join("\\");
         self.drive.map_or_else(|| format!("\\{rest}"), |d| format!("{d}:\\{rest}"))
     }
+}
+
+fn same_name(name: &str, lower: &str) -> bool {
+    name.eq_ignore_ascii_case(lower) || (!name.is_ascii() && lower_eq(name, lower))
 }
 
 /// `name.to_lowercase() == lower` without building the lowered name: the service asks this for every hit, rule and

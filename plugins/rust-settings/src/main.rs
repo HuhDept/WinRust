@@ -101,11 +101,22 @@ fn start_page(arg: Option<&str>) -> Option<usize> {
     (!a.is_empty() && !a.eq_ignore_ascii_case("ms-settings:")).then(|| page_for(a))
 }
 
+/// Optional initial Installed apps search query from CLI arguments (only for the Apps page).
+fn start_app_query(start: Option<usize>, arg: Option<&str>) -> Option<String> {
+    (start == Some(APPS_PAGE))
+        .then(|| arg.map(normalize_app_query))
+        .flatten()
+        .filter(|s| !s.is_empty())
+}
+
 fn main() {
     winrust_common::crash::log_panics("rust-settings");
     let args: Vec<String> = winrust_common::launch::args().collect();
     if args.get(1).map(String::as_str) == Some("--sec") {
         std::process::exit(security::run_cli(&args[2..])); // elevated helper for system security writes
+    }
+    if args.get(1).map(String::as_str) == Some("--wu-install") {
+        std::process::exit(wu::run_cli(&args[2..])); // elevated helper that installs Windows updates
     }
     if args.get(1).map(String::as_str) == Some("--set-dns") {
         std::process::exit(net::dns::run_cli(&args[2..])); // elevated helper for adapter DNS writes
@@ -139,6 +150,7 @@ fn main() {
     }
     let arg1 = args.get(1).map(String::as_str);
     let start = start_page(arg1);
+    let app_query = start_app_query(start, args.get(2).map(String::as_str));
     let class = wide("WinRustSettings");
     let apply_ver = arg1.and_then(winrust_common::install::parse_apply_uri);
     let dev_action = arg1.and_then(winrust_common::install::parse_dev_uri);
@@ -152,7 +164,7 @@ fn main() {
             let starting = !h.is_null() && GetLastError() == ERROR_ALREADY_EXISTS;
             let guard = (!h.is_null()).then(|| OwnedHandle::from_raw_handle(h));
             let old = FindWindowW(class.as_ptr(), null());
-            if !old.is_null() && mini::reuse(old,start) { return; }
+            if !old.is_null() && mini::reuse(old, start, app_query.as_deref()) { return; }
             if starting && old.is_null() { return; } // two quick clicks before the first window exists
             guard
         }
@@ -209,6 +221,9 @@ fn main() {
         if let Some(page) = start {
             goto(hwnd, page); // reads the page fresh and starts what it needs (a Wi-Fi scan, the Bluetooth lists)
             if dev_action.is_some() { rows::handle_dev_notice(); }
+            if let Some(q) = app_query.as_deref() {
+                apply_app_query(hwnd, q);
+            }
         }
         if !mini::active() { SetTimer(hwnd, 2, 4000, None); SetTimer(hwnd, FILL_TIMER, 10, None); }
         let mut m: MSG = std::mem::zeroed();
@@ -360,5 +375,40 @@ mod tests {
         assert_eq!((page_for("ms-settings:powersleep"), page_for("ms-settings:storagesense")), (2, 2));
         assert_eq!((start_page(None), start_page(Some("")), start_page(Some("  ")), start_page(Some("ms-settings:")), start_page(Some(" MS-Settings: "))), (None, None, None, None, None));
         assert_eq!((start_page(Some("ms-settings:display")), start_page(Some("sound"))), (Some(0), Some(1)));
+    }
+
+    #[test]
+    fn start_app_query_normalizes_and_scopes_to_apps_page() {
+        assert_eq!(start_app_query(Some(APPS_PAGE), Some("  Firefox\r\n ")).as_deref(), Some("Firefox"));
+        assert_eq!(start_app_query(Some(APPS_PAGE), Some("   ")), None);
+        assert_eq!(start_app_query(Some(0), Some("Firefox")), None);
+        assert_eq!(start_app_query(None, Some("Firefox")), None);
+        let long = "a".repeat(300);
+        assert_eq!(normalize_app_query(&long).len(), 256);
+    }
+
+    #[test]
+    fn auto_app_query_falls_back_to_full_list_only_when_unmatched() {
+        let apps = [program("Mozilla Firefox", "20250101"), program("7-Zip", "")];
+        let mut a = App { scroll: 40, armed: Some("7-Zip".into()), hover: Some(1), ..App::default() };
+        filter_apps(&mut a, "Firefox");
+        a.app_query_auto = true;
+        assert!(!fallback_unmatched_auto_query(&mut a, &apps));
+        assert_eq!(a.app_query, "firefox");
+        assert!(!a.app_query_auto);
+
+        let mut b = App { scroll: 40, armed: Some("7-Zip".into()), hover: Some(1), ..App::default() };
+        filter_apps(&mut b, "Portable Tool");
+        b.app_query_auto = true;
+        assert!(fallback_unmatched_auto_query(&mut b, &apps));
+        assert_eq!(b.app_query, "");
+        assert!(!b.app_query_auto);
+        assert_eq!((b.scroll, b.hover, b.armed), (0, None, None));
+
+        // Manual searches with no matches keep the query so "No matching apps" stays shown.
+        let mut c = App::default();
+        filter_apps(&mut c, "Portable Tool");
+        assert!(!fallback_unmatched_auto_query(&mut c, &apps));
+        assert_eq!(c.app_query, "portable tool");
     }
 }

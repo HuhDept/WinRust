@@ -34,13 +34,16 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             return r;
         }
         let r = handle(hwnd, msg, wp, lp);
-        // everything but a hover, a scroll or a paint may have changed what the rows show
-        let quiet = matches!(msg, WM_PAINT | WM_ERASEBKGND | WM_MOUSEMOVE | WM_MOUSELEAVE | WM_MOUSEWHEEL | WM_SETCURSOR | WM_CTLCOLOREDIT | frame::WM_ANIM_TICK) || (msg == WM_TIMER && (wp == 4 || wp == FILL_TIMER));
-        if !quiet {
-            stale();
-        }
+        if !quiet(msg, wp) { stale(); }
         r
     }
+}
+
+// A read-only probe between the wheel and WM_PAINT must not evict the rows or the retained frame.
+fn quiet(msg: u32, wp: WPARAM) -> bool {
+    matches!(msg, WM_NULL | WM_GETTEXT | WM_GETTEXTLENGTH | WM_GETICON | WM_PRINT | WM_PRINTCLIENT |
+        WM_PAINT | WM_ERASEBKGND | WM_MOUSEMOVE | WM_MOUSELEAVE | WM_MOUSEWHEEL | WM_SETCURSOR |
+        WM_CTLCOLOREDIT | frame::WM_ANIM_TICK) || (msg == WM_TIMER && (wp == 4 || wp == FILL_TIMER))
 }
 
 unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -94,6 +97,9 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 0
             }
             WM_COMMAND if wp & 0xffff == APP_SEARCH as usize && wp >> 16 == EN_CHANGE as usize && lp != 0 && GetDlgItem(hwnd, APP_SEARCH) == lp as HWND => {
+                if fields::setting_app_search() {
+                    return 0;
+                }
                 let text = edit_text(lp);
                 APP.with_borrow_mut(|a| filter_apps(a, &text));
                 refresh_page(hwnd);
@@ -190,7 +196,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 0
             }
             frame::WM_ANIM_TICK => {
-                if frame::ack_tick() { InvalidateRect(hwnd, null(), 0); }
+                if frame::ack_tick() { draw::invalidate_scroll(hwnd); }
                 0
             }
             WM_TIMER if wp == MSG_TIMER => {
@@ -285,5 +291,16 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
             _ => DefWindowProcW(hwnd, msg, wp, lp),
         }
+    }
+}
+
+#[test]
+fn probes_preserve_the_frame_but_data_and_layout_changes_do_not() {
+    for msg in [WM_MOUSEWHEEL, WM_GETTEXT, WM_GETTEXTLENGTH, WM_NULL, WM_GETICON,
+                WM_PRINT, WM_PRINTCLIENT, WM_PAINT, frame::WM_ANIM_TICK] {
+        assert!(quiet(msg, 0));
+    }
+    for msg in [WM_COMMAND, WM_SIZE, WM_SETTINGCHANGE, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_TIMER] {
+        assert!(!quiet(msg, 2));
     }
 }

@@ -9,7 +9,7 @@ pub(in crate::fly) fn start_vp_bottom() -> i32 {
 
 /// Stable sort for the grouped view: the displayed bucket is the primary key, so equal letters stay one section.
 fn sort_grouped(f: &mut [usize], bucket: impl Fn(usize) -> String) {
-    f.sort_by_key(|&i| bucket(i));
+    f.sort_by_cached_key(|&i| bucket(i)); // the bucket is a new text each time
 }
 
 pub(super) fn start_vp_h() -> i32 {
@@ -18,10 +18,6 @@ pub(super) fn start_vp_h() -> i32 {
 
 pub(in crate::fly) fn max_scroll_y(content_h: i32) -> i32 {
     (content_h - start_vp_h()).max(0)
-}
-
-pub(super) fn all_grid() -> bool {
-    crate::start_prefs::current().layout == winrust_common::startmenu::StartLayout::Grid && QUERY.with_borrow(|q| q.is_empty())
 }
 
 pub(in crate::fly) fn visible_pin_count(query_empty: bool) -> usize {
@@ -46,11 +42,16 @@ pub(super) fn recent_horizontal(cur: usize, first: usize, size: usize, right: bo
     if right { (cur + 1).min(first + size - 1) } else { cur.saturating_sub(1).max(first) }
 }
 
+#[cfg(test)]
+thread_local!(pub(super) static LAYOUTS: Cell<usize> = const { Cell::new(0) }); // how often this thread worked the page out
+
 /// Unified vertical layout for Start's single scrollable page in logical px relative to `list_y()`.
 pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
+    #[cfg(test)]
+    LAYOUTS.set(LAYOUTS.get() + 1);
     let prefs = crate::start_prefs::current();
     let query_empty = QUERY.with_borrow(|q| q.is_empty());
-    let grid_all = all_grid();
+    let grid_all = query_empty && prefs.layout == winrust_common::startmenu::StartLayout::Grid;
     let grouped_list = query_empty && !grid_all && prefs.group_by_initial;
     let grouped_grid = grid_all && prefs.group_by_initial;
     // Grouping owns a fixed rail slot for the whole initial page, including Pinned and Recent above the All list, so
@@ -256,9 +257,13 @@ pub(in crate::fly) fn start_node_rect(left: i32, top: i32, right: i32, bottom: i
     r(left, top + dy, right, bottom + dy)
 }
 
-pub(in crate::fly) fn clip_to_vp(rc: RECT) -> Option<RECT> {
-    let top = rc.top.max(sc(list_y()));
-    let bottom = rc.bottom.min(sc(start_vp_bottom()));
+pub(in crate::fly) fn clip_to_vp(rc: RECT) -> Option<RECT> { clip_to(rc, viewport()) }
+
+/// The physical top and bottom of the part of Start that scrolls.
+pub(super) fn viewport() -> (i32, i32) { (sc(list_y()), sc(start_vp_bottom())) }
+
+pub(super) fn clip_to(rc: RECT, vp: (i32, i32)) -> Option<RECT> {
+    let (top, bottom) = (rc.top.max(vp.0), rc.bottom.min(vp.1));
     if bottom > top { Some(RECT { top, bottom, ..rc }) } else { None }
 }
 
