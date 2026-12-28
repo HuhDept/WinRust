@@ -30,13 +30,13 @@ pub(super) fn month_title(y: i32, m: i32) -> String {
 /// Weekday initials of the calendar's first row, Monday first.
 pub(super) fn weekday_initials() -> [&'static str; 7] {
     [
-        t!("Пн", "Mo", ar: "ا", ja: "月", pt: "seg", zh: "一", es: "Lu", fr: "Lu", tr: "Pt", tw: "一", uk: "Пн", de: "Mo", pl: "pn"),
+        t!("Пн", "Mo", ar: "ن", ja: "月", pt: "seg", zh: "一", es: "Lu", fr: "Lu", tr: "Pt", tw: "一", uk: "Пн", de: "Mo", pl: "pn"),
         t!("Вт", "Tu", ar: "ث", ja: "火", pt: "ter", zh: "二", es: "Ma", de: "Di", fr: "Ma", tr: "Sa", tw: "二", uk: "Вт", pl: "wt"),
         t!("Ср", "We", ar: "ر", ja: "水", pt: "qua", zh: "三", es: "Mi", de: "Mi", fr: "Me", tr: "Ça", tw: "三", uk: "Ср", pl: "śr"),
         t!("Чт", "Th", ar: "خ", ja: "木", pt: "qui", zh: "四", es: "Ju", de: "Do", fr: "Je", tr: "Pe", tw: "四", uk: "Чт", pl: "cz"),
         t!("Пт", "Fr", ar: "ج", ja: "金", pt: "sex", zh: "五", es: "Vi", fr: "Ve", tr: "Cu", tw: "五", uk: "Пт", de: "Fr", pl: "pt"),
         t!("Сб", "Sa", ar: "س", ja: "土", pt: "sáb", zh: "六", es: "Sá", tr: "Ct", tw: "六", uk: "Сб", de: "Sa", pl: "so"),
-        t!("Вс", "Su", ar: "أ", ja: "日", pt: "dom", zh: "日", es: "Do", de: "So", fr: "Di", tr: "Pz", tw: "日", uk: "Нд", pl: "nd"),
+        t!("Вс", "Su", ar: "ح", ja: "日", pt: "dom", zh: "日", es: "Do", de: "So", fr: "Di", tr: "Pz", tw: "日", uk: "Нд", pl: "nd"),
     ]
 }
 
@@ -133,12 +133,12 @@ pub(super) fn rem_del(w: i32, i: i32) -> RECT { let y = cal_metrics().rem_y; r(w
 pub(super) fn rem_every(w: i32) -> RECT { let y = cal_metrics().rem_y; r(if every_label(REM_EVERY.get()).is_empty() { w - 44 } else { w - 122 }, y + 6, w - 16, y + 34) }
 
 pub(super) fn every_label(e: crate::rem::Every) -> &'static str {
-    use crate::rem::Every;
     match e {
-        Every::Once => "",
-        Every::Day => t!("Ежедневно", "Daily", ar: "يوميًا", ja: "毎日", pt: "Diário", zh: "每天", es: "Diario", de: "Täglich", fr: "Chaque jour", tr: "Her gün", tw: "每天", ko: "매일", uk: "Щодня", pl: "Codziennie"),
-        Every::Week => t!("Еженедельно", "Weekly", ar: "أسبوعيًا", ja: "毎週", pt: "Semanal", zh: "每周", es: "Semanal", de: "Wöchentlich", fr: "Chaque semaine", tr: "Her hafta", tw: "每週", ko: "매주", uk: "Щотижня", pl: "Co tydzień"),
-        Every::Month(_) => t!("Ежемесячно", "Monthly", ar: "شهريًا", ja: "毎月", pt: "Mensal", zh: "每月", es: "Mensual", de: "Monatlich", fr: "Chaque mois", tr: "Her ay", tw: "每月", ko: "매월", uk: "Щомісяця", pl: "Co miesiąc"),
+        crate::rem::Every::Once => "",
+        crate::rem::Every::Day => t!("Ежедневно", "Daily", ar: "يوميًا", ja: "毎日", pt: "Diário", zh: "每天", es: "Diario", de: "Täglich", fr: "Chaque jour", tr: "Her gün", tw: "每天", ko: "매일", uk: "Щодня", pl: "Codziennie"),
+        crate::rem::Every::Weekday => t!("По будням", "Weekdays", ar: "أيام العمل", ja: "平日", pt: "Dias úteis", zh: "工作日", cs: "Všední dny", es: "Entre semana", de: "Werktags", fr: "En semaine", tr: "Hafta içi", tw: "平日", ko: "평일", uk: "У будні", pl: "Dni robocze"),
+        crate::rem::Every::Week => t!("Еженедельно", "Weekly", ar: "أسبوعيًا", ja: "毎週", pt: "Semanal", zh: "每周", es: "Semanal", de: "Wöchentlich", fr: "Chaque semaine", tr: "Her hafta", tw: "每週", ko: "매주", uk: "Щотижня", pl: "Co tydzień"),
+        crate::rem::Every::Month(_) => t!("Ежемесячно", "Monthly", ar: "شهريًا", ja: "毎月", pt: "Mensal", zh: "每月", es: "Mensual", de: "Monatlich", fr: "Chaque mois", tr: "Her ay", tw: "每月", ko: "매월", uk: "Щомісяця", pl: "Co miesiąc"),
     }
 }
 

@@ -22,6 +22,8 @@ pub mod calm;
 pub mod crash;
 pub mod desktop;
 pub mod deskicons;
+pub mod dev_updates;
+pub mod dialog;
 pub mod dpi;
 #[cfg(feature = "dwrite")]
 pub mod dwrite;
@@ -52,6 +54,7 @@ pub mod portal;
 pub mod power;
 pub mod power_mode;
 pub mod proc;
+pub mod proxy;
 pub mod quiet;
 #[cfg(feature = "radios")]
 pub mod radios;

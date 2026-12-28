@@ -71,6 +71,7 @@ pub(crate) unsafe fn goto(hwnd: HWND, i: usize) {
             (a.pick, a.armed, a.found) = (None, None, None);
             (a.page, a.scroll, a.hover, a.home) = (i, 0, None, false);
             a.app_query.clear();
+            a.app_query_auto = false;
             if i == APPS_PAGE {
                 a.apps = None; // read the programs again
             }
@@ -164,6 +165,7 @@ pub(crate) unsafe fn go_home(hwnd: HWND) {
             (a.pick, a.armed) = (None, None);
             (a.scroll, a.hover, a.home) = (0, None, true);
             a.app_query.clear();
+            a.app_query_auto = false;
         });
         bt::fold();
         overview::read_display();

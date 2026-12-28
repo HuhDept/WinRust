@@ -40,9 +40,12 @@ parts of Windows. Each program is its own exe; none of them links to another. Th
    install function, then deletes the folder. Only a cargo `target\release` build reads a `payload\` folder in the repository (two levels up); a `payload\` folder next to the installer is ignored.
 3. Every system change goes through the journal (`src/install/journal.rs`, format in `common/src/journal.rs`): the old value is
    written to `%ProgramFiles%\WinRust\journal\<plugin>.txt` first, and uninstall replays it. Failed first installs roll back at once.
-4. Updates: a SYSTEM scheduled task runs `WinRust.exe autoupdate watch` every hour (one check, then it exits). It reads the signed manifest of the latest GitHub release,
+4. Updates: a SYSTEM scheduled task runs `WinRust.exe autoupdate watch` every hour (one check, then it exits). On the default Stable channel, it reads the signed manifest of the latest GitHub release,
    downloads only changed exes, and swaps each in by renaming the running one to `.old` (`src/update/`). The signing public key
-   is `update-key.pub`.
+   is `update-key.pub`. The optional Developer channel checks anonymously. Unattended installation requires
+   Developer auto-update, Notify only disabled, and a manifest verified with the separate `dev-update-key.pub`.
+   Without a signed release, the unelevated helper downloads Actions artifacts through Git Credential Manager.
+   Installation verifies the artifact and prompts for confirmation for each unsigned build. See [owner setup](../dev-channel-owner-setup.md).
 5. Programs find each other by path (`targets()` in `src/update/mod.rs` lists where each exe lives), by `winrust-common` helpers
    (`launch`, `settings`, `style`) and by the settings under `%ProgramData%\WinRust` and `%APPDATA%\WinRust`.
 6. Language and style are global: the language file is read by every program and a "style changed" window message makes them repaint.

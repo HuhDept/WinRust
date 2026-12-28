@@ -187,7 +187,7 @@ fn read_dev(d: &DeviceInformation, paired: bool) -> Option<Dev> {
         // Windows left the properties out: ask the device itself
         if (dev.mac.is_empty() || connected.is_none()) && let Ok(b) = open(&dev.id) {
             dev.connected |= linked(&b);
-            dev.mac = b.BluetoothAddress().map(format_mac).unwrap_or_default();
+            dev.mac = b.BluetoothAddress().ok().filter(|&m| m != 0).map(format_mac).unwrap_or_default();
             dev.container_id = dev.container_id.or_else(|| read_container_id(&b.DeviceInformation().ok()?));
         }
     }
@@ -203,11 +203,10 @@ fn paired() -> Vec<Dev> {
         all.into_iter().filter_map(|d| read_dev(&d, true)).for_each(|d| merge(&mut out, d));
     }
     // a headset can play without its link being reported; listing the audio devices is slow, so only when it matters
-    if out.iter().any(|d| !d.connected) {
+    let mut unsure = out.iter_mut().filter(|d| !d.connected && !low_energy(&d.id)).peekable();
+    if unsure.peek().is_some() {
         let active_audio = active_audio_endpoints();
-        for d in &mut out {
-            d.connected = bt_dev_connected(d.connected, &d.mac, &d.name, d.container_id, &active_audio);
-        }
+        unsure.for_each(|d| d.connected = bt_dev_connected(false, &d.mac, &d.name, d.container_id, &active_audio));
     }
     out.sort_by(|a, b| b.connected.cmp(&a.connected).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
     out

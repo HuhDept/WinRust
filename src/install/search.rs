@@ -136,7 +136,9 @@ pub(crate) fn uninstall() -> Result<(), String> {
     start_wsearch();
     // run the unpacked copy: an exe cannot delete itself, so the installed one would leave its folder behind
     let files = with_payload(&["rs.exe"], |src| run(src.join("rs.exe").to_str().unwrap(), &["--uninstall"]));
-    let _ = fs::remove_dir_all(prog_dir());
+    // Also reached on first-install rollback, even if no executable was ever copied.
+    let cleanup = tool_files("rust-search").and_then(|paths| super::owned::remove(&prog_dir(), &paths));
+    let files = files.and(cleanup);
     // what the text search remembered about the user's files (the registry backups next to it stay)
     if let Some(local) = user_local_appdata() {
         winrust_common::launch::as_user(|| fs::remove_file(local.join(r"rs-search\content.bin")));

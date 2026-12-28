@@ -268,17 +268,21 @@ pub(crate) fn calc_dir_folder_sizes(h: HWND, unknown_only: bool, max_dirs: Optio
 pub(crate) fn maybe_auto_calc_folder_sizes(h: HWND, dir: &Path) {
     let thumbs = ST.with_borrow(|st| st.thumbs);
     let minimized = unsafe { IsIconic(h) != 0 };
+    let journal = smart::enabled();
+    let root = is_drive_root(dir);
+    let indexed = root && !journal && everything_sizes_enabled()
+        && super::poll::network_path(dir, ui::known_local_drive) == Some(false);
     if should_auto_calc_folder_sizes(
-        smart::enabled() || auto_sizes_marker().exists(),
+        journal || auto_sizes_marker().exists(),
         thumbs,
         minimized,
         ui::searching(),
         can_calc_folder_sizes(dir),
-        is_drive_root(dir),
+        root,
+        indexed,
     ) {
-        // The journal strategy validates on demand. Only the classic automatic
-        // counter needs the live watcher and its auto_sizes_marker readiness gate.
-        if smart::enabled() { calc_dir_folder_sizes(h, true, Some(AUTO_SIZE_MAX_DIRS)); }
+        // The journal validates on demand. Never arm a recursive watcher on a drive root.
+        if journal || root { calc_dir_folder_sizes(h, true, Some(AUTO_SIZE_MAX_DIRS)); }
         else { super::size_watch::start(h, dir); }
     }
 }

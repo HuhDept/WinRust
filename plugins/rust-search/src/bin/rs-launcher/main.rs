@@ -27,6 +27,8 @@ mod signed;
 mod store_win;
 #[path = "../../store_scroll.rs"]
 mod store_scroll;
+#[path = "../../store_input.rs"]
+mod store_input;
 #[path = "../../issue_win.rs"]
 mod issue_win;
 #[path = "../../apps_win.rs"]

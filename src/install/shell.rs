@@ -23,6 +23,16 @@ pub(crate) fn child_command(resolved: &str, args: &[String]) -> Command {
     cmd
 }
 
+/// Debloat writes both journal progress and diagnostics as UTF-8, even when piped.
+pub(crate) fn debloat_undo_error(prog: &str, args: &[&str], stdout: &[u8], stderr: &[u8]) -> Option<String> {
+    if args != ["--undo"] || !Path::new(prog).ends_with("debloat.exe") {
+        return None;
+    }
+    let progress = String::from_utf8_lossy(stdout);
+    let errors = String::from_utf8_lossy(stderr);
+    Some(format!("{}\n{}", progress.trim(), errors.trim()).trim().to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -33,6 +43,18 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn debloat_undo_keeps_utf8_diagnostics_separate_from_progress() {
+        let exe = r"C:\Program Files\debloat\debloat.exe";
+        let progress = "失败    task|测试\r\n".as_bytes();
+        let errors = "task|测试 | schtasks.exe /change exit=5 stderr=拒绝访问\n".as_bytes();
+        let detail = debloat_undo_error(exe, &["--undo"], progress, errors).unwrap();
+        assert_eq!(detail, "失败    task|测试\ntask|测试 | schtasks.exe /change exit=5 stderr=拒绝访问");
+        assert_eq!(debloat_undo_error(exe, &["--undo"], b"", errors).unwrap(), detail.lines().nth(1).unwrap());
+        assert_eq!(debloat_undo_error(exe, &["--apply"], progress, errors), None);
+        assert_eq!(debloat_undo_error("other.exe", &["--undo"], progress, errors), None);
     }
 
     #[test]

@@ -33,14 +33,16 @@ pub(super) fn low_energy(id: &str) -> bool {
     id.starts_with("BluetoothLE#")
 }
 
-fn same(a: &Dev, b: &Dev) -> bool {
-    a.id == b.id || !a.mac.is_empty() && a.mac == b.mac || a.container_id.is_some() && a.container_id == b.container_id
+impl Dev {
+    fn same_device(&self, o: &Self) -> bool {
+        self.id == o.id || !self.mac.is_empty() && self.mac == o.mac || self.container_id.is_some() && self.container_id == o.container_id
+    }
 }
 
 /// Adds `d`, or joins it to the entry of the same device. The classic half gives the id and the name: audio needs it, and
 /// the id must stay the same between two reads.
 pub fn merge(list: &mut Vec<Dev>, mut d: Dev) {
-    let Some(o) = list.iter_mut().find(|o| same(o, &d)) else {
+    let Some(o) = list.iter_mut().find(|o| o.same_device(&d)) else {
         list.push(d);
         return;
     };
@@ -58,7 +60,7 @@ pub fn merge(list: &mut Vec<Dev>, mut d: Dev) {
 
 /// The devices found that are not paired yet.
 pub fn unpaired<'a>(nearby: &'a [Dev], paired: &'a [Dev]) -> impl Iterator<Item = &'a Dev> {
-    nearby.iter().filter(|d| !paired.iter().any(|p| same(p, d) || p.also.contains(&d.id)))
+    nearby.iter().filter(|d| !paired.iter().any(|p| p.same_device(d) || p.also.contains(&d.id)))
 }
 
 #[cfg(test)]
@@ -96,6 +98,16 @@ mod tests {
         merge(&mut l, dev("Bluetooth#b", "", None));
         assert_eq!(l.len(), 2);
         assert!(l[1].also.is_empty());
+    }
+
+    #[test]
+    fn dual_mode_devices_keep_one_connected_row_without_merging_names() {
+        let mouse = |id: &str, mac: &str, connected| Dev { name: "Mouse".into(), connected, ..dev(id, mac, None) };
+        let mut l = vec![];
+        for d in [mouse("Bluetooth#a", "A", false), mouse("BluetoothLE#a", "A", true), mouse("b", "", false), mouse("b", "", false), mouse("c", "", false)] {
+            merge(&mut l, d);
+        }
+        assert_eq!(l.iter().map(|d| (d.id.as_str(), d.connected)).collect::<Vec<_>>(), [("Bluetooth#a", true), ("b", false), ("c", false)]);
     }
 
     #[test]

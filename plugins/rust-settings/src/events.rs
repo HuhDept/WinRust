@@ -39,6 +39,8 @@ pub(crate) unsafe fn on_wheel(hwnd: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             let by = fx::FX.with_borrow_mut(|f| f.wheel(delta));
             APP.with_borrow_mut(|a| a.hover = None);
             clamp_scroll(hwnd, by);
+            draw::invalidate_scroll(hwnd);
+            return 0;
         }
         InvalidateRect(hwnd, null(), 0);
         0

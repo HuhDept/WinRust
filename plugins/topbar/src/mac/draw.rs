@@ -135,7 +135,7 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
         }
     });
     SelectObject(dc, f_txt);
-    draw_widgets(dc, &l, top, bot);
+    draw_widgets(dc, &l, top, bot, bar_alpha());
     paint_power(dc, &l, hot, f_glyph, |s, len| RECT { left: s, top, right: s + len, bottom: bot });
     let tb = RECT { left: l.sys.0, top, right: l.sys.1, bottom: bot };
     let (st, vink) = status();

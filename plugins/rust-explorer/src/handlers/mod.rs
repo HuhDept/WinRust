@@ -140,9 +140,8 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
         if !desk() { let _ = sh::register_drop(ui::nav_window() as _, h as isize); } // drops onto the left pane's folders
         if !desk() { let _ = sh::register_tab_drop(tab as _, h as isize); } // files dropped onto a tab go to its folder
         if desk() && icons_hidden() { ShowWindow(list, SW_HIDE); }
-        // live wallpaper: the list is see-through (colour key), so over empty desktop OLE finds the wallpaper window under it,
-        // and walks up from there to the desktop window: it must accept the drop too
-        if desk() { let _ = sh::register_drop(h as _, h as isize); }
+        // OLE finds the parent through transparent list margins or the live desktop wallpaper.
+        let _ = sh::register_drop(h as _, h as isize);
         if desk() {
             load(h, sh::desktop_dirs().into_iter().next().unwrap_or_default());
             use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Music, FOLDERID_Pictures, FOLDERID_Videos};

@@ -150,6 +150,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn arabic_weekday_initials_are_the_usual_narrow_ones() {
+        // Tests run in Russian and scripts/check-zh-tw.py needs literal arms, so read the source.
+        let body = include_str!("calendar.rs").split("fn weekday_initials").nth(1).unwrap();
+        let body = body.split("\n}").next().unwrap();
+        let ar: Vec<&str> = body.split("ar: \"").skip(1).filter_map(|s| s.split('"').next()).collect();
+        assert_eq!(ar, ["ن", "ث", "ر", "خ", "ج", "س", "ح"]);
+    }
+
+    #[test]
     fn clock_height_and_visibility_helpers_respect_mini_and_options() {
         assert_eq!(cal_clock_height(false, false), 0);
         assert_eq!(cal_clock_height(true, false), CAL_CLOCK_H);
