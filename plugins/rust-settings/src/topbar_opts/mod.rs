@@ -83,7 +83,8 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (99, "topbar-join-copies.txt", false), // 90..=96 are the Start power buttons, 97 the tiler
     (102, "topbar-cal-jump.txt", true), (108, "topbar-no-aot-border.txt", true), // on: the months glide; accent border on always-on-top windows
     (109, "topbar-opaque-maximized.txt", false), // 1: bar turns 100% opaque while a window is maximized on its monitor (#4153)
-    (110, "topbar-record-autocopy.txt", false),
+    (110, "topbar-no-tray-line.txt", false), // 1: no hairline between the app buttons and the tray side
+    (111, "topbar-record-autocopy.txt", false),
 ];
 fn appdata_dir() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(PathBuf::from)
@@ -660,5 +661,19 @@ mod tests {
         assert!(editors::extra_flag_state(109).is_none());
         let taskbar = sections::rows_for(cards::TopbarView::Taskbar);
         assert!(taskbar.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(109))))));
+    }
+
+    #[test]
+    fn no_tray_line_flag_is_unique_defaults_off_and_exposed_on_taskbar_page() {
+        let mut seen = std::collections::HashSet::new();
+        for &(id, _, _) in FLAGS {
+            assert!(seen.insert(id), "duplicate flag id {id}");
+        }
+        assert!(FLAGS.contains(&(110, "topbar-no-tray-line.txt", false)));
+        assert!(!(START_POWER_FLAG_BASE..=96).contains(&110));
+        assert_ne!(110, tiler::FLAG);
+        assert!(editors::extra_flag_state(110).is_none());
+        let taskbar = sections::rows_for(cards::TopbarView::Taskbar);
+        assert!(taskbar.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(110))))));
     }
 }

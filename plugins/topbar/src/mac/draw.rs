@@ -103,7 +103,7 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     });
     RestoreDC(dc, saved);
     let apps_right = if n > 1 { (a0 + (n - 1) * l.bw).min(apps_limit) } else { a0 - divider_room() };
-    divider(dc, apps_right + divider_room() / 2, h);
+    if crate::opt(crate::Opt::NoTrayLine) == 0 { divider(dc, apps_right + divider_room() / 2, h); }
 
     drop(_a);
     let _r = liquid::Span::new("    right");
