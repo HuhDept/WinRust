@@ -159,7 +159,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
 pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
         match wp {
             1 => { let n = ST.with_borrow(|st| st.tabs.len()); if (lp as usize) < n { tab_select(h, lp as usize); } }
-            2 => tab_close_at(h, lp as usize),
+            2 => if lp == 0 && ST.with_borrow(|st| st.tabs.len()) == 1 { tab_close(h) } else { tab_close_at(h, lp as usize) }, // the only tab: close the window
             3 => tab_new(h),
             4 => nav(h, true),
             5 => nav(h, false),
