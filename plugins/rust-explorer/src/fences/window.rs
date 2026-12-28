@@ -47,7 +47,7 @@ pub(crate) unsafe extern "system" fn fence_proc(h: HWND, m: u32, wp: WPARAM, lp:
             0
         }
         // the bar's colour or opacity changed: repaint at once (the broadcast reaches owned popups too)
-        m if m == winrust_common::style::msg() => { winrust_common::style::reload(); InvalidateRect(h, ptr::null(), 0); 0 }
+        m if m == winrust_common::style::msg() => { winrust_common::style::reload(); menu::invalidate(); InvalidateRect(h, ptr::null(), 0); 0 }
         // the system move/resize ended, and every size change in between: keep the stored geometry in step
         WM_EXITSIZEMOVE => { exit_size_move(h, i); 0 }
         WM_SIZE => { note_size(h, i, wp, lp); 0 }

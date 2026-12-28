@@ -93,7 +93,7 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], shor
             add(MENU_SHORTCUT_DESKTOP, "\u{E71B}", send_to_desktop_label());
         }
         reuse(MENU_RENAME, "\u{E8AC}");
-        add(MENU_DELETE, "\u{E74D}", t!("Удалить", "Delete", ar: "حذف", ja: "削除", pt: "Excluir", zh: "删除", es: "Eliminar", de: "Löschen", fr: "Supprimer", tr: "Sil", tw: "刪除", uk: "Видалити", pl: "Usuń"));
+        menu::item_key(m, MENU_DELETE as usize, "\u{E74D}", delete_label(), 'D');
         menu::sep(m);
         reuse(MENU_EXTRACT, "\u{E896}");
         reuse(MENU_ZIP, "\u{E8B7}");
@@ -112,6 +112,9 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], shor
 }
 
 pub(super) fn rename_label() -> &'static str { t!("Переименовать", "Rename", ar: "إعادة تسمية", ja: "名前の変更", pt: "Renomear", zh: "重命名", es: "Cambiar nombre", de: "Umbenennen", fr: "Renommer", tr: "Yeniden adlandır", tw: "重新命名", ko: "이름 바꾸기", uk: "Перейменувати", pl: "Zmień nazwę") }
+
+/// Windows 10's Delete row: the Chinese menus show its key as "(D)"; pressing D while the menu is open deletes.
+pub(super) fn delete_label() -> &'static str { t!("Удалить", "Delete", ar: "حذف", ja: "削除", pt: "Excluir", zh: "删除(D)", es: "Eliminar", de: "Löschen", fr: "Supprimer", tr: "Sil", tw: "刪除(D)", uk: "Видалити", pl: "Usuń") }
 
 /// WinRust's own Start pins cover shortcut and program entries; the bar reloads its list when Start opens.
 fn is_start_pin_candidate(path: &Path) -> bool {
@@ -283,4 +286,3 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         _ => after_job(h),
     }
 }
-

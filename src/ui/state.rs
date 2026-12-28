@@ -7,6 +7,7 @@ pub(crate) const ID_ROLLBACK: usize = 1;
 pub(crate) const ID_OK: usize = 2;
 pub(crate) const ID_CANCEL: usize = 3;
 pub(crate) const ID_SWITCH: usize = 4;
+pub(crate) const ID_SWITCH2: usize = 5;
 pub(crate) const ID_LANG: usize = 6;
 pub(crate) const ID_UPDATE: usize = 9; // "update available" link in the footer
 pub(crate) const ID_BACK: usize = 10;
