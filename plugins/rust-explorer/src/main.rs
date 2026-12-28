@@ -34,6 +34,7 @@ mod progress; // the Windows 11 style file-operation dialog: percentage, speed, 
 mod shellwin; // registers the window as a shell window: "Show in folder" from other apps selects the file
 mod classic; // the desktop hands Explorer's own folder windows (explorer.exe /select) over to us (#342)
 mod menu; // the folder's own menu, painted in our colours
+mod item_tip; // full-filename and metadata hover tooltip for list items
 mod preview; // the picture next to the pointer over pictures and videos
 mod copy_conflicts;
 mod task_dialog; mod checksum; // "SHA-256 checksum" of a file, compared with the one on the clipboard

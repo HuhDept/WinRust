@@ -6,6 +6,7 @@ license = "MIT OR Apache-2.0"
 
 [dependencies]
 material-colors = { version = "0.5", features = ["quantize"] }
+ed25519-dalek = { version = "3.0.0", optional = true }
 miniz_oxide = "0.9"
 quick-xml = "0.41"
 serde_json = "1"
