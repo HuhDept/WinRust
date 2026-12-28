@@ -286,8 +286,8 @@ mod tests {
         assert_eq!(text_a, text_b);
         assert_ne!(glyph_a, 0);
         assert_eq!(glyph_a, glyph_b);
-        assert_eq!(unsafe { GetObjectType(text_a as HGDIOBJ) }, OBJ_FONT);
-        assert_eq!(unsafe { GetObjectType(glyph_a as HGDIOBJ) }, OBJ_FONT);
+        assert_eq!(unsafe { GetObjectType(text_a as HGDIOBJ) }, OBJ_FONT as u32);
+        assert_eq!(unsafe { GetObjectType(glyph_a as HGDIOBJ) }, OBJ_FONT as u32);
 
         invalidate();
         assert_eq!(unsafe { GetObjectType(text_a as HGDIOBJ) }, 0);
