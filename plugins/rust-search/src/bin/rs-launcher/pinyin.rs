@@ -151,9 +151,9 @@ impl Pinyin {
     fn text(self) -> Option<String> {
         match self {
             Pinyin::Idle => None,
-            Pinyin::Rebuilding => Some(winrust_common::t!("пиньинь  ·  пересборка индекса…", "pinyin  ·  rebuilding the index…", ja: "ピンイン  ·  インデックス再構築中…", pt: "pinyin  ·  reconstruindo o índice…", zh: "拼音  ·  正在重建索引…", es: "pinyin  ·  reconstruyendo el índice…", de: "Pinyin  ·  Index wird neu aufgebaut…", fr: "pinyin  ·  reconstruction de l’index…", tr: "pinyin  ·  dizin yeniden oluşturuluyor…", tw: "拼音  ·  正在重建索引…").into()),
-            Pinyin::Ready => Some(winrust_common::t!("пиньинь  ·  готов", "pinyin  ·  ready", ja: "ピンイン  ·  準備完了", pt: "pinyin  ·  pronto", zh: "拼音  ·  已就绪", es: "pinyin  ·  listo", de: "Pinyin  ·  bereit", fr: "pinyin  ·  prêt", tr: "pinyin  ·  hazır", tw: "拼音  ·  已就緒").into()),
-            Pinyin::Failed => Some(winrust_common::t!("пиньинь  ·  не удалось пересобрать", "pinyin  ·  the rebuild failed", ja: "ピンイン  ·  再構築に失敗", pt: "pinyin  ·  a reconstrução falhou", zh: "拼音  ·  重建失败", es: "pinyin  ·  la reconstrucción falló", de: "Pinyin  ·  Neuaufbau fehlgeschlagen", fr: "pinyin  ·  la reconstruction a échoué", tr: "pinyin  ·  yeniden oluşturma başarısız", tw: "拼音  ·  重建失敗").into()),
+            Pinyin::Rebuilding => Some(winrust_common::t!("пиньинь  ·  пересборка индекса…", "pinyin  ·  rebuilding the index…", ar: "بينيين  ·  إعادة بناء الفهرس…", ja: "ピンイン  ·  インデックス再構築中…", pt: "pinyin  ·  reconstruindo o índice…", zh: "拼音  ·  正在重建索引…", cs: "pinyin  ·  přestavba indexu…", es: "pinyin  ·  reconstruyendo el índice…", de: "Pinyin  ·  Index wird neu aufgebaut…", fr: "pinyin  ·  reconstruction de l’index…", tr: "pinyin  ·  dizin yeniden oluşturuluyor…", tw: "拼音  ·  正在重建索引…", ko: "병음  ·  인덱스 재구성 중…", uk: "піньїнь  ·  перебудова індексу…", pl: "pinyin  ·  przebudowa indeksu…").into()),
+            Pinyin::Ready => Some(winrust_common::t!("пиньинь  ·  готов", "pinyin  ·  ready", ar: "بينيين  ·  جاهز", ja: "ピンイン  ·  準備完了", pt: "pinyin  ·  pronto", zh: "拼音  ·  已就绪", cs: "pinyin  ·  připraveno", es: "pinyin  ·  listo", de: "Pinyin  ·  bereit", fr: "pinyin  ·  prêt", tr: "pinyin  ·  hazır", tw: "拼音  ·  已就緒", ko: "병음  ·  준비됨", uk: "піньїнь  ·  готово", pl: "pinyin  ·  gotowe").into()),
+            Pinyin::Failed => Some(winrust_common::t!("пиньинь  ·  не удалось пересобрать", "pinyin  ·  the rebuild failed", ar: "بينيين  ·  فشلت إعادة البناء", ja: "ピンイン  ·  再構築に失敗", pt: "pinyin  ·  a reconstrução falhou", zh: "拼音  ·  重建失败", cs: "pinyin  ·  přestavba selhala", es: "pinyin  ·  la reconstrucción falló", de: "Pinyin  ·  Neuaufbau fehlgeschlagen", fr: "pinyin  ·  la reconstruction a échoué", tr: "pinyin  ·  yeniden oluşturma başarısız", tw: "拼音  ·  重建失敗", ko: "병음  ·  재구성 실패", uk: "піньїнь  ·  не вдалося перебудувати", pl: "pinyin  ·  przebudowa nie powiodła się").into()),
         }
     }
 }
@@ -179,7 +179,7 @@ pub(crate) unsafe fn draw_switch(dc: HDC, w: i32, mid: i32, v: &View) {
     let sw_top = (r.top + r.bottom) / 2 - sw_h / 2;
     let label_r = RECT { left: r.left, top: r.top, right: sw_left - p(4), bottom: r.bottom };
     let ink = if v.pinyin { c_accent() } else if v.pinyin_hot { c_text() } else { c_dim() };
-    text(dc, v.fonts[F_HINT], ink, label_r, winrust_common::t!("Пиньинь", "Pinyin", ja: "ピンイン", pt: "Pinyin", zh: "拼音", es: "Pinyin", de: "Pinyin", fr: "Pinyin", tr: "Pinyin", ko: "병음"), DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+    text(dc, v.fonts[F_HINT], ink, label_r, winrust_common::t!("Пиньинь", "Pinyin", ar: "بينيين", ja: "ピンイン", pt: "Pinyin", zh: "拼音", cs: "Pinyin", es: "Pinyin", de: "Pinyin", fr: "Pinyin", tr: "Pinyin", tw: "拼音", ko: "병음", uk: "Піньїнь", pl: "Pinyin"), DT_SINGLELINE | DT_VCENTER | DT_CENTER);
     let mut g: *mut GpGraphics = null_mut();
     GdipCreateFromHDC(dc, &mut g);
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
