@@ -90,7 +90,7 @@ pub(super) fn monitor(s: &St, sel: Rect) -> Rect {
     }
 }
 
-fn center(area: Rect) -> POINT {
+pub(super) fn center(area: Rect) -> POINT {
     POINT { x:(area.left + area.right) / 2, y:(area.top + area.bottom) / 2 }
 }
 

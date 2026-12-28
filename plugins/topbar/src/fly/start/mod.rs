@@ -22,12 +22,14 @@ pub(super) struct AppEntry {
 /// Empty when the name has no Han characters at all, so other names keep matching by their own letters only.
 fn pinyin_keys(name: &str) -> Vec<(String, String)> {
     use pinyin::ToPinyinMulti;
+    // Names without a pinyin reading have nothing to index. Skip building keys we would discard.
+    if name.is_ascii() || !name.chars().any(|c| c.to_pinyin_multi().is_some()) {
+        return Vec::new();
+    }
     const MAX: usize = 32; // readings multiply: a sane ceiling for names with many polyphonic characters
-    let mut han = false;
     let mut keys: Vec<(String, String)> = vec![(String::new(), String::new())];
     for c in name.chars() {
         let parts: Vec<(String, String)> = if let Some(multi) = c.to_pinyin_multi() {
-            han = true;
             let mut v: Vec<(String, String)> = Vec::new();
             for p in multi {
                 let plain = p.plain();
@@ -55,7 +57,7 @@ fn pinyin_keys(name: &str) -> Vec<(String, String)> {
         }
         keys = next;
     }
-    if han { keys } else { Vec::new() }
+    keys
 }
 
 impl AppEntry {

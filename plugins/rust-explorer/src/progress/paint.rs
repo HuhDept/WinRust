@@ -31,14 +31,14 @@ pub(super) unsafe fn hit(hw: HWND, x: i32, y: i32) -> Action {
     let mut rc: RECT = zeroed();
     GetClientRect(hw, &mut rc);
     let inside = |r: &RECT| x >= r.left && x < r.right && y >= r.top && y < r.bottom;
-    SNAP.with_borrow(|s| {
+    ui::at_dpi_of(hw, || SNAP.with_borrow(|s| {
         let Some(s) = s.as_ref() else { return Action::None };
         if let Some(panel) = &s.panel {
             return panel.buttons(rc).into_iter().find(|(_, r, _)| inside(r)).map_or(Action::None, |(action, _, _)| action);
         }
         let l = lay(rc.right, rc.bottom);
         if inside(&l.cancel) { Action::Cancel } else if !s.done && inside(&l.pause) { Action::Pause } else { Action::None }
-    })
+    }))
 }
 
 /// Remaining time in short units ("1 min 5 s", "30 s", "1 h 2 min"), localized.
@@ -113,7 +113,7 @@ pub(super) unsafe fn paint(hw: HWND) {
     }
     // The whole dialog into a back buffer, one blit to the screen: drawing straight to the window DC shows every
     // intermediate state as a flash on each 120 ms tick during a fast copy (#3178).
-    present_buffered(dc, rc.right, rc.bottom, |mem| unsafe { paint_into(mem, rc) });
+    present_buffered(dc, rc.right, rc.bottom, |mem| ui::at_dpi_of(hw, || unsafe { paint_into(mem, rc) }));
     EndPaint(hw, &ps);
 }
 
