@@ -193,7 +193,7 @@ pub(crate) unsafe fn clamp_scroll(hwnd: HWND, by: i32) {
         GetClientRect(hwnd, &mut rc);
         APP.with_borrow_mut(|a| {
             a.scroll = (a.scroll + by).clamp(0, view_max(a, rc.right, rc.bottom));
-            a.nav_scroll = a.nav_scroll.clamp(0, sidebar::max_scroll(sidebar::entries(&a.pages, &a.nav_query).len(), rc.bottom * 96 / a.dpi.max(1)));
+            a.nav_scroll = a.nav_scroll.clamp(0, sidebar::max_scroll(&sidebar::entries(&a.pages, &a.nav_query), rc.bottom * 96 / a.dpi.max(1)));
         });
     }
 }
