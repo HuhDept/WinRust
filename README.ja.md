@@ -364,6 +364,8 @@ WinRust のデスクトップの空白部分を右クリックして **アイコ
 </p>
 <p align="center">質問、サポート、アイデア、あなたのセットアップ: Discord で他のユーザーや開発者と英語・ロシア語で話せます。</p>
 
+- **バグの報告や機能のリクエストは？** [Issue を作成してください](https://github.com/HuhDept/WinRust/issues/new)。Windows のバージョンとインストール済みのプラグインを記載し、インストーラーが関係する場合は `%ProgramData%\plugin-launcher\install.log` の末尾を、`rs-shell` が関係する場合は `%LOCALAPPDATA%\rs-shell\log.txt` の末尾を添付してください。英語またはロシア語で記述できます。
+
 ## スター履歴
 
 <p align="center">

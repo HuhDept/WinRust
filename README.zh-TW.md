@@ -364,6 +364,8 @@ Windows 搜尋是可選項：在精簡過的 Windows 上（例如已移除 Windo
 </p>
 <p align="center">問題、想法或桌面設定：在 Discord 上用英文或俄文與其他使用者及開發者交流。</p>
 
+- **發現問題或想要新功能嗎？** [回報問題](https://github.com/HuhDept/WinRust/issues/new)。請說明 Windows 版本與已安裝的外掛；若問題與安裝程式有關，請附上 `%ProgramData%\plugin-launcher\install.log` 的結尾；若與 `rs-shell` 有關，請附上 `%LOCALAPPDATA%\rs-shell\log.txt` 的結尾。可用英文或俄文回報。
+
 ## Star 趨勢
 
 <p align="center">

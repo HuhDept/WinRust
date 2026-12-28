@@ -349,6 +349,8 @@ Windows 搜索是可选项：在精简过的 Windows 上（例如去掉 Windows 
 </p>
 <p align="center">提问、求助、想法和你的桌面配置：在 Discord 上用英语或俄语和其他用户及开发者交流。</p>
 
+- **发现 bug 或想要新功能？** [反馈问题](https://github.com/HuhDept/WinRust/issues/new)。请说明 Windows 版本和已安装的插件；如果问题与安装程序有关，请附上 `%ProgramData%\plugin-launcher\install.log` 的结尾；如果与 `rs-shell` 有关，请附上 `%LOCALAPPDATA%\rs-shell\log.txt` 的结尾。可用英文或俄文反馈。
+
 ## Star 历史
 
 <p align="center">

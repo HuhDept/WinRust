@@ -362,6 +362,8 @@ O que mudou: a barra segue os eventos das janelas em vez de listar todas as jane
 </p>
 <p align="center">Dúvidas, ajuda, ideias e o seu setup: converse com outros usuários e com o desenvolvedor, em inglês e russo.</p>
 
+- **Encontrou um bug ou quer uma funcionalidade?** [Abra uma issue](https://github.com/HuhDept/WinRust/issues/new). Informe sua versão do Windows e quais plugins estão instalados; se o instalador estiver envolvido, anexe o final de `%ProgramData%\plugin-launcher\install.log`, e se o `rs-shell` estiver envolvido, o final de `%LOCALAPPDATA%\rs-shell\log.txt`. Inglês ou russo são aceitos.
+
 ## Histórico de estrelas
 
 <p align="center">
