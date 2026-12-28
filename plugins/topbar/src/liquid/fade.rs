@@ -14,6 +14,7 @@ pub(super) struct Key {
     pub(super) radius: i32,
     pub(super) mat: u8,
     pub(super) tint: u8,
+    pub(super) color: u32,
     pub(super) clarity: u8,
     pub(super) light: bool,
     pub(super) gpu: bool,

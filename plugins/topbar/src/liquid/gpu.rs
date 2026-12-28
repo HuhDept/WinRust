@@ -13,6 +13,7 @@ pub(super) struct Job {
     pub(super) shape: [f32; 5],
     pub(super) mat: Mat,
     pub(super) tint: f32,
+    pub(super) shade: Option<(u32, f32)>, // the glass's own colour, 0xRRGGBB, and how strong it is
     pub(super) clarity: f32,
     pub(super) light: bool,
     /// Asked for by the live glass, which waits for the answer: nothing is painted again.
@@ -27,7 +28,7 @@ impl Job {
         Job {
             hwnd, w: size.0 as u32, h: size.1 as u32, ppp: crate::SCALE.get().max(0.5) * k, bg, mat, quiet,
             shape: [m as f32 * k, m as f32 * k, key.w as f32 * k, key.h as f32 * k, key.radius as f32 * k],
-            tint: key.tint as f32 / 100.0, clarity: key.clarity as f32 / 100.0, light: key.light,
+            tint: key.tint as f32 / 100.0, shade: winrust_common::style::glass_shade(key.color, key.tint, key.light), clarity: key.clarity as f32 / 100.0, light: key.light,
         }
     }
 }
@@ -93,7 +94,7 @@ pub(crate) fn warm() {
         HAD_GPU.store(true, Relaxed);
         reset.1 = true;
         hl.set_full_redraw(true);
-        let mut scene = Scene { img: None, next: None, shape: [0.0; 5], mat: Mat::Panel, tint: 0.3, clarity: 0.4, light: true };
+        let mut scene = Scene { img: None, next: None, shape: [0.0; 5], mat: Mat::Panel, tint: 0.3, shade: None, clarity: 0.4, light: true };
         // one frame first: shaders and pipelines are built before the first surface needs them
         hl.step(&mut scene, 1.0 / 60.0, &[]);
         if hl.is_lost() {
@@ -144,7 +145,7 @@ pub(crate) fn warm() {
                 scene.next = Some((job.w, job.h, std::mem::take(&mut job.bg)));
             }
             let turns = scene.light != job.light; // the first frame after that still has something of the other look
-            (scene.shape, scene.mat, scene.tint, scene.clarity, scene.light) = (job.shape, job.mat, job.tint, job.clarity, job.light);
+            (scene.shape, scene.mat, scene.tint, scene.shade, scene.clarity, scene.light) = (job.shape, job.mat, job.tint, job.shade, job.clarity, job.light);
             if turns { hl.step(&mut scene, 1.0 / 60.0, &[]); }
             hl.step(&mut scene, 1.0 / 60.0, &[]);
             let mut px = std::mem::take(&mut job.bg); // its memory carries the answer back

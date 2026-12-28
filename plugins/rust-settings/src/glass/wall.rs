@@ -39,6 +39,7 @@ pub(super) fn wall() -> Option<Arc<Wall>> {
     let file = source();
     let w = file.and_then(|f| unsafe { load(&f) }).map(|(size, px)| {
         let mut w = glass(size, px, cfg.tint, cfg.clarity, style::mac_light());
+        if let Some(s) = style::glass_shade(cfg.color, cfg.tint, style::mac_light()) { w.shade(s); }
         w.id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Arc::new(w)
     });
@@ -150,6 +151,15 @@ fn blur(px: &[[f32; 3]], w: usize, h: usize, rad: usize) -> Vec<[f32; 3]> {
 }
 
 impl Wall {
+    /// Lays the glass's own colour (0xRRGGBB) over it, `a` strong.
+    fn shade(&mut self, (c, a): (u32, f32)) {
+        let to = [16, 8, 0].map(|s| (c >> s & 255) as f32 / 255.0);
+        for p in self.px.iter_mut().chain(&mut self.frost) {
+            *p = std::array::from_fn(|i| p[i] + (to[i] - p[i]) * a);
+        }
+        self.mean = style::mix(self.mean, c.swap_bytes() >> 8, a); // a COLORREF
+    }
+
     /// Fills `dst` (`w` x `h`, 0x00RRGGBB) with the middle of the picture or its frosted copy, as large as covers it; a
     /// dither hides the steps.
     pub(super) fn fill(&self, dst: &mut [u32], (w, h): (usize, usize), frosted: bool) {

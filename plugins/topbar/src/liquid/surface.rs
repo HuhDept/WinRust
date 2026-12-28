@@ -43,7 +43,7 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
             c.retain(|&k, _| IsWindow(k as HWND) != 0); // closed windows: each keeps about 5 MB of pictures
         }
     });
-    let key0 = Key { serial: 0, x: scene.left, y: scene.top, w, h, radius, mat: mat as u8, tint: cfg.tint, clarity: cfg.clarity, light, gpu: true };
+    let key0 = Key { serial: 0, x: scene.left, y: scene.top, w, h, radius, mat: mat as u8, tint: cfg.tint, color: cfg.color, clarity: cfg.clarity, light, gpu: true };
     if use_gpu && CACHE.with_borrow_mut(|c| {
         let e = c.entry(id).or_default();
         e.live = live;
@@ -79,7 +79,7 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
     CACHE.with_borrow_mut(|c| {
         let e = c.entry(id).or_default();
         e.live = live;
-        let key = Key { serial: if use_gpu { e.serial } else { 0 }, x: scene.left, y: scene.top, w, h, radius, mat: mat as u8, tint: cfg.tint, clarity: cfg.clarity, light, gpu: use_gpu };
+        let key = Key { serial: if use_gpu { e.serial } else { 0 }, x: scene.left, y: scene.top, w, h, radius, mat: mat as u8, tint: cfg.tint, color: cfg.color, clarity: cfg.clarity, light, gpu: use_gpu };
         if e.key != key || e.baked.len() != frame.len() {
             let t0 = std::time::Instant::now();
             let (sw, sh) = (w + 2 * m, h + 2 * m);
@@ -149,7 +149,7 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
             }
             let mut baked = match &glass {
                 Some(px) => super::bake::stretch(px, (lw, lh), (w, h), m, f),
-                None => vec![0xFF00_0000 | flat(mat, light); frame.len()],
+                None => vec![0xFF00_0000 | flat(mat, light, &cfg); frame.len()],
             };
             if glass.is_some() { super::lens::calm(&mut baked, w, h, radius, mat, light); }
             e.spans = cut(&mut baked, w, h, radius);

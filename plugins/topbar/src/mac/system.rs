@@ -29,7 +29,35 @@ pub(crate) unsafe fn welcome() {
     }
     let Some(app) = std::env::current_exe().ok().map(|p| p.with_file_name("oxid-settings.exe")).filter(|p| p.exists()) else { return };
     i18n::style::welcome_seen();
+    if first_look(&crate::options::appdata_file("")) {
+        PostMessageW(BAR.load(Relaxed) as HWND, RELOAD_OPTS_MSG.get(), 0, 0);
+    }
     i18n::launch::executable_args(&app, &["--welcome"]);
+}
+
+/// What Oxid starts with next to `GLASS_DEFAULT`: the top bar with the network speed in it, more room around the icons,
+/// windows that stop above the dock, Start as a grid. Files and not defaults in the code: `set_opt` deletes the file of a
+/// switch that is turned off, so "no file" has to stay "off". A file that is there is the user's choice and is kept.
+const FIRST_LOOK: [(Opt, u32); 5] = [(Opt::MenuBar, 1), (Opt::BarSpeed, 1), (Opt::Spacing, 2), (Opt::DockSpace, 1), (Opt::StartGrid, 1)];
+
+/// Writes `FIRST_LOOK` into `dir`; true when something was written.
+fn first_look(dir: &std::path::Path) -> bool {
+    FIRST_LOOK.iter().fold(false, |any, &(o, v)| {
+        let f = dir.join(OPTS[o as usize].1);
+        any | (!f.exists() && std::fs::write(f, v.to_string()).is_ok())
+    })
+}
+
+#[test]
+fn the_first_look_keeps_what_the_user_chose() {
+    let dir = std::env::temp_dir().join(format!("winrust-first-look-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("topbar-spacing.txt"), "4").unwrap();
+    let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap();
+    assert!(first_look(&dir));
+    assert_eq!((read("topbar-spacing.txt"), read("topbar-menu-bar.txt"), read("topbar-start-grid.txt")), ("4".into(), "1".into(), "1".into()));
+    assert!(!first_look(&dir));
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// The name of the account the bar runs as, as Windows shows it ("Ada Lovelace"); a local account has only its user

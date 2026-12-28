@@ -32,47 +32,53 @@ fn stored() -> Option<u32> {
         .and_then(|(_, v)| u32::from_str_radix(v.trim(), 16).ok())
 }
 
-/// The accent in use as an index into ACCENTS: blue when unset, past the end for a colour of the user's own.
-pub(crate) fn read_accent() -> usize {
-    index_of(stored())
+/// The accent in use, 0xRRGGBB: blue when none is set.
+pub(crate) fn read_accent() -> u32 {
+    stored().filter(|&v| v <= 0xFF_FFFF).unwrap_or(ACCENTS[0].2)
 }
 
-pub(crate) fn index_of(stored: Option<u32>) -> usize {
-    stored.map_or(0, |v| ACCENTS.iter().position(|a| a.2 == v).unwrap_or(ACCENTS.len()))
+/// An accent as a Win32 COLORREF (`None` for the default blue).
+pub(crate) fn accent_colorref(c: u32) -> Option<u32> {
+    (c != ACCENTS[0].2).then(|| st::rgb((c >> 16) as u8, (c >> 8) as u8, c as u8))
 }
 
-/// The colour of `read_accent`'s index.
-pub(crate) fn accent_color(i: usize) -> Color {
-    static OWN: std::sync::OnceLock<u32> = std::sync::OnceLock::new(); // asked for on every frame
-    hex(ACCENTS.get(i).map_or_else(|| *OWN.get_or_init(|| stored().unwrap_or(ACCENTS[0].2)), |a| a.2))
+pub(crate) fn write_accent(c: u32) {
+    let _ = st::try_set_custom_color(4, accent_colorref(c));
 }
 
-/// Converts an `ACCENTS` index into a Win32 COLORREF (`None` for default Blue or out-of-range).
-pub(crate) fn accent_colorref(i: usize) -> Option<u32> {
-    ACCENTS.get(i).filter(|_| i != 0).map(|a| st::rgb((a.2 >> 16) as u8, (a.2 >> 8) as u8, a.2 as u8))
-}
-
-/// Sets the accent colour (slot 4) through winrust_common::style, preserving other colours and broadcasting a repaint.
-pub(crate) fn write_accent(i: usize) {
-    let _ = st::try_set_custom_color(4, accent_colorref(i));
-}
-
-/// The accents as a row of round swatches; a click picks one.
-pub(crate) fn swatches(ui: &mut Ui, accent: &mut usize) {
-    for (i, (ru, en, c)) in ACCENTS.iter().enumerate() {
+/// The accents as a row of round swatches and, for any other colour, a picker. `none`: the row begins with "no colour".
+pub(crate) fn swatches(ui: &mut Ui, now: &mut u32, none: bool) {
+    let clear = none.then(|| (t!("Без цвета", "No colour", ar: "بلا لون", ja: "色なし", pt: "Sem cor", zh: "无颜色", cs: "Bez barvy", es: "Sin color", de: "Keine Farbe", fr: "Aucune couleur", tr: "Renksiz", tw: "無顏色", ko: "색 없음", uk: "Без кольору", pl: "Bez koloru"), st::NO_COLOR));
+    let all = clear.into_iter().chain(ACCENTS.iter().map(|&(ru, en, c)| (winrust_common::tables::extra(en, t!(ru, en)), c)));
+    let mut own = true;
+    for (name, c) in all {
         let r = ui.allocate_response(vec2(30.0, 30.0), Sense::Click);
         if r.clicked() {
-            *accent = i;
+            *now = c;
         }
-        let col = hex(*c);
+        let picked = c == *now;
+        own &= !picked;
         let mut p = ui.painter();
-        p.fill(r.rect.shrink(3.0), Corner::Capsule, col);
-        if i == *accent {
+        if c == st::NO_COLOR {
+            p.stroke(r.rect.shrink(3.0), Corner::Capsule, 1.5, Color::WHITE.alpha(0.5));
+        } else {
+            p.fill(r.rect.shrink(3.0), Corner::Capsule, hex(c));
+        }
+        if picked {
             p.stroke(r.rect, Corner::Capsule, 2.0, Color::WHITE.alpha(0.9));
             p.icon(r.rect.center(), 14.0, Icon::Check, Color::WHITE);
         }
-        r.on_hover_text(ui, winrust_common::tables::extra(en, t!(*ru, *en)));
+        r.on_hover_text(ui, name);
     }
+    let mut col = hex(if *now == st::NO_COLOR { 0x2A7F8C } else { *now });
+    let r = ui.add(ColorPicker::new(&mut col));
+    if r.changed {
+        *now = col.to_hex();
+    }
+    if own {
+        ui.painter().stroke(r.rect.expand(2.0), Corner::Capsule, 2.0, Color::WHITE.alpha(0.9));
+    }
+    r.on_hover_text(ui, t!("Свой цвет", "Your own colour", ar: "لونك الخاص", ja: "カスタム カラー", pt: "Sua própria cor", zh: "自定义颜色", cs: "Vlastní barva", es: "Color propio", de: "Eigene Farbe", fr: "Votre couleur", tr: "Kendi renginiz", tw: "自訂顏色", ko: "사용자 지정 색", uk: "Свій колір", pl: "Własny kolor"));
 }
 
 /// Oxid's ring, as RGBA.

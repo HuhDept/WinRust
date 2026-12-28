@@ -7,6 +7,7 @@
 
 mod feed;
 mod layer;
+mod share;
 mod turn;
 mod veil;
 mod work;
@@ -20,6 +21,7 @@ use super::pop::Dib;
 pub(crate) use layer::Lens;
 use layer::{GROUNDS, Layer};
 use std::sync::{Arc, MutexGuard};
+pub(crate) use share::shared;
 pub(crate) use veil::{pause, shot_key, unveil, veil, veiled};
 pub(crate) use work::on;
 pub(super) use work::stop;

@@ -156,6 +156,10 @@ mod tests {
     #[test]
     fn glass_opt_syncs_search_taskview_and_store() {
         let mut cfg = i18n::style::GLASS_DEFAULT;
+        // Pin the fields this test toggles so it checks apply_glass_opt, not whatever GLASS_DEFAULT happens to be.
+        cfg.search = 1;
+        cfg.taskview = true;
+        cfg.store = false;
         assert!(apply_glass_opt(&mut cfg, Opt::NoSearch, 1, false, false));
         assert_eq!(cfg.search, 0);
         assert!(!apply_glass_opt(&mut cfg, Opt::NoSearch, 1, false, false));

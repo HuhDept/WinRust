@@ -190,7 +190,7 @@ unsafe fn picture(key: isize, m: [i32; 4], hwnd: HWND, v: f32, p: f32, t: u64) -
     }
     let mut hs = std::collections::hash_map::DefaultHasher::new();
     (apps.iter().map(|(i, f)| (*i as isize, *f)).collect::<Vec<_>>(), &words, SCALE.get().to_bits(), p_.accent, p_.text).hash(&mut hs);
-    (g.liquid, g.tint, g.clarity, g.round, winrust_common::style::mac_light()).hash(&mut hs);
+    (g.liquid, g.tint, g.color, g.clarity, g.round, winrust_common::style::mac_light()).hash(&mut hs);
     let still = hs.finish();
     if !second::hides().clock {
         time.hash(&mut hs); // a dock without a clock leaves a notch without the time

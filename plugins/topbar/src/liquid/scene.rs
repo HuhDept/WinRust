@@ -8,6 +8,7 @@ pub(super) struct Scene {
     pub(super) shape: [f32; 5],
     pub(super) mat: Mat,
     pub(super) tint: f32,
+    pub(super) shade: Option<(u32, f32)>,
     pub(super) clarity: f32,
     pub(super) light: bool,
 }
@@ -68,6 +69,7 @@ impl App for Scene {
         };
         m.shadow = 0.0;
         m.light_spill = 0.0;
+        m.tint = self.shade.map(|(c, a)| Color::hex(c).alpha(a));
         Panel::new("surface", rect(x / ppp, y / ppp, w / ppp, h / ppp)).corner(Corner::Radius(r / ppp)).material(m).padding(0.0).show(ctx, |_| {});
     }
 }

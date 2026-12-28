@@ -46,6 +46,7 @@ fn wanted() -> bool {
         && winrust_common::motion::enabled()
         && winrust_common::style::glass_cfg().liquid
         && super::super::ready()
+        && !share::check()
 }
 
 /// Glass is painted: starts the thread. False: there is no live glass.

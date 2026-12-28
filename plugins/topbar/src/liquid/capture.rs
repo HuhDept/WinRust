@@ -192,8 +192,10 @@ pub(super) fn take_look(e: &mut Cache) {
 
 /// Copies the screen behind a surface that is on screen on a thread of its own: the copy waits for the compositor and
 /// takes 10 to 20 ms, frames the bar would drop. The old glass stays meanwhile; the surface is painted again when the
-/// copy is there. False when Windows refuses the thread.
+/// copy is there. False when Windows refuses the thread. On a shared screen the old glass stays for good: with every copy the
+/// surface would be gone from the others' picture for a moment.
 pub(super) fn look_again(e: &mut Cache, hwnd: HWND, at: Area) -> bool {
+    if live::shared() { return true; }
     let (tx, got) = sync_channel(1);
     let id = hwnd as isize;
     let started = crate::shared::spawn(move || unsafe {
@@ -242,8 +244,8 @@ pub(crate) fn note(what: &str) {
 }
 
 /// The plain colour of a surface without glass, 0x00RRGGBB.
-pub(super) fn flat(mat: Mat, light: bool) -> u32 {
-    match (mat, light) {
+pub(super) fn flat(mat: Mat, light: bool, cfg: &winrust_common::style::GlassCfg) -> u32 {
+    let c = match (mat, light) {
         (Mat::Bar, true) => 0xECEEF2,
         (Mat::Bar, false) => 0x1E1E22,
         (Mat::Strip, true) => 0xEEF0F4,
@@ -252,7 +254,8 @@ pub(super) fn flat(mat: Mat, light: bool) -> u32 {
         (Mat::Panel, false) => 0x1C1C1F,
         (Mat::Label, true) => 0xFBFBFC,
         (Mat::Label, false) => 0x2C2C30,
-    }
+    };
+    winrust_common::style::glass_shade(cfg.color, cfg.tint, light).map_or(c, |(to, a)| winrust_common::style::mix(c, to, a))
 }
 
 /// Cuts the rounded corners into an opaque picture: soft edges, alpha premultiplied. Returns the solid span of each row.
