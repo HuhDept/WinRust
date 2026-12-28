@@ -285,7 +285,7 @@ El engranaje del extremo izquierdo de la barra abre **Configuración de la barra
 </tr>
 <tr>
 <td width="33%" valign="top"><img src="docs/screenshots/styles/lagoon.webp" alt="Laguna"><br><b>Laguna</b><br><sub>Verde azulado profundo con un degradado de verde a azul</sub></td>
-<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>Celeste Metro plano con bordes nítidos y acento azul clásico de Windows 8.1, esquinas rectas, sin cristal ni degradados</sub></td>
+<td width="33%" valign="top"><img src="docs/screenshots/styles/win81.webp" alt="Windows 8.1"><br><b>Windows 8.1</b><br><sub>Celeste Metro plano con bordes nítidos y acento azul clásico de Windows 8.1, esquinas rectas, sin cristal ni degradados</sub></td>
 </tr>
 </table>
 

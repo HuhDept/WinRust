@@ -63,7 +63,7 @@
 
 ## Neden WinRust?
 
-**185 kat** daha hızlı arama · Kabuk için **46 MB** bellek · **13** stil · **15** dil
+**185 kat** daha hızlı arama · Kabuk için **46 MB** bellek · **15** stil · **15** dil
 
 - **Hızlı.** Klasör penceresi 420 ms yerine 60 ms’de açılır. C: sürücüsünün tamamında arama 45 ms sürer. [Ölçümlere bakın](#performans-ölçümleri).
 - **Hafif.** Kabuğun tamamı 46 MB bellek kullanır. Testte explorer.exe 366 MB kullandı.
@@ -299,7 +299,7 @@ Kaldırma işlemi değişikliklerden önce kaydedilen ayarları geri yükler. `p
 </tr>
 <tr>
 <td width="33%" valign="top"><img src="docs/screenshots/styles/lagoon.webp" alt="Lagün"><br><b>Lagün</b><br><sub>Yeşilden maviye geçişli koyu turkuaz</sub></td>
-<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>Keskin kenarlıklar ve klasik Windows 8.1 mavi vurgulu düz Metro gök mavisi, dik köşeler, cam veya geçiş yok</sub></td>
+<td width="33%" valign="top"><img src="docs/screenshots/styles/win81.webp" alt="Windows 8.1"><br><b>Windows 8.1</b><br><sub>Keskin kenarlıklar ve klasik Windows 8.1 mavi vurgulu düz Metro gök mavisi, dik köşeler, cam veya geçiş yok</sub></td>
 </tr>
 </table>
 

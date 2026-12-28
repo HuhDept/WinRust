@@ -286,7 +286,7 @@ The gear at the left end of the bar opens **Bar settings**; a style picked on it
 </tr>
 <tr>
 <td width="33%" valign="top"><img src="docs/screenshots/styles/lagoon.webp" alt="Lagoon"><br><b>Lagoon</b><br><sub>Deep teal with a gradient from green to blue</sub></td>
-<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>Flat Metro sky blue with crisp borders and a classic Windows 8.1 blue accent, square corners, no glass or gradients</sub></td>
+<td width="33%" valign="top"><img src="docs/screenshots/styles/win81.webp" alt="Windows 8.1"><br><b>Windows 8.1</b><br><sub>Flat Metro sky blue with crisp borders and a classic Windows 8.1 blue accent, square corners, no glass or gradients</sub></td>
 </tr>
 </table>
 

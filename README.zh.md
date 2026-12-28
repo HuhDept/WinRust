@@ -282,7 +282,7 @@ Windows 搜索是可选项：在精简过的 Windows 上（例如去掉 Windows 
 </tr>
 <tr>
 <td width="33%" valign="top"><img src="docs/screenshots/styles/lagoon.webp" alt="泻湖"><br><b>泻湖</b><br><sub>深青色，由绿到蓝的渐变</sub></td>
-<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>平面 Metro 天空蓝搭配清晰边框与经典 Windows 8.1 蓝色强调色，直角设计，无玻璃或渐变效果</sub></td>
+<td width="33%" valign="top"><img src="docs/screenshots/styles/win81.webp" alt="Windows 8.1"><br><b>Windows 8.1</b><br><sub>平面 Metro 天空蓝搭配清晰边框与经典 Windows 8.1 蓝色强调色，直角设计，无玻璃或渐变效果</sub></td>
 </tr>
 </table>
 

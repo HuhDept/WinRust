@@ -286,7 +286,7 @@ Das Zahnrad am linken Ende der Leiste öffnet die **Leisteneinstellungen**; ein 
 </tr>
 <tr>
 <td width="33%" valign="top"><img src="docs/screenshots/styles/lagoon.webp" alt="Lagune"><br><b>Lagune</b><br><sub>Tiefes Petrol mit Verlauf von Grün zu Blau</sub></td>
-<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>Flaches Metro-Himmelblau mit klaren Rahmen und klassischem Windows-8.1-Blau-Akzent, eckige Ecken, ohne Glas oder Verläufe</sub></td>
+<td width="33%" valign="top"><img src="docs/screenshots/styles/win81.webp" alt="Windows 8.1"><br><b>Windows 8.1</b><br><sub>Flaches Metro-Himmelblau mit klaren Rahmen und klassischem Windows-8.1-Blau-Akzent, eckige Ecken, ohne Glas oder Verläufe</sub></td>
 </tr>
 </table>
 

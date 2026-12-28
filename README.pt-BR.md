@@ -282,7 +282,7 @@ A engrenagem na ponta esquerda da barra abre as **Configurações da barra**; um
 </tr>
 <tr>
 <td width="33%" valign="top"><img src="docs/screenshots/styles/lagoon.webp" alt="Lagoa"><br><b>Lagoa</b><br><sub>Verde-azulado profundo com um degradê do verde ao azul</sub></td>
-<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>Azul-celeste Metro plano com bordas nítidas e acento azul clássico do Windows 8.1, cantos retos, sem vidro ou degradês</sub></td>
+<td width="33%" valign="top"><img src="docs/screenshots/styles/win81.webp" alt="Windows 8.1"><br><b>Windows 8.1</b><br><sub>Azul-celeste Metro plano com bordas nítidas e acento azul clássico do Windows 8.1, cantos retos, sem vidro ou degradês</sub></td>
 </tr>
 </table>
 

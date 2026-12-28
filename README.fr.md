@@ -282,7 +282,7 @@ L’engrenage à gauche de la barre ouvre **Bar settings** ; le style choisi dan
 </tr>
 <tr>
 <td width="33%" valign="top"><img src="docs/screenshots/styles/lagoon.webp" alt="Lagon"><br><b>Lagon</b><br><sub>Bleu canard profond avec un dégradé du vert au bleu.</sub></td>
-<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>Bleu ciel Metro plat avec bordures nettes et accent bleu classique de Windows 8.1, coins carrés, sans verre ni dégradés.</sub></td>
+<td width="33%" valign="top"><img src="docs/screenshots/styles/win81.webp" alt="Windows 8.1"><br><b>Windows 8.1</b><br><sub>Bleu ciel Metro plat avec bordures nettes et accent bleu classique de Windows 8.1, coins carrés, sans verre ni dégradés.</sub></td>
 </tr>
 </table>
 

@@ -282,7 +282,7 @@
 </tr>
 <tr>
 <td width="33%" valign="top"><img src="docs/screenshots/styles/lagoon.webp" alt="Лагуна"><br><b>Лагуна</b><br><sub>Глубокий бирюзовый с переходом от зелёного к синему</sub></td>
-<td width="33%" valign="top"><b>Windows 8.1</b><br><sub>Плоский небесно-голубой стиль Metro с чёткими границами и классическим синим акцентом Windows 8.1, прямые углы, без стекла и градиентов</sub></td>
+<td width="33%" valign="top"><img src="docs/screenshots/styles/win81.webp" alt="Windows 8.1"><br><b>Windows 8.1</b><br><sub>Плоский небесно-голубой стиль Metro с чёткими границами и классическим синим акцентом Windows 8.1, прямые углы, без стекла и градиентов</sub></td>
 </tr>
 </table>
 
