@@ -281,6 +281,12 @@ mod tests {
         assert!(uptime_secs() > 10);
         assert!(!s.disks.is_empty(), "PhysicalDisk(*) должен вернуть хотя бы один диск");
         assert!(s.disks.iter().any(|d| d.letters.contains("C:")), "{:?}", s.disks);
+        // Take a second sample so DiskIoctlSampler exercises its differential path too.
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        let s2 = p.sample();
+        assert_eq!(s2.disks.len(), s.disks.len());
+        assert!((0.0..=100.0).contains(&s2.disk_active));
+        assert!(s2.disks.iter().all(|d| (0.0..=100.0).contains(&d.active) && d.queue_len >= 0.0 && d.split_io >= 0.0));
         assert!(s.mem_free > 0 && s.mem_standby > 0, "состав памяти: free={} standby={}", s.mem_free, s.mem_standby);
         eprintln!("disks={:?}\nnics={:?}\ngpus={:?}\nmem mod={}MB standby={}MB free={}MB", s.disks, s.nics.iter().map(|n| &n.name).collect::<Vec<_>>(), s.gpus, s.mem_modified >> 20, s.mem_standby >> 20, s.mem_free >> 20);
         eprintln!("base={}MHz perf={:.0}% sockets={} L1={}K L2={}K L3={}K virt={} gpu='{}'", i.base_mhz, s.cpu_perf, i.sockets, i.l1 / 1024, i.l2 / 1024, i.l3 / 1024, i.virt, i.gpu_name);

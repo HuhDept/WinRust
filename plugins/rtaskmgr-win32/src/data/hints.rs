@@ -200,6 +200,29 @@ mod boot_tests {
     }
 
     #[test]
+    fn data_hints_reports_paging_thrash_under_memory_pressure() {
+        let Some(pf_letter) = ["C:", "D:", "E:", "F:"].into_iter().find(|l| crate::hw::has_page_file(l)) else {
+            return;
+        };
+        let mut d = crate::data::Data::new(crate::store::Settings::default());
+        d.sample.mem_pages_per_sec = 40.0;
+        d.sample.disks = vec![crate::perf::DiskSample {
+            number: 0,
+            letters: pf_letter.into(),
+            active: 65.0,
+            rd: 0.0,
+            wr: 0.0,
+            ms: 28.0,
+            queue_len: 1.5,
+            split_io: 0.0,
+        }];
+        d.mem_pct = 55.0;
+        assert!(!d.hints().iter().any(|h| h.contains("Подкачка ОЗУ↔диск")));
+        d.mem_pct = 86.0;
+        assert!(d.hints().iter().any(|h| h.contains("Подкачка ОЗУ↔диск (Диск 0)")));
+    }
+
+    #[test]
     fn paging_thrash_disk_skips_non_pagefile_drives_and_respects_mem_gate() {
         let game_hdd = crate::perf::DiskSample { number: 0, letters: "D:".into(), active: 95.0, ms: 40.0, queue_len: 3.0, ..Default::default() };
         let sys_hdd = crate::perf::DiskSample { number: 1, letters: "C:".into(), active: 85.0, ms: 30.0, queue_len: 2.0, ..Default::default() };

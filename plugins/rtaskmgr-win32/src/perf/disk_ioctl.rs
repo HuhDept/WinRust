@@ -41,10 +41,8 @@ pub struct DiskDelta {
     pub wr_bps: f64,
     pub avg_sec_per_transfer: f64,
     pub avg_queue_length: f64,
-    pub idle_pct: f32,
     pub active_pct: f32,
     pub split_io_per_sec: f64,
-    pub transfers: u64,
 }
 
 /// Real saturation state of a physical disk combining latency, queue depth, and RAM↔HDD paging correlation.
@@ -73,7 +71,7 @@ pub fn classify_saturation(active_pct: f32, ms: f32, queue_len: f32, pages_per_s
     let disk_busy = active_pct > 15.0 || queue_len >= 0.25;
     if has_pagefile && mem_pct >= 80.0 && disk_busy && is_paging_thrashing(avg_sec, pages_per_sec) {
         DiskSaturation::PagingThrash
-    } else if queue_len >= 2.0 || (active_pct > 80.0 && ms > 50.0) {
+    } else if (queue_len >= 2.0 && ms > 10.0) || (active_pct > 80.0 && ms > 50.0) {
         DiskSaturation::Saturated
     } else {
         DiskSaturation::Normal
@@ -118,10 +116,8 @@ pub fn compute_delta(prev: &DiskPerformanceRaw, cur: &DiskPerformanceRaw) -> Opt
         wr_bps: d_wr_bytes / dt_secs,
         avg_sec_per_transfer,
         avg_queue_length,
-        idle_pct,
         active_pct,
         split_io_per_sec: d_splits as f64 / dt_secs,
-        transfers,
     })
 }
 
@@ -236,12 +232,10 @@ mod tests {
         let d = compute_delta(&p, &c).expect("valid delta");
         assert!((d.avg_sec_per_transfer - 0.025).abs() < 1e-9, "avg={}", d.avg_sec_per_transfer);
         assert!((d.avg_queue_length - 2.5).abs() < 1e-9, "q={}", d.avg_queue_length);
-        assert!((d.idle_pct - 20.0).abs() < 1e-4, "idle={}", d.idle_pct);
         assert!((d.active_pct - 80.0).abs() < 1e-4, "active={}", d.active_pct);
         assert!((d.split_io_per_sec - 12.0).abs() < 1e-9, "split={}", d.split_io_per_sec);
         assert!((d.rd_bps - 10_000_000.0).abs() < 1e-3);
         assert!((d.wr_bps - 4_000_000.0).abs() < 1e-3);
-        assert_eq!(d.transfers, 100);
     }
 
     #[test]
@@ -250,14 +244,13 @@ mod tests {
         let p = snap(10, 0, 0, 0, 500, 600, 70, 0, 0);
         let c = snap(11, 3_000_000, 0, 7_000_000, 5, 10, 4, 0, 0);
         let d = compute_delta(&p, &c).expect("reset delta");
-        assert_eq!(d.transfers, 0);
+        assert_eq!(d.avg_sec_per_transfer, 0.0);
         assert_eq!(d.split_io_per_sec, 0.0);
 
         // Both d_reads and d_writes near u32::MAX must sum in u64 without wrapping.
         let p2 = snap(10, 0, 0, 0, 0, 0, 0, 0, 0);
         let c2 = snap(11, 10_000_000, 10_000_000, 0, u32::MAX, u32::MAX, 0, 0, 0);
         let d2 = compute_delta(&p2, &c2).expect("u64 transfer sum");
-        assert_eq!(d2.transfers, (u32::MAX as u64) * 2);
         assert!(d2.avg_sec_per_transfer.is_finite() && d2.avg_sec_per_transfer > 0.0);
     }
 
@@ -271,14 +264,12 @@ mod tests {
         // Case 2: 100% busy disk (d_idle == 0, d_read + d_write > 0) -> valid Some, NOT fallback.
         let busy = snap(11, 500 + 15_000_000, 600, 700, 11, 2, 3, 0, 0);
         let db = compute_delta(&base, &busy).expect("100% busy must not fallback");
-        assert_eq!(db.idle_pct, 0.0);
         assert_eq!(db.active_pct, 100.0);
         assert!((db.avg_queue_length - 1.5).abs() < 1e-9);
 
         // Case 3: 100% idle disk (d_read + d_write == 0, d_idle > 0) -> valid Some, NOT fallback.
         let idle = snap(11, 500, 600, 700 + 10_500_000, 1, 2, 3, 0, 0); // slight overshoot clamped to 100%
         let di = compute_delta(&base, &idle).expect("100% idle must not fallback");
-        assert_eq!(di.idle_pct, 100.0);
         assert_eq!(di.active_pct, 0.0);
         assert_eq!(di.avg_sec_per_transfer, 0.0);
         assert_eq!(di.avg_queue_length, 0.0);
@@ -293,8 +284,8 @@ mod tests {
         assert!(s.push_raw(0, snap(200, 50_000_000, 0, 50_000_000, 10, 0, 0, 0, 0)).is_none());
         // Next sample 1s after t=200 computes clean delta from t=200.
         let d = s.push_raw(0, snap(201, 52_000_000, 0, 58_000_000, 20, 0, 0, 0, 0)).expect("delta after jump");
-        assert_eq!(d.transfers, 10);
-        assert!((d.idle_pct - 80.0).abs() < 1e-4);
+        assert!((d.avg_sec_per_transfer - 0.02).abs() < 1e-9);
+        assert!((d.active_pct - 20.0).abs() < 1e-4);
         // Backwards/zero dt returns None.
         assert!(s.push_raw(0, snap(201, 52_000_000, 0, 58_000_000, 20, 0, 0, 0, 0)).is_none());
         assert!(s.push_raw(0, snap(190, 52_000_000, 0, 58_000_000, 20, 0, 0, 0, 0)).is_none());
@@ -319,7 +310,9 @@ mod tests {
         assert_eq!(classify_saturation(40.0, 25.0, 0.5, 50.0, 55.0, true), DiskSaturation::Normal);
         // Busy pagefile drive with high memory pressure and paging correlation -> PagingThrash.
         assert_eq!(classify_saturation(40.0, 25.0, 0.5, 50.0, 85.0, true), DiskSaturation::PagingThrash);
-        // High queue depth without paging -> Saturated.
+        // Fast NVMe SSD with deep queue but sub-millisecond latency must stay Normal.
+        assert_eq!(classify_saturation(50.0, 0.5, 3.0, 0.0, 50.0, true), DiskSaturation::Normal);
+        // High queue depth with elevated latency (> 10 ms) without paging -> Saturated.
         assert_eq!(classify_saturation(90.0, 15.0, 2.5, 0.0, 50.0, true), DiskSaturation::Saturated);
         // High latency + high active without paging -> Saturated.
         assert_eq!(classify_saturation(85.0, 60.0, 1.0, 0.0, 50.0, true), DiskSaturation::Saturated);

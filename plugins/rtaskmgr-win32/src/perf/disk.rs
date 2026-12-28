@@ -114,10 +114,8 @@ mod tests {
                     wr_bps: 10e6,
                     avg_sec_per_transfer: 0.032,
                     avg_queue_length: 3.25,
-                    idle_pct: 12.0,
                     active_pct: 88.0,
                     split_io_per_sec: 14.5,
-                    transfers: 100,
                 })
             },
             &mut s,

@@ -133,12 +133,12 @@ pub(super) fn disk_item<'a>(d: &'a Data, i: usize, pool_idx: Option<usize>, colo
         (k, b) => format!("{k} ({b})"),
     };
     let title = disk_title(dk.number, dk.letters.trim());
-    let system = dk.letters.to_uppercase().contains("C:");
     let temp = d.disk_temps.get(&dk.number).copied().map(celsius);
-    let has_pagefile = crate::hw::has_page_file(&dk.letters) || pool_idx.is_some_and(|p| crate::hw::has_page_file(&d.pools[p].letters));
     let mut facts = if !full {
         vec![]
     } else {
+        let system = dk.letters.to_uppercase().contains("C:");
+        let has_pagefile = crate::hw::has_page_file(&dk.letters) || pool_idx.is_some_and(|p| crate::hw::has_page_file(&d.pools[p].letters));
         vec![
             (t!("Ёмкость:", "Capacity:", ja: "容量:", pt: "Capacidade:", zh: "容量：", es: "Capacidad:", de: "Kapazität:", fr: "Capacité\u{00A0}:", tr: "Kapasite:", tw: "容量：", uk: "Ємність:", pl: "Pojemność:").into(), gb(info.capacity.max(dk.formatted))),
             (t!("Форматированный объём:", "Formatted:", ja: "フォーマット済み:", pt: "Formatada:", zh: "已格式化：", es: "Formateado:", de: "Formatiert:", fr: "Formaté\u{00A0}:", tr: "Biçimlendirilmiş:", tw: "已格式化：", uk: "Відформатований обсяг:", pl: "Sformatowano:").into(), gb(dk.formatted)),
@@ -204,6 +204,7 @@ pub(super) fn pool_item<'a>(d: &'a Data, p: usize, color: Rgb, full: bool) -> Pe
             (t!("Форматированный объём:", "Formatted:", ja: "フォーマット済み:", pt: "Formatada:", zh: "已格式化：", es: "Formateado:", de: "Formatiert:", fr: "Formaté\u{00A0}:", tr: "Biçimlendirilmiş:", tw: "已格式化：", uk: "Відформатований обсяг:", pl: "Sformatowano:").into(), gb(pool.capacity)),
             (t!("Свободно:", "Free space:", ja: "空き領域:", pt: "Espaço livre:", zh: "可用空间：", cs: "Volné místo:", es: "Espacio libre:", de: "Freier Speicher:", fr: "Espace libre\u{00A0}:", tr: "Boş alan:", tw: "可用空間：", ko: "사용 가능한 공간:", uk: "Вільно:", pl: "Wolne miejsce:").into(), gb(pool.free)),
             (t!("Тип:", "Type:", ja: "種類:", pt: "Tipo:", zh: "类型：", es: "Tipo:", de: "Typ:", fr: "Type\u{00A0}:", tr: "Tür:", tw: "類型：", uk: "Тип:", pl: "Typ:").into(), model.clone()),
+            (t!("Состояние:", "Status:", ar: "الحالة:", ja: "状態:", pt: "Status:", zh: "状态：", cs: "Stav:", es: "Estado:", de: "Status:", fr: "État\u{00A0}:", tr: "Durum:", tw: "狀態：", ko: "상태:", uk: "Стан:", pl: "Stan:").into(), saturation_text(pool.active, pool.ms, pool.queue_len, d.sample.mem_pages_per_sec, d.mem_pct, crate::hw::has_page_file(&pool.letters))),
             (t!("Диски в пуле:", "Member disks:", ja: "メンバー ディスク:", pt: "Discos membros:", zh: "成员磁盘：", cs: "Členské disky:", es: "Discos miembros:", de: "Mitgliedsdatenträger:", fr: "Disques membres\u{00A0}:", tr: "Üye diskler:", tw: "成員磁碟：", ko: "구성원 디스크:", uk: "Диски в пулі:", pl: "Dyski w puli:").into(), summary),
         ];
         if pool.layout.is_some() {
@@ -274,7 +275,7 @@ mod tests {
         assert_eq!(p.big_title, p.title);
         assert_eq!(p.device, format!("2 × {model}"));
         assert_eq!(p.line1, p.device);
-        assert_eq!(p.facts.len(), 6);
+        assert_eq!(p.facts.len(), 7);
         assert_eq!(perf_metrics(&d, p.kind), p.metrics());
         assert_eq!(items[3].facts.last().unwrap().1, p.title);
         d.disks[1].info.model = "Other_Model".into();

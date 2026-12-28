@@ -53,6 +53,8 @@ pub struct PoolTick {
 /// - `active`: max of member active percentages (busiest member)
 /// - `rd`, `wr`: sum of member read/write bytes/sec
 /// - `ms`: throughput-weighted average response time across active members (max when throughput is 0)
+/// - `queue_len`: max of member average queue lengths
+/// - `split_io`: sum of member split I/O per second
 pub fn aggregate_pool_sample(members: &[u32], samples: &[DiskSample]) -> PoolTick {
     let mut out = PoolTick::default();
     let (mut weight_sum, mut weighted_ms, mut max_ms) = (0.0f64, 0.0f64, 0.0f32);

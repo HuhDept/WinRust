@@ -1,9 +1,11 @@
 //! Данные системы: процессы, службы, автозагрузка, история, правила, показатели производительности.
 //! Не знает ничего об интерфейсе.
 use crate::{gpu, hw, perf, net, res::ResCache, startup, store, suspect, sys};
-use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::{Arc, Mutex},
+    time::Instant,
+};
 use store::Rule;
 use sysinfo::{CpuRefreshKind, Networks, System};
 mod assess;
