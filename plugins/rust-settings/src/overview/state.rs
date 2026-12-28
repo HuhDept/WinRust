@@ -81,7 +81,7 @@ pub(crate) fn refresh() {
     }
     let old = SNAP.with_borrow(Arc::clone);
     std::thread::spawn(move || {
-        unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED).ok().ok() };
+        crate::com::hold_mta();
         let s = Snap::read();
         BUSY.store(false, Relaxed);
         if s != *old {
