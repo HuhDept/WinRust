@@ -2,6 +2,9 @@
 use std::{fs, io, path::{Path, PathBuf}, thread, time::Duration};
 use winrust_common::tf;
 
+#[path = "staging.rs"]
+pub(crate) mod staging;
+
 /// The unpacked exe is still there. An antivirus may delete it between unpacking and copying; the copy would then fail
 /// with "cannot find the file" next to the destination's name, as if the installed program were missing.
 pub(crate) fn staged(src: &Path) -> Result<(), String> {
@@ -22,33 +25,35 @@ fn retry<T>(mut op: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     op()
 }
 
-/// Copying directly over a working exe can delete it on a mid-copy read error.
-/// Reserve our own sibling so the final rename stays on the destination volume.
-fn prepare(src: &Path, dst: &Path) -> io::Result<PathBuf> {
-    for n in 0..100 {
+/// swap_all owns <name>.new and can run concurrently. The PID lets cleanup skip live installers.
+fn reserve(dst: &Path) -> io::Result<PathBuf> {
+    for n in 0..staging::SLOTS {
         let tmp = dst.with_added_extension(format!("install-{}-{n}", std::process::id()));
         match fs::File::create_new(&tmp) {
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-            result => drop(result?),
+            result => return result.map(|_| tmp),
         }
-        // Keep the Windows copy semantics for file attributes and alternate data streams.
-        if let Err(e) = fs::copy(src, &tmp) {
-            let _ = fs::remove_file(&tmp);
-            return Err(e);
-        }
-        return Ok(tmp);
     }
     Err(io::ErrorKind::AlreadyExists.into())
 }
 
+/// A failed direct copy can delete the installed exe. Retry the copy into one reserved
+/// sibling, then retry only the rename while Windows releases the previous executable.
 pub(crate) fn put(src: &Path, dst: &Path) -> Result<(), String> {
     staged(src)?;
-    let tmp = retry(|| prepare(src, dst))
-        .map_err(|e| staged(src).err().unwrap_or_else(|| format!("{}: {e}", dst.display())))?;
-    retry(|| fs::rename(&tmp, dst)).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        format!("{}: {e}", dst.display())
-    })
+    for stale in staging::leftovers(dst) {
+        let _ = retry(|| fs::remove_file(&stale));
+    }
+    let tmp = retry(|| reserve(dst)).map_err(|e| format!("{}: {e}", dst.display()))?;
+    retry(|| fs::copy(src, &tmp))
+        .map_err(|e| staged(src).err().unwrap_or_else(|| format!("{}: {e}", dst.display())))
+        .and_then(|_| retry(|| fs::rename(&tmp, dst)).map_err(|e| format!("{}: {e}", dst.display())))
+        .map_err(|mut err| {
+            if let Err(e) = retry(|| fs::remove_file(&tmp)) && e.kind() != io::ErrorKind::NotFound {
+                err.push_str(&format!("; {}: {e}", tmp.display()));
+            }
+            err
+        })
 }
 
 #[cfg(test)]
@@ -91,15 +96,59 @@ mod tests {
     }
 
     #[test]
-    fn first_install_leaves_existing_staging_names_alone() {
+    fn blocked_rename_leaves_the_original_and_removes_the_staged_copy() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = dir("blocked-rename");
+        let (src, dst) = (d.join("tmp.exe"), d.join("installed.exe"));
+        fs::write(&src, b"new").unwrap();
+        fs::write(&dst, b"old").unwrap();
+        let busy = fs::OpenOptions::new().read(true).share_mode(3).open(&dst).unwrap(); // read/write, no delete
+        assert!(put(&src, &dst).is_err());
+        drop(busy);
+        assert_eq!(fs::read(&dst).unwrap(), b"old");
+        assert_eq!(fs::read_dir(&d).unwrap().count(), 2);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn rename_retries_until_the_installed_exe_is_released() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = dir("retry-rename");
+        let (src, dst) = (d.join("tmp.exe"), d.join("installed.exe"));
+        fs::write(&src, b"new").unwrap();
+        fs::write(&dst, b"old").unwrap();
+        let busy = fs::OpenOptions::new().read(true).share_mode(3).open(&dst).unwrap();
+        let release = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(400));
+            drop(busy);
+        });
+        put(&src, &dst).unwrap();
+        release.join().unwrap();
+        assert_eq!(fs::read(&dst).unwrap(), b"new");
+        assert_eq!(fs::read_dir(&d).unwrap().count(), 2);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn first_install_retries_stale_cleanup_and_skips_active_staging_files() {
+        use std::os::windows::fs::OpenOptionsExt;
         let d = dir("collision");
         let (src, dst) = (d.join("tmp.exe"), d.join("installed.exe"));
         let other = dst.with_added_extension(format!("install-{}-0", std::process::id()));
+        let abandoned = dst.with_added_extension("install-4294967295-0");
+        fs::write(&abandoned, b"partial").unwrap();
+        let busy = fs::OpenOptions::new().read(true).share_mode(3).open(&abandoned).unwrap();
+        let release = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(400));
+            drop(busy);
+        });
         fs::write(&other, b"unrelated").unwrap();
         fs::write(&src, b"new").unwrap();
         put(&src, &dst).unwrap();
+        release.join().unwrap();
         assert_eq!(fs::read(&dst).unwrap(), b"new");
         assert_eq!(fs::read(&other).unwrap(), b"unrelated");
+        assert!(!abandoned.exists());
         assert_eq!(fs::read_dir(&d).unwrap().count(), 3);
         let _ = fs::remove_dir_all(&d);
     }
