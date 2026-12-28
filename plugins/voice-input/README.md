@@ -4,6 +4,19 @@ Local speech recognition using Vosk in a Rust Windows application. The catalog
 offers 21 small language models. Choose a model before dictating. Each model
 recognizes its own language and does not detect languages automatically.
 
+## Interface previews
+
+The following previews use synthetic state and contain no desktop or microphone
+recordings. The overlay artwork is rendered from the application's drawing code.
+
+| Idle | Recording |
+| --- | --- |
+| ![Idle microphone](../../docs/screenshots/voice-input/idle.png) | ![Recording with timer and level bars](../../docs/screenshots/voice-input/recording.png) |
+| Processing | Recording limit warning |
+| ![Processing indicator](../../docs/screenshots/voice-input/processing.png) | ![Recording limit warning](../../docs/screenshots/voice-input/warning.png) |
+
+[View the settings preview](../../docs/screenshots/voice-input/settings.png)
+
 ## Run
 
 Build with Rust 1.95 or later and the MSVC build tools.
