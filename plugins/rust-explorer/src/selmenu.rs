@@ -2,8 +2,8 @@
 
 use super::*;
 
-/// Keep the folder commands outside the desktop range (67..=69) in the shared dispatcher.
-pub(super) const ALL: usize = 70;
+/// Folder-only commands in the shared background menu. Desktop options occupy 67 through 70.
+pub(super) const ALL: usize = 71;
 pub(super) const NONE: usize = ALL + 1;
 pub(super) const INVERT: usize = NONE + 1;
 
@@ -46,12 +46,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn folder_selection_does_not_consume_desktop_menu_commands() {
-        let selection = ALL..=INVERT;
-        assert_eq!(selection.clone().collect::<Vec<_>>(), [ALL, NONE, INVERT]);
-        for desktop in [67, 68, 69] {
-            assert!(!selection.contains(&desktop));
-        }
+    fn selection_commands_fill_the_dispatch_range() {
+        assert_eq!((ALL..=INVERT).collect::<Vec<_>>(), [ALL, NONE, INVERT]);
     }
 
     #[test]
