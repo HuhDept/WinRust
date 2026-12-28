@@ -165,6 +165,10 @@ pub(crate) fn autoupdate(approved: Option<&str>) -> Result<String, String> {
         }
     }
     let outcome = combine_outcomes(r, own);
+    // swapped files do nothing for a bar that is already running (#4401)
+    if i18n::install::restart_stale_topbar(|t| crate::task::run(t).is_ok()) == Some(false) {
+        log("autoupdate: topbar stopped, its task did not start it");
+    }
     if outcome.is_ok() {
         if approved.is_some() {
             mark_notified(&tracked_version()); // the person has just updated: no popup about the same version

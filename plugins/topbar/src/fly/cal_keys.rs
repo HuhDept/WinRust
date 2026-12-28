@@ -47,7 +47,7 @@ pub(super) unsafe fn press(hw: HWND, vk: u16) -> bool {
     if vk == VK_HOME {
         run_panel_act(Act::CalToday, RECT::default(), 0);
     } else {
-        let Some(to) = step(start(CAL.get(), SELDAY.get(), cal_today()), vk) else { return false };
+        let Some(to) = step(start(CAL.get(), SELDAY.get(), cal_today()), grid_key(vk, cal_rtl())) else { return false };
         CAL.set((to.0, to.1));
         SELDAY.set(to);
         REM_PAST.set(false);

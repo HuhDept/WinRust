@@ -107,6 +107,11 @@ pub(crate) unsafe fn refresh_battery(poll_overlay: bool) {
 pub(crate) fn refresh_status() {
     let n = TICK.get();
     TICK.set(n + 1);
+    // The TaskBar folder can change outside the bar (Explorer pinning, scripts, installers): reload the
+    // pins when it does, instead of leaving the buttons stale until the next start of the bar.
+    if n.is_multiple_of(5) {
+        pins::rescan_if_changed();
+    }
     if !quiet::on() {
         rem::check(); // a reminder that fell due pops up; with "Do not disturb" on it waits
     }

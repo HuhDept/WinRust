@@ -139,6 +139,10 @@ pub(crate) unsafe fn flush_pending() {
 
 pub(crate) unsafe fn push_app(id: u32, aumid: String, app: String, title: String, body: String, time: String) {
     present_card(ToastCard::new(ToastSource::App { notif_id: id, aumid }, app, title, body, time, DEFAULT_TIMEOUT_MS));
+    let visible = HOST.with_borrow(|h| h.shown && h.queue.visible.iter().any(|c| {
+        !c.leaving && matches!(c.source, ToastSource::App { notif_id, .. } if notif_id == id)
+    }));
+    if visible { super::native::presented(); }
 }
 
 pub(crate) unsafe fn push_shot_auto(capture_id: u64, copied: bool, w: i32, h: i32, has_bmp: bool, title: String, body: String, time: String) {
@@ -193,11 +197,13 @@ pub(crate) unsafe fn on_quiet_changed() {
 }
 
 pub(crate) unsafe fn on_theme_changed() {
+    if toast_mode_from_opt(opt(Opt::NoToasts)) != ToastMode::Always { super::native::restore(); }
     let hwnd = HOST.with_borrow_mut(|h| { h.dirty = true; h.hwnd });
     if !hwnd.is_null() && HOST.with_borrow(|h| h.shown) { tick_and_render(hwnd); }
 }
 
 pub(crate) unsafe fn on_destroy() {
+    super::native::restore();
     crate::notif_watch::stop();
     let (hwnd, thumbs, deferred, vis, pend) = HOST.with_borrow_mut(|h| {
         let hwnd = std::mem::replace(&mut h.hwnd, null_mut());

@@ -52,9 +52,13 @@ pub(crate) unsafe fn item_menu(h: HWND, i: usize, k: usize, at: POINT) {
     }
     // `undoable = false`: these are real desktop / mirrored-folder files, so the Shell invokes its own verbs directly.
     // A mirrored folder refreshes on the next tick; item-sheet membership is reconciled against the filesystem too.
-    if let Ok(sh::MenuChoice::Custom(id)) = sh::show(shell_host, &paths, &extra, Some(at), false) {
-        if id == SHELL_RELEASE_ID { release_items(h, i, &selected); }
-        else if id == crate::MENU_OPEN_WITH && paths.len() == 1 { crate::openwith::open_with(shell_host, &paths[0]); }
+    match sh::show(shell_host, &paths, &extra, Some(at), false) {
+        Ok(sh::MenuChoice::Custom(id)) => {
+            if id == SHELL_RELEASE_ID { release_items(h, i, &selected); }
+            else if id == crate::MENU_OPEN_WITH && paths.len() == 1 { crate::openwith::open_with(shell_host, &paths[0]); }
+        }
+        Ok(sh::MenuChoice::EmptyBin) => crate::recycle::empty_from_menu(shell_host),
+        _ => {}
     }
     }
 }
@@ -113,6 +117,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, i: usize, at: POINT) {
                     let position = f.active + 1;
                     if let Some(s) = f.sheets.get_mut(f.active) {
                         if s.folder.take().is_some() {
+                            s.watch = None;
                             s.items.clear();
                             s.title = default_sheet_title(position); // freshly initialized blank storage sheet name
                             f.sel.borrow_mut().clear();
@@ -144,6 +149,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, i: usize, at: POINT) {
                 if let Some(f) = f.get_mut(i) {
                     if let Some(s) = f.sheets.get_mut(f.active) {
                         s.folder = Some(folder);
+                        s.watch = None;
                         s.items = names;
                         if let Some(title) = title { s.title = title; }
                         f.sel.borrow_mut().clear();
