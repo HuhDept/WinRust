@@ -46,6 +46,7 @@ use windows_sys::Win32::{
     System::{Console::{ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_OUTPUT_HANDLE}, LibraryLoader::GetModuleHandleW},
     UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
+
 const BG: u32 = rgb(32, 32, 32); // the dialogs, charcoal
 const PANEL: u32 = rgb(40, 40, 40);
 const BORDER: u32 = rgb(62, 62, 62);
