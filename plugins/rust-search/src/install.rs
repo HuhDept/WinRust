@@ -1,6 +1,23 @@
 use crate::*;
+mod cleanup;
 
 pub(crate) const TASK: &str = "rs-search";
+
+pub(crate) fn index_request(args: &[String]) -> Option<(char, &str)> {
+    let [drive, sid] = args else { return None };
+    let [d] = drive.as_bytes() else { return None };
+    (d.is_ascii_uppercase() && winrust_common::reg::valid_sid(sid)).then_some((*d as char, sid))
+}
+
+#[test]
+fn index_request_requires_exactly_one_letter_and_a_sid() {
+    let sid = "S-1-5-21-1-2-3-1001";
+    assert_eq!(index_request(&["D".into(), sid.into()]), Some(('D', sid)));
+    for args in [vec![], vec!["D"], vec!["", sid], vec!["D:", sid], vec!["d", sid], vec!["Ｄ", sid],
+                 vec!["D", ""], vec!["D", "S-1-5 --install"], vec!["D", sid, "--install"]] {
+        assert!(index_request(&args.into_iter().map(str::to_string).collect::<Vec<_>>()).is_none());
+    }
+}
 
 pub(crate) fn ps(script: &str) -> Result<String, String> {
     let o = std::process::Command::new(winrust_common::launch::system_program("powershell"))
@@ -101,9 +118,7 @@ pub(crate) fn uninstall_script() -> String {
 
 pub(crate) fn uninstall() -> Result<(), String> {
     ps(&uninstall_script())?;
-    let _ = std::fs::remove_dir_all(install_dir());
-    // the service's saved indexes live in SYSTEM's profile
-    let _ = std::fs::remove_dir_all(system_cache_dir());
+    cleanup::uninstall_files(&install_dir(), &system_cache_dir())?;
     println!("{}", winrust_common::t!("удалено", "uninstalled", zh: "已卸载", ja: "アンインストールしました", pt: "Desinstalado", cs: "Odinstalováno", de: "Deinstalliert", fr: "Désinstallation terminée", tr: "Kaldırıldı", ko: "제거됨", tw: "已解除安裝", uk: "видалено", ar: "أُلغي التثبيت", es: "desinstalado", pl: "odinstalowano"));
     Ok(())
 }

@@ -159,7 +159,7 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
     // auto-hide: the bar leaves after HideDelay once nothing keeps it open (pointer, flyout, tray overflow, previews, menus, settings)
     let now = now_ms();
     let over = crate::barmon::with_others(|others| {
-        primary_over_edge(second::current_edge(), crate::barmon::rect(), others, bar_h(), dock_gap(), sc(2).max(1), BAR_P.get() > 0.0, (pt.x, pt.y))
+        primary_over_edge(second::current_edge(), crate::barmon::rect(), others, bar_h(), dock_gap(), crate::edge::edge_px(), BAR_P.get() > 0.0, (pt.x, pt.y))
     }) || shelf::under(pt);
     if mac_dock() {
         mac::fit_app(GetForegroundWindow()); // a window just maximized gets its app's height without waiting for the 1 s tick
@@ -190,6 +190,7 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
     }
     if FULLSCREEN.swap(fs, Relaxed) != fs {
         island::wake(); // hides over a fullscreen app, comes back after it
+        notify_ui::on_fullscreen(fs);
         if fs {
             mac::corner_hide(); // at once: the screen's corner is the film's (its "leave full screen" is often there)
             // a menu still open here is on another monitor's bar (flyout_holds_bar): the game does not need that screen
@@ -203,6 +204,7 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
             // (the "windows under the taskbar after a fullscreen video" report). One place() now, and the gate
             // is fresh for whatever Explorer answers with.
             reset_drift_gate();
+            hide_taskbar_if_shown();
             place(hwnd);
         }
         bar_anim(hwnd);

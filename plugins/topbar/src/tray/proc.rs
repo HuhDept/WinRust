@@ -31,6 +31,13 @@ pub(crate) fn main_icon_bounds(client: RECT, along: i32) -> RECT {
     RECT { left, top, right: left + size, bottom: top + size }
 }
 
+pub(crate) fn slot_bounds(client: RECT, start: i32, slot: usize, grid: Option<Rows>) -> RECT {
+    match grid {
+        Some(g) => g.icon(start, slot, sc(tray_px())),
+        None => main_icon_bounds(client, start + sc(24) * slot as i32),
+    }
+}
+
 pub(crate) fn overflow_icon_bounds(slot: usize, cols: usize) -> RECT {
     let size = fly_px(tray_px());
     let left = fly_px(8) + (slot % cols) as i32 * fly_px(FCELL) + fly_px(19) - size / 2;
@@ -56,10 +63,9 @@ unsafe fn drawn_icon_bounds(index: usize) -> Option<RECT> {
     let slot = bar_idx().iter().position(|&i| i == index);
     let bar = BAR.load(Relaxed) as HWND;
     let main = client_bounds(bar).and_then(|client| {
-        let axis = if vert() { client.bottom } else { client.right };
-        let tray_start = layout(axis).apps.0;
-        let along = tray_start + sc(24) * slot.map_or(0, |i| tray_slot(i, chevron_shown()) as i32);
-        screen_bounds(bar, main_icon_bounds(client, along))
+        let tray_start = client_layout(client).apps.0;
+        let grid = side_titles().then(|| Rows::side(client.right, tray_count()));
+        screen_bounds(bar, slot_bounds(client, tray_start, slot.map_or(0, |i| tray_slot(i, chevron_shown())), grid))
     });
     let fly = TRAYFLY.get();
     let overflow = if slot.is_none() && IsWindowVisible(fly) != 0 {
@@ -113,7 +119,7 @@ pub(super) fn taskband(skip: &mut Vec<HWND>, code: WPARAM, w: HWND, alive: impl 
 
 /// How SHQueryUserNotificationState asks the taskbar whether the user may be disturbed; the answer is a QUNS_ value. Left
 /// unanswered it says 0, and programs (this bar too, see `notif::welcome`) then keep their notifications to themselves.
-const NOTIFY_STATE: u32 = 0x4EF;
+pub(super) const NOTIFY_STATE: u32 = 0x4EF;
 
 fn notify_state(explorer: usize, fullscreen: bool, quiet: bool) -> LRESULT {
     match explorer {
@@ -202,10 +208,22 @@ pub(crate) unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM,
 }
 
 #[cfg(test)]
-#[test]
-fn programs_may_notify_unless_explorer_or_the_bar_knows_better() {
-    assert_eq!(notify_state(0, false, false), 5);
-    assert_eq!(notify_state(0, true, true), 2);
-    assert_eq!(notify_state(0, false, true), 6);
-    assert_eq!(notify_state(4, false, false), 4); // Explorer knows of a presentation
+mod tests {
+    use super::*;
+
+    #[test]
+    fn programs_may_notify_unless_explorer_or_the_bar_knows_better() {
+        assert_eq!(notify_state(0, false, false), 5);
+        assert_eq!(notify_state(0, true, true), 2);
+        assert_eq!(notify_state(0, false, true), 6);
+        assert_eq!(notify_state(4, false, false), 4); // Explorer knows of a presentation
+    }
+
+    #[test]
+    fn host_uipi_allowlist_includes_notify_state_0x4ef() {
+        let msgs = host_allowed_msgs(0xC123);
+        assert!(msgs.contains(&NOTIFY_STATE));
+        assert!(msgs.contains(&WM_COPYDATA));
+        assert!(msgs.contains(&0xC123));
+    }
 }

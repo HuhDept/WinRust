@@ -13,6 +13,7 @@ use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFEC
 mod dock; // the Oxid dock on these monitors
 mod dock_anim;
 mod dock_mouse;
+mod drag;
 mod notch;
 mod own; // the settings a dock has of its own
 pub(crate) use dock::{hides, icon_for, lent, tick};
@@ -235,6 +236,7 @@ mod clock_width;
 mod draw;
 mod fades;
 mod layout;
+mod tray_prefs;
 mod monitors;
 mod search;
 mod vertical;

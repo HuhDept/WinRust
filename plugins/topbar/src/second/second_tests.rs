@@ -1,6 +1,7 @@
 use super::*;
 use super::layout::*;
 use super::layout::clock_w;
+use super::tray_prefs::{kept, customize};
 
 #[test]
 fn strip_at_the_monitors_edge() {
@@ -14,11 +15,15 @@ fn strip_at_the_monitors_edge() {
 #[test]
 fn each_monitor_keeps_its_own_tray_icons() {
     let (a, b) = ([1920, 0, 3840, 1080], [-1280, 0, 0, 1024]);
-    let f = flipped("", a, "steam");
-    let f = flipped(&f, b, "discord");
+    let f = customize("", a, &[], "steam");
+    let f = customize(&f, b, &[], "discord");
     assert_eq!(kept(&f, a), ["steam"]);
     assert_eq!(kept(&f, b), ["discord"]);
-    assert_eq!(kept(&flipped(&f, a, "steam"), a), Vec::<String>::new());
+    let empty = customize(&f, a, &kept(&f, a), "steam");
+    assert_eq!(kept(&empty, a), [""]);
+    assert_eq!(kept(&empty, b), ["discord"]);
+    let mirrored = ["a".to_string(), "a".to_string(), "b".to_string()];
+    assert_eq!(kept(&customize("", a, &mirrored, "b"), a), ["a"]);
 }
 
 #[test]
@@ -438,6 +443,26 @@ fn vertical_bar_column_layout_and_hit_testing() {
     let crowded = row_slots(H, 50, 2, 16, 36, bare.width(), false);
     assert!(crowded[0].1 < 36 && crowded[0].1 >= 16);
     assert!(crowded[0].0 >= 2 && crowded[49].0 + crowded[49].1 <= H - 2);
+}
+
+#[test]
+fn wrapped_tray_reserves_system_controls_with_or_without_a_clock() {
+    let client = RECT { right: 144, bottom: 900, ..RECT::default() };
+    for clock in [true, false] {
+        let grid = tray::Rows::side(client.right, 10);
+        let mut side = Side::new(true, clock, 9, 60, 28);
+        side.grid = Some(grid);
+        side.system = 124;
+        let start = client.bottom - side.width();
+        let (sys, end) = side.system_span(client.bottom);
+        assert_eq!(end, if clock { 840 } else { 900 });
+        assert_eq!(sys, start + grid.height());
+        for slot in 0..=side.icons {
+            let r = vertical::tray_cell(client, &side, slot);
+            assert!(r.top >= start && r.bottom <= sys);
+            assert_eq!(grid.hit(start, r.left, r.top), Some(slot));
+        }
+    }
 }
 
 #[test]

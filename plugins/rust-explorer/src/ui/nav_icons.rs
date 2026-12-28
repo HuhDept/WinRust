@@ -56,11 +56,11 @@ enum Source { Glyph, Shell(PathBuf), Stock(SHSTOCKICONID), Bin }
 fn source(path: &Path, home: &Path, onedrive: Option<&Path>) -> Source {
     let text = path.to_string_lossy();
     match &*text {
-        RECENT | FAVORITES => Source::Glyph,
+        RECENT | FAVORITES | SAVENET => Source::Glyph,
         MAPDRIVE => Source::Shell(NETWORK.into()),
         THIS_PC => Source::Shell(PC.into()),
         HOME => Source::Shell(HOME.into()),
-        t if t == crate::sh::PORTABLE => Source::Glyph,
+        _ if crate::sh::is_portable(&path.to_path_buf()) => Source::Glyph,
         t if t.starts_with(r"\\wsl.localhost\") || t.starts_with(r"\\wsl$\") => Source::Shell(LINUX.into()),
         t if t.starts_with(r"\\") => Source::Stock(SIID_SERVERSHARE),
         _ if crate::is_bin(path) => Source::Bin,
@@ -149,6 +149,7 @@ mod tests {
         assert_eq!(of(r"D:\OneDrive"), Source::Shell(ONEDRIVE.into()));
         assert_eq!(of(r"C:\Users\me\Pictures"), Source::Shell(r"C:\Users\me\Pictures".into()));
         assert_eq!((of(RECENT), of(FAVORITES)), (Source::Glyph, Source::Glyph));
+        assert_eq!(of(&format!(r"{}\XPLORE 6", crate::sh::PORTABLE)), Source::Glyph);
         assert_eq!(of(crate::BIN), Source::Bin);
     }
 

@@ -19,6 +19,24 @@ mod regsearch;
 mod richedit;
 mod theme;
 
+/// Runs the test `name` once more in a process of its own, for what tests on other threads would disturb: true in that process.
+#[cfg(test)]
+fn alone(name: &str, env: &[(&str, &str)]) -> bool {
+    const MARK: &str = "WINTOOLS_TEST_ALONE";
+    if std::env::var_os(MARK).is_some() {
+        return true;
+    }
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", name])
+        .env(MARK, "1")
+        .envs(env.iter().copied())
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success() && text.contains(" 1 passed;"), "{:?}\n{text}{}", out.status, String::from_utf8_lossy(&out.stderr));
+    false
+}
+
 /// Order = icon resource ids 1.. in app.rc.
 const TOOLS: [&str; 8] = ["notepad", "calc", "regedit", "events", "devices", "disks", "player", "notify"];
 
@@ -59,6 +77,6 @@ fn main() {
         "disks" => disks::run(),
         "player" => player::run(file),
         "notify" => notify::run(&rest_strings),
-        _ => gui::info(std::ptr::null_mut(), winrust_common::t!("wintools notepad | calc | regedit | events | devices | disks | player | notify <title> <text>", "wintools notepad | calc | regedit | events | devices | disks | player | notify <title> <text>", ar: "wintools notepad | calc | regedit | events | devices | disks | player | notify <title> <text>", tw: "用法：wintools notepad | calc | regedit | events | devices | disks | player | notify <標題> <內容>", uk: "wintools notepad | calc | regedit | events | devices | disks | player | notify <заголовок> <текст>", es: "wintools notepad | calc | regedit | events | devices | disks | player | notify <título> <texto>", de: "wintools notepad | calc | regedit | events | devices | disks | player | notify <title> <text>", pl: "wintools notepad | calc | regedit | events | devices | disks | player | notify <tytuł> <tekst>")),
+        _ => gui::info(std::ptr::null_mut(), winrust_common::t!("wintools notepad | calc | regedit | events | devices | disks | player | notify <title> <text>", "wintools notepad | calc | regedit | events | devices | disks | player | notify <title> <text>", ar: "wintools notepad | calc | regedit | events | devices | disks | player | notify <title> <text>", zh: "用法：wintools notepad | calc | regedit | events | devices | disks | player | notify <标题> <内容>", tw: "用法：wintools notepad | calc | regedit | events | devices | disks | player | notify <標題> <內容>", uk: "wintools notepad | calc | regedit | events | devices | disks | player | notify <заголовок> <текст>", es: "wintools notepad | calc | regedit | events | devices | disks | player | notify <título> <texto>", de: "wintools notepad | calc | regedit | events | devices | disks | player | notify <title> <text>", pl: "wintools notepad | calc | regedit | events | devices | disks | player | notify <tytuł> <tekst>")),
     }
 }

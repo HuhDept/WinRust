@@ -72,3 +72,38 @@ pub(in crate::fly) fn rail_jump_target(rail: &[StartRailItem], idx: usize, max_s
     let section = rail.get(idx)?;
     Some((section.anchor - 2).clamp(0, max_scroll.max(0)))
 }
+
+/// Same half-open boundaries as the painted rail. Outside it, stop at the first or last
+/// visible row, never a section clipped away by the rail's independent scroll offset.
+pub(in crate::fly) fn letter_at(rail: &[StartRailItem], y: i32, top: i32, bottom: i32, scale: impl Fn(i32) -> i32) -> Option<(usize, i32, i32)> {
+    if bottom <= top { return None; }
+    let y = y.clamp(top, bottom - 1);
+    let i = rail.partition_point(|row| scale(row.bottom) <= y).min(rail.len().saturating_sub(1));
+    let row = rail.get(i)?;
+    let (lo, hi) = (scale(row.top).max(top), scale(row.bottom).min(bottom));
+    (lo < hi).then_some((i, lo, hi))
+}
+
+#[cfg(test)]
+mod drag_tests {
+    use super::*;
+
+    #[test]
+    fn drag_follows_scaled_rows_in_both_directions() {
+        let sections = [("#".into(), 0), ("M".into(), 80), ("Я".into(), 120)];
+        let rows = rail_geometry(560, &sections, 10, 100);
+        let at = |y| letter_at(&rows, y, 15, 165, |v| v * 3 / 2).unwrap().0;
+        assert_eq!([-10, 72, 73, 105, 106, 230, 73, 40].map(at), [0, 0, 1, 1, 2, 2, 1, 0]);
+        assert_eq!(letter_at(&[], 10, 0, 100, |v| v), None);
+    }
+
+    #[test]
+    fn drag_stops_at_clipped_visible_letters() {
+        let sections: Vec<_> = (0..8).map(|i| (i.to_string(), i * 50)).collect();
+        let rows = rail_geometry_scrolled(560, &sections, 100, 40, 18);
+        let at = |y| letter_at(&rows, y, 100, 140, |v| v);
+        assert_eq!(at(0), Some((1, 100, 110)));
+        assert_eq!(at(110), Some((2, 110, 124)));
+        assert_eq!(at(200), Some((4, 138, 140)));
+    }
+}

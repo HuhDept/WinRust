@@ -6,11 +6,14 @@ use std::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{HWND_BROADCAST, PostMessageW, RegisterWindowMessageW};
 
+mod aurora;
 mod backdrop;
 pub mod atmos;
 mod bar;
 mod cache;
 mod corners;
+mod dwm;
+mod font_probe;
 mod fonts;
 mod glass;
 mod menus;
@@ -23,6 +26,7 @@ mod windows_looks;
 mod classic;
 pub use classic::finish;
 
+pub use aurora::{argb, argb_u8, aurora_pixels, colorref_to_rgb};
 pub use backdrop::{backdrop, set_glass};
 pub use bar::{
     AUTOHIDES, AutoHide, BAR_SIZES, ICON_SIZES, OPACITIES, SIDES, Side, align_left,
@@ -33,9 +37,11 @@ pub use bar::{
     try_set_icon_size, try_set_side, try_set_start_left,
 };
 pub use corners::{CORNERS, Corners, corners, try_set_corners};
+pub use dwm::{dark_title_bar_attr, set_dark_title_bar};
+pub use font_probe::icon_face_for;
 pub use fonts::{
-    custom_ui_font, icon_face, load_private_fonts, mac_face, sans_face, set_custom_ui_font,
-    system_font_substitute, ui_face,
+    custom_ui_font, icon_face, load_private_fonts, mac_face, sans_face,
+    set_custom_ui_font, system_font_substitute, ui_face, ui_face_for,
 };
 pub use glass::{
     DOCK_HEIGHTS, DOCK_ICONS, GLASS_DEFAULT, GlassCfg, START_LINKS, START_LINKS_DEFAULT,
@@ -43,7 +49,11 @@ pub use glass::{
     nearest_size, parse_glass, save_glass, set_dock_apps, set_dock_seen, start_links, welcome_due,
     welcome_due_of, welcome_file, welcome_seen,
 };
-pub use menus::{high_contrast, menus, set_menu_theme, uxtheme_mode};
+pub use menus::{
+    MENU_CORNER_D, MENU_GLYPH_PX, MENU_HOVER_R, MENU_ICON_PX, MENU_ICON_SLOT, MENU_INNER_PAD,
+    MENU_OUTER_MARGIN, MENU_RIGHT_SLOT, MENU_ROW_H, MENU_SEP_H, MENU_SEP_INSET, MenuMetrics,
+    high_contrast, menu_metrics, menu_metrics_for, menus, set_menu_theme, uxtheme_mode,
+};
 pub use own::{OwnStyle, set_own_style, tools_style, try_set_tools_style};
 pub use palette::{
     BAD, COLOR_NAMES, GOOD, MAC_LIGHT, PALS, Pal, WARN, card, custom_colors, icon_ink, mix, on_accent, pal,
@@ -284,6 +294,9 @@ mod tests {
         assert_eq!(parse_glass(&glass_text(&GlassCfg { look: 5, ..GLASS_DEFAULT })).look, 5);
         // the most opened apps fill Start's grid unless switched off
         assert!(old.mostused && !parse_glass(&glass_text(&GlassCfg { mostused: false, ..GLASS_DEFAULT })).mostused);
+        // the on-screen keyboard button defaults to Auto (0) and clamps out-of-range values to Never (2)
+        assert_eq!((old.kbd, parse_glass("kbd=1\n").kbd, parse_glass("kbd=99\n").kbd), (0, 1, 2));
+        assert_eq!(parse_glass(&glass_text(&GlassCfg { kbd: 2, ..GLASS_DEFAULT })).kbd, 2);
     }
 
 

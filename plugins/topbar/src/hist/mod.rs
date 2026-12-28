@@ -1,7 +1,7 @@
 //! Win+V without Explorer (#171): the bar listens to the clipboard and keeps the last texts and images copied;
 //! Win+V opens a Windows 11-style clipboard panel with multi-line text cards, image previews, pin/unpin,
-//! individual remove, and clear all (preserving pinned and protected entries). In memory only: nothing is written to disk,
-//! and copies a password manager marks as private are not kept.
+//! individual remove, and clear all (preserving pinned and protected entries). In memory only, except the pinned texts
+//! (`saved.rs`, #3684), and copies a password manager marks as private are not kept.
 use std::{
     cell::{Cell, RefCell},
     mem::{size_of, zeroed},
@@ -97,6 +97,7 @@ thread_local! {
 
 /// Starts listening (WM_CLIPBOARDUPDATE comes to `bar`).
 pub unsafe fn init(bar: HWND) {
+    HIST.set(saved::read());
     AddClipboardFormatListener(bar);
 }
 
@@ -140,6 +141,7 @@ mod layout;
 pub(crate) use layout::clamp_to_work;
 mod pack;
 mod panel;
+mod saved;
 mod search;
 pub use search::hook_key;
 mod store;

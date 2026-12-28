@@ -4,7 +4,7 @@ use crate::*;
 mod explorer;
 mod journal;
 mod lyrics;
-mod owned;
+use winrust_common::install::owned;
 mod put;
 mod search;
 mod session;
@@ -30,13 +30,14 @@ pub(crate) fn out(prog: &str, args: &[&str]) -> Result<String, String> {
     let owned: Vec<String> = if prog == "reg" { i18n::reg::user_args(args) } else { args.iter().map(|a| a.to_string()).collect() };
     let resolved = winrust_common::launch::system_program(prog);
     let o = child_command(&resolved, &owned).output().map_err(|e| format!("{prog}: {e}"))?;
-    // a console child pipes its bytes in the OEM code page, not UTF-8: decode before parsing or showing them (#1285)
-    let stdout = winrust_common::oem_to_utf8(&o.stdout);
-    let stderr = winrust_common::oem_to_utf8(&o.stderr);
     if o.status.success() {
-        Ok(stdout)
+        Ok(winrust_common::oem_to_utf8(&o.stdout))
     } else {
-        let mut e = format!("{prog} {}: {}{}", owned.join(" "), stdout.trim(), stderr.trim());
+        let detail = debloat_undo_error(prog, args, &o.stdout, &o.stderr).unwrap_or_else(|| {
+            // Windows console tools write the OEM code page to a pipe (#1285).
+            format!("{}{}", winrust_common::oem_to_utf8(&o.stdout).trim(), winrust_common::oem_to_utf8(&o.stderr).trim())
+        });
+        let mut e = format!("{prog} {}: {detail}", owned.join(" "));
         // an IFEO (image-hijack) write refused with access denied is a security-software or policy block, not a WinRust bug: say so (#1285)
         if prog == "reg" && owned.first().is_some_and(|a| a == "add") && owned.iter().any(|a| a.contains("Image File Execution Options")) {
             e.push('\n');
