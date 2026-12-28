@@ -8,8 +8,6 @@ mod theme;
 use overlay::paint_overlay;
 use place::{PER_FRAME, layout, sink, spots};
 
-pub(crate) use theme::restore;
-
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
 use std::cell::RefCell;
@@ -102,7 +100,7 @@ unsafe fn tick() {
     if !winrust_common::style::caelestia() {
         // the style was left: clean up and end the thread
         if up { hide(); }
-        theme::restore();
+        crate::system_theme::restore_apps(); // the new style's `sync` owns the other switch
         PostQuitMessage(0);
         return;
     }
@@ -112,9 +110,7 @@ unsafe fn tick() {
         theme::follow_wallpaper();
     }
     if !up {
-        log("showing the frame");
         show();
-        log("frame is up");
     }
     if n.is_multiple_of(4) {
         if let Some(rgb) = theme::saved_background() {
@@ -174,7 +170,6 @@ unsafe fn hide() {
 unsafe fn run() {
     // real pixels on every monitor, whatever its scale
     SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    log(&format!("frame thread started, style {}", winrust_common::style::bar_style().name()));
     let class = wide("CaeFrameMain");
     let strip_class = wide("CaeFrameStrip");
     for name in [&class, &strip_class] {
@@ -186,19 +181,10 @@ unsafe fn run() {
     let main = CreateWindowExW(0, class.as_ptr(), null(), WS_POPUP, 0, 0, 0, 0, null_mut(), null_mut(), GetModuleHandleW(null()), null());
     SetTimer(main, 1, 250, None);
     let mut msg: MSG = zeroed();
-    while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+    while winrust_common::msg::next(&mut msg) {
         DispatchMessageW(&msg);
     }
     DestroyWindow(main);
-}
-
-/// `%LOCALAPPDATA%\caelestia.log`: what the frame and wallpaper colours did since the bar started.
-fn log(line: &str) {
-    use std::io::Write;
-    let Some(file) = std::env::var_os("LOCALAPPDATA").map(|d| std::path::PathBuf::from(d).join("caelestia.log")) else { return };
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
-        let _ = writeln!(f, "{line}");
-    }
 }
 
 /// Called by the bar: runs the frame's thread while the style is Caelestia.
@@ -206,17 +192,11 @@ pub(crate) fn sync() {
     static FIRST: AtomicBool = AtomicBool::new(true);
     static RUNNING: AtomicBool = AtomicBool::new(false);
     let on = winrust_common::style::caelestia();
-    if FIRST.swap(false, Relaxed) {
-        if let Some(dir) = std::env::var_os("LOCALAPPDATA") {
-            let _ = std::fs::remove_file(std::path::PathBuf::from(dir).join("caelestia.log"));
-        }
-        // the bar may have closed before it could give Windows its theme back
-        if !on { std::thread::spawn(theme::restore); }
+    // the bar may have closed before it could give Windows its theme back
+    if FIRST.swap(false, Relaxed) && !on {
+        crate::shared::spawn(crate::system_theme::restore_apps);
     }
-    if on && !RUNNING.swap(true, Relaxed) {
-        std::thread::spawn(|| {
-            unsafe { run() };
-            RUNNING.store(false, Relaxed);
-        });
+    if on {
+        crate::shared::spawn_one(&RUNNING, || unsafe { run() });
     }
 }

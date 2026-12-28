@@ -25,9 +25,9 @@ unsafe fn spot(m: HMONITOR) -> Option<Spot> {
     Some(Spot { rect: [r.left, r.top, r.right, r.bottom], left: info.rcWork.left, dpi: dpi as i32 })
 }
 
-/// The primary monitor (the main bar's), then every monitor with a bar of its own.
+/// The main bar's monitor, then every monitor with a bar of its own.
 pub(super) unsafe fn spots() -> Vec<Spot> {
-    let mut seen = vec![MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY)];
+    let mut seen = vec![crate::barmon::hmon()];
     let class = wide("topbar_second"); // the class of second/monitors.rs
     let mut bar = FindWindowExW(null_mut(), null_mut(), class.as_ptr(), null());
     while !bar.is_null() {

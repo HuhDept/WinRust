@@ -173,7 +173,7 @@ impl Style {
     }
     /// Dark text on a light background.
     pub fn light(self) -> bool {
-        matches!(self, Style::Road | Style::Win98 | Style::Win11Light | Style::Sakura) || (self == Style::Mac && mac_light()) || (self == Style::Caelestia && wallpaper::light())
+        matches!(self, Style::Road | Style::Win98 | Style::Win11Light | Style::Sakura) || (self == Style::Mac && mac_light()) || (self == Style::Caelestia && scheme::light())
     }
 }
 
@@ -209,7 +209,7 @@ fn reload_manual_style() {
 }
 
 pub mod caelestia_ini;
-pub mod wallpaper;
+pub mod scheme;
 
 /// The Caelestia bar, frame and colours are on.
 pub fn caelestia() -> bool {

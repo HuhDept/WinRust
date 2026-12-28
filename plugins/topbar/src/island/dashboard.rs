@@ -93,22 +93,6 @@ fn mid(r: RECT) -> (i32, i32) {
     ((r.left + r.right) / 2, (r.top + r.bottom) / 2)
 }
 
-/// 0 = Monday (Sakamoto's method).
-fn weekday(y: i32, m: i32, d: i32) -> i32 {
-    let y = if m < 3 { y - 1 } else { y };
-    let t = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
-    (y + y / 4 - y / 100 + y / 400 + t[(m - 1) as usize] + d + 6) % 7
-}
-
-fn days_in(y: i32, m: i32) -> i32 {
-    match m {
-        2 if y % 4 == 0 && (y % 100 != 0 || y % 400 == 0) => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    }
-}
-
 fn argb(c: u32) -> u32 {
     0xFF00_0000 | (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255)
 }
@@ -124,11 +108,13 @@ unsafe fn cover(dc: HDC, r: RECT) -> bool {
         }
         let mut loaded: *mut gp::GpImage = null_mut();
         if now != 0 {
-            // read through memory so the file is not held open against the next cover
-            let mut source: *mut gp::GpImage = null_mut();
-            if gp::GdipLoadImageFromFile(wide(&crate::quick::art_file().to_string_lossy()).as_ptr(), &mut source) == 0 {
-                gp::GdipGetImageThumbnail(source, 256, 256, &mut loaded, 0, null_mut());
-                gp::GdipDisposeImage(source);
+            let data = crate::quick::ART_DATA.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(stream) = windows::Win32::UI::Shell::SHCreateMemStream(Some(&data)) {
+                let mut source: *mut gp::GpImage = null_mut();
+                if gp::GdipLoadImageFromStream(windows::core::Interface::as_raw(&stream), &mut source) == 0 {
+                    gp::GdipGetImageThumbnail(source, 256, 256, &mut loaded, 0, null_mut());
+                    gp::GdipDisposeImage(source); // before the stream it reads from is released
+                }
             }
         }
         (seen, img) = (now, loaded as isize);
@@ -214,6 +200,7 @@ pub(super) unsafe fn draw(dc: HDC, w: i32, m: Option<&crate::quick::Media>, hot:
     // clock
     let (y, mo, d, h, min) = crate::rem::now();
     let days = words::days();
+    let (first, month) = crate::fly::cal_grid(y, mo); // the column of the 1st (0 = Monday) and the month's length
     fill(at(w, 38, 138, 128, 304), card, 34);
     let big = face(z(36), 700);
     write(big, &format!("{h:02}"), at(w, 38, 150, 128, 192), second, DT_CENTER);
@@ -221,19 +208,18 @@ pub(super) unsafe fn draw(dc: HDC, w: i32, m: Option<&crate::quick::Media>, hot:
         fill(at(w, 70 + i * 10, 200, 76 + i * 10, 206), p.accent, 6);
     }
     write(big, &format!("{min:02}"), at(w, 38, 214, 128, 256), second, DT_CENTER);
-    write(face(z(13), 600), &format!("{}, {d}", days[weekday(y, mo, d) as usize]), at(w, 38, 270, 128, 292), third, DT_CENTER);
+    write(face(z(13), 600), &format!("{}, {d}", days[((first + d - 1) % 7) as usize]), at(w, 38, 270, 128, 292), third, DT_CENTER);
 
     // calendar: this month, Monday first, the neighbouring months dimmed
     fill(at(w, 138, 138, 470, 304), card, 34);
-    let first = weekday(y, mo, 1);
-    let before = if mo == 1 { days_in(y - 1, 12) } else { days_in(y, mo - 1) };
+    let before = if mo == 1 { crate::fly::cal_grid(y - 1, 12).1 } else { crate::fly::cal_grid(y, mo - 1).1 };
     let x = |col: i32| 143 + col * 46;
     for i in 0..7 {
         write(face(z(13), 600), days[i as usize], at(w, x(i), 143, x(i) + 46, 165), if i > 4 { third } else { second }, DT_CENTER);
     }
     for i in 0..42 {
         let n = i - first + 1;
-        let (label, inside) = if n < 1 { (before + n, false) } else if n > days_in(y, mo) { (n - days_in(y, mo), false) } else { (n, true) };
+        let (label, inside) = if n < 1 { (before + n, false) } else if n > month { (n - month, false) } else { (n, true) };
         let (col, row) = (i % 7, i / 7);
         let top = 166 + row * 22;
         let today = inside && n == d;

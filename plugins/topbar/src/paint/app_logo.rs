@@ -15,10 +15,18 @@ fn stem(path: &str) -> String {
 /// The names a button may be known by: its window's program, then the pin's target and shortcut.
 unsafe fn names(b: &Btn) -> Vec<String> {
     // opening a process every frame is too dear: asked once per window
-    thread_local! { static SEEN: RefCell<HashMap<isize, String>> = RefCell::new(HashMap::new()); }
+    thread_local! { static SEEN: RefCell<HashMap<isize, (u32, String)>> = RefCell::new(HashMap::new()); }
     let mut all = Vec::new();
     if let Some(&w) = b.wins.first() {
-        all.push(SEEN.with_borrow_mut(|seen| seen.entry(w as isize).or_insert_with(|| stem(&exe_of(w))).clone()));
+        let mut pid = 0;
+        GetWindowThreadProcessId(w, &mut pid); // a closed app's handle can come back as another's
+        all.push(SEEN.with_borrow_mut(|seen| {
+            let kept = seen.entry(w as isize).or_default();
+            if kept.0 != pid {
+                *kept = (pid, stem(&exe_of(w)));
+            }
+            kept.1.clone()
+        }));
     }
     if let Some(p) = b.pin {
         PINS.with_borrow(|pins| {
@@ -47,8 +55,14 @@ unsafe fn own_picture(dc: HDC, name: &str, x: i32, y: i32, size: i32) -> bool {
             if img != 0 {
                 gp::GdipDisposeImage(img as *mut gp::GpImage);
             }
-            let mut loaded: *mut gp::GpImage = null_mut();
-            img = if gp::GdipLoadImageFromFile(wide(&file).as_ptr(), &mut loaded) != 0 { 0 } else { loaded as isize };
+            // keep a copy in memory: GDI+ holds the file open as long as an image loaded from it lives
+            let mut source: *mut gp::GpImage = null_mut();
+            let mut copy: *mut gp::GpImage = null_mut();
+            if gp::GdipLoadImageFromFile(wide(&file).as_ptr(), &mut source) == 0 {
+                gp::GdipGetImageThumbnail(source, 128, 128, &mut copy, 0, null_mut());
+                gp::GdipDisposeImage(source);
+            }
+            img = copy as isize;
         }
         kept.insert(name.to_string(), (std::time::Instant::now(), changed, img));
         img

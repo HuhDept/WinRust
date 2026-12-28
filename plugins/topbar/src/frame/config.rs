@@ -15,8 +15,11 @@ pub struct Config {
 
 pub fn load() -> Config {
     let text = winrust_common::style::caelestia_ini::path()
-        .map(|file| std::fs::read_to_string(&file).unwrap_or_else(|_| {
-            let _ = std::fs::write(&file, DEFAULTS);
+        .map(|file| std::fs::read_to_string(&file).unwrap_or_else(|e| {
+            // only a missing file is made: one that cannot be read holds the user's choices
+            if e.kind() == std::io::ErrorKind::NotFound {
+                let _ = winrust_common::style::write_atomic_bytes(&file, DEFAULTS.as_bytes());
+            }
             DEFAULTS.to_string()
         }))
         .unwrap_or_default();

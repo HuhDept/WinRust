@@ -98,12 +98,10 @@ pub(super) fn props_or_keep(props: Option<(String, String)>, prev: Option<&Media
     props.or_else(|| prev.map(|m| (m.title.clone(), m.artist.clone()))).unwrap_or_default()
 }
 
-/// Bumped whenever a new cover has been written to `art_file`; 0 = the track has none.
+/// Bumped for each new cover in `ART_DATA`; 0 = the track has none.
 pub(crate) static ART: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-
-pub(crate) fn art_file() -> std::path::PathBuf {
-    std::env::temp_dir().join("caelestia-cover.img")
-}
+/// The cover's bytes. Never written to disk: the bar is elevated, and a link could wait at any name in %TEMP%.
+pub(crate) static ART_DATA: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
 
 /// Saves the playing track's cover once per track. A player that hands it over late is asked again next time.
 fn keep_art(p: &windows::Media::Control::GlobalSystemMediaTransportControlsSessionMediaProperties) {
@@ -125,7 +123,8 @@ fn keep_art(p: &windows::Media::Control::GlobalSystemMediaTransportControlsSessi
         Ok(data)
     };
     match bytes() {
-        Ok(data) if !data.is_empty() && std::fs::write(art_file(), &data).is_ok() => {
+        Ok(data) if !data.is_empty() => {
+            *ART_DATA.lock().unwrap_or_else(|e| e.into_inner()) = data;
             ART.store(COUNT.fetch_add(1, Relaxed) + 1, Relaxed);
             *have = key;
         }

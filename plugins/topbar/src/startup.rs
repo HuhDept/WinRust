@@ -53,6 +53,11 @@ pub(super) fn run() {
             announce(); // a killed bar took its tray icons with it; apps re-register with explorer
             return;
         }
+        // the uninstaller, as the signed-in user: only the theme goes back
+        if winrust_common::launch::args().any(|a| a == "--caelestia-restore") {
+            system_theme::restore();
+            return;
+        }
         if let Some(file) = winrust_common::launch::args().skip_while(|a| a != "--edit").nth(1) {
             std::process::exit(if shot::edit(std::path::Path::new(&file)) { 0 } else { 1 }); // a picture in the editor a screenshot's notice opens
         }

@@ -203,10 +203,11 @@ pub(crate) fn bar_uninstall() -> Result<(), String> {
     let bar = bar_dir().join("topbar.exe");
     // runs with the signed-in user's token (their HKCU and %LOCALAPPDATA%), never as the account that answered UAC
     if bar.is_file() && winrust_common::launch::session_user_args(&bar, &["--caelestia-restore"]) {
-        // wait for it: it deletes its backup when done, and tool_remove below kills every topbar.exe
-        if let Some(backup) = user_local_appdata().map(|d| d.join("caelestia-theme-backup.txt")) {
-            for _ in 0..50 {
-                if !backup.exists() {
+        // wait for it: it deletes each backup when done, and tool_remove below kills every topbar.exe
+        if let Some(roaming) = user_roaming_appdata() {
+            let backups = ["topbar-system-theme.txt", "topbar-apps-theme.txt"].map(|n| roaming.join(n));
+            for _ in 0..150 {
+                if !backups.iter().any(|b| b.exists()) {
                     break;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(100));

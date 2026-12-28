@@ -125,7 +125,7 @@ pub(super) fn colors_text(c: &[u32; 8], sep: &str) -> String {
 pub fn custom_colors() -> Option<[u32; 8]> {
     if let Some(own) = own::active() {
         // colours chosen in Settings were picked for the shared style; the wallpaper's go with Caelestia wherever it is
-        return (own == Style::Caelestia).then(super::wallpaper::colors).filter(|c| c[0] != u32::MAX);
+        return (own == Style::Caelestia).then(super::scheme::colors).filter(|c| c[0] != u32::MAX);
     }
     if let Some(look) = windows_looks::active() {
         return look.colors.iter().any(|&v| v != u32::MAX).then_some(look.colors);
@@ -133,7 +133,7 @@ pub fn custom_colors() -> Option<[u32; 8]> {
     let mut c = COLORS.get(|t| parse_colors(t.unwrap_or_default()));
     if super::caelestia() {
         // colours chosen in Settings win over the wallpaper's
-        for (mine, wall) in c.iter_mut().zip(super::wallpaper::colors()) {
+        for (mine, wall) in c.iter_mut().zip(super::scheme::colors()) {
             if *mine == u32::MAX { *mine = wall; }
         }
     }
@@ -209,7 +209,7 @@ pub fn mix(a: u32, b: u32, t: f32) -> u32 {
 /// Does nothing in the other styles. Needs GDI+ started (GdiplusStartup) by the program.
 pub(super) fn invalidate_colors() {
     COLORS.invalidate();
-    super::wallpaper::invalidate();
+    super::scheme::invalidate();
 }
 
 #[cfg(test)]

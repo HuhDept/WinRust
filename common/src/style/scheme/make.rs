@@ -3,12 +3,11 @@
 use super::{COLORS, env_file, invalidate, is_light, read_colors};
 use crate::style::{Style, caelestia_ini, write_atomic_bytes};
 use material_colors::{color::Rgb, quantize::{Quantizer, QuantizerCelebi}, score::Score, theme::ThemeBuilder};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::ptr::{null, null_mut};
 use std::sync::{Mutex, Once, atomic::{AtomicBool, Ordering::Relaxed}};
 use std::time::Duration;
 use windows_sys::Win32::Graphics::GdiPlus as gp;
-use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETDESKWALLPAPER, SystemParametersInfoW};
 
 const STAMP: &str = "caelestia-wallpaper.txt";
 
@@ -20,7 +19,8 @@ pub(super) fn watch() {
     ONCE.call_once(|| {
         static CHANGED: AtomicBool = AtomicBool::new(false);
         CHANGED.store(refresh().is_some_and(|r| r.changed), Relaxed);
-        std::thread::spawn(|| loop {
+        // Builder: `thread::spawn` panics when Windows has no memory for a thread
+        let _ = std::thread::Builder::new().spawn(|| loop {
             // posted from here: `broadcast` reads the palette, which must not happen inside the first call
             if CHANGED.swap(false, Relaxed) {
                 crate::style::broadcast();
@@ -44,18 +44,20 @@ pub struct Scheme {
 pub fn refresh() -> Option<Scheme> {
     static BUSY: Mutex<()> = Mutex::new(());
     let _busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
-    // SAFETY: GDI+ and SystemParametersInfoW get buffers and handles owned here
-    let path = unsafe { wallpaper() }?;
+    let (path, modified) = crate::wallpaper::stamp();
+    let path = path?;
     let meta = std::fs::metadata(&path).ok()?;
     let mode = caelestia_ini::path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| caelestia_ini::value(&t, "mode"));
     let chosen = match mode.as_deref() { Some("light") => Some(true), Some("dark") => Some(false), _ => None };
-    let stamp = format!("{}|{}|{:?}|{chosen:?}|m3", path.display(), meta.len(), meta.modified().ok());
+    let stamp = format!("{}|{}|{:?}|{chosen:?}|m3", path.display(), meta.len(), modified);
     let seen = env_file("LOCALAPPDATA", STAMP)?;
     let file = env_file("LOCALAPPDATA", COLORS)?;
     if file.is_file() && std::fs::read_to_string(&seen).is_ok_and(|s| s == stamp) {
         return Some(Scheme { stamp, light: is_light(read_colors()[0]), changed: false });
     }
-    let pixels = unsafe { sample(&path) }?;
+    // GDI+ cannot read every picture (WebP): Windows' own decoded copy then stands in
+    // SAFETY: GDI+ gets buffers and handles owned here
+    let pixels = unsafe { sample(&path).or_else(|| sample(&env_file("APPDATA", r"Microsoft\Windows\Themes\TranscodedWallpaper")?)) }?;
     let (light, colors) = palette(&pixels, chosen);
     let names = ["bg", "line", "hover", "active", "accent", "text", "dim"];
     let text: String = names.iter().zip(colors).map(|(n, c)| format!("{n}={c:06X}\n")).collect();
@@ -63,17 +65,6 @@ pub fn refresh() -> Option<Scheme> {
     let _ = write_atomic_bytes(&seen, stamp.as_bytes());
     invalidate();
     Some(Scheme { stamp, light, changed: true })
-}
-
-unsafe fn wallpaper() -> Option<PathBuf> {
-    let mut buf = [0u16; 1024];
-    unsafe { SystemParametersInfoW(SPI_GETDESKWALLPAPER, buf.len() as u32, buf.as_mut_ptr().cast(), 0) };
-    let n = buf.iter().position(|&c| c == 0).unwrap_or(0);
-    let path = PathBuf::from(String::from_utf16_lossy(&buf[..n]));
-    if n > 0 && path.is_file() {
-        return Some(path);
-    }
-    env_file("APPDATA", r"Microsoft\Windows\Themes\TranscodedWallpaper").filter(|p| p.is_file())
 }
 
 /// The picture shrunk to 64 x 64, as 0xAARRGGBB.

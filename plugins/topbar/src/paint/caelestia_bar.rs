@@ -94,22 +94,26 @@ pub(super) unsafe fn paint_bar(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     });
 
     let has_chevron = tray::chevron_shown();
+    let bar = bar_idx();
+    // the same grid that layout and hit testing use
+    let grid = titles.then(|| tray::Rows::side(cr.right, bar.len() + usize::from(has_chevron)));
+    let tray_cell = |k: usize| grid.map_or_else(|| cell(l.apps.0 + k as i32 * sc(24), sc(24)), |g| g.bounds(l.apps.0, k));
     if has_chevron {
-        glow(dc, TAPP, hot == TAPP, cell(l.apps.0, sc(24)), pill, pal().hover, sc(8));
+        let c = tray_cell(0);
+        glow(dc, TAPP, hot == TAPP, c, pill, pal().hover, sc(8));
         let turn = hv(TF_KEY, IsWindowVisible(TRAYFLY.get()) != 0);
         let open = turn > 0.5;
         let shape = if open == left { symbols::KEYBOARD_ARROW_LEFT } else { symbols::KEYBOARD_ARROW_RIGHT };
-        symbol(dc, cx, l.apps.0 + sc(12), symbol_px(), shape, mix(caelestia::secondary(), pal().accent, turn));
+        symbol(dc, (c.left + c.right) / 2, (c.top + c.bottom) / 2, symbol_px(), shape, mix(caelestia::secondary(), pal().accent, turn));
     }
     SelectObject(dc, f_txt);
-    let bar = bar_idx();
     TAPPS.with_borrow(|t| {
         for (k, &ix) in bar.iter().enumerate() {
             let (id, ti) = (k + 1, &t[ix]);
-            let y = l.apps.0 + tray::tray_slot(k, has_chevron) as i32 * sc(24);
-            glow(dc, TAPP + id as i32, hot == TAPP + id as i32, cell(y, sc(24)), pill, pal().hover, sc(8));
+            let slot = tray::tray_slot(k, has_chevron);
+            glow(dc, TAPP + id as i32, hot == TAPP + id as i32, tray_cell(slot), pill, pal().hover, sc(8));
             if !ti.icon.is_null() {
-                let r = tray::main_icon_bounds(cr, y);
+                let r = tray::slot_bounds(cr, l.apps.0, slot, grid);
                 let size = r.right - r.left;
                 icon_contrast::draw_tray(dc, r.left, r.top, ti.icon, size);
                 tray_attention(dc, ix, r.left, r.top, size);
