@@ -300,7 +300,7 @@ fn button_order_looks_each_key_up_once_and_keeps_ties_in_place() {
     let mut keys: Vec<Option<Key>> = (0..40).map(|i| Some(Key(i, &eqs))).collect();
     keys[5] = None;
     keys[9] = Some(Key(99, &eqs)); // not in the order
-    let out = in_order((0..40).collect::<Vec<u32>>(), &keys, &order);
+    let out = super::order::in_order((0..40).collect::<Vec<u32>>(), &keys, &order);
     let mut want: Vec<u32> = ids.iter().copied().filter(|&i| i != 5 && i != 9).collect();
     want.extend([5, 9]); // the keyless ones last, in their old order
     assert_eq!(out, want);
