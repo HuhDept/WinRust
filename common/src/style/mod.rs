@@ -12,6 +12,7 @@ pub mod atmos;
 mod bar;
 mod cache;
 mod corners;
+mod dock;
 mod font_probe;
 mod fonts;
 mod glass;
@@ -58,6 +59,7 @@ pub use palette::{
     reset_custom, rgb, set_custom_color, try_reset_custom, try_set_custom_color,
 };
 pub use screens::{Parts, ScreenDock, bar_screens, lend, save_screen_dock, screen_dock, screen_docks, shared_cfg, shared_parts};
+pub use dock::{dock_corners, dock_gap, dock_width, floating_dock, try_set_dock_corners, try_set_dock_gap, try_set_dock_width, try_set_floating_dock};
 pub use storage::{SHARED_FILES, data_dir, data_file, is_writable, write_atomic_bytes};
 pub use themes::{Theme, reset_all, save_themes, themes, themes_from_text, themes_text};
 pub use windows_looks::{
@@ -117,7 +119,7 @@ impl Style {
         match self {
             Style::Normal => crate::t!("Обычный", "Normal", ar: "عادي", ja: "通常", pt: "Normal", zh: "正常", es: "Normal", tw: "標準", ko: "기본", uk: "Звичайний", de: "Normal", pl: "Zwykły"),
             Style::Terminal => crate::t!("Терминал", "Terminal", ar: "الوحدة الطرفية", ja: "ターミナル", pt: "Terminal", zh: "终端", es: "Terminal", tw: "終端機", ko: "터미널", uk: "Термінал", de: "Terminal", pl: "Terminal"),
-            Style::Dock => crate::t!("Плавающий док", "Floating dock", ar: "رصيف عائم", ja: "フローティング ドック", pt: "Dock flutuante", zh: "悬浮停靠", es: "Dock flotante", de: "Schwebendes Dock", fr: "Dock flottant", tr: "Yüzen dock", tw: "浮動 Dock", ko: "플로팅 도크", uk: "Плавучий док", pl: "Pływający dok"),
+            Style::Dock => crate::t!("Капсула", "Capsule", ar: "كبسولة", ja: "カプセル", pt: "Cápsula", zh: "胶囊", es: "Cápsula", de: "Kapsel", fr: "Capsule", tr: "Kapsül", tw: "膠囊", ko: "캡슐", uk: "Капсула", pl: "Kapsuła"),
             Style::Tiling => crate::t!("Тайлинг", "Tiling", ar: "التجانب", ja: "タイル表示", pt: "Lado a lado", zh: "平铺", es: "Mosaico", de: "Kacheln", fr: "Mosaïque", tr: "Döşeme", tw: "並排", ko: "창 타일링", uk: "Тайлінг", pl: "Kafelkowy"),
             Style::Road => crate::t!("Белая дорога", "White road", ar: "الطريق الأبيض", ja: "白い道", pt: "Estrada branca", zh: "白色道路", es: "Camino blanco", de: "Weiße Straße", fr: "Route blanche", tr: "Beyaz yol", tw: "白色道路", ko: "화이트 로드", uk: "Біла дорога", pl: "Biała droga"),
             Style::Ruby => crate::t!("Рубин", "Ruby", ar: "ياقوتي", ja: "ルビー", pt: "Rubi", zh: "红宝石", es: "Rubí", de: "Rubin", fr: "Rubis", tr: "Yakut", tw: "紅寶石", ko: "루비", uk: "Рубін", pl: "Rubin"),

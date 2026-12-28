@@ -5,6 +5,7 @@ use super::*;
 use winrust_common::style::{self as st, ALL, AUTOHIDES, CORNERS, ICON_SIZES, OPACITIES, PALS, SIDES};
 
 mod appearance;
+pub(crate) mod dock;
 pub(crate) mod colors;
 pub(crate) use appearance::{Appearance, appearance_rows};
 
@@ -80,6 +81,9 @@ pub(super) fn topbar_core_rows() -> Vec<Row> {
         row(t!("Кнопки программ", "App buttons", ar: "أزرار التطبيقات", ja: "アプリのボタン", pt: "Botões dos aplicativos", zh: "应用按钮", es: "Botones de las apps", de: "App-Schaltflächen", fr: "Boutons des applications", tr: "Uygulama düğmeleri", tw: "應用程式按鈕", ko: "앱 버튼", uk: "Кнопки програм", pl: "Przyciski aplikacji"), value::<5>, 5),
         row(t!("Кнопка Пуск", "Start button", ar: "زر ابدأ", ja: "スタート ボタン", pt: "Botão Iniciar", zh: "开始按钮", es: "Botón Inicio", de: "Start-Schaltfläche", fr: "Bouton Démarrer", tr: "Başlat düğmesi", tw: "「開始」按鈕", ko: "시작 버튼", uk: "Кнопка «Пуск»", pl: "Przycisk Start"), value::<6>, 6),
     ]
+    .into_iter()
+    .chain(dock::rows())
+    .collect()
 }
 
 fn value<const N: u8>() -> String {
@@ -93,6 +97,7 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
     let always = || t!("Всегда", "Always", ar: "دائمًا", ja: "常に", pt: "Sempre", zh: "始终", es: "Siempre", de: "Immer", fr: "Toujours", tr: "Her zaman", tw: "一律", ko: "항상", uk: "Завжди", pl: "Zawsze").to_string();
     let pct = |v: &[u8]| v.iter().map(|v| format!("{v} %")).collect::<Vec<_>>();
     match id {
+        dock::GAP | dock::CORNERS => dock::choices(id),
         0 => (vec![
             t!("Снизу", "Bottom", ar: "الأسفل", ja: "下", pt: "Embaixo", zh: "底部", es: "Abajo", de: "Unten", fr: "Bas", tr: "Alt", tw: "底部", ko: "아래", uk: "Знизу", pl: "Dół").into(),
             t!("Сверху", "Top", ar: "الأعلى", ja: "上", pt: "Em cima", zh: "顶部", es: "Arriba", de: "Oben", fr: "Haut", tr: "Üst", tw: "頂端", ko: "위", uk: "Зверху", pl: "Góra").into(),
@@ -134,6 +139,7 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
 
 pub(super) fn choose(id: u8, i: usize) {
     let res = match id {
+        dock::GAP | dock::CORNERS => return dock::choose(id, i),
         0 => SIDES.get(i).copied().map_or(Ok(()), st::try_set_side),
         1 => AUTOHIDES.get(i).copied().map_or(Ok(()), st::try_set_autohide_mode),
         2 => st::BAR_SIZES.get(i).copied().map_or(Ok(()), st::try_set_bar_size),

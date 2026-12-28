@@ -132,8 +132,11 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
     }
     // the floating dock works without auto-hide: windows keep the whole screen and the bar floats over them
     if !matches!(st::style(), Style::Dock | Style::Mac) && st::side() == Side::Bottom {
-        rows.push(toggle(t!("Плавающий док: панель парит над окнами во весь экран", "Floating dock: the bar floats over full-screen windows", ar: "قاعدة عائمة: يطفو الشريط فوق النوافذ بملء الشاشة", ja: "フローティングドック: 全画面ウィンドウの上にバーを浮かせる", pt: "Doca flutuante: a barra flutua sobre janelas em tela cheia", zh: "悬浮停靠栏：任务栏悬浮在占满全屏的窗口上方", es: "Dock flotante: la barra flota sobre ventanas a pantalla completa", fr: "Dock flottant : la barre flotte au-dessus des fenêtres plein écran", de: "Schwebendes Dock: Leiste schwebt über bildfüllenden Fenstern", ko: "플로팅 도크: 전체 화면 창 위에 작업 표시줄이 떠 있음", tw: "浮動 Dock：工作列浮動於全螢幕視窗上方", uk: "Плавучий док: панель ширяє над вікнами на весь екран", pl: "Pływający dok: pasek unosi się nad oknami pełnoekranowymi"), crate::opt(Opt::FloatDock) != 0, || {
-            flip(Opt::FloatDock);
+        rows.push(toggle(t!("Плавающий док: панель парит над окнами во весь экран", "Floating dock: the bar floats over full-screen windows", ar: "قاعدة عائمة: يطفو الشريط فوق النوافذ بملء الشاشة", ja: "フローティングドック: 全画面ウィンドウの上にバーを浮かせる", pt: "Doca flutuante: a barra flutua sobre janelas em tela cheia", zh: "悬浮停靠栏：任务栏悬浮在占满全屏的窗口上方", es: "Dock flotante: la barra flota sobre ventanas a pantalla completa", fr: "Dock flottant : la barre flotte au-dessus des fenêtres plein écran", de: "Schwebendes Dock: Leiste schwebt über bildfüllenden Fenstern", ko: "플로팅 도크: 전체 화면 창 위에 작업 표시줄이 떠 있음", tw: "浮動 Dock：工作列浮動於全螢幕視窗上方", uk: "Плавучий док: панель ширяє над вікнами на весь екран", pl: "Pływający dok: pasek unosi się nad oknami pełnoekranowymi"), crate::float_dock(), || {
+            // kept in the shared dock.txt, which WinRust Settings changes too; the old per-user option is cleared
+            let on = !crate::float_dock();
+            crate::set_opt(Opt::FloatDock, 0);
+            let _ = st::try_set_floating_dock(on);
             relook(true);
         }));
     }
