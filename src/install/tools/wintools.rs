@@ -123,7 +123,7 @@ fn wt_sync_redirect(selected: WtSelection) -> Result<(), String> {
         }
         let key = ifeo(name);
         if reg_str(&key, "Debugger").is_some() && !wt_redirected(&key) {
-            soft(name, Err(tf!("уже заменён другой программой, не трогаю", "already replaced by another program, left alone", ar: "استُبدل بالفعل ببرنامج آخر، فتُرك كما هو", es: "ya reemplazado por otro programa, se deja como está", tw: "已由其他程式取代，保持不變", uk: "уже замінено іншою програмою, не чіпаю", de: "bereits durch ein anderes Programm ersetzt, bleibt unverändert", pl: "już zastąpione przez inny program, pozostawiono bez zmian")));
+            soft(name, Err(tf!("уже заменён другой программой, не трогаю", "already replaced by another program, left alone", ar: "استُبدل بالفعل ببرنامج آخر، فتُرك كما هو", es: "ya reemplazado por otro programa, se deja como está", tw: "已由其他程式取代，保持不變", uk: "уже замінено іншою програмою, не чіпаю", de: "bereits durch ein anderes Programm ersetzt, bleibt unverändert", pl: "już zastąpione przez inny program, pozostawiono bez zmian", ko: "이미 다른 프로그램으로 교체되어 그대로 두었습니다")));
             continue;
         }
         // Windows 11 filters notepad.exe to its Store app, which skips the Debugger above

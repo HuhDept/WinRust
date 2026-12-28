@@ -61,7 +61,7 @@ pub(super) unsafe fn notice_as(bar: HWND, path: &str, plain: String, video: bool
     let hint = if video {
         t!("Нажмите, чтобы открыть", "Click to open", ar: "انقر للفتح", ja: "クリックして開く", pt: "Clique para abrir", zh: "点击打开", cs: "Kliknutím otevřete", es: "Haz clic para abrir", de: "Zum Öffnen klicken", fr: "Cliquez pour ouvrir", tr: "Açmak için tıklayın", tw: "按一下以開啟", ko: "클릭하여 열기", uk: "Натисніть, щоб відкрити")
     } else {
-        t!("Нажмите, чтобы изменить", "Click to edit", ar: "انقر للتحرير", tw: "按一下以編輯", zh: "点击编辑", es: "Haz clic para editar", uk: "Натисніть, щоб змінити", fr: "Cliquez pour modifier", de: "Zum Bearbeiten klicken", tr: "Düzenlemek için tıklayın")
+        t!("Нажмите, чтобы изменить", "Click to edit", ar: "انقر للتحرير", tw: "按一下以編輯", zh: "点击编辑", es: "Haz clic para editar", uk: "Натисніть, щоб змінити", fr: "Cliquez pour modifier", de: "Zum Bearbeiten klicken", tr: "Düzenlemek için tıklayın", ko: "클릭하여 편집")
     };
     let body = if size.is_empty() { hint.to_string() } else { format!("{size} · {hint}") };
     notify_ui::push_shot_saved(file, size, video, title, body, time);
@@ -126,7 +126,7 @@ pub(crate) fn notice_data() -> (String, String, String, usize, usize) {
         return (title, sub, String::new(), 1, 1);
     }
     let title = t!("Скриншот сохранён", "Screenshot saved", ar: "حُفظت لقطة الشاشة", ja: "スクリーンショットを保存しました", pt: "Captura de tela salva", zh: "截图已保存", es: "Captura guardada", de: "Screenshot gespeichert", fr: "Capture d’écran enregistrée", tr: "Ekran görüntüsü kaydedildi", tw: "截圖已儲存", ko: "스크린샷 저장됨", uk: "Знімок екрана збережено", pl: "Zapisano zrzut ekranu").to_string();
-    let click = t!("Нажмите, чтобы изменить", "Click to edit", ar: "انقر للتحرير", tw: "按一下以編輯", zh: "点击编辑", es: "Haz clic para editar", uk: "Натисніть, щоб змінити", fr: "Cliquez pour modifier", de: "Zum Bearbeiten klicken", tr: "Düzenlemek için tıklayın", pl: "Kliknij, aby edytować").to_string();
+    let click = t!("Нажмите, чтобы изменить", "Click to edit", ar: "انقر للتحرير", tw: "按一下以編輯", zh: "点击编辑", es: "Haz clic para editar", uk: "Натисніть, щоб змінити", fr: "Cliquez pour modifier", de: "Zum Bearbeiten klicken", tr: "Düzenlemek için tıklayın", pl: "Kliknij, aby edytować", ko: "클릭하여 편집").to_string();
     SHOTS.with_borrow(|s| {
         let n = s.len();
         let i = SEL.get().min(n.saturating_sub(1));

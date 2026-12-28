@@ -75,7 +75,7 @@ fn skip(part: &[u16], lines: usize) -> (usize, Option<usize>) {
 pub(super) fn go_to_line() {
     let e = edit();
     let now = place_of(e, selection(e).cpMax).0 + 1;
-    let title = t!("Перейти к строке", "Go to line", ja: "行へ移動", pt: "Ir para a linha", zh: "转到行", tw: "移至行", uk: "Перейти до рядка", ar: "الانتقال إلى سطر", es: "Ir a la línea", fr: "Atteindre la ligne", de: "Gehe zu Zeile", tr: "Satıra git", pl: "Przejdź do wiersza");
+    let title = t!("Перейти к строке", "Go to line", ja: "行へ移動", pt: "Ir para a linha", zh: "转到行", tw: "移至行", uk: "Перейти до рядка", ar: "الانتقال إلى سطر", es: "Ir a la línea", fr: "Atteindre la ligne", de: "Gehe zu Zeile", tr: "Satıra git", pl: "Przejdź do wiersza", ko: "줄로 이동");
     let Some(line) = prompt(main_h(), title, &now.to_string()).and_then(|s| s.trim().parse::<usize>().ok()) else { return };
     let (mut left, mut start) = (line.saturating_sub(1), 0);
     read(e, length(e) as i32, |at, part| {

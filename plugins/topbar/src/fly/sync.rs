@@ -129,7 +129,7 @@ pub(super) unsafe fn deliver_reads(hw: HWND, k: Kind) {
                             de: "„{}“ konnte nicht verbunden werden",
                             fr: "Impossible de connecter « {} »",
                             tr: "\"{}\" bağlanamadı",
-                            tw: "無法連線至「{}」", uk: "Не вдалося підключити «{}»", pl: "Nie udało się połączyć z „{}”",
+                            tw: "無法連線至「{}」", uk: "Не вдалося підключити «{}»", pl: "Nie udało się połączyć z „{}”", ko: "“{}”에 연결할 수 없습니다",
                             name
                         )
                     } else {
@@ -143,7 +143,7 @@ pub(super) unsafe fn deliver_reads(hw: HWND, k: Kind) {
                             de: "„{}“ konnte nicht getrennt werden",
                             fr: "Impossible de déconnecter « {} »",
                             tr: "\"{}\" bağlantısı kesilemedi",
-                            tw: "無法中斷「{}」的連線", uk: "Не вдалося від'єднати «{}»", pl: "Nie udało się rozłączyć „{}”",
+                            tw: "無法中斷「{}」的連線", uk: "Не вдалося від'єднати «{}»", pl: "Nie udało się rozłączyć „{}”", ko: "\"{}\" 연결을 해제할 수 없습니다",
                             name
                         )
                     };

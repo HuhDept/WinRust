@@ -141,7 +141,7 @@ pub(super) fn bt_toggle_conn(dev: BtDev, connect: bool) {
                         de: "„{}“ verbindet sich selbst, wenn eingeschaltet",
                         fr: "« {} » se connecte seul lorsqu’il est allumé",
                         tr: "\"{}\" açıkken kendisi bağlanır",
-                        tw: "「{}」開啟後會自行連線", uk: "«{}» підключається автоматично, коли увімкнено", pl: "„{}” łączy się samo, gdy jest włączone",
+                        tw: "「{}」開啟後會自行連線", uk: "«{}» підключається автоматично, коли увімкнено", pl: "„{}” łączy się samo, gdy jest włączone", ko: "\"{}\" 장치는 전원을 켜면 자동으로 연결됩니다",
                         dev.name
                     )
                 } else {
@@ -155,7 +155,7 @@ pub(super) fn bt_toggle_conn(dev: BtDev, connect: bool) {
                         de: "„{}“ konnte nicht getrennt werden",
                         fr: "Impossible de déconnecter « {} »",
                         tr: "\"{}\" bağlantısı kesilemedi",
-                        tw: "無法中斷「{}」的連線", uk: "Не вдалося від'єднати «{}»", pl: "Nie udało się rozłączyć „{}”",
+                        tw: "無法中斷「{}」的連線", uk: "Не вдалося від'єднати «{}»", pl: "Nie udało się rozłączyć „{}”", ko: "\"{}\" 연결을 해제할 수 없습니다",
                         dev.name
                     )
                 };
@@ -175,7 +175,7 @@ pub(super) fn bt_toggle_conn(dev: BtDev, connect: bool) {
                         de: "„{}“ konnte nicht verbunden werden",
                         fr: "Impossible de connecter « {} »",
                         tr: "\"{}\" bağlanamadı",
-                        tw: "無法連線至「{}」", uk: "Не вдалося підключити «{}»", pl: "Nie udało się połączyć z „{}”",
+                        tw: "無法連線至「{}」", uk: "Не вдалося підключити «{}»", pl: "Nie udało się połączyć z „{}”", ko: "“{}”에 연결할 수 없습니다",
                         dev.name
                     )
                 } else {
@@ -189,7 +189,7 @@ pub(super) fn bt_toggle_conn(dev: BtDev, connect: bool) {
                         de: "„{}“ konnte nicht getrennt werden",
                         fr: "Impossible de déconnecter « {} »",
                         tr: "\"{}\" bağlantısı kesilemedi",
-                        tw: "無法中斷「{}」的連線", uk: "Не вдалося від'єднати «{}»", pl: "Nie udało się rozłączyć „{}”",
+                        tw: "無法中斷「{}」的連線", uk: "Не вдалося від'єднати «{}»", pl: "Nie udało się rozłączyć „{}”", ko: "\"{}\" 연결을 해제할 수 없습니다",
                         dev.name
                     )
                 };

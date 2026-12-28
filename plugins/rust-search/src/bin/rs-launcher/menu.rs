@@ -164,7 +164,7 @@ pub(crate) unsafe fn run_menu(h: HWND, i: usize) {
                 refresh(h); // re-rank now: the pinned row moves to the top (an unpinned one back to its place)
             }
             Err(e) => {
-                ask_box(h, &winrust_common::tf!("Не удалось сохранить закрепление:\n{}", "Cannot save the pin:\n{}", ar: "تعذر حفظ التثبيت:\n{}", ja: "ピン留めを保存できません:\n{}", pt: "Não foi possível salvar o item fixado:\n{}", zh: "无法保存固定项：\n{}", es: "No se puede guardar el anclaje:\n{}", de: "Anheften kann nicht gespeichert werden:\n{}", fr: "Impossible d’enregistrer l’épingle :\n{}", tr: "Sabitleme kaydedilemedi:\n{}", tw: "無法儲存釘選項目：\n{}", uk: "Не вдалося зберегти закріплення:\n{}", pl: "Nie można zapisać przypięcia:\n{}", e), MB_OK | MB_ICONERROR);
+                ask_box(h, &winrust_common::tf!("Не удалось сохранить закрепление:\n{}", "Cannot save the pin:\n{}", ar: "تعذر حفظ التثبيت:\n{}", ja: "ピン留めを保存できません:\n{}", pt: "Não foi possível salvar o item fixado:\n{}", zh: "无法保存固定项：\n{}", es: "No se puede guardar el anclaje:\n{}", de: "Anheften kann nicht gespeichert werden:\n{}", fr: "Impossible d’enregistrer l’épingle :\n{}", tr: "Sabitleme kaydedilemedi:\n{}", tw: "無法儲存釘選項目：\n{}", uk: "Не вдалося зберегти закріплення:\n{}", pl: "Nie można zapisać przypięcia:\n{}", ko: "고정 항목을 저장할 수 없습니다:\n{}", e), MB_OK | MB_ICONERROR);
             }
         },
         6 => begin_rename(h, &p),
@@ -197,7 +197,7 @@ pub(crate) unsafe fn copy_path_key(vk: u32) -> bool {
 /// Rename happens in the input box itself: it shows the current name, Enter applies, Esc cancels.
 pub(crate) unsafe fn begin_rename(h: HWND, p: &str) {
     if protected(p) {
-        ask_box(h, winrust_common::t!("Это защищённое системное расположение.", "This is a protected system location.", ar: "هذا موقع نظام محمي.", ja: "これは保護されたシステムの場所です。", pt: "Este é um local protegido do sistema.", zh: "这是受保护的系统位置。", es: "Esta es una ubicación protegida del sistema.", de: "Dies ist ein geschützter Systemspeicherort.", fr: "Cet emplacement système est protégé.", tr: "Burası korumalı bir sistem konumu.", tw: "這是受保護的系統位置。", uk: "Це захищене системне розташування.", pl: "To chroniona lokalizacja systemowa."), MB_OK | MB_ICONWARNING);
+        ask_box(h, winrust_common::t!("Это защищённое системное расположение.", "This is a protected system location.", ar: "هذا موقع نظام محمي.", ja: "これは保護されたシステムの場所です。", pt: "Este é um local protegido do sistema.", zh: "这是受保护的系统位置。", es: "Esta es una ubicación protegida del sistema.", de: "Dies ist ein geschützter Systemspeicherort.", fr: "Cet emplacement système est protégé.", tr: "Burası korumalı bir sistem konumu.", tw: "這是受保護的系統位置。", uk: "Це захищене системне розташування.", pl: "To chroniona lokalizacja systemowa.", ko: "시스템에서 보호하는 위치입니다."), MB_OK | MB_ICONWARNING);
         return;
     }
     KillTimer(h, T_DEBOUNCE);
@@ -266,7 +266,7 @@ pub(crate) fn recycle(p: &str) -> Result<(), String> {
     op.fFlags = (FOF_ALLOWUNDO | FOF_SILENT | FOF_NOERRORUI) as u16;
     let rc = unsafe { SHFileOperationW(&mut op) };
     let aborted = op.fAnyOperationsAborted;
-    if rc != 0 || aborted != 0 { Err(winrust_common::tf!("Корзина не приняла файл (код {})", "Recycle Bin refused it (code {})", ar: "رفضته سلة المحذوفات (الرمز {})", ja: "ごみ箱が受け付けませんでした (コード {})", pt: "A Lixeira recusou (código {})", zh: "回收站拒绝了该项目（代码 {}）", es: "La Papelera lo rechazó (código {})", de: "Der Papierkorb hat die Datei abgelehnt (Code {})", fr: "La Corbeille l’a refusé (code {})", tr: "Geri Dönüşüm Kutusu reddetti (kod {})", tw: "資源回收筒拒絕了（代碼 {}）", uk: "Кошик не прийняв файл (код {})", pl: "Kosz odrzucił element (kod {})", rc)) } else { Ok(()) }
+    if rc != 0 || aborted != 0 { Err(winrust_common::tf!("Корзина не приняла файл (код {})", "Recycle Bin refused it (code {})", ar: "رفضته سلة المحذوفات (الرمز {})", ja: "ごみ箱が受け付けませんでした (コード {})", pt: "A Lixeira recusou (código {})", zh: "回收站拒绝了该项目（代码 {}）", es: "La Papelera lo rechazó (código {})", de: "Der Papierkorb hat die Datei abgelehnt (Code {})", fr: "La Corbeille l’a refusé (code {})", tr: "Geri Dönüşüm Kutusu reddetti (kod {})", tw: "資源回收筒拒絕了（代碼 {}）", uk: "Кошик не прийняв файл (код {})", pl: "Kosz odrzucił element (kod {})", ko: "휴지통으로 이동할 수 없습니다(코드 {})", rc)) } else { Ok(()) }
 }
 
 pub(crate) fn note(text: &str, flags: u32) {
@@ -276,7 +276,7 @@ pub(crate) fn note(text: &str, flags: u32) {
 /// Recycle Bin: reversible, no question asked. "Delete forever" opens the purge panel instead.
 pub(crate) unsafe fn remove(h: HWND, p: &str, purge: bool) {
     if protected(p) {
-        ask_box(h, winrust_common::t!("Это защищённое системное расположение.", "This is a protected system location.", ar: "هذا موقع نظام محمي.", ja: "これは保護されたシステムの場所です。", pt: "Este é um local protegido do sistema.", zh: "这是受保护的系统位置。", es: "Esta es una ubicación protegida del sistema.", de: "Dies ist ein geschützter Systemspeicherort.", fr: "Cet emplacement système est protégé.", tr: "Burası korumalı bir sistem konumu.", tw: "這是受保護的系統位置。", uk: "Це захищене системне розташування.", pl: "To chroniona lokalizacja systemowa."), MB_OK | MB_ICONWARNING);
+        ask_box(h, winrust_common::t!("Это защищённое системное расположение.", "This is a protected system location.", ar: "هذا موقع نظام محمي.", ja: "これは保護されたシステムの場所です。", pt: "Este é um local protegido do sistema.", zh: "这是受保护的系统位置。", es: "Esta es una ubicación protegida del sistema.", de: "Dies ist ein geschützter Systemspeicherort.", fr: "Cet emplacement système est protégé.", tr: "Burası korumalı bir sistem konumu.", tw: "這是受保護的系統位置。", uk: "Це захищене системне розташування.", pl: "To chroniona lokalizacja systemowa.", ko: "시스템에서 보호하는 위치입니다."), MB_OK | MB_ICONWARNING);
         return;
     }
     if purge {

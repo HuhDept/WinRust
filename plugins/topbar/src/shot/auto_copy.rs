@@ -184,7 +184,7 @@ pub(crate) unsafe fn show_pending(_bar: HWND) {
         Ok(mut slot) => slot.drain_all(),
         Err(e) => e.into_inner().drain_all(),
     };
-    let click = t!("Нажмите, чтобы изменить", "Click to edit", ar: "انقر للتحرير", tw: "按一下以編輯", zh: "点击编辑", es: "Haz clic para editar", uk: "Натисніть, щоб змінити", fr: "Cliquez pour modifier", de: "Zum Bearbeiten klicken", tr: "Düzenlemek için tıklayın", pl: "Kliknij, aby edytować");
+    let click = t!("Нажмите, чтобы изменить", "Click to edit", ar: "انقر للتحرير", tw: "按一下以編輯", zh: "点击编辑", es: "Haz clic para editar", uk: "Натисніть, щоб змінити", fr: "Cliquez pour modifier", de: "Zum Bearbeiten klicken", tr: "Düzenlemek için tıklayın", pl: "Kliknij, aby edytować", ko: "클릭하여 편집");
     for (id, p) in items {
         let has_bmp = p.bmp != 0;
         let (copied, w, h, time) = (p.copied, p.w, p.h, p.time.clone());
@@ -232,7 +232,7 @@ pub(crate) fn forget() {
 }
 
 pub(crate) fn data() -> Option<(String, String)> {
-    let click = t!("Нажмите, чтобы изменить", "Click to edit", ar: "انقر للتحرير", tw: "按一下以編輯", zh: "点击编辑", es: "Haz clic para editar", uk: "Натисніть, щоб змінити", fr: "Cliquez pour modifier", de: "Zum Bearbeiten klicken", tr: "Düzenlemek için tıklayın", pl: "Kliknij, aby edytować");
+    let click = t!("Нажмите, чтобы изменить", "Click to edit", ar: "انقر للتحرير", tw: "按一下以編輯", zh: "点击编辑", es: "Haz clic para editar", uk: "Натисніть, щоб змінити", fr: "Cliquez pour modifier", de: "Zum Bearbeiten klicken", tr: "Düzenlemek için tıklayın", pl: "Kliknij, aby edytować", ko: "클릭하여 편집");
     ACTIVE.with_borrow(|a| {
         let x = a.values().max_by_key(|x| x.id)?;
         let has_bmp = !x.bmp.is_null();

@@ -24,9 +24,9 @@ pub fn size(bytes: u64) -> String {
 /// "73%, on battery" / "100%, plugged in" / "No battery".
 pub fn battery(on_ac: u8, flag: u8, percent: u8) -> String {
     if flag == 128 || flag == 255 || percent > 100 {
-        return t!("Нет батареи", "No battery", ar: "لا توجد بطارية", ja: "バッテリーなし", pt: "Sem bateria", zh: "无电池", es: "Sin batería", de: "Kein Akku", fr: "Aucune batterie", tr: "Pil yok", tw: "無電池", uk: "Немає батареї", pl: "Brak baterii").into();
+        return t!("Нет батареи", "No battery", ar: "لا توجد بطارية", ja: "バッテリーなし", pt: "Sem bateria", zh: "无电池", es: "Sin batería", de: "Kein Akku", fr: "Aucune batterie", tr: "Pil yok", tw: "無電池", uk: "Немає батареї", pl: "Brak baterii", ko: "배터리 없음").into();
     }
-    let src = if on_ac == 1 { t!("от сети", "plugged in", ar: "موصّل بالكهرباء", ja: "電源接続中", pt: "conectado à tomada", zh: "已接通电源", es: "enchufado", de: "am Netz", fr: "branché sur secteur", tr: "prize takılı", tw: "已接上電源", uk: "від мережі", pl: "zasilanie sieciowe") } else { t!("от батареи", "on battery", ar: "على البطارية", ja: "バッテリー駆動", pt: "na bateria", zh: "使用电池", es: "con batería", de: "im Akkubetrieb", fr: "sur batterie", tr: "pilden çalışıyor", tw: "使用電池", uk: "від батареї", pl: "zasilanie z baterii") };
+    let src = if on_ac == 1 { t!("от сети", "plugged in", ar: "موصّل بالكهرباء", ja: "電源接続中", pt: "conectado à tomada", zh: "已接通电源", es: "enchufado", de: "am Netz", fr: "branché sur secteur", tr: "prize takılı", tw: "已接上電源", uk: "від мережі", pl: "zasilanie sieciowe", ko: "전원 연결됨") } else { t!("от батареи", "on battery", ar: "على البطارية", ja: "バッテリー駆動", pt: "na bateria", zh: "使用电池", es: "con batería", de: "im Akkubetrieb", fr: "sur batterie", tr: "pilden çalışıyor", tw: "使用電池", uk: "від батареї", pl: "zasilanie z baterii", ko: "배터리 사용 중") };
     format!("{percent}%, {src}")
 }
 
@@ -176,13 +176,13 @@ pub fn timeout_text(t: Timeout) -> String {
 /// "5 min", "1 h 30 min", "30 s": every part of a value set elsewhere (powercfg) shows.
 fn secs_text(s: u32) -> String {
     if s == 0 {
-        return t!("Никогда", "Never", ar: "أبدًا", ja: "なし", pt: "Nunca", zh: "从不", es: "Nunca", de: "Nie", fr: "Jamais", tr: "Asla", tw: "永不", uk: "Ніколи", pl: "Nigdy").into();
+        return t!("Никогда", "Never", ar: "أبدًا", ja: "なし", pt: "Nunca", zh: "从不", es: "Nunca", de: "Nie", fr: "Jamais", tr: "Asla", tw: "永不", uk: "Ніколи", pl: "Nigdy", ko: "안 함").into();
     }
     let (h, m, s) = (s / 3600, s % 3600 / 60, s % 60);
     let mut parts = vec![];
-    if h > 0 { parts.push(tf!("{} ч", "{} h", ja: "{} 時間", de: "{} Std.", tr: "{} sa", tw: "{} 小時", uk: "{} год", pl: "{} godz.", h)); }
-    if m > 0 { parts.push(tf!("{} мин", "{} min", ja: "{} 分", de: "{} Min.", tr: "{} dk", tw: "{} 分鐘", uk: "{} хв", pl: "{} min", m)); }
-    if s > 0 { parts.push(tf!("{} с", "{} s", ja: "{} 秒", de: "{} Sek.", tr: "{} sn", tw: "{} 秒", uk: "{} с", pl: "{} s", s)); }
+    if h > 0 { parts.push(tf!("{} ч", "{} h", ja: "{} 時間", de: "{} Std.", tr: "{} sa", tw: "{} 小時", uk: "{} год", pl: "{} godz.", ko: "{}시간", h)); }
+    if m > 0 { parts.push(tf!("{} мин", "{} min", ja: "{} 分", de: "{} Min.", tr: "{} dk", tw: "{} 分鐘", uk: "{} хв", pl: "{} min", ko: "{}분", m)); }
+    if s > 0 { parts.push(tf!("{} с", "{} s", ja: "{} 秒", de: "{} Sek.", tr: "{} sn", tw: "{} 秒", uk: "{} с", pl: "{} s", ko: "{}초", s)); }
     parts.join(" ")
 }
 
