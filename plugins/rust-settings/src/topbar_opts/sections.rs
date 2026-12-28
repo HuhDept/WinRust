@@ -155,6 +155,11 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
             t!("Справа", "Right", ar: "يمين", ja: "右", pt: "Direita", zh: "右侧", es: "Derecha", de: "Rechts", fr: "Droite", tr: "Sağ", tw: "右側", ko: "오른쪽", uk: "Справа").into(),
             t!("Слева", "Left", ar: "يسار", ja: "左", pt: "Esquerda", zh: "左侧", es: "Izquierda", de: "Links", fr: "Gauche", tr: "Sol", tw: "左側", ko: "왼쪽", uk: "Зліва").into(),
         ], Some(read_opt("topbar-notify-side.txt").min(1) as usize)),
+        34 => (vec![
+            t!("Выкл. (объединять)", "Off (combine)", ar: "إيقاف (دمج)", ja: "オフ（結合）", pt: "Desativado (combinar)", zh: "关（合并）", es: "Desactivado (combinar)", tw: "關（合併）", uk: "Вимк. (об'єднувати)", fr: "Désactivé (combiner)", de: "Aus (gruppieren)", tr: "Kapalı (birleştir)", ko: "끔 (결합)", cs: "Vypnuto (sloučit)", pl: "Wył. (łącz)").into(),
+            t!("Заголовки", "Titles", ar: "التسميات", ja: "タイトル", pt: "Títulos", zh: "标题", es: "Títulos", tw: "標題", uk: "Заголовки", fr: "Titres", de: "Beschriftungen", tr: "Başlıklar", ko: "제목", cs: "Popisky", pl: "Etykiety").into(),
+            t!("Значки", "Icons", ar: "الأيقونات", ja: "アイコン", pt: "Ícones", zh: "图标", es: "Iconos", tw: "圖示", uk: "Значки", fr: "Icônes", de: "Symbole", tr: "Simgeler", ko: "아이콘", cs: "Ikony", pl: "Ikony").into(),
+        ], Some(read_opt("topbar-never-combine.txt").min(2) as usize)),
         _ => super::editors::extra_choices(id).unwrap_or((vec![], None)),
     }
 }
@@ -197,6 +202,7 @@ pub(super) fn choose(id: u8, i: usize) {
         29 => write_opt(super::HIDE_SLIDE_FILE, if i <= 2 { i as u32 } else { 0 }, 0),
         30 => write_opt("topbar-start-icon.txt", match i { 1 => 1, 2 => 2, _ => 0 }, 0),
         32 => write_opt("topbar-notify-side.txt", i.min(1) as u32, 0),
+        34 => write_opt("topbar-never-combine.txt", i.min(2) as u32, 0),
         _ => { super::editors::extra_choose(id, i); }
     }
 }

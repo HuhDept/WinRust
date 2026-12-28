@@ -148,7 +148,7 @@ pub(crate) const OPTS: [(Opt, &str); 118] = [
     (Opt::OwnMonitor, "topbar-own-monitor.txt"),
     (Opt::PrtScRegion, "topbar-prtsc-region.txt"),
     (Opt::NoKill, "topbar-no-kill.txt"),
-    (Opt::NeverCombine, "topbar-never-combine.txt"),
+    (Opt::NeverCombine, "topbar-never-combine.txt"), // the app buttons: 0 one icon-only button per app, 1 never combine with titles (the old toggle), 2 never combine, icons only
     (Opt::PreviewGlass, "topbar-preview-glass.txt"),
     (Opt::AppIconPx, "topbar-app-icon-px.txt"), // 0: follow the Icons size; else the app icons' size in logical px
     (Opt::Island, "topbar-island.txt"), // the Dynamic Island at the top of the screen

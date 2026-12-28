@@ -27,7 +27,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (8, "topbar-float-dock.txt", false),
     (9, "topbar-dock-space.txt", false),
     (10, "topbar-start-first.txt", false),
-    (11, "topbar-never-combine.txt", false),
+    // 11 was the never-combine toggle, now the three-way choice 34 below: topbar-never-combine.txt keeps 0/1/2.
     (12, "topbar-no-start-search.txt", false),
     (13, "topbar-no-start-pins.txt", true),
     (14, "topbar-no-search.txt", true),
@@ -421,6 +421,19 @@ mod tests {
         }
         assert!(editors::extra_choices(29).is_none());
         assert!(include_str!("editors.rs").contains("\"topbar-hide-slide.txt\""));
+    }
+
+    #[test]
+    fn combine_choice_offers_the_three_modes_and_the_old_toggle_is_gone() {
+        let (labels, sel) = choices(34);
+        assert_eq!(labels, ["Выкл. (объединять)", "Заголовки", "Значки"]);
+        assert!(sel.is_some_and(|i| i < 3));
+        // The old switch is retired: flag 11 stays free, the file belongs to choice 34 and the reset list.
+        assert!(!FLAGS.iter().any(|&(_, f, _)| f == "topbar-never-combine.txt"));
+        let buttons = sections::rows_for(cards::TopbarView::Buttons);
+        assert!(buttons.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Cycle(_, _, Op::BarOpt(34))))));
+        assert!(!buttons.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(11))))));
+        assert!(include_str!("editors.rs").contains("\"topbar-never-combine.txt\""));
     }
 
     #[test]
