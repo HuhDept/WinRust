@@ -102,7 +102,7 @@ pub(super) fn ease_out_cubic(t: f32) -> f32 {
 pub(super) fn default_group_name() -> &'static str {
     t!(
         "Новая группа",
-        "New group", ar: "مجموعة جديدة",
+        "New group", lo: "ກຸ່ມໃໝ່", ar: "مجموعة جديدة",
         ja: "新しいグループ",
         pt: "Novo grupo",
         zh: "新建分组",

@@ -101,7 +101,7 @@ pub(in crate::fly::draw) unsafe fn paint_mixer(
         SelectObject(dc, f_small);
         let apps_label = t!(
             "Приложения",
-            "Apps",
+            "Apps", lo: "ແອັບ",
             ar: "التطبيقات",
             ja: "アプリ",
             pt: "Aplicativos",
@@ -135,7 +135,7 @@ pub(in crate::fly::draw) unsafe fn paint_mixer(
                     let msg = if !ready {
                         t!(
                             "Загрузка…",
-                            "Loading…",
+                            "Loading…", lo: "ກຳລັງໂຫຼດ…",
                             ar: "جارٍ التحميل…",
                             ja: "読み込み中…",
                             pt: "Carregando…",

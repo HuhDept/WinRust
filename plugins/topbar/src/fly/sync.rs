@@ -135,7 +135,7 @@ pub(super) unsafe fn deliver_reads(hw: HWND, k: Kind) {
                     } else {
                         tf!(
                             "Не удалось отключить «{}»",
-                            "Could not disconnect \"{}\"", ar: "تعذر قطع اتصال \"{}\"",
+                            "Could not disconnect \"{}\"", lo: "ບໍ່ສາມາດຕັດການເຊື່ອມຕໍ່ \"{}\" ໄດ້", ar: "تعذر قطع اتصال \"{}\"",
                             ja: "「{}」を切断できませんでした",
                             pt: "Não foi possível desconectar \"{}\"",
                             zh: "无法断开“{}”",

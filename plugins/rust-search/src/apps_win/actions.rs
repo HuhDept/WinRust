@@ -25,7 +25,7 @@ pub(super) unsafe fn manifest_done(h: HWND, entry: store::IndexEntry, manifest: 
 
 /// A Yes/No question over the store window; Enter answers No.
 unsafe fn confirm(h: HWND, ask: &str) -> bool {
-    let title = wide(t!("Магазин приложений WinRust", "WinRust app store", ar: "متجر تطبيقات WinRust", ja: "WinRust アプリストア", pt: "Loja de apps da WinRust", zh: "WinRust 应用商店", cs: "Obchod s aplikacemi WinRust", es: "Tienda de apps de WinRust", de: "WinRust App-Store", fr: "Boutique d’applications WinRust", tr: "WinRust uygulama mağazası", tw: "WinRust 應用程式商店", ko: "WinRust 앱 스토어", uk: "Магазин застосунків WinRust", pl: "Sklep z aplikacjami WinRust"));
+    let title = wide(t!("Магазин приложений WinRust", "WinRust app store", lo: "ຮ້ານຄ້າແອັບ WinRust", ar: "متجر تطبيقات WinRust", ja: "WinRust アプリストア", pt: "Loja de apps da WinRust", zh: "WinRust 应用商店", cs: "Obchod s aplikacemi WinRust", es: "Tienda de apps de WinRust", de: "WinRust App-Store", fr: "Boutique d’applications WinRust", tr: "WinRust uygulama mağazası", tw: "WinRust 應用程式商店", ko: "WinRust 앱 스토어", uk: "Магазин застосунків WinRust", pl: "Sklep z aplikacjami WinRust"));
     MessageBoxW(h, wide(ask).as_ptr(), title.as_ptr(), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_TOPMOST | MB_SETFOREGROUND) == IDYES
 }
 
@@ -126,7 +126,7 @@ fn checking() -> String {
 }
 
 fn install_error(err: &str) -> String {
-    tf!("Не удалось установить: {err}", "Install failed: {err}", ar: "فشل التثبيت: {err}", ja: "インストールに失敗しました: {err}", pt: "Falha na instalação: {err}", zh: "安装失败：{err}", cs: "Instalace selhala: {err}", es: "Error de instalación: {err}", de: "Installation fehlgeschlagen: {err}", fr: "Échec de l’installation : {err}", tr: "Yükleme başarısız: {err}", tw: "安裝失敗：{err}", ko: "설치 실패: {err}", uk: "Не вдалося встановити: {err}", pl: "Instalacja nie powiodła się: {err}")
+    tf!("Не удалось установить: {err}", "Install failed: {err}", lo: "ຕິດຕັ້ງລົ້ມເຫຼວ: {err}", ar: "فشل التثبيت: {err}", ja: "インストールに失敗しました: {err}", pt: "Falha na instalação: {err}", zh: "安装失败：{err}", cs: "Instalace selhala: {err}", es: "Error de instalación: {err}", de: "Installation fehlgeschlagen: {err}", fr: "Échec de l’installation : {err}", tr: "Yükleme başarısız: {err}", tw: "安裝失敗：{err}", ko: "설치 실패: {err}", uk: "Не вдалося встановити: {err}", pl: "Instalacja nie powiodła się: {err}")
 }
 
 #[cfg(test)]

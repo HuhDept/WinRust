@@ -14,7 +14,7 @@ fn after_confirmation(answer: i32, run: impl FnOnce() -> bool) -> bool {
 }
 
 fn confirm_cleanup(hwnd: HWND, question: &str, run: impl FnOnce() -> bool) -> bool {
-    let title = t!("Очистка диска", "Disk cleanup", ar: "تنظيف القرص", ja: "ディスク クリーンアップ", pt: "Limpeza de disco", zh: "磁盘清理", es: "Limpieza de disco", de: "Datenträgerbereinigung", fr: "Nettoyage de disque", tr: "Disk temizleme", tw: "磁碟清理", uk: "Очищення диска", pl: "Oczyszczanie dysku");
+    let title = t!("Очистка диска", "Disk cleanup", lo: "ລ້າງດິສກ໌", ar: "تنظيف القرص", ja: "ディスク クリーンアップ", pt: "Limpeza de disco", zh: "磁盘清理", es: "Limpieza de disco", de: "Datenträgerbereinigung", fr: "Nettoyage de disque", tr: "Disk temizleme", tw: "磁碟清理", uk: "Очищення диска", pl: "Oczyszczanie dysku");
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<_>>();
     let answer = unsafe { MessageBoxW(hwnd, wide(question).as_ptr(), wide(title).as_ptr(), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND) };
     after_confirmation(answer, run)
@@ -62,14 +62,14 @@ pub fn clean_temp(hwnd: HWND, started: impl FnOnce(), done: impl FnOnce(String) 
         std::thread::spawn(move || {
             let (b, n) = clean_dir(&temp_dir(), TEMP_AGE);
             TEMP_BYTES.store(dir_bytes(&temp_dir(), TEMP_AGE), Relaxed);
-            done(tf!("Удалено файлов: {} ({})", "Files deleted: {} ({})", ar: "الملفات المحذوفة: {} ({})", ja: "削除したファイル: {} ({})", pt: "Arquivos excluídos: {} ({})", zh: "已删除文件：{}（{}）", es: "Archivos eliminados: {} ({})", de: "Gelöschte Dateien: {} ({})", fr: "Fichiers supprimés : {} ({})", tr: "Silinen dosyalar: {} ({})", tw: "已刪除檔案：{}（{}）", uk: "Видалено файлів: {} ({})", pl: "Usunięte pliki: {} ({})", n, crate::power::size(b)));
+            done(tf!("Удалено файлов: {} ({})", "Files deleted: {} ({})", lo: "ລຶບໄຟລ໌ແລ້ວ: {} ({})", ar: "الملفات المحذوفة: {} ({})", ja: "削除したファイル: {} ({})", pt: "Arquivos excluídos: {} ({})", zh: "已删除文件：{}（{}）", es: "Archivos eliminados: {} ({})", de: "Gelöschte Dateien: {} ({})", fr: "Fichiers supprimés : {} ({})", tr: "Silinen dosyalar: {} ({})", tw: "已刪除檔案：{}（{}）", uk: "Видалено файлів: {} ({})", pl: "Usunięte pliki: {} ({})", n, crate::power::size(b)));
         });
         true
     });
 }
 
 fn measuring_text() -> String {
-    t!("считаю…", "measuring…", ar: "جارٍ القياس…", ja: "測定中…", pt: "medindo…", zh: "正在计算…", es: "midiendo…", de: "wird gemessen …", fr: "mesure…", tr: "ölçülüyor…", tw: "正在計算…", uk: "обчислюю…", pl: "obliczanie…").into()
+    t!("считаю…", "measuring…", lo: "ກຳລັງວັດແທກ…", ar: "جارٍ القياس…", ja: "測定中…", pt: "medindo…", zh: "正在计算…", es: "midiendo…", de: "wird gemessen …", fr: "mesure…", tr: "ölçülüyor…", tw: "正在計算…", uk: "обчислюю…", pl: "obliczanie…").into()
 }
 
 pub fn temp_text() -> String {
@@ -111,7 +111,7 @@ pub fn measure_bin(done: impl FnOnce() + Send + 'static) {
 pub(super) fn format_bin(raw: u64) -> String {
     match raw {
         BIN_UNSET | BIN_BUSY => measuring_text(),
-        0 => t!("пуста", "empty", ar: "فارغ", ja: "空", pt: "vazia", zh: "空", es: "vacía", de: "leer", fr: "vide", tr: "boş", tw: "空白", uk: "порожня", pl: "pusty").into(),
+        0 => t!("пуста", "empty", lo: "ຫວ່າງ", ar: "فارغ", ja: "空", pt: "vazia", zh: "空", es: "vacía", de: "leer", fr: "vide", tr: "boş", tw: "空白", uk: "порожня", pl: "pusty").into(),
         b => crate::power::size(b),
     }
 }

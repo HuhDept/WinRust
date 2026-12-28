@@ -53,7 +53,7 @@ pub(crate) unsafe fn add_menu(m: HMENU) {
             sub,
             601,
             "\u{E9D9}",
-            t!("Включить", "Enable", ja: "有効にする", pt: "Ativar", zh: "启用", es: "Activar", de: "Aktivieren", fr: "Activer", tr: "Etkinleştir", tw: "啟用", ko: "사용", cs: "Zapnout", uk: "Увімкнути"),
+            t!("Включить", "Enable", lo: "ເປີດໃຊ້ງານ", ja: "有効にする", pt: "Ativar", zh: "启用", es: "Activar", de: "Aktivieren", fr: "Activer", tr: "Etkinleştir", tw: "啟用", ko: "사용", cs: "Zapnout", uk: "Увімкнути"),
             c.on,
         );
         if c.on {
