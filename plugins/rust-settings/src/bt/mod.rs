@@ -26,7 +26,7 @@ mod scan;
 pub use device::{connect, disconnect, pair, unpair};
 pub use list::{Dev, Doing, unpaired};
 use list::merge;
-pub use scan::unfold;
+pub use scan::{fold, stop, unfold};
 
 #[derive(Default, Clone)]
 pub struct State {
@@ -113,6 +113,9 @@ fn read() {
     let bt_on = (!bt.is_empty()).then(|| bt.iter().any(|r| r.State().is_ok_and(|s| s == RadioState::On)));
     let air = (!rs.is_empty()).then(|| rs.iter().all(|r| r.State().is_ok_and(|s| s != RadioState::On)));
     let paired = if bt_on == Some(true) { paired() } else { vec![] };
+    if bt_on != Some(true) {
+        fold(); // switched off: a list left open would come back empty, without a search
+    }
     with(|s| {
         if Some(s.changes) == before {
             (s.bt, s.air, s.paired) = (bt_on, air, paired);

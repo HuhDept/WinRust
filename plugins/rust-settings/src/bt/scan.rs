@@ -91,10 +91,17 @@ pub fn unfold(done: fn()) {
     if open == Some(true) {
         scan(done);
     } else {
-        stop();
-        clear();
+        fold();
     }
     done();
+}
+
+/// Ends the search and folds its list away: also when the page is left or the radio goes off. Pairing, connecting and
+/// removing go on to their end, which the bottom bar shows on any page.
+pub fn fold() {
+    with(|s| s.open = false);
+    stop();
+    clear();
 }
 
 /// Empties the list; a device being paired stays until that ends.
@@ -137,10 +144,33 @@ pub(super) fn scan(done: fn()) {
 }
 
 /// Ends the search: while the radio looks for devices, pairing and connecting are slow or fail.
-pub(super) fn stop() {
+pub fn stop() {
     with(|s| {
         if std::mem::take(&mut s.scanning) {
             CURRENT.fetch_add(1, Relaxed);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bt::{Doing, state};
+
+    #[test]
+    fn folding_ends_the_search_and_keeps_only_a_device_being_paired() {
+        let dev = |id: &str| Dev { id: id.into(), ..Dev::default() };
+        let search = CURRENT.load(Relaxed);
+        with(|s| {
+            (s.open, s.scanning, s.scanned) = (true, true, true);
+            (s.nearby, s.doing) = (vec![dev("a"), dev("b")], vec![("b".into(), Doing::Pairing)]);
+        });
+        fold();
+        let s = state();
+        assert_eq!((s.open, s.scanning, s.scanned), (false, false, false));
+        assert_eq!((s.nearby, s.doing), (vec![dev("b")], vec![("b".into(), Doing::Pairing)]));
+        assert_ne!(CURRENT.load(Relaxed), search, "the thread of the search sees that it ended");
+        change(search, || panic!("a late find is dropped"), |_| panic!("a late find is dropped"));
+        with(|s| (s.nearby, s.doing) = (vec![], vec![]));
+    }
 }

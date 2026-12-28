@@ -82,6 +82,9 @@ pub(crate) unsafe fn goto(hwnd: HWND, i: usize) {
                 topbar_opts::go_cards();
             }
         });
+        if i != BT_PAGE {
+            bt::fold();
+        }
         fill(i);
         // Reads below can pump messages: the first paint of the page must already know that it is new.
         fx::FX.with_borrow_mut(|f| f.enter());
@@ -162,6 +165,7 @@ pub(crate) unsafe fn go_home(hwnd: HWND) {
             (a.scroll, a.hover, a.home) = (0, None, true);
             a.app_query.clear();
         });
+        bt::fold();
         overview::read_display();
         overview::refresh();
         bright::refresh(ping);
