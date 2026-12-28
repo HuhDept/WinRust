@@ -201,8 +201,8 @@ pub(crate) fn bar_uninstall() -> Result<(), String> {
     winrust_common::calm::wake_all(); // the bar was the one to wake the programs it had slowed
     // give Windows back the light/dark setting the Caelestia style changed
     let bar = bar_dir().join("topbar.exe");
-    // executable_args starts it with the desktop user's token (their HKCU and %LOCALAPPDATA%), also from this elevated uninstall
-    if bar.is_file() && winrust_common::launch::executable_args(&bar, &["--caelestia-restore"]) {
+    // runs with the signed-in user's token (their HKCU and %LOCALAPPDATA%), never as the account that answered UAC
+    if bar.is_file() && winrust_common::launch::session_user_args(&bar, &["--caelestia-restore"]) {
         // wait for it: it deletes its backup when done, and tool_remove below kills every topbar.exe
         if let Some(backup) = user_local_appdata().map(|d| d.join("caelestia-theme-backup.txt")) {
             for _ in 0..50 {
