@@ -109,8 +109,12 @@ pub(crate) unsafe fn drifted(primary: Option<([i32; 4], [i32; 4])>) -> bool {
         let taskbars = taskbar_monitors();
         let others: Vec<_> = all.into_iter().filter_map(|(m, w, _)| {
             if barred.contains(&m) {
-                (!crate::placement::explorer_appbar::manages_monitor(m))
-                    .then(|| (tray::appbar::work_for(m, work_edge(m, strip(m, real_bar(m), edge), edge)), w))
+                let own = work_edge(m, strip(m, real_bar(m), edge), edge);
+                if crate::placement::explorer_appbar::manages_monitor(m) {
+                    (!crate::placement::explorer_appbar::strip_intact(m, own, w)).then_some((own, w))
+                } else {
+                    Some((tray::appbar::work_for(m, own), w))
+                }
             }
             else if workarea::free_monitor(m, &barred, &taskbars) { Some((tray::appbar::work_for(m, m), w)) }
             else { None }
@@ -127,8 +131,19 @@ pub(crate) unsafe fn repair_work_areas() {
         let barred: Vec<_> = list.iter().map(|b| b.0).collect();
         if bars().iter().map(|b| b.1).ne(barred.iter().copied()) { sync(); return; }
         for (m, current) in list {
-            if crate::placement::explorer_appbar::manages_monitor(m) { continue; }
-            let want = tray::appbar::work_for(m, work_edge(m, strip(m, real_bar(m), edge), edge));
+            let s = strip(m, real_bar(m), edge);
+            let own = work_edge(m, s, edge);
+            if crate::placement::explorer_appbar::manages_monitor(m) {
+                if !crate::placement::explorer_appbar::strip_intact(m, own, current) {
+                    if let Some((w, _)) = bars().into_iter().find(|b| b.1 == m) {
+                        crate::placement::explorer_appbar::invalidate_pos(w);
+                        if s > 0 && crate::placement::explorer_appbar::sync_bar(w, CALLBACK, m, edge, s).is_some() { continue; }
+                    }
+                    set_work_area(rect(tray::appbar::work_for(m, own)));
+                }
+                continue;
+            }
+            let want = tray::appbar::work_for(m, own);
             if current != want { set_work_area(rect(want)); }
         }
         for (m, current) in free_work_areas(&barred) {

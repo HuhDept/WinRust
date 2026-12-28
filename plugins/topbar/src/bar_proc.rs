@@ -196,7 +196,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             if wp == ABN_FULLSCREENAPP as usize {
                 fs_update(hwnd);
             } else if wp == ABN_POSCHANGED as usize && (placement::explorer_appbar::manages_hwnd(hwnd) || work_area_drifted()) && may_fix_drift() {
-                place(hwnd);
+                placement::explorer_appbar::invalidate_pos(hwnd); place(hwnd);
             }
         }
         WM_DPICHANGED => {
