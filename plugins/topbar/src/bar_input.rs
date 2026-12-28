@@ -217,12 +217,13 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
             }
             let drag = BUTTON_DRAG.take();
             if let Some(drag) = drag {
+                let onto = mac::group_drag::drop(); // first: WM_CAPTURECHANGED comes before ReleaseCapture is back, and forgets it
                 ReleaseCapture();
                 let target = hit(hwnd, (lp & 0xffff) as i16 as i32, (lp >> 16) as i16 as i32);
                 if drag.moved {
                     clear_toggle();
                     if !arrange::locked() { // "Lock the taskbar" stops the buttons from being dragged into a new order
-                        if let Some((onto, held)) = mac::group_drag::drop() {
+                        if let Some((onto, held)) = onto {
                             if held { mac::groups::join(&drag.button, &onto); } else { reorder_buttons(drag.button, onto); }
                         } else if let Some(to) = drag_target(hwnd, (lp & 0xffff) as i16 as i32, (lp >> 16) as i16 as i32).filter(|_| !mac::groups::on()) { reorder_buttons(drag.button, to); }
                         save_button_order();

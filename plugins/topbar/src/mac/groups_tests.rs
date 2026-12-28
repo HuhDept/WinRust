@@ -66,6 +66,34 @@ fn apps_join_move_and_leave() {
     }
 }
 
+/// Letting go of the mouse capture tells the dock's window so at once, in the middle of the drop: the group is made all the same.
+#[test]
+fn an_icon_held_over_another_and_let_go_makes_a_group() {
+    unsafe extern "system" fn proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        if msg == WM_CAPTURECHANGED { unsafe { crate::bar_input::on_input(w, msg, wp, lp) }; }
+        unsafe { DefWindowProcW(w, msg, wp, lp) }
+    }
+    unsafe {
+        let _one = dock("abcd", "");
+        if !on() || arrange::locked() { return; } // this PC's own bar
+        let class = wide("topbar_test_group_drop");
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), lpszClassName: class.as_ptr(), ..zeroed() });
+        crate::menubar::TEST_ON.set(true);
+        let (w, h) = (fitted_w(1920), bar_height());
+        let bar = CreateWindowExW(0, class.as_ptr(), null(), WS_POPUP, -4000, -4000, w, h, null_mut(), null_mut(), null_mut(), null());
+        let l = bar_layout(bar);
+        let at = |i: i32, d: i32| (h as LPARAM / 2) << 16 | (l.btn_pos(i) + l.bw / 2 + d) as LPARAM;
+        let send = |msg, lp| crate::bar_input::on_input(bar, msg, 1, lp);
+        send(WM_LBUTTONDOWN, at(1, 0));
+        assert_eq!(windows_sys::Win32::UI::Input::KeyboardAndMouse::GetCapture(), bar);
+        for d in 0..=l.bw { send(WM_MOUSEMOVE, at(1, d)); }
+        std::thread::sleep(std::time::Duration::from_millis(420));
+        send(WM_LBUTTONUP, at(2, 0));
+        assert_eq!(row(), "(ba) c d");
+        DestroyWindow(bar);
+    }
+}
+
 fn lock_idx() -> usize { lock().items.iter().position(|i| matches!(i, StartItem::Group { .. })).unwrap() }
 
 #[test]
