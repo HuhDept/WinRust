@@ -197,6 +197,8 @@ static MARQUEE: Mutex<Option<Marquee>> = Mutex::new(None);
 pub(crate) struct SheetMove { target: usize, at: usize, removed_hwnd: isize }
 
 mod persist;
+mod import;
+mod import_cli;
 mod selection;
 mod lifecycle;
 mod layout;
@@ -216,6 +218,8 @@ mod ole_drop;
 #[cfg(test)]
 mod tests;
 pub(crate) use persist::*;
+pub(crate) use import::*;
+pub(crate) use import_cli::*;
 pub(crate) use selection::*;
 pub(crate) use lifecycle::*;
 pub(crate) use layout::*;
