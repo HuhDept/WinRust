@@ -34,7 +34,6 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (15, "topbar-search-pill.txt", false),
     (16, "topbar-no-taskview.txt", true),
     (17, "topbar-no-store.txt", true),
-    (18, "topbar-start-grid.txt", false),
     (19, "topbar-start-all-shortcuts.txt", true),
     (20, "topbar-no-discord-count.txt", true),
     (21, "topbar-keyboard.txt", false),
@@ -210,6 +209,7 @@ pub(super) fn flag_state(id: u8) -> Option<bool> {
     let on = match id {
         0 => read_opt("topbar-island.txt") != 0,
         1 => island_hud_on(),
+        18 => winrust_common::startmenu::load().layout == winrust_common::startmenu::StartLayout::Grid,
         47 => read_opt("topbar-prtsc-region.txt") == 1,
         49 => read_opt("topbar-shot-no-clipboard.txt") == 0,
         50 => read_opt("topbar-shot-no-file.txt") == 0,
@@ -236,6 +236,7 @@ pub(crate) fn toggle_flag(id: u8) {
         // topbar-island-quiet.txt stays as it is: 0 follows this switch, so an island switched off is silent too (#3417)
         0 => write_opt("topbar-island.txt", (read_opt("topbar-island.txt") == 0) as u32, 0),
         1 => write_opt("topbar-island-quiet.txt", if island_hud_on() { 1 } else { 2 }, 0),
+        18 => { let mut p = winrust_common::startmenu::load(); p.toggle_list(); if winrust_common::startmenu::save(p) { winrust_common::startmenu::broadcast(); } }
         47 => write_opt("topbar-prtsc-region.txt", if read_opt("topbar-prtsc-region.txt") == 1 { 2 } else { 1 }, 0),
         49 => {
             let next = (read_opt("topbar-shot-no-clipboard.txt") == 0) as u32;

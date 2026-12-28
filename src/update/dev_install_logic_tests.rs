@@ -64,6 +64,58 @@ fn cross_version_unsigned_upgrade_uses_downloaded_embedded_version_and_rejects_m
 }
 
 #[test]
+fn unreadable_rollback_markers_stop_the_swap_and_keep_the_originals() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let d = tmp_dir("locked-marker");
+    let exe = d.join("WinRust.exe");
+    let old = id(SHA_OLD, 500, 200, "v0.9.0");
+    let next = id(SHA_NEW, 600, 205, "v0.9.1");
+    fs::write(&exe, b"original").unwrap();
+    write_dev_build_in(&d, &old).unwrap();
+    fs::write(d.join("version.txt"), &old.version).unwrap();
+    write_plugin_markers_in(&d, &old.version, &old.plugin_marker()).unwrap();
+
+    for name in ["dev-build.txt", "version.txt", "plugins-build.txt"] {
+        let path = d.join(name);
+        let original = fs::read(&path).unwrap();
+        let held = fs::OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
+        let mut swapped = false;
+        let (out, _) = execute_dev_swap_in(
+            &d, &exe, &next,
+            || Ok(()),
+            || {
+                drop(held); // the sharing violation lasts only through the snapshot
+                swapped = true;
+                fs::write(&exe, b"replacement").map_err(|e| e.to_string())
+            },
+            |t, ()| fs::write(t, b"original").map_err(|e| e.to_string()),
+            || Err(IDENTITY_MISMATCH_ERR.into()),
+            || Ok(()),
+        );
+        assert!(path.is_file(), "{name} lost after {out:?}");
+        assert_eq!(fs::read(&path).unwrap(), original);
+        assert!(!swapped);
+        assert!(matches!(out, DevRecoveryOutcome::AbortedBeforeSwap(ref e) if e.contains(name)));
+    }
+    assert_eq!(installed_dev_build_in(&d), Some(old));
+    assert!(!plugins_refresh_pending_for_home(&d));
+    assert_eq!(fs::read(&exe).unwrap(), b"original");
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn marker_snapshot_distinguishes_absent_files_from_unreadable_contents() {
+    let d = tmp_dir("marker-snapshot");
+    assert_eq!(snapshot_markers(&d).unwrap(), [None, None, None]);
+    fs::write(d.join("version.txt"), "v0.9.0\r\n").unwrap();
+    assert_eq!(snapshot_markers(&d).unwrap(), [None, Some("v0.9.0\r\n".into()), None]);
+    fs::write(plugins_build_file_in(&d), [0xff]).unwrap();
+    assert!(snapshot_markers(&d).unwrap_err().contains("plugins-build.txt"));
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
 fn preference_revocation_mid_download_aborts_before_touching_program_files() {
     let d = tmp_dir("pref-revoke");
     let exe = d.join("WinRust.exe");
