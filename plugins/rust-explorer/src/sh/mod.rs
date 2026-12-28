@@ -10,6 +10,7 @@ mod fileop;
 mod copy_sink;
 mod rename_sink;
 mod clip;
+mod pad;
 mod later;
 #[allow(clippy::duplicate_mod)]
 mod menu_util;
@@ -22,7 +23,7 @@ mod drop_util;
 mod drop;
 mod tab_drop;
 
-pub use portable::{PORTABLE, is_portable, paste_target, portable_devices, portable_rows, open_portable, PortablePidl, marshal_portable, enter_portable};
+pub use portable::{PORTABLE, PortableDevice, is_portable, paste_target, portable_device_list, portable_properties, portable_rows, open_portable, PortablePidl, marshal_portable, enter_portable};
 use portable::name_of;
 
 pub(crate) use fileop::{tracked_fileop, tracked_copy_as};
@@ -31,12 +32,11 @@ pub use fileop::{paste_items, move_as, copy_as, delete_recycle, delete_permanent
 pub use fileop::{fileop, test_provider_conflicts};
 
 pub use later::{image_so_far, picture_path};
-pub use clip::{start_thumbs, image, pad_group, clip_set, has_files, can_paste, can_paste_link, clip_get, clip_clear, clip_text, clip_text_get, data_object_for, when_free};
+pub use clip::{start_thumbs, image, clip_set, has_files, can_paste, can_paste_link, clip_get, clip_clear, clip_text, clip_text_get, data_object_for, when_free};
+pub use pad::pad_group;
 
 pub use menu_util::{menu_msg, MenuChoice};
-#[cfg(test)]
-pub(crate) use menu_util::system_zip_name;
-pub(crate) use menu_util::{strip_system_zip, top_windows, keep_on_screen};
+pub(crate) use menu_util::{top_windows, keep_on_screen};
 
 pub use menu::{show, is_busy};
 pub use bg_menu::show_folder_bg;
@@ -57,10 +57,17 @@ pub enum Op { Copy, Move, #[cfg_attr(not(test), allow(dead_code))] Erase } // Er
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome { Done, Cancelled, Failed(String) }
 
+pub(crate) fn error_text(e: &Error) -> String {
+    let msg = e.message();
+    let msg = msg.trim();
+    let code = format!("0x{:08X}", e.code().0 as u32);
+    if msg.is_empty() { code } else { format!("{msg} ({code})") }
+}
+
 pub(super) fn failed(e: Error) -> Outcome {
     if matches!(e.code(), COPYENGINE_E_USER_CANCELLED | COPYENGINE_E_CANCELLED | E_ABORT)
         || e.code() == ERROR_CANCELLED.to_hresult() { Outcome::Cancelled }
-    else { Outcome::Failed(e.message()) }
+    else { Outcome::Failed(error_text(&e)) }
 }
 
 pub(super) unsafe fn finish(fo: &IFileOperation, r: Result<()>) -> Outcome {
@@ -69,7 +76,7 @@ pub(super) unsafe fn finish(fo: &IFileOperation, r: Result<()>) -> Outcome {
         Ok(()) => match unsafe { fo.GetAnyOperationsAborted() } {
             Ok(aborted) if aborted.as_bool() => Outcome::Cancelled,
             Ok(_) => Outcome::Done,
-            Err(e) => Outcome::Failed(e.message()),
+            Err(e) => Outcome::Failed(error_text(&e)),
         },
     }
 }
@@ -161,3 +168,26 @@ pub fn known_dir(id: &GUID) -> Option<PathBuf> {
 }
 
 pub fn init() { unsafe { let _ = OleInitialize(None); } }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn error_text_includes_hex_hresult_when_message_is_empty() {
+        // FACILITY_SHELL / COPYENGINE_E_* HRESULT without a FormatMessageW system string
+        let hr = HRESULT(0x8027_0035u32 as i32);
+        let text = error_text(&Error::from_hresult(hr));
+        assert!(text.contains("0x80270035"), "expected hex HRESULT, got {text:?}");
+        assert_eq!(error_text(&Error::new(E_INVALIDARG, "custom reason")), "custom reason (0x80070057)");
+    }
+
+    #[test]
+    fn failed_preserves_cancellations_and_formats_shell_hresults() {
+        for hr in [COPYENGINE_E_USER_CANCELLED, COPYENGINE_E_CANCELLED, E_ABORT, ERROR_CANCELLED.to_hresult()] {
+            assert_eq!(failed(Error::from_hresult(hr)), Outcome::Cancelled);
+        }
+        let hr = HRESULT(0x8027_0035u32 as i32);
+        assert!(matches!(failed(Error::from_hresult(hr)), Outcome::Failed(ref s) if s.contains("0x80270035")));
+    }
+}

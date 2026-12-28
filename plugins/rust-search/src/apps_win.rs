@@ -1,6 +1,7 @@
 //! App store window: lists approved projects from the store index, reusing the mod store's chrome
 //! (title bar, close/min, accent, fonts, scroll, search). Minimal but functional: name, author,
-//! category, "Reviewed" badge, Open (author page) / Remove, and a "Report an issue" footer link.
+//! category, "Reviewed" badge, Install (asks first, showing the declared permissions) / Remove (asks
+//! first, pointing to the program's own uninstaller), and a "Report an issue" footer link.
 use super::*;
 use winrust_common::store;
 use winrust_common::{t, tf};
@@ -17,6 +18,7 @@ const GAP: i32 = 14;
 
 const WM_APPS_DATA: u32 = WM_APP + 21;
 const WM_APPS_INSTALL_DONE: u32 = WM_APP + 22;
+const WM_APPS_MANIFEST: u32 = WM_APP + 23;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Hit {
@@ -35,6 +37,7 @@ struct St {
     fonts: std::collections::HashMap<(i32, i32), isize>,
     list: Option<Option<Vec<store::IndexEntry>>>, // None: loading; Some(None): no connection
     filter: String,
+    pending_high: Option<u16>,
     scroll: i32,
     bar: store_scroll::Bar,
     hover: Option<Hit>,
@@ -126,18 +129,15 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 0
             } else { DefWindowProcW(h, m, wp, lp) }
         }
+        WM_KILLFOCUS => {
+            ss(|s| s.pending_high = None);
+            DefWindowProcW(h, m, wp, lp)
+        }
         WM_CHAR => {
-            let c = wp as u32;
             let close = ss(|s| {
-                match c {
-                    27 if s.filter.is_empty() => return true,
-                    27 => s.filter.clear(),
-                    8 => { let _ = s.filter.pop(); }
-                    c if c >= 32 && s.filter.chars().count() < 40 => s.filter.extend(char::from_u32(c)),
-                    _ => {}
-                }
-                s.scroll = 0;
-                false
+                let close = store_input::edit(&mut s.filter, &mut s.pending_high, wp as u32);
+                if !close { s.scroll = 0; }
+                close
             });
             // outside of `ss`: WM_DESTROY borrows the state too
             if close { DestroyWindow(h); } else { InvalidateRect(h, null(), 0); }
@@ -146,6 +146,12 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
         WM_APPS_DATA => {
             let l = *Box::from_raw(lp as *mut Option<Vec<store::IndexEntry>>);
             ss(|s| s.list = Some(l));
+            InvalidateRect(h, null(), 0);
+            0
+        }
+        WM_APPS_MANIFEST => {
+            let (entry, manifest) = *Box::from_raw(lp as *mut (store::IndexEntry, Option<store::Manifest>));
+            actions::manifest_done(h, entry, manifest);
             InvalidateRect(h, null(), 0);
             0
         }
@@ -241,23 +247,9 @@ unsafe fn click(h: HWND, hit: Option<Hit>) {
             let Some(e) = ss(|s| s.list.as_ref().and_then(|l| l.as_ref()).and_then(|l| l.get(i).cloned())) else { return };
             if ss(|s| s.busy) { return; }
             if store::is_installed(&e.name) {
-                let _ = store::remove_project(&e.name);
-                InvalidateRect(h, null(), 0);
+                actions::remove(h, &e.name);
             } else {
-                ss(|s| { s.busy = true; s.status.clear(); });
-                InvalidateRect(h, null(), 0);
-                let hw = h as isize;
-                let entry = e.clone();
-                std::thread::spawn(move || {
-                    let res = store::install_project(&entry);
-                    unsafe {
-                        let msg = match res {
-                            Ok(_) => String::new(),
-                            Err(err) => tf!("Не удалось установить: {err}", "Install failed: {err}", ar: "فشل التثبيت: {err}", ja: "インストールに失敗しました: {err}", pt: "Falha na instalação: {err}", zh: "安装失败：{err}", cs: "Instalace selhala: {err}", es: "Error de instalación: {err}", de: "Installation fehlgeschlagen: {err}", fr: "Échec de l’installation : {err}", tr: "Yükleme başarısız: {err}", tw: "安裝失敗：{err}", ko: "설치 실패: {err}", uk: "Не вдалося встановити: {err}", pl: "Instalacja nie powiodła się: {err}"),
-                        };
-                        PostMessageW(hw as HWND, WM_APPS_INSTALL_DONE, 0, Box::into_raw(Box::new(msg)) as isize);
-                    }
-                });
+                actions::start_prepare(h, e);
             }
         }
         Some(Hit::Report) => {
@@ -275,3 +267,6 @@ unsafe fn click(h: HWND, hit: Option<Hit>) {
 #[path = "apps_win/paint.rs"]
 mod paint;
 use paint::paint;
+
+#[path = "apps_win/actions.rs"]
+mod actions;

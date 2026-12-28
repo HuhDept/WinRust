@@ -147,14 +147,20 @@ mod tests {
         let right_hidden = super::RECT { left: 5120, top: 0, right: 5210, bottom: 2160 };
         let sec_right = super::RECT { left: 5120, top: 0, right: 5210, bottom: 2160 };
         let sec_left = super::RECT { left: -1920, top: 0, right: -1830, bottom: 1080 };
-        assert_eq!(super::bar_side_strips(Side::Left, false, left, 5120), (90, 0));
-        assert_eq!(super::bar_side_strips(Side::Left, false, left_mid, 5120), (90, 0));
-        assert_eq!(super::bar_side_strips(Side::Left, false, left_hidden, 5120), (90, 0));
-        assert_eq!(super::bar_side_strips(Side::Right, false, right, 5120), (0, 90));
-        assert_eq!(super::bar_side_strips(Side::Right, false, right_hidden, 5120), (0, 90));
-        assert_eq!(super::bar_side_strips(Side::Left, true, left, 5120), (0, 0));
-        assert_eq!(super::bar_side_strips(Side::Left, false, sec_right, 5120), (0, 0));
-        assert_eq!(super::bar_side_strips(Side::Left, false, sec_left, 5120), (0, 0));
+        assert_eq!(super::bar_side_strips(Side::Left, false, left, (5120, 2160)), (90, 0));
+        assert_eq!(super::bar_side_strips(Side::Left, false, left_mid, (5120, 2160)), (90, 0));
+        assert_eq!(super::bar_side_strips(Side::Left, false, left_hidden, (5120, 2160)), (90, 0));
+        assert_eq!(super::bar_side_strips(Side::Right, false, right, (5120, 2160)), (0, 90));
+        assert_eq!(super::bar_side_strips(Side::Right, false, right_hidden, (5120, 2160)), (0, 90));
+        assert_eq!(super::bar_side_strips(Side::Left, true, left, (5120, 2160)), (0, 0));
+        assert_eq!(super::bar_side_strips(Side::Left, false, sec_right, (5120, 2160)), (0, 0));
+        assert_eq!(super::bar_side_strips(Side::Left, false, sec_left, (5120, 2160)), (0, 0));
+
+        // A narrower monitor stacked above or below overlaps the primary's x range (#3630).
+        let above = super::RECT { left: 440, top: -1080, right: 500, bottom: 0 };
+        let below = super::RECT { left: 2940, top: 1440, right: 3000, bottom: 2520 };
+        assert_eq!(super::bar_side_strips(Side::Left, false, above, (3440, 1440)), (0, 0));
+        assert_eq!(super::bar_side_strips(Side::Right, false, below, (3440, 1440)), (0, 0));
     }
 
     #[test]
@@ -189,6 +195,42 @@ mod tests {
     }
 
     #[test]
+    fn workspace_to_screen_applies_work_area_offset() {
+        let rc = |l, t, r, b| RECT { left: l, top: t, right: r, bottom: b };
+        // Primary with bottom taskbar: workspace origin matches monitor origin
+        let p = super::workspace_to_screen(rc(100, 100, 1100, 800), rc(0, 0, 1920, 1080), rc(0, 0, 1920, 1040));
+        assert_eq!(p.rect(), (100, 100, 1000, 700));
+        // Primary with top taskbar (48 px): shift down by work-area top inset, keep exact size
+        let p = super::workspace_to_screen(rc(100, 0, 1100, 700), rc(0, 0, 1920, 1080), rc(0, 48, 1920, 1080));
+        assert_eq!(p.rect(), (100, 48, 1000, 700));
+        // Secondary monitor to the right with a left bar (60 px)
+        let p = super::workspace_to_screen(rc(1920, 100, 2720, 700), rc(1920, 0, 3840, 1080), rc(1980, 0, 3840, 1080));
+        assert_eq!(p.rect(), (1980, 100, 800, 600));
+        // Secondary monitor to the left (negative coordinates)
+        let p = super::workspace_to_screen(rc(-1800, 50, -1000, 650), rc(-1920, 0, 0, 1080), rc(-1920, 0, 0, 1040));
+        assert_eq!(p.rect(), (-1800, 50, 800, 600));
+    }
+
+    #[test]
+    fn with_restoring_place_restores_flag_across_nesting_and_panic() {
+        assert!(!super::restoring_place());
+        super::with_restoring_place(|| {
+            assert!(super::restoring_place());
+            super::with_restoring_place(|| assert!(super::restoring_place()));
+            assert!(super::restoring_place());
+        });
+        assert!(!super::restoring_place());
+        let panicked = std::panic::catch_unwind(|| {
+            super::with_restoring_place(|| {
+                assert!(super::restoring_place());
+                panic!("unwind check");
+            });
+        });
+        assert!(panicked.is_err());
+        assert!(!super::restoring_place());
+    }
+
+    #[test]
     fn a_zip_opens_like_a_folder_and_gives_real_files() {
         let d = std::env::temp_dir().join(format!("rx-zipview-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
@@ -213,10 +255,10 @@ mod tests {
         let _ = fs::remove_dir_all(real[0].parent().unwrap());
     }
 
-    /// By hand (needs the real shell): `cargo test -p rust-explorer system_zip -- --ignored --nocapture`.
+    /// By hand (needs the real shell): `cargo test -p rust-explorer shell_menu_dump -- --ignored --nocapture`.
     #[test]
     #[ignore]
-    fn system_zip_is_not_in_the_menu() {
+    fn shell_menu_dump() {
         sh::init();
         let f = std::env::temp_dir().join("rx-menu-dump.txt");
         std::fs::write(&f, "x").unwrap();
@@ -225,7 +267,6 @@ mod tests {
         println!("{}", menu.join("
 "));
         assert!(menu.iter().any(|l| l.contains("Se&nd to") || l.contains("Send to") || l.contains("&Delete") || l.contains("Delete")), "the menu is there");
-        if let Some(n) = sh::system_zip_name() { assert!(!menu.iter().any(|l| l.trim().starts_with(&n)), "{n} should be gone"); }
     }
 
     use super::*;

@@ -39,6 +39,8 @@ pub(crate) unsafe fn on_wheel(hwnd: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             let by = fx::FX.with_borrow_mut(|f| f.wheel(delta));
             APP.with_borrow_mut(|a| a.hover = None);
             clamp_scroll(hwnd, by);
+            draw::invalidate_scroll(hwnd);
+            return 0;
         }
         InvalidateRect(hwnd, null(), 0);
         0
@@ -106,7 +108,7 @@ pub(crate) unsafe fn on_refresh_timer(hwnd: HWND) -> LRESULT {
             wifi::scan(); // about every 32 s; the result arrives as an event
         }
         if (page == BT_PAGE && !home) || n % 8 == 0 {
-            bt::refresh(ping);
+            bt::poll(ping);
         }
         if page == NET_PAGE && !home && n % 2 == 0 {
             hotspot::poll(ping);

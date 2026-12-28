@@ -15,6 +15,7 @@ pub(super) enum UndoAction {
     Created { path: PathBuf, dir: bool, made: Made }, // undo: remove; redo: create the same kind again
     Move(Vec<(PathBuf, PathBuf)>), // (original, now): undo moves back; redo moves forward
     Copy(Vec<copies::CopyRecord>), // only unchanged destinations can go to the bin
+    Packed(copies::CopyRecord), // a new archive: undo recycles it if nothing changed it; no redo
     Layout { before: String, after: String }, // desktop icon positions: undo applies before; redo applies after
 }
 
@@ -171,7 +172,7 @@ pub(crate) mod copies;
 mod ops;
 mod run;
 mod steps;
-pub(super) use ops::{classify_shell_outcome, delete_in_background, delete_to_bin, paste_plan, wait_for_deletes};
+pub(super) use ops::{classify_shell_outcome, delete_in_background, delete_permanently, delete_to_bin, paste_plan, wait_for_deletes};
 pub(super) use steps::already_exists_text;
 pub(super) use run::{redo_last, undo_last, warn_busy};
 #[cfg(test)]

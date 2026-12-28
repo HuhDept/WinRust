@@ -59,7 +59,7 @@ thread_local! { static RETRY: std::cell::RefCell<Option<(usize, String, String)>
 pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
         ui::set_dpi(GetDpiForWindow(h));
         let inst = GetModuleHandleW(ptr::null());
-        labels::reload(); // before the pane and the tabs are painted
+        labels::reload(); desk_arrow::allow_broadcast(h); // before the pane and the tabs are painted
         // desktop mode has no tab bar / address bar: the null handles are harmless to every SendMessage below
         let (mut tab, mut edit) = (0 as HWND, 0 as HWND);
         if !desk() {
@@ -100,7 +100,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             SetTimer(h, 11, 1500, None); // refresh_if_changed
             let (thumbs, size) = folders::default_view();
             VIEW_SIZE.store(size, Relaxed);
-            THUMB_PX.store(ui::sc(size), Relaxed);
+            THUMB_PX.store(thumb_px_for(size), Relaxed);
             viewmode::size_set(size);
             let himl = listing::pictures::create_imagelist(thumb(), thumb());
             put(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, himl);
@@ -140,9 +140,8 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
         if !desk() { let _ = sh::register_drop(ui::nav_window() as _, h as isize); } // drops onto the left pane's folders
         if !desk() { let _ = sh::register_tab_drop(tab as _, h as isize); } // files dropped onto a tab go to its folder
         if desk() && icons_hidden() { ShowWindow(list, SW_HIDE); }
-        // live wallpaper: the list is see-through (colour key), so over empty desktop OLE finds the wallpaper window under it,
-        // and walks up from there to the desktop window: it must accept the drop too
-        if desk() { let _ = sh::register_drop(h as _, h as isize); }
+        // OLE finds the parent through transparent list margins or the live desktop wallpaper.
+        let _ = sh::register_drop(h as _, h as isize);
         if desk() {
             load(h, sh::desktop_dirs().into_iter().next().unwrap_or_default());
             use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Music, FOLDERID_Pictures, FOLDERID_Videos};
@@ -173,7 +172,7 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     10 | 11 if !paths.is_empty() => copy_paths(h, &paths, wp == 10),
                     12 if !no_folder(&dir) => paste_here(h, &dir),
                     13 if !no_folder(&dir) && !in_zip() => batch_rename::start(h),
-                    14 if !paths.is_empty() && !in_zip() => { delete_in_background(h, &paths); }
+                    14 if !paths.is_empty() && !in_zip() => if lp != 0 { delete_permanently(h, &paths); } else { delete_in_background(h, &paths); }
                     _ => {}
                 }
             }
