@@ -527,7 +527,7 @@ pub fn text(l: Lang, en: &str) -> Option<&'static str> {
         },
         Lang::ZhTw => match en {
             "Voice input" => "語音輸入",
-            "Local TinyASR speech recognition. A microphone button appears beside accessible text fields. Choose a model and language in the app settings." => "使用 TinyASR 在本機進行語音辨識。支援無障礙功能的文字方塊旁會顯示麥克風按鈕。請在應用程式設定中選取模型和語言。",
+            "Local Vosk speech recognition. A microphone button appears beside accessible text fields. Choose a model and language in the app settings." => "使用 Vosk 在本機進行語音辨識。支援無障礙功能的文字方塊旁會顯示麥克風按鈕。請在應用程式設定中選取模型和語言。",
             "Installs the app and a 'WinRust Voice Input' Start menu shortcut. Models are downloaded when you choose. Open the shortcut to start." => "安裝應用程式，並在「開始」功能表中建立「WinRust Voice Input」捷徑。您可以自行選擇何時下載模型。開啟捷徑即可啟動應用程式。",
             "Text file" => "文字檔",
             "Media file" => "媒體檔案",

@@ -1,100 +1,83 @@
-# Voice Input для Windows
+# Voice Input for Windows
 
-Голосовой ввод на Rust с локальным распознаванием TinyASR.
-Компонент WinRust для 64-разрядной Windows.
+Local speech recognition using Vosk in a Rust Windows application. The initial
+catalog contains separate small Russian and US English models. Select the
+language before dictating. The models do not provide automatic language detection.
 
-## Запуск
+## Run
 
-Из корня репозитория с установленными Rust и MSVC Build Tools
+Build with Rust 1.95 or later and the MSVC build tools.
 
 ~~~powershell
-cargo test -p voice-input
-cargo build --release -p voice-input
+cargo test --locked -p voice-input
+cargo build --locked --release -p voice-input
 .\target\release\voice-input.exe --settings
 ~~~
 
-Окно настроек использует тёмное оформление в стиле Windows 11 с градиентными стеклянными панелями. Кнопка микрофона появляется рядом с текстовым полем, когда оно получает фокус. Настройки можно оставить открытыми в фоне.
+Choose a model and download it, then select **Use**. The first download also
+retrieves the Windows x64 Vosk runtime. Packages are stored under
+%LOCALAPPDATA%\WinRust\VoiceInput\packages. The app does not start automatically.
 
-В настройках выберите модель, язык и источник. Нажмите «Скачать», затем
-«Использовать». При первом скачивании также устанавливаются Silero VAD и TinyLID.
-Все файлы сохраняются в %LOCALAPPDATA%\WinRust\VoiceInput\models.
+Run voice-input.exe without arguments, focus an accessible text field and click
+the microphone beside it. Click again to finish. Recording is limited to 30
+seconds. Right-click the microphone to open settings. Text is inserted only
+when the original field retains focus. Some protected or elevated fields and
+applications without suitable Windows UI Automation support are inaccessible.
 
-Запустите voice-input.exe без параметров и щёлкните внутри текстового поля в другом
-приложении. Рядом с полем появится кнопка микрофона. Нажмите её, произнесите текст
-и нажмите ещё раз. Запись ограничена
-30 секундами. Правый щелчок по кнопке открывает настройки. Выход доступен в них.
+## Sources and integrity
 
-## Источники моделей
+The official Vosk source supplies the models from
+https://alphacephei.com/vosk/models/ and the runtime from the
+[0.3.45 release](https://github.com/alphacep/vosk-api/releases/tag/v0.3.45).
+The model catalog links to the [model licenses](https://alphacephei.com/vosk/models).
+A pinned [Hugging Face mirror](https://huggingface.co/rhasspy/vosk-models/tree/e7ac2109d134b5f2404ba95389b2fb51916d4cab)
+is available for the models. The runtime has no Hugging Face fallback.
 
-- Авто последовательно пробует GitHub Raw, Hugging Face и HF Mirror, затем
-  jsDelivr для небольших файлов и настроенные Alhoster и AltHoster.
-- При выборе конкретного источника он проверяется первым. При сетевой ошибке,
-  несовпадении размера или SHA-256 приложение пробует остальные источники.
-- GitHub Raw и Hugging Face закреплены за конкретными версиями каталогов.
-  HF Mirror является сторонним зеркалом. Доступность зависит от сети.
-- jsDelivr используется автоматически для файлов до 20 МБ. Для более крупных
-  файлов его можно выбрать вручную, но CDN может вернуть HTTP 403.
+Auto tries the official source, the model mirror, and any configured Alhoster
+and AltHoster URLs. Selecting a source tries it first, then the others.
+Alhoster and AltHoster are user-configured HTTPS base URLs. Host the original
+archives at <base>/<archive-name>. No public address is assumed. The runtime
+archive is vosk-win64-0.3.45.zip. Model archive names are
+vosk-model-small-ru-0.22.zip and vosk-model-small-en-us-0.15.zip.
 
-### Alhoster и AltHoster
+Downloads use Windows curl.exe. The app checks each archive's size and SHA-256
+against the catalog before extracting. Extracted files are checked against
+pinned hashes. Before loading the runtime, the app verifies the files again
+and rejects unexpected files in its directory. The runtime archive hash was
+calculated from the official HTTPS release. The upstream model catalog lists
+MD5 checksums, which were also compared when pinning these archives.
 
-Поля «Alhoster» и «AltHoster» принимают базовый HTTPS URL вашего зеркала. Адрес конкретного
-пакета составляется как <базовый URL>/models/<имя файла>. Например, если
-базовый URL равен https://mirror.example/tinyasr, приложение запросит
-https://mirror.example/tinyasr/models/en-ru-uk.tzf.gz.
+## Licensing
 
-На зеркале должны лежать исходные gzip-архивы из каталога TinyASR с теми же
-именами и байтами. Для автоматического использования зеркала заполните поле
-и выберите «Авто». Для приоритетного использования выберите «Alhoster» или «AltHoster».
-Адреса публичных зеркал Alhoster и AltHoster по умолчанию не заданы. Укажите адрес своего зеркала. Логины, параметры
-запроса и фрагменты в URL не поддерживаются.
+The Voice Input code is offered under MIT OR Apache-2.0. See LICENSE.txt.
+Vosk API and the two selected models are listed under Apache-2.0 by their
+publisher. They are downloaded separately and are not vendored here.
 
-Скачивание выполняет Windows curl.exe. Для каждого файла проверяются размер
-и SHA-256 из встроенного каталога. Распаковка начинается после проверки.
-Если все источники недоступны, в настройках отображаются ошибки попыток. GitHub и Hugging Face содержат разные закреплённые версии архива TinyLID, обе проверяются по отдельным SHA-256.
+The official Windows runtime also contains GCC runtime DLLs
+(libstdc++-6.dll, libgcc_s_seh-1.dll and libwinpthread-1.dll). These have
+separate upstream license terms, including the
+[GCC Runtime Library Exception](https://www.gnu.org/licenses/gcc-exception-3.1.html)
+where applicable. Review the upstream runtime and its dependency notices
+before redistributing these binaries. See
+[Vosk API](https://github.com/alphacep/vosk-api) and
+[the Vosk license](https://github.com/alphacep/vosk-api/blob/master/COPYING).
 
-## Ограничения
+## Tests
 
-Распознавание и запись выполняются локально. При скачивании используются сеть
-и выбранные серверы. Кнопка появляется в полях, доступных через Windows UI
-Automation. Некоторые приложения, защищённые поля и окна с повышенными правами
-могут не поддерживаться. Текст вставляется только при сохранении исходного
-фокуса. Качество распознавания зависит от модели и микрофона.
-
-## Источники и лицензия
-
-- https://huggingface.co/TelegramMessenger/TinyASR
-- https://github.com/dkaraush/tinyasr
-- https://hf-mirror.com/
-- https://www.jsdelivr.com/
-
-Код распространяется под GPL-3.0-or-later. Исходники TinyASR включены в vendor.
-Лицензии сторонних компонентов находятся в соответствующих каталогах.
-
-
-## Проверка распознавания
-
-Обычные тесты запускаются командой `cargo test -p voice-input`. Дополнительный тест
-`smoke_installed_model` проверяет установленную модель на WAV с PCM 16 бит,
-16 кГц, моно. Укажите путь в `VOICE_INPUT_TEST_WAV` и при необходимости
-язык в `VOICE_INPUT_TEST_LANG` (например, `ru`).
+Normal unit tests do not download or load native binaries. An ignored smoke test
+requires verified packages in the layout above and a 16 kHz, mono, signed
+16-bit PCM WAV. Set VOICE_INPUT_TEST_ROOT to the directory containing packages,
+VOICE_INPUT_TEST_WAV to the WAV path and VOICE_INPUT_TEST_LANG to ru or en.
 
 ~~~powershell
+$env:VOICE_INPUT_TEST_ROOT = "$env:LOCALAPPDATA\WinRust\VoiceInput"
 $env:VOICE_INPUT_TEST_WAV = 'C:\path\speech.wav'
 $env:VOICE_INPUT_TEST_LANG = 'ru'
-cargo test -p voice-input --release smoke_installed_model -- --ignored --nocapture
+cargo test --locked -p voice-input smoke_installed_model -- --ignored --nocapture
 ~~~
 
-Тест запускает распознавание с выбранным языком и с автоопределением.
-
-Для проверки кнопки запустите Voice Input, откройте его настройки и оставьте их
-на экране. Затем из каталога проекта выполните команды
-
-~~~powershell
-rustc --edition 2024 plugins/voice-input/tests/fixtures/focus_window.rs -o target/voice-focus-test.exe
-.\target\voice-focus-test.exe
-Get-Content "$env:TEMP/voice-input-focus-test.log"
-~~~
-
-Тестовое окно последовательно проверяет обычное и многострочное поля, поле только
-для чтения и поле пароля. В журнале ожидается `passed=true`. Если тестовое окно
-потеряет фокус, проверка завершится с ошибкой.
+The ignored `extract_official_archives` test checks the official ZIPs against
+the pinned manifest. Set VOICE_INPUT_TEST_ARCHIVES to a directory containing
+the three original ZIPs and VOICE_INPUT_TEST_ROOT to a fresh test directory.
+The focus fixture is at `plugins/voice-input/tests/fixtures/focus_window.rs`.
+Real application placement depends on UI Automation support.

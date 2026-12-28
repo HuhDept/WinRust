@@ -1,210 +1,125 @@
-use crate::{
-    catalog::{self, File, Model},
-    providers::Config,
-};
-use flate2::read::GzDecoder;
-use sha2::{Digest, Sha256};
-use std::{
-    fs,
-    io::{self, Read},
-    process::Command,
-};
+use crate::{catalog::{self, File, Model}, providers::Config};
+use std::{fs, io::{self, Read}, path::{Path, PathBuf}, process::Command, time::{SystemTime, UNIX_EPOCH}};
 
-fn verify(
-    path: &std::path::Path,
-    file: File,
-    provider: crate::providers::Provider,
-) -> Result<(), String> {
-    // The pinned upstream Git repository ships a different TinyLID archive than
-    // the pinned Hugging Face revision. Both are explicitly pinned and verified.
-    let git_lid = file.name == catalog::LID.name
-        && matches!(
-            provider,
-            crate::providers::Provider::Github | crate::providers::Provider::Jsdelivr
-        );
-    let alternative = git_lid && path.metadata().is_ok_and(|m| m.len() == 3_878_012);
-    let input = fs::File::open(path).map_err(|e| e.to_string())?;
-    if input.metadata().map_err(|e| e.to_string())?.len() != file.bytes && !alternative {
-        return Err(t!("Размер файла не совпадает с каталогом", "File size does not match the catalog", tw: "檔案大小與目錄記載的不符").into());
-    }
-    let mut reader = io::BufReader::new(input);
-    let mut hash = Sha256::new();
-    let mut buf = [0u8; 65536];
-    loop {
-        let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
-        if n == 0 {
-            break;
-        }
-        hash.update(&buf[..n]);
-    }
-    let digest = format!("{:x}", hash.finalize());
-    let git_lid_digest =
-        alternative && digest == "3c5a84e8ef21c8245f07a9fe1f3ea2c0bf1366b2a2db7ecc26668d491ecf8e79";
-    if digest != file.sha256 && !git_lid_digest {
-        return Err(t!("Контрольная сумма SHA-256 не совпадает", "SHA-256 checksum does not match", tw: "SHA-256 校驗碼不符").into());
-    }
-    Ok(())
+fn unique_stage(parent: &Path) -> Result<PathBuf, String> {
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| e.to_string())?.as_nanos();
+    let path = parent.join(format!(".stage-{}-{stamp}", std::process::id()));
+    fs::create_dir(&path).map_err(|e| e.to_string())?;
+    Ok(path)
 }
 
-fn curl_error(code: Option<i32>) -> &'static str {
-    match code {
-        Some(6) => t!("не найден адрес сервера", "server address not found", tw: "找不到伺服器位址"),
-        Some(7) => t!("нет соединения", "no connection", tw: "無法連線"),
-        Some(22) => t!("ошибка HTTP", "HTTP error", tw: "HTTP 錯誤"),
-        Some(28) => t!("истекло время ожидания", "timed out", tw: "連線逾時"),
-        Some(35 | 60) => t!("ошибка TLS", "TLS error", tw: "TLS 錯誤"),
-        Some(23) => t!("ошибка записи файла", "file write error", tw: "寫入檔案時發生錯誤"),
-        _ => t!("ошибка curl", "curl error", tw: "curl 錯誤"),
+fn extract(archive: &Path, output: &Path, file: File) -> Result<(), String> {
+    if !catalog::check_file(archive, file.bytes, Some(file.sha256)) {
+        return Err(t!("Контрольная сумма SHA-256 не совпадает", "SHA-256 checksum does not match", tw: "SHA-256 校驗碼不符").into());
     }
+    let input = fs::File::open(archive).map_err(|e| e.to_string())?;
+    let mut zip = zip::ZipArchive::new(input).map_err(|e| e.to_string())?;
+    let prefix = format!("{}/", file.name);
+    let mut seen = std::collections::HashSet::new();
+    for index in 0..zip.len() {
+        let entry = zip.by_index(index).map_err(|e| e.to_string())?;
+        let name = entry.name().map_err(|e| e.to_string())?;
+        if !name.starts_with(&prefix) || name.contains('\\') || entry.enclosed_name().is_none() {
+            return Err("Invalid archive path".into());
+        }
+        if entry.is_dir() { continue; }
+        let relative = &name[prefix.len()..];
+        if !seen.insert(relative.to_owned()) || !file.members.iter().any(|m| m.path == relative) {
+            return Err("Unexpected or duplicate archive member".into());
+        }
+    }
+    if seen.len() != file.members.len() { return Err("Incomplete archive".into()); }
+    fs::create_dir(output).map_err(|e| e.to_string())?;
+    for member in file.members {
+        let name = format!("{prefix}{}", member.path);
+        let entry = zip.by_name(&name).map_err(|e| e.to_string())?;
+        if entry.size() != member.bytes { return Err("Unexpected archive member size".into()); }
+        let dest = output.join(member.path);
+        if let Some(parent) = dest.parent() { fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
+        let mut target = fs::OpenOptions::new().write(true).create_new(true).open(&dest).map_err(|e| e.to_string())?;
+        let n = io::copy(&mut entry.take(member.bytes + 1), &mut target).map_err(|e| e.to_string())?;
+        drop(target);
+        if n != member.bytes || !catalog::check_file(&dest, member.bytes, Some(member.sha256)) {
+            return Err("Archive member checksum does not match".into());
+        }
+    }
+    fs::write(output.join(".verified"), file.sha256).map_err(|e| e.to_string())
 }
 
 fn install(file: File, config: &Config, progress: &mut impl FnMut(&str)) -> Result<(), String> {
-    if catalog::installed(file)? {
-        return Ok(());
-    }
-    let dest = catalog::model_path(file)?;
-    let dir = dest.parent().ok_or(t!("Недопустимый путь модели", "Invalid model path", tw: "模型路徑無效"))?;
-    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let gz = dest.with_extension("download.tmp");
-    let unpack = dest.with_extension("unpack.tmp");
-    let marker = dest.with_extension(format!(
-        "{}.verified",
-        dest.extension().and_then(|s| s.to_str()).unwrap_or("model")
-    ));
-
+    if catalog::installed(file)? { return Ok(()); }
+    let dest = catalog::package_path(file)?;
+    let parent = dest.parent().ok_or("Invalid package path")?;
+    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    let stage = unique_stage(parent)?;
     let result = (|| {
+        let archive = stage.join("download.zip");
         let mut errors = Vec::new();
-        let mut verified = false;
+        let mut downloaded = false;
         for provider in config.order() {
-            if provider == crate::providers::Provider::Jsdelivr
-                && file.bytes > 20_000_000
-                && config.index != 2
-            {
-                continue;
-            }
-            let _ = fs::remove_file(&gz);
-            progress(&tf!(
-                "{} · {} · скачивание…", "{} · {} · downloading…",
-                tw: "{} · {} · 下載中…",
-                catalog::unpacked_name(file),
-                provider.label()
-            ));
+            let Some(url) = config.url(provider, file) else { continue };
+            let _ = fs::remove_file(&archive);
+            progress(&tf!("{} · {} · скачивание…", "{} · {} · downloading…", tw: "{} · {} · 下載中…", file.name, provider.label()));
             let mut cmd = Command::new("curl.exe");
             #[cfg(windows)]
             {
                 use std::os::windows::process::CommandExt;
                 cmd.creation_flags(0x08000000);
             }
-            let status = cmd
-                .args([
-                    "--fail",
-                    "--location",
-                    "--silent",
-                    "--show-error",
-                    "--proto",
-                    "=https",
-                    "--proto-redir",
-                    "=https",
-                    "--connect-timeout",
-                    "10",
-                    "--max-time",
-                    "120",
-                    "--speed-limit",
-                    "1024",
-                    "--speed-time",
-                    "20",
-                    "--output",
-                ])
-                .arg(&gz)
-                .arg(config.url(provider, file))
-                .status()
-                .map_err(|e| tf!("Не удалось запустить curl.exe: {}", "Could not start curl.exe: {}", tw: "無法啟動 curl.exe：{}", e))?;
-            let attempt = if status.success() {
-                verify(&gz, file, provider)
-            } else {
-                Err(format!(
-                    "{} ({:?})",
-                    curl_error(status.code()),
-                    status.code()
-                ))
-            };
-            match attempt {
-                Ok(()) => {
-                    verified = true;
-                    break;
-                }
-                Err(e) => errors.push(format!("{} — {e}", provider.label())),
+            let status = cmd.args(["-q", "--fail", "--location", "--silent", "--show-error", "--proto", "=https",
+                "--proto-redir", "=https", "--connect-timeout", "10", "--max-time", "180", "--speed-limit", "1024",
+                "--speed-time", "30", "--max-filesize", &file.bytes.to_string(), "--output"])
+                .arg(&archive).arg(url).status().map_err(|e| e.to_string())?;
+            if status.success() && catalog::check_file(&archive, file.bytes, Some(file.sha256)) {
+                downloaded = true;
+                break;
             }
+            errors.push(format!("{} ({:?})", provider.label(), status.code()));
         }
-        if !verified {
-            return Err(tf!(
-                "Не удалось скачать {}. {}", "Could not download {}. {}",
-                tw: "無法下載 {}。{}",
-                catalog::unpacked_name(file),
-                errors.join("; ")
-            ));
+        if !downloaded {
+            return Err(tf!("Не удалось скачать {}. {}", "Could not download {}. {}", tw: "無法下載 {}。{}", file.name, errors.join(", ")));
         }
-        let source = fs::File::open(&gz).map_err(|e| e.to_string())?;
-        let mut decoder = GzDecoder::new(source).take(512 * 1024 * 1024 + 1);
-        let mut output = fs::File::create(&unpack).map_err(|e| e.to_string())?;
-        let n = io::copy(&mut decoder, &mut output).map_err(|e| e.to_string())?;
-        if n == 0 || n > 512 * 1024 * 1024 {
-            return Err(t!("Недопустимый размер модели", "Invalid model size", tw: "模型大小無效").into());
+        let payload = stage.join("payload");
+        extract(&archive, &payload, file)?;
+        // Preserve an incomplete installation for inspection instead of deleting it.
+        if fs::symlink_metadata(&dest).is_ok() {
+            fs::rename(&dest, stage.with_extension("previous")).map_err(|e| e.to_string())?;
         }
-        output.sync_all().map_err(|e| e.to_string())?;
-        drop(output);
-        fs::rename(&unpack, &dest).map_err(|e| e.to_string())?;
-        fs::write(marker, file.sha256).map_err(|e| e.to_string())?;
-        Ok(())
+        fs::rename(payload, &dest).map_err(|e| e.to_string())
     })();
-    let _ = fs::remove_file(gz);
-    let _ = fs::remove_file(unpack);
+    let _ = fs::remove_dir_all(&stage);
     result
 }
 
-pub fn install_model(
-    model: &'static Model,
-    config: &Config,
-    mut progress: impl FnMut(&str),
-) -> Result<(), String> {
-    install(catalog::VAD, config, &mut progress)?;
-    install(catalog::LID, config, &mut progress)?;
-    install(model.file, config, &mut progress)?;
-    Ok(())
+pub fn install_model(model: &'static Model, config: &Config, mut progress: impl FnMut(&str)) -> Result<(), String> {
+    install(catalog::RUNTIME, config, &mut progress)?;
+    install(model.file, config, &mut progress)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::providers::Provider;
-
     #[test]
-    fn verification_checks_size_and_digest() {
-        let path = std::env::temp_dir().join(format!(
-            "winrust-voice-verify-{}-{}.tmp",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let file = File {
-            name: "test.gz",
-            bytes: 3,
-            sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
-        };
-        fs::write(&path, b"abc").unwrap();
-        let valid = verify(&path, file, Provider::Github).is_ok();
-        fs::write(&path, b"abd").unwrap();
-        let wrong_digest = verify(&path, file, Provider::Github).is_err();
-        fs::write(&path, b"abcd").unwrap();
-        let wrong_size = verify(&path, file, Provider::Github).is_err();
-        fs::remove_file(path).unwrap();
-        assert!(valid && wrong_digest && wrong_size);
+    #[ignore = "requires official archives and an empty test root"]
+    fn extract_official_archives() {
+        let archives = PathBuf::from(std::env::var("VOICE_INPUT_TEST_ARCHIVES").expect("set VOICE_INPUT_TEST_ARCHIVES"));
+        let root = PathBuf::from(std::env::var("VOICE_INPUT_TEST_ROOT").expect("set VOICE_INPUT_TEST_ROOT"));
+        let packages = root.join("packages");
+        fs::create_dir_all(&packages).unwrap();
+        for file in catalog::MODELS.iter().map(|m| m.file).chain([catalog::RUNTIME]) {
+            let dest = packages.join(file.name);
+            extract(&archives.join(format!("{}.zip", file.name)), &dest, file).unwrap();
+            assert!(catalog::installed_at(&dest, file, true));
+        }
     }
 
     #[test]
-    fn curl_timeout_is_explained() {
-        assert_eq!(curl_error(Some(28)), t!("истекло время ожидания", "timed out", tw: "連線逾時"));
+    fn rejects_wrong_archive_before_extraction() {
+        let dir = unique_stage(&std::env::temp_dir()).unwrap();
+        let archive = dir.join("bad.zip");
+        fs::write(&archive, b"not a zip").unwrap();
+        assert!(extract(&archive, &dir.join("out"), catalog::RUNTIME).is_err());
+        assert!(!dir.join("out").exists());
+        fs::remove_dir_all(dir).unwrap();
     }
 }

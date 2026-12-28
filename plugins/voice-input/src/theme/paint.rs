@@ -127,7 +127,7 @@ pub(crate) fn paint(hwnd: Handle) {
         );
         text(
             dc,
-            t!("Локальная диктовка · Telegram TinyASR", "Local dictation · Telegram TinyASR", tw: "本機聽寫 · Telegram TinyASR"),
+            t!("Локальная диктовка · Vosk", "Local dictation · Vosk", tw: "本機聽寫 · Vosk"),
             r(86, 53, 680, 78),
             f.small,
             MUTED,

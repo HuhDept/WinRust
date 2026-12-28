@@ -67,8 +67,8 @@ pub(crate) fn voice_dir() -> PathBuf {
     program_files().join("voice-input")
 }
 
-/// GPL text distributed alongside the Voice Input executable.
-pub(crate) const VOICE_LICENSE: &str = include_str!("../../../plugins/voice-input/vendor/tinyasr/LICENSE");
+/// License text distributed alongside the Voice Input executable.
+pub(crate) const VOICE_LICENSE: &str = include_str!("../../../plugins/voice-input/LICENSE.txt");
 
 pub(crate) fn pu_dir() -> PathBuf {
     program_files().join("purge")

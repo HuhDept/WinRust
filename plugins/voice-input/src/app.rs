@@ -1,4 +1,4 @@
-use crate::{accessibility, audio::Recording, native::*, settings, tiny};
+use crate::{accessibility, audio::Recording, native::*, settings, vosk};
 use std::cell::RefCell;
 
 struct State {
@@ -78,8 +78,8 @@ fn transcribe(hwnd: Handle, samples: Vec<u8>) {
         let result = if samples.len() < 3200 {
             Err(t!("Запись слишком короткая", "Recording is too short", tw: "錄音時間太短").into())
         } else {
-            std::panic::catch_unwind(|| tiny::transcribe(&samples))
-                .unwrap_or_else(|_| Err(t!("Ошибка распознавания TinyASR", "TinyASR recognition failed", tw: "TinyASR 語音辨識失敗").into()))
+            std::panic::catch_unwind(|| vosk::transcribe(&samples))
+                .unwrap_or_else(|_| Err(t!("Ошибка распознавания Vosk", "Vosk recognition failed", tw: "Vosk 語音辨識失敗").into()))
         };
         let p = Box::into_raw(Box::new(result));
         if unsafe { PostMessageW(hwnd, 0x8001, p as usize, 0) } == 0 {

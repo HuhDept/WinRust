@@ -22,7 +22,7 @@ mod settings;
 #[cfg(windows)]
 mod theme;
 #[cfg(windows)]
-mod tiny;
+mod vosk;
 
 #[cfg(windows)]
 fn main() {

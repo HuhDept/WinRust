@@ -229,7 +229,7 @@ Configuración en Rust: pantalla (resolución, frecuencia de actualización), so
 <details>
 <summary><b>voice-input</b> · Entrada de voz (<code>WinRust Voice Input</code>)</summary>
 
-Abra el acceso directo del menú Inicio y descargue un paquete TinyASR en la configuración. En un campo de texto compatible, pulse el micrófono. El audio se procesa localmente. Algunos campos protegidos o elevados no son accesibles. Consulte las fuentes y la licencia en la [guía](plugins/voice-input/README.md).
+Abra el acceso directo del menú Inicio y descargue un paquete Vosk en la configuración. En un campo de texto compatible, pulse el micrófono. El audio se procesa localmente. Algunos campos protegidos o elevados no son accesibles. Consulte las fuentes y la licencia en la [guía](plugins/voice-input/README.md).
 
 </details>
 

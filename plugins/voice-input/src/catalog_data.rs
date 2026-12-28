@@ -1,46 +1,53 @@
-use super::{Model, File};
+use super::{File, Member, Model};
 
-// Generated from the official Hugging Face model tree at the pinned revision.
-pub const REVISION: &str = "7a22af6ecb5b28aab96afb92be6b528b079a4d7d";
-pub const MODELS: &[Model] = &[
-    Model { id: "en-ru-uk", file: File { name: "models/en-ru-uk.tzf.gz", sha256: "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53", bytes: 33400935 }, languages: "en-ru-uk" },
-    Model { id: "am", file: File { name: "models/am.tzf.gz", sha256: "51a75b6df8bdc1b1d220015c5a9849499dfe63b8e1c59b7e9d4fa5777f6bb827", bytes: 36730123 }, languages: "am" },
-    Model { id: "ar", file: File { name: "models/ar.tzf.gz", sha256: "ab77dcb6a17fd2b4b0d0ecf1534f6b1147ab28dbabcd6e5a4c4340bdd5eeb4e3", bytes: 31288180 }, languages: "ar" },
-    Model { id: "be", file: File { name: "models/be.tzf.gz", sha256: "550c75a2e67f7d9a8f9a294a30d174ea3d4e6823035ce7905581f034c406f744", bytes: 36771925 }, languages: "be" },
-    Model { id: "bg-sr-hr-bs-sl-mk", file: File { name: "models/bg-sr-hr-bs-sl-mk.tzf.gz", sha256: "5a0818f88129b4ca15a6e5684901329a056661d9b8b8025d69ac8bb242d9d189", bytes: 36792910 }, languages: "bg-sr-hr-bs-sl-mk" },
-    Model { id: "bn", file: File { name: "models/bn.tzf.gz", sha256: "acf676cdf33b97072f83224a5af7af105f1a4d86d7e448b6a4afc5d387cba791", bytes: 35834382 }, languages: "bn" },
-    Model { id: "el", file: File { name: "models/el.tzf.gz", sha256: "d3f8672c1908d2bcc34c92ee33b32ea89deea0c0e94559b923d5b4a7f3cc2361", bytes: 35845004 }, languages: "el" },
-    Model { id: "en-es-it-pt", file: File { name: "models/en-es-it-pt.tzf.gz", sha256: "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20", bytes: 32201841 }, languages: "en-es-it-pt" },
-    Model { id: "en-fa", file: File { name: "models/en-fa.tzf.gz", sha256: "026ec5da9f9eede7619f2c18e1fe2766a389dd6368f998572d2edc7cb9e36411", bytes: 30111631 }, languages: "en-fa" },
-    Model { id: "en-km", file: File { name: "models/en-km.tzf.gz", sha256: "3c967ecf85208ef859f8610084df306b844f01a82f072aeda1413f960774d590", bytes: 30127841 }, languages: "en-km" },
-    Model { id: "fa", file: File { name: "models/fa.tzf.gz", sha256: "88dce8f9af55e337f325834222808017fe5764a35e5a8ac52375b4779808e71f", bytes: 35815690 }, languages: "fa" },
-    Model { id: "fr-de", file: File { name: "models/fr-de.tzf.gz", sha256: "bad824503ae2250abab9004e36e863746e540209e01200a2294314e185a6b226", bytes: 32274593 }, languages: "fr-de" },
-    Model { id: "gu-bn-pa-si-or-as", file: File { name: "models/gu-bn-pa-si-or-as.tzf.gz", sha256: "5199fb8981ed019731d7baa1b078043607814b9c10ee76f0ef741a4583d9c83d", bytes: 38290793 }, languages: "gu-bn-pa-si-or-as" },
-    Model { id: "he", file: File { name: "models/he.tzf.gz", sha256: "dcda824d137c690816796803af6dfccaab82beb3a1d9387e446803b12aa2d365", bytes: 37799563 }, languages: "he" },
-    Model { id: "hi-mr-ur", file: File { name: "models/hi-mr-ur.tzf.gz", sha256: "e3e961db0dfb0fc7508b70015280a1e7aae97d5a458840ca08b7d475e59a94ed", bytes: 31845582 }, languages: "hi-mr-ur" },
-    Model { id: "hu-fi-et", file: File { name: "models/hu-fi-et.tzf.gz", sha256: "1a9748a89206e1dd0d34111d36e9c26e6ce81118da9258287601adcaaebca353", bytes: 37774766 }, languages: "hu-fi-et" },
-    Model { id: "id-ms", file: File { name: "models/id-ms.tzf.gz", sha256: "5f4dc3a9a59b4ffbac3dfcef3cbd487c1859cb3967f38c1400e7a85230ae7eac", bytes: 31307736 }, languages: "id-ms" },
-    Model { id: "ja", file: File { name: "models/ja.tzf.gz", sha256: "a45ae9ceefd835f445129186d305162ee40a2c7603b2c8bd762e4a51cbb303d7", bytes: 38764152 }, languages: "ja" },
-    Model { id: "ka-hy", file: File { name: "models/ka-hy.tzf.gz", sha256: "28977ea8f4dae34968e1bc8f717dc8c34773fdbad97e5991c4fa369e22e5d73b", bytes: 36813389 }, languages: "ka-hy" },
-    Model { id: "kk-ky", file: File { name: "models/kk-ky.tzf.gz", sha256: "9af0bc3bb49824d7c5e02a9f81118b19d5d8984af75479a8ab18e8e0ccc7bd12", bytes: 37766858 }, languages: "kk-ky" },
-    Model { id: "ko", file: File { name: "models/ko.tzf.gz", sha256: "90628502ceb88b0d06f7d47a0d01f2a2c5be7ff5df940050c8a58837396a24f0", bytes: 37771646 }, languages: "ko" },
-    Model { id: "ku", file: File { name: "models/ku.tzf.gz", sha256: "142e1985f19571e75761fecd7d40d27d67f6c21090e4245cdebbb28205b08ae8", bytes: 36787158 }, languages: "ku" },
-    Model { id: "lt-lv", file: File { name: "models/lt-lv.tzf.gz", sha256: "908d833e27a77289c20ff114b9567e45836d33eb7b79af037df649906b7d6991", bytes: 36807639 }, languages: "lt-lv" },
-    Model { id: "mn", file: File { name: "models/mn.tzf.gz", sha256: "4ad0c074a4996f2e7de27a96504b5967fb53dc218b1c701c7c7b34d87f50f295", bytes: 36715471 }, languages: "mn" },
-    Model { id: "my", file: File { name: "models/my.tzf.gz", sha256: "d0deec7b8c745e5f66424c3b98e745d300b0c5f881372a040216dfcbdffda7ce", bytes: 35838550 }, languages: "my" },
-    Model { id: "nl-sv-no-da-is-af", file: File { name: "models/nl-sv-no-da-is-af.tzf.gz", sha256: "f3953e13b986071c11fc333ae6d9ca973fc0a67e9364fb5203e4ac7082e8d234", bytes: 38278216 }, languages: "nl-sv-no-da-is-af" },
-    Model { id: "pl-cs-sk", file: File { name: "models/pl-cs-sk.tzf.gz", sha256: "66ecf9a7b787e9dc77e8b1eb56357e38f309101ea8c531825b34961f8da891fd", bytes: 31813763 }, languages: "pl-cs-sk" },
-    Model { id: "ro-sq", file: File { name: "models/ro-sq.tzf.gz", sha256: "3ded1e7a2330cf38ebabbf1521d90f91ab6f3c32fbf01be009910fc190546d91", bytes: 36809390 }, languages: "ro-sq" },
-    Model { id: "ta-te-kn-ml", file: File { name: "models/ta-te-kn-ml.tzf.gz", sha256: "650a602c38c3472f0edc7aed79419fa059dc1b8887dc2e49e2333503add04853", bytes: 38749394 }, languages: "ta-te-kn-ml" },
-    Model { id: "tg", file: File { name: "models/tg.tzf.gz", sha256: "362f72d70df36b7c7dfeb78b440165d2c3035468dcb39eed0997aa371ebe2f69", bytes: 36742394 }, languages: "tg" },
-    Model { id: "th-lo", file: File { name: "models/th-lo.tzf.gz", sha256: "0293cfe94a3a344c308365e348570427d6436f7bcc737da961d69eedc4c2b7d8", bytes: 36804870 }, languages: "th-lo" },
-    Model { id: "tk", file: File { name: "models/tk.tzf.gz", sha256: "17c8a03f92f6a80f3d20536fea81b685b8fe801f7b2226c767cf0f27fb27c967", bytes: 36778359 }, languages: "tk" },
-    Model { id: "tr-az", file: File { name: "models/tr-az.tzf.gz", sha256: "8c24de3262e4615cb0734a32be7ebf9e48eaddf60d9a9bfd4f95d16bb0691a78", bytes: 31313496 }, languages: "tr-az" },
-    Model { id: "tt-ba", file: File { name: "models/tt-ba.tzf.gz", sha256: "3417ec872ce7cd9fff0935534a01d788d05b66d5c3e1b6c84f2b46d020442052", bytes: 37754681 }, languages: "tt-ba" },
-    Model { id: "uz", file: File { name: "models/uz.tzf.gz", sha256: "28593eb4d94907077162a508c3953913e25ee1ae7e1c49888812e86e4a955546", bytes: 34192838 }, languages: "uz" },
-    Model { id: "vi", file: File { name: "models/vi.tzf.gz", sha256: "57435cb0ccc03aabd571b15fe550dcb5474f7abc75d4e7f541aaa7d5cf6d25fe", bytes: 36794068 }, languages: "vi" },
-    Model { id: "yue", file: File { name: "models/yue.tzf.gz", sha256: "8e7cce5aed5c546930259bb7f0eb5073b72194c2a403775b5b30e00c32fec29e", bytes: 39728127 }, languages: "yue" },
-    Model { id: "zh", file: File { name: "models/zh.tzf.gz", sha256: "533cd1ccf30fc6f4e0308dfa81f80f0323bacc51a927c1850a24e7a8e176bb59", bytes: 37248428 }, languages: "zh" },
+const MEMBERS_0: &[Member] = &[
+    Member { path: "README", bytes: 660, sha256: "b662517cacda14945e159538d6dd8faff23bd706e024c4fb338b6013c9939b9e" },
+    Member { path: "am/final.mdl", bytes: 15862383, sha256: "36d67b53dc90d96ea48097f9e17e7c5937689ad76cb8bed25091317bbaf25919" },
+    Member { path: "conf/mfcc.conf", bytes: 131, sha256: "1e2228006d01d805ad1c267fee9f79709ca87ac51bd82b0e3f5c69ba543f0fc4" },
+    Member { path: "conf/model.conf", bytes: 289, sha256: "dd7178da0e99fdbe489816c1e9702c3daa28e02accacc2993e0becb7af33b80c" },
+    Member { path: "graph/Gr.fst", bytes: 32288259, sha256: "189b4f67c69eb34b9d8b47b12f184665e5445667ca5264579b61c6b9eb2cef1e" },
+    Member { path: "graph/HCLr.fst", bytes: 32993810, sha256: "0b096f4676f306aa3e60d2244ef1e24c5c699b8794acf3c3946b59bcc9dca831" },
+    Member { path: "graph/disambig_tid.int", bytes: 25, sha256: "c3af3dbc5eb301c4b282480d785c04b1642a8db83210a12332e9790e50146fd2" },
+    Member { path: "graph/phones/word_boundary.int", bytes: 2166, sha256: "23081404fe1cc7338c013a4beec133637147d60472c06ab64ff88ee3d028a7b5" },
+    Member { path: "ivector/final.dubm", bytes: 168048, sha256: "7dffe22bd992d7274fba925632bded4756d82dfd9b962d3c703110251fdf35b8" },
+    Member { path: "ivector/final.ie", bytes: 9927287, sha256: "94f2558d00fe199ac01409281352eb16707ec075baaf9cc0d7b53011583cfa0e" },
+    Member { path: "ivector/final.mat", bytes: 44975, sha256: "956577d396b636fe359b4321f10df5ed6a76bdfdec366b4a2b7d3242e524f04f" },
+    Member { path: "ivector/global_cmvn.stats", bytes: 1077, sha256: "c600cbf4acfbfac99d587040d48dc31129cd635b112ff15bfa2e9d3b0cece1f8" },
+    Member { path: "ivector/online_cmvn.conf", bytes: 95, sha256: "a2f3571754b64297cb7efb2e7ca3df61995c5a45fcbb97188f90613552bb2dfe" },
+    Member { path: "ivector/splice.conf", bytes: 35, sha256: "9f0c5f7c82d18eaf25d8bce470efa9f7741f88411fe428774bc0a9bb69a24756" },
 ];
-pub const VAD: File = File { name: "models/silero_vad.onnx.gz", sha256: "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13", bytes: 1936861 };
-pub const LID: File = File { name: "models/tinylid.bin.gz", sha256: "40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876", bytes: 3877996 };
+const FILE_0: File = File { name: "vosk-model-small-ru-0.22", sha256: "961d5ff98a17f4aa6de69864d0aa71fa5bac682301d2b5d17a3f24c5c99a46d4", bytes: 46236750, members: MEMBERS_0 };
+
+const MEMBERS_1: &[Member] = &[
+    Member { path: "README", bytes: 199, sha256: "c0cf286e4f7783306c5f6469b37db69228fb16803b03cae661edb2d7bba64ebb" },
+    Member { path: "am/final.mdl", bytes: 15962575, sha256: "75370a0137f9daf8f469dedd7daa4513ae7a621f03240c6e512e2b50b656a7b6" },
+    Member { path: "conf/mfcc.conf", bytes: 131, sha256: "1e2228006d01d805ad1c267fee9f79709ca87ac51bd82b0e3f5c69ba543f0fc4" },
+    Member { path: "conf/model.conf", bytes: 290, sha256: "8f14cb1eeb07c762c371db648c6be688d347236155ca0f64fb13b6567a8ce81f" },
+    Member { path: "graph/Gr.fst", bytes: 24013795, sha256: "023c8b7e30704a9e37765c635c252e608a02f361235bf94abdcf2a5225d85b20" },
+    Member { path: "graph/HCLr.fst", bytes: 22416994, sha256: "5caafba3081e1646545ac6bff0dd7a318e53dcbdc86f237909ce1d2ac1293d34" },
+    Member { path: "graph/disambig_tid.int", bytes: 102, sha256: "9ad87cc166d0998f08f758f47a6223a120dfffcbee805c4849c3aa5e6bb3c0fc" },
+    Member { path: "graph/phones/word_boundary.int", bytes: 1761, sha256: "da199d9c991e0e84681ddbb34627b915b26302d50a8fdaa23c51e2bc3a50b5c3" },
+    Member { path: "ivector/final.dubm", bytes: 168048, sha256: "8c5d7dd69d2122313baaf19f61f35dd3fa18b70c62ac0687e311e1c46e6daca7" },
+    Member { path: "ivector/final.ie", bytes: 8288887, sha256: "3f37faf90c375b9e4740b569398b5829ed9cc07d19be6d441f72c3b71d7efcc6" },
+    Member { path: "ivector/final.mat", bytes: 44975, sha256: "ddd83586dc5f928cda8738b922c85ffe38fc789cb5f9151a712ca12f37265382" },
+    Member { path: "ivector/global_cmvn.stats", bytes: 1080, sha256: "33be09afcc80059847a275c3d043b51f1ab954c7c2438ddbbf4745e8ba144ff9" },
+    Member { path: "ivector/online_cmvn.conf", bytes: 95, sha256: "a2f3571754b64297cb7efb2e7ca3df61995c5a45fcbb97188f90613552bb2dfe" },
+    Member { path: "ivector/splice.conf", bytes: 35, sha256: "9f0c5f7c82d18eaf25d8bce470efa9f7741f88411fe428774bc0a9bb69a24756" },
+];
+const FILE_1: File = File { name: "vosk-model-small-en-us-0.15", sha256: "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498", bytes: 41205931, members: MEMBERS_1 };
+
+const MEMBERS_2: &[Member] = &[
+    Member { path: "libgcc_s_seh-1.dll", bytes: 606425, sha256: "201bf8a54ebb490f93ea4beb20740a483bf67036b90b5720f32d0c746a72d1e9" },
+    Member { path: "libstdc++-6.dll", bytes: 26619146, sha256: "a1d96a848a567d7657e152cfe92e2fd62da412968cc11ec8bdb04bf20ebc5747" },
+    Member { path: "libvosk.dll", bytes: 26447872, sha256: "9331c2f6a32cf77141af27c9750e79532718f51bbc2e3cea3c60f14ca4251e4e" },
+    Member { path: "libvosk.lib", bytes: 16230308, sha256: "0b6786736e2325206be536a1182bc83791b51902fa8c05f6eb43a891532c6ed5" },
+    Member { path: "libwinpthread-1.dll", bytes: 366907, sha256: "92caeb8a4ea281c674003462a233f3b445b685b0a6f93eb11254feda2dda9cde" },
+    Member { path: "vosk_api.h", bytes: 12445, sha256: "4c96a346cb233c0dd2f9e84aa0d1e54bad05d738e14545f0f0227a1ee94f4261" },
+];
+const FILE_2: File = File { name: "vosk-win64-0.3.45", sha256: "f1dcc9cca460630f81ea8f71794f69c80bed6556d2a4e6237b5785e1d2dff34b", bytes: 14882445, members: MEMBERS_2 };
+
+pub const RUNTIME: File = FILE_2;
+pub const MODELS: &[Model] = &[
+    Model { id: "ru", file: FILE_0, languages: "ru" },
+    Model { id: "en", file: FILE_1, languages: "en" },
+];

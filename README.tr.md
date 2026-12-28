@@ -552,6 +552,6 @@ Rust ile geliştirildi · [Discord](https://discord.gg/5H4r7kBsxP) · [Hata bild
 <details>
 <summary><b>voice-input</b> · Sesli giriş (<code>WinRust Voice Input</code>)</summary>
 
-Başlat menüsündeki kısayolu açın ve ayarlardan bir TinyASR paketi indirin. Desteklenen bir metin alanında mikrofona tıklayın. Ses yerel olarak işlenir. Bazı korumalı alanlara erişilemeyebilir. Kaynaklar ve lisans için [kılavuza](plugins/voice-input/README.md) bakın.
+Başlat menüsündeki kısayolu açın ve ayarlardan bir Vosk paketi indirin. Desteklenen bir metin alanında mikrofona tıklayın. Ses yerel olarak işlenir. Bazı korumalı alanlara erişilemeyebilir. Kaynaklar ve lisans için [kılavuza](plugins/voice-input/README.md) bakın.
 
 </details>

@@ -230,7 +230,7 @@ Settings in Rust: display (resolution, refresh rate), sound (volume), power plan
 <details>
 <summary><b>voice-input</b> · Local voice input (<code>WinRust Voice Input</code> in Start)</summary>
 
-Open the Start menu shortcut to run the microphone overlay and settings. Select and download a TinyASR language pack in settings, then focus a supported text field and click the microphone. Audio is processed locally. The app does not start automatically. Some protected or elevated fields are inaccessible. See [the plugin guide](plugins/voice-input/README.md) for model sources and licensing.
+Open the Start menu shortcut to run the microphone overlay and settings. Select and download a Vosk language pack in settings, then focus a supported text field and click the microphone. Audio is processed locally. The app does not start automatically. Some protected or elevated fields are inaccessible. See [the plugin guide](plugins/voice-input/README.md) for model sources and licensing.
 
 </details>
 

@@ -111,7 +111,7 @@ fn voice_input_lifecycle_registered_install_and_removal() {
     assert_eq!(fs::read(&exe).unwrap(), b"fixture");
     assert_eq!(fs::read_to_string(&link).unwrap(), exe.to_str().unwrap());
     assert_eq!(fs::read(dir.join("LICENSE.txt")).unwrap(),
-        include_bytes!("../plugins/voice-input/vendor/tinyasr/LICENSE"));
+        include_bytes!("../plugins/voice-input/LICENSE.txt"));
     uninstall().unwrap();
     assert!(!dir.exists());
     assert!(!link.exists());

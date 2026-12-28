@@ -3088,10 +3088,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tinyasr"
-version = "0.1.0"
-
-[[package]]
 name = "tinyvec"
 version = "1.13.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3301,10 +3297,10 @@ name = "voice-input"
 version = "0.2.0"
 dependencies = [
  "embed-resource",
- "flate2",
+ "serde_json",
  "sha2 0.10.9",
- "tinyasr",
  "winrust-common",
+ "zip",
 ]
 
 [[package]]

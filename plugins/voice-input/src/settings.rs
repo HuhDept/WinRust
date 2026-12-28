@@ -83,7 +83,7 @@ fn language(w: &Window) -> String {
     selected(w.language)
         .and_then(|i| w.languages.get(i))
         .cloned()
-        .unwrap_or_else(|| "auto".into())
+        .unwrap_or_default()
 }
 fn read_text(hwnd: Handle) -> Result<String, String> {
     let len = unsafe { GetWindowTextLengthW(hwnd) };
@@ -122,9 +122,7 @@ fn refresh(w: &mut Window, reset_languages: bool) {
     let model = current(w);
     if reset_languages {
         let active = catalog::selection();
-        w.languages = std::iter::once("auto".to_owned())
-            .chain(model.languages.split('-').map(str::to_owned))
-            .collect();
+        w.languages = vec![model.languages.to_owned()];
         send(w.language, 0x014b, 0, 0);
         for lang in &w.languages {
             add(
@@ -147,9 +145,9 @@ fn refresh(w: &mut Window, reset_languages: bool) {
     set(
         w.detail,
         &tf!(
-            "{} · {:.1} МБ в архиве\nVAD и определение языка скачиваются отдельно один раз.",
-            "{} · {:.1} MB archive\nVAD and language detection are downloaded once separately.",
-            tw: "{} · 壓縮檔大小為 {:.1} MB\n語音活動偵測（VAD）和語言偵測模型會另行下載，只需下載一次。",
+            "{} · {:.1} МБ в архиве\nДвижок Vosk скачивается отдельно один раз.",
+            "{} · {:.1} MB archive\nThe Vosk runtime is downloaded once separately.",
+            tw: "{} · 壓縮檔大小為 {:.1} MB\nVosk 執行環境只需另外下載一次。",
             catalog::description(model),
             model.file.bytes as f64 / 1_000_000.0
         ),

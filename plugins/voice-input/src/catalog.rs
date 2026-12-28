@@ -1,10 +1,19 @@
-use std::path::PathBuf;
+use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Copy)]
+pub struct Member {
+    pub path: &'static str,
+    pub bytes: u64,
+    pub sha256: &'static str,
+}
 
 #[derive(Clone, Copy)]
 pub struct File {
     pub name: &'static str,
     pub sha256: &'static str,
     pub bytes: u64,
+    pub members: &'static [Member],
 }
 
 pub struct Model {
@@ -15,11 +24,15 @@ pub struct Model {
 
 #[path = "catalog_data.rs"]
 mod data;
-pub use data::{LID, MODELS, REVISION, VAD};
+pub use data::{MODELS, RUNTIME};
 
 pub fn root() -> Result<PathBuf, String> {
     let base = std::env::var_os("LOCALAPPDATA").ok_or(t!("LOCALAPPDATA is unavailable", "LOCALAPPDATA is unavailable", tw: "無法取得 LOCALAPPDATA 環境變數"))?;
     Ok(PathBuf::from(base).join("WinRust").join("VoiceInput"))
+}
+
+pub fn package_path(file: File) -> Result<PathBuf, String> {
+    Ok(root()?.join("packages").join(file.name))
 }
 
 pub fn find(id: &str) -> Option<&'static Model> {
@@ -30,101 +43,129 @@ pub fn language_name(code: &str) -> &str {
     match code {
         "en" => t!("Английский", "English", tw: "英文"),
         "ru" => t!("Русский", "Russian", tw: "俄文"),
-        "uk" => t!("Украинский", "Ukrainian", tw: "烏克蘭文"),
-        "es" => t!("Испанский", "Spanish", tw: "西班牙文"),
-        "it" => t!("Итальянский", "Italian", tw: "義大利文"),
-        "pt" => t!("Португальский", "Portuguese", tw: "葡萄牙文"),
-        "fr" => t!("Французский", "French", tw: "法文"),
-        "de" => t!("Немецкий", "German", tw: "德文"),
-        "ja" => t!("Японский", "Japanese", tw: "日文"),
-        "ko" => t!("Корейский", "Korean", tw: "韓文"),
-        "zh" => t!("Китайский", "Chinese", tw: "中文"),
-        "tr" => t!("Турецкий", "Turkish", tw: "土耳其文"),
-        "pl" => t!("Польский", "Polish", tw: "波蘭文"),
-        "ar" => t!("Арабский", "Arabic", tw: "阿拉伯文"),
-        "hi" => t!("Хинди", "Hindi", tw: "印地文"),
-        "vi" => t!("Вьетнамский", "Vietnamese", tw: "越南文"),
-        "fa" => t!("Персидский", "Persian", tw: "波斯文"),
-        "he" => t!("Иврит", "Hebrew", tw: "希伯來文"),
         _ => code,
     }
 }
 
 pub fn description(model: &Model) -> String {
-    model
-        .languages
-        .split('-')
-        .map(language_name)
-        .collect::<Vec<_>>()
-        .join(", ")
+    language_name(model.languages).to_owned()
 }
 
-pub fn unpacked_name(file: File) -> &'static str {
-    file.name
-        .strip_prefix("models/")
-        .unwrap_or(file.name)
-        .strip_suffix(".gz")
-        .expect("catalog files are gzip archives")
+pub fn is_reparse(meta: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        meta.file_attributes() & 0x400 != 0
+    }
+    #[cfg(not(windows))]
+    {
+        meta.file_type().is_symlink()
+    }
+}
+
+pub fn check_file(path: &Path, bytes: u64, digest: Option<&str>) -> bool {
+    let Ok(meta) = std::fs::symlink_metadata(path) else { return false };
+    if is_reparse(&meta) || !meta.is_file() || meta.len() != bytes {
+        return false;
+    }
+    let Some(expected) = digest else { return true };
+    let Ok(mut input) = std::fs::File::open(path) else { return false };
+    let mut hash = Sha256::new();
+    if std::io::copy(&mut input, &mut hash).is_err() {
+        return false;
+    }
+    format!("{:x}", hash.finalize()) == expected
+}
+
+pub fn installed_at(path: &Path, file: File, full: bool) -> bool {
+    let Ok(meta) = std::fs::symlink_metadata(path) else { return false };
+    if !meta.is_dir() || is_reparse(&meta) {
+        return false;
+    }
+    let marker = path.join(".verified");
+    if !std::fs::symlink_metadata(&marker).is_ok_and(|m| m.is_file() && !is_reparse(&m))
+        || !std::fs::read_to_string(marker).is_ok_and(|s| s == file.sha256)
+    {
+        return false;
+    }
+    for member in file.members {
+        let target = path.join(member.path);
+        let mut parent = target.parent();
+        while let Some(dir) = parent {
+            if dir == path { break; }
+            if !std::fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir() && !is_reparse(&m)) {
+                return false;
+            }
+            parent = dir.parent();
+        }
+        if !check_file(&target, member.bytes, full.then_some(member.sha256)) {
+            return false;
+        }
+    }
+    // Windows resolves imported DLLs from the runtime directory. Reject any
+    // extra files there, even when the expected files have valid hashes.
+    if file.name == RUNTIME.name {
+        let Ok(entries) = std::fs::read_dir(path) else { return false };
+        for entry in entries {
+            let Ok(entry) = entry else { return false };
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else { return false };
+            if name != ".verified" && !file.members.iter().any(|m| m.path == name) {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 pub fn installed(file: File) -> Result<bool, String> {
-    let path = root()?.join("models").join(unpacked_name(file));
-    let marker = path.with_extension(format!(
-        "{}.verified",
-        path.extension().and_then(|s| s.to_str()).unwrap_or("model")
-    ));
-    Ok(path.metadata().is_ok_and(|m| m.is_file() && m.len() > 0)
-        && std::fs::read_to_string(marker).is_ok_and(|s| s == file.sha256))
+    Ok(installed_at(&package_path(file)?, file, false))
 }
 
 pub fn installed_model(model: &Model) -> Result<bool, String> {
-    Ok(installed(model.file)? && installed(VAD)? && installed(LID)?)
-}
-
-pub fn model_path(file: File) -> Result<PathBuf, String> {
-    Ok(root()?.join("models").join(unpacked_name(file)))
+    Ok(installed(model.file)? && installed(RUNTIME)?)
 }
 
 pub fn selection() -> Option<(&'static Model, String)> {
     let s = std::fs::read_to_string(root().ok()?.join("active.txt")).ok()?;
     let mut lines = s.lines();
-    let m = find(lines.next()?)?;
-    let lang = lines.next().unwrap_or("auto");
-    if lang != "auto" && !m.languages.split('-').any(|l| l == lang) {
-        return None;
-    }
-    Some((m, lang.to_owned()))
+    let model = find(lines.next()?)?;
+    let language = lines.next().unwrap_or(model.languages);
+    (language == model.languages).then(|| (model, language.to_owned()))
 }
 
 pub fn select(model: &Model, language: &str) -> Result<(), String> {
     if !installed_model(model)? {
         return Err(t!("Модель ещё не скачана", "Model has not been downloaded", tw: "尚未下載模型").into());
     }
-    if language != "auto" && !model.languages.split('-').any(|l| l == language) {
+    if language != model.languages {
         return Err(t!("Язык отсутствует в модели", "Language is not supported by this model", tw: "此模型不支援這個語言").into());
     }
     let root = root()?;
     std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
-    let tmp = root.join("active.tmp");
-    std::fs::write(&tmp, format!("{}\n{}\n", model.id, language)).map_err(|e| e.to_string())?;
-    std::fs::rename(tmp, root.join("active.txt")).map_err(|e| e.to_string())
+    std::fs::write(root.join("active.txt"), format!("{}\n{}\n", model.id, language))
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
-    fn valid_catalog() {
-        assert_eq!(MODELS[0].id, "en-ru-uk");
-        for m in MODELS {
-            assert!(m.file.name.starts_with("models/") && m.file.name.ends_with(".tzf.gz"));
-            assert_eq!(m.file.sha256.len(), 64);
-            assert!(m.file.sha256.bytes().all(|b| b.is_ascii_hexdigit()));
-            assert!(m.file.bytes > 0);
-            assert!(!m.id.contains(['/', '\\', '.']));
-            assert!(!description(m).is_empty());
+    fn catalog_is_pinned_and_paths_are_safe() {
+        assert_eq!(MODELS.len(), 2);
+        for file in MODELS.iter().map(|m| m.file).chain([RUNTIME]) {
+            assert_eq!(file.sha256.len(), 64);
+            assert!(file.sha256.bytes().all(|b| b.is_ascii_hexdigit()));
+            assert!(file.bytes > 0 && !file.members.is_empty());
+            for member in file.members {
+                assert_eq!(member.sha256.len(), 64);
+                assert!(member.bytes > 0);
+                assert!(!member.path.contains(['\\', ':']));
+                assert!(Path::new(member.path).components().all(|c| matches!(c, std::path::Component::Normal(_))));
+            }
         }
-        assert_eq!(unpacked_name(VAD), "silero_vad.onnx");
-        assert_eq!(unpacked_name(LID), "tinylid.bin");
+        assert!(find("en").is_some() && find("ru").is_some());
+        assert!(find("en-ru-uk").is_none());
     }
 }

@@ -67,7 +67,7 @@ pub(super) unsafe fn create() -> Option<Window> {
             add(
                 model,
                 &format!(
-                    "TinyASR {} · {:.1} MB",
+                    "Vosk {} · {:.1} MB",
                     m.id,
                     m.file.bytes as f64 / 1_000_000.0
                 ),
