@@ -4,7 +4,7 @@ use crate::*;
 mod explorer;
 mod journal;
 mod lyrics;
-mod owned;
+use winrust_common::install::owned;
 mod put;
 mod search;
 mod session;

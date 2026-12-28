@@ -8,6 +8,7 @@ use std::{
 mod channel;
 mod close;
 mod notify;
+pub mod owned;
 mod stale;
 mod transition;
 mod updates;

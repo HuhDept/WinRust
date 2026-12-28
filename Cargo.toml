@@ -11,7 +11,7 @@ test = false # the embedded manifest demands admin: a test exe could not start f
 
 [[test]]
 name = "install-owned"
-path = "src/install/owned.rs"
+path = "common/src/install/owned.rs"
 
 [[test]]
 name = "wintools-links"
