@@ -168,11 +168,12 @@ pub fn icon_ink() -> u32 {
     custom_colors().filter(|_| super::atmos::current().is_none()).map(|c| c[7]).filter(|&c| c != u32::MAX).unwrap_or(pal().text)
 }
 
-/// A raised surface (a card, a tile): pure white on the light style, a step up from the background on the dark ones.
+/// A raised surface (a card, a tile): pure white on the light style, a step up from the base style background on dark ones
+/// so custom `bg` / `text` overrides in `colors.txt` do not tint every plugin's cards.
 pub fn card() -> u32 {
     if let Some(t) = super::atmos::current() { return t.surface; }
     if style().light() { return rgb(255, 255, 255); }
-    let p = if custom_colors().is_some_and(|c| c[0] != u32::MAX) { base_pal() } else { pal() };
+    let p = base_pal();
     mix(p.bg, p.text, 0.06)
 }
 
