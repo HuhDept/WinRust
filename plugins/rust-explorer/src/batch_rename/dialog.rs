@@ -46,15 +46,6 @@ unsafe fn lay_of(hw: HWND) -> Lay {
     ui::at_dpi_of(hw, || lay(rc.right, rc.bottom, replace))
 }
 
-/// The edit boxes in their fields: when the window opens and when it comes to a monitor of another scale.
-unsafe fn fit(hw: HWND, edits: [HWND; 2]) {
-    let l = lay_of(hw);
-    ui::at_dpi_of(hw, || for (e, r) in edits.into_iter().zip(l.pills) {
-        let (dx, dy) = (ui::sc(10), ui::sc(5));
-        ui::fit_edit(e, RECT { left: r.left + dx, top: r.top + dy, right: r.right - dx, bottom: r.bottom - dy });
-    });
-}
-
 fn problem_text(p: &Problem) -> String {
     match p {
         Problem::Bad { old, new } => tf!("«{}» нельзя переименовать в «{}»", "\"{}\" can't be renamed to \"{}\"", ar: "لا يمكن إعادة تسمية \"{}\" إلى \"{}\"", ja: "「{}」を「{}」に変更することはできません", pt: "\"{}\" não pode ser renomeado para \"{}\"", zh: "无法将“{}”重命名为“{}”", es: "No se puede cambiar el nombre de \"{}\" a \"{}\"", de: "\"{}\" kann nicht in \"{}\" umbenannt werden", fr: "Impossible de renommer « {} » en « {} »", tr: "\"{}\" adı \"{}\" olarak değiştirilemez", tw: "無法將「{}」重新命名為「{}」", ko: "\"{}\"의 이름을 \"{}\"(으)로 바꿀 수 없습니다", uk: "«{}» не можна перейменувати на «{}»", pl: "Nie można zmienić nazwy „{}” na „{}”", old, new),
@@ -215,7 +206,7 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: usize, lp: isize) -> LRES
         WM_ERASEBKGND => return 1,
         WM_DPICHANGED => {
             ui::take_dpi_rect(hw, lp);
-            if let Some(edits) = with(|d| d.edits) { fit(hw, edits); }
+            if let Some(edits) = with(|d| d.edits) { ui::fit_pills(hw, edits, lay_of(hw).pills); }
         }
         WM_CTLCOLOREDIT => {
             SetTextColor(wp as HDC, ui::pal().text);
@@ -281,7 +272,7 @@ pub(super) unsafe fn ask(h: HWND, items: Vec<Item>, taken: HashSet<String>) -> O
         SetWindowSubclass(e, Some(edit_proc), 1, 0);
         e
     });
-    fit(win, edits);
+    ui::fit_pills(win, edits, lay_of(win).pills);
     with(|d| d.edits = edits);
     SetWindowTextW(edits[0], w(&stem).as_ptr()); // EN_CHANGE makes the first preview
     SendMessageW(edits[0], EM_SETSEL, 0, -1);
@@ -303,4 +294,40 @@ pub(super) unsafe fn ask(h: HWND, items: Vec<Item>, taken: HashSet<String>) -> O
     let d = DLG.take()?;
     DeleteObject(d.brush as _);
     d.ok.then_some(d.plan.pairs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The main window has twice the dialog's scale here: anything measured with it lands in the wrong place.
+    #[test]
+    fn a_new_scale_lays_the_window_out_at_its_own_dpi() {
+        unsafe {
+            let (inst, class) = (GetModuleHandleW(ptr::null()), w("RxBatchRenameTest"));
+            RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst, lpszClassName: class.as_ptr(), ..std::mem::zeroed() });
+            let make = |class: &str, style, parent| CreateWindowExW(0, w(class).as_ptr(), ptr::null(), style, 0, 0, 300, 200, parent, ptr::null_mut(), inst, ptr::null());
+            let win = make("RxBatchRenameTest", WS_POPUP, ptr::null_mut());
+            let edits = [(); 2].map(|_| make("EDIT", WS_CHILD, win));
+            DLG.set(Some(Dlg { win, edits, replace: false, items: vec![], taken: HashSet::new(), plan: Plan::default(), first: 0, ok: false, done: false, hot: Hot::None, tracking: false, brush: ptr::null_mut() }));
+            let dpi = windows_sys::Win32::UI::HiDpi::GetDpiForWindow(win);
+            ui::set_dpi(dpi * 2);
+
+            let to = RECT { left: 10, top: 20, right: 10 + 1040, bottom: 20 + 860 };
+            SendMessageW(win, WM_DPICHANGED, (dpi | dpi << 16) as usize, &to as *const _ as isize);
+            let place = |h| { let mut r = RECT::default(); GetWindowRect(h, &mut r); (r.left - to.left, r.top - to.top, r.right - to.left, r.bottom - to.top) };
+            assert_eq!(place(win), (0, 0, 1040, 860), "it takes the place Windows suggests");
+            let (l, dx, dy) = ui::at_dpi(dpi, || (lay(1040, 860, false), ui::sc(10), ui::sc(5)));
+            for (e, p) in edits.into_iter().zip(l.pills) {
+                assert_eq!(place(e), (p.left + dx, p.top + dy, p.right - dx, p.bottom - dy), "an edit box in its field");
+            }
+            let at = (((l.cancel.top + 2) << 16) | (l.cancel.left + 2)) as isize;
+            SendMessageW(win, WM_MOUSEMOVE, 0, at);
+            assert!(with(|d| d.hot == Hot::Cancel) == Some(true), "the button is hit where it is drawn");
+            assert_eq!(ui::sc(96) as u32, dpi * 2, "the main window's scale is as it was");
+            DLG.take();
+            DestroyWindow(win);
+            ui::set_dpi(96);
+        }
+    }
 }

@@ -2,6 +2,20 @@
 //! monitor with another one: its frame took the new size there, and what is in it kept the old.
 use super::*;
 
+/// Effective DPI of the monitor containing physical point `(x, y)`; falls back to the process scale.
+pub(crate) fn dpi_at(x: i32, y: i32) -> u32 {
+    unsafe {
+        use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+        let mon = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
+        let (mut dx, mut dy) = (0, 0);
+        if !mon.is_null() && GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) == 0 && dx != 0 { return dx; }
+    }
+    (SCALE.get() * 96.0).round().max(96.0) as u32
+}
+
+/// Primary monitor's effective DPI (the desktop's own DPI authority on a single-scale display).
+pub(crate) fn dpi_default() -> u32 { dpi_at(0, 0) }
+
 /// Runs `f` with `sc` and the fonts at `dpi`. For layout and painting only: a message the main window handled inside it
 /// would see the dialog's scale.
 pub(crate) fn at_dpi<T>(dpi: u32, f: impl FnOnce() -> T) -> T {
@@ -30,6 +44,14 @@ pub(crate) unsafe fn take_dpi_rect(h: HWND, lp: LPARAM) {
 pub(crate) unsafe fn fit_edit(edit: HWND, r: RECT) {
     SendMessageW(edit, WM_SETFONT, kept_font(14, 400, ui_face()) as usize, 1);
     MoveWindow(edit, r.left, r.top, r.right - r.left, r.bottom - r.top, 1);
+}
+
+/// Puts the edit boxes of the dialog `h` into their fields: when it opens and when it comes to a monitor of another scale.
+pub(crate) unsafe fn fit_pills<const N: usize>(h: HWND, edits: [HWND; N], pills: [RECT; N]) {
+    at_dpi_of(h, || for (e, r) in edits.into_iter().zip(pills) {
+        let (dx, dy) = (sc(10), sc(5));
+        fit_edit(e, RECT { left: r.left + dx, top: r.top + dy, right: r.right - dx, bottom: r.bottom - dy });
+    });
 }
 
 #[test]

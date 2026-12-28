@@ -200,3 +200,33 @@ pub(crate) fn picker_shortcut(table: &winrust_common::shortcuts::Table, vk: u32,
     None
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_scale_reaches_the_controls_their_fonts_and_the_rows() {
+        unsafe {
+            let (instance,class)=(GetModuleHandleW(null()),w("PickerScaleTest"));
+            RegisterClassW(&WNDCLASSW { lpfnWndProc:Some(wnd),hInstance:instance,lpszClassName:class.as_ptr(),..Default::default() });
+            let h=CreateWindowExW(0,class.as_ptr(),null(),WS_POPUP,0,0,860,570,null_mut(),null_mut(),instance,null());
+            let view=View { dpi:Cell::new(96),fonts:Cell::new(fonts(96)),surface:CreateSolidBrush(0),rows:RefCell::default(),visible:RefCell::default() };
+            SetWindowLongPtrW(h,GWLP_USERDATA,&view as *const _ as _);
+            assert!(controls(h,&view,&[("All","*.*")]));
+            // the list's left edge in the window, the height of its rows, and whether every control has the font in use
+            let state=|| {
+                let (mut own,mut list)=(RECT::default(),RECT::default());
+                GetWindowRect(h,&mut own);
+                GetWindowRect(GetDlgItem(h,LIST),&mut list);
+                let font=[BACK,LOCATION,QUERY,LIST,NAME,TYPES,IDOK].iter().all(|&id| SendDlgItemMessageW(h,id,WM_GETFONT,0,0)==view.fonts.get()[0] as isize);
+                (list.left-own.left,SendDlgItemMessageW(h,LIST,LB_GETITEMHEIGHT,0,0),font)
+            };
+            assert_eq!(state(),(164,30,true));
+            let to=RECT { left:5,top:6,right:5+1290,bottom:6+855 };
+            SendMessageW(h,WM_DPICHANGED,144|144<<16,&to as *const _ as _);
+            assert_eq!(state(),(246,45,true));
+            SetWindowLongPtrW(h,GWLP_USERDATA,0);
+            DestroyWindow(h);
+        }
+    }
+}

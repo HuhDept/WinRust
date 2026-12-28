@@ -84,15 +84,6 @@ unsafe fn lay_of(win: HWND) -> Lay {
     ui::at_dpi_of(win, || lay(rc.right, rc.bottom))
 }
 
-/// The edit boxes in their fields: when the window opens and when it comes to a monitor of another scale.
-unsafe fn fit(win: HWND, edits: [HWND; 3]) {
-    let l = lay_of(win);
-    ui::at_dpi_of(win, || for (e, p) in edits.into_iter().zip(l.pills) {
-        let (dx, dy) = (ui::sc(10), ui::sc(5));
-        ui::fit_edit(e, RECT { left: p.left + dx, top: p.top + dy, right: p.right - dx, bottom: p.bottom - dy });
-    });
-}
-
 unsafe fn paint(win: HWND) {
     let mut ps: PAINTSTRUCT = std::mem::zeroed();
     let dc = BeginPaint(win, &mut ps);
@@ -179,7 +170,7 @@ unsafe extern "system" fn proc(win: HWND, msg: u32, wp: usize, lp: isize) -> LRE
         WM_ERASEBKGND => 1,
         WM_DPICHANGED => {
             ui::take_dpi_rect(win, lp);
-            if let Some(edits) = DLG.with_borrow(|d| d.as_ref().map(|d| d.edits)) { fit(win, edits); }
+            if let Some(edits) = DLG.with_borrow(|d| d.as_ref().map(|d| d.edits)) { ui::fit_pills(win, edits, lay_of(win).pills); }
             0
         }
         WM_CTLCOLOREDIT => {
@@ -244,7 +235,7 @@ pub(super) unsafe fn ask(h: HWND, dir: &Path) -> Option<PathBuf> {
         SetWindowSubclass(e, Some(dlg_edit_proc), id, 0);
         e
     });
-    fit(win, edits);
+    ui::fit_pills(win, edits, lay_of(win).pills);
     DLG.set(Some(Dlg { win, edits, dir: dir.to_path_buf(), error: String::new(), busy: false, done: false, made: None, hot: 0, tracking: false, brush: CreateSolidBrush(ui::pill()) }));
     ui::dark_title(win);
     if !owner.is_null() { EnableWindow(owner, 0); }

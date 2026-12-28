@@ -195,19 +195,6 @@ thread_local! {
 
 }
 
-/// Effective DPI of the monitor containing physical point `(x, y)`; falls back to the process scale.
-pub(crate) fn dpi_at(x: i32, y: i32) -> u32 {
-    unsafe {
-        use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
-        let mon = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
-        let (mut dx, mut dy) = (0, 0);
-        if !mon.is_null() && GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) == 0 && dx != 0 { return dx; }
-    }
-    (SCALE.get() * 96.0).round().max(96.0) as u32
-}
-
-/// Primary monitor's effective DPI (the desktop's own DPI authority on a single-scale display).
-pub(crate) fn dpi_default() -> u32 { dpi_at(0, 0) }
 pub(crate) fn dpi_gen() -> u32 { DPI_GEN.get() }
 
 pub fn init_scale() {

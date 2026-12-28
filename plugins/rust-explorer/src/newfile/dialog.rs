@@ -22,19 +22,18 @@ struct Dlg {
 
 thread_local! { static DLG: RefCell<Option<Dlg>> = const { RefCell::new(None) }; }
 
-struct DlgLay { ext_pill: RECT, ext_edit: RECT, name_pill: RECT, name_edit: RECT, add: RECT, cancel: RECT }
+struct DlgLay { ext_pill: RECT, name_pill: RECT, add: RECT, cancel: RECT }
 
 fn dlg_lay(w: i32, h: i32) -> DlgLay {
     let pad = ui::sc(24);
     let eh = ui::sc(32);
     let ext_pill = RECT { left: pad, top: ui::sc(40), right: w - pad, bottom: ui::sc(40) + eh };
     let name_pill = RECT { left: pad, top: ui::sc(106), right: w - pad, bottom: ui::sc(106) + eh };
-    let inset = |r: &RECT| RECT { left: r.left + ui::sc(10), top: r.top + ui::sc(5), right: r.right - ui::sc(10), bottom: r.bottom - ui::sc(5) };
     let (bw, bh) = (ui::sc(92), ui::sc(32));
     let bottom = h - ui::sc(20);
     let add = RECT { left: w - pad - bw, top: bottom - bh, right: w - pad, bottom };
     let cancel = RECT { left: add.left - ui::sc(8) - bw, top: add.top, right: add.left - ui::sc(8), bottom: add.bottom };
-    DlgLay { ext_pill, ext_edit: inset(&ext_pill), name_pill, name_edit: inset(&name_pill), add, cancel }
+    DlgLay { ext_pill, name_pill, add, cancel }
 }
 
 unsafe fn lay_of(hw: HWND) -> DlgLay {
@@ -43,10 +42,9 @@ unsafe fn lay_of(hw: HWND) -> DlgLay {
     ui::at_dpi_of(hw, || dlg_lay(rc.right, rc.bottom))
 }
 
-/// The edit boxes in their fields: when the window opens and when it comes to a monitor of another scale.
 unsafe fn fit(hw: HWND, ext: HWND, name: HWND) {
     let l = lay_of(hw);
-    ui::at_dpi_of(hw, || { ui::fit_edit(ext, l.ext_edit); ui::fit_edit(name, l.name_edit); });
+    ui::fit_pills(hw, [ext, name], [l.ext_pill, l.name_pill]);
 }
 
 pub(super) fn cancel_label() -> &'static str { t!("Отмена", "Cancel", ar: "إلغاء الأمر", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消", uk: "Скасувати", pl: "Anuluj") }
