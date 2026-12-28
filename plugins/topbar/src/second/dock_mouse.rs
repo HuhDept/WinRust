@@ -106,6 +106,7 @@ pub(super) unsafe fn wheel(hwnd: HWND, wp: WPARAM, lp: LPARAM) {
         return; // part of a notch, from a touchpad
     }
     if !wins.is_empty() {
+        KillTimer(hwnd, super::wnd::PREVIEW_TIMER);
         crate::thumbs::hide_preview();
         return crate::wheel_window(&wins, steps);
     }

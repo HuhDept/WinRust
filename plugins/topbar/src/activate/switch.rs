@@ -11,9 +11,9 @@ struct InFlight {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PostRestore {
-    /// A Minimize/Original cancel superseded this restore while it was running: minimize it again.
+    /// A cancel or minimize on this window superseded this restore while it was running: minimize it again.
     ReMinimize,
-    /// Another switch or minimize took over (not a cancel on this window): leave restored, skip foreground.
+    /// Another switch or an unrelated minimize took over: leave restored, skip foreground.
     Yield,
     /// This restore is still the newest active request: finish repainting and take foreground if needed.
     Complete,
@@ -42,8 +42,9 @@ impl SwitchState {
         epoch
     }
 
-    pub(super) fn on_minimize(&mut self) {
+    pub(super) fn on_minimize(&mut self, window: usize) {
         self.seq += 1;
+        self.cancel(window);
     }
 
     pub(super) fn cancel(&mut self, window: usize) -> bool {
@@ -103,8 +104,8 @@ pub(super) fn begin(window: usize) -> SwitchGuard {
     SwitchGuard(STATE.lock().unwrap_or_else(|e| e.into_inner()).begin(window))
 }
 
-pub(super) fn on_minimize() {
-    STATE.lock().unwrap_or_else(|e| e.into_inner()).on_minimize();
+pub(super) fn on_minimize(window: usize) {
+    STATE.lock().unwrap_or_else(|e| e.into_inner()).on_minimize(window);
 }
 
 pub(super) fn cancel(window: usize) -> bool {
@@ -137,9 +138,11 @@ pub(super) fn run_restore_on(
         PostRestore::Yield => repaint(),
         PostRestore::Complete => {
             repaint();
-            let still_active = state.lock().unwrap_or_else(|e| e.into_inner()).is_active(epoch);
-            if still_active {
-                focus();
+            let after_repaint = state.lock().unwrap_or_else(|e| e.into_inner()).post_restore(epoch);
+            match after_repaint {
+                PostRestore::ReMinimize => reminimize(),
+                PostRestore::Complete => focus(),
+                PostRestore::Yield => {}
             }
         }
     }
@@ -269,8 +272,19 @@ mod tests {
         let b = s.begin(200);
         assert_eq!(s.post_restore(a), PostRestore::Yield);
         assert_eq!(s.post_restore(b), PostRestore::Complete);
-        s.on_minimize();
+        // Minimizing an unrelated window yields B without re-minimizing B.
+        s.on_minimize(300);
         assert_eq!(s.post_restore(b), PostRestore::Yield);
+        // Minimizing a window with an in-flight restore re-minimizes only that window.
+        let c = s.begin(400);
+        let d = s.begin(500);
+        s.on_minimize(400);
+        assert_eq!(s.post_restore(c), PostRestore::ReMinimize);
+        assert_eq!(s.post_restore(d), PostRestore::Yield);
+        // A newer restore on the same window supersedes the minimize cancel.
+        let c2 = s.begin(400);
+        assert_eq!(s.post_restore(c), PostRestore::Yield);
+        assert_eq!(s.post_restore(c2), PostRestore::Complete);
     }
 
     #[test]
@@ -324,7 +338,7 @@ mod tests {
         assert!(ran);
         assert_eq!(*steps.borrow(), vec!["restore", "repaint"]);
 
-        // Superseded between repaint and focus: repaint runs, focus is skipped.
+        // Superseded by another window's minimize between repaint and focus: repaint runs, focus is skipped.
         let c = state.lock().unwrap().begin(300);
         let steps2 = std::cell::RefCell::new(Vec::new());
         let ran2 = run_restore_on(
@@ -333,12 +347,32 @@ mod tests {
             || steps2.borrow_mut().push("restore"),
             || panic!("reminimize must not run"),
             || {
-                state.lock().unwrap().on_minimize();
+                state.lock().unwrap().on_minimize(999);
                 steps2.borrow_mut().push("repaint");
             },
             || panic!("focus must not run after on_minimize"),
         );
         assert!(ran2);
         assert_eq!(*steps2.borrow(), vec!["restore", "repaint"]);
+
+        // Cancelled (or minimized) for the same window during repaint: reminimize runs and focus is skipped.
+        let d = state.lock().unwrap().begin(400);
+        let steps3 = std::cell::RefCell::new(Vec::new());
+        let ran3 = run_restore_on(
+            &state,
+            d,
+            || steps3.borrow_mut().push("restore"),
+            || {
+                assert!(state.try_lock().is_ok(), "reminimize after repaint must not hold SwitchState lock");
+                steps3.borrow_mut().push("reminimize");
+            },
+            || {
+                state.lock().unwrap().cancel(400);
+                steps3.borrow_mut().push("repaint");
+            },
+            || panic!("focus must not run after cancel during repaint"),
+        );
+        assert!(ran3);
+        assert_eq!(*steps3.borrow(), vec!["restore", "repaint", "reminimize"]);
     }
 }

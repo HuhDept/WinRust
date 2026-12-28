@@ -7,7 +7,7 @@ use super::layout::*;
 use super::layout::clock_w;
 use super::layout::hit;
 
-const PREVIEW_TIMER: usize = 0x2550; // the pointer has rested on a button
+pub(super) const PREVIEW_TIMER: usize = 0x2550; // the pointer has rested on a button
 
 fn preview_target(hwnd: HWND, (on, hit): (HWND, i32)) -> Option<i32> {
     (on == hwnd && hit > 0).then_some(hit) // Start is 0 and tray and status items are negative
@@ -257,6 +257,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 return 0;
             }
             if !wins.is_empty() {
+                KillTimer(hwnd, PREVIEW_TIMER);
                 crate::thumbs::hide_preview();
                 crate::wheel_window(&wins, steps);
             } else if target == crate::bar_wheel::WheelTarget::Brightness {

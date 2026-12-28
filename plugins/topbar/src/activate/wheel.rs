@@ -76,7 +76,7 @@ fn decide(mode: WheelWindowMode, from: Shown, steps: i32, can_maximize: bool, is
         WheelWindowMode::MaxRestoreMin => {
             let to = after(from, steps, can_maximize);
             if to == from {
-                Action::None
+                if from == Shown::Minimized && steps < 0 { Action::CancelRestore } else { Action::None }
             } else if to == Shown::Minimized {
                 Action::Minimize
             } else if from == Shown::Minimized {
@@ -120,7 +120,11 @@ pub(crate) unsafe fn wheel_window(wins: &[HWND], steps: i32) {
     let from = if IsIconic(w) != 0 { Shown::Minimized } else if IsZoomed(w) != 0 { Shown::Maximized } else { Shown::Normal };
     let can_maximize = GetWindowLongW(w, GWL_STYLE) as u32 & WS_MAXIMIZEBOX != 0;
     let is_fg = is_foreground(w, fg);
-    match decide(mode, from, steps, can_maximize, is_fg) {
+    let action = decide(mode, from, steps, can_maximize, is_fg);
+    if action != Action::None {
+        clear_toggle();
+    }
+    match action {
         Action::None => {}
         Action::CancelRestore => { super::switch::cancel(w as usize); }
         Action::Minimize => minimize(w),
@@ -192,7 +196,8 @@ mod tests {
         assert_eq!(decide(m, Maximized, -1, true, true), Action::Resize { maximize: false });
         assert_eq!(decide(m, Maximized, -2, true, true), Action::Minimize);
         assert_eq!(decide(m, Normal, -1, true, true), Action::Minimize);
-        assert_eq!(decide(m, Minimized, -1, true, false), Action::None);
+        assert_eq!(decide(m, Minimized, -1, true, false), Action::CancelRestore);
+        assert_eq!(decide(m, Minimized, -2, true, false), Action::CancelRestore);
         assert_eq!(decide(WheelWindowMode::Off, Normal, -1, true, true), Action::None);
     }
 

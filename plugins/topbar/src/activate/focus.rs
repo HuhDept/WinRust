@@ -71,7 +71,12 @@ unsafe fn set_maximized(w: HWND, maximized: bool) {
 }
 
 /// Records that `w` is being minimized from a maximized state, so `bring` returns it maximized.
-pub(crate) unsafe fn note_minimize(w: HWND) { set_maximized(w, IsZoomed(w) != 0); }
+/// Ignored when `w` is already iconic so a rapid re-minimize never clears its remembered maximized state.
+pub(crate) unsafe fn note_minimize(w: HWND) {
+    if IsIconic(w) == 0 {
+        set_maximized(w, IsZoomed(w) != 0);
+    }
+}
 
 unsafe fn send_minimize(w: HWND) {
     if PostMessageW(w, WM_SYSCOMMAND, SC_MINIMIZE as usize, 0) == 0 {
@@ -80,7 +85,7 @@ unsafe fn send_minimize(w: HWND) {
 }
 
 unsafe fn undo_cancelled_restore(w: HWND, was_max: bool) {
-    if IsWindow(w) == 0 { return; }
+    if IsWindow(w) == 0 || IsWindowVisible(w) == 0 { return; }
     if was_max { set_maximized(w, true); }
     send_minimize(w);
 }
@@ -88,7 +93,7 @@ unsafe fn undo_cancelled_restore(w: HWND, was_max: bool) {
 /// Minimizes a window as the Windows taskbar does: the app gets the command and can act on it, for example go to the tray
 /// (#2319). A window that may not be sent it (an administrator's program) is minimized directly.
 pub(crate) unsafe fn minimize(w: HWND) {
-    switch::on_minimize();
+    switch::on_minimize(w as usize);
     note_minimize(w);
     send_minimize(w);
 }
@@ -166,8 +171,8 @@ unsafe fn bring_ex(w: HWND, fast: bool, epoch: u64) {
     if !switch::is_active(epoch) {
         return;
     }
-    let remembered = take_maximized(w);
-    let was_max = was_iconic && (remembered || (placed && wp.flags & RESTORE_TO_MAX != 0));
+    let remembered = was_iconic && take_maximized(w);
+    let was_max = remembered || (was_iconic && placed && wp.flags & RESTORE_TO_MAX != 0);
     if was_max && placed {
         let ran = switch::run_restore(
             epoch,

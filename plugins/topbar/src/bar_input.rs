@@ -136,6 +136,7 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
                 return step_desktops(-steps as isize);
             }
             if !wins.is_empty() {
+                KillTimer(hwnd, 2);
                 hide_tip(hwnd);
                 thumbs::hide_preview();
                 return wheel_window(&wins, steps);
