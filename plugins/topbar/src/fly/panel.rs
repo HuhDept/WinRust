@@ -87,7 +87,9 @@ pub(super) fn detach_for_replace() -> HWND {
 }
 
 /// Closes without the fade (another flyout replaces it, an app is launched from Start, or a fullscreen app needs the screen).
-pub fn close_now() { close_with(true, false); }
+pub fn close_now() {
+    close_with(true, false);
+}
 
 const GHOST_MAX_AGE_MS: u64 = 500;
 

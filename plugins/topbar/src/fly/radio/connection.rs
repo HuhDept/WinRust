@@ -83,11 +83,16 @@ impl Attempt {
     /// If registration is unavailable, the snapshot and deadline still work.
     pub(super) unsafe fn watch(&mut self, handle: HANDLE) {
         self.handle = handle;
-        WlanRegisterNotification(handle, WLAN_NOTIFICATION_SOURCE_ACM, 0, Some(notification),
+        let rc = WlanRegisterNotification(handle, WLAN_NOTIFICATION_SOURCE_ACM, 0, Some(notification),
             Arc::as_ptr(&self.listener).cast(), null(), null_mut());
+        if rc != 0 {
+            trace_error("WlanRegisterNotification", rc);
+        }
     }
 
     pub(in crate::fly) fn matches(&self, n: &Net) -> bool {
+        // A second adapter joining the same SSID may have no row of its own.
+        // Its way can appear on several connected rows. Keep their status intact.
         n.ssid == self.listener.ssid && (same_adapter(&n.g, &self.listener.g)
             || (!n.connected && n.ways.iter().any(|w| same_adapter(&w.g, &self.listener.g))))
     }
@@ -99,12 +104,23 @@ impl Attempt {
     }
 }
 
+fn trace_error(api: &str, code: u32) {
+    use windows_sys::Win32::System::Diagnostics::Debug::OutputDebugStringW;
+    let message = wide(&format!("topbar Wi-Fi: {api} failed ({code})\n"));
+    unsafe { OutputDebugStringW(message.as_ptr()); }
+}
+
 impl Drop for Attempt {
     fn drop(&mut self) {
-        // WlanCloseHandle waits for callbacks. Never close from notification
-        // itself, or hold a lock it needs. Keep the context alive if close fails.
-        if !self.handle.is_null() && unsafe { WlanCloseHandle(self.handle, null()) } != 0 {
+        if self.handle.is_null() { return; }
+        // Close discards pending notifications and waits for running callbacks.
+        // Never close from the callback or hold a lock it needs.
+        // https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/nf-wlanapi-wlanclosehandle#remarks
+        let rc = unsafe { WlanCloseHandle(self.handle, null()) };
+        if rc != 0 {
+            // Windows may still use the borrowed context if close failed.
             std::mem::forget(self.listener.clone());
+            trace_error("WlanCloseHandle", rc);
         }
     }
 }
@@ -240,6 +256,18 @@ mod tests {
         assert!(!a.matches(&other_connected[0]));
         CONNECTING.set(Some(a));
         reconcile(&other_connected);
+        assert!(CONNECTING.with_borrow(Option::is_some));
+        let two_connected = adapters::merge(vec![
+            ("one".into(), vec![row(1, 40, false)]),
+            ("two".into(), vec![row(2, 80, true)]),
+            ("three".into(), vec![row(3, 60, true)]),
+        ]);
+        assert_eq!(two_connected.len(), 2);
+        CONNECTING.with_borrow(|slot| {
+            let pending = slot.as_ref().unwrap();
+            assert!(two_connected.iter().all(|n| !pending.matches(n)));
+        });
+        reconcile(&two_connected);
         assert!(CONNECTING.with_borrow(Option::is_some));
         reconcile(&scan(true, true));
         assert!(CONNECTING.with_borrow(Option::is_none));
