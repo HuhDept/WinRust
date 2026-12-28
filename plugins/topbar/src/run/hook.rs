@@ -3,12 +3,13 @@
 use super::*;
 use super::desktops::lock_pressed;
 use super::hook_match::{
-    InjectedAction, chord_needs_masked_release, held_after, is_win_mask_vk, match_touchpad_gesture,
-    should_open_start_on_win_up, should_swallow_win_down, step_injected_gesture, volume_key,
+    chord_needs_masked_release, held_after, is_win_mask_vk,
+    should_open_start_on_win_up, should_swallow_win_down, volume_key,
 };
 use super::hook_shortcuts::handle_shortcuts;
+use super::injected::handle_injected_gesture;
 use super::synth::{
-    dispatch_touchpad_gesture, mask_injected_win_release, note_suppress, queue_alt_up, queue_enter_switch, queue_mask,
+    note_suppress, queue_alt_up, queue_enter_switch, queue_mask,
     queue_release, remote_win, should_probe_win, track_alt_key, track_win_key,
 };
 
@@ -58,18 +59,10 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 return 1;
             }
         }
-        // Precision Touchpad gestures arrive as injected Win chords (tap -> Win+Ctrl+Shift+F22, swipe down -> Win+D,
-        // swipe up -> Win+Tab). Injected keys are skipped below, so handle them here and mask Win's release with 0xE8.
-        if k.flags & LLKHF_INJECTED != 0 {
-            static SWALLOWED: AtomicU32 = AtomicU32::new(0);
-            static MASK_WIN: AtomicBool = AtomicBool::new(false);
-            let g = match_touchpad_gesture(k.vkCode, held_mods(k), REMOTE_FG.load(Relaxed), EXPLORER_UP.load(Relaxed), k.dwExtraInfo == PROBE_TAG);
-            match step_injected_gesture(&SWALLOWED, &MASK_WIN, k.vkCode, down0, g) {
-                InjectedAction::Trigger(g) => { dispatch_touchpad_gesture(g); return 1; }
-                InjectedAction::Swallow => return 1,
-                InjectedAction::MaskWinRelease if mask_injected_win_release(k.vkCode) => return 1,
-                InjectedAction::MaskWinRelease | InjectedAction::Pass => {}
-            }
+        // Precision Touchpad / OEM 3-finger gestures arrive as injected chords (Win+Ctrl+Shift+F22, Win+D, Win+Tab,
+        // Alt+Tab / Ctrl+Alt+Tab + arrows + Alt-up / Enter / Esc). Handle them before skipping injected events below.
+        if k.flags & LLKHF_INJECTED != 0 && handle_injected_gesture(k, down0) {
+            return 1;
         }
         // Ignore our own SendInput capability probe so it never clears WIN_ALONE.
         if k.vkCode == 0xE8 && k.dwExtraInfo == PROBE_TAG {

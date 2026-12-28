@@ -13,15 +13,8 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         hist::invalidate();
         return 0;
     }
-    if msg != 0 && msg == winrust_common::quiet::msg() {
-        quiet::reload(); // the notification centre turned "Do not disturb"
-        notify_ui::on_quiet_changed();
-        return 0;
-    }
-    if msg != 0 && msg == i18n::style::bar_settings_msg() {
-        bar_settings();
-        return 0;
-    }
+    if msg != 0 && msg == winrust_common::quiet::msg() { quiet::reload(); notify_ui::on_quiet_changed(); return 0; }
+    if msg != 0 && msg == i18n::style::bar_settings_msg() { bar_settings(); return 0; }
     if msg == WM_SETTINGCHANGE {
         clear_clock_date(); // regional formats can change during the day
         clear_clock_prefs();
@@ -81,6 +74,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             appbar_new(hwnd);
             hide_taskbar();
             place(hwnd);
+            touchpad::sync_explorer(hwnd);
         }
         return 0;
     }

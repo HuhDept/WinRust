@@ -20,6 +20,8 @@ thread_local! {
     pub(super) static SW_PT: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
     // a game's cursor clip when the switcher opened, and its window: put back on close when we return to it
     pub(super) static SW_CLIP: Cell<Option<(RECT, HWND)>> = const { Cell::new(None) };
+    // ignore transient WA_INACTIVE while force_fg(sw) is attaching threads and taking the foreground
+    static SW_ACTIVATING: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Keep windows on the listed foreground window's monitor, falling back to the pointer
@@ -97,7 +99,9 @@ pub(super) unsafe fn alt_tab(back: bool, by_row: bool) {
         sw_layout(sw);
         outside_click::watch();
         // Own the foreground until the handoff, even when the cursor was not clipped.
+        SW_ACTIVATING.set(true);
         force_fg(sw);
+        SW_ACTIVATING.set(false);
         InvalidateRect(sw, null(), 0);
     } else {
         navigation::step(sw, back, by_row);
@@ -204,9 +208,7 @@ pub(super) unsafe fn alt_done(cancel: bool) {
     outside_click::unwatch();
     let previous = ORIGIN.take();
     let selected = SW.with_borrow(|(v, i)| v.get(*i).copied()).filter(|&w| IsWindowVisible(w) != 0);
-    let target = if cancel || selected.is_none() {
-        (GetForegroundWindow() == sw && IsWindowVisible(previous) != 0).then_some(previous)
-    } else { selected };
+    let target = if cancel || selected.is_none() { (GetForegroundWindow() == sw && IsWindowVisible(previous) != 0).then_some(previous) } else { selected };
     // Hiding the active popup first gives Windows a chance to reactivate the old app.
     handoff(target, |w| {
         if !cancel { recent::remember(previous, w); }
@@ -214,19 +216,16 @@ pub(super) unsafe fn alt_done(cancel: bool) {
         switch_to_card(w);
     }, || { ShowWindow(sw, SW_HIDE); });
     preview_material::release(sw);
-    SW_HOVER.set(None);
-    SW_ON_X.set(false);
-    SW_CLOSE_PRESS.set(None);
+    SW_HOVER.set(None); SW_ON_X.set(false); SW_CLOSE_PRESS.set(None);
     load::stop();
-    SW_CARDS.with_borrow_mut(|(r, ids)| {
-        thumbs::unregister(sw, ids);
-        r.clear();
-    });
+    SW_CARDS.with_borrow_mut(|(r, ids)| { thumbs::unregister(sw, ids); r.clear(); });
     SW.take();
-    if let Some((c, fg)) = SW_CLIP.take() {
-        if GetForegroundWindow() == fg { ClipCursor(&c); }
-    }
+    if let Some((c, fg)) = SW_CLIP.take() { if GetForegroundWindow() == fg { ClipCursor(&c); } }
     update_remote_fg(GetForegroundWindow());
+}
+
+unsafe fn is_shell_ghost(w: HWND) -> bool {
+    !w.is_null() && IsWindowVisible(w) == 0 && exe_of(w).ends_with("\\shellappruntime.exe")
 }
 
 pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -242,8 +241,13 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
         WM_ERASEBKGND => return 1,
         thumbs::CARD_ICON_READY => thumbs::take_exe_icons(),
         load::SW_LOAD => load::card(hwnd, wp, lp),
+        msg if msg == winrust_common::fg::WM_FORCE => { winrust_common::fg::take_foreground(hwnd); return 0; }
         WM_MOUSEACTIVATE => return MA_NOACTIVATE as isize,
-        WM_ACTIVATE if (wp & 0xffff) == WA_INACTIVE as usize => if SWITCHING.swap(false, Relaxed) && IsWindowVisible(hwnd) != 0 { alt_done(true); },
+        WM_ACTIVATE if (wp & 0xffff) == WA_INACTIVE as usize => {
+            let other = if lp != 0 { lp as HWND } else { GetForegroundWindow() };
+            if is_shell_ghost(other) { PostMessageW(hwnd, winrust_common::fg::WM_FORCE, 0, 0); }
+            else if !SW_ACTIVATING.get() && SWITCHING.swap(false, Relaxed) && IsWindowVisible(hwnd) != 0 { alt_done(true); }
+        }
         WM_MOUSEMOVE => {
             if SW_PT.get().is_some_and(|p| nudged(p, cursor(), sc(10))) {
                 return 0;

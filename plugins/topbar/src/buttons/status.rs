@@ -144,6 +144,9 @@ pub(crate) fn refresh_status() {
         } else if !was_up && up {
             hide_taskbar_if_shown();
         }
+        if was_up != up {
+            touchpad::sync_explorer(BAR.load(Relaxed) as HWND);
+        }
         let pop = should_pop_toasts(up, tray_vis, shell_exp, native_host, toast_mode_from_opt(opt(Opt::NoToasts)));
         let mac_bell = mac_dock() && i18n::style::glass_cfg().bell;
         notif::set_pop_allowed(pop);

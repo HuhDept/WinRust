@@ -42,6 +42,10 @@ impl Frames {
     /// One report: its contact count (None or 0 when it continues a frame) and the fingers read from it as (touching, point).
     /// Calls `done` with each complete frame's touching points; an unfinished frame is given as it is when the next one starts.
     pub(crate) fn report(&mut self, count: Option<u32>, fingers: impl IntoIterator<Item = (bool, (f32, f32))>, mut done: impl FnMut(&[(f32, f32)])) {
+        if count == Some(0) && self.expected == 0 {
+            done(&[]);
+            return;
+        }
         if let Some(c) = count.filter(|&c| c > 0) {
             if self.seen > 0 {
                 done(&self.pts);
@@ -118,5 +122,12 @@ mod tests {
         assert_eq!(out, vec![vec![(1.0, 1.0), (2.0, 1.0)], vec![(5.0, 5.0)]]);
         // reports with no frame started are ignored
         assert!(run(&mut f, None, &[(true, (1.0, 1.0))]).is_empty());
+    }
+
+    #[test]
+    fn zero_contact_count_between_frames_reports_empty_frame() {
+        let mut f = Frames::default();
+        assert_eq!(run(&mut f, Some(1), &[(true, (2.0, 3.0))]), vec![vec![(2.0, 3.0)]]);
+        assert_eq!(run(&mut f, Some(0), &[(false, (2.0, 3.0))]), vec![Vec::<(f32, f32)>::new()]);
     }
 }

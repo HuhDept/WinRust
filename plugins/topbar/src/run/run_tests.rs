@@ -664,3 +664,115 @@ fn win_ctrl_t_and_third_party_win_chords_pass_through_without_explorer() {
     assert!(!is_win_mask_vk(VK_LWIN as u32, true));
     assert!(!is_win_mask_vk(VK_LWIN as u32, false));
 }
+
+#[test]
+fn injected_switch_handles_alt_tab_arrows_and_alt_release_commit() {
+    use super::{PROBE_TAG, SYNTH_TAG, VK_LEFT, VK_LMENU, VK_RIGHT, VK_TAB};
+    use super::injected::{InjectedSwitchAction, InjectedSwitchState, is_own_synth};
+    use super::sc::{MOD_ALT, MOD_SHIFT};
+
+    assert!(is_own_synth(PROBE_TAG));
+    assert!(is_own_synth(SYNTH_TAG));
+    assert!(!is_own_synth(0));
+
+    let mut st = InjectedSwitchState::default();
+    assert_eq!(st.step(VK_LMENU as u32, true, 0, false, false, false), InjectedSwitchAction::Pass);
+    assert_eq!(st.step(VK_TAB as u32, true, MOD_ALT, false, false, false), InjectedSwitchAction::Step { back: false });
+    assert_eq!(st.step(VK_TAB as u32, false, MOD_ALT, true, false, false), InjectedSwitchAction::Swallow);
+    assert_eq!(st.step(VK_RIGHT as u32, true, MOD_ALT, true, false, false), InjectedSwitchAction::Step { back: false });
+    assert_eq!(st.step(VK_RIGHT as u32, false, MOD_ALT, true, false, false), InjectedSwitchAction::Swallow);
+    assert_eq!(st.step(VK_LEFT as u32, true, MOD_ALT, true, false, false), InjectedSwitchAction::Step { back: true });
+    assert_eq!(st.step(VK_LEFT as u32, false, MOD_ALT, true, false, false), InjectedSwitchAction::Swallow);
+    assert_eq!(st.step(VK_TAB as u32, true, MOD_ALT | MOD_SHIFT, true, false, false), InjectedSwitchAction::Step { back: true });
+    assert_eq!(st.step(VK_TAB as u32, false, MOD_ALT | MOD_SHIFT, true, false, false), InjectedSwitchAction::Swallow);
+    assert_eq!(st.step(VK_LMENU as u32, false, 0, true, false, false), InjectedSwitchAction::CommitAlt);
+    assert_eq!(st, InjectedSwitchState::default());
+}
+
+#[test]
+fn injected_switch_handles_ctrl_alt_tab_with_enter_and_esc() {
+    use super::{VK_DOWN, VK_ESCAPE, VK_LMENU, VK_RETURN, VK_RIGHT, VK_TAB, VK_UP};
+    use super::injected::{InjectedSwitchAction, InjectedSwitchState};
+    use super::sc::{MOD_ALT, MOD_CONTROL};
+
+    let mut st = InjectedSwitchState::default();
+    assert_eq!(st.step(VK_LMENU as u32, true, 0, false, false, false), InjectedSwitchAction::Pass);
+    assert_eq!(st.step(VK_TAB as u32, true, MOD_ALT | MOD_CONTROL, false, false, false), InjectedSwitchAction::Step { back: false });
+    assert_eq!(st.step(VK_TAB as u32, false, MOD_ALT | MOD_CONTROL, true, false, false), InjectedSwitchAction::Swallow);
+    assert_eq!(st.step(VK_LMENU as u32, false, 0, true, false, false), InjectedSwitchAction::MaskAltRelease);
+    assert_eq!(st.step(VK_RIGHT as u32, true, 0, true, false, false), InjectedSwitchAction::Step { back: false });
+    assert_eq!(st.step(VK_RIGHT as u32, false, 0, true, false, false), InjectedSwitchAction::Swallow);
+    assert_eq!(st.step(VK_UP as u32, true, 0, true, false, false), InjectedSwitchAction::Step { back: true });
+    assert_eq!(st.step(VK_UP as u32, false, 0, true, false, false), InjectedSwitchAction::Swallow);
+    assert_eq!(st.step(VK_DOWN as u32, true, 0, true, false, false), InjectedSwitchAction::Step { back: false });
+    assert_eq!(st.step(VK_DOWN as u32, false, 0, true, false, false), InjectedSwitchAction::Swallow);
+    assert_eq!(st.step(VK_RETURN as u32, true, 0, true, false, false), InjectedSwitchAction::CommitEnter);
+    assert_eq!(st.step(VK_RETURN as u32, false, 0, false, false, false), InjectedSwitchAction::Swallow);
+    assert_eq!(st, InjectedSwitchState::default());
+
+    assert_eq!(st.step(VK_TAB as u32, true, MOD_ALT | MOD_CONTROL, false, false, false), InjectedSwitchAction::Step { back: false });
+    assert_eq!(st.step(VK_TAB as u32, false, MOD_ALT | MOD_CONTROL, true, false, false), InjectedSwitchAction::Swallow);
+    assert_eq!(st.step(VK_LMENU as u32, false, 0, true, false, false), InjectedSwitchAction::MaskAltRelease);
+    assert_eq!(st.step(VK_ESCAPE as u32, true, 0, true, false, false), InjectedSwitchAction::Cancel);
+    assert_eq!(st.step(VK_ESCAPE as u32, false, 0, false, false, false), InjectedSwitchAction::Swallow);
+    assert_eq!(st, InjectedSwitchState::default());
+}
+
+#[test]
+fn injected_switch_handles_cancel_external_close_and_lost_alt_up() {
+    use super::{VK_ESCAPE, VK_LMENU, VK_TAB};
+    use super::injected::{InjectedSwitchAction, InjectedSwitchState};
+    use super::sc::MOD_ALT;
+
+    let mut st = InjectedSwitchState::default();
+    assert_eq!(st.step(VK_LMENU as u32, true, 0, false, false, false), InjectedSwitchAction::Pass);
+    assert_eq!(st.step(VK_TAB as u32, true, MOD_ALT, false, false, false), InjectedSwitchAction::Step { back: false });
+    assert_eq!(st.step(VK_TAB as u32, false, MOD_ALT, true, false, false), InjectedSwitchAction::Swallow);
+    assert_eq!(st.step(VK_ESCAPE as u32, true, MOD_ALT, true, false, false), InjectedSwitchAction::Cancel);
+    assert_eq!(st.step(VK_ESCAPE as u32, false, MOD_ALT, false, false, false), InjectedSwitchAction::Swallow);
+    assert_eq!(st.step(VK_LMENU as u32, false, 0, false, false, false), InjectedSwitchAction::MaskAltRelease);
+    assert_eq!(st, InjectedSwitchState::default());
+
+    assert_eq!(st.step(VK_LMENU as u32, true, 0, false, false, false), InjectedSwitchAction::Pass);
+    assert_eq!(st.step(VK_TAB as u32, true, MOD_ALT, false, false, false), InjectedSwitchAction::Step { back: false });
+    assert_eq!(st.step(VK_TAB as u32, false, MOD_ALT, false, false, false), InjectedSwitchAction::Swallow);
+    assert_eq!(st.step(VK_LMENU as u32, false, 0, false, false, false), InjectedSwitchAction::MaskAltRelease);
+    assert_eq!(st, InjectedSwitchState::default());
+
+    assert_eq!(st.step(VK_TAB as u32, true, MOD_ALT, false, false, false), InjectedSwitchAction::Step { back: false });
+    assert_eq!(st.step(VK_LMENU as u32, true, 0, false, false, false), InjectedSwitchAction::Pass);
+    assert_eq!(st, InjectedSwitchState::default());
+    assert_eq!(st.step(VK_LMENU as u32, false, 0, false, false, false), InjectedSwitchAction::Pass);
+}
+
+#[test]
+fn injected_switch_ignores_remote_fg_own_synth_and_four_finger_desktop_swipes() {
+    use super::{VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_TAB};
+    use super::injected::{InjectedSwitchAction, InjectedSwitchState};
+    use super::sc::{MOD_ALT, MOD_CONTROL, MOD_WIN};
+
+    let mut st = InjectedSwitchState::default();
+
+    for (vk, down, mods, switching) in [
+        (VK_LMENU as u32, true, 0, false),
+        (VK_TAB as u32, true, MOD_ALT, false),
+        (VK_TAB as u32, true, MOD_CONTROL | MOD_ALT, false),
+        (VK_RIGHT as u32, true, MOD_ALT, true),
+        (VK_RETURN as u32, true, 0, true),
+        (VK_ESCAPE as u32, true, 0, true),
+        (VK_LMENU as u32, false, 0, true),
+    ] {
+        assert_eq!(st.step(vk, down, mods, switching, true, false), InjectedSwitchAction::Pass);
+    }
+
+    assert_eq!(st.step(VK_TAB as u32, true, MOD_ALT, false, false, false), InjectedSwitchAction::Step { back: false });
+    let before = st;
+    assert_eq!(st.step(VK_LMENU as u32, false, 0, true, false, true), InjectedSwitchAction::Pass);
+    assert_eq!(st.step(VK_TAB as u32, true, MOD_ALT, true, false, true), InjectedSwitchAction::Pass);
+    assert_eq!(st, before);
+
+    for vk in [VK_LEFT as u32, VK_RIGHT as u32] {
+        assert_eq!(st.step(vk, true, MOD_WIN | MOD_CONTROL, false, false, false), InjectedSwitchAction::Pass);
+        assert_eq!(st.step(vk, true, MOD_WIN | MOD_CONTROL, true, false, false), InjectedSwitchAction::Pass);
+    }
+}
