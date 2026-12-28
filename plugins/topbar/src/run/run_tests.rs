@@ -318,6 +318,9 @@ fn detects_remote_desktop_and_vm_windows_without_catching_dialogs_or_local_apps(
         ("SDL_app", "Moonlight.exe"),
         ("VMUIFrame", "vmware.exe"),
         ("VMPlayerFrame", "vmplayer.exe"),
+        ("Session", "Horizon-Protocol.exe"),
+        ("Session", "vmware-remotemks.exe"),
+        ("Session", "remotemks.exe"),
         ("QWidget", "VirtualBoxVM.exe"),
         ("HwndWrapper[vmconnect.exe]", "vmconnect.exe"),
         ("SDL_app", "qemu-system-x86_64.exe"),
@@ -328,6 +331,8 @@ fn detects_remote_desktop_and_vm_windows_without_catching_dialogs_or_local_apps(
     // Standard dialogs on remote clients and ordinary local apps stay local
     assert!(!is_remote_desktop_window("#32770", "SunloginClient.exe"));
     assert!(!is_remote_desktop_window("#32768", "ToDesk.exe"));
+    assert!(!is_remote_desktop_window("#32770", "horizon-protocol.exe"));
+    assert!(!is_remote_desktop_window("Session", "horizon-client.exe"));
     assert!(!is_remote_desktop_window("Chrome_WidgetWin_1", "chrome.exe"));
     assert!(!is_remote_desktop_window("CabinetWClass", "explorer.exe"));
     assert!(!is_remote_desktop_window("QWidget", "obs64.exe"));
