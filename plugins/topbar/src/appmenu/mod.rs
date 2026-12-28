@@ -153,7 +153,7 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
         }
         let (show_min, show_restore) = group::window_actions(&wins);
         if show_min {
-            items.push((fly::MItem::new(t!("Свернуть все окна", "Minimize all windows", ar: "تصغير كل النوافذ", ja: "すべてのウィンドウを最小化", pt: "Minimizar todas as janelas", zh: "最小化所有窗口", es: "Minimizar todas las ventanas", de: "Alle Fenster minimieren", fr: "Réduire toutes les fenêtres", tr: "Tüm pencereleri simge durumuna küçült", tw: "將所有視窗最小化", uk: "Згорнути всі вікна", cs: "Minimalizovat všechna okna", ko: "모든 창 최소화", pl: "Zminimalizuj wszystkie okna")), A::MinimizeAll));
+            items.push((fly::MItem::new(t!("Свернуть все окна", "Minimize all windows", ar: "تصغير كل النوافذ", ja: "すべてのウィンドウを最小化", pt: "Minimizar todas as janelas", zh: "最小化所有窗口", es: "Minimizar todas las ventanas", de: "Alle Fenster minimieren", fr: "Réduire toutes les fenêtres", tr: "Tüm pencereleri küçült", tw: "將所有視窗最小化", uk: "Згорнути всі вікна", cs: "Minimalizovat všechna okna", ko: "모든 창 최소화", pl: "Zminimalizuj wszystkie okna")), A::MinimizeAll));
         }
         if show_restore {
             items.push((fly::MItem::new(t!("Восстановить все окна", "Restore all windows", ar: "استعادة كل النوافذ", ja: "すべてのウィンドウを元に戻す", pt: "Restaurar todas as janelas", zh: "还原所有窗口", es: "Restaurar todas las ventanas", de: "Alle Fenster wiederherstellen", fr: "Restaurer toutes les fenêtres", tr: "Tüm pencereleri geri yükle", tw: "還原所有視窗", uk: "Відновити всі вікна", cs: "Obnovit všechna okna", ko: "모든 창 복원", pl: "Przywróć wszystkie okna")), A::RestoreAll));
