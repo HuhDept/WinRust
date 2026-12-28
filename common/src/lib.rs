@@ -33,6 +33,7 @@ pub mod fg;
 pub mod files;
 pub mod icons;
 pub mod install;
+pub mod ipv4_backup;
 pub mod journal;
 pub mod launch;
 pub mod live_wallpaper;

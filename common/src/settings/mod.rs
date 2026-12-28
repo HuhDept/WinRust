@@ -3,6 +3,7 @@
 //! start Explorer for as long as Settings is open, then end it again, which keeps the RAM saving. Done on a background thread:
 //! it waits for processes, a hook or UI thread must not. Shared by Win+I (reshell) and the topbar's menus.
 mod explorer;
+mod tray;
 
 /// WinRust created this volatile marker to suppress an autostart pass.
 pub const AUTOSTART_SUPPRESSED: &str = "WinRustSuppressed";
@@ -11,6 +12,7 @@ pub use explorer::{
     ensure_explorer_shell, explorer_comes, explorer_lent, explorer_ready, explorer_shell,
     mark_autostart_done, suppress_runtime_run, wait_for_explorer,
 };
+pub use tray::{ShellTray, find_shell_tray_wnd, find_shell_tray_wnd_excluding, find_shell_tray_wnds_excluding};
 
 use crate::proc;
 use explorer::{

@@ -228,9 +228,7 @@ pub(crate) fn bar_uninstall() -> Result<(), String> {
     if !rx_dir().join("rust-explorer.exe").is_file() {
         winrust_common::settings::ensure_explorer_shell(); // with rust-explorer still there, rs-shell keeps the session
     }
-    if r.is_ok() {
-        tool_remove("topbar"); // a failed restore keeps the exe, so the uninstall can be repeated
-    }
+    let r = r.and_then(|()| tool_remove("topbar")); // a failed restore keeps the exe, so the uninstall can be repeated
     if let Some(ref j) = journal {
         j.finish_if(r.is_ok() && !bar_dir().join("topbar.exe").is_file());
     }
