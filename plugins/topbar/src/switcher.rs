@@ -45,7 +45,8 @@ pub(super) unsafe fn alt_tab(back: bool, by_row: bool) {
     if IsWindowVisible(sw) == 0 {
         if by_row { return; } // A queued arrow must not reopen a dismissed switcher.
         let mut v = alt_tab_windows(); // z-order: the active window first, then the one before it
-        let front = GetForegroundWindow(); // one snapshot: the order and the per-monitor pick must agree on the active window
+        let fg = GetForegroundWindow(); // keep the actual popup for cancellation and cursor restoration
+        let front = recent::card_for(fg, &v).unwrap_or(fg);
         // per monitor: only the windows on the active window's monitor (the pointer's when the active window is not listed,
         // e.g. the desktop or the bar), shown on that monitor; one window or none too, never another monitor's. A minimized
         // window counts on the monitor of its restore rectangle (MonitorFromWindow uses it), where it comes back.
@@ -86,7 +87,6 @@ pub(super) unsafe fn alt_tab(back: bool, by_row: bool) {
         // pointer snaps back the moment it leaves the cards. Take the focus (as the system switcher does) so the game lets
         // the pointer go anywhere, and release the clip too in case it keeps it without the focus.
         let mut c: RECT = zeroed();
-        let fg = GetForegroundWindow();
         ORIGIN.set(fg);
         SW_CLIP.set(None);
         if GetClipCursor(&mut c) != 0 && clipped(&c) {
