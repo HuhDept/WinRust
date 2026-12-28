@@ -33,6 +33,12 @@ fn main() {
     winrust_common::launch::trust_env();
     winrust_common::utf8_console();
     let args: Vec<String> = winrust_common::launch::args().skip(1).collect();
+    for flag in args.iter().filter(|a| a.starts_with("--")) {
+        if !matches!(flag.as_str(), "--apply" | "--undo" | "--status") {
+            eprintln!("unknown option '{flag}' (--apply, --undo, --status)");
+            std::process::exit(2);
+        }
+    }
     let names: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
     let mut groups = vec![];
     for g in &names {
