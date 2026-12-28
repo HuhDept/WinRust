@@ -136,11 +136,14 @@ impl ThemeExtra {
 
 fn pct_encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        if matches!(b, b'%' | b';' | b'=' | b'\t' | b'\r' | b'\n') {
-            out.push_str(&format!("%{b:02X}"));
+    for ch in s.chars() {
+        if matches!(ch, '%' | ';' | '=' | '\t' | '\r' | '\n') {
+            let mut buf = [0u8; 4];
+            for b in ch.encode_utf8(&mut buf).bytes() {
+                out.push_str(&format!("%{b:02X}"));
+            }
         } else {
-            out.push(b as char);
+            out.push(ch);
         }
     }
     out
@@ -184,7 +187,7 @@ mod tests {
     fn full_extra_round_trips_and_preserves_special_font_chars() {
         let e = ThemeExtra {
             corners: Some(Corners::Square),
-            font: Some("My;Font=100%".into()),
+            font: Some("微软雅黑;ПТ=100%".into()),
             aurora: Some(false),
             icon_var: Some(1),
             explorer_look: Some(2),
@@ -200,7 +203,7 @@ mod tests {
         assert!(!e.is_empty());
         let text = e.format();
         assert!(!text.contains(['\t', '\r', '\n']));
-        assert!(text.contains("font=My%3BFont%3D100%25"));
+        assert!(text.contains("font=微软雅黑%3BПТ%3D100%25"));
         assert_eq!(ThemeExtra::parse(&text), e);
     }
 

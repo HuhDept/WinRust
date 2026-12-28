@@ -2,8 +2,8 @@
 use super::{
     AutoHide, Corners, Style, ThemeExtra, align_left, bar_opacity, bar_size, broadcast, clear_tray_all,
     colors_text, corners, custom_ui_font, floating, icon_size, parse_colors, read_colors, read_file,
-    reset_side, save_colors, set_align_left, set_alttab_per_monitor, set_autohide_mode, set_bar_opacity,
-    set_bar_size, set_custom_ui_font, set_floating, set_icon_size, set_start_left, set_style, side,
+    reset_side, save_colors, set_align_left, set_alttab_per_monitor, set_autohide_mode,
+    set_bar_size, set_custom_ui_font, set_floating, set_icon_size, set_start_left,
     start_left, style, tools_style, try_set_align_left, try_set_bar_size, try_set_corners,
     try_set_icon_size, try_set_side, try_set_start_left, try_set_tools_style, windows_looks, write_file,
 };
@@ -54,6 +54,8 @@ impl Theme {
     /// `aurora` and `flat_bar` are populated by `rust-settings`.
     pub fn current_full(name: &str) -> Theme {
         let mut t = Self::current(name);
+        let explicit_side = read_file("side.txt")
+            .and_then(|s| super::SIDES.into_iter().find(|x| x.name().eq_ignore_ascii_case(s.trim())));
         t.extra = ThemeExtra {
             corners: Some(corners()),
             font: custom_ui_font(),
@@ -61,7 +63,7 @@ impl Theme {
             icon_var: Some(crate::icons::variant()),
             explorer_look: Some(crate::icons::explorer_look()),
             tools: Some(tools_style()),
-            side: Some(side()),
+            side: explicit_side,
             bar_size: Some(bar_size()),
             icon_size: Some(icon_size()),
             align_left: Some(align_left()),
@@ -71,22 +73,33 @@ impl Theme {
         };
         t
     }
+    /// Switches every WinRust window to this look, returning the first I/O error if a write is refused.
+    /// Skips uninstalled fonts; when `clear_font_if_none` is true, `extra.font == None` clears any custom UI font.
+    pub fn try_apply(&self, clear_font_if_none: bool) -> std::io::Result<()> {
+        super::try_set_bar_opacity(self.opacity)?;
+        save_colors(self.colors)?;
+        if let Some(c) = self.extra.corners { try_set_corners(c)?; }
+        match self.extra.font.as_deref() {
+            Some(f) if super::font_family_installed(f) => { set_custom_ui_font(f).map_err(std::io::Error::other)?; }
+            Some(_) => {}
+            None if clear_font_if_none => { set_custom_ui_font("").map_err(std::io::Error::other)?; }
+            None => {}
+        }
+        if let Some(v) = self.extra.icon_var { crate::icons::try_set_variant(v)?; }
+        if let Some(v) = self.extra.explorer_look { crate::icons::try_set_explorer_look(v)?; }
+        if let Some(t) = self.extra.tools { try_set_tools_style(t)?; }
+        if let Some(s) = self.extra.side { try_set_side(s)?; }
+        if let Some(v) = self.extra.bar_size { try_set_bar_size(v)?; }
+        if let Some(v) = self.extra.icon_size { try_set_icon_size(v)?; }
+        if let Some(b) = self.extra.align_left { try_set_align_left(b)?; }
+        if let Some(b) = self.extra.start_left { try_set_start_left(b)?; }
+        if let Some(b) = self.extra.floating { set_floating(b); }
+        super::try_set_style(self.style)?;
+        Ok(())
+    }
     /// Switches every WinRust window to this look, applying only the extended fields that are `Some`.
     pub fn apply(&self) {
-        set_bar_opacity(self.opacity);
-        let _ = save_colors(self.colors);
-        if let Some(c) = self.extra.corners { let _ = try_set_corners(c); }
-        if let Some(f) = self.extra.font.as_deref() { let _ = set_custom_ui_font(f); }
-        if let Some(v) = self.extra.icon_var { let _ = crate::icons::try_set_variant(v); }
-        if let Some(v) = self.extra.explorer_look { let _ = crate::icons::try_set_explorer_look(v); }
-        if let Some(t) = self.extra.tools { let _ = try_set_tools_style(t); }
-        if let Some(s) = self.extra.side { let _ = try_set_side(s); }
-        if let Some(v) = self.extra.bar_size { let _ = try_set_bar_size(v); }
-        if let Some(v) = self.extra.icon_size { let _ = try_set_icon_size(v); }
-        if let Some(b) = self.extra.align_left { let _ = try_set_align_left(b); }
-        if let Some(b) = self.extra.start_left { let _ = try_set_start_left(b); }
-        if let Some(b) = self.extra.floating { set_floating(b); }
-        set_style(self.style);
+        let _ = self.try_apply(false);
     }
     /// A single-line code that carries this look, for chat or Discord.
     pub fn share_code(&self) -> String {
@@ -162,10 +175,16 @@ pub fn themes() -> Vec<Theme> {
     read_file("themes.txt").unwrap_or_default().trim_start_matches('\u{FEFF}').lines().filter_map(Theme::parse).collect()
 }
 
-pub fn save_themes(t: &[Theme]) {
-    if write_file("themes.txt", &t.iter().map(|t| t.line() + "\n").collect::<String>()).is_ok() && windows_looks::reload() {
+pub fn try_save_themes(t: &[Theme]) -> std::io::Result<()> {
+    write_file("themes.txt", &t.iter().map(|t| t.line() + "\n").collect::<String>())?;
+    if windows_looks::reload() {
         broadcast();
     }
+    Ok(())
+}
+
+pub fn save_themes(t: &[Theme]) {
+    let _ = try_save_themes(t);
 }
 
 /// The saved looks as text: one look per line, the same lines `themes.txt` carries — what an export writes and

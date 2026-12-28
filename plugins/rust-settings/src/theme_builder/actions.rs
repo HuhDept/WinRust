@@ -36,25 +36,29 @@ fn replace_personal_rows(new_rows: Vec<Row>) {
 
 /// Applies `t` to the system. Respects `atmos::current().is_some()` (never writes `atmosphere.txt`
 /// and does not overwrite custom colours or Aurora while an Atmosphere preset is active).
-unsafe fn apply_theme(hwnd: HWND, t: &st::Theme) {
+unsafe fn apply_theme(hwnd: HWND, t: &st::Theme) -> std::io::Result<()> {
     let locked = st::atmos::current().is_some();
     if locked {
-        st::set_bar_opacity(t.opacity);
-        if let Some(c) = t.extra.corners { let _ = st::try_set_corners(c); }
-        if let Some(f) = t.extra.font.as_deref() { let _ = st::set_custom_ui_font(f); }
-        if let Some(v) = t.extra.icon_var { let _ = winrust_common::icons::try_set_variant(v); }
-        if let Some(v) = t.extra.explorer_look { let _ = winrust_common::icons::try_set_explorer_look(v); }
-        if let Some(tools) = t.extra.tools { let _ = st::try_set_tools_style(tools); }
-        if let Some(s) = t.extra.side { let _ = st::try_set_side(s); }
-        if let Some(v) = t.extra.bar_size { let _ = st::try_set_bar_size(v); }
-        if let Some(v) = t.extra.icon_size { let _ = st::try_set_icon_size(v); }
-        if let Some(b) = t.extra.align_left { let _ = st::try_set_align_left(b); }
-        if let Some(b) = t.extra.start_left { let _ = st::try_set_start_left(b); }
+        st::try_set_bar_opacity(t.opacity)?;
+        if let Some(c) = t.extra.corners { st::try_set_corners(c)?; }
+        match t.extra.font.as_deref() {
+            Some(f) if st::font_family_installed(f) => { st::set_custom_ui_font(f).map_err(std::io::Error::other)?; }
+            Some(_) => {}
+            None => { st::set_custom_ui_font("").map_err(std::io::Error::other)?; }
+        }
+        if let Some(v) = t.extra.icon_var { winrust_common::icons::try_set_variant(v)?; }
+        if let Some(v) = t.extra.explorer_look { winrust_common::icons::try_set_explorer_look(v)?; }
+        if let Some(tools) = t.extra.tools { st::try_set_tools_style(tools)?; }
+        if let Some(s) = t.extra.side { st::try_set_side(s)?; }
+        if let Some(v) = t.extra.bar_size { st::try_set_bar_size(v)?; }
+        if let Some(v) = t.extra.icon_size { st::try_set_icon_size(v)?; }
+        if let Some(b) = t.extra.align_left { st::try_set_align_left(b)?; }
+        if let Some(b) = t.extra.start_left { st::try_set_start_left(b)?; }
         if let Some(b) = t.extra.floating { st::set_floating(b); }
-        st::set_style(t.style);
+        st::try_set_style(t.style)?;
     } else {
-        t.apply();
-        if let Some(a) = t.extra.aurora { let _ = glass::set_aurora_enabled(a); }
+        t.try_apply(true)?;
+        if let Some(a) = t.extra.aurora { glass::set_aurora_enabled(a)?; }
     }
     if let Some(flat) = t.extra.flat_bar {
         topbar_opts::write_opt("topbar-flat.txt", u32::from(flat), 0);
@@ -64,6 +68,7 @@ unsafe fn apply_theme(hwnd: HWND, t: &st::Theme) {
         frame(hwnd);
         refresh_fonts();
     }
+    Ok(())
 }
 
 pub(crate) fn toggle(f: Field) {
@@ -118,9 +123,14 @@ pub(crate) unsafe fn run(hwnd: HWND, action: Action) {
             replace_personal_rows(rows::rows());
         }
         Action::Apply => {
-            if let Some(t) = with_draft_mut(|d| { d.applied = true; d.draft.clone() }) {
-                unsafe { apply_theme(hwnd, &t) };
-                note(t!("Тема применена", "Theme applied", ar: "تم تطبيق السمة", ja: "テーマを適用しました", pt: "Tema aplicado", zh: "已应用主题", cs: "Motiv použit", es: "Tema aplicado", de: "Design angewendet", fr: "Thème appliqué", tr: "Tema uygulandı", tw: "已套用佈景主題", ko: "테마가 적용되었습니다", uk: "Тему застосовано", pl: "Zastosowano motyw").into());
+            if let Some(t) = with_draft(|d| d.draft.clone()) {
+                match unsafe { apply_theme(hwnd, &t) } {
+                    Ok(()) => {
+                        with_draft_mut(|d| d.applied = true);
+                        note(t!("Тема применена", "Theme applied", ar: "تم تطبيق السمة", ja: "テーマを適用しました", pt: "Tema aplicado", zh: "已应用主题", cs: "Motiv použit", es: "Tema aplicado", de: "Design angewendet", fr: "Thème appliqué", tr: "Tema uygulandı", tw: "已套用佈景主題", ko: "테마가 적용되었습니다", uk: "Тему застосовано", pl: "Zastosowano motyw").into());
+                    }
+                    Err(e) => note(e.to_string()),
+                }
             }
         }
         Action::Save => {
@@ -128,7 +138,13 @@ pub(crate) unsafe fn run(hwnd: HWND, action: Action) {
             unsafe { open_prompt(hwnd, Prompt::ThemeName(prefill)) };
         }
         Action::Share => {
-            if let Some(code) = with_draft(|d| d.draft.share_code()) {
+            if let Some(code) = with_draft(|d| {
+                let mut t = d.draft.clone();
+                if t.name.trim().is_empty() {
+                    t.name = t.style.title().to_string();
+                }
+                t.share_code()
+            }) {
                 let ok = unsafe { copy_text(hwnd, &code) };
                 note(if ok {
                     t!("Код темы скопирован в буфер обмена", "Theme code copied to clipboard", ar: "تم نسخ رمز السمة إلى الحافظة", ja: "テーマ コードをクリップボードにコピーしました", pt: "Código do tema copiado", zh: "主题代码已复制到剪贴板", cs: "Kód motivu zkopírován do schránky", es: "Código del tema copiado al portapapeles", de: "Designcode in die Zwischenablage kopiert", fr: "Code du thème copié dans le presse-papiers", tr: "Tema kodu panoya kopyalandı", tw: "佈景主題代碼已複製到剪貼簿", ko: "테마 코드가 클립보드에 복사되었습니다", uk: "Код теми скопійовано в буфер обміну", pl: "Kod motywu skopiowany do schowka")
@@ -140,11 +156,12 @@ pub(crate) unsafe fn run(hwnd: HWND, action: Action) {
         Action::Import => unsafe { open_prompt(hwnd, Prompt::ThemeImport) },
         Action::Restore => {
             if let Some((reapply, orig)) = with_draft_mut(|d| (d.restore(), d.original.clone())) {
-                if reapply {
-                    unsafe { apply_theme(hwnd, &orig) };
-                }
+                let res = if reapply { unsafe { apply_theme(hwnd, &orig) } } else { Ok(()) };
                 replace_personal_rows(rows::rows());
-                note(t!("Исходная тема восстановлена", "Original theme restored", ar: "تمت استعادة السمة الأصلية", ja: "元のテーマに戻しました", pt: "Tema original restaurado", zh: "已恢复原始主题", cs: "Původní motiv obnoven", es: "Tema original restaurado", de: "Ursprüngliches Design wiederhergestellt", fr: "Thème d’origine restauré", tr: "Özgün tema geri yüklendi", tw: "已還原原始佈景主題", ko: "원래 테마가 복원되었습니다", uk: "Початкову тему відновлено", pl: "Przywrócono oryginalny motyw").into());
+                match res {
+                    Ok(()) => note(t!("Исходная тема восстановлена", "Original theme restored", ar: "تمت استعادة السمة الأصلية", ja: "元のテーマに戻しました", pt: "Tema original restaurado", zh: "已恢复原始主题", cs: "Původní motiv obnoven", es: "Tema original restaurado", de: "Ursprüngliches Design wiederhergestellt", fr: "Thème d’origine restauré", tr: "Özgün tema geri yüklendi", tw: "已還原原始佈景主題", ko: "원래 테마가 복원되었습니다", uk: "Початкову тему відновлено", pl: "Przywrócono oryginalny motyw").into()),
+                    Err(e) => note(e.to_string()),
+                }
             }
         }
         Action::Cancel => {
@@ -172,7 +189,7 @@ pub(crate) fn submit_save(raw: &str) -> Result<String, String> {
     } else {
         list.push(t);
     }
-    st::save_themes(&list);
+    st::try_save_themes(&list).map_err(|e| e.to_string())?;
     Ok(tf!("Тема «{}» сохранена", "Saved theme \"{}\"", ar: "تم حفظ السمة \"{}\"", ja: "テーマ「{}」を保存しました", pt: "Tema \"{}\" salvo", zh: "已保存主题“{}”", cs: "Motiv „{}“ uložen", es: "Tema «{}» guardado", de: "Design „{}“ gespeichert", fr: "Thème « {} » enregistré", tr: "\"{}\" teması kaydedildi", tw: "已儲存佈景主題「{}」", ko: "테마 '{}'이(가) 저장되었습니다", uk: "Тему «{}» збережено", pl: "Zapisano motyw „{}”", name))
 }
 
