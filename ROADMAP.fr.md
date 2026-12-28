@@ -10,6 +10,7 @@ Chaque élément indique le niveau de vérification : **tests** (tests unitaires
 
 - **Mélangeur de volume intégré** (*compilé, testé ; jamais lancé sur un système réel*) : le bouton du mélangeur dans les réglages rapides et le menu du haut-parleur ouvrent désormais un panneau intégré avec changement de sortie audio et curseurs par application, au lieu de lancer l’ancien `SndVol.exe`.
 - **Programmes discrets en arrière-plan** (*testé ; jamais lancé sur un système réel, gain non mesuré*) : une nouvelle option de la page Vitesse, désactivée par défaut : les programmes dont toutes les fenêtres sont réduites passent en mode efficacité avec une priorité mémoire plus basse, et retrouvent leur pleine vitesse dès qu’une fenêtre est restaurée.
+- **Canal de mise à jour développeur** (*tests, aperçus UI isolés ; jamais lancé sur un système réel*) : option facultative **Recevoir les versions de développement** (désactivée par défaut) dans Paramètres WinRust → Mises à jour WinRust et dans WinRust Updater. Suit anonymement les builds `main` de `HuhDept/WinRust` en arrière-plan (notification uniquement), télécharge les artefacts non signés dans Paramètres non élevés via Git Credential Manager après vérification SHA-256 (installation manuelle tant que les builds CI ne sont pas signés), gère le suivi par commit à version identique et la reprise d’actualisation des plugins, et propose la restauration Stable vérifiée ou l’attente de la prochaine version Stable.
 
 ### v0.8.9
 

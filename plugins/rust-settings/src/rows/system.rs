@@ -13,10 +13,30 @@ pub(crate) fn app_info(a: &ext::App) -> String {
     super::app_meta::info_text(&a.version, app_size(a), &a.date)
 }
 
+pub(crate) fn normalize_app_query(text: &str) -> String {
+    text.trim().chars().filter(|c| !c.is_control()).take(256).collect::<String>().trim().to_string()
+}
+
 pub(crate) fn filter_apps(a: &mut App, text: &str) {
     a.app_query = text.trim().to_lowercase();
+    a.app_query_auto = false;
     // A different app can now occupy the same row. Require a fresh confirmation.
     (a.scroll, a.hover, a.armed) = (0, None, None);
+}
+
+/// Clears a pre-filled Apps search when the loaded list has no match, so the full list is shown (#3923).
+/// Returns true when the search field text must also be cleared.
+pub(crate) fn fallback_unmatched_auto_query(a: &mut App, apps: &[ext::App]) -> bool {
+    if !a.app_query_auto {
+        return false;
+    }
+    a.app_query_auto = false;
+    if !a.app_query.is_empty() && !apps.iter().any(|p| p.search_name.contains(&a.app_query)) {
+        a.app_query.clear();
+        (a.scroll, a.hover, a.armed) = (0, None, None);
+        return true;
+    }
+    false
 }
 
 pub(crate) fn apps_rows(apps: &[ext::App], query: &str, order: AppOrder) -> Vec<Row> {
@@ -167,6 +187,12 @@ pub(crate) fn dynamic(page: usize, apps: &mut Option<Vec<ext::App>>) -> Option<V
             let Some(list) = apps else {
                 return Some(vec![Row::Header(t!("Загрузка…", "Loading…", lo: "ກຳລັງໂຫຼດ…", ar: "جارٍ التحميل…", ja: "読み込み中…", pt: "Carregando…", zh: "正在加载…", es: "Cargando…", de: "Wird geladen …", fr: "Chargement…", tr: "Yükleniyor…", tw: "載入中…", ko: "불러오는 중…", uk: "Завантаження…", pl: "Ładowanie…").into())]);
             };
+            if APP.with_borrow_mut(|a| fallback_unmatched_auto_query(a, list)) {
+                let h = MAIN.load(std::sync::atomic::Ordering::Relaxed) as HWND;
+                if !h.is_null() {
+                    unsafe { set_app_search_text(h, "") };
+                }
+            }
             ext::measure_app_sizes(list, ping);
             let order = APP_ORDER.lock().map_or(AppOrder::Name, |o| *o);
             Some(APP.with_borrow(|a| apps_rows(list, &a.app_query, order)))

@@ -148,11 +148,11 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         0x031D => hist::on_update(hwnd), // WM_CLIPBOARDUPDATE
         hist::READ => hist::read_done(),
         NEXT_LANG => next_lang(hwnd, wp == 1),
-        TILE_WINDOWS => tile_windows(), TILER => tiler::command(wp), HDR_DONE => quick::hdr_notice(hwnd, wp),
+        TILE_WINDOWS => tile_windows(), TILER => tiler::command(wp), HDR_DONE => quick::hdr_notice(hwnd, wp), ALWAYS_ON_TOP => always_on_top::toggle_foreground(hwnd),
         ALT_UP if wp == 2 => alt_close(SW.with_borrow(|(_, i)| *i)), ALT_UP => alt_done(wp == 1),
         VOLUME_READ => handle_volume_read(hwnd),
         BRIGHTNESS_READ => popups::brightness_osd_read(hwnd, wp, lp),
-        DESKTOP_CHANGED => popups::show_desktop_osd(hwnd),
+        DESKTOP_CHANGED => { fs_update(hwnd); popups::show_desktop_osd(hwnd); }
         BRIGHTNESS_SET => bar_wheel::on_brightness_set(hwnd, wp as i32),
         TOAST => {
             notify_ui::drain_and_show();
@@ -195,7 +195,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         CALLBACK => {
             if wp == ABN_FULLSCREENAPP as usize {
                 fs_update(hwnd);
-            } else if wp == ABN_POSCHANGED as usize && work_area_drifted() && may_fix_drift() {
+            } else if wp == ABN_POSCHANGED as usize && (placement::explorer_appbar::manages_hwnd(hwnd) || work_area_drifted()) && may_fix_drift() {
                 place(hwnd);
             }
         }
@@ -244,17 +244,17 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         0x0218 if on_power_broadcast(hwnd, wp) => return 1, // WM_POWERBROADCAST
         WM_DESTROY => {
             snapview::stop();
-            tiler::close(); dim::shutdown(hwnd); outside_click::shutdown(); // the tiled windows go back where they were
+            tiler::close(); always_on_top::cleanup(); dim::shutdown(hwnd); outside_click::shutdown(); // the tiled windows go back where they were
             liquid::stop(); shelf::release(); mac::release_unused();
             lang::stop(); desk_icons::reset(); popups::stop_desktop_watch();
             drop_target::uninstall(hwnd);
             notify_ui::on_destroy();
-            let mut ab: APPBARDATA = zeroed();
-            ab.cbSize = size_of::<APPBARDATA>() as u32;
-            ab.hWnd = hwnd;
-            SHAppBarMessage(ABM_REMOVE, &mut ab);
             let [l, t, r, b] = tray::appbar::on_bar_destroy(barmon::rect());
-            set_work_area(RECT { left: l, top: t, right: r, bottom: b }); // ours: give the strip back
+            if !placement::explorer_appbar::remove(hwnd) {
+                let mut ab = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: hwnd, ..zeroed() };
+                SHAppBarMessage(ABM_REMOVE, &mut ab);
+                set_work_area(RECT { left: l, top: t, right: r, bottom: b }); // ours: give the strip back
+            }
             second::release();
             release_host(hwnd); touchpad::give_back(); system_theme::restore();
             show_taskbar(OLD_STATE.get());
@@ -288,7 +288,7 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     if diff(Opt::StartRecent) && next[Opt::StartRecent as usize] == 0 { fly::clear_windows_recent(); }
     if diff(Opt::NoEmoji) && next[Opt::NoEmoji as usize] != 0 { emoji::close(); }
     if diff(Opt::NoDeviceBattery) { devbat::on_opt_change(next[Opt::NoDeviceBattery as usize] != 0); }
-    if diff(Opt::CpuWidget) || diff(Opt::MemWidget) || diff(Opt::GpuWidget) || diff(Opt::NetWidget) || diff(Opt::CompactStats) { widgets::poll(); }
+    if diff(Opt::CpuWidget) || diff(Opt::MemWidget) || diff(Opt::GpuWidget) || diff(Opt::VramWidget) || diff(Opt::NetWidget) || diff(Opt::CompactStats) { widgets::poll(); }
     if diff(Opt::AppIconPx) { reload_icons(); }
     let moved = barmon::apply(); // another monitor for the main bar
     if moved { apply_main_scale(main_bar_scale()); refresh_windows(); }

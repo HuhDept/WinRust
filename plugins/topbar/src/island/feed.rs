@@ -95,12 +95,19 @@ pub(super) fn watch_media() {
                 *cur = Some((s, a.unwrap_or(0), b.unwrap_or(0)));
             }
         }
-        hook(&mgr);
-        let _ = mgr.CurrentSessionChanged(&TypedEventHandler::new(|m: windows::core::Ref<Manager>, _| {
+        fn on_change(m: windows::core::Ref<Manager>) {
             if let Some(m) = m.as_ref() {
                 hook(m);
             }
             refresh();
+        }
+        hook(&mgr);
+        let _ = mgr.CurrentSessionChanged(&TypedEventHandler::new(|m, _| {
+            on_change(m);
+            Ok(())
+        }));
+        let _ = mgr.SessionsChanged(&TypedEventHandler::new(|m, _| {
+            on_change(m);
             Ok(())
         }));
         loop {

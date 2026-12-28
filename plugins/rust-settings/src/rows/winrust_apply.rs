@@ -4,7 +4,7 @@ use super::*;
 use super::winrust_updates::{WR_CHECK, WrCheck, current_wr_state};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum ElevatedErr {
+pub(super) enum ElevatedErr {
     Missing,
     Canceled,
     Blocked,
@@ -12,7 +12,7 @@ enum ElevatedErr {
 }
 
 /// Runs `exe` with `args_str` silently elevated (`runas` + `SW_HIDE`), distinguishing user cancel vs antivirus/missing exe.
-fn run_elevated_hidden(exe: &std::path::Path, args_str: &str) -> Result<u32, ElevatedErr> {
+pub(super) fn run_elevated_hidden(exe: &std::path::Path, args_str: &str) -> Result<u32, ElevatedErr> {
     use windows_sys::Win32::{
         Foundation::GetLastError,
         System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
@@ -55,6 +55,12 @@ fn approved_apply_args(version: &str) -> Option<String> {
 
 /// Applies a detected update silently in-place inside Settings (never opens `WinRust Updater.exe` GUI).
 pub(crate) fn run_winrust_apply(version: String) {
+    if winrust_common::install::filter_stable_release(
+        Some(version.clone()), winrust_common::install::installed_version().as_deref(),
+        winrust_common::install::dev_wait_baseline().as_deref(), winrust_common::install::update_channel(),
+    ).is_none() {
+        return;
+    }
     let Some(args) = approved_apply_args(&version) else {
         return;
     };
