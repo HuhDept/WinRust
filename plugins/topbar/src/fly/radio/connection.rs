@@ -220,6 +220,32 @@ mod tests {
     }
 
     #[test]
+    fn wifi_merged_row_tracks_the_chosen_adapter_not_the_strongest_signal() {
+        let row = |id, q, connected| Net {
+            ssid: "wifi".into(), raw: b"wifi".to_vec(), q, secure: true,
+            connected, profile: Some("saved".into()), auth: 7, g: GUID::from_u128(id),
+            adapter: String::new(), ways: vec![], conn: None,
+        };
+        let scan = |first, second| adapters::merge(vec![
+            ("one".into(), vec![row(1, 40, first)]),
+            ("two".into(), vec![row(2, 80, second)]),
+        ]);
+        let a = attempt();
+        let both_idle = scan(false, false);
+        assert_eq!(both_idle.len(), 1);
+        assert!(same_adapter(&both_idle[0].g, &GUID::from_u128(2)));
+        assert!(a.matches(&both_idle[0]));
+
+        let other_connected = scan(false, true);
+        assert!(!a.matches(&other_connected[0]));
+        CONNECTING.set(Some(a));
+        reconcile(&other_connected);
+        assert!(CONNECTING.with_borrow(Option::is_some));
+        reconcile(&scan(true, true));
+        assert!(CONNECTING.with_borrow(Option::is_none));
+    }
+
+    #[test]
     fn wifi_deadline_without_scan_and_late_success_on_the_right_adapter() {
         CONNECTING.set(Some(attempt()));
         assert!(!poll_connection(25_099));
