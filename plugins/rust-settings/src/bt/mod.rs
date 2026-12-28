@@ -187,7 +187,9 @@ fn read_dev(d: &DeviceInformation, paired: bool) -> Option<Dev> {
         // Windows left the properties out: ask the device itself
         if (dev.mac.is_empty() || connected.is_none()) && let Ok(b) = open(&dev.id) {
             dev.connected |= linked(&b);
-            dev.mac = b.BluetoothAddress().ok().filter(|&m| m != 0).map(format_mac).unwrap_or_default();
+            if let Some(m) = b.BluetoothAddress().ok().filter(|&m| m != 0) {
+                dev.mac = format_mac(m);
+            }
             dev.container_id = dev.container_id.or_else(|| read_container_id(&b.DeviceInformation().ok()?));
         }
     }

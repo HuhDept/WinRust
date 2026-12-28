@@ -66,7 +66,7 @@ impl Adapter {
             (Some(true), _) => t!("Интернет", "Internet", ar: "الإنترنت", ja: "インターネット", pt: "Internet", zh: "互联网", es: "Internet", tr: "İnternet", tw: "網際網路", uk: "Інтернет", fr: "Internet", de: "Internet", tr: "İnternet", pl: "Internet").into(),
             (_, Some((ip, _))) if apipa(ip) && self.ipv6.is_empty() => t!("Нет адреса (DHCP)", "No address (DHCP)", ar: "لا عنوان (DHCP)", ja: "アドレスなし (DHCP)", pt: "Sem endereço (DHCP)", zh: "无地址 (DHCP)", es: "Sin dirección (DHCP)", de: "Keine Adresse (DHCP)", fr: "Aucune adresse (DHCP)", tr: "Adres yok (DHCP)", tw: "無位址 (DHCP)", uk: "Немає адреси (DHCP)", pl: "Brak adresu (DHCP)").into(),
             (Some(false), _) => t!("Без интернета", "No internet", ar: "لا يوجد اتصال بالإنترنت", ja: "インターネットなし", pt: "Sem internet", zh: "无法访问互联网", es: "Sin internet", de: "Kein Internet", fr: "Pas d’accès à Internet", tr: "İnternet yok", tw: "無網際網路存取", uk: "Без інтернету", pl: "Brak internetu").into(),
-            _ => t!("Подключено", "Connected", ar: "متصل", ja: "接続済み", pt: "Conectado", zh: "已连接", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", uk: "Підключено", pl: "Połączono").into(),
+            _ => t!("Подключено", "Connected", ar: "متصل", ja: "接続済み", pt: "Conectado", zh: "已连接", cs: "Připojeno", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", ko: "연결됨", uk: "Підключено", pl: "Połączono").into(),
         }
     }
 
