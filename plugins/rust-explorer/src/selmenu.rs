@@ -2,10 +2,10 @@
 
 use super::*;
 
-/// Menu ids.
-pub(super) const ALL: usize = 67;
-pub(super) const NONE: usize = 68;
-pub(super) const INVERT: usize = 69;
+/// Keep the folder commands outside the desktop range (67..=69) in the shared dispatcher.
+pub(super) const ALL: usize = 70;
+pub(super) const NONE: usize = ALL + 1;
+pub(super) const INVERT: usize = NONE + 1;
 
 /// Adds the submenu to menu `m`. What would change nothing is grey.
 pub(super) unsafe fn append(m: HMENU) {
@@ -44,6 +44,15 @@ pub(super) fn pick(id: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folder_selection_does_not_consume_desktop_menu_commands() {
+        let selection = ALL..=INVERT;
+        assert_eq!(selection.clone().collect::<Vec<_>>(), [ALL, NONE, INVERT]);
+        for desktop in [67, 68, 69] {
+            assert!(!selection.contains(&desktop));
+        }
+    }
 
     #[test]
     fn all_none_and_the_other_files() {
