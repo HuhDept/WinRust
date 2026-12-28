@@ -4,8 +4,8 @@
 use super::*;
 
 mod navigation;
+pub(super) mod recent;
 mod load; // the cards' icons and previews, one at a time
-
 thread_local! {
     pub(super) static SWWND: Cell<HWND> = const { Cell::new(null_mut()) }; // the Alt+Tab switcher
     pub(super) static SW: RefCell<(Vec<HWND>, usize)> = const { RefCell::new((Vec::new(), 0)) }; // its windows (z-order) and selection
@@ -79,7 +79,7 @@ pub(super) unsafe fn alt_tab(back: bool, by_row: bool) {
         // Filtering preserves z-order within each tier. Only query topmost styles for
         // windows that made the grid, then move overlays behind normal windows (#549).
         let with_topmost: Vec<_> = v.iter().map(|&w| (w, GetWindowLongW(w, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0)).collect();
-        v = alt_order::switcher_order(&with_topmost, Some(front));
+        v = recent::order(&with_topmost, front);
         SW.set((v, if n == 1 { 0 } else if back { n - 1 } else { 1 }));
         SW_MON.set(mon);
         // a game in mouse-look clips the pointer to a pixel at its center and re-clips it while it keeps the focus, so the
@@ -209,6 +209,7 @@ pub(super) unsafe fn alt_done(cancel: bool) {
     } else { selected };
     // Hiding the active popup first gives Windows a chance to reactivate the old app.
     handoff(target, |w| {
+        if !cancel { recent::remember(previous, w); }
         if !cancel && w as isize != FS_WND.get() { FS_LEFT.set(now_ms()); }
         switch_to_card(w);
     }, || { ShowWindow(sw, SW_HIDE); });
