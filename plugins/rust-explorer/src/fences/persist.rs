@@ -97,7 +97,7 @@ pub(crate) fn load_text(s: &str) -> Vec<Fence> {
 /// default-title behavior can be renamed on load without overwriting a name the user chose deliberately.
 pub(crate) fn looks_auto_sheet_title(title: &str) -> bool {
     let Some((prefix, number)) = title.rsplit_once(' ') else { return false };
-    !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) && matches!(prefix.to_lowercase().as_str(), "fence" | "фенс" | "收纳格" | "收納格")
+    !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) && matches!(prefix.to_lowercase().as_str(), "fence" | "вкладка" | "фенс" | "收纳格" | "收納格")
 }
 
 /// Writes the fences to their file (the desktop's own names only: items keep living in the desktop folder).
