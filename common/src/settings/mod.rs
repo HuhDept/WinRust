@@ -47,7 +47,7 @@ fn run(uri: &str) {
     // through explorer.exe: the page opens with the user's normal token even when this process is elevated
     // Explorer that never became the shell would take the address for a folder and show a file window (#328)
     for _ in 0..if settings_shell() { 2 } else { 0 } {
-        let _ = Command::new(r"C:\Windows\explorer.exe").arg(uri).status();
+        let _ = Command::new(crate::launch::system_program("explorer.exe")).arg(uri).status();
         wait(80, || !proc::pids(SETTINGS).is_empty());
         // a cold start takes several seconds to make its window: raise it once it is there, not at a fixed moment
         wait(100, || proc::pids(SETTINGS).into_iter().any(showing));

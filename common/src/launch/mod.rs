@@ -34,7 +34,20 @@ use session::as_session_user;
 use std::{path::Path, process::Command};
 
 /// CreateProcessW flag: no console window for the helper.
-const NO_WINDOW: u32 = 0x0800_0000;
+pub const NO_WINDOW: u32 = 0x0800_0000;
+
+/// Detaches this process from its console and clears the standard handles.
+/// `FreeConsole` closes the console's handles but leaves them registered as the std handles, so a later `Command`
+/// inherits invalid handles and fails with `ERROR_INVALID_HANDLE` (os error 6). Clearing them lets children start cleanly.
+pub fn detach_console() {
+    use windows_sys::Win32::System::Console::{FreeConsole, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle};
+    unsafe {
+        FreeConsole();
+        for id in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+            SetStdHandle(id, std::ptr::null_mut());
+        }
+    }
+}
 
 /// `std::env::args`, but a name with half a surrogate pair (NTFS allows it) does not end the program: that half becomes U+FFFD.
 pub fn args() -> impl Iterator<Item = String> {
