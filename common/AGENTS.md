@@ -56,4 +56,4 @@ Use it with `#[macro_use] extern crate winrust_common;` at the crate root.
 - Keep modules free of window and program state: they are used by several exes.
 - Logic with no Windows call stays pure and gets a test in the same file.
 - A program reads its arguments with `launch::args()`: `std::env::args()` panics on a file name with half a surrogate pair.
-- A new public module is added to `src/lib.rs`; a Cargo feature is used only when a dependency is heavy (`audio`, `dwrite`, `apps`, `radios`).
+- A new public module is added to `src/lib.rs`; a Cargo feature is used only when a dependency is heavy (`audio`, `dwrite`, `apps`, `radios`, `caelestia`).

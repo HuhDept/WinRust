@@ -43,7 +43,7 @@ pub fn try_set(key: &str, v: &str) -> std::io::Result<()> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(e),
     };
-    std::fs::write(path, with_value(&text, key, v))
+    super::write_atomic_bytes(&path, with_value(&text, key, v).as_bytes())
 }
 
 /// `value` of the saved file, re-read every two seconds.

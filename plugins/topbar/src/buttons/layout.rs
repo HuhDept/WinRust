@@ -46,26 +46,22 @@ fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
     };
     let sys = (power.0 - sc(4) - sys_w(), power.0 - sc(4));
     let wid = (sys.0 - widgets::width() - argus::width(), sys.0);
-<<<<<<< HEAD
-    let apps = (wid.0 - sc(24) * tray_count() as i32, wid.0);
+    let count = tray_count();
+    let span = if side_titles() { tray::Rows::side(thickness, count).height() } else { sc(24) * count as i32 };
+    let apps = (wid.0 - span, wid.0);
     // a side bar, from the bottom up: power, status, tray, clock
     let (clock, power, sys, wid, apps) = if winrust_common::style::caelestia() {
         let end = w - sc(20); // room under the power button
         let power = (end - sc(32) * power_keys().len() as i32, end);
         let sys = (power.0 - sc(22) - sys_w(), power.0 - sc(22));
         let wid = (sys.0 - widgets::width() - argus::width(), sys.0);
-        let apps = (wid.0 - sc(24) * tray_count() as i32, wid.0);
+        let apps = (wid.0 - span, wid.0);
         let clock = (apps.0 - sc(20) - clock_w(), apps.0 - sc(20));
         (clock, power, sys, wid, apps)
     } else {
         (clock, power, sys, wid, apps)
     };
     let row_stop = if winrust_common::style::caelestia() { clock.0 } else { apps.0 };
-=======
-    let count = tray_count();
-    let span = if side_titles() { tray::Rows::side(thickness, count).height() } else { sc(24) * count as i32 };
-    let apps = (wid.0 - span, wid.0);
->>>>>>> 0f25a66818d61eaf5cf26963dd1d13a1ab483b98
     let sl = i18n::style::start_left();
     let btns_len = primary_n() as i32;
     let lead = lead_keys().len() as i32;

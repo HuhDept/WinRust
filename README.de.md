@@ -289,6 +289,8 @@ Das Zahnrad am linken Ende der Leiste öffnet die **Leisteneinstellungen**; ein 
 </tr>
 </table>
 
+**Caelestia** setzt die Leiste links in einen abgerundeten Bildschirmrahmen, mit Farben aus dem Hintergrundbild. Solange der Stil gewählt ist, bietet **Einstellungen → Personalisierung** das **Dynamische Farbschema** (Auto, Hell oder Dunkel). Jedes WinRust-Programm, das den Stil zeigt, übernimmt diese Farben, mit oder ohne Leiste; die Leiste stellt auch Windows passend um. Um das Symbol einer App in dieser Leiste zu ersetzen, legen Sie in `%LOCALAPPDATA%\caelestia-icons\` eine SVG-Datei ab, benannt nach der ausführbaren Datei (`code.exe` nutzt `code.svg`); gelesen werden nur `<path>`-Elemente, gezeichnet in der Akzentfarbe. PNG-Dateien funktionieren auch.
+
 <details>
 <summary><b>Gespeicherte Designs, Theme-Dateien und transparente Vorschauen</b></summary>
 

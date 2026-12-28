@@ -285,6 +285,8 @@ L’engrenage à gauche de la barre ouvre **Bar settings** ; le style choisi dan
 </tr>
 </table>
 
+**Caelestia** place la barre à gauche dans un cadre d’écran arrondi, aux couleurs du fond d’écran. Tant que ce style est choisi, **Paramètres → Personnalisation** propose la **Palette de couleurs dynamique** (Auto, Clair ou Sombre). Tous les programmes WinRust qui affichent le style reprennent ces couleurs, avec ou sans la barre ; la barre adapte aussi Windows. Pour remplacer l’icône d’une application dans cette barre, placez dans `%LOCALAPPDATA%\caelestia-icons\` un SVG portant le nom de son exécutable (`code.exe` utilise `code.svg`) ; seuls les éléments `<path>` sont lus, dessinés dans la couleur d’accentuation. Les fichiers PNG fonctionnent aussi.
+
 <details>
 <summary><b>Apparences enregistrées, fichiers de thème et transparence des aperçus</b></summary>
 

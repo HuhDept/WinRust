@@ -201,8 +201,17 @@ pub(crate) fn bar_uninstall() -> Result<(), String> {
     winrust_common::calm::wake_all(); // the bar was the one to wake the programs it had slowed
     // give Windows back the light/dark setting the Caelestia style changed
     let bar = bar_dir().join("topbar.exe");
-    if bar.is_file() {
-        winrust_common::launch::executable_args(&bar, &["--caelestia-restore"]);
+    // executable_args starts it with the desktop user's token (their HKCU and %LOCALAPPDATA%), also from this elevated uninstall
+    if bar.is_file() && winrust_common::launch::executable_args(&bar, &["--caelestia-restore"]) {
+        // wait for it: it deletes its backup when done, and tool_remove below kills every topbar.exe
+        if let Some(backup) = user_local_appdata().map(|d| d.join("caelestia-theme-backup.txt")) {
+            for _ in 0..50 {
+                if !backup.exists() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        }
     }
     let _ = run("taskkill", &["/f", "/im", "oxid-settings.exe"]);
     let _ = run("taskkill", &["/f", "/im", "rusty-lyrics.exe"]);
