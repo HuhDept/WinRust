@@ -78,8 +78,8 @@ pub(crate) fn autoupdate_apply() -> Result<String, String> {
     );
     let _ = fs::remove_dir_all(&work);
     sync_updater_presence(&self_exe());
-    if autoupdate_enabled() && PLUGINS.iter().any(|p| (p.installed)()) {
-        let _ = register_watch_task();
+    if PLUGINS.iter().any(|p| (p.installed)()) {
+        let _ = dev_install::sync_watch_task();
     }
     r
 }
@@ -205,6 +205,14 @@ pub(super) fn from_self(work: &Path) -> Result<String, String> {
     let marker = dev_channel::expected_plugin_marker(&home(), &own);
     if !dev_channel::should_refresh_plugins(&read("version.txt"), &own, &read("plugins.txt"), &read("plugins-build.txt"), &marker) || me != self_exe().canonicalize().ok() {
         return Ok(String::new());
+    }
+    if let Some(inst) = i18n::install::installed_dev_build() {
+        let Some(emb) = dev_channel::embedded_dev_build() else {
+            return Err(format!("{}: missing embedded metadata", dev_install_logic::IDENTITY_MISMATCH_ERR));
+        };
+        if inst.commit_sha != emb.commit_sha || inst.run_id != emb.run_id || inst.run_number != emb.run_number || inst.arch != emb.arch || emb.version != own {
+            return Err(dev_install_logic::IDENTITY_MISMATCH_ERR.into());
+        }
     }
     let (mut done, mut errs) = (vec![], vec![]);
     for (name, bytes) in PAYLOAD.iter() {

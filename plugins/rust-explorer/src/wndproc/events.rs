@@ -161,7 +161,12 @@ pub(super) unsafe fn on_timer(h: HWND, wp: WPARAM) -> Option<LRESULT> {
                 KillTimer(h, 9);
                 jobs::clear_seek_cache();
                 ui::nav_refresh();
-                if showing_drives() { reload_kept(h); }
+                let dir = cur_dir();
+                if showing_drives() {
+                    reload_kept(h);
+                } else if sh::is_portable(&dir) {
+                    if ui::has_device(&dir) { reload_kept(h); } else { load(h, THIS_PC.into()); }
+                }
                 return Some(0);
             }
             11 => {
