@@ -398,11 +398,14 @@ mod tests {
         let mut d = Data::new(crate::store::Settings::default());
         d.mem_pct = 85.0;
         d.sample.mem_pages_per_sec = 40.0;
-        let mut busy = mk_disk(0, "C:", "WDC_HDD", 1000, 75.0);
-        busy.ms = 30.0; // 0.03 * 40 = 1.2 > 0.1 and active > 15% -> PagingThrash
+        let pf_letter = ["C:", "D:", "E:", "F:"].into_iter().find(|l| crate::hw::has_page_file(l));
+        let busy_letter = pf_letter.unwrap_or("C:");
+        let idle_letter = if busy_letter == "D:" { "E:" } else { "D:" };
+        let mut busy = mk_disk(0, busy_letter, "WDC_HDD", 1000, 75.0);
+        busy.ms = 30.0; // 0.03 * 40 = 1.2 > 0.1 and active > 15% -> PagingThrash when pagefile is on this disk
         busy.queue_len = 2.45;
         busy.split_io = 11.2;
-        let mut idle = mk_disk(1, "D:", "WDC_BACKUP", 2000, 2.0);
+        let mut idle = mk_disk(1, idle_letter, "WDC_BACKUP", 2000, 2.0);
         idle.ms = 30.0; // idle disk must remain Normal despite global Pages/sec = 40
         d.disks = vec![busy, idle];
 
@@ -413,7 +416,11 @@ mod tests {
         assert_eq!(perf_metrics(&d, it0.kind), it0.metrics());
         assert!(it0.stats.iter().any(|(k, v)| k == "Длина очереди" && v == "2,45"));
         assert!(it0.stats.iter().any(|(k, v)| k == "Разделённый I/O" && v == "11,2/с"));
-        assert!(it0.facts.iter().any(|(k, v)| k == "Состояние:" && v.contains("Подкачка ОЗУ↔диск")));
+        let expected_busy = if pf_letter.is_some() { "Подкачка ОЗУ↔диск" } else { "Перегружен" };
+        assert!(it0.facts.iter().any(|(k, v)| k == "Состояние:" && v.contains(expected_busy)));
         assert!(it1.facts.iter().any(|(k, v)| k == "Состояние:" && v.contains("В норме")));
+        assert!(super::saturation_text(75.0, 30.0, 2.45, 40.0, 85.0, true).contains("Подкачка ОЗУ↔диск"));
+        assert!(super::saturation_text(75.0, 30.0, 2.45, 40.0, 85.0, false).contains("Перегружен"));
+        assert!(super::saturation_text(2.0, 30.0, 0.0, 40.0, 85.0, true).contains("В норме"));
     }
 }
