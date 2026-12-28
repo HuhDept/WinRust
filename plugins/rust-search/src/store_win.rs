@@ -65,6 +65,7 @@ struct Store {
     pending: Option<CatalogLoad>,
     local: Vec<Local>,                       // mods in the mods folder that no catalog entry lists
     filter: String,
+    pending_high: Option<u16>,
     tab: u8,
     scroll: i32,
     bar: store_scroll::Bar,

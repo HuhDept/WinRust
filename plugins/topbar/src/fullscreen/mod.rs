@@ -26,7 +26,7 @@ pub(crate) use shrunk::was_fullscreen;
 pub(crate) use exclusive::{exclusive_fullscreen, quns_exclusive_fullscreen, quns_fullscreen};
 #[cfg(test)]
 pub(crate) use detect::keeps_fullscreen;
-pub(crate) use rules::{flyout_holds_bar, needs_fs_poll, shell_hook_checks_fullscreen};
+pub(crate) use rules::{flyout_holds_bar, needs_fs_poll, shell_hook_checks_fullscreen, win_event_checks_fullscreen};
 #[cfg(test)]
 pub(crate) use rules::{back_to_own_window, left_for_real};
 #[cfg(test)]

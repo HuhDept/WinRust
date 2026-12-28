@@ -69,10 +69,10 @@ pub(crate) fn text_default_is_ours() -> bool {
     choice.is_some_and(|p| p.eq_ignore_ascii_case("WinRustText"))
 }
 
-/// On/off switch inside the settings panel's first row.
-pub(crate) fn switch_box(w: f32) -> Box4 {
-    let (d, _, _) = settings_boxes(w);
-    let mid = d[1] + 72.0 + 32.0;
+/// On/off switch inside the settings panel's `row` (0-indexed).
+pub(crate) fn switch_box_row(w: f32, two_rows: bool, row: usize) -> Box4 {
+    let (d, _, _) = settings_boxes_for(w, two_rows);
+    let mid = d[1] + 72.0 + row as f32 * 74.0 + 32.0;
     [d[2] - 24.0 - 16.0 - 40.0, mid - 12.0, d[2] - 24.0 - 16.0, mid + 12.0]
 }
 
@@ -86,9 +86,9 @@ pub(crate) fn dialog_boxes(w: f32) -> (Box4, Box4, Box4) {
     panel_boxes(w, (lines as f32 * 17.5 + 150.0).clamp(240.0, WIN_H - 16.0))
 }
 
-/// The settings panel (one switch) and its (unused, done) buttons: a dialog's, shorter.
-pub(crate) fn settings_boxes(w: f32) -> (Box4, Box4, Box4) {
-    panel_boxes(w, 210.0)
+/// The settings panel (one or two switches) and its (unused, done) buttons: a dialog's, shorter.
+pub(crate) fn settings_boxes_for(w: f32, two_rows: bool) -> (Box4, Box4, Box4) {
+    panel_boxes(w, if two_rows { 284.0 } else { 210.0 })
 }
 
 pub(crate) fn panel_boxes(w: f32, dh: f32) -> (Box4, Box4, Box4) {

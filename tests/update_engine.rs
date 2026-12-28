@@ -1,6 +1,8 @@
 #[allow(dead_code)]
 #[path = "../src/update/manifest.rs"]
 mod manifest;
+#[path = "../src/install/staging.rs"]
+mod staging;
 #[allow(dead_code)]
 #[path = "../src/update/swap.rs"]
 mod swap;

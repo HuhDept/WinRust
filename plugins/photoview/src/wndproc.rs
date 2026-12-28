@@ -1,6 +1,6 @@
 use crate::{
     APP, DECODING, GEN, SCALE_GEN, TIMER_HQ, WM_IMG, WM_SCALED, start_decode,
-    anim, buttons, cache, decode, frame, full, go, menu, open, slides, title, view, wide, zoom_by,
+    ahead, anim, buttons, cache, decode, frame, full, go, menu, open, slides, title, view, wide, zoom_by,
 };
 use crate::render::{cancel_hq, paint, spawn_hq_scale, wanted_scale, wheel_zoom_factor};
 use std::{path::Path, ptr::null, sync::{Arc, atomic::Ordering::Relaxed}};
@@ -136,6 +136,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                     });
                     InvalidateRect(hwnd, null(), 0);
                     title(hwnd);
+                    ahead::start();
                 }
                 0
             }
