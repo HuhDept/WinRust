@@ -1,5 +1,5 @@
 use crate::*;
-use super::{DRAG_FROM, DROP_AT, DragItem, DragPreview, Grid, PREVIEW, icon_pos, origin, placed_targets, pos, save, set_pos, snapshot};
+use super::{DRAG_FROM, DROP_AT, DragItem, DragPreview, Grid, PREVIEW, icon_pos, origin, pos, save, set_pos, snapshot};
 use std::collections::HashSet;
 
 thread_local! { static INSERTING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
@@ -80,10 +80,9 @@ pub(crate) fn drag_update_preview_at(at: (i32, i32)) {
     }
     let ghost = PREVIEW.with_borrow(|p| {
         let p = p.as_ref()?;
-        let (dx, dy) = (pt.x - from.0, pt.y - from.1);
         let mut taken = p.taken.clone();
         let cells: Vec<(i32, i32)> = p.items.iter().map(|item| item.cell).collect();
-        let targets = placed_targets(&p.grid, &cells, dx, dy, &mut taken);
+        let targets = p.grid.placed_targets(&cells, from, (pt.x, pt.y), &mut taken);
         let mut icons = Vec::with_capacity(p.items.len());
         for (item, cell) in p.items.iter().zip(targets) {
             let (from, to) = (p.grid.cell_icon(item.cell), p.grid.cell_icon(cell));
@@ -221,9 +220,8 @@ pub fn drag_end(h: HWND, list: HWND) -> bool {
     let g = Grid::of(list);
     let n = put(list, LVM_GETITEMCOUNT, 0, 0).max(0) as usize;
     let mut taken: HashSet<(i32, i32)> = (0..n).filter(|i| !sel.contains(i)).filter_map(|i| g.cell(pos(list, &g, i))).collect();
-    let (dx, dy) = (pt.x - from.0, pt.y - from.1);
     let cells: Vec<(i32, i32)> = sel.iter().map(|&i| pos(list, &g, i)).collect();
-    let targets = placed_targets(&g, &cells, dx, dy, &mut taken);
+    let targets = g.placed_targets(&cells, from, (pt.x, pt.y), &mut taken);
     if super::autosort::after_drop(list, &sel, &targets) {
         let after = snapshot(list).0;
         super::undo::record_layout(before, after);
