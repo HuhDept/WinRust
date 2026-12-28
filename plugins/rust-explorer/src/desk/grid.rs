@@ -45,7 +45,29 @@ impl Area {
 /// icons take them. A cell is its top left corner in px from `o`, the origin(); `icon_w` is the width of the list's icons.
 pub(super) struct Grid { pub(super) o: (i32, i32), icon_w: i32, areas: Vec<Area>, pub(super) cells: Vec<(i32, i32)> }
 
+/// Coordinates in the layout file are pixels. Only a single primary grid has an unambiguous
+/// origin for turning those pixels back into columns and rows across a live display switch.
+#[derive(Clone, Copy)]
+pub(super) enum LayoutGrid { Single(Area), Multiple }
+
+impl LayoutGrid {
+    pub(super) fn project(self, p: (i32, i32), target: Self) -> (i32, i32) {
+        let (Self::Single(from), Self::Single(to)) = (self, target) else { return p; };
+        if from.cell_size() == to.cell_size() || from.distance(p) != 0 || from.snap(p) != p { return p; }
+        // Count the rightmost column at its lattice position before applying the new edge.
+        let (x, y) = from.slot(p);
+        to.snap(((x / from.cx).saturating_mul(to.cx), (y / from.cy).saturating_mul(to.cy)))
+    }
+}
+
 impl Grid {
+    pub(super) fn layout_grid(&self) -> LayoutGrid {
+        match self.areas.as_slice() {
+            [a] => LayoutGrid::Single(*a),
+            _ => LayoutGrid::Multiple,
+        }
+    }
+
     pub(super) fn new(o: (i32, i32), icon_w: i32, areas: Vec<Area>) -> Grid {
         let mut cells = vec![];
         for a in &areas {
@@ -134,6 +156,51 @@ mod tests {
     /// Monitors at the window's scale with cells of any size: one cell size for all, as on main.
     fn single(cx: i32, cy: i32, areas: &[(i32, i32, i32, i32)]) -> Grid {
         Grid::new((0, 0), 48, areas.iter().map(|&a| Area::new(a, (cx, cy), 1.0, 8)).collect())
+    }
+
+    #[test]
+    fn live_display_switch_keeps_columns_and_rows_in_both_directions() {
+        let panel = single(160, 186, &[(0, 0, 2880, 1700)]);
+        let monitor = single(80, 92, &[(0, 0, 1920, 1040)]);
+        let (high, low) = (panel.layout_grid(), monitor.layout_grid());
+        let mut taken = HashSet::new();
+        for col in 0..13 {
+            for row in 0..9 {
+                let p = (col * 160, row * 186);
+                let q = (col * 80, row * 92);
+                assert_eq!(monitor.loose_cell(high.project(p, low)), Some(q));
+                assert!(taken.insert(q));
+                assert_eq!(panel.cell(low.project(q, high)), Some(p));
+                assert_eq!(high.project(p, high), p);
+            }
+        }
+    }
+
+    #[test]
+    fn projection_keeps_gaps_and_uses_the_existing_fallback_for_displaced_icons() {
+        let wide = single(100, 90, &[(0, 0, 490, 360)]);
+        let small = single(80, 80, &[(0, 0, 320, 320)]);
+        let (a, b) = (wide.layout_grid(), small.layout_grid());
+        assert_eq!(a.project((200, 270), b), (160, 240));
+        let edge = a.project((390, 90), b);
+        assert_eq!(edge, (320, 80));
+        assert_eq!(small.loose_cell(edge), None);
+        assert_eq!(small.fallback(&HashSet::new(), Some(edge)), (240, 80));
+        // A partial append on the smaller screen goes back into the saved grid.
+        assert_eq!(b.project((240, 80), a), (300, 90));
+        assert_eq!(a.project((300, 90), b), (240, 80));
+    }
+
+    #[test]
+    fn ambiguous_saved_pixels_are_not_rescaled() {
+        let a = single(160, 186, &[(0, 0, 2880, 1700)]).layout_grid();
+        let b = single(80, 92, &[(0, 0, 1920, 1040)]).layout_grid();
+        let both = single(80, 92, &[(0, 0, 1920, 1040), (-1920, 0, 0, 1040)]).layout_grid();
+        for p in [(-160, 186), (161, 186), (3200, 0), (0, 99)] {
+            assert_eq!(a.project(p, b), p);
+        }
+        assert_eq!(both.project((160, 186), a), (160, 186));
+        assert_eq!(a.project((160, 186), both), (160, 186));
     }
 
     #[test]
