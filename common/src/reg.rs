@@ -28,7 +28,7 @@ fn w(s: &str) -> Vec<u16> {
 /// The names of a key's subkeys, read natively (empty when it has none or cannot be opened).
 pub fn subkeys(path: &str) -> Vec<String> { subkeys_up_to(path, u32::MAX) }
 
-/// Probe only the first name when the registry tree asks for an expand button.
+/// True if the first subkey can be enumerated. False for empty, missing or unreadable keys.
 pub fn has_subkeys(path: &str) -> bool { !subkeys_up_to(path, 1).is_empty() }
 
 fn subkeys_up_to(path: &str, limit: u32) -> Vec<String> {
