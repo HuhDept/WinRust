@@ -120,6 +120,11 @@ pub(super) unsafe fn picture(path: &Path, t: i32, make: Option<(isize, u32)>, hd
     }
 }
 
+/// Whether a thumbnail request cancelled while waiting on the HDD permit should be re-enqueued for retry.
+fn should_retry_after_cancel(era_live: bool, cgen: u32, cur_cgen: u32) -> bool {
+    era_live && cgen == cur_cgen
+}
+
 /// Background thumbnail worker loop. Releases the `THUMBS` queue lock before acquiring any shared HDD permit,
 /// re-checks `era`/`cgen`/`view_gen`+viewport cancellation before touching disk, and never leaks `HBITMAP`s.
 pub(super) unsafe fn run_thumb_worker(main: isize) {
@@ -139,7 +144,7 @@ pub(super) unsafe fn run_thumb_worker(main: isize) {
                 }) {
                     Ok(p) => p,
                     Err(()) => {
-                        if crate::wm::LISTING.is_live(era) && cgen == crate::listing::pictures::cache_gen() {
+                        if should_retry_after_cancel(crate::wm::LISTING.is_live(era), cgen, crate::listing::pictures::cache_gen()) {
                             crate::listing::pictures::enqueue_retry(main, era, cgen, row, path, time, size);
                         }
                         continue;
@@ -160,7 +165,7 @@ pub(super) unsafe fn run_thumb_worker(main: isize) {
                         windows_sys::Win32::Graphics::Gdi::DeleteObject(bmp.0 as _);
                         continue;
                     }
-                    let padded = super::clip::pad(bmp.0, t, 0);
+                    let padded = super::pad::pad(bmp.0, t, 0, path.is_dir());
                     windows_sys::Win32::Graphics::Gdi::DeleteObject(bmp.0 as _);
                     if padded.is_null() {
                         crate::listing::pictures::enqueue_retry(main, era, cgen, row, path, time, size);
@@ -333,5 +338,13 @@ mod tests {
         assert_ne!(ssd & SIIGBF_INCACHEONLY, SIIGBF(0), "SSD fast probe preserves SIIGBF_INCACHEONLY");
         assert_eq!(ssd & SIIGBF_MEMORYONLY, SIIGBF(0));
         assert_ne!(ssd & SIIGBF_THUMBNAILONLY, SIIGBF(0));
+    }
+
+    #[test]
+    fn retry_after_cancel_requires_live_era_and_matching_cache_gen() {
+        assert!(should_retry_after_cancel(true, 7, 7));
+        assert!(!should_retry_after_cancel(false, 7, 7));
+        assert!(!should_retry_after_cancel(true, 6, 7));
+        assert!(!should_retry_after_cancel(false, 6, 7));
     }
 }

@@ -5,7 +5,7 @@
 
 use std::collections::VecDeque;
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
@@ -16,43 +16,11 @@ pub(crate) enum HddKey {
     Slot(usize),
 }
 
-static DISK_NUM_CACHE: [AtomicU32; 26] = [const { AtomicU32::new(u32::MAX) }; 26];
-
-/// Clears cached drive-letter-to-physical-disk mappings (called from `jobs::clear_seek_cache` on `WM_DEVICECHANGE`).
-pub(crate) fn clear_disk_num_cache() {
-    for c in &DISK_NUM_CACHE {
-        c.store(u32::MAX, Relaxed);
-    }
-}
-
-/// Resolves the physical disk number behind `slot` (`0..26`) using access `0` (no admin required).
-fn physical_disk_for_slot(slot: usize) -> Option<u32> {
-    use windows_sys::Win32::{Foundation::*, Storage::FileSystem::*, System::{IO::DeviceIoControl, Ioctl::*}};
-    if slot >= 26 { return None; }
-    let cached = DISK_NUM_CACHE[slot].load(Relaxed);
-    if cached != u32::MAX { return Some(cached); }
-    let letter = (b'A' + slot as u8) as char;
-    let dev: Vec<u16> = format!(r"\\.\{letter}:").encode_utf16().chain([0]).collect();
-    let h = unsafe {
-        CreateFileW(dev.as_ptr(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, std::ptr::null(), OPEN_EXISTING, 0, std::ptr::null_mut())
-    };
-    if h == INVALID_HANDLE_VALUE { return None; }
-    let mut d: STORAGE_DEVICE_NUMBER = unsafe { std::mem::zeroed() };
-    let mut n = 0u32;
-    let ok = unsafe {
-        DeviceIoControl(h, IOCTL_STORAGE_GET_DEVICE_NUMBER, std::ptr::null(), 0, &mut d as *mut _ as _, size_of::<STORAGE_DEVICE_NUMBER>() as u32, &mut n, std::ptr::null_mut()) != 0
-    };
-    unsafe { CloseHandle(h) };
-    if !ok { return None; }
-    DISK_NUM_CACHE[slot].store(d.DeviceNumber, Relaxed);
-    Some(d.DeviceNumber)
-}
-
 /// Returns the shared HDD serialization key for `path`, or `None` if `path` is not on a spinning disk.
 pub(crate) fn hdd_key_for_path(path: &Path) -> Option<HddKey> {
     if !crate::jobs::seek_penalty(path) { return None; }
     let slot = crate::jobs::drive_slot(path)?;
-    Some(physical_disk_for_slot(slot).map_or(HddKey::Slot(slot), HddKey::Disk))
+    Some(winrust_common::storage::disk_number_for_path(path).map_or(HddKey::Slot(slot), HddKey::Disk))
 }
 
 /// 1-slot-per-key FIFO RAII serializer backed by per-key ticket queues (at most 26 drives).
@@ -105,36 +73,55 @@ impl HddSerializer {
     /// workers withdraw their ticket cleanly instead of blocking behind a slow Shell call.
     pub(crate) fn acquire_until(&self, key: HddKey, mut cancelled: impl FnMut() -> bool) -> Option<HddPermit<'_>> {
         let ticket = self.next_ticket.fetch_add(1, Relaxed);
-        let mut qs = self.queues.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((_, q)) = qs.iter_mut().find(|(k, _)| *k == key) {
-            q.push_back(ticket);
-        } else {
-            let mut q = VecDeque::with_capacity(4);
-            q.push_back(ticket);
-            qs.push((key, q));
+        // RAII waiter guard: guarantees the queued ticket is removed even if `cancelled()` panics.
+        struct WaitGuard<'a> {
+            owner: &'a HddSerializer,
+            key: HddKey,
+            ticket: u64,
+            armed: bool,
         }
+        impl Drop for WaitGuard<'_> {
+            fn drop(&mut self) {
+                if self.armed {
+                    self.owner.remove_ticket(self.key, self.ticket);
+                }
+            }
+        }
+        {
+            let mut qs = self.queues.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((_, q)) = qs.iter_mut().find(|(k, _)| *k == key) {
+                q.push_back(ticket);
+            } else {
+                let mut q = VecDeque::with_capacity(4);
+                q.push_back(ticket);
+                qs.push((key, q));
+            }
+        }
+        let mut guard_ticket = WaitGuard { owner: self, key, ticket, armed: true };
+        let mut qs = self.queues.lock().unwrap_or_else(|e| e.into_inner());
         loop {
             let is_head = qs.iter().find(|(k, _)| *k == key).is_some_and(|(_, q)| q.front() == Some(&ticket));
             if is_head {
+                guard_ticket.armed = false;
                 return Some(HddPermit { owner: self, key, ticket });
             }
+            drop(qs);
             if cancelled() {
-                drop(qs);
-                self.remove_ticket(key, ticket);
-                return None;
+                return None; // WaitGuard drops and removes the ticket cleanly.
             }
-            let (guard, _) = self.cv.wait_timeout(qs, Duration::from_millis(50)).unwrap_or_else(|e| e.into_inner());
-            qs = guard;
+            qs = self.queues.lock().unwrap_or_else(|e| e.into_inner());
+            let is_head = qs.iter().find(|(k, _)| *k == key).is_some_and(|(_, q)| q.front() == Some(&ticket));
+            if is_head {
+                guard_ticket.armed = false;
+                return Some(HddPermit { owner: self, key, ticket });
+            }
+            let (next_qs, _) = self.cv.wait_timeout(qs, Duration::from_millis(50)).unwrap_or_else(|e| e.into_inner());
+            qs = next_qs;
         }
     }
 }
 
 pub(crate) static HDD_IO: HddSerializer = HddSerializer::new();
-
-/// Acquires the shared 1-slot FIFO HDD permit for `path` if it resides on a spinning disk.
-pub(crate) fn acquire_for_path(path: &Path) -> Option<HddPermit<'static>> {
-    hdd_key_for_path(path).and_then(|key| HDD_IO.acquire_until(key, || false))
-}
 
 /// Acquires the shared 1-slot FIFO HDD permit for `path`, cancelling wait if `cancelled()` becomes true.
 /// Returns `Ok(None)` for SSD/NVMe paths, `Ok(Some(permit))` when acquired, or `Err(())` if cancelled while waiting.
@@ -216,6 +203,30 @@ mod tests {
     }
 
     #[test]
+    fn permits_are_handed_out_in_the_order_waiters_asked() {
+        let ser = HddSerializer::new();
+        let order: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+        let holder = ser.acquire(HddKey::Slot(4));
+        std::thread::scope(|s| {
+            let first = s.spawn(|| {
+                let _p = ser.acquire(HddKey::Slot(4));
+                order.lock().unwrap().push(1);
+                std::thread::sleep(Duration::from_millis(10));
+            });
+            std::thread::sleep(Duration::from_millis(30));
+            let second = s.spawn(|| {
+                let _p = ser.acquire(HddKey::Slot(4));
+                order.lock().unwrap().push(2);
+            });
+            std::thread::sleep(Duration::from_millis(30));
+            drop(holder);
+            first.join().unwrap();
+            second.join().unwrap();
+        });
+        assert_eq!(*order.lock().unwrap(), vec![1, 2], "waiters must be served in FIFO order");
+    }
+
+    #[test]
     fn permit_releases_cleanly_after_drop_or_unwind() {
         let ser = HddSerializer::new();
         let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -223,7 +234,13 @@ mod tests {
             panic!("simulated worker failure");
         }));
         assert!(res.is_err());
-        let _next = ser.acquire(HddKey::Slot(3));
-        assert_eq!(ser.queues.lock().unwrap().len(), 1);
+        let holder = ser.acquire(HddKey::Slot(3));
+        // Panic inside cancelled() while waiting must also remove the queued ticket.
+        let cancel_panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = ser.acquire_until(HddKey::Slot(3), || panic!("simulated cancel panic"));
+        }));
+        assert!(cancel_panic.is_err());
+        drop(holder);
+        assert!(ser.queues.lock().unwrap().is_empty());
     }
 }

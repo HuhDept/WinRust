@@ -143,7 +143,21 @@ fn ask(a: Ask) -> bool {
                         continue;
                     }
                     let full = dir.join(&name);
-                    let _permit = if hdd { crate::hdd_io::acquire_for_path(&full) } else { None };
+                    let _permit = if hdd {
+                        match crate::hdd_io::acquire_for_path_until(&full, || {
+                            !wm::LISTING.is_live(era) || epoch != type_gen() || thumbq::THUMBS.is_stale_offscreen(view_gen, i)
+                        }) {
+                            Ok(p) => p,
+                            Err(()) => {
+                                if wm::LISTING.is_live(era) && epoch == type_gen() {
+                                    enqueue_found(hwnd, WM_ICON, Found::ResetRow { era, epoch, dir, i, name, is_dir });
+                                }
+                                continue;
+                            }
+                        }
+                    } else {
+                        None
+                    };
                     if !wm::LISTING.is_live(era) || epoch != type_gen() { continue; }
                     if hdd && thumbq::THUMBS.is_stale_offscreen(view_gen, i) {
                         enqueue_found(hwnd, WM_ICON, Found::ResetRow { era, epoch, dir, i, name, is_dir });
