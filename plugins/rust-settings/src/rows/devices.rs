@@ -256,6 +256,16 @@ pub(crate) fn power_rows() -> Vec<Row> {
     .collect()
 }
 
+/// What a row says while something runs for its device.
+fn doing_text(what: bt::Doing) -> &'static str {
+    match what {
+        bt::Doing::Pairing => t!("Сопряжение…", "Pairing…", ar: "جارٍ الاقتران…", ja: "ペアリング中…", pt: "Pareando…", zh: "正在配对…", es: "Emparejando…", de: "Koppeln …", fr: "Association…", tr: "Eşleştiriliyor…", tw: "正在配對…", uk: "Сполучення…", pl: "Parowanie…"),
+        bt::Doing::Connecting => t!("Подключение…", "Connecting…", ar: "جارٍ الاتصال…", ja: "接続中…", pt: "Conectando…", zh: "正在连接…", es: "Conectando…", de: "Verbindung wird hergestellt …", fr: "Connexion…", tr: "Bağlanıyor…", tw: "正在連線…", uk: "Підключення…", pl: "Łączenie…"),
+        bt::Doing::Disconnecting => t!("Отключение…", "Disconnecting…", ar: "جارٍ قطع الاتصال…", ja: "切断中…", pt: "Desconectando…", zh: "正在断开…", es: "Desconectando…", de: "Wird getrennt …", fr: "Déconnexion…", tr: "Bağlantı kesiliyor…", tw: "正在中斷連線…", uk: "Відключення…", pl: "Rozłączanie…"),
+        bt::Doing::Removing => t!("Удаление…", "Removing…", ar: "جارٍ الإزالة…", ja: "削除中…", pt: "Removendo…", zh: "正在移除…", es: "Quitando…", de: "Wird entfernt …", fr: "Suppression…", tr: "Kaldırılıyor…", tw: "正在移除…", uk: "Видалення…", pl: "Usuwanie…"),
+    }
+}
+
 pub(crate) fn bt_rows() -> Vec<Row> {
     let s = bt::state();
     let head = |x: &str| Row::Header(x.into());
@@ -267,13 +277,17 @@ pub(crate) fn bt_rows() -> Vec<Row> {
             rows.push(Row::Info(t!("Устройства", "Devices", ar: "الأجهزة", ja: "デバイス", pt: "Dispositivos", zh: "设备", es: "Dispositivos", de: "Geräte", fr: "Appareils", tr: "Aygıtlar", tw: "裝置", uk: "Пристрої", pl: "Urządzenia").into(), t!("нет", "none", ar: "لا شيء", ja: "なし", pt: "nenhum", zh: "无", es: "ninguno", de: "keine", fr: "aucun", tr: "yok", tw: "無", uk: "немає", pl: "brak").into()));
         }
         for d in &s.paired {
-            let st = if d.connected { t!("Подключено", "Connected", ar: "متصل", ja: "接続済み", pt: "Conectado", zh: "已连接", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", uk: "Підключено", pl: "Połączono") } else { t!("Сопряжено", "Paired", ar: "مقترن", ja: "ペアリング済み", pt: "Pareado", zh: "已配对", es: "Emparejado", de: "Gekoppelt", fr: "Associé", tr: "Eşleştirildi", tw: "已配對", uk: "Сполучено", pl: "Sparowano") };
+            let st = if let Some(what) = s.doing(&d.id) { doing_text(what) } else if d.connected { t!("Подключено", "Connected", ar: "متصل", ja: "接続済み", pt: "Conectado", zh: "已连接", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", uk: "Підключено", pl: "Połączono") } else { t!("Сопряжено", "Paired", ar: "مقترن", ja: "ペアリング済み", pt: "Pareado", zh: "已配对", es: "Emparejado", de: "Gekoppelt", fr: "Associé", tr: "Eşleştirildi", tw: "已配對", uk: "Сполучено", pl: "Sparowano") };
             rows.push(Row::Item(d.name.clone(), st.into(), Cmd::BtDevice(d.id.clone())));
         }
         rows.push(head(t!("Устройства поблизости", "Nearby devices", ar: "الأجهزة القريبة", ja: "近くのデバイス", pt: "Dispositivos próximos", zh: "附近的设备", es: "Dispositivos cercanos", de: "Geräte in der Nähe", fr: "Appareils à proximité", tr: "Yakındaki aygıtlar", tw: "附近的裝置", uk: "Пристрої поблизу", pl: "Urządzenia w pobliżu")));
-        rows.push(Row::Item(t!("Найти устройства", "Find devices", ar: "البحث عن الأجهزة", ja: "デバイスを検索", pt: "Procurar dispositivos", zh: "查找设备", es: "Buscar dispositivos", de: "Geräte suchen", fr: "Rechercher des appareils", tr: "Aygıtları bul", tw: "尋找裝置", uk: "Знайти пристрої", pl: "Znajdź urządzenia").into(), if s.scanning { t!("поиск…", "searching…", ar: "جارٍ البحث…", ja: "検索中…", pt: "procurando…", zh: "正在搜索…", es: "buscando…", de: "Suche läuft …", fr: "recherche…", tr: "aranıyor…", tw: "正在搜尋…", uk: "пошук…", pl: "wyszukiwanie…").into() } else { String::new() }, Cmd::BtScan));
-        for d in s.nearby.iter().filter(|d| !s.paired.iter().any(|p| p.id == d.id)) {
-            rows.push(Row::Item(d.name.clone(), t!("Сопрячь", "Pair", ar: "إقران", ja: "ペアリング", pt: "Parear", zh: "配对", es: "Emparejar", de: "Koppeln", fr: "Associer", tr: "Eşleştir", tw: "配對", uk: "Сполучити", pl: "Sparuj").into(), Cmd::BtPair(d.id.clone())));
+        let fresh: Vec<_> = bt::unpaired(&s.nearby, &s.paired).collect();
+        let found = if s.scanning { t!("поиск…", "searching…", ar: "جارٍ البحث…", ja: "検索中…", pt: "procurando…", zh: "正在搜索…", es: "buscando…", de: "Suche läuft …", fr: "recherche…", tr: "aranıyor…", tw: "正在搜尋…", uk: "пошук…", pl: "wyszukiwanie…").into() } else if s.open && s.scanned && fresh.is_empty() { t!("ничего не найдено", "nothing found", ar: "لم يُعثر على شيء", ja: "見つかりませんでした", pt: "nada encontrado", zh: "未找到设备", es: "no se encontró nada", de: "nichts gefunden", fr: "aucun résultat", tr: "bir şey bulunamadı", tw: "找不到裝置", uk: "нічого не знайдено", pl: "nic nie znaleziono").into() } else { String::new() };
+        let find = Row::Item(t!("Найти устройства", "Find devices", ar: "البحث عن الأجهزة", ja: "デバイスを検索", pt: "Procurar dispositivos", zh: "查找设备", es: "Buscar dispositivos", de: "Geräte suchen", fr: "Rechercher des appareils", tr: "Aygıtları bul", tw: "尋找裝置", uk: "Знайти пристрої", pl: "Znajdź urządzenia").into(), found, Cmd::BtScan(s.open));
+        rows.push(Row::Hint(Box::new(find), t!("Сначала включите на устройстве режим сопряжения", "Put the device in pairing mode first", ar: "ضع الجهاز في وضع الاقتران أولاً", ja: "先にデバイスをペアリング モードにしてください", pt: "Primeiro coloque o dispositivo no modo de pareamento", zh: "请先让设备进入配对模式", es: "Primero pon el dispositivo en modo de emparejamiento", de: "Versetzen Sie das Gerät zuerst in den Kopplungsmodus", fr: "Mettez d’abord l’appareil en mode association", tr: "Önce aygıtı eşleştirme moduna alın", tw: "請先讓裝置進入配對模式", uk: "Спершу увімкніть на пристрої режим сполучення", pl: "Najpierw włącz w urządzeniu tryb parowania").into()));
+        for d in fresh {
+            let st = s.doing(&d.id).map_or(t!("Сопрячь", "Pair", ar: "إقران", ja: "ペアリング", pt: "Parear", zh: "配对", es: "Emparejar", de: "Koppeln", fr: "Associer", tr: "Eşleştir", tw: "配對", uk: "Сполучити", pl: "Sparuj"), doing_text);
+            rows.push(Row::Item(d.name.clone(), st.into(), Cmd::BtPair(d.id.clone())));
         }
         // Explorer's tray icon for this is gone without Explorer (#341)
         rows.push(head(t!("Передача файлов", "File transfer", ar: "نقل الملفات", ja: "ファイル転送", pt: "Transferência de arquivos", zh: "文件传输", es: "Transferencia de archivos", de: "Dateiübertragung", fr: "Transfert de fichiers", tr: "Dosya aktarımı", tw: "檔案傳輸", uk: "Передача файлів", pl: "Transfer plików")));
