@@ -173,7 +173,7 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     10 | 11 if !paths.is_empty() => copy_paths(h, &paths, wp == 10),
                     12 if !no_folder(&dir) => paste_here(h, &dir),
                     13 if !no_folder(&dir) && !in_zip() => batch_rename::start(h),
-                    14 if !paths.is_empty() && !in_zip() => { delete_in_background(h, &paths); }
+                    14 if !paths.is_empty() && !in_zip() => if lp != 0 { delete_permanently(h, &paths); } else { delete_in_background(h, &paths); }
                     _ => {}
                 }
             }

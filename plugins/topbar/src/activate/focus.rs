@@ -174,7 +174,7 @@ unsafe fn bring_ex(w: HWND, fast: bool, epoch: u64) {
             || restore_maximized(w, &mut wp),
             || undo_cancelled_restore(w, true),
             || nudge_repaint(w),
-            || if GetForegroundWindow() != w { force_fg(w); },
+            || if GetForegroundWindow() != w { ensure_foreground(w, epoch); },
         );
         if !ran && remembered { set_maximized(w, true); }
     } else if was_iconic {
@@ -187,7 +187,15 @@ unsafe fn bring_ex(w: HWND, fast: bool, epoch: u64) {
         );
         if !ran && remembered { set_maximized(w, true); }
     } else if GetForegroundWindow() != w && switch::is_active(epoch) {
-        force_fg(w);
+        ensure_foreground(w, epoch);
+    }
+}
+
+/// Try `force_fg` first, then best-effort `SwitchToThisWindow` if foreground lock kept another window on top.
+unsafe fn ensure_foreground(w: HWND, epoch: u64) {
+    force_fg(w);
+    if GetForegroundWindow() != w && switch::is_active(epoch) && IsWindow(w) != 0 && IsIconic(w) == 0 {
+        SwitchToThisWindow(w, 1);
     }
 }
 

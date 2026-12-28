@@ -143,6 +143,7 @@ pub(super) unsafe fn fg_covers(bar: HWND) -> Option<RECT> {
     // while it comes back, and so does any Direct3D game Windows itself reports as fullscreen.
     let mut quns = 0;
     if windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut quns) >= 0 && quns == 3 {
+        if window_covers_monitor(fg, m, GetWindowLongW(fg, GWL_STYLE) as u32, IsZoomed(fg) != 0) { super::shrunk::note_fullscreen(fg); }
         return Some(m); // QUNS_RUNNING_D3D_FULL_SCREEN
     }
     if IsIconic(fg) != 0 {
@@ -182,6 +183,7 @@ pub(super) unsafe fn fg_covers(bar: HWND) -> Option<RECT> {
     if fs {
         FS_WND.set(fg as isize);
         FS_MON.set(Some([m.left, m.top, m.right, m.bottom]));
+        super::shrunk::note_fullscreen(fg);
     } else if fg as isize == FS_WND.get() && style & WS_CAPTION == WS_CAPTION {
         FS_MON.set(None);
     }

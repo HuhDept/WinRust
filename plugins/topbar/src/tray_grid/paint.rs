@@ -53,8 +53,10 @@ pub(crate) unsafe fn paint_system_h(dc: HDC, l: &Layout, hot: i32, top: i32, bot
         if !(themed && crate::status::themes::battery(dc, x + slot_px / 2, mid, icon_side, col)) {
             ink_glyph(dc, bat_glyph(pct, ac), cell(x, slot_px), col);
         }
-        SelectObject(dc, f_txt);
-        ink_text(dc, &format!("{pct}%"), cell(x + slot_px + gap_px, pct_px), pal().text, DT_LEFT);
+        if opt(Opt::NoBatteryPct) == 0 {
+            SelectObject(dc, f_txt);
+            ink_text(dc, &format!("{pct}%"), cell(x + slot_px + gap_px, pct_px), pal().text, DT_LEFT);
+        }
         x += sc(g.bat);
     }
     for d in devs {
@@ -113,7 +115,9 @@ pub(crate) unsafe fn paint_system_v(dc: HDC, l: &Layout, hot: i32, lft: i32, rgt
         if !(themed && crate::status::themes::battery(dc, cx, y + slot_px / 2, icon_side, col)) {
             ink_glyph(dc, bat_glyph(pct, ac), cell(y, slot_px), col);
         }
-        SelectObject(dc, f_small);
-        ink_text(dc, &format!("{pct}%"), cell(y + slot_px, sc(VERT_BAT_PCT_H)), pal().text, DT_CENTER);
+        if opt(Opt::NoBatteryPct) == 0 {
+            SelectObject(dc, f_small);
+            ink_text(dc, &format!("{pct}%"), cell(y + slot_px, sc(VERT_BAT_PCT_H)), pal().text, DT_CENTER);
+        }
     }
 }

@@ -99,25 +99,35 @@ pub(super) fn start_outside(host: u32, line: &str, app: bool, cwd: Option<&std::
     }
 }
 
-/// Gives the new program the access rules `parent` has. A process created under another parent gets that one's token, but the
-/// rules (integrity label, DACL) of its creator: below an elevated bar it could not open itself or change its own token, and
-/// the sandbox of Firefox-based browsers failed (#3373). A rule that cannot be copied stays as it was: the program still starts.
-unsafe fn share_access(parent: HANDLE, pi: &PROCESS_INFORMATION) {
+/// Gives the new program the access rules `parent` has. A process created under another parent or token gets that one's token,
+/// but can keep the rules (integrity label, DACL) of its elevated creator: below an elevated bar it could not open itself or
+/// change its own token, breaking Firefox-based sandboxes (#3373) and apps like Steam (#3966). A rule that cannot be copied
+/// stays as it was: the program still starts.
+pub(super) unsafe fn share_access(parent: HANDLE, pi: &PROCESS_INFORMATION) {
     unsafe {
         let copy = |from: HANDLE, to: HANDLE| {
             let what = DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION;
             let mut size = 0;
             GetKernelObjectSecurity(from, what, null_mut(), 0, &mut size);
+            if size == 0 {
+                return;
+            }
             let mut rules = vec![0usize; (size as usize).div_ceil(size_of::<usize>())]; // usize: a descriptor wants alignment
-            if GetKernelObjectSecurity(from, what, rules.as_mut_ptr().cast(), size, &mut size) != 0 {
-                SetKernelObjectSecurity(to, what, rules.as_mut_ptr().cast());
+            if GetKernelObjectSecurity(from, what, rules.as_mut_ptr().cast(), size, &mut size) != 0
+                && SetKernelObjectSecurity(to, what, rules.as_mut_ptr().cast()) == 0
+            {
+                // Apply DACL and label separately so a denied WRITE_OWNER does not drop the DACL.
+                SetKernelObjectSecurity(to, DACL_SECURITY_INFORMATION, rules.as_mut_ptr().cast());
+                SetKernelObjectSecurity(to, LABEL_SECURITY_INFORMATION, rules.as_mut_ptr().cast());
             }
         };
         copy(parent, pi.hProcess);
         copy(parent, pi.hThread);
         let (mut from, mut to): (HANDLE, HANDLE) = (null_mut(), null_mut());
         if OpenProcessToken(parent, READ_CONTROL, &mut from) != 0 {
-            if OpenProcessToken(pi.hProcess, WRITE_DAC | WRITE_OWNER, &mut to) != 0 {
+            if OpenProcessToken(pi.hProcess, WRITE_DAC | WRITE_OWNER, &mut to) != 0
+                || OpenProcessToken(pi.hProcess, WRITE_DAC, &mut to) != 0
+            {
                 copy(from, to);
                 CloseHandle(to);
             }
@@ -194,23 +204,36 @@ mod tests {
             let mut host: PROCESS_INFORMATION = std::mem::zeroed();
             assert_ne!(CreateProcessAsUserW(low, null(), line().as_mut_ptr(), null(), null(), 0, CREATE_SUSPENDED, null(), null(), &si, &mut host), 0);
 
-            let app = create_under(host.hProcess, "rundll32.exe", true, None);
-            let (mut process, mut thread, mut token): (HANDLE, HANDLE, HANDLE) = (null_mut(), null_mut(), null_mut());
-            if let Some(app) = &app {
-                assert_ne!(ImpersonateLoggedOnUser(low), 0);
-                process = OpenProcess(PROCESS_ALL_ACCESS, 0, app.dwProcessId);
-                thread = OpenThread(THREAD_ALL_ACCESS, 0, app.dwThreadId);
-                OpenProcessToken(process, TOKEN_ALL_ACCESS, &mut token);
-                RevertToSelf();
-                TerminateProcess(app.hProcess, 0);
+            let mut results = Vec::new();
+            for (label, app) in [
+                ("create_under", create_under(host.hProcess, "rundll32.exe", true, None)),
+                ("spawn_with_token", super::super::session::spawn_with_token(host.hProcess, low, "rundll32.exe", None)),
+            ] {
+                let (mut process, mut thread, mut token): (HANDLE, HANDLE, HANDLE) = (null_mut(), null_mut(), null_mut());
+                if let Some(app) = &app {
+                    assert_ne!(ImpersonateLoggedOnUser(low), 0);
+                    process = OpenProcess(PROCESS_ALL_ACCESS, 0, app.dwProcessId);
+                    thread = OpenThread(THREAD_ALL_ACCESS, 0, app.dwThreadId);
+                    OpenProcessToken(process, TOKEN_ALL_ACCESS, &mut token);
+                    RevertToSelf();
+                    TerminateProcess(app.hProcess, 0);
+                }
+                let opened = [process, thread, token].map(|h| !h.is_null());
+                for h in [process, thread, token].into_iter().chain(app.iter().flat_map(|a| [a.hProcess, a.hThread])) {
+                    if !h.is_null() {
+                        CloseHandle(h);
+                    }
+                }
+                results.push((label, app.is_some(), opened));
             }
             TerminateProcess(host.hProcess, 0);
-            let opened = [process, thread, token].map(|h| !h.is_null());
-            for h in [process, thread, token, host.hProcess, host.hThread, low, mine].into_iter().chain(app.iter().flat_map(|a| [a.hProcess, a.hThread])) {
+            for h in [host.hProcess, host.hThread, low, mine] {
                 CloseHandle(h);
             }
-            assert!(app.is_some());
-            assert_eq!(opened, [true; 3], "process, thread, token");
+            for (label, started, opened) in results {
+                assert!(started, "{label}");
+                assert_eq!(opened, [true; 3], "{label}: process, thread, token");
+            }
         }
     }
 

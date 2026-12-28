@@ -31,7 +31,7 @@ service, or the journal is not read up to its end), it walks the folder after th
 | `script.rs`, `script/{host,syntax,engine}.rs`, `script_host.rs` | the Rhai mod language, syntax preprocessor, sandboxed engine, and Win32 host bindings |
 | `signed.rs` | checks `mods/verified.txt` against `mods/verified.sig` ("checked by a moderator") |
 | `store_win.rs`, `store_win/{wnd,paint}.rs` | the mod store window, drawn by hand |
-| `apps_win.rs`, `apps_win/paint.rs` | the WinRust app store window |
+| `apps_win.rs`, `apps_win/paint.rs`, `apps_win/actions.rs` | the WinRust app store window; `actions.rs`: install and remove with their confirmations |
 | `store_scroll.rs` | the wheel, keys and scroll bar of both store windows |
 | `issue_win.rs` | in-app issue reporting dialog |
 

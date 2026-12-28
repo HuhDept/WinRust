@@ -91,6 +91,20 @@ pub(crate) fn delete_in_background(h: HWND, paths: &[PathBuf]) {
     if !jobs::recycle_delete(h as isize, paths.to_vec(), asked) { super::run::warn_busy(h); }
 }
 
+/// Permanently deletes `paths` after confirming with the user: uses multi-threaded filesystem removal for local items
+/// and falls back to shell permanent delete for portable/MTP items.
+pub(crate) fn delete_permanently(h: HWND, paths: &[PathBuf]) {
+    if paths.iter().any(|p| sh::is_portable(p) && p.components().count() <= 2) { return; }
+    if ask_delete::confirm_permanent(h, paths) {
+        let started = if paths.iter().all(|p| p.has_root() && exact::symlink_metadata(p).is_ok()) {
+            jobs::delete(h as isize, paths.to_vec())
+        } else {
+            jobs::delete_permanent(h as isize, paths.to_vec())
+        };
+        if started { after_job(h); } else { super::run::warn_busy(h); }
+    }
+}
+
 /// The last window closed while files are still being deleted: the process stays until they are done.
 pub(crate) fn wait_for_deletes() {
     jobs::set_paused(false);

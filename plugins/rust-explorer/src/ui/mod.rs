@@ -218,9 +218,9 @@ pub fn init_scale() {
 
 pub fn set_dpi(dpi: u32) {
     if dpi != 0 {
+        if (SCALE.get() * 96.0).round() as u32 != dpi { DPI_GEN.set(DPI_GEN.get().wrapping_add(1)); } // only a real change bumps (#3837)
         SCALE.set(dpi as f32 / 96.0);
         NEW_W.set(0);
-        DPI_GEN.set(DPI_GEN.get().wrapping_add(1));
     }
 }
 

@@ -52,9 +52,12 @@ pub(crate) fn wu_status(s: &wu::State) -> String {
 }
 
 pub(crate) fn wu_rows() -> Vec<Row> {
-    let s = wu::state();
+    wu_rows_of(&wu::state())
+}
+
+fn wu_rows_of(s: &wu::State) -> Vec<Row> {
     let found = s.found.clone().unwrap_or_default();
-    let status = wu_status(&s);
+    let status = wu_status(s);
     let mut rows = vec![Row::Header(t!("Центр обновления Windows", "Windows Update", ar: "Windows Update", ja: "Windows Update", pt: "Windows Update", zh: "Windows 更新", es: "Windows Update", tw: "Windows Update", uk: "Центр оновлення Windows", fr: "Windows Update", de: "Windows Update", tr: "Windows Update", pl: "Windows Update").into()), Row::Info(t!("Состояние", "Status", ar: "الحالة", ja: "状態", pt: "Status", zh: "状态", es: "Estado", fr: "État", tr: "Durum", tw: "狀態", uk: "Стан", de: "Status", pl: "Stan").into(), status)];
     if !s.note.is_empty() {
         rows.push(Row::Info(t!("Результат", "Result", ar: "النتيجة", ja: "結果", pt: "Resultado", zh: "结果", es: "Resultado", de: "Ergebnis", fr: "Résultat", tr: "Sonuç", tw: "結果", uk: "Результат", pl: "Wynik").into(), s.note.clone()));
@@ -63,11 +66,19 @@ pub(crate) fn wu_rows() -> Vec<Row> {
         rows.push(Row::Info(t!("Обновление", "Update", ar: "التحديث", ja: "更新", pt: "Atualizar", zh: "更新", es: "Actualizar", fr: "Mettre à jour", tr: "Güncelle", tw: "更新", uk: "Оновлення", de: "Update", pl: "Aktualizacja").into(), f.title.clone()));
     }
     let idle = s.busy.is_none();
+    let optional = found.iter().filter(|f| f.optional).count();
     if idle {
         rows.push(Row::Item(t!("Проверить наличие обновлений", "Check for updates", ar: "التحقق من وجود تحديثات", ja: "更新プログラムのチェック", pt: "Verificar atualizações", zh: "检查更新", es: "Buscar actualizaciones", de: "Nach Updates suchen", fr: "Rechercher des mises à jour", tr: "Güncellemeleri denetle", tw: "檢查更新", uk: "Перевірити наявність оновлень", pl: "Sprawdź aktualizacje").into(), String::new(), Cmd::Check));
         if wu::available(&found) > 0 {
             rows.push(Row::Item(t!("Скачать и установить", "Download and install", ar: "التنزيل والتثبيت", ja: "ダウンロードしてインストール", pt: "Baixar e instalar", zh: "下载并安装", es: "Descargar e instalar", de: "Herunterladen und installieren", fr: "Télécharger et installer", tr: "İndir ve yükle", tw: "下載並安裝", uk: "Завантажити та встановити", pl: "Pobierz i zainstaluj").into(), t!("нужны права администратора", "needs administrator rights", ar: "يحتاج إلى حقوق المسؤول", ja: "管理者権限が必要です", pt: "requer direitos de administrador", zh: "需要管理员权限", es: "necesita permisos de administrador", de: "erfordert Administratorrechte", fr: "droits d’administrateur requis", tr: "yönetici izni gerekiyor", tw: "需要系統管理員權限", uk: "потрібні права адміністратора", pl: "wymaga uprawnień administratora").into(), Cmd::Install));
         }
+        // with no optional update "Download and install" already takes everything
+        if optional > 0 {
+            rows.push(Row::Item(t!("Установить всё сейчас", "Install all now", ar: "تثبيت الكل الآن", ja: "今すぐすべてインストール", pt: "Instalar tudo agora", zh: "立即全部安装", cs: "Nainstalovat vše nyní", es: "Instalar todo ahora", de: "Jetzt alle installieren", fr: "Tout installer maintenant", tr: "Tümünü şimdi yükle", tw: "立即全部安裝", ko: "지금 모두 설치", uk: "Установити все зараз", pl: "Zainstaluj wszystko teraz").into(), tf!("обновлений: {}, вместе с необязательными", "updates: {}, including the optional ones", ar: "التحديثات: {}، بما فيها الاختيارية", ja: "更新プログラム: {} (オプションを含む)", pt: "atualizações: {}, incluindo as opcionais", zh: "更新：{}（包括可选更新）", cs: "aktualizace: {}, včetně volitelných", es: "actualizaciones: {}, incluidas las opcionales", de: "Updates: {}, einschließlich der optionalen", fr: "mises à jour : {}, facultatives comprises", tr: "güncellemeler: {}, isteğe bağlı olanlar dahil", tw: "更新：{}（包括選用更新）", ko: "업데이트: {}(선택적 업데이트 포함)", uk: "оновлень: {}, разом із необов'язковими", pl: "aktualizacje: {}, łącznie z opcjonalnymi", found.len()), Cmd::InstallAll));
+        }
+    }
+    if optional > 1 {
+        rows.push(Row::Optional(Cmd::PickAllUpdates, t!("Выбрать все необязательные обновления", "Select all optional updates", ar: "تحديد كل التحديثات الاختيارية", ja: "オプションの更新プログラムをすべて選択", pt: "Selecionar todas as atualizações opcionais", zh: "选择所有可选更新", cs: "Vybrat všechny volitelné aktualizace", es: "Seleccionar todas las actualizaciones opcionales", de: "Alle optionalen Updates auswählen", fr: "Sélectionner toutes les mises à jour facultatives", tr: "Tüm isteğe bağlı güncellemeleri seç", tw: "選取所有選用更新", ko: "선택적 업데이트 모두 선택", uk: "Вибрати всі необов'язкові оновлення", pl: "Zaznacz wszystkie aktualizacje opcjonalne").into(), s.all_picked()));
     }
     // the optional ones, as the Settings app's "Optional updates": nothing is picked until the user picks it
     let group = |driver: bool| found.iter().filter(move |f| f.optional && f.driver == driver);
@@ -75,10 +86,10 @@ pub(crate) fn wu_rows() -> Vec<Row> {
         let n = group(driver).count();
         if n > 0 {
             rows.push(Row::Header(format!("{name} ({n})")));
-            rows.extend(group(driver).take(30).map(|f| Row::Optional(f.id.clone(), f.title.clone(), s.picked.contains(&f.id))));
+            rows.extend(group(driver).take(30).map(|f| Row::Optional(Cmd::PickUpdate(f.id.clone()), f.title.clone(), s.picked.contains(&f.id))));
         }
     }
-    if idle && found.iter().any(|f| f.optional) {
+    if idle && optional > 0 {
         let picked = s.picked.len();
         let label = t!("Установить выбранные", "Install selected", ar: "تثبيت المحدد", ja: "選択した項目をインストール", pt: "Instalar selecionadas", zh: "安装所选更新", es: "Instalar seleccionadas", tw: "安裝所選項目", uk: "Установити вибрані", fr: "Installer la sélection", de: "Ausgewählte installieren", tr: "Seçilenleri yükle", pl: "Zainstaluj wybrane");
         rows.push(if picked == 0 {
@@ -168,5 +179,29 @@ pub(crate) fn dynamic(page: usize, apps: &mut Option<Vec<ext::App>>) -> Option<V
         SHORTCUTS_PAGE => Some(shortcuts_rows()),
         WINRUST_UPDATE_PAGE => Some(winrust_update_rows()),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The buttons and the "select all" switch of the page while `optional` optional updates and one other wait.
+    fn buttons(optional: usize, busy: bool) -> (bool, bool, Option<bool>) {
+        let update = |i: usize| wu::Found { id: i.to_string(), title: String::new(), optional: i > 0, driver: false };
+        let s = wu::State { busy: busy.then(String::new), found: Some((0..=optional).map(update).collect()), picked: vec!["1".into(), "2".into()], ..Default::default() };
+        let rows = wu_rows_of(&s);
+        let item = |want: fn(&Cmd) -> bool| rows.iter().any(|r| matches!(r, Row::Item(_, _, c) if want(c)));
+        let all = rows.iter().find_map(|r| match r { Row::Optional(Cmd::PickAllUpdates, _, on) => Some(*on), _ => None });
+        (item(|c| matches!(c, Cmd::Install)), item(|c| matches!(c, Cmd::InstallAll)), all)
+    }
+
+    #[test]
+    fn install_all_and_select_all_appear_only_when_they_add_something() {
+        assert_eq!(buttons(0, false), (true, false, None), "\"Download and install\" takes everything");
+        assert_eq!(buttons(1, false), (true, true, None), "one update has its own switch");
+        assert_eq!(buttons(2, false), (true, true, Some(true)));
+        assert_eq!(buttons(3, false), (true, true, Some(false)), "one is not picked");
+        assert_eq!(buttons(2, true), (false, false, Some(true)), "no second install while one runs");
     }
 }

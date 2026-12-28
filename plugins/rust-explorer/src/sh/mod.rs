@@ -57,10 +57,17 @@ pub enum Op { Copy, Move, #[cfg_attr(not(test), allow(dead_code))] Erase } // Er
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome { Done, Cancelled, Failed(String) }
 
+pub(crate) fn error_text(e: &Error) -> String {
+    let msg = e.message();
+    let msg = msg.trim();
+    let code = format!("0x{:08X}", e.code().0 as u32);
+    if msg.is_empty() { code } else { format!("{msg} ({code})") }
+}
+
 pub(super) fn failed(e: Error) -> Outcome {
     if matches!(e.code(), COPYENGINE_E_USER_CANCELLED | COPYENGINE_E_CANCELLED | E_ABORT)
         || e.code() == ERROR_CANCELLED.to_hresult() { Outcome::Cancelled }
-    else { Outcome::Failed(e.message()) }
+    else { Outcome::Failed(error_text(&e)) }
 }
 
 pub(super) unsafe fn finish(fo: &IFileOperation, r: Result<()>) -> Outcome {
@@ -69,7 +76,7 @@ pub(super) unsafe fn finish(fo: &IFileOperation, r: Result<()>) -> Outcome {
         Ok(()) => match unsafe { fo.GetAnyOperationsAborted() } {
             Ok(aborted) if aborted.as_bool() => Outcome::Cancelled,
             Ok(_) => Outcome::Done,
-            Err(e) => Outcome::Failed(e.message()),
+            Err(e) => Outcome::Failed(error_text(&e)),
         },
     }
 }
@@ -161,3 +168,26 @@ pub fn known_dir(id: &GUID) -> Option<PathBuf> {
 }
 
 pub fn init() { unsafe { let _ = OleInitialize(None); } }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn error_text_includes_hex_hresult_when_message_is_empty() {
+        // FACILITY_SHELL / COPYENGINE_E_* HRESULT without a FormatMessageW system string
+        let hr = HRESULT(0x8027_0035u32 as i32);
+        let text = error_text(&Error::from_hresult(hr));
+        assert!(text.contains("0x80270035"), "expected hex HRESULT, got {text:?}");
+        assert_eq!(error_text(&Error::new(E_INVALIDARG, "custom reason")), "custom reason (0x80070057)");
+    }
+
+    #[test]
+    fn failed_preserves_cancellations_and_formats_shell_hresults() {
+        for hr in [COPYENGINE_E_USER_CANCELLED, COPYENGINE_E_CANCELLED, E_ABORT, ERROR_CANCELLED.to_hresult()] {
+            assert_eq!(failed(Error::from_hresult(hr)), Outcome::Cancelled);
+        }
+        let hr = HRESULT(0x8027_0035u32 as i32);
+        assert!(matches!(failed(Error::from_hresult(hr)), Outcome::Failed(ref s) if s.contains("0x80270035")));
+    }
+}

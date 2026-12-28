@@ -5,6 +5,7 @@ mod start;
 mod start_pins_ui;
 mod radio;
 mod bt;
+mod detail_header;
 mod cal_keys;
 mod cal_wheel;
 mod mixer;
@@ -103,6 +104,7 @@ enum Act {
     AppSlide(u64),
     BrightSlide,
     Mute,
+    WifiBack,
     WifiSwitch,
     WifiScan, // look for networks again
     Tile(u8),
@@ -111,6 +113,7 @@ enum Act {
     VpnApp,  // the VPN tile's corner button: Mullvad's window, else Windows' VPN page
     VpnQuit, // the VPN tile's cross: closes Mullvad and its service while the VPN is off
     BtMore,
+    BtBack,
     BtSwitch,
     BtScan,
     BtDev(usize),
