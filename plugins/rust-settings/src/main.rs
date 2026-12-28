@@ -28,6 +28,7 @@ mod backdrop;
 mod bright;
 mod bt;
 mod chrome;
+mod com;
 mod default_apps;
 mod disk;
 mod display;
@@ -51,6 +52,7 @@ mod power_mode;
 mod sys;
 mod wall;
 mod wifi;
+mod whats_new;
 mod wu;
 mod labels;
 mod live;
@@ -101,14 +103,28 @@ fn start_page(arg: Option<&str>) -> Option<usize> {
     (!a.is_empty() && !a.eq_ignore_ascii_case("ms-settings:")).then(|| page_for(a))
 }
 
+/// Optional initial Installed apps search query from CLI arguments (only for the Apps page).
+fn start_app_query(start: Option<usize>, arg: Option<&str>) -> Option<String> {
+    (start == Some(APPS_PAGE))
+        .then(|| arg.map(normalize_app_query))
+        .flatten()
+        .filter(|s| !s.is_empty())
+}
+
 fn main() {
     winrust_common::crash::log_panics("rust-settings");
     let args: Vec<String> = winrust_common::launch::args().collect();
     if args.get(1).map(String::as_str) == Some("--sec") {
         std::process::exit(security::run_cli(&args[2..])); // elevated helper for system security writes
     }
+    if args.get(1).map(String::as_str) == Some("--wu-install") {
+        std::process::exit(wu::run_cli(&args[2..])); // elevated helper that installs Windows updates
+    }
     if args.get(1).map(String::as_str) == Some("--set-dns") {
         std::process::exit(net::dns::run_cli(&args[2..])); // elevated helper for adapter DNS writes
+    }
+    if args.get(1).map(String::as_str) == Some("--set-ip") {
+        std::process::exit(net::ip::run_cli(&args[2..])); // elevated helper for adapter IPv4 writes
     }
     if args.get(1).map(String::as_str) == Some("--restart-component") {
         let target = args.get(2).map(String::as_str).unwrap_or("all");
@@ -121,6 +137,9 @@ fn main() {
             winrust_common::install::restart_stale_component(target, |_| false, |_| 0)
         };
         std::process::exit(if r.is_ok() { 0 } else { 1 });
+    }
+    if args.get(1).map(String::as_str) == Some("--retry-plugin-refresh") {
+        std::process::exit(rows::run_retry_plugin_refresh_cli()); // elevated offline helper for legacy-safe retry
     }
     if args.get(1).map(String::as_str) == Some("--fetch") {
         return winrust_common::terminal::fetch(); // the greeting of the WinRust profile of Windows Terminal
@@ -136,11 +155,13 @@ fn main() {
     }
     let arg1 = args.get(1).map(String::as_str);
     let start = start_page(arg1);
+    let app_query = start_app_query(start, args.get(2).map(String::as_str));
     let class = wide("WinRustSettings");
     let apply_ver = arg1.and_then(winrust_common::install::parse_apply_uri);
-    let mini_start = mini::load() && start.is_none() && apply_ver.is_none();
-    // Share one window per desktop. An update URI must always run its own action.
-    let _home_instance = if apply_ver.is_none() {
+    let dev_action = arg1.and_then(winrust_common::install::parse_dev_uri);
+    let mini_start = mini::load() && start.is_none() && apply_ver.is_none() && dev_action.is_none();
+    // Share one window per desktop. Update URIs must always run their own action.
+    let _home_instance = if apply_ver.is_none() && dev_action.is_none() {
         use std::os::windows::io::{FromRawHandle, OwnedHandle};
         let name = wide(&format!(r"Local\WinRust.Settings.Home.{}", unsafe { GetDesktopWindow() } as usize));
         unsafe {
@@ -148,7 +169,7 @@ fn main() {
             let starting = !h.is_null() && GetLastError() == ERROR_ALREADY_EXISTS;
             let guard = (!h.is_null()).then(|| OwnedHandle::from_raw_handle(h));
             let old = FindWindowW(class.as_ptr(), null());
-            if !old.is_null() && mini::reuse(old,start) { return; }
+            if !old.is_null() && mini::reuse(old, start, app_query.as_deref()) { return; }
             if starting && old.is_null() { return; } // two quick clicks before the first window exists
             guard
         }
@@ -165,6 +186,7 @@ fn main() {
         APP.with_borrow_mut(|a| (a.pages, a.page, a.dpi, a.layout) = (pg, start.unwrap_or(0), dpi, lay));
         APP.with_borrow_mut(|a| a.home = start.is_none());
         overview::read_display();
+        whats_new::load();
         refresh_fonts();
         let inst = GetModuleHandleW(null());
         let wc = WNDCLASSW { style: 0, lpfnWndProc: Some(proc), cbClsExtra: 0, cbWndExtra: 0, hInstance: inst, hIcon: LoadIconW(inst, 1 as _), hCursor: LoadCursorW(null_mut(), IDC_ARROW), hbrBackground: null_mut(), lpszMenuName: null(), lpszClassName: class.as_ptr() };
@@ -194,17 +216,20 @@ fn main() {
         // Win+I is handled by the bar's keyboard hook, so showing alone may not grant focus (#3417).
         winrust_common::fg::force(hwnd);
         if let Some(ver) = apply_ver {
-            let already = winrust_common::install::installed_version()
-                .and_then(|cur| winrust_common::install::parse_ver(&cur))
-                .zip(winrust_common::install::parse_ver(&ver))
-                .is_some_and(|(cur, tgt)| cur >= tgt);
-            if !already {
+            if winrust_common::install::filter_stable_release(
+                Some(ver.clone()), winrust_common::install::installed_version().as_deref(),
+                winrust_common::install::dev_wait_baseline().as_deref(), winrust_common::install::update_channel(),
+            ).is_some() {
                 run_winrust_apply(ver);
             }
         }
         if !mini::active() { overview::refresh(); bt::refresh(ping); }
         if let Some(page) = start {
             goto(hwnd, page); // reads the page fresh and starts what it needs (a Wi-Fi scan, the Bluetooth lists)
+            if dev_action.is_some() { rows::handle_dev_notice(); }
+            if let Some(q) = app_query.as_deref() {
+                apply_app_query(hwnd, q);
+            }
         }
         if !mini::active() { SetTimer(hwnd, 2, 4000, None); SetTimer(hwnd, FILL_TIMER, 10, None); }
         let mut m: MSG = std::mem::zeroed();
@@ -356,5 +381,40 @@ mod tests {
         assert_eq!((page_for("ms-settings:powersleep"), page_for("ms-settings:storagesense")), (2, 2));
         assert_eq!((start_page(None), start_page(Some("")), start_page(Some("  ")), start_page(Some("ms-settings:")), start_page(Some(" MS-Settings: "))), (None, None, None, None, None));
         assert_eq!((start_page(Some("ms-settings:display")), start_page(Some("sound"))), (Some(0), Some(1)));
+    }
+
+    #[test]
+    fn start_app_query_normalizes_and_scopes_to_apps_page() {
+        assert_eq!(start_app_query(Some(APPS_PAGE), Some("  Firefox\r\n ")).as_deref(), Some("Firefox"));
+        assert_eq!(start_app_query(Some(APPS_PAGE), Some("   ")), None);
+        assert_eq!(start_app_query(Some(0), Some("Firefox")), None);
+        assert_eq!(start_app_query(None, Some("Firefox")), None);
+        let long = "a".repeat(300);
+        assert_eq!(normalize_app_query(&long).len(), 256);
+    }
+
+    #[test]
+    fn auto_app_query_falls_back_to_full_list_only_when_unmatched() {
+        let apps = [program("Mozilla Firefox", "20250101"), program("7-Zip", "")];
+        let mut a = App { scroll: 40, armed: Some("7-Zip".into()), hover: Some(1), ..App::default() };
+        filter_apps(&mut a, "Firefox");
+        a.app_query_auto = true;
+        assert!(!fallback_unmatched_auto_query(&mut a, &apps));
+        assert_eq!(a.app_query, "firefox");
+        assert!(!a.app_query_auto);
+
+        let mut b = App { scroll: 40, armed: Some("7-Zip".into()), hover: Some(1), ..App::default() };
+        filter_apps(&mut b, "Portable Tool");
+        b.app_query_auto = true;
+        assert!(fallback_unmatched_auto_query(&mut b, &apps));
+        assert_eq!(b.app_query, "");
+        assert!(!b.app_query_auto);
+        assert_eq!((b.scroll, b.hover, b.armed), (0, None, None));
+
+        // Manual searches with no matches keep the query so "No matching apps" stays shown.
+        let mut c = App::default();
+        filter_apps(&mut c, "Portable Tool");
+        assert!(!fallback_unmatched_auto_query(&mut c, &apps));
+        assert_eq!(c.app_query, "portable tool");
     }
 }

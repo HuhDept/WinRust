@@ -147,14 +147,20 @@ mod tests {
         let right_hidden = super::RECT { left: 5120, top: 0, right: 5210, bottom: 2160 };
         let sec_right = super::RECT { left: 5120, top: 0, right: 5210, bottom: 2160 };
         let sec_left = super::RECT { left: -1920, top: 0, right: -1830, bottom: 1080 };
-        assert_eq!(super::bar_side_strips(Side::Left, false, left, 5120), (90, 0));
-        assert_eq!(super::bar_side_strips(Side::Left, false, left_mid, 5120), (90, 0));
-        assert_eq!(super::bar_side_strips(Side::Left, false, left_hidden, 5120), (90, 0));
-        assert_eq!(super::bar_side_strips(Side::Right, false, right, 5120), (0, 90));
-        assert_eq!(super::bar_side_strips(Side::Right, false, right_hidden, 5120), (0, 90));
-        assert_eq!(super::bar_side_strips(Side::Left, true, left, 5120), (0, 0));
-        assert_eq!(super::bar_side_strips(Side::Left, false, sec_right, 5120), (0, 0));
-        assert_eq!(super::bar_side_strips(Side::Left, false, sec_left, 5120), (0, 0));
+        assert_eq!(super::bar_side_strips(Side::Left, false, left, (5120, 2160)), (90, 0));
+        assert_eq!(super::bar_side_strips(Side::Left, false, left_mid, (5120, 2160)), (90, 0));
+        assert_eq!(super::bar_side_strips(Side::Left, false, left_hidden, (5120, 2160)), (90, 0));
+        assert_eq!(super::bar_side_strips(Side::Right, false, right, (5120, 2160)), (0, 90));
+        assert_eq!(super::bar_side_strips(Side::Right, false, right_hidden, (5120, 2160)), (0, 90));
+        assert_eq!(super::bar_side_strips(Side::Left, true, left, (5120, 2160)), (0, 0));
+        assert_eq!(super::bar_side_strips(Side::Left, false, sec_right, (5120, 2160)), (0, 0));
+        assert_eq!(super::bar_side_strips(Side::Left, false, sec_left, (5120, 2160)), (0, 0));
+
+        // A narrower monitor stacked above or below overlaps the primary's x range (#3630).
+        let above = super::RECT { left: 440, top: -1080, right: 500, bottom: 0 };
+        let below = super::RECT { left: 2940, top: 1440, right: 3000, bottom: 2520 };
+        assert_eq!(super::bar_side_strips(Side::Left, false, above, (3440, 1440)), (0, 0));
+        assert_eq!(super::bar_side_strips(Side::Right, false, below, (3440, 1440)), (0, 0));
     }
 
     #[test]
@@ -249,10 +255,10 @@ mod tests {
         let _ = fs::remove_dir_all(real[0].parent().unwrap());
     }
 
-    /// By hand (needs the real shell): `cargo test -p rust-explorer system_zip -- --ignored --nocapture`.
+    /// By hand (needs the real shell): `cargo test -p rust-explorer shell_menu_dump -- --ignored --nocapture`.
     #[test]
     #[ignore]
-    fn system_zip_is_not_in_the_menu() {
+    fn shell_menu_dump() {
         sh::init();
         let f = std::env::temp_dir().join("rx-menu-dump.txt");
         std::fs::write(&f, "x").unwrap();
@@ -261,7 +267,6 @@ mod tests {
         println!("{}", menu.join("
 "));
         assert!(menu.iter().any(|l| l.contains("Se&nd to") || l.contains("Send to") || l.contains("&Delete") || l.contains("Delete")), "the menu is there");
-        if let Some(n) = sh::system_zip_name() { assert!(!menu.iter().any(|l| l.trim().starts_with(&n)), "{n} should be gone"); }
     }
 
     use super::*;

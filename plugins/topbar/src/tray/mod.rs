@@ -7,6 +7,8 @@ pub(super) mod hover;
 mod msg;
 mod proc;
 mod order;
+mod rows;
+pub(crate) use rows::{Rows, tip_center};
 mod reserve;
 #[cfg(test)]
 mod appbar_tests;
@@ -14,7 +16,7 @@ mod appbar_tests;
 mod tray_tests;
 
 pub(crate) use msg::window_pid;
-pub(crate) use proc::{tray_px, main_icon_bounds, overflow_icon_bounds};
+pub(crate) use proc::{tray_px, main_icon_bounds, slot_bounds, overflow_icon_bounds};
 pub(crate) use proc::tray_proc;
 pub(crate) use order::{tray_click, bar_idx, drag_shown, windows_promoted, chevron_shown, tray_count, tray_slot, drag_overflow, over_idx, reset_shown, toggle_shown};
 #[cfg(test)]
@@ -227,30 +229,32 @@ pub(crate) unsafe fn sync_host() {
     }
 }
 
-/// First top-level window of the class that is not our own tray host (explorer's real taskbar).
+/// First top-level window of the class that is not our own tray host (for `Shell_TrayWnd`, validated against `explorer.exe`).
 pub(crate) unsafe fn find_other(class: &str) -> HWND {
-    let (c, own, mut h) = (wide(class), HOST_HWND.load(Relaxed) as HWND, null_mut());
-    loop {
+    let own = HOST_HWND.load(Relaxed) as HWND;
+    if class == "Shell_TrayWnd" {
+        return winrust_common::settings::find_shell_tray_wnd_excluding(own).hwnd();
+    }
+    let (c, mut h) = (wide(class), null_mut());
+    for _ in 0..64 {
         h = FindWindowExW(null_mut(), h, c.as_ptr(), null());
         if h.is_null() || h != own {
             return h;
         }
     }
+    null_mut()
+}
+
+/// Three-state lookup of Explorer's primary `Shell_TrayWnd`, preserving `Unverified` vs `NotFound`
+/// for callers that decide whether to spawn `explorer.exe` or claim taskman registration.
+pub(crate) unsafe fn tray_state() -> winrust_common::settings::ShellTray {
+    winrust_common::settings::find_shell_tray_wnd_excluding(HOST_HWND.load(Relaxed) as HWND)
 }
 
 /// Explorer's taskbars: the primary first (may be null), then one per other monitor. All of them: a second monitor's taskbar
 /// left visible made every tick re-hide the others, which explorer then showed again (5 Hz flicker, #252).
 pub(crate) unsafe fn tray() -> Vec<HWND> {
-    let (c, own, mut h, mut v) = (wide("Shell_SecondaryTrayWnd"), HOST_HWND.load(Relaxed) as HWND, null_mut(), vec![find_other("Shell_TrayWnd")]);
-    loop {
-        h = FindWindowExW(null_mut(), h, c.as_ptr(), null());
-        if h.is_null() {
-            return v;
-        }
-        if h != own {
-            v.push(h);
-        }
-    }
+    winrust_common::settings::find_shell_tray_wnds_excluding(HOST_HWND.load(Relaxed) as HWND)
 }
 
 /// Some apps allocate a fresh icon ID on every TaskbarCreated. Retry only missing windows (#552, #799).

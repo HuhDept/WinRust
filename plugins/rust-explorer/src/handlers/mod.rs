@@ -100,7 +100,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             SetTimer(h, 11, 1500, None); // refresh_if_changed
             let (thumbs, size) = folders::default_view();
             VIEW_SIZE.store(size, Relaxed);
-            THUMB_PX.store(ui::sc(size), Relaxed);
+            THUMB_PX.store(thumb_px_for(size), Relaxed);
             viewmode::size_set(size);
             let himl = listing::pictures::create_imagelist(thumb(), thumb());
             put(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, himl);
@@ -140,9 +140,8 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
         if !desk() { let _ = sh::register_drop(ui::nav_window() as _, h as isize); } // drops onto the left pane's folders
         if !desk() { let _ = sh::register_tab_drop(tab as _, h as isize); } // files dropped onto a tab go to its folder
         if desk() && icons_hidden() { ShowWindow(list, SW_HIDE); }
-        // live wallpaper: the list is see-through (colour key), so over empty desktop OLE finds the wallpaper window under it,
-        // and walks up from there to the desktop window: it must accept the drop too
-        if desk() { let _ = sh::register_drop(h as _, h as isize); }
+        // OLE finds the parent through transparent list margins or the live desktop wallpaper.
+        let _ = sh::register_drop(h as _, h as isize);
         if desk() {
             load(h, sh::desktop_dirs().into_iter().next().unwrap_or_default());
             use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Music, FOLDERID_Pictures, FOLDERID_Videos};

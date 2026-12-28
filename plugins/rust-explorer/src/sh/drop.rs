@@ -2,6 +2,9 @@ use std::{ffi::c_void, path::{Path, PathBuf}};
 use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Ole::*, SystemServices::{MK_RBUTTON, MODIFIERKEYS_FLAGS}}, UI::{Shell::*, WindowsAndMessaging::*}}};
 use super::{fileop::{has_virtual_files, paste_data_object}, drop_util::{DropAt, handle_right_drop, hdrop_paths, takes_files, open_with_files, create_shortcut}};
 
+mod background;
+pub(super) mod lifetime;
+
 #[implement(IDropTarget)]
 struct DropT { main: isize, own: isize, dragged: std::cell::RefCell<Vec<PathBuf>>, pin: std::cell::Cell<bool>, pin_ok: std::cell::Cell<bool>, lit: std::cell::Cell<isize>, right: std::cell::Cell<bool>, helper: Option<IDropTargetHelper>, virtual_files: std::cell::Cell<bool>, data: std::cell::RefCell<Option<IDataObject>>, orig_desc: std::cell::RefCell<Option<Vec<u8>>>, desc_set: std::cell::Cell<bool> }
 
@@ -38,8 +41,12 @@ impl DropT {
         }
         self.pin.set(false);
         let list = crate::ST.with_borrow(|st| st.list);
-        unsafe { ScreenToClient(list, &mut p) };
-        let i = unsafe { crate::desk_alpha::drop_row(list, p) };
+        let i = if self.own == self.main && !crate::desk() {
+            if !background::over_list(self.main as _, list, p) { return None; }
+            -1 // card margins belong to the folder, not the nearest item
+        } else {
+            unsafe { ScreenToClient(list, &mut p); crate::desk_alpha::drop_row(list, p) }
+        };
         let row = crate::ST.with_borrow(|st| {
             let r = usize::try_from(i).ok().and_then(|i| st.rows.get(i)).filter(|r| !r.hdr && (r.dir || r.name == crate::BIN || takes_files(Path::new(&r.name))))?;
             let p = crate::exact::row_path(&st.dir, &r.name);
@@ -154,7 +161,8 @@ impl IDropTarget_Impl for DropT_Impl {
             let list = crate::ST.with_borrow(|st| st.list);
             if self.own == list as isize { crate::desk::hide_preview_ghost(list); }
         }
-        self.sync_drop_hint();
+        self.dragged.take();
+        self.finish_input();
         if let Some(h) = &self.helper { unsafe { let _ = h.DragLeave(); } }
         Ok(())
     }
@@ -163,7 +171,9 @@ impl IDropTarget_Impl for DropT_Impl {
         unsafe { *e = DROPEFFECT_NONE };
         let to = self.target(pt);
         let pin = self.pin.get();
+        let dragged = self.dragged.take();
         self.unlight();
+        self.finish_input();
         if pin {
             // dropped on the pane's empty part: pin the folders to Quick access, nothing is moved or copied
             let paths = hdrop_paths(o.ok()?)?;
@@ -188,7 +198,7 @@ impl IDropTarget_Impl for DropT_Impl {
             return Ok(());
         };
         if self.right.get() {
-            if let Some(res) = handle_right_drop(self.main, o.ok()?, &self.dragged.borrow(), pt, allowed, &to, |eff| self.notify_drop(&o, pt, eff)) {
+            if let Some(res) = handle_right_drop(self.main, o.ok()?, &dragged, pt, allowed, &to, |eff| self.notify_drop(&o, pt, eff)) {
                 unsafe { *e = res? };
                 return Ok(());
             }
@@ -288,6 +298,6 @@ pub(super) fn restore_dropped(main: isize, paths: &[PathBuf], to: &Path) -> Resu
 pub fn register_drop(list: *mut c_void, main: isize) -> Result<()> {
     let helper = unsafe { CoCreateInstance::<_, IDropTargetHelper>(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok() };
     let t: IDropTarget = DropT { main, own: list as isize, dragged: Default::default(), pin: Default::default(), pin_ok: Default::default(), lit: std::cell::Cell::new(-1), right: Default::default(), helper, virtual_files: Default::default(), data: Default::default(), orig_desc: Default::default(), desc_set: Default::default() }.into();
-    unsafe { RegisterDragDrop(HWND(list), &t) }
+    lifetime::register(HWND(list), &t)
 }
 

@@ -16,6 +16,21 @@ mod tile_glide_tests {
 }
 
 #[cfg(test)]
+mod focus_tests {
+    use super::*;
+
+    #[test]
+    fn a_search_click_claims_focus_from_null_or_another_window() {
+        let start = 1usize as HWND;
+        let other = 2usize as HWND;
+        assert!(needs_focus_on_start_click(null_mut(), start, false)); // Start active with no keyboard focus (#3162)
+        assert!(needs_focus_on_start_click(other, start, false)); // another window has focus, Start may not be active
+        assert!(!needs_focus_on_start_click(start, start, false)); // Start already owns the keyboard
+        assert!(!needs_focus_on_start_click(other, start, true)); // --preview never takes focus
+    }
+}
+
+#[cfg(test)]
 mod group_tests {
     #[test]
     fn folders_keep_their_apps_until_opened() {
@@ -322,6 +337,29 @@ mod fly_tests {
             FH.set(null_mut());
             toggle(Kind::Start);
             assert!(is_open(Kind::Start) && IsWindow(FH.get()) != 0, "the press opens a real panel");
+            close_now();
+        }
+    }
+
+    #[test]
+    fn start_takes_keyboard_focus_when_activated_without_it() {
+        let _guard = START_PANEL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        unsafe {
+            SetProcessDPIAware();
+            init(GetModuleHandleW(null()));
+            toggle(Kind::Start);
+            assert!(is_open(Kind::Start));
+            let live = FH.get();
+            assert!(!live.is_null() && IsWindow(live) != 0);
+            use super::{GetActiveWindow, GetFocus, SendMessageW, SetActiveWindow, SetFocus, WA_ACTIVE, WM_ACTIVATE};
+
+            // Windows can activate the owner-drawn Start without giving it keyboard focus: typing must reach Start.
+            SetActiveWindow(live);
+            SetFocus(null_mut());
+            assert_eq!(GetActiveWindow(), live);
+            assert!(GetFocus().is_null());
+            SendMessageW(live, WM_ACTIVATE, WA_ACTIVE as usize, 0);
+            assert_eq!(GetFocus(), live, "activation must restore keyboard focus to Start");
             close_now();
         }
     }
@@ -887,6 +925,8 @@ mod classic_flyout_tests {
         let base_today = base_rs.iter().find(|(_, a)| *a == Act::CalToday).unwrap().0;
         let base_day1 = base_rs.iter().find(|(_, a)| *a == Act::CalDay(1)).unwrap().0;
         assert!(base_rs.iter().any(|(_, a)| *a == Act::RemAdd));
+        // a click finds the day where it is painted: 1 June 2026 is a Monday
+        assert_eq!(base_day1.left, rm(18 + 42 * ((7 - week_rule().first_day) % 7), 0, 0, 0).left);
 
         // Clock ON, reminders + notifs OFF: compact height, month shifted by CAL_CLOCK_H, zero reminder/notif rects
         set_cal_opts(1, 1, 1);
