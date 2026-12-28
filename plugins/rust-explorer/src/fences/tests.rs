@@ -654,6 +654,23 @@
     }
 
     #[test]
+    fn the_open_hit_test_needs_the_paint_width_not_a_stale_saved_one() {
+        ui::set_dpi(192);
+        let mut sh = Sheet::new("工作");
+        sh.scale = 125;
+        sh.items = (0..9).map(|k| format!("I{k}")).collect();
+        // a fence widened to 1200 px (6 columns) whose saved width lagged at the 640 px new-fence default (3 columns)
+        let (live, stale) = (1200, 640);
+        let (x, y, cw, ch) = icon_slot(8, live, sh.scale);
+        let tail = POINT { x: x + cw / 2, y: y + ch / 2 };
+        assert_eq!(item_at(tail, &sh, live, 9), Some(8), "the paint width resolves the tail icon to itself");
+        assert_eq!(item_at(tail, &sh, stale, 9), Some(5), "a stale saved width opens another file: the double click must hit-test the live client width");
+        // sorting "healed" the drift through fit_min_width, snapping the fence to its 6-tab minimum: exactly 904 px at 192 DPI
+        assert_eq!(min_fence_width(6), 904);
+        assert!(stale < min_fence_width(6) && min_fence_width(6) < live, "the minimum sits between the stale and the live width, so the sort both healed the click and resized the fence");
+    }
+
+    #[test]
     fn sheet_sort_matches_desktop_rules_and_mirror_order_round_trips() {
         let base = std::env::temp_dir().join(format!("winrust-fence-sort-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);

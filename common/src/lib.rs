@@ -54,6 +54,7 @@ pub mod portal;
 pub mod power;
 pub mod power_mode;
 pub mod proc;
+pub mod proxy;
 pub mod quiet;
 #[cfg(feature = "radios")]
 pub mod radios;

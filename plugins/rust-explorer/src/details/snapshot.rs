@@ -143,7 +143,9 @@ pub(super) fn snapshot() -> Info {
         let date = fs::metadata(&dir).map(|m| date_text(m.last_write_time())).unwrap_or_default();
         if !date.is_empty() { fields.push(Field { cap: modified_label(), val: date }); }
     }
-    Info { path: dir.clone(), name, fields, icon: if there { info_icon(&dir, true) } else { general_icon(&dir.to_string_lossy(), true) }, can_props: !zip_or_portable, pic: false, stamp: (0, 0) }
+    let icon = ui::device_icon(&dir).filter(|&i| i >= 0)
+        .unwrap_or_else(|| if there { info_icon(&dir, true) } else { general_icon(&dir.to_string_lossy(), true) });
+    Info { path: dir.clone(), name, fields, icon, can_props: !in_zip() && (!sh::is_portable(&dir) || ui::device_icon(&dir).is_some()), pic: false, stamp: (0, 0) }
 }
 
 /// The Properties button: a fixed-width button at the bottom left, whatever the pane width.

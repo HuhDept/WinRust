@@ -66,7 +66,8 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
             REM_PAST.set(false);
             REM_EVERY.set(match REM_EVERY.get() {
                 Every::Once => Every::Day,
-                Every::Day => Every::Week,
+                Every::Day => Every::Weekday,
+                Every::Weekday => Every::Week,
                 Every::Week => Every::Month(0), // the picked day's number, once it is added
                 Every::Month(_) => Every::Once,
             });

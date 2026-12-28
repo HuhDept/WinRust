@@ -7,7 +7,7 @@ use std::sync::{
 };
 use windows::{
     Devices::{
-        Bluetooth::BluetoothDevice,
+        Bluetooth::{BluetoothDevice, BluetoothLEDevice},
         Enumeration::DeviceInformation,
         Radios::{Radio, RadioKind, RadioState},
     },
@@ -15,7 +15,7 @@ use windows::{
     core::{HSTRING, Interface},
 };
 use winrust_common::{
-    bt::{active_audio_endpoints, bt_dev_connected, format_mac},
+    bt::{active_audio_endpoints, bt_dev_connected, format_mac, parse_mac},
     radios::switch,
 };
 
@@ -29,6 +29,12 @@ pub struct Dev {
     pub mac: String,
     pub container_id: Option<u128>,
     pub connected: bool,
+}
+
+impl Dev {
+    pub fn same_device(&self, other: &Self) -> bool {
+        self.id == other.id || (!self.mac.is_empty() && self.mac == other.mac)
+    }
 }
 
 #[derive(Default, Clone)]
@@ -80,40 +86,81 @@ pub fn refresh(done: impl FnOnce() + Send + 'static) {
     });
 }
 
+fn property(dev: &DeviceInformation, key: &str) -> Option<IPropertyValue> {
+    dev.Properties().ok()?.Lookup(&HSTRING::from(key)).ok()?.cast().ok()
+}
+
 fn read_container_id(dev: &DeviceInformation) -> Option<u128> {
-    let val = dev.Properties().ok()?.Lookup(&HSTRING::from("System.Devices.ContainerId")).ok()?;
-    let guid = val.cast::<IPropertyValue>().ok()?.GetGuid().ok()?;
+    let guid = property(dev, "System.Devices.ContainerId")?.GetGuid().ok()?;
     let raw = guid.to_u128();
     (raw != 0).then_some(raw)
 }
 
 fn list(paired: bool) -> Vec<Dev> {
-    let Ok(sel) = BluetoothDevice::GetDeviceSelectorFromPairingState(paired) else { return vec![] };
-    let Ok(all) = DeviceInformation::FindAllAsyncAqsFilter(&sel).and_then(|a| a.join()) else { return vec![] };
+    const ADDRESS: &str = "System.Devices.Aep.DeviceAddress";
+    const CONNECTED: &str = "System.Devices.Aep.IsConnected";
+    let props = windows_collections::IIterable::<HSTRING>::from(vec![
+        ADDRESS.into(), CONNECTED.into(), "System.Devices.ContainerId".into(),
+    ]);
+    // Start both inquiries before waiting. A failed transport must not hide the other one.
+    let find = |sel| DeviceInformation::FindAllAsyncAqsFilterAndAdditionalProperties(&sel, &props);
+    let classic = BluetoothDevice::GetDeviceSelectorFromPairingState(paired).and_then(find);
+    let le = BluetoothLEDevice::GetDeviceSelectorFromPairingState(paired).and_then(find);
     let active_audio = if paired { active_audio_endpoints() } else { vec![] };
-    let mut out: Vec<Dev> = all
-        .into_iter()
-        .filter_map(|d| {
+    let mut out = vec![];
+    for (classic, query) in [(true, classic), (false, le)] {
+        let Ok(all) = query.and_then(|a| a.join()) else { continue };
+        out.extend(all.into_iter().filter_map(|d| {
             let (id, name) = (d.Id().ok()?.to_string(), d.Name().ok()?.to_string());
             if name.trim().is_empty() {
                 return None;
             }
-            let (driver_connected, mac, container_id) = if paired {
+            let (driver_connected, mac, container_id) = if paired && classic {
                 let bt = BluetoothDevice::FromIdAsync(&HSTRING::from(&id)).and_then(|a| a.join()).ok();
                 let conn = bt.as_ref().and_then(|b| b.ConnectionStatus().ok()).is_some_and(|c| c.0 == 1);
-                let mac = bt.as_ref().and_then(|b| b.BluetoothAddress().ok()).map(format_mac).unwrap_or_default();
+                let mac = bt.as_ref().and_then(|b| b.BluetoothAddress().ok()).filter(|&m| m != 0);
                 let cid = read_container_id(&d)
                     .or_else(|| bt.as_ref()?.DeviceInformation().ok().and_then(|di| read_container_id(&di)));
                 (conn, mac, cid)
             } else {
-                (false, String::new(), None)
+                // Read the endpoint without opening a connection to a nearby LE device.
+                let conn = paired && property(&d, CONNECTED).and_then(|v| v.GetBoolean().ok()).unwrap_or(false);
+                (conn, None, read_container_id(&d))
             };
-            let connected = paired && bt_dev_connected(driver_connected, &mac, &name, container_id, &active_audio);
+            let mac = mac.or_else(|| parse_mac(&property(&d, ADDRESS)?.GetString().ok()?.to_string()))
+                .map(format_mac).unwrap_or_default();
+            let connected = if paired && classic {
+                bt_dev_connected(driver_connected, &mac, &name, container_id, &active_audio)
+            } else {
+                driver_connected
+            };
             Some(Dev { id, name, mac, container_id, connected })
-        })
-        .collect();
+        }));
+    }
+    merge(out)
+}
+
+fn merge(mut out: Vec<Dev>) -> Vec<Dev> {
     out.sort_by(|a, b| b.connected.cmp(&a.connected).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
-    out
+    let mut unique = Vec::new();
+    for d in out {
+        if !unique.iter().any(|other| d.same_device(other)) {
+            unique.push(d);
+        }
+    }
+    unique
+}
+
+#[test]
+fn dual_mode_devices_keep_one_connected_row_without_merging_names() {
+    let dev = |id: &str, mac: &str, connected| Dev {
+        id: id.into(), name: "Mouse".into(), mac: mac.into(), container_id: None, connected,
+    };
+    let rows = merge(vec![
+        dev("classic", "112233445566", false), dev("le", "112233445566", true),
+        dev("a", "", false), dev("a", "", false), dev("b", "", false),
+    ]);
+    assert_eq!(rows.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(), ["le", "a", "b"]);
 }
 
 /// Windows answers `Ok(DeniedByUser)` and leaves the radio alone when its "let apps control device radios" privacy setting is

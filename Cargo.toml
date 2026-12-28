@@ -11,7 +11,7 @@ test = false # the embedded manifest demands admin: a test exe could not start f
 
 [[test]]
 name = "install-owned"
-path = "src/install/owned.rs"
+path = "common/src/install/owned.rs"
 
 [[test]]
 name = "wintools-links"
@@ -69,6 +69,18 @@ name = "update-channel"
 path = "src/update/channel_logic.rs"
 
 [[test]]
+name = "dev-download-state"
+path = "src/updater_ui/dev_download.rs"
+
+[[test]]
+name = "dev-manifest"
+path = "src/update/dev_manifest.rs"
+
+[[test]]
+name = "dev-install-logic"
+path = "src/update/dev_install_logic.rs"
+
+[[test]]
 name = "install-put"
 path = "src/install/put.rs"
 
@@ -93,7 +105,7 @@ name = "explorer-folder-backups"
 path = "src/install/explorer/folder_backup.rs"
 
 [dependencies]
-winrust-common = { path = "common" }
+winrust-common = { path = "common", features = ["ed25519-dalek"] }
 ed25519-dalek = "3.0.0" # signed update manifests (src/update)
 sha2 = "0.10.8"
 windows = { version = "0.62", features = ["Data_Xml_Dom", "UI_Notifications", "Win32_Foundation", "Win32_Networking_NetworkListManager", "Win32_System_Com", "Win32_System_Ole", "Win32_System_TaskScheduler", "Win32_System_Variant", "Win32_System_WinRT"] } # src/task.rs + src/update + src/notify_ui: scheduled tasks, connectivity check, native Windows toast without PowerShell
@@ -125,6 +137,7 @@ members = [
     "plugins/wintools",
     "plugins/oxid-settings",
     "tools/winrust-sign",
+    "tools/winrust-dev-dl",
 ]
 # Stay separate projects with their own target\ and Cargo.lock, because they need panic = "unwind" (the profile below is
 # shared by every member): rust-search's service threads must not take the process down.

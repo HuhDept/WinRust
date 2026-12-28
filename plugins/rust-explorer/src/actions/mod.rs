@@ -22,6 +22,10 @@ pub(super) fn is_pic(p: &std::path::Path) -> bool {
 }
 
 pub(super) fn properties(path: &PathBuf) {
+    if sh::is_portable(path) {
+        let _ = sh::portable_properties(ptr::null_mut(), path);
+        return;
+    }
     let (f, v) = (w(&path.to_string_lossy()), w("properties"));
     let mut sei: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
     sei.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
