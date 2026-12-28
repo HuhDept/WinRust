@@ -72,6 +72,9 @@ impl AppEntry {
         Self { name, lower, initials, pinyin, path, path_str, path_folded, is_store, is_group, loose, pin_search: false, group }
     }
 
+    /// A search-only pin does not extend Start's existing administrator eligibility.
+    pub(super) fn admin_eligible(&self) -> bool { !self.pin_search }
+
     /// Whether this entry's path is `folded`, a path lower-cased with `to_lowercase`, without allocating.
     pub(super) fn path_is(&self, folded: &str) -> bool {
         self.path_str.eq_ignore_ascii_case(folded) || self.path_folded.as_deref() == Some(folded)
@@ -80,6 +83,8 @@ impl AppEntry {
 
 pub(super) static APPS: Mutex<Vec<AppEntry>> = Mutex::new(Vec::new()); // Start menu shortcuts + precomputed search keys
 pub(super) static APPS_GEN: AtomicU64 = AtomicU64::new(0);
+#[cfg(test)]
+pub(super) static START_TEST_LOCK: Mutex<()> = Mutex::new(());
 pub(super) static LAST_APPS_LOAD: AtomicU64 = AtomicU64::new(0);
 pub(super) static APPS_LOADING: AtomicBool = AtomicBool::new(false);
 pub(super) static START_HW: AtomicIsize = AtomicIsize::new(0); // current open Start HWND for background worker notifications

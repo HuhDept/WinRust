@@ -63,7 +63,7 @@ fn pin_name_key(path: &str) -> String {
 /// Whether two Start paths show the same app. Windows' Start catalog keeps one row per name, so two shortcuts of the
 /// same app (for example an all-users shortcut and a per-user shortcut pointing at two install folders) collapse to
 /// one visible tile; pinning and unpinning must treat them as that one app or the remaining copy looks like a no-op.
-fn same_start_app(a: &str, b: &str) -> bool {
+pub(super) fn same_start_app(a: &str, b: &str) -> bool {
     let (a, b) = (a.trim(), b.trim());
     if a.is_empty() || b.is_empty() {
         return false;

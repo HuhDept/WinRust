@@ -7,12 +7,16 @@ use super::favorites::pin_alive;
 use super::layout::pick_recent;
 use super::favorites::pin_name;
 use super::layout::BORN;
+use super::pins_io::same_start_app;
 
 const WINDOWS_RECENT_MAX: usize = 6;
 
 thread_local! {
     // Explicit Start launches only. In-memory so switching off or restarting the bar clears this history.
     static WINDOWS_RECENT: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    // Avoid touching every pin path again on each keystroke; refresh on the next query change
+    // after this short interval, or immediately when pins or the app list change.
+    static SEARCH_PIN_CHECKED: Cell<Option<(u64, u64, std::time::Instant)>> = const { Cell::new(None) };
 }
 
 pub(in crate::fly) fn clear_windows_recent() {
@@ -113,10 +117,12 @@ pub(in crate::fly) fn filtered() -> Vec<usize> {
 fn sync_search_pins(apps: &mut Vec<AppEntry>, pins: &[String]) -> bool {
     let folded: Vec<String> = pins.iter().map(|p| p.to_lowercase()).collect();
     let before = apps.len();
-    apps.retain(|a| !a.pin_search || folded.iter().any(|p| a.path_is(p)));
+    let catalog: Vec<String> = apps.iter().filter(|a| !a.pin_search && !a.is_group).map(|a| a.path_str.clone()).collect();
+    apps.retain(|a| !a.pin_search || (folded.iter().any(|p| a.path_is(p))
+        && !catalog.iter().any(|p| same_start_app(p, &a.path_str))));
     let mut changed = apps.len() != before;
     for (path, key) in pins.iter().zip(&folded) {
-        if apps.iter().any(|a| a.path_is(key)) { continue; }
+        if apps.iter().any(|a| !a.is_group && (a.path_is(key) || same_start_app(&a.path_str, path))) { continue; }
         let name = crate::fly::app_name_for_path(apps, path);
         let mut app = AppEntry::new(name, wide(path), true); // not a new entry in All
         app.pin_search = true;
@@ -136,12 +142,19 @@ fn filtered_all() -> (Vec<usize>, Seg) {
         return cached;
     }
     let q = QUERY.with_borrow(|q| q.trim().to_lowercase());
-    let search_pins: Vec<String> = if q.is_empty() { Vec::new() } else {
-        lock_pins().all_paths().into_iter().filter(|p| pin_alive(p)).map(str::to_string).collect()
-    };
-    // Do this before favorites() records catalog indices, and before the search walks the catalog.
-    if sync_search_pins(&mut lock_apps(), &search_pins) {
-        key.1 = APPS_GEN.fetch_add(1, Release).wrapping_add(1);
+    let search_pins_fresh = SEARCH_PIN_CHECKED.get().is_some_and(|(apps, pins, at)| {
+        apps == key.1 && pins == key.2 && at.elapsed() < std::time::Duration::from_secs(1)
+    });
+    if q.is_empty() || !search_pins_fresh {
+        let search_pins: Vec<String> = if q.is_empty() { Vec::new() } else {
+            let paths = lock_pins().all_paths().into_iter().map(str::to_string).collect::<Vec<_>>();
+            paths.into_iter().filter(|p| pin_alive(p)).collect()
+        };
+        // Do this before favorites() records catalog indices, and before the search walks the catalog.
+        if sync_search_pins(&mut lock_apps(), &search_pins) {
+            key.1 = APPS_GEN.fetch_add(1, Release).wrapping_add(1);
+        }
+        SEARCH_PIN_CHECKED.set((!q.is_empty()).then(|| (key.1, key.2, std::time::Instant::now())));
     }
     // the tiles over the list are not recent apps a second time (asked for before APPS is held: it takes it too)
     let tiles = if recent > 0 && q.is_empty() && cfg.favorites { favorites() } else { vec![] };
@@ -261,7 +274,26 @@ mod pinned_search_tests {
     use super::*;
 
     #[test]
+    fn search_pins_dedup_app_identity_not_just_display_name() {
+        let indexed = r"C:\Apps\Demo.exe";
+        let alias = r"D:\Apps\Demo.exe".to_string();
+        let distinct = r"D:\Apps\Other.exe".to_string();
+        let mut apps = vec![AppEntry::new("Other".into(), wide(indexed), false)];
+        assert!(!sync_search_pins(&mut apps, std::slice::from_ref(&alias)));
+        assert_eq!(apps.len(), 1);
+        assert!(sync_search_pins(&mut apps, std::slice::from_ref(&distinct)));
+        assert_eq!(apps.len(), 2); // Other is also the catalog entry's display name, but not its app identity.
+        assert!(apps[1].pin_search);
+        assert!(!apps[1].admin_eligible());
+        apps.push(AppEntry::new("Another name".into(), wide(r"C:\Apps\Other.exe"), false));
+        assert!(sync_search_pins(&mut apps, &[distinct]));
+        assert!(apps.iter().all(|a| !a.pin_search));
+    }
+
+    #[test]
     fn search_finds_pinned_paths_outside_the_catalog() {
+        if crate::start_mac() { return; }
+        let _test_lock = START_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("wr-pin-search-{}", std::process::id()));
         std::fs::create_dir(&dir).unwrap();
         let path = dir.join("Pinned Demo App.lnk");
@@ -273,12 +305,19 @@ mod pinned_search_tests {
         impl Drop for Restore {
             fn drop(&mut self) {
                 *lock_apps() = std::mem::take(&mut self.0);
+                APPS_GEN.fetch_add(1, Release);
                 *lock_pins() = std::mem::take(&mut self.1);
+                PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
                 QUERY.set(std::mem::take(&mut self.2));
+                QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));
+                SEARCH_PIN_CHECKED.set(None);
                 FILTER_CACHE.set(None);
             }
         }
         let _restore = Restore(old_apps, old_pins, QUERY.with_borrow(Clone::clone));
+        APPS_GEN.fetch_add(1, Release);
+        PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
+        SEARCH_PIN_CHECKED.set(None);
         lock_pins().pin(&path);
         let catalog_path = dir.join("Ordinary App.lnk").to_string_lossy().into_owned();
         std::fs::write(&catalog_path, b"synthetic index entry").unwrap();
