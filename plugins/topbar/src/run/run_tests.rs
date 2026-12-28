@@ -1,10 +1,12 @@
 use super::desktops::{index_in, lock_pressed};
-use super::hook_match::{alt_down_after, alt_recovery_mask, stuck_alt, touchpad_search_tap};
-use super::synth::{
-    PostMsg, SynthKey, arm_suppress, dispatch_alt_up, is_remote_desktop_window, remote_win, run_synth_cmd,
-    should_probe_win, stuck_win, win_down_after,
+use super::hook_match::{
+    alt_down_after, alt_recovery_mask, alt_release_targets, alt_system_bits, stuck_alt, touchpad_search_tap,
 };
-use std::sync::atomic::AtomicBool;
+use super::synth::{
+    PostMsg, SynthKey, arm_suppress, dispatch_alt_up, is_remote_desktop_window, recover_alt_modifiers, remote_win,
+    run_synth_cmd, should_probe_win, should_release_stuck_alt, stuck_win, track_alt_state, win_down_after,
+};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_LMENU, VK_LWIN, VK_MENU, VK_RMENU, VK_RWIN};
 
 #[test]
@@ -286,10 +288,144 @@ fn alt_down_and_stuck_alt_cover_lalt_ralt_release_stuck_stale_and_guards() {
     assert_eq!(alt_recovery_mask(0, 1, false, false, false), 1);
     assert_eq!(alt_recovery_mask(0, 2, false, false, false), 2);
     assert_eq!(alt_recovery_mask(0, 2, true, false, false), 0); // leave AltGr alone
+    assert_eq!(alt_recovery_mask(0, 4, true, false, false), 0); // generic VK_MENU under Ctrl may be a real AltGr
     assert_eq!(alt_recovery_mask(0, 3, true, false, false), 1); // recover LAlt even while Ctrl is held
     assert_eq!(alt_recovery_mask(0, 1, false, true, false), 0); // leave remote desktop alone
     assert_eq!(alt_recovery_mask(0, 1, false, false, true), 0); // leave active Alt+Tab alone
     assert_eq!(alt_recovery_mask(1, 0, false, false, false), 0); // stale hook state does not queue a release
+}
+
+#[test]
+fn generic_vk_menu_left_down_is_recovered_as_generic_alt() {
+    // #4387: physical Alt press/release leaves the hook clean; a game/Windows can still leave the generic VK_MENU
+    // slot down (GetAsyncKeyState(VK_MENU) < 0 while both L/R report up), which L/R releases and physical Alt never clear.
+    let seen = alt_down_after(alt_down_after(0, VK_LMENU as u32, true), VK_LMENU as u32, false);
+    assert_eq!(seen, 0);
+    let sys = alt_system_bits(false, false, true);
+    assert_eq!(sys, 4);
+    assert_eq!(stuck_alt(seen, sys), 4);
+    assert_eq!(alt_recovery_mask(seen, sys, false, false, false), 4);
+    assert_eq!(alt_release_targets(4).collect::<Vec<_>>(), [(VK_MENU, false)]);
+    assert_eq!(alt_recovery_mask(seen, sys, true, false, false), 0); // Ctrl guards generic Alt (AltGr race)
+    assert_eq!(alt_recovery_mask(seen, sys, false, true, false), 0); // remote desktop guard
+    assert_eq!(alt_recovery_mask(seen, sys, false, false, true), 0); // active Alt+Tab guard
+
+    // A real L/R Alt also makes GetAsyncKeyState(VK_MENU) true, but must stay L/R recovery, not generic.
+    assert_eq!(alt_system_bits(true, false, true), 1);
+    assert_eq!(alt_system_bits(false, true, true), 2);
+    assert_eq!(alt_system_bits(false, false, false), 0);
+    assert_eq!(stuck_alt(1, 4), 0); // stale hook view waits for reset before releasing generic Alt
+
+    // RecoverRelease skips a re-pressed key and keeps Ctrl+RAlt/generic AltGr safe, while still releasing LAlt.
+    assert!(should_release_stuck_alt(VK_LMENU, true, false, true));
+    assert!(!should_release_stuck_alt(VK_RMENU, true, false, true));
+    assert!(!should_release_stuck_alt(VK_MENU, true, false, true));
+    assert!(should_release_stuck_alt(VK_MENU, true, false, false));
+    assert!(!should_release_stuck_alt(VK_MENU, false, false, false));
+    assert!(!should_release_stuck_alt(VK_MENU, true, true, false));
+}
+
+#[test]
+fn stale_alt_state_with_generic_vk_menu_recovers_on_first_key_and_foreground_switch() {
+    let sys = alt_system_bits(false, false, true);
+    assert_eq!(sys, 4);
+
+    // Lost LAlt-up: hook still holds LAlt bit while Windows has both physical keys up and generic VK_MENU stuck.
+    let state = AtomicU8::new(1);
+    let mut queued = Vec::new();
+    let mut swallowed = Vec::new();
+    let did_swallow = track_alt_state(
+        &state, b'A' as u32, true, false, sys, false, false, false,
+        |vk, ext| {
+            queued.push((vk, ext));
+            true
+        },
+        |vk| swallowed.push(vk),
+    );
+    assert!(did_swallow, "first unwanted Alt+key-down is swallowed while recovery runs");
+    assert_eq!(state.load(Relaxed), 0, "stale ALT_DOWN bits clear before the recovery decision");
+    assert_eq!(queued, vec![(VK_MENU, false)]);
+    assert_eq!(swallowed, vec![b'A' as u32]);
+
+    // Key-up of the swallowed key and a later repeat neither queue again nor get swallowed.
+    assert!(!track_alt_state(
+        &state, b'A' as u32, false, false, 0, false, false, false,
+        |_, _| panic!("key-up must not queue recovery"),
+        |_| panic!("key-up is paired by SWALLOWED_KEYS in hook.rs"),
+    ));
+    assert!(!track_alt_state(
+        &state, b'A' as u32, true, false, 0, false, false, false,
+        |_, _| panic!("repeat after recovery must pass"),
+        |_| panic!("repeat after recovery must pass"),
+    ));
+
+    // Foreground change with the same stale/generic state clears ALT_DOWN and yields RecoverRelease(VK_MENU,false).
+    let fg_state = AtomicU8::new(1);
+    let mut cmds = Vec::new();
+    recover_alt_modifiers(&fg_state, sys, false, false, false, |vk, ext| {
+        cmds.push(SynthKey::RecoverRelease { vk, extended: ext });
+    });
+    assert_eq!(fg_state.load(Relaxed), 0);
+    assert_eq!(cmds, vec![SynthKey::RecoverRelease { vk: VK_MENU, extended: false }]);
+
+    // Genuine LAlt held (generic reports true too): no release on key-down or foreground change.
+    let held = AtomicU8::new(1);
+    let sys_held = alt_system_bits(true, false, true);
+    assert_eq!(sys_held, 1);
+    assert!(!track_alt_state(
+        &held, b'A' as u32, true, false, sys_held, false, false, false,
+        |_, _| panic!("held LAlt must not queue recovery"),
+        |_| panic!("held LAlt key must pass"),
+    ));
+    assert_eq!(held.load(Relaxed), 1);
+    recover_alt_modifiers(&held, sys_held, false, false, false, |_, _| panic!("held LAlt must not release"));
+    assert_eq!(held.load(Relaxed), 1);
+    // Physical LAlt key-up pairing clears tracked state without recovery.
+    assert!(!track_alt_state(
+        &held, VK_LMENU as u32, false, false, 0, false, false, false,
+        |_, _| panic!("normal Alt-up must not queue recovery"),
+        |_| panic!("normal Alt-up must pass"),
+    ));
+    assert_eq!(held.load(Relaxed), 0);
+}
+
+#[test]
+fn alt_recovery_swallow_rechecks_alt_down_and_respects_switcher_and_ctrl_altgr() {
+    let sys = alt_system_bits(false, false, true);
+    // Physical Alt re-pressed between queueing recovery and the swallow decision: do not swallow the key, since
+    // kb-synth will skip the release when ALT_DOWN is set.
+    let state = AtomicU8::new(1);
+    let did_swallow = track_alt_state(
+        &state, b'B' as u32, true, false, sys, false, false, false,
+        |_, _| {
+            state.store(1, Relaxed); // simulated Alt-down race before swallow
+            true
+        },
+        |_| panic!("racing physical Alt must not lose the key"),
+    );
+    assert!(!did_swallow);
+
+    // Active Alt+Tab keeps both tracked state and no recovery.
+    let switching_state = AtomicU8::new(1);
+    assert!(!track_alt_state(
+        &switching_state, b'C' as u32, true, false, sys, false, false, true,
+        |_, _| panic!("switching must not queue recovery"),
+        |_| panic!("switching must not swallow"),
+    ));
+    assert_eq!(switching_state.load(Relaxed), 1);
+    recover_alt_modifiers(&switching_state, sys, false, false, true, |_, _| panic!("switching must not release"));
+    assert_eq!(switching_state.load(Relaxed), 1);
+
+    // Ctrl+RAlt AltGr (generic may also report down): neither recovery nor RecoverRelease touches RAlt/generic.
+    assert!(!track_alt_state(
+        &AtomicU8::new(2), b'A' as u32, true, false, alt_system_bits(false, true, true), true, false, false,
+        |_, _| panic!("AltGr must not queue recovery"),
+        |_| panic!("AltGr key must pass"),
+    ));
+    recover_alt_modifiers(
+        &AtomicU8::new(0), alt_system_bits(false, false, true), true, false, false,
+        |_, _| panic!("generic VK_MENU under Ctrl must not release"),
+    );
 }
 
 #[test]
