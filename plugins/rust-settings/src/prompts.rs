@@ -42,7 +42,7 @@ pub(super) unsafe fn open_prompt(hwnd: HWND, pr: Prompt) {
         SendMessageW(ed, WM_SETFONT, font as usize, 0);
         SendMessageW(ed, EM_LIMITTEXT, limit, 0);
         SendMessageW(ed, EM_SETMARGINS, 3, (6 * dpi / 96 * 0x10001) as isize); // left and right
-        if let Prompt::Dns(prefill) = &pr {
+        if let Prompt::Dns(prefill) | Prompt::Ipv4(prefill) = &pr {
             if !prefill.is_empty() {
                 SetWindowTextW(ed, wide(prefill).as_ptr());
                 SendMessageW(ed, EM_SETSEL, 0, -1);
@@ -173,6 +173,16 @@ pub(super) unsafe fn submit_prompt(hwnd: HWND) {
                 }
                 Err(m) => {
                     APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::Dns(prefill)), Some(m)));
+                    SendMessageW(ed as HWND, EM_SETSEL, 0, -1);
+                }
+            },
+            Some(Prompt::Ipv4(prefill)) => match net::ip::submit_manual(&s) {
+                Ok(msg) => {
+                    close_prompt(hwnd);
+                    APP.with_borrow_mut(|a| a.msg = msg);
+                }
+                Err(m) => {
+                    APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::Ipv4(prefill)), Some(m)));
                     SendMessageW(ed as HWND, EM_SETSEL, 0, -1);
                 }
             },
