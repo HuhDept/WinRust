@@ -130,9 +130,9 @@ fn recycle_batch_with(from: &[PathBuf], p: &Progress, mut delete: impl FnMut(&[P
     while !remaining.is_empty() && p.wait() {
         p.set_current(&remaining[0]);
         let r = delete(&remaining);
-        let before = result.fresh.len();
-        result.fresh.extend(r.new_paths.iter().filter_map(|path| crate::recycle::item_for_data(path)));
-        if result.fresh.len() == before { missing.extend(r.deleted.iter().cloned()); }
+        let fresh: Vec<_> = r.new_paths.iter().filter_map(|path| crate::recycle::item_for_data(path)).collect();
+        missing.extend(r.deleted.iter().filter(|d| !fresh.iter().any(|item| crate::pins::same_path(&item.orig, d.as_path()))).cloned());
+        result.fresh.extend(fresh);
         if !r.deleted.is_empty() {
             remaining.retain(|src| !r.deleted.iter().any(|d| crate::pins::same_path(d, src)));
             result.deleted.extend(r.deleted);
@@ -144,7 +144,7 @@ fn recycle_batch_with(from: &[PathBuf], p: &Progress, mut delete: impl FnMut(&[P
             skipped = true;
             let n = remaining.len();
             remaining.retain(|src| !same_or_inside(&path, src));
-            if remaining.len() == n { remaining.remove(0); }
+            if remaining.len() == n { break; }
             p.files.store((total - remaining.len()) as u64, Relaxed);
             continue;
         }

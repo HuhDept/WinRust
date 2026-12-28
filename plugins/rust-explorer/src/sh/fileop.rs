@@ -236,7 +236,7 @@ fn delete_shell_items(h: *mut c_void, from: &[PathBuf], flags: FILEOPERATION_FLA
     let top_level = if from.len() > 1 { from.iter().map(|p| super::path_key(p)).collect() } else { std::collections::HashSet::new() };
     let mut queueing = None;
     unsafe {
-        let mut run = || -> Result<IFileOperation> {
+        let run = || -> Result<IFileOperation> {
             let fo: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
             fo.SetOwnerWindow(HWND(h))?;
             fo.SetOperationFlags(flags)?;
