@@ -174,19 +174,24 @@ pub(crate) unsafe fn restore() {
         return;
     }
     let _aware = Aware::new();
-    for &(w, pid, show, [left, top, right, bottom]) in &saved.wins {
+    let changed = super::store::retain_wins(&mut saved, |&(w, pid, show, [left, top, right, bottom])| {
         let hwnd = w as HWND;
-        if IsWindow(hwnd) == 0 || IsWindowVisible(hwnd) == 0 || GetAncestor(hwnd, GA_ROOT) != hwnd || pid_of(hwnd) != pid {
-            continue;
+        let live_same_pid = IsWindow(hwnd) != 0 && GetAncestor(hwnd, GA_ROOT) == hwnd && pid_of(hwnd) == pid;
+        if !live_same_pid {
+            return false; // dead or PID-reused: drop
+        }
+        if IsWindowVisible(hwnd) == 0 {
+            return true; // live window skipped (e.g. hidden/minimized to tray): keep its pre-tiling rect
         }
         let mut before: WINDOWPLACEMENT = zeroed();
         before.length = size_of::<WINDOWPLACEMENT>() as u32;
-        before.showCmd = show;
+        before.showCmd = if show == SW_SHOWMAXIMIZED as u32 { SW_SHOWMAXIMIZED as u32 } else { SW_SHOWNORMAL as u32 };
         before.rcNormalPosition = RECT { left, top, right, bottom };
         plain_border(hwnd);
         give_back(hwnd, pid, before);
-    }
-    if super::store::clear_wins(&mut saved) {
+        false
+    });
+    if changed {
         let _ = std::fs::write(&path, super::store::format(&saved));
     }
 }

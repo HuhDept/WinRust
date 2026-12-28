@@ -54,13 +54,11 @@ pub(crate) fn restore_path(appdata: Option<&std::ffi::OsStr>) -> Option<std::pat
     appdata.filter(|v| !v.is_empty()).map(|dir| std::path::PathBuf::from(dir).join("topbar-tiler.txt"))
 }
 
-/// Clears saved window placements while preserving user settings; returns `true` iff any entry was removed.
-pub(crate) fn clear_wins(s: &mut Saved) -> bool {
-    if s.wins.is_empty() {
-        return false;
-    }
-    s.wins.clear();
-    true
+/// Retains only entries matching `keep` while preserving user settings; returns `true` iff any entry was removed.
+pub(crate) fn retain_wins(s: &mut Saved, keep: impl FnMut(&(isize, u32, u32, [i32; 4])) -> bool) -> bool {
+    let before = s.wins.len();
+    s.wins.retain(keep);
+    s.wins.len() != before
 }
 
 #[cfg(test)]
@@ -82,14 +80,25 @@ mod tests {
     }
 
     #[test]
-    fn clear_wins_preserves_settings_and_is_idempotent() {
-        let mut s = Saved { on: true, mode: Mode::Master, gap: 14, ratio: 60, ring: false, wins: vec![(0x10, 99, 1, [0, 0, 800, 600])] };
-        assert!(clear_wins(&mut s));
-        assert!(s.wins.is_empty());
+    fn retain_wins_keeps_skipped_live_entries_and_is_idempotent() {
+        let mut s = Saved {
+            on: true,
+            mode: Mode::Master,
+            gap: 14,
+            ratio: 60,
+            ring: false,
+            wins: vec![
+                (0x10, 99, 1, [0, 0, 800, 600]),
+                (0x20, 100, 1, [10, 10, 500, 400]),
+            ],
+        };
+        // Simulate restoring/dropping 0x10 while retaining hidden live window 0x20.
+        assert!(retain_wins(&mut s, |&(w, ..)| w == 0x20));
+        assert_eq!(s.wins, [(0x20, 100, 1, [10, 10, 500, 400])]);
         assert_eq!((s.on, s.mode, s.gap, s.ratio, s.ring), (true, Mode::Master, 14, 60, false));
         assert_eq!(parse(&format(&s)), s);
-        // Second pass must report false so caller does not rewrite the file unnecessarily.
-        assert!(!clear_wins(&mut s));
+        // Second pass with same predicate must report false so caller does not rewrite unnecessarily.
+        assert!(!retain_wins(&mut s, |&(w, ..)| w == 0x20));
     }
 
     #[test]
