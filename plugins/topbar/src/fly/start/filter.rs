@@ -292,8 +292,30 @@ mod pinned_search_tests {
 
     #[test]
     fn search_finds_pinned_paths_outside_the_catalog() {
-        if crate::start_mac() { return; }
-        let _test_lock = START_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // APPS and the app catalog are shared by other tests. Exercise this integration in
+        // its own test process and profile rather than relying on every other test to lock it.
+        const CHILD: &str = "WINRUST_PIN_SEARCH_TEST_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let profile = std::env::temp_dir().join(format!("wr-pin-search-profile-{}", std::process::id()));
+            std::fs::create_dir(&profile).unwrap();
+            for name in ["Roaming", "Local", "Program", "Temp"] {
+                std::fs::create_dir(profile.join(name)).unwrap();
+            }
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "fly::start::filter::pinned_search_tests::search_finds_pinned_paths_outside_the_catalog",
+                       "--test-threads=1", "--nocapture"])
+                .env(CHILD, "1")
+                .env("APPDATA", profile.join("Roaming"))
+                .env("LOCALAPPDATA", profile.join("Local"))
+                .env("PROGRAMDATA", profile.join("Program"))
+                .env("TEMP", profile.join("Temp"))
+                .env("TMP", profile.join("Temp"))
+                .output().unwrap();
+            let _ = std::fs::remove_dir_all(&profile);
+            assert!(output.status.success(), "{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+            return;
+        }
+        assert!(!crate::start_mac(), "fresh isolated profile should use the normal Start style");
         let dir = std::env::temp_dir().join(format!("wr-pin-search-{}", std::process::id()));
         std::fs::create_dir(&dir).unwrap();
         let path = dir.join("Pinned Demo App.lnk");

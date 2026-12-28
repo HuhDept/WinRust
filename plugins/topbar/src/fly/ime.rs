@@ -277,7 +277,6 @@ mod tests {
 
     #[test]
     fn shift_selects_and_collapses_at_unicode_boundaries() {
-        let _test_lock = crate::fly::start::START_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         reset();
         clear_selection();
         QUERY.set("A\u{4e2d}\u{1f600}Z".into());
@@ -305,7 +304,6 @@ mod tests {
 
     #[test]
     fn selection_replacement_handles_typing_paste_and_ime() {
-        let _test_lock = crate::fly::start::START_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         reset();
         clear_selection();
         QUERY.set("A\u{4e2d}\u{1f600}Z".into());
@@ -331,7 +329,6 @@ mod tests {
 
     #[test]
     fn select_all_can_be_shrunk_and_reset_discards_partial_selection() {
-        let _test_lock = crate::fly::start::START_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         reset();
         clear_selection();
         QUERY.set("abc".into());
@@ -351,7 +348,6 @@ mod tests {
 
     #[test]
     fn search_edits_at_unicode_boundaries_without_changing_the_suffix() {
-        let _test_lock = crate::fly::start::START_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         reset();
         SELALL.set(false);
         QUERY.set("A\u{4e2d}\u{1f600}Z".into());
@@ -374,7 +370,6 @@ mod tests {
 
     #[test]
     fn selection_survives_cancel_and_is_replaced_only_by_the_result() {
-        let _test_lock = crate::fly::start::START_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         QUERY.set("old".into());
         SELALL.set(true);
         assert!(!compose(None, "ㄓㄨ".into(), 2));
@@ -391,7 +386,6 @@ mod tests {
 
     #[test]
     fn paste_inserts_at_caret_as_single_line_and_replaces_selection() {
-        let _test_lock = crate::fly::start::START_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         reset();
         SELALL.set(false);
         QUERY.set("abZ".into());
@@ -409,7 +403,6 @@ mod tests {
 
     #[test]
     fn preedit_moves_the_caret_inside_the_field_without_committing() {
-        let _test_lock = crate::fly::start::START_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         unsafe {
             let dc = CreateCompatibleDC(null_mut());
             assert!(!dc.is_null());
@@ -432,7 +425,6 @@ mod tests {
 
     #[test]
     fn calendar_ime_commits_into_rem_text_without_touching_query() {
-        let _test_lock = crate::fly::start::START_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         reset();
         FLY.set(Some(Kind::Cal));
         QUERY.set("keep".into());

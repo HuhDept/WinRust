@@ -83,8 +83,6 @@ impl AppEntry {
 
 pub(super) static APPS: Mutex<Vec<AppEntry>> = Mutex::new(Vec::new()); // Start menu shortcuts + precomputed search keys
 pub(super) static APPS_GEN: AtomicU64 = AtomicU64::new(0);
-#[cfg(test)]
-pub(super) static START_TEST_LOCK: Mutex<()> = Mutex::new(());
 pub(super) static LAST_APPS_LOAD: AtomicU64 = AtomicU64::new(0);
 pub(super) static APPS_LOADING: AtomicBool = AtomicBool::new(false);
 pub(super) static START_HW: AtomicIsize = AtomicIsize::new(0); // current open Start HWND for background worker notifications

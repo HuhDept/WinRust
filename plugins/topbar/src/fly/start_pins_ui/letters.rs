@@ -315,7 +315,6 @@ mod tests {
         if crate::mac() || crate::win7() {
             return;
         }
-        let _test_lock = crate::fly::start::START_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         struct Restore {
             apps: Vec<AppEntry>,
             pins: crate::start_pins::PinLayout,
