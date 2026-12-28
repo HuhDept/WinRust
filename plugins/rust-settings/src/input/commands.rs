@@ -52,11 +52,8 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
             // never removes: a second click used to unpair the headset someone was trying to connect (#768)
             Cmd::BtDevice(id) => {
                 APP.with_borrow_mut(|a| a.armed = None);
-                if bt::state().paired.iter().any(|d| d.id == id && d.connected) {
-                    bt::disconnect(id, label.to_string(), ping);
-                } else {
-                    bt::connect(id, label.to_string(), ping);
-                }
+                let on = bt::connected(&id);
+                bt::connect(id, label.to_string(), !on, ping);
             }
             Cmd::BtRemove(id) => {
                 if once_more(&id) {
@@ -191,7 +188,7 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                         }
                     }
                     Cmd::BtPair(id) => bt::pair(id, ping),
-                    Cmd::BtScan(_) => bt::unfold(ping),
+                    Cmd::BtScan(_) => bt::unfold(ping_page),
                     Cmd::BtFiles(arg) => {
                         if std::process::Command::new("fsquirt.exe").arg(arg).spawn().is_err() {
                             say(t!("Мастер передачи файлов Bluetooth (fsquirt.exe) не найден", "The Bluetooth file transfer wizard (fsquirt.exe) was not found", ar: "لم يتم العثور على معالج نقل ملفات Bluetooth (fsquirt.exe)", ja: "Bluetooth ファイル転送ウィザード (fsquirt.exe) が見つかりません", pt: "O assistente de transferência de arquivos Bluetooth (fsquirt.exe) não foi encontrado", zh: "找不到蓝牙文件传输向导（fsquirt.exe）", es: "No se encontró el asistente de transferencia de archivos Bluetooth (fsquirt.exe)", de: "Der Bluetooth-Dateiübertragungs-Assistent (fsquirt.exe) wurde nicht gefunden", fr: "L’assistant de transfert de fichiers Bluetooth (fsquirt.exe) est introuvable", tr: "Bluetooth dosya aktarım sihirbazı (fsquirt.exe) bulunamadı", tw: "找不到藍牙檔案傳輸精靈（fsquirt.exe）", uk: "Майстер передавання файлів Bluetooth (fsquirt.exe) не знайдено", pl: "Nie znaleziono kreatora transferu plików Bluetooth (fsquirt.exe)").into());

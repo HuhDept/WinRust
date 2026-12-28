@@ -25,7 +25,7 @@ pub(crate) unsafe fn paint_detail(ink: &mut Ink, mem: HDC, a: &App, t: &Theme, d
             ink.body(13.0, value, RECT { left: inner.left + lw + p(12), ..inner }, t.fg, DT_RIGHT);
         }
         menu::Detail::File { label, path } => {
-            let right = inner.right - p(34) - p(10);
+            let right = inner.right - p(SIDE_BTN) - p(10);
             let lw = unsafe { text_width(mem, font, label) }.min(((right - inner.left) / 2).max(0));
             ink.body(13.0, label, RECT { right: inner.left + lw, ..inner }, t.dim, DT_LEFT);
             ink.body(13.0, path, RECT { left: inner.left + lw + p(12), right, ..inner }, t.fg, DT_RIGHT);

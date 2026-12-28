@@ -218,7 +218,7 @@ pub(super) unsafe fn wifi_menu(hwnd: HWND, x: i32, y: i32) {
             })
         });
         if let Some((name, id)) = device {
-            let connected = bt::state().paired.iter().any(|d| d.id == id && d.connected);
+            let connected = bt::connected(&id);
             let act_label = if connected {
                 wide(t!("Отключить", "Disconnect", ar: "قطع الاتصال", ja: "切断", pt: "Desconectar", zh: "断开连接", es: "Desconectar", de: "Trennen", fr: "Déconnecter", tr: "Bağlantıyı kes", tw: "中斷連線", uk: "Відключити", pl: "Rozłącz"))
             } else {
@@ -234,8 +234,7 @@ pub(super) unsafe fn wifi_menu(hwnd: HWND, x: i32, y: i32) {
             let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, null());
             DestroyMenu(m);
             match cmd {
-                1 if connected => bt::disconnect(id, name, ping),
-                1 => bt::connect(id, name, ping),
+                1 => bt::connect(id, name, !connected, ping),
                 2 => bt::unpair(id, ping),
                 _ => {}
             }

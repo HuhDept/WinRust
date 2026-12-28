@@ -19,15 +19,28 @@ pub enum Doing {
     Removing,
 }
 
-fn low_energy(id: &str) -> bool {
+/// The search for devices in range, and whether its list is unfolded.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Search {
+    #[default]
+    Folded,
+    Running,
+    Stopped, // before its end: a pairing began, or the window was minimized
+    Ended,
+}
+
+pub(super) fn low_energy(id: &str) -> bool {
     id.starts_with("BluetoothLE#")
+}
+
+fn same(a: &Dev, b: &Dev) -> bool {
+    a.id == b.id || !a.mac.is_empty() && a.mac == b.mac || a.container_id.is_some() && a.container_id == b.container_id
 }
 
 /// Adds `d`, or joins it to the entry of the same device. The classic half gives the id and the name: audio needs it, and
 /// the id must stay the same between two reads.
 pub fn merge(list: &mut Vec<Dev>, mut d: Dev) {
-    let same = |o: &Dev| o.id == d.id || !d.mac.is_empty() && o.mac == d.mac || d.container_id.is_some() && o.container_id == d.container_id;
-    let Some(o) = list.iter_mut().find(|o| same(o)) else {
+    let Some(o) = list.iter_mut().find(|o| same(o, &d)) else {
         list.push(d);
         return;
     };
@@ -45,7 +58,7 @@ pub fn merge(list: &mut Vec<Dev>, mut d: Dev) {
 
 /// The devices found that are not paired yet.
 pub fn unpaired<'a>(nearby: &'a [Dev], paired: &'a [Dev]) -> impl Iterator<Item = &'a Dev> {
-    nearby.iter().filter(|d| !paired.iter().any(|p| p.id == d.id || p.also.contains(&d.id) || !d.mac.is_empty() && p.mac == d.mac))
+    nearby.iter().filter(|d| !paired.iter().any(|p| same(p, d) || p.also.contains(&d.id)))
 }
 
 #[cfg(test)]

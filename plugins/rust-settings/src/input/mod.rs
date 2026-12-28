@@ -199,9 +199,14 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
     }
 }
 
-/// Asks the window (from any thread) to read the page again.
+/// Asks the window (from any thread) to read the page again, and the overview with it.
 pub(super) fn ping() {
     unsafe { PostMessageW(MAIN.load(std::sync::atomic::Ordering::Relaxed) as HWND, WM_REFRESH, 0, 0) };
+}
+
+/// The same without the overview, for what comes many times and does not show there (a device found nearby).
+pub(super) fn ping_page() {
+    unsafe { PostMessageW(MAIN.load(std::sync::atomic::Ordering::Relaxed) as HWND, WM_REFRESH, 1, 0) };
 }
 
 /// Shows `s` in the bottom bar and reads the page again (from any thread).

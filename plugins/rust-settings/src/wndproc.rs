@@ -187,7 +187,9 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 }
                 wall::lock::sync_row();
                 refresh_page(hwnd);
-                overview::refresh();
+                if wp == 0 { // see `ping_page`
+                    overview::refresh();
+                }
                 0
             }
             frame::WM_ANIM_TICK => {

@@ -7,7 +7,7 @@ use std::sync::{
 };
 use windows::{
     Devices::{
-        Bluetooth::{BluetoothDevice, BluetoothLEDevice},
+        Bluetooth::{BluetoothConnectionStatus, BluetoothDevice, BluetoothLEDevice},
         Enumeration::{DeviceInformation, DeviceInformationKind},
         Radios::{Radio, RadioKind, RadioState},
     },
@@ -23,9 +23,9 @@ use winrust_common::{
 mod device;
 mod list;
 mod scan;
-pub use device::{connect, disconnect, pair, unpair};
-pub use list::{Dev, Doing, unpaired};
-use list::merge;
+pub use device::{connect, pair, unpair};
+pub use list::{Dev, Doing, Search, unpaired};
+use list::{low_energy, merge};
 pub use scan::{fold, stop, unfold};
 
 #[derive(Default, Clone)]
@@ -34,9 +34,7 @@ pub struct State {
     pub air: Option<bool>,       // every radio is off
     pub paired: Vec<Dev>,
     pub nearby: Vec<Dev>,
-    pub open: bool,              // the list of nearby devices is unfolded
-    pub scanning: bool,
-    pub scanned: bool,           // a search has ended since the start
+    pub search: Search,
     pub doing: Vec<(String, Doing)>, // the devices something runs for, by id
     pub note: String,            // the outcome of the last pairing / removal
     changes: u32,                // grows with every change made here: a read that began before one is out of date
@@ -48,7 +46,7 @@ impl State {
     }
 }
 
-static STATE: Mutex<State> = Mutex::new(State { bt: None, air: None, paired: vec![], nearby: vec![], open: false, scanning: false, scanned: false, doing: vec![], note: String::new(), changes: 0 });
+static STATE: Mutex<State> = Mutex::new(State { bt: None, air: None, paired: vec![], nearby: vec![], search: Search::Folded, doing: vec![], note: String::new(), changes: 0 });
 static PIN_SHOWN: AtomicBool = AtomicBool::new(false);
 
 /// A device being paired waits for the PIN in the note: it stays until the pairing ends.
@@ -60,7 +58,15 @@ pub fn state() -> State {
     STATE.lock().map(|s| s.clone()).unwrap_or_default()
 }
 
-pub(super) fn with<T>(f: impl FnOnce(&mut State) -> T) -> Option<T> {
+pub fn connected(id: &str) -> bool {
+    with(|s| s.paired.iter().any(|d| d.id == id && d.connected)) == Some(true)
+}
+
+pub fn connected_count() -> usize {
+    with(|s| s.paired.iter().filter(|d| d.connected).count()).unwrap_or_default()
+}
+
+fn with<T>(f: impl FnOnce(&mut State) -> T) -> Option<T> {
     STATE.lock().ok().map(|mut s| f(&mut s))
 }
 
@@ -69,58 +75,76 @@ fn radios() -> Vec<Radio> {
     Radio::GetRadiosAsync().and_then(|a| a.join()).map(|v| v.into_iter().collect()).unwrap_or_default()
 }
 
-/// The reading thread: whether it runs, and whom to tell after one more read.
-static READER: Mutex<(bool, Option<fn()>)> = Mutex::new((false, None));
+/// The reading thread: whether it runs, and whether to read once more after that.
+static READER: Mutex<(bool, bool)> = Mutex::new((false, false));
 
 /// Reads the radios and the paired devices again in a thread; `done` runs once they are in `STATE` (to repaint).
 /// During a read another one follows it, so that a change made meanwhile is always seen.
 pub fn refresh(done: fn()) {
+    read_in_thread(done, true);
+}
+
+/// The same for a timer: nothing when a read runs already, and `done` only after a change.
+pub fn poll(done: fn()) {
+    read_in_thread(done, false);
+}
+
+fn read_in_thread(done: fn(), mut asked: bool) {
     let Ok(mut r) = READER.lock() else { return };
     if r.0 {
-        r.1 = Some(done);
+        r.1 |= asked;
         return;
     }
     r.0 = true;
     drop(r);
     std::thread::spawn(move || {
-        let mut done = done;
         loop {
-            read();
-            done();
+            if read() || asked {
+                done();
+            }
             let Ok(mut r) = READER.lock() else { return };
-            match r.1.take() {
-                Some(next) => done = next,
-                None => {
-                    r.0 = false;
-                    return;
-                }
+            asked = std::mem::take(&mut r.1);
+            if !asked {
+                r.0 = false;
+                return;
             }
         }
     });
 }
 
-/// The same for a timer: nothing when a read runs already.
-pub fn poll(done: fn()) {
-    if READER.lock().is_ok_and(|r| !r.0) {
-        refresh(done);
-    }
-}
-
-fn read() {
+/// Whether something is different now.
+fn read() -> bool {
     let before = with(|s| s.changes);
     let rs = radios();
-    let bt: Vec<_> = rs.iter().filter(|r| r.Kind().is_ok_and(|k| k == RadioKind::Bluetooth)).collect();
+    let bt: Vec<_> = rs.iter().filter(|r| is_bluetooth(r)).collect();
     let bt_on = (!bt.is_empty()).then(|| bt.iter().any(|r| r.State().is_ok_and(|s| s == RadioState::On)));
     let air = (!rs.is_empty()).then(|| rs.iter().all(|r| r.State().is_ok_and(|s| s != RadioState::On)));
-    let paired = if bt_on == Some(true) { paired() } else { vec![] };
-    if bt_on != Some(true) {
+    let paired = if bt_on == Some(true) {
+        paired()
+    } else {
         fold(); // switched off: a list left open would come back empty, without a search
-    }
+        vec![]
+    };
     with(|s| {
-        if Some(s.changes) == before {
+        let new = Some(s.changes) == before && (s.bt != bt_on || s.air != air || s.paired != paired);
+        if new {
             (s.bt, s.air, s.paired) = (bt_on, air, paired);
         }
-    });
+        new
+    }) == Some(true)
+}
+
+fn is_bluetooth(r: &Radio) -> bool {
+    r.Kind().is_ok_and(|k| k == RadioKind::Bluetooth)
+}
+
+/// Asks the device itself: slow, only for what the lists do not say.
+fn open(id: &str) -> windows::core::Result<BluetoothDevice> {
+    BluetoothDevice::FromIdAsync(&HSTRING::from(id))?.join()
+}
+
+fn linked(dev: &BluetoothDevice) -> bool {
+    dev.ConnectionStatus().is_ok_and(|c| c == BluetoothConnectionStatus::Connected)
 }
 
 const ADDRESS: &str = "System.Devices.Aep.DeviceAddress";
@@ -150,7 +174,7 @@ fn low_energy_filter(paired: bool) -> windows::core::Result<HSTRING> {
 /// A listed device; None for one without a name, or a beacon in range that cannot be paired.
 fn read_dev(d: &DeviceInformation, paired: bool) -> Option<Dev> {
     let (id, name) = (d.Id().ok()?.to_string(), d.Name().ok()?.to_string());
-    let beacon = || id.starts_with("BluetoothLE#") && prop(d, CAN_PAIR).and_then(|v| v.GetBoolean().ok()) == Some(false);
+    let beacon = || low_energy(&id) && prop(d, CAN_PAIR).and_then(|v| v.GetBoolean().ok()) == Some(false);
     if name.trim().is_empty() || !paired && beacon() {
         return None;
     }
@@ -161,8 +185,8 @@ fn read_dev(d: &DeviceInformation, paired: bool) -> Option<Dev> {
         let connected = prop(d, CONNECTED).and_then(|v| v.GetBoolean().ok());
         dev.connected = connected == Some(true);
         // Windows left the properties out: ask the device itself
-        if (dev.mac.is_empty() || connected.is_none()) && let Ok(b) = BluetoothDevice::FromIdAsync(&HSTRING::from(&dev.id)).and_then(|a| a.join()) {
-            dev.connected |= b.ConnectionStatus().is_ok_and(|c| c.0 == 1);
+        if (dev.mac.is_empty() || connected.is_none()) && let Ok(b) = open(&dev.id) {
+            dev.connected |= linked(&b);
             dev.mac = b.BluetoothAddress().map(format_mac).unwrap_or_default();
             dev.container_id = dev.container_id.or_else(|| read_container_id(&b.DeviceInformation().ok()?));
         }
@@ -178,9 +202,12 @@ fn paired() -> Vec<Dev> {
     for all in asked.into_iter().filter_map(|a| a.and_then(|a| a.join()).ok()) {
         all.into_iter().filter_map(|d| read_dev(&d, true)).for_each(|d| merge(&mut out, d));
     }
-    let active_audio = active_audio_endpoints();
-    for d in &mut out {
-        d.connected = bt_dev_connected(d.connected, &d.mac, &d.name, d.container_id, &active_audio);
+    // a headset can play without its link being reported; listing the audio devices is slow, so only when it matters
+    if out.iter().any(|d| !d.connected) {
+        let active_audio = active_audio_endpoints();
+        for d in &mut out {
+            d.connected = bt_dev_connected(d.connected, &d.mac, &d.name, d.container_id, &active_audio);
+        }
     }
     out.sort_by(|a, b| b.connected.cmp(&a.connected).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
     out
@@ -192,15 +219,17 @@ pub(crate) fn denied_note() -> String {
     t!("Windows не разрешает приложениям управлять радио: Параметры → Конфиденциальность → Радиомодули", "Windows does not let apps control radios: Settings → Privacy → Radios", ar: "لا يسمح Windows للتطبيقات بالتحكم في أجهزة الراديو: الإعدادات → الخصوصية → أجهزة الراديو", ja: "Windows がアプリによる無線の操作を許可していません: 設定 → プライバシー → 無線", pt: "O Windows não permite que aplicativos controlem os rádios: Configurações → Privacidade → Rádios", zh: "Windows 不允许应用控制无线电：设置 → 隐私 → 无线电收发器", es: "Windows no permite que las aplicaciones controlen las radios: Configuración → Privacidad → Radios", de: "Windows lässt Apps die Funkgeräte nicht steuern: Einstellungen → Datenschutz → Funkgeräte", fr: "Windows n’autorise pas les applications à contrôler les radios : Paramètres → Confidentialité → Radios", tr: "Windows uygulamaların telsizleri denetlemesine izin vermiyor: Ayarlar → Gizlilik → Telsizler", tw: "Windows 不允許應用程式控制無線電：設定 → 隱私權 → 無線電", uk: "Windows не дозволяє програмам керувати радіомодулями: Параметри → Конфіденційність → Радіомодулі", pl: "Windows nie pozwala aplikacjom sterować modułami radiowymi: Ustawienia → Prywatność → Radia").into()
 }
 
-/// Switches every radio of that kind (`None`: all radios, which is airplane mode) and re-reads the state.
-pub fn set(kind: Option<RadioKind>, on: bool, done: fn()) {
+/// Switches the radios that `pick` takes and reads the state again.
+fn switch_radios(on: bool, done: fn(), pick: impl Fn(&Radio) -> bool + Send + 'static) {
     std::thread::spawn(move || {
         let state = if on { RadioState::On } else { RadioState::Off };
-        let rs = radios();
-        if switch(rs.iter().filter(|r| kind.is_none_or(|k| r.Kind().is_ok_and(|rk| rk == k))), state) == Some(false) {
-            with(|s| s.note = denied_note());
-        }
-        with(|s| s.changes += 1);
+        let denied = switch(radios().iter().filter(|r| pick(r)), state) == Some(false);
+        with(|s| {
+            if denied {
+                s.note = denied_note();
+            }
+            s.changes += 1;
+        });
         refresh(done);
     });
 }
@@ -208,20 +237,12 @@ pub fn set(kind: Option<RadioKind>, on: bool, done: fn()) {
 pub fn set_bluetooth(on: bool, done: fn()) {
     // the switch moves at once; the read after it puts it back if Windows refused
     with(|s| (s.bt, s.changes) = (Some(on), s.changes + 1));
-    set(Some(RadioKind::Bluetooth), on, done);
+    switch_radios(on, done, is_bluetooth);
 }
 
 pub fn set_airplane(on: bool, done: fn()) {
     // airplane mode: everything off; back from it: Wi-Fi and Bluetooth on (the radios that have a switch of their own)
-    std::thread::spawn(move || {
-        let state = if on { RadioState::Off } else { RadioState::On };
-        let rs = radios();
-        if switch(rs.iter().filter(|r| on || r.Kind().is_ok_and(|k| matches!(k, RadioKind::WiFi | RadioKind::Bluetooth))), state) == Some(false) {
-            with(|s| s.note = denied_note());
-        }
-        with(|s| s.changes += 1);
-        refresh(done);
-    });
+    switch_radios(!on, done, move |r| on || is_bluetooth(r) || r.Kind().is_ok_and(|k| k == RadioKind::WiFi));
 }
 
 pub fn take_note() -> Option<String> {
@@ -261,7 +282,7 @@ mod live {
         let t0 = *T0.get_or_init(std::time::Instant::now);
         println!("radios: {:?}", radios().iter().map(|r| (r.Kind(), r.State())).collect::<Vec<_>>()); // nothing is found with the radio off
         scan::scan(|| println!("{:?}: {} listed", T0.get().map(|t| t.elapsed()), state().nearby.len()));
-        while !state().scanned {
+        while state().search != Search::Ended {
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
         println!("ended after {:?}", t0.elapsed());

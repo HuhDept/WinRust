@@ -1,6 +1,6 @@
 //! Bluetooth device pairing, audio endpoint connection/disconnection via Kernel Streaming, and unpairing.
 
-use super::{Dev, Doing, PIN_SHOWN, State, refresh, scan, with};
+use super::{Dev, Doing, PIN_SHOWN, State, linked, open, refresh, scan, with};
 use std::{
     sync::atomic::{AtomicBool, Ordering::Relaxed},
     time::{Duration, Instant},
@@ -8,7 +8,6 @@ use std::{
 use winrust_common::bt::{ConnectOutcome, active_audio_endpoints, bt_dev_connected, format_mac, toggle_audio_connection};
 use windows::{
     Devices::{
-        Bluetooth::BluetoothDevice,
         Enumeration::{DeviceInformation, DevicePairingKinds, DevicePairingResultStatus, DeviceUnpairingResultStatus},
     },
     Foundation::TypedEventHandler,
@@ -18,7 +17,13 @@ use windows::{
 /// Notes on the row of `id` that `what` runs; false when something runs for it already.
 fn begin(id: &str, what: Doing, done: fn()) -> bool {
     scan::stop();
-    let free = with(|s| s.doing(id).is_none().then(|| s.doing.push((id.into(), what))).is_some()) == Some(true);
+    let free = with(|s| {
+        let free = s.doing(id).is_none();
+        if free {
+            s.doing.push((id.into(), what));
+        }
+        free
+    }) == Some(true);
     if free {
         done();
     }
@@ -118,21 +123,18 @@ fn cached_identity(id: &str) -> (String, Option<u128>) {
     if let Some((mac, cid)) = from_state && (!mac.is_empty() || cid.is_some()) {
         return (mac, cid);
     }
-    let mac = BluetoothDevice::FromIdAsync(&HSTRING::from(id))
-        .and_then(|a| a.join())
-        .and_then(|b| b.BluetoothAddress())
-        .map(format_mac)
-        .unwrap_or_default();
+    let mac = open(id).and_then(|b| b.BluetoothAddress()).map(format_mac).unwrap_or_default();
     (mac, cid)
 }
 
 /// Waits until the device is connected (or not), as the list shows it; false when it takes too long.
 fn settled(id: &str, dev: &Dev, want: bool) -> bool {
-    let link = BluetoothDevice::FromIdAsync(&HSTRING::from(id)).and_then(|a| a.join()).ok();
+    let link = open(id).ok();
     let t0 = Instant::now();
     loop {
-        let on = link.as_ref().is_some_and(|b| b.ConnectionStatus().is_ok_and(|c| c.0 == 1));
-        if bt_dev_connected(on, &dev.mac, &dev.name, dev.container_id, &active_audio_endpoints()) == want {
+        // the audio devices are listed only while the link is down: that is the slow part
+        let on = link.as_ref().is_some_and(linked) || bt_dev_connected(false, &dev.mac, &dev.name, dev.container_id, &active_audio_endpoints());
+        if on == want {
             return true;
         }
         if t0.elapsed() > Duration::from_secs(12) {
@@ -142,7 +144,8 @@ fn settled(id: &str, dev: &Dev, want: bool) -> bool {
     }
 }
 
-fn toggle_connection(id: String, name: String, connect: bool, done: fn()) {
+/// Connects a paired device, or disconnects it.
+pub fn connect(id: String, name: String, connect: bool, done: fn()) {
     if !begin(&id, if connect { Doing::Connecting } else { Doing::Disconnecting }, done) {
         return;
     }
@@ -172,14 +175,6 @@ fn toggle_connection(id: String, name: String, connect: bool, done: fn()) {
             }
         });
     });
-}
-
-pub fn connect(id: String, name: String, done: fn()) {
-    toggle_connection(id, name, true, done);
-}
-
-pub fn disconnect(id: String, name: String, done: fn()) {
-    toggle_connection(id, name, false, done);
 }
 
 /// Removes one of the entries Windows has for a device; None when it is gone, or else the code.
