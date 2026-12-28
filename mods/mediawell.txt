@@ -1,0 +1,11 @@
+# name: MediaWell
+# author: sujirodev
+# github: https://github.com/sujirodev
+# description: now-playing widget and media controls for the WinRust taskbar
+startup MediaWell = "%LOCALAPPDATA%\mediawell\mediawell.exe" --quiet
+command MediaWell: settings = "%LOCALAPPDATA%\mediawell\mediawell.exe"
+command MediaWell: close = "%LOCALAPPDATA%\mediawell\mediawell.exe" --close
+command MediaWell: play or pause = "%LOCALAPPDATA%\mediawell\mediawell.exe" --do play
+command MediaWell: next song = "%LOCALAPPDATA%\mediawell\mediawell.exe" --do next
+command MediaWell: previous song = "%LOCALAPPDATA%\mediawell\mediawell.exe" --do previous
+command MediaWell: mute or unmute = "%LOCALAPPDATA%\mediawell\mediawell.exe" --do mute
