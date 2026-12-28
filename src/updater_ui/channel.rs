@@ -7,25 +7,9 @@ use i18n::install::{UpdateChannel, installed_dev_build, update_channel};
 use std::sync::{Arc, Mutex};
 
 pub(super) fn row_dev() -> Box4 { [24.0, 232.0, UW_W - 24.0, 276.0] }
-thread_local! {
-    static VER_LINK_BOX: Cell<Box4> = const { Cell::new([0.0; 4]) };
-}
-pub(super) fn header_ver_box() -> Box4 { VER_LINK_BOX.get() }
-pub(super) unsafe fn set_header_ver_box(dc: HDC, ver_line: &str, label: &str, b: Box4, size: f32) {
-    let Some(pos) = ver_line.find(label).filter(|_| installed_dev_build().is_some()) else {
-        VER_LINK_BOX.set([0.0; 4]);
-        return;
-    };
-    let prefix = &ver_line[..pos + label.len()];
-    let f = CreateFontW(-px(size), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::sans_face()).as_ptr());
-    let of = SelectObject(dc, f);
-    let mut r = RECT::default();
-    DrawTextW(dc, wide(prefix).as_ptr(), -1, &mut r, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
-    SelectObject(dc, of);
-    DeleteObject(f);
-    let right = (b[0] + r.right as f32 / SCALE.get().max(0.01)).min(b[2]);
-    VER_LINK_BOX.set([b[0], b[1], right, b[3]]);
-}
+#[path = "channel_header.rs"]
+mod header;
+pub(super) use header::{header_ver_box, set_header_ver_box};
 
 pub(super) fn is_allowed_url(url: &str) -> bool {
     url == "https://git-scm.com/download/win"

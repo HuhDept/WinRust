@@ -66,6 +66,7 @@ impl Drop for StatusGuard {
 }
 
 fn main() {
+    winrust_common::launch::trust_env();
     let args: Vec<String> = winrust_common::launch::args().skip(1).collect();
     let Some((run_id, artifact_id)) = parse_args(&args) else { exit(2); };
     let dir = dev_downloads_dir();

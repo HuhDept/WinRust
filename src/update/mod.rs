@@ -2,7 +2,7 @@
 //! On the default Stable channel, it reads the latest release's signed manifest (manifest.rs), downloads only the exes
 //! whose hash differs from the installed copy, checks each against the manifest and swaps it in.
 //! On the optional Developer channel (off by default, persisted in HKLM), hourly SYSTEM checks are strictly anonymous
-//! and notify-only; manual developer downloads require unelevated Git Credential Manager auth in WinRust Settings.
+//! and notify-only; signed developer releases can auto-install when enabled, while unsigned Actions builds download via unelevated GCM and confirm every install.
 //! Only files that are already in Program Files get replaced.
 //!
 //! A running exe cannot be overwritten but can be renamed: the old one becomes `<name>.exe.old` (deleted on the next run)
@@ -28,7 +28,6 @@ mod channel_logic;
 mod dev_channel;
 mod dev_install;
 mod dev_install_logic;
-mod dev_manifest;
 mod locks;
 mod settings;
 mod release_targets;

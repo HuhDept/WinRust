@@ -7,15 +7,15 @@ use i18n::install::{
     desktop_dev_downloads_dir, dev_autoupdate_enabled, dev_dl_exe, dev_notify_only_enabled,
     installed_dev_build, plugins_refresh_pending, read_dev_progress, stale_components,
 };
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
 
-pub(super) fn row_dev_ch() -> Box4 { [24.0, 132.0, UW_W - 24.0, 172.0] }
-pub(super) fn row_dev_auto() -> Box4 { [24.0, 178.0, UW_W - 24.0, 218.0] }
-pub(super) fn row_dev_notify() -> Box4 { [24.0, 224.0, UW_W - 24.0, 264.0] }
-pub(super) fn btn_dev_commit() -> Box4 { [24.0, 270.0, 180.0, 294.0] }
-pub(super) fn btn_dev_folder() -> Box4 { [188.0, 270.0, 344.0, 294.0] }
-pub(super) fn btn_dev_stable() -> Box4 { [352.0, 270.0, UW_W - 24.0, 294.0] }
+pub(super) fn row_dev_ch() -> Box4 { [24.0, 128.0, UW_W - 24.0, 164.0] }
+pub(super) fn row_dev_auto() -> Box4 { [24.0, 168.0, UW_W - 24.0, 204.0] }
+pub(super) fn row_dev_notify() -> Box4 { [24.0, 208.0, UW_W - 24.0, 244.0] }
+pub(super) fn btn_dev_commit() -> Box4 { [24.0, 250.0, 180.0, 278.0] }
+pub(super) fn btn_dev_folder() -> Box4 { [188.0, 250.0, 344.0, 278.0] }
+pub(super) fn btn_dev_stable() -> Box4 { [352.0, 250.0, UW_W - 24.0, 278.0] }
 
 pub(super) fn hit_dev(lx: f32, ly: f32, prog_active: bool) -> Option<usize> {
     let inside = |b: Box4| lx >= b[0] && lx < b[2] && ly >= b[1] && ly < b[3];
@@ -43,36 +43,10 @@ pub(super) fn primary_button(s: &State) -> (bool, &'static str) {
     (false, t!("Установить", "Install", ar: "تثبيت", ja: "インストール", pt: "Instalar", zh: "安装", cs: "Instalovat", es: "Instalar", de: "Installieren", fr: "Installer", tr: "Yükle", tw: "安裝", ko: "설치", uk: "Встановити", pl: "Zainstaluj"))
 }
 
-pub(super) fn find_existing_zip(b: &DevBuild) -> Option<PathBuf> {
-    let dir = desktop_dev_downloads_dir();
-    let expected = dir.join(format!("WinRust-{}-{}-run{}.zip", b.arch.label(), b.short_sha(), b.run_number));
-    if expected.is_file() { return Some(expected); }
-    let marker = i18n::launch::as_user(|| fs::read_to_string(dir.join("last-download.txt")).ok()).flatten()?;
-    let mut ls = marker.lines();
-    let (zip, sha, rid, aid) = (ls.next()?, ls.next()?, ls.next()?, ls.next()?);
-    if sha.eq_ignore_ascii_case(&b.commit_sha) && rid.parse::<u64>().ok() == Some(b.run_id) && aid.parse::<u64>().ok() == Some(b.artifact_id) {
-        let p = PathBuf::from(zip);
-        if p.is_file() { return Some(p); }
-    }
-    None
-}
-
-fn read_helper_status(dir: &Path, run_id: u64, artifact_id: u64) -> Option<(bool, Option<PathBuf>, Option<String>)> {
-    let raw = i18n::launch::as_user(|| fs::read_to_string(dir.join("last-download-status.txt")).ok()).flatten()?;
-    let (mut done, mut ok, mut rid, mut aid, mut zip, mut err) = (false, false, 0u64, 0u64, String::new(), String::new());
-    for l in raw.lines() {
-        if let Some(v) = l.strip_prefix("done=") { done = v.trim() == "1"; }
-        else if let Some(v) = l.strip_prefix("ok=") { ok = v.trim() == "1"; }
-        else if let Some(v) = l.strip_prefix("run_id=") { rid = v.trim().parse().unwrap_or(0); }
-        else if let Some(v) = l.strip_prefix("artifact_id=") { aid = v.trim().parse().unwrap_or(0); }
-        else if let Some(v) = l.strip_prefix("zip=") { zip = v.trim().to_string(); }
-        else if let Some(v) = l.strip_prefix("error=") { err = v.trim().to_string(); }
-    }
-    if !done || rid != run_id || aid != artifact_id { return None; }
-    let p = (!zip.is_empty()).then(|| PathBuf::from(zip)).filter(|p| p.is_file());
-    let e = (!err.is_empty()).then_some(err);
-    Some((ok && p.is_some(), p, e))
-}
+#[path = "dev_download.rs"]
+mod download;
+pub(super) use download::find_existing_zip;
+use download::read_helper_status;
 
 pub(super) unsafe fn paint_dev_rows(
     g: *mut GpGraphics,
@@ -86,9 +60,9 @@ pub(super) unsafe fn paint_dev_rows(
     let toggle = |b: Box4, id: usize, title: &str, sub: &str, on: bool| {
         let bg = if s.hover == Some(id) { lerp(PANEL, TEXT, 0.04) } else { PANEL };
         round_box(g, b, 6.0, bg, BORDER);
-        draw_txt(dc, title, [36.0, b[1] + 3.0, UW_W - 92.0, b[1] + 21.0], 12.2, 600, TEXT, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-        draw_txt(dc, sub, [36.0, b[1] + 19.0, UW_W - 92.0, b[1] + 37.0], 10.6, 400, DIM, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-        let tr = [UW_W - 76.0, b[1] + 11.0, UW_W - 36.0, b[1] + 29.0];
+        draw_txt(dc, title, [36.0, b[1] + 2.0, UW_W - 92.0, b[1] + 19.0], 12.2, 600, TEXT, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+        draw_txt(dc, sub, [36.0, b[1] + 17.0, UW_W - 92.0, b[1] + 34.0], 10.6, 400, DIM, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+        let tr = [UW_W - 76.0, b[1] + 9.0, UW_W - 36.0, b[1] + 27.0];
         round_box(g, tr, 9.0, if on { ACCENT } else { rgb(70, 70, 70) }, if on { ACCENT } else { BORDER });
         let kx = if on { tr[2] - 11.0 } else { tr[0] + 11.0 };
         round_fill(g, [kx - 6.0, tr[1] + 3.0, kx + 6.0, tr[1] + 15.0], 6.0, TEXT);
@@ -150,11 +124,9 @@ pub(super) fn handle_dev_pref(hwnd: HWND, st: Arc<Mutex<State>>, auto: bool) {
 pub(super) fn handle_dev_link(st: Arc<Mutex<State>>, folder: bool) {
     let s = st.lock().unwrap();
     if folder {
-        if let Some(dir) = s.dev_zip.as_deref().and_then(Path::parent) {
-            let d = dir.to_string_lossy().into_owned();
-            drop(s);
-            let _ = winrust_common::launch::program(&d);
-        }
+        let pair = s.dev_build.clone().zip(s.dev_zip.clone());
+        drop(s);
+        if let Some((build, zip)) = pair { download::open_folder(&build, &zip); }
         return;
     }
     let url = s.dev_manifest.as_ref().map(DevManifest::commit_url).or_else(|| s.dev_build.as_ref().map(DevBuild::commit_url));
@@ -191,7 +163,7 @@ fn spawn_dev_download(hwnd: HWND, st: Arc<Mutex<State>>, b: DevBuild) {
         return;
     }
     let dir = desktop_dev_downloads_dir();
-    let _ = i18n::launch::as_user(|| { let _ = fs::remove_file(dir.join("last-download-status.txt")); });
+    download::clear_status(&dir);
     let rid = b.run_id.to_string();
     let aid = b.artifact_id.to_string();
     let ep = {
@@ -219,7 +191,7 @@ fn spawn_dev_download(hwnd: HWND, st: Arc<Mutex<State>>, b: DevBuild) {
         for _ in 0..360 {
             thread::sleep(std::time::Duration::from_millis(500));
             if st.lock().unwrap().epoch != ep { return; }
-            if let Some(r) = read_helper_status(&dir, b.run_id, b.artifact_id) {
+            if let Some(r) = read_helper_status(&dir, &b) {
                 final_res = Some(r);
                 break;
             }
@@ -233,7 +205,7 @@ fn spawn_dev_download(hwnd: HWND, st: Arc<Mutex<State>>, b: DevBuild) {
                 s.has_error = false;
                 s.status = t!("Архив проверен. Нажмите «Установить*» для установки.", "Archive verified. Click Install anyway to confirm and install.", ar: "تم التحقق من الأرشيف. انقر للتثبيت على أي حال.", ja: "アーカイブを検証しました。「そのまま導入」を押してください。", pt: "Arquivo verificado. Clique em Instalar assim.", zh: "压缩包已验证，点击“仍然安装”确认并安装。", cs: "Archiv ověřen. Klikněte na Přesto instalovat.", es: "Archivo verificado. Pulsa Instalar igual.", de: "Archiv geprüft. Auf „Trotzdem inst.“ klicken.", fr: "Archive vérifiée. Cliquez sur Installer quand même.", tr: "Arşiv doğrulandı. Yine de yükle’ye tıklayın.", tw: "壓縮檔已驗證，請按一下「仍然安裝」。", ko: "아카이브 검증됨. 계속 설치를 클릭하세요.", uk: "Архів перевірено. Натисніть «Все одно встановити».", pl: "Archiwum zweryfikowane. Kliknij Zainstaluj mimo to.").into();
             }
-            Some((_, _, Some(err))) => { s.has_error = true; s.status = err; }
+            Some((_, _, Some(err))) => { s.has_error = true; s.status = i18n::dev_updates::progress_label(&err).into(); }
             _ => {
                 s.has_error = true;
                 s.status = t!("Загрузка не завершилась вовремя.", "Download helper timed out or did not finish.", ar: "انتهت مهلة مساعد التنزيل.", ja: "ダウンロード補助がタイムアウトしました。", pt: "O auxiliar de download expirou.", zh: "下载助手超时或未完成。", cs: "Časový limit pomocníka vypršel.", es: "El asistente de descarga expiró.", de: "Zeitüberschreitung beim Download-Helfer.", fr: "L’assistant de téléchargement a expiré.", tr: "İndirme yardımcısı zaman aşımına uğradı.", tw: "下載助手逾時或未完成。", ko: "다운로드 도우미 시간이 초과되었습니다.", uk: "Час очікування помічника завантаження вийшов.", pl: "Upłynął limit czasu pomocnika pobierania.").into();
@@ -270,7 +242,7 @@ fn spawn_install_dev(hwnd: HWND, st: Arc<Mutex<State>>, expected_sha: String, ru
             let pr = read_dev_progress();
             if pr.active {
                 let mut s = st_p.lock().unwrap();
-                if s.epoch == ep { s.prog_pct = pr.pct; if !pr.stage.is_empty() { s.prog_label = pr.stage; } }
+                if s.epoch == ep { s.prog_pct = pr.pct; if !pr.stage.is_empty() { s.prog_label = i18n::dev_updates::progress_label(&pr.stage).into(); } }
                 drop(s);
                 super::workers::post(h);
             }

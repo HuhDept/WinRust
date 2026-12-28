@@ -4,11 +4,11 @@ use super::dev_install_logic::{
     DevProgressGuard, execute_dev_swap_in, finalize_dev_outcome, verify_staged_dev_identity,
     verify_unsigned_consent,
 };
-use super::dev_manifest::verify_dev_manifest;
+pub(crate) use i18n::dev_updates::probe_signed_dev;
 use i18n::dev_updates::{
-    self, Arch, DevBuild, DevError, DevManifest, MAX_INSTALLER_BYTES, WinHttpClient,
-    dev_manifest_sig_url, dev_manifest_url, download_public_dev_asset,
-    extract_verified_installer_to, get_public_dev_bytes, unsigned_install_spec,
+    self, Arch, DevBuild, DevError, MAX_INSTALLER_BYTES, WinHttpClient,
+    download_public_dev_asset,
+    extract_verified_installer_to, unsigned_install_spec,
 };
 use i18n::install::{
     DEV_AUTO_UPDATE_VALUE, DEV_NOTIFY_ONLY_VALUE, DevBuildIdentity, DevUpdateDecision,
@@ -17,8 +17,6 @@ use i18n::install::{
     unattended_signed_allowed, update_channel,
 };
 use sha2::{Digest, Sha256};
-
-const DEV_KEY: &str = dev_updates::DEV_UPDATE_PUBKEY;
 
 pub(crate) fn dev_signing_configured() -> bool {
     dev_updates::dev_signing_configured()
@@ -41,6 +39,7 @@ pub(crate) fn set_dev_autoupdate(on: bool) -> Result<String, String> {
 }
 
 pub(crate) fn set_dev_notify_only(on: bool) -> Result<String, String> {
+    if !on && !dev_signing_configured() { return Err(DevError::SigningKeyMissing.message()); }
     run("reg", &["add", ARP, "/v", DEV_NOTIFY_ONLY_VALUE, "/t", "REG_DWORD", "/d", if on { "1" } else { "0" }, "/f"])?;
     let msg = if on {
         t!("уведомления dev-канала перед установкой включены", "developer notify-before-install enabled", ar: "تم تفعيل إشعار قناة المطورين قبل التثبيت", ja: "開発者チャンネルのインストール前通知を有効にしました", pt: "notificação antes de instalar no canal dev ativada", zh: "已启用开发者频道安装前通知", cs: "upozornění před instalací ve vývojářském kanálu zapnuto", es: "notificación previa de desarrollo activada", de: "Benachrichtigung vor Installation im Entwickler-Kanal aktiviert", fr: "notification avant installation du canal dev activée", tr: "geliştirici kanalı yükleme öncesi bildirimi etkin", tw: "已啟用開發者頻道安裝前通知", ko: "개발자 채널 설치 전 알림 사용", uk: "сповіщення dev-каналу перед встановленням увімкнено", pl: "włączono powiadamianie przed instalacją w kanale dev")
@@ -48,22 +47,6 @@ pub(crate) fn set_dev_notify_only(on: bool) -> Result<String, String> {
         t!("автоматическая установка подписанных dev-сборок включена", "automatic signed developer installs enabled", ar: "تم تفعيل التثبيت التلقائي لإصدارات المطورين الموقّعة", ja: "署名済み開発者ビルドの自動インストールを有効にしました", pt: "instalação automática de builds dev assinadas ativada", zh: "已启用已签名开发者构建的自动安装", cs: "automatická instalace podepsaných vývojářských sestavení zapnuta", es: "instalación automática de compilaciones dev firmadas activada", de: "automatische Installation signierter Entwickler-Builds aktiviert", fr: "installation automatique des builds dev signés activée", tr: "imzalı geliştirici derlemelerinin otomatik kurulumu etkin", tw: "已啟用已簽章開發者建置的自動安裝", ko: "서명된 개발자 빌드 자동 설치 사용", uk: "автоматичне встановлення підписаних dev-збірок увімкнено", pl: "włączono automatyczną instalację podpisanych kompilacji dev")
     };
     Ok(msg.into())
-}
-
-pub(crate) fn probe_signed_dev(arch: Arch) -> Result<Option<DevManifest>, String> {
-    if !dev_signing_configured() { return Ok(None); }
-    let m_bytes = match get_public_dev_bytes(&dev_manifest_url(arch), 64 * 1024) {
-        Ok(b) => b,
-        Err(DevError::NotFound) => return Ok(None),
-        Err(e) => return Err(e.message()),
-    };
-    let s_bytes = match get_public_dev_bytes(&dev_manifest_sig_url(arch), 4096) {
-        Ok(b) => b,
-        Err(DevError::NotFound) => return Ok(None),
-        Err(e) => return Err(e.message()),
-    };
-    let sig_str = String::from_utf8(s_bytes).map_err(|_| "developer signature is not UTF-8".to_string())?;
-    verify_dev_manifest(&m_bytes, &sig_str, DEV_KEY, arch).map(Some)
 }
 
 fn verify_candidate_order(installed: Option<&DevBuildIdentity>, sha: &str, run_num: u64, run_id: u64, arch: Arch, version: &str) -> Result<(), String> {
@@ -74,7 +57,7 @@ fn verify_candidate_order(installed: Option<&DevBuildIdentity>, sha: &str, run_n
     };
     match compare_dev_build(installed, &dummy) {
         DevUpdateDecision::UpdateAvailable => Ok(()),
-        DevUpdateDecision::UpToDate => Err(format!("already installed: Commit {}", &sha[..7])),
+        DevUpdateDecision::UpToDate => Err(format!("already installed: Commit {}", sha.get(..7).unwrap_or(sha))),
         DevUpdateDecision::DowngradeRefused => Err(format!("older developer build refused ({run_num}/{run_id}, {version})")),
     }
 }

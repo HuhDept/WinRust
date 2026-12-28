@@ -3,52 +3,10 @@ use crate::*;
 
 // ---------- formatting & drawing helpers ----------
 
-fn fmt_age(secs: Option<u64>) -> String {
-    let Some(ts) = secs else {
-        return t!("Не проверялось", "Never checked", ar: "لم يُتحقق قط", ja: "未確認", pt: "Nunca verificado", zh: "从未检查", es: "Nunca comprobado", de: "Nie geprüft", fr: "Jamais vérifié", tr: "Hiç denetlenmedi", tw: "從未檢查", ko: "확인한 적 없음", uk: "Ще не перевірялося", pl: "Nigdy nie sprawdzano").into();
-    };
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(ts, |d| d.as_secs());
-    let diff = now.saturating_sub(ts);
-    if diff < 60 {
-        t!("только что", "just now", ar: "الآن", ja: "たった今", pt: "agora mesmo", zh: "刚刚", es: "justo ahora", de: "gerade eben", fr: "à l’instant", tr: "az önce", tw: "剛剛", ko: "방금", uk: "щойно", pl: "przed chwilą").into()
-    } else if diff < 3600 {
-        tf!("{} мин назад", "{} min ago", ar: "قبل {} دقيقة", ja: "{} 分前", pt: "há {} min", zh: "{} 分钟前", es: "hace {} min", de: "vor {} Min.", fr: "il y a {} min", tr: "{} dk önce", tw: "{} 分鐘前", ko: "{}분 전", uk: "{} хв тому", pl: "{} min temu", diff / 60)
-    } else {
-        tf!("{} ч назад", "{} hr ago", ar: "قبل {} ساعة", ja: "{} 時間前", pt: "há {} h", zh: "{} 小时前", es: "hace {} h", de: "vor {} Std.", fr: "il y a {} h", tr: "{} sa önce", tw: "{} 小時前", ko: "{}시간 전", uk: "{} год тому", pl: "{} godz. temu", diff / 3600)
-    }
-}
-
-pub(super) fn restart_banner(count: usize) -> String {
-    if count == 1 {
-        t!(
-            "1 приложение нужно перезапустить, чтобы применить обновление. Выберите ниже или нажмите «Перезапустить все».",
-            "1 running app needs to restart to apply the update. Select it below or click Restart all.", ar: "يحتاج تطبيق واحد قيد التشغيل إلى إعادة التشغيل لتطبيق التحديث. حدّده أدناه أو انقر على إعادة تشغيل الكل.",
-            ja: "更新を適用するには、実行中のアプリ 1 件の再起動が必要です。下で選択するか「すべて再起動」を押してください。",
-            pt: "1 app em execução precisa reiniciar para aplicar a atualização. Selecione abaixo ou clique em Reiniciar tudo.",
-            zh: "有 1 个正在运行的应用需要重启以应用更新。请在下方选择或点击“全部重启”。",
-            es: "1 aplicación en ejecución debe reiniciarse para aplicar la actualización. Selecciónala abajo o pulsa Reiniciar todo.",
-            de: "1 laufende App muss neu gestartet werden, um das Update anzuwenden. Unten auswählen oder „Alle neu starten“ klicken.",
-            fr: "1 application en cours doit redémarrer pour appliquer la mise à jour. Sélectionnez-la ci-dessous ou cliquez sur Tout redémarrer.",
-            tr: "Güncellemeyi uygulamak için çalışan 1 uygulamanın yeniden başlatılması gerekiyor. Aşağıdan seçin veya Tümünü yeniden başlat’a tıklayın.",
-            tw: "有 1 個正在執行的應用程式需要重新啟動才能套用更新。請在下方勾選，或按一下「全部重新啟動」。",
-            ko: "업데이트를 적용하려면 실행 중인 앱 1개를 다시 시작해야 합니다. 아래에서 선택하거나 ‘모두 다시 시작’을 클릭하세요.", uk: "1 запущену програму потрібно перезапустити, щоб застосувати оновлення. Виберіть її нижче або натисніть «Перезапустити всі».", pl: "1 uruchomiona aplikacja wymaga ponownego uruchomienia, aby zastosować aktualizację. Zaznacz ją poniżej lub kliknij Uruchom ponownie wszystkie."
-        ).into()
-    } else {
-        tf!(
-            "Нужно перезапустить приложений: {count}, чтобы применить обновление. Выберите ниже или нажмите «Перезапустить все».",
-            "{count} running apps need to restart to apply the update. Select which to restart below or click Restart all.", ar: "تحتاج {count} تطبيقات قيد التشغيل إلى إعادة التشغيل لتطبيق التحديث. حدّد ما تريد إعادة تشغيله أدناه أو انقر على إعادة تشغيل الكل.",
-            ja: "更新を適用するには、実行中のアプリ {count} 件の再起動が必要です。下で選択するか「すべて再起動」を押してください。",
-            pt: "{count} apps em execução precisam reiniciar para aplicar a atualização. Escolha abaixo ou clique em Reiniciar tudo.",
-            zh: "有 {count} 个正在运行的应用需要重启以应用更新。请在下方选择或点击“全部重启”。",
-            es: "{count} aplicaciones en ejecución deben reiniciarse para aplicar la actualización. Selecciónalas abajo o pulsa Reiniciar todo.",
-            de: "{count} laufende Apps müssen neu gestartet werden, um das Update anzuwenden. Unten auswählen oder „Alle neu starten“ klicken.",
-            fr: "{count} applications en cours doivent redémarrer pour appliquer la mise à jour. Sélectionnez-les ci-dessous ou cliquez sur Tout redémarrer.",
-            tr: "Güncellemeyi uygulamak için çalışan {count} uygulamanın yeniden başlatılması gerekiyor. Aşağıdan seçin veya Tümünü yeniden başlat’a tıklayın.",
-            tw: "有 {count} 個正在執行的應用程式需要重新啟動才能套用更新。請在下方勾選，或按一下「全部重新啟動」。",
-            ko: "업데이트를 적용하려면 실행 중인 앱 {count}개를 다시 시작해야 합니다. 아래에서 선택하거나 ‘모두 다시 시작’을 클릭하세요.", uk: "Потрібно перезапустити програм: {count}, щоб застосувати оновлення. Виберіть нижче або натисніть «Перезапустити всі».", pl: "Aplikacje wymagające ponownego uruchomienia, aby zastosować aktualizację: {count}. Zaznacz je poniżej lub kliknij Uruchom ponownie wszystkie."
-        )
-    }
-}
+#[path = "paint_labels.rs"]
+mod labels;
+use labels::fmt_age;
+pub(super) use labels::restart_banner;
 
 unsafe fn round_fill(g: *mut GpGraphics, b: Box4, rad: f32, color: u32) {
     let s = SCALE.get();
@@ -92,7 +50,7 @@ unsafe fn draw_txt(dc: HDC, s: &str, b: Box4, size: f32, wt: i32, color: u32, fl
 unsafe fn draw_check(g: *mut GpGraphics, dc: HDC, b: Box4, checked: bool) {
     if checked {
         round_box(g, b, 3.0, ACCENT, ACCENT);
-        draw_txt(dc, "\u{2713}", b, 11.0, 700, rgb(18, 18, 18), DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+        draw_txt(dc, "\u{2713}", b, 11.0, 700, rgb(18, 18, 18), DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     } else {
         round_box(g, b, 3.0, rgb(32, 32, 32), rgb(110, 110, 110));
     }
@@ -189,7 +147,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         let db = super::channel::row_dev();
         round_box(g, db, 6.0, dev_bg, BORDER);
         draw_txt(mem, t!("Получать сборки разработчика", "Receive developer builds", ar: "استلام إصدارات المطورين", ja: "開発者ビルドを受け取る", pt: "Receber builds de desenvolvedor", zh: "接收开发者构建", cs: "Přijímat vývojářská sestavení", es: "Recibir compilaciones de desarrollador", de: "Entwickler-Builds erhalten", fr: "Recevoir les versions de développement", tr: "Geliştirici derlemelerini al", tw: "接收開發者建置", ko: "개발자 빌드 받기", uk: "Отримувати збірки розробника", pl: "Otrzymuj kompilacje deweloperskie"), [36.0, db[1] + 4.0, UW_W - 92.0, db[1] + 24.0], 13.0, 600, TEXT, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-        draw_txt(mem, t!("Последние сборки main (без подписи Stable; ручная загрузка)", "Latest main builds (unsigned; manual download via Settings)", ar: "أحدث إصدارات main (دون توقيع مستقر؛ تنزيل يدوي)", ja: "最新の main ビルド (未署名、設定から手動ダウンロード)", pt: "Últimas builds main (sem assinatura; download manual)", zh: "最新 main 构建（无稳定版签名；通过设置手动下载）", cs: "Nejnovější sestavení main (nepodepsaná; ruční stažení)", es: "Últimas compilaciones main (sin firma; descarga manual)", de: "Neueste main-Builds (unsigniert; manueller Download)", fr: "Derniers builds main (non signés ; téléchargement manuel)", tr: "En son main derlemeleri (imzasız; elle indirme)", tw: "最新 main 建置（無穩定版簽章；透過設定手動下載）", ko: "최신 main 빌드 (미서명, 설정에서 수동 다운로드)", uk: "Останні збірки main (без підпису Stable; ручне завантаження)", pl: "Najnowsze kompilacje main (niepodpisane; ręczne pobieranie)"), [36.0, db[1] + 22.0, UW_W - 92.0, db[1] + 41.0], 11.5, 400, DIM, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+        draw_txt(mem, t!("Последние сборки main (подписанное автообновление или установка с подтверждением)", "Latest main builds (signed auto-update or confirmed unsigned install)", ar: "أحدث إصدارات main (تحديث تلقائي موقّع أو تثبيت غير موقّع بتأكيد)", ja: "最新の main ビルド (署名済み自動更新または確認付きの未署名導入)", pt: "Últimas builds main (auto-atualização assinada ou instalação confirmada)", zh: "最新 main 构建（签名自动更新或确认后安装未签名版本）", cs: "Nejnovější sestavení main (podepsaná autoaktualizace nebo potvrzená nepodepsaná instalace)", es: "Últimas compilaciones main (autoactualización firmada o instalación confirmada)", de: "Neueste main-Builds (signiertes Auto-Update oder bestätigte unsignierte Installation)", fr: "Derniers builds main (mise à jour auto signée ou installation confirmée)", tr: "En son main derlemeleri (imzalı otomatik güncelleme veya onaylı imzasız kurulum)", tw: "最新 main 建置（已簽章自動更新或確認後安裝未簽章組建）", ko: "최신 main 빌드 (서명된 자동 업데이트 또는 확인 후 미서명 설치)", uk: "Останні збірки main (підписане автооновлення або підтверджене встановлення)", pl: "Najnowsze kompilacje main (podpisana autoaktualizacja lub potwierdzona instalacja)"), [36.0, db[1] + 22.0, UW_W - 92.0, db[1] + 41.0], 11.5, 400, DIM, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
         let dtr = [UW_W - 76.0, db[1] + 13.0, UW_W - 36.0, db[1] + 31.0];
         round_box(g, dtr, 9.0, if dev_on { ACCENT } else { rgb(70, 70, 70) }, if dev_on { ACCENT } else { BORDER });
         let dkx = if dev_on { dtr[2] - 11.0 } else { dtr[0] + 11.0 };
@@ -267,7 +225,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     let cb = btn_check(restart_mode);
     let check_bg = if busy { rgb(48, 48, 48) } else if hover == Some(ID_CHECK) { lerp(PANEL, TEXT, 0.08) } else { PANEL };
     round_box(g, cb, 6.0, check_bg, BORDER);
-    draw_txt(mem, if busy { t!("Проверка…", "Working…", ar: "جارٍ العمل…", ja: "処理中…", pt: "Aguarde…", zh: "处理中…", es: "Procesando…", de: "Bitte warten…", fr: "En cours…", tr: "İşleniyor…", tw: "處理中…", ko: "처리 중…", uk: "Перевірка…", pl: "W toku…") } else { t!("Проверить", "Check", ar: "تحقق", ja: "確認", pt: "Verificar", zh: "检查更新", es: "Comprobar", de: "Prüfen", fr: "Vérifier", tr: "Denetle", tw: "檢查更新", ko: "확인", uk: "Перевірити", pl: "Sprawdź") }, cb, 12.5, 600, if busy { DIM } else { TEXT }, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+    draw_txt(mem, if busy { t!("Проверка…", "Working…", ar: "جارٍ العمل…", ja: "処理中…", pt: "Aguarde…", zh: "处理中…", es: "Procesando…", de: "Bitte warten…", fr: "En cours…", tr: "İşleniyor…", tw: "處理中…", ko: "처리 중…", uk: "Перевірка…", pl: "W toku…") } else { t!("Проверить", "Check", ar: "تحقق", ja: "確認", pt: "Verificar", zh: "检查更新", es: "Comprobar", de: "Prüfen", fr: "Vérifier", tr: "Denetle", tw: "檢查更新", ko: "확인", uk: "Перевірити", pl: "Sprawdź") }, cb, 12.5, 600, if busy { DIM } else { TEXT }, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
 
     if restart_mode {
         let can_sel = !busy && sel_count > 0;
@@ -275,13 +233,13 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         let sel_bg = if !can_sel { rgb(48, 48, 48) } else if hover == Some(ID_RESTART_SEL) { lerp(PANEL, TEXT, 0.08) } else { PANEL };
         round_box(g, sb_rect, 6.0, sel_bg, if can_sel { WARN_AMBER } else { BORDER });
         let sel_txt = tf!("Перезапустить ({sel_count})", "Restart selected ({sel_count})", ar: "إعادة تشغيل المحددة ({sel_count})", ja: "選択を再起動 ({sel_count})", pt: "Reiniciar ({sel_count})", zh: "重启所选 ({sel_count})", es: "Reiniciar ({sel_count})", de: "Auswahl neu starten ({sel_count})", fr: "Redémarrer ({sel_count})", tr: "Seçileni ({sel_count})", tw: "重新啟動所選 ({sel_count})", ko: "선택 다시 시작 ({sel_count})", uk: "Перезапустити ({sel_count})", pl: "Uruchom ponownie wybrane ({sel_count})");
-        draw_txt(mem, &sel_txt, sb_rect, 12.0, 600, if can_sel { WARN_AMBER } else { DIM }, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+        draw_txt(mem, &sel_txt, sb_rect, 12.0, 600, if can_sel { WARN_AMBER } else { DIM }, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
 
         let can_all = !busy;
         let ab_rect = btn_restart_all();
         let all_bg = if !can_all { rgb(48, 48, 48) } else if hover == Some(ID_RESTART_ALL) { lerp(ACCENT, TEXT, 0.14) } else { ACCENT };
         round_box(g, ab_rect, 6.0, all_bg, if can_all { all_bg } else { BORDER });
-        draw_txt(mem, t!("Перезапустить все", "Restart all", ar: "إعادة تشغيل الكل", ja: "すべて再起動", pt: "Reiniciar tudo", zh: "全部重启", es: "Reiniciar todo", de: "Alle neu starten", fr: "Tout redémarrer", tr: "Tümünü başlat", tw: "全部重新啟動", ko: "모두 다시 시작", uk: "Перезапустити всі", pl: "Uruchom ponownie wszystkie"), ab_rect, 12.0, 600, if can_all { rgb(20, 20, 20) } else { DIM }, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+        draw_txt(mem, t!("Перезапустить все", "Restart all", ar: "إعادة تشغيل الكل", ja: "すべて再起動", pt: "Reiniciar tudo", zh: "全部重启", es: "Reiniciar todo", de: "Alle neu starten", fr: "Tout redémarrer", tr: "Tümünü başlat", tw: "全部重新啟動", ko: "모두 다시 시작", uk: "Перезапустити всі", pl: "Uruchom ponownie wszystkie"), ab_rect, 12.0, 600, if can_all { rgb(20, 20, 20) } else { DIM }, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     } else {
         let (can_upd, upd_txt) = if dev_on {
             super::dev_panel::primary_button(snap_ref)
@@ -290,7 +248,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         };
         let upd_bg = if !can_upd { rgb(48, 48, 48) } else if hover == Some(ID_UPDATE) { lerp(ACCENT, TEXT, 0.14) } else { ACCENT };
         round_box(g, btn_update(), 6.0, upd_bg, if can_upd { upd_bg } else { BORDER });
-        draw_txt(mem, upd_txt, btn_update(), 12.5, 600, if can_upd { rgb(20, 20, 20) } else { DIM }, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+        draw_txt(mem, upd_txt, btn_update(), 12.5, 600, if can_upd { rgb(20, 20, 20) } else { DIM }, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     }
 
     GdipDeleteGraphics(g);

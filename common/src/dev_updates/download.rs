@@ -147,7 +147,7 @@ pub fn download_and_verify(build: &DevBuild, dst_dir: &Path, http: &impl HttpCli
         return Err(DevError::DigestMismatch);
     }
     let (installer_bytes, installer_sha256) = inspect_installer_archive(&part)?;
-    let short = build.commit_sha[..7].to_ascii_lowercase();
+    let short = build.short_sha().to_ascii_lowercase();
     let final_path = dst_dir.join(format!("WinRust-{}-{short}-run{}.zip", build.arch.label(), build.run_number));
     // Never delete an existing verified archive before rename succeeds; TempGuard cleans up `.part` on error.
     fs::rename(&part, &final_path).map_err(|e| DevError::Io(e.to_string()))?;

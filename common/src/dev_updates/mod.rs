@@ -10,6 +10,12 @@ mod download;
 mod gcm;
 mod manifest;
 mod public_http;
+mod progress;
+pub use progress::progress_label;
+#[cfg(feature = "ed25519-dalek")]
+mod signed;
+#[cfg(feature = "ed25519-dalek")]
+pub use signed::{probe_signed_dev, verify_dev_manifest};
 mod winhttp;
 
 #[cfg(test)]

@@ -13,6 +13,7 @@ pub(super) struct DevUiState {
     pub(super) busy: bool,
     pub(super) is_error: bool,
     pub(super) needs_git: bool,
+    pub(super) signed_verified: bool,
     pub(super) available: Option<DevBuild>,
     pub(super) downloaded_zip: Option<PathBuf>,
     pub(super) prog_label: Option<String>,
@@ -33,7 +34,12 @@ pub(super) fn current_dev_ui() -> DevUiState {
         return st;
     }
     let saved = read_dev_update_state();
-    DevUiState { note: saved.note, ..Default::default() }
+    let note = if let Some(short) = saved.note.strip_prefix("Commit ").and_then(|s| s.strip_suffix(" available")) {
+        tf!("Доступна сборка: Commit {short}", "Available: Commit {short}", ar: "متوفر: Commit {short}", ja: "利用可能: Commit {short}", pt: "Disponível: Commit {short}", zh: "可用：Commit {short}", cs: "K dispozici: Commit {short}", es: "Disponible: Commit {short}", de: "Verfügbar: Commit {short}", fr: "Disponible : Commit {short}", tr: "Mevcut: Commit {short}", tw: "可用建置：Commit {short}", ko: "사용 가능: Commit {short}", uk: "Доступно: Commit {short}", pl: "Dostępna: Commit {short}")
+    } else {
+        winrust_common::dev_updates::progress_label(&saved.note).to_owned()
+    };
+    DevUiState { note, ..Default::default() }
 }
 
 pub(super) fn invalidate_dev_state() {
@@ -78,23 +84,31 @@ pub(crate) fn check_dev_builds_anon() {
             finish_dev_check(ep, Err(DevError::UnsupportedArch), None);
             return;
         };
-        let res = discover_latest(arch, &WinHttpClient);
+        let res = match winrust_common::dev_updates::probe_signed_dev(arch) {
+            Ok(Some(m)) => Ok((DevBuild {
+                run_id: m.run_id, run_number: m.run_number, arch: m.arch, download_url: m.asset_url(),
+                commit_sha: m.commit_sha, artifact_id: 0, artifact_name: m.asset_name,
+                size_bytes: 0, sha256: m.sha256, expires_at: None,
+            }, true)),
+            Ok(None) => discover_latest(arch, &WinHttpClient).map(|b| (b, false)),
+            Err(e) => Err(DevError::InvalidResponse(e)),
+        };
         let installed = installed_dev_build();
         finish_dev_check(ep, res, installed);
     });
 }
 
-fn finish_dev_check(ep: u64, res: Result<DevBuild, DevError>, installed: Option<winrust_common::install::DevBuildIdentity>) {
+fn finish_dev_check(ep: u64, res: Result<(DevBuild, bool), DevError>, installed: Option<winrust_common::install::DevBuildIdentity>) {
     if ep != current_epoch() {
         return; // discard stale result from a previous channel
     }
     let next = match res {
-        Ok(b) => match compare_dev_build(installed.as_ref(), &b) {
+        Ok((b, signed_verified)) => match compare_dev_build(installed.as_ref(), &b) {
             DevUpdateDecision::UpdateAvailable => {
                 let short = b.short_sha().to_string();
-                let _ = write_dev_update_state(now_secs(), Some(&b), &format!("Commit {short} available"));
+                let _ = winrust_common::install::write_dev_update_state_signed(now_secs(), Some(&b), signed_verified, &format!("Commit {short} available"));
                 DevUiState {
-                    available: Some(b),
+                    available: Some(b), signed_verified,
                     epoch: ep,
                     note: tf!("Доступна сборка: Commit {short}", "Available: Commit {short}", ar: "متوفر: Commit {short}", ja: "利用可能: Commit {short}", pt: "Disponível: Commit {short}", zh: "可用：Commit {short}", cs: "K dispozici: Commit {short}", es: "Disponible: Commit {short}", de: "Verfügbar: Commit {short}", fr: "Disponible : Commit {short}", tr: "Mevcut: Commit {short}", tw: "可用建置：Commit {short}", ko: "사용 가능: Commit {short}", uk: "Доступно: Commit {short}", pl: "Dostępna: Commit {short}"),
                     ..Default::default()
@@ -125,7 +139,7 @@ pub(crate) fn download_dev_build(hwnd: HWND) {
     let build = {
         let mut g = DEV_STATE.lock().unwrap();
         let Some(st) = g.as_mut() else { return };
-        if st.busy { return; }
+        if st.busy || st.signed_verified { return; }
         let Some(b) = st.available.clone() else { return };
         st.busy = true;
         st.is_error = false;

@@ -40,14 +40,14 @@ pub(super) fn unsigned_install_args(zip: &Path, sha: &str, run_id: u64, artifact
     Some(format!("autoupdate dev-install-unsigned \"{p}\" {} {run_id} {artifact_id}", sha.to_ascii_lowercase()))
 }
 
-fn spawn_elevated_dev_install(args: String, expected_sha: String, avail: Option<DevBuild>, zip: Option<std::path::PathBuf>) {
+fn spawn_elevated_dev_install(args: String, expected_sha: String, signed_verified: bool, avail: Option<DevBuild>, zip: Option<std::path::PathBuf>) {
     let exe = self_exe();
     if !exe.is_file() { return; }
     let Some(guard) = begin_channel_op() else { return };
     let ep = bump_epoch();
     let start_label = t!("Подготовка установки…", "Preparing installation…", ar: "جارٍ تجهيز التثبيت…", ja: "インストールを準備中…", pt: "Preparando instalação…", zh: "正在准备安装…", cs: "Příprava instalace…", es: "Preparando la instalación…", de: "Installation wird vorbereitet…", fr: "Préparation de l’installation…", tr: "Kurulum hazırlanıyor…", tw: "正在準備安裝…", ko: "설치 준비 중…", uk: "Підготовка встановлення…", pl: "Przygotowywanie instalacji…").to_string();
     *DEV_STATE.lock().unwrap() = Some(DevUiState {
-        busy: true, available: avail.clone(), downloaded_zip: zip.clone(),
+        busy: true, signed_verified, available: avail.clone(), downloaded_zip: zip.clone(),
         prog_label: Some(start_label.clone()), prog_pct: 5, note: start_label, epoch: ep, ..Default::default()
     });
     ping();
@@ -61,7 +61,7 @@ fn spawn_elevated_dev_install(args: String, expected_sha: String, avail: Option<
             if pr.active {
                 if let Some(st) = DEV_STATE.lock().unwrap().as_mut() {
                     st.prog_pct = pr.pct;
-                    if !pr.stage.is_empty() { st.prog_label = Some(pr.stage.clone()); st.note = pr.stage; }
+                    if !pr.stage.is_empty() { st.note = winrust_common::dev_updates::progress_label(&pr.stage).into(); st.prog_label = Some(st.note.clone()); }
                 }
                 ping();
             }
@@ -81,13 +81,13 @@ fn spawn_elevated_dev_install(args: String, expected_sha: String, avail: Option<
                 ..Default::default()
             },
             Err(ElevatedErr::Canceled) => DevUiState {
-                is_error: true, available: avail, downloaded_zip: zip, epoch: ep,
+                is_error: true, signed_verified, available: avail, downloaded_zip: zip, epoch: ep,
                 note: t!("Установка отменена.", "Installation canceled.", ar: "أُلغي التثبيت.", ja: "インストールがキャンセルされました。", pt: "Instalação cancelada.", zh: "已取消安装。", cs: "Instalace zrušena.", es: "Instalación cancelada.", de: "Installation abgebrochen.", fr: "Installation annulée.", tr: "Kurulum iptal edildi.", tw: "已取消安裝。", ko: "설치가 취소되었습니다.", uk: "Встановлення скасовано.", pl: "Anulowano instalację.").into(),
                 ..Default::default()
             },
             _ => DevUiState {
-                is_error: true, available: avail, downloaded_zip: zip, epoch: ep,
-                note: pr.error.unwrap_or_else(|| if pending { super::winrust_channel_io::pending_note() } else { t!("Не удалось установить сборку разработчика.", "Could not install developer build.", ar: "تعذّر تثبيت إصدار المطورين.", ja: "開発者ビルドをインストールできませんでした。", pt: "Não foi possível instalar a build de desenvolvedor.", zh: "无法安装开发者构建。", cs: "Nelze nainstalovat vývojářské sestavení.", es: "No se pudo instalar la compilación de desarrollador.", de: "Entwickler-Build konnte nicht installiert werden.", fr: "Impossible d’installer la version de développement.", tr: "Geliştirici derlemesi yüklenemedi.", tw: "無法安裝開發者建置。", ko: "개발자 빌드를 설치할 수 없습니다.", uk: "Не вдалося встановити збірку розробника.", pl: "Nie udało się zainstalować kompilacji deweloperskiej.").into() }),
+                is_error: true, signed_verified, available: avail, downloaded_zip: zip, epoch: ep,
+                note: pr.error.map(|e| winrust_common::dev_updates::progress_label(&e).to_owned()).unwrap_or_else(|| if pending { super::winrust_channel_io::pending_note() } else { t!("Не удалось установить сборку разработчика.", "Could not install developer build.", ar: "تعذّر تثبيت إصدار المطورين.", ja: "開発者ビルドをインストールできませんでした。", pt: "Não foi possível instalar a build de desenvolvedor.", zh: "无法安装开发者构建。", cs: "Nelze nainstalovat vývojářské sestavení.", es: "No se pudo instalar la compilación de desarrollador.", de: "Entwickler-Build konnte nicht installiert werden.", fr: "Impossible d’installer la version de développement.", tr: "Geliştirici derlemesi yüklenemedi.", tw: "無法安裝開發者建置。", ko: "개발자 빌드를 설치할 수 없습니다.", uk: "Не вдалося встановити збірку розробника.", pl: "Nie udało się zainstalować kompilacji deweloperskiej.").into() }),
                 ..Default::default()
             },
         };
@@ -98,34 +98,42 @@ fn spawn_elevated_dev_install(args: String, expected_sha: String, avail: Option<
 pub(crate) fn install_signed_dev(sha: String, run_id: u64) {
     if !dev_signing_configured() { note(DevError::SigningKeyMissing.message()); return; }
     let Some(args) = signed_install_args(&sha, run_id) else { return };
-    let avail = DEV_STATE.lock().unwrap().as_ref().and_then(|s| s.available.clone());
-    spawn_elevated_dev_install(args, sha, avail, None);
+    let Some(build) = DEV_STATE.lock().unwrap().as_ref()
+        .filter(|s| s.signed_verified && !s.busy)
+        .and_then(|s| s.available.clone())
+        .filter(|b| b.commit_sha == sha && b.run_id == run_id) else { return };
+    spawn_elevated_dev_install(args, sha, true, Some(build), None);
 }
 
 pub(crate) fn install_unsigned_dev(_hwnd: HWND) {
     let (build, zip) = {
         let g = DEV_STATE.lock().unwrap();
         let Some(s) = g.as_ref() else { return };
-        if s.busy || channel_op_busy() { return; }
+        if s.busy || s.signed_verified || channel_op_busy() { return; }
         let (Some(b), Some(z)) = (s.available.clone(), s.downloaded_zip.clone()) else { return };
         (b, z)
     };
     if !zip.is_file() { return; }
     // `WinRust.exe autoupdate dev-install-unsigned` enforces per-build interactive confirmation after re-verifying metadata & SHA-256.
     let Some(args) = unsigned_install_args(&zip, &build.commit_sha, build.run_id, build.artifact_id) else { return };
-    spawn_elevated_dev_install(args, build.commit_sha.clone(), Some(build), Some(zip));
+    spawn_elevated_dev_install(args, build.commit_sha.clone(), false, Some(build), Some(zip));
+}
+
+fn short_commit(s: &str) -> &str {
+    s.get(..7).unwrap_or(s)
 }
 
 pub(super) fn developer_section_rows(dev_st: &DevUiState, pending: bool, installed_row: Row) -> Vec<Row> {
     let key_ready = dev_signing_configured();
     let saved = read_dev_update_state();
-    let latest_txt = match &dev_st.available {
-        Some(b) => format!("Commit {}", b.short_sha()),
-        None if saved.commit_sha.is_some() => format!("Commit {}", &saved.commit_sha.as_deref().unwrap()[..7]),
+    let latest_txt = match dev_st.available.as_ref().map(DevBuild::short_sha).or_else(|| saved.commit_sha.as_deref().map(short_commit)) {
+        Some(short) => format!("Commit {short}"),
         None => t!("Нет обновлений", "Up to date", ar: "لا توجد تحديثات", ja: "最新です", pt: "Atualizado", zh: "已是最新", cs: "Aktuální", es: "Al día", de: "Aktuell", fr: "À jour", tr: "Güncel", tw: "已是最新", ko: "최신 상태", uk: "Немає оновлень", pl: "Aktualne").into(),
     };
-    let signed_verified = key_ready && saved.signed && dev_st.available.as_ref().is_some_and(|b| saved.commit_sha.as_deref() == Some(b.commit_sha.as_str()));
-    let verify_txt = if signed_verified {
+    let signed_verified = key_ready && dev_st.signed_verified && dev_st.available.is_some();
+    let verify_txt = if key_ready && dev_st.available.is_none() {
+        "—"
+    } else if signed_verified {
         t!("Подписано (Ed25519)", "Signed (Ed25519)", ar: "موقّع (Ed25519)", ja: "署名済み (Ed25519)", pt: "Assinado (Ed25519)", zh: "已签名 (Ed25519)", cs: "Podepsáno (Ed25519)", es: "Firmado (Ed25519)", de: "Signiert (Ed25519)", fr: "Signé (Ed25519)", tr: "İmzalı (Ed25519)", tw: "已簽章 (Ed25519)", ko: "서명됨 (Ed25519)", uk: "Підписано (Ed25519)", pl: "Podpisano (Ed25519)")
     } else if !key_ready {
         t!("Без подписи — ключ подписи не настроен", "Unsigned — signing key not configured", ar: "غير موقّع — مفتاح التوقيع غير مهيأ", ja: "未署名 — 署名キーが未設定", pt: "Não assinado — chave não configurada", zh: "未签名 — 未配置签名密钥", cs: "Nepodepsáno — podpisový klíč není nastaven", es: "Sin firmar — clave no configurada", de: "Unsigniert — Signaturschlüssel fehlt", fr: "Non signé — clé non configurée", tr: "İmzasız — imza anahtarı yok", tw: "未簽章 — 尚未設定簽章金鑰", ko: "미서명 — 서명 키가 구성되지 않음", uk: "Без підпису — ключ підпису не налаштовано", pl: "Niepodpisano — brak klucza podpisywania")
@@ -178,8 +186,9 @@ pub(super) fn developer_section_rows(dev_st: &DevUiState, pending: bool, install
             let short = b.short_sha();
             if signed_verified {
                 rows.push(Row::Item(tf!("Установить сейчас (Commit {short})", "Install now (Commit {short})", ar: "التثبيت الآن (Commit {short})", ja: "今すぐインストール (Commit {short})", pt: "Instalar agora (Commit {short})", zh: "立即安装 (Commit {short})", cs: "Nainstalovat nyní (Commit {short})", es: "Instalar ahora (Commit {short})", de: "Jetzt installieren (Commit {short})", fr: "Installer maintenant (Commit {short})", tr: "Şimdi yükle (Commit {short})", tw: "立即安裝 (Commit {short})", ko: "지금 설치 (Commit {short})", uk: "Встановити зараз (Commit {short})", pl: "Zainstaluj teraz (Commit {short})"), String::new(), Cmd::WinRustDevInstallSigned(b.commit_sha.clone(), b.run_id)));
+            } else {
+                rows.push(Row::Item(tf!("Скачать последнюю сборку (Commit {short})", "Download latest build (Commit {short})", ar: "تنزيل أحدث إصدار (Commit {short})", ja: "最新ビルドをダウンロード (Commit {short})", pt: "Baixar build mais recente (Commit {short})", zh: "下载最新构建 (Commit {short})", cs: "Stáhnout nejnovější sestavení (Commit {short})", es: "Descargar última compilación (Commit {short})", de: "Neuesten Build herunterladen (Commit {short})", fr: "Télécharger la dernière version (Commit {short})", tr: "En son derlemeyi indir (Commit {short})", tw: "下載最新建置 (Commit {short})", ko: "최신 빌드 다운로드 (Commit {short})", uk: "Завантажити останню збірку (Commit {short})", pl: "Pobierz najnowszą kompilację (Commit {short})"), String::new(), Cmd::WinRustDevDownload));
             }
-            rows.push(Row::Item(tf!("Скачать последнюю сборку (Commit {short})", "Download latest build (Commit {short})", ar: "تنزيل أحدث إصدار (Commit {short})", ja: "最新ビルドをダウンロード (Commit {short})", pt: "Baixar build mais recente (Commit {short})", zh: "下载最新构建 (Commit {short})", cs: "Stáhnout nejnovější sestavení (Commit {short})", es: "Descargar última compilación (Commit {short})", de: "Neuesten Build herunterladen (Commit {short})", fr: "Télécharger la dernière version (Commit {short})", tr: "En son derlemeyi indir (Commit {short})", tw: "下載最新建置 (Commit {short})", ko: "최신 빌드 다운로드 (Commit {short})", uk: "Завантажити останню збірку (Commit {short})", pl: "Pobierz najnowszą kompilację (Commit {short})"), String::new(), Cmd::WinRustDevDownload));
             if dev_st.downloaded_zip.is_some() && !signed_verified {
                 rows.push(Row::Item(tf!("Всё равно установить (без подписи) — Commit {short}", "Install anyway (unsigned) — Commit {short}", ar: "التثبيت على أي حال (غير موقّع) — Commit {short}", ja: "そのままインストール (未署名) — Commit {short}", pt: "Instalar mesmo assim (não assinada) — Commit {short}", zh: "仍然安装（未签名）— Commit {short}", cs: "Přesto nainstalovat (nepodepsané) — Commit {short}", es: "Instalar de todos modos (sin firmar) — Commit {short}", de: "Trotzdem installieren (unsigniert) — Commit {short}", fr: "Installer quand même (non signé) — Commit {short}", tr: "Yine de yükle (imzasız) — Commit {short}", tw: "仍然安裝（未簽章）— Commit {short}", ko: "계속 설치 (미서명) — Commit {short}", uk: "Все одно встановити (без підпису) — Commit {short}", pl: "Zainstaluj mimo to (niepodpisane) — Commit {short}"), String::new(), Cmd::WinRustDevInstallUnsigned));
             }
@@ -199,6 +208,13 @@ pub(super) fn developer_section_rows(dev_st: &DevUiState, pending: bool, install
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_commit_handles_truncated_or_non_ascii_state() {
+        assert_eq!(short_commit("abc"), "abc");
+        assert_eq!(short_commit("123456é"), "123456é");
+        assert_eq!(short_commit("0123456789"), "0123456");
+    }
 
     #[test]
     fn install_args_validate_sha_ids_and_paths() {
