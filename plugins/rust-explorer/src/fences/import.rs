@@ -104,7 +104,7 @@ pub(crate) fn preview_import(text: &str, desktop: &[String]) -> Result<Preview, 
                     None => unmatched.push(Unmatched { group: group.clone(), sheet: sh.title.clone(), item }),
                 }
             }
-            sheets.push(Sheet { title: sh.title.clone(), items: found, folder: None, view: View::Icons, scale: 100 });
+            sheets.push(Sheet { title: sh.title.clone(), items: found, folder: None, watch: None, view: View::Icons, scale: 100 });
         }
         tabs += sheets.len();
         let w = imp.w.max(min_fence_width(sheets.len()));

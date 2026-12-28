@@ -14,7 +14,7 @@ unsafe fn refresh_layout(list: HWND, cw: i32, ch: i32) {
     // Snapshot without holding ST across icon_of: SHGetFileInfoW can pump COM messages on .lnk shortcuts (#722).
     let Some((dir, mut rows_snap)) = ST.with(|c| {
         let Ok(st) = c.try_borrow() else { return None };
-        let snap: Vec<(String, String, bool, bool, i32)> = st.rows.iter().map(|r| (r.name.clone(), shown_name(&r.name, true), r.dir, r.hdr, r.icon)).collect();
+        let snap: Vec<(String, String, bool, bool, i32)> = st.rows.iter().map(|r| (r.name.clone(), shown_name(&r.name, true, r.dir), r.dir, r.hdr, r.icon)).collect();
         Some((st.dir.clone(), snap))
     }) else { RERENDER.set(true); return; };
     let mut resolved = false;

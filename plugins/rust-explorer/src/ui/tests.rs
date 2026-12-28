@@ -63,7 +63,7 @@ mod nav_tests {
 
 #[cfg(test)]
 mod rename_tests {
-    use super::{has_invalid_name_chars, stem_utf16_len};
+    use super::{has_invalid_name_chars, rename_box, stem_utf16_len};
 
     #[test]
     fn selects_stem_for_files_and_full_name_for_dirs_and_dotfiles() {
@@ -74,6 +74,30 @@ mod rename_tests {
         assert_eq!(stem_utf16_len("v0.8.3", true), 6);
         assert_eq!(stem_utf16_len("新建文档.txt", false), 4);
         assert_eq!(stem_utf16_len(r"C:\v1.0\report.pdf", false), 6); // a search hit
+    }
+
+    #[test]
+    fn hidden_extensions_never_reach_the_rename_edit_or_its_commit() {
+        use crate::hide_ext::{ExtMode, force_for_test};
+        use crate::navigate::display_label;
+        let _h = force_for_test(ExtMode::Hide, false);
+        assert_eq!(display_label("report.txt", false, false, false), "report");
+        assert_eq!(display_label(r"C:\d\report.txt", false, true, false), "report");
+        for (row, is_dir, want_text, want_stem) in [
+            ("report.txt", false, "report.txt", 6),
+            (r"C:\Users\me\Documents\report.txt", false, "report.txt", 6),
+            ("照片 😀.txt", false, "照片 😀.txt", 5), // 😀 takes two UTF-16 code units
+            ("photos.2024", true, "photos.2024", 11),
+            (".gitignore", false, ".gitignore", 10),
+            ("Steam.lnk", false, "Steam.lnk", 5),
+        ] {
+            let (text, stem) = rename_box(row, is_dir);
+            assert_eq!((text.as_str(), stem), (want_text, want_stem), "{row:?}");
+            let dot = want_text.rfind('.').filter(|&i| i > 0);
+            let stem_text = if is_dir { want_text } else { dot.map_or(want_text, |i| &want_text[..i]) };
+            let selected: Vec<u16> = text.encode_utf16().take(stem).collect();
+            assert_eq!(selected, stem_text.encode_utf16().collect::<Vec<_>>(), "{row:?}");
+        }
     }
 
     #[test]

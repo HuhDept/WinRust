@@ -118,6 +118,7 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
     let Some(sh) = f.sheets.get_mut(f.active) else { return };
     let big = sh.view == View::Icons;
     let n = sh.items.len();
+    let mut is_dir = vec![false; n]; // current kind per item, reused for both label passes (never cached across paints)
     let sel_fill = if c.dark { style::mix(c.body, 0xFFFFFF, 0.14) } else { style::mix(c.body, 0x000000, 0.10) };
     for k in 0..n {
         let (x, y, cw, ch) = match sh.view {
@@ -134,7 +135,7 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
             surf.fill_round(RECT { left: x, top: y, right: x + cw, bottom: y + ch }, fill, sc(4));
         }
         let Some(name) = sh.items.get(k) else { continue };
-        let path = item_path(sh, name);
+        let (path, dir) = item_path_and_kind(sh, name);
         let key = path.to_string_lossy().into_owned();
         let mut idx = ICONS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, v)| *v).unwrap_or(-1);
         if idx < 0 {
@@ -146,6 +147,7 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
                 idx = fi.iIcon;
             }
         }
+        is_dir[k] = dir;
         let (ix, iy, ipx) = if big { let px = sc(sh.px()); (x + (cw - px) / 2, y + sc(4), px) } else { (x + sc(3), y + (sc(ROW) - sc(16)) / 2, sc(16)) };
         if idx >= 0 {
             // Draw the cached high-DPI GpBitmap directly. The old HICON round-trip (GpBitmap -> GDI HICON -> GpBitmap
@@ -168,7 +170,7 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
                 }
             }
         }
-        let label = crate::shown_name(name, true);
+        let label = crate::shown_name(name, true, is_dir[k]);
         if big {
             // Selected icon captions are deferred to a topmost pass after every icon is drawn.
             if !selected.contains(&k) {
@@ -195,7 +197,7 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
             let label_w = desk_alpha::label_max_width(icon_px, cw);
             let left = x + (cw - label_w) / 2;
             let tr = RECT { left, top: y + sc(4) + icon_px, right: left + label_w, bottom: y + ch };
-            wrapped_text_at(&mut surf, &crate::shown_name(name, true), tr, c.text, usize::MAX);
+            wrapped_text_at(&mut surf, &crate::shown_name(name, true, is_dir[k]), tr, c.text, usize::MAX);
         }
     }
     if n == 0 {
