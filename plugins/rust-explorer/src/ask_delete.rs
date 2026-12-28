@@ -69,6 +69,15 @@ pub(super) fn permanent_default_yes() -> bool {
     permanent_default_yes_at(&permanent_default_no_marker())
 }
 
+/// Flips the default button of the Shift+Delete confirmation dialog between Yes and No (#4160).
+pub(super) fn flip_permanent_default() {
+    flip_marker(&permanent_default_no_marker());
+}
+
+pub(super) fn permanent_default_label() -> &'static str {
+    t!("По умолчанию «Да» для Shift+Delete", "Default Shift+Delete to Yes", ar: "تعيين «نعم» كخيار افتراضي لـ Shift+Delete", ja: "Shift+Delete の既定を「はい」にする", pt: "Definir Sim como padrão para Shift+Delete", zh: "Shift+Delete 默认选中“是”", cs: "Výchozí volba Ano pro Shift+Delete", es: "Establecer Sí como predeterminado para Shift+Delete", de: "Shift+Entf standardmäßig auf Ja", fr: "Sélectionner Oui par défaut pour Maj+Suppr", tr: "Shift+Delete için varsayılanı Evet yap", tw: "Shift+Delete 預設選取「是」", ko: "Shift+Delete 기본값을 '예'로 설정", uk: "За замовчуванням «Так» для Shift+Delete", pl: "Domyślnie wybieraj Tak dla Shift+Delete")
+}
+
 fn permanent_flags(default_yes: bool) -> MESSAGEBOX_STYLE {
     let base = MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND;
     if default_yes { base } else { base | MB_DEFBUTTON2 }
