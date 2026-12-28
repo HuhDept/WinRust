@@ -159,6 +159,22 @@ mod tests {
     }
 
     #[test]
+    fn full_selection_bar_stays_above_taskbar() {
+        // A full-screen snip selects the whole monitor. Its bounds are the work area, which ends above the taskbar strip
+        // and starts below the topbar, so the toolbar falls back inside it rather than onto the strip.
+        let monitor = Rect { left: 0, top: 0, right: 1920, bottom: 1080 };
+        let work = Rect { left: 0, top: 40, right: 1920, bottom: 1040 };
+        let top = Rect { left: 0, top: 0, right: 1920, bottom: 40 };
+        let sb = sel_bar_layout(monitor, work, top, false, false, 1.0);
+        assert!(!sb.above, "a full-screen selection has no room above the toolbar");
+        assert!(sb.bar.top >= work.top && sb.bar.bottom <= work.bottom, "bar {:?} leaves the work area {:?}", sb.bar, work);
+        for &(act, r) in &sb.items {
+            assert!(r.top >= work.top && r.bottom <= work.bottom, "button {:?} lies on the taskbar strip", act);
+            assert_eq!(hit_sel_bar(&sb, ((r.left + r.right) / 2, (r.top + r.bottom) / 2)), Some(act));
+        }
+    }
+
+    #[test]
     fn upload_menu_attaches_to_the_button_and_keeps_to_the_screen() {
         let bounds = Rect { left: 0, top: 0, right: 1280, bottom: 720 };
         let tb = top_bar_layout(bounds, 1.0);

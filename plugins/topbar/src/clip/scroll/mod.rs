@@ -78,16 +78,24 @@ pub(super) fn clear() {
     SESSION.take();
 }
 
-pub(super) fn monitor(s: &St, sel: Rect) -> Rect {
-    unsafe {
-        let pt = POINT { x:(sel.left + sel.right) / 2 + s.vx, y:(sel.top + sel.bottom) / 2 + s.vy };
-        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..zeroed() };
-        if GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mut info) == 0 {
-            return Rect { left: 0, top: 0, right: s.w, bottom: s.h };
-        }
-        let r = info.rcMonitor;
-        Rect { left: r.left, top: r.top, right: r.right, bottom: r.bottom }.offset(-s.vx, -s.vy)
+/// The whole monitor the selection is on (`work` false) or its work area, which leaves out the strip a bar reserves.
+unsafe fn monitor_rect(s: &St, sel: Rect, work: bool) -> Rect {
+    let pt = POINT { x:(sel.left + sel.right) / 2 + s.vx, y:(sel.top + sel.bottom) / 2 + s.vy };
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..zeroed() };
+    if GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mut info) == 0 {
+        return Rect { left: 0, top: 0, right: s.w, bottom: s.h };
     }
+    let r = if work { info.rcWork } else { info.rcMonitor };
+    Rect { left: r.left, top: r.top, right: r.right, bottom: r.bottom }.offset(-s.vx, -s.vy)
+}
+
+pub(super) fn monitor(s: &St, sel: Rect) -> Rect {
+    unsafe { monitor_rect(s, sel, false) }
+}
+
+/// The monitor's work area: what Windows leaves free of the taskbar and of other bars' appbar strips.
+pub(super) fn work_area(s: &St, sel: Rect) -> Rect {
+    unsafe { monitor_rect(s, sel, true) }
 }
 
 pub(super) fn center(area: Rect) -> POINT {
