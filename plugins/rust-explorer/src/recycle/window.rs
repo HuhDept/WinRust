@@ -26,6 +26,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
     if style_changed || windows_changed {
         // the topbar switched the WinRust style: new colours and fonts now, like the file manager
         if style_changed { crate::ownstyle::load(); winrust_common::style::reload(); }
+        crate::menu::invalidate();
         relook(h);
         return 0;
     }
