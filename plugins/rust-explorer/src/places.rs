@@ -7,6 +7,7 @@ thread_local! {
     pub(super) static WALL_STAMP: std::cell::RefCell<Option<winrust_common::wallpaper::Stamps>> = const { std::cell::RefCell::new(None) };
     static WALL_FIT: std::cell::Cell<Option<wall::Fit>> = const { std::cell::Cell::new(None) }; // how WALL was laid out
     static WALL_BG: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) }; // desktop colour used in Fit/Center margins
+    static RESTORING_PLACE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; // true while startup SetWindowPlacement runs
 }
 
 /// The desktop's icon list covers every monitor (#125); the icons then keep to the monitors' areas (desk::Grid).
@@ -111,11 +112,42 @@ pub(super) fn parse_sort(s: &str) -> Option<(usize, bool)> {
     (c <= 3).then_some((c, a == "1"))
 }
 
-/// The saved place, if it is still on a monitor (one may have been unplugged since).
-pub(super) fn saved_place() -> Option<(bool, RECT)> {
-    use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromRect};
+/// Converts a `WINDOWPLACEMENT::rcNormalPosition` (workspace coordinates) into screen coordinates
+/// for `CreateWindowExW` using the monitor's `(rcMonitor, rcWork)` pair.
+pub(super) fn workspace_to_screen(r: RECT, monitor: RECT, work: RECT) -> winrust_common::place::Place {
+    let dx = work.left.saturating_sub(monitor.left);
+    let dy = work.top.saturating_sub(monitor.top);
+    winrust_common::place::Place {
+        x: r.left.saturating_add(dx),
+        y: r.top.saturating_add(dy),
+        w: r.right.saturating_sub(r.left),
+        h: r.bottom.saturating_sub(r.top),
+    }
+}
+
+/// The saved place and its initial screen-coordinate rect for `CreateWindowExW`, if still on a monitor.
+pub(super) fn saved_place() -> Option<(bool, RECT, winrust_common::place::Place)> {
+    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITORINFO, MONITOR_DEFAULTTONULL, MonitorFromRect};
     let (max, r) = parse_place(&fs::read_to_string(place_file()).ok()?)?;
-    (!unsafe { MonitorFromRect(&r, MONITOR_DEFAULTTONULL) }.is_null()).then_some((max, r))
+    let mon = unsafe { MonitorFromRect(&r, MONITOR_DEFAULTTONULL) };
+    if mon.is_null() { return None; }
+    let mut mi: MONITORINFO = unsafe { std::mem::zeroed() };
+    mi.cbSize = size_of::<MONITORINFO>() as u32;
+    let screen = if unsafe { GetMonitorInfoW(mon, &mut mi) } != 0 {
+        workspace_to_screen(r, mi.rcMonitor, mi.rcWork)
+    } else {
+        workspace_to_screen(r, r, r)
+    };
+    Some((max, r, screen))
+}
+
+pub(super) fn restoring_place() -> bool { RESTORING_PLACE.get() }
+
+pub(super) fn with_restoring_place<R>(f: impl FnOnce() -> R) -> R {
+    struct Reset(bool);
+    impl Drop for Reset { fn drop(&mut self) { RESTORING_PLACE.set(self.0); } }
+    let _reset = Reset(RESTORING_PLACE.replace(true));
+    f()
 }
 
 /// The bar's actual edge wins over a stale work area left by its previous position.
@@ -135,9 +167,9 @@ pub(super) fn bar_strips(side: winrust_common::style::Side, theme: winrust_commo
 }
 
 /// What a non-autohide left/right bar reserves on the primary monitor, including when slid offscreen for fullscreen.
-pub(super) fn bar_side_strips(side: winrust_common::style::Side, autohide: bool, b: RECT, sw: i32) -> (i32, i32) {
+pub(super) fn bar_side_strips(side: winrust_common::style::Side, autohide: bool, b: RECT, (sw, sh): (i32, i32)) -> (i32, i32) {
     use winrust_common::style::Side;
-    if autohide { return (0, 0); }
+    if autohide || b.bottom <= 0 || b.top >= sh { return (0, 0); }
     let thick = b.right - b.left;
     if thick <= 0 || thick > (sw / 4).max(1) { return (0, 0); }
     match side {
@@ -175,7 +207,7 @@ pub(super) fn work_strips() -> (i32, i32) {
 /// What a side bar covers on the left and right (#295), including a small breathing gap.
 pub(super) fn desk_sides() -> (i32, i32) {
     use winrust_common::style::{self, Side};
-    let sw = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+    let (sw, sh) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
     let mut r: RECT = unsafe { std::mem::zeroed() };
     let fallback = if unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut r as *mut _ as *mut _, 0) } != 0 {
         (r.left.clamp(0, (sw / 4).max(0)), (sw - r.right).clamp(0, (sw / 4).max(0)))
@@ -192,7 +224,7 @@ pub(super) fn desk_sides() -> (i32, i32) {
     let mut b: RECT = unsafe { std::mem::zeroed() };
     if unsafe { GetWindowRect(bar, &mut b) } == 0 { return pad(fallback); }
     let side = style::side();
-    let bar_s = bar_side_strips(side, false, b, sw);
+    let bar_s = bar_side_strips(side, false, b, (sw, sh));
     let raw = match side {
         Side::Left => (bar_s.0.max(fallback.0), 0),
         Side::Right => (0, bar_s.1.max(fallback.1)),

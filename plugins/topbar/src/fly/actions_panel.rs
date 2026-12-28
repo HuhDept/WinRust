@@ -66,7 +66,8 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
             REM_PAST.set(false);
             REM_EVERY.set(match REM_EVERY.get() {
                 Every::Once => Every::Day,
-                Every::Day => Every::Week,
+                Every::Day => Every::Weekday,
+                Every::Weekday => Every::Week,
                 Every::Week => Every::Month(0), // the picked day's number, once it is added
                 Every::Month(_) => Every::Once,
             });
@@ -124,6 +125,11 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
                     }
                 }
                 Some(2) => forget(&ssid),
+                Some(4) => {
+                    if let Some(i) = row {
+                        PASS.set(Some((i, String::new(), g)));
+                    }
+                }
                 Some(3) => {
                     open(&wide("ms-settings:network-wifisettings"));
                     close();
@@ -134,16 +140,7 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
         Act::App(i) => {
             _ = launch(i);
         }
-        Act::StartLetter(i) => {
-            let layout = start_layout(size(Kind::Start).0);
-            let max_y = max_scroll_y(layout.content_h);
-            if let Some(target) = rail_jump_target(&layout.rail, i, max_y) {
-                SCROLL_Y.set(target);
-                clear_tile_glide();
-                BUSY.set(true); // next animation frame paints the new offset and refreshes the active letter
-                InvalidateRect(FH.get(), null(), 0);
-            }
-        }
+        Act::StartLetter(i) => start_bar::jump(FH.get(), &start_layout(size(Kind::Start).0), i),
         Act::LetterHeader(_) => {
             toggle_start_letters();
         }

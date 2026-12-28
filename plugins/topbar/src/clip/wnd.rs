@@ -44,7 +44,7 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
             let done = ST.with_borrow_mut(|slot| {
                 let Some(s) = slot.as_mut() else { return true };
                 let pad = (4.0 * s.scale).round() as i32;
-                let top_slide = (26.0 * s.scale).round() as i32;
+                let (top_pad, top_slide) = ((4.0 * s.top_scale).round() as i32, (26.0 * s.top_scale).round() as i32);
                 let sel_slide = (12.0 * s.scale).round() as i32;
 
                 let top_done = s.open_at.elapsed().as_secs_f32() * 1000.0 >= TOP_ANIM_MS;
@@ -71,7 +71,7 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
 
                 if !top_done || mode_active || video_active || top_press_active {
                     let b = s.top_bar.bar;
-                    dirty[0] = Some(RECT { left: b.left - pad, top: (b.top - top_slide).max(0), right: b.right + pad, bottom: b.bottom + pad });
+                    dirty[0] = Some(RECT { left: b.left - top_pad, top: (b.top - top_slide).max(0), right: b.right + top_pad, bottom: b.bottom + top_pad });
                 }
                 if (!sel_done || tool_active || sel_press_active)
                     && let Some(sel) = s.sel

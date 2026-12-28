@@ -22,6 +22,8 @@ pub mod calm;
 pub mod crash;
 pub mod desktop;
 pub mod deskicons;
+pub mod dev_updates;
+pub mod dialog;
 pub mod dpi;
 #[cfg(feature = "dwrite")]
 pub mod dwrite;
@@ -31,6 +33,7 @@ pub mod fg;
 pub mod files;
 pub mod icons;
 pub mod install;
+pub mod ipv4_backup;
 pub mod journal;
 pub mod launch;
 pub mod live_wallpaper;
@@ -52,6 +55,7 @@ pub mod portal;
 pub mod power;
 pub mod power_mode;
 pub mod proc;
+pub mod proxy;
 pub mod quiet;
 #[cfg(feature = "radios")]
 pub mod radios;
@@ -65,6 +69,7 @@ pub mod shell_block;
 pub mod shortcuts;
 pub mod startmenu;
 pub mod startup;
+pub mod storage;
 pub mod store;
 pub mod style;
 pub mod tables;
@@ -78,6 +83,7 @@ pub mod vulkan;
 pub mod wallpaper;
 pub mod window_list;
 pub mod wintools;
+pub mod zip_temp;
 
 pub use i18n::{Lang, lang, oem_to_utf8, reload_lang, set_lang};
 #[cfg(test)]

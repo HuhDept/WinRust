@@ -12,6 +12,23 @@ pub(crate) fn virt() -> (i32, i32, i32, i32) {
 /// Thumbnail edge in physical pixels; Ctrl+wheel steps it through THUMB_SIZES.
 pub(crate) static THUMB_PX: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(96);
 pub(crate) fn thumb() -> i32 { THUMB_PX.load(Relaxed) }
+/// Explorer-proportioned physical thumbnail edge for logical `size` at DPI `scale`.
+/// Keeps 1:1 pixels at 100% DPI, caps Extra Large at 256 px (matching Windows Shell's 256 px jumbo limit),
+/// and uses a smooth square-root curve on high-DPI displays (e.g. 4K 300%: 48->83, 96->150, 256->256)
+/// so icons never blow up to 288-768 px and folder thumbnails stay uniform with plain folder icons.
+pub(crate) fn thumb_px_for_scale(size: i32, scale: f32) -> i32 {
+    let scale = scale.max(1.0);
+    if size <= viewmode::SMALL {
+        return (size as f32 * scale).round().clamp(16.0, 64.0) as i32;
+    }
+    if scale <= 1.001 {
+        return size.clamp(16, 256);
+    }
+    let t = ((size - 48) as f32 / (256 - 48) as f32).clamp(0.0, 1.0);
+    let eff = 1.0 + (scale.sqrt() - 1.0) * (1.0 - t);
+    (size as f32 * eff).round().clamp(16.0, 256.0) as i32
+}
+pub(crate) fn thumb_px_for(size: i32) -> i32 { thumb_px_for_scale(size, ui::scale()) }
 /// Ctrl+wheel steps of the icon view in logical pixels, smallest first (Explorer: small 16, medium 48, large 96, extra large 256).
 pub(crate) const THUMB_SIZES: [i32; 9] = [viewmode::SMALL, 48, 64, 80, 96, 128, 160, 192, 256];
 pub(crate) fn thumb_size_file() -> PathBuf { icons_marker().with_file_name("folder-thumb-size.txt") }
@@ -189,6 +206,22 @@ pub(crate) const MENU_WALLPAPER_SCREEN: u32 = 0x9040; // + the screen's index, f
 pub(crate) const WALLPAPER_SCREENS: usize = 8;
 
 
+
+#[cfg(test)]
+#[test]
+fn thumb_px_curve_matches_windows_and_stays_monotonic_at_high_dpi() {
+    for s in THUMB_SIZES {
+        assert_eq!(thumb_px_for_scale(s, 1.0), s);
+    }
+    for scale in [1.25f32, 1.5, 2.0, 2.5, 3.0] {
+        let px: Vec<i32> = THUMB_SIZES.into_iter().map(|s| thumb_px_for_scale(s, scale)).collect();
+        assert!(px.windows(2).all(|w| w[0] < w[1]), "scale {scale}: {px:?}");
+        assert_eq!(*px.last().unwrap(), 256, "scale {scale} XL cap");
+    }
+    assert!((76..=92).contains(&thumb_px_for_scale(48, 3.0)));
+    assert!((140..=160).contains(&thumb_px_for_scale(96, 3.0)));
+    assert_eq!(thumb_px_for_scale(256, 3.0), 256);
+}
 
 #[cfg(test)]
 #[test]

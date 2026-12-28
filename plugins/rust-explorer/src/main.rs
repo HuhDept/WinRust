@@ -34,6 +34,7 @@ mod progress; // the Windows 11 style file-operation dialog: percentage, speed, 
 mod shellwin; // registers the window as a shell window: "Show in folder" from other apps selects the file
 mod classic; // the desktop hands Explorer's own folder windows (explorer.exe /select) over to us (#342)
 mod menu; // the folder's own menu, painted in our colours
+mod item_tip; // full-filename and metadata hover tooltip for list items
 mod preview; // the picture next to the pointer over pictures and videos
 mod copy_conflicts;
 mod task_dialog; mod checksum; // "SHA-256 checksum" of a file, compared with the one on the clipboard
@@ -52,6 +53,7 @@ mod desktop; mod desk_sys; mod fences; // desktop system rows + desktop fences
 mod newfile; // "New" submenu: registry ShellNew file types with their icons, plus "New file type…"
 mod layouts; // desktop icon history, manual checkpoints and undo restore
 mod listing;
+mod date_format;
 mod actions; mod ask_delete; mod icons_only; mod batch_rename; // the question before the Recycle Bin (#1931); Rename: the name box on one item, a window for several
 mod undo; // Ctrl+Z / Ctrl+Y: undo and redo file operations made through this window
 mod menus;
@@ -69,7 +71,7 @@ mod clipcue; // the cue on files waiting on the clipboard: cut = dimmed icon, co
 mod share; mod ownstyle; // ownstyle: the file manager's own theme (#1426)
 mod thumbq; // which picture is made next: the rows on screen first
 mod viewmode; mod selmenu; mod compact; // compact (#1786): "Decrease space between items", spacing numbers, pure and tested
-mod folder_dates; mod folders; // each folder's sort order, view and how often it is opened
+mod folder_dates; mod folders; mod shellbags; // each folder's sort order, view, visits, and Windows Explorer ShellBags fallback
 mod wm; mod runtime_guard; // custom: crash breadcrumbs and a message pump that survives GetMessageW errors
 use wm::{WM_DESKCHANGED, WM_DESTHUMB, WM_DIRSIZE, WM_GO, WM_JOB, WM_LABEL_FULL, WM_LOOK, WM_NAV, WM_NET, WM_PICTURE, WM_RENAMED, WM_RETRY, WM_SEARCH, WM_SELECT, WM_TAB, WM_TAB_DRAG, WM_TAB_DRAG_LEAVE, WM_TAB_MOVE, WM_THUMB, WM_THUMB_ICON};
 use places::*;
@@ -145,7 +147,7 @@ fn main() {
     unsafe {
         // DPI awareness is declared in the manifest. The screen DPI is just the startup default.
         ui::init_scale();
-        ui::gdiplus_start(); ownstyle::load(); icons_only::reload();
+        ui::gdiplus_start(); ownstyle::load(); icons_only::reload(); desk_arrow::reload(); date_format::reload();
         ui::dark_mode();
         InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
         if bin { sh::init(); return recycle::run(); } // OLE: for dragging out
@@ -176,18 +178,20 @@ fn main() {
             SetWindowPos(d, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
             ptr::null_mut()
         } else {
+            shellbags::warmup();
             // where it was last closed, maximized again if it was (#71); a first start gets the default size
-            let p = winrust_common::place::centered(ui::sc(1000), ui::sc(660));
+            let saved = saved_place();
+            let p = saved.map_or_else(|| winrust_common::place::centered(ui::sc(1000), ui::sc(660)), |(_, _, p)| p);
             let win = CreateWindowExW(0, cls.as_ptr(), ptr::null(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, p.x, p.y, p.w, p.h, 0 as _, 0 as _, inst, ptr::null());
             winrust_common::icons::apply_explorer(win);
-            ui::show_painted(win, || match saved_place() {
+            ui::show_painted(win, || match saved {
                 // the same API that saved it: rcNormalPosition is in work-area coordinates, which CreateWindow does not use
-                Some((max, r)) => {
+                Some((max, r, _)) => {
                     let mut wp: WINDOWPLACEMENT = std::mem::zeroed();
                     wp.length = size_of::<WINDOWPLACEMENT>() as u32;
                     wp.showCmd = if max { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL } as u32;
                     wp.rcNormalPosition = r;
-                    SetWindowPlacement(win, &wp);
+                    with_restoring_place(|| { SetWindowPlacement(win, &wp); });
                 }
                 None => { ShowWindow(win, SW_SHOWNORMAL); }
             });

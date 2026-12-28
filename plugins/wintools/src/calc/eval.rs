@@ -1,4 +1,4 @@
-use super::{num::Num, units::Units};
+use super::{num::{Num, exponent, literal}, ui::Mode, units::Units};
 use winrust_common::t;
 
 pub(super) const FUNCS: [&str; 10] = ["sqrt", "asin", "acos", "atan", "sin", "cos", "tan", "abs", "log", "ln"];
@@ -12,7 +12,8 @@ pub fn eval(s: &str) -> Option<f64> { calc(s).map(|n| n.v) }
 pub fn calc(s: &str) -> Option<Num> { calc_with(s, winrust_common::numbers::decimal_comma()) }
 
 pub(super) fn calc_with(s: &str, decimal_comma: bool) -> Option<Num> {
-    let s = winrust_common::numbers::points(s, decimal_comma).replace('×', "*").replace('÷', "/").replace('−', "-");
+    let s: String = s.chars().map(math_width).collect();
+    let s = winrust_common::numbers::points(&s, decimal_comma).replace('×', "*").replace('÷', "/").replace('−', "-");
     let s: Vec<char> = s.chars().filter(|c| !c.is_whitespace()).collect();
     if s.len() > 1000 {
         return None; // also bounds the recursion below
@@ -197,12 +198,9 @@ impl Parser {
                 return u64::from_str_radix(&self.s[start..self.i].iter().collect::<String>(), radix).ok().map(|v| i128::from(v).into());
             }
         }
-        let start = self.i;
-        while self.s.get(self.i).is_some_and(|c| c.is_ascii_digit() || *c == '.') {
-            self.i += 1;
-        }
-        let s: String = self.s[start..self.i].iter().collect();
-        s.parse::<i128>().map(Num::from).ok().or_else(|| s.parse::<f64>().map(Num::from).ok())
+        let (v, n) = literal(&self.s[self.i..])?;
+        self.i += n;
+        Some(v)
     }
 }
 
@@ -210,8 +208,18 @@ pub(super) fn round(v: f64) -> f64 {
     (v * 1e14).round() / 1e14
 }
 
-/// What may stand in the field: digits, operators, the words the buttons write and, for programmers, hex literals.
-pub fn clean(s: &str, programmer: bool) -> String {
+/// Fullwidth digits and mathematical punctuation, as typed by East Asian IMEs or pasted from text.
+/// Rust Search already accepts these; do not lose an operand or operator when cleaning the calculator field.
+pub(super) fn math_width(c: char) -> char {
+    match c {
+        '０'..='９' | '＋' | '－' | '＊' | '／' | '（' | '）' | '，' | '．' | '％' | '＾' | '！' | '＆' | '｜' | '～' | '＜' | '＞' | 'Ｅ' | 'ｅ' => char::from_u32(c as u32 - 0xfee0).unwrap_or(c),
+        '。' => '.',
+        _ => c,
+    }
+}
+
+/// What may stand in the field: digits, operators, the words the buttons write and, for programmers, hex literals. The E of 1.5E+10 is always a capital.
+pub(super) fn clean(s: &str, mode: Mode) -> String {
     let mut out = String::new();
     let mut run = String::new();
     let flush = |run: &mut String, out: &mut String| {
@@ -224,20 +232,24 @@ pub fn clean(s: &str, programmer: bool) -> String {
                 rest = &rest[w.len()..];
                 continue;
             }
-            if programmer && "abcdefxoABCDEF".contains(first) {
+            if mode == Mode::Programmer && "abcdefxoABCDEF".contains(first) {
                 out.push(first.to_ascii_lowercase());
             }
             rest = &rest[first.len_utf8()..];
         }
         run.clear();
     };
-    for c in s.chars() {
-        if c.is_ascii_alphabetic() {
+    let s: Vec<char> = s.chars().map(math_width).collect();
+    for (i, &c) in s.iter().enumerate() {
+        let exponent = exponent(&s, i, mode == Mode::Scientific);
+        if c.is_ascii_alphabetic() && !exponent {
             run.push(c);
             continue;
         }
         flush(&mut run, &mut out);
-        if c.is_ascii_digit() || " .,+-*/^%()!&|~<>√×÷−π".contains(c) {
+        if exponent {
+            out.push('E');
+        } else if c.is_ascii_digit() || " .,+-*/^%()!&|~<>√×÷−π".contains(c) {
             out.push(c);
         }
     }

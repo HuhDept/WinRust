@@ -142,12 +142,12 @@ pub(crate) unsafe fn push_app(id: u32, aumid: String, app: String, title: String
 }
 
 pub(crate) unsafe fn push_shot_auto(capture_id: u64, copied: bool, w: i32, h: i32, has_bmp: bool, title: String, body: String, time: String) {
-    let app = t!("Снимок экрана", "Screenshot", ar: "لقطة الشاشة", ja: "スクリーンショット", pt: "Captura de tela", zh: "截图", es: "Captura de pantalla", de: "Bildschirmfoto", fr: "Capture d’écran", tr: "Ekran görüntüsü", tw: "截圖", uk: "Знімок екрана").to_string();
+    let app = t!("Снимок экрана", "Screenshot", ar: "لقطة الشاشة", ja: "スクリーンショット", pt: "Captura de tela", zh: "截图", es: "Captura de pantalla", de: "Bildschirmfoto", fr: "Capture d’écran", tr: "Ekran görüntüsü", tw: "截圖", uk: "Знімок екрана", pl: "Zrzut ekranu").to_string();
     present_card(ToastCard::new(ToastSource::ScreenshotAuto { capture_id, copied, w, h, has_bmp }, app, title, body, time, SHOT_TIMEOUT_MS));
 }
 
 pub(crate) unsafe fn push_shot_saved(path: PathBuf, size: String, video: bool, title: String, body: String, time: String) {
-    let app = t!("Снимок экрана", "Screenshot", ar: "لقطة الشاشة", ja: "スクリーンショット", pt: "Captura de tela", zh: "截图", es: "Captura de pantalla", de: "Bildschirmfoto", fr: "Capture d’écran", tr: "Ekran görüntüsü", tw: "截圖", uk: "Знімок екрана").to_string();
+    let app = t!("Снимок экрана", "Screenshot", ar: "لقطة الشاشة", ja: "スクリーンショット", pt: "Captura de tela", zh: "截图", es: "Captura de pantalla", de: "Bildschirmfoto", fr: "Capture d’écran", tr: "Ekran görüntüsü", tw: "截圖", uk: "Знімок екрана", pl: "Zrzut ekranu").to_string();
     present_card(ToastCard::new(ToastSource::ScreenshotSaved { path, size, video }, app, title, body, time, SHOT_TIMEOUT_MS));
 }
 

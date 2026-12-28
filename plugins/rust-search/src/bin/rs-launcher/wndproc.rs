@@ -85,7 +85,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             0
         }
         mods_rt::WM_EXPAND => {
-            mods_rt::expand(wp);
+            mods_rt::expand(wp, lp as usize);
             0
         }
         0x031D => {

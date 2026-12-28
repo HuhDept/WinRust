@@ -17,15 +17,20 @@ pub(crate) fn days_now() -> Days {
 
 /// "Today, 09:48" / "Yesterday, 21:50" for recent files, the plain date otherwise.
 pub(crate) fn friendly_date(ft: u64) -> String {
-    thread_local!(static DAYS: RefCell<Option<(std::time::Instant, Days)>> = const { RefCell::new(None) });
+    let format = crate::date_format::current();
+    if !format.relative() { return date_text(ft); }
+    thread_local!(static DAYS: RefCell<Option<(std::time::Instant, Days, crate::date_format::Format)>> = const { RefCell::new(None) });
     DAYS.with_borrow_mut(|d| {
-        if d.as_ref().is_none_or(|(at, _)| at.elapsed().as_secs() >= 1) { *d = Some((std::time::Instant::now(), days_now())); } // once per paint, not per row
+        if d.as_ref().is_none_or(|(at, _, f)| *f != format || at.elapsed().as_secs() >= 1) {
+            *d = Some((std::time::Instant::now(), days_now(), format));
+        }
         friendly_date_in(date_text(ft), &d.as_ref().unwrap().1)
     })
 }
 
 /// `friendly_date` of the date text `s` (from `date_text`) against `days`.
 pub(crate) fn friendly_date_in(s: String, days: &Days) -> String {
+    if !crate::date_format::current().relative() { return s; }
     let (today, yest) = (&days.today, &days.yest);
     match s.get(..10) {
         Some(d) if s.len() >= 16 && today.get(..10) == Some(d) => tf!("Сегодня, {}", "Today, {}", ar: "اليوم، {}", ja: "今日 {}", pt: "Hoje, {}", zh: "今天 {}", es: "Hoy, {}", de: "Heute, {}", fr: "Aujourd’hui, {}", tr: "Bugün, {}", tw: "今天 {}", uk: "Сьогодні, {}", pl: "Dzisiaj, {}", &s[11..]),

@@ -17,20 +17,20 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32
         SelectObject(dc, f_glyph);
         text(dc, "\u{E721}", r(28, 20, 56, 56), pal().dim, DT_CENTER);
         SelectObject(dc, f_txt);
-        let field = r(64, 20, w - 64, 56);
+        let field = r(64, 20, if show_start_kbd() { w - 64 } else { w - 28 }, 56);
         if !ime::paint(dc, &q, field) {
             text(dc, t!("Введите для поиска", "Type to search apps", ja: "アプリを検索", pt: "Digite para pesquisar apps", zh: "输入以搜索应用", es: "Escribe para buscar aplicaciones", de: "Tippen, um Apps zu suchen", fr: "Saisissez du texte pour rechercher des applications", tr: "Uygulama aramak için yazın", tw: "輸入以搜尋應用程式", uk: "Введіть для пошуку програм", ar: "اكتب للبحث في التطبيقات", pl: "Pisz, aby wyszukać aplikacje"), field, pal().dim, DT_LEFT);
         }
-        let (kr, ka) = (r(w - 58, 24, w - 26, 52), Act::Keyboard);
-        g(ka, kr, card, mix(card, pal().text, 0.1), sc(14));
-        SelectObject(dc, f_glyph);
-        text(dc, "\u{E765}", kr, if hot(ka) { icon_ink() } else { pal().dim }, DT_CENTER);
-        SelectObject(dc, f_txt);
+        if show_start_kbd() {
+            let (kr, ka) = (r(w - 58, 24, w - 26, 52), Act::Keyboard);
+            g(ka, kr, card, mix(card, pal().text, 0.1), sc(14));
+            SelectObject(dc, f_glyph);
+            text(dc, "\u{E765}", kr, if hot(ka) { icon_ink() } else { pal().dim }, DT_CENTER);
+            SelectObject(dc, f_txt);
+        }
     }
     // Optional mod store banner
     if store_on() { draw_store_banner(dc, w, card, hot(Act::Store), f_glyph, f_txt, f_small); }
-
-
     let vp_top = list_y();
     let vp_bot = start_vp_bottom();
     let hov = subtle_hover();

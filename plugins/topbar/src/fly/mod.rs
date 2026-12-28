@@ -5,6 +5,7 @@ mod start;
 mod start_pins_ui;
 mod radio;
 mod bt;
+mod detail_header;
 mod cal_keys;
 mod cal_wheel;
 mod mixer;
@@ -103,6 +104,7 @@ enum Act {
     AppSlide(u64),
     BrightSlide,
     Mute,
+    WifiBack,
     WifiSwitch,
     WifiScan, // look for networks again
     Tile(u8),
@@ -111,6 +113,7 @@ enum Act {
     VpnApp,  // the VPN tile's corner button: Mullvad's window, else Windows' VPN page
     VpnQuit, // the VPN tile's cross: closes Mullvad and its service while the VPN is off
     BtMore,
+    BtBack,
     BtSwitch,
     BtScan,
     BtDev(usize),
@@ -127,7 +130,7 @@ enum Act {
     CalNext,
     CalToday,
     CalDay(i32), // a day counted from the shown month's 1st, the grey days around it too: the reminders below are for it
-    RemEvery, // the reminder being typed: once, every day, week or month
+    RemEvery, // the reminder being typed: once, every day, weekday, week or month
     RemAdd,
     RemTime(Option<usize>), // clock button, or one of its presets
     RemDel(usize), // the picked day's reminder, by row

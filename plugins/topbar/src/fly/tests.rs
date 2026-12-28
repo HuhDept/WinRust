@@ -887,6 +887,8 @@ mod classic_flyout_tests {
         let base_today = base_rs.iter().find(|(_, a)| *a == Act::CalToday).unwrap().0;
         let base_day1 = base_rs.iter().find(|(_, a)| *a == Act::CalDay(1)).unwrap().0;
         assert!(base_rs.iter().any(|(_, a)| *a == Act::RemAdd));
+        // a click finds the day where it is painted: 1 June 2026 is a Monday
+        assert_eq!(base_day1.left, rm(18 + 42 * ((7 - week_rule().first_day) % 7), 0, 0, 0).left);
 
         // Clock ON, reminders + notifs OFF: compact height, month shifted by CAL_CLOCK_H, zero reminder/notif rects
         set_cal_opts(1, 1, 1);
@@ -907,7 +909,7 @@ mod classic_flyout_tests {
 
         // Clock ON, reminders ON, notifs OFF: reminder rects shift too and do not overlap day cells
         set_cal_opts(1, 0, 1);
-        assert_eq!(size(Kind::Cal).1, CAL_CLOCK_H + CAL_H + REM_H);
+        assert_eq!(size(Kind::Cal).1, CAL_CLOCK_H + CAL_H + cal_metrics().rem_h);
         let rem_rs = rects(Kind::Cal);
         let add_rc = rem_rs.iter().find(|(_, a)| *a == Act::RemAdd).unwrap().0;
         assert!(add_rc.top >= sc(CAL_CLOCK_H + CAL_H));

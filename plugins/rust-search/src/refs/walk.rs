@@ -22,30 +22,13 @@ struct Jobs {
     next_id: AtomicU32,
     error: Mutex<Option<String>>,
     stop: AtomicBool,
+    low_io: bool,
 }
 
 enum ReadError { Os(u32), TooMany, Stopped }
 
-fn drive_seeks(drive: char) -> Option<bool> {
-    let path: Vec<u16> = format!("\\\\.\\{drive}:").encode_utf16().chain([0]).collect();
-    let h = unsafe { CreateFileW(path.as_ptr(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, ptr::null(), OPEN_EXISTING, 0, ptr::null_mut()) };
-    if h == INVALID_HANDLE_VALUE { return None; }
-    let h = Handle(h);
-    let query = STORAGE_PROPERTY_QUERY { PropertyId: StorageDeviceSeekPenaltyProperty, QueryType: PropertyStandardQuery, AdditionalParameters: [0] };
-    let mut out: DEVICE_SEEK_PENALTY_DESCRIPTOR = unsafe { std::mem::zeroed() };
-    let mut n = 0u32;
-    let ok = unsafe {
-        DeviceIoControl(h.0, IOCTL_STORAGE_QUERY_PROPERTY, &query as *const _ as _, size_of::<STORAGE_PROPERTY_QUERY>() as u32, &mut out as *mut _ as _, size_of::<DEVICE_SEEK_PENALTY_DESCRIPTOR>() as u32, &mut n, ptr::null_mut())
-    };
-    (ok != 0 && (n as usize) >= size_of::<DEVICE_SEEK_PENALTY_DESCRIPTOR>()).then_some(out.IncursSeekPenalty)
-}
-
-pub(crate) fn walk_threads(available: usize, seeks: Option<bool>) -> usize {
-    match seeks {
-        Some(true) => 1,
-        Some(false) => available.clamp(1, 8),
-        None => available.clamp(1, 2),
-    }
+pub(crate) fn walk_threads(available: usize, media: winrust_common::storage::MediaKind) -> usize {
+    media.recommended_workers(available)
 }
 
 fn next_walk_id(next: &mut u32, end: &mut u32, counter: &AtomicU32) -> Option<u32> {
@@ -161,6 +144,9 @@ fn worker(jobs: &Jobs, label: &str) -> (Vec<WalkEnt>, Vec<u8>) {
             if dir == ROOT { stop_with(jobs, format!("cannot open {label} (error {})", unsafe { GetLastError() })); }
         } else {
             let h = Handle(h);
+            if jobs.low_io {
+                let _ = io_prio::set_very_low_io_priority(h.0);
+            }
             match read_dir(jobs, h.0, &mut buf, dir, &path, &mut ents, &mut names, &mut scratch, &mut children, &mut next, &mut end) {
                 Ok(()) | Err(ReadError::Stopped) => {}
                 Err(ReadError::Os(err)) => stop_with(jobs, format!("cannot list {label} (error {err})")),
@@ -182,7 +168,12 @@ fn worker(jobs: &Jobs, label: &str) -> (Vec<WalkEnt>, Vec<u8>) {
 }
 
 /// Walks `root_path` (NUL-terminated UTF-16 `\\?\...` path) and builds an `Index` matching the NTFS layout.
+#[cfg(test)]
 pub(crate) fn walk_root(root_path: Vec<u16>, label: &str, threads: usize) -> Result<Index, String> {
+    walk_root_with_io(root_path, label, threads, false)
+}
+
+fn walk_root_with_io(root_path: Vec<u16>, label: &str, threads: usize, low_io: bool) -> Result<Index, String> {
     let jobs = Jobs {
         queue: Mutex::new(vec![(ROOT, root_path)]),
         ready: Condvar::new(),
@@ -190,6 +181,7 @@ pub(crate) fn walk_root(root_path: Vec<u16>, label: &str, threads: usize) -> Res
         next_id: AtomicU32::new(1),
         error: Mutex::new(None),
         stop: AtomicBool::new(false),
+        low_io,
     };
     let threads = threads.max(1);
     let mut batches = Vec::with_capacity(threads);
@@ -229,10 +221,19 @@ pub(crate) fn walk_root(root_path: Vec<u16>, label: &str, threads: usize) -> Res
 }
 
 pub(crate) fn scan_drive(drive: char) -> Result<Index, String> {
+    scan_drive_with_io(drive, false)
+}
+
+pub(crate) fn scan_drive_bg(drive: char) -> Result<Index, String> {
+    scan_drive_with_io(drive, true)
+}
+
+fn scan_drive_with_io(drive: char, low_io: bool) -> Result<Index, String> {
     let root: Vec<u16> = format!("\\\\?\\{drive}:\\").encode_utf16().chain([0]).collect();
     let avail = thread::available_parallelism().map_or(4, |n| n.get());
-    let threads = walk_threads(avail, drive_seeks(drive));
-    walk_root(root, &format!("{drive}:\\"), threads)
+    let media = winrust_common::storage::probe_volume(drive).map_or(winrust_common::storage::MediaKind::UnknownConservative, |p| p.media);
+    let threads = walk_threads(avail, media);
+    walk_root_with_io(root, &format!("{drive}:\\"), threads, low_io)
 }
 
 #[cfg(test)]
@@ -272,9 +273,11 @@ mod tests {
 
         let seq = walk_root(wide_root(&dir), "test", 1).unwrap();
         let par = walk_root(wide_root(&dir), "test", 4).unwrap();
+        let bg = walk_root_with_io(wide_root(&dir), "test", 2, true).unwrap();
         let _ = fs::remove_dir_all(&vroot);
 
         assert_eq!(all_paths(&seq, 'E'), all_paths(&par, 'E'));
+        assert_eq!(all_paths(&seq, 'E'), all_paths(&bg, 'E'));
         assert_eq!(query(&par, 'E', &["engine.rs".into()], &[]).0, vec![r"E:\src\core\engine.rs"]);
         assert_eq!(query(&par, 'E', &["отчёт".into(), "日本語".into()], &[]).0, vec![r"E:\docs\Отчёт-日本語.md"]);
 
@@ -344,10 +347,13 @@ mod tests {
 
     #[test]
     fn walk_threads_respects_seek_penalty() {
-        assert_eq!(walk_threads(16, Some(true)), 1);
-        assert_eq!(walk_threads(16, Some(false)), 8);
-        assert_eq!(walk_threads(4, Some(false)), 4);
-        assert_eq!(walk_threads(16, None), 2);
-        assert_eq!(walk_threads(1, None), 1);
+        use winrust_common::storage::MediaKind;
+        assert_eq!(walk_threads(16, MediaKind::Hdd), 1);
+        assert_eq!(walk_threads(16, MediaKind::Nvme), 8);
+        assert_eq!(walk_threads(4, MediaKind::Nvme), 4);
+        assert_eq!(walk_threads(16, MediaKind::Ssd), 8);
+        assert_eq!(walk_threads(2, MediaKind::Ssd), 2);
+        assert_eq!(walk_threads(16, MediaKind::UnknownConservative), 2);
+        assert_eq!(walk_threads(1, MediaKind::UnknownConservative), 1);
     }
 }

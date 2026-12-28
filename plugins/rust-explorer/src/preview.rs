@@ -21,9 +21,19 @@ fn should_decode(asked: usize, latest: &AtomicUsize) -> bool {
     asked == latest.load(Relaxed)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HoverAction { ImagePreview, ItemTip }
+
+/// Hovering over a filename label always shows the full-filename InfoTip instead of covering the name
+/// with a floating image popup; non-media items and disabled hover previews also show the InfoTip.
+fn hover_action(on_label: bool, preview_off: bool, is_media: bool) -> HoverAction {
+    if on_label || preview_off || !is_media { HoverAction::ItemTip } else { HoverAction::ImagePreview }
+}
+
 thread_local! {
     static POPUP: Cell<isize> = const { Cell::new(0) };
-    static ROW: Cell<isize> = const { Cell::new(-1) }; // the row being previewed
+    static ROW: Cell<isize> = const { Cell::new(-1) }; // the row being previewed / tipped
+    static ON_LABEL: Cell<bool> = const { Cell::new(false) }; // whether hover was on the filename label
     static ASKED: Cell<usize> = const { Cell::new(0) }; // counts requests: a late picture of an earlier one is dropped
     static JOB: RefCell<Option<PreviewJob>> = const { RefCell::new(None) }; // the last request
     static BMP: Cell<isize> = const { Cell::new(0) };
@@ -73,19 +83,33 @@ pub unsafe fn attach(list: HWND) {
 
 unsafe fn hide() {
     ROW.set(-1);
+    ON_LABEL.set(false);
     let next = ASKED.get().wrapping_add(1);
     ASKED.set(next);
     LATEST.store(next, Relaxed);
     if POPUP.get() != 0 {
         ShowWindow(POPUP.get() as HWND, SW_HIDE);
     }
+    crate::item_tip::hide();
 }
 
-unsafe fn row_at(list: HWND) -> isize {
+/// Returns `(row, on_label)` under the cursor. In icon/thumbnail views, anything at or below the
+/// icon rect (the filename label region) counts as `on_label` so hovering a truncated filename
+/// always shows the full-filename tooltip rather than covering the text with an image preview.
+unsafe fn row_hit(list: HWND) -> (isize, bool) {
     let mut ht: LVHITTESTINFO = std::mem::zeroed();
     GetCursorPos(&mut ht.pt);
     ScreenToClient(list, &mut ht.pt);
-    SendMessageW(list, LVM_HITTEST, 0, &mut ht as *mut _ as isize)
+    let row = SendMessageW(list, LVM_HITTEST, 0, &mut ht as *mut _ as isize);
+    if row < 0 { return (-1, false); }
+    let mut on_label = ht.flags & LVHT_ONITEMLABEL != 0;
+    if !on_label && SendMessageW(list, LVM_GETVIEW, 0, 0) == LV_VIEW_ICON as isize {
+        let mut ir = RECT { left: LVIR_ICON as i32, ..std::mem::zeroed() };
+        if SendMessageW(list, LVM_GETITEMRECT, row as usize, &mut ir as *mut _ as isize) != 0 && ht.pt.y >= ir.bottom {
+            on_label = true;
+        }
+    }
+    (row, on_label)
 }
 
 unsafe fn follow() {
@@ -105,17 +129,37 @@ unsafe fn follow() {
 }
 
 unsafe fn ask(list: HWND) {
-    let row = row_at(list);
-    if row < 0 || row == ROW.get() || is_off() || GetForegroundWindow() != GetAncestor(list, GA_ROOT) {
+    let (row, on_label) = row_hit(list);
+    if row < 0
+        || (row == ROW.get() && on_label == ON_LABEL.get())
+        || GetForegroundWindow() != GetAncestor(list, GA_ROOT)
+        || SendMessageW(list, LVM_GETEDITCONTROL, 0, 0) != 0
+    {
         return;
     }
-    let path = super::ST.with(|c| c.try_borrow().ok().and_then(|st| st.rows.get(row as usize).filter(|r| !r.hdr && !r.dir).map(|r| crate::exact::row_path(&st.dir, &r.name))));
+    let row_info = super::ST.with(|c| {
+        c.try_borrow().ok().and_then(|st| {
+            let r = st.rows.get(row as usize)?;
+            if r.hdr { return None; }
+            let media = !r.dir && !(crate::this_pc(&st.dir) && !crate::ui::searching())
+                && !crate::in_zip() && !crate::sh::is_portable(&st.dir);
+            let path = media.then(|| crate::exact::row_path(&st.dir, &r.name)).filter(|p| is_media(p));
+            Some(path)
+        })
+    });
     hide();
-    let Some(path) = path.filter(|p| is_media(p)) else { return };
+    let Some(media_path) = row_info else { return };
     ROW.set(row);
-    let job = PreviewJob { asked: ASKED.get(), list: list as usize, main: GetAncestor(list, GA_ROOT) as isize, era: crate::wm::LISTING.current(), path };
-    JOB.set(Some(job.clone()));
-    push(job);
+    ON_LABEL.set(on_label);
+    match hover_action(on_label, is_off(), media_path.is_some()) {
+        HoverAction::ItemTip => crate::item_tip::show_for_row(list, row as usize),
+        HoverAction::ImagePreview => {
+            let Some(path) = media_path else { return };
+            let job = PreviewJob { asked: ASKED.get(), list: list as usize, main: GetAncestor(list, GA_ROOT) as isize, era: crate::wm::LISTING.current(), path };
+            JOB.set(Some(job.clone()));
+            push(job);
+        }
+    }
 }
 
 /// The shell has the picture of `path` now: asked for once more when it is the one being previewed.
@@ -201,8 +245,11 @@ unsafe extern "system" fn popup_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
 unsafe extern "system" fn list_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
     match m {
         WM_MOUSEMOVE => {
-            if ROW.get() >= 0 && row_at(h) != ROW.get() {
-                hide();
+            if ROW.get() >= 0 {
+                let (row, on_label) = row_hit(h);
+                if row != ROW.get() || (!is_off() && on_label != ON_LABEL.get()) {
+                    hide();
+                }
             }
             follow();
             let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_HOVER | TME_LEAVE, hwndTrack: h, dwHoverTime: 400 };
@@ -255,5 +302,14 @@ mod tests {
         latest.store(6, Relaxed);
         assert!(!should_decode(5, &latest));
         assert!(should_decode(6, &latest));
+    }
+
+    #[test]
+    fn hovering_label_or_disabled_preview_shows_full_name_tip_never_image() {
+        assert_eq!(hover_action(true, false, true), HoverAction::ItemTip);
+        assert_eq!(hover_action(true, true, true), HoverAction::ItemTip);
+        assert_eq!(hover_action(false, true, true), HoverAction::ItemTip);
+        assert_eq!(hover_action(false, false, false), HoverAction::ItemTip);
+        assert_eq!(hover_action(false, false, true), HoverAction::ImagePreview);
     }
 }
