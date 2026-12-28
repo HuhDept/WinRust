@@ -243,6 +243,12 @@ pub(crate) unsafe fn find_other(class: &str) -> HWND {
     null_mut()
 }
 
+/// Three-state lookup of Explorer's primary `Shell_TrayWnd`, preserving `Unverified` vs `NotFound`
+/// for callers that decide whether to spawn `explorer.exe` or claim taskman registration.
+pub(crate) unsafe fn tray_state() -> winrust_common::settings::ShellTray {
+    winrust_common::settings::find_shell_tray_wnd_excluding(HOST_HWND.load(Relaxed) as HWND)
+}
+
 /// Explorer's taskbars: the primary first (may be null), then one per other monitor. All of them: a second monitor's taskbar
 /// left visible made every tick re-hide the others, which explorer then showed again (5 Hz flicker, #252).
 pub(crate) unsafe fn tray() -> Vec<HWND> {

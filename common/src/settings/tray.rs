@@ -36,15 +36,15 @@ pub(crate) enum CandidateOutcome {
     Unverified,
 }
 
-/// Pure check: `exe_path` points to `%SystemRoot%\explorer.exe` (case-insensitive), falling back to the
-/// `explorer.exe` basename only when `SystemRoot` is unavailable.
-pub(crate) fn is_explorer_exe(exe_path: &str, system_root: Option<&str>) -> bool {
-    let path = exe_path.trim();
-    if let Some(root) = system_root.map(str::trim).filter(|r| !r.is_empty()) {
-        let expected = format!(r"{}\explorer.exe", root.trim_end_matches(['\\', '/']));
-        return path.eq_ignore_ascii_case(&expected);
+/// Pure check: `exe_path` points to `<windows_dir>\explorer.exe` (case-insensitive).
+/// Never falls back to a bare basename check, so an `explorer.exe` outside Windows cannot match.
+pub(crate) fn is_explorer_exe(exe_path: &str, windows_dir: &str) -> bool {
+    let root = windows_dir.trim().trim_end_matches(['\\', '/']);
+    if root.is_empty() {
+        return false;
     }
-    path.rsplit(['\\', '/']).next().is_some_and(|name| name.eq_ignore_ascii_case("explorer.exe"))
+    let expected = format!(r"{root}\explorer.exe");
+    exe_path.trim().eq_ignore_ascii_case(&expected)
 }
 
 /// Pure selection over top-level `Shell_TrayWnd` candidates `(hwnd, pid, exe_path)`.
@@ -54,7 +54,7 @@ pub(crate) fn select_shell_tray<'a>(
     candidates: impl IntoIterator<Item = (usize, u32, Option<&'a str>)>,
     shell_pid: Option<u32>,
     exclude_hwnd: usize,
-    system_root: Option<&str>,
+    windows_dir: &str,
 ) -> CandidateOutcome {
     let preferred = shell_pid.filter(|&p| p != 0);
     let mut first_valid: Option<usize> = None;
@@ -68,7 +68,7 @@ pub(crate) fn select_shell_tray<'a>(
             continue;
         }
         match exe_path {
-            Some(path) if is_explorer_exe(path, system_root) => {
+            Some(path) if is_explorer_exe(path, windows_dir) => {
                 if preferred == Some(pid) {
                     return CandidateOutcome::Valid(hwnd);
                 }
@@ -87,6 +87,23 @@ pub(crate) fn select_shell_tray<'a>(
     }
 }
 
+/// Pure same-PID filter for `Shell_SecondaryTrayWnd` candidates `(hwnd, pid)`.
+pub(crate) fn filter_secondary_trays(
+    candidates: impl IntoIterator<Item = (usize, u32)>,
+    primary_pid: u32,
+    exclude_hwnd: usize,
+) -> Vec<usize> {
+    if primary_pid == 0 {
+        return Vec::new();
+    }
+    candidates
+        .into_iter()
+        .take(MAX_TRAY_WINDOWS)
+        .filter(|&(h, pid)| h != 0 && h != exclude_hwnd && pid == primary_pid)
+        .map(|(h, _)| h)
+        .collect()
+}
+
 /// Finds the real `explorer.exe` `Shell_TrayWnd` among all top-level windows.
 pub fn find_shell_tray_wnd() -> ShellTray {
     find_shell_tray_wnd_excluding(std::ptr::null_mut())
@@ -95,7 +112,7 @@ pub fn find_shell_tray_wnd() -> ShellTray {
 /// Finds the real `explorer.exe` `Shell_TrayWnd`, ignoring `exclude` (e.g. `topbar`'s own `Shell_TrayWnd` host).
 pub fn find_shell_tray_wnd_excluding(exclude: HWND) -> ShellTray {
     let sp = shell_pid();
-    let system_root = std::env::var("SystemRoot").ok();
+    let windows_dir = crate::launch::windows_dir();
     let cls = w("Shell_TrayWnd");
     let mut entries: Vec<(usize, u32, Option<String>)> = Vec::new();
     let mut h = std::ptr::null_mut();
@@ -115,7 +132,7 @@ pub fn find_shell_tray_wnd_excluding(exclude: HWND) -> ShellTray {
         entries.iter().map(|(hwnd, pid, exe)| (*hwnd, *pid, exe.as_deref())),
         sp,
         exclude as usize,
-        system_root.as_deref(),
+        &windows_dir,
     ) {
         CandidateOutcome::Valid(hwnd) => ShellTray::Valid(hwnd as HWND),
         CandidateOutcome::NotFound => ShellTray::NotFound,
@@ -133,15 +150,15 @@ pub fn find_shell_tray_wnds_excluding(exclude: HWND) -> Vec<HWND> {
         return v;
     }
     let (cls, mut h) = (w("Shell_SecondaryTrayWnd"), std::ptr::null_mut());
+    let mut raw = Vec::new();
     for _ in 0..MAX_TRAY_WINDOWS {
         h = unsafe { FindWindowExW(std::ptr::null_mut(), h, cls.as_ptr(), std::ptr::null()) };
         if h.is_null() {
             break;
         }
-        if h != exclude && pid_of(h) == target_pid {
-            v.push(h);
-        }
+        raw.push((h as usize, pid_of(h)));
     }
+    v.extend(filter_secondary_trays(raw, target_pid, exclude as usize).into_iter().map(|w| w as HWND));
     v
 }
 
@@ -149,7 +166,7 @@ pub fn find_shell_tray_wnds_excluding(exclude: HWND) -> Vec<HWND> {
 mod tests {
     use super::*;
 
-    const WIN_ROOT: Option<&str> = Some(r"C:\Windows");
+    const WIN_ROOT: &str = r"C:\Windows";
 
     #[test]
     fn shell_window_on_rust_explorer_still_finds_valid_explorer_tray() {
@@ -224,12 +241,19 @@ mod tests {
     }
 
     #[test]
-    fn explorer_exe_path_matching_handles_system_root_and_fallback() {
-        assert!(is_explorer_exe(r"C:\Windows\explorer.exe", Some(r"C:\Windows")));
-        assert!(is_explorer_exe(r"c:\windows\EXPLORER.EXE", Some(r"C:\Windows\")));
-        assert!(!is_explorer_exe(r"C:\Temp\explorer.exe", Some(r"C:\Windows")));
-        assert!(is_explorer_exe(r"C:\Windows\explorer.exe", None));
-        assert!(is_explorer_exe("explorer.exe", Some("")));
-        assert!(!is_explorer_exe("topbar.exe", None));
+    fn explorer_exe_path_matching_requires_windows_dir_without_basename_fallback() {
+        assert!(is_explorer_exe(r"C:\Windows\explorer.exe", r"C:\Windows"));
+        assert!(is_explorer_exe(r"c:\windows\EXPLORER.EXE", r"C:\Windows\"));
+        assert!(!is_explorer_exe(r"C:\Temp\explorer.exe", r"C:\Windows"));
+        assert!(!is_explorer_exe(r"C:\Windows\explorer.exe", ""));
+        assert!(!is_explorer_exe("explorer.exe", r"C:\Windows"));
+        assert!(!is_explorer_exe("topbar.exe", r"C:\Windows"));
+    }
+
+    #[test]
+    fn secondary_tray_filter_keeps_only_same_pid_non_excluded_windows() {
+        let candidates = [(0x10, 300), (0x20, 400), (0x30, 300), (0x40, 300), (0, 300)];
+        assert_eq!(filter_secondary_trays(candidates, 300, 0x30), vec![0x10, 0x40]);
+        assert!(filter_secondary_trays(candidates, 0, 0).is_empty());
     }
 }
