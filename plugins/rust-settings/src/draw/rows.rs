@@ -61,6 +61,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     glass::fill_rounded_on(g, inset(r, p(4)), t.fg, 0.07 * k, rd(20));
                 }
             });
+            let is_new = whats_new::is_row_new(a.page, row);
             let (row, hint) = match row { Row::Hint(inner, h) => (inner.as_ref(), Some(h.as_str())), r => (r, None) };
             match row {
                 Row::Header(_) | Row::Hint(..) => {}
@@ -76,6 +77,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                 Row::Toggle { label, key, name, on_when, default } => {
                     let lr = if hint.is_some() { RECT { right: inner.right - p(58), ..inner } } else { switch_text(inner) };
                     row_label(ink, label, hint, r, lr, t.fg, t.dim, &p);
+                    if is_new { menu_ui::paint_new_chip(mem, ink, a, &t, r, inner.left, inner.right - p(58), label, hint.is_some(), &p); }
                     switch(i, inner, r, value_switch(i, || Some(is_on(sys::dword(HKEY_CURRENT_USER, key, name), *on_when, *default))));
                 }
                 Row::Switch(label, value, op) => {
@@ -83,6 +85,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     let v = value_switch(i, value);
                     let lr = if hint.is_some() { RECT { right: inner.right - p(58), ..inner } } else { switch_text(inner) };
                     row_label(ink, label, hint, r, lr, if v.is_some() { t.fg } else { t.dim }, t.dim, &p);
+                    if is_new { menu_ui::paint_new_chip(mem, ink, a, &t, r, inner.left, inner.right - p(58), label, hint.is_some(), &p); }
                     switch(i, inner, r, v);
                 }
                 Row::Info(label, value) => {
@@ -141,6 +144,10 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     let fw = if list || hint.is_some() || t.themed { (text_width(mem, body, &value) + p(42)).min((inner.right - inner.left) * 3 / 5) } else { 0 };
                     let lr = if hint.is_some() || t.themed { RECT { right: (inner.right - fw - p(10)).max(inner.left), ..inner } } else { inner };
                     row_label(ink, label, hint, r, lr, if matches!(op, Op::Hidden) { t.accent } else { t.fg }, t.dim, &p);
+                    if is_new {
+                        let lim = if list { inner.right - fw - p(8) } else { vr.right - text_width(mem, body, &value) - p(8) };
+                        menu_ui::paint_new_chip(mem, ink, a, &t, r, inner.left, lim, label, hint.is_some(), &p);
+                    }
                     if list {
                         let f = RECT { left: inner.right - fw, right: inner.right + p(6), top: r.top + p(10), bottom: r.bottom - p(10) };
                         glass::with_canvas(mem, |g| glass::field(g, f, &t, rd(16), if open { 1.0 } else { 0.0 }));
@@ -198,7 +205,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                         ink.icon(13.0, "\u{E72E}", inner, t.dim, DT_RIGHT);
                     }
                 }
-                Row::Item(label, value, cmd) => paint_item(mem, ink, a, &t, r, inner, hint, label, value, cmd, &p),
+                Row::Item(label, value, cmd) => paint_item(mem, ink, a, &t, r, inner, hint, is_new, label, value, cmd, &p),
                 Row::Preview(k) => {
                     let top = r.top - p(ROW_H * *k as i32);
                     let (h, mid) = (p(ROW_H * 4 - 20), (r.left + r.right) / 2);
