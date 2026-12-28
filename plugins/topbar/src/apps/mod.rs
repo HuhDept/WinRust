@@ -235,4 +235,23 @@ mod tests {
         assert_eq!(cache.borrow().get("a.exe").copied(), Some(10));
         assert_eq!(cache.borrow().get("b.exe").copied(), Some(20));
     }
+
+    #[test]
+    fn exe_icon_cache_does_not_cache_null_icons() {
+        let cache = RefCell::new(HashMap::<String, usize>::new());
+        let mut calls = 0;
+        let first = cached_icon_with(&cache, "transient.exe", || { calls += 1; 0 }, |v| v == 0, |_| {});
+        assert_eq!(first, 0);
+        assert_eq!(calls, 1);
+        assert!(!cache.borrow().contains_key("transient.exe"));
+
+        let second = cached_icon_with(&cache, "transient.exe", || { calls += 1; 42 }, |v| v == 0, |_| {});
+        assert_eq!(second, 42);
+        assert_eq!(calls, 2);
+        assert_eq!(cache.borrow().get("transient.exe").copied(), Some(42));
+
+        let third = cached_icon_with(&cache, "transient.exe", || { calls += 1; 99 }, |v| v == 0, |_| {});
+        assert_eq!(third, 42);
+        assert_eq!(calls, 2);
+    }
 }

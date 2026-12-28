@@ -92,6 +92,9 @@ pub(super) fn cached_icon_with<V: Copy + PartialEq>(
         return v;
     }
     let v = load();
+    if is_null(v) {
+        return v; // never permanently cache a failed/null icon lookup so transient failures recover
+    }
     let mut m = cache.borrow_mut();
     if let Some(&existing) = m.get(key) {
         if !is_null(v) && existing != v {
