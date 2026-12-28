@@ -223,7 +223,7 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             if let Some((dir, fname, fdir)) = fetch {
                 icon = icon_soon(GetParent(list), &dir, i, &fname, fdir);
             }
-            let clip = if hdr || !clipcue::any() { clipcue::NONE } else { clipcue::state(&ST.with_borrow(|st| st.dir.join(&name))) };
+            let clip = if hdr || !clipcue::any() { clipcue::NONE } else { clipcue::state(&ST.with_borrow(|st| crate::exact::row_path(&st.dir, &name))) };
             let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
             SendMessageW(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize);
             let right = fitted::rows_right(list, cr.right);
@@ -269,10 +269,10 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
                 fill(dc, rc(frame.left + 1, frame.top + 1, frame.right - 1, frame.bottom - 1), self::pill(), sc(4));
                 fill(dc, rc(frame.left + 1, frame.bottom - sc(2), frame.right - 1, frame.bottom), pal().accent, sc(2));
             } else if seen(rc(x[0], r.top, x[1], r.bottom)) {
-                text(dc, &shown, rc(x[0] + icon_x() + iw + sc(12), pill.top, x[1] - sc(8), pill.bottom), pal().text, DT_LEFT);
+                text(dc, &shown, rc(x[0] + icon_x() + iw + sc(12), pill.top, x[1] - sc(8), pill.bottom), clipcue::ink(pal().text, card, clip), DT_LEFT);
             }
             SelectObject(dc, f_det as HFONT);
-            let dim = if sel { mix(pal().dim, pal().text, 0.45) } else { pal().dim };
+            let dim = clipcue::ink(if sel { mix(pal().dim, pal().text, 0.45) } else { pal().dim }, card, clip);
             let details = if drives { drive_text(&name, 1) } else { friendly_date(time) };
             text(dc, &details, rc(x[1] + sc(CELL_LEFT), pill.top, x[2] - sc(CELL_RIGHT), pill.bottom), dim, DT_LEFT);
             if let Some(cap) = if drives { drive_info(&name).and_then(|d| d.2) } else { None } {

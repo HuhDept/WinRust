@@ -275,6 +275,7 @@ pub(crate) unsafe fn grouped_icons_draw(lp: LPARAM) -> LRESULT {
                 let title = ST.with(|c| c.try_borrow().ok().and_then(|s| s.groups.get(b).cloned())).unwrap_or_default();
                 draw_group_heading(dc, full_band, &title, folded, hot == b as isize);
             }
+            overlays::fade_cut_labels(list, dc, clip, &items);
             overlays::draw_link_arrows_for(list, dc, cr, clip, false, &items);
             if !desk() && type_badges::on() { type_badges::draw_for(list, dc, cr, clip, &items); }
             checks::draw_for(list, dc, cr, clip, &items);
@@ -291,7 +292,7 @@ pub(crate) unsafe fn draw_dimmed(himl: isize, icon: i32, dc: HDC, x: i32, y: i32
     let old = SelectObject(mdc, bmp);
     BitBlt(mdc, 0, 0, w, h, dc, x, y, SRCCOPY);
     ImageList_Draw(himl as _, icon, mdc, 0, 0, ILD_TRANSPARENT);
-    let bf = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 115, AlphaFormat: 0 };
+    let bf = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: crate::clipcue::CUT_ALPHA, AlphaFormat: 0 };
     AlphaBlend(dc, x, y, w, h, mdc, 0, 0, w, h, bf);
     SelectObject(mdc, old);
     DeleteObject(bmp);
