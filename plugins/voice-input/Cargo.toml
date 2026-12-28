@@ -4,7 +4,12 @@ version = "0.2.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 
+[[example]]
+name = "voice-focus"
+path = "tests/fixtures/focus_window.rs"
+
 [dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_UI_WindowsAndMessaging"] }
 winrust-common = { path = "../../common" }
 sha2 = "0.10"
 serde_json = "1"

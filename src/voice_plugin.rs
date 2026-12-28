@@ -9,6 +9,6 @@ pub(super) const VOICE_PLUGIN: Plugin = Plugin {
         installed: || voice_dir().join("voice-input.exe").is_file(),
         actions: Some((voice_install, voice_uninstall)),
         settings: false,
-        bulk: true,
+        bulk: false, // opt in to background focus polling
         glyph: "\u{E720}", // microphone
     };

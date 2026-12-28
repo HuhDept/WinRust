@@ -60,7 +60,7 @@ fn install(file: File, config: &Config, progress: &mut impl FnMut(&str)) -> Resu
             let Some(url) = config.url(provider, file) else { continue };
             let _ = fs::remove_file(&archive);
             progress(&tf!("{} · {} · скачивание…", "{} · {} · downloading…", tw: "{} · {} · 下載中…", file.name, provider.label()));
-            let mut cmd = Command::new("curl.exe");
+            let mut cmd = Command::new(winrust_common::launch::system_program("curl.exe"));
             #[cfg(windows)]
             {
                 use std::os::windows::process::CommandExt;

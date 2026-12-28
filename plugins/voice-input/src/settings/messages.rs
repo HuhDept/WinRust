@@ -1,6 +1,40 @@
 use super::*;
+use crate::mailbox::Mailbox;
+static PROGRESS: Mailbox<String> = Mailbox::new();
+static DONE: Mailbox<Result<(), String>> = Mailbox::new();
+
+fn relabel(w: &mut Window) {
+    set(w.hwnd, t!("Voice Input — настройки", "Voice Input — settings", tw: "語音輸入 — 設定"));
+    for (id, label) in [
+        (DOWNLOAD, t!("Скачать", "Download", tw: "下載")),
+        (USE, t!("Использовать", "Use", tw: "使用")),
+        (CLOSE, t!("Закрыть", "Close", tw: "關閉")),
+        (EXIT, t!("Выход", "Exit", tw: "結束")),
+    ] {
+        set(unsafe { GetDlgItem(w.hwnd, id as i32) }, label);
+    }
+    let provider = selected(w.provider).unwrap_or(0);
+    send(w.provider, 0x014b, 0, 0);
+    for label in providers::labels() { add(w.provider, label); }
+    send(w.provider, CB_SETCURSEL, provider, 0);
+    refresh(w, true);
+    unsafe { InvalidateRect(w.hwnd, std::ptr::null(), 1); }
+}
 
 pub(super) unsafe extern "system" fn wnd(h: Handle, msg: u32, wparam: usize, lparam: isize) -> isize {
+    if msg == winrust_common::style::msg() {
+        theme::reload(|| {
+            theme::apply(h);
+            for id in [MODEL, LANGUAGE, PROVIDER, UI_LANGUAGE] {
+                theme::dark_control(unsafe { GetDlgItem(h, id as i32) });
+            }
+            layout(h);
+            WINDOW.with(|s| {
+                if let Some(w) = s.borrow_mut().as_mut() { relabel(w); }
+            });
+        });
+        return 0;
+    }
     match msg {
         0x000f => {
             theme::paint(h);
@@ -56,7 +90,25 @@ pub(super) unsafe extern "system" fn wnd(h: Handle, msg: u32, wparam: usize, lpa
                 let notification = (wparam >> 16) & 0xffff;
                 match id {
                     MODEL if notification == 1 => refresh(w, true),
-                    LANGUAGE if notification == 1 => refresh(w, false),
+                    LANGUAGE if notification == 1 => {
+                        let lang = language(w);
+                        if let Some(i) = catalog::MODELS.iter().position(|m| m.languages == lang) {
+                            send(w.model, CB_SETCURSEL, i, 0);
+                            refresh(w, true);
+                        }
+                    }
+                    UI_LANGUAGE if notification == 1 => {
+                        let index = selected(w.ui_language).unwrap_or(0);
+                        match ui_language::save(index) {
+                            Ok(()) => {
+                                relabel(w);
+                            }
+                            Err(e) => {
+                                send(w.ui_language, CB_SETCURSEL, ui_language::choice(), 0);
+                                set(w.status, &e);
+                            }
+                        }
+                    }
                     DOWNLOAD if !w.downloading => {
                         let config = match provider_config(w).and_then(|c| {
                             c.save()?;
@@ -74,9 +126,9 @@ pub(super) unsafe extern "system" fn wnd(h: Handle, msg: u32, wparam: usize, lpa
                         let hwnd = w.hwnd;
                         std::thread::spawn(move || {
                             let result = download::install_model(model, &config, |s| {
-                                post(hwnd, SETTINGS_PROGRESS, s.to_owned())
+                                PROGRESS.post(hwnd, SETTINGS_PROGRESS, s.to_owned())
                             });
-                            post(hwnd, SETTINGS_DONE, result);
+                            DONE.post(hwnd, SETTINGS_DONE, result);
                         });
                     }
                     USE if !w.downloading => {
@@ -103,7 +155,7 @@ pub(super) unsafe extern "system" fn wnd(h: Handle, msg: u32, wparam: usize, lpa
             0
         }
         SETTINGS_PROGRESS => {
-            let message = unsafe { *Box::from_raw(wparam as *mut String) };
+            let Some(message) = PROGRESS.take() else { return 0 };
             WINDOW.with(|s| {
                 if let Some(w) = s.borrow().as_ref() {
                     set(w.status, &message);
@@ -112,7 +164,7 @@ pub(super) unsafe extern "system" fn wnd(h: Handle, msg: u32, wparam: usize, lpa
             0
         }
         SETTINGS_DONE => {
-            let result = unsafe { *Box::from_raw(wparam as *mut Result<(), String>) };
+            let Some(result) = DONE.take() else { return 0 };
             WINDOW.with(|s| {
                 if let Some(w) = s.borrow_mut().as_mut() {
                     w.downloading = false;

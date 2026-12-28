@@ -57,6 +57,7 @@ plugins:
           - 'plugins/rs-du/**'
           - 'plugins/rs-wallpaper/**'
           - 'plugins/rust-shortcuts/**'
+          - 'plugins/voice-input/**'
           - 'plugins/wintools/**'
           - 'plugins/wiztree/**'
 

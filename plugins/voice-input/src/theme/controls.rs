@@ -8,33 +8,34 @@ pub(crate) fn draw_item(item: &DrawItem) {
     let focused = item.state & 0x10 != 0;
     let hot = item.state & 0x40 != 0;
     if item.ctl_type == 4 {
-        let background = unsafe { CreateSolidBrush(rgb(31, 30, 54)) };
+        let background = unsafe { CreateSolidBrush(pal().bg) };
         unsafe {
             FillRect(item.dc, &item.rect, background);
             DeleteObject(background);
         }
         let r = item.rect;
+        let primary = matches!(item.ctl_id, 103 | 104);
         let (top, bottom, border) = if disabled {
-            (rgb(48, 57, 72), rgb(37, 44, 59), rgb(65, 77, 93))
-        } else if item.ctl_id == 103 || item.ctl_id == 104 {
+            (style::card(), style::card(), pal().line)
+        } else if primary {
             (
                 if hot {
-                    rgb(85, 164, 218)
+                    style::mix(pal().accent, style::on_accent(), 0.1)
                 } else {
-                    rgb(61, 131, 190)
+                    pal().accent
                 },
-                rgb(43, 83, 151),
-                rgb(120, 196, 241),
+                pal().accent,
+                pal().accent,
             )
         } else {
             (
                 if hot {
-                    rgb(68, 91, 117)
+                    pal().hover
                 } else {
-                    rgb(48, 65, 88)
+                    style::card()
                 },
-                rgb(34, 48, 68),
-                BORDER,
+                style::card(),
+                pal().line,
             )
         };
         glass(item.dc, r, scale(d, 18), top, bottom, border);
@@ -44,7 +45,7 @@ pub(crate) fn draw_item(item: &DrawItem) {
             &label,
             r,
             f.normal,
-            if disabled { MUTED } else { TEXT },
+            if disabled { pal().dim } else if primary { style::on_accent() } else { pal().text },
             0x1 | 0x4 | 0x20,
         );
         if focused {
@@ -54,7 +55,7 @@ pub(crate) fn draw_item(item: &DrawItem) {
         }
     } else if item.ctl_type == 3 {
         let r = item.rect;
-        let fill = unsafe { CreateSolidBrush(if selected { rgb(51, 88, 123) } else { FIELD }) };
+        let fill = unsafe { CreateSolidBrush(if selected { pal().active } else { pal().bg }) };
         unsafe {
             FillRect(item.dc, &r, fill);
             DeleteObject(fill);
@@ -84,7 +85,7 @@ pub(crate) fn draw_item(item: &DrawItem) {
             &label,
             r,
             f.normal,
-            if disabled { MUTED } else { TEXT },
+            if disabled { pal().dim } else { pal().text },
             0x4 | 0x20 | 0x8000,
         );
     }
@@ -105,10 +106,10 @@ unsafe extern "system" {
 pub(crate) fn control_color(hwnd: Handle, dc: Handle, edit: bool) -> Handle {
     let f = resources(dpi(hwnd));
     unsafe {
-        SetTextColor(dc, if edit { TEXT } else { MUTED });
+        SetTextColor(dc, if edit { pal().text } else { pal().dim });
         SetBkMode(dc, if edit { 2 } else { 1 });
         if edit {
-            SetBkColor(dc, FIELD);
+            SetBkColor(dc, pal().bg);
             f.field
         } else {
             GetStockObject(5)
@@ -170,8 +171,8 @@ pub(super) unsafe extern "system" fn combo_subclass(
             let mut r = Rect::default();
             GetClientRect(hwnd, &mut r);
             let arrow = rect(r.right - s(30), r.top, r.right, r.bottom);
-            gradient(dc, arrow, rgb(43, 65, 88), rgb(29, 45, 65));
-            let pen = CreatePen(0, s(2).max(1), rgb(193, 219, 239));
+            gradient(dc, arrow, pal().hover, style::card());
+            let pen = CreatePen(0, s(2).max(1), pal().text);
             let old = SelectObject(dc, pen);
             let x = r.right - s(15);
             let y = (r.top + r.bottom) / 2;
@@ -186,7 +187,7 @@ pub(super) unsafe extern "system" fn combo_subclass(
             let mut r = Rect::default();
             GetWindowRect(hwnd, &mut r);
             let mut frame = rect(0, 0, r.right - r.left, r.bottom - r.top);
-            let brush = CreateSolidBrush(BORDER);
+            let brush = CreateSolidBrush(pal().line);
             for _ in 0..s(2).max(1) {
                 FrameRect(dc, &frame, brush);
                 frame.left += 1;

@@ -41,7 +41,7 @@ pub fn find(id: &str) -> Option<&'static Model> {
 
 pub fn language_name(code: &str) -> &str {
     match code {
-        "en" => t!("Английский", "English", tw: "英文"),
+        "en" => t!("Английский (США)", "English (US)", tw: "英文（美國）"),
         "ru" => t!("Русский", "Russian", tw: "俄文"),
         _ => code,
     }

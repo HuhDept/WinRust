@@ -44,6 +44,7 @@ def check():
     # (start marker, end marker, index of English string per row)
     groups = {
         'plugins/topbar/src/emoji.rs': ('const CATS:', '\n];', 1),
+        'src/voice_plugin.rs': ('const VOICE_PLUGIN:', '\n    };', 1),
         'src/main.rs': ('const PLUGINS:', '\n];', 1),
         'common/src/style/glass.rs': ('pub const START_LINKS:', '\n];', 2),
         'plugins/rust-search/src/run.rs': ('pub const KNOWN:', '\n];', 2),

@@ -4,6 +4,8 @@ Local speech recognition using Vosk in a Rust Windows application. The initial
 catalog contains separate small Russian and US English models. Select the
 language before dictating. The models do not provide automatic language detection.
 
+The settings UI supports Russian, English and Traditional Chinese. Other WinRust languages use English for untranslated labels.
+
 ## Run
 
 Build with Rust 1.95 or later and the MSVC build tools.
@@ -14,13 +16,29 @@ cargo build --locked --release -p voice-input
 .\target\release\voice-input.exe --settings
 ~~~
 
-Choose a model and download it, then select **Use**. The first download also
+Choose Russian or English (US) as the dictation language, download its model,
+then select **Use**. The interface language can be set independently to Russian,
+English (US), or the current WinRust language. The first download also
 retrieves the Windows x64 Vosk runtime. Packages are stored under
 %LOCALAPPDATA%\WinRust\VoiceInput\packages. The app does not start automatically.
 
 Run voice-input.exe without arguments, focus an accessible text field and click
-the microphone beside it. Click again to finish. Recording is limited to 30
-seconds. Right-click the microphone to open settings. Text is inserted only
+the microphone beside it. Click again to stop early. The microphone captures
+16 kHz, 16-bit mono PCM (32,000 bytes per second). Capture ends automatically
+after 30 seconds. Either stop releases
+the microphone and sends recordings of at least 0.1 seconds to local Vosk.
+Wait for processing to finish before starting another recording.
+The round microphone fades in beside a detected text field. Click it to start
+or stop recording. The panel expands and retracts smoothly. Its bars follow
+the microphone's measured RMS level, with smoothing to reduce flicker.
+During the final five seconds it changes to orange. Processing uses a rotating
+indicator. Capture also stops after 30 seconds of
+wall-clock time if the audio buffer has not filled.
+
+The editable icon is in app.svg. The PNG and multi-size Windows ICO are
+checked in. To export them again, run tools/render-icon.py with Pillow installed.
+
+Right-click the microphone to open settings. Text is inserted only
 when the original field retains focus. Some protected or elevated fields and
 applications without suitable Windows UI Automation support are inaccessible.
 
@@ -79,5 +97,6 @@ cargo test --locked -p voice-input smoke_installed_model -- --ignored --nocaptur
 The ignored `extract_official_archives` test checks the official ZIPs against
 the pinned manifest. Set VOICE_INPUT_TEST_ARCHIVES to a directory containing
 the three original ZIPs and VOICE_INPUT_TEST_ROOT to a fresh test directory.
+Run the focus fixture with `cargo run -p voice-input --example voice-focus`.
 The focus fixture is at `plugins/voice-input/tests/fixtures/focus_window.rs`.
 Real application placement depends on UI Automation support.

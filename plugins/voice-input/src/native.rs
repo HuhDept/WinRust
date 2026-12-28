@@ -15,17 +15,7 @@ pub struct Point {
     pub x: i32,
     pub y: i32,
 }
-#[repr(C)]
-#[derive(Default)]
-pub struct Msg {
-    pub hwnd: Handle,
-    pub message: u32,
-    pub wparam: usize,
-    pub lparam: isize,
-    pub time: u32,
-    pub pt: Point,
-    pub private: u32,
-}
+pub use windows_sys::Win32::UI::WindowsAndMessaging::MSG as Msg;
 #[repr(C)]
 pub struct Class {
     pub style: u32,
@@ -70,7 +60,6 @@ unsafe extern "system" {
         param: *mut c_void,
     ) -> Handle;
     pub fn DefWindowProcW(h: Handle, m: u32, w: usize, l: isize) -> isize;
-    pub fn GetMessageW(m: *mut Msg, h: Handle, a: u32, b: u32) -> i32;
     pub fn TranslateMessage(m: *const Msg) -> i32;
     pub fn DispatchMessageW(m: *const Msg) -> isize;
     pub fn SetTimer(h: Handle, id: usize, ms: u32, cb: usize) -> usize;
@@ -147,4 +136,13 @@ unsafe extern "system" {
 unsafe extern "system" {
     pub fn GetWindowTextLengthW(h: Handle) -> i32;
     pub fn GetWindowTextW(h: Handle, text: *mut u16, max: i32) -> i32;
+}
+
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn LoadIconW(instance: Handle, name: *const u16) -> Handle;
+}
+
+pub fn application_icon(instance: Handle) -> Handle {
+    unsafe { LoadIconW(instance, std::ptr::without_provenance::<u16>(1)) }
 }

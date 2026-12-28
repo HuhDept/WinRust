@@ -73,7 +73,7 @@ pub(crate) fn paint(hwnd: Handle) {
         GetClientRect(hwnd, &mut client);
         let mut p = Paint::default();
         let dc = BeginPaint(hwnd, &mut p);
-        gradient(dc, client, rgb(20, 35, 54), rgb(32, 29, 55));
+        gradient(dc, client, pal().bg, pal().bg);
         let r = |l, t, rr, b| rect(s(l), s(t), s(rr), s(b));
         glass(
             dc,
@@ -90,7 +90,7 @@ pub(crate) fn paint(hwnd: Handle) {
             s(9),
             rgb(223, 247, 255),
             rgb(133, 216, 255),
-            ACCENT,
+            pal().accent,
         );
         let pen = CreatePen(0, s(2).max(1), rgb(214, 243, 255));
         let old = SelectObject(dc, pen);
@@ -122,7 +122,7 @@ pub(crate) fn paint(hwnd: Handle) {
             t!("Voice Input", "Voice Input", tw: "語音輸入"),
             r(85, 16, 600, 52),
             f.title,
-            TEXT,
+            pal().text,
             0x20 | 0x04,
         );
         text(
@@ -130,31 +130,33 @@ pub(crate) fn paint(hwnd: Handle) {
             t!("Локальная диктовка · Vosk", "Local dictation · Vosk", tw: "本機聽寫 · Vosk"),
             r(86, 53, 680, 78),
             f.small,
-            MUTED,
+            pal().dim,
             0x20 | 0x04,
         );
+        text(dc, t!("Язык интерфейса", "Interface language", tw: "介面語言"),
+            r(500, 10, 680, 32), f.small, pal().dim, 0x20 | 0x04);
         glass(
             dc,
             r(24, 94, 696, 244),
             s(24),
-            rgb(47, 66, 87),
-            rgb(32, 47, 67),
-            BORDER,
+            style::card(),
+            style::card(),
+            pal().line,
         );
         glass(
             dc,
             r(24, 254, 696, 468),
             s(24),
-            rgb(47, 66, 87),
-            rgb(32, 47, 67),
-            BORDER,
+            style::card(),
+            style::card(),
+            pal().line,
         );
         text(
             dc,
             t!("Модель распознавания", "Recognition model", tw: "辨識模型"),
             r(44, 104, 660, 132),
             f.heading,
-            TEXT,
+            pal().text,
             0x20 | 0x04,
         );
         text(
@@ -162,15 +164,15 @@ pub(crate) fn paint(hwnd: Handle) {
             t!("Модель", "Model", tw: "模型"),
             r(44, 134, 440, 154),
             f.small,
-            MUTED,
+            pal().dim,
             0x20 | 0x04,
         );
         text(
             dc,
-            t!("Язык", "Language", tw: "語言"),
+            t!("Язык диктовки", "Dictation language", tw: "聽寫語言"),
             r(467, 134, 670, 154),
             f.small,
-            MUTED,
+            pal().dim,
             0x20 | 0x04,
         );
         text(
@@ -178,7 +180,7 @@ pub(crate) fn paint(hwnd: Handle) {
             t!("Загрузка моделей", "Model downloads", tw: "模型下載"),
             r(44, 264, 670, 292),
             f.heading,
-            TEXT,
+            pal().text,
             0x20 | 0x04,
         );
         text(
@@ -186,7 +188,7 @@ pub(crate) fn paint(hwnd: Handle) {
             t!("Источник", "Source", tw: "來源"),
             r(44, 295, 670, 314),
             f.small,
-            MUTED,
+            pal().dim,
             0x20 | 0x04,
         );
         text(
@@ -194,7 +196,7 @@ pub(crate) fn paint(hwnd: Handle) {
             t!("Alhoster · HTTPS URL", "Alhoster · HTTPS URL", tw: "Alhoster · HTTPS 網址"),
             r(44, 350, 670, 369),
             f.small,
-            MUTED,
+            pal().dim,
             0x20 | 0x04,
         );
         text(
@@ -202,21 +204,21 @@ pub(crate) fn paint(hwnd: Handle) {
             t!("AltHoster · HTTPS URL", "AltHoster · HTTPS URL", tw: "AltHoster · HTTPS 網址"),
             r(44, 405, 670, 424),
             f.small,
-            MUTED,
+            pal().dim,
             0x20 | 0x04,
         );
         for y in [370, 425] {
-            glass(dc, r(42, y, 678, y + 32), s(12), FIELD, FIELD, BORDER);
+            glass(dc, r(42, y, 678, y + 32), s(12), pal().bg, pal().bg, pal().line);
         }
         glass(
             dc,
             r(24, 480, 696, 535),
             s(20),
-            rgb(36, 60, 78),
-            rgb(31, 45, 68),
-            BORDER,
+            style::card(),
+            style::card(),
+            pal().line,
         );
-        text(dc, "●", r(41, 486, 58, 526), f.small, ACCENT, 0x20 | 0x04);
+        text(dc, "●", r(41, 486, 58, 526), f.small, pal().accent, 0x20 | 0x04);
         EndPaint(hwnd, &p);
     }
 }

@@ -1,6 +1,8 @@
+mod art;
 mod controls;
 mod overlay;
 mod paint;
+pub(crate) use art::{BUTTON, EXPANDED};
 pub(crate) use controls::{control_color, draw_item};
 pub(crate) use overlay::{overlay_shape, paint_overlay};
 pub(crate) use paint::paint;
@@ -14,11 +16,7 @@ type Color = u32;
 const fn rgb(r: u32, g: u32, b: u32) -> Color {
     r | (g << 8) | (b << 16)
 }
-const TEXT: Color = rgb(232, 241, 252);
-const MUTED: Color = rgb(157, 179, 202);
-const FIELD: Color = rgb(23, 36, 54);
-const BORDER: Color = rgb(75, 101, 129);
-const ACCENT: Color = rgb(119, 213, 255);
+use winrust_common::style::{self, pal};
 
 #[repr(C)]
 struct Margin {
@@ -98,7 +96,6 @@ unsafe extern "system" {
 unsafe extern "system" {
     pub fn GetDpiForWindow(hwnd: Handle) -> u32;
     pub fn GetDpiForSystem() -> u32;
-    pub fn SetProcessDpiAwarenessContext(context: Handle) -> i32;
     fn GetClientRect(hwnd: Handle, rect: *mut Rect) -> i32;
     pub fn AdjustWindowRectExForDpi(
         rect: *mut Rect,
@@ -130,9 +127,15 @@ pub fn scale(dpi: u32, n: i32) -> i32 {
 pub fn dpi(hwnd: Handle) -> u32 {
     unsafe { GetDpiForWindow(hwnd) }.max(96)
 }
-pub fn enable_dpi() {
-    unsafe {
-        SetProcessDpiAwarenessContext(-4);
+pub fn reload(update: impl FnOnce()) {
+    style::reload();
+    let old = CACHE.with(|c| c.take());
+    update();
+    // Controls now hold the replacement fonts.
+    for (_, r) in old {
+        for obj in [r.normal, r.small, r.title, r.heading, r.field] {
+            unsafe { DeleteObject(obj); }
+        }
     }
 }
 fn font(dpi: u32, size: i32, weight: i32) -> Handle {
@@ -151,7 +154,7 @@ fn font(dpi: u32, size: i32, weight: i32) -> Handle {
             0,
             5,
             0,
-            wide("Segoe UI").as_ptr(),
+            wide(style::ui_face()).as_ptr(),
         )
     }
 }
@@ -166,7 +169,7 @@ pub fn resources(dpi: u32) -> Resources {
             small: font(dpi, 13, 400),
             title: font(dpi, 29, 600),
             heading: font(dpi, 19, 600),
-            field: unsafe { CreateSolidBrush(FIELD) },
+            field: unsafe { CreateSolidBrush(pal().bg) },
         };
         c.push((dpi, r));
         r
@@ -174,10 +177,10 @@ pub fn resources(dpi: u32) -> Resources {
 }
 pub fn apply(hwnd: Handle) {
     unsafe {
-        let dark = 1u32;
+        let dark = u32::from(!style::style().light());
         let mica = 2u32;
         let rounded = 2u32;
-        let border = rgb(54, 77, 102);
+        let border = pal().line;
         DwmSetWindowAttribute(hwnd, 20, &dark, 4);
         DwmSetWindowAttribute(hwnd, 38, &mica, 4);
         DwmSetWindowAttribute(hwnd, 33, &rounded, 4);
@@ -193,7 +196,7 @@ pub fn apply(hwnd: Handle) {
 }
 pub fn dark_control(hwnd: Handle) {
     unsafe {
-        SetWindowTheme(hwnd, wide("DarkMode_CFD").as_ptr(), std::ptr::null());
+        SetWindowTheme(hwnd, wide(if style::style().light() { "Explorer" } else { "DarkMode_CFD" }).as_ptr(), std::ptr::null());
         SetWindowSubclass(hwnd, Some(combo_subclass), 1, 0);
     }
 }

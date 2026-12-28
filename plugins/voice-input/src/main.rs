@@ -1,7 +1,9 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-#[macro_use]
 extern crate winrust_common;
+
+#[macro_use]
+mod ui_language;
 
 #[cfg(all(windows, not(target_pointer_width = "64")))]
 compile_error!("Voice Input currently supports 64-bit Windows only.");
@@ -16,6 +18,8 @@ mod catalog;
 mod download;
 #[cfg(windows)]
 mod native;
+#[cfg(windows)]
+mod mailbox;
 mod providers;
 #[cfg(windows)]
 mod settings;
@@ -26,7 +30,8 @@ mod vosk;
 
 #[cfg(windows)]
 fn main() {
-    theme::enable_dpi();
+    ui_language::load();
+    winrust_common::dpi::per_monitor_aware_v2();
     app::run();
 }
 

@@ -1,6 +1,7 @@
 //! topbar flyouts: window lifecycle, animation, and open/close triggers.
 
 use super::*;
+
 pub fn init(hi: HINSTANCE) {
     pinned_load();
     unsafe {

@@ -7,7 +7,7 @@ use crate::{
     catalog::{self, Model},
     download,
     native::*,
-    providers, theme,
+    providers, theme, ui_language,
 };
 use std::cell::RefCell;
 
@@ -22,6 +22,7 @@ const MIRROR: usize = 108;
 const ALT_MIRROR: usize = 109;
 const DETAIL: usize = 110;
 const STATUS: usize = 111;
+const UI_LANGUAGE: usize = 112;
 const SETTINGS_PROGRESS: u32 = 0x8010;
 const SETTINGS_DONE: u32 = 0x8011;
 const CB_ADDSTRING: u32 = 0x0143;
@@ -32,6 +33,7 @@ struct Window {
     hwnd: Handle,
     model: Handle,
     language: Handle,
+    ui_language: Handle,
     provider: Handle,
     mirror: Handle,
     alt_mirror: Handle,
@@ -121,8 +123,7 @@ fn active_text() -> String {
 fn refresh(w: &mut Window, reset_languages: bool) {
     let model = current(w);
     if reset_languages {
-        let active = catalog::selection();
-        w.languages = vec![model.languages.to_owned()];
+        w.languages = catalog::MODELS.iter().map(|m| m.languages.to_owned()).collect();
         send(w.language, 0x014b, 0, 0);
         for lang in &w.languages {
             add(
@@ -134,9 +135,7 @@ fn refresh(w: &mut Window, reset_languages: bool) {
                 },
             );
         }
-        let index = active
-            .filter(|(m, _)| m.id == model.id)
-            .and_then(|(_, l)| w.languages.iter().position(|v| *v == l))
+        let index = w.languages.iter().position(|v| v == model.languages)
             .unwrap_or(0);
         send(w.language, CB_SETCURSEL, index, 0);
     }
@@ -155,6 +154,7 @@ fn refresh(w: &mut Window, reset_languages: bool) {
     for h in [
         w.model,
         w.language,
+        w.ui_language,
         w.provider,
         w.mirror,
         w.alt_mirror,
@@ -186,6 +186,7 @@ unsafe extern "system" {
 }
 
 const LAYOUT: &[(usize, i32, i32, i32, i32)] = &[
+    (UI_LANGUAGE, 500, 35, 176, 220),
     (MODEL, 44, 158, 405, 260),
     (LANGUAGE, 467, 158, 209, 220),
     (DETAIL, 44, 199, 632, 40),
@@ -219,7 +220,7 @@ fn layout(hwnd: Handle) {
                 } as usize,
                 1,
             );
-            if [MODEL, LANGUAGE, PROVIDER].contains(&id) {
+            if [MODEL, LANGUAGE, PROVIDER, UI_LANGUAGE].contains(&id) {
                 SendMessageW(child, 0x0153, 0, s(29) as isize);
                 SendMessageW(child, 0x0153, usize::MAX, s(29) as isize);
             }
@@ -262,14 +263,6 @@ pub fn show() {
 pub fn dialog_message(msg: &mut Msg) -> bool {
     let hwnd = WINDOW.with(|s| s.borrow().as_ref().map_or(0, |w| w.hwnd));
     hwnd != 0 && unsafe { IsWindowVisible(hwnd) != 0 && IsDialogMessageW(hwnd, msg) != 0 }
-}
-fn post<T>(hwnd: Handle, msg: u32, value: T) {
-    let p = Box::into_raw(Box::new(value));
-    if unsafe { PostMessageW(hwnd, msg, p as usize, 0) } == 0 {
-        unsafe {
-            drop(Box::from_raw(p));
-        }
-    }
 }
 fn save_config() {
     WINDOW.with(|s| {

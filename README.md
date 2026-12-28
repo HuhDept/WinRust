@@ -420,6 +420,7 @@ flowchart LR
     rsdu["rs-du"]
     wiztree["wiztree"]
     photoview["photoview"]
+    voice["voice-input"]
     wintools["wintools"]
     settings["rust-settings"]
     wallpaper["rs-wallpaper"]
@@ -430,6 +431,7 @@ flowchart LR
   installer --> explorer
   installer --> search
   installer --> taskmgr
+  installer --> voice
   installer --> wintools
   installer --> settings
   installer --> shortcuts

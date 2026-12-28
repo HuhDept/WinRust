@@ -10,7 +10,7 @@ pub(super) unsafe fn create() -> Option<Window> {
             cls_extra: 0,
             wnd_extra: 0,
             instance: inst,
-            icon: 0,
+            icon: application_icon(inst),
             cursor: 0,
             background: 0,
             menu: std::ptr::null(),
@@ -47,10 +47,13 @@ pub(super) unsafe fn create() -> Option<Window> {
         let combo_style = 0x00210213;
         let model = control(hwnd, "COMBOBOX", "", combo_style, MODEL);
         let language = control(hwnd, "COMBOBOX", "", combo_style, LANGUAGE);
+        let ui_language = control(hwnd, "COMBOBOX", "", combo_style, UI_LANGUAGE);
         let provider = control(hwnd, "COMBOBOX", "", combo_style, PROVIDER);
-        for h in [model, language, provider] {
+        for h in [model, language, ui_language, provider] {
             theme::dark_control(h);
         }
+        for label in ["WinRust", "Русский", "English (US)"] { add(ui_language, label); }
+        send(ui_language, CB_SETCURSEL, ui_language::choice(), 0);
         let mirror = control(hwnd, "EDIT", "", 0x00010080, MIRROR);
         let alt_mirror = control(hwnd, "EDIT", "", 0x00010080, ALT_MIRROR);
         for h in [mirror, alt_mirror] {
@@ -88,6 +91,7 @@ pub(super) unsafe fn create() -> Option<Window> {
             hwnd,
             model,
             language,
+            ui_language,
             provider,
             mirror,
             alt_mirror,

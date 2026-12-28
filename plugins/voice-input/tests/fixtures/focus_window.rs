@@ -96,7 +96,7 @@ fn main() {
             0x10cf0000, i32::MIN, i32::MIN, 520, 280, 0, 0, inst, std::ptr::null_mut());
         if hwnd == 0 { return; }
         let mut msg = Msg::default();
-        while GetMessageW(&mut msg, 0, 0, 0) > 0 { TranslateMessage(&msg); DispatchMessageW(&msg); }
+        while winrust_common::msg::next(&mut msg) { TranslateMessage(&msg); DispatchMessageW(&msg); }
     }
     let passed = !FAILED.with(Cell::get) && STEP.with(Cell::get) == 4;
     use std::io::Write;
