@@ -65,7 +65,7 @@ pub(crate) unsafe fn toggle_window(w: HWND, fg: HWND, active_now: bool) {
 }
 
 /// A switch that has something to do first: its number, for `is_newest` when it is ready.
-pub(super) fn new_switch() -> u64 { SWITCH_GEN.fetch_add(1, Relaxed) + 1 }
+pub(crate) fn new_switch() -> u64 { SWITCH_GEN.fetch_add(1, Relaxed) + 1 }
 
 pub(super) fn is_newest(epoch: u64) -> bool { SWITCH_GEN.load(Relaxed) == epoch }
 
