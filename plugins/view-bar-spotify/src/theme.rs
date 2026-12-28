@@ -35,11 +35,6 @@ fn read(file: &str) -> String {
     std::fs::read(format!("{dir}\\WinRust\\{file}")).map(|b| String::from_utf8_lossy(&b).trim_start_matches('\u{feff}').trim().to_string()).unwrap_or_default()
 }
 
-fn mix(a: Rgb, b: Rgb, t: f64) -> Rgb {
-    let m = |a: u8, b: u8| (a as f64 + (b as f64 - a as f64) * t) as u8;
-    Rgb(m(a.0, b.0), m(a.1, b.1), m(a.2, b.2))
-}
-
 fn light(value: PCWSTR, normal: bool) -> bool {
     let (mut v, mut n) = (0u32, 4u32);
     let key = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
@@ -83,11 +78,10 @@ pub fn load() -> Theme {
         if let (Some(i), 6, Ok(c)) = (NAMES.iter().position(|n| *n == k.trim()), v.trim().len(), u32::from_str_radix(v.trim(), 16)) { own[i] = Some(rgb(c)) }
     }
     let (bg, text) = (own[0].unwrap_or(p[0]), own[4].unwrap_or(p[4]));
-    let derive = own[0].is_some() || own[4].is_some(); // mesma regra da barra
-    let pick = |i: usize, t| own[i].unwrap_or(if derive { mix(bg, text, t) } else { p[i] });
+    let pick = |i: usize| own[i].unwrap_or(p[i]);
     let custom = read("ui-font.txt");
     let mut fonts: Vec<String> = match style.as_str() { "terminal" => vec!["Consolas".into()], "win98" => vec!["Tahoma".into()], _ => custom.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect() };
     if style != "terminal" && style != "win98" { fonts.push("Segoe UI Variable Text".into()) }
     fonts.push("Segoe UI".into());
-    Theme { bg, line: pick(1, 0.12), hover: pick(2, 0.07), accent: own[3].unwrap_or(p[3]), text, dim: pick(5, 0.55), square, fonts }
+    Theme { bg, line: pick(1), hover: pick(2), accent: own[3].unwrap_or(p[3]), text, dim: pick(5), square, fonts }
 }

@@ -43,17 +43,18 @@ pub(super) fn theme_for(p: &winrust_common::style::Pal, s: winrust_common::style
             square: s.square(), glass: false, light, themed: false, online: None, good, warn, bad, on_accent: white,
         };
     }
+    let base = st::ALL.iter().position(|&v| v == s).map_or(p, |i| &st::PALS[i]);
     let glass = glass::use_aurora(s, aurora_on);
     if !glass {
         let bg = glass::solid_base_color(p.bg, None);
-        let up = |t: f32| mix(bg, p.text, t);
-        return Theme { bg, card, sep: custom_at(1).unwrap_or_else(|| up(0.1)), hover: custom_at(2).unwrap_or_else(|| mix(card, p.text, 0.045)), accent: p.accent, fg: p.text, dim: p.dim, off: up(0.2), square: s.square(), glass, light, themed: false, online: None, good, warn, bad, on_accent: white };
+        let up = |t: f32| mix(bg, base.text, t);
+        return Theme { bg, card, sep: custom_at(1).unwrap_or_else(|| up(0.1)), hover: custom_at(2).unwrap_or_else(|| mix(card, base.text, 0.045)), accent: p.accent, fg: p.text, dim: p.dim, off: custom_at(3).unwrap_or_else(|| up(0.2)), square: s.square(), glass, light, themed: false, online: None, good, warn, bad, on_accent: white };
     }
     // the slate of the glass; the solid colours stand in where nothing shines through
     let bg = glass::solid_base_color(if light { rgb(220, 228, 242) } else { rgb(34, 40, 58) }, None);
     let card = mix(bg, white, if light { 0.72 } else { 0.10 });
     let accent = custom_at(4).unwrap_or_else(|| if light { p.accent } else { mix(p.accent, white, 0.42) });
-    Theme { bg, card, sep: custom_at(1).unwrap_or_else(|| mix(card, p.text, 0.14)), hover: custom_at(2).unwrap_or_else(|| mix(card, p.text, 0.08)), accent, fg: p.text, dim: custom_at(6).unwrap_or_else(|| mix(bg, p.text, 0.66)), off: mix(card, p.text, 0.22), square: s.square(), glass, light, themed: false, online: None, good, warn, bad, on_accent: white }
+    Theme { bg, card, sep: custom_at(1).unwrap_or_else(|| mix(card, base.text, 0.14)), hover: custom_at(2).unwrap_or_else(|| mix(card, base.text, 0.08)), accent, fg: p.text, dim: custom_at(6).unwrap_or_else(|| mix(bg, base.text, 0.66)), off: custom_at(3).unwrap_or_else(|| mix(card, base.text, 0.22)), square: s.square(), glass, light, themed: false, online: None, good, warn, bad, on_accent: white }
 }
 
 pub(super) fn theme() -> Theme {
@@ -403,6 +404,46 @@ mod tests {
             assert_eq!(t.dim, base.dim);
             assert_eq!(t.accent, base.accent);
             assert_eq!(t.off, base.active);
+        }
+    }
+
+    #[test]
+    fn theme_for_without_custom_bg_respects_individual_overrides_and_text_only() {
+        use winrust_common::style::{ALL, PALS, Pal, Style};
+        let base = &PALS[ALL.iter().position(|&v| v == Style::Normal).unwrap()];
+        let base_card = mix(base.bg, base.text, 0.06);
+
+        // No custom bg: only sep/hover/active/accent/dim set -> exercises both solid and Aurora branches.
+        let mut custom = [u32::MAX; 8];
+        custom[1] = rgb(80, 90, 100);
+        custom[2] = rgb(40, 50, 60);
+        custom[3] = rgb(70, 75, 80);
+        custom[4] = rgb(250, 120, 30);
+        custom[6] = rgb(150, 160, 170);
+        let p = Pal { line: custom[1], hover: custom[2], active: custom[3], accent: custom[4], dim: custom[6], ..*base };
+
+        for aurora_on in [false, true] {
+            let t = theme_for(&p, Style::Normal, Some(custom), aurora_on, base_card);
+            assert_eq!(t.glass, aurora_on);
+            assert_eq!(t.sep, custom[1]);
+            assert_eq!(t.hover, custom[2]);
+            assert_eq!(t.off, custom[3]);
+            assert_eq!(t.accent, custom[4]);
+            assert_eq!(t.dim, custom[6]);
+        }
+
+        // Only text set (no custom bg): fg changes, but derived sep/hover/off/dim stay anchored to base.text.
+        let mut only_text = [u32::MAX; 8];
+        only_text[5] = rgb(10, 220, 10);
+        let p_text = Pal { text: only_text[5], ..*base };
+        for aurora_on in [false, true] {
+            let def = theme_for(base, Style::Normal, None, aurora_on, base_card);
+            let t = theme_for(&p_text, Style::Normal, Some(only_text), aurora_on, base_card);
+            assert_eq!(t.fg, only_text[5]);
+            assert_eq!(t.sep, def.sep);
+            assert_eq!(t.hover, def.hover);
+            assert_eq!(t.off, def.off);
+            assert_eq!(t.dim, def.dim);
         }
     }
 }
