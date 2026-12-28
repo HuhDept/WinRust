@@ -67,9 +67,7 @@ fn shell_nav_menu(h: HWND, path: &Path, pinned: bool, onedrive: Option<(u32, &st
     if can_make_shortcuts(&paths, path) { extra.push((MENU_SHORTCUT_DESKTOP, send_to_desktop_label())); }
     if pinned { extra.push((MENU_PIN, pins::Action::Unpin.label())); }
     extra.extend(onedrive);
-    if path.is_absolute() {
-        extra.push((MENU_LABEL, labels::menu_label()));
-    }
+    if path.is_absolute() { extra.push((MENU_LABEL, labels::menu_label())); }
     sh::show(h, &paths, &extra, (!extra.is_empty()).then_some(at), false)
 }
 
