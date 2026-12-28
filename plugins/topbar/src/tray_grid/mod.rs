@@ -190,13 +190,13 @@ mod tests {
         // Symmetric discharging battery (64x32, optical axis at y=16).
         let dis = glyph::fit_optical_rect(cell, 64, 32, 16.0, 50, 28).unwrap();
         assert_eq!((dis.right - dis.left, dis.bottom - dis.top), (50, 25));
-        assert!((dis.top + dis.bottom - (cell.top + cell.bottom)).abs() <= 1, "dis={dis:?}");
+        assert!((dis.top + dis.bottom - (cell.top + cell.bottom)).abs() <= 1, "dis=({}, {}, {}, {})", dis.left, dis.top, dis.right, dis.bottom);
 
         // Charging battery with top-protruding bolt (64x44, body occupies y=12..44 so optical axis is y=28).
         let chg = glyph::fit_optical_rect(cell, 64, 44, 28.0, 50, 28).unwrap();
         assert_eq!(chg.right - chg.left, dis.right - dis.left);
         // Bottom edge of the battery body matches discharging within 1 px (not pushed down by bolt).
-        assert!((chg.bottom - dis.bottom).abs() <= 1, "chg={chg:?} dis={dis:?}");
+        assert!((chg.bottom - dis.bottom).abs() <= 1, "chg=({}, {}, {}, {}) dis=({}, {}, {}, {})", chg.left, chg.top, chg.right, chg.bottom, dis.left, dis.top, dis.right, dis.bottom);
         // Optical axis in destination pixels lands on cell vertical center (64.0).
         let chg_axis = chg.top as f32 + 28.0 * ((chg.bottom - chg.top) as f32 / 44.0);
         assert!((chg_axis - 64.0).abs() <= 0.6, "chg_axis={chg_axis}");
@@ -212,8 +212,8 @@ mod tests {
         assert!(clamped.top >= tight.top && clamped.bottom <= tight.bottom);
 
         // Degenerate dimensions return None.
-        assert_eq!(glyph::fit_optical_rect(cell, 0, 32, 16.0, 50, 28), None);
-        assert_eq!(glyph::fit_optical_rect(cell, 32, 32, 16.0, 0, 28), None);
+        assert!(glyph::fit_optical_rect(cell, 0, 32, 16.0, 50, 28).is_none());
+        assert!(glyph::fit_optical_rect(cell, 32, 32, 16.0, 0, 28).is_none());
         assert_eq!(ink_text_dy(4, 2), 1);
     }
 
@@ -247,7 +247,7 @@ mod tests {
             let mask = glyph::measure_mask(face, ch)
                 .unwrap_or_else(|| panic!("expected ink mask for U+{:04X} in {face}", ch as u32));
             let dst = glyph::fit_optical_rect(cell, mask.w, mask.h, mask.em_center_y, 50, 28).unwrap();
-            assert!(dst.top >= cell.top && dst.bottom <= cell.bottom, "U+{:04X} out of cell: {dst:?}", ch as u32);
+            assert!(dst.top >= cell.top && dst.bottom <= cell.bottom, "U+{:04X} out of cell: ({}, {}, {}, {})", ch as u32, dst.left, dst.top, dst.right, dst.bottom);
         }
     }
 }
