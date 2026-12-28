@@ -583,6 +583,7 @@ mod tests {
             play_back_with(&path, |entry| {
                 restore_with(
                     entry,
+                    |_, _| unreachable!(),
                     |prog, args| {
                         cmds.push((prog.to_string(), args.iter().map(|s| s.to_string()).collect::<Vec<_>>()));
                         Ok(())
@@ -602,6 +603,7 @@ mod tests {
             play_back_with(&path, |entry| {
                 restore_with(
                     entry,
+                    |_, _| unreachable!(),
                     |prog, args| {
                         cmds.push((prog.to_string(), args.iter().map(|s| s.to_string()).collect::<Vec<_>>()));
                         Ok(())
