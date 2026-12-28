@@ -2,7 +2,9 @@ use crate::autostart::{autostart, claim_autostart, launch};
 use crate::overlay::{start_app_runtime, start_shell_explorer};
 use crate::restarts::{Restarts, still_starting};
 use crate::{NO_WINDOW, quiet};
-use std::{os::windows::process::CommandExt, path::{Path, PathBuf}, ptr, thread, time::{Duration, Instant}};
+use std::{os::windows::process::CommandExt, path::{Path, PathBuf}, ptr, sync::atomic::{AtomicBool, Ordering::Relaxed}, thread, time::{Duration, Instant}};
+
+static PARK_HOOKS_ACTIVE: AtomicBool = AtomicBool::new(false);
 use windows_sys::{
     core::BOOL,
     Win32::{
@@ -105,8 +107,21 @@ pub(crate) fn watch_stray_windows(park_minimized: bool) {
         if id_object == OBJID_WINDOW && id_child == CHILDID_SELF as i32 { unsafe { park_window(h) }; }
     }
     thread::spawn(move || unsafe {
-        let _show = WinEventHook::install(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, Some(if park_minimized { on_show_shell } else { on_show }));
-        let _min = park_minimized.then(|| WinEventHook::install(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZESTART, Some(on_minimize)));
+        struct ActiveGuard(bool);
+        impl Drop for ActiveGuard {
+            fn drop(&mut self) {
+                if self.0 { PARK_HOOKS_ACTIVE.store(false, Relaxed); }
+            }
+        }
+        let show = WinEventHook::install(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, Some(if park_minimized { on_show_shell } else { on_show }));
+        let min = park_minimized.then(|| WinEventHook::install(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZESTART, Some(on_minimize)));
+        let active = park_minimized && show.is_some() && min.as_ref().is_some_and(Option::is_some);
+        if park_minimized && !active {
+            log(&format!("shell: WinEventHook install incomplete (show={} min={}); using periodic park fallback", show.is_some(), min.as_ref().is_some_and(Option::is_some)));
+        }
+        if active { PARK_HOOKS_ACTIVE.store(true, Relaxed); }
+        let _guard = ActiveGuard(active);
+        if show.is_none() && !min.as_ref().is_some_and(Option::is_some) { return; }
         let mut m: MSG = std::mem::zeroed();
         while winrust_common::msg::next(&mut m) { TranslateMessage(&m); DispatchMessageW(&m); }
     });
@@ -256,6 +271,11 @@ pub(crate) fn hotkey_loop() {
     }
 }
 
+/// Bounds the supervisor wait to 1 s when the minimized-window WinEvent hooks are not active so periodic `EnumWindows(park)` still runs.
+pub(crate) fn park_poll_wait_ms(base_ms: u32, hooks_active: bool) -> u32 {
+    if hooks_active { base_ms } else { base_ms.min(1_000) }
+}
+
 /// Keeps topbar alive via `WaitForMultipleObjects` on its process handle (0% CPU at rest and instant recovery when
 /// accessible; bounded 1 s fallback if `topbar.exe` is elevated and refuses `SYNCHRONIZE` under UIPI). If it will not
 /// stay up, hands the session to explorer.exe and ends the shell.
@@ -268,7 +288,12 @@ pub(crate) fn supervise() {
     loop {
         let bar_state = sync_window_handle(&mut bar_h, bar_hwnd());
         let extra = bar_h.as_ref().map_or(ptr::null_mut(), ProcHandle::raw);
-        let outcome = wait_handles(stop.as_ref(), &[extra], shell_wait_ms(ShellWaitInput { bar: bar_state, misses }));
+        let hooks_active = PARK_HOOKS_ACTIVE.load(Relaxed);
+        let wait_ms = park_poll_wait_ms(shell_wait_ms(ShellWaitInput { bar: bar_state, misses }), hooks_active);
+        let outcome = wait_handles(stop.as_ref(), &[extra], wait_ms);
+        if !hooks_active || !PARK_HOOKS_ACTIVE.load(Relaxed) {
+            unsafe { EnumWindows(Some(park), 0) };
+        }
         let handle_exited = matches!(outcome, WaitOutcome::Signaled(1));
         if handle_exited { bar_h = None; }
         let up_now = bar_up();
@@ -334,5 +359,13 @@ mod tests {
         // a shortcut another program now owns keeps its pending state instead of being dropped
         assert_eq!(hotkey_applied(win_e, win_d, false), win_e);
         assert!(wants_hotkey(hotkey_applied(win_e, win_d, false), win_d));
+    }
+
+    #[test]
+    fn park_poll_wait_only_caps_when_hooks_are_inactive() {
+        assert_eq!(park_poll_wait_ms(u32::MAX, true), u32::MAX);
+        assert_eq!(park_poll_wait_ms(3_000, true), 3_000);
+        assert_eq!(park_poll_wait_ms(u32::MAX, false), 1_000);
+        assert_eq!(park_poll_wait_ms(500, false), 500);
     }
 }
