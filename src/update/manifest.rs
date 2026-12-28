@@ -90,6 +90,9 @@ fn parse(text: &str) -> Result<Manifest, String> {
         }
         files.push((sha.to_ascii_lowercase(), name.to_string()));
     }
+    if files.is_empty() {
+        return Err("manifest has no files".into());
+    }
     Ok(Manifest { version: version.to_string(), files })
 }
 
