@@ -97,7 +97,13 @@ mod tests {
     }
 }
 
-/// The day the reminders are for: the one clicked in the month, else today.
+/// The calendar's today, for its mark, the count of days and the keys: by the bar's clock, which may have a UTC offset of its own.
+pub(super) fn cal_today() -> (i32, i32, i32) {
+    let t = unsafe { display_now() };
+    (t.wYear as i32, t.wMonth as i32, t.wDay as i32)
+}
+
+/// The day the reminders are for: the one clicked in the month, else today by the system's clock, which they go off by.
 pub(super) fn pick_day() -> (i32, i32, i32) {
     let p = SELDAY.get();
     if p.0 == 0 { let n = crate::rem::now(); (n.0, n.1, n.2) } else { p }
@@ -181,7 +187,7 @@ pub(super) fn lunar_day(y: i32, m: i32, d: i32, traditional: bool) -> Option<Str
 
 /// Today's full lunar date, shown in the header while the current month is open.
 pub(super) fn lunar_today(y: i32, m: i32, traditional: bool) -> Option<String> {
-    let n = crate::rem::now();
+    let n = cal_today();
     if (n.0, n.1) != (y, m) { return None; }
     let l = crate::lunar::from_solar(n.0, n.1 as u32, n.2 as u32)?;
     Some(crate::lunar::full_label(&l, traditional))
@@ -259,7 +265,6 @@ pub(super) unsafe fn wheel_notes(hw: HWND, mut pt: POINT, delta: i16) {
 }
 
 pub(super) fn refresh_calendar() -> bool {
-    let n = crate::rem::now();
     let picked = pick_day();
     let month = CAL.get();
     let mini = CAL_MINI.get();
@@ -280,7 +285,7 @@ pub(super) fn refresh_calendar() -> bool {
         })
     };
     let next = CalendarPage {
-        month, today: (n.0, n.1, n.2), picked, mini, layout: (cm.clock_h, cm.show_rem, cm.show_notifs, cm.total_h), scale: sc(96),
+        month, today: cal_today(), picked, mini, layout: (cm.clock_h, cm.show_rem, cm.show_notifs, cm.total_h), scale: sc(96),
         every: REM_EVERY.get(),
         marks: if !cm.show_rem && !mini { 0 } else { crate::rem::marked_days(month) },
         days: crate::days::of_month(month),
