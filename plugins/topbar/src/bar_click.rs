@@ -189,7 +189,7 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
                         BTNS.with_borrow(|buttons| can_infer_active_window(fg, crate::fullscreen::desktop_class(fg), own_stale, uncombine(), buttons))
                         && same_app_window(fg, w)
                     );
-                    toggle_window(w, fg, active && IsIconic(fg) == 0);
+                    toggle_window(w, fg, active && !crate::activate::needs_restore(fg));
                 }
                 _ => {}
             }
