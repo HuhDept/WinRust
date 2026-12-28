@@ -161,6 +161,27 @@ mod tests {
     }
 
     #[test]
+    fn wifi_retry_follows_the_saved_adapter_when_signal_order_changes() {
+        let a = GUID::from_u128(A);
+        let b = GUID::from_u128(B);
+        let scan = |signal| merge(vec![
+            ("one".into(), vec![net("home", signal, false, true, A)]),
+            ("two".into(), vec![net("home", 60, false, false, B)]),
+        ]);
+        NETS.set(scan(80));
+        assert!(ctx_items("home", &a).iter().any(|item| item.1 == 4));
+        assert!(!ctx_items("home", &b).iter().any(|item| item.1 == 4));
+
+        // The stronger row now borrows its saved flag. Neither the stale menu
+        // nor a new one on the unsaved adapter may offer an overwrite.
+        NETS.set(scan(40));
+        for g in [a, b] {
+            assert!(!ctx_items("home", &g).iter().any(|item| item.1 == 4));
+        }
+        NETS.take();
+    }
+
+    #[test]
     fn one_adapter_names_nothing_and_leaves_no_choice() {
         let nets = merge(vec![(String::new(), vec![net("home", 80, true, true, A), net("cafe", 30, false, false, A), net("work", 60, false, true, A)])]);
         assert_eq!(rows(&nets), [("home", 0x1111_1111, "", vec![]), ("work", 0x1111_1111, "", vec![0x1111_1111]), ("cafe", 0x1111_1111, "", vec![0x1111_1111])]);
