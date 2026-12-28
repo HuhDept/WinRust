@@ -123,7 +123,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         start_dir::append(m, &cur_dir());
         smart::add_menu(m);
         if !smart::enabled() {
-            menu::item(m, 47, "\u{E9D9}", t!("Автовычисление размеров папок", "Auto-calculate folder sizes", ar: "حساب أحجام المجلدات تلقائيًا", ja: "フォルダーサイズを自動計算", pt: "Calcular tamanho das pastas automaticamente", zh: "自动计算文件夹大小", es: "Calcular tamaño de carpetas automáticamente", de: "Ordnergrößen automatisch berechnen", fr: "Calculer automatiquement la taille des dossiers", tr: "Klasör boyutlarını otomatik hesapla", tw: "自動計算資料夾大小", ko: "폴더 크기 자동 계산", cs: "Automaticky počítat velikost složek", uk: "Автоматично обчислювати розміри тек"), auto_sizes_marker().exists());
+            menu::item(m, 47, "\u{E9D9}", t!("Автовычисление размеров папок", "Auto-calculate folder sizes", ar: "حساب أحجام المجلدات تلقائيًا", ja: "フォルダーサイズを自動計算", pt: "Calcular tamanho das pastas automaticamente", zh: "自动计算文件夹大小", es: "Calcular tamaño de carpetas automáticamente", de: "Ordnergrößen automatisch berechnen", fr: "Calculer automatiquement la taille des dossiers", tr: "Klasör boyutlarını otomatik hesapla", tw: "自動計算資料夾大小", ko: "폴더 크기 자동 계산", cs: "Automaticky počítat velikost složek", uk: "Автоматично обчислювати розміри тек", pl: "Automatycznie obliczaj rozmiary folderów"), auto_sizes_marker().exists());
         }
         menu::item(m, 49, "\u{E8B7}", t!("Открывать .zip файлы приложением по умолчанию", "Open .zip files with the default app", ar: "فتح ملفات .zip بالتطبيق الافتراضي", ja: ".zip ファイルを既定のアプリで開く", pt: "Abrir arquivos .zip com o aplicativo padrão", zh: "使用默认应用打开 .zip 文件", cs: "Otevírat soubory .zip ve výchozí aplikaci", es: "Abrir archivos .zip con la aplicación predeterminada", de: ".zip-Dateien mit der Standard-App öffnen", fr: "Ouvrir les fichiers .zip avec l’application par défaut", tr: ".zip dosyalarını varsayılan uygulamayla aç", tw: "使用預設應用程式開啟 .zip 檔案", ko: "기본 앱으로 .zip 파일 열기", uk: "Відкривати .zip файли програмою за замовчуванням", pl: "Otwieraj pliki .zip w domyślnej aplikacji"), zip_default_app());
         menu::item(m, 63, "\u{E74D}", ask_delete::label(), ask_delete::on());
@@ -188,7 +188,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         if disk.is_some() { menu::item(m, 6, "\u{EDA2}", t!("Занятое место (WinRust Disk)", "Disk usage (WinRust Disk)", ar: "استخدام القرص (WinRust Disk)", ja: "ディスク使用量 (WinRust Disk)", pt: "Uso do disco (WinRust Disk)", zh: "磁盘占用（WinRust Disk）", es: "Uso del disco (WinRust Disk)", de: "Speicherbelegung (WinRust Disk)", fr: "Utilisation du disque (WinRust Disk)", tr: "Disk kullanımı (WinRust Disk)", tw: "磁碟使用量（WinRust Disk）", uk: "Зайняте місце (WinRust Disk)", pl: "Użycie dysku (WinRust Disk)"), false); }
         menu::item(m, 5, "\u{E946}", t!("Свойства", "Properties", ar: "خصائص", ja: "プロパティ", pt: "Propriedades", zh: "属性", es: "Propiedades", de: "Eigenschaften", fr: "Propriétés", tr: "Özellikler", tw: "內容", uk: "Властивості", pl: "Właściwości"), false);
         menu::sep(m);
-        menu::item(m, 56, "\u{E710}", t!("Новый фенс", "New fence", ja: "フェンスを新規作成", pt: "Nova cerca", zh: "新建收纳格", es: "Nueva valla", de: "Neuer Fence", fr: "Nouvelle fence", tr: "Yeni çit", tw: "新建收納格", ko: "새 펜스", uk: "Новий фенс", pl: "Nowa zagroda"), false);
+        menu::item(m, 56, "\u{E710}", t!("Создать группу", "New fence", ja: "フェンスを新規作成", pt: "Nova cerca", zh: "新建收纳格", es: "Nueva valla", de: "Neuer Fence", fr: "Nouvelle fence", tr: "Yeni çit", tw: "新建收納格", ko: "새 펜스", uk: "Новий фенс", pl: "Nowa zagroda"), false);
         menu::sep(m);
         menu::item(m, 35, "\u{E7F4}", t!("Параметры экрана", "Display settings", ar: "إعدادات العرض", ja: "ディスプレイ設定", pt: "Configurações de exibição", zh: "显示设置", es: "Configuración de pantalla", de: "Anzeigeeinstellungen", fr: "Paramètres d’affichage", tr: "Ekran ayarları", tw: "顯示設定", uk: "Параметри екрана", pl: "Ustawienia ekranu"), false);
         menu::item(m, 36, "\u{E771}", t!("Персонализация", "Personalize", ar: "إضفاء طابع شخصي", ja: "個人用設定", pt: "Personalizar", zh: "个性化", es: "Personalizar", de: "Anpassen", fr: "Personnaliser", tr: "Kişiselleştir", tw: "個人化", uk: "Персоналізація", pl: "Personalizuj"), false);
@@ -226,7 +226,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         45 => toggle_bin_hidden(), // the reload below adds or removes the Recycle Bin row (#1073)
         68 => toggle_sysicons(), // the reload below adds or removes the system rows
 56 => { fences::create(h, Some(at)); return; } // a new fence next to the pointer
-        _ if (viewmode::FIRST..=viewmode::CHECKS).contains(&(id as usize)) => return viewmode::pick(h, id as usize),
+        _ if (viewmode::FIRST..=date_format::LAST).contains(&(id as usize)) => return viewmode::pick(h, id as usize),
         _ if (selmenu::ALL..=selmenu::INVERT).contains(&(id as usize)) => return selmenu::pick(id as usize),
         _ if (ownstyle::FIRST..=ownstyle::LAST).contains(&(id as usize)) => return ownstyle::pick(h, id as usize),
         _ if (start_dir::FIRST..=start_dir::LAST).contains(&(id as usize)) => return start_dir::pick(h, id as usize, &dir),
@@ -340,12 +340,12 @@ mod tests {
             45, 46, 47, 48, 49, 57, 58, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 90, 91,
         ];
         for &id in bg_ids {
-            assert!(!(viewmode::FIRST..=viewmode::CHECKS).contains(&id), "bg_menu id {id} collides with viewmode");
+            assert!(!(viewmode::FIRST..=date_format::LAST).contains(&id), "bg_menu id {id} collides with viewmode");
             assert!(!(ownstyle::FIRST..=ownstyle::LAST).contains(&id), "bg_menu id {id} collides with ownstyle");
         }
-        assert!((viewmode::FIRST..=viewmode::CHECKS).contains(&viewmode::ICONS_ONLY));
+        assert!((viewmode::FIRST..=date_format::LAST).contains(&viewmode::ICONS_ONLY));
         assert!(!(ownstyle::FIRST..=ownstyle::LAST).contains(&viewmode::ICONS_ONLY));
-        assert!((viewmode::FIRST..=viewmode::CHECKS).contains(&viewmode::SHORTCUT_ARROWS));
+        assert!((viewmode::FIRST..=date_format::LAST).contains(&viewmode::SHORTCUT_ARROWS));
         assert!(!(ownstyle::FIRST..=ownstyle::LAST).contains(&viewmode::SHORTCUT_ARROWS));
     }
 }

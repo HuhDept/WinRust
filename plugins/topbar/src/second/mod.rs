@@ -236,6 +236,7 @@ mod clock_width;
 mod draw;
 mod fades;
 mod layout;
+mod tray_prefs;
 mod monitors;
 mod search;
 mod vertical;
