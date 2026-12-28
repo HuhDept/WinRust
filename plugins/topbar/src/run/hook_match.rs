@@ -202,6 +202,12 @@ pub(super) fn alt_down_after(seen: u8, vk: u32, down: bool) -> u8 {
     if down { seen | bit } else { seen & !bit }
 }
 
+/// Whether Alt+Tab opens our switcher. Switched off, the keys go to Windows' own, which Explorer draws: without Explorer
+/// Windows only flips blindly to the next window, so ours stays. A switcher of ours that is open keeps its keys.
+pub(super) fn own_alt_tab(off: bool, explorer_up: bool, open: bool) -> bool {
+    !off || !explorer_up || open
+}
+
 /// Stuck Win keys to release on a non-Win key-down or foreground switch, skipping remote desktop sessions.
 pub(super) fn win_recovery_mask(seen: u8, system: u8, remote_fg: bool) -> u8 {
     if remote_fg { return 0; }
