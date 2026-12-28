@@ -68,7 +68,8 @@ pub(super) unsafe fn paint_bar(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic }; // a pin whose icon failed to load (#91)
             // no pop-in: an icon is always drawn at the size it was loaded at (the 260 ms zoom read as "the icons
             // changed size when the app opened")
-            let full = if titles { fit::side_icon(l.bw, icon_px().min(labeled_icon_cap()), sc(2)) } else { icon_px().min(l.bw - sc(6)) };
+            let want = bar_compact_icon();
+            let full = fit::side_compact_icon(want, l.bw, rgt - lft, fit::side_paint_air(want, l.bw, icon_air()), sc(12));
             let isz = (full as f32 * (1.0 - 0.10 * tp)) as i32;
             let (pl, gl) = bar_label_pad();
             let icx = if titles { lft + pl + full / 2 } else { cx };
