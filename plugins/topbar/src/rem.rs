@@ -208,8 +208,8 @@ fn tell_missed(n: When) -> When {
     let mut lines = missed_since(&LIST.lock().unwrap(), TOLD.get(), n);
     if !lines.is_empty() {
         // not while nobody would see it: the bar is starting, a panel is open, the screen is locked or a program fills it
-        let mut quns = 0;
-        let away = unsafe { windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut quns) } >= 0 && matches!(quns, 1..=4); // QUNS_NOT_PRESENT..=QUNS_PRESENTATION_MODE
+        // Effective QUNS (#4136): QUNS_NOT_PRESENT..=QUNS_PRESENTATION_MODE, with a framed app window's busy/D3D report read as accepting
+        let away = unsafe { crate::effective_quns() }.is_some_and(|q| matches!(q, 1..=4));
         if away || crate::BAR.load(Relaxed) == 0 || crate::FULLSCREEN.load(Relaxed) || crate::fly::any_open() {
             return TOLD.get(); // asked again the next second
         }
