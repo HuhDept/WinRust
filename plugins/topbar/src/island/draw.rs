@@ -179,6 +179,24 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
                         }
                     }
                 }
+                // the mods' widgets in the strip the island grew for them (layout::MOD_ROW): pills like the bar's, in the
+                // island's own colours, until the row is full
+                let mods = crate::widgets::mod_lines();
+                if !mods.is_empty() {
+                    let row = RECT { left: sc(16), top: h - sc(44), right: w - sc(16), bottom: h - sc(28) };
+                    let badge = wash(0.1);
+                    let mut x = row.left;
+                    for line in &mods {
+                        let need = crate::widgets::island_line_width(dc, fonts.small, line) + sc(16);
+                        let r = RECT { left: x, right: (x + need).min(row.right), ..row };
+                        if r.right - r.left < sc(30) {
+                            break; // no room left for another widget
+                        }
+                        round_fill(dc, r, badge, sc(9) as f32);
+                        crate::widgets::island_paint(dc, fonts.small, line, RECT { left: r.left + sc(8), right: r.right - sc(8), ..row }, badge, white);
+                        x = r.right + sc(5);
+                    }
+                }
             }
         }
         if has_controls(h) {

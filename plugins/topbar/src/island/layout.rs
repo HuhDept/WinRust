@@ -166,7 +166,12 @@ pub(super) fn target(open: bool, hud: bool, rest: u32, timer: bool, covered: boo
     }
 }
 
-pub(super) fn dims(s: Size, wide: bool, has_media: bool) -> (f32, f32) {
+/// The height the mods' widget row adds to the open island without a player: the row sits under the buttons, in the
+/// space that opens above the date line.
+pub(super) const MOD_ROW: f32 = 18.0;
+
+/// `mods`: the mods have widget lines to show, so the open island without a player is `MOD_ROW` taller.
+pub(super) fn dims(s: Size, wide: bool, has_media: bool, mods: bool) -> (f32, f32) {
     let (w, h) = match s {
         Size::Hidden => (NUB.0, 2.0),
         Size::Nub => NUB,
@@ -176,6 +181,7 @@ pub(super) fn dims(s: Size, wide: bool, has_media: bool) -> (f32, f32) {
         Size::Hud => return alert_dims(alert_scale(), notch()),
         Size::Expanded if winrust_common::style::caelestia() => super::dashboard::size(),
         Size::Expanded if has_media => EXPANDED,
+        Size::Expanded if mods => (EXPANDED_IDLE.0, EXPANDED_IDLE.1 + MOD_ROW),
         Size::Expanded => EXPANDED_IDLE,
         Size::Agent => COMPACT_STATS,
         Size::Card => card::SIZE,

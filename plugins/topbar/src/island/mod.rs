@@ -345,6 +345,13 @@ mod tests {
     }
 
     #[test]
+    fn the_open_island_grows_for_the_mods_widgets() {
+        assert_eq!(dims(Size::Expanded, false, false, false), EXPANDED_IDLE);
+        assert_eq!(dims(Size::Expanded, false, false, true), (EXPANDED_IDLE.0, EXPANDED_IDLE.1 + MOD_ROW), "the mods' row");
+        assert_eq!(dims(Size::Expanded, false, true, true), EXPANDED, "a player keeps its own height");
+    }
+
+    #[test]
     fn minutes_and_seconds() {
         assert_eq!((mmss(0), mmss(59_999), mmss(600_000), mmss(-5)), ("0:00".into(), "0:59".into(), "10:00".into(), "0:00".into()));
     }
