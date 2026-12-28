@@ -189,6 +189,7 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     unsafe { PostMessageW(hw as HWND, wm::WM_UI, 7, 0) };
                 });
             }
+            20 if ui::nav_path(lp as usize).is_some_and(|p| p.as_os_str() == ui::SAVENET) => { if let Some(p) = ui::place_to_save() { edit_pin(h, &p, pins::Action::Pin); } }
             20 if ui::nav_path(lp as usize).is_some_and(|p| p.as_os_str() == ui::RECENT) => show_recent(h),
             20 if ui::nav_path(lp as usize).is_some_and(|p| p.as_os_str() == ui::FAVORITES) => labels::flip_folded(),
             20 => { if let Some(p) = ui::nav_path(lp as usize) { if is_bin(&p) { activate(h, p, true); } else { open_path(h, p); } } } // a folder in the left pane

@@ -190,6 +190,7 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
     }
     if FULLSCREEN.swap(fs, Relaxed) != fs {
         island::wake(); // hides over a fullscreen app, comes back after it
+        notify_ui::on_fullscreen(fs);
         if fs {
             mac::corner_hide(); // at once: the screen's corner is the film's (its "leave full screen" is often there)
             // a menu still open here is on another monitor's bar (flyout_holds_bar): the game does not need that screen
@@ -203,6 +204,7 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
             // (the "windows under the taskbar after a fullscreen video" report). One place() now, and the gate
             // is fresh for whatever Explorer answers with.
             reset_drift_gate();
+            hide_taskbar_if_shown();
             place(hwnd);
         }
         bar_anim(hwnd);

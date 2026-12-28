@@ -255,7 +255,7 @@ unsafe fn monitor_rect_from(hmon: HMONITOR) -> [i32; 4] {
     if GetMonitorInfoW(hmon, &mut mi) != 0 { let r = mi.rcMonitor; [r.left, r.top, r.right, r.bottom] } else { barmon::rect() }
 }
 impl AppBarHost for LiveHost {
-    fn is_own_bar(&self, hwnd: isize) -> bool { let h = hwnd as HWND; !h.is_null() && (hwnd == BAR.load(Relaxed) || second::is_bar(h)) }
+    fn is_own_bar(&self, hwnd: isize) -> bool { let h = hwnd as HWND; !h.is_null() && (hwnd == BAR.load(Relaxed) || hwnd == OWN_APPBAR.load(Relaxed) || second::is_bar(h)) }
     fn monitor_of(&self, rc: [i32; 4]) -> [i32; 4] { unsafe { monitor_rect_from(MonitorFromRect(&RECT { left: rc[0], top: rc[1], right: rc[2], bottom: rc[3] }, MONITOR_DEFAULTTONEAREST)) } }
     fn primary_mon(&self) -> [i32; 4] { unsafe { monitor_rect_from(MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY)) } }
     fn own_work(&self, mon: [i32; 4]) -> [i32; 4] { unsafe { placement::own_work_for(mon) } }

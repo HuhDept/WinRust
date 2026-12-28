@@ -36,6 +36,7 @@ struct St {
     list: Option<Option<Vec<store::IndexEntry>>>, // None: loading; Some(None): no connection
     filter: String,
     scroll: i32,
+    bar: store_scroll::Bar,
     hover: Option<Hit>,
     busy: bool,
     status: String,
@@ -63,6 +64,7 @@ pub unsafe fn open(_main: HWND) {
     let mut mi: MONITORINFO = zeroed(); mi.cbSize = size_of::<MONITORINFO>() as u32;
     GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY), &mut mi);
     let wa = mi.rcWork;
+    let sc = store_scroll::fit(sc, (AW, AH), &wa);
     let (w, h) = (((AW as f32 * sc) as i32).min(wa.right - wa.left), ((AH as f32 * sc) as i32).min(wa.bottom - wa.top));
     let title = wide(t!("Магазин приложений WinRust", "WinRust app store", ar: "متجر تطبيقات WinRust", ja: "WinRust アプリストア", pt: "Loja de apps da WinRust", zh: "WinRust 应用商店", cs: "Obchod s aplikacemi WinRust", es: "Tienda de apps de WinRust", de: "WinRust App-Store", fr: "Boutique d’applications WinRust", tr: "WinRust uygulama mağazası", tw: "WinRust 應用程式商店", ko: "WinRust 앱 스토어", uk: "Магазин застосунків WinRust", pl: "Sklep z aplikacjami WinRust"));
     let hw = CreateWindowExW(WS_EX_APPWINDOW, cls.as_ptr(), title.as_ptr(), WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU,
@@ -90,6 +92,10 @@ unsafe fn restyle(h: HWND) {
 
 unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if m == winrust_common::style::msg() { restyle(h); InvalidateRect(h, null(), 0); return 0; }
+    let bar = matches!(m, WM_MOUSEWHEEL | WM_KEYDOWN | WM_LBUTTONDOWN | WM_MOUSEMOVE | WM_LBUTTONUP | WM_CAPTURECHANGED).then(|| ss(|s| (s.bar, s.scale)));
+    if let Some((bar, scale)) = bar && bar.message(h, &view(shown().len()), scale, m, wp, lp, |b, pos| ss(|s| (s.bar, s.scroll) = (b, pos))) {
+        return 0;
+    }
     let pos = || ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
     match m {
         WM_NCHITTEST => {
@@ -108,13 +114,6 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
             1
         }
         WM_LBUTTONUP => { click(h, hit_at(pos().0, pos().1)); 0 }
-        WM_MOUSEWHEEL => {
-            let n = shown().len();
-            let d = ((wp >> 16) & 0xffff) as i16 as i32;
-            ss(|s| s.scroll = (s.scroll - d * 60 / 120).clamp(0, max_scroll(n)));
-            InvalidateRect(h, null(), 0);
-            0
-        }
         winrust_common::touch::WM_GESTURENOTIFY => { winrust_common::touch::allow_vertical_pan(h); DefWindowProcW(h, m, wp, lp) }
         winrust_common::touch::WM_GESTURE => {
             let dpi = (ss(|s| s.scale) * 96.0).round() as u32;
@@ -185,6 +184,11 @@ fn card_rect(k: usize, scroll: i32) -> (i32, i32, i32, i32) {
 fn max_scroll(n: usize) -> i32 {
     let rows = n.div_ceil(2) as i32;
     (rows * (CARD_H + GAP) - GAP + 8 - (AH - FOOT_H - GRID_TOP)).max(0)
+}
+
+/// The list as `store_scroll` sees it, for `n` cards.
+fn view(n: usize) -> store_scroll::View {
+    store_scroll::View { width: AW, side: 20, top: GRID_TOP, bottom: AH - FOOT_H - 8, max: max_scroll(n), step: 60, pos: ss(|s| s.scroll) }
 }
 
 fn button_rect(card: (i32, i32, i32, i32)) -> (i32, i32, i32, i32) {

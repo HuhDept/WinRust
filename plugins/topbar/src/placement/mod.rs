@@ -14,6 +14,7 @@ thread_local! {
 
 /// Reserves a strip on the bar's screen edge so maximized windows stay clear of it.
 pub(super) unsafe fn place(hwnd: HWND) {
+    if hwnd.is_null() { return; } // startup's status refresh asks with BAR not stored yet: a null bar is no AppBar and must not shift the work area
     apply_opacity(hwnd);
     let [mx, my, mr, mb] = barmon::rect();
     let (cx, cy) = (mr - mx, mb - my);

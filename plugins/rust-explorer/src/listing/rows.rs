@@ -3,6 +3,36 @@
 use super::{auto_sizes_marker, group_by, pictures, sort_and_regroup, sort_rows};
 use crate::*;
 
+/// A Shift-click moves the focus but leaves the start of the range on the last plain click.
+/// Preserve both across sort, grouping, and a background reload, even if a header moves.
+pub(super) struct RangeAnchor { focus: Option<String>, mark: Option<String> }
+
+impl RangeAnchor {
+    pub(super) fn capture(st: &State) -> Self {
+        let name = |i| usize::try_from(i).ok().and_then(|i: usize| st.rows.get(i)).filter(|r| !r.hdr).map(|r| r.name.clone());
+        Self {
+            focus: name(put(st.list, LVM_GETNEXTITEM, usize::MAX, LVNI_FOCUSED as isize)),
+            mark: name(put(st.list, LVM_GETSELECTIONMARK, 0, 0)),
+        }
+    }
+
+    pub(super) fn indices(&self, rows: &[Row]) -> (Option<usize>, Option<usize>) {
+        let find = |name: &String| rows.iter().position(|r| !r.hdr && &r.name == name);
+        let focus = self.focus.as_ref().and_then(find);
+        (focus, self.mark.as_ref().and_then(find).or(focus))
+    }
+}
+
+#[test]
+fn shift_anchor_stays_on_the_plain_click_even_when_focus_moves_and_a_header_has_the_same_name() {
+    let row = |name: &str, hdr| Row { display_date: None, name: name.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -1, hdr, grp: -1 };
+    let anchor = RangeAnchor { focus: Some("last".into()), mark: Some("first".into()) };
+    let rows = [row("first", true), row("last", false), row("middle", false), row("first", false)];
+    assert_eq!(anchor.indices(&rows), (Some(1), Some(3)));
+    assert_eq!(anchor.indices(&rows[..3]), (Some(1), Some(1)));
+    assert_eq!(anchor.indices(&rows[..1]), (None, None));
+}
+
 /// The list is sorted by Size and folder sizes keep arriving: sort again. Nothing to do in the thumbnail views, where
 /// sizes are not listed. False = a name box is open; its row must not move, so the caller tries again later.
 pub(crate) fn resort_by_size(list: HWND) -> bool {
@@ -16,7 +46,7 @@ pub(crate) fn resort_by_size(list: HWND) -> bool {
 /// Sorts the rows with the selection and the focus kept on the same items (by name), so the chosen rows stay chosen when
 /// they move. The rows of folded groups take part too (they are in `hidden`). Returns the number of rows.
 fn resort(list: HWND, col: usize, asc: bool) -> usize {
-    let (sel, focus) = ST.with_borrow(|st| {
+    let (sel, range) = ST.with_borrow(|st| {
         let mut sel = std::collections::HashSet::new();
         let mut i = -1isize;
         loop {
@@ -24,28 +54,27 @@ fn resort(list: HWND, col: usize, asc: bool) -> usize {
             let Some(r) = usize::try_from(i).ok().and_then(|i| st.rows.get(i)) else { break };
             if !r.hdr { sel.insert(r.name.clone()); }
         }
-        let fi = put(st.list, LVM_GETNEXTITEM, usize::MAX, LVNI_FOCUSED as isize);
-        let focus = usize::try_from(fi).ok().and_then(|i| st.rows.get(i)).filter(|r| !r.hdr).map(|r| r.name.clone());
-        (sel, focus)
+        (sel, RangeAnchor::capture(st))
     });
     let mut item: LVITEMW = unsafe { std::mem::zeroed() };
     item.stateMask = LVIS_SELECTED | LVIS_FOCUSED; // the old indices hold other rows now
     put(list, LVM_SETITEMSTATE, usize::MAX, &item as *const _ as isize);
     let n = ST.with_borrow_mut(|st| sort_and_regroup(st, col, asc));
-    let mut focus_idx = None;
+    let (focus_idx, mark_idx) = ST.with_borrow(|st| range.indices(&st.rows));
+    let mut first = None;
     ST.with_borrow(|st| {
         for (i, r) in st.rows.iter().enumerate() {
-            let is_focus = !r.hdr && focus.as_deref() == Some(r.name.as_str());
-            if is_focus { focus_idx = Some(i); }
+            let is_focus = Some(i) == focus_idx;
             let state = (if !r.hdr && sel.contains(&r.name) { LVIS_SELECTED } else { 0 })
                 | (if is_focus { LVIS_FOCUSED } else { 0 });
             if state == 0 { continue; }
+            first.get_or_insert(i);
             item.stateMask = state;
             item.state = state;
             put(list, LVM_SETITEMSTATE, i, &item as *const _ as isize);
         }
     });
-    put(list, LVM_SETSELECTIONMARK, 0, focus_idx.map_or(-1, |i| i as isize));
+    put(list, LVM_SETSELECTIONMARK, 0, mark_idx.or(first).map_or(-1, |i| i as isize));
     n
 }
 

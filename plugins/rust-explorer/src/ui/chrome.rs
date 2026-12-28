@@ -111,14 +111,7 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                     PRESS.set((CRUMB + i as i32, now()));
                     PostMessageW(GetParent(h), WM_UI, 21, i as isize); // a path part: go there
                 } else if inside(&l.pill, x, y) {
-                    // the rest of the pill: type a path (or refine the active search)
-                    if searching() {
-                        set_asking(true);
-                        crate::edits::update_search_hint();
-                    }
-                    let edit = ST.with(|c| c.try_borrow().map_or(ptr::null_mut(), |s| s.edit));
-                    SetFocus(edit);
-                    SendMessageW(edit, EM_SETSEL, 0, -1);
+                    if searching() { crate::edits::search_focus(); } else { crate::edits::address_focus(); }
                 }
                 InvalidateRect(h, ptr::null(), 0);
                 return 0;
