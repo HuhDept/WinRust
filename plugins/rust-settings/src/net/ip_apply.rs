@@ -13,7 +13,7 @@ use std::{
     time::Duration,
 };
 use windows_sys::Win32::Foundation::HWND;
-use winrust_common::ipv4_backup::{SavedIpv4, SavedIpv4Mode, ensure_backup};
+use winrust_common::ipv4_backup::{BackupState, SavedIpv4, SavedIpv4Mode, ensure_backup, has_valid_backup, remove_backup};
 
 static APPLYING: AtomicBool = AtomicBool::new(false);
 
@@ -133,25 +133,154 @@ pub(crate) fn run_cli(args: &[String]) -> i32 {
     if apply_ip(if_index, &config) { 0 } else { 1 }
 }
 
-fn snapshot_before_apply(if_index: u32) -> Option<(String, SavedIpv4)> {
+fn lookup_adapter(if_index: u32) -> Option<(String, Option<SavedIpv4>)> {
     let ad = super::adapters_without_internet().into_iter().find(|a| a.if_index == if_index)?;
     let mode = if ad.dhcp {
-        SavedIpv4Mode::Dhcp
+        Some(SavedIpv4Mode::Dhcp)
     } else {
-        let (addr, prefix, gateway) = current_ipv4_tuple(&ad)?;
-        SavedIpv4Mode::Static { addr, prefix, gateway }
+        current_ipv4_tuple(&ad).map(|(addr, prefix, gateway)| SavedIpv4Mode::Static { addr, prefix, gateway })
     };
-    Some((ad.guid, SavedIpv4 { if_index, mode }))
+    Some((ad.guid, mode.map(|mode| SavedIpv4 { if_index, mode })))
+}
+
+fn apply_ip_with(
+    if_index: u32,
+    config: &Ipv4Config,
+    lookup: impl Fn(u32) -> Option<(String, Option<SavedIpv4>)>,
+    has_backup: impl Fn(&str) -> bool,
+    mut persist_backup: impl FnMut(&str, SavedIpv4) -> BackupState,
+    mut delete_backup: impl FnMut(&str),
+    mut exec_netsh: impl FnMut(&[String]) -> bool,
+) -> bool {
+    let Some(args) = plan_netsh_args(if_index, config) else { return false };
+    let Some((guid, snapshot)) = lookup(if_index) else { return false };
+
+    let backup_state = if has_backup(&guid) {
+        BackupState::Existing
+    } else {
+        let Some(saved) = snapshot else { return false };
+        match persist_backup(&guid, saved) {
+            BackupState::Failed => return false,
+            state => state,
+        }
+    };
+
+    if !exec_netsh(&args) {
+        if backup_state == BackupState::Created {
+            delete_backup(&guid);
+        }
+        return false;
+    }
+    true
 }
 
 fn apply_ip(if_index: u32, config: &Ipv4Config) -> bool {
-    let Some(args) = plan_netsh_args(if_index, config) else { return false };
-    let snapshot = snapshot_before_apply(if_index);
-    if !run_netsh(&args) {
-        return false;
+    apply_ip_with(if_index, config, lookup_adapter, has_valid_backup, ensure_backup, remove_backup, run_netsh)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GUID: &str = "{11111111-2222-3333-4444-555555555555}";
+
+    fn sample_static() -> Ipv4Config {
+        Ipv4Config::Static { addr: Ipv4Addr::new(192, 168, 1, 50), prefix: 24, gateway: Some(Ipv4Addr::new(192, 168, 1, 1)) }
     }
-    if let Some((guid, saved)) = snapshot {
-        let _ = ensure_backup(&guid, saved);
+
+    #[test]
+    fn apply_aborts_without_netsh_when_snapshot_missing_and_no_prior_backup() {
+        let mut netsh_calls = 0usize;
+        let ok_missing_adapter = apply_ip_with(
+            4,
+            &sample_static(),
+            |_| None,
+            |_| false,
+            |_, _| BackupState::Created,
+            |_| {},
+            |_| { netsh_calls += 1; true },
+        );
+        assert!(!ok_missing_adapter);
+        assert_eq!(netsh_calls, 0);
+
+        let ok_unusable_snapshot = apply_ip_with(
+            4,
+            &sample_static(),
+            |_| Some((GUID.into(), None)),
+            |_| false,
+            |_, _| BackupState::Created,
+            |_| {},
+            |_| { netsh_calls += 1; true },
+        );
+        assert!(!ok_unusable_snapshot);
+        assert_eq!(netsh_calls, 0);
     }
-    true
+
+    #[test]
+    fn apply_aborts_without_netsh_when_backup_persist_fails() {
+        let mut netsh_calls = 0usize;
+        let saved = SavedIpv4 { if_index: 5, mode: SavedIpv4Mode::Dhcp };
+        let ok = apply_ip_with(
+            5,
+            &sample_static(),
+            |_| Some((GUID.into(), Some(saved))),
+            |_| false,
+            |_, _| BackupState::Failed,
+            |_| {},
+            |_| { netsh_calls += 1; true },
+        );
+        assert!(!ok);
+        assert_eq!(netsh_calls, 0);
+    }
+
+    #[test]
+    fn apply_rolls_back_newly_created_backup_when_netsh_fails() {
+        let saved = SavedIpv4 { if_index: 5, mode: SavedIpv4Mode::Dhcp };
+        let mut removed = Vec::<String>::new();
+        let mut netsh_calls = 0usize;
+        let ok = apply_ip_with(
+            5,
+            &sample_static(),
+            |_| Some((GUID.into(), Some(saved))),
+            |_| false,
+            |_, _| BackupState::Created,
+            |g| removed.push(g.to_string()),
+            |_| { netsh_calls += 1; false },
+        );
+        assert!(!ok);
+        assert_eq!(netsh_calls, 1);
+        assert_eq!(removed, vec![GUID.to_string()]);
+    }
+
+    #[test]
+    fn apply_proceeds_with_prior_valid_backup_and_preserves_it_on_netsh_failure() {
+        let mut persist_calls = 0usize;
+        let mut netsh_calls = 0usize;
+        let ok = apply_ip_with(
+            5,
+            &sample_static(),
+            |_| Some((GUID.into(), None)),
+            |g| g == GUID,
+            |_, _| { persist_calls += 1; BackupState::Created },
+            |_| panic!("must not remove existing backup"),
+            |_| { netsh_calls += 1; true },
+        );
+        assert!(ok);
+        assert_eq!(persist_calls, 0);
+        assert_eq!(netsh_calls, 1);
+
+        let mut removed = Vec::<String>::new();
+        let ok_fail = apply_ip_with(
+            5,
+            &sample_static(),
+            |_| Some((GUID.into(), None)),
+            |g| g == GUID,
+            |_, _| { persist_calls += 1; BackupState::Created },
+            |g| removed.push(g.to_string()),
+            |_| false,
+        );
+        assert!(!ok_fail);
+        assert_eq!(persist_calls, 0);
+        assert!(removed.is_empty());
+    }
 }
