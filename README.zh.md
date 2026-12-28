@@ -104,7 +104,7 @@ Windows 搜索是可选项：在精简过的 Windows 上（例如去掉 Windows 
 
 **自动更新：** 首次安装后，计划任务 `WinRust-update`（以 SYSTEM 运行，不弹 UAC）会在开机时及联网后每小时检查最新版本（并在后台触发 `rs-du` 的 30 天隔离区清理）。它下载新的 `WinRust.exe`（以及版本单独附带的程序），用项目密钥签名的清单逐个校验文件（被篡改或未签名的版本会被拒绝）；然后新的 `WinRust.exe` 会替换与其内置版本不同的已安装程序。只替换已经安装过的文件。正在运行的程序会在下次启动（登录或重启）时换到新版本。日志：`%ProgramData%\plugin-launcher\install.log`（`autoupdate:` 开头的行）。想关掉它，就在「任务计划程序」里禁用 `WinRust-update` 任务；**全部移除**会删除这个任务。
 
-**最新合并构建：** 每次推送到 `main` 都会在 **Actions → `build`** 上传 **`WinRust`**（x64）和 **`WinRust-arm64`** 产物，方便在正式版前测试已合并修复。您也可以在 **WinRust 设置 → WinRust 更新** 或 **WinRust Updater** 中开启 **接收开发者构建**（默认关闭）：后台检查保持匿名且仅通知，下载在非提权的设置中通过 Git for Windows / Git Credential Manager 执行并校验 SHA-256（在 CI 构建具备发布者签名前需要手动安装），关闭时可选择恢复已签名的稳定版或等待下一个稳定版发布。
+**最新合并构建：** 每次推送到 `main` 都会在 **Actions → `build`** 上传 **`WinRust`**（x64）和 **`WinRust-arm64`** 产物，方便在正式版前测试已合并修复。您也可以在 **WinRust 设置 → WinRust 更新** 或 **WinRust Updater** 中开启 **接收开发者构建**（默认关闭）。更新检查以匿名方式进行。开启自动更新并关闭「仅通知」后，WinRust 会自动安装签名验证通过的版本。未签名的 Actions 构建通过 Git Credential Manager 以普通用户权限下载，每次安装都需要确认。关闭时可选择恢复已签名的稳定版或等待下一个稳定版发布。
 
 **手动更新：** 从 releases 页面下载新的 `WinRust.exe`，以管理员身份运行，选要更新或安装的组件。更新时已安装的 `rust-explorer` 默认保持勾选。你的设置和保存下来的 Windows 原值都会保留。
 

@@ -97,9 +97,14 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                         Tone::Todo => (if t.themed { t.warn } else { t.accent }, false),
                         Tone::Off => (t.dim, false),
                     };
-                    let lw = text_width(mem, body, label).min((inner.right - inner.left) / 2);
-                    ink.body(14.5, label, RECT { right: inner.left + lw, ..inner }, t.fg, DT_LEFT);
-                    ink.body(14.5, value, RECT { left: inner.left + lw + p(16), right: inner.right - if check { p(22) } else { 0 }, ..inner }, color, DT_RIGHT);
+                    let vr = inner.right - if check { p(22) } else { 0 };
+                    // with a hint the value is short and the label a long title: the label gets the rest
+                    let lr = match hint {
+                        Some(_) => (vr - text_width(mem, body, value) - p(16)).max(inner.left),
+                        None => inner.left + text_width(mem, body, label).min((inner.right - inner.left) / 2),
+                    };
+                    row_label(ink, label, hint, r, RECT { right: lr, ..inner }, t.fg, t.dim, &p);
+                    ink.body(14.5, value, RECT { left: lr + p(16), right: vr, ..inner }, color, DT_RIGHT);
                     if check {
                         ink.icon(13.0, "\u{E73E}", inner, color, DT_RIGHT);
                     }

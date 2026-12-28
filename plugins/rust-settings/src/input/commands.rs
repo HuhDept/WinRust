@@ -212,6 +212,9 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                     Cmd::WinRustDevDownload => download_dev_build(hwnd),
                     Cmd::WinRustDevOpenUrl(url) => open_dev_url(&url),
                     Cmd::WinRustDevOpenFolder(dir) => open_dev_folder(&dir),
+                    Cmd::WinRustDevInstallSigned(sha, rid) => install_signed_dev(sha, rid),
+                    Cmd::WinRustDevInstallUnsigned => install_unsigned_dev(hwnd),
+                    Cmd::WinRustDevReturnStable => toggle_dev_channel(hwnd),
                     Cmd::Check => {
                         wu::check(ping);
                         ping();
@@ -242,6 +245,11 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                         }
                     }
                     Cmd::NativeSettings(uri) => winrust_common::settings::open_native(uri),
+                    Cmd::AdapterStatus(guid, up) => {
+                        if !net::status::open(hwnd, &guid, up) {
+                            say(t!("Не удалось открыть состояние адаптера", "Could not open adapter status", ar: "تعذّر فتح حالة المحوّل", ja: "アダプターの状態を開けませんでした", pt: "Não foi possível abrir o status do adaptador", zh: "无法打开适配器状态", cs: "Nepodařilo se otevřít stav adaptéru", es: "No se pudo abrir el estado del adaptador", de: "Adapterstatus konnte nicht geöffnet werden", fr: "Impossible d’ouvrir l’état de la carte", tr: "Bağdaştırıcı durumu açılamadı", tw: "無法開啟介面卡狀態", ko: "어댑터 상태를 열 수 없습니다", uk: "Не вдалося відкрити стан адаптера", pl: "Nie udało się otworzyć stanu karty").into());
+                        }
+                    }
                     Cmd::Uninstall(..) | Cmd::BtDevice(_) | Cmd::Restore(_) | Cmd::RemoveExclusion(_) | Cmd::RemoveVideo(_) => {}
                 }
             }

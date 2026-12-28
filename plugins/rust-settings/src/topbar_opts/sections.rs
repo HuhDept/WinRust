@@ -152,8 +152,8 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
             t!("Windows 11", "Windows 11", ja: "Windows 11", pt: "Windows 11", zh: "Windows 11", cs: "Windows 11", es: "Windows 11", de: "Windows 11", fr: "Windows 11", tr: "Windows 11", tw: "Windows 11", ko: "Windows 11", uk: "Windows 11", pl: "Windows 11").into(),
         ], Some(start_logo_index(read_opt("topbar-start-icon.txt")))),
         32 => (vec![
-            t!("Справа", "Right", ar: "يمين", ja: "右", pt: "Direita", zh: "右侧", es: "Derecha", de: "Rechts", fr: "Droite", tr: "Sağ", tw: "右側", ko: "오른쪽", uk: "Справа").into(),
-            t!("Слева", "Left", ar: "يسار", ja: "左", pt: "Esquerda", zh: "左侧", es: "Izquierda", de: "Links", fr: "Gauche", tr: "Sol", tw: "左側", ko: "왼쪽", uk: "Зліва").into(),
+            t!("Справа", "Right", ar: "يمين", ja: "右", pt: "Direita", zh: "右侧", es: "Derecha", de: "Rechts", fr: "Droite", tr: "Sağ", tw: "右側", ko: "오른쪽", uk: "Справа", pl: "Po prawej").into(),
+            t!("Слева", "Left", ar: "يسار", ja: "左", pt: "Esquerda", zh: "左侧", es: "Izquierda", de: "Links", fr: "Gauche", tr: "Sol", tw: "左側", ko: "왼쪽", uk: "Зліва", pl: "Po lewej").into(),
         ], Some(read_opt("topbar-notify-side.txt").min(1) as usize)),
         _ => super::editors::extra_choices(id).unwrap_or((vec![], None)),
     }

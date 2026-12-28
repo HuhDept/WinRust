@@ -68,6 +68,7 @@ pub mod shell_block;
 pub mod shortcuts;
 pub mod startmenu;
 pub mod startup;
+pub mod storage;
 pub mod store;
 pub mod style;
 pub mod tables;

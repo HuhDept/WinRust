@@ -2,6 +2,7 @@ use super::*;
 use super::volume::{seek_penalty};
 use super::walk::{Entry, JobError, JobProduct, free_name, spawn, walk};
 use crate::exact as fs;
+use crate::undo::UndoAction;
 use std::{path::{Path, PathBuf}, sync::{atomic::{AtomicU64, Ordering::Relaxed}}};
 use winrust_common::{t, tf};
 
@@ -12,11 +13,15 @@ const PAR_MAX: u64 = 64 << 20;
 
 pub fn zip(h: isize, from: Vec<PathBuf>, dest: PathBuf) -> bool {
     let what = tf!("Упаковка {}", "Packing {}", ar: "جارٍ حزم {}", ja: "{} を圧縮中", pt: "Compactando {}", zh: "正在压缩 {}", es: "Comprimiendo {}", de: "{} wird gepackt", fr: "Création de l’archive {}", tr: "{} paketleniyor", tw: "正在壓縮 {}", uk: "Пакування {}", pl: "Pakowanie {}", dest.file_name().unwrap_or_default().to_string_lossy());
-    spawn(h, what, move |p| {
-        let r = zip_now(&from, &dest, p);
-        if p.cancelled() { return Ok(JobProduct::None); }
-        r.map(|_| JobProduct::Invalidate).map_err(Into::into)
-    })
+    spawn(h, what, move |p| zip_job(&from, &dest, p))
+}
+
+fn zip_job(from: &[PathBuf], dest: &Path, p: &Progress) -> Result<JobProduct, JobError> {
+    match zip_now(from, dest, p) {
+        Ok(()) => Ok(JobProduct::Undo(UndoAction::Packed(crate::undo::copies::made(dest)))),
+        Err(_) if p.cancelled() => Ok(JobProduct::None),
+        Err(e) => Err(e.into()),
+    }
 }
 
 /// Archive name of an entry: forward slashes, as ZIP wants.
@@ -182,4 +187,42 @@ fn extract_with(archive: &Path, out: &Path, p: &Progress) -> Result<(), String> 
         return r.map_err(|e| e.to_string());
     }
     crate::zipx::extract(archive, out, |t| _ = p.total_bytes.fetch_add(t, Relaxed), |n| { p.bytes.fetch_add(n, Relaxed); p.wait() })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::jobs::walk::job_done;
+
+    #[test]
+    fn packing_can_be_undone_while_the_archive_is_untouched() {
+        let d = std::env::temp_dir().join(format!("rx-pack-undo-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        let (src, zip) = (d.join("notes.txt"), d.join("notes.zip"));
+        std::fs::write(&src, "text").unwrap();
+        let from = std::slice::from_ref(&src);
+
+        let done = job_done(zip_job(from, &zip, &Progress::new(String::new())));
+        assert!(done.err.is_none() && !done.invalidate_undo, "older steps can still be undone");
+        let Some(UndoAction::Packed(archive)) = done.undo else { panic!("no undo record") };
+        assert!(archive.dst == zip && archive.unchanged(|| true));
+        std::fs::remove_file(&src).unwrap();
+        assert!(archive.unchanged(|| true), "only the archive counts");
+        let packed = std::fs::read(&zip).unwrap();
+        std::fs::remove_file(&zip).unwrap();
+        std::fs::write(&zip, &packed).unwrap();
+        assert!(!archive.unchanged(|| true), "another file of this name is not ours");
+
+        // nothing made: nothing to undo, and nothing older is lost
+        std::fs::write(&src, "text").unwrap();
+        let failed = job_done(zip_job(from, &zip, &Progress::new(String::new())));
+        assert!(failed.err.is_some() && failed.undo.is_none() && !failed.invalidate_undo);
+        assert_eq!(std::fs::read(&zip).unwrap(), packed);
+        let p = Progress::new(String::new());
+        p.cancel.store(true, Relaxed);
+        let stopped = job_done(zip_job(from, &d.join("other.zip"), &p));
+        assert!(stopped.err.is_none() && stopped.undo.is_none() && !stopped.invalidate_undo && !d.join("other.zip").exists());
+        fs::remove_dir_all(&d).unwrap();
+    }
 }

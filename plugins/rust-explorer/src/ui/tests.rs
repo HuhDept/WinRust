@@ -342,9 +342,9 @@ mod heading_tests {
             wc.hInstance = inst;
             wc.lpszClassName = cls.as_ptr();
             RegisterClassW(&wc);
-            let h = CreateWindowExW(0, cls.as_ptr(), ptr::null(), WS_OVERLAPPEDWINDOW, 0, 0, 900, 600, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
+            let h = CreateWindowExW(0, cls.as_ptr(), ptr::null(), WS_OVERLAPPEDWINDOW, 0, 0, sc(900), sc(600), ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
             assert!(!h.is_null());
-            let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | LVS_ICON | LVS_SHAREIMAGELISTS, 0, 0, 860, 560, h, ptr::null_mut(), inst, ptr::null());
+            let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | LVS_ICON | LVS_SHAREIMAGELISTS, 0, 0, sc(860), sc(560), h, ptr::null_mut(), inst, ptr::null());
             assert!(!list.is_null());
             let f = font(14, 400, ui_face());
             SendMessageW(list, WM_SETFONT, f as usize, 1);

@@ -57,7 +57,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
             ];
             let (y, m) = CAL.get();
             // six weeks: the grey days around the month count on from its 1st, before (< 1) and after it (past its last)
-            let first = cal_grid(y, m).0;
+            let first = cal_wheel::glide::column((y, m), week_rule().first_day);
             v.extend((1 - first..=42 - first).map(|d| {
                 let (col, row) = ((first + d - 1) % 7, (first + d - 1) / 7);
                 (rm(col_left(col, cal_rtl()), cy + 84 + 40 * row, col_left(col, cal_rtl()) + 42, cy + 120 + 40 * row), Act::CalDay(d))
@@ -137,6 +137,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
         }
         Kind::Tools => crate::tools_keys().iter().enumerate().map(|(i, &key)| (win7::tool_rect(i), Act::Tool(key))).collect(),
         Kind::Start => {
+            let mut content_h = None;
             let mut v = if crate::start_win7() {
                 // Win7 two-column Start: left column rows, search box, right column links, shut-down split button.
                 let sy = SCROLL_Y.get();
@@ -206,17 +207,15 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                     })
                     .collect()
             } else {
-                let mut nodes_v = start_content_rects(w);
+                let layout = start_layout(w);
+                content_h = Some(layout.content_h);
+                let mut nodes_v = start_content_rects(w, &layout);
                 if !start_letters_active() {
-                    let layout = start_layout(w);
-                    for (i, item) in layout.rail.iter().enumerate() {
-                        let rc = r(item.left, item.top, item.right, item.bottom);
-                        if let Some(rc) = clip_to_vp(rc) { nodes_v.push((rc, Act::StartLetter(i))); }
-                    }
+                    nodes_v.extend(layout.rail.iter().enumerate().filter_map(|(i, t)| Some((clip_to_vp(r(t.left, t.top, t.right, t.bottom))?, Act::StartLetter(i)))));
                 }
                 nodes_v
             };
-            v.extend(start_bar::strip().map(|rc| (rc, Act::StartScroll))); // over the rows, under an open card or menu
+            v.extend(start_bar::strip(content_h).map(|rc| (rc, Act::StartScroll))); // over the rows, under an open card or menu
             if !crate::start_win7() {
                 if store_on() {
                     v.push((r(20, start_top(), w - 20, start_top() + 52), Act::Store));

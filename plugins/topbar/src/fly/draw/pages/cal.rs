@@ -50,7 +50,7 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
                 text(dc, &label, rm(18, cy + 37, CAL_W - 18, cy + 55), pal().accent, start);
             }
         }
-        for (i, d) in weekday_initials().iter().enumerate() {
+        for (i, d) in crate::fly::cal_wheel::glide::header(week_rule().first_day).iter().enumerate() {
             text(dc, d, rm(col_left(i as i32, cal_rtl()), cy + 54, col_left(i as i32, cal_rtl()) + 42, cy + 78), pal().dim, DT_CENTER);
         }
         SelectObject(dc, f_txt);

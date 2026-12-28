@@ -39,13 +39,13 @@ fn curl(expiry: shotup::Expiry, name: &str, mime: &str, input: Vec<u8>) -> Resul
         return Err(format!("{} {}", err.trim(), body).chars().take(200).collect());
     }
     shotup::parse_response(&body).map_err(|body| {
-        if body.is_empty() { t!("пустой ответ сервера", "empty answer from the server", ar: "رد فارغ من الخادم", tw: "伺服器回應為空", de: "Leere Antwort vom Server").to_string() } else { body.chars().take(200).collect() }
+        if body.is_empty() { t!("пустой ответ сервера", "empty answer from the server", ar: "رد فارغ من الخادم", tw: "伺服器回應為空", de: "Leere Antwort vom Server", pl: "pusta odpowiedź serwera").to_string() } else { body.chars().take(200).collect() }
     })
 }
 
 /// The upload is going; the bar says so until the link or the error comes.
 pub(crate) unsafe fn uploading_notice(bar: HWND) {
-    say(bar, t!("Загрузка скриншота…", "Uploading the screenshot…", ar: "جارٍ رفع لقطة الشاشة…", tw: "正在上傳截圖…", de: "Bildschirmfoto wird hochgeladen…").to_string());
+    say(bar, t!("Загрузка скриншота…", "Uploading the screenshot…", ar: "جارٍ رفع لقطة الشاشة…", tw: "正在上傳截圖…", de: "Bildschirmfoto wird hochgeladen…", pl: "Przesyłanie zrzutu ekranu…").to_string());
 }
 
 /// The upload is over: the address goes to the clipboard, and either way the bar says so.

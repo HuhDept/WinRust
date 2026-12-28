@@ -15,6 +15,7 @@ pub(super) struct AppEntry {
     pub(super) is_store: bool,
     pub(super) is_group: bool,
     pub(super) loose: bool,
+    pub(super) program: String, // the .exe it starts, lower case (`catalog::program`); "" when that says nothing about the app
     pub(super) group: Option<String>, // the folder row it is listed under: its Start menu folder, or Windows Tools
 }
 
@@ -70,7 +71,7 @@ impl AppEntry {
         let is_store = path_str.starts_with("shell:");
         let is_group = path_str.starts_with(GROUP);
         let group = catalog::group_of(&path_str).map(str::to_string);
-        Self { name, lower, initials, pinyin, path, path_str, path_folded, is_store, is_group, loose, group }
+        Self { name, lower, initials, pinyin, path, path_str, path_folded, is_store, is_group, loose, program: String::new(), group }
     }
 
     /// Whether this entry's path is `folded`, a path lower-cased with `to_lowercase`, without allocating.

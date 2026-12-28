@@ -31,13 +31,13 @@ pub(super) unsafe fn paint(dc: HDC, cy: i32, g: &dyn Fn(Act, RECT, u32, u32, i32
         RECT { top: c.top + off, bottom: c.bottom + off, ..c }
     };
     let first = crate::lunar::days_from_civil(y, m as u32, 1);
-    let monday = glide::week_day(glide::top_week((y, m)));
+    let rule = week_rule();
+    let start = glide::week_day(glide::top_week((y, m), rule.first_day), rule.first_day);
     // the rows in sight, counted from the month's first week
     let from = -(go.left.ceil() as i32) - 1;
     let rows = if go.left == 0.0 { 0..6 } else { from..from + 9 };
-    let (page, lunar_ui, rule) = (calendar_page(), lunar_ui(), week_rule());
-    // week numbers left of the rows, with the clock's; a row is one week only where weeks start on Monday
-    let weeks = settings::clock_format::shows_week() && rule.first_day == 0;
+    let (page, lunar_ui) = (calendar_page(), lunar_ui());
+    let weeks = settings::clock_format::shows_week(); // week numbers left of the rows, with the clock's
     let grey = mix(p.dim, p.bg, 0.35);
     let red = mix(crate::paint::atmosphere::signal(BAD), p.text, 0.2); // a day off, readable on the light and the dark ground
     let round = sc(mz(18));
@@ -49,13 +49,13 @@ pub(super) unsafe fn paint(dc: HDC, cy: i32, g: &dyn Fn(Act, RECT, u32, u32, i32
         }
         if weeks {
             let week_x = if cal_rtl() { CAL_W - 18 } else { 2 }; // beside the first day
-            let d = glide::day_date(monday + 7 * row);
+            let d = glide::day_date(start + 7 * row);
             SelectObject(dc, f_tiny);
             label(dc, &crate::week::number(d.0, d.1, d.2, rule).to_string(), at(week_x, top, week_x + 16, bottom), area, p.dim);
         }
         SelectObject(dc, f_txt);
         for col in 0..7 {
-            let day_no = monday + 7 * row + col;
+            let day_no = start + 7 * row + col;
             let date = glide::day_date(day_no);
             let left = col_left(col, cal_rtl());
             let cell = at(left, top, left + 42, bottom);

@@ -174,6 +174,16 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
             }
         }
         Op::WinRustDevChannel => toggle_dev_channel(_hwnd),
+        Op::WinRustDevAuto => {
+            if let Some(on) = winrust_dev_auto_on() {
+                set_dev_autoupdate(!on);
+            }
+        }
+        Op::WinRustDevNotify => {
+            if let Some(on) = winrust_dev_notify_on() {
+                set_dev_notify_only(!on);
+            }
+        }
         Op::BarFlag(id) => topbar_opts::toggle_flag(id),
         Op::Terminal => {
             use winrust_common::terminal;
