@@ -108,6 +108,11 @@ pub(crate) fn render(t: &SYSTEMTIME, original: (String, String), side: bool) -> 
     Format { week: f.week && !side, inline: f.inline, ..f }.render(t, original)
 }
 
+// The width reservation follows the displayed format, not the live digits.
+pub(crate) fn width_key() -> [u8; 3] {
+    let f = CURRENT.get();
+    [f.hour, f.date, f.seconds as u8 | (f.weekday as u8) << 1 | (f.inline as u8) << 2 | (f.date_first as u8) << 3 | (f.week as u8) << 4]
+}
 /// Whether the clock is set to "One line".
 pub(crate) fn one_line() -> bool {
     CURRENT.get().inline

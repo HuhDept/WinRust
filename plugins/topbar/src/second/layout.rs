@@ -82,7 +82,7 @@ pub(super) const BTN_W: i32 = 36; // button width, logical px
 const BTN_GAP: i32 = 2; // gap between buttons, logical px
 
 pub(super) fn clock_w() -> i32 {
-    // Measure under at_monitor's scale (kept until a font, the scale or a text changes). The paint rectangle also leaves
+    // Reserve under at_monitor's scale (shared with the primary clock). The paint rectangle also leaves
     // a 6 px outer inset.
     super::clock_width::clock_cell() + sc(6)
 }
