@@ -60,11 +60,14 @@ fn saved(g: &Grid) -> (HashMap<String, (i32, i32)>, grid::LayoutGrid) {
     let active = g.layout_grid();
     let source = SAVED_GRID.get().unwrap_or(active);
     SAVED_GRID.set(Some(source));
-    let positions = fs::read_to_string(pos_file()).unwrap_or_default().lines().filter_map(|l| {
+    let mut positions = fs::read_to_string(pos_file()).unwrap_or_default().lines().filter_map(|l| {
         let mut p = l.splitn(3, '\t');
         let xy = (p.next()?.parse().ok()?, p.next()?.parse().ok()?);
-        Some((p.next()?.to_string(), source.project(xy, active)))
+        Some((p.next()?.to_string(), xy))
     }).collect();
+    if !source.wrap_columns(&mut positions, g) {
+        for p in positions.values_mut() { *p = source.project(*p, active); }
+    }
     (positions, source)
 }
 

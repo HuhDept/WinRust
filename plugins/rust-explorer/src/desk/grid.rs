@@ -51,6 +51,25 @@ pub(super) struct Grid { pub(super) o: (i32, i32), icon_w: i32, areas: Vec<Area>
 pub(super) enum LayoutGrid { Single(Area), Multiple }
 
 impl LayoutGrid {
+    /// A packed desktop that loses rows needs to wrap as a whole. Sending each displaced
+    /// icon to the nearest hole leaves a staircase along the bottom. Only wrap an exact
+    /// prefix in column order, so gaps and manually placed groups keep their positions.
+    pub(super) fn wrap_columns(self, old: &mut std::collections::HashMap<String, (i32, i32)>, grid: &Grid) -> bool {
+        let (Self::Single(from), Self::Single(_)) = (self, grid.layout_grid()) else { return false; };
+        if old.len() > grid.cells.len() { return false; }
+        let available = grid.cells.iter().take_while(|p| p.0 == 0).count();
+        let rows = old.values().filter(|p| p.0 == 0).count();
+        if available == 0 || rows <= available { return false; }
+        let mut order: Vec<_> = old.values_mut().collect();
+        order.sort_unstable_by_key(|p| **p);
+        if !order.iter().enumerate().all(|(i, p)| {
+            let slot = ((i / rows) as i32 * from.cx, (i % rows) as i32 * from.cy);
+            from.distance(**p) == 0 && **p == from.snap(slot)
+        }) { return false; }
+        for (p, &cell) in order.into_iter().zip(&grid.cells) { *p = cell; }
+        true
+    }
+
     pub(super) fn project(self, p: (i32, i32), target: Self) -> (i32, i32) {
         let (Self::Single(from), Self::Single(to)) = (self, target) else { return p; };
         if from.cell_size() == to.cell_size() || from.distance(p) != 0 || from.snap(p) != p { return p; }
@@ -156,6 +175,38 @@ mod tests {
     /// Monitors at the window's scale with cells of any size: one cell size for all, as on main.
     fn single(cx: i32, cy: i32, areas: &[(i32, i32, i32, i32)]) -> Grid {
         Grid::new((0, 0), 48, areas.iter().map(|&a| Area::new(a, (cx, cy), 1.0, 8)).collect())
+    }
+
+    #[test]
+    fn packed_columns_wrap_in_saved_order_when_eleven_rows_become_nine() {
+        let monitor = single(80, 92, &[(0, 0, 1920, 1032)]);
+        let panel = single(160, 186, &[(0, 0, 2880, 1704)]);
+        let source = monitor.layout_grid();
+        let saved: HashMap<_, _> = (0..114).map(|i| (i.to_string(), (i / 11 * 80, i % 11 * 92))).collect();
+        let mut visible = saved.clone();
+        assert!(source.wrap_columns(&mut visible, &panel));
+        for i in 0..114 {
+            assert_eq!(visible[&i.to_string()], (i / 9 * 160, i % 9 * 186));
+        }
+        let mut restored = saved.clone();
+        assert!(!source.wrap_columns(&mut restored, &monitor));
+        assert_eq!(restored, saved);
+    }
+
+    #[test]
+    fn wrapping_needs_a_packed_layout_and_room_on_one_monitor() {
+        let source = single(80, 92, &[(0, 0, 1920, 1032)]).layout_grid();
+        let mut old: HashMap<_, _> = (0..114).map(|i| (i.to_string(), (i / 11 * 80, i % 11 * 92))).collect();
+        let tiny = single(80, 92, &[(0, 0, 800, 850)]);
+        let two = single(80, 92, &[(0, 0, 1920, 850), (-1920, 0, 0, 850)]);
+        assert!(!source.wrap_columns(&mut old, &tiny));
+        assert!(!source.wrap_columns(&mut old, &two));
+        let short = single(80, 92, &[(0, 0, 1920, 850)]);
+        assert!(source.wrap_columns(&mut old.clone(), &short));
+        old.remove("21");
+        let before = old.clone();
+        assert!(!source.wrap_columns(&mut old, &short));
+        assert_eq!(old, before);
     }
 
     #[test]
