@@ -64,7 +64,7 @@ fn digit_shape(s: &str) -> String {
 /// measure complete repeated-digit labels for fonts with contextual shaping.
 fn numeric_width(shape: &str, measure: &impl Fn(&str) -> i32) -> i32 {
     let widest_digit = ('0'..='9').map(|d| measure(&d.to_string())).max().unwrap_or(0);
-    let runs = shape.split('0').map(|s| measure(s)).sum::<i32>();
+    let runs = shape.split('0').map(measure).sum::<i32>();
     let digit_budget = shape.bytes().filter(|&c| c == b'0').count() as i32 * widest_digit + runs;
     let complete = ('0'..='9').map(|d| measure(&shape.replace('0', &d.to_string()))).max().unwrap_or(0);
     digit_budget.max(complete)
