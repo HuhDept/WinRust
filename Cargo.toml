@@ -46,6 +46,10 @@ name = "ui-wintools-state"
 path = "src/ui/wintools_state.rs"
 
 [[test]]
+name = "ui-model"
+path = "src/ui/model.rs"
+
+[[test]]
 name = "update-manifest"
 path = "src/update/manifest.rs"
 [[test]]
