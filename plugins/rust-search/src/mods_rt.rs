@@ -10,7 +10,7 @@ use std::{
 };
 
 pub const T_MODS: usize = 4;
-pub const WM_EXPAND: u32 = WM_APP + 30; // wParam = index into EXPAND, from the keyboard hook
+pub const WM_EXPAND: u32 = WM_APP + 30; // wParam = index into EXPAND, lParam = reload generation, from the keyboard worker
 
 type Scripts = Vec<Option<Arc<Script>>>;
 
@@ -59,8 +59,8 @@ fn rt<R>(f: impl FnOnce(&mut Rt) -> R) -> R {
 
 static MAIN: AtomicIsize = AtomicIsize::new(0);
 static WIDGETS: Mutex<Vec<(usize, usize, String)>> = Mutex::new(Vec::new());
-static EXPAND: Mutex<Vec<(String, usize, usize)>> = Mutex::new(Vec::new()); // (trigger, script, block)
-static TYPED: Mutex<String> = Mutex::new(String::new());
+static EXPAND_GEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static EXPAND: Mutex<(usize, Vec<(String, usize, usize)>)> = Mutex::new((0, Vec::new())); // (reload_gen, (trigger, script, block))
 
 fn scripts() -> Scripts {
     st(|s| s.scripts.iter().map(|x| x.2.clone()).collect())
@@ -126,8 +126,10 @@ pub unsafe fn reset(h: HWND) {
     WIDGETS.lock().unwrap().retain(|w| widgets.iter().any(|x| x.0 == w.0 && x.1 == w.1));
     write_widgets();
     let timers = !every.is_empty() || !at.is_empty() || !widgets.is_empty() || battery;
-    *EXPAND.lock().unwrap() = expand;
-    let need_kb = !EXPAND.lock().unwrap().is_empty();
+    let need_kb = !expand.is_empty();
+    let next_gen = EXPAND_GEN.fetch_add(1, std::sync::atomic::Ordering::AcqRel).wrapping_add(1);
+    *EXPAND.lock().unwrap() = (next_gen, expand);
+    clear_kb_buffer();
     let (old_hooks, old_clip, old_kb) = rt(|r| {
         r.every = every;
         r.at = at;
@@ -149,8 +151,10 @@ pub unsafe fn reset(h: HWND) {
         rt(|r| r.clip = clip);
     }
     if need_kb && old_kb == 0 {
-        let k = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_hook), GetModuleHandleW(null()), 0);
-        rt(|r| r.kb = k as isize);
+        if ensure_kb_worker() {
+            let k = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_hook), GetModuleHandleW(null()), 0);
+            rt(|r| r.kb = k as isize);
+        }
     } else if !need_kb && old_kb != 0 {
         UnhookWindowsHookEx(old_kb as _);
         rt(|r| r.kb = 0);
@@ -240,10 +244,12 @@ pub unsafe fn tick() {
 #[path = "mods_rt/pace.rs"]
 mod pace;
 use pace::next_run;
+#[path = "mods_rt/kb.rs"]
+mod kb;
 #[path = "mods_rt/dispatch.rs"]
 mod dispatch;
 pub use dispatch::{check_cli, clipboard_changed, expand, search_card, search_rows};
-use dispatch::{event, kb_hook, win_event};
+use dispatch::{clear_kb_buffer, ensure_kb_worker, event, kb_hook, win_event};
 
 #[cfg(test)]
 mod tests {
