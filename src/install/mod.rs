@@ -262,12 +262,26 @@ fn sweep(what: Settings) {
     soft(&shared.display().to_string(), sweep::remove(&shared).map_err(|e| e.to_string()));
 }
 
-pub(crate) fn rollback(settings: Settings) -> Result<String, String> {
+pub(crate) fn rollback(settings: Settings) -> Result<String, String> { rollback_with(settings, |_, _| {}) }
+
+pub(crate) fn rollback_with(settings: Settings, mut on_result: impl FnMut(usize, Result<(), &str>)) -> Result<String, String> {
     require_admin()?;
     WARN.lock().unwrap().clear();
     init_soft();
     // reverse install order: rust-explorer (which switched Explorer off) goes before topbar, else the session is left with no panel and no shell
-    let errs: Vec<String> = PLUGINS.iter().rev().filter(|p| (p.installed)() || leftovers(p.name)).filter_map(|p| p.actions.and_then(|a| a.1().err().map(|e| format!("{}: {e}", p.name)))).collect();
+    let mut errs = Vec::new();
+    for (i, p) in PLUGINS.iter().enumerate().rev() {
+        if !((p.installed)() || leftovers(p.name)) { continue; }
+        let Some((_, uninst)) = p.actions else { continue };
+        match uninst() {
+            Ok(()) => on_result(i, Ok(())),
+            Err(e) => {
+                log(&format!("{}: {e}", p.name));
+                on_result(i, Err(&e));
+                errs.push(format!("{}: {e}", p.name));
+            }
+        }
+    }
     updater_sync(); // nothing left: the update task and the installer copy go too
     if errs.is_empty() && !PLUGINS.iter().any(|p| (p.installed)()) {
         sweep(settings);
