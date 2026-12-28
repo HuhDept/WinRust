@@ -290,7 +290,7 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
             }
         }
         WM_MBUTTONUP => { if let Some(k) = at() { alt_close(k); } }
-        WM_MOUSEWHEEL => alt_tab((wp >> 16) as i16 > 0, false),
+        WM_MOUSEWHEEL => navigation::step(hwnd, (wp >> 16) as i16 > 0, true),
         WM_TIMER if wp == SW_CLIP_TIMER => { ClipCursor(null()); }
         WM_TIMER if wp == switcher_hover::SW_HOVER_TIMER => switcher_hover::fired(hwnd),
         _ => return DefWindowProcW(hwnd, msg, wp, lp),
