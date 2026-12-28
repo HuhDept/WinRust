@@ -124,5 +124,10 @@ mod tests {
         for path in ["", "Folder.lnk", "notes.txt", "ApplicationFrameHost.exe", r"C:\Windows\Explorer.exe", r"C:\Program Files\WindowsApps\Package\app.exe"] {
             assert!(!direct_app(path), "{path}");
         }
+        // a UIAccess app (osk.exe) exits when created directly; it must go through the shell
+        let osk = r"C:\Windows\System32\osk.exe";
+        if std::path::Path::new(osk).exists() {
+            assert!(!direct_app(osk), "a UIAccess app only starts through the shell");
+        }
     }
 }

@@ -24,11 +24,16 @@ pub(crate) unsafe fn shift_click(msg: u32, wp: WPARAM) -> bool {
     instance_click(msg, wp as u32, [VK_MENU, VK_LWIN, VK_RWIN].iter().any(|&vk| GetKeyState(vk as i32) < 0))
 }
 
-/// Only a real executable can be relaunched directly. A shortcut of the shell or a packaged app has its own handler.
+/// Only a real executable can be relaunched directly. A shortcut of the shell or a packaged app has its own handler;
+/// an exe whose manifest asks for UIAccess (osk.exe) only starts through the shell (#4011).
 pub(super) fn direct_app(path: &str) -> bool {
-    let path = path.to_lowercase().replace('/', "\\");
-    let file = path.rsplit('\\').next().unwrap_or_default();
-    file.ends_with(".exe") && !matches!(file, "applicationframehost.exe" | "explorer.exe") && !path.contains(r"\windowsapps\")
+    let path = path.replace('/', "\\");
+    let key = path.to_lowercase();
+    let file = key.rsplit('\\').next().unwrap_or_default();
+    file.ends_with(".exe")
+        && !matches!(file, "applicationframehost.exe" | "explorer.exe")
+        && !key.contains(r"\windowsapps\")
+        && !winrust_common::launch::ui_access_exe(std::path::Path::new(&path))
 }
 
 /// The same action for an idle pin, one window or a group, on both bars. Single-instance apps may reuse a window.
@@ -60,6 +65,8 @@ pub(crate) unsafe fn launch_instance(button: DragButton) {
                 i18n::launch::program("explorer.exe"); // Explorer's windows have no app id to activate (#880)
             } else if direct_app(&exe) && !is_host(&exe) {
                 i18n::launch::new_instance(&exe, "", "");
+            } else if winrust_common::launch::ui_access_exe(std::path::Path::new(&exe)) {
+                i18n::launch::program(&exe);
             } else {
                 let id = win_aumid(w);
                 if id.contains('!') { activate_app(&id); }
