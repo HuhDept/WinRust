@@ -3,11 +3,14 @@
 use super::*;
 use super::layout::Rect;
 use super::ring::Ring;
-use std::sync::Mutex;
+use std::sync::{Mutex, atomic::{AtomicU64, Ordering}};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Graphics::Dwm::DwmFlush;
 
 const GLIDE: Duration = Duration::from_millis(320);
+
+/// Monotonic generation bumped by `cancel()` so an in-flight worker batch never overwrites a restored window.
+static CANCEL_GEN: AtomicU64 = AtomicU64::new(0);
 
 struct Move {
     w: isize,
@@ -68,17 +71,18 @@ fn partition_batch<T: Copy>(items: &[(T, Rect)], can_defer: impl Fn(T) -> bool) 
     (deferrable, async_only)
 }
 
-/// Pure `BeginDeferWindowPos` / `DeferWindowPos` / `EndDeferWindowPos` state machine.
+/// Pure `BeginDeferWindowPos` / `DeferWindowPos` / `EndDeferWindowPos` state machine with cancellation check.
 /// Win32 invalidates the HDWP on any `DeferWindowPos` failure, so `end` is never called after a mid-batch error;
-/// every failure falls back to idempotent per-window `fallback` across all items.
+/// every failure falls back to idempotent per-window `fallback` across all items unless `cancelled()` is true.
 fn defer_batch<T: Copy, H: Copy>(
     items: &[(T, Rect)],
+    mut cancelled: impl FnMut() -> bool,
     mut begin: impl FnMut(usize) -> Option<H>,
     mut defer: impl FnMut(H, T, Rect) -> Option<H>,
     mut end: impl FnMut(H) -> bool,
     mut fallback: impl FnMut(T, Rect),
 ) {
-    if items.is_empty() {
+    if items.is_empty() || cancelled() {
         return;
     }
     if items.len() == 1 {
@@ -86,18 +90,29 @@ fn defer_batch<T: Copy, H: Copy>(
         return;
     }
     let Some(mut hdwp) = begin(items.len()) else {
-        for &(w, r) in items { fallback(w, r); }
+        for &(w, r) in items {
+            if cancelled() { return; }
+            fallback(w, r);
+        }
         return;
     };
     for &(w, r) in items {
+        if cancelled() { return; }
         let Some(next) = defer(hdwp, w, r) else {
-            for &(fw, fr) in items { fallback(fw, fr); }
+            for &(fw, fr) in items {
+                if cancelled() { return; }
+                fallback(fw, fr);
+            }
             return;
         };
         hdwp = next;
     }
+    if cancelled() { return; }
     if !end(hdwp) {
-        for &(fw, fr) in items { fallback(fw, fr); }
+        for &(fw, fr) in items {
+            if cancelled() { return; }
+            fallback(fw, fr);
+        }
     }
 }
 
@@ -130,15 +145,22 @@ pub(super) unsafe fn place_batch(items: &[(HWND, Rect)]) {
 }
 
 /// Worker-thread execution of an instantaneous relayout batch using `BeginDeferWindowPos`..`EndDeferWindowPos`.
-unsafe fn apply_deferred(items: &[(isize, Rect)]) {
+/// Checks `CANCEL_GEN == batch_gen` before committing or falling back so `cancel()` / `give_back` always wins.
+unsafe fn apply_deferred(items: &[(isize, Rect)], batch_gen: u64) {
+    let is_cancelled = || CANCEL_GEN.load(Ordering::Acquire) != batch_gen;
+    if is_cancelled() {
+        return;
+    }
     let live: Vec<(HWND, Rect)> = items.iter().map(|&(w, r)| (w as HWND, r)).filter(|&(w, _)| IsWindow(w) != 0).collect();
     let (safe, hung) = partition_batch(&live, |w| IsHungAppWindow(w) == 0);
     for (w, r) in hung {
+        if is_cancelled() { return; }
         place(w, r);
     }
     // `DeferWindowPos` does not support `SWP_ASYNCWINDOWPOS`; running on the tiler worker keeps the bar UI responsive.
     defer_batch(
         &safe,
+        is_cancelled,
         |n| {
             let h = BeginDeferWindowPos(n as i32);
             (!h.is_null()).then_some(h)
@@ -187,6 +209,7 @@ pub(super) fn heading(w: HWND) -> Option<Rect> {
 /// Stops moving `w`: the user took hold of it, or it is being given back.
 pub(crate) fn cancel(w: HWND) {
     let mut work = WORK.lock().unwrap();
+    CANCEL_GEN.fetch_add(1, Ordering::AcqRel);
     work.moves.retain(|m| m.w != w as isize);
     work.batch.retain(|b| b.0 != w as isize);
 }
@@ -224,9 +247,12 @@ unsafe fn run() {
             DispatchMessageW(&msg);
             until = Instant::now() + Duration::from_millis(150); // the windows apply posted moves a little later
         }
-        let batch = std::mem::take(&mut WORK.lock().unwrap().batch);
+        let (batch, batch_gen) = {
+            let mut work = WORK.lock().unwrap();
+            (std::mem::take(&mut work.batch), CANCEL_GEN.load(Ordering::Acquire))
+        };
         if !batch.is_empty() {
-            apply_deferred(&batch);
+            apply_deferred(&batch, batch_gen);
             until = Instant::now() + Duration::from_millis(150);
         }
         if step() {
@@ -263,12 +289,12 @@ mod tests {
     fn defer_batch_empty_and_single_skip_hdwp() {
         let mut began = 0;
         let mut fell = Vec::new();
-        defer_batch::<i32, usize>(&[], |_| { began += 1; Some(1) }, |h, _, _| Some(h), |_| true, |w, r| fell.push((w, r)));
+        defer_batch::<i32, usize>(&[], || false, |_| { began += 1; Some(1) }, |h, _, _| Some(h), |_| true, |w, r| fell.push((w, r)));
         assert_eq!(began, 0);
         assert!(fell.is_empty());
 
         let one = [(7, [0, 0, 100, 100])];
-        defer_batch(&one, |_| { began += 1; Some(1) }, |h, _, _| Some(h), |_| true, |w, r| fell.push((w, r)));
+        defer_batch(&one, || false, |_| { began += 1; Some(1) }, |h, _, _| Some(h), |_| true, |w, r| fell.push((w, r)));
         assert_eq!(began, 0);
         assert_eq!(fell, one);
     }
@@ -279,6 +305,7 @@ mod tests {
         let (mut deferred, mut committed, mut fell) = (Vec::new(), None, Vec::new());
         defer_batch(
             &items,
+            || false,
             |n| { assert_eq!(n, 3); Some(10usize) },
             |h, w, r| { deferred.push((h, w, r)); Some(h + 1) },
             |h| { committed = Some(h); true },
@@ -293,7 +320,7 @@ mod tests {
     fn defer_batch_falls_back_when_begin_fails() {
         let items = [(1, [0, 0, 100, 100]), (2, [100, 0, 200, 100])];
         let (mut deferred, mut ended, mut fell) = (0, 0, Vec::new());
-        defer_batch(&items, |_| None::<usize>, |h, _, _| { deferred += 1; Some(h) }, |_| { ended += 1; true }, |w, r| fell.push((w, r)));
+        defer_batch(&items, || false, |_| None::<usize>, |h, _, _| { deferred += 1; Some(h) }, |_| { ended += 1; true }, |w, r| fell.push((w, r)));
         assert_eq!((deferred, ended), (0, 0));
         assert_eq!(fell, items);
     }
@@ -304,6 +331,7 @@ mod tests {
         let (mut ended, mut fell) = (0, Vec::new());
         defer_batch(
             &items,
+            || false,
             |_| Some(1usize),
             |h, w, _| if w == 2 { None } else { Some(h + 1) },
             |_| { ended += 1; true },
@@ -320,6 +348,7 @@ mod tests {
         let mut fell = Vec::new();
         defer_batch(
             &items,
+            || false,
             |_| Some(1usize),
             |h, _, _| Some(h),
             |_| {
@@ -336,6 +365,26 @@ mod tests {
         let applied = applied.into_inner();
         assert_eq!(applied.get(&1), Some(&items[0].1));
         assert_eq!(applied.get(&2), Some(&items[1].1));
+    }
+
+    #[test]
+    fn defer_batch_aborts_before_commit_when_cancelled_mid_flight() {
+        let items = [(1, [0, 0, 100, 100]), (2, [100, 0, 200, 100])];
+        let cancelled = Cell::new(false);
+        let (mut ended, mut fell) = (0, Vec::new());
+        defer_batch(
+            &items,
+            || cancelled.get(),
+            |_| Some(1usize),
+            |h, w, _| {
+                if w == 2 { cancelled.set(true); }
+                Some(h + 1)
+            },
+            |_| { ended += 1; true },
+            |w, r| fell.push((w, r)),
+        );
+        assert_eq!(ended, 0);
+        assert!(fell.is_empty());
     }
 
     #[test]
