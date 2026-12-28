@@ -8,7 +8,8 @@
 //! Intentionally outside `shortcuts.txt`:
 //! - Standard Windows clipboard, selection, and dialog keys (`Ctrl+C`/`X`/`V`/`A`, `Ctrl+Insert`/`Shift+Insert`, `Esc`,
 //!   `Enter`, `Tab`, arrows, `PgUp`/`PgDn`, `Home`/`End`, `Apps`, `Shift+F10`, `Shift+Delete`, `Ctrl+Enter`/`Ctrl+Shift+Enter`,
-//!   date-group folding).
+//!   date-group folding; plain `Enter` and arrows stay unregistered fallbacks in rust-search, whereas `Shift+Enter` is
+//!   registered there as `search.menu`).
 //! - OS shell and multi-key preset families (lone `Win` Start, `Alt+Tab` switcher, `Win+Space`/`Win+Shift+Space` layout,
 //!   `Win+1..9` bar apps, `CapsLock`/volume OSD, `Alt+PrtSc`/`Win+PrtSc` companions when `BarScreenshot` is default `PrtSc`,
 //!   Explorer `Ctrl+Shift+1..4`/`6` view-size and desktop-scale presets).
