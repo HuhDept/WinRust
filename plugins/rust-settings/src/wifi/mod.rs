@@ -7,14 +7,16 @@
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering};
 use windows_sys::{
-    Win32::{Foundation::*, NetworkManagement::WiFi::*, UI::WindowsAndMessaging::PostMessageW},
+    Win32::{Foundation::*, NetworkManagement::WiFi::*},
     core::GUID,
 };
 
 /// The message a WLAN event posts to the window: wParam = the ACM notification code.
 /// For `wlan_notification_acm_connection_complete` lParam is a `Box<(u32 reason, String profile)>` the window takes back.
 mod profile;
+mod watch;
 pub use profile::{add_and_connect, add_eap_and_connect, saved};
+pub use watch::watch;
 
 pub const WM_WIFI: u32 = 0x8000 + 1; // WM_APP + 1
 
@@ -256,33 +258,6 @@ pub fn reason_text(code: u32) -> String {
         }
     }
     tf!("код {}", "code {}", ar: "الرمز {}", ja: "コード {}", pt: "código {}", zh: "代码 {}", es: "código {}", de: "Code {}", tr: "kod {}", tw: "代碼 {}", uk: "код {}", fr: "code {}", de: "Code {}", tr: "kod {}", pl: "kod {}", code)
-}
-
-unsafe extern "system" fn on_event(d: *mut L2_NOTIFICATION_DATA, ctx: *mut core::ffi::c_void) {
-    let d = unsafe { &*d };
-    if d.NotificationSource != WLAN_NOTIFICATION_SOURCE_ACM {
-        return;
-    }
-    let code = d.NotificationCode as i32;
-    let lp = if code == wlan_notification_acm_connection_complete && !d.pData.is_null() && d.dwDataSize as usize >= size_of::<WLAN_CONNECTION_NOTIFICATION_DATA>() {
-        let c = unsafe { &*(d.pData as *const WLAN_CONNECTION_NOTIFICATION_DATA) };
-        Box::into_raw(Box::new((c.wlanReasonCode, utf16(&c.strProfileName)))) as isize
-    } else if [wlan_notification_acm_scan_complete, wlan_notification_acm_scan_fail, wlan_notification_acm_disconnected, wlan_notification_acm_interface_arrival, wlan_notification_acm_interface_removal].contains(&code) {
-        0
-    } else {
-        return;
-    };
-    if unsafe { PostMessageW(ctx as HWND, WM_WIFI, code as usize, lp) } == 0 && lp != 0 {
-        drop(unsafe { Box::from_raw(lp as *mut (u32, String)) }); // the window is gone
-    }
-}
-
-/// Sends the window WLAN events for as long as the process lives (the handle is kept open on purpose).
-pub fn watch(hwnd: HWND) {
-    let (mut ver, mut h) = (0u32, null_mut());
-    if winrust_common::wlan_api() && unsafe { WlanOpenHandle(WLAN_API_VERSION_2_0, null(), &mut ver, &mut h) } == 0 {
-        unsafe { WlanRegisterNotification(h, WLAN_NOTIFICATION_SOURCE_ACM, 1, Some(on_event), hwnd as _, null(), null_mut()) };
-    }
 }
 
 #[cfg(test)]
