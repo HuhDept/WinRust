@@ -45,25 +45,30 @@ fn portal_row() -> Row {
     )
 }
 
+fn connection_status_label() -> String {
+    t!(
+        "Состояние подключения…",
+        "Connection status…",
+        ar: "حالة الاتصال…",
+        ja: "接続の状態…",
+        pt: "Status da conexão…",
+        zh: "连接状态…",
+        cs: "Stav připojení…",
+        es: "Estado de la conexión…",
+        de: "Verbindungsstatus …",
+        fr: "État de la connexion…",
+        tr: "Bağlantı durumu…",
+        tw: "連線狀態…",
+        ko: "연결 상태…",
+        uk: "Стан підключення…",
+        pl: "Stan połączenia…"
+    )
+    .into()
+}
+
 fn adapter_status_row(guid: String, up: bool) -> Row {
     let label = if up {
-        t!(
-            "Состояние подключения…",
-            "Connection status…",
-            ar: "حالة الاتصال…",
-            ja: "接続の状態…",
-            pt: "Status da conexão…",
-            zh: "连接状态…",
-            cs: "Stav připojení…",
-            es: "Estado de la conexión…",
-            de: "Verbindungsstatus …",
-            fr: "État de la connexion…",
-            tr: "Bağlantı durumu…",
-            tw: "連線狀態…",
-            ko: "연결 상태…",
-            uk: "Стан підключення…",
-            pl: "Stan połączenia…"
-        )
+        connection_status_label()
     } else {
         t!(
             "Свойства адаптера…",
@@ -82,8 +87,9 @@ fn adapter_status_row(guid: String, up: bool) -> Row {
             uk: "Властивості адаптера…",
             pl: "Właściwości karty…"
         )
+        .into()
     };
-    Row::Item(label.into(), String::new(), Cmd::AdapterStatus(guid, up))
+    Row::Item(label, String::new(), Cmd::AdapterStatus(guid, up))
 }
 
 fn push_adapter_rows(rows: &mut Vec<Row>, adapters: Vec<net::Adapter>, expanded: Option<&str>) {
@@ -113,6 +119,23 @@ fn push_wifi_rows(rows: &mut Vec<Row>, networks: Vec<wifi::Net>, has_portal: boo
     }
 }
 
+/// The direct action for the active connection: Disconnect for each connected Wi-Fi network, otherwise the native
+/// connection status/properties dialog of the first connected Ethernet adapter (it has Disable and Properties).
+fn push_connection_rows(rows: &mut Vec<Row>, adapters: &[net::Adapter], networks: &[wifi::Net]) {
+    let connected: Vec<&wifi::Net> = networks.iter().filter(|n| n.connected).collect();
+    if !connected.is_empty() {
+        for n in connected {
+            rows.push(Row::Item(
+                t!("Отключиться от сети", "Disconnect from network", ar: "قطع الاتصال بالشبكة", ja: "ネットワークから切断", pt: "Desconectar da rede", zh: "断开网络连接", cs: "Odpojit od sítě", es: "Desconectarse de la red", de: "Vom Netzwerk trennen", fr: "Se déconnecter du réseau", tr: "Ağ bağlantısını kes", tw: "中斷網路連線", ko: "네트워크 연결 끊기", uk: "Відключитися від мережі", pl: "Rozłącz się z siecią").into(),
+                n.ssid.clone(),
+                Cmd::DisconnectWifi(n.clone()),
+            ));
+        }
+    } else if let Some(a) = adapters.iter().find(|a| !a.wifi && a.up && net::status::is_braced_guid(&a.guid)) {
+        rows.push(Row::Item(connection_status_label(), a.name.clone(), Cmd::AdapterStatus(a.guid.clone(), a.up)));
+    }
+}
+
 /// Adapters with their addresses, Wi-Fi on/off, the visible networks, then the system pages for VPN and proxy.
 pub(crate) fn network_rows() -> Vec<Row> {
     let Some(data) = netdata::get() else {
@@ -123,6 +146,7 @@ pub(crate) fn network_rows() -> Vec<Row> {
     let adapters = data.adapters;
     if !adapters.is_empty() {
         rows.push(Row::Header(t!("Подключения", "Connections", ar: "الاتصالات", ja: "接続", pt: "Conexões", zh: "连接", es: "Conexiones", de: "Verbindungen", fr: "Connexions", tr: "Bağlantılar", tw: "連線", uk: "Підключення", pl: "Połączenia").into()));
+        push_connection_rows(&mut rows, &adapters, &data.networks);
     }
     let multi_ad = adapters.len() > 1;
     let dns_hint = net::dns::selected_adapter_from(&adapters).map(|ad| net::dns::preset_hint(ad, !multi_ad));
@@ -366,8 +390,12 @@ mod tests {
         }
     }
 
+    fn wifi_net_on(connected: bool, iface: u128) -> wifi::Net {
+        wifi::Net { ssid: "Campus".into(), raw: b"Campus".to_vec(), quality: 80, connected, profile: Some("Campus".into()), sec: Some(wifi::Sec::Open), eap: None, iface: windows_sys::core::GUID::from_u128(iface) }
+    }
+
     fn wifi_net(connected: bool) -> wifi::Net {
-        wifi::Net { ssid: "Campus".into(), raw: b"Campus".to_vec(), quality: 80, connected, profile: Some("Campus".into()), sec: Some(wifi::Sec::Open), eap: None, iface: windows_sys::core::GUID::from_u128(1) }
+        wifi_net_on(connected, 1)
     }
 
     #[test]
@@ -431,5 +459,41 @@ mod tests {
         let mut expanded_bad = vec![];
         push_adapter_rows(&mut expanded_bad, vec![bad_guid], Some("Net"));
         assert!(expanded_bad.iter().all(|r| !matches!(r, Row::Item(_, _, Cmd::AdapterStatus(..)))));
+    }
+
+    #[test]
+    fn connection_rows_disconnect_wifi_else_open_ethernet_status() {
+        // A connected Wi-Fi network gets a Disconnect row with its SSID and that adapter's GUID, even with Ethernet up.
+        let mut rows = vec![];
+        push_connection_rows(&mut rows, &[adapter(true, true, Some(true)), adapter(false, true, Some(true))], &[wifi_net_on(true, 7)]);
+        assert_eq!(rows.len(), 1);
+        let want7 = windows_sys::core::GUID::from_u128(7);
+        assert!(matches!(&rows[0], Row::Item(_, ssid, Cmd::DisconnectWifi(n)) if ssid == "Campus" && n.connected && n.ssid == "Campus" && wifi::same_iface(&n.iface, &want7)));
+
+        // Two adapters connected to the same SSID give one row per adapter, each with its own GUID.
+        let (want1, want2) = (windows_sys::core::GUID::from_u128(1), windows_sys::core::GUID::from_u128(2));
+        let mut rows = vec![];
+        push_connection_rows(&mut rows, &[adapter(true, true, Some(true))], &[wifi_net_on(true, 1), wifi_net_on(true, 2)]);
+        assert_eq!(rows.len(), 2);
+        assert!(matches!(&rows[0], Row::Item(_, _, Cmd::DisconnectWifi(n)) if wifi::same_iface(&n.iface, &want1)));
+        assert!(matches!(&rows[1], Row::Item(_, _, Cmd::DisconnectWifi(n)) if wifi::same_iface(&n.iface, &want2)));
+
+        // Without connected Wi-Fi, a wired connection opens the native status/properties dialog.
+        let mut rows = vec![];
+        push_connection_rows(&mut rows, &[adapter(false, true, Some(true))], &[wifi_net(false)]);
+        assert_eq!(rows.len(), 1);
+        assert!(matches!(&rows[0], Row::Item(label, name, Cmd::AdapterStatus(g, true)) if label == "Состояние подключения…" && name == "Net" && g == "{00000000-0000-0000-0000-000000000001}"));
+
+        // Ethernet with a non-GUID adapter id is not offered as a dead status row.
+        let mut bad = adapter(false, true, Some(true));
+        bad.guid = "not-a-guid".into();
+        let mut rows = vec![];
+        push_connection_rows(&mut rows, &[bad], &[]);
+        assert!(rows.is_empty());
+
+        // No active connection: no action rows.
+        let mut rows = vec![];
+        push_connection_rows(&mut rows, &[adapter(false, false, None)], &[wifi_net(false)]);
+        assert!(rows.is_empty());
     }
 }

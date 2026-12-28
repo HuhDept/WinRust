@@ -103,11 +103,13 @@ pub(super) fn wide(s: &str) -> Vec<u16> {
 }
 
 /// One entry per SSID: Windows lists a saved network twice (with and without its profile), so the entries are merged
-/// (strongest signal, the profile, the connected flag); the connected one first, then by signal.
+/// (strongest signal, the profile, the connected flag); the connected one first, then by signal. Two adapters connected
+/// to the same SSID stay separate entries so each connection can be disconnected on its own (#1335).
 fn tidy(v: Vec<Net>) -> Vec<Net> {
     let mut out: Vec<Net> = vec![];
     for n in v.into_iter().filter(|n| !n.raw.is_empty()) {
-        match out.iter_mut().find(|o| o.raw == n.raw) {
+        let merges = |o: &Net| o.raw == n.raw && !(o.connected && n.connected && !same_iface(&o.iface, &n.iface));
+        match out.iter_mut().find(|o| merges(o)) {
             Some(o) => {
                 // the adapter that is connected, else the one that has the profile (each keeps its own), else the better signal
                 if n.connected || (!o.connected && (n.profile.is_some(), n.quality) > (o.profile.is_some(), o.quality)) {
@@ -300,6 +302,21 @@ mod tests {
         let got: Vec<_> = v.iter().map(|x| (x.ssid.as_str(), x.quality, x.connected, x.profile.is_some())).collect();
         // "a" keeps its saved profile although the stronger entry had none
         assert_eq!(got, [("b", 20, true, true), ("a", 90, false, true), ("c", 60, false, false)]);
+    }
+
+    #[test]
+    fn connected_duplicates_on_two_adapters_stay_separate() {
+        let mut a = n("campus", 70, true, Some("campus"));
+        a.iface = GUID::from_u128(1);
+        let mut b = n("campus", 80, true, Some("campus"));
+        b.iface = GUID::from_u128(2);
+        let mut spare = n("campus", 90, false, None);
+        spare.iface = GUID::from_u128(2);
+        let v = tidy(vec![a, spare, b]);
+        let connected: Vec<_> = v.iter().filter(|x| x.connected).collect();
+        assert_eq!(connected.len(), 2);
+        assert!(connected.iter().any(|x| same_iface(&x.iface, &GUID::from_u128(1))));
+        assert!(connected.iter().any(|x| same_iface(&x.iface, &GUID::from_u128(2))));
     }
 
     #[test]
