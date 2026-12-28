@@ -55,6 +55,8 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Check Traditional Chinese labels and placeholders
         run: python -X utf8 scripts/check-zh-tw.py
+      - name: Check Simplified Chinese placeholders and shortcuts
+        run: python -X utf8 scripts/check-zh-cn.py
       # A pull request fails only for files it takes over the limit itself. On main it only warns: two merged
       # pull requests can add up to a file over the limit, and that must not fail everyone's build.
       - name: Self-check of the ADR-0001 check
