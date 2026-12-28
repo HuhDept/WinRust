@@ -236,6 +236,32 @@ pub(crate) unsafe fn draw_group_heading(dc: HDC, area: RECT, title: &str, folded
     fill(dc, rc(area.left + sc(16), area.bottom - 1, area.right - sc(16), area.bottom), pal().line, 0);
 }
 
+/// Replace the clipped portion of an expanded label with complete lines and an ellipsis.
+/// The native item keeps its text for editing, tooltips and accessibility.
+unsafe fn draw_bounded_label(list: HWND, cd: &NMLVCUSTOMDRAW) {
+    let dc = cd.nmcd.hdc;
+    let i = cd.nmcd.dwItemSpec;
+    let mut label = RECT { left: LVIR_LABEL as i32, ..Default::default() };
+    if SendMessageW(list, LVM_GETITEMRECT, i, &mut label as *mut _ as isize) == 0 { return; }
+    let Some((_, band, _, _)) = heading_bands(list, false).into_iter()
+        .find(|(_, r, _, _)| label.top < r.top && r.top < label.bottom) else { return };
+    let mut name = [0u16; 260];
+    let mut item: LVITEMW = std::mem::zeroed();
+    item.pszText = name.as_mut_ptr();
+    item.cchTextMax = name.len() as i32;
+    let len = SendMessageW(list, LVM_GETITEMTEXTW, i, &mut item as *mut _ as isize);
+    if len <= 0 { return; }
+    let saved = SaveDC(dc);
+    if saved == 0 { return; }
+    SelectObject(dc, SendMessageW(list, WM_GETFONT, 0, 0) as _);
+    label.bottom = band.top;
+    fill_rect_solid(dc, &label, card_bg(true, false, true));
+    SetTextColor(dc, pal().text);
+    SetBkMode(dc, TRANSPARENT as i32);
+    DrawTextW(dc, name.as_ptr(), len as i32, &mut label, DT_NOPREFIX | DT_CENTER | DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS);
+    RestoreDC(dc, saved);
+}
+
 /// Custom draw of the grouped icon list: suppresses layout/measurement notifications (`dwItemType != LVCDI_ITEMSLIST`
 /// or empty rects) and active view transitions, records actually painted items during `CDDS_ITEMPREPAINT`, and draws
 /// full-width custom headings + visible overlays once on the completed `CDDS_POSTPAINT`.
@@ -252,8 +278,28 @@ pub(crate) unsafe fn grouped_icons_draw(lp: LPARAM) -> LRESULT {
         CDDS_ITEMPREPAINT => {
             if cd.dwItemType == overlays::LVCDI_ITEM {
                 overlays::record_painted_item(list, cd.nmcd.hdc, cd.nmcd.dwItemSpec);
+                if cd.nmcd.uItemState & CDIS_FOCUS != 0 && SendMessageW(list, LVM_GETVIEW, 0, 0) as u32 == LV_VIEW_ICON {
+                    // A focused label can grow past the next heading. Limit both the backing and the native
+                    // paint to this group, keeping the usual wrapped text and the full item name (#4359).
+                    let mut bounds = RECT { left: LVIR_BOUNDS as i32, ..Default::default() };
+                    let i = cd.nmcd.dwItemSpec;
+                    if SendMessageW(list, LVM_GETITEMRECT, i, &mut bounds as *mut _ as isize) != 0
+                        && let Some((_, band, _, _)) = heading_bands(list, false).into_iter()
+                            .find(|(_, r, _, _)| bounds.top < r.top && r.top < bounds.bottom)
+                        && SaveDC(cd.nmcd.hdc) != 0
+                    {
+                        IntersectClipRect(cd.nmcd.hdc, bounds.left, bounds.top, bounds.right, band.top);
+                        overlays::opaque_selected_backing(list, cd);
+                        return CDRF_NOTIFYPOSTPAINT as isize;
+                    }
+                }
                 overlays::opaque_selected_backing(list, cd);
             }
+            CDRF_DODEFAULT as isize
+        }
+        CDDS_ITEMPOSTPAINT => {
+            RestoreDC(cd.nmcd.hdc, -1);
+            draw_bounded_label(list, cd);
             CDRF_DODEFAULT as isize
         }
         CDDS_POSTPAINT => {
