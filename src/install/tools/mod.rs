@@ -3,6 +3,7 @@ use crate::*;
 use super::owned;
 
 mod apps;
+mod assoc;
 mod wintools;
 
 pub(crate) use apps::*;

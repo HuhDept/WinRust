@@ -18,6 +18,10 @@ name = "wintools-links"
 path = "src/install/wintools_links.rs"
 
 [[test]]
+name = "install-assoc"
+path = "src/install/tools/assoc.rs"
+
+[[test]]
 name = "install-selection"
 path = "src/selection.rs"
 
