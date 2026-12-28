@@ -515,3 +515,19 @@ fn flyouts_menus_and_previews_open_beside_left_and_right_secondary_bars() {
     let narrow_left = bar_rect_edge(narrow, 60, Edge::Left);
     assert_eq!(panel_pos(false, Some(narrow), narrow_left, 360, 400, false, None, 8, Edge::Left), (1952, 672));
 }
+
+#[test]
+fn a_window_minimizes_into_the_bar_of_its_own_monitor() {
+    // two monitors one above the other, the main bar on the lower one: the hidden dock of the upper one waits down there
+    let upper = [0, -1080, 1920, 0];
+    let (dock, side) = (1 as HWND, 2 as HWND);
+    let bars = [(dock, upper), (side, [1920, 0, 3840, 1080])];
+    let id = |x: i32, y: i32| ((x as i64) << 32 | (y as i64 & 0xffff_ffff)) as isize;
+    assert_eq!(bar_on(&bars, id(0, -1080)), Some(dock));
+    assert_eq!(bar_on(&bars, id(1920, 0)), Some(side));
+    assert_eq!(bar_on(&bars, isize::MIN + 1), None); // the main bar's monitor, at the origin
+    // the button is where the bar stands when shown, on the bottom edge and on a side
+    let r = |b: RECT| [b.left, b.top, b.right, b.bottom];
+    assert_eq!(r(button_box([600, -70, 1300, -10], 900, false)), [870, -70, 930, -10]);
+    assert_eq!(r(button_box([1920, 0, 1968, 1080], 500, true)), [1920, 476, 1968, 524]);
+}
