@@ -205,6 +205,9 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                     Cmd::WinRustDevDownload => download_dev_build(hwnd),
                     Cmd::WinRustDevOpenUrl(url) => open_dev_url(&url),
                     Cmd::WinRustDevOpenFolder(dir) => open_dev_folder(&dir),
+                    Cmd::WinRustDevInstallSigned(sha, rid) => install_signed_dev(sha, rid),
+                    Cmd::WinRustDevInstallUnsigned => install_unsigned_dev(hwnd),
+                    Cmd::WinRustDevReturnStable => toggle_dev_channel(hwnd),
                     Cmd::Check => {
                         wu::check(ping);
                         ping();
