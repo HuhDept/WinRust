@@ -87,8 +87,7 @@ pub(crate) fn shot_install() -> Result<(), String> {
 }
 
 pub(crate) fn shot_uninstall() -> Result<(), String> {
-    tool_remove("winrust-shot");
-    Ok(())
+    tool_remove("winrust-shot")
 }
 
 /// Also moves an old install out of the real WizTree's folder: the shortcut then points at the new place.
