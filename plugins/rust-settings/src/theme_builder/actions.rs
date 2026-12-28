@@ -38,26 +38,8 @@ fn replace_personal_rows(new_rows: Vec<Row>) {
 /// and does not overwrite custom colours or Aurora while an Atmosphere preset is active).
 unsafe fn apply_theme(hwnd: HWND, t: &st::Theme) -> std::io::Result<()> {
     let locked = st::atmos::current().is_some();
-    if locked {
-        st::try_set_bar_opacity(t.opacity)?;
-        if let Some(c) = t.extra.corners { st::try_set_corners(c)?; }
-        match t.extra.font.as_deref() {
-            Some(f) if st::font_family_installed(f) => { st::set_custom_ui_font(f).map_err(std::io::Error::other)?; }
-            Some(_) => {}
-            None => { st::set_custom_ui_font("").map_err(std::io::Error::other)?; }
-        }
-        if let Some(v) = t.extra.icon_var { winrust_common::icons::try_set_variant(v)?; }
-        if let Some(v) = t.extra.explorer_look { winrust_common::icons::try_set_explorer_look(v)?; }
-        if let Some(tools) = t.extra.tools { st::try_set_tools_style(tools)?; }
-        if let Some(s) = t.extra.side { st::try_set_side(s)?; }
-        if let Some(v) = t.extra.bar_size { st::try_set_bar_size(v)?; }
-        if let Some(v) = t.extra.icon_size { st::try_set_icon_size(v)?; }
-        if let Some(b) = t.extra.align_left { st::try_set_align_left(b)?; }
-        if let Some(b) = t.extra.start_left { st::try_set_start_left(b)?; }
-        if let Some(b) = t.extra.floating { st::set_floating(b); }
-        st::try_set_style(t.style)?;
-    } else {
-        t.try_apply(true)?;
+    t.try_apply(true, locked)?;
+    if !locked {
         if let Some(a) = t.extra.aurora { glass::set_aurora_enabled(a)?; }
     }
     if let Some(flat) = t.extra.flat_bar {
@@ -69,6 +51,14 @@ unsafe fn apply_theme(hwnd: HWND, t: &st::Theme) -> std::io::Result<()> {
         refresh_fonts();
     }
     Ok(())
+}
+
+fn note_write_err(e: std::io::Error) {
+    if e.kind() == std::io::ErrorKind::PermissionDenied {
+        look::write_denied_note();
+    } else {
+        note(e.to_string());
+    }
 }
 
 pub(crate) fn toggle(f: Field) {
@@ -112,14 +102,17 @@ pub(crate) unsafe fn run(hwnd: HWND, action: Action) {
             }
         }
         Action::PickFont => {
-            let cur = with_draft(|d| d.draft.extra.font.clone()).flatten().unwrap_or_else(|| st::ui_face().into());
+            let cur = with_draft(|d| d.draft.extra.font.clone())
+                .flatten()
+                .filter(|f| !f.is_empty())
+                .unwrap_or_else(|| st::ui_face().into());
             if let Some(name) = unsafe { input::pick_ui_font(hwnd, &cur) } {
                 with_draft_mut(|d| d.draft.extra.font = Some(name));
                 replace_personal_rows(rows::rows());
             }
         }
         Action::ResetFont => {
-            with_draft_mut(|d| d.draft.extra.font = None);
+            with_draft_mut(|d| d.draft.extra.font = Some(String::new()));
             replace_personal_rows(rows::rows());
         }
         Action::Apply => {
@@ -129,7 +122,7 @@ pub(crate) unsafe fn run(hwnd: HWND, action: Action) {
                         with_draft_mut(|d| d.applied = true);
                         note(t!("Тема применена", "Theme applied", ar: "تم تطبيق السمة", ja: "テーマを適用しました", pt: "Tema aplicado", zh: "已应用主题", cs: "Motiv použit", es: "Tema aplicado", de: "Design angewendet", fr: "Thème appliqué", tr: "Tema uygulandı", tw: "已套用佈景主題", ko: "테마가 적용되었습니다", uk: "Тему застосовано", pl: "Zastosowano motyw").into());
                     }
-                    Err(e) => note(e.to_string()),
+                    Err(e) => note_write_err(e),
                 }
             }
         }
@@ -160,7 +153,7 @@ pub(crate) unsafe fn run(hwnd: HWND, action: Action) {
                 replace_personal_rows(rows::rows());
                 match res {
                     Ok(()) => note(t!("Исходная тема восстановлена", "Original theme restored", ar: "تمت استعادة السمة الأصلية", ja: "元のテーマに戻しました", pt: "Tema original restaurado", zh: "已恢复原始主题", cs: "Původní motiv obnoven", es: "Tema original restaurado", de: "Ursprüngliches Design wiederhergestellt", fr: "Thème d’origine restauré", tr: "Özgün tema geri yüklendi", tw: "已還原原始佈景主題", ko: "원래 테마가 복원되었습니다", uk: "Початкову тему відновлено", pl: "Przywrócono oryginalny motyw").into()),
-                    Err(e) => note(e.to_string()),
+                    Err(e) => note_write_err(e),
                 }
             }
         }
@@ -184,13 +177,25 @@ pub(crate) fn submit_save(raw: &str) -> Result<String, String> {
         return Err(t!("Конструктор закрыт", "Builder is closed", ar: "المنشئ مغلق", ja: "ビルダーは閉じています", pt: "O construtor está fechado", zh: "构建器已关闭", cs: "Tvůrce je zavřený", es: "El constructor está cerrado", de: "Builder ist geschlossen", fr: "Le créateur est fermé", tr: "Oluşturucu kapalı", tw: "建立工具已關閉", ko: "빌더가 닫혀 있습니다", uk: "Конструктор закрито", pl: "Kreator jest zamknięty").into());
     };
     let mut list = st::themes();
-    if let Some(existing) = list.iter_mut().find(|item| item.name.eq_ignore_ascii_case(&name)) {
+    let replaced = if let Some(existing) = list.iter_mut().find(|item| item.name.eq_ignore_ascii_case(&name)) {
         *existing = t;
+        true
     } else {
         list.push(t);
-    }
-    st::try_save_themes(&list).map_err(|e| e.to_string())?;
-    Ok(tf!("Тема «{}» сохранена", "Saved theme \"{}\"", ar: "تم حفظ السمة \"{}\"", ja: "テーマ「{}」を保存しました", pt: "Tema \"{}\" salvo", zh: "已保存主题“{}”", cs: "Motiv „{}“ uložen", es: "Tema «{}» guardado", de: "Design „{}“ gespeichert", fr: "Thème « {} » enregistré", tr: "\"{}\" teması kaydedildi", tw: "已儲存佈景主題「{}」", ko: "테마 '{}'이(가) 저장되었습니다", uk: "Тему «{}» збережено", pl: "Zapisano motyw „{}”", name))
+        false
+    };
+    st::try_save_themes(&list).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::PermissionDenied {
+            t!("Этот параметр пока закрыт для записи: обновите и перезапустите панель задач WinRust.", "This setting cannot be written yet: update and restart the WinRust taskbar.", ar: "لا يمكن كتابة هذا الإعداد بعد: حدّث شريط مهام WinRust وأعد تشغيله.", ja: "この設定はまだ書き込めません。WinRust タスクバーを更新して再起動してください。", pt: "Ainda não é possível gravar: atualize e reinicie a barra WinRust.", zh: "暂时无法写入：请更新并重启 WinRust 任务栏。", es: "Aún no se puede guardar: actualiza y reinicia la barra de WinRust.", de: "Noch nicht speicherbar: WinRust-Taskleiste aktualisieren und neu starten.", fr: "Écriture impossible : mettez à jour et relancez la barre WinRust.", tr: "Henüz yazılamıyor: WinRust çubuğunu güncelleyip yeniden başlatın.", tw: "暫時無法寫入：請更新並重新啟動 WinRust 工作列。", ko: "아직 쓸 수 없습니다. WinRust 작업 표시줄을 업데이트하고 다시 시작하세요.", uk: "Цей параметр поки закритий для запису: оновіть і перезапустіть панель завдань WinRust.", pl: "Tego ustawienia nie można jeszcze zapisać: zaktualizuj i uruchom ponownie pasek zadań WinRust.").into()
+        } else {
+            e.to_string()
+        }
+    })?;
+    Ok(if replaced {
+        tf!("Тема «{}» обновлена", "Updated theme \"{}\"", ar: "تم تحديث السمة \"{}\"", ja: "テーマ「{}」を更新しました", pt: "Tema \"{}\" atualizado", zh: "已更新主题“{}”", cs: "Motiv „{}“ aktualizován", es: "Tema «{}» actualizado", de: "Design „{}“ aktualisiert", fr: "Thème « {} » mis à jour", tr: "\"{}\" teması güncellendi", tw: "已更新佈景主題「{}」", ko: "테마 '{}'이(가) 업데이트되었습니다", uk: "Тему «{}» оновлено", pl: "Zaktualizowano motyw „{}”", name)
+    } else {
+        tf!("Тема «{}» сохранена", "Saved theme \"{}\"", ar: "تم حفظ السمة \"{}\"", ja: "テーマ「{}」を保存しました", pt: "Tema \"{}\" salvo", zh: "已保存主题“{}”", cs: "Motiv „{}“ uložen", es: "Tema «{}» guardado", de: "Design „{}“ gespeichert", fr: "Thème « {} » enregistré", tr: "\"{}\" teması kaydedildi", tw: "已儲存佈景主題「{}」", ko: "테마 '{}'이(가) 저장되었습니다", uk: "Тему «{}» збережено", pl: "Zapisano motyw „{}”", name)
+    })
 }
 
 pub(crate) fn submit_import(code: &str) -> Result<String, String> {

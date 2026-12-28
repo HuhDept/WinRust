@@ -57,7 +57,11 @@ fn flat_bar_switch() -> Option<bool> { with_draft(|d| d.draft.extra.flat_bar.unw
 /// Full row list for the Theme Builder sub-view on Personalization.
 pub(crate) fn rows() -> Vec<Row> {
     let locked = st::atmos::current().is_some();
-    let font_val = with_draft(|d| d.draft.extra.font.clone().unwrap_or_else(|| default_label().into())).unwrap_or_default();
+    let font_val = with_draft(|d| match d.draft.extra.font.as_deref() {
+        Some("") => default_label().to_string(),
+        Some(f) => f.to_string(),
+        None => st::ui_face().to_string(),
+    }).unwrap_or_default();
     let mut out = vec![
         Row::Header(t!("Предпросмотр темы", "Theme preview", ar: "معاينة السمة", ja: "テーマのプレビュー", pt: "Pré-visualização do tema", zh: "主题预览", cs: "Náhled motivu", es: "Vista previa del tema", de: "Designvorschau", fr: "Aperçu du thème", tr: "Tema önizlemesi", tw: "佈景主題預覽", ko: "테마 미리 보기", uk: "Попередній перегляд теми", pl: "Podgląd motywu").into()),
         Row::ThemePreview(0),

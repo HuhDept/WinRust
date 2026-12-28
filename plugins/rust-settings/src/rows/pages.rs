@@ -259,6 +259,7 @@ pub(crate) fn personal_page_rows() -> Vec<Row> {
     ]);
     rows
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;

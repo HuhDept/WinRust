@@ -9,7 +9,8 @@ use super::{
 };
 
 /// Upper bound on encoded share-code payload bytes before base64 decoding (untrusted input guard).
-const MAX_SHARE_CODE_BYTES: usize = 4096;
+/// Maximum payload length accepted by `Theme::from_share_code` and UI import fields.
+pub const MAX_SHARE_CODE_BYTES: usize = 4096;
 
 /// A saved look (a "template"): the style, the user's colours, the bar's opacity, and optional extended
 /// attributes in a 5th TAB column. One per line of %ProgramData%\WinRust\themes.txt:
@@ -74,21 +75,28 @@ impl Theme {
         t
     }
     /// Switches every WinRust window to this look, returning the first I/O error if a write is refused.
-    /// Skips uninstalled fonts; when `clear_font_if_none` is true, `extra.font == None` clears any custom UI font.
-    pub fn try_apply(&self, clear_font_if_none: bool) -> std::io::Result<()> {
+    /// Font uses 3 states: `Some("")` clears the custom UI font, `Some(name)` applies it if installed,
+    /// and `None` leaves the user's current UI font untouched. When `reset_side_if_none` is true, `extra.side == None`
+    /// clears `side.txt` via `reset_side()`. When `atmos_locked` is true, custom colours are not overwritten.
+    pub fn try_apply(&self, reset_side_if_none: bool, atmos_locked: bool) -> std::io::Result<()> {
         super::try_set_bar_opacity(self.opacity)?;
-        save_colors(self.colors)?;
+        if !atmos_locked {
+            save_colors(self.colors)?;
+        }
         if let Some(c) = self.extra.corners { try_set_corners(c)?; }
         match self.extra.font.as_deref() {
+            Some("") => { set_custom_ui_font("").map_err(std::io::Error::other)?; }
             Some(f) if super::font_family_installed(f) => { set_custom_ui_font(f).map_err(std::io::Error::other)?; }
-            Some(_) => {}
-            None if clear_font_if_none => { set_custom_ui_font("").map_err(std::io::Error::other)?; }
-            None => {}
+            Some(_) | None => {}
         }
         if let Some(v) = self.extra.icon_var { crate::icons::try_set_variant(v)?; }
         if let Some(v) = self.extra.explorer_look { crate::icons::try_set_explorer_look(v)?; }
         if let Some(t) = self.extra.tools { try_set_tools_style(t)?; }
-        if let Some(s) = self.extra.side { try_set_side(s)?; }
+        match self.extra.side {
+            Some(s) => try_set_side(s)?,
+            None if reset_side_if_none => reset_side(),
+            None => {}
+        }
         if let Some(v) = self.extra.bar_size { try_set_bar_size(v)?; }
         if let Some(v) = self.extra.icon_size { try_set_icon_size(v)?; }
         if let Some(b) = self.extra.align_left { try_set_align_left(b)?; }
@@ -99,7 +107,7 @@ impl Theme {
     }
     /// Switches every WinRust window to this look, applying only the extended fields that are `Some`.
     pub fn apply(&self) {
-        let _ = self.try_apply(false);
+        let _ = self.try_apply(false, false);
     }
     /// A single-line code that carries this look, for chat or Discord.
     pub fn share_code(&self) -> String {

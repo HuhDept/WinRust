@@ -40,7 +40,7 @@ pub use bar::{
     tiling_top, tray_all, try_set_align_left, try_set_autohide_mode, try_set_bar_opacity, try_set_bar_size,
     try_set_icon_size, try_set_side, try_set_start_left,
 };
-pub use corners::{CORNERS, Corners, corners, try_set_corners};
+pub use corners::{CORNERS, Corners, corners, square_with, try_set_corners};
 pub use dwm::{dark_title_bar_attr, set_dark_title_bar};
 pub use font_probe::{font_family_installed, icon_face_for};
 pub use fonts::{
@@ -66,14 +66,14 @@ pub use palette::{
 pub use screens::{Parts, ScreenDock, bar_screens, lend, save_screen_dock, screen_dock, screen_docks, shared_cfg, shared_parts};
 pub use storage::{SHARED_FILES, data_dir, data_file, is_writable, write_atomic_bytes};
 pub use theme_extra::ThemeExtra;
-pub use themes::{Theme, reset_all, save_themes, themes, themes_from_text, themes_text, try_save_themes};
+pub use themes::{MAX_SHARE_CODE_BYTES, Theme, reset_all, save_themes, themes, themes_from_text, themes_text, try_save_themes};
 pub use windows_looks::{
     WindowsLooks, following_windows, refresh_windows_look, set_windows_looks, windows_looks,
 };
 
 use bar::{clear_tray_all, invalidate_all as invalidate_bar, invalidate_opacity};
 use cache::{Cached, CachedU8, Flag, now_ms, stale};
-use corners::{invalidate_corners, square_with};
+use corners::invalidate_corners;
 use fonts::invalidate_fonts;
 use glass::invalidate_glass;
 use palette::{colors_text, invalidate_colors, parse_colors, read_colors, save_colors};

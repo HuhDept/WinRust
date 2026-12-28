@@ -29,7 +29,7 @@ pub(super) unsafe fn open_prompt(hwnd: HWND, pr: Prompt) {
             Prompt::HotName => 32,
             Prompt::HotPass => 63,
             Prompt::ThemeName(_) => 64,
-            Prompt::ThemeImport => 1024,
+            Prompt::ThemeImport => winrust_common::style::MAX_SHARE_CODE_BYTES,
             _ => 128,
         };
         let mut rc: RECT = std::mem::zeroed();
@@ -58,7 +58,7 @@ pub(super) unsafe fn open_prompt(hwnd: HWND, pr: Prompt) {
 /// The field's text; the buffer it passed through is wiped (it may be a password).
 pub(super) unsafe fn edit_text(ed: isize) -> String {
     unsafe {
-        let mut buf = vec![0u16; 1088];
+        let mut buf = vec![0u16; winrust_common::style::MAX_SHARE_CODE_BYTES + 64];
         let n = GetWindowTextW(ed as HWND, buf.as_mut_ptr(), buf.len() as i32).max(0) as usize;
         let s = String::from_utf16_lossy(&buf[..n]);
         buf.fill(0);

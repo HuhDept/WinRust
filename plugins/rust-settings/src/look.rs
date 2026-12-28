@@ -17,7 +17,7 @@ pub(super) const SWATCHES: usize = 8;
 /// The looks offered for wintools: the bar's, or light / dark with Windows' apps.
 const TOOLS_STYLES: [st::OwnStyle; 2] = [st::OwnStyle::Bar, st::OwnStyle::Windows];
 
-fn write_denied_note() {
+pub(crate) fn write_denied_note() {
     note(tr!("rust_settings.this_setting_cannot_be_written_yet_updat").to_string());
 }
 

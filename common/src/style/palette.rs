@@ -99,9 +99,16 @@ pub(super) fn custom_pal(base: &Pal, o: [u32; 8]) -> Pal {
 }
 
 /// Resolves the palette of `s` with `colors` overrides (`u32::MAX` = inherit from style), purely in memory
-/// with no global state, static cache, or broadcast.
+/// with no global state, static cache, or broadcast. Honors an active Atmosphere preset and Oxid light mode.
 pub fn resolve_pal(s: Style, colors: [u32; 8]) -> Pal {
-    let base = &PALS[ALL.iter().position(|&v| v == s).unwrap_or(0)];
+    if let Some(t) = super::atmos::current() {
+        return t.pal;
+    }
+    let base = if s == Style::Mac && super::glass::mac_light() {
+        &MAC_LIGHT
+    } else {
+        &PALS[ALL.iter().position(|&v| v == s).unwrap_or(0)]
+    };
     if colors.iter().any(|&v| v != u32::MAX) { custom_pal(base, colors) } else { *base }
 }
 

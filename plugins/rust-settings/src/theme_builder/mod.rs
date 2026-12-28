@@ -2,7 +2,9 @@
 
 use crate::*;
 use std::cell::RefCell;
-use winrust_common::style::{self as st, Corners, Style};
+use winrust_common::style as st;
+#[cfg(test)]
+use winrust_common::style::{Corners, Style};
 
 pub(crate) mod actions;
 pub(crate) mod rows;
@@ -25,6 +27,9 @@ impl ThemeDraft {
 
     pub(crate) fn from_current() -> Self {
         let mut cur = st::Theme::current_full("");
+        if cur.extra.font.is_none() {
+            cur.extra.font = Some(String::new());
+        }
         cur.extra.aurora = Some(glass::aurora_enabled());
         cur.extra.flat_bar = Some(topbar_opts::read_opt("topbar-flat.txt") != 0);
         Self::new(cur)
@@ -57,16 +62,30 @@ impl ThemeDraft {
         was_applied
     }
 
-    /// Loads an untrusted imported `Theme` into `draft` only (never applies to the system).
-    /// Drops `extra.font` if `font_ok` reports the family is not installed; returns `true` when dropped.
+    /// Loads an untrusted imported or saved `Theme` into `draft` only (never applies to the system).
+    /// Drops `extra.font` to `None` ("unchanged") if `font_ok` reports the family is not installed; returns `true` when dropped.
+    /// Fills any unspecified (`None`) non-font `extra` fields from `self.original.extra` so rows and preview match what `Apply` keeps.
     pub(crate) fn load_imported(&mut self, mut t: st::Theme, font_ok: impl Fn(&str) -> bool) -> bool {
         let mut dropped_font = false;
         if let Some(f) = t.extra.font.as_deref() {
-            if !font_ok(f) {
+            if !f.is_empty() && !font_ok(f) {
                 t.extra.font = None;
                 dropped_font = true;
             }
         }
+        let base = &self.original.extra;
+        t.extra.corners = t.extra.corners.or(base.corners);
+        t.extra.aurora = t.extra.aurora.or(base.aurora);
+        t.extra.icon_var = t.extra.icon_var.or(base.icon_var);
+        t.extra.explorer_look = t.extra.explorer_look.or(base.explorer_look);
+        t.extra.tools = t.extra.tools.or(base.tools);
+        t.extra.side = t.extra.side.or(base.side);
+        t.extra.bar_size = t.extra.bar_size.or(base.bar_size);
+        t.extra.icon_size = t.extra.icon_size.or(base.icon_size);
+        t.extra.align_left = t.extra.align_left.or(base.align_left);
+        t.extra.start_left = t.extra.start_left.or(base.start_left);
+        t.extra.floating = t.extra.floating.or(base.floating);
+        t.extra.flat_bar = t.extra.flat_bar.or(base.flat_bar);
         self.draft = t;
         dropped_font
     }
@@ -79,12 +98,7 @@ impl ThemeDraft {
         let aurora = self.draft.extra.aurora.unwrap_or(true);
         let mut t = draw::theme_for(&pal, self.draft.style, custom_bg, aurora, card);
         if let Some(c) = self.draft.extra.corners {
-            t.square = match c {
-                _ if self.draft.style == Style::Win98 => true,
-                Corners::Style => self.draft.style == Style::Terminal,
-                Corners::Round => false,
-                Corners::Square => true,
-            };
+            t.square = st::square_with(self.draft.style, c);
         }
         t
     }
