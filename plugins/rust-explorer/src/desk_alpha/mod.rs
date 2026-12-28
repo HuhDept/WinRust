@@ -239,6 +239,7 @@ mod font;
 mod hit;
 mod input;
 mod label;
+mod msg_guard;
 mod rename;
 mod render;
 pub use hit::{drop_row, scaled_tile};

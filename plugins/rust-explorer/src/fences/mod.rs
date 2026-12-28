@@ -11,7 +11,7 @@ use winrust_common::{style, t};
 use windows_sys::Win32::Graphics::Gdi::*;
 
 /// The title bar height: the label font plus its padding, so the tab text never clips (a fixed 30 DIP cut taller UI fonts).
-fn title_h() -> i32 { unsafe { desk_alpha::label_font_px() }.round() as i32 + sc(16) }
+fn title_h() -> i32 { unsafe { label_px() }.round() as i32 + sc(16) }
 const EDGE: i32 = 6; // the resize grip along each edge, DIP
 const PAD: i32 = 8; // the gap around the items, DIP
 const ROW: i32 = 22; // a list row, DIP

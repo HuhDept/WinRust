@@ -291,6 +291,9 @@ fn layout_grid(list: HWND, persist_new: bool) {
     for (i, c) in plan.placements {
         set_pos(list, &g, i, c);
     }
+    // Auto-sort on: the right-click-created item pins its clicked cell, so the queue layout in
+    // after_reload leaves it there — the same end state as creating on an auto-sorted-off desktop.
+    autosort::hold_new_at(list, pending.as_ref().map(|(n, _)| n.as_str()), &plan.new_entries);
     // a screen not settled yet (boot) must not overwrite existing saved positions (#288): keep the file untouched;
     // for partial `later`, append only the newly created entries so renames keep their cell (#1763)
     if persist_new && !RENAMING.load(Relaxed) {

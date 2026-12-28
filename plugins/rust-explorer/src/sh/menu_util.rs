@@ -112,7 +112,7 @@ pub(crate) fn keep_on_screen(before: Vec<isize>) {
     });
 }
 
-pub enum MenuChoice { Dismissed, Shell { mutates: bool }, Delete, Rename, Paste, Custom(u32) }
+pub enum MenuChoice { Dismissed, Shell { mutates: bool }, Delete, Rename, Paste, EmptyBin, Custom(u32) }
 
 pub(super) fn command_verb(cm: &IContextMenu, id: i32) -> Option<String> {
     unsafe {

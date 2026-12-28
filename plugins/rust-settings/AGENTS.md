@@ -22,6 +22,7 @@ documented Win32 or WinRT calls only: no `reg.exe`, no shell, no strings run as 
 | `sys.rs`, `look.rs`, `default_apps.rs` | registry reads/writes; WinRust style/appearance choices; default apps status |
 | `startmenu_rows.rs` | Start menu switches (list/grid, first-letter grouping) on Personalization |
 | `display/` (`mod`, `config`, `refresh`, `arrange`, `dpi`) | resolution, refresh rate (with DisplayConfig VRR reconciliation), orientation, DisplayConfig topology/DPI/HDR, monitor arrangement, and runtime display-scale changes (`WM_DPICHANGED`) |
+| `com.rs` | `hold_mta()`: call it on a worker thread before COM or WinRT. Never `CoInitializeEx` / `RoInitialize` there: when the last apartment ends, COM unloads DLLs that cached WinRT factories and other threads still use |
 | `audio.rs` | volume, mute, device lists (uses `winrust-common` feature `audio`) |
 | `netdata.rs` | the Network page's data, read in a thread (`WM_NET`) |
 | `net/` (`mod`, `dns`, `dns_apply`, `ip`, `ip_apply`, `status`), `wifi/` (`mod`, `profile`), `hotspot.rs`, `bt/` (`mod`, `device`, `list`, `scan`) | adapters, manual IPv4 assignment, DNS presets/custom config, and native adapter status/properties dialog, WLAN API and XML profiles, mobile hotspot, Bluetooth radios/pairing/audio and the live search for devices |
