@@ -9,10 +9,11 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
         // the search line
         let big = CreateFontW(-sc(20), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(ui_face()).as_ptr());
         let gbig = CreateFontW(-sc(18), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::icon_face()).as_ptr());
+        let (mag, fld, _) = mac_search_rects(w, show_start_kbd());
         SelectObject(dc, gbig);
-        text(dc, "\u{E721}", r(18, 18, 50, 58), pal().dim, DT_CENTER);
+        text(dc, "\u{E721}", r(mag[0], mag[1], mag[2], mag[3]), pal().dim, DT_CENTER);
         SelectObject(dc, big);
-        let field = r(58, 18, w - 64, 58);
+        let field = r(fld[0], fld[1], fld[2], fld[3]);
         if !ime::paint(dc, &q, field) {
             text(dc, t!("Поиск приложений", "Search apps", ar: "البحث في التطبيقات", ja: "アプリを検索", pt: "Pesquisar apps", zh: "搜索应用", es: "Buscar aplicaciones", tw: "搜尋應用程式", uk: "Пошук програм", fr: "Rechercher des applications", de: "Apps suchen", tr: "Uygulama ara", pl: "Szukaj aplikacji"), field, mix(pal().dim, pal().bg, 0.2), DT_LEFT);
         }
@@ -20,7 +21,7 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
         DeleteObject(big);
         DeleteObject(gbig);
         if let Some((kr, ka)) = rs.iter().copied().find(|(_, a)| *a == Act::Keyboard) {
-            crate::mac::wash(dc, kr, if hot(ka) { 0.1 } else { 0.0 }, sc(8));
+            crate::mac::wash(dc, kr, if hot(ka) { 0.1 } else { 0.0 }, (kr.bottom - kr.top) / 2);
             SelectObject(dc, f_gs);
             text(dc, "\u{E765}", kr, if hot(ka) { icon_ink() } else { mix(pal().dim, pal().bg, 0.3) }, DT_CENTER);
         }
