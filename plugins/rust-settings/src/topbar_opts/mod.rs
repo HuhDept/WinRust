@@ -60,7 +60,6 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (39, "topbar-no-kill.txt", true),
     (40, "topbar-big-alttab.txt", false),
     (41, "topbar-no-alttab-hover.txt", true),
-    (42, "topbar-no-toasts.txt", true),
     (43, "topbar-no-low-battery.txt", true),
     (44, "topbar-no-snip.txt", true),
     (45, "topbar-shot-lens.txt", false),
@@ -405,6 +404,33 @@ mod tests {
         assert_eq!(read_opt_in(&dir, HIDE_SLIDE_FILE), None);
         assert!(!dir.join(HIDE_SLIDE_FILE).exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn toast_mode_choice_round_trips_and_is_cleared_on_reset() {
+        let (labels, sel) = choices(34);
+        assert_eq!(labels, ["Авто", "Всегда", "Выкл."]);
+        assert!(sel.is_some_and(|i| i < 3));
+        assert_eq!(sections::toast_mode_index(0), 0);
+        assert_eq!(sections::toast_mode_index(2), 1);
+        assert_eq!(sections::toast_mode_index(1), 2);
+        assert_eq!(sections::toast_mode_index(99), 2);
+        assert_eq!(sections::toast_mode_value(0), 0);
+        assert_eq!(sections::toast_mode_value(1), 2);
+        assert_eq!(sections::toast_mode_value(2), 1);
+        let dir = std::env::temp_dir().join(format!("wr_toast_mode_opt_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        write_opt_in(&dir, sections::NO_TOASTS_FILE, sections::toast_mode_value(1));
+        assert_eq!(read_opt_in(&dir, sections::NO_TOASTS_FILE), Some(2));
+        write_opt_in(&dir, sections::NO_TOASTS_FILE, sections::toast_mode_value(2));
+        assert_eq!(read_opt_in(&dir, sections::NO_TOASTS_FILE), Some(1));
+        write_opt_in(&dir, sections::NO_TOASTS_FILE, sections::toast_mode_value(0));
+        assert_eq!(read_opt_in(&dir, sections::NO_TOASTS_FILE), None);
+        assert!(!dir.join(sections::NO_TOASTS_FILE).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(editors::extra_choices(34).is_none());
+        assert!(include_str!("editors.rs").contains("\"topbar-no-toasts.txt\""));
     }
 
     #[test]

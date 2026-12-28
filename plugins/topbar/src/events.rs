@@ -103,6 +103,7 @@ pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Access
     center_open_with_once(ev, w);
     if ev == 0x8001 || (ev == 0x8003 && IsWindowVisible(w) == 0) {
         snap_group::remove_window(w);
+        switcher::recent::forget(w);
         sw_remove_window(w); // EVENT_OBJECT_DESTROY / HIDE (including apps that close to the tray)
         drop_target::note_window(w, false); // gone or hidden: a drag can bring it no more
     }
@@ -117,6 +118,7 @@ pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Access
             let mut pid = 0;
             GetWindowThreadProcessId(w, &mut pid);
             if w == GetForegroundWindow() {
+                switcher::recent::foreground(w);
                 tray_foreground_changed(w, pid);
                 update_remote_fg(w);
                 drop_target::note_window(w, true); // the activation history a drag's bring picks from
