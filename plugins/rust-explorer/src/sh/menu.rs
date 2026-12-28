@@ -1,11 +1,7 @@
 use super::ole_pump::pump_ole_messages;
 use std::{ffi::c_void, path::{Path, PathBuf}};
 use windows::{core::*, Win32::{Foundation::*, System::Ole::*, UI::{Shell::*, WindowsAndMessaging::*}}};
-<<<<<<< HEAD
-use super::{is_portable, bg_menu::{BgSiteGuard, ContextMenus, desktop_combined_context_menus, folder_bg_context_menu}, clip::selection_ui, menu_util::{CMIC_MASK_ASYNCOK, CMIC_MASK_NOASYNC, QUERY_TIMEOUT_MS, SHELL_MENU_BUSY, MENU_HOST_REG, MenuMessagesGuard, MenuChoice, command_verb_offset, shell_verb_is_read_only, invoke_shell_verb_offset, menu_host_proc}};
-=======
-use super::{is_portable, bg_menu::{ContextMenus, ShellEntry, desktop_combined_context_menus, entry_contains_id, folder_bg_context_menu, insert_top_entries}, clip::selection_ui, menu_util::{CMIC_MASK_ASYNCOK, CMIC_MASK_NOASYNC, QUERY_TIMEOUT_MS, SHELL_MENU_BUSY, MENU_HOST_REG, MenuMessagesGuard, insert_extra_items, MenuChoice, command_verb_offset, shell_verb_is_read_only, invoke_shell_verb_offset, menu_host_proc}};
->>>>>>> 84d96c97 (fix(rust-explorer): add desktop View/Sort/Refresh/Paste, dedup duplicate New submenu, preserve Shift extended verbs (#3884))
+use super::{is_portable, bg_menu::{BgSiteGuard, ContextMenus, ShellEntry, desktop_combined_context_menus, entry_contains_id, folder_bg_context_menu, insert_top_entries}, clip::selection_ui, menu_util::{CMIC_MASK_ASYNCOK, CMIC_MASK_NOASYNC, QUERY_TIMEOUT_MS, SHELL_MENU_BUSY, MENU_HOST_REG, MenuMessagesGuard, MenuChoice, command_verb_offset, shell_verb_is_read_only, invoke_shell_verb_offset, menu_host_proc}};
 #[cfg(test)]
 use super::{clip::ui, menu_util::{command_verb, is_plain_command, query_populated}};
 
@@ -24,15 +20,9 @@ impl MenuTarget {
     }
     unsafe fn context_menus(&self, hwnd: HWND, desktop: bool) -> Result<ContextMenus> {
         match self {
-<<<<<<< HEAD
             Self::Selection(paths) => selection_ui(hwnd, paths, desktop).map(|cm| ContextMenus::single(cm, BgSiteGuard::none())),
             Self::FolderBg(dir) => unsafe { folder_bg_context_menu(hwnd, dir).map(|(cm, site)| ContextMenus::single(cm, site)) },
-            Self::DesktopBg(dir) => unsafe { desktop_combined_context_menus(hwnd, dir) },
-=======
-            Self::Selection(paths) => selection_ui(hwnd, paths, desktop).map(ContextMenus::single),
-            Self::FolderBg(dir) => unsafe { folder_bg_context_menu(hwnd, dir).map(ContextMenus::single) },
             Self::DesktopBg { dir, .. } => unsafe { desktop_combined_context_menus(hwnd, dir) },
->>>>>>> 84d96c97 (fix(rust-explorer): add desktop View/Sort/Refresh/Paste, dedup duplicate New submenu, preserve Shift extended verbs (#3884))
         }
     }
     fn query_flags(&self, shift: bool) -> u32 {
@@ -420,11 +410,7 @@ mod menu_hang_tests {
         std::fs::write(&bat, "@cd > \"%~dp0out.txt\"\r\n").unwrap();
         let target = MenuTarget::Selection(vec![bat]);
         unsafe {
-<<<<<<< HEAD
-            let (cm, _site) = target.context_menu(HWND::default(), false).unwrap();
-=======
             let cms = target.context_menus(HWND::default(), false).unwrap();
->>>>>>> 7c9f4a1b (fix(rust-explorer): merge Directory\Background and DesktopBackground in desktop shell menu)
             let menu = CreatePopupMenu().unwrap();
             cms.populate(menu, CMF_NORMAL).unwrap();
             let (cm, offset) = (0..GetMenuItemCount(Some(menu))).map(|i| GetMenuItemID(menu, i) as i32)

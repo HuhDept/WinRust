@@ -1,4 +1,4 @@
-use std::{cell::RefCell, mem::size_of, os::windows::ffi::OsStrExt, path::Path};
+use std::{cell::RefCell, ffi::c_void, mem::size_of, os::windows::ffi::OsStrExt, path::Path};
 use windows::{core::*, Win32::{Foundation::*, UI::{Shell::*, WindowsAndMessaging::*}}};
 
 pub(super) const CMIC_MASK_ASYNCOK: u32 = 0x0010_0000;
@@ -62,14 +62,25 @@ pub fn menu_msg(m: u32, wp: usize, lp: isize) -> Option<isize> {
             crate::WM_MENUCHAR => active.iter().find_map(|h| h.msg.dispatch(m, wp, lp, 0).filter(|&r| r != 0)),
             crate::WM_INITMENUPOPUP if active.len() > 1 => {
                 let popup = HMENU(wp as *mut c_void);
-                let owner = (0..GetMenuItemCount(Some(popup)).max(0) as u32).find_map(|pos| {
+                let mut owns = vec![false; active.len()];
+                for pos in 0..GetMenuItemCount(Some(popup)).max(0) as u32 {
                     let id = GetMenuItemID(popup, pos as i32);
-                    (id != u32::MAX).then(|| active.iter().find(|h| (h.first..=h.last).contains(&id))).flatten()
-                });
-                match owner {
-                    Some(h) => h.msg.dispatch(m, wp, lp, 0),
-                    None => active.iter().find_map(|h| h.msg.dispatch(m, wp, lp, 0)),
+                    if id != u32::MAX {
+                        for (i, h) in active.iter().enumerate() {
+                            if (h.first..=h.last).contains(&id) { owns[i] = true; }
+                        }
+                    }
                 }
+                let any_owner = owns.iter().any(|&b| b);
+                let mut res = None;
+                for (i, h) in active.iter().enumerate() {
+                    if !any_owner || owns[i] {
+                        if let Some(r) = h.msg.dispatch(m, wp, lp, 0) {
+                            res = Some(r);
+                        }
+                    }
+                }
+                res
             }
             _ => active.iter().find_map(|h| h.msg.dispatch(m, wp, lp, 0)),
         }
