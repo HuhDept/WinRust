@@ -94,6 +94,9 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 0
             }
             WM_COMMAND if wp & 0xffff == APP_SEARCH as usize && wp >> 16 == EN_CHANGE as usize && lp != 0 && GetDlgItem(hwnd, APP_SEARCH) == lp as HWND => {
+                if fields::setting_app_search() {
+                    return 0;
+                }
                 let text = edit_text(lp);
                 APP.with_borrow_mut(|a| filter_apps(a, &text));
                 refresh_page(hwnd);
@@ -266,7 +269,12 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
             WM_CHAR => { pick_keys::letter(hwnd, wp); 0 }
             WM_DPICHANGED => display::dpi_changed(hwnd, wp, lp),
+            WM_ASK_DIALOG => {
+                rows::handle_ask_dialog(hwnd);
+                0
+            }
             WM_DESTROY => {
+                rows::drain_ask_dialogs();
                 winrust_common::window_memory::save(hwnd, "settings");
                 frame::shutdown();
                 KillTimer(hwnd, 4);

@@ -96,6 +96,16 @@ mod tests {
     }
 
     #[test]
+    fn metadata_read_failure_keeps_live_session_labels_only_for_same_session() {
+        use super::media::{props_or_keep, Media};
+        let prev = Media { title: "Track".into(), artist: "Artist".into(), playing: true, ..Default::default() };
+        assert_eq!(props_or_keep(None, Some(&prev)), ("Track".into(), "Artist".into()));
+        assert_eq!(props_or_keep(None, None), (String::new(), String::new()));
+        assert_eq!(props_or_keep(Some(("New".into(), "Band".into())), Some(&prev)), ("New".into(), "Band".into()));
+        assert_eq!(props_or_keep(Some(("New".into(), "Band".into())), None), ("New".into(), "Band".into()));
+    }
+
+    #[test]
     fn night_light_blob_round_trip() {
         let mut off = vec![0x43, 0x42, 0x01, 0x00, 0x0A, 0x02, 0x01, 0x00, 0x2A, 0x06, 0x10, 0x20, 0x30, 0x40, 0x50, 0x00, 0x2A, 0x2B, 0x0E, 0x10, 0x43, 0x42, 0x01, 0x00, 0xD0, 0x0A, 0x02, 0xC6, 0x14, 0x00, 0x00];
         off[18] = 0x13;

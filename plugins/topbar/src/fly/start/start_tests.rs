@@ -174,12 +174,15 @@ mod pinyin_tests {
         assert!(has("银行", "yinhang", "yh"));
         assert!(has("QQ音乐", "qqyinyue", "qqyy"));
         assert!(has("WPS 文字", "wpswenzi", "wpswz"));
+        assert!(has("音乐 Studio 2", "yinyuestudio2", "yystudio2"));
     }
 
     #[test]
     fn names_without_han_get_no_pinyin_keys() {
         assert!(pinyin_keys("Visual Studio Code").is_empty());
         assert!(pinyin_keys("7-Zip").is_empty());
+        assert!(pinyin_keys("Éditeur 💻 2026").is_empty());
+        assert!(pinyin_keys("").is_empty());
     }
 
     #[test]

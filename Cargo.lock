@@ -2548,6 +2548,7 @@ version = "0.1.0"
 dependencies = [
  "embed-resource",
  "windows 0.62.2",
+ "windows-collections 0.3.2",
  "windows-sys 0.61.2",
  "winrust-common",
  "winrust-picker",
@@ -4106,6 +4107,7 @@ version = "0.1.0"
 dependencies = [
  "miniz_oxide 0.9.1",
  "quick-xml",
+ "serde_json",
  "sha2 0.10.9",
  "windows 0.62.2",
  "windows-core 0.62.2",

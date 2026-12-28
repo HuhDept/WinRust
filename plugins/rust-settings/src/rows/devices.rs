@@ -272,7 +272,7 @@ pub(crate) fn bt_rows() -> Vec<Row> {
         }
         rows.push(head(t!("Устройства поблизости", "Nearby devices", cs: "Zařízení v okolí", ar: "الأجهزة القريبة", ja: "近くのデバイス", pt: "Dispositivos próximos", zh: "附近的设备", es: "Dispositivos cercanos", de: "Geräte in der Nähe", fr: "Appareils à proximité", tr: "Yakındaki aygıtlar", tw: "附近的裝置", uk: "Пристрої поблизу", pl: "Urządzenia w pobliżu")));
         rows.push(Row::Item(t!("Найти устройства", "Find devices", cs: "Vyhledat zařízení", ar: "البحث عن الأجهزة", ja: "デバイスを検索", pt: "Procurar dispositivos", zh: "查找设备", es: "Buscar dispositivos", de: "Geräte suchen", fr: "Rechercher des appareils", tr: "Aygıtları bul", tw: "尋找裝置", uk: "Знайти пристрої", pl: "Znajdź urządzenia").into(), if s.scanning { t!("поиск…", "searching…", cs: "vyhledávání…", ar: "جارٍ البحث…", ja: "検索中…", pt: "procurando…", zh: "正在搜索…", es: "buscando…", de: "Suche läuft …", fr: "recherche…", tr: "aranıyor…", tw: "正在搜尋…", uk: "пошук…", pl: "wyszukiwanie…").into() } else { String::new() }, Cmd::BtScan));
-        for d in s.nearby.iter().filter(|d| !s.paired.iter().any(|p| p.id == d.id)) {
+        for d in s.nearby.iter().filter(|d| !s.paired.iter().any(|p| p.same_device(d))) {
             rows.push(Row::Item(d.name.clone(), t!("Сопрячь", "Pair", cs: "Spárovat", ar: "إقران", ja: "ペアリング", pt: "Parear", zh: "配对", es: "Emparejar", de: "Koppeln", fr: "Associer", tr: "Eşleştir", tw: "配對", uk: "Сполучити", pl: "Sparuj").into(), Cmd::BtPair(d.id.clone())));
         }
         // Explorer's tray icon for this is gone without Explorer (#341)
