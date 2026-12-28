@@ -1,4 +1,5 @@
 use crate::*;
+use winrust_common::search::{is_wildcard, rank_text, wildcard_match};
 
 mod folders;
 use folders::Folders;
@@ -106,7 +107,7 @@ pub(crate) fn query(idx: &Index, drive: char, terms: &[String], rules: &[Exclude
 /// thousand times "a" kept every other search waiting for 15 seconds. The first stays, the ranking goes by it.
 fn needed(terms: &[String]) -> Vec<String> {
     let implied = |i: usize, t: &String| terms.iter().enumerate().any(|(j, o)| {
-        j != i && if o == t { j < i } else { !t.starts_with('*') && o.trim_start_matches('*').contains(t.as_str()) }
+        j != i && if o == t { j < i } else { !t.contains(['*', '?']) && o.trim_start_matches('*').contains(t.as_str()) }
     });
     terms.iter().enumerate().filter(|(i, t)| *i == 0 || !implied(*i, t)).map(|(_, t)| t.clone()).collect()
 }
@@ -114,14 +115,16 @@ fn needed(terms: &[String]) -> Vec<String> {
 /// Rank one fixed-size candidate block at a time. The record number breaks ties, so a stable index
 /// gives disjoint pages even when the parallel scan returns the same candidates in a different order.
 pub(crate) fn query_page(idx: &Index, drive: char, terms: &[String], rules: &[Exclude], offset: usize) -> (Vec<String>, usize) {
-    let terms = &needed(terms)[..];
+    let terms = needed(terms);
+    let rank_by = rank_text(&terms[0]);
+    let (wild, plain): (Vec<&String>, Vec<&String>) = terms.iter().partition(|t| is_wildcard(t));
     let folders = Folders::new(idx, drive, "", rules);
     // Launchable entries are candidates first so a name-length cut cannot drop them behind data files or folders.
     let mut hits: Vec<(u8, u8, usize, u32)> = idx.par_filter_map(|rec, n| {
-        if !terms.iter().all(|t| term_matches(n, t)) || (!rules.is_empty() && !folders.shows(rec)) {
+        if !plain.iter().all(|t| term_matches(n, t)) || !wild.iter().all(|t| wildcard_match(n, t)) || (!rules.is_empty() && !folders.shows(rec)) {
             return None;
         }
-        let (launch, rank, stem) = hit_key(n, &terms[0]);
+        let (launch, rank, stem) = hit_key(n, rank_by);
         Some((launch, rank, stem, rec))
     });
     let total = hits.len();
@@ -213,6 +216,37 @@ mod hit_key_tests {
                 assert_eq!(terms.iter().all(|t| term_matches(n, t)), needed(&terms).iter().all(|t| term_matches(n, t)), "{q} {n}");
             }
         }
+    }
+
+    #[test]
+    fn wildcards_cover_the_whole_name() {
+        let mut idx = Index::new();
+        let names = ["report 2024.pdf", "Report.PDF", "my report.pdf.bak", "annual report.pdf", "img_1.jpg", "img_12.jpg", "IMG_A.JPG", "Ärger 1.txt", "报告.txt", "readme"];
+        for (i, n) in names.iter().enumerate() { idx.insert(i as u64 + 1, 0, n); }
+        idx.insert(20, 0, "Old");
+        idx.insert(21, 20, "report old.pdf");
+        let find = |q: &str, rules: &str| -> Vec<String> {
+            let terms: Vec<String> = q.split_whitespace().map(str::to_lowercase).collect();
+            query(&idx, 'C', &terms, &parse_excludes(rules)).0.into_iter().map(|p| p[3..].to_string()).collect()
+        };
+        for (q, want) in [
+            ("report*.pdf", &["Report.PDF", "report 2024.pdf", r"Old\report old.pdf"][..]),
+            ("*report*", &["Report.PDF", "report 2024.pdf", r"Old\report old.pdf", "annual report.pdf", "my report.pdf.bak"]),
+            ("img_?.jpg", &["IMG_A.JPG", "img_1.jpg"]),
+            ("report*", &["Report.PDF", "report 2024.pdf", r"Old\report old.pdf"]),
+            ("2024 rep*", &["report 2024.pdf"]),
+            ("img*.jpg *.jpg", &["IMG_A.JPG", "img_1.jpg", "img_12.jpg"]),
+            ("port repo*bak", &[]),
+            ("ärger*", &["Ärger 1.txt"]),
+            ("??.txt", &["报告.txt"]),
+            ("read?", &[]),
+            ("*.pdf", &["Report.PDF", "report 2024.pdf", "annual report.pdf", r"Old\report old.pdf"]),
+            ("*", &[]),
+        ] {
+            assert_eq!(find(q, ""), want, "{q}");
+        }
+        assert_eq!(find("report*.pdf", "old"), ["Report.PDF", "report 2024.pdf"]);
+        assert_eq!(find("report*.pdf", "ol?"), find("report*.pdf", ""), "exclusions are whole names");
     }
 
     fn lowered(name: &str, t: &str) -> (u8, u8, usize) {

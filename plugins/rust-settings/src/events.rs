@@ -31,7 +31,7 @@ pub(crate) unsafe fn on_wheel(hwnd: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             GetClientRect(hwnd, &mut rc);
             let step = fx::FX.with_borrow_mut(|f| f.wheel_by(delta, sidebar::NAV_H));
             APP.with_borrow_mut(|a| {
-                let max = sidebar::max_scroll(sidebar::entries(&a.pages, &a.nav_query).len(), rc.bottom * 96 / a.dpi.max(1));
+                let max = sidebar::max_scroll(&sidebar::entries(&a.pages, &a.nav_query), rc.bottom * 96 / a.dpi.max(1));
                 a.nav_scroll = (a.nav_scroll + step).clamp(0, max);
                 a.nav_hover = None;
             });
@@ -108,7 +108,7 @@ pub(crate) unsafe fn on_refresh_timer(hwnd: HWND) -> LRESULT {
             wifi::scan(); // about every 32 s; the result arrives as an event
         }
         if (page == BT_PAGE && !home) || n % 8 == 0 {
-            bt::refresh(ping);
+            bt::poll(ping);
         }
         if page == NET_PAGE && !home && n % 2 == 0 {
             hotspot::poll(ping);

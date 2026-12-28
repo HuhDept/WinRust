@@ -18,7 +18,7 @@ fn cut(r: RECT, area: RECT) -> (RECT, bool) {
 
 /// Paints the weeks of the shown month, whose grid starts `cy` below the top of the panel.
 pub(super) unsafe fn paint(dc: HDC, cy: i32, g: &dyn Fn(Act, RECT, u32, u32, i32), picked: (i32, i32, i32), f_txt: HFONT, f_tiny: HFONT) {
-    let ((y, m), p, n) = (CAL.get(), pal(), crate::rem::now());
+    let ((y, m), p, n) = (CAL.get(), pal(), cal_today());
     let go = glide::step();
     let moving = go.left != 0.0 || go.lit < 1.0;
     if moving {
@@ -60,7 +60,7 @@ pub(super) unsafe fn paint(dc: HDC, cy: i32, g: &dyn Fn(Act, RECT, u32, u32, i32
             let left = col_left(col, cal_rtl());
             let cell = at(left, top, left + 42, bottom);
             let (seen, whole) = cut(cell, area);
-            let today = (n.0, n.1, n.2) == date;
+            let today = n == date;
             if today {
                 fill(dc, seen, p.accent, if whole { round } else { 0 });
             } else if picked == date {

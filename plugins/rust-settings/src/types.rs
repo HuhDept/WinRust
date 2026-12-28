@@ -164,8 +164,10 @@ pub(crate) enum Cmd {
     /// The uninstall command and the program's icon (file, index).
     Uninstall(String, Option<(String, i32)>),
     BtPair(String),
-    BtDevice(String), // a paired device: click connects, right click offers to remove it
-    BtScan, Portal,
+    BtDevice(String), // a paired device: click connects or disconnects, right click offers both and to remove it
+    BtRemove(String), // its trash button: removes after a second click
+    BtScan(bool), // whether the list of nearby devices is unfolded
+    Portal,
     AppsSort,
     BtFiles(&'static str), // fsquirt.exe -send / -receive
     Check,
