@@ -180,6 +180,10 @@ unsafe fn bring_ex(w: HWND, fast: bool, epoch: u64) {
             ensure_foreground(w, latest);
         }
     } else if was_iconic {
+        const SC_RESTORE: usize = 0xF120;
+        if placed && is_tiny_proxy_normal_rect(&wp.rcNormalPosition) && PostMessageW(w, WM_SYSCOMMAND, SC_RESTORE, 0) != 0 {
+            return;
+        }
         if fast {
             force_fg_restore_async(w);
         } else {
@@ -283,5 +287,27 @@ pub(crate) unsafe fn masked_release(vk: u16, extended: bool) -> bool {
     let up = KEYEVENTF_KEYUP | if extended { KEYEVENTF_EXTENDEDKEY } else { 0 };
     let v = [key_input(0xE8, 0, 0), key_input(0xE8, KEYEVENTF_KEYUP, 0), key_input(vk, up, 0)];
     SendInput(v.len() as u32, v.as_ptr(), size_of::<INPUT>() as i32) == v.len() as u32
+}
+
+/// A minimized window whose normal rect is <= 1px wide or tall is a hidden/zero-sized application proxy
+/// (Lazarus `AppHandle`, Delphi `TApplication`, VB6 `ThunderRT6Main`). `SwitchToThisWindow` / `ShowWindow(SW_RESTORE)`
+/// un-minimizes the proxy without notifying the framework to re-show its owned main form, so the app vanishes from
+/// the taskbar and stays hidden. Sending `WM_SYSCOMMAND` + `SC_RESTORE` (as Explorer's taskbar does) lets the
+/// framework restore its real form cleanly.
+fn is_tiny_proxy_normal_rect(r: &RECT) -> bool {
+    (r.right - r.left) <= 1 || (r.bottom - r.top) <= 1
+}
+
+#[cfg(test)]
+mod proxy_restore_tests {
+    use super::*;
+
+    #[test]
+    fn tiny_proxy_normal_rect_detects_zero_height_and_zero_width_proxies() {
+        assert!(is_tiny_proxy_normal_rect(&RECT { left: 636, top: 250, right: 1462, bottom: 250 })); // Lazarus AppHandle
+        assert!(is_tiny_proxy_normal_rect(&RECT { left: 0, top: 0, right: 0, bottom: 0 }));
+        assert!(is_tiny_proxy_normal_rect(&RECT { left: 100, top: 100, right: 101, bottom: 300 }));
+        assert!(!is_tiny_proxy_normal_rect(&RECT { left: 100, top: 100, right: 900, bottom: 700 }));
+    }
 }
 

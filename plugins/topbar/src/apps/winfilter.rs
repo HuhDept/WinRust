@@ -54,6 +54,7 @@ pub(crate) fn is_helper_window(class: &str, title: &str) -> bool {
             | "Dwm"
             | "Shell_TrayWnd"
             | "Shell_SecondaryTrayWnd"
+            | "Open With Dummy Window Class For Interim Dialog"
     ) || class.contains("TrayIconMessageWindow")
         || class.contains("QEventDispatcherWin32")
         || class.contains("QWindowTool")
@@ -213,6 +214,7 @@ mod tests {
         assert!(is_helper_window("Intermediate D3D Window", ""));
         assert!(is_helper_window("Shell_TrayWnd", ""));
         assert!(is_helper_window("Shell_SecondaryTrayWnd", ""));
+        assert!(is_helper_window("Open With Dummy Window Class For Interim Dialog", "Choose an app"));
     }
 
     #[test]
