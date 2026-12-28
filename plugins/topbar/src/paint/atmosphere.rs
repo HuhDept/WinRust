@@ -33,48 +33,58 @@ fn is_ignored_max_class(class: &str) -> bool {
     matches!(class, "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "WinRustClip")
 }
 
+const DWMWA_CLOAKED: u32 = 14;
+
 unsafe fn window_is_maximized_on(w: HWND, mon: windows_sys::Win32::Graphics::Gdi::HMONITOR, check_class: bool) -> bool {
     if w.is_null() || IsWindow(w) == 0 { return false; }
     let visible = IsWindowVisible(w) != 0;
     let iconic = IsIconic(w) != 0;
     let zoomed = IsZoomed(w) != 0;
     if !visible || iconic || !zoomed { return false; }
-    let mut cloaked = 0u32;
-    DwmGetWindowAttribute(w, 14, &mut cloaked as *mut _ as *mut _, 4);
     let same_monitor = MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) == mon;
+    if !same_monitor { return false; }
+    let mut cloaked = 0u32;
+    let is_cloaked = DwmGetWindowAttribute(w, DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut _, size_of::<u32>() as u32) == 0 && cloaked != 0;
     let ignored_class = if check_class {
-        let mut cls = [0u16; 64];
+        let mut cls = [0u16; 256];
         let n = GetClassNameW(w, cls.as_mut_ptr(), cls.len() as i32).max(0) as usize;
         is_ignored_max_class(&String::from_utf16_lossy(&cls[..n]))
     } else {
         false
     };
-    counts_as_maximized(visible, iconic, zoomed, cloaked != 0, same_monitor, ignored_class)
+    counts_as_maximized(visible, iconic, zoomed, is_cloaked, same_monitor, ignored_class)
 }
 
 unsafe fn has_maximized_on(mon: windows_sys::Win32::Graphics::Gdi::HMONITOR) -> bool {
     if mon.is_null() { return false; }
-    if BTNS.with_borrow(|btns| btns.iter().flat_map(|b| b.wins.iter().copied()).any(|w| window_is_maximized_on(w, mon, false))) {
+    let wins: Vec<HWND> = BTNS.with_borrow(|btns| btns.iter().flat_map(|b| b.wins.iter().copied()).collect());
+    if wins.into_iter().any(|w| window_is_maximized_on(w, mon, false)) {
         return true;
     }
     let fg = GetForegroundWindow();
     if fg.is_null() { return false; }
     let mut pid = 0u32;
-    GetWindowThreadProcessId(fg, &mut pid);
-    pid != windows_sys::Win32::System::Threading::GetCurrentProcessId() && window_is_maximized_on(fg, mon, true)
+    GetWindowThreadProcessId(fg, &mut pid) != 0
+        && pid != windows_sys::Win32::System::Threading::GetCurrentProcessId()
+        && window_is_maximized_on(fg, mon, true)
 }
 
 unsafe fn monitor_for_bar(hwnd: HWND) -> windows_sys::Win32::Graphics::Gdi::HMONITOR {
     if hwnd.is_null() || hwnd == BAR.load(Relaxed) as HWND {
-        crate::barmon::hmon()
+        let mon = crate::barmon::hmon();
+        if !mon.is_null() { mon } else if !hwnd.is_null() { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) } else { null_mut() }
     } else {
         second::monitor_of(hwnd).unwrap_or_else(|| MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST))
     }
 }
 
+fn opaque_maximized_active(base_alpha: u8) -> bool {
+    opt(Opt::OpaqueMaximized) != 0 && !style().glass() && !mac_dock() && base_alpha < 255
+}
+
 pub(super) unsafe fn bar_alpha_for(hwnd: HWND) -> u8 {
     let base = bar_alpha();
-    if opt(Opt::OpaqueMaximized) == 0 || base == 255 {
+    if !opaque_maximized_active(base) {
         return base;
     }
     effective_bar_alpha(base, true, has_maximized_on(monitor_for_bar(hwnd)))
@@ -86,8 +96,7 @@ thread_local! {
 
 /// Repaints only the bar(s) whose maximized-window opacity override changed.
 pub(crate) unsafe fn sync_opaque_maximized(hwnd: HWND) {
-    let active = opt(Opt::OpaqueMaximized) != 0 && !style().glass() && bar_alpha() < 255;
-    if !active {
+    if !opaque_maximized_active(bar_alpha()) {
         let had_any = MAX_OPAQUE_STATE.with_borrow_mut(|(primary, secs)| {
             let changed = *primary || secs.values().any(|&v| v);
             *primary = false;
@@ -100,7 +109,7 @@ pub(crate) unsafe fn sync_opaque_maximized(hwnd: HWND) {
         }
         return;
     }
-    let primary_now = has_maximized_on(crate::barmon::hmon());
+    let primary_now = has_maximized_on(monitor_for_bar(hwnd));
     let primary_changed = MAX_OPAQUE_STATE.with_borrow_mut(|(primary, _)| {
         let changed = *primary != primary_now;
         *primary = primary_now;
@@ -110,14 +119,13 @@ pub(crate) unsafe fn sync_opaque_maximized(hwnd: HWND) {
         InvalidateRect(hwnd, null(), 0);
     }
     let bars = second::bars();
+    let sec_states: Vec<(HWND, bool)> = bars.iter().map(|&(sh, _)| (sh, has_maximized_on(monitor_for_bar(sh)))).collect();
     let mut dirty_secs = Vec::new();
     MAX_OPAQUE_STATE.with_borrow_mut(|(_, secs)| {
-        secs.retain(|k, _| bars.iter().any(|(h, _)| *h as isize == *k));
-        for (sh, _) in &bars {
-            let now = has_maximized_on(monitor_for_bar(*sh));
-            let key = *sh as isize;
-            if secs.insert(key, now) != Some(now) {
-                dirty_secs.push(*sh);
+        secs.retain(|k, _| sec_states.iter().any(|(h, _)| *h as isize == *k));
+        for &(sh, now) in &sec_states {
+            if secs.insert(sh as isize, now) != Some(now) {
+                dirty_secs.push(sh);
             }
         }
     });

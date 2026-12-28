@@ -60,7 +60,7 @@ pub(super) fn topbar_hwnd() -> HWND {
     unsafe { FindWindowW(wide("topbar").as_ptr(), wide("topbar").as_ptr()) }
 }
 
-/// The 7 core shared taskbar rows from %ProgramData%\WinRust (`Op::Look(0..=6)`).
+/// Core taskbar rows: shared %ProgramData%\WinRust settings (`Op::Look(0..=6)`) and opaque-on-maximized (`Op::BarFlag(109)`).
 pub(super) fn topbar_core_rows() -> Vec<Row> {
     fn row(label: &str, value: fn() -> String, id: u8) -> Row {
         Row::Cycle(label.into(), value, Op::Look(id))
