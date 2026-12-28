@@ -282,15 +282,15 @@ mod tests {
         assert_eq!(on, ["File Explorer", "Downloads", "Documents", "Settings", "Microsoft Store", "Installed apps", "Terminal", "Task Manager"]);
         // a file from before these settings existed has them as a new install does
         let old = parse_glass("liquid=0\nappearance=1\n");
-        assert_eq!((old.recent, old.links, old.store), (6, START_LINKS_DEFAULT, false));
+        assert_eq!((old.recent, old.links, old.store), (6, START_LINKS_DEFAULT, true));
         let mine = GlassCfg { recent: 8, links: 0b101, store: true, ..GLASS_DEFAULT };
         assert_eq!(parse_glass(&glass_text(&mine)), mine);
         // a bit past the table is dropped, the list switched off stays off
         assert_eq!(parse_glass("links=4294967295\n").links, (1 << START_LINKS.len()) - 1);
         assert_eq!(parse_glass("links=0\nrecent=99\n").links, 0);
         assert_eq!(parse_glass("recent=99\n").recent, 12);
-        // the glass looks behind itself every other second unless told otherwise; never less often than every ten
-        assert_eq!((old.look, parse_glass("look=0\n").look, parse_glass("look=1\n").look, parse_glass("look=60\n").look), (2, 0, 1, 10));
+        // the glass looks behind itself every second unless told otherwise; never less often than every ten
+        assert_eq!((old.look, parse_glass("look=0\n").look, parse_glass("look=1\n").look, parse_glass("look=60\n").look), (1, 0, 1, 10));
         assert_eq!(parse_glass(&glass_text(&GlassCfg { look: 5, ..GLASS_DEFAULT })).look, 5);
         // the most opened apps fill Start's grid unless switched off
         assert!(old.mostused && !parse_glass(&glass_text(&GlassCfg { mostused: false, ..GLASS_DEFAULT })).mostused);
