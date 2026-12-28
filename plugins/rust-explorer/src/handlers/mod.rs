@@ -100,7 +100,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             SetTimer(h, 11, 1500, None); // refresh_if_changed
             let (thumbs, size) = folders::default_view();
             VIEW_SIZE.store(size, Relaxed);
-            THUMB_PX.store(ui::sc(size), Relaxed);
+            THUMB_PX.store(thumb_px_for(size), Relaxed);
             viewmode::size_set(size);
             let himl = listing::pictures::create_imagelist(thumb(), thumb());
             put(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, himl);

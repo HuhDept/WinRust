@@ -245,3 +245,90 @@ fn duplicate_shortcut_names_collapse_to_one_app() {
     assert_eq!(pin_name_key(a), pin_name_key(c));
     assert_ne!(pin_name_key(r"C:\x\Chrome.lnk"), pin_name_key(r"C:\x\Chrome Beta.lnk"));
 }
+
+#[cfg(test)]
+mod program_name_tests {
+    use super::*;
+    use super::{catalog::program, filter::search};
+
+    fn app(name: &str, target: &str, args: bool) -> AppEntry {
+        let path = format!(r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\{name}.lnk");
+        let mut a = AppEntry::new(name.into(), wide(&path), false);
+        a.program = program(&path, Some(&(target.to_lowercase(), args)));
+        a
+    }
+
+    fn found(apps: &[AppEntry], q: &str) -> Vec<String> {
+        search(apps, q, |_| 0).into_iter().map(|i| apps[i].name.clone()).collect()
+    }
+
+    fn list() -> Vec<AppEntry> {
+        vec![
+            app("Command Prompt", r"C:\Windows\System32\cmd.exe", false),
+            app("Developer Command Prompt for VS", r"C:\Windows\System32\cmd.exe", true),
+            app("Registry Editor", r"C:\Windows\regedit.exe", false),
+            app("Word", r"C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE", false),
+            app("Services", r"C:\Windows\System32\mmc.exe", false),
+        ]
+    }
+
+    #[test]
+    fn a_program_is_found_by_its_file_name() {
+        let apps = list();
+        for q in ["reg", "regedit", "regedit.e", "regedit.exe"] {
+            assert_eq!(found(&apps, q), ["Registry Editor"], "{q}");
+        }
+        for q in ["winw", "winword"] {
+            assert_eq!(found(&apps, q), ["Word"], "{q}");
+        }
+        assert_eq!(found(&apps, "cmd"), ["Command Prompt"]); // the prompt with arguments is another app
+        assert_eq!(found(&apps, "куп"), ["Registry Editor"]); // "reg" in the Russian layout
+        for q in ["cm", "word.exe", "edit.exe", "regedit32", "mmc", "exe", ".exe", r"c:\windows"] {
+            assert!(found(&apps, q).is_empty(), "{q}");
+        }
+    }
+
+    #[test]
+    fn a_short_file_name_is_found_when_typed_whole() {
+        let apps = [app("Archive Manager", r"C:\Tools\7z.exe", false)];
+        assert!(found(&apps, "7").is_empty());
+        assert_eq!(found(&apps, "7z"), ["Archive Manager"]);
+    }
+
+    #[test]
+    fn names_come_before_file_names_however_often_an_app_is_started() {
+        let apps = [app("Letters", r"C:\Tools\wordpad.exe", false), app("Crossword", r"C:\Games\cross.exe", false), app("Word", r"C:\Office\wordapp.exe", false)];
+        let names: Vec<usize> = search(&apps, "word", |n| if n == "letters" { 900 } else { 0 });
+        assert_eq!(names, [2, 1, 0]); // and Word, which matches both ways, once
+    }
+
+    #[test]
+    fn the_same_program_found_as_a_file_is_not_a_second_row() {
+        let mut apps = list();
+        apps.push(AppEntry::new("regedit".into(), wide(r"C:\Windows\regedit.exe"), true));
+        apps.push(AppEntry::new("regedit".into(), wide(r"D:\Old\regedit.exe"), true));
+        assert_eq!(search(&apps, "regedit", |_| 0), [2, 6]); // in the place the file had, so Enter still starts it
+        assert_eq!(search(&apps, "gedit", |_| 0), [5, 6]); // the shortcut is not found by this: the file stays
+
+        // an app from the Apps folder, whose id has a folder's number in place of its path
+        let id = r"shell:AppsFolder\{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\charmap.exe";
+        let mut apps = [AppEntry::new("Character Map".into(), wide(id), false), AppEntry::new("charmap".into(), wide(&format!(r"{}\System32\charmap.exe", std::env::var("SystemRoot").unwrap())), true)];
+        apps[0].program = program(id, None);
+        assert_eq!(search(&apps, "charmap", |_| 0), [0]);
+    }
+
+    #[test]
+    fn only_a_plain_start_of_a_program_counts() {
+        let id = |id: &str| program(&format!(r"shell:AppsFolder\{id}"), None);
+        let system = format!(r"{}\System32", std::env::var("SystemRoot").unwrap());
+        assert_eq!(id(r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\charmap.exe"), format!(r"{system}\charmap.exe").to_lowercase());
+        assert_eq!(id(r"C:\Tools\Editor.exe"), r"c:\tools\editor.exe");
+        assert_eq!(id("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"), "");
+        let link = |t: &str, args| program(r"C:\x.lnk", Some(&(t.to_string(), args)));
+        assert_eq!(link(r"c:\windows\regedit.exe", false), r"c:\windows\regedit.exe");
+        assert_eq!(link(r"c:\windows\regedit.exe", true), "");
+        assert_eq!(link(r"c:\windows\explorer.exe", false), "");
+        assert_eq!(link(r"c:\docs\manual.pdf", false), "");
+        assert_eq!(program(r"C:\Windows\System32\devmgmt.msc", None), "");
+    }
+}

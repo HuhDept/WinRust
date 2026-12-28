@@ -13,6 +13,11 @@ pub(super) fn all() {
         root = tree_next(tree_h(), TVGN_NEXT, root);
     }
     send(tree_h(), WM_SETREDRAW, 1, 0);
+    values();
+}
+
+/// The values once more; the selected one stays selected.
+pub(super) fn values() {
     let value = selected(list_h()).and_then(|i| SHOWN.with_borrow(|v| v.get(i).map(|v| v.0.clone())));
     show_values();
     if let Some(name) = value {

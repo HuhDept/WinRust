@@ -3,6 +3,8 @@
 //! moved in with one rename, so a power cut never leaves a half-written exe. Also a test target (std only).
 use std::{fs, io::Read, path::{Path, PathBuf}};
 
+use crate::staging;
+
 fn with_ext(p: &Path, ext: &str) -> PathBuf {
     PathBuf::from(format!("{}.{ext}", p.display()))
 }
@@ -42,6 +44,7 @@ fn olds(dst: &Path) -> Vec<(u64, PathBuf)> {
 /// Uninstall must remove backups before the live exe, or the next sweep could bring it back.
 pub(crate) fn target_files(t: &Path) -> Vec<PathBuf> {
     let mut files: Vec<_> = olds(t).into_iter().map(|(_, p)| p).collect();
+    files.extend(staging::leftovers(t));
     files.extend([with_ext(t, "new"), t.to_owned()].into_iter().filter(|p| p.is_file()));
     files
 }
@@ -63,6 +66,9 @@ pub(crate) fn sweep_target(t: &Path, restore: bool) {
         let _ = fs::remove_file(old);
     }
     let _ = fs::remove_file(with_ext(t, "new"));
+    for tmp in staging::leftovers(t) {
+        let _ = fs::remove_file(tmp);
+    }
 }
 
 pub(crate) fn swap_all(new: &Path, targets: &[PathBuf]) -> Result<(), String> {
@@ -260,6 +266,26 @@ mod tests {
         assert_eq!(target_files(&t), files[..3]);
         fs::write(&t, b"installed").unwrap();
         assert_eq!(target_files(&t), files);
+    }
+
+    #[test]
+    fn sweep_and_uninstall_only_recognize_abandoned_install_copies() {
+        let d = dir("install-stages");
+        let t = d.join("app.exe");
+        let stale = d.join("APP.EXE.install-4294967295-99");
+        let active = with_ext(&t, &format!("install-{}-0", std::process::id()));
+        let dir = d.join("app.exe.install-4294967295-1");
+        fs::create_dir(&dir).unwrap();
+        let keep = ["other.exe.install-4294967295-0", "app.exe.install-0-0", "app.exe.install-4294967296-0",
+                    "app.exe.install-01-0", "app.exe.install-4294967295-00", "app.exe.install-4294967295-100",
+                    "app.exe.install-4294967295-1.txt", "app.exe.install-+1-0"];
+        for name in keep { fs::write(d.join(name), b"unrelated").unwrap(); }
+        fs::write(&active, b"busy").unwrap();
+        fs::write(&stale, b"partial").unwrap();
+        assert_eq!(target_files(&t), std::slice::from_ref(&stale));
+        sweep_target(&t, true);
+        assert!(!stale.exists() && active.exists() && dir.is_dir());
+        for name in keep { assert!(d.join(name).exists(), "{name}"); }
     }
 
     #[test]

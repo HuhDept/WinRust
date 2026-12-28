@@ -600,8 +600,8 @@
         assert_eq!(folder_sheet_title(Path::new(r"D:\Example\示例资料")).as_deref(), Some("示例资料"));
         assert_eq!(folder_sheet_title(Path::new(r"D:\Example\示例资料\")).as_deref(), Some("示例资料"));
         assert_eq!(folder_sheet_title(Path::new(r"C:\")), None); // drive roots have no final component
-        assert!(looks_auto_sheet_title("Fence 6"));
-        assert!(looks_auto_sheet_title("收纳格 12"));
+        assert!(looks_auto_sheet_title("Fence 6") && looks_auto_sheet_title("Вкладка 6") && looks_auto_sheet_title("Фенс 6"));
+        assert!(looks_auto_sheet_title("收纳格 12") && looks_auto_sheet_title(&default_sheet_title(3)));
         assert!(!looks_auto_sheet_title("Fence Project"));
         assert!(!looks_auto_sheet_title("我的示例资料"));
         // Mirrors saved before default naming migrate from an auto title; deliberate custom titles survive reload.

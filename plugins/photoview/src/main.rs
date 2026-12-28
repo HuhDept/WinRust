@@ -4,9 +4,10 @@
 // + / -: zoom    F11: full screen    F5: slide show    Esc leaves both
 // double click, F: fit <-> 100%    1: 100%    R / Shift+R: turn right / left    Ctrl+P: print    Del: to the Recycle Bin    Esc: close
 // Moving the mouse shows buttons for previous, rotate, print and next. A right click opens a menu; Ctrl+C copies the picture.
-// Files use Rust Explorer's natural filename key. Only the shown picture is decoded (no neighbour preloading).
+// Files use Rust Explorer's natural filename key. The picture after the shown one is decoded ahead.
 // Shown smaller than it is, the picture is scaled by WIC's high-quality filter, once per picture and size.
 // An animated GIF plays, over and over.
+mod ahead;
 mod album;
 mod anim;
 mod buttons;
@@ -126,10 +127,10 @@ pub(crate) fn start_decode(hwnd: HWND) {
         return; // already on its way: a second copy would arrive later and undo a turn made meanwhile
     }
     DECODING.fetch_add(1, Relaxed);
-    let h = hwnd as isize;
+    let (h, ahead) = (hwnd as isize, ahead::take(&path));
     std::thread::spawn(move || {
         decode::com_init();
-        let r = decode::decode_with_alpha(&path.to_string_lossy(), BG).map_err(|e| e.message());
+        let r = ahead::picture(ahead, &path).map_or_else(|| decode::decode_with_alpha(&path.to_string_lossy(), BG, decode::MAX_PIXELS).map_err(|e| e.message()), Ok);
         unsafe { PostMessageW(h as HWND, WM_IMG, 0, Box::into_raw(Box::new((g, r))) as isize) };
         anim::play(h, g, &path, BG);
     });
