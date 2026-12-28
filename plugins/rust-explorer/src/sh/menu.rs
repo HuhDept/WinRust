@@ -1,7 +1,7 @@
 use super::ole_pump::pump_ole_messages;
 use std::{ffi::c_void, path::{Path, PathBuf}};
 use windows::{core::*, Win32::{Foundation::*, System::Ole::*, UI::{Shell::*, WindowsAndMessaging::*}}};
-use super::{is_portable, bg_menu::folder_bg_context_menu, clip::selection_ui, menu_util::{CMIC_MASK_ASYNCOK, CMIC_MASK_NOASYNC, QUERY_TIMEOUT_MS, MenuMessages, SHELL_MENU_BUSY, MENU_HOST_REG, MenuMessagesGuard, strip_system_zip, hide_shell_pins, hide_shell_start_pins, insert_extra_items, MenuChoice, command_verb, shell_verb_is_read_only, invoke_shell_verb, menu_host_proc, query_shell_menu}};
+use super::{is_portable, bg_menu::folder_bg_context_menu, clip::selection_ui, menu_util::{CMIC_MASK_ASYNCOK, CMIC_MASK_NOASYNC, QUERY_TIMEOUT_MS, MenuMessages, SHELL_MENU_BUSY, MENU_HOST_REG, MenuMessagesGuard, hide_shell_pins, hide_shell_start_pins, insert_extra_items, MenuChoice, command_verb, shell_verb_is_read_only, invoke_shell_verb, menu_host_proc, query_shell_menu}};
 #[cfg(test)]
 use super::{clip::ui, menu_util::{is_plain_command, query_populated}};
 
@@ -55,7 +55,6 @@ unsafe fn show_inline(hwnd: HWND, target: &MenuTarget, extra: &[(u32, &str)], pt
         let menu = CreatePopupMenu()?;
         let mut popup = crate::menu::Popup::new(menu.0);
         query_shell_menu(&cm, menu, target.query_flags(shift))?;
-        strip_system_zip(menu);
         if extra.iter().any(|&(id, _)| id == crate::MENU_PIN) { hide_shell_pins(&cm, menu); }
         hide_shell_start_pins(&cm, menu);
         insert_extra_items(menu, extra, target.extra_at_bottom());
@@ -218,7 +217,6 @@ pub(super) fn show_target(h: *mut c_void, target: MenuTarget, extra: &[(u32, &st
             };
             if cancel_w.load(Relaxed) { return; }
 
-            strip_system_zip(menu);
             if extra_owned.iter().any(|&(id, _)| id == crate::MENU_PIN) { hide_shell_pins(&cm, menu); }
             hide_shell_start_pins(&cm, menu);
             insert_extra_items(menu, &extra_owned, target.extra_at_bottom());
@@ -271,7 +269,6 @@ pub fn menu_dump(paths: &[PathBuf]) -> Vec<String> {
     use windows::Win32::UI::WindowsAndMessaging::{GetMenuItemCount, GetMenuItemID, GetMenuStringW, GetSubMenu, MF_BYPOSITION};
     fn walk(cm2: Option<&IContextMenu2>, m: HMENU, depth: usize, out: &mut Vec<String>) {
         unsafe {
-            strip_system_zip(m);
             for i in 0..GetMenuItemCount(Some(m)).max(0) as u32 {
                 let mut b = [0u16; 256];
                 let n = GetMenuStringW(m, i, Some(&mut b), MF_BYPOSITION);
@@ -361,20 +358,20 @@ mod menu_hang_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The handler of "Send to" finds the chosen row by its position (#4086).
     #[test]
-    fn strip_menu_name_removes_matching_entry_case_insensitively() {
+    fn popup_messages_leave_the_shells_rows_in_place() {
+        use windows::Win32::UI::WindowsAndMessaging::{AppendMenuW, CreatePopupMenu, DestroyMenu, GetMenuItemCount, MF_STRING};
+        let sendto = std::path::PathBuf::from(std::env::var_os("APPDATA").unwrap()).join(r"Microsoft\Windows\SendTo");
+        let names: Vec<String> = std::fs::read_dir(sendto).into_iter().flatten().flatten()
+            .map(|e| e.path().file_stem().unwrap().to_string_lossy().into_owned()).chain(["Compressed (zipped) folder".into()]).collect();
         unsafe {
             let m = CreatePopupMenu().unwrap();
-            let a = crate::w("蓝牙设备");
-            let b = crate::w("压缩(zipped)文件夹");
-            let c = crate::w("桌面快捷方式");
-            let _ = AppendMenuW(m, MF_STRING, 1, PCWSTR(a.as_ptr()));
-            let _ = AppendMenuW(m, MF_STRING, 2, PCWSTR(b.as_ptr()));
-            let _ = AppendMenuW(m, MF_STRING, 3, PCWSTR(c.as_ptr()));
-            super::super::menu_util::strip_menu_name(m, "压缩(zipped)文件夹");
-            assert_eq!(GetMenuItemCount(Some(m)), 2);
-            assert_eq!(GetMenuItemID(m, 0), 1);
-            assert_eq!(GetMenuItemID(m, 1), 3);
+            for (i, name) in names.iter().enumerate() {
+                AppendMenuW(m, MF_STRING, i + 1, windows::core::PCWSTR(crate::w(name).as_ptr())).unwrap();
+            }
+            super::super::menu_util::menu_host_proc(std::ptr::null_mut(), crate::WM_INITMENUPOPUP, m.0 as usize, 0);
+            assert_eq!(GetMenuItemCount(Some(m)) as usize, names.len());
             let _ = DestroyMenu(m);
         }
     }
