@@ -230,7 +230,14 @@ pub fn bar_style() -> Style {
 
 /// Switches this process, writes the choice and tells the other WinRust windows to repaint in it.
 pub fn try_set_style(s: Style) -> io::Result<()> {
+    let picked_caelestia = s == Style::Caelestia && !caelestia();
     write_file("style.txt", s.name())?;
+    if picked_caelestia {
+        // the style's own defaults, set once when it is picked: the user can change them afterwards
+        set_autohide_mode(AutoHide::Off);
+        set_align_left(true);
+        set_start_left(true);
+    }
     windows_looks::clear();
     store(s);
     broadcast();
