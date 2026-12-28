@@ -131,6 +131,7 @@ pub(super) fn spawn_retry_refresh(hwnd: HWND, st: Arc<Mutex<State>>) {
         let mut s = st.lock().unwrap();
         if s.busy { return; }
         s.busy = true;
+        s.mutating = true;
         s.has_error = false;
         s.epoch = s.epoch.wrapping_add(1);
         s.status = t!("Повторное обновление плагинов…", "Retrying plugin refresh…", ar: "إعادة محاولة تحديث الإضافات…", ja: "プラグイン更新を再試行中…", pt: "Tentando atualizar plugins novamente…", zh: "正在重试刷新插件…", cs: "Opakování obnovení zásuvných modulů…", es: "Reintentando actualizar complementos…", de: "Plugin-Aktualisierung wird wiederholt…", fr: "Nouvelle tentative d’actualisation des plugins…", tr: "Eklenti yenileme yeniden deneniyor…", tw: "正在重試重新整理外掛程式…", ko: "플러그인 새로 고침 재시도 중…", uk: "Повторне оновлення плагінів…", pl: "Ponawianie odświeżania wtyczek…").into();
@@ -142,8 +143,9 @@ pub(super) fn spawn_retry_refresh(hwnd: HWND, st: Arc<Mutex<State>>) {
         let res = update::retry_plugin_refresh();
         let pending = i18n::install::plugins_refresh_pending();
         let mut s = st.lock().unwrap();
-        if s.epoch != ep { return; }
+        if s.epoch != ep { s.mutating = false; return; }
         s.busy = false;
+        s.mutating = false;
         if res.is_ok() && !pending {
             s.retry_refresh = false;
             s.latest = None;
@@ -242,11 +244,12 @@ pub(super) fn handle_dev_toggle(hwnd: HWND, st: Arc<Mutex<State>>) {
                 return;
             }
         };
-        let res = match ask(h as HWND, &stable_restore_spec(&stable_ver)) {
+        let res = match ask_on_ui(h as HWND, stable_restore_spec(&stable_ver)) {
             BTN_PRIMARY => {
                 {
                     let mut s = st.lock().unwrap();
                     if s.epoch == ep {
+                        s.mutating = true;
                         s.prog_active = true;
                         s.prog_pct = 15;
                         s.prog_label = tf!("Восстановление Stable {stable_ver}…", "Restoring Stable {stable_ver}…", ar: "جارٍ استعادة الإصدار المستقر {stable_ver}…", ja: "安定版 {stable_ver} を復元中…", pt: "Restaurando Estável {stable_ver}…", zh: "正在恢复稳定版 {stable_ver}…", cs: "Obnovování Stable {stable_ver}…", es: "Restaurando Estable {stable_ver}…", de: "Stable {stable_ver} wird wiederhergestellt…", fr: "Restauration de Stable {stable_ver}…", tr: "Kararlı {stable_ver} geri yükleniyor…", tw: "正在還原穩定版 {stable_ver}…", ko: "안정판 {stable_ver} 복원 중…", uk: "Відновлення Stable {stable_ver}…", pl: "Przywracanie Stable {stable_ver}…");
@@ -256,11 +259,15 @@ pub(super) fn handle_dev_toggle(hwnd: HWND, st: Arc<Mutex<State>>) {
                 super::workers::post(h);
                 update::return_to_stable(&stable_ver)
             }
-            BTN_SECONDARY => update::wait_for_next_stable(&stable_ver),
+            BTN_SECONDARY => {
+                { let mut s = st.lock().unwrap(); if s.epoch == ep { s.mutating = true; } }
+                update::wait_for_next_stable(&stable_ver)
+            }
             _ => {
                 let mut s = st.lock().unwrap();
                 if s.epoch == ep {
                     s.busy = false;
+                    s.mutating = false;
                     s.prog_active = false;
                     s.has_error = prev_err;
                     s.status = prev_status;
@@ -273,8 +280,11 @@ pub(super) fn handle_dev_toggle(hwnd: HWND, st: Arc<Mutex<State>>) {
         let mut s = st.lock().unwrap();
         if s.epoch == ep {
             s.busy = false;
+            s.mutating = false;
             s.prog_active = false;
             reset_channel_state(&mut s, res);
+        } else {
+            s.mutating = false;
         }
         drop(s);
         super::workers::post(h);

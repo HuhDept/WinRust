@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 pub(super) const UW_W: f32 = 520.0;
 pub(super) const UW_H: f32 = 688.0;
 pub(super) const WM_UPD_DONE: u32 = WM_APP + 20;
+pub(super) const WM_UPD_ASK: u32 = WM_APP + 21;
 pub(super) const WARN_AMBER: u32 = rgb(240, 173, 78);
 
 pub(super) const ID_CHECK: usize = 1;
@@ -49,6 +50,7 @@ pub(super) struct State {
     pub(super) epoch: u64,
     // Single clean progress bar (shown while updating or restarting, matching WinRust Setup).
     pub(super) prog_active: bool,
+    pub(super) mutating: bool,
     pub(super) prog_label: String,
     pub(super) prog_pct: u8,
     pub(super) components: Vec<(&'static str, &'static str)>,
@@ -96,6 +98,51 @@ pub(super) fn row_rect(i: usize, prog_active: bool) -> Box4 {
 pub(super) fn max_visible_rows(prog_active: bool) -> usize {
     let lb = list_box(prog_active);
     ((lb[3] - lb[1] - 12.0) / row_h()) as usize
+}
+
+pub(super) const fn can_close(busy: bool, prog_active: bool, mutating: bool) -> bool {
+    !(busy && (prog_active || mutating))
+}
+
+struct AskReq { spec: i18n::dialog::DialogSpec, tx: std::sync::mpsc::Sender<i32> }
+static ASK_QUEUE: Mutex<(bool, Vec<AskReq>)> = Mutex::new((false, Vec::new()));
+
+/// Runs a modal dialog on the Updater UI thread; returns `BTN_CANCEL` if the window is closing or destroyed.
+pub(super) fn ask_on_ui(owner: HWND, spec: i18n::dialog::DialogSpec) -> i32 {
+    unsafe {
+        if owner.is_null() || IsWindow(owner) == 0 { return i18n::dialog::BTN_CANCEL; }
+        if GetWindowThreadProcessId(owner, null_mut()) == windows_sys::Win32::System::Threading::GetCurrentThreadId() { return i18n::dialog::ask(owner, &spec); }
+        let rx = {
+            let mut g = ASK_QUEUE.lock().unwrap();
+            if g.0 { return i18n::dialog::BTN_CANCEL; }
+            let (tx, rx) = std::sync::mpsc::channel();
+            g.1.push(AskReq { spec, tx });
+            rx
+        };
+        if PostMessageW(owner, WM_UPD_ASK, 0, 0) == 0 {
+            let _ = std::mem::take(&mut ASK_QUEUE.lock().unwrap().1);
+            return i18n::dialog::BTN_CANCEL;
+        }
+        rx.recv().unwrap_or(i18n::dialog::BTN_CANCEL)
+    }
+}
+
+pub(super) fn handle_ask_dialog(hwnd: HWND) {
+    let reqs = std::mem::take(&mut ASK_QUEUE.lock().unwrap().1);
+    for req in reqs {
+        let _ = req.tx.send(i18n::dialog::ask(hwnd, &req.spec));
+    }
+}
+
+pub(super) fn cancel_pending_asks() {
+    let reqs = {
+        let mut g = ASK_QUEUE.lock().unwrap();
+        g.0 = true;
+        std::mem::take(&mut g.1)
+    };
+    for req in reqs {
+        let _ = req.tx.send(i18n::dialog::BTN_CANCEL);
+    }
 }
 
 pub(super) fn hit_at(x: i32, y: i32, restart_mode: bool, prog_active: bool, comp_count: usize, busy: bool) -> Option<usize> {

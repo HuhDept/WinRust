@@ -266,7 +266,12 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
             WM_CHAR => { pick_keys::letter(hwnd, wp); 0 }
             WM_DPICHANGED => display::dpi_changed(hwnd, wp, lp),
+            WM_ASK_DIALOG => {
+                rows::handle_ask_dialog(hwnd);
+                0
+            }
             WM_DESTROY => {
+                rows::drain_ask_dialogs();
                 winrust_common::window_memory::save(hwnd, "settings");
                 frame::shutdown();
                 KillTimer(hwnd, 4);

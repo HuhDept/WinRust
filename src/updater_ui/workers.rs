@@ -138,6 +138,7 @@ pub(super) fn spawn_apply(hwnd: HWND, st: Arc<Mutex<State>>, version: String) {
     s.busy = true;
     s.has_error = false;
     s.prog_active = true;
+    s.epoch = s.epoch.wrapping_add(1);
     s.prog_pct = 5;
     let comps = s.components.clone();
     s.row_state.clear();

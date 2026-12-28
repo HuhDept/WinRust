@@ -1,7 +1,7 @@
 //! Developer update channel UI state, dialogs, anonymous checks, and unelevated GCM downloads in WinRust Settings.
 use super::*;
 use super::winrust_apply::{ElevatedErr, run_elevated_hidden};
-use super::winrust_channel_io::{GIT_DOWNLOAD_URL, ask_settings, resolve_latest_stable_readonly};
+use super::winrust_channel_io::{GIT_DOWNLOAD_URL, ask_settings, ask_settings_from_worker, begin_channel_op, channel_op_busy, resolve_latest_stable_readonly};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use winrust_common::dev_updates::{Arch, AuthMode, DevBuild, DevError, SystemCmdRunner, WinHttpClient, discover_latest, download_and_verify, enable_dev_spec, gcm_missing_spec, gcm_signin_spec, request_token, stable_restore_spec};
@@ -47,7 +47,7 @@ fn begin_dev_check(slot: &mut Option<DevUiState>, epoch: &AtomicU64) -> Option<u
     Some(ep)
 }
 
-pub(crate) fn winrust_dev_channel_on() -> Option<bool> {
+pub(super) fn winrust_dev_channel_on() -> Option<bool> {
     winrust_common::install::self_exe().is_file().then(|| update_channel() == UpdateChannel::Developer)
 }
 
@@ -64,6 +64,7 @@ pub(crate) fn handle_dev_notice() {
 }
 
 pub(crate) fn check_dev_builds_anon() {
+    if channel_op_busy() { return; }
     let ep = {
         let mut g = DEV_STATE.lock().unwrap();
         let Some(ep) = begin_dev_check(&mut g, &DEV_EPOCH) else { return };
@@ -118,6 +119,7 @@ fn finish_dev_check(ep: u64, res: Result<DevBuild, DevError>, installed: Option<
 }
 
 pub(crate) fn download_dev_build(hwnd: HWND) {
+    let Some(_guard) = begin_channel_op() else { return };
     let build = {
         let mut g = DEV_STATE.lock().unwrap();
         let Some(st) = g.as_mut() else { return };
@@ -134,11 +136,12 @@ pub(crate) fn download_dev_build(hwnd: HWND) {
     ping();
     let h = hwnd as isize;
     std::thread::spawn(move || {
+        let _guard = _guard;
         let runner = SystemCmdRunner;
         let tok = match request_token(AuthMode::ExistingOnly, &runner) {
             Ok(t) => Ok(t),
             Err(DevError::AuthRequired) => {
-                if ask_settings(h as HWND, &gcm_signin_spec()) == BTN_PRIMARY {
+                if ask_settings_from_worker(h as HWND, gcm_signin_spec()) == BTN_PRIMARY {
                     request_token(AuthMode::AllowInteractive, &runner)
                 } else {
                     Err(DevError::AuthCancelled)
@@ -167,7 +170,7 @@ pub(crate) fn download_dev_build(hwnd: HWND) {
             }
             Err(e) => {
                 if matches!(e, DevError::GitMissing | DevError::GcmMissing)
-                    && ask_settings(h as HWND, &gcm_missing_spec(matches!(e, DevError::GitMissing))) == BTN_PRIMARY
+                    && ask_settings_from_worker(h as HWND, gcm_missing_spec(matches!(e, DevError::GitMissing))) == BTN_PRIMARY
                 {
                     super::winrust_channel_io::open_dev_url(GIT_DOWNLOAD_URL);
                 }
@@ -191,44 +194,46 @@ pub(crate) fn download_dev_build(hwnd: HWND) {
 pub(crate) fn toggle_dev_channel(hwnd: HWND) {
     let exe = winrust_common::install::self_exe();
     if !exe.is_file() { return; }
-    let currently_dev = update_channel() == UpdateChannel::Developer;
-    if !currently_dev {
+    let Some(guard) = begin_channel_op() else { return };
+    if update_channel() != UpdateChannel::Developer {
         if ask_settings(hwnd, &enable_dev_spec()) != BTN_PRIMARY { return; }
         super::winrust_updates::clear_wr_check();
         invalidate_dev_state();
-        std::thread::spawn(move || { if matches!(run_elevated_hidden(&exe, "autoupdate channel dev"), Ok(0)) { check_dev_builds_anon(); } ping(); });
+        std::thread::spawn(move || {
+            let ok = matches!(run_elevated_hidden(&exe, "autoupdate channel dev"), Ok(0));
+            drop(guard);
+            if ok { check_dev_builds_anon(); }
+            ping();
+        });
         return;
     }
     if installed_dev_build().is_none() {
         super::winrust_updates::clear_wr_check();
         invalidate_dev_state();
-        std::thread::spawn(move || { let _ = run_elevated_hidden(&exe, "autoupdate channel stable"); ping(); });
+        std::thread::spawn(move || { let _guard = guard; let _ = run_elevated_hidden(&exe, "autoupdate channel stable"); ping(); });
         return;
     }
     let h = hwnd as isize;
     std::thread::spawn(move || {
+        let _guard = guard;
         let stable_ver = match resolve_latest_stable_readonly() {
             Ok(v) => v,
-            Err(e) => {
-                *DEV_STATE.lock().unwrap() = Some(DevUiState { is_error: true, epoch: current_epoch(), note: e, ..Default::default() });
-                ping();
-                return;
-            }
+            Err(e) => { *DEV_STATE.lock().unwrap() = Some(DevUiState { is_error: true, epoch: current_epoch(), note: e, ..Default::default() }); ping(); return; }
         };
-        let args = match ask_settings(h as HWND, &stable_restore_spec(&stable_ver)) {
+        let args = match ask_settings_from_worker(h as HWND, stable_restore_spec(&stable_ver)) {
             BTN_PRIMARY => format!("autoupdate return-stable {stable_ver}"),
             BTN_SECONDARY => format!("autoupdate channel wait-stable {stable_ver}"),
             _ => return,
         };
         super::winrust_updates::clear_wr_check();
-        bump_epoch();
-        *DEV_STATE.lock().unwrap() = Some(DevUiState { busy: true, epoch: current_epoch(), note: t!("Переключение канала…", "Switching channel…", ar: "جارٍ تبديل القناة…", ja: "チャンネルを切り替え中…", pt: "Alternando canal…", zh: "正在切换频道…", cs: "Přepínání kanálu…", es: "Cambiando de canal…", de: "Kanal wird gewechselt…", fr: "Changement de canal…", tr: "Kanal değiştiriliyor…", tw: "正在切換頻道…", ko: "채널 전환 중…", uk: "Перемикання каналу…", pl: "Przełączanie kanału…").into(), ..Default::default() });
+        let ep = bump_epoch();
+        *DEV_STATE.lock().unwrap() = Some(DevUiState { busy: true, epoch: ep, note: t!("Переключение канала…", "Switching channel…", ar: "جارٍ تبديل القناة…", ja: "チャンネルを切り替え中…", pt: "Alternando canal…", zh: "正在切换频道…", cs: "Přepínání kanálu…", es: "Cambiando de canal…", de: "Kanal wird gewechselt…", fr: "Changement de canal…", tr: "Kanal değiştiriliyor…", tw: "正在切換頻道…", ko: "채널 전환 중…", uk: "Перемикання каналу…", pl: "Przełączanie kanału…").into(), ..Default::default() });
         ping();
         let res = run_elevated_hidden(&exe, &args);
         let next = match res {
-            Ok(0) => DevUiState { epoch: current_epoch(), note: t!("Канал обновлён.", "Channel updated.", ar: "تم تحديث القناة.", ja: "チャンネルを更新しました。", pt: "Canal atualizado.", zh: "已更新频道。", cs: "Kanál aktualizován.", es: "Canal actualizado.", de: "Kanal aktualisiert.", fr: "Canal mis à jour.", tr: "Kanal güncellendi.", tw: "已更新頻道設定。", ko: "채널이 업데이트되었습니다.", uk: "Канал оновлено.", pl: "Kanał zaktualizowany.").into(), ..Default::default() },
-            Err(ElevatedErr::Canceled) => DevUiState { epoch: current_epoch(), note: t!("Переключение отменено.", "Channel change canceled.", ar: "أُلغي تغيير القناة.", ja: "チャンネル変更をキャンセルしました。", pt: "Mudança de canal cancelada.", zh: "已取消切换频道。", cs: "Změna kanálu zrušena.", es: "Cambio de canal cancelado.", de: "Kanalwechsel abgebrochen.", fr: "Changement de canal annulé.", tr: "Kanal değişikliği iptal edildi.", tw: "已取消切換頻道。", ko: "채널 변경이 취소되었습니다.", uk: "Перемикання скасовано.", pl: "Anulowano zmianę kanału.").into(), ..Default::default() },
-            _ => DevUiState { is_error: true, epoch: current_epoch(), note: t!("Не удалось переключить канал.", "Could not switch update channel.", ar: "تعذّر تبديل قناة التحديث.", ja: "更新チャンネルを切り替えられませんでした。", pt: "Não foi possível alternar o canal.", zh: "无法切换更新频道。", cs: "Nelze přepnout kanál aktualizací.", es: "No se pudo cambiar el canal de actualización.", de: "Update-Kanal konnte nicht gewechselt werden.", fr: "Impossible de changer le canal de mise à jour.", tr: "Güncelleme kanalı değiştirilemedi.", tw: "無法切換更新頻道。", ko: "업데이트 채널을 전환할 수 없습니다.", uk: "Не вдалося перемкнути канал.", pl: "Nie udało się przełączyć kanału aktualizacji.").into(), ..Default::default() },
+            Ok(0) => DevUiState { epoch: ep, note: t!("Канал обновлён.", "Channel updated.", ar: "تم تحديث القناة.", ja: "チャンネルを更新しました。", pt: "Canal atualizado.", zh: "已更新频道。", cs: "Kanál aktualizován.", es: "Canal actualizado.", de: "Kanal aktualisiert.", fr: "Canal mis à jour.", tr: "Kanal güncellendi.", tw: "已更新頻道設定。", ko: "채널이 업데이트되었습니다.", uk: "Канал оновлено.", pl: "Kanał zaktualizowany.").into(), ..Default::default() },
+            Err(ElevatedErr::Canceled) => DevUiState { epoch: ep, note: t!("Переключение отменено.", "Channel change canceled.", ar: "أُلغي تغيير القناة.", ja: "チャンネル変更をキャンセルしました。", pt: "Mudança de canal cancelada.", zh: "已取消切换频道。", cs: "Změna kanálu zrušena.", es: "Cambio de canal cancelado.", de: "Kanalwechsel abgebrochen.", fr: "Changement de canal annulé.", tr: "Kanal değişikliği iptal edildi.", tw: "已取消切換頻道。", ko: "채널 변경이 취소되었습니다.", uk: "Перемикання скасовано.", pl: "Anulowano zmianę kanału.").into(), ..Default::default() },
+            _ => DevUiState { is_error: true, epoch: ep, note: t!("Не удалось переключить канал.", "Could not switch update channel.", ar: "تعذّر تبديل قناة التحديث.", ja: "更新チャンネルを切り替えられませんでした。", pt: "Não foi possível alternar o canal.", zh: "无法切换更新频道。", cs: "Nelze přepnout kanál aktualizací.", es: "No se pudo cambiar el canal de actualización.", de: "Update-Kanal konnte nicht gewechselt werden.", fr: "Impossible de changer le canal de mise à jour.", tr: "Güncelleme kanalı değiştirilemedi.", tw: "無法切換更新頻道。", ko: "업데이트 채널을 전환할 수 없습니다.", uk: "Не вдалося перемкнути канал.", pl: "Nie udało się przełączyć kanału aktualizacji.").into(), ..Default::default() },
         };
         *DEV_STATE.lock().unwrap() = Some(next);
         ping();
@@ -238,12 +243,15 @@ pub(crate) fn toggle_dev_channel(hwnd: HWND) {
 pub(crate) fn retry_dev_plugin_refresh() {
     let exe = winrust_common::install::self_exe();
     if !exe.is_file() { return; }
+    let Some(guard) = begin_channel_op() else { return };
+    if DEV_STATE.lock().unwrap().as_ref().is_some_and(|s| s.busy) { return; }
     let has_pending_stable = winrust_common::install::read_pending_stable_entry_in(&winrust_common::install::home()).is_some();
     let me = std::env::current_exe().ok();
     let ep = bump_epoch();
     *DEV_STATE.lock().unwrap() = Some(DevUiState { busy: true, epoch: ep, note: t!("Повторное обновление плагинов…", "Retrying plugin refresh…", ar: "إعادة محاولة تحديث الإضافات…", ja: "プラグイン更新を再試行中…", pt: "Tentando atualizar plugins novamente…", zh: "正在重试刷新插件…", cs: "Opakování obnovení zásuvných modulů…", es: "Reintentando actualizar complementos…", de: "Plugin-Aktualisierung wird wiederholt…", fr: "Nouvelle tentative d’actualisation des plugins…", tr: "Eklenti yenileme yeniden deneniyor…", tw: "正在重試重新整理外掛程式…", ko: "플러그인 새로 고침 재시도 중…", uk: "Повторне оновлення плагінів…", pl: "Ponawianie odświeżania wtyczek…").into(), ..Default::default() });
     ping();
     std::thread::spawn(move || {
+        let _guard = guard;
         let res = match me.as_deref() {
             Some(cur) => {
                 let (target, args) = super::winrust_channel_io::retry_elevation_target(&exe, cur, has_pending_stable);
@@ -262,25 +270,6 @@ pub(crate) fn retry_dev_plugin_refresh() {
         };
         if ep == current_epoch() { *DEV_STATE.lock().unwrap() = Some(next); ping(); }
     });
-}
-
-pub(super) fn winrust_dev_rows() -> Vec<Row> {
-    let mut rows = vec![
-        Row::Header(t!("Канал разработчика", "Developer", ar: "المطور", ja: "開発者", pt: "Desenvolvedor", zh: "开发者", cs: "Vývojář", es: "Desarrollador", de: "Entwickler", fr: "Développeur", tr: "Geliştirici", tw: "開發者", ko: "개발자", uk: "Розробник", pl: "Deweloper").into()),
-        Row::Switch(t!("Получать сборки разработчика", "Receive developer builds", ar: "استلام إصدارات المطورين", ja: "開発者ビルドを受け取る", pt: "Receber builds de desenvolvedor", zh: "接收开发者构建", cs: "Přijímat vývojářská sestavení", es: "Recibir compilaciones de desarrollador", de: "Entwickler-Builds erhalten", fr: "Recevoir les versions de développement", tr: "Geliştirici derlemelerini al", tw: "接收開發者建置", ko: "개발자 빌드 받기", uk: "Отримувати збірки розробника", pl: "Otrzymuj kompilacje deweloperskie").into(), winrust_dev_channel_on, Op::WinRustDevChannel),
-    ];
-    if update_channel() == UpdateChannel::Developer {
-        return rows; // status and actions are shown in the primary update controls
-    }
-    let st = current_dev_ui();
-    let pending = plugins_refresh_pending();
-    if !(installed_dev_build().is_some() || pending || st.needs_git || st.downloaded_zip.is_some()) {
-        return rows;
-    }
-    let note = if pending && (st.note.is_empty() || winrust_common::install::is_up_to_date(&st.note)) { super::winrust_channel_io::pending_note() } else { st.note.clone() };
-    if !note.is_empty() { rows.push(Row::Info(t!("Сборка main", "Main build", ar: "إصدار main", ja: "main ビルド", pt: "Build main", zh: "main 构建", cs: "Sestavení main", es: "Compilación main", de: "main-Build", fr: "Build main", tr: "main derlemesi", tw: "main 建置", ko: "main 빌드", uk: "Збірка main", pl: "Kompilacja main").into(), note)); }
-    rows.extend(super::winrust_channel_io::dev_action_rows(&st, pending));
-    rows
 }
 
 #[cfg(test)]

@@ -10,6 +10,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     match msg {
         WM_PAINT => { paint(hwnd); 0 }
         WM_UPD_DONE => { InvalidateRect(hwnd, null(), 0); 0 }
+        WM_UPD_ASK => { handle_ask_dialog(hwnd); 0 }
         WM_MOUSEMOVE => {
             let (x, y) = ((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32);
             let changed = ST.with_borrow(|c| c.as_ref().is_some_and(|st| {
@@ -108,8 +109,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             0
         }
-        WM_CLOSE if ST.with_borrow(|c| c.as_ref().is_some_and(|st| { let s = st.lock().unwrap(); s.busy && s.prog_active })) => 0, // the work runs in this process: closing would stop it halfway
-        WM_DESTROY => { PostQuitMessage(0); 0 }
+        WM_CLOSE if ST.with_borrow(|c| c.as_ref().is_some_and(|st| { let s = st.lock().unwrap(); !can_close(s.busy, s.prog_active, s.mutating) })) => 0, // closing mid-update or channel transition would stop it halfway
+        WM_DESTROY => { cancel_pending_asks(); PostQuitMessage(0); 0 }
         _ => DefWindowProcW(hwnd, msg, wp, lp),
     }
 }
@@ -195,6 +196,7 @@ pub(crate) fn run(#[cfg_attr(not(debug_assertions), allow(unused_variables))] de
         retry_refresh: pending_refresh,
         epoch: 1,
         prog_active: false,
+        mutating: false,
         prog_label: String::new(),
         prog_pct: 0,
         components,

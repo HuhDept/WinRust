@@ -180,11 +180,7 @@ pub fn installed_dev_build_in(home_dir: &Path) -> Option<DevBuildIdentity> {
 }
 
 pub fn write_dev_build_in(home_dir: &Path, id: &DevBuildIdentity) -> std::io::Result<()> {
-    fs::create_dir_all(home_dir)?;
-    let body = format_dev_build(id);
-    let tmp = home_dir.join(format!(".dev-build-{}.tmp", std::process::id()));
-    fs::write(&tmp, body)?;
-    fs::rename(&tmp, dev_build_file_in(home_dir))
+    super::transition::write_atomic(&dev_build_file_in(home_dir), &format_dev_build(id))
 }
 
 pub fn clear_dev_build_in(home_dir: &Path) -> std::io::Result<()> {
@@ -259,10 +255,6 @@ pub fn read_dev_update_state() -> DevCheckState {
 }
 
 pub fn write_dev_update_state(checked: u64, build: Option<&DevBuild>, note: &str) -> std::io::Result<()> {
-    let path = dev_update_state_file();
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
     let clean_note = note.replace(['\r', '\n'], " ");
     let body = match build {
         Some(b) => format!(
@@ -271,7 +263,7 @@ pub fn write_dev_update_state(checked: u64, build: Option<&DevBuild>, note: &str
         ),
         None => format!("checked={checked}\ncommit=\nrun_id=\nrun_number=\nnote={clean_note}\n"),
     };
-    fs::write(path, body)
+    super::transition::write_atomic(&dev_update_state_file(), &body)
 }
 
 #[cfg(test)]

@@ -86,6 +86,7 @@ pub(crate) fn check_winrust_for_channel() {
 }
 
 pub(crate) fn check_winrust_unelevated() {
+    if super::winrust_channel_io::channel_op_busy() { return; }
     let known = current_wr_state().latest.filter(|v| winrust_common::install::parse_ver(v).is_some());
     let ep = {
         let mut g = WR_CHECK.lock().unwrap();
@@ -198,7 +199,7 @@ pub(crate) fn winrust_update_rows() -> Vec<Row> {
         winrust_notify_only_on,
         Op::WinRustNotifyOnly,
     ));
-    let primary_busy = if dev_mode { dev_st.busy } else { st.busy };
+    let primary_busy = if dev_mode { dev_st.busy } else { st.busy } || super::winrust_channel_io::channel_op_busy();
     if !primary_busy {
         rows.push(Row::Item(
             t!("Проверить обновления WinRust", "Check for WinRust updates", ar: "التحقق من تحديثات WinRust", ja: "WinRust の更新を確認", pt: "Procurar atualizações do WinRust", zh: "检查 WinRust 更新", es: "Buscar actualizaciones de WinRust", de: "Nach WinRust-Updates suchen", fr: "Rechercher des mises à jour de WinRust", tr: "WinRust güncellemelerini denetle", tw: "檢查 WinRust 更新", ko: "WinRust 업데이트 확인", uk: "Перевірити оновлення WinRust", pl: "Sprawdź aktualizacje WinRust").into(),
@@ -257,7 +258,7 @@ pub(crate) fn winrust_update_rows() -> Vec<Row> {
             }
         }
     }
-    rows.extend(super::winrust_channel::winrust_dev_rows());
+    rows.extend(super::winrust_channel_io::winrust_dev_rows());
     rows
 }
 

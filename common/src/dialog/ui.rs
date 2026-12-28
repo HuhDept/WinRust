@@ -7,7 +7,7 @@ use std::{mem::zeroed, ptr::{null, null_mut}};
 use windows_sys::Win32::{
     Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::{Dwm::DwmSetWindowAttribute, Gdi::*, GdiPlus::*},
-    System::LibraryLoader::GetModuleHandleW,
+    System::{LibraryLoader::GetModuleHandleW, Threading::GetCurrentThreadId},
     UI::{
         HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetThreadDpiAwarenessContext},
         Input::KeyboardAndMouse::{GetFocus, SetFocus, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent},
@@ -82,7 +82,7 @@ unsafe extern "system" fn dlg_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
             let mut rc = RECT { left: 0, top: 0, right: lo.width, bottom: lo.height };
             AdjustWindowRectEx(&mut rc, GetWindowLongW(h, GWL_STYLE) as u32, 0, GetWindowLongW(h, GWL_EXSTYLE) as u32);
             let (ww, wh) = (rc.right - rc.left, rc.bottom - rc.top);
-            let owner_rc = if st.themed && !st.owner.is_null() {
+            let owner_rc = if st.themed && !st.owner.is_null() && IsWindow(st.owner) != 0 {
                 let mut orc = RECT::default();
                 (GetWindowRect(st.owner, &mut orc) != 0).then_some(orc)
             } else {
@@ -99,10 +99,13 @@ unsafe extern "system" fn dlg_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
             DwmSetWindowAttribute(h, 35, (&st.colors.bg as *const u32).cast(), 4);
             DwmSetWindowAttribute(h, 36, (&st.colors.text as *const u32).cast(), 4);
             if st.themed {
-                let small = if !st.owner.is_null() { SendMessageW(st.owner, WM_GETICON, ICON_SMALL as usize, 0) } else { 0 };
-                let big = if !st.owner.is_null() { SendMessageW(st.owner, WM_GETICON, ICON_BIG as usize, 0) } else { 0 };
-                if small != 0 { SendMessageW(h, WM_SETICON, ICON_SMALL as usize, small); }
-                if big != 0 { SendMessageW(h, WM_SETICON, ICON_BIG as usize, big); }
+                let (mut small, mut big) = (0usize, 0usize);
+                if !st.owner.is_null() && IsWindow(st.owner) != 0 {
+                    SendMessageTimeoutW(st.owner, WM_GETICON, ICON_SMALL as usize, 0, SMTO_ABORTIFHUNG, 100, &mut small);
+                    SendMessageTimeoutW(st.owner, WM_GETICON, ICON_BIG as usize, 0, SMTO_ABORTIFHUNG, 100, &mut big);
+                }
+                if small != 0 { SendMessageW(h, WM_SETICON, ICON_SMALL as usize, small as isize); }
+                if big != 0 { SendMessageW(h, WM_SETICON, ICON_BIG as usize, big as isize); }
                 if small == 0 && big == 0 { crate::icons::apply(h, 1); }
             }
             if st.colors.glass || st.colors.use_style_backdrop {
@@ -166,6 +169,11 @@ pub fn ask(owner: HWND, spec: &DialogSpec) -> i32 {
     ask_with_theme(owner, spec, None)
 }
 
+/// Only pass a live same-thread HWND as modal owner to avoid cross-thread `AttachThreadInput` deadlocks.
+pub(super) const fn modal_owner_for(owner_valid: bool, same_thread: bool) -> bool {
+    owner_valid && same_thread
+}
+
 /// Shows a themed WinRust modal dialog using an explicit appearance override (used by `rust-settings`).
 pub fn ask_with_theme(owner: HWND, spec: &DialogSpec, theme: Option<DialogTheme>) -> i32 {
     unsafe {
@@ -173,8 +181,12 @@ pub fn ask_with_theme(owner: HWND, spec: &DialogSpec, theme: Option<DialogTheme>
         inp.GdiplusVersion = 1;
         let gdip = GdiplusStartup(&mut tok, &inp, null_mut()) == 0;
         let ctx = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        let mon = if !owner.is_null() {
-            MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST)
+        let owner_valid = !owner.is_null() && IsWindow(owner) != 0;
+        let same_thread = owner_valid && GetWindowThreadProcessId(owner, null_mut()) == GetCurrentThreadId();
+        let live_owner = if owner_valid { owner } else { null_mut() };
+        let modal_owner = if modal_owner_for(owner_valid, same_thread) { owner } else { null_mut() };
+        let mon = if owner_valid {
+            MonitorFromWindow(live_owner, MONITOR_DEFAULTTONEAREST)
         } else {
             let mut pt = POINT::default();
             GetCursorPos(&mut pt);
@@ -183,13 +195,13 @@ pub fn ask_with_theme(owner: HWND, spec: &DialogSpec, theme: Option<DialogTheme>
         let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..zeroed() };
         let mut work = RECT { left: 0, top: 0, right: 1280, bottom: 720 };
         if GetMonitorInfoW(mon, &mut mi) != 0 { work = mi.rcWork; }
-        let dpi = if !owner.is_null() { (GetDpiForWindow(owner) as i32).max(96) } else { 96 };
+        let dpi = if owner_valid { (GetDpiForWindow(live_owner) as i32).max(96) } else { 96 };
         let colors = theme.map_or_else(current_colors, colors_from_theme);
-        let mut st = State { spec, colors, dpi, work, owner, themed: theme.is_some(), lo: None, backdrop: None, hover: 0, prev_btn: None };
+        let mut st = State { spec, colors, dpi, work, owner: live_owner, themed: theme.is_some(), lo: None, backdrop: None, hover: 0, prev_btn: None };
         let style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
-        let ex = if owner.is_null() { WS_EX_TOPMOST } else { 0 };
+        let ex = if modal_owner.is_null() { WS_EX_TOPMOST } else { 0 };
         let tpl = [style, ex, 0, 0, 0, 0];
-        let id = DialogBoxIndirectParamW(GetModuleHandleW(null()), tpl.as_ptr().cast(), owner, Some(dlg_proc), (&raw mut st) as isize) as i32;
+        let id = DialogBoxIndirectParamW(GetModuleHandleW(null()), tpl.as_ptr().cast(), modal_owner, Some(dlg_proc), (&raw mut st) as isize) as i32;
         if let Some(b) = st.backdrop.take() { free_backdrop(b); }
         SetThreadDpiAwarenessContext(ctx);
         if gdip { GdiplusShutdown(tok); }
@@ -224,5 +236,18 @@ pub fn paint_preview_with_theme(spec: &DialogSpec, dpi: i32, focused_id: i32, ho
         SelectObject(dc, old); DeleteObject(bmp); DeleteDC(dc);
         if gdip { GdiplusShutdown(tok); }
         (w, h, out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::modal_owner_for;
+
+    #[test]
+    fn modal_owner_requires_live_same_thread_window() {
+        assert!(modal_owner_for(true, true));
+        assert!(!modal_owner_for(true, false));
+        assert!(!modal_owner_for(false, true));
+        assert!(!modal_owner_for(false, false));
     }
 }

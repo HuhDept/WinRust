@@ -275,3 +275,21 @@ fn legacy_absent_marker_rejects_read_errors_invalid_data_and_same_semver_dev_noo
     assert_eq!(fs::read_to_string(&marker_f).unwrap(), "stable:v0.9.0");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn write_atomic_replaces_cleanly_and_cleans_up_on_error() {
+    let dir = temp_home("write-atomic");
+    let target = dir.join("state.txt");
+    write_atomic(&target, "first").unwrap();
+    write_atomic(&target, "second").unwrap();
+    assert_eq!(fs::read_to_string(&target).unwrap(), "second");
+    let leftover = fs::read_dir(&dir).unwrap().filter_map(Result::ok).filter(|e| e.file_name().to_string_lossy().ends_with(".tmp")).count();
+    assert_eq!(leftover, 0);
+    // Target is a directory so rename fails; temp file must be cleaned up.
+    let bad = dir.join("is-dir");
+    fs::create_dir_all(&bad).unwrap();
+    assert!(write_atomic(&bad, "boom").is_err());
+    let leftover = fs::read_dir(&dir).unwrap().filter_map(Result::ok).filter(|e| e.file_name().to_string_lossy().ends_with(".tmp")).count();
+    assert_eq!(leftover, 0);
+    let _ = fs::remove_dir_all(&dir);
+}

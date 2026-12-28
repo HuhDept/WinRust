@@ -40,6 +40,7 @@ pub use transition::{
     read_pending_stable_in, retry_installed_apply_in, run_stage2_with_dev_backup_in,
     write_pending_stable_entry_in, write_pending_stable_in, write_plugin_markers_in,
 };
+use transition::write_atomic;
 pub use updates::{
     RELEASE_BASE, RELEASES_FIT_CPU, check_latest_unelevated, friendly_update_error,
     is_fullscreen_or_busy, is_up_to_date, latest_stable_version, no_release_for_cpu,
@@ -166,13 +167,10 @@ pub fn read_update_state() -> (Option<u64>, Option<String>, String) {
 /// Best-effort: standard users may not have write access to a SYSTEM-created folder, in which case callers keep state in memory.
 pub fn write_update_state(checked_secs: u64, latest: Option<&str>, note: &str) -> std::io::Result<()> {
     let path = update_state_file();
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
     let clean_latest = latest.filter(|v| parse_ver(v).is_some()).unwrap_or("");
     let clean_note = note.replace(['\r', '\n'], " ");
     let body = format!("checked={checked_secs}\nlatest={clean_latest}\nnote={clean_note}\n");
-    fs::write(path, body)
+    write_atomic(&path, &body)
 }
 
 /// Localized display label for a component id (`topbar`, `rust-explorer`, ...).
