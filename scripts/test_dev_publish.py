@@ -1,6 +1,8 @@
 """Unit tests for scripts/dev_publish.py and scripts/dev_sign.py."""
 from pathlib import Path
 import json
+import io
+from contextlib import redirect_stderr
 import tempfile
 import unittest
 import dev_publish as dp
@@ -91,7 +93,17 @@ class DevPublishTests(unittest.TestCase):
                     return 0, f"HTTP/2.0 200 OK\r\n\r\n{existing_json}", ""
                 return 0, "", ""
 
-            dp.execute_publish(d, ["x64"], "b" * 40, 102, 602, fake_gh)
+            def with_prune_failure(args):
+                result = fake_gh(args)
+                if args[:2] == ["release", "delete-asset"] and "run99-" in args[3]:
+                    return 1, "", "could not remove asset"
+                return result
+
+            warnings = io.StringIO()
+            with redirect_stderr(warnings):
+                dp.execute_publish(d, ["x64"], "b" * 40, 102, 602, with_prune_failure)
+            self.assertIn("WinRust-x64-run99-599.exe", warnings.getvalue())
+            self.assertIn("could not remove asset", warnings.getvalue())
             # Order: api inspect -> release edit (durable highwater FIRST) -> upload exe -> upload sig -> upload txt -> prune oldest.
             self.assertEqual(calls[1][:3], ["release", "edit", "dev"])
             self.assertIn('"run_id":602,"run_number":102', " ".join(calls[1]))

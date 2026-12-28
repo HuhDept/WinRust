@@ -314,7 +314,9 @@ def execute_publish(
             raise RuntimeError(f"failed uploading {phase_name}: {err.strip()}")
     for a in arches:
         for old_name in stale_versioned_assets(existing_assets, a, run_number, run_id):
-            run_gh(["release", "delete-asset", "dev", old_name, "--repo", REPO, "--yes"])
+            rc, _, err = run_gh(["release", "delete-asset", "dev", old_name, "--repo", REPO, "--yes"])
+            if rc:
+                print(f"Warning: could not delete {old_name} (exit {rc}): {err.strip()}", file=sys.stderr)
 
 
 def cmd_publish(args):
