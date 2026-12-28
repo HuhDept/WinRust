@@ -92,22 +92,17 @@ pub(super) fn restack_plan<H: Copy + PartialEq>(
     mut next_after: impl FnMut(H) -> Option<H>,
 ) -> Vec<(H, Option<H>)> {
     let mut moves = Vec::new();
-    match defview {
-        Some(mut anchor) => {
-            for &s in surfaces {
-                if next_after(anchor) != Some(s) {
-                    moves.push((s, Some(anchor)));
-                }
-                anchor = s;
-            }
+    let Some(mut anchor) = defview else {
+        // Without DefView yet, leave surfaces in place until DefView appears instead of cycling z-order each tick.
+        return moves;
+    };
+    let mut moved_prev = false;
+    for &s in surfaces {
+        if moved_prev || next_after(anchor) != Some(s) {
+            moves.push((s, Some(anchor)));
+            moved_prev = true;
         }
-        None => {
-            for &s in surfaces {
-                if next_after(s).is_some() {
-                    moves.push((s, None));
-                }
-            }
-        }
+        anchor = s;
     }
     moves
 }
@@ -330,7 +325,7 @@ mod tests {
         });
         assert_eq!(host, Some(Host::RaisedDesktop { progman: 10, defview: None }));
         let moves = restack_plan(None, &[100usize, 101], |h| if h == 100 { Some(30) } else { None });
-        assert_eq!(moves, vec![(100, None)]);
+        assert_eq!(moves, vec![]);
     }
 
     #[test]
@@ -361,13 +356,14 @@ mod tests {
         assert_eq!(restack_plan(Some(20usize), &[100, 101], next), vec![]);
 
         // Displaced: defview(20) -> workerw(30) -> s1(100) -> s2(101)
+        // Moving s1 below defview leaves s2 behind workerw unless s2 is also chained after s1.
         let displaced = |h| match h {
             20 => Some(30),
             30 => Some(100),
             100 => Some(101),
             _ => None,
         };
-        assert_eq!(restack_plan(Some(20usize), &[100, 101], displaced), vec![(100, Some(20))]);
+        assert_eq!(restack_plan(Some(20usize), &[100, 101], displaced), vec![(100, Some(20)), (101, Some(100))]);
     }
 
     #[test]

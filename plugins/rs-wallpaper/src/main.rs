@@ -1,6 +1,7 @@
-//! rs-wallpaper: video wallpapers behind the desktop icons, one window per display inside the desktop's "WorkerW" (the
-//! place Wallpaper Engine uses; rust-explorer's desktop has it too). rust-settings writes what to play; the player follows
-//! the file and exits once nothing is chosen.
+//! rs-wallpaper: video wallpapers behind the desktop icons, one window per display inside the desktop's "WorkerW" on
+//! Win10/23H2 and `rust-explorer --desktop`, or as layered children of `Progman` below `SHELLDLL_DefView` on Win11
+//! 24H2/25H2 Raised Desktop (see `host.rs`). rust-settings writes what to play; the player follows the file and exits
+//! once nothing is chosen.
 #![windows_subsystem = "windows"]
 
 use std::{ptr::null, ptr::null_mut, time::SystemTime};
