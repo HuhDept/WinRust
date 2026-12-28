@@ -132,6 +132,7 @@ mod bar_click;
 mod bar_proc;
 mod bar_timer;
 mod bar_input;
+mod menu_dismiss; // dismissing foreign tray menus on empty bar clicks (#4209)
 mod bar_wheel;
 mod startup;
 mod start_program; // the program Start opens instead of ours
