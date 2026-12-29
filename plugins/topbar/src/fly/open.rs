@@ -250,7 +250,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             unfocused_watch();
         }
         crate::liquid::note("open: focused");
-        if matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Mixer | Kind::Brightness | Kind::Cal) {
+        if matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Night | Kind::Mixer | Kind::Brightness | Kind::Cal) {
             SetTimer(hw, 1, 1000, None);
         }
         if k == Kind::Cal && cal_reminders_on() { reset_caret_timer(hw); }

@@ -90,6 +90,7 @@ pub enum Kind {
     Volume,
     Wifi,
     Bt,
+    Night,
     Mixer,
     Brightness,
     Cal,
@@ -118,7 +119,10 @@ enum Act {
     WifiScan, // look for networks again
     Tile(u8),
     WifiMore,
-    NightMenu, // the night light tile's arrow: a menu of the filter's strengths
+    NightMore,
+    NightBack,
+    NightSwitch,
+    NightSlide,
     VpnApp,  // the VPN tile's corner button: Mullvad's window, else Windows' VPN page
     VpnQuit, // the VPN tile's cross: closes Mullvad and its service while the VPN is off
     BtMore,
@@ -169,6 +173,7 @@ enum Act {
     Tool(i32),  // Win7 tools dropdown: the bar key of the tool (SEARCH, TASKVIEW, TRASH, GEAR)
 }
 pub static PREVIEW: AtomicBool = AtomicBool::new(false); // `--preview`: stays open without focus
+const NIGHT_CHANGED: u32 = WM_APP + 6;
 const READS_READY: u32 = WM_APP + 1;
 const WIFI_CHANGED: u32 = WM_APP + 2;
 const BRIGHTNESS_CHANGED: u32 = WM_APP + 3;
