@@ -58,6 +58,7 @@ unsafe fn hover(hwnd: HWND, h: i32) {
     if STATE.with_borrow_mut(|s| std::mem::replace(&mut s.hot, h)) == h {
         return tray::hover::moved(hwnd);
     }
+    if h == VOL_I { fly::read_mixer_ahead(); }
     tray::hover::leave(hwnd);
     InvalidateRect(hwnd, null(), 0);
     if fly::any_open() {

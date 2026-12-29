@@ -91,6 +91,7 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
             TrackMouseEvent(&mut tme);
             if mac_dock() { mac::zoom::moved(hwnd, x); }
             if HOT.replace(h) != h {
+                if h == VOL_I { fly::read_mixer_ahead(); }
                 HOT_TASKVIEW.store(h == TASKVIEW, Relaxed);
                 tray::hover::leave(hwnd);
                 // the previews stay: the way up to them leaves the app's button, often across a neighbour's. They
