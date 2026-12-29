@@ -193,22 +193,55 @@ where
     out
 }
 
-/// Right-click on the tray list background: checked list of which tray icons stay on the bar (touchpad-friendly: two-finger tap).
+/// What the "Icons on the bar" checklist shows: its sub-caption and one row per entry as (key, label, on). A row with an
+/// empty key is a notice, not a toggle: with every icon already forced onto the bar the panel only says so (it never
+/// switches that setting off by itself), and with nothing eligible to choose it says that instead of an empty list (#3831).
+pub(crate) fn shown_plan(all: &[(String, String)], shown: &[String], every: bool) -> (String, Vec<(String, String, bool)>) {
+    if every {
+        (t!("Все значки уже на панели", "Every icon is already on the bar", ja: "すべてのアイコンはバーに表示中", pt: "Todos os ícones já estão na barra", zh: "所有图标已在任务栏上", es: "Todos los iconos ya están en la barra", fr: "Toutes les icônes sont déjà sur la barre", tw: "所有圖示都已在工作列上", uk: "Усі значки вже на панелі", ar: "كل الأيقونات موجودة على الشريط", de: "Alle Symbole sind schon auf der Leiste", pl: "Wszystkie ikony są już na pasku").to_string(),
+         vec![(String::new(), t!("Выключите «Все значки трея на панели» выше", "Turn off “Every tray icon on the bar” above", ja: "上の「すべてのトレイ アイコンをバーに表示」をオフ", pt: "Desative “Todos os ícones da bandeja na barra” acima", zh: "请关闭上方的“所有托盘图标都显示在任务栏上”", es: "Desactive «Todos los iconos de la bandeja en la barra» arriba", fr: "Désactivez « Toutes les icônes de notification sur la barre » ci-dessus", tw: "請關閉上方的「在工作列上顯示所有系統匣圖示」", uk: "Вимкніть «Усі значки трею на панелі» вище", ar: "أوقف خيار «كل أيقونات منطقة الإعلام على الشريط» أعلاه", de: "Schalten Sie oben „Alle Infobereichsymbole in der Leiste“ aus", pl: "Wyłącz powyżej „Wszystkie ikony zasobnika na pasku“").to_string(), false)])
+    } else {
+        // an icon whose exe could not be read has an empty key (tray/msg.rs): no stable key to persist, so never a toggle; the empty key stays reserved for notices (#3831)
+        let rows: Vec<(String, String, bool)> = all.iter().filter(|(key, _)| !key.is_empty())
+            .map(|(key, tip)| (key.clone(), if tip.is_empty() { key.clone() } else { tip.clone() }, shown.contains(key))).collect();
+        if rows.is_empty() {
+            (String::new(), vec![(String::new(), t!("Нет запущенных значков трея", "No running tray icons", ja: "実行中のトレイ アイコンはありません", pt: "Nenhum ícone de bandeja em execução", zh: "没有正在运行的托盘图标", es: "No hay iconos de bandeja en ejecución", fr: "Aucune icône de notification en cours", tw: "沒有正在執行的系統匣圖示", uk: "Нема запущених значків трея", ar: "لا توجد أيقونات منطقة إعلام قيد التشغيل", de: "Keine laufenden Infobereichsymbole", pl: "Brak uruchomionych ikon zasobnika").to_string(), false)])
+        } else {
+            (t!("Нажмите, чтобы показать или убрать", "Click to show or hide", ja: "クリックで表示 / 非表示", pt: "Clique para mostrar ou ocultar", zh: "点击显示或隐藏", es: "Haz clic para mostrar u ocultar", de: "Klicken zum Ein- oder Ausblenden", fr: "Cliquez pour afficher ou masquer", tr: "Göstermek veya gizlemek için tıklayın", tw: "按一下以顯示或隱藏", uk: "Натисніть, щоб показати або сховати", ar: "انقر للإظهار أو الإخفاء", pl: "Kliknij, aby pokazać lub ukryć").to_string(), rows)
+        }
+    }
+}
+
+/// The bar-settings row's hint: what the checklist will show, in the few words a row has (#3831).
+pub(crate) fn shown_hint(every: bool, has_entries: bool) -> String {
+    if every {
+        t!("все значки уже на панели", "every icon already on the bar", ja: "すべて表示中", pt: "todos já na barra", zh: "全部已显示", es: "todos ya en la barra", fr: "toutes déjà sur la barre", tw: "全部已顯示", uk: "усі вже на панелі", ar: "الكل على الشريط", de: "alle schon auf der Leiste", pl: "wszystkie już na pasku").to_string()
+    } else if has_entries {
+        t!("выбрать вручную", "choose by hand", ja: "手動で選択", pt: "escolher à mão", zh: "手动选择", es: "elegir a mano", fr: "choisir à la main", tw: "手動選擇", uk: "вибрати вручну", ar: "اختيار يدوي", de: "von Hand wählen", pl: "wybrać ręcznie").to_string()
+    } else {
+        t!("нет запущенных значков", "no running icons", ja: "アイコンなし", pt: "sem ícones", zh: "无图标", es: "sin iconos", fr: "aucune icône", tw: "無圖示", uk: "немає значків", ar: "لا أيقونات", de: "keine Symbole", pl: "brak ikon").to_string()
+    }
+}
+
+/// Right-click on the tray list background — and the bar-settings row when every icon is promoted by hand so no chevron
+/// remains to right-click (#3831): checked list of which tray icons stay on the bar (touchpad-friendly: two-finger tap).
 pub(crate) unsafe fn choose_shown() {
     let shown = SHOWN.with_borrow(|s| s.clone()).unwrap_or_default();
     let all: Vec<(String, String)> = TAPPS.with_borrow(|t| {
         dedup_tray_entries(t.iter().filter(|x| !x.hidden).map(|x| (x.key.clone(), x.tip.lines().next().unwrap_or("").trim().to_string())))
     });
-    let items = all.iter().map(|(key, tip)| fly::MItem::new(if tip.is_empty() { key.clone() } else { tip.clone() }).on(shown.contains(key))).collect();
+    let (sub, rows) = shown_plan(&all, &shown, i18n::style::tray_all());
+    let items = rows.iter().map(|(key, label, on)| if key.is_empty() { fly::MItem::head(label.clone()) } else { fly::MItem::new(label.clone()).on(*on) }).collect();
+    let keys: Vec<String> = rows.into_iter().map(|(key, _, _)| key).collect();
     let head = (
         null_mut(),
         "\u{E7F4}",
         t!("Значки на панели", "Icons on the bar", ja: "バー上のアイコン", pt: "Ícones na barra", zh: "任务栏上的图标", es: "Iconos en la barra", fr: "Icônes de la barre", tw: "工作列上的圖示", uk: "Значки на панелі", ar: "الأيقونات على الشريط", de: "Symbole auf der Leiste", pl: "Ikony na pasku").to_string(),
-        t!("Нажмите, чтобы показать или убрать", "Click to show or hide", ja: "クリックで表示 / 非表示", pt: "Clique para mostrar ou ocultar", zh: "点击显示或隐藏", es: "Haz clic para mostrar u ocultar", de: "Klicken zum Ein- oder Ausblenden", fr: "Cliquez pour afficher ou masquer", tr: "Göstermek veya gizlemek için tıklayın", tw: "按一下以顯示或隱藏", uk: "Натисніть, щоб показати або сховати", ar: "انقر للإظهار أو الإخفاء", pl: "Kliknij, aby pokazać lub ukryć").to_string(),
+        sub,
     );
     let bar = BAR.load(Relaxed) as HWND;
     fly::menu(tip_cx(&bar_layout(bar), TAPP), Some(head), items, move |i| {
-        if let Some((key, _)) = all.get(i) {
+        if let Some(key) = keys.get(i).filter(|k| !k.is_empty()) {
             toggle_shown(key);
             unsafe { fly_refresh() };
         }

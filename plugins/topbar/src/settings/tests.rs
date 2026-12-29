@@ -315,3 +315,47 @@ fn wheel_brightness_option_has_stable_filename_and_settings_row() {
     let row = page.iter().find(|r| r.label == "Колесо на левой половине панели меняет яркость").expect("wheel brightness toggle");
     assert!(matches!(row.kind, Kind::Toggle(_)));
 }
+
+#[test]
+fn icons_on_the_bar_checklist_is_reachable_without_a_chevron() {
+    // #3831: every running icon promoted by hand leaves no chevron to right-click — the Buttons-on-the-bar row must still
+    // offer the checklist, and the plan behind it must never toggle in the show-all or nothing-running cases
+    let icon = |key: &str| TIcon {
+        hwnd: null_mut(), uid: 1, guid: [0; 16], pid: 0, icon: null_mut(), cb: 0, ver: 0, hidden: false,
+        standard_tip: false, tip: String::new(), key: key.into(), overflow_key: key.into(),
+    };
+    let prior_apps = TAPPS.replace(vec![icon("a.exe"), icon("b.exe")]);
+    let prior_shown = SHOWN.replace(Some(vec!["a.exe".into(), "b.exe".into()]));
+    let prior_all = crate::tray::TEST_SHOW_ALL.replace(Some(false));
+    assert!(!crate::tray::chevron_shown(), "all icons promoted by hand: no chevron");
+    let page = unsafe { rows(3) };
+    let row = page.iter().find(|r| r.label == "Значки на панели").expect("icons on the bar row in Buttons on the bar");
+    assert!(matches!(row.kind, Kind::Action));
+    assert_eq!(row.hint, crate::popups::shown_hint(i18n::style::tray_all(), true));
+    let all = vec![("a.exe".into(), "A".into()), ("b.exe".into(), String::new())];
+    let shown = vec!["b.exe".into()];
+    let (sub, plan) = crate::popups::shown_plan(&all, &shown, false);
+    assert_eq!(sub, "Нажмите, чтобы показать или убрать");
+    assert_eq!(plan, vec![("a.exe".into(), "A".into(), false), ("b.exe".into(), "b.exe".into(), true)]);
+    let (_, plan) = crate::popups::shown_plan(&all, &shown, true);
+    assert_eq!(plan.len(), 1);
+    assert!(plan[0].0.is_empty(), "show every icon: the panel must not offer toggles");
+    assert!(plan[0].1.contains("Все значки трея"), "got: {}", plan[0].1);
+    let (_, plan) = crate::popups::shown_plan(&[], &[], false);
+    assert_eq!(plan.len(), 1);
+    assert!(plan[0].0.is_empty(), "no running icons: one notice row, no toggle keys");
+    // an icon whose exe could not be read has an empty key: it must never appear as a toggle (blank or tooltip-only
+    // notice row), and with only such icons running the panel falls back to the same notice row
+    let mixed = vec![(String::new(), "Mystery".into()), ("a.exe".into(), "A".into()), (String::new(), String::new())];
+    let (_, plan) = crate::popups::shown_plan(&mixed, &[], false);
+    assert_eq!(plan, vec![("a.exe".into(), "A".into(), false)], "empty-key icons are not selectable");
+    let (_, plan) = crate::popups::shown_plan(&[(String::new(), "Mystery".into())], &[], false);
+    assert_eq!(plan.len(), 1);
+    assert!(plan[0].0.is_empty() && !plan[0].1.is_empty(), "only empty-key icons: notice row, not a blank toggle: {:?}", plan);
+    assert_eq!(crate::popups::shown_hint(true, true), "все значки уже на панели");
+    assert_eq!(crate::popups::shown_hint(false, true), "выбрать вручную");
+    assert_eq!(crate::popups::shown_hint(false, false), "нет запущенных значков");
+    crate::tray::TEST_SHOW_ALL.set(prior_all);
+    SHOWN.set(prior_shown);
+    TAPPS.set(prior_apps);
+}
