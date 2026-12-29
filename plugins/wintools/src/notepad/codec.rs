@@ -93,58 +93,6 @@ pub fn encode(s: &str, e: Enc) -> Option<Vec<u8>> {
     })
 }
 
-/// Replaces every match, in any letter case unless `case`; returns the new text and how many there were.
-pub fn replace_all(text: &str, needle: &str, with: &str, case: bool) -> (String, usize) {
-    let low = |c: char| if case { c } else { c.to_lowercase().next().unwrap_or(c) };
-    let n: Vec<char> = needle.chars().map(low).collect();
-    if n.is_empty() {
-        return (text.to_owned(), 0);
-    }
-
-    // KMP fallback lengths let repeated prefixes reuse comparisons without buffering the document.
-    let mut prefix = vec![0; n.len()];
-    let mut matched = 0;
-    for i in 1..n.len() {
-        while matched > 0 && n[i] != n[matched] {
-            matched = prefix[matched - 1];
-        }
-        matched += usize::from(n[i] == n[matched]);
-        prefix[i] = matched;
-    }
-
-    let (mut out, mut copied, mut count) = (String::with_capacity(text.len()), 0, 0);
-    matched = 0;
-    for (i, c) in text.char_indices() {
-        let folded = low(c);
-        while matched > 0 && folded != n[matched] {
-            matched = prefix[matched - 1];
-        }
-        matched += usize::from(folded == n[matched]);
-        if matched == n.len() {
-            let end = i + c.len_utf8();
-            // Case variants can differ in byte length. Walk back only over this non-overlapping match.
-            let (start, _) = text[..end].char_indices().nth_back(n.len() - 1).unwrap();
-            out.push_str(&text[copied..start]);
-            out.push_str(with);
-            copied = end;
-            count += 1;
-            matched = 0;
-        }
-    }
-    out.push_str(&text[copied..]);
-    (out, count)
-}
-
-/// Where the UTF-16 position `at` of `text` lands after `replace_all`: the matches before it moved it.
-pub fn place_after(text: &str, at: usize, needle: &str, with: &str, case: bool) -> usize {
-    let mut units = 0;
-    let before = text.char_indices().find(|&(_, c)| {
-        units += c.len_utf16();
-        units > at
-    });
-    replace_all(&text[..before.map_or(text.len(), |b| b.0)], needle, with, case).0.encode_utf16().count()
-}
-
 /// Read the existing disk snapshot before the save conflict check.
 pub(super) fn read_before_save(p: &Path) -> std::io::Result<Option<Vec<u8>>> {
     match std::fs::read(p) {

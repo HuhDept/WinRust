@@ -11,6 +11,7 @@ mod format;
 mod moves;
 mod place;
 mod print;
+mod replace;
 mod session;
 mod session_store;
 mod state;
@@ -76,7 +77,8 @@ pub fn run(path: Option<PathBuf>) {
 
 #[cfg(test)]
 mod tests {
-    use super::codec::{Enc, decode, encode, mostly_lf, nul_preview, place_after, replace_all};
+    use super::codec::{Enc, decode, encode, mostly_lf, nul_preview};
+    use super::replace::Plan;
     use super::conflict::{Change, diff};
     use super::place::walk;
     use super::state::Doc;
@@ -216,6 +218,16 @@ mod tests {
         assert_eq!(show("same", "same"), ["  same"]);
         assert_eq!(show("a\nb", "a"), ["  a", "- b"]);
         assert_eq!(diff(&"x\n".repeat(3000), &"y\n".repeat(3000)), None);
+    }
+
+    fn replace_all(text: &str, needle: &str, with: &str, case: bool) -> (String, usize) {
+        let plan = Plan::new(text, needle, with, case).unwrap();
+        let (out, _) = plan.build(0).unwrap();
+        (String::from_utf16(&out[..out.len() - 1]).unwrap(), plan.count)
+    }
+
+    fn place_after(text: &str, at: usize, needle: &str, with: &str, case: bool) -> usize {
+        Plan::new(text, needle, with, case).unwrap().build(at).unwrap().1
     }
 
     #[test]

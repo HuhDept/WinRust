@@ -54,6 +54,25 @@ fn with_empty_window(test: impl FnOnce(&Path)) {
 }
 
 #[test]
+fn replace_all_keeps_the_caret_and_undo_restores_the_whole_document() {
+    use crate::richedit::{CHARRANGE, EM_EXGETSEL};
+    with_window(|_| {
+        let old = "one 🙂 ONE";
+        let e = edit();
+        set_text(e, old);
+        send(e, EM_SETSEL, 7, 7);
+        let plan = super::replace::Plan::new(old, "one", "x", false).unwrap();
+        actions::apply_replacement(e, &plan).unwrap();
+        assert_eq!(text(e), "x 🙂 x");
+        let mut sel = CHARRANGE { cpMin: 0, cpMax: 0 };
+        send(e, EM_EXGETSEL, 0, &raw mut sel as isize);
+        assert_eq!((sel.cpMin, sel.cpMax), (5, 5));
+        send(e, EM_UNDO, 0, 0);
+        assert_eq!(text(e), old);
+    });
+}
+
+#[test]
 fn closing_after_a_truncated_header_preserves_the_draft() {
     with_empty_window(|dir| {
         let draft = dir.join("tab-1.txt");
