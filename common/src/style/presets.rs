@@ -222,6 +222,7 @@ pub fn preset_for(style: Style) -> ThemePreset {
         Style::Win7Classic => {
             let mut p = default_preset(style, false);
             p.surface.bar_surface = BarSurfaceKind::Win7Aero;
+            p.surface.bar_opacity = 85;
             p.surface.window_chrome = ChromeKind::Win7Gloss;
             p.chrome.corners = CornerMode::Round;
             p.chrome.font = FontSpec::SystemSans;
@@ -237,10 +238,9 @@ pub fn preset_for(style: Style) -> ThemePreset {
             p
         }
         Style::Win8Classic => {
-            let mut p = default_preset(style, true);
-            p.palette.card_anchor = CardAnchor::PureWhite;
-            p.palette.on_accent = OnAccentMode::AlwaysWhite;
+            let mut p = default_preset(style, false);
             p.surface.bar_surface = BarSurfaceKind::Solid;
+            p.surface.bar_opacity = 85;
             p.surface.window_chrome = ChromeKind::Modern;
             p.chrome.corners = CornerMode::Square;
             p.chrome.font = FontSpec::SystemSans;
@@ -254,10 +254,9 @@ pub fn preset_for(style: Style) -> ThemePreset {
             p
         }
         Style::Win81Classic => {
-            let mut p = default_preset(style, true);
-            p.palette.card_anchor = CardAnchor::PureWhite;
-            p.palette.on_accent = OnAccentMode::AlwaysWhite;
+            let mut p = default_preset(style, false);
             p.surface.bar_surface = BarSurfaceKind::Solid;
+            p.surface.bar_opacity = 85;
             p.surface.window_chrome = ChromeKind::Modern;
             p.chrome.corners = CornerMode::Square;
             p.chrome.font = FontSpec::SystemSans;
@@ -335,7 +334,7 @@ mod tests {
             if p.palette.source == PaletteSource::Static {
                 assert_eq!(
                     p.palette.light,
-                    matches!(s, Style::Road | Style::Win98 | Style::Win11Light | Style::Sakura | Style::WinXpClassic | Style::Win8Classic | Style::Win81Classic | Style::Win11Classic),
+                    matches!(s, Style::Road | Style::Win98 | Style::Win11Light | Style::Sakura | Style::WinXpClassic | Style::Win11Classic),
                     "light mismatch for {s:?}"
                 );
             }
@@ -398,6 +397,7 @@ mod tests {
         let w7 = preset_for(Style::Win7Classic);
         assert!(!w7.palette.light);
         assert_eq!(w7.surface.bar_surface, BarSurfaceKind::Win7Aero);
+        assert_eq!(w7.surface.bar_opacity, 85);
         assert_eq!(w7.surface.window_chrome, ChromeKind::Win7Gloss);
         assert_eq!(w7.chrome.corners, CornerMode::Round);
         assert_eq!(w7.chrome.icon_look, IconLook::Aero7);
@@ -408,10 +408,11 @@ mod tests {
         assert_eq!(w7.start.logo, StartLogoKind::Win7Orb);
 
         let w8 = preset_for(Style::Win8Classic);
-        assert!(w8.palette.light);
-        assert_eq!(w8.palette.card_anchor, CardAnchor::PureWhite);
-        assert_eq!(w8.palette.on_accent, OnAccentMode::AlwaysWhite);
+        assert!(!w8.palette.light);
+        assert_eq!(w8.palette.base.accent, rgb(0, 173, 239));
+        assert_eq!(w8.palette.base.text, rgb(255, 255, 255));
         assert_eq!(w8.surface.bar_surface, BarSurfaceKind::Solid);
+        assert_eq!(w8.surface.bar_opacity, 85);
         assert_eq!(w8.chrome.corners, CornerMode::Square);
         assert_eq!(w8.bar.search_mode, SearchMode::Hidden);
         assert!(w8.bar.show_desktop_sliver);
@@ -419,12 +420,11 @@ mod tests {
         assert_eq!(w8.start.logo, StartLogoKind::Win11);
 
         let w81 = preset_for(Style::Win81Classic);
-        assert!(w81.palette.light);
-        assert_eq!(w81.palette.card_anchor, CardAnchor::PureWhite);
-        assert_eq!(w81.palette.on_accent, OnAccentMode::AlwaysWhite);
-        assert_eq!(w81.palette.base.bg, rgb(112, 174, 232));
-        assert_eq!(w81.palette.base.accent, rgb(24, 111, 194));
+        assert!(!w81.palette.light);
+        assert_eq!(w81.palette.base.accent, rgb(112, 174, 232));
+        assert_eq!(w81.palette.base.text, rgb(255, 255, 255));
         assert_eq!(w81.surface.bar_surface, BarSurfaceKind::Solid);
+        assert_eq!(w81.surface.bar_opacity, 85);
         assert_eq!(w81.chrome.corners, CornerMode::Square);
         assert_eq!(w81.bar.tools_placement, ToolsPlacement::RightBeforeTray);
         assert!(w81.bar.show_desktop_sliver);

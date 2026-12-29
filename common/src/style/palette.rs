@@ -55,12 +55,12 @@ pub const PALS: [Pal; 21] = [
     Pal { bg: rgb(19, 19, 24), line: rgb(70, 70, 80), hover: rgb(31, 31, 37), active: rgb(42, 41, 48), accent: rgb(190, 194, 255), text: rgb(229, 225, 233), dim: rgb(199, 197, 208) },
     // winxp-classic: Luna Blue warm cream surfaces, steel border, Luna selection blue
     Pal { bg: rgb(236, 233, 216), line: rgb(127, 157, 185), hover: rgb(238, 242, 250), active: rgb(197, 210, 236), accent: rgb(49, 106, 197), text: rgb(0, 0, 0), dim: rgb(84, 84, 84) },
-    // win7-classic: Aero Glass Sky blue with crisp white labels
-    Pal { bg: rgb(29, 59, 99), line: rgb(86, 130, 179), hover: rgb(41, 78, 126), active: rgb(54, 98, 153), accent: rgb(116, 184, 252), text: rgb(255, 255, 255), dim: rgb(198, 218, 240) },
-    // win8-classic: Metro 1.0 crisp Aero2 light sky surfaces with vibrant Metro blue accent
-    Pal { bg: rgb(194, 224, 249), line: rgb(120, 168, 214), hover: rgb(214, 234, 252), active: rgb(164, 206, 242), accent: rgb(38, 114, 236), text: rgb(16, 24, 34), dim: rgb(48, 68, 94) },
-    // win81-classic: Modern UI 1.5 crisp sky-blue Metro surface with pure white cards
-    Pal { bg: rgb(112, 174, 232), line: rgb(66, 126, 188), hover: rgb(142, 194, 240), active: rgb(172, 212, 246), accent: rgb(24, 111, 194), text: rgb(16, 24, 34), dim: rgb(38, 60, 86) },
+    // win7-classic: Aero Glass Sky blue with luminous upper reflection and crisp white labels
+    Pal { bg: rgb(40, 74, 114), line: rgb(102, 144, 192), hover: rgb(58, 100, 148), active: rgb(74, 118, 168), accent: rgb(116, 184, 252), text: rgb(255, 255, 255), dim: rgb(204, 224, 244) },
+    // win8-classic: Metro 1.0 dark translucent charcoal taskbar, white Start emblem, subtle flat hover, #00ADEF accent
+    Pal { bg: rgb(24, 28, 34), line: rgb(56, 64, 74), hover: rgb(38, 44, 54), active: rgb(48, 56, 68), accent: rgb(0, 173, 239), text: rgb(255, 255, 255), dim: rgb(168, 176, 188) },
+    // win81-classic: Modern UI 1.5 dark translucent charcoal taskbar, white Start emblem, subtle flat hover, #70AEE8 sky accent
+    Pal { bg: rgb(26, 30, 36), line: rgb(58, 66, 76), hover: rgb(40, 46, 56), active: rgb(52, 60, 72), accent: rgb(112, 174, 232), text: rgb(255, 255, 255), dim: rgb(172, 182, 194) },
     // win10-classic: Fluent Wave 1 Dark chrome with system blue accent
     Pal { bg: rgb(31, 31, 31), line: rgb(51, 51, 51), hover: rgb(43, 43, 43), active: rgb(51, 51, 51), accent: rgb(0, 120, 215), text: rgb(255, 255, 255), dim: rgb(153, 153, 153) },
     // win11-classic: Fluent 2 Light base surfaces with system blue accent
