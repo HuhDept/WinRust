@@ -46,21 +46,21 @@ pub(super) unsafe fn rows() -> Vec<Row> {
         )),
         Row::new(
             t!(
-                "Одновременные панели на других краях основного монитора с отдельным набором модулей (topbar-panels.txt).",
-                "Simultaneous panels on other edges of the bar's monitor with independent modules (topbar-panels.txt).",
-                ar: "لوحات متزامنة على حواف أخرى من شاشة الشريط بوحدات مستقلة (topbar-panels.txt).",
-                ja: "同じモニターの別の端に独立したモジュールを持つパネルを同時表示します (topbar-panels.txt)。",
-                pt: "Painéis simultâneos em outras bordas do monitor da barra com módulos independentes (topbar-panels.txt).",
-                zh: "在主任务栏所在显示器的其他边缘同时显示独立面板，可分别配置模块 (topbar-panels.txt)。",
-                cs: "Souběžné panely na dalších okrajích monitoru s nezávislými moduly (topbar-panels.txt).",
-                es: "Paneles simultáneos en otros bordes del monitor de la barra con módulos independientes (topbar-panels.txt).",
-                de: "Gleichzeitige Leisten an anderen Rändern des Hauptmonitors mit eigenen Modulen (topbar-panels.txt).",
-                fr: "Panneaux simultanés sur d'autres bords de l'écran avec des modules indépendants (topbar-panels.txt).",
-                tr: "Çubuğun ekranındaki diğer kenarlarda bağımsız modüllü eşzamanlı paneller (topbar-panels.txt).",
-                tw: "在主工作列所在顯示器的其他邊緣同時顯示獨立面板，可分別設定模組 (topbar-panels.txt)。",
-                ko: "작업 표시줄 모니터의 다른 가장자리에 독립 모듈을 가진 패널을 동시에 표시합니다 (topbar-panels.txt).",
-                uk: "Одночасні панелі на інших краях монітора з окремими модулями (topbar-panels.txt).",
-                pl: "Jednoczesne panele na innych krawędziach monitora z niezależnymi modułami (topbar-panels.txt)."
+                "Дополнительные панели на других краях этого монитора со своими модулями.",
+                "Additional panels on other edges of this monitor, each with its own modules.",
+                ar: "لوحات إضافية على حواف أخرى من هذه الشاشة، لكل منها وحداتها الخاصة.",
+                ja: "同じモニターの別の端に表示する追加パネルです。モジュールを個別に選べます。",
+                pt: "Painéis extras em outras bordas deste monitor, cada um com seus módulos.",
+                zh: "在同一显示器的其他边缘显示额外面板，可分别配置模块。",
+                cs: "Další panely na jiných okrajích tohoto monitoru s vlastními moduly.",
+                es: "Paneles adicionales en otros bordes de este monitor, cada uno con sus módulos.",
+                de: "Zusätzliche Leisten an anderen Rändern dieses Monitors mit eigenen Modulen.",
+                fr: "Panneaux supplémentaires sur d'autres bords de cet écran, avec leurs propres modules.",
+                tr: "Bu ekranın diğer kenarlarında kendi modüllerine sahip ek paneller.",
+                tw: "在同一顯示器的其他邊緣顯示額外面板，可分別設定模組。",
+                ko: "같은 모니터의 다른 가장자리에 표시할 추가 패널입니다. 모듈을 따로 설정할 수 있습니다.",
+                uk: "Додаткові панелі на інших краях цього монітора зі своїми модулями.",
+                pl: "Dodatkowe panele na innych krawędziach tego monitora z własnymi modułami."
             ),
             Kind::Note,
             |_| {},
@@ -94,7 +94,7 @@ pub(super) unsafe fn rows() -> Vec<Row> {
             pl: "Krawędź panelu {}",
             num
         );
-        let mut edge_row = choice(&edge_label, &edge_opts, panel.edge, move |new_edge| {
+        let edge_row = choice(&edge_label, &edge_opts, panel.edge, move |new_edge| {
             let mut cur = panels::list();
             if cur.iter().enumerate().any(|(i, p)| i != idx && p.edge == new_edge) {
                 return;
@@ -108,26 +108,30 @@ pub(super) unsafe fn rows() -> Vec<Row> {
                 }
             }
         });
+        out.push(edge_row);
         if panel.edge == main_edge {
-            edge_row = edge_row.hint(t!(
-                "Совпадает с основной панелью: выберите другой край",
-                "Matches the main bar: pick another edge",
-                ar: "يطابق الشريط الرئيسي: اختر حافة أخرى",
-                ja: "メインバーと同じ端です。別の端を選んでください",
-                pt: "Igual à barra principal: escolha outra borda",
-                zh: "与主任务栏重叠：请选择其他边缘",
-                cs: "Shoduje se s hlavním panelem: vyberte jiný okraj",
-                es: "Coincide con la barra principal: elige otro borde",
-                de: "Gleich wie die Hauptleiste: anderen Rand wählen",
-                fr: "Identique à la barre principale : choisissez un autre bord",
-                tr: "Ana çubukla aynı: başka bir kenar seçin",
-                tw: "與主工作列重疊：請選擇其他邊緣",
-                ko: "기본 표시줄과 같은 위치입니다. 다른 가장자리를 선택하세요",
-                uk: "Збігається з основною панеллю: оберіть інший край",
-                pl: "Pokrywa się z głównym paskiem: wybierz inną krawędź"
+            out.push(Row::new(
+                t!(
+                    "Совпадает с основной панелью: выберите другой край",
+                    "Matches the main bar: pick another edge",
+                    ar: "يطابق الشريط الرئيسي: اختر حافة أخرى",
+                    ja: "メインバーと同じ端です。別の端を選んでください",
+                    pt: "Igual à barra principal: escolha outra borda",
+                    zh: "与主任务栏重叠：请选择其他边缘",
+                    cs: "Shoduje se s hlavním panelem: vyberte jiný okraj",
+                    es: "Coincide con la barra principal: elige otro borde",
+                    de: "Gleich wie die Hauptleiste: anderen Rand wählen",
+                    fr: "Identique à la barre principale : choisissez un autre bord",
+                    tr: "Ana çubukla aynı: başka bir kenar seçin",
+                    tw: "與主工作列重疊：請選擇其他邊緣",
+                    ko: "기본 표시줄과 같은 위치입니다. 다른 가장자리를 선택하세요",
+                    uk: "Збігається з основною панеллю: оберіть інший край",
+                    pl: "Pokrywa się z głównym paskiem: wybierz inną krawędź"
+                ),
+                Kind::Note,
+                |_| {},
             ));
         }
-        out.push(edge_row);
 
         let enabled_label = tf!(
             "Панель {} включена",
