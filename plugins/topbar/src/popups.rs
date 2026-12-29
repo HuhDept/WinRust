@@ -74,7 +74,19 @@ pub(super) unsafe fn tip_text(h: i32) -> String {
         },
         CPU_METER => widgets::cpu_tip(),
         VOL_I => vol_tip(),
-        DEV_I => crate::devbat::list().iter().map(|d| format!("{} {}%", d.name, d.pct)).collect::<Vec<_>>().join("  ·  "),
+        DEV_I => {
+            let mut s = String::new();
+            for d in crate::devbat::list() {
+                use std::fmt::Write;
+                if !s.is_empty() { s.push_str("  ·  "); }
+                let _ = write!(s, "{} {}%", d.name, d.pct);
+                if d.charging {
+                    s.push_str(" · ");
+                    s.push_str(t!("Заряжается", "Charging", ar: "جارٍ الشحن", ja: "充電中", pt: "Carregando", zh: "正在充电", cs: "Nabíjení", es: "Cargando", de: "Wird geladen", fr: "En charge", tr: "Şarj oluyor", tw: "充電中", ko: "충전 중", uk: "Заряджається", pl: "Ładowanie"));
+                }
+            }
+            s
+        }
         BAT_I => match BAT.get() {
             (p, ac) if p >= 0 => tf!("Батарея {p}%{}", "Battery {p}%{}", ar: "البطارية {p}%{}", ja: "バッテリー {p}%{}", pt: "Bateria {p}%{}", zh: "电量 {p}%{}", de: "Akku {p} %{}", fr: "Batterie {p}\u{00A0}%{}", tr: "Pil %{p}{}", ko: "배터리 {p}%{}", tw: "電量 {p}%{}", uk: "Батарея {p}%{}", es: "Batería {p}%{}", pl: "Bateria {p}%{}", if ac { t!(" · от сети", " · plugged in", ar: " · موصول بالشاحن", ja: " · 電源接続", pt: " · na tomada", zh: " · 已接通电源", de: " · Netzbetrieb", fr: " · sur secteur", tr: " · fişe takılı", ko: " · 전원 연결됨", tw: " · 已接上電源", uk: " · від мережі", es: " · con corriente", pl: " · podłączono zasilacz") } else { "" }),
             _ => String::new(),
