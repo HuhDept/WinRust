@@ -4,6 +4,7 @@
 //! `UserOverrides` lets the user override any property on any preset: no preset may veto `Some(v)`.
 
 use super::{Pal, Side, Style, color::ExtendedPalette, typography::TypeScale};
+use crate::{motion::MotionPolicy, ui_metrics::GeometrySpec};
 
 /// How a preset sources its base colours before user custom-colour overrides are applied.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -225,6 +226,8 @@ pub struct ResolvedTheme {
     pub pal: Pal,
     pub extended_palette: ExtendedPalette,
     pub type_scale: TypeScale,
+    pub geometry: GeometrySpec,
+    pub motion: MotionPolicy,
     pub light: bool,
     pub palette_source: PaletteSource,
     pub on_accent: OnAccentMode,
