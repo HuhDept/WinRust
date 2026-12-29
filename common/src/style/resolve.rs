@@ -6,8 +6,16 @@ use super::{
     MAC_LIGHT, Pal, Style,
     palette::custom_pal,
     presets::preset_for,
-    spec::{ResolvedTheme, UserOverrides},
+    spec::{CardAnchor, OnAccentMode, PaletteSource, ResolvedTheme, UserOverrides},
 };
+
+/// Dynamic environment inputs needed to resolve adaptive/wallpaper-driven defaults.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct ResolveContext {
+    pub win11_default_center: bool,
+    pub adaptive_light: bool,
+    pub wallpaper_light: bool,
+}
 
 fn pick_copy<T: Copy>(preset: T, saved: Option<T>, user: Option<T>) -> T {
     user.or(saved).unwrap_or(preset)
@@ -42,8 +50,31 @@ pub fn resolve(
     user: &UserOverrides,
     win11_default_center: bool,
 ) -> ResolvedTheme {
+    resolve_with_ctx(
+        style,
+        saved,
+        user,
+        ResolveContext { win11_default_center, adaptive_light: false, wallpaper_light: false },
+    )
+}
+
+/// Resolves a `Style` preset with full dynamic context (`adaptive_light`, `wallpaper_light`, and OS alignment default).
+///
+/// Precedence: `user` > `saved` > `preset`.
+pub fn resolve_with_ctx(
+    style: Style,
+    saved: &UserOverrides,
+    user: &UserOverrides,
+    ctx: ResolveContext,
+) -> ResolvedTheme {
     let preset = preset_for(style);
-    let light = pick_copy(preset.palette.light, saved.light, user.light);
+    let palette_source = pick_copy(preset.palette.source, saved.palette_source, user.palette_source);
+    let default_light = match palette_source {
+        PaletteSource::Static => preset.palette.light,
+        PaletteSource::Adaptive => ctx.adaptive_light,
+        PaletteSource::WallpaperDynamic => ctx.wallpaper_light,
+    };
+    let light = pick_copy(default_light, saved.light, user.light);
     let derive_shades = pick_copy(
         preset.palette.derive_shades_on_custom,
         saved.derive_shades_on_custom,
@@ -54,20 +85,30 @@ pub fn resolve(
         Some(c) => apply_custom_colors(&base, c, derive_shades),
         None => base,
     };
+    let default_on_accent = if light != preset.palette.light {
+        if light { OnAccentMode::AlwaysWhite } else { OnAccentMode::Auto }
+    } else {
+        preset.palette.on_accent
+    };
+    let default_card_anchor = if light != preset.palette.light {
+        if light { CardAnchor::PureWhite } else { CardAnchor::MixBgText }
+    } else {
+        preset.palette.card_anchor
+    };
     let bar_opacity = pick_copy(preset.surface.bar_opacity, saved.bar_opacity, user.bar_opacity).min(100);
     let align_left = user
         .align_left
         .or(saved.align_left)
         .or(preset.bar.align_left)
-        .unwrap_or(!win11_default_center);
+        .unwrap_or(!ctx.win11_default_center);
 
     ResolvedTheme {
         style,
         pal,
         light,
-        palette_source: preset.palette.source,
-        on_accent: pick_copy(preset.palette.on_accent, saved.on_accent, user.on_accent),
-        card_anchor: pick_copy(preset.palette.card_anchor, saved.card_anchor, user.card_anchor),
+        palette_source,
+        on_accent: pick_copy(default_on_accent, saved.on_accent, user.on_accent),
+        card_anchor: pick_copy(default_card_anchor, saved.card_anchor, user.card_anchor),
         derive_shades_on_custom: derive_shades,
         bar_surface: pick_copy(preset.surface.bar_surface, saved.bar_surface, user.bar_surface),
         window_chrome: pick_copy(preset.surface.window_chrome, saved.window_chrome, user.window_chrome),
@@ -286,5 +327,32 @@ mod tests {
         assert!(resolve(Style::Win7, &empty, &empty, true).align_left);
         let center = UserOverrides { align_left: Some(false), ..Default::default() };
         assert!(!resolve(Style::Win7, &empty, &center, true).align_left);
+    }
+
+    #[test]
+    fn palette_source_and_dynamic_light_can_be_overridden_on_any_preset() {
+        let empty = UserOverrides::default();
+        let wall = UserOverrides { palette_source: Some(PaletteSource::WallpaperDynamic), ..Default::default() };
+        let r = resolve_with_ctx(
+            Style::Normal,
+            &empty,
+            &wall,
+            ResolveContext { win11_default_center: true, adaptive_light: false, wallpaper_light: true },
+        );
+        assert_eq!(r.palette_source, PaletteSource::WallpaperDynamic);
+        assert!(r.light);
+        // Explicit user light=false beats wallpaper_light=true.
+        let wall_dark = UserOverrides { light: Some(false), ..wall.clone() };
+        let r2 = resolve_with_ctx(
+            Style::Normal,
+            &empty,
+            &wall_dark,
+            ResolveContext { win11_default_center: true, adaptive_light: false, wallpaper_light: true },
+        );
+        assert!(!r2.light);
+        // UserOverrides::is_empty ignores keep_overrides_on_preset_switch.
+        assert!(empty.is_empty());
+        assert!(UserOverrides { keep_overrides_on_preset_switch: true, ..Default::default() }.is_empty());
+        assert!(!wall.is_empty());
     }
 }
