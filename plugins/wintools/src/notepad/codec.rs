@@ -146,13 +146,57 @@ pub fn place_after(text: &str, at: usize, needle: &str, with: &str, case: bool) 
 }
 
 /// Read the existing disk snapshot before the save conflict check.
-pub(super) fn read_before_save(p: &Path) -> std::io::Result<Option<Vec<u8>>> {
-    match std::fs::read(p) {
-        Ok(bytes) => Ok(Some(bytes)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None), // a genuinely new or deleted file
-        Err(e) => Err(e), // unreadable is not missing: never overwrite without comparing
-    }
+pub(super) fn read_before_save(p: &Path, base: Option<&[u8]>) -> std::io::Result<Option<Vec<u8>>> {
+    // A missing file or a verified unchanged oversized file needs no conflict dialog.
+    let file = match std::fs::File::open(p) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let len = file.metadata()?.len();
+    snapshot(file, len, base, MAX)
 }
+
+fn snapshot(mut file: impl std::io::Read, len: u64, base: Option<&[u8]>, limit: u64) -> std::io::Result<Option<Vec<u8>>> {
+    use std::io::{Error, ErrorKind, Read};
+    let too_large = || Error::from(ErrorKind::FileTooLarge);
+    if len > limit {
+        // Save As can create a larger file than Open accepts. Compare that baseline
+        // in chunks, without loading another copy or offering an oversized reload.
+        let old = base.filter(|b| b.len() as u64 == len).ok_or_else(too_large)?;
+        let mut buf = [0; 64 * 1024];
+        for chunk in old.chunks(buf.len()) {
+            file.read_exact(&mut buf[..chunk.len()])?;
+            if &buf[..chunk.len()] != chunk { return Err(too_large()); }
+        }
+        if file.read(&mut buf[..1])? != 0 { return Err(too_large()); }
+        return Ok(None);
+    }
+    // A log can keep growing after metadata was read.
+    let mut bytes = Vec::with_capacity(len as usize);
+    file.take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit { return Err(too_large()); }
+    Ok(Some(bytes))
+}
+
+#[test]
+fn save_checks_growth_and_large_previous_saves() {
+    use std::io::ErrorKind::FileTooLarge;
+    let mut growing = &b"abcdef"[..];
+    assert_eq!(snapshot(&mut growing, 2, None, 4).unwrap_err().kind(), FileTooLarge);
+    assert_eq!(growing, b"f");
+    assert_eq!(snapshot(&b"abcd"[..], 4, None, 4).unwrap().unwrap(), b"abcd");
+    let old = vec![b'a'; 65537];
+    let check = |bytes: &[u8]| snapshot(bytes, old.len() as u64, Some(&old), 4);
+    assert!(check(&old).unwrap().is_none());
+    assert!(check(&old[..65536]).is_err());
+    let mut changed = old.clone();
+    changed.push(b'b');
+    assert_eq!(check(&changed).unwrap_err().kind(), FileTooLarge);
+    changed.remove(0);
+    assert_eq!(check(&changed).unwrap_err().kind(), FileTooLarge);
+}
+
 /// Writes beside the target and swaps it in: a failed write leaves the old file whole. An existing file keeps its
 /// permissions, encryption and streams (ReplaceFileW), a symlink stays a link.
 pub fn write_atomic(p: &Path, b: &[u8]) -> std::io::Result<()> {

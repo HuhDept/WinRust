@@ -190,6 +190,22 @@ fn cancel_and_write_failure_leave_the_clicked_edits_visible() {
 }
 
 #[test]
+fn save_stops_when_a_log_grows_beyond_the_open_limit() {
+    with_window(|dir| {
+        file(dir, "log");
+        change("unsaved");
+        let path = dir.join("log");
+        let size = super::codec::MAX + 1;
+        fs::File::options().write(true).open(&path).unwrap().set_len(size).unwrap();
+        assert!(!save(false));
+        assert!(ERROR.get());
+        assert_eq!(fs::metadata(path).unwrap().len(), size);
+        assert_eq!(text(edit()), "unsaved");
+        assert!(modified(edit()));
+    });
+}
+
+#[test]
 fn cancelling_save_as_keeps_the_last_tab_open() {
     with_window(|_| {
         change("draft");

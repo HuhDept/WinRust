@@ -155,7 +155,7 @@ mod tests {
         // The same disk-read guard and atomic writer as save(false), with a Cancel
         // response to the conflict dialog instead of opening an interactive window.
         let save = |path: &std::path::Path| -> io::Result<bool> {
-            if read_before_save(path)?.is_some_and(|disk| disk != b"base") {
+            if read_before_save(path, Some(b"base"))?.is_some_and(|disk| disk != b"base") {
                 return Ok(false);
             }
             write_atomic(path, b"my edit")?;
