@@ -124,12 +124,6 @@ pub fn system_dark() -> bool {
     rc == 0 && data == 0
 }
 
-#[link(name = "dwmapi")]
-unsafe extern "system" {
-    fn DwmSetWindowAttribute(h: winapi::shared::windef::HWND, attr: u32, v: *const std::ffi::c_void, size: u32) -> i32;
-}
-
-
 /// Cuts the sides off an edit box that sits in a frame of ours. nwg asks for a border, which the box draws itself, whatever
 /// its style says later, and nwg paints over its top and bottom only: two dark lines stayed around the text.
 pub fn cut_border(h: winapi::shared::windef::HWND) {
@@ -141,16 +135,25 @@ pub fn cut_border(h: winapi::shared::windef::HWND) {
     }
 }
 
-/// Тёмная/светлая рамка и заголовок окна.
+/// Тёмная/светлая рамка и заголовок окна (Chrome Lite: DWM 19/20, 33, 34, 35, 36).
 pub fn set_titlebar(h: winapi::shared::windef::HWND, th: crate::ui::Theme) {
-    // Windows 10 keeps the dark/light fallback when the Windows 11 colour attributes are unsupported.
-    winrust_common::style::set_dark_title_bar(h.cast(), th.dark);
-    for (attr, value) in [
-        (35, th.bg.c()),      // DWMWA_CAPTION_COLOR
-        (36, th.text.c()),    // DWMWA_TEXT_COLOR
-    ] {
-        unsafe { DwmSetWindowAttribute(h, attr, std::ptr::from_ref(&value).cast(), 4) };
-    }
+    use winrust_common::chrome::lite::{
+        ChromeLiteAttrs, DWMWCP_DONOTROUND, DWMWCP_ROUND, apply_chrome_lite_attrs,
+    };
+    use winrust_common::style::{ColorRef, CornerMode};
+
+    let corner_preference = match winrust_common::style::resolved().corners {
+        CornerMode::Square => DWMWCP_DONOTROUND,
+        CornerMode::Round => DWMWCP_ROUND,
+    };
+    let attrs = ChromeLiteAttrs {
+        dark_mode: th.dark,
+        corner_preference,
+        border_color: ColorRef::from_raw(th.border.c()),
+        caption_color: ColorRef::from_raw(th.bg.c()),
+        text_color: ColorRef::from_raw(th.text.c()),
+    };
+    apply_chrome_lite_attrs(h as isize, &attrs);
 }
 
 

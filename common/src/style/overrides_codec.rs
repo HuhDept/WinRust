@@ -1,8 +1,8 @@
 //! Pure `overrides.txt` key=value parser and serializer (UTF-8, forward-compatible).
 use super::{
     BackdropKind, BarLayoutMode, BarSurfaceKind, CardAnchor, ChromeKind, CornerMode, FontSpec,
-    IconLook, LabelCombineMode, OnAccentMode, PaletteSource, SearchMode, Side, StartLogoKind,
-    StartMenuKind, ToolsPlacement, UserOverrides, rgb,
+    IconLook, LabelCombineMode, MaterialTier, OnAccentMode, PaletteSource, SearchMode, Side,
+    StartLogoKind, StartMenuKind, ToolsPlacement, UserOverrides, rgb,
 };
 use std::fmt::Write as _;
 
@@ -133,6 +133,13 @@ pub fn parse_overrides(text: &str) -> UserOverrides {
             "dock_shelf" => o.dock_shelf = parse_bool(v).or(o.dock_shelf),
             "desktop_frame" => o.desktop_frame = parse_bool(v).or(o.desktop_frame),
             "island_dashboard" => o.island_dashboard = parse_bool(v).or(o.island_dashboard),
+            "use_native_window_frame" => o.use_native_window_frame = parse_bool(v).or(o.use_native_window_frame),
+            "material_tier" => o.material_tier = match v {
+                "hc" => Some(MaterialTier::Tier0HighContrast),
+                "opaque" => Some(MaterialTier::Tier1OpaqueGdi),
+                "gpu" => Some(MaterialTier::Tier2GpuHw),
+                _ => o.material_tier,
+            },
             _ => {}
         }
     }
@@ -197,6 +204,14 @@ pub fn serialize_overrides(o: &UserOverrides) -> String {
     kb(&mut s, "dock_shelf", o.dock_shelf);
     kb(&mut s, "desktop_frame", o.desktop_frame);
     kb(&mut s, "island_dashboard", o.island_dashboard);
+    kb(&mut s, "use_native_window_frame", o.use_native_window_frame);
+    if let Some(v) = o.material_tier {
+        kv(&mut s, "material_tier", match v {
+            MaterialTier::Tier0HighContrast => "hc",
+            MaterialTier::Tier1OpaqueGdi => "opaque",
+            MaterialTier::Tier2GpuHw => "gpu",
+        });
+    }
     s
 }
 
@@ -245,10 +260,37 @@ mod tests {
             dock_shelf: Some(true),
             desktop_frame: Some(true),
             island_dashboard: Some(true),
+            use_native_window_frame: Some(true),
+            material_tier: Some(MaterialTier::Tier1OpaqueGdi),
         };
         let text = serialize_overrides(&full);
         let with_noise = format!("\u{FEFF}# comment\n\nfuture_key=xyz\nbar_opacity=150\n{text}unknown=1\n");
         assert_eq!(parse_overrides(&text), full);
         assert_eq!(parse_overrides(&with_noise), full);
+    }
+
+    #[test]
+    fn overrides_round_trip_native_frame_and_all_material_tiers() {
+        for (tier, key) in [
+            (MaterialTier::Tier0HighContrast, "hc"),
+            (MaterialTier::Tier1OpaqueGdi, "opaque"),
+            (MaterialTier::Tier2GpuHw, "gpu"),
+        ] {
+            for native in [false, true] {
+                let o = UserOverrides {
+                    use_native_window_frame: Some(native),
+                    material_tier: Some(tier),
+                    ..Default::default()
+                };
+                let serialized = serialize_overrides(&o);
+                assert!(serialized.contains(&format!("use_native_window_frame={}", u8::from(native))));
+                assert!(serialized.contains(&format!("material_tier={key}")));
+                assert_eq!(parse_overrides(&serialized), o);
+            }
+        }
+        // Invalid values are ignored and defaults stay None.
+        let parsed = parse_overrides("use_native_window_frame=maybe\nmaterial_tier=warp\n");
+        assert_eq!(parsed.use_native_window_frame, None);
+        assert_eq!(parsed.material_tier, None);
     }
 }
