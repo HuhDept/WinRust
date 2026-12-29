@@ -1,5 +1,6 @@
 use std::{ffi::c_void, path::PathBuf};
 use windows::{core::*, Win32::{Foundation::*, System::{Com::*, DataExchange::{IsClipboardFormatAvailable, RegisterClipboardFormatW}, Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock}, Ole::*}, UI::Shell::{Common::ITEMIDLIST, *}}};
+use crate::thumbq::{Ask, THUMBS};
 use super::{decode::{DecodeSlot, stale_gate}, fileop::{wide, item}, drop_util::hdrop_paths};
 
 /// Background thumbnail loaders: GetImage for each (era, row, path) asked for, result handed to `pictures`.
@@ -36,7 +37,26 @@ pub fn start_thumbs(main: isize) {
                     transfer_or_retry(main, era, cgen, view_gen, row, path, make, time, size, file_id, hdd);
                     continue;
                 }
-                let _permit = if make && hdd { crate::hdd_io::acquire_for_path(&path) } else { None };
+                let _permit = if make && hdd {
+                    match crate::hdd_io::acquire_for_path_until(&path, || {
+                        !crate::wm::LISTING.is_live(era)
+                            || cgen != crate::listing::pictures::cache_gen()
+                            || THUMBS.is_stale_offscreen(view_gen, row)
+                    }) {
+                        Ok(p) => p,
+                        Err(()) => {
+                            if super::later::should_retry_after_cancel(crate::wm::LISTING.is_live(era), cgen, crate::listing::pictures::cache_gen()) {
+                                crate::listing::pictures::enqueue_retry(main, era, cgen, row, path, time, size);
+                            } else {
+                                crate::listing::pictures::wake_drain(main);
+                            }
+                            THUMBS.release();
+                            continue;
+                        }
+                    }
+                } else {
+                    None
+                };
                 if !crate::wm::LISTING.is_live(era) || cgen != crate::listing::pictures::cache_gen() {
                     THUMBS.release();
                     crate::listing::pictures::wake_drain(main);

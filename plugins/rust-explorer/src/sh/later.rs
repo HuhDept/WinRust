@@ -121,82 +121,8 @@ pub(super) unsafe fn picture(path: &Path, t: i32, make: Option<(isize, u32)>, hd
 }
 
 /// Whether a thumbnail request cancelled while waiting on the HDD permit should be re-enqueued for retry.
-fn should_retry_after_cancel(era_live: bool, cgen: u32, cur_cgen: u32) -> bool {
+pub(super) fn should_retry_after_cancel(era_live: bool, cgen: u32, cur_cgen: u32) -> bool {
     era_live && cgen == cur_cgen
-}
-
-/// Background thumbnail worker loop. Releases the `THUMBS` queue lock before acquiring any shared HDD permit,
-/// re-checks `era`/`cgen`/`view_gen`+viewport cancellation before touching disk, and never leaks `HBITMAP`s.
-pub(super) unsafe fn run_thumb_worker(main: isize) {
-    use crate::thumbq::{Ask, THUMBS};
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        loop {
-            let Ask { era, cgen, view_gen, row, path, make, time, size, file_id, hdd } = THUMBS.next(|| crate::wm::LISTING.current());
-            if !crate::wm::LISTING.is_live(era) || cgen != crate::listing::pictures::cache_gen() { continue; }
-            if THUMBS.is_stale_offscreen(view_gen, row) {
-                crate::listing::pictures::enqueue_retry(main, era, cgen, row, path, time, size);
-                continue;
-            }
-            let _permit = if make && hdd {
-                match crate::hdd_io::acquire_for_path_until(&path, || {
-                    !crate::wm::LISTING.is_live(era) || cgen != crate::listing::pictures::cache_gen() || THUMBS.is_stale_offscreen(view_gen, row)
-                }) {
-                    Ok(p) => p,
-                    Err(()) => {
-                        if should_retry_after_cancel(crate::wm::LISTING.is_live(era), cgen, crate::listing::pictures::cache_gen()) {
-                            crate::listing::pictures::enqueue_retry(main, era, cgen, row, path, time, size);
-                        }
-                        continue;
-                    }
-                }
-            } else {
-                None
-            };
-            if !crate::wm::LISTING.is_live(era) || cgen != crate::listing::pictures::cache_gen() { continue; }
-            if THUMBS.is_stale_offscreen(view_gen, row) {
-                crate::listing::pictures::enqueue_retry(main, era, cgen, row, path, time, size);
-                continue;
-            }
-            let t = crate::thumb();
-            match picture(&path, t, make.then_some((main, era)), hdd) {
-                ThumbFetch::Image(bmp) => {
-                    if !crate::wm::LISTING.is_live(era) || cgen != crate::listing::pictures::cache_gen() {
-                        windows_sys::Win32::Graphics::Gdi::DeleteObject(bmp.0 as _);
-                        continue;
-                    }
-                    let padded = super::pad::pad(bmp.0, t, 0, path.is_dir());
-                    windows_sys::Win32::Graphics::Gdi::DeleteObject(bmp.0 as _);
-                    if padded.is_null() {
-                        crate::listing::pictures::enqueue_retry(main, era, cgen, row, path, time, size);
-                        continue;
-                    }
-                    crate::listing::pictures::enqueue(main, era, cgen, row, path, time, size, t, padded as isize);
-                }
-                ThumbFetch::Pending => {}
-                ThumbFetch::NoThumb if !make => {
-                    if THUMBS.is_stale_offscreen(view_gen, row) {
-                        crate::listing::pictures::enqueue_retry(main, era, cgen, row, path, time, size);
-                    } else {
-                        THUMBS.push(Ask { era, cgen, view_gen, row, path, make: true, time, size, file_id, hdd }, || crate::wm::LISTING.current());
-                    }
-                }
-                ThumbFetch::NoThumb => {
-                    crate::listing::pictures::enqueue_no_thumb(main, era, cgen, row, path, time, size, t);
-                }
-                ThumbFetch::Transient if !make => {
-                    if THUMBS.is_stale_offscreen(view_gen, row) {
-                        crate::listing::pictures::enqueue_retry(main, era, cgen, row, path, time, size);
-                    } else {
-                        THUMBS.push(Ask { era, cgen, view_gen, row, path, make: true, time, size, file_id, hdd }, || crate::wm::LISTING.current());
-                    }
-                }
-                ThumbFetch::Transient => {
-                    crate::listing::pictures::enqueue_retry(main, era, cgen, row, path, time, size);
-                }
-            }
-        }
-    }
 }
 
 /// Requests only a real thumbnail (`SIIGBF_THUMBNAILONLY`) for `path` in listing `era`.

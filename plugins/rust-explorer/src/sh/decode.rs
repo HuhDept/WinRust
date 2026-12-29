@@ -94,7 +94,7 @@ mod tests {
         };
         while !at_gate.load(Ordering::Relaxed) { std::thread::sleep(Duration::from_millis(1)); }
         std::thread::sleep(Duration::from_millis(50)); // the worker is inside the gate wait now
-        let mk = |row: usize| Ask { era, cgen: 1, row, path: PathBuf::new(), make: false, time: 0, size: 0 };
+        let mk = |row: usize| Ask { era, cgen: 1, view_gen: crate::thumbq::view_gen(), row, path: PathBuf::new(), make: false, time: 0, size: 0, file_id: 0, hdd: false };
         assert!(THUMBS.push_admitted(mk(99), || era), "prefetch queued first");
         assert!(THUMBS.push_admitted(mk(5), || era), "visible queued second");
         drop(holder);
