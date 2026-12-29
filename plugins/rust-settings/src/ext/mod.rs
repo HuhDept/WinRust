@@ -10,7 +10,7 @@ mod sched;
 pub use app_sizes::{kb_of as app_kb, measure as measure_app_sizes};
 pub use apps::{App, read_programs, take_programs, uninstall};
 pub use cleanup::{bin_text, clean_temp, empty_bin, measure_bin, measure_temp, temp_text};
-pub use night::{NIGHT, NIGHT_STEPS, night_helper, night_kelvin, night_text, set_night};
+pub use night::{night_helper, night_on, set_night};
 pub use proxy_vpn::{
     INET, Vpn, dial, hang_up, pac_text, proxy_changed, proxy_text, set_proxy, valid_pac,
     valid_proxy, vpns,
@@ -163,7 +163,7 @@ mod live {
         println!("vpns: {:?}", vpns());
         println!("proxy: {} | pac: {}", proxy_text(), pac_text());
         println!("programs: {}", programs().len());
-        println!("bin: {} bytes, night: {}", bin_bytes(), night_text());
+        println!("bin: {} bytes, night: {:?}", bin_bytes(), night_on());
     }
 }
 
