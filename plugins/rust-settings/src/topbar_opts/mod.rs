@@ -460,7 +460,7 @@ mod tests {
         let (labels, sel) = choices(35);
         assert_eq!(labels, ["Выкл. (объединять)", "Заголовки", "Значки"]);
         assert!(sel.is_some_and(|i| i < 3));
-        // The old switch is retired: flag 11 stays free, the file belongs to choice 34 and the reset list.
+        // The old switch is retired: flag 11 stays free, the file belongs to choice 35 and the reset list.
         assert!(!FLAGS.iter().any(|&(_, f, _)| f == "topbar-never-combine.txt"));
         let buttons = sections::rows_for(cards::TopbarView::Buttons);
         assert!(buttons.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Cycle(_, _, Op::BarOpt(35))))));
