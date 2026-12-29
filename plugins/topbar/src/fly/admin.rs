@@ -209,9 +209,10 @@ pub(crate) fn start_admin_key(msg: &MSG) -> bool {
         },
         _ => None,
     };
-    // This common App/Fav branch elevates only Start catalog entries, never pins or loose search-only rows.
-    let Some(app) = index.and_then(|i| APPS.lock().unwrap().get(i).filter(|a| a.admin_eligible()).cloned()) else { return true };
-    if let Some(admin) = Launcher::for_app(app.path, &app.path_str) {
+    // The exact gate and catalog target of the row's right-click menu (safe_admin_target): same answer every time.
+    let row_path = index.and_then(|i| APPS.lock().unwrap().get(i).map(|a| a.path_str.clone()));
+    let Some((w, s)) = row_path.as_deref().and_then(menus::safe_admin_target) else { return true };
+    if let Some(admin) = Launcher::for_app(w, &s) {
         admin.launch();
     }
     true

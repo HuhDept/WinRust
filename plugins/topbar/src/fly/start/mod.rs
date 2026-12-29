@@ -76,8 +76,10 @@ impl AppEntry {
         Self { name, lower, initials, pinyin, path, path_str, path_folded, is_store, is_group, loose, pin_search: false, pin_only: false, program: String::new(), group }
     }
 
-    /// Only Start catalog entries are administrator-eligible: pins absent from it (`pin_search`, `pin_only`) and loose
-    /// disk search hits (`loose`) are not, since both come from locations a non-elevated process can write.
+    /// Narrows which Start rows offer "Run as administrator": Start catalog entries keep what they offered before,
+    /// while pins added outside it (`pin_search`, `pin_only`) and loose disk search hits (`loose`) do not. This only
+    /// narrows what Start offers, not a trust boundary (the per-user Start menu folder is in the catalog too); the
+    /// UAC prompt in `elevate::runas` remains the actual enforcement.
     pub(super) fn admin_eligible(&self) -> bool { !self.pin_search && !self.pin_only && !self.loose }
 
     /// Whether this entry's path is `folded`, a path lower-cased with `to_lowercase`, without allocating.
@@ -86,16 +88,60 @@ impl AppEntry {
     }
 }
 
-/// Index of `w` in `apps`, adding it as a pin-only (never admin-eligible) row when the Start catalog does not hold it.
-/// `name` is computed lazily, only once `w` turns out to be missing.
-pub(super) fn pin_row_index(apps: &mut Vec<AppEntry>, w: &[u16], name: impl FnOnce() -> String) -> usize {
-    if let Some(i) = apps.iter().position(|a| a.path.as_slice() == w) {
+/// Catalog row (an `admin_eligible` one) a path belongs to: a row holding that path in any letter case, else a row
+/// starting the same plain `.exe` (`program`) when the pin has no arguments of its own. `target` is the pin's resolved
+/// target in lower case and `has_args` whether the pin's shortcut has arguments; pins with extra arguments return None.
+pub(super) fn catalog_row_for(apps: &[AppEntry], path: &str, target: &str, has_args: bool) -> Option<usize> {
+    let folded = path.trim().to_lowercase();
+    if let Some(i) = apps.iter().position(|a| a.admin_eligible() && a.path_is(&folded)) {
+        return Some(i);
+    }
+    if has_args || target.is_empty() {
+        return None;
+    }
+    apps.iter().position(|a| a.admin_eligible() && !a.program.is_empty() && a.program.eq_ignore_ascii_case(target))
+}
+
+/// Resolved `(target, has_args)` of a pin path, read at most once per call: a `.lnk` through `read_link`, any other
+/// path is its own target and carries no arguments.
+pub(super) fn pin_target(path: &str) -> (String, bool) {
+    let p = path.trim();
+    if p.to_ascii_lowercase().ends_with(".lnk") {
+        let mut has_args = false;
+        let target = unsafe { crate::read_link(&wide(p), Some(&mut has_args), None) }.to_lowercase();
+        (target, has_args)
+    } else {
+        (p.to_lowercase(), false)
+    }
+}
+
+fn pin_row_index_in(apps: &mut Vec<AppEntry>, w: &[u16], target: &str, has_args: bool, name: impl FnOnce() -> String) -> usize {
+    let path = wstr(w);
+    let folded = path.trim().to_lowercase();
+    // Any row already holding this path (catalog, loose or an earlier pin_only row) is reused as it is.
+    if let Some(i) = apps.iter().position(|a| a.path_is(&folded)) {
         return i;
+    }
+    if let Some(i) = catalog_row_for(apps, &path, target, has_args) {
+        return i; // same plain launch as a catalog entry: use that entry's own row (and path)
     }
     let mut app = AppEntry::new(name(), w.to_vec(), false);
     app.pin_only = true;
     apps.push(app);
     apps.len() - 1
+}
+
+/// Index of `w` (a pinned path) in `apps`: reuses the catalog row when the pin is that entry — by path in any case, or
+/// by resolved target when neither side has arguments (bar shortcuts, `.exe` pins and drops of a cataloged app keep
+/// its row and its admin gate). Any other pin gets a `pin_only` row, never admin-eligible. `name` is lazy.
+pub(super) fn pin_row_index(apps: &mut Vec<AppEntry>, w: &[u16], name: impl FnOnce() -> String) -> usize {
+    let path = wstr(w);
+    let folded = path.trim().to_lowercase();
+    if let Some(i) = apps.iter().position(|a| a.path_is(&folded)) {
+        return i; // exact path already present: no shortcut read needed
+    }
+    let (target, has_args) = pin_target(&path);
+    pin_row_index_in(apps, w, &target, has_args, name)
 }
 
 pub(super) static APPS: Mutex<Vec<AppEntry>> = Mutex::new(Vec::new()); // Start menu shortcuts + precomputed search keys

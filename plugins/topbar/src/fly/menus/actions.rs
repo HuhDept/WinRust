@@ -20,19 +20,25 @@ pub(in crate::fly) unsafe fn app_menu(hw: HWND, i: usize, x: i32, y: i32) {
     }
 }
 
-/// Menu/shortcut gate for elevated `runas` from topbar: only paths in the Start menu catalog. Pins absent from the
-/// catalog (`topbar-start.txt`) and loose disk search hits are not offered here. Elevation itself goes through
-/// `elevate::runas` (a de-elevated `topbar --runas` copy that triggers UAC), so this whitelist is defence in depth only.
+/// Menu/shortcut gate for elevated `runas` from topbar: Start catalog entries only. A pin path (`topbar-start.txt`)
+/// maps to its catalog entry by path (any case) or by plain target with no arguments on either side, and elevates that
+/// catalog entry's own shortcut; other pins and loose disk search hits are not offered. UAC consent comes from
+/// `elevate::runas` (a de-elevated `topbar --runas` copy), so this whitelist is defence in depth only.
 pub(in crate::fly) fn safe_admin_target(path: &str) -> Option<(Vec<u16>, String)> {
     admin_target_in(&lock_apps(), path)
 }
 
-/// The menu's exact path whitelist: Start catalog entries only (no pins added outside it, no loose search hits).
+/// The catalog row `path` elevates as `(path, path_str)` of the catalog entry itself — never the pin's spelling or a
+/// pin-only path — so the menu and `start_admin_key` (both calling this) always agree on target and eligibility.
 fn admin_target_in(apps: &[AppEntry], path: &str) -> Option<(Vec<u16>, String)> {
-    if apps.iter().any(|a| a.admin_eligible() && a.path_str.eq_ignore_ascii_case(path)) {
-        return Some((wide(path), path.to_string()));
-    }
-    None
+    let folded = path.trim().to_lowercase();
+    let i = if let Some(i) = apps.iter().position(|a| a.admin_eligible() && a.path_is(&folded)) {
+        Some(i)
+    } else {
+        let (target, has_args) = pin_target(path);
+        catalog_row_for(apps, path, &target, has_args)
+    };
+    i.map(|i| (apps[i].path.clone(), apps[i].path_str.clone()))
 }
 
 #[test]
@@ -48,7 +54,7 @@ fn non_catalog_rows_do_not_expand_administrator_eligibility() {
     assert!(!loose.admin_eligible());
     assert!(!pinned_only.admin_eligible());
     let apps = [catalog, pin, loose, pinned_only];
-    assert!(admin_target_in(&apps, "ORDINARY.LNK").is_some());
+    assert_eq!(admin_target_in(&apps, "ORDINARY.LNK"), Some((wide("ordinary.lnk"), "ordinary.lnk".to_string())));
     assert!(admin_target_in(&apps, "pinned.lnk").is_none());
     assert!(admin_target_in(&apps, "loose.exe").is_none());
     assert!(admin_target_in(&apps, "pinned-only.lnk").is_none());
@@ -56,21 +62,31 @@ fn non_catalog_rows_do_not_expand_administrator_eligibility() {
 }
 
 #[test]
-fn pin_row_index_reuses_catalog_rows_and_never_elevates_added_pins() {
-    let mut apps = vec![AppEntry::new("Catalog App".into(), wide("catalog.lnk"), false)];
-    let catalog_w = wide("catalog.lnk");
-    // an already-catalogued path keeps its existing entry (and its admin eligibility) even when pinned
-    assert_eq!(pin_row_index(&mut apps, &catalog_w, || panic!("catalog row must not be rebuilt")), 0);
+fn pin_row_index_reuses_catalog_rows_and_agrees_with_admin_target_in() {
+    let catalog_path = r"C:\Start Menu\Firefox.lnk";
+    let firefox_exe = r"C:\Apps\Firefox\firefox.exe";
+    let mut catalog = AppEntry::new("Firefox".into(), wide(catalog_path), false);
+    catalog.program = firefox_exe.to_lowercase();
+    let mut apps = vec![catalog];
+    // a pin differing only in letter case reuses the catalog row, and both gates see the catalog row
+    let lower_w = wide(&catalog_path.to_lowercase());
+    assert_eq!(pin_row_index(&mut apps, &lower_w, || panic!("case-different catalog path must not be rebuilt")), 0);
     assert_eq!(apps.len(), 1);
+    assert_eq!(admin_target_in(&apps, &catalog_path.to_lowercase()), Some((wide(catalog_path), catalog_path.to_string())));
 
-    let pin_w = wide(r"C:\Users\someone\plant.lnk");
-    let pin_at = pin_row_index(&mut apps, &pin_w, || "Planted".into());
+    // a pin by its bare .exe (Add to Start from a running window, or dropped on Start) resolves to the catalog entry
+    assert_eq!(pin_row_index(&mut apps, &wide(firefox_exe), || panic!("cataloged exe pin must reuse the catalog row")), 0);
+    assert_eq!(apps.len(), 1);
+    assert_eq!(admin_target_in(&apps, firefox_exe), Some((wide(catalog_path), catalog_path.to_string())));
+
+    // a pin that is not in the catalog gets a pin_only row: neither menu nor keyboard gate elevates it
+    let other_w = wide(r"C:\Tools\Other.exe");
+    let pin_at = pin_row_index(&mut apps, &other_w, || "Other".into());
     assert_eq!(pin_at, 1);
     assert!(apps[pin_at].pin_only && !apps[pin_at].loose && !apps[pin_at].pin_search);
     assert!(!apps[pin_at].admin_eligible());
-    assert!(admin_target_in(&apps, r"C:\Users\someone\plant.lnk").is_none());
-    // a second lookup of the same pin reuses the row instead of pushing another one
-    assert_eq!(pin_row_index(&mut apps, &pin_w, || panic!("existing pin row must be reused")), pin_at);
+    assert!(admin_target_in(&apps, r"C:\Tools\Other.exe").is_none());
+    assert_eq!(pin_row_index(&mut apps, &other_w, || panic!("existing pin row must be reused")), pin_at);
     assert_eq!(apps.len(), 2);
 }
 

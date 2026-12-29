@@ -362,3 +362,72 @@ fn displayed_letter_groups_are_contiguous_after_a_pinyin_sort_interleaves() {
     assert_eq!(sorted("zh-CN", ["Steam", "设", "Sage", "设置"]), [0, 1, 2, 3], "Chinese names share the S bucket with Latin S entries");
     assert_eq!(sorted("ja-JP", ["Steam", "設定", "Sage", "設計"]), [0, 2, 1, 3], "Latin S stays one section, native 設 stays separate");
 }
+
+#[cfg(test)]
+mod pin_catalog_tests {
+    use super::*;
+
+    fn catalog_entry(name: &str, lnk: &str, target: &str, has_args: bool) -> AppEntry {
+        let mut a = AppEntry::new(name.into(), wide(lnk), false);
+        a.program = catalog::program(lnk, Some(&(target.to_lowercase(), has_args)));
+        a
+    }
+
+    #[test]
+    fn bar_pins_and_exe_pins_of_a_catalog_app_reuse_its_row() {
+        let lnk = r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Firefox.lnk";
+        let exe = r"C:\Program Files\Mozilla Firefox\firefox.exe";
+        let mut apps = vec![catalog_entry("Firefox", lnk, exe, false)];
+        // a shortcut pinned from the bar lives in TaskBar's pin folder, not the Start menu folders
+        let bar_pin = wide(r"C:\Users\june\AppData\Roaming\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\Firefox.lnk");
+        assert_eq!(pin_row_index_in(&mut apps, &bar_pin, &exe.to_lowercase(), false, || panic!("must reuse catalog")), 0);
+        assert_eq!(apps.len(), 1);
+        assert!(apps[0].admin_eligible());
+        assert_eq!(catalog_row_for(&apps, r"C:\Users\june\...\Firefox.lnk", &exe.to_lowercase(), false), Some(0));
+        // a bare exe pin (Add to Start on an unpinned running window, or a dropped exe) likewise
+        assert_eq!(pin_row_index_in(&mut apps, &wide(exe), &exe.to_lowercase(), false, || panic!("must reuse catalog")), 0);
+        assert_eq!(apps.len(), 1);
+    }
+
+    #[test]
+    fn pins_with_arguments_or_other_targets_are_pin_only_and_never_admin() {
+        let ff_exe = r"C:\Program Files\Mozilla Firefox\firefox.exe";
+        let cmd_exe = r"C:\Windows\System32\cmd.exe";
+        let mut apps = vec![
+            catalog_entry("Firefox", r"C:\Start\Firefox.lnk", ff_exe, false),
+            // the catalog shortcut itself has arguments, so program() leaves it empty
+            catalog_entry("Developer Prompt", r"C:\Start\Dev.lnk", cmd_exe, true),
+        ];
+        // a pin with its own arguments keeps its own row (and click behaviour) and is never admin-eligible
+        let work_pin = r"C:\Users\june\Firefox work.lnk";
+        let at = pin_row_index_in(&mut apps, &wide(work_pin), &ff_exe.to_lowercase(), true, || "Firefox work".into());
+        assert_eq!(at, 2);
+        assert!(apps[at].pin_only && apps[at].path_str == work_pin);
+        assert!(!apps[at].admin_eligible());
+        assert_eq!(catalog_row_for(&apps, work_pin, &ff_exe.to_lowercase(), true), None);
+        assert_eq!(pin_row_index_in(&mut apps, &wide(work_pin), &ff_exe.to_lowercase(), true, || panic!("reuse pin_only")), at);
+        assert_eq!(apps.len(), 3);
+
+        // a bare cmd.exe pin does not match the catalog prompt that passes arguments (its program is empty)
+        assert_eq!(pin_row_index_in(&mut apps, &wide(cmd_exe), &cmd_exe.to_lowercase(), false, || "cmd".into()), 3);
+        assert_eq!(catalog_row_for(&apps, cmd_exe, &cmd_exe.to_lowercase(), false), None);
+
+        // an uncataloged exe is pin_only and not admin-eligible either
+        let plain = wide(r"C:\Tools\portable.exe");
+        let p_at = pin_row_index_in(&mut apps, &plain, r"c:\tools\portable.exe", false, || "Portable".into());
+        assert!(!apps[p_at].admin_eligible());
+        assert_eq!(catalog_row_for(&apps, r"C:\Tools\portable.exe", r"c:\tools\portable.exe", false), None);
+    }
+
+    #[test]
+    fn case_different_pins_match_catalog_rows_without_com_or_duplicates() {
+        let lnk = "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Caf\u{e9} Tools.lnk";
+        let mut apps = vec![catalog_entry("Caf\u{e9} Tools", lnk, "C:\\Apps\\Caf\u{e9}\\caf\u{e9}.exe", false)];
+        let lower_w = wide(&lnk.to_lowercase());
+        assert_eq!(pin_row_index(&mut apps, &lower_w, || panic!("same path in lower case reuses catalog")), 0);
+        let non_ascii_case = wide("c:\\programdata\\microsoft\\windows\\start menu\\programs\\CAF\u{c9} TOOLS.LNK");
+        assert_eq!(pin_row_index(&mut apps, &non_ascii_case, || panic!("non-ASCII case variant also reuses catalog")), 0);
+        assert_eq!(apps.len(), 1);
+        assert_eq!(catalog_row_for(&apps, &lnk.to_uppercase(), "", false), Some(0));
+    }
+}
