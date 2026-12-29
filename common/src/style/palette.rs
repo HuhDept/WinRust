@@ -1,5 +1,8 @@
 //! Built-in style palettes, custom colour overrides, and colour mixing helpers.
-use super::{ALL, Cached, Style, broadcast, data_file, mac_light, own, read_file, style, try_set_bar_opacity, windows_looks, write_file};
+use super::{
+    Cached, CardAnchor, OnAccentMode, PaletteSource, broadcast, data_file, own, read_file,
+    try_set_bar_opacity, windows_looks, write_file,
+};
 use std::io;
 
 /// Colours of one style, as COLORREF (0x00BBGGRR) like GDI wants them.
@@ -59,17 +62,21 @@ pub const BAD: u32 = rgb(255, 69, 58);
 
 pub fn pal() -> &'static Pal {
     if let Some(t) = super::atmos::current() { return &t.pal; }
-    let base = if style() == Style::Mac && mac_light() { &MAC_LIGHT } else { &PALS[ALL.iter().position(|&s| s == style()).unwrap_or(0)] };
-    let Some(o) = custom_colors() else { return base };
-    // one leaked copy per (style, overrides): a handful at most, and pal() has to hand out a reference
-    static CACHE: std::sync::Mutex<Vec<(usize, [u32; 8], &'static Pal)>> = std::sync::Mutex::new(Vec::new());
-    let key = base as *const Pal as usize;
-    let mut v = CACHE.lock().unwrap();
-    if let Some(e) = v.iter().find(|e| e.0 == key && e.1 == o) {
-        return e.2;
+    let resolved = super::resolved().pal;
+    if let Some(p) = PALS.iter().find(|&&p| p == resolved) {
+        return p;
     }
-    let p: &'static Pal = Box::leak(Box::new(custom_pal(base, o)));
-    v.push((key, o, p));
+    if resolved == MAC_LIGHT {
+        return &MAC_LIGHT;
+    }
+    // one leaked copy per distinct custom palette: a handful at most, and pal() has to hand out a reference
+    static CACHE: std::sync::Mutex<Vec<&'static Pal>> = std::sync::Mutex::new(Vec::new());
+    let mut v = CACHE.lock().unwrap();
+    if let Some(&p) = v.iter().find(|&&p| *p == resolved) {
+        return p;
+    }
+    let p: &'static Pal = Box::leak(Box::new(resolved));
+    v.push(p);
     p
 }
 
@@ -104,6 +111,10 @@ pub(super) fn read_colors() -> [u32; 8] {
     parse_colors(&read_file("colors.txt").unwrap_or_default())
 }
 
+pub(super) fn cached_file_colors() -> [u32; 8] {
+    COLORS.get(|t| parse_colors(t.unwrap_or_default()))
+}
+
 /// `bg=RRGGBB` pairs, one per line or separated by `;` (colors.txt and the templates); unknown names and junk are skipped.
 pub(super) fn parse_colors(text: &str) -> [u32; 8] {
     let mut o = [u32::MAX; 8];
@@ -124,14 +135,15 @@ pub(super) fn colors_text(c: &[u32; 8], sep: &str) -> String {
 /// The user's colours (one per `COLOR_NAMES`, u32::MAX = not set), None when none is set. Re-read once a second.
 pub fn custom_colors() -> Option<[u32; 8]> {
     if let Some(own) = own::active() {
-        // colours chosen in Settings were picked for the shared style; the wallpaper's go with Caelestia wherever it is
-        return (own == Style::Caelestia).then(super::scheme::colors).filter(|c| c[0] != u32::MAX);
+        // colours chosen in Settings were picked for the shared style; wallpaper colours follow WallpaperDynamic
+        let dyn_wall = super::overrides_io::effective_palette_source(own, true) == PaletteSource::WallpaperDynamic;
+        return dyn_wall.then(super::scheme::colors).filter(|c| c[0] != u32::MAX);
     }
     if let Some(look) = windows_looks::active() {
         return look.colors.iter().any(|&v| v != u32::MAX).then_some(look.colors);
     }
-    let mut c = COLORS.get(|t| parse_colors(t.unwrap_or_default()));
-    if super::caelestia() {
+    let mut c = cached_file_colors();
+    if super::overrides_io::effective_palette_source(super::bar_style(), false) == PaletteSource::WallpaperDynamic {
         // colours chosen in Settings win over the wallpaper's
         for (mine, wall) in c.iter_mut().zip(super::scheme::colors()) {
             if *mine == u32::MAX { *mine = wall; }
@@ -182,12 +194,21 @@ pub fn icon_ink() -> u32 {
 /// A raised surface (a card, a tile): pure white on the light style, a step up from the background on the dark ones.
 pub fn card() -> u32 {
     if let Some(t) = super::atmos::current() { return t.surface; }
-    if style().light() { rgb(255, 255, 255) } else { mix(pal().bg, pal().text, 0.06) }
+    let r = super::resolved();
+    match r.card_anchor {
+        CardAnchor::PureWhite => rgb(255, 255, 255),
+        CardAnchor::MixBgText => mix(r.pal.bg, r.pal.text, 0.06),
+    }
 }
 
 /// Text and glyphs drawn on an accent fill.
 pub fn on_accent() -> u32 {
-    if style().light() || matches!(style(), Style::Ruby | Style::Mac) || dark(pal().accent) { rgb(255, 255, 255) } else { pal().bg }
+    let r = super::resolved();
+    match r.on_accent {
+        OnAccentMode::AlwaysWhite => rgb(255, 255, 255),
+        OnAccentMode::AlwaysBg => r.pal.bg,
+        OnAccentMode::Auto => if r.light || dark(r.pal.accent) { rgb(255, 255, 255) } else { r.pal.bg },
+    }
 }
 
 /// Too dark for dark text on it: only an accent the user picked is.
@@ -214,6 +235,7 @@ pub(super) fn invalidate_colors() {
 
 #[cfg(test)]
 mod tests {
+    use super::super::ALL;
     use super::*;
 
     #[test]

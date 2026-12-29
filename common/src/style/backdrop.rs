@@ -1,5 +1,5 @@
 //! GDI style backdrop painter and Win32 acrylic glass composition helper.
-use super::{Style, mix, pal, rgb, style};
+use super::{BackdropKind, mix, pal, resolved, rgb};
 
 /// # Safety
 /// `dc` must be a valid device context for the whole call.
@@ -9,10 +9,8 @@ pub unsafe fn backdrop(dc: windows_sys::Win32::Graphics::Gdi::HDC, r: windows_sy
         unsafe { super::atmos::fill(dc, r.left, r.top, r.right - r.left, r.bottom - r.top, t.pal.bg) };
         return;
     }
-    let s = style();
-    let ruby = s == Style::Ruby;
-    let glows = s.glows();
-    if s != Style::Road && !ruby && glows.is_none() {
+    let kind = resolved().backdrop;
+    if matches!(kind, BackdropKind::None | BackdropKind::LiquidGlass) {
         return;
     }
     let mut g: *mut GpGraphics = std::ptr::null_mut();
@@ -22,14 +20,14 @@ pub unsafe fn backdrop(dc: windows_sys::Win32::Graphics::Gdi::HDC, r: windows_sy
     // the glows and the lattice reach far past `r`: unclipped, a thin strip cost as much as the whole window
     unsafe { GdipSetClipRectI(g, r.left, r.top, r.right - r.left, r.bottom - r.top, CombineModeIntersect) };
     let argb = |c: u32, a: f32| ((a.clamp(0.0, 1.0) * 255.0) as u32) << 24 | (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255);
-    if let Some(glows) = glows {
+    if let BackdropKind::TintedGlows(glows) = kind {
         unsafe {
             tinted(g, r, glows, argb);
             GdipDeleteGraphics(g);
         }
         return;
     }
-    if ruby {
+    if kind == BackdropKind::RubyGradient {
         // smooth: a vertical ruby gradient (lighter on top, near-black garnet below) and a soft gloss over the upper third
         let (x, y, w, h) = (r.left, r.top, (r.right - r.left).max(1), (r.bottom - r.top).max(1));
         let bg = pal().bg;

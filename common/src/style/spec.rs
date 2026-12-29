@@ -61,7 +61,22 @@ pub enum FontSpec { SystemSans, Monospace, Tahoma, Inter, Custom(String) }
 
 /// Icon visual family used by the bar and shell controls.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum IconLook { Fluent, Classic98, Aero7, Oxid }
+pub enum IconLook { Fluent, Terminal, Tiling, Road, Ruby, Classic98, Aero7, Oxid }
+
+impl IconLook {
+    /// Resource look index matching `LOOKS` in `scripts/make-icons.mjs`.
+    pub const fn to_resource_look(self, light: bool) -> u16 {
+        match self {
+            Self::Fluent | Self::Oxid => light as u16,
+            Self::Terminal => 2,
+            Self::Tiling => 3,
+            Self::Road => 4,
+            Self::Ruby => 5,
+            Self::Classic98 => 6,
+            Self::Aero7 => 7,
+        }
+    }
+}
 
 /// Chrome, corners, typography, and icon defaults declared by a preset.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -153,6 +168,7 @@ pub struct UserOverrides {
     /// When `true`, switching presets preserves existing overrides instead of resetting them.
     pub keep_overrides_on_preset_switch: bool,
     pub light: Option<bool>,
+    pub palette_source: Option<PaletteSource>,
     pub custom_colors: Option<[u32; 8]>,
     pub on_accent: Option<OnAccentMode>,
     pub card_anchor: Option<CardAnchor>,
@@ -188,6 +204,18 @@ pub struct UserOverrides {
     pub dock_shelf: Option<bool>,
     pub desktop_frame: Option<bool>,
     pub island_dashboard: Option<bool>,
+}
+
+impl UserOverrides {
+    /// Returns `true` when no theme property override is set (ignoring `keep_overrides_on_preset_switch`).
+    pub fn is_empty(&self) -> bool {
+        !self.has_property_overrides()
+    }
+
+    /// Returns `true` when at least one theme property override is set.
+    pub fn has_property_overrides(&self) -> bool {
+        *self != Self { keep_overrides_on_preset_switch: self.keep_overrides_on_preset_switch, ..Self::default() }
+    }
 }
 
 /// Fully resolved, immutable theme snapshot with no optional effective properties.

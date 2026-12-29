@@ -82,19 +82,20 @@ pub fn preset_for(style: Style) -> ThemePreset {
             let mut p = default_preset(style, false);
             p.chrome.corners = CornerMode::Square;
             p.chrome.font = FontSpec::Monospace;
+            p.chrome.icon_look = IconLook::Terminal;
             p.start.logo = StartLogoKind::Terminal;
             p
         }
         Style::Dock => {
             let mut p = default_preset(style, false);
             p.bar.layout_mode = BarLayoutMode::FloatingDock;
-            p.bar.tools_placement = ToolsPlacement::DockMinimal;
             p.bar.floating = true;
             p.bar.dock_reserves_space = false;
             p
         }
         Style::Tiling => {
             let mut p = default_preset(style, false);
+            p.chrome.icon_look = IconLook::Tiling;
             p.bar.side = Side::Top;
             p.bar.layout_mode = BarLayoutMode::TopStrip;
             p
@@ -102,12 +103,14 @@ pub fn preset_for(style: Style) -> ThemePreset {
         Style::Road => {
             let mut p = default_preset(style, true);
             p.surface.backdrop = BackdropKind::RoadFaceted;
+            p.chrome.icon_look = IconLook::Road;
             p
         }
         Style::Ruby => {
             let mut p = default_preset(style, false);
             p.palette.on_accent = OnAccentMode::AlwaysWhite;
             p.surface.backdrop = BackdropKind::RubyGradient;
+            p.chrome.icon_look = IconLook::Ruby;
             p
         }
         Style::Win98 => {
@@ -250,6 +253,10 @@ mod tests {
 
             // Icons match style family.
             let expected_icons = match s {
+                Style::Terminal => IconLook::Terminal,
+                Style::Tiling => IconLook::Tiling,
+                Style::Road => IconLook::Road,
+                Style::Ruby => IconLook::Ruby,
                 Style::Win98 => IconLook::Classic98,
                 Style::Win7 | Style::Win7Dark => IconLook::Aero7,
                 Style::Mac => IconLook::Oxid,
@@ -257,5 +264,9 @@ mod tests {
             };
             assert_eq!(p.chrome.icon_look, expected_icons, "icon_look mismatch for {s:?}");
         }
+        assert_eq!(preset_for(Style::Dock).bar.tools_placement, ToolsPlacement::LeftLead);
+        assert!(!preset_for(Style::Dock).bar.dock_reserves_space);
+        assert_eq!(preset_for(Style::Win7Dark).surface.window_chrome, ChromeKind::Modern);
+        assert_eq!(preset_for(Style::Win7Dark).surface.bar_surface, BarSurfaceKind::Win7Dark);
     }
 }
