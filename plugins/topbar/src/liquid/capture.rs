@@ -53,7 +53,12 @@ pub(crate) fn forget(hwnd: HWND) {
     unsafe { stop_if_idle() };
 }
 
+#[cfg(test)]
+thread_local! { pub(crate) static BACKDROP: std::cell::Cell<Option<fn(i32, i32) -> u32>> = const { std::cell::Cell::new(None) }; } // a made-up screen
+
 pub(super) unsafe fn grab(r: Area) -> Vec<u32> {
+    #[cfg(test)]
+    if let Some(f) = BACKDROP.get() { return (r.top..r.bottom).flat_map(|y| (r.left..r.right).map(move |x| f(x, y))).collect(); }
     let (w, h) = ((r.right - r.left).max(1), (r.bottom - r.top).max(1));
     let sdc = GetDC(null_mut());
     if sdc.is_null() {

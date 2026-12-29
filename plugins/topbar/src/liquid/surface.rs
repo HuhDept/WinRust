@@ -44,7 +44,7 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
         }
     });
     let key0 = Key { serial: 0, x: scene.left, y: scene.top, w, h, radius, mat: mat as u8, tint: cfg.tint, color: cfg.color, clarity: cfg.clarity, light, gpu: true };
-    if use_gpu && CACHE.with_borrow_mut(|c| {
+    if use_gpu && !STILL.get() && CACHE.with_borrow_mut(|c| {
         let e = c.entry(id).or_default();
         e.live = live;
         let got = live::fill(hwnd, key0, want, scene, e) && e.baked.len() == frame.len();
@@ -167,6 +167,18 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
         }
         frame.copy_from_slice(&e.baked);
     });
+}
+
+thread_local! { static STILL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+
+/// The glass of a panel that is not made anew while it is open, for a window that shows it itself. False: only its plain
+/// colour, the GPU had no answer yet; the window is painted again when there is one.
+pub(crate) unsafe fn still(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i32) -> bool {
+    STILL.set(true);
+    base(hwnd, bits, w, h, radius, Mat::Panel, false);
+    STILL.set(false);
+    finish(hwnd, bits, w, h);
+    serial_of(hwnd) > 0 || !super::enabled()
 }
 
 /// The glass the last frame of `hwnd` was painted over.

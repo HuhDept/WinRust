@@ -120,3 +120,24 @@ pub(super) unsafe fn paint_cards_region(
     frame.present(dc);
 }
 
+/// How a card of the glass grid stands: chosen, under the pointer, the pointer on its close box.
+#[derive(Clone, Copy)]
+pub(crate) struct Mark { pub(crate) on: bool, pub(crate) hover: bool, pub(crate) close: bool }
+
+/// What lies on the glass card `c` of the window `w`, the `k`-th of `host`: its title row, and a big icon where the preview
+/// will be. Until its icon is loaded there is none.
+pub(crate) unsafe fn glass_content(host: HWND, mem: HDC, (k, w): (usize, HWND), c: &RECT, thumb: Option<&Thumbnail>, m: Mark, paint: RECT) {
+    let (ic, t, ink) = (card_icon(host, k), sc(TITLE), if m.on { on_accent() } else { pal().text });
+    if !ic.is_null() {
+        DrawIconEx(mem, c.left + sc(10), c.top + (t - sc(16)) / 2, ic, sc(16), sc(16), 0, null_mut(), DI_NORMAL);
+        let a = thumb.map_or_else(|| preview_area_with(c, false), |t| t.destination);
+        let s = sc(48).min(a.right - a.left).min(a.bottom - a.top);
+        if s > 0 { DrawIconEx(mem, (a.left + a.right - s) / 2, (a.top + a.bottom - s) / 2, ic, s, s, 0, null_mut(), DI_NORMAL); }
+    }
+    let x = close_rect(c);
+    text_clipped(mem, &win_title(w), RECT { left: c.left + sc(32), top: c.top, right: x.left - sc(4), bottom: c.top + t }, paint, ink, 0);
+    if m.on || m.hover {
+        if m.close { crate::mac::glass_accent(mem, x, 0x001C_2BC4, 1.0, (x.right - x.left) / 2); }
+        close_glyph(mem, x, paint, if m.close { 0x00FF_FFFF } else { ink });
+    }
+}

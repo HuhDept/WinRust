@@ -3,6 +3,7 @@
 
 use super::*;
 
+mod glass; // the same in the Oxid style
 mod navigation;
 pub(super) mod recent;
 mod load; // the cards' icons and previews, one at a time
@@ -104,7 +105,10 @@ pub(super) unsafe fn alt_tab(back: bool, by_row: bool) {
     }
 }
 
-pub(super) unsafe fn invalidate_sw_cards(sw: HWND, indices: &[Option<usize>]) { SW_CARDS.with_borrow(|(r, _)| thumbs::invalidate_cards(sw, r, indices)); }
+pub(super) unsafe fn invalidate_sw_cards(sw: HWND, indices: &[Option<usize>]) {
+    if glass::on() { glass::step(sw); } // the drop follows the choice
+    SW_CARDS.with_borrow(|(r, _)| thumbs::invalidate_cards(sw, r, indices));
+}
 
 /// Sizes the switcher for its windows (centered on its monitor) and puts the live previews on the cards.
 pub(super) unsafe fn sw_layout(sw: HWND) {
@@ -114,19 +118,25 @@ pub(super) unsafe fn sw_layout(sw: HWND) {
     SW_PT.set(Some(pt));
     let mon = SW_MON.get();
     let (scr, sch) = (mon.right - mon.left, mon.bottom - mon.top);
-    let pad = sc(thumbs::GAP) + sc(4);
+    let pad = if glass::on() { glass::air() } else { sc(thumbs::GAP) + sc(4) };
     let wins = SW.with_borrow(|(v, _)| v.clone());
     let k = if opt(Opt::BigAltTab) != 0 { 5 } else { 3 }; // halves: bigger than the hover previews (#190)
     let (mut rects, tw, th) = thumbs::grid(wins.len(), scr * 9 / 10 - 2 * pad, sch * 8 / 10 - 2 * pad, sc(thumbs::CARD_W * k / 2), sc(thumbs::CARD_H * k / 2), sc(thumbs::GAP));
     rects.iter_mut().for_each(|r| *r = RECT { left: r.left + pad, top: r.top + pad, right: r.right + pad, bottom: r.bottom + pad });
     let (w, h) = (tw + 2 * pad, th + 2 * pad);
     SW_CARDS.with_borrow_mut(|(_, ids)| thumbs::unregister(sw, ids));
-    SetWindowRgn(sw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(18), rr(18)), 1);
-    SetWindowPos(sw, HWND_TOPMOST, mon.left + (scr - w) / 2, mon.top + (sch - h) / 2, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    let (x, y) = (mon.left + (scr - w) / 2, mon.top + (sch - h) / 2);
+    if glass::on() {
+        SetWindowRgn(sw, null_mut(), 0); // the glass has its own corners
+        glass::lay(sw, x, y, w, h);
+    } else {
+        SetWindowRgn(sw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(18), rr(18)), 1);
+    }
+    SetWindowPos(sw, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     SW_CARDS.set((rects, wins.iter().map(|_| None).collect()));
     let under = SW_CARDS.with_borrow(|(r, _)| thumbs::card_at(r, pt.0, pt.1));
     switcher_hover::reset(sw, under);
-    load::start(sw);
+    if glass::on() { glass::begin(sw); } else { load::start(sw); }
 }
 
 /// Request a normal close without activating the target. The app may cancel, so wait for its window to go away.
@@ -214,6 +224,7 @@ pub(super) unsafe fn alt_done(cancel: bool) {
         switch_to_card(w);
     }, || { ShowWindow(sw, SW_HIDE); });
     preview_material::release(sw);
+    glass::end(sw);
     SW_HOVER.set(None);
     SW_ON_X.set(false);
     SW_CLOSE_PRESS.set(None);
@@ -238,6 +249,8 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
     });
     let close_shown = |k| SW_HOVER.get() == Some(k) || SW.with_borrow(|(_, i)| *i == k);
     match msg {
+        WM_PAINT if glass::on() => glass::paint(hwnd),
+        WM_TIMER if wp == glass::TIMER => { KillTimer(hwnd, glass::TIMER); glass::step(hwnd); }
         WM_PAINT => SW.with_borrow(|(v, sel)| SW_CARDS.with_borrow(|(r, ids)| thumbs::paint(hwnd, v, r, ids, Some(*sel), SW_HOVER.get()))),
         WM_ERASEBKGND => return 1,
         thumbs::CARD_ICON_READY => thumbs::take_exe_icons(),

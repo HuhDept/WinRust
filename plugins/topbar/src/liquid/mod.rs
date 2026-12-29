@@ -81,6 +81,8 @@ pub(super) fn wanted() -> bool {
     winrust_common::style::lend(None, enabled) || crate::style().glass() && unsafe { crate::second::any_liquid() }
 }
 
+#[cfg(test)]
+pub(crate) use capture::BACKDROP;
 pub(crate) use capture::{aside, forget, home, note, refresh};
 pub(crate) use drop::lay_drop;
 pub(crate) use lens::{lens, lens_on};
@@ -90,5 +92,5 @@ pub(crate) unsafe fn grab_screen([left, top, right, bottom]: [i32; 4]) -> Vec<u3
 
 pub(crate) use gpu::{ready, stop, sync_gpu, warm};
 pub(crate) use strip::repaint_strip;
-pub(crate) use surface::{base, finish, present};
+pub(crate) use surface::{base, finish, present, still};
 pub(crate) use tilt_fill::{Span, adopt, fill, frame, release, tilt};
