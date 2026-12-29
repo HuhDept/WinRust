@@ -277,3 +277,14 @@ fn a_genie_always_brings_its_window_up_once() {
         assert_eq!((ups.get(), genie::ended()), (2, vec![7]));
     }
 }
+
+#[test]
+fn the_tail_is_there_a_fifth_of_a_second_after_the_click() {
+    let k = |secs| tail::grown(way(100.0, secs).wide.0);
+    assert!(k(0.1) == 0.0 && k(0.15) > 0.4 && k(0.2) > 0.95, "{} {} {}", k(0.1), k(0.15), k(0.2));
+    let mut m = Motion::START;
+    let mut t = 0.0;
+    while !m.over() { m.step(0.01); t += 0.01; }
+    assert!(t > 0.4); // it used to come only then
+    assert_eq!(tail::grown(m.wide.0), 1.0);
+}

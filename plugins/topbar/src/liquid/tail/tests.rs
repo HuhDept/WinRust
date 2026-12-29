@@ -97,3 +97,37 @@ fn it_comes_with_the_panel_at_rest_and_goes_with_it() {
         DestroyWindow(w);
     }
 }
+
+#[test]
+fn it_grows_with_the_panel_and_changes_nothing_when_that_stops() {
+    let (w, h) = (PANEL[2] - PANEL[0], PANEL[3] - PANEL[1]);
+    let px: Vec<u32> = (0..w * h).map(|i| 0xFF00_0000 | (i as u32).wrapping_mul(2_654_435_761) >> 8).collect();
+    let screen = [1400, 0, 1900, 600];
+    let sw = screen[2] - screen[0];
+    for from in [button(1700.0), [1600.0, 552.0, 1620.0, 570.0], [1470.0, 200.0, 1490.0, 220.0], [1850.0, 200.0, 1870.0, 220.0]] {
+        let p = place(PANEL, from, 20.0, 1.0).unwrap();
+        let mut band = Vec::new();
+        p.band(&px, w, h, &mut band);
+        let mut all = vec![0u32; (sw * 600) as usize];
+        for y in 0..h { for x in 0..w { all[((y + PANEL[1]) * sw + x + PANEL[0] - screen[0]) as usize] = px[(y * w + x) as usize]; } }
+        let bare = all.clone();
+        p.over(&band, PANEL, (3.0, 0.0), &mut all, screen);
+        assert!(all == bare); // not grown yet
+        // at rest: the pixels its own window will show
+        p.over(&band, PANEL, (0.0, 1.0), &mut all, screen);
+        let room = p.room(PANEL);
+        let rw = room[2] - room[0];
+        let mut own = vec![0; (rw * (room[3] - room[1])) as usize];
+        p.draw(&band, 1.0, &mut own);
+        for y in room[1]..room[3] {
+            for x in room[0]..room[2] {
+                let (a, b) = (all[(y * sw + x - screen[0]) as usize], own[((y - room[1]) * rw + x - room[0]) as usize]);
+                assert!([0, 8, 16, 24].iter().all(|s| (a >> s & 255).abs_diff(b >> s & 255) <= 6), "{:?} {x},{y}: {a:x} {b:x}", p.side);
+            }
+        }
+        // an edge far out, far in, or a picture that ends early: no pixel beyond what there is
+        for off in [-40.0, -7.3, 6.5, 30.0] { p.over(&band, PANEL, (off, 1.0), &mut all, screen); }
+        p.over(&band, PANEL, (0.0, 1.0), &mut [0; 100], [1695, 30, 1705, 40]);
+    }
+    assert_eq!((grown(0.3), grown(1.0)), (0.0, 1.0));
+}

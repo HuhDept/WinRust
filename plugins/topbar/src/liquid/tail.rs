@@ -87,22 +87,43 @@ impl Place {
         }
     }
 
+    /// The pixel `i` along and `v` out of the edge, grown to `k`.
+    fn pixel(&self, band: &[u32], i: i32, far: f32) -> u32 {
+        if far >= 0.5 { return 0; }
+        let depth = (-far - 0.5).clamp(0.0, (self.deep - 1) as f32);
+        let at = |d: i32| band[(d.min(self.deep - 1) * self.wide + i) as usize];
+        blend(at(depth as i32), at(depth as i32 + 1), depth.fract(), (0.5 - far).min(1.0))
+    }
+
     /// Draws it, grown to `k`, into the pixels of `room`.
     fn draw(&self, band: &[u32], k: f32, px: &mut [u32]) {
-        let (all, last) = (self.deep + self.out, (self.deep - 1) as f32);
+        let all = self.deep + self.out;
         let across = matches!(self.side, Side::Left | Side::Right);
         let line = if across { all } else { self.wide };
         for row in 0..all {
             let v = (row - self.deep) as f32 + 0.5;
             for i in 0..self.wide {
-                let far = self.far((self.from + i) as f32 + 0.5, v, k);
-                let cover = (0.5 - far).clamp(0.0, 1.0);
-                let depth = (-far - 0.5).clamp(0.0, last);
-                let (a, t) = (depth as i32, depth.fract());
-                let at = |d: i32| band[(d.min(self.deep - 1) * self.wide + i) as usize];
-                let c = if cover <= 0.0 { 0 } else { blend(at(a), at(a + 1), t, cover) };
+                let c = self.pixel(band, i, self.far((self.from + i) as f32 + 0.5, v, k));
                 let (x, y) = match self.side { Side::Top => (i, all - 1 - row), Side::Bottom => (i, row), Side::Left => (all - 1 - row, i), Side::Right => (row, i) };
                 px[(y * line + x) as usize] = c;
+            }
+        }
+    }
+
+    /// Draws it into the picture `px` of the part `room` of the screen, over the panel `p` whose edge is still `off` px out
+    /// of its place. It reaches no farther than it will at rest: it seems to stay at the button while the panel comes.
+    fn over(&self, band: &[u32], p: [i32; 4], (off, k): (f32, f32), px: &mut [u32], room: [i32; 4]) {
+        let k = k.min(((self.out - 1) as f32 - off) / (LONG * self.unit)).max(0.0);
+        for row in (off.floor() as i32 - self.deep)..self.out {
+            let v = row as f32 + 0.5 - off;
+            for i in 0..self.wide {
+                let u = self.from + i;
+                let far = self.far(u as f32 + 0.5, v, k);
+                if far > v - 0.01 || far >= 0.5 || k == 0.0 { continue; } // the panel as it is there, or nothing
+                let (x, y) = match self.side { Side::Top => (p[0] + u, p[1] - 1 - row), Side::Bottom => (p[0] + u, p[3] + row), Side::Left => (p[0] - 1 - row, p[1] + u), Side::Right => (p[2] + row, p[1] + u) };
+                if x < room[0] || y < room[1] || x >= room[2] || y >= room[3] { continue; }
+                let o = &mut px[((y - room[1]) * (room[2] - room[0]) + x - room[0]) as usize];
+                if v > -1.0 || *o != 0 { *o = self.pixel(band, i, far); }
             }
         }
     }
@@ -145,7 +166,7 @@ thread_local! { static TAILS: RefCell<Vec<Tail>> = const { RefCell::new(Vec::new
 static WINDOWS: Mutex<Vec<(isize, isize)>> = Mutex::new(Vec::new());
 
 /// The panel `owner`, its corners round by `corner` px, belongs to the button at `from` (px on the screen; None: to nothing
-/// that can be pointed at). The tail comes once the panel is at rest.
+/// that can be pointed at). The tail grows while the panel comes out of it (`flowing`).
 pub(crate) fn point(owner: HWND, from: Option<Area>, corner: i32) {
     gone(owner);
     let Some(from) = from else { return };
@@ -161,7 +182,7 @@ pub(super) fn gone(owner: HWND) {
     drop(old); // the list is free: its window goes with it
 }
 
-/// The panel moves or stretches: its tail comes again when it has come to rest.
+/// The panel moves or stretches: its tail is in the picture of that (`flowing`), or comes again after it.
 pub(super) fn hide(owner: HWND) {
     let old = TAILS.with_borrow_mut(|t| t.iter_mut().find(|t| t.owner == owner as isize).and_then(|t| { t.grown = (0.0, 0.0); t.shown.take() }));
     drop(old);
@@ -192,6 +213,24 @@ pub(super) unsafe fn painted(owner: HWND, px: &[u32], w: i32, h: i32) {
         at.band(px, w, h, &mut t.band);
         if !pop::moves() { t.grown = (1.0, 0.0); }
         t.show();
+    });
+}
+
+/// How far the tail has grown when the panel has `wide` (0..1) of its width: not while its end is still a round neck, and
+/// whole long before it has stopped swinging.
+pub(super) fn grown(wide: f32) -> f32 { crate::smooth(0.7, 0.97, wide) }
+
+/// The panel `owner` flows out of its button or stretches: with its picture at `now`, on the way to `at`, its tail is drawn too.
+pub(super) fn flowing(owner: HWND, (px, w, h): (&[u32], i32, i32), at: Area, now: Area, k: f32, to: &mut [u32], room: [i32; 4]) {
+    TAILS.with_borrow_mut(|all| {
+        let Some(t) = all.iter_mut().find(|t| t.owner == owner as isize) else { return };
+        let r = at.map(|v| v as i32);
+        if (r[2] - r[0], r[3] - r[1]) != (w, h) { return; } // `px` is of another size
+        let Some(p) = place(r, t.from, t.corner, t.unit) else { return };
+        let off = match p.side { Side::Top => at[1] - now[1], Side::Bottom => now[3] - at[3], Side::Left => at[0] - now[0], Side::Right => now[2] - at[2] };
+        p.band(px, w, h, &mut t.band);
+        p.over(&t.band, r, (off, k), to, room);
+        t.grown = (1.0, 0.0); // its window goes on from here
     });
 }
 

@@ -228,7 +228,12 @@ unsafe fn step(p: &mut Pop, dt: f32) -> bool {
     let px = way.dib.px();
     px.fill(0);
     let corner = 0.0; // it is in the picture already
-    warp(&p.pic, &p.motion.shape(p.from, p.at), corner, if way.ending { 1.0 } else { p.motion.alpha() }, Target { px, w: w as usize, at });
+    let shape = p.motion.shape(p.from, p.at);
+    warp(&p.pic, &shape, corner, if way.ending { 1.0 } else { p.motion.alpha() }, Target { px, w: w as usize, at });
+    if p.owner != 0 && let Some(pic) = p.pic.whole() {
+        let room = way.dib.room;
+        tail::flowing(p.owner as HWND, pic, p.at, shape.edges(), tail::grown(p.motion.wide.0), way.dib.px(), room);
+    }
     way.dib.show(way.over);
     if IsWindowVisible(way.over) == 0 {
         SetWindowPos(way.over, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);

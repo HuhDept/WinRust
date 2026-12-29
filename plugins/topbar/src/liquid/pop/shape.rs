@@ -120,6 +120,12 @@ impl Shape {
         if dy >= r { 0.0 } else { r - (r * r - (r - dy) * (r - dy)).max(0.0).sqrt() }
     }
 
+    /// Its edges, for the tail on the one at the button.
+    pub(super) fn edges(&self) -> Area {
+        let (l, r) = self.row(0.5);
+        [l, self.top, r, self.bottom]
+    }
+
     /// The box around it.
     #[cfg(test)]
     pub(super) fn bounds(&self) -> Area {
