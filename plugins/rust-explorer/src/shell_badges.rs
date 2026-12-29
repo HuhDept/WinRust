@@ -426,38 +426,26 @@ mod tests {
             let (mut tok, mut inp): (usize, GdiplusStartupInput) = (0, std::mem::zeroed());
             inp.GdiplusVersion = 1;
             assert_eq!(GdiplusStartup(&mut tok, &inp, ptr::null_mut()), 0);
-            for px in [16i32, 32, 48] {
-                let loaded = load(index, px);
-                let (buf, gp) = loaded.unwrap_or_else(|| panic!("shortcut overlay bitmap loads at {px}px from the shell image list"));
+            // Compare with the Shell's actual composite. A custom arrow can be transparent,
+            // cover more than one quadrant, or leave the plain icon unchanged.
+            for (px, list) in [(16, SHIL_SMALL as i32), (32, SHIL_LARGE as i32), (48, SHIL_EXTRALARGE as i32)] {
+                use windows::Win32::UI::{Controls::IImageList, Shell::SHGetImageList};
+                use windows_sys::Win32::UI::Controls::ILD_TRANSPARENT;
+
+                let images = SHGetImageList::<IImageList>(list).expect("native image list");
+                let mask = ((index as u32 >> 24) & 15) << 8;
+                let icon = images.GetIcon(index & 0x00ff_ffff, ILD_TRANSPARENT | mask).expect("native overlay icon");
+                let pixels = desk_icons::hicon_pixels(icon.0 as HICON);
+                DestroyIcon(icon.0 as HICON);
+                let (w, h, pixels) = pixels.expect("native overlay pixels");
+                let (expected, gp) = desk_icons::scale_to_px(w, h, pixels, px).expect("native overlay scales");
                 GdipDisposeImage(gp as *mut GpImage);
-                let base = if px <= 16 {
-                    let plain = desk_icons::shil_icon(SHIL_SMALL as i32, base_index(index));
-                    assert!(!plain.is_null(), "the plain small icon loads");
-                    let (w, h, pixels) = desk_icons::hicon_pixels(plain).expect("the plain small icon has pixels");
-                    DestroyIcon(plain);
-                    let (base, gp) = desk_icons::scale_to_px(w, h, pixels, px).expect("the plain small icon scales");
-                    GdipDisposeImage(gp as *mut GpImage);
-                    base
-                } else {
-                    desk_icons::icon_pixels(base_index(index), px).unwrap_or_else(|| panic!("the plain icon loads at {px}px"))
-                };
+
+                let (buf, gp) = load(index, px).unwrap_or_else(|| panic!("shortcut overlay bitmap loads at {px}px"));
+                GdipDisposeImage(gp as *mut GpImage);
                 assert_eq!(buf.len(), (px * px) as usize, "the composited icon keeps the requested size");
-                assert_eq!(base.len(), buf.len());
-                let mut bounds = (px, -1, px, -1);
-                let mut differing = 0;
-                let side = px as usize;
-                for y in 0..side { for x in 0..side {
-                    if buf[y * side + x] != base[y * side + x] {
-                        bounds.0 = bounds.0.min(x as i32);
-                        bounds.1 = bounds.1.max(x as i32);
-                        bounds.2 = bounds.2.min(y as i32);
-                        bounds.3 = bounds.3.max(y as i32);
-                        differing += 1;
-                    }
-                }}
                 assert!(buf.iter().any(|&p| p >> 24 > 8), "composited icon contains visible pixels at {px}px");
-                assert!(differing > 4, "the composited icon differs from the plain icon at {px}px");
-                assert!(bounds.1 < px / 2 && bounds.2 >= px / 2, "the shortcut badge sits in the bottom-left quadrant at {px}px, got {bounds:?}");
+                assert!(buf == expected, "composited icon differs from Windows at {px}px");
             }
             GdiplusShutdown(tok);
         }
