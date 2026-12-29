@@ -239,7 +239,7 @@ mod tests {
                     match row {
                         Row::Header(h) => sub = h,
                         Row::Hint(inner, _) => {
-                            if let Row::Toggle { label: name, op: Op::BarFlag(67), .. } = inner.as_ref() {
+                            if let Row::Switch(name, _, Op::BarFlag(67)) = inner.as_ref() {
                                 return Some((card.clone(), sub.to_string(), name.clone()));
                             }
                         }
