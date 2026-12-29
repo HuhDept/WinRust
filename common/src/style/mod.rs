@@ -171,7 +171,7 @@ impl Style {
     pub fn beta(self) -> bool {
         matches!(self, Style::Win98 | Style::Mac)
     }
-    /// The Windows 7 look family: the Win7 style and its dark version share the taskbar, buttons, Start menu and tools.
+    /// Legacy preset check for the Windows 7 look family; prefer `resolved()` / `resolved_bar()` capabilities.
     pub fn is_win7(self) -> bool {
         matches!(self, Style::Win7 | Style::Win7Dark)
     }

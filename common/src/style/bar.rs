@@ -172,7 +172,8 @@ pub fn reset_side() {
     let _ = super::try_update_overrides(|o| o.side = None);
 }
 
-/// The tiling style's strip sits at the top until an edge is chosen; a chosen bottom counts too (#1745).
+/// Legacy preset check: tiling's strip sits at the top until an edge is chosen (#1745).
+/// Prefer `side()` or `resolved_bar().side` in new code.
 pub fn tiling_top() -> bool {
     bar_style() == Style::Tiling && super::user_overrides().side.is_none()
 }
