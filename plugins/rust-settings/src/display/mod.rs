@@ -11,6 +11,7 @@ use windows_sys::Win32::Graphics::Gdi::*;
 mod arrange;
 mod config;
 mod dpi;
+mod plan;
 mod refresh;
 
 pub use arrange::{Mon, layout, move_monitor, snap};
@@ -57,9 +58,8 @@ pub(super) fn selected() -> Option<(Name, bool)> {
     a.into_iter().nth(SEL.get() % n.max(1))
 }
 
-/// Name for the Win32 calls: None (= the main display) for the main one, so a single-display PC behaves exactly as before.
 fn dev() -> Option<Name> {
-    selected().filter(|s| !s.1).map(|s| s.0)
+    plan::target_name(selected())
 }
 
 fn dev_ptr(n: &Option<Name>) -> *const u16 {
@@ -123,7 +123,7 @@ fn current_dm() -> Option<DEVMODEW> {
 
 pub fn current() -> Option<Mode> {
     let sel = selected();
-    let dev = sel.filter(|s| !s.1).map(|s| s.0);
+    let dev = plan::target_name(sel);
     let mut d = blank();
     if unsafe { EnumDisplaySettingsW(dev_ptr(&dev), ENUM_CURRENT_SETTINGS, &mut d) } == 0 {
         return None;
@@ -204,13 +204,35 @@ pub fn set_orientation(o: u32, save: bool) -> bool {
     change(&d, save)
 }
 
-/// The test run refuses a mode the driver cannot set before anything on the screen changes.
+/// The saved mode of `dev` (ENUM_REGISTRY_SETTINGS) in a DEVMODE shaped like `d`, for staging back over a staged
+/// keep whose commit failed (the current mode is the preview being kept, not the saved one, so it cannot serve).
+fn previous_dm(d: &DEVMODEW, dev: &Option<Name>) -> Option<DEVMODEW> {
+    let mut r = blank();
+    (unsafe { EnumDisplaySettingsW(dev_ptr(dev), ENUM_REGISTRY_SETTINGS, &mut r) } != 0).then(|| {
+        let mut p = *d;
+        (p.dmPelsWidth, p.dmPelsHeight, p.dmDisplayFrequency) = (r.dmPelsWidth, r.dmPelsHeight, r.dmDisplayFrequency);
+        p.Anonymous1.Anonymous2.dmDisplayOrientation = unsafe { r.Anonymous1.Anonymous2.dmDisplayOrientation };
+        p
+    })
+}
+
+/// The test run refuses a mode the driver cannot set before anything on the screen changes. The call sequence
+/// itself (plan, staged keep, rollback) lives in `plan::run`.
 fn change(d: &DEVMODEW, save: bool) -> bool {
-    let name = dev_ptr(&dev());
-    unsafe {
-        ChangeDisplaySettingsExW(name, d, null_mut(), CDS_TEST, null()) == DISP_CHANGE_SUCCESSFUL
-            && ChangeDisplaySettingsExW(name, d, null_mut(), if save { CDS_UPDATEREGISTRY } else { CDS_FULLSCREEN }, null()) == DISP_CHANGE_SUCCESSFUL
-    }
+    let dev = dev();
+    let name = dev_ptr(&dev);
+    let p = plan::plan(save, dev.is_some());
+    let prev = (p == plan::Plan::StagedKeep).then(|| previous_dm(d, &dev)).flatten();
+    plan::run(p, |step| {
+        let call = |device, mode, flags| unsafe { ChangeDisplaySettingsExW(device, mode, null_mut(), flags, null()) == DISP_CHANGE_SUCCESSFUL };
+        match step {
+            plan::Step::Test => call(name, d, CDS_TEST),
+            plan::Step::Apply(flags) => call(name, d, flags),
+            plan::Step::Stage => call(name, d, plan::STAGE_FLAGS),
+            plan::Step::Commit | plan::Step::RollbackCommit => call(null(), null(), 0),
+            plan::Step::RollbackStage => prev.is_some_and(|prev| call(name, &prev, plan::STAGE_FLAGS)),
+        }
+    })
 }
 
 /// `save` = false: temporary; true: written to the registry (keeps after a restart; also confirms a screen-mode change).

@@ -1,4 +1,4 @@
-//! Where the footer, the popups and their buttons are.
+//! Where the top strip, list viewport, footer, popups and their buttons are.
 use super::*;
 
 pub(crate) const WIN_W: f32 = DESK_W;
@@ -11,6 +11,43 @@ pub(crate) const BTN_H: f32 = 38.0;
 pub(crate) const BTN_Y: f32 = DESK_H + 16.0;
 pub(crate) const BTN_W: f32 = 150.0;
 pub(crate) const PRIMARY_W: f32 = 200.0; // "Nothing selected" is long in some languages
+pub(crate) const LIST_SUMMARY_H: f32 = 32.0;
+
+pub(crate) fn view_seg_box() -> Box4 {
+    [WIN_W - PAD - 224.0, 8.0, WIN_W - PAD, TOP_H - 8.0]
+}
+
+pub(crate) fn view_btn_box(mode: ViewMode) -> Box4 {
+    let seg = view_seg_box();
+    let mid = (seg[0] + seg[2]) / 2.0;
+    match mode {
+        ViewMode::Desktop => [seg[0] + 3.0, seg[1] + 3.0, mid - 1.5, seg[3] - 3.0],
+        ViewMode::List => [mid + 1.5, seg[1] + 3.0, seg[2] - 3.0, seg[3] - 3.0],
+    }
+}
+
+/// Quick preset pills along the left side of the top strip (`idx`: 0 = AppsOnly, 1 = Balanced, 2 = Ltsc).
+pub(crate) fn preset_box(idx: usize) -> Box4 {
+    let (x, w) = match idx {
+        0 => (PAD, 134.0),
+        1 => (PAD + 142.0, 136.0),
+        _ => (PAD + 286.0, 198.0),
+    };
+    [x, 9.0, x + w, TOP_H - 9.0]
+}
+
+pub(crate) fn list_viewport() -> Box4 {
+    [0.0, TOP_H, WIN_W, DESK_H - LIST_SUMMARY_H]
+}
+
+pub(crate) fn list_summary_box() -> Box4 {
+    [0.0, DESK_H - LIST_SUMMARY_H, WIN_W, DESK_H]
+}
+
+pub(crate) fn list_scrollbar_box() -> Box4 {
+    let vp = list_viewport();
+    [WIN_W - 14.0, vp[1] + 6.0, WIN_W - 4.0, vp[3] - 6.0]
+}
 
 pub(crate) fn primary_box() -> Box4 {
     [WIN_W - PAD - PRIMARY_W, BTN_Y, WIN_W - PAD, BTN_Y + BTN_H]
@@ -48,8 +85,6 @@ pub(crate) fn update_box() -> Box4 {
 
 thread_local! { pub(crate) static SHOW_DEFAULT: Cell<Option<bool>> = const { Cell::new(None) }; } // computed once per job
 
-/// After installing wintools, when the signed-in user's .txt still opens with another program: Windows lets only the user
-/// pick the default, so the done page links to Settings > Default apps > WinRust Notepad, where one click sets it.
 pub(crate) fn show_default_link() -> bool {
     SHOW_DEFAULT.with(|c| {
         c.get().unwrap_or_else(|| {
@@ -62,7 +97,6 @@ pub(crate) fn show_default_link() -> bool {
     })
 }
 
-/// The user's handler for .txt is WinRust Notepad (UserChoiceLatest on newer Windows 11, else UserChoice).
 pub(crate) fn text_default_is_ours() -> bool {
     let base = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.txt";
     let choice = reg_str(&format!(r"{base}\UserChoiceLatest\ProgId"), "ProgId").or_else(|| reg_str(&format!(r"{base}\UserChoice"), "ProgId"));
@@ -81,7 +115,6 @@ pub(crate) const LANG_LIST: &str = "WinRustLangList";
 
 /// Dialog panel and its (cancel, ok) buttons. Grows with the text: warnings must not end in "...".
 pub(crate) fn dialog_boxes(w: f32) -> (Box4, Box4, Box4) {
-    // shortcut: lines are estimated from the length (wide scripts count double); measure the text if it still gets cut
     let lines: usize = DIALOG.with_borrow(|d| d.as_ref().map_or(0, |d| d.text.lines().map(|l| l.chars().map(|c| if c >= '\u{2E80}' { 2 } else { 1 }).sum::<usize>().div_ceil(82).max(1)).sum()));
     panel_boxes(w, (lines as f32 * 17.5 + 150.0).clamp(240.0, WIN_H - 16.0))
 }

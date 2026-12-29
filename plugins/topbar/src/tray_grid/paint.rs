@@ -18,7 +18,7 @@ pub(crate) unsafe fn paint_system_h(dc: HDC, l: &Layout, hot: i32, top: i32, bot
     let has_grp = nw > 0 || vw > 0 || pct >= 0 || !devs.is_empty();
     let grp = RECT { left: tb.left + lw + if lw > 0 { sc(2) } else { 0 }, top, right: tb.right, bottom: bot };
     let (tg, pg) = (
-        hv(SYS_GRP, matches!(hot, WIFI_I | VOL_I | BAT_I | DEV_I) || matches!(fly::open_kind(), Some(fly::Kind::Quick | fly::Kind::Volume | fly::Kind::Wifi))),
+        hv(SYS_GRP, matches!(hot, WIFI_I | VOL_I | BAT_I | DEV_I) || matches!(fly::open_kind(), Some(fly::Kind::Quick | fly::Kind::Volume | fly::Kind::Mixer | fly::Kind::Wifi))),
         press_t(WIFI_I).max(press_t(VOL_I)).max(press_t(BAT_I)),
     );
     if has_grp && (tg > 0.01 || pg > 0.0) {
@@ -82,7 +82,7 @@ pub(crate) unsafe fn paint_system_v(dc: HDC, sys: (i32, i32), hot: i32, lft: i32
     let grp_y = sys.0 + lw + if lw > 0 { sc(2) } else { 0 };
     let grp = cell(grp_y, (sys.1 - grp_y).max(0));
     let (tg, pg) = (
-        hv(SYS_GRP, matches!(hot, WIFI_I | VOL_I | BAT_I | DEV_I) || matches!(fly::open_kind(), Some(fly::Kind::Quick | fly::Kind::Volume | fly::Kind::Wifi))),
+        hv(SYS_GRP, matches!(hot, WIFI_I | VOL_I | BAT_I | DEV_I) || matches!(fly::open_kind(), Some(fly::Kind::Quick | fly::Kind::Volume | fly::Kind::Mixer | fly::Kind::Wifi))),
         press_t(WIFI_I).max(press_t(VOL_I)).max(press_t(BAT_I)),
     );
     if has_grp && (tg > 0.01 || pg > 0.0) {

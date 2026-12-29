@@ -71,13 +71,14 @@ pub(super) fn failed(e: Error) -> Outcome {
 }
 
 pub(super) unsafe fn finish(fo: &IFileOperation, r: Result<()>) -> Outcome {
+    // Check GetAnyOperationsAborted even when PerformOperations returned Err: cancelling on MTP/portable
+    // devices or conflict dialogs can return a provider HRESULT while marking the operation aborted.
+    let aborted = unsafe { fo.GetAnyOperationsAborted() }.is_ok_and(|a| a.as_bool());
     match r {
+        Err(_) if aborted => Outcome::Cancelled,
         Err(e) => failed(e),
-        Ok(()) => match unsafe { fo.GetAnyOperationsAborted() } {
-            Ok(aborted) if aborted.as_bool() => Outcome::Cancelled,
-            Ok(_) => Outcome::Done,
-            Err(e) => Outcome::Failed(error_text(&e)),
-        },
+        Ok(()) if aborted => Outcome::Cancelled,
+        Ok(()) => Outcome::Done,
     }
 }
 
@@ -100,10 +101,15 @@ pub(super) struct Deleted {
     failure: Option<(HRESULT, Option<PathBuf>)>,
 }
 
+pub(super) fn path_key(p: &std::path::Path) -> String {
+    p.to_string_lossy().trim_end_matches(['\\', '/']).to_lowercase()
+}
+
 #[implement(IFileOperationProgressSink)]
 pub(super) struct DeleteSink {
     items: std::sync::Arc<std::sync::Mutex<Deleted>>,
     job: std::sync::Arc<crate::jobs::Progress>,
+    top_level: std::collections::HashSet<String>,
 }
 
 impl DeleteSink {
@@ -116,7 +122,7 @@ impl DeleteSink {
 impl IFileOperationProgressSink_Impl for DeleteSink_Impl {
     fn StartOperations(&self) -> Result<()> { Ok(()) }
     fn FinishOperations(&self, hr: HRESULT) -> Result<()> {
-        if hr.is_err() { self.items.lock().unwrap().failure.get_or_insert((hr, None)); }
+        if hr.is_err() { self.items.lock().unwrap_or_else(|e| e.into_inner()).failure.get_or_insert((hr, None)); }
         Ok(())
     }
     fn PreRenameItem(&self, _: u32, _: Ref<IShellItem>, _: &PCWSTR) -> Result<()> { Ok(()) }
@@ -125,15 +131,27 @@ impl IFileOperationProgressSink_Impl for DeleteSink_Impl {
     fn PostMoveItem(&self, _: u32, _: Ref<IShellItem>, _: Ref<IShellItem>, _: &PCWSTR, _: HRESULT, _: Ref<IShellItem>) -> Result<()> { Ok(()) }
     fn PreCopyItem(&self, _: u32, _: Ref<IShellItem>, _: Ref<IShellItem>, _: &PCWSTR) -> Result<()> { Ok(()) }
     fn PostCopyItem(&self, _: u32, _: Ref<IShellItem>, _: Ref<IShellItem>, _: &PCWSTR, _: HRESULT, _: Ref<IShellItem>) -> Result<()> { Ok(()) }
-    fn PreDeleteItem(&self, _: u32, _: Ref<IShellItem>) -> Result<()> { self.wait() }
+    fn PreDeleteItem(&self, _: u32, psiitem: Ref<IShellItem>) -> Result<()> {
+        if !self.top_level.is_empty() {
+            if let Some(p) = psiitem.ok().ok().and_then(|it| unsafe { name_of(it, SIGDN_DESKTOPABSOLUTEPARSING).map(PathBuf::from) }) {
+                if let Ok(mut s) = self.job.current.lock() {
+                    *s = p.file_name().map_or_else(|| p.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned());
+                }
+            }
+        }
+        self.wait()
+    }
     fn PostDeleteItem(&self, _: u32, psiitem: Ref<IShellItem>, hrdelete: HRESULT, psinewlycreated: Ref<IShellItem>) -> Result<()> {
         let path = |it: &IShellItem| unsafe { name_of(it, SIGDN_DESKTOPABSOLUTEPARSING).map(PathBuf::from) };
         let source = psiitem.ok().ok().and_then(path);
         if hrdelete.is_err() {
-            self.items.lock().unwrap().failure.get_or_insert((hrdelete, source));
+            self.items.lock().unwrap_or_else(|e| e.into_inner()).failure.get_or_insert((hrdelete, source));
         } else if hrdelete != COPYENGINE_S_USER_IGNORED {
             let created = psinewlycreated.ok().ok().and_then(path);
-            let mut items = self.items.lock().unwrap();
+            if source.as_ref().is_some_and(|s| self.top_level.contains(&path_key(s))) {
+                self.job.files.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+            let mut items = self.items.lock().unwrap_or_else(|e| e.into_inner());
             items.deleted.extend(source);
             items.new_paths.extend(created);
         }

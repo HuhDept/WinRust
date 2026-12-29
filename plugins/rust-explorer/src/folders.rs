@@ -287,9 +287,10 @@ pub(super) fn visited(dir: &Path) {
     if no_folder(dir) { return; }
     let mut c = synced();
     let day = today();
-    let (_, i) = entry_index(&mut c, dir, day);
+    let (key, i) = entry_index(&mut c, dir, day);
     (c.v[i].score, c.v[i].day) = (c.v[i].score_on(day) + 1.0, day);
     c.dirty = true;
+    listing::pictures::visited(key, |name| c.index.get(name).map_or(0.0, |&i| c.v[i].score_on(day)));
     drop(c);
     schedule_flush();
 }

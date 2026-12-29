@@ -237,7 +237,7 @@ pub(crate) fn current_edge() -> workarea::Edge {
     }
 }
 
-mod clock_width;
+pub(crate) mod clock_width;
 mod draw;
 mod fades;
 mod layout;

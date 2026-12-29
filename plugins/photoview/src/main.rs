@@ -34,7 +34,7 @@ use windows_sys::Win32::{
 };
 
 pub const EXTS: [&str; 11] = winrust_common::assoc::PV_EXTS;
-pub(crate) const WM_IMG: u32 = WM_APP + 1; // lparam = Box<(u32, Result<(Img, bool), String>)>
+pub(crate) const WM_IMG: u32 = WM_APP + 1; // lparam = Box<ahead::Loaded>
 pub(crate) const WM_SCALED: u32 = WM_APP + 2; // lparam = Box<(u32, cache::ScaleKey, Vec<u8>)>
 pub(crate) const TIMER_HQ: usize = 1;
 pub(crate) const HQ_DELAY_MS: u32 = 80;
@@ -51,6 +51,7 @@ pub(crate) struct App {
     pub(crate) files: Vec<PathBuf>,
     pub(crate) idx: usize,
     pub(crate) img: Option<Arc<decode::Img>>,
+    pub(crate) shown_stamp: Option<ahead::Stamp>,
     pub(crate) anim_pbgra: Option<Arc<decode::Img>>, // unrotated premultiplied frame of a translucent animation, for printing
     pub(crate) has_alpha: bool, // current picture had translucent pixels composited over BG
     pub(crate) note: String,
@@ -105,6 +106,7 @@ pub(crate) fn load(hwnd: HWND) {
         a.small.clear();
         a.immediate_hq = true;
         a.note = "...".into();
+        a.shown_stamp = None;
         a.files.get(a.idx).is_some()
     });
     GEN.fetch_add(1, Relaxed); // also drops a decode still running for a picture that is gone
@@ -130,8 +132,10 @@ pub(crate) fn start_decode(hwnd: HWND) {
     let (h, ahead) = (hwnd as isize, ahead::take(&path));
     std::thread::spawn(move || {
         decode::com_init();
-        let r = ahead::picture(ahead, &path).map_or_else(|| decode::decode_with_alpha(&path.to_string_lossy(), BG, decode::MAX_PIXELS).map_err(|e| e.message()), Ok);
-        unsafe { PostMessageW(h as HWND, WM_IMG, 0, Box::into_raw(Box::new((g, r))) as isize) };
+        let (stamp, cached) = ahead::picture(ahead, &path);
+        let r = cached.map_or_else(|| decode::decode_with_alpha(&path.to_string_lossy(), BG, decode::MAX_PIXELS).map_err(|e| e.message()), Ok);
+        let loaded: ahead::Loaded = (g, stamp, r);
+        unsafe { PostMessageW(h as HWND, WM_IMG, 0, Box::into_raw(Box::new(loaded)) as isize) };
         anim::play(h, g, &path, BG);
     });
 }

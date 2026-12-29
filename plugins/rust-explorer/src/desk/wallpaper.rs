@@ -196,6 +196,7 @@ pub unsafe fn context_menu(h: HWND, list: HWND, lp: LPARAM) {
         match sh::show(h, one, &extra, Some(at), false) {
             Ok(sh::MenuChoice::Custom(MENU_PROPERTIES)) => properties(&path),
             Ok(sh::MenuChoice::Custom(MENU_SHORTCUT_DESKTOP)) => crate::shortcuts_on_desktop(h, one),
+            Ok(sh::MenuChoice::EmptyBin) => recycle::empty_from_menu(h),
             _ => {}
         }
     } else {

@@ -83,10 +83,66 @@ pub(crate) const fn side_width(d: i32, titles: bool) -> i32 {
     if titles { 220 + 4 * d } else { 60 + d }
 }
 
-/// The icon size of a titled row `row` px high: rows get lower as windows are added, and the icon stays inside.
-pub(crate) const fn side_icon(row: i32, icon_px: i32, air: i32) -> i32 {
-    let room = if row > air { row - air } else { 1 };
-    if icon_px < room { icon_px } else { room }
+/// The air a side bar can afford on each side of an app icon: the spacing setting's air, capped by what the
+/// axis affords per button (`(room + gap) / n - gap` is the largest pitch that fits whole). A crowded axis
+/// gives up air before icon size (#4066).
+pub(crate) const fn side_air(icon_px: i32, spacing_air: i32, room: i32, n: i32, gap: i32) -> i32 {
+    let spacing_air = if spacing_air > 0 { spacing_air } else { 0 };
+    if n <= 0 || room <= 0 {
+        return spacing_air;
+    }
+    let afford_air = ((room + gap) / n - gap - icon_px) / 2;
+    if afford_air < 0 {
+        0
+    } else if afford_air < spacing_air {
+        afford_air
+    } else {
+        spacing_air
+    }
+}
+
+/// Cell of one icon-only side-bar button: `compact_slot` at the pitch the axis can afford. The main bar
+/// (`buttons::layout::measured`) and the secondary side bars (`second::slots`) share it — pitch, air and
+/// gap alike — so equal rooms give equal cells at every icon size and spacing (#4066).
+pub(crate) const fn side_cell(n: i32, room: i32, gap: i32, icon_px: i32, spacing_air: i32, min_w: i32) -> i32 {
+    compact_slot(n, room, gap, compact_width(icon_px, side_air(icon_px, spacing_air, room, n, gap)), min_w)
+}
+
+/// (along-axis start, size) of `n` buttons on an untitled side bar `width` px long, the last `side` px
+/// holding the end groups: `side_cell` at the caller's gap/air, centred (or from the start when `left`)
+/// without running into the end groups. Pure: the caller scales `gap`, `icon` and `air` alike (#4066).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn side_slots(width: i32, n: usize, side: i32, gap: i32, icon: i32, air: i32, min_w: i32, left: bool) -> Vec<(i32, i32)> {
+    if n == 0 {
+        return Vec::new();
+    }
+    let room = (width - side - 2 * gap).max(1);
+    let bh = side_cell(n as i32, room, gap, icon, air, min_w);
+    let used = n as i32 * (bh + gap) - gap;
+    let top = if left { gap } else { ((width - used) / 2).min(width - side - gap - used).max(gap) };
+    (0..n).map(|i| (top + i as i32 * (bh + gap), bh)).collect()
+}
+
+/// Air kept around a drawn side-bar icon: the spacing setting's air, shrunk to what its cell affords beside
+/// the icon, so a squeezed cell gives up air before it gives up the chosen icon size (#4066).
+pub(crate) const fn side_paint_air(want: i32, cell: i32, spacing_air: i32) -> i32 {
+    let spacing_air = if spacing_air > 0 { spacing_air } else { 0 };
+    let afford = if cell > want { (cell - want) / 2 } else { 0 };
+    if afford < spacing_air { afford } else { spacing_air }
+}
+
+/// Drawn size of an icon-only side-bar button icon: the size asked for (`want`, already scaled), shrunk to
+/// fit its cell along the axis (keeping `air` px free on both sides) and across the bar, where `cross` is
+/// the drawable band itself (already inside the side padding), and never below `floor` — except that the
+/// result never exceeds what the cell and the band afford, so a degenerate rect cannot overflow (#4066).
+/// The main and secondary side bars, titled or not, draw by this one rule.
+pub(crate) const fn side_compact_icon(want: i32, cell: i32, cross: i32, air: i32, floor: i32) -> i32 {
+    let in_cell = if cell > 2 * air { cell - 2 * air } else { 1 };
+    let in_cross = if cross > 0 { cross } else { 1 };
+    let avail = if in_cell < in_cross { in_cell } else { in_cross };
+    let drawn = if want < avail { want } else { avail };
+    let floor = if floor < avail { floor } else { avail };
+    if drawn < floor { floor } else { drawn }
 }
 
 /// Width of each app cell in the Oxid dock: natural `cell` while `apps_n * cell <= room`, otherwise shrunk to fit `room`
@@ -118,11 +174,71 @@ mod tests {
         assert!(side_width(-12, true) < side_width(-6, true) && side_width(0, true) < side_width(8, true));
     }
 
+    /// The drawn icon of a side-bar button at `icon` px in a cell from `side_cell`, by the paint rule.
+    fn drawn(n: i32, room: i32, gap: i32, icon: i32, spacing: i32, cross: i32) -> i32 {
+        let cell = side_cell(n, room, gap, icon, spacing, 16);
+        side_compact_icon(icon, cell, cross, side_paint_air(icon, cell, spacing), 12)
+    }
+
     #[test]
-    fn the_icon_of_a_titled_row_shrinks_with_the_row() {
-        assert_eq!(side_icon(40, 20, 2), 20); // room to spare: the size asked for
-        assert_eq!(side_icon(22, 20, 2), 20);
-        assert_eq!(side_icon(16, 20, 2), 14);
-        assert_eq!(side_icon(1, 20, 2), 1);
+    fn both_side_bars_share_one_pitch_and_the_chosen_size_flows_through() {
+        // The main layout and the secondary slots both call `side_cell` with `bar_gap()` and the spacing
+        // air, so equal rooms mean equal cells (and drawn icons) at every offered size — including the
+        // reporter's crowded case: 30 buttons in 900 px at gap 4 used to squeeze the main bar to a 22 px
+        // icon and the secondary to 24 px (#4066).
+        for icon in [16, 20, 24, 28, 32] {
+            for spacing in [4, 8, 14] {
+                let cell = side_cell(30, 900, 4, icon, spacing, 16);
+                assert!(cell >= 16, "icon {icon} spacing {spacing}: cell {cell}");
+            }
+        }
+        assert_eq!(side_cell(30, 900, 4, 24, 8, 16), 26);
+        assert_eq!(drawn(30, 900, 4, 24, 8, 48), 24);
+        // the drawn size never shrinks when the chosen size grows, crowded or not:
+        let sizes: Vec<i32> = [16, 20, 24, 28, 32].into_iter().map(|icon| drawn(30, 900, 4, icon, 8, 48)).collect();
+        assert_eq!(sizes, [16, 20, 24, 26, 26]);
+        assert!(sizes.windows(2).all(|w| w[0] <= w[1]), "{sizes:?}");
+    }
+
+    #[test]
+    fn the_spacing_setting_moves_side_bar_cells_when_the_axis_allows() {
+        // 10 buttons in 900 px: every spacing's pitch fits whole, so wider spacing means taller cells.
+        let cells: Vec<i32> = [4, 8, 14].into_iter().map(|air| side_cell(10, 900, 4, 24, air, 16)).collect();
+        assert_eq!(cells, [32, 40, 52]);
+        // crowded, the axis caps the air instead: no spacing asks for more pitch than the axis affords.
+        assert_eq!(side_air(24, 14, 900, 30, 4), 1);
+        assert_eq!(side_air(24, 8, 900, 30, 4), 1);
+        assert_eq!(side_air(32, 8, 900, 30, 4), 0);
+        assert_eq!(side_air(24, 8, 0, 30, 4), 8); // no room known: the setting stands
+    }
+
+    #[test]
+    fn a_titled_side_bar_draws_the_chosen_icon_size() {
+        // gap 2 is `bar_gap()` for titled bars; the band is the titled bar's width minus its 6 px paddings.
+        // Under Auto the old code capped titled icons at the labeled cap (20 px at 100%) whatever the bar
+        // size said; now they follow the chosen size, bounded only by the row height and the band (#4066).
+        assert_eq!(drawn(10, 900, 2, 24, 8, 208), 24);
+        assert_eq!(drawn(10, 900, 2, 32, 8, 208), 32);
+        // crowded titled rows shrink the drawn icon with the row, never past the band:
+        assert_eq!(drawn(50, 900, 2, 24, 8, 208), 16);
+        assert!(drawn(50, 900, 2, 32, 8, 208) <= 208);
+    }
+
+    #[test]
+    fn a_side_icon_fits_its_cell_the_bar_and_a_floor() {
+        assert_eq!(side_compact_icon(24, 28, 60, 2, 12), 24); // fits whole
+        assert_eq!(side_compact_icon(24, 20, 60, 2, 12), 16); // squeezed cell: 20 - 2 * 2
+        assert_eq!(side_compact_icon(24, 40, 20, 2, 12), 20); // the band itself: 20
+        assert_eq!(side_compact_icon(24, 40, 100, 2, 12), 24);
+        assert_eq!(side_compact_icon(24, 10, 60, 2, 12), 6); // below the floor: the cell wins, no overflow
+        // degenerate rects: the result never exceeds the cell or the band affordances
+        for (cell, cross) in [(0, 60), (60, 0), (0, 0), (-5, 60), (60, -5), (4, 4), (10, 8)] {
+            let got = side_compact_icon(24, cell, cross, 2, 12);
+            assert!(got <= cell.max(1) && got <= cross.max(1), "cell {cell} cross {cross}: {got}");
+        }
+        assert_eq!(side_compact_icon(24, 0, 0, 2, 12), 1);
+        assert_eq!(side_paint_air(24, 40, 8), 8); // room to spare: the setting's air
+        assert_eq!(side_paint_air(24, 28, 8), 2); // squeezed cell: air gives way first
+        assert_eq!(side_paint_air(24, 20, 8), 0); // cell below the icon: no air left to give
     }
 }
