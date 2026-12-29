@@ -36,7 +36,7 @@ pub(super) const NO_TOASTS_FILE: &str = "topbar-no-toasts.txt";
 pub(super) fn toast_mode_index(v: u32) -> usize { match v { 0 => 0, 2 => 1, _ => 2 } }
 pub(super) fn toast_mode_value(index: usize) -> u32 { match index { 0 => 0, 1 => 2, _ => 1 } }
 pub(super) fn start_logo_index(raw: u32) -> usize {
-    match raw { 1 => 1, 2 => 2, _ => 0 }
+    match raw { 1 => 1, 2 => 2, 3 => 3, _ => 0 }
 }
 
 pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
@@ -153,6 +153,7 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
             t!("Как в теме", "Follow theme", ja: "テーマに従う", pt: "Seguir tema", zh: "跟随主题", cs: "Podle motivu", es: "Seguir tema", de: "Design folgen", fr: "Selon le thème", tr: "Temaya göre", tw: "跟隨佈景主題", ko: "테마에 따름", uk: "Як у темі", pl: "Zgodnie z motywem").into(),
             t!("Windows 10", "Windows 10", ja: "Windows 10", pt: "Windows 10", zh: "Windows 10", cs: "Windows 10", es: "Windows 10", de: "Windows 10", fr: "Windows 10", tr: "Windows 10", tw: "Windows 10", ko: "Windows 10", uk: "Windows 10", pl: "Windows 10").into(),
             t!("Windows 11", "Windows 11", ja: "Windows 11", pt: "Windows 11", zh: "Windows 11", cs: "Windows 11", es: "Windows 11", de: "Windows 11", fr: "Windows 11", tr: "Windows 11", tw: "Windows 11", ko: "Windows 11", uk: "Windows 11", pl: "Windows 11").into(),
+            t!("Свой…", "Custom…", ar: "مخصص…", ja: "カスタム…", pt: "Personalizado…", zh: "自定义…", cs: "Vlastní…", es: "Personalizado…", de: "Benutzerdefiniert…", fr: "Personnalisé…", tr: "Özel…", tw: "自訂…", ko: "사용자 지정…", uk: "Власний…", pl: "Własne…").into(),
         ], Some(start_logo_index(read_opt("topbar-start-icon.txt")))),
         32 => (vec![
             t!("Справа", "Right", ar: "يمين", ja: "右", pt: "Direita", zh: "右侧", es: "Derecha", de: "Rechts", fr: "Droite", tr: "Sağ", tw: "右側", ko: "오른쪽", uk: "Справа", pl: "Po prawej").into(),
@@ -167,7 +168,7 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
     }
 }
 
-pub(super) fn choose(id: u8, i: usize) {
+pub(super) fn choose(owner: HWND, id: u8, i: usize) {
     match id {
         0 => write_opt("topbar-island-notch.txt", i.min(1) as u32, 0),
         1 => {
@@ -203,7 +204,7 @@ pub(super) fn choose(id: u8, i: usize) {
         24 => { let f = clock_format(); set_clock_format(ClockFormat { hour: [0, 12, 24].get(i).copied().unwrap_or(0), ..f }); }
         25 => { let f = clock_format(); set_clock_format(ClockFormat { date: i.min(3) as u8, ..f }); }
         29 => write_opt(super::HIDE_SLIDE_FILE, if i <= 2 { i as u32 } else { 0 }, 0),
-        30 => write_opt("topbar-start-icon.txt", match i { 1 => 1, 2 => 2, _ => 0 }, 0),
+        30 => if i == 3 { super::start_icon::pick_and_apply(owner); } else { write_opt("topbar-start-icon.txt", match i { 1 => 1, 2 => 2, _ => 0 }, 0); },
         32 => write_opt("topbar-notify-side.txt", i.min(1) as u32, 0),
         34 => write_opt(NO_TOASTS_FILE, toast_mode_value(i), 0),
         _ => { super::editors::extra_choose(id, i); }
