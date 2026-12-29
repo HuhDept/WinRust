@@ -176,7 +176,7 @@ pub(crate) fn refresh_status() {
             t.retain(|x| {
                 let alive = IsWindow(x.hwnd) != 0;
                 if !alive {
-                    DestroyIcon(x.icon);
+                    tray::free_icon(x.icon);
                 }
                 alive
             });
@@ -268,7 +268,7 @@ pub(crate) fn prune_eject_icons() {
             let n = t.len();
             t.retain(|x| {
                 if is_hotplug_window(x.hwnd) {
-                    DestroyIcon(x.icon);
+                    tray::free_icon(x.icon);
                     false
                 } else {
                     true

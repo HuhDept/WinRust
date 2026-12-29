@@ -33,6 +33,15 @@ pub(super) fn icons(hwnd: HWND) -> Vec<usize> {
     TAPPS.with_borrow(|t| (0..t.len()).filter(|&i| !t[i].hidden && keys.contains(&t[i].key)).collect())
 }
 
+/// The icons these bars show, one bar after another.
+pub(crate) unsafe fn tray_drawn() -> Vec<usize> {
+    if crate::mac_dock() {
+        return bars().into_iter().flat_map(|(w, _)| dock::as_dock(w, |_| tray::bar_idx())).collect();
+    }
+    if crate::opt(crate::Opt::SecondNoTray) != 0 { return Vec::new(); }
+    bars().into_iter().flat_map(|(w, _)| icons(w)).collect()
+}
+
 // An empty key marks an explicitly empty tray. Removing the last icon must not
 // switch the bar back to mirroring the primary monitor.
 pub(super) fn customize(file: &str, monitor: [i32; 4], initial: &[String], key: &str) -> String {
