@@ -110,9 +110,15 @@ pub enum Style {
     Sakura,     // blush pink, light, with soft glows
     Lagoon,     // deep turquoise, dark, with soft glows
     Caelestia,  // a side bar on the left inside a rounded screen frame, coloured from the wallpaper
+    WinXpClassic,  // Windows XP (Classic): Luna Blue preview preset
+    Win7Classic,   // Windows 7 (Classic): Aero Glass Sky preview preset
+    Win8Classic,   // Windows 8 (Classic): Metro 1.0 flat preview preset
+    Win81Classic,  // Windows 8.1 (Classic): Modern UI 1.5 preview preset
+    Win10Classic,  // Windows 10 (Classic): Fluent Wave 1 Dark preview preset
+    Win11Classic,  // Windows 11 (Classic): Fluent 2 Light preview preset
 }
 
-pub const ALL: [Style; 15] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7, Style::Win7Dark, Style::Win11Light, Style::Win11Dark, Style::Mac, Style::Sakura, Style::Lagoon, Style::Caelestia];
+pub const ALL: [Style; 21] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7, Style::Win7Dark, Style::Win11Light, Style::Win11Dark, Style::Mac, Style::Sakura, Style::Lagoon, Style::Caelestia, Style::WinXpClassic, Style::Win7Classic, Style::Win8Classic, Style::Win81Classic, Style::Win10Classic, Style::Win11Classic];
 
 impl Style {
     pub fn name(self) -> &'static str {
@@ -132,6 +138,12 @@ impl Style {
             Style::Win11Light => "win11-light",
             Style::Win11Dark => "win11-dark",
             Style::Mac => "oxid",
+            Style::WinXpClassic => "winxp-classic",
+            Style::Win7Classic => "win7-classic",
+            Style::Win8Classic => "win8-classic",
+            Style::Win81Classic => "win81-classic",
+            Style::Win10Classic => "win10-classic",
+            Style::Win11Classic => "win11-classic",
         }
     }
     /// The name the user sees.
@@ -152,6 +164,12 @@ impl Style {
             Style::Caelestia => "Caelestia",
             Style::Sakura => crate::t!("Сакура", "Sakura", ar: "ساكورا", ja: "さくら", pt: "Sakura", zh: "樱花", es: "Sakura", tw: "櫻花", uk: "Сакура", fr: "Sakura", de: "Sakura", tr: "Sakura", ko: "벚꽃", pl: "Sakura"),
             Style::Lagoon => crate::t!("Лагуна", "Lagoon", ar: "لاغون", ja: "ラグーン", pt: "Lagoa", zh: "泻湖", es: "Laguna", tw: "潟湖", uk: "Лагуна", fr: "Lagon", de: "Lagune", tr: "Lagün", ko: "라군", pl: "Laguna"),
+            Style::WinXpClassic => crate::t!("Windows XP (Classic)", "Windows XP (Classic)", ar: "Windows XP (Classic)", ja: "Windows XP (Classic)", pt: "Windows XP (Classic)", zh: "Windows XP (Classic)", es: "Windows XP (Classic)", tw: "Windows XP (Classic)", ko: "Windows XP (Classic)", uk: "Windows XP (Classic)", de: "Windows XP (Classic)", pl: "Windows XP (Classic)"),
+            Style::Win7Classic => crate::t!("Windows 7 (Classic)", "Windows 7 (Classic)", ar: "Windows 7 (Classic)", ja: "Windows 7 (Classic)", pt: "Windows 7 (Classic)", zh: "Windows 7 (Classic)", es: "Windows 7 (Classic)", tw: "Windows 7 (Classic)", ko: "Windows 7 (Classic)", uk: "Windows 7 (Classic)", de: "Windows 7 (Classic)", pl: "Windows 7 (Classic)"),
+            Style::Win8Classic => crate::t!("Windows 8 (Classic)", "Windows 8 (Classic)", ar: "Windows 8 (Classic)", ja: "Windows 8 (Classic)", pt: "Windows 8 (Classic)", zh: "Windows 8 (Classic)", es: "Windows 8 (Classic)", tw: "Windows 8 (Classic)", ko: "Windows 8 (Classic)", uk: "Windows 8 (Classic)", de: "Windows 8 (Classic)", pl: "Windows 8 (Classic)"),
+            Style::Win81Classic => crate::t!("Windows 8.1 (Classic)", "Windows 8.1 (Classic)", ar: "Windows 8.1 (Classic)", ja: "Windows 8.1 (Classic)", pt: "Windows 8.1 (Classic)", zh: "Windows 8.1 (Classic)", es: "Windows 8.1 (Classic)", tw: "Windows 8.1 (Classic)", ko: "Windows 8.1 (Classic)", uk: "Windows 8.1 (Classic)", de: "Windows 8.1 (Classic)", pl: "Windows 8.1 (Classic)"),
+            Style::Win10Classic => crate::t!("Windows 10 (Classic)", "Windows 10 (Classic)", ar: "Windows 10 (Classic)", ja: "Windows 10 (Classic)", pt: "Windows 10 (Classic)", zh: "Windows 10 (Classic)", es: "Windows 10 (Classic)", tw: "Windows 10 (Classic)", ko: "Windows 10 (Classic)", uk: "Windows 10 (Classic)", de: "Windows 10 (Classic)", pl: "Windows 10 (Classic)"),
+            Style::Win11Classic => crate::t!("Windows 11 (Classic)", "Windows 11 (Classic)", ar: "Windows 11 (Classic)", ja: "Windows 11 (Classic)", pt: "Windows 11 (Classic)", zh: "Windows 11 (Classic)", es: "Windows 11 (Classic)", tw: "Windows 11 (Classic)", ko: "Windows 11 (Classic)", uk: "Windows 11 (Classic)", de: "Windows 11 (Classic)", pl: "Windows 11 (Classic)"),
         }
     }
     /// Unknown or empty text (no file yet, a hand edit) is the normal style.
@@ -170,9 +188,9 @@ impl Style {
     pub fn beta(self) -> bool {
         matches!(self, Style::Win98 | Style::Mac)
     }
-    /// The Windows 7 look family: the Win7 style and its dark version share the taskbar, buttons, Start menu and tools.
+    /// The Windows 7 look family: the Win7 style, its dark version, and the Win7 Classic preset share the taskbar, buttons, Start menu and tools.
     pub fn is_win7(self) -> bool {
-        matches!(self, Style::Win7 | Style::Win7Dark)
+        matches!(self, Style::Win7 | Style::Win7Dark | Style::Win7Classic)
     }
     /// Frosted glass: the bar and its panels blur what is behind them (DWM acrylic), drawn on black that DWM keys out.
     pub fn glass(self) -> bool {
@@ -191,7 +209,7 @@ impl Style {
     }
     /// Dark text on a light background.
     pub fn light(self) -> bool {
-        matches!(self, Style::Road | Style::Win98 | Style::Win11Light | Style::Sakura) || (self == Style::Mac && mac_light()) || (self == Style::Caelestia && scheme::light())
+        matches!(self, Style::Road | Style::Win98 | Style::Win11Light | Style::Sakura | Style::WinXpClassic | Style::Win11Classic) || (self == Style::Mac && mac_light()) || (self == Style::Caelestia && scheme::light())
     }
 }
 

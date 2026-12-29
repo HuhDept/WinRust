@@ -204,6 +204,99 @@ pub fn preset_for(style: Style) -> ThemePreset {
             p.extras.island_dashboard = true;
             p
         }
+        Style::WinXpClassic => {
+            let mut p = default_preset(style, true);
+            p.surface.bar_surface = BarSurfaceKind::Solid;
+            p.surface.window_chrome = ChromeKind::Win98Bevel;
+            p.chrome.corners = CornerMode::Round;
+            p.chrome.font = FontSpec::Tahoma;
+            p.chrome.icon_look = IconLook::Classic98;
+            p.bar.align_left = Some(true);
+            p.bar.start_left = true;
+            p.bar.search_mode = SearchMode::Hidden;
+            p.bar.show_desktop_sliver = false;
+            p.start.mode = StartMenuKind::Win7;
+            p.start.logo = StartLogoKind::Win98Flag;
+            p
+        }
+        Style::Win7Classic => {
+            let mut p = default_preset(style, false);
+            p.surface.bar_surface = BarSurfaceKind::Win7Aero;
+            p.surface.window_chrome = ChromeKind::Win7Gloss;
+            p.chrome.corners = CornerMode::Round;
+            p.chrome.font = FontSpec::SystemSans;
+            p.chrome.icon_look = IconLook::Aero7;
+            p.bar.tools_placement = ToolsPlacement::Win7Dropdown;
+            p.bar.label_combine = LabelCombineMode::Titles;
+            p.bar.align_left = Some(true);
+            p.bar.start_left = true;
+            p.bar.gear_on_bar = false;
+            p.bar.show_desktop_sliver = true;
+            p.start.mode = StartMenuKind::Win7;
+            p.start.logo = StartLogoKind::Win7Orb;
+            p
+        }
+        Style::Win8Classic => {
+            let mut p = default_preset(style, false);
+            p.surface.bar_surface = BarSurfaceKind::Solid;
+            p.surface.window_chrome = ChromeKind::Modern;
+            p.chrome.corners = CornerMode::Square;
+            p.chrome.font = FontSpec::SystemSans;
+            p.chrome.icon_look = IconLook::Fluent;
+            p.bar.align_left = Some(true);
+            p.bar.start_left = true;
+            p.bar.search_mode = SearchMode::Hidden;
+            p.bar.show_desktop_sliver = true;
+            p.start.mode = StartMenuKind::Metro;
+            p.start.logo = StartLogoKind::Win11;
+            p
+        }
+        Style::Win81Classic => {
+            let mut p = default_preset(style, false);
+            p.surface.bar_surface = BarSurfaceKind::Solid;
+            p.surface.window_chrome = ChromeKind::Modern;
+            p.chrome.corners = CornerMode::Square;
+            p.chrome.font = FontSpec::SystemSans;
+            p.chrome.icon_look = IconLook::Fluent;
+            p.bar.tools_placement = ToolsPlacement::RightBeforeTray;
+            p.bar.align_left = Some(true);
+            p.bar.start_left = true;
+            p.bar.show_desktop_sliver = true;
+            p.start.mode = StartMenuKind::Metro;
+            p.start.logo = StartLogoKind::Win11;
+            p
+        }
+        Style::Win10Classic => {
+            let mut p = default_preset(style, false);
+            p.surface.bar_surface = BarSurfaceKind::Frosted;
+            p.surface.bar_opacity = 85;
+            p.surface.window_chrome = ChromeKind::Modern;
+            p.chrome.corners = CornerMode::Square;
+            p.chrome.font = FontSpec::SystemSans;
+            p.chrome.icon_look = IconLook::Fluent;
+            p.bar.align_left = Some(true);
+            p.bar.start_left = true;
+            p.bar.search_mode = SearchMode::Pill;
+            p.bar.show_desktop_sliver = true;
+            p.start.mode = StartMenuKind::Win11;
+            p.start.logo = StartLogoKind::Win11;
+            p
+        }
+        Style::Win11Classic => {
+            let mut p = default_preset(style, true);
+            p.surface.bar_surface = BarSurfaceKind::Frosted;
+            p.surface.window_chrome = ChromeKind::Modern;
+            p.chrome.corners = CornerMode::Round;
+            p.chrome.font = FontSpec::SystemSans;
+            p.chrome.icon_look = IconLook::Fluent;
+            p.bar.align_left = Some(false);
+            p.bar.start_left = false;
+            p.bar.search_mode = SearchMode::Pill;
+            p.bar.show_desktop_sliver = true;
+            p.start.mode = StartMenuKind::Win11;
+            p.start.logo = StartLogoKind::Win11;
+            p
+        }
     }
 }
 
@@ -224,15 +317,23 @@ mod tests {
                 "corners mismatch for {s:?}"
             );
             assert_eq!(p.surface.backdrop == BackdropKind::LiquidGlass, s.glass(), "glass mismatch for {s:?}");
-            assert_eq!(p.start.mode == StartMenuKind::Win7, s.is_win7(), "win7 start mismatch for {s:?}");
+            assert_eq!(p.start.mode == StartMenuKind::Win7, s.is_win7() || s == Style::WinXpClassic, "win7 start mismatch for {s:?}");
             assert_eq!(p.bar.tools_placement == ToolsPlacement::Win7Dropdown, s.is_win7(), "win7 tools mismatch for {s:?}");
-            assert_eq!(p.bar.show_desktop_sliver, s.is_win7(), "show_desktop_sliver mismatch for {s:?}");
+            assert_eq!(
+                p.bar.show_desktop_sliver,
+                s.is_win7() || matches!(s, Style::Win8Classic | Style::Win81Classic | Style::Win10Classic | Style::Win11Classic),
+                "show_desktop_sliver mismatch for {s:?}"
+            );
             assert_eq!(p.bar.gear_on_bar, !s.is_win7(), "gear_on_bar mismatch for {s:?}");
             assert_eq!(p.start.show_vpn_tile, s != Style::Mac, "show_vpn_tile mismatch for {s:?}");
 
             // Static light styles match Style::light() directly; Adaptive/WallpaperDynamic default dark in pure preset.
             if p.palette.source == PaletteSource::Static {
-                assert_eq!(p.palette.light, matches!(s, Style::Road | Style::Win98 | Style::Win11Light | Style::Sakura), "light mismatch for {s:?}");
+                assert_eq!(
+                    p.palette.light,
+                    matches!(s, Style::Road | Style::Win98 | Style::Win11Light | Style::Sakura | Style::WinXpClassic | Style::Win11Classic),
+                    "light mismatch for {s:?}"
+                );
             }
 
             // Backdrops match Style::glows() / Road / Ruby / Mac.
@@ -247,7 +348,7 @@ mod tests {
             // Fonts match resolve_ui_face defaults.
             let expected_font = match s {
                 Style::Terminal => FontSpec::Monospace,
-                Style::Win98 => FontSpec::Tahoma,
+                Style::Win98 | Style::WinXpClassic => FontSpec::Tahoma,
                 Style::Mac => FontSpec::Inter,
                 _ => FontSpec::SystemSans,
             };
@@ -259,8 +360,8 @@ mod tests {
                 Style::Tiling => IconLook::Tiling,
                 Style::Road => IconLook::Road,
                 Style::Ruby => IconLook::Ruby,
-                Style::Win98 => IconLook::Classic98,
-                Style::Win7 | Style::Win7Dark => IconLook::Aero7,
+                Style::Win98 | Style::WinXpClassic => IconLook::Classic98,
+                Style::Win7 | Style::Win7Dark | Style::Win7Classic => IconLook::Aero7,
                 Style::Mac => IconLook::Oxid,
                 _ => IconLook::Fluent,
             };
@@ -270,5 +371,99 @@ mod tests {
         assert!(!preset_for(Style::Dock).bar.dock_reserves_space);
         assert_eq!(preset_for(Style::Win7Dark).surface.window_chrome, ChromeKind::Modern);
         assert_eq!(preset_for(Style::Win7Dark).surface.bar_surface, BarSurfaceKind::Win7Dark);
+    }
+
+    #[test]
+    fn windows_classic_preview_presets_declare_era_defaults_and_stay_fully_overridable() {
+        use crate::style::{UserOverrides, resolve};
+        let empty = UserOverrides::default();
+
+        let xp = preset_for(Style::WinXpClassic);
+        assert!(xp.palette.light);
+        assert_eq!(xp.surface.bar_surface, BarSurfaceKind::Solid);
+        assert_eq!(xp.surface.window_chrome, ChromeKind::Win98Bevel);
+        assert_eq!(xp.chrome.font, FontSpec::Tahoma);
+        assert_eq!(xp.chrome.icon_look, IconLook::Classic98);
+        assert_eq!(xp.bar.align_left, Some(true));
+        assert!(xp.bar.start_left);
+        assert_eq!(xp.bar.search_mode, SearchMode::Hidden);
+        assert!(!xp.bar.show_desktop_sliver);
+        assert_eq!(xp.start.mode, StartMenuKind::Win7);
+        assert_eq!(xp.start.logo, StartLogoKind::Win98Flag);
+
+        let w7 = preset_for(Style::Win7Classic);
+        assert!(!w7.palette.light);
+        assert_eq!(w7.surface.bar_surface, BarSurfaceKind::Win7Aero);
+        assert_eq!(w7.surface.window_chrome, ChromeKind::Win7Gloss);
+        assert_eq!(w7.chrome.corners, CornerMode::Round);
+        assert_eq!(w7.chrome.icon_look, IconLook::Aero7);
+        assert_eq!(w7.bar.tools_placement, ToolsPlacement::Win7Dropdown);
+        assert_eq!(w7.bar.label_combine, LabelCombineMode::Titles);
+        assert!(w7.bar.show_desktop_sliver);
+        assert_eq!(w7.start.mode, StartMenuKind::Win7);
+        assert_eq!(w7.start.logo, StartLogoKind::Win7Orb);
+
+        let w8 = preset_for(Style::Win8Classic);
+        assert!(!w8.palette.light);
+        assert_eq!(w8.surface.bar_surface, BarSurfaceKind::Solid);
+        assert_eq!(w8.chrome.corners, CornerMode::Square);
+        assert_eq!(w8.bar.search_mode, SearchMode::Hidden);
+        assert!(w8.bar.show_desktop_sliver);
+        assert_eq!(w8.start.mode, StartMenuKind::Metro);
+        assert_eq!(w8.start.logo, StartLogoKind::Win11);
+
+        let w81 = preset_for(Style::Win81Classic);
+        assert!(!w81.palette.light);
+        assert_eq!(w81.surface.bar_surface, BarSurfaceKind::Solid);
+        assert_eq!(w81.chrome.corners, CornerMode::Square);
+        assert_eq!(w81.bar.tools_placement, ToolsPlacement::RightBeforeTray);
+        assert!(w81.bar.show_desktop_sliver);
+        assert_eq!(w81.start.mode, StartMenuKind::Metro);
+        assert_eq!(w81.start.logo, StartLogoKind::Win11);
+
+        let w10 = preset_for(Style::Win10Classic);
+        assert!(!w10.palette.light);
+        assert_eq!(w10.surface.bar_surface, BarSurfaceKind::Frosted);
+        assert_eq!(w10.surface.bar_opacity, 85);
+        assert_eq!(w10.chrome.corners, CornerMode::Square);
+        assert_eq!(w10.bar.align_left, Some(true));
+        assert!(w10.bar.start_left);
+        assert_eq!(w10.bar.search_mode, SearchMode::Pill);
+        assert!(w10.bar.show_desktop_sliver);
+        assert_eq!(w10.start.mode, StartMenuKind::Win11);
+
+        let w11 = preset_for(Style::Win11Classic);
+        assert!(w11.palette.light);
+        assert_eq!(w11.surface.bar_surface, BarSurfaceKind::Frosted);
+        assert_eq!(w11.chrome.corners, CornerMode::Round);
+        assert_eq!(w11.bar.align_left, Some(false));
+        assert!(!w11.bar.start_left);
+        assert_eq!(w11.bar.search_mode, SearchMode::Pill);
+        assert!(w11.bar.show_desktop_sliver);
+        assert_eq!(w11.start.mode, StartMenuKind::Win11);
+
+        // Every classic preview preset stays 100% overridable without vetoes.
+        let ov = UserOverrides {
+            corners: Some(CornerMode::Round),
+            search_mode: Some(SearchMode::Icon),
+            start_mode: Some(StartMenuKind::Mac),
+            start_logo: Some(StartLogoKind::Terminal),
+            align_left: Some(false),
+            show_desktop_sliver: Some(false),
+            bar_opacity: Some(92),
+            ..Default::default()
+        };
+        for s in [Style::WinXpClassic, Style::Win7Classic, Style::Win8Classic, Style::Win81Classic, Style::Win10Classic, Style::Win11Classic] {
+            assert_eq!(Style::parse(s.name()), s);
+            assert!(s.title().contains("(Classic)"), "title for {s:?}");
+            let r = resolve(s, &empty, &ov, true);
+            assert_eq!(r.corners, CornerMode::Round);
+            assert_eq!(r.search_mode, SearchMode::Icon);
+            assert_eq!(r.start_mode, StartMenuKind::Mac);
+            assert_eq!(r.start_logo, StartLogoKind::Terminal);
+            assert!(!r.align_left);
+            assert!(!r.show_desktop_sliver);
+            assert_eq!(r.bar_opacity, 92);
+        }
     }
 }

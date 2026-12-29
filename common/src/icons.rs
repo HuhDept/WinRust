@@ -125,13 +125,13 @@ mod tests {
         assert_eq!((parse("a\r\n"), parse("b"), parse(""), parse("x")), (0, 1, 2, 2));
         for s in ALL {
             let expected = |light: bool| match s {
-                Style::Normal | Style::Dock | Style::Mac | Style::Win11Light | Style::Win11Dark | Style::Sakura | Style::Lagoon | Style::Caelestia => light as u16,
+                Style::Normal | Style::Dock | Style::Mac | Style::Win11Light | Style::Win11Dark | Style::Sakura | Style::Lagoon | Style::Caelestia | Style::Win8Classic | Style::Win81Classic | Style::Win10Classic | Style::Win11Classic => light as u16,
                 Style::Terminal => 2,
                 Style::Tiling => 3,
                 Style::Road => 4,
                 Style::Ruby => 5,
-                Style::Win98 => 6,
-                Style::Win7 | Style::Win7Dark => 7,
+                Style::Win98 | Style::WinXpClassic => 6,
+                Style::Win7 | Style::Win7Dark | Style::Win7Classic => 7,
             };
             assert_eq!(look(s, false), expected(false), "dark look mismatch for {s:?}");
             assert_eq!(look(s, true), expected(true), "light look mismatch for {s:?}");

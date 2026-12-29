@@ -12,7 +12,7 @@ use i18n::style::{
 };
 
 #[test]
-fn all_15_presets_without_overrides_match_legacy_bar_behavior_1_to_1() {
+fn all_presets_without_overrides_match_declared_bar_behavior_1_to_1() {
     let empty = UserOverrides::default();
     for s in ALL {
         let r = resolve(s, &empty, &empty, true);
@@ -21,13 +21,17 @@ fn all_15_presets_without_overrides_match_legacy_bar_behavior_1_to_1() {
         let is_dock = s == Style::Dock;
         let is_caelestia = s == Style::Caelestia;
 
-        assert_eq!(r.show_desktop_sliver, is_win7, "show_desktop_sliver {s:?}");
+        assert_eq!(
+            r.show_desktop_sliver,
+            is_win7 || matches!(s, Style::Win8Classic | Style::Win81Classic | Style::Win10Classic | Style::Win11Classic),
+            "show_desktop_sliver {s:?}"
+        );
         assert_eq!(
             matches!(r.bar_surface, BarSurfaceKind::Win7Aero | BarSurfaceKind::Win7Dark),
             is_win7,
             "win7_bar_surface {s:?}"
         );
-        assert_eq!(r.bar_surface == BarSurfaceKind::Win7Aero, s == Style::Win7, "win7_aero {s:?}");
+        assert_eq!(r.bar_surface == BarSurfaceKind::Win7Aero, matches!(s, Style::Win7 | Style::Win7Classic), "win7_aero {s:?}");
         assert_eq!(r.bar_surface == BarSurfaceKind::LiquidGlass, is_mac, "liquid_bar {s:?}");
         assert_eq!(r.bar_surface == BarSurfaceKind::Win98Bevel, s == Style::Win98, "win98 {s:?}");
         assert_eq!(r.bar_surface == BarSurfaceKind::CaelestiaBar, is_caelestia, "caelestia {s:?}");
@@ -43,7 +47,11 @@ fn all_15_presets_without_overrides_match_legacy_bar_behavior_1_to_1() {
         assert_eq!(labeled, is_win7, "labels_of {s:?}");
 
         let logo = resolve_start_logo(0, r.start_logo);
-        assert_eq!(logo, if s == Style::Win7 { ResolvedStartLogo::Win7Orb } else { ResolvedStartLogo::Win11 }, "start_logo {s:?}");
+        assert_eq!(
+            logo,
+            if matches!(s, Style::Win7 | Style::Win7Classic) { ResolvedStartLogo::Win7Orb } else { ResolvedStartLogo::Win11 },
+            "start_logo {s:?}"
+        );
 
         let expected_tools = if is_win7 {
             ToolsPlacement::Win7Dropdown
@@ -51,13 +59,17 @@ fn all_15_presets_without_overrides_match_legacy_bar_behavior_1_to_1() {
             ToolsPlacement::DockMinimal
         } else if is_caelestia {
             ToolsPlacement::CaelestiaVertical
+        } else if s == Style::Win81Classic {
+            ToolsPlacement::RightBeforeTray
         } else {
             ToolsPlacement::LeftLead
         };
-        let expected_start = if is_win7 {
+        let expected_start = if is_win7 || s == Style::WinXpClassic {
             StartMenuKind::Win7
         } else if is_mac {
             StartMenuKind::Mac
+        } else if matches!(s, Style::Win8Classic | Style::Win81Classic) {
+            StartMenuKind::Metro
         } else {
             StartMenuKind::Win11
         };

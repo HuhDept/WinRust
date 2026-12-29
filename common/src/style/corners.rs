@@ -65,7 +65,7 @@ mod tests {
     #[test]
     fn explicit_corner_override_wins_in_every_style_including_win98() {
         for s in ALL {
-            assert_eq!(square_with(s, Corners::Style), matches!(s, Style::Terminal | Style::Win98), "{s:?}");
+            assert_eq!(square_with(s, Corners::Style), matches!(s, Style::Terminal | Style::Win98 | Style::Win8Classic | Style::Win81Classic | Style::Win10Classic), "{s:?}");
             assert!(!square_with(s, Corners::Round), "round must win in {s:?}");
             assert!(square_with(s, Corners::Square), "square must win in {s:?}");
         }
