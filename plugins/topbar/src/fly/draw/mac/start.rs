@@ -226,14 +226,14 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
     let named = hint.is_empty();
     if named {
         let (ax, ay, d) = (sc(20), sc(h - 32) - sc(14), sc(28));
-        if !crate::mac::draw_avatar(dc, ax as f32, ay as f32, d as f32) {
+        if cfg!(test) || !crate::mac::draw_avatar(dc, ax as f32, ay as f32, d as f32) {
             crate::mac::fill_round(dc, ax as f32, ay as f32, d as f32, d as f32, d as f32 / 2.0, pal().text, 0.12);
             SelectObject(dc, f_gs);
             text(dc, "\u{E77B}", RECT { left: ax, top: ay, right: ax + d, bottom: ay + d }, pal().dim, DT_CENTER);
         }
     }
     SelectObject(dc, if named { f_txt } else { f_small });
-    let who = if named { crate::mac::user_name() } else { hint };
+    let who = if named && cfg!(test) { "Name".into() } else if named { crate::mac::user_name() } else { hint };
     // Hide the avatar while a power hint or confirmation is shown so long translations fit without truncation.
     text(dc, &who, r(if named { 58 } else { 20 }, h - 52, w - 16 - 44 * power_order().len() as i32 - 8, h - 12), if named { pal().text } else { pal().dim }, DT_LEFT | DT_END_ELLIPSIS);
 }

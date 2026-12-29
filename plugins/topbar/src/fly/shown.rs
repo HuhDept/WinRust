@@ -27,6 +27,6 @@ pub(crate) fn wide_high(k: Kind) -> (i32, i32) { (sc(size(k).0), sc(size(k).1)) 
 
 pub(crate) fn start() {
     let names = ["Calculator", "Camera", "Clock", "Drawing", "Files", "Games", "Holiday", "Letters", "Mail", "Map", "Music", "Notes", "Paint", "Photos", "Recipes", "Songs", "Terminal", "Travel", "Video", "Weather"];
-    *APPS.lock().unwrap() = names.map(|n| start::made_up(n)).into();
+    *APPS.lock().unwrap() = names.map(start::made_up).into();
     APPS_GEN.fetch_add(1, Release);
 }

@@ -195,7 +195,7 @@ fn swell(px: &mut [u32], (w, h): (i32, i32), t: f32) {
         let line = &src[(sy * w) as usize..((sy + 1) * w) as usize];
         for (p, &sx) in row.iter_mut().zip(&xs) {
             let c = if (0..w).contains(&sx) { line[sx as usize] } else { 0 };
-            *p = ((c >> 8 & 0x00FF_00FF) * a & 0xFF00_FF00) | ((c & 0x00FF_00FF) * a >> 8 & 0x00FF_00FF);
+            *p = (((c >> 8 & 0x00FF_00FF) * a) & 0xFF00_FF00) | ((((c & 0x00FF_00FF) * a) >> 8) & 0x00FF_00FF);
         }
     }
 }
