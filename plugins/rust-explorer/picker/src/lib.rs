@@ -1,24 +1,44 @@
-//! WinRust's Open dialog for one file, and the folder chooser. The caller of the first keeps its original picker as a fallback.
+//! WinRust's Open dialog for one file, and the folder chooser, in the look of WinRust Explorer. The caller of the first keeps
+//! its original picker as a fallback.
 #![allow(unsafe_op_in_unsafe_fn)]
+mod controls;
+mod crumbs;
 mod folder;
+mod host;
+mod keys;
+mod layout;
+mod list;
 mod listing;
-mod paint;
+mod look;
+mod places;
+mod run;
+mod strings;
+mod trail;
+mod window;
 
-use std::{cell::{Cell, RefCell}, path::{Path, PathBuf}, ptr::{null, null_mut}};
+use std::{cell::{Cell, RefCell}, path::{Path, PathBuf}, ptr::{null, null_mut}, rc::Rc, time::Duration};
 use windows_sys::Win32::{
-    Foundation::*, Graphics::{Dwm::DwmSetWindowAttribute, Gdi::*},
+    Foundation::*, Graphics::{Dwm::*, Gdi::*},
     System::LibraryLoader::GetModuleHandleW,
     UI::{Controls::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
-use winrust_common::{THIS_PC, style::{pal, style, ui_face, icon_face}, tr};
+use winrust_common::{THIS_PC, paint::fill, reg};
 
 pub use folder::choose_folder;
-use listing::Want;
+use listing::{Reader, Row, Want};
+use look::Look;
+pub use window::named_folder;
+use window::home;
 
-pub(crate) const READY: u32 = WM_APP+1;
+pub(crate) const READY: u32 = WM_APP+1; // the reader has an answer
+/// Something was pressed or chosen: wParam = control id | event << 16, lParam = what the event says. Posted by the window
+/// procedure and the parts to the message loop, which owns what is open.
 pub(crate) const ACTION: u32 = WM_APP+2;
+pub(crate) const ICONS: u32 = WM_APP+4; // the list has icons of its own to take
+pub(crate) const DRIVES: u32 = WM_APP+5; // the pane has the drives to take
+
 pub(crate) const UP: i32 = 1000;
-pub(crate) const LOCATION: i32 = 1001;
+pub(crate) const LOCATION: i32 = 1001; // the path as text; the crumbs lie over it until it has the focus
 pub(crate) const QUERY: i32 = 1002;
 pub(crate) const LIST: i32 = 1003;
 pub(crate) const NAME: i32 = 1004;
@@ -27,8 +47,19 @@ pub(crate) const STATUS: i32 = 1006;
 pub(crate) const NATIVE: i32 = 1007;
 pub(crate) const BACK: i32 = 1008;
 pub(crate) const NEW: i32 = 1009; // folders only
-pub(crate) const PLACE: i32 = 1010;
-pub(crate) const LAST_PLACE: i32 = PLACE+5;
+pub(crate) const PLACES: i32 = 1010;
+pub(crate) const FORWARD: i32 = 1011;
+pub(crate) const REFRESH: i32 = 1012;
+pub(crate) const CRUMBS: i32 = 1013;
+pub(crate) const HIDDEN: i32 = 1014; // no control: show or hide hidden files
+pub(crate) const LABEL: i32 = 1015; // "File name:"
+
+// events of LIST, PLACES and CRUMBS in an ACTION
+pub(crate) const SELECTED: u32 = 1; // LIST: another row, or none, is selected
+pub(crate) const OPENED: u32 = 2; // a row (double click, Enter), a place or a crumb (lParam = its index)
+pub(crate) const ORDERED: u32 = 3; // LIST: another sort order
+pub(crate) const RENAMED: u32 = 4; // LIST: a name was typed over a row's, see `list::renamed`
+
 pub(crate) const CLASS: &str = "WinRust.OpenPicker";
 
 pub(crate) fn w(text: &str) -> Vec<u16> { text.encode_utf16().chain(Some(0)).collect() }
@@ -41,171 +72,51 @@ pub enum Choice {
     Windows,
 }
 
+/// The window's state. It lives in `show`, and the window has its address.
 pub(crate) struct View {
-    pub(crate) dpi: Cell<i32>,
-    pub(crate) fonts: Cell<[HFONT; 2]>, // text, glyphs
-    pub(crate) surface: HBRUSH,
-    pub(crate) rows: RefCell<Vec<listing::Row>>,
-    pub(crate) visible: RefCell<Vec<usize>>,
-    pub(crate) saved_focus: Cell<HWND>,
+    pub(crate) hwnd: Cell<HWND>,
+    pub(crate) folders: bool, // a folder is chosen, not a file
+    pub(crate) look: RefCell<Rc<Look>>,
+    pub(crate) parts: Cell<layout::Parts>,
+    pub(crate) list: list::List,
+    pub(crate) places: places::Places,
+    pub(crate) crumbs: crumbs::Crumbs,
+    pub(crate) hot: Cell<HWND>, // the button under the pointer
+    pub(crate) last: Cell<HWND>, // what had the focus before another window took it
+    pub(crate) failed: Cell<bool>, // the status line says what went wrong
+    pub(crate) late: RefCell<Vec<(u32, usize, isize)>>, // READY and ACTION that came while Windows ran a loop of its own: a menu, moving the window
 }
 
 impl View {
-    fn px(&self, x: i32) -> i32 { (x*self.dpi.get()+48)/96 }
+    fn new(folders: bool, dpi: i32) -> Self {
+        Self { hwnd: Cell::new(null_mut()), folders, look: RefCell::new(Rc::new(Look::new(dpi))), parts: Cell::default(), list: list::List::default(),
+            places: places::Places::default(), crumbs: crumbs::Crumbs::default(), hot: Cell::new(null_mut()), last: Cell::new(null_mut()), failed: Cell::new(false), late: RefCell::default() }
+    }
+
+    pub(crate) fn look(&self) -> Rc<Look> { self.look.borrow().clone() }
+
+    pub(crate) fn control(&self, id: i32) -> HWND { unsafe { GetDlgItem(self.hwnd.get(), id) } }
+
+    /// Remembers what has the focus, if it is in this window.
+    pub(crate) unsafe fn keep_focus(&self) {
+        let now = GetFocus();
+        if IsChild(self.hwnd.get(), now) != 0 { self.last.set(now); }
+    }
+
+    /// Hands an event to the message loop.
+    pub(crate) fn act(&self, id: i32, event: u32, data: isize) { unsafe { PostMessageW(self.hwnd.get(), ACTION, id as usize & 0xFFFF | (event as usize) << 16, data); } }
 }
 
-impl Drop for View {
-    fn drop(&mut self) {
-        unsafe {
-            for f in self.fonts.get() { DeleteObject(f); }
-            DeleteObject(self.surface);
-        }
-    }
+/// The explorer keeps some switches as empty files in %APPDATA%.
+pub(crate) fn marker(file: &str) -> bool { std::env::var_os("APPDATA").is_some_and(|a| Path::new(&a).join(file).exists()) }
+
+/// A folder option as the explorer reads it: Windows' own, `name`, where 1 is on (`Hidden` has 2 for off), or without one the explorer's `file`.
+pub(crate) fn option(name: &str, file: &str) -> bool {
+    winrust_common::reg::get_dword(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", name).map_or_else(|| marker(file), |v| v == 1)
 }
 
-
-mod window;
-pub use window::named_folder;
-use window::*;
-
-unsafe fn run(h: HWND,v: &View,folder: PathBuf, filters:&[(&str,&str)], host:HWND) -> Choice {
-    let folders=filters.is_empty();
-    let Ok(reader)=listing::Reader::new(h as isize) else { return Choice::Windows };
-    let control=|id| GetDlgItem(h,id);
-    let set=|id,s:&str| { SetDlgItemTextW(h,id,w(s).as_ptr()); };
-    let load=|path:PathBuf,want:Want| {
-        if path.as_os_str().is_empty() { return false; }
-        set(STATUS,tr!("rust_explorer.loading"));
-        EnableWindow(control(LIST),0);
-        reader.request(path,want)
-    };
-    let mut history=Vec::<PathBuf>::new();
-    let mut current=PathBuf::new();
-    let mut back=false;
-    let mut naming=false; // the name field holds the name of a folder to make
-    if !load(folder,Want::List) { return Choice::Windows; }
-    if !host.is_null() {
-        // A second native Show can arrive while we are creating the controls.
-        if IsWindowVisible(host)!=0 {
-            let start=std::time::Instant::now();
-            if ShowWindowAsync(host,SW_HIDE)==0 { return Choice::Windows; }
-            while IsWindowVisible(host)!=0 {
-                if start.elapsed().as_millis()>=100 { return Choice::Windows; }
-                std::thread::sleep(std::time::Duration::from_millis(2));
-            }
-        }
-        if IsWindow(host)==0 || SetTimer(h,1,500,None)==0 { return Choice::Windows; }
-    }
-    ShowWindow(h,SW_SHOWNORMAL);
-    SetForegroundWindow(h);
-    if !folders { SetFocus(control(NAME)); } // else the list, once it is read
-    let mut m=MSG::default();
-    while IsWindow(h)!=0 {
-        let result=GetMessageW(&mut m,null_mut(),0,0);
-        if result <= 0 {
-            if result==0 { PostQuitMessage(m.wParam as i32); return Choice::Windows; }
-            return Choice::Cancel;
-        }
-        if m.hwnd==h && m.message==READY {
-            let Some(answer)=reader.next() else { continue };
-            EnableWindow(control(LIST),1);
-            match answer {
-                listing::Result::Picked(p)=>return Choice::File(p),
-                listing::Result::Folder(p,rows)=>{
-                    if back { history.pop(); }
-                    else if !current.as_os_str().is_empty() && current!=p { history.push(current); }
-                    current=p;
-                    naming=false;
-                    set(LOCATION,&shown(&current));
-                    // the open folder is the one to choose until a row or a name says otherwise
-                    set(NAME,&if folders && current!=Path::new(THIS_PC) { current.to_string_lossy() } else { "".into() });
-                    if GetWindowTextLengthW(control(QUERY))>0 { set(QUERY,""); }
-                    *v.rows.borrow_mut()=rows;
-                    refresh(h,v,filters);
-                    EnableWindow(control(BACK),!history.is_empty() as _);
-                }
-                listing::Result::Failed=>{
-                    if current.as_os_str().is_empty() { return Choice::Windows; }
-                    set(LOCATION,&shown(&current));
-                    set(STATUS,tr!("rust_explorer.file_or_folder_unavailable"));
-                }
-            }
-            // a list or button disabled while it had the focus leaves none behind
-            if (GetFocus().is_null() || GetFocus()==h) && GetForegroundWindow()==h { SetFocus(control(LIST)); }
-            back=false;
-            continue;
-        }
-        let key=(m.message==WM_KEYDOWN || m.message==WM_SYSKEYDOWN) && (m.hwnd==h || IsChild(h,m.hwnd)!=0);
-        let action=if m.message==ACTION && m.hwnd==h {
-            Some(((m.wParam & 0xffff) as i32,(m.wParam>>16) as u32))
-        } else if key && m.hwnd != control(TYPES) {
-            let vk=m.wParam as u32;
-            let mods=winrust_common::shortcuts::current_mods();
-            let on_list=m.hwnd==control(LIST);
-            match m.wParam as u16 {
-                VK_ESCAPE=>Some((IDCANCEL,0)),
-                VK_RETURN if m.lParam & (1<<30)!=0=>continue,
-                VK_RETURN if m.hwnd==control(LOCATION)=>Some((LOCATION,0)),
-                VK_RETURN if on_list=>Some((LIST,LBN_DBLCLK)),
-                VK_RETURN if matches!(GetDlgCtrlID(m.hwnd),BACK|UP|NEW|NATIVE|IDCANCEL|PLACE..=LAST_PLACE)=>Some((GetDlgCtrlID(m.hwnd),0)),
-                VK_RETURN=>Some((IDOK,0)),
-                _=>match picker_shortcut(&winrust_common::shortcuts::snapshot(), vk, mods, on_list) {
-                    Some(PickerKey::Up)=>Some((UP,0)),
-                    Some(PickerKey::Refresh)=>Some((LOCATION,0)),
-                    k @ Some(PickerKey::Address | PickerKey::Search)=>{
-                        let c=control(if k==Some(PickerKey::Address) { LOCATION } else { QUERY });
-                        SetFocus(c);SendMessageW(c,EM_SETSEL,0,-1);continue;
-                    }
-                    None=>None,
-                },
-            }
-        } else { None };
-        if let Some((id,event))=action {
-            let path=match id {
-                IDCANCEL=>return Choice::Cancel,
-                NATIVE=>return Choice::Windows,
-                QUERY if event==EN_CHANGE => { refresh(h,v,filters);continue; }
-                TYPES if event==CBN_SELCHANGE => { refresh(h,v,filters);continue; }
-                LIST if event==LBN_SELCHANGE || event==LBN_DBLCLK=>{
-                    let idx=SendMessageW(control(LIST),LB_GETCURSEL,0,0) as usize;
-                    let Some(&i)=v.visible.borrow().get(idx) else { continue };
-                    let p=current.join(&v.rows.borrow()[i].name);
-                    if event==LBN_SELCHANGE { naming=false;set(NAME,&v.rows.borrow()[i].name);continue; }
-                    Some((p,if folders { Want::List } else { Want::File }))
-                }
-                BACK=>history.last().cloned().map(|p|(p,Want::List)),
-                UP if current==Path::new(THIS_PC)=>None,
-                UP=>Some((current.parent().map_or_else(||THIS_PC.into(),Path::to_owned),Want::List)),
-                PLACE..=LAST_PLACE=>Some((place(id-PLACE),Want::List)),
-                NEW if current.as_os_str().is_empty() || current==Path::new(THIS_PC)=>None,
-                NEW=>{
-                    naming=true; // Enter in the name field makes it
-                    set(NAME,new_folder());
-                    SetFocus(control(NAME));SendMessageW(control(NAME),EM_SETSEL,0,-1);continue;
-                }
-                LOCATION|IDOK if event==0=>{
-                    let value=text(control(if id==IDOK { NAME }else{ LOCATION }));
-                    let target=value.trim().trim_matches('"');
-                    if target.is_empty() || current.as_os_str().is_empty() { continue; }
-                    let path=if target==shown(&current) { current.clone() }
-                        else if target.ends_with(':') { PathBuf::from(format!("{target}\\")) } // "E:" alone is a relative path
-                        else { current.join(target) };
-                    let want=if id==LOCATION { Want::List } else if naming { Want::New } else if folders { Want::Folder } else { Want::File };
-                    Some((path,want))
-                }
-                _=>None,
-            };
-            if let Some((path,want))=path {
-                back=id==BACK;
-                if !load(path,want) { return Choice::Windows; }
-            }
-        } else {
-            if m.message==WM_TIMER && !host.is_null() && (IsWindow(host)==0 || IsWindowVisible(host)!=0) { return Choice::Windows; }
-            if IsDialogMessageW(h,&m)==0 { TranslateMessage(&m);DispatchMessageW(&m); }
-        }
-    }
-    Choice::Windows
-}
+/// The view of the picker window `h`; None before it has one and after its end.
+pub(crate) unsafe fn view<'a>(h: HWND) -> Option<&'a View> { (GetWindowLongPtrW(h, GWLP_USERDATA) as *const View).as_ref() }
 
 thread_local! { static LAST: RefCell<Option<PathBuf>> = const { RefCell::new(None) }; }
 
@@ -232,85 +143,64 @@ fn finish(owner: HWND, choice: Choice, fallback: impl FnOnce() -> Option<PathBuf
     Some(file)
 }
 
-// GetDpiForWindow first shipped in Windows 10 1607. The host tools still
-// support earlier Windows 10 builds, so do not add a load-time dependency.
-unsafe fn owner_dpi(owner: HWND) -> i32 {
-    use windows_sys::{core::{s,w}, Win32::System::LibraryLoader::GetProcAddress};
-    if let Some(f) = GetProcAddress(GetModuleHandleW(w!("user32.dll")), s!("GetDpiForWindow")) {
-        let dpi = std::mem::transmute::<_, unsafe extern "system" fn(HWND) -> u32>(f)(owner);
-        if dpi != 0 { return dpi as i32; }
-    }
-    let dc = GetDC(null_mut());
-    let dpi = GetDeviceCaps(dc, LOGPIXELSX as i32);
-    ReleaseDC(null_mut(), dc);
-    dpi.max(96)
-}
-
-unsafe fn fonts(dpi: i32) -> [HFONT; 2] {
-    [ui_face(),icon_face()].map(|face| CreateFontW(-15*dpi/96,0,0,0,400,0,0,0,DEFAULT_CHARSET as _,0,0,CLEARTYPE_QUALITY as _,0,w(face).as_ptr()))
-}
-
 pub fn open(owner: HWND, folder: Option<&Path>, spec: &str, external: bool) -> Choice {
-    let filters=listing::filters(spec);
-    if filters.is_empty() { Choice::Windows } else { show(owner,folder,&filters,external,None) }
+    let filters = listing::filters(spec);
+    if filters.is_empty() { Choice::Windows } else { show(owner, folder, &filters, external, None) }
+}
+
+/// The size it was closed with, in DIP: another monitor may have another scale.
+const SIZE_KEY: &str = r"HKCU\Software\WinRust\Windows";
+
+fn saved_size() -> Option<(i32, i32)> {
+    let text = reg::get_text(SIZE_KEY, "picker")?;
+    let (w, h) = text.split_once(' ')?;
+    Some((w.parse().ok()?, h.parse().ok()?)).filter(|&(w, h)| (layout::MIN.0..=8000).contains(&w) && (layout::MIN.1..=8000).contains(&h))
+}
+
+unsafe fn save_size(h: HWND, dpi: i32) {
+    let mut r = RECT::default();
+    if IsZoomed(h) != 0 || GetWindowRect(h, &mut r) == 0 { return; }
+    let size = ((r.right-r.left)*96/dpi, (r.bottom-r.top)*96/dpi);
+    if saved_size().unwrap_or(layout::START) != size { reg::set_text(SIZE_KEY, "picker", &format!("{} {}", size.0, size.1)); }
 }
 
 /// A local dialog disables its owner for the modal loop. For a foreign dialog the
 /// host stays enabled but hidden while the companion owns the interaction.
 /// Without filters it chooses a folder.
-fn show(owner: HWND, folder: Option<&Path>, filters: &[(&str,&str)], external: bool, title: Option<&str>) -> Choice {
+fn show(owner: HWND, folder: Option<&Path>, filters: &[(&str, &str)], external: bool, title: Option<&str>) -> Choice {
     unsafe {
-        let instance=GetModuleHandleW(null());
-        let class=w(CLASS);
-        let wc=WNDCLASSW { lpfnWndProc:Some(wnd),hInstance:instance,lpszClassName:class.as_ptr(),
-            hCursor:LoadCursorW(null_mut(),IDC_ARROW), ..Default::default() };
-        if RegisterClassW(&wc)==0 && GetLastError()!=ERROR_CLASS_ALREADY_EXISTS { return Choice::Windows; }
-        let mut area=MONITORINFO { cbSize:size_of::<MONITORINFO>() as u32, ..Default::default() };
-        if GetMonitorInfoW(MonitorFromWindow(owner,MONITOR_DEFAULTTONEAREST), &mut area)==0 { return Choice::Windows; }
-        let r=area.rcWork;
-        let dpi=owner_dpi(owner);
-        let width=(860*dpi/96).min(r.right-r.left);
-        let height=(570*dpi/96).min(r.bottom-r.top);
-        let title=format!("{}  ·  WinRust Explorer",title.unwrap_or(accept_label(filters.is_empty())));
+        let _host = host::Host::enter();
+        let instance = GetModuleHandleW(null());
+        let class = w(CLASS);
+        let wc = WNDCLASSW { lpfnWndProc: Some(window::wnd), hInstance: instance, lpszClassName: class.as_ptr(), hCursor: LoadCursorW(null_mut(), IDC_ARROW), ..Default::default() };
+        if RegisterClassW(&wc) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS { return Choice::Windows; }
+        let mut area = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if GetMonitorInfoW(MonitorFromWindow(owner, MONITOR_DEFAULTTOPRIMARY), &mut area) == 0 { return Choice::Windows; }
+        let r = area.rcWork;
+        let title = format!("{}  ·  WinRust Explorer", title.unwrap_or(strings::accept(filters.is_empty())));
         // Cross-process ownership attaches the input queues. Keep the host free
         // to process its hide request and its own validation messages.
-        let (parent,host)=if external { (null_mut(),owner) } else { (owner,null_mut()) };
-        let h=CreateWindowExW(WS_EX_DLGMODALFRAME|WS_EX_CONTROLPARENT,class.as_ptr(),w(&title).as_ptr(),
-            WS_POPUP|WS_CAPTION|WS_SYSMENU|WS_THICKFRAME|WS_CLIPCHILDREN,(r.left+r.right-width)/2,(r.top+r.bottom-height)/2,width,height,parent,null_mut(),instance,null());
+        let (parent, foreign) = if external { (null_mut(), owner) } else { (owner, null_mut()) };
+        let h = CreateWindowExW(WS_EX_DLGMODALFRAME|WS_EX_CONTROLPARENT, class.as_ptr(), w(&title).as_ptr(),
+            WS_POPUP|WS_CAPTION|WS_SYSMENU|WS_THICKFRAME|WS_CLIPCHILDREN, (r.left+r.right)/2, (r.top+r.bottom)/2, 0, 0, parent, null_mut(), instance, null());
         if h.is_null() { return Choice::Windows; }
-        let view=View { dpi:Cell::new(dpi),fonts:Cell::new(fonts(dpi)),surface:CreateSolidBrush(pal().bg),rows:RefCell::default(),visible:RefCell::default(),saved_focus:Cell::new(null_mut()) };
-        let dark=(!style().light()) as i32;
-        DwmSetWindowAttribute(h,20,&dark as *const _ as _,4);
-        SetWindowLongPtrW(h,GWLP_USERDATA,&view as *const _ as _);
-        let disable=!external && !owner.is_null() && IsWindowEnabled(owner)!=0;
-        if disable { EnableWindow(owner,0); }
-        let result=if controls(h,&view,filters) {
-            run(h,&view,folder.map_or_else(home,Path::to_path_buf),filters,host)
-        } else { Choice::Windows };
-        if disable { EnableWindow(owner,1); }
-        if IsWindow(h)!=0 { DestroyWindow(h); }
-        if !parent.is_null() && IsWindow(parent)!=0 { SetActiveWindow(parent); }
+        // the folder is read while the controls are made
+        let reader = Reader::new(h as isize);
+        let dpi = host::dpi(h);
+        let (width, height) = saved_size().unwrap_or(layout::START);
+        let (width, height) = ((width*dpi/96).min(r.right-r.left), (height*dpi/96).min(r.bottom-r.top));
+        let started = reader.request(folder.map_or_else(home, Path::to_path_buf), Want::Start);
+        let view = View::new(filters.is_empty(), dpi);
+        view.hwnd.set(h);
+        SetWindowLongPtrW(h, GWLP_USERDATA, &view as *const _ as _);
+        SetWindowPos(h, null_mut(), (r.left+r.right-width)/2, (r.top+r.bottom-height)/2, width, height, SWP_NOZORDER|SWP_NOACTIVATE);
+        let disable = !external && !owner.is_null() && IsWindowEnabled(owner) != 0;
+        if disable { EnableWindow(owner, 0); }
+        let result = if started && window::controls(&view, filters) { run::run(&view, &reader, filters, foreign) } else { Choice::Windows };
+        if IsWindow(h) != 0 { save_size(h, view.look().dpi); }
+        if disable { EnableWindow(owner, 1); }
+        if IsWindow(h) != 0 { DestroyWindow(h); }
+        if !parent.is_null() && IsWindow(parent) != 0 { SetActiveWindow(parent); }
         result
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn picker_shortcuts_follow_registry_and_protect_text_edits() {
-        use winrust_common::shortcuts::{defaults, Action, Shortcut, MOD_CONTROL, MOD_SHIFT};
-        let t = defaults();
-        assert_eq!(picker_shortcut(&t, 0x08, 0, true), Some(PickerKey::Up));
-        assert_eq!(picker_shortcut(&t, 0x08, 0, false), None);
-        assert_eq!(picker_shortcut(&t, 0x74, 0, false), Some(PickerKey::Refresh));
-        assert_eq!(picker_shortcut(&t, 0x4C, MOD_CONTROL, false), Some(PickerKey::Address));
-        assert_eq!(picker_shortcut(&t, 0x46, MOD_CONTROL, false), Some(PickerKey::Search));
-
-        let mut custom = t;
-        custom[Action::ExplorerSearch as usize] = Shortcut::new(MOD_CONTROL | MOD_SHIFT, 0x46);
-        assert_eq!(picker_shortcut(&custom, 0x46, MOD_CONTROL, false), None);
-        assert_eq!(picker_shortcut(&custom, 0x46, MOD_CONTROL | MOD_SHIFT, false), Some(PickerKey::Search));
     }
 }
