@@ -113,6 +113,7 @@ pub(crate) fn nav_menu(h: HWND, path: PathBuf, pinned_row: bool, row: usize, at:
         Ok(sh::MenuChoice::Custom(MENU_TERM)) => open_term(h, &path),
         Ok(sh::MenuChoice::Custom(MENU_CMD)) => open_cmd(&path),
         Ok(sh::MenuChoice::Custom(MENU_PROPERTIES)) => properties(&path),
+        Ok(sh::MenuChoice::EmptyBin) => recycle::empty_from_menu(h),
         Ok(_) => ui::nav_refresh(), // e.g. a drive was ejected
         Err(_) if pinned_row => unsafe {
             // The Shell may not have a menu for a disconnected folder. Its shortcut can still be removed.

@@ -129,12 +129,9 @@ fn finish_dev_swap(
         },
         || {
             prog.step(65, "Installing WinRust.exe…");
-            swap::swap_all(staged_exe, std::slice::from_ref(&target))
+            swap::swap_launcher(staged_exe, &target)
         },
-        |t| {
-            fs::remove_file(t).map_err(|e| e.to_string())?;
-            swap::recover(t).map_err(|e| e.to_string())
-        },
+        swap::restore_launcher,
         || {
             prog.step(80, "Refreshing installed plugins…");
             drop(lock_opt.take());

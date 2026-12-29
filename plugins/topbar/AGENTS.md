@@ -43,7 +43,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `fly/menus.rs` | context menus and the output device list. |
 | `fly/menu_keys.rs` | the arrows, Home, End and Enter in a menu. |
 | `fly/panel_keys.rs` | the keyboard in the quick settings, Wi-Fi and Bluetooth panels. |
-| `fly/mixer/` | built-in Volume Mixer flyout: master output, per-app Core Audio sliders and mute (`mod.rs`, `audio.rs`, `layout.rs`, `meta.rs`, `writer.rs`). |
+| `fly/mixer/` | speaker flyout with per-app volume, mute and playback routing, plus Output and Input tabs for choosing defaults, enabling or disabling endpoints, renaming them and opening Windows properties (`mod.rs`, `audio.rs`, `context.rs`, `devices.rs`, `labels.rs`, `layout.rs`, `meta.rs`, `rename.rs`, `writer.rs`). |
 | `fly/radio/` | Wi-Fi networks, the radio and brightness. |
 | `fly/start/` | Start: the app list, groups, search scoring and pins (`mod.rs`, `catalog.rs`, `favorites.rs`, `filter.rs`, `layout.rs`, `loader.rs`, `pins_io.rs`, `start_tests.rs`). |
 | `fly/start_bar.rs` | the scrollbar of Start's list, in all its layouts. |
@@ -112,7 +112,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `touchpad/` | the swipes taken over from Explorer (`mod.rs`, `setting.rs`, `input.rs`): while the bar runs it sets those directions to "Nothing" in Windows' setting and tells Explorer (its settings cache, as Settings does), the user's values come back on exit / `--restore`; Raw Input, frames, acting on a swipe. `live_swipe_setting` (ignored; two tests, one with a hidden window in the bar's place) tests the close, kill and restore paths against the real registry and Explorer. |
 | `tray/appbar.rs` | third-party AppBar registry, `APPBARDATAV2` wire handling, and work-area stacking when Explorer is absent (#2706). |
 | `tray/hover.rs` | tray icon hover tooltip state and delayed refresh. |
-| `tray/mod.rs` | the tray host window lifecycle and Explorer watcher (`msg`, `proc`, `order`, `hover` submodules). |
+| `tray/mod.rs` | the tray host window lifecycle, PID-validated Explorer taskbar lookup (`common::settings::find_shell_tray_wnd_excluding`), and Explorer watcher (`msg`, `proc`, `order`, `hover` submodules). |
 | `tray/msg.rs` | `Shell_NotifyIcon` tray icon message parsing and updates. |
 | `tray/order.rs` | tray icon clicks, bar vs overflow ordering, and persisted overflow order. |
 | `tray/proc.rs` | tray host window procedure, appbar queries, and icon bounds. |

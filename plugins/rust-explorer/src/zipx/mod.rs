@@ -105,6 +105,7 @@ mod huffman;
 mod inflate;
 mod made;
 pub use made::Made;
+mod mark;
 mod names;
 mod pick;
 pub use pick::size_of;
@@ -116,7 +117,9 @@ use deflate::{deflate, CHUNK};
 use inflate::{copy_match, inflate};
 pub use read::{list_dir, safe_path, split_zip, dos_to_filetime, extract, extract_some, extract_some_with};
 pub(crate) use write::set_mtime;
-pub use write::{Prepared, prepare, Writer, dos_time};
+pub use write::{Prepared, prepare_bytes, Writer, dos_time};
+#[cfg(test)]
+pub use write::prepare;
 #[cfg(test)]
 use names::{CP437_HIGH, decode_name};
 

@@ -113,7 +113,7 @@ pub(crate) enum Op {
     NightSchedule, // the times Night Light turns on and off
     Proxy,  // asks for the proxy address
     Pac,    // asks for the proxy script address
-    DnsAdapter, DnsPreset, DnsCustom, // adapter DNS configuration on the Network page
+    DnsAdapter, DnsPreset, DnsCustom, IpMode, IpCustom, // adapter IPv4 and DNS configuration on the Network page
     Bt,     // Bluetooth radio
     Air,    // airplane mode
     Hot,    // mobile hotspot on/off
@@ -164,8 +164,11 @@ pub(crate) enum Cmd {
     /// The uninstall command and the program's icon (file, index).
     Uninstall(String, Option<(String, i32)>),
     BtPair(String),
-    BtDevice(String), // a paired device: click connects, right click offers to remove it
-    BtScan, Portal,
+    BtDevice(String), // a paired device: click connects or disconnects, right click offers both and to remove it
+    BtRemove(String), // its trash button: removes after a second click
+    BtScan(bool), // whether the list of nearby devices is unfolded
+    Portal,
+    DisconnectWifi(wifi::Net), // drops the active WLAN connection of the network's adapter
     AppsSort,
     BtFiles(&'static str), // fsquirt.exe -send / -receive
     Check,
@@ -255,6 +258,8 @@ pub(crate) enum Prompt {
     NightSchedule,
     /// Custom DNS servers for the selected adapter (prefill text).
     Dns(String),
+    /// Manual IPv4 address, prefix length, and optional gateway for the selected adapter (prefill text).
+    Ipv4(String),
 }
 
 /// Desktop pixels <-> device pixels of the arrangement picture.

@@ -4,8 +4,8 @@
 use super::*;
 
 mod navigation;
+pub(super) mod recent;
 mod load; // the cards' icons and previews, one at a time
-
 thread_local! {
     pub(super) static SWWND: Cell<HWND> = const { Cell::new(null_mut()) }; // the Alt+Tab switcher
     pub(super) static SW: RefCell<(Vec<HWND>, usize)> = const { RefCell::new((Vec::new(), 0)) }; // its windows (z-order) and selection
@@ -45,7 +45,8 @@ pub(super) unsafe fn alt_tab(back: bool, by_row: bool) {
     if IsWindowVisible(sw) == 0 {
         if by_row { return; } // A queued arrow must not reopen a dismissed switcher.
         let mut v = alt_tab_windows(); // z-order: the active window first, then the one before it
-        let front = GetForegroundWindow(); // one snapshot: the order and the per-monitor pick must agree on the active window
+        let fg = GetForegroundWindow(); // keep the actual popup for cancellation and cursor restoration
+        let front = recent::card_for(fg, &v).unwrap_or(fg);
         // per monitor: only the windows on the active window's monitor (the pointer's when the active window is not listed,
         // e.g. the desktop or the bar), shown on that monitor; one window or none too, never another monitor's. A minimized
         // window counts on the monitor of its restore rectangle (MonitorFromWindow uses it), where it comes back.
@@ -79,14 +80,13 @@ pub(super) unsafe fn alt_tab(back: bool, by_row: bool) {
         // Filtering preserves z-order within each tier. Only query topmost styles for
         // windows that made the grid, then move overlays behind normal windows (#549).
         let with_topmost: Vec<_> = v.iter().map(|&w| (w, GetWindowLongW(w, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0)).collect();
-        v = alt_order::switcher_order(&with_topmost, Some(front));
+        v = recent::order(&with_topmost, front);
         SW.set((v, if n == 1 { 0 } else if back { n - 1 } else { 1 }));
         SW_MON.set(mon);
         // a game in mouse-look clips the pointer to a pixel at its center and re-clips it while it keeps the focus, so the
         // pointer snaps back the moment it leaves the cards. Take the focus (as the system switcher does) so the game lets
         // the pointer go anywhere, and release the clip too in case it keeps it without the focus.
         let mut c: RECT = zeroed();
-        let fg = GetForegroundWindow();
         ORIGIN.set(fg);
         SW_CLIP.set(None);
         if GetClipCursor(&mut c) != 0 && clipped(&c) {
@@ -209,6 +209,7 @@ pub(super) unsafe fn alt_done(cancel: bool) {
     } else { selected };
     // Hiding the active popup first gives Windows a chance to reactivate the old app.
     handoff(target, |w| {
+        if !cancel { recent::remember(previous, w); }
         if !cancel && w as isize != FS_WND.get() { FS_LEFT.set(now_ms()); }
         switch_to_card(w);
     }, || { ShowWindow(sw, SW_HIDE); });
@@ -289,7 +290,7 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
             }
         }
         WM_MBUTTONUP => { if let Some(k) = at() { alt_close(k); } }
-        WM_MOUSEWHEEL => alt_tab((wp >> 16) as i16 > 0, false),
+        WM_MOUSEWHEEL => navigation::step(hwnd, (wp >> 16) as i16 > 0, true),
         WM_TIMER if wp == SW_CLIP_TIMER => { ClipCursor(null()); }
         WM_TIMER if wp == switcher_hover::SW_HOVER_TIMER => switcher_hover::fired(hwnd),
         _ => return DefWindowProcW(hwnd, msg, wp, lp),

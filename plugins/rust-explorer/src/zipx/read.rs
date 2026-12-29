@@ -213,6 +213,7 @@ fn unpack(archive: &Path, out: &Path, names: Option<&[String]>, total: impl FnOn
     fs::create_dir_all(out).map_err(|e| e.to_string())?;
     total(entries.iter().map(|(_, e)| e.usize).sum());
     let mut dirs = vec![];
+    let mark = super::mark::of(archive);
     for (name, e) in entries {
         let Some(path) = safe_path(out, &name)? else { continue };
         if name.ends_with('/') || name.ends_with('\\') {
@@ -237,6 +238,7 @@ fn unpack(archive: &Path, out: &Path, names: Option<&[String]>, total: impl FnOn
             fs::create_dir_all(d).map_err(ctx)?;
         }
         let mut w = BufWriter::with_capacity(1 << 20, fs::File::create(&path).map_err(ctx)?);
+        if let Some(m) = &mark { super::mark::put(&path, m); } // before set_modified: it changes the time
         let src = io::BufReader::with_capacity(1 << 16, (&mut f).take(e.csize));
         let (crc, size) = match e.method {
             0 => {

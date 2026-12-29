@@ -128,6 +128,20 @@ pub(crate) fn verify_stage2_markers_in(home_dir: &Path, expected: &DevBuildIdent
     Ok(())
 }
 
+/// Rollback deletes markers recorded as absent. A failed read must not authorize that deletion.
+fn snapshot_markers(home: &Path) -> Result<[Option<String>; 3], String> {
+    let read = |path: &Path| match fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    };
+    Ok([
+        read(&dev_build_file_in(home))?,
+        read(&home.join("version.txt"))?,
+        read(&plugins_build_file_in(home))?,
+    ])
+}
+
 /// Restores launcher and every saved marker, verifying every step succeeds before reporting clean rollback.
 /// If rollback is partial or fails, removes `plugins-build.txt` so offline recovery stays retryable.
 pub(crate) fn rollback_launcher_and_markers_in(
@@ -184,25 +198,28 @@ fn remove_if_exists(p: &Path) -> Result<(), String> {
 ///   `expected` is still the current on-disk installation (no newer dev build or Stable restore took over)
 ///   BEFORE touching any file or marker during recovery, returning the held post-lock alongside the outcome
 ///   so callers can finalize progress and state files while still synchronized.
-pub(crate) fn execute_dev_swap_in<L>(
+pub(crate) fn execute_dev_swap_in<L, B>(
     home_dir: &Path,
     target_exe: &Path,
     expected: &DevBuildIdentity,
     revalidate_prefs: impl FnOnce() -> Result<(), String>,
-    swap_exe: impl FnOnce() -> Result<(), String>,
-    restore_exe: impl FnOnce(&Path) -> Result<(), String>,
+    swap_exe: impl FnOnce() -> Result<B, String>,
+    restore_backup: impl FnOnce(&Path, B) -> Result<(), String>,
     run_stage2: impl FnOnce() -> Result<String, String>,
     reacquire_lock: impl FnOnce() -> Result<L, String>,
 ) -> (DevRecoveryOutcome, Option<L>) {
     if let Err(e) = revalidate_prefs() {
         return (DevRecoveryOutcome::AbortedBeforeSwap(e), None);
     }
-    let prev_dev = fs::read_to_string(dev_build_file_in(home_dir)).ok();
-    let prev_ver = fs::read_to_string(home_dir.join("version.txt")).ok();
-    let prev_pb = fs::read_to_string(plugins_build_file_in(home_dir)).ok();
-    if let Err(e) = swap_exe() {
-        return (DevRecoveryOutcome::AbortedBeforeSwap(e), None);
-    }
+    let [prev_dev, prev_ver, prev_pb] = match snapshot_markers(home_dir) {
+        Ok(markers) => markers,
+        Err(e) => return (DevRecoveryOutcome::AbortedBeforeSwap(e), None),
+    };
+    let backup = match swap_exe() {
+        Ok(backup) => backup,
+        Err(e) => return (DevRecoveryOutcome::AbortedBeforeSwap(e), None),
+    };
+    let restore_exe = |target: &Path| restore_backup(target, backup);
     let write_res = write_dev_build_in(home_dir, expected)
         .and_then(|()| write_atomic(&home_dir.join("version.txt"), &expected.version));
     if let Err(e) = write_res {

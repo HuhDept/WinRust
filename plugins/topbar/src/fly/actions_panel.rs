@@ -125,6 +125,11 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
                     }
                 }
                 Some(2) => forget(&ssid),
+                Some(4) => {
+                    if let Some(i) = row {
+                        PASS.set(Some((i, String::new(), g)));
+                    }
+                }
                 Some(3) => {
                     open(&wide("ms-settings:network-wifisettings"));
                     close();

@@ -270,10 +270,10 @@ impl St { pub(in crate::clip) fn close_upload(&mut self) { self.upload_menu = fa
 
 pub(in crate::clip) fn expiry_label(e: Expiry) -> &'static str {
     match e {
-        Expiry::H1 => t!("1 час", "1 hour", ar: "ساعة واحدة", tw: "1 小時", de: "1 Stunde"),
-        Expiry::H12 => t!("12 часов", "12 hours", ar: "12 ساعة", tw: "12 小時", de: "12 Stunden"),
-        Expiry::H24 => t!("24 часа", "24 hours", ar: "24 ساعة", tw: "24 小時", de: "24 Stunden"),
-        Expiry::H72 => t!("72 часа", "72 hours", ar: "72 ساعة", tw: "72 小時", de: "72 Stunden"),
+        Expiry::H1 => t!("1 час", "1 hour", ar: "ساعة واحدة", zh: "1 小时", tw: "1 小時", de: "1 Stunde", pl: "1 godzina"),
+        Expiry::H12 => t!("12 часов", "12 hours", ar: "12 ساعة", zh: "12 小时", tw: "12 小時", de: "12 Stunden", pl: "12 godzin"),
+        Expiry::H24 => t!("24 часа", "24 hours", ar: "24 ساعة", zh: "24 小时", tw: "24 小時", de: "24 Stunden", pl: "24 godziny"),
+        Expiry::H72 => t!("72 часа", "72 hours", ar: "72 ساعة", zh: "72 小时", tw: "72 小時", de: "72 Stunden", pl: "72 godziny"),
     }
 }
 

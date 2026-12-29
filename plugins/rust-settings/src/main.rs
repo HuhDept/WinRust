@@ -28,6 +28,7 @@ mod backdrop;
 mod bright;
 mod bt;
 mod chrome;
+mod com;
 mod default_apps;
 mod disk;
 mod display;
@@ -51,6 +52,7 @@ mod power_mode;
 mod sys;
 mod wall;
 mod wifi;
+mod whats_new;
 mod wu;
 mod labels;
 mod live;
@@ -115,8 +117,14 @@ fn main() {
     if args.get(1).map(String::as_str) == Some("--sec") {
         std::process::exit(security::run_cli(&args[2..])); // elevated helper for system security writes
     }
+    if args.get(1).map(String::as_str) == Some("--wu-install") {
+        std::process::exit(wu::run_cli(&args[2..])); // elevated helper that installs Windows updates
+    }
     if args.get(1).map(String::as_str) == Some("--set-dns") {
         std::process::exit(net::dns::run_cli(&args[2..])); // elevated helper for adapter DNS writes
+    }
+    if args.get(1).map(String::as_str) == Some("--set-ip") {
+        std::process::exit(net::ip::run_cli(&args[2..])); // elevated helper for adapter IPv4 writes
     }
     if args.get(1).map(String::as_str) == Some("--restart-component") {
         let target = args.get(2).map(String::as_str).unwrap_or("all");
@@ -178,6 +186,7 @@ fn main() {
         APP.with_borrow_mut(|a| (a.pages, a.page, a.dpi, a.layout) = (pg, start.unwrap_or(0), dpi, lay));
         APP.with_borrow_mut(|a| a.home = start.is_none());
         overview::read_display();
+        whats_new::load();
         refresh_fonts();
         let inst = GetModuleHandleW(null());
         let wc = WNDCLASSW { style: 0, lpfnWndProc: Some(proc), cbClsExtra: 0, cbWndExtra: 0, hInstance: inst, hIcon: LoadIconW(inst, 1 as _), hCursor: LoadCursorW(null_mut(), IDC_ARROW), hbrBackground: null_mut(), lpszMenuName: null(), lpszClassName: class.as_ptr() };

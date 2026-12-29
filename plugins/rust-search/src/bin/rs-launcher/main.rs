@@ -1,6 +1,6 @@
 // Alt+Space opens a search card; results come from the `rs --serve` services (one pipe per drive).
-// Type to search, Up/Down (or mouse) to pick, Enter to open, Ctrl+Enter to show in Explorer,
-// Ctrl+Shift+C to copy the path, Esc to close.
+// Type to search, Up/Down or Ctrl+K/Ctrl+J (configurable) to pick, Enter to open, Shift+Enter for the
+// context menu, Ctrl+Enter to show in Explorer, Ctrl+Shift+C to copy the path, Esc to close.
 // `rs-launcher --autostart` registers it to start at logon.
 //
 // Everything is drawn by hand into one back buffer (GDI+ for the anti-aliased shapes, GDI for ClearType
@@ -27,6 +27,8 @@ mod signed;
 mod store_win;
 #[path = "../../store_scroll.rs"]
 mod store_scroll;
+#[path = "../../store_input.rs"]
+mod store_input;
 #[path = "../../issue_win.rs"]
 mod issue_win;
 #[path = "../../apps_win.rs"]
@@ -76,6 +78,7 @@ mod format;
 mod hotkeys;
 mod ime;
 mod input;
+mod keys;
 mod launch;
 mod lifecycle;
 mod menu;
@@ -90,6 +93,7 @@ use format::*;
 use hotkeys::*;
 use ime::*;
 use input::*;
+use keys::*;
 use launch::*;
 use lifecycle::*;
 use menu::*;
@@ -99,38 +103,6 @@ use render::*;
 use render_purge::*;
 use state::*;
 use wndproc::*;
-
-fn kill_search_host() {
-    winrust_common::proc::pids("SearchHost.exe").into_iter().for_each(winrust_common::proc::kill);
-}
-
-/// Ends SearchHost the moment it opens a window (a WinEvent, no polling: a process snapshot costs ~9 ms, every 2 s that was
-/// the launcher's whole idle CPU). A full look every 30 s catches one that never makes a window.
-fn search_host_guard() {
-    use windows_sys::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
-    unsafe extern "system" fn created(_: HWINEVENTHOOK, _: u32, w: HWND, id: i32, child: i32, _: u32, _: u32) {
-        thread_local! { static LAST: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; } // one app opens many windows in a row
-        let mut pid = 0u32;
-        if id != 0 || child != 0 || unsafe { GetWindowThreadProcessId(w, &mut pid) } == 0 || pid == 0 || LAST.replace(pid) == pid {
-            return;
-        }
-        if winrust_common::proc::exe_name(pid).is_some_and(|n| n.eq_ignore_ascii_case("SearchHost.exe")) {
-            winrust_common::proc::kill(pid);
-        }
-    }
-    kill_search_host();
-    unsafe {
-        // EVENT_OBJECT_CREATE, out of context (delivered in this thread's GetMessageW), not for our own windows
-        SetWinEventHook(0x8000, 0x8000, null_mut(), Some(created), 0, 0, 0x0002);
-        SetTimer(null_mut(), 0, 30_000, None);
-        let mut m: MSG = zeroed();
-        while winrust_common::msg::next(&mut m) {
-            if m.message == WM_TIMER {
-                kill_search_host();
-            }
-        }
-    }
-}
 
 fn main() {
     if winrust_common::extract::serve_filter() {
@@ -196,12 +168,9 @@ fn main() {
         }
         load_mods(main);
         run_startups(&st(|s| s.mods.clone()));
-        // SearchHost is started by svchost as a packaged app, which ignores the IFEO block the installer sets: end it whenever it appears.
-        // Only when the installer's block is present (an uninstalled / unblocked setup must get its search back).
-        let blocked = winrust_common::reg::exists(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\SearchHost.exe", Some("Debugger"));
-        if blocked {
-            std::thread::spawn(search_host_guard);
-        }
+        // Unified shell/search guard: shares a named mutex with topbar so only one WinEvent hook and 30 s sweep runs.
+        // Watches IFEO changes and KeepWindowsSearch live, and targets the build-appropriate Search host process.
+        std::thread::spawn(winrust_common::shell_block::guard_loop);
         let mut msg: MSG = zeroed();
         while winrust_common::msg::next(&mut msg) {
             TranslateMessage(&msg);

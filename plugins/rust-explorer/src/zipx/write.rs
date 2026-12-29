@@ -19,16 +19,20 @@ impl Prepared {
     }
 }
 
-/// Reads and compresses one file (the caller keeps these small: it all sits in memory).
+#[cfg(test)]
 pub fn prepare(name: String, path: &Path) -> io::Result<Prepared> {
-    let raw = fs::read(path)?;
+    Ok(prepare_bytes(name, path, fs::read(path)?))
+}
+
+/// Compress one worker's bounded input or store it unchanged.
+pub fn prepare_bytes(name: String, path: &Path, raw: Vec<u8>) -> Prepared {
     let time = dos_time(path);
     let crc = crc32(0, &raw);
     let data = deflate(&raw);
     if raw.is_empty() || data.len() >= raw.len() {
-        return Ok(Prepared { name, time, method: 0, crc, usize: raw.len() as u64, data: raw });
+        return Prepared { name, time, method: 0, crc, usize: raw.len() as u64, data: raw };
     }
-    Ok(Prepared { name, time, method: 8, crc, usize: raw.len() as u64, data })
+    Prepared { name, time, method: 8, crc, usize: raw.len() as u64, data }
 }
 
 struct Cd {
