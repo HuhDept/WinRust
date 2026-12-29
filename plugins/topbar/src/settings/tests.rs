@@ -44,12 +44,13 @@ fn a_sections_reset_covers_the_options_its_rows_set() {
     let reset = include_str!("reset.rs");
     // one section's arm of `reset_section`: from its number to the next one's
     let arm = |n: usize| reset.split(&format!("\n        {n} => ")).nth(1).unwrap().split(&format!("\n        {} => ", n + 1)).next().unwrap();
-    let missed: Vec<&str> = [(0, "FlatBar"), (0, "NoTrayLine"), (2, "NavigationIconPx"), (3, "NoStartSearch"), (3, "StartWin7"), (3, "StartRecent"), (3, "HideStartPower"), (3, "NoBarHibernate"), (3, "NoBatteryPct"), (3, "VramWidget"), (3, "NoDeviceBattery"), (4, "DragCancel"), (4, "NoEmoji"), (4, "NoVolKeys"), (4, "NoWinNum"), (4, "IgnoreDoubleWin"), (4, "WheelVolIcon"), (4, "WheelBright"), (4, "NoAlwaysOnTopBorder"), (5, "IslandRest"), (6, "RecNoSound"), (2, "HideSlide"), (2, "StartLogo"), (3, "ClassicFlyouts"), (10, "CalClock"), (10, "CalNoReminders"), (10, "CalNoNotifs"), (5, "IslandSize"), (5, "IslandOpacity"), (6, "RecAutoCopy")]
+    let missed: Vec<&str> = [(0, "FlatBar"), (0, "NoTrayLine"), (2, "NavigationIconPx"), (3, "NoStartSearch"), (3, "StartWin7"), (3, "StartRecent"), (3, "HideStartPower"), (3, "NoBarHibernate"), (3, "NoBatteryPct"), (3, "VramWidget"), (3, "NoDeviceBattery"), (4, "DragCancel"), (4, "NoEmoji"), (4, "NoVolKeys"), (4, "NoWinNum"), (4, "IgnoreDoubleWin"), (4, "WheelVolIcon"), (4, "WheelBright"), (4, "NoAlwaysOnTopBorder"), (5, "IslandRest"), (6, "RecNoSound"), (2, "HideSlide"), (2, "StartLogo"), (3, "ClassicFlyouts"), (10, "CalClock"), (10, "CalNoReminders"), (10, "CalNoNotifs"), (10, "BigSideClock"), (5, "IslandSize"), (5, "IslandOpacity"), (6, "RecAutoCopy")]
         .into_iter()
         .filter(|&(s, o)| !arm(s).contains(&format!("Opt::{o}")))
         .map(|(_, o)| o)
         .collect();
     assert!(missed.is_empty(), "left as they were by their section's reset: {missed:?}");
+    assert!(arm(10).contains("second::invalidate()"), "clock reset must repaint the secondary bar too");
 }
 
 #[test]
@@ -276,6 +277,15 @@ fn classic_flyout_and_calendar_options_have_stable_filenames_and_settings_rows()
     ] {
         assert!(clock_page.iter().any(|r| r.label == label && matches!(r.kind, Kind::Toggle(_))), "missing clock row: {label}");
     }
+}
+
+#[test]
+fn big_side_clock_option_has_stable_filename_row_and_explains_the_override() {
+    assert_eq!(crate::OPTS[Opt::BigSideClock as usize].1, "topbar-big-side-clock.txt");
+    let clock_page = unsafe { rows(10) };
+    let row = clock_page.iter().find(|r| r.label == "Крупные часы на боковой панели").expect("missing large side clock toggle");
+    assert!(matches!(row.kind, Kind::Toggle(_)));
+    assert!(row.hint.contains("24 ч") && row.hint.contains("часы над минутами"), "hint should describe the override: {}", row.hint);
 }
 
 #[test]

@@ -86,6 +86,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (110, "topbar-no-tray-line.txt", false), // 1: no hairline between the app buttons and the tray side
     (111, "topbar-record-autocopy.txt", false),
     (112, winrust_common::startmenu::IGNORE_DOUBLE_WIN_FILE, false),
+    (114, "topbar-big-side-clock.txt", false), // 1: large 24 h clock, hours above minutes, on standard side bars (#4146)
 ];
 fn appdata_dir() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(PathBuf::from)
@@ -723,5 +724,29 @@ mod tests {
         assert!(editors::extra_flag_state(110).is_none());
         let taskbar = sections::rows_for(cards::TopbarView::Taskbar);
         assert!(taskbar.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(110))))));
+    }
+
+    #[test]
+    fn big_side_clock_flag_is_unique_defaults_off_persists_and_resets() {
+        let mut seen = std::collections::HashSet::new();
+        for &(id, _, _) in FLAGS {
+            assert!(seen.insert(id), "duplicate flag id {id}");
+        }
+        assert!(FLAGS.contains(&(114, "topbar-big-side-clock.txt", false)));
+        assert!(!(START_POWER_FLAG_BASE..=96).contains(&114));
+        assert_ne!(114, tiler::FLAG);
+        assert!(editors::extra_flag_state(114).is_none());
+        let clock = sections::rows_for(cards::TopbarView::Clock);
+        assert!(clock.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(114))))));
+        assert!(include_str!("editors.rs").contains("for &(_, f, _) in FLAGS"));
+        let dir = std::env::temp_dir().join(format!("wr_big_side_clock_opt_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(read_opt_in(&dir, "topbar-big-side-clock.txt"), None);
+        write_opt_in(&dir, "topbar-big-side-clock.txt", 1);
+        assert_eq!(read_opt_in(&dir, "topbar-big-side-clock.txt"), Some(1));
+        write_opt_in(&dir, "topbar-big-side-clock.txt", 0);
+        assert_eq!(read_opt_in(&dir, "topbar-big-side-clock.txt"), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -17,6 +17,7 @@ mod icons;
 mod logo;
 mod scope;
 mod side_clock;
+mod side_clock_big;
 mod side_clock_rot;
 pub(crate) mod start_icon;
 mod strip;
