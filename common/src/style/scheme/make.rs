@@ -49,7 +49,10 @@ pub fn refresh() -> Option<Scheme> {
     let meta = std::fs::metadata(&path).ok()?;
     let mode = caelestia_ini::path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| caelestia_ini::value(&t, "mode"));
     let chosen = match mode.as_deref() { Some("light") => Some(true), Some("dark") => Some(false), _ => None };
-    let stamp = format!("{}|{}|{:?}|{chosen:?}|m3", path.display(), meta.len(), modified);
+    // Windows' own decoded copy of the picture, stamped too: it can change after the source did
+    let decoded = env_file("APPDATA", r"Microsoft\Windows\Themes\TranscodedWallpaper")?;
+    let copy = std::fs::metadata(&decoded).ok().map(|m| (m.len(), m.modified().ok()));
+    let stamp = format!("{}|{}|{:?}|{copy:?}|{chosen:?}|m3", path.display(), meta.len(), modified);
     let seen = env_file("LOCALAPPDATA", STAMP)?;
     let file = env_file("LOCALAPPDATA", COLORS)?;
     if file.is_file() && std::fs::read_to_string(&seen).is_ok_and(|s| s == stamp) {
@@ -57,7 +60,7 @@ pub fn refresh() -> Option<Scheme> {
     }
     // GDI+ cannot read every picture (WebP): Windows' own decoded copy then stands in
     // SAFETY: GDI+ gets buffers and handles owned here
-    let pixels = unsafe { sample(&path).or_else(|| sample(&env_file("APPDATA", r"Microsoft\Windows\Themes\TranscodedWallpaper")?)) }?;
+    let pixels = unsafe { sample(&path).or_else(|| sample(&decoded)) }?;
     let (light, colors) = palette(&pixels, chosen);
     let names = ["bg", "line", "hover", "active", "accent", "text", "dim"];
     let text: String = names.iter().zip(colors).map(|(n, c)| format!("{n}={c:06X}\n")).collect();

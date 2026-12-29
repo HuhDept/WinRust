@@ -23,10 +23,12 @@ pub(crate) fn user_roaming_appdata() -> Option<PathBuf> {
 /// The bar's theme backups that are still there: it could not be started as the user, or did not finish. Done with the
 /// user's own rights (a registry or folder link of theirs then leads nowhere they could not write anyway). With another
 /// account's UAC, `HKCU` here is aimed at the signed-in user (WINRUST_SID). A failed write keeps the backup.
+/// The backup names, the "none" value and the notice match `plugins/topbar/src/system_theme.rs`: keep them in step.
 fn restore_theme_left_behind() {
     const KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
     let Some(roaming) = user_roaming_appdata() else { return };
-    winrust_common::launch::as_user(|| {
+    let restored = winrust_common::launch::as_user(|| {
+        let mut restored = false;
         for (file, name) in [("topbar-system-theme.txt", "SystemUsesLightTheme"), ("topbar-apps-theme.txt", "AppsUseLightTheme")] {
             let file = roaming.join(file);
             let Ok(text) = fs::read_to_string(&file) else { continue };
@@ -36,9 +38,24 @@ fn restore_theme_left_behind() {
             };
             if done {
                 let _ = fs::remove_file(file);
+                restored = true;
             }
         }
+        restored
     });
+    if restored == Some(true) {
+        theme_changed();
+    }
+}
+
+/// Tells running programs and the taskbar to read the light/dark switches again.
+fn theme_changed() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE};
+    let what: Vec<u16> = "ImmersiveColorSet\0".encode_utf16().collect();
+    // SAFETY: `what` is NUL-terminated and outlives the call; no result is asked for
+    unsafe {
+        SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, what.as_ptr() as isize, SMTO_ABORTIFHUNG, 200, std::ptr::null_mut());
+    }
 }
 
 pub(crate) const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";

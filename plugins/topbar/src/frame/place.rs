@@ -27,6 +27,7 @@ unsafe fn spot(m: HMONITOR) -> Option<Spot> {
 
 /// The main bar's monitor, then every monitor with a bar of its own.
 pub(super) unsafe fn spots() -> Vec<Spot> {
+    crate::barmon::apply(); // its cache is per thread, and a moved bar must be followed
     let mut seen = vec![crate::barmon::hmon()];
     let class = wide("topbar_second"); // the class of second/monitors.rs
     let mut bar = FindWindowExW(null_mut(), null_mut(), class.as_ptr(), null());
