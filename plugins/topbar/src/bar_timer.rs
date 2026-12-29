@@ -265,7 +265,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
                 }
                 bar_step(hwnd);
             }
-            if asked_too_early() { appbar_new(hwnd); hide_taskbar(); place(hwnd); } // Explorer was too busy at the start
+            taskbar_busy::catch_up(hwnd);
             desk_icons::ensure();
             tray::appbar::prune_dead();
             if work_area_drifted() { if may_fix_drift() { fix_work_area_drift(hwnd); } } else { note_work_area_healthy(); }

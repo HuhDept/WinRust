@@ -23,7 +23,6 @@ pub(super) fn in_win_event() -> bool { IN_WIN_EVENT.get() }
 thread_local! {
     // the state last asked of each Explorer taskbar window (ABM_SETSTATE): a taskbar that did not take it is not asked
     // again on every tick (#1778)
-    static EARLY: Cell<bool> = const { Cell::new(false) }; // a message was not sent because Explorer was busy
     static ASKED: RefCell<HashMap<isize, usize>> = RefCell::new(HashMap::new());
     static REHIDE_SLOTS: RefCell<HashMap<isize, RehideSlot>> = RefCell::new(HashMap::new());
     static RECHECK_DUE: Cell<Option<u64>> = const { Cell::new(None) };
@@ -91,7 +90,7 @@ unsafe fn reconcile_one_taskbar(t: HWND) {
     ask_state(t, ABS_AUTOHIDE as usize);
     if IsWindowVisible(t) != 0 {
         // ShowWindow waits for the window's own thread
-        if tray_answers() { ShowWindow(t, SW_HIDE); } else { ShowWindowAsync(t, SW_HIDE); }
+        if taskbar_busy::busy() { ShowWindowAsync(t, SW_HIDE); } else { ShowWindow(t, SW_HIDE); }
     }
     let hidden = IsWindowVisible(t) == 0;
     REHIDE_SLOTS.with_borrow_mut(|slots| finish_reconcile_slot(slots, t as isize, hidden));
@@ -157,26 +156,6 @@ pub(super) unsafe fn on_taskbar_shown(w: HWND, bar: HWND) -> bool {
     if IsWindowVisible(w) == 0 { true } else { submit_async_rehide(w, bar, now_ms()).unwrap_or(true) }
 }
 
-/// Whether Explorer's taskbar (when there is one) takes messages. At a sign-in Explorer is busy for seconds, and a plain
-/// SHAppBarMessage waits for it: the bar was not on the screen until then.
-unsafe fn tray_answers() -> bool {
-    let t = find_other("Shell_TrayWnd");
-    let mut out = 0usize;
-    t.is_null() || SendMessageTimeoutW(t, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 60, &mut out) != 0 || IsWindow(t) == 0
-}
-
-/// `SHAppBarMessage` that does not wait for a busy Explorer: 0 then, and `asked_too_early` tells it once Explorer answers.
-pub(crate) unsafe fn ask_appbar(msg: u32, ab: &mut APPBARDATA) -> usize {
-    if !tray_answers() {
-        if !EARLY.replace(true) { winrust_common::startlog::mark("bar", "Explorer is busy: not waiting for it"); }
-        return 0;
-    }
-    SHAppBarMessage(msg, ab)
-}
-
-/// True once, when Explorer answers again after it was too busy for one of the bar's messages.
-pub(crate) unsafe fn asked_too_early() -> bool { EARLY.get() && tray_answers() && EARLY.replace(false) }
-
 pub(super) unsafe fn set_state(hwnd: HWND, state: usize) {
     let mut ab: APPBARDATA = zeroed();
     ab.cbSize = size_of::<APPBARDATA>() as u32; ab.hWnd = hwnd; ab.lParam = state as isize;
@@ -197,7 +176,8 @@ unsafe fn taskbar_state(hwnd: HWND) -> usize {
 }
 /// Puts taskbar `hwnd` into the mode `want`, asking Explorer once for a state it does not take.
 unsafe fn ask_state(hwnd: HWND, want: usize) {
-    if !tray_answers() { return EARLY.set(true); } // not noted as asked: it is asked later
+    // catch_up asks later. On the way out there is no later, but with nothing saved the bar never changed the mode
+    if taskbar_busy::busy() && (!RESTORING.get() || saved_taskbar_state().is_none()) { return; }
     let cur = taskbar_state(hwnd);
     let asked = ASKED.with_borrow(|m| m.get(&(hwnd as isize)).copied());
     if let Some(s) = state_to_set(cur, want, asked) {
@@ -238,7 +218,7 @@ pub(super) fn forget_taskbar_state() { let _ = winrust_common::user_fs::remove_f
 pub(super) unsafe fn remember_taskbar_state() -> usize {
     if let Some(s) = saved_taskbar_state() { return s; }
     let tb = tray()[0];
-    if tb.is_null() || !tray_answers() { return ABS_ALWAYSONTOP as usize; }
+    if tb.is_null() || taskbar_busy::busy() { return ABS_ALWAYSONTOP as usize; }
     let mut ab: APPBARDATA = zeroed();
     ab.cbSize = size_of::<APPBARDATA>() as u32; ab.hWnd = tb;
     let s = SHAppBarMessage(ABM_GETSTATE, &mut ab);
