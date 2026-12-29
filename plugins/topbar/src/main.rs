@@ -111,6 +111,7 @@ mod dim;
 mod fullscreen;
 mod activate;
 mod attention;
+mod frame;
 mod paint;
 mod progress; // an app's progress on its button
 mod events;

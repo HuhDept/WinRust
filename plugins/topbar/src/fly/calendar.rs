@@ -52,7 +52,7 @@ pub(super) fn note_cards(list: &[crate::notif::Note], w: i32) -> impl Iterator<I
         })
 }
 /// Monday-first column of the 1st, and the days in month `m` of year `y`.
-pub(super) fn cal_grid(y: i32, m: i32) -> (i32, i32) {
+pub(crate) fn cal_grid(y: i32, m: i32) -> (i32, i32) {
     let t = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
     let yy = if m < 3 { y - 1 } else { y };
     let first = ((yy + yy / 4 - yy / 100 + yy / 400 + t[m as usize - 1] + 1) % 7 + 6) % 7;

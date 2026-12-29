@@ -26,7 +26,9 @@ static SESSION: std::sync::Mutex<Option<Session>> = std::sync::Mutex::new(None);
 use windows::Media::Control::GlobalSystemMediaTransportControlsSession as Session;
 use windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status;
 
+mod art;
 mod session;
+pub(crate) use art::{ART, ART_DATA};
 use session::{preferred_session, ranked_sessions, read_session, usable_session};
 
 /// A session that still owns a playable track. Closed and Stopped are left by players when playback ends (Telegram
@@ -153,6 +155,12 @@ pub(crate) fn read_media() {
                 Pick::Hold => {}
             }
         }
+    }
+    if let Some((_, _, s)) = &m
+        && winrust_common::style::caelestia()
+        && let Ok(props) = s.TryGetMediaPropertiesAsync().and_then(|a| a.join())
+    {
+        art::keep(&props);
     }
     let old_session = {
         let mut media_guard = MEDIA.lock().unwrap();

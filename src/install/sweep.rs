@@ -18,6 +18,9 @@ pub(crate) fn traces(d: &Folders) -> Vec<PathBuf> {
     let mut v = children(&d.local.join("WinRust"), |n| n.ends_with(".log"));
     v.extend(children(&d.local.join("rs-search"), |n| n.ends_with(".bin")));
     v.extend([d.local.join(r"rs-shell\wallpaper.bmp"), d.local.join(r"rs-shell\log.txt"), d.local.join(r"reshell\log.txt")]);
+    // caelestia.log, -applied and -cover are from earlier builds of the style
+    v.extend(["caelestia.log", "caelestia-colors.txt", "caelestia-wallpaper.txt", "caelestia-applied.txt"].map(|n| d.local.join(n)));
+    v.push(d.temp.join("caelestia-cover.img"));
     let zip = d.temp.join("WinRust-zip");
     if fs::symlink_metadata(&zip).is_ok_and(|m| m.is_dir() && !reparse(&m)) {
         v.extend(children(&zip, zip_marker));
@@ -33,6 +36,7 @@ pub(crate) fn settings(d: &Folders) -> Vec<PathBuf> {
         v.extend(children(&dir, |n| !KEEP.contains(&n)));
     }
     v.extend([d.roaming.join("rust-explorer"), d.local.join("rs-shell"), d.local.join("reshell")]);
+    v.extend(["caelestia.ini", "caelestia-icons", "caelestia-theme-backup.txt"].map(|n| d.local.join(n)));
     v
 }
 
@@ -75,13 +79,15 @@ pub(crate) fn remove(p: &Path) -> io::Result<()> {
 mod tests {
     use super::*;
 
-    const TRACES: [&str; 7] = [
+    const TRACES: [&str; 12] = [
         r"local\WinRust\topbar-crash.log", r"local\rs-search\content.bin", r"local\rs-search\index-C.bin", r"local\rs-shell\wallpaper.bmp", r"local\rs-shell\log.txt",
         r"local\reshell\log.txt", r"temp\WinRust-zip\1-0.done",
+        r"local\caelestia.log", r"local\caelestia-colors.txt", r"local\caelestia-wallpaper.txt", r"local\caelestia-applied.txt", r"temp\caelestia-cover.img",
     ];
-    const SET: [&str; 7] = [
+    const SET: [&str; 10] = [
         r"roaming\topbar-island.txt", r"roaming\launcher-hotkey.txt", r"roaming\WinRust\shortcuts.txt", r"roaming\rust-explorer\window.txt", r"local\WinRust\search-history.tsv",
         r"local\WinRust\widgets.txt", r"local\reshell\saver_hz.txt",
+        r"local\caelestia.ini", r"local\caelestia-icons\discord.svg", r"local\caelestia-theme-backup.txt",
     ];
     const OTHERS: [&str; 9] = [
         r"local\Other\x.log", r"local\WinRust\notepad-session\1.txt", r"local\WinRust\regedit-backups\a.reg", r"local\WinRust\store\app\a.exe", r"local\rs-search\registry-backups\a.reg",

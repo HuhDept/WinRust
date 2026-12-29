@@ -150,6 +150,15 @@ pub fn executable_args(exe: &Path, args: &[&str]) -> bool {
     c.spawn().is_ok()
 }
 
+/// [`executable_args`] without the `runas` fallback, which keeps the elevating account: for work on the signed-in user's
+/// own settings. From an elevated caller, false when nothing could be started as that user.
+pub fn session_user_args(exe: &Path, args: &[&str]) -> bool {
+    if elevated() {
+        return as_session_user(&args_cmdline(exe, args), exe_dir(exe).as_deref());
+    }
+    executable_args(exe, args)
+}
+
 /// Opens `path` selected in Windows Explorer using the desktop user's normal token.
 pub fn explorer_select(path: &str) -> bool {
     let Some(arg) = explorer_select_arg(path) else { return false; };

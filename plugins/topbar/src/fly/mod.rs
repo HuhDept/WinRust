@@ -72,6 +72,7 @@ use bt::*;
 pub(crate) use radio::brightness_fast; // the island reads it for its readout
 pub(crate) use start_pins_ui::{default_group_name, *};
 use calendar::*;
+pub(crate) use calendar::cal_grid;
 use cal_clock::*;
 use tiles::*;
 pub(crate) use menus::*;
