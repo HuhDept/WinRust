@@ -184,7 +184,6 @@ pub fn icon_ink() -> u32 {
 /// A raised surface (a card, a tile): pure white on the light style, a step up from the background on the dark ones.
 pub fn card() -> u32 {
     if let Some(t) = super::atmos::current() { return t.surface; }
-    if style() == Style::Win81 { return mix(pal().bg, rgb(255, 255, 255), 0.35); }
     if style().light() { rgb(255, 255, 255) } else { mix(pal().bg, pal().text, 0.06) }
 }
 

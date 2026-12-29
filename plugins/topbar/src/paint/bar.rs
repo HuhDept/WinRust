@@ -106,15 +106,9 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
                 let base = if labeled { mix(pal().bg, pal().text, 0.05) } else { pal().bg };
                 fill(dc, r, mix(mix(mix(base, pal().hover, th), active_bg, ta), pal().accent, 0.5 * tp), rad);
             } else if labeled || win98 || ((win7_aero() || win81) && !b.wins.is_empty()) {
-                // 98 buttons are always raised; 7 and 8.1 put a tile under every running app
-                if win81 {
-                    fill(dc, r, pal().line, 0);
-                    let inner = RECT { left: r.left + 1, top: r.top + 1, right: r.right - 1, bottom: r.bottom - 1 };
-                    fill(dc, inner, mix(pal().bg, pal().hover, 0.45), 0);
-                } else {
-                    let base = if win98 { pal().bg } else { mix(pal().bg, pal().text, 0.05) };
-                    fill(dc, r, base, rad);
-                }
+                // 98 buttons are always raised; 7 and 8.1 put a flat tile under every running app
+                let base = if win98 { pal().bg } else if win81 { mix(pal().bg, pal().hover, 0.35) } else { mix(pal().bg, pal().text, 0.05) };
+                fill(dc, r, base, rad);
             }
             if att {
                 fill(dc, r, mix(pal().bg, pal().accent, 0.4), rad);
