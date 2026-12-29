@@ -155,8 +155,10 @@ pub(super) use from_zip::{copy_paths, materialize, drag_taken_by_job, real_paths
 use from_zip::taken_by_job;
 mod opening;
 pub(super) use opening::{MOST, open_all, open_row};
+mod admin_plan;
 mod open;
-pub(crate) use open::{ComGuard, cmd_quote, is_lnk, link_runas, run_admin, run_admin_in, shell_execute_path};
+pub(crate) use admin_plan::{cmd_quote, read_link_info};
+pub(crate) use open::{ComGuard, is_lnk, link_runas, run_admin, run_admin_in, shell_execute_path};
 mod paste;
 mod pasted;
 mod shell_transfer;

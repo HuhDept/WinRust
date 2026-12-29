@@ -119,16 +119,7 @@ pub(crate) fn link_target(lnk: &Path) -> Option<PathBuf> { link_path(lnk).filter
 
 /// The file or folder a shortcut names, there or not.
 pub(crate) fn link_path(lnk: &Path) -> Option<PathBuf> {
-    use windows::{core::{Interface, PCWSTR}, Win32::{System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile, STGM_READ}, UI::Shell::{IShellLinkW, ShellLink}}};
-    if !lnk.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) { return None; }
-    unsafe {
-        let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
-        l.cast::<IPersistFile>().ok()?.Load(PCWSTR(w(&lnk.to_string_lossy()).as_ptr()), STGM_READ).ok()?;
-        let mut b = [0u16; 1024];
-        l.GetPath(&mut b, ptr::null_mut(), 0).ok()?; // no resolve: a dead link must not make the menu wait
-        let n = b.iter().position(|&c| c == 0).unwrap_or(b.len());
-        (n > 0).then(|| PathBuf::from(String::from_utf16_lossy(&b[..n])))
-    }
+    crate::actions::read_link_info(lnk).map(|info| info.target)
 }
 
 /// Opens a folder window on `target`'s folder with it selected (the file manager's own `/select` command line).
