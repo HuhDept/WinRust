@@ -136,11 +136,15 @@ pub fn parse(b: &mut [u8]) -> Option<(u64, Rec)> {
 }
 
 pub fn merge(recs: &mut HashMap<u32, Rec>, id: u32, r: Rec) {
+    merge_record(recs, id, false, r);
+}
+
+fn merge_record(recs: &mut HashMap<u32, Rec>, id: u32, is_base: bool, r: Rec) {
     match recs.entry(id) {
         std::collections::hash_map::Entry::Vacant(v) => { v.insert(r); }
         std::collections::hash_map::Entry::Occupied(o) => {
             let e = o.into_mut();
-            if e.name.is_empty() { e.name = r.name; e.parent = r.parent; }
+            if (is_base && !r.name.is_empty()) || e.name.is_empty() { e.name = r.name; e.parent = r.parent; }
             e.dir |= r.dir;
             e.alloc = e.alloc.saturating_add(r.alloc);
             e.logical = e.logical.saturating_add(r.logical);
@@ -175,7 +179,9 @@ fn scan_mft(drive: char) -> Result<HashMap<u32, Rec>, String> {
     table.each(h.0, |idx, c| {
         seen += 1;
         magic += (&c[..4] == b"FILE") as u32;
-        if let Some((base, r)) = parse(c) { merge(&mut recs, if base == 0 { idx } else { base as u32 }, r); }
+        if let Some((base, r)) = parse(c) {
+            merge_record(&mut recs, if base == 0 { idx } else { base as u32 }, base == 0, r);
+        }
     })?;
     recs.retain(|_, r| !r.name.is_empty()); // no $FILE_NAME anywhere (e.g. attribute list in a record we never saw)
     eprintln!("mft: {seen} slots read, {magic} with FILE magic, {} named", recs.len());
@@ -290,6 +296,29 @@ mod tests {
         let used = (end + 8) as u32;
         rec[0x18..0x1C].copy_from_slice(&used.to_le_bytes());
         rec
+    }
+
+    #[test]
+    fn merge_record_lets_base_own_name_and_parent_regardless_of_order() {
+        use super::merge_record;
+        let mut recs = std::collections::HashMap::new();
+        // Extension record arrives first (e.g. lower LCN than its base record)
+        merge_record(&mut recs, 42, false, Rec { parent: 99, name: "ext_name".into(), dir: false, alloc: 4096, logical: 100 });
+        merge_record(&mut recs, 42, true, Rec { parent: 5, name: "base_name".into(), dir: true, alloc: 8192, logical: 200 });
+        let r = &recs[&42];
+        assert_eq!((r.name.as_str(), r.parent, r.dir, r.alloc, r.logical), ("base_name", 5, true, 12288, 300));
+
+        // Base record arrives first, extension arrives second
+        merge_record(&mut recs, 43, true, Rec { parent: 7, name: "owner".into(), dir: false, alloc: 1024, logical: 50 });
+        merge_record(&mut recs, 43, false, Rec { parent: 88, name: "later_ext".into(), dir: true, alloc: 2048, logical: 60 });
+        let r = &recs[&43];
+        assert_eq!((r.name.as_str(), r.parent, r.dir, r.alloc, r.logical), ("owner", 7, true, 3072, 110));
+
+        // Extension carries $FILE_NAME when the base record has no name
+        merge_record(&mut recs, 44, false, Rec { parent: 12, name: "from_ext".into(), dir: false, alloc: 512, logical: 10 });
+        merge_record(&mut recs, 44, true, Rec { parent: 0, name: String::new(), dir: true, alloc: 512, logical: 20 });
+        let r = &recs[&44];
+        assert_eq!((r.name.as_str(), r.parent, r.dir, r.alloc, r.logical), ("from_ext", 12, true, 1024, 30));
     }
 
     #[test]

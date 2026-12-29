@@ -4,7 +4,7 @@ use std::{mem::size_of, ptr};
 use windows_sys::Win32::{Foundation::*, Storage::FileSystem::*, System::{IO::DeviceIoControl, Ioctl::*}};
 
 /// Where the file table of an open volume lies.
-pub struct Table { runs: Vec<(u64, u64)>, cluster: u64, record: usize, bytes: u64, vol_bytes: u64, sector: u32, drive: char, seeks: bool }
+pub struct Table { runs: Vec<(u64, u64)>, cluster: u64, record: usize, bytes: u64, vol_bytes: u64, sector: u32, drive: char, seeks: bool, low_io_priority: bool }
 
 impl Table {
     /// `h`: the volume, opened for reading.
@@ -26,7 +26,13 @@ impl Table {
         if vd.MftValidDataLength <= 0 { return Err(t!("размер таблицы MFT равен нулю", "the MFT valid data length is zero", tw: "MFT 有效資料長度為零", uk: "розмір таблиці MFT дорівнює нулю", es: "la longitud de datos válidos de la MFT es cero", de: "Die gültige Datenlänge der MFT ist null", pl: "długość prawidłowych danych MFT wynosi zero").to_string()); }
         let seeks = cached_volume_profile(drive).media == MediaKind::Hdd;
         let vol_bytes = (vd.NumberSectors.max(0) as u64).saturating_mul(u64::from(vd.BytesPerSector));
-        Ok(Self { runs, cluster: cl, record: rs, bytes: vd.MftValidDataLength as u64, vol_bytes, sector: vd.BytesPerSector, drive, seeks })
+        Ok(Self { runs, cluster: cl, record: rs, bytes: vd.MftValidDataLength as u64, vol_bytes, sector: vd.BytesPerSector, drive, seeks, low_io_priority: false })
+    }
+
+    /// Preserves `IoPriorityHintVeryLow` on the dedicated HDD overlapped handle opened by [`Self::each`].
+    pub fn with_low_io_priority(mut self) -> Self {
+        self.low_io_priority = true;
+        self
     }
 
     pub fn records(&self) -> usize { self.bytes as usize / self.record }
@@ -46,7 +52,7 @@ impl Table {
                 mft_plan::HDD_CHUNK_BYTES, mft_plan::MAX_COALESCE_GAP, mft_plan::ALIGN,
             )
             && (self.vol_bytes == 0 || plan.chunks.iter().all(|c| c.aligned_offset.saturating_add(c.aligned_len as u64) <= self.vol_bytes))
-            && let Some(vol) = mft_io::open_overlapped_no_buffering(self.drive)
+            && let Some(vol) = mft_io::open_overlapped_no_buffering(self.drive, self.low_io_priority)
         {
             match mft_io::read_plan_overlapped(vol, &plan, self.record, mft_plan::HDD_CHUNK_BYTES, &mut f) {
                 Ok(()) => return Ok(plan.left),

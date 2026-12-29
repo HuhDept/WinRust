@@ -1,6 +1,6 @@
 //! Double-buffered OVERLAPPED + FILE_FLAG_NO_BUFFERING reader for NTFS $MFT plans on seek-penalty volumes.
 use crate::{mft::Volume, mft_plan::{ALIGN, ReadPlan}};
-use std::{alloc::{Layout, alloc_zeroed, dealloc}, ptr};
+use std::{alloc::{Layout, alloc_zeroed, dealloc}, mem::size_of, ptr};
 use windows_sys::Win32::{Foundation::*, Storage::FileSystem::*, System::{IO::{CancelIo, CancelIoEx, GetOverlappedResult, OVERLAPPED}, Threading::{CreateEventW, ResetEvent}}};
 
 /// 4096-byte aligned buffer required by `FILE_FLAG_NO_BUFFERING`.
@@ -33,8 +33,28 @@ impl Drop for AlignedBuf {
     }
 }
 
+/// Win32 requires `FILE_IO_PRIORITY_HINT_INFO` to be 8-byte aligned even though its size is 4 bytes.
+#[repr(C, align(8))]
+struct AlignedIoPriorityHint(FILE_IO_PRIORITY_HINT_INFO);
+
+/// Best-effort hint lowering disk I/O priority to `IoPriorityHintVeryLow` on background handles.
+pub(crate) fn set_very_low_io_priority(h: HANDLE) -> bool {
+    if h.is_null() || h == INVALID_HANDLE_VALUE { return false; }
+    let hint = AlignedIoPriorityHint(FILE_IO_PRIORITY_HINT_INFO { PriorityHint: IoPriorityHintVeryLow });
+    let ok = unsafe {
+        SetFileInformationByHandle(
+            h,
+            FileIoPriorityHintInfo,
+            (&hint.0 as *const FILE_IO_PRIORITY_HINT_INFO).cast(),
+            size_of::<FILE_IO_PRIORITY_HINT_INFO>() as u32,
+        )
+    };
+    ok != 0
+}
+
 /// Opens a dedicated volume handle for unbuffered asynchronous reads (QD=2).
-pub(crate) fn open_overlapped_no_buffering(drive: char) -> Option<Volume> {
+/// When `low_io_priority` is true, applies best-effort `IoPriorityHintVeryLow` to match the caller's background handle.
+pub(crate) fn open_overlapped_no_buffering(drive: char, low_io_priority: bool) -> Option<Volume> {
     let path: Vec<u16> = format!("\\\\.\\{drive}:").encode_utf16().chain([0]).collect();
     let h = unsafe {
         CreateFileW(
@@ -47,7 +67,11 @@ pub(crate) fn open_overlapped_no_buffering(drive: char) -> Option<Volume> {
             ptr::null_mut(),
         )
     };
-    (h != INVALID_HANDLE_VALUE).then_some(Volume(h))
+    if h == INVALID_HANDLE_VALUE { return None; }
+    if low_io_priority {
+        let _ = set_very_low_io_priority(h);
+    }
+    Some(Volume(h))
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -170,7 +194,11 @@ impl Drop for IoPipeline {
             } else {
                 false
             };
-            if need_leak && let Some(slot) = opt.take() {
+            if need_leak && let Some(mut slot) = opt.take() {
+                if !slot.event.is_null() {
+                    unsafe { CloseHandle(slot.event) };
+                    slot.event = ptr::null_mut();
+                }
                 // Kernel I/O status is uncertain: leak buffer + OVERLAPPED rather than risking DMA into freed memory.
                 std::mem::forget(slot);
             } else {
@@ -334,5 +362,24 @@ mod tests {
         assert!(crate::mft_plan::sector_compatible(4096));
         assert!(!crate::mft_plan::sector_compatible(0));
         assert!(!crate::mft_plan::sector_compatible(3000));
+    }
+
+    #[test]
+    fn set_very_low_io_priority_succeeds_on_file_handle_and_rejects_invalid() {
+        assert!(!set_very_low_io_priority(ptr::null_mut()));
+        assert!(!set_very_low_io_priority(INVALID_HANDLE_VALUE));
+        assert!(std::mem::align_of::<AlignedIoPriorityHint>() >= 8);
+        assert_eq!(size_of::<FILE_IO_PRIORITY_HINT_INFO>(), 4);
+        let path = std::env::temp_dir().join(format!("winrust-mft-io-prio-{}.bin", std::process::id()));
+        std::fs::write(&path, b"x").unwrap();
+        let wpath: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        let h = unsafe {
+            CreateFileW(wpath.as_ptr(), GENERIC_READ, FILE_SHARE_READ, ptr::null(), OPEN_EXISTING, 0, ptr::null_mut())
+        };
+        assert_ne!(h, INVALID_HANDLE_VALUE);
+        let vol = Volume(h);
+        assert!(set_very_low_io_priority(vol.0));
+        drop(vol);
+        let _ = std::fs::remove_file(&path);
     }
 }
