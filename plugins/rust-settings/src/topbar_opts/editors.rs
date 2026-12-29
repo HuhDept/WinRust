@@ -142,7 +142,7 @@ pub(super) fn extra_choices(id: u8) -> Option<(Vec<String>, Option<usize>)> {
             let stored = appdata_dir().and_then(|d| std::fs::read_to_string(d.join(BAR_MONITOR_FILE)).ok()).unwrap_or_default();
             Some((labels, Some(bar_monitor_index(&stored, &display_devices()))))
         }
-        35 => Some((["80%", "100%", "125%", "150%", "180%"].into_iter().map(Into::into).collect(), ISLAND_SIZE_VALS.iter().position(|&v| v == read_opt(ISLAND_SIZE_FILE)))),
+        36 => Some((["80%", "100%", "125%", "150%", "180%"].into_iter().map(Into::into).collect(), ISLAND_SIZE_VALS.iter().position(|&v| v == read_opt(ISLAND_SIZE_FILE)))),
         _ => None,
     }
 }
@@ -159,7 +159,7 @@ pub(super) fn extra_choose(id: u8, i: usize) -> bool {
             }
             reload_topbar(0);
         }
-        35 => if let Some(&v) = ISLAND_SIZE_VALS.get(i) { write_opt(ISLAND_SIZE_FILE, v, 0); },
+        36 => if let Some(&v) = ISLAND_SIZE_VALS.get(i) { write_opt(ISLAND_SIZE_FILE, v, 0); },
         _ => return false,
     }
     true

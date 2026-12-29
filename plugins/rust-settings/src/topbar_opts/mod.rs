@@ -593,10 +593,10 @@ mod tests {
 
     #[test]
     fn island_size_choice_id_is_unique_round_trips_and_resets() {
-        let (labels, _) = choices(35);
+        let (labels, _) = choices(36);
         assert_eq!(labels, ["80%", "100%", "125%", "150%", "180%"]);
         let island_rows = sections::rows_for(cards::TopbarView::Island);
-        assert!(island_rows.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Cycle(_, _, Op::BarOpt(35))))));
+        assert!(island_rows.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Cycle(_, _, Op::BarOpt(36))))));
         assert!(include_str!("editors.rs").contains("ISLAND_SIZE_FILE"));
         assert_eq!(editors::island_size_percent(0), 100);
         assert_eq!(editors::island_size_percent(1), 80);
