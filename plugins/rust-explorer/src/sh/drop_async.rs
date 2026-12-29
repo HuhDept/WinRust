@@ -1,4 +1,4 @@
-use std::{cell::RefCell, collections::HashMap, path::PathBuf, sync::atomic::{AtomicU64, Ordering}};
+use std::{cell::RefCell, collections::HashMap, ffi::c_void, path::PathBuf, sync::atomic::{AtomicU64, Ordering}};
 use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Ole::*}, UI::Shell::*}};
 
 thread_local! {
@@ -13,7 +13,7 @@ pub(crate) fn drop_return_effect(copy: bool, eff: DROPEFFECT) -> DROPEFFECT {
     if copy { eff } else { DROPEFFECT_NONE }
 }
 
-fn begin_async_drop(o: Option<&IDataObject>, eff: DROPEFFECT) -> Option<u64> {
+pub(super) fn begin_async_drop(o: Option<&IDataObject>, eff: DROPEFFECT) -> Option<u64> {
     let cap: IDataObjectAsyncCapability = o?.cast().ok()?;
     let async_mode = unsafe { cap.GetAsyncMode().ok()?.as_bool() };
     if !async_mode { return None; }
@@ -21,6 +21,41 @@ fn begin_async_drop(o: Option<&IDataObject>, eff: DROPEFFECT) -> Option<u64> {
     let id = NEXT_ASYNC_DROP.fetch_add(1, Ordering::Relaxed);
     ASYNC_DROPS.with_borrow_mut(|m| { m.insert(id, (cap, eff)); });
     Some(id)
+}
+
+#[link(name = "ole32")]
+unsafe extern "system" {
+    fn CoMarshalInterThreadInterfaceInStream(riid: *const GUID, punk: *mut c_void, ppstm: *mut *mut c_void) -> HRESULT;
+    fn CoGetInterfaceAndReleaseStream(pstm: *mut c_void, riid: *const GUID, ppv: *mut *mut c_void) -> HRESULT;
+}
+
+/// Cross-STA marshaled `IDataObject` stream. Releases the `IStream` on drop if never unmarshaled.
+pub(super) struct MarshaledDataObject(*mut c_void);
+unsafe impl Send for MarshaledDataObject {}
+
+impl MarshaledDataObject {
+    pub(super) fn marshal(data: &IDataObject) -> Result<Self> {
+        let mut stream: *mut c_void = std::ptr::null_mut();
+        unsafe { CoMarshalInterThreadInterfaceInStream(&IDataObject::IID, data.as_raw(), &mut stream).ok()? };
+        Ok(Self(stream))
+    }
+
+    pub(super) unsafe fn unmarshal(mut self) -> Result<IDataObject> {
+        let raw = std::mem::replace(&mut self.0, std::ptr::null_mut());
+        if raw.is_null() { return Err(E_POINTER.into()); }
+        let mut proxy: *mut c_void = std::ptr::null_mut();
+        // CoGetInterfaceAndReleaseStream always releases `raw`, even on failure.
+        unsafe { CoGetInterfaceAndReleaseStream(raw, &IDataObject::IID, &mut proxy).ok()? };
+        Ok(unsafe { IDataObject::from_raw(proxy) })
+    }
+}
+
+impl Drop for MarshaledDataObject {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            let _ = unsafe { IStream::from_raw(std::mem::replace(&mut self.0, std::ptr::null_mut())) };
+        }
+    }
 }
 
 /// Completes a drag source's `IDataObjectAsyncCapability` on the UI thread once the background transfer ends.
