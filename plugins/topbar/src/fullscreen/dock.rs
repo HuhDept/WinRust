@@ -5,7 +5,7 @@ use super::detect::{fullscreen_now, fs_settled};
 /// A window in the way of a bar at `bar` ([left, top, right, bottom]). Our file manager and the desktop share a class
 /// and the desktop is as big as the screen, so those count only maximized.
 pub(crate) fn in_the_way(class: &str, zoomed: bool, win: [i32; 4], bar: [i32; 4]) -> bool {
-    if matches!(class, "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "WinRustClip") {
+    if super::is_desktop_class(class) || matches!(class, "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "WinRustClip") {
         return false;
     }
     zoomed || (class != "RustExplorer" && win[0] < bar[2] && win[2] > bar[0] && win[1] < bar[3] && win[3] > bar[1])
