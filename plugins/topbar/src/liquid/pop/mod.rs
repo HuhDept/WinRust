@@ -60,18 +60,18 @@ impl Drop for Way {
 thread_local! { static POPS: RefCell<Vec<Pop>> = const { RefCell::new(Vec::new()) }; }
 
 /// Nothing moves with Windows' animation effects off, over an app that fills the screen, or in a picture for a file.
-fn moves() -> bool {
+pub(super) fn moves() -> bool {
     winrust_common::motion::enabled() && PICTURE.get().is_none() && !crate::FULLSCREEN.load(Relaxed)
 }
 
-unsafe fn rect_of(hwnd: HWND) -> [i32; 4] {
+pub(super) unsafe fn rect_of(hwnd: HWND) -> [i32; 4] {
     let mut r: RECT = std::mem::zeroed();
     GetWindowRect(hwnd, &mut r);
     [r.left, r.top, r.right, r.bottom]
 }
 
 /// Runs `f` in the coordinates the window `owner` lives in.
-unsafe fn as_seen_by<R>(owner: HWND, f: impl FnOnce() -> R) -> R {
+pub(super) unsafe fn as_seen_by<R>(owner: HWND, f: impl FnOnce() -> R) -> R {
     let ctx: DPI_AWARENESS_CONTEXT = GetWindowDpiAwarenessContext(owner);
     let was = if ctx.is_null() { ctx } else { SetThreadDpiAwarenessContext(ctx) };
     let out = f();
@@ -248,11 +248,13 @@ unsafe fn show_whole(p: &Pop) {
         d.px().copy_from_slice(px);
         d.show(hwnd);
         live::settled(hwnd);
+        tail::painted(hwnd, px, w, h);
     }
 }
 
 /// The panel `owner` is about to close: its picture flows back into the button.
 pub(crate) unsafe fn leave(owner: HWND) {
+    tail::gone(owner);
     let gone = POPS.with_borrow_mut(|pops| {
         let i = pops.iter().position(|p| p.owner == owner as isize)?;
         let ready = moves() && IsWindowVisible(owner) != 0 && pops[i].pic.whole().is_some();

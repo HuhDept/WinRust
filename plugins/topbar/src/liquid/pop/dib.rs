@@ -8,7 +8,7 @@ pub(in crate::liquid) struct Dib {
     bmp: HBITMAP,
     old: HGDIOBJ,
     bits: *mut u32,
-    pub(super) room: [i32; 4], // the part of the screen it covers
+    pub(in crate::liquid) room: [i32; 4], // the part of the screen it covers
 }
 
 impl Dib {
@@ -34,7 +34,7 @@ impl Dib {
         std::slice::from_raw_parts_mut(self.bits, (w * h) as usize)
     }
 
-    pub(super) unsafe fn show(&self, hwnd: HWND) {
+    pub(in crate::liquid) unsafe fn show(&self, hwnd: HWND) {
         let (w, h) = self.size();
         let (dst, size, src) = (POINT { x: self.room[0], y: self.room[1] }, SIZE { cx: w, cy: h }, POINT { x: 0, y: 0 });
         let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };

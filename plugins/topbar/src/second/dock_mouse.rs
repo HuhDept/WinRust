@@ -80,7 +80,7 @@ pub(crate) unsafe fn fly_pos((bar, anchor): (HWND, i32), fw: i32, fh: i32) -> Op
     }
     let m = [mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.bottom];
     let br = [b.left, b.top, b.right, b.bottom];
-    Some(super::vertical::menu_pos(anchor, Some(m), br, fw, fh, sc(8), edge_of(bar)))
+    Some(super::vertical::menu_pos(anchor, Some(m), br, fw, fh, if crate::mac() { sc(12) } else { sc(8) }, edge_of(bar)))
 }
 
 /// The wheel, as on the main dock: the app's window over its button, when chosen, else split brightness/volume or volume.

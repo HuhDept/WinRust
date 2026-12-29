@@ -117,8 +117,8 @@ pub(super) unsafe fn tile_menu(head: Option<(HICON, &'static str, String, String
     }
     let anchor = if vert() { pt.y } else { pt.x };
     match bar {
-        Some(bar) => pop_from::menu_on(bar, anchor, crate::at_top(), || menu(anchor, head, items, pick)),
-        None => menu(anchor, head, items, pick),
+        Some(bar) => pop_from::menu_on(bar, anchor, crate::at_top(), || pop_from::at_pointer(|| menu(anchor, head, items, pick))),
+        None => pop_from::at_pointer(|| menu(anchor, head, items, pick)),
     }
 }
 
@@ -203,7 +203,7 @@ pub(super) unsafe fn place_at_bar(k: Kind, bar_hwnd: HWND, bar: RECT, top: bool)
     // not `opens_at_left`: these bars keep Start with the other buttons when the main one has it alone in the corner
     let start_left = crate::mac_dock() && !start::launchpad::on() || i18n::style::align_left();
     let start_y = if k == Kind::Start && edge.is_vert() { crate::second::start_y(bar_hwnd) } else { None };
-    let (x, y) = crate::second::panel_pos(k == Kind::Start, mon, br, w, h, start_left, start_y, sc(8), edge);
+    let (x, y) = crate::second::panel_pos(k == Kind::Start, mon, br, w, h, start_left, start_y, pop_from::air(k), edge);
     FIN.set((x, y));
     FIN_TOP.set(top || edge == crate::workarea::Edge::Top);
     settle(k, x, y, w, h);
@@ -237,7 +237,7 @@ unsafe fn place_menu(cx: i32, bar_hwnd: HWND, bar: RECT, top: bool) {
     mi.cbSize = size_of::<MONITORINFO>() as u32;
     let mon = (GetMonitorInfoW(MonitorFromRect(&bar, MONITOR_DEFAULTTONEAREST), &mut mi) != 0)
         .then_some([mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.bottom]);
-    let (x, y) = crate::second::menu_pos(cx, mon, [bar.left, bar.top, bar.right, bar.bottom], w, h, sc(8), edge);
+    let (x, y) = crate::second::menu_pos(cx, mon, [bar.left, bar.top, bar.right, bar.bottom], w, h, pop_from::air(k), edge);
     FIN.set((x, y));
     FIN_TOP.set(top || edge == crate::workarea::Edge::Top);
     settle(k, x, y, w, h);

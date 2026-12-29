@@ -107,7 +107,7 @@ unsafe fn fly_pos(fw: i32, fh: i32) -> (i32, i32) {
     if vert() {
         (side_x(fw), (cx - fh / 2).min(mt + mh - fh - sc(8)).max(mt + sc(8)))
     } else {
-        ((cx - fw / 2).min(ml + mw - fw - sc(8)).max(ml + sc(8)), pop_y(fh))
+        ((cx - fw / 2).min(ml + mw - fw - sc(8)).max(ml + sc(8)), pop_y(fh) + if !mac() { 0 } else if at_top() { sc(4) } else { -sc(4) }) // room for the tail
     }
 }
 
@@ -178,6 +178,11 @@ unsafe fn tray_from((x, y, w, h): (i32, i32, i32, i32)) -> liquid::pop::Area {
 
 unsafe fn pop_tray(hwnd: HWND, at: (i32, i32, i32, i32)) {
     if mac() { liquid::pop::enter(hwnd, 100, tray_from(at), 1.0); }
+    tail(hwnd, at);
+}
+
+unsafe fn tail(hwnd: HWND, at: (i32, i32, i32, i32)) {
+    liquid::tail::point(hwnd, (mac() && !vert()).then(|| tray_from(at)), fly_px(16));
 }
 
 /// The open tray flyout goes above `cx` (screen x) of another monitor's bar, where its chevron was clicked.
@@ -194,6 +199,7 @@ pub(crate) unsafe fn fly_over(bar: HWND, cx: i32) {
     TF_ANIM.set((start, x, y));
     SetWindowPos(w, null_mut(), x, y + now.top - was, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); // still sliding in
     if mac() { liquid::pop::aim(w, tray_from((x, y, fw, fh))); }
+    tail(w, (x, y, fw, fh));
 }
 
 /// How far the tray flyout still is from its place at opening progress `e` (0..1): it rises toward the bar's far side.

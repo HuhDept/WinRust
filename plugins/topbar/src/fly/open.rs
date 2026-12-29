@@ -155,12 +155,13 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             let bh = bar_h();
             let bar_top_y = if at_top() { mt } else { mb - bh - dock_gap() };
             let (under, hangs) = (crate::menubar::height(), crate::menubar::holds(k)); // the top bar, and whether this opens from it
-            let room = if vert() { sh - sc(16) } else if hangs { sh - under - sc(16) } else if at_top() { sh - bh - sc(16) } else { bar_top_y - mt - under - sc(16) };
+            let air = pop_from::air(k);
+            let room = if vert() { sh - sc(16) } else if hangs { sh - under - air - sc(8) } else if at_top() { sh - bh - air - sc(8) } else { bar_top_y - mt - under - air - sc(8) };
             BAR_ROOM.set(room.max(1));
             let (w, h) = size(k);
             let (w, h) = (sc(w), sc(h));
             let x = if vert() {
-                if i18n::style::side() == i18n::style::Side::Left { ml + bh + sc(8) } else { mr - bh - sc(8) - w }
+                if i18n::style::side() == i18n::style::Side::Left { ml + bh + air } else { mr - bh - air - w }
             } else {
                 let bx = map_coord(sys_bx, sys_mon[0], sys_mon[2], ml, mr);
                 let br = map_coord(sys_bx + sys_bw, sys_mon[0], sys_mon[2], ml, mr);
@@ -180,11 +181,11 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             } else if vert() {
                 (mb - sc(8) - h).max(mt + sc(8))
             } else if hangs {
-                mt + under + sc(8)
+                mt + under + air
             } else if at_top() {
-                mt + bh + if w7 { 0 } else { sc(8) }
+                mt + bh + if w7 { 0 } else { air }
             } else {
-                (bar_top_y - if w7 { 0 } else { sc(8) } - h).max(mt + under + sc(8))
+                (bar_top_y - if w7 { 0 } else { air } - h).max(mt + under + sc(8))
             };
             let hw = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | if glass { 0 } else { WS_EX_LAYERED }, class.as_ptr(), null(), WS_POPUP, x, if animate { fy + sc(14) } else { fy }, w, h, null_mut(), null_mut(), GetModuleHandleW(null()), null());
             if hw.is_null() { return null_mut(); }

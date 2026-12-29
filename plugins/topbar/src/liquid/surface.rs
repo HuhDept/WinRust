@@ -245,6 +245,7 @@ pub(crate) unsafe fn present(hwnd: HWND, dc: HDC, bits: *mut u32, w: i32, h: i32
     let dst = POINT { x: wr.left, y: wr.top };
     // on its way out of its button only the drop over it is seen (all but: clicks go through what is quite unseen)
     let seen = super::pop::frame(hwnd, frame, w, h);
+    if seen == 255 { super::tail::painted(hwnd, frame, w, h); } else { super::tail::hide(hwnd); }
     let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: seen, AlphaFormat: AC_SRC_ALPHA as u8 };
     UpdateLayeredWindow(hwnd, null_mut(), &dst, &size, dc, &src, 0, &blend, ULW_ALPHA);
     if seen == 255 { live::shown(hwnd, serial_of(hwnd), dim_k); } else { live::itself(hwnd, true, 0); }

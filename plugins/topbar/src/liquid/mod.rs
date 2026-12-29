@@ -58,6 +58,7 @@ mod scene;
 pub(crate) mod pop;
 mod strip;
 mod surface;
+pub(crate) mod tail;
 mod tilt_fill;
 #[cfg(test)]
 mod liquid_tests;

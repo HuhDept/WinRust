@@ -218,6 +218,7 @@ impl Surf {
         }
         if self.dim > 0 { crate::dim::darken_pixels(out, self.dim); }
         d.show_there(hwnd);
+        super::tail::poke(hwnd);
         self.seen = g.serial;
         true
     }
