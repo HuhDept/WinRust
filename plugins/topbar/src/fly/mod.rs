@@ -25,6 +25,7 @@ pub(super) use admin::{Launcher, start_admin_key};
 pub(crate) use admin::diff_user_label;
 mod draw;
 pub(crate) use draw::win7;
+pub(crate) use draw::metro;
 mod hover;
 mod ime;
 mod search_caret;
@@ -168,10 +169,12 @@ enum Act {
     PinGroupTitle, // editable group title inside an open Pinned Group card
     PinGroupMember(usize), // member tile inside an open Pinned Group card
     Power(u8),  // 0 lock, 1 sleep, 2 restart, 3 shut down, 4 hibernate
-    PowerMenu,   // Win7 Start: the shut-down button's arrow opens the power menu
-    PowerMenuClose, // Win7 Start: a click beside the open power menu closes it
+    PowerMenu,   // Win7 / Metro Start: opens the power menu
+    PowerMenuClose, // Win7 / Metro Start: a click beside the open power menu closes it
     PowerGo(u8), // the question that follows a power button: yes
     PowerNo,     // ...and no
+    MetroToggleView, // Metro Start: bottom-left ↓ / ↑ button toggling Tiles and All Apps
+    MetroSearch,     // Metro Start: top-right magnifying glass button toggling the search bar
     Media(u8),  // quick settings' player: 0 previous, 1 play / pause, 2 next
     Keyboard,   // the on-screen keyboard button in the Start search field
     Store,      // the mod store banner, always at the top of Start
@@ -287,8 +290,8 @@ pub(crate) unsafe fn pinned_page_option_changed() {
     invalidate();
 }
 
-/// Whether flyout `k` uses the glass window surface (Win7 Start paints an opaque GDI panel even in macOS style).
-pub(super) fn fly_glass(k: Kind) -> bool { menus::desktop::current(k).is_none() && fly_glass_of(style().glass(), k, crate::start_win7()) }
+/// Whether flyout `k` uses the glass window surface (Win7 and Metro Start paint opaque GDI panels even in macOS style).
+pub(super) fn fly_glass(k: Kind) -> bool { menus::desktop::current(k).is_none() && fly_glass_of(style().glass(), k, crate::start_win7() || crate::start_metro()) }
 pub(super) fn fly_glass_of(glass: bool, k: Kind, start_win7: bool) -> bool { glass && !(k == Kind::Start && start_win7) }
 
 /// Short status line shown at the bottom of the open panel (Start: "Added to Start: ...").
