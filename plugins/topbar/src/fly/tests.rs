@@ -96,7 +96,7 @@ mod group_tests {
 mod fly_tests {
     #[test]
     fn flyout_timer_ids_are_distinct() {
-        let mut ids = [1, 2, 3, 6, super::ICON_TIMER, super::RECLAIM_TIMER, super::CARET_TIMER_ID];
+        let mut ids = [1, 2, 3, 6, super::ICON_TIMER, super::RECLAIM_TIMER, super::CARET_TIMER_ID, super::WIFI_RESIZE_TIMER];
         ids.sort_unstable();
         for w in ids.windows(2) {
             assert_ne!(w[0], w[1], "duplicate flyout timer id {}", w[0]);
@@ -893,6 +893,101 @@ mod disconnect_tests {
         set_wlan_radio(prev_radio);
         NETS.set(prev_nets);
         WIFI.set(prev_wifi);
+    }
+
+    #[test]
+    fn wifi_resize_quiet_covers_double_click_and_repeated_toggles_extend() {
+        let prev_until = WIFI_RESIZE_UNTIL.replace(0);
+        assert_eq!(wifi_resize_quiet_ms(500), 800);
+        assert_eq!(wifi_resize_quiet_ms(1_200), 1_200);
+        assert!(!wifi_resize_deferred(1_000, 0), "no switch press: nothing deferred");
+
+        defer_wifi_resize(1_000, 500);
+        let until = WIFI_RESIZE_UNTIL.get();
+        assert_eq!(until, 1_800);
+        assert!(wifi_resize_deferred(1_000, until));
+        assert!(wifi_resize_deferred(1_799, until));
+        assert!(!wifi_resize_deferred(1_800, until), "the quiet interval expires on its own, no refresh needed");
+
+        // a repeated toggle restarts the interval instead of letting the first expiry resize
+        defer_wifi_resize(1_500, 500);
+        let until = WIFI_RESIZE_UNTIL.get();
+        assert_eq!(until, 2_300);
+        assert!(wifi_resize_deferred(1_900, until), "repeated toggles must not bypass the deferral");
+        assert!(!wifi_resize_deferred(2_300, until));
+
+        WIFI_RESIZE_UNTIL.set(prev_until);
+    }
+
+    #[test]
+    fn wifi_panel_geometry_stays_put_until_quiet_interval_expires() {
+        let prev_wifi = WIFI.replace(-1);
+        let prev_nets = NETS.replace(Vec::new());
+        let prev_until = WIFI_RESIZE_UNTIL.replace(0);
+        let prev_pass = PASS.replace(None);
+
+        let g = 0x2222_2222_2222_2222_2222_2222_2222_2222u128;
+        // unconnected rows are unsaved networks on one adapter: joining one with an unsupported
+        // (enterprise) auth type is what opens Settings (actions_panel Net arm -> join_with)
+        let make_nets = || {
+            let mut nets: Vec<Net> = (0..7).map(|i| net(&format!("net{i}"), i == 0, g)).collect();
+            for n in nets.iter_mut().skip(1) {
+                n.profile = None;
+                n.ways = vec![Way { g: n.g, name: String::new(), profile: None }];
+            }
+            nets
+        };
+        let (sw, _) = rects(Kind::Wifi).into_iter().find(|(_, a)| *a == Act::WifiSwitch).unwrap();
+        let (cx, cy) = ((sw.left + sw.right) / 2, (sw.top + sw.bottom) / 2);
+
+        // growth: Wi-Fi off (compact panel), the switch turns it on and the networks come back
+        let h_small = size(Kind::Wifi).1;
+        defer_wifi_resize(1_000, 500); // what wifi_radio does on the actual switch action
+        NETS.set(make_nets());
+        let h_large = size(Kind::Wifi).1;
+        assert!(h_large > h_small);
+        // deferred: the window keeps its old size and place, so the cursor's client point is
+        // unchanged and still on the switch (paint and hit tests use the same rects in the
+        // old-sized window: clipped when grown, blank below when shrunk)
+        assert!(wifi_resize_deferred(1_200, WIFI_RESIZE_UNTIL.get()));
+        assert!(
+            act_at(Kind::Wifi, cx, cy).is_some_and(|(_, a)| a == Act::WifiSwitch),
+            "second press during the quiet interval still hits the switch"
+        );
+        // expired by time alone, no new refresh: the bottom-anchored panel grows upward and the
+        // same screen point is now down among the network rows (the original #4473 misroute)
+        assert!(!wifi_resize_deferred(1_800, WIFI_RESIZE_UNTIL.get()));
+        let cy_grown = cy + (sc(h_large) - sc(h_small));
+        let displaced = act_at(Kind::Wifi, cx, cy_grown).map(|(_, a)| a);
+        assert!(matches!(displaced, Some(Act::Net(_))), "after expiry the old point lands on a network row");
+        if let Some(Act::Net(i)) = displaced {
+            let settings_capable = NETS.with_borrow(|ns| {
+                let n = &ns[i];
+                !n.connected && n.ways.len() == 1 && n.secure && n.profile.is_none() && n.ways[0].profile.is_none() && !matches!(n.auth, 1 | 4 | 7 | 9)
+            });
+            assert!(settings_capable, "joining the displaced row takes the ms-settings:network-wifi fallback");
+        }
+
+        // shrink: Wi-Fi on (tall panel), the switch turns it off and the networks go away
+        defer_wifi_resize(2_000, 500);
+        NETS.set(Vec::new());
+        let h_small2 = size(Kind::Wifi).1;
+        assert!(h_small2 < h_large);
+        assert!(wifi_resize_deferred(2_200, WIFI_RESIZE_UNTIL.get()));
+        assert!(
+            act_at(Kind::Wifi, cx, cy).is_some_and(|(_, a)| a == Act::WifiSwitch),
+            "shrink deferred: second press still hits the switch"
+        );
+        // expired: the panel shrinks downward-anchored, the old switch point is above the window
+        // and a press there never reaches the panel at all
+        assert!(!wifi_resize_deferred(2_800, WIFI_RESIZE_UNTIL.get()));
+        let cy_shrunk = cy - (sc(h_large) - sc(h_small2));
+        assert!(act_at(Kind::Wifi, cx, cy_shrunk).is_none(), "after a shrink the old switch point is outside the panel");
+
+        NETS.set(prev_nets);
+        WIFI.set(prev_wifi);
+        WIFI_RESIZE_UNTIL.set(prev_until);
+        PASS.set(prev_pass);
     }
 
     #[test]

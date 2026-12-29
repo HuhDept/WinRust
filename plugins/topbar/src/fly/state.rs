@@ -20,6 +20,7 @@ thread_local! {
     pub(super) static NETS: RefCell<Vec<Net>> = const { RefCell::new(Vec::new()) };
     pub(super) static NO_ACCESS: Cell<bool> = const { Cell::new(false) };
     pub(super) static NET_READY: Cell<bool> = const { Cell::new(false) };
+    pub(super) static WIFI_RESIZE_UNTIL: Cell<u64> = const { Cell::new(0) }; // the Wi-Fi panel keeps its size until this long after a switch press, so a rapid second press lands where it aimed (#4473)
     pub(super) static BRIGHT: Cell<i32> = const { Cell::new(-1) }; // -1 = no controllable display
     pub(super) static PASS: RefCell<Option<(usize, String, GUID)>> = const { RefCell::new(None) }; // the password being typed: network, text, adapter to join with
     pub(super) static NOTE: RefCell<String> = const { RefCell::new(String::new()) };

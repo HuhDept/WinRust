@@ -87,6 +87,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                 NET_READY.set(false);
                 // drop any stale radio refusal from before this panel opened
                 crate::quick::take_radio_denied();
+                WIFI_RESIZE_UNTIL.set(0);
                 crate::quick::refresh();
             }
             Kind::Bt => {

@@ -244,11 +244,49 @@ unsafe fn place_menu(cx: i32, bar: RECT, top: bool) {
     settle(Kind::Menu, x, y, w, h);
 }
 
+/// How long the Wi-Fi panel keeps its size after a switch press: a live refresh landing between
+/// two rapid presses would move the switch (the panel is bottom-anchored), so the second press
+/// would hit whatever now sits at the old point, or miss the panel altogether on a shrink (#4473).
+/// At least 800 ms and at least the system double-click time, so a refresh arriving 600-800 ms
+/// after the press is still covered; every actual switch press restarts the interval.
+pub(super) fn wifi_resize_quiet_ms(dblclk_ms: u64) -> u64 {
+    dblclk_ms.max(800)
+}
+
+pub(super) fn defer_wifi_resize(now: u64, dblclk_ms: u64) {
+    WIFI_RESIZE_UNTIL.set(now.saturating_add(wifi_resize_quiet_ms(dblclk_ms)));
+}
+
+/// Called by the switch action itself (`wifi_radio`), never by a press that only aims at
+/// it, so a menu dismiss or any other gesture cannot hold the panel size.
+pub(super) fn note_wifi_switch() {
+    defer_wifi_resize(unsafe { now_ms() }, unsafe { GetDoubleClickTime() } as u64);
+}
+
+pub(super) fn wifi_resize_deferred(now: u64, until: u64) -> bool {
+    until != 0 && now < until
+}
+
 /// Preserve the monitor and the edge the flyout was attached to, including during its slide-in.
 pub(super) unsafe fn resize_state_panel(hw: HWND, k: Kind) {
     let (w, h) = (sc(size(k).0), sc(size(k).1));
     let mut r: RECT = zeroed();
     if GetClientRect(hw, &mut r) == 0 || (r.right, r.bottom) == (w, h) { return; }
+    if k == Kind::Wifi {
+        let now = now_ms();
+        let until = WIFI_RESIZE_UNTIL.get();
+        if wifi_resize_deferred(now, until) {
+            // paint and hit tests already use the new size's rects, so both stay consistent in the
+            // old-sized window (clipped when grown, blank below when shrunk); the one-shot timer
+            // applies the geometry when the quiet interval expires, no new refresh needed (#4473)
+            SetTimer(hw, WIFI_RESIZE_TIMER, (until - now) as u32, None);
+            return;
+        }
+        if until != 0 {
+            WIFI_RESIZE_UNTIL.set(0);
+            KillTimer(hw, WIFI_RESIZE_TIMER);
+        }
+    }
     let (x, y) = FIN.get();
     let y = if FIN_TOP.get() { y } else { y + r.bottom - h };
     FIN.set((x, y));
