@@ -4,11 +4,11 @@ pub(crate) const SEARCH_GLYPH: &str = "\u{E721}";
 
 /// Draws the power buttons; `cell(start, len)` is the button's rectangle along the bar.
 pub(crate) unsafe fn paint_power(dc: HDC, l: &Layout, hot: i32, f_glyph: HFONT, cell: impl Fn(i32, i32) -> RECT) {
-    let button_font = if mac_dock() { f_glyph } else if winrust_common::style::caelestia() { symbol_font(sc(16), f_glyph) } else { navigation_font(cell(0, sc(32)), f_glyph) };
+    let button_font = if mac_dock() { f_glyph } else if caelestia_bar() { symbol_font(sc(16), f_glyph) } else { navigation_font(cell(0, sc(32)), f_glyph) };
     SelectObject(dc, button_font);
     for (i, &k) in power_keys().iter().enumerate() {
         let rc = cell(l.power.0 + i as i32 * sc(32), sc(32));
-        if style().glass() {
+        if liquid_bar() {
             // the Oxid bar is glass: a solid pill hides the blur, so use the same soft hover wash as the other dock buttons (#1074)
             let lit = hv(k, hot == k) * 0.1 + press_t(k) * 0.07;
             crate::mac::wash(dc, rc, lit, sc(8));
@@ -16,7 +16,7 @@ pub(crate) unsafe fn paint_power(dc: HDC, l: &Layout, hot: i32, f_glyph: HFONT, 
             // No resting pill: every other bar button stays clear at rest, so translucent bars never show an opaque backdrop or dark AA corners (#2637).
             glow(dc, k, hot == k, rc, pal().bg, mix(pal().hover, pal().accent, 0.35), sc(8));
         }
-        if winrust_common::style::caelestia() {
+        if caelestia_bar() {
             let shape = if k == KEYB { crate::paint::symbols::KEYBOARD } else { crate::paint::symbols::POWER_SETTINGS_NEW };
             crate::paint::symbol(dc, (rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2, crate::paint::symbol_px(), shape, if k == KEYB { crate::paint::secondary() } else { mix(BAD, pal().text, 0.25) });
             continue;
@@ -36,25 +36,60 @@ pub(crate) fn tools_keys() -> Vec<i32> {
     v
 }
 
-/// The buttons that share the row with Start and the apps, without the hidden ones (#277).
-pub(crate) fn lead_keys() -> &'static [i32] {
-    if win7() {
-        // Windows 7: the tools sit behind one dropdown button next to Start; none of them takes a bar slot.
-        return if tools_keys().is_empty() { &[] } else { &[TOOLS] };
+/// Pure helper: slots on the leading side of the app row for a given `ToolsPlacement`.
+pub(crate) fn lead_keys_for(
+    placement: i18n::style::ToolsPlacement,
+    search: usize,
+    taskview: bool,
+    trash: bool,
+    has_win7_tools: bool,
+) -> &'static [i32] {
+    use i18n::style::ToolsPlacement;
+    match placement {
+        ToolsPlacement::Win7Dropdown => if has_win7_tools { &[TOOLS] } else { &[] },
+        ToolsPlacement::DockMinimal | ToolsPlacement::RightBeforeTray => &[],
+        ToolsPlacement::LeftLead | ToolsPlacement::CaelestiaVertical => lead_row(search, taskview, trash),
     }
-    if mac_dock() {
-        return &[]; // shortcut: no Recycle Bin button in the Oxid dock either, it needs a tile of its own there
-    }
-    lead_row(search_slots(), opt(Opt::NoTaskView) == 0, opt(Opt::RecycleBin) != 0)
 }
 
-/// The slots Search takes in a row of buttons: the wide field takes four (#228); Windows 7 has no wide field.
-pub(crate) fn search_slots() -> usize {
-    match opt(Opt::NoSearch) {
-        0 if opt(Opt::SearchPill) != 0 && !vert() && !win7() => 4,
-        0 => 1,
-        _ => 0,
+/// Pure helper: slots placed on the right side right before the tray for a given `ToolsPlacement`.
+pub(crate) fn right_tool_keys_for(
+    placement: i18n::style::ToolsPlacement,
+    search: usize,
+    taskview: bool,
+    trash: bool,
+) -> &'static [i32] {
+    match placement {
+        i18n::style::ToolsPlacement::RightBeforeTray => lead_row(search, taskview, trash),
+        _ => &[],
     }
+}
+
+/// The buttons that share the row with Start and the apps, without the hidden ones (#277).
+pub(crate) fn lead_keys() -> &'static [i32] {
+    lead_keys_for(i18n::style::resolved_bar().tools_placement, search_slots(), taskview_shown(), opt(Opt::RecycleBin) != 0, !tools_keys().is_empty())
+}
+
+/// The tool buttons placed on the right side before the tray (`ToolsPlacement::RightBeforeTray`).
+pub(crate) fn right_tool_keys() -> &'static [i32] {
+    right_tool_keys_for(i18n::style::resolved_bar().tools_placement, search_slots(), taskview_shown(), opt(Opt::RecycleBin) != 0)
+}
+
+/// Pure helper: how many slots Search takes on the bar (`0` hidden, `1` icon, `4` wide pill on horizontal bars).
+pub(crate) fn search_slots_for(shown: bool, wide_pill: bool, vertical: bool) -> usize {
+    if !shown {
+        0
+    } else if wide_pill && !vertical {
+        4
+    } else {
+        1
+    }
+}
+
+/// The slots Search takes in a row of buttons: the wide field takes four (#228).
+pub(crate) fn search_slots() -> usize {
+    let (shown, wide) = search_state();
+    search_slots_for(shown, wide, vert())
 }
 
 fn lead_row(search: usize, taskview: bool, trash: bool) -> &'static [i32] {
@@ -93,7 +128,7 @@ unsafe fn symbol_font(px: i32, fallback: HFONT) -> HFONT {
 
 /// The `glyph` of a one-slot button in `cell`, over its highlight.
 pub(crate) unsafe fn lead_icon(dc: HDC, glyph: &str, cell: RECT, hot: bool, f_glyph: HFONT, scale: f32) {
-    if winrust_common::style::caelestia() {
+    if caelestia_bar() {
         use crate::paint::symbols;
         let shape = match glyph {
             "\u{E713}" => symbols::SETTINGS,
@@ -144,17 +179,29 @@ pub(crate) unsafe fn paint_lead(dc: HDC, l: &Layout, hot: i32, f_glyph: HFONT, c
         SelectObject(dc, f_glyph);
     }
     for (k, at, len, glyph) in all {
-        let Some(at) = at else { continue };
-        let slots = lead_keys().iter().filter(|&&x| x == k).count() as i32;
-        if slots > 1 {
-            let rc = cell(at, slots * (l.bw + l.gap) - l.gap);
-            glow(dc, k, hot == k, rc, mix(pal().bg, pal().hover, 0.7), pal().hover, sc(16));
-            search_field(dc, rc, f_glyph);
-            continue;
+        if let Some(at) = at {
+            let slots = lead_keys().iter().filter(|&&x| x == k).count() as i32;
+            if slots > 1 {
+                let rc = cell(at, slots * (l.bw + l.gap) - l.gap);
+                glow(dc, k, hot == k, rc, mix(pal().bg, pal().hover, 0.7), pal().hover, sc(16));
+                search_field(dc, rc, f_glyph);
+                continue;
+            }
+            let rc = cell(at, len);
+            glow(dc, k, hot == k, rc, pal().bg, pal().hover, sc(8));
+            let (scale, _) = icon_scale(k, hot == k);
+            lead_icon(dc, glyph, rc, hot == k, f_glyph, scale);
+        } else if let Some((rat, rlen)) = l.right_tool_pos(k) {
+            let slots = right_tool_keys().iter().filter(|&&x| x == k).count() as i32;
+            let rc = cell(rat, rlen);
+            if slots > 1 {
+                glow(dc, k, hot == k, rc, mix(pal().bg, pal().hover, 0.7), pal().hover, sc(16));
+                search_field(dc, rc, f_glyph);
+            } else {
+                glow(dc, k, hot == k, rc, pal().bg, pal().hover, sc(8));
+                let (scale, _) = icon_scale(k, hot == k);
+                lead_icon(dc, glyph, rc, hot == k, f_glyph, scale);
+            }
         }
-        let rc = cell(at, len);
-        glow(dc, k, hot == k, rc, pal().bg, pal().hover, sc(8));
-        let (scale, _) = icon_scale(k, hot == k);
-        lead_icon(dc, glyph, rc, hot == k, f_glyph, scale);
     }
 }

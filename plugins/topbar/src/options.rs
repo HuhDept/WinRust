@@ -5,6 +5,8 @@ use super::*;
 
 mod bar_style;
 pub(crate) use bar_style::*;
+#[cfg(test)]
+mod bar_preset_tests;
 
 pub(super) static OPT_VALS: std::sync::OnceLock<[std::sync::atomic::AtomicU32; OPTS.len()]> = std::sync::OnceLock::new();
 

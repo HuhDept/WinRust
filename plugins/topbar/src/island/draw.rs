@@ -50,7 +50,8 @@ pub(crate) fn composite_island_pixel(bg: u32, fg: u32, bg_alpha: u8, mask: u8, a
 /// Draws the island into a 32-bit top-down DIB and hands it to the layered window.
 pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: bool) {
     let (lw, lh, alpha, phase, hot, hot_f, timer_end) = ST.with_borrow(|s| (s.w, s.h, s.alpha, s.phase, s.hot, s.hot_f, s.timer_end));
-    let dash = winrust_common::style::caelestia() && lh > (COMPACT.1 + EXPANDED_IDLE.1) / 2.0;
+    let dash_on = winrust_common::style::resolved_bar().island_dashboard;
+    let dash = dash_on && lh > (COMPACT.1 + EXPANDED_IDLE.1) / 2.0;
     let zoom = if alert { alert_scale() } else if dash { 1.0 } else { island_scale() };
     let scaled = |px: i32| isc(px, zoom);
     let drag = ST.with_borrow(|s| s.seek_drag);
@@ -77,9 +78,10 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
     }
     if dash { super::dashboard::shape(mask, w, h); }
 
-    // 2. the content: black in the macOS style (the island is, whatever the dock's glass), else the bar's colours
+    // 2. the content: black in Liquid Glass (the island is, whatever the dock's glass), else the bar's colours
     let p = pal();
-    let (bg, line, white, dim, accent) = if crate::mac() { (rgb(6, 6, 8), rgb(46, 46, 50), rgb(255, 255, 255), rgb(152, 152, 160), p.accent) } else { (p.bg, p.line, p.text, p.dim, p.accent) };
+    let liquid = crate::liquid_bar();
+    let (bg, line, white, dim, accent) = if liquid { (rgb(6, 6, 8), rgb(46, 46, 50), rgb(255, 255, 255), rgb(152, 152, 160), p.accent) } else { (p.bg, p.line, p.text, p.dim, p.accent) };
     // the line at rest is a neutral grey, seen on a light and on a dark screen alike; it turns into the pill as it grows
     let grown = ((lh - NUB.1) / (COMPACT.1 * zoom - NUB.1).max(1.0)).clamp(0.0, 1.0);
     let (bg, line) = (mix(mix(bg, white, 0.5), bg, grown), mix(mix(bg, white, 0.5), line, grown));
@@ -90,7 +92,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
     let inset = sc(1).max(1) as f32;
     let (iy, ih) = if notched { (0.0, h as f32 - inset) } else { (inset, h as f32 - 2.0 * inset) };
     gp_rounded(dc, inset, iy, w as f32 - 2.0 * inset, ih, (radius - 2.0 * inset).max(1.0), notched, 0xFF00_0000 | dib(bg));
-    let see = resolve_island_opacity(i18n::style::bar_opacity(), crate::opt(Opt::IslandOpacity), crate::mac());
+    let see = resolve_island_opacity(i18n::style::bar_opacity(), crate::opt(Opt::IslandOpacity), liquid);
     let bg_a = opacity_to_alpha(see);
     let interactive = ST.with_borrow(|s| !s.through);
     let eff_bg_a = if interactive { bg_a.max(1) } else { bg_a };
@@ -114,7 +116,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
     if asking && lh > (COMPACT.1 + 8.0) * zoom {
         card::draw(dc, w, h, top_pad, hot, fonts.semi, fonts.small, card::Colors { bg, white, dim, accent }, zoom);
     } else if !alert && !asking && (dash || lh > (COMPACT.1 + EXPANDED_IDLE.1) * zoom / 2.0) {
-        if winrust_common::style::caelestia() {
+        if dash_on {
             super::dashboard::draw(dc, w, m, hot, &fonts);
         } else {
         let y = |v: i32| top_pad + scaled(v);
