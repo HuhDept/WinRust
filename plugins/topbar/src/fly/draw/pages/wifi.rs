@@ -232,7 +232,7 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
             winrust_common::dwrite::flush_text_frame();
             let full = sc(12 + CTX_ROW * items.len() as i32);
             let mr = RECT { left: mx, top: my, right: mx + sc(ctx_w(&items)), bottom: my + (full as f32 * (0.4 + 0.6 * t)) as i32 };
-            fill(dc, RECT { left: mr.left - 1, top: mr.top + sc(2), right: mr.right + 1, bottom: mr.bottom + sc(4) }, mix(pal().bg, 0, if style().light() { 0.12 } else { 0.5 }), sc(14));
+            fill(dc, RECT { left: mr.left - 1, top: mr.top + sc(2), right: mr.right + 1, bottom: mr.bottom + sc(4) }, mix(pal().bg, 0, if i18n::style::resolved_bar().light { 0.12 } else { 0.5 }), sc(14));
             surface(dc, mr, card, sc(12));
             for ((ir, a), (label, what)) in ctx_rects().iter().zip(&items) {
                 if ir.bottom > mr.bottom - sc(4) {

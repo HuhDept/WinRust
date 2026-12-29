@@ -151,4 +151,8 @@ pub(in crate::fly) use pins_io::score;
 #[cfg(test)]
 pub(in crate::fly) use catalog::{Shown, apps_folder_target, group_of, grouped, shown_like_windows};
 #[cfg(test)]
-pub(in crate::fly) use layout::{has_exe_suffix, is_physical_kbd_name, kbd_button_visible, pick_recent, rows_in};
+pub(in crate::fly) use favorites::fav_enabled_for;
+#[cfg(test)]
+pub(in crate::fly) use filter::windows_recent_enabled_for;
+#[cfg(test)]
+pub(in crate::fly) use layout::{has_exe_suffix, is_physical_kbd_name, kbd_button_visible, links_enabled_for, pick_recent, rows_in};

@@ -8,7 +8,7 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
     let rs = rects(Kind::Quick);
     let at = |a: Act| rs.iter().find(|x| x.1 == a).map(|x| x.0);
     let (q, states, tiles) = { let _t = crate::liquid::Span::new("    q-state"); tile_faces() };
-    let light = style().light();
+    let light = i18n::style::resolved_bar().light;
     let white = rgb(255, 255, 255);
     let soft = mix(pal().text, pal().dim, 0.45); // names under the round buttons, icons that do nothing
     let f_tiny = CreateFontW(-sc(11), 0, 0, 0, 500, 0, 0, 0, 1, 0, 0, 5, 0, wide(ui_face()).as_ptr());

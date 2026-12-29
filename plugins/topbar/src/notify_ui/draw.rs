@@ -34,24 +34,30 @@ pub(crate) struct CardTheme {
 
 impl CardTheme {
     pub(crate) fn live() -> Self {
-        let (p, is_mac, st) = (pal(), mac(), style());
-        let mac_dark = is_mac && !i18n::style::mac_light();
+        let r = i18n::style::resolved_bar();
+        let p = pal();
+        let is_glass = r.bar_surface == i18n::style::BarSurfaceKind::LiquidGlass;
+        let glass_dark = is_glass && !r.light;
+        let glows = match r.backdrop {
+            i18n::style::BackdropKind::TintedGlows(g) => Some(g),
+            _ => None,
+        };
         Self {
-            bg: if mac_dark { rgb(22, 22, 26) } else { p.bg },
-            line: if mac_dark { rgb(72, 72, 80) } else { p.line },
-            hover: if mac_dark { rgb(44, 44, 52) } else { p.hover },
+            bg: if glass_dark { rgb(22, 22, 26) } else { p.bg },
+            line: if glass_dark { rgb(72, 72, 80) } else { p.line },
+            hover: if glass_dark { rgb(44, 44, 52) } else { p.hover },
             accent: p.accent,
             on_accent: on_accent(),
-            text: if mac_dark { rgb(246, 246, 250) } else { p.text },
-            dim: if mac_dark { rgb(164, 164, 174) } else { p.dim },
+            text: if glass_dark { rgb(246, 246, 250) } else { p.text },
+            dim: if glass_dark { rgb(164, 164, 174) } else { p.dim },
             good: winrust_common::style::GOOD,
             warn: winrust_common::style::WARN,
             bad: winrust_common::style::BAD,
-            square: st.square(),
-            glass: is_mac,
-            light: if is_mac { i18n::style::mac_light() } else { st.light() },
-            opacity: if is_mac { 92 } else { i18n::style::bar_opacity() },
-            glows: if is_mac { None } else { st.glows() },
+            square: r.corners == i18n::style::CornerMode::Square,
+            glass: is_glass,
+            light: r.light,
+            opacity: if is_glass { 92 } else { i18n::style::bar_opacity() },
+            glows: if is_glass { None } else { glows },
         }
     }
 }

@@ -11,9 +11,18 @@ pub(super) const FAV_ROWS: usize = 4;
 pub(in crate::fly) fn fav_on() -> bool {
     QUERY.with_borrow(|q| q.is_empty()) && fav_show()
 }
+/// Pure rule for Start's favourites row: active in `Mac` Start layout when enabled by override or resolved preset + glass config.
+pub(in crate::fly) fn fav_enabled_for(start_mac: bool, resolved_show_favorites: bool, override_show_favorites: Option<bool>, glass_favorites: bool) -> bool {
+    start_mac && override_show_favorites.unwrap_or(resolved_show_favorites && glass_favorites)
+}
+pub(super) fn fav_enabled() -> bool {
+    let r = i18n::style::resolved_bar();
+    let ov = i18n::style::user_overrides();
+    fav_enabled_for(crate::start_mac(), r.show_favorites, ov.show_favorites, i18n::style::glass_cfg().favorites)
+}
 /// The favourites are part of this Start, whether a search hides them right now or not.
 pub(super) fn fav_show() -> bool {
-    crate::mac() && i18n::style::glass_cfg().favorites && !favorites().is_empty()
+    fav_enabled() && !favorites().is_empty()
 }
 
 /// Whether favourites lead: the query is empty and no list row was explicitly chosen.

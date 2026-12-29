@@ -16,7 +16,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                 v.extend(vpn_quit_rect(i));
             }
             let mc = media_card(w);
-            let glass = crate::mac();
+            let glass = crate::liquid_bar();
             for j in 0..3u8 {
                 let x = mc.right - sc(if glass { 12 } else { 16 } + 40 * (3 - j as i32));
                 let inset = sc(if glass { 12 } else { 10 }); // round buttons on the glass
@@ -185,7 +185,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                     }
                 }
                 nodes_v
-            } else if crate::mac() {
+            } else if crate::start_mac() {
                 let f = filtered();
                 let s = SCROLL.get();
                 let indent = if grid() { 0 } else { sc(FOLDER_HALF_ICON) };
@@ -225,7 +225,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                 if store_on() {
                     v.push((r(20, start_top(), w - 20, start_top() + 52), Act::Store));
                 }
-                if crate::mac() {
+                if crate::start_mac() {
                     v.push((r(12, h - 54, (w - 16 - power_order().len() as i32 * 44 - 12).min(12 + 220), h - 10), Act::Settings("ms-settings:yourinfo"))); // who is signed in
                 }
                 if links_on() {
@@ -241,7 +241,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                         (r(16 + tw * c, top + 2, 16 + tw * (c + 1), top + FAV_H - 8), Act::Fav(ai))
                     }));
                 }
-                if !crate::mac() && QUERY.with_borrow(|q| q.is_empty()) {
+                if !crate::start_mac() && QUERY.with_borrow(|q| q.is_empty()) {
                     if let Some((og, _, members)) = open_group_snapshot() {
                         let vis_rows = group_visible_rows(h, members.len());
                         let card = group_card_rect(w, h, members.len());

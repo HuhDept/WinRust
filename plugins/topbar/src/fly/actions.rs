@@ -35,7 +35,7 @@ pub(super) unsafe fn slide(k: Kind, a: Act, x: i32, rect: RECT) -> bool {
         return set_strength(night_at(x, rect), true);
     }
     let last = if a == Act::VolSlide { crate::slider::shown_volume(VOL.get()) } else { BRIGHT.get() };
-    let (v, write) = slide_pick(k, crate::mac(), a, last, x, rect);
+    let (v, write) = slide_pick(k, crate::liquid_bar(), a, last, x, rect);
     if a == Act::VolSlide {
         if let Some(v) = write { set_volume(v); return true; }
         return false;

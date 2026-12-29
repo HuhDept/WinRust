@@ -20,7 +20,7 @@ pub(super) unsafe fn clock_texts() -> (String, String) {
 pub(super) unsafe fn clock_texts_on(side: bool) -> (String, String) {
     let (off, h24) = clock_prefs();
     let t = display_now();
-    let seconds = if mac() { i18n::style::glass_cfg().seconds } else { SHOW_SECONDS.get() };
+    let seconds = SHOW_SECONDS.get() || ((liquid_bar() || mac_dock()) && i18n::style::glass_cfg().seconds);
     let original = clock_texts_for(&t, 0x0400, h24.unwrap_or(off.is_some()), seconds);
     settings::clock_format::render(&t, original, side)
 }
@@ -46,7 +46,7 @@ pub(crate) unsafe fn width_context() -> WidthContext {
     WidthContext {
         day: [t.wYear, t.wMonth, t.wDay, t.wDayOfWeek],
         h24: h24.unwrap_or(off.is_some()),
-        seconds: if mac() { i18n::style::glass_cfg().seconds } else { SHOW_SECONDS.get() },
+        seconds: SHOW_SECONDS.get() || ((liquid_bar() || mac_dock()) && i18n::style::glass_cfg().seconds),
         format: settings::clock_format::width_key(),
     }
 }

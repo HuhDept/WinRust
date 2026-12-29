@@ -11,7 +11,7 @@ pub(in crate::fly) fn run_menu_back() {
 }
 
 pub(in crate::fly) fn menu_back_rect(w: i32) -> RECT {
-    if crate::mac() { r(w - 42, 10, w - 12, 40) } else { r(w - 46, 13, w - 14, 45) }
+    if crate::liquid_bar() { r(w - 42, 10, w - 12, 40) } else { r(w - 46, 13, w - 14, 45) }
 }
 
 pub(in crate::fly) unsafe fn app_menu(hw: HWND, i: usize, x: i32, y: i32) {

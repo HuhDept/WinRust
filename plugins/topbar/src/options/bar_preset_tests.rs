@@ -7,8 +7,8 @@ use crate::paint::{ResolvedStartLogo, resolve_start_logo};
 use crate::placement::dock_floats_over;
 use crate::power::{lead_keys_for, right_tool_keys_for, search_slots_for};
 use i18n::style::{
-    ALL, BarLayoutMode, BarSurfaceKind, LabelCombineMode, SearchMode, Side, StartLogoKind, Style,
-    ToolsPlacement, UserOverrides, resolve,
+    ALL, BarLayoutMode, BarSurfaceKind, LabelCombineMode, SearchMode, Side, StartLogoKind,
+    StartMenuKind, Style, ToolsPlacement, UserOverrides, resolve,
 };
 
 #[test]
@@ -54,6 +54,15 @@ fn all_15_presets_without_overrides_match_legacy_bar_behavior_1_to_1() {
         } else {
             ToolsPlacement::LeftLead
         };
+        let expected_start = if is_win7 {
+            StartMenuKind::Win7
+        } else if is_mac {
+            StartMenuKind::Mac
+        } else {
+            StartMenuKind::Win11
+        };
+        assert_eq!(start_mode_for(&r, &empty, false), expected_start, "start_mode {s:?}");
+        assert_eq!(r.show_vpn_tile, !is_mac, "show_vpn_tile {s:?}");
         assert_eq!(r.tools_placement, expected_tools, "tools_placement {s:?}");
     }
 }

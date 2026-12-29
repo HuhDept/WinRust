@@ -43,6 +43,8 @@ mod wnd_key;
 mod wnd_mouse;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod preset_tests;
 use actions::*;
 use actions::launch; // ours, not the bar's of the same name
 use actions_panel::launch_from_start;
@@ -251,7 +253,7 @@ pub(super) unsafe fn invalidate() {
 /// Shared Start prefs changed in rust-settings: reload, clamp the open panel's scroll range, repaint in place.
 pub(super) unsafe fn start_preferences_changed() {
     crate::start_prefs::reload();
-    if is_open(Kind::Start) && !crate::mac() { clear_tile_glide(); OVER.set(None); clamp_start_scroll(size(Kind::Start).0); invalidate(); }
+    if is_open(Kind::Start) && !crate::start_mac() { clear_tile_glide(); OVER.set(None); clamp_start_scroll(size(Kind::Start).0); invalidate(); }
 }
 
 pub(crate) fn clear_windows_recent() { start::clear_windows_recent(); }
@@ -278,8 +280,8 @@ pub(crate) unsafe fn pinned_page_option_changed() {
     invalidate();
 }
 
-/// Whether flyout `k` uses the glass window surface (Win7 Start paints an opaque GDI panel even in macOS style).
-pub(super) fn fly_glass(k: Kind) -> bool { menus::desktop::current(k).is_none() && fly_glass_of(style().glass(), k, crate::start_win7()) }
+/// Whether flyout `k` uses the glass window surface (Win7 Start paints an opaque GDI panel even with LiquidGlass).
+pub(super) fn fly_glass(k: Kind) -> bool { menus::desktop::current(k).is_none() && fly_glass_of(crate::liquid_bar(), k, crate::start_win7()) }
 pub(super) fn fly_glass_of(glass: bool, k: Kind, start_win7: bool) -> bool { glass && !(k == Kind::Start && start_win7) }
 
 /// Short status line shown at the bottom of the open panel (Start: "Added to Start: ...").
