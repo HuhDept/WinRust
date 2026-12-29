@@ -42,6 +42,7 @@ pub mod ipv4_backup;
 pub mod journal;
 pub mod launch;
 pub mod live_wallpaper;
+pub mod materials;
 pub mod mem;
 pub mod mft;
 pub use mft::{read as mft_read, runs as mft_runs};
