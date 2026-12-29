@@ -6,9 +6,14 @@ use super::*;
 mod actions;
 mod anim;
 mod layout;
+#[cfg(test)]
+mod live_tests;
 mod places;
 mod ring;
+mod scroll;
+mod stack;
 mod store;
+mod strip;
 mod windows;
 use layout::{Dir, Mode, RATIO, Rect, holds, neighbor, refused, resized};
 use windows::*;
@@ -27,14 +32,15 @@ pub(crate) const SETTLE_TIMER: usize = 61;
 #[derive(Clone, Copy)]
 pub(crate) enum Command {
     Toggle, Layout, Float, FocusLeft, FocusRight, FocusUp, FocusDown, MoveLeft, MoveRight, MoveUp, MoveDown,
-    GapMore, GapLess, Promote, Wider, Narrower,
+    GapMore, GapLess, Promote, Wider, Narrower, StackLeft, StackRight,
 }
 
 /// `Command` by its number, as the keyboard hook posts it.
-const COMMANDS: [Command; 16] = [
+const COMMANDS: [Command; 18] = [
     Command::Toggle, Command::Layout, Command::Float, Command::FocusLeft, Command::FocusRight, Command::FocusUp,
     Command::FocusDown, Command::MoveLeft, Command::MoveRight, Command::MoveUp, Command::MoveDown, Command::GapMore,
     Command::GapLess, Command::Promote, Command::Wider, Command::Narrower,
+    Command::StackLeft, Command::StackRight,
 ];
 
 struct Win {
@@ -48,6 +54,22 @@ struct Win {
     zoomed: bool,
     /// The smallest size it has shown it takes (zeros: not found out).
     min: [i32; 2],
+    /// The width of its column in the scrolling layout, in thousandths of the monitor; lost on a restart.
+    share: i32,
+    /// The monitor of its column in the scrolling layout: out of view its position no longer tells.
+    home: Option<Rect>,
+    /// Its column in the scrolling layout: windows with the same number are stacked.
+    column: u32,
+    /// Its part of the column's height, relative to the others.
+    part: i32,
+    /// When it last had the focus, by `State::clock`.
+    focused: u64,
+}
+
+impl Win {
+    fn new(w: HWND, pid: u32, before: WINDOWPLACEMENT) -> Self {
+        Win { w, pid, before, sent: None, zoomed: false, min: [0, 0], share: scroll::HALF, home: None, column: 0, part: scroll::EVEN, focused: 0 }
+    }
 }
 
 struct State {
@@ -62,10 +84,20 @@ struct State {
     floating: Vec<(HWND, Option<Win>)>,
     /// The tile with the ring: the one last in front.
     framed: HWND,
+    /// Scrolling layout: the strip of each monitor.
+    views: Vec<strip::View>,
+    /// The strip will scroll once the mouse button is let go.
+    waiting: bool,
+    /// When windows were last moved (GetTickCount64).
+    moved_at: u64,
+    /// The last column number given out.
+    columns: u32,
+    /// Counts the changes of focus.
+    clock: u64,
 }
 
 thread_local! {
-    static STATE: RefCell<State> = const { RefCell::new(State { mode: Mode::Dwindle, gap: 10, ratio: 50, order: Vec::new(), floating: Vec::new(), framed: null_mut(), shares: [0; 16] }) };
+    static STATE: RefCell<State> = const { RefCell::new(State { mode: Mode::Dwindle, gap: 10, ratio: 50, order: Vec::new(), floating: Vec::new(), framed: null_mut(), shares: [0; 16], views: Vec::new(), waiting: false, moved_at: 0, columns: 0, clock: 0 }) };
 }
 
 pub(crate) fn on() -> bool {
@@ -97,14 +129,15 @@ pub(crate) fn load() {
     let saved = store::parse(&text);
     STATE.with_borrow_mut(|s| {
         (s.mode, s.gap, s.ratio) = (saved.mode, saved.gap, saved.ratio.clamp(RATIO.0, RATIO.1));
-        s.order = saved.wins.into_iter().map(|(w, pid, show, [left, top, right, bottom])| {
+        s.order = saved.wins.into_iter().enumerate().map(|(i, (w, pid, show, [left, top, right, bottom]))| {
             let mut before: WINDOWPLACEMENT = unsafe { zeroed() };
             before.length = size_of::<WINDOWPLACEMENT>() as u32;
             before.showCmd = show;
             before.rcNormalPosition = RECT { left, top, right, bottom };
             unsafe { plain_border(w as HWND) }; // an earlier version coloured it and may have been stopped before undoing that
-            Win { w: w as HWND, pid, before, sent: None, zoomed: false, min: [0, 0] }
+            Win { column: i as u32 + 1, ..Win::new(w as HWND, pid, before) }
         }).collect();
+        s.columns = s.order.len() as u32;
     });
     ON.store(saved.on, Relaxed);
     RING.store(saved.ring, Relaxed);
@@ -150,11 +183,11 @@ pub(crate) unsafe fn sync(open: &[HWND]) {
             }
         }
     });
-    let new: Vec<Win> = STATE.with_borrow(|s| {
+    let mut new: Vec<Win> = STATE.with_borrow(|s| {
         let fresh = |w: HWND| !s.floating.iter().any(|f| f.0 == w) && !s.order.iter().any(|o| o.w == w) && tileable(w);
         let mut v: Vec<Win> = open.iter().filter(|&&w| fresh(w)).filter_map(|&w| {
             let mut before = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..zeroed() };
-            (GetWindowPlacement(w, &mut before) != 0).then_some(Win { w, pid: pid_of(w), before, sent: None, zoomed: false, min: [0, 0] })
+            (GetWindowPlacement(w, &mut before) != 0).then_some(Win::new(w, pid_of(w), before))
         }).collect();
         // at the start the window in front leads; later ones go oldest first
         if !s.order.is_empty() {
@@ -169,7 +202,17 @@ pub(crate) unsafe fn sync(open: &[HWND]) {
     let (moves, framed) = STATE.with_borrow_mut(|s| {
         // a new window opens next to the one that was in front
         let at = s.order.iter().position(|o| o.w == s.framed).map_or(s.order.len(), |i| i + 1);
+        let at = if strip::scrolling(s) { stack::next_to_framed(s).unwrap_or(at) } else { at };
+        new.iter_mut().for_each(|n| n.column = s.fresh_column());
         s.order.splice(at..at, new);
+        if let Some(o) = s.order.iter_mut().find(|o| o.w == front) {
+            s.clock += 1;
+            o.focused = s.clock;
+            s.framed = front;
+        }
+        if strip::scrolling(s) {
+            strip::aim(s, open);
+        }
         let places = targets(s, open);
         let moves: Vec<(HWND, Rect)> = places.into_iter().filter(|&(w, to)| {
             let Some(win) = s.order.iter_mut().find(|o| o.w == w) else { return false };
@@ -180,14 +223,14 @@ pub(crate) unsafe fn sync(open: &[HWND]) {
             win.sent = Some(to);
             true
         }).collect();
-        if s.order.iter().any(|o| o.w == front) {
-            s.framed = front;
+        if !moves.is_empty() {
+            s.moved_at = windows_sys::Win32::System::SystemInformation::GetTickCount64();
         }
         (moves, s.order.iter().any(|o| o.w == s.framed).then_some(s.framed))
     });
     let moved = !moves.is_empty();
     for (w, to) in moves {
-        if Some(w) == opened { put_now(w, to) } else { put(w, to) }
+        if Some(w) == opened { put_now(w, to) } else { strip::send(w, to) }
     }
     anim::ring(framed.filter(|&w| ringed() && w != held()).map(|w| (w, pal().accent)));
     if added {
@@ -203,7 +246,7 @@ pub(crate) unsafe fn sync(open: &[HWND]) {
 
 /// Maximizing and restoring raise no window event the bar listens to, so its quarter-second tick asks.
 pub(crate) unsafe fn watch() {
-    if on() && STATE.with_borrow(|s| s.order.iter().any(|o| (IsZoomed(o.w) != 0) != o.zoomed)) {
+    if on() && STATE.with_borrow(|s| strip::due(s) || s.order.iter().any(|o| (IsZoomed(o.w) != 0) != o.zoomed)) {
         sync(&open_windows());
     }
 }
@@ -219,6 +262,8 @@ unsafe fn give_all_back() {
     anim::ring(None);
     let wins = STATE.with_borrow_mut(|s| {
         s.framed = null_mut();
+        s.views.clear();
+        s.waiting = false;
         let too_big = std::mem::take(&mut s.floating).into_iter().filter_map(|f| f.1);
         std::mem::take(&mut s.order).into_iter().chain(too_big).collect::<Vec<_>>()
     });
@@ -275,7 +320,17 @@ pub(crate) unsafe fn command(c: usize) {
     }
     match c {
         Command::Toggle => stop(),
-        Command::Layout => adjust(|s| s.mode = if s.mode == Mode::Dwindle { Mode::Master } else { Mode::Dwindle }),
+        Command::Layout => adjust(|s| {
+            s.mode = match s.mode {
+                Mode::Dwindle => Mode::Master,
+                Mode::Master => Mode::Scroll,
+                Mode::Scroll => Mode::Dwindle,
+            };
+            s.waiting = false;
+            if strip::scrolling(s) {
+                s.order.iter_mut().for_each(|o| o.home = None); // from here on: the monitor they are on now
+            }
+        }),
         Command::Float => toggle_float(),
         Command::FocusLeft => go(Dir::Left, false),
         Command::FocusRight => go(Dir::Right, false),
@@ -288,6 +343,8 @@ pub(crate) unsafe fn command(c: usize) {
         Command::GapMore => adjust(|s| s.gap = (s.gap + 4).min(64)),
         Command::GapLess => adjust(|s| s.gap = (s.gap - 4).max(0)),
         Command::Promote => promote(),
+        Command::Wider | Command::Narrower if STATE.with_borrow(strip::scrolling) => strip::widen(matches!(c, Command::Wider)),
+        Command::StackLeft | Command::StackRight => if STATE.with_borrow(strip::scrolling) { stack::join_or_leave(matches!(c, Command::StackLeft)) },
         Command::Wider => adjust(|s| s.ratio = (s.ratio + 5).min(RATIO.1)),
         Command::Narrower => adjust(|s| s.ratio = (s.ratio - 5).max(RATIO.0)),
     }

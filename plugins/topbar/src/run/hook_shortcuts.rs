@@ -65,6 +65,7 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
             (Action::TilerMoveUp, T::MoveUp), (Action::TilerMoveDown, T::MoveDown),
             (Action::TilerGapMore, T::GapMore), (Action::TilerGapLess, T::GapLess),
             (Action::TilerPromote, T::Promote), (Action::TilerWider, T::Wider), (Action::TilerNarrower, T::Narrower),
+            (Action::TilerStackLeft, T::StackLeft), (Action::TilerStackRight, T::StackRight),
         ];
         for (action, command) in tiler_keys {
             if (matches!(command, T::Toggle) || crate::tiler::on()) && is(action) {

@@ -21,7 +21,11 @@ impl Default for Saved {
 }
 
 pub(crate) fn format(s: &Saved) -> String {
-    let mode = if s.mode == Mode::Master { "master" } else { "dwindle" };
+    let mode = match s.mode {
+        Mode::Dwindle => "dwindle",
+        Mode::Master => "master",
+        Mode::Scroll => "scroll",
+    };
     let mut out = format!("{} {mode} {} {} {}\n", s.on as u8, s.gap, s.ratio, s.ring as u8);
     for &(w, pid, show, [l, t, r, b]) in &s.wins {
         out += &format!("{w} {pid} {show} {l} {t} {r} {b}\n");
@@ -37,7 +41,11 @@ pub(crate) fn parse(text: &str) -> Saved {
     let d = Saved::default();
     Saved {
         on: head.first() == Some(&"1"),
-        mode: if head.get(1) == Some(&"master") { Mode::Master } else { d.mode },
+        mode: match head.get(1) {
+            Some(&"master") => Mode::Master,
+            Some(&"scroll") => Mode::Scroll,
+            _ => d.mode,
+        },
         gap: number(2, d.gap).clamp(0, 64),
         ratio: number(3, d.ratio).clamp(20, 80),
         ring: head.get(4) != Some(&"0"),
@@ -56,6 +64,8 @@ mod tests {
     #[test]
     fn what_is_written_reads_back() {
         let s = Saved { on: true, mode: Mode::Master, gap: 12, ratio: 65, ring: false, wins: vec![(0x1234, 42, 1, [-1920, 0, -960, 540])] };
+        assert_eq!(parse(&format(&s)), s);
+        let s = Saved { mode: Mode::Scroll, ..s };
         assert_eq!(parse(&format(&s)), s);
     }
 

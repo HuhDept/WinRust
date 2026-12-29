@@ -1,7 +1,7 @@
 //! What the tiler asks of Windows about one window, and does to it.
 use super::*;
 use super::layout::Rect;
-use windows_sys::Win32::Graphics::Gdi::MonitorFromRect;
+use windows_sys::Win32::Graphics::Gdi::{HMONITOR, MONITOR_DEFAULTTONULL, MonitorFromRect};
 use windows_sys::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT, GetDpiForMonitor, MDT_EFFECTIVE_DPI, SetThreadDpiAwarenessContext};
 
 /// Real pixels on every monitor while this lives: the bar is only system-DPI-aware, and in that mode a window on a
@@ -22,10 +22,29 @@ impl Drop for Aware {
 
 /// The monitor `w` is on (or heading for): its rectangle, its work area and its DPI.
 pub(super) unsafe fn monitor(w: HWND) -> Option<(Rect, Rect, i32)> {
-    let m = match super::anim::heading(w) {
-        Some([left, top, right, bottom]) => MonitorFromRect(&RECT { left, top, right, bottom }, MONITOR_DEFAULTTONEAREST),
-        None => MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST),
-    };
+    match super::anim::heading(w) {
+        Some(to) => monitor_at(to),
+        None => about(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST)),
+    }
+}
+
+/// Like `monitor`, for the monitor nearest to a rectangle.
+pub(super) unsafe fn monitor_at([left, top, right, bottom]: Rect) -> Option<(Rect, Rect, i32)> {
+    about(MonitorFromRect(&RECT { left, top, right, bottom }, MONITOR_DEFAULTTONEAREST))
+}
+
+/// `w` is outside every monitor (or on its way there).
+pub(super) unsafe fn off_screen(w: HWND) -> bool {
+    let [left, top, right, bottom] = super::anim::heading(w).unwrap_or_else(|| visible(w));
+    MonitorFromRect(&RECT { left, top, right, bottom }, MONITOR_DEFAULTTONULL).is_null()
+}
+
+/// The rectangles of all monitors.
+pub(super) unsafe fn screens() -> Vec<Rect> {
+    crate::barmon::all().into_iter().map(|m| m.1).collect()
+}
+
+unsafe fn about(m: HMONITOR) -> Option<(Rect, Rect, i32)> {
     let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..zeroed() };
     let (mut dpi, mut dy) = (96u32, 96u32);
     if GetMonitorInfoW(m, &mut mi) == 0 {
@@ -34,6 +53,16 @@ pub(super) unsafe fn monitor(w: HWND) -> Option<(Rect, Rect, i32)> {
     GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut dpi, &mut dy);
     let r = |r: RECT| [r.left, r.top, r.right, r.bottom];
     Some((r(mi.rcMonitor), r(mi.rcWork), dpi as i32))
+}
+
+/// Where the pointer is, in real pixels.
+pub(super) unsafe fn pointer() -> Option<(i32, i32)> {
+    #[cfg(test)]
+    if let Some(p) = POINTER.get() {
+        return Some(p);
+    }
+    let mut p: POINT = zeroed();
+    (GetCursorPos(&mut p) != 0).then_some((p.x, p.y))
 }
 
 pub(super) unsafe fn visible(w: HWND) -> Rect {
@@ -47,7 +76,8 @@ pub(super) unsafe fn tileable(w: HWND) -> bool {
     let n = GetClassNameW(w, class.as_mut_ptr(), 8).max(0) as usize;
     if IsWindow(w) == 0 || IsWindowVisible(w) == 0 || IsIconic(w) != 0 || IsHungAppWindow(w) != 0
         || GetWindowLongW(w, GWL_STYLE) as u32 & WS_THICKFRAME == 0
-        || GetWindowLongW(w, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0
+        // the test windows are topmost on purpose: a running bar then leaves them to the test
+        || (!cfg!(test) && GetWindowLongW(w, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0)
         || String::from_utf16_lossy(&class[..n]) == "#32770"
         || pid_of(w) == std::process::id()
     {
@@ -57,9 +87,19 @@ pub(super) unsafe fn tileable(w: HWND) -> bool {
     IsZoomed(w) != 0 || monitor(w).is_some_and(|(s, ..)| f[0] > s[0] || f[1] > s[1] || f[2] < s[2] || f[3] < s[3])
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The only windows the tests see: those of whoever runs them are left alone.
+    pub(super) static ONLY: RefCell<Vec<HWND>> = const { RefCell::new(Vec::new()) };
+    /// A fake pointer, so as not to move the real one.
+    pub(super) static POINTER: std::cell::Cell<Option<(i32, i32)>> = const { std::cell::Cell::new(None) };
+}
+
 pub(super) fn open_windows() -> Vec<HWND> {
     let mut v: Vec<HWND> = Vec::new();
     unsafe { EnumWindows(Some(collect), &mut v as *mut _ as LPARAM) };
+    #[cfg(test)]
+    ONLY.with_borrow(|only| v.retain(|w| only.contains(w)));
     v
 }
 
