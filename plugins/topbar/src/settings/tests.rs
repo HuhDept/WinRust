@@ -256,6 +256,7 @@ fn classic_flyout_and_calendar_options_have_stable_filenames_and_settings_rows()
     assert_eq!(crate::OPTS[Opt::CalClock as usize].1, "topbar-cal-clock.txt");
     assert_eq!(crate::OPTS[Opt::CalNoReminders as usize].1, "topbar-cal-no-reminders.txt");
     assert_eq!(crate::OPTS[Opt::CalNoNotifs as usize].1, "topbar-cal-no-notifs.txt");
+    assert_eq!(crate::OPTS[Opt::CalWeekStart as usize].1, "topbar-cal-week-start.txt");
     let tray_page = unsafe { rows(3) };
     assert!(tray_page.iter().any(|r| r.label == "Отдельные всплывающие панели звука и сети (Windows 10)" && matches!(r.kind, Kind::Toggle(_))));
     let clock_page = unsafe { rows(10) };
@@ -266,6 +267,9 @@ fn classic_flyout_and_calendar_options_have_stable_filenames_and_settings_rows()
     ] {
         assert!(clock_page.iter().any(|r| r.label == label && matches!(r.kind, Kind::Toggle(_))), "missing clock row: {label}");
     }
+    let row = clock_page.iter().find(|r| r.label == "Первый день недели").expect("first day of week picker");
+    let Kind::Choice(values, _) = &row.kind else { panic!("expected first day of week choices") };
+    assert_eq!(values, &["Системный", "Понедельник", "Воскресенье"]);
 }
 
 #[test]

@@ -31,7 +31,7 @@ pub(in crate::fly) fn rest() {
 /// Moves the weeks on to this moment.
 pub(in crate::fly) fn step() -> Glide {
     let month = CAL.get();
-    let to = top_week(month, week_rule().first_day) as f64;
+    let to = top_week(month, cal_first_day()) as f64;
     let (pos, now) = (POS.get(), Instant::now());
     let old = SHOWN.replace(month);
     if pos.is_nan() || !winrust_common::motion::enabled() || crate::opt(Opt::CalJump) != 0 {
@@ -135,6 +135,26 @@ mod tests {
         assert_eq!(rows((2027, 1), 6, 0)[..2], [((2026, 12, 27), 1), ((2027, 1, 3), 2)]);
         // Egypt: Saturday
         assert_eq!(rows((2027, 1), 5, 0)[..2], [((2026, 12, 26), 1), ((2027, 1, 2), 2)]);
+    }
+
+    #[test]
+    fn a_picked_first_day_puts_the_header_and_the_first_in_its_column() {
+        let initials = weekday_initials();
+        // 0 in the file: the region's own first day, whatever it is; 1: Monday; 2: Sunday (#4351)
+        for (setting, first_day) in [(1, 0), (2, 6)] {
+            let fd = crate::week::calendar_first_day(setting, 3); // a Wednesday region: the pick wins over it
+            assert_eq!(fd, first_day);
+            assert_eq!(header(fd)[0], initials[first_day as usize]);
+            assert_eq!((week_day(top_week((2026, 6), fd), fd) + 3).rem_euclid(7), fd); // its first row starts on that weekday (1970-01-01 was a Thursday)
+        }
+        // June 2026 begins on a Monday; January 2027 on a Friday; leap February 2024 on a Thursday
+        let picked = |month| (column(month, crate::week::calendar_first_day(1, 6)), column(month, crate::week::calendar_first_day(2, 0)));
+        assert_eq!(picked((2026, 6)), (0, 1));
+        assert_eq!(picked((2027, 1)), (4, 5));
+        assert_eq!(picked((2024, 2)), (3, 4));
+        // no pick: the region's day is the grid's, Monday-first or Sunday-first alike
+        assert_eq!(column((2026, 6), crate::week::calendar_first_day(0, 0)), 0);
+        assert_eq!(column((2026, 6), crate::week::calendar_first_day(0, 6)), 1);
     }
 
     #[test]

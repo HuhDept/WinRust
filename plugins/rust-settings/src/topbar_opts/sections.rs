@@ -38,6 +38,9 @@ pub(super) fn toast_mode_value(index: usize) -> u32 { match index { 0 => 0, 1 =>
 pub(super) fn start_logo_index(raw: u32) -> usize {
     match raw { 1 => 1, 2 => 2, 3 => 3, _ => 0 }
 }
+pub(super) fn cal_week_start_index(raw: u32) -> usize {
+    match raw { 1 => 1, 2 => 2, _ => 0 }
+}
 
 pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
     let idx = |arr: &[u32], val: u32| arr.iter().position(|&v| v == val);
@@ -164,6 +167,11 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
             t!("Всегда", "Always", ar: "دائمًا", ja: "常に", pt: "Sempre", zh: "始终", cs: "Vždy", es: "Siempre", de: "Immer", fr: "Toujours", tr: "Her zaman", tw: "始終", ko: "항상", uk: "Завжди", pl: "Zawsze").into(),
             t!("Выкл.", "Off", ar: "إيقاف", ja: "オフ", pt: "Desligado", zh: "关", cs: "Vypnuto", es: "Desactivado", de: "Aus", fr: "Désactivé", tr: "Kapalı", tw: "關閉", ko: "끔", uk: "Вимк.", pl: "Wył.").into(),
         ], Some(toast_mode_index(read_opt(NO_TOASTS_FILE)))),
+        35 => (vec![
+            sys_def(),
+            t!("Понедельник", "Monday", ar: "الاثنين", ja: "月曜日", pt: "Segunda-feira", zh: "星期一", cs: "Pondělí", es: "Lunes", de: "Montag", fr: "Lundi", tr: "Pazartesi", tw: "星期一", ko: "월요일", uk: "Понеділок", pl: "Poniedziałek").into(),
+            t!("Воскресенье", "Sunday", ar: "الأحد", ja: "日曜日", pt: "Domingo", zh: "星期日", cs: "Neděle", es: "Domingo", de: "Sonntag", fr: "Dimanche", tr: "Pazar", tw: "星期日", ko: "일요일", uk: "Неділя", pl: "Niedziela").into(),
+        ], Some(cal_week_start_index(read_opt("topbar-cal-week-start.txt")))),
         _ => super::editors::extra_choices(id).unwrap_or((vec![], None)),
     }
 }
@@ -207,6 +215,7 @@ pub(super) fn choose(owner: HWND, id: u8, i: usize) {
         30 => if i == 3 { super::start_icon::pick_and_apply(owner); } else { write_opt("topbar-start-icon.txt", match i { 1 => 1, 2 => 2, _ => 0 }, 0); },
         32 => write_opt("topbar-notify-side.txt", i.min(1) as u32, 0),
         34 => write_opt(NO_TOASTS_FILE, toast_mode_value(i), 0),
+        35 => write_opt("topbar-cal-week-start.txt", i.min(2) as u32, 0),
         _ => { super::editors::extra_choose(id, i); }
     }
 }

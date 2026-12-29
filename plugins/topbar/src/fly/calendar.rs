@@ -201,6 +201,7 @@ pub(super) struct CalendarPage {
     today: (i32, i32, i32),
     picked: (i32, i32, i32),
     mini: bool,
+    week_start: i32, // the calendar's first day at refresh: a changed setting rebuilds the day rects
     layout: (i32, bool, bool, i32),
     scale: i32,
     every: crate::rem::Every,
@@ -285,7 +286,7 @@ pub(super) fn refresh_calendar() -> bool {
         })
     };
     let next = CalendarPage {
-        month, today: cal_today(), picked, mini, layout: (cm.clock_h, cm.show_rem, cm.show_notifs, cm.total_h), scale: sc(96),
+        month, today: cal_today(), picked, mini, week_start: cal_first_day(), layout: (cm.clock_h, cm.show_rem, cm.show_notifs, cm.total_h), scale: sc(96),
         every: REM_EVERY.get(),
         marks: if !cm.show_rem && !mini { 0 } else { crate::rem::marked_days(month) },
         days: crate::days::of_month(month),

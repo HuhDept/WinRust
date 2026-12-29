@@ -31,7 +31,7 @@ pub(super) unsafe fn paint(dc: HDC, cy: i32, g: &dyn Fn(Act, RECT, u32, u32, i32
         RECT { top: c.top + off, bottom: c.bottom + off, ..c }
     };
     let first = crate::lunar::days_from_civil(y, m as u32, 1);
-    let rule = week_rule();
+    let rule = crate::week::Rule { first_day: cal_first_day(), ..week_rule() }; // the rows start on the calendar's first day, so one number a row
     let start = glide::week_day(glide::top_week((y, m), rule.first_day), rule.first_day);
     // the rows in sight, counted from the month's first week
     let from = -(go.left.ceil() as i32) - 1;

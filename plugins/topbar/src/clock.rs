@@ -72,6 +72,11 @@ pub(super) fn week_rule() -> week::Rule {
     week::Rule { first_day: read(0x100C, 6).unwrap_or(0), first_week: read(0x100D, 2).unwrap_or(2) } // LOCALE_IFIRSTDAYOFWEEK, LOCALE_IFIRSTWEEKOFYEAR
 }
 
+/// The calendar's first day: the region's, unless the user picked Monday or Sunday in the calendar's own settings (#4351).
+pub(super) fn cal_first_day() -> i32 {
+    week::calendar_first_day(crate::opt(Opt::CalWeekStart), week_rule().first_day)
+}
+
 pub(super) fn toggle_seconds() {
     if settings::clock_format::custom_time() { return settings::clock_format::toggle_seconds(); }
     let show = !SHOW_SECONDS.get();

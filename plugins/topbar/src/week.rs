@@ -10,6 +10,16 @@ pub(crate) struct Rule {
     pub(crate) first_week: i32,
 }
 
+/// The calendar's first day (0 = Monday .. 6 = Sunday): the user's choice over the region's.
+/// `setting`: 0 the region's `system` (the default), 1 Monday, 2 Sunday; anything else the region's too.
+pub(crate) fn calendar_first_day(setting: u32, system: i32) -> i32 {
+    match setting {
+        1 => 0,
+        2 => 6,
+        _ => system.clamp(0, 6),
+    }
+}
+
 /// The first day of week 1 of year `y`, in days since 1970-01-01.
 fn year_start(y: i32, rule: Rule) -> i32 {
     let jan1 = days_from_civil(y, 1, 1);
@@ -63,6 +73,19 @@ mod tests {
         ] {
             assert_eq!(number(y, m, d, US), week, "{y}-{m}-{d}");
         }
+    }
+
+    #[test]
+    fn a_picked_first_day_overrides_the_regions_and_an_unpicked_one_keeps_it() {
+        for system in 0..7 {
+            assert_eq!(calendar_first_day(0, system), system);
+            assert_eq!(calendar_first_day(3, system), system);
+            assert_eq!(calendar_first_day(u32::MAX, system), system);
+            assert_eq!(calendar_first_day(1, system), 0); // Monday
+            assert_eq!(calendar_first_day(2, system), 6); // Sunday
+        }
+        assert_eq!(calendar_first_day(0, -1), 0); // a bad region value is clamped, not trusted
+        assert_eq!(calendar_first_day(0, 7), 6);
     }
 
     #[test]
