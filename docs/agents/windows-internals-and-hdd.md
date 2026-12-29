@@ -176,12 +176,25 @@ earlier duplicate probes in `common/src/mft.rs`, `common/src/mft_walk.rs`, `plug
 `rust-explorer/src/jobs/volume.rs` keeps a lock-free atomic fast-path in front of `common::storage` cleared together on
 `WM_DEVICECHANGE`.
 
-### External USB drives (exFAT / NTFS)
+### USB bridges (BOT vs UASP), SMR HDDs, virtual disks, and exFAT/NTFS/ReFS
 
-`IOCTL_STORAGE_QUERY_PROPERTY` (`StorageDeviceSeekPenaltyProperty`) over USB bridges can report missing or inaccurate seek-penalty
-data; keep USB classified conservatively as `Unknown` rather than promoting it to SSD. Separate **automatic background scans**
-(always disabled on HDDs) from **explicit user-initiated actions** (allowed on HDDs/external drives with a single cancelable
-sequential worker at low priority).
+- **Query target:** open `\\.\X:` (no trailing backslash — `\\.\X:\` hits the filesystem driver and returns `ERROR_INVALID_PARAMETER`)
+  to resolve `DiskNumber`s via `IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS` (with `ERROR_MORE_DATA` retry), then query `\\.\PhysicalDriveN`
+  for `StorageDeviceSeekPenaltyProperty` rather than relying on the volume handle.
+- **SMR HDD trap:** SMR spinning disks support SCSI UNMAP (VPD `0xB2`) and report `TrimEnabled = TRUE`. Never use `TrimEnabled == TRUE`
+  to override `IncursSeekPenalty = TRUE` or promote an opaque/USB disk to SSD.
+- **Alignment query trap:** never pre-check `PropertyExistsQuery` (default handlers can return `STATUS_SUCCESS` even when
+  `PropertyStandardQuery` fails with `ERROR_INVALID_FUNCTION` on `USBSTOR`). Use `GetFileInformationByHandleEx(FileStorageInfo)`
+  instead, which also merges multi-extent volumes automatically.
+- **BOT vs UASP detection (no admin):** on `BusTypeUsb`, inspect `STORAGE_DEVICE_DESCRIPTOR.CommandQueueing`,
+  `STORAGE_ADAPTER_DESCRIPTOR.CommandQueueing`, `StorageDeviceIoCapabilityProperty` (`LunMaxIoCount > 1`, Win10+), and PnP
+  `DEVPKEY_Device_Service` (`"UASPStor"` vs `"USBSTOR"`). BOT is strictly QD=1 (`1` worker); UASP with `IncursSeekPenalty == false`
+  scales to 4–8 workers; UASP with a failed seek-penalty query stays conservative (`2` workers).
+- **Virtual disks & Storage Spaces:** `BusTypeVirtual` / `BusTypeFileBackedVirtual` (VHD/VHDX) can report `IncursSeekPenalty = FALSE`
+  even when backed by a spinning HDD; evaluate `BusType` before trusting `IncursSeekPenalty = FALSE`.
+- **Automatic vs manual HDD actions:** keep automatic background scans disabled on HDDs (and keep unknown USB conservative), while
+  allowing explicit user-initiated actions (e.g., manual folder sizes on external USB exFAT/NTFS drives) with a single cancelable
+  sequential worker at low priority.
 
 ### Topology detection
 
@@ -220,13 +233,19 @@ MFT on an HDD that seeks back and forth. Better, and neutral on flash:
 `rust-search` enumerates with `FSCTL_ENUM_USN_DATA` (`rust-search/src/ntfs.rs:52`) and only uses `common::mft::Table` for hard
 links (`links.rs`); it gains from the same reader.
 
-### I/O priority
+### I/O priority and `THREAD_MODE_BACKGROUND_BEGIN` pitfalls
 
-`SetFileInformationByHandle(h, FileIoPriorityHintInfo, IoPriorityHintVeryLow)` on handles of background work: `rust-search`
-indexing and rescans (in `main` via `#3951`: `plugins/rust-search/src/io_prio.rs`, using an 8-byte-aligned
-`FILE_IO_PRIORITY_HINT_INFO` wrapper as required by Win32), and an optional background mode of `rs-du` (still open). Interactive
-scans (`wiztree`, a user waiting on `rs-du`) stay at `IoPriorityHintNormal`. Very low priority I/O can starve for minutes behind a
-busy foreground: never use it for anything the user waits on. Process-level EcoQoS (`common/src/calm.rs`, `eco.rs`) is CPU only.
+- **Silent background work:** `SetFileInformationByHandle(h, FileIoPriorityHintInfo, IoPriorityHintVeryLow)` on handles of
+  background indexing and rescans (in `main` via `#3951`: `plugins/rust-search/src/io_prio.rs`, using a `#[repr(C, align(8))]`
+  `FILE_IO_PRIORITY_HINT_INFO` wrapper as required by Win32), and an optional background mode of `rs-du` (still open). Very low I/O
+  priority can starve for minutes behind Defender or Windows Update: never use it for anything the user waits on.
+- **User-initiated heavy work** (manual folder sizes, file copy, direct search): use `THREAD_PRIORITY_BELOW_NORMAL` plus best-effort
+  `IoPriorityHintLow` (`#[repr(C, align(8))]`), not `THREAD_MODE_BACKGROUND_BEGIN` / `IoPriorityHintVeryLow`. Interactive scans
+  (`wiztree`, a user waiting on `rs-du`) stay at `IoPriorityHintNormal`.
+- **`THREAD_MODE_BACKGROUND_BEGIN` guard:** dedicated background threads that enter background mode must wrap it in an RAII guard
+  that calls `THREAD_MODE_BACKGROUND_END` before taking UI-shared locks and before thread exit (prevents `LdrLock` priority inversion;
+  see Chromium `crbug/1096203`). Inside already-backgrounded processes, check `GetThreadPriority` fallback to `THREAD_PRIORITY_LOWEST`
+  (`crbug/901483`). Process-level EcoQoS (`common/src/calm.rs`, `eco.rs`) affects CPU only.
 
 ### Search index snapshot
 
@@ -240,9 +259,13 @@ dependency yet; adding one is a decision for that PR.
 
 Four phases, each cancelable through an `AtomicU64` view generation:
 
-1. Names: `GetFileInformationByHandleEx(FileIdBothDirectoryInfo)` with a 64 KiB 8-byte-aligned buffer, as in
-   `common/src/mft_walk.rs:97` (crate-private today); fallback `FindFirstFileExW(FindExInfoBasic, FIND_FIRST_EX_LARGE_FETCH)`.
-   `finding/local.rs` still uses `FindFirstFileW`/`FindNextFileW`.
+1. Names: `GetFileInformationByHandleEx` with a reusable 64 KiB 8-byte-aligned buffer avoids the extra kernel transition of
+   `FindFirstFileExW(FIND_FIRST_EX_LARGE_FETCH)` (which still passes `ReturnSingleEntry = TRUE` on the first call) and yields a
+   `HANDLE` for `FileIoPriorityHintInfo`. Prefer `FileFullDirectoryInfo` (`0x0E`) for size walks and `exFAT` (skips MFT/8.3 names),
+   and `FileIdExtdDirectoryInfo` (`0x13`, 128-bit `FILE_ID_128` + explicit `ReparsePointTag`) for ReFS or hard-link dedup (64-bit
+   IDs in `FileIdBothDirectoryInfo` are not unique on ReFS). `FILE_FLAG_SEQUENTIAL_SCAN` shows no proven gain on directory handles
+   (`FILE_FLAG_BACKUP_SEMANTICS`); avoid `FILE_FLAG_RANDOM_ACCESS` in mass scans (disables unmap-behind and bloats system cache).
+   `common/src/mft_walk.rs:97` uses `FileIdBothDirectoryInfo` today; `finding/local.rs` still uses `FindFirstFileW`/`FindNextFileW`.
 2. Icons without touching the disk: `SHGFI_USEFILEATTRIBUTES | SHGFI_SYSICONINDEX` (done in `navigate/mod.rs:130`); properties with
    `GPS_FASTPROPERTIESONLY`.
 3. Thumbnails only for the rows in view, queued per `DiskNumber` (one at a time on an HDD), ordered by file ID; first
@@ -255,7 +278,12 @@ Four phases, each cancelable through an `AtomicU64` view generation:
 `rust-explorer/src/finding/sizes/smart/journal.rs` (`Meter`) shows `IOCTL_DISK_PERFORMANCE` on a volume opened with access 0. To add:
 
 - Per-disk `IOCTL_DISK_PERFORMANCE` deltas (counters are cumulative; use `wrapping_sub` on the 32-bit ones) for latency, queue length,
-  idle time and `Split IO/sec`; PDH (`PDH_FMT_NOCAP100`) as fallback.
+  idle time and `Split IO/sec`. Compute `Active% = clamp(100 * (1 - ΔIdleTime / ΔQueryTime), 0, 100)` over at least a `500 ms`
+  interval (summing `ReadTime + WriteTime` can exceed 100% under concurrent QD). Fall back to PDH (`PDH_FMT_NOCAP100`) on Windows
+  Server, where `PartMgr` returns error `2` / `31` until `diskperf -Y` is enabled.
+- **USB D3 spin-down:** `GetDevicePowerState` often returns `TRUE` even for spun-down USB HDDs. Check `DEVPKEY_Device_PowerData`
+  (`CM_Get_DevNode_Property`) for `PowerDeviceD2` / `D3` before opening removable/USB handles, use transient handles per sample on
+  USB, and gate SMART/temperature queries on confirmed activity (`ΔReadCount + ΔWriteCount > 0`).
 - A paging alert when `Avg. Disk sec/Transfer * Memory\Pages/sec > 0.1` (the disk spends more than 10% of its time on paging).
 - Optional, elevated, on demand only: ETW `DiskIo` events to blame a process or file. Not continuous: the 64-session limit and
   provider errors (5, 1450) make it unreliable as a background feature.
