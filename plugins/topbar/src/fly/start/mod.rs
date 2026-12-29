@@ -16,6 +16,7 @@ pub(super) struct AppEntry {
     pub(super) is_group: bool,
     pub(super) loose: bool,
     pub(super) pin_search: bool, // a search-only entry for a pin absent from the app catalog
+    pub(super) pin_only: bool, // a row added only because topbar-start.txt pins it, absent from the app catalog
     pub(super) program: String, // the .exe it starts, lower case (`catalog::program`); "" when that says nothing about the app
     pub(super) group: Option<String>, // the folder row it is listed under: its Start menu folder, or Windows Tools
 }
@@ -72,16 +73,29 @@ impl AppEntry {
         let is_store = path_str.starts_with("shell:");
         let is_group = path_str.starts_with(GROUP);
         let group = catalog::group_of(&path_str).map(str::to_string);
-        Self { name, lower, initials, pinyin, path, path_str, path_folded, is_store, is_group, loose, pin_search: false, program: String::new(), group }
+        Self { name, lower, initials, pinyin, path, path_str, path_folded, is_store, is_group, loose, pin_search: false, pin_only: false, program: String::new(), group }
     }
 
-    /// A search-only pin does not extend Start's existing administrator eligibility.
-    pub(super) fn admin_eligible(&self) -> bool { !self.pin_search }
+    /// Only Start catalog entries are administrator-eligible: pins absent from it (`pin_search`, `pin_only`) and loose
+    /// disk search hits (`loose`) are not, since both come from locations a non-elevated process can write.
+    pub(super) fn admin_eligible(&self) -> bool { !self.pin_search && !self.pin_only && !self.loose }
 
     /// Whether this entry's path is `folded`, a path lower-cased with `to_lowercase`, without allocating.
     pub(super) fn path_is(&self, folded: &str) -> bool {
         self.path_str.eq_ignore_ascii_case(folded) || self.path_folded.as_deref() == Some(folded)
     }
+}
+
+/// Index of `w` in `apps`, adding it as a pin-only (never admin-eligible) row when the Start catalog does not hold it.
+/// `name` is computed lazily, only once `w` turns out to be missing.
+pub(super) fn pin_row_index(apps: &mut Vec<AppEntry>, w: &[u16], name: impl FnOnce() -> String) -> usize {
+    if let Some(i) = apps.iter().position(|a| a.path.as_slice() == w) {
+        return i;
+    }
+    let mut app = AppEntry::new(name(), w.to_vec(), false);
+    app.pin_only = true;
+    apps.push(app);
+    apps.len() - 1
 }
 
 pub(super) static APPS: Mutex<Vec<AppEntry>> = Mutex::new(Vec::new()); // Start menu shortcuts + precomputed search keys

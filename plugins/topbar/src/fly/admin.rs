@@ -209,7 +209,7 @@ pub(crate) fn start_admin_key(msg: &MSG) -> bool {
         },
         _ => None,
     };
-    // This common App/Fav branch must not elevate an entry added only by pinned search.
+    // This common App/Fav branch elevates only Start catalog entries, never pins or loose search-only rows.
     let Some(app) = index.and_then(|i| APPS.lock().unwrap().get(i).filter(|a| a.admin_eligible()).cloned()) else { return true };
     if let Some(admin) = Launcher::for_app(app.path, &app.path_str) {
         admin.launch();

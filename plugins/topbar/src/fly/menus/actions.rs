@@ -20,14 +20,14 @@ pub(in crate::fly) unsafe fn app_menu(hw: HWND, i: usize, x: i32, y: i32) {
     }
 }
 
-/// Validates a path before allowing elevated `runas` from topbar: only paths that topbar itself discovered in the
-/// Start menu catalog are eligible. A user-writable pin list (`topbar-start.txt`) is never trusted for elevation,
-/// so a tampered pin cannot launch an arbitrary planted executable with the bar's high token.
+/// Menu/shortcut gate for elevated `runas` from topbar: only paths in the Start menu catalog. Pins absent from the
+/// catalog (`topbar-start.txt`) and loose disk search hits are not offered here. Elevation itself goes through
+/// `elevate::runas` (a de-elevated `topbar --runas` copy that triggers UAC), so this whitelist is defence in depth only.
 pub(in crate::fly) fn safe_admin_target(path: &str) -> Option<(Vec<u16>, String)> {
     admin_target_in(&lock_apps(), path)
 }
 
-/// The menu's existing exact path whitelist, excluding entries added only by pinned search.
+/// The menu's exact path whitelist: Start catalog entries only (no pins added outside it, no loose search hits).
 fn admin_target_in(apps: &[AppEntry], path: &str) -> Option<(Vec<u16>, String)> {
     if apps.iter().any(|a| a.admin_eligible() && a.path_str.eq_ignore_ascii_case(path)) {
         return Some((wide(path), path.to_string()));
@@ -36,16 +36,42 @@ fn admin_target_in(apps: &[AppEntry], path: &str) -> Option<(Vec<u16>, String)> 
 }
 
 #[test]
-fn search_only_pins_do_not_expand_administrator_eligibility() {
+fn non_catalog_rows_do_not_expand_administrator_eligibility() {
     let catalog = AppEntry::new("Ordinary App".into(), wide("ordinary.lnk"), false);
     let mut pin = AppEntry::new("Pinned App".into(), wide("pinned.lnk"), true);
     pin.pin_search = true;
+    let loose = AppEntry::new("Loose App".into(), wide("loose.exe"), true);
+    let mut pinned_only = AppEntry::new("Pinned Only".into(), wide("pinned-only.lnk"), false);
+    pinned_only.pin_only = true;
     assert!(catalog.admin_eligible());
     assert!(!pin.admin_eligible());
-    let apps = [catalog, pin];
+    assert!(!loose.admin_eligible());
+    assert!(!pinned_only.admin_eligible());
+    let apps = [catalog, pin, loose, pinned_only];
     assert!(admin_target_in(&apps, "ORDINARY.LNK").is_some());
     assert!(admin_target_in(&apps, "pinned.lnk").is_none());
+    assert!(admin_target_in(&apps, "loose.exe").is_none());
+    assert!(admin_target_in(&apps, "pinned-only.lnk").is_none());
     assert!(admin_target_in(&apps, "unknown.lnk").is_none());
+}
+
+#[test]
+fn pin_row_index_reuses_catalog_rows_and_never_elevates_added_pins() {
+    let mut apps = vec![AppEntry::new("Catalog App".into(), wide("catalog.lnk"), false)];
+    let catalog_w = wide("catalog.lnk");
+    // an already-catalogued path keeps its existing entry (and its admin eligibility) even when pinned
+    assert_eq!(pin_row_index(&mut apps, &catalog_w, || panic!("catalog row must not be rebuilt")), 0);
+    assert_eq!(apps.len(), 1);
+
+    let pin_w = wide(r"C:\Users\someone\plant.lnk");
+    let pin_at = pin_row_index(&mut apps, &pin_w, || "Planted".into());
+    assert_eq!(pin_at, 1);
+    assert!(apps[pin_at].pin_only && !apps[pin_at].loose && !apps[pin_at].pin_search);
+    assert!(!apps[pin_at].admin_eligible());
+    assert!(admin_target_in(&apps, r"C:\Users\someone\plant.lnk").is_none());
+    // a second lookup of the same pin reuses the row instead of pushing another one
+    assert_eq!(pin_row_index(&mut apps, &pin_w, || panic!("existing pin row must be reused")), pin_at);
+    assert_eq!(apps.len(), 2);
 }
 
 /// The same menu for the app `ai` of APPS: a row of the list, or a tile of the favourites over it (macOS style).

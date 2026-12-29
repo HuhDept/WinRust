@@ -75,12 +75,7 @@ fn favorites_now() -> Vec<usize> {
     // not hold: those join it here, as they do in the list below. Left out, they never became tiles.
     let mut v: Vec<usize> = named
         .into_iter()
-        .map(|(w, name)| {
-            apps.iter().position(|a| a.path == w).unwrap_or_else(|| {
-                apps.push(AppEntry::new(name, w, false));
-                apps.len() - 1
-            })
-        })
+        .map(|(w, name)| pin_row_index(&mut apps, &w, || name))
         .collect();
     let stem = |a: &AppEntry| {
         if a.is_store { a.lower.clone() } else { std::path::Path::new(&a.path_str).file_stem().unwrap_or_default().to_string_lossy().to_lowercase() }
