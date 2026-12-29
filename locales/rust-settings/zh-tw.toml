@@ -1164,3 +1164,4 @@
 "rust_settings.no_internet_connection" = "沒有網際網路連線"
 "rust_settings.windows_gave_no_reason" = "Windows 未提供原因"
 "rust_settings.of_used" = "已用 {} / 共 {}"
+"rust_settings.look.colors_atmos_active" = "Atmos 佈景主題使用中（色彩僅套用於原始主題）"

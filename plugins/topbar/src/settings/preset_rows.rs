@@ -41,8 +41,8 @@ pub(super) fn status_label(overridden: bool) -> &'static str {
 fn tools_label(v: Option<ToolsPlacement>) -> String {
     match v {
         None => status_label(false).into(),
-        Some(ToolsPlacement::LeftLead) => t!("Слева", "Left", es: "Izquierda", de: "Links", fr: "À gauche", uk: "Ліворуч").into(),
-        Some(ToolsPlacement::RightBeforeTray) => t!("Справа", "Right", es: "Derecha", de: "Rechts", fr: "À droite", uk: "Праворуч").into(),
+        Some(ToolsPlacement::LeftLead) => t!("Слева", "Left", es: "Izquierda", de: "Links", fr: "À gauche", tw: "左側", uk: "Ліворуч").into(),
+        Some(ToolsPlacement::RightBeforeTray) => t!("Справа", "Right", es: "Derecha", de: "Rechts", fr: "À droite", tw: "右側", uk: "Праворуч").into(),
         Some(ToolsPlacement::Win7Dropdown) => "Win7".into(),
         Some(ToolsPlacement::DockMinimal) => "Dock".into(),
         Some(ToolsPlacement::CaelestiaVertical) => "Caelestia".into(),
@@ -115,14 +115,14 @@ pub(super) unsafe fn rows() -> Vec<Row> {
     let start_logo_opts: Vec<_> = START_LOGO_CHOICES.iter().map(|&v| (v, start_logo_label(v))).collect();
     let count = active_override_count(&ov, st::custom_colors().is_some());
     let reset_hint = if count > 0 {
-        tf!("{} ({})", "{} ({})", es: "{} ({})", de: "{} ({})", fr: "{} ({})", uk: "{} ({})", status_label(true), count)
+        tf!("{} ({})", "{} ({})", es: "{} ({})", de: "{} ({})", fr: "{} ({})", tw: "{} ({})", uk: "{} ({})", status_label(true), count)
     } else {
         status_label(false).into()
     };
     vec![
-        head(t!("Настройка пресета", "Preset overrides", es: "Personalizaciones del preset", de: "Vorlagen-Anpassungen", fr: "Personnalisations du préréglage", uk: "Налаштування пресету")),
+        head(t!("Настройка пресета", "Preset overrides", es: "Personalizaciones del preset", de: "Vorlagen-Anpassungen", fr: "Personnalisations du préréglage", tw: "預設覆寫", uk: "Налаштування пресету")),
         choice(
-            t!("Расположение инструментов", "Tools placement", es: "Posición de herramientas", de: "Werkzeugposition", fr: "Position des outils", uk: "Розташування інструментів"),
+            t!("Расположение инструментов", "Tools placement", es: "Posición de herramientas", de: "Werkzeugposition", fr: "Position des outils", tw: "工具位置", uk: "Розташування інструментів"),
             &tools_opts,
             ov.tools_placement,
             |v| {
@@ -132,7 +132,7 @@ pub(super) unsafe fn rows() -> Vec<Row> {
             },
         ).hint(status_label(ov.tools_placement.is_some())),
         choice(
-            t!("Стиль меню «Пуск»", "Start menu style", es: "Estilo de Menú Inicio", de: "Startmenü-Stil", fr: "Style du menu Démarrer", uk: "Стиль меню «Пуск»"),
+            t!("Стиль меню «Пуск»", "Start menu style", es: "Estilo de Menú Inicio", de: "Startmenü-Stil", fr: "Style du menu Démarrer", tw: "開始功能表樣式", uk: "Стиль меню «Пуск»"),
             &start_opts,
             ov.start_mode,
             |v| {
@@ -142,7 +142,7 @@ pub(super) unsafe fn rows() -> Vec<Row> {
             },
         ).hint(status_label(ov.start_mode.is_some())),
         choice(
-            t!("Кнопка «Пуск»", "Start button", es: "Botón Inicio", de: "Start-Schaltfläche", fr: "Bouton Démarrer", uk: "Кнопка «Пуск»"),
+            t!("Кнопка «Пуск»", "Start button", es: "Botón Inicio", de: "Start-Schaltfläche", fr: "Bouton Démarrer", tw: "開始按鈕", uk: "Кнопка «Пуск»"),
             &start_logo_opts,
             ov.start_logo,
             |v| {
@@ -153,16 +153,16 @@ pub(super) unsafe fn rows() -> Vec<Row> {
             },
         ).hint(status_label(ov.start_logo.is_some())),
         toggle(
-            t!("Сохранять настройки при смене темы", "Keep customizations when switching themes", es: "Mantener personalizaciones al cambiar de tema", de: "Anpassungen beim Themenwechsel behalten", fr: "Conserver les personnalisations au changement de thème", uk: "Зберігати налаштування при зміні теми"),
+            t!("Сохранять настройки при смене темы", "Keep customizations when switching themes", es: "Mantener personalizaciones al cambiar de tema", de: "Anpassungen beim Themenwechsel behalten", fr: "Conserver les personnalisations au changement de thème", tw: "切換佈景主題時保留自訂設定", uk: "Зберігати налаштування при зміні теми"),
             st::keep_overrides_on_preset_switch(),
             || {
                 let _ = st::try_set_keep_overrides_on_preset_switch(!st::keep_overrides_on_preset_switch());
                 st::broadcast();
                 unsafe { relook(false) };
             },
-        ).hint(t!("Выкл. по умолчанию: смена темы применяет новый пресет целиком", "Off by default: switching themes applies the new preset cleanly", es: "Apagado por defecto: cambiar de tema aplica el nuevo preset completo", de: "Standardmäßig aus: Ein Themenwechsel übernimmt die neue Vorlage vollständig", fr: "Désactivé par défaut : changer de thème applique entièrement le nouveau préréglage", uk: "Вимк. за замовчуванням: зміна теми застосовує новий пресет цілком")),
+        ).hint(t!("Выкл. по умолчанию: смена темы применяет новый пресет целиком", "Off by default: switching themes applies the new preset cleanly", es: "Apagado por defecto: cambiar de tema aplica el nuevo preset completo", de: "Standardmäßig aus: Ein Themenwechsel übernimmt die neue Vorlage vollständig", fr: "Désactivé par défaut : changer de thème applique entièrement le nouveau préréglage", tw: "預設關閉：切換佈景主題時會完整套用新預設", uk: "Вимк. за замовчуванням: зміна теми застосовує новий пресет цілком")),
         Row::new(
-            t!("Сбросить к пресету", "Reset to preset", es: "Restaurar al preset", de: "Auf Vorlage zurücksetzen", fr: "Rétablir le préréglage", uk: "Скинути до пресету"),
+            t!("Сбросить к пресету", "Reset to preset", es: "Restaurar al preset", de: "Auf Vorlage zurücksetzen", fr: "Rétablir le préréglage", tw: "重設為預設值", uk: "Скинути до пресету"),
             Kind::Danger,
             |_| {
                 let _ = st::try_reset_overrides_to_preset();
