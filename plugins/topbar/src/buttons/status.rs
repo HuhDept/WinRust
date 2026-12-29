@@ -135,14 +135,17 @@ pub(crate) fn refresh_status() {
         if shell_changed {
             SHELL_EXPLORER.store(winrust_common::settings::explorer_shell(), Relaxed);
         }
-        if should_poll_native_toast_host(n, shell_changed) {
-            NATIVE_TOAST_HOST.store(detect_native_toast_host(), Relaxed);
+        let toasts = toast_mode_from_opt(opt(Opt::NoToasts));
+        if should_poll_native_toast_host(toasts, n, shell_changed, NATIVE_TOAST_HOST.load(Relaxed)) {
+            NATIVE_TOAST_HOST.store(i8::from(detect_native_toast_host()), Relaxed);
+        } else if toasts != ToastMode::Auto {
+            NATIVE_TOAST_HOST.store(-1, Relaxed);
         }
         if n.is_multiple_of(10) {
             refresh_rtaskmgr_installed();
         }
         let shell_exp = SHELL_EXPLORER.load(Relaxed);
-        let native_host = NATIVE_TOAST_HOST.load(Relaxed);
+        let native_host = NATIVE_TOAST_HOST.load(Relaxed) == 1;
         let was_up = EXPLORER_UP.swap(up, Relaxed);
         if was_up && !up {
             place(BAR.load(Relaxed) as HWND); // Explorer (started for Settings) is gone and took the reserved strip with it
@@ -152,7 +155,7 @@ pub(crate) fn refresh_status() {
         } else if !was_up && up {
             hide_taskbar_if_shown();
         }
-        let pop = should_pop_toasts(up, tray_vis, shell_exp, native_host, toast_mode_from_opt(opt(Opt::NoToasts)));
+        let pop = should_pop_toasts(up, tray_vis, shell_exp, native_host, toasts);
         let mac_bell = mac_dock() && i18n::style::glass_cfg().bell;
         notif::set_pop_allowed(pop);
         if should_poll_notifs(pop, mac_bell) {
