@@ -9,6 +9,7 @@ mod detail_header;
 mod cal_keys;
 mod cal_wheel;
 mod mixer;
+pub(crate) use mixer::prefetch as read_mixer_ahead;
 mod calendar;
 mod cal_clock;
 mod quick_time;
