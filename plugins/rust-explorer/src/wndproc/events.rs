@@ -209,7 +209,7 @@ pub(super) unsafe fn on_timer(h: HWND, wp: WPARAM) -> Option<LRESULT> {
                 if set_desktop_spacing(list) { reload(h); }
                 desk::check_work_area(list);
                 desk::check_live(h, list);
-                follow_bin(list); fences::refresh_look();
+                follow_bin(list); fences::refresh_look(h);
                 follow_sysicons(h); // the desktop icon checkboxes of Personalization -> Themes drive our rows
                 return Some(0);
             }

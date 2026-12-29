@@ -202,10 +202,16 @@ mod tests {
     struct Temp(std::path::PathBuf);
     impl Temp {
         fn new() -> Self {
-            let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-            let p = std::env::temp_dir().join(format!("voice-hf-test-{}-{stamp}", std::process::id()));
-            fs::create_dir(&p).unwrap();
-            Self(p)
+            static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            loop {
+                let id = NEXT.fetch_add(1, Ordering::Relaxed);
+                let p = std::env::temp_dir().join(format!("voice-hf-test-{}-{id}", std::process::id()));
+                match fs::create_dir(&p) {
+                    Ok(()) => return Self(p),
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(e) => panic!("create test directory: {e}"),
+                }
+            }
         }
     }
     impl Drop for Temp {

@@ -105,7 +105,7 @@ mod huffman;
 mod inflate;
 mod made;
 pub use made::Made;
-mod mark;
+pub(crate) mod mark;
 mod names;
 mod pick;
 pub use pick::size_of;

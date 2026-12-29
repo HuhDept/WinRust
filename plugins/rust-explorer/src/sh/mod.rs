@@ -10,6 +10,7 @@ mod fileop;
 mod copy_sink;
 mod rename_sink;
 mod clip;
+mod decode;
 mod pad;
 mod later;
 #[allow(clippy::duplicate_mod)]
@@ -31,8 +32,8 @@ pub use fileop::{paste_items, move_as, copy_as, delete_recycle, delete_permanent
 #[cfg(test)]
 pub use fileop::{fileop, test_provider_conflicts};
 
-pub use later::{image_so_far, picture_path};
-pub use clip::{start_thumbs, image, clip_set, has_files, can_paste, can_paste_link, clip_get, clip_clear, clip_text, clip_text_get, data_object_for, when_free};
+pub use later::{image, image_so_far, picture_path};
+pub use clip::{start_thumbs, clip_set, has_files, can_paste, can_paste_link, clip_get, clip_clear, clip_text, clip_text_get, data_object_for, when_free};
 pub use pad::pad_group;
 
 pub use menu_util::{menu_msg, MenuChoice};

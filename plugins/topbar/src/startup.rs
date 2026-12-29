@@ -53,6 +53,11 @@ pub(super) fn run() {
             announce(); // a killed bar took its tray icons with it; apps re-register with explorer
             return;
         }
+        // the uninstaller, as the signed-in user: only the theme goes back
+        if winrust_common::launch::args().any(|a| a == "--caelestia-restore") {
+            system_theme::restore();
+            return;
+        }
         if let Some(file) = winrust_common::launch::args().skip_while(|a| a != "--edit").nth(1) {
             std::process::exit(if shot::edit(std::path::Path::new(&file)) { 0 } else { 1 }); // a picture in the editor a screenshot's notice opens
         }
@@ -237,9 +242,11 @@ pub(super) fn run() {
         update_remote_fg(GetForegroundWindow());
         quick::refresh();
         system_theme::sync(); announce(); // sync SystemUsesLightTheme before apps re-add their tray icons
+        fly::read_mixer_ahead(); // the first opening of the sound panel has its list
         SetTimer(hwnd, 1, 1000, None); // status poll; windows come from win_event
         SetTimer(hwnd, LANG_TIMER, lang::LANG_IDLE_MS, None); // lang_ready / sync_poll_rate speed up only for a Chinese/Japanese IME or active elevated drag
         BAR.store(hwnd as isize, Relaxed);
+        refresh_rtaskmgr_installed();
         touchpad::start(hwnd); // the three-finger swipes Explorer cannot do (or does with its own switcher) without its taskbar
         i18n::shortcuts::allow_broadcast(hwnd as _); // the bar may run elevated, rust-shortcuts does not
         shared::let_users_write();
@@ -248,6 +255,7 @@ pub(super) fn run() {
         bar_anim(hwnd); // the bar slides in (it starts hidden above the screen)
         mac::welcome(); // a first install of Oxid: its welcome page, once
         SetTimer(hwnd, 3, 250, None); // fullscreen watch
+        crate::frame::sync(); // the Caelestia frame's thread, only under that style
         windows_sys::Win32::UI::Accessibility::SetWinEventHook(0x000A, 0x000B, null_mut(), Some(snap_proc), 0, 0, 0); // EVENT_SYSTEM_MOVESIZESTART..END
         // Foreground includes our own popups, so opening Start or another panel dismisses the tray.
         windows_sys::Win32::UI::Accessibility::SetWinEventHook(0x0003, 0x0003, null_mut(), Some(win_event), 0, 0, 0);
@@ -272,10 +280,12 @@ pub(super) fn run() {
             // Windows silently drops a low-level hook that once answers too slowly (busy boot), leaving Win+R, Start and
             // Alt+Tab dead with no explorer to fall back on: set it again now and then. Callbacks run only inside
             // GetMessageW on this thread, so swapping here never delivers a key twice.
-            SetTimer(null_mut(), 0, 30_000, None);
+            let refresh = SetTimer(null_mut(), 0, 30_000, None);
             let mut m: MSG = zeroed();
             while winrust_common::msg::next(&mut m) {
-                if m.message == WM_TIMER {
+                if m.message == WM_TIMER && m.wParam != refresh {
+                    run::start_key::timer(m.wParam);
+                } else if m.message == WM_TIMER {
                     if !REMOTE_FG.load(Relaxed) {
                         let new = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_hook), GetModuleHandleW(null()), 0);
                         if !new.is_null() {

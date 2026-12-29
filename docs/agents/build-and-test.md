@@ -10,6 +10,10 @@ powershell -ExecutionPolicy Bypass -File scripts\check.ps1 -p topbar  # one work
 It covers the workspace and `plugins/rust-search`. If `payload\` has no exes it builds the plugins first, because
 the installer embeds them (`build.rs`) and does not compile with an empty payload.
 
+`rc.exe` from the Windows SDK has to be reachable: `plugins\rust-explorer\build.rs` compiles `app.rc` with it. When the
+check stops with `Are you sure you have RC.EXE in your $PATH or ${RC_$TARGET} or $RC is set?`, add the SDK's
+`bin\<version>\x64` folder to `PATH` or set `RC` to the full path of `rc.exe` for the session.
+
 `vendor/rust-glass` is a separate project: run `cargo test` inside it if you change it.
 
 ## Build

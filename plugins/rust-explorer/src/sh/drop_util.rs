@@ -11,7 +11,17 @@ pub fn drag(h: *mut c_void, list: *mut c_void, paths: &[PathBuf]) -> Result<()> 
         let data = drag_data(hwnd, paths)?;
         if !list.is_null() {
             if let Ok(helper) = CoCreateInstance::<_, IDragSourceHelper>(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER) {
-                let _ = helper.InitializeFromWindow(Some(HWND(list)), None, &data);
+                let mut pt = POINT::default();
+                let ppt = if GetCursorPos(&mut pt).is_ok() {
+                    let mut c = windows_sys::Win32::Foundation::POINT { x: pt.x, y: pt.y };
+                    let _ = windows_sys::Win32::Graphics::Gdi::ScreenToClient(list, &mut c);
+                    pt.x = c.x;
+                    pt.y = c.y;
+                    Some(&pt as *const POINT)
+                } else {
+                    None
+                };
+                let _ = helper.InitializeFromWindow(Some(HWND(list)), ppt, &data);
             }
         }
         SHDoDragDrop(Some(hwnd), &data, None, DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK)?;
