@@ -35,8 +35,8 @@ fn line_text(e: &find::Hit, list: &[Entry], pages: &[Page]) -> String {
     if e.name.is_empty() {
         title.clone()
     } else if list.iter().filter(|o| matches!(o, Entry::Item(h) if h.name == e.name)).count() > 1 {
-        let ctx = if !e.section.is_empty() { &e.section } else if !e.card.is_empty() { &e.card } else { title };
-        format!("{} · {}", e.name, ctx)
+        let same = !e.card.is_empty() && !e.section.is_empty() && list.iter().filter(|o| matches!(o, Entry::Item(h) if h.name == e.name && h.section == e.section)).count() > 1;
+        if same { format!("{} · {} · {}", e.name, e.card, e.section) } else { format!("{} · {}", e.name, if !e.section.is_empty() { &e.section } else if !e.card.is_empty() { &e.card } else { title }) }
     } else {
         e.name.clone()
     }

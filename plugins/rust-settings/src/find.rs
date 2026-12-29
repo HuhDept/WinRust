@@ -56,7 +56,13 @@ fn rank(words: &[&str], label: &str, section: &str, page: &str) -> Option<u8> {
 /// Ranks a row by its label (1 or 2) or, failing that, by its hint text (3).
 fn row_rank(words: &[&str], row: &Row, name: &str, section: &str, page: &str) -> Option<u8> {
     let hint = if let Row::Hint(_, text) = row { text.as_str() } else { "" };
-    rank(words, name, section, page).or_else(|| (!hint.is_empty()).then(|| rank(words, hint, name, page).map(|_| 3)).flatten())
+    rank(words, name, section, page).or_else(|| {
+        if hint.is_empty() {
+            return None;
+        }
+        let ctx = if section.is_empty() { name.to_string() } else { format!("{name} {section}") };
+        rank(words, hint, &ctx, page).map(|_| 3)
+    })
 }
 
 /// A line the search found: the row `name` under the header `section` of a page (and Topbar `card` when on `TOPBAR_PAGE`).
@@ -230,12 +236,14 @@ mod tests {
             for (card, rows) in cards {
                 let mut sub = "";
                 for row in rows {
-                    if let Row::Header(h) = row {
-                        sub = h;
-                    } else if let Row::Hint(inner, _) = row {
-                        if let Row::Toggle { label: name, op: Op::BarFlag(67), .. } = inner.as_ref() {
-                            return Some((card.clone(), sub.to_string(), name.clone()));
+                    match row {
+                        Row::Header(h) => sub = h,
+                        Row::Hint(inner, _) => {
+                            if let Row::Toggle { label: name, op: Op::BarFlag(67), .. } = inner.as_ref() {
+                                return Some((card.clone(), sub.to_string(), name.clone()));
+                            }
                         }
+                        _ => {}
                     }
                 }
             }
