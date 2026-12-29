@@ -4,6 +4,7 @@
 
 use super::*;
 
+pub(crate) mod clock_place;
 mod draw;
 mod left;
 mod mouse;
@@ -91,16 +92,29 @@ pub(crate) fn holds(k: fly::Kind) -> bool {
 pub(crate) unsafe fn button(k: fly::Kind, at: POINT) -> Option<(i32, i32)> {
     let w = window()?;
     let (x, y) = (at.x - barmon::left(), at.y - barmon::top());
-    let own = match k {
-        fly::Kind::Wifi => WIFI_I,
-        fly::Kind::Bt => DEV_I,
-        fly::Kind::Cal => CLOCK,
-        fly::Kind::Net => SPEED,
-        _ => VOL_I,
+    let own: &[i32] = match k {
+        fly::Kind::Wifi => &[WIFI_I],
+        fly::Kind::Bt => &[DEV_I, BAT_I, WIFI_I],
+        fly::Kind::Cal => &[CLOCK],
+        fly::Kind::Net => &[SPEED],
+        fly::Kind::Quick => &[WIFI_I, BAT_I, DEV_I, VOL_I],
+        _ => &[VOL_I],
     };
     let under = if (0..height()).contains(&y) && (0..barmon::width()).contains(&x) { mouse::hit(w, x) } else { NONE };
-    let r = mouse::cell(w, under).or_else(|| mouse::cell(w, own)).filter(|r| r.right > r.left)?;
+    // not something else that happens to be under the pointer: a panel can be asked for with a key
+    let first = Some(under).filter(|h| own.contains(h) || k == fly::Kind::Net && unread::is(*h));
+    let r = first.into_iter().chain(own.iter().copied()).filter_map(|h| mouse::cell(w, h)).find(|r| r.right > r.left)?;
     Some((barmon::left() + (r.left + r.right) / 2, ((r.right - r.left) / 2).min(sc(30))))
+}
+
+/// The left edge of the panel `k`, `w` px wide, on the monitor `mon` (`sys`: the same as the bar sees it): it hangs under
+/// its button, `air` px inside the screen.
+pub(crate) unsafe fn panel_x(k: fly::Kind, w: i32, mon: [i32; 4], sys: [i32; 4], air: i32) -> Option<i32> {
+    let mut at: POINT = zeroed();
+    GetCursorPos(&mut at);
+    let (cx, _) = button(k, at)?;
+    let cx = fly::map_coord(cx, sys[0], sys[2], mon[0], mon[2]);
+    Some((cx - w / 2).min(mon[2] - w - air).max(mon[0] + air))
 }
 
 /// Creates, places or removes the bar to match the setting. Called whenever the main bar is placed.

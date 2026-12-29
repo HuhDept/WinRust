@@ -124,7 +124,7 @@ pub(super) unsafe fn tile_menu(head: Option<(HICON, &'static str, String, String
 
 /// Maps a coordinate from `[from_lo, from_hi)` onto `[to_lo, to_hi)`.
 /// Translates system-DPI coordinates from the main bar into per-monitor-V2 physical pixels after a display-scale change.
-pub(super) fn map_coord(v: i32, from_lo: i32, from_hi: i32, to_lo: i32, to_hi: i32) -> i32 {
+pub(crate) fn map_coord(v: i32, from_lo: i32, from_hi: i32, to_lo: i32, to_hi: i32) -> i32 {
     let from_span = from_hi - from_lo;
     let to_span = to_hi - to_lo;
     if from_span <= 0 || to_span <= 0 || (from_lo == to_lo && from_hi == to_hi) {

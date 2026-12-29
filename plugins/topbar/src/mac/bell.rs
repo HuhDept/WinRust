@@ -70,8 +70,9 @@ pub(crate) fn bell_w() -> i32 {
     if !i18n::style::glass_cfg().bell || menubar::part() == menubar::Part::Dock { 0 } else { bell_layout().w }
 }
 
-/// The bell's left edge: it stands left of the clock.
+/// The bell's left edge: it stands left of the clock, and in the top bar at the end of the group before it.
 pub(crate) fn bell_x(l: &Layout) -> i32 {
+    if menubar::part() == menubar::Part::Group { return l.power.1 + group_gap(); }
     l.clock.0 - menubar::speed::room(menubar::speed::Place::Clock) - group_gap() - bell_w()
 }
 

@@ -28,6 +28,20 @@ pub(super) unsafe fn speed_row() -> Row {
     })
 }
 
+/// Where the clock stands in that bar; its calendar opens there.
+pub(super) unsafe fn clock_row() -> Row {
+    let places = [
+        t!("Справа", "Right", ar: "يمين", ja: "右", pt: "Direita", zh: "右侧", es: "Derecha", de: "Rechts", fr: "Droite", tr: "Sağ", tw: "右側", uk: "Праворуч", pl: "Po prawej"),
+        t!("По центру", "Center", ar: "الوسط", ja: "中央", pt: "Centro", zh: "居中", es: "Centro", de: "Mitte", fr: "Centre", tr: "Orta", tw: "置中", uk: "По центру", pl: "Na środku"),
+        t!("Слева", "Left", ar: "يسار", ja: "左", pt: "Esquerda", zh: "左侧", es: "Izquierda", de: "Links", fr: "Gauche", tr: "Sol", tw: "左側", uk: "Ліворуч", pl: "Po lewej"),
+    ];
+    let places: Vec<(u32, String)> = (0..).zip(places.map(str::to_string)).collect();
+    choice(t!("Часы в панели вверху", "Clock in the top bar", ar: "الساعة في الشريط العلوي", ja: "上部バーの時計", pt: "Relógio na barra superior", zh: "顶部菜单栏时钟的位置", es: "Reloj en la barra superior", de: "Uhr in der oberen Leiste", fr: "Horloge dans la barre du haut", tr: "Üst çubukta saat", tw: "頂端列時鐘的位置", uk: "Годинник у верхній панелі", pl: "Zegar na górnym pasku"), &places, crate::menubar::clock_place::chosen() as u32, |v| {
+        set_opt(Opt::ClockPlace, v);
+        relook(true);
+    })
+}
+
 /// WhatsApp's and Discord's unread messages in that bar.
 pub(super) unsafe fn unread_row() -> Row {
     toggle(t!("Непрочитанное из WhatsApp и Discord в панели вверху", "Unread WhatsApp and Discord messages in the top bar", ar: "رسائل WhatsApp وDiscord غير المقروءة في الشريط العلوي", ja: "上部バーに WhatsApp と Discord の未読を表示", pt: "Mensagens não lidas do WhatsApp e do Discord na barra superior", zh: "在顶部菜单栏显示 WhatsApp 和 Discord 未读消息", es: "Mensajes sin leer de WhatsApp y Discord en la barra superior", fr: "Messages WhatsApp et Discord non lus dans la barre du haut", de: "Ungelesenes aus WhatsApp und Discord in der oberen Leiste", tr: "Üst çubukta okunmamış WhatsApp ve Discord iletileri", ko: "상단 막대에 읽지 않은 WhatsApp 및 Discord 메시지 표시", tw: "在頂端列顯示 WhatsApp 和 Discord 未讀訊息", uk: "Непрочитане з WhatsApp і Discord у верхній панелі", pl: "Nieprzeczytane wiadomości z WhatsAppa i Discorda na górnym pasku"), crate::opt(Opt::NoUnread) == 0, || {

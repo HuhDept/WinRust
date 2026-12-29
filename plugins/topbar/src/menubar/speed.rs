@@ -1,10 +1,10 @@
-//! The network speed in the top bar: "↓ 1.2M  ↑ 34K", read once a second, in a room that keeps its width.
+//! The network speed in the top bar: "↓ 1.2M  ↑ 34K", read once a second, a chip like the CPU's that keeps its width.
 
 use super::*;
 
 /// Logical px: its width, and where its second half starts. An arrow and room for "888M", or "999MB/s", twice.
 fn size() -> (i32, i32) {
-    if unit() == widgets::NetUnit::Auto { (118, 54) } else { (154, 72) }
+    if unit() == widgets::NetUnit::Auto { (108, 48) } else { (146, 67) }
 }
 
 /// The unit chosen for WinRust's network speed widget.
@@ -66,7 +66,8 @@ pub(crate) fn place() -> Place {
 
 /// The px the right group's layout keeps free for it at `at`.
 pub(crate) fn room(at: Place) -> i32 {
-    if part() == Part::Group && place() == at { sc(size().0) + mac::group_gap() } else { 0 }
+    let gap = if at == Place::Tray { sc(widgets::GAP) } else { mac::group_gap() }; // the first of the widgets' row
+    if part() == Part::Group && place() == at { sc(size().0) + gap } else { 0 }
 }
 
 /// Its left and right edges in the bar laid out as `l`.
@@ -75,8 +76,9 @@ pub(super) fn at(l: &Layout) -> Option<(i32, i32)> {
     let before = |x: i32| (x - mac::group_gap() - w, x - mac::group_gap());
     match place() {
         Place::Off => None,
-        Place::Tray => Some(before(l.apps.0)),
+        Place::Tray => Some((l.wid.0 - w, l.wid.0)),
         Place::Network => Some(before(l.sys.0)),
+        Place::Clock if clock_place::now() == clock_place::ClockPlace::Left => Some((l.clock.1 + mac::group_gap(), l.clock.1 + mac::group_gap() + w)),
         Place::Clock => Some(before(l.clock.0)),
         Place::Name => Some((NAME_END.get() + sc(10), NAME_END.get() + sc(10) + w)),
     }
@@ -84,7 +86,9 @@ pub(super) fn at(l: &Layout) -> Option<(i32, i32)> {
 
 /// How far to the right the app's name may go, and the speed behind it.
 pub(super) fn name_limit(l: &Layout) -> i32 {
-    l.apps.0 - sc(12) - match place() { Place::Tray => sc(size().0) + mac::group_gap(), Place::Name => sc(size().0) + sc(10), _ => 0 }
+    let (at, center) = (place(), clock_place::now() == clock_place::ClockPlace::Center);
+    let end = if center { l.clock.0 - if at == Place::Clock { sc(size().0) + mac::group_gap() } else { 0 } } else { l.apps.0 };
+    end - sc(12) - if at == Place::Name { sc(size().0) + sc(10) } else { 0 }
 }
 
 pub(super) fn name_ends(x: i32) { NAME_END.set(x); }
@@ -111,13 +115,13 @@ pub(super) fn read() -> bool {
 pub(super) unsafe fn paint(dc: HDC, cr: RECT, l: &Layout, font: HFONT, air: i32) {
     let Some((left, right)) = at(l) else { return };
     let lit = hv(SPEED, HOT.get() == SPEED) * 0.1 + press_t(SPEED) * 0.07;
-    mac::wash(dc, RECT { left, right, top: air, bottom: cr.bottom - air }, lit, sc(8));
+    widgets::chip(dc, RECT { left, right, top: air, bottom: cr.bottom - air }, lit);
     SelectObject(dc, font);
     let half = size().1;
     SHOWN.with_borrow(|s| {
-        for (x, arrow, n) in [(left + sc(8), "↓", &s.0), (left + sc(8 + half), "↑", &s.1)] {
+        for (x, arrow, n) in [(left + sc(10), "↓", &s.0), (left + sc(10 + half), "↑", &s.1)] {
             text(dc, arrow, RECT { left: x, right: x + sc(12), ..cr }, pal().dim, DT_LEFT);
-            text(dc, if n.is_empty() { "–" } else { n }, RECT { left: x + sc(12), right: x + sc(half - 6), ..cr }, pal().text, DT_LEFT);
+            text(dc, if n.is_empty() { "–" } else { n }, RECT { left: x + sc(12), right: x + sc(half), ..cr }, pal().text, DT_LEFT);
         }
     });
 }

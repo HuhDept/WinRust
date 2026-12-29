@@ -20,8 +20,10 @@ pub(super) unsafe fn hit(hwnd: HWND, x: i32) -> i32 {
         if speed::at(&l).is_some_and(|(a, b)| (a..b).contains(&x)) {
             return SPEED;
         }
-        // so does the clock at the other end
-        crate::buttons::hit(hwnd, if x >= l.clock.1 { l.clock.1 - 1 } else { x }, 0)
+        // so does what stands at the other end: the clock, or the bell when the clock is elsewhere
+        let end = if clock_place::now() == clock_place::ClockPlace::Right { l.clock.1 } else { mac::bell_x(&l) + mac::bell_w() };
+        if (l.clock.0..l.clock.1).contains(&x) { return CLOCK; }
+        crate::buttons::hit(hwnd, x.min(end - 1), 0)
     })
 }
 
@@ -42,7 +44,7 @@ pub(super) unsafe fn cell(hwnd: HWND, h: i32) -> Option<RECT> {
             DEV_I => sys(end, st.w),
             BELL => (mac::bell_x(&l), mac::bell_x(&l) + mac::bell_w()),
             CLOCK => l.clock,
-            SPEED => return None, // it says itself what it is
+            SPEED => speed::at(&l)?,
             h if unread::is(h) => return None,
             TAPP..=-900 => {
                 let left = l.apps.0 + (h - TAPP - i32::from(!tray::chevron_shown())).max(0) * sc(24);
@@ -64,7 +66,7 @@ unsafe fn hover(hwnd: HWND, h: i32) {
     if fly::any_open() {
         return title::slide(hwnd, h);
     }
-    let Some(cell) = cell(hwnd, h) else { return };
+    let Some(cell) = cell(hwnd, h).filter(|_| h != SPEED) else { return }; // the speed says itself what it is
     let icon = usize::try_from(h - TAPP - 1).ok().and_then(|k| tray::bar_idx().get(k).copied()).filter(|_| h < TAPP + 100);
     tray::hover::start(hwnd, icon, if icon.is_none() { h } else { NONE }, cell);
 }

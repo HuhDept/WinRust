@@ -24,15 +24,19 @@ fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
             return dock_layout(pad, Right { apps: end, wid: end, sys: end, power: end, clock: end });
         }
         let edge = w - pad - menubar::title::room(); // a maximized app's window buttons stand in the corner
-        let clock = (edge - clock_w(), edge);
+        let clock_at = menubar::clock_place::now();
+        let at_end = clock_at == menubar::clock_place::ClockPlace::Right;
+        let clock = if at_end { (edge - clock_w(), edge) } else { (edge + g, edge + g) }; // elsewhere: the bell is the last
         let speed = |at| menubar::speed::room(at); // the network speed, in the place it was given
         let bell = if mac::bell_w() > 0 { mac::bell_w() + g } else { 0 }; // the bell stands between them and the clock
-        let end = clock.0 - speed(menubar::speed::Place::Clock) - g - bell;
+        let end = clock.0 - if at_end { speed(menubar::speed::Place::Clock) } else { 0 } - g - bell;
         let power = (end - sc(32) * power_keys().len() as i32, end);
         let sys = (power.0 - sys_w(), power.0);
         let end = sys.0 - speed(menubar::speed::Place::Network) - g;
         let wid = (end - widgets::width() - argus::width(), end);
-        let apps = (wid.0 - sc(24) * tray_count() as i32, wid.0);
+        let end = wid.0 - speed(menubar::speed::Place::Tray); // a chip as the widgets are, before them
+        let apps = (end - sc(24) * tray_count() as i32, end);
+        let clock = if at_end { clock } else { menubar::clock_place::cell(w, apps.0) };
         return dock_layout(pad, Right { apps, wid, sys, power, clock });
     }
     let gap = bar_gap();
@@ -220,11 +224,12 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         if vert() { by <= 0 } else { bx <= 0 }
     };
     let first = || slot_key(0, lead_keys(), opt(Opt::StartFirst) != 0, sl);
-    if x >= l.clock.1 {
+    let clock_last = menubar::clock_place::now() == menubar::clock_place::ClockPlace::Right;
+    if clock_last && x >= l.clock.1 {
         // The transparent parts of the player must not trigger Show Desktop.
         return if mac_dock() || x < l.showdesk_x { NONE } else { SHOWDESK };
     }
-    if x >= l.clock.0 && l.clock.1 > l.clock.0 {
+    if clock_last && x >= l.clock.0 && l.clock.1 > l.clock.0 {
         return CLOCK;
     }
     if x >= l.power.0 {

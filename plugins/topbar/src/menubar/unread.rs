@@ -132,7 +132,7 @@ fn pill_w(n: u32) -> i32 {
 
 /// The cells from `x` on: the element, its left and its right edge.
 fn cells() -> Vec<(i32, i32, i32, Item)> {
-    let mut x = left::logo().1 + sc(4);
+    let mut x = clock_place::left_end() + sc(4);
     ITEMS.with_borrow(|v| v.iter().map(|&i| {
         let left = x;
         x += cell_w(i.n);
@@ -141,7 +141,7 @@ fn cells() -> Vec<(i32, i32, i32, Item)> {
 }
 
 /// How far they push the app's name to the right.
-pub(super) fn width() -> i32 { cells().last().map_or(0, |c| c.2 - left::logo().1) }
+pub(super) fn width() -> i32 { cells().last().map_or(0, |c| c.2 - clock_place::left_end()) }
 
 /// The element `h` is one of these.
 pub(super) fn is(h: i32) -> bool { (FIRST - APPS.len() as i32 + 1..=FIRST).contains(&h) }

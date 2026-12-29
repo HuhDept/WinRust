@@ -179,7 +179,7 @@ fn parse(s: &str) -> Vec<String> {
 }
 
 const PAD: i32 = 10; // inside a pill, each side
-const GAP: i32 = 4;
+pub(crate) const GAP: i32 = 4;
 
 type Latched = std::collections::BTreeMap<i32, Vec<i32>>;
 /// The pill widths by the digit cell they were latched at: bars on monitors of different scales must not reset each other's.
@@ -230,6 +230,11 @@ pub(crate) fn width() -> i32 {
     }
 }
 
+/// The ground of a pill on glass in the bar's row `r`, `lit` more under the pointer.
+pub(crate) unsafe fn chip(dc: HDC, r: RECT, lit: f32) {
+    crate::mac::wash(dc, RECT { top: r.top + sc(4), bottom: r.bottom - sc(4), ..r }, 0.1 + lit, sc(8));
+}
+
 pub(crate) unsafe fn paint(dc: HDC, x0: i32, top: i32, bot: i32, alpha: u8) {
     if !vert() { paint_for(dc, x0, top, bot, style().glass(), alpha); }
 }
@@ -247,7 +252,7 @@ pub(crate) unsafe fn paint_for(dc: HDC, x0: i32, top: i32, bot: i32, glass: bool
         let w = ws.get(i).copied().unwrap_or(0);
         let r = RECT { left: x, top: pt, right: x + w, bottom: pb };
         let pill = mix(pal().bg, pal().hover, 0.8);
-        if glass { crate::mac::wash(dc, r, 0.1, sc(8)); } else if alpha == 255 { fill(dc, r, pill, sc(8)); }
+        if glass { chip(dc, RECT { top, bottom: bot, ..r }, 0.0); } else if alpha == 255 { fill(dc, r, pill, sc(8)); }
         SelectObject(dc, f_small);
         if let Some(p) = winrust_common::mods::parts::decode(s) {
             draw::pill(dc, f_small, &p, RECT { left: x + sc(PAD), top: pt, right: x + w - sc(PAD), bottom: pb }, pill);

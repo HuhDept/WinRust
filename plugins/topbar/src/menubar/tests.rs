@@ -106,6 +106,7 @@ fn the_speed_has_a_room_of_its_own_in_every_place() {
         let w = CreateWindowExW(0, class.as_ptr(), null(), WS_POPUP, 0, 0, 1920, sc(H), null_mut(), null_mut(), null_mut(), null());
         let cells = || [LANG, WIFI_I, VOL_I, BELL, CLOCK].map(|h| mouse::cell(w, h).unwrap());
         let bare = as_group(|| layout(1920));
+        assert_eq!(bare.wid.0, bare.apps.1);
         for place in [Tray, Network, Clock, Name] {
             speed::TEST_PLACE.set(place);
             speed::name_ends(sc(200));
@@ -116,7 +117,9 @@ fn the_speed_has_a_room_of_its_own_in_every_place() {
                 assert!(c.right <= a || c.left >= b, "{place:?}: {a}..{b} over {}..{}", c.left, c.right);
                 assert_ne!(mouse::hit(w, (c.left + c.right) / 2), SPEED);
             }
-            assert!(b <= l.apps.0 || a >= l.wid.1, "{place:?}: over the tray icons");
+            assert!(b <= l.apps.0 || a >= l.apps.1, "{place:?}: over the tray icons");
+            assert!(b <= l.wid.0 || a >= l.wid.1, "{place:?}: over the widgets");
+            if place == Tray { assert_eq!((b, a), (l.wid.0, l.apps.1 + sc(widgets::GAP))); } // the first chip of the widgets' row
             assert!(speed::name_limit(&l) + if place == Name { b - a } else { 0 } <= l.apps.0);
             assert_eq!(l.clock, bare.clock); // the clock stays in its corner
             // the dock below has no room for it
@@ -154,3 +157,72 @@ fn the_speed_meter_stands_for_the_network_speed_widget() {
 }
 
 fn as_group_room(at: speed::Place) -> i32 { unsafe { as_group(|| speed::room(at)) } }
+
+#[test]
+fn the_clock_stands_where_it_was_put_and_the_bell_stays() {
+    use clock_place::{ClockPlace::*, TEST_CLOCK};
+    oxid(3, true);
+    if !mac_dock() { return; }
+    unsafe {
+        let class = wide("STATIC");
+        let w = CreateWindowExW(0, class.as_ptr(), null(), WS_POPUP, 0, 0, 1920, sc(H), null_mut(), null_mut(), null_mut(), null());
+        if clock_w_of_group() == 0 || mouse::cell(w, BELL).is_none_or(|c| c.right <= c.left) { return; } // switched off on this PC
+        for speed in [speed::Place::Tray, speed::Place::Clock, speed::Place::Name] {
+            speed::TEST_PLACE.set(speed);
+            speed::name_ends(sc(300));
+            for at in [Right, Center, Left] {
+                TEST_CLOCK.set(at);
+                let (clock, bell) = (mouse::cell(w, CLOCK).unwrap(), mouse::cell(w, BELL).unwrap());
+                assert_eq!(mouse::hit(w, (clock.left + clock.right) / 2), CLOCK, "{at:?}");
+                assert_eq!(mouse::hit(w, (bell.left + bell.right) / 2), BELL, "{at:?}");
+                assert_eq!(mouse::hit(w, 1919), if at == Right { CLOCK } else { BELL }); // the corner is the last one's
+                assert!(bell.left > 1920 / 2);
+                match at {
+                    Right => assert!(clock.left >= bell.right),
+                    Center => assert!(((clock.left + clock.right) / 2 - 960).abs() <= 1),
+                    Left => assert!(clock.left < sc(60) && clock_place::left_end() >= clock.right),
+                }
+                let l = as_group(|| layout(1920));
+                let (a, b) = as_group(|| speed::at(&l)).unwrap();
+                assert!(b <= clock.left || a >= clock.right, "{at:?} {speed:?}");
+                if at == Center { assert!(as_group(|| speed::name_limit(&l)) < clock.left); }
+                assert_eq!(mouse::hit(w, (a + b) / 2), SPEED);
+            }
+        }
+        // a small screen: the middle gives way to the right group
+        TEST_CLOCK.set(Center);
+        let l = as_group(|| layout(700));
+        assert!(l.clock.1 <= l.apps.0 || l.clock.0 == left::logo().1 + sc(4));
+        TEST_CLOCK.set(Right);
+        speed::TEST_PLACE.set(speed::Place::Off);
+        DestroyWindow(w);
+    }
+}
+
+#[test]
+fn a_panel_hangs_under_its_button_and_stays_on_the_screen() {
+    use fly::Kind::*;
+    oxid(3, true);
+    if !mac_dock() { return; }
+    unsafe {
+        let class = wide("STATIC");
+        let w = CreateWindowExW(0, class.as_ptr(), null(), WS_POPUP, 0, 0, 1920, sc(H), null_mut(), null_mut(), null_mut(), null());
+        let was = WND.replace(w);
+        speed::TEST_PLACE.set(speed::Place::Tray);
+        let mon = [0, 0, 1920, 1080];
+        let far = POINT { x: -5000, y: -5000 };
+        let net = button(Net, far).unwrap().0 - barmon::left();
+        let c = mouse::cell(w, SPEED).unwrap();
+        assert_eq!(net, (c.left + c.right) / 2);
+        for k in [Net, Mixer, Quick, Cal] {
+            let x = panel_x(k, 340, mon, mon, 8);
+            if let Some(x) = x { assert!((8..=1920 - 348).contains(&x), "{k:?}"); }
+        }
+        clock_place::TEST_CLOCK.set(clock_place::ClockPlace::Center);
+        if clock_w_of_group() > 0 && barmon::left() == 0 { assert!((panel_x(Cal, 340, mon, mon, 8).unwrap() - 790).abs() <= 1); }
+        clock_place::TEST_CLOCK.set(clock_place::ClockPlace::Right);
+        speed::TEST_PLACE.set(speed::Place::Off);
+        WND.set(was);
+        DestroyWindow(w);
+    }
+}

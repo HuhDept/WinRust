@@ -33,7 +33,7 @@ unsafe fn content(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     mac::start_mark(dc, (logo.0 + logo.1) as f32 / 2.0, cr.bottom as f32 / 2.0, sc(13) as f32, pal().text, 0.95);
     SelectObject(dc, fonts[3]);
     unread::paint(dc, cr, air);
-    let from = logo.1 + unread::width();
+    let from = clock_place::left_end() + unread::width();
     speed::name_ends(title::paint_left(dc, cr, &left::app_in_front(), (from, speed::name_limit(&l)), fonts, air));
     speed::paint(dc, cr, &l, fonts[1], air);
     mac::right_group(dc, cr, &l, fonts, air);
