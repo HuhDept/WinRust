@@ -4,8 +4,8 @@
 use super::*;
 use super::hit::{all_apps_entries, search_active, showing_list};
 use super::layout::{
-    LRect, footer_layout, header_layout, power_menu_rect, power_menu_row, power_menu_rows,
-    viewport_bottom, viewport_top,
+    LRect, footer_h, footer_layout, header_layout, power_menu_rect, power_menu_row,
+    power_menu_rows, side_margin, viewport_bottom, viewport_top,
 };
 use super::paint_body::{paint_all_apps_body, paint_tiles_body};
 
@@ -30,17 +30,19 @@ pub(crate) unsafe fn paint_start_metro(
     let (pw, ph) = (sc(w), sc(h));
     let t = sc(1).max(1);
 
-    // Flat Metro background (0 px corners) + crisp 1 px border.
+    // Flat Metro background (0 px corners); add crisp 1 px border in floating panel mode.
     if i18n::style::atmos::current().is_some() {
         i18n::style::atmos::fill(dc, 0, 0, pw, ph, p.bg);
     } else {
         fill(dc, RECT { left: 0, top: 0, right: pw, bottom: ph }, p.bg, 0);
     }
-    let border = mix(p.bg, p.text, 0.16);
-    fill(dc, RECT { left: 0, top: 0, right: pw, bottom: t }, border, 0);
-    fill(dc, RECT { left: 0, top: ph - t, right: pw, bottom: ph }, border, 0);
-    fill(dc, RECT { left: 0, top: 0, right: t, bottom: ph }, border, 0);
-    fill(dc, RECT { left: pw - t, top: 0, right: pw, bottom: ph }, border, 0);
+    if !crate::start_metro_full() {
+        let border = mix(p.bg, p.text, 0.16);
+        fill(dc, RECT { left: 0, top: 0, right: pw, bottom: t }, border, 0);
+        fill(dc, RECT { left: 0, top: ph - t, right: pw, bottom: ph }, border, 0);
+        fill(dc, RECT { left: 0, top: 0, right: t, bottom: ph }, border, 0);
+        fill(dc, RECT { left: pw - t, top: 0, right: pw, bottom: ph }, border, 0);
+    }
 
     let search_on = search_active();
     let hdr = header_layout(w, search_on);
@@ -60,6 +62,14 @@ pub(crate) unsafe fn paint_start_metro(
 
     draw_header_btn(dc, hdr.search_btn, "\u{E721}", over == Some(Act::MetroSearch), search_on, p, f_glyph);
     draw_header_btn(dc, hdr.power_btn, "\u{E7E8}", over == Some(Act::PowerMenu), POWER_MENU.get(), p, f_glyph);
+    if w > 800 {
+        let user = i18n::account::display_name().to_string();
+        if !user.is_empty() {
+            SelectObject(dc, f_txt);
+            let ur = LRect::new((hdr.search_btn.left - 220).max(hdr.title.left + 160), hdr.search_btn.top, hdr.search_btn.left - 14, hdr.search_btn.bottom);
+            text(dc, &user, ur.to_phys(), p.text, DT_RIGHT | DT_VCENTER | DT_END_ELLIPSIS);
+        }
+    }
 
     // Optional square search bar below the header.
     if let Some(sb) = hdr.search_bar {
@@ -83,8 +93,8 @@ pub(crate) unsafe fn paint_start_metro(
     let entries = if list_mode { all_apps_entries() } else { Vec::new() };
     let apps = lock_apps();
 
-    let vp_top = viewport_top(search_on);
-    let vp_bot = viewport_bottom(h);
+    let vp_top = viewport_top(w, search_on);
+    let vp_bot = viewport_bottom(w, h);
     let sy = SCROLL_Y.get();
     let chosen = CHOSEN.get();
     let sel = SEL.get();
@@ -127,8 +137,9 @@ unsafe fn draw_header_btn(dc: HDC, lrc: LRect, glyph: &str, hot: bool, active: b
 #[allow(clippy::too_many_arguments)]
 unsafe fn paint_footer(dc: HDC, w: i32, h: i32, q_empty: bool, list_mode: bool, over: Option<Act>, p: &Pal, f_small: HFONT, f_glyph: HFONT) {
     let ft = footer_layout(w, h);
-    let line_y = sc(h - FOOTER_H);
-    fill(dc, RECT { left: sc(MARGIN), top: line_y, right: sc(w - MARGIN), bottom: line_y + sc(1).max(1) }, mix(p.bg, p.text, 0.10), 0);
+    let m = side_margin(w);
+    let line_y = sc(h - footer_h(w));
+    fill(dc, RECT { left: sc(m), top: line_y, right: sc(w - m), bottom: line_y + sc(1).max(1) }, mix(p.bg, p.text, 0.10), 0);
 
     if q_empty {
         let trc = ft.toggle_btn.to_phys();

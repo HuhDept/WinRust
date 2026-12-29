@@ -2,8 +2,9 @@
 
 use super::*;
 use super::layout::{
-    AllAppsNode, LRect, footer_layout, header_layout, layout_all_apps, layout_tiles, max_scroll,
-    power_menu_rect, power_menu_row, power_menu_rows, viewport_bottom, viewport_h, viewport_top,
+    AllAppsNode, LRect, all_apps_cols, fallback_tile_cap, footer_layout, header_layout,
+    layout_all_apps, layout_tiles, max_scroll, power_menu_rect, power_menu_row, power_menu_rows,
+    tile_cols, viewport_bottom, viewport_h, viewport_top,
 };
 
 /// Whether Metro is currently showing the All Apps / Search list rather than the Tiles grid.
@@ -32,7 +33,8 @@ pub(crate) fn metro_item_count() -> usize {
         f.len() - skip
     } else {
         let pins = metro_pin_count();
-        if pins > 0 { pins } else { filtered().len().min(FALLBACK_TILE_CAP) }
+        let cap = fallback_tile_cap(size(Kind::Start).0);
+        if pins > 0 { pins } else { filtered().len().min(cap) }
     }
 }
 
@@ -78,13 +80,13 @@ pub(crate) fn content_height(w: i32) -> i32 {
         layout_all_apps(w, &entries, search_mode).1
     } else {
         let pins = metro_pin_count();
-        let count = if pins > 0 { pins } else { filtered().len().min(FALLBACK_TILE_CAP) };
+        let count = if pins > 0 { pins } else { filtered().len().min(fallback_tile_cap(w)) };
         layout_tiles(w, count, pins > 0).1
     }
 }
 
 pub(crate) fn metro_max_scroll(w: i32, h: i32) -> i32 {
-    max_scroll(content_height(w), viewport_h(h, search_active()))
+    max_scroll(content_height(w), viewport_h(w, h, search_active()))
 }
 
 /// Builds all hit-test rectangles for `Kind::Start` when Metro Start is active.
@@ -92,8 +94,8 @@ pub(in crate::fly) fn metro_rects(w: i32, h: i32) -> Vec<(RECT, Act)> {
     let search_on = search_active();
     let hdr = header_layout(w, search_on);
     let ft = footer_layout(w, h);
-    let vp_top = viewport_top(search_on);
-    let vp_bot = viewport_bottom(h);
+    let vp_top = viewport_top(w, search_on);
+    let vp_bot = viewport_bottom(w, h);
     let sy = SCROLL_Y.get();
     let mut v = Vec::with_capacity(48);
 
@@ -111,7 +113,7 @@ pub(in crate::fly) fn metro_rects(w: i32, h: i32) -> Vec<(RECT, Act)> {
         }
     } else {
         let pins = metro_pin_count();
-        let (count, is_pin) = if pins > 0 { (pins, true) } else { (filtered().len().min(FALLBACK_TILE_CAP), false) };
+        let (count, is_pin) = if pins > 0 { (pins, true) } else { (filtered().len().min(fallback_tile_cap(w)), false) };
         let (tiles, _) = layout_tiles(w, count, is_pin);
         for t in tiles {
             if let Some(vis) = t.rc.shifted_y(vp_top - sy).clip_y(vp_top, vp_bot) {
@@ -206,9 +208,9 @@ pub(crate) fn metro_move_sel(w: i32, h: i32, wp: usize) -> bool {
     let list_mode = showing_list();
     let cols = if list_mode {
         let search_mode = QUERY.with_borrow(|q| !q.is_empty());
-        if search_mode || (w - 2 * MARGIN) < 360 { 1 } else { ALL_APPS_COLS }
+        all_apps_cols(w, search_mode)
     } else {
-        TILE_COLS
+        tile_cols(w)
     };
     let was_chosen = CHOSEN.get();
     let cur = if was_chosen { SEL.get().min(total - 1) } else { 0 };
@@ -225,7 +227,7 @@ pub(crate) fn metro_move_sel(w: i32, h: i32, wp: usize) -> bool {
     SEL.set(next);
     CHOSEN.set(true);
 
-    let vp_h = viewport_h(h, search_active());
+    let vp_h = viewport_h(w, h, search_active());
     let (item_top, item_bot, content_h) = if list_mode {
         let entries = all_apps_entries();
         let search_mode = QUERY.with_borrow(|q| !q.is_empty());
@@ -261,7 +263,7 @@ pub(crate) unsafe fn metro_activate_sel(w: i32) -> bool {
             }
             Some(crate::start_pins::StartItem::Group { .. }) => {
                 let (tiles, _) = layout_tiles(w, total, true);
-                let vp_top = viewport_top(search_active());
+                let vp_top = viewport_top(w, search_active());
                 let from = tiles
                     .get(sel)
                     .map(|t| t.rc.shifted_y(vp_top - SCROLL_Y.get()).to_phys())

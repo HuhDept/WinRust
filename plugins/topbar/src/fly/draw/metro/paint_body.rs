@@ -3,7 +3,7 @@
 
 use super::*;
 use super::hit::metro_pin_count;
-use super::layout::{AllAppsNode, layout_all_apps, layout_tiles};
+use super::layout::{AllAppsNode, fallback_tile_cap, layout_all_apps, layout_tiles, side_margin};
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn paint_tiles_body(
@@ -23,10 +23,11 @@ pub(super) unsafe fn paint_tiles_body(
     f_txt: HFONT,
 ) {
     let pins = metro_pin_count().min(pin_items.len());
-    let (count, is_pin) = if pins > 0 { (pins, true) } else { (f.len().min(FALLBACK_TILE_CAP), false) };
+    let (count, is_pin) = if pins > 0 { (pins, true) } else { (f.len().min(fallback_tile_cap(w)), false) };
     if count == 0 {
+        let m = side_margin(w);
         SelectObject(dc, f_txt);
-        text(dc, t!("Здесь пока пусто", "Nothing here yet", ar: "لا شيء هنا بعد", ja: "まだ何もありません", pt: "Nada aqui ainda", zh: "这里还什么都没有", cs: "Zatím tu nic není", es: "Todavía no hay nada aquí", de: "Hier ist noch nichts", fr: "Rien ici pour l’instant", tr: "Burada henüz bir şey yok", tw: "這裡目前沒有任何項目", ko: "아직 아무것도 없습니다", uk: "Тут поки порожньо", pl: "Na razie nic tu nie ma"), r(MARGIN, vp_top + 12, w - MARGIN, vp_top + 48), p.dim, DT_LEFT);
+        text(dc, t!("Здесь пока пусто", "Nothing here yet", ar: "لا شيء هنا بعد", ja: "まだ何もありません", pt: "Nada aqui ainda", zh: "这里还什么都没有", cs: "Zatím tu nic není", es: "Todavía no hay nada aquí", de: "Hier ist noch nichts", fr: "Rien ici pour l’instant", tr: "Burada henüz bir şey yok", tw: "這裡目前沒有任何項目", ko: "아직 아무것도 없습니다", uk: "Тут поки порожньо", pl: "Na razie nic tu nie ma"), r(m, vp_top + 12, w - m, vp_top + 48), p.dim, DT_LEFT);
         return;
     }
     let (tiles, _) = layout_tiles(w, count, is_pin);
@@ -139,8 +140,9 @@ pub(super) unsafe fn paint_all_apps_body(
     f_semi: HFONT,
 ) {
     if entries.is_empty() {
+        let m = side_margin(w);
         SelectObject(dc, f_txt);
-        text(dc, t!("Приложения не найдены", "No apps found", ar: "لم يتم العثور على تطبيقات", ja: "アプリが見つかりません", pt: "Nenhum app encontrado", zh: "未找到应用", cs: "Nebyly nalezeny žádné aplikace", es: "No se encontraron aplicaciones", de: "Keine Apps gefunden", fr: "Aucune application trouvée", tr: "Uygulama bulunamadı", tw: "找不到應用程式", ko: "앱을 찾을 수 없습니다", uk: "Програми не знайдено", pl: "Nie znaleziono aplikacji"), r(MARGIN, vp_top + 12, w - MARGIN, vp_top + 48), p.dim, DT_LEFT);
+        text(dc, t!("Приложения не найдены", "No apps found", ar: "لم يتم العثور على تطبيقات", ja: "アプリが見つかりません", pt: "Nenhum app encontrado", zh: "未找到应用", cs: "Nebyly nalezeny žádné aplikace", es: "No se encontraron aplicaciones", de: "Keine Apps gefunden", fr: "Aucune application trouvée", tr: "Uygulama bulunamadı", tw: "找不到應用程式", ko: "앱을 찾을 수 없습니다", uk: "Програми не знайдено", pl: "Nie znaleziono aplikacji"), r(m, vp_top + 12, w - m, vp_top + 48), p.dim, DT_LEFT);
         return;
     }
     let (nodes, _) = layout_all_apps(w, entries, search_mode);
