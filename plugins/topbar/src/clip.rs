@@ -94,11 +94,11 @@ pub(in crate::clip) struct St {
     pub(in crate::clip) w: i32,
     pub(in crate::clip) h: i32,
     pub(in crate::clip) scale: f32, // of the monitor in use, with f_ui, f_ico and f_dim: `capture::follow_monitor`
-    pub(in crate::clip) top_scale: f32, // the top bar's: it stays on the primary monitor
+    pub(in crate::clip) top_scale: f32, // scale of the monitor hosting the capture controls
     pub(in crate::clip) top_fonts: [HFONT; 3],
     pub(in crate::clip) mode: Mode,
     pub(in crate::clip) video: bool, // record the selection instead of taking a picture of it
-    pub(in crate::clip) mon: Rect,   // the monitor the pointer was on: what Full records (all of them at once would be too much for a video)
+    pub(in crate::clip) mon: Rect,   // current toolbar monitor, also the target when starting a Full video selection
     pub(in crate::clip) film: Option<(Rect, isize)>, // record this once the overlay is gone, with this window (0: none) brought forward
     pub(in crate::clip) scroll_hint: Option<&'static str>,
     pub(in crate::clip) sel: Option<Rect>,
