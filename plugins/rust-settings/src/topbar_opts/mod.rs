@@ -27,7 +27,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (8, "topbar-float-dock.txt", false),
     (9, "topbar-dock-space.txt", false),
     (10, "topbar-start-first.txt", false),
-    (11, "topbar-never-combine.txt", false),
+    // 11 was the never-combine toggle, now the three-way choice 35 below: topbar-never-combine.txt keeps 0/1/2.
     (12, "topbar-no-start-search.txt", false),
     (13, "topbar-no-start-pins.txt", true),
     (14, "topbar-no-search.txt", true),
@@ -85,6 +85,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (109, "topbar-opaque-maximized.txt", false), // 1: bar turns 100% opaque while a window is maximized on its monitor (#4153)
     (110, "topbar-no-tray-line.txt", false), // 1: no hairline between the app buttons and the tray side
     (111, "topbar-record-autocopy.txt", false),
+    (112, winrust_common::startmenu::IGNORE_DOUBLE_WIN_FILE, false),
 ];
 fn appdata_dir() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(PathBuf::from)
@@ -456,6 +457,19 @@ mod tests {
     }
 
     #[test]
+    fn combine_choice_offers_the_three_modes_and_the_old_toggle_is_gone() {
+        let (labels, sel) = choices(35);
+        assert_eq!(labels, ["Выкл. (объединять)", "Заголовки", "Значки"]);
+        assert!(sel.is_some_and(|i| i < 3));
+        // The old switch is retired: flag 11 stays free, the file belongs to choice 35 and the reset list.
+        assert!(!FLAGS.iter().any(|&(_, f, _)| f == "topbar-never-combine.txt"));
+        let buttons = sections::rows_for(cards::TopbarView::Buttons);
+        assert!(buttons.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Cycle(_, _, Op::BarOpt(35))))));
+        assert!(!buttons.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(11))))));
+        assert!(include_str!("editors.rs").contains("\"topbar-never-combine.txt\""));
+    }
+
+    #[test]
     fn power_confirm_flag_is_unique_and_inverted() {
         let mut seen = std::collections::HashSet::new();
         for &(id, _, _) in FLAGS {
@@ -612,6 +626,16 @@ mod tests {
         assert!(windows.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(104))))));
         // Reset action 6 iterates FLAGS to remove every flag file.
         assert!(include_str!("editors.rs").contains("for &(_, f, _) in FLAGS"));
+    }
+
+    #[test]
+    fn double_win_guard_defaults_off_and_appears_in_windows() {
+        use winrust_common::startmenu;
+        assert!(FLAGS.contains(&(112, startmenu::IGNORE_DOUBLE_WIN_FILE, false)));
+        let windows = sections::rows_for(cards::TopbarView::Windows);
+        assert!(windows.iter().any(|r| matches!(r, Row::Hint(inner, hint)
+            if hint == startmenu::ignore_double_win_hint() && matches!(inner.as_ref(),
+                Row::Switch(label, _, Op::BarFlag(112)) if label == startmenu::ignore_double_win_label()))));
     }
 
     #[test]

@@ -170,6 +170,8 @@ mod tests {
             if *s == Style::Mac {
                 assert!(!is_light_bg(p.bg));
                 assert!(is_light_bg(i18n::style::MAC_LIGHT.bg));
+            } else if *s == Style::Caelestia {
+                assert!(!is_light_bg(p.bg)); // `light` follows the wallpaper's colours, these are the ones before them
             } else {
                 assert_eq!(is_light_bg(p.bg), s.light(), "mismatch for {:?}", s);
             }

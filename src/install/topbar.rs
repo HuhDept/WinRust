@@ -225,14 +225,39 @@ fn unblock_start() {
 }
 
 pub(crate) fn bar_uninstall() -> Result<(), String> {
-    let journal = topbar_journal().ok();
-    if let Some(ref j) = journal {
-        soft("feeds-policy", j.give_back());
+    if rx_installed() {
+        return Err(t!(
+            "сначала удалите замену Проводника (rust-explorer): без topbar и Explorer в системе не останется панели",
+            "uninstall the Explorer replacement (rust-explorer) first: without topbar and Explorer there will be no bar",
+            ar: "أزل بديل مستكشف الملفات (rust-explorer) أولًا: بدون topbar وExplorer لن يبقى أي شريط",
+            ja: "先にエクスプローラーの置き換え (rust-explorer) をアンインストールしてください: topbar と Explorer の両方がないとバーがなくなります",
+            pt: "desinstale primeiro a substituição do Explorer (rust-explorer): sem topbar e Explorer não haverá barra",
+            zh: "请先卸载资源管理器替换组件（rust-explorer）：没有 topbar 和 Explorer 将没有任务栏",
+            es: "desinstala primero el reemplazo del Explorador (rust-explorer): sin topbar ni Explorer no quedará ninguna barra",
+            de: "deinstallieren Sie zuerst den Explorer-Ersatz (rust-explorer): ohne topbar und Explorer gibt es keine Leiste",
+            fr: "désinstallez d’abord le remplacement de l’Explorateur (rust-explorer) : sans topbar ni Explorateur, il n’y aura plus de barre",
+            tr: "önce Explorer değişimini (rust-explorer) kaldırın: topbar ve Explorer olmadan çubuk kalmaz",
+            tw: "請先解除安裝檔案總管取代元件（rust-explorer）：沒有 topbar 與 Explorer 將沒有工作列",
+            uk: "спочатку видаліть заміну Провідника (rust-explorer): без topbar і Explorer у системі не лишиться панелі",
+            pl: "najpierw odinstaluj zamiennik Eksploratora (rust-explorer): bez topbar i Eksploratora w systemie nie będzie paska"
+        ).into());
     }
+    let journal = topbar_journal().ok();
+    let feeds_restored = match journal.as_ref() {
+        Some(j) => {
+            let gr = j.give_back();
+            let ok = gr.is_ok();
+            soft("feeds-policy", gr);
+            ok
+        }
+        None => true,
+    };
     unblock_start();
     let _ = reg_del_val(RUN_KEY, "topbar");
+    let _ = crate::task::stop("topbar");
     let _ = crate::task::delete("topbar");
     let _ = reg_del_val(RUN_KEY, "reshell");
+    let _ = crate::task::stop("reshell");
     let _ = crate::task::delete("reshell");
     let _ = run("taskkill", &["/f", "/im", "reshell.exe"]);
     let _ = run("taskkill", &["/f", "/im", "topbar.exe"]);
@@ -271,11 +296,11 @@ pub(crate) fn bar_uninstall() -> Result<(), String> {
             let _ = fs::remove_file(la.join(r"Microsoft\WindowsApps\viewbar.cmd"));
         });
     }
-    let _ = profile_uninstall();
-    // Claude Code must not keep calling an exe that is about to go. The copy runs as the user (their settings.json).
+    soft("PowerShell profile", profile_uninstall());
+    // Hook settings must not keep pointing to an exe that is about to go. Runs as the session user (their settings.json).
     let exe = bar_dir().join("topbar.exe");
-    if exe.is_file() && winrust_common::launch::executable_args(&exe, &["--claude-hooks", "off"]) {
-        std::thread::sleep(std::time::Duration::from_millis(1500)); // shortcut: not awaited, see that it ran if hooks stay behind
+    if exe.is_file() {
+        let _ = winrust_common::launch::session_user_args_wait(&exe, &["--claude-hooks", "off"], std::time::Duration::from_secs(5));
     }
     let exe = bar_dir().join("topbar.exe"); // a killed bar cannot restore the taskbar itself
     let r = if exe.is_file() { run(exe.to_str().unwrap(), &["--restore"]) } else { Ok(()) };
@@ -284,7 +309,7 @@ pub(crate) fn bar_uninstall() -> Result<(), String> {
     }
     let r = r.and_then(|()| tool_remove("topbar")); // a failed restore keeps the exe, so the uninstall can be repeated
     if let Some(ref j) = journal {
-        j.finish_if(r.is_ok() && !bar_dir().join("topbar.exe").is_file());
+        j.finish_if(feeds_restored && r.is_ok() && !bar_dir().join("topbar.exe").is_file());
     }
     cleaner_release(tm_dir().join("rtaskmgr-win32.exe").is_file());
     r

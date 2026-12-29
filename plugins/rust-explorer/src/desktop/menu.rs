@@ -94,6 +94,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         custom_terms = terminals::append_bg_items(term);
         menu::submenu(m, "\u{E756}", t!("Терминал", "Terminal", lo: "Terminal", ar: "الوحدة الطرفية", ja: "ターミナル", pt: "Terminal", zh: "在终端中打开", es: "Terminal", de: "Terminal", fr: "Terminal", tr: "Terminal", tw: "在終端機中開啟", uk: "Термінал", pl: "Terminal"), term);
     }
+    let goto_entries = goto::append_submenu(m, &[], Some(&dir));
     menu::sep(m);
     if !desk() {
         let sort = CreatePopupMenu();
@@ -204,6 +205,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
     }
     let id = menu::track_at(h, m, at);
     if apps.run(h, id) || choices.run_at(h, id, at) { return; }
+    if id > 0 && goto::is_goto_id(id as u32) { goto::execute(h, id as u32, &goto_entries, &[]); return; }
     let dir = cur_dir();
     match id {
         90 | 91 | 1000.. if desk() => return layouts_menu.run(h, id),

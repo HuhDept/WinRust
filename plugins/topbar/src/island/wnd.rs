@@ -41,7 +41,9 @@ pub(super) unsafe fn button_at(x: i32, y: i32) -> Option<(RECT, Btn)> {
     if !has_controls(hh) {
         return None;
     }
-    buttons(w, hh, media().is_some(), timer, DATE_W.get()).into_iter().find(|(r, _)| hit(r, x, y))
+    let has_media = media().is_some();
+    let mods = !has_media && crate::widgets::has_mod_lines();
+    buttons(w, hh, has_media, timer, DATE_W.get(), mods).into_iter().find(|(r, _)| hit(r, x, y))
 }
 
 pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {

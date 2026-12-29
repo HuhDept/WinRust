@@ -26,7 +26,7 @@ pub(crate) unsafe fn update() {
         let start = if winrust_common::motion::enabled() {
             (NUB.0 * 0.5, 2.0) // grows in from a dot
         } else {
-            dims(target(false, false, rest_mode(), false, covered(), false), false, false)
+            dims(target(false, false, rest_mode(), false, covered(), false), false, false, crate::widgets::has_mod_lines())
         };
         ST.with_borrow_mut(|s| {
             s.hwnd = h;

@@ -159,6 +159,11 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
             t!("Справа", "Right", lo: "ດ້ານຂວາ", ar: "يمين", ja: "右", pt: "Direita", zh: "右侧", es: "Derecha", de: "Rechts", fr: "Droite", tr: "Sağ", tw: "右側", ko: "오른쪽", uk: "Справа", pl: "Po prawej").into(),
             t!("Слева", "Left", lo: "ດ້ານຊ້າຍ", ar: "يسار", ja: "左", pt: "Esquerda", zh: "左侧", es: "Izquierda", de: "Links", fr: "Gauche", tr: "Sol", tw: "左側", ko: "왼쪽", uk: "Зліва", pl: "Po lewej").into(),
         ], Some(read_opt("topbar-notify-side.txt").min(1) as usize)),
+        35 => (vec![
+            t!("Выкл. (объединять)", "Off (combine)", ar: "إيقاف (دمج)", ja: "オフ（結合）", pt: "Desativado (combinar)", zh: "关（合并）", es: "Desactivado (combinar)", tw: "關（合併）", uk: "Вимк. (об'єднувати)", fr: "Désactivé (combiner)", de: "Aus (gruppieren)", tr: "Kapalı (birleştir)", ko: "끔 (결합)", cs: "Vypnuto (sloučit)", pl: "Wył. (łącz)").into(),
+            t!("Заголовки", "Titles", ar: "التسميات", ja: "タイトル", pt: "Títulos", zh: "标题", es: "Títulos", tw: "標題", uk: "Заголовки", fr: "Titres", de: "Beschriftungen", tr: "Başlıklar", ko: "제목", cs: "Popisky", pl: "Etykiety").into(),
+            t!("Значки", "Icons", ar: "الأيقونات", ja: "アイコン", pt: "Ícones", zh: "图标", es: "Iconos", tw: "圖示", uk: "Значки", fr: "Icônes", de: "Symbole", tr: "Simgeler", ko: "아이콘", cs: "Ikony", pl: "Ikony").into(),
+        ], Some(read_opt("topbar-never-combine.txt").min(2) as usize)),
         34 => (vec![
             t!("Авто", "Auto", lo: "ອັດຕະໂນມັດ", ar: "تلقائي", ja: "自動", pt: "Auto", zh: "自动", cs: "Automaticky", es: "Automático", de: "Auto", fr: "Auto", tr: "Otomatik", tw: "自動", ko: "자동", uk: "Авто", pl: "Auto").into(),
             t!("Всегда", "Always", ar: "دائمًا", ja: "常に", pt: "Sempre", zh: "始终", cs: "Vždy", es: "Siempre", de: "Immer", fr: "Toujours", tr: "Her zaman", tw: "始終", ko: "항상", uk: "Завжди", pl: "Zawsze").into(),
@@ -207,6 +212,7 @@ pub(super) fn choose(owner: HWND, id: u8, i: usize) {
         30 => if i == 3 { super::start_icon::pick_and_apply(owner); } else { write_opt("topbar-start-icon.txt", match i { 1 => 1, 2 => 2, _ => 0 }, 0); },
         32 => write_opt("topbar-notify-side.txt", i.min(1) as u32, 0),
         34 => write_opt(NO_TOASTS_FILE, toast_mode_value(i), 0),
+        35 => write_opt("topbar-never-combine.txt", i.min(2) as u32, 0),
         _ => { super::editors::extra_choose(id, i); }
     }
 }

@@ -242,6 +242,7 @@ pub(super) fn run() {
         update_remote_fg(GetForegroundWindow());
         quick::refresh();
         system_theme::sync(); announce(); // sync SystemUsesLightTheme before apps re-add their tray icons
+        fly::read_mixer_ahead(); // the first opening of the sound panel has its list
         SetTimer(hwnd, 1, 1000, None); // status poll; windows come from win_event
         SetTimer(hwnd, LANG_TIMER, lang::LANG_IDLE_MS, None); // lang_ready / sync_poll_rate speed up only for a Chinese/Japanese IME or active elevated drag
         BAR.store(hwnd as isize, Relaxed);
@@ -278,10 +279,12 @@ pub(super) fn run() {
             // Windows silently drops a low-level hook that once answers too slowly (busy boot), leaving Win+R, Start and
             // Alt+Tab dead with no explorer to fall back on: set it again now and then. Callbacks run only inside
             // GetMessageW on this thread, so swapping here never delivers a key twice.
-            SetTimer(null_mut(), 0, 30_000, None);
+            let refresh = SetTimer(null_mut(), 0, 30_000, None);
             let mut m: MSG = zeroed();
             while winrust_common::msg::next(&mut m) {
-                if m.message == WM_TIMER {
+                if m.message == WM_TIMER && m.wParam != refresh {
+                    run::start_key::timer(m.wParam);
+                } else if m.message == WM_TIMER {
                     if !REMOTE_FG.load(Relaxed) {
                         let new = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_hook), GetModuleHandleW(null()), 0);
                         if !new.is_null() {
