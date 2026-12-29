@@ -20,6 +20,7 @@ struct DragItem {
     icon: (i32, i32), // the icon's centre x and top y as drawn
     sys_idx: i32,
     link: bool,
+    badge: Option<crate::shell_badges::BadgeRef>,
 }
 
 struct DragPreview {

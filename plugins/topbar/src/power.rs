@@ -40,6 +40,7 @@ mod tests {
         }
         let set = |k: Opt, v| opt_vals()[k as usize].store(v, Relaxed);
         set(Opt::RecycleBin, 1);
+        set(Opt::AppIconPx, 24); // the "Use Icons" size below starts from it; Auto would take this PC's bar size
         set(Opt::NavigationIconPx, 24);
         set(Opt::TrayIconPx, 22);
         let client = RECT { left: 0, top: 0, right: 512, bottom: 56 };

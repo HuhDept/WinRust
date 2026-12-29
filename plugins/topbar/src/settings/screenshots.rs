@@ -121,7 +121,7 @@ fn shot_text() -> Option<String> {
 pub(super) unsafe fn edit_hide_file() {
     let file = appdata_file("topbar-hide-tray-icons.txt");
     if !file.is_file() {
-        let _ = std::fs::write(&file, "# Tray icons to hide, one per line: an exe name (steam.exe) or a GUID as 32 hex digits.\n# Restart the bar to apply.\n");
+        let _ = winrust_common::user_fs::write(&file, "# Tray icons to hide, one per line: an exe name (steam.exe) or a GUID as 32 hex digits.\n# Restart the bar to apply.\n");
     }
     let notepad = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_default()).join(r"System32\notepad.exe");
     i18n::launch::executable_args(&notepad, &[&file.to_string_lossy()]);
@@ -131,7 +131,7 @@ pub(super) unsafe fn edit_hide_file() {
 unsafe fn edit_shot_file() {
     let file = shot::cfg_file();
     if !file.is_file() {
-        if let Some(text) = shot_text() { let _ = std::fs::write(&file, text); }
+        if let Some(text) = shot_text() { let _ = winrust_common::user_fs::write(&file, text); }
     }
     let notepad = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_default()).join(r"System32\notepad.exe");
     i18n::launch::executable_args(&notepad, &[&file.to_string_lossy()]);
@@ -184,7 +184,7 @@ pub(super) unsafe fn shot_rows() -> Vec<Row> {
         }),
         Row::new(t!("Папка", "Folder", ar: "المجلد", ja: "フォルダー", pt: "Pasta", zh: "文件夹", es: "Carpeta", tw: "資料夾", uk: "Тека", fr: "Dossier", de: "Ordner", tr: "Klasör", pl: "Folder"), Kind::Action, |_| {
             if let Some(path) = pick_folder(WIN.get()) {
-                if let Some(text) = shot_text() { let _ = std::fs::write(shot::cfg_file(), shotcfg::with_line(&text, "folder", &path)); }
+                if let Some(text) = shot_text() { let _ = winrust_common::user_fs::write(shot::cfg_file(), shotcfg::with_line(&text, "folder", &path)); }
             }
         }).hint(shot::folder(&c).to_string_lossy()),
     ];

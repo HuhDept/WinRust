@@ -51,6 +51,7 @@ pub(crate) unsafe fn apply_style_change(hwnd: HWND) {
     clear_clock_prefs();
     reload_icons();
     relook(true);
+    crate::frame::sync(); // start the Caelestia frame as soon as the style changes
     second::invalidate();
     crate::paint::atmosphere::refresh_popups();
     island::update();
@@ -146,6 +147,16 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             }
         }
         _ if wp == 3 => {
+            crate::frame::sync(); // the style may have just become Caelestia
+            // the side bar's label follows the focused window and its title
+            thread_local! { static TITLE: RefCell<String> = const { RefCell::new(String::new()) }; }
+            if winrust_common::style::caelestia() {
+                let now = paint::window_label();
+                if TITLE.with_borrow(|t| *t != now) {
+                    TITLE.set(now);
+                    InvalidateRect(hwnd, null(), 0);
+                }
+            }
             tiler::watch();
             fs_update(hwnd);
             paint::sync_opaque_maximized(hwnd);
@@ -244,7 +255,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             second::follow_hidden(); // a display taken off or put back on the list in rust-settings
             outside_click::sweep(); // expire a swallowed outside-click whose button-up was lost
             fly::sweep_ghost(); // destroy any closing flyout whose fade timer stalled
-            hide_taskbar_if_shown();
+            if wp == 1 { taskbar::sweep_taskbar_if_shown(); } else { hide_taskbar_if_shown(); }
             if bar_sliding() {
                 if should_defer_for_slide(true, bar_slide_overdue()) {
                     return;

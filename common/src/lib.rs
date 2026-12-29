@@ -77,6 +77,7 @@ pub mod terminal;
 pub mod touch;
 pub mod tweaks;
 pub mod usage;
+pub mod user_fs;
 pub mod utf16;
 pub mod svc;
 pub mod vulkan;

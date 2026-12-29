@@ -6,9 +6,11 @@ mod start_pins_ui;
 mod radio;
 mod bt;
 mod detail_header;
+mod displays;
 mod cal_keys;
 mod cal_wheel;
 mod mixer;
+pub(crate) use mixer::prefetch as read_mixer_ahead;
 mod calendar;
 mod cal_clock;
 mod quick_time;
@@ -70,6 +72,7 @@ use bt::*;
 pub(crate) use radio::brightness_fast; // the island reads it for its readout
 use start_pins_ui::*;
 use calendar::*;
+pub(crate) use calendar::cal_grid;
 use cal_clock::*;
 use tiles::*;
 pub(crate) use menus::*;
@@ -88,6 +91,7 @@ pub enum Kind {
     Wifi,
     Bt,
     Mixer,
+    Brightness,
     Cal,
     Start,
     Menu, // right-click menu of the bar
@@ -105,6 +109,9 @@ enum Act {
     AppMute(u64),
     AppSlide(u64),
     BrightSlide,
+    BrightPanel, // the button after the general brightness slider: display brightness flyout
+    BrightBack,
+    DisplaySlide(isize),
     Mute,
     WifiBack,
     WifiSwitch,

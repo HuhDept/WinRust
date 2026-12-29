@@ -285,6 +285,8 @@ A engrenagem na ponta esquerda da barra abre as **Configurações da barra**; um
 </tr>
 </table>
 
+**Caelestia** coloca a barra à esquerda, dentro de uma moldura de tela arredondada, com cores tiradas do papel de parede. Enquanto ele está selecionado, **Configurações → Personalização** oferece o **Esquema de cores dinâmico** (Automático, Claro ou Escuro). Todo programa do WinRust que mostra o estilo usa essas cores, com ou sem a barra; a barra também muda o Windows para combinar. Para trocar o ícone de um app nesta barra, coloque em `%LOCALAPPDATA%\caelestia-icons\` um SVG com o nome do executável (`code.exe` usa `code.svg`); só os elementos `<path>` são lidos e desenhados na cor de destaque. Arquivos PNG também funcionam.
+
 <details>
 <summary><b>Visuais salvos, arquivos de tema e transparência das prévias</b></summary>
 
