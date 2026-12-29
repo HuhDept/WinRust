@@ -10,7 +10,7 @@ use windows_sys::Win32::{
     UI::WindowsAndMessaging::*,
 };
 use crate::{SIZE_UNKNOWN, ST, date_text, display_label, is_home, size_text, this_pc, type_text, ui::{self, fill, font, pal, rc, sc}, w};
-use winrust_common::{style::ui_face, t};
+use winrust_common::{style::{style, ui_face}, t};
 
 const MAX_W_DIP: i32 = 380;
 const PAD_X: i32 = 10;
@@ -141,7 +141,7 @@ pub(crate) unsafe fn show_for_row(list: HWND, row: usize) {
     };
     let (x, y) = place_tip((pt.x, pt.y), (bw, bh), area, (sc(14), sc(22)));
     CONTENT.replace(content);
-    SetWindowRgn(tw, CreateRoundRectRgn(0, 0, bw + 1, bh + 1, sc(8), sc(8)), 1);
+    SetWindowRgn(tw, if style().square() { ptr::null_mut() } else { CreateRoundRectRgn(0, 0, bw + 1, bh + 1, sc(8), sc(8)) }, 1);
     SetWindowPos(tw, HWND_TOPMOST, x, y, bw, bh, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     InvalidateRect(tw, ptr::null(), 1);
 }
@@ -152,8 +152,10 @@ unsafe extern "system" fn tip_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
     let dc = BeginPaint(h, &mut ps);
     let mut r: RECT = std::mem::zeroed();
     GetClientRect(h, &mut r);
-    fill(dc, r, pal().line, sc(8));
-    fill(dc, rc(1, 1, r.right - 1, r.bottom - 1), pal().bg, sc(7));
+    let r1 = if style().square() { 0 } else { sc(8) };
+    let r2 = if style().square() { 0 } else { sc(7) };
+    fill(dc, r, pal().line, r1);
+    fill(dc, rc(1, 1, r.right - 1, r.bottom - 1), pal().bg, r2);
     let f_title = font(12, 600, ui_face()) as HFONT;
     let f_body = font(12, 400, ui_face()) as HFONT;
     SetBkMode(dc, TRANSPARENT as i32);

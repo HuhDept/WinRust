@@ -59,7 +59,7 @@
 
 ## 为什么选择 WinRust
 
-<p align="center"><b>185×</b> 搜索提速 · <b>46 MB</b> 外壳内存 · <b>15</b> 种样式 · <b>15</b> 种语言</p>
+<p align="center"><b>185×</b> 搜索提速 · <b>46 MB</b> 外壳内存 · <b>16</b> 种样式 · <b>15</b> 种语言</p>
 
 <table>
 <tr>

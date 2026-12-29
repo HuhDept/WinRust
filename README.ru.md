@@ -59,7 +59,7 @@
 
 ## Почему WinRust
 
-<p align="center"><b>185×</b> быстрее поиск · <b>46 МБ</b> оболочка · <b>15</b> стилей · <b>15</b> языков</p>
+<p align="center"><b>185×</b> быстрее поиск · <b>46 МБ</b> оболочка · <b>16</b> стилей · <b>15</b> языков</p>
 
 <table>
 <tr>
@@ -83,7 +83,7 @@
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/settings.webp" alt="Обзор «Экран и система» в параметрах WinRust с боковой панелью и карточками экрана, звука, питания, сети, обновлений и безопасности"><br><sub><b>Параметры</b> · Боковая панель и обзор «Экран и система»</sub></td>
-<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="Страница «Персонализация» в параметрах WinRust с превью всех 15 стилей"><br><sub><b>Персонализация</b> · Все 15 стилей, свои цвета, язык</sub></td>
+<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="Страница «Персонализация» в параметрах WinRust с превью всех 16 стилей"><br><sub><b>Персонализация</b> · Все 16 стилей, свои цвета, язык</sub></td>
 </tr>
 </table>
 

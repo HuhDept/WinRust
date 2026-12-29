@@ -63,7 +63,7 @@
 
 ## Why WinRust
 
-<p align="center"><b>185×</b> faster search · <b>46 MB</b> shell memory · <b>15</b> styles · <b>15</b> languages</p>
+<p align="center"><b>185×</b> faster search · <b>46 MB</b> shell memory · <b>16</b> styles · <b>15</b> languages</p>
 
 <table>
 <tr>

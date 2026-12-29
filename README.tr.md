@@ -63,7 +63,7 @@
 
 ## Neden WinRust?
 
-**185 kat** daha hızlı arama · Kabuk için **46 MB** bellek · **15** stil · **15** dil
+**185 kat** daha hızlı arama · Kabuk için **46 MB** bellek · **16** stil · **15** dil
 
 - **Hızlı.** Klasör penceresi 420 ms yerine 60 ms’de açılır. C: sürücüsünün tamamında arama 45 ms sürer. [Ölçümlere bakın](#performans-ölçümleri).
 - **Hafif.** Kabuğun tamamı 46 MB bellek kullanır. Testte explorer.exe 366 MB kullandı.
@@ -81,7 +81,7 @@
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/settings.webp" alt="WinRust Ayarları — kenar çubuğu ve Ekran ve Sistem genel görünümü"><br><sub><b>Ayarlar</b> · Ekran, ses, güç, depolama ve ağ seçenekleri</sub></td>
-<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="WinRust Ayarları’nın 15 stilin önizlemelerini gösteren Kişiselleştirme sayfası"><br><sub><b>Kişiselleştirme</b> · 15 stilin tamamı, kendi renkleriniz ve dil seçimi</sub></td>
+<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="WinRust Ayarları’nın 16 stilin önizlemelerini gösteren Kişiselleştirme sayfası"><br><sub><b>Kişiselleştirme</b> · 16 stilin tamamı, kendi renkleriniz ve dil seçimi</sub></td>
 </tr>
 </table>
 

@@ -63,7 +63,7 @@ pub(super) unsafe fn window() -> HWND {
         return p;
     }
     SetLayeredWindowAttributes(p, 0, ALPHA, LWA_ALPHA);
-    let round = DWMWCP_ROUND;
+    let round = if winrust_common::style::style().square() { 1 } else { DWMWCP_ROUND }; // 1 = DWMWCP_DONOTROUND
     DwmSetWindowAttribute(p, DWMWA_WINDOW_CORNER_PREFERENCE as u32, &round as *const _ as *const _, size_of::<i32>() as u32);
     PREVIEW.set(p);
     p

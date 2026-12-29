@@ -36,14 +36,25 @@ pub(crate) fn tools_keys() -> Vec<i32> {
     v
 }
 
+/// The buttons moved from the left of the row to the right side (before the tray) in Windows 8.1.
+pub(crate) fn win81_right_keys() -> Vec<i32> {
+    if style() != Style::Win81 { return Vec::new(); }
+    let mut v = Vec::new();
+    if opt(Opt::NoSearch) == 0 { v.push(SEARCH); }
+    if opt(Opt::NoTaskView) == 0 { v.push(TASKVIEW); }
+    if opt(Opt::RecycleBin) != 0 { v.push(TRASH); }
+    if gear_on_bar() { v.push(GEAR); }
+    v
+}
+
 /// The buttons that share the row with Start and the apps, without the hidden ones (#277).
 pub(crate) fn lead_keys() -> &'static [i32] {
     if win7() {
         // Windows 7: the tools sit behind one dropdown button next to Start; none of them takes a bar slot.
         return if tools_keys().is_empty() { &[] } else { &[TOOLS] };
     }
-    if mac_dock() {
-        return &[]; // shortcut: no Recycle Bin button in the Oxid dock either, it needs a tile of its own there
+    if mac_dock() || style() == Style::Win81 {
+        return &[]; // shortcut: no Recycle Bin button in the Oxid dock; Windows 8.1 moves these to the right side
     }
     lead_row(search_slots(), opt(Opt::NoTaskView) == 0, opt(Opt::RecycleBin) != 0)
 }
@@ -126,11 +137,13 @@ pub(crate) unsafe fn search_field(dc: HDC, rc: RECT, f_glyph: HFONT) {
 
 /// The gear, Search, Task View and Recycle Bin; `cell(start, len)` is a button's rectangle along the bar.
 pub(crate) unsafe fn paint_lead(dc: HDC, l: &Layout, hot: i32, f_glyph: HFONT, cell: impl Fn(i32, i32) -> RECT) {
+    let win81 = style() == Style::Win81;
+    let (btn_len, gear_len) = if win81 { (sc(32), sc(32)) } else { (l.bw, sc(GEAR_X.1)) };
     let all = [
-        (GEAR, gear_on_bar().then_some(l.gear_x), sc(GEAR_X.1), "\u{E713}"),
-        (SEARCH, l.lead_pos(SEARCH), l.bw, SEARCH_GLYPH),
-        (TASKVIEW, l.lead_pos(TASKVIEW), l.bw, "\u{E7C4}"),
-        (TRASH, l.lead_pos(TRASH), l.bw, "\u{E74D}"),
+        (GEAR, if win81 { l.lead_pos(GEAR) } else { gear_on_bar().then_some(l.gear_x) }, gear_len, "\u{E713}"),
+        (SEARCH, l.lead_pos(SEARCH), btn_len, SEARCH_GLYPH),
+        (TASKVIEW, l.lead_pos(TASKVIEW), btn_len, "\u{E7C4}"),
+        (TRASH, l.lead_pos(TRASH), btn_len, "\u{E74D}"),
     ];
     if let Some(at) = l.lead_pos(TOOLS) {
         // Windows 7 tools dropdown: one chevron next to Start, turned over while its strip is open.

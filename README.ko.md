@@ -59,7 +59,7 @@
 
 ## WinRust의 장점
 
-<p align="center"><b>185×</b> 빠른 검색 · <b>46 MB</b> 셸 메모리 · <b>15</b>가지 스타일 · <b>15</b>개 언어</p>
+<p align="center"><b>185×</b> 빠른 검색 · <b>46 MB</b> 셸 메모리 · <b>16</b>가지 스타일 · <b>15</b>개 언어</p>
 
 <table>
 <tr>
@@ -69,7 +69,7 @@
 </tr>
 <tr>
 <td width="33%" valign="top"><b>되돌릴 수 있음</b><br>변경 전에 기존 값을 저장하고 제거 시 복원합니다. 버튼 한 번으로 모두 제거됩니다.</td>
-<td width="33%" valign="top"><b>내 취향대로</b><br>Liquid Glass Oxid 도크(BETA)를 포함한 15가지 스타일과 저장한 외관, 자유로운 색상, 화면 가장자리 어디에나 두는 작업 표시줄, 15개 언어.</td>
+<td width="33%" valign="top"><b>내 취향대로</b><br>Liquid Glass Oxid 도크(BETA)를 포함한 16가지 스타일과 저장한 외관, 자유로운 색상, 화면 가장자리 어디에나 두는 작업 표시줄, 15개 언어.</td>
 <td width="33%" valign="top"><b>함께</b><br><a href="https://discord.gg/5H4r7kBsxP">Discord</a>에서 영어와 러시아어로 도움, 아이디어, 설정을 나눌 수 있습니다.</td>
 </tr>
 </table>
@@ -83,7 +83,7 @@
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/settings.webp" alt="사이드바 탐색과 디스플레이, 소리, 전원 및 저장소, 네트워크, Windows Update, 보안 카드를 표시하는 WinRust 설정 개요 화면"><br><sub><b>설정</b> · 사이드바 탐색 및 디스플레이·시스템 개요</sub></td>
-<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="15가지 스타일의 미리 보기가 있는 WinRust 설정의 개인 설정 페이지"><br><sub><b>개인 설정</b> · 15가지 스타일, 원하는 색, 언어</sub></td>
+<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="16가지 스타일의 미리 보기가 있는 WinRust 설정의 개인 설정 페이지"><br><sub><b>개인 설정</b> · 16가지 스타일, 원하는 색, 언어</sub></td>
 </tr>
 </table>
 

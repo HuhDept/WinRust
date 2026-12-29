@@ -62,7 +62,7 @@
 
 ## Чому WinRust
 
-<p align="center"><b>185×</b> швидший пошук · <b>46 МБ</b> пам'яті оболонки · <b>15</b> стилів · <b>15</b> мов</p>
+<p align="center"><b>185×</b> швидший пошук · <b>46 МБ</b> пам'яті оболонки · <b>16</b> стилів · <b>15</b> мов</p>
 
 <table>
 <tr>
@@ -86,7 +86,7 @@
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/settings.webp" alt="Огляд «Дисплей і система» у Параметрах WinRust із бічною панеллю та картками дисплея, звуку, живлення, мережі, оновлень і безпеки"><br><sub><b>Параметри</b> · Бічна панель і огляд «Дисплей і система»</sub></td>
-<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="Сторінка «Персоналізація» в Параметрах WinRust із мініатюрами всіх 15 стилів"><br><sub><b>Персоналізація</b> · Усі 15 стилів, власні кольори, мова</sub></td>
+<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="Сторінка «Персоналізація» в Параметрах WinRust із мініатюрами всіх 16 стилів"><br><sub><b>Персоналізація</b> · Усі 16 стилів, власні кольори, мова</sub></td>
 </tr>
 </table>
 

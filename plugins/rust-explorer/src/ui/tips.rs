@@ -132,7 +132,7 @@ pub(crate) unsafe fn show_tip(hwnd: HWND, k: i32) {
     };
     let (x, y) = tip_pos(anchor, (t_w, t_h), area, sc(TIP_GAP));
     TIPTEXT.replace(text);
-    SetWindowRgn(tw, CreateRoundRectRgn(0, 0, t_w + 1, t_h + 1, sc(8), sc(8)), 1);
+    SetWindowRgn(tw, if winrust_common::style::style().square() { ptr::null_mut() } else { CreateRoundRectRgn(0, 0, t_w + 1, t_h + 1, sc(8), sc(8)) }, 1);
     SetWindowPos(tw, HWND_TOPMOST, x, y, t_w, t_h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     InvalidateRect(tw, ptr::null(), 1);
 }
@@ -162,7 +162,7 @@ pub(crate) unsafe fn show_drag_hint(hwnd: HWND, x: i32, y: i32, text: &str) {
         let (t_w, t_h) = (tr.right + sc(20), tr.bottom + sc(10));
         TIPSIZE.set((t_w, t_h));
         TIPTEXT.replace(text.to_owned());
-        SetWindowRgn(tw, CreateRoundRectRgn(0, 0, t_w + 1, t_h + 1, sc(8), sc(8)), 1);
+        SetWindowRgn(tw, if winrust_common::style::style().square() { ptr::null_mut() } else { CreateRoundRectRgn(0, 0, t_w + 1, t_h + 1, sc(8), sc(8)) }, 1);
         InvalidateRect(tw, ptr::null(), 1);
     }
     let (t_w, t_h) = TIPSIZE.get();

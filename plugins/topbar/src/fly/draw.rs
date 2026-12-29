@@ -12,7 +12,7 @@ use super::*;
 /// A raised rounded surface: a hairline edge (a soft shadow on the light style) around `base`.
 pub(super) unsafe fn surface(dc: HDC, rc: RECT, base: u32, rad: i32) {
     let light = style().light();
-    if light {
+    if light && style() != Style::Win81 {
         fill(dc, RECT { top: rc.top + sc(1), bottom: rc.bottom + sc(2), ..rc }, mix(pal().bg, pal().dim, 0.16), rad);
     }
     fill(dc, rc, if light { mix(pal().bg, pal().line, 0.9) } else { mix(base, pal().text, 0.07) }, rad);
@@ -27,7 +27,7 @@ pub(super) fn edge(base: u32) -> u32 {
 /// A raised rounded surface with an explicit edge: the tiles of the quick panel turn their edge accent-coloured
 /// when the switch is on.
 pub(super) unsafe fn panel(dc: HDC, rc: RECT, base: u32, edge: u32, rad: i32) {
-    if style().light() {
+    if style().light() && style() != Style::Win81 {
         fill(dc, RECT { top: rc.top + sc(1), bottom: rc.bottom + sc(2), ..rc }, mix(pal().bg, pal().dim, 0.16), rad);
     }
     fill(dc, rc, edge, rad);

@@ -286,7 +286,7 @@ pub unsafe fn show() {
             return;
         }
         HW.set(hw);
-        let corner: i32 = 2; // DWMWCP_ROUND
+        let corner: i32 = if winrust_common::style::style().square() { 1 } else { 2 }; // DWMWCP_DONOTROUND / DWMWCP_ROUND
         DwmSetWindowAttribute(hw, 33, &corner as *const i32 as _, 4);
     }
 

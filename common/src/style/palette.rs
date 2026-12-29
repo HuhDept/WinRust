@@ -51,7 +51,7 @@ pub const PALS: [Pal; 16] = [
     // caelestia: used until the wallpaper's colours are ready
     Pal { bg: rgb(19, 19, 24), line: rgb(70, 70, 80), hover: rgb(31, 31, 37), active: rgb(42, 41, 48), accent: rgb(190, 194, 255), text: rgb(229, 225, 233), dim: rgb(199, 197, 208) },
     // win81: classic Windows 8.1 sky-blue solid frame and crisp borders
-    Pal { bg: rgb(112, 174, 232), line: rgb(78, 142, 204), hover: rgb(146, 196, 240), active: rgb(176, 214, 246), accent: rgb(24, 111, 194), text: rgb(16, 24, 34), dim: rgb(44, 68, 96) },
+    Pal { bg: rgb(112, 174, 232), line: rgb(66, 126, 188), hover: rgb(142, 194, 240), active: rgb(172, 212, 246), accent: rgb(24, 111, 194), text: rgb(16, 24, 34), dim: rgb(38, 60, 86) },
 ];
 
 /// Status colours shared by every style (Apple's dark-mode system green, yellow, red).
@@ -184,6 +184,7 @@ pub fn icon_ink() -> u32 {
 /// A raised surface (a card, a tile): pure white on the light style, a step up from the background on the dark ones.
 pub fn card() -> u32 {
     if let Some(t) = super::atmos::current() { return t.surface; }
+    if style() == Style::Win81 { return mix(pal().bg, rgb(255, 255, 255), 0.35); }
     if style().light() { rgb(255, 255, 255) } else { mix(pal().bg, pal().text, 0.06) }
 }
 

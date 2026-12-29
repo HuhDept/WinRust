@@ -21,9 +21,14 @@ pub(crate) fn start_win7_of(style_win7: bool, opt_val: u32) -> bool { style_win7
 pub(crate) fn start_mac() -> bool { start_mac_of(mac(), start_win7()) }
 pub(crate) fn start_mac_of(is_mac: bool, is_win7: bool) -> bool { is_mac && !is_win7 }
 
-/// Whether the Settings gear shows at the bar's left end. The Windows 7 style keeps it in the tools dropdown.
+/// Whether the Settings gear shows on the bar. The Windows 7 style keeps it in the tools dropdown.
 pub(crate) fn gear_on_bar() -> bool {
     opt(Opt::NoGear) == 0 && !win7()
+}
+
+/// Whether the Settings gear sits at the bar's left end (Windows 8.1 moves it to the right group before the tray).
+pub(crate) fn gear_on_left() -> bool {
+    gear_on_bar() && style() != Style::Win81
 }
 
 /// Bar button width limits in bar pixels for the current style and bar size: (smallest compact, largest compact,

@@ -64,8 +64,8 @@ static ALIGN_LEFT: Flag = Flag::new("align-left.txt");
 /// Start and the pinned apps sit at the bar's left end, like Windows 10. The file says 1 or 0; without it the bar looks like the
 /// Windows it runs on: left on 10, centered on 11. Re-read once a second.
 pub fn align_left() -> bool {
-    if bar_style().is_win7() {
-        return true; // the Windows 7 style always runs from the left corner
+    if bar_style().is_win7() || bar_style() == Style::Win81 {
+        return true; // Windows 7 and 8.1 always run from the left corner
     }
     ALIGN_LEFT.get(|| !crate::win11())
 }
@@ -94,8 +94,8 @@ static START_LEFT: Flag = Flag::new("start-left.txt");
 
 /// Start (Windows) button sits at the bar's far left end next to the gear, even when app buttons stay centered. Re-read once a second.
 pub fn start_left() -> bool {
-    if bar_style().is_win7() {
-        return true; // in the Windows 7 style Start sits in the left corner, as on Windows 7
+    if bar_style().is_win7() || bar_style() == Style::Win81 {
+        return true; // in Windows 7 and 8.1 Start sits in the left corner
     }
     START_LEFT.get(|| false)
 }

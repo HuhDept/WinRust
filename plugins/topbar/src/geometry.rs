@@ -112,9 +112,11 @@ pub(super) unsafe fn fit_content_w() -> Option<i32> {
     let compact_w = fit::compact_reserve(show_labels(), icon_slot, fit::compact_width(icon_px(), icon_air()));
     let left = sc(GEAR_X.0)
         + if start_left { compact_w + gap } else { 0 }
-        + if gear_on_bar() { sc(GEAR_X.1 + 6) } else { 0 };
+        + if gear_on_left() { sc(GEAR_X.1 + 6) } else { 0 };
+    let rt = win81_right_keys().len() as i32;
+    let right_tools_w = if rt > 0 { sc(6) + sc(32) * rt } else { 0 };
     let right = sc(6) + clock_w() + sc(4) + sc(32) * power_keys().len() as i32
-        + sc(4) + sys_w() + widgets::width() + argus::width() + sc(24) * tray_count() as i32 + sc(16)
+        + sc(4) + sys_w() + widgets::width() + argus::width() + sc(24) * tray_count() as i32 + right_tools_w + sc(16)
         + sc(i32::from(win7() && !vert()) * showdesk_w()); // the strip is right of the clock (buttons.rs layout)
     Some(fit::content_width(compact_n, labeled_n, gap, compact_w, label_max, left, right))
 }

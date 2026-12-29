@@ -37,6 +37,7 @@ pub(crate) struct Layout {
     pub(crate) bw: i32,
     pub(crate) gap: i32,
     pub(crate) power: (i32, i32),
+    pub(crate) right_tools: (i32, i32), // Windows 8.1: Search, Task View, Recycle Bin and Gear placed left of the tray
     pub(crate) apps: (i32, i32),
     pub(crate) sys: (i32, i32),
     pub(crate) lead: i32, // how many slots the row gives to search and Task View
@@ -65,6 +66,9 @@ impl Layout {
 
     /// Where a lead button (search, Task View) starts; None when it is hidden.
     pub(crate) fn lead_pos(&self, key: i32) -> Option<i32> {
+        if style() == Style::Win81 {
+            return win81_right_keys().iter().position(|&k| k == key).map(|i| self.right_tools.0 + i as i32 * sc(32));
+        }
         let first = opt(Opt::StartFirst) != 0 && !i18n::style::start_left();
         lead_keys().iter().position(|&k| k == key).map(|i| self.x0 + (i as i32 + first as i32) * (self.bw + self.gap))
     }
@@ -196,7 +200,9 @@ pub(crate) fn bar_click_axis(vertical: bool, bar_x: i32, x: i32, y: i32) -> i32 
 pub(crate) unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
     // along the bar: screen x for a bottom bar, screen y for a side bar
     (if vert() { crate::barmon::top() } else { bar_x_w().0 }) + match h {
+        GEAR if style() == Style::Win81 => l.lead_pos(GEAR).unwrap_or(l.gear_x) + sc(16),
         GEAR => l.gear_x + sc(GEAR_X.1 / 2),
+        TRASH | TOOLS | SEARCH | TASKVIEW if style() == Style::Win81 => l.lead_pos(h).unwrap_or(l.right_tools.0) + sc(16),
         TRASH => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
         TOOLS => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
         SEARCH | TASKVIEW if mac_dock() => mac::lead_cx(h),

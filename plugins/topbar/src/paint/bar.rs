@@ -92,7 +92,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             let lifted = dragging.as_ref().is_some_and(|(d, _)| keys[i].as_ref() == Some(d));
             if lifted { winrust_common::dwrite::flush_text_frame(); }
             let x = if lifted {
-                let x = dragging.as_ref().map_or(0, |d| d.1).clamp(l.x0, (l.apps.0 - l.bw).max(l.x0));
+                let x = dragging.as_ref().map_or(0, |d| d.1).clamp(l.x0, (l.right_tools.0 - l.bw).max(l.x0));
                 SLIDE.with_borrow_mut(|v| if let Some(e) = v.iter_mut().find(|(k, _)| Some(k) == keys[i].as_ref()) { e.1 = x as f32 }); // dropping glides from here
                 x
             } else if settled || i == 0 { l.btn_pos(i as i32) } else { slide_x(&keys[i], l.btn_pos(i as i32)) };
@@ -107,8 +107,14 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
                 fill(dc, r, mix(mix(mix(base, pal().hover, th), active_bg, ta), pal().accent, 0.5 * tp), rad);
             } else if labeled || win98 || ((win7_aero() || win81) && !b.wins.is_empty()) {
                 // 98 buttons are always raised; 7 and 8.1 put a tile under every running app
-                let base = if win98 { pal().bg } else if win81 { mix(pal().bg, rgb(255, 255, 255), 0.16) } else { mix(pal().bg, pal().text, 0.05) };
-                fill(dc, r, base, rad);
+                if win81 {
+                    fill(dc, r, pal().line, 0);
+                    let inner = RECT { left: r.left + 1, top: r.top + 1, right: r.right - 1, bottom: r.bottom - 1 };
+                    fill(dc, inner, mix(pal().bg, pal().hover, 0.45), 0);
+                } else {
+                    let base = if win98 { pal().bg } else { mix(pal().bg, pal().text, 0.05) };
+                    fill(dc, r, base, rad);
+                }
             }
             if att {
                 fill(dc, r, mix(pal().bg, pal().accent, 0.4), rad);
@@ -160,7 +166,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
 
     // a hairline between the app buttons and the tray side
     if crate::opt(Opt::NoTrayLine) == 0 {
-        fill(dc, RECT { left: l.apps.0 - sc(5), top: mid - sc(9), right: l.apps.0 - sc(5) + 1, bottom: mid + sc(9) }, pal().line, 0);
+        fill(dc, RECT { left: l.right_tools.0 - sc(5), top: mid - sc(9), right: l.right_tools.0 - sc(5) + 1, bottom: mid + sc(9) }, pal().line, 0);
     }
 
     if win98 { // the notification area is one sunken field

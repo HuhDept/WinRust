@@ -59,7 +59,7 @@
 
 ## Por que WinRust
 
-<p align="center"><b>185×</b> busca mais rápida · <b>46 MB</b> de shell · <b>15</b> estilos · <b>15</b> idiomas</p>
+<p align="center"><b>185×</b> busca mais rápida · <b>46 MB</b> de shell · <b>16</b> estilos · <b>15</b> idiomas</p>
 
 <table>
 <tr>
@@ -83,7 +83,7 @@
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/settings.webp" alt="Visão geral Tela e sistema das Configurações do WinRust com barra lateral e cartões de Tela, Som, Energia e armazenamento, Rede, Windows Update e Segurança"><br><sub><b>Configurações</b> · Barra lateral e visão geral Tela e sistema</sub></td>
-<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="Página Personalização das Configurações do WinRust com prévias dos 15 estilos"><br><sub><b>Personalização</b> · Os 15 estilos, suas próprias cores, o idioma</sub></td>
+<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="Página Personalização das Configurações do WinRust com prévias dos 16 estilos"><br><sub><b>Personalização</b> · Os 16 estilos, suas próprias cores, o idioma</sub></td>
 </tr>
 </table>
 

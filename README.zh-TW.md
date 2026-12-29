@@ -59,7 +59,7 @@
 
 ## 為什麼選擇 WinRust
 
-<p align="center"><b>185×</b> 搜尋提速 · <b>46 MB</b> 外殼記憶體 · <b>15</b> 種樣式 · <b>15</b> 種語言</p>
+<p align="center"><b>185×</b> 搜尋提速 · <b>46 MB</b> 外殼記憶體 · <b>16</b> 種樣式 · <b>15</b> 種語言</p>
 
 <table>
 <tr>
@@ -69,7 +69,7 @@
 </tr>
 <tr>
 <td width="33%" valign="top"><b>可逆</b><br>每項改動前都會儲存原值，解除安裝時自動還原。一個按鈕即可全部移除。</td>
-<td width="33%" valign="top"><b>隨心定製</b><br>15 種樣式和已儲存外觀，包括 Liquid Glass 的 Oxid Dock（BETA）、任意配色、工作列可放在任一邊緣、支援 15 種語言。</td>
+<td width="33%" valign="top"><b>隨心定製</b><br>16 種樣式和已儲存外觀，包括 Liquid Glass 的 Oxid Dock（BETA）、任意配色、工作列可放在任一邊緣、支援 15 種語言。</td>
 <td width="33%" valign="top"><b>一起參與</b><br>在 <a href="https://discord.gg/5H4r7kBsxP">Discord</a> 上用英文或俄文獲取幫助、交流想法和桌面設定。</td>
 </tr>
 </table>
@@ -83,7 +83,7 @@
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/settings.webp" alt="WinRust 設定的顯示與系統總覽頁，包含側邊欄與顯示、聲音、電源和儲存、網路、Windows 更新與安全性卡片"><br><sub><b>設定</b> · 側邊欄與顯示和系統總覽</sub></td>
-<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="WinRust 設定的個人化頁面，顯示全部 15 種樣式的預覽"><br><sub><b>個人化</b> · 全部 15 種樣式、自訂顏色、語言</sub></td>
+<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="WinRust 設定的個人化頁面，顯示全部 16 種樣式的預覽"><br><sub><b>個人化</b> · 全部 16 種樣式、自訂顏色、語言</sub></td>
 </tr>
 </table>
 

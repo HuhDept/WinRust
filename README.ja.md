@@ -59,7 +59,7 @@
 
 ## 特徴
 
-<p align="center"><b>185×</b> 高速検索 · <b>46 MB</b> シェル · <b>15</b> スタイル · <b>15</b> 言語</p>
+<p align="center"><b>185×</b> 高速検索 · <b>46 MB</b> シェル · <b>16</b> スタイル · <b>15</b> 言語</p>
 
 <table>
 <tr>
@@ -69,7 +69,7 @@
 </tr>
 <tr>
 <td width="33%" valign="top"><b>元に戻せる</b><br>変更前に値を保存し、アンインストール時に復元。ボタン 1 つですべて削除できます。</td>
-<td width="33%" valign="top"><b>自分好みに</b><br>15 のスタイルと保存した外観（Liquid Glass の Oxid ドック (BETA) を含む）、自由な色、バーの位置、15 言語。</td>
+<td width="33%" valign="top"><b>自分好みに</b><br>16 のスタイルと保存した外観（Liquid Glass の Oxid ドック (BETA) を含む）、自由な色、バーの位置、15 言語。</td>
 <td width="33%" valign="top"><b>コミュニティ</b><br><a href="https://discord.gg/5H4r7kBsxP">Discord</a> で英語とロシア語で質問やアイデア、設定を共有できます。</td>
 </tr>
 </table>
@@ -83,7 +83,7 @@
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/settings.webp" alt="サイドバーとディスプレイ・システム概要カードを備えた WinRust 設定画面"><br><sub><b>設定</b> · サイドバーとディスプレイ・システム概要</sub></td>
-<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="全 15 スタイルのプレビューが並ぶ WinRust 設定の個人用設定ページ"><br><sub><b>個人用設定</b> · 15 のスタイル、好きな色、言語</sub></td>
+<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="全 16 スタイルのプレビューが並ぶ WinRust 設定の個人用設定ページ"><br><sub><b>個人用設定</b> · 16 のスタイル、好きな色、言語</sub></td>
 </tr>
 </table>
 
