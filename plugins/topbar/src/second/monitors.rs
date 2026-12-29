@@ -178,6 +178,7 @@ pub(crate) unsafe fn sync() {
         let edge = current_edge();
         for (w, m) in bars() {
             if crate::mac_dock() {
+                bar_anim::forget(w);
                 crate::mac_glass(w);
                 crate::liquid::aside(w, true);
             } else {
@@ -186,7 +187,11 @@ pub(crate) unsafe fn sync() {
             }
             apply_opacity(w);
             let b = real_bar(m);
-            let (px, py) = if crate::mac_dock() { dock_anim::sync_home(w, b, m[3], IsWindowVisible(w) != 0) } else { (b[0], b[1]) };
+            let (px, py) = if crate::mac_dock() {
+                dock_anim::sync_home(w, b, m[3], IsWindowVisible(w) != 0)
+            } else {
+                bar_anim::sync_home(w, b, edge, IsWindowVisible(w) != 0)
+            };
             SetWindowPos(w, HWND_TOPMOST, px, py, b[2] - b[0], b[3] - b[1], SWP_NOACTIVATE);
             let s = strip(m, b, edge);
             let skip_spi = if crate::placement::explorer_appbar::enabled() {
@@ -270,12 +275,8 @@ pub(crate) unsafe fn update(main: HWND) {
             let show = !fs && KEPT.with_borrow_mut(|k| k.entry(w as isize).or_default().should_show_secondary(!hides || keep.any() || revealed, shown, now, delay));
             if dock {
                 dock_anim::set_target(w, m, show, fs);
-            } else if show != shown {
-                if show {
-                    SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-                } else {
-                    ShowWindow(w, SW_HIDE);
-                }
+            } else {
+                bar_anim::set_target(w, b, edge, show, fs);
             }
         }
     });
@@ -298,6 +299,7 @@ pub(crate) unsafe fn release() {
         all_managed &= crate::placement::explorer_appbar::remove(w);
         crate::drop_target::uninstall(w);
         KEPT.with_borrow_mut(|k| k.remove(&(w as isize)));
+        bar_anim::forget(w);
         dock::forget(w); fades::forget(w);
         DestroyWindow(w);
         if let Some(slot) = FRAMES.with_borrow_mut(|frames| frames.remove(&w)) {

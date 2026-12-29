@@ -10,6 +10,7 @@ use super::workarea::{bar_rect, work};
 use windows_sys::Win32::Graphics::Gdi::{EnumDisplayMonitors, HMONITOR, MONITORINFOEXW, MonitorFromPoint};
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI, SetThreadDpiAwarenessContext};
 
+mod bar_anim;
 mod dock; // the Oxid dock on these monitors
 mod dock_anim;
 mod dock_mouse;
