@@ -196,6 +196,7 @@ pub(super) fn save_colors(c: [u32; 8]) -> io::Result<()> {
     windows_looks::clear();
     let _ = mirror_colors(c);
     COLORS.store(c);
+    super::overrides_io::bump_overrides_gen();
     broadcast();
     Ok(())
 }
@@ -256,6 +257,7 @@ pub fn mix(a: u32, b: u32, t: f32) -> u32 {
 pub(super) fn invalidate_colors() {
     COLORS.invalidate();
     super::scheme::invalidate();
+    super::overrides_io::bump_overrides_gen();
 }
 
 #[cfg(test)]
