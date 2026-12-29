@@ -2,7 +2,7 @@
 use super::{
     BackdropKind, BarLayoutMode, BarSurfaceKind, CardAnchor, ChromeKind, CornerMode, FontSpec,
     IconLook, LabelCombineMode, MaterialTier, OnAccentMode, PaletteSource, SearchMode, Side,
-    StartLogoKind, StartMenuKind, ToolsPlacement, UserOverrides, rgb,
+    StartLogoKind, StartMenuKind, ToolsPlacement, UserOverrides, era_variants::EraVariant, rgb,
 };
 use std::fmt::Write as _;
 
@@ -163,6 +163,7 @@ pub fn parse_overrides(text: &str) -> UserOverrides {
                 "gpu" => Some(MaterialTier::Tier2GpuHw),
                 _ => o.material_tier,
             },
+            "era_variant" => o.era_variant = EraVariant::parse(v).or(o.era_variant),
             _ => {}
         }
     }
@@ -237,6 +238,7 @@ pub fn serialize_overrides(o: &UserOverrides) -> String {
             MaterialTier::Tier2GpuHw => "gpu",
         });
     }
+    if let Some(v) = o.era_variant { kv(&mut s, "era_variant", v.slug()); }
     s
 }
 
@@ -293,6 +295,7 @@ mod tests {
             island_dashboard: Some(true),
             use_native_window_frame: Some(true),
             material_tier: Some(MaterialTier::Tier1OpaqueGdi),
+            era_variant: Some(EraVariant::Win81Modern),
         };
         let text = serialize_overrides(&full);
         let with_noise = format!("\u{FEFF}# comment\n\nfuture_key=xyz\nbar_opacity=150\n{text}unknown=1\n");

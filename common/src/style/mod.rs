@@ -16,6 +16,7 @@ pub mod chrome_glyphs;
 pub mod color;
 mod corners;
 mod dwm;
+pub mod era_variants;
 mod font_probe;
 mod fonts;
 mod glass;
@@ -57,6 +58,7 @@ pub use color::{
 };
 pub use corners::{CORNERS, Corners, corners, try_set_corners};
 pub use dwm::{dark_title_bar_attr, set_dark_title_bar};
+pub use era_variants::{ClassicEra, ClassicEraProfile, EraVariant, profile_for_variant};
 pub use font_probe::icon_face_for;
 pub use fonts::{
     custom_ui_font, icon_face, load_private_fonts, mac_face, sans_face,
