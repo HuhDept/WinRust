@@ -3,7 +3,7 @@
 //! Every built-in `Style` is described as a pure `ThemePreset` over one shared set of properties.
 //! `UserOverrides` lets the user override any property on any preset: no preset may veto `Some(v)`.
 
-use super::{Pal, Side, Style, color::ExtendedPalette, typography::TypeScale};
+use super::{Pal, Side, Style, color::ExtendedPalette, era_variants::EraVariant, typography::TypeScale};
 use crate::{motion::MotionPolicy, ui_metrics::GeometrySpec};
 
 /// How a preset sources its base colours before user custom-colour overrides are applied.
@@ -205,6 +205,7 @@ pub struct UserOverrides {
     pub dock_shelf: Option<bool>,
     pub desktop_frame: Option<bool>,
     pub island_dashboard: Option<bool>,
+    pub era_variant: Option<EraVariant>,
 }
 
 impl UserOverrides {
