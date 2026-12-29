@@ -778,7 +778,7 @@ mod tests {
         let dir = PathBuf::from(r"C:\WakeLost");
         thumbq::THUMBS.look_at(0, 1, false);
         thumbq::THUMBS.prune_era(era);
-        while thumbq::THUMBS.push_admitted(thumbq::Ask { era, cgen: cg, row: 0, path: dir.join("vis0.png"), make: false, time: 1, size: 1 }, || wm::LISTING.current()) {}
+        while thumbq::THUMBS.push_admitted(thumbq::Ask { era, cgen: cg, view_gen: thumbq::view_gen(), row: 0, path: dir.join("vis0.png"), make: false, time: 1, size: 1, file_id: 0, hdd: false }, || wm::LISTING.current()) {}
         let row = |name: &str, thumb: i32| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 1, created: 0, duration: None, icon: -1, thumb, hdr: false, grp: -1 };
         let prev = ST.with_borrow_mut(|st| {
             let old = (st.dir.clone(), std::mem::take(&mut st.rows), st.thumbs, st.list);
