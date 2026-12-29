@@ -936,3 +936,40 @@ fn lock_keys_pass_the_hook_even_with_a_swallowed_win_bit() {
     SWALLOWED_WIN.store(0, Relaxed);
     SWALLOWED_KEYS.with_borrow_mut(|keys| keys.retain(|&vk| vk != b'A' as u32));
 }
+
+#[test]
+fn taskmgr_hook_matches_toggle_and_ctrl_shift_esc() {
+    use super::VK_ESCAPE;
+    use super::hook_match::matches_taskmgr_hook;
+    use super::sc::{self, Action, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, parse_table};
+    const ESC: u32 = VK_ESCAPE as u32;
+    let base = sc::defaults();
+
+    // Nothing matches when rtaskmgr-win32 is not installed
+    assert!(!matches_taskmgr_hook(&base, MOD_CONTROL | MOD_ALT, 0x54, false));
+    assert!(!matches_taskmgr_hook(&base, MOD_CONTROL | MOD_SHIFT, ESC, false));
+
+    // Default Ctrl+Alt+T and system Ctrl+Shift+Esc both match when installed
+    assert!(matches_taskmgr_hook(&base, MOD_CONTROL | MOD_ALT, 0x54, true));
+    assert!(matches_taskmgr_hook(&base, MOD_CONTROL | MOD_SHIFT, ESC, true));
+    assert!(!matches_taskmgr_hook(&base, MOD_CONTROL, ESC, true));
+    assert!(!matches_taskmgr_hook(&base, MOD_WIN | MOD_ALT, 0x54, true));
+
+    // Explicit remap to Win+Alt+T wins over default BarTile, and Ctrl+Shift+Esc still works
+    let remapped = parse_table("taskmgr.toggle = Win+Alt+T\n");
+    assert!(matches_taskmgr_hook(&remapped, MOD_WIN | MOD_ALT, 0x54, true));
+    assert!(!matches_taskmgr_hook(&remapped, MOD_CONTROL | MOD_ALT, 0x54, true));
+    assert!(matches_taskmgr_hook(&remapped, MOD_CONTROL | MOD_SHIFT, ESC, true));
+
+    // Default TaskmgrToggle yields when another global action explicitly claims Ctrl+Alt+T
+    let claimed = parse_table("topbar.tile = Ctrl+Alt+T\n");
+    assert!(!matches_taskmgr_hook(&claimed, MOD_CONTROL | MOD_ALT, 0x54, true));
+    assert!(claimed[Action::BarTile as usize].matches(MOD_CONTROL | MOD_ALT, 0x54));
+
+    // Ctrl+Shift+Esc yields when another global action claims it, and still works when TaskmgrToggle is disabled
+    let esc_claimed = parse_table("topbar.clipboard = Ctrl+Shift+Esc\n");
+    assert!(!matches_taskmgr_hook(&esc_claimed, MOD_CONTROL | MOD_SHIFT, ESC, true));
+    let disabled = parse_table("taskmgr.toggle = none\n");
+    assert!(!matches_taskmgr_hook(&disabled, MOD_CONTROL | MOD_ALT, 0x54, true));
+    assert!(matches_taskmgr_hook(&disabled, MOD_CONTROL | MOD_SHIFT, ESC, true));
+}
