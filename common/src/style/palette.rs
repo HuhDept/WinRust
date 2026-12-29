@@ -3,7 +3,7 @@ use super::{ALL, Cached, Style, broadcast, data_file, mac_light, own, read_file,
 use std::io;
 
 /// Colours of one style, as COLORREF (0x00BBGGRR) like GDI wants them.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Pal {
     pub bg: u32,
     pub line: u32,
