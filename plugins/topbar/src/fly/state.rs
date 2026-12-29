@@ -190,15 +190,15 @@ thread_local! {
 }
 /// The menu's width and row height without the open menu's own adjustments: the settings' Bar menu editor draws
 /// its picture of the menu at the same size (the Mac's menus are narrower and denser).
-pub(crate) fn menu_width() -> i32 { if crate::mac() { 252 } else { MW } }
-pub(crate) fn menu_row_h() -> i32 { if crate::mac() { 30 } else { MROW } }
+pub(crate) fn menu_width() -> i32 { if crate::liquid_bar() { 252 } else { MW } }
+pub(crate) fn menu_row_h() -> i32 { if crate::liquid_bar() { 30 } else { MROW } }
 
 /// The menu's width, row height and header height: the Mac's menus are narrower and denser.
 pub(super) fn mw() -> i32 {
     menu_width() + MENU_ADD.get().1
 }
 pub(super) fn mrow() -> i32 { menu_row_h() }
-pub(super) fn mhead_h() -> i32 { if crate::mac() { 50 } else { MHEAD_H } }
+pub(super) fn mhead_h() -> i32 { if crate::liquid_bar() { 50 } else { MHEAD_H } }
 
 pub use winrust_common::power::sleep_now;
 

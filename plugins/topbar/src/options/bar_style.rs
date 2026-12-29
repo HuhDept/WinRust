@@ -1,7 +1,7 @@
 //! Style-dependent bar flags, Start layout choices and bar metrics.
 
 use super::*;
-use i18n::style::{BarLayoutMode, BarSurfaceKind, LabelCombineMode, SearchMode, ToolsPlacement};
+use i18n::style::{BarLayoutMode, BarSurfaceKind, LabelCombineMode, ResolvedTheme, SearchMode, StartMenuKind, ToolsPlacement, UserOverrides};
 
 /// Windows 7 look family: every taskbar button is a wide pane with the app's name on it, a two-column Start menu and a
 /// taskbar with its tools behind one dropdown.
@@ -41,12 +41,32 @@ pub(crate) fn labeled_combined() -> bool {
     i18n::style::resolved_bar().label_combine == LabelCombineMode::Titles
 }
 
-/// Windows 7 two-column Start menu: always on in the Windows 7 style, or opt-in on any other style.
-pub(crate) fn start_win7() -> bool { start_win7_of(win7(), opt(Opt::StartWin7)) }
-pub(crate) fn start_win7_of(style_win7: bool, opt_val: u32) -> bool { style_win7 || opt_val != 0 }
-/// macOS Start layout: active in the macOS style unless the Windows 7 Start menu is enabled.
-pub(crate) fn start_mac() -> bool { start_mac_of(mac(), start_win7()) }
-pub(crate) fn start_mac_of(is_mac: bool, is_win7: bool) -> bool { is_mac && !is_win7 }
+/// Pure resolution for the active Start menu layout:
+/// `user_overrides.start_mode > Opt::StartWin7 > resolved.start_mode`.
+/// No preset may veto an explicit `start_mode` override.
+pub(crate) fn start_mode_for(
+    resolved: &ResolvedTheme,
+    user_overrides: &UserOverrides,
+    opt_start_win7: bool,
+) -> StartMenuKind {
+    if let Some(m) = user_overrides.start_mode {
+        return m;
+    }
+    if opt_start_win7 {
+        return StartMenuKind::Win7;
+    }
+    resolved.start_mode
+}
+
+/// Active Start menu layout family (`Win11`, `Win7`, `Mac`, or `Metro`).
+pub(crate) fn start_mode() -> StartMenuKind {
+    start_mode_for(&i18n::style::resolved_bar(), &i18n::style::user_overrides(), opt(Opt::StartWin7) != 0)
+}
+
+/// Windows 7 two-column Start menu.
+pub(crate) fn start_win7() -> bool { start_mode() == StartMenuKind::Win7 }
+/// macOS Start layout.
+pub(crate) fn start_mac() -> bool { start_mode() == StartMenuKind::Mac }
 
 /// Pure rule for whether the Settings gear sits on the bar.
 pub(crate) fn gear_on_bar_for(
@@ -192,7 +212,7 @@ pub(crate) fn store_shown_for(no_store_opt: bool, is_mac: bool, glass_store: boo
 
 /// Effective Mod store banner visibility in Start for the current bar style.
 pub(crate) fn store_shown() -> bool {
-    store_shown_for(opt(Opt::NoStore) != 0, mac(), i18n::style::glass_cfg().store)
+    store_shown_for(opt(Opt::NoStore) != 0, start_mac(), i18n::style::glass_cfg().store)
 }
 
 /// Whether the bar reserves the show-desktop strip at its right end: styles with `show_desktop_sliver` always have one,
@@ -222,19 +242,26 @@ mod tests {
     }
 
     #[test]
-    fn start_win7_is_on_for_win7_style_or_opt() {
-        assert!(!start_win7_of(false, 0));
-        assert!(start_win7_of(false, 1));
-        assert!(start_win7_of(true, 0));
-        assert!(start_win7_of(true, 1));
-    }
-
-    #[test]
-    fn start_mac_yields_to_win7_start() {
-        assert!(!start_mac_of(false, false));
-        assert!(!start_mac_of(false, true));
-        assert!(start_mac_of(true, false));
-        assert!(!start_mac_of(true, true));
+    fn start_mode_precedence_respects_overrides_opt_and_preset() {
+        use i18n::style::{Style, resolve};
+        let empty = UserOverrides::default();
+        // Default presets: Win7/Win7Dark -> Win7, Mac -> Mac, others -> Win11.
+        assert_eq!(start_mode_for(&resolve(Style::Win7, &empty, &empty, true), &empty, false), StartMenuKind::Win7);
+        assert_eq!(start_mode_for(&resolve(Style::Win7Dark, &empty, &empty, true), &empty, false), StartMenuKind::Win7);
+        assert_eq!(start_mode_for(&resolve(Style::Mac, &empty, &empty, true), &empty, false), StartMenuKind::Mac);
+        assert_eq!(start_mode_for(&resolve(Style::Normal, &empty, &empty, true), &empty, false), StartMenuKind::Win11);
+        // Legacy Opt::StartWin7 enables Win7 Start on non-Win7 presets when no explicit override is set.
+        assert_eq!(start_mode_for(&resolve(Style::Normal, &empty, &empty, true), &empty, true), StartMenuKind::Win7);
+        assert_eq!(start_mode_for(&resolve(Style::Mac, &empty, &empty, true), &empty, true), StartMenuKind::Win7);
+        // Explicit user override beats both preset and legacy Opt::StartWin7.
+        let ov_win11 = UserOverrides { start_mode: Some(StartMenuKind::Win11), ..Default::default() };
+        assert_eq!(start_mode_for(&resolve(Style::Win7, &empty, &ov_win11, true), &ov_win11, true), StartMenuKind::Win11);
+        let ov_win7 = UserOverrides { start_mode: Some(StartMenuKind::Win7), ..Default::default() };
+        assert_eq!(start_mode_for(&resolve(Style::Normal, &empty, &ov_win7, true), &ov_win7, false), StartMenuKind::Win7);
+        let ov_mac = UserOverrides { start_mode: Some(StartMenuKind::Mac), ..Default::default() };
+        assert_eq!(start_mode_for(&resolve(Style::Win7, &empty, &ov_mac, true), &ov_mac, true), StartMenuKind::Mac);
+        let ov_metro = UserOverrides { start_mode: Some(StartMenuKind::Metro), ..Default::default() };
+        assert_eq!(start_mode_for(&resolve(Style::Win7, &empty, &ov_metro, true), &ov_metro, false), StartMenuKind::Metro);
     }
 
     #[test]
