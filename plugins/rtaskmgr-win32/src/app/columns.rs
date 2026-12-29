@@ -1,6 +1,8 @@
 //! The table header as in Windows' Task Manager: right-click picks the columns, dragging a header moves its column.
 use super::*;
 
+mod dialog;
+
 /// A pressed column header: a click sorts, a drag moves the column.
 #[derive(Clone, Copy)]
 pub struct HeadDrag {
@@ -14,7 +16,7 @@ pub struct HeadDrag {
 impl App {
     /// The page's columns in their order, the hidden ones too.
     fn col_order(&self, page: Page) -> order::Order {
-        order::whole(self.data.borrow().cfg.cols.get(&(page as usize)), columns(page).len())
+        order::for_page(self.data.borrow().cfg.cols.get(&(page as usize)), page)
     }
 
     fn set_col_order(&self, page: Page, o: Option<order::Order>) {
@@ -38,7 +40,12 @@ impl App {
     pub(super) fn header_menu(&self) -> Vec<MI> {
         let page = self.ui.borrow().page;
         let shown = order::shown(&self.col_order(page));
-        let mut v: Vec<MI> = columns(page).iter().enumerate().skip(1).map(|(i, c)| MI::Check(c.title, Act::ToggleCol(i), shown.contains(&i))).collect();
+        let mut v = Vec::new();
+        if page == Page::Details {
+            v.push(MI::Item(dialog::title(), Act::SelectCols));
+            v.push(MI::Sep);
+        }
+        v.extend(columns(page).iter().enumerate().skip(1).map(|(i, c)| MI::Check(c.title, Act::ToggleCol(i), shown.contains(&i))));
         v.push(MI::Sep);
         v.push(MI::Item(t!("Вернуть колонки по умолчанию", "Reset columns", ar: "إعادة تعيين الأعمدة", ja: "列を既定に戻す", pt: "Restaurar colunas", zh: "恢复默认列", es: "Restablecer columnas", de: "Spalten zurücksetzen", fr: "Réinitialiser les colonnes", tr: "Sütunları sıfırla", tw: "重設欄位", cs: "Obnovit sloupce", ko: "열 초기화", uk: "Скинути стовпці", pl: "Przywróć domyślne kolumny"), Act::ResetCols));
         v
@@ -48,17 +55,42 @@ impl App {
         let page = self.ui.borrow().page;
         let mut o = self.col_order(page);
         order::toggle(&mut o, col);
-        // sorted by a column that is gone, the list would look unsorted: go back to the name
-        let unsort = !order::shown(&o).contains(&self.ui.borrow().sort_of(page).0);
-        if unsort {
-            self.sort_by(page, (0, false));
-        }
+        self.keep_visible_sort(page, &o);
         self.set_col_order(page, Some(o));
+    }
+
+    pub(super) fn select_cols(&self) {
+        let page = Page::Details;
+        if self.ui.borrow().page != page {
+            return;
+        }
+        let Some(owner) = self.win.handle.hwnd() else { return };
+        let mut order = self.col_order(page);
+        let cols = columns(page);
+        let choices: Vec<_> = order.iter().map(|&(i, shown)| (cols[i].title, shown)).collect();
+        let Some(checked) = dialog::select(owner, &choices) else { return };
+        if self.ui.borrow().page != page || order.iter().map(|&(_, shown)| shown).eq(checked.iter().copied()) {
+            return;
+        }
+        for ((_, shown), checked) in order.iter_mut().zip(checked) {
+            *shown = checked;
+        }
+        self.keep_visible_sort(page, &order);
+        self.set_col_order(page, Some(order));
     }
 
     pub(super) fn reset_cols(&self) {
         let page = self.ui.borrow().page;
+        self.keep_visible_sort(page, &order::for_page(None, page));
         self.set_col_order(page, None);
+    }
+
+    fn keep_visible_sort(&self, page: Page, order: &order::Order) {
+        let sort = self.ui.borrow().sort_of(page).0;
+        // A hidden sort key would leave the table with no marked sort header.
+        if !order.iter().any(|&(col, shown)| col == sort && shown) {
+            self.sort_by(page, (0, false));
+        }
     }
 
     fn sort_by(&self, page: Page, by: (usize, bool)) {

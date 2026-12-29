@@ -205,6 +205,9 @@ impl App {
             let mut d = self.data.borrow_mut();
             d.want_gpu_temp = ui.page == Page::Performance && matches!(ui.perf_sel, PerfKind::Gpu(_));
             d.want_disk_temps = ui.page == Page::Performance && !self.hidden();
+            d.want_process_handles = ui.page == Page::Details
+                && !self.hidden()
+                && order::for_page(d.cfg.cols.get(&(Page::Details as usize)), Page::Details).contains(&(DETAILS_HANDLES_COL, true));
         }
         self.on_gathered(); // a result whose message got lost must not stop the ticks
         if !self.gathering.replace(true) {

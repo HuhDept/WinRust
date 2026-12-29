@@ -203,6 +203,7 @@ pub enum Act {
     CopyPerf,
     CopyRow,
     ToggleCol(usize),
+    SelectCols,
     ResetCols,
 }
 

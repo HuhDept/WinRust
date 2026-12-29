@@ -96,7 +96,7 @@ impl App {
             let hh = px(if ui.page == Page::Processes { 56.0 } else { 36.0 });
             lay.header = R::new(body.l, body.t, body.r, body.t + hh);
             lay.rows_area = R::new(body.l, body.t + hh, body.r, body.b);
-            lay.cols = order::shown(&order::whole(d.cfg.cols.get(&(ui.page as usize)), cols.len()));
+            lay.cols = order::shown(&order::for_page(d.cfg.cols.get(&(ui.page as usize)), ui.page));
             let fixed: f64 = lay.cols.iter().map(|&i| col_width(&d.cfg, ui.page, i, cols[i].w)).sum();
             let rest = (body.w() as f64 - fixed * s).max(px(140.0) as f64) as i32;
             lay.col_w = lay.cols.iter().map(|&i| if cols[i].w == 0.0 { rest } else { px(col_width(&d.cfg, ui.page, i, cols[i].w)) }).collect();

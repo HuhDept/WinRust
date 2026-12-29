@@ -185,6 +185,9 @@ pub struct Data {
     pub want_disk_temps: bool,
     /// °C by disk number; a disk without a sensor is not in it.
     pub disk_temps: HashMap<u32, f32>,
+    pub want_process_handles: bool,
+    /// The Handles column's latest sample, associated with the current process rows.
+    pub process_handles: HashMap<u32, u32>,
     /// Есть ли замер счётчиков процессоров с прошлого такта.
     pub(super) cpu_has_prev: bool,
     /// Доля времени ЦП в DPC и прерываниях (работа драйверов), % за последний такт
@@ -229,6 +232,9 @@ impl Data {
                 nets: Networks::new_with_refreshed_list().expect("сетевые интерфейсы"),
                 nets_read: false,
                 usage: HashMap::new(),
+                process_births: HashMap::new(),
+                want_process_handles: false,
+                process_handles: HashMap::new(),
                 moved: HashMap::new(),
                 young: vec![],
                 perf: None,
@@ -281,6 +287,8 @@ impl Data {
             disk_meta: HashMap::new(),
             want_gpu_temp: false,
             want_disk_temps: false,
+            want_process_handles: false,
+            process_handles: HashMap::new(),
             disk_temps: HashMap::new(),
             cpu_has_prev: false,
             dpc_pct: 0.0,

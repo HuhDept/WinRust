@@ -6,7 +6,12 @@ impl Data {
     /// Вносит готовый опрос. Возвращает сообщения от правил (их показывает интерфейс).
     pub fn apply(&mut self, Gathered { dt, real, cpu, sample, slow }: Gathered) -> Vec<String> {
         let src = self.src.clone();
-        let src = gather::lock(&src);
+        let mut src = gather::lock(&src);
+        if self.want_process_handles {
+            std::mem::swap(&mut self.process_handles, &mut src.process_handles);
+        } else {
+            self.process_handles.clear();
+        }
         // whole seconds this tick stands for (rules and history count seconds, not ticks); the remainder carries over, so
         // 0.5 s ticks count one second every other tick rather than one per tick
         self.sec_carry += dt;
