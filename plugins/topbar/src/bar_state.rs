@@ -247,7 +247,7 @@ pub(crate) const OPTS: [(Opt, &str); 129] = [
     (Opt::CalJump, "topbar-cal-jump.txt"), (Opt::WheelBright, "topbar-wheel-brightness.txt"), // 1: calendar months jump; 1: wheel on left/top half adjusts brightness (#3271)
     (Opt::NotifySide, "topbar-notify-side.txt"), // notification position (standard & floating): 0 right (default), 1 left
     (Opt::NoBatteryPct, "topbar-no-battery-pct.txt"), // 1: hide the PC battery percentage text beside the icon
-    (Opt::WinSnap, "topbar-win-snap.txt"), // 1: register bars directly with Explorer as appbars and suspend topbar's own drag snapping (#3875)
+    (Opt::WinSnap, "topbar-win-snap.txt"), // 1: suspend topbar's own drag snapping (#3875)
     (Opt::VramWidget, "topbar-widget-vram.txt"), // (#3858)
     (Opt::NoAlwaysOnTopBorder, "topbar-no-aot-border.txt"), // 1: no accent border on always-on-top windows (#3943)
     (Opt::OpaqueMaximized, "topbar-opaque-maximized.txt"), // 1: bar turns 100% opaque while a window is maximized on its monitor (#4153)
@@ -292,12 +292,18 @@ thread_local! {
 pub(crate) static SCALE_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3F80_0000); // 1.0f32 shared across worker threads
 // ---------- taskbar / appbar ----------
 pub(crate) const FCELL: i32 = 38;
-/// The first arm that matches takes a tick: HOST_TIMER was once 45, a number `bar_timer` uses for a drag, and never ran.
-#[test]
-fn named_bar_timers_do_not_reuse_a_number_of_bar_timer() {
-    let used: Vec<usize> = include_str!("bar_timer.rs").split("wp == ").skip(1)
-        .filter_map(|s| s.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()).collect();
-    assert!(used.contains(&45));
-    let named = [HOST_TIMER, FLASH_TIMER, DIM_TIMER, LANG_TIMER, UNLOCK_TIMER, tray::hover::TIMER, EJECT_TIMER, TASKBAR_REHIDE_TIMER];
-    for (i, t) in named.iter().enumerate() { assert!(!used.contains(t) && !named[..i].contains(t), "{t}"); }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The first arm that matches takes a tick: HOST_TIMER was once 45, a number `bar_timer` uses for a drag, and never ran.
+    #[test]
+    fn named_bar_timers_do_not_reuse_a_number_of_bar_timer() {
+        let used: Vec<usize> = include_str!("bar_timer.rs").split("wp == ").skip(1)
+            .filter_map(|s| s.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()).collect();
+        assert!(used.contains(&45));
+        let named = [HOST_TIMER, FLASH_TIMER, DIM_TIMER, LANG_TIMER, UNLOCK_TIMER, tray::hover::TIMER, EJECT_TIMER, TASKBAR_REHIDE_TIMER, placement::WORK_AREA_TIMER];
+        for (i, t) in named.iter().enumerate() { assert!(!used.contains(t) && !named[..i].contains(t), "{t}"); }
+    }
 }

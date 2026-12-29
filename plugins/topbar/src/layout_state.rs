@@ -227,13 +227,11 @@ pub(crate) unsafe fn bar_layout(hwnd: HWND) -> Layout {
 /// Registers the bar as an appbar with explorer (again after explorer restarts: its list starts empty).
 pub(crate) unsafe fn appbar_new(hwnd: HWND) {
     OWN_APPBAR.store(hwnd as isize, Relaxed); // before ABM_NEW: without Explorer the message loops back before BAR is stored
-    if !placement::explorer_appbar::enabled() {
-        let mut ab = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: hwnd, uCallbackMessage: CALLBACK, ..zeroed() };
-        SHAppBarMessage(ABM_NEW, &mut ab);
-    }
-    LAST_APPBAR.set((u32::MAX, 0, 0, 0, 0));
-    taskbar::note_explorer(tray()[0]);
-    watch_explorer(hwnd, EXP_TRAY.get());
+    let tray = find_other("Shell_TrayWnd");
+    taskbar::note_explorer(tray);
+    watch_explorer(hwnd, tray);
+    placement::reset_legacy_appbar();
+    placement::explorer_appbar::register(hwnd, CALLBACK);
 }
 
 pub(crate) const ATTENTION_CHANGED: u32 = WM_APP + 38;

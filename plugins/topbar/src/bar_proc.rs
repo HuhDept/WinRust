@@ -98,8 +98,9 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         }
         WM_PAINT => paint(hwnd),
         WM_ERASEBKGND => return 1,
+        WM_TIMER if wp == WORK_AREA_TIMER => on_work_area_timer(hwnd),
         WM_TIMER => bar_timer::on_timer(hwnd, wp),
-        EXPLORER_GONE => explorer_gone(hwnd),
+        EXPLORER_GONE => explorer_gone(hwnd, wp as u32),
         CLOSE_HOST => if wp == 0 { release_host(hwnd); } else { restore_host(); },
         ATTENTION_CHANGED => sync_attention(hwnd),
         DIM_CHANGED => dim::sync(hwnd),
@@ -196,13 +197,9 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         WM_MOUSEMOVE | WM_MOUSELEAVE | WM_MOUSEWHEEL | WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_LBUTTONUP | WM_CAPTURECHANGED => {
             bar_input::on_input(hwnd, msg, wp, lp);
         }
-        CALLBACK => {
-            if wp == ABN_FULLSCREENAPP as usize {
-                fs_update(hwnd);
-            } else if wp == ABN_POSCHANGED as usize && (placement::explorer_appbar::manages_hwnd(hwnd) || work_area_drifted()) && may_fix_drift() {
-                placement::explorer_appbar::invalidate_pos(hwnd); place(hwnd);
-            }
-        }
+        CALLBACK if wp == ABN_FULLSCREENAPP as usize => fs_update(hwnd),
+        CALLBACK if wp == ABN_POSCHANGED as usize => schedule_primary_pos_check(hwnd),
+        CALLBACK => {}
         WM_DPICHANGED => {
             // An auto-hidden bar waits past the edge of its monitor. With another monitor there at a different scale, every
             // slide crosses between them and sends this, though no display changed: closing the panels shut Start the moment
@@ -212,22 +209,14 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 fs_update(hwnd);
                 return 0;
             }
-            fly::close_now();
-            liquid::refresh(hwnd);
-            reset_drift_gate();
-            DISPLAY_AT.set(now_ms());
-            barmon::apply();
+            placement::on_display_reset(hwnd);
             apply_main_scale(s);
             place(hwnd);
             fs_update(hwnd);
         }
         WM_DISPLAYCHANGE => {
             snapview::invalidate_monitors();
-            fly::close_now();
-            liquid::refresh(hwnd);
-            reset_drift_gate();
-            DISPLAY_AT.set(now_ms());
-            barmon::apply(); // the chosen monitor may have come, gone or moved
+            placement::on_display_reset(hwnd); // the chosen monitor may have come, gone or moved
             island::update();
             if !apply_main_scale(main_bar_scale()) {
                 second::clear_icons();
@@ -244,7 +233,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         }
         WM_SETTINGCHANGE if wp == SPI_SETWORKAREA as usize => {
             hide_taskbar_if_shown();
-            if work_area_drifted() && may_fix_drift() { fix_work_area_drift(hwnd); }
+            schedule_work_area_check(hwnd);
         }
         // ensure_hide_minimized uses fWinIni = 0 and checks ARW_HIDE first, so this never re-enters.
         WM_SETTINGCHANGE if startup::is_window_metrics_change(wp, lp) && !EXPLORER_UP.load(Relaxed) => {
@@ -255,19 +244,15 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         0x0218 if on_power_broadcast(hwnd, wp) => return 1, // WM_POWERBROADCAST
         WM_DESTROY => {
             taskbar::begin_shutdown();
+            cancel_work_area_check(hwnd);
             snapview::stop();
             tiler::close(); always_on_top::cleanup(); dim::shutdown(hwnd); outside_click::shutdown(); // the tiled windows go back where they were
             liquid::stop(); shelf::release(); mac::release_unused();
             lang::stop(); desk_icons::reset(); popups::stop_desktop_watch();
             drop_target::uninstall(hwnd);
             notify_ui::on_destroy();
-            let [l, t, r, b] = tray::appbar::on_bar_destroy(barmon::rect());
-            if !placement::explorer_appbar::remove(hwnd) {
-                let mut ab = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: hwnd, ..zeroed() };
-                SHAppBarMessage(ABM_REMOVE, &mut ab);
-                set_work_area(RECT { left: l, top: t, right: r, bottom: b }); // ours: give the strip back
-            }
-            second::release(); paint::start_icon::release();
+            placement::destroy_appbar(hwnd);
+            paint::start_icon::release();
             release_host(hwnd); touchpad::give_back(); system_theme::restore_at_exit();
             show_taskbar(OLD_STATE.get());
             forget_taskbar_state();
