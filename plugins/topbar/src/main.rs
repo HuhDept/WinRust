@@ -97,7 +97,7 @@ mod popups;
 mod outside_click;
 mod switcher;
 mod switcher_hover; // when an Alt+Tab hover may take the selection
-mod taskbar;
+mod taskbar; mod taskbar_busy;
 mod taskbar_rehide;
 mod placement;
 mod desk_icons;

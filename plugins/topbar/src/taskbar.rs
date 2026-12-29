@@ -88,7 +88,8 @@ unsafe fn sync_recheck_timer(bar: HWND, now: u64) {
 
 unsafe fn reconcile_one_taskbar(t: HWND) {
     ask_state(t, ABS_AUTOHIDE as usize);
-    if IsWindowVisible(t) != 0 { ShowWindow(t, SW_HIDE); }
+    // ShowWindow waits for the window's own thread
+    if IsWindowVisible(t) != 0 { if taskbar_busy::busy() { ShowWindowAsync(t, SW_HIDE); } else { ShowWindow(t, SW_HIDE); } }
     let hidden = IsWindowVisible(t) == 0;
     REHIDE_SLOTS.with_borrow_mut(|slots| finish_reconcile_slot(slots, t as isize, hidden));
 }
@@ -173,6 +174,8 @@ unsafe fn taskbar_state(hwnd: HWND) -> usize {
 }
 /// Puts taskbar `hwnd` into the mode `want`, asking Explorer once for a state it does not take.
 unsafe fn ask_state(hwnd: HWND, want: usize) {
+    // catch_up asks later. On the way out there is no later, but with nothing saved the bar never changed the mode
+    if taskbar_busy::busy() && (!RESTORING.get() || saved_taskbar_state().is_none()) { return; }
     let cur = taskbar_state(hwnd);
     let asked = ASKED.with_borrow(|m| m.get(&(hwnd as isize)).copied());
     if let Some(s) = state_to_set(cur, want, asked) {
@@ -213,7 +216,7 @@ pub(super) fn forget_taskbar_state() { let _ = winrust_common::user_fs::remove_f
 pub(super) unsafe fn remember_taskbar_state() -> usize {
     if let Some(s) = saved_taskbar_state() { return s; }
     let tb = tray()[0];
-    if tb.is_null() { return ABS_ALWAYSONTOP as usize; }
+    if tb.is_null() || taskbar_busy::busy() { return ABS_ALWAYSONTOP as usize; }
     let mut ab: APPBARDATA = zeroed();
     ab.cbSize = size_of::<APPBARDATA>() as u32; ab.hWnd = tb;
     let s = SHAppBarMessage(ABM_GETSTATE, &mut ab);

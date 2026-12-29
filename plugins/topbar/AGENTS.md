@@ -113,6 +113,8 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `switcher.rs` | the Alt+Tab grid. |
 | `system_theme.rs` | the only writer of Windows' light/dark switches: follows the bar theme (under Caelestia, the wallpaper colours) and restores them on exit. |
 | `taskbar.rs` | hiding the stock Windows taskbar and bringing it back. |
+| `taskbar_busy.rs` | what the bar wants from Explorer's taskbar while that takes no messages (a sign-in): not waited for, asked later. |
+| `startup/late.rs` | the start-up work that waits until the bar is on the screen. Put new work there unless the first picture needs it. |
 | `thumbs/` | window cards with live DWM previews for Alt+Tab and app-button hover (#92) (`mod.rs`, `cards.rs`, `icons.rs`, `preview_click.rs`, `preview_draw.rs`, `preview_state.rs`, `preview_wnd.rs`, `thumbs_tests.rs`). |
 | `touchpad/` | the swipes taken over from Explorer (`mod.rs`, `setting.rs`, `input.rs`): while the bar runs it sets those directions to "Nothing" in Windows' setting and tells Explorer (its settings cache, as Settings does), the user's values come back on exit / `--restore`; Raw Input, frames, acting on a swipe. `live_swipe_setting` (ignored; two tests, one with a hidden window in the bar's place) tests the close, kill and restore paths against the real registry and Explorer. |
 | `tray/appbar.rs` | third-party AppBar registry, `APPBARDATAV2` wire handling, and work-area stacking when Explorer is absent (#2706). |

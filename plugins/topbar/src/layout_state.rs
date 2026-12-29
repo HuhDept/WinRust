@@ -229,7 +229,7 @@ pub(crate) unsafe fn appbar_new(hwnd: HWND) {
     OWN_APPBAR.store(hwnd as isize, Relaxed); // before ABM_NEW: without Explorer the message loops back before BAR is stored
     if !placement::explorer_appbar::enabled() {
         let mut ab = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: hwnd, uCallbackMessage: CALLBACK, ..zeroed() };
-        SHAppBarMessage(ABM_NEW, &mut ab);
+        taskbar_busy::ask_appbar(ABM_NEW, &mut ab);
     }
     LAST_APPBAR.set((u32::MAX, 0, 0, 0, 0));
     taskbar::note_explorer(tray()[0]);
