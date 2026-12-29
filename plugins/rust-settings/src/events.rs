@@ -119,7 +119,9 @@ pub(crate) unsafe fn on_refresh_timer(hwnd: HWND) -> LRESULT {
         }
         // not in the middle of a scroll: reading the rows would stall a frame
         if page != APPS_PAGE && !home && !fx::FX.with_borrow(|f| f.moving()) {
-            refresh_page(hwnd); // the pages whose values change by themselves
+            poll_page(hwnd); // the pages whose values change by themselves
+        } else {
+            stale();
         }
         SetTimer(hwnd, 2, 4000, None);
         0

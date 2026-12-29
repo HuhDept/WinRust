@@ -16,6 +16,8 @@ thread_local! {
 }
 
 pub(super) fn forget_frame() { STILL.set(None); SCROLL.set(None); }
+/// The window shows a finished frame and nothing was reported to have changed since.
+pub(super) fn settled() -> bool { STILL.get().is_some() }
 
 pub(crate) unsafe fn invalidate_scroll(hwnd: HWND) {
     if let Some((w, h, dpi)) = STILL.get() && !NAV_DIRTY.get() && READY.get().is_none() {
