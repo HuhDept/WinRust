@@ -232,6 +232,27 @@ pub(super) unsafe fn is_remote_fg_window(fg: HWND, pid: u32, class: &str, exe_fi
     })
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum AltTabAction {
+    PassDownstream(LRESULT),
+    StepSwitcher,
+    Swallow,
+}
+
+/// Decides how `kb_hook` handles `Alt+Tab` without Ctrl. While the switcher is closed, `downstream` carries
+/// `CallNextHookEx`'s return value so keyboard-grab hooks win before topbar opens its switcher (#4480).
+pub(super) fn alt_tab_action(switching: bool, down: bool, downstream: Option<LRESULT>) -> AltTabAction {
+    if switching {
+        return if down { AltTabAction::StepSwitcher } else { AltTabAction::Swallow };
+    }
+    let r = downstream.unwrap_or(0);
+    if r != 0 || !down {
+        AltTabAction::PassDownstream(r)
+    } else {
+        AltTabAction::StepSwitcher
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
