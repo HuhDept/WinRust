@@ -1094,6 +1094,8 @@
 "rust_settings.clicking_a_multi_window_button_shows_pre" = "여러 창 버튼을 클릭하면 미리보기를 표시합니다"
 "rust_settings.applies_when_grouped_icon_click_is_defau" = "그룹화된 아이콘 클릭이 기본값일 때 적용됩니다"
 "rust_settings.delay_before_previews_and_tips" = "미리보기 및 팁 표시 지연 시간"
+"rust_settings.peek_full_window_when_hovering_a_preview_card" = "미리 보기 카드에 마우스를 올리면 창 전체 크기 미리 보기"
+"rust_settings.like_windows_aero_peek_shows_the_live_window" = "Windows Aero Peek처럼 포인터가 벗어날 때까지 실시간 창을 다른 창 위에 표시합니다."
 "rust_settings.middle_click_on_a_button" = "버튼 가운데 클릭"
 "rust_settings.wheel_over_a_button" = "단추 위에서 휠 돌리기"
 "rust_settings.wheel_off" = "끔"

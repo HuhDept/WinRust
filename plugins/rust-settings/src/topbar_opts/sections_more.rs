@@ -164,6 +164,8 @@ fn windows_rows() -> Vec<Row> {
         sw_h::<37>(tr!("rust_settings.clicking_a_multi_window_button_shows_pre"),
             tr!("rust_settings.applies_when_grouped_icon_click_is_defau")),
         ch::<16>(tr!("rust_settings.delay_before_previews_and_tips")),
+        sw_h::<119>(tr!("rust_settings.peek_full_window_when_hovering_a_preview_card"),
+            tr!("rust_settings.like_windows_aero_peek_shows_the_live_window")),
         ch::<18>(tr!("rust_settings.middle_click_on_a_button")),
         ch::<37>(tr!("rust_settings.wheel_over_a_button")),
         sw_h::<116>(tr!("rust_settings.wheel_cycle_windows"),

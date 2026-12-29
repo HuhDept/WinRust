@@ -716,6 +716,8 @@
 "topbar.clicking_a_button_with_several_windows_s" = "Mengklik tombol dengan beberapa jendela menampilkan pratinjau"
 "topbar.default_mode_only" = "Hanya mode bawaan"
 "topbar.delay_before_previews_and_tips" = "Jeda sebelum pratinjau dan tips"
+"topbar.peek_full_window_when_hovering_a_preview_card" = "Pratinjau jendela penuh saat mengarahkan kursor ke kartu pratinjau"
+"topbar.like_windows_aero_peek" = "seperti Windows Aero Peek"
 "topbar.drag_to_reorder_window_previews" = "Seret untuk mengurutkan ulang pratinjau jendela"
 "topbar.grouped_icon_click" = "Klik ikon berkelompok"
 "topbar.middle_click_on_a_button" = "Klik tengah pada tombol"

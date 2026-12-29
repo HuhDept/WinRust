@@ -1022,6 +1022,8 @@
 "rust_settings.clicking_a_multi_window_button_shows_pre" = "Mengklik tombol banyak jendela menampilkan pratinjau"
 "rust_settings.applies_when_grouped_icon_click_is_defau" = "Berlaku saat Klik ikon berkelompok diatur ke Default"
 "rust_settings.delay_before_previews_and_tips" = "Jeda sebelum pratinjau dan tips"
+"rust_settings.peek_full_window_when_hovering_a_preview_card" = "Pratinjau jendela penuh saat mengarahkan kursor ke kartu pratinjau"
+"rust_settings.like_windows_aero_peek_shows_the_live_window" = "Seperti Windows Aero Peek: menampilkan jendela langsung di atas jendela lain hingga kursor menjauh."
 "rust_settings.middle_click_on_a_button" = "Klik tengah pada tombol"
 "rust_settings.wheel_changes_the_volume_only_over_the_s" = "Roda mouse mengubah volume hanya di atas ikon suara"
 "rust_settings.wheel_on_the_left_half_of_the_bar_change" = "Roda mouse di separuh kiri bar mengubah kecerahan"

@@ -983,6 +983,8 @@
 "rust_settings.clicking_a_multi_window_button_shows_pre" = "النقر على زر متعدد النوافذ يُظهر المعاينات"
 "rust_settings.applies_when_grouped_icon_click_is_defau" = "ينطبق عندما يكون «النقر على الأيقونة المجمّعة» على «الافتراضي»"
 "rust_settings.delay_before_previews_and_tips" = "التأخير قبل المعاينات والتلميحات"
+"rust_settings.peek_full_window_when_hovering_a_preview_card" = "معاينة النافذة بالحجم الكامل عند التمرير فوق بطاقة المعاينة"
+"rust_settings.like_windows_aero_peek_shows_the_live_window" = "مثل Aero Peek في Windows: يعرض النافذة المباشرة فوق النوافذ الأخرى حتى يغادر المؤشر."
 "rust_settings.middle_click_on_a_button" = "النقر الأوسط على زر"
 "rust_settings.wheel_over_a_button" = "عجلة التمرير فوق زر"
 "rust_settings.wheel_off" = "إيقاف"

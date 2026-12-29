@@ -1022,6 +1022,8 @@
 "rust_settings.clicking_a_multi_window_button_shows_pre" = "Il clic su un pulsante con più finestre mostra le anteprime"
 "rust_settings.applies_when_grouped_icon_click_is_defau" = "Si applica quando Clic su icona raggruppata è Predefinito"
 "rust_settings.delay_before_previews_and_tips" = "Ritardo prima di anteprime e suggerimenti"
+"rust_settings.peek_full_window_when_hovering_a_preview_card" = "Mostra la finestra a schermo intero al passaggio su una scheda di anteprima"
+"rust_settings.like_windows_aero_peek_shows_the_live_window" = "Come Aero Peek di Windows: mostra la finestra dal vivo sopra le altre finché il puntatore non si sposta."
 "rust_settings.middle_click_on_a_button" = "Clic centrale su un pulsante"
 "rust_settings.wheel_over_a_button" = "Rotellina su un pulsante"
 "rust_settings.wheel_off" = "No"

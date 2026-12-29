@@ -1024,6 +1024,8 @@
 "rust_settings.clicking_a_multi_window_button_shows_pre" = "Kliknięcie przycisku z wieloma oknami pokazuje podglądy"
 "rust_settings.applies_when_grouped_icon_click_is_defau" = "Działa, gdy „Kliknięcie zgrupowanej ikony” to Domyślnie"
 "rust_settings.delay_before_previews_and_tips" = "Opóźnienie podglądów i podpowiedzi"
+"rust_settings.peek_full_window_when_hovering_a_preview_card" = "Podgląd pełnego okna po najechaniu na kartę podglądu"
+"rust_settings.like_windows_aero_peek_shows_the_live_window" = "Jak Windows Aero Peek: pokazuje żywe okno nad innymi, dopóki kursor nie opuści karty."
 "rust_settings.middle_click_on_a_button" = "Środkowy przycisk na ikonie"
 "rust_settings.wheel_over_a_button" = "Kółko nad przyciskiem"
 "rust_settings.wheel_off" = "Wył."

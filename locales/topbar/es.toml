@@ -712,6 +712,8 @@
 "topbar.clicking_a_button_with_several_windows_s" = "Hacer clic en un botón con varias ventanas muestra vistas previas"
 "topbar.default_mode_only" = "solo en modo Por defecto"
 "topbar.delay_before_previews_and_tips" = "Retraso antes de las vistas previas y sugerencias"
+"topbar.peek_full_window_when_hovering_a_preview_card" = "Ver la ventana a tamaño completo al pasar sobre su vista previa"
+"topbar.like_windows_aero_peek" = "como Aero Peek de Windows"
 "topbar.drag_to_reorder_window_previews" = "Arrastrar para reordenar las vistas previas de ventanas"
 "topbar.grouped_icon_click" = "Clic en icono agrupado"
 "topbar.middle_click_on_a_button" = "Clic central en un botón"

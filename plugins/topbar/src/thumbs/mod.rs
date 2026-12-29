@@ -129,6 +129,7 @@ pub(crate) fn card_at(rects: &[RECT], x: i32, y: i32) -> Option<usize> {
 mod cards;
 mod dirty;
 mod icons;
+mod peek;
 mod preview_draw;
 mod preview_state;
 mod preview_click;
@@ -141,6 +142,7 @@ pub(crate) use dirty::{card_paint_pad, clamp_paint_rect, inflate_rect, invalidat
 #[cfg(test)]
 pub(crate) use dirty::dirty_cards_rect;
 pub(crate) use icons::{Thumbnail, clear_exe_cards, next_card, take_exe_icons, unregister};
+pub(crate) use peek::{cancel_global as cancel_peek, shutdown as shutdown_peek};
 pub(crate) use preview_state::{PVWND, mouse_down};
 pub(crate) use preview_wnd::{hide_preview, preview_of, preview_open_on_bar, preview_open_on_primary, pv_hot_on, pv_proc, show_preview, show_preview_on, show_preview_pinned};
 

@@ -716,6 +716,8 @@
 "topbar.clicking_a_button_with_several_windows_s" = "Kliknięcie przycisku z kilkoma oknami pokazuje podglądy"
 "topbar.default_mode_only" = "Tylko w trybie domyślnym"
 "topbar.delay_before_previews_and_tips" = "Opóźnienie podglądów i podpowiedzi"
+"topbar.peek_full_window_when_hovering_a_preview_card" = "Podgląd pełnego okna po najechaniu na kartę podglądu"
+"topbar.like_windows_aero_peek" = "jak Windows Aero Peek"
 "topbar.drag_to_reorder_window_previews" = "Zmieniaj kolejność podglądów okien przeciąganiem"
 "topbar.grouped_icon_click" = "Kliknięcie zgrupowanej ikony"
 "topbar.middle_click_on_a_button" = "Środkowy przycisk na ikonie"

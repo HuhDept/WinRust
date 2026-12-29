@@ -1016,6 +1016,8 @@
 "rust_settings.clicking_a_multi_window_button_shows_pre" = "点击多窗口按钮时显示预览"
 "rust_settings.applies_when_grouped_icon_click_is_defau" = "仅在“默认（预览）”模式生效"
 "rust_settings.delay_before_previews_and_tips" = "预览和提示延迟"
+"rust_settings.peek_full_window_when_hovering_a_preview_card" = "悬停预览卡片时全尺寸预览窗口"
+"rust_settings.like_windows_aero_peek_shows_the_live_window" = "类似 Windows Aero Peek：在指针移开前将实时窗口显示在其他窗口上方。"
 "rust_settings.middle_click_on_a_button" = "中键点击按钮"
 "rust_settings.wheel_over_a_button" = "按钮上滚动滚轮"
 "rust_settings.wheel_off" = "关"

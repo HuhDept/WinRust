@@ -990,6 +990,8 @@
 "rust_settings.clicking_a_multi_window_button_shows_pre" = "Прев’ю при кліку на групу"
 "rust_settings.applies_when_grouped_icon_click_is_defau" = "Працює в режимі «Типово (прев’ю)»"
 "rust_settings.delay_before_previews_and_tips" = "Затримка прев’ю й підказок"
+"rust_settings.peek_full_window_when_hovering_a_preview_card" = "Повнорозмірний перегляд вікна при наведенні на прев’ю"
+"rust_settings.like_windows_aero_peek_shows_the_live_window" = "Як Windows Aero Peek: показує живе вікно поверх інших, доки курсор не піде."
 "rust_settings.middle_click_on_a_button" = "Середній клік по кнопці"
 "rust_settings.wheel_over_a_button" = "Коліщатко над кнопкою"
 "rust_settings.wheel_off" = "Вимк."

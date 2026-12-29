@@ -255,6 +255,8 @@
 "topbar.open_or_bring_it_here" = "Otevřít/přesunout sem"
 "topbar.alt_tab_uses_the_mouse_pointer_s_monitor" = "Alt+Tab používá monitor s ukazatelem myši"
 "topbar.delay_before_previews_and_tips" = "Prodleva před náhledy a popisky"
+"topbar.peek_full_window_when_hovering_a_preview_card" = "Náhled celého okna při najetí na kartu náhledu"
+"topbar.like_windows_aero_peek" = "jako Windows Aero Peek"
 "topbar.middle_click_on_a_button" = "Kliknutí prostředním tlačítkem na tlačítko aplikace"
 "topbar.open_new_instance" = "Otevřít novou instanci"
 "topbar.do_nothing" = "Nedělat nic"

@@ -431,6 +431,8 @@
 "topbar.clicking_a_button_with_several_windows_s" = "여러 창이 있는 단추를 클릭하면 미리 보기 표시"
 "topbar.default_mode_only" = "기본값 모드에서만"
 "topbar.delay_before_previews_and_tips" = "미리 보기 및 도움말 표시 지연 시간"
+"topbar.peek_full_window_when_hovering_a_preview_card" = "미리 보기 카드에 마우스를 올리면 창 전체 크기 미리 보기"
+"topbar.like_windows_aero_peek" = "Windows Aero Peek처럼 표시"
 "topbar.grouped_icon_click" = "그룹 아이콘 클릭"
 "topbar.middle_click_on_a_button" = "단추에서 마우스 가운데 클릭"
 "topbar.open_new_instance" = "새 인스턴스 열기"

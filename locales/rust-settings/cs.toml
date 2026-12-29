@@ -1076,6 +1076,8 @@
 "rust_settings.clicking_a_multi_window_button_shows_pre" = "Kliknutí na tlačítko s více okny zobrazí náhledy"
 "rust_settings.applies_when_grouped_icon_click_is_defau" = "Platí, když je Kliknutí na seskupenou ikonu nastaveno na Výchozí"
 "rust_settings.delay_before_previews_and_tips" = "Prodleva před náhledy a popisky"
+"rust_settings.peek_full_window_when_hovering_a_preview_card" = "Náhled celého okna při najetí na kartu náhledu"
+"rust_settings.like_windows_aero_peek_shows_the_live_window" = "Jako Windows Aero Peek: zobrazí živé okno nad ostatními, dokud ukazatel neodejde."
 "rust_settings.middle_click_on_a_button" = "Prostřední tlačítko na ikoně"
 "rust_settings.wheel_over_a_button" = "Kolečko nad tlačítkem"
 "rust_settings.wheel_off" = "Vypnuto"

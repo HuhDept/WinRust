@@ -691,6 +691,8 @@
 "topbar.clicking_a_button_with_several_windows_s" = "النقر على زر بعدة نوافذ يعرض معاينات"
 "topbar.default_mode_only" = "الوضع الافتراضي فقط"
 "topbar.delay_before_previews_and_tips" = "التأخير قبل المعاينات والتلميحات"
+"topbar.peek_full_window_when_hovering_a_preview_card" = "معاينة النافذة بالحجم الكامل عند التمرير فوق بطاقة المعاينة"
+"topbar.like_windows_aero_peek" = "مثل Aero Peek في Windows"
 "topbar.drag_to_reorder_window_previews" = "اسحب لإعادة ترتيب معاينات النوافذ"
 "topbar.grouped_icon_click" = "النقر على الأيقونة المجمّعة"
 "topbar.middle_click_on_a_button" = "النقر الأوسط على زر"

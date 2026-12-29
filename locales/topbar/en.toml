@@ -716,6 +716,8 @@
 "topbar.clicking_a_button_with_several_windows_s" = "Clicking a button with several windows shows previews"
 "topbar.default_mode_only" = "Default mode only"
 "topbar.delay_before_previews_and_tips" = "Delay before previews and tips"
+"topbar.peek_full_window_when_hovering_a_preview_card" = "Peek full window when hovering a preview card"
+"topbar.like_windows_aero_peek" = "like Windows Aero Peek"
 "topbar.drag_to_reorder_window_previews" = "Drag to reorder window previews"
 "topbar.grouped_icon_click" = "Grouped icon click"
 "topbar.middle_click_on_a_button" = "Middle click on a button"
