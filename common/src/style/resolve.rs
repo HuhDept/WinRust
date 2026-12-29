@@ -9,6 +9,7 @@ use super::{
     presets::preset_for,
     spec::{CardAnchor, OnAccentMode, PaletteSource, ResolvedTheme, UserOverrides},
     sys_ctx::SystemHighContrastPalette,
+    typography::TypeScale,
 };
 
 /// Dynamic environment inputs needed to resolve adaptive/wallpaper-driven defaults.
@@ -118,10 +119,14 @@ pub fn resolve_with_ctx(
         _ => (pal, ExtendedPalette::derive_from(pal, light, on_accent, card_anchor, bar_surface, window_chrome)),
     };
 
+    let font = pick_clone(preset.chrome.font, &saved.font, &user.font);
+    let type_scale = TypeScale::derive_from(&font, window_chrome, bar_surface);
+
     ResolvedTheme {
         style,
         pal,
         extended_palette,
+        type_scale,
         light,
         palette_source,
         on_accent,
@@ -138,7 +143,7 @@ pub fn resolve_with_ctx(
             user.flyout_shadow_in_light,
         ),
         corners: pick_copy(preset.chrome.corners, saved.corners, user.corners),
-        font: pick_clone(preset.chrome.font, &saved.font, &user.font),
+        font,
         icon_look: pick_copy(preset.chrome.icon_look, saved.icon_look, user.icon_look),
         allow_app_light_dark_toggle: pick_copy(
             preset.chrome.allow_app_light_dark_toggle,
