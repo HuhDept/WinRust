@@ -166,6 +166,12 @@ pub fn portable_device_list() -> Vec<PortableDevice> {
     devices
 }
 
+/// Enumerates connected portable devices on a background STA worker thread.
+pub fn fetch_portable_devices() -> (Vec<PortableDevice>, Vec<(PathBuf, PortablePidl)>) {
+    let Ok(_ole) = StaOleGuard::init() else { return (vec![], vec![]); };
+    unsafe { enumerate_portable_devices() }
+}
+
 
 /// The devices under This PC that are not drives (no file-system path): phones, cameras, media players.
 pub fn portable_devices() -> Vec<String> {
