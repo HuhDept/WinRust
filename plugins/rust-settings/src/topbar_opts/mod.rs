@@ -592,6 +592,29 @@ mod tests {
     }
 
     #[test]
+    fn island_size_choice_id_is_unique_round_trips_and_resets() {
+        let (labels, _) = choices(36);
+        assert_eq!(labels, ["80%", "100%", "125%", "150%", "180%"]);
+        let island_rows = sections::rows_for(cards::TopbarView::Island);
+        assert!(island_rows.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Cycle(_, _, Op::BarOpt(36))))));
+        assert!(include_str!("editors.rs").contains("ISLAND_SIZE_FILE"));
+        assert_eq!(editors::island_size_percent(0), 100);
+        assert_eq!(editors::island_size_percent(1), 80);
+        assert_eq!(editors::island_size_percent(4), 180);
+
+        let dir = std::env::temp_dir().join(format!("wr_island_size_opt_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(read_opt_in(&dir, editors::ISLAND_SIZE_FILE), None);
+        write_opt_in(&dir, editors::ISLAND_SIZE_FILE, 3);
+        assert_eq!(read_opt_in(&dir, editors::ISLAND_SIZE_FILE), Some(3));
+        write_opt_in(&dir, editors::ISLAND_SIZE_FILE, 0);
+        assert_eq!(read_opt_in(&dir, editors::ISLAND_SIZE_FILE), None);
+        assert!(!dir.join(editors::ISLAND_SIZE_FILE).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn bar_monitor_follows_the_main_one_until_a_display_is_picked() {
         let devices = [r"\\.\DISPLAY1".to_string(), r"\\.\DISPLAY2".to_string()];
         let index = |stored| editors::bar_monitor_index(stored, &devices);
