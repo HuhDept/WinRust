@@ -12,6 +12,8 @@ const APPS_BACKUP_NAME: &str = "topbar-apps-theme.txt";
 
 /// The colour stamp Windows was last switched to match under Caelestia.
 static FOLLOWED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+/// Set when the bar is closing: the frame's thread must not switch Windows again. Read and written under `FOLLOWED`.
+static EXITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 thread_local! {
     static LAST_LIGHT: Cell<Option<bool>> = const { Cell::new(None) };
@@ -122,7 +124,7 @@ pub(crate) fn follow(stamp: &str, light: bool) -> bool {
         return false;
     }
     let mut followed = FOLLOWED.lock().unwrap_or_else(|e| e.into_inner());
-    if followed.as_deref() == Some(stamp) {
+    if EXITING.load(std::sync::atomic::Ordering::Relaxed) || followed.as_deref() == Some(stamp) {
         return false;
     }
     let system = set_saved(KEY, BACKUP_NAME, light as u32);
@@ -139,6 +141,16 @@ pub(crate) fn follow(stamp: &str, light: bool) -> bool {
 pub(crate) fn restore_apps() {
     *FOLLOWED.lock().unwrap_or_else(|e| e.into_inner()) = None;
     give_back(APPS_KEY, APPS_BACKUP_NAME);
+}
+
+/// Clean exit: restores, and `follow` does nothing from here on.
+pub(crate) fn restore_at_exit() {
+    {
+        // waits for a `follow` that is writing now; the next one sees the flag
+        let _followed = FOLLOWED.lock().unwrap_or_else(|e| e.into_inner());
+        EXITING.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    restore();
 }
 
 /// Restores the user's pre-topbar values on clean exit or `--restore`.
