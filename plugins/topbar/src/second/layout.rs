@@ -181,22 +181,19 @@ pub(super) fn entries() -> Vec<Entry> {
 pub(super) unsafe fn shown(w: HWND) -> Vec<usize> {
     let mods = modules_of(w);
     let list_entries = entries();
-    let mut list = if is_extra(w) {
+    let list = if is_extra(w) {
         let own_only = crate::opt(crate::Opt::OwnMonitor) != 0;
         let keep = |i: usize| {
             if i == 0 { return mods.start; }
             let e = list_entries[i];
             if own_only && e.mon != 0 { return false; }
-            if e.running { mods.windows || (mods.pins && e.pin.is_some()) } else { mods.pins && e.pin.is_some() }
+            (e.running && mods.windows) || (mods.pins && e.pin.is_some())
         };
         (0..list_entries.len()).filter(|&i| keep(i)).collect()
     } else {
         let own = if crate::opt(crate::Opt::OwnMonitor) != 0 { Some(crate::mon_id(super::monitor_of(w).unwrap_or_else(|| MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST)))) } else { None };
         pick(&list_entries, own, !mods.start, !mods.pins)
     };
-    if !mods.windows && !is_extra(w) {
-        list.retain(|&i| i == 0 || (mods.pins && list_entries.get(i).is_some_and(|e| e.pin.is_some())));
-    }
     search::placed_for(list, mods.search)
 }
 
@@ -231,9 +228,13 @@ pub(super) unsafe fn slots_for(w: HWND, width: i32, list: &[usize], side: i32) -
         return row_slots(width, list.len(), gap, sc(16), sc(BTN_W + crate::spacing_delta()), side, i18n::style::align_left());
     }
     let own = crate::opt(crate::Opt::OwnMonitor) != 0;
+    let extra = is_extra(w);
     let labeled: Vec<bool> = BTNS.with_borrow(|btns| {
         list.iter()
-            .map(|&i| i > 0 && btns.get(i).is_some_and(|b| !(own && b.mon == 0 || b.wins.is_empty())))
+            .map(|&i| i > 0 && btns.get(i).is_some_and(|b| {
+                let away = own && if extra { b.mon != 0 } else { b.mon == 0 };
+                !(away || b.wins.is_empty())
+            }))
             .collect()
     });
     let labeled_n = labeled.iter().filter(|&&on| on).count() as i32;

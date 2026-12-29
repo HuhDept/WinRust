@@ -33,7 +33,7 @@ pub(super) unsafe fn real_bar(m: [i32; 4]) -> [i32; 4] {
 
 /// Real-pixel rectangle for an extra panel on the main bar's monitor, avoiding perpendicular corner overlap.
 unsafe fn real_bar_extra(m: [i32; 4], panel: crate::panels::Panel, main_edge: workarea::Edge, all_extra: &[crate::panels::Panel]) -> [i32; 4] {
-    let mon = MonitorFromPoint(POINT { x: (m[0] + m[2]) / 2, y: (m[1] + m[3]) / 2 }, MONITOR_DEFAULTTONEAREST);
+    let mon = MonitorFromPoint(POINT { x: m[0] + (m[2] - m[0]) / 2, y: m[1] + (m[3] - m[1]) / 2 }, MONITOR_DEFAULTTONEAREST);
     let ctx = SetThreadDpiAwarenessContext(PER_MONITOR_V2 as _);
     let (mut dx, mut dy) = (96u32, 96u32);
     GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
@@ -46,7 +46,7 @@ unsafe fn real_bar_extra(m: [i32; 4], panel: crate::panels::Panel, main_edge: wo
         }
     }
     SCALE.set(scale);
-    SetThreadDpiAwarenessContext(ctx);
+    if !ctx.is_null() { SetThreadDpiAwarenessContext(ctx); }
     workarea::extra_bar_rect(m, size, panel.edge, &occupied)
 }
 
@@ -190,16 +190,19 @@ pub(crate) unsafe fn sync() {
             let class = wide("topbar_second");
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: hi, hCursor: LoadCursorW(null_mut(), IDC_ARROW), lpszClassName: class.as_ptr(), ..zeroed() });
             // made in this per-monitor aware context: at the monitor's real top left, placed in real pixels below
-            let mut made: Vec<(HWND, [i32; 4])> = want.iter().map(|&m| {
+            let mut made: Vec<(HWND, [i32; 4])> = want.iter().filter_map(|&m| {
                 let at = real_bar(m);
-                (CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_LAYERED, class.as_ptr(), null(), WS_POPUP, at[0], at[1], 1, 1, null_mut(), null_mut(), hi, null()), m)
+                let w = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_LAYERED, class.as_ptr(), null(), WS_POPUP, at[0], at[1], 1, 1, null_mut(), null_mut(), hi, null());
+                (!w.is_null()).then_some((w, m))
             }).collect();
             let mut extra_map = HashMap::new();
             for &p in &want_extra {
                 let at = real_bar_extra(main_mon, p, edge, &want_extra);
                 let w = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_LAYERED, class.as_ptr(), null(), WS_POPUP, at[0], at[1], 1, 1, null_mut(), null_mut(), hi, null());
-                made.push((w, main_mon));
-                extra_map.insert(w, p);
+                if !w.is_null() {
+                    made.push((w, main_mon));
+                    extra_map.insert(w, p);
+                }
             }
             BARS.set(made);
             EXTRA_META.set(extra_map);
@@ -208,10 +211,13 @@ pub(crate) unsafe fn sync() {
                 crate::drop_target::install(w);
             }
         } else {
-            // refresh module flags in place without recreating windows
-            let extra_hwnds: Vec<HWND> = bars().into_iter().filter(|(w, _)| is_extra(*w)).map(|b| b.0).collect();
+            // refresh module flags in place by matching each existing extra HWND on its edge
             EXTRA_META.with_borrow_mut(|map| {
-                for (w, &p) in extra_hwnds.into_iter().zip(&want_extra) { map.insert(w, p); }
+                for cur in map.values_mut() {
+                    if let Some(&updated) = want_extra.iter().find(|p| p.edge == cur.edge) {
+                        *cur = updated;
+                    }
+                }
             });
         }
         for (w, m) in bars() {
@@ -220,7 +226,7 @@ pub(crate) unsafe fn sync() {
                 crate::liquid::release(w);
                 apply_opacity(w);
                 let b = real_bar_extra(m, panel, edge, &want_extra);
-                SetWindowPos(w, HWND_TOPMOST, b[0], b[1], b[2] - b[0], b[3] - b[1], SWP_NOACTIVATE);
+                SetWindowPos(w, HWND_TOPMOST, b[0], b[1], b[2] - b[0], b[3] - b[1], SWP_NOACTIVATE | SWP_NOZORDER);
                 if crate::placement::explorer_appbar::enabled() {
                     let s = if i18n::style::autohide() { 0 } else { workarea::strip_on_edge(m, b, panel.edge) };
                     let ok = if s > 0 { crate::placement::explorer_appbar::sync_bar(w, CALLBACK, m, panel.edge, s).is_some() } else { crate::placement::explorer_appbar::remove(w) };

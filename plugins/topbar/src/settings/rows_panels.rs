@@ -157,7 +157,9 @@ pub(super) unsafe fn rows() -> Vec<Row> {
             out.push(toggle(t!("Поиск", "Search", ar: "البحث", ja: "検索", pt: "Pesquisar", zh: "搜索", cs: "Hledat", es: "Buscar", de: "Suche", fr: "Rechercher", tr: "Ara", tw: "搜尋", ko: "검색", uk: "Пошук", pl: "Wyszukiwanie"), m.search, move || update_panel(idx, |p| p.modules.search = !p.modules.search)));
             out.push(toggle(t!("Трей и системные значки", "Tray and system icons", ar: "علبة النظام والأيقونات", ja: "トレイとシステムアイコン", pt: "Bandeja e ícones do sistema", zh: "托盘与系统图标", cs: "Oznamovací oblast a ikony systému", es: "Bandeja e iconos del sistema", de: "Infobereich und Systemsymbole", fr: "Zone de notification et icônes système", tr: "Tepsi ve sistem simgeleri", tw: "系統匣與系統圖示", ko: "트레이 및 시스템 아이콘", uk: "Трей і системні значки", pl: "Zasobnik i ikony systemowe"), m.tray, move || update_panel(idx, |p| p.modules.tray = !p.modules.tray)));
             out.push(toggle(t!("Часы", "Clock", ar: "الساعة", ja: "時計", pt: "Relógio", zh: "时钟", cs: "Hodiny", es: "Reloj", de: "Uhr", fr: "Horloge", tr: "Saat", tw: "時鐘", ko: "시계", uk: "Годинник", pl: "Zegar"), m.clock, move || update_panel(idx, |p| p.modules.clock = !p.modules.clock)));
-            out.push(toggle(t!("Виджеты", "Widgets", ar: "الأدوات المصغّرة", ja: "ウィジェット", pt: "Widgets", zh: "小组件", cs: "Widgety", es: "Widgets", de: "Widgets", fr: "Widgets", tr: "Araçlar", tw: "小工具", ko: "위젯", uk: "Віджети", pl: "Widżety"), m.widgets, move || update_panel(idx, |p| p.modules.widgets = !p.modules.widgets)));
+            if !panel.edge.is_vert() {
+                out.push(toggle(t!("Виджеты", "Widgets", ar: "الأدوات المصغّرة", ja: "ウィジェット", pt: "Widgets", zh: "小组件", cs: "Widgety", es: "Widgets", de: "Widgets", fr: "Widgets", tr: "Araçlar", tw: "小工具", ko: "위젯", uk: "Віджети", pl: "Widżety"), m.widgets, move || update_panel(idx, |p| p.modules.widgets = !p.modules.widgets)));
+            }
         }
 
         let remove_label = tf!(
