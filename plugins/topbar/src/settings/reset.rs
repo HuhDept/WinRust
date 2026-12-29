@@ -25,6 +25,7 @@ pub(super) unsafe fn reset_section(h: HWND, s: usize) {
             relook(true);
         }
         2 => {
+            crate::panels::clear();
             st::reset_side();
             st::set_bar_size(1);
             st::set_icon_size(60);
@@ -109,6 +110,7 @@ pub(super) unsafe fn reset_everything() {
     _ = winrust_common::user_fs::remove_file(crate::barmenu::file()); // the menu's order and the lock go back to their own defaults too
     _ = winrust_common::user_fs::remove_file(crate::arrange::lock_file());
     crate::arrange::LOCK.store(0xFF, Relaxed);
+    crate::panels::clear();
     second::set_enabled(true);
     second::invalidate();
     reset_shown();

@@ -144,6 +144,7 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
             relook(true);
         }));
     }
+    rows.extend(rows_panels::rows());
     rows
 }
 
