@@ -167,6 +167,7 @@ fn relook(a: &mut App, all: &mut [Widget]) { if a.look() { for w in all { w.rest
 
 unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if msg == WM_PICK { customize::pick_image(); return LRESULT(0) }
+    if msg == follow::WM_BAR { follow::heard() } // even when it goes unanswered below: the next move must send another one
     // uma chamada nossa ao Windows pode voltar aqui no meio: essas ficam com o tratamento normal
     let done = ALL.with(|c| c.try_borrow_mut().ok().and_then(|mut c| c.as_mut().and_then(|(a, all)| handle(a, all, h, msg, wp, lp))));
     done.unwrap_or_else(|| unsafe { DefWindowProcW(h, msg, wp, lp) })
@@ -182,7 +183,6 @@ fn handle(a: &mut App, all: &mut Vec<Widget>, h: HWND, msg: u32, wp: WPARAM, lp:
             WM_VOLUME => { let v = (lp.0 >= 0).then_some(lp.0 as f32 / 1000.0); for w in all.iter_mut() { w.show_volume(a, v) } }
             WM_KEEP => a.keep_backdrop(true),
             follow::WM_BAR => {
-                follow::heard();
                 if !all.iter().any(|w| w.shown) { return ok }
                 for w in all.iter_mut() { w.place(a) }
             }
