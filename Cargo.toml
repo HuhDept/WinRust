@@ -61,6 +61,10 @@ name = "update-swap"
 path = "tests/update_swap.rs"
 
 [[test]]
+name = "update-locks"
+path = "src/update/locks.rs"
+
+[[test]]
 name = "update-schedule"
 path = "src/update/schedule.rs"
 
