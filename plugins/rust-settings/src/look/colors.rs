@@ -13,7 +13,7 @@ pub(crate) fn original_hint() -> &'static str {
 fn controls(atmos_active: bool) -> Vec<Row> {
     let mut out = Vec::new();
     if atmos_active {
-        let label = t!("Активна тема Atmos (цвета применяются при «Исходная»)", "Atmos theme active (colors apply on Original)", es: "Tema Atmos activo (los colores se aplican con Original)", de: "Atmos-Design aktiv (Farben gelten bei Original)", fr: "Thème Atmos actif (couleurs visibles sous Origine)", uk: "Активна тема Atmos (кольори діють у «Початкова»)");
+        let label = t!("Активна тема Atmos (цвета применяются при «Исходная»)", "Atmos theme active (colors apply on Original)", es: "Tema Atmos activo (los colores se aplican con Original)", de: "Atmos-Design aktiv (Farben gelten bei Original)", fr: "Thème Atmos actif (couleurs visibles sous Origine)", tw: "Atmos 佈景主題使用中（色彩僅套用於原始主題）", uk: "Активна тема Atmos (кольори діють у «Початкова»)");
         out.push(Row::Info(label.into(), original_hint().into()));
     }
     out.extend([
