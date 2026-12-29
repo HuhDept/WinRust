@@ -1,5 +1,5 @@
 //! Running component staleness detection and restart helpers.
-use super::{component_label, installed_components};
+use super::{component_exe_paths, component_label, installed_components};
 use crate::tf;
 use std::{fs, path::{Path, PathBuf}};
 
@@ -9,26 +9,6 @@ pub enum CompState {
     UpToDate,
     UpdateAvailable,
     RestartNeeded,
-}
-
-/// Returns the executable paths belonging to a component id under `%ProgramFiles%`.
-pub fn component_exe_paths(id: &str) -> Vec<PathBuf> {
-    let pf = PathBuf::from(crate::launch::program_files_dir());
-    match id {
-        "topbar" => vec![pf.join(r"topbar\topbar.exe"), pf.join(r"topbar\reshell.exe"), pf.join(r"topbar\oxid-settings.exe"), pf.join(r"topbar\rusty-lyrics.exe")],
-        "rust-explorer" => vec![pf.join(r"rust-explorer\rs-shell.exe"), pf.join(r"rust-explorer\rust-explorer.exe")],
-        "rust-explorer-app" => vec![pf.join(r"winrust-files\rs-files.exe")],
-        "rust-search" => vec![pf.join(r"rs-search\rs-launcher.exe"), pf.join(r"rs-search\rs.exe")],
-        "rtaskmgr-win32" => vec![pf.join(r"rtaskmgr\rtaskmgr-win32.exe")],
-        "rust-settings" => vec![pf.join(r"rust-settings\rust-settings.exe"), pf.join(r"rust-settings\rs-wallpaper.exe")],
-        "rust-shortcuts" => vec![pf.join(r"rust-shortcuts\rust-shortcuts.exe")],
-        "photoview" => vec![pf.join(r"photoview\photoview.exe")],
-        "wiztree" => vec![pf.join(r"winrust-disk\wiztree.exe")],
-        "wintools" => vec![pf.join(r"wintools\wintools.exe")],
-        "debloat" => vec![pf.join(r"debloat\debloat.exe")],
-        "purge" => vec![pf.join(r"purge\purge.exe")],
-        _ => vec![],
-    }
 }
 
 pub fn matches_exe_or_old(proc_path_lower: &str, target_lower: &str) -> bool {
@@ -299,18 +279,3 @@ pub fn restart_all_stale_components(
     }
     if errs.is_empty() { Ok(restarted) } else { Err(errs.join("; ")) }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rust_settings_component_tracks_wallpaper_player() {
-        let pf = PathBuf::from(crate::launch::program_files_dir());
-        assert_eq!(
-            component_exe_paths("rust-settings"),
-            vec![pf.join(r"rust-settings\rust-settings.exe"), pf.join(r"rust-settings\rs-wallpaper.exe")]
-        );
-    }
-}
-
