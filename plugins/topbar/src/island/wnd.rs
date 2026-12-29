@@ -24,7 +24,7 @@ pub(super) unsafe fn pointer_in(hwnd: HWND, open: bool) -> Option<(i32, i32)> {
             }
         } else {
             let cx = area[0] + (area[2] - area[0]) / 2;
-            if (p.x - cx).abs() <= sc(28) && p.y >= edge && p.y < edge + sc(3).max(2) {
+            if (p.x - cx).abs() <= sc(70) && p.y >= edge && p.y < edge + sc(6).max(4) {
                 result = Some((-1, -1));
             }
         }
