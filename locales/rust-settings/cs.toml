@@ -345,3 +345,4 @@
 "rust_settings.the_update_s_own_installer_failed" = "Selhal vlastní instalátor aktualizace"
 "rust_settings.no_internet_connection" = "Bez připojení k internetu"
 "rust_settings.windows_gave_no_reason" = "Windows neuvedl důvod"
+"rust_settings.look.colors_atmos_active" = "Motiv Atmos je aktivní (barvy se použijí u „Původní“)"

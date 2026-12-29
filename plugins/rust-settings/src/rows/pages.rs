@@ -230,6 +230,7 @@ fn personalization_rows() -> Vec<Row> {
     let head = |s: &str| Row::Header(s.into());
     let mut rows = look::appearance_rows();
     look::caelestia::sync_rows(&mut rows);
+    rows.extend(look::overrides_ui::rows());
     rows.extend(look::colors::rows());
     rows.push(head(tr!("rust_settings.winrust_bar_desktop")));
     rows.extend(look::personal_rows());
@@ -267,11 +268,15 @@ mod tests {
         let rows = personalization_rows();
         assert!(matches!(rows.first(), Some(Row::Header(_))));
         let headers: Vec<usize> = rows.iter().enumerate().filter_map(|(i, r)| matches!(r, Row::Header(_)).then_some(i)).collect();
-        assert_eq!(headers.len(), 10);
+        assert_eq!(headers.len(), 11);
         assert!(headers.windows(2).all(|w| w[1] > w[0] + 1), "every section must have at least one row");
         let pos = |pred: fn(&Row) -> bool| rows.iter().position(pred).expect("missing expected row");
         let order = [
             pos(|r| matches!(r, Row::Cycle(_, _, Op::Gallery))),
+            pos(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::WallpaperPalette)))),
+            pos(|r| matches!(r, Row::Cycle(_, _, Op::PresetOverride(_)))),
+            pos(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::KeepOverrides)))),
+            pos(|r| matches!(r, Row::Item(_, _, Cmd::ResetToPreset))),
             pos(|r| matches!(r, Row::Swatches(0) | Row::Info(..))),
             pos(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::Aurora)))),
             pos(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::Terminal)))),

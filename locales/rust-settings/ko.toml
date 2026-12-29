@@ -667,3 +667,4 @@
 "rust_settings.the_update_s_own_installer_failed" = "업데이트 자체 설치 프로그램이 실패했습니다"
 "rust_settings.no_internet_connection" = "인터넷에 연결되어 있지 않음"
 "rust_settings.windows_gave_no_reason" = "Windows가 이유를 알려 주지 않음"
+"rust_settings.look.colors_atmos_active" = "Atmos 테마 활성화됨(‘원래 설정’에서 색 적용)"
