@@ -111,7 +111,7 @@ fn fav_full() -> i32 { if fav_show() { FAV_H + FAV_ROW * (fav_rows() - 1) } else
 // The macOS style's Start: narrower, rows a little lower, the list led by the recent apps under a caption, and a
 // column of places and tools at its right while nothing is typed.
 /// Start's width in logical px.
-pub(in crate::fly) fn start_w() -> i32 { if crate::start_win7() { win7::WIN7_W } else if launchpad::on() { launchpad::W } else if crate::mac() { 500 } else { 560 } }
+pub(in crate::fly) fn start_w() -> i32 { if crate::start_win7() { win7::WIN7_W } else if launchpad::on() { launchpad::W + launchpad::side() } else if crate::mac() { 500 } else { 560 } }
 /// One row of the list.
 pub(super) fn row_h() -> i32 { if crate::mac() { 36 } else { 40 } }
 /// Start's height below its app list.
@@ -140,7 +140,8 @@ pub(in crate::fly) fn win7_links(h: i32) -> Vec<usize> {
 }
 /// The column is there in the macOS style while nothing is typed (results take the whole width) and Start is a list.
 pub(in crate::fly) fn links_on() -> bool {
-    crate::mac() && i18n::style::glass_cfg().links != 0 && QUERY.with_borrow(|q| q.is_empty()) && !grid()
+    // the grid keeps them while something is typed: its tiles stay where they are
+    crate::mac() && i18n::style::glass_cfg().links != 0 && (launchpad::on() || QUERY.with_borrow(|q| q.is_empty()))
 }
 /// Where the app list ends at the right.
 pub(in crate::fly) fn list_right(w: i32) -> i32 { if links_on() { w - SIDE_W - 8 } else { w - 12 } }

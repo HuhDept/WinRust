@@ -2,7 +2,7 @@
 use super::*;
 use super::folder::{folder_icon, name, ring};
 use crate::fly::start::launch_drag::{self, folder, glide_key, state};
-use crate::fly::start::launchpad::{ICON, Row, shown, tiles};
+use crate::fly::start::launchpad::{ICON, Row, shown, side, tiles};
 
 /// The search field across the top: a rounded one, lighter than the glass.
 pub(super) unsafe fn search_field(dc: HDC, w: i32, hint: &str, f_gs: HFONT) {
@@ -22,6 +22,7 @@ pub(super) unsafe fn search_field(dc: HDC, w: i32, hint: &str, f_gs: HFONT) {
 
 /// The captions and the tiles in view.
 pub(super) unsafe fn draw(dc: HDC, w: i32, hot: &dyn Fn(Act) -> bool, [f_small, f_semi]: [HFONT; 2]) {
+    let w = w - side(); // the places and tools are beside it
     launch_drag::step();
     let (hand, onto, mark) = state().unwrap_or((String::new(), None, None));
     let (now, mut pin) = (std::time::Instant::now(), 0);
@@ -38,7 +39,7 @@ pub(super) unsafe fn draw(dc: HDC, w: i32, hot: &dyn Fn(Act) -> bool, [f_small, 
     let seg = SEG.get();
     // the picture is drawn at the size it is loaded at
     let icon = sc(ICON);
-    let places = tiles(w); // before the lock: they ask for the list too
+    let places = tiles(w + side()); // before the lock: they ask for the list too
     let apps = lock_apps();
     let open = lock_open_group().clone();
     for (rc, i) in places {

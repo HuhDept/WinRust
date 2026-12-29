@@ -107,6 +107,9 @@ pub(in crate::fly) fn on() -> bool {
     crate::start_mac() && crate::start_prefs::grid()
 }
 
+/// The room at the right for the places and tools; none when they are switched off.
+pub(in crate::fly) fn side() -> i32 { if i18n::style::glass_cfg().links != 0 { SIDE_W } else { 0 } }
+
 fn view() -> i32 { start_h() - list_y() - foot() }
 
 fn now() -> Vec<Row> {
@@ -129,6 +132,7 @@ fn tile(w: i32, y: i32, col: usize) -> RECT {
 
 /// The tiles in view, each with its place in the list.
 pub(in crate::fly) fn tiles(w: i32) -> Vec<(RECT, usize)> {
+    let w = w - side();
     let mut v = vec![];
     for (y, row) in shown() {
         if let Row::Tiles(i, n) = row {
@@ -239,5 +243,23 @@ mod tests {
         assert_eq!(two_lines("Notepad", 90, w), ("Notepad".into(), "".into()));
         assert_eq!(two_lines("Visual Studio Code Insiders", 90, w), ("Visual".into(), "Studio Code Insiders".into()));
         assert_eq!(two_lines("DaVinciResolveControlPanels", 90, w), ("DaVinciResolveControlPanels".into(), "".into()));
+    }
+
+    #[test]
+    fn the_places_have_a_column_of_their_own_beside_the_tiles() {
+        i18n::style::set_own_style(i18n::style::OwnStyle::Fixed(i18n::style::Style::Mac));
+        if !on() { return; } // Start is a list on this PC
+        for i in [0, COLS as i32 - 1] {
+            let t = tile(W, 0, i as usize);
+            assert!(t.left >= sc(SIDE) - 1 && t.right <= sc(W - SIDE) + 1);
+        }
+        assert_eq!(start_w(), W + side());
+        assert_eq!(links_on(), side() > 0);
+        if !links_on() { return; }
+        let hits = rects(Kind::Start);
+        let links: Vec<RECT> = hits.iter().filter(|(_, a)| matches!(a, Act::Link(_))).map(|h| h.0).collect();
+        assert_eq!(links.len(), super::super::layout::links().len());
+        assert!(links.iter().all(|l| l.left >= sc(W) && l.right <= sc(start_w())));
+        assert!(hits.iter().filter(|(_, a)| matches!(a, Act::App(_))).all(|(r, _)| r.right <= sc(W)));
     }
 }
