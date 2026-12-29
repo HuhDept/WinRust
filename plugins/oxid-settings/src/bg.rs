@@ -57,6 +57,11 @@ impl SaveDebouncer {
         Some(accent)
     }
 
+    /// Whether a change on the pages is not written yet.
+    pub(crate) fn pending(&self) -> bool {
+        self.dirty
+    }
+
     /// Time remaining until the pending save is due, if any.
     pub(crate) fn remaining(&self, now: Instant) -> Option<Duration> {
         if !self.dirty {

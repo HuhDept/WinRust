@@ -3,6 +3,12 @@ use crate::{Glass, screens};
 use rust_glass::prelude::*;
 use winrust_common::style as st;
 
+/// "Other" (3) while the user's own font is set, also from WinRust Settings meanwhile. Not before a font picked here is
+/// saved: that save is what takes the own font away.
+fn shown_font(font: usize, unsaved: bool, own: impl FnOnce() -> bool) -> usize {
+    if font != 3 && !unsaved && own() { 3 } else { font }
+}
+
 impl Glass {
     /// The settings: a sidebar, the page it picks and the dock's preview under it.
     pub(crate) fn settings(&mut self, ctx: &mut Context) {
@@ -29,9 +35,7 @@ impl Glass {
         let preview_h = 150.0;
         let content = Rect { min: main.min, max: vec2(main.max.x, main.max.y - preview_h) };
         let mut cfg = self.cfg;
-        if self.font != 3 && st::custom_ui_font().is_some() {
-            self.font = 3;
-        }
+        self.font = shown_font(self.font, self.debounce.pending(), || st::custom_ui_font().is_some());
         let (mut tint, mut clarity, mut appearance, mut round, mut font, mut icon, mut accent) = (self.tint, self.clarity, self.appearance, self.round, self.font, self.icon, self.accent);
         let (mut search, mut fill, mut float, mut kbd) = (self.search, self.fill, self.float, self.kbd);
         // the apps to offer: the ones on the dock now, and the ones already chosen
@@ -278,5 +282,15 @@ impl Glass {
 
         let area = Rect { min: vec2(main.min.x, main.max.y - preview_h), max: main.max };
         self.preview(ctx, area);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_picked_font_stays_until_it_is_saved() {
+        assert_eq!(super::shown_font(0, true, || true), 0, "Inter was just picked over the user's own font");
+        assert_eq!(super::shown_font(0, false, || true), 3, "a font set in WinRust Settings meanwhile");
+        assert_eq!(super::shown_font(1, false, || false), 1);
     }
 }
