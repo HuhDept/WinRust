@@ -19,6 +19,8 @@ mod font_probe;
 mod fonts;
 mod glass;
 mod menus;
+mod overrides_codec;
+mod overrides_io;
 mod own;
 mod palette;
 pub mod presets;
@@ -61,12 +63,17 @@ pub use menus::{
     high_contrast, menu_metrics, menu_metrics_for, menus, set_menu_theme, uxtheme_mode,
 };
 pub use own::{OwnStyle, set_own_style, tools_style, try_set_tools_style};
+pub use overrides_io::{
+    LegacySnapshot, keep_overrides_on_preset_switch, migrate_from_legacy, parse_overrides,
+    resolved, resolved_bar, serialize_overrides, try_reset_overrides_to_preset,
+    try_set_keep_overrides_on_preset_switch, try_update_overrides, user_overrides,
+};
 pub use palette::{
     BAD, COLOR_NAMES, GOOD, MAC_LIGHT, PALS, Pal, WARN, card, custom_colors, icon_ink, mix, on_accent, pal,
     reset_custom, rgb, set_custom_color, try_reset_custom, try_set_custom_color,
 };
 pub use presets::preset_for;
-pub use resolve::{is_overridden, resolve, switch_preset_overrides};
+pub use resolve::{ResolveContext, is_overridden, resolve, resolve_with_ctx, switch_preset_overrides};
 pub use screens::{Parts, ScreenDock, bar_screens, lend, save_screen_dock, screen_dock, screen_docks, shared_cfg, shared_parts};
 pub use spec::{
     BackdropKind, BarLayoutMode, BarLayoutSpec, BarSurfaceKind, CardAnchor, ChromeKind, ChromeSpec,
@@ -209,6 +216,7 @@ pub fn reload() {
     invalidate_colors();
     invalidate_fonts();
     invalidate_corners();
+    overrides_io::invalidate_overrides();
     reload_manual_style();
     if windows_looks::reload() {
         invalidate_colors();
@@ -247,14 +255,8 @@ pub fn bar_style() -> Style {
 
 /// Switches this process, writes the choice and tells the other WinRust windows to repaint in it.
 pub fn try_set_style(s: Style) -> io::Result<()> {
-    let picked_caelestia = s == Style::Caelestia && !caelestia();
     write_file("style.txt", s.name())?;
-    if picked_caelestia {
-        // the style's own defaults, set once when it is picked: the user can change them afterwards
-        set_autohide_mode(AutoHide::Off);
-        set_align_left(true);
-        set_start_left(true);
-    }
+    let _ = overrides_io::on_preset_switch();
     windows_looks::clear();
     store(s);
     broadcast();

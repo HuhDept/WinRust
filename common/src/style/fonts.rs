@@ -1,5 +1,5 @@
 //! UI, sans, Oxid, and icon font selection and private font loading.
-use super::{Cached, GlassCfg, Style, broadcast, data_dir, font_probe::{font_family_installed, invalidate_probes}, glass::GLASS, glass_cfg, glass_text, parse_glass, storage::{read_or_missing, write_file_in}, style};
+use super::{Cached, FontSpec, GlassCfg, Style, broadcast, data_dir, font_probe::{font_family_installed, invalidate_probes}, glass::GLASS, glass_cfg, glass_text, parse_glass, preset_for, storage::{read_or_missing, write_file_in}};
 use std::{io, path::{Path, PathBuf}, sync::atomic::Ordering::Relaxed};
 
 fn font_file(name: &str) -> bool {
@@ -31,9 +31,12 @@ pub fn system_font_substitute() -> Option<&'static str> {
 
 static CUSTOM_FONT: Cached<Option<String>> = Cached::new("ui-font.txt", None);
 
-/// Custom UI font explicitly chosen in WinRust Settings (%ProgramData%\WinRust\ui-font.txt), re-read once a second.
+/// Custom UI font explicitly chosen in WinRust Settings (`overrides.txt` / `ui-font.txt`), re-read once a second.
 pub fn custom_ui_font() -> Option<String> {
-    CUSTOM_FONT.get(|t| t.and_then(|s| parse_font_substitute(s).map(str::to_string)))
+    match super::user_overrides().font {
+        Some(FontSpec::Custom(name)) => parse_font_substitute(&name).map(str::to_string),
+        _ => None,
+    }
 }
 
 fn intern_face(face: &str) -> &'static str {
@@ -87,6 +90,8 @@ pub(super) fn set_custom_ui_font_in(
 /// to `3` ("Other") so both settings apps stay in sync, and broadcasts `msg()` for instant repaint.
 pub fn set_custom_ui_font(face: &str) -> Result<(), String> {
     set_custom_ui_font_in(data_dir().as_deref(), &CUSTOM_FONT, &GLASS, face)?;
+    let clean = parse_font_substitute(face).map(str::to_string);
+    let _ = super::try_update_overrides(|o| o.font = clean.map(FontSpec::Custom));
     broadcast();
     Ok(())
 }
@@ -178,6 +183,32 @@ fn is_cjk(lang: crate::Lang) -> bool {
     matches!(lang, crate::Lang::Zh | crate::Lang::ZhTw | crate::Lang::Ja)
 }
 
+pub(super) fn resolve_font_spec(
+    spec: &FontSpec,
+    lang: crate::Lang,
+    installed: impl Fn(&str) -> bool,
+    sans: impl FnOnce() -> &'static str,
+    mac: impl FnOnce() -> &'static str,
+) -> &'static str {
+    if let FontSpec::Custom(custom) = spec {
+        let trimmed = custom.trim();
+        if !trimmed.is_empty() && installed(trimmed) {
+            return intern_face(trimmed);
+        }
+    }
+    // Upstream 0.9.0 atmos mode: monospace Cascadia Mono / Consolas wins over style defaults.
+    if super::atmos::current().is_some() {
+        static CASCADIA: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        return if *CASCADIA.get_or_init(|| font_file("CascadiaMono.ttf")) { "Cascadia Mono" } else { "Consolas" };
+    }
+    match spec {
+        FontSpec::Monospace => if is_cjk(lang) && installed("Noto Serif SC") { "Noto Serif SC" } else { "Consolas" },
+        FontSpec::Tahoma => if installed("Tahoma") { "Tahoma" } else { sans() },
+        FontSpec::Inter => mac(),
+        FontSpec::SystemSans | FontSpec::Custom(_) => sans(),
+    }
+}
+
 pub(super) fn resolve_ui_face(
     s: Style,
     custom: Option<&str>,
@@ -189,19 +220,7 @@ pub(super) fn resolve_ui_face(
     if let Some(custom) = custom.map(str::trim).filter(|c| !c.is_empty() && installed(c)) {
         return intern_face(custom);
     }
-    // Upstream 0.9.0 atmos mode: monospace Cascadia Mono / Consolas wins over style defaults.
-    if super::atmos::current().is_some() {
-        static CASCADIA: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        return if *CASCADIA.get_or_init(|| font_file("CascadiaMono.ttf")) { "Cascadia Mono" } else { "Consolas" };
-    }
-    match s {
-        s if s.mono() => {
-            if is_cjk(lang) && installed("Noto Serif SC") { "Noto Serif SC" } else { "Consolas" }
-        }
-        Style::Win98 => if installed("Tahoma") { "Tahoma" } else { sans() },
-        Style::Mac => mac(),
-        _ => sans(),
-    }
+    resolve_font_spec(&preset_for(s).chrome.font, lang, installed, sans, mac)
 }
 
 /// The UI font of `s`: an installed custom UI font always wins across every style.
@@ -209,9 +228,10 @@ pub fn ui_face_for(s: Style) -> &'static str {
     resolve_ui_face(s, custom_ui_font().as_deref(), crate::lang(), font_family_installed, sans_face_default, mac_face_default)
 }
 
-/// The UI font of the current style.
+/// The UI font of the current resolved theme.
 pub fn ui_face() -> &'static str {
-    ui_face_for(style())
+    let r = super::resolved();
+    resolve_font_spec(&r.font, crate::lang(), font_family_installed, sans_face_default, mac_face_default)
 }
 
 /// The icon font: Segoe Fluent Icons (Windows 11, same code points) or Segoe MDL2 Assets.
