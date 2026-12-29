@@ -99,12 +99,31 @@ Targets: Windows 10 1809 LTSC (17763) / 21H2 LTSC (19044) / 22H2 (19045) and Win
 - **Native search/Start suppression across Windows versions.**
   Map the search host by build alongside `StartMenuExperienceHost.exe`: `SearchUI.exe` (`< 19041`), `SearchApp.exe` (`19041..22000`),
   and `SearchHost.exe` (`>= 22000`). On `< 18362`, do not block `ShellExperienceHost.exe` (in `main` via `#4118`).
-- **Keyboard hooks, `SendInput(0xE8)`, and fullscreen games.**
-  - Under heavy load, Windows removes a `WH_KEYBOARD_LL` hook silently once it exceeds `LowLevelHooksTimeout` (~1 s). Keep hooks
-    lock-free and allocation-free (`try_send` to a worker, as in `#3896`), and pair critical hooks with a short watchdog if
-    recovery matters.
-  - Synthetic unassigned key `SendInput(0xE8)` and stuck-modifier recovery (`VK_LWIN` / `VK_RWIN`) can be filtered or blocked by
-    elevated targets, UIPI, or anti-cheat drivers in fullscreen games; do not assume the target observed the synthetic key-up.
+- **Fullscreen games, `WH_KEYBOARD_LL`, UIPI, and `0xE8` mask invariants.**
+  - *Fullscreen detection (`SHQueryUserNotificationState` + per-monitor geometry):* `SHQueryUserNotificationState` has no push
+    notifications, so poll it on foreground changes or a bounded interval (see `plugins/topbar/src/fullscreen/{detect,exclusive}.rs`).
+    `QUNS_RUNNING_D3D_FULL_SCREEN` (`3`) catches only classic exclusive D3D (FSE); modern FSO, DX12/Vulkan, and *Optimizations for
+    Windowed Games* (`SwapEffectUpgradeEnable=1`, flip-model) report `QUNS_BUSY` (`2`). Because `QUNS_BUSY` also fires for PowerPoint,
+    Teams screen sharing, browser F11, and fullscreen video, treat it as a conservative system brake (defer `SPI_SETWORKAREA`, suppress
+    speculative `SendInput`), never as an anti-cheat or process signature. Pair global `QUNS_*` with DPI-aware
+    (`PER_MONITOR_AWARE_V2`) per-monitor geometry (`rect >= monitor` + `WS_POPUP`) on multi-monitor setups; do not call `OpenProcess`
+    with intrusive access to probe games (avoids unnecessary handle exposure against anti-cheats).
+  - *`WH_KEYBOARD_LL`, `LowLevelHooksTimeout`, UIPI, and `0xE8`:* never call `GetAsyncKeyState`, I/O, blocking locks, or `SendInput`
+    inside `LowLevelKeyboardProc`; keep the hook on a dedicated message-pumping thread and dispatch via `try_send` (`#3896`). Since
+    Windows 10 1709, `LowLevelHooksTimeout` is hard-capped at `1000 ms` (older 5000–10000 ms registry tweaks are clamped), and
+    Windows 7+ silently unhooks on timeout with no query API. `uiAccess="true"` requires Authenticode signing plus a secure install
+    path (`Program Files`); an ed25519 `manifest.sig` does not satisfy it. `0xE8` is `Unassigned` (precedent: `vk07` was reassigned
+    to Game Bar in Win10 1909): never emit `0xE8` speculatively on focus changes (that makes the emitter the last-input receiver
+    and can leak into games or apps). Check `SendInput` return/error for UIPI blocks and degrade passively without retry loops.
+    Distinguish `LLKHF_INJECTED` from `LLKHF_LOWER_IL_INJECTED` (the latter flags only lower-IL injection, not self-injection when
+    `topbar` runs elevated).
+  - *`SPI_SETWORKAREA` and stuck modifiers (`plugins/topbar/src/run/synth/stale.rs`, `placement/mod.rs`):* freeze `SPI_SETWORKAREA`
+    while `QUNS_RUNNING_D3D_FULL_SCREEN` or `QUNS_BUSY` is active (hide or re-Z-order the bar instead of expanding the work area) and
+    debounce launcher -> splash -> game transitions. Reset internal modifier state passively whenever `topbar` did not inject or
+    swallow the `DOWN`, on secure desktop/lock (`QUNS_NOT_PRESENT`, UAC, `Win+L`), or while `QUNS_BUSY` /
+    `QUNS_RUNNING_D3D_FULL_SCREEN` is active. Emit guarded `KEYUP` (with the `0xE8` mask for Win/Alt, see
+    `plugins/topbar/src/activate/focus.rs`) only from the worker thread under `QUNS_ACCEPTS_NOTIFICATIONS` when `topbar` itself
+    injected the `DOWN`.
 - **Safe uninstall, `Winlogon\Shell`, and installer journal semantics.**
   - Before removing executables, clear `HKCU\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\Shell` if it points to
     `rs-shell.exe` so the user is never left without a shell at next logon.
