@@ -16,6 +16,36 @@
     fn titles(f: &Fence) -> Vec<String> { f.sheets.iter().map(|s| s.title.clone()).collect() }
 
     #[test]
+    fn dragging_items_to_another_fence_moves_their_names() {
+        let names = |f: &Fence, s: usize| f.sheets[s].items.clone();
+        let mut fences = vec![fence_with(&["a", "b", "c"]), fence_with(&["x", "b"])];
+        // before "x" in the other fence; "b" is already there, so it only leaves the source
+        assert_eq!(move_items(&mut fences, 0, &[1, 0], 1, 0, Some(0)), 2);
+        assert_eq!(names(&fences[0], 0), ["c"]);
+        assert_eq!(names(&fences[1], 0), ["a", "x", "b"]);
+        // the same sheet, a sheet that is not there and a folder mirror take nothing
+        assert_eq!(move_items(&mut fences, 0, &[0], 0, 0, None), 0);
+        assert_eq!(move_items(&mut fences, 0, &[0], 1, 5, None), 0);
+        fences[1].sheets.push(Sheet::new("tab"));
+        fences[1].sheets[1].folder = Some(std::path::PathBuf::from("C:\\x"));
+        assert_eq!(move_items(&mut fences, 0, &[0], 1, 1, None), 0);
+        assert_eq!(names(&fences[0], 0), ["c"]);
+        // another tab of the same fence, appended
+        fences[1].sheets[1].folder = None;
+        assert_eq!(move_items(&mut fences, 1, &[0], 1, 1, None), 1);
+        assert_eq!(names(&fences[1], 1), ["a"]);
+    }
+
+    #[test]
+    fn only_a_tab_itself_is_a_drop_tab() {
+        ui::set_dpi(96);
+        assert_eq!(tab_under(sc(TITLE_INSET), 2), Some(0));
+        assert_eq!(tab_under(sc(TITLE_INSET) + tab_width(0) + sc(TAB_GAP), 2), Some(1));
+        assert_eq!(tab_under(0, 2), None);
+        assert_eq!(tab_under(plus_left(2) + 1, 2), None);
+    }
+
+    #[test]
     fn each_fence_remembers_its_active_sheet_and_old_files_keep_the_last() {
         ui::set_dpi(96);
         let mut a = fence_titles(&["A", "B", "C"]);

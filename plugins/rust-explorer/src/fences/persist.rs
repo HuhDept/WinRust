@@ -69,7 +69,7 @@ pub(crate) fn load_text(s: &str) -> Vec<Fence> {
             }
             "item" if f.len() == 2 => {
                 let Some((last, _)) = out.last_mut() else { continue };
-                if let Some(sh) = last.sheets.last_mut() { if sh.items.len() < 512 { sh.items.push(f[1].into()); } }
+                if let Some(sh) = last.sheets.last_mut() { if sh.items.len() < MAX_ITEMS { sh.items.push(f[1].into()); } }
             }
             _ => {}
         }

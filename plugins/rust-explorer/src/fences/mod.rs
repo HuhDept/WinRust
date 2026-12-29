@@ -24,6 +24,7 @@ const PLUS_TRAILING_GAP: i32 = PLUS_W;
 const RENAME_PAD: i32 = 10; // horizontal text inset in the inline sheet-name box, DIP
 const RENAME_RADIUS: i32 = 8; // corner radius of the inline sheet-name box, DIP
 const MAX_SHEETS: usize = 32; // a sane cap per fence, like the pins'
+const MAX_ITEMS: usize = 512; // per sheet
 const FILE: &str = "fences.txt";
 const WM_RENAME_TAB: u32 = crate::wm::WM_FENCE_RENAME; // the menu's "Rename this sheet": open the inline name box
 const WM_EDIT_KILL: u32 = crate::wm::WM_FENCE_EDIT_KILL; // the name box lost the focus: commit on the next message-loop turn
@@ -158,7 +159,7 @@ pub(crate) struct SheetDrag {
 static SHEET_DRAG: Mutex<Option<SheetDrag>> = Mutex::new(None);
 
 /// A left press on a selected item of an items sheet. It stays a click until the pointer passes the drag threshold;
-/// then the whole selection can be dragged off all fences and dropped on the bare desktop to release its membership.
+/// then the whole selection can be dragged to another fence or tab, or to the bare desktop to release its membership.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ItemDrag {
     fence: usize,
@@ -198,6 +199,7 @@ mod rename;
 mod commands;
 mod drag;
 mod item_drag;
+mod item_move;
 mod window;
 mod drop_choice;
 mod ole_drop;
@@ -218,6 +220,7 @@ pub(crate) use rename::*;
 pub(crate) use commands::*;
 pub(crate) use drag::*;
 pub(crate) use item_drag::*;
+pub(crate) use item_move::*;
 pub(crate) use window::*;
 pub(crate) use drop_choice::*;
 pub(crate) use ole_drop::*;
