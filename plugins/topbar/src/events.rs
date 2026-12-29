@@ -110,11 +110,15 @@ pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Access
         0x0003 => {
             let mut pid = 0;
             GetWindowThreadProcessId(w, &mut pid);
-            if w == GetForegroundWindow() {
+            let fg = GetForegroundWindow();
+            if w == fg {
                 switcher::recent::foreground(w);
                 tray_foreground_changed(w, pid);
                 update_remote_fg(w);
                 drop_target::note_window(w, true); // the activation history a drag's bring picks from
+            } else if !fg.is_null() {
+                // Focus moved past `w` during a rapid launch chain (launcher -> splash -> game): keep REMOTE_FG / SENDINPUT_BLOCKED current.
+                update_remote_fg(fg);
             }
             if pid == windows_sys::Win32::System::Threading::GetCurrentProcessId() { return; }
             crate::menu_dismiss::note_foreground(w);
