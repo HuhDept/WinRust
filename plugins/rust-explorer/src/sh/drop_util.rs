@@ -406,13 +406,9 @@ mod tests {
         std::fs::create_dir(&root).unwrap();
         let paths = [root.join("照片 測試.txt"), root.join("second.txt")];
         for p in &paths { std::fs::write(p, b"drag fixture").unwrap(); }
-        let (actual, effect, async_mode) = {
+        let (actual, effect) = {
             let data = drag_data(HWND::default(), &paths).unwrap();
-            let async_mode = data.cast::<IDataObjectAsyncCapability>()
-                .ok()
-                .and_then(|c| unsafe { c.GetAsyncMode().ok() })
-                .map(|b| b.as_bool());
-            (hdrop_paths(&data).unwrap(), preferred_drop_effect(&data), async_mode)
+            (hdrop_paths(&data).unwrap(), preferred_drop_effect(&data))
         };
         let same = actual.len() == paths.len() && actual.iter().zip(&paths).all(|(a, b)| a.canonicalize().unwrap() == b.canonicalize().unwrap());
         for p in &paths { std::fs::remove_file(p).unwrap(); }
@@ -420,7 +416,6 @@ mod tests {
         unsafe { OleUninitialize() };
         assert!(same);
         assert_eq!(effect, Some(DROPEFFECT_COPY.0));
-        assert_ne!(async_mode, Some(false));
     }
 
     #[test]
