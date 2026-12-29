@@ -128,14 +128,14 @@ pub(crate) fn apply_hdd_with(
             Val::Dword(d) => d.to_string(),
             Val::Missing => "-".into(),
         };
-        let before_key = log.len();
+        let before_key = log.len()?;
         let need_key_entry = !do_key_existed && !do_key_logged && key.eq_ignore_ascii_case(DO_POLICY_KEY);
         if need_key_entry {
             log.line(&format!("regkey|{DO_POLICY_KEY}"))?;
         }
         let ok = log.record(&format!("reg|{key}|{value}|{old}"), || write_reg(key, value, data))?;
         if need_key_entry {
-            if ok { do_key_logged = true; } else { log.cut(before_key); }
+            if ok { do_key_logged = true; } else { log.cut(before_key)?; }
         }
         failed += !ok as u32;
         println!("{}", tf!("{0}  {value} = {data}", "{0}  {value} = {data}", ar: "{0}  {value} = {data}", ja: "{0}  {value} = {data}", pt: "{0}  {value} = {data}", zh: "{0}  {value} = {data}", es: "{0}  {value} = {data}", fr: "{0}  {value} = {data}", tr: "{0}  {value} = {data}", tw: "{0}  {value} = {data}", uk: "{0}  {value} = {data}", de: "{0}  {value} = {data}", pl: "{0}  {value} = {data}", done(ok)));
@@ -225,8 +225,7 @@ mod tests {
         let path = env::temp_dir().join(format!("winrust-debloat-hdd-{}-{id}.txt", std::process::id()));
         let f = OpenOptions::new().create(true).truncate(true).write(true).open(&path).unwrap();
         drop(f);
-        let f = OpenOptions::new().create(true).append(true).open(&path).unwrap();
-        (Log::new(f, path.clone()), path)
+        (Log::open(&path).unwrap(), path)
     }
 
     #[test]
