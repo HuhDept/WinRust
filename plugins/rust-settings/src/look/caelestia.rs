@@ -1,6 +1,6 @@
-//! The rows shown on Personalization only while the Caelestia style is on. They edit `caelestia.ini`.
+//! Dynamic wallpaper palette toggle (available on any preset) and Caelestia mode row (`caelestia.ini`).
 use crate::{APP, Op, PERSONAL_PAGE, Row, note};
-use winrust_common::style::{self as st, caelestia_ini};
+use winrust_common::style::{self as st, PaletteSource, caelestia_ini};
 
 /// The values of `mode=`, in the order of the list.
 const MODES: [&str; 3] = ["auto", "light", "dark"];
@@ -42,35 +42,82 @@ fn row() -> Row {
     )
 }
 
+fn dynamic_palette_on() -> bool {
+    st::resolved().palette_source == PaletteSource::WallpaperDynamic
+}
+
+fn dynamic_palette_switch() -> Option<bool> {
+    Some(dynamic_palette_on())
+}
+
+pub(crate) fn toggle_wallpaper_palette() {
+    let preset_dynamic = st::preset_for(st::style()).palette.source == PaletteSource::WallpaperDynamic;
+    let next_on = !dynamic_palette_on();
+    let next_override = match (next_on, preset_dynamic) {
+        (true, true) | (false, false) => None,
+        (true, false) => Some(PaletteSource::WallpaperDynamic),
+        (false, true) => Some(PaletteSource::Static),
+    };
+    if st::try_update_overrides(|o| o.palette_source = next_override).is_err() {
+        super::write_denied_note();
+    } else {
+        st::broadcast();
+    }
+}
+
+fn palette_toggle_row() -> Row {
+    Row::Hint(
+        Box::new(Row::Switch(
+            t!("Динамическая палитра из обоев", "Dynamic wallpaper palette", es: "Paleta dinámica del wallpaper", de: "Dynamische Hintergrundbild-Palette", fr: "Palette dynamique du fond d’écran", uk: "Динамічна палітра зі шпалер").into(),
+            dynamic_palette_switch,
+            Op::WallpaperPalette,
+        )),
+        t!("Подбирает цвета интерфейса из текущих обоев для любого стиля", "Derives UI colors from the current wallpaper on any preset", es: "Deriva los colores de la interfaz desde el fondo de pantalla en cualquier tema", de: "Leitet die Oberflächenfarben in jeder Vorlage aus dem Hintergrundbild ab", fr: "Adapte les couleurs de l’interface au fond d’écran dans n’importe quel thème", uk: "Підбирає кольори інтерфейсу з поточних шпалер для будь-якого стилю").into(),
+    )
+}
+
 fn ours(r: &Row) -> bool {
     matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Cycle(_, _, Op::CaelestiaMode)))
 }
 
-/// Adds or removes the row to match the style, right after the appearance rows.
+fn is_palette_toggle(r: &Row) -> bool {
+    matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::WallpaperPalette)))
+}
+
+/// Adds or removes the Caelestia mode row to match `WallpaperDynamic`, right after the wallpaper-palette switch.
 fn set(rows: &mut Vec<Row>, on: bool) -> bool {
+    let mut changed = false;
+    if !rows.iter().any(is_palette_toggle) {
+        if let Some(after) = rows.iter().position(|r| matches!(r, Row::Cycle(_, _, Op::Appearance(super::Appearance::Grain)))) {
+            rows.insert(after + 1, palette_toggle_row());
+            changed = true;
+        }
+    }
     let at = rows.iter().position(ours);
     match (on, at) {
         (true, None) => {
-            let after = rows.iter().position(|r| matches!(r, Row::Cycle(_, _, Op::Appearance(super::Appearance::Grain))));
-            let Some(after) = after else { return false };
+            let after = rows.iter().position(is_palette_toggle)
+                .or_else(|| rows.iter().position(|r| matches!(r, Row::Cycle(_, _, Op::Appearance(super::Appearance::Grain)))));
+            let Some(after) = after else { return changed };
             rows.insert(after + 1, row());
+            true
         }
         (false, Some(i)) => {
             rows.remove(i);
+            true
         }
-        _ => return false,
+        _ => changed,
     }
-    true
 }
 
 /// For a page being built.
 pub(crate) fn sync_rows(rows: &mut Vec<Row>) {
-    set(rows, st::caelestia());
+    set(rows, dynamic_palette_on());
 }
 
 /// Brings the page up to date. `true` = rows were added or removed.
 pub(crate) fn sync() -> bool {
-    let on = st::caelestia();
+    let on = dynamic_palette_on();
     APP.with_borrow_mut(|a| {
         if !a.pages.get_mut(PERSONAL_PAGE).is_some_and(|p| set(&mut p.rows, on)) { return false; }
         if a.home || a.page != PERSONAL_PAGE { return false; }
@@ -90,8 +137,12 @@ mod tests {
         let len = rows.len();
         assert!(set(&mut rows, true));
         assert!(!set(&mut rows, true));
-        assert_eq!(rows.len(), len + 1);
+        assert_eq!(rows.len(), len + 2);
+        assert!(rows.iter().any(is_palette_toggle));
+        assert!(rows.iter().any(ours));
         assert!(set(&mut rows, false));
-        assert_eq!(rows.len(), len);
+        assert_eq!(rows.len(), len + 1);
+        assert!(rows.iter().any(is_palette_toggle));
+        assert!(!rows.iter().any(ours));
     }
 }

@@ -47,6 +47,7 @@ pub(crate) enum Cmd {
     /// Removes one of the user's own videos after a second click on its trash button.
     RemoveVideo(String),
     ResetColors,
+    ResetToPreset,
     OpenPage(usize),
     BarAction(u8),
     CtxMenuAction(u8),

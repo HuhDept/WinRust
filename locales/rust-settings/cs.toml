@@ -1189,7 +1189,6 @@
 "rust_settings.of_used" = "Využito {} z {}"
 "rust_settings.wheel_cycle_windows" = "Kolečko nad seskupenou ikonou přepíná okna"
 "rust_settings.wheel_cycle_windows_hint" = "Posun dolů na další okno, nahoru na předchozí"
-
 "rust_settings.animation_effects" = "Efekty animac?"
 "rust_settings.animations" = "Animace"
 "rust_settings.animations_hint" = "Vypnuto: efekty najet?, posuny, prol?n?n? a panely se zobraz? okam?it?; plat? i nastaven? Windows ?Efekty animac??"
@@ -1240,3 +1239,4 @@
 "rust_settings.settings_transparency_hint" = "Zprůhlednit okno WinRust Nastavení"
 "rust_settings.settings_opacity" = "Krytí okna Nastavení"
 "rust_settings.could_not_save_transparency_settings" = "Nepodařilo se uložit nastavení průhlednosti"
+"rust_settings.look.colors_atmos_active" = "Motiv Atmos je aktivní (barvy se použijí u „Původní“)"

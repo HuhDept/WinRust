@@ -230,6 +230,7 @@ fn personalization_rows() -> Vec<Row> {
     let head = |s: &str| Row::Header(s.into());
     let mut rows = look::appearance_rows();
     look::caelestia::sync_rows(&mut rows);
+    rows.extend(look::overrides_ui::rows());
     rows.extend(look::colors::rows());
     rows.extend(look::transparency::rows());
     rows.push(head(tr!("rust_settings.winrust_bar_desktop")));
@@ -273,6 +274,10 @@ mod tests {
         let pos = |pred: fn(&Row) -> bool| rows.iter().position(pred).expect("missing expected row");
         let order = [
             pos(|r| matches!(r, Row::Cycle(_, _, Op::Gallery))),
+            pos(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::WallpaperPalette)))),
+            pos(|r| matches!(r, Row::Cycle(_, _, Op::PresetOverride(_)))),
+            pos(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::KeepOverrides)))),
+            pos(|r| matches!(r, Row::Item(_, _, Cmd::ResetToPreset))),
             pos(|r| matches!(r, Row::Swatches(0) | Row::Info(..))),
             pos(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::TransparencyToggle(winrust_common::style::transparency::Part::Taskbar))))),
             pos(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::TransparencyToggle(winrust_common::style::transparency::Part::Settings))))),
