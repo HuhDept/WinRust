@@ -890,13 +890,13 @@ fn close_dispatch_precedes_tile_hdr_and_always_on_top_groups() {
     TILE_VK.store(0, Relaxed);
     TILE_KEY_DOWN.store(false, Relaxed);
     let down = KBDLLHOOKSTRUCT { vkCode: 0x54, flags: LLKHF_ALTDOWN, ..Default::default() };
-    let tile_taken = unsafe { handle_shortcuts(&down, true) };
+    let tile_taken = unsafe { handle_shortcuts(&down, true, false) };
     let tile_down = TILE_KEY_DOWN.load(Relaxed);
     let tile_vk = TILE_VK.load(Relaxed);
     let held = WIN_HELD.load(Relaxed);
     WIN_HELD.store(0x54, Relaxed);
     let up = KBDLLHOOKSTRUCT { vkCode: 0x54, flags: LLKHF_ALTDOWN, ..Default::default() };
-    let swallowed = unsafe { handle_shortcuts(&up, false) };
+    let swallowed = unsafe { handle_shortcuts(&up, false, false) };
     let tile_down_after_up = TILE_KEY_DOWN.load(Relaxed);
     let held_after_up = WIN_HELD.load(Relaxed);
     WIN_HELD.store(0, Relaxed);
@@ -1072,4 +1072,49 @@ fn external_injected_win_shift_s_chord_tracks_win_and_skips_own_masked_release()
         own_win = win_down_after(own_win, vk, down);
     }
     assert_eq!(own_win, 0);
+}
+
+#[test]
+fn external_injected_blocks_elevated_launchers_and_key_input_tags_zero() {
+    use super::*;
+    use super::hook_match::{is_external_injected, is_own_injected};
+    use super::hook_shortcuts::handle_shortcuts;
+    use std::sync::atomic::Ordering::Relaxed;
+    const LOWER_IL_INJECTED: u32 = LLKHF_INJECTED | 0x02;
+
+    // key_input maps unspecified tag 0 to SYNTH_TAG so no emitted event is ever untagged.
+    let inp_zero = key_input(0xE8, 0, 0);
+    let inp_probe = key_input(0xE8, 0, PROBE_TAG);
+    assert_eq!(unsafe { inp_zero.Anonymous.ki.dwExtraInfo }, SYNTH_TAG);
+    assert_eq!(unsafe { inp_probe.Anonymous.ki.dwExtraInfo }, PROBE_TAG);
+
+    // Physical events are neither own nor external injected.
+    assert!(!is_own_injected(0, 0));
+    assert!(!is_external_injected(0, 0));
+    // Untagged / lower-IL injected events are classified as external injected.
+    assert!(is_external_injected(LLKHF_INJECTED, 0));
+    assert!(is_external_injected(LOWER_IL_INJECTED, 0));
+    // Tagged own events are never external injected.
+    assert!(!is_external_injected(LLKHF_INJECTED, SYNTH_TAG));
+    assert!(!is_external_injected(LOWER_IL_INJECTED, PROBE_TAG));
+
+    // Security boundary: external injected input (even with Win held) must NOT fire elevated launchers
+    // or non-capture shortcuts (Win+R, Win+T, Win+X, Win+E, Win+I, Win+V, Win+Alt+T).
+    let _guard = super::hook::HOOK_GLOBALS.lock().unwrap_or_else(|e| e.into_inner());
+    let prev_win = WIN_DOWN.swap(1, Relaxed);
+    let prev_held = WIN_HELD.swap(0, Relaxed);
+    for (vk, flags) in [
+        (b'R' as u32, LLKHF_INJECTED),
+        (b'T' as u32, LLKHF_INJECTED),
+        (b'X' as u32, LLKHF_INJECTED),
+        (b'E' as u32, LOWER_IL_INJECTED),
+        (b'I' as u32, LOWER_IL_INJECTED),
+        (b'V' as u32, LOWER_IL_INJECTED),
+        (0x54u32, LLKHF_INJECTED | LLKHF_ALTDOWN),
+    ] {
+        let k = KBDLLHOOKSTRUCT { vkCode: vk, flags, ..Default::default() };
+        assert!(!unsafe { handle_shortcuts(&k, true, true) }, "external injected vk {vk:#x} must not fire launcher");
+    }
+    WIN_DOWN.store(prev_win, Relaxed);
+    WIN_HELD.store(prev_held, Relaxed);
 }

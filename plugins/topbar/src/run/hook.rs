@@ -3,8 +3,9 @@
 use super::*;
 use super::desktops::lock_pressed;
 use super::hook_match::{
-    InjectedAction, chord_needs_masked_release, held_after, is_lock_key, is_own_injected, is_win_mask_vk, match_touchpad_gesture,
-    should_handle_hook_event, should_open_start_on_win_up, should_swallow_win_down, step_injected_gesture, volume_key,
+    InjectedAction, chord_needs_masked_release, held_after, is_external_injected, is_lock_key, is_own_injected,
+    is_win_mask_vk, match_touchpad_gesture, should_handle_hook_event, should_open_start_on_win_up,
+    should_swallow_win_down, step_injected_gesture, volume_key,
 };
 use super::hook_shortcuts::handle_shortcuts;
 use super::remote::{AltTabAction, alt_tab_action};
@@ -50,7 +51,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 }
                 return 1;
             }
-            if k.flags & LLKHF_INJECTED != 0 && !is_own_injected(k.flags, k.dwExtraInfo) && crate::snip::owns_injected(opt(Opt::NoSnip) != 0, crate::snip::external_capture_running(), k.vkCode) {
+            if is_external_injected(k.flags, k.dwExtraInfo) && crate::snip::owns_injected(opt(Opt::NoSnip) != 0, crate::snip::external_capture_running(), k.vkCode) {
                 static PRINT: AtomicBool = AtomicBool::new(false);
                 if lock_pressed(&PRINT, down0) {
                     let alt = GetAsyncKeyState(VK_MENU as i32) < 0;
@@ -60,9 +61,10 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             }
         }
         let own_injected = is_own_injected(k.flags, k.dwExtraInfo);
+        let external_injected = is_external_injected(k.flags, k.dwExtraInfo);
         // Precision Touchpad gestures arrive as injected Win chords (tap -> Win+Ctrl+Shift+F22, swipe down -> Win+D,
         // swipe up -> Win+Tab). Handle them before the main pipeline and mask Win's release with 0xE8.
-        if k.flags & LLKHF_INJECTED != 0 && !own_injected {
+        if external_injected {
             static SWALLOWED: AtomicU32 = AtomicU32::new(0);
             static MASK_WIN: AtomicBool = AtomicBool::new(false);
             let g = match_touchpad_gesture(k.vkCode, held_mods(k), REMOTE_FG.load(Relaxed), EXPLORER_UP.load(Relaxed));
@@ -130,6 +132,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             // must be routed here instead of arriving as WM_KEYDOWN. Eat them so the window behind it
             // (Start's search box, an input field) does not act on the same press.
             if down0
+                && !external_injected
                 && crate::hist::is_open()
                 && GetAsyncKeyState(VK_LWIN as i32) >= 0
                 && GetAsyncKeyState(VK_RWIN as i32) >= 0
@@ -138,6 +141,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 return 1;
             }
             if down0
+                && !external_injected
                 && crate::emoji::is_open()
                 && GetAsyncKeyState(VK_LWIN as i32) >= 0
                 && GetAsyncKeyState(VK_RWIN as i32) >= 0
@@ -159,7 +163,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                     }
                 }
             }
-            if handle_shortcuts(k, down0) {
+            if handle_shortcuts(k, down0, external_injected) {
                 return 1;
             }
             let down = w == WM_KEYDOWN as usize || w == WM_SYSKEYDOWN as usize;

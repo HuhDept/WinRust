@@ -291,15 +291,14 @@ pub(crate) fn key_input(vk: u16, flags: u32, tag: usize) -> INPUT {
     i.r#type = INPUT_KEYBOARD;
     i.Anonymous.ki.wVk = vk;
     i.Anonymous.ki.dwFlags = flags;
-    i.Anonymous.ki.dwExtraInfo = tag;
+    i.Anonymous.ki.dwExtraInfo = synth_tag(tag);
     i
 }
 
 /// Sends an unassigned key tap (`0xE8`) so Windows does not open its own Start menu on `Win` release.
 /// Returns `false` when `SendInput` is blocked (e.g. UIPI or kernel anti-cheat while a game is foreground).
 pub(crate) unsafe fn tap_e8(tag: usize) -> bool {
-    let extra = synth_tag(tag);
-    let v = [key_input(0xE8, 0, extra), key_input(0xE8, KEYEVENTF_KEYUP, extra)];
+    let v = [key_input(0xE8, 0, tag), key_input(0xE8, KEYEVENTF_KEYUP, tag)];
     SendInput(v.len() as u32, v.as_ptr(), size_of::<INPUT>() as i32) == v.len() as u32
 }
 
