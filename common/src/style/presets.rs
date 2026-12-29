@@ -41,7 +41,7 @@ fn default_preset(style: Style, light: bool) -> ThemePreset {
             corners: CornerMode::Round,
             font: FontSpec::SystemSans,
             icon_look: IconLook::Fluent,
-            allow_app_light_dark_toggle: false,
+            allow_app_light_dark_toggle: true,
         },
         bar: BarLayoutSpec {
             side: Side::Bottom,
@@ -120,6 +120,7 @@ pub fn preset_for(style: Style) -> ThemePreset {
             p.chrome.corners = CornerMode::Square;
             p.chrome.font = FontSpec::Tahoma;
             p.chrome.icon_look = IconLook::Classic98;
+            p.chrome.allow_app_light_dark_toggle = false;
             p.start.logo = StartLogoKind::Win98Flag;
             p
         }
@@ -161,7 +162,6 @@ pub fn preset_for(style: Style) -> ThemePreset {
             p.surface.backdrop = BackdropKind::LiquidGlass;
             p.chrome.font = FontSpec::Inter;
             p.chrome.icon_look = IconLook::Oxid;
-            p.chrome.allow_app_light_dark_toggle = true;
             p.bar.layout_mode = BarLayoutMode::MacDock;
             p.bar.tools_placement = ToolsPlacement::DockMinimal;
             p.bar.search_mode = SearchMode::Pill;
@@ -194,7 +194,6 @@ pub fn preset_for(style: Style) -> ThemePreset {
             let mut p = default_preset(style, false);
             p.palette.source = PaletteSource::WallpaperDynamic;
             p.surface.bar_surface = BarSurfaceKind::CaelestiaBar;
-            p.chrome.allow_app_light_dark_toggle = true;
             p.bar.side = Side::Left;
             p.bar.layout_mode = BarLayoutMode::VerticalRail;
             p.bar.tools_placement = ToolsPlacement::CaelestiaVertical;
@@ -229,6 +228,7 @@ mod tests {
             assert_eq!(p.bar.show_desktop_sliver, s.is_win7(), "show_desktop_sliver mismatch for {s:?}");
             assert_eq!(p.bar.gear_on_bar, !s.is_win7(), "gear_on_bar mismatch for {s:?}");
             assert_eq!(p.start.show_vpn_tile, s != Style::Mac, "show_vpn_tile mismatch for {s:?}");
+            assert_eq!(p.chrome.allow_app_light_dark_toggle, s != Style::Win98, "allow_app_light_dark_toggle mismatch for {s:?}");
 
             // Static light styles match Style::light() directly; Adaptive/WallpaperDynamic default dark in pure preset.
             if p.palette.source == PaletteSource::Static {
