@@ -13,6 +13,7 @@ pub mod atmos;
 pub mod transparency;
 mod bar;
 mod cache;
+pub mod chrome_glyphs;
 pub mod color;
 mod corners;
 mod dwm;
@@ -31,6 +32,7 @@ pub mod spec;
 mod storage;
 pub mod sys_ctx;
 mod themes;
+pub mod typography;
 mod windows_accent;
 mod windows_looks;
 mod classic;
@@ -48,6 +50,7 @@ pub use bar::{
     tiling_top, tray_all, try_set_align_left, try_set_autohide_mode, try_set_bar_opacity, try_set_bar_size,
     try_set_icon_size, try_set_side, try_set_start_left,
 };
+pub use chrome_glyphs::{ChromeGlyph, GlyphPrimitive, align_stroke_coord, build_chrome_glyph, snap_stroke_px};
 pub use color::{
     AccentRamp, AeroBalances, ArgbU32, ColorRef, CompositeAlphaSpace, ContrastClass,
     ExtendedPalette, InterpolationSpace, LeafPaletteOverrides, LinearPremulF32, Rgba8,
@@ -99,6 +102,7 @@ pub use sys_ctx::{
     system_theme_generation,
 };
 pub use themes::{Theme, reset_all, save_themes, themes, themes_from_text, themes_text};
+pub use typography::{TextRenderPolicy, TypeScale, TypeStyle, TypographyRole, pick_installed_family};
 pub use windows_looks::{
     WindowsLooks, following_windows, refresh_windows_look, set_windows_looks, windows_looks,
 };
