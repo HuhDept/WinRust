@@ -3,6 +3,7 @@
 use super::*;
 use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSession as Session, GlobalSystemMediaTransportControlsSessionManager as Manager,
+    GlobalSystemMediaTransportControlsSessionMediaProperties as Props,
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
 };
 
@@ -69,17 +70,18 @@ pub(crate) fn preferred_session(manager: &Manager) -> Option<Session> {
     ranked_sessions(manager).into_iter().next()
 }
 
-pub(super) fn read_session(s: &Session) -> Option<(Option<(String, String)>, Media)> {
+pub(super) fn title_artist(p: &Props) -> (String, String) {
+    (p.Title().map(|t| t.to_string()).unwrap_or_default(), p.Artist().map(|t| t.to_string()).unwrap_or_default())
+}
+
+/// The track's properties (None: the request failed) are passed on whole: the cover comes from them, too.
+pub(super) fn read_session(s: &Session) -> Option<(Option<Props>, Media)> {
     let status = status_of(s);
     if !live_status(status) {
         return None;
     }
     let playing = status == Some(Status::Playing);
-    let props = s
-        .TryGetMediaPropertiesAsync()
-        .ok()
-        .and_then(|a| a.join().ok())
-        .map(|p| (p.Title().map(|t| t.to_string()).unwrap_or_default(), p.Artist().map(|t| t.to_string()).unwrap_or_default()));
+    let props = s.TryGetMediaPropertiesAsync().and_then(|a| a.join()).ok();
     let at = wall_ms();
     let (pos, len) = s
         .GetTimelineProperties()

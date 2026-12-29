@@ -29,7 +29,7 @@ use windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackSt
 mod art;
 mod session;
 pub(crate) use art::{ART, ART_DATA};
-use session::{preferred_session, ranked_sessions, read_session, usable_session};
+use session::{preferred_session, ranked_sessions, read_session, title_artist, usable_session};
 
 /// A session that still owns a playable track. Closed and Stopped are left by players when playback ends (Telegram
 /// videos, browser players): keeping them showed the last track forever and sent the play button to a dead session.
@@ -144,7 +144,7 @@ pub(crate) fn read_media() {
             let Some((props, media)) = read_session(&s) else { continue };
             let kept = prev_media.as_ref().filter(|_| prev_session.as_ref() == Some(&s));
             let props_failed = props.is_none();
-            let title = props_or_keep(props.clone(), kept).0;
+            let title = props_or_keep(props.as_ref().map(title_artist), kept).0;
             let is_current = current.as_ref().is_some_and(|c| c == &s);
             match pick_candidate(media.playing, is_current, props_failed, &title) {
                 Pick::Take => {
@@ -156,11 +156,10 @@ pub(crate) fn read_media() {
             }
         }
     }
-    if let Some((_, _, s)) = &m
+    if let Some((Some(props), ..)) = &m
         && winrust_common::style::caelestia()
-        && let Ok(props) = s.TryGetMediaPropertiesAsync().and_then(|a| a.join())
     {
-        art::keep(&props);
+        art::keep(props);
     }
     let old_session = {
         let mut media_guard = MEDIA.lock().unwrap();
@@ -169,7 +168,7 @@ pub(crate) fn read_media() {
             Some((props, mut media, s)) => {
                 let same_session = session_guard.as_ref() == Some(&s);
                 let prev = media_guard.as_ref().filter(|_| same_session);
-                (media.title, media.artist) = props_or_keep(props, prev);
+                (media.title, media.artist) = props_or_keep(props.as_ref().map(title_artist), prev);
                 *media_guard = Some(media);
                 session_guard.replace(s)
             }
