@@ -1115,6 +1115,14 @@ fn external_injected_blocks_elevated_launchers_and_key_input_tags_zero() {
         let k = KBDLLHOOKSTRUCT { vkCode: vk, flags, ..Default::default() };
         assert!(!unsafe { handle_shortcuts(&k, true, true) }, "external injected vk {vk:#x} must not fire launcher");
     }
+    // External injected Win+. / Win+; (emoji picker) is allowed when Explorer is absent (in-process popup, no elevation).
+    let prev_exp = EXPLORER_UP.swap(false, Relaxed);
+    for vk in [0xBEu32, 0xBAu32] {
+        WIN_HELD.store(0, Relaxed);
+        let k = KBDLLHOOKSTRUCT { vkCode: vk, flags: LOWER_IL_INJECTED, ..Default::default() };
+        assert!(unsafe { handle_shortcuts(&k, true, true) }, "external injected emoji vk {vk:#x} must be allowed");
+    }
+    EXPLORER_UP.store(prev_exp, Relaxed);
     WIN_DOWN.store(prev_win, Relaxed);
     WIN_HELD.store(prev_held, Relaxed);
 }

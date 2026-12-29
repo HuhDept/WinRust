@@ -59,16 +59,35 @@ unsafe fn handle_capture_shortcuts(k: &KBDLLHOOKSTRUCT, cur: u32, down0: bool) -
     false
 }
 
+unsafe fn handle_emoji_shortcut(k: &KBDLLHOOKSTRUCT, cur: u32, down0: bool) -> bool {
+    if matches_emoji_hook(&sc::cached_table(), cur, k.vkCode, EXPLORER_UP.load(Relaxed), opt(Opt::NoEmoji) != 0) {
+        if first_press(&WIN_HELD, k.vkCode, down0) {
+            if cur & sc::MOD_WIN != 0 {
+                suppress_start();
+            } else {
+                WIN_ALONE.store(false, Relaxed);
+                if cur & sc::MOD_ALT != 0 {
+                    queue_mask(0);
+                }
+            }
+            PostMessageW(BAR.load(Relaxed) as HWND, WIN_EMOJI, 0, 0);
+        }
+        return true;
+    }
+    false
+}
+
 pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool, external_injected: bool) -> bool {
     // Win+Shift+S is our own region clipper (also under Explorer); without explorer nobody opens the screen
     // capture either: PrtSc (when Windows is set to snip with it; otherwise it copies the screen by itself) does it here
     let held = |vk: u16| GetAsyncKeyState(vk as i32) < 0;
     // the shortcuts are the configurable ones (rust-shortcuts); only the lock-free cached table is read here
     let cur = held_mods(k);
-    // External injected input (e.g. Sunshine / Apollo, untagged or lower IL) is restricted to capture/record only (#3816);
-    // elevated launchers (Win+R, Win+T, Win+X, Win+E, Win+I, clipboard, etc.) stay physical-only.
+    // External injected input (e.g. Sunshine / Apollo / Chrome Remote Desktop, untagged or lower IL) is restricted
+    // to capture/record and the in-process emoji picker only (#3816); elevated launchers (Win+R, Win+T, Win+X,
+    // Win+E, Win+I, clipboard, etc.) stay physical-only.
     if external_injected {
-        return handle_capture_shortcuts(k, cur, down0);
+        return handle_capture_shortcuts(k, cur, down0) || handle_emoji_shortcut(k, cur, down0);
     }
     // Win counts as held also when it was swallowed (SendInput blocked): Windows then never saw it go down
     let held_win = || held(VK_LWIN) || held(VK_RWIN) || WIN_DOWN.load(Relaxed) != 0;
@@ -267,11 +286,7 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool, external
     }
     // Win+. / Win+;: emoji picker is Explorer's; without it, ours (#581)
     // (a shortcut of the user's own is ours also while Explorer runs: Explorer does not know it)
-    if matches_emoji_hook(&sc::cached_table(), cur, k.vkCode, EXPLORER_UP.load(Relaxed), opt(Opt::NoEmoji) != 0) {
-        if first_press(&WIN_HELD, k.vkCode, down0) {
-            eat_win();
-            PostMessageW(BAR.load(Relaxed) as HWND, WIN_EMOJI, 0, 0);
-        }
+    if handle_emoji_shortcut(k, cur, down0) {
         return true;
     }
     // Win+arrows (snap, maximize, minimize; with Shift Left/Right: to the next monitor), Win+M, Win+Shift+M and Win+Home

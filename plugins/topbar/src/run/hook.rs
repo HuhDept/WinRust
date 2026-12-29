@@ -141,7 +141,6 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 return 1;
             }
             if down0
-                && !external_injected
                 && crate::emoji::is_open()
                 && GetAsyncKeyState(VK_LWIN as i32) >= 0
                 && GetAsyncKeyState(VK_RWIN as i32) >= 0
