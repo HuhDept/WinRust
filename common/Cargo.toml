@@ -22,6 +22,7 @@ caelestia = ["dep:material-colors"]
 audio = ["dep:windows", "dep:windows-core", "windows/Win32_Media_KernelStreaming", "windows/Win32_System_WinRT", "windows-sys/Win32_Devices_Bluetooth"]
 radios = ["dep:windows", "dep:windows-core", "windows/Devices_Radios", "windows/Foundation_Collections"]
 apps = ["dep:windows", "dep:windows-core", "windows/Win32_Storage_FileSystem", "windows-sys/Win32_Storage_Packaging_Appx"]
+ui = ["dwrite", "windows/UI_ViewManagement"]
 dwrite = ["dep:windows", "dep:windows-core", "windows/Win32_Foundation", "windows/Win32_Graphics_Gdi", "windows/Win32_Graphics_Direct2D", "windows/Win32_Graphics_Direct2D_Common", "windows/Win32_Graphics_DirectWrite", "windows/Win32_Graphics_Dxgi_Common"]
 
 [lib]

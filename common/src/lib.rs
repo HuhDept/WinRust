@@ -27,6 +27,8 @@ pub mod dialog;
 pub mod dpi;
 #[cfg(feature = "dwrite")]
 pub mod dwrite;
+#[cfg(feature = "ui")]
+pub mod ui;
 pub mod eco;
 pub mod edits;
 pub mod fg;
