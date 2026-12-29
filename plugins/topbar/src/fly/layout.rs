@@ -51,16 +51,16 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
             let cm = cal_metrics();
             let cy = cm.clock_h;
             let mut v = vec![
-                (rm(CAL_W - 84, cy + 10, CAL_W - 52, cy + 42), Act::CalPrev),
-                (rm(CAL_W - 48, cy + 10, CAL_W - 16, cy + 42), Act::CalNext),
-                (rm(16, cy + 10, CAL_W - 100, cy + 42), Act::CalToday),
+                (head_rect(CAL_W - 84, cy + 10, CAL_W - 52, cy + 42), Act::CalPrev),
+                (head_rect(CAL_W - 48, cy + 10, CAL_W - 16, cy + 42), Act::CalNext),
+                (head_rect(16, cy + 10, CAL_W - 100, cy + 42), Act::CalToday),
             ];
             let (y, m) = CAL.get();
             // six weeks: the grey days around the month count on from its 1st, before (< 1) and after it (past its last)
-            let first = cal_grid(y, m).0;
+            let first = cal_wheel::glide::column((y, m), week_rule().first_day);
             v.extend((1 - first..=42 - first).map(|d| {
                 let (col, row) = ((first + d - 1) % 7, (first + d - 1) / 7);
-                (rm(18 + 42 * col, cy + 84 + 40 * row, 60 + 42 * col, cy + 120 + 40 * row), Act::CalDay(d))
+                (rm(col_left(col, cal_rtl()), cy + 84 + 40 * row, col_left(col, cal_rtl()) + 42, cy + 120 + 40 * row), Act::CalDay(d))
             }));
             if !cm.show_rem && !cm.show_notifs { return v; }
             let page = calendar_page();
@@ -71,7 +71,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
             }
             if cm.show_notifs {
                 if let Some(list) = page.notes.as_ref().filter(|l| !l.is_empty()) {
-                    v.push((r(w - 110, cm.note_y + 6, w - 16, cm.note_y + 34), Act::NoteClear));
+                    v.push((side_r(w, w - 110, cm.note_y + 6, w - 16, cm.note_y + 34), Act::NoteClear));
                     v.extend(note_cards(list, w).flat_map(|(n, rect, x)| [(rect, Act::NoteOpen(n.id)), (x, Act::Note(n.id))]));
                 }
             }
@@ -90,10 +90,10 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                     }
                 }
             });
-            v.push((r(w - 58, 18, w - 16, 42), Act::WifiSwitch));
-            if wifi_on() {
-                v.push((r(w - 96, 14, w - 64, 46), Act::WifiScan));
-            }
+            let hdr = detail_header::detail_header_rects(w, detail_header::wifi_back(), false, wifi_on());
+            if let Some([l, t, ri, b]) = hdr.back { v.push((r(l, t, ri, b), Act::WifiBack)); }
+            v.push((r(hdr.switch[0], hdr.switch[1], hdr.switch[2], hdr.switch[3]), Act::WifiSwitch));
+            if let Some([l, t, ri, b]) = hdr.scan { v.push((r(l, t, ri, b), Act::WifiScan)); }
             v.push((r(12, h - 44, w - 84, h - 8), Act::Settings("ms-settings:network-wifi")));
             v.push((r(w - 80, h - 44, w - 12, h - 8), Act::Settings("ms-settings:network-vpn"))); // #340
             v.extend(ctx_rects()); // last: on top of the rows
@@ -110,10 +110,10 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                     }
                 }
             });
-            v.push((r(w - 58, 18, w - 16, 42), Act::BtSwitch));
-            if BT_ON.get() == Some(true) {
-                v.push((r(w - 96, 14, w - 64, 46), Act::BtScan));
-            }
+            let hdr = detail_header::detail_header_rects(w, detail_header::bt_back(), false, BT_ON.get() == Some(true));
+            if let Some([l, t, ri, b]) = hdr.back { v.push((r(l, t, ri, b), Act::BtBack)); }
+            v.push((r(hdr.switch[0], hdr.switch[1], hdr.switch[2], hdr.switch[3]), Act::BtSwitch));
+            if let Some([l, t, ri, b]) = hdr.scan { v.push((r(l, t, ri, b), Act::BtScan)); }
             v.push((r(12, h - 44, w - 12, h - 8), Act::Settings("ms-settings:bluetooth")));
             v
         }
@@ -137,6 +137,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
         }
         Kind::Tools => crate::tools_keys().iter().enumerate().map(|(i, &key)| (win7::tool_rect(i), Act::Tool(key))).collect(),
         Kind::Start => {
+            let mut content_h = None;
             let mut v = if crate::start_win7() {
                 // Win7 two-column Start: left column rows, search box, right column links, shut-down split button.
                 let sy = SCROLL_Y.get();
@@ -151,7 +152,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                     }
                 }
                 // Search box at the bottom of the left column — only the glyph button opens OSK.
-                if show_start_search() { nodes_v.push((win7::keyboard_rect(h), Act::Keyboard)); }
+                if show_start_kbd() { nodes_v.push((win7::keyboard_rect(h), Act::Keyboard)); }
                 // Right column links, as many as clear the shut-down button.
                 for (j, &li) in win7_links(h).iter().enumerate() {
                     nodes_v.push((win7::link_rect(j, w), Act::Link(li as u8)));
@@ -206,17 +207,15 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                     })
                     .collect()
             } else {
-                let mut nodes_v = start_content_rects(w);
+                let layout = start_layout(w);
+                content_h = Some(layout.content_h);
+                let mut nodes_v = start_content_rects(w, &layout);
                 if !start_letters_active() {
-                    let layout = start_layout(w);
-                    for (i, item) in layout.rail.iter().enumerate() {
-                        let rc = r(item.left, item.top, item.right, item.bottom);
-                        if let Some(rc) = clip_to_vp(rc) { nodes_v.push((rc, Act::StartLetter(i))); }
-                    }
+                    nodes_v.extend(layout.rail.iter().enumerate().filter_map(|(i, t)| Some((clip_to_vp(r(t.left, t.top, t.right, t.bottom))?, Act::StartLetter(i)))));
                 }
                 nodes_v
             };
-            v.extend(start_bar::strip().map(|rc| (rc, Act::StartScroll))); // over the rows, under an open card or menu
+            v.extend(start_bar::strip(content_h).map(|rc| (rc, Act::StartScroll))); // over the rows, under an open card or menu
             if !crate::start_win7() {
                 if store_on() {
                     v.push((r(20, start_top(), w - 20, start_top() + 52), Act::Store));
@@ -229,7 +228,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                     v.extend(links().into_iter().enumerate().map(|(j, i)| (r(w - SIDE_W, top + LINK_H * j as i32, w - 12, top + LINK_H * (j as i32 + 1)), Act::Link(i as u8))));
                 }
                 v.extend(power_rects(w, h));
-                if show_start_search() { v.push((r(w - 58, 24, w - 26, 52), Act::Keyboard)); } // inside the search field, at its right end
+                if show_start_kbd() { v.push((start_kbd_rect(w), Act::Keyboard)); } // inside the search field, at its right end
                 if fav_on() {
                     let tw = (w - 32) / FAV_N as i32;
                     v.extend(favorites().into_iter().enumerate().map(|(j, ai)| {

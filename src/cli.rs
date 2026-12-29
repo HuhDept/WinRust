@@ -237,6 +237,11 @@ pub(crate) fn cli(args: &[String]) -> i32 {
         ["autoupdate", "watch"] => autoupdate_watch(),
         ["autoupdate", "notify", "on"] => set_notify_only(true),
         ["autoupdate", "notify", "off"] => set_notify_only(false),
+        ["autoupdate", "channel", "stable"] => set_channel(i18n::install::UpdateChannel::Stable),
+        ["autoupdate", "channel", "dev"] => set_channel(i18n::install::UpdateChannel::Developer),
+        ["autoupdate", "channel", "wait-stable", ver] => wait_for_next_stable(ver),
+        ["autoupdate", "return-stable", ver] => return_to_stable(ver),
+        words @ ["autoupdate", "dev-auto" | "dev-notify" | "dev-check" | "dev-apply" | "dev-install-unsigned", ..] => update::dev_cli(words),
         #[cfg(debug_assertions)]
         ["--debug-check"] => {
             let online = internet_online();
@@ -244,7 +249,7 @@ pub(crate) fn cli(args: &[String]) -> i32 {
             let comps: Vec<&str> = i18n::install::installed_components().into_iter().map(|(id, _)| id).collect();
             let busy = i18n::install::is_fullscreen_or_busy();
             let res = if online { probe_latest() } else { Ok(None) };
-            say(&format!("online={online} fullscreen_busy={busy} installed={ver} components={comps:?} probe={res:?}"));
+            say(&format!("online={online} metered={} fullscreen_busy={busy} installed={ver} components={comps:?} probe={res:?}", metered()));
             Ok(String::new())
         }
         #[cfg(debug_assertions)]

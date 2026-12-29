@@ -22,6 +22,10 @@ pub(super) fn is_pic(p: &std::path::Path) -> bool {
 }
 
 pub(super) fn properties(path: &PathBuf) {
+    if sh::is_portable(path) {
+        let _ = sh::portable_properties(ptr::null_mut(), path);
+        return;
+    }
     let (f, v) = (w(&path.to_string_lossy()), w("properties"));
     let mut sei: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
     sei.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
@@ -149,8 +153,6 @@ pub(super) use folder::{folder_program, folder_program_label, switch_folder_prog
 mod from_zip;
 pub(super) use from_zip::{copy_paths, materialize, drag_taken_by_job, real_paths, taken, taken_out};
 use from_zip::taken_by_job;
-#[cfg(test)]
-use from_zip::changed_after;
 mod opening;
 pub(super) use opening::{MOST, open_all, open_row};
 mod open;
@@ -165,6 +167,7 @@ pub(crate) use shell_transfer::{AfterTransfer, DropTransfer, ShellTransferDone, 
 pub(super) fn in_zip() -> bool { zipx::split_zip(&cur_dir()).is_some() }
 
 pub(super) fn warn(h: HWND, text: &str) {
+    if text.trim().is_empty() { return; }
     unsafe { MessageBoxW(h, w(text).as_ptr(), w("WinRust Explorer").as_ptr(), MB_ICONWARNING) };
 }
 
@@ -307,14 +310,35 @@ mod new_entry_tests {
     }
 
     #[test]
-    fn an_edited_temp_folder_is_noticed() {
+    fn zip_cleanup_keeps_edits_moved_documents_and_unfinished_extractions() {
+        use std::time::{Duration, SystemTime};
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS;
         let d = temp_dir("edited");
-        fs::create_dir(d.join("sub")).unwrap();
-        fs::write(d.join("sub/a.txt"), "a").unwrap();
-        let now = std::time::SystemTime::now();
-        let hour = std::time::Duration::from_secs(3600);
-        assert!(!changed_after(&d, now + hour));
-        assert!(changed_after(&d, now - hour));
+        for name in ["123-0", "123-1", "123-2", "123-3"] {
+            let dir = d.join(name);
+            fs::create_dir_all(dir.join("sub")).unwrap();
+            fs::write(dir.join("sub/a.txt"), "a").unwrap();
+            if name != "123-2" { fs::write(dir.with_extension("done"), "").unwrap(); }
+        }
+        let now = SystemTime::now();
+        let day = Duration::from_secs(86_400);
+        let moved = d.join("123-0/sub/notes.txt");
+        let edited = d.join("123-1/sub/a.txt");
+        fs::write(d.join("notes.txt"), "only copy").unwrap();
+        std::fs::File::options().write(true).open(d.join("notes.txt")).unwrap().set_modified(now - day).unwrap();
+        fs::rename(d.join("notes.txt"), &moved).unwrap();
+        // Make the directory change unambiguous even on a coarse filesystem clock.
+        let later = now + Duration::from_secs(60);
+        std::fs::File::options().write(true).custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(moved.parent().unwrap()).unwrap().set_modified(later).unwrap();
+        std::fs::File::options().write(true).open(&edited).unwrap().set_modified(later).unwrap();
+        from_zip::clean_old(&d, now);
+        assert!(d.join("123-3/sub/a.txt").exists());
+        from_zip::clean_old(&d, now + day * 2);
+        assert_eq!(fs::read_to_string(moved).unwrap(), "only copy");
+        assert!(edited.exists() && d.join("123-2/sub/a.txt").exists());
+        assert!(!d.join("123-3").exists() && !d.join("123-3.done").exists());
         let _ = fs::remove_dir_all(&d);
     }
 

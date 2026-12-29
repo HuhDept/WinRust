@@ -5,6 +5,7 @@ mod start;
 mod start_pins_ui;
 mod radio;
 mod bt;
+mod detail_header;
 mod cal_keys;
 mod cal_wheel;
 mod mixer;
@@ -99,10 +100,13 @@ enum Act {
     Mixer, // the button after the volume slider: built-in Volume Mixer flyout
     MixerBack,
     MixerOutputs,
+    MixerPage(mixer::devices::Page),
+    Endpoint(u64, mixer::devices::Change),
     AppMute(u64),
     AppSlide(u64),
     BrightSlide,
     Mute,
+    WifiBack,
     WifiSwitch,
     WifiScan, // look for networks again
     Tile(u8),
@@ -111,6 +115,7 @@ enum Act {
     VpnApp,  // the VPN tile's corner button: Mullvad's window, else Windows' VPN page
     VpnQuit, // the VPN tile's cross: closes Mullvad and its service while the VPN is off
     BtMore,
+    BtBack,
     BtSwitch,
     BtScan,
     BtDev(usize),
@@ -127,7 +132,7 @@ enum Act {
     CalNext,
     CalToday,
     CalDay(i32), // a day counted from the shown month's 1st, the grey days around it too: the reminders below are for it
-    RemEvery, // the reminder being typed: once, every day, week or month
+    RemEvery, // the reminder being typed: once, every day, weekday, week or month
     RemAdd,
     RemTime(Option<usize>), // clock button, or one of its presets
     RemDel(usize), // the picked day's reminder, by row
@@ -180,6 +185,12 @@ static OPEN_GROUP: Mutex<String> = Mutex::new(String::new());
 /// The same keys typed in the other layout: "сркщьу" -> "chrome", "ntktuhfv" -> "телеграм".
 fn flip_layout(q: &str) -> String {
     winrust_common::search::flip_layout(q)
+}
+
+/// Whether a click on Start's search area must claim the keyboard. The field is owner-drawn, with no child edit
+/// control, and Windows can activate the flyout without focusing it, so any focus other than Start needs `force_fg` (#1744).
+fn needs_focus_on_start_click(focus: HWND, hw: HWND, preview: bool) -> bool {
+    !preview && focus != hw
 }
 
 // ---------- apps pinned to the Start panel (empty at first; added from right-click menus) ----------

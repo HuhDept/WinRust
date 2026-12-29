@@ -3,6 +3,8 @@
 use super::*;
 mod stale;
 pub(super) use stale::{exec_recover_release, fg_blocks_synth, recover_stuck_modifiers, track_alt_key, track_win_key};
+#[cfg(test)]
+pub(super) use stale::{recover_alt_modifiers, should_release_stuck_alt, track_alt_state};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct PostMsg { pub(super) hwnd: isize, pub(super) msg: u32, pub(super) wp: usize, pub(super) lp: isize }
@@ -132,8 +134,8 @@ pub(super) unsafe fn queue_enter_switch(bar: HWND) {
     }
 }
 
-pub(super) fn should_probe_win(fullscreen: bool, blocked: bool, already_down: bool) -> bool {
-    !already_down && (fullscreen || blocked)
+pub(super) fn should_probe_win(fullscreen: bool, blocked: bool, already_down: bool, explorer_up: bool) -> bool {
+    explorer_up && !already_down && (fullscreen || blocked)
 }
 
 pub(super) fn arm_suppress(now: u64, sent: bool, fullscreen: bool) -> u64 {
@@ -239,6 +241,9 @@ pub(super) fn is_remote_desktop_window(class: &str, exe_file: &str) -> bool {
             | "vncviewer.exe"
             | "tvnviewer.exe"
             | "vmware-vmrc.exe"
+            | "horizon-protocol.exe"
+            | "vmware-remotemks.exe"
+            | "remotemks.exe"
             | "virtualboxvm.exe"
             | "vmconnect.exe"
             | "nxplayer.exe"

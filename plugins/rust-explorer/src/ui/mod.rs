@@ -6,6 +6,7 @@ use super::*;
 use std::{cell::{Cell, RefCell}, collections::HashMap, path::Path};
 use windows_sys::Win32::{Graphics::Gdi::*, System::SystemInformation::GetTickCount64};
 
+mod dialog_dpi;
 mod frame;
 mod thumb_rename;
 mod list_draw;
@@ -26,6 +27,7 @@ mod paint;
 mod status;
 mod tips;
 mod chrome;
+mod chrome_menu;
 mod nav_pins;
 mod drives;
 mod nav_sections;
@@ -38,6 +40,7 @@ pub(crate) mod fitted;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use dialog_dpi::*;
 pub(crate) use frame::freeze;
 pub use frame::{dark_mode, dark_title, show_painted, restyle, style_browser_list, style_list};
 pub use thumb_rename::{DETAILS_ROW_H, ROW_H, begin_rename, clamp_rename_pos, end_rename, row_height};
@@ -157,11 +160,18 @@ pub(crate) unsafe fn scope_chip_metrics(chrome: HWND, dir: &Path) -> Option<(Str
 /// Folder of the path part `i` of the address pill.
 pub fn crumb_path(i: usize) -> Option<PathBuf> { CRUMBS.with_borrow(|c| c.get(i).map(|x| x.1.clone())) }
 
+/// True when breadcrumb `i` represents the folder already open right now.
+pub(crate) fn crumb_is_current(i: usize) -> bool {
+    let cur = crate::cur_dir();
+    CRUMBS.with_borrow(|c| c.get(i).is_some_and(|(_, p)| p.to_string_lossy().trim_end_matches(['\\', '/']).eq_ignore_ascii_case(cur.to_string_lossy().trim_end_matches(['\\', '/']))))
+}
+
 pub(crate) fn crumb_at(x: i32, y: i32) -> Option<usize> { CRUMBS.with_borrow(|c| c.iter().position(|(r, _)| inside(r, x, y))) }
 
 /// Path parts with the folder each one opens: C:\Users\me -> [("C:", C:\), ("Users", C:\Users), ("me", C:\Users\me)].
 pub(crate) fn crumbs_of(dir: &Path) -> Vec<(String, PathBuf)> {
     if no_folder(dir) { return vec![(crate::label(dir), dir.to_path_buf())]; }
+    if let Some(out) = portable_crumbs(dir) { return out; }
     let mut acc = PathBuf::new();
     dir.components().filter_map(|c| {
         acc.push(c.as_os_str());
@@ -193,19 +203,6 @@ thread_local! {
 
 }
 
-/// Effective DPI of the monitor containing physical point `(x, y)`; falls back to the process scale.
-pub(crate) fn dpi_at(x: i32, y: i32) -> u32 {
-    unsafe {
-        use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
-        let mon = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
-        let (mut dx, mut dy) = (0, 0);
-        if !mon.is_null() && GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) == 0 && dx != 0 { return dx; }
-    }
-    (SCALE.get() * 96.0).round().max(96.0) as u32
-}
-
-/// Primary monitor's effective DPI (the desktop's own DPI authority on a single-scale display).
-pub(crate) fn dpi_default() -> u32 { dpi_at(0, 0) }
 pub(crate) fn dpi_gen() -> u32 { DPI_GEN.get() }
 
 pub fn init_scale() {
@@ -218,9 +215,9 @@ pub fn init_scale() {
 
 pub fn set_dpi(dpi: u32) {
     if dpi != 0 {
+        if (SCALE.get() * 96.0).round() as u32 != dpi { DPI_GEN.set(DPI_GEN.get().wrapping_add(1)); } // only a real change bumps (#3837)
         SCALE.set(dpi as f32 / 96.0);
         NEW_W.set(0);
-        DPI_GEN.set(DPI_GEN.get().wrapping_add(1));
     }
 }
 
