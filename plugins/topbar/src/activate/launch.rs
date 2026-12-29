@@ -27,13 +27,14 @@ pub(crate) unsafe fn shift_click(msg: u32, wp: WPARAM) -> bool {
 /// Only a real executable can be relaunched directly. A shortcut of the shell or a packaged app has its own handler;
 /// an exe whose manifest asks for UIAccess (osk.exe) only starts through the shell (#4011).
 pub(super) fn direct_app(path: &str) -> bool {
-    let path = path.replace('/', "\\");
-    let key = path.to_lowercase();
+    desktop_exe(path) && !winrust_common::launch::ui_access_exe(std::path::Path::new(&path.replace('/', "\\")))
+}
+
+/// The part of `direct_app` the path alone tells: nothing here reads the file, which can lie on a network drive that is gone.
+fn desktop_exe(path: &str) -> bool {
+    let key = path.replace('/', "\\").to_lowercase();
     let file = key.rsplit('\\').next().unwrap_or_default();
-    file.ends_with(".exe")
-        && !matches!(file, "applicationframehost.exe" | "explorer.exe")
-        && !key.contains(r"\windowsapps\")
-        && !winrust_common::launch::ui_access_exe(std::path::Path::new(&path))
+    file.ends_with(".exe") && !matches!(file, "applicationframehost.exe" | "explorer.exe") && !key.contains(r"\windowsapps\")
 }
 
 /// The same action for an idle pin, one window or a group, on both bars. Single-instance apps may reuse a window.
@@ -173,6 +174,15 @@ pub(crate) unsafe fn open(path: &[u16]) {
         target.launch(&exe, false);
         return;
     }
+    // A shortcut to a desktop program: the program itself. An Explorer started for the shortcut costs a noticeable wait on
+    // every click; it still opens whatever cannot be started this way.
+    if p.to_lowercase().ends_with(".lnk") && let Some(exe) = file_manager::link_path(&wide(&p)).filter(|exe| desktop_exe(exe)) {
+        let lnk = p.clone();
+        let started = crate::shared::spawn(move || {
+            if !winrust_common::launch::shortcut_target(std::path::Path::new(&lnk), std::path::Path::new(&exe)) { unsafe { through_explorer(&lnk) } }
+        });
+        if started { return; }
+    }
     // Store (MSIX) apps: by app id through the activation manager. A path into the protected package folder ("no app
     // associated") and shell:AppsFolder via explorer ("class not registered" when Explorer is not the shell) both fail.
     let aumid = if p.to_lowercase().starts_with(r"shell:appsfolder\") { Some(p[r"shell:appsfolder\".len()..].to_string()) } else { msix_app_id(&p) };
@@ -194,13 +204,17 @@ pub(crate) unsafe fn open(path: &[u16]) {
         winrust_common::launch::program(&p);
         return;
     }
-    // Everything else through explorer.exe: it hands paths, shortcuts, shell addresses and URIs to the shell with the
-    // desktop user's normal token. ShellExecuteW from here would inherit this bar's admin rights, and an elevated app
-    // cannot receive files dragged in from normal windows (UIPI), and PrtSc / Win+Shift+S (ms-screenclip:) do not work
-    // when started elevated. With an argument and no explorer shell running, explorer.exe hands the target to its COM
-    // host and does not become a shell or raise a taskbar.
-    if Command::new("explorer.exe").arg(&p).spawn().is_err() {
-        ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(&p).as_ptr(), null(), null(), SW_SHOWNORMAL);
+    through_explorer(&p);
+}
+
+/// Everything else through explorer.exe: it hands paths, shortcuts, shell addresses and URIs to the shell with the
+/// desktop user's normal token. ShellExecuteW from here would inherit this bar's admin rights, and an elevated app
+/// cannot receive files dragged in from normal windows (UIPI), and PrtSc / Win+Shift+S (ms-screenclip:) do not work
+/// when started elevated. With an argument and no explorer shell running, explorer.exe hands the target to its COM
+/// host and does not become a shell or raise a taskbar.
+unsafe fn through_explorer(p: &str) {
+    if Command::new("explorer.exe").arg(p).spawn().is_err() {
+        ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(p).as_ptr(), null(), null(), SW_SHOWNORMAL);
     }
 }
 
