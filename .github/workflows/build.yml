@@ -65,6 +65,10 @@ jobs:
         run: python -B -X utf8 scripts/test_dev_publish.py
       - name: Check ADR-0001 file length
         run: python -X utf8 scripts/check-adr-lines.py ${{ github.event_name == 'pull_request' && '--base HEAD^1' || '--warn-only' }}
+      - name: Self-check of the style-coupling guardrail
+        run: python -X utf8 scripts/check-style-coupling.py --self-test
+      - name: Check style-coupling guardrail
+        run: python -X utf8 scripts/check-style-coupling.py
       - name: Build all (plugins, payload, installer)
         env:
           WINRUST_DEV_BUILD: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'HuhDept/WinRust') && '1' || '0' }}

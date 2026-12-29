@@ -20,4 +20,8 @@ foreach ($r in $runs) {
     Pop-Location
     if ($c) { Write-Host "check: FAILED in $($r[0])" -ForegroundColor Red; exit 1 }
 }
+if (Get-Command python -ErrorAction SilentlyContinue) {
+    python -X utf8 "$PSScriptRoot\check-style-coupling.py"
+    if ($LASTEXITCODE) { Write-Host 'check: FAILED style-coupling guardrail' -ForegroundColor Red; exit 1 }
+}
 Write-Host 'check: OK' -ForegroundColor Green

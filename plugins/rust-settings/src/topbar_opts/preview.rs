@@ -173,7 +173,7 @@ unsafe fn paint_island(dc: HDC, ink: &mut Ink, b: RECT, t: &Theme, p: &dyn Fn(i3
     let pill = RECT { left: cx - pw / 2, top, right: cx + pw / 2, bottom: top + ph };
     let pill_col = if on_t > 0.05 { mix(mix(t.fg, t.card, 0.72), rgb(14, 15, 19), on_t) } else { mix(t.fg, t.card, 0.72) };
     let edge_col = if t.light { mix(t.fg, t.card, 0.55) } else { mix(t.fg, t.bg, 0.75) };
-    let island_op = super::editors::resolve_island_opacity(st::bar_opacity(), read_opt(super::editors::ISLAND_OPACITY_FILE), st::bar_style() == st::Style::Mac);
+    let island_op = super::editors::resolve_island_opacity(st::bar_opacity(), read_opt(super::editors::ISLAND_OPACITY_FILE), st::resolved_bar().bar_surface == st::BarSurfaceKind::LiquidGlass);
     let pill_alpha = if on { (island_op as f32 / 100.0).clamp(0.0, 0.98) } else { 0.75 };
     let ink_col = if on && island_op < 35 && t.light { t.fg } else { rgb(255, 255, 255) };
     unsafe {
