@@ -4,9 +4,11 @@
 
 use super::{
     MAC_LIGHT, Pal, Style,
+    color::ExtendedPalette,
     palette::custom_pal,
     presets::preset_for,
     spec::{CardAnchor, OnAccentMode, PaletteSource, ResolvedTheme, UserOverrides},
+    sys_ctx::SystemHighContrastPalette,
 };
 
 /// Dynamic environment inputs needed to resolve adaptive/wallpaper-driven defaults.
@@ -15,6 +17,8 @@ pub struct ResolveContext {
     pub win11_default_center: bool,
     pub adaptive_light: bool,
     pub wallpaper_light: bool,
+    pub sys_hc_colors: Option<SystemHighContrastPalette>,
+    pub allow_hc_override: bool,
 }
 
 fn pick_copy<T: Copy>(preset: T, saved: Option<T>, user: Option<T>) -> T {
@@ -54,7 +58,7 @@ pub fn resolve(
         style,
         saved,
         user,
-        ResolveContext { win11_default_center, adaptive_light: false, wallpaper_light: false },
+        ResolveContext { win11_default_center, ..ResolveContext::default() },
     )
 }
 
@@ -102,16 +106,29 @@ pub fn resolve_with_ctx(
         .or(preset.bar.align_left)
         .unwrap_or(!ctx.win11_default_center);
 
+    let on_accent = pick_copy(default_on_accent, saved.on_accent, user.on_accent);
+    let card_anchor = pick_copy(default_card_anchor, saved.card_anchor, user.card_anchor);
+    let bar_surface = pick_copy(preset.surface.bar_surface, saved.bar_surface, user.bar_surface);
+    let window_chrome = pick_copy(preset.surface.window_chrome, saved.window_chrome, user.window_chrome);
+    let (pal, extended_palette) = match (ctx.sys_hc_colors, ctx.allow_hc_override) {
+        (Some(hc), false) => {
+            let ext = ExtendedPalette::from_system_high_contrast(hc);
+            (ext.to_pal(), ext)
+        }
+        _ => (pal, ExtendedPalette::derive_from(pal, light, on_accent, card_anchor, bar_surface, window_chrome)),
+    };
+
     ResolvedTheme {
         style,
         pal,
+        extended_palette,
         light,
         palette_source,
-        on_accent: pick_copy(default_on_accent, saved.on_accent, user.on_accent),
-        card_anchor: pick_copy(default_card_anchor, saved.card_anchor, user.card_anchor),
+        on_accent,
+        card_anchor,
         derive_shades_on_custom: derive_shades,
-        bar_surface: pick_copy(preset.surface.bar_surface, saved.bar_surface, user.bar_surface),
-        window_chrome: pick_copy(preset.surface.window_chrome, saved.window_chrome, user.window_chrome),
+        bar_surface,
+        window_chrome,
         backdrop: pick_copy(preset.surface.backdrop, saved.backdrop, user.backdrop),
         bar_opacity,
         opaque_maximized: pick_copy(preset.surface.opaque_maximized, saved.opaque_maximized, user.opaque_maximized),
@@ -337,7 +354,7 @@ mod tests {
             Style::Normal,
             &empty,
             &wall,
-            ResolveContext { win11_default_center: true, adaptive_light: false, wallpaper_light: true },
+            ResolveContext { win11_default_center: true, wallpaper_light: true, ..ResolveContext::default() },
         );
         assert_eq!(r.palette_source, PaletteSource::WallpaperDynamic);
         assert!(r.light);
@@ -347,7 +364,7 @@ mod tests {
             Style::Normal,
             &empty,
             &wall_dark,
-            ResolveContext { win11_default_center: true, adaptive_light: false, wallpaper_light: true },
+            ResolveContext { win11_default_center: true, wallpaper_light: true, ..ResolveContext::default() },
         );
         assert!(!r2.light);
         // UserOverrides::is_empty ignores keep_overrides_on_preset_switch.

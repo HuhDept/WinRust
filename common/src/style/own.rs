@@ -59,6 +59,11 @@ pub(super) fn active() -> Option<Style> {
     ALL.get(SHOWN.load(Relaxed) as usize).copied()
 }
 
+/// Raw atomic key for the process's own style slot (`u8::MAX` when following the bar).
+pub(super) fn own_key() -> u8 {
+    SHOWN.load(Relaxed)
+}
+
 /// Gives this process a style of its own; repainting is up to the caller. The WINRUST_STYLE preview goes first.
 pub fn set_own_style(own: OwnStyle) {
     let own = if std::env::var_os("WINRUST_STYLE").is_some() { OwnStyle::Bar } else { own };

@@ -11,15 +11,17 @@ use super::{
     palette::cached_file_colors,
     preset_for, resolve_with_ctx, scheme,
     storage::{read_file_in, write_file_in},
-    style, switch_preset_overrides, windows_looks,
+    style, style_generation, switch_preset_overrides,
+    sys_ctx::{system_theme_context, system_theme_generation},
+    windows_looks,
 };
 pub use super::overrides_codec::{parse_overrides, serialize_overrides};
 use std::{
     io,
     path::Path,
     sync::{
-        LazyLock, Mutex,
-        atomic::{AtomicU64, Ordering::Relaxed},
+        Arc, LazyLock, Mutex,
+        atomic::{AtomicU64, Ordering::{Acquire, Relaxed, Release}},
     },
 };
 
@@ -74,19 +76,31 @@ fn load_in(dir: Option<&Path>) -> UserOverrides {
 
 static CACHE: LazyLock<Mutex<UserOverrides>> = LazyLock::new(|| Mutex::new(UserOverrides::default()));
 static AT: AtomicU64 = AtomicU64::new(0);
+static OVERRIDES_GEN: AtomicU64 = AtomicU64::new(1);
+
+pub(super) fn bump_overrides_gen() {
+    OVERRIDES_GEN.fetch_add(1, Release);
+}
 
 /// Returns the cached `UserOverrides`, lazily migrating from legacy `.txt` files when `overrides.txt` is absent.
 pub fn user_overrides() -> UserOverrides {
-    let mut slot = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if stale(AT.load(Relaxed)) {
-        *slot = load_in(data_dir().as_deref());
+        let fresh = load_in(data_dir().as_deref());
+        let mut slot = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        let changed = *slot != fresh;
+        *slot = fresh;
         AT.store(now_ms().max(1), Relaxed);
+        if changed {
+            bump_overrides_gen();
+        }
+        return slot.clone();
     }
-    slot.clone()
+    CACHE.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 pub(super) fn invalidate_overrides() {
     AT.store(0, Relaxed);
+    bump_overrides_gen();
 }
 
 fn save_in(dir: Option<&Path>, next: &UserOverrides) -> io::Result<()> {
@@ -96,12 +110,15 @@ fn save_in(dir: Option<&Path>, next: &UserOverrides) -> io::Result<()> {
 /// Atomically updates `overrides.txt` in-place via `f` and refreshes the in-process cache.
 pub fn try_update_overrides<F: FnOnce(&mut UserOverrides)>(f: F) -> io::Result<()> {
     let dir = data_dir();
-    let mut slot = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     let mut next = load_in(dir.as_deref());
     f(&mut next);
     save_in(dir.as_deref(), &next)?;
-    *slot = next;
+    {
+        let mut slot = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        *slot = next;
+    }
     AT.store(now_ms().max(1), Relaxed);
+    bump_overrides_gen();
     Ok(())
 }
 
@@ -122,27 +139,33 @@ fn clear_legacy_mirrors(dir: Option<&Path>) {
 /// Resets all property overrides back to the active preset while preserving `keep_overrides_on_preset_switch`.
 pub fn try_reset_overrides_to_preset() -> io::Result<()> {
     let dir = data_dir();
-    let mut slot = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     let cur = load_in(dir.as_deref());
     let next = UserOverrides { keep_overrides_on_preset_switch: cur.keep_overrides_on_preset_switch, ..Default::default() };
     save_in(dir.as_deref(), &next)?;
     clear_legacy_mirrors(dir.as_deref());
-    *slot = next;
+    {
+        let mut slot = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        *slot = next;
+    }
     AT.store(now_ms().max(1), Relaxed);
+    bump_overrides_gen();
     Ok(())
 }
 
 pub(super) fn on_preset_switch() -> io::Result<()> {
     let dir = data_dir();
-    let mut slot = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     let cur = load_in(dir.as_deref());
     let next = switch_preset_overrides(&cur);
     if !cur.keep_overrides_on_preset_switch {
         save_in(dir.as_deref(), &next)?;
         clear_legacy_mirrors(dir.as_deref());
     }
-    *slot = next;
+    {
+        let mut slot = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        *slot = next;
+    }
     AT.store(now_ms().max(1), Relaxed);
+    bump_overrides_gen();
     Ok(())
 }
 
@@ -181,17 +204,79 @@ fn resolved_for(s: Style, is_own: bool) -> ResolvedTheme {
         }
         if merged.iter().any(|&v| v != u32::MAX) { user.custom_colors = Some(merged); }
     }
-    resolve_with_ctx(s, &saved, &user, ResolveContext { win11_default_center: crate::win11(), adaptive_light, wallpaper_light })
+    let sys_ctx = system_theme_context();
+    resolve_with_ctx(
+        s,
+        &saved,
+        &user,
+        ResolveContext {
+            win11_default_center: crate::win11(),
+            adaptive_light,
+            wallpaper_light,
+            sys_hc_colors: sys_ctx.sys_hc_colors,
+            allow_hc_override: false,
+        },
+    )
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct CacheKey {
+    style_gen: u64,
+    overrides_gen: u64,
+    sys_ctx_gen: u64,
+    own_key: u8,
+    style: Style,
+}
+
+static APP_RESOLVED: LazyLock<Mutex<Option<(CacheKey, Arc<ResolvedTheme>)>>> = LazyLock::new(|| Mutex::new(None));
+static BAR_RESOLVED: LazyLock<Mutex<Option<(CacheKey, Arc<ResolvedTheme>)>>> = LazyLock::new(|| Mutex::new(None));
+
+fn cached_resolved(
+    slot: &Mutex<Option<(CacheKey, Arc<ResolvedTheme>)>>,
+    s: Style,
+    is_own: bool,
+    own_key: u8,
+) -> Arc<ResolvedTheme> {
+    let key = CacheKey {
+        style_gen: style_generation(),
+        overrides_gen: OVERRIDES_GEN.load(Acquire),
+        sys_ctx_gen: system_theme_generation(),
+        own_key,
+        style: s,
+    };
+    {
+        let guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((k, arc)) = guard.as_ref() {
+            if *k == key {
+                return Arc::clone(arc);
+            }
+        }
+    }
+    let fresh = Arc::new(resolved_for(s, is_own));
+    let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+    *guard = Some((key, Arc::clone(&fresh)));
+    fresh
+}
+
+/// Cached `Arc<ResolvedTheme>` for the current program (`style()`, respecting `own::active()`).
+pub fn resolved_arc() -> Arc<ResolvedTheme> {
+    let own_key = own::own_key();
+    cached_resolved(&APP_RESOLVED, style(), own_key != u8::MAX, own_key)
+}
+
+/// Cached `Arc<ResolvedTheme>` for the shared taskbar (`bar_style()`).
+pub fn resolved_bar_arc() -> Arc<ResolvedTheme> {
+    cached_resolved(&BAR_RESOLVED, bar_style(), false, u8::MAX)
 }
 
 /// Fully resolved theme for the current program (`style()`, respecting `own::active()`).
 pub fn resolved() -> ResolvedTheme {
-    resolved_for(style(), own::active().is_some())
+    (*resolved_arc()).clone()
 }
 
 /// Fully resolved theme for the shared taskbar (`bar_style()`).
 pub fn resolved_bar() -> ResolvedTheme {
-    resolved_for(bar_style(), false)
+    (*resolved_bar_arc()).clone()
 }
 
 #[cfg(test)]
@@ -235,5 +320,24 @@ mod tests {
         assert!(!dir.join("overrides.txt").exists(), "read must not write overrides.txt");
         assert!(dir.join("corners.txt").exists(), "legacy files must remain untouched");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn resolved_arc_reuses_pointer_and_invalidates_on_generation_bump() {
+        let a1 = resolved_arc();
+        let a2 = resolved_arc();
+        assert!(Arc::ptr_eq(&a1, &a2), "consecutive calls without changes must reuse Arc");
+
+        let b1 = resolved_bar_arc();
+        let b2 = resolved_bar_arc();
+        assert!(Arc::ptr_eq(&b1, &b2), "consecutive bar calls without changes must reuse Arc");
+
+        invalidate_overrides();
+        let a3 = resolved_arc();
+        assert!(!Arc::ptr_eq(&a1, &a3), "override invalidation must rebuild Arc");
+
+        super::super::sys_ctx::refresh_system_theme_context();
+        let b3 = resolved_bar_arc();
+        assert!(!Arc::ptr_eq(&b1, &b3), "system context refresh must rebuild Arc");
     }
 }

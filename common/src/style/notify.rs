@@ -13,6 +13,7 @@ pub fn reload() {
     super::invalidate_fonts();
     super::invalidate_corners();
     super::overrides_io::invalidate_overrides();
+    super::sys_ctx::refresh_system_theme_context();
     super::reload_manual_style();
     if super::windows_looks::reload() {
         super::invalidate_colors();

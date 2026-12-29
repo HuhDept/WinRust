@@ -12,6 +12,7 @@ mod bar;
 mod cache;
 pub mod caelestia_ini;
 mod classic;
+pub mod color;
 mod corners;
 mod dwm;
 mod font_probe;
@@ -29,6 +30,7 @@ pub mod scheme;
 mod screens;
 pub mod spec;
 mod storage;
+pub mod sys_ctx;
 mod themes;
 mod windows_looks;
 #[cfg(test)]
@@ -45,6 +47,12 @@ pub use bar::{
     try_set_icon_size, try_set_side, try_set_start_left,
 };
 pub use classic::finish;
+pub use color::{
+    AccentRamp, AeroBalances, ArgbU32, ColorRef, CompositeAlphaSpace, ContrastClass,
+    ExtendedPalette, InterpolationSpace, LeafPaletteOverrides, LinearPremulF32, Rgba8,
+    SeedPaletteInput, SrgbPremul8, check_pair, contrast_ratio, linear_to_srgb_u8, mix_rgba,
+    premul_channel, relative_luminance, srgb_u8_to_linear, worst_case_on_material,
+};
 pub use corners::{CORNERS, Corners, corners, try_set_corners};
 pub use dwm::{dark_title_bar_attr, set_dark_title_bar};
 pub use font_probe::icon_face_for;
@@ -67,8 +75,9 @@ pub use notify::{bar_settings_msg, broadcast, msg, reload};
 pub use own::{OwnStyle, set_own_style, tools_style, try_set_tools_style};
 pub use overrides_io::{
     LegacySnapshot, keep_overrides_on_preset_switch, migrate_from_legacy, parse_overrides,
-    resolved, resolved_bar, serialize_overrides, try_reset_overrides_to_preset,
-    try_set_keep_overrides_on_preset_switch, try_update_overrides, user_overrides,
+    resolved, resolved_arc, resolved_bar, resolved_bar_arc, serialize_overrides,
+    try_reset_overrides_to_preset, try_set_keep_overrides_on_preset_switch, try_update_overrides,
+    user_overrides,
 };
 pub use palette::{
     BAD, COLOR_NAMES, GOOD, MAC_LIGHT, PALS, Pal, WARN, card, custom_colors, icon_ink, mix, on_accent, pal,
@@ -84,6 +93,11 @@ pub use spec::{
     SurfaceSpec, ThemePreset, ToolsPlacement, UserOverrides,
 };
 pub use storage::{SHARED_FILES, data_dir, data_file, is_writable, read_or_missing, write_atomic_bytes};
+pub use sys_ctx::{
+    MaterialTier, SystemHighContrastPalette, SystemThemeContext, effective_tier,
+    ensure_system_theme_listener, refresh_system_theme_context, system_theme_context,
+    system_theme_generation,
+};
 pub use themes::{Theme, reset_all, save_themes, themes, themes_from_text, themes_text};
 pub use windows_looks::{
     WindowsLooks, following_windows, refresh_windows_look, set_windows_looks, windows_looks,
@@ -201,10 +215,16 @@ impl Style {
 
 static CUR: AtomicU8 = AtomicU8::new(u8::MAX); // index into ALL; MAX = not read yet
 static READ_AT: AtomicU64 = AtomicU64::new(0); // when the file was last read, ms since the epoch
+static STYLE_GEN: AtomicU64 = AtomicU64::new(1);
+
+pub(super) fn style_generation() -> u64 {
+    STYLE_GEN.load(std::sync::atomic::Ordering::Acquire)
+}
 
 fn store(s: Style) {
     CUR.store(ALL.iter().position(|&v| v == s).unwrap_or(0) as u8, Relaxed);
     READ_AT.store(now_ms().max(1), Relaxed);
+    STYLE_GEN.fetch_add(1, std::sync::atomic::Ordering::Release);
 }
 
 fn reload_manual_style() {
