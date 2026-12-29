@@ -191,11 +191,11 @@ pub(crate) fn small_icons() -> isize {
 
 pub fn drive_rows() -> Vec<Row> {
     let mut out: Vec<Row> = DRIVES.with_borrow(|drives| drives.iter().map(|d| {
-        Row { display_date: None, name: d.root.clone(), dir: true, size: 0, time: 0, icon: drive_icon(d), thumb: -1, hdr: false, grp: -1 }
+        Row { avail: 0, display_date: None, name: d.root.clone(), dir: true, size: 0, time: 0, icon: drive_icon(d), thumb: -1, hdr: false, grp: -1 }
     }).collect());
     DEVICES.with_borrow(|devs| {
         for d in devs {
-            out.push(Row { display_date: None, name: d.path.to_string_lossy().into_owned(), dir: true, size: 0, time: 0, icon: d.icon, thumb: -1, hdr: false, grp: -1 });
+            out.push(Row { avail: 0, display_date: None, name: d.path.to_string_lossy().into_owned(), dir: true, size: 0, time: 0, icon: d.icon, thumb: -1, hdr: false, grp: -1 });
         }
     });
     out
@@ -217,7 +217,8 @@ pub fn drive_text(root: &str, column: i32) -> String {
         0 => d.title.clone(),
         1 => d.cap.map_or_else(String::new, |(free, _)| size_text(free)),
         2 => d.kind.into(),
-        _ => d.cap.map_or_else(String::new, |(_, total)| size_text(total)),
+        3 => d.cap.map_or_else(String::new, |(_, total)| size_text(total)),
+        _ => String::new(),
     })) {
         return s;
     }

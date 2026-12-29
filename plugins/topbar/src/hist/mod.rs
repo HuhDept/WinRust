@@ -137,6 +137,11 @@ pub(super) fn empty_hint(snip: winrust_common::shortcuts::Shortcut) -> String {
 mod clipboard;
 mod draw;
 mod files;
+
+/// Puts one file on the clipboard, as Ctrl+C in a file manager does. False when it is gone or the clipboard stays busy.
+pub(crate) unsafe fn copy_file(bar: HWND, path: &str) -> bool {
+    files::set(bar, &[path.to_string()])
+}
 mod layout;
 pub(crate) use layout::clamp_to_work;
 mod pack;

@@ -5,10 +5,12 @@ use super::*;
 
 const NO_CONFIRM: i32 = 0x4; // SHELLSTATE.fNoConfirmRecycle, the 3rd flag
 
-/// The policy "Display confirmation dialog when deleting files" (user or machine) asks whatever the user picked.
-fn forced() -> bool {
-    ["HKCU", "HKLM"].iter().any(|root| winrust_common::reg::get_dword(&format!(r"{root}\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer"), "ConfirmFileDelete") == Some(1))
+fn explorer_policy(name: &str) -> bool {
+    ["HKCU", "HKLM"].iter().any(|root| winrust_common::reg::get_dword(&format!(r"{root}\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer"), name) == Some(1))
 }
+
+/// The policy "Display confirmation dialog when deleting files" (user or machine) asks whatever the user picked.
+fn forced() -> bool { explorer_policy("ConfirmFileDelete") }
 
 pub(super) fn on() -> bool {
     let mut f: SHELLFLAGSTATE = unsafe { std::mem::zeroed() };
@@ -83,7 +85,60 @@ fn permanent_flags(default_yes: bool) -> MESSAGEBOX_STYLE {
     if default_yes { base } else { base | MB_DEFBUTTON2 }
 }
 
-/// Always asks before a permanent deletion (Shift+Delete, or portable/MTP items where the Recycle Bin is unavailable).
+fn is_unc_path(p: &Path) -> bool {
+    let s = p.to_string_lossy();
+    let Some(rest) = s.strip_prefix(r"\\").or_else(|| s.strip_prefix("//")) else { return false; };
+    if let Some(after) = rest.strip_prefix(r"?\").or_else(|| rest.strip_prefix("?/")) {
+        let bytes = after.as_bytes();
+        return bytes.len() >= 4 && bytes[..3].eq_ignore_ascii_case(b"UNC") && matches!(bytes[3], b'\\' | b'/');
+    }
+    !rest.is_empty() && !rest.starts_with(['.', '?', '\\', '/'])
+}
+
+fn drive_type_bypasses_bin(drive_type: u32) -> bool {
+    matches!(drive_type, 2 | 4 | 5 | 6) // DRIVE_REMOVABLE, DRIVE_REMOTE, DRIVE_CDROM, DRIVE_RAMDISK
+}
+
+fn volume_guid(volume_name: &str) -> Option<&str> {
+    let start = volume_name.find('{')?;
+    let end = volume_name[start..].find('}')? + start;
+    (end > start + 1).then_some(&volume_name[start..=end])
+}
+
+fn volume_bypasses_bin(dir: &Path) -> bool {
+    use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetVolumeNameForVolumeMountPointW, GetVolumePathNameW};
+    let dir_w = w(&dir.to_string_lossy());
+    let mut vol = vec![0u16; dir_w.len().max(260) + 2];
+    if unsafe { GetVolumePathNameW(dir_w.as_ptr(), vol.as_mut_ptr(), vol.len() as u32) } == 0 {
+        return false;
+    }
+    let drive_type = unsafe { GetDriveTypeW(vol.as_ptr()) };
+    if drive_type_bypasses_bin(drive_type) { return true; }
+    if drive_type != 3 { return false; } // DRIVE_FIXED
+    let mut name = [0u16; 64];
+    if unsafe { GetVolumeNameForVolumeMountPointW(vol.as_ptr(), name.as_mut_ptr(), name.len() as u32) } == 0 {
+        return false;
+    }
+    let len = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+    let text = String::from_utf16_lossy(&name[..len]);
+    let Some(guid) = volume_guid(&text) else { return false; };
+    winrust_common::reg::get_dword(&format!(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\{guid}"), "NukeOnDelete") == Some(1)
+}
+
+/// True when every path in `paths` will bypass the Recycle Bin (policy, portable/MTP, UNC/network, removable media,
+/// or a fixed volume with NukeOnDelete), so callers can show one combined permanent-delete confirmation up front.
+pub(super) fn permanently_deletes(paths: &[PathBuf]) -> bool {
+    if paths.is_empty() { return false; }
+    if explorer_policy("NoRecycleFiles") { return true; }
+    let mut cache = std::collections::HashMap::<&Path, bool>::new();
+    paths.iter().all(|p| {
+        if sh::is_portable(p) || is_unc_path(p) { return true; }
+        let dir = p.parent().unwrap_or(p.as_path());
+        *cache.entry(dir).or_insert_with(|| volume_bypasses_bin(dir))
+    })
+}
+
+/// Always asks before a permanent deletion (Shift+Delete, or items where the Recycle Bin is unavailable).
 pub(super) fn confirm_permanent(h: HWND, paths: &[PathBuf]) -> bool {
     let flags = permanent_flags(permanent_default_yes());
     unsafe { MessageBoxW(h, w(&permanent_question(paths)).as_ptr(), w(delete_title()).as_ptr(), flags) == IDYES }
@@ -126,5 +181,29 @@ mod tests {
         flip_marker(&marker);
         assert!(permanent_default_yes_at(&marker), "second flip restores default Yes");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unc_drive_type_and_volume_guid_helpers_classify_recycle_bin_bypass() {
+        assert!(is_unc_path(Path::new(r"\\server\share\file.txt")));
+        assert!(is_unc_path(Path::new(r"//server/share/file.txt")));
+        assert!(is_unc_path(Path::new(r"\\?\UNC\server\share\file.txt")));
+        assert!(is_unc_path(Path::new(r"\\?\unc\server\share")));
+        assert!(!is_unc_path(Path::new(r"C:\Users\file.txt")));
+        assert!(!is_unc_path(Path::new(r"\\?\C:\Users\file.txt")));
+        assert!(!is_unc_path(Path::new(r"\\.\C:\Users\file.txt")));
+        assert!(!is_unc_path(Path::new(r"\\?\é")));
+
+        assert!(drive_type_bypasses_bin(2)); // DRIVE_REMOVABLE
+        assert!(!drive_type_bypasses_bin(3)); // DRIVE_FIXED
+        assert!(drive_type_bypasses_bin(4)); // DRIVE_REMOTE
+        assert!(drive_type_bypasses_bin(5)); // DRIVE_CDROM
+        assert!(drive_type_bypasses_bin(6)); // DRIVE_RAMDISK
+        assert!(!drive_type_bypasses_bin(0)); // DRIVE_UNKNOWN
+        assert!(!drive_type_bypasses_bin(1)); // DRIVE_NO_ROOT_DIR
+
+        assert_eq!(volume_guid(r"\\?\Volume{12345678-1234-1234-1234-1234567890ab}\"), Some("{12345678-1234-1234-1234-1234567890ab}"));
+        assert_eq!(volume_guid(r"\\?\Volume{}\"), None);
+        assert_eq!(volume_guid("no-guid"), None);
     }
 }

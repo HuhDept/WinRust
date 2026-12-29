@@ -48,7 +48,7 @@ fn cross_version_unsigned_upgrade_uses_downloaded_embedded_version_and_rejects_m
         &d, &exe, &verified,
         || Ok(()),
         || { fs::write(&exe, b"new-0.9.1").unwrap(); Ok(()) },
-        |_| Ok(()),
+        |_, ()| Ok(()),
         || {
             assert_eq!(fs::read_to_string(d.join("version.txt")).unwrap(), "v0.9.1");
             assert!(plugins_refresh_pending_in(&d, "v0.9.1"));
@@ -64,6 +64,58 @@ fn cross_version_unsigned_upgrade_uses_downloaded_embedded_version_and_rejects_m
 }
 
 #[test]
+fn unreadable_rollback_markers_stop_the_swap_and_keep_the_originals() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let d = tmp_dir("locked-marker");
+    let exe = d.join("WinRust.exe");
+    let old = id(SHA_OLD, 500, 200, "v0.9.0");
+    let next = id(SHA_NEW, 600, 205, "v0.9.1");
+    fs::write(&exe, b"original").unwrap();
+    write_dev_build_in(&d, &old).unwrap();
+    fs::write(d.join("version.txt"), &old.version).unwrap();
+    write_plugin_markers_in(&d, &old.version, &old.plugin_marker()).unwrap();
+
+    for name in ["dev-build.txt", "version.txt", "plugins-build.txt"] {
+        let path = d.join(name);
+        let original = fs::read(&path).unwrap();
+        let held = fs::OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
+        let mut swapped = false;
+        let (out, _) = execute_dev_swap_in(
+            &d, &exe, &next,
+            || Ok(()),
+            || {
+                drop(held); // the sharing violation lasts only through the snapshot
+                swapped = true;
+                fs::write(&exe, b"replacement").map_err(|e| e.to_string())
+            },
+            |t, ()| fs::write(t, b"original").map_err(|e| e.to_string()),
+            || Err(IDENTITY_MISMATCH_ERR.into()),
+            || Ok(()),
+        );
+        assert!(path.is_file(), "{name} lost after {out:?}");
+        assert_eq!(fs::read(&path).unwrap(), original);
+        assert!(!swapped);
+        assert!(matches!(out, DevRecoveryOutcome::AbortedBeforeSwap(ref e) if e.contains(name)));
+    }
+    assert_eq!(installed_dev_build_in(&d), Some(old));
+    assert!(!plugins_refresh_pending_for_home(&d));
+    assert_eq!(fs::read(&exe).unwrap(), b"original");
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn marker_snapshot_distinguishes_absent_files_from_unreadable_contents() {
+    let d = tmp_dir("marker-snapshot");
+    assert_eq!(snapshot_markers(&d).unwrap(), [None, None, None]);
+    fs::write(d.join("version.txt"), "v0.9.0\r\n").unwrap();
+    assert_eq!(snapshot_markers(&d).unwrap(), [None, Some("v0.9.0\r\n".into()), None]);
+    fs::write(plugins_build_file_in(&d), [0xff]).unwrap();
+    assert!(snapshot_markers(&d).unwrap_err().contains("plugins-build.txt"));
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
 fn preference_revocation_mid_download_aborts_before_touching_program_files() {
     let d = tmp_dir("pref-revoke");
     let exe = d.join("WinRust.exe");
@@ -75,7 +127,7 @@ fn preference_revocation_mid_download_aborts_before_touching_program_files() {
         &d, &exe, &next,
         || Err("unattended developer auto-update disabled before install".into()),
         || { swapped = true; Ok(()) },
-        |_| panic!("must not roll back when swap never ran"),
+        |_, ()| panic!("must not roll back when swap never ran"),
         || panic!("must not run Stage 2"),
         || Ok(()),
     );
@@ -102,7 +154,7 @@ fn stage2_partial_failure_and_lock_contention_preserve_consistent_retryable_stat
         &d, &exe, &next,
         || Ok(()),
         || { fs::write(&exe, b"new-exe").unwrap(); Ok(()) },
-        |_| { rollback_called = true; Ok(()) },
+        |_, ()| { rollback_called = true; Ok(()) },
         || Err("autoupdate: already running".into()),
         || Ok(()),
     );
@@ -113,7 +165,7 @@ fn stage2_partial_failure_and_lock_contention_preserve_consistent_retryable_stat
     assert!(plugins_refresh_pending_for_home(&d));
 
     // Empty Ok without updating plugins-build.txt must NOT report Installed.
-    let (res2, _) = execute_dev_swap_in(&d, &exe, &next, || Ok(()), || Ok(()), |_| Ok(()), || Ok(String::new()), || Ok(()));
+    let (res2, _) = execute_dev_swap_in(&d, &exe, &next, || Ok(()), || Ok(()), |_, ()| Ok(()), || Ok(String::new()), || Ok(()));
     assert!(matches!(res2, DevRecoveryOutcome::PendingPluginRefresh { .. }));
     assert!(plugins_refresh_pending_for_home(&d));
     let _ = fs::remove_dir_all(&d);
@@ -133,8 +185,13 @@ fn identity_mismatch_rolls_back_cleanly_and_reports_incomplete_when_rollback_fai
     let (ok_rb, _) = execute_dev_swap_in(
         &d, &exe, &next,
         || Ok(()),
-        || { fs::write(&exe, b"bad-exe").unwrap(); Ok(()) },
-        |t| fs::write(t, b"old-exe").map_err(|e| e.to_string()),
+        || {
+            let backup = d.join("WinRust.exe.old123");
+            fs::rename(&exe, &backup).unwrap();
+            fs::write(&exe, b"bad-exe").unwrap();
+            Ok(backup)
+        },
+        |t, backup| fs::rename(backup, t).map_err(|e| e.to_string()),
         || Err(IDENTITY_MISMATCH_ERR.into()),
         || Ok(()),
     );
@@ -147,7 +204,7 @@ fn identity_mismatch_rolls_back_cleanly_and_reports_incomplete_when_rollback_fai
         &d, &exe, &next,
         || Ok(()),
         || { fs::write(&exe, b"bad-exe").unwrap(); Ok(()) },
-        |_| Err("access denied".into()),
+        |_, ()| Err("access denied".into()),
         || Err(IDENTITY_MISMATCH_ERR.into()),
         || Ok(()),
     );
@@ -174,7 +231,7 @@ fn post_stage2_recovery_reacquires_lock_and_never_overwrites_concurrent_newer_in
         &d, &exe, &mid,
         || Ok(()),
         || { fs::write(&exe, b"mid-exe").unwrap(); Ok(()) },
-        |_| { restored = true; Ok(()) },
+        |_, ()| { restored = true; Ok(()) },
         || Err(IDENTITY_MISMATCH_ERR.into()),
         || Err::<(), String>("autoupdate: already running".into()),
     );
@@ -188,7 +245,7 @@ fn post_stage2_recovery_reacquires_lock_and_never_overwrites_concurrent_newer_in
         &d, &exe, &mid,
         || Ok(()),
         || { fs::write(&exe, b"mid-exe").unwrap(); Ok(()) },
-        |_| panic!("must NEVER roll back over a newer concurrent install"),
+        |_, ()| panic!("must NEVER roll back over a newer concurrent install"),
         || {
             fs::write(&exe, b"newer-exe").unwrap();
             write_dev_build_in(&d, &newer).unwrap();
@@ -208,7 +265,7 @@ fn post_stage2_recovery_reacquires_lock_and_never_overwrites_concurrent_newer_in
         &d, &exe, &mid,
         || Ok(()),
         || Ok(()),
-        |_| panic!("must NEVER roll back over a concurrent Stable restore"),
+        |_, ()| panic!("must NEVER roll back over a concurrent Stable restore"),
         || {
             write_pending_stable_entry_in(&d, &PendingStable::restore("v0.9.1")).unwrap();
             Err(IDENTITY_MISMATCH_ERR.into())

@@ -83,7 +83,11 @@ fn wu_rows_of(s: &wu::State) -> Vec<Row> {
     if !s.note.is_empty() {
         rows.push(Row::Info(t!("Результат", "Result", cs: "Výsledek", ar: "النتيجة", ja: "結果", pt: "Resultado", zh: "结果", es: "Resultado", de: "Ergebnis", fr: "Résultat", tr: "Sonuç", tw: "結果", uk: "Результат", pl: "Wynik").into(), s.note.clone()));
     }
-    for f in found.iter().filter(|f| !f.optional) {
+    for (f, o) in &s.results {
+        rows.push(Row::Hint(Box::new(Row::State(f.title.clone(), o.text().into(), if o.installed() { Tone::Good } else { Tone::Todo })), o.why()));
+    }
+    // the ones that failed just now stand above, with the reason
+    for f in found.iter().filter(|f| !f.optional && !s.results.iter().any(|(r, _)| r.id == f.id)) {
         rows.push(Row::Info(t!("Обновление", "Update", cs: "Aktualizace", ar: "التحديث", ja: "更新", pt: "Atualizar", zh: "更新", es: "Actualizar", fr: "Mettre à jour", tr: "Güncelle", tw: "更新", uk: "Оновлення", de: "Update", pl: "Aktualizacja").into(), f.title.clone()));
     }
     let idle = s.busy.is_none();
@@ -244,6 +248,18 @@ mod tests {
         assert_eq!(rows.iter().filter(|r| matches!(r, Row::Optional(Cmd::PickUpdate(_), ..))).count(), 50);
         let empty = wu_rows_of(&waiting(0, 50));
         assert_eq!(rows.len() - empty.len(), 40 + 1, "40 updates and \"Download and install\"");
+    }
+
+    #[test]
+    fn each_update_of_the_last_install_shows_what_became_of_it() {
+        let mut s = waiting(2, 1);
+        let list = s.found.clone().unwrap();
+        let failed = wu::Outcome::Failed(windows::core::HRESULT(0x8024_0016_u32 as i32));
+        s.results = vec![(list[1].clone(), failed), (wu::Found { id: "gone".into(), title: "gone".into(), optional: false, driver: false }, wu::Outcome::Installed)];
+        let rows = wu_rows_of(&s);
+        let shown: Vec<_> = rows.iter().filter_map(|r| match r { Row::Hint(r, why) => Some((matches!(**r, Row::State(_, _, Tone::Good)), why.contains("0x80240016"))), _ => None }).collect();
+        assert_eq!(shown, [(false, true), (true, false)]);
+        assert_eq!(rows.len(), wu_rows_of(&waiting(2, 1)).len() + 1, "the one that failed is not listed a second time");
     }
 
     #[test]

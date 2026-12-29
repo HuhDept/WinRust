@@ -57,7 +57,7 @@ pub(crate) fn fence_hit_test(screen: POINT, origin: POINT, w: i32, h: i32, edge:
 pub(crate) fn fit_min_width(h: HWND, i: usize) {
     let grown = FENCES.lock().ok().and_then(|mut f| {
         let f = f.get_mut(i)?;
-        let w = min_fence_width(f.sheets.len());
+        let w = crate::ui::at_dpi_of(h, || min_fence_width(f.sheets.len()));
         if f.w >= w { return None; }
         f.w = w;
         Some((w, f.h))

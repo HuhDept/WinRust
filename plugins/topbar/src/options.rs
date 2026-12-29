@@ -135,6 +135,9 @@ pub(crate) unsafe fn win_title(w: HWND) -> String {
     if !t.trim().is_empty() {
         return t;
     }
+    if let Some(owner) = apps::owner_title(w) {
+        return owner;
+    }
     let exe = exe_of(w);
     std::path::Path::new(&exe).file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string()
 }
@@ -155,7 +158,7 @@ pub(crate) fn set_opt(o: Opt, v: u32) {
         if !bar.is_null() { unsafe { PostMessageW(bar, DIM_CHANGED, 0, 0); } }
     }
     let f = appdata_file(OPTS[o as usize].1);
-    let _ = if v == 0 { std::fs::remove_file(f) } else { std::fs::write(f, v.to_string()) };
+    let _ = if v == 0 { winrust_common::user_fs::remove_file(f) } else { winrust_common::user_fs::write(f, v.to_string()) };
     sync_glass_opt(o, v);
     if matches!(o, Opt::NoDeviceBattery) { devbat::on_opt_change(v != 0); }
     if matches!(o, Opt::StartProgram) { start_program::forget(); }
@@ -167,7 +170,7 @@ pub(crate) fn set_opt(o: Opt, v: u32) {
     if matches!(o, Opt::IslandRest) {
         for legacy in [Opt::IslandSlim, Opt::IslandKeepOpen] {
             opt_vals()[legacy as usize].store(0, Relaxed);
-            let _ = std::fs::remove_file(appdata_file(OPTS[legacy as usize].1));
+            let _ = winrust_common::user_fs::remove_file(appdata_file(OPTS[legacy as usize].1));
         }
     }
 }
@@ -227,7 +230,7 @@ pub(super) fn stamp(name: &str) {
         all.truncate(200);
         m.extend(all);
     }
-    let _ = std::fs::write(appdata_file("topbar-recent.txt"), m.iter().map(|(k, n)| format!("{k}\t{n}\n")).collect::<String>());
+    let _ = winrust_common::user_fs::write(appdata_file("topbar-recent.txt"), m.iter().map(|(k, n)| format!("{k}\t{n}\n")).collect::<String>());
     RECENT_GEN.fetch_add(1, Relaxed);
 }
 

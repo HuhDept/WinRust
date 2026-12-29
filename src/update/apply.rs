@@ -165,6 +165,10 @@ pub(crate) fn autoupdate(approved: Option<&str>) -> Result<String, String> {
         }
     }
     let outcome = combine_outcomes(r, own);
+    // swapped files do nothing for a bar that is already running (#4401)
+    if i18n::install::restart_stale_topbar(|t| crate::task::run(t).is_ok()) == Some(false) {
+        log("autoupdate: topbar stopped, its task did not start it");
+    }
     if outcome.is_ok() {
         if approved.is_some() {
             mark_notified(&tracked_version()); // the person has just updated: no popup about the same version
@@ -214,45 +218,11 @@ pub(super) fn from_self(work: &Path) -> Result<String, String> {
             return Err(dev_install_logic::IDENTITY_MISMATCH_ERR.into());
         }
     }
-    let (mut done, mut errs) = (vec![], vec![]);
-    for (name, bytes) in PAYLOAD.iter() {
-        let sha = sha256_hex(bytes);
-        let mut stale = vec![];
-        let mut read_err = false;
-        for t in targets(name) {
-            match needs_update(name, &t, &sha) {
-                Ok(true) => stale.push(t),
-                Ok(false) => {}
-                Err(e) => {
-                    errs.push(e);
-                    read_err = true;
-                }
-            }
-        }
-        if read_err || stale.is_empty() {
-            continue;
-        }
-        let tmp = work.join(name);
-        match fs::write(&tmp, bytes).map_err(|e| format!("{name}: {e}")).and_then(|_| apply_targets(&tmp, &stale, &put)) {
-            Ok(()) => done.push(*name),
-            Err(e) => errs.push(e),
-        }
-    }
-    let widget = update_widget(work);
-    match &widget {
-        Some(Ok(true)) => done.push("view-bar-spotify.exe"),
-        Some(Err(e)) => errs.push(e.clone()),
-        _ => {}
-    }
-    let msg = if done.is_empty() { String::new() } else { tf!("{own}: обновлено {}", "{own}: updated {}", cs: "{own}: aktualizováno {}", ar: "{own}: حُدّث {}", ja: "{own}: {} を更新しました", pt: "{own}: atualizado {}", zh: "{own}：已更新 {}", es: "{own}: actualizado {}", de: "{own}: {} aktualisiert", fr: "{own} : {} mis à jour", tr: "{own}: {} güncellendi", tw: "{own}：已更新 {}", uk: "{own}: оновлено {}", pl: "{own}: zaktualizowano {}", done.join(", ")) };
-    if errs.is_empty() {
-        if widget.is_some() { // else the next run looks again
-            if let Err(e) = dev_channel::write_plugin_markers_in(&home(), &own, &marker) {
-                return Err(if msg.is_empty() { e } else { format!("{msg}; {e}") });
-            }
-        }
-        sync_arp_version(&own);
-        Ok(msg)
-    } else { Err(format!("{msg}; {}", errs.join("; "))) }
+    let msg = engine::apply_embedded(
+        work, &own, &PAYLOAD, targets, &put, || update_widget(work),
+        || dev_channel::write_plugin_markers_in(&home(), &own, &marker),
+    )?;
+    sync_arp_version(&own);
+    Ok(msg)
 }
 

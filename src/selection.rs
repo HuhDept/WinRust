@@ -42,6 +42,15 @@ pub(crate) fn linked(name: &str, on: bool) -> Option<(&'static str, bool)> {
     }
 }
 
+/// Components that cannot be enabled together: turning one on turns the other off.
+pub(crate) fn exclusive_with(name: &str) -> Option<&'static str> {
+    match name {
+        RUST_EXPLORER => Some("rust-explorer-app"),
+        "rust-explorer-app" => Some(RUST_EXPLORER),
+        _ => None,
+    }
+}
+
 /// What the last linked click changed besides itself: (clicked, dragged along, its switch before).
 pub(crate) type Dragged = Option<(usize, usize, bool)>;
 
@@ -116,6 +125,13 @@ mod tests {
         assert_eq!(linked(RUST_EXPLORER, true), Some(("topbar", true)));
         assert_eq!(linked("topbar", false), Some((RUST_EXPLORER, false)));
         assert_eq!(linked("topbar", true), None);
+    }
+
+    #[test]
+    fn explorer_shell_and_standalone_app_are_mutually_exclusive() {
+        assert_eq!(exclusive_with(RUST_EXPLORER), Some("rust-explorer-app"));
+        assert_eq!(exclusive_with("rust-explorer-app"), Some(RUST_EXPLORER));
+        assert_eq!(exclusive_with("topbar"), None);
     }
 
     #[test]

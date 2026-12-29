@@ -203,10 +203,11 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
                     "topbar-dim-delay.txt", "topbar-no-power.txt", "topbar-primary-only.txt", "topbar-stick.txt",
                     "topbar-second-no-widgets.txt", "topbar-island-all-screens.txt", "topbar-alttab-pointer.txt",
                     "topbar-record-mic.txt", "topbar-start-program.txt", "topbar-flat.txt", "topbar-hide-start-power.txt", "topbar-start-icon.txt",
-                    "topbar-island-no-open.txt", BAR_MONITOR_FILE, "topbar-notify-side.txt",
+                    "topbar-island-no-open.txt", BAR_MONITOR_FILE, "topbar-no-toasts.txt", "topbar-notify-side.txt",
                 ] {
                     let _ = std::fs::remove_file(d.join(f));
                 }
+                super::start_icon::clear_in(&d);
             }
             st::reset_all();
             if !super::enhancements::reset() {

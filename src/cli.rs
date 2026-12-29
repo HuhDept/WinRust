@@ -249,7 +249,7 @@ pub(crate) fn cli(args: &[String]) -> i32 {
             let comps: Vec<&str> = i18n::install::installed_components().into_iter().map(|(id, _)| id).collect();
             let busy = i18n::install::is_fullscreen_or_busy();
             let res = if online { probe_latest() } else { Ok(None) };
-            say(&format!("online={online} fullscreen_busy={busy} installed={ver} components={comps:?} probe={res:?}"));
+            say(&format!("online={online} metered={} fullscreen_busy={busy} installed={ver} components={comps:?} probe={res:?}", metered()));
             Ok(String::new())
         }
         #[cfg(debug_assertions)]

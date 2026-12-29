@@ -15,7 +15,7 @@ pub(super) unsafe fn reset_section(h: HWND, s: usize) {
     match s {
         0 => {
             st::Theme { name: String::new(), style: Style::Normal, colors: [u32::MAX; 8], opacity: 100 }.apply();
-            off!(Opt::PreviewGlass, Opt::DimIdle, Opt::DimStrength, Opt::DimDelay, Opt::FlatBar);
+            off!(Opt::PreviewGlass, Opt::DimIdle, Opt::DimStrength, Opt::DimDelay, Opt::FlatBar, Opt::OpaqueMaximized, Opt::NoTrayLine);
             relook(false);
             second::invalidate();
         }
@@ -31,6 +31,7 @@ pub(super) unsafe fn reset_section(h: HWND, s: usize) {
             st::set_autohide_mode(st::AutoHide::Off);
             st::set_floating(false);
             off!(Opt::HideDelay, Opt::HideSlide, Opt::FitContent, Opt::AppIconPx, Opt::NoIconContrast, Opt::IndicatorStyle, Opt::Attention, Opt::FontPct, Opt::FloatDock, Opt::DockSpace, Opt::Spacing, Opt::TrayIconPx, Opt::SystemIcons, Opt::NoChargeAnim, Opt::SideTitles, Opt::NavigationIconPx, Opt::StartLogo);
+            crate::paint::start_icon::clear();
             reload_icons();
             refresh_buttons();
             second::invalidate();
@@ -65,7 +66,7 @@ pub(super) unsafe fn reset_section(h: HWND, s: usize) {
         }
         6 => {
             crate::clip::toolbar::reset();
-            off!(Opt::NoSnip, Opt::ShotAlways, Opt::PrtScRegion, Opt::PrtScWindows, Opt::ShotNoClip, Opt::ShotNoFile, Opt::ShotFormat, Opt::ShotQuality, Opt::ShotKey, Opt::ShotLens, Opt::ColorRgb, Opt::ShotHint, Opt::ShotAutoCopy, Opt::RecNoSound, Opt::RecMic);
+            off!(Opt::NoSnip, Opt::ShotAlways, Opt::PrtScRegion, Opt::PrtScWindows, Opt::ShotNoClip, Opt::ShotNoFile, Opt::ShotFormat, Opt::ShotQuality, Opt::ShotKey, Opt::ShotLens, Opt::ColorRgb, Opt::ShotHint, Opt::ShotAutoCopy, Opt::RecNoSound, Opt::RecMic, Opt::RecAutoCopy);
         }
         7 => {
             // the default is Windows' own display language: the choice file goes away, the reload follows Windows
@@ -77,8 +78,8 @@ pub(super) unsafe fn reset_section(h: HWND, s: usize) {
         }
         // the Bar menu section: its order, lock and hints, nothing else
         9 => {
-            _ = std::fs::remove_file(crate::barmenu::file());
-            _ = std::fs::remove_file(crate::arrange::lock_file());
+            _ = winrust_common::user_fs::remove_file(crate::barmenu::file());
+            _ = winrust_common::user_fs::remove_file(crate::arrange::lock_file());
             crate::arrange::LOCK.store(0xFF, Relaxed);
             off!(Opt::NoMenuHints);
         }
@@ -101,12 +102,13 @@ pub(super) unsafe fn reset_everything() {
     preferences::reset();
     i18n::style::reset_all();
     crate::OPTS.iter().for_each(|o| crate::set_opt(o.0, 0));
+    crate::paint::start_icon::clear();
     crate::barmon::set_chosen("");
     crate::set_power_shown(true);
     crate::set_stick(false);
     crate::tiler::stop();
-    _ = std::fs::remove_file(crate::barmenu::file()); // the menu's order and the lock go back to their own defaults too
-    _ = std::fs::remove_file(crate::arrange::lock_file());
+    _ = winrust_common::user_fs::remove_file(crate::barmenu::file()); // the menu's order and the lock go back to their own defaults too
+    _ = winrust_common::user_fs::remove_file(crate::arrange::lock_file());
     crate::arrange::LOCK.store(0xFF, Relaxed);
     second::set_enabled(true);
     second::invalidate();

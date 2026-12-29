@@ -165,7 +165,9 @@ pub fn snapshot(list: HWND) -> (String, Vec<String>) {
     let names = names();
     if names.is_empty() || put(list, LVM_GETITEMCOUNT, 0, 0) as usize != names.len() { return (String::new(), Vec::new()); }
     let g = Grid::of(list);
-    let lines: String = names.iter().enumerate().map(|(i, n)| { let (x, y) = pos(list, &g, i); format!("{x}\t{y}\t{n}\n") }).collect();
+    let icons: Vec<_> = names.iter().enumerate().map(|(i, n)| (pos(list, &g, i), n.as_str())).collect();
+    let (old, _) = saved(&g);
+    let lines = place::layout_text(&icons, |p, n| old.get(n).and_then(|&s| g.loose_cell(s)) == Some(p));
     (lines, names)
 }
 
@@ -233,17 +235,6 @@ pub fn icon_scales(list: HWND, n: usize) -> Vec<f32> {
     (0..n).map(|i| g.icon_area(icon_pos(list, &g, i)).scale).collect()
 }
 
-/// Assign target cells in selection order. This one function drives both the live drag preview and the final drop,
-/// so the painted positions and the committed positions cannot diverge.
-fn placed_targets(grid: &Grid, cells: &[(i32, i32)], dx: i32, dy: i32, taken: &mut HashSet<(i32, i32)>) -> Vec<(i32, i32)> {
-    cells.iter().map(|&(x, y)| {
-        let (area, want) = grid.moved((x, y), (dx, dy));
-        let c = Some(want).filter(|c| grid.cells.contains(c) && !taken.contains(c)).unwrap_or_else(|| grid.free(taken, Some((area, want))));
-        taken.insert(c);
-        c
-    }).collect()
-}
-
 /// Fills the (non-virtual) desktop list with `n` rows and puts every icon on its saved cell, new ones on free cells.
 pub fn fill(list: HWND, n: usize) {
     layouts::on_first_fill(list);
@@ -273,9 +264,15 @@ fn layout_grid(list: HWND, persist_new: bool) {
     let mut taken = HashSet::new();
     let mut later = vec![];
     let minimum = desktop_row_minimum();
+    let mut shifted = false;
     for (i, name) in names.iter().enumerate() {
-        match old.get(name).and_then(|&p| g.visible_cell(p, minimum)).filter(|c| !taken.contains(c)) {
-            Some(c) => { taken.insert(c); set_pos(list, &g, i, c); }
+        let saved = old.get(name).copied();
+        match saved.and_then(|p| g.visible_cell(p, minimum)).filter(|c| !taken.contains(c)) {
+            Some(c) => {
+                shifted |= saved != Some(c); // a temporary grid can round a saved position to another cell
+                taken.insert(c);
+                set_pos(list, &g, i, c);
+            }
             None => later.push(i),
         }
     }
@@ -283,10 +280,13 @@ fn layout_grid(list: HWND, persist_new: bool) {
     for (i, c) in plan.placements {
         set_pos(list, &g, i, c);
     }
+    // Auto-sort on: the right-click-created item pins its clicked cell, so the queue layout in
+    // after_reload leaves it there — the same end state as creating on an auto-sorted-off desktop.
+    autosort::hold_new_at(list, pending.as_ref().map(|(n, _)| n.as_str()), &plan.new_entries);
     // a screen not settled yet (boot) must not overwrite existing saved positions (#288): keep the file untouched;
     // for partial `later`, append only the newly created entries so renames keep their cell (#1763)
     if persist_new && !RENAMING.load(Relaxed) {
-        if plan.only_new { save(list); }
+        if plan.only_new && !shifted { save(list); }
         else if !plan.new_entries.is_empty() {
             let active = g.layout_grid();
             for (_, p) in &mut plan.new_entries { *p = active.project(*p, source); }

@@ -568,4 +568,53 @@ mod tests {
         assert_eq!(warnings[1].0, "ProgId");
         let _ = fs::remove_file(path);
     }
+
+    #[test]
+    fn feeds_and_widgets_hklm_policies_delete_when_absent_and_restore_when_present() {
+        let policies = [
+            (r"HKLM\SOFTWARE\Policies\Microsoft\Windows\Windows Feeds", "EnableFeeds"),
+            (r"HKLM\SOFTWARE\Policies\Microsoft\Dsh", "AllowNewsAndInterests"),
+        ];
+        for (key, name) in policies {
+            // Absent beforehand (old: None): playback MUST delete the value, never write `1`.
+            let path = temp_journal("");
+            record_and_apply(&path, reg(key, name, None), || Ok(())).unwrap();
+            let mut cmds = Vec::new();
+            play_back_with(&path, |entry| {
+                restore_with(
+                    entry,
+                    |_, _| panic!("set_start must not run on Entry::Reg"),
+                    |prog, args| {
+                        cmds.push((prog.to_string(), args.iter().map(|s| s.to_string()).collect::<Vec<_>>()));
+                        Ok(())
+                    },
+                    |_, _| Ok(None),
+                    |what, r| panic!("unexpected soft warning {what}: {r:?}"),
+                )
+            })
+            .unwrap();
+            assert_eq!(cmds, vec![("reg".into(), vec!["delete".into(), key.into(), "/v".into(), name.into(), "/f".into()])]);
+            let _ = fs::remove_file(path);
+
+            // Present beforehand (old: Some("REG_DWORD", "1")): playback restores the original DWORD.
+            let path = temp_journal("");
+            record_and_apply(&path, reg(key, name, Some(("REG_DWORD", "1"))), || Ok(())).unwrap();
+            let mut cmds = Vec::new();
+            play_back_with(&path, |entry| {
+                restore_with(
+                    entry,
+                    |_, _| panic!("set_start must not run on Entry::Reg"),
+                    |prog, args| {
+                        cmds.push((prog.to_string(), args.iter().map(|s| s.to_string()).collect::<Vec<_>>()));
+                        Ok(())
+                    },
+                    |_, _| panic!("reg_get must not run on old: Some"),
+                    |what, r| panic!("unexpected soft warning {what}: {r:?}"),
+                )
+            })
+            .unwrap();
+            assert_eq!(cmds, vec![("reg".into(), vec!["add".into(), key.into(), "/v".into(), name.into(), "/t".into(), "REG_DWORD".into(), "/d".into(), "1".into(), "/f".into()])]);
+            let _ = fs::remove_file(path);
+        }
+    }
 }

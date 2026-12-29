@@ -190,7 +190,11 @@ pub unsafe fn context_menu(h: HWND, list: HWND, lp: LPARAM) {
         bg_menu(h, Some(at));
     } else if let Some(name) = ST.with_borrow(|st| st.rows.get(row as usize).map(|r| r.name.clone())).filter(|n| is_special_row(n)) {
         // the namespace rows and the home folder: the Shell's own menu on the address; the bin's "properties" answers from ShellExecuteEx (#1106)
-        if let Ok(sh::MenuChoice::Custom(MENU_PROPERTIES)) = sh::show(h, &[PathBuf::from(&name)], &[], Some(at), false) { properties(&PathBuf::from(&name)); }
+        match sh::show(h, &[PathBuf::from(&name)], &[], Some(at), false) {
+            Ok(sh::MenuChoice::Custom(MENU_PROPERTIES)) => properties(&PathBuf::from(&name)),
+            Ok(sh::MenuChoice::EmptyBin) => recycle::empty_from_menu(h),
+            _ => {}
+        }
     } else {
         if put(list, LVM_GETITEMSTATE, row as usize, LVIS_SELECTED as isize) == 0 {
             let mut item = LVITEMW { stateMask: LVIS_SELECTED | LVIS_FOCUSED, ..Default::default() };
