@@ -1,5 +1,5 @@
 //! Liga tudo: janelas, avisos do Windows, atalhos e o que cada item do menu faz.
-use crate::{backdrop, bars, cover, customize, design::*, gfx::*, hotkeys, media::{self, Snap}, settings, theme::{self, Rgb, Theme}, volume, widget::*};
+use crate::{backdrop, bars, cover, customize, design::*, follow, gfx::*, hotkeys, media::{self, Snap}, settings, theme::{self, Rgb, Theme}, volume, widget::*};
 use std::{cell::RefCell, process::{Child, Command}, sync::{Arc, atomic::{AtomicIsize, Ordering::Relaxed}}, time::{Duration, Instant}};
 use windows::{Win32::{Foundation::*, Graphics::{Direct2D::*, Gdi::*}, System::{LibraryLoader::GetModuleHandleW, Threading::*}, UI::{Controls::WM_MOUSELEAVE, Input::KeyboardAndMouse::*, Shell::ShellExecuteW, WindowsAndMessaging::*}}, core::*};
 
@@ -181,8 +181,14 @@ fn handle(a: &mut App, all: &mut Vec<Widget>, h: HWND, msg: u32, wp: WPARAM, lp:
             WM_MEDIA => { a.m = media::snap(); relook(a, all); for w in all.iter_mut() { w.on_media(a) } }
             WM_VOLUME => { let v = (lp.0 >= 0).then_some(lp.0 as f32 / 1000.0); for w in all.iter_mut() { w.show_volume(a, v) } }
             WM_KEEP => a.keep_backdrop(true),
+            follow::WM_BAR => {
+                follow::heard();
+                if !all.iter().any(|w| w.shown) { return ok }
+                for w in all.iter_mut() { w.place(a) }
+            }
             WM_TIMER if wp.0 == SLOW => {
                 a.keep_backdrop(false);
+                follow::watch(a.main);
                 make_bars(a, all);
                 if !all.iter().any(|w| w.shown) { return ok }
                 relook(a, all);
@@ -280,6 +286,7 @@ pub fn run() -> Result<()> {
         hotkeys::start(main);
         let to = main.0 as isize;
         media::start(192, move |_| { let _ = PostMessageW(Some(HWND(to as _)), WM_MEDIA, WPARAM(0), LPARAM(0)); });
+        follow::watch(main);
         SetTimer(Some(main), SLOW, 2000, None);
         let mut msg = MSG::default();
         loop {

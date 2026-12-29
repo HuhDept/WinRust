@@ -1,9 +1,10 @@
 //! Acha a barra, a bandeja, janelas em tela cheia e o espaco livre entre os icones.
 use windows::{Win32::{Foundation::*, Graphics::Gdi::*, System::Threading::*, UI::{HiDpi::GetDpiForWindow, WindowsAndMessaging::*}}, core::*};
 
-/// Barra em uso. usable = visivel, dentro da tela e sem programa em tela cheia no monitor dela.
+/// Barra em uso. usable = visivel, ao menos em parte na tela e sem programa em tela cheia no monitor dela.
+/// whole = also all of it on the screen, not sliding out or in.
 #[derive(Clone, Copy)]
-pub struct Bar { pub index: usize, pub hwnd: HWND, pub rect: RECT, pub tray: i32, pub scale: f64, pub top: bool, pub usable: bool }
+pub struct Bar { pub index: usize, pub hwnd: HWND, pub rect: RECT, pub tray: i32, pub scale: f64, pub top: bool, pub usable: bool, pub whole: bool }
 
 fn find(class: PCWSTR) -> Option<HWND> { unsafe { FindWindowW(class, None).ok() } }
 fn rect(h: HWND) -> Option<RECT> { let mut r = RECT::default(); unsafe { GetWindowRect(h, &mut r).ok()? }; Some(r) }
@@ -51,10 +52,12 @@ pub fn get(index: usize) -> Option<Bar> {
     if let Some(t) = shell.and_then(|s| unsafe { FindWindowExW(Some(s), None, w!("TrayNotifyWnd"), None).ok() }).and_then(rect)
         && t.left > r.left && t.left < r.right { tray = t.left }
     let (mon, m) = monitor(hwnd);
-    let inside = r.top >= m.top - 2 && r.bottom <= m.bottom + 2;
-    let usable = unsafe { IsWindowVisible(hwnd).as_bool() } && inside && r.right - r.left > r.bottom - r.top && !fullscreen(mon, m);
-    Some(Bar { index, hwnd, rect: r, tray, scale, top: r.top + r.bottom < m.top + m.bottom, usable })
+    let usable = unsafe { IsWindowVisible(hwnd).as_bool() } && on_screen(r, m, scale) && r.right - r.left > r.bottom - r.top && !fullscreen(mon, m);
+    Some(Bar { index, hwnd, rect: r, tray, scale, top: r.top + r.bottom < m.top + m.bottom, usable, whole: usable && r.top >= m.top - 2 && r.bottom <= m.bottom + 2 })
 }
+
+/// Some of the bar `r` can be seen on the monitor `m`: a sliding one, not the thin line that Windows' hidden bar leaves.
+fn on_screen(r: RECT, m: RECT, scale: f64) -> bool { r.bottom.min(m.bottom) - r.top.max(m.top) > (4.0 * scale) as i32 }
 
 fn fullscreen(mon: HMONITOR, m: RECT) -> bool {
     unsafe {
@@ -210,6 +213,13 @@ pub fn single(name: PCWSTR) -> bool {
 mod tests {
     use super::*;
     mod fullscreen;
+
+    #[test]
+    fn a_sliding_bar_is_on_screen_until_only_its_edge_is_left() {
+        let (m, bar) = (RECT { left: 0, top: 0, right: 1920, bottom: 1080 }, |top| RECT { left: 0, top, right: 1920, bottom: top + 48 });
+        for top in [0, -30, 1032, 1060] { assert!(on_screen(bar(top), m, 1.0), "{top}") }
+        for top in [-46, -48, 1078, 1080] { assert!(!on_screen(bar(top), m, 1.0), "{top}") }
+    }
 
     #[test]
     fn finds_icons_and_ignores_gradient() {
