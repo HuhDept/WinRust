@@ -189,6 +189,8 @@ pub fn resolve_with_ctx(
         dock_shelf: pick_copy(preset.extras.dock_shelf, saved.dock_shelf, user.dock_shelf),
         desktop_frame: pick_copy(preset.extras.desktop_frame, saved.desktop_frame, user.desktop_frame),
         island_dashboard: pick_copy(preset.extras.island_dashboard, saved.island_dashboard, user.island_dashboard),
+        use_native_window_frame: pick_copy(false, saved.use_native_window_frame, user.use_native_window_frame),
+        material_tier: user.material_tier.or(saved.material_tier),
     }
 }
 
