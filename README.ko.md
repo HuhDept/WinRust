@@ -230,7 +230,7 @@ topbar는 필요하지 않습니다.
 <details>
 <summary><b>voice-input</b> · 음성 입력 (<code>WinRust Voice Input</code>)</summary>
 
-시작 메뉴의 바로 가기를 열고 설정에서 Vosk 패키지를 다운로드하세요. 지원되는 텍스트 입력란에서 마이크를 클릭하세요. 음성은 로컬에서 처리됩니다. 보호된 입력란은 접근할 수 없을 수 있습니다. 출처와 라이선스는 [안내서](plugins/voice-input/README.md)를 참조하세요.
+시작 메뉴의 바로 가기를 열고 설정에서 Vosk/Whisper 패키지를 다운로드하세요. 지원되는 텍스트 입력란에서 마이크를 클릭하세요. 음성은 로컬에서 처리됩니다. 보호된 입력란은 접근할 수 없을 수 있습니다. 출처와 라이선스는 [안내서](plugins/voice-input/README.md)를 참조하세요.
 
 </details>
 

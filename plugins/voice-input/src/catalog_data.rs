@@ -1,4 +1,4 @@
-use super::{File, Member, Model};
+use super::{File, Member, Model, Engine, whisper_catalog};
 
 const MEMBERS_0: &[Member] = &[
     Member { path: "README", bytes: 660, sha256: "b662517cacda14945e159538d6dd8faff23bd706e024c4fb338b6013c9939b9e" },

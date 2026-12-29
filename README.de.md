@@ -230,7 +230,7 @@ Einstellungen in Rust: Anzeige (Auflösung, Bildwiederholrate), Sound (Lautstär
 <details>
 <summary><b>voice-input</b> · Spracheingabe (<code>WinRust Voice Input</code>)</summary>
 
-Öffnen Sie die Verknüpfung im Startmenü und laden Sie in den Einstellungen ein Vosk-Paket herunter. Klicken Sie in einem unterstützten Textfeld auf das Mikrofon. Die Verarbeitung erfolgt lokal. Geschützte oder erhöhte Fenster können unzugänglich sein. Quellen und Lizenz stehen in der [Anleitung](plugins/voice-input/README.md).
+Öffnen Sie die Verknüpfung im Startmenü und laden Sie in den Einstellungen ein Vosk/Whisper-Paket herunter. Klicken Sie in einem unterstützten Textfeld auf das Mikrofon. Die Verarbeitung erfolgt lokal. Geschützte oder erhöhte Fenster können unzugänglich sein. Quellen und Lizenz stehen in der [Anleitung](plugins/voice-input/README.md).
 
 </details>
 

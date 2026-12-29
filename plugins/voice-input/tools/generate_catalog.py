@@ -79,7 +79,11 @@ def main():
             modules.append(f"pub mod {module};")
             output[module + ".rs"] = source
             file = f"extra::{module}::FILE"
-        models.append(f"    Model {{ id: {literal(ident)}, file: {file}, languages: {literal(ident)}, mirror: {literal(row['mirror'])}, license: {literal(row['license'])} }},")
+        models.append(f"    Model {{ engine: Engine::Vosk, id: {literal(ident)}, file: {file}, languages: {literal(ident)}, mirror: {literal(row['mirror'])}, license: {literal(row['license'])} }},")
+    models += [
+        '    Model { engine: Engine::Whisper, id: "whisper-tiny", file: whisper_catalog::TINY, languages: "auto", mirror: "whisper", license: "MIT" },',
+        '    Model { engine: Engine::Whisper, id: "whisper-base", file: whisper_catalog::BASE, languages: "auto", mirror: "whisper", license: "MIT" },',
+    ]
     models.append("];")
     # This file is included by catalog_data, where Model is already in scope.
     output["models.rs"] = "\n".join(models[2:]) + "\n"

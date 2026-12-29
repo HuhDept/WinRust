@@ -229,7 +229,7 @@ Hızlı bir fotoğraf görüntüleyicisidir. **Birlikte aç** menüsüne eklenir
 
 ### voice-input
 
-Başlat menüsündeki kısayolu açın ve ayarlardan bir Vosk paketi indirin. Desteklenen bir metin alanında mikrofona tıklayın. Ses yerel olarak işlenir. Bazı korumalı alanlara erişilemeyebilir. Kaynaklar ve lisans için [kılavuza](plugins/voice-input/README.md) bakın.
+Başlat menüsündeki kısayolu açın ve ayarlardan bir Vosk/Whisper paketi indirin. Desteklenen bir metin alanında mikrofona tıklayın. Ses yerel olarak işlenir. Bazı korumalı alanlara erişilemeyebilir. Kaynaklar ve lisans için [kılavuza](plugins/voice-input/README.md) bakın.
 
 ### wintools
 

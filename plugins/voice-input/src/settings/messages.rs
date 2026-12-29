@@ -95,8 +95,12 @@ pub(super) unsafe extern "system" fn wnd(h: windows_sys::Win32::Foundation::HWND
                     MODEL if notification == 1 => refresh(w, true),
                     HF if !w.downloading => crate::hf::show(),
                     LANGUAGE if notification == 1 => {
+                        if current(w).engine == catalog::Engine::Whisper {
+                            refresh(w, false);
+                            return;
+                        }
                         let lang = language(w);
-                        if let Some(i) = catalog::MODELS.iter().position(|m| m.languages == lang) {
+                        if let Some(i) = catalog::MODELS.iter().position(|m| m.engine == catalog::Engine::Vosk && m.languages == lang) {
                             send(w.model, CB_SETCURSEL, i, 0);
                             refresh(w, true);
                         }

@@ -1,4 +1,4 @@
-use crate::{catalog::{self, File, Model}, providers::Config};
+use crate::{catalog::{self, whisper_catalog, File, Model}, providers::Config};
 use std::{fs, io::{self, Read}, path::{Path, PathBuf}, process::Command, time::{SystemTime, UNIX_EPOCH}};
 
 fn unique_stage(parent: &Path) -> Result<PathBuf, String> {
@@ -14,7 +14,7 @@ fn extract(archive: &Path, output: &Path, file: File) -> Result<(), String> {
     }
     let input = fs::File::open(archive).map_err(|e| e.to_string())?;
     let mut zip = zip::ZipArchive::new(input).map_err(|e| e.to_string())?;
-    let prefix = format!("{}/", file.name);
+    let prefix = if whisper_catalog::is_runtime(file) { "Release/".to_owned() } else { format!("{}/", file.name) };
     let mut seen = std::collections::HashSet::new();
     for index in 0..zip.len() {
         let entry = zip.by_index(index).map_err(|e| e.to_string())?;
@@ -24,6 +24,12 @@ fn extract(archive: &Path, output: &Path, file: File) -> Result<(), String> {
         }
         if entry.is_dir() { continue; }
         let relative = &name[prefix.len()..];
+        // The upstream Whisper archive also contains unrelated tools. Only the
+        // pinned CPU runtime members are extracted from its verified archive.
+        if whisper_catalog::is_runtime(file) && !file.members.iter().any(|m| m.path == relative) {
+            if relative.contains('/') || relative.is_empty() { return Err("Invalid runtime archive".into()); }
+            continue;
+        }
         if !seen.insert(relative.to_owned()) || !file.members.iter().any(|m| m.path == relative) {
             return Err(t!("Недопустимый или повреждённый архив", "Invalid or damaged archive", tw: "封存檔無效或已損毀").into());
         }
@@ -42,6 +48,21 @@ fn extract(archive: &Path, output: &Path, file: File) -> Result<(), String> {
         if n != member.bytes || !catalog::check_file(&dest, member.bytes, Some(member.sha256)) {
             return Err(t!("Недопустимый или повреждённый архив", "Invalid or damaged archive", tw: "封存檔無效或已損毀").into());
         }
+    }
+    fs::write(output.join(".verified"), file.sha256).map_err(|e| e.to_string())
+}
+
+fn extract_weight(source: &Path, output: &Path, file: File) -> Result<(), String> {
+    if !whisper_catalog::is_weight(file) || file.members.len() != 1
+        || !catalog::check_file(source, file.bytes, Some(file.sha256)) {
+        return Err(t!("Контрольная сумма SHA-256 не совпадает", "SHA-256 checksum does not match", tw: "SHA-256 校驗碼不符", zh: "SHA-256 校验和不匹配").into());
+    }
+    let member = file.members[0];
+    fs::create_dir(output).map_err(|e| e.to_string())?;
+    let target = output.join(member.path);
+    fs::copy(source, &target).map_err(|e| e.to_string())?;
+    if !catalog::check_file(&target, member.bytes, Some(member.sha256)) {
+        return Err(t!("Контрольная сумма SHA-256 не совпадает", "SHA-256 checksum does not match", tw: "SHA-256 校驗碼不符", zh: "SHA-256 校验和不匹配").into());
     }
     fs::write(output.join(".verified"), file.sha256).map_err(|e| e.to_string())
 }
@@ -66,8 +87,11 @@ fn install(file: File, config: &Config, progress: &mut impl FnMut(&str)) -> Resu
                 use std::os::windows::process::CommandExt;
                 cmd.creation_flags(0x08000000);
             }
+            // Allow large models time to finish on slower mirrors. A stalled
+            // connection still fails promptly and the next source is tried.
+            let max_seconds = 180u64.saturating_add(file.bytes.div_ceil(32 * 1024));
             let status = cmd.args(["-q", "--fail", "--location", "--silent", "--show-error", "--proto", "=https",
-                "--proto-redir", "=https", "--connect-timeout", "10", "--max-time", "180", "--speed-limit", "1024",
+                "--proto-redir", "=https", "--connect-timeout", "20", "--max-time", &max_seconds.to_string(), "--speed-limit", "1024",
                 "--speed-time", "30", "--max-filesize", &file.bytes.to_string(), "--output"])
                 .arg(&archive).arg(url).status().map_err(|e| e.to_string())?;
             if status.success() && catalog::check_file(&archive, file.bytes, Some(file.sha256)) {
@@ -80,7 +104,8 @@ fn install(file: File, config: &Config, progress: &mut impl FnMut(&str)) -> Resu
             return Err(tf!("Не удалось скачать {}. {}", "Could not download {}. {}", tw: "無法下載 {}。{}", file.name, errors.join(", ")));
         }
         let payload = stage.join("payload");
-        extract(&archive, &payload, file)?;
+        if whisper_catalog::is_weight(file) { extract_weight(&archive, &payload, file)?; }
+        else { extract(&archive, &payload, file)?; }
         // Preserve an incomplete installation for inspection instead of deleting it.
         if fs::symlink_metadata(&dest).is_ok() {
             fs::rename(&dest, stage.with_extension("previous")).map_err(|e| e.to_string())?;
@@ -92,13 +117,45 @@ fn install(file: File, config: &Config, progress: &mut impl FnMut(&str)) -> Resu
 }
 
 pub fn install_model(model: &'static Model, config: &Config, mut progress: impl FnMut(&str)) -> Result<(), String> {
-    install(catalog::RUNTIME, config, &mut progress)?;
+    install(model.runtime(), config, &mut progress)?;
     install(model.file, config, &mut progress)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "downloads a pinned model into an isolated LOCALAPPDATA"]
+    fn download_whisper_live() {
+        let isolated = PathBuf::from(std::env::var_os("VOICE_INPUT_WHISPER_LIVE_ROOT").expect("set VOICE_INPUT_WHISPER_LIVE_ROOT"));
+        assert_eq!(catalog::root().unwrap(), isolated.join("WinRust").join("VoiceInput"));
+        let model = catalog::find("whisper-tiny").unwrap();
+        let config = Config::from_fields(5, "", "").unwrap();
+        install_model(model, &config, |message| println!("{message}")).unwrap();
+        for file in [model.runtime(), model.file] {
+            assert!(catalog::installed_at(&catalog::package_path(file).unwrap(), file, true));
+        }
+    }
+
+    #[test]
+    #[ignore = "requires pinned Whisper archives and a fresh test root"]
+    fn extract_whisper_packages() {
+        let cache = PathBuf::from(std::env::var("VOICE_INPUT_WHISPER_TEST_CACHE").expect("set VOICE_INPUT_WHISPER_TEST_CACHE"));
+        let root = PathBuf::from(std::env::var("VOICE_INPUT_WHISPER_TEST_ROOT").expect("set VOICE_INPUT_WHISPER_TEST_ROOT"));
+        let packages = root.join("packages");
+        fs::create_dir_all(&packages).unwrap();
+        let runtime = whisper_catalog::RUNTIME;
+        let dest = packages.join(runtime.name);
+        extract(&cache.join("whisper-bin-x64.zip"), &dest, runtime).unwrap();
+        assert!(catalog::installed_at(&dest, runtime, true));
+        for file in [whisper_catalog::TINY, whisper_catalog::BASE] {
+            let dest = packages.join(file.name);
+            extract_weight(&cache.join(file.members[0].path), &dest, file).unwrap();
+            assert!(catalog::installed_at(&dest, file, true));
+        }
+    }
+
     #[test]
     #[ignore = "requires official archives and an empty test root"]
     fn extract_official_archives() {
@@ -106,7 +163,8 @@ mod tests {
         let root = PathBuf::from(std::env::var("VOICE_INPUT_TEST_ROOT").expect("set VOICE_INPUT_TEST_ROOT"));
         let packages = root.join("packages");
         fs::create_dir_all(&packages).unwrap();
-        for file in catalog::MODELS.iter().map(|m| m.file).chain([catalog::RUNTIME]) {
+        for file in catalog::MODELS.iter().filter(|m| m.engine == catalog::Engine::Vosk)
+            .map(|m| m.file).chain([catalog::RUNTIME]) {
             let dest = packages.join(file.name);
             extract(&archives.join(format!("{}.zip", file.name)), &dest, file).unwrap();
             assert!(catalog::installed_at(&dest, file, true));

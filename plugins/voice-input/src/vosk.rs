@@ -40,7 +40,10 @@ pub fn transcribe(samples: &[u8]) -> Result<String, String> {
             "Проверка целостности модели не пройдена", "Model integrity check failed", tw: "模型完整性檢查失敗", zh: "模型完整性检查失败"))?;
         return model.artifact.engine.adapter().transcribe(&path, samples);
     }
-    let (model, _) = catalog::selection().ok_or(t!("Выберите модель в настройках", "Select a model in settings", tw: "請在設定中選取模型"))?;
+    let (model, language) = catalog::selection().ok_or(t!("Выберите модель в настройках", "Select a model in settings", tw: "請在設定中選取模型"))?;
+    if model.engine == catalog::Engine::Whisper {
+        return crate::whisper::transcribe(&catalog::root()?, model, &language, samples);
+    }
     transcribe_at(&catalog::root()?, model, samples)
 }
 

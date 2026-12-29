@@ -226,7 +226,7 @@ Configurações em Rust: tela (resolução, taxa de atualização), som (volume)
 <details>
 <summary><b>voice-input</b> · Entrada de voz (<code>WinRust Voice Input</code>)</summary>
 
-Abra o atalho no menu Iniciar e baixe um pacote Vosk nas configurações. Em um campo de texto compatível, clique no microfone. O áudio é processado localmente. Alguns campos protegidos ou elevados podem estar inacessíveis. Consulte as fontes e a licença no [guia](plugins/voice-input/README.md).
+Abra o atalho no menu Iniciar e baixe um pacote Vosk/Whisper nas configurações. Em um campo de texto compatível, clique no microfone. O áudio é processado localmente. Alguns campos protegidos ou elevados podem estar inacessíveis. Consulte as fontes e a licença no [guia](plugins/voice-input/README.md).
 
 </details>
 

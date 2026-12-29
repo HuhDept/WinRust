@@ -127,7 +127,7 @@ pub(crate) fn paint(hwnd: Handle) {
         );
         text(
             dc,
-            t!("Локальная диктовка · Vosk", "Local dictation · Vosk", tw: "本機聽寫 · Vosk"),
+            t!("Локальная диктовка", "Local dictation", tw: "本機聽寫", zh: "本地听写"),
             r(86, 53, 680, 78),
             f.small,
             pal().dim,

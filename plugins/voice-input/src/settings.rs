@@ -77,9 +77,8 @@ fn add(h: Handle, s: &str) {
 fn fill_models(h: Handle, index: usize) {
     send(h, 0x014b, 0, 0);
     for model in catalog::MODELS {
-        let version = model.file.name.split('-').find(|part| part.bytes().any(|b| b.is_ascii_digit())).unwrap_or_default();
-        add(h, &format!("{} · Vosk {} · {:.1} MB", catalog::description(model),
-            version, model.file.bytes as f64 / 1_000_000.0));
+        add(h, &format!("{} · {} · {} · {:.1} MB", catalog::description(model),
+            model.engine_name(), model.file.name, model.file.bytes as f64 / 1_000_000.0));
     }
     send(h, CB_SETCURSEL, index, 0);
 }
@@ -137,7 +136,12 @@ fn active_text() -> String {
 fn refresh(w: &mut Window, reset_languages: bool) {
     let model = current(w);
     if reset_languages {
-        w.languages = catalog::MODELS.iter().map(|m| m.languages.to_owned()).collect();
+        w.languages = if model.engine == catalog::Engine::Whisper {
+            catalog::WHISPER_LANGUAGES.iter().map(|s| (*s).to_owned()).collect()
+        } else {
+            catalog::MODELS.iter().filter(|m| m.engine == catalog::Engine::Vosk)
+                .map(|m| m.languages.to_owned()).collect()
+        };
         send(w.language, 0x014b, 0, 0);
         for lang in &w.languages {
             add(
@@ -149,7 +153,9 @@ fn refresh(w: &mut Window, reset_languages: bool) {
                 },
             );
         }
-        let index = w.languages.iter().position(|v| v == model.languages)
+        let preferred = catalog::selection().filter(|(m, _)| m.id == model.id)
+            .map_or_else(|| model.languages.to_owned(), |(_, lang)| lang);
+        let index = w.languages.iter().position(|v| v == &preferred)
             .unwrap_or(0);
         send(w.language, CB_SETCURSEL, index, 0);
     }
@@ -158,12 +164,12 @@ fn refresh(w: &mut Window, reset_languages: bool) {
     set(
         w.detail,
         &tf!(
-            "{} · {} МБ · {} в архиве\nДвижок Vosk скачивается отдельно один раз.",
-            "{} · {} MB archive · {}\nThe Vosk runtime is downloaded once separately.",
-            tw: "{} · 壓縮檔大小為 {} MB · {}\nVosk 執行環境只需另外下載一次。",
-            catalog::description(model),
+            "{} · {} МБ · {}\nДвижок {} скачивается отдельно один раз.",
+            "{} · {} MB · {}\nThe {} runtime is downloaded once separately.",
+            tw: "{} · {} MB · {}\n{} 執行環境只需另外下載一次。", zh: "{} · {} MB · {}\n{} 运行环境只需单独下载一次。",
+            model.engine_name(),
             format!("{:.1}", model.file.bytes as f64 / 1_000_000.0),
-            model.license
+            model.license, model.engine_name()
         ),
     );
     for h in [

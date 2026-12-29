@@ -29,6 +29,8 @@ mod settings;
 mod theme;
 #[cfg(windows)]
 mod vosk;
+#[cfg(windows)]
+mod whisper;
 
 #[cfg(windows)]
 fn main() {

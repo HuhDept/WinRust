@@ -113,7 +113,7 @@ fn voice_input_lifecycle_registered_install_and_removal() {
     assert_eq!(fs::read(&exe).unwrap(), b"fixture");
     assert_eq!(fs::read_to_string(&link).unwrap(), exe.to_str().unwrap());
     assert_eq!(fs::read(dir.join("LICENSE.txt")).unwrap(),
-        include_bytes!("../plugins/voice-input/LICENSE.txt"));
+        concat!(include_str!("../plugins/voice-input/LICENSE.txt"), "\n", include_str!("../plugins/voice-input/WHISPER-NOTICES.txt")).as_bytes());
     uninstall().unwrap();
     assert!(!dir.exists());
     assert!(!link.exists());

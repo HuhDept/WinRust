@@ -17,12 +17,40 @@ pub struct File {
 }
 
 pub struct Model {
+    pub engine: Engine,
     pub id: &'static str,
     pub file: File,
     pub languages: &'static str,
     pub mirror: &'static str,
     pub license: &'static str,
 }
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Engine { Vosk, Whisper }
+
+impl Model {
+    pub fn runtime(&self) -> File {
+        match self.engine { Engine::Vosk => RUNTIME, Engine::Whisper => whisper_catalog::RUNTIME }
+    }
+
+    pub fn supports(&self, language: &str) -> bool {
+        match self.engine {
+            Engine::Vosk => language == self.languages,
+            Engine::Whisper => WHISPER_LANGUAGES.contains(&language),
+        }
+    }
+
+    pub fn engine_name(&self) -> &'static str {
+        match self.engine { Engine::Vosk => "Vosk", Engine::Whisper => "Whisper" }
+    }
+}
+
+pub const WHISPER_LANGUAGES: &[&str] = &[
+    "auto", "ru", "en", "uk", "de", "es", "fr", "it", "pt", "zh", "ja", "ko", "pl", "cs", "tr", "nl", "hi", "fa", "ca", "vi",
+];
+
+#[path = "whisper_catalog.rs"]
+pub mod whisper_catalog;
 
 #[path = "catalog_data.rs"]
 mod data;
@@ -43,6 +71,7 @@ pub fn find(id: &str) -> Option<&'static Model> {
 
 pub fn language_name(code: &str) -> &str {
     match code {
+        "auto" => t!("Автоопределение", "Auto detect", tw: "自動偵測", zh: "自动检测"),
         "en" => t!("Английский (США)", "English (US)", tw: "英文（美國）"),
         "ru" => t!("Русский", "Russian", tw: "俄文"),
         "ca" => t!("Каталанский", "Catalan", tw: "加泰隆尼亞文"),
@@ -69,6 +98,9 @@ pub fn language_name(code: &str) -> &str {
 }
 
 pub fn description(model: &Model) -> String {
+    if model.engine == Engine::Whisper {
+        return t!("Многоязычная", "Multilingual", tw: "多語言", zh: "多语言").to_owned();
+    }
     language_name(model.languages).to_owned()
 }
 
@@ -125,7 +157,7 @@ pub fn installed_at(path: &Path, file: File, full: bool) -> bool {
     }
     // Windows resolves imported DLLs from the runtime directory. Reject any
     // extra files there, even when the expected files have valid hashes.
-    if file.name == RUNTIME.name {
+    if file.name == RUNTIME.name || whisper_catalog::is_runtime(file) {
         let Ok(entries) = std::fs::read_dir(path) else { return false };
         for entry in entries {
             let Ok(entry) = entry else { return false };
@@ -144,7 +176,7 @@ pub fn installed(file: File) -> Result<bool, String> {
 }
 
 pub fn damaged(model: &Model) -> bool {
-    [model.file, RUNTIME].into_iter().any(|file| {
+    [model.file, model.runtime()].into_iter().any(|file| {
         package_path(file).ok().is_some_and(|path| {
             std::fs::symlink_metadata(&path).is_ok() && !installed_at(&path, file, false)
         })
@@ -152,7 +184,7 @@ pub fn damaged(model: &Model) -> bool {
 }
 
 pub fn installed_model(model: &Model) -> Result<bool, String> {
-    Ok(installed(model.file)? && installed(RUNTIME)?)
+    Ok(installed(model.file)? && installed(model.runtime())?)
 }
 
 pub fn selection() -> Option<(&'static Model, String)> {
@@ -160,14 +192,14 @@ pub fn selection() -> Option<(&'static Model, String)> {
     let mut lines = s.lines();
     let model = find(lines.next()?)?;
     let language = lines.next().unwrap_or(model.languages);
-    (language == model.languages).then(|| (model, language.to_owned()))
+    model.supports(language).then(|| (model, language.to_owned()))
 }
 
 pub fn select(model: &Model, language: &str) -> Result<(), String> {
     if !installed_model(model)? {
         return Err(t!("Модель ещё не скачана", "Model has not been downloaded", tw: "尚未下載模型").into());
     }
-    if language != model.languages {
+    if !model.supports(language) {
         return Err(t!("Язык отсутствует в модели", "Language is not supported by this model", tw: "此模型不支援這個語言").into());
     }
     let root = root()?;
@@ -220,12 +252,13 @@ mod tests {
             assert!(!model.mirror.is_empty());
             assert!(matches!(model.license, "Apache-2.0" | "MIT"));
         }
-        for file in MODELS.iter().map(|m| m.file).chain([RUNTIME]) {
+        for file in MODELS.iter().map(|m| m.file).chain([RUNTIME, whisper_catalog::RUNTIME]) {
             assert_eq!(file.sha256.len(), 64);
             assert!(file.sha256.bytes().all(|b| b.is_ascii_hexdigit()));
             assert!(file.bytes > 0 && !file.members.is_empty());
             for member in file.members {
                 assert_eq!(member.sha256.len(), 64);
+                assert!(member.sha256.bytes().all(|b| b.is_ascii_hexdigit()));
                 assert!(member.bytes > 0 || member.sha256 == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
                 assert!(!member.path.contains(['\\', ':']));
                 assert!(Path::new(member.path).components().all(|c| matches!(c, std::path::Component::Normal(_))));
@@ -233,5 +266,15 @@ mod tests {
         }
         assert!(find("en").is_some() && find("ru").is_some());
         assert!(find("en-ru-uk").is_none());
+    }
+
+    #[test]
+    fn model_languages_follow_the_engine() {
+        let whisper = find("whisper-tiny").unwrap();
+        assert!(whisper.supports("auto") && whisper.supports("ru") && whisper.supports("en"));
+        assert!(!whisper.supports("invalid"));
+        let vosk = find("ru").unwrap();
+        assert!(vosk.supports("ru"));
+        assert!(!vosk.supports("auto") && !vosk.supports("en"));
     }
 }

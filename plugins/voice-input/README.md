@@ -1,8 +1,9 @@
 # Voice Input for Windows
 
-Local speech recognition using Vosk in a Rust Windows application. The catalog
-offers 21 small language models. Choose a model before dictating. Each model
-recognizes its own language and does not detect languages automatically.
+Local speech recognition in a Rust Windows application. The catalog offers
+21 language-specific Vosk models and multilingual Whisper Tiny and Base
+quantized models. Choose a model before dictating. Whisper supports automatic
+language detection or a fixed language. Vosk models use their own language.
 
 ## Interface previews
 
@@ -29,7 +30,7 @@ cargo build --locked --release -p voice-input
 
 Choose a model, download it, then select **Use**. The interface supports the
 15 WinRust languages and can follow the system's WinRust language. The first
-download also retrieves the Windows x64 Vosk runtime. Packages are stored under
+download for each engine also retrieves its Windows x64 runtime. Packages are stored under
 %LOCALAPPDATA%\WinRust\VoiceInput\packages. The app does not start at logon.
 
 Run voice-input.exe without arguments, focus an accessible text field and click
@@ -52,12 +53,23 @@ The [official Vosk catalog](https://alphacephei.com/vosk/models) lists model
 licenses and downloads. The runtime comes from the
 [0.3.45 release](https://github.com/alphacep/vosk-api/releases/tag/v0.3.45).
 A [pinned Hugging Face mirror](https://huggingface.co/rhasspy/vosk-models/tree/e7ac2109d134b5f2404ba95389b2fb51916d4cab)
-provides model archives. The runtime has no Hugging Face fallback.
+provides model archives. The Vosk runtime has no Hugging Face fallback. Whisper uses the pinned
+[whisper.cpp b5907 release](https://github.com/ggml-org/whisper.cpp/releases/tag/b5907)
+and the [multilingual quantized weights](https://huggingface.co/ggerganov/whisper.cpp/tree/5359861c739e955e79d9a303bcbc70fb988958b1).
+The Tiny and Base weights are approximately 32 MB and 60 MB respectively. A
+[third-party GitHub mirror](https://github.com/w3xgroup/taskurio-models/releases/tag/whisper-models-v1)
+provides a fallback for these weights. The runtime comes from the upstream
+release or a configured mirror.
 
 Auto tries the official source, the model mirror, and configured Alhoster and
 AltHoster URLs. Selecting a source tries it first, then the others. Alhoster
 and AltHoster accept user-configured HTTPS base URLs serving
-<base>/<archive-name>. No public address is assumed.
+`<base>/<archive-name>`. No public address is assumed. To use your own CDN,
+enter its HTTPS base URL in settings and serve the exact pinned files. For
+Whisper these are `ggml-tiny-q5_1.bin`, `ggml-base-q5_1.bin` and the upstream
+runtime ZIP named `whisper-win-x64-b5907.zip`. For Vosk use the catalog ZIP
+names. A stalled transfer falls back to the next source. The maximum transfer
+time scales with file size.
 
 Downloads use Windows curl.exe. The app verifies the archive size and SHA-256
 against the catalog, checks extracted files against pinned hashes, and verifies
@@ -86,6 +98,12 @@ separate upstream license terms, including the
 where applicable. Review upstream runtime and dependency notices before
 redistributing these binaries. See [Vosk API](https://github.com/alphacep/vosk-api)
 and [the Vosk license](https://github.com/alphacep/vosk-api/blob/master/COPYING).
+The Whisper weights and whisper.cpp runtime are MIT licensed. See
+`WHISPER-NOTICES.txt` and the upstream [Whisper license](https://github.com/openai/whisper/blob/main/LICENSE)
+and [whisper.cpp license](https://github.com/ggml-org/whisper.cpp/blob/master/LICENSE).
+Whisper processing writes a temporary WAV and transcript locally and attempts
+to remove them after processing, including on failure. An abrupt process exit
+may leave temporary files behind. Audio is not sent to model download sources.
 
 ## Tests
 
@@ -106,6 +124,23 @@ VOICE_INPUT_TEST_LANG to a catalog language code.
 ~~~powershell
 cargo test --locked -p voice-input smoke_installed_model -- --ignored --nocapture
 ~~~
+
+For Whisper, set VOICE_INPUT_WHISPER_TEST_CACHE to a directory containing
+`whisper-bin-x64.zip` and both `.bin` files, and VOICE_INPUT_WHISPER_TEST_ROOT
+to a fresh directory. Extract the packages with the ignored
+`extract_whisper_packages` test. Set VOICE_INPUT_WHISPER_TEST_WAV to a 16 kHz
+mono signed 16-bit PCM WAV and optionally VOICE_INPUT_WHISPER_TEST_LANG to a
+language code or `auto`. The following tests do not download files.
+
+~~~powershell
+cargo test --locked -p voice-input extract_whisper_packages -- --ignored --nocapture
+cargo test --locked -p voice-input smoke_whisper -- --ignored --nocapture
+~~~
+
+The ignored `download_whisper_live` test accesses the network and downloads
+the Tiny model and runtime. Set both LOCALAPPDATA and
+VOICE_INPUT_WHISPER_LIVE_ROOT to the same fresh, isolated directory before
+running it. The test refuses to run if the resolved data root differs.
 
 Run the focus fixture with `cargo run -p voice-input --example voice-focus`.
 The fixture is at plugins/voice-input/tests/fixtures/focus_window.rs.

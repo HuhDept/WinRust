@@ -1,16 +1,17 @@
-use crate::catalog::{self, File};
+use crate::catalog::{self, whisper_catalog as whisper, File};
 use std::fs;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Provider { Official, HuggingFace, Alhoster, AltHoster }
+pub enum Provider { Official, HuggingFace, Alhoster, AltHoster, GitHubMirror }
 
-pub fn labels() -> [&'static str; 5] {
+pub fn labels() -> [&'static str; 6] {
     [
         t!("Авто · официальные и резервные источники", "Auto · official and fallback sources", tw: "自動 · 官方及備用來源"),
-        t!("Официальный Vosk", "Official Vosk", tw: "Vosk 官方來源"),
-        "Hugging Face · rhasspy",
+        t!("Официальные источники", "Official sources", tw: "官方來源", zh: "官方来源"),
+        "Hugging Face",
         "Alhoster",
         "AltHoster",
+        t!("GitHub · зеркало Whisper", "GitHub · Whisper mirror", tw: "GitHub · Whisper 鏡像", zh: "GitHub · Whisper 镜像"),
     ]
 }
 
@@ -59,14 +60,32 @@ impl Config {
     pub fn order(&self) -> Vec<Provider> {
         use Provider::*;
         let preferred = match self.index { 1 => Some(Official), 2 => Some(HuggingFace),
-            3 => Some(Alhoster), 4 => Some(AltHoster), _ => None };
-        preferred.into_iter().chain([Official, HuggingFace, Alhoster, AltHoster])
+            3 => Some(Alhoster), 4 => Some(AltHoster), 5 => Some(GitHubMirror), _ => None };
+        preferred.into_iter().chain([Official, HuggingFace, Alhoster, AltHoster, GitHubMirror])
             .filter(|p| match p { Alhoster => !self.alhoster.is_empty(), AltHoster => !self.alt_hoster.is_empty(), _ => true })
             .fold(Vec::new(), |mut list, p| { if !list.contains(&p) { list.push(p); } list })
     }
 
     pub fn url(&self, provider: Provider, file: File) -> Option<String> {
         use Provider::*;
+        if whisper::is_runtime(file) {
+            return match provider {
+                Official => Some(whisper::RUNTIME_URL.to_owned()),
+                Alhoster if !self.alhoster.is_empty() => Some(format!("{}/{}.zip", self.alhoster, file.name)),
+                AltHoster if !self.alt_hoster.is_empty() => Some(format!("{}/{}.zip", self.alt_hoster, file.name)),
+                _ => None,
+            };
+        }
+        if whisper::is_weight(file) {
+            let name = format!("{}.bin", file.name);
+            return match provider {
+                HuggingFace => Some(format!("https://huggingface.co/ggerganov/whisper.cpp/resolve/{}/{name}", whisper::REVISION)),
+                GitHubMirror => Some(format!("{}/{name}", whisper::MIRROR_URL)),
+                Alhoster if !self.alhoster.is_empty() => Some(format!("{}/{name}", self.alhoster)),
+                AltHoster if !self.alt_hoster.is_empty() => Some(format!("{}/{name}", self.alt_hoster)),
+                _ => None,
+            };
+        }
         let archive = format!("{}.zip", file.name);
         match provider {
             Official if file.name == catalog::RUNTIME.name =>
@@ -87,10 +106,11 @@ impl Config {
 impl Provider {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Official => "Vosk",
+            Self::Official => t!("Официальные источники", "Official sources", tw: "官方來源", zh: "官方来源"),
             Self::HuggingFace => "Hugging Face",
             Self::Alhoster => "Alhoster",
             Self::AltHoster => "AltHoster",
+            Self::GitHubMirror => "GitHub mirror",
         }
     }
 }
@@ -133,10 +153,18 @@ mod tests {
         assert_eq!(config.order()[0], Provider::AltHoster);
         assert!(config.url(Provider::AltHoster, catalog::RUNTIME).unwrap().ends_with("/vosk-win64-0.3.45.zip"));
         assert!(config.url(Provider::HuggingFace, catalog::RUNTIME).is_none());
-        for model in catalog::MODELS {
+        for model in catalog::MODELS.iter().filter(|m| m.engine == catalog::Engine::Vosk) {
             assert!(config.url(Provider::Official, model.file).unwrap().starts_with("https://alphacephei.com/"));
             assert!(config.url(Provider::HuggingFace, model.file).unwrap().contains("/resolve/e7ac210"));
         }
+        for file in [whisper::TINY, whisper::BASE] {
+            assert!(config.url(Provider::AltHoster, file).unwrap().ends_with(&format!("/{}.bin", file.name)));
+            assert!(config.url(Provider::HuggingFace, file).unwrap().contains(whisper::REVISION));
+            assert!(config.url(Provider::GitHubMirror, file).unwrap().starts_with(whisper::MIRROR_URL));
+            assert!(config.url(Provider::Official, file).is_none());
+        }
+        assert_eq!(config.url(Provider::Official, whisper::RUNTIME).as_deref(), Some(whisper::RUNTIME_URL));
+        assert!(config.url(Provider::AltHoster, whisper::RUNTIME).unwrap().ends_with("/whisper-win-x64-b5907.zip"));
     }
     #[test]
     fn rejects_unsafe_or_missing_base() {
@@ -145,6 +173,6 @@ mod tests {
             assert!(Config::from_fields(4, "", base).is_err(), "{base}");
             assert!(Config::from_fields(3, base, "").is_err(), "{base}");
         }
-        assert!(Config::from_fields(5, "", "").is_err());
+        assert!(Config::from_fields(6, "", "").is_err());
     }
 }

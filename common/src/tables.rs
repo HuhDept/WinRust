@@ -20,7 +20,7 @@ pub fn text(l: Lang, en: &str) -> Option<&'static str> {
     Some(match l {
         Lang::Es => match en {
             "Voice input" => "Entrada de voz",
-            "Local Vosk speech recognition. A microphone button appears beside accessible text fields. Choose a model and language in the app settings." => "Reconocimiento de voz local con Vosk. Aparece un botón de micrófono junto a los campos de texto accesibles. Elige el modelo y el idioma en la configuración de la aplicación.",
+            "Local Vosk / Whisper speech recognition. A microphone button appears beside accessible text fields. Choose a model and language in the app settings." => "Reconocimiento de voz local con Vosk / Whisper. Aparece un botón de micrófono junto a los campos de texto accesibles. Elige el modelo y el idioma en la configuración de la aplicación.",
             "Installs the app and a 'WinRust Voice Input' Start menu shortcut. Models are downloaded when you choose. Open the shortcut to start." => "Instala la aplicación y un acceso directo «WinRust Voice Input» en el menú Inicio. Los modelos se descargan cuando los eliges. Abre el acceso directo para iniciar.",
             "Fast NTFS file search (Alt+Space). Replaces Windows Search: the WSearch service is disabled and SearchHost is blocked." => "Búsqueda rápida de archivos en NTFS (Alt+Espacio). Reemplaza la Búsqueda de Windows: el servicio WSearch se desactiva y SearchHost se bloquea.",
             "The Windows Search service (WSearch) will be DISABLED, SearchHost.exe blocked and the taskbar search box hidden: search in Start, Explorer and Outlook will stop working." => "El servicio Búsqueda de Windows (WSearch) se DESACTIVARÁ, SearchHost.exe se bloqueará y el cuadro de búsqueda de la barra de tareas se ocultará: dejará de funcionar la búsqueda en Inicio, el Explorador y Outlook.",
@@ -191,7 +191,7 @@ pub fn text(l: Lang, en: &str) -> Option<&'static str> {
         },
         Lang::De => match en {
             "Voice input" => "Spracheingabe",
-            "Local Vosk speech recognition. A microphone button appears beside accessible text fields. Choose a model and language in the app settings." => "Lokale Spracherkennung mit Vosk. Neben zugänglichen Textfeldern erscheint eine Mikrofontaste. Modell und Sprache werden in den App-Einstellungen ausgewählt.",
+            "Local Vosk / Whisper speech recognition. A microphone button appears beside accessible text fields. Choose a model and language in the app settings." => "Lokale Spracherkennung mit Vosk / Whisper. Neben zugänglichen Textfeldern erscheint eine Mikrofontaste. Modell und Sprache werden in den App-Einstellungen ausgewählt.",
             "Installs the app and a 'WinRust Voice Input' Start menu shortcut. Models are downloaded when you choose. Open the shortcut to start." => "Installiert die App und eine Verknüpfung namens „WinRust Voice Input“ im Startmenü. Modelle werden auf Wunsch heruntergeladen. Zum Starten die Verknüpfung öffnen.",
             "Fast NTFS file search (Alt+Space). Replaces Windows Search: the WSearch service is disabled and SearchHost is blocked." => "Schnelle NTFS-Dateisuche (Alt+Leertaste). Ersetzt die Windows-Suche: Der Dienst WSearch wird deaktiviert und SearchHost blockiert.",
             "The Windows Search service (WSearch) will be DISABLED, SearchHost.exe blocked and the taskbar search box hidden: search in Start, Explorer and Outlook will stop working." => "Der Windows-Suchdienst (WSearch) wird DEAKTIVIERT, SearchHost.exe blockiert und das Suchfeld der Taskleiste ausgeblendet: Die Suche im Startmenü, im Explorer und in Outlook funktioniert dann nicht mehr.",
@@ -362,7 +362,7 @@ pub fn text(l: Lang, en: &str) -> Option<&'static str> {
         },
         Lang::Fr => match en {
             "Voice input" => "Saisie vocale",
-            "Local Vosk speech recognition. A microphone button appears beside accessible text fields. Choose a model and language in the app settings." => "Reconnaissance vocale locale avec Vosk. Un bouton de microphone apparaît à côté des champs de texte accessibles. Choisissez le modèle et la langue dans les paramètres de l’application.",
+            "Local Vosk / Whisper speech recognition. A microphone button appears beside accessible text fields. Choose a model and language in the app settings." => "Reconnaissance vocale locale avec Vosk / Whisper. Un bouton de microphone apparaît à côté des champs de texte accessibles. Choisissez le modèle et la langue dans les paramètres de l’application.",
             "Installs the app and a 'WinRust Voice Input' Start menu shortcut. Models are downloaded when you choose. Open the shortcut to start." => "Installe l’application et un raccourci « WinRust Voice Input » dans le menu Démarrer. Les modèles sont téléchargés à votre choix. Ouvrez le raccourci pour démarrer.",
             "Fast NTFS file search (Alt+Space). Replaces Windows Search: the WSearch service is disabled and SearchHost is blocked." => "Recherche rapide de fichiers NTFS (Alt+Espace). Remplace la recherche Windows : le service WSearch est désactivé et SearchHost est bloqué.",
             "The Windows Search service (WSearch) will be DISABLED, SearchHost.exe blocked and the taskbar search box hidden: search in Start, Explorer and Outlook will stop working." => "Le service Windows Search (WSearch) sera DÉSACTIVÉ, SearchHost.exe bloqué et la zone de recherche de la barre des tâches masquée : la recherche dans Démarrer, l’Explorateur et Outlook ne fonctionnera plus.",
@@ -419,7 +419,7 @@ pub fn text(l: Lang, en: &str) -> Option<&'static str> {
         },
         Lang::Tr => match en {
             "Voice input" => "Sesle giriş",
-            "Local Vosk speech recognition. A microphone button appears beside accessible text fields. Choose a model and language in the app settings." => "Vosk ile yerel konuşma tanıma. Erişilebilir metin alanlarının yanında bir mikrofon düğmesi görünür. Modeli ve dili uygulama ayarlarından seçin.",
+            "Local Vosk / Whisper speech recognition. A microphone button appears beside accessible text fields. Choose a model and language in the app settings." => "Vosk / Whisper ile yerel konuşma tanıma. Erişilebilir metin alanlarının yanında bir mikrofon düğmesi görünür. Modeli ve dili uygulama ayarlarından seçin.",
             "Installs the app and a 'WinRust Voice Input' Start menu shortcut. Models are downloaded when you choose. Open the shortcut to start." => "Uygulamayı ve Başlat menüsüne “WinRust Voice Input” kısayolunu yükler. Modeller seçiminiz üzerine indirilir. Başlatmak için kısayolu açın.",
             "rs-overlay task was not created: it starts via Run, with a Windows startup delay" => "rs-overlay görevi oluşturulmadı: Bu görev, “Çalıştır” üzerinden başlatılıyor ve Windows’un açılışında bir gecikme yaşanıyor",
             "Start menu shortcut 'Rust Explorer' was not created" => "Başlat menüsünde 'Rust Explorer' oluşturamadım",
@@ -539,7 +539,7 @@ pub fn text(l: Lang, en: &str) -> Option<&'static str> {
         },
         Lang::ZhTw => match en {
             "Voice input" => "語音輸入",
-            "Local Vosk speech recognition. A microphone button appears beside accessible text fields. Choose a model and language in the app settings." => "使用 Vosk 在本機進行語音辨識。支援無障礙功能的文字方塊旁會顯示麥克風按鈕。請在應用程式設定中選取模型和語言。",
+            "Local Vosk / Whisper speech recognition. A microphone button appears beside accessible text fields. Choose a model and language in the app settings." => "使用 Vosk / Whisper 在本機進行語音辨識。支援無障礙功能的文字方塊旁會顯示麥克風按鈕。請在應用程式設定中選取模型和語言。",
             "Installs the app and a 'WinRust Voice Input' Start menu shortcut. Models are downloaded when you choose. Open the shortcut to start." => "安裝應用程式，並在「開始」功能表中建立「WinRust Voice Input」捷徑。您可以自行選擇何時下載模型。開啟捷徑即可啟動應用程式。",
             "Text file" => "文字檔",
             "Media file" => "媒體檔案",
@@ -750,7 +750,7 @@ pub fn text(l: Lang, en: &str) -> Option<&'static str> {
         },
         Lang::Cs => match en {
             "Voice input" => "Hlasový vstup",
-            "Local Vosk speech recognition. A microphone button appears beside accessible text fields. Choose a model and language in the app settings." => "Místní rozpoznávání řeči pomocí Vosk. Vedle přístupných textových polí se zobrazí tlačítko mikrofonu. Model a jazyk vyberte v nastavení aplikace.",
+            "Local Vosk / Whisper speech recognition. A microphone button appears beside accessible text fields. Choose a model and language in the app settings." => "Místní rozpoznávání řeči pomocí Vosk / Whisper. Vedle přístupných textových polí se zobrazí tlačítko mikrofonu. Model a jazyk vyberte v nastavení aplikace.",
             "Installs the app and a 'WinRust Voice Input' Start menu shortcut. Models are downloaded when you choose. Open the shortcut to start." => "Nainstaluje aplikaci a zástupce „WinRust Voice Input“ do nabídky Start. Modely se stáhnou podle vašeho výběru. Spusťte aplikaci pomocí zástupce.",
             "WinRust Notepad" => "WinRust Poznámkový blok",
             "WinRust Calculator" => "WinRust Kalkulačka",
@@ -764,7 +764,7 @@ pub fn text(l: Lang, en: &str) -> Option<&'static str> {
         },
         Lang::Ko => match en {
             "Voice input" => "음성 입력",
-            "Local Vosk speech recognition. A microphone button appears beside accessible text fields. Choose a model and language in the app settings." => "Vosk를 사용한 로컬 음성 인식입니다. 접근 가능한 텍스트 필드 옆에 마이크 버튼이 표시됩니다. 앱 설정에서 모델과 언어를 선택하세요.",
+            "Local Vosk / Whisper speech recognition. A microphone button appears beside accessible text fields. Choose a model and language in the app settings." => "Vosk / Whisper를 사용한 로컬 음성 인식입니다. 접근 가능한 텍스트 필드 옆에 마이크 버튼이 표시됩니다. 앱 설정에서 모델과 언어를 선택하세요.",
             "Installs the app and a 'WinRust Voice Input' Start menu shortcut. Models are downloaded when you choose. Open the shortcut to start." => "앱과 시작 메뉴의 ‘WinRust Voice Input’ 바로 가기를 설치합니다. 선택한 모델을 다운로드합니다. 바로 가기를 열어 시작하세요.",
             "WinRust Notepad" => "WinRust 메모장",
             "WinRust Calculator" => "WinRust 계산기",
@@ -778,7 +778,7 @@ pub fn text(l: Lang, en: &str) -> Option<&'static str> {
         },
         Lang::Uk => match en {
             "Voice input" => "Голосове введення",
-            "Local Vosk speech recognition. A microphone button appears beside accessible text fields. Choose a model and language in the app settings." => "Локальне розпізнавання мовлення за допомогою Vosk. Біля доступних текстових полів з’являється кнопка мікрофона. Виберіть модель і мову в налаштуваннях програми.",
+            "Local Vosk / Whisper speech recognition. A microphone button appears beside accessible text fields. Choose a model and language in the app settings." => "Локальне розпізнавання мовлення за допомогою Vosk / Whisper. Біля доступних текстових полів з’являється кнопка мікрофона. Виберіть модель і мову в налаштуваннях програми.",
             "Installs the app and a 'WinRust Voice Input' Start menu shortcut. Models are downloaded when you choose. Open the shortcut to start." => "Встановлює програму та ярлик «WinRust Voice Input» у меню «Пуск». Моделі завантажуються за вашим вибором. Відкрийте ярлик, щоб почати.",
             "Text file" => "Текстовий файл",
             "Media file" => "Медіафайл",
@@ -954,7 +954,7 @@ pub fn text(l: Lang, en: &str) -> Option<&'static str> {
         },
         Lang::Pl => match en {
             "Voice input" => "Wprowadzanie głosowe",
-            "Local Vosk speech recognition. A microphone button appears beside accessible text fields. Choose a model and language in the app settings." => "Lokalne rozpoznawanie mowy za pomocą Vosk. Obok dostępnych pól tekstowych pojawia się przycisk mikrofonu. Wybierz model i język w ustawieniach aplikacji.",
+            "Local Vosk / Whisper speech recognition. A microphone button appears beside accessible text fields. Choose a model and language in the app settings." => "Lokalne rozpoznawanie mowy za pomocą Vosk / Whisper. Obok dostępnych pól tekstowych pojawia się przycisk mikrofonu. Wybierz model i język w ustawieniach aplikacji.",
             "Installs the app and a 'WinRust Voice Input' Start menu shortcut. Models are downloaded when you choose. Open the shortcut to start." => "Instaluje aplikację i skrót „WinRust Voice Input” w menu Start. Modele są pobierane według wyboru użytkownika. Otwórz skrót, aby uruchomić aplikację.",
             "Fast NTFS file search (Alt+Space). Replaces Windows Search: the WSearch service is disabled and SearchHost is blocked." => "Szybkie wyszukiwanie plików NTFS (Alt+Spacja). Zastępuje Wyszukiwanie Windows: usługa WSearch zostaje wyłączona, a SearchHost zablokowany.",
             "The Windows Search service (WSearch) will be DISABLED, SearchHost.exe blocked and the taskbar search box hidden: search in Start, Explorer and Outlook will stop working." => "Usługa Windows Search (WSearch) zostanie WYŁĄCZONA, SearchHost.exe zablokowany, a pole wyszukiwania na pasku zadań ukryte: wyszukiwanie w menu Start, Eksploratorze i Outlooku przestanie działać.",
@@ -1126,7 +1126,7 @@ pub fn text(l: Lang, en: &str) -> Option<&'static str> {
         },
         Lang::Ar => match en {
             "Voice input" => "الإدخال الصوتي",
-            "Local Vosk speech recognition. A microphone button appears beside accessible text fields. Choose a model and language in the app settings." => "التعرف على الكلام محليًا باستخدام Vosk. يظهر زر ميكروفون بجوار حقول النص التي تدعم إمكانية الوصول. اختر النموذج واللغة من إعدادات التطبيق.",
+            "Local Vosk / Whisper speech recognition. A microphone button appears beside accessible text fields. Choose a model and language in the app settings." => "التعرف على الكلام محليًا باستخدام Vosk / Whisper. يظهر زر ميكروفون بجوار حقول النص التي تدعم إمكانية الوصول. اختر النموذج واللغة من إعدادات التطبيق.",
             "Installs the app and a 'WinRust Voice Input' Start menu shortcut. Models are downloaded when you choose. Open the shortcut to start." => "يثبّت التطبيق واختصار «WinRust Voice Input» في قائمة ابدأ. تُنزّل النماذج حسب اختيارك. افتح الاختصار للبدء.",
             "Fast NTFS file search (Alt+Space). Replaces Windows Search: the WSearch service is disabled and SearchHost is blocked." => "بحث سريع عن ملفات NTFS (Alt+Space). يحل محل بحث Windows: خدمة WSearch معطّلة وSearchHost محظور.",
             "The Windows Search service (WSearch) will be DISABLED, SearchHost.exe blocked and the taskbar search box hidden: search in Start, Explorer and Outlook will stop working." => "ستُعطّل خدمة بحث Windows (WSearch)، ويُحظر SearchHost.exe ويُخفى مربع بحث شريط المهام: سيتوقف البحث في ابدأ وExplorer وOutlook عن العمل.",
