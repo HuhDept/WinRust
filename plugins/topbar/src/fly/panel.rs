@@ -23,6 +23,7 @@ fn detach_active() -> HWND {
     match FLY.replace(None) {
         Some(k @ (Kind::Start | Kind::Menu)) => { if k == Kind::Menu { MPICK.take(); MBACK.take(); } flyout_changed(); } // release a pin's shell context menu even on dismissal
         Some(Kind::Mixer) => unsafe { mixer::on_close(); },
+        Some(Kind::Brightness) => unsafe { displays::on_close(); },
         _ => {}
     }
     START_HW.store(0, Release);

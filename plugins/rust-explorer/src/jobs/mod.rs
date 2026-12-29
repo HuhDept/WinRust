@@ -717,22 +717,32 @@ mod tests {
         let src = d.join("src");
         fs::create_dir(&src).unwrap();
         fs::write(src.join("a.txt"), "source").unwrap();
-        for foreign in [false, true] {
-            let dst = d.join(format!("dst-{foreign}"));
+        for (case, foreign, moving) in [
+            ("empty", None, false),
+            ("different", Some("someone else's"), false),
+            ("same", Some("source"), false),
+            ("move", Some("source"), true),
+        ] {
+            let dst = d.join(case);
             fs::create_dir(&dst).unwrap();
+            let file = dst.join("src/a.txt");
             let p = Progress::new(String::new());
             std::thread::scope(|s| {
                 let hold = p.current.lock().unwrap(); // the copy thread stops here, just before its first file
-                let job = s.spawn(|| copy_now(std::slice::from_ref(&src), &dst, false, &p));
+                let job = s.spawn(|| copy_now(std::slice::from_ref(&src), &dst, moving, &p));
                 while !dst.join("src").is_dir() && !job.is_finished() { std::thread::sleep(std::time::Duration::from_millis(5)); }
-                std::thread::sleep(std::time::Duration::from_millis(200));
-                if foreign { fs::write(dst.join("src/a.txt"), "someone else's").unwrap(); }
+                // A separate copy has the same size, timestamp and bytes but does not belong to the job.
+                if let Some(text) = foreign {
+                    fs::copy(src.join("a.txt"), &file).unwrap();
+                    if text != "source" { fs::write(&file, text).unwrap(); }
+                }
                 p.cancel.store(true, Relaxed);
                 drop(hold);
                 assert!(matches!(job.join().unwrap(), Ok(Copied::Cancelled)));
             });
-            assert_eq!(dst.join("src").exists(), foreign, "nothing of the job itself is left");
-            if foreign { assert_eq!(fs::read_to_string(dst.join("src/a.txt")).unwrap(), "someone else's"); }
+            assert_eq!(dst.join("src").exists(), foreign.is_some(), "{case}");
+            if let Some(text) = foreign { assert_eq!(fs::read_to_string(&file).unwrap(), text); }
+            assert_eq!(fs::read_to_string(src.join("a.txt")).unwrap(), "source");
         }
         let _ = fs::remove_dir_all(&d);
     }

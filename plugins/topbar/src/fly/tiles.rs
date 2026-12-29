@@ -13,6 +13,7 @@ pub(super) fn size(k: Kind) -> (i32, i32) {
         Kind::Wifi => (360, wifi_rows().2),
         Kind::Bt => (360, bt_rows().2),
         Kind::Mixer => mixer::mixer_size(),
+        Kind::Brightness => displays::panel_size(),
         Kind::Start => (start_w(), start_h()),
         Kind::Menu => (mw(), menu_rows().1),
         Kind::Tools => crate::fly::draw::tools_size(),
@@ -291,5 +292,5 @@ pub(super) fn media_card(w: i32) -> RECT {
 }
 
 pub(super) fn sliders() -> i32 {
-    if BRIGHT.get() >= 0 { 2 } else { 1 }
+    1 + i32::from(BRIGHT.get() >= 0)
 }

@@ -115,8 +115,33 @@ pub(crate) fn prtsc_region_of(set: u32) -> bool {
     set == 1
 }
 
+/// How the bar groups the windows of one app into taskbar buttons. `Combined` gives every app one icon-only
+/// button; `Titles` and `Icons` give every window its own button, with or without its title. The old
+/// never-combine toggle saved `Titles` as 1, so settings files written before the choice keep their meaning.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub(crate) enum ButtonMode {
+    Combined = 0,
+    Titles = 1,
+    Icons = 2,
+}
+
+impl ButtonMode {
+    fn from_opt(value: u32) -> Self {
+        match value {
+            1 => Self::Titles,
+            2 => Self::Icons,
+            _ => Self::Combined, // an absent file or an unknown value combines, like the old default
+        }
+    }
+}
+
+pub(crate) fn button_mode() -> ButtonMode {
+    ButtonMode::from_opt(opt(Opt::NeverCombine))
+}
+
 pub(crate) fn uncombine() -> bool {
-    opt(Opt::NeverCombine) != 0 || side_titles()
+    button_mode() != ButtonMode::Combined || side_titles()
 }
 
 /// The wide side bar: a row with the title for every window.
@@ -284,6 +309,16 @@ mod tests {
         let order = [1, 2, 0, 3, 4].map(width);
         assert!(order.windows(2).all(|p| p[0] < p[1]), "{order:?}");
         assert!(SPACING_AIR.iter().all(|&a| a > 0));
+    }
+
+    #[test]
+    fn button_mode_keeps_the_legacy_toggle_meaning() {
+        use ButtonMode::*;
+        assert_eq!(ButtonMode::from_opt(0), Combined);
+        assert_eq!(ButtonMode::from_opt(1), Titles); // what the old toggle wrote
+        assert_eq!(ButtonMode::from_opt(2), Icons);
+        assert_eq!(ButtonMode::from_opt(3), Combined);
+        assert_eq!([Combined as u32, Titles as u32, Icons as u32], [0, 1, 2]); // the choice rows save these
     }
 
     #[test]

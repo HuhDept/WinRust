@@ -14,6 +14,7 @@ pub(crate) mod hint;
 mod actions;
 mod capture;
 mod draw;
+mod drag;
 mod input;
 mod redact;
 mod scroll;
@@ -42,7 +43,8 @@ pub(crate) use actions::text_notice;
 pub(crate) use lens::color_notice;
 pub(crate) use capture::run;
 use draw::{current_sel_bar, current_top_bar, draw_rrect};
-use self::ui::{DragKind, Handle, Mode, Rect, RectF, SelAction, SelBarLayout, Stroke, Tool, ToolGroup, TopAction, TopBarLayout};
+use drag::DragKind;
+use self::ui::{Handle, Mode, Rect, RectF, SelAction, SelBarLayout, Stroke, Tool, ToolGroup, TopAction, TopBarLayout};
 use super::shotup::Expiry;
 use std::{
     cell::RefCell,
@@ -81,7 +83,6 @@ pub(in crate::clip) const TOP_ANIM_MS: f32 = 160.0;
 pub(in crate::clip) const SEL_ANIM_MS: f32 = 140.0;
 pub(in crate::clip) const MODE_ANIM_MS: f32 = 180.0;
 pub(in crate::clip) const PRESS_ANIM_MS: f32 = 110.0;
-pub(in crate::clip) const DRAG_THRESHOLD_PX: i32 = 6;
 
 pub(in crate::clip) struct St {
     toolbar: Vec<(SelAction, bool)>,
