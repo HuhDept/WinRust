@@ -1,6 +1,7 @@
 //! Style-dependent bar flags, Start layout choices and bar metrics.
 
 use super::*;
+use i18n::style::{BarLayoutMode, BarSurfaceKind, LabelCombineMode, SearchMode, ToolsPlacement};
 
 /// Windows 7 look family: every taskbar button is a wide pane with the app's name on it, a two-column Start menu and a
 /// taskbar with its tools behind one dropdown.
@@ -8,10 +9,36 @@ pub(crate) fn win7() -> bool {
     style().is_win7()
 }
 
+/// Whether the bar surface uses a Windows 7 surface (`Win7Aero` or `Win7Dark`).
+pub(crate) fn win7_bar_surface() -> bool {
+    matches!(i18n::style::resolved_bar().bar_surface, BarSurfaceKind::Win7Aero | BarSurfaceKind::Win7Dark)
+}
+
 /// The Aero look of the Windows 7 style: a glass bar, a round Start orb and a tile under each running app. The
 /// Win7 dark style has the same taskbar and Start menu without them.
 pub(crate) fn win7_aero() -> bool {
-    style() == Style::Win7
+    i18n::style::resolved_bar().bar_surface == BarSurfaceKind::Win7Aero
+}
+
+/// Whether the bar renders with Liquid Glass (`BarSurfaceKind::LiquidGlass`).
+pub(crate) fn liquid_bar() -> bool {
+    i18n::style::resolved_bar().bar_surface == BarSurfaceKind::LiquidGlass
+}
+
+/// Whether the bar uses Caelestia vertical rail geometry / surface.
+pub(crate) fn caelestia_bar() -> bool {
+    let r = i18n::style::resolved_bar();
+    r.layout_mode == BarLayoutMode::VerticalRail || r.bar_surface == BarSurfaceKind::CaelestiaBar
+}
+
+/// Whether the Show Desktop sliver at the bar's right end is enabled (horizontal bar only).
+pub(crate) fn show_desktop_sliver() -> bool {
+    i18n::style::resolved_bar().show_desktop_sliver && !vert()
+}
+
+/// Whether combined buttons carry app labels by default (e.g. Win7 or `label_combine = Titles`).
+pub(crate) fn labeled_combined() -> bool {
+    i18n::style::resolved_bar().label_combine == LabelCombineMode::Titles
 }
 
 /// Windows 7 two-column Start menu: always on in the Windows 7 style, or opt-in on any other style.
@@ -21,16 +48,38 @@ pub(crate) fn start_win7_of(style_win7: bool, opt_val: u32) -> bool { style_win7
 pub(crate) fn start_mac() -> bool { start_mac_of(mac(), start_win7()) }
 pub(crate) fn start_mac_of(is_mac: bool, is_win7: bool) -> bool { is_mac && !is_win7 }
 
-/// Whether the Settings gear shows at the bar's left end. The Windows 7 style keeps it in the tools dropdown.
+/// Pure rule for whether the Settings gear sits on the bar.
+pub(crate) fn gear_on_bar_for(
+    no_gear_opt: bool,
+    resolved_gear: bool,
+    tools: ToolsPlacement,
+    gear_override: Option<bool>,
+    tools_overridden: bool,
+) -> bool {
+    if no_gear_opt {
+        return false;
+    }
+    if let Some(explicit) = gear_override {
+        return explicit;
+    }
+    if matches!(tools, ToolsPlacement::Win7Dropdown | ToolsPlacement::DockMinimal) {
+        return false;
+    }
+    resolved_gear || tools_overridden
+}
+
+/// Whether the Settings gear shows at the bar's left end.
 pub(crate) fn gear_on_bar() -> bool {
-    opt(Opt::NoGear) == 0 && !win7()
+    let r = i18n::style::resolved_bar();
+    let ov = i18n::style::user_overrides();
+    gear_on_bar_for(opt(Opt::NoGear) != 0, r.gear_on_bar, r.tools_placement, ov.gear_on_bar, ov.tools_placement.is_some())
 }
 
 /// Bar button width limits in bar pixels for the current style and bar size: (smallest compact, largest compact,
-/// largest labeled). The Windows 7 style is slimmer, so more of the taskbar fits on one row.
+/// largest labeled). The Windows 7 surface is slimmer, so more of the taskbar fits on one row.
 pub(crate) fn bar_button_limits() -> (i32, i32, i32) {
     let s = i18n::style::bar_size() as usize % 4;
-    if win7() {
+    if win7_bar_surface() {
         (sc(14), sc(36 + [-4, 0, 6, -8][s]), sc(124 + [-12, 0, 16, -20][s]))
     } else {
         (sc(16), sc(44 + [-6, 0, 8, -12][s] + spacing_delta()), sc(160 + [-12, 0, 20, -24][s]))
@@ -39,30 +88,32 @@ pub(crate) fn bar_button_limits() -> (i32, i32, i32) {
 
 /// Gap between the bar's app buttons.
 pub(crate) fn bar_gap() -> i32 {
-    sc(if side_titles() { 2 } else if win7() { 3 } else { 4 })
+    sc(if side_titles() { 2 } else if win7_bar_surface() { 3 } else { 4 })
 }
 
 /// Whether app buttons draw their title. `Titles` always does (vertical bars of the second monitors too),
-/// `Icons` never does, `Combined` follows the style: Windows 7 labels every button, and the wide side bar is
-/// all titles.
-pub(crate) fn labels_of(mode: ButtonMode, style_win7: bool, side_titles: bool, vertical: bool) -> bool {
+/// `Icons` never does, `Combined` follows `resolved_bar().label_combine` and the wide side bar.
+pub(crate) fn labels_of(mode: ButtonMode, resolved_combine: LabelCombineMode, side_titles: bool, vertical: bool) -> bool {
     match mode {
         ButtonMode::Titles => true,
         ButtonMode::Icons => false,
-        ButtonMode::Combined => style_win7 || (side_titles && vertical),
+        ButtonMode::Combined => match resolved_combine {
+            LabelCombineMode::Titles => true,
+            LabelCombineMode::Icons => false,
+            LabelCombineMode::Combined => side_titles && vertical,
+        },
     }
 }
 
-/// Whether the main bar's buttons get a label and a wide slot: the never-combine option on any style, and
-/// always in Win7, where grouped icons are the one thing Windows 7's own taskbar never showed.
+/// Whether the main bar's buttons get a label and a wide slot.
 pub(crate) fn show_labels() -> bool {
-    !vert() && labels_of(button_mode(), win7(), side_titles(), false)
+    !vert() && labels_of(button_mode(), i18n::style::resolved_bar().label_combine, side_titles(), false)
 }
 
 /// The same for a bar on the second monitors, which draws vertical rows too: `Titles` and the wide side bar
 /// keep their labels there, `Icons` stays icon-only.
 pub(crate) fn bar_labels() -> bool {
-    labels_of(button_mode(), win7(), side_titles(), vert())
+    labels_of(button_mode(), i18n::style::resolved_bar().label_combine, side_titles(), vert())
 }
 
 /// The width the show-desktop strip at the bar's right end takes in logical px (12 like Windows 7's own).
@@ -70,83 +121,84 @@ pub(crate) fn showdesk_w() -> i32 {
     12
 }
 
+fn search_mode_to_pair(mode: SearchMode) -> (bool, bool) {
+    match mode {
+        SearchMode::Hidden => (false, false),
+        SearchMode::Icon => (true, false),
+        SearchMode::Pill => (true, true),
+    }
+}
+
+/// Pure precedence for Search on the bar: `user_override > opt_explicit > glass_fallback_if_mac > preset`.
+///
+/// Read-only fallback into `glass.txt` keeps existing `oxid-settings` users working without mirroring writes
+/// between `topbar-*.txt` and `glass.txt`.
+pub(crate) fn search_state_for(
+    search_override: Option<SearchMode>,
+    no_search_opt: bool,
+    search_pill_opt: bool,
+    is_mac_dock: bool,
+    glass_search: u8,
+    preset_search: SearchMode,
+) -> (bool, bool) {
+    if let Some(mode) = search_override {
+        return search_mode_to_pair(mode);
+    }
+    if no_search_opt {
+        return (false, false);
+    }
+    if search_pill_opt {
+        return (true, true);
+    }
+    if is_mac_dock {
+        return (glass_search != 0, glass_search == 1);
+    }
+    search_mode_to_pair(preset_search)
+}
+
 /// Effective Search state for the current bar style: `(shown, wide_pill)`.
 pub(crate) fn search_state() -> (bool, bool) {
-    if mac_dock() {
-        let s = i18n::style::glass_cfg().search;
-        (s != 0, s == 1)
+    let ov = i18n::style::user_overrides().search_mode;
+    let preset = i18n::style::preset_for(i18n::style::bar_style()).bar.search_mode;
+    search_state_for(ov, opt(Opt::NoSearch) != 0, opt(Opt::SearchPill) != 0, mac_dock(), i18n::style::glass_cfg().search, preset)
+}
+
+/// Pure precedence for Task View visibility: `opt_explicit > glass_fallback_if_mac > default(true)`.
+pub(crate) fn taskview_shown_for(no_taskview_opt: bool, is_mac_dock: bool, glass_taskview: bool) -> bool {
+    if no_taskview_opt {
+        false
+    } else if is_mac_dock {
+        glass_taskview
     } else {
-        (opt(Opt::NoSearch) == 0, opt(Opt::SearchPill) != 0)
+        true
     }
 }
 
 /// Effective Task View button visibility for the current bar style.
 pub(crate) fn taskview_shown() -> bool {
-    if mac_dock() { i18n::style::glass_cfg().taskview } else { opt(Opt::NoTaskView) == 0 }
+    taskview_shown_for(opt(Opt::NoTaskView) != 0, mac_dock(), i18n::style::glass_cfg().taskview)
+}
+
+/// Pure precedence for Mod store banner visibility: `opt_explicit > glass_fallback_if_mac > default(true)`.
+pub(crate) fn store_shown_for(no_store_opt: bool, is_mac: bool, glass_store: bool) -> bool {
+    if no_store_opt {
+        false
+    } else if is_mac {
+        glass_store
+    } else {
+        true
+    }
 }
 
 /// Effective Mod store banner visibility in Start for the current bar style.
 pub(crate) fn store_shown() -> bool {
-    if mac() { i18n::style::glass_cfg().store } else { opt(Opt::NoStore) == 0 }
+    store_shown_for(opt(Opt::NoStore) != 0, mac(), i18n::style::glass_cfg().store)
 }
 
-/// Applies a bar-option change to Oxid's `GlassCfg` for settings shared with `glass.txt`.
-pub(crate) fn apply_glass_opt(cfg: &mut i18n::style::GlassCfg, o: Opt, v: u32, search_pill: bool, no_search: bool) -> bool {
-    match o {
-        Opt::NoSearch => {
-            let next = if v != 0 { 0 } else if search_pill { 1 } else { 2 };
-            if cfg.search == next { return false; }
-            cfg.search = next;
-            true
-        }
-        Opt::SearchPill => {
-            if no_search { return false; }
-            let next = if v != 0 { 1 } else { 2 };
-            if cfg.search == next { return false; }
-            cfg.search = next;
-            true
-        }
-        Opt::NoTaskView => {
-            let next = v == 0;
-            if cfg.taskview == next { return false; }
-            cfg.taskview = next;
-            true
-        }
-        Opt::NoStore => {
-            let next = v == 0;
-            if cfg.store == next { return false; }
-            cfg.store = next;
-            true
-        }
-        _ => false,
-    }
-}
-
-/// Mirrors `Opt::*` updates into `glass.txt` when the active style reads those fields from `GlassCfg`.
-pub(crate) fn sync_glass_opt(o: Opt, v: u32) {
-    let active = match o {
-        Opt::NoSearch | Opt::SearchPill | Opt::NoTaskView => mac_dock(),
-        Opt::NoStore => mac(),
-        _ => false,
-    };
-    if !active { return; }
-    let mut cfg = i18n::style::shared_cfg();
-    if apply_glass_opt(&mut cfg, o, v, opt(Opt::SearchPill) != 0, opt(Opt::NoSearch) != 0) {
-        let _ = i18n::style::save_glass(&cfg);
-    }
-}
-
-pub(crate) fn sync_glass_diffs(old: &[u32; OPTS.len()], next: &[u32; OPTS.len()]) {
-    for o in [Opt::NoSearch, Opt::SearchPill, Opt::NoTaskView, Opt::NoStore] {
-        let i = o as usize;
-        if old[i] != next[i] { sync_glass_opt(o, next[i]); }
-    }
-}
-
-/// Whether the bar reserves the show-desktop strip at its right end: Windows 7 always has one, other styles when the
-/// user turns the button on.
+/// Whether the bar reserves the show-desktop strip at its right end: styles with `show_desktop_sliver` always have one,
+/// other horizontal styles when the user turns `Opt::ShowDeskButton` on.
 pub(crate) fn showdesk_strip() -> bool {
-    !vert() && !mac_dock() && (win7() || opt(Opt::ShowDeskButton) != 0)
+    show_desktop_sliver() || (!vert() && !mac_dock() && opt(Opt::ShowDeskButton) != 0)
 }
 
 #[cfg(test)]
@@ -154,19 +206,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn labels_follow_the_button_mode_and_the_side_bar() {
+    fn labels_follow_the_button_mode_resolved_combine_and_side_bar() {
         use ButtonMode::*;
-        // Combined: the Windows 7 style and the wide side bar label, the plain styles do not.
-        assert!(!labels_of(Combined, false, false, false));
-        assert!(labels_of(Combined, true, false, false));
-        assert!(!labels_of(Combined, false, true, false)); // the side-title option means nothing on a horizontal bar
-        assert!(labels_of(Combined, false, true, true));
-        // Titles label on either orientation; Icons nowhere, and the icon-only choice wins over Win7's labels.
-        assert!(labels_of(Titles, false, false, false));
-        assert!(labels_of(Titles, false, false, true));
-        assert!(!labels_of(Icons, false, false, false));
-        assert!(!labels_of(Icons, false, true, true));
-        assert!(!labels_of(Icons, true, false, false));
+        // Combined: Win7-like Titles and the wide side bar label; plain Combined and Icons do not.
+        assert!(!labels_of(Combined, LabelCombineMode::Combined, false, false));
+        assert!(labels_of(Combined, LabelCombineMode::Titles, false, false));
+        assert!(!labels_of(Combined, LabelCombineMode::Icons, false, false));
+        assert!(!labels_of(Combined, LabelCombineMode::Combined, true, false)); // side-title means nothing on horizontal
+        assert!(labels_of(Combined, LabelCombineMode::Combined, true, true));
+        // Explicit Opt::NeverCombine overrides resolved_combine.
+        assert!(labels_of(Titles, LabelCombineMode::Icons, false, false));
+        assert!(labels_of(Titles, LabelCombineMode::Combined, false, true));
+        assert!(!labels_of(Icons, LabelCombineMode::Titles, false, false));
+        assert!(!labels_of(Icons, LabelCombineMode::Combined, true, true));
     }
 
     #[test]
@@ -186,20 +238,29 @@ mod tests {
     }
 
     #[test]
-    fn glass_opt_syncs_search_taskview_and_store() {
-        let mut cfg = i18n::style::GLASS_DEFAULT;
-        assert!(apply_glass_opt(&mut cfg, Opt::NoSearch, 1, false, false));
-        assert_eq!(cfg.search, 0);
-        assert!(!apply_glass_opt(&mut cfg, Opt::NoSearch, 1, false, false));
-        assert!(!apply_glass_opt(&mut cfg, Opt::SearchPill, 1, true, true));
-        assert_eq!(cfg.search, 0);
-        assert!(apply_glass_opt(&mut cfg, Opt::NoSearch, 0, true, false));
-        assert_eq!(cfg.search, 1);
-        assert!(apply_glass_opt(&mut cfg, Opt::SearchPill, 0, false, false));
-        assert_eq!(cfg.search, 2);
-        assert!(apply_glass_opt(&mut cfg, Opt::NoTaskView, 1, false, false));
-        assert!(!cfg.taskview);
-        assert!(apply_glass_opt(&mut cfg, Opt::NoStore, 0, false, false));
-        assert!(cfg.store);
+    fn read_only_precedence_replaces_sync_glass_opt() {
+        // user_override beats opt_explicit, glass_cfg, and preset
+        assert_eq!(search_state_for(Some(SearchMode::Pill), true, false, true, 0, SearchMode::Icon), (true, true));
+        assert_eq!(search_state_for(Some(SearchMode::Hidden), false, true, true, 1, SearchMode::Pill), (false, false));
+        assert_eq!(search_state_for(Some(SearchMode::Icon), false, true, false, 1, SearchMode::Pill), (true, false));
+        // opt_explicit beats glass_cfg and preset without writing glass.txt
+        assert_eq!(search_state_for(None, true, false, true, 1, SearchMode::Pill), (false, false));
+        assert_eq!(search_state_for(None, false, true, false, 0, SearchMode::Icon), (true, true));
+        // glass_cfg fallback applies only for MacDock when no override or opt is set
+        assert_eq!(search_state_for(None, false, false, true, 0, SearchMode::Pill), (false, false));
+        assert_eq!(search_state_for(None, false, false, true, 1, SearchMode::Pill), (true, true));
+        assert_eq!(search_state_for(None, false, false, true, 2, SearchMode::Pill), (true, false));
+        // non-Mac falls back to preset
+        assert_eq!(search_state_for(None, false, false, false, 0, SearchMode::Icon), (true, false));
+        assert_eq!(search_state_for(None, false, false, false, 0, SearchMode::Pill), (true, true));
+        // taskview and store respect opt_explicit > glass_fallback_if_mac > default
+        assert!(!taskview_shown_for(true, true, true));
+        assert!(!taskview_shown_for(false, true, false));
+        assert!(taskview_shown_for(false, true, true));
+        assert!(taskview_shown_for(false, false, false));
+        assert!(!store_shown_for(true, true, true));
+        assert!(!store_shown_for(false, true, false));
+        assert!(store_shown_for(false, true, true));
+        assert!(store_shown_for(false, false, false));
     }
 }
