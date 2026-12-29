@@ -3,8 +3,8 @@ use std::ptr::{null, null_mut};
 use winapi::{shared::windef::{HFONT, HWND}, um::winuser::*};
 use winrust_common::Lang;
 
-/// Horizontal padding inside the search box: 10 logical px on the left, 34 on the right for the icon, plus edit margins.
-pub(crate) const SEARCH_PAD_LOGICAL: f64 = 58.0;
+/// Horizontal padding inside the search box: 12 logical px on the left, 34 on the right for the icon, plus edit margins.
+pub(crate) const SEARCH_PAD_LOGICAL: f64 = (2 * super::tok::control::TEXT_PAD + super::tok::control::ICON_SLOT) as f64;
 pub(crate) const SEARCH_MIN_LOGICAL: f64 = 160.0;
 pub(crate) const SEARCH_MAX_LOGICAL: f64 = 440.0;
 

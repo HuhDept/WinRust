@@ -55,14 +55,15 @@ impl Lay {
 pub(crate) fn draw_bar(g: &G, lay: &Lay, scroll: f64, active: bool) {
     let Some((left, area, thumb)) = lay.bar(g.s) else { return };
     let x = left as f64 + scroll / lay.hmax as f64 * (area - thumb);
-    let (h, b) = (if active { g.px(6.0) } else { g.px(3.0) }, lay.rows_area.b - g.px(2.0));
-    g.round(R::new(x as i32, b - h, (x + thumb) as i32, b), g.px(2.0), Some(g.th.dim.lerp(g.th.bg, if active { 0.0 } else { 0.35 })), None);
+    let rc = winrust_common::ui::chrome::scroll_indicator(lay.body.b, 0, 0, g.dpi());
+    let (h, b) = (rc.right - rc.left, rc.right);
+    g.round(R::new(x as i32, b - h, (x + thumb) as i32, b), h, if active { g.th.text } else { g.th.dim }, None);
 }
 
 impl App {
     /// Is the point over the horizontal bar?
     pub(super) fn over_hbar(&self, lay: &Lay, x: i32, y: i32) -> bool {
-        lay.bar(self.scale).is_some_and(|(left, ..)| x >= left && y >= lay.rows_area.b - (10.0 * self.scale) as i32)
+        lay.bar(self.scale).is_some_and(|(left, ..)| x >= left && x < lay.rows_area.r && y >= lay.rows_area.b && y < lay.body.b)
     }
 
     /// The horizontal wheel, a sideways swipe on a touchpad, or Shift with the wheel. Positive goes right.
@@ -77,11 +78,10 @@ impl App {
         let Some(hwnd) = self.win.handle.hwnd().filter(|_| !whole) else { return self.invalidate() };
         // What is on the screen moves as it is, and only the strip that comes into sight is painted: painting the text
         // of every cell at each step of a swipe is what makes scrolling stutter. The bars do not move with the columns.
-        let (m, edge) = (lay.moving(), (12.0 * self.scale) as i32);
+        let m = lay.moving();
         unsafe {
             ScrollWindowEx(hwnd as HWND, dx, 0, &m.rc(), &m.rc(), std::ptr::null_mut(), std::ptr::null_mut(), SW_INVALIDATE);
-            InvalidateRect(hwnd as HWND, &R::new(m.l, m.b - edge, m.r, m.b).rc(), 0);
-            InvalidateRect(hwnd as HWND, &R::new(m.r - edge - dx.abs(), m.t, m.r, m.b).rc(), 0); // and where its thumb was moved to
+            InvalidateRect(hwnd as HWND, &R::new(m.l, m.b, m.r, lay.body.b).rc(), 0);
         }
     }
 
@@ -106,7 +106,7 @@ mod tests {
             client: z, nav: z, nav_toggle: z, nav_items: vec![], band: z, title: z, search: z, search_cue: "", buttons: vec![], body: z,
             header: R::new(left, 0, right, 30), rows_area: R::new(left, 30, right, 300), cols: (0..widths.len()).collect(), col_x,
             col_w: widths.to_vec(), hmax, pin: left + widths.first().copied().unwrap_or(0), vbar: z, perf_list: z, perf_items: vec![],
-            perf_main: z, perf_content_h: 0.0, perf_last_bottom: 0, setting_cards: vec![], run_panel: z, run_label: z, run_input: z,
+            perf_main: z, content_h: 0.0, perf_last_bottom: 0, form_rows: vec![], speed: vec![], run_panel: z, run_label: z, run_input: z,
             run_ok: z, run_cancel: z, run_browse: z,
         }
     }
