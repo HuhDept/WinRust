@@ -8,7 +8,7 @@
 //! bar-opacity, ui-font) are folded into the first `overrides.txt` write; once that file exists they are
 //! ignored.
 
-use super::{Pal, Side, Style, color::ExtendedPalette, typography::TypeScale};
+use super::{Pal, Side, Style, color::ExtendedPalette, sys_ctx::MaterialTier, typography::TypeScale};
 use crate::{motion::MotionPolicy, ui_metrics::GeometrySpec};
 
 /// How a preset sources its base colours before user custom-colour overrides are applied.
@@ -210,6 +210,10 @@ pub struct UserOverrides {
     pub dock_shelf: Option<bool>,
     pub desktop_frame: Option<bool>,
     pub island_dashboard: Option<bool>,
+    /// Forces the OS native window frame instead of Custom Chrome when `Some(true)`.
+    pub use_native_window_frame: Option<bool>,
+    /// Optional explicit material tier (`None` = automatic from `SystemThemeContext`).
+    pub material_tier: Option<MaterialTier>,
 }
 
 impl UserOverrides {
@@ -269,4 +273,6 @@ pub struct ResolvedTheme {
     pub dock_shelf: bool,
     pub desktop_frame: bool,
     pub island_dashboard: bool,
+    pub use_native_window_frame: bool,
+    pub material_tier: Option<MaterialTier>,
 }

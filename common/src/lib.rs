@@ -24,6 +24,8 @@ pub mod contextmenu;
 pub mod brightness;
 pub mod bt;
 pub mod calm;
+pub mod chrome;
+pub mod controls;
 pub mod crash;
 pub mod desktop;
 pub mod deskicons;
