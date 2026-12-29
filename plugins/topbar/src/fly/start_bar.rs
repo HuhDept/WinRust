@@ -25,8 +25,8 @@ fn bar(content_h: Option<i32>) -> Option<(Bar, i32)> {
         let view = win7::rows_avail(h);
         (win7::TOP_MARGIN, view, win7_max_scroll(), view, win7::list_end())
     } else if crate::start_metro() {
-        let top = metro::viewport_top(metro::hit::search_active());
-        let view = (metro::viewport_bottom(h) - top).max(0);
+        let top = metro::viewport_top(w, metro::hit::search_active());
+        let view = (metro::viewport_bottom(w, h) - top).max(0);
         (top, view, metro::metro_max_scroll(w, h), view, w)
     } else if crate::start_mac() {
         let st = start_step();

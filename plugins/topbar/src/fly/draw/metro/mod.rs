@@ -40,11 +40,26 @@ pub(super) const POWER_MENU_PAD: i32 = 4;
 thread_local! {
     static ALL_APPS: Cell<bool> = const { Cell::new(false) };
     static SEARCH_OPEN: Cell<bool> = const { Cell::new(false) };
+    static SCREEN_LOGICAL: Cell<(i32, i32)> = const { Cell::new((0, 0)) };
 }
 
 pub(crate) fn reset_state() {
     ALL_APPS.set(false);
     SEARCH_OPEN.set(false);
+}
+
+pub(crate) fn set_screen_logical(w: i32, h: i32) {
+    SCREEN_LOGICAL.set((w.max(0), h.max(0)));
+}
+
+pub(crate) fn screen_w_or_default() -> i32 {
+    let w = SCREEN_LOGICAL.get().0;
+    if w > 0 { w } else { METRO_W }
+}
+
+pub(crate) fn screen_h_or_default() -> i32 {
+    let h = SCREEN_LOGICAL.get().1;
+    if h > 0 { h } else { METRO_MAX_H }
 }
 
 pub(crate) fn all_apps() -> bool { ALL_APPS.get() }

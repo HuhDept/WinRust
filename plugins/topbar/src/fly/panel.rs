@@ -161,7 +161,8 @@ pub(super) unsafe fn anim_step(hw: HWND) {
         let p = opening_opacity(now);
         SetLayeredWindowAttributes(hw, 0, crate::paint::atmosphere::fade(p), LWA_ALPHA);
         let (x, y) = FIN.get();
-        SetWindowPos(hw, null_mut(), x, y + ((1.0 - p) * sc(14) as f32) as i32, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        let rise = if is_open(Kind::Start) && crate::start_metro_full() { 0 } else { ((1.0 - p) * sc(14) as f32) as i32 };
+        SetWindowPos(hw, null_mut(), x, y + rise, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         if now.saturating_sub(T0.get()) >= 220 {
             if is_open(Kind::Cal) { hover_calendar(hw); }
             KillTimer(hw, 3);

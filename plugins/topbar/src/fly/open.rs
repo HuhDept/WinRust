@@ -151,6 +151,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         // the flyout window itself runs in physical pixels at the new DPI.
         let w7 = crate::start_win7() && k == Kind::Start;
         let metro_start = crate::start_metro() && k == Kind::Start;
+        let metro_full = crate::start_metro_full() && k == Kind::Start;
         let hw = at_main_bar(|mon, sys_mon| {
             let [ml, mt, mr, mb] = mon;
             let (sw, sh) = (mr - ml, mb - mt);
@@ -158,33 +159,43 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             let bar_top_y = if at_top() { mt } else { mb - bh - dock_gap() };
             let room = if vert() { sh - sc(16) } else if at_top() { sh - bh - sc(16) } else { bar_top_y - mt - sc(16) };
             BAR_ROOM.set(room.max(1));
-            let (w, h) = size(k);
-            let (w, h) = (sc(w), sc(h));
-            let x = if vert() {
-                if i18n::style::side() == i18n::style::Side::Left { ml + bh + sc(8) } else { mr - bh - sc(8) - w }
+            let (w, h, x, fy) = if metro_full {
+                let lw = ((sw as f32 / SCALE.get()).round() as i32).max(metro::METRO_W);
+                let lh = ((sh as f32 / SCALE.get()).round() as i32).max(metro::METRO_MIN_H);
+                metro::set_screen_logical(lw, lh);
+                (sw, sh, ml, mt)
             } else {
-                let bx = map_coord(sys_bx, sys_mon[0], sys_mon[2], ml, mr);
-                let br = map_coord(sys_bx + sys_bw, sys_mon[0], sys_mon[2], ml, mr);
-                let bw = (br - bx).max(1);
-                let menu_x = map_coord(MENU_X.get(), sys_mon[0], sys_mon[2], ml, mr) - w / 2;
-                // Win7 Start hugs the screen's left edge; the other flyouts keep their 8 px air.
-                ml + flyout_x(k, w, sw, bx - ml, bw, opens_at_left(k), menu_x - ml, if w7 { 0 } else { sc(8) })
+                metro::set_screen_logical(0, 0);
+                let (lw, lh) = size(k);
+                let (w, h) = (sc(lw), sc(lh));
+                let x = if vert() {
+                    if i18n::style::side() == i18n::style::Side::Left { ml + bh + sc(8) } else { mr - bh - sc(8) - w }
+                } else {
+                    let bx = map_coord(sys_bx, sys_mon[0], sys_mon[2], ml, mr);
+                    let br = map_coord(sys_bx + sys_bw, sys_mon[0], sys_mon[2], ml, mr);
+                    let bw = (br - bx).max(1);
+                    let menu_x = map_coord(MENU_X.get(), sys_mon[0], sys_mon[2], ml, mr) - w / 2;
+                    // Win7 Start hugs the screen's left edge; the other flyouts keep their 8 px air.
+                    ml + flyout_x(k, w, sw, bx - ml, bw, opens_at_left(k), menu_x - ml, if w7 { 0 } else { sc(8) })
+                };
+                // min/max, not clamp: a page taller than the screen (the bar page at 150 %) made clamp panic and the menu never
+                // showed on a side bar (#271)
+                let fy = if vert() && k == Kind::Menu {
+                    let menu_y = map_coord(MENU_X.get(), sys_mon[1], sys_mon[3], mt, mb);
+                    (menu_y - h / 2).min(mb - h - sc(8)).max(mt + sc(8))
+                } else if vert() && k == Kind::Start {
+                    side_start_y(map_coord(sys_start_y, sys_mon[1], sys_mon[3], mt, mb), h, mt, mb, sc(8)) // beside its button (#1641)
+                } else if vert() {
+                    (mb - sc(8) - h).max(mt + sc(8))
+                } else if at_top() {
+                    mt + bh + if w7 { 0 } else { sc(8) }
+                } else {
+                    (bar_top_y - if w7 { 0 } else { sc(8) } - h).max(mt + sc(8))
+                };
+                (w, h, x, fy)
             };
-            // min/max, not clamp: a page taller than the screen (the bar page at 150 %) made clamp panic and the menu never
-            // showed on a side bar (#271)
-            let fy = if vert() && k == Kind::Menu {
-                let menu_y = map_coord(MENU_X.get(), sys_mon[1], sys_mon[3], mt, mb);
-                (menu_y - h / 2).min(mb - h - sc(8)).max(mt + sc(8))
-            } else if vert() && k == Kind::Start {
-                side_start_y(map_coord(sys_start_y, sys_mon[1], sys_mon[3], mt, mb), h, mt, mb, sc(8)) // beside its button (#1641)
-            } else if vert() {
-                (mb - sc(8) - h).max(mt + sc(8))
-            } else if at_top() {
-                mt + bh + if w7 { 0 } else { sc(8) }
-            } else {
-                (bar_top_y - if w7 { 0 } else { sc(8) } - h).max(mt + sc(8))
-            };
-            let hw = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | if glass { 0 } else { WS_EX_LAYERED }, class.as_ptr(), null(), WS_POPUP, x, if animate { fy + sc(14) } else { fy }, w, h, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+            let start_y_pos = if animate && !metro_full { fy + sc(14) } else { fy };
+            let hw = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | if glass { 0 } else { WS_EX_LAYERED }, class.as_ptr(), null(), WS_POPUP, x, start_y_pos, w, h, null_mut(), null_mut(), GetModuleHandleW(null()), null());
             if hw.is_null() { return null_mut(); }
             if quiet {
                 // nothing of it is on screen: the pointer and its wheel go to what is under it

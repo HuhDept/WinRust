@@ -201,6 +201,18 @@ pub(super) unsafe fn place_at_bar(k: Kind, bar_hwnd: HWND, bar: RECT, top: bool)
     let br = [bar.left, bar.top, bar.right, bar.bottom];
     // Start's height comes from the room on this monitor, not on the main one (a taller monitor showed fewer rows)
     BAR_ROOM.set(mon.map_or(0, |m| crate::second::panel_room(m, br, sc(16), edge)));
+    if k == Kind::Start && crate::start_metro_full() {
+        if let Some([ml, mt, mr, mb]) = mon {
+            let (sw, sh) = (mr - ml, mb - mt);
+            let lw = ((sw as f32 / SCALE.get()).round() as i32).max(metro::METRO_W);
+            let lh = ((sh as f32 / SCALE.get()).round() as i32).max(metro::METRO_MIN_H);
+            metro::set_screen_logical(lw, lh);
+            FIN.set((ml, mt));
+            FIN_TOP.set(true);
+            settle(k, ml, mt, sw, sh);
+            return;
+        }
+    }
     let (w, h) = (sc(size(k).0), sc(size(k).1));
     // not `opens_at_left`: these bars keep Start with the other buttons when the main one has it alone in the corner
     let start_left = crate::mac_dock() || i18n::style::align_left();
@@ -215,7 +227,8 @@ pub(super) unsafe fn place_at_bar(k: Kind, bar_hwnd: HWND, bar: RECT, top: bool)
 pub(super) unsafe fn settle(k: Kind, x: i32, y: i32, w: i32, h: i32) {
     let hw = FH.get();
     let glass = fly_glass(k); // no slide-in, and the glass has its own corners
-    let rise = if glass { 0 } else { ((1.0 - opening_opacity(now_ms())) * sc(14) as f32) as i32 }; // where the slide-in is now
+    let full = k == Kind::Start && crate::start_metro_full();
+    let rise = if glass || full { 0 } else { ((1.0 - opening_opacity(now_ms())) * sc(14) as f32) as i32 }; // where the slide-in is now
     SetWindowPos(hw, null_mut(), x, y + rise, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
     if !glass {
         let rgn = if k == Kind::Start && crate::start_win7() { start_region(w, h) } else if k == Kind::Start && crate::start_metro() { CreateRectRgn(0, 0, w, h) } else { CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(winrust_common::style::MENU_CORNER_D), rr(winrust_common::style::MENU_CORNER_D)) };
@@ -292,7 +305,7 @@ pub(super) unsafe fn resize_state_panel(hw: HWND, k: Kind) {
     FIN.set((x, y));
     // the glass does not rise as it fades in, and cuts its own corners (liquid.rs)
     let glass = fly_glass(k);
-    let offset = if glass || !winrust_common::motion::enabled() { 0 } else { ((1.0 - opening_opacity(now_ms())) * sc(14) as f32) as i32 };
+    let offset = if glass || (k == Kind::Start && crate::start_metro_full()) || !winrust_common::motion::enabled() { 0 } else { ((1.0 - opening_opacity(now_ms())) * sc(14) as f32) as i32 };
     SetWindowPos(hw, null_mut(), x, y + offset, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
     if !glass {
         let rgn = if k == Kind::Start && crate::start_metro() { CreateRectRgn(0, 0, w, h) } else { CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(winrust_common::style::MENU_CORNER_D), rr(winrust_common::style::MENU_CORNER_D)) };

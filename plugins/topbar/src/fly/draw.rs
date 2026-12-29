@@ -207,7 +207,7 @@ unsafe fn paint_panel(hw: HWND, k: Kind, canvas: &mut crate::surface::Surface, c
         Kind::Menu => paint_menu(dc, k, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs),
         Kind::Tools => paint_tools(dc, w, h, f_glyph),
         Kind::Start if win7_start => paint_start_win7(dc, k, w, h, f_txt, f_small, f_glyph, f_semi, f_title),
-        Kind::Start if metro_start => paint_start_metro(dc, k, w, h, f_txt, f_small, f_glyph, f_semi, f_title, font(face, 30, 300)),
+        Kind::Start if metro_start => paint_start_metro(dc, k, w, h, f_txt, f_small, f_glyph, f_semi, f_title, font(face, if crate::start_metro_full() { 42 } else { 30 }, 300)),
         Kind::Start if crate::start_mac() => mac_start(dc, w, h, &hot, [f_txt, f_small, f_glyph, f_gs, f_semi]),
         Kind::Start => paint_start(dc, k, w, h, f_txt, f_small, f_glyph, f_semi, f_title, f_label),
     }
