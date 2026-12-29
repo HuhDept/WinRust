@@ -61,14 +61,17 @@ fn quick_nav_menu(h: HWND, path: &Path, pinned: bool, onedrive: Option<(u32, &st
 }
 
 /// The Shell's own long menu for a row of the left pane (Shift, "Show more options", or a disconnected pin).
-fn shell_nav_menu(h: HWND, path: &Path, pinned: bool, onedrive: Option<(u32, &str)>, at: POINT) -> windows::core::Result<sh::MenuChoice> {
+fn shell_nav_menu(h: HWND, path: &Path, pinned: bool, onedrive: Option<(u32, &str)>, custom_terms: &[terminals::Entry], at: POINT) -> windows::core::Result<sh::MenuChoice> {
     let paths = [path.to_path_buf()];
     let mut extra = vec![];
     // Windows' own item under "Send to" copies the whole folder there (#3818)
     if can_make_shortcuts(&paths, path) { extra.push((MENU_SHORTCUT_DESKTOP, send_to_desktop_label())); }
     if pinned { extra.push((MENU_PIN, pins::Action::Unpin.label())); }
     extra.extend(onedrive);
-    if path.is_absolute() { extra.push((MENU_LABEL, labels::menu_label())); }
+    if path.is_absolute() {
+        for e in custom_terms { extra.push((e.id, e.terminal.label.as_str())); }
+        extra.push((MENU_LABEL, labels::menu_label()));
+    }
     sh::show(h, &paths, &extra, (!extra.is_empty()).then_some(at), false)
 }
 
@@ -89,11 +92,11 @@ pub(crate) fn nav_menu(h: HWND, path: PathBuf, pinned_row: bool, row: usize, at:
     // The full menu at once (#1425) is for real folders: the Shell may have none for the other rows.
     let custom_terms = if path.is_absolute() { terminals::load_entries() } else { Vec::new() };
     let picked = if unsafe { GetKeyState(0x10) } < 0 || (path.is_absolute() && full_menu_marker().exists()) {
-        shell_nav_menu(h, &path, pinned_row, onedrive, at)
+        shell_nav_menu(h, &path, pinned_row, onedrive, &custom_terms, at)
     } else {
         match quick_nav_menu(h, &path, pinned_row, onedrive, &custom_terms, at) {
             0 => return,
-            MENU_MORE => shell_nav_menu(h, &path, pinned_row, onedrive, at),
+            MENU_MORE => shell_nav_menu(h, &path, pinned_row, onedrive, &custom_terms, at),
             id => Ok(sh::MenuChoice::Custom(id)),
         }
     };

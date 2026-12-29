@@ -20,10 +20,16 @@ fn is_real_folder_bg(dir: &Path, searching: bool) -> bool {
 #[allow(unsafe_op_in_unsafe_fn)]
 unsafe fn try_shell_bg(h: HWND, dir: &Path, desktop: bool, at: Option<POINT>) -> bool {
     if sh::is_busy() { return false; }
-    let extra = [(MENU_BG_FULL, full_menu_label())];
+    let custom_terms = if console_dir(dir) { terminals::load_entries() } else { Vec::new() };
+    let mut extra = vec![(MENU_BG_FULL, full_menu_label())];
+    if console_dir(dir) {
+        for e in &custom_terms { extra.push((e.id, e.terminal.label.as_str())); }
+        extra.push((terminals::MENU_CUSTOM_TERM_EDIT, terminals::edit_label()));
+    }
     let picked = if desktop { sh::show(h, &[], &extra, at, false) } else { sh::show_folder_bg(h, dir, &extra, at) };
     match picked {
         Ok(sh::MenuChoice::Custom(id)) if id == MENU_BG_FULL => flip_marker(&full_menu_marker()),
+        Ok(sh::MenuChoice::Custom(id)) if terminals::handle_id(h, id, &custom_terms, dir) => {}
         Ok(sh::MenuChoice::Custom(id)) if id == MENU_PROPERTIES => properties(&dir.to_path_buf()),
         Ok(sh::MenuChoice::Paste) => { paste(h, &dir.to_path_buf()); reload(h); }
         Ok(sh::MenuChoice::Shell { mutates }) if !desktop => {

@@ -75,7 +75,7 @@ pub(crate) fn is_custom_term_id(id: u32) -> bool {
     (MENU_CUSTOM_TERM_BASE..=MENU_CUSTOM_TERM_MAX).contains(&id)
 }
 
-fn edit_label() -> &'static str {
+pub(crate) fn edit_label() -> &'static str {
     t!("Изменить…", "Edit…", ar: "تحرير…", ja: "編集…", pt: "Editar…", zh: "编辑…", es: "Editar…", de: "Bearbeiten…", fr: "Modifier…", tr: "Düzenle…", tw: "編輯…", ko: "편집…", uk: "Змінити…", pl: "Edytuj…")
 }
 
