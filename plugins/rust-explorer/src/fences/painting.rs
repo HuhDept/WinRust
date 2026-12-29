@@ -1,6 +1,7 @@
 use super::*;
 
-/// Paints the fence: body and tabs at the bar's opacity, text and icons opaque with a shadow, through the compositor.
+/// Paints the fence: body and tabs at the fence background opacity (its own choice, or the bar's while following
+/// it), text and icons opaque with a shadow, through the compositor.
 pub(crate) unsafe fn paint(h: HWND, i: usize) {
     unsafe {
     let c = colors();
@@ -11,10 +12,9 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
     let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
     GetClientRect(h, &mut rc);
     let (wd, ht) = ((rc.right - rc.left).max(1), (rc.bottom - rc.top).max(1));
-    let alpha = style::bar_opacity();
-    let body_a = ((alpha as u32 * 255) / 100) as u8;
-    // a body at zero opacity still must take the mouse: a floor keeps the window hit-testable
-    let hit_a = if body_a == 0 { 1 } else { body_a };
+    let setting = fence_opacity_setting();
+    let body_a = fence_body_alpha(effective_fence_opacity_for(setting, style::bar_opacity()));
+    let hit_a = fence_hit_alpha(body_a);
     let mut surf = Surface::new(wd, ht);
     let title_h = title_h();
     surf.fill_round(RECT { left: 0, top: 0, right: wd, bottom: ht }, desk_icons::argb(hit_a, c.body), sc(8));
@@ -27,9 +27,14 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
         // the tab being dragged stays as a faint placeholder at its origin until it is dropped
         let picked = drag.is_some_and(|d| d.fence == i && d.from == k);
         let active = k == f.active;
-        surf.fill_round(tab, tab_fill_argb(&c, body_a, active, multi, picked), sc(4));
+        surf.fill_round(tab, tab_fill_argb(&c, body_a, setting, active, multi, picked), sc(4));
         if let Some(ind) = tab_indicator_rect(tab, multi, active, picked) {
             surf.fill_round(ind, desk_icons::argb(235, c.accent), (ind.bottom - ind.top) / 2);
+        } else if active && !picked && fence_active_cue(body_a) {
+            // no upstream indicator outside multi-sheet fences: at low opacity the active tab's own fill is as
+            // transparent as the body's, so an accent cue under its label marks it out instead
+            let cue = RECT { left: tab.left + sc(4), top: tab.bottom - sc(2).max(1), right: tab.right - sc(4), bottom: tab.bottom };
+            if cue.right > cue.left { surf.fill_round(cue, desk_icons::argb(255, c.accent), 0); }
         }
         tab.left = tab.right + sc(TAB_GAP);
     }
@@ -45,8 +50,9 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
     let line = RECT { left: 0, top: title_h - sc(1), right: wd, bottom: title_h };
     surf.fill_round(line, a_of(c.line), 0);
 
-    // Text is drawn exactly like the topbar's clock/date: native DirectWrite glyphs straight onto the surface, with no
-    // outline, blurred underlay or drop-shadow pass. Shadows belonged to the old GDI+ mask and only soften these edges.
+    // Text is drawn exactly like the topbar's clock/date: native DirectWrite glyphs straight onto the surface. On a
+    // translucent body the wallpaper sits behind the glyphs, so a halo of the opposite shade is stamped under them
+    // first (see fence_text_shadow); on an opaque body there is no halo and the edges stay crisp.
     let text_at_styled = |surf: &mut Surface, s: &str, r: RECT, colorref: u32, left: bool, bold: bool| {
         let (tw, th) = ((r.right - r.left).max(1), (r.bottom - r.top).max(1));
         if let Some(sc_) = Scratch::new(tw + sc(2), th + sc(2)) {
@@ -61,6 +67,15 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
             let px = sc_.pixels();
             drop(sc_);
             let (sx, sy) = (r.left - sc(1), r.top - sc(1));
+            // translucent body: stamp the opposite-shade halo one pixel to every side, so the glyph reads on any wallpaper
+            if fence_text_shadow(body_a) {
+                let shadow = text_shadow_pixels(&px, luminance(colorref) >= 0.5);
+                let step = sc(1).max(1);
+                for (dx, dy) in [(-step, -step), (0, -step), (step, -step), (-step, 0), (step, 0), (-step, step), (0, step), (step, step)] {
+                    if native { surf.over_premultiplied(&shadow, tw + sc(2), th + sc(2), sx + dx, sy + dy); }
+                    else { surf.over(&shadow, tw + sc(2), th + sc(2), sx + dx, sy + dy); }
+                }
+            }
             if native { surf.over_premultiplied(&px, tw + sc(2), th + sc(2), sx, sy); }
             else { surf.over(&px, tw + sc(2), th + sc(2), sx, sy); }
         }
@@ -103,6 +118,15 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
             // An expanded caption in the bottom rows would run past the layered surface. Lift the complete block just
             // enough to keep every line inside the fence (it may then also cover its own icon / rows above).
             if sy + sh > surf.h { sy = (surf.h - sh).max(0); }
+            // translucent body: the same opposite-shade halo as text_at, under the whole wrapped block
+            if fence_text_shadow(body_a) {
+                let shadow = text_shadow_pixels(&px, luminance(colorref) >= 0.5);
+                let step = sc(1).max(1);
+                for (dx, dy) in [(-step, -step), (0, -step), (step, -step), (-step, 0), (step, 0), (-step, step), (0, step), (step, step)] {
+                    if native { surf.over_premultiplied(&shadow, sw, sh, sx + dx, sy + dy); }
+                    else { surf.over(&shadow, sw, sh, sx + dx, sy + dy); }
+                }
+            }
             if native { surf.over_premultiplied(&px, sw, sh, sx, sy); }
             else { surf.over(&px, sw, sh, sx, sy); }
         }
@@ -138,7 +162,7 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
         }
         if selected.contains(&k) {
             // while dragging, dim the selection as feedback that it is picked up (for reorder or desktop release)
-            let fill = if releasing { desk_icons::argb((body_a / 4).max(1), sel_fill) } else { a_of(sel_fill) };
+            let fill = if releasing { desk_icons::argb(fence_drag_alpha(body_a), sel_fill) } else { desk_icons::argb(fence_selection_alpha(body_a), sel_fill) };
             surf.fill_round(RECT { left: x, top: y, right: x + cw, bottom: y + ch }, fill, sc(4));
         }
         let Some(name) = sh.items.get(k) else { continue };

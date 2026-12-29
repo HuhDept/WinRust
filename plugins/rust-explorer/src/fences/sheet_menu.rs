@@ -98,10 +98,32 @@ pub(crate) unsafe fn bg_menu(h: HWND, i: usize, at: POINT) {
     menu::item(sort, M_SORT_DATE, "\u{E787}", t!("Упорядочить значки по дате", "Sort icons by date", ja: "日付順にアイコンを並べ替え", pt: "Classificar ícones por data", zh: "按日期排列图标", es: "Ordenar íconos por fecha", de: "Symbole nach Datum sortieren", fr: "Trier les icônes par date", tr: "Simgeleri tarihe göre sırala", tw: "依日期排列圖示", pl: "Sortuj ikony według daty"), false);
     menu::item(sort, M_SORT_SIZE, "\u{E9D9}", t!("Упорядочить значки по размеру", "Sort icons by size", ja: "サイズ順にアイコンを並べ替え", pt: "Classificar ícones por tamanho", zh: "按大小排列图标", es: "Ordenar íconos por tamaño", de: "Symbole nach Größe sortieren", fr: "Trier les icônes par taille", tr: "Simgeleri boyuta göre sırala", tw: "依大小排列圖示", pl: "Sortuj ikony według rozmiaru"), false);
     menu::submenu(m, "\u{E8CB}", t!("Сортировка", "Sort by", ja: "並べ替え", pt: "Classificar por", zh: "排序方式", es: "Ordenar por", de: "Sortieren nach", fr: "Trier par", tr: "Sırala", tw: "排序方式", pl: "Sortuj według"), sort);
+    // the background opacity: one global choice for every fence, in its own file; by default it follows the bar
+    let opacity = CreatePopupMenu();
+    let cur_opacity = fence_opacity_setting();
+    for (mid, setting) in FENCE_OPACITY_MENU {
+        let label = match setting {
+            None => t!("Как у панели задач", "Follow taskbar", ar: "مثل شريط المهام", ja: "タスクバーに合わせる", pt: "Seguir a barra de tarefas", zh: "跟随任务栏", cs: "Podle panelu úloh", tw: "跟隨工作列", ko: "작업 표시줄 따름", tr: "Görev çubuğunu izle", fr: "Suivre la barre des tâches", de: "Taskleiste folgen", es: "Seguir la barra de tareas", uk: "Як у панелі завдань", pl: "Śledź pasek zadań").to_string(),
+            Some(p) => format!("{p} %"),
+        };
+        menu::item(opacity, mid, "", &label, cur_opacity == setting);
+    }
+    menu::submenu(m, "", t!("Непрозрачность фона", "Background opacity", ar: "عتامة الخلفية", ja: "背景の不透明度", pt: "Opacidade do fundo", zh: "背景不透明度", cs: "Krytí pozadí", tw: "背景不透明度", ko: "배경 불투명도", tr: "Arka plan opaklığı", fr: "Opacité du fond", de: "Deckkraft des Hintergrunds", es: "Opacidad del fondo", uk: "Непрозорість тла", pl: "Krycie tła"), opacity);
     menu::sep(m);
     let dissolve = t!("Расформировать группу", "Dissolve fence", ja: "フェンスを解散", pt: "Dissolver cerca", zh: "解散格子", es: "Disolver valla", de: "Fence auflösen", fr: "Dissoudre la fence", tr: "Çiti dağıt", tw: "解散收納格", ko: "펜스 해산", pl: "Rozwiąż zagrodę");
     menu::item(m, M_DELETE, "\u{E74D}", dissolve, false);
     let id = menu::track_at(h, m, Some(at)) as usize;
+    // the background opacity is one global choice for every fence (its own file, see fence_opacity): a saved
+    // choice repaints them all at once, and a failed save leaves the old choice in force, noted in the trace
+    if let Some((_, setting)) = FENCE_OPACITY_MENU.iter().find(|(mid, _)| *mid == id) {
+        let setting = *setting;
+        match set_fence_opacity(setting) {
+            // refresh_look takes the desktop window (its load-retry branch shows fences owned by it); the fence's owner is the desktop
+            Ok(()) => { let owner = GetWindow(h, GW_OWNER); refresh_look(if owner.is_null() { h } else { owner }); }
+            Err(e) => trace(&format!("fence background opacity save failed: {e}")),
+        }
+        return;
+    }
     let mut changed = false;
     let mut want_delete = false;
     let mut want_map = false;
