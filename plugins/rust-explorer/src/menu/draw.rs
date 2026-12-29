@@ -10,10 +10,16 @@ thread_local! {
     static FONTS: RefCell<HashMap<(i32, i32, &'static str), isize>> = RefCell::new(HashMap::new());
 }
 
-fn font(px: i32, weight: i32, face: &'static str) -> isize {
-    let height = sc(px);
-    FONTS.with_borrow_mut(|f| *f.entry((height, weight, face)).or_insert_with(|| crate::ui::font_px(height, weight, face)))
+fn font_px(height: i32, weight: i32, face: &'static str) -> isize {
+    FONTS.with_borrow_mut(|f| {
+        if let Some(&h) = f.get(&(height, weight, face)) { return h; }
+        let h = crate::ui::font_px(height, weight, face);
+        if h != 0 { f.insert((height, weight, face), h); }
+        h
+    })
 }
+
+fn font(px: i32, weight: i32, face: &'static str) -> isize { font_px(sc(px), weight, face) }
 
 /// Windows can leave the shared menu DC in OPAQUE / black-background state during a partial
 /// redraw (when a submenu opens). Reset it before every DrawTextW to avoid black boxes.
@@ -74,7 +80,11 @@ thread_local! {
 /// Drops cached popup-window corner shapes and fonts so theme switches apply immediately.
 pub fn invalidate() {
     SHAPED.set([Shaped { hwnd: 0, w: 0, h: 0, square: false }; 8]);
-    FONTS.with_borrow_mut(|f| f.clear());
+    FONTS.with_borrow_mut(|f| {
+        for (_, h) in f.drain() {
+            if h != 0 { unsafe { DeleteObject(h as HGDIOBJ); } }
+        }
+    });
 }
 
 struct Found {
@@ -177,7 +187,7 @@ pub unsafe fn message(h: HWND, msg: u32, lp: LPARAM) -> bool {
     let disabled = di.itemState & (ODS_GRAYED | ODS_DISABLED) != 0;
     let (label, shortcut) = parts(e);
     let f_txt = font(14, if e.default { 600 } else { 400 }, ui_face()) as HFONT;
-    let f_glyph = crate::ui::font_px(m.glyph_px, 400, winrust_common::style::icon_face()) as HFONT;
+    let f_glyph = font_px(m.glyph_px, 400, winrust_common::style::icon_face()) as HFONT;
     let old = SelectObject(dc, f_glyph);
     let ink = if e.off { winrust_common::style::mix(pal().bg, pal().dim, 0.55) } else { pal().text };
     let icon_cx = r.left + m.content_margin + m.icon_px / 2;
@@ -222,17 +232,21 @@ mod tests {
 
     #[test]
     fn menu_fonts_are_cached_per_height_and_cleared_on_invalidate() {
-        unsafe {
-            super::super::with_popup_scale(Some(1.0), || {
-                let first = font(14, 400, "Segoe UI");
-                let again = font(14, 400, "Segoe UI");
-                assert_eq!(first, again);
-                assert_ne!(first, font(14, 400, "Segoe UI Symbol"));
-                assert_ne!(first, font(16, 400, "Segoe UI"));
-            });
-            invalidate();
-            assert!(FONTS.with_borrow(|f| f.is_empty()));
-        }
+        let handles = super::super::with_popup_scale(Some(1.0), || {
+            let first = font(14, 400, "Segoe UI");
+            let other_face = font(14, 400, "Segoe UI Symbol");
+            let taller = font(16, 400, "Segoe UI");
+            let glyph = font_px(24, 400, winrust_common::style::icon_face());
+            assert_ne!(first, 0);
+            assert_eq!(first, font(14, 400, "Segoe UI"));
+            assert_eq!(glyph, font_px(24, 400, winrust_common::style::icon_face()));
+            assert_ne!(first, other_face);
+            assert_ne!(first, taller);
+            [first, other_face, taller, glyph]
+        });
+        invalidate();
+        unsafe { for h in handles { assert_eq!(GetObjectType(h as HGDIOBJ), 0); } }
+        assert!(FONTS.with_borrow(|f| f.is_empty()));
     }
 
     #[test]
