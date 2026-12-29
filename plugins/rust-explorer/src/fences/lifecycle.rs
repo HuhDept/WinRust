@@ -34,12 +34,26 @@ pub(crate) fn create(h: HWND, at: Option<Option<POINT>>) {
     save();
 }
 
+/// Where the window of a fence opens: at its own place, or at the same spot of the nearest monitor when no monitor shows its
+/// title bar (it was unplugged). Only the window goes there: the saved place comes back with the monitor.
+fn shown_at(x: i32, y: i32, fw: i32, fh: i32) -> (i32, i32) {
+    let title = RECT { left: x, top: y, right: x.saturating_add(fw), bottom: y.saturating_add(title_h()) };
+    let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..unsafe { std::mem::zeroed() } };
+    let gone = unsafe { MonitorFromRect(&title, MONITOR_DEFAULTTONULL).is_null() && GetMonitorInfoW(MonitorFromRect(&title, MONITOR_DEFAULTTONEAREST), &mut mi) != 0 };
+    if !gone { return (x, y); }
+    let RECT { left, top, right, bottom } = mi.rcWork;
+    // not just the nearest edge: fences that stood side by side would all land on top of each other
+    let (x, y) = (left + x.saturating_sub(left).rem_euclid(right - left), top + y.saturating_sub(top).rem_euclid(bottom - top));
+    detached_position(x, y, fw, fh, left, top, right, bottom)
+}
+
 pub(crate) fn show(h: HWND, i: usize) {
     register_class();
     let (fx, fy, fw, fh, title) = FENCES.lock().map(|f| {
         let f = &f[i];
         (f.x, f.y, f.w, f.h, format!("fence {i}"))
     }).unwrap_or((0, 0, 0, 0, String::new()));
+    let (fx, fy) = shown_at(fx, fy, fw, fh);
     let inst = unsafe { GetModuleHandleW(ptr::null()) };
     // an owned popup, not a child: the owner contract keeps the fence above the desktop (whose own reloads raise the
     // full-screen icon list and would fight a sibling) and below every normal application window, like Fences does.
@@ -112,6 +126,18 @@ mod tests {
         for at in [None, Some(None)] {
             let f = new_fence(0, at);
             assert_eq!((f.x, f.y), (sc(160), sc(120)));
+        }
+    }
+
+    #[test]
+    fn a_fence_of_a_missing_monitor_opens_on_one_that_is_there() {
+        let (w, h) = (sc(320), sc(260));
+        let monitor = |(x, y): (i32, i32)| unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONULL) };
+        assert_eq!(shown_at(5, 7, w, h), (5, 7), "the primary monitor starts at 0, 0");
+        for (x, y) in [(90_000, 200), (-90_000, 200), (200, 90_000), (200, -90_000)] {
+            let at = shown_at(x, y, w, h);
+            assert!(!monitor(at).is_null(), "{x}, {y} opens at {at:?}");
+            assert_eq!(shown_at(at.0, at.1, w, h), at);
         }
     }
 }
