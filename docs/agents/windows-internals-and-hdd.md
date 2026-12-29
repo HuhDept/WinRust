@@ -5,7 +5,7 @@ disks (`common::mft`, `rust-search`, `wiztree`, `rs-du`, `rtaskmgr-win32`). Path
 was written; check them before you rely on them. Items marked *undocumented* come from reverse engineering by other projects and
 change with cumulative updates: gate them on the exact build (see "Build detection") and fail soft.
 
-Targets: Windows 10 22H2 (19045) and Windows 11 22H2 (22621), 23H2 (22631), 24H2 (26100), 25H2 (26200).
+Targets: Windows 10 1809 LTSC (17763) / 21H2 LTSC (19044) / 22H2 (19045) and Windows 11 22H2 (22621), 23H2 (22631), 24H2 (26100), 25H2 (26200).
 
 ## Part 1: shell, DWM, COM, UIPI and UCPD
 
@@ -23,7 +23,7 @@ Targets: Windows 10 22H2 (19045) and Windows 11 22H2 (22621), 23H2 (22631), 24H2
 
 | Change | Effect | What to do |
 |---|---|---|
-| Raised Desktop (26100+): `Progman` gets `WS_EX_NOREDIRECTIONBITMAP`; `SHELLDLL_DefView` is a layered child of `Progman`; `WorkerW` is a child of `Progman` below `SHELLDLL_DefView` instead of a top-level sibling. | A plain `WS_CHILD` window under `WorkerW` can be invisible or drawn under the DirectComposition surface. `rs-wallpaper/src/main.rs:37` says so in a comment and does not handle it yet. | If `GetWindowLongW(progman, GWL_EXSTYLE) & WS_EX_NOREDIRECTIONBITMAP != 0`, make the video window a `WS_EX_LAYERED` child of `Progman`, `SetLayeredWindowAttributes(hwnd, 0, 0xFF, LWA_ALPHA)`, place it below `SHELLDLL_DefView`, and keep that Z-order with a `SetWinEventHook` scoped to Explorer's PID. Keep the old `WorkerW` path for older builds. |
+| Raised Desktop (26100+): `Progman` gets `WS_EX_NOREDIRECTIONBITMAP`; `SHELLDLL_DefView` is a layered child of `Progman`; `WorkerW` is a child of `Progman` below `SHELLDLL_DefView` instead of a top-level sibling. | A plain `WS_CHILD` window under `WorkerW` can be invisible or drawn under the DirectComposition surface. | Handled in `main` (`#3892`): `plugins/rs-wallpaper/src/host.rs` checks `GetWindowLongW(progman, GWL_EXSTYLE) & WS_EX_NOREDIRECTIONBITMAP != 0`, creates surfaces as `WS_EX_LAYERED` children of `Progman` (`LWA_ALPHA` `0xFF`) directly below `SHELLDLL_DefView`, and keeps Z-order via a coalesced `SetWinEventHook` scoped to `Progman`'s PID while keeping the `WorkerW` path for older builds. |
 | Virtual desktops (26100.2605+, *undocumented*): `SwitchDesktopAndMoveForegroundView` was inserted at vtable slot 10 of `IVirtualDesktopManagerInternal`, which moves `CreateDesktop` to 11. | Calling by the old slot calls the wrong method. | Pick the IID and slot table from `(build, UBR)`, negotiate IIDs through `IServiceProvider::QueryService`, open a short COM session per action. Strip the `~Wh~w<HEX>` suffix from AUMIDs before matching pins. |
 | System tray is XAML (24H2+). | `TrayNotifyWnd` children and `TB_BUTTONCOUNT` no longer describe the icons. | Read `HKCU\Control Panel\NotifyIconSettings\*\IsPromoted` (done once in `topbar/src/tray/order.rs:124`). For live updates add `RegNotifyChangeKeyValue` with a ~400 ms debounce. |
 | Second modern context menu CLSID. | Emptying `InprocServer32` of `{86CA1AA0-34AA-4E8B-A509-50C905BAE2A2}` alone no longer restores the classic menu on new builds. | Treat `{51668040-5E31-4023-BBE3-149163BD80F1}` the same way. Both are listed in `rust-settings/src/menu/known.rs:46-47`. |
@@ -31,19 +31,42 @@ Targets: Windows 10 22H2 (19045) and Windows 11 22H2 (22621), 23H2 (22631), 24H2
 | Win+E override. | A feature flag on recent Windows 11 builds can ignore `CLSID\{52205FD8-5DFB-447D-801A-D0B52F2E83E1}\shell\opennewwindow\command`. | Treat it as best effort; the folder verb bindings stay the main path. |
 | `ForegroundStaging` window class. | `EVENT_SYSTEM_FOREGROUND` reports a short-lived ghost window during switches. | Filter the class in foreground handlers (`topbar/src/events.rs`, `apps/winfilter.rs` do not yet). |
 
-### What WinRust already does right
+### What WinRust already does right (on `main`)
 
 - Reversible install with per-SID backups: folder/drive `open` verbs with `DelegateExecute=""` (`src/install/explorer/mod.rs`,
   `folder_bindings.rs`), IFEO `Debugger` that keeps a third party's previous value (`src/install/taskmgr.rs`), journal for
-  `WSearch`/`SearchHost.exe` (`src/install/search.rs`).
-- UCPD: `ucpd_soft` in `src/install/journal/ops.rs:49` turns a blocked `SearchboxTaskbarMode` into a warning. Default apps are read
-  from `UserChoiceLatest` with a `UserChoice` fallback (`src/ui/boxes.rs`, `rust-settings/src/default_apps.rs`).
+  `WSearch`/search host (`src/install/search.rs`).
+- UCPD (`#3898`): `ucpd_soft` in `src/install/journal/ops.rs` limits soft warnings to `(os error 5)` (`ERROR_ACCESS_DENIED`) on exact
+  protected names (`SearchboxTaskbarMode`, `TaskbarDa`) and exact key path segments (`UserChoice`, `UserChoiceLatest`).
+- Default Apps registration and detection (`#4127`): `src/install/tools/assoc.rs` writes `DefaultIcon`, `FriendlyTypeName`,
+  `Application`, `Applications\<exe>\SupportedTypes`, `Capabilities\ApplicationIcon`, `RegisteredApplications`, and `REG_NONE`
+  (`hex(0):`) `OpenWithProgids`, then calls `SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, null, null)` without `SHCNF_FLUSH`.
+  `plugins/rust-settings/src/default_apps.rs` reads `UserChoiceLatest\ProgId` -> `UserChoiceLatest` -> `UserChoice` and resolves
+  the effective executable via `AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_EXECUTABLE, ...)`.
+- Build-aware shell blocking (`#4118`): `common/src/shell_block/` unifies the guard loop with `backoff.rs` and maps the search host
+  by build (`SearchUI.exe` `< 19041`, `SearchApp.exe` `19041..22000`, `SearchHost.exe` `>= 22000`), `shell_exes_for_build` (empty on
+  `< 18362` so Win10 1809 LTSC never blocks `ShellExperienceHost.exe`), and `feeds_policy_for_build`.
+- DWM dark title bars on Win10 1809+ (`#4111`): `common/src/style/dwm.rs` picks attribute `19` for builds `17763..19041` and `20`
+  for `>= 19041`, refreshing visible windows with `SWP_FRAMECHANGED`.
+- Raised Desktop wallpapers (`#3892`): `plugins/rs-wallpaper/src/host.rs` detects `WS_EX_NOREDIRECTIONBITMAP` on `Progman` and
+  maintains Z-order below `SHELLDLL_DefView` with a PID-scoped `SetWinEventHook`.
+- Verified `Shell_TrayWnd` lookup (`#3900`): `common/src/settings/tray.rs` (`ShellTray`, `find_shell_tray_wnd`) validates candidate
+  PIDs against `%SystemRoot%\explorer.exe` with no bare-basename fallback and returns `ShellTray::Unverified` when ownership cannot be
+  queried. Used by `topbar` and `ReShell/src/watchdog.rs`.
+- Non-blocking `WH_KEYBOARD_LL` in `rust-search` (`#3896`): `plugins/rust-search/src/mods_rt/kb.rs` and `dispatch.rs` capture a
+  `Copy` snapshot onto a bounded `sync_channel::try_send`, bumping an atomic epoch on drop and gating mod reloads with a generation.
+- Hardened system loading (`#4114`): `LOAD_LIBRARY_SEARCH_SYSTEM32` for optional system DLLs, `launch::detach_console`, and
+  `launch::windows_dir()` system paths across `common`, `ReShell`, `rs-shell`, `rust-explorer`, and `topbar`.
+- Unified storage topology (`#3961`): `common/src/storage/{mod,parse}.rs` detects `MediaKind` (`NVMe` / `SSD` / `HDD` / `Unknown`)
+  per physical disk (`DiskNumber`) with access `0` and replaces the duplicate probes across `common`, `rtaskmgr-win32`,
+  `rust-explorer`, `rust-search`, and `rust-settings`.
+- Very-low background I/O priority (`#3951`): `plugins/rust-search/src/io_prio.rs` applies `IoPriorityHintVeryLow` using an
+  8-byte-aligned `FILE_IO_PRIORITY_HINT_INFO` and uses `FILE_FLAG_SEQUENTIAL_SCAN` for snapshot reads/writes.
 - Tray: `ChangeWindowMessageFilterEx` for `WM_COPYDATA`, `WM_DROPFILES`, `0x49` (`WM_COPYGLOBALDATA`), `0x4EF` and
   `TaskbarCreated` (`topbar/src/tray/mod.rs`); strict `cbData` checks and GUID ownership by PID (`tray/proc.rs`, `tray/msg.rs`);
   `SendMessageTimeoutW(SMTO_ABORTIFHUNG)` toward Explorer and for `WM_GETICON` (`paint/icons.rs:110`).
 - Explorer restarts: `TaskbarCreated` handling, and topbar drops its own `Shell_TrayWnd` while Explorer is gone so the new Explorer
   sets up virtual desktops (`bar_proc.rs`, `tray/mod.rs`).
-- Shell PID check: `common/src/settings/explorer.rs:58` matches `pid_of(t)` to the shell PID before trusting a `Shell_TrayWnd`.
 - Tiler: 7 px invisible border through `DWMWA_EXTENDED_FRAME_BOUNDS` (`tiler/windows.rs`, `snap/mod.rs`), saved `WINDOWPLACEMENT`
   restored on close (`tiler/mod.rs`), PMv2 measurement under `SetThreadDpiAwarenessContext` with RAII (`tiler/windows.rs:9-20`).
 - Keyboard hook in topbar: drops `LLKHF_INJECTED` (with the touchpad-gesture exception) and sends input from a worker thread
@@ -52,27 +75,62 @@ Targets: Windows 10 22H2 (19045) and Windows 11 22H2 (22621), 23H2 (22631), 24H2
   gate, and restore on exit and on `--restore` (`placement/mod.rs`).
 - Locale-proof counters: `PdhAddEnglishCounterW` (`rtaskmgr-win32/src/perf/mod.rs:105`, `topbar/src/widgets.rs:42`).
 
-### Proven patterns
+### Proven patterns and verified pitfalls (reference; not all wired in `main` yet)
 
-- **Build detection.** `common::windows_build()` (`common/src/lib.rs:159`) reads `CurrentBuildNumber` only. Gates such as
+- **Default Apps & "Open with" (Win10 1809/21H2 LTSC + Win11 22H2–25H2, UCPD-safe).**
+  Read the user's pick in order: `UserChoiceLatest\ProgId` -> `UserChoiceLatest` -> `UserChoice`, then resolve the effective
+  executable via `AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_EXECUTABLE, ...)` (in `main` via `#4127`). Register `OpenWithProgids`
+  values strictly as `REG_NONE` (0 bytes, `hex(0):`), populate `Applications\<exe>\SupportedTypes` and
+  `Capabilities\ApplicationIcon`, and broadcast `SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, null, null)` **without**
+  `SHCNF_FLUSH` (so a hung Explorer never stalls the installer). Never write `.ext\@` or `UserChoice*`.
+- **DWM, layered windows, and Wallpaper Engine anchors.**
+  - Calling `SetLayeredWindowAttributes` on a window and later calling `UpdateLayeredWindow` on the same `HWND` fails in Win32
+    until `WS_EX_LAYERED` is toggled off and back on; on `WorkerW` anchors this can leave an opaque black sheet behind the icons.
+    Prefer a pure alpha-0 `UpdateLayeredWindow` surface and treat `GetLayeredWindowAttributes` succeeding as a sign that another
+    process replaced the mode (see `plugins/rust-explorer/src/desk/wallpaper_we.rs`).
+  - For top-level invisible anchor windows, keep `WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOACTIVATE`, return `HTTRANSPARENT`
+    from `WM_NCHITTEST`, and enforce `HWND_BOTTOM` inside `WM_STYLECHANGING` / `WM_WINDOWPOSCHANGING`.
+  - `DWMWA_WINDOW_CORNER_PREFERENCE` (`DWMWCP_DONOTROUND` = `1`, attribute `33`) and backdrop attribute `38` do not exist on
+    Windows 10 1809–21H2 LTSC: ignore failures softly and fall back to `SetWindowRgn` when enforcing square corners on legacy builds.
+    For dark title bars, always use attribute `19` on `17763..19041` and `20` on `>= 19041` (`common/src/style/dwm.rs`).
+- **Taskbar autohide (`ABM_SETSTATE`).**
+  Explorer may reject `ABM_SETSTATE` (`ABS_AUTOHIDE`) shortly after startup or revert it across `TaskbarCreated`. Use a bounded
+  retry with cooldown (never a tight loop, which flickers the taskbar) and reset the retry budget on `TaskbarCreated`.
+- **Native search/Start suppression across Windows versions.**
+  Map the search host by build alongside `StartMenuExperienceHost.exe`: `SearchUI.exe` (`< 19041`), `SearchApp.exe` (`19041..22000`),
+  and `SearchHost.exe` (`>= 22000`). On `< 18362`, do not block `ShellExperienceHost.exe` (in `main` via `#4118`).
+- **Keyboard hooks, `SendInput(0xE8)`, and fullscreen games.**
+  - Under heavy load, Windows removes a `WH_KEYBOARD_LL` hook silently once it exceeds `LowLevelHooksTimeout` (~1 s). Keep hooks
+    lock-free and allocation-free (`try_send` to a worker, as in `#3896`), and pair critical hooks with a short watchdog if
+    recovery matters.
+  - Synthetic unassigned key `SendInput(0xE8)` and stuck-modifier recovery (`VK_LWIN` / `VK_RWIN`) can be filtered or blocked by
+    elevated targets, UIPI, or anti-cheat drivers in fullscreen games; do not assume the target observed the synthetic key-up.
+- **Safe uninstall, `Winlogon\Shell`, and installer journal semantics.**
+  - Before removing executables, clear `HKCU\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\Shell` if it points to
+    `rs-shell.exe` so the user is never left without a shell at next logon.
+  - Never uninstall `topbar` if uninstalling `rust-explorer` failed (leaving the desktop broken without a replacement bar).
+  - Do not call `MoveFileExW(..., MOVEFILE_DELAY_UNTIL_REBOOT)` and return `Ok(())`: that breaks journal retry and idempotency
+    semantics because the old binary is still on disk and the journal records success prematurely.
+  - Call `task::stop` before `task::delete` when tearing down scheduled tasks.
+- **`winit` / `rust-glass` windows on Windows (reference pattern).**
+  Call `SetCapture` on drag start and `ReleaseCapture` on completion; treat focus loss (`Focus(false)`) as a drag cancellation
+  (never as a normal pointer `released` click); update cached modifier state immediately on `ModifiersChanged` so clicks and
+  shortcuts never see stale Shift/Ctrl/Alt flags.
+- **Build detection.** `common::windows_build()` (`common/src/lib.rs`) reads `CurrentBuildNumber` only. Gates such as
   26100.2605 need `ntdll!RtlGetVersion` (not `GetVersionEx`, which lies without a manifest) plus `UBR` from
   `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion`. Add `windows_version() -> (major, minor, build, ubr)` next to it; keep
   `windows_build()` as is.
-- **Finding Explorer's tray.** Loop `FindWindowExW(null, prev, "Shell_TrayWnd", null)` and keep the window whose PID is the shell's
-  (`GetShellWindow()` owner or `explorer.exe`). `topbar/src/tray/mod.rs:231` (`find_other`) only skips its own HWND, and
-  `ReShell/src/watchdog.rs:114` uses a bare `FindWindowW`.
+- **Finding Explorer's tray.** Loop `FindWindowExW(null, prev, "Shell_TrayWnd", null)` and keep the window whose PID matches
+  `%SystemRoot%\explorer.exe` (in `main` via `#3900`: `common/src/settings/tray.rs`).
 - **`TaskbarCreated`.** `RegisterWindowMessageW("TaskbarCreated")`, allow it through UIPI, and on receipt redo everything that lived in
   Explorer: COM proxies, hooks, the hidden taskbar, cloaks.
-- **`WH_KEYBOARD_LL`.** The callback must return well under `LowLevelHooksTimeout` (about 1 s, after which Windows silently removes
-  the hook). No locks that another thread can hold for long, no I/O, no COM: copy the event into a `try_send` channel and return.
-  `rust-search/src/mods_rt/dispatch.rs:73` still locks `TYPED` (and `EXPAND`) and calls `ToUnicodeEx` inside the hook.
 - **Waiting instead of polling.** `WaitForMultipleObjects` on process handles to supervise children; `MsgWaitForMultipleObjectsEx`
   (at most `MAXIMUM_WAIT_OBJECTS - 1` = 63 handles, no `MWMO_WAITALL`) on UI threads; `FindFirstChangeNotificationW` for files;
-  `SetWinEventHook` for windows. `common/src/shell_block.rs:286` is a working example. Still polling: `rs-shell/src/shell.rs:242`
+  `SetWinEventHook` for windows. `common/src/shell_block/guard.rs` is a working example. Still polling: `rs-shell/src/shell.rs:242`
   and `overlay.rs:140` (`thread::sleep`), the 500 ms timer in `rs-wallpaper`, the 250 ms fullscreen timer in `topbar/src/startup.rs`.
 - **Scoped WinEvent hooks.** `SetWinEventHook(..., idProcess = explorer_pid, 0, WINEVENT_OUTOFCONTEXT)` where only Explorer's windows
   matter. Hooks with `idProcess = 0` on `EVENT_OBJECT_CREATE`/`SHOW` (`topbar/src/startup.rs:256`, `rs-shell/src/shell.rs:80`,
-  `rust-explorer/src/classic.rs:33`, `common/src/shell_block.rs:215`, `rs-launcher/main.rs:121`) receive every control created in
+  `rust-explorer/src/classic.rs:33`, `common/src/shell_block/guard.rs`, `rs-launcher/main.rs:121`) receive every control created in
   every process.
 - **COM apartments.** `COINIT_APARTMENTTHREADED` on threads that own windows; `COINIT_MULTITHREADED` on UI Automation and worker
   threads; `#[implement]` objects used from an STA are not agile. Do not make outgoing COM calls while handling a sent message
@@ -92,10 +150,19 @@ Seeks cost 5-15 ms on a spinning disk and almost nothing on flash. Parallel read
 scheduling is the physical disk (`DiskNumber`), not the drive letter: two letters on one HDD share one head, and one letter can span
 several disks (spanned, RAID, Storage Spaces).
 
-Today the probe exists in five places, keyed by drive letter: `common/src/mft_walk.rs:13` (`drive_seeks`), `rust-explorer/src/jobs/
-volume.rs` (`SEEK_CACHE`, plus `DiskNumber` through `IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS` for `separate_disks`),
-`rust-search/src/refs/walk.rs:34`, `rtaskmgr-win32/src/hw/disk.rs:138`, `rust-settings/src/disk.rs` (bus type). The worker policy in
-`mft_walk::walk_threads` (1 on HDD, 2 unknown, up to 8 otherwise) is the one to keep.
+On `main` (`#3961`), `common/src/storage/` centralizes physical disk topology and media classification (`MediaKind`,
+`PhysicalDiskProfile`, `volume_physical_disks`, `probe_physical_disk`, `cached_volume_profile`, `clear_cache`) and replaces the
+earlier duplicate probes in `common/src/mft.rs`, `common/src/mft_walk.rs`, `plugins/rust-explorer/src/jobs/volume.rs`,
+`plugins/rust-search/src/refs/walk.rs`, `plugins/rtaskmgr-win32/src/hw/disk.rs`, and `plugins/rust-settings/src/disk.rs`.
+`rust-explorer/src/jobs/volume.rs` keeps a lock-free atomic fast-path in front of `common::storage` cleared together on
+`WM_DEVICECHANGE`.
+
+### External USB drives (exFAT / NTFS)
+
+`IOCTL_STORAGE_QUERY_PROPERTY` (`StorageDeviceSeekPenaltyProperty`) over USB bridges can report missing or inaccurate seek-penalty
+data; keep USB classified conservatively as `Unknown` rather than promoting it to SSD. Separate **automatic background scans**
+(always disabled on HDDs) from **explicit user-initiated actions** (allowed on HDDs/external drives with a single cancelable
+sequential worker at low priority).
 
 ### Topology detection
 
@@ -137,9 +204,10 @@ links (`links.rs`); it gains from the same reader.
 ### I/O priority
 
 `SetFileInformationByHandle(h, FileIoPriorityHintInfo, IoPriorityHintVeryLow)` on handles of background work: `rust-search`
-indexing and rescans, an optional background mode of `rs-du`. Interactive scans (`wiztree`, a user waiting on `rs-du`) stay at
-`IoPriorityHintNormal`. Very low priority I/O can starve for minutes behind a busy foreground: never use it for anything the user
-waits on. Nothing in the repository sets it today; process-level EcoQoS (`common/src/calm.rs`, `eco.rs`) is CPU only.
+indexing and rescans (in `main` via `#3951`: `plugins/rust-search/src/io_prio.rs`, using an 8-byte-aligned
+`FILE_IO_PRIORITY_HINT_INFO` wrapper as required by Win32), and an optional background mode of `rs-du` (still open). Interactive
+scans (`wiztree`, a user waiting on `rs-du`) stay at `IoPriorityHintNormal`. Very low priority I/O can starve for minutes behind a
+busy foreground: never use it for anything the user waits on. Process-level EcoQoS (`common/src/calm.rs`, `eco.rs`) is CPU only.
 
 ### Search index snapshot
 
@@ -204,23 +272,28 @@ Every step goes through the existing journal (`debloat/src/apply.rs`) and is und
 
 One PR per row, each self-contained. Order is by risk on current Windows 11, then by what later rows need.
 
-| # | Change | Where | Check |
-|---|---|---|---|
-| 1 | Raised Desktop support for video wallpapers | `plugins/rs-wallpaper/src/main.rs`, `player/mod.rs` | Wallpaper visible on 26100+ with Explorer and with `rust-explorer --desktop`; old path unchanged on 19045/22631. |
-| 2 | Shared "Explorer's `Shell_TrayWnd`" helper with PID check | `common/`, `topbar/src/tray/mod.rs:231`, `ReShell/src/watchdog.rs:114` | Unit test of the PID filter; a fake `Shell_TrayWnd` from another process is ignored. |
-| 3 | `windows_version()` with `RtlGetVersion` + `UBR` | `common/src/lib.rs` | Pure comparison helper `at_least((26100, 2605))` with tests. |
-| 4 | `common::storage`: topology by `DiskNumber` and worker policy; replace the five probes | `common/`, then callers one by one | Pure classifier tests for every row of the cascade, including multi-disk and failed queries. |
-| 5 | LCN-ordered, merged, double-buffered `$MFT` reader | `common/src/mft_read.rs`, `mft_runs.rs` | Same record set as the current reader on NTFS volumes; merge/sort tests in `mft_runs`. |
-| 6 | `IoPriorityHintVeryLow` for background indexing and `rs-du` background mode | `plugins/rust-search`, `plugins/rs-du` | Foreground copy speed unchanged while indexing an HDD. |
-| 7 | Tiler: restore from `topbar-tiler.txt` on `--restore`, skip `msrdc.exe`/WSLg, `BeginDeferWindowPos` for instant relayouts | `plugins/topbar/src/tiler/` | Windows come back after a killed topbar; RDP windows untouched. |
-| 8 | Replace polling with waits | `plugins/rs-shell/src/shell.rs:242`, `overlay.rs:140`, `plugins/rs-wallpaper/src/main.rs` | 0% CPU at idle; restart of a killed child still immediate. |
-| 9 | Non-blocking `kb_hook`; wider `ucpd_soft` list | `plugins/rust-search/src/mods_rt/dispatch.rs`, `src/install/journal/ops.rs:49` | No lock or `ToUnicodeEx` in the hook; tests for the protected-value list. |
-| 10 | `ShellReadyEvent`, `SetShellWindow`/`SetProgmanWindow`; `ForegroundStaging` filter | `plugins/rs-shell/src/shell.rs`, `plugins/topbar/src/events.rs`, `apps/winfilter.rs` | Welcome screen does not wait in full shell mode; no active-button flicker on switches. |
-| 11 | Compressed index snapshot with journal identity check | `plugins/rust-search/src/index/snapshot.rs` | Old `RSIDX002` files still load or trigger a clean rescan. |
-| 12 | `rust-explorer` view pipeline and per-disk thumbnail queue | `plugins/rust-explorer/` | Scrolling a large folder on an HDD stays responsive; nothing changes on NVMe. |
-| 13 | Per-disk `IOCTL_DISK_PERFORMANCE` and paging alert | `plugins/rtaskmgr-win32/src/perf/` | Delta math tests with counter wrap. |
-| 14 | Safe HDD profile | `plugins/debloat`, `plugins/rust-settings` | Apply, then undo, leaves the registry as before. |
-| 15 | `NotifyIconSettings` live watcher | `plugins/topbar/src/tray/order.rs` | Promoting an icon in Windows Settings shows in topbar without restart. |
+| # | Status | Change | Where | Check |
+|---|---|---|---|---|
+| 1 | Done (`#3892`) | Raised Desktop support for video wallpapers | `plugins/rs-wallpaper/src/host.rs`, `main.rs`, `player/mod.rs` | Manual live check on 24H2/25H2 (Explorer and `rust-explorer --desktop`) and older builds. |
+| 2 | Done (`#3900`) | Shared "Explorer's `Shell_TrayWnd`" helper with PID check | `common/src/settings/tray.rs`, `topbar/src/tray/mod.rs`, `ReShell/src/watchdog.rs` | Unit tests for PID/path filter and `ShellTray::Unverified`. |
+| 3 | Open | `windows_version()` with `RtlGetVersion` + `UBR` | `common/src/lib.rs` | Pure comparison helper `at_least((26100, 2605))` with tests. |
+| 4 | Done (`#3961`) | `common::storage`: topology by `DiskNumber` and worker policy; replace the duplicate probes | `common/src/storage/{mod,parse}.rs` and callers | Pure classifier tests for every row of the cascade, including multi-disk and failed queries. |
+| 5 | Open | LCN-ordered, merged, double-buffered `$MFT` reader | `common/src/mft_read.rs`, `mft_runs.rs` | Same record set as the current reader on NTFS volumes; merge/sort tests in `mft_runs`. |
+| 6 | Partial (`#3951`) | `IoPriorityHintVeryLow` for background indexing (`rust-search` done) and `rs-du` background mode (open) | `plugins/rust-search/src/io_prio.rs`, `plugins/rs-du` | Foreground copy speed unchanged while indexing an HDD. |
+| 7 | Open | Tiler: restore from `topbar-tiler.txt` on `--restore`, skip `msrdc.exe`/WSLg, `BeginDeferWindowPos` for instant relayouts | `plugins/topbar/src/tiler/` | Windows come back after a killed topbar; RDP windows untouched. |
+| 8 | Open | Replace polling with waits | `plugins/rs-shell/src/shell.rs:242`, `overlay.rs:140`, `plugins/rs-wallpaper/src/main.rs` | 0% CPU at idle; restart of a killed child still immediate. |
+| 9 | Done (`#3896`, `#3898`) | Non-blocking `kb_hook`; wider `ucpd_soft` list | `plugins/rust-search/src/mods_rt/{kb,dispatch}.rs`, `src/install/journal/ops.rs` | No lock or `ToUnicodeEx` in the hook; tests for the protected-value list and `(os error 5)`. |
+| 10 | Open | `ShellReadyEvent`, `SetShellWindow`/`SetProgmanWindow`; `ForegroundStaging` filter | `plugins/rs-shell/src/shell.rs`, `plugins/topbar/src/events.rs`, `apps/winfilter.rs` | Welcome screen does not wait in full shell mode; no active-button flicker on switches. |
+| 11 | Open | Compressed index snapshot with journal identity check | `plugins/rust-search/src/index/snapshot.rs` | Old `RSIDX002` files still load or trigger a clean rescan. |
+| 12 | Open | `rust-explorer` view pipeline and per-disk thumbnail queue | `plugins/rust-explorer/` | Scrolling a large folder on an HDD stays responsive; nothing changes on NVMe. |
+| 13 | Open | Per-disk `IOCTL_DISK_PERFORMANCE` and paging alert | `plugins/rtaskmgr-win32/src/perf/` | Delta math tests with counter wrap. |
+| 14 | Open | Safe HDD profile | `plugins/debloat`, `plugins/rust-settings` | Apply, then undo, leaves the registry as before. |
+| 15 | Open | `NotifyIconSettings` live watcher | `plugins/topbar/src/tray/order.rs` | Promoting an icon in Windows Settings shows in topbar without restart. |
+
+Also landed on `main` outside the original 1–15 table: `#4111` (Win10 1809 LTSC DWM dark title bar attribute 19),
+`#4114` (hardened DLL loading, console detach, and system paths), `#4118` (unified `shell_block` guard with backoff and build-aware
+Search/Feeds policy), and `#4127` (complete Default Apps registration, non-blocking `SHChangeNotify`, and effective default
+detection).
 
 ## References
 
