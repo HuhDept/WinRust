@@ -1,6 +1,6 @@
 # WinRust : feuille de route
 
-(Русская версия : [ROADMAP.ru.md](ROADMAP.ru.md) · [Version anglaise](ROADMAP.md))
+[English](ROADMAP.md) · [Русский](ROADMAP.ru.md) · **Français**
 
 Chaque élément indique le niveau de vérification : **tests** (tests unitaires), **compilé** (compile, jamais exécuté), **exécuté** (essayé manuellement sur un système réel), **e2e** (installation/désinstallation complète sur un système réel).
 

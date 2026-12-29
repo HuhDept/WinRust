@@ -51,6 +51,12 @@ pub(crate) fn exclusive_with(name: &str) -> Option<&'static str> {
     }
 }
 
+/// Returns the prerequisite component whose failed removal blocks removing `name`.
+/// Removing `topbar` after `rust-explorer` failed to uninstall would leave the session without a bar or Explorer.
+pub(crate) fn blocked_by_failed_removal(name: &str, failed: &[&str]) -> Option<&'static str> {
+    (name == "topbar" && failed.contains(&RUST_EXPLORER)).then_some(RUST_EXPLORER)
+}
+
 /// What the last linked click changed besides itself: (clicked, dragged along, its switch before).
 pub(crate) type Dragged = Option<(usize, usize, bool)>;
 
@@ -125,6 +131,14 @@ mod tests {
         assert_eq!(linked(RUST_EXPLORER, true), Some(("topbar", true)));
         assert_eq!(linked("topbar", false), Some((RUST_EXPLORER, false)));
         assert_eq!(linked("topbar", true), None);
+    }
+
+    #[test]
+    fn failed_explorer_removal_blocks_topbar_removal() {
+        assert_eq!(blocked_by_failed_removal("topbar", &[RUST_EXPLORER]), Some(RUST_EXPLORER));
+        assert_eq!(blocked_by_failed_removal("topbar", &["rust-search"]), None);
+        assert_eq!(blocked_by_failed_removal("topbar", &[]), None);
+        assert_eq!(blocked_by_failed_removal("rust-search", &[RUST_EXPLORER]), None);
     }
 
     #[test]
