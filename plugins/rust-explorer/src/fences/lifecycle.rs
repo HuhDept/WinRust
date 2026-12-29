@@ -52,7 +52,7 @@ pub(crate) fn show(h: HWND, i: usize) {
     if !hwnd.is_null() {
         unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, i as isize) };
         lower_fence(hwnd);
-        register_drop(hwnd as isize, i);
+        register_drop(hwnd as isize);
         if let Ok(f) = FENCES.lock() { if let Some(f) = f.get(i) { f.hwnd.set(hwnd as isize); } }
         apply_opacity(hwnd);
     }
