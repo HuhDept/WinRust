@@ -8,7 +8,7 @@
 //! bar-opacity, ui-font) are folded into the first `overrides.txt` write; once that file exists they are
 //! ignored.
 
-use super::{Pal, Side, Style, color::ExtendedPalette, sys_ctx::MaterialTier, typography::TypeScale};
+use super::{Pal, Side, Style, color::ExtendedPalette, era_variants::EraVariant, sys_ctx::MaterialTier, typography::TypeScale};
 use crate::{motion::MotionPolicy, ui_metrics::GeometrySpec};
 
 /// How a preset sources its base colours before user custom-colour overrides are applied.
@@ -214,6 +214,7 @@ pub struct UserOverrides {
     pub use_native_window_frame: Option<bool>,
     /// Optional explicit material tier (`None` = automatic from `SystemThemeContext`).
     pub material_tier: Option<MaterialTier>,
+    pub era_variant: Option<EraVariant>,
 }
 
 impl UserOverrides {
