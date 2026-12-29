@@ -33,9 +33,9 @@ impl Theme {
     }
     /// Switches every WinRust window to this look.
     pub fn apply(&self) {
+        set_style(self.style);
         set_bar_opacity(self.opacity);
         let _ = save_colors(self.colors);
-        set_style(self.style);
     }
     /// A single-line code that carries this look, for chat or Discord.
     pub fn share_code(&self) -> String {

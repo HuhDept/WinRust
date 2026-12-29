@@ -1,5 +1,8 @@
 //! Built-in style palettes, custom colour overrides, and colour mixing helpers.
-use super::{ALL, Cached, Style, broadcast, data_file, mac_light, own, read_file, style, try_set_bar_opacity, windows_looks, write_file};
+use super::{
+    Cached, CardAnchor, OnAccentMode, PaletteSource, broadcast, data_file, own, read_file,
+    try_set_bar_opacity, windows_looks, write_file,
+};
 use std::io;
 
 /// Colours of one style, as COLORREF (0x00BBGGRR) like GDI wants them.
@@ -57,37 +60,41 @@ pub const GOOD: u32 = rgb(48, 209, 88);
 pub const WARN: u32 = rgb(255, 214, 10);
 pub const BAD: u32 = rgb(255, 69, 58);
 
-fn base_pal() -> &'static Pal {
-    if style() == Style::Mac && mac_light() { &MAC_LIGHT } else { &PALS[ALL.iter().position(|&s| s == style()).unwrap_or(0)] }
-}
-
 pub fn pal() -> &'static Pal {
     if let Some(t) = super::atmos::current() { return &t.pal; }
-    let base = base_pal();
-    let Some(o) = custom_colors() else { return base };
-    // one leaked copy per (style, overrides): a handful at most, and pal() has to hand out a reference
-    static CACHE: std::sync::Mutex<Vec<(usize, [u32; 8], &'static Pal)>> = std::sync::Mutex::new(Vec::new());
-    let key = base as *const Pal as usize;
-    let mut v = CACHE.lock().unwrap();
-    if let Some(e) = v.iter().find(|e| e.0 == key && e.1 == o) {
-        return e.2;
+    let resolved = super::resolved().pal;
+    if let Some(p) = PALS.iter().find(|&&p| p == resolved) {
+        return p;
     }
-    let p: &'static Pal = Box::leak(Box::new(custom_pal(base, o)));
-    v.push((key, o, p));
+    if resolved == MAC_LIGHT {
+        return &MAC_LIGHT;
+    }
+    // one leaked copy per distinct custom palette: a handful at most, and pal() has to hand out a reference
+    static CACHE: std::sync::Mutex<Vec<&'static Pal>> = std::sync::Mutex::new(Vec::new());
+    let mut v = CACHE.lock().unwrap();
+    if let Some(&p) = v.iter().find(|&&p| *p == resolved) {
+        return p;
+    }
+    let p: &'static Pal = Box::leak(Box::new(resolved));
+    v.push(p);
     p
 }
 
-/// The style's palette with the user's colours on top. Each slot overrides only its own field, leaving the rest of the base theme intact.
+/// The style's palette with the user's colours on top. Lines, hover and pressed colours that were not set follow the
+/// background and text colours, so changing just the background still gives a consistent bar.
 pub(super) fn custom_pal(base: &Pal, o: [u32; 8]) -> Pal {
     let get = |i: usize, d: u32| if o[i] == u32::MAX { d } else { o[i] };
+    let bg = get(0, base.bg);
+    let text = get(5, base.text);
+    let derive = o[0] != u32::MAX || o[5] != u32::MAX;
     Pal {
-        bg: get(0, base.bg),
-        line: get(1, base.line),
-        hover: get(2, base.hover),
-        active: get(3, base.active),
+        bg,
+        line: get(1, if derive { mix(bg, text, 0.12) } else { base.line }),
+        hover: get(2, if derive { mix(bg, text, 0.07) } else { base.hover }),
+        active: get(3, if derive { mix(bg, text, 0.12) } else { base.active }),
         accent: get(4, base.accent),
-        text: get(5, base.text),
-        dim: get(6, base.dim),
+        text,
+        dim: get(6, if derive { mix(bg, text, 0.55) } else { base.dim }),
     }
 }
 
@@ -102,6 +109,10 @@ static COLORS: Cached<[u32; 8]> = Cached::new("colors.txt", [u32::MAX; 8]); // C
 
 pub(super) fn read_colors() -> [u32; 8] {
     parse_colors(&read_file("colors.txt").unwrap_or_default())
+}
+
+pub(super) fn cached_file_colors() -> [u32; 8] {
+    COLORS.get(|t| parse_colors(t.unwrap_or_default()))
 }
 
 /// `bg=RRGGBB` pairs, one per line or separated by `;` (colors.txt and the templates); unknown names and junk are skipped.
@@ -122,14 +133,15 @@ pub(super) fn colors_text(c: &[u32; 8], sep: &str) -> String {
 /// The user's colours (one per `COLOR_NAMES`, u32::MAX = not set), None when none is set. Re-read once a second.
 pub fn custom_colors() -> Option<[u32; 8]> {
     if let Some(own) = own::active() {
-        // colours chosen in Settings were picked for the shared style; the wallpaper's go with Caelestia wherever it is
-        return (own == Style::Caelestia).then(super::scheme::colors).filter(|c| c[0] != u32::MAX);
+        // colours chosen in Settings were picked for the shared style; wallpaper colours follow WallpaperDynamic
+        let dyn_wall = super::overrides_io::effective_palette_source(own, true) == PaletteSource::WallpaperDynamic;
+        return dyn_wall.then(super::scheme::colors).filter(|c| c[0] != u32::MAX);
     }
     if let Some(look) = windows_looks::active() {
         return look.colors.iter().any(|&v| v != u32::MAX).then_some(look.colors);
     }
-    let mut c = COLORS.get(|t| parse_colors(t.unwrap_or_default()));
-    if super::caelestia() {
+    let mut c = cached_file_colors();
+    if super::overrides_io::effective_palette_source(super::bar_style(), false) == PaletteSource::WallpaperDynamic {
         // colours chosen in Settings win over the wallpaper's
         for (mine, wall) in c.iter_mut().zip(super::scheme::colors()) {
             if *mine == u32::MAX { *mine = wall; }
@@ -177,18 +189,24 @@ pub fn icon_ink() -> u32 {
     custom_colors().filter(|_| super::atmos::current().is_none()).map(|c| c[7]).filter(|&c| c != u32::MAX).unwrap_or(pal().text)
 }
 
-/// A raised surface (a card, a tile): pure white on the light style, a step up from the base style background on dark ones
-/// so custom `bg` / `text` overrides in `colors.txt` do not tint every plugin's cards.
+/// A raised surface (a card, a tile): pure white on the light style, a step up from the background on the dark ones.
 pub fn card() -> u32 {
     if let Some(t) = super::atmos::current() { return t.surface; }
-    if style().light() { return rgb(255, 255, 255); }
-    let p = base_pal();
-    mix(p.bg, p.text, 0.06)
+    let r = super::resolved();
+    match r.card_anchor {
+        CardAnchor::PureWhite => rgb(255, 255, 255),
+        CardAnchor::MixBgText => mix(r.pal.bg, r.pal.text, 0.06),
+    }
 }
 
 /// Text and glyphs drawn on an accent fill.
 pub fn on_accent() -> u32 {
-    if style().light() || matches!(style(), Style::Ruby | Style::Mac) || dark(pal().accent) { rgb(255, 255, 255) } else { pal().bg }
+    let r = super::resolved();
+    match r.on_accent {
+        OnAccentMode::AlwaysWhite => rgb(255, 255, 255),
+        OnAccentMode::AlwaysBg => r.pal.bg,
+        OnAccentMode::Auto => if r.light || dark(r.pal.accent) { rgb(255, 255, 255) } else { r.pal.bg },
+    }
 }
 
 /// Too dark for dark text on it: only an accent the user picked is.
@@ -215,6 +233,7 @@ pub(super) fn invalidate_colors() {
 
 #[cfg(test)]
 mod tests {
+    use super::super::ALL;
     use super::*;
 
     #[test]
@@ -224,45 +243,5 @@ mod tests {
         }
         assert!(dark(rgb(0, 0, 160)) && dark(rgb(120, 20, 40)) && dark(rgb(90, 90, 80)));
         assert!(!dark(rgb(0, 200, 0)) && !dark(rgb(255, 255, 255)));
-    }
-
-    #[test]
-    fn custom_pal_only_overrides_set_fields() {
-        let base = &PALS[0];
-
-        let mut only_bg = [u32::MAX; 8];
-        only_bg[0] = rgb(10, 20, 30);
-        let p = custom_pal(base, only_bg);
-        assert_eq!(p.bg, rgb(10, 20, 30));
-        assert_eq!(p.line, base.line);
-        assert_eq!(p.hover, base.hover);
-        assert_eq!(p.active, base.active);
-        assert_eq!(p.accent, base.accent);
-        assert_eq!(p.text, base.text);
-        assert_eq!(p.dim, base.dim);
-
-        let mut only_text = [u32::MAX; 8];
-        only_text[5] = rgb(200, 210, 220);
-        let p = custom_pal(base, only_text);
-        assert_eq!(p.bg, base.bg);
-        assert_eq!(p.line, base.line);
-        assert_eq!(p.hover, base.hover);
-        assert_eq!(p.active, base.active);
-        assert_eq!(p.accent, base.accent);
-        assert_eq!(p.text, rgb(200, 210, 220));
-        assert_eq!(p.dim, base.dim);
-
-        let mut multi = [u32::MAX; 8];
-        multi[0] = rgb(12, 24, 36);
-        multi[1] = rgb(40, 50, 60);
-        multi[4] = rgb(250, 100, 50);
-        let p = custom_pal(base, multi);
-        assert_eq!(p.bg, rgb(12, 24, 36));
-        assert_eq!(p.line, rgb(40, 50, 60));
-        assert_eq!(p.hover, base.hover);
-        assert_eq!(p.active, base.active);
-        assert_eq!(p.accent, rgb(250, 100, 50));
-        assert_eq!(p.text, base.text);
-        assert_eq!(p.dim, base.dim);
     }
 }
