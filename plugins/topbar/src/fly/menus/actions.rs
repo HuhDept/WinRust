@@ -20,25 +20,29 @@ pub(in crate::fly) unsafe fn app_menu(hw: HWND, i: usize, x: i32, y: i32) {
     }
 }
 
-/// Menu/shortcut gate for elevated `runas` from topbar: Start catalog entries only. A pin path (`topbar-start.txt`)
-/// maps to its catalog entry by path (any case) or by plain target with no arguments on either side, and elevates that
-/// catalog entry's own shortcut; other pins and loose disk search hits are not offered. UAC consent comes from
-/// `elevate::runas` (a de-elevated `topbar --runas` copy), so this whitelist is defence in depth only.
+/// Menu/shortcut gate for elevated `runas` from topbar: Start catalog entries only. A pin path that is not itself a
+/// non-catalog row of `APPS` (e.g. a Pinned grid pin from `topbar-start.txt`) maps to its catalog entry by path (any
+/// case), `shell:AppsFolder\<id>` AUMID or plain target with no arguments on either side, and elevates that catalog
+/// entry's own shortcut. Rows of our own list that are not admin-eligible (`loose`, `pin_only`, `pin_search`) and
+/// unmapped pins are not offered. UAC consent comes from `elevate::runas` (a de-elevated `topbar --runas` copy), so
+/// this whitelist is defence in depth only.
 pub(in crate::fly) fn safe_admin_target(path: &str) -> Option<(Vec<u16>, String)> {
     admin_target_in(&lock_apps(), path)
 }
 
-/// The catalog row `path` elevates as `(path, path_str)` of the catalog entry itself — never the pin's spelling or a
-/// pin-only path — so the menu and `start_admin_key` (both calling this) always agree on target and eligibility.
-fn admin_target_in(apps: &[AppEntry], path: &str) -> Option<(Vec<u16>, String)> {
+/// The catalog row `path` elevates as `(path, path_str)` of the catalog entry itself — never the pin's spelling, a
+/// `pin_only`/`loose` path or a different file than "Open" — so the menu and `start_admin_key` always agree.
+pub(in crate::fly) fn admin_target_in(apps: &[AppEntry], path: &str) -> Option<(Vec<u16>, String)> {
     let folded = path.trim().to_lowercase();
-    let i = if let Some(i) = apps.iter().position(|a| a.admin_eligible() && a.path_is(&folded)) {
-        Some(i)
-    } else {
-        let (target, has_args) = pin_target(path);
-        catalog_row_for(apps, path, &target, has_args)
-    };
-    i.map(|i| (apps[i].path.clone(), apps[i].path_str.clone()))
+    if let Some(i) = apps.iter().position(|a| a.admin_eligible() && a.path_is(&folded)) {
+        return Some((apps[i].path.clone(), apps[i].path_str.clone()));
+    }
+    // A row of our own list that is not a catalog entry (loose, pin_only, pin_search) never borrows a catalog target.
+    if apps.iter().any(|a| a.path_is(&folded)) {
+        return None;
+    }
+    let (target, has_args) = pin_target(path);
+    catalog_row_for(apps, path, &target, has_args).map(|i| (apps[i].path.clone(), apps[i].path_str.clone()))
 }
 
 #[test]

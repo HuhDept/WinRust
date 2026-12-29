@@ -88,62 +88,6 @@ impl AppEntry {
     }
 }
 
-/// Catalog row (an `admin_eligible` one) a path belongs to: a row holding that path in any letter case, else a row
-/// starting the same plain `.exe` (`program`) when the pin has no arguments of its own. `target` is the pin's resolved
-/// target in lower case and `has_args` whether the pin's shortcut has arguments; pins with extra arguments return None.
-pub(super) fn catalog_row_for(apps: &[AppEntry], path: &str, target: &str, has_args: bool) -> Option<usize> {
-    let folded = path.trim().to_lowercase();
-    if let Some(i) = apps.iter().position(|a| a.admin_eligible() && a.path_is(&folded)) {
-        return Some(i);
-    }
-    if has_args || target.is_empty() {
-        return None;
-    }
-    apps.iter().position(|a| a.admin_eligible() && !a.program.is_empty() && a.program.eq_ignore_ascii_case(target))
-}
-
-/// Resolved `(target, has_args)` of a pin path, read at most once per call: a `.lnk` through `read_link`, any other
-/// path is its own target and carries no arguments.
-pub(super) fn pin_target(path: &str) -> (String, bool) {
-    let p = path.trim();
-    if p.to_ascii_lowercase().ends_with(".lnk") {
-        let mut has_args = false;
-        let target = unsafe { crate::read_link(&wide(p), Some(&mut has_args), None) }.to_lowercase();
-        (target, has_args)
-    } else {
-        (p.to_lowercase(), false)
-    }
-}
-
-fn pin_row_index_in(apps: &mut Vec<AppEntry>, w: &[u16], target: &str, has_args: bool, name: impl FnOnce() -> String) -> usize {
-    let path = wstr(w);
-    let folded = path.trim().to_lowercase();
-    // Any row already holding this path (catalog, loose or an earlier pin_only row) is reused as it is.
-    if let Some(i) = apps.iter().position(|a| a.path_is(&folded)) {
-        return i;
-    }
-    if let Some(i) = catalog_row_for(apps, &path, target, has_args) {
-        return i; // same plain launch as a catalog entry: use that entry's own row (and path)
-    }
-    let mut app = AppEntry::new(name(), w.to_vec(), false);
-    app.pin_only = true;
-    apps.push(app);
-    apps.len() - 1
-}
-
-/// Index of `w` (a pinned path) in `apps`: reuses the catalog row when the pin is that entry — by path in any case, or
-/// by resolved target when neither side has arguments (bar shortcuts, `.exe` pins and drops of a cataloged app keep
-/// its row and its admin gate). Any other pin gets a `pin_only` row, never admin-eligible. `name` is lazy.
-pub(super) fn pin_row_index(apps: &mut Vec<AppEntry>, w: &[u16], name: impl FnOnce() -> String) -> usize {
-    let path = wstr(w);
-    let folded = path.trim().to_lowercase();
-    if let Some(i) = apps.iter().position(|a| a.path_is(&folded)) {
-        return i; // exact path already present: no shortcut read needed
-    }
-    let (target, has_args) = pin_target(&path);
-    pin_row_index_in(apps, w, &target, has_args, name)
-}
-
 pub(super) static APPS: Mutex<Vec<AppEntry>> = Mutex::new(Vec::new()); // Start menu shortcuts + precomputed search keys
 pub(super) static APPS_GEN: AtomicU64 = AtomicU64::new(0);
 pub(super) static LAST_APPS_LOAD: AtomicU64 = AtomicU64::new(0);
@@ -194,7 +138,10 @@ mod favorites;
 mod filter;
 mod layout;
 mod loader;
+mod pin_rows;
 mod pins_io;
+#[cfg(test)]
+mod pin_tests;
 #[cfg(test)]
 mod start_tests;
 
@@ -202,6 +149,9 @@ pub use catalog::apps_folder;
 pub use loader::load_apps;
 pub(in crate::fly) use loader::start_dirs_changed;
 pub use pins_io::{start_pin, start_pinned, start_toggle};
+pub(in crate::fly) use pin_rows::{catalog_row_for, pin_row_index, pin_target};
+#[cfg(test)]
+pub(in crate::fly) use pin_rows::pin_row_index_in;
 pub(in crate::fly) use favorites::{FAV_H, FAV_N, FAV_ROW, fav_on, favorites, favs_lead};
 pub(in crate::fly) use filter::{EnterHover, EnterTarget, arrow_row, clear_windows_recent, enter_choice, filtered, note_windows_recent_launch};
 pub(in crate::fly) use layout::{FOLDER_HALF_ICON, LINK_H, LINK_PAD, SIDE_W, Seg, app_rect, cap_h, fav_h, fav_y, foot, grid, is_open_folder_child, link_go, links, links_on, list_right, list_y, mac_search_rects, refresh_phys_kbd, scroll_max, show_start_kbd, show_start_search, start_h, start_kbd_rect, start_rows, start_step, start_top, start_w, store_on, win7_links};

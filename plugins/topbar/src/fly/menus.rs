@@ -296,4 +296,4 @@ mod actions;
 pub(in crate::fly) use actions::{app_menu, app_menu_of, app_menu_path, menu_back_rect, output_title, run_menu_back, safe_admin_target};
 pub(crate) use actions::{output_menu, speaker_menu};
 #[cfg(test)]
-pub(in crate::fly) use actions::{menu_back, output_items};
+pub(in crate::fly) use actions::{admin_target_in, menu_back, output_items};
