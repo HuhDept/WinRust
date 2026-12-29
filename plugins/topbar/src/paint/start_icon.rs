@@ -14,6 +14,7 @@ const MANAGED_STEM: &str = "start-icon";
 const ALLOWED_EXTS: &[&str] = &["ico", "png", "bmp", "jpg", "jpeg", "gif"];
 const PIXEL_FORMAT_32BPP_PARGB: i32 = 0x000E_200B;
 const MAX_CACHE_SIDE: u32 = 256;
+const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 static GENERATION: AtomicU64 = AtomicU64::new(1);
 static LAST_SIG: Mutex<Option<FileSig>> = Mutex::new(None);
@@ -28,7 +29,7 @@ struct FileSig {
 enum Cached {
     Empty,
     Missing,
-    Ico { hicon: HICON },
+    Ico { hicon: HICON, req: i32 },
     Raster { img: *mut gp::GpImage, w: u32, h: u32 },
 }
 
@@ -36,12 +37,8 @@ impl Drop for Cached {
     fn drop(&mut self) {
         unsafe {
             match *self {
-                Self::Ico { hicon } if !hicon.is_null() => {
-                    DestroyIcon(hicon);
-                }
-                Self::Raster { img, .. } if !img.is_null() => {
-                    gp::GdipDisposeImage(img);
-                }
+                Self::Ico { hicon, .. } if !hicon.is_null() => { DestroyIcon(hicon); }
+                Self::Raster { img, .. } if !img.is_null() => { gp::GdipDisposeImage(img); }
                 _ => {}
             }
         }
@@ -53,14 +50,8 @@ struct CacheSlot {
     item: Cached,
 }
 
-impl Default for CacheSlot {
-    fn default() -> Self {
-        Self { rev: 0, item: Cached::Empty }
-    }
-}
-
 thread_local! {
-    static CACHE: RefCell<CacheSlot> = RefCell::new(CacheSlot::default());
+    static CACHE: RefCell<CacheSlot> = const { RefCell::new(CacheSlot { rev: 0, item: Cached::Empty }) };
 }
 
 fn appdata_dir() -> Option<PathBuf> {
@@ -77,14 +68,32 @@ fn same_file_path(a: &Path, b: &Path) -> bool {
     a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy())
 }
 
+/// Rejects UNC (`\\server\share`) and Win32 device (`\\.\`, `\\?\`) paths.
+pub(crate) fn is_safe_local_path(path: &Path) -> bool {
+    let raw = path.to_string_lossy();
+    !raw.is_empty() && !raw.starts_with(r"\\") && !raw.starts_with("//")
+}
+
+fn is_readable_regular_file(path: &Path) -> bool {
+    is_safe_local_path(path)
+        && std::fs::symlink_metadata(path)
+            .is_ok_and(|m| !m.file_type().is_symlink() && m.is_file() && m.len() <= MAX_FILE_BYTES)
+}
+
 /// Copies `src` into `<appdata>\WinRust\start-icon.<ext>`, cleans up any stale extension,
 /// and records the managed path in `<appdata>\topbar-start-icon-path.txt`.
 pub(crate) fn copy_into(appdata: &Path, src: &Path) -> std::io::Result<PathBuf> {
     let ext = normalized_ext(src).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "unsupported image extension"))?;
+    if !is_readable_regular_file(src) {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "unreadable or oversized image"));
+    }
     let dir = appdata.join(MANAGED_DIR);
     std::fs::create_dir_all(&dir)?;
     let dest = dir.join(format!("{MANAGED_STEM}.{ext}"));
     if !same_file_path(src, &dest) {
+        if std::fs::symlink_metadata(&dest).is_ok_and(|m| m.file_type().is_symlink()) {
+            let _ = std::fs::remove_file(&dest);
+        }
         std::fs::copy(src, &dest)?;
     }
     for &other in ALLOWED_EXTS {
@@ -123,9 +132,7 @@ pub(crate) fn install_from(src: &Path) -> Option<PathBuf> {
 }
 
 pub(crate) fn clear() {
-    if let Some(dir) = appdata_dir() {
-        clear_in(&dir);
-    }
+    if let Some(dir) = appdata_dir() { clear_in(&dir); }
     invalidate();
 }
 
@@ -139,29 +146,25 @@ fn current_sig() -> FileSig {
 }
 
 /// Invalidates all cached custom Start icon handles across bar threads.
+/// Releases any cached GDI+ or icon handles held on the current thread (call on bar shutdown).
+pub(crate) fn release() {
+    CACHE.with_borrow_mut(|cache| { cache.item = Cached::Empty; cache.rev = 0; });
+}
+
 pub(crate) fn invalidate() {
-    if let Ok(mut guard) = LAST_SIG.lock() {
-        *guard = None;
-    }
+    if let Ok(mut guard) = LAST_SIG.lock() { *guard = None; }
     GENERATION.fetch_add(1, Ordering::Relaxed);
 }
 
 /// Checks whether the stored custom icon path or file contents changed since the last reload.
 pub(crate) fn reload() -> bool {
     let sig = current_sig();
-    let changed = match LAST_SIG.lock() {
-        Ok(mut guard) => {
-            let diff = guard.as_ref() != Some(&sig);
-            if diff {
-                *guard = Some(sig);
-            }
-            diff
-        }
-        Err(_) => true,
-    };
-    if changed {
-        GENERATION.fetch_add(1, Ordering::Relaxed);
-    }
+    let changed = LAST_SIG.lock().map_or(true, |mut guard| {
+        let diff = guard.as_ref() != Some(&sig);
+        if diff { *guard = Some(sig); }
+        diff
+    });
+    if changed { GENERATION.fetch_add(1, Ordering::Relaxed); }
     changed
 }
 
@@ -201,15 +204,17 @@ fn cap_size(w: u32, h: u32, max_side: u32) -> (u32, u32) {
 }
 
 /// Loads the configured custom icon into memory so no OS file handle remains open on disk.
-unsafe fn load_cached() -> Cached {
+unsafe fn load_cached(ico_req: i32) -> Cached {
     let Some(path) = stored_path() else { return Cached::Missing };
     let Some(ext) = normalized_ext(&path) else { return Cached::Missing };
+    if !is_readable_regular_file(&path) {
+        return Cached::Missing;
+    }
     let path_str = path.to_string_lossy();
     let wpath = wide(&path_str);
     if ext == "ico" {
-        let req = ((64.0 * display_scale()).round() as i32).clamp(32, 256);
-        let h = LoadImageW(null_mut(), wpath.as_ptr(), IMAGE_ICON, req, req, LR_LOADFROMFILE);
-        return if h.is_null() { Cached::Missing } else { Cached::Ico { hicon: h as HICON } };
+        let h = LoadImageW(null_mut(), wpath.as_ptr(), IMAGE_ICON, ico_req, ico_req, LR_LOADFROMFILE);
+        return if h.is_null() { Cached::Missing } else { Cached::Ico { hicon: h as HICON, req: ico_req } };
     }
     let mut src: *mut gp::GpImage = null_mut();
     if gp::GdipLoadImageFromFile(wpath.as_ptr(), &mut src) != 0 || src.is_null() {
@@ -249,15 +254,18 @@ unsafe fn load_cached() -> Cached {
 /// Draws the user's custom Start icon if available. Returns `false` so callers fall back to the theme logo.
 pub(crate) unsafe fn draw(dc: HDC, r: RECT, hover: f32, press: f32) -> bool {
     let slot = (r.right - r.left).min(r.bottom - r.top);
-    let side = custom_box(slot, logo::navigation_px(r), display_scale(), hover, press);
+    let scale = display_scale();
+    let side = custom_box(slot, logo::navigation_px(r), scale, hover, press);
+    let ico_req = ((64.0 * scale).round() as i32).clamp(32, 256);
     let rev = GENERATION.load(Ordering::Relaxed);
     CACHE.with_borrow_mut(|cache| {
-        if cache.rev != rev {
-            cache.item = load_cached();
+        let stale_ico = matches!(cache.item, Cached::Ico { req, .. } if req != ico_req);
+        if cache.rev != rev || stale_ico {
+            cache.item = load_cached(ico_req);
             cache.rev = rev;
         }
         match cache.item {
-            Cached::Ico { hicon } => {
+            Cached::Ico { hicon, .. } => {
                 let (x, y, dw, dh) = fit_rect(r, side, 1, 1);
                 dw > 0 && dh > 0 && DrawIconEx(dc, x, y, hicon, dw, dh, 0, null_mut(), DI_NORMAL) != 0
             }
@@ -348,5 +356,14 @@ mod tests {
         assert_eq!(cap_size(64, 64, 256), (64, 64));
         assert_eq!(cap_size(1024, 512, 256), (256, 128));
         assert_eq!(cap_size(512, 1024, 256), (128, 256));
+    }
+
+    #[test]
+    fn is_safe_local_path_rejects_unc_and_device_paths() {
+        assert!(is_safe_local_path(Path::new(r"C:\Users\me\AppData\Roaming\WinRust\start-icon.png")));
+        assert!(!is_safe_local_path(Path::new(r"\\attacker\share\icon.ico")));
+        assert!(!is_safe_local_path(Path::new(r"\\.\pipe\icon.ico")));
+        assert!(!is_safe_local_path(Path::new(r"\\?\C:\icon.ico")));
+        assert!(!is_safe_local_path(Path::new("")));
     }
 }

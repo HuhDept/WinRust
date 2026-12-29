@@ -255,7 +255,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 SHAppBarMessage(ABM_REMOVE, &mut ab);
                 set_work_area(RECT { left: l, top: t, right: r, bottom: b }); // ours: give the strip back
             }
-            second::release();
+            second::release(); paint::start_icon::release();
             release_host(hwnd); touchpad::give_back(); system_theme::restore_at_exit();
             show_taskbar(OLD_STATE.get());
             forget_taskbar_state();

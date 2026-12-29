@@ -7,6 +7,7 @@ pub(super) const PATH_FILE: &str = "topbar-start-icon-path.txt";
 const MANAGED_DIR: &str = "WinRust";
 const MANAGED_STEM: &str = "start-icon";
 const ALLOWED_EXTS: &[&str] = &["ico", "png", "bmp", "jpg", "jpeg", "gif"];
+const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 pub(super) fn normalized_ext(path: &Path) -> Option<&'static str> {
     let ext = path.extension()?.to_str()?;
@@ -21,10 +22,16 @@ fn same_file_path(a: &Path, b: &Path) -> bool {
 /// and records the managed path in `<appdata>\topbar-start-icon-path.txt`.
 pub(super) fn copy_into(appdata: &Path, src: &Path) -> std::io::Result<PathBuf> {
     let ext = normalized_ext(src).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "unsupported image extension"))?;
+    if !std::fs::symlink_metadata(src).is_ok_and(|m| !m.file_type().is_symlink() && m.is_file() && m.len() <= MAX_FILE_BYTES) {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "unreadable or oversized image"));
+    }
     let dir = appdata.join(MANAGED_DIR);
     std::fs::create_dir_all(&dir)?;
     let dest = dir.join(format!("{MANAGED_STEM}.{ext}"));
     if !same_file_path(src, &dest) {
+        if std::fs::symlink_metadata(&dest).is_ok_and(|m| m.file_type().is_symlink()) {
+            let _ = std::fs::remove_file(&dest);
+        }
         std::fs::copy(src, &dest)?;
     }
     for &other in ALLOWED_EXTS {

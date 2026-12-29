@@ -69,21 +69,21 @@ pub(super) unsafe fn start_logo_row() -> Row {
         |v| {
             if v == crate::paint::StartLogoStyle::Custom as u32 {
                 let label = t!(
-                    "Изображения (*.ico;*.png;*.bmp;*.jpg;*.gif)",
-                    "Images (*.ico;*.png;*.bmp;*.jpg;*.gif)",
-                    ar: "الصور (*.ico;*.png;*.bmp;*.jpg;*.gif)",
-                    ja: "画像 (*.ico;*.png;*.bmp;*.jpg;*.gif)",
-                    pt: "Imagens (*.ico;*.png;*.bmp;*.jpg;*.gif)",
-                    zh: "图片 (*.ico;*.png;*.bmp;*.jpg;*.gif)",
-                    cs: "Obrázky (*.ico;*.png;*.bmp;*.jpg;*.gif)",
-                    es: "Imágenes (*.ico;*.png;*.bmp;*.jpg;*.gif)",
-                    de: "Bilder (*.ico;*.png;*.bmp;*.jpg;*.gif)",
-                    fr: "Images (*.ico;*.png;*.bmp;*.jpg;*.gif)",
-                    tr: "Görseller (*.ico;*.png;*.bmp;*.jpg;*.gif)",
-                    tw: "圖片 (*.ico;*.png;*.bmp;*.jpg;*.gif)",
-                    ko: "이미지 (*.ico;*.png;*.bmp;*.jpg;*.gif)",
-                    uk: "Зображення (*.ico;*.png;*.bmp;*.jpg;*.gif)",
-                    pl: "Obrazy (*.ico;*.png;*.bmp;*.jpg;*.gif)"
+                    "Изображения",
+                    "Images",
+                    ar: "الصور",
+                    ja: "画像",
+                    pt: "Imagens",
+                    zh: "图片",
+                    cs: "Obrázky",
+                    es: "Imágenes",
+                    de: "Bilder",
+                    fr: "Images",
+                    tr: "Görseller",
+                    tw: "圖片",
+                    ko: "이미지",
+                    uk: "Зображення",
+                    pl: "Obrazy"
                 );
                 let filter = format!("{label}\0*.ico;*.png;*.bmp;*.jpg;*.jpeg;*.gif\0");
                 let Some(picked) = dialogs::pick_file(WIN.get(), false, &filter, "png", "") else { return; };
