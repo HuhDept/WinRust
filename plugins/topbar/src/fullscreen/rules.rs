@@ -24,6 +24,21 @@ pub(crate) fn shell_hook_checks_fullscreen(wp: usize, w: isize, fs_wnd: isize) -
     matches!(wp, 4 | 0x8004) || (wp == 2 && w != 0 && w == fs_wnd)
 }
 
+/// DWMWA_CLOAKED flag set by the Windows shell when a window lives on another virtual desktop.
+pub(crate) const DWM_CLOAKED_SHELL: u32 = 2;
+
+/// A fullscreen window cloaked by the shell has moved off the active virtual desktop (#3990):
+/// a display-mode switch never sets DWM_CLOAKED_SHELL, so the bar can return without waiting out the settling window.
+pub(crate) fn cloaked_on_other_desktop(cloaked: u32) -> bool {
+    cloaked & DWM_CLOAKED_SHELL != 0
+}
+
+/// WinEvent notifications that require a fullscreen re-check for the tracked fullscreen window (#3990):
+/// EVENT_OBJECT_CLOAKED (0x8017) fires as soon as Windows cloaks a fullscreen window on a virtual desktop switch.
+pub(crate) fn win_event_checks_fullscreen(ev: u32, w: isize, fs_wnd: isize) -> bool {
+    ev == 0x8017 && w != 0 && w == fs_wnd
+}
+
 /// Keep the 250 ms watch running while auto-hide, dock, desktop-hide, active fullscreen, or exit-settling needs it.
 pub(crate) fn needs_fs_poll(autohide: bool, dock: bool, desk_hide: bool, fullscreen: bool, fs_off_pending: bool) -> bool {
     autohide || dock || desk_hide || fullscreen || fs_off_pending
@@ -36,9 +51,16 @@ pub(crate) fn flyout_holds_bar(open: Option<crate::fly::Kind>, on_bar_monitor: b
     open == Some(crate::fly::Kind::Start) || (open == Some(crate::fly::Kind::Menu) && on_bar_monitor)
 }
 
+/// Which bars a flyout change raises: the main bar when the flyout holds it (Start, or a menu of its own bar), and
+/// every secondary bar while Start or a menu is open (a menu may sit on a secondary bar).
+pub(crate) fn raise_bars_for(open: Option<crate::fly::Kind>, on_bar_monitor: bool) -> (bool, bool) {
+    let secondary = matches!(open, Some(crate::fly::Kind::Start) | Some(crate::fly::Kind::Menu));
+    (flyout_holds_bar(open, on_bar_monitor), secondary)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{flyout_holds_bar, needs_fs_poll, shell_hook_checks_fullscreen};
+    use super::{cloaked_on_other_desktop, flyout_holds_bar, needs_fs_poll, raise_bars_for, shell_hook_checks_fullscreen, win_event_checks_fullscreen};
     use crate::fly::Kind;
 
     #[test]
@@ -49,6 +71,15 @@ mod tests {
         assert!(!flyout_holds_bar(Some(Kind::Menu), false)); // another monitor's bar: the game keeps this one
         assert!(!flyout_holds_bar(Some(Kind::Cal), true));
         assert!(!flyout_holds_bar(None, true));
+    }
+
+    #[test]
+    fn a_menu_raises_its_bar_when_it_replaces_start() {
+        assert_eq!(raise_bars_for(Some(Kind::Menu), true), (true, true));
+        assert_eq!(raise_bars_for(Some(Kind::Menu), false), (false, true)); // raise only the secondary bar, not the game's main bar
+        assert_eq!(raise_bars_for(Some(Kind::Start), false), (true, true));
+        assert_eq!(raise_bars_for(Some(Kind::Cal), true), (false, false));
+        assert_eq!(raise_bars_for(None, true), (false, false));
     }
 
     #[test]
@@ -67,5 +98,24 @@ mod tests {
         assert!(needs_fs_poll(false, false, false, false, true));
         assert!(needs_fs_poll(true, false, false, false, false));
         assert!(!needs_fs_poll(false, false, false, false, false));
+    }
+
+    #[test]
+    fn shell_cloak_exits_fullscreen_without_waiting() {
+        assert!(!cloaked_on_other_desktop(0));
+        assert!(!cloaked_on_other_desktop(1)); // DWM_CLOAKED_APP
+        assert!(cloaked_on_other_desktop(2));  // DWM_CLOAKED_SHELL
+        assert!(!cloaked_on_other_desktop(4)); // DWM_CLOAKED_INHERITED
+        assert!(cloaked_on_other_desktop(1 | 2));
+        assert!(cloaked_on_other_desktop(2 | 4));
+    }
+
+    #[test]
+    fn win_event_triggers_fullscreen_check_on_tracked_cloak() {
+        assert!(win_event_checks_fullscreen(0x8017, 100, 100));
+        assert!(!win_event_checks_fullscreen(0x8017, 200, 100));
+        assert!(!win_event_checks_fullscreen(0x8017, 0, 0));
+        assert!(!win_event_checks_fullscreen(0x8018, 100, 100));
+        assert!(!win_event_checks_fullscreen(0x8003, 100, 100));
     }
 }

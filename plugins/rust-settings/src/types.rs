@@ -1,6 +1,6 @@
 //! Shared UI row, command, action, prompt, and geometry types for rust-settings.
 
-use crate::{audio, bright, ext, live, menu, net, overview, power, sidebar, wifi};
+use crate::{audio, bright, ext, live, menu, net, overview, power, sidebar, wifi, wu};
 use windows_sys::Win32::Foundation::RECT;
 
 pub(crate) enum Row {
@@ -32,8 +32,8 @@ pub(crate) enum Row {
     Menu(menu::Entry),
     /// A compact, indented detail line under an expanded right-click menu entry.
     Detail(menu::Detail),
-    /// An optional Windows update (id, title, picked): its switch picks it for "Install selected".
-    Optional(String, String, bool),
+    /// An optional Windows update, or all of them (command, title, picked): its switch picks it for "Install selected".
+    Optional(Cmd, String, bool),
     /// One row of the style gallery; like `Arrange`, every row draws its part of a two-row line of cards.
     Styles(u8), Walls(Vec<live::Video>, u8), // Walls: a line of wallpaper thumbnails, in two rows like Styles
     /// The colour circles, over two rows.
@@ -113,7 +113,7 @@ pub(crate) enum Op {
     NightSchedule, // the times Night Light turns on and off
     Proxy,  // asks for the proxy address
     Pac,    // asks for the proxy script address
-    DnsAdapter, DnsPreset, DnsCustom, // adapter DNS configuration on the Network page
+    DnsAdapter, DnsPreset, DnsCustom, IpMode, IpCustom, // adapter IPv4 and DNS configuration on the Network page
     Bt,     // Bluetooth radio
     Air,    // airplane mode
     Hot,    // mobile hotspot on/off
@@ -128,6 +128,9 @@ pub(crate) enum Op {
     BarFlag(u8), StartList, StartGroups, // topbar flag; Start list and letter groups
     WinRustAutoUpdate, // turns WinRust's scheduled auto-update on/off
     WinRustNotifyOnly, // switch between silent auto-install and notify-before-install
+    WinRustDevChannel, // opt-in Developer update channel toggle
+    WinRustDevAuto, // Developer auto-update toggle (independent from Stable)
+    WinRustDevNotify, // Developer notify-before-install toggle
     PictureScreen, PictureFit, LiveScreen, // which display "Choose a picture…", its fit mode, and the video rows act on
     LiveVolume,
     LiveSpeed,
@@ -147,25 +150,31 @@ pub(crate) enum Cmd {
     Vpn(ext::Vpn),
     CleanTemp,
     EmptyBin,
-    /// Check for a newer WinRust without admin rights (read-only).
-    WinRustUpdate,
-    /// Apply a detected WinRust update in-place inside Settings (asks UAC when clicked).
-    WinRustApply(String),
-    /// Restart one stale updated component in-place from Settings.
-    WinRustRestart(&'static str),
-    /// Restart all stale updated components in-place from Settings.
-    WinRustRestartAll,
+    WinRustUpdate, // check for a newer WinRust without admin rights
+    WinRustApply(String), // apply a detected WinRust update in-place inside Settings (asks UAC)
+    WinRustRestart(&'static str), // restart one stale updated component in-place
+    WinRustRestartAll, // restart all stale updated components in-place
+    WinRustDevRetry, // retry local plugin refresh without downloading
+    WinRustDevDownload, // interactive unelevated GCM download + verification
+    WinRustDevOpenUrl(String), // open allowlisted GitHub commit or Git download URL
+    WinRustDevOpenFolder(String), // open verified dev download directory
+    WinRustDevInstallSigned(String, u64), // install verified signed rolling dev build
+    WinRustDevInstallUnsigned, // explicit per-build confirmed install of downloaded unsigned artifact
+    WinRustDevReturnStable, // switch back to Stable from Developer section
     /// The uninstall command and the program's icon (file, index).
     Uninstall(String, Option<(String, i32)>),
     BtPair(String),
-    BtDevice(String), // a paired device: click connects, right click offers to remove it
-    BtScan, Portal,
+    BtDevice(String), // a paired device: click connects or disconnects, right click offers both and to remove it
+    BtRemove(String), // its trash button: removes after a second click
+    BtScan(bool), // whether the list of nearby devices is unfolded
+    Portal,
+    DisconnectWifi(wifi::Net), // drops the active WLAN connection of the network's adapter
     AppsSort,
     BtFiles(&'static str), // fsquirt.exe -send / -receive
     Check,
-    Install,
-    InstallPicked,
+    Install(wu::Which),
     PickUpdate(String),
+    PickAllUpdates, // every optional update
     Wallpaper, LockWallpaper, LockFromDesktop,
     /// Opens a site with free wallpapers in the browser.
     WallpaperSite(&'static str),
@@ -205,6 +214,8 @@ pub(crate) enum Cmd {
     ControlApplet(&'static str),
     /// Opens Windows' own Settings at `uri`, bypassing the `rust-settings` redirect.
     NativeSettings(&'static str),
+    /// Opens the Windows Network Connection Status (when `up`) or Properties dialog for an adapter GUID.
+    AdapterStatus(String, bool),
 }
 pub(crate) struct Page {
     pub(crate) title: String,
@@ -247,6 +258,8 @@ pub(crate) enum Prompt {
     NightSchedule,
     /// Custom DNS servers for the selected adapter (prefill text).
     Dns(String),
+    /// Manual IPv4 address, prefix length, and optional gateway for the selected adapter (prefill text).
+    Ipv4(String),
 }
 
 /// Desktop pixels <-> device pixels of the arrangement picture.

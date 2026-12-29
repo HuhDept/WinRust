@@ -6,11 +6,13 @@ use std::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{HWND_BROADCAST, PostMessageW, RegisterWindowMessageW};
 
+mod aurora;
 mod backdrop;
 pub mod atmos;
 mod bar;
 mod cache;
 mod corners;
+mod dwm;
 mod font_probe;
 mod fonts;
 mod glass;
@@ -24,6 +26,7 @@ mod windows_looks;
 mod classic;
 pub use classic::finish;
 
+pub use aurora::{argb, argb_u8, aurora_pixels, colorref_to_rgb};
 pub use backdrop::{backdrop, set_glass};
 pub use bar::{
     AUTOHIDES, AutoHide, BAR_SIZES, ICON_SIZES, OPACITIES, SIDES, Side, align_left,
@@ -34,6 +37,7 @@ pub use bar::{
     try_set_icon_size, try_set_side, try_set_start_left,
 };
 pub use corners::{CORNERS, Corners, corners, try_set_corners};
+pub use dwm::{dark_title_bar_attr, set_dark_title_bar};
 pub use font_probe::icon_face_for;
 pub use fonts::{
     custom_ui_font, icon_face, load_private_fonts, mac_face, sans_face,
@@ -290,6 +294,9 @@ mod tests {
         assert_eq!(parse_glass(&glass_text(&GlassCfg { look: 5, ..GLASS_DEFAULT })).look, 5);
         // the most opened apps fill Start's grid unless switched off
         assert!(old.mostused && !parse_glass(&glass_text(&GlassCfg { mostused: false, ..GLASS_DEFAULT })).mostused);
+        // the on-screen keyboard button defaults to Auto (0) and clamps out-of-range values to Never (2)
+        assert_eq!((old.kbd, parse_glass("kbd=1\n").kbd, parse_glass("kbd=99\n").kbd), (0, 1, 2));
+        assert_eq!(parse_glass(&glass_text(&GlassCfg { kbd: 2, ..GLASS_DEFAULT })).kbd, 2);
     }
 
 

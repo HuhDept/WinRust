@@ -114,6 +114,38 @@ pub(super) fn col(cw: i32, dpi: i32) -> (i32, i32) {
     (l, l + w)
 }
 
+/// The rows include a margin for antialiasing. The damage also covers both positions of the thumb.
+#[derive(Clone, Copy)]
+struct ScrollArea {
+    rows: RECT,
+    damage: RECT,
+}
+
+impl ScrollArea {
+    fn new(cw: i32, ch: i32, dpi: i32) -> Option<Self> {
+        let p = |v| v * dpi / 96;
+        let (left, right) = col(cw, dpi);
+        if left <= p(SIDE + 8) || right > cw - p(16) || ch <= p(HEAD) { return None; }
+        let rows = RECT { left: left - p(8), top: p(HEAD), right: right + p(8), bottom: ch };
+        Some(Self { rows, damage: RECT { right: cw, ..rows } })
+    }
+
+    unsafe fn clip(self, mem: HDC) -> bool {
+        let r = self.damage;
+        unsafe { IntersectClipRect(mem, r.left, r.top, r.right, r.bottom) > 1 }
+    }
+
+    unsafe fn invalidate(hwnd: HWND, band: Option<Self>) {
+        unsafe { InvalidateRect(hwnd, band.as_ref().map_or(null(), |b| &b.damage), 0); }
+    }
+
+    fn matches(self, rc: RECT, update: RECT) -> bool {
+        let r = self.damage;
+        (r.left, r.top, r.right, r.bottom) == (update.left, update.top, update.right, update.bottom)
+            && (r.right, r.bottom) == (rc.right, rc.bottom)
+    }
+}
+
 /// Return to the compact list or the parent of a nested page.
 pub(super) fn show_back(a: &App) -> bool {
     !a.home && (mini::back() || (a.page == SECURITY_PAGE && !security::is_home()) || (a.page == TOPBAR_PAGE && !topbar_opts::is_home()))
@@ -245,7 +277,7 @@ pub(super) use cache::clear_caches;
 pub(super) use cache::scaled_wallpaper;
 pub(super) use ink::Ink;
 pub(super) use menu_ui::{menu_row, paint_detail, paint_item};
-pub(super) use paint::{invalidate_sidebar, paint, prepare_large};
+pub(super) use paint::{invalidate_sidebar, invalidate_scroll, paint, prepare_large};
 pub(super) use values::stale;
 
 #[cfg(test)]

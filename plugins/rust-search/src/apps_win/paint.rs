@@ -65,8 +65,8 @@ pub(super) unsafe fn paint(h: HWND) {
     let noconn = ss(|s| matches!(s.list, Some(None)));
     let busy = ss(|s| s.busy);
     let status = ss(|s| s.status.clone());
-    let msg = if busy { t!("Установка…", "Installing…", ar: "جارٍ التثبيت…", ja: "インストール中…", pt: "Instalando…", zh: "安装中…", cs: "Instaluji…", es: "Instalando…", de: "Wird installiert…", fr: "Installation…", tr: "Yükleniyor…", tw: "安裝中…", ko: "설치 중…", uk: "Встановлення…", pl: "Instalowanie…").to_string() }
-             else if !status.is_empty() { status }
+    let msg = if !status.is_empty() { status }
+             else if busy { t!("Установка…", "Installing…", ar: "جارٍ التثبيت…", ja: "インストール中…", pt: "Instalando…", zh: "安装中…", cs: "Instaluji…", es: "Instalando…", de: "Wird installiert…", fr: "Installation…", tr: "Yükleniyor…", tw: "安裝中…", ko: "설치 중…", uk: "Встановлення…", pl: "Instalowanie…").to_string() }
              else if loading { t!("Загрузка…", "Loading…", ar: "جارٍ التحميل…", ja: "読み込み中…", pt: "Carregando…", zh: "加载中…", cs: "Načítání…", es: "Cargando…", de: "Wird geladen…", fr: "Chargement…", tr: "Yükleniyor…", tw: "載入中…", ko: "불러오는 중…", uk: "Завантаження…", pl: "Ładowanie…").to_string() }
              else if noconn { t!("Нет соединения", "No connection", ar: "لا يوجد اتصال", ja: "接続なし", pt: "Sem conexão", zh: "无连接", cs: "Žádné připojení", es: "Sin conexión", de: "Keine Verbindung", fr: "Aucune connexion", tr: "Bağlantı yok", tw: "無連線", ko: "연결 없음", uk: "Немає з’єднання", pl: "Brak połączenia").to_string() }
              else if n == 0 { t!("Пока нет одобренных проектов", "No approved projects yet", ar: "لا توجد مشاريع معتمدة بعد", ja: "承認済みプロジェクトはまだありません", pt: "Ainda não há projetos aprovados", zh: "暂无已批准的项目", cs: "Zatím žádné schválené projekty", es: "Aún no hay proyectos aprobados", de: "Noch keine freigegebenen Projekte", fr: "Aucun projet approuvé pour l’instant", tr: "Henüz onaylanmış proje yok", tw: "尚無已核准的專案", ko: "아직 승인된 프로젝트가 없습니다", uk: "Ще немає схвалених проєктів", pl: "Brak zatwierdzonych projektów").to_string() }

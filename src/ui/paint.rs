@@ -1,4 +1,4 @@
-//! The window: the desktop, the footer and the popups over them.
+//! The window: top strip, active view (Desktop or Fluent List), footer, popover and modal overlays.
 use super::*;
 
 /// Pixels per logical px: the screen's DPI, shrunk so the whole window fits the work area (small screens, big DPI).
@@ -36,7 +36,20 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let w = cw as f32 / s;
     let hover = HOVER.get();
     let hot = |id: usize| hover == Some(id);
-    desk::paint(&ui, hover);
+    let st = State::read();
+
+    paint_topbar(&ui, &st, hover);
+    match VIEW_MODE.get() {
+        ViewMode::Desktop => desk::paint(&ui, &st, hover),
+        ViewMode::List => list_view::paint(&ui, &st, hover),
+    }
+    footer(&ui, &st, hover);
+
+    if VIEW_MODE.get() == ViewMode::Desktop {
+        if let Some(i) = INFO_OPEN.get() {
+            paint_popover(&ui, i, hover);
+        }
+    }
 
     // confirmation dialog over the dimmed window
     let dialog = DIALOG.with_borrow(|d| d.as_ref().map(|d| (d.title.clone(), d.text.clone(), d.ok.clone(), d.danger)));
@@ -45,7 +58,6 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         let (d, cancel, okb) = dialog_boxes(w);
         ui.round(d, 4.0, PANEL, BORDER);
         ui.shape([d[0], d[1], d[2], d[1] + 3.0], 0.0, argb(if danger { BAD } else { ACCENT }, 255));
-        // the red of a danger is close to the accent: a warning sign tells them apart
         let tl = if danger { d[0] + 54.0 } else { d[0] + 24.0 };
         if danger {
             ui.text_in("\u{E7BA}", [d[0] + 24.0, d[1] + 22.0, tl, d[1] + 50.0], 20.0, 400, rgb(255, 204, 0), DT_LEFT | DT_VCENTER | DT_SINGLELINE, winrust_common::style::icon_face());
@@ -62,23 +74,34 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         if PLUGINS[i].name == "wintools" {
             paint_wt_panel(&ui, w, i, hover);
         } else {
-        let (d, _, closeb) = settings_boxes(w);
-        ui.round(d, 4.0, PANEL, BORDER);
-        ui.shape([d[0], d[1], d[2], d[1] + 3.0], 0.0, argb(ACCENT, 255));
-        ui.text(&tf!("Настройки: {}", "{} settings", ar: "إعدادات {}", ja: "{} の設定", pt: "Configurações de {}", zh: "{} 设置", es: "Configuración de {}", de: "{}-Einstellungen", fr: "Paramètres de {}", tr: "{} ayarları", tw: "{} 設定", uk: "Налаштування: {}", pl: "{} – ustawienia", PLUGINS[i].title.get()), [d[0] + 24.0, d[1] + 22.0, d[2] - 24.0, d[1] + 50.0], 16.0, 600, TEXT, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-        let group = [d[0] + 24.0, d[1] + 72.0, d[2] - 24.0, d[1] + 72.0 + 64.0];
-        let inner = rgb(56, 56, 56);
-        ui.round(group, 3.0, inner, inner);
-        let (sw, t) = (switch_box(w), group[1]);
-        let (label, sub, on) = if PLUGINS[i].name == "rust-search" {
-            (t!("Оставить поиск Windows включённым", "Keep Windows Search on", ar: "إبقاء Windows Search مفعّلًا", ja: "Windows 検索を有効のままにする", pt: "Manter a pesquisa do Windows ativa", zh: "保持 Windows 搜索启用", es: "Mantener activa la búsqueda de Windows", de: "Windows-Suche eingeschaltet lassen", fr: "Garder la recherche Windows active", tr: "Windows aramasını açık tut", tw: "保持 Windows 搜尋啟用", ko: "Windows 검색을 켜 둔 채로 사용", uk: "Залишити пошук Windows увімкненим", pl: "Pozostaw Wyszukiwanie Windows włączone"), t!("Работает рядом с поиском WinRust, а не заменяется им", "It works next to WinRust's search instead of being replaced", ar: "يعمل بجانب بحث WinRust بدلًا من استبداله", ja: "置き換えずに、WinRust の検索と並べて使えます", pt: "Funciona ao lado da pesquisa da WinRust em vez de ser substituída", zh: "与 WinRust 搜索并存，而不是被取代", es: "Funciona junto a la búsqueda de WinRust en vez de ser reemplazada", de: "Sie läuft neben der WinRust-Suche, statt ersetzt zu werden", fr: "Elle fonctionne à côté de celle de WinRust au lieu d’être remplacée", tr: "WinRust aramasının yerine geçmesi yerine onunla birlikte çalışır", tw: "與 WinRust 搜尋並存，而不是被取代", ko: "WinRust 검색으로 바뀌지 않고 함께 작동합니다", uk: "Працює поруч із пошуком WinRust, а не замінюється ним", pl: "Działa obok wyszukiwarki WinRust, zamiast być zastąpione"), keep_windows_search())
-        } else {
-            (t!("Скрыть значок OneDrive", "Hide the OneDrive icon", ar: "إخفاء أيقونة OneDrive", ja: "OneDrive アイコンを隠す", pt: "Ocultar o ícone do OneDrive", zh: "隐藏 OneDrive 图标", es: "Ocultar el ícono de OneDrive", de: "OneDrive-Symbol ausblenden", fr: "Masquer l’icône OneDrive", tr: "OneDrive simgesini gizle", tw: "隱藏 OneDrive 圖示", uk: "Приховати значок OneDrive", pl: "Ukryj ikonę OneDrive"), t!("Синхронизация продолжает работать", "Sync keeps working", ar: "تستمر المزامنة في العمل", ja: "同期は引き続き動作します", pt: "A sincronização continua funcionando", zh: "同步功能仍可正常使用", es: "La sincronización sigue funcionando", de: "Die Synchronisierung läuft weiter", fr: "La synchronisation continue de fonctionner", tr: "Eşitleme çalışmaya devam eder", tw: "同步處理功能仍可正常運作", uk: "Синхронізація продовжує працювати", pl: "Synchronizacja nadal działa"), od_hidden())
-        };
-        ui.text(label, [group[0] + 16.0, t + 12.0, sw[0] - 12.0, t + 32.0], 14.0, 500, TEXT, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
-        ui.text(sub, [group[0] + 16.0, t + 32.0, sw[0] - 12.0, t + 52.0], 12.0, 400, DIM, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-        switch(&ui, sw, on, BUSY.load(Relaxed));
-        button(&ui, closeb, t!("Готово", "Done", ar: "تم", ja: "完了", pt: "Concluído", zh: "完成", es: "Listo", de: "Fertig", fr: "Terminé", tr: "Tamamlandı", tw: "完成", uk: "Готово", pl: "Gotowe"), 0, hot(ID_CANCEL));
+            let two_rows = PLUGINS[i].name == "topbar" && feeds_policy_supported();
+            let (d, _, closeb) = settings_boxes_for(w, two_rows);
+            ui.round(d, 4.0, PANEL, BORDER);
+            ui.shape([d[0], d[1], d[2], d[1] + 3.0], 0.0, argb(ACCENT, 255));
+            ui.text(&tf!("Настройки: {}", "{} settings", ar: "إعدادات {}", ja: "{} の設定", pt: "Configurações de {}", zh: "{} 设置", es: "Configuración de {}", de: "{}-Einstellungen", fr: "Paramètres de {}", tr: "{} ayarları", tw: "{} 設定", uk: "Налаштування: {}", pl: "{} – ustawienia", PLUGINS[i].title.get()), [d[0] + 24.0, d[1] + 22.0, d[2] - 24.0, d[1] + 50.0], 16.0, 600, TEXT, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            let group = [d[0] + 24.0, d[1] + 72.0, d[2] - 24.0, d[1] + 72.0 + 64.0];
+            let inner = rgb(56, 56, 56);
+            ui.round(group, 3.0, inner, inner);
+            let (sw, t) = (switch_box_row(w, two_rows, 0), group[1]);
+            let (label, sub, on) = if PLUGINS[i].name == "rust-search" {
+                (t!("Оставить поиск Windows включённым", "Keep Windows Search on", ar: "إبقاء Windows Search مفعّلًا", ja: "Windows 検索を有効のままにする", pt: "Manter a pesquisa do Windows ativa", zh: "保持 Windows 搜索启用", es: "Mantener activa la búsqueda de Windows", de: "Windows-Suche eingeschaltet lassen", fr: "Garder la recherche Windows active", tr: "Windows aramasını açık tut", tw: "保持 Windows 搜尋啟用", ko: "Windows 검색을 켜 둔 채로 사용", uk: "Залишити пошук Windows увімкненим", pl: "Pozostaw Wyszukiwanie Windows włączone"), t!("Работает рядом с поиском WinRust, а не заменяется им", "It works next to WinRust's search instead of being replaced", ar: "يعمل بجانب بحث WinRust بدلًا من استبداله", ja: "置き換えずに、WinRust の検索と並べて使えます", pt: "Funciona ao lado da pesquisa da WinRust em vez de ser substituída", zh: "与 WinRust 搜索并存，而不是被取代", es: "Funciona junto a la búsqueda de WinRust en vez de ser reemplazada", de: "Sie läuft neben der WinRust-Suche, statt ersetzt zu werden", fr: "Elle fonctionne à côté de celle de WinRust au lieu d’être remplacée", tr: "WinRust aramasının yerine geçmesi yerine onunla birlikte çalışır", tw: "與 WinRust 搜尋並存，而不是被取代", ko: "WinRust 검색으로 바뀌지 않고 함께 작동합니다", uk: "Працює поруч із пошуком WinRust, а не замінюється ним", pl: "Działa obok wyszukiwarki WinRust, zamiast być zastąpione"), keep_windows_search())
+            } else {
+                (t!("Скрыть значок OneDrive", "Hide the OneDrive icon", ar: "إخفاء أيقونة OneDrive", ja: "OneDrive アイコンを隠す", pt: "Ocultar o ícone do OneDrive", zh: "隐藏 OneDrive 图标", es: "Ocultar el ícono de OneDrive", de: "OneDrive-Symbol ausblenden", fr: "Masquer l’icône OneDrive", tr: "OneDrive simgesini gizle", tw: "隱藏 OneDrive 圖示", uk: "Приховати значок OneDrive", pl: "Ukryj ikonę OneDrive"), t!("Синхронизация продолжает работать", "Sync keeps working", ar: "تستمر المزامنة في العمل", ja: "同期は引き続き動作します", pt: "A sincronização continua funcionando", zh: "同步功能仍可正常使用", es: "La sincronización sigue funcionando", de: "Die Synchronisierung läuft weiter", fr: "La synchronisation continue de fonctionner", tr: "Eşitleme çalışmaya devam eder", tw: "同步處理功能仍可正常運作", uk: "Синхронізація продовжує працювати", pl: "Synchronizacja nadal działa"), od_hidden())
+            };
+            ui.text(label, [group[0] + 16.0, t + 12.0, sw[0] - 12.0, t + 32.0], 14.0, 500, TEXT, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+            ui.text(sub, [group[0] + 16.0, t + 32.0, sw[0] - 12.0, t + 52.0], 12.0, 400, DIM, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            switch(&ui, sw, on, BUSY.load(Relaxed));
+            if two_rows {
+                let g2 = [d[0] + 24.0, d[1] + 72.0 + 74.0, d[2] - 24.0, d[1] + 72.0 + 74.0 + 64.0];
+                ui.round(g2, 3.0, inner, inner);
+                let (sw2, t2) = (switch_box_row(w, true, 1), g2[1]);
+                let l2 = t!("Отключить ленту и виджеты Windows", "Disable Windows Feeds / Widgets", es: "Desactivar Noticias y Widgets de Windows", de: "Windows-Feeds / Widgets deaktivieren", fr: "Désactiver les actualités et widgets Windows", ja: "Windows フィード / ウィジェットを無効化", pt: "Desativar Feeds / Widgets do Windows", zh: "禁用 Windows 资讯和小组件", tw: "停用 Windows 資訊和小工具", ko: "Windows 피드 / 위젯 비활성화", uk: "Вимкнути стрічку й віджети Windows", pl: "Wyłącz Wiadomości i widżety Windows", tr: "Windows Akış / Araç Takımlarını kapat", ar: "تعطيل موجز الأخبار والأدوات المصغّرة في Windows");
+                let s2 = t!("Записывает политику HKLM для системы; удаляется при удалении", "Writes a machine-wide HKLM policy; removed on uninstall", es: "Escribe una política HKLM del sistema; se elimina al desinstalar", de: "Schreibt eine systemweite HKLM-Richtlinie; wird bei Deinstallation entfernt", fr: "Écrit une stratégie HKLM système ; supprimée à la désinstallation", ja: "システム全体の HKLM ポリシーを書き込みます（アンインストール時に削除）", pt: "Grava uma política HKLM do sistema; removida na desinstalação", zh: "写入系统级 HKLM 策略；卸载时自动移除", tw: "寫入系統級 HKLM 原則；解除安裝時自動移除", ko: "시스템 전체 HKLM 정책을 기록합니다(제거 시 삭제됨)", uk: "Записує системну політику HKLM; видаляється під час видалення", pl: "Zapisuje systemową zasadę HKLM; usuwana przy odinstalowaniu", tr: "Sistem genelinde HKLM ilkesi yazar; kaldırılınca silinir", ar: "يكتب سياسة HKLM على مستوى النظام؛ تُزال عند إلغاء التثبيت");
+                ui.text(l2, [g2[0] + 16.0, t2 + 12.0, sw2[0] - 12.0, t2 + 32.0], 14.0, 500, TEXT, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+                ui.text(s2, [g2[0] + 16.0, t2 + 32.0, sw2[0] - 12.0, t2 + 52.0], 12.0, 400, DIM, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+                switch(&ui, sw2, feeds_hidden(), BUSY.load(Relaxed));
+            }
+            button(&ui, closeb, t!("Готово", "Done", ar: "تم", ja: "完了", pt: "Concluído", zh: "完成", es: "Listo", de: "Fertig", fr: "Terminé", tr: "Tamamlandı", tw: "完成", uk: "Готово", pl: "Gotowe"), 0, hot(ID_CANCEL));
         }
     }
 
@@ -89,8 +112,6 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     DeleteDC(mem);
     EndPaint(hwnd, &ps);
 }
-
-// ---------- window ----------
 
 pub(crate) unsafe fn footer(ui: &Ui, s: &State, hover: Option<usize>) {
     let hot = |id: usize| hover == Some(id);
@@ -117,7 +138,6 @@ pub(crate) unsafe fn footer(ui: &Ui, s: &State, hover: Option<usize>) {
     }
 
     if s.page == 2 {
-        // the bar along the footer's top edge: how many steps are behind, or a sweep when there are none to count
         let (a, b) = match s.steps.iter().position(|&(i, _)| i == s.job) {
             Some(q) if !REMOVING_ALL.get() => (0.0, (q as f32 + 0.5) / s.steps.len() as f32),
             _ => ((-0.3 + 1.3 * clock(1400)).max(0.0), (1.3 * clock(1400)).min(1.0)),
@@ -130,7 +150,7 @@ pub(crate) unsafe fn footer(ui: &Ui, s: &State, hover: Option<usize>) {
     let open = LANG_OPEN.get().is_some();
     ui.round(lb, 4.0, if hot(ID_LANG) || open { rgb(38, 54, 72) } else { HEAD }, if open { LIT } else { rgb(82, 98, 116) });
     ui.text(i18n::lang().name(), [lb[0] + 10.0, lb[1], lb[2] - 26.0, lb[3]], 13.0, 400, TEXT, left);
-    ui.text_in(if open { "\u{E70D}" } else { "\u{E70E}" }, [lb[2] - 22.0, lb[1], lb[2] - 8.0, lb[3]], 9.0, 400, DIM, DT_RIGHT | DT_SINGLELINE | DT_VCENTER, icons); // the list opens upwards
+    ui.text_in(if open { "\u{E70D}" } else { "\u{E70E}" }, [lb[2] - 22.0, lb[1], lb[2] - 8.0, lb[3]], 9.0, 400, DIM, DT_RIGHT | DT_SINGLELINE | DT_VCENTER, icons);
     if let Some((id, label)) = secondary() {
         button(ui, back_box(), label, 1, hot(id));
     }

@@ -53,13 +53,22 @@ impl WtUiState {
 
     /// Toggle the whole `wintools` tile: unchecking remembers any customized subset; re-checking restores it (or all 8).
     pub(crate) fn toggle_bundle(&mut self) -> bool {
-        if !self.selected.is_empty() {
-            self.remembered = self.selected;
+        self.set_checked(self.selected.is_empty())
+    }
+
+    /// Explicitly set the bundle checked state (used by presets), remembering any custom subset when turning off.
+    pub(crate) fn set_checked(&mut self, on: bool) -> bool {
+        if on {
+            if self.selected.is_empty() {
+                self.selected = if self.remembered.is_empty() { WtSelection::ALL } else { self.remembered };
+            }
+            true
+        } else {
+            if !self.selected.is_empty() {
+                self.remembered = self.selected;
+            }
             self.selected = WtSelection::EMPTY;
             false
-        } else {
-            self.selected = if self.remembered.is_empty() { WtSelection::ALL } else { self.remembered };
-            true
         }
     }
 
@@ -190,5 +199,19 @@ mod tests {
         st.refresh_installed(true, WtSelection::ALL);
         assert_eq!(st.action(), WtAction::None);
         assert_eq!(st.installed, WtSelection::ALL);
+    }
+
+    #[test]
+    fn set_checked_preserves_custom_subset_for_presets() {
+        let mut st = WtUiState::init(false, WtSelection::ALL);
+        assert!(st.toggle_tool(WtTool::Notepad));
+        assert!(st.toggle_tool(WtTool::Calc));
+        let subset = st.selected;
+        assert!(!st.set_checked(false));
+        assert_eq!(st.selected, WtSelection::EMPTY);
+        assert!(st.set_checked(true));
+        assert_eq!(st.selected, subset);
+        assert!(st.set_checked(true)); // idempotent when already checked
+        assert_eq!(st.selected, subset);
     }
 }

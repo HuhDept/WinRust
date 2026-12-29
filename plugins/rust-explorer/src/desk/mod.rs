@@ -34,6 +34,8 @@ thread_local! {
     static DROP_AT: Cell<Option<(i32, i32)>> = const { Cell::new(None) }; // ...and where it was dropped (screen coords)
     static PREVIEW: RefCell<Option<DragPreview>> = const { RefCell::new(None) };
     static WORKERW: Cell<isize> = const { Cell::new(0) };
+    // Keep the grid of the saved pixels through repeated resize notifications and directory reloads.
+    static SAVED_GRID: Cell<Option<grid::LayoutGrid>> = const { Cell::new(None) };
 }
 
 /// The live-wallpaper window follows the desktop's size (monitors added, removed or resized).
@@ -48,12 +50,25 @@ pub fn pos_file() -> PathBuf {
     PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join(r"rust-explorer\desktop-icons.txt")
 }
 
-/// Saved icon positions: name -> (x, y), from the top left of the primary monitor's icon area.
-fn saved() -> HashMap<String, (i32, i32)> {
-    fs::read_to_string(pos_file()).unwrap_or_default().lines().filter_map(|l| {
+/// A full save or restore replaces the pixel coordinates. A rename or a partial append keeps their grid.
+pub(super) fn remember_grid(list: HWND) {
+    SAVED_GRID.set((!list.is_null()).then(|| Grid::of(list).layout_grid()));
+}
+
+/// Read saved positions in the active grid, retaining the original grid for partial appends.
+fn saved(g: &Grid) -> (HashMap<String, (i32, i32)>, grid::LayoutGrid) {
+    let active = g.layout_grid();
+    let source = SAVED_GRID.get().unwrap_or(active);
+    SAVED_GRID.set(Some(source));
+    let mut positions = fs::read_to_string(pos_file()).unwrap_or_default().lines().filter_map(|l| {
         let mut p = l.splitn(3, '\t');
-        Some((p.next()?.parse().ok()?, p.next()?.parse().ok()?, p.next()?.to_string()))
-    }).map(|(x, y, n): (i32, i32, String)| (n, (x, y))).collect()
+        let xy = (p.next()?.parse().ok()?, p.next()?.parse().ok()?);
+        Some((p.next()?.to_string(), xy))
+    }).collect();
+    if !source.wrap_columns(&mut positions, g) {
+        for p in positions.values_mut() { *p = source.project(*p, active); }
+    }
+    (positions, source)
 }
 
 fn names() -> Vec<String> { ST.with_borrow(|st| st.rows.iter().map(|r| r.name.clone()).collect()) }
@@ -150,7 +165,9 @@ pub fn snapshot(list: HWND) -> (String, Vec<String>) {
     let names = names();
     if names.is_empty() || put(list, LVM_GETITEMCOUNT, 0, 0) as usize != names.len() { return (String::new(), Vec::new()); }
     let g = Grid::of(list);
-    let lines: String = names.iter().enumerate().map(|(i, n)| { let (x, y) = pos(list, &g, i); format!("{x}\t{y}\t{n}\n") }).collect();
+    let icons: Vec<_> = names.iter().enumerate().map(|(i, n)| (pos(list, &g, i), n.as_str())).collect();
+    let (old, _) = saved(&g);
+    let lines = place::layout_text(&icons, |p, n| old.get(n).and_then(|&s| g.loose_cell(s)) == Some(p));
     (lines, names)
 }
 
@@ -162,7 +179,8 @@ pub fn save(list: HWND) {
 
 // Like relayout, do not pin a temporary fit while a monitor is unavailable.
 pub fn temporary_fit(list: HWND, names: &[String]) -> bool {
-    let (g, old) = (Grid::of(list), saved());
+    let g = Grid::of(list);
+    let (old, _) = saved(&g);
     let mut taken = HashSet::new();
     names.iter().filter_map(|n| old.get(n)).any(|&p| g.cell(p).is_none_or(|c| !taken.insert(c)))
 }
@@ -217,17 +235,6 @@ pub fn icon_scales(list: HWND, n: usize) -> Vec<f32> {
     (0..n).map(|i| g.icon_area(icon_pos(list, &g, i)).scale).collect()
 }
 
-/// Assign target cells in selection order. This one function drives both the live drag preview and the final drop,
-/// so the painted positions and the committed positions cannot diverge.
-fn placed_targets(grid: &Grid, cells: &[(i32, i32)], dx: i32, dy: i32, taken: &mut HashSet<(i32, i32)>) -> Vec<(i32, i32)> {
-    cells.iter().map(|&(x, y)| {
-        let (area, want) = grid.moved((x, y), (dx, dy));
-        let c = Some(want).filter(|c| grid.cells.contains(c) && !taken.contains(c)).unwrap_or_else(|| grid.free(taken, Some((area, want))));
-        taken.insert(c);
-        c
-    }).collect()
-}
-
 /// Fills the (non-virtual) desktop list with `n` rows and puts every icon on its saved cell, new ones on free cells.
 pub fn fill(list: HWND, n: usize) {
     layouts::on_first_fill(list);
@@ -249,27 +256,42 @@ fn layout_grid(list: HWND, persist_new: bool) {
     let names = names();
     // not filled yet: saving now would wipe the saved positions
     if names.is_empty() || put(list, LVM_GETITEMCOUNT, 0, 0) as usize != names.len() { return; }
-    let (g, mut old) = (Grid::of(list), saved());
+    let g = Grid::of(list);
+    let (mut old, source) = saved(&g);
     // just created here: a saved cell under its name is a deleted file's
     let pending = place::take_pending_area_pt(list, &names);
     let stale = pending.as_ref().and_then(|(n, _)| names.iter().find(|name| name.eq_ignore_ascii_case(n))).filter(|n| old.remove(*n).is_some());
     let mut taken = HashSet::new();
     let mut later = vec![];
+    let minimum = desktop_row_minimum();
+    let mut shifted = false;
     for (i, name) in names.iter().enumerate() {
-        match old.get(name).and_then(|&p| g.loose_cell(p)).filter(|c| !taken.contains(c)) {
-            Some(c) => { taken.insert(c); set_pos(list, &g, i, c); }
+        let saved = old.get(name).copied();
+        match saved.and_then(|p| g.visible_cell(p, minimum)).filter(|c| !taken.contains(c)) {
+            Some(c) => {
+                shifted |= saved != Some(c); // a temporary grid can round a saved position to another cell
+                taken.insert(c);
+                set_pos(list, &g, i, c);
+            }
             None => later.push(i),
         }
     }
-    let plan = place::plan_later(&g, &names, &old, &later, &mut taken, pending.as_ref().map(|(n, p)| (n.as_str(), *p)));
+    let mut plan = place::plan_later(&g, &names, &old, &later, &mut taken, pending.as_ref().map(|(n, p)| (n.as_str(), *p)));
     for (i, c) in plan.placements {
         set_pos(list, &g, i, c);
     }
+    // Auto-sort on: the right-click-created item pins its clicked cell, so the queue layout in
+    // after_reload leaves it there — the same end state as creating on an auto-sorted-off desktop.
+    autosort::hold_new_at(list, pending.as_ref().map(|(n, _)| n.as_str()), &plan.new_entries);
     // a screen not settled yet (boot) must not overwrite existing saved positions (#288): keep the file untouched;
     // for partial `later`, append only the newly created entries so renames keep their cell (#1763)
     if persist_new && !RENAMING.load(Relaxed) {
-        if plan.only_new { save(list); }
-        else if !plan.new_entries.is_empty() { layouts::add_positions(list, &plan.new_entries, stale.map(String::as_str)); }
+        if plan.only_new && !shifted { save(list); }
+        else if !plan.new_entries.is_empty() {
+            let active = g.layout_grid();
+            for (_, p) in &mut plan.new_entries { *p = active.project(*p, source); }
+            layouts::add_positions(list, &plan.new_entries, stale.map(String::as_str));
+        }
     }
     unsafe { desk_alpha::request_render(list) };
 }

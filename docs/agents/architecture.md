@@ -11,7 +11,7 @@ parts of Windows. Each program is its own exe; none of them links to another. Th
 | Install code | `src/install/` | Per plugin: what it changes in Windows and how that is undone. See `src/install/AGENTS.md`. |
 | Shared crate | `common/` | `winrust-common`: translations, style, registry, services, MFT, change journal format. See `common/AGENTS.md`. |
 | Programs | `plugins/*`, `ReShell/` | The exes that run on the user's machine. |
-| Glass UI | `vendor/rust-glass` | Renderer for the macOS-style look (used by topbar and oxid-settings). Own project, not in the workspace. |
+| Glass UI | `vendor/rust-glass` | Renderer for the macOS-style look (used by topbar and oxid-settings). Own project, not in the workspace. Surface acquisition failures (`Outdated`/`Lost`/errors in `src/app.rs`) use bounded retries (`MAX_SURFACE_RETRIES = 4`) with exponential backoff via `wake_at`, resetting on `Success`/`Suboptimal` or window events (`Resized`, `Focused(true)`, `ScaleFactorChanged`, `Occluded(false)`). |
 | Signing tool | `tools/winrust-sign` | Signs the update manifest and checks it. |
 | Mods | `mods/` | Scripts for rust-search (`.rhai`, `.txt`) plus the signed list of reviewed ones. |
 
@@ -30,7 +30,7 @@ parts of Windows. Each program is its own exe; none of them links to another. Th
 | `rust-shortcuts` | `rust-shortcuts.exe` | Keyboard shortcut settings UI backed by `%APPDATA%\WinRust\shortcuts.txt` (`common/src/shortcuts.rs`). See `docs/agents/shortcuts.md`. |
 | `wintools` | `wintools.exe` | Notepad, calculator, registry editor, event viewer and other small tools. `plugins/wintools/AGENTS.md`. |
 | `debloat`, `purge` | `debloat.exe`, `purge.exe` | Turn off / remove Windows junk. `purge` has no undo. |
-| (no entry) | `oxid-settings.exe` | Settings dock for the glass style, installed with topbar. |
+| (no entry) | `oxid-settings.exe` | Settings dock for the glass style, installed with topbar. `plugins/oxid-settings/src/bg.rs` debounces `save_glass`/`write_accent`/`broadcast` (140 ms, flushed on close and bar switch) and runs wallpaper decoding and `dock_seen()` polling off the UI thread (headless `--shot` stays synchronous). |
 | (no entry) | `rusty-lyrics.exe` | Synced Spotify lyrics over the bar, installed with topbar, off until the user switches it on. `plugins/rusty-lyrics/README.md`. |
 
 ## How the pieces connect
@@ -40,9 +40,12 @@ parts of Windows. Each program is its own exe; none of them links to another. Th
    install function, then deletes the folder. Only a cargo `target\release` build reads a `payload\` folder in the repository (two levels up); a `payload\` folder next to the installer is ignored.
 3. Every system change goes through the journal (`src/install/journal.rs`, format in `common/src/journal.rs`): the old value is
    written to `%ProgramFiles%\WinRust\journal\<plugin>.txt` first, and uninstall replays it. Failed first installs roll back at once.
-4. Updates: a SYSTEM scheduled task runs `WinRust.exe autoupdate watch` every hour (one check, then it exits). It reads the signed manifest of the latest GitHub release,
+4. Updates: a SYSTEM scheduled task runs `WinRust.exe autoupdate watch` every hour (one check, then it exits). On the default Stable channel, it reads the signed manifest of the latest GitHub release,
    downloads only changed exes, and swaps each in by renaming the running one to `.old` (`src/update/`). The signing public key
-   is `update-key.pub`.
+   is `update-key.pub`. On a metered connection both channels ask before they download. The optional Developer channel checks anonymously. Unattended installation requires
+   Developer auto-update, Notify only disabled, and a manifest verified with the separate `dev-update-key.pub`.
+   Without a signed release, the unelevated helper downloads Actions artifacts through Git Credential Manager.
+   Installation verifies the artifact and prompts for confirmation for each unsigned build. See [owner setup](../dev-channel-owner-setup.md).
 5. Programs find each other by path (`targets()` in `src/update/mod.rs` lists where each exe lives), by `winrust-common` helpers
    (`launch`, `settings`, `style`) and by the settings under `%ProgramData%\WinRust` and `%APPDATA%\WinRust`.
 6. Language and style are global: the language file is read by every program and a "style changed" window message makes them repaint.
@@ -63,6 +66,13 @@ same `Rec` map and `totals` aggregation.
   a directory's own size is zero.
 - `rs-du` keeps warnings on stderr so `--json` on stdout stays valid. `WinRust Disk` shows the first scan issue and the number of
   additional issues in its status line. The same limitations are listed in `plugins/rs-du/README.md`.
+
+## Live wallpaper host (`rs-wallpaper`)
+
+`plugins/rs-wallpaper/src/host.rs` selects the desktop host by window style rather than OS version (sending `0x052C` to `Progman` first in all cases):
+
+- **Windows 11 24H2/25H2 Raised Desktop (`WS_EX_NOREDIRECTIONBITMAP` on `Progman`):** surfaces are created as `WS_EX_LAYERED` (`SetLayeredWindowAttributes` with `LWA_ALPHA` `0xFF`) `WS_CHILD | WS_CLIPSIBLINGS` children of `Progman`, positioned in host client coordinates (handling negative virtual-desktop origins) directly below `SHELLDLL_DefView`. `ZOrderGuard` installs an out-of-context `SetWinEventHook` (`WINEVENT_SKIPOWNPROCESS`, scoped to `Progman`'s PID) that posts a coalesced `WM_ZORDER` to the main message loop; `restack_plan` checks `GetWindow(..., GW_HWNDNEXT)` before calling `SetWindowPos` so restacking is idempotent across single and multi-monitor layouts, and retries transiently if `SHELLDLL_DefView` is not yet present.
+- **Win10 / Win11 <=23H2 Explorer and `rust-explorer --desktop`:** `Progman` does not carry `WS_EX_NOREDIRECTIONBITMAP`, so `rs-wallpaper` uses the legacy `WorkerW` host (child `WorkerW` for `rust-explorer --desktop`, top-level `WorkerW` sibling after `SHELLDLL_DefView` for older Explorer) with `ex_style == 0`, no `WS_EX_LAYERED`, and no WinEvent hook.
 
 ## Where to start for common tasks
 

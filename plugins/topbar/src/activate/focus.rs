@@ -65,7 +65,7 @@ pub(crate) unsafe fn toggle_window(w: HWND, fg: HWND, active_now: bool) {
 }
 
 /// A switch that has something to do first: its number, for `is_newest` when it is ready.
-pub(super) fn new_switch() -> u64 { SWITCH_GEN.fetch_add(1, Relaxed) + 1 }
+pub(crate) fn new_switch() -> u64 { SWITCH_GEN.fetch_add(1, Relaxed) + 1 }
 
 pub(super) fn is_newest(epoch: u64) -> bool { SWITCH_GEN.load(Relaxed) == epoch }
 
@@ -132,7 +132,11 @@ pub(super) fn take_maximized(w: HWND) -> bool {
 }
 
 pub(crate) unsafe fn restore_card(w: HWND) {
-    ShowWindowAsync(w, if take_maximized(w) { SW_SHOWMAXIMIZED } else { SW_RESTORE });
+    const RESTORE_TO_MAX: u32 = 0x0002;
+    let mut wp: WINDOWPLACEMENT = zeroed();
+    wp.length = size_of::<WINDOWPLACEMENT>() as u32;
+    let was_max = take_maximized(w) || (GetWindowPlacement(w, &mut wp) != 0 && wp.flags & RESTORE_TO_MAX != 0);
+    ShowWindowAsync(w, if was_max { SW_SHOWMAXIMIZED } else { SW_RESTORE });
 }
 
 unsafe fn bring_ex(w: HWND, fast: bool, epoch: u64) {
@@ -177,7 +181,7 @@ unsafe fn bring_ex(w: HWND, fast: bool, epoch: u64) {
         }
         nudge_repaint(w);
         if GetForegroundWindow() != w && latest() {
-            force_fg(w);
+            ensure_foreground(w, latest);
         }
     } else if was_iconic {
         if fast {
@@ -187,7 +191,15 @@ unsafe fn bring_ex(w: HWND, fast: bool, epoch: u64) {
         }
         nudge_repaint(w);
     } else if GetForegroundWindow() != w && latest() {
-        force_fg(w);
+        ensure_foreground(w, latest);
+    }
+}
+
+/// Try `force_fg` first, then best-effort `SwitchToThisWindow` if foreground lock kept another window on top.
+unsafe fn ensure_foreground(w: HWND, latest: impl Fn() -> bool) {
+    force_fg(w);
+    if GetForegroundWindow() != w && latest() && IsWindow(w) != 0 && IsIconic(w) == 0 {
+        SwitchToThisWindow(w, 1);
     }
 }
 

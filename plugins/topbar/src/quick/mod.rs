@@ -39,7 +39,7 @@ pub use radios::{refresh, take_radio_denied, wifi_radio, bluetooth, airplane, ha
 pub use system::{energy_saver, set_energy_saver, sticky_keys, filter_keys, set_keys, running, accessibility_on, hotspot, set_hotspot};
 pub use night_light::{NIGHT_STEPS, night_strengths, night_kelvin, set_night_kelvin, night_light, set_night_light};
 pub use media::{Media, wall_ms, MEDIA, media, seek};
-pub(crate) use media::{preferred_session, read_media, media_matches_app};
+pub(crate) use media::{read_media, media_matches_app};
 mod source;
 pub(crate) use source::open_source;
 pub(crate) use hdr::{hdr_key, hdr_notice};
@@ -79,6 +79,55 @@ mod tests {
         assert_eq!(choose(Some(1), Some(2), [1, 2], |_| false), Some(2));
         assert_eq!(choose(Some(1), Some(2), [1], |_| false), Some(1));
         assert_eq!(choose(None, None, [2], |_| true), Some(2));
+        // no current session (no Explorer shell) and the player reports paused/opening: still show a live session
+        assert_eq!(choose(None, None, [2], |_| false), Some(2));
+        assert_eq!(choose(Some(1), None, [1, 2], |_| false), Some(1), "a paused current session beats the fallback");
+        assert_eq!(choose(None, Some(9), [1], |_| false), Some(1), "an absent previous falls back to the first");
+        assert_eq!(choose(None, None, [1, 2], |s| *s == 2), Some(2));
+        assert_eq!(choose(None, None, [1, 2], |_| false), Some(1));
+        assert_eq!(choose(None, Some(2), [1, 2], |_| false), Some(2));
+        assert_eq!(choose::<i32>(None, None, [], |_| true), None);
+    }
+
+    #[test]
+    fn ended_and_stopped_sessions_are_not_candidates() {
+        use super::media::{ended, playable};
+        use windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackStatus as S;
+        // a paused video at its end is dropped before choosing, so it never hides a live player
+        assert!(!playable(Some(S::Paused), 60_000, 60_000));
+        assert!(!playable(Some(S::Paused), 59_600, 60_000));
+        assert!(ended(false, 60_000, 60_000));
+        assert!(playable(Some(S::Paused), 12_000, 60_000));
+        assert!(playable(Some(S::Playing), 60_000, 60_000), "playing is never ended");
+        assert!(playable(Some(S::Changing), 0, 0) && playable(Some(S::Opened), 0, 0));
+        assert!(!playable(Some(S::Closed), 0, 0) && !playable(Some(S::Stopped), 0, 0));
+        assert!(playable(None, 0, 0));
+    }
+
+    #[test]
+    fn fallback_prefers_the_most_recently_updated_session() {
+        use super::media::newer_first;
+        let rows = vec![("old", Some(10)), ("new", Some(30)), ("unknown-a", None), ("mid", Some(20)), ("unknown-b", None)];
+        assert_eq!(newer_first(rows), ["new", "mid", "old", "unknown-a", "unknown-b"]);
+        let untimed = vec![("a", None), ("b", None)];
+        assert_eq!(newer_first(untimed), ["a", "b"], "no times keeps the order");
+        assert_eq!(newer_first::<&str>(vec![]), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn untitled_fallbacks_yield_but_playing_current_and_failed_reads_do_not() {
+        use super::media::{pick_candidate, props_or_keep, titled, Media, Pick};
+        assert!(titled("Song") && !titled("  ") && !titled(""));
+        // a failed metadata request is taken at once and keeps the same session's old title (#3988)
+        assert_eq!(pick_candidate(false, false, true, ""), Pick::Take);
+        let prev = Media { title: "Track".into(), ..Default::default() };
+        assert!(titled(&props_or_keep(None, Some(&prev)).0), "same session keeps its title");
+        // never walk past the playing or Windows' current session, even without a title
+        assert_eq!(pick_candidate(true, false, false, ""), Pick::Take);
+        assert_eq!(pick_candidate(false, true, false, ""), Pick::Take);
+        // an untitled lower-ranked fallback is only held while a later session may have a title
+        assert_eq!(pick_candidate(false, false, false, ""), Pick::Hold);
+        assert_eq!(pick_candidate(false, false, false, "Song"), Pick::Take);
     }
 
     #[test]
@@ -93,6 +142,16 @@ mod tests {
         assert!(!ended(false, 12_000, 60_000));
         assert!(!ended(true, 60_000, 60_000), "a playing track is never finished");
         assert!(!ended(false, 0, 0), "an unknown length is not evidence of an end");
+    }
+
+    #[test]
+    fn metadata_read_failure_keeps_live_session_labels_only_for_same_session() {
+        use super::media::{props_or_keep, Media};
+        let prev = Media { title: "Track".into(), artist: "Artist".into(), playing: true, ..Default::default() };
+        assert_eq!(props_or_keep(None, Some(&prev)), ("Track".into(), "Artist".into()));
+        assert_eq!(props_or_keep(None, None), (String::new(), String::new()));
+        assert_eq!(props_or_keep(Some(("New".into(), "Band".into())), Some(&prev)), ("New".into(), "Band".into()));
+        assert_eq!(props_or_keep(Some(("New".into(), "Band".into())), None), ("New".into(), "Band".into()));
     }
 
     #[test]

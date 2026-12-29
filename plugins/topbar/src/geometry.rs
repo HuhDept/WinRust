@@ -232,15 +232,10 @@ pub(super) fn clock_w() -> i32 {
 // Secondary bars always paint the two-line clock, even if the primary uses the dock.
 pub(super) fn clock_width_for(dock: bool) -> i32 {
     unsafe {
-        let [f_txt, f_small, _, f_bold] = bar_fonts();
+        if !dock { return second::clock_width::clock_cell(); }
+        let [f_txt, _, _, _] = bar_fonts();
         let dc = CreateCompatibleDC(null_mut());
-        if dock {
-            let w = text_size(dc, f_txt, &mac::clock_line()).0 + 2 * sc(10);
-            DeleteDC(dc);
-            return w;
-        }
-        let (tm, dt) = clock_texts();
-        let w = clock_cell_w(text_size(dc, f_bold, &tm).0, text_size(dc, f_small, &dt).0);
+        let w = text_size(dc, f_txt, &mac::clock_line()).0 + 2 * sc(10);
         DeleteDC(dc);
         w
     }

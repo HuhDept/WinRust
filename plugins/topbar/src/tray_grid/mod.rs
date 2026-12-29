@@ -39,13 +39,13 @@ pub(crate) struct Grid {
 }
 
 impl Grid {
-    pub(crate) fn new(icon: i32, pct: i32, label: &str, vertical: bool) -> Self {
+    pub(crate) fn new(icon: i32, pct: i32, label: &str, vertical: bool, show_pct: bool) -> Self {
         let icon = icon.clamp(16, 22);
         let slot = icon + 8;
         let gap = 4;
         let pct = pct.max(20);
         let lang = if !vertical && label.chars().count() == 1 { slot } else { SYS_LANG_FULL };
-        let bat = if vertical { slot + VERT_BAT_PCT_H } else { slot + gap + pct };
+        let bat = if !show_pct { slot } else if vertical { slot + VERT_BAT_PCT_H } else { slot + gap + pct };
         let dev = slot + gap + pct;
         Self { icon, slot, gap, pct, lang, wifi: slot, vol: slot, bat, dev, end: SYS_END_PAD }
     }
@@ -83,25 +83,6 @@ pub(crate) fn active() -> bool {
 /// Converts a logical icon dimension to physical pixels using DPI scale only (never text `FontPct`).
 pub(crate) fn glyph_px_for_dpi(scale: f32, logical: i32) -> i32 {
     ((logical as f32 * scale).round() as i32).max(1)
-}
-
-/// Uniformly scales an ink bounding box `(iw, ih)` to fit inside `(bw, bh)` while preserving aspect ratio.
-pub(crate) fn fit_scale(ink: (i32, i32), bw: i32, bh: i32) -> Option<(i32, i32)> {
-    let (iw, ih) = ink;
-    if iw <= 0 || ih <= 0 || bw <= 0 || bh <= 0 {
-        return None;
-    }
-    let scale = (bw as f32 / iw as f32).min(bh as f32 / ih as f32);
-    let rw = ((iw as f32 * scale).round() as i32).clamp(1, bw);
-    let rh = ((ih as f32 * scale).round() as i32).clamp(1, bh);
-    Some((rw, rh))
-}
-
-/// Centers a box of size `(w, h)` inside `cell`.
-pub(crate) fn center_rect(cell: RECT, w: i32, h: i32) -> RECT {
-    let left = cell.left + (cell.right - cell.left - w) / 2;
-    let top = cell.top + (cell.bottom - cell.top - h) / 2;
-    RECT { left, top, right: left + w, bottom: top + h }
 }
 
 /// Vertical offset that centers visible text ink (cap height to baseline) instead of the font's full line box.
@@ -156,7 +137,7 @@ mod tests {
 
     #[test]
     fn grid_unifies_slots_clamps_icon_and_compacts_single_cjk_label() {
-        let g = Grid::new(16, 30, "ENG", false);
+        let g = Grid::new(16, 30, "ENG", false, true);
         assert_eq!((g.icon, g.slot, g.gap, g.pct), (16, 24, 4, 30));
         assert_eq!((g.wifi, g.vol), (24, 24));
         assert_eq!(g.lang, SYS_LANG_FULL);
@@ -164,26 +145,35 @@ mod tests {
         assert_eq!(g.dev, g.bat);
         assert_eq!(g.glyph_box(), (20, 11));
 
-        // Single CJK character ("中" / "英") shares the uniform icon slot horizontally.
-        let cjk = Grid::new(16, 30, "中", false);
-        assert_eq!(cjk.lang, cjk.slot);
-        let cjk_v = Grid::new(16, 30, "中", true);
+        // Single-character IME mode markers ("中" / "英" / "あ" / "ア" / "ｱ" / "A") share the uniform icon slot horizontally.
+        for mark in ["中", "英", "あ", "ア", "ｱ", "A"] {
+            let cjk = Grid::new(16, 30, mark, false, true);
+            assert_eq!(cjk.lang, cjk.slot);
+        }
+        let cjk_v = Grid::new(16, 30, "中", true, true);
         assert_eq!(cjk_v.lang, SYS_LANG_FULL);
         assert_eq!(cjk_v.bat, cjk_v.slot + VERT_BAT_PCT_H);
 
         // Icon size clamps to 16..=22 and pct floors at 20.
-        let lo = Grid::new(8, 10, "ENG", false);
+        let lo = Grid::new(8, 10, "ENG", false, true);
         assert_eq!((lo.icon, lo.slot, lo.pct), (16, 24, 20));
-        let hi = Grid::new(32, 48, "ENG", false);
+        let hi = Grid::new(32, 48, "ENG", false, true);
         assert_eq!((hi.icon, hi.slot, hi.pct), (22, 30, 48));
         assert_eq!(hi.glyph_box(), (26, 15));
+
+        // Hiding the PC battery percentage collapses the battery slot to the icon slot on both orientations.
+        let no_pct_h = Grid::new(16, 30, "ENG", false, false);
+        assert_eq!(no_pct_h.bat, no_pct_h.slot);
+        assert_eq!(no_pct_h.dev, no_pct_h.slot + no_pct_h.gap + no_pct_h.pct);
+        let no_pct_v = Grid::new(16, 30, "ENG", true, false);
+        assert_eq!(no_pct_v.bat, no_pct_v.slot);
     }
 
     #[test]
     fn glyph_box_depends_only_on_dpi_never_text_scale() {
         // Increasing pct (text scale FontPct) widens percentage slots without altering icon/glyph_box.
-        let small_text = Grid::new(16, 28, "ENG", false);
-        let large_text = Grid::new(16, 46, "ENG", false);
+        let small_text = Grid::new(16, 28, "ENG", false, true);
+        let large_text = Grid::new(16, 46, "ENG", false, true);
         assert_eq!(small_text.icon, large_text.icon);
         assert_eq!(small_text.slot, large_text.slot);
         assert_eq!(small_text.glyph_box(), large_text.glyph_box());
@@ -196,21 +186,36 @@ mod tests {
     }
 
     #[test]
-    fn fit_scale_and_center_rect_preserve_aspect_and_center_ink() {
-        // Wide horizontal battery glyph (64x32 -> 2:1) fitted into (20, 11) -> (20, 10).
-        assert_eq!(fit_scale((64, 32), 20, 11), Some((20, 10)));
-        // Square speaker glyph (48x48 -> 1:1) fitted into (20, 11) -> (11, 11).
-        assert_eq!(fit_scale((48, 48), 20, 11), Some((11, 11)));
-        // Degenerate dimensions return None.
-        assert_eq!(fit_scale((0, 32), 20, 11), None);
-        assert_eq!(fit_scale((32, 32), 0, 11), None);
+    fn fit_optical_rect_aligns_asymmetric_glyph_bodies_and_clamps_safely() {
+        // 250% DPI cell centered at y = 64 (height 80), target glyph box (50, 28).
+        let cell = RECT { left: 100, top: 24, right: 160, bottom: 104 };
+        // Symmetric discharging battery (64x32, optical axis at y=16).
+        let dis = glyph::fit_optical_rect(cell, 64, 32, 16.0, 50, 28).unwrap();
+        assert_eq!((dis.right - dis.left, dis.bottom - dis.top), (50, 25));
+        assert!((dis.top + dis.bottom - (cell.top + cell.bottom)).abs() <= 1, "dis=({}, {}, {}, {})", dis.left, dis.top, dis.right, dis.bottom);
 
-        let cell = RECT { left: 100, top: 4, right: 124, bottom: 44 };
-        let centered = center_rect(cell, 12, 10);
-        assert_eq!((centered.left, centered.top, centered.right, centered.bottom), (106, 19, 118, 29));
-        // Symmetric margins inside the cell.
-        assert_eq!(centered.left - cell.left, cell.right - centered.right);
-        assert_eq!(centered.top - cell.top, cell.bottom - centered.bottom);
+        // Charging battery with top-protruding bolt (64x44, body occupies y=12..44 so optical axis is y=28).
+        let chg = glyph::fit_optical_rect(cell, 64, 44, 28.0, 50, 28).unwrap();
+        assert_eq!(chg.right - chg.left, dis.right - dis.left);
+        // Bottom edge of the battery body matches discharging within 1 px (not pushed down by bolt).
+        assert!((chg.bottom - dis.bottom).abs() <= 1, "chg=({}, {}, {}, {}) dis=({}, {}, {}, {})", chg.left, chg.top, chg.right, chg.bottom, dis.left, dis.top, dis.right, dis.bottom);
+        // Optical axis in destination pixels lands on cell vertical center (64.0).
+        let chg_axis = chg.top as f32 + 28.0 * ((chg.bottom - chg.top) as f32 / 44.0);
+        assert!((chg_axis - 64.0).abs() <= 0.6, "chg_axis={chg_axis}");
+
+        // Out-of-band partial fragment (e.g. 1-bar Wi-Fi dot below em center) falls back to geometric centering.
+        let frag = glyph::fit_optical_rect(cell, 16, 16, -8.0, 50, 28).unwrap();
+        assert_eq!(frag.top + frag.bottom, cell.top + cell.bottom);
+
+        // Tight cell clamps destination inside cell bounds without overflow.
+        let tight = RECT { left: 0, top: 0, right: 20, bottom: 12 };
+        let clamped = glyph::fit_optical_rect(tight, 64, 44, 28.0, 50, 28).unwrap();
+        assert!(clamped.left >= tight.left && clamped.right <= tight.right);
+        assert!(clamped.top >= tight.top && clamped.bottom <= tight.bottom);
+
+        // Degenerate dimensions return None.
+        assert!(glyph::fit_optical_rect(cell, 0, 32, 16.0, 50, 28).is_none());
+        assert!(glyph::fit_optical_rect(cell, 32, 32, 16.0, 0, 28).is_none());
         assert_eq!(ink_text_dy(4, 2), 1);
     }
 
@@ -235,13 +240,16 @@ mod tests {
         assert_eq!(bat_glyph(0, true), "\u{E85A}");
         assert_eq!(bat_glyph(100, true), "\u{EA93}");
 
-        // Verify Windows icon font produces real non-empty ink bounds for every status glyph.
+        // Verify Windows icon font produces real ink masks and valid optical rects for every status glyph.
+        let cell = RECT { left: 0, top: 24, right: 60, bottom: 104 };
         for g in ["\u{E872}", "\u{E873}", "\u{E701}", "\u{E871}", "\u{E839}", "\u{F384}",
-                  "\u{E74F}", "\u{E993}", "\u{E994}", "\u{E995}", "\u{E850}", "\u{E83F}", "\u{EA93}"] {
+                  "\u{E74F}", "\u{E993}", "\u{E994}", "\u{E995}", "\u{E850}", "\u{E83F}", "\u{E85A}", "\u{EA93}"] {
             let ch = g.chars().next().unwrap();
             let face = winrust_common::style::icon_face_for(ch);
-            let mask = glyph::measure_mask(face, ch);
-            assert!(mask.is_some(), "expected ink mask for U+{:04X} in {face}", ch as u32);
+            let mask = glyph::measure_mask(face, ch)
+                .unwrap_or_else(|| panic!("expected ink mask for U+{:04X} in {face}", ch as u32));
+            let dst = glyph::fit_optical_rect(cell, mask.w, mask.h, mask.em_center_y, 50, 28).unwrap();
+            assert!(dst.top >= cell.top && dst.bottom <= cell.bottom, "U+{:04X} out of cell: ({}, {}, {}, {})", ch as u32, dst.left, dst.top, dst.right, dst.bottom);
         }
     }
 }
