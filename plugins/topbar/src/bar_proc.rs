@@ -22,6 +22,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         bar_settings();
         return 0;
     }
+    winrust_common::launch::refresh_env(msg, lp); // a bar without administrator rights starts programs with its own
     if msg == WM_SETTINGCHANGE {
         clear_clock_date(); // regional formats can change during the day
         clear_clock_prefs();

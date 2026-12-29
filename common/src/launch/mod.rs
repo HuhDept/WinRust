@@ -24,7 +24,7 @@ mod uiaccess;
 mod url;
 
 pub use as_user::{as_user, user_profile, with_user_rights};
-pub use env::{system_modules, trust_env};
+pub use env::{refresh_env, system_modules, trust_env};
 pub use job::{leave_job, uac_disabled};
 pub use lnk::shortcut_arguments;
 pub use manifest::{manifest_wants_ui_access, ui_access_exe};
