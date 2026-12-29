@@ -85,6 +85,7 @@ pub mod tables;
 pub mod terminal;
 pub mod touch;
 pub mod tweaks;
+pub mod ui_metrics;
 pub mod usage;
 pub mod user_fs;
 pub mod utf16;
