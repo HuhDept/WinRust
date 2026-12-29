@@ -6,9 +6,11 @@ mod start_pins_ui;
 mod radio;
 mod bt;
 mod detail_header;
+mod displays;
 mod cal_keys;
 mod cal_wheel;
 mod mixer;
+pub(crate) use mixer::prefetch as read_mixer_ahead;
 mod calendar;
 mod cal_clock;
 mod quick_time;
@@ -70,6 +72,7 @@ use bt::*;
 pub(crate) use radio::brightness_fast; // the island reads it for its readout
 use start_pins_ui::*;
 use calendar::*;
+pub(crate) use calendar::cal_grid;
 use cal_clock::*;
 use tiles::*;
 pub(crate) use menus::*;
@@ -88,6 +91,7 @@ pub enum Kind {
     Wifi,
     Bt,
     Mixer,
+    Brightness,
     Cal,
     Start,
     Menu, // right-click menu of the bar
@@ -100,9 +104,14 @@ enum Act {
     Mixer, // the button after the volume slider: built-in Volume Mixer flyout
     MixerBack,
     MixerOutputs,
+    MixerPage(mixer::devices::Page),
+    Endpoint(u64, mixer::devices::Change),
     AppMute(u64),
     AppSlide(u64),
     BrightSlide,
+    BrightPanel, // the button after the general brightness slider: display brightness flyout
+    BrightBack,
+    DisplaySlide(isize),
     Mute,
     WifiBack,
     WifiSwitch,
@@ -183,6 +192,12 @@ static OPEN_GROUP: Mutex<String> = Mutex::new(String::new());
 /// The same keys typed in the other layout: "сркщьу" -> "chrome", "ntktuhfv" -> "телеграм".
 fn flip_layout(q: &str) -> String {
     winrust_common::search::flip_layout(q)
+}
+
+/// Whether a click on Start's search area must claim the keyboard. The field is owner-drawn, with no child edit
+/// control, and Windows can activate the flyout without focusing it, so any focus other than Start needs `force_fg` (#1744).
+fn needs_focus_on_start_click(focus: HWND, hw: HWND, preview: bool) -> bool {
+    !preview && focus != hw
 }
 
 // ---------- apps pinned to the Start panel (empty at first; added from right-click menus) ----------

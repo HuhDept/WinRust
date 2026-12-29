@@ -254,7 +254,7 @@ impl App {
         let name = format!("rtaskmgr-{}-{y:04}{mo:02}{d:02}-{h:02}{mi:02}{s:02}.csv", page_title(ui.page));
         drop(ui); // the dialog pumps messages: nothing may stay borrowed
         let Some(path) = save_csv_as(self.win.handle.hwnd().unwrap_or(std::ptr::null_mut()) as _, &dir, &name) else { return };
-        match std::fs::write(&path, out) {
+        match winrust_common::user_fs::write(&path, out) {
             Ok(()) => self.toast(&tf!("Сохранено: {}", "Saved: {}", ar: "حُفظ: {}", ja: "保存しました: {}", pt: "Salvo: {}", zh: "已保存：{}", es: "Guardado: {}", de: "Gespeichert: {}", fr: "Enregistré : {}", tr: "Kaydedildi: {}", tw: "已儲存：{}", uk: "Збережено: {}", pl: "Zapisano: {}", path.display())),
             Err(e) => self.toast(&tf!("Не удалось сохранить CSV: {e}", "Could not save CSV: {e}", ar: "تعذّر حفظ CSV: {e}", ja: "CSV を保存できませんでした: {e}", pt: "Não foi possível salvar o CSV: {e}", zh: "无法保存 CSV：{e}", es: "No se pudo guardar el CSV: {e}", de: "CSV konnte nicht gespeichert werden: {e}", fr: "Impossible d’enregistrer le CSV : {e}", tr: "CSV kaydedilemedi: {e}", tw: "無法儲存 CSV：{e}", uk: "Не вдалося зберегти CSV: {e}", pl: "Nie udało się zapisać pliku CSV: {e}")),
         }

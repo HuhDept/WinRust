@@ -4,7 +4,7 @@ mod types;
 mod layout;
 mod hit;
 
-pub(crate) use types::{Mode, Tool, ToolGroup, TopAction, SelAction, Handle, DragKind, Rect, RectF, Stroke, TopBarLayout, SelBarLayout};
+pub(crate) use types::{Mode, Tool, ToolGroup, TopAction, SelAction, Handle, Rect, RectF, Stroke, TopBarLayout, SelBarLayout};
 pub(crate) use layout::{ease_out_cubic, anim_offset, lerp_rect, indicator_rect, top_bar_layout, selection_layout, group_tools, dim_chip_rect, upload_menu_layout, UploadMenuLayout};
 pub(crate) use hit::{hit_top_bar, hit_sel_bar, top_rect, sel_tool_rect, sel_tool_indicator_rect, sel_action_rect, hit_upload_menu, hit_handle, apply_resize, apply_move, pin_aspect_rect, window_at, arrow_wings};
 
@@ -155,6 +155,22 @@ mod tests {
 
         for &(act, r) in &sb_low.items {
             assert_eq!(hit_sel_bar(&sb_low, ((r.left + r.right) / 2, (r.top + r.bottom) / 2)), Some(act));
+        }
+    }
+
+    #[test]
+    fn full_selection_bar_stays_above_taskbar() {
+        // A full-screen snip selects the whole monitor. Its bounds are the work area, which ends above the taskbar strip
+        // and starts below the topbar, so the toolbar falls back inside it rather than onto the strip.
+        let monitor = Rect { left: 0, top: 0, right: 1920, bottom: 1080 };
+        let work = Rect { left: 0, top: 40, right: 1920, bottom: 1040 };
+        let top = Rect { left: 0, top: 0, right: 1920, bottom: 40 };
+        let sb = sel_bar_layout(monitor, work, top, false, false, 1.0);
+        assert!(!sb.above, "a full-screen selection has no room above the toolbar");
+        assert!(sb.bar.top >= work.top && sb.bar.bottom <= work.bottom, "bar {:?} leaves the work area {:?}", sb.bar, work);
+        for &(act, r) in &sb.items {
+            assert!(r.top >= work.top && r.bottom <= work.bottom, "button {:?} lies on the taskbar strip", act);
+            assert_eq!(hit_sel_bar(&sb, ((r.left + r.right) / 2, (r.top + r.bottom) / 2)), Some(act));
         }
     }
 

@@ -57,6 +57,7 @@ pub(crate) const WM_DROP_TRANSFER: u32 = WM_APP + 55; // OLE IDropTarget::Drop -
 
 pub(crate) const WM_SIZE_OPTIONS: u32 = WM_APP + 57; // another Explorer window changed the size cache settings
 pub(crate) const WM_SIZE_RESULTS: u32 = WM_APP + 58; // a batch of folder sizes is ready for this generation
+pub(crate) const WM_SHELL_BADGES: u32 = WM_APP + 59; // shell associations or overlay images changed: drop badge caches
 
 /// Typed handle for a `WM_APP` message whose `WPARAM` carries an owned `Box<T>`.
 pub(crate) struct Msg<T> {

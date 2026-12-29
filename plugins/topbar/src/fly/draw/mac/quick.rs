@@ -117,6 +117,11 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
         if let Some(rc) = at(Act::BrightSlide) {
             slider(y, rc, b as f32 / 100.0, "\u{E706}", soft, None);
         }
+        if let Some(br) = at(Act::BrightPanel) {
+            wash(dc, br, if hot(Act::BrightPanel) { 0.18 } else { 0.09 }, sc(16));
+            SelectObject(dc, f_glyph);
+            crate::status::themes::control(dc, "\u{E7F4}", br, pal().text, DT_CENTER);
+        }
         y += 44;
     }
     if let Some(rc) = at(Act::VolSlide) {

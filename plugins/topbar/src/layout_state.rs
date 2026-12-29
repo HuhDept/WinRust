@@ -232,7 +232,7 @@ pub(crate) unsafe fn appbar_new(hwnd: HWND) {
         SHAppBarMessage(ABM_NEW, &mut ab);
     }
     LAST_APPBAR.set((u32::MAX, 0, 0, 0, 0));
-    EXP_TRAY.set(tray()[0]);
+    taskbar::note_explorer(tray()[0]);
     watch_explorer(hwnd, EXP_TRAY.get());
 }
 
@@ -244,6 +244,12 @@ pub(crate) fn attention_mode() -> attention::Mode {
 
 pub(crate) fn flash_phase() -> bool { attention_mode().lit(FLASH_ON.get()) }
 
+/// Keep the bar up through both phases of a blink, only where the flashing button is shown.
+pub(crate) fn attention_on_bar(mon: isize) -> bool {
+    FLASH.with_borrow(|f| !f.is_empty()) && attention_mode() != attention::Mode::Off
+        && BTNS.with_borrow(|buttons| buttons.iter().any(|b| b.mon == mon && !b.wins.is_empty() && flashing_in(&b.wins)))
+}
+
 pub(crate) fn blink_pending() -> bool {
     attention_mode().needs_timer(FLASH.with_borrow(|f| !f.is_empty()))
 }
@@ -253,6 +259,8 @@ pub(crate) unsafe fn redraw_attention(hwnd: HWND) {
     second::invalidate();
     let fly = TRAYFLY.get();
     if !fly.is_null() { InvalidateRect(fly, null(), 0); }
+    let pv = thumbs::PVWND.get();
+    if !pv.is_null() && IsWindowVisible(pv) != 0 { InvalidateRect(pv, null(), 0); }
 }
 
 pub(crate) unsafe fn sync_attention(hwnd: HWND) {
@@ -264,7 +272,6 @@ pub(crate) unsafe fn sync_attention(hwnd: HWND) {
     }
     redraw_attention(hwnd);
 }
-
 
 /// PID of a window; 0 when it is gone.
 pub(crate) unsafe fn pid_of(w: HWND) -> u32 {

@@ -29,6 +29,8 @@ pub(super) fn order(wins: &[(HWND, bool)], front: HWND) -> Vec<HWND> {
 }
 
 pub(crate) fn foreground(w: HWND) {
+    // our bar takes the foreground for a moment just to dismiss a foreign tray menu (#4209)
+    if w == crate::BAR.load(Relaxed) as HWND || crate::second::is_bar(w) { return; }
     if w != SWWND.get() && LAST.get().is_some_and(|(_, to)| card_for(w, &[to]).is_none()) {
         LAST.set(None);
     }

@@ -123,7 +123,7 @@ pub(crate) unsafe fn wheel_window(wins: &[HWND], steps: i32) {
     let fg = GetForegroundWindow();
     let Some(w) = pick(wins, last, || last_active_in(wins, (!fg.is_null()).then_some(fg))) else { return };
     LAST.set((w, now));
-    let from = if IsIconic(w) != 0 { Shown::Minimized } else if IsZoomed(w) != 0 { Shown::Maximized } else { Shown::Normal };
+    let from = if needs_restore(w) { Shown::Minimized } else if IsZoomed(w) != 0 { Shown::Maximized } else { Shown::Normal };
     let can_maximize = GetWindowLongW(w, GWL_STYLE) as u32 & WS_MAXIMIZEBOX != 0;
     let is_fg = is_foreground(w, fg);
     let action = decide(mode, from, steps, can_maximize, is_fg);

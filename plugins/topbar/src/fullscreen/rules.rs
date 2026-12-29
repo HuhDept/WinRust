@@ -18,6 +18,21 @@ pub(crate) fn back_to_own_window(hidden: bool, same_process: bool, fg_shown: boo
     hidden && same_process && fg_shown && !fg_minimized && !fg_fullscreen
 }
 
+/// Foreground-window facts that can change when a window enters or leaves fullscreen without a new foreground handle
+/// (Alt+Enter switches `WS_POPUP`/rect, a display-mode change moves the monitor rect).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct FgSample {
+    pub(crate) fg: isize,
+    pub(crate) style: u32,
+    pub(crate) rect: [i32; 4],
+    pub(crate) monitor: [i32; 4],
+}
+
+/// Whether the foreground window changed enough to ask the kernel for exclusive display ownership again.
+pub(crate) fn fg_needs_exclusive_sample(prev: Option<FgSample>, cur: FgSample) -> bool {
+    prev != Some(cur)
+}
+
 /// Shell hook notifications that can signal a fullscreen transition without changing the foreground window (#3148):
 /// HSHELL_WINDOWACTIVATED (4), HSHELL_RUDEAPPACTIVATED (0x8004), or HSHELL_WINDOWDESTROYED (2) for the tracked window.
 pub(crate) fn shell_hook_checks_fullscreen(wp: usize, w: isize, fs_wnd: isize) -> bool {
@@ -51,10 +66,28 @@ pub(crate) fn flyout_holds_bar(open: Option<crate::fly::Kind>, on_bar_monitor: b
     open == Some(crate::fly::Kind::Start) || (open == Some(crate::fly::Kind::Menu) && on_bar_monitor)
 }
 
+/// Which bars a flyout change raises: the main bar when the flyout holds it (Start, or a menu of its own bar), and
+/// every secondary bar while Start or a menu is open (a menu may sit on a secondary bar).
+pub(crate) fn raise_bars_for(open: Option<crate::fly::Kind>, on_bar_monitor: bool) -> (bool, bool) {
+    let secondary = matches!(open, Some(crate::fly::Kind::Start) | Some(crate::fly::Kind::Menu));
+    (flyout_holds_bar(open, on_bar_monitor), secondary)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{cloaked_on_other_desktop, flyout_holds_bar, needs_fs_poll, shell_hook_checks_fullscreen, win_event_checks_fullscreen};
+    use super::{FgSample, cloaked_on_other_desktop, fg_needs_exclusive_sample, flyout_holds_bar, needs_fs_poll, raise_bars_for, shell_hook_checks_fullscreen, win_event_checks_fullscreen};
     use crate::fly::Kind;
+
+    #[test]
+    fn exclusive_sample_follows_foreground_style_rect_and_monitor_changes() {
+        let base = FgSample { fg: 10, style: 0x00CF_0000, rect: [100, 100, 900, 700], monitor: [0, 0, 1920, 1080] };
+        assert!(!fg_needs_exclusive_sample(Some(base), base)); // idle desktop: no kernel sample
+        assert!(fg_needs_exclusive_sample(None, base));
+        assert!(fg_needs_exclusive_sample(Some(base), FgSample { fg: 20, ..base })); // another foreground window
+        assert!(fg_needs_exclusive_sample(Some(base), FgSample { style: 0x9400_0000, ..base })); // Alt+Enter: WS_POPUP
+        assert!(fg_needs_exclusive_sample(Some(base), FgSample { rect: [0, 0, 1920, 1080], ..base })); // same HWND resized
+        assert!(fg_needs_exclusive_sample(Some(base), FgSample { monitor: [0, 0, 2560, 1440], ..base })); // display mode
+    }
 
     #[test]
     fn a_button_menu_keeps_the_bar_over_a_fullscreen_game() {
@@ -64,6 +97,15 @@ mod tests {
         assert!(!flyout_holds_bar(Some(Kind::Menu), false)); // another monitor's bar: the game keeps this one
         assert!(!flyout_holds_bar(Some(Kind::Cal), true));
         assert!(!flyout_holds_bar(None, true));
+    }
+
+    #[test]
+    fn a_menu_raises_its_bar_when_it_replaces_start() {
+        assert_eq!(raise_bars_for(Some(Kind::Menu), true), (true, true));
+        assert_eq!(raise_bars_for(Some(Kind::Menu), false), (false, true)); // raise only the secondary bar, not the game's main bar
+        assert_eq!(raise_bars_for(Some(Kind::Start), false), (true, true));
+        assert_eq!(raise_bars_for(Some(Kind::Cal), true), (false, false));
+        assert_eq!(raise_bars_for(None, true), (false, false));
     }
 
     #[test]

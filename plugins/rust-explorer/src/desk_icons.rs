@@ -78,13 +78,20 @@ unsafe fn extract_hicon(hicon: HICON) -> Option<(i32, i32, Vec<u32>)> {
     res
 }
 
-unsafe fn shil_icon(shil: i32, idx: i32) -> HICON {
+pub(crate) unsafe fn shil_icon(shil: i32, idx: i32) -> HICON {
     let Ok(il) = SHGetImageList::<IImageList>(shil) else { return ptr::null_mut() };
     il.GetIcon(idx, ILD_TRANSPARENT).map_or(ptr::null_mut(), |h| h.0 as HICON)
 }
 
+/// A shell image-list icon with a registered overlay composited into it by the shell.
+pub(crate) unsafe fn shil_icon_overlay(shil: i32, idx: i32, overlay: u8) -> HICON {
+    let Ok(il) = SHGetImageList::<IImageList>(shil) else { return ptr::null_mut() };
+    let flags = ILD_TRANSPARENT | ((overlay as u32 & 0xF) << 8); // INDEXTOOVERLAYMASK
+    il.GetIcon(idx, flags).map_or(ptr::null_mut(), |h| h.0 as HICON)
+}
+
 /// The native icon size of a shell image list (it follows the system DPI).
-unsafe fn shil_px(shil: i32) -> i32 {
+pub(crate) unsafe fn shil_px(shil: i32) -> i32 {
     let (mut cx, mut cy) = (0, 0);
     SHGetImageList::<IImageList>(shil).and_then(|il| il.GetIconSize(&mut cx, &mut cy)).map_or(48, |_| cx)
 }
@@ -163,6 +170,11 @@ pub unsafe fn icon_hbitmap(idx: i32, px: i32) -> HBITMAP {
 
 pub unsafe fn clear_cache(new_px: i32) {
     PX.set(new_px.max(1));
+    CACHE.with_borrow_mut(|m| m.clear());
+}
+
+/// Drops extracted icon pixels when the shell's image lists or file associations change, keeping the current DPI.
+pub(crate) fn invalidate_cache() {
     CACHE.with_borrow_mut(|m| m.clear());
 }
 
@@ -261,6 +273,19 @@ mod tests {
         let mut left: Vec<_> = CACHE.with_borrow(|m| m.keys().copied().collect());
         left.sort_unstable();
         assert_eq!(left, [(3, 32), (3, 48), (3, 72)]);
+        CACHE.with_borrow_mut(|m| m.clear());
+    }
+
+    #[test]
+    fn invalidation_clears_icon_pixels_without_changing_the_active_dpi() {
+        let icon = || CachedIcon { gp: ptr::null_mut(), _buf: Box::new([]) };
+        PX.set(32);
+        CACHE.with_borrow_mut(|m| for px in [32, 48, 64] { m.insert((7, px), icon()); });
+        invalidate_cache();
+        assert!(CACHE.with_borrow(|m| m.is_empty()), "image-list changes must not leave old pixels cached");
+        assert_eq!(PX.get(), 32, "the next lookup still uses the active icon size");
+        unsafe { clear_cache(48); }
+        assert_eq!(PX.get(), 48);
         CACHE.with_borrow_mut(|m| m.clear());
     }
 

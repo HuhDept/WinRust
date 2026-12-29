@@ -76,7 +76,7 @@ pub(crate) fn reload_stick() { STICK.store(0xFF, Relaxed); }
 
 pub(crate) fn set_stick(on: bool) {
     STICK.store(on as u8, Relaxed);
-    let _ = std::fs::write(stick_file(), if on { "1" } else { "0" });
+    let _ = winrust_common::user_fs::write(stick_file(), if on { "1" } else { "0" });
 }
 
 /// The window's visible frame (without the invisible resize borders Windows 10/11 add around it).

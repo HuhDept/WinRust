@@ -23,6 +23,28 @@ pub(super) unsafe fn open_cleaner() {
     }
 }
 
+/// Installed `rtaskmgr-win32.exe` path when present under Program Files.
+pub(crate) fn taskmgr_exe() -> Option<PathBuf> {
+    let exe = PathBuf::from(winrust_common::launch::program_files_dir()).join(r"rtaskmgr\rtaskmgr-win32.exe");
+    exe.is_file().then_some(exe)
+}
+
+/// Refreshes the cached `rtaskmgr-win32` presence flag off the keyboard hook thread.
+pub(crate) fn refresh_rtaskmgr_installed() {
+    RTASKMGR_INSTALLED.store(taskmgr_exe().is_some(), Relaxed);
+}
+
+/// Opens `rtaskmgr-win32.exe` directly when installed (even if IFEO was stripped), falling back to stock Task Manager.
+pub(crate) unsafe fn open_taskmgr() {
+    if let Some(exe) = taskmgr_exe() {
+        RTASKMGR_INSTALLED.store(true, Relaxed);
+        open(&wide(&exe.to_string_lossy()));
+    } else {
+        RTASKMGR_INSTALLED.store(false, Relaxed);
+        open(&wide(&winrust_common::launch::system_program("taskmgr.exe")));
+    }
+}
+
 pub(super) unsafe extern "system" fn find_launcher(h: HWND, lp: LPARAM) -> i32 {
     let mut cls = [0u16; 32];
     let n = GetClassNameW(h, cls.as_mut_ptr(), 32).max(0) as usize;
@@ -65,8 +87,7 @@ pub(crate) unsafe fn open_terminal() {
 
 /// Opens Windows Terminal (or PowerShell) elevated via `runas`.
 pub(crate) unsafe fn open_terminal_admin() {
-    AllowSetForegroundWindow(u32::MAX);
-    ShellExecuteW(null_mut(), wide("runas").as_ptr(), wide(&terminal_target()).as_ptr(), null(), null(), SW_SHOWNORMAL);
+    crate::elevate::runas(&terminal_target(), ""); // wt.exe lies in a folder the user can write
 }
 
 /// rs-launcher's card modes: the WM_HOTKEY ids of its own hotkeys.

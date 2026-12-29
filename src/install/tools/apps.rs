@@ -19,18 +19,18 @@ pub(crate) fn st_install() -> Result<(), String> {
 
 pub(crate) fn st_uninstall() -> Result<(), String> {
     soft("Windows Terminal", i18n::terminal::disable().map_err(|e| e.to_string()));
-    let _ = reg_del_val(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "WinRustWallpaper");
+    soft("WinRustWallpaper", reg_del_val(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "WinRustWallpaper"));
     let removed = tool_remove("rust-settings"); // also ends the night-light helper (same exe)
     // what the night-light switch left for the user: its autostart value and its setting
-    let _ = reg_del_val(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "WinRustNightLight");
-    let _ = reg_del_tree(r"HKCU\Software\WinRust\NightLight");
+    soft("WinRustNightLight", reg_del_val(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "WinRustNightLight"));
+    soft("NightLight", reg_del_tree(r"HKCU\Software\WinRust\NightLight"));
     i18n::adaptive_brightness::restore();
     i18n::ipv4_backup::restore();
     // right-click menu entries turned off in Settings (data "WinRust") come back; the user's own blocks stay
     let blocked = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Blocked";
     for (id, ty, data) in i18n::reg::values(blocked) {
         if id.starts_with('{') && i18n::reg::text(ty, &data).as_deref() == Some("WinRust") {
-            let _ = reg_del_val(blocked, &id);
+            soft(&id, reg_del_val(blocked, &id));
         }
     }
     removed
@@ -89,32 +89,36 @@ pub(crate) fn pv_install() -> Result<(), String> {
         let f = dir.join("register.reg");
         fs::write(&f, pv_registration()).map_err(|e| format!("{}: {e}", f.display()))?;
         run("reg", &["import", &f.display().to_string()])
-    })
+    })?;
+    super::assoc::notify_assoc_changed();
+    Ok(())
 }
 
 pub(super) fn pv_registration() -> String {
-    let exe = pv_dir().join("photoview.exe").display().to_string().replace('\\', r"\\");
-    let mut reg = format!(
-        "Windows Registry Editor Version 5.00\r\n\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\{PV_PROG}]\r\n@=\"Picture\"\r\n\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\{PV_PROG}\\shell\\open\\command]\r\n@=\"\\\"{exe}\\\" \\\"%1\\\"\"\r\n\r\n\
-         [HKEY_LOCAL_MACHINE\\SOFTWARE\\WinRust\\PhotoView\\Capabilities]\r\n\"ApplicationName\"=\"{PV_APP}\"\r\n\"ApplicationDescription\"=\"Fast picture viewer\"\r\n\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\WinRust\\PhotoView\\Capabilities\\FileAssociations]\r\n"
-    );
-    for e in PV_EXTS {
-        reg += &format!("\".{e}\"=\"{PV_PROG}\"\r\n");
-    }
-    reg += &format!("\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\RegisteredApplications]\r\n\"{PV_APP}\"=\"SOFTWARE\\\\WinRust\\\\PhotoView\\\\Capabilities\"\r\n");
-    for e in PV_EXTS {
-        reg += &format!("\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\.{e}\\OpenWithProgids]\r\n\"{PV_PROG}\"=hex(0):\r\n");
-    }
-    reg
+    super::assoc::pv_registration_for(&pv_dir().join("photoview.exe").display().to_string())
 }
 
 pub(crate) fn pv_uninstall() -> Result<(), String> {
+    let mut errs = Vec::new();
     for e in PV_EXTS {
-        let _ = reg_del_val(&format!(r"HKLM\SOFTWARE\Classes\.{e}\OpenWithProgids"), PV_PROG);
+        if let Err(err) = reg_del_val(&format!(r"HKLM\SOFTWARE\Classes\.{e}\OpenWithProgids"), PV_PROG) {
+            errs.push(err);
+        }
     }
-    let _ = reg_del_val(r"HKLM\SOFTWARE\RegisteredApplications", PV_APP);
-    let _ = reg_del_tree(&format!(r"HKLM\SOFTWARE\Classes\{PV_PROG}"));
-    let _ = reg_del_tree(r"HKLM\SOFTWARE\WinRust\PhotoView");
+    for res in [
+        reg_del_val(r"HKLM\SOFTWARE\RegisteredApplications", PV_APP),
+        reg_del_tree(&format!(r"HKLM\SOFTWARE\Classes\{PV_PROG}")),
+        reg_del_tree(r"HKLM\SOFTWARE\Classes\Applications\photoview.exe"),
+        reg_del_tree(r"HKLM\SOFTWARE\WinRust\PhotoView"),
+    ] {
+        if let Err(err) = res {
+            errs.push(err);
+        }
+    }
+    super::assoc::notify_assoc_changed();
+    if !errs.is_empty() {
+        return Err(errs.join("; "));
+    }
     tool_remove("photoview")
 }
 

@@ -30,13 +30,19 @@ pub(super) fn session_dir() -> Option<PathBuf> {
 }
 
 fn with_window(test: impl FnOnce(&Path)) {
+    with_empty_window(|dir| {
+        new_tab();
+        assert!(!edit().is_null());
+        test(dir);
+    });
+}
+
+fn with_empty_window(test: impl FnOnce(&Path)) {
     let dir = session_dir().unwrap();
     fs::create_dir(&dir).unwrap();
     unsafe { LoadLibraryW(w("Msftedit.dll").as_ptr()) };
     let h = window("wr-close-test", "", 860, 600, actions::proc, MAIN, 0);
     OWNS_SESSION.set(true);
-    new_tab();
-    assert!(!edit().is_null());
     test(&dir);
     unsafe {
         if IsWindow(h) != 0 {
@@ -45,6 +51,60 @@ fn with_window(test: impl FnOnce(&Path)) {
         DestroyMenu(BAR.get() as HMENU);
     }
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn replace_all_keeps_the_caret_and_undo_restores_the_whole_document() {
+    use crate::richedit::{CHARRANGE, EM_EXGETSEL};
+    with_window(|_| {
+        let old = "one 🙂 ONE";
+        let e = edit();
+        set_text(e, old);
+        send(e, EM_SETSEL, 7, 7);
+        let plan = super::replace::Plan::new(old, "one", "x", false).unwrap();
+        actions::apply_replacement(e, &plan).unwrap();
+        assert_eq!(text(e), "x 🙂 x");
+        let mut sel = CHARRANGE { cpMin: 0, cpMax: 0 };
+        send(e, EM_EXGETSEL, 0, &raw mut sel as isize);
+        assert_eq!((sel.cpMin, sel.cpMax), (5, 5));
+        send(e, EM_UNDO, 0, 0);
+        assert_eq!(text(e), old);
+    });
+}
+
+#[test]
+fn closing_after_a_truncated_header_preserves_the_draft() {
+    with_empty_window(|dir| {
+        let draft = dir.join("tab-1.txt");
+        let index = dir.join("session.tsv");
+        fs::write(&draft, "only copy").unwrap();
+        fs::write(&index, "v1\t").unwrap();
+        assert!(!super::session::restore_session());
+        RESTORING.set(true);
+        new_tab();
+        RESTORING.set(false);
+        send(main_h(), WM_CLOSE, 0, 0);
+        assert_eq!(unsafe { IsWindow(main_h()) }, 0);
+        assert_eq!(fs::read_to_string(draft).unwrap(), "only copy");
+        assert_eq!(fs::read_to_string(index).unwrap(), "v1\t");
+    });
+}
+
+#[test]
+fn partial_restore_keeps_drafts_from_damaged_rows() {
+    with_empty_window(|dir| {
+        let draft = dir.join("tab-7.txt");
+        fs::write(&draft, "only copy").unwrap();
+        fs::write(dir.join("tab-3.txt"), "readable").unwrap();
+        fs::write(dir.join("session.tsv"), "v1\t0\n3\t0\tutf8\t0\t1\t\n7\t0\tutf8").unwrap();
+        assert!(super::session::restore_session());
+        assert_eq!(text(edit()), "readable");
+        send(main_h(), WM_TIMER, SAVE_TIMER, 0);
+        assert_eq!(fs::read_to_string(draft).unwrap(), "only copy");
+        send(main_h(), WM_CLOSE, 0, 0);
+        assert_eq!(PROMPTS.get(), 1);
+        assert_ne!(unsafe { IsWindow(main_h()) }, 0);
+    });
 }
 
 fn file(dir: &Path, name: &str) -> HWND {
@@ -143,6 +203,22 @@ fn cancel_and_write_failure_leave_the_clicked_edits_visible() {
         assert_eq!(fs::read(path).unwrap(), b"target");
         assert_eq!(DOCS.with_borrow(Vec::len), 2);
         assert_eq!(doc().tab, target as isize);
+        assert_eq!(text(edit()), "unsaved");
+        assert!(modified(edit()));
+    });
+}
+
+#[test]
+fn save_stops_when_a_log_grows_beyond_the_open_limit() {
+    with_window(|dir| {
+        file(dir, "log");
+        change("unsaved");
+        let path = dir.join("log");
+        let size = super::codec::MAX + 1;
+        fs::File::options().write(true).open(&path).unwrap().set_len(size).unwrap();
+        assert!(!save(false));
+        assert!(ERROR.get());
+        assert_eq!(fs::metadata(path).unwrap().len(), size);
         assert_eq!(text(edit()), "unsaved");
         assert!(modified(edit()));
     });

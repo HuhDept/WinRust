@@ -103,55 +103,61 @@ mod column_tests {
     #[test]
     fn detail_columns_fit_their_content_and_name_takes_the_rest() {
         // a wide list: the detail columns keep their wanted widths, Name gets the rest
-        assert_eq!(column_widths(900, [120, 80, 60], [100, 60, 50], 200, [2, 0, 1]), [640, 120, 80, 60]);
+        assert_eq!(column_widths(900, [120, 80, 60, 0], [100, 60, 50, 0], 200, [2, 0, 1, 3]), [640, 120, 80, 60, 0]);
         // a narrow list: the detail columns shrink toward their header widths, Name stays usable
-        let w = column_widths(420, [120, 80, 60], [100, 60, 50], 200, [2, 0, 1]);
+        let w = column_widths(420, [120, 80, 60, 0], [100, 60, 50, 0], 200, [2, 0, 1, 3]);
         assert_eq!(w[0], 200);
         assert!(w[1] >= 100 && w[1] <= 120);
         assert!(w[2] >= 60 && w[2] <= 80);
         assert!(w[3] >= 50 && w[3] <= 60);
         assert_eq!(w.iter().sum::<i32>(), 420, "the columns fit the list exactly");
         // rounding up: both detail columns round up and would be one pixel too wide without settling
-        let w = column_widths(411, [101, 61, 50], [100, 60, 50], 200, [2, 0, 1]);
-        assert_eq!(w, [200, 100, 61, 50]);
+        let w = column_widths(411, [101, 61, 50, 0], [100, 60, 50, 0], 200, [2, 0, 1, 3]);
+        assert_eq!(w, [200, 100, 61, 50, 0]);
         assert_eq!(w.iter().sum::<i32>(), 411, "rounding never makes the columns wider than the list");
         // narrower than Name plus the headers: no column is cut, the type goes first, then the date, then the size
-        assert_eq!(column_widths(409, [120, 80, 60], [100, 60, 50], 200, [2, 0, 1]), [259, 100, 0, 50]);
-        assert_eq!(column_widths(349, [120, 80, 60], [100, 60, 50], 200, [2, 0, 1]), [239, 0, 60, 50], "the type fits where the date does not");
-        assert_eq!(column_widths(300, [120, 80, 60], [100, 60, 50], 200, [2, 0, 1]), [250, 0, 0, 50]);
-        assert_eq!(column_widths(349, [120, 80, 60], [100, 60, 50], 200, [0, 2, 1]), [249, 100, 0, 0], "drives: the free space stays longest");
-        assert_eq!(column_widths(249, [120, 80, 60], [100, 60, 50], 200, [2, 0, 1]), [249, 0, 0, 0]);
+        assert_eq!(column_widths(409, [120, 80, 60, 0], [100, 60, 50, 0], 200, [2, 0, 1, 3]), [259, 100, 0, 50, 0]);
+        assert_eq!(column_widths(349, [120, 80, 60, 0], [100, 60, 50, 0], 200, [2, 0, 1, 3]), [239, 0, 60, 50, 0], "the type fits where the date does not");
+        assert_eq!(column_widths(300, [120, 80, 60, 0], [100, 60, 50, 0], 200, [2, 0, 1, 3]), [250, 0, 0, 50, 0]);
+        assert_eq!(column_widths(349, [120, 80, 60, 0], [100, 60, 50, 0], 200, [0, 2, 1, 3]), [249, 100, 0, 0, 0], "drives: the free space stays longest");
+        assert_eq!(column_widths(249, [120, 80, 60, 0], [100, 60, 50, 0], 200, [2, 0, 1, 3]), [249, 0, 0, 0, 0]);
         // narrower than Name itself: Name takes the whole list
-        let w = column_widths(150, [120, 80, 60], [100, 60, 50], 200, [2, 0, 1]);
-        assert_eq!(w, [150, 0, 0, 0]);
-        assert_eq!(column_widths(150, [120, 80, 60], [100, 60, 50], 100, [2, 0, 1]), [100, 0, 0, 50]);
+        let w = column_widths(150, [120, 80, 60, 0], [100, 60, 50, 0], 200, [2, 0, 1, 3]);
+        assert_eq!(w, [150, 0, 0, 0, 0]);
+        assert_eq!(column_widths(150, [120, 80, 60, 0], [100, 60, 50, 0], 100, [2, 0, 1, 3]), [100, 0, 0, 50, 0]);
+        // the availability column takes its room last, after the type, date and size
+        assert_eq!(column_widths(500, [120, 80, 60, 100], [100, 60, 50, 90], 200, [2, 0, 1, 3]), [200, 100, 60, 50, 90]);
     }
 
     #[test]
     fn a_drag_stops_at_the_column_minimums_and_the_neighbours_follow() {
-        let mins = [200, 130, 90, 70];
+        let mins = [200, 130, 90, 70, 80];
         // all detail columns are at their minimums: Name cannot grow
-        assert_eq!(resized([500, 130, 90, 70], mins, 0, 520), None);
+        assert_eq!(resized([500, 130, 90, 70, 80], mins, 0, 520), None);
         // Name shrinks toward its minimum and Date modified takes the room
-        assert_eq!(resized([500, 130, 90, 70], mins, 0, 450), Some([450, 180, 90, 70]));
-        assert_eq!(resized([500, 130, 90, 70], mins, 0, 100), Some([200, 430, 90, 70]));
+        assert_eq!(resized([500, 130, 90, 70, 80], mins, 0, 450), Some([450, 180, 90, 70, 80]));
+        assert_eq!(resized([500, 130, 90, 70, 80], mins, 0, 100), Some([200, 430, 90, 70, 80]));
         // Date modified is at its minimum already: a drag left changes nothing
-        assert_eq!(resized([500, 130, 90, 70], mins, 1, 100), None);
+        assert_eq!(resized([500, 130, 90, 70, 80], mins, 1, 100), None);
         // Name grows: Date modified shrinks first, then Type, then Size, and the drag stops
-        assert_eq!(resized([500, 200, 150, 100], mins, 0, 600), Some([600, 130, 120, 100]));
-        assert_eq!(resized([500, 200, 150, 100], mins, 0, 700), Some([660, 130, 90, 70]));
-        // Date modified grows: Type gives the room; Type grows: Size gives it; Size is the last column
-        assert_eq!(resized([500, 200, 150, 100], mins, 1, 250), Some([500, 250, 100, 100]));
-        assert_eq!(resized([500, 200, 150, 100], mins, 2, 300), Some([500, 200, 180, 70]));
-        assert_eq!(resized([500, 200, 150, 100], mins, 2, 400), Some([500, 200, 180, 70]));
-        assert_eq!(resized([500, 200, 150, 100], mins, 3, 300), None);
+        assert_eq!(resized([500, 200, 150, 100, 80], mins, 0, 600), Some([600, 130, 120, 100, 80]));
+        assert_eq!(resized([500, 200, 150, 100, 80], mins, 0, 700), Some([660, 130, 90, 70, 80]));
+        // Date modified grows: Type gives the room; Type grows: Size gives it; Size is the last column with room
+        assert_eq!(resized([500, 200, 150, 100, 80], mins, 1, 250), Some([500, 250, 100, 100, 80]));
+        assert_eq!(resized([500, 200, 150, 100, 80], mins, 2, 300), Some([500, 200, 180, 70, 80]));
+        assert_eq!(resized([500, 200, 150, 100, 80], mins, 2, 400), Some([500, 200, 180, 70, 80]));
+        assert_eq!(resized([500, 200, 150, 100, 80], mins, 3, 300), None);
+        assert_eq!(resized([500, 200, 150, 100, 80], mins, 4, 300), None);
         // a shrink below the minimum stops at the minimum and gives the rest to the next column
-        assert_eq!(resized([500, 200, 150, 100], mins, 1, 50), Some([500, 130, 220, 100]));
-        // whatever the drag, the four widths still sum to the list width
-        for k in 0..3 {
+        assert_eq!(resized([500, 200, 150, 100, 80], mins, 1, 50), Some([500, 130, 220, 100, 80]));
+        // With no availability column (This PC) the freed room goes back to Name, not a hidden width
+        let hidden = [200, 130, 90, 70, 0];
+        assert_eq!(resized([500, 130, 90, 100, 0], hidden, 3, 70), Some([530, 130, 90, 70, 0]));
+        // whatever the drag, the five widths still sum to the list width
+        for k in 0..4 {
             for target in [0, 50, 100, 150, 200, 300, 500, 900] {
-                if let Some(w) = resized([500, 200, 150, 100], mins, k, target) {
-                    assert_eq!(w.iter().sum::<i32>(), 950, "drag {k} to {target}");
+                if let Some(w) = resized([500, 200, 150, 100, 80], mins, k, target) {
+                    assert_eq!(w.iter().sum::<i32>(), 1030, "drag {k} to {target}");
                     assert!(w.iter().zip(mins).all(|(a, b)| *a >= b), "drag {k} to {target}: {w:?}");
                 }
             }
@@ -212,7 +218,7 @@ mod heading_tests {
             let gl = ImageList_Create(thumb(), thumb(), ILC_COLOR32, 4, 4);
             SendMessageW(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, gl as isize);
             ST.with_borrow_mut(|st| st.groups = vec!["Today".into(), "Yesterday".into()]);
-            ST.with_borrow_mut(|st| st.rows = (0..400).map(|i| crate::Row { display_date: None, name: format!("f{i}"), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: i / 200 }).collect());
+            ST.with_borrow_mut(|st| st.rows = (0..400).map(|i| crate::Row { avail: 0, display_date: None, name: format!("f{i}"), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: i / 200 }).collect());
             let paint = || {
                 let screen = GetDC(ptr::null_mut());
                 let dc = CreateCompatibleDC(screen);
@@ -287,7 +293,7 @@ mod heading_tests {
             SendMessageW(list, LVM_INSERTCOLUMNW, 0, &col as *const _ as isize);
             ST.with_borrow_mut(|st| {
                 (st.main_list, st.thumbs, st.dir) = (list, false, "C:\\x".into());
-                st.rows = (0..3).map(|i| crate::Row { display_date: None, name: format!("f{i}"), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: i == 2, grp: -1 }).collect();
+                st.rows = (0..3).map(|i| crate::Row { avail: 0, display_date: None, name: format!("f{i}"), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: i == 2, grp: -1 }).collect();
             });
             SendMessageW(list, LVM_SETITEMCOUNT, 3, 0);
             let selected = || [0, 1, 2].map(|i| SendMessageW(list, LVM_GETITEMSTATE, i, LVIS_SELECTED as isize) != 0);
@@ -448,7 +454,7 @@ mod heading_tests {
             let mut col: LVCOLUMNW = std::mem::zeroed();
             (col.mask, col.cx) = (LVCF_WIDTH, 300);
             for c in 0..4 { SendMessageW(ulist, LVM_INSERTCOLUMNW, c, &col as *const _ as isize); }
-            let rows: Vec<crate::Row> = (0..600).map(|i| crate::Row {
+            let rows: Vec<crate::Row> = (0..600).map(|i| crate::Row { avail: 0,
                 display_date: None,
                 name: if i % 3 == 0 { format!("link_{i}.lnk") } else { format!("doc_{i}.txt") },
                 dir: false, size: 128, time: 0, icon: -1, thumb: -2, hdr: false, grp: i / 150,
@@ -688,6 +694,147 @@ mod heading_tests {
             thumbq::THUMBS.look_at(240, last, false);
             handlers::look_at_row(h, 240);
             assert_eq!(thumbq::THUMBS.view_snapshot(), ((240, last), false), "the visible tail must not wait");
+            thumbq::THUMBS.look_at(view.0, view.1, !near);
+            ST.set(prev);
+            DestroyWindow(h);
+            ImageList_Destroy(himl);
+        }
+    }
+
+    /// A fold changes the split visible set while seed, (first, last), apart, and n stay identical, so
+    /// the generation alone cannot validate the cached screen: the fold fingerprint must invalidate on
+    /// both the look and the drain-retry paths (#4267). Also covers a generation bump at the same seed
+    /// (the pre-bump enumeration must not be restamped unmeasured).
+    #[test]
+    fn fold_change_with_same_seed_and_range_remeasures_the_split_screen() {
+        let _lock = crate::wm::LISTING_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _off = icons_only::force_for_test(false);
+        unsafe {
+            init_scale();
+            let inst = GetModuleHandleW(ptr::null());
+            let h = CreateWindowExW(0, w("STATIC").as_ptr(), ptr::null(), WS_POPUP, 0, 0, 900, 820, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
+            let glist = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | LVS_ICON | LVS_SHAREIMAGELISTS, 0, 0, 820, 760, h, ptr::null_mut(), inst, ptr::null());
+            let himl = ImageList_Create(32, 32, ILC_COLOR32, 4, 4);
+            SendMessageW(glist, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, himl as isize);
+            // Five groups of 72: G0 tail visible above the folded G1, seed block in G2, G4 head
+            // visible below the folded G3 — apart stays true whichever outside group folds.
+            for (i, title) in ["Group0", "Group1", "Group2", "Group3", "Group4"].iter().enumerate() {
+                let mut text = w(title);
+                let mut g: LVGROUP = std::mem::zeroed();
+                g.cbSize = size_of::<LVGROUP>() as u32;
+                g.mask = LVGF_HEADER | LVGF_GROUPID | LVGF_STATE;
+                g.pszHeader = text.as_mut_ptr();
+                g.cchHeader = title.encode_utf16().count() as i32;
+                g.iGroupId = i as i32 + 1;
+                g.stateMask = LVGS_COLLAPSIBLE | LVGS_COLLAPSED;
+                g.state = LVGS_COLLAPSIBLE | if i == 1 || i == 3 { LVGS_COLLAPSED } else { 0 };
+                SendMessageW(glist, LVM_INSERTGROUP, usize::MAX, &g as *const _ as isize);
+            }
+            for i in 0..360usize {
+                let mut text = w(&format!("f{i}"));
+                let mut it: LVITEMW = std::mem::zeroed();
+                it.mask = LVIF_TEXT | LVIF_GROUPID | LVIF_IMAGE;
+                it.iItem = i as i32;
+                it.pszText = text.as_mut_ptr();
+                it.iGroupId = match i { 0..72 => 1, 72..144 => 2, 144..192 => 3, 192..252 => 4, _ => 5 };
+                it.iImage = I_IMAGENONE;
+                SendMessageW(glist, LVM_INSERTITEMW, 0, &it as *const _ as isize);
+            }
+            SendMessageW(glist, LVM_ENABLEGROUPVIEW, 1, 0);
+            let rect_of = |i: i32| { let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() }; SendMessageW(glist, LVM_GETITEMRECT, i as usize, &mut r as *mut _ as isize); r };
+            let target_dy = ((rect_of(71).top + rect_of(252).bottom) / 2 - 380).max(0);
+            SendMessageW(glist, LVM_SCROLL, 0, target_dy as isize);
+            assert_eq!(SendMessageW(glist, LVM_ISITEMVISIBLE, 0, 0), 0, "group 0 head must be scrolled offscreen");
+            assert_ne!(SendMessageW(glist, LVM_ISITEMVISIBLE, 71, 0), 0, "group 0 tail must be visible");
+            assert_ne!(SendMessageW(glist, LVM_ISITEMVISIBLE, 170, 0), 0, "the seed must be visible");
+            assert_ne!(SendMessageW(glist, LVM_ISITEMVISIBLE, 252, 0), 0, "group 4 head must be visible");
+            let pitch = SendMessageW(glist, LVM_GETITEMSPACING, 1, 0) & 0xFFFF;
+            let mut st = sample_state(r"C:\Groups", &["f"; 360]).into_inner();
+            st.list = glist;
+            st.glist = glist;
+            st.thumbs = true;
+            st.grouped_icons = true;
+            st.groups = vec!["Group0".into(), "Group1".into(), "Group2".into(), "Group3".into(), "Group4".into()];
+            st.collapsed.insert("Group1".into());
+            st.collapsed.insert("Group3".into());
+            for r in &mut st.rows { r.thumb = -2; }
+            let prev = ST.replace(st);
+            let (view, near) = thumbq::THUMBS.view_snapshot();
+            let thumb_of = |i: usize| ST.with_borrow(|s| s.rows[i].thumb);
+            let set_thumb = |i: usize, v: i32| ST.with_borrow_mut(|s| s.rows[i].thumb = v);
+            let top_visible_g0 = (0..72).find(|&i| SendMessageW(glist, LVM_ISITEMVISIBLE, i, 0) != 0).expect("group 0 tail visible");
+            handlers::look_at_row(h, 170);
+            assert!(!thumbq::THUMBS.view_snapshot().1, "the split screen must not wait");
+            assert_eq!(thumb_of(71), -1, "the visible group-0 tail is asked through the split enumeration");
+            assert_eq!(thumb_of(252), -1, "the visible group-4 head is asked through the split enumeration");
+
+            // A scroll bumps the generation at the same seed: the pre-bump enumeration (still
+            // containing the seed) must not be restamped under the new generation unmeasured.
+            let snap1 = thumbq::THUMBS.view_snapshot().0;
+            thumbq::THUMBS.prune_era(crate::wm::LISTING.bump());
+            thumbq::THUMBS.look_at(snap1.0, snap1.1, true);
+            set_thumb(top_visible_g0, -2);
+            SendMessageW(glist, LVM_SCROLL, 0, pitch);
+            assert_eq!(SendMessageW(glist, LVM_ISITEMVISIBLE, top_visible_g0, 0), 0, "the scroll took the top group-0 row offscreen");
+            set_thumb(252, -2);
+            MoveWindow(glist, 0, 0, 820, 300, 1); // shrink: the group-4 head leaves the screen, the range changes
+            assert_eq!(SendMessageW(glist, LVM_ISITEMVISIBLE, 252, 0), 0, "the resize took the group-4 head offscreen");
+            handlers::look_at_row(h, 170);
+            let snap2 = thumbq::THUMBS.view_snapshot().0;
+            assert_ne!(snap2, snap1, "the scroll changed the measured range (generation bump at the same seed)");
+            assert_eq!(thumb_of(top_visible_g0), -2, "the now-offscreen row must not be asked from the pre-bump enumeration");
+            assert_eq!(thumb_of(252), -2, "the now-offscreen group-4 head must not be asked from the pre-bump enumeration");
+
+            // Fold group 0: its tail leaves the screen; scroll compensates by the seed item's own
+            // displacement so the seed block lands back at the same range, and group 4 keeps the
+            // screen split. Seed, (first, last), apart, and n unchanged — only the fold moves.
+            MoveWindow(glist, 0, 0, 820, 760, 1);
+            handlers::look_at_row(h, 170);
+            let snap3 = thumbq::THUMBS.view_snapshot().0;
+            thumbq::THUMBS.prune_era(crate::wm::LISTING.bump());
+            thumbq::THUMBS.look_at(snap3.0, snap3.1, true);
+            set_thumb(71, -2);
+            set_thumb(252, -2);
+            // Native-only fold: ST.collapsed is NOT touched by hand - the look's sync from the
+            // native groups is the only thing that may move the fingerprint (#4267).
+            let seed_top_before = rect_of(170).top;
+            let mut fold: LVGROUP = std::mem::zeroed();
+            fold.cbSize = size_of::<LVGROUP>() as u32;
+            fold.mask = LVGF_STATE;
+            fold.stateMask = LVGS_COLLAPSED;
+            fold.state = LVGS_COLLAPSED;
+            assert_eq!(SendMessageW(glist, LVM_SETGROUPINFO, 1, &fold as *const _ as isize), 1, "group IDs are 1-based");
+            assert!(!ST.with_borrow(|s| s.collapsed.contains("Group0")), "State still shows the pre-fold state: native-only fold");
+            SendMessageW(glist, LVM_SCROLL, 0, (rect_of(170).top - seed_top_before) as isize);
+            assert_eq!(SendMessageW(glist, LVM_ISITEMVISIBLE, 71, 0), 0, "the folded group-0 tail left the screen");
+            assert_ne!(SendMessageW(glist, LVM_ISITEMVISIBLE, 170, 0), 0, "the seed is still on screen");
+            handlers::look_at_row(h, 170); // syncs State from the native groups, then fingerprints
+            assert!(ST.with_borrow(|s| s.collapsed.contains("Group0")), "the look synced the native fold into State");
+            assert_eq!(thumbq::THUMBS.view_snapshot(), (snap3, false), "same seed and range: only the fold state changed");
+            assert_eq!(thumb_of(71), -2, "the look must not ask from the pre-fold enumeration");
+            assert_eq!(thumb_of(252), -1, "the look asks the visible group-4 head from the re-measured screen");
+            set_thumb(252, -2);
+            handlers::retry_look(h, &[]); // the drain retry, after its look refresh synced State
+            assert_eq!(thumb_of(71), -2, "the drain retry must not ask from the pre-fold enumeration");
+            assert_eq!(thumb_of(252), -1, "the retry still asks the visible group-4 head from the re-measured screen");
+
+            // Native-only unfold: State still says folded; only the look's sync may move the key,
+            // and the newly visible group-0 tail must be asked through the look path.
+            set_thumb(71, -2);
+            set_thumb(252, -2);
+            let seed_top_before = rect_of(170).top;
+            fold.state = 0;
+            assert_eq!(SendMessageW(glist, LVM_SETGROUPINFO, 1, &fold as *const _ as isize), 1, "group IDs are 1-based");
+            assert!(ST.with_borrow(|s| s.collapsed.contains("Group0")), "State still shows the folded state: native-only unfold");
+            SendMessageW(glist, LVM_SCROLL, 0, (rect_of(170).top - seed_top_before) as isize);
+            assert_ne!(SendMessageW(glist, LVM_ISITEMVISIBLE, 71, 0), 0, "the unfolded group-0 tail is back on screen");
+            assert_ne!(SendMessageW(glist, LVM_ISITEMVISIBLE, 170, 0), 0, "the seed is still on screen");
+            handlers::look_at_row(h, 170);
+            assert!(!ST.with_borrow(|s| s.collapsed.contains("Group0")), "the look synced the native unfold into State");
+            assert_eq!(thumbq::THUMBS.view_snapshot(), (snap3, false), "same seed and range: only the fold state changed");
+            assert_eq!(thumb_of(71), -1, "the look asks the newly unfolded tail from the re-measured screen");
+            assert_eq!(thumb_of(252), -1, "the look still asks the visible group-4 head");
+
             thumbq::THUMBS.look_at(view.0, view.1, !near);
             ST.set(prev);
             DestroyWindow(h);
@@ -1000,9 +1147,7 @@ mod tab_overflow_tests {
                             parts.push(t);
                             if c.right > c.left {
                                 assert!(c.left >= t.left && c.right <= t.right && c.top >= t.top && c.bottom <= t.bottom, "close out of tab: dpi={dpi} cw={cw} n={n} i={i}");
-                                if n > 1 {
-                                    assert_eq!(hit(&l, (c.left + c.right) / 2, (c.top + c.bottom) / 2), CLOSE + i as i32);
-                                }
+                                assert_eq!(hit(&l, (c.left + c.right) / 2, (c.top + c.bottom) / 2), CLOSE + i as i32);
                             }
                             assert_eq!(hit(&l, t.left + 1, (t.top + t.bottom) / 2), TAB + i as i32);
                         }

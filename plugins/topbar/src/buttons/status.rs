@@ -107,6 +107,11 @@ pub(crate) unsafe fn refresh_battery(poll_overlay: bool) {
 pub(crate) fn refresh_status() {
     let n = TICK.get();
     TICK.set(n + 1);
+    // The TaskBar folder can change outside the bar (Explorer pinning, scripts, installers): reload the
+    // pins when it does, instead of leaving the buttons stale until the next start of the bar.
+    if n.is_multiple_of(5) {
+        pins::rescan_if_changed();
+    }
     if !quiet::on() {
         rem::check(); // a reminder that fell due pops up; with "Do not disturb" on it waits
     }
@@ -132,6 +137,9 @@ pub(crate) fn refresh_status() {
         }
         if should_poll_native_toast_host(n, shell_changed) {
             NATIVE_TOAST_HOST.store(detect_native_toast_host(), Relaxed);
+        }
+        if n.is_multiple_of(10) {
+            refresh_rtaskmgr_installed();
         }
         let shell_exp = SHELL_EXPLORER.load(Relaxed);
         let native_host = NATIVE_TOAST_HOST.load(Relaxed);

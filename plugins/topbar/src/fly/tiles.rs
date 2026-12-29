@@ -13,6 +13,7 @@ pub(super) fn size(k: Kind) -> (i32, i32) {
         Kind::Wifi => (360, wifi_rows().2),
         Kind::Bt => (360, bt_rows().2),
         Kind::Mixer => mixer::mixer_size(),
+        Kind::Brightness => displays::panel_size(),
         Kind::Start => (start_w(), start_h()),
         Kind::Menu => (mw(), menu_rows().1),
         Kind::Tools => crate::fly::draw::tools_size(),
@@ -198,8 +199,8 @@ pub(super) fn set_order(o: [u8; TILES as usize]) {
     ORDER.set(Some(o));
     ORDER_OXID.set(Some(crate::mac()));
     let f = order_file();
-    let _ = f.parent().map(std::fs::create_dir_all);
-    let _ = std::fs::write(f, o.map(|i| i.to_string()).join(" "));
+    let _ = f.parent().map(winrust_common::user_fs::create_dir_all);
+    let _ = winrust_common::user_fs::write(f, o.map(|i| i.to_string()).join(" "));
 }
 
 /// Top left of grid place `p`, in unscaled pixels.
@@ -291,5 +292,5 @@ pub(super) fn media_card(w: i32) -> RECT {
 }
 
 pub(super) fn sliders() -> i32 {
-    if BRIGHT.get() >= 0 { 2 } else { 1 }
+    1 + i32::from(BRIGHT.get() >= 0)
 }
