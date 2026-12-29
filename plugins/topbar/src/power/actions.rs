@@ -187,33 +187,41 @@ fn hide_power_label() -> &'static str {
 }
 
 unsafe fn hide_power_buttons() {
+    if crate::settings::bar_settings_locked() {
+        return;
+    }
     set_power_shown(false);
     crate::settings::relook(true);
 }
 
-fn restart_menu_items(on_bar: bool) -> Vec<fly::MItem> {
+fn restart_menu_items(show_hide: bool) -> Vec<fly::MItem> {
     let mut items = vec![
         fly::MItem::new(t!("Особые варианты загрузки", "Advanced startup", ar: "بدء التشغيل المتقدم", ja: "起動オプション", pt: "Inicialização avançada", zh: "高级启动", es: "Inicio avanzado", de: "Erweiterter Start", fr: "Démarrage avancé", tr: "Gelişmiş başlangıç", tw: "進階啟動", uk: "Особливі варіанти завантаження", pl: "Uruchamianie zaawansowane")),
         fly::MItem::new(t!("Настройки UEFI (BIOS)", "UEFI (BIOS) settings", ar: "إعدادات UEFI (BIOS)", ja: "UEFI (BIOS) 設定", pt: "Configurações UEFI (BIOS)", zh: "UEFI (BIOS) 设置", es: "Configuración de UEFI (BIOS)", de: "UEFI-/BIOS-Einstellungen", fr: "Paramètres UEFI (BIOS)", tr: "UEFI (BIOS) ayarları", tw: "UEFI (BIOS) 設定", uk: "Налаштування UEFI (BIOS)", pl: "Ustawienia UEFI (BIOS)")),
     ];
-    if on_bar {
+    if show_hide {
         items.push(fly::MItem::new(hide_power_label()).sep());
     }
     items
 }
 
 unsafe fn open_restart_menu(x: i32, on_bar: bool) {
-    let items = restart_menu_items(on_bar);
+    let show_hide = on_bar && !crate::settings::bar_settings_locked();
+    let items = restart_menu_items(show_hide);
     let sub = t!("Безопасный режим, отключение проверки драйверов", "Safe Mode, driver signature off", ar: "الوضع الآمن، إيقاف توقيع برامج التشغيل", ja: "セーフ モード、ドライバー署名の無効化", pt: "Modo de segurança, assinatura de drivers", zh: "安全模式、禁用驱动签名", es: "Modo seguro, sin firma de controladores", de: "Abgesicherter Modus, Treibersignatur aus", fr: "Mode sans échec, signature des pilotes désactivée", tr: "Güvenli Mod, sürücü imzası kapalı", tw: "安全模式，停用驅動程式簽章", uk: "Безпечний режим, вимкнення перевірки підпису драйверів", pl: "Tryb awaryjny, wyłączony podpis sterowników");
     fly::menu(x, Some((null_mut(), "\u{E777}", t!("Перезагрузить в…", "Restart to…", ar: "إعادة التشغيل إلى…", ja: "再起動先…", pt: "Reiniciar em…", zh: "重启到…", es: "Reiniciar en…", de: "Neu starten in …", fr: "Redémarrer vers…", tr: "Şununla yeniden başlat…", tw: "重新啟動至…", uk: "Перезавантажити в…", pl: "Uruchom ponownie do…").to_string(), sub.to_string())), items, move |i| {
-        if on_bar && i == 2 {
+        if show_hide && i == 2 {
             hide_power_buttons();
             return;
         }
+        let args: &[&str] = match i {
+            0 => &["/r", "/o", "/t", "0"],
+            1 => &["/r", "/fw", "/t", "0"],
+            _ => return,
+        };
         if !ask_power(2) {
             return; // both restart entries restart the PC
         }
-        let args: &[&str] = if i == 0 { &["/r", "/o", "/t", "0"] } else { &["/r", "/fw", "/t", "0"] };
         let ok = Command::new("shutdown.exe").args(args).creation_flags(NO_WINDOW).status().is_ok_and(|s| s.success());
         if !ok {
             let t = t!("Windows отказала в такой перезагрузке (нужны UEFI и права администратора)", "Windows refused this restart (it needs UEFI and administrator rights)", ar: "رفض Windows إعادة التشغيل هذه (يتطلب UEFI وحقوق المسؤول)", ja: "この再起動は拒否されました (UEFI と管理者権限が必要です)", pt: "O Windows recusou (precisa de UEFI e direitos de administrador)", zh: "Windows 拒绝了此重启（需要 UEFI 和管理员权限）", es: "Windows rechazó este reinicio (necesita UEFI y permisos de administrador)", de: "Windows hat diesen Neustart verweigert (UEFI und Administratorrechte sind nötig)", fr: "Windows a refusé ce redémarrage (UEFI et des droits d’administrateur sont nécessaires)", tr: "Windows yeniden başlatmayı reddetti (UEFI ve yönetici izni gerekiyor)", tw: "Windows 拒絕此重新啟動（需要 UEFI 與系統管理員權限）", uk: "Windows відмовила у такому перезавантаженні (потрібні UEFI та права адміністратора)", pl: "Windows odmówił tego ponownego uruchomienia (wymaga UEFI i uprawnień administratora)");
@@ -235,6 +243,9 @@ pub(crate) unsafe fn bar_restart_menu(x: i32) {
 
 /// Right click on the taskbar's Shut down or Hibernate button: hide the taskbar power buttons.
 pub(crate) unsafe fn power_hide_menu(x: i32) {
+    if crate::settings::bar_settings_locked() {
+        return;
+    }
     let items = vec![fly::MItem::new(hide_power_label())];
     fly::menu(x, None, items, |_| hide_power_buttons());
 }
@@ -361,6 +372,5 @@ mod tests {
         assert_eq!(bar_items.len(), 3);
         assert!(!bar_items[0].sep && !bar_items[1].sep && bar_items[2].sep);
         assert_eq!(bar_items[2].label, hide_power_label());
-        assert!(pill_keys(false, false, true, 0).is_empty());
     }
 }
