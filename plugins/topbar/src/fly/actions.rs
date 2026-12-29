@@ -144,9 +144,11 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
             }
         },
         Act::BtScan => {
-            BT_SCAN_SPIN.set(now_ms());
-            bt_devices_changed();
-            InvalidateRect(FH.get(), null(), 0);
+            close();
+            AllowSetForegroundWindow(u32::MAX);
+            if !crate::winrust_settings().is_some_and(|exe| winrust_common::launch::executable_args(&exe, &["bluetooth", "--find"])) {
+                winrust_common::settings::open_native("ms-settings:bluetooth");
+            }
         }
         Act::BtDev(i) => {
             let dev = BT_DEVS.with_borrow(|d| d.get(i).cloned());

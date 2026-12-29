@@ -19,14 +19,16 @@ pub enum Doing {
     Removing,
 }
 
-/// The search for devices in range, and whether its list is unfolded.
+/// The picker can open before the first radio read, or while Bluetooth is off.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Search {
     #[default]
     Folded,
+    Waiting,
     Running,
-    Stopped, // before its end: a pairing began, or the window was minimized
+    Stopped,
     Ended,
+    Incomplete, // a watcher failed to start or aborted
 }
 
 pub(super) fn low_energy(id: &str) -> bool {

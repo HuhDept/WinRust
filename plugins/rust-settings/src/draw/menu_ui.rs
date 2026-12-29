@@ -77,9 +77,9 @@ pub(crate) unsafe fn paint_item(mem: HDC, ink: &mut Ink, a: &App, t: &Theme, r: 
         let (glyph, color) = if bt.is_none() { ("\u{E8B7}", t.fg) } else { ("\u{E74D}", if armed { t.bad } else { t.dim }) };
         unsafe { side_button(ink, mem, r, inner.right, t, a.dpi, glyph, color) };
     } else {
-        // an unfolded list points down; a finished default shows a check; a row that still needs setup keeps the arrow
         let (glyph, icon_ink) = match default {
-            _ if matches!(cmd, Cmd::BtScan(true)) => ("\u{E70D}", t.dim),
+            _ if matches!(cmd, Cmd::BtStop) => ("\u{E711}", t.dim),
+            _ if matches!(cmd, Cmd::BtScan) => (if bt::picker_open() { "\u{E72C}" } else { "\u{E710}" }, t.accent),
             Some(true) => ("\u{E73E}", color),
             Some(false) => ("\u{E76C}", color),
             None => ("\u{E76C}", t.dim),

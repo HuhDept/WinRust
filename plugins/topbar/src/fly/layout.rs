@@ -114,7 +114,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                     }
                 }
             });
-            let hdr = detail_header::detail_header_rects(w, detail_header::bt_back(), false, BT_ON.get() == Some(true));
+            let hdr = detail_header::detail_header_rects(w, detail_header::bt_back(), false, BT_ON.get().is_some());
             if let Some([l, t, ri, b]) = hdr.back { v.push((r(l, t, ri, b), Act::BtBack)); }
             v.push((r(hdr.switch[0], hdr.switch[1], hdr.switch[2], hdr.switch[3]), Act::BtSwitch));
             if let Some([l, t, ri, b]) = hdr.scan { v.push((r(l, t, ri, b), Act::BtScan)); }

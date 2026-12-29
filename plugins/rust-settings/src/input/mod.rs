@@ -217,6 +217,12 @@ pub(super) fn ping() {
     unsafe { PostMessageW(MAIN.load(std::sync::atomic::Ordering::Relaxed) as HWND, WM_REFRESH, 0, 0) };
 }
 
+/// A launch from the dock and a click in Settings should both show the first result, even on a scrolled page.
+pub(super) fn find_bluetooth() {
+    APP.with_borrow_mut(|a| (a.scroll, a.hover, a.keyed, a.found, a.armed) = (0, None, None, None, None));
+    bt::find(ping_page);
+}
+
 /// The same without the overview, for what comes many times and does not show there (a device found nearby).
 pub(super) fn ping_page() {
     unsafe { PostMessageW(MAIN.load(std::sync::atomic::Ordering::Relaxed) as HWND, WM_REFRESH, 1, 0) };

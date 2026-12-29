@@ -20,7 +20,7 @@ pub(in crate::fly::draw) unsafe fn paint_bt(dc: HDC, k: Kind, w: i32, f_txt: HFO
     } else {
         None
     };
-    let hdr = detail_header::detail_header_rects(w, detail_header::bt_back(), sub.is_some(), on);
+    let hdr = detail_header::detail_header_rects(w, detail_header::bt_back(), sub.is_some(), BT_ON.get().is_some());
     if let Some([l, t, ri, b]) = hdr.back {
         let br = r(l, t, ri, b);
         g(Act::BtBack, br, card, mix(card, pal().text, 0.1), sc(32));
@@ -36,14 +36,8 @@ pub(in crate::fly::draw) unsafe fn paint_bt(dc: HDC, k: Kind, w: i32, f_txt: HFO
     if let Some([l, t, ri, b]) = hdr.scan {
         let b = r(l, t, ri, b);
         g(Act::BtScan, b, card, mix(card, pal().text, 0.1), sc(32));
-        let since = now_ms().saturating_sub(BT_SCAN_SPIN.get());
-        if since < 1500 {
-            spinner(dc, b, pal().accent, (since % 900) as f32 * 0.4);
-            BUSY.set(true);
-        } else {
-            SelectObject(dc, f_glyph);
-            text(dc, "\u{E72C}", b, icon_ink(), DT_CENTER);
-        }
+        SelectObject(dc, f_glyph);
+        text(dc, "\u{E710}", b, icon_ink(), DT_CENTER);
     }
     let sw = r(hdr.switch[0], hdr.switch[1], hdr.switch[2], hdr.switch[3]);
     detail_switch(dc, sw, card, on, 1_500_001);
