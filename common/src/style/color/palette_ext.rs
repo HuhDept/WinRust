@@ -44,6 +44,12 @@ pub struct ExtendedPalette {
     pub titlebar_active_fg: Rgba8,
     pub titlebar_inactive_bg: Rgba8,
     pub titlebar_inactive_fg: Rgba8,
+    // Taskbar (separate surface from window titlebar)
+    pub taskbar_bg: Rgba8,
+    pub taskbar_fg: Rgba8,
+    pub taskbar_systray_bg: Rgba8,
+    pub taskbar_start_btn_bg: Rgba8,
+    pub taskbar_btn_border: Rgba8,
     // Close button
     pub close_default_bg: Rgba8,
     pub close_hover_bg: Rgba8,
@@ -157,12 +163,19 @@ impl ExtendedPalette {
         let (semantic_success, semantic_success_bg, semantic_info, semantic_warning, semantic_warning_bg, semantic_error, semantic_error_bg) =
             semantic_tokens(light);
 
+        let taskbar_bg = window_client;
+        let taskbar_fg = text_primary;
+        let taskbar_systray_bg = dialog_surface;
+        let taskbar_start_btn_bg = control_rest;
+        let taskbar_btn_border = stroke_default;
+
         Self {
             window_client, dialog_surface, elevated_pane, layer_default, card_default, smoke_scrim,
             control_rest, control_hover, control_pressed, control_disabled,
             subtle_hover, subtle_pressed, stroke_default, stroke_secondary, divider,
             text_primary, text_secondary, text_tertiary, text_disabled, on_accent,
             titlebar_active_bg, titlebar_active_fg, titlebar_inactive_bg, titlebar_inactive_fg,
+            taskbar_bg, taskbar_fg, taskbar_systray_bg, taskbar_start_btn_bg, taskbar_btn_border,
             close_default_bg,
             close_hover_bg: Rgba8::opaque(196, 43, 28),
             close_pressed_bg: Rgba8::opaque(178, 39, 25),
@@ -200,7 +213,9 @@ impl ExtendedPalette {
     pub fn from_system_high_contrast(hc: SystemHighContrastPalette) -> Self {
         let (window, window_text) = (hc.window.to_rgba8(), hc.window_text.to_rgba8());
         let (highlight, highlight_text) = (hc.highlight.to_rgba8(), hc.highlight_text.to_rgba8());
-        let (gray_text, btn_face, hotlight) = (hc.gray_text.to_rgba8(), hc.btn_face.to_rgba8(), hc.hotlight.to_rgba8());
+        let (gray_text, btn_face, btn_text, hotlight) = (
+            hc.gray_text.to_rgba8(), hc.btn_face.to_rgba8(), hc.btn_text.to_rgba8(), hc.hotlight.to_rgba8(),
+        );
         Self {
             window_client: window, dialog_surface: window, elevated_pane: btn_face,
             layer_default: window, card_default: btn_face, smoke_scrim: Rgba8::new(0, 0, 0, 200),
@@ -211,6 +226,8 @@ impl ExtendedPalette {
             text_disabled: gray_text, on_accent: highlight_text,
             titlebar_active_bg: highlight, titlebar_active_fg: highlight_text,
             titlebar_inactive_bg: window, titlebar_inactive_fg: gray_text,
+            taskbar_bg: btn_face, taskbar_fg: btn_text, taskbar_systray_bg: btn_face,
+            taskbar_start_btn_bg: btn_face, taskbar_btn_border: btn_text,
             close_default_bg: btn_face, close_hover_bg: highlight,
             close_pressed_bg: highlight, close_hover_glow: Rgba8::new(0, 0, 0, 0),
             semantic_success: hotlight, semantic_success_bg: window, semantic_info: hotlight,
