@@ -63,7 +63,7 @@ fn default_preset(style: Style, light: bool) -> ThemePreset {
             show_favorites: true,
             show_recent: true,
             show_links: true,
-            show_vpn_tile: false,
+            show_vpn_tile: true,
         },
         extras: ShellExtras {
             dock_shelf: false,
@@ -168,6 +168,7 @@ pub fn preset_for(style: Style) -> ThemePreset {
             p.bar.floating = true;
             p.start.mode = StartMenuKind::Mac;
             p.start.logo = StartLogoKind::Mac;
+            p.start.show_vpn_tile = false;
             p.extras.dock_shelf = true;
             p
         }
@@ -227,6 +228,7 @@ mod tests {
             assert_eq!(p.bar.tools_placement == ToolsPlacement::Win7Dropdown, s.is_win7(), "win7 tools mismatch for {s:?}");
             assert_eq!(p.bar.show_desktop_sliver, s.is_win7(), "show_desktop_sliver mismatch for {s:?}");
             assert_eq!(p.bar.gear_on_bar, !s.is_win7(), "gear_on_bar mismatch for {s:?}");
+            assert_eq!(p.start.show_vpn_tile, s != Style::Mac, "show_vpn_tile mismatch for {s:?}");
 
             // Static light styles match Style::light() directly; Adaptive/WallpaperDynamic default dark in pure preset.
             if p.palette.source == PaletteSource::Static {

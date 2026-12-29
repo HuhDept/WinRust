@@ -358,7 +358,7 @@ mod tests {
         }
 
         assert!(
-            !crate::mac() && style() != i18n::style::Style::Win7,
+            !crate::start_mac() && !crate::start_win7(),
             "isolated child must use default Windows style"
         );
         let prefs = crate::start_prefs::current();

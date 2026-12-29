@@ -90,7 +90,7 @@ pub(in crate::fly) fn mac_search_rects(w: i32, show_kbd: bool) -> ([i32; 4], [i3
 }
 
 pub(in crate::fly) fn start_kbd_rect(w: i32) -> RECT {
-    if crate::mac() {
+    if crate::start_mac() {
         let [l, t, ri, b] = mac_search_rects(w, true).2.unwrap();
         r(l, t, ri, b)
     } else {
@@ -125,13 +125,13 @@ fn fav_full() -> i32 { if fav_show() { FAV_H + FAV_ROW * (fav_rows() - 1) } else
 // The macOS style's Start: narrower, rows a little lower, the list led by the recent apps under a caption, and a
 // column of places and tools at its right while nothing is typed.
 /// Start's width in logical px.
-pub(in crate::fly) fn start_w() -> i32 { if crate::start_win7() { win7::WIN7_W } else if crate::mac() { 500 } else { 560 + phone::panel_w() } }
+pub(in crate::fly) fn start_w() -> i32 { if crate::start_win7() { win7::WIN7_W } else if crate::start_mac() { 500 } else { 560 + phone::panel_w() } }
 /// One row of the list.
-pub(super) fn row_h() -> i32 { if crate::mac() { 36 } else { 40 } }
+pub(super) fn row_h() -> i32 { if crate::start_mac() { 36 } else { 40 } }
 /// Start's height below its app list.
-pub(in crate::fly) fn foot() -> i32 { if crate::mac() { 72 } else { START_FOOT } }
+pub(in crate::fly) fn foot() -> i32 { if crate::start_mac() { 72 } else { START_FOOT } }
 /// The caption over the list ("Recent", "All apps").
-pub(in crate::fly) fn cap_h() -> i32 { if crate::mac() && QUERY.with_borrow(|q| q.is_empty()) { CAP_H } else { 0 } }
+pub(in crate::fly) fn cap_h() -> i32 { if crate::start_mac() && QUERY.with_borrow(|q| q.is_empty()) { CAP_H } else { 0 } }
 pub(super) const CAP_H: i32 = 26;
 /// Rows of the list the macOS style is as tall as, with nothing typed.
 const MAC_ROWS: i32 = 8;
@@ -152,9 +152,15 @@ pub(in crate::fly) fn win7_links(h: i32) -> Vec<usize> {
     v.truncate(n);
     v
 }
-/// The column is there in the macOS style while nothing is typed (results take the whole width) and Start is a list.
+/// Pure rule for Start's side links column: active in `Mac` Start layout when enabled by override or resolved preset + glass links.
+pub(in crate::fly) fn links_enabled_for(start_mac: bool, resolved_show_links: bool, override_show_links: Option<bool>, glass_links: u32) -> bool {
+    start_mac && override_show_links.unwrap_or(resolved_show_links && glass_links != 0)
+}
+/// The column is there in the macOS Start layout while nothing is typed (results take the whole width) and Start is a list.
 pub(in crate::fly) fn links_on() -> bool {
-    crate::mac() && i18n::style::glass_cfg().links != 0 && QUERY.with_borrow(|q| q.is_empty()) && !grid()
+    let r = i18n::style::resolved_bar();
+    let ov = i18n::style::user_overrides();
+    links_enabled_for(crate::start_mac(), r.show_links, ov.show_links, i18n::style::glass_cfg().links) && QUERY.with_borrow(|q| q.is_empty()) && !grid()
 }
 /// Where the app list ends at the right.
 pub(in crate::fly) fn list_right(w: i32) -> i32 { if links_on() { w - SIDE_W - 8 } else { w - 12 } }
@@ -238,7 +244,7 @@ pub(in crate::fly) fn start_h() -> i32 {
         let hi = room.min(win7::WIN7_MAX_H);
         return hi.max(win7::WIN7_MIN_H.min(hi)).max(1);
     }
-    if crate::mac() {
+    if crate::start_mac() {
         // as tall as its favourites and eight rows under their caption need (ten links fit beside those); the same
         // while a search is typed
         let top = 66 + (if store_on() { 62 } else { 0 }) + fav_full();

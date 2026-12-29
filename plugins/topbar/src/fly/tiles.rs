@@ -5,7 +5,7 @@ use super::*;
 
 pub(super) fn size(k: Kind) -> (i32, i32) {
     match k {
-        Kind::Quick if crate::mac() => (QW, sl_top() + 44 * sliders() + Q_OUT + 6 + 60 + 10 + 36 + QM),
+        Kind::Quick if crate::liquid_bar() => (QW, sl_top() + 44 * sliders() + Q_OUT + 6 + 60 + 10 + 36 + QM),
         Kind::Quick => (360, sl_top() + 44 * sliders() + OUTPUT_H + 12 + (MEDIA_H - 8) + 12 + 48),
         Kind::Volume => draw::volume_size(),
         Kind::Cal if CAL_MINI.get() => (mz(CAL_W), mz(CAL_H)), // the month alone, from the island's date
@@ -31,6 +31,11 @@ pub(super) struct TileCaps {
     pub rotation: bool,
 }
 
+/// Whether the VPN Quick Settings tile is visible for the current hardware and resolved theme.
+pub(super) fn vpn_tile_visible(has_vpn: bool, resolved_show_vpn_tile: bool) -> bool {
+    has_vpn && resolved_show_vpn_tile
+}
+
 pub(super) fn tile_caps() -> TileCaps {
     TileCaps {
         wifi: crate::quick::has_wifi(),
@@ -38,7 +43,7 @@ pub(super) fn tile_caps() -> TileCaps {
         airplane: crate::quick::has_airplane(),
         hotspot: crate::quick::has_hotspot(),
         // not on the glass panel: its row of round switches has room for five
-        vpn: crate::quick::has_vpn() && !crate::mac(),
+        vpn: vpn_tile_visible(crate::quick::has_vpn(), i18n::style::resolved_bar().show_vpn_tile),
         rotation: crate::quick::rotation_supported(),
     }
 }
@@ -81,9 +86,23 @@ pub(super) unsafe fn spinner(dc: HDC, b: RECT, color: u32, angle: f32) {
     GdipDeleteGraphics(g);
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum TilesSource {
+    Canonical,
+    LegacyOxid,
+}
+
+/// Picks which tile-order file to read: always prefers canonical `tiles.txt`, falling back once to legacy `tiles-oxid.txt`.
+pub(super) fn pick_tiles_source(tiles_exists: bool, legacy_oxid_exists: bool) -> TilesSource {
+    if tiles_exists || !legacy_oxid_exists { TilesSource::Canonical } else { TilesSource::LegacyOxid }
+}
+
 pub(super) fn order_file() -> std::path::PathBuf {
-    // the glass style's panel has places of two kinds, so its order is its own
-    std::path::PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join(if crate::mac() { r"WinRust\tiles-oxid.txt" } else { r"WinRust\tiles.txt" })
+    std::path::PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join(r"WinRust\tiles.txt")
+}
+
+fn legacy_oxid_order_file() -> std::path::PathBuf {
+    std::path::PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join(r"WinRust\tiles-oxid.txt")
 }
 
 // ---------- the Control Center of the glass style ----------
@@ -114,12 +133,12 @@ pub(super) fn round_rows(visible_count: usize) -> i32 {
 
 /// The first slider's row.
 pub(super) fn sl_top() -> i32 {
-    if crate::mac() { Q_ROUND_Y + Q_ROUND.1 * round_rows(visible_tiles().len()) + 6 } else { 16 + TILE_DY * tile_rows_for(visible_tiles().len()) + 4 }
+    if crate::liquid_bar() { Q_ROUND_Y + Q_ROUND.1 * round_rows(visible_tiles().len()) + 6 } else { 16 + TILE_DY * tile_rows_for(visible_tiles().len()) + 4 }
 }
 
 /// Width and height of the tile in grid place `p`, unscaled.
 pub(super) fn slot_size(p: usize) -> (i32, i32) {
-    if !crate::mac() { (TILE_W, TILE_H) } else if p < 4 { Q_WIDE } else { Q_ROUND }
+    if !crate::liquid_bar() { (TILE_W, TILE_H) } else if p < 4 { Q_WIDE } else { Q_ROUND }
 }
 
 /// Non-Oxid tile sub-rectangles at logical top-left `(l, t)`: icon badge, corner button and VPN quit cross.
@@ -144,7 +163,7 @@ pub(super) fn more_rect(id: u8) -> Option<(RECT, Act)> {
     let a = more(id)?;
     let p = visible_tiles().iter().position(|&x| x == id)?;
     let (l, t) = slot(p);
-    if !crate::mac() {
+    if !crate::liquid_bar() {
         return Some((tile_more_rect(l, t), a));
     }
     if p >= 4 && id == 7 { return Some((night_arrow(l, t), a)); }
@@ -157,7 +176,7 @@ pub(super) fn night_arrow(l: i32, t: i32) -> RECT {
 
 /// The VPN tile's cross, while Mullvad is left running with the VPN off.
 pub(super) fn vpn_quit_rect(id: u8) -> Option<(RECT, Act)> {
-    let (l, t) = tile_at(id).filter(|_| id == 9 && !crate::mac() && crate::quick::vpn_left_open())?;
+    let (l, t) = tile_at(id).filter(|_| id == 9 && !crate::liquid_bar() && crate::quick::vpn_left_open())?;
     Some((tile_vpn_quit_rect(l, t), Act::VpnQuit))
 }
 
@@ -191,13 +210,19 @@ thread_local! {
 }
 
 pub(super) fn order() -> [u8; TILES as usize] {
-    let oxid = crate::mac();
+    let oxid = crate::liquid_bar();
     if ORDER_OXID.get() == Some(oxid) {
         if let Some(o) = ORDER.get() {
             return o;
         }
     }
-    let saved = std::fs::read_to_string(order_file()).unwrap_or_default();
+    let canonical = order_file();
+    let legacy = legacy_oxid_order_file();
+    let src = match pick_tiles_source(canonical.exists(), legacy.exists()) {
+        TilesSource::Canonical => canonical,
+        TilesSource::LegacyOxid => legacy,
+    };
+    let saved = std::fs::read_to_string(src).unwrap_or_default();
     let o = if oxid { order_from(&saved, Q_ORDER) } else { parse_order(&saved) };
     ORDER.set(Some(o));
     ORDER_OXID.set(Some(oxid));
@@ -206,7 +231,7 @@ pub(super) fn order() -> [u8; TILES as usize] {
 
 pub(super) fn set_order(o: [u8; TILES as usize]) {
     ORDER.set(Some(o));
-    ORDER_OXID.set(Some(crate::mac()));
+    ORDER_OXID.set(Some(crate::liquid_bar()));
     let f = order_file();
     let _ = f.parent().map(winrust_common::user_fs::create_dir_all);
     let _ = winrust_common::user_fs::write(f, o.map(|i| i.to_string()).join(" "));
@@ -214,7 +239,7 @@ pub(super) fn set_order(o: [u8; TILES as usize]) {
 
 /// Top left of grid place `p`, in unscaled pixels.
 pub(super) fn slot(p: usize) -> (i32, i32) {
-    if !crate::mac() {
+    if !crate::liquid_bar() {
         (16 + TILE_DX * (p % 3) as i32, 16 + TILE_DY * (p / 3) as i32)
     } else if p < 4 {
         (QM + (Q_WIDE.0 + 8) * (p % 2) as i32, QM + (Q_WIDE.1 + 8) * (p / 2) as i32)
@@ -292,7 +317,7 @@ pub(super) unsafe fn tiles_drawn() -> [(i32, i32); TILES as usize] {
 
 /// The player card: under the sliders, above the footer.
 pub(super) fn media_card(w: i32) -> RECT {
-    if crate::mac() {
+    if crate::liquid_bar() {
         let t = sl_top() + 44 * sliders() + Q_OUT + 6;
         return r(QM, t, w - QM, t + 60);
     }
