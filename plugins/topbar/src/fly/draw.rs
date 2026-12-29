@@ -77,16 +77,13 @@ pub(super) unsafe fn fill_outline_alpha(dc: HDC, rc: RECT, fill_argb: u32, strok
     if w <= 0.0 || h <= 0.0 {
         return;
     }
-    let mut g: *mut GpGraphics = null_mut();
-    if GdipCreateFromHDC(dc, &mut g) != 0 || g.is_null() {
-        return;
-    }
+    let Some(canvas) = winrust_common::style::Gdip::on(dc) else { return };
+    let g = canvas.raw();
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
     GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
     let (x, y, d) = (rc.left as f32, rc.top as f32, (rad as f32).min(w).min(h).max(1.0));
     let mut path: *mut GpPath = null_mut();
     if GdipCreatePath(FillModeAlternate, &mut path) != 0 || path.is_null() {
-        GdipDeleteGraphics(g);
         return;
     }
     GdipAddPathArc(path, x, y, d, d, 180.0, 90.0);
@@ -109,7 +106,6 @@ pub(super) unsafe fn fill_outline_alpha(dc: HDC, rc: RECT, fill_argb: u32, strok
         }
     }
     GdipDeletePath(path);
-    GdipDeleteGraphics(g);
 }
 
 // The open panel's picture and fonts, kept between its frames; released when it closes.
@@ -132,12 +128,13 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     if !canvas.resize(wdc, cr.right, cr.bottom, needs_dib) { EndPaint(hw, &ps); return; }
     let (dc, bits) = (canvas.dc, canvas.bits);
     let clean = SaveDC(dc); // a painter may leave a clip or colours behind
-    if k == Kind::Start && !glass {
+    SetLayout(dc, winrust_common::backbuf::layout_for(wdc));
+    if k == Kind::Start && !glass && !crate::rtl::mirrored(hw) {
         // only what is out of date is drawn: under a moving pointer, a few rows (glass is presented as a whole)
         IntersectClipRect(dc, ps.rcPaint.left, ps.rcPaint.top, ps.rcPaint.right, ps.rcPaint.bottom);
     }
     PatBlt(dc, 0, 0, cr.right, cr.bottom, BLACKNESS); // the smooth corners blend with what is under them
-    let _frame = (glass || matches!(k, Kind::Quick | Kind::Volume)).then(|| crate::liquid::frame(dc, bits, cr.right, cr.bottom));
+    let _frame = (glass || !crate::rtl::mirrored(hw) && matches!(k, Kind::Quick | Kind::Volume)).then(|| crate::liquid::frame(dc, bits, cr.right, cr.bottom));
     if let Some(look) = menus::desktop::current(k) {
         look.paint(&mut canvas, cr);
     } else {

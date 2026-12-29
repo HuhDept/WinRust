@@ -62,7 +62,7 @@ pub(crate) unsafe fn pick_file(owner: HWND, save: bool, filter_text: &str, exten
 /// A small message under the saved looks' own name (what the import and the export tell the user).
 unsafe fn look_msg(text: &str, flags: u32) {
     use windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW;
-    MessageBoxW(WIN.get(), wide(text).as_ptr(), wide(tr!("topbar.saved_looks")).as_ptr(), flags);
+    MessageBoxW(WIN.get(), wide(text).as_ptr(), wide(tr!("topbar.saved_looks")).as_ptr(), winrust_common::message_flags() | flags);
 }
 
 /// Writes every saved look to one text file (the same lines `themes.txt` carries), so the set travels between

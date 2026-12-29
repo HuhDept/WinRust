@@ -11,7 +11,7 @@ pub(super) fn put(name: &str, value: u32) {
     if !i18n::reg::set_dword(KEY, name, value) {
         unsafe {
             MessageBoxW(WIN.get(), wide(tr!("topbar.could_not_save_setting")).as_ptr(),
-                wide(title()).as_ptr(), MB_ICONERROR);
+                wide(title()).as_ptr(), winrust_common::message_flags() | MB_ICONERROR);
         }
     }
 }

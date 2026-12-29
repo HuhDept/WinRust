@@ -19,11 +19,12 @@ pub(crate) fn scale() -> f32 {
 pub(crate) unsafe fn paint(hwnd: HWND) {
     let mut ps: PAINTSTRUCT = zeroed();
     let hdc = BeginPaint(hwnd, &mut ps);
+    SetLayout(hdc, 0); // the layout below mirrors itself
     let mut rc: RECT = zeroed();
     GetClientRect(hwnd, &mut rc);
     let (cw, ch) = (rc.right, rc.bottom);
     let mem = CreateCompatibleDC(hdc);
-    let bmp = CreateCompatibleBitmap(hdc, cw, ch);
+    let bmp = winrust_common::backbuf::bitmap(hdc, cw, ch);
     let ob = SelectObject(mem, bmp);
     let s = scale();
     let bgb = CreateSolidBrush(BG);
@@ -32,7 +33,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let mut g = null_mut::<GpGraphics>();
     GdipCreateFromHDC(mem, &mut g);
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
-    let ui = Ui { dc: mem, g, s };
+    let ui = Ui { dc: mem, g, s, width: cw as f32 / s, rtl: winrust_common::lang().is_rtl() };
     let w = cw as f32 / s;
     let hover = HOVER.get();
     let hot = |id: usize| hover == Some(id);

@@ -20,7 +20,7 @@ pub(super) unsafe fn open_menu(x: i32) {
     let list = devices::list();
     if list.is_empty() {
         let msg = tr!("topbar.no_devices_to_remove_safely");
-        MessageBoxW(null_mut(), wide(msg).as_ptr(), wide(&title()).as_ptr(), MB_OK | MB_ICONINFORMATION);
+        MessageBoxW(null_mut(), wide(msg).as_ptr(), wide(&title()).as_ptr(), winrust_common::message_flags() | MB_OK | MB_ICONINFORMATION);
         return;
     }
     let rows = list.iter().map(row).collect();
@@ -46,7 +46,7 @@ fn remove(d: &Device) {
         return;
     }
     let msg = trf!("topbar.could_not_eject_close_any_programs_or_wi", d.name);
-    unsafe { MessageBoxW(null_mut(), wide(&msg).as_ptr(), wide(&title()).as_ptr(), MB_OK | MB_ICONWARNING | MB_SETFOREGROUND) };
+    unsafe { MessageBoxW(null_mut(), wide(&msg).as_ptr(), wide(&title()).as_ptr(), winrust_common::message_flags() | MB_OK | MB_ICONWARNING | MB_SETFOREGROUND) };
 }
 
 #[test]

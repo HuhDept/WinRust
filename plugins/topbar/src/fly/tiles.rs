@@ -66,10 +66,9 @@ pub(super) fn tile_rows_for(visible_count: usize) -> i32 {
 
 /// Three quarters of a ring, starting at `angle` degrees, in the middle of `b`.
 pub(super) unsafe fn spinner(dc: HDC, b: RECT, color: u32, angle: f32) {
-    let mut g: *mut GpGraphics = null_mut();
-    if GdipCreateFromHDC(dc, &mut g) != 0 || g.is_null() {
-        return;
-    }
+    let Some(canvas) = winrust_common::style::Gdip::on(dc) else { return };
+    canvas.upright((b.left + b.right) as f32 / 2.0); // it turns clockwise
+    let g = canvas.raw();
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
     let mut pen: *mut GpPen = null_mut();
     GdipCreatePen1(0xFF00_0000 | (color & 255) << 16 | (color & 0xFF00) | (color >> 16 & 255), sc(2) as f32, UnitPixel, &mut pen);
@@ -78,7 +77,6 @@ pub(super) unsafe fn spinner(dc: HDC, b: RECT, color: u32, angle: f32) {
     let d = sc(16) as f32;
     GdipDrawArc(g, pen, (b.left + b.right) as f32 / 2.0 - d / 2.0, (b.top + b.bottom) as f32 / 2.0 - d / 2.0, d, d, angle, 270.0);
     GdipDeletePen(pen);
-    GdipDeleteGraphics(g);
 }
 
 pub(super) fn order_file() -> std::path::PathBuf {

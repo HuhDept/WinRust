@@ -93,6 +93,98 @@ pub mod vulkan;
 pub mod wallpaper;
 pub mod window_list;
 pub mod wintools;
+
+/// Reading order and alignment of a `MessageBoxW`, to be OR-ed into its flags.
+pub fn message_flags() -> u32 {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MB_RIGHT, MB_RTLREADING};
+    if lang().is_rtl() { MB_RTLREADING | MB_RIGHT } else { 0 }
+}
+
+/// Let Windows lay out popup menus, including submenus and check marks, in reading order.
+pub fn popup_layout() -> u32 {
+    if lang().is_rtl() { windows_sys::Win32::UI::WindowsAndMessaging::TPM_LAYOUTRTL } else { 0 }
+}
+
+/// The arrow key `vk` as a view laid out from left to right should read it: in a mirrored window Left and Right
+/// trade places, so each arrow still moves the way it points on screen. Not for moving a text caret.
+///
+/// # Safety
+/// `hwnd` must be a valid window.
+pub unsafe fn visual_arrow(hwnd: windows_sys::Win32::Foundation::HWND, vk: u16) -> u16 {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_LEFT, VK_RIGHT};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongW, WS_EX_LAYOUTRTL};
+    if !matches!(vk, VK_LEFT | VK_RIGHT) || unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32 & WS_EX_LAYOUTRTL == 0 {
+        return vk;
+    }
+    if vk == VK_LEFT { VK_RIGHT } else { VK_LEFT }
+}
+
+/// Segoe's chevrons and back and forward arrows point along the layout: a mirrored DC moves them without turning
+/// them, so they are swapped here.
+///
+/// # Safety
+/// `dc` is a valid DC.
+pub unsafe fn pointing(dc: windows_sys::Win32::Graphics::Gdi::HDC, glyph: &str) -> &str {
+    use windows_sys::Win32::Graphics::Gdi::{GDI_ERROR, GetLayout, LAYOUT_RTL};
+    let layout = unsafe { GetLayout(dc) };
+    if layout == GDI_ERROR as u32 || layout & LAYOUT_RTL == 0 {
+        return glyph;
+    }
+    match glyph {
+        "\u{E76B}" => "\u{E76C}",
+        "\u{E76C}" => "\u{E76B}",
+        "\u{E72B}" => "\u{E72A}",
+        "\u{E72A}" => "\u{E72B}",
+        g => g,
+    }
+}
+
+/// What to OR into a plain `DrawTextW` so that `text` reads the right way on `dc` in a right-to-left language.
+/// On a mirrored DC the default is already right-to-left (`C:` would come out as `:C`), and `DT_RTLREADING` there
+/// turns it back to left-to-right.
+///
+/// # Safety
+/// `dc` must be a valid device context.
+pub unsafe fn reading_order(dc: windows_sys::Win32::Graphics::Gdi::HDC, text: &str) -> u32 {
+    use windows_sys::Win32::Graphics::Gdi::{DT_RTLREADING, GDI_ERROR, GetLayout, LAYOUT_RTL};
+    if !lang().is_rtl() {
+        return 0;
+    }
+    let layout = unsafe { GetLayout(dc) };
+    let mirrored = layout != GDI_ERROR as u32 && layout & LAYOUT_RTL != 0;
+    if text.chars().any(is_hebrew) != mirrored { DT_RTLREADING } else { 0 }
+}
+
+/// A value for a control that reads all its text from the right (a mirrored list view), marked so that one without
+/// Hebrew stays as written: "150.0 GB", a date, "C:\\". Whoever reads it back removes U+200E.
+pub fn ltr_value(text: &str) -> std::borrow::Cow<'_, str> {
+    if lang().is_rtl() { marked(text) } else { text.into() }
+}
+
+fn marked(text: &str) -> std::borrow::Cow<'_, str> {
+    // a word at each end holds its place by itself, and type-to-search in a list still finds it
+    let lead = text.chars().next().is_some_and(|c| !c.is_alphabetic());
+    let trail = text.chars().next_back().is_some_and(|c| !c.is_alphanumeric());
+    if !(lead || trail) || text.chars().any(is_hebrew) {
+        return text.into();
+    }
+    let (a, b) = (if lead { "\u{200E}" } else { "" }, if trail { "\u{200E}" } else { "" });
+    format!("{a}{text}{b}").into()
+}
+
+#[test]
+fn values_without_hebrew_keep_their_order() {
+    assert_eq!(marked("150.0 GB"), "\u{200E}150.0 GB");
+    assert_eq!(marked(r"C:\"), "C:\\\u{200E}");
+    assert_eq!(marked("Service Control Manager"), "Service Control Manager");
+    assert_eq!(marked("7 קבצים"), "7 קבצים");
+    assert_eq!(marked(""), "");
+}
+
+/// The Hebrew block and its presentation forms.
+pub(crate) fn is_hebrew(c: char) -> bool {
+    matches!(c, '\u{0590}'..='\u{05FF}' | '\u{FB1D}'..='\u{FB4F}')
+}
 pub mod zip_temp;
 
 pub use i18n::{Lang, lang, oem_to_utf8, reload_lang, set_lang};
@@ -235,6 +327,7 @@ mod tests {
         assert_eq!(Lang::He.next(), Lang::En);
         assert_eq!(Lang::parse("he-IL"), Lang::He);
         assert_eq!(Lang::parse("iw"), Lang::He);
+        assert!(Lang::He.is_rtl() && !Lang::Ar.is_rtl() && !Lang::En.is_rtl());
         assert_eq!(Lang::parse("pl-PL"), Lang::Pl);
         assert_eq!(Lang::parse("ar-SA"), Lang::Ar);
         assert_eq!(Lang::parse("ar"), Lang::Ar);

@@ -122,7 +122,7 @@ pub(super) unsafe fn draw_edit_text(g: *mut GpGraphics, s: &str, r: RECT, sel_st
             if u.is_empty() { continue; }
             let top = i as i32 * layout.line_h;
             let mut dr = RECT { left: 0, top, right: bw, bottom: top + layout.line_h };
-            DrawTextW(hdc, u.as_ptr(), u.len() as i32, &mut dr, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
+            DrawTextW(hdc, u.as_ptr(), u.len() as i32, &mut dr, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX | winrust_common::reading_order(hdc, &line.text));
         }
         let src = std::slice::from_raw_parts(bits as *const u32, (bw * bh) as usize);
         let mut px: Vec<u32> = src.iter().map(|&p| {
@@ -142,7 +142,7 @@ pub(super) unsafe fn draw_edit_text(g: *mut GpGraphics, s: &str, r: RECT, sel_st
         let (li, col) = locate_in_lines(&layout.lines, b, true);
         if let Some(line) = layout.lines.get(li) {
             let x_line = r.left + pad_x + (max_w - layout.widths[li]) / 2;
-            let (_, pref) = edit_span_dc(hdc, &line.text, 0, col);
+            let (pref, _) = edit_span_dc(hdc, &line.text, col, col);
             let caret_x = (x_line + pref).min(x_line + layout.widths[li]);
             let bar_w = ((layout.line_h as f32 * 0.09).round() as i32).max(2);
             let y = text_top + li as i32 * layout.line_h;
@@ -167,7 +167,12 @@ unsafe fn edit_span_dc(hdc: HDC, s: &str, from: usize, to: usize) -> (i32, i32) 
         GetTextExtentPoint32W(hdc, u.as_ptr(), u.len() as i32, &mut sz);
         sz.cx
     };
-    (measure(from), measure(to))
+    // a Hebrew line starts at its right end
+    let rtl = winrust_common::reading_order(hdc, s) != 0;
+    let width = measure(utf16_len(s));
+    let at = |units: usize| if rtl { width - measure(units) } else { measure(units) };
+    let (a, b) = (at(from), at(to));
+    (a.min(b), a.max(b))
 }
 
 // ---------- Public Control API ----------

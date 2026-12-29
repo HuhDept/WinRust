@@ -133,7 +133,7 @@ unsafe fn app_processes(wins: &[HWND]) -> (Vec<bool>, Vec<u32>) {
 unsafe fn confirm_end(n: usize) -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::{IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, MessageBoxW};
     let text = trf!("topbar.end_all_processes_of_this_app_and_everyt", n);
-    MessageBoxW(null_mut(), wide(&text).as_ptr(), wide("WinRust").as_ptr(), MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND) == IDYES
+    MessageBoxW(null_mut(), wide(&text).as_ptr(), wide("WinRust").as_ptr(), winrust_common::message_flags() | MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND) == IDYES
 }
 
 /// Keep the process scan, confirmation and elevation off the menu thread. Only one confirmation at a time.

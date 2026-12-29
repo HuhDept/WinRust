@@ -38,7 +38,9 @@ pub(crate) unsafe fn paint_position(dc: HDC, ink: &mut Ink, r: RECT, t: &Theme, 
         let sel = i == cur;
         let b = p(if sel { 2 } else { 1 });
         let inner = RECT { left: mon.left + b, top: mon.top + b, right: mon.right - b, bottom: mon.bottom - b };
-        let (bar, horiz) = match i {
+        // The cards run right to left in a mirrored window, but each still shows the side the bar really takes.
+        let shown = if i >= 2 && winrust_common::lang().is_rtl() { 5 - i } else { i };
+        let (bar, horiz) = match shown {
             0 => (RECT { top: inner.bottom - p(12), ..inner }, true),
             1 => (RECT { bottom: inner.top + p(12), ..inner }, true),
             2 => (RECT { right: inner.left + p(13), ..inner }, false),

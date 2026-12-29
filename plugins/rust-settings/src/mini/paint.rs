@@ -17,6 +17,7 @@ impl Surface {
             let dc = CreateCompatibleDC(dc);
             if dc.is_null() { DeleteObject(bitmap); return None; }
             let old = SelectObject(dc,bitmap);
+            SetLayout(dc,0);
             Some(Self { dc,bitmap,old,bits })
         }
     }
@@ -124,10 +125,15 @@ impl Panel {
                         ink.bold(13.,labels[i-EXIT],label,color,DT_CENTER);
                     }
                 });
-                ink.flush(mem,rc,a);
+                if winrust_common::lang().is_rtl() {
+                    draw::rtl::flush(mem,rc,a,&mut ink);
+                } else {
+                    ink.flush(mem,rc,a);
+                }
             });
             let d=if t.square {0} else {window_diameter(dpi)};
             let mask=corners::Mask::new(w,h,d,frame_color(&t));
+            let cells=physical_cells(cells,w,winrust_common::lang().is_rtl());
             Some(Rc::new(Self { size:(w,h),base,work,mask,cells,hz,dpi,t }))
         }
     }

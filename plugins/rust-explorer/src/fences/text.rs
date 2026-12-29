@@ -85,7 +85,7 @@ pub(crate) unsafe fn draw_text_native_styled(dc: HDC, s: &str, r: RECT, colorref
         let _pm = winrust_common::dwrite::premultiplied_scope(true);
         let font = fence_text_font_weighted(bold);
         let old = SelectObject(dc, font as HGDIOBJ);
-        let flags = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS | if left { DT_LEFT } else { DT_CENTER };
+        let flags = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS | if !left { DT_CENTER } else if winrust_common::lang().is_rtl() { DT_RIGHT } else { DT_LEFT };
         let ok = winrust_common::dwrite::draw_text(dc, s, r, colorref, flags);
         SelectObject(dc, old);
         ok

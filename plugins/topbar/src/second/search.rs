@@ -64,7 +64,8 @@ pub(crate) unsafe fn position_fallback(hwnd: HWND) {
     let field = if search_slots() > 1 { at_monitor(hwnd, || {
         let mut b: RECT = zeroed();
         GetWindowRect(hwnd, &mut b);
-        bounds(hwnd).map(|r| b.left + r.left)
+        // its right edge when the bar is mirrored
+        bounds(hwnd).map(|r| b.left + crate::rtl::on_screen_of(hwnd, if crate::rtl::mirrored(hwnd) { r.right } else { r.left }, b.right - b.left))
     }) } else { None };
     let top = edge_of(hwnd) == workarea::Edge::Top;
     match field {

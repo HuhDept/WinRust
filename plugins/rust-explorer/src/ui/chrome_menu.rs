@@ -13,7 +13,7 @@ pub(super) unsafe fn handle_rclick(h: HWND, l: &Layout, x: i32, y: i32) {
         let idx = if k >= CLOSE { (k - CLOSE) as usize } else { (k - TAB) as usize };
         let count = l.tabs.len();
         let mut at = POINT { x, y };
-        ClientToScreen(h, &mut at);
+        windows_sys::Win32::Graphics::Gdi::MapWindowPoints(h, std::ptr::null_mut(), &mut at, 1); // a mirrored window
         let m = CreatePopupMenu();
         menu::item(m, 1, "\u{E8C8}", tr!("rust_explorer.duplicate_tab"), false);
         if count > 1 {
@@ -43,7 +43,7 @@ pub(super) unsafe fn handle_rclick(h: HWND, l: &Layout, x: i32, y: i32) {
     if inside(&l.pill, x, y) && !searching() {
         let target = crumb_at(x, y).and_then(crumb_path).unwrap_or_else(crate::cur_dir);
         let mut at = POINT { x, y };
-        ClientToScreen(h, &mut at);
+        windows_sys::Win32::Graphics::Gdi::MapWindowPoints(h, std::ptr::null_mut(), &mut at, 1); // a mirrored window
         let m = CreatePopupMenu();
         let addr = crate::address_text(&target);
         if !addr.is_empty() {

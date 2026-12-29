@@ -75,6 +75,7 @@ unsafe fn battery(dc: HDC, x: i32, mid: i32, pct: u8, charging: bool, pill: u32,
 
 unsafe fn ring(dc: HDC, cx: f32, cy: f32, d: f32, pct: u8, track: u32, c: u32) {
     let Some(cv) = Canvas::on(dc) else { return };
+    cv.0.upright(cx); // it fills clockwise
     let t = (d * 0.16).max(1.5);
     let d = d - t;
     cv.arc(track, t, cx, cy, d, 0.0, 360.0);
@@ -86,6 +87,7 @@ unsafe fn ring(dc: HDC, cx: f32, cy: f32, d: f32, pct: u8, track: u32, c: u32) {
 /// An icon in an `s` px box whose left edge is `x`, centred on `cy`.
 unsafe fn icon(dc: HDC, i: Icon, x: f32, cy: f32, s: f32, c: u32, pill: u32) {
     let Some(cv) = Canvas::on(dc) else { return };
+    cv.0.upright(x + s / 2.0);
     let y = cy - s / 2.0;
     let (cx, t) = (x + s / 2.0, (s * 0.09).max(1.2));
     let sun = |cx: f32, cy: f32, k: f32| {
@@ -145,18 +147,11 @@ fn argb(c: u32) -> u32 {
 }
 
 /// A GDI+ canvas over the bar's DC, freed when dropped.
-struct Canvas(*mut gp::GpGraphics);
-
-impl Drop for Canvas {
-    fn drop(&mut self) {
-        unsafe { gp::GdipDeleteGraphics(self.0) };
-    }
-}
+struct Canvas(winrust_common::style::Gdip);
 
 impl Canvas {
     unsafe fn on(dc: HDC) -> Option<Canvas> {
-        let g = crate::mac::canvas(dc);
-        (!g.is_null()).then_some(Canvas(g))
+        crate::mac::canvas(dc).map(Canvas)
     }
 
     unsafe fn with_brush(&self, c: u32, f: impl FnOnce(*mut gp::GpBrush)) {
@@ -179,23 +174,23 @@ impl Canvas {
     }
 
     unsafe fn disc(&self, c: u32, cx: f32, cy: f32, d: f32) {
-        self.with_brush(c, |b| _ = gp::GdipFillEllipse(self.0, b, cx - d / 2.0, cy - d / 2.0, d, d));
+        self.with_brush(c, |b| _ = gp::GdipFillEllipse(self.0.raw(), b, cx - d / 2.0, cy - d / 2.0, d, d));
     }
 
     unsafe fn line(&self, c: u32, w: f32, x1: f32, y1: f32, x2: f32, y2: f32) {
-        self.with_pen(c, w, |p| _ = gp::GdipDrawLine(self.0, p, x1, y1, x2, y2));
+        self.with_pen(c, w, |p| _ = gp::GdipDrawLine(self.0.raw(), p, x1, y1, x2, y2));
     }
 
     unsafe fn arc(&self, c: u32, w: f32, cx: f32, cy: f32, d: f32, start: f32, sweep: f32) {
-        self.with_pen(c, w, |p| _ = gp::GdipDrawArc(self.0, p, cx - d / 2.0, cy - d / 2.0, d, d, start, sweep));
+        self.with_pen(c, w, |p| _ = gp::GdipDrawArc(self.0.raw(), p, cx - d / 2.0, cy - d / 2.0, d, d, start, sweep));
     }
 
     /// A filled polygon; `grow` > 0 also strokes its edge that wide (a margin cut round it).
     unsafe fn poly(&self, c: u32, pts: &[(f32, f32)], grow: f32) {
         let pts: Vec<gp::PointF> = pts.iter().map(|&(x, y)| gp::PointF { X: x, Y: y }).collect();
-        self.with_brush(c, |b| _ = gp::GdipFillPolygon(self.0, b, pts.as_ptr(), pts.len() as i32, gp::FillModeAlternate));
+        self.with_brush(c, |b| _ = gp::GdipFillPolygon(self.0.raw(), b, pts.as_ptr(), pts.len() as i32, gp::FillModeAlternate));
         if grow > 0.0 {
-            self.with_pen(c, grow * 2.0, |p| _ = gp::GdipDrawPolygon(self.0, p, pts.as_ptr(), pts.len() as i32));
+            self.with_pen(c, grow * 2.0, |p| _ = gp::GdipDrawPolygon(self.0.raw(), p, pts.as_ptr(), pts.len() as i32));
         }
     }
 

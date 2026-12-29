@@ -33,7 +33,7 @@ pub unsafe fn open(main: HWND) {
     let scale = store_scroll::fit(st(|s| s.scale), (SW, SH), &wa);
     let (w, h) = (((SW as f32 * scale) as i32).min(wa.right - wa.left), ((SH as f32 * scale) as i32).min(wa.bottom - wa.top));
     let title = wide(tr!("rust_search.winrust_mod_store"));
-    let hw = CreateWindowExW(WS_EX_APPWINDOW, cls.as_ptr(), title.as_ptr(), WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU, wa.left + (wa.right - wa.left - w) / 2, wa.top + (wa.bottom - wa.top - h) / 2, w, h, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+    let hw = CreateWindowExW(WS_EX_APPWINDOW | winrust_common::lang().window_layout(), cls.as_ptr(), title.as_ptr(), WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU, wa.left + (wa.right - wa.left - w) / 2, wa.top + (wa.bottom - wa.top - h) / 2, w, h, null_mut(), null_mut(), GetModuleHandleW(null()), null());
     if hw.is_null() {
         return;
     }

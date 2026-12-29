@@ -92,7 +92,7 @@ pub(crate) unsafe fn primary(hwnd: HWND, key: i32) {
             start(hwnd, Some(index), NONE, slot_bounds(client, layout.apps.0, tray_slot(n, chevron_shown()), grid));
         }
     } else {
-        let along = tip_cx(&layout, key) - if vert() { crate::barmon::top() } else { bar_x_w().0 };
+        let along = middle_of(&layout, key);
         let icon = if vert() { RECT { top: along, bottom: along, ..client } }
             else { RECT { left: along, right: along, ..client } };
         start(hwnd, None, key, icon);

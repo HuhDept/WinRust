@@ -10,6 +10,17 @@ use windows_sys::Win32::{
 };
 use winrust_common::tr;
 
+/// A client x as the picture and the controls count it: a mirrored window hands it over counted from the right.
+fn from_left(h: HWND, x: i32) -> i32 {
+    if winrust_common::lang().is_rtl() { client(h).0 - 1 - x } else { x }
+}
+
+/// The pointer of a mouse message, in the same terms.
+fn pointer(h: HWND, lp: LPARAM) -> (i32, i32) {
+    let (x, y) = draw::point(lp);
+    (from_left(h, x), y)
+}
+
 thread_local!(static WHEEL: std::cell::Cell<i32> = const { std::cell::Cell::new(0) }); // what is left of a row over the playlist
 
 pub(super) unsafe extern "system" fn screen_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -22,6 +33,7 @@ pub(super) unsafe extern "system" fn screen_proc(h: HWND, msg: u32, wp: WPARAM, 
                 unsafe {
                     let mut ps: PAINTSTRUCT = std::mem::zeroed();
                     let dc = BeginPaint(h, &mut ps);
+                    winrust_common::backbuf::keep_pictures(dc);
                     if p.UpdateVideo().is_err() {
                         draw::fill(dc, &ps.rcPaint, 0);
                     }
@@ -77,14 +89,14 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             layout(h);
         }
         WM_PAINT => {
-            draw::paint(h, paint_main);
+            draw::paint_unmirrored(h, paint_main);
         }
         WM_ERASEBKGND => {}
         WM_TIMER => {
             tick(h);
         }
         WM_MOUSEMOVE => {
-            let (x, y) = draw::point(lp);
+            let (x, y) = pointer(h, lp);
             let g = geom();
             let part = hit(&g, x, y);
             let drag = UI.with_borrow(|u| u.drag);
@@ -119,7 +131,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             redraw(h);
         }
         WM_LBUTTONDOWN => {
-            let (x, y) = draw::point(lp);
+            let (x, y) = pointer(h, lp);
             let g = geom();
             let part = hit(&g, x, y);
             unsafe { SetFocus(h) };
@@ -146,7 +158,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             redraw(h);
         }
         WM_LBUTTONUP => {
-            let (x, y) = draw::point(lp);
+            let (x, y) = pointer(h, lp);
             let g = geom();
             let drag = UI.with_borrow(|u| u.drag);
             match drag {
@@ -183,7 +195,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             let (sx, sy) = draw::point(lp);
             let mut pt = POINT { x: sx, y: sy };
             unsafe { ScreenToClient(h, &mut pt) };
-            if g.list_shown && draw::inside(&g.playlist, (pt.x, pt.y)) {
+            if g.list_shown && draw::inside(&g.playlist, (from_left(h, pt.x), pt.y)) {
                 let delta = (wp >> 16) as i16 as i32;
                 // three rows a notch; touchpads and fine wheels send small parts of one
                 let rest = WHEEL.get();
@@ -204,7 +216,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             let mut pt = POINT { x: 0, y: 0 };
             unsafe { GetCursorPos(&mut pt); ScreenToClient(h, &mut pt) };
             let g = geom();
-            if hit(&g, pt.x, pt.y) != Part::None {
+            if hit(&g, from_left(h, pt.x), pt.y) != Part::None {
                 draw::hand();
                 return 1;
             }

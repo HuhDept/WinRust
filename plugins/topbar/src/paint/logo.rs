@@ -150,8 +150,7 @@ unsafe fn win10_logo(dc: HDC, r: RECT, hover: f32, press: f32, in_orb: bool) {
         let t = ((x - x0) / side).clamp(0.0, 1.0);
         (tl + (tr - tl) * t, bl + (br - bl) * t)
     };
-    let mut g: *mut GpGraphics = null_mut();
-    if GdipCreateFromHDC(dc, &mut g) != 0 || g.is_null() {
+    let Some(canvas) = winrust_common::style::Gdip::on(dc) else {
         // no GDI+: four plain panes, better than nothing
         let q = side * 0.42;
         for (sx, sy) in [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
@@ -160,7 +159,9 @@ unsafe fn win10_logo(dc: HDC, r: RECT, hover: f32, press: f32, in_orb: bool) {
             fill(dc, RECT { left: l, top: t, right: l + q.round() as i32, bottom: t + q.round() as i32 }, col, 0);
         }
         return;
-    }
+    };
+    canvas.upright(cx); // a logo keeps its perspective
+    let g = canvas.raw();
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
     GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
     let mut br: *mut GpSolidFill = null_mut();
@@ -184,7 +185,6 @@ unsafe fn win10_logo(dc: HDC, r: RECT, hover: f32, press: f32, in_orb: bool) {
     if !br.is_null() {
         GdipDeleteBrush(br as *mut GpBrush);
     }
-    GdipDeleteGraphics(g);
 }
 
 #[cfg(test)]

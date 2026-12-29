@@ -26,6 +26,11 @@ pub(super) unsafe fn with_canvas(dc: HDC, f: impl FnOnce(*mut GpGraphics)) {
             GdiFlush();
             let format = if layer { PARGB32 } else { RGB32 };
             if GdipCreateBitmapFromScan0(d.dsBm.bmWidth, d.dsBm.bmHeight, d.dsBm.bmWidthBytes, format, d.dsBm.bmBits as _, &mut img) == Ok && GdipGetImageGraphicsContext(img as _, &mut g) == Ok {
+                if GetLayout(dc) & LAYOUT_RTL != 0 {
+                    // this graphics draws on the bits, past the layout `rtl::upright` sets
+                    GdipTranslateWorldTransform(g, d.dsBm.bmWidth as f32, 0.0, MatrixOrderPrepend);
+                    GdipScaleWorldTransform(g, -1.0, 1.0, MatrixOrderPrepend);
+                }
                 let mut c: RECT = std::mem::zeroed();
                 GetClipBox(dc, &mut c); // the window clips by rectangles only
                 GdipSetClipRectI(g, c.left, c.top, c.right - c.left, c.bottom - c.top, CombineModeReplace);

@@ -111,8 +111,15 @@ unsafe fn cap_center_dy(dc: HDC) -> i32 {
     (tm.tmHeight as f32 * 0.5 - tm.tmAscent as f32 + cap_h * 0.5).round() as i32
 }
 
+/// Where a rectangle drawn on the card ended up among its pixels: a right-to-left card is drawn mirrored.
+unsafe fn pixels(dib: &Dib, r: RECT) -> RECT {
+    use windows_sys::Win32::Graphics::Gdi::{GetLayout, LAYOUT_RTL};
+    if GetLayout(dib.dc) & LAYOUT_RTL == 0 { r } else { RECT { left: dib.w - r.right, right: dib.w - r.left, ..r } }
+}
+
 /// Fixes alpha on legacy non-alpha 24-bit icons drawn via `DrawIconEx` onto a transparent DIB.
 unsafe fn ensure_icon_alpha(dib: &mut Dib, r: RECT) {
+    let r = pixels(dib, r);
     let (w, h) = (dib.w, dib.h);
     let px = dib.slice_mut();
     let (x0, y0, x1, y1) = (r.left.max(0), r.top.max(0), r.right.min(w), r.bottom.min(h));
@@ -127,6 +134,7 @@ unsafe fn ensure_icon_alpha(dib: &mut Dib, r: RECT) {
 
 /// Restores rounded-rect alpha over a GDI `StretchBlt` thumbnail region so corners stay AA and interior 100% opaque.
 unsafe fn stamp_rrect_alpha(dib: &mut Dib, r: RECT, radius: f32) {
+    let r = pixels(dib, r);
     let (w, h, px) = (dib.w, dib.h, dib.slice_mut());
     let (x0, y0, x1, y1) = (r.left.max(0), r.top.max(0), r.right.min(w), r.bottom.min(h));
     let (hw, hh) = ((r.right - r.left) as f32 * 0.5, (r.bottom - r.top) as f32 * 0.5);
@@ -161,6 +169,7 @@ pub(super) unsafe fn draw_card_content(dib: &mut Dib, item: &RenderCard<'_>, the
     let dim_fg = if lift_ink { mix(theme.dim, theme.text, 0.78) } else { theme.dim };
     let btn_a = if translucent { 232 } else { 255 };
     SetBkMode(dib.dc, TRANSPARENT as i32);
+    winrust_common::backbuf::mirror_for_language(dib.dc);
     dib.slice_mut().fill(0);
 
     let (glyph, tint) = source_badge(&card.source, theme);

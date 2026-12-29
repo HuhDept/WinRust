@@ -45,12 +45,13 @@ unsafe fn draw_dib_preview(dc: HDC, thumb: &[u8], w: i32, h: i32, dst: RECT) {
 pub(super) unsafe fn paint(hw: HWND) {
     let mut ps: PAINTSTRUCT = zeroed();
     let wdc = BeginPaint(hw, &mut ps);
+    winrust_common::backbuf::keep_pictures(wdc);
     let mut cr: RECT = zeroed();
     GetClientRect(hw, &mut cr);
     let (w, h) = (cr.right.max(1), cr.bottom.max(1));
 
     let dc = CreateCompatibleDC(wdc);
-    let bmp = CreateCompatibleBitmap(wdc, w, h);
+    let bmp = winrust_common::backbuf::bitmap(wdc, w, h);
     let old_bmp = SelectObject(dc, bmp);
     SetBkMode(dc, TRANSPARENT as i32);
     winrust_common::dwrite::begin_text_frame(dc, w, h);

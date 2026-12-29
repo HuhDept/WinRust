@@ -74,7 +74,7 @@ pub(crate) fn show(h: HWND, i: usize) {
     // Activatable: the inline rename box needs the keyboard,
     // and a WS_EX_NOACTIVATE host loses the focus the moment the box takes it.
     let hwnd = unsafe {
-        CreateWindowExW(WS_EX_LAYERED, w("WinRustFence").as_ptr(), w(&title).as_ptr(), WS_POPUP | WS_VISIBLE,
+        CreateWindowExW(WS_EX_LAYERED | winrust_common::lang().window_layout(), w("WinRustFence").as_ptr(), w(&title).as_ptr(), WS_POPUP | WS_VISIBLE,
             fx, fy, fw, fh, h, ptr::null_mut(), inst, ptr::null())
     };
     if !hwnd.is_null() {

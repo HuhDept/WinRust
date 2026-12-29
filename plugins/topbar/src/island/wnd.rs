@@ -20,7 +20,8 @@ pub(super) unsafe fn pointer_in(hwnd: HWND, open: bool) -> Option<(i32, i32)> {
             GetWindowRect(surface, &mut r);
             let m = if open { sc(8) } else { 0 };
             if p.x >= r.left - m && p.x < r.right + m && p.y >= edge && p.y < r.bottom + m {
-                result = Some((p.x - r.left, p.y - r.top));
+                let x = if winrust_common::lang().is_rtl() { r.right - 1 - p.x } else { p.x - r.left };
+                result = Some((x, p.y - r.top));
             }
         } else {
             let cx = area[0] + (area[2] - area[0]) / 2;
@@ -217,13 +218,18 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             let host = HWND_ISL.load(Relaxed) as HWND;
             let (x, y) = ((lp & 0xFFFF) as i16 as i32, (lp >> 16 & 0xFFFF) as i16 as i32);
             let asking = agent::lock().card.is_some();
+            // the picture is mirrored, the window is not: the buttons count from the other side
+            let rtl = winrust_common::lang().is_rtl();
+            let mut c: RECT = zeroed();
+            GetClientRect(h, &mut c);
+            let x = if rtl { c.right - 1 - x } else { x };
             match button_at(x, y) {
                 Some((_, b @ (Btn::Deny | Btn::Term | Btn::Allow))) => card::click(b),
                 None if asking => {}
                 Some((_, Btn::Prev)) => crate::quick::media(0),
                 Some((_, Btn::Play)) => crate::quick::media(1),
                 Some((_, Btn::Next)) => crate::quick::media(2),
-                Some((r, Btn::Seek)) => crate::quick::seek(((x - r.left) as f32 / (r.right - r.left).max(1) as f32).clamp(0.0, 1.0)),
+                Some((r, Btn::Seek)) => crate::quick::seek((if rtl { r.right - x } else { x - r.left } as f32 / (r.right - r.left).max(1) as f32).clamp(0.0, 1.0)),
                 Some((r, Btn::Level)) => crate::status::set_volume(super::dashboard::level_at(&r, y)),
                 Some((_, Btn::Mute)) => {
                     toggle_mute();

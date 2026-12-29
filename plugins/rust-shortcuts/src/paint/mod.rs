@@ -62,10 +62,8 @@ pub(super) unsafe fn shape(dc: HDC, r: RECT, color: u32, d: i32) {
         DeleteObject(b);
         return;
     }
-    let mut g = null_mut::<GpGraphics>();
-    if GdipCreateFromHDC(dc, &mut g) != 0 {
-        return;
-    }
+    let Some(canvas) = winrust_common::style::Gdip::on(dc) else { return };
+    let g = canvas.raw();
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
     let mut path = null_mut::<GpPath>();
     GdipCreatePath(FillModeAlternate, &mut path);
@@ -82,7 +80,6 @@ pub(super) unsafe fn shape(dc: HDC, r: RECT, color: u32, d: i32) {
     GdipFillPath(g, br as *mut GpBrush, path);
     GdipDeleteBrush(br as *mut GpBrush);
     GdipDeletePath(path);
-    GdipDeleteGraphics(g);
 }
 
 pub(super) unsafe fn text(dc: HDC, font: isize, s: &str, r: RECT, color: u32, flags: u32) {
@@ -90,7 +87,7 @@ pub(super) unsafe fn text(dc: HDC, font: isize, s: &str, r: RECT, color: u32, fl
     SetTextColor(dc, color);
     SetBkMode(dc, TRANSPARENT as i32);
     let mut rr = r;
-    DrawTextW(dc, wide(s).as_ptr(), -1, &mut rr, flags | DT_NOPREFIX);
+    DrawTextW(dc, wide(s).as_ptr(), -1, &mut rr, flags | DT_NOPREFIX | winrust_common::reading_order(dc, s));
     SelectObject(dc, old);
 }
 
@@ -163,10 +160,11 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     SetScrollInfo(hwnd, SB_VERT, &info, 1);
     let mut ps: PAINTSTRUCT = zeroed();
     let hdc = BeginPaint(hwnd, &mut ps);
+    winrust_common::backbuf::keep_pictures(hdc);
     GetClientRect(hwnd, &mut rc);
     let (cw, ch) = (rc.right, rc.bottom);
     let mem = CreateCompatibleDC(hdc);
-    let bmp = CreateCompatibleBitmap(hdc, cw, ch);
+    let bmp = winrust_common::backbuf::bitmap(hdc, cw, ch);
     let ob = SelectObject(mem, bmp);
     let t = theme();
     let on_accent = contrast_on(t.accent);

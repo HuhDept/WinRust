@@ -70,7 +70,7 @@ pub fn ask() {
         let done = picked.and_then(|a| a.map_or(Ok(()), |a| a.run().map_err(|e| e.to_string())));
         if let Err(e) = done {
             let text = w(&format!("{}\n{e}", tr!("rust_explorer.that_did_not_work")));
-            unsafe { MessageBoxW(ptr::null_mut(), text.as_ptr(), w("WinRust").as_ptr(), MB_ICONWARNING) };
+            unsafe { MessageBoxW(ptr::null_mut(), text.as_ptr(), w("WinRust").as_ptr(), winrust_common::message_flags() | MB_ICONWARNING) };
         }
     });
 }

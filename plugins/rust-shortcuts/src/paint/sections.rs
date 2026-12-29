@@ -236,7 +236,10 @@ pub(super) unsafe fn draw_list(mem: HDC, a: &App, t: &Theme, on_accent: u32, ite
                             let parts = cur.parts();
                             let border = if conflict.is_some() { t.warn } else if cur != act.default() { t.accent } else { t.sep };
                             let mut x = rx;
-                            for (pi, part) in parts.iter().rev().enumerate() {
+                            // drawn from the row's far end; a mirrored row still reads "Win + E" from the left
+                            let mut order: Vec<_> = parts.iter().collect();
+                            if !winrust_common::lang().is_rtl() { order.reverse(); }
+                            for (pi, part) in order.into_iter().enumerate() {
                                 let pw = text_w(mem, f_cap, part).max(p(18)) + p(14);
                                 let cap = RECT { left: x - pw, top: rr.top + p(11), right: x, bottom: rr.bottom - p(11) };
                                 shape(mem, cap, border, rd(8));

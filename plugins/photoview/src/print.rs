@@ -172,7 +172,7 @@ unsafe fn free_dialog(pd: &mut PRINTDLGW) {
 fn show_error(hwnd: HWND) {
     let title = tr!("photoview.title");
     let msg = tr!("photoview.print.failed");
-    unsafe { MessageBoxW(hwnd, wide(msg).as_ptr(), wide(title).as_ptr(), MB_OK | MB_ICONERROR) };
+    unsafe { MessageBoxW(hwnd, wide(msg).as_ptr(), wide(title).as_ptr(), winrust_common::message_flags() | MB_OK | MB_ICONERROR) };
 }
 
 unsafe fn spool_job(dc: HDC, doc_name: &str, img: &decode::Img, copies: u16) -> bool {

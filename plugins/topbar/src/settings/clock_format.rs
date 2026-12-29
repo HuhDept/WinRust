@@ -36,7 +36,7 @@ fn save(f: Format) {
     let flags = f.seconds as u8 | (f.weekday as u8) << 1 | (f.inline as u8) << 2 | (f.date_first as u8) << 3 | (f.week as u8) << 4;
     let path = path();
     if path.is_none_or(|p| winrust_common::user_fs::write(p, [1, f.hour, f.date, flags]).is_err()) {
-        unsafe { MessageBoxW(WIN.get(), wide(tr!("topbar.could_not_save")).as_ptr(), wide(label()).as_ptr(), MB_ICONERROR); }
+        unsafe { MessageBoxW(WIN.get(), wide(tr!("topbar.could_not_save")).as_ptr(), wide(label()).as_ptr(), winrust_common::message_flags() | MB_ICONERROR); }
         return;
     }
     CURRENT.set(f);

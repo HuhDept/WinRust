@@ -8,13 +8,18 @@ use crate::wm::WM_PREVIEW;
 use super::snapshot::location_of;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_A, VK_CONTROL, VK_ESCAPE};
 
+/// The pointer's x as a left-to-right window would have it: a mirrored one has the pane on the other side.
+fn pane_x(start_x: i32, x: i32) -> i32 {
+    if winrust_common::lang().is_rtl() { 2 * start_x - x } else { x }
+}
+
 /// Ends a drag: stops the clock, lays the pane out at the final width under the pointer and saves it.
 unsafe fn finish_drag(h: HWND, start_x: i32, start_w: i32) {
     KillTimer(h, TIMER_DRAG);
     ui::timer_precise(false);
     let mut pt: POINT = std::mem::zeroed();
     GetCursorPos(&mut pt);
-    let dip = dragged_width(h, start_w, start_x, pt.x);
+    let dip = dragged_width(h, start_w, start_x, pane_x(start_x, pt.x));
     PENDING.set(None);
     if W_CUR.replace(dip) != dip { ui::relayout_pane(h); }
     save_w();
@@ -66,7 +71,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             if let Some((start_x, start_w)) = DRAG.get() {
                 let mut pt: POINT = std::mem::zeroed();
                 GetCursorPos(&mut pt);
-                let dip = dragged_width(h, start_w, start_x, pt.x);
+                let dip = dragged_width(h, start_w, start_x, pane_x(start_x, pt.x));
                 // only remember the width: the 8 ms timer lays out and repaints the list and the pane together, so a flood of
                 // pointer messages cannot starve the paint of the pane on the right
                 if W_CUR.get() != dip { PENDING.set(Some(dip)); }
@@ -101,7 +106,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             if (lp & 0xFFFF) as u32 == HTCLIENT {
                 let mut pt: POINT = std::mem::zeroed();
                 GetCursorPos(&mut pt);
-                ScreenToClient(h, &mut pt);
+                windows_sys::Win32::Graphics::Gdi::MapWindowPoints(std::ptr::null_mut(), h, &mut pt, 1);
                 let mut cr: RECT = std::mem::zeroed();
                 GetClientRect(h, &mut cr);
                 if DRAG.get().is_some() || on_grip(&cr, pt.x) {

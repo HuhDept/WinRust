@@ -6,6 +6,7 @@ use super::notice_draw::paint_notice_bar;
 use super::vol_osd::paint_vol_osd;
 
 pub(crate) unsafe extern "system" fn tip_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    crate::rtl::sync_popup(hwnd, msg);
     if TIP_OSD.get().is_some() {
         match msg {
             WM_NCHITTEST => return HTTRANSPARENT as LRESULT,
@@ -47,6 +48,7 @@ pub(crate) unsafe extern "system" fn tip_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
     }
     let mut ps: PAINTSTRUCT = zeroed();
     let wdc = BeginPaint(hwnd, &mut ps);
+    winrust_common::backbuf::keep_pictures(wdc);
     let mut r: RECT = zeroed();
     GetClientRect(hwnd, &mut r);
     if let Some(kind) = TIP_OSD.get() {

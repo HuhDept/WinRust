@@ -257,6 +257,8 @@ pub struct Context {
     /// Appearance and accessibility settings.
     pub theme: Theme,
     pub(crate) paint: Paint,
+    mirrored: bool,
+    window_mirrored: bool,
     /// Text layout and fonts.
     pub text: TextEngine,
     /// Seconds since the app started.
@@ -345,6 +347,17 @@ struct Drag {
     size: Vec2,
 }
 
+/// What an event on a mirrored window means to the layout, which counts from the other side.
+fn mirror_event(e: &Event, width: f32, from_left: bool) -> Event {
+    match e {
+        Event::PointerMoved(p) if from_left => Event::PointerMoved(vec2(width - p.x, p.y)),
+        Event::Scroll(d) => Event::Scroll(vec2(-d.x, d.y)),
+        Event::Key(Key::Left) => Event::Key(Key::Right),
+        Event::Key(Key::Right) => Event::Key(Key::Left),
+        e => e.clone(),
+    }
+}
+
 impl Default for Context {
     fn default() -> Self {
         Self::new()
@@ -358,6 +371,8 @@ impl Context {
             input: Input::new(),
             theme: Theme::default(),
             paint: Paint::default(),
+            mirrored: false,
+            window_mirrored: false,
             text: TextEngine::new(),
             time: 0.0,
             dt: 0.0,
@@ -405,6 +420,16 @@ impl Context {
         }
     }
 
+    /// Right to left: the layout is mirrored, text and icons stay the right way round.
+    pub fn set_mirrored(&mut self, on: bool) {
+        self.mirrored = on;
+    }
+
+    /// The window itself is mirrored, so the pointer arrives already counted the way the layout counts it.
+    pub(crate) fn set_window_mirrored(&mut self, on: bool) {
+        self.window_mirrored = on;
+    }
+
     // ----- frame -----
 
     /// Starts a frame of `size` points at `pixels_per_point`, `time` seconds after
@@ -429,6 +454,13 @@ impl Context {
         self.hidden = 0;
         self.ime_area = None;
         self.reveal_rect = None;
+        let mirrored: Vec<Event>;
+        let events = if self.mirrored {
+            mirrored = events.iter().map(|e| mirror_event(e, size.x, !self.window_mirrored)).collect();
+            &mirrored
+        } else {
+            events
+        };
         self.input.begin(events, time);
         if self.input.cancelled {
             self.active = None;
@@ -443,6 +475,7 @@ impl Context {
             }
         }
         self.paint.begin(ppp);
+        self.paint.mirror = self.mirrored.then_some(size.x * ppp);
         self.paint.glass_tint = self.theme.glass_tint;
         self.paint.reduce_transparency = self.theme.reduce_transparency;
         self.paint.increase_contrast = self.theme.increase_contrast;

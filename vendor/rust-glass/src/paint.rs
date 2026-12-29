@@ -144,6 +144,8 @@ pub(crate) struct Paint {
     pub ppp: f32,
     pub layers: Vec<LayerList>,
     pub data: DrawData,
+    /// Right to left: the width of the frame in pixels, which everything painted is mirrored across.
+    pub mirror: Option<f32>,
     /// Global material adjustments, from the theme.
     pub glass_tint: f32,
     pub reduce_transparency: bool,
@@ -230,6 +232,31 @@ impl Paint {
 /// Marks a shape that does not care which image is bound.
 const ANY_IMAGE: ImageId = ImageId(u32::MAX);
 
+fn mirror_rect(r: [f32; 4], w: f32) -> [f32; 4] {
+    [w - r[2], r[1], w - r[0], r[3]]
+}
+
+/// Moves a shape to the other side of the frame. Images and icons keep their own direction.
+fn mirror_shape(s: &mut ShapeInst, w: f32) {
+    match s.kind {
+        // the two ends of the line, not the corners of a box
+        LINE => s.rect = [w - s.rect[0], s.rect[1], w - s.rect[2], s.rect[3]],
+        ARC => {
+            s.rect = mirror_rect(s.rect, w);
+            let [start, sweep] = s.radius;
+            s.radius = [std::f32::consts::PI - start - sweep, sweep];
+            std::mem::swap(&mut s.color, &mut s.color2);
+        }
+        kind => {
+            s.rect = mirror_rect(s.rect, w);
+            // a gradient from side to side now runs the other way
+            if kind == RRECT && s.uv[0] != 0.0 && s.uv[1] == 0.0 {
+                std::mem::swap(&mut s.color, &mut s.color2);
+            }
+        }
+    }
+}
+
 /// Draws shapes, text, images and glass into one layer. Get one from
 /// [`Ui::painter`](crate::Ui::painter) or
 /// [`Context::painter`](crate::Context::painter). All positions are in points.
@@ -284,7 +311,18 @@ impl Painter<'_> {
         }
     }
 
-    fn push(&mut self, s: ShapeInst, image: ImageId) {
+    fn push(&mut self, mut s: ShapeInst, image: ImageId) {
+        if let Some(w) = self.paint.mirror {
+            mirror_shape(&mut s, w);
+        }
+        self.push_placed(s, image);
+    }
+
+    /// `rect` is where the shape ends up on the frame; only the clip is still in layout coordinates.
+    fn push_placed(&mut self, mut s: ShapeInst, image: ImageId) {
+        if let Some(w) = self.paint.mirror {
+            s.clip = mirror_rect(s.clip, w);
+        }
         if self.hidden || (s.color[3] <= 0.0 && s.color2[3] <= 0.0) {
             return;
         }
@@ -316,12 +354,16 @@ impl Painter<'_> {
         let (rad, n) = corner.into().resolve(rect.size());
         let s = self.paint.ppp;
         let f = feather;
+        let w = self.paint.mirror;
         let m = MaskInst {
-            rect: self.px(rect),
+            rect: w.map_or(self.px(rect), |w| mirror_rect(self.px(rect), w)),
             radius: [rad.x * s, rad.y * s],
             power: n,
             invert: invert as u32 as f32,
-            feather: [f.left * s, f.top * s, f.right * s, f.bottom * s],
+            feather: {
+                let (l, r) = if w.is_some() { (f.right, f.left) } else { (f.left, f.right) };
+                [l * s, f.top * s, r * s, f.bottom * s]
+            },
             parent: self.mask,
             pad: [0; 3],
         };
@@ -454,7 +496,11 @@ impl Painter<'_> {
         let near = clip.expand(margin);
         for g in &l.glyphs {
             let at_pt = about + (pos + g.pos - about) * scale;
-            if !near.contains(at_pt) {
+            // Mirrored, each line moves to the other side as one: its glyphs keep their order and shapes.
+            let shift = self.paint.mirror.map(|w| (w - (2.0 * about.x + (2.0 * (pos.x - about.x) + g.mirror) * scale) * ppp).round());
+            // where the glyph will show, counted as the layout counts, which is how the clip counts
+            let seen = shift.map_or(at_pt, |_| vec2(about.x + (pos.x - about.x + g.mirror - g.pos.x) * scale, at_pt.y));
+            if !near.contains(seen) {
                 continue;
             }
             // Baselines sit on whole pixels at rest. While scaled, the glyph
@@ -471,7 +517,13 @@ impl Painter<'_> {
             s.rect = [min.x, min.y, max.x, max.y];
             s.uv = e.uv;
             s.kind = if e.color { SPRITE } else { GLYPH };
-            self.push(s, ANY_IMAGE);
+            match shift {
+                Some(dx) => {
+                    s.rect = [s.rect[0] + dx, s.rect[1], s.rect[2] + dx, s.rect[3]];
+                    self.push_placed(s, ANY_IMAGE);
+                }
+                None => self.push(s, ANY_IMAGE),
+            }
         }
     }
 
@@ -631,6 +683,15 @@ impl Painter<'_> {
             glow_radius: glow_radius * s,
             interior: [0.0; 4],
         };
+        let mut inst = inst;
+        if let Some(w) = self.paint.mirror {
+            inst.clip = mirror_rect(inst.clip, w);
+            inst.origin[0] = w - inst.origin[0];
+            inst.glow_pos[0] = w - inst.glow_pos[0];
+            for shape in &mut self.paint.data.gshapes[start as usize..] {
+                shape.center[0] = w - shape.center[0];
+            }
+        }
         let l = &mut self.paint.layers[self.layer];
         l.order.push((true, l.glasses.len() as u32, ImageId(0)));
         l.glasses.push((inst, g.stat_key));

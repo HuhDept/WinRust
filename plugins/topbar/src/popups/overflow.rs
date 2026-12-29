@@ -103,7 +103,7 @@ unsafe fn fly_pos(fw: i32, fh: i32) -> (i32, i32) {
     if let Some(at) = second::fly_pos(FLY_OVER.get(), fw, fh) { return at; }
     let (ml, mw, mt, mh) = (crate::barmon::left(), crate::barmon::width(), crate::barmon::top(), crate::barmon::height());
     let (bx, bw) = bar_x_w();
-    let cx = bx + layout(if vert() { axis_len() } else { bw }).apps.0 + sc(12); // above the chevron
+    let cx = bx + crate::rtl::on_screen(layout(if vert() { axis_len() } else { bw }).apps.0 + sc(12), bw); // above the chevron
     if vert() {
         (side_x(fw), (cx - fh / 2).min(mt + mh - fh - sc(8)).max(mt + sc(8)))
     } else {

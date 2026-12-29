@@ -100,7 +100,7 @@ pub(super) unsafe fn show(what: &str) -> bool {
     let (ww, wh) = ui::at_dpi(ui::dpi_default(), || (ui::sc(500), ui::sc(236)));
     let (x, y) = ((rc.right - rc.left - ww) / 2 + rc.left, (rc.bottom - rc.top - wh) / 2 + rc.top);
     // WS_EX_APPWINDOW (not a tool window): the dialog gets its own taskbar button while the operation runs
-    let hw = CreateWindowExW(WS_EX_APPWINDOW, cls.as_ptr(), w(what).as_ptr(),
+    let hw = CreateWindowExW(WS_EX_APPWINDOW | winrust_common::lang().window_layout(), cls.as_ptr(), w(what).as_ptr(),
         PROGRESS_STYLE, x, y, ww, wh, 0 as _, 0 as _, inst, ptr::null());
     if hw.is_null() { return false; }
     WINDOW.store(hw as isize, Ordering::Relaxed);

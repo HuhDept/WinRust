@@ -47,7 +47,7 @@ unsafe fn draw_text_w(dc: HDC, chars: &[u16], r: RECT, color: u32, flags: u32) {
 
 unsafe fn draw_text_str(dc: HDC, s: &str, r: RECT, color: u32, flags: u32) {
     if s.is_empty() { return; }
-    let wide: Vec<u16> = s.encode_utf16().collect();
+    let wide: Vec<u16> = winrust_common::pointing(dc, s).encode_utf16().collect();
     draw_text_w(dc, &wide, r, color, flags | DT_NOPREFIX | DT_END_ELLIPSIS);
 }
 
@@ -64,7 +64,7 @@ unsafe fn bitmap_icon(dc: HDC, bitmap: HBITMAP, r: RECT, icon_px: i32) {
             BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8,
         });
     } else {
-        StretchBlt(dc, x, y, w, h, src, 0, 0, b.bmWidth, b.bmHeight, SRCCOPY);
+        StretchBlt(dc, x, y, w, h, src, 0, 0, b.bmWidth, b.bmHeight, SRCCOPY | NOMIRRORBITMAP);
     }
     SelectObject(src, old);
     DeleteDC(src);

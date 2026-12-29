@@ -29,7 +29,7 @@ fn portable_right_drop_menu(main: isize, pt: &POINTL, allowed: DROPEFFECT) -> DR
         AppendMenuW(menu.0, MF_SEPARATOR, 0, std::ptr::null());
         AppendMenuW(menu.0, MF_STRING, 0, wide(cancel).as_ptr());
         SysSetFg(main as _);
-        let cmd = TrackPopupMenu(menu.0, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, main as _, std::ptr::null());
+        let cmd = TrackPopupMenu(menu.0, winrust_common::popup_layout() | TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, main as _, std::ptr::null());
         let _ = SysPostMsg(main as _, WM_NULL, 0, 0);
         match cmd {
             1 => DROPEFFECT_COPY,
@@ -113,7 +113,7 @@ pub(super) fn confirm_drop_menu(main: isize, pt: &POINTL, action: &str) -> bool 
         AppendMenuW(menu, MF_STRING, 1, wide(action).as_ptr());
         AppendMenuW(menu, MF_STRING, 0, wide(cancel).as_ptr());
         SysSetFg(main as _);
-        let cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, main as _, std::ptr::null());
+        let cmd = TrackPopupMenu(menu, winrust_common::popup_layout() | TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, main as _, std::ptr::null());
         DestroyMenu(menu);
         cmd == 1
     }

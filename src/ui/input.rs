@@ -2,6 +2,7 @@
 use super::*;
 use winrust_common::scrollbar::Press;
 
+/// Clickable thing under the cursor (ID_*). While a panel is up only its buttons count; while a job runs nothing does.
 pub(crate) unsafe fn hit(hwnd: HWND, lp: isize) -> Option<usize> {
     let (x, y) = ((lp & 0xFFFF) as i16 as f32, ((lp >> 16) & 0xFFFF) as i16 as f32);
     let mut rc: RECT = zeroed();
@@ -214,6 +215,8 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         WM_LBUTTONDOWN if VIEW_MODE.get() == ViewMode::List && SETTINGS.get().is_none() && DIALOG.with_borrow(|d| d.is_none()) => {
             let (x, y) = ((lp & 0xFFFF) as i16 as f32, ((lp >> 16) & 0xFFFF) as i16 as f32);
             let s = scale();
+            let mut rc: RECT = zeroed();
+            GetClientRect(hwnd, &mut rc);
             let sb = list_scrollbar_box();
             if x >= sb[0] * s && x <= sb[2] * s && y >= sb[1] * s && y <= sb[3] * s {
                 let bar = list_view::list_bar(PAGE.get(), UPD_ONLY.get(), s);

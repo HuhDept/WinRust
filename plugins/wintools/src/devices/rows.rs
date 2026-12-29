@@ -59,7 +59,7 @@ fn paint(c: &NMTVCUSTOMDRAW) {
     let mut x = r.left + px(INDENT) * c.iLevel;
     if c.iLevel == 0 && c.nmcd.lItemlParam != COMPUTER {
         let open = send(ctl_h(0), TVM_GETITEMSTATE, item as usize, TVIS_EXPANDED as isize) as u32 & TVIS_EXPANDED != 0;
-        draw::glyph(dc, if open { "\u{E70D}" } else { "\u{E76C}" }, RECT { left: x, right: x + px(INDENT), ..r }, p.dim, 7);
+        draw::glyph(dc, unsafe { winrust_common::pointing(dc, if open { "\u{E70D}" } else { "\u{E76C}" }) }, RECT { left: x, right: x + px(INDENT), ..r }, p.dim, 7);
     }
     x += px(INDENT);
     if !row.glyph.is_empty() {

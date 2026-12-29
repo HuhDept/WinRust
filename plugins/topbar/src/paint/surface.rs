@@ -45,7 +45,7 @@ pub(super) unsafe fn bg_layer(wdc: HDC, cr: RECT) -> HDC {
     let h = cr.bottom;
     let p = pal();
     let flat = crate::opt(Opt::FlatBar) != 0;
-    let key = key_of((cr.right, h, vert(), at_top(), i18n::style::side() == i18n::style::Side::Left, style().light(), format!("{:?}", style()), [p.bg, p.text, p.line, p.accent], atmosphere::texture_key(), SCALE.get().to_bits(), flat));
+    let key = key_of((cr.right, h, vert(), at_top(), i18n::style::side() == i18n::style::Side::Left, style().light(), format!("{:?}", style()), [p.bg, p.text, p.line, p.accent], atmosphere::texture_key(), SCALE.get().to_bits(), (flat, winrust_common::backbuf::layout_for(wdc))));
     let (mut dc, mut bmp, k) = BG.get();
     if k == key && !dc.is_null() {
         return dc;
@@ -53,11 +53,12 @@ pub(super) unsafe fn bg_layer(wdc: HDC, cr: RECT) -> HDC {
     if dc.is_null() {
         dc = CreateCompatibleDC(wdc);
     }
-    let next = CreateCompatibleBitmap(wdc, cr.right, h);
+    let next = winrust_common::backbuf::bitmap(wdc, cr.right, h);
     if !next.is_null() {
         bmp = replace_dc_bitmap(dc, bmp, next);
         BG.set((dc, bmp, key));
     }
+    SetLayout(dc, winrust_common::backbuf::layout_for(wdc));
     bar_background(dc, cr);
     dc
 }
@@ -131,7 +132,7 @@ pub(crate) unsafe fn layer(hwnd: HWND, per_pixel: bool) {
 /// The bar's back buffer. For per-pixel alpha it is a 32-bit DIB whose pixels `present` can read.
 pub(crate) unsafe fn back_buffer(wdc: HDC, w: i32, h: i32, per_pixel: bool) -> (HBITMAP, *mut u32) {
     if !per_pixel {
-        return (CreateCompatibleBitmap(wdc, w, h), null_mut());
+        return (winrust_common::backbuf::bitmap(wdc, w, h), null_mut());
     }
     let mut bmi: BITMAPINFO = zeroed();
     bmi.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
@@ -147,6 +148,7 @@ pub(crate) unsafe fn frame_buffer(slot: &Cell<FrameBuf>, wdc: HDC, w: i32, h: i3
     let (w, h) = (w.max(1), h.max(1));
     let mut f = slot.get();
     if !f.dc.is_null() && !f.bmp.is_null() && f.w == w && f.h == h && f.dib == dib {
+        SetLayout(f.dc, winrust_common::backbuf::layout_for(wdc));
         return (f.dc, f.bits);
     }
     if f.dc.is_null() {
@@ -163,6 +165,7 @@ pub(crate) unsafe fn frame_buffer(slot: &Cell<FrameBuf>, wdc: HDC, w: i32, h: i3
     f.bmp = replace_dc_bitmap(f.dc, f.bmp, next_bmp);
     (f.bits, f.w, f.h, f.dib) = (next_bits, w, h, dib);
     slot.set(f);
+    SetLayout(f.dc, winrust_common::backbuf::layout_for(wdc));
     (f.dc, f.bits)
 }
 
@@ -237,11 +240,21 @@ pub(crate) unsafe fn present(hwnd: HWND, wdc: HDC, dc: HDC, bits: *mut u32, bg: 
     if dim_amount > 0 { crate::dim::darken_pixels(px, dim_amount); }
     let (size, from) = (SIZE { cx: cr.right, cy: cr.bottom }, POINT { x: 0, y: 0 });
     let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+    // The DIB is already in physical order. Layered-window presentation reads
+    // the entire bitmap, so it must start at its physical left edge.
+    let layout = GetLayout(dc);
+    if layout & LAYOUT_RTL != 0 { SetLayout(dc, 0); }
     let ulw = || UpdateLayeredWindow(hwnd, null_mut(), null(), &size, dc, &from, 0, &blend, ULW_ALPHA) != 0;
-    if ulw() { return true; }
-    if !should_reset_layered_on_ulw_err(GetLastError()) { return false; }
-    reset_layered(hwnd); // silent opacity refresh or dropped style broadcast left hwnd in LWA mode (err 87)
-    ulw()
+    let shown = if ulw() {
+        true
+    } else if should_reset_layered_on_ulw_err(GetLastError()) {
+        reset_layered(hwnd); // silent opacity refresh left hwnd in LWA mode
+        ulw()
+    } else {
+        false
+    };
+    if layout & LAYOUT_RTL != 0 { SetLayout(dc, layout); }
+    shown
 }
 
 /// Converts opacity percent (`0..=100`) to background alpha, floored at `1` so clicks still hit the bar.

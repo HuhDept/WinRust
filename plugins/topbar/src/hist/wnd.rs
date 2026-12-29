@@ -95,6 +95,7 @@ unsafe fn retype(hw: HWND, change: impl FnOnce(&mut String) -> bool) {
 }
 
 pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    crate::rtl::sync_popup(hw, msg);
     let x = (lp & 0xffff) as i16 as i32;
     let y = ((lp >> 16) & 0xffff) as i16 as i32;
     match msg {

@@ -78,7 +78,7 @@ pub(crate) struct MenuSt {
 /// Modal box over the card; `busy` keeps the card from closing when it loses focus to the box.
 pub(crate) unsafe fn ask_box(h: HWND, text: &str, flags: u32) -> i32 {
     st(|s| s.busy = true);
-    let r = MessageBoxW(h, wide(text).as_ptr(), wide(launcher_title()).as_ptr(), flags | MB_TOPMOST | MB_SETFOREGROUND);
+    let r = MessageBoxW(h, wide(text).as_ptr(), wide(launcher_title()).as_ptr(), winrust_common::message_flags() | flags | MB_TOPMOST | MB_SETFOREGROUND);
     st(|s| s.busy = false);
     r
 }
@@ -290,7 +290,7 @@ pub(crate) fn recycle(p: &str) -> Result<(), String> {
 }
 
 pub(crate) fn note(text: &str, flags: u32) {
-    unsafe { MessageBoxW(null_mut(), wide(text).as_ptr(), wide(launcher_title()).as_ptr(), flags | MB_TOPMOST | MB_SETFOREGROUND) };
+    unsafe { MessageBoxW(null_mut(), wide(text).as_ptr(), wide(launcher_title()).as_ptr(), winrust_common::message_flags() | flags | MB_TOPMOST | MB_SETFOREGROUND) };
 }
 
 /// Recycle Bin: reversible, no question asked. "Delete forever" opens the purge panel instead.

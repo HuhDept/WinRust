@@ -188,6 +188,7 @@ fn main() {
         .size((cfg.size.0 as i32, cfg.size.1 as i32))
         .position(single::usable_position(cfg.pos, cfg.size.0 as i32, scale))
         .title(title)
+        .ex_flags(winrust_common::lang().window_layout())
         .build(&mut win)
         .unwrap();
     // метка окна: по ней второй запуск находит это окно, не открывая доступ к процессу (UAC-граница)

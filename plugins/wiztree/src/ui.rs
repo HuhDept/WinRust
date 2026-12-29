@@ -66,11 +66,12 @@ unsafe fn paint(hwnd: HWND) {
     unsafe {
         let mut ps: PAINTSTRUCT = std::mem::zeroed();
         let dc = BeginPaint(hwnd, &mut ps);
+        winrust_common::backbuf::keep_pictures(dc);
         let mut rc: RECT = std::mem::zeroed();
         GetClientRect(hwnd, &mut rc);
         let (w, h) = (rc.right, rc.bottom);
         let mem = CreateCompatibleDC(dc);
-        let bmp = CreateCompatibleBitmap(dc, w, h);
+        let bmp = winrust_common::backbuf::bitmap(dc, w, h);
         let old = SelectObject(mem, bmp);
         APP.with_borrow_mut(|a| {
             let k = a.dpi as f64 / 96.0;
@@ -87,7 +88,7 @@ unsafe fn paint(hwnd: HWND) {
             let text = |s: &str, mut r: RECT, c: u32, fmt: u32| {
                 SetTextColor(mem, c);
                 let t = wide(s);
-                DrawTextW(mem, t.as_ptr(), -1, &mut r, fmt);
+                DrawTextW(mem, t.as_ptr(), -1, &mut r, fmt | winrust_common::reading_order(mem, s));
             };
             let one = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX;
             a.cells.clear();

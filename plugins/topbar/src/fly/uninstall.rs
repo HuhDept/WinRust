@@ -298,7 +298,7 @@ fn forget(family: String) {
 
 fn failed(name: &str, why: &str) {
     let text = trf!("topbar.could_not_uninstall", name, why);
-    unsafe { MessageBoxW(null_mut(), wide(&text).as_ptr(), wide("WinRust").as_ptr(), MB_OK | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND) };
+    unsafe { MessageBoxW(null_mut(), wide(&text).as_ptr(), wide("WinRust").as_ptr(), winrust_common::message_flags() | MB_OK | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND) };
 }
 
 #[cfg(test)]

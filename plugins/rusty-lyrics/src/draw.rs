@@ -16,6 +16,8 @@ pub struct Canvas {
     bits: *mut u32,
     pub w: i32,
     pub h: i32,
+    /// Right to left: everything lands mirrored, the text itself stays the right way round.
+    pub rtl: bool,
 }
 
 impl Canvas {
@@ -28,7 +30,7 @@ impl Canvas {
             let bitmap = CreateDIBSection(null_mut(), &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
             if bitmap.is_null() { return None; }
             let dc = CreateCompatibleDC(null_mut());
-            Some(Canvas { dc, bitmap, old: SelectObject(dc, bitmap), bits: bits.cast(), w, h })
+            Some(Canvas { dc, bitmap, old: SelectObject(dc, bitmap), bits: bits.cast(), w, h, rtl: false })
         }
     }
 
@@ -39,6 +41,7 @@ impl Canvas {
 
     /// A filled rectangle with round corners.
     pub fn round(&mut self, r: Area, radius: f32, color: u32, seen: f32) {
+        let r = if self.rtl { Area { x: self.w - r.x - r.w, ..r } } else { r };
         let (hw, hh) = (r.w as f32 / 2.0, r.h as f32 / 2.0);
         let radius = radius.min(hw).min(hh);
         let (w, h, px) = (self.w, self.h, self.px());
@@ -62,6 +65,7 @@ impl Canvas {
 
     /// Lays a text at (x, y). `seen` says how much of it shows at a point of the picture (0 to 1).
     pub fn put(&mut self, m: &Mask, x: f32, y: f32, color: u32, seen: impl Fn(i32, i32) -> f32) {
+        let x = if self.rtl { self.w as f32 - x - m.w as f32 } else { x };
         let (left, top) = (x.floor() as i32, y.floor() as i32);
         let (fx, fy) = (x - x.floor(), y - y.floor());
         let (w, h, px) = (self.w, self.h, self.px());

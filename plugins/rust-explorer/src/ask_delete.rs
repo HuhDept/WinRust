@@ -53,7 +53,7 @@ fn permanent_question(paths: &[PathBuf]) -> String {
 /// the shell need not ask again for each file; Some(false) = nothing was asked. Not while ST is borrowed.
 pub(super) fn confirm(h: HWND, paths: &[PathBuf]) -> Option<bool> {
     if !on() { return Some(false); }
-    let yes = unsafe { MessageBoxW(h, w(&question(paths)).as_ptr(), w(delete_title()).as_ptr(), MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) } == IDYES;
+    let yes = unsafe { MessageBoxW(h, w(&question(paths)).as_ptr(), w(delete_title()).as_ptr(), winrust_common::message_flags() | MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) } == IDYES;
     yes.then_some(true)
 }
 
@@ -171,7 +171,7 @@ pub(super) fn confirm_permanent(h: HWND, paths: &[PathBuf], shift: bool) -> bool
     let c = permanent_confirm(shift, paths.iter().any(sh::is_portable), shift_delete_skip_confirm(), permanent_default_yes());
     if !c.ask { return true; }
     let flags = permanent_flags(c.default_yes);
-    unsafe { MessageBoxW(h, w(&permanent_question(paths)).as_ptr(), w(delete_title()).as_ptr(), flags) == IDYES }
+    unsafe { MessageBoxW(h, w(&permanent_question(paths)).as_ptr(), w(delete_title()).as_ptr(), winrust_common::message_flags() | flags) == IDYES }
 }
 
 #[cfg(test)]

@@ -95,14 +95,18 @@ pub(crate) fn luminance(c: u32) -> f32 {
 /// `Vec<u32>` here (straight alpha) and premultiplied at the end, because GDI+ drawing onto a DC loses the alpha
 /// channel (it composites against the black behind). Shapes are filled by hand with their alpha; text and icons are
 /// drawn by GDI+ onto a scratch surface each, read back, and source-over blended.
-pub(crate) struct Surface { pub(crate) w: i32, pub(crate) h: i32, pub(crate) px: Vec<u32> }
+/// `mirrored`: for a right-to-left window, whose x = 0 is at the right. What is put on it changes places, never its own sides.
+pub(crate) struct Surface { pub(crate) w: i32, pub(crate) h: i32, pub(crate) px: Vec<u32>, pub(crate) mirrored: bool }
 
 impl Surface {
-    pub(crate) fn new(w: i32, h: i32) -> Surface { Surface { w, h, px: vec![0; (w.max(1) * h.max(1)) as usize] } }
+    pub(crate) fn new(w: i32, h: i32) -> Surface { Surface { w, h, px: vec![0; (w.max(1) * h.max(1)) as usize], mirrored: false } }
+
+    fn left(&self, x: i32, w: i32) -> i32 { if self.mirrored { self.w - x - w } else { x } }
 
     /// Source-over of a straight-alpha colour onto the buffer, inside a rounded rect `r` (rad 0 = square).
     pub(crate) fn fill_round(&mut self, r: RECT, argb: u32, rad: i32) {
-        let (l, t, rr, b) = (r.left.max(0), r.top.max(0), r.right.min(self.w), r.bottom.min(self.h));
+        let left = self.left(r.left, r.right - r.left);
+        let (l, t, rr, b) = (left.max(0), r.top.max(0), (left + r.right - r.left).min(self.w), r.bottom.min(self.h));
         if rr <= l || b <= t { return; }
         let d = (rad as f32).min((rr - l) as f32).min((b - t) as f32);
         let (sa, sr, sg, sb) = ((argb >> 24) & 255, (argb >> 16) & 255, (argb >> 8) & 255, argb & 255);
@@ -139,6 +143,7 @@ impl Surface {
     /// destination stores straight alpha, so recover each covered pixel's color by dividing out its coverage (`over`
     /// would multiply by alpha a second time and darken antialiased edges).
     pub(crate) fn over_premultiplied(&mut self, scratch: &[u32], sw: i32, sh: i32, x0: i32, y0: i32) {
+        let x0 = self.left(x0, sw);
         for sy in 0..sh {
             let y = y0 + sy;
             if y < 0 || y >= self.h { continue; }
@@ -156,6 +161,7 @@ impl Surface {
 
     /// Source-over a straight-alpha scratch surface (read back from a GDI+ bitmap) at (x0, y0).
     pub(crate) fn over(&mut self, scratch: &[u32], sw: i32, sh: i32, x0: i32, y0: i32) {
+        let x0 = self.left(x0, sw);
         for sy in 0..sh {
             let y = y0 + sy;
             if y < 0 || y >= self.h { continue; }
@@ -219,6 +225,13 @@ impl Drop for Scratch {
 }
 
 /// Decodes the signed client x/y packed into a mouse message's lParam. Both halves must be extracted independently.
+/// The top left corner of a fence on the screen; client x = 0 is its right edge in a right-to-left language.
+pub(crate) fn corner(h: HWND) -> POINT {
+    let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    unsafe { GetWindowRect(h, &mut r); }
+    POINT { x: r.left, y: r.top }
+}
+
 pub(crate) fn mouse_point(lp: LPARAM) -> POINT { POINT { x: lp as i16 as i32, y: (lp >> 16) as i16 as i32 } }
 
 /// Keeps a fence just above its desktop owner but below every ordinary application window. An owned popup can be

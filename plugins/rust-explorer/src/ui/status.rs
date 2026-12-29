@@ -29,9 +29,8 @@ pub unsafe fn paint_status(h: HWND) {
     if !nav.is_null() {
         let mut nr: RECT = std::mem::zeroed();
         if GetWindowRect(nav, &mut nr) != 0 {
-            let mut p = POINT { x: nr.right, y: 0 };
-            ScreenToClient(h, &mut p);
-            nw = p.x.max(0);
+            MapWindowPoints(ptr::null_mut(), h, (&mut nr as *mut RECT).cast(), 2);
+            nw = nr.right.max(0);
         }
     }
     if bottom > top {

@@ -263,9 +263,11 @@ pub(super) fn buttons(w: i32, h: i32, has_media: bool, timer: bool, date_w: i32,
             v.push((RECT { left: s(10), top, right: w - s(10), bottom: top + s(43) }, Btn::Source));
         }
         v.push((RECT { left: s(14), top: h - s(53), right: w - s(14), bottom: h - s(39) }, Btn::Seek));
-        v.push((sq(s(14), s(26)), Btn::Prev));
+        // previous on the left and next on the right in every language: the mirrored picture swaps their places back
+        let (first, last) = if winrust_common::lang().is_rtl() { (Btn::Next, Btn::Prev) } else { (Btn::Prev, Btn::Next) };
+        v.push((sq(s(14), s(26)), first));
         v.push((sq(s(46), s(30)), Btn::Play));
-        v.push((sq(s(82), s(26)), Btn::Next));
+        v.push((sq(s(82), s(26)), last));
     }
     let tw = s(if timer { 54 } else { 26 });
     let mut x = w - s(14) - tw;

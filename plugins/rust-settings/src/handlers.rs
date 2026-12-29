@@ -25,7 +25,7 @@ pub(super) unsafe fn on_mousemove(hwnd: HWND, lp: LPARAM) -> LRESULT {
         if APP.with_borrow(|a| a.arr.is_some()) {
             APP.with_borrow_mut(|a| {
                 let Some(bx) = arr_box(a, rc.right) else { return };
-                let (px, py) = arr_map(&a.layout, bx).desk(x, y);
+                let (px, py) = arr_map(&a.layout, bx).desk(crate::draw::rtl::upright_x(x, bx), y);
                 if let Some(d) = a.arr.as_mut() {
                     d.cur = (px - d.grab.0, py - d.grab.1);
                     let m = a.layout[d.idx];
@@ -168,7 +168,7 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
             Some(Act::Arr(x, y)) => {
                 let started = APP.with_borrow_mut(|a| {
                     let bx = arr_box(a, rc.right)?;
-                    let (px, py) = arr_map(&a.layout, bx).desk(x, y);
+                    let (px, py) = arr_map(&a.layout, bx).desk(crate::draw::rtl::upright_x(x, bx), y);
                     let i = a.layout.iter().position(|m| px >= m.x && px < m.x + m.w && py >= m.y && py < m.y + m.h)?;
                     let m = a.layout[i];
                     a.arr = Some(ArrDrag { idx: i, grab: (px - m.x, py - m.y), cur: (m.x, m.y), moved: false });

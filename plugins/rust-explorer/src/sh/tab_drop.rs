@@ -36,7 +36,7 @@ impl TabDrop {
     /// The tab or breadcrumb folder under screen point `pt`, when something can be dropped there.
     fn target(&self, pt: &POINTL) -> Option<ChromeDrop> {
         let mut p = windows_sys::Win32::Foundation::POINT { x: pt.x, y: pt.y };
-        unsafe { windows_sys::Win32::Graphics::Gdi::ScreenToClient(self.chrome as _, &mut p) };
+        unsafe { windows_sys::Win32::Graphics::Gdi::MapWindowPoints(std::ptr::null_mut(), self.chrome as _, &mut p, 1) };
         if let Some(i) = unsafe { crate::ui::tab_at(self.chrome as _, p.x, p.y) } {
             let dir = crate::ST.with(|c| c.try_borrow().ok().and_then(|s| s.tabs.get(i).map(|t| t.dir.clone())))?;
             return writable_target_dir(&dir).then_some(ChromeDrop::Tab(i, dir));

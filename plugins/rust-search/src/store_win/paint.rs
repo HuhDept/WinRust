@@ -14,6 +14,7 @@ fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
 pub(super) unsafe fn paint(h: HWND) {
     let mut ps: PAINTSTRUCT = zeroed();
     let dc0 = BeginPaint(h, &mut ps);
+    winrust_common::backbuf::keep_pictures(dc0);
     let mut rc: RECT = zeroed();
     GetClientRect(h, &mut rc);
     let dc = FRAME.with(|f| f.get(dc0, rc.right, rc.bottom));

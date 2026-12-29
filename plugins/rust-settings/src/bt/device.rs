@@ -60,7 +60,7 @@ fn pin_matches(pin: &str) -> bool {
     let text = trf!("rust_settings.pin_does_the_device_show_the_same_code", pin);
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
     let flags = MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_SETFOREGROUND | MB_TOPMOST;
-    unsafe { MessageBoxW(std::ptr::null_mut(), wide(&text).as_ptr(), wide("Bluetooth").as_ptr(), flags) == IDYES }
+    unsafe { MessageBoxW(std::ptr::null_mut(), wide(&text).as_ptr(), wide("Bluetooth").as_ptr(), winrust_common::message_flags() | flags) == IDYES }
 }
 
 /// Pairs a device from `nearby`: a matching code is confirmed by the user, a PIN to type on the device is shown in the note;

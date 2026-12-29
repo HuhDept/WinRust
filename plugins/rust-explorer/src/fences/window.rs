@@ -35,8 +35,7 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         }
         WM_NCHITTEST => {
             let screen = mouse_point(lp);
-            let mut origin = POINT { x: 0, y: 0 };
-            ClientToScreen(h, &mut origin);
+            let origin = corner(h);
             let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
             GetClientRect(h, &mut rc);
             fence_hit_test(screen, origin, rc.right - rc.left, rc.bottom - rc.top, sc(EDGE).max(6)) as LRESULT
@@ -119,7 +118,7 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 // the title bar: move the fence. The track stores SCREEN coordinates: the window moves under the
                 // pointer during the drag, so client coordinates would shift with every step and the fence lagged
                 let mut sp = pt; ClientToScreen(h, &mut sp);
-                let mut origin = POINT { x: 0, y: 0 }; ClientToScreen(h, &mut origin);
+                let origin = corner(h);
                 *TRACK.lock().unwrap_or_else(|e| e.into_inner()) = Some((h as isize, 0, sp.x, sp.y, origin.x, origin.y, 0));
                 SetCapture(h);
                 return 0;

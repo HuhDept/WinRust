@@ -7,7 +7,7 @@ use std::mem::zeroed;
 use windows_sys::Win32::{
     Foundation::{HWND, RECT},
     Graphics::Gdi::{
-        BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, EndPaint, HDC, HFONT, PAINTSTRUCT,
+        BeginPaint, BitBlt, CreateCompatibleDC, DeleteDC, DeleteObject, EndPaint, HDC, HFONT, PAINTSTRUCT,
         SelectObject, SetBkMode, SRCCOPY,
         DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, TRANSPARENT,
     },
@@ -93,7 +93,7 @@ pub(super) unsafe fn draw_button(dc: HDC, r: RECT, label: &str, primary: bool, h
 /// states (#3178): the pattern appchooser's view and the batch-rename dialog already use.
 unsafe fn present_buffered(target: HDC, w: i32, h: i32, draw: impl FnOnce(HDC)) {
     let mem = CreateCompatibleDC(target);
-    let bmp = CreateCompatibleBitmap(target, w, h);
+    let bmp = winrust_common::backbuf::bitmap(target, w, h);
     let old = SelectObject(mem, bmp);
     draw(mem);
     BitBlt(target, 0, 0, w, h, mem, 0, 0, SRCCOPY);
@@ -105,6 +105,7 @@ unsafe fn present_buffered(target: HDC, w: i32, h: i32, draw: impl FnOnce(HDC)) 
 pub(super) unsafe fn paint(hw: HWND) {
     let mut ps: PAINTSTRUCT = zeroed();
     let dc = BeginPaint(hw, &mut ps);
+    winrust_common::backbuf::keep_pictures(dc);
     let mut rc: RECT = zeroed();
     GetClientRect(hw, &mut rc);
     if rc.right <= 0 || rc.bottom <= 0 {
@@ -245,7 +246,7 @@ mod tests {
         // deterministic, unlike a window surface that was never composited.
         let screen = GetDC(ptr::null_mut());
         let target = CreateCompatibleDC(screen);
-        let bmp = CreateCompatibleBitmap(screen, 64, 48);
+        let bmp = windows_sys::Win32::Graphics::Gdi::CreateCompatibleBitmap(screen, 64, 48);
         SelectObject(target, bmp);
         let p = ui::pal();
         let full = RECT { left: 0, top: 0, right: 64, bottom: 48 };

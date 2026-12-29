@@ -14,7 +14,10 @@ pub unsafe fn over_list_area(list: HWND, lp: LPARAM) -> bool {
     let mut r: RECT = std::mem::zeroed();
     if GetWindowRect(list, &mut r) == 0 { return false; }
     let margin = if desk() { 0 } else { sc(LIST_MARGIN) };
-    in_list_area(r, lp as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32, margin)
+    let x = lp as i16 as i32;
+    // In a mirrored window the strip beside the list is on its right.
+    let x = if winrust_common::lang().is_rtl() { r.left + r.right - 1 - x } else { x };
+    in_list_area(r, x, ((lp >> 16) & 0xFFFF) as i16 as i32, margin)
 }
 
 /// A left press in the list margins (the gap left of the list or either side of the cards) is sent to the

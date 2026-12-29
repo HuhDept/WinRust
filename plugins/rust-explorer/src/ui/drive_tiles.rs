@@ -133,10 +133,10 @@ unsafe fn draw_tile(dc: HDC, card: RECT, t: Tile, root: &str, icon: i32, back: u
 
 /// The system image list's icon `idx` at `px` pixels, from its sharpest source.
 unsafe fn draw_icon(dc: HDC, idx: i32, x: i32, y: i32, px: i32) {
-    let (bmp, mut g) = (crate::desk_icons::ensure_cached(idx, px), ptr::null_mut());
-    if !bmp.is_null() && GdipCreateFromHDC(dc, &mut g) == 0 && !g.is_null() {
-        GdipDrawImageRectI(g, bmp as *mut GpImage, x, y, px, px);
-        GdipDeleteGraphics(g);
+    let bmp = crate::desk_icons::ensure_cached(idx, px);
+    if let Some(canvas) = (!bmp.is_null()).then(|| winrust_common::style::Gdip::on(dc)).flatten() {
+        canvas.upright(x as f32 + px as f32 / 2.0);
+        GdipDrawImageRectI(canvas.raw(), bmp as *mut GpImage, x, y, px, px);
     } else if idx >= 0 {
         ImageList_Draw(small_icons() as _, idx, dc, x, y, ILD_TRANSPARENT);
     }

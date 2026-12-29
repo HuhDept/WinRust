@@ -130,7 +130,8 @@ unsafe fn current_anchor() -> AnchorInput {
     let bh = (br.bottom - br.top).max(0);
     let square = style().square();
     let dock_r = if square { 0.0 } else if mac_dock() { mac::radius(bh) as f32 } else if i18n::win11() { (8.0 * scale).min(bh as f32 * 0.5) } else { bh as f32 * 0.5 };
-    AnchorInput { mon, work, bar: [br.left, br.top, br.right, br.bottom], bar_visible, edge, mode, side: notify_side_from_opt(opt(Opt::NotifySide)), scale, square, dock_r }
+    AnchorInput { mon, work, bar: [br.left, br.top, br.right, br.bottom], bar_visible, edge, mode, // a right-to-left bar has its clock on the left: the two choices swap places
+        side: notify_side_from_opt(opt(Opt::NotifySide) ^ u32::from(winrust_common::lang().is_rtl())), scale, square, dock_r }
 }
 
 pub(super) unsafe fn free_card(card: ToastCard) {

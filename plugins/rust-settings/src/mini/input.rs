@@ -24,7 +24,7 @@ unsafe fn menu(hwnd: HWND, lp: LPARAM) {
             GetWindowRect(hwnd,&mut r);
             ((r.left+r.right)/2,(r.top+r.bottom)/2)
         } else { xy(lp) };
-        let cmd = TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,x,y,0,hwnd,null());
+        let cmd = TrackPopupMenu(menu,winrust_common::popup_layout() | TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,x,y,0,hwnd,null());
         DestroyMenu(menu);
         if cmd > 0 && active() { run(hwnd,cmd as usize); }
     }
@@ -53,7 +53,7 @@ fn xy(lp: LPARAM) -> (i32,i32) { (lp as i16 as i32,(lp>>16) as i16 as i32) }
 unsafe fn bounds(hwnd: HWND) -> Cells {
     let mut r = RECT::default();
     unsafe { GetClientRect(hwnd,&mut r); }
-    cells(PREF.get(),APP.with_borrow(|a|a.dpi),r.right,r.bottom)
+    physical_cells(cells(PREF.get(),APP.with_borrow(|a|a.dpi),r.right,r.bottom),r.right,winrust_common::lang().is_rtl())
 }
 
 pub(super) unsafe fn hit_test(hwnd: HWND, lp: LPARAM) -> LRESULT {
@@ -63,7 +63,7 @@ pub(super) unsafe fn hit_test(hwnd: HWND, lp: LPARAM) -> LRESULT {
         ScreenToClient(hwnd,&mut pt);
         let c = bounds(hwnd);
         // Keep tracking continuous between rows. Drag from the outer margin, header or footer gaps.
-        let inside = pt.x>=c[0].left && pt.x<c[1].right
+        let inside = pt.x>=c[0].left.min(c[1].left) && pt.x<c[0].right.max(c[1].right)
             && pt.y>=c[0].top && pt.y<c[EXIT-1].bottom;
         if inside || target(&c,pt.x,pt.y).is_some() { HTCLIENT as _ } else { HTCAPTION as _ }
     }
@@ -116,7 +116,7 @@ pub(super) unsafe fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Op
                     let c = bounds(hwnd);
                     let end = k==VK_END || (rev && k==VK_TAB);
                     let first = if end { neighbor(&c,0,VK_END,false) } else { 0 };
-                    let i = KEY.get().map_or(first, |id|neighbor(&c,id,k,rev));
+                    let i = KEY.get().map_or(first, |id|neighbor(&c,id,winrust_common::visual_arrow(hwnd,k),rev));
                     KEY.set(Some(i));
                     motion::hover(hwnd,Some(i));
                 }

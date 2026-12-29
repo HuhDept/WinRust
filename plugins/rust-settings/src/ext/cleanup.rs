@@ -16,7 +16,7 @@ fn after_confirmation(answer: i32, run: impl FnOnce() -> bool) -> bool {
 fn confirm_cleanup(hwnd: HWND, question: &str, run: impl FnOnce() -> bool) -> bool {
     let title = tr!("rust_settings.disk_cleanup");
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<_>>();
-    let answer = unsafe { MessageBoxW(hwnd, wide(question).as_ptr(), wide(title).as_ptr(), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND) };
+    let answer = unsafe { MessageBoxW(hwnd, wide(question).as_ptr(), wide(title).as_ptr(), winrust_common::message_flags() | MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND) };
     after_confirmation(answer, run)
 }
 

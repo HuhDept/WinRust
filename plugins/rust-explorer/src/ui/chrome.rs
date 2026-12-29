@@ -58,7 +58,7 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                     d.outside = x < 0 || x >= cr.right || y < 0 || y >= sc(40);
                     // over another explorer window? then that window shows the gap and takes the tab on release
                     let mut sp = POINT { x, y };
-                    ClientToScreen(h, &mut sp);
+                    windows_sys::Win32::Graphics::Gdi::MapWindowPoints(h, std::ptr::null_mut(), &mut sp, 1);
                     let hit = other_explorer_at(sp, GetAncestor(h, GA_ROOT));
                     if hit != d.target {
                         send_tab_leave(d.target);
@@ -178,7 +178,7 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
         WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
             if wp & 0x0008 != 0 { return 0; } // Ctrl+wheel zooms the folder view
             let mut pt = POINT { x, y };
-            ScreenToClient(h, &mut pt);
+            windows_sys::Win32::Graphics::Gdi::MapWindowPoints(std::ptr::null_mut(), h, &mut pt, 1);
             if pt.y < 0 || pt.y >= sc(40) { return 0; }
             let mut cr: RECT = std::mem::zeroed();
             GetClientRect(h, &mut cr);
@@ -201,7 +201,7 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                 if !d.target.is_null() {
                     // dropped on another explorer window: hand the folder over, then drop the tab here (the last tab closes this window)
                     let mut sp = POINT { x, y };
-                    ClientToScreen(h, &mut sp);
+                    windows_sys::Win32::Graphics::Gdi::MapWindowPoints(h, std::ptr::null_mut(), &mut sp, 1);
                     let slot = send_tab_hover(d.target, sp);
                     let dir = ST.with_borrow(|st| st.tabs.get(d.from).map(|t| t.dir.clone()));
                     if let (Some(slot), Some(dir)) = (slot, dir) {

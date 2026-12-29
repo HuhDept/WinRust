@@ -145,7 +145,7 @@ pub fn shutdown_exe(args: &[&str]) -> io::Result<()> {
         let Some(code) = child.wait().ok().and_then(|s| s.code()).filter(|&c| c != 0) else { return };
         let Some(final_code) = resolve_shutdown_error(code, crate::launch::elevated(), || run_elevated(&exe, &params)) else { return };
         let text = wide(&io::Error::from_raw_os_error(final_code).to_string());
-        unsafe { MessageBoxW(null_mut(), text.as_ptr(), wide("WinRust").as_ptr(), MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND) };
+        unsafe { MessageBoxW(null_mut(), text.as_ptr(), wide("WinRust").as_ptr(), crate::message_flags() | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND) };
     });
     Ok(())
 }

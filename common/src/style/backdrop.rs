@@ -15,17 +15,14 @@ pub unsafe fn backdrop(dc: windows_sys::Win32::Graphics::Gdi::HDC, r: windows_sy
     if s != Style::Road && !ruby && glows.is_none() {
         return;
     }
-    let mut g: *mut GpGraphics = std::ptr::null_mut();
-    if unsafe { GdipCreateFromHDC(dc, &mut g) } != 0 || g.is_null() {
-        return;
-    }
+    let Some(canvas) = (unsafe { super::Gdip::on(dc) }) else { return };
+    let g = canvas.raw();
     // the glows and the lattice reach far past `r`: unclipped, a thin strip cost as much as the whole window
     unsafe { GdipSetClipRectI(g, r.left, r.top, r.right - r.left, r.bottom - r.top, CombineModeIntersect) };
     let argb = |c: u32, a: f32| ((a.clamp(0.0, 1.0) * 255.0) as u32) << 24 | (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255);
     if let Some(glows) = glows {
         unsafe {
             tinted(g, r, glows, argb);
-            GdipDeleteGraphics(g);
         }
         return;
     }
@@ -43,7 +40,6 @@ pub unsafe fn backdrop(dc: windows_sys::Win32::Graphics::Gdi::HDC, r: windows_sy
             GdipCreateLineBrushI(&Point { X: x, Y: y }, &Point { X: x, Y: y + gh }, argb(rgb(255, 255, 255), 0.09), argb(rgb(255, 255, 255), 0.0), WrapModeTileFlipXY, &mut br);
             GdipFillRectangleI(g, br as *mut GpBrush, x, y, w, gh);
             GdipDeleteBrush(br as *mut GpBrush);
-            GdipDeleteGraphics(g);
         }
         return;
     }
@@ -83,7 +79,6 @@ pub unsafe fn backdrop(dc: windows_sys::Win32::Graphics::Gdi::HDC, r: windows_sy
         }
         GdipDeletePen(pen);
         GdipDeleteBrush(br as *mut GpBrush);
-        GdipDeleteGraphics(g);
     }
 }
 
@@ -126,7 +121,6 @@ unsafe fn tinted(g: *mut windows_sys::Win32::Graphics::GdiPlus::GpGraphics, r: w
             }
             GdipDeletePath(path);
         }
-        GdipDeleteGraphics(g);
         let mut wrap: *mut GpImageAttributes = std::ptr::null_mut();
         GdipCreateImageAttributes(&mut wrap);
         GdipSetImageAttributesWrapMode(wrap, WrapModeTileFlipXY, 0, 0); // no fading toward the edges

@@ -85,7 +85,7 @@ unsafe fn menu(h: HWND, tool: Tool, undo: bool) -> usize {
     let mut p = POINT::default();
     GetCursorPos(&mut p);
     crate::i18n::style::menus();
-    let id = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, 0, h, null());
+    let id = TrackPopupMenu(m, winrust_common::popup_layout() | TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, 0, h, null());
     DestroyMenu(m);
     id as usize
 }

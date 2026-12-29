@@ -7,7 +7,7 @@ pub(super) mod glide;
 
 /// The wheel over the month turns its pages: up is the month before, as in the calendar of Windows.
 pub(super) unsafe fn month_wheel(hw: HWND, mut pt: POINT, wp: WPARAM) -> bool {
-    if ScreenToClient(hw, &mut pt) == 0 || !(CAL_MINI.get() || (0..sc(CAL_H)).contains(&pt.y)) {
+    if crate::rtl::screen_point_to_client(hw, &mut pt) == 0 || !(CAL_MINI.get() || (0..sc(CAL_H)).contains(&pt.y)) {
         return false;
     }
     // a touchpad sends many small parts of a notch

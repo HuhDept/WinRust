@@ -74,10 +74,9 @@ unsafe fn account_picture() -> *mut GpImage {
 pub(crate) unsafe fn draw_avatar(dc: HDC, x: f32, y: f32, s: f32) -> bool {
     use windows_sys::Win32::Graphics::GdiPlus::{GdipCreateTexture, GdipDeleteBrush, GdipFillEllipse, GdipGetImageHeight, GdipGetImageWidth, GdipScaleTextureTransform, GdipTranslateTextureTransform, GpBrush, GpTexture, MatrixOrderAppend, WrapModeClamp};
     let img = account_picture();
-    let g = if img.is_null() { null_mut() } else { canvas(dc) };
-    if g.is_null() {
-        return false;
-    }
+    let Some(canvas) = (if img.is_null() { None } else { canvas(dc) }) else { return false };
+    canvas.upright(x + s / 2.0); // a photograph is never mirrored
+    let g = canvas.raw();
     let (mut iw, mut ih) = (0u32, 0u32);
     GdipGetImageWidth(img, &mut iw);
     GdipGetImageHeight(img, &mut ih);
@@ -91,7 +90,6 @@ pub(crate) unsafe fn draw_avatar(dc: HDC, x: f32, y: f32, s: f32) -> bool {
         GdipFillEllipse(g, brush as *mut GpBrush, x, y, s, s);
         GdipDeleteBrush(brush as *mut GpBrush);
     }
-    GdipDeleteGraphics(g);
     ok
 }
 

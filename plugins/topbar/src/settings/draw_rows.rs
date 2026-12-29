@@ -52,7 +52,7 @@ pub(super) unsafe fn paint_rows(
             SetTextColor(dc, p.dim);
             let ws = wide(&r.label);
             let mut nr = note(rc);
-            DrawTextW(dc, ws.as_ptr(), -1, &mut nr, DT_WORDBREAK | DT_NOPREFIX | DT_LEFT);
+            DrawTextW(dc, ws.as_ptr(), -1, &mut nr, DT_WORDBREAK | DT_NOPREFIX | DT_LEFT | winrust_common::reading_order(dc, &r.label));
             continue;
         }
         if let Kind::MenuList = r.kind {

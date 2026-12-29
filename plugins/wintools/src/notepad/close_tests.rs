@@ -145,7 +145,7 @@ fn only_tabs_close_and_the_selected_document_survives_restore() {
         middle(main_h(), client(main_h()).0 - px(10));
         middle(unsafe { GetDlgItem(main_h(), 90) }, px(12));
         assert_eq!(DOCS.with_borrow(Vec::len), 4);
-        middle(left, 0);
+        middle(left, 1); // off the edge itself, which a mirrored window counts to the neighbour
         assert_eq!(CUR.get(), 1);
         assert_eq!(doc().tab, active as isize);
         let saved = load_session_in(dir).unwrap();

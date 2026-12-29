@@ -84,7 +84,7 @@ pub(crate) unsafe fn grouped_margin_press(list: HWND, wp: WPARAM, l: isize, pt: 
     if !ST.with(|c| c.try_borrow().is_ok_and(|st| st.grouped_icons && st.glist == list)) { return; }
     let mut end: POINT = std::mem::zeroed();
     if GetCursorPos(&mut end) == 0 { return; }
-    ScreenToClient(list, &mut end);
+    windows_sys::Win32::Graphics::Gdi::MapWindowPoints(ptr::null_mut(), list, &mut end, 1);
     if grouped_margin_release_goes_up(list, pt, end, desk(), touch, crate::actions::single_click()) {
         PostMessageW(GetParent(list), WM_NAV, 4, 0);
     }

@@ -78,7 +78,7 @@ unsafe fn show_inline(hwnd: HWND, target: &MenuTarget, extra: &[(u32, &str)], pt
         if themed { popup.apply_shell_theme(); }
         let _guard = MenuMessagesGuard::set(cms.messages(crate::menu::themed_shell_active()));
         let _ = SetForegroundWindow(hwnd);
-        let id = TrackPopupMenuEx(menu, TPM_RETURNCMD.0 | TPM_RIGHTBUTTON.0, pt.x, pt.y, hwnd, None).0;
+        let id = TrackPopupMenuEx(menu, winrust_common::popup_layout() | TPM_RETURNCMD.0 | TPM_RIGHTBUTTON.0, pt.x, pt.y, hwnd, None).0;
         let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
         drop(_guard);
         if id == 0 || extra.iter().any(|e| e.0 as i32 == id) || (id > 0 && entry_contains_id(target.top_entries(), id as u32)) {
@@ -241,7 +241,7 @@ pub(super) fn show_target(h: *mut c_void, target: MenuTarget, extra: &[(u32, &st
 
             ready_w.store(true, Relaxed);
             let _ = SetForegroundWindow(host);
-            let id = TrackPopupMenuEx(menu, TPM_RETURNCMD.0 | TPM_RIGHTBUTTON.0, pt.x, pt.y, host, None).0;
+            let id = TrackPopupMenuEx(menu, winrust_common::popup_layout() | TPM_RETURNCMD.0 | TPM_RIGHTBUTTON.0, pt.x, pt.y, host, None).0;
             let _ = PostMessageW(Some(host), WM_NULL, WPARAM(0), LPARAM(0));
             drop(_guard);
 

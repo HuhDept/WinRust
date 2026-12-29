@@ -25,11 +25,21 @@ pub enum Lang {
     /// full RTL mirroring is a separate change.
     Ar,
     Pl,
-    /// Hebrew: texts without `he:` show the English one. Like Arabic, the UI layout is still left-to-right.
+    /// Hebrew: texts without `he:` show the English one. The interface is mirrored, see [`Lang::is_rtl`].
     He,
 }
 
 impl Lang {
+    /// Hebrew uses the mirrored interface. Other languages keep their existing layout.
+    pub fn is_rtl(self) -> bool {
+        matches!(self, Lang::He)
+    }
+
+    /// Extended window style for native mirrored client coordinates.
+    pub fn window_layout(self) -> u32 {
+        if self.is_rtl() { windows_sys::Win32::UI::WindowsAndMessaging::WS_EX_LAYOUTRTL } else { 0 }
+    }
+
     /// The name of the language in itself (for the switch button).
     pub fn name(self) -> &'static str {
         match self {

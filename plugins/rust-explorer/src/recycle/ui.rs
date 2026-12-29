@@ -38,7 +38,7 @@ pub fn run() {
         GetCursorPos(&mut at);
         crate::ui::set_dpi(crate::ui::dpi_at(at.x, at.y)); // it opens on the pointer's monitor
         let p = winrust_common::place::centered(crate::ui::sc(1040), crate::ui::sc(640));
-        let h = CreateWindowExW(0, cls.as_ptr(), w(title()).as_ptr(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, p.x, p.y, p.w, p.h, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
+        let h = CreateWindowExW(winrust_common::lang().window_layout(), cls.as_ptr(), w(title()).as_ptr(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, p.x, p.y, p.w, p.h, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
         crate::ui::dark_title(h);
         winrust_common::icons::apply(h, 1);
         crate::ui::show_painted(h, || { ShowWindow(h, SW_SHOWNORMAL); });
@@ -175,7 +175,7 @@ pub(super) fn selected() -> Vec<usize> {
 }
 
 pub(super) fn ask(h: HWND, text: &str) -> bool {
-    unsafe { MessageBoxW(h, w(text).as_ptr(), w(title()).as_ptr(), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES }
+    unsafe { MessageBoxW(h, w(text).as_ptr(), w(title()).as_ptr(), winrust_common::message_flags() | MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES }
 }
 
 /// The items at rows `idx`, by their `$I` file: rows move when a scan ends behind a question.

@@ -67,6 +67,7 @@ pub(super) unsafe fn button(dc: HDC, r: RECT, label: &str, primary: bool, is_hot
 unsafe fn dlg_paint(hw: HWND) {
     let mut ps: PAINTSTRUCT = std::mem::zeroed();
     let dc = BeginPaint(hw, &mut ps);
+    winrust_common::backbuf::keep_pictures(dc);
     let mut rc: RECT = std::mem::zeroed();
     GetClientRect(hw, &mut rc);
     let p = ui::pal();
@@ -227,7 +228,7 @@ pub(crate) unsafe fn add_type_dialog(h: HWND) {
         ((orc.left + orc.right - ww) / 2, (orc.top + orc.bottom - wh) / 2)
     };
     let brush = CreateSolidBrush(ui::pill());
-    let win = CreateWindowExW(ex, cls.as_ptr(), w(title).as_ptr(), style, x, y, ww, wh, owner, ptr::null_mut(), inst, ptr::null());
+    let win = CreateWindowExW(ex | winrust_common::lang().window_layout(), cls.as_ptr(), w(title).as_ptr(), style, x, y, ww, wh, owner, ptr::null_mut(), inst, ptr::null());
     if win.is_null() { DeleteObject(brush as _); return; }
     DLG.replace(Some(Dlg { win, ext: ptr::null_mut(), name: ptr::null_mut(), error: String::new(), done: false, hot: 0, tracking: false, brush }));
     let mk = |id: usize, cue: &str| -> HWND {

@@ -266,7 +266,7 @@ fn sweep(what: Settings) {
     let ask = || {
         let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
         let text = tr!("installer.delete_your_winrust_settings_reminders_a");
-        unsafe { MessageBoxW(null_mut(), wide(text).as_ptr(), wide("WinRust").as_ptr(), MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION | MB_SETFOREGROUND) == IDYES }
+        unsafe { MessageBoxW(null_mut(), wide(text).as_ptr(), wide("WinRust").as_ptr(), winrust_common::message_flags() | MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION | MB_SETFOREGROUND) == IDYES }
     };
     if what == Settings::Keep || what == Settings::Ask && !ask() {
         return;

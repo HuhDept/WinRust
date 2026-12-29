@@ -70,13 +70,11 @@ unsafe fn own_picture(dc: HDC, name: &str, x: i32, y: i32, size: i32) -> bool {
     if img == 0 {
         return false;
     }
-    let mut g: *mut gp::GpGraphics = null_mut();
-    if gp::GdipCreateFromHDC(dc, &mut g) != 0 {
-        return false;
-    }
+    let Some(canvas) = winrust_common::style::Gdip::on(dc) else { return false };
+    canvas.upright(x as f32 + size as f32 / 2.0);
+    let g = canvas.raw();
     gp::GdipSetInterpolationMode(g, gp::InterpolationModeHighQualityBicubic);
     gp::GdipDrawImageRectI(g, img as *mut gp::GpImage, x, y, size, size);
-    gp::GdipDeleteGraphics(g);
     true
 }
 

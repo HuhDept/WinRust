@@ -236,7 +236,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             }
             WM_KEYDOWN | WM_SYSKEYDOWN => {
                 use winrust_common::shortcuts::{current_mods, snapshot};
-                if let Some(act) = photo_key_action(&snapshot(), wp as u32, current_mods()) {
+                if let Some(act) = photo_key_action(&snapshot(), winrust_common::visual_arrow(hwnd, wp as u16) as u32, current_mods()) {
                     if allow_key_event(act, lp) {
                         run(hwnd, act);
                     }

@@ -112,7 +112,7 @@ unsafe fn transfer(export: bool) {
     let result = if export {
         write(path, Snapshot::current()).map(|_| path.to_owned())
     } else {
-        if MessageBoxW(WIN.get(), wide(tr!("topbar.back_up_current_settings_and_restore_the")).as_ptr(), wide(label()).as_ptr(), MB_YESNO | MB_DEFBUTTON2) != IDYES { return; }
+        if MessageBoxW(WIN.get(), wide(tr!("topbar.back_up_current_settings_and_restore_the")).as_ptr(), wide(label()).as_ptr(), winrust_common::message_flags() | MB_YESNO | MB_DEFBUTTON2) != IDYES { return; }
         let result = restore(path, SCOPE.get());
         relook(true);
         second::invalidate();
@@ -124,7 +124,7 @@ unsafe fn transfer(export: bool) {
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (tr!("topbar.choose_a_new_filename").into(), MB_ICONERROR),
         Err(e) => (format!("{}\n{e}", tr!("topbar.operation_failed")), MB_ICONERROR),
     };
-    MessageBoxW(WIN.get(), wide(&msg).as_ptr(), wide(label()).as_ptr(), icon);
+    MessageBoxW(WIN.get(), wide(&msg).as_ptr(), wide(label()).as_ptr(), winrust_common::message_flags() | icon);
 }
 
 pub(super) fn rows() -> [Row; 5] {

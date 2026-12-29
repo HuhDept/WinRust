@@ -224,7 +224,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     IntersectClipRect(mem, r.left, r.top, r.right, r.bottom);
                     ink.clip = RECT { left: r.left, top: r.top.max(whole.top), right: r.right, bottom: r.bottom.min(whole.bottom) };
                     let pr = RECT { left: r.left, top, right: r.right, bottom: top + p(ROW_H * 2) };
-                    if let Row::BarPreview(kind, _) = row { topbar_opts::preview::paint(mem, ink, pr, *kind, &t, a.dpi); } else { topbar_opts::position_ui::paint_position(mem, ink, pr, &t, a.dpi); }
+                    if let Row::BarPreview(kind, _) = row { crate::draw::rtl::upright(mem, ink, pr, |ink, at| topbar_opts::preview::paint(mem, ink, at, *kind, &t, a.dpi)); } else { topbar_opts::position_ui::paint_position(mem, ink, pr, &t, a.dpi); }
                     (ink.clip, _) = (whole, RestoreDC(mem, sv));
                 }
                 Row::Walls(line, half) => walls_row(mem, a, &t, ink, r, line, *half, &mut playing),
@@ -255,24 +255,27 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     IntersectClipRect(mem, r.left, r.top, r.right, r.bottom);
                     let whole = ink.clip;
                     ink.clip = RECT { left: r.left, top: r.top.max(whole.top), right: r.right, bottom: r.bottom.min(whole.bottom) };
-                    let map = arr_map(&a.layout, bx);
-                    let sel = display::selected_index();
-                    for (j, m) in a.layout.iter().enumerate() {
-                        let (x, y) = match &a.arr {
-                            Some(d) if d.idx == j => d.cur,
-                            _ => (m.x, m.y),
-                        };
-                        let (x0, y0) = map.dev(x, y);
-                        let (x1, y1) = map.dev(x + m.w, y + m.h);
-                        let mr = RECT { left: x0, top: y0, right: x1, bottom: y1 };
-                        let dragging = a.arr.as_ref().is_some_and(|d| d.idx == j);
-                        shape(mem, mr, if j == sel { t.accent } else { t.off }, rd(6));
-                        shape(mem, inset(mr, p(2)), if j == sel { mix(t.accent, t.bg, if dragging { 0.0 } else { 0.25 }) } else { mix(t.card, t.fg, 0.1) }, rd(5));
-                        ink.bold(25.0, &(j + 1).to_string(), mr, if j == sel { t.on_accent } else { t.fg }, DT_CENTER);
-                        if m.primary {
-                            shape(mem, RECT { left: x0 + (x1 - x0) / 2 - p(14), top: y1 - p(10), right: x0 + (x1 - x0) / 2 + p(14), bottom: y1 - p(6) }, if j == sel { t.on_accent } else { t.dim }, rd(4));
+                    // the display on the left stays on the left
+                    crate::draw::rtl::upright(mem, ink, bx, |ink, bx| {
+                        let map = arr_map(&a.layout, bx);
+                        let sel = display::selected_index();
+                        for (j, m) in a.layout.iter().enumerate() {
+                            let (x, y) = match &a.arr {
+                                Some(d) if d.idx == j => d.cur,
+                                _ => (m.x, m.y),
+                            };
+                            let (x0, y0) = map.dev(x, y);
+                            let (x1, y1) = map.dev(x + m.w, y + m.h);
+                            let mr = RECT { left: x0, top: y0, right: x1, bottom: y1 };
+                            let dragging = a.arr.as_ref().is_some_and(|d| d.idx == j);
+                            shape(mem, mr, if j == sel { t.accent } else { t.off }, rd(6));
+                            shape(mem, inset(mr, p(2)), if j == sel { mix(t.accent, t.bg, if dragging { 0.0 } else { 0.25 }) } else { mix(t.card, t.fg, 0.1) }, rd(5));
+                            ink.bold(25.0, &(j + 1).to_string(), mr, if j == sel { t.on_accent } else { t.fg }, DT_CENTER);
+                            if m.primary {
+                                shape(mem, RECT { left: x0 + (x1 - x0) / 2 - p(14), top: y1 - p(10), right: x0 + (x1 - x0) / 2 + p(14), bottom: y1 - p(6) }, if j == sel { t.on_accent } else { t.dim }, rd(4));
+                            }
                         }
-                    }
+                    });
                     ink.clip = whole;
                     RestoreDC(mem, sv);
                 }
@@ -282,7 +285,11 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     if icon.is_some() {
                         // an app's icon on the left, like the Apps and Windows' own volume lists
                         let sz = p(24);
-                        DrawIconEx(mem, lab.left, (r.top + r.bottom - sz) / 2, program_icon(icon, sz), sz, sz, 0, null_mut(), DI_NORMAL);
+                        let y = (r.top + r.bottom - sz) / 2;
+                        let ic = program_icon(icon, sz);
+                        crate::draw::rtl::upright(mem, ink, RECT { left: lab.left, top: y, right: lab.left + sz, bottom: y + sz }, |_, at| {
+                            DrawIconEx(mem, at.left, at.top, ic, sz, sz, 0, null_mut(), DI_NORMAL);
+                        });
                         lab.left += sz + p(12);
                     }
                     ink.body(14.5, label, lab, t.fg, DT_LEFT);

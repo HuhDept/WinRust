@@ -19,6 +19,18 @@ pub(super) fn panel_diameter(dpi:i32) -> i32 { 32*dpi/96 }
 pub(super) fn window_diameter(dpi:i32) -> i32 { panel_diameter(dpi)+2*inset(dpi) }
 pub(super) type Cells = [RECT; N];
 
+/// Reflect populated cells into the physical popup's coordinate space.
+pub(super) fn physical_cells(mut cells: Cells, width: i32, rtl: bool) -> Cells {
+    if rtl {
+        for cell in &mut cells {
+            if cell.right > cell.left {
+                *cell = draw::rtl::reflect(*cell, width);
+            }
+        }
+    }
+    cells
+}
+
 pub(super) fn size(dpi: i32) -> (i32,i32) {
     (308*dpi/96, (36*visible().count() as i32+12+FOOT)*dpi/96)
 }
@@ -96,6 +108,23 @@ pub(super) fn neighbor(c:&Cells,id:usize,key:u16,reverse:bool) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn rtl_cells_preserve_targets_and_hidden_buttons() {
+        let (w, h) = size(96);
+        for hide_all in [true, false] {
+            let logical = cells(Prefs { hide_all, ..Prefs::default() }, 96, w, h);
+            let physical = physical_cells(logical, w, true);
+            for (i, r) in logical.iter().enumerate() {
+                if r.right <= r.left {
+                    assert_eq!(physical[i].right, 0);
+                } else {
+                    let x = w - 1 - (r.left + r.right) / 2;
+                    let y = (r.top + r.bottom) / 2;
+                    assert_eq!(target(&physical, x, y), Some(i));
+                }
+            }
+        }
+    }
     #[test]
     fn optional_bar_leaves_no_gap_or_dead_tab_stop() {
         HAS_BAR.set(false);

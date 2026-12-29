@@ -90,7 +90,7 @@ fn main() {
         RegisterClassW(&wc);
         let title = wide(tr!("rust_shortcuts.winrust_shortcuts"));
         let hwnd = CreateWindowExW(
-            0,
+            winrust_common::lang().window_layout(),
             cls.as_ptr(),
             title.as_ptr(),
             WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_CLIPCHILDREN | WS_VSCROLL,

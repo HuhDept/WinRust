@@ -8,7 +8,8 @@ fn ocr_action_meta(act: OcrAction) -> (&'static str, &'static str) {
     match act {
         OcrAction::CopyAll => ("\u{E8C8}", tr!("topbar.ocr_copy_all")),
         OcrAction::Copy => ("\u{E8C8}", tr!("topbar.copy")),
-        OcrAction::Back => ("\u{E72B}", tr!("topbar.ocr_back")),
+        // the back arrow points where the layout came from
+        OcrAction::Back => (if winrust_common::lang().is_rtl() { "\u{E72A}" } else { "\u{E72B}" }, tr!("topbar.ocr_back")),
     }
 }
 

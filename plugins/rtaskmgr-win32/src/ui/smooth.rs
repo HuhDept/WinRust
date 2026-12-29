@@ -27,12 +27,6 @@ impl Drop for GdiPlus {
 
 pub(crate) struct Smooth(*mut GpGraphics);
 
-impl Drop for Smooth {
-    fn drop(&mut self) {
-        unsafe { GdipDeleteGraphics(self.0) };
-    }
-}
-
 impl G<'_> {
     pub(crate) fn smooth(&self, paint: impl FnOnce(&Smooth) -> bool) -> bool {
         if self.gdiplus.0 == 0 { return false; }
@@ -43,8 +37,8 @@ impl G<'_> {
             let clip = GetClipBox(self.dc, &mut rc);
             if clip == NULLREGION { return true; }
             if clip != SIMPLEREGION { return false; } // rectangular clips only
-            let mut raw = null_mut();
-            if GdipCreateFromHDC(self.dc.cast(), &mut raw) != Ok { return false; }
+            let Some(canvas) = winrust_common::style::Gdip::on(self.dc.cast()) else { return false };
+            let raw = canvas.raw().cast();
             let g = Smooth(raw);
             if GdipSetClipRectI(raw, rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top, CombineModeReplace) != Ok
                 || GdipSetSmoothingMode(raw, SmoothingModeAntiAlias8x8) != Ok && GdipSetSmoothingMode(raw, SmoothingModeAntiAlias) != Ok {

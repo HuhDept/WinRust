@@ -83,7 +83,7 @@ pub(super) unsafe fn add_network(hwnd: HWND, n: &wifi::Net, sec: wifi::Sec, key:
         // a typed name can be one Windows already knows: saving would overwrite it, and a failure would delete it
         if let Some(guid) = hidden.then(|| wifi::saved(&n.ssid, Some(&n.iface))).flatten() {
             let text = trf!("rust_settings.is_already_saved_yes_replace_it_with_the", n.ssid);
-            match MessageBoxW(hwnd, wide(&text).as_ptr(), wide("Wi-Fi").as_ptr(), MB_YESNOCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2) {
+            match MessageBoxW(hwnd, wide(&text).as_ptr(), wide("Wi-Fi").as_ptr(), winrust_common::message_flags() | MB_YESNOCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2) {
                 IDYES => {}
                 answer => {
                     close_prompt(hwnd);
@@ -239,9 +239,9 @@ pub(super) unsafe fn wifi_menu(hwnd: HWND, x: i32, y: i32) {
             AppendMenuW(m, MF_STRING, 1, act_label.as_ptr());
             AppendMenuW(m, MF_STRING, 2, remove.as_ptr());
             let mut pt = POINT { x, y };
-            ClientToScreen(hwnd, &mut pt);
+            windows_sys::Win32::Graphics::Gdi::MapWindowPoints(hwnd, std::ptr::null_mut(), &mut pt, 1);
             winrust_common::style::menus();
-            let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, null());
+            let cmd = TrackPopupMenu(m, winrust_common::popup_layout() | TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, null());
             DestroyMenu(m);
             match cmd {
                 1 => bt::connect(id, name, !connected, ping),
@@ -263,9 +263,9 @@ pub(super) unsafe fn wifi_menu(hwnd: HWND, x: i32, y: i32) {
         AppendMenuW(m, MF_STRING, 1, if n.connected { off.as_ptr() } else { on.as_ptr() });
         AppendMenuW(m, MF_STRING, 2, forget.as_ptr());
         let mut pt = POINT { x, y };
-        ClientToScreen(hwnd, &mut pt);
+        windows_sys::Win32::Graphics::Gdi::MapWindowPoints(hwnd, std::ptr::null_mut(), &mut pt, 1);
         winrust_common::style::menus();
-        let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, null());
+        let cmd = TrackPopupMenu(m, winrust_common::popup_layout() | TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, null());
         DestroyMenu(m);
         match cmd {
             1 if n.connected => { winrust_common::portal::clear(); let _ = wifi::disconnect(&n.iface); }

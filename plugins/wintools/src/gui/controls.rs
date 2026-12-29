@@ -24,7 +24,7 @@ pub fn list(parent: HWND, id: usize, cols: &[(&str, i32)]) -> HWND {
 pub fn row(h: HWND, cells: &[&str]) {
     let at = send(h, LVM_GETITEMCOUNT, 0, 0) as i32;
     for (col, cell) in cells.iter().enumerate() {
-        let mut t = w(cell);
+        let mut t = w(&winrust_common::ltr_value(cell));
         let mut it: LVITEMW = unsafe { std::mem::zeroed() };
         it.mask = LVIF_TEXT;
         it.iItem = at;

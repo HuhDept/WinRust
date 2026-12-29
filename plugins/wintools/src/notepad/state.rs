@@ -217,7 +217,7 @@ pub(super) fn drop_menu(i: usize) {
         GetWindowRect(GetDlgItem(h, (MENUS + i) as i32), &mut r);
         let sub = GetSubMenu(BAR.get() as HMENU, i as i32);
         theme::menu_bg(sub);
-        TrackPopupMenu(sub, TPM_LEFTALIGN | TPM_TOPALIGN, r.left, r.bottom + px(2), 0, h, std::ptr::null());
+        TrackPopupMenu(sub, winrust_common::popup_layout() | TPM_LEFTALIGN | TPM_TOPALIGN, r.left, r.bottom + px(2), 0, h, std::ptr::null());
         SetFocus(edit()); // the click left it on the menu's button: the next letters would go there
     }
 }

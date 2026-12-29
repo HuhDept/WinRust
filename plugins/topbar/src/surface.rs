@@ -13,7 +13,7 @@ impl Surface {
         if self.wh==(w,h,dib) {return true;}
         if self.dc.is_null() {self.dc=CreateCompatibleDC(output);}
         if self.dc.is_null() {return false;}
-        let (bitmap,bits)=if dib {crate::mac::dib(output,w,h)}else{(CreateCompatibleBitmap(output,w,h),null_mut())};
+        let (bitmap,bits)=if dib {crate::mac::dib(output,w,h)}else{(winrust_common::backbuf::bitmap(output,w,h),null_mut())};
         if bitmap.is_null(){return false;}
         let old=SelectObject(self.dc,bitmap);
         if self.bitmap.is_null() {self.original=old;} else {DeleteObject(self.bitmap);}

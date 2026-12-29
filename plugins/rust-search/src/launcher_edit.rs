@@ -198,6 +198,13 @@ pub(super) unsafe fn positions(dc: HDC, font: isize, text: &[u16]) -> Vec<i32> {
     SelectObject(dc, old);
     widths
 }
+/// Text without a right-to-left letter keeps its own direction in a mirrored window, against the right side of the
+/// field: it then starts this far from the left edge of the window. `None` leaves it to the window's own layout.
+pub(super) fn ltr_start(text: &[u16], total: i32, offset: i32, window: i32, scale: f32) -> Option<i32> {
+    let p = |v: i32| (v as f32 * scale).round() as i32;
+    (winrust_common::lang().is_rtl() && !winrust_common::dwrite::rtl_text(&String::from_utf16_lossy(text)))
+        .then(|| p(24) + (window - p(102) - total).max(0) - offset) // 16 spare for the closing brackets
+}
 pub(super) fn scroll(offset: i32, caret: i32, total: i32, width: i32) -> i32 {
     let width = width.max(1);
     offset.min(caret).max(caret - width).min((total - width).max(0))
@@ -231,7 +238,12 @@ pub(super) unsafe fn press(h: HWND, x: i32, y: i32, drag: bool) -> bool {
             return false;
         }
         let widths = positions(dc, s.fonts[F_INPUT], &s.text);
-        let x = x - p(58) + s.edit.offset;
+        let mut rc = RECT::default();
+        GetClientRect(h, &mut rc);
+        let x = match ltr_start(&s.text, widths[s.text.len()], s.edit.offset, rc.right, s.scale) {
+            Some(start) => rc.right - x - start,
+            None => x - p(58) + s.edit.offset,
+        };
         let i = (0..widths.len())
             .filter(|&j| j == s.text.len() || !(0xdc00..0xe000).contains(&s.text[j]))
             .min_by_key(|&j| (x - widths[j]).abs())

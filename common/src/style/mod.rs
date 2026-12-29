@@ -17,6 +17,8 @@ mod dwm;
 mod font_probe;
 mod fonts;
 mod glass;
+mod graphics;
+pub use graphics::Gdip;
 mod menus;
 mod own;
 mod palette;

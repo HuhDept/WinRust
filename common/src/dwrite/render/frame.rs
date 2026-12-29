@@ -31,6 +31,8 @@ pub unsafe fn flush_text_frame() {
 pub unsafe fn finish_text_frame() {
     let Some(frame) = LABELS.take() else { return };
     if frame.labels.is_empty() { return; }
+    let mirror = unsafe { physical::axis(frame.dc) };
+    let bounds = physical::bounds(RECT { left: 0, top: 0, right: frame.bounds.right, bottom: frame.bounds.bottom }, mirror);
     let drawn = with_engine(|slot| {
         let Some(e) = slot.as_ref() else { return false };
         let (rt, brush) = if frame.premul {
@@ -38,7 +40,8 @@ pub unsafe fn finish_text_frame() {
             (rt, b)
         } else { (&e.rt_opaque, &e.brush_opaque) };
         unsafe {
-            if rt.BindDC(WHDC(frame.dc as _), &frame.bounds).is_err() {
+            let Some(_layout) = physical::bind(frame.dc, mirror) else { return false };
+            if rt.BindDC(WHDC(frame.dc as _), &bounds).is_err() {
                 *slot = None;
                 return false;
             }
@@ -58,7 +61,8 @@ pub unsafe fn finish_text_frame() {
         for l in frame.labels {
             unsafe {
                 let saved = SaveDC(frame.dc);
-                IntersectClipRect(frame.dc, l.clip.left as _, l.clip.top as _, l.clip.right as _, l.clip.bottom as _);
+                let clip = physical::rect(l.clip, mirror);
+                IntersectClipRect(frame.dc, clip.left as _, clip.top as _, clip.right as _, clip.bottom as _);
                 SelectObject(frame.dc, l.font);
                 gdi_fallback(frame.dc, &String::from_utf16_lossy(&l.text), l.area, l.rgb, l.style);
                 RestoreDC(frame.dc, saved);

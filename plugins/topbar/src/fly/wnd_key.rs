@@ -114,7 +114,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
         }
         WM_KEYDOWN if k == Kind::Cal && cal_keys::press(hw, wp as u16) => {}
         WM_KEYDOWN if k == Kind::Volume => {
-            if let Some(delta) = draw::volume_key_delta(wp as u16) {
+            if let Some(delta) = draw::volume_key_delta(winrust_common::visual_arrow(hw, wp as u16)) {
                 add_volume(delta);
                 InvalidateRect(hw, null(), 0);
                 repaint_bar();
@@ -130,7 +130,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
             }
         }
         WM_KEYDOWN if k == Kind::Start && !crate::start_mac() && OPEN_PIN_GROUP.get().is_some() && matches!(wp as u16, VK_DOWN | VK_UP | VK_LEFT | VK_RIGHT) => {
-            if move_pin_group_sel(wp) {
+            if move_pin_group_sel(winrust_common::visual_arrow(hw, wp as u16) as usize) {
                 InvalidateRect(hw, null(), 0);
             }
         }
@@ -147,7 +147,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
         }
         WM_KEYDOWN if !(k != Kind::Start || crate::start_mac() || start_letters_active() || crate::start_win7() && POWER_MENU.get())
             && matches!(wp as u16, VK_DOWN | VK_UP | VK_LEFT | VK_RIGHT) => {
-            if move_start_sel(phone::content_w(size(Kind::Start).0), wp) {
+            if move_start_sel(phone::content_w(size(Kind::Start).0), winrust_common::visual_arrow(hw, wp as u16) as usize) {
                 InvalidateRect(hw, null(), 0);
             }
         }
@@ -155,6 +155,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
             // arrows move the row (the tile) Enter opens; the list scrolls to keep it in view
             let n = filtered().len();
             if n > 0 {
+                let wp = winrust_common::visual_arrow(hw, wp as u16) as usize;
                 let st = if wp == VK_DOWN as usize || wp == VK_UP as usize { start_step() } else { 1 };
                 let down = wp == VK_DOWN as usize || wp == VK_RIGHT as usize;
                 let chosen = CHOSEN.get().then_some(SEL.get());
@@ -171,7 +172,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
             }
         }
         WM_KEYDOWN if k == Kind::Menu && menu_keys::menu_key(wp as u16) => _ = InvalidateRect(hw, null(), 0),
-        WM_KEYDOWN if panel_keys::has(k) && panel_keys::key(k, wp as u16) => _ = InvalidateRect(hw, null(), 0),
+        WM_KEYDOWN if panel_keys::has(k) && panel_keys::key(k, winrust_common::visual_arrow(hw, wp as u16)) => _ = InvalidateRect(hw, null(), 0),
         WM_CHAR => {
             let Some(c) = typed_char(wp as u16) else { return 0 };
             if c == 27 {

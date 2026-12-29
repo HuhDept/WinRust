@@ -53,6 +53,7 @@ unsafe fn hit_at(pt: POINT) -> Option<Hit> {
 }
 
 pub(super) unsafe extern "system" fn wnd_proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    crate::rtl::sync_popup(hw, msg);
     match msg {
         WM_PAINT => {
             at_scale(|| paint(hw));

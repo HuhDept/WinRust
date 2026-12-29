@@ -204,12 +204,13 @@ impl App {
         unsafe {
             let mut ps: PAINTSTRUCT = std::mem::zeroed();
             let hdc = BeginPaint(hwnd, &mut ps);
+            winrust_common::backbuf::keep_pictures(hdc as _);
             let mut rc = std::mem::zeroed();
             GetClientRect(hwnd, &mut rc);
             let (w, h) = (rc.right, rc.bottom);
             if w > 0 && h > 0 {
                 let mem = winapi::um::wingdi::CreateCompatibleDC(hdc);
-                let bmp = winapi::um::wingdi::CreateCompatibleBitmap(hdc, w, h);
+                let bmp = winrust_common::backbuf::bitmap(hdc as _, w, h) as winapi::shared::windef::HBITMAP;
                 let old = winapi::um::wingdi::SelectObject(mem, bmp as *mut _);
                 let g = G { dc: mem, seen: hdc, s: self.scale, th: ui.th, gdiplus: &self.gdiplus, fonts: &self.fonts.borrow() };
                 let mut lay = self.compute_layout(&g, &ui, &d, w, h);

@@ -64,6 +64,7 @@ impl Win {
 
     fn at(&self, lp: LPARAM) -> Option<usize> {
         let (x, y) = (lp as i16 as i32 * 96 / self.dpi, (lp >> 16) as i16 as i32 * 96 / self.dpi);
+        let x = if winrust_common::lang().is_rtl() { WIDE - x } else { x };
         self.items.iter().position(|i| i.is_control() && i.at.has(x, y))
     }
 
@@ -117,7 +118,8 @@ impl Win {
             What::Set(o) if o.picks.is_empty() => Act::Set(o.key, o.other().into()),
             What::Set(o) => {
                 let a = self.area(self.items[i].control());
-                let mut at = POINT { x: a.x, y: a.y };
+                let left = if winrust_common::lang().is_rtl() { self.px(WIDE) - a.x - a.w } else { a.x };
+                let mut at = POINT { x: left, y: a.y };
                 unsafe { ClientToScreen(self.hwnd, &mut at) };
                 let rows = o.picks.iter().enumerate().map(|(n, p)| Row { text: p.name.clone(), id: n + 1, on: p.on, ..Default::default() }).collect();
                 Act::Choose(o.key, o.picks.iter().map(|p| p.word.clone()).collect(), rows, Area { x: at.x, y: at.y, ..a }, self.dpi)

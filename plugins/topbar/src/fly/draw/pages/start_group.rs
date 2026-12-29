@@ -43,8 +43,10 @@ pub(in crate::fly::draw) unsafe fn paint_open_group(dc: HDC, w: i32, h: i32, app
         let tx = group_rename_text_x(inner, full_w, caret_off, sc(2));
         let (lo, hi) = ren.sel_range();
         if lo < hi {
-            let x0 = tx + winrust_common::dwrite::caret_x(dc, &ren.buf, lo, DT_SINGLELINE | DT_NOPREFIX);
-            let x1 = tx + winrust_common::dwrite::caret_x(dc, &ren.buf, hi, DT_SINGLELINE | DT_NOPREFIX);
+            let a = winrust_common::dwrite::caret_x(dc, &ren.buf, lo, DT_SINGLELINE | DT_NOPREFIX);
+            let b = winrust_common::dwrite::caret_x(dc, &ren.buf, hi, DT_SINGLELINE | DT_NOPREFIX);
+            // left-to-right text in a mirrored popup: the later caret has the smaller offset
+            let (x0, x1) = (tx + a.min(b), tx + a.max(b));
             fill_selection(dc, RECT { left: x0 - sc(1), top: title_rc.top + sc(4), right: x1 + sc(1), bottom: title_rc.bottom - sc(5) }, inner);
         }
         let text_rc = RECT { left: tx, right: (tx + full_w).max(inner.right), ..title_rc };

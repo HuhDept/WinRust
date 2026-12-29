@@ -79,7 +79,8 @@ pub(crate) fn detach_sheet(source_h: HWND, d: SheetDrag, drop: POINT) -> bool {
         let src = fences.get_mut(d.fence)?;
         if src.sheets.len() <= 1 { return None; }
         let (w, h) = (src.w.max(sc(320)).min(vw.max(sc(120))), src.h.max(sc(260)).min(vh.max(sc(80))));
-        let want_x = drop.x - d.grab_x - sc(TITLE_INSET);
+        let into = d.grab_x + sc(TITLE_INSET); // from the side the tabs start at
+        let want_x = if winrust_common::lang().is_rtl() { drop.x + into - w } else { drop.x - into };
         let want_y = drop.y - d.grab_y - sc(4);
         let (x, y) = detached_position(want_x, want_y, w, h, vx, vy, vx + vw, vy + vh);
         let source_hw = src.hwnd.get();

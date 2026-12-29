@@ -59,6 +59,7 @@ const CATS: [(&str, &str); 10] = [
 unsafe fn paint(hw: HWND) {
     let mut ps: PAINTSTRUCT = zeroed();
     let hdc = BeginPaint(hw, &mut ps);
+    winrust_common::backbuf::keep_pictures(hdc);
     let mut rc: RECT = zeroed();
     GetClientRect(hw, &mut rc);
     let (w, h) = (rc.right, rc.bottom);

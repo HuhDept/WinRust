@@ -13,6 +13,7 @@ pub(crate) unsafe fn paint(host: HWND, wins: &[HWND], rects: &[RECT], ids: &[Opt
 unsafe fn paint_cards(host: HWND, wins: &[HWND], rects: &[RECT], ids: &[Option<Thumbnail>], sel: Option<usize>, hover: Option<usize>, media: &[bool], media_hot: Option<(usize, u8)>) {
     let mut ps: PAINTSTRUCT = zeroed();
     let dc = BeginPaint(host, &mut ps);
+    winrust_common::backbuf::keep_pictures(dc);
     let mut r: RECT = zeroed();
     GetClientRect(host, &mut r);
     paint_cards_region(host, dc, r, ps.rcPaint, opt(Opt::PreviewGlass) != 0, wins, rects, ids, sel, hover, media, media_hot, |_, c| close_hot(host, c));

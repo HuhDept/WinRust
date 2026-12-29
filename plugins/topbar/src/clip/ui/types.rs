@@ -201,7 +201,25 @@ pub(crate) struct TopBarLayout {
     pub seps: [i32; 2],
 }
 
+impl Rect {
+    /// The same place counted from the other side of `bar`.
+    pub(crate) fn mirrored_in(self, bar: Rect) -> Self {
+        Self { left: bar.left + bar.right - self.right, right: bar.left + bar.right - self.left, ..self }
+    }
+}
+
 impl TopBarLayout {
+    /// Right-to-left: every button and divider trades places with its reflection.
+    pub(crate) fn mirrored(mut self) -> Self {
+        for (_, r) in &mut self.items {
+            *r = r.mirrored_in(self.bar);
+        }
+        for x in &mut self.seps {
+            *x = self.bar.left + self.bar.right - *x;
+        }
+        self
+    }
+
     pub(crate) fn offset_y(self, dy: i32) -> Self {
         if dy == 0 {
             return self;
@@ -223,6 +241,17 @@ pub(crate) struct SelBarLayout {
 }
 
 impl SelBarLayout {
+    /// As `TopBarLayout::mirrored`; a divider at 0 is an unused one.
+    pub(crate) fn mirrored(mut self) -> Self {
+        for (_, r) in &mut self.items {
+            *r = r.mirrored_in(self.bar);
+        }
+        for x in self.seps.iter_mut().filter(|x| **x > 0) {
+            *x = self.bar.left + self.bar.right - *x;
+        }
+        self
+    }
+
     pub(crate) fn offset_y(mut self, dy: i32) -> Self {
         if dy == 0 {
             return self;

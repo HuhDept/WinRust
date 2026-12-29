@@ -169,7 +169,8 @@ pub(crate) unsafe fn min_rect(info: usize, bar: HWND) -> bool {
         let x = crate::barmon::top() + x;
         RECT { left, top: x, right: left + bar_h() - sc(8), bottom: x + bw }
     } else {
-        let (top, x) = (bar_top() + sc(4), x + bar_x_w().0);
+        let (bar, len) = bar_x_w();
+        let (top, x) = (bar_top() + sc(4), crate::rtl::panel_x(bar + x, bw, (bar, bar + len)));
         RECT { left: x, top, right: x + bw, bottom: top + bar_h() - sc(8) }
     };
     let rc = hook_rect(rc);
@@ -195,7 +196,15 @@ pub(crate) fn bar_click_axis(vertical: bool, bar_x: i32, x: i32, y: i32) -> i32 
 /// Screen x of the middle of a bar element, for its tooltip and menus.
 pub(crate) unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
     // along the bar: screen x for a bottom bar, screen y for a side bar
-    (if vert() { crate::barmon::top() } else { bar_x_w().0 }) + match h {
+    let pos = middle_of(l, h);
+    if vert() { return crate::barmon::top() + pos; }
+    let (x, w) = bar_x_w();
+    x + crate::rtl::on_screen(pos, w)
+}
+
+/// The middle of a bar element, counted from the bar's start.
+pub(crate) unsafe fn middle_of(l: &Layout, h: i32) -> i32 {
+    match h {
         GEAR => l.gear_x + sc(GEAR_X.1 / 2),
         TRASH => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
         TOOLS => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,

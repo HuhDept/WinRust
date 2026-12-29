@@ -87,6 +87,7 @@ unsafe fn lay_of(win: HWND) -> Lay {
 unsafe fn paint(win: HWND) {
     let mut ps: PAINTSTRUCT = std::mem::zeroed();
     let dc = BeginPaint(win, &mut ps);
+    winrust_common::backbuf::keep_pictures(dc);
     let (rc, p) = (client(win), ui::pal());
     ui::fill(dc, rc, p.bg, 0);
     let l = lay(rc.right, rc.bottom);
@@ -228,7 +229,7 @@ pub(super) unsafe fn ask(h: HWND, dir: &Path) -> Option<PathBuf> {
     AdjustWindowRectEx(&mut r, style, 0, ex);
     let (ww, wh) = (r.right - r.left, r.bottom - r.top);
     let (x, y) = appchooser::centred(owner, ww, wh);
-    let win = CreateWindowExW(ex, class.as_ptr(), w(title()).as_ptr(), style, x, y, ww, wh, owner, ptr::null_mut(), inst, ptr::null());
+    let win = CreateWindowExW(ex | winrust_common::lang().window_layout(), class.as_ptr(), w(title()).as_ptr(), style, x, y, ww, wh, owner, ptr::null_mut(), inst, ptr::null());
     if win.is_null() { return None; }
     let edits = [ID_EDIT, ID_EDIT + 1, ID_EDIT + 2].map(|id| {
         let e = CreateWindowExW(0, w("EDIT").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL as u32, 0, 0, 0, 0, win, id as _, inst, ptr::null());

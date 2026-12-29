@@ -55,12 +55,14 @@ pub(crate) unsafe fn paint_lang_list(h: HWND) {
         SetBkMode(dc, TRANSPARENT as i32);
         SetTextColor(dc, if cur { rgb(255, 150, 125) } else { TEXT });
         let mut tr = r;
-        DrawTextW(dc, wide(l.name()).as_ptr(), -1, &mut tr, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+        let align = if winrust_common::lang().is_rtl() { DT_RIGHT } else { DT_LEFT };
+        let reading = if l.is_rtl() { DT_RTLREADING } else { 0 };
+        DrawTextW(dc, wide(l.name()).as_ptr(), -1, &mut tr, align | reading | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
         if cur {
             let icon = CreateFontW(-(12.0 * s) as i32, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::icon_face()).as_ptr());
             let fi = SelectObject(dc, icon);
             let mut tr = r;
-            DrawTextW(dc, wide("\u{E73E}").as_ptr(), -1, &mut tr, DT_RIGHT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+            DrawTextW(dc, wide("\u{E73E}").as_ptr(), -1, &mut tr, (align ^ DT_RIGHT) | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
             SelectObject(dc, fi);
             DeleteObject(icon);
         }
@@ -154,6 +156,9 @@ pub(crate) unsafe fn open_lang_list(hwnd: HWND) {
     let w = ((b[2] - b[0]) * ws) as i32;
     let h = ((LANG_ITEM_H * LANGS.len() as f32 + 8.0) * s) as i32;
     let mut pt = POINT { x: (b[0] * ws) as i32, y: (b[1] * ws) as i32 - 2 - h };
+    if winrust_common::lang().is_rtl() {
+        pt.x += w; // client x is counted from the right here: the list's left edge is the box's far end
+    }
     ClientToScreen(hwnd, &mut pt);
     let list = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED, cls.as_ptr(), null(), WS_POPUP, pt.x, pt.y, w, h, null_mut(), null_mut(), hi, null());
     LANG_HOVER.set(usize::MAX);

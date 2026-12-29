@@ -171,7 +171,7 @@ pub(crate) unsafe fn ask_choice(owner: HWND, icon: (&'static str, u32), brand: &
         let prompt = Prompt { icon, brand, text, buttons, dpi: dx as i32, work: info.rcWork };
         // DWORD-aligned empty DLGTEMPLATE, followed by zero menu, class and title words.
         // The modal call owns the message loop and returns before prompt leaves scope.
-        let template = [WS_POPUP | WS_CLIPCHILDREN, WS_EX_TOPMOST | WS_EX_TOOLWINDOW, 0, 0, 0, 0];
+        let template = [WS_POPUP | WS_CLIPCHILDREN, WS_EX_TOPMOST | WS_EX_TOOLWINDOW | winrust_common::lang().window_layout(), 0, 0, 0, 0];
         DialogBoxIndirectParamW(GetModuleHandleW(null()), template.as_ptr().cast(), owner,
             Some(dialog_proc), &prompt as *const Prompt as isize) as i32
     } else { IDCANCEL };

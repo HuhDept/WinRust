@@ -81,6 +81,7 @@ pub(super) unsafe fn resize(hwnd: HWND) {
         change(hwnd,|| {
             if entering {
                 ACTIVE.set(true);
+                draw::rtl::sync(hwnd);
                 // Dropping WS_MAXIMIZE in the same style update avoids an intermediate SW_RESTORE.
                 style(hwnd,true);
                 set_layered(hwnd,true);
@@ -156,6 +157,7 @@ pub(super) unsafe fn expand(hwnd: HWND, page: Option<usize>) {
         draw::prepare_large(hwnd,client,wp.showCmd==SW_SHOWMAXIMIZED as u32);
         change(hwnd,|| {
             ACTIVE.set(false);
+            draw::rtl::sync(hwnd);
             set_layered(hwnd,false);
             style(hwnd,false);
             SetWindowPlacement(hwnd,&wp);

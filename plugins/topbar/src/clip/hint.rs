@@ -22,7 +22,7 @@ pub(crate) unsafe fn show(bar: HWND, saved: bool) {
     let mut hw = HINT.get();
     if hw.is_null() {
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: hi, lpszClassName: name.as_ptr(), ..zeroed() });
-        hw = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED,
+        hw = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED | winrust_common::lang().window_layout(),
             name.as_ptr(), null(), WS_POPUP, 0, 0, 0, 0, bar, null_mut(), hi, null());
         if hw.is_null() { return; }
         HINT.set(hw);
@@ -83,7 +83,7 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             SetTextColor(dc, p.text);
             SetBkMode(dc, TRANSPARENT as i32);
             let label = hint_label(GetWindowLongPtrW(hw, GWLP_USERDATA) != 0);
-            DrawTextW(dc, crate::wide(label).as_mut_ptr(), -1, &mut r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            DrawTextW(dc, crate::wide(label).as_mut_ptr(), -1, &mut r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | winrust_common::reading_order(dc, label));
             SelectObject(dc, old);
             DeleteObject(font);
             EndPaint(hw, &ps);

@@ -99,7 +99,7 @@ unsafe fn hide() {
 unsafe fn row_hit(list: HWND) -> (isize, bool) {
     let mut ht: LVHITTESTINFO = std::mem::zeroed();
     GetCursorPos(&mut ht.pt);
-    ScreenToClient(list, &mut ht.pt);
+    MapWindowPoints(std::ptr::null_mut(), list, &mut ht.pt, 1);
     let row = SendMessageW(list, LVM_HITTEST, 0, &mut ht as *mut _ as isize);
     if row < 0 { return (-1, false); }
     let mut on_label = ht.flags & LVHT_ONITEMLABEL != 0;

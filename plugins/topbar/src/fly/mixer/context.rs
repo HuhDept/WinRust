@@ -49,9 +49,9 @@ pub(in crate::fly) unsafe fn show(hw: HWND, x: i32, y: i32) {
     AppendMenuW(menu, MF_STRING, RENAME, wide(labels::rename()).as_ptr());
     AppendMenuW(menu, MF_STRING, PROPERTIES, wide(labels::properties()).as_ptr());
     let mut pt = POINT { x, y };
-    ClientToScreen(hw, &mut pt);
+    windows_sys::Win32::Graphics::Gdi::MapWindowPoints(hw, null_mut(), &mut pt, 1); // a mirrored window
     i18n::style::menus();
-    let cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hw, null()) as usize;
+    let cmd = TrackPopupMenu(menu, winrust_common::popup_layout() | TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hw, null()) as usize;
     DestroyMenu(menu);
     if cmd == 0 || FH.get() != hw || FLY.get() != Some(Kind::Mixer) || PAGE.get() != page { return; }
     // TrackPopupMenu pumps messages, including device refreshes and hot-plug notifications.
@@ -61,7 +61,7 @@ pub(in crate::fly) unsafe fn show(hw: HWND, x: i32, y: i32) {
             let _com = audio::ComGuard::enter();
             if !rename::ask(&dev, pt) {
                 let yes = MessageBoxW(null_mut(), wide(labels::rename_failed()).as_ptr(), wide(&dev.name).as_ptr(),
-                    MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND);
+                    winrust_common::message_flags() | MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND);
                 if yes == IDYES { properties(&dev.id); }
             }
         }),

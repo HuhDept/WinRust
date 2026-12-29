@@ -49,8 +49,7 @@ unsafe fn fill_flat(dc: HDC, r: RECT, c: u32, rad: i32) {
         fill_rect_solid(dc, &r, c);
         return;
     }
-    let mut g: *mut GpGraphics = ptr::null_mut();
-    if GdipCreateFromHDC(dc, &mut g) != 0 || g.is_null() {
+    let Some(canvas) = winrust_common::style::Gdip::on(dc) else {
         let prev = SetDCBrushColor(dc, c);
         let (ob, op) = (SelectObject(dc, GetStockObject(DC_BRUSH)), SelectObject(dc, GetStockObject(NULL_PEN)));
         RoundRect(dc, r.left, r.top, r.right + 1, r.bottom + 1, rad, rad);
@@ -58,7 +57,8 @@ unsafe fn fill_flat(dc: HDC, r: RECT, c: u32, rad: i32) {
         SelectObject(dc, op);
         SetDCBrushColor(dc, prev);
         return;
-    }
+    };
+    let g = canvas.raw();
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
     GdipSetPixelOffsetMode(g, PixelOffsetModeHalf); // pixel i spans [i, i+1): straight edges stay crisp
     let (x, y, d) = (r.left as f32, r.top as f32, (rad as f32).min(wd).min(ht));
@@ -81,7 +81,6 @@ unsafe fn fill_flat(dc: HDC, r: RECT, c: u32, rad: i32) {
     }
     if !br.is_null() { GdipFillPath(g, br as *mut GpBrush, path); }
     GdipDeletePath(path);
-    GdipDeleteGraphics(g);
 }
 
 pub(crate) unsafe fn text(dc: HDC, s: &str, mut r: RECT, c: u32, flags: u32) {
@@ -90,7 +89,7 @@ pub(crate) unsafe fn text(dc: HDC, s: &str, mut r: RECT, c: u32, flags: u32) {
     WIDE.with_borrow_mut(|buf| {
         buf.clear();
         buf.extend(s.encode_utf16());
-        DrawTextW(dc, buf.as_ptr(), buf.len() as i32, &mut r, flags | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+        DrawTextW(dc, buf.as_ptr(), buf.len() as i32, &mut r, flags | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS | winrust_common::reading_order(dc, s));
     });
 }
 
@@ -175,7 +174,9 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
         }
     }
     SelectObject(dc, f_small);
-    for (k, r, g, enabled) in [(TABS_PREV, l.tabs_prev, "\u{E76B}", l.can_prev()), (TABS_NEXT, l.tabs_next, "\u{E76C}", l.can_next())] {
+    let rtl = GetLayout(dc) & LAYOUT_RTL != 0;
+    let (prev, next, back, fwd) = if rtl { ("\u{E76C}", "\u{E76B}", "\u{E72A}", "\u{E72B}") } else { ("\u{E76B}", "\u{E76C}", "\u{E72B}", "\u{E72A}") };
+    for (k, r, g, enabled) in [(TABS_PREV, l.tabs_prev, prev, l.can_prev()), (TABS_NEXT, l.tabs_next, next, l.can_next())] {
         if r.right <= r.left { continue; }
         if enabled { glow(dc, k, r, pal().bg, pal().hover, sc(6), hot == k); }
         text(dc, g, r, if enabled { mix(pal().dim, pal().text, if hot == k { 1.0 } else { 0.4 }) } else { off() }, DT_CENTER);
@@ -187,7 +188,7 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
 
     // toolbar buttons
     SelectObject(dc, f_glyph);
-    for (k, r, g, enabled) in [(BACK, l.back, "\u{E72B}", can_back), (FWD, l.fwd, "\u{E72A}", can_fwd), (UP, l.up, "\u{E74A}", true), (RELOAD, l.reload, "\u{E72C}", true), (SEARCH, l.search, "\u{E721}", true), (VIEW, l.view, if thumbs { "\u{E80A}" } else { "\u{E8FD}" }, true), (MORE, l.more, "\u{E712}", true)] {
+    for (k, r, g, enabled) in [(BACK, l.back, back, can_back), (FWD, l.fwd, fwd, can_fwd), (UP, l.up, "\u{E74A}", true), (RELOAD, l.reload, "\u{E72C}", true), (SEARCH, l.search, "\u{E721}", true), (VIEW, l.view, if thumbs { "\u{E80A}" } else { "\u{E8FD}" }, true), (MORE, l.more, "\u{E712}", true)] {
         if r.right <= r.left { continue; }
         if enabled { glow(dc, k, r, pal().bg, pal().hover, sc(8), hot == k); }
         text(dc, g, r, if enabled { pal().text } else { off() }, DT_CENTER);

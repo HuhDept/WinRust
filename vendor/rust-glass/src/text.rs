@@ -102,6 +102,8 @@ impl TextStyle {
 pub(crate) struct Glyph {
     /// Pen position in points, relative to the layout origin. `y` is the baseline.
     pub pos: Vec2,
+    /// What a mirrored frame moves this glyph's line by: see [`Painter::text_scaled`](crate::Painter::text_scaled).
+    pub mirror: f32,
     font: fontdb::ID,
     glyph: u16,
     weight: CtWeight,
@@ -405,12 +407,18 @@ impl TextEngine {
             let base = line_start.get(run.line_i).copied().unwrap_or(0);
             let mut stops: Vec<(usize, f32)> = Vec::with_capacity(run.glyphs.len() + 1);
             let (mut start, mut end) = (usize::MAX, 0);
+            // A right to left line lists its rightmost glyph first, so look at all of them for its two ends.
+            let lo = run.glyphs.iter().map(|g| g.x / ppp).fold(f32::INFINITY, f32::min);
+            let hi = run.glyphs.iter().map(|g| (g.x + g.w) / ppp).fold(0.0, f32::max);
+            // Mirrored, a start aligned line begins where the layout begins; the others keep their place in it.
+            let mirror = if st.align == TextAlign::Left { hi } else { lo + hi };
             for g in run.glyphs {
                 glyphs.push(Glyph {
                     pos: vec2(
                         (g.x + g.font_size * g.x_offset) / ppp,
                         (run.line_y + g.y - g.font_size * g.y_offset) / ppp,
                     ),
+                    mirror,
                     font: g.font_id,
                     glyph: g.glyph_id,
                     weight: g.font_weight,
@@ -426,7 +434,7 @@ impl TextEngine {
                 end = base;
             }
             stops.push((end, last_x));
-            width = width.max(last_x - run.glyphs.first().map_or(0.0, |g| g.x / ppp).min(0.0));
+            width = width.max(hi - lo.min(0.0));
             lines.push(Line { top: run.line_top / ppp, height: run.line_height / ppp, start, end, stops });
         }
         // cosmic-text lays out the empty line after a final newline itself;
@@ -563,6 +571,19 @@ fn source_line_starts(text: &str) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn right_to_left_text_is_measured_from_end_to_end() {
+        let mut t = TextEngine::new();
+        t.begin_frame(1.0, 0.0);
+        let line = t.layout("שלום עולם", &TextStyle::new(14.0));
+        assert!(line.size.x > 28.0, "{}", line.size.x);
+        assert!(line.glyphs.iter().all(|g| g.pos.x > -1.0 && g.pos.x < line.size.x));
+        assert!(line.glyphs.iter().all(|g| (g.mirror - line.size.x).abs() < 1.0));
+        // wrapped, it sits at the far side of the box it was given
+        let boxed = t.layout("שלום עולם", &TextStyle::new(14.0).wrap(300.0));
+        assert!((boxed.size.x - 300.0).abs() < 1.0, "{}", boxed.size.x);
+    }
 
     #[test]
     fn overflow_after_a_rebuild_does_not_ask_for_another() {

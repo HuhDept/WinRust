@@ -92,7 +92,7 @@ pub(crate) unsafe fn paint_heading(dc: HDC, it: &NavItem, i: usize, y: i32, righ
     // a chevron at the right: a click on the heading folds or unfolds its section
     SelectObject(dc, f_glyph);
     let chevron = if it.sec.is_some_and(section_folded) { "\u{E76C}" } else { "\u{E70D}" };
-    text(dc, chevron, rc(right - sc(22), y + sc(6), right - sc(2), y + sc(compact::cur().nav_head)), ink, DT_CENTER);
+    text(dc, winrust_common::pointing(dc, chevron), rc(right - sc(22), y + sc(6), right - sc(2), y + sc(compact::cur().nav_head)), ink, DT_CENTER);
 }
 
 fn build_nav(h: HWND, devices: Vec<crate::sh::PortableDevice>) {
