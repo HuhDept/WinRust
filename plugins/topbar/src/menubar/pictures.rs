@@ -63,6 +63,12 @@ unsafe fn hang(k: Kind, all: &mut [u32]) {
 #[test]
 #[ignore]
 fn shell_pictures() {
+    // PICTURES_LIGHT: in the light look, whatever this PC has
+    let cfg = i18n::style::GlassCfg { appearance: std::env::var_os("PICTURES_LIGHT").is_none() as u8, ..i18n::style::GLASS_DEFAULT };
+    i18n::style::lend(Some((cfg, i18n::style::autohide_mode())), shell_pictures_as_set);
+}
+
+fn shell_pictures_as_set() {
     let Ok(dir) = std::env::var("SHELL_PICTURES") else { return };
     i18n::style::set_own_style(i18n::style::OwnStyle::Fixed(i18n::style::Style::Mac));
     liquid::BACKDROP.set(Some(screen));

@@ -106,6 +106,12 @@ fn a_step_paints_the_same_as_a_whole_paint() {
 #[test]
 #[ignore]
 fn grid_pictures() {
+    // PICTURES_LIGHT: in the light look, whatever this PC has
+    let cfg = i18n::style::GlassCfg { appearance: std::env::var_os("PICTURES_LIGHT").is_none() as u8, ..i18n::style::GLASS_DEFAULT };
+    i18n::style::lend(Some((cfg, i18n::style::autohide_mode())), grid_pictures_as_set);
+}
+
+fn grid_pictures_as_set() {
     let Ok(dir) = std::env::var("GRID_PICTURES") else { return };
     mac_style();
     liquid::BACKDROP.set(Some(screen));
