@@ -4,7 +4,7 @@ mod types;
 mod layout;
 mod hit;
 
-pub(crate) use types::{Mode, Tool, ToolGroup, TopAction, SelAction, Handle, DragKind, Rect, RectF, Stroke, TopBarLayout, SelBarLayout};
+pub(crate) use types::{Mode, Tool, ToolGroup, TopAction, SelAction, Handle, Rect, RectF, Stroke, TopBarLayout, SelBarLayout};
 pub(crate) use layout::{ease_out_cubic, anim_offset, lerp_rect, indicator_rect, top_bar_layout, selection_layout, group_tools, dim_chip_rect, upload_menu_layout, UploadMenuLayout};
 pub(crate) use hit::{hit_top_bar, hit_sel_bar, top_rect, sel_tool_rect, sel_tool_indicator_rect, sel_action_rect, hit_upload_menu, hit_handle, apply_resize, apply_move, pin_aspect_rect, window_at, arrow_wings};
 
