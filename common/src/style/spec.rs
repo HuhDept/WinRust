@@ -8,7 +8,7 @@
 //! bar-opacity, ui-font) are folded into the first `overrides.txt` write; once that file exists they are
 //! ignored.
 
-use super::{Pal, Side, Style};
+use super::{Pal, Side, Style, color::ExtendedPalette};
 
 /// How a preset sources its base colours before user custom-colour overrides are applied.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -228,6 +228,7 @@ impl UserOverrides {
 pub struct ResolvedTheme {
     pub style: Style,
     pub pal: Pal,
+    pub extended_palette: ExtendedPalette,
     pub light: bool,
     pub palette_source: PaletteSource,
     pub on_accent: OnAccentMode,
