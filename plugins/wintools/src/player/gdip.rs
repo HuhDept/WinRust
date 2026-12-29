@@ -3,7 +3,6 @@ use super::paint::inset;
 use super::state::r;
 use crate::{draw, gui::*};
 use windows_sys::Win32::Graphics::Gdi::HDC;
-use winrust_common::style;
 use std::ptr::null_mut;
 use windows_sys::Win32::Graphics::GdiPlus::*;
 
@@ -67,7 +66,7 @@ pub fn round_fill(dc: HDC, rc: RECT, colour: u32, d: i32) {
     if w <= 0.0 || h <= 0.0 {
         return;
     }
-    let d = if style::style().square() { 0.0 } else { d.min(rc.right - rc.left).min(rc.bottom - rc.top).max(0) as f32 };
+    let d = if crate::theme::is_square() { 0.0 } else { d.min(rc.right - rc.left).min(rc.bottom - rc.top).max(0) as f32 };
     let ok = paint(dc, |gr| unsafe {
         let path = rr_path(rc.left as f32, rc.top as f32, w, h, d);
         fill_path(gr, path, colour);

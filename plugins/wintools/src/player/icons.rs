@@ -3,7 +3,7 @@ use super::state::*;
 use crate::gui::*;
 use super::paint::label;
 use windows_sys::Win32::Graphics::Gdi::*;
-use winrust_common::style::{self, pal};
+use winrust_common::style::pal;
 
 pub(super) fn prev_next_icon(dc: HDC, cx: f32, cy: f32, dir: f32, colour: u32) {
     let u = px(13) as f32 / 10.0;
@@ -93,7 +93,7 @@ pub(super) fn trash_icon(dc: HDC, rect: RECT, colour: u32) {
 /// The painted top bar: the menu titles, with a soft pill under the pointer or the open one.
 pub(super) fn paint_bar(dc: HDC, g: &Geom) {
     let c = pal();
-    let sq = style::style().square();
+    let sq = crate::theme::is_square();
     let (hot, open) = UI.with_borrow(|u| (u.hot, u.open));
     TITLES.with_borrow(|titles| {
         for (i, title) in titles.iter().enumerate() {
