@@ -88,6 +88,7 @@ pub(crate) fn check_caches(h: HWND, era: u32, row: usize, path: &Path, time: u64
 /// The rows get other numbers: pictures and icons still being read for the old ones are not taken any more.
 pub(crate) fn renumber() {
     let cur = wm::LISTING.bump();
+    crate::shell_badges::forget_answers();
     thumbq::THUMBS.prune_era(cur);
     discard_stale();
     thumbicons::on_renumber();

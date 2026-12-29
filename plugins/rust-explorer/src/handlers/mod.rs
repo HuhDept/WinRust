@@ -136,6 +136,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
         if !desk() { details::init(h); }
         if !desk() { ui::place_edit(tab); }
         clipcue::listen(h); // cut / copied files wait with a cue (#681)
+        crate::shell_badges::listen(h); // overlay badges follow shell image-list changes
         let _ = sh::register_drop(list as _, h as isize);
         if !glist.is_null() { let _ = sh::register_drop(glist as _, h as isize); }
         if !desk() { let _ = sh::register_drop(ui::nav_window() as _, h as isize); } // drops onto the left pane's folders
