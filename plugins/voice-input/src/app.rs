@@ -74,6 +74,7 @@ fn stop(hwnd: Handle, ready: impl FnOnce(&Recording) -> bool) {
     layout(hwnd, false);
 }
 pub fn shutdown() {
+    if crate::hf::busy() { return; }
     STATE.with(|s| {
         let mut s = s.borrow_mut();
         if !s.session.shutdown() {
@@ -116,7 +117,7 @@ unsafe extern "system" fn wnd(h: windows_sys::Win32::Foundation::HWND, m: u32, w
                     stop(h, |_| true);
                     return 0;
                 }
-                if crate::catalog::selection().is_none() {
+                if crate::catalog::selection().is_none() && crate::hf::active().is_none() {
                     ShowWindow(h, 0);
                     settings::show();
                     return 0;
@@ -124,9 +125,8 @@ unsafe extern "system" fn wnd(h: windows_sys::Win32::Foundation::HWND, m: u32, w
                 let current = accessibility::editable();
                 let valid = STATE.with(|s| {
                     let mut state = s.borrow_mut();
-                    let valid = state.same_target(current.as_ref());
                     state.refresh(|| current);
-                    valid
+                    state.focus.is_some()
                 });
                 if !valid {
                     layout(h, false);
@@ -221,7 +221,7 @@ pub fn run() {
         }
         SetTimer(h, 1, 400, 0);
         SetTimer(h, 2, 33, 0);
-        if settings_only || crate::catalog::selection().is_none() {
+        if settings_only || (crate::catalog::selection().is_none() && crate::hf::active().is_none()) {
             settings::show();
         }
         let mut msg = Msg::default();

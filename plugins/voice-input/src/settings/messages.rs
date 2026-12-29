@@ -93,6 +93,7 @@ pub(super) unsafe extern "system" fn wnd(h: windows_sys::Win32::Foundation::HWND
                 let notification = (wparam >> 16) & 0xffff;
                 match id {
                     MODEL if notification == 1 => refresh(w, true),
+                    HF if !w.downloading => crate::hf::show(),
                     LANGUAGE if notification == 1 => {
                         let lang = language(w);
                         if let Some(i) = catalog::MODELS.iter().position(|m| m.languages == lang) {
@@ -151,7 +152,7 @@ pub(super) unsafe extern "system" fn wnd(h: windows_sys::Win32::Foundation::HWND
                             ShowWindow(h, 0);
                         }
                     }
-                    EXIT if !w.downloading => crate::app::shutdown(),
+                    EXIT if !w.downloading && !crate::hf::busy() => crate::app::shutdown(),
                     _ => (),
                 }
             });
@@ -166,12 +167,16 @@ pub(super) unsafe extern "system" fn wnd(h: windows_sys::Win32::Foundation::HWND
             });
             0
         }
+        0x8031 => {
+            WINDOW.with(|s| { if let Some(w) = s.borrow_mut().as_mut() { refresh(w, false); } });
+            0
+        }
         SETTINGS_DONE => {
             let Some(result) = DONE.take() else { return 0 };
             WINDOW.with(|s| {
                 if let Some(w) = s.borrow_mut().as_mut() {
                     w.downloading = false;
-                    if result.is_ok() && catalog::selection().is_none() {
+                    if result.is_ok() && catalog::selection().is_none() && crate::hf::active().is_none() {
                         let _ = catalog::select(current(w), &language(w));
                     }
                     refresh(w, false);

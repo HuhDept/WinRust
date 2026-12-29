@@ -50,17 +50,22 @@ pub fn lang() -> Lang {
 }
 
 macro_rules! t {
-    ($ru:literal, $en:literal, tw: $tw:literal $(,)?) => {{
+    ($ru:literal, $en:literal, tw: $tw:literal $(, zh: $zh:literal)? $(,)?) => {{
         match crate::ui_language::lang() {
             winrust_common::Lang::Ru => $ru,
             winrust_common::Lang::ZhTw => $tw,
             winrust_common::Lang::En => $en,
+            $(winrust_common::Lang::Zh => $zh,)?
             lang => crate::translations::lookup(lang, $en).unwrap_or($en),
         }
     }};
 }
 
 macro_rules! tf {
+    ($ru:literal, $en:literal, tw: $tw:literal, zh: $zh:literal $(, $arg:expr)* $(,)?) => {{
+        let template = t!($ru, $en, tw: $tw, zh: $zh);
+        crate::translations::interpolate(template, &[$(format!("{}", $arg)),*])
+    }};
     ($ru:literal, $en:literal, tw: $tw:literal $(, $arg:expr)* $(,)?) => {{
         let template = t!($ru, $en, tw: $tw);
         crate::translations::interpolate(template, &[$(format!("{}", $arg)),*])

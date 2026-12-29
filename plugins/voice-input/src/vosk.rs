@@ -2,9 +2,54 @@ mod api;
 use crate::catalog;
 use std::path::Path;
 
+pub fn validate_child(path: &Path) -> bool {
+    let Ok(runtime) = catalog::package_path(catalog::RUNTIME) else { return false };
+    path.is_absolute() && catalog::installed_at(&runtime, catalog::RUNTIME, true)
+        && api::Api::load(&runtime.join("libvosk.dll"))
+            .and_then(|api| api.recognize(path, &[])).is_ok()
+}
+
+pub fn validate_isolated(path: &Path, cancel: &std::sync::atomic::AtomicBool) -> crate::hf::Result<()> {
+    use std::{os::windows::process::CommandExt, process::{Command, Stdio},
+        sync::atomic::Ordering, time::{Duration, Instant}};
+    let runtime = catalog::package_path(catalog::RUNTIME).map_err(crate::hf::Error::Io)?;
+    if !catalog::installed_at(&runtime, catalog::RUNTIME, true) { return Err(crate::hf::Error::Format); }
+    let mut child = Command::new(std::env::current_exe()?).arg("--validate-hf-model").arg(path)
+        .creation_flags(0x08000000).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+    let started = Instant::now();
+    loop {
+        if cancel.load(Ordering::Relaxed) || started.elapsed() > Duration::from_secs(180) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(if cancel.load(Ordering::Relaxed) { crate::hf::Error::Cancelled } else { crate::hf::Error::Format });
+        }
+        if let Some(status) = child.try_wait()? {
+            return if status.success() { Ok(()) } else { Err(crate::hf::Error::Format) };
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 pub fn transcribe(samples: &[u8]) -> Result<String, String> {
+    if let Some(model) = crate::hf::active() {
+        let runtime = catalog::package_path(catalog::RUNTIME)?;
+        if !catalog::installed_at(&runtime, catalog::RUNTIME, true) {
+            return Err(t!("Скачайте выбранную модель", "Download the selected model", tw: "請下載所選的模型").into());
+        }
+        let path = crate::hf::model_path(&model).map_err(|_| t!(
+            "Проверка целостности модели не пройдена", "Model integrity check failed", tw: "模型完整性檢查失敗", zh: "模型完整性检查失败"))?;
+        return model.artifact.engine.adapter().transcribe(&path, samples);
+    }
     let (model, _) = catalog::selection().ok_or(t!("Выберите модель в настройках", "Select a model in settings", tw: "請在設定中選取模型"))?;
     transcribe_at(&catalog::root()?, model, samples)
+}
+
+pub fn transcribe_model(path: &Path, samples: &[u8]) -> Result<String, String> {
+    let runtime = catalog::package_path(catalog::RUNTIME)?;
+    if !catalog::installed_at(&runtime, catalog::RUNTIME, true) {
+        return Err(t!("Скачайте выбранную модель", "Download the selected model", tw: "請下載所選的模型", zh: "请下载所选模型").into());
+    }
+    api::Api::load(&runtime.join("libvosk.dll"))?.recognize(path, samples)
 }
 
 fn transcribe_at(root: &Path, model: &catalog::Model, samples: &[u8]) -> Result<String, String> {
@@ -21,7 +66,7 @@ fn transcribe_at(root: &Path, model: &catalog::Model, samples: &[u8]) -> Result<
                 let _ = std::fs::remove_file(path.join(".verified"));
             }
         }
-        return Err(t!("Скачайте выбранную модель", "Download the selected model", tw: "請下載所選的模型").into());
+        return Err(t!("Скачайте выбранную модель", "Download the selected model", tw: "請下載所選的模型", zh: "请下载所选模型").into());
     }
     api::Api::load(&runtime.join("libvosk.dll"))?.recognize(&model_path, samples)
 }

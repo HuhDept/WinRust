@@ -8,7 +8,7 @@ import re
 import sys
 
 tw = import_module('check-zh-tw')
-MISSING = 179
+MISSING = 155
 
 
 def arguments(text):

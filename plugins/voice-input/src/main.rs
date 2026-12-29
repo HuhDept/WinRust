@@ -17,6 +17,7 @@ mod app;
 mod audio;
 mod catalog;
 mod download;
+mod hf;
 #[cfg(windows)]
 mod native;
 #[cfg(windows)]
@@ -31,6 +32,11 @@ mod vosk;
 
 #[cfg(windows)]
 fn main() {
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_some_and(|a| a == "--validate-hf-model") {
+        let valid = args.next().is_some_and(|p| vosk::validate_child(std::path::Path::new(&p)));
+        std::process::exit(if valid { 0 } else { 1 });
+    }
     ui_language::load();
     winrust_common::dpi::per_monitor_aware_v2();
     app::run();

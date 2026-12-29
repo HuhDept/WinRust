@@ -172,8 +172,23 @@ pub fn select(model: &Model, language: &str) -> Result<(), String> {
     }
     let root = root()?;
     std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
-    std::fs::write(root.join("active.txt"), format!("{}\n{}\n", model.id, language))
-        .map_err(|e| e.to_string())
+    write_selection(&root, &format!("{}\n{}\n", model.id, language)).map_err(|e| e.to_string())
+}
+
+// Replace the selection only after the new contents have been written successfully.
+pub fn write_selection(root: &Path, contents: &str) -> std::io::Result<()> {
+    use std::{io::Write, time::{SystemTime, UNIX_EPOCH}};
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_err(std::io::Error::other)?.as_nanos();
+    let tmp = root.join(format!(".active-{}-{stamp}.tmp", std::process::id()));
+    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+    let result = (|| {
+        file.write_all(contents.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&tmp, root.join("active.txt"))
+    })();
+    if result.is_err() { let _ = std::fs::remove_file(&tmp); }
+    result
 }
 
 #[cfg(test)]
@@ -181,11 +196,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn selection_is_replaced_without_leaving_temporary_files() {
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("voice-selection-{}-{stamp}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        write_selection(&dir, "first").unwrap();
+        write_selection(&dir, "second").unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("active.txt")).unwrap(), "second");
+        std::fs::remove_file(dir.join("active.txt")).unwrap();
+        std::fs::create_dir(dir.join("active.txt")).unwrap();
+        assert!(write_selection(&dir, "third").is_err());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn catalog_is_pinned_and_paths_are_safe() {
         assert!(MODELS.len() >= 15);
         let mut ids = std::collections::HashSet::new();
         for model in MODELS {
             assert!(ids.insert(model.id));
+            assert_ne!(language_name(model.languages), model.languages);
             assert!(!model.mirror.is_empty());
             assert!(matches!(model.license, "Apache-2.0" | "MIT"));
         }

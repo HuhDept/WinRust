@@ -23,6 +23,7 @@ const ALT_MIRROR: usize = 109;
 const DETAIL: usize = 110;
 const STATUS: usize = 111;
 const UI_LANGUAGE: usize = 112;
+const HF: usize = 113;
 const SETTINGS_PROGRESS: u32 = 0x8010;
 const SETTINGS_DONE: u32 = 0x8011;
 const CB_ADDSTRING: u32 = 0x0143;
@@ -113,12 +114,16 @@ fn provider_config(w: &Window) -> Result<providers::Config, String> {
     )
 }
 fn active_text() -> String {
+    if let Some(model) = crate::hf::active() {
+        return tf!("Активна: {} · {}", "Active: {} · {}", tw: "使用中：{} · {}",
+            model.artifact.repo, model.artifact.license);
+    }
     catalog::selection().map_or_else(
         || t!("Модель не выбрана", "No model selected", tw: "尚未選取模型").into(),
         |(m, l)| {
             tf!(
                 "Активна: {} · {}", "Active: {} · {}",
-                tw: "使用中：{} · {}",
+                tw: "使用中：{} · {}", zh: "使用中：{} · {}",
                 m.id,
                 if l == "auto" {
                     t!("авто", "auto", tw: "自動").into()
@@ -210,6 +215,7 @@ const LAYOUT: &[(usize, i32, i32, i32, i32)] = &[
     (STATUS, 67, 486, 609, 44),
     (DOWNLOAD, 24, 551, 142, 38),
     (USE, 176, 551, 154, 38),
+    (HF, 340, 551, 140, 38),
     (CLOSE, 490, 551, 94, 38),
     (EXIT, 596, 551, 100, 38),
 ];
@@ -275,6 +281,7 @@ pub fn show() {
     });
 }
 pub fn dialog_message(msg: &mut Msg) -> bool {
+    if crate::hf::dialog_message(msg) { return true; }
     let hwnd = WINDOW.with(|s| s.borrow().as_ref().map_or(0, |w| w.hwnd));
     hwnd != 0 && unsafe { IsWindowVisible(hwnd) != 0 && IsDialogMessageW(hwnd, msg) != 0 }
 }

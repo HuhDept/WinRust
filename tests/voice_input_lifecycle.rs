@@ -5,9 +5,10 @@
 extern crate winrust_common;
 use std::{fs, path::{Path, PathBuf}, sync::atomic::Ordering::Relaxed};
 
-#[path = "../src/install/owned.rs"] mod owned;
+use winrust_common::install::owned;
 #[path = "../src/install/put.rs"] mod copy;
 #[path = "../src/install/wintools_links.rs"] mod wintools_links;
+use copy::staging;
 #[path = "../src/update/swap.rs"] mod update;
 #[path = "../src/install/tools/mod.rs"] mod tools;
 #[path = "../src/voice_plugin.rs"] mod voice_plugin;
@@ -34,7 +35,7 @@ impl Drop for Fixture {
 }
 
 mod i18n {
-    pub use winrust_common::{adaptive_brightness, reg, tables, terminal, wintools};
+    pub use winrust_common::{adaptive_brightness, ipv4_backup, reg, tables, terminal, wintools};
     pub mod install {
         use super::super::*;
         pub fn component_exe_paths(id: &str) -> Vec<PathBuf> {
@@ -87,6 +88,7 @@ fn cfg_path() -> PathBuf { unreachable!() }
 fn out(_: &str, _: &[&str]) -> Result<String, String> { unreachable!() }
 fn reg_dword(_: &str, _: &str) -> Option<u32> { unreachable!() }
 fn reg_str(_: &str, _: &str) -> Option<String> { unreachable!() }
+fn reg_add_none(_: &str, _: &str) -> Result<(), String> { unreachable!() }
 fn reg_add_dword(_: &str, _: &str, _: u32) -> Result<(), String> { unreachable!() }
 fn reg_add_str(_: &str, _: &str, _: &str) -> Result<(), String> { unreachable!() }
 fn reg_del_val(_: &str, _: &str) -> Result<(), String> { unreachable!() }

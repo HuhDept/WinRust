@@ -42,8 +42,7 @@ pub(crate) fn voice_install() -> Result<(), String> {
 }
 
 pub(crate) fn voice_uninstall() -> Result<(), String> {
-    tool_remove("voice-input");
-    Ok(())
+    tool_remove("voice-input")
 }
 
 pub(crate) fn ks_install() -> Result<(), String> {

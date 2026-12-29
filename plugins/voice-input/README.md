@@ -110,3 +110,32 @@ cargo test --locked -p voice-input smoke_installed_model -- --ignored --nocaptur
 Run the focus fixture with `cargo run -p voice-input --example voice-focus`.
 The fixture is at plugins/voice-input/tests/fixtures/focus_window.rs.
 Real application placement depends on UI Automation support.
+
+## Import a model from Hugging Face
+
+First download any catalog model once to install the verified Windows Vosk
+runtime. Open **Hugging Face…** in settings and enter a public repository ID or
+an archive URL on huggingface.co using /blob/main/ or /resolve/main/. Select
+**Inspect** to review the repository, archive, declared license, size and
+SHA-256. Select **Download**, then **Use** after validation completes.
+Repositories with multiple archives require a URL for the specific archive.
+
+The importer accepts Vosk models in ZIP, tar.gz or tgz archives. It does not
+run arbitrary Hugging Face models or download their code. Repositories must
+declare one supported license (Apache-2.0, MIT, BSD-2-Clause or BSD-3-Clause)
+without conflicting license tags. Private and gated repositories are rejected.
+The declaration is supplied by the publisher and is not an independent legal
+verification. Check the original model and its notices before use or
+redistribution. The imported archive and extracted files are checked against
+their hashes, and an isolated process checks that Vosk can load the model.
+Imported files are stored under
+%LOCALAPPDATA%\WinRust\VoiceInput\imports. No model is downloaded until requested.
+
+The optional live import smoke test requires network access and an isolated
+LOCALAPPDATA containing the catalog runtime under
+WinRust\VoiceInput\packages. Set VOICE_INPUT_HF_TEST_REPO to a compatible public
+archive URL or single-archive repository ID, then run
+
+~~~powershell
+cargo test --locked -p voice-input smoke_hf_archive -- --ignored --nocapture
+~~~
