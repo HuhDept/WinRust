@@ -243,6 +243,38 @@ pub(crate) unsafe fn ink_glyph(dc: HDC, s: &str, cell: RECT, color: u32) -> (i32
     (target_w, target_h)
 }
 
+/// `ink_glyph` grown by `scale` for the hover animation; the glyph is shifted away from the bar's edge.
+pub(crate) unsafe fn ink_glyph_scaled(dc: HDC, s: &str, cell: RECT, color: u32, scale: f32) -> (i32, i32) {
+    if (scale - 1.0).abs() < 0.01 {
+        return ink_glyph(dc, s, cell, color);
+    }
+    let (bw, bh) = metrics().glyph_box();
+    let dpi = display_scale();
+    let target_w = ((glyph_px_for_dpi(dpi, bw) as f32) * scale).round() as i32;
+    let target_h = ((glyph_px_for_dpi(dpi, bh) as f32) * scale).round() as i32;
+    let ch = s.chars().next().unwrap_or('\0');
+    let face = winrust_common::style::icon_face_for(ch);
+    // grow the cell away from the bar's edge so `fit_optical_rect` has the room for a larger glyph
+    let dest = grow_rect_from_edge(cell, scale, bar_edge());
+    if let Some(mask) = measure_mask(face, ch)
+        && let Some(dst) = fit_optical_rect(dest, mask.w, mask.h, mask.em_center_y, target_w.max(1), target_h.max(1))
+        && draw_tinted_mask(dc, &mask, dst, color)
+    {
+        return (dst.right - dst.left, dst.bottom - dst.top);
+    }
+    let px = ((glyph_px_for_dpi(dpi, metrics().icon) as f32) * scale).round() as i32;
+    let fallback = fallback_glyph_font(face, px);
+    let old = SelectObject(dc, fallback);
+    text(dc, s, dest, color, DT_CENTER);
+    SelectObject(dc, old);
+    (target_w, target_h)
+}
+
+/// `ink_text` with the font grown by `scale` (its GDI metrics follow the scaled font).
+pub(crate) unsafe fn ink_text_scaled(dc: HDC, s: &str, r: RECT, color: u32, flags: u32, scale: f32) {
+    text_scaled(dc, s, r, color, flags, scale);
+}
+
 /// Draws tray text with its visible ink centered vertically on `r` (compensating for font ascent/descent).
 pub(crate) unsafe fn ink_text(dc: HDC, s: &str, r: RECT, color: u32, flags: u32) {
     let mut tm: TEXTMETRICW = zeroed();

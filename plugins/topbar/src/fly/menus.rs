@@ -1,8 +1,6 @@
 //! topbar flyouts: context menus and the output device list.
 //! (split out of fly.rs; shares its items through `super::*`).
-
 use super::*;
-
 /// The right-click menu's items for a network: (label, what it does: 0 connect, 1 disconnect, 2 forget, 3 known networks,
 /// 4 re-enter password, `CTX_WAY` + k connect with adapter k of its `ways`, when there is a choice).
 pub(super) fn ctx_items(ssid: &str, g: &windows_sys::core::GUID) -> Vec<(String, u8)> {

@@ -8,7 +8,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `activate/` | bringing a window to the front, opening and closing apps. |
 | `alt_order.rs` | Alt+Tab order for the switcher |
 | `always_on_top.rs` | Built-in "Always on top" toggle (shortcut + app menu) and optional Windows 11 accent border on pinned windows (#3943). |
-| `anim.rs` | easing, hover and press animation, the bar sliding in and out. |
+| `anim.rs` + `anim/hover.rs` | easing, hover and press animation, the bar sliding in and out; `anim/hover.rs`: macOS-like icon hover growth (curve shaping, neighbour magnification, edge-anchored rectangles). |
 | `elevate.rs` | "Run as administrator" from the bar: `topbar --runas <file> <args>` with the user's token, so UAC always asks. |
 | `edge.rs` | the pointer at the screen's edge: when the hidden dock comes back or leaves. |
 | `app_icon.rs` | The app-icon size rule, kept free of Windows calls so it can be tested on any host. |
@@ -54,7 +54,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `grouping.rs` | Which taskbar buttons windows share. One button per app, but a generic host process (Store apps in Application |
 | `hist/` | Win+V without Explorer (#171): the bar listens to the clipboard and keeps the last texts and images copied (`mod.rs`, `clipboard.rs`, `draw.rs`, `layout.rs`, `pack.rs` (images packed without loss, their previews), `panel.rs`, `saved.rs` (the pinned texts, kept encrypted over a restart), `store.rs`, `wnd.rs`, `hist_tests.rs`). |
 | `icon_contrast.rs` | readable variants of tray (badge-aware) and app icons |
-| `island/` | the Dynamic Island (`mod.rs`, `draw.rs`, `feed.rs`, `gfx.rs`, `layout.rs`, `tick.rs`, `wnd.rs`): a pill (or a notch hanging from the top edge) in the middle of the top of the primary screen |
+| `island/` | the Dynamic Island (`mod.rs`, `draw.rs`, `feed.rs`, `gfx.rs`, `layout.rs`, `tick.rs`, `wnd.rs`, `seek.rs`): a pill (or a notch hanging from the top edge) in the middle of the top of the primary screen; `seek.rs`: dragging the media timeline (capture, live preview, commit on release) |
 | `island/dashboard.rs` | what the island opens into under Caelestia: clock, calendar, music and volume. |
 | `lang.rs` | the keyboard layout button |
 | `launch.rs` | starting our other programs and media keys. |
@@ -71,7 +71,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `mac/system.rs` | macOS dock welcome page, user avatar, DIB helper, and update-aware power actions. |
 | `notif/` | notifications under the calendar (#126): WinRT reads/dismissal (`mod.rs`), app activation (`activate.rs`), pure dedup/backoff/QUNS state (`state.rs`), and wpndatabase watcher (`watch.rs`). |
 | `options.rs` | the settings files and use counters. |
-| `paint/` | drawing the bar (`mod.rs`, `bar.rs`, `icons.rs`, `logo.rs`, `side_clock.rs`, `surface.rs`, `vertical.rs`, `paint_tests.rs`). |
+| `paint/` | drawing the bar (`mod.rs`, `bar.rs`, `clock_cell.rs`, `icons.rs`, `logo.rs`, `scaled.rs`, `side_clock.rs`, `surface.rs`, `vertical.rs`, `paint_tests.rs`); `clock_cell.rs`: the horizontal clock cell; `scaled.rs`: cached scaled fonts for the hover growth (`text_scaled`). |
 | `paint/app_logo.rs`, `paint/symbols.rs` | the user's own app logos (`%LOCALAPPDATA%\caelestia-icons`); Material Symbols outlines. |
 | `paint/caelestia*.rs` | drawing the Caelestia bar: its parts, the side bar and its text. |
 | `panels.rs` | multi-panel profile model and `%APPDATA%\topbar-panels.txt` persistence for simultaneous extra panels on other edges of the main bar's monitor (pure, host-tested; UI in `settings/rows_panels.rs`). |
@@ -104,6 +104,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `startup.rs` | process startup, CLI modes (`--restore`, `--caelestia-restore`, `--shot`, `--clip`, `--preview`), and main message loop. |
 | `start_program.rs` | the program that Start and the Win key open instead of our Start (a setting). |
 | `status/` | volume, battery, network and other status readings |
+| `tray_grid/` | shared system-tray status grid (`mod.rs`, `glyph.rs`, `paint.rs`): ink-bound glyph fitting, `ink_glyph`/`ink_glyph_scaled`, `paint_system_h`/`paint_system_v` with the hover growth of language and network icons |
 | `swipes.rs` | Windows' own three-finger swipe setting and the directions the bar takes over from Explorer; the backup file and how a run that was killed is recovered (pure, tested). |
 | `switcher.rs` | the Alt+Tab grid. |
 | `system_theme.rs` | the only writer of Windows' light/dark switches: follows the bar theme (under Caelestia, the wallpaper colours) and restores them on exit. |

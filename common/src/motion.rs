@@ -9,7 +9,22 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 static ON: AtomicBool = AtomicBool::new(true);
 static READ_AT: AtomicU64 = AtomicU64::new(0);
 
-/// Whether Windows' animation effects are on.
+const ENH: &str = r"HKCU\Software\WinRust\Enhancements";
+const ANIMATIONS_VALUE: &str = "Animations";
+
+/// WinRust's own animation preference (`HKCU\Software\WinRust\Enhancements\Animations`, default on). Kept in the
+/// registry so the bar, rust-search, rust-explorer and the tools all read the same switch.
+pub fn user_enabled() -> bool {
+    crate::reg::get_dword(ENH, ANIMATIONS_VALUE).unwrap_or(1) != 0
+}
+
+/// Turns WinRust animations on or off for every component; the cache expires at once so the next frame follows.
+pub fn set_user_enabled(on: bool) {
+    let _ = crate::reg::set_dword(ENH, ANIMATIONS_VALUE, on as u32);
+    READ_AT.store(0, Relaxed);
+}
+
+/// Whether animations are on: both Windows' "Animation effects" switch and WinRust's own.
 pub fn enabled() -> bool {
     use windows_sys::Win32::System::SystemInformation::GetTickCount64;
     use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW};
@@ -18,7 +33,7 @@ pub fn enabled() -> bool {
     if at == 0 || now.saturating_sub(at) >= 1000 {
         let mut on = 1i32;
         unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&mut on as *mut i32).cast(), 0) };
-        ON.store(on != 0, Relaxed);
+        ON.store(on != 0 && user_enabled(), Relaxed);
         READ_AT.store(now, Relaxed);
     }
     ON.load(Relaxed)

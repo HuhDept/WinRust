@@ -33,7 +33,10 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let mid = y + l.bw / 2;
             let act = b.wins.contains(&fg);
             let att = !act && flash_phase() && flashing_in(&b.wins); // flashing: blinks until it is activated (#129)
-            let (th, ta, tp) = (hv(i as i32, hot == i as i32), hv(2000 + i as i32, act), press_t(i as i32));
+            // the side bar grows the hovered icon too: Start through its bit, app icons through the master switch
+            let (iscale, th) = icon_scale(i as i32, hot == i as i32, if i == 0 { 1 } else { 0 });
+            let ta = hv(2000 + i as i32, act);
+            let tp = press_t(i as i32);
             let rest = side_button_bg(titles && i != 0 && !b.wins.is_empty());
             if rest != pal().bg || th > 0.01 || ta > 0.01 || tp > 0.0 {
                 fill(dc, r, mix(mix(mix(rest, pal().hover, th), active_bg, ta), pal().accent, 0.5 * tp), bar_btn_rad());
@@ -42,7 +45,8 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
                 fill(dc, r, mix(pal().bg, pal().accent, 0.4), sc(8));
             }
             if i == 0 {
-                start_logo(dc, r, th, tp);
+                let edge = if left { GrowEdge::Left } else { GrowEdge::Right };
+                start_logo(dc, grow_rect_from_edge(r, cap_scale(r, iscale, edge, cr.right, cr.bottom), edge), th, tp);
                 continue;
             }
             let ic = match b.pin {
@@ -56,10 +60,17 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             // drawable band (`rgt - lft`, inside the side padding) (#4066)
             let want = bar_compact_icon();
             let full = fit::side_compact_icon(want, l.bw, rgt - lft, fit::side_paint_air(want, l.bw, icon_air()), sc(12));
-            let isz = (full as f32 * (1.0 - 0.10 * tp)) as i32;
+            // grows only in the icons-only column (and away from the screen edge): with titles the text follows the icon
+            let grow = if titles { 1.0 } else { iscale.min(((l.bw - sc(2)) as f32 / full.max(1) as f32).max(1.0)) };
             let (pl, gl) = bar_label_pad();
             let icx = if titles { lft + pl + full / 2 } else { cx };
-            task_icon(dc, ic, icx - isz / 2, mid - isz / 2, isz, att, &b.wins);
+            let base_r = RECT { left: icx - full / 2, top: mid - full / 2, right: icx + full / 2, bottom: mid + full / 2 };
+            let vedge = if left { GrowEdge::Left } else { GrowEdge::Right };
+            let grow = cap_scale(base_r, grow, vedge, cr.right, cr.bottom);
+            let rr = grow_rect_from_edge(base_r, grow, vedge);
+            let isz = (full as f32 * grow * (1.0 - 0.10 * tp)) as i32;
+            let lift = if titles { 0 } else { (sc(1) as f32 * th).round() as i32 * if left { 1 } else { -1 } };
+            task_icon(dc, ic, rr.left + lift, rr.top, isz, att, &b.wins);
             if titles && !b.wins.is_empty() {
                 let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                 let tc = if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
@@ -90,7 +101,9 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
         glow(dc, TAPP, hot == TAPP, c, pal().bg, pal().hover, sc(8));
         let turn = hv(TF_KEY, IsWindowVisible(TRAYFLY.get()) != 0);
         let chev_s = tray_grid::glyph_px_for_dpi(display_scale(), (tray_grid::metrics().glyph_box().1 / 2).max(5));
-        chevron(dc, (c.left + c.right) / 2, (c.top + c.bottom) / 2, chev_s, if left { 90.0 } else { 270.0 } + 180.0 * turn, mix(icon_ink(), pal().accent, turn));
+        let (cs, _) = icon_scale(TAPP, hot == TAPP, 16); // "Hidden icons" bit
+        let (cdx, cdy) = nudge_xy(chev_s * 2, chev_s * 2, cs, if left { GrowEdge::Left } else { GrowEdge::Right });
+        chevron(dc, (c.left + c.right) / 2 + cdx, (c.top + c.bottom) / 2 + cdy, (chev_s as f32 * cs).round() as i32, if left { 90.0 } else { 270.0 } + 180.0 * turn, mix(icon_ink(), pal().accent, turn));
     }
     SelectObject(dc, f_txt);
     TAPPS.with_borrow(|t| {
