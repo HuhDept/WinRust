@@ -18,6 +18,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeySt
 
 mod canvas;
 mod card;
+mod dashboard;
 mod draw;
 mod feed;
 mod gfx;
@@ -113,6 +114,7 @@ enum Btn {
     Shot,
     Timer,
     Date, // the date under the clock: opens the month
+    Level, // the dashboard's volume slider
     Deny,
     Term,
     Allow,
@@ -329,7 +331,7 @@ mod tests {
         for (size, has_media) in [(EXPANDED, true), (EXPANDED_IDLE, false)] {
             for (timer, date_w) in [(false, 0), (true, 0), (false, sc(140)), (true, sc(400))] {
                 let (w, h) = (sc(size.0 as i32), sc(size.1 as i32));
-                let b = buttons(w, h, has_media, timer, date_w);
+                let b = buttons(w, h, has_media, timer, date_w, false);
                 // the date is a button only without a player, and only once it has been drawn
                 assert_eq!(b.len(), if has_media { 9 } else if date_w > 0 { 5 } else { 4 });
                 assert!(b.iter().all(|(r, _)| r.left >= 0 && r.right <= w && r.top >= 0 && r.bottom <= h && r.left < r.right));
@@ -338,6 +340,33 @@ mod tests {
                         assert!(a.right <= c.left || c.right <= a.left || a.bottom <= c.top || c.bottom <= a.top, "{timer} {has_media}");
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn the_open_island_grows_for_the_mods_widgets() {
+        assert_eq!(dims(Size::Expanded, false, false, false), EXPANDED_IDLE);
+        let (w, h) = dims(Size::Expanded, false, false, true);
+        assert_eq!((w, h), (EXPANDED_IDLE.0, EXPANDED_IDLE.1 + MOD_ROW), "the mods' row");
+        assert_eq!(dims(Size::Expanded, false, true, true), EXPANDED, "a player keeps its own height");
+        // the row fits between the buttons and the date line, clear of both, and inside the grown island
+        let (w, h) = (sc(w as i32), sc(h as i32));
+        let row = mod_row(w, h);
+        let f = |r: RECT| (r.left, r.top, r.right, r.bottom);
+        assert!(row.left >= 0 && row.right <= w && row.top >= 0 && row.bottom <= h && row.top < row.bottom, "row {:?} in {w}x{h}", f(row));
+        for (timer, date_w) in [(false, 0), (true, 0), (false, sc(140)), (true, sc(400))] {
+            let b = buttons(w, h, false, timer, date_w, true);
+            assert!(b.iter().all(|(r, _)| r.top >= 0 && r.bottom <= h), "buttons stay inside the island");
+            for (r, btn) in &b {
+                assert!(row.bottom <= r.top || r.bottom <= row.top, "{btn:?} overlaps the mods' row: {:?} vs {:?}", f(*r), f(row));
+            }
+            let date = b.iter().find(|(_, btn)| *btn == Btn::Date).map(|(r, _)| *r);
+            if let Some(d) = date {
+                assert!(row.bottom + sc(4) <= d.top, "clear gap above the date: {:?} vs {:?}", f(row), f(d));
+            }
+            for (r, btn) in b.iter().filter(|(_, btn)| *btn != Btn::Date) {
+                assert!(r.bottom <= row.top, "{btn:?} sits under the mods' row: {:?} vs {:?}", f(*r), f(row));
             }
         }
     }

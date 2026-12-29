@@ -3,7 +3,7 @@
 use crate::{APP, BG, decode, slides};
 use std::{
     cell::{Cell, RefCell},
-    os::windows::fs::MetadataExt,
+    os::windows::{fs::{MetadataExt, OpenOptionsExt}, io::AsRawHandle},
     path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering::Relaxed},
     thread::{JoinHandle, spawn},
@@ -15,9 +15,17 @@ const MOST_PIXELS: u64 = 64_000_000;
 const IN_CLOUD: u32 = 0x1000 | 0x40000 | 0x400000;
 
 type Picture = (decode::Img, bool);
-/// Size and time of the last change, by which a file that was replaced meanwhile is known.
-type Stamp = (u64, u64);
+/// A replacement can have exactly the same size and write time as the old picture.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Stamp {
+    volume: u64,
+    id: [u8; 16],
+    size: u64,
+    written: i64,
+    changed: i64,
+}
 pub(crate) type Job = JoinHandle<Option<(Stamp, Picture)>>;
+pub(crate) type Loaded = (u32, Option<Stamp>, Result<Picture, String>);
 
 thread_local! {
     static SLOT: RefCell<Option<(PathBuf, Job)>> = const { RefCell::new(None) };
@@ -26,9 +34,23 @@ thread_local! {
 /// One at a time, also after its picture is no longer wanted: jumping around does not pile them up.
 static BUSY: AtomicBool = AtomicBool::new(false);
 
-fn stamp(path: &Path) -> Option<Stamp> {
-    let m = std::fs::metadata(path).ok()?;
-    Some((m.file_size(), m.last_write_time()))
+pub(crate) fn stamp(path: &Path) -> Option<Stamp> {
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_BASIC_INFO, FILE_FLAG_OPEN_NO_RECALL, FILE_ID_INFO, FileBasicInfo, FileIdInfo, GetFileInformationByHandleEx,
+    };
+    let file = std::fs::File::options().access_mode(0).custom_flags(FILE_FLAG_OPEN_NO_RECALL).open(path).ok()?;
+    let m = file.metadata().ok()?;
+    if !m.is_file() || m.file_attributes() & IN_CLOUD != 0 { return None; }
+    let mut id = FILE_ID_INFO::default();
+    let mut basic = FILE_BASIC_INFO::default();
+    let h = file.as_raw_handle() as _;
+    unsafe {
+        if GetFileInformationByHandleEx(h, FileIdInfo, (&raw mut id).cast(), size_of::<FILE_ID_INFO>() as u32) == 0
+            || GetFileInformationByHandleEx(h, FileBasicInfo, (&raw mut basic).cast(), size_of::<FILE_BASIC_INFO>() as u32) == 0
+            || id.FileId.Identifier == [0; 16] { return None; }
+    }
+    Some(Stamp { volume: id.VolumeSerialNumber, id: id.FileId.Identifier, size: m.len(),
+        written: basic.LastWriteTime, changed: basic.ChangeTime })
 }
 
 /// The picture after `idx` in the direction the user came from `last`; the one on the other side at the end of the folder.
@@ -57,8 +79,9 @@ pub(crate) fn start() {
 /// None also for a file that cannot be read: the user's own step tries again and says why.
 fn decoded(path: &Path, most: u64) -> Option<(Stamp, Picture)> {
     let _com = decode::com_guard();
-    let m = std::fs::metadata(path).ok().filter(|m| m.file_attributes() & IN_CLOUD == 0)?;
-    Some(((m.file_size(), m.last_write_time()), decode::decode_with_alpha(&path.to_string_lossy(), BG, most).ok()?))
+    std::fs::metadata(path).ok().filter(|m| m.file_attributes() & IN_CLOUD == 0)?;
+    let seen = stamp(path)?;
+    Some((seen, decode::decode_with_alpha(&path.to_string_lossy(), BG, most).ok()?))
 }
 
 /// The work done for `path`, finished or not. Work for another picture is forgotten.
@@ -67,9 +90,10 @@ pub(crate) fn take(path: &Path) -> Option<Job> {
 }
 
 /// Its picture, as soon as it is there, unless the file has changed since. Not for the window's thread: it waits.
-pub(crate) fn picture(job: Option<Job>, path: &Path) -> Option<Picture> {
-    let (seen, picture) = job?.join().ok()??;
-    (stamp(path) == Some(seen)).then_some(picture)
+pub(crate) fn picture(job: Option<Job>, path: &Path) -> (Option<Stamp>, Option<Picture>) {
+    let cached = job.and_then(|j| j.join().ok().flatten());
+    let current = stamp(path);
+    (current, cached.filter(|(seen, _)| Some(*seen) == current).map(|(_, picture)| picture))
 }
 
 #[cfg(test)]
@@ -101,7 +125,7 @@ mod tests {
         APP.with_borrow_mut(|a| a.files = files.to_vec());
         let ready = |path: &Path| {
             start();
-            picture(take(path), path).map(|(i, alpha)| (i.w, i.h, i.bgra, alpha))
+            picture(take(path), path).1.map(|(i, alpha)| (i.w, i.h, i.bgra, alpha))
         };
         let second = Some((1, 2, vec![4, 5, 6, 255, 7, 8, 9, 255], false));
         assert_eq!(ready(&files[1]), second);
@@ -111,12 +135,20 @@ mod tests {
 
         start();
         while BUSY.load(Relaxed) { std::thread::yield_now(); }
+        let time = std::fs::metadata(&files[1]).unwrap().modified().unwrap();
+        let replacement = bmp("replacement.bmp", &[[9, 8, 7], [6, 5, 4]]);
+        std::fs::File::options().write(true).open(&replacement).unwrap().set_modified(time).unwrap();
+        std::fs::rename(replacement, &files[1]).unwrap();
+        assert!(picture(take(&files[1]), &files[1]).1.is_none(), "same size and write time, different picture");
+
+        start();
+        while BUSY.load(Relaxed) { std::thread::yield_now(); }
         bmp("2.bmp", &[[9, 9, 9]]);
-        assert_eq!(picture(take(&files[1]), &files[1]).map(|p| p.0.bgra), None, "the file was replaced");
+        assert_eq!(picture(take(&files[1]), &files[1]).1.map(|p| p.0.bgra), None, "the file was replaced");
         start();
         while BUSY.load(Relaxed) { std::thread::yield_now(); }
         std::fs::remove_file(&files[1]).unwrap();
-        assert!(picture(take(&files[1]), &files[1]).is_none(), "the file was deleted");
+        assert!(picture(take(&files[1]), &files[1]).1.is_none(), "the file was deleted");
         assert!(decoded(&files[0], 0).is_none(), "too large to be kept");
         APP.with_borrow_mut(|a| a.files.clear());
         std::fs::remove_dir_all(&dir).unwrap();

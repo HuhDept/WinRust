@@ -102,9 +102,12 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             FH.set(null_mut()); RECLAIM_TRIES.set(0);
             START_HW.store(0, Release); READ_TARGET.store(0, Relaxed);
             match FLY.replace(None) {
-                Some(Kind::Start) => start_changed(),
-                Some(Kind::Menu) => { MPICK.take(); MBACK.take(); }
+                Some(k @ (Kind::Start | Kind::Menu)) => {
+                    if k == Kind::Menu { MPICK.take(); MBACK.take(); }
+                    flyout_changed();
+                }
                 Some(Kind::Mixer) => mixer::on_close(),
+                Some(Kind::Brightness) => displays::on_close(),
                 _ => {}
             }
             unfocused_unwatch();
@@ -159,8 +162,8 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             networks_changed();
         }
         BT_CHANGED if k == Kind::Bt => bt_devices_changed(),
-        BRIGHTNESS_CHANGED if k == Kind::Quick => {
-            BRIGHT_READ.with_borrow_mut(ReadSlot::refresh);
+        BRIGHTNESS_CHANGED if matches!(k, Kind::Quick | Kind::Brightness) => {
+            displays::refresh_read();
             deliver_reads(hw, k);
         }
         RADIOS_CHANGED if matches!(k, Kind::Quick | Kind::Bt | Kind::Wifi) => {
@@ -205,6 +208,10 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             InvalidateRect(hw, null(), 0);
         }
         FLY_DISMISS => close(),
+        WM_ACTIVATE if wp & 0xffff != 0 && GetFocus() != hw && !PREVIEW.load(Relaxed) => {
+            unfocused_unwatch();
+            SetFocus(hw); // owner-drawn fields have no child edit control: activation may not focus them (#1744)
+        }
         WM_ACTIVATE if wp & 0xffff != 0 => unfocused_unwatch(),
         WM_ACTIVATE if wp & 0xffff == 0 && !PREVIEW.load(Relaxed) => {
             // A file drag that began elsewhere (desktop icon, folder window) deactivates this panel with the button still
@@ -267,7 +274,8 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             if k == Kind::Wifi && PASS.with_borrow(|p| p.is_none()) { NET_READ.with_borrow_mut(ReadSlot::request); }
             if k == Kind::Bt { BT_READ.with_borrow_mut(ReadSlot::request); }
             if k == Kind::Mixer { mixer::request_read(); }
-            if matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Mixer) { deliver_reads(hw, k); }
+            if k == Kind::Brightness { displays::request_read(); }
+            if matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Mixer | Kind::Brightness) { deliver_reads(hw, k); }
             InvalidateRect(hw, null(), 0);
         }
         WM_MOUSELEAVE if k == Kind::Start => start_bar::left(hw),
@@ -278,6 +286,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             TILE_GRAB.set(None); // the button came up elsewhere: the tile must not stay stuck to the pointer
             DRAG.set(0);
             mixer::cancel_drag();
+            displays::cancel_drag();
             InvalidateRect(hw, null(), 0);
         }
         WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_RBUTTONUP | WM_MBUTTONUP | WM_LBUTTONUP | WM_MOUSEWHEEL
@@ -287,6 +296,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
             return wnd_mouse::on_mouse(hw, msg, wp, lp, k, x, y);
         }
+        WM_CONTEXTMENU if k == Kind::Mixer && lp == -1 => mixer::context::keyboard(hw),
         WM_KEYDOWN | WM_CHAR => {
             return wnd_key::on_key(hw, msg, wp, lp, k);
         }

@@ -15,6 +15,33 @@ mod net;
 mod parts;
 use gpu::{gpu_load, vram_load};
 pub(crate) use net::island_stats;
+
+/// Whether the mods have widget lines to show (the Dynamic Island's row only draws while they do).
+pub(crate) fn has_mod_lines() -> bool {
+    !TEXTS.lock().unwrap().is_empty()
+}
+
+/// The mods' widget lines (`widgets.txt`), as the open Dynamic Island shows them; the bar's built-in pills stay on the bar.
+pub(crate) fn mod_lines() -> Vec<String> {
+    TEXTS.lock().unwrap().clone()
+}
+
+/// The width one mod widget line takes in the island: its parts' content or its text, in px.
+pub(crate) unsafe fn island_line_width(dc: HDC, f: HFONT, line: &str) -> i32 {
+    match winrust_common::mods::parts::decode(line) {
+        Some(p) => draw::content_width(dc, f, &p),
+        None => text_size(dc, f, line).0,
+    }
+}
+
+/// Paints one mod widget line in the island's colours (`pill`: the badge under it, `ink`: its texts and shapes).
+pub(crate) unsafe fn island_paint(dc: HDC, f: HFONT, line: &str, r: RECT, pill: u32, ink: u32) {
+    SelectObject(dc, f);
+    match winrust_common::mods::parts::decode(line) {
+        Some(p) => draw::pill_colors(dc, f, &p, r, pill, ink),
+        None => text(dc, line, r, ink, DT_LEFT),
+    }
+}
 use net::{NetUnit, Rates, format_rate, net_octets, rates};
 use parts::sample;
 

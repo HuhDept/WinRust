@@ -9,6 +9,9 @@ pub(crate) fn side_button_bg(labeled: bool) -> u32 {
 /// The side bar: the same layout as the bottom one, run along the height (top to bottom: gear, search, Start, pins and windows,
 /// tray, system, clock), icons only, or with the windows' titles (side_titles).
 pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
+    if winrust_common::style::caelestia() {
+        return super::caelestia_bar::paint_bar(dc, cr, fonts);
+    }
     let [f_txt, f_small, f_glyph, f_bold] = fonts;
     let l = client_layout(cr);
     tray::note_notify_span(argus::tray_start(l.apps.0, l.sys.0), l.clock.1, cr.bottom, true);
@@ -49,7 +52,10 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic }; // a pin whose icon failed to load (#91)
             // no pop-in: an icon is always drawn at the size it was loaded at (the 260 ms zoom read as "the icons
             // changed size when the app opened")
-            let full = if titles { fit::side_icon(l.bw, icon_px().min(labeled_icon_cap()), sc(2)) } else { icon_px().min(l.bw - sc(6)) };
+            // titled or not, the icon follows the chosen app-icon size, bounded by its row height and the
+            // drawable band (`rgt - lft`, inside the side padding) (#4066)
+            let want = bar_compact_icon();
+            let full = fit::side_compact_icon(want, l.bw, rgt - lft, fit::side_paint_air(want, l.bw, icon_air()), sc(12));
             let isz = (full as f32 * (1.0 - 0.10 * tp)) as i32;
             let (pl, gl) = bar_label_pad();
             let icx = if titles { lft + pl + full / 2 } else { cx };

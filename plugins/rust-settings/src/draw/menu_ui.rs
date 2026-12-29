@@ -47,7 +47,7 @@ pub(crate) unsafe fn side_button(ink: &mut Ink, mem: HDC, r: RECT, right: i32, t
 
 /// A `Row::Item`: label (with an optional hint) on the left, the dim or accent value on the right, and either the
 /// arrow of a clickable row, a check for a default, or the button of a reveal row (folder) or of a paired device (trash can).
-pub(crate) unsafe fn paint_item(mem: HDC, ink: &mut Ink, a: &App, t: &Theme, r: RECT, inner: RECT, hint: Option<&str>, label: &str, value: &str, cmd: &Cmd, p: &dyn Fn(i32) -> i32) {
+pub(crate) unsafe fn paint_item(mem: HDC, ink: &mut Ink, a: &App, t: &Theme, r: RECT, inner: RECT, hint: Option<&str>, is_new: bool, label: &str, value: &str, cmd: &Cmd, p: &dyn Fn(i32) -> i32) {
     let mut inner = inner;
     if let Cmd::Uninstall(_, src) = cmd {
         // the program's icon on the left, as in Windows' list
@@ -69,6 +69,9 @@ pub(crate) unsafe fn paint_item(mem: HDC, ink: &mut Ink, a: &App, t: &Theme, r: 
     let default = match cmd { Cmd::DefaultApps(_, done) => Some(*done), _ => None };
     let color = if armed { t.bad } else if default == Some(true) { sidebar::good(t) } else if default == Some(false) || matches!(cmd, Cmd::Portal) || matches!(cmd, Cmd::Vpn(v) if v.on) || value == t!("Подключено", "Connected", ar: "متصل", ja: "接続済み", pt: "Conectado", zh: "已连接", cs: "Připojeno", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", ko: "연결됨", uk: "Підключено", pl: "Połączono") { t.accent } else { t.dim };
     let value_right = inner.right - if reveal { btn + p(12) } else { p(22) };
+    if is_new {
+        unsafe { paint_new_chip(mem, ink, a, t, r, inner.left, value_right - vw - p(8), label, hint.is_some(), p) };
+    }
     ink.body(14.5, &value, RECT { left: inner.left + lw + p(16), right: value_right, ..inner }, color, DT_RIGHT);
     if reveal {
         let (glyph, color) = if bt.is_none() { ("\u{E8B7}", t.fg) } else { ("\u{E74D}", if armed { t.bad } else { t.dim }) };
@@ -83,4 +86,37 @@ pub(crate) unsafe fn paint_item(mem: HDC, ink: &mut Ink, a: &App, t: &Theme, r: 
         };
         ink.icon(13.0, glyph, inner, icon_ink, DT_RIGHT);
     }
+}
+
+/// Draws a small accent "New" chip immediately after `label` when it fits inside `limit_right`.
+pub(crate) unsafe fn paint_new_chip(
+    mem: HDC,
+    ink: &mut Ink,
+    a: &App,
+    t: &Theme,
+    r: RECT,
+    left: i32,
+    limit_right: i32,
+    label: &str,
+    has_hint: bool,
+    p: &dyn Fn(i32) -> i32,
+) {
+    let chip = whats_new::new_chip_label();
+    let lw = unsafe { text_width(mem, a.fonts[0], label) };
+    let cw = unsafe { text_width(mem, a.fonts[3], chip) } + p(14);
+    let x = left + lw + p(10);
+    if x + cw > limit_right {
+        return;
+    }
+    let (top, bottom) = if has_hint {
+        (r.top + p(8), r.top + p(28))
+    } else {
+        let h = p(20);
+        let top = (r.top + r.bottom - h) / 2;
+        (top, top + h)
+    };
+    let cr = RECT { left: x, top, right: x + cw, bottom };
+    let rd = if t.square { 0 } else { p(10) };
+    unsafe { glass::with_canvas(mem, |g| glass::fill_rounded_on(g, cr, t.accent, if t.light { 0.16 } else { 0.24 }, rd)); }
+    ink.bold(11.0, chip, cr, t.accent, DT_CENTER);
 }

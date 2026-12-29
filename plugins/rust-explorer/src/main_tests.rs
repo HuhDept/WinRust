@@ -191,6 +191,7 @@ mod tests {
         assert!(super::parse_place("").is_none());
         assert_eq!(super::parse_sort("1 0\n"), Some((1, false)));
         assert_eq!(super::parse_sort("3 1"), Some((3, true)));
+        assert_eq!(super::parse_sort("4 1"), Some((4, true)));
         assert!(super::parse_sort("9 1").is_none() && super::parse_sort("").is_none());
     }
 
@@ -271,7 +272,7 @@ mod tests {
 
     use super::*;
 
-    fn r(name: &str, dir: bool, size: u64, time: u64) -> Row { Row { display_date: None, name: name.into(), dir, size, time, icon: -1, thumb: -2 , hdr: false, grp: -1 } }
+    fn r(name: &str, dir: bool, size: u64, time: u64) -> Row { Row { avail: 0, display_date: None, name: name.into(), dir, size, time, icon: -1, thumb: -2 , hdr: false, grp: -1 } }
     #[test]
     fn port_display_date_sort_reverts_to_disk_order() {
         let mut rows = [r("one", true, 0, 10), r("two", true, 0, 20)];
@@ -368,6 +369,18 @@ mod tests {
         assert_eq!(names(&v), ["A", "a.txt", "b.txt"]);
         sort_rows(&mut v, 1, true, None); // oldest first
         assert_eq!(names(&v), ["A", "b.txt", "a.txt"]);
+    }
+
+    #[test]
+    fn availability_column_sorts_by_state_with_folders_first() {
+        let mut v = vec![r("pinned.txt", false, 0, 0), r("cloud.txt", false, 0, 0), r("local.txt", false, 0, 0), r("plain.txt", false, 0, 0), r("Folder", true, 0, 0)];
+        v[0].avail = crate::availability::ALWAYS;
+        v[1].avail = crate::availability::ONLINE;
+        v[2].avail = crate::availability::LOCAL;
+        sort_rows(&mut v, 4, true, None);
+        assert_eq!(names(&v), ["Folder", "plain.txt", "cloud.txt", "local.txt", "pinned.txt"]);
+        sort_rows(&mut v, 4, false, None);
+        assert_eq!(names(&v), ["Folder", "pinned.txt", "local.txt", "cloud.txt", "plain.txt"]);
     }
 
     #[test]

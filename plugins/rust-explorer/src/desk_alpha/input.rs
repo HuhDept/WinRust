@@ -167,6 +167,7 @@ unsafe fn apply_item_sel(list: HWND, mut want_fn: impl FnMut(&ItemLayout) -> boo
 }
 
 pub(super) unsafe extern "system" fn desk_list_sub(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
+    if let Some(r) = super::msg_guard::guard(m, wp, lp) { return r; }
     let pt = POINT { x: (lp & 0xFFFF) as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 };
     match m {
         WM_NCCALCSIZE => return 0, // desktop icon view spans the full virtual screen; never reserve scrollbar non-client strips
@@ -192,6 +193,8 @@ pub(super) unsafe extern "system" fn desk_list_sub(h: HWND, m: u32, wp: WPARAM, 
         }
         WM_PRINTCLIENT if !LIVE_MODE.get() => { if !(wp as HDC).is_null() { render_core(h, None, Some(wp as HDC)); } return 0; }
         WM_DESK_RENDER => { STATE.with_borrow_mut(|s| s.pending = false); render_core(h, None, None); return 0; }
+        m if m == crate::rowicons::WM_ICON => { crate::rowicons::drain(h); return 0; }
+        WM_TIMER if wp == crate::rowicons::DRAIN_TIMER => { crate::rowicons::drain(h); return 0; }
         WM_TIMER if wp == super::rename::BLINK_TIMER_ID => { super::rename::blink_tick(h); return 0; }
         WM_SIZE => { let r = DefSubclassProc(h, m, wp, lp); mark_surface_dirty(); render_core(h, None, None); return r; }
         WM_LBUTTONDOWN => {

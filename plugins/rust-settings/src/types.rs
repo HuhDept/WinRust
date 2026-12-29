@@ -123,6 +123,7 @@ pub(crate) enum Op {
     MiniButton,
     Look(u8), Aurora, Terminal, // WinRust look settings (look.rs), the Aurora backdrop toggle (glass/back.rs), the WinRust look in Windows Terminal
     Appearance(crate::look::Appearance),
+    CaelestiaMode, // light, dark or auto, only under the Caelestia style
     Gallery, // show or hide the standard WinRust styles below this row
     BarOpt(u8), // a %APPDATA% choice of topbar, see topbar_opts
     BarFlag(u8), StartList, StartGroups, // topbar flag; Start list and letter groups
@@ -168,6 +169,7 @@ pub(crate) enum Cmd {
     BtRemove(String), // its trash button: removes after a second click
     BtScan(bool), // whether the list of nearby devices is unfolded
     Portal,
+    DisconnectWifi(wifi::Net), // drops the active WLAN connection of the network's adapter
     AppsSort,
     BtFiles(&'static str), // fsquirt.exe -send / -receive
     Check,
