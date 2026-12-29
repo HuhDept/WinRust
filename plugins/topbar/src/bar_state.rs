@@ -130,8 +130,8 @@ pub(crate) struct Cds {
 }
 /// The bar's small settings: a number in a file of its own, 0 = the default. Read once, the paint code asks for them all the time.
 #[derive(Clone, Copy)]
-pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, StartWin7, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound, SecondNoStart, SecondNoPins, SecondNoTray, SecondNoClock, SecondNoWidgets, HideTrayIcons, Attention, NoStartSearch, ShotLens, ColorRgb, ShotHint, IslandAlertSize, DimIdle, DimStrength, DimDelay, NoNet, NoSound, NoClock, WheelWindow, NoChargeAnim, StartProgram, PrtScWindows, PreviewDelay, DockSpace, SideTitles, NoLowBattery, RecMic, IslandAllScreens, AltTabPointer, NoEmoji, FlatBar, SystemIcons, HideStartPower, NoDeviceBattery, NoVolKeys, WheelVolIcon, HideSlide, SecondNoSearch, NoPowerConfirm, StartLogo, ClassicFlyouts, CalClock, CalNoReminders, CalNoNotifs, ShotAutoCopy, NoBarHibernate, OpenHere, JoinCopies, NoWinNum, IslandOpacity, IslandNoOpen, CalJump, WheelBright, MenuBar, BarSpeed, NoUnread, NoLiveGlass, NoTitles, NotifySide, NoBatteryPct, WinSnap, VramWidget, NoAlwaysOnTopBorder, OpaqueMaximized, NoTrayLine, RecAutoCopy, ClockPlace }
-pub(crate) const OPTS: [(Opt, &str); 130] = [
+pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, StartWin7, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound, SecondNoStart, SecondNoPins, SecondNoTray, SecondNoClock, SecondNoWidgets, HideTrayIcons, Attention, NoStartSearch, ShotLens, ColorRgb, ShotHint, IslandAlertSize, DimIdle, DimStrength, DimDelay, NoNet, NoSound, NoClock, WheelWindow, NoChargeAnim, StartProgram, PrtScWindows, PreviewDelay, DockSpace, SideTitles, NoLowBattery, RecMic, IslandAllScreens, AltTabPointer, NoEmoji, FlatBar, SystemIcons, HideStartPower, NoDeviceBattery, NoVolKeys, WheelVolIcon, HideSlide, SecondNoSearch, NoPowerConfirm, StartLogo, ClassicFlyouts, CalClock, CalNoReminders, CalNoNotifs, ShotAutoCopy, NoBarHibernate, OpenHere, JoinCopies, NoWinNum, IslandOpacity, IslandNoOpen, CalJump, WheelBright, MenuBar, BarSpeed, NoUnread, NoLiveGlass, NoTitles, NotifySide, NoBatteryPct, WinSnap, VramWidget, NoAlwaysOnTopBorder, OpaqueMaximized, NoTrayLine, RecAutoCopy, ClockPlace, IgnoreDoubleWin }
+pub(crate) const OPTS: [(Opt, &str); 131] = [
     (Opt::NoSearch, "topbar-no-search.txt"),
     (Opt::NoTaskView, "topbar-no-taskview.txt"),
     (Opt::NoGear, "topbar-no-gear.txt"),
@@ -150,7 +150,7 @@ pub(crate) const OPTS: [(Opt, &str); 130] = [
     (Opt::OwnMonitor, "topbar-own-monitor.txt"),
     (Opt::PrtScRegion, "topbar-prtsc-region.txt"),
     (Opt::NoKill, "topbar-no-kill.txt"),
-    (Opt::NeverCombine, "topbar-never-combine.txt"),
+    (Opt::NeverCombine, "topbar-never-combine.txt"), // the app buttons: 0 one icon-only button per app, 1 never combine with titles (the old toggle), 2 never combine, icons only
     (Opt::PreviewGlass, "topbar-preview-glass.txt"),
     (Opt::AppIconPx, "topbar-app-icon-px.txt"), // 0: follow the Icons size; else the app icons' size in logical px
     (Opt::Island, "topbar-island.txt"), // the Dynamic Island at the top of the screen
@@ -255,6 +255,7 @@ pub(crate) const OPTS: [(Opt, &str); 130] = [
     (Opt::NoTrayLine, "topbar-no-tray-line.txt"), // 1: no hairline between the app buttons and the tray side
     (Opt::RecAutoCopy, "topbar-record-autocopy.txt"), // 1: a finished screen recording is copied as a file (#3976)
     (Opt::ClockPlace, "topbar-menu-bar-clock.txt"), // the Oxid top bar's clock: 0 right, 1 center, 2 left
+    (Opt::IgnoreDoubleWin, i18n::startmenu::IGNORE_DOUBLE_WIN_FILE),
 ];
 thread_local! {
     pub(crate) static HOST: Cell<HWND> = const { Cell::new(null_mut()) };
@@ -296,6 +297,6 @@ fn named_bar_timers_do_not_reuse_a_number_of_bar_timer() {
     let used: Vec<usize> = include_str!("bar_timer.rs").split("wp == ").skip(1)
         .filter_map(|s| s.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()).collect();
     assert!(used.contains(&45));
-    let named = [HOST_TIMER, FLASH_TIMER, DIM_TIMER, LANG_TIMER, UNLOCK_TIMER, tray::hover::TIMER, EJECT_TIMER];
+    let named = [HOST_TIMER, FLASH_TIMER, DIM_TIMER, LANG_TIMER, UNLOCK_TIMER, tray::hover::TIMER, EJECT_TIMER, TASKBAR_REHIDE_TIMER];
     for (i, t) in named.iter().enumerate() { assert!(!used.contains(t) && !named[..i].contains(t), "{t}"); }
 }

@@ -48,7 +48,7 @@ pub(crate) const WM_LOOK: u32 = WM_APP + 46; // pictures are missing on screen: 
 pub(crate) const WM_ROWS: u32 = WM_APP + 48; // folder reader -> UI: wp = Box<listing::Answer>
 pub(crate) const WM_LINK_MADE: u32 = WM_APP + 49; // worker of the New shortcut dialog -> dialog: wp = Box<Result<file, error text>>
 pub(crate) const WM_PREVIEW: u32 = WM_APP + 47; // details preview worker -> pane: picture or icon waiting in PREVIEW_DONE
-pub(crate) const WM_DESKPIC: u32 = WM_APP + 59; // desktop icon loader -> UI: wp = Box<desk_pics::PicResult>
+pub(crate) const WM_DESKPIC: u32 = WM_APP + 60; // desktop icon loader -> UI: wp = Box<desk_pics::PicResult>
 pub(crate) const WM_THUMB_ICON: u32 = WM_APP + 56; // thumbicons workers -> UI: ready placeholder icons waiting in inbox
 pub(crate) const WM_FENCE_PROBE: u32 = WM_APP + 51; // fence hang watchdog -> desktop: answer the liveness probe
 pub(crate) const WM_FENCE_RENAME: u32 = WM_APP + 52; // fence menu -> fence: open the inline sheet-name box
@@ -58,6 +58,7 @@ pub(crate) const WM_DROP_TRANSFER: u32 = WM_APP + 55; // OLE IDropTarget::Drop -
 
 pub(crate) const WM_SIZE_OPTIONS: u32 = WM_APP + 57; // another Explorer window changed the size cache settings
 pub(crate) const WM_SIZE_RESULTS: u32 = WM_APP + 58; // a batch of folder sizes is ready for this generation
+pub(crate) const WM_SHELL_BADGES: u32 = WM_APP + 59; // shell associations or overlay images changed: drop badge caches
 
 /// Typed handle for a `WM_APP` message whose `WPARAM` carries an owned `Box<T>`.
 pub(crate) struct Msg<T> {

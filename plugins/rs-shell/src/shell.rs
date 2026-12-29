@@ -44,6 +44,19 @@ pub(crate) fn find_explorer_exe() -> Option<PathBuf> {
 
 pub(crate) fn bar_up() -> bool { unsafe { !FindWindowW(wide("topbar").as_ptr(), std::ptr::null()).is_null() } }
 
+/// The bar's program runs in this session, with its window or before it: it holds this mutex from its start to its end.
+pub(crate) fn bar_running() -> bool { mutex_held(r"Local\topbar-single") }
+
+fn mutex_held(name: &str) -> bool {
+    use windows_sys::Win32::{Foundation::{CloseHandle, ERROR_ACCESS_DENIED, GetLastError}, System::Threading::{OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE}};
+    unsafe {
+        let h = OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, 0, wide(name).as_ptr());
+        if h.is_null() { return GetLastError() == ERROR_ACCESS_DENIED; } // an elevated bar may refuse us, but it is there
+        CloseHandle(h);
+        true
+    }
+}
+
 /// Explorer is not the shell, so the dialogs it normally places (Windows' "How do you want to open this file?" chooser,
 /// Properties, ...) can be created at (0,0) or off the monitor and get clipped (#191). Pull a shown top-level window back
 /// inside its monitor when it sticks out. Small windows only, so a maximized or full-screen one is never touched.

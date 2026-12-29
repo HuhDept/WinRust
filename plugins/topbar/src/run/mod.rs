@@ -9,6 +9,7 @@ mod desktops;
 mod hook;
 mod hook_match;
 mod hook_shortcuts;
+pub(crate) mod start_key;
 mod synth;
 #[cfg(test)]
 mod run_tests;

@@ -166,7 +166,18 @@ pub(super) fn target(open: bool, hud: bool, rest: u32, timer: bool, covered: boo
     }
 }
 
-pub(super) fn dims(s: Size, wide: bool, has_media: bool) -> (f32, f32) {
+/// The height the mods' widget row adds to the open island without a player: the row sits between the buttons and the
+/// date line, and the extra height keeps clear gaps above and below it (see `mod_row` and `buttons`).
+pub(super) const MOD_ROW: f32 = 34.0;
+
+/// The mods' widget row in the open island without a player, in window px: a 16 px strip between the button row
+/// (`h - 60`) and the date line's hover pill (`h - 31`), with a clear gap on both sides.
+pub(super) fn mod_row(w: i32, h: i32) -> RECT {
+    RECT { left: sc(16), top: h - sc(54), right: w - sc(16), bottom: h - sc(38) }
+}
+
+/// `mods`: the mods have widget lines to show, so the open island without a player is `MOD_ROW` taller.
+pub(super) fn dims(s: Size, wide: bool, has_media: bool, mods: bool) -> (f32, f32) {
     let (w, h) = match s {
         Size::Hidden => (NUB.0, 2.0),
         Size::Nub => NUB,
@@ -176,6 +187,7 @@ pub(super) fn dims(s: Size, wide: bool, has_media: bool) -> (f32, f32) {
         Size::Hud => return alert_dims(alert_scale(), notch()),
         Size::Expanded if winrust_common::style::caelestia() => super::dashboard::size(),
         Size::Expanded if has_media => EXPANDED,
+        Size::Expanded if mods => (EXPANDED_IDLE.0, EXPANDED_IDLE.1 + MOD_ROW),
         Size::Expanded => EXPANDED_IDLE,
         Size::Agent => COMPACT_STATS,
         Size::Card => card::SIZE,
@@ -212,7 +224,7 @@ pub(super) unsafe fn edge_y() -> i32 {
 /// left of the bottom row. Always: mute, the next sound output, a screenshot and the timer (wider while it runs: it
 /// shows the time left) at the right, in the bottom row with a player and beside the clock without one. Without a player
 /// the date line under the clock (`date_w` px wide, 0 when it is not drawn) opens the month; it stops short of the battery.
-pub(super) fn buttons(w: i32, h: i32, has_media: bool, timer: bool, date_w: i32) -> Vec<(RECT, Btn)> {
+pub(super) fn buttons(w: i32, h: i32, has_media: bool, timer: bool, date_w: i32, mods: bool) -> Vec<(RECT, Btn)> {
     if winrust_common::style::caelestia() {
         return super::dashboard::buttons(w);
     }
@@ -221,7 +233,8 @@ pub(super) fn buttons(w: i32, h: i32, has_media: bool, timer: bool, date_w: i32)
         let cy = h - sc(19);
         v.push((RECT { left: sc(9), top: cy - sc(12), right: (sc(25) + date_w).min(w - sc(104)), bottom: cy + sc(12) }, Btn::Date));
     }
-    let cy = h - sc(if has_media { 22 } else { 57 });
+    // without a player the buttons move up when the mods' widget row sits under them (layout::mod_row)
+    let cy = h - sc(if has_media { 22 } else if mods { 73 } else { 57 });
     let sq = |x: i32, d: i32| RECT { left: x, top: cy - d / 2, right: x + d, bottom: cy - d / 2 + d };
     if has_media {
         // the note and the track's name: open the player (a notch's extra height is above them)

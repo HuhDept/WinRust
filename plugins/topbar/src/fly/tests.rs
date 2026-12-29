@@ -1058,7 +1058,7 @@ mod classic_flyout_tests {
 
     fn drawn_thumb_x(k: Kind, mac: bool, rc: RECT, pct: i32) -> i32 {
         let frac = pct as f32 / 100.0;
-        if mac {
+        if mac && k != Kind::Brightness {
             slider_span(k, true, rc).thumb_px(frac)
         } else {
             crate::slider::track_draw(slider_span(k, false, rc), frac).thumb_x
@@ -1069,7 +1069,7 @@ mod classic_flyout_tests {
     fn quick_and_volume_sliders_round_trip_drawn_thumb_under_scaling() {
         const SCALES: [f32; 6] = [1.0, 1.25, 1.5, 1.75, 2.0, 2.5];
 
-        // 96 DPI regression values from #3460: non-Oxid Quick Settings volume row 64..296 and brightness row 64..336
+        // 96 DPI regression values from #3460: non-Oxid Quick Settings volume and brightness rows 64..296
         {
             let _g = ScaleGuard::set(1.0);
             let vrc = quick_slider_rect(360, 200, false, Act::VolSlide);
@@ -1083,9 +1083,9 @@ mod classic_flyout_tests {
             assert_eq!(slide_pick(Kind::Quick, false, Act::VolSlide, 0, 74, vrc), (0, None));
 
             let brc = quick_slider_rect(360, 156, false, Act::BrightSlide);
-            assert_eq!((brc.left, brc.right), (64, 336));
+            assert_eq!((brc.left, brc.right), (64, 296));
             let bspan = slider_span(Kind::Quick, false, brc);
-            assert_eq!(crate::slider::track_draw(bspan, 1.0).thumb_x, 280);
+            assert_eq!(crate::slider::track_draw(bspan, 1.0).thumb_x, 240);
             assert_eq!(slide_pick(Kind::Quick, false, Act::BrightSlide, 100, 280, brc), (100, None));
             assert_eq!(slide_pick(Kind::Quick, false, Act::BrightSlide, 50, brc.left, brc), (1, Some(1)));
             assert_eq!(slide_pick(Kind::Quick, false, Act::BrightSlide, 1, brc.left, brc), (1, None));
@@ -1154,5 +1154,25 @@ mod classic_flyout_tests {
             }
             BRIGHT.set(prev_bright);
         }
+    }
+
+    #[test]
+    fn general_brightness_row_has_a_display_panel_button() {
+        let _g = ScaleGuard::set(1.0);
+        let prev = BRIGHT.replace(50);
+        let (_, one_h) = size(Kind::Quick);
+        BRIGHT.set(-1);
+        let (_, none_h) = size(Kind::Quick);
+        BRIGHT.set(50);
+        assert_eq!(one_h, none_h + 44, "one general brightness row adds 44 px");
+        let rs = rects(Kind::Quick);
+        let brc = rs.iter().find(|(_, a)| *a == Act::BrightSlide).unwrap().0;
+        let pc = rs.iter().find(|(_, a)| *a == Act::BrightPanel).unwrap().0;
+        let mid = |r: RECT| (r.top + r.bottom) / 2;
+        assert_eq!((brc.left, brc.right, mid(brc)), if style().glass() { (52, 356, mid(pc)) } else { (64, 296, mid(pc)) }); // the style of this PC
+        assert!(!overlaps(brc, pc));
+        assert!(act_at(Kind::Quick, (brc.left + brc.right) / 2, (brc.top + brc.bottom) / 2).is_some_and(|t| t.1 == Act::BrightSlide));
+        assert!(act_at(Kind::Quick, (pc.left + pc.right) / 2, (pc.top + pc.bottom) / 2).is_some_and(|t| t.1 == Act::BrightPanel));
+        BRIGHT.set(prev);
     }
 }

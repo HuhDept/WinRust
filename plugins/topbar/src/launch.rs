@@ -65,8 +65,7 @@ pub(crate) unsafe fn open_terminal() {
 
 /// Opens Windows Terminal (or PowerShell) elevated via `runas`.
 pub(crate) unsafe fn open_terminal_admin() {
-    AllowSetForegroundWindow(u32::MAX);
-    ShellExecuteW(null_mut(), wide("runas").as_ptr(), wide(&terminal_target()).as_ptr(), null(), null(), SW_SHOWNORMAL);
+    crate::elevate::runas(&terminal_target(), ""); // wt.exe lies in a folder the user can write
 }
 
 /// rs-launcher's card modes: the WM_HOTKEY ids of its own hotkeys.

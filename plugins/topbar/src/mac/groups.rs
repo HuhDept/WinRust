@@ -49,7 +49,7 @@ pub(crate) fn lock() -> Open {
 /// Writes the groups down; the dock is made again at its next frame.
 pub(crate) fn save(l: &PinLayout) {
     if !cfg!(test) {
-        let _ = winrust_common::style::write_atomic_bytes(&file(), l.serialize().as_bytes()); // never half a list
+        let _ = winrust_common::user_fs::write_atomic(file(), l.serialize().as_bytes()); // never half a list
     }
     STALE.set(true);
     unsafe {

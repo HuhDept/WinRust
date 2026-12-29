@@ -1,3 +1,5 @@
+use rust_glass::accessibility::Role;
+use rust_glass::context::Cursor;
 use rust_glass::prelude::*;
 use winrust_common::style as st;
 
@@ -53,21 +55,32 @@ pub(crate) fn swatches(ui: &mut Ui, now: &mut u32, none: bool) {
     let mut own = true;
     for (name, c) in all {
         let r = ui.allocate_response(vec2(30.0, 30.0), Sense::Click);
+        ui.ctx.focusable(r.id);
+        if r.hovered || r.held {
+            ui.ctx.cursor = Cursor::Pointer;
+        }
         if r.clicked() {
             *now = c;
         }
-        let picked = c == *now;
-        own &= !picked;
+        let selected = c == *now;
+        own &= !selected;
+        if let Some(n) = ui.access(r.id, Role::RadioButton, r.rect) {
+            n.label(name).selected(selected);
+        }
+        let inset = if r.held { 4.5 } else if r.hovered { 2.0 } else { 3.0 };
         let mut p = ui.painter();
         if c == st::NO_COLOR {
-            p.stroke(r.rect.shrink(3.0), Corner::Capsule, 1.5, Color::WHITE.alpha(0.5));
+            p.stroke(r.rect.shrink(inset), Corner::Capsule, 1.5, Color::WHITE.alpha(0.5));
         } else {
-            p.fill(r.rect.shrink(3.0), Corner::Capsule, hex(c));
+            p.fill(r.rect.shrink(inset), Corner::Capsule, hex(c));
         }
-        if picked {
+        if selected {
             p.stroke(r.rect, Corner::Capsule, 2.0, Color::WHITE.alpha(0.9));
             p.icon(r.rect.center(), 14.0, Icon::Check, Color::WHITE);
+        } else if r.hovered || r.held {
+            p.stroke(r.rect, Corner::Capsule, 1.5, Color::WHITE.alpha(if r.held { 0.65 } else { 0.45 }));
         }
+        ui.focus_ring(r.id, r.rect, Corner::Capsule);
         r.on_hover_text(ui, name);
     }
     let mut col = hex(if *now == st::NO_COLOR { 0x2A7F8C } else { *now });
@@ -105,5 +118,46 @@ pub(crate) fn wallpaper() -> Option<(u32, u32, Vec<u8>)> {
     let img = image::load_from_memory(&bytes).ok()?;
     let img = img.resize(1600, 1600, image::imageops::FilterType::Triangle).to_rgba8();
     Some((img.width(), img.height(), img.into_raw()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rust_glass::input::{Event, Key};
+
+    #[test]
+    fn swatches_support_keyboard_focus_cursor_and_accessibility() {
+        let mut ctx = Context::new();
+        ctx.set_accessibility(true);
+        let mut accent = ACCENTS[0].2;
+        let draw = |ctx: &mut Context, acc: &mut u32, t: f64, events: &[Event]| -> Rect {
+            let mut r = Rect::default();
+            ctx.begin_frame(vec2(400.0, 100.0), 1.0, t, events);
+            region(ctx, "page", rect(0.0, 0.0, 400.0, 100.0), |ui| {
+                ui.horizontal(|ui| {
+                    swatches(ui, acc, false);
+                });
+                r = ui.ctx.access_nodes()[0].rect;
+            });
+            ctx.end_frame();
+            r
+        };
+
+        let first_rect = draw(&mut ctx, &mut accent, 0.0, &[]);
+        assert!(ctx.access_nodes().len() >= ACCENTS.len()); // the picker comes after them
+        assert!(ctx.access_nodes()[..ACCENTS.len()].iter().all(|n| n.role == Role::RadioButton && n.focusable));
+        assert_eq!(ctx.access_nodes()[0].selected, Some(true));
+        assert_eq!(ctx.access_nodes()[1].selected, Some(false));
+
+        // Hover sets pointer cursor.
+        draw(&mut ctx, &mut accent, 0.02, &[Event::PointerMoved(first_rect.center())]);
+        assert_eq!(ctx.cursor, Cursor::Pointer);
+
+        // Tab twice focuses the second swatch, Enter selects it.
+        draw(&mut ctx, &mut accent, 0.04, &[Event::Key(Key::Tab)]);
+        draw(&mut ctx, &mut accent, 0.06, &[Event::Key(Key::Tab)]);
+        draw(&mut ctx, &mut accent, 0.08, &[Event::Key(Key::Enter)]);
+        assert_eq!(accent, ACCENTS[1].2);
+    }
 }
 

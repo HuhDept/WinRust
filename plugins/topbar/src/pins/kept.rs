@@ -76,7 +76,7 @@ unsafe fn done(bar: HWND) {
     let n = all.len();
     PINS.with_borrow(|p| all.retain(|k, _| p.iter().any(|p| &p.lnk == k)));
     if (CHANGED.get() || all.len() != n) && let Some(f) = winrust_common::pictures::file(FILE) {
-        crate::shared::spawn(move || { let _ = winrust_common::pictures::save(&f, &all); });
+        crate::shared::spawn(move || { let _ = winrust_common::user_fs::run(|| winrust_common::pictures::save(&f, &all)); });
     }
 }
 

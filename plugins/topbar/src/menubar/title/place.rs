@@ -86,7 +86,7 @@ pub(super) unsafe fn say(w: HWND, hide: bool) {
         all.push((exe, hide));
         all.iter().map(|(e, h)| format!("{}{e}\n", if *h { '+' } else { '-' })).collect::<String>()
     });
-    let _ = std::fs::write(file(), text);
+    let _ = winrust_common::user_fs::write(file(), text);
     LIFTS.with_borrow_mut(|v| if let Some(l) = v.iter_mut().find(|l| l.win == w as isize) { (l.moves, l.own) = (Moves::default(), None) });
 }
 

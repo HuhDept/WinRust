@@ -10,10 +10,14 @@ pub(super) fn slide_pick(k: Kind, mac: bool, a: Act, last: i32, x: i32, rect: RE
 pub(super) unsafe fn slide(k: Kind, a: Act, x: i32, rect: RECT) -> bool {
     let last = if a == Act::VolSlide { crate::slider::shown_volume(VOL.get()) } else { BRIGHT.get() };
     let (v, write) = slide_pick(k, crate::mac(), a, last, x, rect);
-    if a != Act::VolSlide { BRIGHT.set(v); }
+    if a == Act::VolSlide {
+        if let Some(v) = write { set_volume(v); return true; }
+        return false;
+    }
+    BRIGHT.set(v);
     if let Some(v) = write {
         // brightness writes each level the pointer passes, not only on release (#558)
-        if a == Act::VolSlide { set_volume(v); } else { set_brightness(v); }
+        displays::set_all(v);
         return true;
     }
     false
@@ -81,11 +85,7 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
 
     match a {
         Act::VolSlide | Act::BrightSlide => {
-            if a == Act::BrightSlide {
-                BRIGHT_READ.with_borrow_mut(ReadSlot::invalidate);
-            } else {
-                read_volume();
-            }
+            if a == Act::VolSlide { read_volume(); } else { displays::invalidate_read(); }
             DRAG.set(if a == Act::VolSlide { 1 } else { 2 });
             SetCapture(FH.get());
             slide(FLY.get().unwrap_or(Kind::Quick), a, x, rect);
@@ -252,6 +252,7 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
         }
         Act::Mute => toggle_mute(),
         Act::Mixer => mixer::open(true, second_bar()),
+        Act::BrightPanel => displays::open(true, second_bar()),
         Act::Outputs => output_menu(true),
         Act::Menu(i) => pick_menu(i as usize),
         Act::MenuClose(i) => {
@@ -292,7 +293,7 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
             }
         }
         other => {
-            if !mixer::handle_act(other, rect, x) {
+            if !mixer::handle_act(other, rect, x) && !displays::handle_act(other, rect, x) {
                 actions_panel::run_panel_act(other, rect, x);
             }
         }

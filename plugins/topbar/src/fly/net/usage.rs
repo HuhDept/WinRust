@@ -62,7 +62,7 @@ pub(super) fn add(total: (u64, u64)) {
         crate::shared::spawn(move || {
             // whole or not at all: a half written file would lose the month
             let tmp = file().with_extension("tmp");
-            if std::fs::write(&tmp, text).is_ok() { let _ = std::fs::rename(tmp, file()); }
+            let _ = winrust_common::user_fs::run(|| { std::fs::write(&tmp, text)?; std::fs::rename(&tmp, file()) });
         });
     }
 }

@@ -37,7 +37,7 @@ pub(super) fn keep(mut all: Pictures) {
     static ONE: Mutex<()> = Mutex::new(());
     let _one = ONE.lock().unwrap();
     all.retain(|p, _| { let p = crate::wstr_of(p); p.starts_with("shell:") || std::path::Path::new(&p).exists() });
-    if let Some(file) = winrust_common::pictures::file(FILE).filter(|_| !cfg!(test)) { let _ = winrust_common::pictures::save(&file, &all); }
+    if let Some(file) = winrust_common::pictures::file(FILE).filter(|_| !cfg!(test)) { let _ = winrust_common::user_fs::run(|| winrust_common::pictures::save(&file, &all)); }
 }
 
 #[cfg(test)]

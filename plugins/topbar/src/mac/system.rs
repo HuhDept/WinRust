@@ -44,7 +44,7 @@ const FIRST_LOOK: [(Opt, u32); 5] = [(Opt::MenuBar, 1), (Opt::BarSpeed, 1), (Opt
 fn first_look(dir: &std::path::Path) -> bool {
     FIRST_LOOK.iter().fold(false, |any, &(o, v)| {
         let f = dir.join(OPTS[o as usize].1);
-        any | (!f.exists() && std::fs::write(f, v.to_string()).is_ok())
+        any | (!f.exists() && winrust_common::user_fs::write(f, v.to_string()).is_ok())
     })
 }
 

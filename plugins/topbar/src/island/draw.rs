@@ -117,7 +117,8 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             super::dashboard::draw(dc, w, m, hot, &fonts);
         } else {
         let y = |v: i32| top_pad + sc(v);
-        let btns = buttons(w, h, m.is_some(), timer, DATE_W.get());
+        let mod_lines = crate::widgets::mod_lines();
+        let btns = buttons(w, h, m.is_some(), timer, DATE_W.get(), m.is_none() && !mod_lines.is_empty());
         let muted = VOL.get().1;
         // what the button under the pointer does, in the place of the second line
         let label: Option<String> = match hot {
@@ -177,6 +178,23 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
                             let bat_c = if ac { rgb(48, 209, 88) } else if pct <= 15 { rgb(255, 69, 58) } else { dim };
                             battery(dc, RECT { left: w - sc(100), top: cy - sc(10), right: w - sc(16), bottom: cy + sc(10) }, pct, ac, bat_c, dim, &fonts);
                         }
+                    }
+                }
+                // the mods' widgets in the strip the island grew for them (layout::MOD_ROW): pills like the bar's, in the
+                // island's own colours, until the row is full
+                if !mod_lines.is_empty() && has_controls(h) {
+                    let row = mod_row(w, h);
+                    let badge = wash(0.1);
+                    let mut x = row.left;
+                    for line in &mod_lines {
+                        let need = crate::widgets::island_line_width(dc, fonts.small, line) + sc(16);
+                        let r = RECT { left: x, right: (x + need).min(row.right), ..row };
+                        if r.right - r.left < sc(30) {
+                            break; // no room left for another widget
+                        }
+                        round_fill(dc, r, badge, sc(9) as f32);
+                        crate::widgets::island_paint(dc, fonts.small, line, RECT { left: r.left + sc(8), right: r.right - sc(8), ..row }, badge, white);
+                        x = r.right + sc(5);
                     }
                 }
             }

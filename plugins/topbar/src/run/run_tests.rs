@@ -708,11 +708,17 @@ fn stuck_win_and_alt_recovery_never_freezes_when_blocked_or_swallows_modifiers()
     assert_eq!(win_recovery_mask(1, 0, false), 0);
     assert_eq!(win_recovery_mask(0, 1, true), 0);
 
-    // #3152: never swallow a key when SendInput is blocked (queued == false) or when the key is a modifier.
-    assert!(should_swallow_on_recovery(true, false));
-    assert!(!should_swallow_on_recovery(false, false));
-    assert!(!should_swallow_on_recovery(true, true));
-    assert!(!should_swallow_on_recovery(false, true));
+    // #3152: never swallow a key when SendInput is blocked (queued == false) or when the key is a modifier;
+    // #2936: a lock key is exempt the same way (eaten, it never toggles).
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_CAPITAL, VK_NUMLOCK, VK_SCROLL, VK_SHIFT};
+    assert!(should_swallow_on_recovery(true, b'A' as u32));
+    assert!(!should_swallow_on_recovery(false, b'A' as u32));
+    assert!(!should_swallow_on_recovery(true, VK_SHIFT as u32));
+    assert!(!should_swallow_on_recovery(false, VK_SHIFT as u32));
+    for vk in [VK_CAPITAL, VK_NUMLOCK, VK_SCROLL] {
+        assert!(!should_swallow_on_recovery(true, vk as u32), "lock vk {vk:#x} is exempt from recovery");
+        assert!(!should_swallow_on_recovery(false, vk as u32), "lock vk {vk:#x} is exempt from recovery");
+    }
 
     // #3152: if SendInput is blocked AND Windows already holds Win stuck down, let hardware Win pass through to clear it.
     assert!(should_swallow_win_down(true, false, true));
@@ -903,4 +909,30 @@ fn close_dispatch_precedes_tile_hdr_and_always_on_top_groups() {
     assert!(swallowed);
     assert!(!tile_down_after_up);
     assert_eq!(held_after_up, 0x54);
+}
+
+#[test]
+fn lock_keys_pass_the_hook_even_with_a_swallowed_win_bit() {
+    use super::*;
+    use std::sync::atomic::Ordering::Relaxed;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_CAPITAL, VK_NUMLOCK, VK_SCROLL};
+    let _guard = super::hook::HOOK_GLOBALS.lock().unwrap_or_else(|e| e.into_inner());
+    REMOTE_FG.store(false, Relaxed);
+    let pair = |vk: u32| [WM_KEYDOWN, WM_KEYUP].map(|msg| {
+        let k = KBDLLHOOKSTRUCT { vkCode: vk, ..Default::default() };
+        unsafe { kb_hook(0, msg as _, &k as *const _ as LPARAM) }
+    });
+    // #2936: a lock key the hook eats never toggles in the system, LED included. They pass in the
+    // ordinary state, and must keep passing when a swallowed Win bit is still set (the generic
+    // anti-leak swallow below), while an ordinary key is still swallowed with that bit set.
+    for vk in [VK_SCROLL as u32, VK_CAPITAL as u32, VK_NUMLOCK as u32] {
+        assert_eq!(pair(vk), [0, 0], "vk {vk:#x} passes normally");
+    }
+    SWALLOWED_WIN.store(1, Relaxed);
+    for vk in [VK_SCROLL as u32, VK_CAPITAL as u32, VK_NUMLOCK as u32] {
+        assert_eq!(pair(vk), [0, 0], "vk {vk:#x} passes with a swallowed Win bit");
+    }
+    assert_eq!(pair(b'A' as u32)[0], 1, "an ordinary key is still swallowed with that bit set");
+    SWALLOWED_WIN.store(0, Relaxed);
+    SWALLOWED_KEYS.with_borrow_mut(|keys| keys.retain(|&vk| vk != b'A' as u32));
 }

@@ -220,8 +220,15 @@ pub(crate) fn move_no_replace(from: &Path, to: &Path) -> io::Result<()> {
     if ok != 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
+/// The bin does not hold the item any more: emptied, or deleted from it. A bin that cannot be reached (the drive is
+/// unplugged) may still hold it.
+pub(crate) fn gone(it: &Item) -> bool {
+    fs::symlink_metadata(&it.data).is_err_and(|e| e.kind() == io::ErrorKind::NotFound) && it.data.parent().is_some_and(|bin| fs::symlink_metadata(bin).is_ok())
+}
+
 /// Puts an item back where it was deleted from (the $R file is on the same drive: a rename).
 pub fn restore(it: &Item) -> io::Result<PathBuf> {
+    fs::symlink_metadata(&it.data)?; // before its old folder is made again for nothing
     let mut to = free_name(&it.orig, |p| fs::symlink_metadata(p).is_ok());
     for _ in 0..100 {
         if let Some(d) = to.parent() { fs::create_dir_all(d)?; }

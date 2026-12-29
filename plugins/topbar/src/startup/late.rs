@@ -3,7 +3,7 @@
 
 use super::*;
 
-pub(crate) const TIMER: usize = 63;
+pub(crate) const TIMER: usize = 64;
 const AFTER_MS: u32 = 500; // the bar has slid in
 
 pub(super) unsafe fn soon(hwnd: HWND) { SetTimer(hwnd, TIMER, AFTER_MS, None); }
