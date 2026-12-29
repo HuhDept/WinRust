@@ -61,6 +61,9 @@ pub(crate) unsafe fn fence_text_font_weighted(bold: bool) -> HFONT {
         if slot.3 != 0 && slot.0 == key.0 && slot.1 == key.1 && slot.2 == key.2 {
             return slot.3 as HFONT;
         }
+        if slot.3 != 0 {
+            unsafe { DeleteObject(slot.3 as HGDIOBJ); }
+        }
         if !bold {
             FENCE_LINE_H.with(|h| h.set(0));
             WRAPPED_ICON_LABELS.with_borrow_mut(|m| m.clear());
