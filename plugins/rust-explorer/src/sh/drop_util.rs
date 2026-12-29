@@ -86,6 +86,8 @@ struct VirtualDropJob {
 
 fn run_virtual_drop_worker(job: VirtualDropJob) -> crate::actions::ShellTransferDone {
     if let Err(e) = unsafe { OleInitialize(None) } {
+        // Avoid calling COM Release / CoReleaseMarshalData on a thread without COM initialized.
+        std::mem::forget(job.marshaled);
         return crate::actions::external_done(job.id, false, false, Some(e.to_string()));
     }
     let res = {
@@ -156,25 +158,34 @@ pub(super) fn hdrop_paths(o: &IDataObject) -> Result<Vec<PathBuf>> {
     }
 }
 
+struct MenuGuard(windows_sys::Win32::UI::WindowsAndMessaging::HMENU);
+impl Drop for MenuGuard {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { windows_sys::Win32::UI::WindowsAndMessaging::DestroyMenu(self.0); }
+        }
+    }
+}
+
 fn portable_right_drop_menu(main: isize, pt: &POINTL, allowed: DROPEFFECT) -> DROPEFFECT {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{AppendMenuW, CreatePopupMenu, DestroyMenu, MF_SEPARATOR, MF_STRING, SetForegroundWindow as SysSetFg, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{AppendMenuW, CreatePopupMenu, MF_SEPARATOR, MF_STRING, PostMessageW as SysPostMsg, SetForegroundWindow as SysSetFg, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WM_NULL};
     let can_copy = allowed.0 & DROPEFFECT_COPY.0 != 0;
     let can_move = allowed.0 & DROPEFFECT_MOVE.0 != 0;
     if !can_copy && !can_move { return DROPEFFECT_NONE; }
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
     let copy = t!("Копировать сюда", "Copy here", ar: "نسخ هنا", ja: "ここにコピー", pt: "Copiar aqui", zh: "复制到此处", cs: "Kopírovat sem", es: "Copiar aquí", de: "Hierher kopieren", fr: "Copier ici", tr: "Buraya kopyala", tw: "複製至此", ko: "여기에 복사", uk: "Копіювати сюди", pl: "Kopiuj tutaj");
     let mov = t!("Переместить сюда", "Move here", ar: "نقل هنا", ja: "ここに移動", pt: "Mover aqui", zh: "移动到此处", cs: "Přesunout sem", es: "Mover aquí", de: "Hierher verschieben", fr: "Déplacer ici", tr: "Buraya taşı", tw: "移動至此", ko: "여기로 이동", uk: "Перемістити сюди", pl: "Przenieś tutaj");
-    let cancel = t!("Отмена", "Cancel", ar: "إلغاء الأمر", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消", ko: "취소", uk: "Скасувати", pl: "Anuluj");
+    let cancel = t!("Отмена", "Cancel", ar: "إلغاء الأمر", ja: "キャンセル", pt: "Cancelar", zh: "取消", cs: "Zrušit", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消", ko: "취소", uk: "Скасувати", pl: "Anuluj");
     unsafe {
-        let menu = CreatePopupMenu();
-        if menu.is_null() { return DROPEFFECT_NONE; }
-        if can_copy { AppendMenuW(menu, MF_STRING, 1, wide(copy).as_ptr()); }
-        if can_move { AppendMenuW(menu, MF_STRING, 2, wide(mov).as_ptr()); }
-        AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
-        AppendMenuW(menu, MF_STRING, 0, wide(cancel).as_ptr());
+        let menu = MenuGuard(CreatePopupMenu());
+        if menu.0.is_null() { return DROPEFFECT_NONE; }
+        if can_copy { AppendMenuW(menu.0, MF_STRING, 1, wide(copy).as_ptr()); }
+        if can_move { AppendMenuW(menu.0, MF_STRING, 2, wide(mov).as_ptr()); }
+        AppendMenuW(menu.0, MF_SEPARATOR, 0, std::ptr::null());
+        AppendMenuW(menu.0, MF_STRING, 0, wide(cancel).as_ptr());
         SysSetFg(main as _);
-        let cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, main as _, std::ptr::null());
-        DestroyMenu(menu);
+        let cmd = TrackPopupMenu(menu.0, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, main as _, std::ptr::null());
+        let _ = SysPostMsg(main as _, WM_NULL, 0, 0);
         match cmd {
             1 => DROPEFFECT_COPY,
             2 => DROPEFFECT_MOVE,
@@ -191,10 +202,12 @@ pub(super) fn ask(main: isize, o: &IDataObject, paths: &[PathBuf], pt: &POINTL, 
         let choice = portable_right_drop_menu(main, pt, allowed);
         if choice == DROPEFFECT_NONE { return Ok(DROPEFFECT_NONE); }
         let cut = choice == DROPEFFECT_MOVE;
+        let paths = super::drop::to_do(paths.to_vec(), &dest_buf, !cut);
+        if paths.is_empty() { return Ok(DROPEFFECT_NONE); }
         return Ok(super::drop_async::dispatch_drop(
             main,
             Some(o),
-            paths.to_vec(),
+            paths,
             dest_buf,
             cut,
             choice,

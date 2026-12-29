@@ -15,6 +15,8 @@ pub enum Section { Quick, Drives, Devices, Network }
 thread_local! {
     static FOLDED: Cell<u8> = const { Cell::new(0) };
     static PORTABLE_SCAN: Cell<u32> = const { Cell::new(0) };
+    static PORTABLE_IN_FLIGHT: Cell<bool> = const { Cell::new(false) };
+    static PORTABLE_RESCAN: Cell<bool> = const { Cell::new(false) };
 }
 
 fn bit(s: Section) -> u8 { 1 << s as u8 }
@@ -114,13 +116,22 @@ fn refresh_portable_devices(nav_hwnd: HWND) {
     if nav_hwnd.is_null() { return; }
     let parent = unsafe { GetParent(nav_hwnd) };
     if parent.is_null() { return; }
+    if PORTABLE_IN_FLIGHT.get() {
+        PORTABLE_RESCAN.set(true);
+        return;
+    }
+    PORTABLE_IN_FLIGHT.set(true);
+    PORTABLE_RESCAN.set(false);
     let scan_id = PORTABLE_SCAN.get().wrapping_add(1);
     PORTABLE_SCAN.set(scan_id);
     let target = parent as isize;
-    let _ = std::thread::Builder::new().name("portable-devices".into()).spawn(move || {
-        let (devices, pidls) = crate::sh::fetch_portable_devices();
-        let _ = crate::wm::PORTABLE_DEVICES.post(target, (scan_id, devices, pidls));
-    });
+    if std::thread::Builder::new().name("portable-devices".into()).spawn(move || {
+        crate::sh::fetch_portable_devices(|result| {
+            let _ = crate::wm::PORTABLE_DEVICES.post(target, (scan_id, result));
+        });
+    }).is_err() {
+        PORTABLE_IN_FLIGHT.set(false);
+    }
 }
 
 pub fn nav_init(h: HWND) {
@@ -133,25 +144,32 @@ pub fn nav_init(h: HWND) {
 pub(crate) fn on_portable_devices(
     main: HWND,
     scan_id: u32,
-    devices: Vec<crate::sh::PortableDevice>,
-    pidls: Vec<(PathBuf, crate::sh::PortablePidl)>,
+    result: Option<crate::sh::PortableScan>,
 ) {
     if scan_id != PORTABLE_SCAN.get() { return; }
-    crate::sh::hydrate_portable_items(pidls, Some(&devices));
-    let changed = DEVICES.with_borrow(|prev| *prev != devices);
-    if !changed { return; }
-    let nav = NAVWND.get() as HWND;
-    if !nav.is_null() {
-        build_nav(nav, devices);
-        nav_dirty();
-    } else {
-        DEVICES.set(devices);
+    PORTABLE_IN_FLIGHT.set(false);
+    if let Some((devices, pidls)) = result {
+        crate::sh::hydrate_portable_items(pidls, Some(&devices));
+        let changed = DEVICES.with_borrow(|prev| *prev != devices);
+        if changed {
+            let nav = NAVWND.get() as HWND;
+            if !nav.is_null() {
+                build_nav(nav, devices);
+                nav_dirty();
+            } else {
+                DEVICES.set(devices);
+            }
+            let dir = crate::cur_dir();
+            if crate::showing_drives() {
+                crate::reload_kept(main);
+            } else if crate::sh::is_portable(&dir) && !has_device(&dir) {
+                crate::load(main, crate::THIS_PC.into());
+            }
+        }
     }
-    let dir = crate::cur_dir();
-    if crate::showing_drives() {
-        crate::reload_kept(main);
-    } else if crate::sh::is_portable(&dir) && !has_device(&dir) {
-        crate::load(main, crate::THIS_PC.into());
+    if PORTABLE_RESCAN.replace(false) {
+        let nav = NAVWND.get() as HWND;
+        refresh_portable_devices(nav);
     }
 }
 
@@ -190,7 +208,7 @@ mod tests {
             path: PathBuf::from(crate::sh::PORTABLE).join("Stale Phone"),
             icon: -1,
         }];
-        on_portable_devices(std::ptr::null_mut(), active.wrapping_sub(1), stale, vec![]);
+        on_portable_devices(std::ptr::null_mut(), active.wrapping_sub(1), Some((stale, vec![])));
         assert_eq!(DEVICES.with_borrow(|d| d.clone()), prev);
         PORTABLE_SCAN.set(prev_scan);
         DEVICES.set(prev);

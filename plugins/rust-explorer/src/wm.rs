@@ -119,7 +119,7 @@ pub(crate) const DESTHUMB: Msg<crate::desk_thumbs::ThumbResult> = Msg::new(WM_DE
 pub(crate) const LINK_MADE: Msg<Result<PathBuf, String>> = Msg::new(WM_LINK_MADE);
 pub(crate) const SHELL_TRANSFER: Msg<crate::actions::ShellTransferDone> = Msg::new(WM_SHELL_TRANSFER);
 pub(crate) const DROP_TRANSFER: Msg<crate::actions::DropTransfer> = Msg::new(WM_DROP_TRANSFER);
-pub(crate) const PORTABLE_DEVICES: Msg<(u32, Vec<crate::sh::PortableDevice>, Vec<(PathBuf, crate::sh::PortablePidl)>)> = Msg::new(WM_PORTABLE_DEVICES);
+pub(crate) const PORTABLE_DEVICES: Msg<(u32, Option<crate::sh::PortableScan>)> = Msg::new(WM_PORTABLE_DEVICES);
 
 /// Wrapping generation counter shared between UI state and background workers.
 pub(crate) struct Epoch(AtomicU32);

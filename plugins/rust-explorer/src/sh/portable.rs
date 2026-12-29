@@ -159,17 +159,24 @@ unsafe fn enumerate_portable_devices() -> (Vec<PortableDevice>, Vec<(PathBuf, Po
     }
 }
 
+/// Result of a background portable-device scan: connected devices and their marshaled PIDLs.
+pub type PortableScan = (Vec<PortableDevice>, Vec<(PathBuf, PortablePidl)>);
+
 /// Connected portable (MTP/WPD) devices under This PC with their display names, virtual paths and Shell icon indices.
-pub fn portable_device_list() -> Vec<PortableDevice> {
+fn portable_device_list() -> Vec<PortableDevice> {
     let (devices, pidls) = unsafe { enumerate_portable_devices() };
     hydrate_portable_items(pidls, Some(&devices));
     devices
 }
 
-/// Enumerates connected portable devices on a background STA worker thread.
-pub fn fetch_portable_devices() -> (Vec<PortableDevice>, Vec<(PathBuf, PortablePidl)>) {
-    let Ok(_ole) = StaOleGuard::init() else { return (vec![], vec![]); };
-    unsafe { enumerate_portable_devices() }
+/// Enumerates connected portable devices on a background STA worker thread and delivers the result to `send`
+/// while OLE is still initialized so any unposted PIDLs drop before `OleUninitialize`.
+pub fn fetch_portable_devices(send: impl FnOnce(Option<PortableScan>)) {
+    let Ok(_ole) = StaOleGuard::init() else {
+        send(None);
+        return;
+    };
+    send(Some(unsafe { enumerate_portable_devices() }));
 }
 
 
@@ -292,6 +299,7 @@ pub fn portable_rows_worker(dir: &PathBuf, pidl: Option<PortablePidl>) -> Option
     let _ole = StaOleGuard::init().ok()?;
     unsafe {
         if dir.as_os_str() == PORTABLE {
+            drop(pidl);
             let (devices, items) = enumerate_portable_devices();
             let rows = devices.iter().map(|d| (d.name.clone(), true, None)).collect();
             return Some(PortableListing { rows, items, devices: Some(devices) });
@@ -299,10 +307,24 @@ pub fn portable_rows_worker(dir: &PathBuf, pidl: Option<PortablePidl>) -> Option
         let (target, mut items, devices) = match pidl.and_then(|p| SHCreateItemFromIDList::<IShellItem>(p.0).ok()) {
             Some(it) => (it, Vec::new(), None),
             None => {
-                let (devices, dev_items) = enumerate_portable_devices();
-                let it = dev_items.iter().find(|(p, _)| p == dir)
-                    .and_then(|(_, p)| SHCreateItemFromIDList::<IShellItem>(p.0).ok())?;
-                (it, dev_items, Some(devices))
+                let (devices, mut dev_items) = enumerate_portable_devices();
+                let (mut cur_path, mut cur) = dev_items.iter()
+                    .find(|(p, _)| dir.starts_with(p))
+                    .and_then(|(p, pidl)| SHCreateItemFromIDList::<IShellItem>(pidl.0).ok().map(|it| (p.clone(), it)))?;
+                if let Ok(rel) = dir.strip_prefix(&cur_path) {
+                    for comp in rel.components() {
+                        let want = comp.as_os_str();
+                        let next = children(&cur)?.into_iter().find(|c| {
+                            name_of(c, SIGDN_NORMALDISPLAY).is_some_and(|n| std::ffi::OsStr::new(&n) == want)
+                        })?;
+                        cur_path = cur_path.join(want);
+                        if let Ok(child_pidl) = SHGetIDListFromObject(&next) {
+                            dev_items.push((cur_path.clone(), PortablePidl(child_pidl)));
+                        }
+                        cur = next;
+                    }
+                }
+                (cur, dev_items, Some(devices))
             }
         };
         let mut rows = Vec::new();

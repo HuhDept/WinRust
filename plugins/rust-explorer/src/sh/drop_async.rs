@@ -27,33 +27,43 @@ pub(super) fn begin_async_drop(o: Option<&IDataObject>, eff: DROPEFFECT) -> Opti
 unsafe extern "system" {
     fn CoMarshalInterThreadInterfaceInStream(riid: *const GUID, punk: *mut c_void, ppstm: *mut *mut c_void) -> HRESULT;
     fn CoGetInterfaceAndReleaseStream(pstm: *mut c_void, riid: *const GUID, ppv: *mut *mut c_void) -> HRESULT;
+    fn CoReleaseMarshalData(pstm: *mut c_void) -> HRESULT;
 }
 
-/// Cross-STA marshaled `IDataObject` stream. Releases the `IStream` on drop if never unmarshaled.
+/// Cross-STA marshaled `IDataObject` stream. Releases marshal data and the `IStream` on drop if never unmarshaled.
 pub(super) struct MarshaledDataObject(*mut c_void);
+// SAFETY: A stream returned by CoMarshalInterThreadInterfaceInStream is specifically designed to be transferred
+// across COM apartments once and consumed via CoGetInterfaceAndReleaseStream on the destination STA thread.
 unsafe impl Send for MarshaledDataObject {}
 
 impl MarshaledDataObject {
     pub(super) fn marshal(data: &IDataObject) -> Result<Self> {
         let mut stream: *mut c_void = std::ptr::null_mut();
         unsafe { CoMarshalInterThreadInterfaceInStream(&IDataObject::IID, data.as_raw(), &mut stream).ok()? };
+        if stream.is_null() { return Err(E_POINTER.into()); }
         Ok(Self(stream))
     }
 
+    // SAFETY: Must be called on a COM/OLE-initialized thread.
     pub(super) unsafe fn unmarshal(mut self) -> Result<IDataObject> {
         let raw = std::mem::replace(&mut self.0, std::ptr::null_mut());
         if raw.is_null() { return Err(E_POINTER.into()); }
         let mut proxy: *mut c_void = std::ptr::null_mut();
         // CoGetInterfaceAndReleaseStream always releases `raw`, even on failure.
         unsafe { CoGetInterfaceAndReleaseStream(raw, &IDataObject::IID, &mut proxy).ok()? };
+        if proxy.is_null() { return Err(E_POINTER.into()); }
         Ok(unsafe { IDataObject::from_raw(proxy) })
     }
 }
 
 impl Drop for MarshaledDataObject {
     fn drop(&mut self) {
-        if !self.0.is_null() {
-            let _ = unsafe { IStream::from_raw(std::mem::replace(&mut self.0, std::ptr::null_mut())) };
+        let raw = std::mem::replace(&mut self.0, std::ptr::null_mut());
+        if !raw.is_null() {
+            unsafe {
+                let _ = CoReleaseMarshalData(raw);
+                let _ = IStream::from_raw(raw);
+            }
         }
     }
 }
