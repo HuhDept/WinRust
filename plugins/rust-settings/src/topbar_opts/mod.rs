@@ -85,6 +85,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (109, "topbar-opaque-maximized.txt", false), // 1: bar turns 100% opaque while a window is maximized on its monitor (#4153)
     (110, "topbar-no-tray-line.txt", false), // 1: no hairline between the app buttons and the tray side
     (111, "topbar-record-autocopy.txt", false),
+    (112, winrust_common::startmenu::IGNORE_DOUBLE_WIN_FILE, false),
 ];
 fn appdata_dir() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(PathBuf::from)
@@ -611,6 +612,16 @@ mod tests {
         assert!(windows.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(104))))));
         // Reset action 6 iterates FLAGS to remove every flag file.
         assert!(include_str!("editors.rs").contains("for &(_, f, _) in FLAGS"));
+    }
+
+    #[test]
+    fn double_win_guard_defaults_off_and_appears_in_windows() {
+        use winrust_common::startmenu;
+        assert!(FLAGS.contains(&(112, startmenu::IGNORE_DOUBLE_WIN_FILE, false)));
+        let windows = sections::rows_for(cards::TopbarView::Windows);
+        assert!(windows.iter().any(|r| matches!(r, Row::Hint(inner, hint)
+            if hint == startmenu::ignore_double_win_hint() && matches!(inner.as_ref(),
+                Row::Switch(label, _, Op::BarFlag(112)) if label == startmenu::ignore_double_win_label()))));
     }
 
     #[test]
