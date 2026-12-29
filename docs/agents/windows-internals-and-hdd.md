@@ -91,8 +91,40 @@ Targets: Windows 10 1809 LTSC (17763) / 21H2 LTSC (19044) / 22H2 (19045) and Win
   - For top-level invisible anchor windows, keep `WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOACTIVATE`, return `HTTRANSPARENT`
     from `WM_NCHITTEST`, and enforce `HWND_BOTTOM` inside `WM_STYLECHANGING` / `WM_WINDOWPOSCHANGING`.
   - `DWMWA_WINDOW_CORNER_PREFERENCE` (`DWMWCP_DONOTROUND` = `1`, attribute `33`) and backdrop attribute `38` do not exist on
-    Windows 10 1809–21H2 LTSC: ignore failures softly and fall back to `SetWindowRgn` when enforcing square corners on legacy builds.
-    For dark title bars, always use attribute `19` on `17763..19041` and `20` on `>= 19041` (`common/src/style/dwm.rs`).
+    Windows 10 1809–21H2 LTSC: ignore failures softly. For dark title bars, always use attribute `19` on `17763..19041` and `20` on
+    `>= 19041` (`common/src/style/dwm.rs`).
+- **DWM attribute matrix, `SetWindowCompositionAttribute` (SWCA), flat corners, and HiDPI PMv2 (`17763–26200`).**
+  - *DWM build matrix:*
+    - `DWMWA_USE_IMMERSIVE_DARK_MODE`: `19` on `17763–18363` (Win10 1809/1909), `20` on `18985`/`19041+`. Always pass a 4-byte `BOOL`
+      (1-byte `bool` fails with `E_INVALIDARG`). On Win10 (`< 22000`), force a non-client repaint (`SWP_FRAMECHANGED` or `WM_NCACTIVATE`
+      pair). Pair with `uxtheme.dll` ordinals `135` (`AllowDarkModeForApp` on `17763`, `SetPreferredAppMode` on `18362+`) and `136`
+      (`FlushMenuThemes`) for Win32 `HMENU` (`common/src/style/menus.rs`).
+    - `22000+` (Win11 21H2): `DWMWA_WINDOW_CORNER_PREFERENCE` (`33`), `DWMWA_BORDER_COLOR` (`34`, supports `DWMWA_COLOR_NONE =
+      0xFFFFFFFE`; update on `WM_ACTIVATE`), `DWMWA_CAPTION_COLOR` (`35`), `DWMWA_TEXT_COLOR` (`36`), and Get-only
+      `DWMWA_VISIBLE_FRAME_BORDER_THICKNESS` (`37`).
+    - `22621+` (Win11 22H2+): `DWMWA_SYSTEMBACKDROP_TYPE` (`38`, replaces deprecated `1029`; requires
+      `DwmExtendFrameIntoClientArea(-1)`).
+    - `26100+` (Win11 24H2–25H2): `DWMWA_REDIRECTIONBITMAP_ALPHA` (`39`, premultiplied alpha on redirection bitmap).
+    - *`HRESULT` gating:* call only on top-level windows (`(style & WS_CHILD) == 0`, else `E_HANDLE`); treat `E_INVALIDARG` and
+      `DWM_E_COMPOSITIONDISABLED` as non-fatal fallbacks.
+  - *SWCA (`ACCENT_POLICY`, `0xAABBGGRR`) safe zones vs drag lag:*
+    - `ACCENT_ENABLE_ACRYLICBLURBEHIND` (`4`): smooth on `17763`, **severe drag/resize lag** on `18362+` (Win10 1903–22H2 and Win11
+      21H2). Allow only on static docked surfaces (`topbar`) on Win10, never on movable/resizable windows (`rust-explorer`,
+      `rust-settings`); on Win11 `22621+` use `DWMWA_SYSTEMBACKDROP_TYPE = DWMSBT_TRANSIENTWINDOW (3)`.
+    - `ACCENT_ENABLE_BLURBEHIND` (`3`): no drag lag on Win10 `17763–19045`, **severe lag on Win11 `22621+`** -> restrict to
+      `build < 22000`.
+    - `ACCENT_ENABLE_HOSTBACKDROP` (`5`): requires `Windows.UI.Composition` (no-op / perf hit on plain Win32); do not use.
+  - *Flat `0 px` corners without breaking DWM shadows or hit-testing:* never apply `SetWindowRgn` on main windows (DWM drops theming
+    and shadow); only call `SetWindowRgn(hwnd, null, 1)` to clear stale regions when switching to a flat style. Keep `WS_THICKFRAME`
+    for resize hit-testing; on Win11 combine `DWMWCP_DONOTROUND` with `DWMWA_BORDER_COLOR` (or `DWMWA_COLOR_NONE` for classic bevels
+    such as `Win98`).
+  - *Per-Monitor V2 HiDPI pitfalls (`common/src/dpi.rs`):* `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)` returns
+    `ERROR_ACCESS_DENIED` when already locked by manifest — treat that as benign and verify with `GetThreadDpiAwarenessContext`. Never
+    call `EnableNonClientDpiScaling` under PMv2 (PMv1 fallback only, inside `WM_NCCREATE`). Compute `MINMAXINFO.ptMaxPosition` as
+    monitor-relative (`rcWork.origin - rcMonitor.origin`) to avoid double negative offsets on left secondary monitors.
+    `WS_EX_TOOLWINDOW` suppresses `WM_DPICHANGED` on Win11 `22000–26200` (use a hidden `WS_EX_TOOLWINDOW` owner window for visible
+    flyouts). Win10 1809 (`17763`) shrinks snapped frameless windows by the invisible border width in `WM_WINDOWPOSCHANGING`.
+    Cross-context `SetParent` can reset process DPI awareness.
 - **Taskbar autohide (`ABM_SETSTATE`).**
   Explorer may reject `ABM_SETSTATE` (`ABS_AUTOHIDE`) shortly after startup or revert it across `TaskbarCreated`. Use a bounded
   retry with cooldown (never a tight loop, which flickers the taskbar) and reset the retry budget on `TaskbarCreated`.
