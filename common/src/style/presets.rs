@@ -237,7 +237,9 @@ pub fn preset_for(style: Style) -> ThemePreset {
             p
         }
         Style::Win8Classic => {
-            let mut p = default_preset(style, false);
+            let mut p = default_preset(style, true);
+            p.palette.card_anchor = CardAnchor::PureWhite;
+            p.palette.on_accent = OnAccentMode::AlwaysWhite;
             p.surface.bar_surface = BarSurfaceKind::Solid;
             p.surface.window_chrome = ChromeKind::Modern;
             p.chrome.corners = CornerMode::Square;
@@ -252,7 +254,9 @@ pub fn preset_for(style: Style) -> ThemePreset {
             p
         }
         Style::Win81Classic => {
-            let mut p = default_preset(style, false);
+            let mut p = default_preset(style, true);
+            p.palette.card_anchor = CardAnchor::PureWhite;
+            p.palette.on_accent = OnAccentMode::AlwaysWhite;
             p.surface.bar_surface = BarSurfaceKind::Solid;
             p.surface.window_chrome = ChromeKind::Modern;
             p.chrome.corners = CornerMode::Square;
@@ -331,7 +335,7 @@ mod tests {
             if p.palette.source == PaletteSource::Static {
                 assert_eq!(
                     p.palette.light,
-                    matches!(s, Style::Road | Style::Win98 | Style::Win11Light | Style::Sakura | Style::WinXpClassic | Style::Win11Classic),
+                    matches!(s, Style::Road | Style::Win98 | Style::Win11Light | Style::Sakura | Style::WinXpClassic | Style::Win8Classic | Style::Win81Classic | Style::Win11Classic),
                     "light mismatch for {s:?}"
                 );
             }
@@ -404,7 +408,9 @@ mod tests {
         assert_eq!(w7.start.logo, StartLogoKind::Win7Orb);
 
         let w8 = preset_for(Style::Win8Classic);
-        assert!(!w8.palette.light);
+        assert!(w8.palette.light);
+        assert_eq!(w8.palette.card_anchor, CardAnchor::PureWhite);
+        assert_eq!(w8.palette.on_accent, OnAccentMode::AlwaysWhite);
         assert_eq!(w8.surface.bar_surface, BarSurfaceKind::Solid);
         assert_eq!(w8.chrome.corners, CornerMode::Square);
         assert_eq!(w8.bar.search_mode, SearchMode::Hidden);
@@ -413,7 +419,11 @@ mod tests {
         assert_eq!(w8.start.logo, StartLogoKind::Win11);
 
         let w81 = preset_for(Style::Win81Classic);
-        assert!(!w81.palette.light);
+        assert!(w81.palette.light);
+        assert_eq!(w81.palette.card_anchor, CardAnchor::PureWhite);
+        assert_eq!(w81.palette.on_accent, OnAccentMode::AlwaysWhite);
+        assert_eq!(w81.palette.base.bg, rgb(112, 174, 232));
+        assert_eq!(w81.palette.base.accent, rgb(24, 111, 194));
         assert_eq!(w81.surface.bar_surface, BarSurfaceKind::Solid);
         assert_eq!(w81.chrome.corners, CornerMode::Square);
         assert_eq!(w81.bar.tools_placement, ToolsPlacement::RightBeforeTray);
