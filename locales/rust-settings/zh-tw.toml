@@ -1191,7 +1191,6 @@
 "rust_settings.ctx_custom_prompt" = "名稱 | 執行檔 | 參數 ({path}, {dir}, {name}) | all/file/dir"
 "rust_settings.ctx_custom_invalid" = "格式: 名稱 | 執行檔 | [參數] | [all/file/dir]"
 "rust_settings.ctx_custom_added" = "已新增自訂右鍵功能表項目"
-
 "rust_settings.animation_effects" = "????"
 "rust_settings.animations" = "??"
 "rust_settings.animations_hint" = "?????????????????????????Windows ?????????????"
@@ -1240,3 +1239,4 @@
 "rust_settings.settings_transparency_hint" = "讓 WinRust 設定視窗呈現半透明效果"
 "rust_settings.settings_opacity" = "設定視窗不透明度"
 "rust_settings.could_not_save_transparency_settings" = "無法儲存透明度設定"
+"rust_settings.look.colors_atmos_active" = "Atmos 佈景主題使用中（色彩僅套用於原始主題）"
