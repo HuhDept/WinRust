@@ -3,14 +3,41 @@
 use super::paint::settled;
 use super::values::shown_values_hold;
 use super::*;
+use winrust_common::{Lang, style::{Style, style, ui_face}};
+
+/// What a whole frame takes from outside the page: colours, style, font, language, whether the sidebar lists the taskbar.
+type Look = (Theme, Style, &'static str, Lang, bool);
+
+thread_local! {
+    /// Of the last whole frame; None once something may have changed since: `VALUES` are then no longer those it shows.
+    static LOOK: std::cell::Cell<Option<Look>> = const { std::cell::Cell::new(None) };
+}
+
+fn look(t: Theme) -> Look { (t, style(), ui_face(), lang!(), topbar_installed()) }
+
+/// Keeps the look of a frame that is about to be painted. A scroll frame leaves the sidebar and the header in the old one.
+pub(super) fn painting(t: Theme, whole: bool) -> Theme {
+    if whole { LOOK.set(Some(look(t))); }
+    t
+}
+
+pub(super) fn forget_look() { LOOK.set(None); }
+
+/// The style files are read again by themselves: a window that missed the broadcast (one running as administrator) follows too.
+fn look_holds() -> bool {
+    LOOK.get().is_some_and(|l| l == look(theme()))
+}
 
 /// The page on screen, read again as `rows` (None: rows that are built once) and `layout`, looks as it was last painted.
 /// Unsure counts as no: a repaint too many costs less than an old value.
 pub(crate) fn page_unchanged(rows: Option<&[Row]>, layout: Option<&[display::Mon]>) -> bool {
-    if !settled() {
-        return false; // no finished frame, or a message, a prompt, a list or a drag is on it
+    if !settled() || !look_holds() {
+        return false; // another look, no finished frame, or a message, a prompt, a list or a drag is on it
     }
-    let page = APP.with_borrow(|a| a.page);
+    let (page, searching) = APP.with_borrow(|a| (a.page, !a.nav_query.is_empty()));
+    if searching {
+        return false; // the sidebar lists rows of every page
+    }
     if page == SECURITY_PAGE && security::is_home() {
         return security::cards_hold() && settled();
     }
@@ -86,6 +113,17 @@ mod tests {
         for row in [Row::Styles(0), Row::Preview(0), Row::BarPreview(0, 0), Row::PowerOrder, Row::Walls(vec![], 0)] {
             assert!(!same_look(&row, &row));
         }
+    }
+
+    #[test]
+    fn another_look_is_noticed_without_a_message() {
+        let other = Theme { accent: theme().accent ^ 1, ..theme() };
+        painting(theme(), true);
+        assert!(look_holds());
+        painting(other, true);
+        assert!(!look_holds());
+        painting(theme(), false);
+        assert!(!look_holds(), "a scroll leaves the sidebar in the other look");
     }
 
     #[test]

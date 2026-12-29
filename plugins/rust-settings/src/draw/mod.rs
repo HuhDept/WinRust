@@ -10,7 +10,7 @@ pub(super) fn mix(a: u32, b: u32, t: f32) -> u32 {
 }
 
 /// The colours of the shared WinRust style, derived once per paint.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Theme {
     pub(crate) bg: u32,
     pub(crate) card: u32,
