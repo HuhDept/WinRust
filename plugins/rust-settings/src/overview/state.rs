@@ -16,7 +16,7 @@ pub(super) struct Disp {
     pub(super) segs: Vec<usize>,
     pub(super) best: Option<(u32, u32)>,
     pub(super) scale: String,
-    pub(super) night: bool,
+    pub(super) night: Option<bool>,
 }
 
 #[derive(Default, Clone, PartialEq)]
@@ -30,7 +30,7 @@ pub(super) struct Net {
 #[derive(Default, Clone, PartialEq)]
 pub(super) struct Snap {
     pub(super) net: Option<Net>, // the connection in use
-    pub(super) disk: Option<(char, u64, u64)>, // the system drive: letter, free, total
+    pub(super) disk: Option<(char, u64, u64)>, // the system drive: letter, free (see `shown_free`), total
     pub(super) power: String,
     pub(super) volume: Option<f32>,
     pub(super) out: String,
@@ -46,6 +46,13 @@ thread_local! {
 static NEW: Mutex<Option<Snap>> = Mutex::new(None);
 static BUSY: AtomicBool = AtomicBool::new(false);
 
+/// The free space with the used space in whole GB, as the card shows it: the exact bytes change with every write to the
+/// disk, and each change of a `Snap` repaints the window.
+fn shown_free(free: u64, total: u64) -> u64 {
+    let used = total.saturating_sub(free);
+    total.saturating_sub(((used + (1 << 29)) >> 30) << 30)
+}
+
 impl Snap {
     fn read() -> Snap {
         let up = net::adapters().into_iter().filter(|a| a.up).min_by_key(|a| a.internet != Some(true)); // the one that is online, not a virtual one
@@ -56,7 +63,7 @@ impl Snap {
         });
         let sys = std::env::var("SystemDrive").ok().and_then(|s| s.chars().next()).filter(char::is_ascii_alphabetic).map(|c| c.to_ascii_uppercase()).unwrap_or('C');
         let drives = power::drives();
-        let disk = drives.iter().find(|d| d.0 == sys).or(drives.first()).copied();
+        let disk = drives.iter().find(|d| d.0 == sys).or(drives.first()).map(|&(letter, free, total)| (letter, shown_free(free, total), total));
         Snap {
             net,
             disk,
@@ -76,12 +83,16 @@ impl Snap {
 
 /// Reads the cards' state again in a thread; `WM_SNAP` brings it to the window when something changed.
 pub(crate) fn refresh() {
+    let night = ext::night_on();
+    if DISP.with_borrow_mut(|d| std::mem::replace(&mut d.night, night)) != night {
+        unsafe { PostMessageW(MAIN.load(Relaxed) as HWND, WM_SNAP, 0, 0) };
+    }
     if BUSY.swap(true, Relaxed) {
         return;
     }
     let old = SNAP.with_borrow(Arc::clone);
     std::thread::spawn(move || {
-        unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED).ok().ok() };
+        crate::com::hold_mta();
         let s = Snap::read();
         BUSY.store(false, Relaxed);
         if s != *old {
@@ -112,13 +123,13 @@ pub(crate) fn set_volume(v: f32) {
 /// Reads the selected display again: on opening the view and after a change of its mode.
 pub(crate) fn read_display() {
     if mini::reuse_display() {
-        DISP.with_borrow_mut(|d| d.night = ext::night_kelvin() > 0);
+        DISP.with_borrow_mut(|d| d.night = ext::night_on());
         return;
     }
     let cur = display::current();
     let rates = cur.map_or(vec![], |c| display::rates_at(&display::modes(), c));
     let segs = segments(&rates, cur.map_or(0, |c| c.hz));
-    let d = Disp { name: display::monitor_info().map_or(String::new(), |m| m.2), cur, rates, segs, best: display::preferred(), scale: scale_text(), night: ext::night_kelvin() > 0 };
+    let d = Disp { name: display::monitor_info().map_or(String::new(), |m| m.2), cur, rates, segs, best: display::preferred(), scale: scale_text(), night: ext::night_on() };
     DISP.set(d);
 }
 
@@ -134,7 +145,7 @@ pub(crate) fn badge(page: usize) -> Option<Badge> {
     match page {
         NET_PAGE => SNAP.with_borrow(|s| s.net.as_ref().map(|n| if n.good { Badge::Good(connected_text().into()) } else { Badge::Warn })),
         BT_PAGE => {
-            let n = bt::state().paired.iter().filter(|d| d.connected).count();
+            let n = bt::connected_count();
             (n > 0).then(|| Badge::Plain(n.to_string()))
         }
         WU_PAGE => {
@@ -146,5 +157,28 @@ pub(crate) fn badge(page: usize) -> Option<Badge> {
         }
         SECURITY_PAGE => SNAP.with_borrow(|s| s.secure).map(|ok| if ok { Badge::Ok } else { Badge::Warn }),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn small_disk_writes_do_not_change_the_snap() {
+        let (total, free) = ((931 << 30) + 123_456_789, 190 << 30);
+        assert_eq!(shown_free(free, total), shown_free(free - (50 << 20), total));
+        assert_ne!(shown_free(free, total), shown_free(free - (1 << 30), total));
+    }
+
+    #[test]
+    fn rounded_free_space_shows_the_same_used_gb() {
+        let gb = |b: u64| (b as f64 / (1u64 << 30) as f64).round() as u64; // as `disk_text` rounds
+        for total in [(931 << 30) + 123_456_789, (931 << 30) + (900 << 20), 300 << 20] {
+            for free in (0..=total).step_by(77_777_777).chain([total]) {
+                assert_eq!(gb(total - shown_free(free, total)), gb(total - free), "{free} of {total}");
+            }
+        }
+        assert_eq!(shown_free(600 << 30, 500 << 30), 500 << 30); // more free than the total: nothing used
     }
 }

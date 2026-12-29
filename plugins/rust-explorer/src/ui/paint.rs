@@ -4,6 +4,17 @@ use windows_sys::Win32::{UI::Input::KeyboardAndMouse::{GetFocus}};
 
 // ---------- painting ----------
 
+thread_local! {
+    static DROP_CRUMB: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+/// Highlights breadcrumb `seg` as the active OLE drag-and-drop target (or clears when `None`).
+pub fn set_drop_crumb(chrome: HWND, seg: Option<usize>) {
+    if DROP_CRUMB.replace(seg) != seg && !chrome.is_null() {
+        unsafe { InvalidateRect(chrome, ptr::null(), 0); }
+    }
+}
+
 /// GDI+ for anti-aliased rounded shapes (started once in main); fill() falls back to plain GDI without it.
 pub fn gdiplus_start() {
     use windows_sys::Win32::Graphics::GdiPlus::{GdiplusStartup, GdiplusStartupInput};
@@ -101,8 +112,8 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(hwnd, &mut cr);
     // everything painting needs from the window state, copied out so nothing is borrowed while drawing
-    let snap = ST.with(|c| c.try_borrow().ok().map(|s| (s.tabs.iter().map(|t| label(&t.dir)).collect::<Vec<_>>(), s.active, s.hist.pos > 0 || searching(), s.hist.pos + 1 < s.hist.v.len(), s.thumbs, s.edit, s.dir.clone(), s.tabs.iter().map(|t| labels::color(&t.dir)).collect::<Vec<_>>())));
-    let Some((labels, active, can_back, can_fwd, thumbs, edit, dir, colors)) = snap else { EndPaint(hwnd, &ps); return };
+    let snap = ST.with(|c| c.try_borrow().ok().map(|s| (s.tabs.iter().map(|t| label(&t.dir)).collect::<Vec<_>>(), s.tabs.iter().map(|t| t.dir.clone()).collect::<Vec<_>>(), s.active, s.hist.pos > 0 || searching(), s.hist.pos + 1 < s.hist.v.len(), s.thumbs, s.edit, s.dir.clone(), s.tabs.iter().map(|t| labels::color(&t.dir)).collect::<Vec<_>>())));
+    let Some((labels, tab_dirs, active, can_back, can_fwd, thumbs, edit, dir, colors)) = snap else { EndPaint(hwnd, &ps); return };
     thread_local!(static FRAME: winrust_common::backbuf::BackBuffer = const { winrust_common::backbuf::BackBuffer::new() });
     let dc = FRAME.with(|f| f.get(wdc, cr.right, cr.bottom));
     if dc.is_null() { EndPaint(hwnd, &ps); return; }
@@ -131,12 +142,12 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
             let cx = (t.left + t.right) / 2;
             fill(dc, rc(cx - half, t.bottom - sc(3), cx + half, t.bottom), mix(pal().active, pal().accent, ta), sc(3));
         }
+        let close = l.close[i];
+        let (mut text_r, has_spot) = tab_caption(*t, close, colors[i].is_some());
+        nav_icons::draw_tab_icon(dc, hwnd, &tab_dirs[i], *t, close, colors[i], ta, f_small, &mut text_r, has_spot);
         SelectObject(dc, f_txt);
-        let close = if labels.len() > 1 { l.close[i] } else { rc(0, 0, 0, 0) };
-        let (text_r, has_spot) = tab_caption(*t, close, colors[i].is_some());
-        if has_spot { if let Some(c) = colors[i] { spot(dc, t.left + sc(16), (t.top + t.bottom) / 2, c); } }
         if text_r.right > text_r.left { text(dc, &labels[i], text_r, mix(pal().dim, pal().text, ta.max(th)), DT_LEFT); }
-        if labels.len() > 1 && l.close[i].right > 0 && (on || th > 0.05) {
+        if l.close[i].right > 0 && (on || th > 0.05) {
             let c = l.close[i];
             glow(dc, CLOSE + i as i32, c, mix(pal().bg, pal().active, ta), pal().hover, sc(6), hot == CLOSE + i as i32);
             SelectObject(dc, f_small);
@@ -207,9 +218,9 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
         text(dc, CMD_GLYPHS[i], *r, pal().text, DT_CENTER);
     }
 
-    // address pill: accent outline while it is being edited
-    let focused = !edit.is_null() && GetFocus() == edit;
-    let f = hv(2000, focused);
+    // address pill: accent outline while it is being edited (keep open when an external popup like Win+V/Ditto took focus)
+    let edit_open = !edit.is_null() && (GetFocus() == edit || crate::edits::keep_edit_open());
+    let f = hv(2000, edit_open);
     fill(dc, l.pill, mix(pal().line, pal().accent, f), sc(18));
     fill(dc, rc(l.pill.left + 1, l.pill.top + 1, l.pill.right - 1, l.pill.bottom - 1), pill(), sc(17));
     SelectObject(dc, f_glyph);
@@ -231,7 +242,7 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     };
     // not being edited: the path as clickable parts, like Windows 11 Explorer ("C: > Users > me"); the edit box is hidden
     let mut crumbs = vec![];
-    if !focused {
+    if !edit_open {
         let (x0, x1) = (l.pill.left + sc(40), if sr.right > sr.left { sr.left - sc(8) } else { l.pill.right - sc(12) });
         let (t, b) = (l.pill.top + sc(5), l.pill.bottom - sc(5));
         if let Some(q) = &searching {
@@ -251,11 +262,18 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
             shown.extend(parts[first..].iter().zip(&ws[first..]).map(|(p, &wd)| (p.0.clone(), p.1.clone(), wd)));
             let mut x = x0;
             let last = shown.len().saturating_sub(1);
+            let drop_target = DROP_CRUMB.get();
             for (i, (label, path, wd)) in shown.into_iter().enumerate() {
                 let r = rc(x, t, (x + wd).min(x1), b);
-                glow(dc, CRUMB + i as i32, r, pill(), pal().hover, sc(8), hot == CRUMB + i as i32);
+                let is_drop = drop_target == Some(i);
+                if is_drop {
+                    fill(dc, r, pal().accent, sc(8));
+                    fill(dc, rc(r.left + 1, r.top + 1, (r.right - 1).max(r.left), (r.bottom - 1).max(r.top)), mix(pill(), pal().accent, 0.22), sc(7));
+                } else {
+                    glow(dc, CRUMB + i as i32, r, pill(), pal().hover, sc(8), hot == CRUMB + i as i32);
+                }
                 SelectObject(dc, f_txt);
-                text(dc, &label, r, if i == last { pal().text } else { mix(pal().dim, pal().text, if hot == CRUMB + i as i32 { 1.0 } else { 0.35 }) }, DT_CENTER);
+                text(dc, &label, r, if i == last || is_drop { pal().text } else { mix(pal().dim, pal().text, if hot == CRUMB + i as i32 { 1.0 } else { 0.35 }) }, DT_CENTER);
                 crumbs.push((r, path));
                 x = r.right;
                 if i < last {

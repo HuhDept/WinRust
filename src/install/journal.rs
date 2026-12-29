@@ -45,18 +45,17 @@ impl Journal {
 
     /// Removes the journal file (and empty parent dir) only when uninstall cleanup succeeded and the binary is gone.
     pub(crate) fn finish_if(&self, clean: bool) {
-        ops::remove_if_clean(&self.0, clean);
+        soft("journal", ops::remove_if_clean(&self.0, clean));
     }
 }
 
 fn restore(e: &Entry) -> Result<(), String> {
     ops::restore_with(
         e,
+        i18n::svc::set_start_err,
         |prog, args| match (prog, args) {
             ("reg", ["delete", key, "/v", name, "/f"]) => reg_del_val(key, name),
             ("reg", ["add", key, "/v", name, "/t", ty, "/d", d, "/f"]) => reg_add_typed(key, name, ty, d),
-            ("sc.exe", ["config", name, "start=", mode]) => svc_config_start(name, mode),
-            ("sc.exe", ["query", name]) => if i18n::svc::exists(name) { Ok(()) } else { Err(format!("{name}: missing")) },
             _ => run(prog, args),
         },
         reg_get,

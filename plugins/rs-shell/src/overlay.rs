@@ -3,9 +3,9 @@ use crate::autostart::{
     missing_autostart, record_running, session_value, start_night_light,
 };
 use crate::overlay_boot::{Handoff, claim_supervisor, desktop_window, start_topbar_fast};
-use crate::restarts::{PAUSE, Restarts};
+use crate::restarts::{PAUSE, Restarts, still_starting};
 use crate::schedule;
-use crate::shell::{bar_up, dir, find_exe, find_explorer_exe, hotkey_loop, log, watch_stray_windows};
+use crate::shell::{bar_running, bar_up, dir, find_exe, find_explorer_exe, hotkey_loop, log, watch_stray_windows};
 use crate::{NO_WINDOW, quiet};
 use std::{
     os::windows::process::CommandExt,
@@ -46,15 +46,15 @@ fn kill_shell_explorer() {
     log(&format!("explorer shell stopped: {n}"));
 }
 
-/// Store apps (Calculator) need the immersive shell services Explorer hosted: without them activation fails with "Class not
-/// registered" or a hidden window (#242). ShellAppRuntime provides them without an Explorer shell.
+/// Store apps (Settings, Calculator) need the immersive shell services Explorer hosted (#242). ShellAppRuntime provides them
+/// without an Explorer shell and must run with the desktop user's normal token: an elevated copy breaks UWP COM activation.
 pub(crate) fn start_app_runtime() {
     if winrust_common::settings::explorer_shell() { return; } // any other shell window (the topbar's, our desktop's) hosts no Store apps
     let Some(root) = std::env::var_os("SystemRoot") else { return };
     let runtime = PathBuf::from(root).join(r"System32\ShellAppRuntime.exe");
     if !runtime.exists() || winrust_common::proc::pids("ShellAppRuntime.exe").into_iter().any(same_session) { return; }
     winrust_common::settings::suppress_runtime_run();
-    log(&format!("ShellAppRuntime spawn -> {:?}", quiet(runtime).spawn().map(|p| p.id())));
+    log(&format!("ShellAppRuntime spawn (user token) -> {}", winrust_common::launch::executable_args(&runtime, &[])));
 }
 
 /// Gives the user Explorer back (with a normal, not elevated, token: the shell must never run elevated).
@@ -71,7 +71,7 @@ fn start_native_explorer() {
 }
 
 pub(crate) fn overlay() {
-    unsafe { windows_sys::Win32::System::Console::FreeConsole() };
+    winrust_common::launch::detach_console();
     if !claim_supervisor() {
         log("overlay already running: duplicate start skipped");
         return;
@@ -120,6 +120,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
     let replace = policy.replace;
     let mut native_retry = Instant::now();
     let (mut misses, mut dmiss, mut killed) = (0, 0, false);
+    let mut missing = None; // since when the bar has no window
     let mut handoff = Handoff::default();
     let mut runtime_check: Option<Instant> = None;
     let began = Instant::now();
@@ -213,9 +214,9 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
                 kill_shell_explorer();
             }
         }
-        if bar_up() { misses = 0; continue; }
+        if bar_up() { (misses, missing) = (0, None); continue; }
         misses += 1;
-        if misses < 2 { continue; }
+        if misses < 2 || still_starting(*missing.get_or_insert_with(Instant::now), Instant::now(), bar_running) { continue; }
         if !bar.allow(Instant::now()) {
             // the bar will not stay up: give the system's taskbar (and, if we ended it, Explorer) back and stop
             restore_and_exit(

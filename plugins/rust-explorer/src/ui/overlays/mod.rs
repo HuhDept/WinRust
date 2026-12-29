@@ -149,7 +149,7 @@ pub(super) unsafe fn picture(list: HWND, i: usize, cr: RECT) -> Option<RECT> {
 /// Where a details row's icon starts, from the row's left edge: after its check box, if there are any.
 pub(crate) fn icon_x() -> i32 { sc(if checks::on() { 38 } else { 16 }) }
 
-/// Draws the shortcut arrow over the painted .lnk/.url rows `items` that intersect `clip`.
+/// Draws the shortcut arrow over painted .lnk/.url rows and registered shell icon overlays over other rows.
 pub(crate) unsafe fn draw_link_arrows_for(list: HWND, dc: HDC, cr: RECT, clip: RECT, details: bool, items: &[usize]) {
     if items.is_empty() || !non_empty_rect(clip) { return; }
     let (mut iw, mut ih) = (0, 0);
@@ -160,22 +160,114 @@ pub(crate) unsafe fn draw_link_arrows_for(list: HWND, dc: HDC, cr: RECT, clip: R
     }
     let spacing = compact::cur();
     for &i in items {
-        let link = ST.with(|c| c.try_borrow().ok().and_then(|st| {
+        let Some((dir, name, link, path, has_picture)) = ST.with(|c| c.try_borrow().ok().and_then(|st| {
             let r = st.rows.get(i)?;
-            (!r.hdr && !(this_pc(&st.dir) && !searching()) && crate::desk_arrow::is_shortcut_name(&r.name)).then_some(())
-        }).is_some());
-        if !link { continue; }
-        if details {
+            if r.hdr || (this_pc(&st.dir) && !searching()) { return None; }
+            let thumbs = st.thumbs && !viewmode::compact_icon() && !icons_only::on();
+            Some((st.dir.clone(), r.name.clone(), crate::desk_arrow::is_shortcut_name(&r.name), crate::exact::row_path(&st.dir, &r.name), thumbs && r.thumb >= 0))
+        })) else { continue; };
+        let at = if details {
             let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
             if SendMessageW(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize) != 0 && rects_intersect(r, clip) {
                 let (pt, pb) = (r.top + sc(spacing.card_top), r.bottom - sc(spacing.card_bottom));
                 let px = iw.min(ih);
-                crate::desk_arrow::draw_overlay(dc, r.left + icon_x(), (pt + pb - ih) / 2 + (ih - px), px);
+                Some((r.left + icon_x(), (pt + pb - ih) / 2 + (ih - px), px))
+            } else {
+                None
             }
         } else if let Some(r) = picture(list, i, cr) && rects_intersect(r, clip) {
             let px = (r.right - r.left).min(r.bottom - r.top);
-            if px > 0 { crate::desk_arrow::draw_overlay(dc, r.left, r.top, px); }
+            (px > 0).then_some((r.left, r.top, px))
+        } else {
+            None
+        };
+        let Some((x, y, px)) = at else { continue; };
+        let shell_drawn = if !has_picture && crate::clipcue::state(&path) != crate::clipcue::CUT {
+            let target = crate::shell_badges::Target { dir: &dir, i, name: &name, path: &path };
+            crate::shell_badges::draw_for(GetParent(list), dc, &target, x, y, px)
+        } else {
+            false
+        };
+        if needs_arrow_fallback(link, shell_drawn) {
+            crate::desk_arrow::draw_overlay(dc, x, y, px);
         }
+    }
+}
+
+/// A shortcut without a successfully drawn shell-composited icon keeps its own arrow. Shell thumbnails do not
+/// include shortcut arrows, so pictures need this fallback just like plain icons; a successful composite includes it.
+fn needs_arrow_fallback(link: bool, shell_drawn: bool) -> bool {
+    link && !shell_drawn
+}
+
+/// In Explorer-themed icon views, ComCtl32 paints an expanded selected item on top of lower rows using a
+/// translucent `LVP_LISTITEM` fill, letting the thumbnail and text underneath bleed through. Filling the
+/// item's full bounding rectangle with opaque `listbg()` (white in light mode, dark in dark mode) right
+/// before ComCtl32 draws the selected item keeps expanded long filenames crisp and completely opaque.
+pub(crate) unsafe fn opaque_selected_backing(list: HWND, cd: &NMLVCUSTOMDRAW) {
+    if desk() || cd.dwItemType != LVCDI_ITEM { return; }
+    let i = cd.nmcd.dwItemSpec;
+    let selected = (cd.nmcd.uItemState & CDIS_SELECTED) != 0
+        || (SendMessageW(list, LVM_GETITEMSTATE, i, LVIS_SELECTED as isize) as u32 & LVIS_SELECTED) != 0;
+    if !selected { return; }
+    let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
+    if SendMessageW(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize) != 0 && non_empty_rect(r) {
+        fill_rect_solid(cd.nmcd.hdc, &r, listbg());
+    }
+}
+
+/// The dominant colour of `r`'s painted label area. A grid strictly inside `r` (which is already inset from
+/// `LVIR_LABEL`) stays within the selection fill, and the majority keeps glyphs or stray edge pixels from
+/// hijacking the wash colour, whatever the theme picked for selected text.
+unsafe fn painted_background(dc: HDC, r: RECT) -> Option<u32> {
+    let (w, h) = (r.right - r.left, r.bottom - r.top);
+    let (ix, iy) = (w * 15 / 100, h * 20 / 100);
+    let (x0, x1) = (r.left + ix, r.right - 1 - ix);
+    let (y0, y1) = (r.top + iy, r.bottom - 1 - iy);
+    if x0 >= x1 || y0 >= y1 { return None; }
+    let mut samples = Vec::with_capacity(15);
+    for gy in 0..3 {
+        let y = y0 + (y1 - y0) * gy / 2;
+        for gx in 0..5 {
+            let x = x0 + (x1 - x0) * gx / 4;
+            let c = GetPixel(dc, x, y);
+            if c != CLR_INVALID { samples.push(c & 0xFF_FFFF); }
+        }
+    }
+    crate::clipcue::background_mode(&samples)
+}
+
+/// Washes `r` with `bg` at `CUT_WASH_ALPHA`, fading whatever ComCtl32 painted toward `bg` without erasing it.
+unsafe fn wash(dc: HDC, r: RECT, bg: u32) {
+    let mdc = CreateCompatibleDC(dc);
+    let bmp = CreateCompatibleBitmap(dc, 1, 1);
+    let old = SelectObject(mdc, bmp);
+    SetPixel(mdc, 0, 0, bg);
+    let bf = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: crate::clipcue::CUT_WASH_ALPHA, AlphaFormat: 0 };
+    AlphaBlend(dc, r.left, r.top, r.right - r.left, r.bottom - r.top, mdc, 0, 0, 1, 1, bf);
+    SelectObject(mdc, old);
+    DeleteObject(bmp);
+    DeleteDC(mdc);
+}
+
+/// `LVIS_CUT` only fades the icon in the native list. The Explorer theme draws selected labels from its
+/// highlight colours and ignores `clrText`, so fade the already-painted labels of cut items toward the
+/// actual selection fill on POSTPAINT, leaving selection, focus rectangle and accelerator drawing in place (#4358).
+pub(crate) unsafe fn fade_cut_labels(list: HWND, dc: HDC, clip: RECT, items: &[usize]) {
+    if !crate::clipcue::any() || items.is_empty() { return; }
+    for &i in items {
+        let cut = ST.with(|c| c.try_borrow().ok().and_then(|st| {
+            let r = st.rows.get(i).filter(|r| !r.hdr)?;
+            Some(crate::clipcue::state(&crate::exact::row_path(&st.dir, &r.name)) == crate::clipcue::CUT)
+        })).unwrap_or(false);
+        if !cut { continue; }
+        let mut lr = RECT { left: LVIR_LABEL as i32, ..std::mem::zeroed() };
+        if SendMessageW(list, LVM_GETITEMRECT, i, &mut lr as *mut _ as isize) == 0 || !rects_intersect(lr, clip) { continue; }
+        // Keep the selection border and ComCtl32's focus rectangle outside the wash.
+        let pad = sc(2);
+        let inner = rc(lr.left + pad, lr.top + pad, lr.right - pad, lr.bottom - pad);
+        if !non_empty_rect(inner) { continue; }
+        if let Some(bg) = painted_background(dc, inner) { wash(dc, inner, bg); }
     }
 }
 
@@ -191,7 +283,10 @@ pub(crate) unsafe fn icon_list_draw(cd: &NMLVCUSTOMDRAW) -> LRESULT {
             (CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT) as isize
         }
         CDDS_ITEMPREPAINT => {
-            if cd.dwItemType == LVCDI_ITEM { record_painted_item(list, cd.nmcd.hdc, cd.nmcd.dwItemSpec); }
+            if cd.dwItemType == LVCDI_ITEM {
+                record_painted_item(list, cd.nmcd.hdc, cd.nmcd.dwItemSpec);
+                opaque_selected_backing(list, cd);
+            }
             CDRF_DODEFAULT as isize
         }
         CDDS_POSTPAINT => {
@@ -203,6 +298,7 @@ pub(crate) unsafe fn icon_list_draw(cd: &NMLVCUSTOMDRAW) -> LRESULT {
             let clip = clip_rect(cd.nmcd.hdc, cr);
             #[cfg(test)]
             record_test_overlay_pass(items.len());
+            fade_cut_labels(list, cd.nmcd.hdc, clip, &items);
             draw_link_arrows_for(list, cd.nmcd.hdc, cr, clip, false, &items);
             if !desk() && type_badges::on() { type_badges::draw_for(list, cd.nmcd.hdc, cr, clip, &items); }
             checks::draw_for(list, cd.nmcd.hdc, cr, clip, &items);
@@ -274,5 +370,12 @@ mod tests {
         assert!(take_painted_items(b, dc1).is_empty());
         assert_eq!(take_painted_items(a, dc1), [2, 5]);
         assert!(take_painted_items(a, dc1).is_empty());
+    }
+
+    #[test]
+    fn shortcut_arrow_fills_in_when_no_shell_composite_was_drawn() {
+        assert!(needs_arrow_fallback(true, false), "shortcut without a successful shell composite keeps its arrow");
+        assert!(!needs_arrow_fallback(true, true), "composited shell badge already includes the arrow");
+        assert!(!needs_arrow_fallback(false, false), "regular files never receive a shortcut arrow");
     }
 }

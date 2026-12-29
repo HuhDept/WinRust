@@ -16,6 +16,21 @@ mod tile_glide_tests {
 }
 
 #[cfg(test)]
+mod focus_tests {
+    use super::*;
+
+    #[test]
+    fn a_search_click_claims_focus_from_null_or_another_window() {
+        let start = 1usize as HWND;
+        let other = 2usize as HWND;
+        assert!(needs_focus_on_start_click(null_mut(), start, false)); // Start active with no keyboard focus (#3162)
+        assert!(needs_focus_on_start_click(other, start, false)); // another window has focus, Start may not be active
+        assert!(!needs_focus_on_start_click(start, start, false)); // Start already owns the keyboard
+        assert!(!needs_focus_on_start_click(other, start, true)); // --preview never takes focus
+    }
+}
+
+#[cfg(test)]
 mod group_tests {
     #[test]
     fn folders_keep_their_apps_until_opened() {
@@ -327,6 +342,29 @@ mod fly_tests {
     }
 
     #[test]
+    fn start_takes_keyboard_focus_when_activated_without_it() {
+        let _guard = START_PANEL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        unsafe {
+            SetProcessDPIAware();
+            init(GetModuleHandleW(null()));
+            toggle(Kind::Start);
+            assert!(is_open(Kind::Start));
+            let live = FH.get();
+            assert!(!live.is_null() && IsWindow(live) != 0);
+            use super::{GetActiveWindow, GetFocus, SendMessageW, SetActiveWindow, SetFocus, WA_ACTIVE, WM_ACTIVATE};
+
+            // Windows can activate the owner-drawn Start without giving it keyboard focus: typing must reach Start.
+            SetActiveWindow(live);
+            SetFocus(null_mut());
+            assert_eq!(GetActiveWindow(), live);
+            assert!(GetFocus().is_null());
+            SendMessageW(live, WM_ACTIVATE, WA_ACTIVE as usize, 0);
+            assert_eq!(GetFocus(), live, "activation must restore keyboard focus to Start");
+            close_now();
+        }
+    }
+
+    #[test]
     fn oxid_flyout_never_uses_deferred_ghost_fade_out() {
         use super::should_fade_out;
         assert!(!should_fade_out(true, true));
@@ -431,14 +469,53 @@ mod fly_tests {
 
     #[test]
     fn repeated_menu_replaces_previous_window_cleanly_and_dismisses_on_esc() {
+        use super::*;
+        struct Reset { prev_bar: isize, bar: HWND }
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                super::close_now();
+                crate::BAR.store(self.prev_bar, std::sync::atomic::Ordering::Relaxed);
+                unsafe { DestroyWindow(self.bar) };
+            }
+        }
         let _guard = START_PANEL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         unsafe {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{MSG, PM_REMOVE, PeekMessageW};
             SetProcessDPIAware();
             init(GetModuleHandleW(null()));
+            close_now();
+            let class = crate::wide("STATIC");
+            let bar = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class.as_ptr(), null(), WS_POPUP, -32000, -32000, 10, 10, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+            assert!(!bar.is_null() && IsWindow(bar) != 0);
+            let prev_bar = crate::BAR.swap(bar as isize, std::sync::atomic::Ordering::Relaxed);
+            let _reset = Reset { prev_bar, bar };
+            let drain = || {
+                let mut n = 0;
+                let mut msg: MSG = std::mem::zeroed();
+                while PeekMessageW(&mut msg, bar, crate::FLYOUT_CHANGED, crate::FLYOUT_CHANGED, PM_REMOVE) != 0 {
+                    assert_eq!(msg.hwnd, bar);
+                    assert_eq!(msg.message, crate::FLYOUT_CHANGED);
+                    n += 1;
+                }
+                n
+            };
+
+            toggle(Kind::Start);
+            let start = FH.get();
+            assert!(is_open(Kind::Start) && !start.is_null() && IsWindow(start) != 0);
+            assert_eq!(drain(), 1, "Start opening notifies the bar");
+
+            // Replacing Start with a right-click menu posts both the Start handoff and the Menu opening;
+            // when the bar handles them the menu is current and owns the main bar as well as secondary ones.
             super::menu(200, None, vec![super::MItem::new("First")], |_| {});
             let hw1 = FH.get();
             assert!(is_open(Kind::Menu) && !hw1.is_null() && IsWindow(hw1) != 0);
+            assert_ne!(hw1, start);
+            assert_eq!(IsWindow(start), 0, "Start window must be destroyed after menu handoff");
             assert_eq!(super::active_hwnd(), hw1);
+            assert_eq!(drain(), 2, "Start teardown and Menu opening both post FLYOUT_CHANGED to the bar");
+            assert_eq!(crate::fly::open_kind(), Some(Kind::Menu));
+            assert_eq!(crate::fullscreen::raise_bars_for(crate::fly::open_kind(), true), (true, true));
 
             // Second right-click while the menu is already open replaces hw1 cleanly without leaving a ghost/orphan.
             super::menu(260, None, vec![super::MItem::new("Second")], |_| {});
@@ -449,11 +526,13 @@ mod fly_tests {
             assert!(super::REPLACING.get().is_null());
             assert!(super::GHOST.get().0.is_null());
             assert_eq!(super::active_hwnd(), hw2);
+            assert_eq!(drain(), 2, "menu replacement notifies the bar on both the old and new menu");
 
             // Bare Esc delivered to the menu window closes it and clears active_hwnd().
             proc(hw2, super::WM_KEYDOWN, super::VK_ESCAPE as usize, 0);
             assert!(!is_open(Kind::Menu));
             assert!(super::active_hwnd().is_null());
+            assert_eq!(drain(), 1, "closing the menu notifies the bar");
             close_now();
         }
     }
@@ -497,12 +576,30 @@ mod tile_tests {
     use super::*;
 
     #[test]
-    fn night_menu_lists_every_strength_light_to_strong() {
-        let k = crate::quick::NIGHT_STEPS;
-        assert!(k.windows(2).all(|w| w[0] > w[1]), "warmer down the list");
-        let labels: Vec<String> = k.iter().map(|&k| night_step_label(k)).collect();
-        assert!(labels.iter().zip(k).all(|(l, k)| l.ends_with(&format!("{k} K"))));
-        assert_eq!(labels.iter().collect::<std::collections::HashSet<_>>().len(), k.len(), "no two rows alike");
+    fn night_arrow_and_slider_have_separate_targets_at_each_scale() {
+        let old = QUICK_CACHE.get();
+        QUICK_CACHE.set(QuickState { night_k: Some(2500), ..old });
+        let scale = SCALE.get();
+        for dpi in [1.0, 1.25, 1.5, 2.0] {
+            SCALE.set(dpi);
+            let hit = |k, rc: RECT| act_at(k, (rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2).map(|(_, a)| a);
+            let tile = tile_rect(7).unwrap();
+            let arrow = more_rect(7).unwrap().0;
+            assert!(hit(Kind::Quick, tile) == Some(Act::Tile(7)));
+            assert!(hit(Kind::Quick, arrow) == Some(Act::NightMore));
+            assert!(!rects(Kind::Quick).iter().any(|(_, a)| *a == Act::NightSlide));
+            let compact = night_arrow(0, 0);
+            assert!(compact.left >= sc(49) && compact.right <= sc(76));
+            let (back, _, switch, slider) = night_rects(size(Kind::Night).0);
+            assert!(hit(Kind::Night, back) == Some(Act::NightBack));
+            assert!(hit(Kind::Night, switch) == Some(Act::NightSwitch));
+            assert!(hit(Kind::Night, slider) == Some(Act::NightSlide));
+            assert!(panel_keys::has(Kind::Night));
+            let mid = (slider.left + slider.right) / 2;
+            assert_eq!([slider.left, mid, slider.right - 1].map(|x| night_at(x, slider)), [0, 50, 100]);
+        }
+        SCALE.set(scale);
+        QUICK_CACHE.set(old);
     }
 
     #[test]
@@ -887,6 +984,8 @@ mod classic_flyout_tests {
         let base_today = base_rs.iter().find(|(_, a)| *a == Act::CalToday).unwrap().0;
         let base_day1 = base_rs.iter().find(|(_, a)| *a == Act::CalDay(1)).unwrap().0;
         assert!(base_rs.iter().any(|(_, a)| *a == Act::RemAdd));
+        // a click finds the day where it is painted: 1 June 2026 is a Monday
+        assert_eq!(base_day1.left, rm(18 + 42 * ((7 - week_rule().first_day) % 7), 0, 0, 0).left);
 
         // Clock ON, reminders + notifs OFF: compact height, month shifted by CAL_CLOCK_H, zero reminder/notif rects
         set_cal_opts(1, 1, 1);
@@ -977,7 +1076,7 @@ mod classic_flyout_tests {
 
     fn drawn_thumb_x(k: Kind, mac: bool, rc: RECT, pct: i32) -> i32 {
         let frac = pct as f32 / 100.0;
-        if mac && k != Kind::Mixer {
+        if mac && !matches!(k, Kind::Mixer | Kind::Brightness) {
             let c = slider_capsule(k, rc);
             crate::slider::capsule_draw(c.left, c.top, c.right, c.bottom, frac).center_x().round() as i32
         } else {
@@ -989,7 +1088,7 @@ mod classic_flyout_tests {
     fn quick_and_volume_sliders_round_trip_drawn_thumb_under_scaling() {
         const SCALES: [f32; 6] = [1.0, 1.25, 1.5, 1.75, 2.0, 2.5];
 
-        // 96 DPI regression values from #3460: non-Oxid Quick Settings volume row 64..296 and brightness row 64..336
+        // 96 DPI regression values from #3460: non-Oxid Quick Settings volume and brightness rows 64..296
         {
             let _g = ScaleGuard::set(1.0);
             let vrc = quick_slider_rect(360, 200, false, Act::VolSlide);
@@ -1003,9 +1102,9 @@ mod classic_flyout_tests {
             assert_eq!(slide_pick(Kind::Quick, false, Act::VolSlide, 0, 74, vrc), (0, None));
 
             let brc = quick_slider_rect(360, 156, false, Act::BrightSlide);
-            assert_eq!((brc.left, brc.right), (64, 336));
+            assert_eq!((brc.left, brc.right), (64, 296));
             let bspan = slider_span(Kind::Quick, false, brc);
-            assert_eq!(crate::slider::track_draw(bspan, 1.0).thumb_x, 280);
+            assert_eq!(crate::slider::track_draw(bspan, 1.0).thumb_x, 240);
             assert_eq!(slide_pick(Kind::Quick, false, Act::BrightSlide, 100, 280, brc), (100, None));
             assert_eq!(slide_pick(Kind::Quick, false, Act::BrightSlide, 50, brc.left, brc), (1, Some(1)));
             assert_eq!(slide_pick(Kind::Quick, false, Act::BrightSlide, 1, brc.left, brc), (1, None));
@@ -1072,5 +1171,24 @@ mod classic_flyout_tests {
             }
             BRIGHT.set(prev_bright);
         }
+    }
+
+    #[test]
+    fn general_brightness_row_has_a_display_panel_button() {
+        let _g = ScaleGuard::set(1.0);
+        let prev = BRIGHT.replace(50);
+        let (_, one_h) = size(Kind::Quick);
+        BRIGHT.set(-1);
+        let (_, none_h) = size(Kind::Quick);
+        BRIGHT.set(50);
+        assert_eq!(one_h, none_h + 44, "one general brightness row adds 44 px");
+        let rs = rects(Kind::Quick);
+        let brc = rs.iter().find(|(_, a)| *a == Act::BrightSlide).unwrap().0;
+        let pc = rs.iter().find(|(_, a)| *a == Act::BrightPanel).unwrap().0;
+        assert_eq!((brc.left, brc.right, brc.top), (64, 296, pc.top));
+        assert!(!overlaps(brc, pc));
+        assert!(act_at(Kind::Quick, (brc.left + brc.right) / 2, (brc.top + brc.bottom) / 2).is_some_and(|t| t.1 == Act::BrightSlide));
+        assert!(act_at(Kind::Quick, (pc.left + pc.right) / 2, (pc.top + pc.bottom) / 2).is_some_and(|t| t.1 == Act::BrightPanel));
+        BRIGHT.set(prev);
     }
 }

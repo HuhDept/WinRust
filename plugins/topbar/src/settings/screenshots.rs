@@ -121,7 +121,7 @@ fn shot_text() -> Option<String> {
 pub(super) unsafe fn edit_hide_file() {
     let file = appdata_file("topbar-hide-tray-icons.txt");
     if !file.is_file() {
-        let _ = std::fs::write(&file, "# Tray icons to hide, one per line: an exe name (steam.exe) or a GUID as 32 hex digits.\n# Restart the bar to apply.\n");
+        let _ = winrust_common::user_fs::write(&file, "# Tray icons to hide, one per line: an exe name (steam.exe) or a GUID as 32 hex digits.\n# Restart the bar to apply.\n");
     }
     let notepad = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_default()).join(r"System32\notepad.exe");
     i18n::launch::executable_args(&notepad, &[&file.to_string_lossy()]);
@@ -131,22 +131,10 @@ pub(super) unsafe fn edit_hide_file() {
 unsafe fn edit_shot_file() {
     let file = shot::cfg_file();
     if !file.is_file() {
-        if let Some(text) = shot_text() { let _ = std::fs::write(&file, text); }
+        if let Some(text) = shot_text() { let _ = winrust_common::user_fs::write(&file, text); }
     }
     let notepad = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_default()).join(r"System32\notepad.exe");
     i18n::launch::executable_args(&notepad, &[&file.to_string_lossy()]);
-}
-
-unsafe fn pick_folder(owner: HWND) -> Option<String> {
-    use windows::Win32::{System::Com::*, UI::Shell::*};
-    let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-    let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
-    d.SetOptions(d.GetOptions().ok()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM).ok()?;
-    d.Show(Some(windows::Win32::Foundation::HWND(owner as _))).ok()?;
-    let path = d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
-    let out = path.to_string().ok();
-    CoTaskMemFree(Some(path.0 as _));
-    out
 }
 
 /// The "Screenshots" section.
@@ -183,8 +171,8 @@ pub(super) unsafe fn shot_rows() -> Vec<Row> {
             }
         }),
         Row::new(t!("Папка", "Folder", ar: "المجلد", ja: "フォルダー", pt: "Pasta", zh: "文件夹", es: "Carpeta", tw: "資料夾", uk: "Тека", fr: "Dossier", de: "Ordner", tr: "Klasör", pl: "Folder"), Kind::Action, |_| {
-            if let Some(path) = pick_folder(WIN.get()) {
-                if let Some(text) = shot_text() { let _ = std::fs::write(shot::cfg_file(), shotcfg::with_line(&text, "folder", &path)); }
+            if let Some(path) = winrust_picker::choose_folder(WIN.get(), None, None) {
+                if let Some(text) = shot_text() { let _ = winrust_common::user_fs::write(shot::cfg_file(), shotcfg::with_line(&text, "folder", &path.to_string_lossy())); }
             }
         }).hint(shot::folder(&c).to_string_lossy()),
     ];
@@ -201,6 +189,7 @@ pub(super) unsafe fn shot_rows() -> Vec<Row> {
     v.push(head(t!("Запись экрана", "Screen recording", ar: "تسجيل الشاشة", ja: "画面録画", pt: "Gravação de tela", zh: "屏幕录制", cs: "Nahrávání obrazovky", es: "Grabación de pantalla", de: "Bildschirmaufnahme", fr: "Enregistrement d’écran", tr: "Ekran kaydı", tw: "螢幕錄影", ko: "화면 녹화", uk: "Запис екрана", pl: "Nagrywanie ekranu")));
     v.push(toggle(t!("Записывать звук компьютера", "Record the computer's sound", ar: "تسجيل صوت الكمبيوتر", ja: "PC の音声も録音", pt: "Gravar o som do computador", zh: "录制电脑声音", cs: "Nahrávat zvuk počítače", es: "Grabar el sonido del equipo", de: "Ton des Computers aufnehmen", fr: "Enregistrer le son de l’ordinateur", tr: "Bilgisayarın sesini kaydet", tw: "錄製電腦聲音", ko: "컴퓨터 소리 녹음", uk: "Записувати звук комп'ютера", pl: "Nagrywaj dźwięk komputera"), on(Opt::RecNoSound), || flip(Opt::RecNoSound)).hint(i18n::shortcuts::get(i18n::shortcuts::Action::BarRecord).display()));
     v.push(toggle(t!("Записывать микрофон", "Record the microphone", ar: "تسجيل الميكروفون", ja: "マイクも録音", pt: "Gravar o microfone", zh: "录制麦克风", cs: "Nahrávat mikrofon", es: "Grabar el micrófono", de: "Mikrofon aufnehmen", fr: "Enregistrer le micro", tr: "Mikrofonu kaydet", tw: "錄製麥克風", ko: "마이크 녹음", uk: "Записувати мікрофон", pl: "Nagrywaj mikrofon"), !on(Opt::RecMic), || flip(Opt::RecMic)));
+    v.push(toggle(t!("Автоматически копировать записи", "Automatically copy recordings", ar: "نسخ التسجيلات تلقائيًا", ja: "録画を自動コピー", pt: "Copiar gravações automaticamente", zh: "自动复制录制文件", cs: "Automaticky kopírovat nahrávky", es: "Copiar grabaciones automáticamente", de: "Aufnahmen automatisch kopieren", fr: "Copier automatiquement les enregistrements", tr: "Kayıtları otomatik kopyala", tw: "自動複製錄影檔案", ko: "녹화 파일 자동 복사", uk: "Автоматично копіювати записи", pl: "Automatycznie kopiuj nagrania"), !on(Opt::RecAutoCopy), || flip(Opt::RecAutoCopy)).hint(t!("Готовый файл записи сразу попадает в буфер обмена, его можно вставить в чат или папку.", "Puts the finished recording's file on the clipboard, ready to paste into a chat or a folder.", ar: "يضع ملف التسجيل المكتمل في الحافظة ليصبح جاهزًا للصق في محادثة أو مجلد.", ja: "完成した録画ファイルをクリップボードに入れ、チャットやフォルダーに貼り付けられるようにします。", pt: "Coloca o arquivo da gravação concluída na área de transferência, pronto para colar em um chat ou uma pasta.", zh: "将完成的录制文件放入剪贴板，可直接粘贴到聊天或文件夹中。", cs: "Vloží soubor hotové nahrávky do schránky, aby jej šlo vložit do chatu nebo složky.", es: "Pone el archivo de la grabación terminada en el portapapeles, listo para pegarlo en un chat o una carpeta.", de: "Legt die Datei der fertigen Aufnahme in die Zwischenablage, bereit zum Einfügen in einen Chat oder Ordner.", fr: "Place le fichier de l’enregistrement terminé dans le presse-papiers, prêt à être collé dans une discussion ou un dossier.", tr: "Tamamlanan kaydın dosyasını panoya koyar; bir sohbete veya klasöre yapıştırılabilir.", tw: "將完成的錄影檔案放入剪貼簿，可直接貼到聊天或資料夾中。", ko: "완료된 녹화 파일을 클립보드에 넣어 채팅이나 폴더에 바로 붙여넣을 수 있습니다.", uk: "Готовий файл запису одразу потрапляє в буфер обміну, його можна вставити в чат або теку.", pl: "Umieszcza plik ukończonego nagrania w schowku, gotowy do wklejenia na czacie lub w folderze.")));
     use crate::clip::toolbar;
     let mut prev = None;
     for (index, (label, tool, visible)) in toolbar::buttons().into_iter().enumerate() {

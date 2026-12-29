@@ -220,6 +220,19 @@ pub(crate) fn run_ui(
     }
 }
 
+/// Maximum consecutive surface acquisition failures before pausing redraws
+/// until a window event (resize, focus, scale change) arrives.
+const MAX_SURFACE_RETRIES: u32 = 4;
+
+/// Returns the backoff delay for the `failures`-th consecutive surface
+/// acquisition error (1-based), or `None` once retries are exhausted.
+fn surface_retry_delay(failures: u32) -> Option<Duration> {
+    if failures == 0 || failures > MAX_SURFACE_RETRIES {
+        return None;
+    }
+    Some(Duration::from_millis(16u64 << (failures - 1)))
+}
+
 /// Picks the surface format, preferring non-sRGB 8-bit formats.
 fn pick_surface_format(formats: &[wgpu::TextureFormat]) -> Option<wgpu::TextureFormat> {
     formats
@@ -273,6 +286,7 @@ struct Host<A: App> {
     live: Option<Live>,
     proxy: EventLoopProxy<HostEvent>,
     events: Vec<Event>,
+    modifiers: Modifiers,
     start: Instant,
     last: Instant,
     info: FrameInfo,
@@ -281,8 +295,9 @@ struct Host<A: App> {
     images: Vec<ImageUpload>,
     redraw: bool,
     was_animating: bool,
+    surface_failures: u32,
     error: Option<String>,
-    /// When the app asked for a frame with `request_repaint_after`.
+    /// Next scheduled wake-up time, set by `request_repaint_after` or surface retry backoff.
     wake_at: Option<Instant>,
     peaks: Peaks,
     trace: Option<Trace>,
@@ -304,6 +319,7 @@ pub fn run(options: Options, app: impl App + 'static) -> Result<(), String> {
         live: None,
         proxy: el.create_proxy(),
         events: Vec::new(),
+        modifiers: Modifiers::default(),
         start,
         last: Instant::now(),
         info: FrameInfo::default(),
@@ -311,6 +327,7 @@ pub fn run(options: Options, app: impl App + 'static) -> Result<(), String> {
         images: Vec::new(),
         redraw: true,
         was_animating: false,
+        surface_failures: 0,
         error: None,
         wake_at: None,
         peaks: Peaks::default(),
@@ -445,19 +462,25 @@ impl<A: App> Host<A> {
 
         use wgpu::CurrentSurfaceTexture as C;
         let frame = match live.surface.get_current_texture() {
-            C::Success(t) => t,
+            C::Success(t) => {
+                self.surface_failures = 0;
+                t
+            }
             C::Suboptimal(t) => {
+                self.surface_failures = 0;
                 // Use it now, reconfigure on the next frame.
                 live.config.width = 0;
                 t
             }
             C::Outdated | C::Lost => {
                 live.surface.configure(&live.gpu.device, &live.config);
-                self.redraw = true;
+                self.schedule_surface_retry();
                 return;
             }
             _ => {
-                self.redraw = !live.window.is_minimized().unwrap_or(false);
+                if !live.window.is_minimized().unwrap_or(false) {
+                    self.schedule_surface_retry();
+                }
                 return;
             }
         };
@@ -508,6 +531,14 @@ impl<A: App> Host<A> {
         self.sync_window_theme();
     }
 
+    /// Schedules a bounded backoff retry after a surface acquisition failure.
+    fn schedule_surface_retry(&mut self) {
+        self.surface_failures = self.surface_failures.saturating_add(1);
+        if let Some(delay) = surface_retry_delay(self.surface_failures) {
+            self.wake_at = Some(Instant::now() + delay);
+        }
+    }
+
     /// A dark title bar on a dark theme, and the title bar colors of the
     /// options.
     fn sync_window_theme(&mut self) {
@@ -542,7 +573,10 @@ impl<A: App> Host<A> {
                     }
                 }
                 HostCommand::OpenUrl(u) => open_url(&u),
-                HostCommand::Close => el.exit(),
+                HostCommand::Close => {
+                    self.app.close_requested(&mut self.ctx);
+                    el.exit();
+                }
                 HostCommand::Hide => {
                     if let Some(l) = &self.live {
                         l.window.set_visible(false);
@@ -669,8 +703,18 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
             }
             WindowEvent::CursorLeft { .. } => self.events.push(Event::PointerLeft),
             WindowEvent::MouseInput { state, button, .. } => match (state, button) {
-                (ElementState::Pressed, MouseButton::Left) => self.events.push(Event::PointerDown),
-                (ElementState::Released, MouseButton::Left) => self.events.push(Event::PointerUp),
+                (ElementState::Pressed, MouseButton::Left) => {
+                    if let Some(l) = &self.live {
+                        set_pointer_capture(&l.window, true);
+                    }
+                    self.events.push(Event::PointerDown);
+                }
+                (ElementState::Released, MouseButton::Left) => {
+                    if let Some(l) = &self.live {
+                        set_pointer_capture(&l.window, false);
+                    }
+                    self.events.push(Event::PointerUp);
+                }
                 (ElementState::Pressed, MouseButton::Right) => self.events.push(Event::SecondaryDown),
                 _ => dirty = false,
             },
@@ -698,33 +742,25 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
             }
             WindowEvent::ModifiersChanged(m) => {
                 let s = m.state();
-                self.events.push(Event::Modifiers(Modifiers {
+                let mods = Modifiers {
                     shift: s.shift_key(),
                     ctrl: s.control_key(),
                     alt: s.alt_key(),
                     command: if cfg!(target_os = "macos") { s.super_key() } else { s.control_key() },
-                }));
+                };
+                self.modifiers = mods;
+                self.events.push(Event::Modifiers(mods));
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
-                let m = self.ctx.input.modifiers;
-                if let Some(k) = self.key(&event.logical_key) {
-                    if k == Key::Char('v') && m.command {
-                        if self.clipboard.is_none() {
-                            self.clipboard = arboard::Clipboard::new().ok();
-                        }
-                        if let Some(t) = self.clipboard.as_mut().and_then(|c| c.get_text().ok()) {
-                            self.events.push(Event::Paste(t));
-                        }
-                    } else {
-                        self.events.push(Event::Key(k));
+                let key = self.key(&event.logical_key);
+                let modifiers = self.modifiers;
+                let clipboard = &mut self.clipboard;
+                push_keyboard_events(&mut self.events, key, event.text.as_deref(), modifiers, || {
+                    if clipboard.is_none() {
+                        *clipboard = arboard::Clipboard::new().ok();
                     }
-                }
-                if !m.command
-                    && let Some(t) = &event.text
-                    && !t.chars().all(char::is_control)
-                {
-                    self.events.push(Event::Text(t.to_string()));
-                }
+                    clipboard.as_mut().and_then(|c| c.get_text().ok())
+                });
             }
             WindowEvent::Ime(Ime::Commit(t)) => {
                 self.events.push(Event::Preedit(String::new(), None));
@@ -732,10 +768,28 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
             }
             WindowEvent::Ime(Ime::Preedit(t, c)) => self.events.push(Event::Preedit(t, c)),
             WindowEvent::Ime(Ime::Disabled) => self.events.push(Event::Preedit(String::new(), None)),
-            WindowEvent::Focused(f) => self.events.push(Event::Focus(f)),
+            WindowEvent::Focused(f) => {
+                if f {
+                    self.surface_failures = 0;
+                } else {
+                    if let Some(l) = &self.live {
+                        set_pointer_capture(&l.window, false);
+                    }
+                    self.modifiers = Modifiers::default();
+                    self.events.push(Event::Modifiers(Modifiers::default()));
+                }
+                self.events.push(Event::Focus(f));
+            }
             WindowEvent::DroppedFile(p) => self.app.file_dropped(&mut self.ctx, &p),
-            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {}
-            WindowEvent::Occluded(false) | WindowEvent::ThemeChanged(_) => {}
+            WindowEvent::Resized(s) => {
+                if s.width > 0 && s.height > 0 {
+                    self.surface_failures = 0;
+                }
+            }
+            WindowEvent::ScaleFactorChanged { .. } | WindowEvent::Occluded(false) => {
+                self.surface_failures = 0;
+            }
+            WindowEvent::ThemeChanged(_) => {}
             _ => dirty = false,
         }
         self.redraw |= dirty;
@@ -795,6 +849,59 @@ fn fit_on_screen(window: &Window) {
     window.set_outer_position(winit::dpi::PhysicalPosition::new(x, y));
 }
 
+/// Translates a pressed key and optional text using the up-to-date modifier state.
+fn push_keyboard_events(
+    events: &mut Vec<Event>,
+    key: Option<Key>,
+    text: Option<&str>,
+    modifiers: Modifiers,
+    paste: impl FnOnce() -> Option<String>,
+) {
+    if let Some(k) = key {
+        if k == Key::Char('v') && modifiers.command {
+            if let Some(t) = paste() {
+                events.push(Event::Paste(t));
+            }
+        } else {
+            events.push(Event::Key(k));
+        }
+    }
+    if !modifiers.command
+        && let Some(t) = text
+        && !t.chars().all(char::is_control)
+    {
+        events.push(Event::Text(t.to_string()));
+    }
+}
+
+/// Captures or releases the mouse pointer on Windows so drags outside the window
+/// keep receiving move and release events instead of getting stuck.
+#[cfg(target_os = "windows")]
+fn set_pointer_capture(window: &Window, capture: bool) {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn SetCapture(hwnd: isize) -> isize;
+        fn ReleaseCapture() -> i32;
+    }
+    if capture {
+        if let Ok(handle) = window.window_handle()
+            && let RawWindowHandle::Win32(h) = handle.as_raw()
+        {
+            unsafe {
+                SetCapture(h.hwnd.get());
+            }
+        }
+    } else {
+        unsafe {
+            ReleaseCapture();
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn set_pointer_capture(_window: &Window, _capture: bool) {}
+
 fn open_url(u: &str) {
     if !(u.starts_with("https://") || u.starts_with("http://")) {
         return;
@@ -825,5 +932,33 @@ mod tests {
             pick_surface_format(&[wgpu::TextureFormat::Bgra8UnormSrgb]),
             Some(wgpu::TextureFormat::Bgra8UnormSrgb),
         );
+    }
+
+    #[test]
+    fn surface_retry_delay_backs_off_and_caps_retries() {
+        assert_eq!(surface_retry_delay(0), None);
+        assert_eq!(surface_retry_delay(1), Some(Duration::from_millis(16)));
+        assert_eq!(surface_retry_delay(2), Some(Duration::from_millis(32)));
+        assert_eq!(surface_retry_delay(3), Some(Duration::from_millis(64)));
+        assert_eq!(surface_retry_delay(4), Some(Duration::from_millis(128)));
+        assert_eq!(surface_retry_delay(5), None);
+        assert_eq!(surface_retry_delay(u32::MAX), None);
+    }
+
+    #[test]
+    fn keyboard_events_use_current_modifiers_for_paste_and_text() {
+        let mut events = Vec::new();
+        let cmd = Modifiers { ctrl: true, command: true, ..Default::default() };
+        push_keyboard_events(&mut events, Some(Key::Char('v')), Some("v"), cmd, || Some("hello".into()));
+        assert_eq!(events.len(), 1);
+        assert!(matches!(&events[0], Event::Paste(t) if t == "hello"));
+
+        events.clear();
+        push_keyboard_events(&mut events, Some(Key::Char('v')), Some("v"), Modifiers::default(), || {
+            panic!("paste should not be called without command modifier")
+        });
+        assert_eq!(events.len(), 2);
+        assert!(matches!(events[0], Event::Key(Key::Char('v'))));
+        assert!(matches!(&events[1], Event::Text(t) if t == "v"));
     }
 }

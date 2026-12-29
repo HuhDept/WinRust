@@ -12,6 +12,10 @@ pub(super) use paint::{connected_text, paint, subtitle, title};
 use state::{DISP, SNAP};
 pub(super) use state::{Badge, badge, read_display, refresh, set_volume, take};
 
+pub(super) fn refresh_night() {
+    DISP.with_borrow_mut(|d| d.night = ext::night_on());
+}
+
 pub(super) const WM_SNAP: u32 = 0x8000 + 5; // WM_APP + 5: a new `Snap` is in `NEW`
 const TOP: i32 = HEAD + 20;
 const GAP: i32 = 14;
@@ -40,11 +44,13 @@ pub(super) enum Part {
     Update,
     Check,
     Tile(usize),
+    DismissNew,
+    NewItem(usize),
 }
 
 fn geometry(cw: i32, dpi: i32) -> Layout {
     let (l, r) = col(cw, dpi);
-    layout((r - l) * 96 / dpi.max(1), DISP.with_borrow(|d| d.segs.len()), bright::level().is_some())
+    layout((r - l) * 96 / dpi.max(1), DISP.with_borrow(|d| d.segs.len()), bright::level().is_some(), whats_new::active_count())
 }
 
 /// A layout rectangle on screen (device px).
@@ -86,9 +92,9 @@ pub(super) unsafe fn press(hwnd: HWND, i: usize, part: Part, r: RECT, x: i32) {
                 }
             }
             Part::Night => {
-                let last = sys::dword(HKEY_CURRENT_USER, ext::NIGHT, "LastKelvin").filter(|&k| k > 0).unwrap_or(4800);
-                ext::set_night(if ext::night_kelvin() > 0 { 0 } else { last });
-                DISP.with_borrow_mut(|d| d.night = ext::night_kelvin() > 0);
+                use winrust_common::night_light;
+                night_light::toggle(ext::set_night);
+                refresh_night();
             }
             Part::Res => open_pick(hwnd, Op::Res, i, r),
             Part::Scale => open_pick(hwnd, Op::Scale, i, r),
@@ -99,6 +105,33 @@ pub(super) unsafe fn press(hwnd: HWND, i: usize, part: Part, r: RECT, x: i32) {
             Part::Update => goto(hwnd, WU_PAGE),
             Part::Check => run_cmd(hwnd, "", Cmd::Check),
             Part::Tile(k) => goto(hwnd, TILES[k]),
+            Part::DismissNew => {
+                whats_new::dismiss();
+                APP.with_borrow_mut(|a| (a.hover, a.keyed) = (None, None));
+                clamp_scroll(hwnd, 0);
+                InvalidateRect(hwnd, null(), 0);
+            }
+            Part::NewItem(k) => {
+                if let Some(entry) = whats_new::active_entry(k) {
+                    goto(hwnd, entry.page);
+                    APP.with_borrow_mut(|a| {
+                        let Some(pg) = a.pages.get(entry.page) else { return };
+                        let Some(idx) = pg.rows.iter().position(|row| whats_new::matches_row(entry, row)) else { return };
+                        let name = find::label(&pg.rows[idx]).unwrap_or_default().to_string();
+                        let section = pg.rows[..idx].iter().rev().find_map(|row| match row {
+                            Row::Header(h) => Some(h.clone()),
+                            _ => None,
+                        }).unwrap_or_default();
+                        a.scroll = row_top(&pg.rows, idx.saturating_sub(1));
+                        if !name.is_empty() {
+                            a.found = Some((section, name));
+                        }
+                    });
+                    fx::FX.with_borrow_mut(|f| f.jump());
+                    clamp_scroll(hwnd, 0);
+                    InvalidateRect(hwnd, null(), 0);
+                }
+            }
         }
     }
 }

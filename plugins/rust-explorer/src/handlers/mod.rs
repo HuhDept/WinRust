@@ -3,56 +3,16 @@
 #![allow(unsafe_op_in_unsafe_fn)] // the arms sat inside an unsafe block
 
 mod keys;
+mod look;
 mod notify;
 
 use super::*;
 pub(super) use keys::{allow_close_tab_globally, allow_fullscreen_key, handle_list_key};
+pub(crate) use look::{look, look_at_row, look_soon, retry_look};
+pub(super) use look::ask_picture;
 pub(super) use notify::{keyboard_menu, on_notify, under_selected};
 
-thread_local! { static LOOKING: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) }; } // a WM_LOOK is on its way: the row drawn last
-
 thread_local! { static TYPED: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) }; } // the last letter of a name typed in the list
-
-/// A row drawn without its picture: the rows on screen are looked up once this drawing is over.
-pub(crate) fn look_soon(list: HWND, row: usize) {
-    if LOOKING.replace(Some(row)).is_none() && unsafe { PostMessageW(GetParent(list), WM_LOOK, 0, 0) } == 0 { LOOKING.set(None); }
-}
-
-/// WM_LOOK: prioritizes on-screen thumbnails and their neighbours; checks group visibility in O(groups) (#3040).
-pub(crate) unsafe fn look(h: HWND) {
-    if let Some(row) = LOOKING.take() { look_at_row(h, row); }
-}
-
-pub(crate) unsafe fn look_at_row(h: HWND, row: usize) {
-    if icons_only::on() { return; }
-    let (list, n, grouped, group_count) = ST.with_borrow(|st| (st.list, st.rows.len(), st.grouped_icons, st.groups.len()));
-    let on_screen = |i: usize| i < n && put(list, LVM_ISITEMVISIBLE, i, 0) != 0;
-    if !on_screen(row) { return thumbq::THUMBS.look_anywhere(); }
-    let first = (0..row).rev().take_while(|&i| on_screen(i)).last().unwrap_or(row);
-    let last = (row + 1..n).take_while(|&i| on_screen(i)).last().unwrap_or(row);
-    // A keyboard fold updates the native groups before sync_group_state copies them into State.
-    let apart = grouped && listing::has_visible_group_outside(list, n, group_count, first, last);
-    thumbq::THUMBS.look_at(first, last, apart);
-    ST.with_borrow_mut(|st| if st.thumbs && !viewmode::compact_icon() {
-        let State { dir, rows, .. } = st;
-        for i in thumbq::neighbours(first, last, n) { ask_picture(h, dir, &mut rows[i], i); }
-    });
-}
-
-/// Has the picture of row `i` made, unless it was asked for already or answered by cross-navigation caches (#3040).
-fn ask_picture(h: HWND, dir: &Path, r: &mut Row, i: usize) {
-    if icons_only::on() || r.thumb != -2 || r.hdr { return; }
-    let (era, cgen) = (wm::LISTING.current(), listing::pictures::cache_gen());
-    let path = crate::exact::row_path(dir, &r.name);
-    match listing::pictures::check_caches(h, era, i, &path, r.time, r.size) {
-        listing::pictures::CacheOutcome::WarmQueued => { r.thumb = -1; }
-        listing::pictures::CacheOutcome::NegativeHit => { r.thumb = listing::pictures::NO_THUMB; }
-        listing::pictures::CacheOutcome::Miss => {
-            r.thumb = -1;
-            thumbq::THUMBS.push(thumbq::Ask { era, cgen, row: i, path, make: false, time: r.time, size: r.size }, || wm::LISTING.current());
-        }
-    }
-}
 
 thread_local! { static RETRY: std::cell::RefCell<Option<(usize, String, String)>> = const { std::cell::RefCell::new(None) }; } // a rename refused for bad characters: (row, name it was for, typed text) to reopen the editor on (#683)
 
@@ -100,7 +60,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             SetTimer(h, 11, 1500, None); // refresh_if_changed
             let (thumbs, size) = folders::default_view();
             VIEW_SIZE.store(size, Relaxed);
-            THUMB_PX.store(ui::sc(size), Relaxed);
+            THUMB_PX.store(thumb_px_for(size), Relaxed);
             viewmode::size_set(size);
             let himl = listing::pictures::create_imagelist(thumb(), thumb());
             put(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, himl);
@@ -115,6 +75,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             col(list, 1, t!("Дата изменения", "Date modified", ar: "تاريخ التعديل", ja: "更新日時", pt: "Data de modificação", zh: "修改日期", es: "Fecha de modificación", de: "Änderungsdatum", fr: "Date de modification", tr: "Değiştirilme tarihi", tw: "修改日期", uk: "Дата змінення", pl: "Data modyfikacji"), ui::sc(160));
             col(list, 2, t!("Тип", "Type", ar: "النوع", ja: "種類", pt: "Tipo", zh: "类型", es: "Tipo", de: "Typ", tr: "Tür", tw: "類型", ko: "유형", uk: "Тип", pl: "Typ"), ui::sc(140));
             col(list, 3, t!("Размер", "Size", ar: "الحجم", ja: "サイズ", pt: "Tamanho", zh: "大小", es: "Tamaño", de: "Größe", fr: "Taille", tr: "Boyut", tw: "大小", ko: "크기", uk: "Розмір", pl: "Rozmiar"), ui::sc(96));
+            col(list, 4, crate::availability::label(), ui::sc(160));
             ui::style_browser_list(list, edit);
             if single_click() { put(list, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_ONECLICKACTIVATE as usize, LVS_EX_ONECLICKACTIVATE as isize); }
             preview::attach(list);
@@ -135,14 +96,14 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
         if !desk() { details::init(h); }
         if !desk() { ui::place_edit(tab); }
         clipcue::listen(h); // cut / copied files wait with a cue (#681)
+        crate::shell_badges::listen(h); // overlay badges follow shell image-list changes
         let _ = sh::register_drop(list as _, h as isize);
         if !glist.is_null() { let _ = sh::register_drop(glist as _, h as isize); }
         if !desk() { let _ = sh::register_drop(ui::nav_window() as _, h as isize); } // drops onto the left pane's folders
         if !desk() { let _ = sh::register_tab_drop(tab as _, h as isize); } // files dropped onto a tab go to its folder
         if desk() && icons_hidden() { ShowWindow(list, SW_HIDE); }
-        // live wallpaper: the list is see-through (colour key), so over empty desktop OLE finds the wallpaper window under it,
-        // and walks up from there to the desktop window: it must accept the drop too
-        if desk() { let _ = sh::register_drop(h as _, h as isize); }
+        // OLE finds the parent through transparent list margins or the live desktop wallpaper.
+        let _ = sh::register_drop(h as _, h as isize);
         if desk() {
             load(h, sh::desktop_dirs().into_iter().next().unwrap_or_default());
             use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Music, FOLDERID_Pictures, FOLDERID_Videos};
@@ -159,7 +120,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
 pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
         match wp {
             1 => { let n = ST.with_borrow(|st| st.tabs.len()); if (lp as usize) < n { tab_select(h, lp as usize); } }
-            2 => tab_close_at(h, lp as usize),
+            2 => if lp == 0 && ST.with_borrow(|st| st.tabs.len()) == 1 { tab_close(h) } else { tab_close_at(h, lp as usize) }, // the only tab: close the window
             3 => tab_new(h),
             4 => nav(h, true),
             5 => nav(h, false),
@@ -172,7 +133,7 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 match wp {
                     10 | 11 if !paths.is_empty() => copy_paths(h, &paths, wp == 10),
                     12 if !no_folder(&dir) => paste_here(h, &dir),
-                    13 if !no_folder(&dir) && !in_zip() => batch_rename::start(h),
+                    13 if can_rename(&dir) => batch_rename::start(h),
                     14 if !paths.is_empty() && !in_zip() => if lp != 0 { delete_permanently(h, &paths); } else { delete_in_background(h, &paths); }
                     _ => {}
                 }
@@ -214,7 +175,8 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             27 => tab_move((lp as usize) & 0xffff, ((lp as usize) >> 16) & 0xffff), // a tab was dragged to a new place on the bar
             28 => tab_detach(h, lp as usize), // a tab was dragged out of the bar: open it in a new window
             29 => tab_give(h, lp as usize), // a tab was dropped on another explorer window: remove it, or close this window if it was the last
-            30 => { if let Some(p) = ui::nav_path(lp as usize).filter(|p| ui::can_open_nav_in_tab(p)) { tab_open(p); } } // middle click on a folder in the left pane: open it in a new tab
+            30 => { if let Some(p) = ui::nav_path(lp as usize).filter(|p| ui::can_open_nav_in_tab(p)) { tab_open(p); } }
+            31..=34 => tab_menu_cmd(h, wp, lp as usize),
             21 => { if let Some(p) = ui::crumb_path(lp as usize) { go(h, p); } } // a part of the path in the address pill
             _ => {}
         }
@@ -305,7 +267,7 @@ mod tests {
     #[test]
     fn a_rename_lands_on_its_own_row_when_the_rows_moved_meanwhile() {
         let dir = Path::new(r"C:\folder");
-        let row = |name: &str| Row { display_date: None, name: name.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: 0 };
+        let row = |name: &str| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: 0 };
         ST.with_borrow_mut(|st| { st.dir = dir.into(); st.rows = ["b.txt", "c.txt"].map(row).into(); }); // a.txt above them was deleted while the question was open
         let names = || ST.with_borrow(|st| st.rows.iter().map(|r| r.name.clone()).collect::<Vec<_>>());
         unsafe { renamed(ptr::null_mut(), "b.txt", &dir.join("b.txt"), "c (2).txt", dir, false) };

@@ -16,7 +16,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         EndPaint(hwnd, &ps);
         return;
     }
-    let alpha = bar_alpha();
+    let alpha = bar_alpha_for(hwnd);
     let per_pixel = alpha < 255;
     let dib = per_pixel || crate::dim::enabled();
     let (dc, bits) = FRAMES.with_borrow_mut(|frames| {
@@ -56,7 +56,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     fades::with(hwnd, || if vert() {
         vertical::paint_vert(hwnd, dc, cr, [f_txt, f_small, f_glyph, f_bold]);
     } else {
-        paint_horiz(hwnd, dc, cr, [f_txt, f_small, f_glyph, f_bold]);
+        paint_horiz(hwnd, dc, cr, [f_txt, f_small, f_glyph, f_bold], alpha);
     });
 
     winrust_common::dwrite::finish_text_frame();
@@ -70,12 +70,13 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     EndPaint(hwnd, &ps);
 }
 
-unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
+unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
     let [_, f_small, f_glyph, f_bold] = fonts;
 
     let (top, bot) = (bar_btn_inset(), cr.bottom - bar_btn_inset());
     let mid = (top + bot) / 2;
-    let hot = if HOT.get().0 == hwnd { HOT.get().1 } else { NONE };
+    let pv = crate::thumbs::pv_hot_on(hwnd);
+    let hot = if pv != NONE { pv } else if HOT.get().0 == hwnd { HOT.get().1 } else { NONE };
     let fg = GetForegroundWindow();
     let list = shown(hwnd);
     let (side, kept) = right(hwnd);
@@ -87,7 +88,7 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let (x, bw) = slots[slot];
             let r = RECT { left: x, top, right: x + bw, bottom: bot };
             let away = crate::opt(crate::Opt::OwnMonitor) != 0 && b.mon == 0;
-            let labeled = (crate::uncombine() || crate::win7()) && i > 0 && !away && !b.wins.is_empty() && bw > sc(60);
+            let labeled = crate::bar_labels() && i > 0 && !away && !b.wins.is_empty() && bw > sc(60);
             let act = !away && b.wins.contains(&fg);
             let att = !act && flash_phase() && flashing_in(&b.wins);
             if att {
@@ -168,7 +169,7 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     }
 
     if side.widgets_w > 0 {
-        crate::widgets::paint(dc, side.widgets_x(cr.right), top, bot);
+        crate::widgets::paint(dc, side.widgets_x(cr.right), top, bot, alpha);
     }
 }
 

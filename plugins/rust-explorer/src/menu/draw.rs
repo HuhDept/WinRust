@@ -5,18 +5,31 @@ use crate::ui::{fill, pal, ui_face};
 use std::{cell::{Cell, RefCell}, collections::HashMap, ptr};
 use windows_sys::Win32::{Foundation::*, Graphics::Gdi::*, UI::{Controls::*, WindowsAndMessaging::*}};
 
-thread_local! {
-    // Fonts stay alive for the process: menu rows are drawn and measured on every right-click.
-    static FONTS: RefCell<HashMap<(i32, i32, &'static str), isize>> = RefCell::new(HashMap::new());
+struct FontCache(HashMap<(i32, i32, &'static str), isize>);
+
+impl FontCache {
+    fn new() -> Self { Self(HashMap::new()) }
+
+    fn get_or_create(&mut self, height: i32, weight: i32, face: &'static str) -> isize {
+        if let Some(&h) = self.0.get(&(height, weight, face)) { return h; }
+        let h = crate::ui::font_px(height, weight, face);
+        if h != 0 { self.0.insert((height, weight, face), h); }
+        h
+    }
+
+    fn clear(&mut self) {
+        for (_, h) in self.0.drain() {
+            if h != 0 { unsafe { DeleteObject(h as HGDIOBJ); } }
+        }
+    }
+}
+
+impl Drop for FontCache {
+    fn drop(&mut self) { self.clear(); }
 }
 
 fn font_px(height: i32, weight: i32, face: &'static str) -> isize {
-    FONTS.with_borrow_mut(|f| {
-        if let Some(&h) = f.get(&(height, weight, face)) { return h; }
-        let h = crate::ui::font_px(height, weight, face);
-        if h != 0 { f.insert((height, weight, face), h); }
-        h
-    })
+    FONTS.with_borrow_mut(|c| c.get_or_create(height, weight, face))
 }
 
 fn font(px: i32, weight: i32, face: &'static str) -> isize { font_px(sc(px), weight, face) }
@@ -75,16 +88,13 @@ struct Shaped {
 
 thread_local! {
     static SHAPED: Cell<[Shaped; 8]> = const { Cell::new([Shaped { hwnd: 0, w: 0, h: 0, square: false }; 8]) };
+    static FONTS: RefCell<FontCache> = RefCell::new(FontCache::new());
 }
 
-/// Drops cached popup-window corner shapes and fonts so theme switches apply immediately.
+/// Drops cached popup-window corner shapes and fonts so theme/style switches apply immediately.
 pub fn invalidate() {
     SHAPED.set([Shaped { hwnd: 0, w: 0, h: 0, square: false }; 8]);
-    FONTS.with_borrow_mut(|f| {
-        for (_, h) in f.drain() {
-            if h != 0 { unsafe { DeleteObject(h as HGDIOBJ); } }
-        }
-    });
+    FONTS.with_borrow_mut(FontCache::clear);
 }
 
 struct Found {
@@ -231,25 +241,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn menu_fonts_are_cached_per_height_and_cleared_on_invalidate() {
-        let handles = super::super::with_popup_scale(Some(1.0), || {
-            let first = font(14, 400, "Segoe UI");
-            let other_face = font(14, 400, "Segoe UI Symbol");
-            let taller = font(16, 400, "Segoe UI");
-            let glyph = font_px(24, 400, winrust_common::style::icon_face());
-            assert_ne!(first, 0);
-            assert_eq!(first, font(14, 400, "Segoe UI"));
-            assert_eq!(glyph, font_px(24, 400, winrust_common::style::icon_face()));
-            assert_ne!(first, other_face);
-            assert_ne!(first, taller);
-            [first, other_face, taller, glyph]
-        });
-        invalidate();
-        unsafe { for h in handles { assert_eq!(GetObjectType(h as HGDIOBJ), 0); } }
-        assert!(FONTS.with_borrow(|f| f.is_empty()));
-    }
-
-    #[test]
     fn draw_text_w_enforces_transparent_background_even_when_dc_was_opaque() {
         unsafe {
             let screen = GetDC(ptr::null_mut());
@@ -282,5 +273,26 @@ mod tests {
             DeleteObject(bmp);
             DeleteDC(dc);
         }
+    }
+
+    #[test]
+    fn font_cache_reuses_and_deletes_handles_on_invalidate() {
+        invalidate();
+        let text_a = font(14, 400, "Segoe UI");
+        let text_b = font(14, 400, "Segoe UI");
+        let glyph_a = font_px(14, 400, winrust_common::style::icon_face());
+        let glyph_b = font_px(14, 400, winrust_common::style::icon_face());
+        assert_ne!(text_a, 0);
+        assert_eq!(text_a, text_b);
+        assert_ne!(glyph_a, 0);
+        assert_eq!(glyph_a, glyph_b);
+        assert_eq!(unsafe { GetObjectType(text_a as HGDIOBJ) }, OBJ_FONT as u32);
+        assert_eq!(unsafe { GetObjectType(glyph_a as HGDIOBJ) }, OBJ_FONT as u32);
+        assert_eq!(FONTS.with_borrow(|c| c.0.len()), 2);
+
+        invalidate();
+        assert_eq!(unsafe { GetObjectType(text_a as HGDIOBJ) }, 0);
+        assert_eq!(unsafe { GetObjectType(glyph_a as HGDIOBJ) }, 0);
+        assert!(FONTS.with_borrow(|c| c.0.is_empty()));
     }
 }

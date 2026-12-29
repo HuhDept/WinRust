@@ -16,6 +16,36 @@
     fn titles(f: &Fence) -> Vec<String> { f.sheets.iter().map(|s| s.title.clone()).collect() }
 
     #[test]
+    fn dragging_items_to_another_fence_moves_their_names() {
+        let names = |f: &Fence, s: usize| f.sheets[s].items.clone();
+        let mut fences = vec![fence_with(&["a", "b", "c"]), fence_with(&["x", "b"])];
+        // before "x" in the other fence; "b" is already there, so it only leaves the source
+        assert_eq!(move_items(&mut fences, 0, &[1, 0], 1, 0, Some(0)), 2);
+        assert_eq!(names(&fences[0], 0), ["c"]);
+        assert_eq!(names(&fences[1], 0), ["a", "x", "b"]);
+        // the same sheet, a sheet that is not there and a folder mirror take nothing
+        assert_eq!(move_items(&mut fences, 0, &[0], 0, 0, None), 0);
+        assert_eq!(move_items(&mut fences, 0, &[0], 1, 5, None), 0);
+        fences[1].sheets.push(Sheet::new("tab"));
+        fences[1].sheets[1].folder = Some(std::path::PathBuf::from("C:\\x"));
+        assert_eq!(move_items(&mut fences, 0, &[0], 1, 1, None), 0);
+        assert_eq!(names(&fences[0], 0), ["c"]);
+        // another tab of the same fence, appended
+        fences[1].sheets[1].folder = None;
+        assert_eq!(move_items(&mut fences, 1, &[0], 1, 1, None), 1);
+        assert_eq!(names(&fences[1], 1), ["a"]);
+    }
+
+    #[test]
+    fn only_a_tab_itself_is_a_drop_tab() {
+        ui::set_dpi(96);
+        assert_eq!(tab_under(sc(TITLE_INSET), 2), Some(0));
+        assert_eq!(tab_under(sc(TITLE_INSET) + tab_width(0) + sc(TAB_GAP), 2), Some(1));
+        assert_eq!(tab_under(0, 2), None);
+        assert_eq!(tab_under(plus_left(2) + 1, 2), None);
+    }
+
+    #[test]
     fn each_fence_remembers_its_active_sheet_and_old_files_keep_the_last() {
         ui::set_dpi(96);
         let mut a = fence_titles(&["A", "B", "C"]);
@@ -600,8 +630,8 @@
         assert_eq!(folder_sheet_title(Path::new(r"D:\Example\示例资料")).as_deref(), Some("示例资料"));
         assert_eq!(folder_sheet_title(Path::new(r"D:\Example\示例资料\")).as_deref(), Some("示例资料"));
         assert_eq!(folder_sheet_title(Path::new(r"C:\")), None); // drive roots have no final component
-        assert!(looks_auto_sheet_title("Fence 6"));
-        assert!(looks_auto_sheet_title("收纳格 12"));
+        assert!(looks_auto_sheet_title("Fence 6") && looks_auto_sheet_title("Вкладка 6") && looks_auto_sheet_title("Фенс 6"));
+        assert!(looks_auto_sheet_title("收纳格 12") && looks_auto_sheet_title(&default_sheet_title(3)));
         assert!(!looks_auto_sheet_title("Fence Project"));
         assert!(!looks_auto_sheet_title("我的示例资料"));
         // Mirrors saved before default naming migrate from an auto title; deliberate custom titles survive reload.
@@ -654,6 +684,23 @@
     }
 
     #[test]
+    fn the_open_hit_test_needs_the_paint_width_not_a_stale_saved_one() {
+        ui::set_dpi(192);
+        let mut sh = Sheet::new("工作");
+        sh.scale = 125;
+        sh.items = (0..9).map(|k| format!("I{k}")).collect();
+        // a fence widened to 1200 px (6 columns) whose saved width lagged at the 640 px new-fence default (3 columns)
+        let (live, stale) = (1200, 640);
+        let (x, y, cw, ch) = icon_slot(8, live, sh.scale);
+        let tail = POINT { x: x + cw / 2, y: y + ch / 2 };
+        assert_eq!(item_at(tail, &sh, live, 9), Some(8), "the paint width resolves the tail icon to itself");
+        assert_eq!(item_at(tail, &sh, stale, 9), Some(5), "a stale saved width opens another file: the double click must hit-test the live client width");
+        // sorting "healed" the drift through fit_min_width, snapping the fence to its 6-tab minimum: exactly 904 px at 192 DPI
+        assert_eq!(min_fence_width(6), 904);
+        assert!(stale < min_fence_width(6) && min_fence_width(6) < live, "the minimum sits between the stale and the live width, so the sort both healed the click and resized the fence");
+    }
+
+    #[test]
     fn sheet_sort_matches_desktop_rules_and_mirror_order_round_trips() {
         let base = std::env::temp_dir().join(format!("winrust-fence-sort-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
@@ -684,4 +731,87 @@
         assert!(!refresh_sheet_folder(&mut back_sh), "folder polling preserves the saved manual order");
         assert_eq!(back_sh.items, order);
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn item_hit_testing_ignores_blank_space_in_icon_and_list_views() {
+        ui::set_dpi(96);
+        let mut sh = Sheet::new("Fence 1");
+        sh.items = vec!["a.txt".into()];
+        let w = 340;
+        let (x, y, cw, ch) = icon_slot(0, w, sh.scale);
+        let ipx = sc(sh.px());
+        // Icon view: center of the icon hits, far side/corner blank space misses
+        assert_eq!(item_at(POINT { x: x + cw / 2, y: y + sc(4) + ipx / 2 }, &sh, w, 1), Some(0));
+        assert_eq!(item_at(POINT { x: x + 1, y: y + 1 }, &sh, w, 1), None);
+        assert_eq!(item_at(POINT { x: x + cw - 1, y: y + ch - 1 }, &sh, w, 1), None);
+        assert_eq!(item_at(POINT { x: w - 20, y: y + sc(4) + ipx / 2 }, &sh, w, 1), None);
+
+        // List view: clicking on the icon/label hits, clicking trailing blank space on the right misses
+        sh.view = View::List;
+        let (ly, lh) = list_slot(0);
+        assert_eq!(item_at(POINT { x: PAD + sc(28), y: ly + lh / 2 }, &sh, w, 1), Some(0));
+        assert_eq!(item_at(POINT { x: w - PAD - 4, y: ly + lh / 2 }, &sh, w, 1), None);
+    }
+
+    #[test]
+    fn active_tab_visual_helpers_distinguish_multi_sheet_tabs() {
+        let c = Colors {
+            body: 0x001E_1816,
+            tab: 0x002B_2523,
+            tab_active: 0x0052_4D4B,
+            accent: 0x00FA_A560,
+            text: 0x00FF_FFFF,
+            dim: 0x0090_9090,
+            line: 0x0040_4040,
+            dark: true,
+        };
+        let active_multi = tab_fill_argb(&c, 96, true, true, false);
+        let inactive_multi = tab_fill_argb(&c, 96, false, true, false);
+        assert!(
+            (active_multi >> 24) > (inactive_multi >> 24),
+            "active tab pill should have stronger opacity than inactive tabs in multi-sheet fences"
+        );
+        assert_eq!(tab_text_color(&c, true, true, false), c.text);
+        assert_ne!(tab_text_color(&c, false, true, false), c.text);
+        assert_eq!(tab_text_color(&c, true, false, false), c.text);
+
+        let tab = RECT { left: 10, top: 4, right: 90, bottom: 28 };
+        let ind = tab_indicator_rect(tab, true, true, false).expect("multi-sheet active tab gets an accent indicator");
+        assert!(ind.left > tab.left && ind.right < tab.right);
+        assert_eq!(ind.bottom, tab.bottom);
+        assert!(ind.bottom > ind.top);
+        assert!(tab_indicator_rect(tab, false, true, false).is_none());
+        assert!(tab_indicator_rect(tab, true, false, false).is_none());
+        assert!(tab_indicator_rect(tab, true, true, true).is_none());
+    }
+
+    #[test]
+    fn move_snapping_aligns_edges_within_threshold_and_preserves_size() {
+        let r = RECT { left: 206, top: 95, right: 506, bottom: 295 };
+        let snapped = snap_move_rect(r, &[0, 200, 1920], &[0, 100, 1040], 10);
+        assert_eq!((snapped.left, snapped.top, snapped.right, snapped.bottom), (200, 100, 500, 300));
+
+        // Right/bottom edges snap too while keeping width and height intact.
+        let r2 = RECT { left: 1612, top: 834, right: 1912, bottom: 1034 };
+        let snapped2 = snap_move_rect(r2, &[0, 1920], &[0, 1040], 10);
+        assert_eq!((snapped2.left, snapped2.top, snapped2.right, snapped2.bottom), (1620, 840, 1920, 1040));
+
+        // Beyond threshold: untouched.
+        let far = RECT { left: 250, top: 250, right: 550, bottom: 450 };
+        let same = snap_move_rect(far, &[0, 200, 1920], &[0, 100, 1040], 10);
+        assert_eq!((same.left, same.top, same.right, same.bottom), (250, 250, 550, 450));
+    }
+
+    #[test]
+    fn sizing_snapping_only_moves_dragged_edges_and_respects_minimums() {
+        // Dragging bottom-right corner snaps right & bottom only, leaving left & top untouched.
+        let mut r = RECT { left: 105, top: 104, right: 394, bottom: 293 };
+        snap_sizing_rect(&mut r, WMSZ_BOTTOMRIGHT, &[100, 400], &[100, 300], 10, 120, 80);
+        assert_eq!((r.left, r.top, r.right, r.bottom), (105, 104, 400, 300));
+
+        // Never shrinks below min_w/min_h even when a snap target lies inside the minimum.
+        let mut tight = RECT { left: 100, top: 100, right: 222, bottom: 182 };
+        snap_sizing_rect(&mut tight, WMSZ_BOTTOMRIGHT, &[215], &[175], 10, 120, 80);
+        assert_eq!((tight.right, tight.bottom), (222, 182));
     }
