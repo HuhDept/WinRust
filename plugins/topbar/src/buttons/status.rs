@@ -138,8 +138,8 @@ pub(crate) fn refresh_status() {
         if should_poll_native_toast_host(n, shell_changed) {
             NATIVE_TOAST_HOST.store(detect_native_toast_host(), Relaxed);
         }
-        if n % 10 == 0 {
-            RTASKMGR_INSTALLED.store(i18n::shortcuts::Tool::TaskMgr.is_installed(), Relaxed);
+        if n.is_multiple_of(10) {
+            refresh_rtaskmgr_installed();
         }
         let shell_exp = SHELL_EXPLORER.load(Relaxed);
         let native_host = NATIVE_TOAST_HOST.load(Relaxed);

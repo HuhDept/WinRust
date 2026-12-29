@@ -30,7 +30,7 @@ pub(crate) fn tm_leftovers() -> bool {
 pub(crate) fn should_repair_tm_debugger(current: Option<&str>, expected: &str) -> bool {
     match current.map(str::trim).filter(|s| !s.is_empty()) {
         None => true,
-        Some(cur) => cur.to_ascii_lowercase().contains("rtaskmgr") && !cur.eq_ignore_ascii_case(expected),
+        Some(cur) => cur.to_ascii_lowercase().contains("rtaskmgr-win32.exe") && !cur.eq_ignore_ascii_case(expected),
     }
 }
 
@@ -155,5 +155,6 @@ mod tests {
         assert!(!should_repair_tm_debugger(Some(expected), expected));
         assert!(!should_repair_tm_debugger(Some(r#""c:\program files\rtaskmgr\rtaskmgr-win32.exe""#), expected));
         assert!(!should_repair_tm_debugger(Some(r#""C:\Tools\procexp64.exe""#), expected));
+        assert!(!should_repair_tm_debugger(Some(r#""C:\Tools\rtaskmgr-wrapper.exe""#), expected));
     }
 }

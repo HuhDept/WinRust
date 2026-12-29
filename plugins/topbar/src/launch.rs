@@ -29,6 +29,11 @@ pub(crate) fn taskmgr_exe() -> Option<PathBuf> {
     exe.is_file().then_some(exe)
 }
 
+/// Refreshes the cached `rtaskmgr-win32` presence flag off the keyboard hook thread.
+pub(crate) fn refresh_rtaskmgr_installed() {
+    RTASKMGR_INSTALLED.store(taskmgr_exe().is_some(), Relaxed);
+}
+
 /// Opens `rtaskmgr-win32.exe` directly when installed (even if IFEO was stripped), falling back to stock Task Manager.
 pub(crate) unsafe fn open_taskmgr() {
     if let Some(exe) = taskmgr_exe() {
@@ -36,8 +41,7 @@ pub(crate) unsafe fn open_taskmgr() {
         open(&wide(&exe.to_string_lossy()));
     } else {
         RTASKMGR_INSTALLED.store(false, Relaxed);
-        let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
-        open(&wide(&format!(r"{root}\System32\taskmgr.exe")));
+        open(&wide(&winrust_common::launch::system_program("taskmgr.exe")));
     }
 }
 
