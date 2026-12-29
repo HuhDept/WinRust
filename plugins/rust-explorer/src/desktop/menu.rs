@@ -222,7 +222,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         }
         7 => return set_icons_hidden(!icons_hidden()), // the list is still filled: no reload (#267)
         601..=607 if !desk() => return smart::command(h, id as usize),
-        46 => { calc_dir_folder_sizes(h, false, None); return; }
+        46 => { calc_dir_folder_sizes(h, false, None, true); return; }
         47 => {
             flip_marker(&auto_sizes_marker());
             if auto_sizes_marker().exists() {
@@ -301,7 +301,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         _ => {}
     }
     if id != 0 { reload_kept(h); }
-    if id == 23 && !desk() { calc_dir_folder_sizes(h, true, None); }
+    if id == 23 && !desk() { calc_dir_folder_sizes(h, true, None, false); }
 }
 
 #[cfg(test)]

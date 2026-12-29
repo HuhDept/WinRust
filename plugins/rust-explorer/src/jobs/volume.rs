@@ -49,8 +49,20 @@ fn seek_probe(p: &Path) -> Option<bool> {
     }
 }
 
+#[cfg(test)]
+static TEST_HDD_PATH: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+#[cfg(test)]
+pub(crate) fn force_seek_penalty(path: Option<&Path>) {
+    *TEST_HDD_PATH.lock().unwrap_or_else(|e| e.into_inner()) = path.map(Path::to_path_buf);
+}
+
 /// Whether the volume of `p` is a spinning disk (seeking costs time: avoid parallel I/O and background tree walks).
 pub(crate) fn seek_penalty(p: &Path) -> bool {
+    #[cfg(test)]
+    if TEST_HDD_PATH.lock().ok().and_then(|g| g.clone()).is_some_and(|f| p.starts_with(f)) {
+        return true;
+    }
     seek_probe(p) == Some(true)
 }
 

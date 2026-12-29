@@ -268,7 +268,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         Ok(sh::MenuChoice::Custom(MENU_LOCATION_WIN)) => if let Some(t) = loc_target { show_in_new_window(&t) },
         Ok(sh::MenuChoice::Custom(MENU_CALC_SIZE)) => {
             let items = ST.with_borrow(|st| folder_names_for(dir, &st.rows, paths));
-            if !items.is_empty() { folder_sizes(h, dir.to_path_buf(), items, None); }
+            if !items.is_empty() { folder_sizes(h, dir.to_path_buf(), items, None, true); }
         }
         Ok(sh::MenuChoice::Custom(MENU_CHECKSUM)) => checksum::start(paths[0].clone()),
         Ok(sh::MenuChoice::Custom(MENU_SHORTCUT)) => {

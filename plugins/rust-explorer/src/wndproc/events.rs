@@ -182,6 +182,10 @@ pub(super) unsafe fn on_timer(h: HWND, wp: WPARAM) -> Option<LRESULT> {
             w if w == navigate::ejected::EJECT_TIMER => { navigate::ejected::close(h); return Some(0); }
             w if w == navigate::zoom::ZOOM_TIMER => { navigate::zoom::commit_zoom(h); return Some(0); }
             w if w == navigate::zoom::ZOOM_SAVE_TIMER => { navigate::zoom::flush_zoom_save(h); return Some(0); }
+            w if w == crate::finding::SKIP_NOTICE_TIMER => {
+                crate::finding::size_skip_expired(h);
+                return Some(0);
+            }
             w if w == RESORT_TIMER => {
                 KillTimer(h, RESORT_TIMER);
                 let col = SORT_COL.load(Relaxed);

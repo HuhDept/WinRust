@@ -58,6 +58,7 @@ pub(crate) const WM_DROP_TRANSFER: u32 = WM_APP + 55; // OLE IDropTarget::Drop -
 pub(crate) const WM_SIZE_OPTIONS: u32 = WM_APP + 57; // another Explorer window changed the size cache settings
 pub(crate) const WM_SIZE_RESULTS: u32 = WM_APP + 58; // a batch of folder sizes is ready for this generation
 pub(crate) const WM_SHELL_BADGES: u32 = WM_APP + 59; // shell associations or overlay images changed: drop badge caches
+pub(crate) const WM_SIZE_SKIPPED: u32 = WM_APP + 60; // an explicit folder-size request skipped folders on an HDD
 
 /// Typed handle for a `WM_APP` message whose `WPARAM` carries an owned `Box<T>`.
 pub(crate) struct Msg<T> {
@@ -324,6 +325,8 @@ mod tests {
             ("WM_THUMB_ICON", WM_THUMB_ICON),
             ("WM_SIZE_OPTIONS", WM_SIZE_OPTIONS),
             ("WM_SIZE_RESULTS", WM_SIZE_RESULTS),
+            ("WM_SHELL_BADGES", WM_SHELL_BADGES),
+            ("WM_SIZE_SKIPPED", WM_SIZE_SKIPPED),
         ];
         let mut seen = HashSet::new();
         for &(name, id) in ids {

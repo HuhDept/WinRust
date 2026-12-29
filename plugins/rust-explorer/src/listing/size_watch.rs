@@ -56,7 +56,7 @@ fn current() -> Option<Arc<Watch>> {
 pub(super) fn start(h: HWND, dir: &Path) {
     if !dir.is_absolute() || super::poll::network_path(dir, ui::known_local_drive) != Some(false) { return; }
     if current().is_some() {
-        calc_dir_folder_sizes(h, true, Some(AUTO_SIZE_MAX_DIRS));
+        calc_dir_folder_sizes(h, true, Some(AUTO_SIZE_MAX_DIRS), false);
         return;
     }
     if !ST.with_borrow(|st| st.rows.iter().chain(st.hidden.iter().flatten()).any(|row| row.dir && !row.hdr)) { return; }
@@ -77,7 +77,7 @@ pub(super) fn start(h: HWND, dir: &Path) {
 pub(crate) fn ready(h: HWND, era: u32) {
     if era == dir_size_era() && !ui::searching() && !ST.with_borrow(|s| s.thumbs)
         && auto_sizes_marker().exists() {
-        calc_dir_folder_sizes(h, true, Some(AUTO_SIZE_MAX_DIRS));
+        calc_dir_folder_sizes(h, true, Some(AUTO_SIZE_MAX_DIRS), false);
     }
 }
 
@@ -102,7 +102,7 @@ pub(super) fn refresh(h: HWND, dir: &Path) {
         }
     });
     if !later.is_empty() && let Ok(mut lock) = watch.dirty.lock() { lock.names.extend(later); }
-    if !items.is_empty() { folder_sizes(h, dir.into(), items, Some(AUTO_SIZE_MAX_DIRS)); }
+    if !items.is_empty() { folder_sizes(h, dir.into(), items, Some(AUTO_SIZE_MAX_DIRS), false); }
 }
 
 #[cfg(test)]

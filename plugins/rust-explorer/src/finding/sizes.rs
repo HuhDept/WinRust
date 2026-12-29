@@ -7,6 +7,7 @@ use super::*;
 use super::local::{Listed, scan_dir, scan_entries, walkable, wide_path};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, atomic::{AtomicU32, AtomicU64, Ordering::{AcqRel, Acquire}}};
+use std::time::{Duration, Instant};
 
 // Navigating or closing an Explorer test window cancels all walks in this process.
 // Serialize those tests with the live NTFS tests, which also share a volume journal.
@@ -22,10 +23,87 @@ pub(crate) fn cancel_dir_sizes() {
     smart::clear_previews();
 }
 
+pub(crate) const SKIP_NOTICE_TIMER: usize = 23;
+const SKIP_NOTICE_MS: u32 = 5000;
+
+fn report_size_skip(era: u32, name: &str, time: u64, capped: bool, hw: usize) {
+    if dir_size_era() != era { return; }
+    let posted = inflight().lock().ok().is_some_and(|mut st| st.report_skip(era, name, time, capped));
+    if posted && hw != 0 { unsafe { PostMessageW(hw as HWND, wm::WM_SIZE_SKIPPED, 0, 0); } }
+}
+
+pub(crate) fn size_skip_notice() -> bool {
+    let era = dir_size_era();
+    inflight().lock().ok().is_some_and(|st| st.era == era && st.notice_active())
+}
+
+pub(crate) fn size_skip_shown(h: HWND) {
+    let era = dir_size_era();
+    let first = inflight().lock().ok().is_some_and(|mut st| st.show_notice(era, Instant::now()));
+    if first && !h.is_null() {
+        unsafe {
+            SetTimer(h, SKIP_NOTICE_TIMER, SKIP_NOTICE_MS, None);
+            ui::status_dirty(h);
+        }
+    }
+}
+
+fn handle_skip_timer(h: HWND, now: Instant) {
+    let era = dir_size_era();
+    let action = inflight().lock().ok().map_or(SkipTimer::Stop, |mut st| st.on_timer(era, now));
+    if h.is_null() { return; }
+    unsafe {
+        match action {
+            SkipTimer::Stop => { KillTimer(h, SKIP_NOTICE_TIMER); }
+            SkipTimer::Wait(delay) => {
+                let ms = delay.as_millis().clamp(1, u128::from(u32::MAX)) as u32;
+                SetTimer(h, SKIP_NOTICE_TIMER, ms, None);
+            }
+            SkipTimer::Expired => {
+                KillTimer(h, SKIP_NOTICE_TIMER);
+                ui::status_dirty(h);
+            }
+        }
+    }
+}
+
+pub(crate) fn size_skip_expired(h: HWND) { handle_skip_timer(h, Instant::now()); }
+
+pub(crate) fn size_skip_text() -> Option<String> {
+    size_skip_notice().then(|| t!("Размеры папок пропущены на этом жёстком диске (HDD), чтобы не замедлять работу",
+        "Folder sizes were skipped on this HDD to avoid slow seeks",
+        ar: "تم تخطي أحجام المجلدات على محرك الأقراص الصلبة (HDD) لتجنب البحث البطيء",
+        ja: "遅いシークを避けるため、この HDD ではフォルダーのサイズをスキップしました",
+        pt: "Tamanhos das pastas ignorados neste HDD para evitar buscas lentas",
+        zh: "为避免缓慢寻道，已跳过此 HDD 上的文件夹大小",
+        cs: "Velikosti složek byly na tomto HDD přeskočeny, aby se předešlo pomalému hledání",
+        es: "Se omitieron los tamaños de las carpetas en este HDD para evitar búsquedas lentas",
+        de: "Ordnergrößen wurden auf dieser Festplatte (HDD) übersprungen, um langsame Suchzugriffe zu vermeiden",
+        fr: "La taille des dossiers a été ignorée sur ce disque dur (HDD) pour éviter des recherches lentes",
+        tr: "Yavaş aramaları önlemek için bu HDD'de klasör boyutları atlandı",
+        tw: "為避免緩慢搜尋，已略過此 HDD 上的資料夾大小",
+        ko: "느린 탐색을 피하기 위해 이 HDD에서 폴더 크기를 건너뛰었습니다",
+        uk: "Розміри тек пропущено на цьому жорсткому диску (HDD), щоб уникнути повільних пошуків",
+        pl: "Rozmiary folderów pominięto na tym dysku HDD, aby uniknąć powolnych wyszukiwań").to_string())
+}
+
 pub(crate) const AUTO_SIZE_MAX_DIRS: usize = 5_000;
 pub(super) const MAX_QUEUED_CHUNKS: usize = 128;
 
+#[cfg(test)]
+thread_local! {
+    static TEST_SIZE_STRATEGY: std::cell::Cell<Option<(bool, bool)>> = const { std::cell::Cell::new(None) };
+}
+
+fn smart_folder_sizes_enabled() -> bool {
+    #[cfg(test)]
+    if let Some((smart, _)) = TEST_SIZE_STRATEGY.with(|c| c.get()) { return smart; }
+    smart::enabled()
+}
+
 pub(crate) fn everything_sizes_enabled() -> bool {
+    #[cfg(test)]
+    if let Some((_, index)) = TEST_SIZE_STRATEGY.with(|c| c.get()) { return index; }
     winrust_common::reg::get_dword(r"HKCU\Software\WinRust\Enhancements", "IndexSizes") == Some(1)
 }
 
@@ -50,26 +128,85 @@ pub(super) fn can_spill(pending_len: usize, idle: usize, queued_chunks: usize) -
     pending_len >= SPILL && idle > 0 && queued_chunks < MAX_QUEUED_CHUNKS
 }
 
-struct Work { time: u64, capped: bool, running: bool }
-struct InFlight { era: u32, active: HashMap<String, Work> }
+struct Work { time: u64, capped: bool, running: bool, request: u32 }
+enum SkipTimer { Stop, Wait(Duration), Expired }
+#[derive(Default)]
+struct InFlight { era: u32, active: HashMap<String, Work>, next_request: u32, current_request: u32, notice_request: u32, notice_deadline: Option<Instant> }
+
+impl InFlight {
+    fn sync_era(&mut self, era: u32) {
+        if self.era != era {
+            self.era = era;
+            self.active.clear();
+            self.current_request = 0;
+            self.notice_request = 0;
+            self.notice_deadline = None;
+        }
+    }
+
+    fn begin_explicit(&mut self, era: u32) -> (u32, bool) {
+        self.sync_era(era);
+        let had_notice = self.notice_active();
+        self.next_request = self.next_request.wrapping_add(1);
+        if self.next_request == 0 { self.next_request = 1; }
+        self.current_request = self.next_request;
+        self.notice_request = 0;
+        self.notice_deadline = None;
+        (self.current_request, had_notice)
+    }
+
+    fn claim_or_bind(&mut self, era: u32, name: &str, time: u64, capped: bool, request: u32) -> bool {
+        self.sync_era(era);
+        if let Some(w) = self.active.get_mut(name) && w.time == time && (w.capped == capped || !w.capped) {
+            if request != 0 { w.request = request; }
+            return false;
+        }
+        self.active.insert(name.to_owned(), Work { time, capped, running: true, request });
+        true
+    }
+
+    fn report_skip(&mut self, era: u32, name: &str, time: u64, capped: bool) -> bool {
+        if self.era != era { return false; }
+        let Some(w) = self.active.get(name) else { return false };
+        if w.time != time || w.capped != capped || w.request == 0 || w.request != self.current_request { return false; }
+        if self.notice_request == w.request { return false; }
+        self.notice_request = w.request;
+        self.notice_deadline = None;
+        true
+    }
+
+    fn show_notice(&mut self, era: u32, now: Instant) -> bool {
+        if self.era != era || !self.notice_active() || self.notice_deadline.is_some() { return false; }
+        self.notice_deadline = Some(now + Duration::from_millis(SKIP_NOTICE_MS as u64));
+        true
+    }
+
+    fn on_timer(&mut self, era: u32, now: Instant) -> SkipTimer {
+        if self.era != era || !self.notice_active() { return SkipTimer::Stop; }
+        let Some(deadline) = self.notice_deadline else { return SkipTimer::Stop; };
+        if now < deadline { return SkipTimer::Wait(deadline.duration_since(now)); }
+        self.clear_notice();
+        SkipTimer::Expired
+    }
+
+    fn notice_active(&self) -> bool {
+        self.notice_request != 0 && self.notice_request == self.current_request
+    }
+
+    fn clear_notice(&mut self) {
+        self.notice_request = 0;
+        self.notice_deadline = None;
+    }
+}
 
 fn inflight() -> &'static Mutex<InFlight> {
     static ACTIVE: OnceLock<Mutex<InFlight>> = OnceLock::new();
-    ACTIVE.get_or_init(|| Mutex::new(InFlight { era: 0, active: HashMap::new() }))
+    ACTIVE.get_or_init(|| Mutex::new(InFlight::default()))
 }
 
+#[cfg(test)]
 pub(super) fn claim_inflight(era: u32, name: &str, time: u64, capped: bool) -> bool {
-    let Ok(mut st) = inflight().lock() else { return true };
-    if st.era != era {
-        st.era = era;
-        st.active.clear();
-    }
-    match st.active.get(name) {
-        Some(w) if w.time == time && (w.capped == capped || !w.capped) => return false,
-        _ => {}
-    }
-    st.active.insert(name.to_owned(), Work { time, capped, running: true });
-    true
+    inflight().lock().map_or(true, |mut st| st.claim_or_bind(era, name, time, capped, 0))
 }
 
 pub(super) fn clear_inflight(era: u32, name: &str, time: u64, capped: bool) {
@@ -130,12 +267,12 @@ pub(crate) fn can_calc_folder_sizes(dir: &Path) -> bool {
 /// `max_dirs` caps auto-walks so huge trees bail out blank instead of saturating disk I/O.
 /// The default walks with FindFirstFileEx (no MFT, no cache); a spinning HDD is skipped so walking folders does
 /// not saturate mechanical disks with recursive seeks.
-pub(crate) fn folder_sizes(h: HWND, dir: PathBuf, items: Vec<(String, u64)>, max_dirs: Option<usize>) {
+pub(crate) fn folder_sizes(h: HWND, dir: PathBuf, items: Vec<(String, u64)>, max_dirs: Option<usize>, explicit: bool) {
     // a running copy or delete job is using the disks: do not add folder-size walks on top of it
     if items.is_empty() || !can_calc_folder_sizes(&dir) { return; }
     // Recheck the actual queued directory and strategy, even if the view or setting changed.
     let index_only = !allow_walk(&dir, max_dirs.is_some());
-    if smart::enabled() {
+    if smart_folder_sizes_enabled() {
         if index_only { return; }
         return smart::schedule(h, dir, items, max_dirs);
     }
@@ -178,7 +315,10 @@ pub(crate) fn folder_sizes(h: HWND, dir: PathBuf, items: Vec<(String, u64)>, max
                             // An unavailable or incomplete index must never trigger a whole-drive walk.
                             if !allow_walk(&dir, flight.capped) { continue; }
                             // Probing the volume can block. Keep it off the UI thread and skip HDDs before stat-ing subfolders.
-                            if jobs::seek_penalty(&dir) { continue; }
+                            if jobs::seek_penalty(&dir) {
+                                report_size_skip(flight.era, &flight.name, flight.time, flight.capped, hw);
+                                continue;
+                            }
                             if !use_index && !walkable(&folder) { continue; }
                             let era = flight.era;
                             let (bytes, subs) = match scan_dir(&wide_path(&folder), &mut budget, &|| dir_size_era() != era) {
@@ -203,12 +343,16 @@ pub(crate) fn folder_sizes(h: HWND, dir: PathBuf, items: Vec<(String, u64)>, max
     let dir = Arc::new(dir);
     let era = dir_size_era();
     let capped = max_dirs.is_some();
+    let Ok(mut st) = inflight().lock() else { return };
+    let (request, had_notice) = if explicit { st.begin_explicit(era) } else { (0, false) };
     let mut queued = Vec::new();
     for (name, time) in items {
-        if claim_inflight(era, &name, time, capped) {
+        if st.claim_or_bind(era, &name, time, capped, request) {
             queued.push(Job::Root { flight: Flight { era, name, time, capped }, hw: h as usize, dir: dir.clone(), max_dirs, use_index });
         }
     }
+    drop(st);
+    if had_notice && !h.is_null() { unsafe { KillTimer(h, SKIP_NOTICE_TIMER); ui::status_dirty(h); } }
     if queued.is_empty() { return; }
     if let Ok(mut q) = pool.q.lock() {
         q.roots.extend(queued);
@@ -328,5 +472,161 @@ mod index_tests {
         }
         fs::remove_dir_all(root).unwrap();
         assert_eq!(size, Some(9));
+    }
+}
+
+#[cfg(test)]
+mod skip_tests {
+    use super::*;
+    use std::{env, fs, time::{Duration, Instant}};
+
+    struct StrategyGuard;
+    impl StrategyGuard {
+        fn new(smart: bool, index: bool) -> Self {
+            TEST_SIZE_STRATEGY.with(|c| c.set(Some((smart, index))));
+            Self
+        }
+    }
+    impl Drop for StrategyGuard {
+        fn drop(&mut self) { TEST_SIZE_STRATEGY.with(|c| c.set(None)); }
+    }
+
+    struct ForcedHdd;
+    impl ForcedHdd {
+        fn new(p: &Path) -> Self {
+            jobs::force_seek_penalty(Some(p));
+            Self
+        }
+    }
+    impl Drop for ForcedHdd {
+        fn drop(&mut self) { jobs::force_seek_penalty(None); }
+    }
+
+    fn temp_case(tag: &str) -> PathBuf {
+        for i in 0..1000 {
+            let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+            let p = env::temp_dir().join(format!("wr-explorer-{tag}-{}-{nanos}-{i}", std::process::id()));
+            if fs::create_dir(&p).is_ok() { return p; }
+        }
+        panic!("could not create a unique temp test directory");
+    }
+
+    fn wait_until(mut f: impl FnMut() -> bool, deadline: Instant) -> bool {
+        while !f() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        f()
+    }
+
+    #[test]
+    fn explicit_seek_skip_reports_status_and_leaves_sizes_unknown() {
+        let _guard = SIZE_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        let _strategy = StrategyGuard::new(false, false);
+        let dir = temp_case("size-skip");
+        fs::create_dir(dir.join("one")).unwrap();
+        let _hdd = ForcedHdd::new(&dir);
+        cancel_dir_sizes();
+        let era = dir_size_era();
+        ST.with_borrow_mut(|st| {
+            st.dir = dir.clone();
+            st.rows = vec![Row { avail: 0, display_date: None, name: "one".into(), dir: true, size: SIZE_UNKNOWN, time: 1, icon: 0, thumb: 0, hdr: false, grp: -1 }];
+        });
+        calc_dir_folder_sizes(ptr::null_mut(), true, None, true);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        assert!(wait_until(size_skip_notice, deadline), "explicit HDD skip must report status");
+        assert!(wait_until(|| !folder_size_running(era, "one", 1), deadline), "worker must finish");
+        ST.with_borrow(|st| assert_eq!(st.rows[0].size, SIZE_UNKNOWN, "skip must not set a size"));
+        size_skip_shown(ptr::null_mut());
+        handle_skip_timer(ptr::null_mut(), Instant::now() + Duration::from_secs(6));
+        assert!(!size_skip_notice(), "the brief notice must expire");
+        assert!(size_skip_text().is_none());
+        calc_dir_folder_sizes(ptr::null_mut(), true, None, true);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        assert!(wait_until(size_skip_notice, deadline), "a fresh explicit request reports again");
+        cancel_dir_sizes();
+        assert!(!size_skip_notice(), "stale navigation must drop the status");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn automatic_and_sort_skips_do_not_report_status() {
+        let _guard = SIZE_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        let _strategy = StrategyGuard::new(false, false);
+        let dir = temp_case("size-skip-auto");
+        fs::create_dir(dir.join("one")).unwrap();
+        let _hdd = ForcedHdd::new(&dir);
+        cancel_dir_sizes();
+        let era = dir_size_era();
+        ST.with_borrow_mut(|st| {
+            st.dir = dir.clone();
+            st.rows = vec![Row { avail: 0, display_date: None, name: "one".into(), dir: true, size: SIZE_UNKNOWN, time: 1, icon: 0, thumb: 0, hdr: false, grp: -1 }];
+        });
+        calc_dir_folder_sizes(ptr::null_mut(), true, None, false);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        assert!(wait_until(|| !folder_size_running(era, "one", 1), deadline), "worker must finish");
+        assert!(!size_skip_notice(), "automatic and sort skips must not show status");
+        ST.with_borrow(|st| assert_eq!(st.rows[0].size, SIZE_UNKNOWN, "skip must not set a size"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn explicit_request_binds_to_matching_inflight_work_only() {
+        let era = 42;
+        let mut st = InFlight::default();
+        assert!(st.claim_or_bind(era, "sorted", 1, false, 0));
+        assert!(st.claim_or_bind(era, "other", 1, false, 0));
+        let (req, had_notice) = st.begin_explicit(era);
+        assert!(!had_notice);
+        assert!(!st.claim_or_bind(era, "sorted", 1, false, req), "matching work is reused");
+        assert!(st.claim_or_bind(era, "fresh", 1, false, req), "unmatched work is queued");
+        assert!(!st.report_skip(era, "other", 1, false), "unrelated automatic work must stay silent");
+        assert!(st.report_skip(era, "sorted", 1, false), "matched in-flight skip reports");
+        assert!(st.notice_active());
+        assert!(!st.report_skip(era, "fresh", 1, false), "one request reports at most once");
+    }
+
+    #[test]
+    fn older_skip_cannot_replace_newer_notice() {
+        let era = 43;
+        let mut st = InFlight::default();
+        let (old, _) = st.begin_explicit(era);
+        assert!(st.claim_or_bind(era, "old", 1, false, old));
+        let (new, had_notice) = st.begin_explicit(era);
+        assert!(!had_notice);
+        assert!(st.claim_or_bind(era, "new", 1, false, new));
+        assert!(st.report_skip(era, "new", 1, false));
+        assert!(st.notice_active());
+        assert!(!st.report_skip(era, "old", 1, false), "an older worker cannot replace the newer notice");
+        assert!(st.notice_active());
+        assert!(!st.claim_or_bind(era, "old", 1, false, new), "new request can bind the same work");
+        assert!(!st.report_skip(era, "old", 1, false), "the request already reported once");
+        st.clear_notice();
+        assert!(!st.notice_active());
+    }
+
+    #[test]
+    fn stale_timer_does_not_expire_newer_notice() {
+        let era = 44;
+        let t0 = Instant::now();
+        let mut st = InFlight::default();
+        let (old, _) = st.begin_explicit(era);
+        assert!(st.claim_or_bind(era, "one", 1, false, old));
+        assert!(st.report_skip(era, "one", 1, false));
+        assert!(st.show_notice(era, t0));
+        assert!(!st.show_notice(era, t0 + Duration::from_secs(1)), "a duplicate message must not extend the notice");
+        let (new, had_notice) = st.begin_explicit(era);
+        assert!(had_notice);
+        assert!(!st.claim_or_bind(era, "one", 1, false, new));
+        assert!(st.report_skip(era, "one", 1, false));
+        let t1 = t0 + Duration::from_millis(4_000);
+        assert!(st.show_notice(era, t1));
+        assert!(!st.show_notice(era, t1), "only the first message starts the notice");
+        match st.on_timer(era, t0 + Duration::from_millis(5_000)) {
+            SkipTimer::Wait(delay) => assert!(delay > Duration::from_millis(3_900) && delay <= Duration::from_secs(4)),
+            _ => panic!("an old timer must not expire the newer notice"),
+        }
+        assert!(st.notice_active());
+        assert!(matches!(st.on_timer(era, t1 + Duration::from_millis(5_000)), SkipTimer::Expired));
+        assert!(!st.notice_active());
     }
 }

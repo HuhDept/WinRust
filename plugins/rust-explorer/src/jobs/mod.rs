@@ -263,6 +263,8 @@ use under::Under;
 pub use volume::{copy};
 pub(crate) use volume::{clear_seek_cache, drive_slot, seek_penalty, long_path};
 #[cfg(test)]
+pub(crate) use volume::force_seek_penalty;
+#[cfg(test)]
 use volume::{BIG, SEEK_CACHE, copy_file, copy_product};
 pub use walk::{free_name, can_fast_copy, clashes, is_folder_link, writable, same_volume};
 pub(crate) use walk::{JobDone, is_itself};

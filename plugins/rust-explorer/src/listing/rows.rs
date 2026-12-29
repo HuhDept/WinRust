@@ -91,7 +91,7 @@ pub(crate) fn sort_column(h: HWND, list: HWND, c: usize, asc: bool) {
     if !search_live() { pictures::renumber(); }
     if ST.with_borrow(|st| st.thumbs) && !viewmode::list() { unsafe { ui::thumb_spacing(list) }; } // rows moved: fit their labels again
     put(list, LVM_REDRAWITEMS, 0, n as isize - 1);
-    if c == 3 && !desk() { calc_dir_folder_sizes(h, true, None); }
+    if c == 3 && !desk() { calc_dir_folder_sizes(h, true, None, false); }
     if !desk() { unsafe { ui::status_dirty(h) }; } // it names the sort order
 }
 
@@ -256,7 +256,7 @@ pub(crate) fn folder_names_for(dir: &Path, rows: &[Row], paths: &[PathBuf]) -> V
 }
 
 /// Starts folder-size walks for the current listing (`unknown_only`: skip folders with a known size).
-pub(crate) fn calc_dir_folder_sizes(h: HWND, unknown_only: bool, max_dirs: Option<usize>) {
+pub(crate) fn calc_dir_folder_sizes(h: HWND, unknown_only: bool, max_dirs: Option<usize>, explicit: bool) {
     let (dir, items) = ST.with_borrow(|st| {
         let items: Vec<(String, u64)> = st.rows.iter().chain(st.hidden.iter().flatten())
             .filter(|r| r.dir && !r.hdr && (!unknown_only || r.size == SIZE_UNKNOWN))
@@ -264,7 +264,7 @@ pub(crate) fn calc_dir_folder_sizes(h: HWND, unknown_only: bool, max_dirs: Optio
             .collect();
         (st.dir.clone(), items)
     });
-    if !items.is_empty() { folder_sizes(h, dir, items, max_dirs); }
+    if !items.is_empty() { folder_sizes(h, dir, items, max_dirs, explicit); }
 }
 
 pub(crate) fn maybe_auto_calc_folder_sizes(h: HWND, dir: &Path) {
@@ -284,7 +284,7 @@ pub(crate) fn maybe_auto_calc_folder_sizes(h: HWND, dir: &Path) {
         indexed,
     ) {
         // The journal validates on demand. Never arm a recursive watcher on a drive root.
-        if journal || root { calc_dir_folder_sizes(h, true, Some(AUTO_SIZE_MAX_DIRS)); }
+        if journal || root { calc_dir_folder_sizes(h, true, Some(AUTO_SIZE_MAX_DIRS), false); }
         else { super::size_watch::start(h, dir); }
     }
 }

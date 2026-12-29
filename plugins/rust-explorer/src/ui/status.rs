@@ -12,6 +12,17 @@ pub(crate) unsafe fn margin_dirty(list: HWND) {
     InvalidateRect(parent, &rc(r.left - sc(LIST_MARGIN), r.top, r.left, r.bottom), 0);
 }
 
+fn status_left(
+    n: usize, sel: usize, bytes: u64, job: Option<String>, skipped: Option<String>, selected: impl Fn(usize) -> String,
+) -> String {
+    let left = match (sel, bytes) {
+        (0, _) => items_text(n),
+        (s, 0) => format!("{}  \u{00B7}  {}", items_text(n), selected(s)),
+        (s, b) => format!("{}  \u{00B7}  {}  \u{00B7}  {}", items_text(n), selected(s), size_text(b)),
+    };
+    job.or(skipped).unwrap_or(left)
+}
+
 /// Item / selection counts and the sort order, along the bottom edge.
 pub unsafe fn paint_status(h: HWND) {
     let mut ps: PAINTSTRUCT = std::mem::zeroed();
@@ -77,12 +88,7 @@ pub unsafe fn paint_status(h: HWND) {
     });
     if let Some((n, sel, bytes, drives)) = snap {
         let selected = |s: usize| tf!("выбрано: {}", "{} selected", ar: "تم تحديد {}", ja: "{} 個選択", pt: "{} selecionado(s)", zh: "已选择 {} 项", es: "{} seleccionados", de: "{} ausgewählt", fr: "{} élément(s) sélectionné(s)", tr: "{} seçili", tw: "已選取 {} 個項目", uk: "вибрано: {}", pl: "zaznaczono: {}", s);
-        let left = match (sel, bytes) {
-            (0, _) => items_text(n),
-            (s, 0) => format!("{}  \u{00B7}  {}", items_text(n), selected(s)),
-            (s, b) => format!("{}  \u{00B7}  {}  \u{00B7}  {}", items_text(n), selected(s), size_text(b)),
-        };
-        let left = crate::jobs::status_text().unwrap_or(left); // a copy, packing or unpacking in progress
+        let left = status_left(n, sel, bytes, crate::jobs::status_text(), crate::finding::size_skip_text(), selected);
         let by = [
             t!("Имя", "Name", ar: "الاسم", ja: "名前", pt: "Nome", zh: "名称", es: "Nombre", fr: "Nom", tr: "Ad", tw: "名稱", ko: "이름", uk: "Ім'я", de: "Name", pl: "Nazwa"),
             t!("Дата", "Date", ar: "التاريخ", ja: "日付", pt: "Data", zh: "日期", es: "Fecha", de: "Datum", tr: "Tarih", tw: "日期", ko: "날짜", uk: "Дата", pl: "Data"),
@@ -113,5 +119,19 @@ pub unsafe fn status_dirty(h: HWND) {
     if checks::on() { // the box over the list tells whether all are selected
         let hdr = ST.with(|c| c.try_borrow().map_or(ptr::null_mut(), |st| put(st.list, LVM_GETHEADER, 0, 0) as HWND));
         if !hdr.is_null() { InvalidateRect(hdr, ptr::null(), 0); }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{items_text, status_left};
+
+    #[test]
+    fn status_left_shows_skip_notice_for_selected_rows_and_restores_counts() {
+        let selected = |s| format!("{s} selected");
+        assert_eq!(status_left(5, 1, 10, Some("Copying".into()), Some("Skipped".into()), selected), "Copying");
+        assert_eq!(status_left(5, 1, 10, None, Some("Skipped".into()), selected), "Skipped");
+        assert!(status_left(5, 1, 10, None, None, selected).contains("1 selected"));
+        assert_eq!(status_left(5, 0, 0, None, None, selected), items_text(5));
     }
 }
