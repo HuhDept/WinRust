@@ -219,6 +219,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             barmon::apply();
             apply_main_scale(s);
             place(hwnd);
+            screen_dim::refresh_bounds();
             fs_update(hwnd);
         }
         WM_DISPLAYCHANGE => {
@@ -233,7 +234,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 second::clear_icons();
             }
             hide_taskbar_if_shown();
-            place(hwnd); fs_update(hwnd); // display mode changes can turn exclusive fullscreen on/off in place (Alt+Enter)
+            place(hwnd); screen_dim::refresh_bounds(); fs_update(hwnd); // display mode changes can turn exclusive fullscreen on/off in place (Alt+Enter)
         }
         // WM_DEVICECHANGE: DBT_DEVICEREMOVECOMPLETE / DBT_DEVICEREMOVEPENDING. Let the shell send NIM_DELETE first, then prune
         // any leftover Safely Remove icon once the last removable device is confirmed gone.
@@ -256,7 +257,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         WM_DESTROY => {
             taskbar::begin_shutdown();
             snapview::stop();
-            tiler::close(); always_on_top::cleanup(); dim::shutdown(hwnd); outside_click::shutdown(); // the tiled windows go back where they were
+            tiler::close(); always_on_top::cleanup(); dim::shutdown(hwnd); screen_dim::shutdown(); outside_click::shutdown(); // the tiled windows go back where they were
             liquid::stop(); shelf::release(); mac::release_unused();
             lang::stop(); desk_icons::reset(); popups::stop_desktop_watch();
             drop_target::uninstall(hwnd);

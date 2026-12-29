@@ -97,6 +97,15 @@ pub(in crate::fly::draw) unsafe fn paint_quick(dc: HDC, k: Kind, w: i32, h: i32,
             }
             y += 44;
         }
+        let dim = crate::screen_dim::level();
+        g(Act::DimToggle, r(24, y + 2, 60, y + 38), card, mix(card, pal().text, 0.08), sc(36));
+        SelectObject(dc, f_glyph);
+        crate::status::themes::control(dc, "\u{EC8A}", r(24, y, 60, y + 40), if dim > 0 { pal().accent } else { mix(pal().dim, icon_ink(), 0.5) }, DT_CENTER);
+        let drc = rs.iter().find(|(_, a)| *a == Act::DimSlide).unwrap().0;
+        track(dc, drc, crate::screen_dim::fraction(dim));
+        SelectObject(dc, f_semi);
+        text(dc, &format!("{dim}%"), RECT { left: drc.right - sc(SL_PCT_W), right: drc.right - sc(4), ..drc }, pal().dim, DT_RIGHT);
+        y += 44;
         g(Act::Mute, r(24, y + 2, 60, y + 38), card, mix(card, pal().text, 0.08), sc(36));
         SelectObject(dc, f_glyph);
         crate::status::themes::control(dc, if muted || vol == 0 { "\u{E74F}" } else { "\u{E767}" }, r(24, y, 60, y + 40), if muted { crate::paint::atmosphere::signal(BAD) } else { mix(pal().dim, icon_ink(), 0.5) }, DT_CENTER);

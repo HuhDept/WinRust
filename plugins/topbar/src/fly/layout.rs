@@ -29,6 +29,10 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                 v.push((panel, Act::BrightPanel));
                 y += 44;
             }
+            let dim_icon = if glass { r(QM, y + 4, QM + 32, y + 36) } else { r(24, y, 60, y + 40) };
+            v.push((dim_icon, Act::DimToggle));
+            v.push((quick_slider_rect(w, y, glass, Act::DimSlide), Act::DimSlide));
+            y += 44;
             if glass {
                 v.push((r(QM, y + 4, QM + 32, y + 36), Act::Mute));
                 v.push((quick_slider_rect(w, y, true, Act::VolSlide), Act::VolSlide));

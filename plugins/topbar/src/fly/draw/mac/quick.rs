@@ -136,6 +136,11 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
         }
         y += 44;
     }
+    let dim = crate::screen_dim::level();
+    if let Some(rc) = at(Act::DimSlide) {
+        slider(y, rc, crate::screen_dim::fraction(dim), "\u{EC8A}", if dim > 0 { pal().accent } else { icon_ink() }, Some(Act::DimToggle));
+    }
+    y += 44;
     if let Some(rc) = at(Act::VolSlide) {
         let vpct = crate::slider::shown_volume((vol, muted));
         slider(y, rc, vpct as f32 / 100.0, if muted || vol == 0 { "\u{E74F}" } else { "\u{E767}" }, if muted { BAD } else { icon_ink() }, Some(Act::Mute));

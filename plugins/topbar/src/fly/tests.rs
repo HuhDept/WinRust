@@ -1286,4 +1286,31 @@ mod classic_flyout_tests {
         assert!(act_at(Kind::Quick, (pc.left + pc.right) / 2, (pc.top + pc.bottom) / 2).is_some_and(|t| t.1 == Act::BrightPanel));
         BRIGHT.set(prev);
     }
+
+    #[test]
+    fn screen_dimmer_row_sits_between_brightness_and_volume_and_round_trips() {
+        let _g = ScaleGuard::set(1.0);
+        let prev = BRIGHT.replace(50);
+        let rs = rects(Kind::Quick);
+        let brc = rs.iter().find(|(_, a)| *a == Act::BrightSlide).unwrap().0;
+        let drc = rs.iter().find(|(_, a)| *a == Act::DimSlide).unwrap().0;
+        let dt = rs.iter().find(|(_, a)| *a == Act::DimToggle).unwrap().0;
+        let vrc = rs.iter().find(|(_, a)| *a == Act::VolSlide).unwrap().0;
+        assert_eq!(drc.top, brc.top + 44);
+        assert_eq!(vrc.top, drc.top + 44);
+        assert_eq!((drc.left, drc.right), (brc.left, brc.right));
+        assert!(!overlaps(drc, dt));
+        assert!(!overlaps(drc, brc));
+        assert!(!overlaps(drc, vrc));
+        assert!(act_at(Kind::Quick, (drc.left + drc.right) / 2, (drc.top + drc.bottom) / 2).is_some_and(|t| t.1 == Act::DimSlide));
+        assert!(act_at(Kind::Quick, (dt.left + dt.right) / 2, (dt.top + dt.bottom) / 2).is_some_and(|t| t.1 == Act::DimToggle));
+        let span = slider_span(Kind::Quick, crate::mac(), drc);
+        for v in 0..=crate::screen_dim::MAX_LEVEL {
+            let x = span.thumb_px(crate::screen_dim::fraction(v));
+            assert_eq!(slide_pick(Kind::Quick, crate::mac(), Act::DimSlide, v, x, drc), (v, None));
+            let other = if v == 40 { 20 } else { 40 };
+            assert_eq!(slide_pick(Kind::Quick, crate::mac(), Act::DimSlide, other, x, drc), (v, Some(v)));
+        }
+        BRIGHT.set(prev);
+    }
 }

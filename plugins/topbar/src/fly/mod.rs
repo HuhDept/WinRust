@@ -113,6 +113,8 @@ enum Act {
     AppSlide(u64),
     BrightSlide,
     BrightPanel, // the button after the general brightness slider: display brightness flyout
+    DimSlide, // extra software screen dimmer slider (0..=85%)
+    DimToggle, // left icon of the dimmer slider: toggles 0% <-> last non-zero dim level
     BrightBack,
     DisplaySlide(isize),
     PhoneSend,

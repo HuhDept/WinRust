@@ -309,7 +309,11 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         }
         WM_CAPTURECHANGED => {
             ime::mouse_up();
-            if DRAG.replace(0) == DRAG_NIGHT { winrust_common::night_light::end_drag(); }
+            match DRAG.replace(0) {
+                DRAG_NIGHT => winrust_common::night_light::end_drag(),
+                DRAG_DIM => crate::screen_dim::save(),
+                _ => {}
+            }
             end_group_rename_drag();
             cancel_pin_drag(false);
             start_bar::forget();

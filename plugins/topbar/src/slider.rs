@@ -85,6 +85,13 @@ pub(crate) fn brightness_at(last: i32, x: i32, span: Span) -> (i32, Option<i32>)
     (v, (v != last).then_some(v))
 }
 
+/// The extra software dim level (`0..=max_level`) a pointer at `x` picks on `span`, and the level to apply when changed.
+pub(crate) fn dim_at(last: i32, x: i32, span: Span, max_level: i32) -> (i32, Option<i32>) {
+    let max_level = max_level.max(1);
+    let v = (span.frac_at(x) * max_level as f32).round() as i32;
+    (v, (v != last).then_some(v))
+}
+
 /// Muting leaves the endpoint level intact. Compare clicks with the thumb at zero
 /// so pressing it preserves that level for unmute.
 pub(crate) fn shown_volume((level, muted): (i32, bool)) -> i32 {

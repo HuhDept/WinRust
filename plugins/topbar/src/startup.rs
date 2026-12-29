@@ -244,7 +244,7 @@ pub(super) fn run() {
         i18n::shortcuts::allow_broadcast(hwnd as _); // the bar may run elevated, rust-shortcuts does not
         shared::let_users_write();
         hist::init(hwnd); popups::start_desktop_watch();
-        island::update(); dim::sync(hwnd); // Dynamic Island (when on) and idle dimming
+        island::update(); dim::sync(hwnd); screen_dim::init(); // Dynamic Island (when on), idle dimming, and extra screen dimmer
         bar_anim(hwnd); // the bar slides in (it starts hidden above the screen)
         mac::welcome(); // a first install of Oxid: its welcome page, once
         SetTimer(hwnd, 3, 250, None); // fullscreen watch
