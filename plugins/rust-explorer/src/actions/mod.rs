@@ -166,6 +166,10 @@ pub(crate) use shell_transfer::{AfterTransfer, DropTransfer, ShellTransferDone, 
 
 pub(super) fn in_zip() -> bool { zipx::split_zip(&cur_dir()).is_some() }
 
+/// Whether the Rename key works on what the list shows. The rows of This PC, Network and Home are no files of theirs, but
+/// the hits of a search started there are.
+pub(super) fn can_rename(dir: &Path) -> bool { (ui::searching() || !no_folder(dir)) && !in_zip() }
+
 pub(super) fn warn(h: HWND, text: &str) {
     if text.trim().is_empty() { return; }
     unsafe { MessageBoxW(h, w(text).as_ptr(), w("WinRust Explorer").as_ptr(), MB_ICONWARNING) };
@@ -349,5 +353,22 @@ mod new_entry_tests {
         let err = new_entry(&gone, "New folder", true).unwrap_err();
         assert!(err.contains("New folder") && err.contains("missing"), "{err}");
         fs::remove_dir_all(&d).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn f2_renames_the_hits_of_a_search_from_a_page_without_files() {
+        for page in [THIS_PC, HOME, NETWORK] {
+            ui::set_search(None);
+            assert!(!can_rename(Path::new(page)), "{page}");
+            ui::set_search(Some("report".into()));
+            assert!(can_rename(Path::new(page)), "{page}");
+        }
+        ui::set_search(None);
+        assert!(can_rename(Path::new(r"C:\Users")));
     }
 }
