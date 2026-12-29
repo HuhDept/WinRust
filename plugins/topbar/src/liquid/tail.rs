@@ -248,5 +248,16 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
     0
 }
 
+/// The grown tail of a panel at `panel` with the pixels `px`: where it is, and its own pixels.
+#[cfg(test)]
+pub(crate) fn picture(panel: [i32; 4], from: Area, corner: i32, px: &[u32]) -> Option<([i32; 4], Vec<u32>)> {
+    let p = place(panel, from, corner as f32, crate::SCALE.get())?;
+    let (room, mut band) = (p.room(panel), Vec::new());
+    p.band(px, panel[2] - panel[0], panel[3] - panel[1], &mut band);
+    let mut out = vec![0; ((room[2] - room[0]) * (room[3] - room[1])) as usize];
+    p.draw(&band, 1.0, &mut out);
+    Some((room, out))
+}
+
 #[cfg(test)]
 mod tests;

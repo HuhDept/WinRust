@@ -22,7 +22,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     });
 }
 
-unsafe fn content(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
+pub(super) unsafe fn content(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     winrust_common::dwrite::begin_text_frame(dc, cr.right, cr.bottom);
     let line = sc(1).max(1); // the lower edge, set off from a window under it
     mac::wash(dc, RECT { top: cr.bottom - line, ..cr }, 0.16, 0);

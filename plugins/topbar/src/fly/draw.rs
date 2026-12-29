@@ -298,3 +298,23 @@ fn small_text_on_the_lit_row_is_readable_in_every_style() {
         assert!(contrast >= 4.5, "{contrast:.2} with the accent {:06x}", p.accent);
     }
 }
+
+/// The panel `k` as it is painted at (`x`, `y`), for a picture: its pixels, width and height.
+#[cfg(test)]
+pub(crate) unsafe fn picture(k: Kind, x: i32, y: i32) -> (Vec<u32>, i32, i32) {
+    let (w, h) = (sc(size(k).0), sc(size(k).1));
+    let hw = CreateWindowExW(0, wide("STATIC").as_ptr(), null(), WS_POPUP, x, y, w, h, null_mut(), null_mut(), null_mut(), null());
+    let screen = GetDC(null_mut());
+    let mut c = crate::surface::Surface::default();
+    assert!(c.resize(screen, w, h, true));
+    ReleaseDC(null_mut(), screen);
+    {
+        let _f = crate::liquid::frame(c.dc, c.bits, w, h);
+        paint_panel(hw, k, &mut c, RECT { left: 0, top: 0, right: w, bottom: h }, true);
+    }
+    crate::liquid::finish(hw, c.bits, w, h);
+    let px = std::slice::from_raw_parts(c.bits, (w * h) as usize).to_vec();
+    crate::liquid::forget(hw);
+    DestroyWindow(hw);
+    (px, w, h)
+}

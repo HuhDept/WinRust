@@ -10,6 +10,8 @@ mod left;
 mod mouse;
 pub(crate) mod speed;
 #[cfg(test)]
+mod pictures;
+#[cfg(test)]
 mod tests;
 pub(crate) mod title;
 pub(crate) mod unread;

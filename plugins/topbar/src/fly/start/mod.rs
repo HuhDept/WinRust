@@ -157,3 +157,7 @@ pub(in crate::fly) use pins_io::score;
 pub(in crate::fly) use catalog::{Shown, apps_folder_target, group_of, grouped, shown_like_windows};
 #[cfg(test)]
 pub(in crate::fly) use layout::{has_exe_suffix, is_physical_kbd_name, kbd_button_visible, pick_recent, rows_in};
+
+/// An app that is nowhere on this PC.
+#[cfg(test)]
+pub(super) fn made_up(name: &str) -> AppEntry { AppEntry::new(name.into(), wide(&format!("q:\\{name}.lnk")), false) }
