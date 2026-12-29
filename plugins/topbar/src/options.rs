@@ -5,6 +5,8 @@ use super::*;
 
 mod bar_style;
 pub(crate) use bar_style::*;
+#[cfg(test)]
+mod bar_preset_tests;
 
 pub(super) static OPT_VALS: std::sync::OnceLock<[std::sync::atomic::AtomicU32; OPTS.len()]> = std::sync::OnceLock::new();
 
@@ -184,7 +186,6 @@ pub(crate) fn set_opt(o: Opt, v: u32) {
     }
     let f = appdata_file(OPTS[o as usize].1);
     let _ = if v == 0 { winrust_common::user_fs::remove_file(f) } else { winrust_common::user_fs::write(f, v.to_string()) };
-    sync_glass_opt(o, v);
     if matches!(o, Opt::NoDeviceBattery) { devbat::on_opt_change(v != 0); }
     if matches!(o, Opt::StartProgram) { start_program::forget(); }
     // The global reset uses the same setting path as the explicit Off choice.

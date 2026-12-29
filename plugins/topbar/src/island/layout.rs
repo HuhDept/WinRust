@@ -202,7 +202,7 @@ pub(super) fn dims_at(s: Size, wide: bool, has_media: bool, mods: bool, zoom: f3
 }
 
 pub(super) fn dims(s: Size, wide: bool, has_media: bool, mods: bool) -> (f32, f32) {
-    if s == Size::Expanded && winrust_common::style::caelestia() {
+    if s == Size::Expanded && winrust_common::style::resolved_bar().island_dashboard {
         let (w, h) = super::dashboard::size();
         return (w, h + if notch() { NOTCH_EXTRA } else { 0.0 });
     }
@@ -225,7 +225,7 @@ pub(super) fn spring(mut x: f32, mut v: f32, to: f32, dt: f32) -> (f32, f32) {
 
 /// The window's top-left y in screen px: under a bar at the top, else at the screen edge (a notch touches it).
 pub(super) unsafe fn top_y() -> i32 {
-    edge_y() + if notch() || winrust_common::style::caelestia() { 0 } else { sc(TOP_GAP as i32) }
+    edge_y() + if notch() || winrust_common::style::resolved_bar().island_dashboard { 0 } else { sc(TOP_GAP as i32) }
 }
 
 /// The y the island's zone starts at: the screen's top edge, or the lower edge of a bar that is there.
@@ -238,7 +238,7 @@ pub(super) unsafe fn edge_y() -> i32 {
 /// shows the time left) at the right, in the bottom row with a player and beside the clock without one. Without a player
 /// the date line under the clock (`date_w` px wide, 0 when it is not drawn) opens the month; it stops short of the battery.
 pub(super) fn buttons(w: i32, h: i32, has_media: bool, timer: bool, date_w: i32, mods: bool, zoom: f32) -> Vec<(RECT, Btn)> {
-    if winrust_common::style::caelestia() {
+    if winrust_common::style::resolved_bar().island_dashboard {
         return super::dashboard::buttons(w);
     }
     let s = |px: i32| isc(px, zoom);

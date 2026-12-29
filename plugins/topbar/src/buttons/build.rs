@@ -103,7 +103,7 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
                 } else {
                     btns[1 + i].wins.push(w);
                     if split { btns[1 + i].title = unsafe { win_title(w) }; }
-                    else if win7() { btns[1 + i].title = unsafe { win7_label(btns[1 + i].pin, w) }; }
+                    else if labeled_combined() { btns[1 + i].title = unsafe { win7_label(btns[1 + i].pin, w) }; }
                 }
             } else { loose.push(w); }
             continue;
@@ -124,7 +124,7 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
         match pin {
             Some(i) if !split || btns[1 + i].wins.is_empty() => {
                 btns[1 + i].wins.push(w);
-                if win7() && !split {
+                if labeled_combined() && !split {
                     btns[1 + i].title = unsafe { win7_label(btns[1 + i].pin, w) }; // the app's name, not one window's title
                 } else if split {
                     btns[1 + i].title = unsafe { win_title(w) };
@@ -154,7 +154,7 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
                 match same {
                     Some(i) => btns[i].wins.push(w),
                     None => {
-                        let title = unsafe { if win7() { win7_label(None, w) } else { String::new() } };
+                        let title = unsafe { if labeled_combined() { win7_label(None, w) } else { String::new() } };
                         btns.push(Btn { pin: None, wins: vec![w], icon: meta.1, mon: 0, title });
                         keys.push(key.unwrap_or_default());
                     }

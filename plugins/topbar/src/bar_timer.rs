@@ -150,7 +150,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             crate::frame::sync(); // the style may have just become Caelestia
             // the side bar's label follows the focused window and its title
             thread_local! { static TITLE: RefCell<String> = const { RefCell::new(String::new()) }; }
-            if winrust_common::style::caelestia() {
+            if caelestia_bar() {
                 let now = paint::window_label();
                 if TITLE.with_borrow(|t| *t != now) {
                     TITLE.set(now);
