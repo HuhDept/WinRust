@@ -199,6 +199,13 @@ pub(crate) unsafe fn ensure_cached(idx: i32, px: i32) -> *mut GpBitmap {
     gp
 }
 
+/// Keeps pixels a loader thread made with `icon_pixels`.
+pub(crate) unsafe fn put(idx: i32, px: i32, buf: Box<[u32]>) {
+    let mut gp: *mut GpBitmap = ptr::null_mut();
+    if GdipCreateBitmapFromScan0(px, px, px * 4, PX_PARGB, buf.as_ptr() as *mut u8, &mut gp) != 0 || gp.is_null() { return; }
+    CACHE.with_borrow_mut(|m| { m.insert((idx, px), CachedIcon { gp, _buf: buf }); });
+}
+
 /// Returns a crisp `px x px` HICON from the high-DPI shell image list (null if GDI+ is inactive).
 pub unsafe fn build_hd_hicon(idx: i32, px: i32) -> HICON {
     if PX.get() != px { clear_cache(px); }
