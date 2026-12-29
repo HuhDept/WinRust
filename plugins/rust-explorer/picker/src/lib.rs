@@ -250,13 +250,13 @@ unsafe fn fonts(dpi: i32) -> [HFONT; 2] {
 
 pub fn open(owner: HWND, folder: Option<&Path>, spec: &str, external: bool) -> Choice {
     let filters=listing::filters(spec);
-    if filters.is_empty() { Choice::Windows } else { show(owner,folder,&filters,external) }
+    if filters.is_empty() { Choice::Windows } else { show(owner,folder,&filters,external,None) }
 }
 
 /// A local dialog disables its owner for the modal loop. For a foreign dialog the
 /// host stays enabled but hidden while the companion owns the interaction.
 /// Without filters it chooses a folder.
-fn show(owner: HWND, folder: Option<&Path>, filters: &[(&str,&str)], external: bool) -> Choice {
+fn show(owner: HWND, folder: Option<&Path>, filters: &[(&str,&str)], external: bool, title: Option<&str>) -> Choice {
     unsafe {
         let instance=GetModuleHandleW(null());
         let class=w(CLASS);
@@ -269,7 +269,7 @@ fn show(owner: HWND, folder: Option<&Path>, filters: &[(&str,&str)], external: b
         let dpi=owner_dpi(owner);
         let width=(860*dpi/96).min(r.right-r.left);
         let height=(570*dpi/96).min(r.bottom-r.top);
-        let title=format!("{}  ·  WinRust Explorer",accept_label(filters.is_empty()));
+        let title=format!("{}  ·  WinRust Explorer",title.unwrap_or(accept_label(filters.is_empty())));
         // Cross-process ownership attaches the input queues. Keep the host free
         // to process its hide request and its own validation messages.
         let (parent,host)=if external { (null_mut(),owner) } else { (owner,null_mut()) };
