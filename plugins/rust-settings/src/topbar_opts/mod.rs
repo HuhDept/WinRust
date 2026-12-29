@@ -45,7 +45,9 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (27, "topbar-widget-memory.txt", false),
     (28, "topbar-widget-gpu.txt", false),
     (107, "topbar-widget-vram.txt", false),
+    (113, "topbar-widget-npu.txt", false),
     (30, "topbar-compact-stats.txt", false),
+    (114, "topbar-compact-gpu-npu.txt", false),
     (31, "topbar-no-drag-snap.txt", true),
     (105, "topbar-win-snap.txt", false),
     (32, "topbar-own-monitor.txt", false),
@@ -674,6 +676,33 @@ mod tests {
         assert!(editors::extra_flag_state(105).is_none());
         let windows = sections::rows_for(cards::TopbarView::Windows);
         assert!(windows.iter().any(|r| matches!(r, Row::Switch(_, _, Op::BarFlag(105)))));
+    }
+
+    #[test]
+    fn npu_flags_default_off_persist_and_have_rows() {
+        let buttons = sections::rows_for(cards::TopbarView::Buttons);
+        let dir = std::env::temp_dir().join(format!("wr_npu_opt_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for (id, name) in [(113u8, "topbar-widget-npu.txt"), (114, "topbar-compact-gpu-npu.txt")] {
+            let row = usize::from(id);
+            assert_eq!(FLAGS.iter().filter(|f| f.0 == row).count(), 1);
+            assert!(FLAGS.contains(&(row, name, false)));
+            assert!(!(START_POWER_FLAG_BASE..=96).contains(&id));
+            assert_ne!(id, tiler::FLAG);
+            assert!(editors::extra_flag_state(id).is_none());
+            assert!(buttons.iter().any(|r| match r {
+                Row::Switch(_, _, Op::BarFlag(i)) => *i == id,
+                Row::Hint(inner, _) => matches!(&**inner, Row::Switch(_, _, Op::BarFlag(i)) if *i == id),
+                _ => false,
+            }), "{id} has no row");
+            assert_eq!(read_opt_in(&dir, name), None);
+            write_opt_in(&dir, name, 1);
+            assert_eq!(read_opt_in(&dir, name), Some(1));
+            write_opt_in(&dir, name, 0);
+            assert!(!dir.join(name).exists());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -281,6 +281,9 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
         toggle(tr!("topbar.graphics_card_load"), crate::opt(Opt::GpuWidget) != 0, tb(|| {
             flip(Opt::GpuWidget); crate::widgets::poll();
         })),
+        toggle(tr!("topbar.npu_load"), crate::opt(Opt::NpuWidget) != 0, tb(|| {
+            flip(Opt::NpuWidget); crate::widgets::poll();
+        })).hint(tr!("topbar.only_on_pcs_with_an_npu")),
         toggle(tr!("topbar.graphics_card_memory"), crate::opt(Opt::VramWidget) != 0, tb(|| {
             flip(Opt::VramWidget); crate::widgets::poll();
         })),
@@ -291,6 +294,9 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
         toggle(tr!("topbar.compact_cpu_and_ram"), crate::opt(Opt::CompactStats) != 0, tb(|| {
             flip(Opt::CompactStats); crate::widgets::poll(); relook(true);
         })).hint(tr!("topbar.one_pill_the_processor_over_the_memory")),
+        toggle(tr!("topbar.compact_gpu_and_npu"), crate::opt(Opt::CompactGpuNpu) != 0, tb(|| {
+            flip(Opt::CompactGpuNpu); crate::widgets::poll(); relook(true);
+        })).hint(tr!("topbar.one_pill_the_gpu_over_the_npu")),
     ]);
     rows
 }

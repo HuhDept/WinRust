@@ -124,10 +124,14 @@ fn buttons_rows() -> Vec<Row> {
         ch::<13>(tr!("rust_settings.processor_load")),
         sw::<27>(tr!("rust_settings.memory_in_use")),
         sw::<28>(tr!("rust_settings.graphics_card_load")),
+        sw_h::<113>(tr!("rust_settings.npu_load"),
+            tr!("rust_settings.only_on_pcs_with_an_npu")),
         sw::<107>(tr!("rust_settings.graphics_card_memory")),
         ch::<28>(tr!("rust_settings.network_speed")),
         sw_h::<30>(tr!("rust_settings.compact_cpu_and_ram"),
             tr!("rust_settings.one_button_cpu_stacked_over_ram")),
+        sw_h::<114>(tr!("rust_settings.compact_gpu_and_npu"),
+            tr!("rust_settings.one_button_gpu_stacked_over_npu")),
     ]);
     v
 }
