@@ -34,7 +34,7 @@ pub(crate) fn parse_lnk_target(bytes: &[u8]) -> Option<String> {
         if off == 0 || start >= info_end { return None; }
         let slice = &bytes[start..info_end];
         let end = slice.iter().position(|&b| b == 0).unwrap_or(slice.len());
-        Some(String::from_utf8_lossy(&slice[..end]).into_owned())
+        Some(winrust_common::launch::ansi(&slice[..end]))
     };
     let join_suffix = |mut base: String, suffix: Option<String>| -> String {
         if let Some(s) = suffix.filter(|s| !s.is_empty()) {
@@ -50,7 +50,7 @@ pub(crate) fn parse_lnk_target(bytes: &[u8]) -> Option<String> {
     } else {
         None
     };
-    // shortcut: ANSI LinkInfo without Unicode offsets is read as lossy UTF-8; non-ASCII Windows shortcuts normally write Unicode offsets
+    // Windows writes the Unicode offsets only for a path the system code page cannot hold
     let path = path.or_else(|| read_ansi(0x10).map(|b| join_suffix(b, read_ansi(0x18))))?;
     path.to_ascii_lowercase().ends_with(".exe").then_some(path)
 }
@@ -63,20 +63,26 @@ pub(crate) fn lnk_target(cmd: &str) -> Option<(String, String)> {
     Some((parse_lnk_target(&bytes)?, winrust_common::launch::shortcut_arguments(&bytes)))
 }
 
+/// Whether the shortcut's program can be started without the shell: it is there, and "Run" is a normal window.
+fn starts_directly(bytes: &[u8], exe: &str) -> bool {
+    bytes.get(0x3C..0x40) == Some(&1u32.to_le_bytes()[..]) && std::path::Path::new(exe).is_file()
+}
+
 /// Starts a `.lnk` without `cmd.exe`: a shortcut naming a local `.exe` starts that exe with the shortcut's arguments
 /// and "Start in" folder. Anything else goes to the shell with error UI suppressed, so a blocked or broken Startup
 /// shortcut never pops a "no associated app" dialog from the launcher's `cmd /c start`.
 pub(crate) fn launch_shortcut(cmd: &str) -> Option<(String, String)> {
     let raw = cmd.trim().trim_matches('"');
     if !raw.to_ascii_lowercase().ends_with(".lnk") { return None; }
-    if let Some((exe, args)) = lnk_target(raw) {
-        let ok = winrust_common::launch::new_instance(&exe, &args, raw);
+    let target = lnk_target(raw);
+    if let Some((exe, args)) = target.as_ref().filter(|(exe, _)| std::fs::read(raw).is_ok_and(|b| starts_directly(&b, exe))) {
+        let ok = winrust_common::launch::new_instance(exe, args, raw);
         crate::shell::log(&format!("start shortcut {raw} -> {ok} ({exe})"));
-        return ok.then_some((exe, args));
+        return ok.then(|| (exe.clone(), args.clone()));
     }
     let ok = shell_execute_quiet(raw);
     crate::shell::log(&format!("start shell {raw} -> {ok}"));
-    ok.then(|| (String::new(), String::new()))
+    ok.then(|| target.unwrap_or_default())
 }
 
 /// `ShellExecuteExW("open", file)` without error boxes. Used for shortcuts whose target is not a local `.exe`.
@@ -107,6 +113,7 @@ mod tests {
         b[..4].copy_from_slice(&0x4Cu32.to_le_bytes());
         b[4..20].copy_from_slice(&[0x01, 0x14, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46]);
         b[0x14..0x18].copy_from_slice(&(0x02u32 | 0x20 | 0x80).to_le_bytes());
+        b[0x3C] = 1; // SW_SHOWNORMAL
         let path = exe.as_bytes();
         let info_size = (0x1Cu32 + path.len() as u32 + 1).to_le_bytes();
         b.extend_from_slice(&info_size); // LinkInfo size
@@ -136,5 +143,24 @@ mod tests {
         assert_eq!(lnk_target("notepad.exe"), None);
         assert_eq!(lnk_target(&raw), None, "removed");
     }
-}
 
+    #[test]
+    fn a_path_in_the_system_code_page_is_read_as_such() {
+        let mut bytes = shortcut(r"C:\Caf?\app.exe", "");
+        let i = bytes.iter().position(|&b| b == b'?').unwrap();
+        bytes[i] = 0xE9;
+        let read = parse_lnk_target(&bytes).unwrap();
+        assert_eq!(read, format!(r"C:\Caf{}\app.exe", winrust_common::launch::ansi(&[0xE9])));
+        assert!(!read.contains('\u{FFFD}') || winrust_common::launch::ansi(&[0xE9]) == "\u{FFFD}", "{read}");
+    }
+
+    #[test]
+    fn only_a_normal_window_of_a_program_that_exists_starts_directly() {
+        let here = std::env::current_exe().unwrap().to_string_lossy().into_owned();
+        let mut bytes = shortcut(&here, "");
+        assert!(starts_directly(&bytes, &here));
+        assert!(!starts_directly(&bytes, r"C:\missing\nope.exe"), "the shell stays quiet about it, a direct start shows an error");
+        bytes[0x3C] = 7; // SW_SHOWMINNOACTIVE: "Run: Minimized"
+        assert!(!starts_directly(&bytes, &here));
+    }
+}
