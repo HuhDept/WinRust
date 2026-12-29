@@ -16,6 +16,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+mod availability;
 mod common;
 mod coverage;
 mod repair;
@@ -97,7 +98,7 @@ fn serve(drive: char, allow: Option<String>) -> Result<(), String> {
     let sa = pipe_security(allow.as_deref())?;
     winrust_common::mem::enable_privilege("SeBackupPrivilege"); // `names_of` / ReFS walk also opens files closed to SYSTEM
     let t = Instant::now();
-    let (idx, loaded, count) = match volume_fs(drive) {
+    let (idx, loaded, count) = match availability::ready(|| volume_fs(drive), thread::sleep) {
         Ok(Some(VolumeFs::Refs)) => refs::start_service(drive)?,
         Ok(Some(VolumeFs::Ntfs)) | Err(_) => start_ntfs_service(drive)?,
         Ok(None) => return Err(refs::unsupported_fs_error(drive)),
