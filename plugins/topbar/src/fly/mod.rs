@@ -11,6 +11,8 @@ mod cal_wheel;
 mod mixer;
 pub(crate) use mixer::prefetch as read_mixer_ahead;
 mod calendar;
+mod notes;
+pub(crate) use notes::{notes_only, notes_open, toggle_notes};
 mod cal_clock;
 mod quick_time;
 mod tiles;

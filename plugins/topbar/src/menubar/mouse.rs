@@ -117,7 +117,8 @@ unsafe fn right_click(hwnd: HWND, x: i32) {
     fly::menu_on(hwnd, cx, true, || match h {
         h if h == NONE || title::is(h) || h == SPEED || unread::is(h) => fly::context_menu(cx),
         LOGO => start_menu(cx),
-        CLOCK | BELL => clock_menu(cx),
+        BELL => bell_menu(cx),
+        CLOCK => clock_menu(cx),
         _ => click(h, false, false),
     });
 }

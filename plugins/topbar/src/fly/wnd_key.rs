@@ -118,7 +118,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
             InvalidateRect(hw, null(), 0);
             repaint_bar();
         }
-        WM_KEYDOWN if k == Kind::Cal && cal_keys::press(hw, wp as u16) => {}
+        WM_KEYDOWN if k == Kind::Cal && !notes_only() && cal_keys::press(hw, wp as u16) => {}
         WM_KEYDOWN if k == Kind::Volume => {
             if let Some(delta) = draw::volume_key_delta(wp as u16) {
                 add_volume(delta);

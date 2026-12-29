@@ -50,15 +50,15 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
         Kind::Cal => {
             let cm = cal_metrics();
             let cy = cm.clock_h;
-            let mut v = vec![
+            let mut v = if notes_only() { vec![] } else { vec![
                 (head_rect(CAL_W - 84, cy + 10, CAL_W - 52, cy + 42), Act::CalPrev),
                 (head_rect(CAL_W - 48, cy + 10, CAL_W - 16, cy + 42), Act::CalNext),
                 (head_rect(16, cy + 10, CAL_W - 100, cy + 42), Act::CalToday),
-            ];
+            ] };
             let (y, m) = CAL.get();
             // six weeks: the grey days around the month count on from its 1st, before (< 1) and after it (past its last)
             let first = cal_wheel::glide::column((y, m), week_rule().first_day);
-            v.extend((1 - first..=42 - first).map(|d| {
+            v.extend((1 - first..=42 - first).filter(|_| !notes_only()).map(|d| {
                 let (col, row) = ((first + d - 1) % 7, (first + d - 1) / 7);
                 (rm(col_left(col, cal_rtl()), cy + 84 + 40 * row, col_left(col, cal_rtl()) + 42, cy + 120 + 40 * row), Act::CalDay(d))
             }));

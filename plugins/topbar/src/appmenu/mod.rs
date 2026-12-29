@@ -4,7 +4,7 @@
 use super::*;
 
 mod clock;
-pub(super) use clock::{clock_menu, windows_ru, wstr_of};
+pub(super) use clock::{bell_menu, clock_menu, windows_ru, wstr_of};
 
 /// Right-click menu of an app button, like the Windows 11 jump list: the app on top, its windows (when there are several),
 /// open / run as administrator / pin / Start, then close and end process in red.

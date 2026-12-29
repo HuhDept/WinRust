@@ -107,7 +107,7 @@ pub(crate) unsafe fn right_group(dc: HDC, cr: RECT, l: &Layout, fonts: [HFONT; 4
         let bl = bell_layout();
         let b = cell(bell_x(l), bw);
         let count = NOTES.get();
-        wash(dc, b, lit(BELL, hot == BELL), sc(8));
+        wash(dc, b, lit(BELL, hot == BELL || fly::notes_open()), sc(8));
         SelectObject(dc, f_glyph);
         let gl = RECT { right: b.left + bl.glyph_w, ..b };
         text(dc, if quiet::on() { "\u{E7ED}" } else { "\u{EA8F}" }, gl, if count > 0 || menubar::part() == menubar::Part::Group { mark } else { mix(mark, pal().dim, 0.5) }, DT_CENTER);
@@ -125,7 +125,7 @@ pub(crate) unsafe fn right_group(dc: HDC, cr: RECT, l: &Layout, fonts: [HFONT; 4
         return;
     }
     let cb = cell(l.clock.0, l.clock.1 - l.clock.0);
-    wash(dc, cb, lit(CLOCK, hot == CLOCK || fly::is_open(fly::Kind::Cal) && !fly::month_only()), sc(8));
+    wash(dc, cb, lit(CLOCK, hot == CLOCK || fly::is_open(fly::Kind::Cal) && !fly::month_only() && !fly::notes_open()), sc(8));
     SelectObject(dc, f_txt);
     text(dc, &clock_line(), cb, ink, DT_CENTER);
 }

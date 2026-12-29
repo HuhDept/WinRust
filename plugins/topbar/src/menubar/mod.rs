@@ -95,6 +95,7 @@ pub(crate) unsafe fn button(k: fly::Kind, at: POINT) -> Option<(i32, i32)> {
     let own: &[i32] = match k {
         fly::Kind::Wifi => &[WIFI_I],
         fly::Kind::Bt => &[DEV_I, BAT_I, WIFI_I],
+        fly::Kind::Cal if fly::notes_only() => &[BELL],
         fly::Kind::Cal => &[CLOCK],
         fly::Kind::Net => &[SPEED],
         fly::Kind::Quick => &[WIFI_I, BAT_I, DEV_I, VOL_I],

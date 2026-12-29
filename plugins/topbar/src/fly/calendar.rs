@@ -45,7 +45,7 @@ pub(super) fn note_cards(list: &[crate::notif::Note], w: i32) -> impl Iterator<I
     let cm = cal_metrics();
     let reading = READING.get().filter(|id| list.iter().any(|n| n.id == *id));
     list.iter().filter(move |n| reading.is_none_or(|id| id == n.id))
-        .take(crate::notif::ROWS).enumerate().map(move |(i, n)| {
+        .take(notes::rows()).enumerate().map(move |(i, n)| {
             let top = cm.note_y + 40 + 56 * i as i32;
             let bottom = if reading.is_some() { cm.note_y + cm.note_h - 10 } else { top + 50 };
             (n, side_r(w, 14, top, w - 14, bottom), side_r(w, w - 48, top + 8, w - 20, top + 36))
@@ -281,7 +281,7 @@ pub(super) fn refresh_calendar() -> bool {
                 return vec![open.clone()];
             }
             READING.set(None);
-            list.iter().skip(first).take(crate::notif::ROWS).cloned().collect()
+            list.iter().skip(first).take(notes::rows()).cloned().collect()
         })
     };
     let next = CalendarPage {

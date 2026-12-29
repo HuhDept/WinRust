@@ -41,7 +41,7 @@ unsafe fn from(k: Kind, hw: HWND) -> Area {
 
 /// The panel `k`, just made and not shown yet, comes out of its button.
 pub(super) unsafe fn enter(k: Kind, hw: HWND) {
-    if fly_glass(k) { pop::enter(hw, k as u8, from(k, hw), 1.0); }
+    if fly_glass(k) { pop::enter(hw, if k == Kind::Cal && CAL_NOTES.get() { u8::MAX } else { k as u8 }, from(k, hw), 1.0); }
 }
 
 thread_local! { static BAR_OF_MENU: Cell<Option<(HWND, i32, bool)>> = const { Cell::new(None) }; }

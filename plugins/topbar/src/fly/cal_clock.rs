@@ -71,7 +71,7 @@ pub(super) fn rem_height(rows: usize) -> i32 {
 
 /// Height of the Notifications block in logical px for `rows` notifications (full height while reading one).
 pub(super) fn notes_height(rows: usize, reading: bool) -> i32 {
-    if reading { NOTES_H } else if rows == 0 { NOTES_EMPTY_H } else { 40 + 56 * rows.min(crate::notif::ROWS) as i32 + 8 }
+    if reading { NOTES_H } else if rows == 0 { NOTES_EMPTY_H } else { 40 + 56 * rows.min(notes::rows()) as i32 + 8 }
 }
 
 /// Vertical layout of the calendar flyout sections in logical px.
@@ -103,6 +103,7 @@ pub(super) fn cal_metrics_for(show_clock_opt: bool, hide_rem: bool, hide_notifs:
 pub(super) fn cal_metrics() -> CalMetrics {
     let (hide_rem, hide_notifs, mini) = (crate::opt(Opt::CalNoReminders) != 0, crate::opt(Opt::CalNoNotifs) != 0, CAL_MINI.get());
     let rem_rows = if !mini && !hide_rem { rem_rows::in_view(pick_day()).0.len() } else { 0 };
+    let hide_notifs = !CAL_NOTES.get() && (hide_notifs || notes::apart()); // the bell opens them in a panel of their own
     let (note_rows, reading_note) = if !mini && !hide_notifs {
         let list = crate::notif::LIST.lock().unwrap();
         let n = list.as_ref().map_or(0, Vec::len);
@@ -111,6 +112,7 @@ pub(super) fn cal_metrics() -> CalMetrics {
     } else {
         (0, false)
     };
+    if CAL_NOTES.get() && !mini { return notes::metrics(note_rows, reading_note); }
     cal_metrics_for(crate::opt(Opt::CalClock) != 0, hide_rem, hide_notifs, mini, rem_rows, note_rows, reading_note)
 }
 

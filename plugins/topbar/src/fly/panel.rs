@@ -190,7 +190,7 @@ pub(super) fn should_suppress_toggle_click(
 pub fn toggle_click(k: Kind) {
     let deact = DEACT.replace((None, 0));
     // the island's month closed by this click is not this button's panel: the bar's clock opens the whole calendar
-    let island_month = k == Kind::Cal && CAL_MINI.get();
+    let island_month = k == Kind::Cal && (CAL_MINI.get() || CAL_NOTES.get()); // nor are the bell's notifications
     let open_alive = !FH.get().is_null() && unsafe { IsWindow(FH.get()) } != 0;
     if should_suppress_toggle_click(FLY.get(), open_alive, deact, k, island_month, unsafe { now_ms() }) { return; }
     toggle(k);
@@ -238,8 +238,8 @@ pub(super) unsafe fn repaint_bar() {
 }
 
 pub fn toggle(k: Kind) {
-    if k == Kind::Cal && CAL_MINI.replace(false) && FLY.get() == Some(Kind::Cal) {
-        close(); // the island's month is open: the bar's clock asks for the whole calendar instead
+    if k == Kind::Cal && (CAL_MINI.replace(false) | CAL_NOTES.replace(false)) && FLY.get() == Some(Kind::Cal) {
+        close(); // the island's month or the notifications are open: the bar's clock asks for the whole calendar instead
     }
     open_panel(k, None);
 }
@@ -253,6 +253,7 @@ pub(crate) fn toggle_month(cx: i32, top: i32) {
     if is_open(Kind::Cal) {
         close(); // the whole calendar, from the bar's clock: the month takes its place
     }
+    CAL_NOTES.set(false);
     CAL_MINI.set(true);
     open_panel(Kind::Cal, None);
     if !is_open(Kind::Cal) {
