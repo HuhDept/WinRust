@@ -250,6 +250,12 @@ pub(super) fn is_remote_desktop_window(class: &str, exe_file: &str) -> bool {
     ) || file.starts_with("qemu-system-")
 }
 
+/// Some enterprise VNC viewers are launched on a bundled JRE as `javaw.exe`, so exe-name matching
+/// alone cannot distinguish them from ordinary Java apps. Match the full lower-cased exe path.
+pub(super) fn is_remote_desktop_exe_path(exe: &str) -> bool {
+    exe.contains("zs-isp-client\\zsdesktop\\")
+}
+
 /// A key while a remote desktop client is in front, once the client's own hook has seen it: (is Win still held alone, open
 /// Start now). `taken` = the client kept the key for the remote PC. One it leaves (Parsec outside immersive mode, a windowed
 /// mstsc) would open Windows' own Start here, so ours opens in its place.
@@ -289,7 +295,7 @@ pub(crate) unsafe fn update_remote_fg(fg: HWND) {
     let exe = exe_of(fg);
     let file = exe.rsplit('\\').next().unwrap_or("");
     BLOCK_F1.store(block_help(file), Relaxed);
-    REMOTE_FG.store(is_remote_desktop_window(&class, file), Relaxed);
+    REMOTE_FG.store(is_remote_desktop_window(&class, file) || is_remote_desktop_exe_path(&exe), Relaxed);
     recover_stuck_modifiers();
 }
 

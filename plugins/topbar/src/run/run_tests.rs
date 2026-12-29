@@ -3,7 +3,8 @@ use super::hook_match::{
     alt_down_after, alt_recovery_mask, alt_release_targets, alt_system_bits, stuck_alt, touchpad_search_tap,
 };
 use super::synth::{
-    PostMsg, SynthKey, arm_suppress, dispatch_alt_up, is_remote_desktop_window, recover_alt_modifiers, remote_win,
+    PostMsg, SynthKey, arm_suppress, dispatch_alt_up, is_remote_desktop_exe_path, is_remote_desktop_window,
+    recover_alt_modifiers, remote_win,
     run_synth_cmd, should_probe_win, should_release_stuck_alt, stuck_win, track_alt_state, win_down_after,
 };
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed};
@@ -903,4 +904,15 @@ fn close_dispatch_precedes_tile_hdr_and_always_on_top_groups() {
     assert!(swallowed);
     assert!(!tile_down_after_up);
     assert_eq!(held_after_up, 0x54);
+}
+
+#[test]
+fn detects_zs_desktop_vnc_viewer_by_full_exe_path() {
+    // ZS-Desktop (TurboVNC-derived Java viewer) runs on its private JRE as javaw.exe
+    assert!(is_remote_desktop_exe_path(
+        r"c:\program files\zs-isp-client\zsdesktop\jre\bin\javaw.exe"
+    ));
+    // Ordinary Java apps must stay local
+    assert!(!is_remote_desktop_exe_path(r"c:\program files\java\jdk-21\bin\javaw.exe"));
+    assert!(!is_remote_desktop_exe_path(""));
 }
