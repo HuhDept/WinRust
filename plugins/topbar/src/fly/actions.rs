@@ -119,14 +119,14 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
         }
         Act::BtDev(i) => {
             let dev = BT_DEVS.with_borrow(|d| d.get(i).cloned());
-            if let Some(d) = dev.filter(|d| !d.connected) && BT_BUSY.with_borrow(|b| b.as_ref().is_none_or(|(id, _, _)| *id != d.id)) {
+            if let Some(d) = dev.filter(|d| bt_toggleable(d) && !d.connected) && BT_BUSY.with_borrow(|b| b.as_ref().is_none_or(|(id, _, _)| *id != d.id)) {
                 bt_toggle_conn(d, true);
                 InvalidateRect(FH.get(), null(), 0);
             }
         }
         Act::BtOff(i) => {
             let dev = BT_DEVS.with_borrow(|d| d.get(i).cloned());
-            if let Some(d) = dev.filter(|d| d.connected) && BT_BUSY.with_borrow(|b| b.as_ref().is_none_or(|(id, _, _)| *id != d.id)) {
+            if let Some(d) = dev.filter(|d| bt_toggleable(d) && d.connected) && BT_BUSY.with_borrow(|b| b.as_ref().is_none_or(|(id, _, _)| *id != d.id)) {
                 bt_toggle_conn(d, false);
                 InvalidateRect(FH.get(), null(), 0);
             }

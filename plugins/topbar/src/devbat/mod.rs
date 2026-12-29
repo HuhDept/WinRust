@@ -115,7 +115,7 @@ fn read_u64(b: Option<Vec<u8>>) -> u64 {
     b.and_then(|c| c.get(..8).map(|x| u64::from_le_bytes([x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7]]))).unwrap_or(0)
 }
 
-fn valid_container(b: Option<Vec<u8>>) -> Option<[u8; 16]> {
+pub(super) fn valid_container(b: Option<Vec<u8>>) -> Option<[u8; 16]> {
     let raw = b?;
     let arr: [u8; 16] = raw.get(..16)?.try_into().ok()?;
     (arr != [0; 16] && arr != LOCAL_CONTAINER).then_some(arr)
