@@ -68,7 +68,10 @@ pub unsafe fn draw_runs(dc: HDC, bounds: RECT, runs: &[Run]) -> bool {
             *slot = None;
             return false;
         }
-        unsafe { eng.rt_opaque.BeginDraw() };
+        unsafe {
+            apply_render_policy(&eng.rt_opaque, effective_policy(active_policy(), false), eng.gdi_params.as_ref());
+            eng.rt_opaque.BeginDraw();
+        }
         for (run, fmt) in runs.iter().zip(fmts.iter()) {
             let (r, g, b) = colorref_to_rgb(run.color);
             let utf16: Vec<u16> = run.text.encode_utf16().collect();

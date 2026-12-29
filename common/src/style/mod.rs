@@ -11,6 +11,7 @@ pub mod atmos;
 mod bar;
 mod cache;
 pub mod caelestia_ini;
+pub mod chrome_glyphs;
 mod classic;
 pub mod color;
 mod corners;
@@ -32,6 +33,7 @@ pub mod spec;
 mod storage;
 pub mod sys_ctx;
 mod themes;
+pub mod typography;
 mod windows_looks;
 #[cfg(test)]
 mod style_tests;
@@ -47,6 +49,7 @@ pub use bar::{
     try_set_icon_size, try_set_side, try_set_start_left,
 };
 pub use classic::finish;
+pub use chrome_glyphs::{ChromeGlyph, GlyphPrimitive, align_stroke_coord, build_chrome_glyph, snap_stroke_px};
 pub use color::{
     AccentRamp, AeroBalances, ArgbU32, ColorRef, CompositeAlphaSpace, ContrastClass,
     ExtendedPalette, InterpolationSpace, LeafPaletteOverrides, LinearPremulF32, Rgba8,
@@ -99,6 +102,7 @@ pub use sys_ctx::{
     system_theme_generation,
 };
 pub use themes::{Theme, reset_all, save_themes, themes, themes_from_text, themes_text};
+pub use typography::{TextRenderPolicy, TypeScale, TypeStyle, TypographyRole, pick_installed_family};
 pub use windows_looks::{
     WindowsLooks, following_windows, refresh_windows_look, set_windows_looks, windows_looks,
 };

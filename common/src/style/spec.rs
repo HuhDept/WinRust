@@ -3,7 +3,7 @@
 //! Every built-in `Style` is described as a pure `ThemePreset` over one shared set of properties.
 //! `UserOverrides` lets the user override any property on any preset: no preset may veto `Some(v)`.
 
-use super::{Pal, Side, Style, color::ExtendedPalette};
+use super::{Pal, Side, Style, color::ExtendedPalette, typography::TypeScale};
 
 /// How a preset sources its base colours before user custom-colour overrides are applied.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -219,11 +219,12 @@ impl UserOverrides {
 }
 
 /// Fully resolved, immutable theme snapshot with no optional effective properties.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct ResolvedTheme {
     pub style: Style,
     pub pal: Pal,
     pub extended_palette: ExtendedPalette,
+    pub type_scale: TypeScale,
     pub light: bool,
     pub palette_source: PaletteSource,
     pub on_accent: OnAccentMode,

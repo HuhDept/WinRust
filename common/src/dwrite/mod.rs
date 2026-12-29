@@ -7,10 +7,12 @@
 
 mod engine;
 mod glyphs;
+mod policy;
 mod render;
 
 pub use engine::{PremultipliedGuard, invalidate_formats, premultiplied_scope};
 pub use glyphs::missing_glyphs;
+pub use policy::{RenderPolicyGuard, effective_policy, opsz_for_variable_face, render_policy_scope};
 pub use render::{Run, begin_text_frame, draw_runs, finish_text_frame, flush_text_frame, draw_text, draw_text_batch, draw_text_clipped, measure_text};
 
 // Win32 DT_* bit values used for flag parsing (kept as constants so pure tests stay platform-neutral).
