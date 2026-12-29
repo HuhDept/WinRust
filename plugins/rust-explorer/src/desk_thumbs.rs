@@ -24,6 +24,8 @@ thread_local! {
 /// A loader result posted back to the desktop window.
 pub(crate) struct ThumbResult { pub era: u32, pub px: i32, pub path: PathBuf, pub buf: Option<Box<[u32]>> }
 
+static EPOCH: wm::Epoch = wm::Epoch::new();
+
 struct Job { era: u32, px: i32, path: PathBuf, main: isize }
 
 /// Files and folders share the background Shell cache. Keep shortcut overlays; the namespace rows and home folder
@@ -45,7 +47,7 @@ pub(crate) fn get(path: &Path, px: i32) -> *mut GpBitmap {
 }
 
 /// Drops every picture (a new listing, a rename, or a desktop icon size change).
-pub(crate) fn reset() { CACHE.with_borrow_mut(|m| m.clear()); }
+pub(crate) fn reset() { EPOCH.bump(); CACHE.with_borrow_mut(|m| m.clear()); }
 
 /// Makes sure `path`'s picture at `px` has been asked for. A cache hit is cheap; Shell COM runs on the loader threads.
 pub(crate) unsafe fn ensure(list: *mut c_void, path: &Path, px: i32) {
@@ -61,12 +63,12 @@ pub(crate) unsafe fn ensure(list: *mut c_void, path: &Path, px: i32) {
     });
     if !need { return; }
     let main = GetAncestor(list, GA_ROOT) as isize;
-    let _ = loader().send(Job { era: wm::LISTING.current(), px, path: path.to_path_buf(), main });
+    let _ = loader().send(Job { era: EPOCH.current(), px, path: path.to_path_buf(), main });
 }
 
 /// Applies a worker result on the UI thread and repaints the desktop when a picture has arrived.
 pub(crate) unsafe fn on_result(list: *mut c_void, res: ThumbResult) {
-    if crate::icons_only::on() || !wm::LISTING.is_live(res.era) { return; }
+    if crate::icons_only::on() || !EPOCH.is_live(res.era) { return; }
     let ThumbResult { px, path, buf, .. } = res;
     let applied = CACHE.with_borrow_mut(|m| {
         if !matches!(m.get(&path), Some(Entry::Loading { px: p }) if *p == px) { return false; }
@@ -97,7 +99,7 @@ fn loader() -> &'static Sender<Job> {
                 loop {
                     let next = rx.lock().map(|r| r.recv());
                     let Ok(Ok(Job { era, px, path, main })) = next else { break };
-                    if !wm::LISTING.is_live(era) { continue; }
+                    if !EPOCH.is_live(era) { continue; }
                     let buf = thumbnail(&path, px);
                     let _ = wm::DESTHUMB.post(main, ThumbResult { era, px, path, buf });
                 }
@@ -109,6 +111,20 @@ fn loader() -> &'static Sender<Job> {
 
 /// The picture of `path`, at most `px` on a side, centered on a transparent `px` x `px` canvas; on a loader thread.
 unsafe fn thumbnail(path: &Path, px: i32) -> Option<Box<[u32]>> {
+    if !crate::icons_only::on() {
+        if let Some(media) = crate::thumbcache::Media::open(path, px) {
+            let bmp = media.image(false, |_, _| None)?;
+            let out = pad_pixels(bmp.0, px);
+            DeleteObject(bmp.0 as HGDIOBJ);
+            return out;
+        }
+    }
+    if crate::models::supports(path) && !path.is_dir() {
+        let bmp = crate::models::thumbnail(path, px, true)?;
+        let out = pad_pixels(bmp.0, px);
+        DeleteObject(bmp.0 as HGDIOBJ);
+        return out;
+    }
     let norm = PathBuf::from(path.to_string_lossy().replace('/', "\\"));
     let item = SHCreateItemFromParsingName::<_, _, IShellItemImageFactory>(PCWSTR(w(&norm.to_string_lossy()).as_ptr()), None).ok()?;
     // A folder preview may be classified as a composite icon by the shell.

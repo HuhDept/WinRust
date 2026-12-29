@@ -81,7 +81,7 @@ fn drop_bitmap(bmp: isize) { if bmp != 0 { unsafe { DeleteObject(bmp as HGDIOBJ)
 
 /// Pictures and .ico files show their own image in the pane instead of their type icon.
 fn is_picture(p: &Path) -> bool {
-    is_pic(p) || p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("ico"))
+    is_pic(p) || crate::models::enabled(p) || p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("ico"))
 }
 
 /// Width and height of the largest image in an ICO header; an entry stores 0 for 256.
@@ -131,6 +131,7 @@ fn wic_dims(path: &Path) -> Option<(u32, u32)> {
 }
 
 fn picture_dims(path: &Path) -> Option<(u32, u32)> {
+    if crate::models::supports(path) { return None; }
     // reading an online-only (OneDrive) file downloads it: RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS
     use std::os::windows::fs::MetadataExt;
     if std::fs::metadata(path).is_ok_and(|m| m.file_attributes() & 0x0044_0000 != 0) { return None; }
@@ -272,3 +273,10 @@ mod paint;
 mod snapshot;
 mod window;
 pub(super) use window::proc;
+
+pub(super) fn reset_preview() {
+    PREVIEW_GEN.fetch_add(1, Ord::Relaxed);
+    PREVIEW_ASKED.with_borrow_mut(|a| *a = None);
+    if let Some(old) = PREVIEW.with_borrow_mut(|p| p.take()) { drop_bitmap(old.bmp); }
+    if let Ok(mut d) = PREVIEW_DONE.lock() { if let Some(old) = d.take() { drop_bitmap(old.bmp); } }
+}

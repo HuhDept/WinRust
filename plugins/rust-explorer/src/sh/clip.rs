@@ -48,10 +48,22 @@ pub fn start_thumbs(main: isize) {
 /// The item's picture, at most `size` on a side, as an HBITMAP the caller deletes. Blocks: for worker threads.
 pub fn image(path: &PathBuf, size: i32) -> Option<isize> {
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let initialized = CoInitializeEx(None, COINIT_MULTITHREADED);
+        if !crate::icons_only::on() {
+            if let Some(media) = crate::thumbcache::Media::open(path, size) {
+                let bmp = media.image(false, |f, _| f.GetImage(SIZE { cx: size, cy: size }, SIIGBF_RESIZETOFIT).ok());
+                if initialized.is_ok() { CoUninitialize(); }
+                return bmp.map(|b| b.0 as isize);
+            }
+        }
+        if crate::models::supports(path) && !path.is_dir() {
+            let bmp = crate::models::thumbnail(path, size, true);
+            if initialized.is_ok() { CoUninitialize(); }
+            return bmp.map(|b| b.0 as isize);
+        }
         let bmp = SHCreateItemFromParsingName::<_, _, IShellItemImageFactory>(PCWSTR(wide(path).as_ptr()), None)
             .and_then(|f| f.GetImage(SIZE { cx: size, cy: size }, SIIGBF_RESIZETOFIT));
-        CoUninitialize();
+        if initialized.is_ok() { CoUninitialize(); }
         bmp.ok().map(|b| b.0 as isize)
     }
 }

@@ -57,7 +57,14 @@ pub(crate) fn is_off() -> bool {
 }
 
 fn is_media(p: &Path) -> bool {
-    super::is_pic(p) || p.extension().and_then(|e| e.to_str()).is_some_and(|e| ["mp4", "mkv", "avi", "mov", "wmv", "webm", "m4v", "mpg", "mpeg", "ts"].contains(&e.to_ascii_lowercase().as_str()))
+    if crate::models::supports(p) { return !crate::icons_only::on() && crate::models::enabled(p); }
+    crate::thumbcache::is_media(p)
+}
+
+/// Require a local regular file for disk cache reads and model decoding.
+pub(crate) fn local_file(m: &fs::Metadata) -> bool {
+    const REMOTE: u32 = 0x1000 | 0x0004_0000 | 0x0040_0000; // OFFLINE, RECALL_ON_OPEN, RECALL_ON_DATA_ACCESS
+    m.is_file() && m.file_attributes() & REMOTE == 0
 }
 
 /// Whether the file is on this disk, or only in the cloud: reading it would download it (#134), but the cloud has a small picture of it.
@@ -81,7 +88,7 @@ pub unsafe fn attach(list: HWND) {
     SetWindowSubclass(list, Some(list_proc), 1, 0);
 }
 
-unsafe fn hide() {
+pub(crate) unsafe fn hide() {
     ROW.set(-1);
     ON_LABEL.set(false);
     let next = ASKED.get().wrapping_add(1);

@@ -56,16 +56,30 @@ fn broadcast() {
     unsafe { SendNotifyMessageW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, SHELL_STATE.as_ptr() as LPARAM); }
 }
 
+/// Another window changed which thumbnails may be displayed.
+pub(crate) fn settings_changed(h: HWND, message: u32, sender: WPARAM) -> bool {
+    if message == WM_NULL { return false; }
+    if message == models::changed_msg() {
+        if sender != h as usize { models::reload(h); }
+    } else if message == msg() {
+        if reload() { apply(h); }
+    } else { return false; }
+    true
+}
+
 /// Applies a changed IconsOnly state to this window: drops cached thumbnails, rebuilds icon-view image lists
 /// and redraws folder windows / details pane, or resets desktop thumbnails and requests a full desktop render.
 pub(crate) fn apply(h: HWND) {
     let _ = h;
+    unsafe { preview::hide(); }
+    details::reset_preview();
     if desk() {
         desk_thumbs::reset();
         let list = ST.with_borrow(|st| st.list);
         if !list.is_null() { unsafe { desk_alpha::request_render(list); } }
         return;
     }
+    listing::pictures::clear_caches();
     listing::pictures::renumber();
     let (himl, ghiml, main_list, glist, active) = ST.with_borrow(|st| (st.himl, st.ghiml, st.main_list, st.glist, st.list));
     let px = thumb();

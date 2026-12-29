@@ -70,6 +70,8 @@ pub(crate) fn reset_pending() {
 pub(crate) enum CacheOutcome { WarmQueued, NegativeHit, Miss }
 
 pub(crate) fn check_caches(h: HWND, era: u32, row: usize, path: &Path, time: u64, size: u64) -> CacheOutcome {
+    // The main file's stamp alone cannot identify a thumbnail with a .bin or .thumbs sidecar.
+    if crate::models::uses_companion(path) { return CacheOutcome::Miss; }
     let px = thumb();
     let pk = norm_path_key(path);
     let tkey = ThumbKey { path: pk.clone(), time, size, px };
@@ -80,9 +82,8 @@ pub(crate) fn check_caches(h: HWND, era: u32, row: usize, path: &Path, time: u64
         return CacheOutcome::WarmQueued;
     }
     if negative().lock().unwrap_or_else(|e| e.into_inner()).contains(&NegKey { path: pk, time, size, px }) {
-        return CacheOutcome::NegativeHit;
-    }
-    CacheOutcome::Miss
+        CacheOutcome::NegativeHit
+    } else { CacheOutcome::Miss }
 }
 
 /// The rows get other numbers: pictures and icons still being read for the old ones are not taken any more.

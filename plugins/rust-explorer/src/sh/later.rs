@@ -84,6 +84,19 @@ unsafe fn accept_or_reject_folder_thumb(path: &Path, bmp: HBITMAP) -> ThumbFetch
 /// The picture of `path`, at most `t` pixels on a side. `make`: None only looks into Windows' thumbnail cache, else
 /// real thumbnail extraction runs (`SIIGBF_THUMBNAILONLY`).
 pub(super) unsafe fn picture(path: &Path, t: i32, make: Option<(isize, u32)>) -> ThumbFetch {
+    if crate::icons_only::on() { return ThumbFetch::Transient; }
+    if crate::models::supports(path) && !path.is_dir() {
+        return crate::models::thumbnail(path, t, make.is_some()).map_or(ThumbFetch::NoThumb, ThumbFetch::Image);
+    }
+    let Some(media) = crate::thumbcache::Media::open(path, t) else { return unsafe { shell_picture(path, t, make) }; };
+    if let Some(bmp) = media.cached() { return ThumbFetch::Image(bmp); }
+    match unsafe { shell_picture(path, t, make) } {
+        ThumbFetch::Image(bmp) => media.remember(bmp, make.is_none()).map_or(ThumbFetch::Transient, ThumbFetch::Image),
+        other => other, // keep pending notifications, transient retries and negative caching intact
+    }
+}
+
+unsafe fn shell_picture(path: &Path, t: i32, make: Option<(isize, u32)>) -> ThumbFetch {
     unsafe {
         let norm = PathBuf::from(path.to_string_lossy().replace('/', "\\"));
         let Ok(f) = SHCreateItemFromParsingName::<_, _, IShellItemImageFactory>(PCWSTR(wide(&norm).as_ptr()), None) else {
@@ -125,17 +138,33 @@ unsafe fn make_thumb(f: &IShellItemImageFactory, t: i32, main: isize, era: u32, 
 /// hears when the right one is there. A file that is only in the cloud (not `here`) is not read for it, nor for an icon. Blocks.
 pub fn image_so_far(path: &Path, size: i32, here: bool, main: isize, era: u32) -> Option<isize> {
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        let size = SIZE { cx: size, cy: size };
-        let bmp = SHCreateItemFromParsingName::<_, _, IShellItemImageFactory>(PCWSTR(wide(&path.to_path_buf()).as_ptr()), None).and_then(|f| {
-            f.GetImage(size, SIIGBF_RESIZETOFIT | SIIGBF_THUMBNAILONLY).or_else(|e| {
-                let later = e.code() == STILL_MADE;
-                if later { listen(main, era, path); }
-                f.GetImage(size, if here && !later { SIIGBF_RESIZETOFIT } else { SIIGBF_RESIZETOFIT | SIIGBF_THUMBNAILONLY | SIIGBF_INCACHEONLY })
-            })
-        });
-        CoUninitialize();
-        bmp.ok().map(|b| b.0 as isize)
+        let initialized = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let bmp = hover_image(path, size, here, main, era);
+        if initialized.is_ok() { CoUninitialize(); }
+        bmp.map(|b| b.0 as isize)
+    }
+}
+
+unsafe fn hover_image(path: &Path, t: i32, here: bool, main: isize, era: u32) -> Option<HBITMAP> {
+    if crate::models::supports(path) {
+        return if here { crate::models::thumbnail(path, t, true) } else { None };
+    }
+    let size = SIZE { cx: t, cy: t };
+    let fallback = |f: &IShellItemImageFactory, e: Error| {
+        let later = e.code() == STILL_MADE;
+        if later { listen(main, era, path); }
+        let flags = if here && !later { SIIGBF_RESIZETOFIT } else { SIIGBF_RESIZETOFIT | SIIGBF_THUMBNAILONLY | SIIGBF_INCACHEONLY };
+        unsafe { f.GetImage(size, flags).ok() }
+    };
+    if here && !crate::icons_only::on() {
+        if let Some(media) = crate::thumbcache::Media::open(path, t) { return media.image(false, fallback); }
+    }
+    unsafe {
+        let f = SHCreateItemFromParsingName::<_, _, IShellItemImageFactory>(PCWSTR(wide(&path.to_path_buf()).as_ptr()), None).ok()?;
+        match f.GetImage(size, SIIGBF_RESIZETOFIT | SIIGBF_THUMBNAILONLY) {
+            Ok(bmp) => Some(bmp),
+            Err(e) => fallback(&f, e),
+        }
     }
 }
 

@@ -12,6 +12,16 @@ windows-core = "0.62"
 windows-sys = { version = "0.61.2", features = ["Win32_System_Memory", "Win32_UI_Accessibility", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_RestartManager", "Win32_System_Time", "Win32_System_SystemInformation", "Win32_Graphics_Dwm", "Win32_NetworkManagement_WNet", "Win32_Graphics_GdiPlus", "Win32_System_DataExchange", "Win32_System_Environment", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Threading", "Win32_Globalization", "Win32_NetworkManagement_NetManagement"] }
 sevenz-rust2 = { version = "0.25.0", default-features = false, features = ["util", "ppmd", "bzip2", "deflate"] }
 
+# Blender saves its embedded thumbnail in a plain, gzip or Zstandard stream.
+flate2 = "1"
+zstd = { version = "0.14", default-features = false }
+sha2 = "0.10" # stable cache keys across builds
+# Static model previews, with no external asset loading by the importer.
+ufbx = "0.11.5"
+glam = "0.27"
+serde_json = "1"
+base64 = "0.22"
+
 [build-dependencies]
 embed-resource = "3"
 

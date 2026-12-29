@@ -30,7 +30,7 @@ pub(super) const ICONS_ONLY: usize = TYPE_BADGES + 1;
 /// Menu id of "Shortcut arrows" (#3949).
 pub(super) const SHORTCUT_ARROWS: usize = ICONS_ONLY + 1;
 /// Menu id of "Item check boxes" (#2759).
-pub(super) const CHECKS: usize = SHORTCUT_ARROWS + 1;
+pub(super) const CHECKS: usize = thumbcache::COMMAND + 1;
 /// Picture sizes of the named icon views, in logical pixels.
 const VIEWS: [i32; 4] = [256, 96, 48, SMALL];
 
@@ -88,6 +88,8 @@ pub(super) unsafe fn append(m: HMENU) {
         menu::item(m, SMOOTH_SCROLL, "\u{E962}", ui::smooth_scroll::label(), ui::smooth_scroll::on());
         menu::item(m, NAV_ICONS, "\u{E790}", ui::nav_icons::label(), ui::nav_icons::on());
         menu::item(m, TYPE_BADGES, "\u{EB9F}", ui::type_badges::label(), ui::type_badges::on());
+        models::append(m);
+        thumbcache::append(m);
         menu::item(m, ICONS_ONLY, "\u{E8A5}", icons_only::label(), icons_only::on());
         menu::item(m, SHORTCUT_ARROWS, "\u{E8A7}", desk_arrow::label(), desk_arrow::shown());
         date_format::append(m);
@@ -120,6 +122,7 @@ pub(super) fn pick(h: HWND, id: usize) {
     if id == FIT_COLUMNS { return ui::fitted::toggle(); }
     if id == CHECKS { return ui::checks::toggle(); }
     if id == TYPE_BADGES { return ui::type_badges::toggle(h); }
+    if models::command(h, id) || thumbcache::command(h, id) { return; }
     if id == ICONS_ONLY { return icons_only::flip(h); }
     if id == SHORTCUT_ARROWS { return desk_arrow::flip(h); }
     match id.checked_sub(FIRST).and_then(|i| VIEWS.get(i)) {
