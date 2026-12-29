@@ -17,9 +17,12 @@ pub(crate) fn win7_aero() -> bool {
 /// Windows 7 two-column Start menu: always on in the Windows 7 style, or opt-in on any other style.
 pub(crate) fn start_win7() -> bool { start_win7_of(win7(), opt(Opt::StartWin7)) }
 pub(crate) fn start_win7_of(style_win7: bool, opt_val: u32) -> bool { style_win7 || opt_val != 0 }
-/// macOS Start layout: active in the macOS style unless the Windows 7 Start menu is enabled.
-pub(crate) fn start_mac() -> bool { start_mac_of(mac(), start_win7()) }
-pub(crate) fn start_mac_of(is_mac: bool, is_win7: bool) -> bool { is_mac && !is_win7 }
+/// Windows 8.1 Metro tile Start menu: opt-in on any style unless the Windows 7 Start menu is active.
+pub(crate) fn start_metro() -> bool { start_metro_of(start_win7(), opt(Opt::StartMetro)) }
+pub(crate) fn start_metro_of(is_win7: bool, opt_val: u32) -> bool { !is_win7 && opt_val != 0 }
+/// macOS Start layout: active in the macOS style unless the Windows 7 or Metro Start menu is enabled.
+pub(crate) fn start_mac() -> bool { start_mac_of(mac(), start_win7() || start_metro()) }
+pub(crate) fn start_mac_of(is_mac: bool, is_override: bool) -> bool { is_mac && !is_override }
 
 /// Whether the Settings gear shows at the bar's left end. The Windows 7 style keeps it in the tools dropdown.
 pub(crate) fn gear_on_bar() -> bool {
@@ -175,6 +178,14 @@ mod tests {
         assert!(start_win7_of(false, 1));
         assert!(start_win7_of(true, 0));
         assert!(start_win7_of(true, 1));
+    }
+
+    #[test]
+    fn start_metro_is_on_when_opted_in_and_not_win7() {
+        assert!(!start_metro_of(false, 0));
+        assert!(start_metro_of(false, 1));
+        assert!(!start_metro_of(true, 0));
+        assert!(!start_metro_of(true, 1));
     }
 
     #[test]

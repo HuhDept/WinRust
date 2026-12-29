@@ -274,6 +274,13 @@ pub(in crate::fly) fn clamp_start_scroll(w: i32) {
         SEL.set(SEL.get().min(total.saturating_sub(1)));
         return;
     }
+    if crate::start_metro() {
+        let (_, h) = size(Kind::Start);
+        let total = metro::metro_item_count();
+        SCROLL_Y.set(SCROLL_Y.get().clamp(0, metro::metro_max_scroll(w, h)));
+        SEL.set(SEL.get().min(total.saturating_sub(1)));
+        return;
+    }
     let layout = start_layout(w);
     let max_y = max_scroll_y(layout.content_h);
     SCROLL_Y.set(SCROLL_Y.get().clamp(0, max_y));

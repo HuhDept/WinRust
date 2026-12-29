@@ -185,6 +185,8 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                     }
                 }
                 nodes_v
+            } else if crate::start_metro() {
+                metro::metro_rects(w, h)
             } else if crate::mac() {
                 let f = filtered();
                 let s = SCROLL.get();
@@ -222,7 +224,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                 nodes_v
             };
             v.extend(start_bar::strip(content_h).map(|rc| (rc, Act::StartScroll))); // over the rows, under an open card or menu
-            if !crate::start_win7() {
+            if !crate::start_win7() && !crate::start_metro() {
                 let cw = if crate::mac() { w } else { phone::content_w(w) };
                 if store_on() {
                     v.push((r(20, start_top(), cw - 20, start_top() + 52), Act::Store));
