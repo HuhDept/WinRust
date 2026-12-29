@@ -207,6 +207,7 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
                 ] {
                     let _ = std::fs::remove_file(d.join(f));
                 }
+                super::start_icon::clear_in(&d);
             }
             st::reset_all();
             if !super::enhancements::reset() {

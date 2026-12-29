@@ -1,5 +1,6 @@
 //! Настройки, правила и история в %APPDATA%\rtaskmgr (обычные текстовые файлы).
 use crate::model::order::{self, Order};
+use winrust_common::user_fs;
 use std::{collections::HashMap, fs, io::{self, Write}, path::{Path, PathBuf}};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -216,11 +217,12 @@ pub fn load() -> Settings {
 }
 
 pub fn save(s: &Settings) {
-    let _ = replace(&dir().join("settings.ini"), &render(s));
+    let _ = user_fs::write_atomic(dir().join("settings.ini"), render(s));
 }
 
 /// The whole file or the old one: `fs::write` empties the file first, so a crash or a full disk in the middle of it would
-/// lose every setting and rule. The new text goes to a file of its own, which then takes the place of the old one.
+/// lose the list. The new text goes to a file of its own, which then takes the place of the old one. With this program's own
+/// rights: only for %ProgramData%.
 pub fn replace(path: &Path, text: &str) -> io::Result<()> {
     winrust_common::style::write_atomic_bytes(path, text.as_bytes())
 }
@@ -236,8 +238,8 @@ fn hist_path() -> PathBuf {
 }
 
 pub fn append_history(line: &str) {
-    let _ = fs::create_dir_all(dir());
-    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(hist_path()) {
+    let _ = user_fs::create_dir_all(dir());
+    if let Ok(mut f) = user_fs::append(hist_path()) {
         let _ = writeln!(f, "{line}");
     }
 }

@@ -88,7 +88,7 @@ pub(super) fn saved_taskbar_state() -> Option<usize> {
 }
 
 pub(super) fn forget_taskbar_state() {
-    let _ = std::fs::remove_file(taskbar_state_file());
+    let _ = winrust_common::user_fs::remove_file(taskbar_state_file());
 }
 
 /// At start: the mode to give back later. A file left by a crashed run wins (explorer's current mode is then our own
@@ -105,7 +105,7 @@ pub(super) unsafe fn remember_taskbar_state() -> usize {
     ab.cbSize = size_of::<APPBARDATA>() as u32;
     ab.hWnd = tb;
     let s = SHAppBarMessage(ABM_GETSTATE, &mut ab);
-    let _ = std::fs::write(taskbar_state_file(), s.to_string());
+    let _ = winrust_common::user_fs::write(taskbar_state_file(), s.to_string());
     s
 }
 

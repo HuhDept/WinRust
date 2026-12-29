@@ -18,7 +18,7 @@ Use it with `#[macro_use] extern crate winrust_common;` at the crate root.
 | Path under `src/` | What |
 |---|---|
 | `lib.rs`, `i18n.rs` | crate root, i18n macros, `Lang` / `lang.txt` switching, `utf8_console`, `load_system_dll`, shared small helpers |
-| `style/` | UI style (`style.txt`), cache, bar/palette/glass/themes/backdrop/aurora/fonts, light or dark popup menus, Windows-looks colours, DWM dark title bar (`dwm.rs`), the 98 / 7 bevels and gloss (`mod.rs`, `aurora.rs`, `storage.rs`, `cache.rs`, `bar.rs`, `palette.rs`, `glass.rs`, `themes.rs`, `backdrop.rs`, `corners.rs`, `dwm.rs`, `fonts.rs`, `menus.rs`, `windows_looks.rs`, `classic.rs`). `style()` is what this program shows (`own.rs`: rust-explorer can have its own), `bar_style()` what the bar shows |
+| `style/` | UI style (`style.txt`), cache, bar/palette/glass/themes/backdrop/aurora/fonts, light or dark popup menus, Windows-looks colours, DWM dark title bar (`dwm.rs`), the 98 / 7 bevels and gloss (`mod.rs`, `aurora.rs`, `storage.rs`, `cache.rs`, `bar.rs`, `palette.rs`, `glass.rs`, `themes.rs`, `backdrop.rs`, `corners.rs`, `dwm.rs`, `fonts.rs`, `menus.rs`, `windows_looks.rs`, `classic.rs`, `caelestia_ini.rs`, `scheme.rs` + `scheme/make.rs`: Caelestia's settings file and wallpaper colours). `style()` is what this program shows (`own.rs`: rust-explorer can have its own), `bar_style()` what the bar shows |
 | `shortcuts/` | centralized keyboard shortcut registry (`%APPDATA%\WinRust\shortcuts.txt`), `get`/`cached`/`reload`, conflict checks (`mod.rs`, `catalog.rs`, `store.rs`). Guide: `docs/agents/shortcuts.md` |
 | `dev_updates/` | anonymous GitHub Actions discovery for `HuhDept/WinRust` `main` push builds, unelevated GCM token flow, verified WinHTTP artifact download, and shared dialog specs (`mod.rs`, `discovery.rs`, `download.rs`, `gcm.rs`, `winhttp.rs`, `dialogs.rs`) |
 | `dialog/` | shared WinRust themed modal dialogs and DPI-aware layout (`dialog.rs`, `dialog/{glass,paint,ui}.rs`) |
@@ -34,6 +34,7 @@ Use it with `#[macro_use] extern crate winrust_common;` at the crate root.
 | `dpi.rs` | `per_monitor_aware_v2()`: per-monitor DPI awareness V2 with the `SetProcessDPIAware` fallback, used by topbar, rust-settings and rust-shortcuts; windows scale system metrics with `GetSystemMetricsForDpi` |
 | `window_list.rs`, `bar_displays.rs` | which windows and displays the bar and Alt+Tab use (pure rules) |
 | `numbers.rs` | commas and percents as typed into the two calculators (wintools, rust-search) |
+| `user_fs.rs` | `std::fs` with the signed-in user's rights: every write to the profile from a program that runs elevated (topbar, rtaskmgr) |
 | `files.rs`, `wallpaper.rs` | file-manager commands subset, age-aware Temp cleaning (`clean_dir`), the desktop wallpaper bitmap |
 | `msg.rs` | `msg::next`: GetMessageW for every message loop. Never write `GetMessageW(..) > 0`: a UAC prompt can fail one call and end the program (#1533) |
 | `frames.rs` | `frames::next(h, id)`: one `WM_TIMER` after the next screen frame. Use it for animation instead of a 15 / 16 ms `SetTimer` |
@@ -57,4 +58,4 @@ Use it with `#[macro_use] extern crate winrust_common;` at the crate root.
 - Keep modules free of window and program state: they are used by several exes.
 - Logic with no Windows call stays pure and gets a test in the same file.
 - A program reads its arguments with `launch::args()`: `std::env::args()` panics on a file name with half a surrogate pair.
-- A new public module is added to `src/lib.rs`; a Cargo feature is used only when a dependency is heavy (`audio`, `dwrite`, `apps`, `radios`).
+- A new public module is added to `src/lib.rs`; a Cargo feature is used only when a dependency is heavy (`audio`, `dwrite`, `apps`, `radios`, `caelestia`).

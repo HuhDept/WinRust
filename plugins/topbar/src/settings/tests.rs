@@ -246,7 +246,7 @@ fn start_logo_option_and_choices_stay_consistent() {
     let page = unsafe { rows(2) };
     let row = page.iter().find(|r| r.label == "Логотип кнопки «Пуск»").expect("start logo picker");
     let Kind::Choice(values, selected) = &row.kind else { panic!("expected start logo choices") };
-    assert_eq!(values, &["Как в теме", "Windows 10", "Windows 11"]);
+    assert_eq!(values, &["Как в теме", "Windows 10", "Windows 11", "Свой…"]);
     assert!(selected.is_some());
 }
 

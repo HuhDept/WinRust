@@ -49,6 +49,19 @@ fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
     let count = tray_count();
     let span = if side_titles() { tray::Rows::side(thickness, count).height() } else { sc(24) * count as i32 };
     let apps = (wid.0 - span, wid.0);
+    // a side bar, from the bottom up: power, status, tray, clock
+    let (clock, power, sys, wid, apps) = if winrust_common::style::caelestia() {
+        let end = w - sc(20); // room under the power button
+        let power = (end - sc(32) * power_keys().len() as i32, end);
+        let sys = (power.0 - sc(22) - sys_w(), power.0 - sc(22));
+        let wid = (sys.0 - widgets::width() - argus::width(), sys.0);
+        let apps = (wid.0 - span, wid.0);
+        let clock = (apps.0 - sc(20) - clock_w(), apps.0 - sc(20));
+        (clock, power, sys, wid, apps)
+    } else {
+        (clock, power, sys, wid, apps)
+    };
+    let row_stop = if winrust_common::style::caelestia() { clock.0 } else { apps.0 };
     let sl = i18n::style::start_left();
     let btns_len = primary_n() as i32;
     let lead = lead_keys().len() as i32;
@@ -58,7 +71,7 @@ fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
         let labeled_n = labeled.iter().filter(|&&on| on).count() as i32;
         let idle_pins = labeled.iter().skip(1).filter(|&&on| !on).count() as i32;
         let compact_n = lead + i32::from(!sl) + idle_pins;
-        let right_edge = apps.0 - sc(8);
+        let right_edge = row_stop - sc(8);
         let base_left = sc(GEAR_X.0) + if gear_on_bar() { sc(GEAR_X.1 + 6) } else { 0 };
         let avail = (right_edge - (base_left + if sl { icon_max + gap } else { 0 })).max(1);
         let (bw, lw) = compute_widths(avail, gap, compact_n, labeled_n, icon_min, icon_max, label_max, fit_mode());
@@ -103,13 +116,13 @@ fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
     let pitch = fit::compact_width(icon_px(), icon_air());
     let gear_air = if gear_on_bar() { sc(GEAR_X.1 + 6) } else { 0 };
     let left_min = sc(GEAR_X.0) + if sl { pitch + gap } else { 0 } + gear_air; // clear of the gear (and Start if pinned left)
-    let room = (apps.0 - sc(8) - left_min).max(sc(16)); // from the left end of the row to the tray icons
+    let room = (row_stop - sc(8) - left_min).max(sc(16)); // from the left end of the row to the tray icons
     // A content-fit bar is capped by the screen, so it squeezes its row like every other bar once the row is wider
     // than the room left of the tray, instead of painting its last buttons under the tray icons (#1915).
     let bw = if vert() { fit::side_cell(group_n, room, gap, icon_px(), icon_air(), sc(16)) } else { fit::compact_slot(group_n, room, gap, pitch, sc(16)) };
     let group_w = group_n * (bw + gap) - gap;
     // ...but never so far right that the windows' buttons run into the tray: then the whole row shifts left
-    let right_limit = (apps.0 - sc(8) - group_w).max(left_min);
+    let right_limit = (row_stop - sc(8) - group_w).max(left_min);
     let start_left_x = if sl { sc(GEAR_X.0) } else { 0 };
     let gear_x = if sl { sc(GEAR_X.0) + bw + gap } else { sc(GEAR_X.0) };
     let x0 = if i18n::style::align_left() { left_min } else { ((w - group_w) / 2).clamp(left_min, right_limit) };
@@ -185,15 +198,27 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         if vert() { by <= 0 } else { bx <= 0 }
     };
     let first = || slot_key(0, lead_keys(), opt(Opt::StartFirst) != 0, sl);
-    if x >= l.clock.1 {
-        // The transparent parts of the player must not trigger Show Desktop.
-        return if mac_dock() || x < l.showdesk_x { NONE } else { SHOWDESK };
-    }
-    if x >= l.clock.0 && l.clock.1 > l.clock.0 {
-        return CLOCK;
-    }
-    if x >= l.power.0 {
-        return power_keys().get(((x - l.power.0) / sc(32).max(1)) as usize).copied().unwrap_or(NONE);
+    if winrust_common::style::caelestia() && !mac_dock() {
+        if x >= l.power.0 {
+            return power_keys().get(((x - l.power.0) / sc(32).max(1)) as usize).copied().unwrap_or(NONE);
+        }
+        if x >= l.clock.0 && x < l.clock.1 {
+            return CLOCK;
+        }
+        if x >= l.sys.1 {
+            return NONE;
+        }
+    } else {
+        if x >= l.clock.1 {
+            // The transparent parts of the player must not trigger Show Desktop.
+            return if mac_dock() || x < l.showdesk_x { NONE } else { SHOWDESK };
+        }
+        if x >= l.clock.0 && l.clock.1 > l.clock.0 {
+            return CLOCK;
+        }
+        if x >= l.power.0 {
+            return power_keys().get(((x - l.power.0) / sc(32).max(1)) as usize).copied().unwrap_or(NONE);
+        }
     }
     if x >= l.sys.0 {
         let d = x - l.sys.0;

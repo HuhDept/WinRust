@@ -289,6 +289,8 @@ The gear at the left end of the bar opens **Bar settings**; a style picked on it
 </tr>
 </table>
 
+**Caelestia** puts the bar on the left inside a rounded screen frame, colored from the wallpaper. While it is selected, **Settings → Personalization** offers **Dynamic Color Scheme** (Auto, Light or Dark). Every WinRust program showing the style takes these colors, with or without the bar; the bar also switches Windows to match. To replace an app's icon on this bar, put an SVG in `%LOCALAPPDATA%\caelestia-icons\` named after the app's executable (`code.exe` uses `code.svg`); only `<path>` elements are read, and they are drawn in the accent color. PNG files work too.
+
 <details>
 <summary><b>Saved looks, theme files, and preview transparency</b></summary>
 

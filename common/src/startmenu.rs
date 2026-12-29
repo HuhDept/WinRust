@@ -76,11 +76,11 @@ pub fn load() -> StartPrefs {
 pub fn save(prefs: StartPrefs) -> bool {
     let Some(p) = path() else { return false };
     let Some(dir) = p.parent() else { return false };
-    if std::fs::create_dir_all(dir).is_err() { return false; }
+    if crate::user_fs::create_dir_all(dir).is_err() { return false; }
     let tmp = dir.join(format!("start-menu.tmp-{}", std::process::id()));
-    if std::fs::write(&tmp, encode(prefs)).is_err() { return false; }
-    if std::fs::rename(&tmp, &p).is_err() {
-        let _ = std::fs::remove_file(&tmp);
+    if crate::user_fs::write(&tmp, encode(prefs)).is_err() { return false; }
+    if crate::user_fs::rename(&tmp, &p).is_err() {
+        let _ = crate::user_fs::remove_file(&tmp);
         return false;
     }
     true

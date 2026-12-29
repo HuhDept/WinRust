@@ -140,7 +140,7 @@ fn move_key(order: &mut Vec<DragButton>, groups: &[Vec<isize>], from: &DragButto
 pub(crate) fn save_button_order() {
     BUTTON_ORDER.with_borrow(|order| {
         let pins = order.iter().filter_map(|key| match key { DragButton::Pin(path) => Some(std::path::Path::new(&wstr_of(path)).file_name().unwrap_or_default().to_string_lossy().into_owned()), _ => None }).collect::<Vec<_>>().join("\n");
-        let _ = std::fs::write(appdata_file("topbar-pin-order.txt"), pins);
+        let _ = winrust_common::user_fs::write(appdata_file("topbar-pin-order.txt"), pins);
     });
 }
 

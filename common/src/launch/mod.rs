@@ -23,7 +23,7 @@ mod session;
 mod uiaccess;
 mod url;
 
-pub use as_user::{as_user, user_profile};
+pub use as_user::{as_user, user_profile, with_user_rights};
 pub use env::{system_modules, trust_env};
 pub use job::{leave_job, uac_disabled};
 pub use lnk::shortcut_arguments;
@@ -148,6 +148,15 @@ pub fn executable_args(exe: &Path, args: &[&str]) -> bool {
         c.current_dir(d);
     }
     c.spawn().is_ok()
+}
+
+/// [`executable_args`] without the `runas` fallback, which keeps the elevating account: for work on the signed-in user's
+/// own settings. From an elevated caller, false when nothing could be started as that user.
+pub fn session_user_args(exe: &Path, args: &[&str]) -> bool {
+    if elevated() {
+        return as_session_user(&args_cmdline(exe, args), exe_dir(exe).as_deref());
+    }
+    executable_args(exe, args)
 }
 
 /// Opens `path` selected in Windows Explorer using the desktop user's normal token.

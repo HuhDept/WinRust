@@ -8,7 +8,7 @@ pub(crate) unsafe fn close_window(w: HWND) {
         if pid == 0 { return; }
         // ShellExecuteW waits for the UAC prompt.
         crate::shared::spawn(move || {
-            ShellExecuteW(null_mut(), wide("runas").as_ptr(), wide("taskkill.exe").as_ptr(), wide(&format!("/PID {pid}")).as_ptr(), null(), SW_HIDE);
+            ShellExecuteW(null_mut(), wide("runas").as_ptr(), wide(&winrust_common::launch::system_program("taskkill.exe")).as_ptr(), wide(&format!("/PID {pid}")).as_ptr(), null(), SW_HIDE);
         });
     }
 }

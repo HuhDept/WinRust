@@ -20,6 +20,7 @@ documented Win32 or WinRT calls only: no `reg.exe`, no shell, no strings run as 
 | `labels/` (`mod`, `picker`), `pick_keys.rs`, `prompts.rs`, `fields.rs` | formatted values, `ms-settings:` routing, and dropdown picker; its keys; text prompt and Wi-Fi dialogs; the text fields' key handling |
 | `find.rs` | what the sidebar's search finds: rows by the labels the pages have in memory; opens a result's page with the row in view and marked |
 | `sys.rs`, `look.rs`, `default_apps.rs` | registry reads/writes; WinRust style/appearance choices; default apps status |
+| `look/caelestia.rs` | the Personalization row shown under the Caelestia style. |
 | `startmenu_rows.rs` | Start menu switches (list/grid, first-letter grouping) on Personalization |
 | `display/` (`mod`, `config`, `refresh`, `arrange`, `dpi`) | resolution, refresh rate (with DisplayConfig VRR reconciliation), orientation, DisplayConfig topology/DPI/HDR, monitor arrangement, and runtime display-scale changes (`WM_DPICHANGED`) |
 | `com.rs` | `hold_mta()`: call it on a worker thread before COM or WinRT. Never `CoInitializeEx` / `RoInitialize` there: when the last apartment ends, COM unloads DLLs that cached WinRT factories and other threads still use |

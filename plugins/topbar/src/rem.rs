@@ -75,7 +75,7 @@ fn change(f: impl FnOnce(&mut Vec<Rem>)) {
 
 fn save(v: &[Rem]) -> std::io::Result<()> {
     let s: String = v.iter().map(to_line).collect();
-    winrust_common::style::write_atomic_bytes(&file(), s.as_bytes()) // never half a list
+    winrust_common::user_fs::write_atomic(file(), s.as_bytes()) // never half a list
 }
 
 fn word() -> &'static str {

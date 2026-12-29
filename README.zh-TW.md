@@ -287,6 +287,8 @@ Windows 搜尋是可選項：在精簡過的 Windows 上（例如已移除 Windo
 </tr>
 </table>
 
+**Caelestia** 將工作列放在左側的圓角螢幕外框內，顏色取自桌布。選用此樣式時，**設定 → 個人化** 會提供 **動態色彩配置**（自動、淺色或深色）。所有顯示此樣式的 WinRust 程式都會套用這些顏色，無論是否使用工作列；工作列也會讓 Windows 一併切換。若要替換此工作列上的應用程式圖示，請在 `%LOCALAPPDATA%\caelestia-icons\` 放入以執行檔命名的 SVG（`code.exe` 使用 `code.svg`）；只會讀取 `<path>` 元素，並以強調色繪製。也可使用 PNG 檔案。
+
 <details>
 <summary><b>已儲存外觀、主題檔案與預覽透明度</b></summary>
 
