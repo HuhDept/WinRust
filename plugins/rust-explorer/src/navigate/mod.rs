@@ -266,7 +266,7 @@ mod typed; pub(super) use typed::typed_path;
 mod view;
 pub(crate) mod zoom;
 pub(super) use closed::{Closed, has_closed_tabs, tab_open_front, tab_put_back, tab_reopen};
-pub(super) use tabs::{moved_active, parse_tab_move, tab_close, tab_close_at, tab_detach, tab_drop_index, tab_give, tab_insert, tab_menu_cmd, tab_move, tab_new, tab_open, tab_select, tab_show};
+pub(super) use tabs::{moved_active, parse_tab_move, tab_close, tab_close_at, tab_detach, tab_drop_index, tab_give, tab_insert, tab_menu_cmd, tab_move, tab_new, tab_new_window, tab_open, tab_select, tab_show};
 pub(super) use view::{apply_folder_view, repitch_details, replace_normal_imagelist, rescale_thumbs, set_list, set_thumb_size, set_thumbs, toggle_compact, toggle_view, zoom};
 
 #[cfg(test)]

@@ -7,7 +7,7 @@ mod look;
 mod notify;
 
 use super::*;
-pub(super) use keys::{allow_close_tab_globally, allow_fullscreen_key, handle_list_key};
+pub(super) use keys::{allow_close_tab_globally, allow_fullscreen_key, handle_list_key, swallow_new_window_repeat};
 pub(crate) use look::{look, look_at_row, look_soon, retry_look};
 pub(super) use look::ask_picture;
 pub(super) use notify::{keyboard_menu, on_notify, under_selected};
