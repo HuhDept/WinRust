@@ -140,7 +140,7 @@ pub(crate) fn apply_hdd_with(
         failed += !ok as u32;
         println!("{}", tf!("{0}  {value} = {data}", "{0}  {value} = {data}", ar: "{0}  {value} = {data}", ja: "{0}  {value} = {data}", pt: "{0}  {value} = {data}", zh: "{0}  {value} = {data}", es: "{0}  {value} = {data}", fr: "{0}  {value} = {data}", tr: "{0}  {value} = {data}", tw: "{0}  {value} = {data}", uk: "{0}  {value} = {data}", de: "{0}  {value} = {data}", pl: "{0}  {value} = {data}", done(ok)));
     }
-    apply_mmagent_with(MmAgentFeature::ApplicationPreLaunch, log, &mut run_ps)?;
+    failed += apply_mmagent_with(MmAgentFeature::ApplicationPreLaunch, log, &mut run_ps)?;
     Ok(failed)
 }
 
@@ -148,13 +148,15 @@ fn apply_mmagent_with(
     feature: MmAgentFeature,
     log: &mut Log,
     run_ps: &mut impl FnMut(&'static str) -> (bool, String),
-) -> Result<(), String> {
+) -> Result<u32, String> {
     match parse_mmagent_bool(run_ps(feature.query_cmd())) {
         Err(_) => {
             println!("{}", tf!("предупреждение: MMAgent ({0}) недоступен — пропущено без отмены остальных изменений", "warn   MMAgent ({0}) unavailable — skipped without aborting registry changes", ar: "تحذير  MMAgent ({0}) غير متاح — تم التخطي دون إلغاء تغييرات السجل", ja: "警告   MMAgent ({0}) は利用不可 — レジストリ変更を中止せずスキップしました", pt: "aviso  MMAgent ({0}) indisponível — ignorado sem cancelar alterações do registro", zh: "警告   MMAgent（{0}）不可用 — 已跳过，不影响注册表更改", es: "aviso  MMAgent ({0}) no disponible — omitido sin abortar los cambios del registro", de: "Warn.  MMAgent ({0}) nicht verfügbar — übersprungen ohne Abbruch der Registrierungsänderungen", fr: "avert. MMAgent ({0}) indisponible — ignoré sans annuler les modifications du registre", tr: "uyarı  MMAgent ({0}) kullanılamıyor — kayıt defteri değişiklikleri iptal edilmeden atlandı", tw: "警告   MMAgent（{0}）無法使用 — 已略過，不影響登錄檔變更", uk: "попередження: MMAgent ({0}) недоступний — пропущено без скасування змін реєстру", pl: "uwaga  MMAgent ({0}) niedostępny — pominięto bez przerywania zmian w rejestrze", feature.as_str()));
+            Ok(0)
         }
         Ok(false) => {
             println!("{}", tf!("пропуск MMAgent {0}: уже выключено", "skip   MMAgent {0}: already off", ar: "تخطي   MMAgent {0}: متوقف بالفعل", ja: "スキップ MMAgent {0}: すでにオフ", pt: "ignorar MMAgent {0}: já desligado", zh: "跳过   MMAgent {0}：已关闭", es: "omite  MMAgent {0}: ya desactivado", de: "überspr. MMAgent {0}: bereits aus", fr: "ignoré   MMAgent {0} : déjà désactivé", tr: "atla   MMAgent {0}: zaten kapalı", tw: "略過   MMAgent {0}：已關閉", uk: "пропуск MMAgent {0}: уже вимкнено", pl: "pominięto MMAgent {0}: już wyłączone", feature.as_str()));
+            Ok(0)
         }
         Ok(true) => {
             let entry = format!("mmagent|{}|true", feature.as_str());
@@ -164,9 +166,9 @@ fn apply_mmagent_with(
             } else {
                 println!("{}", tf!("предупреждение: не удалось отключить MMAgent ({0}) — пропущено", "warn   could not disable MMAgent ({0}) — skipped", ar: "تحذير  تعذر تعطيل MMAgent ({0}) — تم التخطي", ja: "警告   MMAgent ({0}) を無効化できませんでした — スキップしました", pt: "aviso  não foi possível desativar MMAgent ({0}) — ignorado", zh: "警告   无法禁用 MMAgent（{0}）— 已跳过", es: "aviso  no se pudo desactivar MMAgent ({0}) — omitido", de: "Warn.  MMAgent ({0}) konnte nicht deaktiviert werden — übersprungen", fr: "avert. impossible de désactiver MMAgent ({0}) — ignoré", tr: "uyarı  MMAgent ({0}) devre dışı bırakılamadı — atlandı", tw: "警告   無法停用 MMAgent（{0}）— 已略過", uk: "попередження: не вдалося вимкнути MMAgent ({0}) — пропущено", pl: "uwaga  nie udało się wyłączyć MMAgent ({0}) — pominięto", feature.as_str()));
             }
+            Ok(!ok as u32)
         }
     }
-    Ok(())
 }
 
 pub(crate) fn restore_mmagent(feature: MmAgentFeature, enabled: bool) -> bool {
@@ -277,7 +279,7 @@ mod tests {
                 }
             },
         ).unwrap();
-        assert_eq!(failed, 0, "MMAgent failure must warn without failing registry tweaks");
+        assert_eq!(failed, 1, "Disable-MMAgent failure must count as failed after Get-MMAgent returned true");
         assert_eq!(written.len(), 1);
         drop(log);
         let text = fs::read_to_string(&path).unwrap();
