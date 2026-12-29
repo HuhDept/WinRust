@@ -115,7 +115,7 @@ pub(super) unsafe fn fit_content_w() -> Option<i32> {
         + if gear_on_bar() { sc(GEAR_X.1 + 6) } else { 0 };
     let right = sc(6) + clock_w() + sc(4) + sc(32) * power_keys().len() as i32
         + sc(4) + sys_w() + widgets::width() + argus::width() + sc(24) * tray_count() as i32 + sc(16)
-        + sc(i32::from(win7() && !vert()) * showdesk_w()); // the strip is right of the clock (buttons.rs layout)
+        + sc(i32::from(showdesk_strip()) * showdesk_w()); // the strip is right of the clock (buttons.rs layout)
     Some(fit::content_width(compact_n, labeled_n, gap, compact_w, label_max, left, right))
 }
 

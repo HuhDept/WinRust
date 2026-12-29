@@ -246,7 +246,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             if fg == hw {
                 KillTimer(hw, RECLAIM_TIMER);
                 RECLAIM_TRIES.set(0);
-            } else if (crate::run::is_stock_start(fg) || now_ms().saturating_sub(T0.get()) < 200) && RECLAIM_TRIES.get() > 0 {
+            } else if crate::run::is_stock_start(fg) && RECLAIM_TRIES.get() > 0 { // only Windows' own Start is pushed away; Win+V and other windows keep focus, Start closes
                 RECLAIM_TRIES.set(RECLAIM_TRIES.get() - 1);
                 force_fg(hw);
             } else {

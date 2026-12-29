@@ -41,9 +41,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     SetBkMode(dc, TRANSPARENT as i32);
     let [f_txt, f_small, f_glyph, f_bold] = bar_fonts();
     let of = SelectObject(dc, f_txt);
-
     'horiz: {
-
     if vert() {
         paint_vert(dc, cr, [f_txt, f_small, f_glyph, f_bold]);
         break 'horiz;
@@ -73,7 +71,6 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let mark_gap = bar_mark_gap();
 
     paint_lead(dc, &l, hot, f_glyph, cell);
-
     // Start, pinned apps, open windows (center)
     SelectObject(dc, f_txt);
     BTNS.with_borrow(|btns| {
@@ -100,7 +97,10 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             let labeled = show_labels() && i > 0 && !b.wins.is_empty() && bw > l.bw + sc(16);
             let act = b.wins.contains(&fg);
             let att = !act && flash_phase() && flashing_in(&b.wins); // flashing: blinks until it is activated (#129)
-            let (th, ta, tp) = (if lifted { 1.0 } else { hv(i as i32, hot == i as i32) }, hv(2000 + i as i32, act), press_t(i as i32));
+            let hot_here = hot == i as i32;
+            // macOS dock: Start has bit 0 and grows on its own hover; an app button also grows when a neighbour is hovered
+            let (iscale, th) = if lifted { (1.0, 1.0) } else if i == 0 { icon_scale(0, hot_here, 1) } else { dock_scale(i as i32, hot, n as i32, 0) };
+            let (ta, tp) = (hv(2000 + i as i32, act), press_t(i as i32));
             if th > 0.01 || ta > 0.01 || tp > 0.0 {
                 let base = if labeled { mix(pal().bg, pal().text, 0.05) } else { pal().bg };
                 fill(dc, r, mix(mix(mix(base, pal().hover, th), active_bg, ta), pal().accent, 0.5 * tp), rad);
@@ -114,7 +114,8 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             }
             if i == 0 {
                 // Windows logo in four tiles, lit from the top left; grows a little on hover, squeezes on click
-                start_logo(dc, r, th, tp);
+                let edge = bar_edge();
+                start_logo(dc, grow_rect_from_edge(r, cap_scale(r, iscale, edge, cr.right, h), edge), th, tp);
                 continue;
             }
             let ic = match b.pin {
@@ -123,22 +124,21 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             };
             let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic }; // a pin whose icon failed to load (#91)
             if labeled {
-                let isz = (icon_px().min(labeled_icon_cap()).min((bot - top - sc(8)).max(sc(12))) as f32 * (1.0 - 0.10 * tp)) as i32;
+                // a labeled pane keeps its icon size: the title sits right next to it
+                let base_isz = icon_px().min(labeled_icon_cap()).min((bot - top - sc(8)).max(sc(12))) as f32 * (1.0 - 0.10 * tp);
+                let isz = base_isz as i32;
                 let (pl, gl) = bar_label_pad();
                 let ix = x + pl;
                 task_icon(dc, ic, ix, mid - isz / 2 - sc(1) - (sc(1) as f32 * th) as i32, isz, att, &b.wins);
                 let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                 let tc = if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
-                text(dc, &b.title, RECT { left: ix + isz + gl, top, right: x + bw - pl, bottom: bot - sc(2) }, tc, DT_LEFT);
+                text(dc, &b.title, RECT { left: x + pl + base_isz as i32 + gl, top, right: x + bw - pl, bottom: bot - sc(2) }, tc, DT_LEFT);
                 let pw = sc(8) + (sc(16) as f32 * ta) as i32;
                 let py = bot - mark_gap;
                 let col = if act || att { pal().accent } else if min { mix(pal().dim, pal().bg, 0.45) } else { pal().dim };
                 app_mark(dc, RECT { left: x + (bw - pw) / 2, top: py, right: x + (bw + pw) / 2, bottom: py + sc(3) }, bw, &b.wins, col, act || att, false);
             } else {
-                // squeezes a little on click, lifts a pixel on hover; the size itself never changes
-                let want = bar_compact_icon();
-                let isz = (want.min(bw - sc(6)).min(bot - top - sc(4)) as f32 * (1.0 - 0.10 * tp)) as i32;
-                task_icon(dc, ic, x + (bw - isz) / 2, mid - isz / 2 - sc(2) - (sc(1) as f32 * th) as i32, isz, att, &b.wins);
+                paint_compact_app(dc, ic, x, bw, mid, top, bot, iscale, th, tp, att, &b.wins, cr.right, h);
                 if !b.wins.is_empty() {
                     let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                     let pw = sc(6) + (sc(12) as f32 * ta) as i32; // the running-app pill stretches when its window is active
@@ -175,7 +175,9 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         let turn = hv(TF_KEY, open_tf); // the chevron turns over as the flyout opens, and back
         let cc = cell(l.apps.0, sc(24));
         let chev_s = tray_grid::glyph_px_for_dpi(display_scale(), (tray_grid::metrics().glyph_box().1 / 2).max(5));
-        chevron(dc, (cc.left + cc.right) / 2, mid, chev_s, if at_top() { 180.0 } else { 0.0 } + 180.0 * turn, mix(icon_ink(), pal().accent, turn));
+        let (cs, _) = icon_scale(TAPP, hot == TAPP, 16); // "Hidden icons" bit
+        let (cdx, cdy) = nudge_xy(chev_s * 2, chev_s * 2, cs, bar_edge());
+        chevron(dc, (cc.left + cc.right) / 2 + cdx, mid + cdy, (chev_s as f32 * cs).round() as i32, if at_top() { 180.0 } else { 0.0 } + 180.0 * turn, mix(icon_ink(), pal().accent, turn));
     }
     SelectObject(dc, f_txt);
     let bar = bar_idx();
@@ -202,17 +204,11 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
 
     // time (semibold) over the date (dimmed); the cell is as wide as the wider line, so both get the same air
     if l.clock.1 > l.clock.0 {
-        let cb = cell(l.clock.0, l.clock.1 - l.clock.0);
-        glow(dc, CLOCK, hot == CLOCK || fly::is_open(fly::Kind::Cal) && !fly::month_only(), cb, pal().bg, pal().hover, sc(8));
-        let (tm, dt) = clock_texts();
-        SelectObject(dc, f_bold);
-        text(dc, &tm, RECT { left: cb.left, top: cb.top, right: cb.right, bottom: if dt.is_empty() { cb.bottom } else { mid + sc(1) } }, pal().text, DT_CENTER);
-        SelectObject(dc, f_small);
-        text(dc, &dt, RECT { left: cb.left, top: mid - sc(1), right: cb.right, bottom: cb.bottom }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
+        paint_clock_cell(dc, cell(l.clock.0, l.clock.1 - l.clock.0), mid, hot, f_bold, f_small);
     }
-    // Windows 7: the show-desktop strip at the bar's right end — layout() reserves sc(showdesk_w()) right of the
-    // clock, and hit() sends a click there to SHOWDESK (#87's sliver, now wide enough to aim at)
-    if win7() && !vert() {
+    // The show-desktop strip at the bar's right end: layout() reserves sc(showdesk_w()) right of the clock, and hit()
+    // sends a click there to SHOWDESK (#87's sliver; Windows 7 has it always, other styles opt in via Opt::ShowDeskButton).
+    if showdesk_strip() {
         let sd = RECT { left: l.showdesk_x, top, right: cr.right, bottom: bot };
         let t = hv(SHOWDESK, hot == SHOWDESK);
         let p = pal();
