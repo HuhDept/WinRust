@@ -77,12 +77,13 @@ pub(crate) fn drain_ask_dialogs() {
 pub(super) fn settings_dialog_theme() -> DialogTheme {
     crate::glass::reload_aurora();
     let t = crate::draw::theme();
-    let st = winrust_common::style::style();
+    let resolved = winrust_common::style::resolved();
+    let glows = match resolved.backdrop { winrust_common::style::BackdropKind::TintedGlows(g) => Some(g), _ => None };
     DialogTheme {
         bg: t.bg, card: t.card, sep: t.sep, hover: t.hover, accent: t.accent,
         fg: t.fg, dim: t.dim, light: t.light, square: t.square, glass: t.glass,
-        glows: st.glows(), accent_primary_buttons: true,
-        use_style_backdrop: matches!(st, winrust_common::style::Style::Road | winrust_common::style::Style::Ruby | winrust_common::style::Style::Terminal | winrust_common::style::Style::Win98),
+        glows, accent_primary_buttons: true,
+        use_style_backdrop: crate::glass::use_style_backdrop(resolved.backdrop),
     }
 }
 

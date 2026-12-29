@@ -67,14 +67,14 @@ pub(crate) fn reload_aurora() {
     AURORA_CACHE.store(u8::MAX, Relaxed);
 }
 
-/// Whether `style` supports the Aurora backdrop at all: White road, Ruby, Terminal and Windows 98 keep their own.
-pub(crate) fn aurora_style_for(style: Style) -> bool {
-    !matches!(style, Style::Road | Style::Ruby | Style::Terminal | Style::Win98)
+/// Whether `backdrop` uses the preset's own painted backdrop instead of Aurora.
+pub(crate) fn use_style_backdrop(backdrop: style::BackdropKind) -> bool {
+    !matches!(backdrop, style::BackdropKind::None | style::BackdropKind::LiquidGlass)
 }
 
-/// Whether `style` renders the Aurora gradient given the user's `aurora_on` toggle.
-pub(crate) fn use_aurora(style: Style, aurora_on: bool) -> bool {
-    aurora_on && aurora_style_for(style)
+/// Whether `backdrop` renders the Aurora gradient given the user's `aurora_on` toggle.
+pub(crate) fn use_aurora(backdrop: style::BackdropKind, aurora_on: bool) -> bool {
+    aurora_on && !use_style_backdrop(backdrop)
 }
 
 /// Solid backdrop colour when Aurora is off: the user's custom background swatch if set, else the active style's base.
@@ -83,19 +83,20 @@ pub(crate) fn solid_base_color(style_bg: u32, custom_bg: Option<u32>) -> u32 {
 }
 
 /// Fills `dst` (0x00RRGGBB pixels) with Aurora glows when active, or a clean uniform fill of `base` (COLORREF).
-pub(crate) fn write_backdrop_pixels(dst: &mut [u32], w: usize, h: usize, base: u32, strength: f32, style: Style, aurora_on: bool) {
-    if use_aurora(style, aurora_on) {
-        let px = style::aurora_pixels(w, h, base, strength, style.glows());
+pub(crate) fn write_backdrop_pixels(dst: &mut [u32], w: usize, h: usize, base: u32, strength: f32, backdrop: style::BackdropKind, aurora_on: bool) {
+    if use_aurora(backdrop, aurora_on) {
+        let glows = match backdrop { style::BackdropKind::TintedGlows(g) => Some(g), _ => None };
+        let px = style::aurora_pixels(w, h, base, strength, glows);
         dst.copy_from_slice(&px);
     } else {
         dst.fill(style::colorref_to_rgb(base));
     }
 }
 
-type Key = (i32, i32, i32, u32, u32, Style, bool, Option<(u32, u16)>);
+type Key = (i32, i32, i32, u32, u32, style::BackdropKind, bool, Option<(u32, u16)>);
 
-fn back_key(cw: i32, ch: i32, dpi: i32, t: &Theme, style: Style, aurora_on: bool, grain: u16) -> Key {
-    (cw, ch, dpi, t.bg, t.fg, style, aurora_on, t.themed.then_some((t.card, grain)))
+fn back_key(cw: i32, ch: i32, dpi: i32, t: &Theme, backdrop: style::BackdropKind, aurora_on: bool, grain: u16) -> Key {
+    (cw, ch, dpi, t.bg, t.fg, backdrop, aurora_on, t.themed.then_some((t.card, grain)))
 }
 
 struct Back {
@@ -120,7 +121,7 @@ thread_local! { static BACK: RefCell<Option<Back>> = const { RefCell::new(None) 
 /// Copies the picture behind everything (background, sidebar, header line) to `mem`, drawing it first when the window's
 /// size, colours, style, grain or Aurora setting changed.
 pub(crate) unsafe fn backdrop(mem: HDC, cw: i32, ch: i32, t: &Theme, dpi: i32) {
-    let key = back_key(cw, ch, dpi, t, style::style(), aurora_enabled(), style::atmos::config().grain);
+    let key = back_key(cw, ch, dpi, t, style::resolved().backdrop, aurora_enabled(), style::atmos::config().grain);
     BACK.with_borrow_mut(|b| unsafe {
         if b.as_ref().is_none_or(|b| b.key != key) {
             *b = None;
@@ -134,7 +135,7 @@ pub(crate) unsafe fn backdrop(mem: HDC, cw: i32, ch: i32, t: &Theme, dpi: i32) {
 }
 
 unsafe fn draw_back(like: HDC, key: Key, t: &Theme) -> Option<Back> {
-    let (cw, ch, dpi, _, _, style, aurora_on, matte) = key;
+    let (cw, ch, dpi, _, _, backdrop, aurora_on, matte) = key;
     if cw <= 0 || ch <= 0 {
         return None;
     }
@@ -150,9 +151,9 @@ unsafe fn draw_back(like: HDC, key: Key, t: &Theme) -> Option<Back> {
             if cw > side { style::atmos::fill(dc, side, 0, cw - side, ch, surface); }
         } else {
             let dst = std::slice::from_raw_parts_mut(bits, cw as usize * ch as usize);
-            write_backdrop_pixels(dst, cw as usize, ch as usize, t.bg, if t.light { 0.45 } else { 1.0 }, style, aurora_on);
+            write_backdrop_pixels(dst, cw as usize, ch as usize, t.bg, if t.light { 0.45 } else { 1.0 }, backdrop, aurora_on);
         }
-        if matte.is_none() && !aurora_style_for(style) {
+        if matte.is_none() && use_style_backdrop(backdrop) {
             let saved = SaveDC(dc);
             IntersectClipRect(dc, p(SIDE), 0, cw, ch);
             style::backdrop(dc, RECT { left: p(SIDE), ..all }, dpi as f32 / 96.0); // the names in the sidebar stay on a plain colour
@@ -204,7 +205,7 @@ mod tests {
     #[test]
     fn the_aurora_fills_the_window_smoothly() {
         for (w, h) in [(1, 1), (16, 16), (333, 17), (1020, 700), (1515, 1080)] {
-            let px = style::aurora_pixels(w, h, rgb(40, 48, 68), 1.0, Style::Normal.glows());
+            let px = style::aurora_pixels(w, h, rgb(40, 48, 68), 1.0, style::Style::Normal.glows());
             assert_eq!(px.len(), w * h);
             if w < 1000 {
                 continue; // squeezed into a few pixels the light itself is steep
@@ -221,11 +222,13 @@ mod tests {
     }
 
     #[test]
-    fn use_aurora_respects_style_and_toggle() {
-        for s in style::ALL {
-            assert!(!use_aurora(s, false), "aurora disabled must turn off {s:?}");
-            let expected_on = !matches!(s, Style::Road | Style::Ruby | Style::Terminal | Style::Win98);
-            assert_eq!(use_aurora(s, true), expected_on, "aurora enabled for {s:?}");
+    fn use_aurora_respects_backdrop_and_toggle() {
+        use style::BackdropKind as BK;
+        for bk in [BK::None, BK::LiquidGlass, BK::RoadFaceted, BK::RubyGradient, BK::TintedGlows([1, 2, 3])] {
+            assert!(!use_aurora(bk, false), "aurora disabled must turn off {bk:?}");
+            let expected_on = matches!(bk, BK::None | BK::LiquidGlass);
+            assert_eq!(use_aurora(bk, true), expected_on, "aurora enabled for {bk:?}");
+            assert_eq!(use_style_backdrop(bk), !expected_on, "style backdrop for {bk:?}");
         }
     }
 
@@ -267,12 +270,12 @@ mod tests {
     #[test]
     fn back_key_invalidates_when_aurora_toggles_even_with_same_bg() {
         let t = Theme { bg: rgb(22, 22, 24), card: rgb(36, 36, 40), sep: rgb(46, 46, 50), hover: rgb(44, 44, 49), accent: rgb(10, 132, 255), fg: rgb(245, 245, 247), dim: rgb(142, 142, 147), off: rgb(60, 60, 65), square: false, glass: false, light: false, themed: false, online: None, good: style::GOOD, warn: style::WARN, bad: style::BAD, on_accent: WHITE };
-        let k_on = back_key(1010, 740, 96, &t, Style::Normal, true, 0);
-        let k_off = back_key(1010, 740, 96, &t, Style::Normal, false, 0);
+        let k_on = back_key(1010, 740, 96, &t, style::BackdropKind::None, true, 0);
+        let k_off = back_key(1010, 740, 96, &t, style::BackdropKind::None, false, 0);
         assert_ne!(k_on, k_off);
-        assert_eq!(k_on, back_key(1010, 740, 96, &t, Style::Normal, true, 25));
+        assert_eq!(k_on, back_key(1010, 740, 96, &t, style::BackdropKind::None, true, 25));
         let matte = Theme { themed: true, ..t };
-        let key = |grain| back_key(1010, 740, 96, &matte, Style::Normal, true, grain);
+        let key = |grain| back_key(1010, 740, 96, &matte, style::BackdropKind::None, true, grain);
         assert_ne!(k_on, key(0));
         assert_ne!(key(0), key(25));
     }
@@ -282,13 +285,13 @@ mod tests {
         let (w, h) = (64, 48);
         let base = rgb(22, 22, 24);
         let want = style::colorref_to_rgb(base);
-        for style in [Style::Normal, Style::Sakura, Style::Lagoon, Style::Win11Light, Style::Mac] {
+        for bk in [style::BackdropKind::None, style::BackdropKind::LiquidGlass, style::BackdropKind::RoadFaceted] {
             let mut buf = vec![0xFFFF_FFFF; w * h];
-            write_backdrop_pixels(&mut buf, w, h, base, 1.0, style, false);
-            assert!(buf.iter().all(|&px| px == want), "solid mode must fill uniformly for {style:?}");
+            write_backdrop_pixels(&mut buf, w, h, base, 1.0, bk, false);
+            assert!(buf.iter().all(|&px| px == want), "solid mode must fill uniformly for {bk:?}");
         }
         let mut glow = vec![0u32; w * h];
-        write_backdrop_pixels(&mut glow, w, h, base, 1.0, Style::Normal, true);
+        write_backdrop_pixels(&mut glow, w, h, base, 1.0, style::BackdropKind::None, true);
         assert!(glow.iter().any(|&px| px != want), "aurora mode must apply glow gradient");
     }
 }

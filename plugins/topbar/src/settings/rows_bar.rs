@@ -121,30 +121,26 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
             relook(false);
         }),
     ]);
-    if (st::autohide() && !matches!(st::style(), Style::Dock | Style::Mac)) || (!matches!(st::style(), Style::Dock | Style::Mac) && st::side() == Side::Bottom) || (crate::dock() && !crate::mac_dock() && !st::autohide()) {
-        rows.push(head(t!("Плавающий док", "Floating dock", ar: "رصيف عائم", zh: "悬浮停靠栏", tw: "浮動 Dock", es: "Dock flotante", ja: "フローティングドック", pt: "Doca flutuante", uk: "Плавучий док", fr: "Dock flottant", de: "Schwebendes Dock", tr: "Yüzen dock", pl: "Pływający dok")));
-    }
-    if st::autohide() && !matches!(st::style(), Style::Dock | Style::Mac) {
-        rows.push(toggle(t!("Плавающая панель", "Floating bar", ar: "شريط عائم", ja: "フローティングバー", pt: "Barra flutuante", zh: "悬浮任务栏", es: "Barra flotante", fr: "Barre flottante", tw: "浮動工作列", uk: "Плавальна панель", de: "Schwebende Leiste", pl: "Pływający pasek"), st::floating(), || {
-            st::set_floating(!st::floating());
-            relook(true);
-        }));
-    }
-    // the floating dock works without auto-hide: windows keep the whole screen and the bar floats over them
-    if !matches!(st::style(), Style::Dock | Style::Mac) && st::side() == Side::Bottom {
-        rows.push(toggle(t!("Плавающий док: панель парит над окнами во весь экран", "Floating dock: the bar floats over full-screen windows", ar: "قاعدة عائمة: يطفو الشريط فوق النوافذ بملء الشاشة", ja: "フローティングドック: 全画面ウィンドウの上にバーを浮かせる", pt: "Doca flutuante: a barra flutua sobre janelas em tela cheia", zh: "悬浮停靠栏：任务栏悬浮在占满全屏的窗口上方", es: "Dock flotante: la barra flota sobre ventanas a pantalla completa", fr: "Dock flottant : la barre flotte au-dessus des fenêtres plein écran", de: "Schwebendes Dock: Leiste schwebt über bildfüllenden Fenstern", ko: "플로팅 도크: 전체 화면 창 위에 작업 표시줄이 떠 있음", tw: "浮動 Dock：工作列浮動於全螢幕視窗上方", uk: "Плавучий док: панель ширяє над вікнами на весь екран", pl: "Pływający dok: pasek unosi się nad oknami pełnoekranowymi"), crate::opt(Opt::FloatDock) != 0, || {
-            flip(Opt::FloatDock);
-            relook(true);
-        }));
-    }
-    // Oxid has its own setting for this; a bar that hides keeps no space
-    if crate::dock() && !crate::mac_dock() && !st::autohide() {
-        rows.push(toggle(t!("Окна не заходят под плавающий док", "Windows stop above the floating dock", ar: "تتوقف النوافذ فوق Dock العائم", ja: "ウィンドウをフローティングドックの上までにする", pt: "As janelas param acima da doca flutuante", zh: "窗口不延伸到悬浮停靠栏下方", es: "Las ventanas terminan encima del dock flotante", fr: "Les fenêtres s’arrêtent au-dessus du dock flottant", de: "Fenster enden über dem schwebenden Dock", tr: "Pencereler yüzen dock'un üstünde biter", ko: "창이 플로팅 도크 위에서 끝남", tw: "視窗不延伸到浮動 Dock 下方", uk: "Вікна не заходять під плавучий док", pl: "Okna kończą się nad pływającym dokiem"), crate::opt(Opt::DockSpace) != 0, || {
-            flip(Opt::DockSpace);
-            relook(true);
-        }));
-    }
+    append_floating_dock_rows(&mut rows);
     rows
+}
+
+/// Appends the Floating dock controls without hiding them on `Style::Dock` or `Style::Mac`.
+pub(super) unsafe fn append_floating_dock_rows(rows: &mut Vec<Row>) {
+    use i18n::style as st;
+    rows.push(head(t!("Плавающий док", "Floating dock", ar: "رصيف عائم", zh: "悬浮停靠栏", tw: "浮動 Dock", es: "Dock flotante", ja: "フローティングドック", pt: "Doca flutuante", uk: "Плавучий док", fr: "Dock flottant", de: "Schwebendes Dock", tr: "Yüzen dock", pl: "Pływający dok")));
+    rows.push(toggle(t!("Плавающая панель", "Floating bar", ar: "شريط عائم", ja: "フローティングバー", pt: "Barra flutuante", zh: "悬浮任务栏", es: "Barra flotante", fr: "Barre flottante", tw: "浮動工作列", uk: "Плавальна панель", de: "Schwebende Leiste", pl: "Pływający pasek"), st::floating(), || {
+        st::set_floating(!st::floating());
+        relook(true);
+    }));
+    rows.push(toggle(t!("Плавающий док: панель парит над окнами во весь экран", "Floating dock: the bar floats over full-screen windows", ar: "قاعدة عائمة: يطفو الشريط فوق النوافذ بملء الشاشة", ja: "フローティングドック: 全画面ウィンドウの上にバーを浮かせる", pt: "Doca flutuante: a barra flutua sobre janelas em tela cheia", zh: "悬浮停靠栏：任务栏悬浮在占满全屏的窗口上方", es: "Dock flotante: la barra flota sobre ventanas a pantalla completa", fr: "Dock flottant : la barre flotte au-dessus des fenêtres plein écran", de: "Schwebendes Dock: Leiste schwebt über bildfüllenden Fenstern", ko: "플로팅 도크: 전체 화면 창 위에 작업 표시줄이 떠 있음", tw: "浮動 Dock：工作列浮動於全螢幕視窗上方", uk: "Плавучий док: панель ширяє над вікнами на весь екран", pl: "Pływający dok: pasek unosi się nad oknami pełnoekranowymi"), crate::opt(Opt::FloatDock) != 0, || {
+        flip(Opt::FloatDock);
+        relook(true);
+    }));
+    rows.push(toggle(t!("Окна не заходят под плавающий док", "Windows stop above the floating dock", ar: "تتوقف النوافذ فوق Dock العائم", ja: "ウィンドウをフローティングドックの上までにする", pt: "As janelas param acima da doca flutuante", zh: "窗口不延伸到悬浮停靠栏下方", es: "Las ventanas terminan encima del dock flotante", fr: "Les fenêtres s’arrêtent au-dessus du dock flottant", de: "Fenster enden über dem schwebenden Dock", tr: "Pencereler yüzen dock'un üstünde biter", ko: "창이 플로팅 도크 위에서 끝남", tw: "視窗不延伸到浮動 Dock 下方", uk: "Вікна не заходять під плавучий док", pl: "Okna kończą się nad pływającym dokiem"), crate::opt(Opt::DockSpace) != 0, || {
+        flip(Opt::DockSpace);
+        relook(true);
+    }));
 }
 
 pub(super) fn hide_slide_row() -> Row {
@@ -226,7 +222,11 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
         toggle(t!("Подтверждать действия питания", "Confirm power actions", ja: "電源操作を確認する", pt: "Confirmar ações de energia", zh: "确认电源操作", cs: "Potvrzovat akce napájení", es: "Confirmar acciones de energía", de: "Energieaktionen bestätigen", fr: "Confirmer les actions d’alimentation", tr: "Güç işlemlerini onayla", tw: "確認電源操作", ko: "전원 작업 확인", uk: "Підтверджувати дії живлення", pl: "Potwierdzaj działania zasilania"), crate::power_confirm(), || flip(Opt::NoPowerConfirm)).hint(t!("Спрашивать перед выключением, перезагрузкой, сном и гибернацией", "Ask before shut down, restart, sleep, and hibernate", ja: "シャットダウン、再起動、スリープ、休止状態の前に確認します", pt: "Perguntar antes de desligar, reiniciar, suspender e hibernar", zh: "在关机、重启、睡眠和休眠前询问", cs: "Ptát se před vypnutím, restartem, uspáním a hibernací", es: "Preguntar antes de apagar, reiniciar, suspender e hibernar", de: "Vor Herunterfahren, Neustart, Energiesparen und Ruhezustand fragen", fr: "Demander avant d’arrêter, redémarrer, mettre en veille ou en veille prolongée", tr: "Kapatma, yeniden başlatma, uyku ve hazırda bekletme öncesinde sor", tw: "在關機、重新啟動、睡眠和休眠前詢問", ko: "종료, 다시 시작, 절전 및 최대 절전 모드 전에 확인", uk: "Запитувати перед вимкненням, перезавантаженням, сном і гібернацією", pl: "Pytaj przed zamknięciem, ponownym uruchomieniem, uśpieniem i hibernacją")),
         toggle(t!("Баннер магазина модов в Пуске", "Mod store banner in Start", ar: "لافتة متجر الإضافات في قائمة ابدأ", ja: "スタートの MOD ストア バナー", pt: "Faixa da loja de mods no Iniciar", zh: "开始菜单里的模组商店横幅", es: "Banner de la tienda de mods en Inicio", de: "Mod-Store-Banner im Startmenü", fr: "Bannière de la boutique de mods dans Démarrer", tr: "Başlat'ta mod mağazası afişi", tw: "「開始」功能表中的模組商店橫幅", ko: "시작 메뉴의 모드 스토어 배너", uk: "Банер крамниці модів у Пуску", pl: "Baner sklepu z modami w menu Start"), crate::store_shown(), tb(|| flip(Opt::NoStore))),
         toggle(t!("Пуск плиткой, как в Windows 11", "Start as a grid, like Windows 11", ar: "قائمة ابدأ كشبكة، مثل Windows 11", ja: "スタートをグリッド表示 (Windows 11 風)", pt: "Iniciar em grade, como no Windows 11", zh: "开始菜单网格布局，如同 Windows 11", es: "Inicio en cuadrícula, como Windows 11", tw: "「開始」功能表以格狀顯示，如同 Windows 11", uk: "Пуск плиткою, як у Windows 11", fr: "Démarrer en grille, comme Windows 11", de: "Startmenü als Raster, wie Windows 11", tr: "Windows 11 gibi ızgara biçiminde Başlat", pl: "Start jako siatka, jak w Windows 11"), crate::start_prefs::grid(), tb(|| flip(Opt::StartGrid))),
-        toggle(t!("Двухколоночный Пуск, как в Windows 7", "Two-column Start, like Windows 7", ja: "2 列スタートメニュー (Windows 7 風)", pt: "Iniciar em duas colunas, como no Windows 7", zh: "双栏开始菜单，如同 Windows 7", es: "Inicio de dos columnas, como Windows 7", tw: "雙欄「開始」功能表，如同 Windows 7", ko: "Windows 7 스타일 2열 시작 메뉴", uk: "Двоколонковий Пуск, як у Windows 7", fr: "Démarrer en deux colonnes, comme Windows 7", de: "Zweispaltiges Startmenü, wie Windows 7", tr: "Windows 7 gibi iki sütunlu Başlat", pl: "Dwukolumnowe menu Start, jak w Windows 7"), crate::start_win7(), tb(|| { if !crate::win7() { flip(Opt::StartWin7); } })).hint(if crate::win7() { t!("включено стилем Windows 7", "on with the Windows 7 style", ja: "Windows 7 スタイルで有効", pt: "ativo com o estilo Windows 7", zh: "Windows 7 风格下已启用", es: "activo con el estilo Windows 7", tw: "Windows 7 風格下已啟用", ko: "Windows 7 스타일에서 켜짐", uk: "увімкнено стилем Windows 7", fr: "activé avec le style Windows 7", de: "im Windows-7-Stil aktiv", tr: "Windows 7 stiliyle etkin", pl: "włączone ze stylem Windows 7") } else { "" }),
+        toggle(t!("Двухколоночный Пуск, как в Windows 7", "Two-column Start, like Windows 7", ja: "2 列スタートメニュー (Windows 7 風)", pt: "Iniciar em duas colunas, como no Windows 7", zh: "双栏开始菜单，如同 Windows 7", es: "Inicio de dos columnas, como Windows 7", tw: "雙欄「開始」功能表，如同 Windows 7", ko: "Windows 7 스타일 2열 시작 메뉴", uk: "Двоколонковий Пуск, як у Windows 7", fr: "Démarrer en deux colonnes, comme Windows 7", de: "Zweispaltiges Startmenü, wie Windows 7", tr: "Windows 7 gibi iki sütunlu Başlat", pl: "Dwukolumnowe menu Start, jak w Windows 7"), crate::start_win7(), tb(|| {
+            let cur_win7 = crate::start_win7();
+            let _ = st::try_update_overrides(|o| preset_rows::toggle_start_win7_override(o, cur_win7));
+            st::broadcast();
+        })),
         choice(t!("Недавние приложения в Пуске", "Recent apps in Start", ar: "التطبيقات الحديثة في قائمة ابدأ", zh: "开始菜单的最近应用", es: "Aplicaciones recientes en Inicio", tw: "開始功能表的最近應用程式", uk: "Нещодавні програми в Пуску", fr: "Applications récentes dans Démarrer", de: "Zuletzt verwendete Apps im Startmenü", tr: "Başlat'ta son kullanılan uygulamalar", pl: "Ostatnie aplikacje w menu Start"), &[
             (crate::StartRecentLayout::Off, t!("Выкл", "Off", ar: "إيقاف", zh: "关闭", es: "Desactivado", tw: "關閉", uk: "Вимк", fr: "Désactivé", de: "Aus", tr: "Kapalı", pl: "Wył.").into()),
             (crate::StartRecentLayout::Horizontal, t!("Значки в ряд", "Horizontal icons", ar: "أيقونات أفقية", zh: "横排图标", es: "Iconos horizontales", tw: "橫排圖示", uk: "Значки в ряд", fr: "Icônes en ligne", de: "Symbole nebeneinander", tr: "Yatay simgeler", pl: "Ikony w rzędzie").into()),

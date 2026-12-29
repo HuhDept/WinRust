@@ -91,6 +91,12 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
             look::reset_colors();
             InvalidateRect(hwnd, null(), 0);
         }
+        Cmd::ResetToPreset => {
+            if look::overrides_ui::reset_to_preset() {
+                refresh_page(hwnd);
+            }
+            InvalidateRect(hwnd, null(), 0);
+        }
         Cmd::OpenPage(p) => {
             goto(hwnd, p);
             return;

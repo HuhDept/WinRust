@@ -1,5 +1,5 @@
-//! Hide unavailable custom colours without touching saved overrides. Keep the
-//! page's row model in sync with hit testing, scrolling and sidebar search.
+//! Custom colour swatches and reset. Never blocks editing when Atmos is active:
+//! shows a non-blocking note alongside the swatches so the user stays in control.
 use super::*;
 
 fn heading() -> &'static str {
@@ -10,13 +10,18 @@ pub(crate) fn original_hint() -> &'static str {
     t!("Тема → Исходная", "Theme → Original", ar: "السمة ← الأصلية", ja: "テーマ → 元の設定", pt: "Tema → Original", zh: "主题 → 原始", cs: "Motiv → Původní", es: "Tema → Original", de: "Design → Original", fr: "Thème → Origine", tr: "Tema → Özgün", tw: "佈景主題 → 原始", ko: "테마 → 원래 설정", uk: "Тема → Початкова", pl: "Motyw → Oryginalny")
 }
 
-fn controls(locked: bool) -> Vec<Row> {
-    if locked {
-        let label = t!("Изменить цвета", "Edit colors", ar: "تعديل الألوان", ja: "色を編集", pt: "Editar cores", zh: "编辑颜色", cs: "Upravit barvy", es: "Editar colores", de: "Farben ändern", fr: "Modifier les couleurs", tr: "Renkleri düzenle", tw: "編輯色彩", ko: "색상 편집", uk: "Змінити кольори", pl: "Edytuj kolory");
-        let hint = original_hint();
-        return vec![Row::Info(label.into(), hint.into())];
+fn controls(atmos_active: bool) -> Vec<Row> {
+    let mut out = Vec::new();
+    if atmos_active {
+        let label = t!("Активна тема Atmos (цвета применяются при «Исходная»)", "Atmos theme active (colors apply on Original)", es: "Tema Atmos activo (los colores se aplican con Original)", de: "Atmos-Design aktiv (Farben gelten bei Original)", fr: "Thème Atmos actif (couleurs visibles sous Origine)", uk: "Активна тема Atmos (кольори діють у «Початкова»)");
+        out.push(Row::Info(label.into(), original_hint().into()));
     }
-    vec![Row::Swatches(0), Row::Swatches(1), Row::Item(t!("Вернуть цвета темы", "Back to the theme's colors", ar: "العودة إلى ألوان السمة", ja: "テーマの色に戻す", pt: "Voltar às cores do tema", zh: "恢复主题颜色", cs: "Obnovit barvy motivu", es: "Volver a los colores del tema", de: "Zurück zu den Farben des Designs", fr: "Rétablir les couleurs du thème", tr: "Temanın renklerine dön", tw: "還原為佈景主題色彩", ko: "테마 색상으로 되돌리기", uk: "Повернути кольори теми", pl: "Wróć do kolorów motywu").into(), String::new(), Cmd::ResetColors)]
+    out.extend([
+        Row::Swatches(0),
+        Row::Swatches(1),
+        Row::Item(t!("Вернуть цвета темы", "Back to the theme's colors", ar: "العودة إلى ألوان السمة", ja: "テーマの色に戻す", pt: "Voltar às cores do tema", zh: "恢复主题颜色", cs: "Obnovit barvy motivu", es: "Volver a los colores del tema", de: "Zurück zu den Farben des Designs", fr: "Rétablir les couleurs du thème", tr: "Temanın renklerine dön", tw: "還原為佈景主題色彩", ko: "테마 색상으로 되돌리기", uk: "Повернути кольори теми", pl: "Wróć do kolorów motywu").into(), String::new(), Cmd::ResetColors),
+    ]);
+    out
 }
 
 pub(crate) fn rows() -> Vec<Row> {
@@ -26,15 +31,15 @@ pub(crate) fn rows() -> Vec<Row> {
 }
 
 // Splice just this section. The gallery and the other controls retain their state.
-fn update(rows: &mut Vec<Row>, locked: bool) -> bool {
+fn update(rows: &mut Vec<Row>, atmos_active: bool) -> bool {
     let Some(i) = rows.iter().position(|r| matches!(r, Row::Header(s) if s == heading())) else { return false };
     let start = i + 1;
     let count = match &rows[start..] {
-        [Row::Swatches(0), Row::Swatches(1), Row::Item(_, _, Cmd::ResetColors), ..] if locked => 3,
-        [Row::Info(..), ..] if !locked => 1,
+        [Row::Swatches(0), Row::Swatches(1), Row::Item(_, _, Cmd::ResetColors), ..] if atmos_active => 3,
+        [Row::Info(..), Row::Swatches(0), Row::Swatches(1), Row::Item(_, _, Cmd::ResetColors), ..] if !atmos_active => 4,
         _ => return false,
     };
-    rows.splice(start..start + count, controls(locked));
+    rows.splice(start..start + count, controls(atmos_active));
     true
 }
 
@@ -55,7 +60,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn color_controls_follow_the_preset_without_collapsing_the_gallery() {
+    fn color_controls_stay_editable_with_atmos_without_collapsing_the_gallery() {
         let mut page = appearance_rows();
         set_gallery(&mut page, Some(true));
         page.push(Row::Header(heading().into()));
@@ -64,8 +69,9 @@ mod tests {
         let n = page.len();
         assert!(update(&mut page, true));
         assert!(!update(&mut page, true));
-        assert_eq!(page.len(), n - 2);
-        assert!(!page.iter().any(|r| matches!(r, Row::Swatches(_) | Row::Item(_, _, Cmd::ResetColors))));
+        assert_eq!(page.len(), n + 1);
+        assert_eq!(page.iter().filter(|r| matches!(r, Row::Swatches(_))).count(), 2);
+        assert!(page.iter().any(|r| matches!(r, Row::Item(_, _, Cmd::ResetColors))));
         assert!(page.iter().any(|r| matches!(r, Row::Info(..))));
         assert!(update(&mut page, false));
         assert!(!update(&mut page, false));
