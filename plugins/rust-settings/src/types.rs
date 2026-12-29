@@ -128,7 +128,10 @@ pub(crate) enum Op {
     MiniButton,
     Look(u8), Aurora, Terminal, // WinRust look settings (look.rs), the Aurora backdrop toggle (glass/back.rs), the WinRust look in Windows Terminal
     Appearance(crate::look::Appearance),
-    CaelestiaMode, // light, dark or auto, only under the Caelestia style
+    WallpaperPalette, // dynamic wallpaper palette override on any preset
+    CaelestiaMode, // light, dark or auto when dynamic wallpaper palette is active
+    PresetOverride(crate::look::overrides_ui::PresetOverride),
+    KeepOverrides, // keep overrides when switching presets (off by default)
     Gallery, // show or hide the standard WinRust styles below this row
     BarOpt(u8), // a %APPDATA% choice of topbar, see topbar_opts
     BarFlag(u8), StartList, StartGroups, // topbar flag; Start list and letter groups
@@ -197,6 +200,7 @@ pub(crate) enum Cmd {
     /// Removes one of the user's own videos after a second click on its trash button.
     RemoveVideo(String),
     ResetColors,
+    ResetToPreset,
     OpenPage(usize),
     BarAction(u8),
     CtxMenuAction(u8),

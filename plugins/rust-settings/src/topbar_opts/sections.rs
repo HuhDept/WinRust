@@ -272,20 +272,37 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
                     tr!("rust_settings.indicator_shown_under_open_apps")),
                 sw::<7>(tr!("rust_settings.animate_the_battery_while_charging")),
             ]);
-            if (!matches!(st::style(), st::Style::Dock | st::Style::Mac) && st::side() == st::Side::Bottom) || (matches!(st::style(), st::Style::Dock) && !st::autohide()) {
-                v.push(Row::Header(tr!("rust_settings.floating_dock").into()));
-            }
-            if st::autohide() && !matches!(st::style(), st::Style::Dock | st::Style::Mac) {
-                v.push(sw::<64>(tr!("rust_settings.floating_bar")));
-            }
-            if !matches!(st::style(), st::Style::Dock | st::Style::Mac) && st::side() == st::Side::Bottom {
-                v.push(sw::<8>(tr!("rust_settings.float_over_full_screen_windows")));
-            }
-            if matches!(st::style(), st::Style::Dock) && !st::autohide() {
-                v.push(sw::<9>(tr!("rust_settings.windows_stop_above_the_floating_dock")));
-            }
+            append_floating_dock_rows(&mut v, st::resolved_bar().layout_mode, st::side(), st::autohide());
             v
         }
         other => sections_more::rows_for(other),
+    }
+}
+
+/// Appends the Floating dock controls without hiding them on `Style::Dock` or `Style::Mac`.
+pub(crate) fn append_floating_dock_rows(v: &mut Vec<Row>, _layout_mode: winrust_common::style::BarLayoutMode, _side: winrust_common::style::Side, _autohide: bool) {
+    v.push(Row::Header(tr!("rust_settings.floating_dock").into()));
+    v.push(sw::<64>(tr!("rust_settings.floating_bar")));
+    v.push(sw::<8>(tr!("rust_settings.float_over_full_screen_windows")));
+    v.push(sw::<9>(tr!("rust_settings.windows_stop_above_the_floating_dock")));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use winrust_common::style::{self as st, Side};
+
+    #[test]
+    fn floating_dock_controls_are_never_hidden_by_dock_or_mac_presets() {
+        for style in st::ALL {
+            let preset = st::preset_for(style);
+            for autohide in [false, true] {
+                let mut rows = Vec::new();
+                append_floating_dock_rows(&mut rows, preset.bar.layout_mode, Side::Bottom, autohide);
+                assert!(rows.iter().any(|r| matches!(r, Row::Switch(_, _, Op::BarFlag(64)))), "Floating bar hidden for {style:?}");
+                assert!(rows.iter().any(|r| matches!(r, Row::Switch(_, _, Op::BarFlag(8)))), "Float over full-screen hidden for {style:?}");
+                assert!(rows.iter().any(|r| matches!(r, Row::Switch(_, _, Op::BarFlag(9)))), "Dock space hidden for {style:?}");
+            }
+        }
     }
 }
