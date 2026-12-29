@@ -37,7 +37,7 @@ pub(crate) fn console_dir(dir: &Path) -> bool { dir.is_absolute() && dir.is_dir(
 
 /// cmd's arguments to start in `dir`. Inside quotes only `%` still means something to cmd (file names cannot hold `"`):
 /// each one goes outside the quotes as `^%`, so a folder named `%x%` is not expanded; /V:OFF keeps `!` plain.
-pub(crate) fn cmd_args(dir: &str) -> String { format!("/V:OFF /k pushd \"{}\"", dir.replace('%', "\"^%\"")) }
+pub(crate) fn cmd_args(dir: &str) -> String { format!("/V:OFF /k pushd {}", crate::actions::cmd_quote(dir)) }
 
 /// PowerShell's command to go to `dir`: a single-quoted literal path, PowerShell's four single-quote characters doubled.
 pub(crate) fn ps_cd(dir: &str) -> String {

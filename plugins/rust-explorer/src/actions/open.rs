@@ -17,6 +17,46 @@ pub(crate) fn is_lnk(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
 }
 
+/// True when `path` is a Windows batch script (`.bat` or `.cmd`, ASCII case-insensitive).
+pub(crate) fn is_batch_script(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("bat") || e.eq_ignore_ascii_case("cmd"))
+}
+
+/// Quotes a literal filesystem path for `cmd.exe` with `/V:OFF`: filenames cannot contain `"`,
+/// so only `%` needs escaping outside quotes as `"^%"` to prevent environment variable expansion.
+pub(crate) fn cmd_quote(s: &str) -> String {
+    format!("\"{}\"", s.replace('%', "\"^%\""))
+}
+
+/// Strips `\\?\` / `\\?\UNC\` verbatim prefixes from drive and UNC paths before handing them to
+/// `ShellExecuteExW` or `cmd.exe` (which reject verbatim paths), while preserving device/volume GUID paths.
+pub(crate) fn normalize_shell_path(path: &Path) -> PathBuf {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    let units: Vec<u16> = path.as_os_str().encode_wide().collect();
+    const VERBATIM: [u16; 4] = [b'\\' as u16, b'\\' as u16, b'?' as u16, b'\\' as u16];
+    if !units.starts_with(&VERBATIM) {
+        return path.to_path_buf();
+    }
+    let rest = &units[4..];
+    let eq_ascii = |u: u16, b: u8| u <= 0x7F && (u as u8).eq_ignore_ascii_case(&b);
+    if rest.len() >= 4
+        && eq_ascii(rest[0], b'u')
+        && eq_ascii(rest[1], b'n')
+        && eq_ascii(rest[2], b'c')
+        && rest[3] == b'\\' as u16
+    {
+        let mut unc = Vec::with_capacity(rest.len() - 2);
+        unc.push(b'\\' as u16);
+        unc.push(b'\\' as u16);
+        unc.extend_from_slice(&rest[4..]);
+        return PathBuf::from(std::ffi::OsString::from_wide(&unc));
+    }
+    if rest.len() >= 2 && rest[0] <= 0x7F && (rest[0] as u8).is_ascii_alphabetic() && rest[1] == b':' as u16 {
+        return PathBuf::from(std::ffi::OsString::from_wide(rest));
+    }
+    path.to_path_buf()
+}
+
 /// True when `bytes` begins with a valid 76-byte MS-SHLLINK header whose `LinkFlags` has `SLDF_RUNAS_USER` set.
 pub(crate) fn has_runas_flag(bytes: &[u8]) -> bool {
     if bytes.len() < SHELL_LINK_HEADER_SIZE as usize { return false; }
@@ -103,6 +143,144 @@ pub(crate) const fn default_verb_flags(has_params: bool) -> u32 {
     if has_params { SEE_MASK_NOASYNC } else { SEE_MASK_INVOKEIDLIST | SEE_MASK_NOASYNC }
 }
 
+/// Metadata read from a `.lnk` shortcut for elevated launch planning.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LinkLaunchInfo {
+    pub(crate) target: PathBuf,
+    pub(crate) working_dir: Option<PathBuf>,
+    pub(crate) args: Option<String>,
+}
+
+fn read_link_info(lnk: &Path) -> Option<LinkLaunchInfo> {
+    use windows::{
+        core::{Interface, PCWSTR},
+        Win32::{
+            System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile, STGM_READ},
+            UI::Shell::{IShellLinkW, ShellLink},
+        },
+    };
+    if !is_lnk(lnk) { return None; }
+    let trim_wide = |buf: &[u16]| {
+        let n = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        String::from_utf16_lossy(&buf[..n])
+    };
+    unsafe {
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+        link.cast::<IPersistFile>().ok()?.Load(PCWSTR(w(&lnk.to_string_lossy()).as_ptr()), STGM_READ).ok()?;
+        let mut target_buf = [0u16; 1024];
+        link.GetPath(&mut target_buf, ptr::null_mut(), 0).ok()?;
+        let target_str = trim_wide(&target_buf);
+        if target_str.is_empty() { return None; }
+
+        let mut dir_buf = [0u16; 1024];
+        let working_dir = link.GetWorkingDirectory(&mut dir_buf).ok()
+            .map(|_| trim_wide(&dir_buf))
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from);
+
+        let mut args_buf = [0u16; 2048];
+        let args = link.GetArguments(&mut args_buf).ok()
+            .map(|_| trim_wide(&args_buf))
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
+        Some(LinkLaunchInfo { target: PathBuf::from(target_str), working_dir, args })
+    }
+}
+
+/// Resolved elevated `ShellExecuteExW(lpVerb = "runas")` launch parameters.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AdminLaunchPlan {
+    pub(crate) file: PathBuf,
+    pub(crate) params: Option<String>,
+    pub(crate) cwd: Option<PathBuf>,
+    pub(crate) invoke_id_list: bool,
+}
+
+/// Builds `cmd.exe` arguments that `pushd` into `cwd` (handling UAC's forced `System32` directory
+/// and UNC shares) before calling `script` with optional `params`.
+pub(crate) fn batch_cmd_args(script: &Path, cwd: Option<&Path>, params: Option<&str>) -> String {
+    let mut call = format!("call {}", cmd_quote(&script.to_string_lossy()));
+    if let Some(p) = params.map(str::trim).filter(|s| !s.is_empty()) {
+        call.push(' ');
+        call.push_str(p);
+    }
+    match cwd.filter(|d| !d.as_os_str().is_empty()) {
+        Some(dir) => format!("/V:OFF /C \"pushd {} && {call}\"", cmd_quote(&dir.to_string_lossy())),
+        None => format!("/V:OFF /C \"{call}\""),
+    }
+}
+
+fn non_empty_path(path: Option<&Path>) -> Option<PathBuf> {
+    path.filter(|d| !d.as_os_str().is_empty()).map(normalize_shell_path)
+}
+
+fn join_params(first: Option<&str>, second: Option<&str>) -> Option<String> {
+    let a = first.map(str::trim).filter(|s| !s.is_empty());
+    let b = second.map(str::trim).filter(|s| !s.is_empty());
+    match (a, b) {
+        (Some(a), Some(b)) => Some(format!("{a} {b}")),
+        (Some(a), None) => Some(a.to_string()),
+        (None, Some(b)) => Some(b.to_string()),
+        (None, None) => None,
+    }
+}
+
+/// Pure launch planner for elevated execution (`run_admin` / `run_admin_in`).
+/// Elevated `System32\cmd.exe` ignores `lpDirectory` under UAC and starts in `System32`,
+/// so `.bat`/`.cmd` scripts (directly or via `.lnk`) go through `cmd.exe` with explicit `pushd`.
+pub(crate) fn plan_admin_launch(
+    path: &Path,
+    params: Option<&str>,
+    cwd: Option<&Path>,
+    link_info: Option<&LinkLaunchInfo>,
+    cmd_exe: &Path,
+) -> AdminLaunchPlan {
+    let norm_path = normalize_shell_path(path);
+    let norm_cwd = non_empty_path(cwd);
+
+    if is_lnk(&norm_path) {
+        if let Some(info) = link_info {
+            let norm_target = normalize_shell_path(&info.target);
+            if is_batch_script(&norm_target) {
+                let effective_cwd = non_empty_path(info.working_dir.as_deref())
+                    .or_else(|| non_empty_path(norm_target.parent()))
+                    .or(norm_cwd);
+                let effective_params = join_params(info.args.as_deref(), params);
+                return AdminLaunchPlan {
+                    file: cmd_exe.to_path_buf(),
+                    params: Some(batch_cmd_args(&norm_target, effective_cwd.as_deref(), effective_params.as_deref())),
+                    cwd: effective_cwd,
+                    invoke_id_list: false,
+                };
+            }
+        }
+        return AdminLaunchPlan {
+            file: norm_path,
+            params: join_params(params, None),
+            cwd: norm_cwd,
+            invoke_id_list: true,
+        };
+    }
+
+    if is_batch_script(&norm_path) {
+        let effective_cwd = norm_cwd.or_else(|| non_empty_path(norm_path.parent()));
+        return AdminLaunchPlan {
+            file: cmd_exe.to_path_buf(),
+            params: Some(batch_cmd_args(&norm_path, effective_cwd.as_deref(), params)),
+            cwd: effective_cwd,
+            invoke_id_list: false,
+        };
+    }
+
+    AdminLaunchPlan {
+        file: norm_path,
+        params: join_params(params, None),
+        cwd: norm_cwd,
+        invoke_id_list: false,
+    }
+}
+
 /// Keep the shortcut intact for its arguments and working directory. Wait for
 /// dispatch on short-lived STA workers and never retry a denied UAC prompt.
 pub(crate) fn run_admin(hw: HWND, path: &Path, params: Option<&str>) {
@@ -110,17 +288,20 @@ pub(crate) fn run_admin(hw: HWND, path: &Path, params: Option<&str>) {
 }
 
 pub(crate) fn run_admin_in(hw: HWND, path: &Path, params: Option<&str>, cwd: Option<&Path>) {
-    use windows_sys::Win32::UI::Shell::{SEE_MASK_NOASYNC, SEE_MASK_FLAG_NO_UI};
+    use windows_sys::Win32::UI::Shell::{SEE_MASK_INVOKEIDLIST, SEE_MASK_NOASYNC, SEE_MASK_FLAG_NO_UI};
     use std::os::windows::ffi::OsStrExt;
+    let link_info = is_lnk(path).then(|| read_link_info(path)).flatten();
+    let cmd_exe = PathBuf::from(winrust_common::launch::system_program("cmd.exe"));
+    let plan = plan_admin_launch(path, params, cwd, link_info.as_ref(), &cmd_exe);
     let wide = |p: &Path| p.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<_>>();
-    let file = wide(path);
-    let dir = cwd.filter(|d| !d.as_os_str().is_empty()).map(wide);
-    let args = params.filter(|s| !s.is_empty()).map(w);
+    let file = wide(&plan.file);
+    let dir = plan.cwd.as_deref().filter(|d| !d.as_os_str().is_empty()).map(wide);
+    let args = plan.params.as_deref().filter(|s| !s.is_empty()).map(w);
     let verb = w("runas");
     unsafe {
         let mut sei: SHELLEXECUTEINFOW = std::mem::zeroed();
         sei.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
-        sei.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+        sei.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI | if plan.invoke_id_list { SEE_MASK_INVOKEIDLIST } else { 0 };
         sei.hwnd = hw;
         sei.lpVerb = verb.as_ptr();
         sei.lpFile = file.as_ptr();
@@ -163,14 +344,15 @@ unsafe fn exec_verb(hw: HWND, verb: Option<&[u16]>, file: &[u16], params_ptr: *c
 /// before the thread exits. `.lnk` shortcuts with `SLDF_RUNAS_USER` go through `run_admin`.
 pub(crate) unsafe fn shell_execute_path(hw: HWND, path: &Path, params: Option<&str>, run_as_admin: bool) {
     // like Explorer: the program starts in the file's folder (games look for files next to it)
-    let file = w(&path.to_string_lossy());
-    let dir = crate::desk_sys::launch_dir(path);
+    let norm = normalize_shell_path(path);
+    let file = w(&norm.to_string_lossy());
+    let dir = crate::desk_sys::launch_dir(&norm);
     let dir_ptr = dir.as_ref().map_or(ptr::null(), |d| d.as_ptr());
     let params_w = params.filter(|s| !s.is_empty()).map(w);
     let params_ptr = params_w.as_ref().map_or(ptr::null(), |p| p.as_ptr());
     unsafe {
-        match plan_shell_verb(is_lnk(path), run_as_admin) {
-            ShellVerbPlan::LinkRunAs => run_admin(hw, path, params),
+        match plan_shell_verb(is_lnk(&norm), run_as_admin) {
+            ShellVerbPlan::LinkRunAs => run_admin(hw, &norm, params),
             ShellVerbPlan::OpenThenDefault => {
                 let open = w("open");
                 let (ok, err) = exec_verb(hw, Some(&open), &file, params_ptr, dir_ptr, open_probe_flags());
@@ -327,5 +509,109 @@ mod tests {
         assert_eq!(plan_open(false, false, None), OpenPlan::Open);
         assert_eq!(plan_open(false, true, Some(PathBuf::from(r"C:\Dir"))), OpenPlan::Open);
         assert_eq!(plan_shell_verb(false, true), ShellVerbPlan::OpenThenDefault);
+    }
+
+    #[test]
+    fn normalize_shell_path_strips_drive_and_unc_verbatim_prefixes_only() {
+        assert_eq!(normalize_shell_path(Path::new(r"\\?\C:\Tools\run.bat")), PathBuf::from(r"C:\Tools\run.bat"));
+        assert_eq!(normalize_shell_path(Path::new(r"\\?\UNC\nas\share\run.cmd")), PathBuf::from(r"\\nas\share\run.cmd"));
+        assert_eq!(normalize_shell_path(Path::new(r"\\?\unc\nas\share")), PathBuf::from(r"\\nas\share"));
+        assert_eq!(normalize_shell_path(Path::new(r"\\?\Volume{1234}\")), PathBuf::from(r"\\?\Volume{1234}\"));
+        assert_eq!(normalize_shell_path(Path::new(r"\\?\usb#vid_1234")), PathBuf::from(r"\\?\usb#vid_1234"));
+        assert_eq!(normalize_shell_path(Path::new(r"D:\Normal\script.bat")), PathBuf::from(r"D:\Normal\script.bat"));
+    }
+
+    #[test]
+    fn batch_cmd_args_quotes_paths_escapes_percent_and_preserves_params() {
+        let script = Path::new(r"C:\100% Tools & More\run (1).bat");
+        let dir = Path::new(r"C:\100% Tools & More");
+        assert_eq!(
+            batch_cmd_args(script, Some(dir), None),
+            r#"/V:OFF /C "pushd "C:\100"^%" Tools & More" && call "C:\100"^%" Tools & More\run (1).bat""#,
+        );
+        assert_eq!(
+            batch_cmd_args(script, Some(dir), Some(r#""D:\a.txt" "D:\b.txt""#)),
+            r#"/V:OFF /C "pushd "C:\100"^%" Tools & More" && call "C:\100"^%" Tools & More\run (1).bat" "D:\a.txt" "D:\b.txt""#,
+        );
+        assert_eq!(
+            batch_cmd_args(Path::new(r"\\nas\share\install.cmd"), Some(Path::new(r"\\nas\share")), None),
+            r#"/V:OFF /C "pushd "\\nas\share" && call "\\nas\share\install.cmd"""#,
+        );
+        assert_eq!(
+            batch_cmd_args(Path::new("run.bat"), None, Some("--fast")),
+            r#"/V:OFF /C "call "run.bat" --fast""#,
+        );
+    }
+
+    #[test]
+    fn plan_admin_launch_routes_batch_and_batch_shortcuts_through_cmd_with_pushd() {
+        let cmd_exe = Path::new(r"C:\Windows\System32\cmd.exe");
+
+        // Direct .bat with verbatim prefix
+        let bat = plan_admin_launch(
+            Path::new(r"\\?\D:\Apps\setup.BAT"),
+            Some("--silent"),
+            Some(Path::new(r"\\?\D:\Apps")),
+            None,
+            cmd_exe,
+        );
+        assert_eq!(bat.file, cmd_exe);
+        assert_eq!(bat.cwd, Some(PathBuf::from(r"D:\Apps")));
+        assert!(!bat.invoke_id_list);
+        assert_eq!(
+            bat.params.as_deref(),
+            Some(r#"/V:OFF /C "pushd "D:\Apps" && call "D:\Apps\setup.BAT" --silent""#),
+        );
+
+        // .lnk targeting .cmd honors shortcut working dir and merges shortcut + caller args
+        let lnk_info = LinkLaunchInfo {
+            target: PathBuf::from(r"D:\Scripts\deploy.cmd"),
+            working_dir: Some(PathBuf::from(r"D:\WorkDir")),
+            args: Some("/v".into()),
+        };
+        let bat_lnk = plan_admin_launch(
+            Path::new(r"C:\Users\me\Desktop\Deploy.lnk"),
+            Some(r#""D:\pkg.zip""#),
+            Some(Path::new(r"C:\Users\me\Desktop")),
+            Some(&lnk_info),
+            cmd_exe,
+        );
+        assert_eq!(bat_lnk.file, cmd_exe);
+        assert_eq!(bat_lnk.cwd, Some(PathBuf::from(r"D:\WorkDir")));
+        assert!(!bat_lnk.invoke_id_list);
+        assert_eq!(
+            bat_lnk.params.as_deref(),
+            Some(r#"/V:OFF /C "pushd "D:\WorkDir" && call "D:\Scripts\deploy.cmd" /v "D:\pkg.zip"""#),
+        );
+
+        // .lnk targeting .exe stays direct with SEE_MASK_INVOKEIDLIST enabled
+        let exe_info = LinkLaunchInfo {
+            target: PathBuf::from(r"C:\Program Files\App\app.exe"),
+            working_dir: None,
+            args: None,
+        };
+        let exe_lnk = plan_admin_launch(
+            Path::new(r"C:\Users\me\Desktop\App.lnk"),
+            None,
+            Some(Path::new(r"C:\Users\me\Desktop")),
+            Some(&exe_info),
+            cmd_exe,
+        );
+        assert_eq!(exe_lnk.file, PathBuf::from(r"C:\Users\me\Desktop\App.lnk"));
+        assert!(exe_lnk.invoke_id_list);
+        assert_eq!(exe_lnk.params, None);
+
+        // Regular .exe stays direct without SEE_MASK_INVOKEIDLIST
+        let exe = plan_admin_launch(
+            Path::new(r"C:\Tools\tool.exe"),
+            Some("-a"),
+            Some(Path::new(r"C:\Tools")),
+            None,
+            cmd_exe,
+        );
+        assert_eq!(exe.file, PathBuf::from(r"C:\Tools\tool.exe"));
+        assert_eq!(exe.params.as_deref(), Some("-a"));
+        assert_eq!(exe.cwd, Some(PathBuf::from(r"C:\Tools")));
+        assert!(!exe.invoke_id_list);
     }
 }

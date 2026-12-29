@@ -156,7 +156,7 @@ use from_zip::taken_by_job;
 mod opening;
 pub(super) use opening::{MOST, open_all, open_row};
 mod open;
-pub(crate) use open::{ComGuard, is_lnk, link_runas, run_admin, run_admin_in, shell_execute_path};
+pub(crate) use open::{ComGuard, cmd_quote, is_lnk, link_runas, run_admin, run_admin_in, shell_execute_path};
 mod paste;
 mod pasted;
 mod shell_transfer;
