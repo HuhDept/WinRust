@@ -256,7 +256,7 @@ unsafe fn token_elevated(process: windows_sys::Win32::Foundation::HANDLE) -> Opt
 pub fn start_shell_explorer() -> std::io::Result<()> {
     // rs-shell's stand-in shell (#242) would keep the shell window and stop Explorer from taking the desktop (#498)
     pids("ShellAppRuntime.exe").into_iter().for_each(kill);
-    crate::settings::own_shell::with_explorer_configured(|| crate::launch::executable_args(std::path::Path::new(r"C:\Windows\explorer.exe"), &[])).then_some(()).ok_or_else(|| std::io::Error::other("explorer.exe was not started"))
+    crate::settings::own_shell::with_explorer_configured(|| crate::launch::executable_args(std::path::Path::new(&crate::launch::system_program("explorer.exe")), &[])).then_some(()).ok_or_else(|| std::io::Error::other("explorer.exe was not started"))
 }
 
 #[cfg(test)]

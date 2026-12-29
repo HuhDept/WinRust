@@ -74,11 +74,11 @@ pub(super) fn activate(choice: Option<usize>) {
 
 fn top() -> i32 { cal_metrics().rem_y + 28 - CTX_ROW * TIMES.len() as i32 }
 
-fn button() -> RECT { let y = cal_metrics().rem_y; r(CAL_W - 102, y + 38, CAL_W - 72, y + 68) }
+fn button() -> RECT { let y = cal_metrics().rem_y; side_r(CAL_W, CAL_W - 102, y + 38, CAL_W - 72, y + 68) }
 
 fn row(i: usize) -> RECT {
     let y = top() + i as i32 * CTX_ROW;
-    r(CAL_W - 211, y, CAL_W - 72, y + CTX_ROW)
+    side_r(CAL_W, CAL_W - 211, y, CAL_W - 72, y + CTX_ROW)
 }
 
 fn enabled() -> bool {
@@ -114,7 +114,7 @@ pub(super) unsafe fn paint(dc: HDC, (bits, size): (*mut u32, (i32, i32)), glyph:
     }
     SelectObject(dc, glyph);
     text(dc, "\u{E823}", button(), if enabled() { icon_ink() } else { pal().dim }, DT_CENTER);
-    let pane = r(CAL_W - 217, top() - 6, CAL_W - 66, cal_metrics().rem_y + 34);
+    let pane = side_r(CAL_W, CAL_W - 217, top() - 6, CAL_W - 66, cal_metrics().rem_y + 34);
     if !crate::mac() {
         if open() { list(dc, pane, base, accent, label); }
         return;
@@ -140,7 +140,8 @@ unsafe fn list(dc: HDC, pane: RECT, base: u32, accent: u32, label: HFONT) {
     for (i, preset) in TIMES.iter().enumerate() {
         let rc = row(i);
         if hot(Some(i)) && !crate::mac() { fill(dc, rc, accent, sc(8)); }
-        text(dc, &preset.label(), RECT { left: rc.left + sc(12), ..rc }, pal().text, DT_LEFT);
+        let (pad, align) = if cal_rtl() { (RECT { right: rc.right - sc(12), ..rc }, DT_RIGHT) } else { (RECT { left: rc.left + sc(12), ..rc }, DT_LEFT) };
+        text(dc, &preset.label(), pad, pal().text, align);
     }
 }
 

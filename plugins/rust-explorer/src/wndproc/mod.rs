@@ -137,6 +137,9 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                     static WAS_MINIMIZED: AtomicBool = AtomicBool::new(false);
                     ui::layout_children(cw, ch);
                     InvalidateRect(h, ptr::null(), 0);
+                    if cw > 0 && ch > 0 && wp != SIZE_MINIMIZED as usize {
+                        startup::drain_pending_select(h);
+                    }
                     if wp == SIZE_MINIMIZED as usize {
                         WAS_MINIMIZED.store(true, Relaxed);
                     } else if WAS_MINIMIZED.swap(false, Relaxed) && ST.with_borrow(|st| !st.dir.as_os_str().is_empty()) {
@@ -176,15 +179,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 winrust_common::fg::force(h);
                 0
             }
-            WM_TAB => {
-                let s = wm::TAB.take(wp);
-                if let Some((dir, name)) = parse_tab(s.strip_suffix('\0').unwrap_or(&s)) {
-                    tab_open_front(h, dir, move || if let Some(n) = name { select_row(&n) });
-                    if IsIconic(h) != 0 { ShowWindow(h, SW_RESTORE); }
-                    winrust_common::fg::force(h); // a plain SetForegroundWindow is refused when the asking app is not in front (#272)
-                }
-                0
-            }
+            WM_TAB => { startup::on_tab_select(h, &wm::TAB.take(wp)); 0 }
             wm::WM_UI => on_ui(h, wp, lp),
             // WM_DEVICECHANGE: a drive came or went (device tree changed, arrival, removal): debounce so bus resets don't stall (#186)
             0x0219 if !desk() && matches!(wp, 0x0007 | 0x8000 | 0x8004) => { navigate::ejected::device_event(h, wp, lp); SetTimer(h, 9, 400, None); 1 }
@@ -207,12 +202,12 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             WM_DRAWITEM | WM_MEASUREITEM => sh::menu_msg(m, wp, lp)
                 .unwrap_or_else(|| DefWindowProcW(h, m, wp, lp)),
             WM_NOTIFY => on_notify(h, lp),
-            WM_SETFOCUS => { SetFocus(ST.with_borrow(|st| st.list)); 0 }
+            WM_SETFOCUS => { edits::restore_focus(); 0 }
             WM_APP => { reload(h); 0 }
             WM_RETRY => { retry_rename(h); 0 }
             WM_RENAMED => { show_renamed(wm::RENAMED.take(wp)); 0 }
             wm::WM_ROWS => { listing::answered(h, wm::ROWS.take(wp)); 0 }
-            WM_SELECT => { select_row(&wm::SELECT.take(wp)); 0 }
+            WM_SELECT => { startup::on_select_msg(h, &wm::SELECT.take(wp)); 0 }
             WM_NET => {
                 let (request, p, result) = wm::NET.take(wp);
                 if !wm::NETWORK_NAV.is_live(request) { return 0; }

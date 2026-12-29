@@ -198,7 +198,6 @@ fn bar_menu_hint(i: crate::barmenu::Item) -> &'static str {
     use crate::barmenu::Item as B;
     match i {
         B::QuickSettings => "Win+A",
-        B::WinSettings => "Win+I",
         B::ShowDesktop => "Win+D",
         B::TaskMgr => "Ctrl+Shift+Esc",
         _ => "",
@@ -228,11 +227,12 @@ pub fn context_menu(x: i32) {
         if sep { it = it.sep(); }
         if crate::opt(Opt::NoMenuHints) == 0 {
             if matches!(i, B::WinSettings) {
-                // the shortcut that opens Windows' settings is configurable (rust-shortcuts): show the user's binding,
-                // "Win+I" only while it is untouched — the fixed menu on main did the same. Bar menu's own switch
-                // (Keyboard shortcuts in the menu) can keep the whole lot off the menu
+                // this row follows the configurable shell.open_settings binding, so it always agrees with the shortcut
+                // (whether native() is set or rust-settings is installed); "none" means disabled, so show no hint
                 let k = i18n::shortcuts::get(i18n::shortcuts::Action::ShellOpenSettings);
-                it = if k.is_none() { it.hint(bar_menu_hint(i)) } else { it.hint(k.format()) };
+                if !k.is_none() {
+                    it = it.hint(k.format());
+                }
             } else if !bar_menu_hint(i).is_empty() {
                 it = it.hint(bar_menu_hint(i));
             }
@@ -258,7 +258,7 @@ pub fn context_menu(x: i32) {
             Some(B::Lock) => crate::arrange::set_locked(!crate::arrange::locked()),
             Some(B::BarSettings) => crate::open_bar_settings(),
             Some(B::QuickSettings) => crate::fly::toggle(crate::fly::Kind::Quick),
-            Some(B::WinSettings) => open(&wide("ms-settings:")),
+            Some(B::WinSettings) => crate::activate::open_settings_shortcut("ms-settings:"),
             Some(B::Personalization) => open(&wide("ms-settings:personalization")),
             Some(B::DiskCleaner) => open_cleaner(),
             // Explorer's tray icon is gone with its taskbar; this is the dialog behind it (#303)
@@ -293,7 +293,7 @@ pub(crate) fn admin_label() -> &'static str {
 
 
 mod actions;
-pub(in crate::fly) use actions::{app_menu, app_menu_of, app_menu_path, location_label, menu_back_rect, output_menu_returning, output_title, pin_label, run_menu_back, safe_admin_target};
+pub(in crate::fly) use actions::{app_menu, app_menu_of, app_menu_path, location_label, menu_back_rect, output_title, pin_label, run_menu_back, safe_admin_target};
 pub(crate) use actions::{output_menu, speaker_menu};
 #[cfg(test)]
 pub(in crate::fly) use actions::{menu_back, output_items};

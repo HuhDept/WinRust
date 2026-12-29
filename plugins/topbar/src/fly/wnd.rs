@@ -102,9 +102,11 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             FH.set(null_mut()); RECLAIM_TRIES.set(0);
             START_HW.store(0, Release); READ_TARGET.store(0, Relaxed);
             match FLY.replace(None) {
-                Some(Kind::Start) => start_changed(),
                 Some(Kind::Net) => net::closed(),
-                Some(Kind::Menu) => { MPICK.take(); MBACK.take(); }
+                Some(k @ (Kind::Start | Kind::Menu)) => {
+                    if k == Kind::Menu { MPICK.take(); MBACK.take(); }
+                    flyout_changed();
+                }
                 Some(Kind::Mixer) => mixer::on_close(),
                 _ => {}
             }
@@ -293,6 +295,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
             return wnd_mouse::on_mouse(hw, msg, wp, lp, k, x, y);
         }
+        WM_CONTEXTMENU if k == Kind::Mixer && lp == -1 => mixer::context::keyboard(hw),
         WM_KEYDOWN | WM_CHAR => {
             return wnd_key::on_key(hw, msg, wp, lp, k);
         }

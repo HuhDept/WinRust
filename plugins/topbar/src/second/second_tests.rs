@@ -1,6 +1,7 @@
 use super::*;
 use super::layout::*;
 use super::layout::clock_w;
+use crate::fit::side_slots;
 use super::tray_prefs::{kept, customize};
 
 #[test]
@@ -339,7 +340,8 @@ fn secondary_clock_fits_both_lines_at_each_scale() {
             };
             let required = clock_cell_w(text_size(dc, bold, &texts.0).0, text_size(dc, small, &texts.1).0);
             DeleteDC(dc);
-            assert_eq!(width - sc(6), required, "secondary clock at {scale}x");
+            assert!(width - sc(6) >= required, "secondary clock at {scale}x");
+            assert_eq!(width - sc(6), clock_width_for(false), "main and secondary share their reservation");
         }
     }
     SCALE.set(old);
@@ -348,33 +350,48 @@ fn secondary_clock_fits_both_lines_at_each_scale() {
 #[test]
 fn the_clock_is_measured_again_only_when_its_key_changes() {
     use super::clock_width::{Cache, Key};
+    use crate::clock::WidthContext;
     let face = |s: &str| {
         let mut f = [0u16; 32];
         s.encode_utf16().zip(f.iter_mut()).for_each(|(c, d)| *d = c);
         f
     };
-    let key = |scale: f32, px: i32, face_name: &str, tm: &str| Key {
+    let context = WidthContext { day: [2026, 12, 28, 1], h24: false, seconds: true, format: [0, 0, 0] };
+    let key = |scale: f32, px: i32, face_name: &str, context: WidthContext| Key {
         scale: scale.to_bits(),
         fonts: [(-px, 600, 0, face(face_name)), (-(px - 1), 400, 0, face(face_name))],
-        texts: (tm.to_string(), "24.12.2026".to_string()),
+        context,
     };
     let mut cache = Cache::default();
+    let reserved = Cell::new(0);
     let measured = Cell::new(0);
-    let width = |cache: &mut Cache, k: Key| cache.width(k, |k| { measured.set(measured.get() + 1); k.texts.0.len() as i32 * 10 + k.fonts[0].0.abs() });
-    // a hundred pointer moves within one minute: one measurement
+    let width = |cache: &mut Cache, k: Key, tm: &str, actual: i32| cache.width(k, (tm.to_string(), "24.12.2026".into()),
+        |k| { reserved.set(reserved.get() + 1); 80 + k.fonts[0].0.abs() },
+        |_| { measured.set(measured.get() + 1); actual });
+    let first = key(1.5, 20, "Segoe UI Variable", context);
     for _ in 0..100 {
-        assert_eq!(width(&mut cache, key(1.5, 20, "Segoe UI Variable", "9:05")), 60);
+        assert_eq!(width(&mut cache, first.clone(), "9:05:01", 95), 100);
     }
-    assert_eq!(measured.get(), 1);
-    // each of the scale, a font's size, its face and the text measures again, and the new width is the one returned
-    assert_eq!(width(&mut cache, key(1.75, 20, "Segoe UI Variable", "9:05")), 60);
-    assert_eq!(width(&mut cache, key(1.75, 23, "Segoe UI Variable", "9:05")), 63);
-    assert_eq!(width(&mut cache, key(1.75, 23, "Segoe UI", "9:05")), 63);
-    assert_eq!(width(&mut cache, key(1.75, 23, "Segoe UI", "10:00")), 73);
-    assert_eq!(width(&mut cache, key(1.75, 23, "Segoe UI", "10:00")), 73);
-    assert_eq!(measured.get(), 5);
+    assert_eq!((reserved.get(), measured.get()), (1, 1));
+    for tm in ["9:05:09", "9:05:10", "10:00:00", "1:00:00 PM"] {
+        assert_eq!(width(&mut cache, first.clone(), tm, 99), 100);
+    }
+    assert_eq!((reserved.get(), measured.get()), (1, 5));
+    // An unusual larger live glyph grows only this configuration, and the
+    // next smaller label cannot shrink it.
+    assert_eq!(width(&mut cache, first.clone(), "10:00:09", 105), 105);
+    assert_eq!(width(&mut cache, first.clone(), "10:00:10", 94), 105);
+    let second = key(1.75, 20, "Segoe UI Variable", context);
+    assert_eq!(width(&mut cache, second.clone(), "9:05:01", 90), 100);
+    assert_eq!(width(&mut cache, first.clone(), "10:00:10", 94), 105, "another monitor must not reset the reservation");
+    assert_eq!(width(&mut cache, second, "9:05:01", 90), 100);
+    assert_eq!(width(&mut cache, key(1.75, 23, "Segoe UI Variable", context), "9:05:01", 90), 103);
+    assert_eq!(width(&mut cache, key(1.75, 23, "Segoe UI", context), "9:05:01", 90), 103);
+    assert_eq!(width(&mut cache, key(1.75, 23, "Segoe UI", WidthContext { seconds: false, ..context }), "9:05", 90), 103);
+    assert_eq!(width(&mut cache, key(1.75, 23, "Segoe UI", WidthContext { format: [24, 1, 4], ..context }), "09:05:00", 90), 103);
+    assert_eq!(width(&mut cache, key(1.75, 23, "Segoe UI", WidthContext { day: [2026, 12, 29, 2], ..context }), "9:05:01", 90), 103);
+    assert_eq!(reserved.get(), 7);
 }
-
 #[test]
 fn widgets_sit_left_of_the_tray_and_are_no_button() {
     const W: i32 = 1920;
@@ -397,6 +414,29 @@ fn widgets_sit_left_of_the_tray_and_are_no_button() {
 }
 
 #[test]
+fn secondary_side_slots_match_the_main_side_bar_pitch() {
+    // The main vertical layout takes its cell from `fit::side_cell(gap = bar_gap(), spacing air)`;
+    // the secondary bar must land on the same cell at every icon size, button count and spacing,
+    // or the two bars draw different icon sizes in the same room (#4066).
+    const H: i32 = 1080;
+    for (n, side) in [(5usize, 134), (30, 180), (50, 0)] {
+        for icon in [16, 20, 24, 28, 32] {
+            for air in [4, 8, 14] {
+                let room = H - side - 2 * 4;
+                let want = crate::fit::side_cell(n as i32, room, 4, icon, air, 16);
+                let got = side_slots(H, n, side, 4, icon, air, 16, false);
+                assert_eq!(got[0].1, want, "n {n} icon {icon} air {air}");
+                assert!(got.windows(2).all(|w| w[1].0 == w[0].0 + w[0].1 + 4), "n {n} icon {icon} air {air}: even steps");
+            }
+        }
+    }
+    // wider spacing, taller cells when the axis allows:
+    let tight = side_slots(H, 5, 134, 4, 24, 4, 16, false)[0].1;
+    let wide = side_slots(H, 5, 134, 4, 24, 14, 16, false)[0].1;
+    assert!(wide > tight, "{wide} > {tight}");
+}
+
+#[test]
 fn vertical_bar_column_layout_and_hit_testing() {
     const H: i32 = 1080;
     const CLOCK_H: i32 = 50;
@@ -406,11 +446,13 @@ fn vertical_bar_column_layout_and_hit_testing() {
     // Both tray (2 icons + chevron) and clock visible at the bottom of the vertical bar
     let side = Side::new(true, true, 2, CLOCK_H, CELL);
     assert_eq!(side.width(), CLOCK_H + 3 * CELL);
-    // Top-aligned (align_left = true) vs centered buttons along y
-    let top_slots = row_slots(H, list.len(), 2, 16, 36, side.width(), true);
-    assert_eq!(top_slots[0], (2, 36));
-    assert_eq!(top_slots[1], (40, 36));
-    let mid_slots = row_slots(H, list.len(), 2, 16, 36, side.width(), false);
+    // Top-aligned (align_left = true) vs centered buttons along y. The cells are the main side bar's
+    // (`fit::side_cell` at the untitled `bar_gap()` of 4 and the normal spacing air of 8): a 24 px icon
+    // pitches at 24 + 2 * 8 = 40 (#4066).
+    let top_slots = side_slots(H, list.len(), side.width(), 4, 24, 8, 16, true);
+    assert_eq!(top_slots[0], (4, 40));
+    assert_eq!(top_slots[1], (48, 40));
+    let mid_slots = side_slots(H, list.len(), side.width(), 4, 24, 8, 16, false);
     assert!(mid_slots[0].0 > top_slots[0].0);
     for (&(sy, sh), &id) in mid_slots.iter().zip(&list) {
         assert!(sy >= 2 && sy + sh <= H - side.width() - 2);
@@ -440,8 +482,8 @@ fn vertical_bar_column_layout_and_hit_testing() {
     // Both hidden: buttons get full height and crowded list shrinks smoothly
     let bare = Side::new(false, false, 2, CLOCK_H, CELL);
     assert_eq!(bare.width(), 0);
-    let crowded = row_slots(H, 50, 2, 16, 36, bare.width(), false);
-    assert!(crowded[0].1 < 36 && crowded[0].1 >= 16);
+    let crowded = side_slots(H, 50, bare.width(), 4, 24, 8, 16, false);
+    assert_eq!(crowded[0].1, 17); // squeezed to the axis: (1080 - 2 * 4 + 4) / 50 - 4
     assert!(crowded[0].0 >= 2 && crowded[49].0 + crowded[49].1 <= H - 2);
 }
 

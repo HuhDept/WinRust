@@ -134,6 +134,7 @@ mod bar_click;
 mod bar_proc;
 mod bar_timer;
 mod bar_input;
+mod menu_dismiss; // dismissing foreign tray menus on empty bar clicks (#4209)
 mod bar_wheel;
 mod startup;
 mod start_program; // the program Start opens instead of ours
@@ -188,7 +189,7 @@ use windows_sys::Win32::{
     },
     NetworkManagement::WiFi::*,
     System::{
-        LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW},
+        LibraryLoader::{GetModuleHandleW, GetProcAddress},
         Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS},
         SystemInformation::{GetLocalTime, GetSystemTime, GetTickCount64},
         Threading::{OpenProcess, QueryFullProcessImageNameW, TerminateProcess},

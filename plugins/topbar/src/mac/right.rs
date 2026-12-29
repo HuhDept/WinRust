@@ -44,7 +44,7 @@ pub(crate) unsafe fn right_group(dc: HDC, cr: RECT, l: &Layout, fonts: [HFONT; 4
     wash(dc, cell(tb.left, st.lang), lit(LANG, hot == LANG), sc(8));
     let grp = RECT { left: tb.left + st.pill, top, right: tb.right, bottom: bot };
     let has_grp = net_slot() > 0 || vol_slot() > 0 || BAT.get().0 >= 0 || st.dev_n > 0;
-    let tg = hv(SYS_GRP, matches!(hot, WIFI_I | VOL_I | BAT_I | DEV_I) || fly::is_open(fly::Kind::Quick));
+    let tg = hv(SYS_GRP, matches!(hot, WIFI_I | VOL_I | BAT_I | DEV_I) || fly::is_open(fly::Kind::Quick) || fly::is_open(fly::Kind::Mixer));
     if has_grp { wash(dc, grp, tg * 0.1 + press_t(WIFI_I).max(press_t(VOL_I)).max(press_t(BAT_I)).max(press_t(DEV_I)) * 0.07, sc(8)); }
     SelectObject(dc, f_small);
     if st.lang > 0 { paint_language(dc, cell(tb.left, st.lang), if menubar::part() == menubar::Part::Group { ink } else { mix(ink, pal().dim, 0.3) }); }

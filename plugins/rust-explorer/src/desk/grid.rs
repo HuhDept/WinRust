@@ -130,13 +130,25 @@ impl Grid {
         let a = self.area((x, y));
         a.snap((x.saturating_sub(a.cx / 2), y.saturating_sub(a.cy / 2)))
     }
-    /// The nearest cell after moving the icon on `cell` by (dx, dy), and its monitor. The icon's middle decides: on another
-    /// monitor the cells can have another size.
-    pub(super) fn moved(&self, (x, y): (i32, i32), (dx, dy): (i32, i32)) -> (&Area, (i32, i32)) {
+    /// The nearest cell after moving the icon on `cell` by (dx, dy), and its monitor. When dragging a single icon by
+    /// its label the pointer can cross a monitor edge before the centre. Groups still move by each cell's centre.
+    fn moved(&self, (x, y): (i32, i32), (dx, dy): (i32, i32), pointer: Option<(i32, i32)>) -> (&Area, (i32, i32)) {
         let from = self.area((x, y));
         let mid = (x.saturating_add(dx + from.cx / 2), y.saturating_add(dy + from.cy / 2));
-        let to = self.area(mid);
+        let to = pointer.and_then(|p| self.areas.iter().find(|a| a.distance(p) == 0)).unwrap_or_else(|| self.area(mid));
         (to, to.snap((mid.0 - to.cx / 2, mid.1 - to.cy / 2)))
+    }
+    /// Assign target cells in selection order. This one function drives both the live drag preview and the final drop,
+    /// so the painted positions and the committed positions cannot diverge.
+    pub(super) fn placed_targets(&self, cells: &[(i32, i32)], from: (i32, i32), at: (i32, i32), taken: &mut HashSet<(i32, i32)>) -> Vec<(i32, i32)> {
+        let pointer = (cells.len() == 1).then_some((at.0 - self.o.0, at.1 - self.o.1));
+        cells.iter().map(|&cell| {
+            let (area, want) = self.moved(cell, (at.0 - from.0, at.1 - from.1), pointer);
+            let c = Some(want).filter(|c| area.distance(*c) == 0 && self.cells.contains(c) && !taken.contains(c))
+                .unwrap_or_else(|| self.free(taken, Some((area, want))));
+            taken.insert(c);
+            c
+        }).collect()
     }
     /// Free cell nearest to a wished one on monitor `a`, counted in its cells; on another monitor only when `a` is full. With
     /// no wish the first free one going down the columns, like Windows.
@@ -170,7 +182,6 @@ impl Grid {
 #[cfg(test)]
 mod tests {
     use super::{Area, Grid};
-    use super::super::placed_targets;
     use crate::desk_metrics::{label_cell_extra, relative_scale, scaled};
     use std::collections::{HashMap, HashSet};
 
@@ -416,11 +427,11 @@ mod tests {
         // the middle of the big cell (117, 147) over the middle of the small one: 4 columns and 2 rows into the right monitor
         let small = (2560 + 4 * 78, 8 + 2 * 98);
         let d = ((small.0 + 39) - (117 + 58), (small.1 + 49) - (147 + 73));
-        assert_eq!(g.moved((117, 147), d).1, small);
-        assert_eq!(g.moved(small, (-d.0, -d.1)).1, (117, 147)); // and back
+        assert_eq!(g.moved((117, 147), d, None).1, small);
+        assert_eq!(g.moved(small, (-d.0, -d.1), None).1, (117, 147)); // and back
         // two neighbors keep apart, and a taken cell is not used twice
         let mut taken: HashSet<_> = [small].into();
-        let to = placed_targets(&g, &[(117, 147), (117, 294)], d.0, d.1, &mut taken);
+        let to = g.placed_targets(&[(117, 147), (117, 294)], (0, 0), d, &mut taken);
         assert!(to.iter().all(|c| g.cells.contains(c) && c.0 >= 2560) && taken.len() == 3, "{to:?}");
     }
 
@@ -465,22 +476,43 @@ mod tests {
     }
 
     #[test]
+    fn dragging_by_the_label_to_the_top_of_the_monitor_below() {
+        let mut g = single(78, 98, &[(0, 0, 2560, 1424), (320, 1432, 2240, 2472)]);
+        g.o = (8, 8);
+        // The pointer is 5 px inside the lower work area, but the cell centre is still above it.
+        let (from, at) = ((8 + 39, 8 + 60), (8 + 819, 8 + 1437));
+        let mut taken = HashSet::new();
+        assert_eq!(g.placed_targets(&[(0, 0)], from, at, &mut taken), [(780, 1470)]);
+        let next = g.placed_targets(&[(0, 0)], from, at, &mut taken)[0];
+        assert!(next.1 >= 1432 && next != (780, 1470));
+    }
+
+    #[test]
+    fn the_cell_under_the_centre_can_belong_to_the_other_monitor() {
+        let mut g = single(78, 98, &[(0, 0, 1920, 1372), (0, 1372, 1920, 2452)]);
+        g.o = (8, 8);
+        // Grab above the centre and move upward. Only the pointer has crossed the edge.
+        let (from, at) = ((8 + 39, 8 + 1470 + 24), (8 + 39, 8 + 1367));
+        assert_eq!(g.placed_targets(&[(0, 1470)], from, at, &mut HashSet::new()), [(0, 1274)]);
+        assert_eq!(g.placed_targets(&[(0, 1470), (0, 1568)], from, at, &mut HashSet::new()), [(0, 1372), (0, 1470)]);
+    }
+
+    #[test]
     fn a_drop_on_a_taken_cell_stays_on_that_monitor() {
         for g in [1.0, 1.25, 1.5, 2.0].into_iter().flat_map(pairs) {
             let a = g.areas[1];
             for c in second(&g) {
                 // an icon of the primary with its middle on the middle of the taken cell
-                let d = (c.0 + a.cx / 2 - 78 / 2, c.1 + a.cy / 2 - 98 / 2);
-                let to = placed_targets(&g, &[(0, 0)], d.0, d.1, &mut [c].into())[0];
+                let to = g.placed_targets(&[(0, 0)], (39, 49), (c.0 + a.cx / 2, c.1 + a.cy / 2), &mut [c].into())[0];
                 assert!(a.distance(to) == 0 && (to.0 - c.0).abs() + (to.1 - c.1).abs() <= a.cx.max(a.cy), "{c:?} at {}: {to:?}", a.scale);
             }
         }
         // the first column of a 200 % monitor
         let g = &pairs(2.0)[0];
-        assert_eq!(placed_targets(g, &[(0, 0)], 2560 + 78 - 39, 16 + 98 - 49, &mut [(2560, 16)].into()), [(2560, 212)]);
+        assert_eq!(g.placed_targets(&[(0, 0)], (39, 49), (2560 + 78, 16 + 98), &mut [(2560, 16)].into()), [(2560, 212)]);
         // a monitor at the window's scale whose edge cuts a column: dropped on that strip
         let g = &pairs(1.0)[0];
-        assert_eq!(placed_targets(g, &[(0, 0)], 2565 - 39, 0, &mut HashSet::new()), [(2574, 0)]);
+        assert_eq!(g.placed_targets(&[(0, 0)], (39, 49), (2565, 49), &mut HashSet::new()), [(2574, 0)]);
     }
 
     #[test]
@@ -614,7 +646,7 @@ mod tests {
                 for p in (-200..2800).step_by(47).flat_map(|x| (-150..1650).step_by(67).map(move |y| (x, y))) {
                     assert_eq!(g.cell(p), m.cell(p).map(|c| m.at(c)), "{cx}x{cy} cells, at {p:?}");
                     let on_main = m.cell(p).filter(|c| !taken.contains(c)).unwrap_or_else(|| m.free(&taken, m.nearest(p)));
-                    let here = placed_targets(&g, &[(0, 0)], p.0, p.1, &mut taken_px)[0];
+                    let here = g.placed_targets(&[(0, 0)], (0, 0), p, &mut taken_px)[0];
                     assert_eq!(here, m.at(on_main), "{cx}x{cy} cells, dropped at {p:?}");
                     taken_px.remove(&here);
                 }
@@ -635,8 +667,7 @@ mod tests {
             assert_eq!(g.cell((l + 20 * 117, top)), Some((l + 2340, top)), "monitor at {l}");
             assert_eq!(g.cell((edge + 60, top + 147)), Some((edge, top + 147)), "monitor at {l}");
             // an icon of the primary dropped on the taken last column goes to the column before it, on that monitor
-            let d = (edge + 58 - 39, top + 73 - 49);
-            assert_eq!(placed_targets(&g, &[(0, 0)], d.0, d.1, &mut [(edge, top)].into()), [(l + 2340, top)], "monitor at {l}");
+            assert_eq!(g.placed_targets(&[(0, 0)], (39, 49), (edge + 58, top + 73), &mut [(edge, top)].into()), [(l + 2340, top)], "monitor at {l}");
         }
         // the other way round: a 150 % window and a 2560 px monitor at 100 % right of the primary. Its 78 px cells leave 64 px,
         // too little, though the window's 117 px cells would leave enough
@@ -662,7 +693,7 @@ mod tests {
                 for c in on {
                     assert_eq!(g.cell(c), Some(c), "{cell} px cells at {scale} on {width} px from {l}");
                     assert!(c.0 >= second.l && c.0 + second.cx <= second.r, "{cell} px cells at {scale} on {width} px from {l}");
-                    assert_eq!((g.icon_cell(g.cell_icon(c)), g.moved(c, (0, 0)).1), (c, c), "{cell} px cells at {scale} on {width} px from {l}");
+                    assert_eq!((g.icon_cell(g.cell_icon(c)), g.moved(c, (0, 0), None).1), (c, c), "{cell} px cells at {scale} on {width} px from {l}");
                 }
             }
         }

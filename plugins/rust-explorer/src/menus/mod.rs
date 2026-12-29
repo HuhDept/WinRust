@@ -80,9 +80,8 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], shor
         }
         reuse(MENU_WALLPAPER, "\u{E7F4}");
         for i in 0..WALLPAPER_SCREENS as u32 { reuse(MENU_WALLPAPER_SCREEN + i, "\u{E7F4}"); }
-        if link_tgt.is_some() {
-            add(MENU_LOCATION, "\u{E838}", t!("Открыть расположение файла", "Open file location", ar: "فتح موقع الملف", ja: "ファイルの場所を開く", pt: "Abrir local do arquivo", zh: "打开文件所在的位置", es: "Abrir ubicación del archivo", de: "Dateispeicherort öffnen", fr: "Ouvrir l’emplacement du fichier", tw: "開啟檔案位置", uk: "Відкрити розташування файлу", pl: "Otwórz lokalizację pliku"));
-        }
+        reuse(MENU_LOCATION, "\u{E838}");
+        reuse(MENU_LOCATION_WIN, "\u{E8A7}");
         menu::sep(m);
         add(MENU_CUT, "\u{E8C6}", t!("Вырезать", "Cut", ar: "قص", ja: "切り取り", pt: "Recortar", zh: "剪切", es: "Cortar", de: "Ausschneiden", fr: "Couper", tw: "剪下", uk: "Вирізати", pl: "Wytnij"));
         add(MENU_COPY, "\u{E8C8}", t!("Копировать", "Copy", ar: "نسخ", ja: "コピー", pt: "Copiar", zh: "复制", es: "Copiar", de: "Kopieren", fr: "Copier", tr: "Kopyala", tw: "複製", uk: "Копіювати", pl: "Kopiuj"));
@@ -183,6 +182,13 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         extra.insert(1, (MENU_CODE, code_label()));
     }
     let searching = ui::searching();
+    let loc_target = location_target(dir, paths, searching, ui::recent());
+    if loc_target.is_some() {
+        let mut loc = vec![(MENU_LOCATION, open_location_label())];
+        if !desk() { loc.push((MENU_LOCATION_WIN, open_location_new_window_label())); }
+        let idx = extra.iter().position(|(id, _)| *id == MENU_OPEN_TAB).map_or(0, |i| i + 1);
+        extra.splice(idx..idx, loc);
+    }
     let own = paths.first().map_or(dir, |p| item_folder(dir, p, searching));
     let here = match paths { [p] if p.is_dir() => p.as_path(), _ => own };
     if console_dir(here) {
@@ -250,7 +256,10 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
             if mutates { record_unsupported(); }
             after_job(h);
         }
-        Ok(sh::MenuChoice::Custom(MENU_LOCATION)) => if let Some(t) = link_target(&paths[0]) { show_in_folder(&t) },
+        Ok(sh::MenuChoice::Custom(MENU_LOCATION)) => if let Some(t) = loc_target {
+            if desk() { show_in_folder(&t) } else { open_location_in_tab(h, &t) }
+        },
+        Ok(sh::MenuChoice::Custom(MENU_LOCATION_WIN)) => if let Some(t) = loc_target { show_in_new_window(&t) },
         Ok(sh::MenuChoice::Custom(MENU_CALC_SIZE)) => {
             let items = ST.with_borrow(|st| folder_names_for(dir, &st.rows, paths));
             if !items.is_empty() { folder_sizes(h, dir.to_path_buf(), items, None); }

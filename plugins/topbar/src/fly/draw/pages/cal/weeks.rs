@@ -49,15 +49,17 @@ pub(super) unsafe fn paint(dc: HDC, cy: i32, g: &dyn Fn(Act, RECT, u32, u32, i32
             continue;
         }
         if weeks {
+            let week_x = if cal_rtl() { CAL_W - 18 - aside } else { 2 + aside }; // beside the first day
             let d = glide::day_date(start + 7 * row);
             SelectObject(dc, f_tiny);
-            label(dc, &crate::week::number(d.0, d.1, d.2, rule).to_string(), at(2 + aside, top, 18 + aside, bottom), area, p.dim);
+            label(dc, &crate::week::number(d.0, d.1, d.2, rule).to_string(), at(week_x, top, week_x + 16, bottom), area, p.dim);
         }
         SelectObject(dc, f_txt);
         for col in 0..7 {
             let day_no = start + 7 * row + col;
             let date = glide::day_date(day_no);
-            let cell = at(18 + 42 * col, top, 60 + 42 * col, bottom);
+            let left = col_left(col, cal_rtl());
+            let cell = at(left, top, left + 42, bottom);
             let (seen, whole) = cut(cell, area);
             let today = n == date;
             if today {
@@ -87,9 +89,9 @@ pub(super) unsafe fn paint(dc: HDC, cy: i32, g: &dyn Fn(Act, RECT, u32, u32, i32
             }
             if let Some(lab) = &small {
                 // solar day above; its name, lunar day (or month name on its 1st) in small print below
-                label(dc, &d.to_string(), at(18 + 42 * col, top, 60 + 42 * col, top + 18), area, ink);
+                label(dc, &d.to_string(), at(left, top, left + 42, top + 18), area, ink);
                 SelectObject(dc, f_tiny);
-                label(dc, lab, at(18 + 42 * col, top + 17, 60 + 42 * col, bottom), area, if today || off_day { ink } else { p.dim });
+                label(dc, lab, at(left, top + 17, left + 42, bottom), area, if today || off_day { ink } else { p.dim });
                 SelectObject(dc, f_txt);
             } else {
                 label(dc, &d.to_string(), cell, area, ink);

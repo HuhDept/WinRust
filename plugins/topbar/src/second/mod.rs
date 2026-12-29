@@ -245,7 +245,7 @@ pub(crate) fn edge_of(w: HWND) -> workarea::Edge {
 pub(crate) use dock::glass_bar;
 pub(crate) use wnd::drop_frame;
 
-mod clock_width;
+pub(crate) mod clock_width;
 mod draw;
 mod fades;
 mod layout;

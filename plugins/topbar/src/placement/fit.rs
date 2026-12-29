@@ -45,11 +45,33 @@ pub(crate) fn trim_reserved_edges(outer: [i32; 4], visible: [i32; 4], screen: [i
     r
 }
 
+/// If `fg` is already zoomed, check it directly; otherwise (e.g. while an always-on-top overlay holds focus),
+/// find the frontmost visible, non-topmost, non-cloaked maximized window underneath.
+unsafe fn frontmost_zoomed(fg: HWND) -> HWND {
+    if !fg.is_null() && IsWindowVisible(fg) != 0 && IsIconic(fg) == 0 && IsZoomed(fg) != 0 {
+        return fg;
+    }
+    let mut cur = GetTopWindow(null_mut());
+    for _ in 0..64 {
+        if cur.is_null() { break; }
+        if IsWindowVisible(cur) != 0 && IsIconic(cur) == 0 && IsZoomed(cur) != 0
+            && GetWindowLongW(cur, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST == 0
+        {
+            let mut cloaked = 0u32;
+            DwmGetWindowAttribute(cur, 14, &mut cloaked as *mut _ as _, 4);
+            if cloaked == 0 { return cur; }
+        }
+        cur = GetWindow(cur, GW_HWNDNEXT);
+    }
+    null_mut()
+}
+
 /// Some apps maximize themselves using cached monitor bounds even after the correct work area was published.
-/// Check the foreground window on the existing timer so maximizing in place needs no extra WinEvent hook.
+/// Check the foreground window (or the frontmost maximized window beneath an overlay) on the existing timer.
 pub(crate) unsafe fn keep_maximized_clear_of_bar(w: HWND) {
+    let w = frontmost_zoomed(w);
     let candidate = || {
-        if w.is_null() || IsWindowVisible(w) == 0 || IsIconic(w) != 0 || IsZoomed(w) == 0 || menubar::title::lifted(w) {
+        if w.is_null() || menubar::title::lifted(w) {
             return None;
         }
         let mut mi: MONITORINFO = zeroed();

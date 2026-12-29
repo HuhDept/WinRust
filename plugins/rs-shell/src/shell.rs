@@ -120,7 +120,7 @@ fn mark(what: &str) { winrust_common::startlog::mark("shell", what); }
 
 /// Windows started us instead of Explorer. The desktop and the bar first and together; the user's programs once both are up.
 pub(crate) fn run_shell() {
-    unsafe { windows_sys::Win32::System::Console::FreeConsole() };
+    winrust_common::launch::detach_console();
     log("start as the shell");
     mark("begin as the shell");
     if own_shell::own_shell() && !own_shell::begin_try() {

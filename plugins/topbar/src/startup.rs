@@ -87,7 +87,7 @@ pub(super) fn run() {
             }
             return;
         }
-        // `topbar --preview quick|wifi|start|menu|lang|month|settings`: one flyout (or the settings window) on its own (no bar, no hooks),
+        // `topbar --preview quick|volume|mixer|wifi|start|menu|lang|month|settings`: one flyout on its own (no bar, no hooks),
         // to look at a style change (`month`: the calendar the island's date opens); the process is closed by hand
         // `topbar --end-app <window handle> [dry]`: what "End process" does for that window's app, without a bar (to
         // check it on a window made for the test); with `dry` it only lists the processes in the trace file
@@ -157,7 +157,7 @@ pub(super) fn run() {
                 fly::toggle(match p.as_str() { "wifi" => fly::Kind::Wifi, "bt" => fly::Kind::Bt, "net" => fly::Kind::Net, "cal" => fly::Kind::Cal, "mixer" => fly::Kind::Mixer, "volume" => fly::Kind::Volume, _ => fly::Kind::Quick });
             }
             let mut msg: MSG = zeroed();
-            while winrust_common::msg::next(&mut msg) {
+            while (p != "mixer" || fly::open_kind().is_some()) && winrust_common::msg::next(&mut msg) {
                 if liquid::press::note(&msg) || fly::start_admin_key(&msg) { continue; }
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
@@ -195,6 +195,7 @@ pub(super) fn run() {
         SHOWN.set(std::fs::read_to_string(appdata_file("topbar-tray.txt")).ok().map(|s| s.lines().map(str::to_string).collect()).or_else(windows_promoted));
         pins::kept::begin(); load_pins();
         mark("pins");
+        pins::seed(); // the pin folder watcher starts from what was just loaded
         fly::init(GetModuleHandleW(null()));
         let hi = GetModuleHandleW(null());
         let class = wide("topbar");
@@ -245,7 +246,7 @@ pub(super) fn run() {
         system_theme::sync(); announce(); // sync SystemUsesLightTheme before apps re-add their tray icons
         mark("buttons");
         SetTimer(hwnd, 1, 1000, None); // status poll; windows come from win_event
-        SetTimer(hwnd, LANG_TIMER, lang::LANG_IDLE_MS, None); // lang_ready / sync_poll_rate speed up only for Chinese IME or active elevated drag
+        SetTimer(hwnd, LANG_TIMER, lang::LANG_IDLE_MS, None); // lang_ready / sync_poll_rate speed up only for a Chinese/Japanese IME or active elevated drag
         BAR.store(hwnd as isize, Relaxed);
         let _ = winrust_common::desktop::BEFORE.set(genie::before_desktop);
         i18n::shortcuts::allow_broadcast(hwnd as _); // the bar may run elevated, rust-shortcuts does not

@@ -43,7 +43,7 @@ parts of Windows. Each program is its own exe; none of them links to another. Th
    written to `%ProgramFiles%\WinRust\journal\<plugin>.txt` first, and uninstall replays it. Failed first installs roll back at once.
 4. Updates: a SYSTEM scheduled task runs `WinRust.exe autoupdate watch` every hour (one check, then it exits). On the default Stable channel, it reads the signed manifest of the latest GitHub release,
    downloads only changed exes, and swaps each in by renaming the running one to `.old` (`src/update/`). The signing public key
-   is `update-key.pub`. The optional Developer channel checks anonymously. Unattended installation requires
+   is `update-key.pub`. On a metered connection both channels ask before they download. The optional Developer channel checks anonymously. Unattended installation requires
    Developer auto-update, Notify only disabled, and a manifest verified with the separate `dev-update-key.pub`.
    Without a signed release, the unelevated helper downloads Actions artifacts through Git Credential Manager.
    Installation verifies the artifact and prompts for confirmation for each unsigned build. See [owner setup](../dev-channel-owner-setup.md).

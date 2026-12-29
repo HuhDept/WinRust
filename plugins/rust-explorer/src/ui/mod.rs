@@ -27,6 +27,7 @@ mod paint;
 mod status;
 mod tips;
 mod chrome;
+mod chrome_menu;
 mod nav_pins;
 mod drives;
 mod nav_sections;
@@ -158,6 +159,12 @@ pub(crate) unsafe fn scope_chip_metrics(chrome: HWND, dir: &Path) -> Option<(Str
 
 /// Folder of the path part `i` of the address pill.
 pub fn crumb_path(i: usize) -> Option<PathBuf> { CRUMBS.with_borrow(|c| c.get(i).map(|x| x.1.clone())) }
+
+/// True when breadcrumb `i` represents the folder already open right now.
+pub(crate) fn crumb_is_current(i: usize) -> bool {
+    let cur = crate::cur_dir();
+    CRUMBS.with_borrow(|c| c.get(i).is_some_and(|(_, p)| p.to_string_lossy().trim_end_matches(['\\', '/']).eq_ignore_ascii_case(cur.to_string_lossy().trim_end_matches(['\\', '/']))))
+}
 
 pub(crate) fn crumb_at(x: i32, y: i32) -> Option<usize> { CRUMBS.with_borrow(|c| c.iter().position(|(r, _)| inside(r, x, y))) }
 

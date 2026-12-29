@@ -71,7 +71,7 @@ fn start_native_explorer() {
 }
 
 pub(crate) fn overlay() {
-    unsafe { windows_sys::Win32::System::Console::FreeConsole() };
+    winrust_common::launch::detach_console();
     if !claim_supervisor() {
         log("overlay already running: duplicate start skipped");
         return;

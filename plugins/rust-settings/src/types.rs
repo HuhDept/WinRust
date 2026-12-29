@@ -168,6 +168,7 @@ pub(crate) enum Cmd {
     BtRemove(String), // its trash button: removes after a second click
     BtScan(bool), // whether the list of nearby devices is unfolded
     Portal,
+    DisconnectWifi(wifi::Net), // drops the active WLAN connection of the network's adapter
     AppsSort,
     BtFiles(&'static str), // fsquirt.exe -send / -receive
     Check,

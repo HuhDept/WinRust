@@ -48,6 +48,11 @@ pub(super) fn is_plain_command(ftype: u32, has_submenu: bool, id: u32) -> bool {
     (1..=0x7FFF).contains(&id) && !has_submenu && (ftype & (MFT_SEPARATOR.0 | MFT_OWNERDRAW.0)) == 0
 }
 
+/// Replace the Shell's built-in "Open file location" verb (`opencontaining`) when WinRust provides its own tab/window items.
+pub(super) fn hide_shell_open_location(cm: &IContextMenu, menu: HMENU) {
+    delete_verbs(cm, menu, |v| v.eq_ignore_ascii_case("opencontaining"));
+}
+
 /// Replace the Shell's Home pin verbs without probing submenus, separators, or third-party owner-draw entries.
 pub(super) fn hide_shell_pins(cm: &IContextMenu, menu: HMENU) {
     delete_verbs(cm, menu, |v| v.eq_ignore_ascii_case("pintohome") || v.eq_ignore_ascii_case("unpinfromhome"));
@@ -151,6 +156,16 @@ pub(super) unsafe extern "system" fn menu_host_proc(h: windows_sys::Win32::Found
                 .unwrap_or_else(|| windows_sys::Win32::UI::WindowsAndMessaging::DefWindowProcW(h, m, wp, lp)),
             _ => windows_sys::Win32::UI::WindowsAndMessaging::DefWindowProcW(h, m, wp, lp),
         }
+    }
+}
+
+/// Strips duplicate Shell verbs replaced by WinRust entries and inserts custom items into `menu`.
+pub(super) unsafe fn prepare_shell_menu<T: AsRef<str>>(cm: &IContextMenu, menu: HMENU, extra: &[(u32, T)], at_bottom: bool) {
+    unsafe {
+        if extra.iter().any(|(id, _)| *id == crate::MENU_LOCATION) { hide_shell_open_location(cm, menu); }
+        if extra.iter().any(|(id, _)| *id == crate::MENU_PIN) { hide_shell_pins(cm, menu); }
+        hide_shell_start_pins(cm, menu);
+        insert_extra_items(menu, extra, at_bottom);
     }
 }
 

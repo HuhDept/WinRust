@@ -235,17 +235,6 @@ pub fn icon_scales(list: HWND, n: usize) -> Vec<f32> {
     (0..n).map(|i| g.icon_area(icon_pos(list, &g, i)).scale).collect()
 }
 
-/// Assign target cells in selection order. This one function drives both the live drag preview and the final drop,
-/// so the painted positions and the committed positions cannot diverge.
-fn placed_targets(grid: &Grid, cells: &[(i32, i32)], dx: i32, dy: i32, taken: &mut HashSet<(i32, i32)>) -> Vec<(i32, i32)> {
-    cells.iter().map(|&(x, y)| {
-        let (area, want) = grid.moved((x, y), (dx, dy));
-        let c = Some(want).filter(|c| grid.cells.contains(c) && !taken.contains(c)).unwrap_or_else(|| grid.free(taken, Some((area, want))));
-        taken.insert(c);
-        c
-    }).collect()
-}
-
 /// Fills the (non-virtual) desktop list with `n` rows and puts every icon on its saved cell, new ones on free cells.
 pub fn fill(list: HWND, n: usize) {
     layouts::on_first_fill(list);

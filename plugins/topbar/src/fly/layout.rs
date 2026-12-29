@@ -51,16 +51,16 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
             let cm = cal_metrics();
             let cy = cm.clock_h;
             let mut v = vec![
-                (rm(CAL_W - 84, cy + 10, CAL_W - 52, cy + 42), Act::CalPrev),
-                (rm(CAL_W - 48, cy + 10, CAL_W - 16, cy + 42), Act::CalNext),
-                (rm(16, cy + 10, CAL_W - 100, cy + 42), Act::CalToday),
+                (head_rect(CAL_W - 84, cy + 10, CAL_W - 52, cy + 42), Act::CalPrev),
+                (head_rect(CAL_W - 48, cy + 10, CAL_W - 16, cy + 42), Act::CalNext),
+                (head_rect(16, cy + 10, CAL_W - 100, cy + 42), Act::CalToday),
             ];
             let (y, m) = CAL.get();
             // six weeks: the grey days around the month count on from its 1st, before (< 1) and after it (past its last)
             let first = cal_wheel::glide::column((y, m), week_rule().first_day);
             v.extend((1 - first..=42 - first).map(|d| {
                 let (col, row) = ((first + d - 1) % 7, (first + d - 1) / 7);
-                (rm(18 + 42 * col, cy + 84 + 40 * row, 60 + 42 * col, cy + 120 + 40 * row), Act::CalDay(d))
+                (rm(col_left(col, cal_rtl()), cy + 84 + 40 * row, col_left(col, cal_rtl()) + 42, cy + 120 + 40 * row), Act::CalDay(d))
             }));
             if !cm.show_rem && !cm.show_notifs { return v; }
             let page = calendar_page();
@@ -71,7 +71,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
             }
             if cm.show_notifs {
                 if let Some(list) = page.notes.as_ref().filter(|l| !l.is_empty()) {
-                    v.push((r(w - 110, cm.note_y + 6, w - 16, cm.note_y + 34), Act::NoteClear));
+                    v.push((side_r(w, w - 110, cm.note_y + 6, w - 16, cm.note_y + 34), Act::NoteClear));
                     v.extend(note_cards(list, w).flat_map(|(n, rect, x)| [(rect, Act::NoteOpen(n.id)), (x, Act::Note(n.id))]));
                 }
             }
