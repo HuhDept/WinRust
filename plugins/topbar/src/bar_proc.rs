@@ -279,7 +279,7 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     let diff = |o: Opt| old[o as usize] != next[o as usize];
     let clock_changed = settings::clock_format::reload();
     if clock_changed { clear_clock_prefs(); }
-    snap::reload_stick(); tiler::reload();
+    let start_icon_changed = paint::start_icon::reload(); snap::reload_stick(); tiler::reload();
     if diff(Opt::Attention) { PostMessageW(hwnd, ATTENTION_CHANGED, 0, 0); }
     if diff(Opt::DimIdle) || diff(Opt::DimStrength) || diff(Opt::DimDelay) { PostMessageW(hwnd, DIM_CHANGED, 0, 0); }
     if diff(Opt::NoStartPins) { fly::pinned_page_option_changed(); }
@@ -296,5 +296,5 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     if diff(Opt::NeverCombine) || diff(Opt::SideTitles) || diff(Opt::AppIconPx) || diff(Opt::JoinCopies) { refresh_buttons(); }
     if diff(Opt::NotifySide) || diff(Opt::NoToasts) || diff(Opt::FloatDock) { notify_ui::on_theme_changed(); }
     sync_glass_diffs(&old, &next); second::invalidate();
-    if second::follow_settings() | clock_changed | moved || old != next { relook(true); }
+    if second::follow_settings() | clock_changed | start_icon_changed | moved || old != next { relook(true); }
 }
