@@ -59,6 +59,7 @@ pub(super) unsafe fn start_logo_row() -> Row {
         (0u32, t!("Как в теме", "Follow theme", ja: "テーマに従う", pt: "Seguir tema", zh: "跟随主题", cs: "Podle motivu", es: "Seguir tema", de: "Design folgen", fr: "Selon le thème", tr: "Temaya göre", tw: "跟隨佈景主題", ko: "테마에 따름", uk: "Як у темі", pl: "Zgodnie z motywem").to_string()),
         (1, t!("Windows 10", "Windows 10", ja: "Windows 10", pt: "Windows 10", zh: "Windows 10", cs: "Windows 10", es: "Windows 10", de: "Windows 10", fr: "Windows 10", tr: "Windows 10", tw: "Windows 10", ko: "Windows 10", uk: "Windows 10", pl: "Windows 10").to_string()),
         (2, t!("Windows 11", "Windows 11", ja: "Windows 11", pt: "Windows 11", zh: "Windows 11", cs: "Windows 11", es: "Windows 11", de: "Windows 11", fr: "Windows 11", tr: "Windows 11", tw: "Windows 11", ko: "Windows 11", uk: "Windows 11", pl: "Windows 11").to_string()),
+        (3, t!("Свой…", "Custom…", ar: "مخصص…", ja: "カスタム…", pt: "Personalizado…", zh: "自定义…", cs: "Vlastní…", es: "Personalizado…", de: "Benutzerdefiniert…", fr: "Personnalisé…", tr: "Özel…", tw: "自訂…", ko: "사용자 지정…", uk: "Власний…", pl: "Własne…").to_string()),
     ];
     let cur = crate::paint::StartLogoStyle::from_opt(crate::opt(Opt::StartLogo)) as u32;
     choice(
@@ -66,6 +67,30 @@ pub(super) unsafe fn start_logo_row() -> Row {
         &logos,
         cur,
         |v| {
+            if v == crate::paint::StartLogoStyle::Custom as u32 {
+                let label = t!(
+                    "Изображения",
+                    "Images",
+                    ar: "الصور",
+                    ja: "画像",
+                    pt: "Imagens",
+                    zh: "图片",
+                    cs: "Obrázky",
+                    es: "Imágenes",
+                    de: "Bilder",
+                    fr: "Images",
+                    tr: "Görseller",
+                    tw: "圖片",
+                    ko: "이미지",
+                    uk: "Зображення",
+                    pl: "Obrazy"
+                );
+                let filter = format!("{label}\0*.ico;*.png;*.bmp;*.jpg;*.jpeg;*.gif\0");
+                let Some(picked) = dialogs::pick_file(WIN.get(), false, &filter, "png", "") else { return; };
+                if crate::paint::start_icon::install_from(std::path::Path::new(&picked)).is_none() {
+                    return;
+                }
+            }
             crate::set_opt(Opt::StartLogo, v);
             second::invalidate();
             relook(false);

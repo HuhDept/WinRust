@@ -332,3 +332,33 @@ mod program_name_tests {
         assert_eq!(program(r"C:\Windows\System32\devmgmt.msc", None), "");
     }
 }
+
+#[test]
+fn an_open_folders_apps_stay_under_it_when_the_list_is_split_into_letters() {
+    use super::catalog::by_section;
+    // "Accessibility" is open: its apps follow their own names (M, N, W) but belong to its row
+    let names = ["Accessibility", "Magnify", "Narrator", "Windows Speech", "Calculator", "Notepad"];
+    let child = |i: usize| (1..=3).contains(&i);
+    let bucket = |i: usize| names[i][..1].to_string();
+    let mut v = vec![0, 1, 2, 3, 4, 5];
+    by_section(&mut v, |i| i == 0, child, bucket);
+    assert_eq!(v, [0, 1, 2, 3, 4, 5]);
+
+    // without the folder's row in front (a stale open name) an app keeps its own letter
+    let mut v = vec![1, 4];
+    by_section(&mut v, |_| false, child, bucket);
+    assert_eq!(v, [4, 1]);
+}
+
+#[test]
+fn displayed_letter_groups_are_contiguous_after_a_pinyin_sort_interleaves() {
+    use super::catalog::by_section;
+    use crate::start_index::profile_for;
+    let sorted = |locale: &str, keys: [&str; 4]| {
+        let mut v = vec![0, 1, 2, 3];
+        by_section(&mut v, |_| false, |_| false, |i| profile_for(locale).letter_bucket(keys[i]));
+        v
+    };
+    assert_eq!(sorted("zh-CN", ["Steam", "设", "Sage", "设置"]), [0, 1, 2, 3], "Chinese names share the S bucket with Latin S entries");
+    assert_eq!(sorted("ja-JP", ["Steam", "設定", "Sage", "設計"]), [0, 2, 1, 3], "Latin S stays one section, native 設 stays separate");
+}

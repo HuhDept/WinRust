@@ -89,23 +89,13 @@ pub(crate) fn pv_install() -> Result<(), String> {
         let f = dir.join("register.reg");
         fs::write(&f, pv_registration()).map_err(|e| format!("{}: {e}", f.display()))?;
         run("reg", &["import", &f.display().to_string()])
-    })
+    })?;
+    super::assoc::notify_assoc_changed();
+    Ok(())
 }
 
 pub(super) fn pv_registration() -> String {
-    let exe = pv_dir().join("photoview.exe").display().to_string().replace('\\', r"\\");
-    let mut reg = format!(
-        "Windows Registry Editor Version 5.00\r\n\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\{PV_PROG}]\r\n@=\"Picture\"\r\n\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\{PV_PROG}\\shell\\open\\command]\r\n@=\"\\\"{exe}\\\" \\\"%1\\\"\"\r\n\r\n\
-         [HKEY_LOCAL_MACHINE\\SOFTWARE\\WinRust\\PhotoView\\Capabilities]\r\n\"ApplicationName\"=\"{PV_APP}\"\r\n\"ApplicationDescription\"=\"Fast picture viewer\"\r\n\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\WinRust\\PhotoView\\Capabilities\\FileAssociations]\r\n"
-    );
-    for e in PV_EXTS {
-        reg += &format!("\".{e}\"=\"{PV_PROG}\"\r\n");
-    }
-    reg += &format!("\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\RegisteredApplications]\r\n\"{PV_APP}\"=\"SOFTWARE\\\\WinRust\\\\PhotoView\\\\Capabilities\"\r\n");
-    for e in PV_EXTS {
-        reg += &format!("\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\.{e}\\OpenWithProgids]\r\n\"{PV_PROG}\"=hex(0):\r\n");
-    }
-    reg
+    super::assoc::pv_registration_for(&pv_dir().join("photoview.exe").display().to_string())
 }
 
 pub(crate) fn pv_uninstall() -> Result<(), String> {
@@ -114,7 +104,9 @@ pub(crate) fn pv_uninstall() -> Result<(), String> {
     }
     let _ = reg_del_val(r"HKLM\SOFTWARE\RegisteredApplications", PV_APP);
     let _ = reg_del_tree(&format!(r"HKLM\SOFTWARE\Classes\{PV_PROG}"));
+    let _ = reg_del_tree(r"HKLM\SOFTWARE\Classes\Applications\photoview.exe");
     let _ = reg_del_tree(r"HKLM\SOFTWARE\WinRust\PhotoView");
+    super::assoc::notify_assoc_changed();
     tool_remove("photoview")
 }
 

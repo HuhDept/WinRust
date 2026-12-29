@@ -64,7 +64,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 // HSHELL_WINDOWACTIVATED / RUDEAPPACTIVATED: clear the flash of this window AND of hidden windows
                 // of the same process (WeChat flashes a hidden window, so opening the chat window never cleared it, #632).
                 let pid = pid_of(w);
-                FLASH.with_borrow_mut(|f| f.retain(|&x| x != w && !(pid != 0 && pid_of(x) == pid)));
+                FLASH.with_borrow_mut(|f| attention::remaining_flash(f, w, pid, |x| pid_of(x)));
             }
             2 => FLASH.with_borrow_mut(|f| f.retain(|&x| x != w)), // destroyed
             _ => return 0,
@@ -104,13 +104,13 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         ATTENTION_CHANGED => sync_attention(hwnd),
         DIM_CHANGED => dim::sync(hwnd),
         LANG_READY => lang_ready(hwnd),
-        START_CHANGED => {
+        FLYOUT_CHANGED => {
             fs_update(hwnd);
             dim::wake(hwnd);
-            // a game can sit topmost over a bar that never hid: Start came up alone, without it. Raise the bar with Start
-            if fly::is_open(fly::Kind::Start) {
-                SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-            }
+            // a game can sit topmost over a bar that never hid: raise the bar with the flyout that owns it
+            let (main, all) = fullscreen::raise_bars_for(fly::open_kind(), fly::open_on(crate::barmon::hmon()));
+            if main { SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
+            if all { crate::second::raise(); }
         }
         WIN_START => {
             // wp 1: the program chosen for Start did not start
@@ -196,7 +196,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             if wp == ABN_FULLSCREENAPP as usize {
                 fs_update(hwnd);
             } else if wp == ABN_POSCHANGED as usize && (placement::explorer_appbar::manages_hwnd(hwnd) || work_area_drifted()) && may_fix_drift() {
-                place(hwnd);
+                placement::explorer_appbar::invalidate_pos(hwnd); place(hwnd);
             }
         }
         WM_DPICHANGED => {
@@ -255,8 +255,8 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 SHAppBarMessage(ABM_REMOVE, &mut ab);
                 set_work_area(RECT { left: l, top: t, right: r, bottom: b }); // ours: give the strip back
             }
-            second::release();
-            release_host(hwnd); touchpad::give_back(); system_theme::restore();
+            second::release(); paint::start_icon::release();
+            release_host(hwnd); touchpad::give_back(); system_theme::restore_at_exit();
             show_taskbar(OLD_STATE.get());
             forget_taskbar_state();
             rec::finish(); // a recording's file does not play until it is closed
@@ -279,7 +279,7 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     let diff = |o: Opt| old[o as usize] != next[o as usize];
     let clock_changed = settings::clock_format::reload();
     if clock_changed { clear_clock_prefs(); }
-    snap::reload_stick(); tiler::reload();
+    let start_icon_changed = paint::start_icon::reload(); snap::reload_stick(); tiler::reload();
     if diff(Opt::Attention) { PostMessageW(hwnd, ATTENTION_CHANGED, 0, 0); }
     if diff(Opt::DimIdle) || diff(Opt::DimStrength) || diff(Opt::DimDelay) { PostMessageW(hwnd, DIM_CHANGED, 0, 0); }
     if diff(Opt::NoStartPins) { fly::pinned_page_option_changed(); }
@@ -296,5 +296,5 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     if diff(Opt::NeverCombine) || diff(Opt::SideTitles) || diff(Opt::AppIconPx) || diff(Opt::JoinCopies) { refresh_buttons(); }
     if diff(Opt::NotifySide) || diff(Opt::NoToasts) || diff(Opt::FloatDock) { notify_ui::on_theme_changed(); }
     sync_glass_diffs(&old, &next); second::invalidate();
-    if second::follow_settings() | clock_changed | moved || old != next { relook(true); }
+    if second::follow_settings() | clock_changed | start_icon_changed | moved || old != next { relook(true); }
 }

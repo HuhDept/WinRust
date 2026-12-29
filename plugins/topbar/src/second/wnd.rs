@@ -143,7 +143,9 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
     if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP) { drop_target::bar_press(msg == WM_LBUTTONDOWN); } // a held click of our own is no file drag
     // the pointer's position along the bar is in this bar's real pixels: the buttons are looked up at its monitor's own scale
     let over = || at_monitor(hwnd, || hit(hwnd, x, y));
+    if matches!(msg, WM_LBUTTONDOWN | WM_MBUTTONDOWN | WM_RBUTTONDOWN) && over() == NONE { crate::menu_dismiss::dismiss_foreign_menu(hwnd); }
     match msg {
+        msg if msg == winrust_common::fg::WM_FORCE => { winrust_common::fg::take_foreground(hwnd); return 0; }
         _ if drag::input(hwnd, msg, x, y, over) => return 0,
         WM_PAINT => at_monitor(hwnd, || paint(hwnd)),
         WM_DROPFILES => {

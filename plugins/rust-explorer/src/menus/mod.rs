@@ -5,6 +5,7 @@ use super::*;
 
 mod launch;
 mod nav;
+pub(crate) mod terminals;
 pub(super) use launch::*;
 pub(super) use nav::*;
 
@@ -80,9 +81,8 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], shor
         }
         reuse(MENU_WALLPAPER, "\u{E7F4}");
         for i in 0..WALLPAPER_SCREENS as u32 { reuse(MENU_WALLPAPER_SCREEN + i, "\u{E7F4}"); }
-        if link_tgt.is_some() {
-            add(MENU_LOCATION, "\u{E838}", t!("Открыть расположение файла", "Open file location", ar: "فتح موقع الملف", ja: "ファイルの場所を開く", pt: "Abrir local do arquivo", zh: "打开文件所在的位置", es: "Abrir ubicación del archivo", de: "Dateispeicherort öffnen", fr: "Ouvrir l’emplacement du fichier", tw: "開啟檔案位置", uk: "Відкрити розташування файлу", pl: "Otwórz lokalizację pliku"));
-        }
+        reuse(MENU_LOCATION, "\u{E838}");
+        reuse(MENU_LOCATION_WIN, "\u{E8A7}");
         menu::sep(m);
         add(MENU_CUT, "\u{E8C6}", t!("Вырезать", "Cut", ar: "قص", ja: "切り取り", pt: "Recortar", zh: "剪切", es: "Cortar", de: "Ausschneiden", fr: "Couper", tw: "剪下", uk: "Вирізати", pl: "Wytnij"));
         add(MENU_COPY, "\u{E8C8}", t!("Копировать", "Copy", ar: "نسخ", ja: "コピー", pt: "Copiar", zh: "复制", es: "Copiar", de: "Kopieren", fr: "Copier", tr: "Kopyala", tw: "複製", uk: "Копіювати", pl: "Kopiuj"));
@@ -98,6 +98,7 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], shor
         reuse(MENU_EXTRACT, "\u{E896}");
         reuse(MENU_ZIP, "\u{E8B7}");
         reuse(if extra.iter().any(|e| e.0 == MENU_TERM) { MENU_TERM } else { MENU_CMD }, "\u{E756}");
+        for &(id, label) in extra { if terminals::is_custom_term_id(id) { add(id, "\u{E756}", label); } }
         reuse(MENU_CODE, "\u{E943}");
         reuse(MENU_PIN, "\u{E718}");
         reuse(MENU_START_PIN, "\u{E718}");
@@ -172,6 +173,10 @@ fn a_search_hit_is_worked_on_in_its_own_folder() {
 /// The menu for the selection: the short one first, the shell's own behind "Show more options".
 pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT>) {
     if zipx::split_zip(dir).is_some() { return zip_menu(h, paths, at); }
+    let searching = ui::searching();
+    let own = paths.first().map_or(dir, |p| item_folder(dir, p, searching));
+    let here = match paths { [p] if p.is_dir() => p.as_path(), _ => own };
+    let custom_terms = if console_dir(here) { terminals::load_entries() } else { Vec::new() };
     let screens = match paths { [p] if is_wallpaper_image(p) => screen_wallpaper_items(), _ => Vec::new() };
     let mut extra = vec![
         (MENU_CMD, cmd_label()),
@@ -182,10 +187,15 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
     if !paths.is_empty() && code().is_some() && (paths.len() == 1 || paths.iter().all(|p| p.is_file())) {
         extra.insert(1, (MENU_CODE, code_label()));
     }
-    let searching = ui::searching();
-    let own = paths.first().map_or(dir, |p| item_folder(dir, p, searching));
-    let here = match paths { [p] if p.is_dir() => p.as_path(), _ => own };
+    let loc_target = location_target(dir, paths, searching, ui::recent());
+    if loc_target.is_some() {
+        let mut loc = vec![(MENU_LOCATION, open_location_label())];
+        if !desk() { loc.push((MENU_LOCATION_WIN, open_location_new_window_label())); }
+        let idx = extra.iter().position(|(id, _)| *id == MENU_OPEN_TAB).map_or(0, |i| i + 1);
+        extra.splice(idx..idx, loc);
+    }
     if console_dir(here) {
+        for e in custom_terms.iter().rev() { extra.insert(1, (e.id, e.terminal.label.as_str())); }
         if wt().is_some() { extra.insert(1, (MENU_TERM, term_label())); }
         extra.splice(1..1, [(MENU_CMD_ADMIN, cmd_admin_label()), (MENU_PS_ADMIN, ps_admin_label())]);
     } else {
@@ -250,7 +260,10 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
             if mutates { record_unsupported(); }
             after_job(h);
         }
-        Ok(sh::MenuChoice::Custom(MENU_LOCATION)) => if let Some(t) = link_target(&paths[0]) { show_in_folder(&t) },
+        Ok(sh::MenuChoice::Custom(MENU_LOCATION)) => if let Some(t) = loc_target {
+            if desk() { show_in_folder(&t) } else { open_location_in_tab(h, &t) }
+        },
+        Ok(sh::MenuChoice::Custom(MENU_LOCATION_WIN)) => if let Some(t) = loc_target { show_in_new_window(&t) },
         Ok(sh::MenuChoice::Custom(MENU_CALC_SIZE)) => {
             let items = ST.with_borrow(|st| folder_names_for(dir, &st.rows, paths));
             if !items.is_empty() { folder_sizes(h, dir.to_path_buf(), items, None); }
@@ -266,6 +279,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         Ok(sh::MenuChoice::Custom(id)) if screens.iter().any(|s| s.0 == id) => set_screen_wallpaper(h, (id - MENU_WALLPAPER_SCREEN) as usize, &paths[0]),
         Ok(sh::MenuChoice::Custom(MENU_CMD)) => open_cmd(here),
         Ok(sh::MenuChoice::Custom(MENU_TERM)) => open_term(h, here),
+        Ok(sh::MenuChoice::Custom(id)) if terminals::handle_id(h, id, &custom_terms, here) => {},
         Ok(sh::MenuChoice::Custom(MENU_CMD_ADMIN)) => open_admin(h, here, false),
         Ok(sh::MenuChoice::Custom(MENU_PS_ADMIN)) => open_admin(h, here, true),
         Ok(sh::MenuChoice::Custom(MENU_CODE)) => open_code(h, paths),
@@ -282,6 +296,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
             jobs::zip(h as isize, paths.to_vec(), dest);
         }
         Ok(sh::MenuChoice::Custom(MENU_EXTRACT)) => _ = jobs::extract(h as isize, paths.iter().map(|p| (p.clone(), item_folder(dir, p, searching).to_path_buf())).collect()),
+        Ok(sh::MenuChoice::EmptyBin) => recycle::empty_from_menu(h),
         Ok(sh::MenuChoice::Dismissed) | Err(_) => {} // keep the selection when no command ran
         _ => after_job(h),
     }

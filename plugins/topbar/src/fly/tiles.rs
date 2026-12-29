@@ -198,8 +198,8 @@ pub(super) fn set_order(o: [u8; TILES as usize]) {
     ORDER.set(Some(o));
     ORDER_OXID.set(Some(crate::mac()));
     let f = order_file();
-    let _ = f.parent().map(std::fs::create_dir_all);
-    let _ = std::fs::write(f, o.map(|i| i.to_string()).join(" "));
+    let _ = f.parent().map(winrust_common::user_fs::create_dir_all);
+    let _ = winrust_common::user_fs::write(f, o.map(|i| i.to_string()).join(" "));
 }
 
 /// Top left of grid place `p`, in unscaled pixels.

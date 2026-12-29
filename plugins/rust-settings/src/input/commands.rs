@@ -231,6 +231,14 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                     }
                     Cmd::PickUpdate(id) => wu::pick(&id),
                     Cmd::PickAllUpdates => wu::pick_all(),
+                    Cmd::DisconnectWifi(n) => {
+                        winrust_common::portal::clear();
+                        if wifi::disconnect(&n.iface) {
+                            say(tf!("Отключено от «{}»", "Disconnected from \"{}\"", ar: "تم قطع الاتصال بـ\"{}\"", ja: "「{}」から切断しました", pt: "Desconectado de \"{}\"", zh: "已断开与“{}”的连接", cs: "Odpojeno od sítě „{}“", es: "Desconectado de «{}»", de: "Von „{}“ getrennt", fr: "Déconnecté de « {} »", tr: "\"{}\" bağlantısı kesildi", tw: "已中斷與「{}」的連線", ko: "\"{}\"에서 연결이 끊어졌습니다", uk: "Відключено від «{}»", pl: "Rozłączono z siecią „{}”", n.ssid));
+                        } else {
+                            say(tf!("Не удалось отключиться от «{}»", "Could not disconnect from \"{}\"", ar: "تعذر قطع الاتصال بـ\"{}\"", ja: "「{}」から切断できませんでした", pt: "Não foi possível desconectar de \"{}\"", zh: "无法断开与“{}”的连接", cs: "Nepodařilo se odpojit od sítě „{}“", es: "No se pudo desconectar de «{}»", de: "Trennung von „{}“ nicht möglich", fr: "Impossible de se déconnecter de « {} »", tr: "\"{}\" bağlantısı kesilemedi", tw: "無法中斷與「{}」的連線", ko: "\"{}\"과(와)의 연결을 끊을 수 없습니다", uk: "Не вдалося відключитися від «{}»", pl: "Nie udało się rozłączyć z siecią „{}”", n.ssid));
+                        }
+                    }
                     Cmd::Portal => {
                         if !winrust_common::portal::open_current() {
                             say(t!("Не удалось открыть страницу входа", "Could not open the login page", ar: "تعذّر فتح صفحة تسجيل الدخول", ja: "ログイン ページを開けませんでした", pt: "Não foi possível abrir a página de login", zh: "无法打开登录页面", cs: "Nepodařilo se otevřít přihlašovací stránku", es: "No se pudo abrir la página de inicio de sesión", de: "Anmeldeseite konnte nicht geöffnet werden", fr: "Impossible d’ouvrir la page de connexion", tr: "Giriş sayfası açılamadı", tw: "無法開啟登入頁面", ko: "로그인 페이지를 열 수 없습니다", uk: "Не вдалося відкрити сторінку входу", pl: "Nie udało się otworzyć strony logowania").into());

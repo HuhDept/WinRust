@@ -11,7 +11,7 @@ mod preview_buttons;
 pub(crate) mod enhancements;
 pub(crate) mod tiler;
 pub(crate) mod sections;
-mod sections_more;
+mod sections_more; mod start_icon;
 
 pub(crate) use cards::{card_at, card_count, card_rect, click_card, close_view, go_cards, home_max_scroll, is_home, open_view, page_title, paint_home, refresh_index, subtitle, with_index};
 
@@ -84,6 +84,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (102, "topbar-cal-jump.txt", true), (108, "topbar-no-aot-border.txt", true), // on: the months glide; accent border on always-on-top windows
     (109, "topbar-opaque-maximized.txt", false), // 1: bar turns 100% opaque while a window is maximized on its monitor (#4153)
     (110, "topbar-no-tray-line.txt", false), // 1: no hairline between the app buttons and the tray side
+    (111, "topbar-record-autocopy.txt", false),
 ];
 fn appdata_dir() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(PathBuf::from)
@@ -288,9 +289,9 @@ pub(crate) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
     sections::choices(id)
 }
 
-pub(crate) fn choose(id: u8, i: usize) {
+pub(crate) fn choose(owner: HWND, id: u8, i: usize) {
     if matches!(id, 80..=84) { return enhancements::choose(id, i); }
-    sections::choose(id, i);
+    sections::choose(owner, id, i);
 }
 
 pub(crate) fn rows() -> Vec<Row> {
@@ -477,11 +478,12 @@ mod tests {
     #[test]
     fn start_logo_choices_match_persisted_values() {
         let (labels, _) = choices(30);
-        assert_eq!(labels, vec!["Как в теме", "Windows 10", "Windows 11"]);
+        assert_eq!(labels, vec!["Как в теме", "Windows 10", "Windows 11", "Свой…"]);
         assert_eq!(sections::start_logo_index(0), 0);
         assert_eq!(sections::start_logo_index(1), 1);
         assert_eq!(sections::start_logo_index(2), 2);
-        assert_eq!(sections::start_logo_index(3), 0);
+        assert_eq!(sections::start_logo_index(3), 3);
+        assert_eq!(sections::start_logo_index(4), 0);
         assert_eq!(sections::start_logo_index(u32::MAX), 0);
         let dir = std::env::temp_dir().join(format!("wr_start_logo_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

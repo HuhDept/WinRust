@@ -235,17 +235,6 @@ pub fn icon_scales(list: HWND, n: usize) -> Vec<f32> {
     (0..n).map(|i| g.icon_area(icon_pos(list, &g, i)).scale).collect()
 }
 
-/// Assign target cells in selection order. This one function drives both the live drag preview and the final drop,
-/// so the painted positions and the committed positions cannot diverge.
-fn placed_targets(grid: &Grid, cells: &[(i32, i32)], dx: i32, dy: i32, taken: &mut HashSet<(i32, i32)>) -> Vec<(i32, i32)> {
-    cells.iter().map(|&(x, y)| {
-        let (area, want) = grid.moved((x, y), (dx, dy));
-        let c = Some(want).filter(|c| grid.cells.contains(c) && !taken.contains(c)).unwrap_or_else(|| grid.free(taken, Some((area, want))));
-        taken.insert(c);
-        c
-    }).collect()
-}
-
 /// Fills the (non-virtual) desktop list with `n` rows and puts every icon on its saved cell, new ones on free cells.
 pub fn fill(list: HWND, n: usize) {
     layouts::on_first_fill(list);
@@ -291,6 +280,9 @@ fn layout_grid(list: HWND, persist_new: bool) {
     for (i, c) in plan.placements {
         set_pos(list, &g, i, c);
     }
+    // Auto-sort on: the right-click-created item pins its clicked cell, so the queue layout in
+    // after_reload leaves it there — the same end state as creating on an auto-sorted-off desktop.
+    autosort::hold_new_at(list, pending.as_ref().map(|(n, _)| n.as_str()), &plan.new_entries);
     // a screen not settled yet (boot) must not overwrite existing saved positions (#288): keep the file untouched;
     // for partial `later`, append only the newly created entries so renames keep their cell (#1763)
     if persist_new && !RENAMING.load(Relaxed) {
