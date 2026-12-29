@@ -1,6 +1,6 @@
 use std::{ffi::c_void, path::{Path, PathBuf}};
 use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Ole::*, SystemServices::{MK_RBUTTON, MODIFIERKEYS_FLAGS}}, UI::{Shell::*, WindowsAndMessaging::*}}};
-use super::{fileop::{has_virtual_files, paste_data_object}, drop_util::{DropAt, handle_right_drop, hdrop_paths, takes_files, open_with_files, create_shortcut}};
+use super::{fileop::has_virtual_files, drop_util::{DropAt, drop_virtual_folder, handle_right_drop, has_hdrop_format, hdrop_paths, takes_files, open_with_files, create_shortcut, virtual_drop_effect}};
 
 mod background;
 pub(super) mod lifetime;
@@ -109,8 +109,9 @@ impl DropT {
                 }
                 Some(DropAt::Folder(to)) => {
                     let link = DROPEFFECT(crate::drop_effect::shortcut(k.0, (*e).0));
-                    if self.virtual_files.get() { DROPEFFECT(DROPEFFECT_COPY.0 & (*e).0) }
-                    else if link != DROPEFFECT_NONE { link } else { transfer(k, *e, &self.dragged.borrow(), &to) }
+                    if self.virtual_files.get() { virtual_drop_effect(*e) }
+                    else if link != DROPEFFECT_NONE { link }
+                    else { transfer(k, *e, &self.dragged.borrow(), &to) }
                 }
                 }
             }
@@ -126,13 +127,16 @@ impl DropT {
 
 impl IDropTarget_Impl for DropT_Impl {
     fn DragEnter(&self, o: Ref<'_, IDataObject>, k: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> Result<()> {
-        let paths = o.ok().and_then(hdrop_paths).unwrap_or_default();
+        let has_hdrop = o.ok().is_ok_and(has_hdrop_format);
+        let paths = if has_hdrop { o.ok().and_then(hdrop_paths).unwrap_or_default() } else { Vec::new() };
         let obj = o.ok().ok();
         *self.data.borrow_mut() = obj.cloned();
         *self.orig_desc.borrow_mut() = obj.and_then(super::drop_util::take_drop_description);
         self.desc_set.set(false);
         self.pin_ok.set(!paths.is_empty() && paths.iter().all(|p| p.is_dir()));
-        self.virtual_files.set(paths.is_empty() && o.ok().is_ok_and(has_virtual_files));
+        // Accept both virtual-file drags (FileGroupDescriptorW: RDP, Outlook, 7-Zip) and delayed/empty CF_HDROP
+        // drags (Bandizip Fast Drag & Drop, delayed archive extractors) instead of rejecting them with DROPEFFECT_NONE.
+        self.virtual_files.set(paths.is_empty() && (has_hdrop || o.ok().is_ok_and(has_virtual_files)));
         *self.dragged.borrow_mut() = paths;
         self.right.set(k.contains(MK_RBUTTON));
         unsafe {
@@ -203,19 +207,21 @@ impl IDropTarget_Impl for DropT_Impl {
                 return Ok(());
             }
         }
-        if self.virtual_files.get() {
-            // no files on disk (a mail attachment): the folder's own drop target writes them
-            if let DropAt::Folder(dir) = &to {
-                let done = paste_data_object(HWND(self.main as *mut c_void), o.ok()?, dir)?;
-                let eff = if done { DROPEFFECT(DROPEFFECT_COPY.0 & allowed.0) } else { DROPEFFECT_NONE };
-                unsafe { *e = eff };
-                self.notify_drop(&o, pt, eff);
-                if done { crate::undo::record_unsupported(); }
-                unsafe { let _ = PostMessageW(Some(HWND(self.main as *mut c_void)), crate::WM_APP, WPARAM(0), LPARAM(0)); }
-                return Ok(());
+        let paths = if self.virtual_files.get() {
+            // Re-check CF_HDROP once: delayed archivers may materialize temp paths in QueryContinueDrag right before Drop.
+            let late_paths = o.ok().and_then(hdrop_paths).unwrap_or_default();
+            if late_paths.is_empty() {
+                if let DropAt::Folder(dir) = &to {
+                    let eff = drop_virtual_folder(self.main, o.ok()?, dir, *pt, k, allowed)?;
+                    unsafe { *e = eff };
+                    self.notify_drop(&o, pt, eff);
+                    return Ok(());
+                }
             }
-        }
-        let paths = hdrop_paths(o.ok()?)?;
+            late_paths
+        } else {
+            hdrop_paths(o.ok()?)?
+        };
         let (to, bin) = match to {
             DropAt::File(target) => {
                 if paths.is_empty() {
@@ -286,7 +292,7 @@ impl IDropTarget_Impl for DropT_Impl {
 
 
 /// The dragged files are items of the Recycle Bin.
-pub(super) fn from_bin(paths: &[PathBuf]) -> bool { paths.iter().all(|p| crate::recycle::bin_item(p).is_some()) }
+pub(super) fn from_bin(paths: &[PathBuf]) -> bool { !paths.is_empty() && paths.iter().all(|p| crate::recycle::bin_item(p).is_some()) }
 
 /// Puts the bin's items `paths` into `to` under their own names: a plain move would bring the raw "$R..." files.
 pub(super) fn restore_dropped(main: isize, paths: &[PathBuf], to: &Path) -> Result<()> {

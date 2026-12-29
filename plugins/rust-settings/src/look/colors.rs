@@ -72,6 +72,6 @@ mod tests {
         assert_eq!(page.len(), n);
         assert_eq!(page.iter().filter(|r| matches!(r, Row::Swatches(_))).count(), 2);
         assert_eq!(page.iter().filter(|r| matches!(r, Row::Styles(_))).count(), GALLERY_SLOTS as usize);
-        assert!(page.iter().any(|r| matches!(r, Row::Cycle(_, _, Op::Look(7)))));
+        assert!(page.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Cycle(_, _, Op::Look(7))))));
     }
 }

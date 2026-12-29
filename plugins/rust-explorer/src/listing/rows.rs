@@ -25,7 +25,7 @@ impl RangeAnchor {
 
 #[test]
 fn shift_anchor_stays_on_the_plain_click_even_when_focus_moves_and_a_header_has_the_same_name() {
-    let row = |name: &str, hdr| Row { display_date: None, name: name.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -1, hdr, grp: -1 };
+    let row = |name: &str, hdr| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -1, hdr, grp: -1 };
     let anchor = RangeAnchor { focus: Some("last".into()), mark: Some("first".into()) };
     let rows = [row("first", true), row("last", false), row("middle", false), row("first", false)];
     assert_eq!(anchor.indices(&rows), (Some(1), Some(3)));
@@ -33,12 +33,13 @@ fn shift_anchor_stays_on_the_plain_click_even_when_focus_moves_and_a_header_has_
     assert_eq!(anchor.indices(&rows[..1]), (None, None));
 }
 
-/// The list is sorted by Size and folder sizes keep arriving: sort again. Nothing to do in the thumbnail views, where
-/// sizes are not listed. False = a name box is open; its row must not move, so the caller tries again later.
-pub(crate) fn resort_by_size(list: HWND) -> bool {
+/// The list is sorted by `col` (Size or Availability) and its values keep arriving: sort again. Nothing to do in the
+/// thumbnail views, where those columns are not listed. False = a name box is open; its row must not move, so the
+/// caller tries again later.
+pub(crate) fn resort_by_column(list: HWND, col: usize) -> bool {
     if ST.with_borrow(|st| st.thumbs || st.grouped_icons) { return true; }
     if unsafe { SendMessageW(list, LVM_GETEDITCONTROL, 0, 0) } != 0 { return false; }
-    let n = resort(list, 3, SORT_ASC.load(Relaxed));
+    let n = resort(list, col, SORT_ASC.load(Relaxed));
     if n > 0 { put(list, LVM_REDRAWITEMS, 0, n as isize - 1); }
     true
 }
@@ -146,24 +147,24 @@ fn read_sorted(dir: &PathBuf, (col, asc): (usize, bool), complete: bool) -> Resu
     if this_pc(dir) { return Ok(ui::drive_rows()); }
     if is_home(dir) { return Ok(home::rows()); }
     if is_network(dir) {
-        let mut rows: Vec<Row> = computers().ok_or(None)?.into_iter().map(|name| Row { display_date: None, name, dir: true, size: SIZE_UNKNOWN, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+        let mut rows: Vec<Row> = computers().ok_or(None)?.into_iter().map(|name| Row { avail: 0, display_date: None, name, dir: true, size: SIZE_UNKNOWN, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
         sort_rows(&mut rows, col, asc, None);
         return Ok(rows);
     }
     if let Some(server) = unc_server(dir) { // bare \\server: its shares, like Explorer's network computer
-        let mut rows: Vec<Row> = shares_of_cached(&server).ok_or(None)?.into_iter().map(|name| Row { display_date: None, name, dir: true, size: SIZE_UNKNOWN, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+        let mut rows: Vec<Row> = shares_of_cached(&server).ok_or(None)?.into_iter().map(|name| Row { avail: 0, display_date: None, name, dir: true, size: SIZE_UNKNOWN, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
         sort_rows(&mut rows, col, asc, None);
         return Ok(rows);
     }
     let by = group_by(dir);
     if sh::is_portable(dir) {
-        let mut rows: Vec<Row> = sh::portable_rows(dir).ok_or(None)?.into_iter().map(|(name, folder, size)| Row { display_date: None, name, dir: folder, size: size.unwrap_or(SIZE_UNKNOWN), time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+        let mut rows: Vec<Row> = sh::portable_rows(dir).ok_or(None)?.into_iter().map(|(name, folder, size)| Row { avail: 0, display_date: None, name, dir: folder, size: size.unwrap_or(SIZE_UNKNOWN), time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
         sort_rows(&mut rows, col, asc, None);
         return Ok(rows);
     }
     if !desk() && !complete {
         if let Some((arc, inner)) = zipx::split_zip(dir) { // inside a .zip: its entries are the rows
-            let mut rows: Vec<Row> = zipx::list_dir(&arc, &inner).map_err(|_| None)?.into_iter().map(|i| Row { display_date: None, name: i.name, dir: i.dir, size: if i.dir { SIZE_UNKNOWN } else { i.size }, time: zipx::dos_to_filetime(i.time), icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+            let mut rows: Vec<Row> = zipx::list_dir(&arc, &inner).map_err(|_| None)?.into_iter().map(|i| Row { avail: 0, display_date: None, name: i.name, dir: i.dir, size: if i.dir { SIZE_UNKNOWN } else { i.size }, time: zipx::dos_to_filetime(i.time), icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
             sort_rows(&mut rows, col, asc, by);
             return Ok(rows);
         }
@@ -194,8 +195,9 @@ fn read_sorted(dir: &PathBuf, (col, asc): (usize, bool), complete: bool) -> Resu
             } else {
                 m
             };
-            let name = if n == 0 { exact::show_name(&e.file_name()) } else { exact::show_name(e.path().as_os_str()) };
-            rows.push(row(name, m.as_ref()));
+            let path = e.path();
+            let name = if n == 0 { exact::show_name(&e.file_name()) } else { exact::show_name(path.as_os_str()) };
+            rows.push(row_at(name, &path, m.as_ref()));
         }
     }
     if desk() { let fenced = fences::fenced_names(); rows.retain(|r| !fenced.contains(&r.name) && !Path::new(&r.name).file_name().is_some_and(|n| fenced.contains(&*n.to_string_lossy()))); } // a fence hides the names it holds (public-desktop rows carry their full path)
@@ -214,7 +216,7 @@ pub(crate) fn changed_at(dir: &Path) -> Option<std::time::SystemTime> {
 }
 
 fn row_eq(a: &Row, b: &Row) -> bool {
-    a.name == b.name && a.dir == b.dir && a.size == b.size && a.time == b.time && a.display_date == b.display_date && a.grp == b.grp
+    a.name == b.name && a.dir == b.dir && a.size == b.size && a.time == b.time && a.avail == b.avail && a.display_date == b.display_date && a.grp == b.grp
 }
 
 #[cfg(test)]

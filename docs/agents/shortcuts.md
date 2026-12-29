@@ -11,11 +11,12 @@ Keep these outside `shortcuts.txt` (see the doc comment at the top of `common/sr
 
 - Standard Windows clipboard, selection, and dialog keys (`Ctrl+C`/`X`/`V`/`A`, `Ctrl+Insert`/`Shift+Insert`, `Esc`, `Enter`,
   `Tab`, arrows, `PgUp`/`PgDn`, `Home`/`End`, `Apps`, `Shift+F10`, `Shift+Delete`, `Ctrl+Enter`/`Ctrl+Shift+Enter`, date-group folding).
+  In rust-search plain `Enter` and arrows stay unregistered fallbacks, whereas `Shift+Enter` is registered as `search.menu`.
 - OS shell and multi-key preset families (lone `Win` Start, `Alt+Tab` switcher, `Win+Space`/`Win+Shift+Space` layout,
   `Win+1..9` bar apps, `CapsLock`/volume OSD, `Alt+PrtSc`/`Win+PrtSc` companions when `BarScreenshot` is default `PrtSc`,
   Explorer `Ctrl+Shift+1..4`/`6` view-size and desktop-scale presets).
-- Guarded secondary fallbacks (`Win+Q` for `SearchWinS`, `Win+;` for `BarEmoji`, Explorer `Ctrl+N`/`Ctrl+D`/`F3`/`F4`/`Alt+D`/
-  `Alt+Up`, PhotoView `Space`/`PgDn`/`Backspace`/`PgUp`/`0`).
+- Guarded secondary fallbacks (`Win+Q` for `SearchWinS` when `BarCloseWindow` is disabled, remapped or yields, `Win+;` for `BarEmoji`,
+  Explorer `Ctrl+N`/`Ctrl+D`/`F3`/`F4`/`Alt+D`/`Alt+Up`, PhotoView `Space`/`PgDn`/`Backspace`/`PgUp`/`0`).
 - Excluded tools: `wintools`, `rust-settings`, `rust-shortcuts`, `rust-search` user mod hotkeys/hotstrings,
   and non-interactive utilities (`ReShell`, `debloat`, `purge`, `rs-du`, `rs-wallpaper`, `oxid-settings`).
 
@@ -82,9 +83,15 @@ Used by `plugins/topbar/src/run.rs`.
 
 ## 3. Guarded fallbacks and UI hints
 
-- If an action keeps a legacy secondary fallback (for example `Win+Q` for `SearchWinS`, `Win+;` for `BarEmoji`, or `Ctrl+D` for
-  `ExplorerDelete`), guard it so it yields whenever the primary action is disabled or remapped, or when another action in the same
-  scope already binds that key.
+- If an action keeps a legacy secondary fallback (for example `Win+Q` for `SearchWinS` once `BarCloseWindow` frees it, `Win+;` for
+  `BarEmoji`, or `Ctrl+D` for `ExplorerDelete`), guard it so it yields whenever the primary action is disabled or remapped, or when
+  another action in the same scope already binds that key. `BarCloseWindow` (default `Win+Q`) dispatches `WM_CLOSE` to the eligible
+  foreground root via `always_on_top::target_foreground` and `activate::close_window` (the same async `WM_CLOSE` path as the bar's
+  close menu, including its elevated access-denied fallback): it leaves standard `Alt+F4` and remote desktop client hooks untouched
+  and never steals focus. Its default `Win+Q` yields to any other global action explicitly configured on that chord (for example
+  `search.win_s = Win+Q`, `search.open = Win+Q` or `topbar.clipboard = Win+Q`): `rs-launcher/hotkeys.rs` skips Win global hotkeys
+  while the bar runs, so the hook must not shadow them. An explicit `BarCloseWindow` remap wins on its own chord; settings flags
+  remaining conflicts.
 - Show dynamic shortcut hints using `shortcuts::get(Action::...).display()` and refresh or repaint when `shortcuts::msg()` arrives.
 
 ## 4. Tests and verification

@@ -18,7 +18,7 @@ mod winrust_updates;
 pub(super) use layout::{max_scroll, reveal_open_menu, row_at, row_height, row_top, row_tops};
 
 pub(super) use devices::{
-    bars, bt_rows, display_rows, network_rows, power_rows, sound_rows, toggle_row, wifi_offline,
+    bars, bt_rows, display_rows, hinted, network_rows, power_rows, sound_rows, toggle_row, wifi_offline,
 };
 pub(super) use pages::{drive_used_text, page_visible, page_visible_with, pages, pages_for, topbar_installed};
 #[cfg(test)]
@@ -86,16 +86,18 @@ mod tests {
     }
 
     #[test]
-    fn adaptive_brightness_row_hints_only_when_sensor_absent() {
+    fn adaptive_brightness_row_distinguishes_absent_sensor_hint() {
+        let hint_of = |rows: &[Row]| rows.iter().find_map(|r| match r {
+            Row::Hint(inner, h) if matches!(inner.as_ref(), Row::Switch(_, _, Op::AdaptiveBrightness)) => Some(h.clone()),
+            _ => None,
+        });
         let present = display_rows_for(1, Some(true));
-        assert!(present.iter().any(|r| matches!(r, Row::Switch(_, _, Op::AdaptiveBrightness))));
-        assert!(!present.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::AdaptiveBrightness)))));
-
         let absent = display_rows_for(1, Some(false));
-        assert!(absent.iter().any(|r| matches!(r, Row::Hint(inner, h) if matches!(inner.as_ref(), Row::Switch(_, _, Op::AdaptiveBrightness)) && !h.is_empty())));
-
         let probing = display_rows_for(1, None);
-        assert!(probing.iter().any(|r| matches!(r, Row::Switch(_, _, Op::AdaptiveBrightness))));
+        let (h_present, h_absent, h_probing) = (hint_of(&present).unwrap(), hint_of(&absent).unwrap(), hint_of(&probing).unwrap());
+        assert!(!h_present.is_empty() && !h_absent.is_empty());
+        assert_eq!(h_present, h_probing);
+        assert_ne!(h_present, h_absent);
         assert_eq!(present.len(), absent.len());
     }
 

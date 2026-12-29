@@ -5,7 +5,7 @@ pub(crate) const SLOTS: u8 = 100;
 
 // A scheduled sweep can overlap an install. If access is denied or a PID has
 // been reused, leave the file for another sweep rather than guessing.
-fn owner_gone(pid: u32) -> bool {
+pub(crate) fn owner_gone(pid: u32) -> bool {
     use std::os::windows::io::{FromRawHandle, OwnedHandle, RawHandle};
     #[link(name = "kernel32")]
     unsafe extern "system" {

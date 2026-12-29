@@ -21,6 +21,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 // Leave the display rollback countdown and operation timeouts alone.
                 frame::set_animating(hwnd, 60, false);
                 KillTimer(hwnd, 2);
+                bt::stop(); // nobody sees what it finds; the list stays for when the window is back
                 PAUSED_POLL.set(true);
             }
             WM_SIZE if !mini::active() && PAUSED_POLL.replace(false) => {
@@ -192,7 +193,9 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 }
                 wall::lock::sync_row();
                 refresh_page(hwnd);
-                overview::refresh();
+                if wp == 0 { // see `ping_page`
+                    overview::refresh();
+                }
                 0
             }
             frame::WM_ANIM_TICK => {
