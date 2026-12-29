@@ -134,6 +134,7 @@ mod favorites;
 mod filter;
 mod layout;
 mod loader;
+pub(in crate::fly) mod oxid_drag;
 mod pins_io;
 #[cfg(test)]
 mod start_tests;

@@ -31,14 +31,15 @@ pub(in crate::fly) fn favs_lead() -> bool {
 /// (indices into APPS; folders are left out).
 pub(in crate::fly) fn favorites() -> Vec<usize> {
     // asked for on every layout and every pointer move: worked out a few times a second at most
-    thread_local! { static LAST: RefCell<(u64, usize, Vec<usize>)> = const { RefCell::new((0, 0, Vec::new())) }; }
+    thread_local! { static LAST: RefCell<(u64, usize, u64, Vec<usize>)> = const { RefCell::new((0, 0, 0, Vec::new())) }; }
     let n = APPS.lock().unwrap().len();
+    let pgen = PINNED_GEN.get();
     let now = unsafe { now_ms() };
-    if let Some(v) = LAST.with_borrow(|l| (now.saturating_sub(l.0) < 400 && l.1 == n).then(|| l.2.clone())) {
+    if let Some(v) = LAST.with_borrow(|l| (now.saturating_sub(l.0) < 400 && l.1 == n && l.2 == pgen).then(|| l.3.clone())) {
         return v;
     }
     let v = favorites_now();
-    LAST.set((now, n, v.clone()));
+    LAST.set((now, n, pgen, v.clone()));
     v
 }
 

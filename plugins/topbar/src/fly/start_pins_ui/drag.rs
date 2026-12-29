@@ -102,6 +102,7 @@ pub(in crate::fly) unsafe fn cancel_pin_drag(release_capture: bool) {
             save_pins(&layout);
         }
     }
+    crate::fly::start::oxid_drag::cancel();
     clear_tile_glide();
 }
 

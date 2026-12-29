@@ -362,3 +362,55 @@ fn displayed_letter_groups_are_contiguous_after_a_pinyin_sort_interleaves() {
     assert_eq!(sorted("zh-CN", ["Steam", "设", "Sage", "设置"]), [0, 1, 2, 3], "Chinese names share the S bucket with Latin S entries");
     assert_eq!(sorted("ja-JP", ["Steam", "設定", "Sage", "設計"]), [0, 2, 1, 3], "Latin S stays one section, native 設 stays separate");
 }
+
+#[test]
+fn oxid_recent_prefix_is_not_overwritten_by_the_pinned_boundary() {
+    use super::layout::BORN;
+    use super::super::state::{FILTER_CACHE, PINNED_GEN, QUERY, SEG};
+    use super::super::tests::fly_tests::START_PANEL_TEST_LOCK;
+    use crate::start_pins::{PinLayout, StartItem};
+    use winrust_common::style::{AutoHide, GLASS_DEFAULT, GlassCfg, OwnStyle, Style, lend, set_own_style};
+    let _lock = START_PANEL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    struct Reset {
+        old_born: Option<std::collections::HashMap<String, u64>>,
+        old_style: Style,
+    }
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            *BORN.lock().unwrap_or_else(|e| e.into_inner()) = self.old_born.clone();
+            PIN_LAYOUT.lock().unwrap_or_else(|e| e.into_inner()).items.clear();
+            APPS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+            QUERY.set(String::new());
+            FILTER_CACHE.set(None);
+            set_own_style(OwnStyle::Fixed(self.old_style));
+        }
+    }
+    let _reset = Reset { old_born: BORN.lock().unwrap().clone(), old_style: winrust_common::style::style() };
+    set_own_style(OwnStyle::Fixed(Style::Mac));
+    if !crate::start_mac() {
+        return; // WINRUST_STYLE preview overrides the own style
+    }
+    let pins = [r"shell:AppsFolder\OxidPinOne", r"shell:AppsFolder\OxidPinTwo"];
+    let recent = r"shell:AppsFolder\OxidRecentProbe!App";
+    let tail = [r"shell:AppsFolder\OxidTailOne", r"shell:AppsFolder\OxidTailTwo"];
+    let all = [pins[0], pins[1], recent, tail[0], tail[1]];
+    *PIN_LAYOUT.lock().unwrap() = PinLayout { items: pins.iter().map(|&p| StartItem::App(p.into())).collect() };
+    *APPS.lock().unwrap() = all.iter().enumerate().map(|(i, &p)| {
+        AppEntry::new(format!("Oxid probe {i}"), crate::wide(p), false)
+    }).collect();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    *BORN.lock().unwrap() = Some([(recent.to_string(), now.saturating_sub(3600))].into_iter().collect());
+    let cfg = GlassCfg { favorites: false, recent: 5, ..GLASS_DEFAULT };
+    lend(Some((cfg, AutoHide::Off)), || {
+        QUERY.set(String::new());
+        FILTER_CACHE.set(None);
+        PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
+        let v = filtered();
+        let seg = SEG.get();
+        let paths: Vec<String> = { let apps = APPS.lock().unwrap(); v.iter().map(|&i| apps[i].path_str.clone()).collect() };
+        assert_eq!(seg.at, 2, "only the two pins lead the list");
+        assert_eq!(seg.n, 1, "one known recent app follows the pins");
+        assert_eq!(seg.new, 1, "the synthetic BORN entry is the fresh app");
+        assert_eq!(paths.iter().map(String::as_str).collect::<Vec<_>>(), [all[0], all[1], recent, all[3], all[4]], "pins then recent, in order");
+    });
+}
