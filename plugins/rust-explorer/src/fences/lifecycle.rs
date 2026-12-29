@@ -4,16 +4,26 @@ use super::*;
 
 /// Called once the desktop window exists: shows the saved fences (and reads their file the first time).
 pub(crate) fn load_and_show(h: HWND) {
-    if !LOADED.swap(true, Relaxed) {
-        let text = fs::read_to_string(file()).unwrap_or_default();
-        let fences = load_text(&text);
-        if let Ok(mut f) = FENCES.lock() { *f = fences; }
-        save(); // normalize: a fresh install writes an empty file, so a later first save has something to grow from
-    }
+    load();
     refresh_folder_sheets(); // a mirror sheet's items are a runtime cache of its saved folder; fill it before painting
     prune_missing_item_members();
-    let idxs: Vec<usize> = FENCES.lock().map(|f| (0..f.len()).collect()).unwrap_or_default();
+    show_missing(h);
+}
+
+/// Makes the windows of the fences that have none.
+fn show_missing(h: HWND) {
+    let idxs: Vec<usize> = FENCES.lock().map(|f| (0..f.len()).filter(|&i| unsafe { IsWindow(f[i].hwnd.get() as HWND) } == 0).collect()).unwrap_or_default();
     for i in idxs { show(h, i); }
+}
+
+/// Reads the saved fences once, behind those made meanwhile. False = nothing new: they are read already, or cannot be now.
+fn load() -> bool {
+    if LOADED.load(Relaxed) { return false; }
+    let Some(text) = saved_text(&file()) else { return false };
+    if let Ok(mut f) = FENCES.lock() { f.extend(load_text(&text)); }
+    LOADED.store(true, Relaxed);
+    save(); // normalize: a fresh install writes an empty file, so a later first save has something to grow from
+    true
 }
 
 /// The initial position is a virtual-screen point: the menu passes screen coordinates and `show` creates an owned popup.
@@ -64,7 +74,11 @@ pub(crate) fn apply_opacity(hwnd: HWND) {
 }
 
 /// Every fence takes the bar's current opacity and colour: the desktop's 2 s tick calls it.
-pub(crate) fn refresh_look() {
+pub(crate) fn refresh_look(h: HWND) {
+    if load() { // their file could not be read at the start
+        show_missing(h);
+        unsafe { PostMessageW(h, WM_DESKCHANGED, 0, 0) }; // their icons leave the open desktop
+    }
     poll_folder_sheets();
     prune_missing_item_members(); // Shell delete/cut/rename from an item menu removes or renames the real desktop file
     let hwnds: Vec<isize> = FENCES.lock().map(|f| f.iter().map(|f| f.hwnd.get()).collect()).unwrap_or_default();

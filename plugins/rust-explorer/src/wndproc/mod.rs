@@ -38,7 +38,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             menu::invalidate();
             if desk() {
                 ui::dark_mode();
-                desk_alpha::clear_label_cache(); fences::refresh_look();
+                desk_alpha::clear_label_cache(); fences::refresh_look(h);
                 let list = ST.with_borrow(|st| st.list);
                 if !list.is_null() {
                     if style_changed {
