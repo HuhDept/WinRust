@@ -1,7 +1,7 @@
-//! Preset override rows for Bar settings: ToolsPlacement, StartMenuKind,
+//! Preset override rows for Bar settings: ToolsPlacement, StartMenuKind, StartLogoKind,
 //! `keep_overrides_on_preset_switch`, and Reset-to-preset.
 use super::*;
-use i18n::style::{self as st, StartMenuKind, ToolsPlacement, UserOverrides};
+use i18n::style::{self as st, StartLogoKind, StartMenuKind, ToolsPlacement, UserOverrides};
 
 pub(super) const TOOLS_CHOICES: [Option<ToolsPlacement>; 6] = [
     None,
@@ -18,6 +18,16 @@ pub(super) const START_CHOICES: [Option<StartMenuKind>; 5] = [
     Some(StartMenuKind::Win7),
     Some(StartMenuKind::Mac),
     Some(StartMenuKind::Metro),
+];
+
+pub(super) const START_LOGO_CHOICES: [Option<StartLogoKind>; 7] = [
+    None,
+    Some(StartLogoKind::Win11),
+    Some(StartLogoKind::Win7Orb),
+    Some(StartLogoKind::Win98Flag),
+    Some(StartLogoKind::Mac),
+    Some(StartLogoKind::Terminal),
+    Some(StartLogoKind::Minimal),
 ];
 
 pub(super) fn status_label(overridden: bool) -> &'static str {
@@ -49,6 +59,18 @@ fn start_label(v: Option<StartMenuKind>) -> String {
     }
 }
 
+fn start_logo_label(v: Option<StartLogoKind>) -> String {
+    match v {
+        None => status_label(false).into(),
+        Some(StartLogoKind::Win11) => "Windows 11".into(),
+        Some(StartLogoKind::Win7Orb) => "Windows 7 Orb".into(),
+        Some(StartLogoKind::Win98Flag) => "Windows 98".into(),
+        Some(StartLogoKind::Mac) => "Mac".into(),
+        Some(StartLogoKind::Terminal) => "Terminal".into(),
+        Some(StartLogoKind::Minimal) => "Minimal".into(),
+    }
+}
+
 /// Pure helper: applies a `ToolsPlacement` selector choice to `UserOverrides`.
 pub(super) fn apply_tools_choice(ov: &mut UserOverrides, val: Option<ToolsPlacement>) {
     ov.tools_placement = val;
@@ -57,6 +79,11 @@ pub(super) fn apply_tools_choice(ov: &mut UserOverrides, val: Option<ToolsPlacem
 /// Pure helper: applies a `StartMenuKind` selector choice to `UserOverrides`.
 pub(super) fn apply_start_choice(ov: &mut UserOverrides, val: Option<StartMenuKind>) {
     ov.start_mode = val;
+}
+
+/// Pure helper: applies a `StartLogoKind` selector choice to `UserOverrides`.
+pub(super) fn apply_start_logo_choice(ov: &mut UserOverrides, val: Option<StartLogoKind>) {
+    ov.start_logo = val;
 }
 
 /// Pure helper: toggles Win7 two-column Start via `UserOverrides` on any preset (including Win7/Mac).
@@ -85,6 +112,7 @@ pub(super) unsafe fn rows() -> Vec<Row> {
     let ov = st::user_overrides();
     let tools_opts: Vec<_> = TOOLS_CHOICES.iter().map(|&v| (v, tools_label(v))).collect();
     let start_opts: Vec<_> = START_CHOICES.iter().map(|&v| (v, start_label(v))).collect();
+    let start_logo_opts: Vec<_> = START_LOGO_CHOICES.iter().map(|&v| (v, start_logo_label(v))).collect();
     let count = active_override_count(&ov, st::custom_colors().is_some());
     let reset_hint = if count > 0 {
         tf!("{} ({})", "{} ({})", es: "{} ({})", de: "{} ({})", fr: "{} ({})", uk: "{} ({})", status_label(true), count)
@@ -113,6 +141,17 @@ pub(super) unsafe fn rows() -> Vec<Row> {
                 unsafe { relook(true) };
             },
         ).hint(status_label(ov.start_mode.is_some())),
+        choice(
+            t!("Кнопка «Пуск»", "Start button", es: "Botón Inicio", de: "Start-Schaltfläche", fr: "Bouton Démarrer", uk: "Кнопка «Пуск»"),
+            &start_logo_opts,
+            ov.start_logo,
+            |v| {
+                let _ = st::try_update_overrides(|o| apply_start_logo_choice(o, v));
+                st::broadcast();
+                second::invalidate();
+                unsafe { relook(true) };
+            },
+        ).hint(status_label(ov.start_logo.is_some())),
         toggle(
             t!("Сохранять настройки при смене темы", "Keep customizations when switching themes", es: "Mantener personalizaciones al cambiar de tema", de: "Anpassungen beim Themenwechsel behalten", fr: "Conserver les personnalisations au changement de thème", uk: "Зберігати налаштування при зміні теми"),
             st::keep_overrides_on_preset_switch(),
@@ -150,11 +189,39 @@ mod tests {
             apply_start_choice(&mut ov, choice);
             assert_eq!(ov.start_mode, choice);
         }
+        for &choice in &START_LOGO_CHOICES {
+            apply_start_logo_choice(&mut ov, choice);
+            assert_eq!(ov.start_logo, choice);
+        }
         assert_eq!(active_override_count(&UserOverrides::default(), false), 0);
         assert_eq!(active_override_count(&UserOverrides::default(), true), 1);
         ov.tools_placement = Some(ToolsPlacement::Win7Dropdown);
         ov.start_mode = Some(StartMenuKind::Mac);
-        assert_eq!(active_override_count(&ov, false), 2);
+        ov.start_logo = Some(StartLogoKind::Win7Orb);
+        assert_eq!(active_override_count(&ov, false), 3);
+
+        // Resetting overrides clears start_logo along with all other property overrides
+        let reset = UserOverrides { keep_overrides_on_preset_switch: ov.keep_overrides_on_preset_switch, ..Default::default() };
+        assert_eq!(reset.start_logo, None);
+        assert_eq!(active_override_count(&reset, false), 0);
+    }
+
+    #[test]
+    fn start_logo_override_flows_into_paint_when_opt_is_follow_theme() {
+        use crate::paint::{ResolvedStartLogo, resolve_start_logo};
+        let empty = UserOverrides::default();
+        for s in ALL {
+            let mut ov = UserOverrides::default();
+            apply_start_logo_choice(&mut ov, Some(StartLogoKind::Win7Orb));
+            let r_orb = resolve(s, &empty, &ov, true);
+            assert_eq!(r_orb.start_logo, StartLogoKind::Win7Orb);
+            assert_eq!(resolve_start_logo(0, r_orb.start_logo), ResolvedStartLogo::Win7Orb, "Win7Orb on {s:?}");
+
+            apply_start_logo_choice(&mut ov, Some(StartLogoKind::Win11));
+            let r_w11 = resolve(s, &empty, &ov, true);
+            assert_eq!(r_w11.start_logo, StartLogoKind::Win11);
+            assert_eq!(resolve_start_logo(0, r_w11.start_logo), ResolvedStartLogo::Win11, "Win11 on {s:?}");
+        }
     }
 
     #[test]
@@ -182,7 +249,9 @@ mod tests {
 
         let look = unsafe { rows_look::theme_rows() };
         assert!(look.iter().any(|r| r.label == "Расположение инструментов"), "ToolsPlacement row");
-        assert!(look.iter().any(|r| r.label == "Стиль меню «Пуск»"), "StartMenuKind row");
+        let start_pos = look.iter().position(|r| r.label == "Стиль меню «Пуск»").expect("StartMenuKind row");
+        let logo_pos = look.iter().position(|r| r.label == "Кнопка «Пуск»").expect("StartLogoKind row");
+        assert_eq!(logo_pos, start_pos + 1, "StartLogoKind row must sit directly below StartMenuKind");
         assert!(look.iter().any(|r| r.label == "Сохранять настройки при смене темы"), "KeepOverrides row");
         assert!(look.iter().any(|r| r.label == "Сбросить к пресету"), "ResetToPreset row");
     }

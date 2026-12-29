@@ -1,13 +1,15 @@
 //! Theme preset override controls, inheritance badges, and Reset-to-preset action.
 use crate::{Cmd, Op, Row, note};
 use winrust_common::style::{
-    self as st, BarLayoutMode, BarSurfaceKind, StartMenuKind, ToolsPlacement, UserOverrides,
+    self as st, BarLayoutMode, BarSurfaceKind, StartLogoKind, StartMenuKind, ToolsPlacement,
+    UserOverrides,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum PresetOverride {
     ToolsPlacement,
     StartMenu,
+    StartLogo,
     BarLayout,
     BarSurface,
 }
@@ -26,6 +28,15 @@ const START_OPTS: [StartMenuKind; 4] = [
     StartMenuKind::Win7,
     StartMenuKind::Mac,
     StartMenuKind::Metro,
+];
+
+const START_LOGO_OPTS: [StartLogoKind; 6] = [
+    StartLogoKind::Win11,
+    StartLogoKind::Win7Orb,
+    StartLogoKind::Win98Flag,
+    StartLogoKind::Mac,
+    StartLogoKind::Terminal,
+    StartLogoKind::Minimal,
 ];
 
 const LAYOUT_OPTS: [BarLayoutMode; 5] = [
@@ -92,6 +103,17 @@ fn start_name(v: StartMenuKind) -> &'static str {
     }
 }
 
+fn start_logo_name(v: StartLogoKind) -> &'static str {
+    match v {
+        StartLogoKind::Win11 => "Windows 11",
+        StartLogoKind::Win7Orb => "Windows 7 Orb",
+        StartLogoKind::Win98Flag => "Windows 98",
+        StartLogoKind::Mac => "Mac",
+        StartLogoKind::Terminal => "Terminal",
+        StartLogoKind::Minimal => "Minimal",
+    }
+}
+
 fn layout_name(v: BarLayoutMode) -> &'static str {
     match v {
         BarLayoutMode::FullWidth => t!("Во всю ширину", "Full width", es: "Barra completa", de: "Volle Breite", fr: "Pleine largeur", uk: "На всю ширину"),
@@ -128,6 +150,12 @@ fn start_value() -> String {
     let ov = st::user_overrides();
     let eff = st::resolved_bar().start_mode;
     format_with_badge(start_name(eff), ov.start_mode.is_some())
+}
+
+fn start_logo_value() -> String {
+    let ov = st::user_overrides();
+    let eff = st::resolved_bar().start_logo;
+    format_with_badge(start_logo_name(eff), ov.start_logo.is_some())
 }
 
 fn layout_value() -> String {
@@ -169,60 +197,39 @@ pub(crate) fn reset_to_preset() -> bool {
     true
 }
 
+fn picker_for<T: Copy + PartialEq>(opts: &[T], name: fn(T) -> &'static str, cur: Option<T>) -> (Vec<String>, Option<usize>) {
+    let mut labels = vec![from_preset_choice()];
+    labels.extend(opts.iter().map(|&v| name(v).to_string()));
+    let idx = cur.and_then(|v| opts.iter().position(|&x| x == v)).map_or(0, |i| i + 1);
+    (labels, Some(idx))
+}
+
+fn apply_opt<T: Copy>(slot: &mut Option<T>, opts: &[T], index: usize) -> bool {
+    if index == 0 { *slot = None; return true; }
+    let Some(&v) = opts.get(index - 1) else { return false };
+    *slot = Some(v);
+    true
+}
+
 impl PresetOverride {
     pub(crate) fn choices_for(self, ov: &UserOverrides) -> (Vec<String>, Option<usize>) {
         match self {
-            ToolsPlacement => {
-                let mut labels = vec![from_preset_choice()];
-                labels.extend(TOOLS_OPTS.iter().map(|&v| tools_name(v).to_string()));
-                let cur = ov.tools_placement.and_then(|v| TOOLS_OPTS.iter().position(|&x| x == v)).map_or(0, |i| i + 1);
-                (labels, Some(cur))
-            }
-            StartMenu => {
-                let mut labels = vec![from_preset_choice()];
-                labels.extend(START_OPTS.iter().map(|&v| start_name(v).to_string()));
-                let cur = ov.start_mode.and_then(|v| START_OPTS.iter().position(|&x| x == v)).map_or(0, |i| i + 1);
-                (labels, Some(cur))
-            }
-            BarLayout => {
-                let mut labels = vec![from_preset_choice()];
-                labels.extend(LAYOUT_OPTS.iter().map(|&v| layout_name(v).to_string()));
-                let cur = ov.layout_mode.and_then(|v| LAYOUT_OPTS.iter().position(|&x| x == v)).map_or(0, |i| i + 1);
-                (labels, Some(cur))
-            }
-            BarSurface => {
-                let mut labels = vec![from_preset_choice()];
-                labels.extend(SURFACE_OPTS.iter().map(|&v| surface_name(v).to_string()));
-                let cur = ov.bar_surface.and_then(|v| SURFACE_OPTS.iter().position(|&x| x == v)).map_or(0, |i| i + 1);
-                (labels, Some(cur))
-            }
+            ToolsPlacement => picker_for(&TOOLS_OPTS, tools_name, ov.tools_placement),
+            StartMenu => picker_for(&START_OPTS, start_name, ov.start_mode),
+            StartLogo => picker_for(&START_LOGO_OPTS, start_logo_name, ov.start_logo),
+            BarLayout => picker_for(&LAYOUT_OPTS, layout_name, ov.layout_mode),
+            BarSurface => picker_for(&SURFACE_OPTS, surface_name, ov.bar_surface),
         }
     }
 
     pub(crate) fn apply_to(self, ov: &mut UserOverrides, index: usize) -> bool {
         match self {
-            ToolsPlacement => {
-                if index == 0 { ov.tools_placement = None; return true; }
-                let Some(&v) = TOOLS_OPTS.get(index - 1) else { return false };
-                ov.tools_placement = Some(v);
-            }
-            StartMenu => {
-                if index == 0 { ov.start_mode = None; return true; }
-                let Some(&v) = START_OPTS.get(index - 1) else { return false };
-                ov.start_mode = Some(v);
-            }
-            BarLayout => {
-                if index == 0 { ov.layout_mode = None; return true; }
-                let Some(&v) = LAYOUT_OPTS.get(index - 1) else { return false };
-                ov.layout_mode = Some(v);
-            }
-            BarSurface => {
-                if index == 0 { ov.bar_surface = None; return true; }
-                let Some(&v) = SURFACE_OPTS.get(index - 1) else { return false };
-                ov.bar_surface = Some(v);
-            }
+            ToolsPlacement => apply_opt(&mut ov.tools_placement, &TOOLS_OPTS, index),
+            StartMenu => apply_opt(&mut ov.start_mode, &START_OPTS, index),
+            StartLogo => apply_opt(&mut ov.start_logo, &START_LOGO_OPTS, index),
+            BarLayout => apply_opt(&mut ov.layout_mode, &LAYOUT_OPTS, index),
+            BarSurface => apply_opt(&mut ov.bar_surface, &SURFACE_OPTS, index),
         }
-        true
     }
 
     pub(crate) fn choices(self) -> (Vec<String>, Option<usize>) {
@@ -270,6 +277,7 @@ pub(crate) fn rows() -> Vec<Row> {
         Row::Header(t!("Настройка пресета", "Preset overrides", es: "Personalización del preset", de: "Vorlagen-Anpassungen", fr: "Personnalisation du préréglage", uk: "Налаштування пресету").into()),
         Row::Cycle(t!("Расположение инструментов", "Tools placement", es: "Posición de herramientas", de: "Werkzeugposition", fr: "Position des outils", uk: "Розташування інструментів").into(), tools_value, Op::PresetOverride(ToolsPlacement)),
         Row::Cycle(t!("Стиль меню «Пуск»", "Start menu style", es: "Estilo de Menú Inicio", de: "Startmenü-Stil", fr: "Style du menu Démarrer", uk: "Стиль меню «Пуск»").into(), start_value, Op::PresetOverride(StartMenu)),
+        Row::Cycle(t!("Кнопка «Пуск»", "Start button", es: "Botón Inicio", de: "Start-Schaltfläche", fr: "Bouton Démarrer", uk: "Кнопка «Пуск»").into(), start_logo_value, Op::PresetOverride(StartLogo)),
         Row::Cycle(t!("Режим панели задач", "Taskbar layout mode", es: "Modo de barra", de: "Taskleisten-Modus", fr: "Mode de la barre", uk: "Режим панелі завдань").into(), layout_value, Op::PresetOverride(BarLayout)),
         Row::Cycle(t!("Поверхность панели задач", "Taskbar surface", es: "Superficie de barra", de: "Taskleisten-Oberfläche", fr: "Surface de la barre", uk: "Поверхня панелі завдань").into(), surface_value, Op::PresetOverride(BarSurface)),
         Row::Hint(
@@ -303,6 +311,8 @@ mod tests {
         assert!(!has_any_preset_overrides(&keep_only, false));
         let with_tools = UserOverrides { tools_placement: Some(ToolsPlacement::Win7Dropdown), ..Default::default() };
         assert!(has_any_preset_overrides(&with_tools, false));
+        let with_logo = UserOverrides { start_logo: Some(StartLogoKind::Win7Orb), ..Default::default() };
+        assert!(has_any_preset_overrides(&with_logo, false));
     }
 
     #[test]
@@ -311,6 +321,7 @@ mod tests {
             keep_overrides_on_preset_switch: true,
             tools_placement: Some(ToolsPlacement::RightBeforeTray),
             start_mode: Some(StartMenuKind::Win7),
+            start_logo: Some(StartLogoKind::Win7Orb),
             layout_mode: Some(BarLayoutMode::FloatingDock),
             bar_surface: Some(BarSurfaceKind::Win7Aero),
             ..Default::default()
@@ -320,13 +331,14 @@ mod tests {
         assert!(!reset.has_property_overrides());
         assert_eq!(reset.tools_placement, None);
         assert_eq!(reset.start_mode, None);
+        assert_eq!(reset.start_logo, None);
         assert_eq!(reset.layout_mode, None);
         assert_eq!(reset.bar_surface, None);
     }
 
     #[test]
     fn preset_override_pickers_round_trip_all_options() {
-        for setting in [ToolsPlacement, StartMenu, BarLayout, BarSurface] {
+        for setting in [ToolsPlacement, StartMenu, StartLogo, BarLayout, BarSurface] {
             let mut ov = UserOverrides::default();
             let (labels, cur) = setting.choices_for(&ov);
             assert_eq!(cur, Some(0));
@@ -338,5 +350,24 @@ mod tests {
             assert!(setting.apply_to(&mut ov, 0));
             assert_eq!(setting.choices_for(&ov).1, Some(0));
         }
+    }
+
+    #[test]
+    fn start_logo_picker_cycles_all_variants_and_sits_below_start_menu() {
+        let mut ov = UserOverrides::default();
+        let (labels, cur) = StartLogo.choices_for(&ov);
+        assert_eq!(cur, Some(0));
+        assert_eq!(labels, ["Из пресета", "Windows 11", "Windows 7 Orb", "Windows 98", "Mac", "Terminal", "Minimal"]);
+        for (idx, &expected) in START_LOGO_OPTS.iter().enumerate() {
+            assert!(StartLogo.apply_to(&mut ov, idx + 1));
+            assert_eq!(ov.start_logo, Some(expected));
+        }
+        assert!(StartLogo.apply_to(&mut ov, 0));
+        assert_eq!(ov.start_logo, None);
+
+        let r = rows();
+        let menu_pos = r.iter().position(|row| matches!(row, Row::Cycle(_, _, Op::PresetOverride(StartMenu)))).unwrap();
+        let logo_pos = r.iter().position(|row| matches!(row, Row::Cycle(_, _, Op::PresetOverride(StartLogo)))).unwrap();
+        assert_eq!(logo_pos, menu_pos + 1);
     }
 }
