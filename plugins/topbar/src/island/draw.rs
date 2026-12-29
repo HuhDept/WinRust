@@ -117,7 +117,8 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             super::dashboard::draw(dc, w, m, hot, &fonts);
         } else {
         let y = |v: i32| top_pad + sc(v);
-        let btns = buttons(w, h, m.is_some(), timer, DATE_W.get());
+        let mod_lines = crate::widgets::mod_lines();
+        let btns = buttons(w, h, m.is_some(), timer, DATE_W.get(), m.is_none() && !mod_lines.is_empty());
         let muted = VOL.get().1;
         // what the button under the pointer does, in the place of the second line
         let label: Option<String> = match hot {
@@ -181,12 +182,11 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
                 }
                 // the mods' widgets in the strip the island grew for them (layout::MOD_ROW): pills like the bar's, in the
                 // island's own colours, until the row is full
-                let mods = crate::widgets::mod_lines();
-                if !mods.is_empty() {
-                    let row = RECT { left: sc(16), top: h - sc(44), right: w - sc(16), bottom: h - sc(28) };
+                if !mod_lines.is_empty() && has_controls(h) {
+                    let row = mod_row(w, h);
                     let badge = wash(0.1);
                     let mut x = row.left;
-                    for line in &mods {
+                    for line in &mod_lines {
                         let need = crate::widgets::island_line_width(dc, fonts.small, line) + sc(16);
                         let r = RECT { left: x, right: (x + need).min(row.right), ..row };
                         if r.right - r.left < sc(30) {
