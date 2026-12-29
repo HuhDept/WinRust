@@ -5,6 +5,7 @@ use super::*;
 use winrust_common::style::{self as st, ALL, AUTOHIDES, CORNERS, ICON_SIZES, OPACITIES, PALS, SIDES};
 
 mod appearance;
+pub(crate) mod caelestia;
 pub(crate) mod colors;
 pub(crate) use appearance::{Appearance, appearance_rows};
 

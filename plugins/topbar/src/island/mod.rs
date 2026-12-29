@@ -18,6 +18,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeySt
 
 mod canvas;
 mod card;
+mod dashboard;
 mod draw;
 mod feed;
 mod gfx;
@@ -113,6 +114,7 @@ enum Btn {
     Shot,
     Timer,
     Date, // the date under the clock: opens the month
+    Level, // the dashboard's volume slider
     Deny,
     Term,
     Allow,

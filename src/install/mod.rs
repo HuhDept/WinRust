@@ -10,6 +10,8 @@ mod search;
 mod session;
 mod shell;
 mod sid;
+mod stage;
+mod stage_dir;
 mod sweep;
 mod taskmgr;
 mod tools;
@@ -123,11 +125,18 @@ pub(crate) fn disk_payload() -> Option<PathBuf> {
     d.ends_with(r"target\release").then(|| d.join(r"..\..\payload")).filter(|p| p.is_dir())
 }
 
-/// Unpacks the `need`ed bundled plugins, runs `f` on them, deletes them. The folder is under Program Files (admin-only writable),
-/// not %TEMP%: a user-level process must not be able to swap an exe that is about to be installed as a SYSTEM task.
+/// Unpacks the `need`ed bundled plugins, runs `f` on them, deletes them. The folder is under
+/// `%ProgramFiles%\WinRust` (admin-only writable), not %TEMP% and not the Program Files root: a user-level
+/// process must not be able to swap an exe that is about to be installed as a SYSTEM task, and creating a
+/// folder at the root needs create rights on the root itself, which debloat/AME tweaks and security
+/// software often deny or mangle while the existing WinRust folder stays writable (#3657).
 pub(crate) fn with_payload<T>(need: &[&str], f: impl FnOnce(&Path) -> Result<T, String>) -> Result<T, String> {
-    let d = program_files().join(format!("plugin-launcher-tmp-{}", std::process::id()));
-    fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
+    let home = i18n::install::home();
+    let home_existed = fs::symlink_metadata(&home).is_ok();
+    fs::create_dir_all(&home).map_err(|e| format!("{}: {e}", home.display()))?;
+    stage::require_plain(&home)?;
+    stage::sweep_staging(&home, &program_files());
+    let d = stage::fresh_dir(&home)?;
     let disk = disk_payload();
     let unpack = |n: &&str| -> Result<(), String> {
         let bytes = PAYLOAD.iter().find(|(m, _)| m == n).ok_or(tf!("нет {n} в сборке", "{n} is missing from the build", ar: "{n} مفقود من الإصدار", ja: "{n} がビルドに含まれていません", pt: "{n} não está na compilação", zh: "构建中缺少 {n}", es: "falta {n} en la compilación", de: "{n} fehlt im Build", fr: "{n} est absent de la compilation", tr: "Derlemede {n} eksik", tw: "組建中缺少 {n}", uk: "{n} відсутній у збірці", pl: "w kompilacji brakuje {n}"))?.1;
@@ -141,7 +150,8 @@ pub(crate) fn with_payload<T>(need: &[&str], f: impl FnOnce(&Path) -> Result<T, 
         .map_err(|e| tf!("распаковка {n}: {e}", "unpacking {n}: {e}", ar: "فك ضغط {n}: {e}", ja: "{n} を展開中: {e}", pt: "descompactando {n}: {e}", zh: "正在解压 {n}：{e}", es: "desempaquetando {n}: {e}", de: "Entpacken von {n}: {e}", fr: "décompression de {n} : {e}", tr: "çıkarılıyor {n}: {e}", tw: "正在解壓縮 {n}：{e}", uk: "розпакування {n}: {e}", pl: "rozpakowywanie {n}: {e}"))
     };
     let r = need.iter().try_for_each(unpack).and_then(|_| f(&d));
-    let _ = fs::remove_dir_all(&d);
+    stage::discard(&d);
+    stage::discard_new_home(&home, home_existed);
     r
 }
 

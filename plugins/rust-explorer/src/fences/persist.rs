@@ -65,7 +65,7 @@ pub(crate) fn load_text(s: &str) -> Vec<Fence> {
                     (None, f.get(3).copied().unwrap_or("icons"), f.get(4).copied().unwrap_or("100"))
                 };
                 let view = if view_s == "list" { View::List } else { View::Icons };
-                last.sheets.push(Sheet { title: f[1].into(), items: vec![], folder, view, scale: parse_scale(scale_s) });
+                last.sheets.push(Sheet { title: f[1].into(), items: vec![], folder, watch: None, view, scale: parse_scale(scale_s) });
             }
             "item" if f.len() == 2 => {
                 let Some((last, _)) = out.last_mut() else { continue };

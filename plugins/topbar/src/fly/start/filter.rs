@@ -2,7 +2,8 @@
 
 use super::*;
 use winrust_common::apps::{Query, score_query};
-use super::catalog::grouped;
+use super::catalog::{by_section, grouped};
+use crate::start_index;
 use super::favorites::pin_alive;
 use super::layout::pick_recent;
 use super::favorites::pin_name;
@@ -137,7 +138,10 @@ fn filtered_all() -> (Vec<usize>, Seg) {
     let cfg = i18n::style::glass_cfg();
     let start_mac = crate::start_mac();
     let recent = if start_mac { cfg.recent as usize } else { 0 };
-    let mut key = (QUERY_GEN.get(), APPS_GEN.load(Acquire), PINNED_GEN.get(), OPEN_GROUP_GEN.get(), crate::RECENT_GEN.load(Relaxed) << 9 | (recent as u64) << 2 | (start_mac as u64) << 1 | cfg.favorites as u64, crate::start_prefs::generation());
+// Only the Windows-style Start shows letter sections; the macOS and Windows 7 lists keep the catalog order.
+    // Read before the key: current() is what advances generation() after a settings change.
+    let by_letter = !start_mac && !crate::start_win7() && crate::start_prefs::current().group_by_initial;
+    let mut key = (QUERY_GEN.get(), APPS_GEN.load(Acquire), PINNED_GEN.get(), OPEN_GROUP_GEN.get(), crate::RECENT_GEN.load(Relaxed) << 9 | (recent as u64) << 2 | (start_mac as u64) << 1 | cfg.favorites as u64 | (by_letter as u64) << 63, crate::start_prefs::generation());
     if let Some(cached) = FILTER_CACHE.with_borrow(|c| c.as_ref().filter(|(k, ..)| *k == key).map(|(_, v, seg)| (v.clone(), *seg))) {
         return cached;
     }
@@ -200,7 +204,19 @@ fn filtered_all() -> (Vec<usize>, Seg) {
         }
         let first = v.len();
         // the programs only a search found are no part of the list, unless pinned
-        grouped(&keys, v, &lock_open_group()).into_iter().enumerate().filter(|&(n, i)| n < first || !apps[i].loose).map(|(_, i)| i).collect()
+        let open = lock_open_group().clone();
+        let mut v: Vec<usize> = grouped(&keys, v, &open).into_iter().enumerate().filter(|&(n, i)| n < first || !apps[i].loose).map(|(_, i)| i).collect();
+        // Sorted here and nowhere else: drawing, clicks, Enter, the menu and "run as administrator" share these row numbers.
+        if by_letter {
+            let profile = start_index::profile_for(start_index::system_locale());
+            by_section(
+                &mut v[first..],
+                |i| apps[i].path_str.strip_prefix(GROUP) == Some(open.as_str()),
+                |i| apps[i].group.as_deref() == Some(open.as_str()),
+                |i| profile.letter_bucket(&apps[i].name),
+            );
+        }
+        v
     } else {
         winrust_common::usage::with(|used| search(&apps, &q, |name| used.get(name).copied().unwrap_or(0)))
     };
@@ -334,6 +350,7 @@ mod pinned_search_tests {
                 .env("PROGRAMDATA", profile.join("Program"))
                 .env("TEMP", profile.join("Temp"))
                 .env("TMP", profile.join("Temp"))
+                .env("WINRUST_STYLE", "") // the style file is outside the profile folders above
                 .output().unwrap();
             let _ = std::fs::remove_dir_all(&profile);
             assert!(output.status.success(), "{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));

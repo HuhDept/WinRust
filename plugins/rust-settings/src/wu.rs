@@ -12,7 +12,7 @@ pub use outcome::Outcome;
 use std::sync::Mutex;
 use windows::{
     Win32::System::{
-        Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx},
+        Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
         UpdateAgent::*,
     },
     core::{BSTR, HRESULT, Interface},
@@ -104,7 +104,7 @@ fn wanted(f: &Found, which: Which, optional: &[String]) -> bool {
 
 fn session() -> windows::core::Result<IUpdateSession> {
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        crate::com::hold_mta();
         CoCreateInstance(&UpdateSession, None, CLSCTX_INPROC_SERVER)
     }
 }

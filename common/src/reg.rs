@@ -192,6 +192,11 @@ pub fn set_str_err(path: &str, name: &str, value: &str, expand: bool) -> Result<
     set_value(path, name, if expand { REG_EXPAND_SZ } else { REG_SZ }, &bytes)
 }
 
+/// Writes an empty REG_NONE value natively (used for `OpenWithProgids` entries).
+pub fn set_none_err(path: &str, name: &str) -> Result<(), u32> {
+    set_value(path, name, windows_sys::Win32::System::Registry::REG_NONE, &[])
+}
+
 /// Writes a REG_SZ value natively (`name` "" = the key's default value). true when the write worked.
 pub fn set_text(path: &str, name: &str, value: &str) -> bool {
     set_str_err(path, name, value, false).is_ok()

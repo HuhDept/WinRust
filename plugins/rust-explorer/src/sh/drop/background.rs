@@ -1,7 +1,13 @@
 use windows_sys::Win32::{
-    Foundation::{HWND, POINT},
+    Foundation::{HWND, POINT, RECT},
     Graphics::Gdi::ScreenToClient,
-    UI::{Input::KeyboardAndMouse::IsWindowEnabled, WindowsAndMessaging::{ChildWindowFromPointEx, CWP_SKIPINVISIBLE}},
+    UI::{
+        Controls::LVM_GETHEADER,
+        Input::KeyboardAndMouse::IsWindowEnabled,
+        WindowsAndMessaging::{
+            CWP_SKIPINVISIBLE, ChildWindowFromPointEx, GetWindowRect, IsWindowVisible, SendMessageW,
+        },
+    },
 };
 
 /// A list returns HTTRANSPARENT for its margins so the parent can start a
@@ -10,11 +16,33 @@ use windows_sys::Win32::{
 pub(super) fn over_list(main: HWND, list: HWND, screen: POINT) -> bool {
     unsafe {
         let (mut outer, mut inner) = (screen, screen);
-        !list.is_null() && IsWindowEnabled(list) != 0
-            && ScreenToClient(main, &mut outer) != 0
-            && ChildWindowFromPointEx(main, outer, CWP_SKIPINVISIBLE) == list
-            && ScreenToClient(list, &mut inner) != 0
-            && ChildWindowFromPointEx(list, inner, CWP_SKIPINVISIBLE) == list
+        if list.is_null() || IsWindowEnabled(list) == 0 || ScreenToClient(main, &mut outer) == 0 {
+            return false;
+        }
+        let hit = ChildWindowFromPointEx(main, outer, CWP_SKIPINVISIBLE);
+        if hit == list {
+            return ScreenToClient(list, &mut inner) != 0
+                && ChildWindowFromPointEx(list, inner, CWP_SKIPINVISIBLE) == list;
+        }
+        // Accept the left folder margin strip between the navigation pane and the list (below the header)
+        // so dragging leftward across the margin never flashes a no-drop cursor.
+        if hit == main {
+            let nav = crate::ui::nav_window() as HWND;
+            if !nav.is_null() && IsWindowVisible(nav) != 0 {
+                let (mut nr, mut lr) = (RECT::default(), RECT::default());
+                if GetWindowRect(nav, &mut nr) != 0 && GetWindowRect(list, &mut lr) != 0 {
+                    let hdr = SendMessageW(list, LVM_GETHEADER, 0, 0) as HWND;
+                    let mut hr = RECT::default();
+                    let top = if !hdr.is_null() && IsWindowVisible(hdr) != 0 && GetWindowRect(hdr, &mut hr) != 0 {
+                        hr.bottom.max(lr.top)
+                    } else {
+                        lr.top
+                    };
+                    return screen.x >= nr.right && screen.x < lr.left && screen.y >= top && screen.y < lr.bottom;
+                }
+            }
+        }
+        false
     }
 }
 

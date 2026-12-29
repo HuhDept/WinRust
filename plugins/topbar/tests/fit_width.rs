@@ -103,6 +103,21 @@ fn fitted_width_stays_on_screen_and_respects_a_minimum_when_possible() {
 }
 
 #[test]
+fn side_slots_place_buttons_on_a_side_bar() {
+    // #4066: the secondary side bar's cells come from this pure rule on the same pitch as the main bar.
+    assert!(fit::side_slots(900, 0, 180, 4, 24, 8, 16, false).is_empty());
+    // 3 buttons on a 900 px axis with 180 px of end groups: the 24 px icon pitches at 24 + 2 * 8 = 40 and
+    // the row centres in what is left of the axis
+    let centred = fit::side_slots(900, 3, 180, 4, 24, 8, 16, false);
+    assert_eq!(centred, [(386, 40), (430, 40), (474, 40)]);
+    assert!(centred[2].0 + centred[2].1 <= 900 - 180 - 4);
+    assert_eq!(fit::side_slots(900, 3, 180, 4, 24, 8, 16, true), [(4, 40), (48, 40), (92, 40)]);
+    // wider spacing asks for taller cells while the axis allows (the spacing air capped by the room)
+    assert_eq!(fit::side_slots(900, 10, 0, 4, 24, 4, 16, false)[0].1, 32);
+    assert_eq!(fit::side_slots(900, 10, 0, 4, 24, 14, 16, false)[0].1, 52);
+}
+
+#[test]
 fn dock_cell_shrinks_when_apps_exceed_available_room() {
     assert_eq!(fit::dock_cell(0, 400, 52, 16), 52);
     assert_eq!(fit::dock_cell(5, 400, 52, 16), 52);

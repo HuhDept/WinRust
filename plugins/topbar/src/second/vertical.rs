@@ -211,7 +211,9 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
             let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic };
             let ic = crisp_icon(b, ic);
             if titles {
-                let full = fit::side_icon(bh, icon_px().min(labeled_icon_cap()), sc(2));
+                // as on the main bar: the chosen app-icon size, bounded by the row height and the band (#4066)
+                let want = bar_compact_icon();
+                let full = fit::side_compact_icon(want, bh, rgt - lft, fit::side_paint_air(want, bh, icon_air()), sc(12));
                 let (pl, gl) = bar_label_pad();
                 task_icon(dc, ic, lft + pl, mid - full / 2, full, att, &b.wins);
                 if !away && !b.wins.is_empty() {
@@ -221,7 +223,8 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
                     text(dc, &b.title, RECT { left: lft + pl + full + gl, right: rgt - pl, ..r }, tc, DT_LEFT);
                 }
             } else {
-                let isz = bar_compact_icon().min(bh - sc(6)).min(rgt - lft - sc(4)).max(sc(12));
+                let want = bar_compact_icon();
+                let isz = fit::side_compact_icon(want, bh, rgt - lft, fit::side_paint_air(want, bh, icon_air()), sc(12));
                 task_icon(dc, ic, cx - isz / 2, mid - isz / 2, isz, att, &b.wins);
             }
             if !away && !b.wins.is_empty() {
