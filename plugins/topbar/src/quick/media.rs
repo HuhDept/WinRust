@@ -19,6 +19,13 @@ pub fn wall_ms() -> u64 {
 }
 
 pub static MEDIA: std::sync::Mutex<Option<Media>> = std::sync::Mutex::new(None);
+/// The island's timeline is being dragged: a poll must not overwrite the previewed position under the pointer.
+static SEEKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Marks the timeline drag in progress (`false` releases the guard).
+pub fn set_seeking(on: bool) {
+    SEEKING.store(on, std::sync::atomic::Ordering::Relaxed);
+}
 /// The session `MEDIA` was read from. Kept apart from `Media` so cloning the displayed track (on every island tick and
 /// preview paint) does not add and release a COM reference each time.
 static SESSION: std::sync::Mutex<Option<Session>> = std::sync::Mutex::new(None);
@@ -104,6 +111,12 @@ fn displayed_session() -> Option<Session> {
     SESSION.lock().ok()?.clone()
 }
 
+/// While the island's timeline is dragged, a poll must not move the displayed position; a different track length
+/// (a new track) still follows the player.
+pub(super) fn keep_dragged_position(seeking: bool, old_len: i64, new_len: i64) -> bool {
+    seeking && old_len == new_len
+}
+
 /// Windows' media session manager, asked for once and kept: every new one leaves about 5 KB behind, and the Dynamic Island
 /// reads the media every 1.5 s. A dead one (the service behind it restarted) is replaced.
 pub(super) fn manager() -> Option<windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager> {
@@ -170,6 +183,11 @@ pub(crate) fn read_media() {
                 let same_session = session_guard.as_ref() == Some(&s);
                 let prev = media_guard.as_ref().filter(|_| same_session);
                 (media.title, media.artist) = props_or_keep(props, prev);
+                // while the island's timeline is dragged a poll must not move the displayed position
+                let keep = prev
+                    .filter(|old| keep_dragged_position(SEEKING.load(std::sync::atomic::Ordering::Relaxed), old.len, media.len))
+                    .map(|old| (old.pos, old.at));
+                if let Some((pos, at)) = keep { (media.pos, media.at) = (pos, at); }
                 *media_guard = Some(media);
                 session_guard.replace(s)
             }
@@ -231,14 +249,25 @@ pub fn media(cmd: u8) {
     });
 }
 
+/// Updates only the displayed position. Used while the island's timeline is dragged: no command is sent to the
+/// player until the button is released, so a drag does not queue dozens of worker threads.
+pub fn seek_preview(part: f32) {
+    set_seeking(true);
+    let mut m = MEDIA.lock().unwrap();
+    let Some(m) = m.as_mut().filter(|m| m.len > 0) else { return };
+    (m.pos, m.at) = ((m.len as f32 * part) as i64, wall_ms()); // the line follows the pointer at once
+}
+
 /// Jumps to this part of the track (0 = its start, 1 = its end), if the player lets us.
 pub fn seek(part: f32) {
-    let len = {
+    set_seeking(false);
+    {
         let mut m = MEDIA.lock().unwrap();
         let Some(m) = m.as_mut().filter(|m| m.len > 0) else { return };
         (m.pos, m.at) = ((m.len as f32 * part) as i64, wall_ms()); // the line follows the click at once
-        m.len
-    };
+    }
+    let len = MEDIA.lock().unwrap().as_ref().filter(|m| m.len > 0).map_or(0, |m| m.len);
+    if len <= 0 { return; }
     crate::shared::spawn(move || {
         if let Some(s) = session() {
             let start = s.GetTimelineProperties().and_then(|t| t.StartTime()).map_or(0, |t| t.Duration);
@@ -253,3 +282,15 @@ pub fn seek(part: f32) {
 // The tile is shown only where there is a VPN to switch: Mullvad installed, or a VPN connection set up in Windows.
 // Mullvad when it is installed (its own command line client), else the VPN connections set up in Windows (rasdial).
 // -1: no VPN to switch, 0 off, 1 on, 2 connecting, -2 not read yet
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dragged_position_survives_polls_only_for_the_same_track_length() {
+        assert!(keep_dragged_position(true, 180_000, 180_000));
+        assert!(!keep_dragged_position(true, 180_000, 240_000));
+        assert!(!keep_dragged_position(false, 180_000, 180_000));
+    }
+}

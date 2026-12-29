@@ -12,9 +12,11 @@ pub(crate) mod symbols;
 pub(crate) use caelestia::{secondary, symbol, symbol_px, window_label, STATUS_SLOT};
 pub(crate) use winrust_common::style::caelestia_ini::setting;
 mod bar;
+mod clock_cell;
 mod frosted;
 mod icons;
 mod logo;
+mod scaled;
 mod scope;
 mod side_clock;
 mod side_clock_rot;
@@ -39,7 +41,9 @@ pub(crate) use icons::{
     CHARGING, SAVER, app_mark, app_pill, battery_color, battery_level, battery_moves, bolt, clear_exe_icons, fill, icon_of, mark_colors, set_mark_color,
     task_icon, text, tray_attention,
 };
+pub(crate) use clock_cell::paint_clock_cell;
 pub(crate) use logo::{StartLogoStyle, glyph_px, start_logo};
+pub(crate) use scaled::text_scaled;
 pub(crate) use side_clock::{NARROW_PAD_X, paint_vert_clock, side_clock_rect, vert_clock_h};
 pub(crate) use strip::{draw_widgets, invalidate_widgets};
 pub(crate) use atmosphere::sync_opaque_maximized;

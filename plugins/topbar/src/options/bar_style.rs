@@ -126,6 +126,12 @@ pub(crate) fn sync_glass_diffs(old: &[u32; OPTS.len()], next: &[u32; OPTS.len()]
     }
 }
 
+/// Whether the bar reserves the show-desktop strip at its right end: Windows 7 always has one, other styles when the
+/// user turns the button on.
+pub(crate) fn showdesk_strip() -> bool {
+    !vert() && !mac_dock() && (win7() || opt(Opt::ShowDeskButton) != 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,6 +1,5 @@
 //! topbar: main bar window procedure.
 //! (split out of main.rs; shares its items through `super::*`).
-
 use super::*;
 pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if msg == SNIP && matches!(wp, 0 | 1 | 3 | 6) { clip::hint::dismiss(); }

@@ -164,7 +164,7 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
             t!("Всегда", "Always", ar: "دائمًا", ja: "常に", pt: "Sempre", zh: "始终", cs: "Vždy", es: "Siempre", de: "Immer", fr: "Toujours", tr: "Her zaman", tw: "始終", ko: "항상", uk: "Завжди", pl: "Zawsze").into(),
             t!("Выкл.", "Off", ar: "إيقاف", ja: "オフ", pt: "Desligado", zh: "关", cs: "Vypnuto", es: "Desactivado", de: "Aus", fr: "Désactivé", tr: "Kapalı", tw: "關閉", ko: "끔", uk: "Вимк.", pl: "Wył.").into(),
         ], Some(toast_mode_index(read_opt(NO_TOASTS_FILE)))),
-        _ => super::editors::extra_choices(id).unwrap_or((vec![], None)),
+        _ => super::hover_opts::choices(id).or_else(|| super::editors::extra_choices(id)).unwrap_or((vec![], None)),
     }
 }
 
@@ -207,7 +207,7 @@ pub(super) fn choose(owner: HWND, id: u8, i: usize) {
         30 => if i == 3 { super::start_icon::pick_and_apply(owner); } else { write_opt("topbar-start-icon.txt", match i { 1 => 1, 2 => 2, _ => 0 }, 0); },
         32 => write_opt("topbar-notify-side.txt", i.min(1) as u32, 0),
         34 => write_opt(NO_TOASTS_FILE, toast_mode_value(i), 0),
-        _ => { super::editors::extra_choose(id, i); }
+        _ => if !super::hover_opts::choose(id, i) { super::editors::extra_choose(id, i); }
     }
 }
 
@@ -229,6 +229,9 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
                     t!("Что показывает свёрнутая капсула", "What the collapsed pill shows", ar: "ما تُظهره الكبسولة المطوية", zh: "收起时胶囊显示的内容", tw: "收合時膠囊顯示的內容", es: "Qué muestra la cápsula contraída", ja: "折りたたみ時に表示する内容", pt: "O que a cápsula recolhida mostra", uk: "Що показує згорнута капсула", fr: "Ce que montre la pastille repliée", de: "Was die eingeklappte Pille zeigt", tr: "Kapalı hapın gösterdiği", pl: "Co pokazuje zwinięta pigułka")),
                 ch_h::<31>(t!("Непрозрачность острова", "Island opacity", ar: "عتامة الجزيرة", ja: "アイランドの不透明度", pt: "Opacidade da ilha", zh: "灵动岛不透明度", cs: "Krytí ostrova", es: "Opacidad de la isla", de: "Deckkraft der Insel", fr: "Opacité de l’île", tr: "Ada opaklığı", tw: "動態島不透明度", ko: "아일랜드 불투명도", uk: "Непрозорість острова", pl: "Krycie wyspy"),
                     t!("Независимо от прозрачности панели задач", "Independent of taskbar opacity", ar: "بشكل مستقل عن عتامة شريط المهام", ja: "タスクバーの不透明度とは独立して設定", pt: "Independente da opacidade da barra de tarefas", zh: "独立于任务栏不透明度", cs: "Nezávisle na krytí hlavního panelu", es: "Independiente de la opacidad de la barra de tareas", de: "Unabhängig von der Deckkraft der Taskleiste", fr: "Indépendant de l’opacité de la barre des tâches", tr: "Görev çubuğu opaklığından bağımsız", tw: "獨立於工作列不透明度", ko: "작업 표시줄 불투명도와 별도로 설정", uk: "Незалежно від прозорості панелі завдань", pl: "Niezależnie od krycia paska zadań")),
+                ch_h::<40>(t!("Стиль полосы перемотки", "Seek bar style", tw: "進度條樣式"),
+                    t!("Полосу в острове можно тянуть мышкой", "Drag the timeline in the island; this changes its look", tw: "動態島內的進度條可用滑鼠拖曳，此設定改變其外觀")),
+                ch::<43>(t!("Высота зигзага", "Zigzag height", tw: "鋸齒高度")), ch::<44>(t!("Плотность зигзага", "Zigzag density", tw: "鋸齒密度")),
                 Row::Header(t!("Уведомления и показатели", "Alerts & stats", ar: "التنبيهات والإحصاءات", zh: "提醒与状态", tw: "提醒與狀態", es: "Avisos y estadísticas", ja: "通知と統計", pt: "Alertas e estatísticas", uk: "Сповіщення й показники", fr: "Alertes et statistiques", de: "Hinweise und Statistiken", tr: "Uyarılar ve istatistikler", pl: "Alerty i statystyki").into()),
                 sw_h::<1>(t!("Краткие уведомления", "Brief system alerts", ar: "تنبيهات النظام الموجزة", zh: "短暂系统提醒", tw: "短暫系統提醒", ja: "短いシステム通知", pt: "Alertas breves do sistema", es: "Avisos breves del sistema", uk: "Короткі сповіщення системи", fr: "Alertes système brèves", de: "Kurze Systemhinweise", tr: "Kısa sistem uyarıları", pl: "Krótkie alerty systemowe"),
                     t!("Громкость, яркость, клавиши и музыка — работает и без капсулы", "Volume, brightness, lock keys & media — works even when pill is off", ar: "مستوى الصوت والسطوع ومفاتيح القفل والوسائط — يعمل حتى عند إيقاف الكبسولة", zh: "音量、亮度、锁定键与媒体 — 关闭胶囊时也可用", tw: "音量、亮度、鎖定鍵與媒體 — 關閉膠囊時也可用", es: "Volumen, brillo, teclas y música — funciona incluso sin cápsula", ja: "音量・明るさ・ロックキー・メディア（ピルがオフでも動作）", pt: "Volume, brilho, teclas e mídia — funciona mesmo com a cápsula desligada", uk: "Гучність, яскравість, клавіші й музика — працює й без капсули", fr: "Volume, luminosité, touches de verrouillage et médias — même quand la pastille est désactivée", de: "Lautstärke, Helligkeit, Feststelltasten und Medien — auch bei ausgeschalteter Pille", tr: "Ses, parlaklık, kilit tuşları ve medya — hap kapalıyken de çalışır", pl: "Głośność, jasność, klawisze blokad i multimedia — działa nawet przy wyłączonej pigułce")),
@@ -268,6 +271,18 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
                 ch::<7>(t!("Значки трея", "Tray icons", ar: "أيقونات منطقة الإعلام", ja: "トレイ アイコン", pt: "Ícones da bandeja", zh: "托盘图标", es: "Iconos de la bandeja", tw: "系統匣圖示", uk: "Значки трея", fr: "Icônes de notification", de: "Infobereichsymbole", tr: "Sistem tepsisi simgeleri", pl: "Ikony zasobnika")),
                 ch_h::<8>(t!("Значки программ", "App icon size", ar: "حجم أيقونة التطبيق", ja: "アプリのアイコン サイズ", pt: "Tamanho dos ícones", zh: "应用图标大小", es: "Tamaño de iconos", tw: "應用程式圖示大小", uk: "Розмір значків програм", fr: "Taille des icônes d’applications", de: "Größe der App-Symbole", tr: "Uygulama simgesi boyutu", pl: "Rozmiar ikon aplikacji"),
                     t!("Переопределяет размер значков запущенных и закреплённых программ", "Overrides running and pinned app icons (Auto uses Icon size)", ar: "يتجاوز أيقونات التطبيقات قيد التشغيل والمثبّتة (يستخدم «تلقائي» حجم الأيقونة)", zh: "覆盖运行中与固定应用的图标大小（自动跟随百分比）", tw: "覆寫執行中與釘選應用程式圖示大小（自動跟隨百分比）", es: "Anula el tamaño de apps abiertas y ancladas", ja: "実行中・ピン留めアプリアイコンの大きさを上書き", pt: "Substitui o tamanho dos ícones de apps", uk: "Перевизначає розмір значків програм (Авто бере %)", fr: "Pour les applications ouvertes et épinglées (Auto suit la taille des icônes)", de: "Für geöffnete und angeheftete Apps (Auto folgt der Symbolgröße)", tr: "Açık ve sabitlenmiş uygulamalar için (Otomatik, simge boyutunu kullanır)", pl: "Zmienia ikony uruchomionych i przypiętych aplikacji (Auto używa Rozmiaru ikon)")),
+                Row::Header(t!("Наведение на значки", "Icon hover", tw: "圖示懸停").into()),
+                sw_h::<113>(t!("Увеличивать значки как в macOS", "Grow icons like macOS", tw: "像 macOS 一樣放大圖示"),
+                    t!("Выключено по умолчанию; значок растёт под указателем, как в доке macOS", "Off by default; the icon grows under the pointer, like the macOS dock", tw: "預設關閉；圖示會像 macOS 一樣在游標下放大")),
+                ch::<41>(t!("Размер значка при наведении", "Hovered icon size", tw: "懸停時的圖示大小")),
+                ch::<42>(t!("Кривая увеличения", "Hover animation curve", tw: "懸停動畫曲線")),
+                sw::<115>(t!("Пуск", "Start", tw: "開始")), sw::<116>(t!("Поиск", "Search", tw: "搜尋")),
+                sw::<117>(t!("Представление задач", "Task View", tw: "工作檢視")), sw::<118>(t!("Параметры WinRust", "WinRust settings", tw: "WinRust 設定")),
+                sw::<119>(t!("Скрытые значки", "Hidden icons", tw: "隱藏圖示")), sw::<120>(t!("Язык ввода", "Input language", tw: "輸入語言")),
+                sw::<121>(t!("Интернет", "Internet", tw: "網際網路")), sw::<122>(t!("Перезагрузка", "Restart", tw: "重新啟動")),
+                sw::<123>(t!("Выключение", "Shut down", tw: "關機")), sw::<124>(t!("Часы", "Clock", tw: "時鐘")),
+                sw_h::<114>(t!("Анимации", "Animations", tw: "動畫"),
+                    t!("Выключено — наведения, слайды, затухания и появления сразу конечные; системная настройка «Эффекты анимации» тоже учитывается", "Off — hover effects, slides, fades and flyouts appear at once; Windows' Animation effects setting also applies", tw: "關閉時，懸停、滑動、淡入淡出與面板會立即出現；Windows 的「動畫效果」設定也會生效")),
                 sw_h::<6>(t!("Коррекция контраста значков", "Icon contrast correction", ar: "تصحيح تباين الأيقونات", ja: "アイコンのコントラスト補正", pt: "Correção de contraste dos ícones", zh: "图标对比度校正", es: "Corrección de contraste de iconos", tw: "圖示對比度校正", uk: "Корекція контрасту значків", fr: "Correction du contraste des icônes", de: "Kontrastkorrektur für Symbole", tr: "Simge kontrast düzeltmesi", pl: "Korekcja kontrastu ikon"),
                     t!("Подстраивает только одноцветные значки", "Adjusts single-color icons only", ar: "يضبط الأيقونات أحادية اللون فقط", zh: "仅调整单色图标", tw: "僅調整單色圖示", es: "Solo ajusta iconos de un solo color", ja: "単色アイコンのみ調整します", pt: "Ajusta apenas ícones de uma cor", uk: "Налаштовує лише одноколірні значки", fr: "Ne concerne que les icônes d’une seule couleur", de: "Nur für einfarbige Symbole", tr: "Yalnızca tek renkli simgeleri ayarlar", pl: "Dostosowuje tylko ikony jednokolorowe")),
                 ch_h::<10>(t!("Мигание значков при запросе внимания", "Flashing app alerts", ar: "تنبيهات التطبيقات الوامضة", ja: "注意を引くときの表示", pt: "Alertas piscantes de apps", zh: "应用提醒样式", es: "Alertas de atención", tw: "應用程式提醒樣式", uk: "Блимання значків при увазі", fr: "Alertes des applications", de: "Blinkende App-Hinweise", tr: "Yanıp sönen uygulama uyarıları", pl: "Miganie aplikacji wymagających uwagi"),

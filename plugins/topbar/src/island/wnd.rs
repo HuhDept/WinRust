@@ -45,6 +45,7 @@ pub(super) unsafe fn button_at(x: i32, y: i32) -> Option<(RECT, Btn)> {
 }
 
 pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if seek::message(h, msg, lp) { return 0; }
     match msg {
         WM_TIMER if wp == TIMER => {
             let t = now();
@@ -57,7 +58,9 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             let hit = if (on() || alert) && !fs { pointer_in(h, was_open || asking) } else { None };
             // Pause only on the actual alert. The strip above it still opens the island.
             let holding = alert && !was_open && hit.is_some_and(|(_, y)| y >= 0);
-            let over = if on() && !holding { hit } else { None };
+            // While the timeline is dragged the pointer may leave the strip; the capture keeps the island open.
+            let dragging = ST.with_borrow(|s| s.seek_drag);
+            let over = if dragging { Some((0, 0)) } else if on() && !holding { hit } else { None };
             let hot = over.filter(|_| was_open || asking).and_then(|(x, y)| button_at(x, y)).map(|(_, b)| b);
             // a pressed button is a drag (a window carried to the top edge) or a click meant for what is under the line
             // (a click on the open island never gets here as one: it is open already)
@@ -124,7 +127,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 } else {
                     (s.fg, s.fg_set) = (null_mut(), false);
                 }
-                (c, over.is_some() && !s.hover && !s.block, s.hover || s.pinned || asking)
+                (c, over.is_some() && !s.hover && !s.block, s.hover || s.pinned || asking || s.seek_drag)
             });
             set_through(h, !open);
             if ST.with_borrow(|s| t.saturating_sub(s.last_watch) >= 80) {
@@ -217,7 +220,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 Some((_, Btn::Prev)) => crate::quick::media(0),
                 Some((_, Btn::Play)) => crate::quick::media(1),
                 Some((_, Btn::Next)) => crate::quick::media(2),
-                Some((r, Btn::Seek)) => crate::quick::seek(((x - r.left) as f32 / (r.right - r.left).max(1) as f32).clamp(0.0, 1.0)),
+                Some((r, Btn::Seek)) => seek::begin(h, x, r),
                 Some((r, Btn::Level)) => crate::status::set_volume(super::dashboard::level_at(&r, y)),
                 Some((_, Btn::Mute)) => {
                     toggle_mute();

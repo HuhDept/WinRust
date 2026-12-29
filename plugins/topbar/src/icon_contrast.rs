@@ -113,7 +113,15 @@ unsafe fn draw_impl(dc: HDC, x: i32, y: i32, icon: HICON, size: i32, allow_badge
         if cache.len() >= 512 && !cache.contains_key(&key) { cache.clear(); }
         cache.entry(key).or_insert_with(|| variant(icon, size, p.bg, p.text, allow_badge)).0
     });
-    DrawIconEx(dc, x, y, if alt.is_null() { icon } else { alt }, size, size, 0, null_mut(), DI_NORMAL);
+    if alt.is_null() {
+        // No contrast change needed: draw through GDI+ (bicubic) so a grown icon stays smooth instead of pixelated.
+        // `draw_icon_temp`, not the handle-keyed cache: tray icons are replaced and their handles reused (#review).
+        if !crate::mac::draw_icon_temp(dc, icon, x as f32, y as f32, size as f32) {
+            DrawIconEx(dc, x, y, icon, size, size, 0, null_mut(), DI_NORMAL);
+        }
+    } else {
+        DrawIconEx(dc, x, y, alt, size, size, 0, null_mut(), DI_NORMAL);
+    }
 }
 
 pub(super) unsafe fn draw(dc: HDC, x: i32, y: i32, icon: HICON, size: i32) {

@@ -79,6 +79,7 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
     let (hwnd, moving, draw, alert) = ST.with_borrow_mut(|s| {
         // the player closed or finished its track: fold away so the island never stays open with a dead session
         if s.had_media && !has_media {
+            s.end_seek(); // the player closed or the track ended: nothing is left to drag
             if s.hover || s.pinned {
                 (s.hover, s.pinned, s.hot, s.block, s.fg, s.fg_set) = (false, false, None, true, null_mut(), false);
             }
@@ -102,7 +103,7 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
         }
         let timer = s.timer_end != 0;
         let mut size = if on() {
-            target(s.hover || s.pinned, s.hud.is_some(), rest_mode(), timer, cov, stats())
+            target(s.hover || s.pinned || s.seek_drag, s.hud.is_some(), rest_mode(), timer, cov, stats())
         } else if s.hud.is_some() {
             Size::Hud
         } else {
@@ -138,8 +139,8 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
             if (s.hot_f - hot_target).abs() < 0.01 {
                 s.hot_f = hot_target;
             }
-            if playing {
-                s.phase += dt;
+            if playing || s.seek_drag {
+                s.phase += dt; // the equalizer and the dragged timeline's wave share the clock
             }
         } else {
             // with Windows' animation effects off it is there at its new size and opacity at once
@@ -153,7 +154,7 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
         }
         let hot_moving = s.hot_f != hot_target;
         // the equalizer moves in the clock pill while music plays; an open island is drawn while the pointer is on it anyway
-        let animating = !settled || hot_moving || (animate && wide && size == Size::Compact && s.alpha > 0.0);
+        let animating = !settled || hot_moving || (s.seek_drag && animate) || (animate && wide && size == Size::Compact && s.alpha > 0.0);
         // at rest the clock and the countdown are drawn once a second; the line never changes (drawn again now and
         // then all the same: the colours or the screen's scale may have)
         let every = if matches!(size, Size::Nub | Size::Hidden) { 10_000 } else { 1000 };
@@ -166,6 +167,7 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
     });
     let alpha = ST.with_borrow(|s| s.alpha);
     if alpha <= 0.0 {
+        ST.with_borrow_mut(State::end_seek); // hidden: a drag that is still flagged would keep the island open
         if ST.with_borrow(|s| s.shown) {
             screens::hide(hwnd);
             ST.with_borrow_mut(|s| s.shown = false);
@@ -252,12 +254,21 @@ mod tests {
     fn fresh_state() -> State {
         State {
             hwnd: null_mut(), w: 0.0, h: 0.0, vw: 0.0, vh: 0.0, alpha: 0.0, hover: false, pinned: false, block: false,
-            fg: null_mut(), fg_set: false, had_media: false,
+            fg: null_mut(), fg_set: false, had_media: false, seek_drag: false, seek_rect: RECT { left: 0, top: 0, right: 0, bottom: 0 },
             enter: 0, left: 0, pt: (0, 0), moved: 0, hot: None, hot_f: 0.0, hud: None, track: String::new(), phase: 0.0,
             shown: false, through: true, dirty: false, last_frame: None, last_draw: 0, last_poll: 0, last_watch: 0,
             last_top: 0, burst: 0, timer_end: 0, vol: None, out: String::new(), ac: None, bright: None,
             last_bright: 0, out_until: 0,
         }
+    }
+
+    #[test]
+    fn folding_ends_a_timeline_drag() {
+        let mut s = fresh_state();
+        s.seek_drag = true;
+        s.fold();
+        assert!(!s.seek_drag, "folding must clear the drag so the island can close");
+        assert!(s.block);
     }
 
     #[test]

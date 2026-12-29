@@ -6,7 +6,7 @@ use super::*;
 mod glyph;
 mod paint;
 
-pub(crate) use glyph::{ink_glyph, ink_text, invalidate, metrics};
+pub(crate) use glyph::{ink_glyph, ink_glyph_scaled, ink_text, ink_text_scaled, invalidate, metrics};
 pub(crate) use paint::{paint_system_h, paint_system_v};
 
 pub(crate) const SYS_LANG_FULL: i32 = 42;

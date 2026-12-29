@@ -2,6 +2,7 @@
 //! (split out of main.rs; shares its items through `super::*`).
 
 use super::*;
+mod hover; pub(crate) use hover::{GrowEdge, bar_edge, cap_scale, dock_scale, grow_rect_from_edge, hv, icon_scale, nudge_rect, nudge_xy, paint_compact_app};
 
 // the dock answers the pointer: in in a fifth of a second, out in a seventh (WinRust's bar keeps its calmer pace).
 // The wall-clock slide keeps these per style: same curve, the durations the two styles always had.
@@ -84,28 +85,6 @@ const CLOCK_BASE_MS: u64 = 1_000_000;
 /// Starts above zero so zero-initialized timestamp sentinels never look recent at startup.
 pub(super) unsafe fn now_ms() -> u64 {
     CLOCK_BASE_MS + CLOCK_EPOCH.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
-}
-
-/// Eased 0..1 hover value of one element: glides toward `on` (1) / off (0) instead of jumping. Sets BUSY while it moves,
-/// the painter then schedules another frame. With Windows' animation effects off it is there at once.
-pub(super) unsafe fn hv(key: i32, on: bool) -> f32 {
-    let target = if on { 1.0 } else { 0.0 };
-    if !winrust_common::motion::enabled() {
-        return target;
-    }
-    let now = now_ms();
-    let v = HV.with_borrow_mut(|m| {
-        let e = m.entry(key).or_insert((0.0, now));
-        let dt = now.saturating_sub(e.1).min(50) as f32; // a long pause must not make the first frame jump
-        e.1 = now;
-        let (up, down) = if mac() { (85.0, 150.0) } else { (130.0, 180.0) };
-        e.0 = if e.0 < target { (e.0 + dt / up).min(target) } else { (e.0 - dt / down).max(target) };
-        e.0
-    });
-    if v != target {
-        BUSY.set(true);
-    }
-    ease(v)
 }
 
 /// Rounded highlight that fades in and out; `from` is the colour it sits on. A click also flashes it in the accent colour.

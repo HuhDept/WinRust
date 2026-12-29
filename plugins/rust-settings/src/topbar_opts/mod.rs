@@ -11,7 +11,7 @@ mod preview_buttons;
 pub(crate) mod enhancements;
 pub(crate) mod tiler;
 pub(crate) mod sections;
-mod sections_more; mod start_icon;
+mod sections_more; mod start_icon; mod hover_opts;
 
 pub(crate) use cards::{card_at, card_count, card_rect, click_card, close_view, go_cards, home_max_scroll, is_home, open_view, page_title, paint_home, refresh_index, subtitle, with_index};
 
@@ -86,6 +86,8 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (110, "topbar-no-tray-line.txt", false), // 1: no hairline between the app buttons and the tray side
     (111, "topbar-record-autocopy.txt", false),
     (112, winrust_common::startmenu::IGNORE_DOUBLE_WIN_FILE, false),
+    (113, "topbar-icon-hover.txt", false), // macOS-like icon hover growth (master switch, off by default)
+    (125, "topbar-show-desktop-button.txt", false), // show-desktop strip on styles without Win7's own
 ];
 fn appdata_dir() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(PathBuf::from)
@@ -208,6 +210,7 @@ pub(super) fn toggle_start_power_in(dir: &std::path::Path, power_id: u8) -> u32 
 }
 
 pub(super) fn flag_state(id: u8) -> Option<bool> {
+    if let Some(v) = hover_opts::flag_state(id) { return Some(v); }
     let on = match id {
         0 => read_opt("topbar-island.txt") != 0,
         1 => island_hud_on(),
@@ -233,6 +236,7 @@ pub(super) fn flag_state(id: u8) -> Option<bool> {
 }
 
 pub(crate) fn toggle_flag(id: u8) {
+    if hover_opts::toggle_flag(id) { return; }
     match id {
         tiler::FLAG => tiler::toggle(),
         // topbar-island-quiet.txt stays as it is: 0 follows this switch, so an island switched off is silent too (#3417)

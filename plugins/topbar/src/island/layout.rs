@@ -7,6 +7,15 @@ impl State {
     pub(super) fn fold(&mut self) {
         (self.hover, self.pinned, self.block) = (false, false, true);
         self.hud = None;
+        self.end_seek();
+    }
+    /// Ends a timeline drag without sending anything to the player: the island is folding or hiding, so the
+    /// previewed position must not stay and `SEEKING` must release the media poll (#review).
+    pub(super) fn end_seek(&mut self) {
+        if self.seek_drag {
+            self.seek_drag = false;
+            crate::quick::set_seeking(false);
+        }
     }
     pub(super) fn flash(&mut self, glyph: &'static str, text: String, level: i32, ms: u64) {
         self.hud = Some(Hud { glyph, text, level, until: now() + ms, paused: None, key: false });

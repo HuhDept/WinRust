@@ -8,6 +8,10 @@ pub(crate) unsafe fn paint_power(dc: HDC, l: &Layout, hot: i32, f_glyph: HFONT, 
     SelectObject(dc, button_font);
     for (i, &k) in power_keys().iter().enumerate() {
         let rc = cell(l.power.0 + i as i32 * sc(32), sc(32));
+        // Restart and Shut down have bits in Opt::HoverIcons (128, 256); the others only wash.
+        let bit = match k { POW_R => 128, POW_S => 256, _ => 0 };
+        let (scale, _) = icon_scale(k, hot == k, bit);
+        let rc_text = nudge_rect(rc, scale, bar_edge());
         if style().glass() {
             // the Oxid bar is glass: a solid pill hides the blur, so use the same soft hover wash as the other dock buttons (#1074)
             let lit = hv(k, hot == k) * 0.1 + press_t(k) * 0.07;
@@ -21,7 +25,7 @@ pub(crate) unsafe fn paint_power(dc: HDC, l: &Layout, hot: i32, f_glyph: HFONT, 
             crate::paint::symbol(dc, (rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2, crate::paint::symbol_px(), shape, if k == KEYB { crate::paint::secondary() } else { mix(BAD, pal().text, 0.25) });
             continue;
         }
-        text(dc, match k { POW_R => "\u{E777}", POW_S => "\u{E7E8}", POW_H => hibernate_glyph(), _ => "\u{E765}" }, rc, icon_ink(), DT_CENTER);
+        text_scaled(dc, match k { POW_R => "\u{E777}", POW_S => "\u{E7E8}", POW_H => hibernate_glyph(), _ => "\u{E765}" }, rc_text, icon_ink(), DT_CENTER, scale);
     }
     SelectObject(dc, f_glyph);
 }
@@ -92,7 +96,7 @@ unsafe fn symbol_font(px: i32, fallback: HFONT) -> HFONT {
 }
 
 /// The `glyph` of a one-slot button in `cell`, over its highlight.
-pub(crate) unsafe fn lead_icon(dc: HDC, glyph: &str, cell: RECT, hot: bool, f_glyph: HFONT) {
+pub(crate) unsafe fn lead_icon(dc: HDC, glyph: &str, cell: RECT, hot: bool, f_glyph: HFONT, scale: f32) {
     if winrust_common::style::caelestia() {
         use crate::paint::symbols;
         let shape = match glyph {
@@ -106,7 +110,8 @@ pub(crate) unsafe fn lead_icon(dc: HDC, glyph: &str, cell: RECT, hot: bool, f_gl
         return;
     }
     SelectObject(dc, navigation_font(cell, f_glyph));
-    text(dc, glyph, cell, if hot { icon_ink() } else { mix(pal().dim, icon_ink(), 0.5) }, DT_CENTER);
+    let rc = nudge_rect(cell, scale, bar_edge());
+    text_scaled(dc, glyph, rc, if hot { icon_ink() } else { mix(pal().dim, icon_ink(), 0.5) }, DT_CENTER, scale);
     SelectObject(dc, f_glyph);
 }
 
@@ -154,6 +159,8 @@ pub(crate) unsafe fn paint_lead(dc: HDC, l: &Layout, hot: i32, f_glyph: HFONT, c
         }
         let rc = cell(at, len);
         glow(dc, k, hot == k, rc, pal().bg, pal().hover, sc(8));
-        lead_icon(dc, glyph, rc, hot == k, f_glyph);
+        let bit = match k { SEARCH => 2, TASKVIEW => 4, GEAR => 8, _ => 0 }; // bits in Opt::HoverIcons
+        let (scale, _) = icon_scale(k, hot == k, bit);
+        lead_icon(dc, glyph, rc, hot == k, f_glyph, scale);
     }
 }
