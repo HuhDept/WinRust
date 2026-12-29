@@ -90,6 +90,7 @@ pub mod text_ime;
 pub mod topbar_task;
 pub mod touch;
 pub mod tweaks;
+pub mod ui_metrics;
 pub mod usage;
 pub mod user_fs;
 pub mod utf16;

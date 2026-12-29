@@ -11,6 +11,7 @@ use super::{
     sys_ctx::SystemHighContrastPalette,
     typography::TypeScale,
 };
+use crate::{motion::MotionPolicy, ui_metrics::GeometrySpec};
 
 /// Dynamic environment inputs needed to resolve adaptive/wallpaper-driven defaults.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -119,14 +120,19 @@ pub fn resolve_with_ctx(
         _ => (pal, ExtendedPalette::derive_from(pal, light, on_accent, card_anchor, bar_surface, window_chrome)),
     };
 
+    let corners = pick_copy(preset.chrome.corners, saved.corners, user.corners);
     let font = pick_clone(preset.chrome.font, &saved.font, &user.font);
     let type_scale = TypeScale::derive_from(&font, window_chrome, bar_surface);
+    let geometry = GeometrySpec::derive_from(corners, window_chrome, bar_surface);
+    let motion = MotionPolicy::derive_from(window_chrome, bar_surface);
 
     ResolvedTheme {
         style,
         pal,
         extended_palette,
         type_scale,
+        geometry,
+        motion,
         light,
         palette_source,
         on_accent,
@@ -142,7 +148,7 @@ pub fn resolve_with_ctx(
             saved.flyout_shadow_in_light,
             user.flyout_shadow_in_light,
         ),
-        corners: pick_copy(preset.chrome.corners, saved.corners, user.corners),
+        corners,
         font,
         icon_look: pick_copy(preset.chrome.icon_look, saved.icon_look, user.icon_look),
         allow_app_light_dark_toggle: pick_copy(
