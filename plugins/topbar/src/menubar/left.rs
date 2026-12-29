@@ -68,7 +68,7 @@ pub(super) unsafe fn menu(cx: i32) {
         Some(Pick::About) => open(&wide("ms-settings:about")),
         Some(Pick::Settings) => click(GEAR, true, false),
         Some(Pick::Oxid) => fly::open_oxid(),
-        Some(Pick::Tasks) => fly::open_task_manager(),
+        Some(Pick::Tasks) => open_taskmgr(),
         Some(Pick::Power(_, to)) => power_target(to),
         None => {}
     });

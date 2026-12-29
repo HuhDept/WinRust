@@ -253,8 +253,8 @@ pub fn context_menu(x: i32) {
             Some(B::Stacked) => crate::arrange::arrange(B::Stacked),
             Some(B::SideBySide) => crate::arrange::arrange(B::SideBySide),
             Some(B::ShowDesktop) => winrust_common::desktop::toggle(),
-            // with rtaskmgr-win32 installed this is our task manager; a full path because explorer.exe does not search PATH
-            Some(B::TaskMgr) => open_task_manager(),
+            // prefer rtaskmgr-win32.exe directly when installed, falling back to System32\taskmgr.exe
+            Some(B::TaskMgr) => open_taskmgr(),
             Some(B::Lock) => crate::arrange::set_locked(!crate::arrange::locked()),
             Some(B::BarSettings) => crate::open_bar_settings(),
             Some(B::QuickSettings) => crate::fly::toggle(crate::fly::Kind::Quick),
@@ -274,10 +274,6 @@ pub fn context_menu(x: i32) {
             Some(B::CloseBar) => crate::close_bar(), // quits the bar, brings the Windows taskbar back
         }
     });
-}
-
-pub(crate) unsafe fn open_task_manager() {
-    open(&wide(&format!(r"{}\System32\taskmgr.exe", std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()))));
 }
 
 /// Oxid's own settings, a program beside the bar.

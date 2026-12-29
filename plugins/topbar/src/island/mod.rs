@@ -328,16 +328,20 @@ mod tests {
 
     #[test]
     fn buttons_sit_inside_the_open_island_and_apart() {
-        for (size, has_media) in [(EXPANDED, true), (EXPANDED_IDLE, false)] {
-            for (timer, date_w) in [(false, 0), (true, 0), (false, sc(140)), (true, sc(400))] {
-                let (w, h) = (sc(size.0 as i32), sc(size.1 as i32));
-                let b = buttons(w, h, has_media, timer, date_w, false);
-                // the date is a button only without a player, and only once it has been drawn
-                assert_eq!(b.len(), if has_media { 9 } else if date_w > 0 { 5 } else { 4 });
-                assert!(b.iter().all(|(r, _)| r.left >= 0 && r.right <= w && r.top >= 0 && r.bottom <= h && r.left < r.right));
-                for (i, (a, _)) in b.iter().enumerate() {
-                    for (c, _) in &b[i + 1..] {
-                        assert!(a.right <= c.left || c.right <= a.left || a.bottom <= c.top || c.bottom <= a.top, "{timer} {has_media}");
+        for &(_, pct) in &SIZES {
+            let zoom = pct as f32 / 100.0;
+            for (size, has_media) in [(EXPANDED, true), (EXPANDED_IDLE, false)] {
+                for (timer, date_w) in [(false, 0), (true, 0), (false, isc(140, zoom)), (true, isc(400, zoom))] {
+                    let (w, h) = (isc(size.0 as i32, zoom), isc(size.1 as i32, zoom));
+                    assert!(has_controls(h, zoom), "controls missing at {pct}%");
+                    let b = buttons(w, h, has_media, timer, date_w, false, zoom);
+                    // the date is a button only without a player, and only once it has been drawn
+                    assert_eq!(b.len(), if has_media { 9 } else if date_w > 0 { 5 } else { 4 });
+                    assert!(b.iter().all(|(r, _)| r.left >= 0 && r.right <= w && r.top >= 0 && r.bottom <= h && r.left < r.right));
+                    for (i, (a, _)) in b.iter().enumerate() {
+                        for (c, _) in &b[i + 1..] {
+                            assert!(a.right <= c.left || c.right <= a.left || a.bottom <= c.top || c.bottom <= a.top, "{pct}% {timer} {has_media}");
+                        }
                     }
                 }
             }
@@ -352,11 +356,11 @@ mod tests {
         assert_eq!(dims(Size::Expanded, false, true, true), EXPANDED, "a player keeps its own height");
         // the row fits between the buttons and the date line, clear of both, and inside the grown island
         let (w, h) = (sc(w as i32), sc(h as i32));
-        let row = mod_row(w, h);
+        let row = mod_row(w, h, 1.0);
         let f = |r: RECT| (r.left, r.top, r.right, r.bottom);
         assert!(row.left >= 0 && row.right <= w && row.top >= 0 && row.bottom <= h && row.top < row.bottom, "row {:?} in {w}x{h}", f(row));
         for (timer, date_w) in [(false, 0), (true, 0), (false, sc(140)), (true, sc(400))] {
-            let b = buttons(w, h, false, timer, date_w, true);
+            let b = buttons(w, h, false, timer, date_w, true, 1.0);
             assert!(b.iter().all(|(r, _)| r.top >= 0 && r.bottom <= h), "buttons stay inside the island");
             for (r, btn) in &b {
                 assert!(row.bottom <= r.top || r.bottom <= row.top, "{btn:?} overlaps the mods' row: {:?} vs {:?}", f(*r), f(row));
@@ -369,6 +373,19 @@ mod tests {
                 assert!(r.bottom <= row.top, "{btn:?} sits under the mods' row: {:?} vs {:?}", f(*r), f(row));
             }
         }
+    }
+
+    #[test]
+    fn island_size_scales_island_states_independently_of_alerts_and_nub() {
+        // Nub and Hidden stay thin regardless of IslandSize.
+        assert_eq!(dims_at(Size::Nub, false, false, false, 1.8, 0.8, true, false, false), NUB);
+        assert_eq!(dims_at(Size::Hidden, false, false, false, 1.8, 0.8, true, false, false), (NUB.0, 2.0));
+        // Compact, Expanded, and Card scale with island zoom; Hud uses its own alert zoom.
+        assert_eq!(dims_at(Size::Compact, false, false, false, 1.5, 0.8, false, false, false), (COMPACT.0 * 1.5, COMPACT.1 * 1.5));
+        assert_eq!(dims_at(Size::Expanded, false, true, false, 1.25, 0.8, true, false, false), (EXPANDED.0 * 1.25, (EXPANDED.1 + NOTCH_EXTRA) * 1.25));
+        assert_eq!(dims_at(Size::Expanded, false, false, true, 1.25, 0.8, false, false, false), (EXPANDED_IDLE.0 * 1.25, (EXPANDED_IDLE.1 + MOD_ROW) * 1.25));
+        assert_eq!(dims_at(Size::Card, false, false, false, 1.5, 0.8, false, false, false), (card::SIZE.0 * 1.5, card::SIZE.1 * 1.5));
+        assert_eq!(dims_at(Size::Hud, false, false, false, 1.8, 0.8, false, false, false), (HUD.0 * 0.8, HUD.1 * 0.8));
     }
 
     #[test]
