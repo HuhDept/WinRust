@@ -3,7 +3,7 @@ use super::media::{open_all, open_row, step, toggle};
 use super::state::*;
 use crate::{draw, gui::*, theme};
 use windows_sys::Win32::Graphics::Gdi::*;
-use winrust_common::{style, t};
+use winrust_common::t;
 
 pub(super) fn fullscreen(h: HWND, on: bool) {
     use windows_sys::Win32::Graphics::Gdi::*;
@@ -39,7 +39,7 @@ pub(super) fn layout(h: HWND) {
     let full = FULL.get().is_some();
     let has_subs = !SUBS.with_borrow(Vec::is_empty);
     let list_shown = LIST_SHOWN.get() && !full;
-    let sq = style::style().square();
+    let sq = crate::theme::is_square();
     let pad = px(14);
     let mut g = EMPTY_GEOM;
     g.full = full;

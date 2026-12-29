@@ -8,7 +8,7 @@ use windows_sys::Win32::{
     System::Threading::GetCurrentThreadId,
     UI::Shell::{DefSubclassProc, SetWindowSubclass},
 };
-use winrust_common::style::{self, Style, pal};
+use winrust_common::style::{self, CornerMode, pal};
 
 thread_local! {
     static BG: Cell<(u32, isize)> = const { Cell::new((0, 0)) };
@@ -18,25 +18,22 @@ thread_local! {
 
 /// The interface face of the current style (for hand-painted text drawn with draw::Font).
 pub fn ui_face() -> &'static str {
-    face(style::style())
+    style::ui_face()
 }
 
 /// The interface font of the current style.
 pub fn ui_font() -> HFONT {
     FONT.with(|f| {
         if f.get() == 0 {
-            f.set(font(face(style::style()), 9) as isize);
+            f.set(font(ui_face(), 9) as isize);
         }
         f.get() as HFONT
     })
 }
 
-fn face(s: Style) -> &'static str {
-    match s {
-        Style::Terminal => "Consolas",
-        Style::Win98 => "Tahoma",
-        _ => "Segoe UI",
-    }
+/// Whether the active resolved theme uses square corners.
+pub fn is_square() -> bool {
+    style::resolved().corners == CornerMode::Square
 }
 
 /// One brush for the colour in use. Menus keep the handle, so it is replaced only when the colour changes:
@@ -58,9 +55,12 @@ pub fn tab_cross(width: i32, active: bool) -> bool {
     active || width >= px(70)
 }
 
+fn strip_for(bg: u32, light: bool) -> u32 {
+    crate::anim::mix(bg, 0, if light { 0.06 } else { 0.3 })
+}
+
 pub fn strip() -> u32 {
-    let p = pal();
-    crate::anim::mix(p.bg, 0, if style::style().light() { 0.06 } else { 0.3 })
+    strip_for(pal().bg, style::resolved().light)
 }
 
 /// Popup menus opened by hand get the window colour behind their items.
@@ -149,7 +149,7 @@ unsafe extern "system" fn style_child(h: HWND, _: LPARAM) -> i32 {
     let mut name = [0u16; 64];
     unsafe { GetClassNameW(h, name.as_mut_ptr(), 64) };
     let class = from_w(&name).to_ascii_lowercase();
-    let theme = match (class.as_str(), style::style().light()) {
+    let theme = match (class.as_str(), style::resolved().light) {
         ("edit" | "combobox", false) => "DarkMode_CFD",
         (_, false) => "DarkMode_Explorer",
         _ => "Explorer",
@@ -194,7 +194,7 @@ unsafe extern "system" fn swap_font(h: HWND, lp: LPARAM) -> i32 {
 /// (Re)colours the window, its title bar, menu and controls.
 fn apply(main: HWND) {
     let p = pal();
-    let dark = !style::style().light() as i32;
+    let dark = !style::resolved().light as i32;
     unsafe {
         // 20 dark title bar, 35 caption colour, 36 caption text (the last two are Windows 11 only, ignored elsewhere)
         let caption = if GetPropW(main, w("wr-strip").as_ptr()).is_null() { p.bg } else { strip() };
@@ -285,5 +285,23 @@ unsafe extern "system" fn window_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM,
             _ => {}
         }
         DefSubclassProc(h, msg, wp, lp)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ui_face_delegates_to_common_style() {
+        assert_eq!(ui_face(), style::ui_face());
+    }
+
+    #[test]
+    fn strip_darkens_less_in_light_mode_than_dark_mode() {
+        let bg = style::rgb(200, 200, 200);
+        let light_strip = strip_for(bg, true);
+        let dark_strip = strip_for(bg, false);
+        assert!((light_strip & 0xFF) > (dark_strip & 0xFF));
     }
 }

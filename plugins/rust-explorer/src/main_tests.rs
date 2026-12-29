@@ -126,18 +126,40 @@ mod tests {
 
     #[test]
     fn desktop_follows_the_bars_current_edge() {
-        use winrust_common::style::{Side, Style};
+        use winrust_common::style::{BarLayoutMode, Side, Style, UserOverrides, resolve};
+        let empty = UserOverrides::default();
+        let with_side = |s, side| resolve(s, &empty, &UserOverrides { side: Some(side), ..Default::default() }, false);
         let top = super::RECT { left: 0, top: 0, right: 1920, bottom: 34 };
         let top_hidden = super::RECT { left: 0, top: -34, right: 1920, bottom: 0 };
         let bottom = super::RECT { left: 0, top: 1046, right: 1920, bottom: 1080 };
         let bottom_hidden = super::RECT { left: 0, top: 1080, right: 1920, bottom: 1114 };
-        assert_eq!(super::bar_strips(Side::Top, Style::Normal, false, top, 1080), (34, 0));
-        assert_eq!(super::bar_strips(Side::Top, Style::Normal, false, top_hidden, 1080), (34, 0));
-        assert_eq!(super::bar_strips(Side::Bottom, Style::Normal, false, bottom, 1080), (0, 34));
-        assert_eq!(super::bar_strips(Side::Bottom, Style::Normal, false, bottom_hidden, 1080), (0, 34));
-        assert_eq!(super::bar_strips(Side::Top, Style::Tiling, false, top, 1080), (34, 0));
-        assert_eq!(super::bar_strips(Side::Bottom, Style::Tiling, false, bottom, 1080), (0, 34));
-        assert_eq!(super::bar_strips(Side::Top, Style::Normal, true, top, 1080), (0, 0));
+        assert_eq!(super::bar_strips(&with_side(Style::Normal, Side::Top), false, top, 1080), (34, 0));
+        assert_eq!(super::bar_strips(&with_side(Style::Normal, Side::Top), false, top_hidden, 1080), (34, 0));
+        assert_eq!(super::bar_strips(&with_side(Style::Normal, Side::Bottom), false, bottom, 1080), (0, 34));
+        assert_eq!(super::bar_strips(&with_side(Style::Normal, Side::Bottom), false, bottom_hidden, 1080), (0, 34));
+        assert_eq!(super::bar_strips(&resolve(Style::Tiling, &empty, &empty, false), false, top, 1080), (34, 0));
+        assert_eq!(super::bar_strips(&with_side(Style::Tiling, Side::Bottom), false, bottom, 1080), (0, 34));
+        assert_eq!(super::bar_strips(&with_side(Style::Normal, Side::Top), true, top, 1080), (0, 0));
+
+        // FloatingDock reserves no space at the bottom by default, while MacDock floats only when fill/dock_apps is set.
+        let dock = resolve(Style::Dock, &empty, &empty, false);
+        let mac = resolve(Style::Mac, &empty, &empty, false);
+        let dock_full = resolve(Style::Dock, &empty, &UserOverrides { layout_mode: Some(BarLayoutMode::FullWidth), ..Default::default() }, false);
+        let mac_full = resolve(Style::Mac, &empty, &UserOverrides { layout_mode: Some(BarLayoutMode::FullWidth), ..Default::default() }, false);
+        assert_eq!(super::work_strips_for(&dock, false, false, false, bottom, 1080, (0, 34)), (0, 0));
+        assert_eq!(super::work_strips_for(&mac, false, false, false, bottom, 1080, (0, 34)), (0, 34));
+        assert_eq!(super::work_strips_for(&mac, false, true, false, bottom, 1080, (0, 34)), (0, 0));
+        assert_eq!(super::work_strips_for(&mac, false, false, true, bottom, 1080, (0, 34)), (0, 0));
+        assert_eq!(super::work_strips_for(&dock_full, false, false, false, bottom, 1080, (0, 34)), (0, 34));
+        assert_eq!(super::work_strips_for(&mac_full, false, true, true, bottom, 1080, (0, 34)), (0, 34));
+
+        // desk_bottom_for gives floating dock gap only for FloatingDock/MacDock, not when overridden to FullWidth.
+        assert_eq!(super::desk_bottom_for(&dock, (0, 0), true, 4, 52, 8), 52);
+        assert_eq!(super::desk_bottom_for(&mac, (0, 0), true, 4, 52, 8), 52);
+        assert_eq!(super::desk_bottom_for(&dock_full, (0, 0), true, 4, 52, 8), 8);
+        assert_eq!(super::desk_bottom_for(&mac_full, (0, 0), true, 4, 52, 8), 8);
+        assert_eq!(super::desk_bottom_for(&resolve(Style::Tiling, &empty, &empty, false), (34, 0), true, 4, 52, 8), 0);
+        assert_eq!(super::desk_bottom_for(&resolve(Style::Normal, &empty, &empty, false), (0, 34), true, 4, 52, 8), 38);
 
         // Side bar strips (visible, mid-slide, fullscreen-slid-off, autohide, and secondary monitors).
         let left = super::RECT { left: 0, top: 0, right: 90, bottom: 2160 };

@@ -44,7 +44,7 @@ pub(super) unsafe fn append(m: HMENU) {
 pub(super) fn pick(h: HWND, id: usize) {
     let (f, own) = (file(), choice(id));
     if let Some(d) = f.parent() { let _ = fs::create_dir_all(d); }
-    match fs::write(&f, own.name()) {
+    match style::write_atomic_bytes(&f, own.name().as_bytes()) {
         Ok(()) => style::broadcast(),
         Err(e) => warn(h, &e.to_string()),
     }

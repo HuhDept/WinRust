@@ -219,6 +219,7 @@ fn main() {
         nav_open: false,
         th: ui::current_theme(true),
         last_style: winrust_common::style::style(),
+        last_theme_fixed: ui::theme_fixed(),
         rows: vec![],
         sel: None,
         hold: None,

@@ -48,7 +48,7 @@ impl<'a> G<'a> {
     }
 
     pub fn round(&self, r: R, radius: i32, fill: Option<Rgb>, border: Option<Rgb>) {
-        let corner = if winrust_common::style::style().square() { 0 } else { radius };
+        let corner = if winrust_common::style::resolved().corners == winrust_common::style::CornerMode::Square { 0 } else { radius };
         unsafe {
             let brush: HBRUSH = match fill {
                 Some(c) => CreateSolidBrush(c.c()),

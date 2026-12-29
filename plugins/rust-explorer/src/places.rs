@@ -152,14 +152,15 @@ pub(super) fn with_restoring_place<R>(f: impl FnOnce() -> R) -> R {
 
 /// The bar's actual edge wins over a stale work area left by its previous position.
 /// A bar temporarily slid offscreen for a fullscreen window still reserves its thickness.
-pub(super) fn bar_strips(side: winrust_common::style::Side, theme: winrust_common::style::Style, autohide: bool, b: RECT, sh: i32) -> (i32, i32) {
-    use winrust_common::style::{Side, Style};
-    if autohide || (theme == Style::Dock && side == Side::Bottom) { return (0, 0); }
+pub(super) fn bar_strips(bar: &winrust_common::style::ResolvedTheme, autohide: bool, b: RECT, sh: i32) -> (i32, i32) {
+    use winrust_common::style::{BarLayoutMode, Side};
+    let is_dock = matches!(bar.layout_mode, BarLayoutMode::FloatingDock | BarLayoutMode::MacDock);
+    if autohide || (is_dock && !bar.dock_reserves_space && bar.side == Side::Bottom) { return (0, 0); }
     let thick = b.bottom - b.top;
     let valid_thick = thick > 0 && thick <= (sh / 4).max(1);
-    if side == Side::Top {
+    if bar.side == Side::Top {
         if valid_thick && b.top <= sh / 4 && b.bottom >= 0 { (b.bottom.max(thick), 0) } else { (0, 0) }
-    } else if side == Side::Bottom {
+    } else if bar.side == Side::Bottom {
         if valid_thick && b.bottom >= sh * 3 / 4 && b.top <= sh { (0, (sh - b.top).max(thick)) } else { (0, 0) }
     } else {
         (0, 0)
@@ -179,6 +180,33 @@ pub(super) fn bar_side_strips(side: winrust_common::style::Side, autohide: bool,
     }
 }
 
+/// Pure top/bottom work-strip calculation driven by `ResolvedTheme`.
+pub(super) fn work_strips_for(
+    bar: &winrust_common::style::ResolvedTheme,
+    autohide_cfg: bool,
+    glass_fill: bool,
+    has_dock_apps: bool,
+    b: RECT,
+    sh: i32,
+    fallback: (i32, i32),
+) -> (i32, i32) {
+    use winrust_common::style::{BarLayoutMode, Side};
+    let is_dock = matches!(bar.layout_mode, BarLayoutMode::FloatingDock | BarLayoutMode::MacDock);
+    let is_mac_dock = bar.layout_mode == BarLayoutMode::MacDock;
+    let dock_no_reserve = is_dock && !bar.dock_reserves_space && bar.side == Side::Bottom;
+    let floats = (is_mac_dock && (glass_fill || has_dock_apps)) || dock_no_reserve;
+    let autohide = autohide_cfg || floats;
+    let bar_s = bar_strips(bar, autohide, b, sh);
+    if bar_s == (0, 0) && !autohide && !dock_no_reserve {
+        if bar.side == Side::Top {
+            return (fallback.0, 0);
+        } else if bar.side == Side::Bottom {
+            return (0, fallback.1);
+        }
+    }
+    bar_s
+}
+
 /// What the bar reserves at the top and bottom of the screen.
 pub(super) fn work_strips() -> (i32, i32) {
     let mut r: RECT = unsafe { std::mem::zeroed() };
@@ -187,21 +215,11 @@ pub(super) fn work_strips() -> (i32, i32) {
     let fallback = (r.top.clamp(0, (sh / 4).max(0)), (sh - r.bottom).clamp(0, (sh / 4).max(0)));
     let bar = unsafe { FindWindowW(w("topbar").as_ptr(), ptr::null()) };
     if bar.is_null() { return fallback; }
-    use winrust_common::style::{self, Side, Style};
+    use winrust_common::style;
     let mut b: RECT = unsafe { std::mem::zeroed() };
     if unsafe { GetWindowRect(bar, &mut b) } == 0 { return fallback; }
-    let (side, theme) = (if style::tiling_top() { Side::Top } else { style::side() }, style::bar_style());
-    let floats = theme == Style::Mac && (style::glass_cfg().fill || !style::dock_apps().is_empty());
-    let autohide = style::autohide() || floats;
-    let bar_s = bar_strips(side, theme, autohide, b, sh);
-    if bar_s == (0, 0) && !autohide && !(theme == Style::Dock && side == Side::Bottom) {
-        if side == Side::Top {
-            return (fallback.0, 0);
-        } else if side == Side::Bottom {
-            return (0, fallback.1);
-        }
-    }
-    bar_s
+    let resolved = style::resolved_bar();
+    work_strips_for(&resolved, style::autohide(), style::glass_cfg().fill, !style::dock_apps().is_empty(), b, sh, fallback)
 }
 
 /// What a side bar covers on the left and right (#295), including a small breathing gap.
@@ -223,7 +241,7 @@ pub(super) fn desk_sides() -> (i32, i32) {
     if style::autohide() { return (0, 0); }
     let mut b: RECT = unsafe { std::mem::zeroed() };
     if unsafe { GetWindowRect(bar, &mut b) } == 0 { return pad(fallback); }
-    let side = style::side();
+    let side = style::resolved_bar().side;
     let bar_s = bar_side_strips(side, false, b, (sw, sh));
     let raw = match side {
         Side::Left => (bar_s.0.max(fallback.0), 0),
@@ -237,10 +255,25 @@ pub(super) fn desk_sides() -> (i32, i32) {
 /// The dock style reserves nothing but floats over the bottom edge, so it gets a fixed gap while topbar runs.
 pub(super) fn desk_top() -> i32 { work_strips().0 + ui::sc(8) }
 
-pub(super) fn desk_bottom() -> i32 {
-    let (top, reserved) = work_strips();
-    if reserved > 0 { return reserved + ui::sc(4); }
+/// Pure bottom desktop margin driven by `ResolvedTheme`.
+pub(super) fn desk_bottom_for(
+    bar: &winrust_common::style::ResolvedTheme,
+    (top, reserved): (i32, i32),
+    bar_up: bool,
+    pad_reserved: i32,
+    pad_dock: i32,
+    pad_default: i32,
+) -> i32 {
+    if reserved > 0 { return reserved + pad_reserved; }
     if top > 0 { return 0; } // a top bar leaves the bottom edge available for desktop icons
+    let is_dock = matches!(
+        bar.layout_mode,
+        winrust_common::style::BarLayoutMode::FloatingDock | winrust_common::style::BarLayoutMode::MacDock
+    );
+    if bar_up && is_dock { pad_dock } else { pad_default }
+}
+
+pub(super) fn desk_bottom() -> i32 {
     let bar_up = unsafe { !FindWindowW(w("topbar").as_ptr(), ptr::null()).is_null() };
-    if bar_up && matches!(winrust_common::style::bar_style(), winrust_common::style::Style::Dock | winrust_common::style::Style::Mac) { ui::sc(52) } else { ui::sc(8) }
+    desk_bottom_for(&winrust_common::style::resolved_bar(), work_strips(), bar_up, ui::sc(4), ui::sc(52), ui::sc(8))
 }

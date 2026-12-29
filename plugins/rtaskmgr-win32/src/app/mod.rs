@@ -115,6 +115,7 @@ pub struct Ui {
     pub nav_open: bool,
     pub th: Theme,
     pub last_style: winrust_common::style::Style,
+    pub last_theme_fixed: bool,
     pub rows: Vec<Row>,
     pub sel: Option<String>,
     /// Row order held while the pointer is over the list (see `keep_order`).
@@ -363,27 +364,42 @@ mod tests {
 
     #[test]
     fn theme_refresh_detects_style_and_system_theme_changes() {
-        use winrust_common::style::Style;
+        use winrust_common::style::{Style, UserOverrides, resolve};
+        let empty = UserOverrides::default();
+        let res = |s| resolve(s, &empty, &empty, false);
         // Style changes trigger refresh even in manual Light (0) / Dark (1) modes when `dark` did not change.
         for (from, to) in [(Style::Normal, Style::Win98), (Style::Win98, Style::Normal), (Style::Normal, Style::Terminal)] {
+            let cur = res(to);
             for mode in [0, 1, 2] {
                 for dark in [false, true] {
-                    assert!(needs_theme_refresh(mode, dark, from, to, || unreachable!()));
+                    assert!(needs_theme_refresh(mode, dark, from, from == Style::Win98, &cur, || unreachable!()));
                 }
             }
         }
         // System theme mode (2) triggers refresh when system_dark flips and style is unchanged.
+        let normal = res(Style::Normal);
         for dark in [false, true] {
-            assert!(needs_theme_refresh(2, dark, Style::Normal, Style::Normal, || !dark));
-            assert!(!needs_theme_refresh(2, dark, Style::Normal, Style::Normal, || dark));
+            assert!(needs_theme_refresh(2, dark, Style::Normal, false, &normal, || !dark));
+            assert!(!needs_theme_refresh(2, dark, Style::Normal, false, &normal, || dark));
             for manual in [0, 1] {
-                assert!(!needs_theme_refresh(manual, dark, Style::Normal, Style::Normal, || unreachable!()));
+                assert!(!needs_theme_refresh(manual, dark, Style::Normal, false, &normal, || unreachable!()));
             }
         }
         // Win98 overrides light/dark (always dark = false), so unchanged Win98 must not spuriously refresh.
+        let win98 = res(Style::Win98);
         for mode in [0, 1, 2] {
-            assert!(!needs_theme_refresh(mode, false, Style::Win98, Style::Win98, || unreachable!()));
+            assert!(!needs_theme_refresh(mode, false, Style::Win98, true, &win98, || unreachable!()));
         }
+        // Unlocking Win98 via `allow_app_light_dark_toggle = true` triggers refresh and lets system mode follow dark changes.
+        let win98_unlocked = resolve(
+            Style::Win98,
+            &empty,
+            &UserOverrides { allow_app_light_dark_toggle: Some(true), ..Default::default() },
+            false,
+        );
+        assert!(needs_theme_refresh(0, false, Style::Win98, true, &win98_unlocked, || unreachable!()));
+        assert!(needs_theme_refresh(2, false, Style::Win98, false, &win98_unlocked, || true));
+        assert!(!needs_theme_refresh(2, false, Style::Win98, false, &win98_unlocked, || false));
     }
 
     use super::*;
