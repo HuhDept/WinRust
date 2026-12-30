@@ -179,7 +179,7 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
         }
         Act::AllPrograms => {
             if crate::start_xp() {
-                xp::open_all_programs(FH.get(), rect);
+                xp::toggle_all_programs(FH.get(), rect);
             } else if crate::start_win7() {
                 WIN7_ALL_PROGRAMS.set(!WIN7_ALL_PROGRAMS.get());
                 SCROLL_Y.set(0);

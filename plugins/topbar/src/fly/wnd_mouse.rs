@@ -75,12 +75,19 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                 let hit_move = act_at(k, x, y);
                 let o = hit_move.map(|a| a.1);
                 let old = OVER.replace(o);
+                if k == Kind::Start && crate::start_xp() {
+                    let mut pt = POINT { x, y };
+                    ClientToScreen(hw, &mut pt);
+                    let ap_rc = hit_move.filter(|(_, a)| *a == Act::AllPrograms).map(|(rc, _)| rc);
+                    xp::on_root_move(
+                        hw,
+                        o == Some(Act::AllPrograms),
+                        ap_rc,
+                        old != o && o == Some(Act::AllPrograms),
+                        winrust_common::ui_metrics::PhysPoint { x: pt.x, y: pt.y },
+                    );
+                }
                 if old != o {
-                    if k == Kind::Start && crate::start_xp() && o == Some(Act::AllPrograms) && !xp::is_open() {
-                        if let Some((rc, _)) = hit_move {
-                            xp::open_all_programs(hw, rc);
-                        }
-                    }
                     if o == Some(Act::StartScroll) {
                         start_bar::entered(hw);
                     }
@@ -88,11 +95,22 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                 }
             }
         }
-        WM_MOUSELEAVE if matches!(k, Kind::Cal | Kind::Start) => {
-            if OVER.take().is_some() { InvalidateRect(hw, null(), 0); }
+        WM_MOUSELEAVE => {
+            if k == Kind::Start {
+                start_bar::left(hw);
+                if crate::start_xp() {
+                    xp::on_root_leave(hw);
+                }
+            }
+            if matches!(k, Kind::Cal | Kind::Start) && OVER.take().is_some() {
+                InvalidateRect(hw, null(), 0);
+            }
         }
         WM_LBUTTONDOWN => {
             let hit = act_at(k, x, y);
+            if k == Kind::Start && crate::start_xp() && !matches!(hit, Some((_, Act::AllPrograms))) {
+                xp::hide_all();
+            }
             if k == Kind::Cal && hit.is_none() && quick_time::dismiss() {
                 InvalidateRect(hw, null(), 0);
                 return 0;
@@ -111,7 +129,6 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                     start_bar::press(hw, y);
                 } else if let Act::PinItem(idx) = a {
                     if crate::start_win7() || crate::start_xp() {
-                        xp::hide_all();
                         run_act(a, rc, x);
                     } else {
                         PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::Top(idx), down: (x, y), cur: (x, y), active: false, dirty: false }));

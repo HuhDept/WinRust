@@ -19,7 +19,11 @@ mod layout;
 mod paint;
 pub(crate) mod safe_triangle;
 
-pub(crate) use cascade::{hide_all, init_cascade, is_open, on_root_key, open_all_programs, owns_hwnd, point_in_cascade};
+pub(crate) use cascade::{
+    hide_all, init_cascade, is_open, on_root_key, on_root_leave, on_root_move, on_root_timer,
+    owns_hwnd, point_in_cascade, toggle_all_programs,
+};
+pub(crate) use safe_triangle::all_programs_highlight;
 pub(crate) use layout::{
     all_programs_rect, confirm_rects, left_max_scroll, left_row, left_row_clip, left_rows_avail,
     logoff_rect, right_link_count, right_link_rect, shutdown_rect,
