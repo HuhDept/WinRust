@@ -183,6 +183,7 @@ pub fn dos_to_filetime(t: (u16, u16)) -> u64 {
 
 /// Unpacks the archive into `out` (created) and gives files and folders their stored times. Stops at the first bad entry.
 /// `total` is told the unpacked size of everything up front; `step` the bytes written in each step (false = stop, "cancelled").
+#[cfg(test)]
 pub fn extract(archive: &Path, out: &Path, total: impl FnOnce(u64), step: impl FnMut(u64) -> bool) -> Result<(), String> {
     extract_where(archive, out, None, total, step)
 }
@@ -199,13 +200,25 @@ pub fn extract_some_with(archive: &Path, names: &[String], out: &Path, total: im
 }
 
 fn extract_where(archive: &Path, out: &Path, names: Option<&[String]>, total: impl FnOnce(u64), step: impl FnMut(u64) -> bool) -> Result<(), String> {
+    extract_password(archive, out, names, None, total, step)
+}
+
+pub fn encrypted(archive: &Path) -> bool {
+    fs::File::open(archive).and_then(|mut f| {
+        let mut found = false;
+        chosen(&mut f, None, |_, e| found |= e.flags & 1 != 0)?;
+        Ok(found)
+    }).unwrap_or(false)
+}
+
+pub fn extract_password(archive: &Path, out: &Path, names: Option<&[String]>, password: Option<&str>, total: impl FnOnce(u64), step: impl FnMut(u64) -> bool) -> Result<(), String> {
     let mut made = Made::default();
-    let r = unpack(archive, out, names, total, step, &mut made);
-    if r.as_ref().is_err_and(|e| e == "cancelled") { made.remove(); }
+    let r = unpack(archive, out, names, password, total, step, &mut made);
+    if r.as_ref().is_err_and(|e| e == "cancelled" || password.is_some()) { made.remove(); }
     r
 }
 
-fn unpack(archive: &Path, out: &Path, names: Option<&[String]>, total: impl FnOnce(u64), mut step: impl FnMut(u64) -> bool, made: &mut Made) -> Result<(), String> {
+fn unpack(archive: &Path, out: &Path, names: Option<&[String]>, password: Option<&str>, total: impl FnOnce(u64), mut step: impl FnMut(u64) -> bool, made: &mut Made) -> Result<(), String> {
     let mut f = fs::File::open(archive).map_err(|e| e.to_string())?;
     let mut entries = vec![];
     chosen(&mut f, names, |name, e| entries.push((name, e))).map_err(|e| e.to_string())?;
@@ -222,7 +235,7 @@ fn unpack(archive: &Path, out: &Path, names: Option<&[String]>, total: impl FnOn
             dirs.push((path, from_dos(e.time)));
             continue;
         }
-        if e.flags & 1 != 0 {
+        if e.flags & 1 != 0 && password.is_none() {
             return Err(format!("{name}: {}", winrust_common::t!("Зашифрованные файлы не поддерживаются", "encrypted entries are not supported", ar: "الإدخالات المشفرة غير مدعومة", zh: "暂不支持加密文件", tw: "不支援加密檔案", ja: "暗号化ファイルはサポートされていません", pt: "Entradas criptografadas não são aceitas", cs: "Šifrované položky nejsou podporovány", es: "No se admiten entradas cifradas", de: "Verschlüsselte Einträge werden nicht unterstützt", fr: "Entrées chiffrées non prises en charge", tr: "Şifreli girdiler desteklenmiyor", ko: "암호화된 항목은 지원되지 않습니다", uk: "Зашифровані файли не підтримуються", pl: "zaszyfrowane wpisy nie są obsługiwane")));
         }
         let ctx = |x: io::Error| if x.kind() == io::ErrorKind::Interrupted { "cancelled".to_string() } else { format!("{name}: {x}") };
@@ -239,7 +252,14 @@ fn unpack(archive: &Path, out: &Path, names: Option<&[String]>, total: impl FnOn
         }
         let mut w = BufWriter::with_capacity(1 << 20, fs::File::create(&path).map_err(ctx)?);
         if let Some(m) = &mark { super::mark::put(&path, m); } // before set_modified: it changes the time
-        let src = io::BufReader::with_capacity(1 << 16, (&mut f).take(e.csize));
+        let encrypted = e.flags & 1 != 0;
+        let raw = (&mut f).take(e.csize);
+        let reader: Box<dyn Read + '_> = if encrypted {
+            if e.method == 99 || e.flags & 0x40 != 0 { return Err("unsupported encryption".into()); }
+            let check = if e.flags & 8 != 0 { (e.time.0 >> 8) as u8 } else { (e.crc >> 24) as u8 };
+            Box::new(super::crypto::Decrypt::new(raw, password.unwrap_or_default(), check).map_err(|_| "incorrect password")?)
+        } else { Box::new(raw) };
+        let src = io::BufReader::with_capacity(1 << 16, reader);
         let (crc, size) = match e.method {
             0 => {
                 let mut src = src;
@@ -258,7 +278,9 @@ fn unpack(archive: &Path, out: &Path, names: Option<&[String]>, total: impl FnOn
                 }
                 (crc, n)
             }
-            8 => inflate(src, &mut w, &mut step).map_err(ctx)?,
+            8 => inflate(src, &mut w, &mut step).map_err(|e| {
+                if encrypted && e.kind() != io::ErrorKind::Interrupted { format!("{name}: incorrect password or damaged data") } else { ctx(e) }
+            })?,
             m => return Err(format!("{name}: {}", winrust_common::tf!("Метод сжатия {m} не поддерживается", "compression method {m} is not supported", ar: "طريقة الضغط {m} غير مدعومة", zh: "不支持压缩方法 {m}", tw: "不支援壓縮方法 {m}", ja: "圧縮方式 {m} はサポートされていません", pt: "Método de compressão {m} não aceito", cs: "Metoda komprese {m} není podporována", es: "Método de compresión {m} no admitido", de: "Kompressionsmethode {m} wird nicht unterstützt", fr: "Méthode de compression {m} non prise en charge", tr: "{m} sıkıştırma yöntemi desteklenmiyor", ko: "압축 방식 {m}은 지원되지 않습니다", uk: "Метод стиснення {m} не підтримується", pl: "metoda kompresji {m} nie jest obsługiwana"))),
         };
         let file = w.into_inner().map_err(|x| ctx(x.into_error()))?;
@@ -267,6 +289,7 @@ fn unpack(archive: &Path, out: &Path, names: Option<&[String]>, total: impl FnOn
         }
         drop(file);
         if crc != e.crc || size != e.usize {
+            if encrypted { return Err(format!("{name}: incorrect password or damaged data")); }
             return Err(format!("{name}: {}", winrust_common::t!("Данные повреждены (не совпадает контрольная сумма или размер)", "the data is damaged (checksum or size differs)", ar: "البيانات تالفة (يختلف المجموع الاختباري أو الحجم)", zh: "数据已损坏（校验和或大小不符）", tw: "資料已損毀（總和檢查碼或大小不符）", ja: "データが破損しています（チェックサムまたはサイズが不一致）", pt: "Dados danificados (soma de verificação ou tamanho incorreto)", cs: "Poškozená data (nesouhlasí kontrolní součet nebo velikost)", es: "Datos dañados (suma de comprobación o tamaño distinto)", de: "Daten beschädigt (Prüfsumme oder Größe weicht ab)", fr: "Données endommagées (somme de contrôle ou taille incorrecte)", tr: "Veri bozuk (sağlama toplamı veya boyut farklı)", ko: "데이터 손상(체크섬 또는 크기 불일치)", uk: "Дані пошкоджено (контрольна сума або розмір не збігається)", pl: "dane są uszkodzone (inna suma kontrolna lub rozmiar)")));
         }
     }

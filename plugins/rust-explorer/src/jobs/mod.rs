@@ -15,6 +15,8 @@ use super::in_use::{self, Choice, Conflicts};
 use std::{fs, path::PathBuf};
 #[cfg(test)]
 mod exact_tests;
+mod archive_password;
+mod archive_tool;
 
 pub struct Progress {
     pub what: String, // "Copying", "Packing x.zip"...
