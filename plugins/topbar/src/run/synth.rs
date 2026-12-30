@@ -37,9 +37,9 @@ pub(super) fn run_synth_cmd(
 static SYNTH: std::sync::OnceLock<Option<std::sync::mpsc::SyncSender<SynthKey>>> = std::sync::OnceLock::new();
 
 /// Spawns the dedicated worker thread that runs `SendInput` off the `WH_KEYBOARD_LL` thread.
-/// Called during startup via `update_remote_fg` before `SetWindowsHookExW` so `kb_hook` never spawns an OS thread
+/// Called during startup before `SetWindowsHookExW` (and in `update_remote_fg`) so `kb_hook` never spawns an OS thread
 /// or calls `SendInput` synchronously, which deadlocks upstream hooks blocked in `CallNextHookEx` until `LowLevelHooksTimeout` (#1069).
-fn init_synth() {
+pub(crate) fn init_synth() {
     SYNTH.get_or_init(|| {
         let (tx, rx) = std::sync::mpsc::sync_channel::<SynthKey>(16);
         std::thread::Builder::new().name("kb-synth".into()).spawn(move || {
