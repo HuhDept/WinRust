@@ -59,6 +59,9 @@ fn main() {
         }
     } else if redirect::is_reg_invocation(&tool, &rest_strings) {
         return redirect::pass_through_reg();
+    } else if let Some(t) = redirect::for_file(&tool, &rest_strings) {
+        file = Some(tool.into());
+        t.to_string()
     } else {
         tool
     };

@@ -5,7 +5,7 @@ use windows_sys::Win32::{
     System::{Diagnostics::Debug::DebugActiveProcessStop, Diagnostics::Debug::DebugSetProcessKillOnExit, Environment::GetCommandLineW, Threading::*},
     UI::Shell::*,
 };
-use winrust_common::{assoc::WT_REPLACES, launch, wintools::{WtSelection, WtTool}};
+use winrust_common::{assoc::{WT_REPLACES, WT_TYPES}, launch, wintools::{WtSelection, WtTool}};
 
 #[derive(PartialEq, Debug)]
 pub enum To {
@@ -13,6 +13,18 @@ pub enum To {
     Windows,
     /// A COM/OLE server start of a program we only stand in for: nothing to show, end at once.
     Exit,
+}
+
+/// The tool for a file given without a tool name: "Open with" and a program picked by hand start `wintools.exe "<file>"`.
+/// Media files go to the player, every other file (also one without an extension, such as Dockerfile) to Notepad.
+pub fn for_file(first: &str, rest: &[String]) -> Option<&'static str> {
+    let path = std::path::Path::new(first);
+    if !rest.is_empty() || !path.is_absolute() || !path.is_file() {
+        return None;
+    }
+    let ext = path.extension().unwrap_or_default().to_string_lossy();
+    let media = WT_TYPES.iter().any(|&(_, _, tool, _, exts)| tool == "player" && exts.iter().any(|e| ext.eq_ignore_ascii_case(e)));
+    Some(if media { "player" } else { "notepad" })
 }
 
 /// Canonical redirected Windows executable name for `tool`, if it is one of [`WT_REPLACES`].
@@ -299,6 +311,24 @@ pub fn pass_through_reg() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_without_a_tool_name_opens_in_notepad_or_the_player() {
+        let dir = std::env::temp_dir().join(format!("wintools-for-file-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = |name: &str| {
+            let p = dir.join(name);
+            std::fs::write(&p, b"x").unwrap();
+            p.display().to_string()
+        };
+        let got = [file("Dockerfile"), file("a b.yml"), file("song.MP3"), dir.join("missing").display().to_string(), dir.display().to_string()].map(|f| for_file(&f, &[]));
+        let with_more = for_file(&file("Dockerfile"), &["x".into()]);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(got, [Some("notepad"), Some("notepad"), Some("player"), None, None]);
+        assert_eq!(with_more, None);
+        // tool names, a bare name and no argument stay what they were
+        assert_eq!(["notepad", "Dockerfile", ""].map(|a| for_file(a, &[])), [None; 3]);
+    }
 
     #[test]
     fn a_shell_start_is_waited_for_and_hands_on_its_exit_code() {
