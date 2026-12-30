@@ -117,7 +117,7 @@ impl CloseEnv for RealCloseEnv {
         stop_with_arg("rust-explorer.exe", "--desktop")
     }
     fn start_explorer(&mut self) -> bool {
-        use winrust_common::{proc, settings, tr};
+        use winrust_common::{proc, settings};
         let mut stale = proc::pids("ShellAppRuntime.exe");
         stale.extend(proc::shell_explorers());
         stale.iter().copied().for_each(proc::kill);
