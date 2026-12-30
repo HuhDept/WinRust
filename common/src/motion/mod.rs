@@ -9,9 +9,13 @@
 
 pub mod curve;
 pub mod policy;
+pub mod timeline;
+pub mod connected;
 
 pub use curve::Easing;
 pub use policy::{MotionPolicy, MotionRole, MotionSpec, MotionTrack};
+pub use timeline::{MotionGate, TrackId, TimelineTrack, CoalescedTimeline, effective_duration_ms};
+pub use connected::{RectF, ConnectedTransition, sample_connected, era_transition_ms};
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
