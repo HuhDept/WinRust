@@ -91,6 +91,11 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
             second::invalidate();
             relook(false);
         }),
+        toggle(t!("Мелкие логотип «Пуск» и значки состояния", "Small Start logo and status icons", ar: "شعار ابدأ وأيقونات حالة صغيرة", ja: "小さいスタート ロゴと状態アイコン", pt: "Logotipo Iniciar e ícones de status pequenos", zh: "缩小开始徽标和状态图标", es: "Logotipo de Inicio e iconos de estado pequeños", de: "Kleines Startlogo und kleine Statussymbole", fr: "Petit logo Démarrer et petits symboles d’état", tr: "Küçük Başlat logosu ve durum simgeleri", tw: "縮小開始標誌和狀態圖示", ko: "작은 시작 로고 및 상태 아이콘", uk: "Малі логотип «Пуск» і значки стану", pl: "Małe logo Start i ikony stanu"), crate::opt(Opt::SmallSymbols) != 0, || {
+            flip(Opt::SmallSymbols);
+            second::invalidate();
+            relook(false);
+        }).hint(t!("Их размер следует проценту «Значки»", "Their size follows the Icons percentage", ar: "يتبع حجمها نسبة الأيقونات", ja: "サイズは「アイコン」の割合に従います", pt: "O tamanho segue a porcentagem de Ícones", zh: "大小跟随图标百分比", es: "Su tamaño sigue el porcentaje de Iconos", de: "Ihre Größe folgt dem Prozentwert der Symbole", fr: "Leur taille suit le pourcentage des icônes", tr: "Boyutları simge yüzdesini izler", tw: "大小跟隨圖示百分比", ko: "크기가 아이콘 비율을 따릅니다", uk: "Їхній розмір відповідає відсотку «Значки»", pl: "Ich rozmiar zależy od procentu ikon")),
         toggle(t!("Коррекция контраста значков", "Icon contrast correction", ar: "تصحيح تباين الأيقونات", ja: "アイコンのコントラスト補正", pt: "Correção de contraste dos ícones", zh: "图标对比度校正", es: "Corrección de contraste de iconos", de: "Kontrastkorrektur für Symbole", fr: "Correction du contraste des icônes", tr: "Simge kontrast düzeltmesi", tw: "圖示對比度校正", ko: "아이콘 대비 보정", uk: "Корекція контрасту значків", pl: "Korekcja kontrastu ikon"), crate::opt(Opt::NoIconContrast) == 0, || {
             flip(Opt::NoIconContrast);
             second::invalidate();

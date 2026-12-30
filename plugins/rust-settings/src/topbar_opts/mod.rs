@@ -87,6 +87,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (111, "topbar-record-autocopy.txt", false),
     (112, winrust_common::startmenu::IGNORE_DOUBLE_WIN_FILE, false),
     (113, "topbar-prtsc-primary.txt", false), // 1: PrtSc captures the primary display only (#3813)
+    (114, "topbar-small-symbols.txt", false), // 1: the Start logo and the status symbols follow the Icons percentage
 ];
 fn appdata_dir() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(PathBuf::from)
@@ -724,6 +725,14 @@ mod tests {
         assert!(editors::extra_flag_state(110).is_none());
         let taskbar = sections::rows_for(cards::TopbarView::Taskbar);
         assert!(taskbar.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(110))))));
+    }
+
+    #[test]
+    fn small_symbols_flag_defaults_off_and_is_next_to_the_icon_sizes() {
+        assert!(FLAGS.contains(&(114, "topbar-small-symbols.txt", false)));
+        assert!(editors::extra_flag_state(114).is_none());
+        let position = sections::rows_for(cards::TopbarView::Position);
+        assert!(position.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(114))))));
     }
 
     #[test]

@@ -67,6 +67,11 @@ pub fn glyph_px(setting: u32, app_px: i32, icons_pct: u8, scale: f32, slot: i32)
     Some(scaled_px(px, scale, slot))
 }
 
+/// `full` px of a Start logo or status symbol, shrunk to the Icons percentage when that option is on.
+pub fn symbol_px(full: i32, small: bool, icons_pct: u8) -> i32 {
+    if small { ((full * i32::from(icons_pct) + 50) / 100).max(1) } else { full }
+}
+
 /// The requested width includes the gap between the two tiles.
 pub fn start_tile(px: Option<i32>, gap: i32, original: i32) -> i32 {
     px.map_or(original, |width| (width / 2 - gap).max(1))
@@ -81,6 +86,17 @@ mod tests {
         for setting in [0, 1, 15, 21, 33, u32::MAX] {
             assert_eq!(navigation_px(setting, 1.0, 56), None);
         }
+    }
+
+    #[test]
+    fn symbols_keep_their_size_unless_the_small_option_is_on() {
+        for full in [5, 11, 16, 20, 21] {
+            assert_eq!(symbol_px(full, false, 50), full);
+            assert_eq!(symbol_px(full, true, 100), full);
+        }
+        assert_eq!([5, 11, 16, 20, 21].map(|v| symbol_px(v, true, 50)), [3, 6, 8, 10, 11]);
+        assert_eq!(symbol_px(1, true, 50), 1);
+        assert_eq!(symbol_px(0, true, 50), 1);
     }
 
     #[test]

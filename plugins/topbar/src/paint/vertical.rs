@@ -89,7 +89,7 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
         let c = tray_cell(0);
         glow(dc, TAPP, hot == TAPP, c, pal().bg, pal().hover, sc(8));
         let turn = hv(TF_KEY, IsWindowVisible(TRAYFLY.get()) != 0);
-        let chev_s = tray_grid::glyph_px_for_dpi(display_scale(), (tray_grid::metrics().glyph_box().1 / 2).max(5));
+        let chev_s = tray_grid::symbol_px((tray_grid::metrics().glyph_box().1 / 2).max(5));
         chevron(dc, (c.left + c.right) / 2, (c.top + c.bottom) / 2, chev_s, if left { 90.0 } else { 270.0 } + 180.0 * turn, mix(icon_ink(), pal().accent, turn));
     }
     SelectObject(dc, f_txt);

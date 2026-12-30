@@ -223,11 +223,10 @@ pub(super) fn fit_optical_rect(
 /// Draws a system status glyph fitted into the shared DPI-only grid box along its optical em-square axis.
 pub(crate) unsafe fn ink_glyph(dc: HDC, s: &str, cell: RECT, color: u32) -> (i32, i32) {
     let (bw, bh) = metrics().glyph_box();
-    let scale = display_scale();
     let cell_w = (cell.right - cell.left).max(1);
     let cell_h = (cell.bottom - cell.top).max(1);
-    let target_w = glyph_px_for_dpi(scale, bw).min(cell_w);
-    let target_h = glyph_px_for_dpi(scale, bh).min(cell_h);
+    let target_w = symbol_px(bw).min(cell_w);
+    let target_h = symbol_px(bh).min(cell_h);
     let ch = s.chars().next().unwrap_or('\0');
     let face = winrust_common::style::icon_face_for(ch);
     if let Some(mask) = measure_mask(face, ch)
@@ -236,7 +235,7 @@ pub(crate) unsafe fn ink_glyph(dc: HDC, s: &str, cell: RECT, color: u32) -> (i32
     {
         return (dst.right - dst.left, dst.bottom - dst.top);
     }
-    let fallback = fallback_glyph_font(face, glyph_px_for_dpi(scale, metrics().icon));
+    let fallback = fallback_glyph_font(face, symbol_px(metrics().icon));
     let old = SelectObject(dc, fallback);
     text(dc, s, cell, color, DT_CENTER);
     SelectObject(dc, old);

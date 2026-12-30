@@ -29,7 +29,7 @@ pub(crate) unsafe fn paint_system_h(dc: HDC, l: &Layout, hot: i32, top: i32, bot
         paint_language(dc, cell(tb.left, lw), pal().text);
     }
     let themed = opt(Opt::SystemIcons) != 0;
-    let icon_side = glyph_px_for_dpi(display_scale(), g.icon);
+    let icon_side = symbol_px(g.icon);
     let mut x = tb.left + lw;
     if nw > 0 {
         if !(themed && crate::status::themes::network(dc, x + nw / 2, mid, icon_side, pal().text)) {
@@ -98,7 +98,7 @@ pub(crate) unsafe fn paint_system_v(dc: HDC, sys: (i32, i32), hot: i32, lft: i32
         paint_language(dc, cell(sys.0, lw), pal().text);
     }
     let themed = opt(Opt::SystemIcons) != 0;
-    let icon_side = glyph_px_for_dpi(display_scale(), g.icon);
+    let icon_side = symbol_px(g.icon);
     let mut y = sys.0 + lw;
     if nw > 0 {
         if !(themed && crate::status::themes::network(dc, cx, y + nw / 2, icon_side, pal().text)) {

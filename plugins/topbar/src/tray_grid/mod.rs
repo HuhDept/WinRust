@@ -85,6 +85,11 @@ pub(crate) fn glyph_px_for_dpi(scale: f32, logical: i32) -> i32 {
     ((logical as f32 * scale).round() as i32).max(1)
 }
 
+/// A status symbol's length in physical pixels: its grid size, or the Icons percentage of it (`Opt::SmallSymbols`).
+pub(crate) fn symbol_px(logical: i32) -> i32 {
+    app_icon::symbol_px(glyph_px_for_dpi(display_scale(), logical), opt(Opt::SmallSymbols) != 0, i18n::style::icon_size())
+}
+
 /// Vertical offset that centers visible text ink (cap height to baseline) instead of the font's full line box.
 pub(crate) fn ink_text_dy(descent: i32, internal_leading: i32) -> i32 {
     (descent - internal_leading) / 2
