@@ -169,7 +169,7 @@ pub(crate) fn pages_for(build: impl Fn(usize) -> bool) -> Vec<Page> {
         Page { title: tr!("rust_settings.windows_update").into(), rows: rows(WU_PAGE, &wu_rows) },
         Page {
             title: tr!("rust_settings.personalization").into(),
-            rows: rows(PERSONAL_PAGE, &personalization_rows),
+            rows: rows(PERSONAL_PAGE, &personal_page_rows),
         },
         Page {
             title: tr!("rust_settings.wallpapers").into(),
@@ -226,12 +226,13 @@ pub(crate) fn page_visible(page: usize) -> bool {
     page_visible_with(page, topbar_installed())
 }
 
-fn personalization_rows() -> Vec<Row> {
+pub(crate) fn personal_page_rows() -> Vec<Row> {
     let head = |s: &str| Row::Header(s.into());
     let mut rows = look::appearance_rows();
     look::caelestia::sync_rows(&mut rows);
     rows.extend(look::colors::rows());
     rows.extend(look::transparency::rows());
+    rows.push(theme_builder::rows::entry_row());
     rows.push(head(tr!("rust_settings.winrust_bar_desktop")));
     rows.extend(look::personal_rows());
     rows.push(topbar_opts::tiler::row());
@@ -258,14 +259,13 @@ fn personalization_rows() -> Vec<Row> {
     ]);
     rows
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn personalization_sections_have_headers_in_order_and_keep_every_row() {
-        let rows = personalization_rows();
+        let rows = personal_page_rows();
         assert!(matches!(rows.first(), Some(Row::Header(_))));
         let headers: Vec<usize> = rows.iter().enumerate().filter_map(|(i, r)| matches!(r, Row::Header(_)).then_some(i)).collect();
         assert_eq!(headers.len(), 11);
@@ -276,6 +276,7 @@ mod tests {
             pos(|r| matches!(r, Row::Swatches(0) | Row::Info(..))),
             pos(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::TransparencyToggle(winrust_common::style::transparency::Part::Taskbar))))),
             pos(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::TransparencyToggle(winrust_common::style::transparency::Part::Settings))))),
+            pos(|r| matches!(r, Row::Item(_, _, Cmd::ThemeBuilder(theme_builder::Action::Open)))),
             pos(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::Aurora)))),
             pos(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::Terminal)))),
             pos(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Cycle(_, _, Op::Look(7))))),

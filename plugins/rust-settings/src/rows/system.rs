@@ -229,6 +229,7 @@ pub(crate) fn dynamic(page: usize, apps: &mut Option<Vec<ext::App>>) -> Option<V
             Some(APP.with_borrow(|a| apps_rows(list, &a.app_query, order)))
         }
         WU_PAGE => Some(wu_rows()),
+        PERSONAL_PAGE => theme_builder::is_open().then(theme_builder::rows::rows),
         DEFAULT_APPS_PAGE => Some(default_apps::rows()),
         TOPBAR_PAGE => Some(topbar_opts::rows()),
         MENU_PAGE => Some(menu_rows()),

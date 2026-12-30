@@ -33,6 +33,8 @@ pub(super) unsafe fn paint_bar(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32) {
                 Prompt::EapPass(n, _) => trf!("rust_settings.password_for", n.ssid),
                 Prompt::Key(n, true) => trf!("rust_settings.password_for_empty_open", n.ssid),
                 Prompt::Key(n, false) => trf!("rust_settings.password_for", n.ssid),
+                Prompt::ThemeName(_) => t!("Название темы для сохранения", "Theme name to save", ar: "اسم السمة للحفظ", ja: "保存するテーマ名", pt: "Nome do tema para salvar", zh: "要保存的主题名称", cs: "Název motivu k uložení", es: "Nombre del tema para guardar", de: "Designname zum Speichern", fr: "Nom du thème à enregistrer", tr: "Kaydedilecek tema adı", tw: "要儲存的佈景主題名稱", ko: "저장할 테마 이름", uk: "Назва теми для збереження", pl: "Nazwa motywu do zapisania").into(),
+                Prompt::ThemeImport => t!("Вставьте код WINRUST-LOOK-1", "Paste WINRUST-LOOK-1 code", ar: "الصق رمز WINRUST-LOOK-1", ja: "WINRUST-LOOK-1 コードを貼り付け", pt: "Cole o código WINRUST-LOOK-1", zh: "粘贴 WINRUST-LOOK-1 代码", cs: "Vložte kód WINRUST-LOOK-1", es: "Pega el código WINRUST-LOOK-1", de: "WINRUST-LOOK-1-Code einfügen", fr: "Collez le code WINRUST-LOOK-1", tr: "WINRUST-LOOK-1 kodunu yapıştırın", tw: "貼上 WINRUST-LOOK-1 代碼", ko: "WINRUST-LOOK-1 코드 붙여넣기", uk: "Вставте код WINRUST-LOOK-1", pl: "Wklej kod WINRUST-LOOK-1").into(),
             };
             let mut label = RECT { left: r.left + p(18), right: e.left - p(14), ..r };
             if matches!(pr, Prompt::Ipv4(_) | Prompt::CtxCustom) || matches!((pr, &a.msg), (Prompt::Dns(_), Some(_))) {

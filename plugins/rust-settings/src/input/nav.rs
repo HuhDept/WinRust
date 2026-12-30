@@ -113,6 +113,10 @@ pub(crate) unsafe fn goto(hwnd: HWND, i: usize) {
             if i == TOPBAR_PAGE {
                 topbar_opts::go_cards();
             }
+            if theme_builder::is_open() {
+                theme_builder::actions::close();
+                if let Some(p) = a.pages.get_mut(PERSONAL_PAGE) { p.rows = personal_page_rows(); }
+            }
         });
         if bt::picker_open() { bt::fold(); }
         fill(i);
@@ -171,10 +175,21 @@ pub(crate) unsafe fn close_subview(hwnd: HWND) -> bool {
             topbar_opts::close_view();
             return true;
         }
+        if a.page == PERSONAL_PAGE && theme_builder::is_open() {
+            theme_builder::actions::close();
+            return true;
+        }
         false
     });
     if closed {
-        APP.with_borrow_mut(|a| { (a.scroll, a.hover, a.armed) = (0, None, None); });
+        let restore_personal = APP.with_borrow(|a| a.page == PERSONAL_PAGE && !theme_builder::is_open());
+        let rebuilt = restore_personal.then(personal_page_rows);
+        APP.with_borrow_mut(|a| {
+            if let Some(rows) = rebuilt {
+                if let Some(p) = a.pages.get_mut(PERSONAL_PAGE) { p.rows = rows; }
+            }
+            (a.scroll, a.hover, a.armed) = (0, None, None);
+        });
         unsafe {
             refresh_page(hwnd);
             InvalidateRect(hwnd, null(), 0);

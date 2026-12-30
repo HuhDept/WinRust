@@ -8,7 +8,7 @@ mod appearance;
 pub(crate) mod caelestia;
 pub(crate) mod colors;
 pub(crate) mod transparency;
-pub(crate) use appearance::{Appearance, appearance_rows};
+pub(crate) use appearance::{Appearance, appearance_rows, colors_locked};
 
 /// The gallery: GALLERY_COLS cards a line, each line two rows tall.
 pub(super) const GALLERY_COLS: usize = 4;
@@ -230,7 +230,7 @@ fn shown() -> [u32; SWATCHES] {
     [p.bg, p.line, p.hover, p.active, p.accent, p.text, p.dim, st::icon_ink()]
 }
 
-fn color_name(i: usize) -> &'static str {
+pub(crate) fn color_name(i: usize) -> &'static str {
     match i {
         0 => tr!("rust_settings.background"),
         1 => tr!("rust_settings.lines"),

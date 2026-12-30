@@ -159,7 +159,7 @@ impl ScrollArea {
 
 /// Return to the compact list or the parent of a nested page.
 pub(super) fn show_back(a: &App) -> bool {
-    !a.home && (mini::back() || (a.page == BT_PAGE && bt::picker_open()) || (a.page == SECURITY_PAGE && !security::is_home()) || (a.page == TOPBAR_PAGE && !topbar_opts::is_home()))
+    !a.home && (mini::back() || (a.page == BT_PAGE && bt::picker_open()) || (a.page == SECURITY_PAGE && !security::is_home()) || (a.page == TOPBAR_PAGE && !topbar_opts::is_home()) || (a.page == PERSONAL_PAGE && theme_builder::is_open()))
 }
 
 pub(super) fn back_rect(cw: i32, dpi: i32) -> RECT {

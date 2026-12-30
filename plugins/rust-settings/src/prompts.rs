@@ -28,6 +28,8 @@ pub(super) unsafe fn open_prompt(hwnd: HWND, pr: Prompt) {
             Prompt::EapUser(_) => 64,
             Prompt::HotName => 32,
             Prompt::HotPass => 63,
+            Prompt::ThemeName(_) => 64,
+            Prompt::ThemeImport => 1024,
             _ => 128,
         };
         let mut rc: RECT = std::mem::zeroed();
@@ -41,7 +43,7 @@ pub(super) unsafe fn open_prompt(hwnd: HWND, pr: Prompt) {
         }
         SendMessageW(ed, WM_SETFONT, font as usize, 0);
         SendMessageW(ed, EM_LIMITTEXT, limit, 0);
-        if let Prompt::Dns(prefill) | Prompt::Ipv4(prefill) = &pr
+        if let Prompt::Dns(prefill) | Prompt::Ipv4(prefill) | Prompt::ThemeName(prefill) = &pr
             && !prefill.is_empty() {
                 SetWindowTextW(ed, wide(prefill).as_ptr());
                 SendMessageW(ed, EM_SETSEL, 0, -1);
@@ -56,7 +58,7 @@ pub(super) unsafe fn open_prompt(hwnd: HWND, pr: Prompt) {
 /// The field's text; the buffer it passed through is wiped (it may be a password).
 pub(super) unsafe fn edit_text(ed: isize) -> String {
     unsafe {
-        let mut buf = vec![0u16; 320];
+        let mut buf = vec![0u16; 1088];
         let n = GetWindowTextW(ed as HWND, buf.as_mut_ptr(), buf.len() as i32).max(0) as usize;
         let s = String::from_utf16_lossy(&buf[..n]);
         buf.fill(0);
@@ -184,6 +186,14 @@ pub(super) unsafe fn submit_prompt(hwnd: HWND) {
                     APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::Ipv4(prefill)), Some(m)));
                     SendMessageW(ed as HWND, EM_SETSEL, 0, -1);
                 }
+            },
+            Some(Prompt::ThemeName(prefill)) => match theme_builder::actions::submit_save(&s) {
+                Ok(msg) => { close_prompt(hwnd); APP.with_borrow_mut(|a| a.msg = Some(msg)); refresh_page(hwnd); }
+                Err(m) => { APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::ThemeName(prefill)), Some(m))); SendMessageW(ed as HWND, EM_SETSEL, 0, -1); }
+            },
+            Some(Prompt::ThemeImport) => match theme_builder::actions::submit_import(&s) {
+                Ok(msg) => { close_prompt(hwnd); APP.with_borrow_mut(|a| a.msg = Some(msg)); refresh_page(hwnd); }
+                Err(m) => { APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::ThemeImport), Some(m))); SendMessageW(ed as HWND, EM_SETSEL, 0, -1); }
             },
             None => {}
         }

@@ -238,6 +238,8 @@ IFEO üzerinden Not Defteri, Hesap Makinesi, regedit, Olay Görüntüleyicisi, A
 
 Rust ile yazılmış Ayarlar uygulaması şu seçenekleri sunar.
 
+**Tema oluşturucu:** Kişiselleştirme altında temel stil, çubuk opaklığı, özel renkler, köşeler, arayüz yazı tipi, Aurora arka planı, simge çeşidi ve araç temasını canlı önizlemeli taslakta düzenleyip uygulayabilir, `themes.txt` dosyasına kaydedebilir veya `WINRUST-LOOK-1:` kodlarıyla paylaşabilir/içe aktarabilirsiniz.
+
 **WinRust görünümlü terminal:** Kişiselleştirme sayfasındaki anahtar, Windows Terminal’de cmd ve PowerShell’e stilinizin renklerini verir ve cmd açılınca logo ile sistem özeti gösterilir (AutoRun değeriyle; anahtarı kapatmak onu kaldırır).
 
 - Çözünürlük, yenileme hızı, gece ışığı, ekranları sürükleyerek düzenleme, ses düzeyi, uygulama başına ses ve cihaz seçimi, güç planı, sürücü alanı ve (`topbar` kuruluysa) **Topbar** ayarları.

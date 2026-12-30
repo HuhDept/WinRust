@@ -18,7 +18,7 @@ pub(super) fn label(row: &Row) -> Option<&str> {
         Row::Hint(inner, _) => label(inner),
         Row::Reveal(_, shown, inner) => shown.then(|| label(inner)).flatten(),
         Row::PowerOrder => Some(topbar_opts::position_ui::power_order_title()),
-        Row::Detail(_) | Row::Arrange(_) | Row::Styles(_) | Row::Walls(..) | Row::Swatches(_) | Row::Preview(_) | Row::BarPreview(..) | Row::BarPosition(_) | Row::BarMenuItem(..) => None,
+        Row::Detail(_) | Row::Arrange(_) | Row::Styles(_) | Row::Walls(..) | Row::Swatches(_) | Row::Preview(_) | Row::ThemePreview(_) | Row::BarPreview(..) | Row::BarPosition(_) | Row::BarMenuItem(..) => None,
     }
 }
 
