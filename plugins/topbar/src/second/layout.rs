@@ -218,10 +218,21 @@ pub(super) unsafe fn slots_for(w: HWND, width: i32, list: &[usize], side: i32) -
     if edge_of(w).is_vert() {
         return fit::side_slots(width, list.len(), side, bar_gap(), icon_px(), icon_air(), sc(16), i18n::style::align_left());
     }
-    if !crate::bar_labels() || (!crate::uncombine() && !crate::labeled_combined()) {
+    if !crate::bar_labels() || (!crate::uncombine() && !crate::labeled_combined() && !crate::xp_wide_apps()) {
         // Match the primary bar's icon-only buttons, with room measured on this monitor.
         let pitch = fit::compact_width(icon_px(), icon_air());
-        return row_slots(width, list.len(), bar_gap(), sc(16), pitch, side, i18n::style::align_left());
+        let mut out = row_slots(width, list.len(), bar_gap(), sc(16), pitch, side, i18n::style::align_left());
+        if list.first() == Some(&0) && !out.is_empty() {
+            let sw = crate::paint::start_button_width(out[0].1);
+            let extra = (sw - out[0].1).max(0);
+            if extra > 0 {
+                out[0].1 = sw;
+                for s in out.iter_mut().skip(1) {
+                    s.0 += extra;
+                }
+            }
+        }
+        return out;
     }
     let gap = sc(2); // Keep the existing gap for labeled buttons.
     let own = crate::opt(crate::Opt::OwnMonitor) != 0;
@@ -238,14 +249,21 @@ pub(super) unsafe fn slots_for(w: HWND, width: i32, list: &[usize], side: i32) -
     let compact_n = labeled.len() as i32 - labeled_n;
     let avail = (width - side - 2 * gap).max(1);
     let (icon_min, icon_max, label_max) = bar_button_limits(); // the main bar's, so both follow the style and bar size
-    let (bw, lw) = crate::compute_widths(avail, gap, compact_n, labeled_n, icon_min, icon_max, label_max, false);
-    let row_w = compact_n * bw + labeled_n * lw + (labeled.len() as i32 - 1).max(0) * gap;
+    let has_start = list.first() == Some(&0);
+    let start_w = if has_start { crate::paint::start_button_width(icon_max) } else { 0 };
+    let start_extra = if has_start { (start_w - icon_max).max(0) } else { 0 };
+    let (bw, lw) = crate::compute_widths((avail - start_extra).max(1), gap, compact_n, labeled_n, icon_min, icon_max, label_max, false);
+    let start_w = if has_start { crate::paint::start_button_width(bw) } else { 0 };
+    let start_extra = if has_start { (start_w - bw).max(0) } else { 0 };
+    let row_w = compact_n * bw + labeled_n * lw + start_extra + (labeled.len() as i32 - 1).max(0) * gap;
     let right_limit = width - side - gap - row_w;
-    let mut cur = if i18n::style::align_left() { gap } else { ((width - row_w) / 2).min(right_limit).max(gap) };
+    let flush_xp = has_start && i18n::style::align_left() && crate::paint::is_xp_start_pill();
+    let mut cur = if flush_xp { 0 } else if i18n::style::align_left() { gap } else { ((width - row_w) / 2).min(right_limit).max(gap) };
     labeled
         .into_iter()
-        .map(|on| {
-            let w_i = if on { lw } else { bw };
+        .enumerate()
+        .map(|(idx, on)| {
+            let w_i = if idx == 0 && has_start { start_w } else if on { lw } else { bw };
             let out = (cur, w_i);
             cur += w_i + gap;
             out

@@ -179,6 +179,7 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
     let list = shown(hwnd);
     let (side, kept) = right(hwnd);
     let slots = slots_for(hwnd, cr.bottom, &list, side.width());
+    let bp = i18n::style::bar_pal();
     let rad = bar_btn_rad();
     let extra = is_extra(hwnd);
 
@@ -193,15 +194,15 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
             let att = !act && flash_phase() && flashing_in(&b.wins);
             hv(i as i32, hot == i as i32); // under the active or flashing colour too, or an old hover would fade out after it
             if att {
-                fill(dc, r, mix(pal().bg, pal().accent, 0.4), rad);
+                fill(dc, r, mix(bp.bg, bp.accent, 0.4), rad);
             } else if act {
-                fill(dc, r, mix(pal().active, pal().accent, 0.12), rad);
+                fill(dc, r, mix(bp.active, bp.accent, 0.12), rad);
             } else {
                 let rest = crate::paint::side_button_bg(titles && i != 0 && !away && !b.wins.is_empty());
-                if rest != pal().bg {
+                if rest != bp.bg {
                     fill(dc, r, rest, rad);
                 }
-                glow(dc, i as i32, hot == i as i32, r, rest, pal().hover, rad);
+                glow(dc, i as i32, hot == i as i32, r, rest, bp.hover, rad);
             }
             if i == 0 {
                 crate::paint::start_logo(dc, r, hv(0, hot == 0), 0.0);
@@ -221,7 +222,7 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
                 task_icon(dc, ic, lft + pl, mid - full / 2, full, att, &b.wins);
                 if !away && !b.wins.is_empty() {
                     let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
-                    let tc = if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
+                    let tc = if act || att { bp.text } else if min { mix(bp.dim, bp.text, 0.3) } else { mix(bp.text, bp.dim, 0.15) };
                     SelectObject(dc, f_txt);
                     text(dc, &b.title, RECT { left: lft + pl + full + gl, right: rgt - pl, ..r }, tc, DT_LEFT);
                 }
@@ -233,7 +234,7 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
             if !away && !b.wins.is_empty() {
                 let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                 let pl = if act { sc(18) } else { sc(6) };
-                let col = if act || att { pal().accent } else if min { mix(pal().dim, pal().bg, 0.45) } else { pal().dim };
+                let col = if act || att { bp.accent } else if min { mix(bp.dim, bp.bg, 0.45) } else { bp.dim };
                 let px = if left { sc(1) } else { cr.right - sc(4) };
                 app_mark(dc, RECT { left: px, top: mid - pl / 2, right: px + sc(3), bottom: mid + pl / 2 }, bh, &b.wins, col, act || att, true);
             }
@@ -245,15 +246,15 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
 
     if side.width() > 0 && crate::opt(crate::Opt::NoTrayLine) == 0 {
         let sep_y = cr.bottom - side.width() - sc(if titles { 5 } else { 3 });
-        fill(dc, RECT { left: cx - sc(9), top: sep_y, right: cx + sc(9), bottom: sep_y + 1 }, pal().line, 0);
+        fill(dc, RECT { left: cx - sc(9), top: sep_y, right: cx + sc(9), bottom: sep_y + 1 }, bp.line, 0);
     }
 
     if side.tray {
         let cell = |k| tray_cell(cr, &side, k);
         let c0 = cell(0);
-        glow(dc, TAPP, hot == CHEV, c0, pal().bg, tray::hover::color(), sc(8));
+        glow(dc, TAPP, hot == CHEV, c0, bp.bg, tray::hover::color(), sc(8));
         let chev_s = crate::tray_grid::glyph_px_for_dpi(crate::display_scale(), (crate::tray_grid::metrics().glyph_box().1 / 2).max(5));
-        chevron(dc, (c0.left + c0.right) / 2, (c0.top + c0.bottom) / 2, chev_s, if left { 90.0 } else { 270.0 }, if titles { icon_ink() } else { pal().dim });
+        chevron(dc, (c0.left + c0.right) / 2, (c0.top + c0.bottom) / 2, chev_s, if left { 90.0 } else { 270.0 }, if titles { i18n::style::bar_icon_ink() } else { bp.dim });
         let size = sc(crate::tray::tray_px());
         TAPPS.with_borrow(|t| {
             for (k, &i) in kept.iter().enumerate() {
@@ -275,7 +276,7 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
 
     if side.clock {
         let cb = crate::paint::side_clock_rect(cr.right, cr.bottom - side.clock_w, cr.bottom - sc(6), titles, sc(crate::paint::NARROW_PAD_X), sc(6));
-        glow(dc, CLOCK, hot == CLOCK, cb, pal().bg, tray::hover::color(), sc(8));
+        glow(dc, CLOCK, hot == CLOCK, cb, bp.bg, tray::hover::color(), sc(8));
         crate::paint::paint_vert_clock(dc, cb, f_bold, f_small);
     }
 }

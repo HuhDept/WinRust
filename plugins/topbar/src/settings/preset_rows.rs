@@ -20,9 +20,10 @@ pub(super) const START_CHOICES: [Option<StartMenuKind>; 5] = [
     Some(StartMenuKind::Metro),
 ];
 
-pub(super) const START_LOGO_CHOICES: [Option<StartLogoKind>; 8] = [
+pub(super) const START_LOGO_CHOICES: [Option<StartLogoKind>; 9] = [
     None,
     Some(StartLogoKind::Win11),
+    Some(StartLogoKind::Win8Perspective),
     Some(StartLogoKind::Win7Orb),
     Some(StartLogoKind::WinXpPill),
     Some(StartLogoKind::Win98Flag),
@@ -32,6 +33,7 @@ pub(super) const START_LOGO_CHOICES: [Option<StartLogoKind>; 8] = [
 ];
 
 pub(super) const START_PILL_TEXT_CHOICES: [Option<bool>; 3] = [None, Some(true), Some(false)];
+pub(super) const START_HOT_CORNER_CHOICES: [Option<bool>; 3] = [None, Some(false), Some(true)];
 
 pub(super) const TASKBAR_APPS_CHOICES: [Option<TaskbarAppsStyle>; 3] = [
     None,
@@ -72,12 +74,21 @@ fn start_logo_label(v: Option<StartLogoKind>) -> String {
     match v {
         None => status_label(false).into(),
         Some(StartLogoKind::Win11) => "Windows 11".into(),
+        Some(StartLogoKind::Win8Perspective) => "Windows 8 / 10".into(),
         Some(StartLogoKind::Win7Orb) => "Windows 7 Orb".into(),
         Some(StartLogoKind::WinXpPill) => "Windows XP".into(),
         Some(StartLogoKind::Win98Flag) => "Windows 98".into(),
         Some(StartLogoKind::Mac) => "Mac".into(),
         Some(StartLogoKind::Terminal) => "Terminal".into(),
         Some(StartLogoKind::Minimal) => "Minimal".into(),
+    }
+}
+
+fn start_hot_corner_label(v: Option<bool>) -> String {
+    match v {
+        None => status_label(false).into(),
+        Some(false) => t!("Всегда видна", "Always visible", es: "Siempre visible", de: "Immer sichtbar", fr: "Toujours visible", zh: "始终显示", tw: "永遠顯示", uk: "Завжди видима").into(),
+        Some(true) => t!("Скрыта (горячий угол Win8)", "Hidden (Win8 hot corner)", es: "Oculto (esquina activa Win8)", de: "Ausgeblendet (Win8-Ecke)", fr: "Masqué (coin actif Win8)", zh: "隐藏（Win8 热角）", tw: "隱藏（Win8 熱角）", uk: "Прихована (гарячий кут Win8)").into(),
     }
 }
 
@@ -117,6 +128,11 @@ pub(super) fn apply_start_pill_text_choice(ov: &mut UserOverrides, val: Option<b
     ov.start_pill_show_text = val;
 }
 
+/// Pure helper: applies a `start_button_hot_corner` selector choice to `UserOverrides`.
+pub(super) fn apply_start_hot_corner_choice(ov: &mut UserOverrides, val: Option<bool>) {
+    ov.start_button_hot_corner = val;
+}
+
 /// Pure helper: applies a `TaskbarAppsStyle` selector choice to `UserOverrides`.
 pub(super) fn apply_taskbar_apps_choice(ov: &mut UserOverrides, val: Option<TaskbarAppsStyle>) {
     ov.taskbar_apps_style = val;
@@ -137,7 +153,7 @@ pub(super) fn active_override_count(ov: &UserOverrides, has_custom_colors: bool)
         corners, font, icon_look, allow_app_light_dark_toggle, side, layout_mode, tools_placement,
         label_combine, taskbar_apps_style, search_mode, align_left, start_left, floating, float_over_fullscreen,
         dock_reserves_space, gear_on_bar, show_desktop_sliver, start_mode, start_logo,
-        start_pill_show_text, start_orb_protrude,
+        start_pill_show_text, start_orb_protrude, start_button_hot_corner,
         show_favorites, show_recent, show_links, show_vpn_tile, dock_shelf, desktop_frame,
         island_dashboard, use_native_window_frame, material_tier, era_variant
     );
@@ -151,6 +167,7 @@ pub(super) unsafe fn rows() -> Vec<Row> {
     let start_opts: Vec<_> = START_CHOICES.iter().map(|&v| (v, start_label(v))).collect();
     let start_logo_opts: Vec<_> = START_LOGO_CHOICES.iter().map(|&v| (v, start_logo_label(v))).collect();
     let start_pill_text_opts: Vec<_> = START_PILL_TEXT_CHOICES.iter().map(|&v| (v, start_pill_text_label(v))).collect();
+    let start_hot_corner_opts: Vec<_> = START_HOT_CORNER_CHOICES.iter().map(|&v| (v, start_hot_corner_label(v))).collect();
     let taskbar_apps_opts: Vec<_> = TASKBAR_APPS_CHOICES.iter().map(|&v| (v, taskbar_apps_label(v))).collect();
     let count = active_override_count(&ov, st::custom_colors().is_some());
     let reset_hint = if count > 0 {
@@ -202,6 +219,17 @@ pub(super) unsafe fn rows() -> Vec<Row> {
                 unsafe { relook(true) };
             },
         ).hint(status_label(ov.start_pill_show_text.is_some())),
+        choice(
+            t!("Видимость кнопки «Пуск»", "Start button visibility", es: "Visibilidad del botón Inicio", de: "Sichtbarkeit der Start-Schaltfläche", fr: "Visibilité du bouton Démarrer", zh: "开始按钮可见性", tw: "開始按鈕顯示方式", uk: "Видимість кнопки «Пуск»"),
+            &start_hot_corner_opts,
+            ov.start_button_hot_corner,
+            |v| {
+                let _ = st::try_update_overrides(|o| apply_start_hot_corner_choice(o, v));
+                st::broadcast();
+                second::invalidate();
+                unsafe { relook(true) };
+            },
+        ).hint(status_label(ov.start_button_hot_corner.is_some())),
         choice(
             t!("Кнопки приложений на панели", "Taskbar app buttons", es: "Botones de apps en barra", de: "Taskleisten-App-Schaltflächen", fr: "Boutons d’applications", zh: "任务栏应用按钮", tw: "工作列應用程式按鈕", uk: "Кнопки програм на панелі"),
             &taskbar_apps_opts,

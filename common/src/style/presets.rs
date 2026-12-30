@@ -63,6 +63,7 @@ fn default_preset(style: Style, light: bool) -> ThemePreset {
             logo: StartLogoKind::Win11,
             start_pill_show_text: true,
             start_orb_protrude: false,
+            start_button_hot_corner: false,
             show_favorites: true,
             show_recent: true,
             show_links: true,
@@ -225,9 +226,11 @@ pub fn preset_for(style: Style) -> ThemePreset {
             let mut p = default_preset(style, true);
             p.surface.bar_surface = BarSurfaceKind::Win7Aero;
             p.surface.window_chrome = ChromeKind::Win7Gloss;
+            p.surface.bar_opacity = 80;
             p.chrome.icon_look = IconLook::Aero7;
             p.bar.tools_placement = ToolsPlacement::Win7Dropdown;
-            p.bar.label_combine = LabelCombineMode::Titles;
+            p.bar.label_combine = LabelCombineMode::Icons;
+            p.bar.taskbar_apps_style = TaskbarAppsStyle::IconOnly;
             p.bar.align_left = Some(true);
             p.bar.start_left = true;
             p.bar.gear_on_bar = false;
@@ -236,7 +239,7 @@ pub fn preset_for(style: Style) -> ThemePreset {
             p.start.logo = StartLogoKind::Win7Orb;
             p
         }
-        Style::Win8Classic | Style::Win81Classic => {
+        Style::Win8Classic => {
             let mut p = default_preset(style, true);
             p.surface.bar_surface = BarSurfaceKind::Solid;
             p.chrome.corners = CornerMode::Square;
@@ -244,6 +247,19 @@ pub fn preset_for(style: Style) -> ThemePreset {
             p.bar.start_left = true;
             p.bar.show_desktop_sliver = true;
             p.start.mode = StartMenuKind::Metro;
+            p.start.logo = StartLogoKind::Win8Perspective;
+            p.start.start_button_hot_corner = true;
+            p
+        }
+        Style::Win81Classic => {
+            let mut p = default_preset(style, true);
+            p.surface.bar_surface = BarSurfaceKind::Solid;
+            p.chrome.corners = CornerMode::Square;
+            p.bar.align_left = Some(true);
+            p.bar.start_left = true;
+            p.bar.show_desktop_sliver = true;
+            p.start.mode = StartMenuKind::Metro;
+            p.start.logo = StartLogoKind::Win8Perspective;
             p
         }
         Style::Win10Classic => {
@@ -252,6 +268,7 @@ pub fn preset_for(style: Style) -> ThemePreset {
             p.bar.align_left = Some(true);
             p.bar.start_left = true;
             p.bar.show_desktop_sliver = true;
+            p.start.logo = StartLogoKind::Win8Perspective;
             p
         }
         Style::Win11Classic => {
