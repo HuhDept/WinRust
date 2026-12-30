@@ -20,9 +20,9 @@ impl MenuTarget {
             Self::FolderBg(dir) => unsafe { folder_bg_context_menu(hwnd, dir) },
         }
     }
-    fn query_flags(&self, shift: bool) -> u32 {
+    fn query_flags(&self, _shift: bool) -> u32 {
         let base = match self { Self::Selection(_) => CMF_NORMAL, Self::FolderBg(_) => CMF_NORMAL | CMF_EXPLORE };
-        if shift { base | CMF_EXTENDEDVERBS } else { base }
+        base | CMF_EXTENDEDVERBS
     }
     fn extra_at_bottom(&self) -> bool { matches!(self, Self::FolderBg(_)) }
     fn intercept_properties(&self) -> bool {
@@ -626,5 +626,16 @@ mod menu_hang_tests {
             assert!(verbs.iter().any(|v| v == "edit"), "missing edit verb: {verbs:?}");
             assert!(verbs.iter().any(|v| v == "properties"), "missing properties verb: {verbs:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod query_flags_tests {
+    use super::*;
+
+    #[test]
+    fn query_flags_always_extended() {
+        assert!((MenuTarget::Selection(vec![]).query_flags(false) & CMF_EXTENDEDVERBS) != 0);
+        assert!((MenuTarget::FolderBg(std::path::PathBuf::new()).query_flags(false) & CMF_EXTENDEDVERBS) != 0);
     }
 }
