@@ -19,9 +19,10 @@ pub(super) fn navigation_origin(chosen: bool, selected: usize, total: usize, wp:
 }
 
 pub(in crate::fly) fn move_start_sel(w: i32, wp: usize) -> bool {
-    // Win7: single-column linear list — Down/Up/Left/Right all move by one row.
-    if crate::start_win7() {
-        let (_, total) = win7_rows();
+    // Win7 / XP: single-column linear list — Down/Up/Left/Right all move by one row.
+    if crate::start_win7() || crate::start_xp() {
+        let is_xp = crate::start_xp();
+        let (_, total) = if is_xp { xp::xp_rows() } else { win7_rows() };
         if total == 0 {
             return false;
         }
@@ -35,19 +36,23 @@ pub(in crate::fly) fn move_start_sel(w: i32, wp: usize) -> bool {
         SEL.set(next);
         // Scroll to keep the selected row in view (logical px; the list ends at the real panel height).
         let (_, h) = size(Kind::Start);
-        let avail = win7::rows_avail(h);
-        let row_top = win7::TOP_MARGIN + next as i32 * win7::ROW_H;
-        let row_bottom = row_top + win7::ROW_H;
+        let (top_m, row_h, avail, max_s) = if is_xp {
+            (xp::HEADER_H + xp::PAD_Y, xp::ROW_H, xp::left_rows_avail(h), xp::left_max_scroll(h, total))
+        } else {
+            (win7::TOP_MARGIN, win7::ROW_H, win7::rows_avail(h), win7::max_scroll(h, total))
+        };
+        let row_top = top_m + next as i32 * row_h;
+        let row_bottom = row_top + row_h;
         let sy = SCROLL_Y.get();
-        let vp_top = win7::TOP_MARGIN + sy;
+        let vp_top = top_m + sy;
         let vp_bottom = vp_top + avail;
         let mut next_sy = sy;
         if row_top < vp_top {
-            next_sy = (row_top - win7::TOP_MARGIN).max(0);
+            next_sy = (row_top - top_m).max(0);
         } else if row_bottom > vp_bottom {
-            next_sy = (row_bottom - avail - win7::TOP_MARGIN).max(0);
+            next_sy = (row_bottom - avail - top_m).max(0);
         }
-        SCROLL_Y.set(next_sy.clamp(0, win7::max_scroll(h, total)));
+        SCROLL_Y.set(next_sy.clamp(0, max_s));
         return true;
     }
     let dir = match wp as u16 {
@@ -77,9 +82,9 @@ pub(in crate::fly) fn move_start_sel(w: i32, wp: usize) -> bool {
     true
 }
 pub(in crate::fly) unsafe fn activate_start_sel(w: i32) -> bool {
-    // Win7: sel is a row index (0..N in the left-column linear list).
-    if crate::start_win7() {
-        let (pin_n, total) = win7_rows();
+    // Win7 / XP: sel is a row index (0..N in the left-column linear list).
+    if crate::start_win7() || crate::start_xp() {
+        let (pin_n, total) = if crate::start_xp() { xp::xp_rows() } else { win7_rows() };
         if total == 0 {
             return false;
         }

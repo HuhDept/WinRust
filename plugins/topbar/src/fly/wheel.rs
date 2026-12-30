@@ -90,6 +90,15 @@ pub(super) unsafe fn wheel_start(hw: HWND, delta: i16) {
             SCROLL.set(next);
             InvalidateRect(hw, null(), 0);
         }
+    } else if crate::start_xp() {
+        let px = start_wheel_px(delta);
+        if px == 0 { return; }
+        let next = apply_scroll_y(SCROLL_Y.get(), px, xp_max_scroll());
+        if next != SCROLL_Y.get() {
+            SCROLL_Y.set(next);
+            clear_tile_glide();
+            InvalidateRect(hw, null(), 0);
+        }
     } else if crate::start_win7() && !(OPEN_PIN_GROUP.get().is_some() && QUERY.with_borrow(|q| q.is_empty())) {
         let px = start_wheel_px(delta);
         if px == 0 {

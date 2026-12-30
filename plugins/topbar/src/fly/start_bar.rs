@@ -21,7 +21,10 @@ fn bar(content_h: Option<i32>) -> Option<(Bar, i32)> {
         return None;
     }
     let (w, h) = size(Kind::Start);
-    let (top, view, max, page, right) = if crate::start_win7() {
+    let (top, view, max, page, right) = if crate::start_xp() {
+        let view = xp::left_rows_avail(h);
+        (xp::HEADER_H + xp::PAD_Y, view, xp_max_scroll(), view, xp::LEFT_W)
+    } else if crate::start_win7() {
         let view = win7::rows_avail(h);
         (win7::TOP_MARGIN, view, win7_max_scroll(), view, win7::list_end())
     } else if crate::start_mac() {
