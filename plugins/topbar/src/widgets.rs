@@ -28,7 +28,7 @@ pub(crate) fn mod_lines() -> Vec<String> {
 
 /// The width one mod widget line takes in the island: its parts' content or its text, in px.
 pub(crate) unsafe fn island_line_width(dc: HDC, f: HFONT, line: &str) -> i32 {
-    match winrust_common::mods::parts::decode(line) {
+    match winrust_common::mods::parts::decode_styled(line) {
         Some(p) => draw::content_width(dc, f, &p),
         None => text_size(dc, f, line).0,
     }
@@ -37,9 +37,32 @@ pub(crate) unsafe fn island_line_width(dc: HDC, f: HFONT, line: &str) -> i32 {
 /// Paints one mod widget line in the island's colours (`pill`: the badge under it, `ink`: its texts and shapes).
 pub(crate) unsafe fn island_paint(dc: HDC, f: HFONT, line: &str, r: RECT, pill: u32, ink: u32) {
     SelectObject(dc, f);
-    match winrust_common::mods::parts::decode(line) {
+    match winrust_common::mods::parts::decode_styled(line) {
         Some(p) => draw::pill_colors(dc, f, &p, r, pill, ink),
         None => text(dc, line, r, ink, DT_LEFT),
+    }
+}
+
+/// Logical width (at 1.0 zoom) needed by the clock plus every mod widget pill in the minimized Dynamic Island.
+pub(crate) fn island_compact_logical_width() -> f32 {
+    let lines = mod_lines();
+    if lines.is_empty() {
+        return 0.0;
+    }
+    let scale = display_scale().max(0.5);
+    unsafe {
+        let [_, f_small, _, _] = bar_fonts();
+        let dc = CreateCompatibleDC(null_mut());
+        let mut w_px = 0i32;
+        for (i, line) in lines.iter().enumerate() {
+            if i > 0 {
+                w_px += sc(4);
+            }
+            w_px += island_line_width(dc, f_small, line) + sc(12);
+        }
+        DeleteDC(dc);
+        // 68 logical px for clock + left/right padding + measured mod pills
+        (68.0 + w_px as f32 / scale + 14.0).clamp(220.0, 660.0)
     }
 }
 use net::{NetUnit, Rates, format_rate, net_octets, rates};
@@ -225,7 +248,7 @@ fn slots(dc: HDC, f: HFONT, t: &[String]) -> Vec<i32> {
     let widths = latched(&mut all, cell, t.len());
     for (i, s) in t.iter().enumerate() {
         let sam = sample(s);
-        let want = if let Some(p) = winrust_common::mods::parts::decode(s) {
+        let want = if let Some(p) = winrust_common::mods::parts::decode_styled(s) {
             (unsafe { draw::content_width(dc, f, &p) }) + 2 * sc(PAD)
         } else if sam.contains('\n') {
             sam.lines().map(|l| unsafe { text_size(dc, f, l).0 }).max().unwrap_or(0) + 2 * sc(PAD)
@@ -272,7 +295,7 @@ pub(crate) unsafe fn paint_for(dc: HDC, x0: i32, top: i32, bot: i32, glass: bool
         let pill = mix(pal().bg, pal().hover, 0.8);
         if glass { crate::mac::wash(dc, r, 0.1, sc(8)); } else if alpha == 255 { fill(dc, r, pill, sc(8)); }
         SelectObject(dc, f_small);
-        if let Some(p) = winrust_common::mods::parts::decode(s) {
+        if let Some(p) = winrust_common::mods::parts::decode_styled(s) {
             draw::pill(dc, f_small, &p, RECT { left: x + sc(PAD), top: pt, right: x + w - sc(PAD), bottom: pb }, pill);
         } else if s.contains('\n') {
             // the compact pill: one line per reading, each centred in its own half, never overlapping

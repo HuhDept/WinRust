@@ -1,0 +1,719 @@
+//! Lightweight native Win32 settings dialog for `.rhai` script mods.
+//! Reads optional `// @setting key | label | kind | options` metadata from the mod file plus current values from
+//! `%APPDATA%\WinRust\mods\settings\<name>.ini`, renders theme-matched toggles, enum cyclers, numeric steppers, and
+//! live hex colour swatches, and writes changes back while immediately reloading mods (`load_mods`).
+
+use super::*;
+use std::path::PathBuf;
+use winrust_common::mods::parts::parse_color;
+
+const WW: i32 = 580;
+const WH: i32 = 640;
+const TITLE_H: i32 = 46;
+const SIDE: i32 = 24;
+const LIST_TOP: i32 = 58;
+const FOOT_H: i32 = 58;
+const ROW_H: i32 = 44;
+const ROW_GAP: i32 = 6;
+
+const F_TITLE: usize = 0;
+const F_BODY: usize = 1;
+const F_SMALL: usize = 2;
+const F_BOLD: usize = 3;
+
+const SWATCH_PRESETS: [&str; 12] = [
+    "#30D158", "#FFD60A", "#FF9F0A", "#FF453A",
+    "#38BDF8", "#0A84FF", "#00F5D4", "#9B5DE5",
+    "#F15BB5", "#80ED99", "#FFAD60", "#FFFFFF",
+];
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum FieldKind {
+    Bool,
+    Enum(Vec<String>),
+    Int(i64, i64),
+    Color,
+    Text,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct RowItem {
+    pub key: String,
+    pub label: String,
+    pub kind: FieldKind,
+    pub value: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Hit {
+    Close,
+    RowControl(usize),
+    Minus(usize),
+    Plus(usize),
+    Swatch(usize),
+    Save,
+    OpenIni,
+}
+
+#[derive(Default)]
+struct WinState {
+    hwnd: isize,
+    main: isize,
+    scale: f32,
+    fonts: Vec<isize>,
+    title: String,
+    ini_path: PathBuf,
+    rows: Vec<RowItem>,
+    scroll: i32,
+    bar: store_scroll::Bar,
+    hover: Option<Hit>,
+    editing: Option<usize>,
+    pending_high: Option<u16>,
+    dirty: bool,
+}
+
+thread_local! {
+    static MS: RefCell<WinState> = RefCell::new(WinState::default());
+    static FRAME: winrust_common::backbuf::BackBuffer = const { winrust_common::backbuf::BackBuffer::new() };
+}
+
+fn ms<R>(f: impl FnOnce(&mut WinState) -> R) -> R {
+    MS.with(|s| f(&mut s.borrow_mut()))
+}
+
+fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
+    let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t) as u8;
+    (m(a.0, b.0), m(a.1, b.1), m(a.2, b.2))
+}
+
+fn hex_to_rgb(s: &str) -> Option<Rgb> {
+    let c = parse_color(s)?;
+    Some((((c >> 16) & 0xFF) as u8, ((c >> 8) & 0xFF) as u8, (c & 0xFF) as u8))
+}
+
+/// Parses `// @setting key | label | kind | options` lines from a `.rhai` source file.
+pub(crate) fn parse_schema(src: &str) -> Vec<(String, String, FieldKind)> {
+    let mut out = Vec::new();
+    for line in src.lines() {
+        let s = line.trim();
+        let Some(rest) = s.strip_prefix("//").map(str::trim).and_then(|r| r.strip_prefix("@setting ")) else {
+            continue;
+        };
+        let parts: Vec<&str> = rest.split('|').map(str::trim).collect();
+        if parts.is_empty() || parts[0].is_empty() {
+            continue;
+        }
+        let key = parts[0].to_string();
+        let label = parts.get(1).filter(|l| !l.is_empty()).map_or_else(|| key.replace('_', " "), |l| (*l).to_string());
+        let kind_str = parts.get(2).copied().unwrap_or("text").to_ascii_lowercase();
+        let opts = parts.get(3).copied().unwrap_or("");
+        let kind = match kind_str.as_str() {
+            "bool" => FieldKind::Bool,
+            "color" => FieldKind::Color,
+            "enum" => {
+                let choices: Vec<String> = opts.split(',').map(str::trim).filter(|x| !x.is_empty()).map(str::to_string).collect();
+                if choices.is_empty() { FieldKind::Text } else { FieldKind::Enum(choices) }
+            }
+            "int" => {
+                let (lo, hi) = opts
+                    .split_once("..")
+                    .and_then(|(a, b)| Some((a.trim().parse::<i64>().ok()?, b.trim().parse::<i64>().ok()?)))
+                    .unwrap_or((0, 100));
+                FieldKind::Int(lo, hi)
+            }
+            _ => FieldKind::Text,
+        };
+        out.push((key, label, kind));
+    }
+    out
+}
+
+fn infer_kind(val: &str) -> FieldKind {
+    let t = val.trim();
+    if t.eq_ignore_ascii_case("true") || t.eq_ignore_ascii_case("false") {
+        FieldKind::Bool
+    } else if t.starts_with('#') && (t.len() == 7 || t.len() == 4) && parse_color(t).is_some() {
+        FieldKind::Color
+    } else if t.parse::<i64>().is_ok() {
+        FieldKind::Int(0, 10000)
+    } else {
+        FieldKind::Text
+    }
+}
+
+/// Combines optional `@setting` metadata from `.rhai` with live `key = value` entries from `.ini`.
+pub(crate) fn load_rows(rhai_src: &str, ini_src: &str) -> Vec<RowItem> {
+    let mut kv: Vec<(String, String)> = Vec::new();
+    for l in ini_src.lines() {
+        let l = l.trim_start_matches('\u{FEFF}');
+        if l.trim_start().starts_with(['#', ';']) {
+            continue;
+        }
+        if let Some((k, v)) = l.split_once('=') {
+            kv.push((k.trim().to_string(), v.trim().to_string()));
+        }
+    }
+    let schema = parse_schema(rhai_src);
+    let mut rows = Vec::new();
+    let mut used = Vec::new();
+    for (key, label, kind) in schema {
+        if let Some((_, val)) = kv.iter().find(|(k, _)| k == &key) {
+            rows.push(RowItem { key: key.clone(), label, kind, value: val.clone() });
+            used.push(key);
+        }
+    }
+    for (k, v) in kv {
+        if used.iter().any(|u| u == &k) {
+            continue;
+        }
+        let kind = infer_kind(&v);
+        let label = k.replace('_', " ");
+        rows.push(RowItem { key: k, label, kind, value: v });
+    }
+    rows
+}
+
+/// Updates `key = value` lines inside an existing INI text while keeping all comments and unknown lines intact.
+pub(crate) fn update_ini(old: &str, rows: &[RowItem], header_comment: &str) -> String {
+    let base = if old.is_empty() { header_comment } else { old };
+    let mut remaining: Vec<(&str, &str)> = rows.iter().map(|r| (r.key.as_str(), r.value.as_str())).collect();
+    let mut out = String::new();
+    for line in base.split_inclusive('\n') {
+        let trimmed = line.trim_start_matches('\u{FEFF}');
+        if !trimmed.trim_start().starts_with(['#', ';']) {
+            if let Some((k, _)) = trimmed.split_once('=') {
+                let k = k.trim();
+                if let Some(pos) = remaining.iter().position(|(rk, _)| *rk == k) {
+                    let (rk, rv) = remaining.remove(pos);
+                    out.push_str(&format!("{rk} = {}\n", rv.replace(['\r', '\n'], " ")));
+                    continue;
+                }
+            }
+        }
+        out.push_str(line);
+    }
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n');
+    }
+    for (k, v) in remaining {
+        out.push_str(&format!("{k} = {}\n", v.replace(['\r', '\n'], " ")));
+    }
+    out
+}
+
+fn palette_dots(name: &str) -> Option<[Rgb; 4]> {
+    let hexes = match name {
+        "traffic" => ["#30D158", "#FFD60A", "#FF9F0A", "#FF453A"],
+        "cyber" => ["#00F5D4", "#00BBF9", "#9B5DE5", "#F15BB5"],
+        "ocean" => ["#2EC4B6", "#3A86FF", "#8338EC", "#FF006E"],
+        "pastel" => ["#80ED99", "#FFE66D", "#FFAD60", "#FF6B6B"],
+        "sunset" => ["#FFD166", "#F78C6B", "#EF476F", "#D90429"],
+        _ => return None,
+    };
+    Some([hex_to_rgb(hexes[0])?, hex_to_rgb(hexes[1])?, hex_to_rgb(hexes[2])?, hex_to_rgb(hexes[3])?])
+}
+
+fn row_rect(k: usize, scroll: i32) -> (i32, i32, i32, i32) {
+    let t = LIST_TOP + k as i32 * (ROW_H + ROW_GAP) - scroll;
+    (SIDE, t, WW - SIDE - 12, t + ROW_H)
+}
+
+fn max_scroll(n: usize) -> i32 {
+    (n as i32 * (ROW_H + ROW_GAP) - ROW_GAP + 8 - (WH - FOOT_H - LIST_TOP)).max(0)
+}
+
+fn view(n: usize) -> store_scroll::View {
+    store_scroll::View { width: WW, side: 12, top: LIST_TOP, bottom: WH - FOOT_H - 6, max: max_scroll(n), step: 56, pos: ms(|s| s.scroll) }
+}
+
+fn hits() -> Vec<((i32, i32, i32, i32), Hit)> {
+    let mut v = vec![((WW - 44, 0, WW, TITLE_H), Hit::Close)];
+    let (scroll, rows) = ms(|s| (s.scroll, s.rows.clone()));
+    for (k, row) in rows.iter().enumerate() {
+        let r = row_rect(k, scroll);
+        if r.3 < LIST_TOP || r.1 > WH - FOOT_H {
+            continue;
+        }
+        match &row.kind {
+            FieldKind::Bool => v.push(((r.2 - 58, r.1 + 9, r.2 - 12, r.3 - 9), Hit::RowControl(k))),
+            FieldKind::Enum(_) => v.push(((r.2 - 168, r.1 + 7, r.2 - 12, r.3 - 7), Hit::RowControl(k))),
+            FieldKind::Int(_, _) => {
+                v.push(((r.2 - 134, r.1 + 7, r.2 - 104, r.3 - 7), Hit::Minus(k)));
+                v.push(((r.2 - 100, r.1 + 7, r.2 - 46, r.3 - 7), Hit::RowControl(k)));
+                v.push(((r.2 - 42, r.1 + 7, r.2 - 12, r.3 - 7), Hit::Plus(k)));
+            }
+            FieldKind::Color => {
+                v.push(((r.2 - 150, r.1 + 9, r.2 - 122, r.3 - 9), Hit::Swatch(k)));
+                v.push(((r.2 - 116, r.1 + 7, r.2 - 12, r.3 - 7), Hit::RowControl(k)));
+            }
+            FieldKind::Text => v.push(((r.2 - 168, r.1 + 7, r.2 - 12, r.3 - 7), Hit::RowControl(k))),
+        }
+    }
+    v.push(((SIDE, WH - FOOT_H + 11, SIDE + 122, WH - 11), Hit::OpenIni));
+    v.push(((WW - SIDE - 146, WH - FOOT_H + 11, WW - SIDE, WH - 11), Hit::Save));
+    v
+}
+
+fn hit_at(x: i32, y: i32) -> Option<Hit> {
+    let sc = ms(|s| s.scale);
+    let (x, y) = ((x as f32 / sc) as i32, (y as f32 / sc) as i32);
+    let in_list = (LIST_TOP..WH - FOOT_H).contains(&y);
+    hits()
+        .into_iter()
+        .rev()
+        .find(|((l, t, r, b), h)| {
+            x >= *l
+                && x < *r
+                && y >= *t
+                && y < *b
+                && (in_list || matches!(h, Hit::Close | Hit::Save | Hit::OpenIni))
+        })
+        .map(|(_, h)| h)
+}
+
+/// Opens the native Mod Settings GUI for `ctx`. If the mod has no settings yet, falls back to Notepad.
+pub unsafe fn open(main: HWND, ctx: &script::Ctx) {
+    let ini = ctx.settings_file();
+    let rhai_path = ctx.dir.join(format!("{}.rhai", ctx.name));
+    let rhai_src = fs::read_to_string(&rhai_path).unwrap_or_default();
+    let ini_src = fs::read_to_string(&ini).unwrap_or_default();
+    let rows = load_rows(&rhai_src, &ini_src);
+    if rows.is_empty() {
+        ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(&crate::run::past_alias("notepad.exe")).as_ptr(), wide(&format!("\"{}\"", ini.display())).as_ptr(), null(), SW_SHOWNORMAL);
+        return;
+    }
+    let title_name = script::header(&rhai_src, "name").unwrap_or(&ctx.name).to_string();
+    let old = ms(|s| s.hwnd) as HWND;
+    if !old.is_null() && IsWindow(old) != 0 {
+        ms(|s| {
+            s.title = title_name;
+            s.ini_path = ini;
+            s.rows = rows;
+            s.scroll = 0;
+            s.editing = None;
+            s.dirty = false;
+        });
+        ShowWindow(old, SW_RESTORE);
+        winrust_common::fg::force(old);
+        InvalidateRect(old, null(), 0);
+        return;
+    }
+    static CLASS: std::sync::Once = std::sync::Once::new();
+    let cls = wide("rs_mod_settings");
+    CLASS.call_once(|| {
+        RegisterClassW(&WNDCLASSW {
+            style: 0,
+            lpfnWndProc: Some(proc_),
+            cbClsExtra: 0,
+            cbWndExtra: 0,
+            hInstance: GetModuleHandleW(null()),
+            hIcon: LoadIconW(null_mut(), IDI_APPLICATION),
+            hCursor: LoadCursorW(null_mut(), IDC_ARROW),
+            hbrBackground: null_mut(),
+            lpszMenuName: null(),
+            lpszClassName: cls.as_ptr(),
+        });
+    });
+    let mut pt: POINT = zeroed();
+    GetCursorPos(&mut pt);
+    let mut mi: MONITORINFO = zeroed();
+    mi.cbSize = size_of::<MONITORINFO>() as u32;
+    GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY), &mut mi);
+    let wa = mi.rcWork;
+    let scale = store_scroll::fit(st(|s| s.scale), (WW, WH), &wa);
+    let (w, h) = (((WW as f32 * scale) as i32).min(wa.right - wa.left), ((WH as f32 * scale) as i32).min(wa.bottom - wa.top));
+    let wtitle = wide(&format!("{title_name} — Settings"));
+    let hw = CreateWindowExW(
+        WS_EX_APPWINDOW,
+        cls.as_ptr(),
+        wtitle.as_ptr(),
+        WS_POPUP | WS_SYSMENU,
+        wa.left + (wa.right - wa.left - w) / 2,
+        wa.top + (wa.bottom - wa.top - h) / 2,
+        w,
+        h,
+        null_mut(),
+        null_mut(),
+        GetModuleHandleW(null()),
+        null(),
+    );
+    if hw.is_null() {
+        return;
+    }
+    ms(|s| {
+        *s = WinState {
+            hwnd: hw as isize,
+            main: main as isize,
+            scale,
+            title: title_name,
+            ini_path: ini,
+            rows,
+            ..Default::default()
+        };
+    });
+    restyle(hw);
+    ShowWindow(hw, SW_SHOW);
+    winrust_common::fg::force(hw);
+}
+
+unsafe fn restyle(h: HWND) {
+    let sc = ms(|s| s.scale);
+    let font = |px: i32, weight: i32, face: &str| {
+        CreateFontW(-((px as f32 * sc).round() as i32), 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET as _, 0, 0, CLEARTYPE_QUALITY as _, 0, wide(face).as_ptr()) as isize
+    };
+    let face = ui_face();
+    let fonts = vec![font(18, 700, face), font(13, 400, face), font(12, 400, face), font(13, 600, face)];
+    for f in ms(|s| std::mem::replace(&mut s.fonts, fonts)) {
+        DeleteObject(f as _);
+    }
+    let (round, dark, border) = (if style().square() { 1i32 } else { 2i32 }, !style().light() as i32, rgb(c_border()) as i32);
+    DwmSetWindowAttribute(h, 33, &round as *const _ as _, 4);
+    DwmSetWindowAttribute(h, 20, &dark as *const _ as _, 4);
+    DwmSetWindowAttribute(h, 34, &border as *const _ as _, 4);
+}
+
+unsafe fn save_and_reload() {
+    let (ini, rows, main) = ms(|s| (s.ini_path.clone(), s.rows.clone(), s.main as HWND));
+    let old = fs::read_to_string(&ini).unwrap_or_default();
+    let name = ini.file_stem().and_then(|s| s.to_str()).unwrap_or("mod");
+    let head = format!("# {name}: change the values, the mod reads them the next time it uses them\n");
+    let body = update_ini(&old, &rows, &head);
+    if let Some(parent) = ini.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let _ = fs::write(&ini, body);
+    ms(|s| {
+        s.dirty = false;
+        s.editing = None;
+    });
+    if !main.is_null() && IsWindow(main) != 0 {
+        load_mods(main);
+    }
+}
+
+unsafe fn paint(h: HWND) {
+    let mut ps: PAINTSTRUCT = zeroed();
+    let dc0 = BeginPaint(h, &mut ps);
+    let mut rc: RECT = zeroed();
+    GetClientRect(h, &mut rc);
+    let dc = FRAME.with(|f| f.get(dc0, rc.right, rc.bottom));
+    if dc.is_null() {
+        EndPaint(h, &ps);
+        return;
+    }
+    draw(dc, rc.right, rc.bottom);
+    FRAME.with(|f| f.show(dc0, &rc));
+    EndPaint(h, &ps);
+}
+
+unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
+    let (sc, fonts, title, rows, scroll, hover, editing, dirty) = ms(|s| {
+        (s.scale, s.fonts.clone(), s.title.clone(), s.rows.clone(), s.scroll, s.hover, s.editing, s.dirty)
+    });
+    if fonts.len() < 4 {
+        return;
+    }
+    let p = |v: i32| (v as f32 * sc).round() as i32;
+    let rect = |(l, t, r, b): (i32, i32, i32, i32)| RECT { left: p(l), top: p(t), right: p(r), bottom: p(b) };
+    let (bg, txt, dim, acc, line) = (c_bg(), c_text(), c_dim(), c_accent(), c_border());
+    let card_bg = mix(bg, line, 0.36);
+    SetBkMode(dc, TRANSPARENT as i32);
+    fill(dc, 0, 0, w, hgt, bg);
+
+    // Header
+    text(dc, fonts[F_TITLE], txt, rect((SIDE, 0, WW - 52, TITLE_H)), &format!("{title} — Settings"), DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+    let close_r = (WW - 44, 0, WW, TITLE_H);
+    if hover == Some(Hit::Close) {
+        fill(dc, p(close_r.0), p(close_r.1), p(close_r.2 - close_r.0), p(close_r.3 - close_r.1), (0xC4, 0x2B, 0x1C));
+    }
+    text(dc, fonts[F_BODY], if hover == Some(Hit::Close) { (255, 255, 255) } else { dim }, rect(close_r), "✕", DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+    fill(dc, 0, p(TITLE_H), w, 1, line);
+
+    // Scrollable rows
+    let saved = SaveDC(dc);
+    IntersectClipRect(dc, 0, p(LIST_TOP - 2), w, p(WH - FOOT_H));
+    let mut g: *mut GpGraphics = null_mut();
+    GdipCreateFromHDC(dc, &mut g);
+    GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
+    let rr = |g: *mut GpGraphics, (l, t, r, b): (i32, i32, i32, i32), rad: i32, c: Rgb| {
+        round_rect(g, p(l) as f32, p(t) as f32, (p(r) - p(l)) as f32, (p(b) - p(t)) as f32, p(rad) as f32, c)
+    };
+
+    for (k, row) in rows.iter().enumerate() {
+        let r = row_rect(k, scroll);
+        if r.3 < LIST_TOP - 2 || r.1 > WH - FOOT_H {
+            continue;
+        }
+        rr(g, r, 10, card_bg);
+        text(dc, fonts[F_BODY], txt, rect((r.0 + 14, r.1, r.2 - 180, r.3)), &row.label, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+
+        match &row.kind {
+            FieldKind::Bool => {
+                let on = row.value.trim().eq_ignore_ascii_case("true");
+                let tr = (r.2 - 58, r.1 + 10, r.2 - 12, r.3 - 10);
+                rr(g, tr, 12, if on { acc } else { mix(card_bg, txt, 0.16) });
+                let knob = if on { (tr.2 - 21, tr.1 + 3, tr.2 - 3, tr.3 - 3) } else { (tr.0 + 3, tr.1 + 3, tr.0 + 21, tr.3 - 3) };
+                rr(g, knob, 9, (255, 255, 255));
+            }
+            FieldKind::Enum(_) => {
+                let br = (r.2 - 168, r.1 + 7, r.2 - 12, r.3 - 7);
+                let hot = hover == Some(Hit::RowControl(k));
+                rr(g, br, 8, if hot { mix(card_bg, acc, 0.28) } else { mix(card_bg, txt, 0.1) });
+                if let Some(dots) = (row.key == "palette").then(|| palette_dots(&row.value)).flatten() {
+                    for (di, c) in dots.iter().enumerate() {
+                        let dx = br.0 - 58 + di as i32 * 13;
+                        rr(g, (dx, r.1 + 17, dx + 10, r.1 + 27), 5, *c);
+                    }
+                }
+                text(dc, fonts[F_BOLD], txt, rect(br), &format!("‹  {}  ›", row.value), DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+            }
+            FieldKind::Int(_, _) => {
+                let mr = (r.2 - 134, r.1 + 7, r.2 - 104, r.3 - 7);
+                let vr = (r.2 - 100, r.1 + 7, r.2 - 46, r.3 - 7);
+                let pr = (r.2 - 42, r.1 + 7, r.2 - 12, r.3 - 7);
+                rr(g, mr, 8, if hover == Some(Hit::Minus(k)) { mix(card_bg, acc, 0.28) } else { mix(card_bg, txt, 0.1) });
+                rr(g, vr, 8, if editing == Some(k) { mix(bg, acc, 0.22) } else { mix(bg, line, 0.4) });
+                rr(g, pr, 8, if hover == Some(Hit::Plus(k)) { mix(card_bg, acc, 0.28) } else { mix(card_bg, txt, 0.1) });
+                text(dc, fonts[F_BOLD], txt, rect(mr), "−", DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+                let disp = if editing == Some(k) { format!("{}|", row.value) } else { row.value.clone() };
+                text(dc, fonts[F_BOLD], txt, rect(vr), &disp, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+                text(dc, fonts[F_BOLD], txt, rect(pr), "+", DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+            }
+            FieldKind::Color => {
+                let sr = (r.2 - 150, r.1 + 9, r.2 - 122, r.3 - 9);
+                let tr = (r.2 - 116, r.1 + 7, r.2 - 12, r.3 - 7);
+                let sw = hex_to_rgb(&row.value).unwrap_or(dim);
+                rr(g, sr, 7, sw);
+                rr(g, tr, 8, if editing == Some(k) { mix(bg, acc, 0.22) } else { mix(bg, line, 0.4) });
+                let disp = if editing == Some(k) { format!("{}|", row.value) } else { row.value.clone() };
+                text(dc, fonts[F_SMALL], txt, rect(tr), &disp, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+            }
+            FieldKind::Text => {
+                let tr = (r.2 - 168, r.1 + 7, r.2 - 12, r.3 - 7);
+                rr(g, tr, 8, if editing == Some(k) { mix(bg, acc, 0.22) } else { mix(bg, line, 0.4) });
+                let disp = if editing == Some(k) { format!("{}|", row.value) } else { row.value.clone() };
+                text(dc, fonts[F_SMALL], txt, rect(tr), &disp, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+            }
+        }
+    }
+    GdipDeleteGraphics(g);
+    RestoreDC(dc, saved);
+
+    // Scrollbar
+    let mut g2: *mut GpGraphics = null_mut();
+    GdipCreateFromHDC(dc, &mut g2);
+    GdipSetSmoothingMode(g2, SmoothingModeAntiAlias);
+    if let Some((ty, tb)) = view(rows.len()).thumb() {
+        round_rect(g2, p(WW - 9) as f32, p(ty) as f32, p(5) as f32, (p(tb) - p(ty)) as f32, p(3) as f32, mix(dim, txt, 0.3));
+    }
+
+    // Footer
+    fill(dc, 0, p(WH - FOOT_H), w, 1, line);
+    let ini_btn = (SIDE, WH - FOOT_H + 11, SIDE + 122, WH - 11);
+    let save_btn = (WW - SIDE - 146, WH - FOOT_H + 11, WW - SIDE, WH - 11);
+    rr(g2, ini_btn, 10, if hover == Some(Hit::OpenIni) { mix(card_bg, txt, 0.14) } else { card_bg });
+    rr(g2, save_btn, 10, if hover == Some(Hit::Save) { mix(acc, txt, 0.18) } else { acc });
+    GdipDeleteGraphics(g2);
+
+    text(dc, fonts[F_BOLD], txt, rect(ini_btn), "Open INI", DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+    text(dc, fonts[F_BOLD], bg, rect(save_btn), if dirty { "Save & Apply *" } else { "Save & Apply" }, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+}
+
+unsafe fn handle_click(h: HWND, hit: Option<Hit>, right: bool) {
+    match hit {
+        Some(Hit::Close) => _ = DestroyWindow(h),
+        Some(Hit::OpenIni) => {
+            let ini = ms(|s| s.ini_path.clone());
+            ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(&crate::run::past_alias("notepad.exe")).as_ptr(), wide(&format!("\"{}\"", ini.display())).as_ptr(), null(), SW_SHOWNORMAL);
+        }
+        Some(Hit::Save) => {
+            save_and_reload();
+            InvalidateRect(h, null(), 0);
+        }
+        Some(Hit::RowControl(k)) => {
+            ms(|s| {
+                let Some(row) = s.rows.get_mut(k) else { return };
+                match &row.kind {
+                    FieldKind::Bool => {
+                        let on = row.value.trim().eq_ignore_ascii_case("true");
+                        row.value = if on { "false" } else { "true" }.into();
+                        s.editing = None;
+                        s.dirty = true;
+                    }
+                    FieldKind::Enum(opts) => {
+                        let idx = opts.iter().position(|o| o == &row.value).unwrap_or(0);
+                        let next = if right { (idx + opts.len() - 1) % opts.len() } else { (idx + 1) % opts.len() };
+                        row.value = opts[next].clone();
+                        s.editing = None;
+                        s.dirty = true;
+                    }
+                    FieldKind::Int(_, _) | FieldKind::Color | FieldKind::Text => {
+                        s.editing = Some(k);
+                    }
+                }
+            });
+            InvalidateRect(h, null(), 0);
+        }
+        Some(Hit::Minus(k)) => {
+            ms(|s| {
+                if let Some(row) = s.rows.get_mut(k) {
+                    if let FieldKind::Int(lo, hi) = row.kind {
+                        let step = if hi >= 1000 { 10 } else { 5 };
+                        let v = row.value.trim().parse::<i64>().unwrap_or(lo).saturating_sub(step).clamp(lo, hi);
+                        row.value = v.to_string();
+                        s.dirty = true;
+                    }
+                }
+            });
+            InvalidateRect(h, null(), 0);
+        }
+        Some(Hit::Plus(k)) => {
+            ms(|s| {
+                if let Some(row) = s.rows.get_mut(k) {
+                    if let FieldKind::Int(lo, hi) = row.kind {
+                        let step = if hi >= 1000 { 10 } else { 5 };
+                        let v = row.value.trim().parse::<i64>().unwrap_or(lo).saturating_add(step).clamp(lo, hi);
+                        row.value = v.to_string();
+                        s.dirty = true;
+                    }
+                }
+            });
+            InvalidateRect(h, null(), 0);
+        }
+        Some(Hit::Swatch(k)) => {
+            ms(|s| {
+                if let Some(row) = s.rows.get_mut(k) {
+                    let cur = SWATCH_PRESETS.iter().position(|c| c.eq_ignore_ascii_case(row.value.trim())).unwrap_or(0);
+                    let next = if right { (cur + SWATCH_PRESETS.len() - 1) % SWATCH_PRESETS.len() } else { (cur + 1) % SWATCH_PRESETS.len() };
+                    row.value = SWATCH_PRESETS[next].to_string();
+                    s.editing = None;
+                    s.dirty = true;
+                }
+            });
+            InvalidateRect(h, null(), 0);
+        }
+        None => {
+            ms(|s| s.editing = None);
+            InvalidateRect(h, null(), 0);
+        }
+    }
+}
+
+unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if m == winrust_common::style::msg() {
+        winrust_common::style::reload();
+        restyle(h);
+        InvalidateRect(h, null(), 0);
+        return 0;
+    }
+    let bar = matches!(m, WM_MOUSEWHEEL | WM_KEYDOWN | WM_LBUTTONDOWN | WM_MOUSEMOVE | WM_LBUTTONUP | WM_CAPTURECHANGED)
+        .then(|| ms(|s| (s.bar, s.scale, s.rows.len())));
+    if let Some((bar, sc, n)) = bar && bar.message(h, &view(n), sc, m, wp, lp, |b, pos| ms(|s| (s.bar, s.scroll) = (b, pos))) {
+        return 0;
+    }
+    let pos = || ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
+    match m {
+        WM_NCHITTEST => {
+            let mut pt = POINT { x: pos().0, y: pos().1 };
+            ScreenToClient(h, &mut pt);
+            let top = (pt.y as f32) < TITLE_H as f32 * ms(|s| s.scale);
+            if top && hit_at(pt.x, pt.y) != Some(Hit::Close) { HTCAPTION as isize } else { HTCLIENT as isize }
+        }
+        WM_MOUSEMOVE => {
+            let hv = hit_at(pos().0, pos().1);
+            if ms(|s| std::mem::replace(&mut s.hover, hv)) != hv {
+                InvalidateRect(h, null(), 0);
+            }
+            0
+        }
+        WM_SETCURSOR if (lp & 0xffff) as u32 == HTCLIENT => {
+            let hand = ms(|s| s.hover.is_some());
+            SetCursor(LoadCursorW(null_mut(), if hand { IDC_HAND } else { IDC_ARROW }));
+            1
+        }
+        WM_LBUTTONUP => {
+            handle_click(h, hit_at(pos().0, pos().1), false);
+            0
+        }
+        WM_RBUTTONUP => {
+            handle_click(h, hit_at(pos().0, pos().1), true);
+            0
+        }
+        WM_CHAR => {
+            let ch = wp as u32;
+            if ch == 27 {
+                // Esc: stop editing or close
+                if ms(|s| s.editing.take().is_some()) {
+                    InvalidateRect(h, null(), 0);
+                } else {
+                    let _ = DestroyWindow(h);
+                }
+                return 0;
+            }
+            if ch == 13 {
+                // Enter: finish field edit or Save & Apply
+                if ms(|s| s.editing.take().is_some()) {
+                    InvalidateRect(h, null(), 0);
+                } else {
+                    save_and_reload();
+                    InvalidateRect(h, null(), 0);
+                }
+                return 0;
+            }
+            let edited = ms(|s| {
+                let Some(idx) = s.editing else { return false };
+                let Some(row) = s.rows.get_mut(idx) else { return false };
+                let _ = store_input::edit(&mut row.value, &mut s.pending_high, ch);
+                s.dirty = true;
+                true
+            });
+            if edited {
+                InvalidateRect(h, null(), 0);
+            }
+            0
+        }
+        WM_ERASEBKGND => 1,
+        WM_PAINT => {
+            paint(h);
+            0
+        }
+        WM_DESTROY => {
+            for f in ms(|s| std::mem::take(&mut s.fonts)) {
+                DeleteObject(f as _);
+            }
+            ms(|s| s.hwnd = 0);
+            0
+        }
+        _ => DefWindowProcW(h, m, wp, lp),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_schema_merges_ini_and_preserves_comments() {
+        let rhai = "\
+// @setting show_gpu | Show GPU | bool |
+// @setting palette  | Palette  | enum | traffic,cyber,mono
+// @setting warn     | Warn %   | int  | 0..100
+// @setting c_low    | Low hex  | color|
+";
+        let ini = "# user comment\nshow_gpu = true\npalette = traffic\nwarn = 85\nc_low = #30D158\nextra = 12\n";
+        let mut rows = load_rows(rhai, ini);
+        assert_eq!(rows.len(), 5);
+        assert_eq!(rows[0].kind, FieldKind::Bool);
+        assert_eq!(rows[1].kind, FieldKind::Enum(vec!["traffic".into(), "cyber".into(), "mono".into()]));
+        assert_eq!(rows[2].kind, FieldKind::Int(0, 100));
+        assert_eq!(rows[3].kind, FieldKind::Color);
+        assert_eq!(rows[4].key, "extra");
+        assert_eq!(rows[4].kind, FieldKind::Int(0, 10000));
+
+        rows[1].value = "cyber".into();
+        let saved = update_ini(ini, &rows, "# head\n");
+        assert!(saved.starts_with("# user comment\n"));
+        assert!(saved.contains("palette = cyber\n"));
+        assert!(saved.contains("extra = 12\n"));
+    }
+}

@@ -764,4 +764,62 @@ command "valid" {
             assert!(header(&src, "name").is_some(), "{}: no // name: line", e.path().display());
         }
     }
+
+    #[test]
+    fn byteon_stats_v2_runs_all_widgets_colors_and_commands() {
+        struct RichHost(Rec);
+        impl Host for RichHost {
+            fn open(&self, t: &str) { self.0.open(t) }
+            fn say(&self, ti: &str, t: &str) { self.0.say(ti, t) }
+            fn copy(&self, t: &str) { self.0.copy(t) }
+            fn paste(&self) -> String { self.0.paste() }
+            fn now(&self) -> String { self.0.now() }
+            fn windows(&self) -> Vec<Win> { self.0.windows() }
+            fn active(&self) -> Option<Win> { self.0.active() }
+            fn win_op(&self, h: i64, o: &str, a: &str, n: [i64; 4]) -> bool { self.0.win_op(h, o, a, n) }
+            fn cpu(&self) -> f64 { 91.0 }
+            fn ram(&self) -> f64 { 62.0 }
+            fn battery(&self) -> i64 { 82 }
+            fn gpu(&self) -> i64 { 78 }
+            fn vram(&self) -> i64 { 44 }
+            fn net_down(&self) -> i64 { 15_000_000 }
+            fn net_up(&self) -> i64 { 2_500_000 }
+            fn charging(&self) -> bool { true }
+            fn media(&self, op: &str) { self.0.media(op) }
+            fn keys(&self, c: &str) -> bool { self.0.keys(c) }
+            fn type_text(&self, t: &str) { self.0.type_text(t) }
+            fn fetch(&self, u: &str) -> Option<String> { self.0.fetch(u) }
+        }
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../mods/byteon-stats.rhai");
+        let src = std::fs::read_to_string(&p).unwrap();
+        let host = Arc::new(RichHost(Rec::default()));
+        let d = dir().join("byteon_v2_test");
+        let _ = std::fs::remove_dir_all(&d);
+        let sc = load(&src, host.clone(), Ctx { name: "byteon-stats".into(), dir: d }).unwrap();
+        assert_eq!(sc.widgets.len(), 6);
+        assert_eq!(sc.commands.len(), 1);
+        assert_eq!(sc.search.len(), 1);
+        assert_eq!(sc.on.len(), 1);
+        // Every widget executes cleanly and emits coloured styled parts.
+        let mut lines = Vec::new();
+        for (name, _, f) in &sc.widgets {
+            let v = sc.call(f, ()).unwrap_or_else(|e| panic!("widget {name} failed: {e}"));
+            let line = widget_line(v);
+            let decoded = winrust_common::mods::parts::decode_styled(&line).unwrap_or_else(|| panic!("widget {name} not drawn: {line:?}"));
+            assert!(decoded.iter().all(|p| p.color.is_some()), "widget {name} missing dynamic colour: {decoded:?}");
+            lines.push((name.clone(), decoded));
+        }
+        // Traffic palette: CPU 91% -> red (#FF453A), RAM 62% -> yellow (#FFD60A), GPU 78% -> orange (#FF9F0A), VRAM 44% -> green (#30D158)
+        assert_eq!(lines[0].1[0].color, Some(0xFF453A));
+        assert_eq!(lines[1].1[0].color, Some(0xFFD60A));
+        assert_eq!(lines[2].1[0].color, Some(0xFF9F0A));
+        assert_eq!(lines[3].1[0].color, Some(0x30D158));
+        // Command and search run cleanly.
+        let _ = sc.call(&sc.commands[0].1, ()).unwrap();
+        assert!(host.0.log().iter().any(|l| l.contains("GPU 78%") && l.contains("VRAM 44%") && l.contains("Net ↓")));
+        let rows = Script::rows(sc.call(&sc.search[0], ("byteon".to_string(),)).unwrap());
+        assert_eq!(rows.len(), 2);
+        // Event block runs cleanly.
+        let _ = sc.call(&sc.on[0].1, (10i64,)).unwrap();
+    }
 }

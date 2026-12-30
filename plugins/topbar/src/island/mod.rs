@@ -61,6 +61,9 @@ fn speed() -> f32 {
 fn stats() -> bool {
     crate::opt(Opt::IslandStats) != 0
 }
+fn mod_compact() -> bool {
+    crate::opt(Opt::NoIslandModCompact) == 0 && crate::widgets::has_mod_lines()
+}
 const GRACE_MS: u64 = 220; // and may leave an open island this long without closing it
 const IDLE_MS: u64 = 5000; // a pointer that lies still on the open island this long closes it: a player hides the pointer where it was left
 const PIN_MS: u64 = 10_000; // a click keeps it open this long after the pointer last moved on it, or left
@@ -386,6 +389,19 @@ mod tests {
         assert_eq!(dims_at(Size::Expanded, false, false, true, 1.25, 0.8, false, false, false), (EXPANDED_IDLE.0 * 1.25, (EXPANDED_IDLE.1 + MOD_ROW) * 1.25));
         assert_eq!(dims_at(Size::Card, false, false, false, 1.5, 0.8, false, false, false), (card::SIZE.0 * 1.5, card::SIZE.1 * 1.5));
         assert_eq!(dims_at(Size::Hud, false, false, false, 1.8, 0.8, false, false, false), (HUD.0 * 0.8, HUD.1 * 0.8));
+    }
+
+    #[test]
+    fn minimized_island_promotes_and_widens_for_mod_widgets() {
+        // Without mod widgets, default rest=0 stays a thin nub.
+        assert_eq!(target_with_mods(false, false, 0, false, false, false, false), Size::Nub);
+        // With mod widgets enabled, rest=0 and rest=2 promote to Compact; rest=1 (Hidden) and covered stay away.
+        assert_eq!(target_with_mods(false, false, 0, false, false, false, true), Size::Compact);
+        assert_eq!(target_with_mods(false, false, 2, false, false, false, true), Size::Compact);
+        assert_eq!(target_with_mods(false, false, 1, false, false, false, true), Size::Hidden);
+        assert_eq!(target_with_mods(false, false, 0, false, true, false, true), Size::Nub);
+        // Compact dims widen and get 26 logical px height when mods=true.
+        assert_eq!(dims_at(Size::Compact, false, false, true, 1.0, 1.0, false, false, false), (COMPACT_STATS.0, 26.0));
     }
 
     #[test]

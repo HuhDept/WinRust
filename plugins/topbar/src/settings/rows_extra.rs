@@ -219,6 +219,10 @@ pub(super) unsafe fn island_rows() -> Vec<Row> {
             flip(Opt::IslandStats);
             island::update();
         }),
+        toggle(t!("Показывать виджеты модов в свёрнутом острове", "Show mod widgets in minimized island"), crate::opt(Opt::NoIslandModCompact) == 0, || {
+            flip(Opt::NoIslandModCompact);
+            island::update();
+        }),
         head(t!("Поведение", "Behavior", ar: "السلوك", zh: "行为", tw: "行為", es: "Comportamiento", ja: "動作", pt: "Comportamento", uk: "Поведінка", fr: "Comportement", de: "Verhalten", tr: "Davranış", pl: "Zachowanie")),
         choice(t!("Скорость анимации", "Animation speed", ar: "سرعة الرسوم المتحركة", ja: "アニメーションの速度", pt: "Velocidade da animação", zh: "动画速度", cs: "Rychlost animace", es: "Velocidad de la animación", de: "Animationsgeschwindigkeit", fr: "Vitesse d’animation", tr: "Animasyon hızı", tw: "動畫速度", ko: "애니메이션 속도", uk: "Швидкість анімації", pl: "Szybkość animacji"), &speeds, crate::opt(Opt::IslandSpeed), |v| crate::set_opt(Opt::IslandSpeed, v)),
         choice(t!("Задержка перед раскрытием", "Delay before it opens", ar: "التأخير قبل فتحه", ja: "開くまでの待ち時間", pt: "Atraso antes de abrir", zh: "展开前的延迟", cs: "Prodleva před otevřením", es: "Retraso antes de abrirse", de: "Verzögerung vor dem Öffnen", fr: "Délai avant l’ouverture", tr: "Açılmadan önceki gecikme", tw: "展開前的延遲", ko: "열리기 전 지연 시간", uk: "Затримка перед розкриттям", pl: "Opóźnienie przed otwarciem"), &delays, crate::opt(Opt::IslandDelay), |v| crate::set_opt(Opt::IslandDelay, v)),

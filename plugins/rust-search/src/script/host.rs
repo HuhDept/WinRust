@@ -25,6 +25,21 @@ pub trait Host: Send + Sync {
     fn cpu(&self) -> f64;
     fn ram(&self) -> f64;
     fn battery(&self) -> i64;
+    fn gpu(&self) -> i64 {
+        -1
+    }
+    fn vram(&self) -> i64 {
+        -1
+    }
+    fn net_down(&self) -> i64 {
+        0
+    }
+    fn net_up(&self) -> i64 {
+        0
+    }
+    fn charging(&self) -> bool {
+        false
+    }
     /// play_pause, next, previous, volume_up, volume_down, mute
     fn media(&self, op: &str);
     fn keys(&self, combo: &str) -> bool;

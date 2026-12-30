@@ -157,6 +157,31 @@ pub(super) fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Ar
         need(pp.system, "system")?;
         Ok(h.battery())
     });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("gpu", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.gpu())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("vram", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.vram())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("net_down", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.net_down())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("net_up", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.net_up())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("charging", move || -> Res<bool> {
+        need(pp.system, "system")?;
+        Ok(h.charging())
+    });
     for op in ["play_pause", "next_track", "previous_track", "volume_up", "volume_down", "mute"] {
         let (h, pp) = (host.clone(), p.clone());
         e.register_fn(op, move || -> Res<()> {

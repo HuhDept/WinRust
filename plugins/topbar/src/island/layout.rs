@@ -156,15 +156,22 @@ pub(super) fn foreground_switched(opened: isize, now: isize) -> bool {
 
 /// Which size the island wants now. Pure, so the rules have tests. `open`: the pointer opened it or a click keeps it
 /// open; `hud`: it has a change to show; `rest`: the setting (rest_mode); `covered`: a maximized window is under it.
+#[cfg(test)]
 pub(super) fn target(open: bool, hud: bool, rest: u32, timer: bool, covered: bool, stats: bool) -> Size {
+    target_with_mods(open, hud, rest, timer, covered, stats, false)
+}
+
+/// Like `target`, also promoting the minimized pill to `Size::Compact` when mod widgets are enabled for it (unless
+/// the user explicitly set `rest == 1` "Hidden" or a maximized window covers the top edge).
+pub(super) fn target_with_mods(open: bool, hud: bool, rest: u32, timer: bool, covered: bool, stats: bool, mod_compact: bool) -> Size {
     if open {
         Size::Expanded
     } else if hud {
         Size::Hud
     } else if timer {
         Size::Compact // its countdown: the user asked for it
-    } else if stats && !covered {
-        Size::Compact // the stats live in the clock pill, whatever is left at rest
+    } else if (stats || (mod_compact && rest != 1)) && !covered {
+        Size::Compact // the stats or mod widgets live in the clock pill
     } else {
         match rest {
             1 => Size::Hidden,
@@ -182,12 +189,13 @@ pub(super) fn mod_row(w: i32, h: i32, zoom: f32) -> RECT {
     RECT { left: isc(16, zoom), top: h - isc(54, zoom), right: w - isc(16, zoom), bottom: h - isc(38, zoom) }
 }
 
-/// `mods`: the mods have widget lines to show, so the open island without a player is `MOD_ROW` taller.
+/// `mods`: the mods have widget lines to show (expands the open island without a player, or widens the minimized pill).
 pub(super) fn dims_at(s: Size, wide: bool, has_media: bool, mods: bool, zoom: f32, alert_zoom: f32, notched: bool, has_stats: bool, net_wide: bool) -> (f32, f32) {
     let (w, h) = match s {
         Size::Hidden => return (NUB.0, 2.0),
         Size::Nub => return NUB,
         Size::Compact if wide => COMPACT_WIDE,
+        Size::Compact if mods => (COMPACT_STATS.0, 26.0),
         Size::Compact if has_stats => (COMPACT_STATS.0 + if net_wide { 48.0 } else { 0.0 }, COMPACT_STATS.1),
         Size::Compact => COMPACT,
         Size::Hud => return alert_dims(alert_zoom, notched),
@@ -206,7 +214,12 @@ pub(super) fn dims(s: Size, wide: bool, has_media: bool, mods: bool) -> (f32, f3
         let (w, h) = super::dashboard::size();
         return (w, h + if notch() { NOTCH_EXTRA } else { 0.0 });
     }
-    dims_at(s, wide, has_media, mods, island_scale(), alert_scale(), notch(), stats(), matches!(crate::opt(Opt::NetWidget), 2 | 3))
+    let zoom = island_scale();
+    if s == Size::Compact && !wide && mods {
+        let w = crate::widgets::island_compact_logical_width().max(COMPACT_STATS.0);
+        return (w * zoom, (26.0 + if notch() { NOTCH_EXTRA } else { 0.0 }) * zoom);
+    }
+    dims_at(s, wide, has_media, mods, zoom, alert_scale(), notch(), stats(), matches!(crate::opt(Opt::NetWidget), 2 | 3))
 }
 
 /// One step of a critically-damped-ish spring toward `to` (Apple's island overshoots a touch: so does this).

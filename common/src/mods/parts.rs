@@ -1,8 +1,10 @@
 //! A mod widget drawn by the bar: the parts a `widget` block may return (`#{ draw: [...] }`) and their line in
-//! widgets.txt. The bar draws them in its theme's colours; a mod picks shapes from this set, it never draws itself.
+//! widgets.txt. The bar draws them in its theme's colours — or in an explicit per-part `#RRGGBB` / named colour so
+//! gauges and labels can shift colour according to live load.
 //!
 //! A drawn widget's line starts with `\u{1}`, its parts separated by `\u{1F}`: `t<text>`, `g<v,v,..>`, `m<v>`, `r<v>`,
-//! `b<v>` or `b<v>+` (charging), `i<name>`. A line without the mark is plain text, as widgets always were.
+//! `b<v>` or `b<v>+` (charging), `i<name>`, optionally prefixed with `cRRGGBB` for a per-part colour (e.g.
+//! `c30D158tCPU 42%`). A line without the mark is plain text, as widgets always were.
 
 /// The mark that starts a drawn widget's line.
 pub const MARK: char = '\u{1}';
@@ -45,6 +47,51 @@ pub enum Part {
     Icon(Icon),
 }
 
+/// A part paired with an optional RGB colour (`0x00RRGGBB`). `None` uses the bar's theme ink.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Styled {
+    pub part: Part,
+    pub color: Option<u32>,
+}
+
+impl Styled {
+    pub fn plain(part: Part) -> Self {
+        Self { part, color: None }
+    }
+    pub fn colored(part: Part, color: Option<u32>) -> Self {
+        Self { part, color: color.map(|c| c & 0x00FF_FFFF) }
+    }
+}
+
+/// Parses `#RRGGBB`, `#RGB`, or a small set of standard colour names into `0x00RRGGBB`.
+pub fn parse_color(s: &str) -> Option<u32> {
+    let s = s.trim();
+    if let Some(hex) = s.strip_prefix('#') {
+        if hex.len() == 6 {
+            return u32::from_str_radix(hex, 16).ok().map(|v| v & 0x00FF_FFFF);
+        }
+        if hex.len() == 3 {
+            let b = hex.as_bytes();
+            let d = |c: u8| -> Option<u32> { (c as char).to_digit(16).map(|n| n * 17) };
+            return Some((d(b[0])? << 16) | (d(b[1])? << 8) | d(b[2])?);
+        }
+        return None;
+    }
+    match s.to_ascii_lowercase().as_str() {
+        "green" | "ok" | "good" | "low" => Some(0x30D158),
+        "yellow" | "mid" => Some(0xFFD60A),
+        "amber" | "orange" | "warn" | "high" => Some(0xFF9F0A),
+        "red" | "crit" | "critical" | "error" => Some(0xFF453A),
+        "cyan" | "cool" | "net" => Some(0x38BDF8),
+        "blue" => Some(0x0A84FF),
+        "purple" | "violet" => Some(0xBF5AF2),
+        "magenta" | "pink" => Some(0xFF375F),
+        "white" => Some(0xFFFFFF),
+        "gray" | "grey" | "dim" => Some(0x9898A0),
+        _ => None,
+    }
+}
+
 fn pct(v: f64) -> u8 {
     if v.is_nan() { 0 } else { v.round().clamp(0.0, 100.0) as u8 }
 }
@@ -65,16 +112,15 @@ fn clean(s: &str) -> String {
     s.chars().map(|c| if c == '\n' || c == '\r' || c == '\t' { ' ' } else { c }).filter(|&c| c != MARK && c != SEP && !c.is_control()).collect()
 }
 
-/// The parts as one widgets.txt line, kept to the limits: `MAX_PARTS` parts, `max_text` characters of text in all,
-/// empty texts and graphs left out. An empty string when nothing is left to draw.
-pub fn encode(parts: &[Part], max_text: usize) -> String {
+/// Styled parts as one widgets.txt line, kept to `MAX_PARTS` and `max_text`.
+pub fn encode_styled(parts: &[Styled], max_text: usize) -> String {
     let mut left = max_text;
     let mut out: Vec<String> = Vec::new();
-    for p in parts {
+    for item in parts {
         if out.len() == MAX_PARTS {
             break;
         }
-        let s = match p {
+        let body = match &item.part {
             Part::Text(t) => {
                 let t: String = clean(t).chars().take(left).collect();
                 left -= t.chars().count();
@@ -88,20 +134,42 @@ pub fn encode(parts: &[Part], max_text: usize) -> String {
             Part::Battery(v, c) => format!("b{}{}", v.min(&100), if *c { "+" } else { "" }),
             Part::Icon(i) => format!("i{}", i.name()),
         };
+        let s = match item.color {
+            Some(rgb) => format!("c{:06X}{body}", rgb & 0x00FF_FFFF),
+            None => body,
+        };
         out.push(s);
     }
     if out.is_empty() { String::new() } else { format!("{MARK}{}", out.join(&SEP.to_string())) }
 }
 
-/// The parts of a drawn widget's line; None for a plain text line. Unknown or broken parts are skipped.
-pub fn decode(line: &str) -> Option<Vec<Part>> {
+/// The parts as one widgets.txt line, kept to the limits: `MAX_PARTS` parts, `max_text` characters of text in all,
+/// empty texts and graphs left out. An empty string when nothing is left to draw.
+pub fn encode(parts: &[Part], max_text: usize) -> String {
+    let styled: Vec<Styled> = parts.iter().cloned().map(Styled::plain).collect();
+    encode_styled(&styled, max_text)
+}
+
+/// Decodes a drawn widget's line into styled parts; `None` for a plain text line. Unknown or broken parts are skipped.
+pub fn decode_styled(line: &str) -> Option<Vec<Styled>> {
     let body = line.strip_prefix(MARK)?;
     let num = |s: &str| s.trim().parse::<f64>().ok();
-    let parts = body.split(SEP).filter_map(|p| {
+    let parts = body.split(SEP).filter_map(|raw| {
+        let (color, p) = if let Some(rest) = raw.strip_prefix('c') {
+            if rest.len() >= 7 && rest.is_char_boundary(6) {
+                let hex = &rest[..6];
+                let rgb = u32::from_str_radix(hex, 16).ok()?;
+                (Some(rgb & 0x00FF_FFFF), &rest[6..])
+            } else {
+                return None;
+            }
+        } else {
+            (None, raw)
+        };
         let mut ch = p.chars();
         let kind = ch.next()?;
         let rest = ch.as_str();
-        match kind {
+        let part = match kind {
             't' if !rest.is_empty() => Some(Part::Text(rest.to_string())),
             'g' => Some(Part::graph(rest.split(',').filter_map(num))).filter(|g| *g != Part::Graph(vec![])),
             'm' => num(rest).map(Part::meter),
@@ -109,9 +177,15 @@ pub fn decode(line: &str) -> Option<Vec<Part>> {
             'b' => num(rest.trim_end_matches('+')).map(|v| Part::battery(v, rest.ends_with('+'))),
             'i' => Icon::from_name(rest).map(Part::Icon),
             _ => None,
-        }
+        }?;
+        Some(Styled { part, color })
     });
     Some(parts.take(MAX_PARTS).collect())
+}
+
+/// The parts of a drawn widget's line; None for a plain text line. Unknown or broken parts are skipped.
+pub fn decode(line: &str) -> Option<Vec<Part>> {
+    decode_styled(line).map(|v| v.into_iter().map(|s| s.part).collect())
 }
 
 #[cfg(test)]
@@ -127,8 +201,33 @@ mod tests {
     }
 
     #[test]
+    fn styled_parts_preserve_colors_and_decode_backward_compatibly() {
+        let styled = vec![
+            Styled::colored(Part::Graph(vec![10, 80]), Some(0x30D158)),
+            Styled::colored(Part::Text("CPU 80%".into()), Some(0xFF9F0A)),
+            Styled::plain(Part::Ring(42)),
+            Styled::colored(Part::Icon(Icon::Down), Some(0x38BDF8)),
+        ];
+        let line = encode_styled(&styled, 40);
+        assert_eq!(decode_styled(&line), Some(styled));
+        assert_eq!(decode(&line), Some(vec![Part::Graph(vec![10, 80]), Part::Text("CPU 80%".into()), Part::Ring(42), Part::Icon(Icon::Down)]));
+    }
+
+    #[test]
+    fn color_parser_accepts_hex_and_names() {
+        assert_eq!(parse_color("#30D158"), Some(0x30D158));
+        assert_eq!(parse_color(" #0f8 "), Some(0x00FF88));
+        assert_eq!(parse_color("red"), Some(0xFF453A));
+        assert_eq!(parse_color("green"), Some(0x30D158));
+        assert_eq!(parse_color("yellow"), Some(0xFFD60A));
+        assert_eq!(parse_color("not-a-color"), None);
+        assert_eq!(parse_color("#12345"), None);
+    }
+
+    #[test]
     fn a_plain_line_is_not_drawn() {
         assert_eq!(decode("CPU 34%"), None);
+        assert_eq!(decode_styled("CPU 34%"), None);
     }
 
     #[test]
@@ -156,8 +255,8 @@ mod tests {
 
     #[test]
     fn broken_parts_are_skipped() {
-        let line = format!("{MARK}m{SEP}x1{SEP}iunknown{SEP}g{SEP}r55{SEP}b80+");
-        assert_eq!(decode(&line), Some(vec![Part::Ring(55), Part::Battery(80, true)]));
+        let line = format!("{MARK}m{SEP}x1{SEP}cZZZ{SEP}iunknown{SEP}g{SEP}r55{SEP}cFF00AAb80+");
+        assert_eq!(decode_styled(&line), Some(vec![Styled::plain(Part::Ring(55)), Styled::colored(Part::Battery(80, true), Some(0xFF00AA))]));
         assert_eq!(Icon::from_name(" Partly "), Some(Icon::Partly));
     }
 }

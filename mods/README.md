@@ -79,7 +79,7 @@ widget "Pulse" 2.sec {
 | `#{ battery: v, charging: true }` | a battery charged 0–100, with a bolt while charging |
 | `#{ icon: "sun" }` | an icon: `sun`, `moon`, `cloud`, `partly`, `rain`, `snow`, `fog`, `storm`, `up`, `down`, `dot`, `clock` |
 
-At most 8 parts; an unknown part is left out. The colours come from the theme, so a drawn widget fits every style.
+At most 8 parts; an unknown part is left out. Each part map (or the top-level `#{ draw: [...], color: "#30D158" }` map) may include an optional `color` (`#RRGGBB`, `#RGB`, or a standard name like `green`, `yellow`, `orange`, `red`, `cyan`, `blue`). Without `color`, shapes and texts use the bar's theme colours.
 
 ### Functions
 
@@ -88,7 +88,7 @@ At most 8 parts; an unknown part is left out. The colours come from the theme, s
 | `say(text)`, `say(title, text)` | a message box | |
 | `open(target)` | a web page (`https://...`), a Settings page (`ms-settings:...`), a shell folder (`shell:Downloads`, a name only), a folder or a safe document/media file. Never a program, installer or script: returns `false`. When a mod also declares `clipboard`, `windows`, `system` or `net:`, web URLs must be `https://` to a host listed in `net:` | |
 | `now()`, `today()`, `time()` | `"2026-11-29 12:34:56"`, `"2026-11-29"`, `"12:34"` | |
-| `setting(key, default)` | a value the user can change: the store's settings button opens the mod's settings file. It comes back as the kind of value `default` is: a number, `true` / `false`, an array or a map, else text. So compare it with `5` or `true`, not with `"5"` or `"true"`. Where a number or `true` / `false` is expected and the user wrote something else, it stays text | |
+| `setting(key, default)` | a value the user can change: the store's settings button opens a lightweight settings UI (and can open the raw `.ini` file). Optional `// @setting key \| Label \| bool\|enum\|int\|color\|text \| options` comments give labels and controls. Values come back as the kind of `default` (number, `true` / `false`, array, map, or text). Where a number or `true` / `false` is expected and the user wrote something else, it stays text | |
 | `save(key, value)`, `load(key, default)` | the mod's own memory, kept between restarts; `load` goes by the kind of `default` too | |
 | `print(x)` | a line in the mod's log | |
 | `copy(text)`, `paste()` | the clipboard | `clipboard` |
@@ -97,6 +97,9 @@ At most 8 parts; an unknown part is left out. The colours come from the theme, s
 | `w.snap("left")` | `left`, `right`, `top`, `bottom`, `full` of its screen | `windows` |
 | `w.move(x, y, width, height)` | | `windows` |
 | `cpu()`, `ram()`, `battery()` | percent (battery `-1` without one) | `system` |
+| `gpu()`, `vram()` | GPU and VRAM usage percent (`-1` if unavailable) | `system` |
+| `net_down()`, `net_up()` | download and upload speed in bytes per second | `system` |
+| `charging()` | `true` while connected to AC power with a battery | `system` |
 | `play_pause()`, `next_track()`, `previous_track()`, `volume_up()`, `volume_down()`, `mute()` | | `system` |
 | `keys("Ctrl+V")` | presses a combo | `keyboard` |
 | `type(text)` | types text into the window in front | `keyboard` |

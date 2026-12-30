@@ -156,8 +156,8 @@ pub fn widgets_file() -> Option<PathBuf> {
 
 /// One widget's line kept to the limits: a text cut to `MAX_WIDGET_CHARS` characters, a drawn one (`parts`) to its own limits.
 fn capped(line: &str) -> String {
-    match parts::decode(line) {
-        Some(p) => parts::encode(&p, MAX_WIDGET_CHARS),
+    match parts::decode_styled(line) {
+        Some(p) => parts::encode_styled(&p, MAX_WIDGET_CHARS),
         None => line.chars().take(MAX_WIDGET_CHARS).collect(),
     }
 }

@@ -200,7 +200,7 @@ unsafe fn click(h: HWND, hit: Option<Hit>) {
         }
         Some(Hit::Settings(k)) => {
             if let Some(c) = shown().get(k).copied().and_then(tools_of) {
-                edit(&c.settings_file(), "");
+                mod_settings_win::open(main, &c);
             }
         }
         Some(Hit::NewMod) => new_mod(),

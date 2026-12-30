@@ -101,8 +101,9 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
             s.dirty = true;
         }
         let timer = s.timer_end != 0;
+        let mc = mod_compact();
         let mut size = if on() {
-            target(s.hover || s.pinned, s.hud.is_some(), rest_mode(), timer, cov, stats())
+            target_with_mods(s.hover || s.pinned, s.hud.is_some(), rest_mode(), timer, cov, stats(), mc)
         } else if s.hud.is_some() {
             Size::Hud
         } else {
@@ -114,7 +115,8 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
             size = Size::Agent;
         }
         let wide = playing && !timer;
-        let mods = size == Size::Expanded && !has_media && crate::widgets::has_mod_lines();
+        let mods = (size == Size::Expanded && !has_media && crate::widgets::has_mod_lines())
+            || (size == Size::Compact && !wide && !timer && mc);
         let (tw, th) = dims(size, wide, has_media, mods);
         // real elapsed time: a late WM_TIMER must not slow the animation down (clamped after a rest)
         // Instant, not the tick count: that one only moves every 16 ms, and frames come closer than that

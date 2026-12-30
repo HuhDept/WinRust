@@ -271,6 +271,22 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             equalizer(dc, scaled(12), mid, phase, accent, zoom);
             SelectObject(dc, fonts.small);
             text(dc, &m.title, RECT { left: scaled(38), top: top_pad, right: w - scaled(12), bottom: h }, white, DT_LEFT);
+        } else if mod_compact() && lw > (COMPACT.0 + 60.0) * zoom {
+            // minimized island with selected mod widgets (coloured shapes & labels) right beside the clock
+            SelectObject(dc, fonts.semi);
+            text(dc, &time, RECT { left: scaled(12), top: top_pad, right: scaled(62), bottom: h }, white, DT_LEFT);
+            let lines = crate::widgets::mod_lines();
+            let badge = wash(0.11);
+            let row = RECT { left: scaled(66), top: top_pad + scaled(4), right: w - scaled(10), bottom: h - scaled(4) };
+            let mut x = row.left;
+            for line in &lines {
+                let need = crate::widgets::island_line_width(dc, fonts.small, line) + scaled(12);
+                let r = RECT { left: x, right: (x + need).min(row.right), ..row };
+                if r.right - r.left < scaled(24) { break; }
+                round_fill(dc, r, badge, scaled(8) as f32);
+                crate::widgets::island_paint(dc, fonts.small, line, RECT { left: r.left + scaled(6), right: r.right - scaled(6), ..row }, badge, white);
+                x = r.right + scaled(4);
+            }
         } else if stats() && lw > (COMPACT.0 + COMPACT_STATS.0) * zoom / 2.0 {
             // the clock, then the processor, the memory and the network
             SelectObject(dc, fonts.semi);
