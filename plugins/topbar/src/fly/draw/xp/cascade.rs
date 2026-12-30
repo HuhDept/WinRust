@@ -268,5 +268,5 @@ unsafe fn paint_cascade_level(hw: HWND, depth: usize) {
     });
     SelectObject(dc, of);
     DeleteObject(f);
-    EndPaint(hw, &mut ps);
+    EndPaint(hw, &ps);
 }
