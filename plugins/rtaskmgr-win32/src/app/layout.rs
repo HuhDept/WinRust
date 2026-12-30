@@ -264,7 +264,7 @@ impl App {
         }
         if self.search_cue.get() != lay.search_cue {
             self.search_cue.set(lay.search_cue);
-            self.search.set_placeholder_text(Some(lay.search_cue));
+            self.search.set_placeholder_text(Some(&winrust_common::bidi::display(lay.search_cue)));
         }
     }
 
