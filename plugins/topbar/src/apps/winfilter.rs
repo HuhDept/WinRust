@@ -37,7 +37,8 @@ pub(crate) struct WinFacts<'a> {
 /// Message sinks, overlays, tray callbacks and shell internals that are never an app's own window: they must not get
 /// a taskbar button (#1816) and must never be force-shown to stand for a pinned app (#1787, #1607).
 pub(crate) fn is_helper_window(class: &str, title: &str) -> bool {
-    matches!(
+    crate::fullscreen::is_desktop_class(class)
+        || matches!(
         class,
         "topbar"
             | "QTrayIconMessageWindow"
@@ -49,8 +50,6 @@ pub(crate) fn is_helper_window(class: &str, title: &str) -> bool {
             | "OleMainThreadWndClass"
             | "Intermediate D3D Window"
             | "DummyDWMListenerWindow"
-            | "WorkerW"
-            | "Progman"
             | "Dwm"
             | "Shell_TrayWnd"
             | "Shell_SecondaryTrayWnd"
@@ -291,6 +290,30 @@ mod tests {
         assert!(!visible_listable(&dialog));
         assert!(!visible_listable(&WinFacts { owner_proxy: false, ..vcl_form }), "an owned form needs a proxy owner or WS_EX_APPWINDOW");
         assert!(!visible_listable(&WinFacts { owner_proxy: false, ..lazarus_form }));
+    }
+
+    #[test]
+    fn foxmail_vcl_untitled_owned_form_and_zero_size_owner() {
+        // #4178: Foxmail 7.2 (Borland VCL) has an untitled WS_OVERLAPPEDWINDOW main form owned by a
+        // visible 0x0 unowned placeholder titled "Foxmail" without WS_EX_APPWINDOW.
+        let main_form = WinFacts {
+            owned: true,
+            owner_proxy: true,
+            width: 1638,
+            height: 960,
+            ..visible("TFoxMainForm", "", 0x0001_0100, 0x16CF_0000)
+        };
+        assert!(visible_listable(&main_form));
+        assert!(!too_small(&main_form));
+
+        let placeholder = WinFacts {
+            width: 0,
+            height: 0,
+            ..visible("TApplication", "Foxmail", 0x0000_0100, 0x94CA_0000)
+        };
+        assert!(visible_listable(&placeholder));
+        assert!(too_small(&placeholder), "non-iconic 0x0 proxy stays out so the form is not duplicated");
+        assert!(!too_small(&WinFacts { iconic: true, ..placeholder }), "minimized proxy keeps the button alive");
     }
 
     #[test]

@@ -26,7 +26,7 @@ pub(crate) unsafe fn update() {
         let start = if winrust_common::motion::enabled() {
             (NUB.0 * 0.5, 2.0) // grows in from a dot
         } else {
-            dims(target(false, false, rest_mode(), false, covered(), false), false, false)
+            dims(target(false, false, rest_mode(), false, covered(), false), false, false, crate::widgets::has_mod_lines())
         };
         ST.with_borrow_mut(|s| {
             s.hwnd = h;
@@ -75,24 +75,29 @@ pub(super) fn watch_media() {
                 unsafe { PostMessageW(h, WM_MEDIA, 0, 0) };
             }
         }
-        // the session whose events we hear, with its two tokens; swapped when another player becomes current
-        static CUR: std::sync::Mutex<Option<(Session, i64, i64)>> = std::sync::Mutex::new(None);
+        // every session we hear, with its two tokens; refreshed when the list of players changes
+        static CUR: std::sync::Mutex<Vec<(Session, i64, i64)>> = std::sync::Mutex::new(Vec::new());
         fn hook(m: &Manager) {
             let mut cur = CUR.lock().unwrap();
-            if let Some((old, a, b)) = cur.take() {
+            for (old, a, b) in cur.drain(..) {
                 let _ = old.RemoveMediaPropertiesChanged(a);
                 let _ = old.RemovePlaybackInfoChanged(b);
             }
-            if let Some(s) = crate::quick::preferred_session(m) {
-                let a = s.MediaPropertiesChanged(&TypedEventHandler::new(|_, _| {
-                    refresh();
-                    Ok(())
-                }));
-                let b = s.PlaybackInfoChanged(&TypedEventHandler::new(|_, _| {
-                    refresh();
-                    Ok(())
-                }));
-                *cur = Some((s, a.unwrap_or(0), b.unwrap_or(0)));
+            // all sessions, not only the preferred one: a paused or stale fallback must not hide events from the
+            // player that starts playing
+            if let Ok(list) = m.GetSessions() {
+                for i in 0..list.Size().unwrap_or(0) {
+                    let Ok(s) = list.GetAt(i) else { continue };
+                    let a = s.MediaPropertiesChanged(&TypedEventHandler::new(|_, _| {
+                        refresh();
+                        Ok(())
+                    }));
+                    let b = s.PlaybackInfoChanged(&TypedEventHandler::new(|_, _| {
+                        refresh();
+                        Ok(())
+                    }));
+                    cur.push((s, a.unwrap_or(0), b.unwrap_or(0)));
+                }
             }
         }
         fn on_change(m: windows::core::Ref<Manager>) {
@@ -121,20 +126,33 @@ pub(super) fn watch_media() {
 }
 
 /// A maximized window is under the island (on this screen, in front). Our own menus and the bar do not count:
-/// the answer stays what it was while one of them has the focus.
-pub(super) unsafe fn covered() -> bool {
-    thread_local! { static LAST: Cell<bool> = const { Cell::new(false) }; }
-    let fg = GetForegroundWindow();
-    let mut pid = 0;
-    GetWindowThreadProcessId(fg, &mut pid);
-    if fg.is_null() || pid == std::process::id() {
-        return LAST.get();
+/// while one of them has focus, keep checking the last covering window so a closed or restored app does not leave a stale lock.
+unsafe fn window_covers(w: HWND) -> bool {
+    if w.is_null() || IsWindowVisible(w) == 0 || IsZoomed(w) == 0 {
+        return false;
     }
     let mut r: RECT = zeroed();
-    GetWindowRect(fg, &mut r);
+    GetWindowRect(w, &mut r);
     let cx = crate::barmon::left() + crate::barmon::width() / 2;
-    let v = IsZoomed(fg) != 0 && r.left <= cx && r.right > cx && r.top <= top_y() && r.bottom > top_y() + sc(16);
-    LAST.set(v);
+    r.left <= cx && r.right > cx && r.top <= top_y() && r.bottom > top_y() + sc(16)
+}
+
+pub(super) unsafe fn covered() -> bool {
+    thread_local! { static LAST: Cell<isize> = const { Cell::new(0) }; }
+    let fg = GetForegroundWindow();
+    if fg.is_null() {
+        LAST.set(0);
+        return false;
+    }
+    let mut pid = 0;
+    GetWindowThreadProcessId(fg, &mut pid);
+    if pid == std::process::id() {
+        let v = window_covers(LAST.get() as HWND);
+        if !v { LAST.set(0); }
+        return v;
+    }
+    let v = window_covers(fg);
+    LAST.set(if v { fg as isize } else { 0 });
     v
 }
 

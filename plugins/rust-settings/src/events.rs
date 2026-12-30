@@ -31,7 +31,7 @@ pub(crate) unsafe fn on_wheel(hwnd: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             GetClientRect(hwnd, &mut rc);
             let step = fx::FX.with_borrow_mut(|f| f.wheel_by(delta, sidebar::NAV_H));
             APP.with_borrow_mut(|a| {
-                let max = sidebar::max_scroll(sidebar::entries(&a.pages, &a.nav_query).len(), rc.bottom * 96 / a.dpi.max(1));
+                let max = sidebar::max_scroll(&sidebar::entries(&a.pages, &a.nav_query), rc.bottom * 96 / a.dpi.max(1));
                 a.nav_scroll = (a.nav_scroll + step).clamp(0, max);
                 a.nav_hover = None;
             });
@@ -39,6 +39,8 @@ pub(crate) unsafe fn on_wheel(hwnd: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             let by = fx::FX.with_borrow_mut(|f| f.wheel(delta));
             APP.with_borrow_mut(|a| a.hover = None);
             clamp_scroll(hwnd, by);
+            draw::invalidate_scroll(hwnd);
+            return 0;
         }
         InvalidateRect(hwnd, null(), 0);
         0
@@ -106,7 +108,7 @@ pub(crate) unsafe fn on_refresh_timer(hwnd: HWND) -> LRESULT {
             wifi::scan(); // about every 32 s; the result arrives as an event
         }
         if (page == BT_PAGE && !home) || n % 8 == 0 {
-            bt::refresh(ping);
+            bt::poll(ping);
         }
         if page == NET_PAGE && !home && n % 2 == 0 {
             hotspot::poll(ping);
@@ -124,8 +126,18 @@ pub(crate) unsafe fn on_refresh_timer(hwnd: HWND) -> LRESULT {
     }
 }
 
+pub(crate) unsafe fn cancel_night_drag(hwnd: HWND) {
+    if APP.with_borrow(|a| a.drag.as_ref().is_some_and(|d| d.dial == Dial::Night)) {
+        unsafe {
+            on_capture_lost(hwnd);
+            if GetCapture() == hwnd { ReleaseCapture(); }
+        }
+    }
+}
+
 /// The mouse went to another window in the middle of a drag (Alt+Tab, a message): the drag ends, and a display goes back.
 pub(crate) unsafe fn on_capture_lost(hwnd: HWND) -> LRESULT {
+    winrust_common::night_light::end_drag();
     let held = APP.with_borrow_mut(|a| [a.drag.take().is_some(), a.thumb.take().is_some(), a.arr.take().is_some()].contains(&true));
     if held {
         unsafe { InvalidateRect(hwnd, null(), 0) };
@@ -135,6 +147,7 @@ pub(crate) unsafe fn on_capture_lost(hwnd: HWND) -> LRESULT {
 
 /// Lets go of a slider, the scroll thumb or a display of the arrangement picture.
 pub(crate) unsafe fn on_lbuttonup(hwnd: HWND) -> LRESULT {
+    winrust_common::night_light::end_drag();
     unsafe {
         let dropped = APP.with_borrow_mut(|a| {
             (a.drag, a.thumb) = (None, None);

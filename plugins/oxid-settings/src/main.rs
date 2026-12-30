@@ -1,7 +1,7 @@
 //! Oxid's settings: a Liquid Glass dock for WinRust. Drawn with rust-glass over the user's wallpaper.
 //!
-//! Every change is written at once to %ProgramData%\WinRust (glass.txt, icon-size.txt and the accent in colors.txt);
-//! the bar re-reads those files every second and repaints, so the dock changes while the slider moves.
+//! Changes are debounced (~140 ms trailing) before writing to %ProgramData%\WinRust (glass.txt, icon-size.txt and the
+//! accent in colors.txt) and flushed immediately on window close, welcome Done, or bar switch; the bar re-reads them.
 //!
 //!   oxid-settings --welcome             opens on the welcome page (the bar does this once, after a first install)
 //!   oxid-settings --shot <file.png>     draws the window into a picture instead of opening it (with --welcome: that page)
@@ -19,6 +19,7 @@ mod screens; // which bar the pages set
 mod welcome; // the first-run page
 
 mod accent;
+mod bg;
 mod preview;
 mod settings;
 
@@ -37,7 +38,8 @@ struct Glass {
     kbd: usize,
     apps: Vec<String>,
     seen: Vec<(String, String)>,
-    frame: u32,
+    debounce: bg::SaveDebouncer,
+    bg: bg::BgTasks,
     round: f32,
     font: usize,
     icon: usize,
@@ -55,7 +57,7 @@ struct Glass {
 }
 
 impl Glass {
-    fn load() -> Self {
+    fn load(sync_io: bool) -> Self {
         let mut app = Glass {
             tint: 0.0,
             clarity: 0.0,
@@ -65,14 +67,15 @@ impl Glass {
             float: 0,
             kbd: 0,
             apps: st::dock_apps(),
-            seen: st::dock_seen(),
-            frame: 0,
+            seen: if sync_io { st::dock_seen() } else { Vec::new() },
+            debounce: bg::SaveDebouncer::default(),
+            bg: bg::BgTasks::default(),
             round: 0.0,
             font: 0,
             icon: 0,
             accent: read_accent(),
             cfg: st::GLASS_DEFAULT,
-            wall: wallpaper(),
+            wall: if sync_io { wallpaper() } else { None },
             wall_id: None,
             logo_id: None,
             wall_size: (16.0, 9.0),
@@ -83,6 +86,16 @@ impl Glass {
         };
         app.read(st::glass_cfg());
         app
+    }
+
+    /// Writes any debounced changes immediately. Idempotent when nothing is pending.
+    pub(crate) fn flush_pending(&mut self) {
+        if let Some(accent_changed) = self.debounce.flush() {
+            if accent_changed {
+                write_accent(self.accent);
+            }
+            self.save();
+        }
     }
 
     /// Shows the settings `cfg` on the pages.
@@ -131,11 +144,7 @@ impl Glass {
 
     /// Dark glass, as the settings (or Windows) have it.
     fn dark(&self) -> bool {
-        match self.appearance {
-            0 => false,
-            1 => true,
-            _ => !st::mac_light(),
-        }
+        appearance_is_dark(self.appearance, st::windows_apps_light())
     }
 
 }
@@ -151,6 +160,8 @@ impl App for Glass {
         if let Some((w, h, px)) = self.wall.take() {
             self.wall_size = (w as f32, h as f32);
             self.wall_id = Some(ctx.add_image(w, h, px));
+        } else if !self.shot {
+            self.bg.start_wallpaper(ctx.waker());
         }
         if let Some((w, h, px)) = logo() {
             self.logo_id = Some(ctx.add_image(w, h, px));
@@ -158,6 +169,10 @@ impl App for Glass {
     }
 
     fn update(&mut self, ctx: &mut Context, _: &FrameInfo) {
+        if let Some(Some((w, h, px))) = self.bg.poll_wallpaper() {
+            self.wall_size = (w as f32, h as f32);
+            self.wall_id = Some(ctx.add_image(w, h, px));
+        }
         let screen = ctx.screen;
         ctx.theme.dark = true;
         ctx.theme.accent = accent_color(self.accent);
@@ -177,24 +192,54 @@ impl App for Glass {
 
         let before = (self.cfg, self.tint, self.clarity, self.appearance, self.round, self.font, self.icon, self.accent, self.search, self.fill, self.float, self.kbd);
         let bar = (self.screens.picked, self.screens.own, self.screens.parts);
-        if self.welcome {
+        let switched_screen = if self.welcome {
             self.welcome(ctx);
+            false
         } else {
-            self.settings(ctx);
-        }
-        if bar.0 != self.screens.picked {
-            self.pick_screen(self.screens.picked); // another bar's settings on the pages: nothing to write
+            self.settings(ctx)
+        };
+        if switched_screen {
+            // Start & Clock already flushed pending edits and switched back to the main bar inside `settings()`.
+        } else if bar.0 != self.screens.picked {
+            let next = self.screens.picked;
+            self.screens.picked = bar.0;
+            self.flush_pending();
+            self.pick_screen(next); // another bar's settings on the pages: nothing to write
         } else if bar.1 != self.screens.own {
+            let next = self.screens.own;
+            self.screens.own = bar.1;
+            self.flush_pending();
+            self.screens.own = next;
             self.set_own();
         } else if before != (self.cfg, self.tint, self.clarity, self.appearance, self.round, self.font, self.icon, self.accent, self.search, self.fill, self.float, self.kbd) || bar.2 != self.screens.parts {
-            if before.7 != self.accent {
+            self.debounce.mark(before.7 != self.accent, std::time::Instant::now());
+        }
+        let now = std::time::Instant::now();
+        if let Some(accent_changed) = self.debounce.take_ready(now) {
+            if accent_changed {
                 write_accent(self.accent);
             }
             self.save();
+        } else if let Some(rem) = self.debounce.remaining(now) {
+            ctx.request_repaint_after(rem);
         }
+    }
+
+    fn close_requested(&mut self, _ctx: &mut Context) -> bool {
+        self.flush_pending();
+        true
     }
 }
 
+
+/// Resolves whether the preview glass should be dark for the picked appearance (0 = Light, 1 = Dark, 2 = Auto).
+fn appearance_is_dark(appearance: usize, windows_light: bool) -> bool {
+    match appearance {
+        0 => false,
+        1 => true,
+        _ => !windows_light,
+    }
+}
 
 /// Clamps `--tall` to a finite positive height (`>= 1.0`), falling back when omitted or non-finite.
 fn clamp_tall(value: Option<f32>, fallback: f32) -> f32 {
@@ -241,7 +286,8 @@ fn main() -> Result<(), String> {
         rust_glass::avoid_vulkan();
     }
     let args: Vec<String> = winrust_common::launch::args().skip(1).collect();
-    let mut app = Glass::load();
+    let is_shot = args.iter().any(|a| a == "--shot");
+    let mut app = Glass::load(is_shot);
     // asked for, or nobody has been here yet: the bar opens the page after a first install, this covers its failing to
     app.welcome = args.iter().any(|a| a == "--welcome") || st::welcome_due();
     let size = if app.welcome { welcome::WINDOW } else { (820.0, 640.0) };
@@ -288,5 +334,15 @@ mod accent_tests {
         assert_eq!(clamp_tall(Some(f32::INFINITY), 640.0), 640.0);
         assert_eq!(clamp_tall(Some(f32::NEG_INFINITY), 640.0), 640.0);
         assert_eq!(clamp_tall(Some(900.0), 640.0), 900.0);
+    }
+
+    #[test]
+    fn auto_appearance_follows_windows_theme_directly() {
+        assert!(!appearance_is_dark(0, false));
+        assert!(!appearance_is_dark(0, true));
+        assert!(appearance_is_dark(1, false));
+        assert!(appearance_is_dark(1, true));
+        assert!(appearance_is_dark(2, false));
+        assert!(!appearance_is_dark(2, true));
     }
 }

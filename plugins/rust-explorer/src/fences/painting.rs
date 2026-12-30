@@ -19,15 +19,18 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
     let title_h = title_h();
     surf.fill_round(RECT { left: 0, top: 0, right: wd, bottom: ht }, desk_icons::argb(hit_a, c.body), sc(8));
     let a_of = |colorref: u32| desk_icons::argb(body_a, colorref);
-    // the title bar: a sheet tab per sheet on a lifted tint, the active one lighter still, "+" for a new sheet
+    // the title bar: a sheet tab per sheet on a lifted tint, the active one higher-contrast with an accent indicator
+    let multi = f.sheets.len() > 1;
     let mut tab = RECT { left: sc(TITLE_INSET), top: sc(4), right: 0, bottom: title_h - sc(4) };
     for k in 0..f.sheets.len() {
         tab.right = tab.left + tab_width(k);
         // the tab being dragged stays as a faint placeholder at its origin until it is dropped
         let picked = drag.is_some_and(|d| d.fence == i && d.from == k);
-        let tint = if k == f.active { c.tab_active } else { c.tab };
-        let fill = if picked { desk_icons::argb((body_a / 4).max(1), tint) } else { a_of(tint) };
-        surf.fill_round(tab, fill, sc(4));
+        let active = k == f.active;
+        surf.fill_round(tab, tab_fill_argb(&c, body_a, active, multi, picked), sc(4));
+        if let Some(ind) = tab_indicator_rect(tab, multi, active, picked) {
+            surf.fill_round(ind, desk_icons::argb(235, c.accent), (ind.bottom - ind.top) / 2);
+        }
         tab.left = tab.right + sc(TAB_GAP);
     }
     // while a sheet is dragged over a fence, an accent caret marks the gap where it will be inserted
@@ -44,13 +47,13 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
 
     // Text is drawn exactly like the topbar's clock/date: native DirectWrite glyphs straight onto the surface, with no
     // outline, blurred underlay or drop-shadow pass. Shadows belonged to the old GDI+ mask and only soften these edges.
-    let text_at = |surf: &mut Surface, s: &str, r: RECT, colorref: u32, left: bool| {
+    let text_at_styled = |surf: &mut Surface, s: &str, r: RECT, colorref: u32, left: bool, bold: bool| {
         let (tw, th) = ((r.right - r.left).max(1), (r.bottom - r.top).max(1));
         if let Some(sc_) = Scratch::new(tw + sc(2), th + sc(2)) {
             let tr = RECT { left: sc(1), top: sc(1), right: tw + sc(1), bottom: th + sc(1) };
             // DirectWrite + Direct2D, the same text engine as the topbar clock/date. Transparent scratch requires its
             // premultiplied grayscale-alpha target; ClearType subpixel AA cannot be lifted from a DIB as a clean mask.
-            let native = draw_text_native(sc_.dc, s, tr, colorref, left);
+            let native = draw_text_native_styled(sc_.dc, s, tr, colorref, left, bold);
             if !native {
                 std::ptr::write_bytes(sc_.bits, 0, (sc_.w * sc_.h) as usize);
                 draw_text_gp(sc_.dc, s, tr, colorref, left);
@@ -61,6 +64,9 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
             if native { surf.over_premultiplied(&px, tw + sc(2), th + sc(2), sx, sy); }
             else { surf.over(&px, tw + sc(2), th + sc(2), sx, sy); }
         }
+    };
+    let text_at = |surf: &mut Surface, s: &str, r: RECT, colorref: u32, left: bool| {
+        text_at_styled(surf, s, r, colorref, left, false);
     };
     // Icon captions follow the desktop's own label rules: the desktop tile's usable width and wrap_label's word/CJK
     // breaks, with a hard two-line limit and an ellipsis on the last line when more text remains. A short one-line
@@ -105,7 +111,9 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
     for (k, sh) in f.sheets.iter().enumerate() {
         tab.right = tab.left + tab_width(k);
         let picked = drag.is_some_and(|d| d.fence == i && d.from == k);
-        text_at(&mut surf, &sh.title, tab, if picked { c.dim } else { c.text }, false);
+        let active = k == f.active;
+        let col = tab_text_color(&c, active, multi, picked);
+        text_at_styled(&mut surf, &sh.title, tab, col, false, active && multi && !picked);
         tab.left = tab.right + sc(TAB_GAP);
     }
     tab.right = tab.left + sc(PLUS_W);
@@ -202,7 +210,7 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
         let hint = if sh.dir().is_some() {
             t!("Папка пуста или недоступна", "Folder is empty or unavailable", ja: "フォルダーが空か利用できません", pt: "A pasta está vazia ou indisponível", zh: "文件夹为空或无法访问", es: "La carpeta está vacía o no está disponible", de: "Ordner ist leer oder nicht verfügbar", fr: "Dossier vide ou indisponible", tr: "Klasör boş veya kullanılamıyor", tw: "資料夾是空的或無法存取", ko: "폴더가 비어 있거나 사용할 수 없음", pl: "Folder jest pusty lub niedostępny")
         } else {
-            t!("把桌面图标拖进来", "Drop desktop icons here", ja: "デスクトップのアイコンをここへ", pt: "Solte ícones aqui", zh: "把桌面图标拖进来", es: "Arrastra iconos aquí", de: "Symbole hier ablegen", fr: "Déposez des icônes ici", tr: "Simgeleri buraya bırak", tw: "把桌面圖示拖進來", ko: "아이콘을 여기에 끌어놓기", pl: "Upuść tu ikony z pulpitu")
+            t!("Перетащите сюда значки с рабочего стола", "Drop desktop icons here", ja: "デスクトップのアイコンをここへ", pt: "Solte ícones aqui", zh: "把桌面图标拖进来", es: "Arrastra iconos aquí", de: "Symbole hier ablegen", fr: "Déposez des icônes ici", tr: "Simgeleri buraya bırak", tw: "把桌面圖示拖進來", ko: "아이콘을 여기에 끌어놓기", pl: "Upuść tu ikony z pulpitu")
         };
         let tr = RECT { left: PAD, top: title_h + PAD, right: rc.right - PAD, bottom: rc.bottom - PAD };
         text_at(&mut surf, hint, tr, c.dim, false);

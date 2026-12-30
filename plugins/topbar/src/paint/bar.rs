@@ -12,7 +12,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     GetClientRect(hwnd, &mut cr);
     let h = cr.bottom;
     if cr.right <= 0 || h <= 0 { EndPaint(hwnd, &ps); return; }
-    let alpha = bar_alpha();
+    let alpha = bar_alpha_for(hwnd);
     let per_pixel = alpha < 255;
     let dib = style().glass() || per_pixel || crate::dim::enabled();
     let previous = FRAME.get().bmp;
@@ -66,7 +66,8 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let cell = |x: i32, w: i32| RECT { left: x, top, right: x + w, bottom: bot };
     // a button being dragged follows the pointer (drawn last, on top); the others glide to their slots
     let dragging = BUTTON_DRAG.with_borrow(|d| d.as_ref().filter(|d| d.moved).map(|d| (d.button.clone(), d.cur_x - d.grab)));
-    let hot = if dragging.is_some() { -1 } else { HOT.get() };
+    let pv = thumbs::pv_hot_on(BAR.load(Relaxed) as HWND);
+    let hot = if dragging.is_some() { -1 } else if pv != NONE { pv } else { HOT.get() };
     let active_bg = mix(pal().active, pal().accent, 0.12); // the focused app's button: a hint of the accent, not plain grey
     let rad = bar_btn_rad();
     let win98 = style() == i18n::style::Style::Win98;
@@ -158,7 +159,9 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     });
 
     // a hairline between the app buttons and the tray side
-    fill(dc, RECT { left: l.apps.0 - sc(5), top: mid - sc(9), right: l.apps.0 - sc(5) + 1, bottom: mid + sc(9) }, pal().line, 0);
+    if crate::opt(Opt::NoTrayLine) == 0 {
+        fill(dc, RECT { left: l.apps.0 - sc(5), top: mid - sc(9), right: l.apps.0 - sc(5) + 1, bottom: mid + sc(9) }, pal().line, 0);
+    }
 
     if win98 { // the notification area is one sunken field
         fill(dc, RECT { left: l.apps.0 - sc(2), top, right: l.clock.1, bottom: bot }, mix(pal().bg, 0, 0.06), rad);
@@ -191,7 +194,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         }
     });
 
-    draw_widgets(dc, &l, top, bot);
+    draw_widgets(dc, &l, top, bot, alpha);
     argus::place_tray(l.sys.0, l.sys.1, top, bot); // the tray stand-in Argus measures its strip's place from
     tray::note_notify_span(argus::tray_start(l.apps.0, l.sys.0), l.clock.1, cr.right, false);
     // system group: language on its own, then one pill for wifi + volume + battery (like Windows 11: they open one panel)

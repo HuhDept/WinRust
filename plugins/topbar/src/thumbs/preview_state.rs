@@ -40,6 +40,7 @@ pub(super) struct PvState {
     pub(super) media: Vec<bool>,
     pub(super) media_hot: Option<(usize, u8)>,
     pub(super) tb: Vec<Vec<TbButton>>,
+    pub(super) btns: Vec<i32>, // per card, the app button it stands for; empty: the classic one-button preview
     pub(super) cx: i32, // the button's screen x or y, before the popup is clamped to its monitor
 }
 
@@ -169,7 +170,7 @@ pub(super) fn strip_flags(cards: &[PreviewCard], tb: &[Vec<TbButton>]) -> Vec<bo
     media_flags(cards).iter().zip(tb).map(|(&m, t)| m || !t.is_empty()).collect()
 }
 
-fn pv_window_hwnds(cards: &[PreviewCard]) -> Vec<HWND> {
+pub(super) fn pv_window_hwnds(cards: &[PreviewCard]) -> Vec<HWND> {
     cards.iter().filter_map(PreviewCard::window_hwnd).collect()
 }
 

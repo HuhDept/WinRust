@@ -78,10 +78,19 @@ pub(crate) fn apply(h: isize) -> Result<String, String> {
 pub(crate) fn apply_steps(h: isize, steps: Vec<(usize, bool)>, update: bool) -> Result<String, String> {
     *STEPS.lock().unwrap() = steps.clone();
     let (mut added, mut removed, mut failed, mut warned) = (Vec::new(), Vec::new(), Vec::new(), false);
+    let mut failed_removals: Vec<&'static str> = Vec::new();
     for (i, install) in steps {
         JOB.store(i, Relaxed);
         unsafe { InvalidateRect(h as HWND, null(), 0) };
-        let r = if install { install_plugin(i) } else { uninstall_plugin(i) };
+        let r = if install {
+            install_plugin(i)
+        } else if let Some(dep) = blocked_by_failed_removal(PLUGINS[i].name, &failed_removals) {
+            let e = format!("skipped because {dep} failed to uninstall");
+            log(&format!("{}: {e}", PLUGINS[i].name));
+            Err(e)
+        } else {
+            uninstall_plugin(i)
+        };
         match r {
             Ok(_) => {
                 warned |= !WARN.lock().unwrap().is_empty(); // each step clears the list first
@@ -89,6 +98,9 @@ pub(crate) fn apply_steps(h: isize, steps: Vec<(usize, bool)>, update: bool) -> 
                 RESULTS.lock().unwrap().push((i, install, None));
             }
             Err(e) => {
+                if !install {
+                    failed_removals.push(PLUGINS[i].name);
+                }
                 failed.push(format!("{}: {e}", PLUGINS[i].title.get()));
                 RESULTS.lock().unwrap().push((i, install, Some(e)));
             }
@@ -131,7 +143,13 @@ pub(crate) unsafe fn close_dialog(hwnd: HWND, run: bool) {
         return;
     }
     match d.act {
-        Act::Rollback => start(hwnd, PLUGINS.len(), || rollback(Settings::Ask)),
+        Act::Rollback => start(hwnd, PLUGINS.len(), || {
+            rollback_with(Settings::Ask, |i, r| {
+                RESULTS.lock().unwrap().push((i, false, r.err().map(str::to_string)));
+                refresh();
+                wt_sync_installed_from_disk();
+            })
+        }),
         Act::InstallAll => {
             let h = hwnd as isize;
             start(hwnd, STARTING, move || apply(h))

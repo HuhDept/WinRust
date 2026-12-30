@@ -4,20 +4,24 @@
 use super::*;
 
 pub(crate) mod start_dir;
+mod select;
+pub(crate) use select::{drain_pending_select, on_select_msg, on_tab_select, select_row, shell_select};
 
 const FORWARDED: &str = "--wr-session-child";
 
 /// Keep ordinary folder windows free of admin rights. A process launched from an elevated shell
 /// may otherwise start chat clients with elevated rights as well.
+/// With UAC off there is no non-elevated session token to borrow: the window then opens in this
+/// process, as it does for Windows' own Explorer.
 /// Return true whenever this process must stop, even if the handoff failed.
 pub(super) fn stop_for_forwarding() -> bool {
-    match forward_file_window_with(admin_membership(), winrust_common::launch::args().skip(1), |args| {
+    match forward_file_window_with(admin_membership(), winrust_common::launch::uac_disabled(), winrust_common::launch::args().skip(1), |args| {
         env::current_exe().is_ok_and(|exe| winrust_common::launch::executable_args(&exe, args))
     }) {
         Forward::Continue => false,
         Forward::Launched => true,
         Forward::Failed => {
-            crate::actions::warn(ptr::null_mut(), t!("Не удалось открыть папку без повышения прав. Попробуйте открыть её из обычного сеанса рабочего стола.", "Could not open the folder without elevation. Try opening it from your normal desktop session.", ar: "تعذر فتح المجلد دون رفع الصلاحيات. حاول فتحه من جلسة سطح المكتب العادية.", ja: "管理者権限を使わずにフォルダーを開けませんでした。通常のデスクトップセッションから開いてください。", pt: "Não foi possível abrir a pasta sem elevar os privilégios. Tente abri-la na sessão normal da área de trabalho.", zh: "无法在不提升权限的情况下打开文件夹。请尝试从普通桌面会话打开。", cs: "Složku se nepodařilo otevřít bez zvýšení oprávnění. Zkuste ji otevřít z běžné relace plochy.", es: "No se pudo abrir la carpeta sin elevar privilegios. Intente abrirla desde su sesión de escritorio habitual.", de: "Der Ordner konnte nicht ohne erhöhte Rechte geöffnet werden. Versuchen Sie, ihn in Ihrer normalen Desktopsitzung zu öffnen.", fr: "Impossible d’ouvrir le dossier sans élévation de privilèges. Essayez de l’ouvrir depuis votre session de bureau habituelle.", tr: "Klasör yükseltilmiş yetkiler olmadan açılamadı. Normal masaüstü oturumunuzdan açmayı deneyin.", tw: "無法以一般使用者權限開啟資料夾。請嘗試從一般桌面工作階段開啟。", ko: "관리자 권한 없이 폴더를 열 수 없습니다. 일반 데스크톱 세션에서 열어 보세요.", uk: "Не вдалося відкрити папку без підвищення прав. Спробуйте відкрити її зі звичайного сеансу робочого столу."));
+            crate::actions::warn(ptr::null_mut(), t!("Не удалось открыть папку без повышения прав. Попробуйте открыть её из обычного сеанса рабочего стола.", "Could not open the folder without elevation. Try opening it from your normal desktop session.", ar: "تعذر فتح المجلد دون رفع الصلاحيات. حاول فتحه من جلسة سطح المكتب العادية.", ja: "管理者権限を使わずにフォルダーを開けませんでした。通常のデスクトップセッションから開いてください。", pt: "Não foi possível abrir a pasta sem elevar os privilégios. Tente abri-la na sessão normal da área de trabalho.", zh: "无法在不提升权限的情况下打开文件夹。请尝试从普通桌面会话打开。", cs: "Složku se nepodařilo otevřít bez zvýšení oprávnění. Zkuste ji otevřít z běžné relace plochy.", es: "No se pudo abrir la carpeta sin elevar privilegios. Intente abrirla desde su sesión de escritorio habitual.", de: "Der Ordner konnte nicht ohne erhöhte Rechte geöffnet werden. Versuchen Sie, ihn in Ihrer normalen Desktopsitzung zu öffnen.", fr: "Impossible d’ouvrir le dossier sans élévation de privilèges. Essayez de l’ouvrir depuis votre session de bureau habituelle.", tr: "Klasör yükseltilmiş yetkiler olmadan açılamadı. Normal masaüstü oturumunuzdan açmayı deneyin.", tw: "無法以一般使用者權限開啟資料夾。請嘗試從一般桌面工作階段開啟。", ko: "관리자 권한 없이 폴더를 열 수 없습니다. 일반 데스크톱 세션에서 열어 보세요.", uk: "Не вдалося відкрити папку без підвищення прав. Спробуйте відкрити її зі звичайного сеансу робочого столу.", pl: "Nie udało się otworzyć folderu bez uprawnień administratora. Spróbuj otworzyć go ze zwykłej sesji pulpitu."));
             true
         }
     }
@@ -43,12 +47,16 @@ fn admin_membership() -> Option<bool> {
 #[derive(Debug, PartialEq, Eq)]
 enum Forward { Continue, Launched, Failed }
 
-fn forward_file_window_with(admin: Option<bool>, args: impl Iterator<Item = String>, launch: impl FnOnce(&[&str]) -> bool) -> Forward {
+fn forward_file_window_with(admin: Option<bool>, uac_off: bool, args: impl Iterator<Item = String>, launch: impl FnOnce(&[&str]) -> bool) -> Forward {
     match admin {
         Some(false) => return Forward::Continue,
         None => return Forward::Failed,
         Some(true) => {}
     }
+    // UAC off: every administrator token is elevated and the forwarded child keeps admin rights (#3769), so it would
+    // stop at the mark below. Open the folder in this process, as Windows' Explorer does when UAC is off.
+    // With UAC on keep forwarding even when no normal token is found: the basic-user fallback still applies then.
+    if uac_off { return Forward::Continue; }
     let args: Vec<_> = args.collect();
     // A marked child that still has admin rights must neither keep running nor retry the handoff.
     if args.last().is_some_and(|a| a == FORWARDED) { return Forward::Failed; }
@@ -185,61 +193,6 @@ pub(super) fn give_selection_to_open_window(dir: &std::path::Path, name: Option<
     }
 }
 
-/// Another app asked the shell to show `p` in a folder window (SHOpenFolderAndSelectItems): open its folder here, select it, come to front.
-pub(super) fn shell_select(h: isize, p: PathBuf) {
-    let h = h as HWND;
-    let (Some(dir), Some(name)) = (p.parent(), p.file_name()) else { return };
-    // search results list other rows than the folder itself
-    let name = name.to_string_lossy().into_owned();
-    if ui::searching() || !cur_dir().as_os_str().eq_ignore_ascii_case(dir.as_os_str()) { go_then(h, dir.to_path_buf(), move || select_row(&name)); } else { select_row(&name); }
-    unsafe {
-        if IsIconic(h) != 0 { ShowWindow(h, SW_RESTORE); }
-        winrust_common::fg::force(h); // a plain SetForegroundWindow is refused when the asking app is not in front (#272)
-    }
-}
-
-/// Selects and scrolls to the row called `name` in the current folder.
-pub(super) fn select_row(name: &str) {
-    let (list, i) = ST.with_borrow(|st| (st.list, st.rows.iter().position(|r| r.name.eq_ignore_ascii_case(name))));
-    let Some(i) = i else { return };
-    unsafe {
-        let mut it: LVITEMW = std::mem::zeroed();
-        it.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
-        put(list, LVM_SETITEMSTATE, usize::MAX, &it as *const _ as isize); // the shell selects it alone
-        it.state = LVIS_SELECTED | LVIS_FOCUSED;
-        put(list, LVM_SETITEMSTATE, i, &it as *const _ as isize);
-        put(list, LVM_ENSUREVISIBLE, i, 0);
-        center_row(list, i as i32);
-    }
-}
-
-/// Brings the selected row near the middle of the view: on a virtual list `LVM_ENSUREVISIBLE` alone can leave
-/// the row off-screen when the window has just been sized, which makes "show in folder" hard to spot.
-fn center_row(list: HWND, i: i32) {
-    unsafe {
-        #[repr(C)] struct ItemRect { item: i32, rc: RECT }
-        let mut ir = ItemRect { item: 0, rc: std::mem::zeroed() };
-        let row_h = if put(list, LVM_GETITEMRECT, 0, &mut ir as *mut _ as isize) != 0 {
-            (ir.rc.bottom - ir.rc.top).max(1)
-        } else {
-            (((put(list, LVM_GETITEMSPACING, 0, 0) >> 16) & 0xFFFF) as i32).max(1)
-        };
-        let mut vr: RECT = std::mem::zeroed();
-        let view_h = if put(list, LVM_GETVIEWRECT, 0, &mut vr as *mut _ as isize) != 0 {
-            vr.bottom - vr.top
-        } else {
-            let mut cr: RECT = std::mem::zeroed();
-            GetClientRect(list, &mut cr);
-            cr.bottom - cr.top
-        };
-        let per_page = (view_h / row_h).max(1);
-        let count = put(list, LVM_GETITEMCOUNT, 0, 0) as i32;
-        let want = (i - per_page / 2).clamp(0, (count - per_page).max(0));
-        let top = put(list, LVM_GETTOPINDEX, 0, 0) as i32;
-        if top != want { put(list, LVM_SCROLL, 0, ((top - want) * row_h) as isize); }
-    }
-}
-
 static TRANSIENT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Hands this start's folder to the open window. When the shell started us as the folder's handler for
@@ -260,7 +213,7 @@ fn wait_select(dir: &Path) {
     let (cls, title) = (w("STATIC"), w(""));
     let h = unsafe { CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, cls.as_ptr(), title.as_ptr(), WS_POPUP, 0, 0, 0, 0, 0 as _, 0 as _, 0 as _, ptr::null()) };
     if h.is_null() { return; }
-    for desktop_pidl in [false, true] { let _ = shellwin::add(h as isize, dir, true, desktop_pidl); }
+    shellwin::register_transient(h as isize, dir);
     unsafe { SetTimer(h, 1, 22_000, None); }
     let mut msg: MSG = unsafe { std::mem::zeroed() };
     while winrust_common::msg::next(&mut msg) {
@@ -298,24 +251,24 @@ mod forward_tests {
 
     #[test]
     fn normal_process_continues_without_relaunching() {
-        assert_eq!(forward_file_window_with(Some(false), std::iter::empty(), |_| panic!("unexpected relaunch")), Forward::Continue);
+        assert_eq!(forward_file_window_with(Some(false), false, std::iter::empty(), |_| panic!("unexpected relaunch")), Forward::Continue);
     }
 
     #[test]
     fn restricted_basic_user_child_continues_without_relaunching() {
         // High integrity/TokenElevation=true does not make a deny-only Administrators SID a member.
-        assert_eq!(forward_file_window_with(Some(false), [FORWARDED.to_string()].into_iter(), |_| panic!("unexpected relaunch")), Forward::Continue);
+        assert_eq!(forward_file_window_with(Some(false), false, [FORWARDED.to_string()].into_iter(), |_| panic!("unexpected relaunch")), Forward::Continue);
     }
 
     #[test]
     fn unknown_admin_membership_stops_without_relaunching() {
-        assert_eq!(forward_file_window_with(None, std::iter::empty(), |_| panic!("unexpected relaunch")), Forward::Failed);
+        assert_eq!(forward_file_window_with(None, false, std::iter::empty(), |_| panic!("unexpected relaunch")), Forward::Failed);
     }
 
     #[test]
     fn elevated_process_stops_after_forwarding_arguments() {
         let args = [r"C:\測試 folder", "--new-window"];
-        assert_eq!(forward_file_window_with(Some(true), args.into_iter().map(String::from), |args| {
+        assert_eq!(forward_file_window_with(Some(true), false, args.into_iter().map(String::from), |args| {
             assert_eq!(args, [r"C:\測試 folder", "--new-window", FORWARDED]);
             true
         }), Forward::Launched);
@@ -323,11 +276,18 @@ mod forward_tests {
 
     #[test]
     fn failed_relaunch_is_not_permission_to_continue() {
-        assert_eq!(forward_file_window_with(Some(true), std::iter::empty(), |_| false), Forward::Failed);
+        assert_eq!(forward_file_window_with(Some(true), false, std::iter::empty(), |_| false), Forward::Failed);
     }
 
     #[test]
     fn still_admin_child_stops_without_relaunching_again() {
-        assert_eq!(forward_file_window_with(Some(true), [FORWARDED.to_string()].into_iter(), |_| panic!("unexpected relaunch")), Forward::Failed);
+        assert_eq!(forward_file_window_with(Some(true), false, [FORWARDED.to_string()].into_iter(), |_| panic!("unexpected relaunch")), Forward::Failed);
+    }
+
+    #[test]
+    fn uac_off_opens_the_folder_in_the_elevated_process() {
+        // No non-elevated token exists with UAC off (#3492): a forwarded child would be admin again and stop at the mark.
+        assert_eq!(forward_file_window_with(Some(true), true, std::iter::empty(), |_| panic!("unexpected relaunch")), Forward::Continue);
+        assert_eq!(forward_file_window_with(Some(true), true, [FORWARDED.to_string()].into_iter(), |_| panic!("unexpected relaunch")), Forward::Continue);
     }
 }
