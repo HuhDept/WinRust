@@ -105,8 +105,8 @@ pub(in crate::fly) unsafe fn on_files(hw: HWND, hd: HDROP) {
     DragFinish(hd);
     note(&match added.len() {
         0 => tr!("topbar.already_in_start").to_string(),
-        1 => winrust_common::winrust_common::trf!("topbar.added_to_start", added[0]),
-        n => winrust_common::winrust_common::trf!("topbar.added_items_to_start", n = n),
+        1 => winrust_common::trf!("topbar.added_to_start", added[0]),
+        n => winrust_common::trf!("topbar.added_items_to_start", n = n),
     });
     KillTimer(hw, 6);
     InvalidateRect(hw, null(), 0);

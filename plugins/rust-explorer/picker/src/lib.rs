@@ -10,7 +10,7 @@ use windows_sys::Win32::{
     System::LibraryLoader::GetModuleHandleW,
     UI::{Controls::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
-use winrust_common::{THIS_PC, style::{pal, style, ui_face, icon_face}, t};
+use winrust_common::{THIS_PC, style::{pal, style, ui_face, icon_face}, tr};
 
 pub use folder::choose_folder;
 use listing::Want;

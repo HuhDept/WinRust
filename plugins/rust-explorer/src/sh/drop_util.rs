@@ -262,13 +262,13 @@ pub(super) fn handle_right_drop(main: isize, o: &IDataObject, dragged: &[PathBuf
         }
         DropAt::Bin(_) => {
             before_menu(DROPEFFECT_MOVE);
-            let act = winrust_common::winrust_common::tr!("rust_explorer.move_to_recycle_bin");
+            let act = winrust_common::tr!("rust_explorer.move_to_recycle_bin");
             (!confirm_drop_menu(main, pt, act)).then_some(Ok(DROPEFFECT_NONE))
         }
         DropAt::File(target) => {
             before_menu(DROPEFFECT_LINK);
             let name = target.file_name().unwrap_or_default().to_string_lossy();
-            let act = winrust_common::winrust_common::trf!("rust_explorer.open_with_2", name = name);
+            let act = winrust_common::trf!("rust_explorer.open_with_2", name = name);
             (!confirm_drop_menu(main, pt, &act)).then_some(Ok(DROPEFFECT_NONE))
         }
         _ => None,
@@ -279,7 +279,7 @@ pub(super) fn handle_right_drop(main: isize, o: &IDataObject, dragged: &[PathBuf
 pub(super) fn confirm_drop_menu(main: isize, pt: &POINTL, action: &str) -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::{AppendMenuW, CreatePopupMenu, DestroyMenu, MF_STRING, SetForegroundWindow as SysSetFg, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu};
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let cancel = winrust_common::winrust_common::tr!("rust_explorer.cancel_2");
+    let cancel = winrust_common::tr!("rust_explorer.cancel_2");
     unsafe {
         let menu = CreatePopupMenu();
         if menu.is_null() { return false; }

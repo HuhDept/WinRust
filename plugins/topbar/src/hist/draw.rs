@@ -96,14 +96,14 @@ pub(super) unsafe fn paint(hw: HWND) {
     SelectObject(dc, f_glyph_lg);
     crate::text(dc, if query.is_empty() { "\u{E77F}" } else { "\u{E721}" }, rc(PAD_X, 30, PAD_X + 22, 56), p.accent, DT_CENTER);
     SelectObject(dc, f_title);
-    let title = winrust_common::winrust_common::tr!("topbar.clipboard");
+    let title = winrust_common::tr!("topbar.clipboard");
     crate::text(dc, if query.is_empty() { title } else { &query }, rc(PAD_X + 26, 30, PANEL_W - PAD_X - 96, 56), p.text, DT_LEFT | DT_END_ELLIPSIS);
 
     search::with_view(|v| {
         if !v.is_empty() {
             let clr_rc = clear_btn_rect();
             let has_unpinned = v.iter().any(|e| !e.kept());
-            let clr_label = winrust_common::winrust_common::tr!("topbar.clear_all_2");
+            let clr_label = winrust_common::tr!("topbar.clear_all_2");
             let hot = has_unpinned && hover == Some(Hit::Clear);
             let cfill = if hot { crate::mix(card_bg, p.text, 0.08) } else { card_bg };
             draw_card_border(dc, clr_rc, cfill, card_edge, 1, crate::sc(6));
@@ -116,7 +116,7 @@ pub(super) unsafe fn paint(hw: HWND) {
             SelectObject(dc, f_glyph_lg);
             crate::text(dc, "\u{E721}", rc(0, HEAD_H + 30, PANEL_W, HEAD_H + 62), p.dim, DT_CENTER);
             SelectObject(dc, f_title);
-            let none = winrust_common::winrust_common::tr!("topbar.no_matches");
+            let none = winrust_common::tr!("topbar.no_matches");
             crate::text(dc, none, rc(PAD_X, HEAD_H + 66, PANEL_W - PAD_X, HEAD_H + 92), p.text, DT_CENTER);
             return;
         }
@@ -124,7 +124,7 @@ pub(super) unsafe fn paint(hw: HWND) {
             SelectObject(dc, f_glyph_lg);
             crate::text(dc, "\u{E77F}", rc(0, HEAD_H + 30, PANEL_W, HEAD_H + 62), p.dim, DT_CENTER);
             SelectObject(dc, f_title);
-            let empty_t = winrust_common::winrust_common::tr!("topbar.nothing_here_yet_3");
+            let empty_t = winrust_common::tr!("topbar.nothing_here_yet_3");
             crate::text(dc, empty_t, rc(PAD_X, HEAD_H + 66, PANEL_W - PAD_X, HEAD_H + 92), p.text, DT_CENTER);
             SelectObject(dc, f_small);
             let empty_s = empty_hint(winrust_common::shortcuts::get(winrust_common::shortcuts::Action::BarSnip));
@@ -178,7 +178,7 @@ pub(super) unsafe fn paint(hw: HWND) {
                     draw_dib_preview(dc, thumb, *iw, *ih, img_area);
                     SelectObject(dc, f_small);
                     let dim_rc = RECT { top: content_r.bottom - crate::sc(15), ..content_r };
-                    let tag = winrust_common::winrust_common::tr!("topbar.image");
+                    let tag = winrust_common::tr!("topbar.image");
                     crate::text(dc, &format!("{tag} · {iw}×{ih}"), dim_rc, p.dim, DT_LEFT);
                 }
             }
@@ -207,9 +207,9 @@ pub(super) unsafe fn paint(hw: HWND) {
         crate::text(dc, lock, lock_rc, if entry.protected { p.accent } else { p.dim }, DT_CENTER);
         if lock_hot || pin_hot {
             let label = if lock_hot {
-                winrust_common::winrust_common::tr!("topbar.keep_on_clear")
+                winrust_common::tr!("topbar.keep_on_clear")
             } else {
-                winrust_common::winrust_common::tr!("topbar.pin_to_top")
+                winrust_common::tr!("topbar.pin_to_top")
             };
             let hint = RECT { left: content_r.left, right: content_r.right, ..lock_rc };
             winrust_common::dwrite::flush_text_frame();

@@ -15,7 +15,7 @@ struct Bits<R: Read> {
 }
 
 fn eof() -> io::Error {
-    io::Error::new(io::ErrorKind::UnexpectedEof, winrust_common::winrust_common::tr!("rust_explorer.compressed_data_ends_too_early"))
+    io::Error::new(io::ErrorKind::UnexpectedEof, winrust_common::tr!("rust_explorer.compressed_data_ends_too_early"))
 }
 
 pub(super) fn bad(m: &str) -> io::Error {
@@ -105,7 +105,7 @@ impl Table {
             code = (code + count[b - 1]) << 1;
             next[b] = code;
             if count[b] > 0 && code + count[b] > 1 << b {
-                return Err(bad(winrust_common::winrust_common::tr!("rust_explorer.oversubscribed_huffman_code")));
+                return Err(bad(winrust_common::tr!("rust_explorer.oversubscribed_huffman_code")));
             }
         }
         let mut t = vec![0u16; 1 << max];
@@ -122,9 +122,9 @@ impl Table {
         Ok(Table { max, t })
     }
     fn sym<R: Read>(&self, b: &mut Bits<R>) -> io::Result<usize> {
-        let e = *self.t.get(b.peek(self.max)? as usize).ok_or_else(|| bad(winrust_common::winrust_common::tr!("rust_explorer.bad_huffman_code")))?;
+        let e = *self.t.get(b.peek(self.max)? as usize).ok_or_else(|| bad(winrust_common::tr!("rust_explorer.bad_huffman_code")))?;
         if e == 0 {
-            return Err(bad(winrust_common::winrust_common::tr!("rust_explorer.bad_huffman_code")));
+            return Err(bad(winrust_common::tr!("rust_explorer.bad_huffman_code")));
         }
         b.take((e >> 9) as u32)?;
         Ok((e & 511) as usize)
@@ -176,7 +176,7 @@ pub fn inflate<R: Read, W: Write>(r: R, w: &mut W, progress: &mut dyn FnMut(u64)
                 b.take(b.n % 8)?;
                 let len = b.bits(16)? as usize;
                 if b.bits(16)? as usize != !len & 0xFFFF {
-                    return Err(bad(winrust_common::winrust_common::tr!("rust_explorer.stored_block_length")));
+                    return Err(bad(winrust_common::tr!("rust_explorer.stored_block_length")));
                 }
                 b.bytes(len, &mut out)?;
                 if out.len() >= FLUSH_AT {
@@ -190,7 +190,7 @@ pub fn inflate<R: Read, W: Write>(r: R, w: &mut W, progress: &mut dyn FnMut(u64)
                 } else {
                     let (hlit, hdist, hclen) = (b.bits(5)? as usize + 257, b.bits(5)? as usize + 1, b.bits(4)? as usize + 4);
                     if hlit > 286 || hdist > 30 {
-                        return Err(bad(winrust_common::winrust_common::tr!("rust_explorer.too_many_codes")));
+                        return Err(bad(winrust_common::tr!("rust_explorer.too_many_codes")));
                     }
                     let mut cl = [0u8; 19];
                     for &o in &CL_ORDER[..hclen] {
@@ -203,12 +203,12 @@ pub fn inflate<R: Read, W: Write>(r: R, w: &mut W, progress: &mut dyn FnMut(u64)
                         let s = ct.sym(&mut b)?;
                         let (v, rep) = match s {
                             0..=15 => (s as u8, 1),
-                            16 => (*lens[..i].last().ok_or_else(|| bad(winrust_common::winrust_common::tr!("rust_explorer.repeat_with_nothing_before")))?, 3 + b.bits(2)? as usize),
+                            16 => (*lens[..i].last().ok_or_else(|| bad(winrust_common::tr!("rust_explorer.repeat_with_nothing_before")))?, 3 + b.bits(2)? as usize),
                             17 => (0, 3 + b.bits(3)? as usize),
                             _ => (0, 11 + b.bits(7)? as usize),
                         };
                         if i + rep > lens.len() {
-                            return Err(bad(winrust_common::winrust_common::tr!("rust_explorer.code_lengths_overrun")));
+                            return Err(bad(winrust_common::tr!("rust_explorer.code_lengths_overrun")));
                         }
                         lens[i..i + rep].fill(v);
                         i += rep;
@@ -225,16 +225,16 @@ pub fn inflate<R: Read, W: Write>(r: R, w: &mut W, progress: &mut dyn FnMut(u64)
                     } else {
                         let c = s - 257;
                         if c >= 29 {
-                            return Err(bad(winrust_common::winrust_common::tr!("rust_explorer.bad_length_code")));
+                            return Err(bad(winrust_common::tr!("rust_explorer.bad_length_code")));
                         }
                         let len = LBASE[c] as usize + b.bits(LEXT[c] as u32)? as usize;
                         let d = dt.sym(&mut b)?;
                         if d >= 30 {
-                            return Err(bad(winrust_common::winrust_common::tr!("rust_explorer.bad_distance_code")));
+                            return Err(bad(winrust_common::tr!("rust_explorer.bad_distance_code")));
                         }
                         let dist = DBASE[d] as usize + b.bits(DEXT[d] as u32)? as usize;
                         if dist > out.len() {
-                            return Err(bad(winrust_common::winrust_common::tr!("rust_explorer.distance_reaches_before_the_start")));
+                            return Err(bad(winrust_common::tr!("rust_explorer.distance_reaches_before_the_start")));
                         }
                         copy_match(&mut out, dist, len);
                     }
@@ -243,7 +243,7 @@ pub fn inflate<R: Read, W: Write>(r: R, w: &mut W, progress: &mut dyn FnMut(u64)
                     }
                 }
             }
-            _ => return Err(bad(winrust_common::winrust_common::tr!("rust_explorer.bad_block_type"))),
+            _ => return Err(bad(winrust_common::tr!("rust_explorer.bad_block_type"))),
         }
         if last {
             break;

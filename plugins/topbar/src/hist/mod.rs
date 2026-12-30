@@ -128,9 +128,9 @@ pub unsafe fn forward_key(vk: u16, scan: u16, shift: bool, altgr: bool) -> bool 
 
 pub(super) fn empty_hint(snip: winrust_common::shortcuts::Shortcut) -> String {
     if snip.is_none() {
-        winrust_common::winrust_common::tr!("topbar.copy_text_or_take_a_screenshot_to_save_a").into()
+        winrust_common::tr!("topbar.copy_text_or_take_a_screenshot_to_save_a").into()
     } else {
-        winrust_common::winrust_common::trf!("topbar.copy_text_or_press_to_save_an_image", snip.format())
+        winrust_common::trf!("topbar.copy_text_or_press_to_save_an_image", snip.format())
     }
 }
 

@@ -61,7 +61,7 @@ pub(super) fn title(files: &[String]) -> String {
     let first = files.first().map_or("", |f| name(f));
     match files.len().saturating_sub(1) {
         0 => first.to_string(),
-        more => winrust_common::winrust_common::trf!("topbar.and_more", first, more),
+        more => winrust_common::trf!("topbar.and_more", first, more),
     }
 }
 

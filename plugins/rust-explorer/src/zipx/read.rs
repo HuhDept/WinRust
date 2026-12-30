@@ -40,7 +40,7 @@ pub(super) fn central_directory<F: Read + Seek>(f: &mut F, mut visit: impl FnMut
     let end = f.seek(SeekFrom::End(0))?;
     let tail_len = end.min(22 + 65535);
     let tail = read_at(f, end - tail_len, tail_len as usize)?;
-    let at = (0..tail.len().saturating_sub(21)).rev().find(|&i| u32_at(&tail, i) == 0x0605_4b50).ok_or_else(|| bad(winrust_common::winrust_common::tr!("rust_explorer.not_a_zip_archive")))?;
+    let at = (0..tail.len().saturating_sub(21)).rev().find(|&i| u32_at(&tail, i) == 0x0605_4b50).ok_or_else(|| bad(winrust_common::tr!("rust_explorer.not_a_zip_archive")))?;
     let eocd = end - tail_len + at as u64;
     let (mut count, mut size, mut start) = (u16_at(&tail, at + 10) as u64, u32_at(&tail, at + 12) as u64, u32_at(&tail, at + 16) as u64);
     let mut dir_end = eocd; // what stands right after the directory
@@ -54,13 +54,13 @@ pub(super) fn central_directory<F: Read + Seek>(f: &mut F, mut visit: impl FnMut
                 z = read_at(f, dir_end, 56)?;
             }
             if u32_at(&z, 0) != 0x0606_4b50 {
-                return Err(bad(winrust_common::winrust_common::tr!("rust_explorer.broken_zip64_directory")));
+                return Err(bad(winrust_common::tr!("rust_explorer.broken_zip64_directory")));
             }
             (count, size, start) = (u64_at(&z, 32), u64_at(&z, 40), u64_at(&z, 48));
         }
     }
     if size > 1 << 30 {
-        return Err(bad(winrust_common::winrust_common::tr!("rust_explorer.central_directory_is_too_big")));
+        return Err(bad(winrust_common::tr!("rust_explorer.central_directory_is_too_big")));
     }
     // A self-extracting archive has a program before it, and its offsets may not count that: then the directory is not at `start`.
     let in_place = count == 0 || read_at(f, start, 4).is_ok_and(|b| u32_at(&b, 0) == 0x0201_4b50);
@@ -69,12 +69,12 @@ pub(super) fn central_directory<F: Read + Seek>(f: &mut F, mut visit: impl FnMut
     let mut i = 0usize;
     for _ in 0..count {
         if i + 46 > cd.len() || u32_at(&cd, i) != 0x0201_4b50 {
-            return Err(bad(winrust_common::winrust_common::tr!("rust_explorer.broken_central_directory")));
+            return Err(bad(winrust_common::tr!("rust_explorer.broken_central_directory")));
         }
         let (flags, method) = (u16_at(&cd, i + 8), u16_at(&cd, i + 10));
         let (nl, el, cl) = (u16_at(&cd, i + 28) as usize, u16_at(&cd, i + 30) as usize, u16_at(&cd, i + 32) as usize);
         if i + 46 + nl + el + cl > cd.len() {
-            return Err(bad(winrust_common::winrust_common::tr!("rust_explorer.broken_central_directory")));
+            return Err(bad(winrust_common::tr!("rust_explorer.broken_central_directory")));
         }
         let mut e = Entry {
             time: (u16_at(&cd, i + 12), u16_at(&cd, i + 14)),
@@ -116,8 +116,8 @@ pub fn safe_path(out: &Path, name: &str) -> Result<Option<PathBuf>, String> {
     for c in name.replace('\\', "/").split('/') {
         match c {
             "" | "." => continue,
-            ".." => return Err(format!("{name}: {}", winrust_common::winrust_common::tr!("rust_explorer.the_name_leads_out_of_the_folder"))),
-            _ if Path::new(c).components().any(|k| !matches!(k, Component::Normal(_))) || c.contains(':') => return Err(format!("{name}: {}", winrust_common::winrust_common::tr!("rust_explorer.bad_name"))),
+            ".." => return Err(format!("{name}: {}", winrust_common::tr!("rust_explorer.the_name_leads_out_of_the_folder"))),
+            _ if Path::new(c).components().any(|k| !matches!(k, Component::Normal(_))) || c.contains(':') => return Err(format!("{name}: {}", winrust_common::tr!("rust_explorer.bad_name"))),
             _ => {
                 p.push(plain_name(c));
                 any = true;
@@ -223,12 +223,12 @@ fn unpack(archive: &Path, out: &Path, names: Option<&[String]>, total: impl FnOn
             continue;
         }
         if e.flags & 1 != 0 {
-            return Err(format!("{name}: {}", winrust_common::winrust_common::tr!("rust_explorer.encrypted_entries_are_not_supported")));
+            return Err(format!("{name}: {}", winrust_common::tr!("rust_explorer.encrypted_entries_are_not_supported")));
         }
         let ctx = |x: io::Error| if x.kind() == io::ErrorKind::Interrupted { "cancelled".to_string() } else { format!("{name}: {x}") };
         let lh = read_at(&mut f, e.offset, 30).map_err(ctx)?;
         if u32_at(&lh, 0) != 0x0403_4b50 {
-            return Err(format!("{name}: {}", winrust_common::winrust_common::tr!("rust_explorer.broken_local_header")));
+            return Err(format!("{name}: {}", winrust_common::tr!("rust_explorer.broken_local_header")));
         }
         let data = e.offset + 30 + u16_at(&lh, 26) as u64 + u16_at(&lh, 28) as u64;
         f.seek(SeekFrom::Start(data)).map_err(ctx)?;
@@ -259,7 +259,7 @@ fn unpack(archive: &Path, out: &Path, names: Option<&[String]>, total: impl FnOn
                 (crc, n)
             }
             8 => inflate(src, &mut w, &mut step).map_err(ctx)?,
-            m => return Err(format!("{name}: {}", winrust_common::winrust_common::trf!("rust_explorer.compression_method_is_not_supported", m = m))),
+            m => return Err(format!("{name}: {}", winrust_common::trf!("rust_explorer.compression_method_is_not_supported", m = m))),
         };
         let file = w.into_inner().map_err(|x| ctx(x.into_error()))?;
         if let Some(t) = from_dos(e.time) {
@@ -267,7 +267,7 @@ fn unpack(archive: &Path, out: &Path, names: Option<&[String]>, total: impl FnOn
         }
         drop(file);
         if crc != e.crc || size != e.usize {
-            return Err(format!("{name}: {}", winrust_common::winrust_common::tr!("rust_explorer.the_data_is_damaged_checksum_or_size_dif")));
+            return Err(format!("{name}: {}", winrust_common::tr!("rust_explorer.the_data_is_damaged_checksum_or_size_dif")));
         }
     }
     for (p, t) in dirs.into_iter().rev().filter_map(|(p, t)| Some((p, t?))) {
