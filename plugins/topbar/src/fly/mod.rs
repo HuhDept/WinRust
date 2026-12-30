@@ -6,9 +6,11 @@ mod start_pins_ui;
 mod radio;
 mod bt;
 mod detail_header;
+mod displays;
 mod cal_keys;
 mod cal_wheel;
 mod mixer;
+pub(crate) use mixer::prefetch as read_mixer_ahead;
 mod calendar;
 mod cal_clock;
 mod quick_time;
@@ -70,6 +72,7 @@ use bt::*;
 pub(crate) use radio::brightness_fast; // the island reads it for its readout
 use start_pins_ui::*;
 use calendar::*;
+pub(crate) use calendar::cal_grid;
 use cal_clock::*;
 use tiles::*;
 pub(crate) use menus::*;
@@ -87,7 +90,9 @@ pub enum Kind {
     Volume,
     Wifi,
     Bt,
+    Night,
     Mixer,
+    Brightness,
     Cal,
     Start,
     Menu, // right-click menu of the bar
@@ -105,13 +110,19 @@ enum Act {
     AppMute(u64),
     AppSlide(u64),
     BrightSlide,
+    BrightPanel, // the button after the general brightness slider: display brightness flyout
+    BrightBack,
+    DisplaySlide(isize),
     Mute,
     WifiBack,
     WifiSwitch,
     WifiScan, // look for networks again
     Tile(u8),
     WifiMore,
-    NightMenu, // the night light tile's arrow: a menu of the filter's strengths
+    NightMore,
+    NightBack,
+    NightSwitch,
+    NightSlide,
     VpnApp,  // the VPN tile's corner button: Mullvad's window, else Windows' VPN page
     VpnQuit, // the VPN tile's cross: closes Mullvad and its service while the VPN is off
     BtMore,
@@ -162,6 +173,7 @@ enum Act {
     Tool(i32),  // Win7 tools dropdown: the bar key of the tool (SEARCH, TASKVIEW, TRASH, GEAR)
 }
 pub static PREVIEW: AtomicBool = AtomicBool::new(false); // `--preview`: stays open without focus
+const NIGHT_CHANGED: u32 = WM_APP + 6;
 const READS_READY: u32 = WM_APP + 1;
 const WIFI_CHANGED: u32 = WM_APP + 2;
 const BRIGHTNESS_CHANGED: u32 = WM_APP + 3;

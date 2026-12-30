@@ -37,15 +37,13 @@ mod hdr;
 
 pub use radios::{refresh, take_radio_denied, wifi_radio, bluetooth, airplane, has_wifi, has_bluetooth, has_airplane, has_hotspot, set, set_wifi};
 pub use system::{energy_saver, set_energy_saver, sticky_keys, filter_keys, set_keys, running, accessibility_on, hotspot, set_hotspot};
-pub use night_light::{NIGHT_STEPS, night_strengths, night_kelvin, set_night_kelvin, night_light, set_night_light};
+pub use night_light::toggle_night_light;
 pub use media::{Media, wall_ms, MEDIA, media, seek};
-pub(crate) use media::{read_media, media_matches_app};
+pub(crate) use media::{read_media, media_matches_app, ART_DATA, ART};
 mod source;
 pub(crate) use source::open_source;
 pub(crate) use hdr::{hdr_key, hdr_notice};
 pub use vpn::{vpn_app, vpn_left_open, quit_vpn, vpn, has_vpn, vpn_connecting, toggle_vpn};
-#[cfg(test)]
-use night_light::{night_light_of, night_light_blob};
 #[cfg(test)]
 use vpn::{mullvad_state};
 #[cfg(test)]
@@ -152,20 +150,6 @@ mod tests {
         assert_eq!(props_or_keep(None, None), (String::new(), String::new()));
         assert_eq!(props_or_keep(Some(("New".into(), "Band".into())), Some(&prev)), ("New".into(), "Band".into()));
         assert_eq!(props_or_keep(Some(("New".into(), "Band".into())), None), ("New".into(), "Band".into()));
-    }
-
-    #[test]
-    fn night_light_blob_round_trip() {
-        let mut off = vec![0x43, 0x42, 0x01, 0x00, 0x0A, 0x02, 0x01, 0x00, 0x2A, 0x06, 0x10, 0x20, 0x30, 0x40, 0x50, 0x00, 0x2A, 0x2B, 0x0E, 0x10, 0x43, 0x42, 0x01, 0x00, 0xD0, 0x0A, 0x02, 0xC6, 0x14, 0x00, 0x00];
-        off[18] = 0x13;
-        assert_eq!(super::night_light_of(&off), Some(false));
-        let on = super::night_light_blob(&off, true).unwrap();
-        assert_eq!((super::night_light_of(&on), on.len(), &on[23..25], on[10]), (Some(true), off.len() + 2, &[0x10u8, 0x00][..], 0x11));
-        assert!(super::night_light_blob(&on, true).is_none()); // already on
-        let back = super::night_light_blob(&on, false).unwrap();
-        assert_eq!((super::night_light_of(&back), back.len(), back[11]), (Some(false), off.len(), 0x20)); // the counter moved on: [10] is 0x12
-        assert_eq!(back[10], 0x12);
-        assert_eq!(super::night_light_of(&[0u8; 5]), None);
     }
 
     #[test]

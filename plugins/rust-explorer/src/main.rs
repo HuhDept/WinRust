@@ -64,12 +64,13 @@ mod drop_effect;
 mod startup; mod navigate; mod home;
 use home::{HOME, home_label, is_home, is_home_address};
 mod rowicons; mod thumbicons; // the icons of the file list and thumbnail placeholders, read in the background
+mod shell_badges; // registered shell icon overlays (cloud sync, version control) on file and folder icons
 mod details; // the details pane on the right of the list (icon, name, type / size / location / date, Properties)
 mod finding;
 mod edits;
 mod clipboard_file;
 mod clipcue; // the cue on files waiting on the clipboard: cut = dimmed icon, copy = outline (#681)
-mod share; mod ownstyle; // ownstyle: the file manager's own theme (#1426)
+mod share; mod goto; mod ownstyle; // ownstyle: the file manager's own theme (#1426)
 mod thumbq; // which picture is made next: the rows on screen first
 mod viewmode; mod selmenu; mod compact; // compact (#1786): "Decrease space between items", spacing numbers, pure and tested
 mod folder_dates; mod folders; mod shellbags; // each folder's sort order, view, visits, and Windows Explorer ShellBags fallback

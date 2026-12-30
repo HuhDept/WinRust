@@ -87,6 +87,24 @@ mod tests {
     }
 
     #[test]
+    fn an_acpi_npu_without_a_pci_address_is_found() {
+        let at = bus_address(0, None);
+        assert_eq!(at, (0, 0xFFFF, 0xFFFF));
+        assert_eq!(bus_address(5, Some(0x0002_0001)), (5, 2, 1));
+        // the Adreno video card of a Snapdragon PC reports the same address as its NPU: only the compute-only one is taken
+        let found = |low: u32, ty: u32| Found { luid: (low, 0), ty, address: Some((0, 0xFFFF, 0xFFFF)), shared: 8 << 30 };
+        let got = pick(&[found(1, 0x232b), found(2, 0x901)], vec![("Hexagon NPU".to_string(), at, String::new())], &[]);
+        assert_eq!(got.iter().map(|a| (a.luid, a.npu)).collect::<Vec<_>>(), [((2, 0), true)]);
+    }
+
+    #[test]
+    fn the_npus_of_this_pc() {
+        for a in npus(&crate::gpu::adapters()) {
+            eprintln!("NPU {:?} {:?} location={:?} shared={}", a.name, a.luid, a.location, a.shared);
+        }
+    }
+
+    #[test]
     fn asking_the_kernel_for_adapters_does_no_harm() {
         for a in compute_adapters() {
             eprintln!("{:?} type={:#x} {:?} shared={}", a.luid, a.ty, a.address, a.shared);

@@ -285,6 +285,8 @@ Windows 搜索是可选项：在精简过的 Windows 上（例如去掉 Windows 
 </tr>
 </table>
 
+**Caelestia** 将任务栏放在左侧的圆角屏幕边框内，颜色取自壁纸。选用此样式时，**设置 → 个性化** 会提供 **动态配色方案**（自动、浅色或深色）。所有显示此样式的 WinRust 程序都会使用这些颜色，无论是否使用任务栏；任务栏还会让 Windows 一并切换。要替换此任务栏上的应用图标，请在 `%LOCALAPPDATA%\caelestia-icons\` 中放入以可执行文件命名的 SVG（`code.exe` 使用 `code.svg`）；只读取 `<path>` 元素，并以强调色绘制。也支持 PNG 文件。
+
 <details>
 <summary><b>已保存外观、主题文件与预览透明度</b></summary>
 

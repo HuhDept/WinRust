@@ -175,17 +175,17 @@ pub(super) fn lang_slot() -> i32 {
 
 /// The network icon's slot, 0 when it is hidden (topbar-no-network.txt).
 pub(super) fn net_slot() -> i32 {
-    if opt(Opt::NoNet) != 0 { 0 } else { tray_grid::metrics().wifi }
+    if opt(Opt::NoNet) != 0 { 0 } else if winrust_common::style::caelestia() { paint::STATUS_SLOT } else { tray_grid::metrics().wifi }
 }
 
 /// The sound icon's slot, 0 when it is hidden (topbar-no-sound.txt).
 pub(super) fn vol_slot() -> i32 {
-    if opt(Opt::NoSound) != 0 { 0 } else { tray_grid::metrics().vol }
+    if opt(Opt::NoSound) != 0 { 0 } else if winrust_common::style::caelestia() { paint::STATUS_SLOT } else { tray_grid::metrics().vol }
 }
 
 /// The PC battery slot (icon + percentage), 0 when no battery is present.
 pub(super) fn bat_slot() -> i32 {
-    if BAT.get().0 >= 0 { tray_grid::metrics().bat } else { 0 }
+    if BAT.get().0 < 0 { 0 } else if winrust_common::style::caelestia() { paint::STATUS_SLOT } else { tray_grid::metrics().bat }
 }
 
 /// One connected device's battery slot (icon + percentage).
@@ -200,6 +200,11 @@ pub(super) fn sys_w() -> i32 {
         return unsafe { mac::status().0.w }; // the Oxid dock lays the group out by its symbols' ink
     }
     let g = tray_grid::metrics();
+    if winrust_common::style::caelestia() {
+        // the side bar's own equal slots
+        let pill = net_slot() + vol_slot() + bat_slot();
+        return sc(lang_slot() + if pill > 0 { pill + g.end } else { 0 });
+    }
     let total = g.sys_logical_width(
         opt(Opt::NoLang) == 0,
         opt(Opt::NoNet) == 0,

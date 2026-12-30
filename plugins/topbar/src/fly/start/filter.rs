@@ -345,11 +345,13 @@ mod pinned_search_tests {
                 .args(["--exact", "fly::start::filter::pinned_search_tests::search_finds_pinned_paths_outside_the_catalog",
                        "--test-threads=1", "--nocapture"])
                 .env(CHILD, "1")
+                .env("WINRUST_STYLE", "windows") // not the style chosen on this PC: %ProgramData% is not read from the environment
                 .env("APPDATA", profile.join("Roaming"))
                 .env("LOCALAPPDATA", profile.join("Local"))
                 .env("PROGRAMDATA", profile.join("Program"))
                 .env("TEMP", profile.join("Temp"))
                 .env("TMP", profile.join("Temp"))
+                .env("WINRUST_STYLE", "") // the style file is outside the profile folders above
                 .output().unwrap();
             let _ = std::fs::remove_dir_all(&profile);
             assert!(output.status.success(), "{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
