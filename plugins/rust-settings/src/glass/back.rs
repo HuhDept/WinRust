@@ -161,11 +161,14 @@ unsafe fn draw_back(like: HDC, key: Key, t: &Theme) -> Option<Back> {
         }
         with_canvas(dc, |g| {
             let line = if t.light { 0.10 } else { 0.13 };
-            if matte.is_none() {
+            let (div_col, div_a) = if !t.glass && matte.is_none() { (t.sep, 1.0) } else { (t.fg, line) };
+            if matte.is_none() && (t.glass || !t.light) {
                 fill_rounded_on(g, RECT { right: side, ..all }, if t.light { WHITE } else { t.fg }, if t.light { 0.30 } else { 0.055 }, 0);
+            } else if matte.is_none() {
+                fill_rounded_on(g, RECT { right: side, ..all }, t.fg, 0.03, 0);
             }
-            fill_rounded_on(g, RECT { left: side, right: side + 1, ..all }, t.fg, line, 0);
-            fill_rounded_on(g, RECT { left: side + 1, top: p(HEAD) - 1, right: cw, bottom: p(HEAD) }, t.fg, line, 0);
+            fill_rounded_on(g, RECT { left: side, right: side + 1, ..all }, div_col, div_a, 0);
+            fill_rounded_on(g, RECT { left: side + 1, top: p(HEAD) - 1, right: cw, bottom: p(HEAD) }, div_col, div_a, 0);
         });
         GdiFlush(); // the pixels are read back by the copies below
         Some(back)

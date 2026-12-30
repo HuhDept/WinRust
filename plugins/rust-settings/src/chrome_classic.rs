@@ -15,9 +15,9 @@ use winrust_common::{
     },
     style::{
         ChromeGlyph, ChromeKind, CornerMode, GlyphPrimitive, ResolvedTheme, build_chrome_glyph,
-        color::Rgba8, era_variants::EraVariant,
+        color::{Rgba8, contrast_ratio}, era_variants::EraVariant,
     },
-    ui_metrics::{DpiSnap, PhysRect, ScaledMetrics, WindowThemeState},
+    ui_metrics::{DpiSnap, PhysRect, ScaledMetrics, TitleAlignment, WindowThemeState},
 };
 
 /// Pure resolved visual specification for a window's Custom Chrome (testable without Win32).
@@ -85,6 +85,11 @@ pub(crate) const fn caption_glyph_for(style: CaptionClusterStyle, kind: CaptionB
     }
 }
 
+/// Returns `true` when Custom Chrome renders a dedicated top titlebar strip (XP/Win7/Win8/Win98).
+pub(crate) fn has_classic_titlebar(r: &ResolvedTheme) -> bool {
+    !r.use_native_window_frame && cluster_style_for(r) != CaptionClusterStyle::Win1011Flat
+}
+
 /// Resolves all Custom Chrome colours, dimensions, and era flags for `(r, state)`.
 pub(crate) fn resolve_chrome_visual(r: &ResolvedTheme, state: WindowThemeState) -> ChromeVisualSpec {
     let cluster_style = cluster_style_for(r);
@@ -96,14 +101,24 @@ pub(crate) fn resolve_chrome_visual(r: &ResolvedTheme, state: WindowThemeState) 
     } else if cluster_style == CaptionClusterStyle::Win7Capsule {
         close_colors = CaptionButtonColors { close_default_bg: Rgba8::opaque(0xD5, 0x4F, 0x36), close_hover_bg: Rgba8::opaque(0xD4, 0x28, 0x09), close_hover_glow: Rgba8::opaque(0xE6, 0x8E, 0x75) };
     }
+    let luna_variant = (cluster_style == CaptionClusterStyle::XpJewels).then(|| luna_variant_for(r));
+    let border_color = if let Some(lv) = luna_variant {
+        if state.active {
+            sample_vertical_srgb(LunaGradientParams::for_variant(lv).stops, 1.0)
+        } else {
+            p.titlebar_inactive_bg
+        }
+    } else {
+        p.stroke_default
+    };
     let border_dip = if cluster_style == CaptionClusterStyle::XpJewels { 3 } else { r.geometry.border_visible_dip.max(1) };
     ChromeVisualSpec {
         cluster_style, use_native_frame: r.use_native_window_frame, active: state.active,
-        titlebar_bg, titlebar_fg, border_color: p.stroke_default,
+        titlebar_bg, titlebar_fg, border_color,
         border_px: DpiSnap::dip_to_px(border_dip as f32, state.dpi.max(96)).max(1),
         close_colors,
         aero_glow_dip: if cluster_style == CaptionClusterStyle::Win7Capsule { r.aero_text_glow_dip.max(15) } else { 0 },
-        luna_variant: (cluster_style == CaptionClusterStyle::XpJewels).then(|| luna_variant_for(r)),
+        luna_variant,
         backdrop_request: backdrop_request_for(r),
         client_bg: p.window_client, dialog_bg: p.dialog_surface,
     }
@@ -175,6 +190,41 @@ unsafe fn paint_glyph(g: *mut GpGraphics, r: RECT, glyph: ChromeGlyph, dpi: u32,
     }
 }
 
+unsafe fn bottom_rounded_path(r: RECT, rad: i32) -> *mut GpPath {
+    let (x, y, w, h) = (r.left as f32, r.top as f32, (r.right - r.left).max(1) as f32, (r.bottom - r.top).max(1) as f32);
+    let d = ((rad.max(0) * 2) as f32).min(w).min(h);
+    let mut path = null_mut();
+    unsafe {
+        GdipCreatePath(FillModeAlternate, &mut path);
+        if path.is_null() { return null_mut(); }
+        if d <= 0.5 {
+            GdipAddPathRectangle(path, x, y, w, h);
+        } else {
+            GdipAddPathLine(path, x, y, x + w, y);
+            GdipAddPathArc(path, x + w - d, y + h - d, d, d, 0.0, 90.0);
+            GdipAddPathArc(path, x, y + h - d, d, d, 90.0, 90.0);
+            GdipClosePathFigure(path);
+        }
+    }
+    path
+}
+
+unsafe fn paint_bottom_rounded(g: *mut GpGraphics, r: RECT, rad: i32, fill: Option<u32>, stroke: Option<(u32, f32)>) {
+    unsafe {
+        let path = bottom_rounded_path(r, rad);
+        if path.is_null() { return; }
+        if let Some(argb) = fill {
+            let mut br = null_mut();
+            if GdipCreateSolidFill(argb, &mut br) == Ok && !br.is_null() { GdipFillPath(g, br as *mut GpBrush, path); GdipDeleteBrush(br as *mut GpBrush); }
+        }
+        if let Some((argb, w)) = stroke {
+            let mut pen = null_mut();
+            if GdipCreatePen1(argb, w, UnitPixel, &mut pen) == Ok && !pen.is_null() { GdipDrawPath(g, pen, path); GdipDeletePen(pen); }
+        }
+        GdipDeletePath(path);
+    }
+}
+
 unsafe fn paint_era_bar(g: *mut GpGraphics, cw: i32, ch: i32, spec: &ChromeVisualSpec, layout: &CaptionClusterLayout, tr: NcButtonTracking) {
     let (tb, win_r) = (phys_rect(layout.titlebar_rect), RECT { left: 0, top: 0, right: cw, bottom: ch });
     unsafe {
@@ -189,33 +239,50 @@ unsafe fn paint_era_bar(g: *mut GpGraphics, cw: i32, ch: i32, spec: &ChromeVisua
                 for (kind, r) in cluster_rects(layout) {
                     let (hot, held) = (tr.hovered == Some(kind), tr.pressed == Some(kind));
                     let bg = if kind == CaptionButtonKind::Close { if hot { spec.close_colors.close_hover_bg } else { spec.close_colors.close_default_bg } } else { spec.titlebar_bg };
-                    glass::fill_rounded_on(g, r, bg.to_colorref().raw(), if held { 0.80 } else if hot { 1.0 } else { 0.92 }, 6);
-                    glass::outline(g, r, rgb(255, 255, 255), 0.72, 1.0, 6);
+                    glass::fill_rounded_on(g, r, bg.to_colorref().raw(), if held { 0.80 } else if hot { 1.0 } else { 0.94 }, 6);
+                    let top_half = RECT { left: r.left + 1, top: r.top + 1, right: r.right - 1, bottom: r.top + (r.bottom - r.top) / 2 };
+                    glass::fill_rounded_on(g, top_half, rgb(255, 255, 255), if held { 0.14 } else if hot { 0.44 } else { 0.30 }, 4);
+                    glass::outline(g, r, rgb(255, 255, 255), if hot { 0.95 } else { 0.78 }, 1.0, 6);
                 }
             }
             CaptionClusterStyle::Win7Capsule => {
                 let aero = AeroPassParams::default();
-                glass::fill_rounded_on(g, tb, spec.titlebar_bg.to_colorref().raw(), if spec.active { 0.62 } else { 0.36 }, 0);
+                let tbh = (tb.bottom - tb.top).max(1);
+                glass::fill_rounded_on(g, tb, spec.titlebar_bg.to_colorref().raw(), if spec.active { 0.65 } else { 0.36 }, 0);
+                glass::fill_rounded_on(g, RECT { bottom: tb.top + tbh / 2, ..tb }, rgb(255, 255, 255), if spec.active { 0.32 } else { 0.18 }, 0);
                 let mut pen = null_mut();
-                if GdipCreatePen1(0x28FF_FFFF, ((tb.bottom - tb.top) as f32 * 0.85).max(12.0), UnitPixel, &mut pen) == Ok && !pen.is_null() {
-                    let dx = (tb.bottom - tb.top) as f32 / aero.static_reflection_angle_deg.to_radians().tan();
+                if GdipCreatePen1(if spec.active { 0x2EFF_FFFF } else { 0x18FF_FFFF }, (tbh as f32 * 0.85).max(12.0), UnitPixel, &mut pen) == Ok && !pen.is_null() {
+                    let dx = tbh as f32 / aero.static_reflection_angle_deg.to_radians().tan();
                     GdipDrawLine(g, pen, cw as f32 * 0.28, tb.top as f32, cw as f32 * 0.28 + dx, tb.bottom as f32);
                     GdipDeletePen(pen);
                 }
+                glass::fill_rounded_on(g, RECT { top: tb.bottom - 1, ..tb }, rgb(0, 0, 0), if spec.active { 0.24 } else { 0.14 }, 0);
                 glass::outline(g, win_r, aero.bevel_outer.to_colorref().raw(), aero.bevel_outer.a as f32 / 255.0, 1.0, 0);
                 glass::outline(g, inset(win_r, 1), aero.bevel_inner.to_colorref().raw(), aero.bevel_inner.a as f32 / 255.0, 1.0, 0);
                 let cap = RECT { left: layout.minimize_rect.left, top: layout.minimize_rect.top, right: layout.close_rect.right, bottom: layout.close_rect.bottom };
-                let d = layout.bottom_radius_px * 2;
-                glass::fill_rounded_on(g, cap, rgb(255, 255, 255), 0.14, d);
+                let rad = layout.bottom_radius_px;
+                let well_a = if spec.active { 0x72 } else { 0x42 };
+                paint_bottom_rounded(g, cap, rad, Some((well_a << 24) | 0x0010_2640), None);
+                glass::fill_rounded_on(g, RECT { left: cap.left + 1, top: cap.top, right: cap.right - 1, bottom: cap.top + (cap.bottom - cap.top) / 2 }, rgb(255, 255, 255), 0.20, 0);
                 for (kind, r) in cluster_rects(layout) {
                     let (hot, held) = (tr.hovered == Some(kind), tr.pressed == Some(kind));
+                    let mid = r.top + (r.bottom - r.top) / 2;
                     if kind == CaptionButtonKind::Close {
-                        let bg = if hot { spec.close_colors.close_hover_bg } else { spec.close_colors.close_default_bg };
-                        glass::fill_rounded_on(g, r, bg.to_colorref().raw(), if held { 0.85 } else { 0.96 }, d / 2);
-                        if hot { glass::outline(g, r, spec.close_colors.close_hover_glow.to_colorref().raw(), 0.90, 1.5, d / 2); }
-                    } else if hot { glass::fill_rounded_on(g, r, rgb(0x5D, 0xC4, 0xF0), if held { 0.45 } else { 0.65 }, d / 2); }
+                        let (top_c, bot_c) = if held { (rgb(0xA8, 0x32, 0x1F), rgb(0x7D, 0x0D, 0x01)) }
+                            else if hot { (rgb(0xEE, 0x6D, 0x56), spec.close_colors.close_hover_bg.to_colorref().raw()) }
+                            else { (rgb(0xE0, 0xA1, 0x97), spec.close_colors.close_default_bg.to_colorref().raw()) };
+                        glass::fill_rounded_on(g, RECT { bottom: mid, ..r }, top_c, 0.96, 0);
+                        glass::fill_rounded_on(g, RECT { top: mid, ..r }, bot_c, 0.98, 0);
+                        if hot { glass::outline(g, r, spec.close_colors.close_hover_glow.to_colorref().raw(), 0.92, 1.5, 4); }
+                    } else if hot {
+                        glass::fill_rounded_on(g, r, rgb(0x5D, 0xC4, 0xF0), if held { 0.46 } else { 0.68 }, 0);
+                    }
                 }
-                glass::outline(g, cap, aero.bevel_outer.to_colorref().raw(), 0.55, 1.0, d);
+                for sep_x in [layout.maximize_rect.left, layout.close_rect.left] {
+                    glass::fill_rounded_on(g, RECT { left: sep_x, top: cap.top, right: sep_x + 1, bottom: cap.bottom }, rgb(0, 0, 0), 0.38, 0);
+                }
+                paint_bottom_rounded(g, cap, rad, None, Some((argb_rgba(aero.bevel_outer), 1.0)));
+                paint_bottom_rounded(g, inset(cap, 1), (rad - 1).max(0), None, Some((0x70FF_FFFF, 1.0)));
             }
             CaptionClusterStyle::Win8Flat => {
                 glass::fill_rounded_on(g, tb, spec.titlebar_bg.to_colorref().raw(), 1.0, 0);
@@ -245,27 +312,48 @@ pub(crate) unsafe fn paint_classic_chrome(mem: HDC, cw: i32, ch: i32, state: Win
     let spec = resolve_chrome_visual(r, state);
     if spec.use_native_frame { return; }
     let title = t!("Параметры", "Settings", ar: "الإعدادات", ja: "設定", pt: "Configurações", zh: "设置", es: "Configuración", de: "Einstellungen", fr: "Paramètres", tr: "Ayarlar", tw: "設定", uk: "Параметри", pl: "Ustawienia");
+    let white = Rgba8::opaque(255, 255, 255);
+    let xp_std_fg = if contrast_ratio(white, spec.titlebar_bg) >= 4.0 { white } else { spec.titlebar_fg };
     unsafe {
         glass::with_canvas(mem, |g| {
             paint_era_bar(g, cw, ch, &spec, layout, tr);
             for (kind, rr) in cluster_rects(layout) {
                 let fg = match (spec.cluster_style, kind) {
-                    (CaptionClusterStyle::XpJewels | CaptionClusterStyle::Win7Capsule, _) => Rgba8::opaque(255, 255, 255),
-                    (CaptionClusterStyle::Win8Flat, CaptionButtonKind::Close) => Rgba8::opaque(255, 255, 255),
-                    (CaptionClusterStyle::Win1011Flat, CaptionButtonKind::Close) if tr.hovered == Some(kind) => Rgba8::opaque(255, 255, 255),
+                    (CaptionClusterStyle::XpJewels, CaptionButtonKind::Close) => white,
+                    (CaptionClusterStyle::XpJewels, _) => xp_std_fg,
+                    (CaptionClusterStyle::Win7Capsule, _) => white,
+                    (CaptionClusterStyle::Win8Flat, CaptionButtonKind::Close) => white,
+                    (CaptionClusterStyle::Win1011Flat, CaptionButtonKind::Close) if tr.hovered == Some(kind) => white,
                     _ => spec.titlebar_fg,
                 };
                 paint_glyph(g, rr, caption_glyph_for(spec.cluster_style, kind, state.maximized), state.dpi, fg);
             }
             if spec.aero_glow_dip > 0 {
                 let tr_rect = phys_rect(layout.title_rect);
-                let pad = DpiSnap::dip_to_px((spec.aero_glow_dip / 3) as f32, state.dpi.max(96)).max(2);
-                let glow = RECT { left: tr_rect.left, top: (tr_rect.top + 2).min(tr_rect.bottom), right: (tr_rect.left + DpiSnap::dip_to_px(130.0, state.dpi.max(96))).min(tr_rect.right), bottom: (tr_rect.bottom - 2).max(tr_rect.top) };
-                glass::fill_rounded_on(g, glow, rgb(255, 255, 255), 0.58, pad * 3);
+                let pad = DpiSnap::dip_to_px((spec.aero_glow_dip / 3) as f32, state.dpi.max(96)).max(3);
+                let span = DpiSnap::dip_to_px((title.chars().count() as f32 * 8.5 + 24.0).clamp(72.0, 180.0), state.dpi.max(96));
+                let glow = RECT { left: (tr_rect.left - pad).max(2), top: (tr_rect.top + 2).min(tr_rect.bottom), right: (tr_rect.left + span).min(tr_rect.right), bottom: (tr_rect.bottom - 2).max(tr_rect.top) };
+                for (ex, a) in [(pad, 0.24), (pad / 2, 0.38), (0, 0.56)] {
+                    glass::fill_rounded_on(g, inset(glow, -ex), rgb(255, 255, 255), a, (pad + ex) * 2);
+                }
             }
         });
         if spec.cluster_style != CaptionClusterStyle::Win1011Flat {
-            ink.body(12.5, title, phys_rect(layout.title_rect), spec.titlebar_fg.to_colorref().raw(), DT_LEFT);
+            let align = if r.geometry.title_alignment == TitleAlignment::Center { DT_CENTER } else { DT_LEFT };
+            let tr_rect = if align == DT_CENTER {
+                RECT { left: layout.titlebar_rect.left, top: layout.titlebar_rect.top, right: layout.minimize_rect.left, bottom: layout.titlebar_rect.bottom }
+            } else {
+                phys_rect(layout.title_rect)
+            };
+            if spec.cluster_style == CaptionClusterStyle::XpJewels {
+                if contrast_ratio(white, spec.titlebar_fg) < 2.0 {
+                    let sh = RECT { left: tr_rect.left + 1, top: tr_rect.top + 1, right: tr_rect.right + 1, bottom: tr_rect.bottom + 1 };
+                    ink.bold(13.0, title, sh, rgb(0x00, 0x1E, 0x5A), align);
+                }
+                ink.bold(13.0, title, tr_rect, spec.titlebar_fg.to_colorref().raw(), align);
+            } else {
+                ink.body(12.5, title, tr_rect, spec.titlebar_fg.to_colorref().raw(), align);
+            }
         }
     }
 }
@@ -292,6 +380,14 @@ mod tests {
         assert_eq!(xp_act.border_px, 3);
         assert!(xp_act.luna_variant.is_some());
         assert_ne!(xp_act.titlebar_bg, xp_inact.titlebar_bg);
+        assert_ne!(xp_act.border_color, xp_inact.border_color);
+        assert!(has_classic_titlebar(&xp_r));
+        assert!(has_classic_titlebar(&resolved_for(Style::Win7Classic, false)));
+        assert!(has_classic_titlebar(&resolved_for(Style::Win8Classic, false)));
+        assert!(has_classic_titlebar(&resolved_for(Style::Win81Classic, false)));
+        assert!(!has_classic_titlebar(&resolved_for(Style::Win10Classic, false)));
+        assert!(!has_classic_titlebar(&resolved_for(Style::Win11Classic, false)));
+        assert!(!has_classic_titlebar(&resolved_for(Style::Win7Classic, true)));
 
         let w7 = resolve_chrome_visual(&resolved_for(Style::Win7Classic, false), active_st);
         assert_eq!(w7.cluster_style, CaptionClusterStyle::Win7Capsule);

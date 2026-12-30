@@ -44,7 +44,7 @@ pub(in crate::fly::draw) unsafe fn paint_volume(dc: HDC, w: i32, h: i32, f_txt: 
 
     if crate::liquid_bar() {
         use crate::mac::{fill_round, wash};
-        let light = i18n::style::resolved_bar().light;
+        let light = i18n::style::resolved().light;
         let white = rgb(255, 255, 255);
         let soft = mix(pal().text, pal().dim, 0.45);
         // Output device selector pill
@@ -77,9 +77,10 @@ pub(in crate::fly::draw) unsafe fn paint_volume(dc: HDC, w: i32, h: i32, f_txt: 
     }
 
     let card = card();
+    let base_bg = fly_bg();
     let g = |a: Act, rc: RECT, from: u32, to: u32, rad: i32| glow(dc, rc.top * 4096 + rc.left + 1_000_000, hot(a), rc, from, to, rad);
     // Output device selector row
-    g(Act::Outputs, out_rc, pal().bg, mix(card, pal().text, 0.08), sc(10));
+    g(Act::Outputs, out_rc, base_bg, mix(card, pal().text, 0.08), sc(10));
     SelectObject(dc, f_txt);
     crate::OUTPUT_NAME.with_borrow(|name| {
         let label = if name.is_empty() { output_title() } else { name.as_str() };
@@ -92,7 +93,7 @@ pub(in crate::fly::draw) unsafe fn paint_volume(dc: HDC, w: i32, h: i32, f_txt: 
     fill(dc, r(16, 51, w - 16, 52), pal().line, 0);
 
     // Mute speaker button
-    g(Act::Mute, RECT { top: mute_rc.top + sc(2), bottom: mute_rc.bottom - sc(2), ..mute_rc }, pal().bg, mix(card, pal().text, 0.08), sc(36));
+    g(Act::Mute, RECT { top: mute_rc.top + sc(2), bottom: mute_rc.bottom - sc(2), ..mute_rc }, base_bg, mix(card, pal().text, 0.08), sc(36));
     SelectObject(dc, f_glyph);
     crate::status::themes::control(dc, if muted || vol == 0 { "\u{E74F}" } else { "\u{E767}" }, mute_rc, if muted { BAD } else { mix(pal().dim, icon_ink(), 0.5) }, DT_CENTER);
 

@@ -13,28 +13,40 @@ pub(crate) mod metro;
 use metro::paint_start_metro;
 use super::*;
 
+/// Flyout panel base colour: uses `dialog_surface` (e.g. `#ECE9D8` XP, `#F0F0F0` Win7/8) for classic eras
+/// so pure-white `card()` tiles stand out cleanly instead of blending into `#FFFFFF` window client backgrounds.
+pub(super) fn fly_bg() -> u32 {
+    let r = i18n::style::resolved();
+    let ext = &r.extended_palette;
+    if r.era_variant.is_some() && ext.dialog_surface != ext.window_client {
+        ext.dialog_surface.to_colorref().raw()
+    } else {
+        pal().bg
+    }
+}
+
 /// A raised rounded surface: a hairline edge (a soft shadow on the light style) around `base`.
 pub(super) unsafe fn surface(dc: HDC, rc: RECT, base: u32, rad: i32) {
-    let r = i18n::style::resolved_bar();
+    let r = i18n::style::resolved();
     let light = r.light;
     if light && r.flyout_shadow_in_light {
-        fill(dc, RECT { top: rc.top + sc(1), bottom: rc.bottom + sc(2), ..rc }, mix(pal().bg, pal().dim, 0.16), rad);
+        fill(dc, RECT { top: rc.top + sc(1), bottom: rc.bottom + sc(2), ..rc }, mix(fly_bg(), pal().dim, 0.16), rad);
     }
-    fill(dc, rc, if light { mix(pal().bg, pal().line, 0.9) } else { mix(base, pal().text, 0.07) }, rad);
+    fill(dc, rc, if light { mix(fly_bg(), pal().line, 0.9) } else { mix(base, pal().text, 0.07) }, rad);
     fill(dc, RECT { left: rc.left + 1, top: rc.top + 1, right: rc.right - 1, bottom: rc.bottom - 1 }, base, (rad - 2).max(0));
 }
 
 /// The hairline edge of a card: the light style draws a line, the dark one lifts the base a little.
 pub(super) fn edge(base: u32) -> u32 {
-    if i18n::style::resolved_bar().light { mix(pal().bg, pal().line, 0.9) } else { mix(base, pal().text, 0.07) }
+    if i18n::style::resolved().light { mix(fly_bg(), pal().line, 0.9) } else { mix(base, pal().text, 0.07) }
 }
 
 /// A raised rounded surface with an explicit edge: the tiles of the quick panel turn their edge accent-coloured
 /// when the switch is on.
 pub(super) unsafe fn panel(dc: HDC, rc: RECT, base: u32, edge: u32, rad: i32) {
-    let r = i18n::style::resolved_bar();
+    let r = i18n::style::resolved();
     if r.light && r.flyout_shadow_in_light {
-        fill(dc, RECT { top: rc.top + sc(1), bottom: rc.bottom + sc(2), ..rc }, mix(pal().bg, pal().dim, 0.16), rad);
+        fill(dc, RECT { top: rc.top + sc(1), bottom: rc.bottom + sc(2), ..rc }, mix(fly_bg(), pal().dim, 0.16), rad);
     }
     fill(dc, rc, edge, rad);
     fill(dc, inset(rc, 1), base, (rad - 2).max(2));
@@ -175,8 +187,10 @@ unsafe fn paint_panel(hw: HWND, k: Kind, canvas: &mut crate::surface::Surface, c
         crate::liquid::base(hw, bits, cr.right, cr.bottom, glass_radius(k), crate::liquid::Mat::Panel, false);
     } else if !metro_start {
         let d = rr(winrust_common::style::MENU_CORNER_D);
-        fill(dc, cr, if i18n::style::resolved_bar().light { mix(pal().bg, pal().dim, 0.3) } else { mix(pal().bg, pal().text, 0.12) }, d);
-        fill(dc, inset(cr, 1), pal().bg, d);
+        let bg = fly_bg();
+        let border = if i18n::style::resolved().light { mix(bg, pal().line, 0.95) } else { mix(bg, pal().text, 0.14) };
+        fill(dc, cr, border, d);
+        fill(dc, inset(cr, 1), bg, d);
         crate::paint::atmosphere::flyout_background(dc, inset(cr, 1), win7_start);
     }
     drop(_pb);

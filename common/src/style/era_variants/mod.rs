@@ -234,6 +234,17 @@ mod tests {
             let r_dialog = check_pair(p.text_primary, p.dialog_surface, base_class);
             assert!(r_dialog.is_ok(), "{variant:?} text_primary on dialog_surface: {r_dialog:?}");
 
+            let sec_flat = if p.text_secondary.a < 255 {
+                SrgbPremul8::from_rgba(p.text_secondary).over_opaque(p.window_client.with_alpha(255))
+            } else {
+                p.text_secondary
+            };
+            let r_sec = check_pair(sec_flat, p.window_client, base_class);
+            assert!(r_sec.is_ok(), "{variant:?} text_secondary on window_client: {r_sec:?}");
+
+            let r_acc = check_pair(p.on_accent, p.accent_ramp.base, ContrastClass::PrimaryActiveSemantic);
+            assert!(r_acc.is_ok(), "{variant:?} on_accent on accent: {r_acc:?}");
+
             // Taskbar foreground on taskbar background (worst-case over #000/#FFF when translucent).
             let tb_ratio = if p.taskbar_bg.a < 255 {
                 let min_op = p.taskbar_bg.a as f32 / 255.0;
@@ -296,6 +307,19 @@ mod tests {
         assert_eq!(p.card_default, Rgba8::new(255, 255, 255, 13));
         let composed = SrgbPremul8::from_rgba(p.card_default).over_opaque(p.window_client);
         assert_eq!(composed, Rgba8::opaque(0x2B, 0x2B, 0x2B));
+        // Translucent stroke/hover/dim must composite cleanly into to_pal() instead of stripping alpha to pure white/black.
+        let dark_pal = p.to_pal();
+        assert_ne!(dark_pal.line, crate::style::rgb(255, 255, 255));
+        assert_ne!(dark_pal.hover, crate::style::rgb(255, 255, 255));
+        let light_pal = profile_for_variant(EraVariant::Win11FluentLight).palette.to_pal();
+        assert_ne!(light_pal.line, crate::style::rgb(0, 0, 0));
+        assert_ne!(light_pal.dim, crate::style::rgb(0, 0, 0));
+        // Switching to a dark/light explicit variant updates ResolvedTheme.light polarity automatically.
+        let empty = UserOverrides::default();
+        let ov_dark = UserOverrides { era_variant: Some(EraVariant::Win11FluentDark), ..Default::default() };
+        assert!(!crate::style::resolve(crate::style::Style::Win11Classic, &empty, &ov_dark, true).light);
+        let ov_light = UserOverrides { era_variant: Some(EraVariant::Win10FluentLight), ..Default::default() };
+        assert!(crate::style::resolve(crate::style::Style::Win10Classic, &empty, &ov_light, true).light);
     }
 
     #[test]
