@@ -243,6 +243,7 @@ pub fn serialize_overrides(o: &UserOverrides) -> String {
             StartMenuKind::WinXpCascade => "winxp_cascade",
             StartMenuKind::Mac => "mac",
             StartMenuKind::Metro => "metro",
+            StartMenuKind::Win10Hybrid => "win10_hybrid",
         });
     }
     if let Some(v) = o.start_logo { kv(&mut s, "start_logo", match v { StartLogoKind::Win11 => "win11", StartLogoKind::Win8Perspective => "win8_perspective", StartLogoKind::Win7Orb => "win7_orb", StartLogoKind::WinXpPill => "winxp_pill", StartLogoKind::Win98Flag => "win98", StartLogoKind::Mac => "mac", StartLogoKind::Terminal => "terminal", StartLogoKind::Minimal => "minimal" }); }

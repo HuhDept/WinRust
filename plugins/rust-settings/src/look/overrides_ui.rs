@@ -116,6 +116,7 @@ fn start_name(v: StartMenuKind) -> &'static str {
         StartMenuKind::WinXpCascade => "Windows XP",
         StartMenuKind::Mac => "Mac",
         StartMenuKind::Metro => "Metro",
+        StartMenuKind::Win10Hybrid => "Windows 10 Hybrid",
     }
 }
 
