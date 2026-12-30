@@ -78,12 +78,14 @@ impl Ink {
             };
             dwrite::Run { text: &w.s, face, weight, px: px(w.px), flags: how(w), rect: w.r, clip: w.clip, color: w.color, alpha: w.alpha }
         }).collect();
-        let _policy = dwrite::render_policy_scope(Some(f_body.render_policy));
-        if unsafe { dwrite::draw_runs(dc, bounds, &runs) } {
-            return;
+        {
+            let _policy = dwrite::render_policy_scope(Some(f_body.render_policy));
+            if unsafe { dwrite::draw_runs(dc, bounds, &runs) } {
+                return;
+            }
         }
         for w in &words {
-            // without Direct2D: the nearest of the window's fonts
+            // without Direct2D: draw directly with GDI using the nearest of the window's fonts
             let font = match w.face {
                 Face::Body => if w.px < 13.0 { 3 } else { 0 },
                 Face::Bold => if w.px > 20.0 { 1 } else { 4 },
@@ -92,15 +94,11 @@ impl Ink {
             unsafe {
                 let saved = SaveDC(dc);
                 IntersectClipRect(dc, w.clip.left, w.clip.top, w.clip.right, w.clip.bottom);
-                if w.flags & DT_WORDBREAK != 0 {
-                    SelectObject(dc, a.fonts[font] as _);
-                    SetBkMode(dc, TRANSPARENT as _);
-                    SetTextColor(dc, w.color);
-                    let mut wr = w.r;
-                    DrawTextW(dc, wide(&winrust_common::bidi::display(&w.s)).as_ptr(), -1, &mut wr, w.flags | DT_NOPREFIX | DT_END_ELLIPSIS);
-                } else {
-                    text(dc, a.fonts[font], &w.s, w.r, w.color, w.flags);
-                }
+                SelectObject(dc, a.fonts[font] as _);
+                SetBkMode(dc, TRANSPARENT as _);
+                SetTextColor(dc, w.color);
+                let mut wr = w.r;
+                DrawTextW(dc, wide(&winrust_common::bidi::display(&w.s)).as_ptr(), -1, &mut wr, how(w));
                 RestoreDC(dc, saved);
             }
         }
