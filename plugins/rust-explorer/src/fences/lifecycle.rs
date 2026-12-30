@@ -28,11 +28,11 @@ fn load() -> bool {
 }
 
 /// The initial position is a virtual-screen point: the menu passes screen coordinates and `show` creates an owned popup.
-fn new_fence(n: usize, at: Option<Option<POINT>>) -> Fence {
+pub(super) fn new_fence(n: usize, at: Option<Option<POINT>>) -> Fence {
     let pt = at.flatten().unwrap_or(POINT { x: sc(160), y: sc(120) });
     let (fw, fh) = (sc(320), sc(260));
-    let title = t!("Группа", "Fence", ja: "収納", pt: "Cerca", zh: "收纳格", es: "Valla", de: "Fence", fr: "Fence", tr: "Çit", tw: "收納格", ko: "펜스", pl: "Zagroda").to_string();
-    Fence { sheets: vec![Sheet::new(&format!("{title} {}", n + 1))], active: 0, x: pt.x, y: pt.y, w: fw, h: fh, hwnd: std::cell::Cell::new(0), sel: std::cell::RefCell::new(Selection::default()) }
+    // The panel is named "Group n"; its first tab is an ordinary tab, so it no longer carries the group's own name.
+    Fence { name: default_group_title(n + 1), sheets: vec![Sheet::new(&default_sheet_title(1))], active: 0, x: pt.x, y: pt.y, w: fw, h: fh, hwnd: std::cell::Cell::new(0), sel: std::cell::RefCell::new(Selection::default()) }
 }
 
 /// The background menu's "New fence": an empty items sheet near the pointer.

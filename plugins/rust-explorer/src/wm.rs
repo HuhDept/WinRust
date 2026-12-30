@@ -59,6 +59,7 @@ pub(crate) const WM_SIZE_OPTIONS: u32 = WM_APP + 57; // another Explorer window 
 pub(crate) const WM_SIZE_RESULTS: u32 = WM_APP + 58; // a batch of folder sizes is ready for this generation
 pub(crate) const WM_SHELL_BADGES: u32 = WM_APP + 59; // shell associations or overlay images changed: drop badge caches
 pub(crate) const WM_PORTABLE_DEVICES: u32 = WM_APP + 60; // background portable device scan -> UI: wp = Box<(u32, Vec<PortableDevice>, Vec<(PathBuf, PortablePidl)>)>
+pub(crate) const WM_FENCE_RENAME_GROUP: u32 = WM_APP + 61; // fence menu -> fence: open the inline group-name box
 
 /// Typed handle for a `WM_APP` message whose `WPARAM` carries an owned `Box<T>`.
 pub(crate) struct Msg<T> {
@@ -319,6 +320,7 @@ mod tests {
             ("WM_FENCE_PROBE", WM_FENCE_PROBE),
             ("WM_FENCE_RENAME", WM_FENCE_RENAME),
             ("WM_FENCE_EDIT_KILL", WM_FENCE_EDIT_KILL),
+            ("WM_FENCE_RENAME_GROUP", WM_FENCE_RENAME_GROUP),
             ("WM_SHELL_TRANSFER", WM_SHELL_TRANSFER),
             ("WM_DROP_TRANSFER", WM_DROP_TRANSFER),
             ("WM_ROWS", WM_ROWS),

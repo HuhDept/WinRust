@@ -20,8 +20,11 @@ pub(crate) fn sheet_drop_target(src_f: usize, screen: POINT) -> Option<SheetDrop
         unsafe { ScreenToClient(hw as *mut _, &mut pt) };
         let n = f.sheets.len();
         return crate::ui::at_dpi_of(hw as *mut _, || {
-            if k == src_f && pt.y >= title_h() { return None; }
-            let slot = if pt.y < title_h() { tab_insert_slot(pt.x, n) } else { n };
+            // only the tab strip takes an insertion slot; the group title row above it has no tabs to point between,
+            // so a sheet dropped there joins the fence at its end, exactly as on its body
+            let in_tabs = pt.y >= tabs_top() && pt.y < title_h();
+            if k == src_f && !in_tabs { return None; }
+            let slot = if in_tabs { tab_insert_slot(pt.x, n) } else { n };
             Some(SheetDrop::Fence { fence: k, slot })
         });
     }
@@ -80,7 +83,7 @@ pub(crate) fn detach_sheet(source_h: HWND, d: SheetDrag, drop: POINT) -> bool {
         if src.sheets.len() <= 1 { return None; }
         let (w, h) = (src.w.max(sc(320)).min(vw.max(sc(120))), src.h.max(sc(260)).min(vh.max(sc(80))));
         let want_x = drop.x - d.grab_x - sc(TITLE_INSET);
-        let want_y = drop.y - d.grab_y - sc(4);
+        let want_y = drop.y - d.grab_y - (tabs_top() + sc(4));
         let (x, y) = detached_position(want_x, want_y, w, h, vx, vy, vx + vw, vy + vh);
         let source_hw = src.hwnd.get();
         let idx = detach_sheet_at(&mut fences, d.fence, d.from, x, y, w, h)?;

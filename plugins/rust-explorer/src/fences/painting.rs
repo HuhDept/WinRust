@@ -19,9 +19,10 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
     let title_h = title_h();
     surf.fill_round(RECT { left: 0, top: 0, right: wd, bottom: ht }, desk_icons::argb(hit_a, c.body), sc(8));
     let a_of = |colorref: u32| desk_icons::argb(body_a, colorref);
-    // the title bar: a sheet tab per sheet on a lifted tint, the active one higher-contrast with an accent indicator
+    // the title bar: the panel's own name on top, then a sheet tab per sheet on a lifted tint, the active one
+    // higher-contrast with an accent indicator
     let multi = f.sheets.len() > 1;
-    let mut tab = RECT { left: sc(TITLE_INSET), top: sc(4), right: 0, bottom: title_h - sc(4) };
+    let mut tab = RECT { left: sc(TITLE_INSET), top: tabs_top() + sc(4), right: 0, bottom: title_h - sc(4) };
     for k in 0..f.sheets.len() {
         tab.right = tab.left + tab_width(k);
         // the tab being dragged stays as a faint placeholder at its origin until it is dropped
@@ -38,7 +39,7 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
         if fence == i {
             let mw = sc(2).max(2);
             let x = tab_marker_x(slot);
-            let marker = RECT { left: x - mw / 2, top: sc(4), right: x - mw / 2 + mw, bottom: title_h - sc(4) };
+            let marker = RECT { left: x - mw / 2, top: tabs_top() + sc(4), right: x - mw / 2 + mw, bottom: title_h - sc(4) };
             surf.fill_round(marker, desk_icons::argb(255, c.accent), mw);
         }
     }
@@ -107,7 +108,13 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
             else { surf.over(&px, sw, sh, sx, sy); }
         }
     };
-    let mut tab = RECT { left: sc(TITLE_INSET), top: sc(4), right: 0, bottom: title_h - sc(4) };
+    // the panel's own name, centred on its row above the tabs: one line, cut with an ellipsis like a window title
+    {
+        let name = f.name.clone();
+        let r = RECT { left: sc(TITLE_INSET), top: sc(2), right: wd - sc(TITLE_INSET), bottom: tabs_top() };
+        text_at(&mut surf, &name, r, c.text, false);
+    }
+    let mut tab = RECT { left: sc(TITLE_INSET), top: tabs_top() + sc(4), right: 0, bottom: title_h - sc(4) };
     for (k, sh) in f.sheets.iter().enumerate() {
         tab.right = tab.left + tab_width(k);
         let picked = drag.is_some_and(|d| d.fence == i && d.from == k);

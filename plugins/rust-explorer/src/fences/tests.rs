@@ -4,7 +4,7 @@
     fn fence_with(items: &[&str]) -> Fence {
         let mut s = Sheet::new("f");
         s.items = items.iter().map(|s| s.to_string()).collect();
-        Fence { sheets: vec![s], active: 0, x: 10, y: 20, w: 300, h: 260, hwnd: std::cell::Cell::new(0), sel: std::cell::RefCell::new(Selection::default()) }
+        Fence { name: "g".into(), sheets: vec![s], active: 0, x: 10, y: 20, w: 300, h: 260, hwnd: std::cell::Cell::new(0), sel: std::cell::RefCell::new(Selection::default()) }
     }
 
     fn fence_titles(titles: &[&str]) -> Fence {
@@ -54,8 +54,8 @@
         b.active = 0;
         b.w = 400;
         let text = save_text(&[a, b]);
-        assert!(text.contains("fence\t10\t20\t300\t260\nactive\t1\nsheet\tA"));
-        assert!(text.contains("fence\t10\t20\t400\t260\nactive\t0\nsheet\tX"));
+        assert!(text.contains("fence\t10\t20\t300\t260\nname\tg\nactive\t1\nsheet\tA"));
+        assert!(text.contains("fence\t10\t20\t400\t260\nname\tg\nactive\t0\nsheet\tX"));
         let back = load_text(&text);
         assert_eq!(back.len(), 2);
         assert_eq!((back[0].active, titles(&back[0])), (1, vec!["A".to_string(), "B".into(), "C".into()]));
@@ -65,6 +65,41 @@
         // files written before the active line existed keep the old last-sheet behaviour
         let old = "fence\t10\t20\t400\t300\nsheet\tA\titems\ticons\t100\nsheet\tB\titems\ticons\t100\n";
         assert_eq!(load_text(old)[0].active, 1);
+    }
+
+    #[test]
+    fn the_panel_is_named_above_its_tabs() {
+        ui::set_dpi(96);
+        // the title row and the tab strip are separate bands, and the items start below both
+        assert!(group_h() > 0 && tabs_h() > 0);
+        assert_eq!(tabs_top(), group_h());
+        assert_eq!(title_h(), group_h() + tabs_h());
+        assert!(tabs_top() < title_h(), "a press on the title row is never a press on a tab");
+        // a new group is named on its own; its first tab is a tab like every other one
+        let f = new_fence(0, None);
+        assert_eq!(f.name, default_group_title(1));
+        assert_eq!(titles(&f), vec![default_sheet_title(1)]);
+        assert_ne!(default_group_title(1), default_sheet_title(1), "the header and its first tab must not read the same");
+    }
+
+    #[test]
+    fn a_saved_panel_keeps_its_name_and_a_legacy_file_borrows_its_first_tab() {
+        ui::set_dpi(96);
+        let mut f = fence_titles(&["Работа", "Личное"]);
+        f.name = "Проекты".into();
+        let back = load_text(&save_text(&[f]));
+        assert_eq!((back[0].name.as_str(), back[0].sheets[0].title.as_str()), ("Проекты", "Работа"));
+        // Before the title row the first tab carried the group's name: the generated one moves up to the header and
+        // the tab gets the ordinary tab name, so the panel does not say "Группа 1" twice.
+        let legacy = "fence\t10\t20\t400\t300\nsheet\tГруппа 3\titems\ticons\t100\nsheet\tВкладка 2\titems\ticons\t100\n";
+        let back = load_text(legacy);
+        assert_eq!(back[0].name, "Группа 3");
+        assert_eq!(titles(&back[0]), ["Вкладка 1", "Вкладка 2"]);
+        // A name the user typed on the first tab is theirs: it stays on the tab, and the panel simply shows it too.
+        let named = "fence\t10\t20\t400\t300\nsheet\tРабота\titems\ticons\t100\n";
+        let back = load_text(named);
+        assert_eq!((back[0].name.as_str(), back[0].sheets[0].title.as_str()), ("Работа", "Работа"));
+        assert!(looks_auto_group_title("Группа 2") && looks_auto_group_title("Фенс 2") && !looks_auto_group_title("Работа 2"));
     }
 
     #[test]
