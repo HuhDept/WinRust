@@ -98,6 +98,13 @@ pub(super) fn custom_pal(base: &Pal, o: [u32; 8]) -> Pal {
     }
 }
 
+/// Resolves the palette of `s` with `colors` overrides (`u32::MAX` = inherit from style), purely in memory
+/// with no global state, static cache, or broadcast.
+pub fn resolve_pal(s: Style, colors: [u32; 8]) -> Pal {
+    let base = &PALS[ALL.iter().position(|&v| v == s).unwrap_or(0)];
+    if colors.iter().any(|&v| v != u32::MAX) { custom_pal(base, colors) } else { *base }
+}
+
 /// Names of the colours the user can set, in the order of `Pal`'s fields (bg, line, hover, active, accent, text, dim).
 /// The macOS style's own settings, from %ProgramData%\WinRust\glass.txt (`name=value` lines, written by the Glass
 /// The macOS style's light colours (light glass, dark text).

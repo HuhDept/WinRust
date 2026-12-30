@@ -23,6 +23,7 @@ mod own;
 mod palette;
 mod screens;
 mod storage;
+mod theme_extra;
 mod themes;
 mod windows_accent;
 mod windows_looks;
@@ -41,7 +42,7 @@ pub use bar::{
 };
 pub use corners::{CORNERS, Corners, corners, try_set_corners};
 pub use dwm::{dark_title_bar_attr, set_dark_title_bar};
-pub use font_probe::icon_face_for;
+pub use font_probe::{font_family_installed, icon_face_for};
 pub use fonts::{
     custom_ui_font, icon_face, load_private_fonts, mac_face, sans_face,
     set_custom_ui_font, system_font_substitute, ui_face, ui_face_for,
@@ -60,10 +61,11 @@ pub use menus::{
 pub use own::{OwnStyle, set_own_style, tools_style, try_set_tools_style};
 pub use palette::{
     BAD, COLOR_NAMES, GOOD, MAC_LIGHT, PALS, Pal, WARN, card, custom_colors, icon_ink, mix, on_accent, pal,
-    reset_custom, rgb, set_custom_color, try_reset_custom, try_set_custom_color,
+    reset_custom, resolve_pal, rgb, set_custom_color, try_reset_custom, try_set_custom_color,
 };
 pub use screens::{Parts, ScreenDock, bar_screens, lend, save_screen_dock, screen_dock, screen_docks, shared_cfg, shared_parts};
 pub use storage::{SHARED_FILES, data_dir, data_file, is_writable, write_atomic_bytes};
+pub use theme_extra::ThemeExtra;
 pub use themes::{Theme, reset_all, save_themes, themes, themes_from_text, themes_text};
 pub use windows_looks::{
     WindowsLooks, following_windows, refresh_windows_look, set_windows_looks, windows_looks,
@@ -379,7 +381,7 @@ mod tests {
         let mut c = [u32::MAX; 8];
         c[0] = rgb(1, 2, 3);
         c[4] = rgb(250, 128, 0);
-        let t = Theme { name: "Ночь\tтест".into(), style: Style::Ruby, colors: c, opacity: 70 };
+        let t = Theme { name: "Ночь\tтест".into(), style: Style::Ruby, colors: c, opacity: 70, ..Theme::default() };
         let back = Theme::parse(&t.line()).unwrap();
         assert_eq!(back.name, "Ночь тест");
         assert_eq!((back.style, back.colors, back.opacity), (Style::Ruby, c, 70));
@@ -395,8 +397,8 @@ mod tests {
         let mut c = [u32::MAX; 8];
         c[4] = rgb(250, 128, 0);
         let looks = vec![
-            Theme { name: "Ночь".into(), style: Style::Ruby, colors: c, opacity: 70 },
-            Theme { name: "Day".into(), style: Style::Win11Light, colors: [u32::MAX; 8], opacity: 100 },
+            Theme { name: "Ночь".into(), style: Style::Ruby, colors: c, opacity: 70, ..Theme::default() },
+            Theme { name: "Day".into(), style: Style::Win11Light, colors: [u32::MAX; 8], opacity: 100, ..Theme::default() },
         ];
         let text = themes_text(&looks);
         assert_eq!(themes_from_text(&text), looks);
@@ -411,7 +413,7 @@ mod tests {
         let mut c = [u32::MAX; 8];
         c[0] = rgb(1, 2, 3);
         c[6] = rgb(200, 100, 50);
-        let t = Theme { name: "Ночь 🌙".into(), style: Style::Mac, colors: c, opacity: 70 };
+        let t = Theme { name: "Ночь 🌙".into(), style: Style::Mac, colors: c, opacity: 70, ..Theme::default() };
         let code = t.share_code();
         assert!(code.starts_with("WINRUST-LOOK-1:") && !code.contains(char::is_whitespace));
         let back = Theme::from_share_code(&format!("```text\n{code}\n```\n")).unwrap();
