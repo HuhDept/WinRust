@@ -37,7 +37,7 @@ pub(super) fn run() {
     unsafe {
         // `topbar --activate <app id>`: the short-lived helper of an elevated bar (see activate_app); no bar, no hooks
         let argv: Vec<String> = winrust_common::launch::args().collect();
-        if crate::agent::command_line(&argv) {
+        if crate::agent::command_line(&argv) || crate::quick::media_command_line(&argv) {
             return;
         }
         if let Some(id) = activate_request(&argv) {
