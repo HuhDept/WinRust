@@ -173,14 +173,7 @@ pub(super) fn run() {
         // our Shell_TrayWnd up before Explorer's kept a sign-in Explorer from becoming the shell (no Settings, no Win+I)
         winrust_common::settings::wait_for_explorer(std::time::Duration::from_secs(45));
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        // Without explorer nobody hides minimized windows: they sit as small caption stubs at the bottom left of the screen.
-        // ARW_HIDE moves them off screen (this session only: fWinIni 0 does not touch the saved setting).
-        let mut mm: MINIMIZEDMETRICS = zeroed();
-        mm.cbSize = size_of::<MINIMIZEDMETRICS>() as u32;
-        if SystemParametersInfoW(SPI_GETMINIMIZEDMETRICS, mm.cbSize, &mut mm as *mut _ as *mut _, 0) != 0 {
-            mm.iArrange |= ARW_HIDE;
-            SystemParametersInfoW(SPI_SETMINIMIZEDMETRICS, mm.cbSize, &mut mm as *mut _ as *mut _, 0);
-        }
+        ensure_hide_minimized();
         let (mut gtok, mut gin): (usize, GdiplusStartupInput) = (0, zeroed());
         gin.GdiplusVersion = 1;
         GdiplusStartup(&mut gtok, &gin, null_mut()); // anti-aliased shapes; fill() falls back to GDI if this failed
@@ -306,5 +299,34 @@ pub(super) fn run() {
             DispatchMessageW(&m);
         }
         winrust_common::night_light::shutdown();
+    }
+}
+fn needs_arw_hide(arrange: i32) -> bool {
+    (arrange & ARW_HIDE) == 0
+}
+
+/// Without explorer nobody hides minimized windows: they sit as small caption stubs at the bottom left of the screen.
+/// ARW_HIDE moves them off screen (this session only: fWinIni 0 does not touch the saved setting).
+pub(crate) unsafe fn ensure_hide_minimized() {
+    let mut mm: MINIMIZEDMETRICS = zeroed();
+    mm.cbSize = size_of::<MINIMIZEDMETRICS>() as u32;
+    if SystemParametersInfoW(SPI_GETMINIMIZEDMETRICS, mm.cbSize, &mut mm as *mut _ as *mut _, 0) != 0
+        && needs_arw_hide(mm.iArrange)
+    {
+        mm.iArrange |= ARW_HIDE;
+        SystemParametersInfoW(SPI_SETMINIMIZEDMETRICS, mm.cbSize, &mut mm as *mut _ as *mut _, 0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn needs_arw_hide_checks_flag_bit() {
+        assert!(needs_arw_hide(0));
+        assert!(needs_arw_hide(1));
+        assert!(!needs_arw_hide(ARW_HIDE));
+        assert!(!needs_arw_hide(ARW_HIDE | 1));
     }
 }
