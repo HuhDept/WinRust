@@ -283,7 +283,7 @@ pub(super) fn run() {
             // GetMessageW on this thread, so swapping here never delivers a key twice.
             let refresh = SetTimer(null_mut(), 0, 30_000, None);
             let mut m: MSG = zeroed();
-            while winrust_common::msg::next(&mut m) {
+            while run::admin::next(&mut m) {
                 if m.message == WM_TIMER && m.wParam != refresh {
                     run::start_key::timer(m.wParam);
                 } else if m.message == WM_TIMER {

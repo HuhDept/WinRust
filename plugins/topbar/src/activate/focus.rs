@@ -85,8 +85,11 @@ pub(crate) unsafe fn note_minimize(w: HWND) {
 }
 
 /// Minimizes a window as the Windows taskbar does: the app gets the command and can act on it, for example go to the tray
-/// (#2319). A window that may not be sent it (an administrator's program) is minimized directly.
+/// (#2319). An administrator's program takes that from no program with fewer rights: its window stays as it is.
 pub(crate) unsafe fn minimize(w: HWND) {
+    if run::admin::above(w) {
+        return;
+    }
     MINIMIZE_GEN.fetch_add(1, Relaxed);
     note_minimize(w);
     if PostMessageW(w, WM_SYSCOMMAND, SC_MINIMIZE as usize, 0) == 0 {
