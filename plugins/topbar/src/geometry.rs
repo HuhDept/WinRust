@@ -75,8 +75,7 @@ pub(super) unsafe fn bar_x_w() -> (i32, i32) {
         let w = mac::width();
         (left + (cx - w) / 2, w)
     } else if dock() {
-        let default_w = (cx * 3 / 5).max(sc(720));
-        let w = fit::dock_width(cx, default_w, fit_content_w(), sc(720), sc(240));
+        let w = dock_w(cx);
         (left + fit::centered_x(cx, w), w)
     } else if let Some(w) = fit_content_w() {
         let w = fit::fitted_width(cx, w, sc(240));
@@ -84,6 +83,11 @@ pub(super) unsafe fn bar_x_w() -> (i32, i32) {
     } else {
         (left, cx)
     }
+}
+
+/// Width of the floating dock on a monitor `cx` wide, for the buttons in effect: three fifths of it, or its contents.
+pub(super) unsafe fn dock_w(cx: i32) -> i32 {
+    fit::dock_width(cx, (cx * 3 / 5).max(sc(720)), fit_content_w(), sc(720), sc(240))
 }
 
 /// Natural width needed by the current buttons and the controls to their right.

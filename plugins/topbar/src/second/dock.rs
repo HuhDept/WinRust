@@ -1,4 +1,4 @@
-//! The Oxid dock on the other monitors: the main dock itself, drawn and hit-tested by the same code (mac.rs and
+//! The floating dock on the other monitors (Oxid's glass one, and the pill of the other styles): the main dock itself, drawn and hit-tested by the same code (mac.rs and
 //! `layout`), with this monitor's scale, buttons, hover and fades lent to it for the call. So whatever the main dock
 //! shows (search, tray, network, sound, the bell, the clock) is here too, on real glass.
 
@@ -88,14 +88,19 @@ pub(super) unsafe fn as_dock<R>(hwnd: HWND, f: impl FnOnce(&[usize]) -> R) -> R 
 }
 
 /// A dock `w` wide and `h` high in the middle of the monitor's bottom edge, `gap` above it.
-fn centered([l, _, r, b]: [i32; 4], w: i32, h: i32, gap: i32) -> [i32; 4] {
+pub(super) fn centered([l, _, r, b]: [i32; 4], w: i32, h: i32, gap: i32) -> [i32; 4] {
     let x = l + (r - l - w) / 2;
     [x, b - gap - h, x + w, b - gap]
 }
 
+/// How wide the dock in effect wants to be on a monitor `room` px wide.
+unsafe fn wanted_w(room: i32) -> i32 {
+    if crate::mac_dock() { mac::fitted_w(room) } else { crate::dock_w(room) }
+}
+
 /// Where the dock of the monitor `m` (`id`: its `mon_id`) stands, at the scale in effect.
 pub(super) unsafe fn place_of(m: [i32; 4], id: isize) -> [i32; 4] {
-    with_cells(id, |_| centered(m, mac::fitted_w(m[2] - m[0]), bar_h(), crate::dock_gap()))
+    with_cells(id, |_| centered(m, wanted_w(m[2] - m[0]), bar_h(), crate::dock_gap()))
 }
 
 /// Paints a dock: its glass, then `content` over it.
@@ -220,17 +225,18 @@ pub(super) unsafe fn tray_cell(hwnd: HWND, h: i32) -> Option<(Option<usize>, REC
     })
 }
 
-pub(super) unsafe fn paint(hwnd: HWND) {
+/// Runs `draw`, the main bar's own paint, for the dock `hwnd`: its buttons, hover and fades stand in for the main one's.
+unsafe fn as_main(hwnd: HWND, draw: impl FnOnce()) {
     let hot = if HOT.get().0 == hwnd { HOT.get().1 } else { NONE };
     as_dock(hwnd, |list| {
         let state = STATES.with_borrow_mut(|s| s.remove(&(hwnd as isize))).unwrap_or_default();
         let key = if hot >= 0 { list.iter().position(|&i| i as i32 == hot).map_or(NONE, |k| k as i32) } else { hot };
         let main = (crate::HOT.replace(key), HV.replace(state.hv), PRESS.replace(state.press), crate::BUSY.replace(false));
-        glass_bar(hwnd, |dc, cr, fonts| mac::paint(dc, cr, fonts));
+        draw();
         let mut c: RECT = zeroed();
         GetClientRect(hwnd, &mut c);
         let room = bars().iter().find(|b| b.0 == hwnd).map_or(0, |b| b.1[2] - b.1[0]);
-        if room > 0 && c.right != mac::fitted_w(room) {
+        if room > 0 && c.right != wanted_w(room) {
             SetTimer(hwnd, FOLLOW_TIMER, 1, None); // after the frame, not inside it
         }
         if crate::BUSY.get() {
@@ -244,6 +250,15 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         crate::BUSY.set(main.3);
         STATES.with_borrow_mut(|s| s.insert(hwnd as isize, State { hv, press, ..state_rest(state.under) }));
     });
+}
+
+pub(super) unsafe fn paint(hwnd: HWND) {
+    as_main(hwnd, || glass_bar(hwnd, |dc, cr, fonts| mac::paint(dc, cr, fonts)));
+}
+
+/// The row of a floating dock that is no Oxid one, on the background second/draw.rs gave it: the main bar's row.
+pub(super) unsafe fn paint_row(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
+    as_main(hwnd, || crate::paint::bar_row(dc, cr, fonts, alpha));
 }
 
 fn state_rest(under: (bool, [i32; 4])) -> State {

@@ -16,14 +16,14 @@ fn preview_target(hwnd: HWND, (on, hit): (HWND, i32)) -> Option<i32> {
 
 /// The previews of the windows behind the button the pointer rests on (#2550), or Search's tip.
 unsafe fn preview(hwnd: HWND) {
-    if HOT.get() == (hwnd, SEARCH) && !use_dock(hwnd) && !fly::any_open() {
+    if HOT.get() == (hwnd, SEARCH) && !floats(hwnd) && !fly::any_open() {
         return search::tip(hwnd);
     }
     let Some(h) = preview_target(hwnd, HOT.get()) else { return };
     if fly::any_open() {
         return;
     }
-    let cx = at_monitor(hwnd, || if use_dock(hwnd) { dock::button_cx(hwnd, h) } else { button_cx(hwnd, h) });
+    let cx = at_monitor(hwnd, || if floats(hwnd) { dock::button_cx(hwnd, h) } else { button_cx(hwnd, h) });
     if !cx.is_some_and(|cx| crate::thumbs::show_preview_on(hwnd, h, cx, wins_here(hwnd, h))) {
         crate::thumbs::hide_preview(); // another button's
     }
@@ -182,11 +182,11 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         WM_TIMER if wp == dock_anim::ANIM_TIMER => dock_anim::step(hwnd),
         WM_SETTINGCHANGE if wp == 0x14 && use_dock(hwnd) => _ = SetTimer(hwnd, dock::WALL_TIMER, 700, None), // the wallpaper, once it is on screen
         WM_DISPLAYCHANGE if use_dock(hwnd) => dock::refresh(hwnd),
-        WM_MOUSEWHEEL if use_dock(hwnd) => dock_mouse::wheel(hwnd, wp, lp),
-        WM_LBUTTONUP if use_dock(hwnd) => dock_mouse::release_at(hwnd, x),
-        WM_LBUTTONDOWN | WM_MBUTTONDOWN if use_dock(hwnd) => dock_mouse::press_at(hwnd, x, msg, wp),
-        WM_RBUTTONDOWN if use_dock(hwnd) => dock_mouse::right_click(hwnd, x),
-        WM_RBUTTONUP if use_dock(hwnd) => {}
+        WM_MOUSEWHEEL if floats(hwnd) => dock_mouse::wheel(hwnd, wp, lp),
+        WM_LBUTTONUP if floats(hwnd) => dock_mouse::release_at(hwnd, x),
+        WM_LBUTTONDOWN | WM_MBUTTONDOWN if floats(hwnd) => dock_mouse::press_at(hwnd, x, msg, wp),
+        WM_RBUTTONDOWN if floats(hwnd) => dock_mouse::right_click(hwnd, x),
+        WM_RBUTTONUP if floats(hwnd) => {}
         WM_MOUSEMOVE => {
             if crate::dim::amount(hwnd) > 0 {
                 crate::dim::wake(BAR.load(Relaxed) as HWND);
@@ -198,7 +198,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 tray::hover::leave(hwnd);
                 SetTimer(hwnd, PREVIEW_TIMER, crate::bar_input::hover_ms(crate::opt(crate::Opt::PreviewDelay), false).0, None);
                 // measured at this monitor's scale, as the bar is painted: the tip appears over the cell
-                if use_dock(hwnd) && (TAPP..TAPP + 64).contains(&now.1) {
+                if floats(hwnd) && (TAPP..TAPP + 64).contains(&now.1) {
                     // the dock's own slots: the chevron first, then the main bar's icons
                     if let Some((index, cell)) = dock::tray_cell(hwnd, now.1) {
                         tray::hover::start(hwnd, index, if index.is_none() { TAPP } else { NONE }, cell);

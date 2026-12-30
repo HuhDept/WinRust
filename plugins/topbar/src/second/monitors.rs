@@ -15,9 +15,10 @@ pub(super) unsafe fn real_bar(m: [i32; 4]) -> [i32; 4] {
     let known = GetMonitorInfoW(mon, &mut mi) != 0;
     let scale = SCALE.replace(dx as f32 / 96.0);
     let size = bar_h();
-    let dock = (known && crate::mac_dock()).then(|| {
+    let dock = (known && pill::floats()).then(|| {
         let r = mi.rcMonitor;
-        dock::place_of([r.left, r.top, r.right, r.bottom], crate::mon_id(mon))
+        let m = [r.left, r.top, r.right, r.bottom];
+        dock::place_of(m, crate::mon_id(mon))
     });
     SCALE.set(scale);
     SetThreadDpiAwarenessContext(ctx);
@@ -112,7 +113,7 @@ pub(super) unsafe fn monitors() -> Vec<Monitor> {
 
 /// The strip of the monitor `m` its bar `b` reserves on `edge`, the gap under a dock too.
 unsafe fn strip(m: [i32; 4], b: [i32; 4], edge: workarea::Edge) -> i32 {
-    if own::lend(own::id_of(m), |_, _| i18n::style::autohide() || (crate::mac_dock() && i18n::style::glass_cfg().fill)) { 0 } else { workarea::strip_on_edge(m, b, edge) }
+    if pill::over_windows() || own::lend(own::id_of(m), |_, _| i18n::style::autohide() || (crate::mac_dock() && i18n::style::glass_cfg().fill)) { 0 } else { workarea::strip_on_edge(m, b, edge) }
 }
 
 /// True when the bar has to place itself again: some other monitor's work area is not what its bar reserves (#601).
@@ -239,13 +240,14 @@ pub(crate) unsafe fn sync() {
                 crate::mac_glass(w);
                 crate::liquid::aside(w, true);
             } else {
-                dock_anim::forget(w);
+                if pill::on() { crate::shelf::gone(w as isize) } else { dock_anim::forget(w) } // a dock slides, the plain strip does not
                 crate::liquid::release(w); // nothing to undo on a bar that had no glass
             }
             apply_opacity(w);
             let b = real_bar(m);
-            let (px, py) = if crate::mac_dock() { dock_anim::sync_home(w, b, m[3], IsWindowVisible(w) != 0) } else { (b[0], b[1]) };
+            let (px, py) = if pill::floats() { dock_anim::sync_home(w, b, m[3], IsWindowVisible(w) != 0) } else { (b[0], b[1]) };
             SetWindowPos(w, HWND_TOPMOST, px, py, b[2] - b[0], b[3] - b[1], SWP_NOACTIVATE);
+            crate::placement::round_dock(w, b[2] - b[0], b[3] - b[1]);
             let s = strip(m, b, edge);
             let skip_spi = if crate::placement::explorer_appbar::enabled() {
                 if s > 0 { crate::placement::explorer_appbar::sync_bar(w, CALLBACK, m, edge, s).is_some() } else { crate::placement::explorer_appbar::remove(w) }
@@ -304,19 +306,19 @@ pub(crate) unsafe fn update(main: HWND) {
             let shown = IsWindowVisible(w) != 0;
             let extra = extra_of(w);
             let edge = extra.map_or(main_edge, |p| p.edge);
-            let dock = use_dock(w);
-            let b = if dock { dock::stands(w) } else if let Some(p) = extra { real_bar_extra(m, p, main_edge, &active_extra) } else { real_bar(m) };
+            let (dock, floats) = (use_dock(w), floats(w));
+            let b = if floats { dock::stands(w) } else if let Some(p) = extra { real_bar_extra(m, p, main_edge, &active_extra) } else { real_bar(m) };
             let hmon = MonitorFromPoint(POINT { x: (m[0] + m[2]) / 2, y: (m[1] + m[3]) / 2 }, MONITOR_DEFAULTTONEAREST);
             let edge_px = { let (mut dx, mut dy) = (96u32, 96u32); GetDpiForMonitor(hmon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy); let s = SCALE.replace(dx as f32 / 96.0); let px = crate::edge::edge_px(); SCALE.set(s); px };
-            let over = if dock { dock::over(m, b, (pt.x, pt.y), shown) || crate::shelf::under_at(w as isize, m, pt) } else { workarea::over_edge(m, b, (pt.x, pt.y), shown, edge, edge_px) };
+            let over = if dock { dock::over(m, b, (pt.x, pt.y), shown) || crate::shelf::under_at(w as isize, m, pt) } else { workarea::over_edge(m, if floats { pill::reach(m, b) } else { b }, (pt.x, pt.y), shown, edge, edge_px) };
             let id = crate::mon_id(hmon);
             let hide_mode = if extra.is_some() { i18n::style::autohide_mode() } else { own::lend(id, |_, _| i18n::style::autohide_mode()) };
             let hides = match hide_mode {
                 i18n::style::AutoHide::Always => true,
                 i18n::style::AutoHide::Smart => front_covers(w, b),
-                i18n::style::AutoHide::Off => false,
+                i18n::style::AutoHide::Off => floats && pill::covered(w, b),
             };
-            dock::watch(w, dock && hides);
+            dock::watch(w, floats && hides);
             let keep = crate::fullscreen::KeepOpen {
                 attention: attention_on_bar(if extra.is_none() && opt(Opt::OwnMonitor) != 0 { id } else { 0 }),
                 pointer_over_bar: over,
@@ -330,7 +332,7 @@ pub(crate) unsafe fn update(main: HWND) {
             let revealed = crate::fullscreen::bar_revealed();
             let fs = covered.contains(&m) && !revealed;
             let show = !fs && KEPT.with_borrow_mut(|k| k.entry(w as isize).or_default().should_show_secondary(!hides || keep.any() || revealed, shown, now, delay));
-            if dock {
+            if floats {
                 dock_anim::set_target(w, m, show, fs);
             } else if show != shown {
                 if show {
