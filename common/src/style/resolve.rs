@@ -232,6 +232,7 @@ pub fn resolve_with_ctx(
         layout_mode: pick_copy(preset.bar.layout_mode, saved.layout_mode, user.layout_mode),
         tools_placement: pick_copy(preset.bar.tools_placement, saved.tools_placement, user.tools_placement),
         label_combine: pick_copy(preset.bar.label_combine, saved.label_combine, user.label_combine),
+        taskbar_apps_style: pick_copy(preset.bar.taskbar_apps_style, saved.taskbar_apps_style, user.taskbar_apps_style),
         search_mode: pick_copy(preset.bar.search_mode, saved.search_mode, user.search_mode),
         align_left,
         start_left: pick_copy(preset.bar.start_left, saved.start_left, user.start_left),
@@ -254,6 +255,8 @@ pub fn resolve_with_ctx(
         ),
         start_mode: pick_copy(preset.start.mode, saved.start_mode, user.start_mode),
         start_logo: pick_copy(preset.start.logo, saved.start_logo, user.start_logo),
+        start_pill_show_text: pick_copy(preset.start.start_pill_show_text, saved.start_pill_show_text, user.start_pill_show_text),
+        start_orb_protrude: pick_copy(preset.start.start_orb_protrude, saved.start_orb_protrude, user.start_orb_protrude),
         show_favorites: pick_copy(preset.start.show_favorites, saved.show_favorites, user.show_favorites),
         show_recent: pick_copy(preset.start.show_recent, saved.show_recent, user.show_recent),
         show_links: pick_copy(preset.start.show_links, saved.show_links, user.show_links),
@@ -323,7 +326,7 @@ mod tests {
         ALL, PALS, Side, rgb,
         spec::{
             BackdropKind, BarLayoutMode, BarSurfaceKind, ChromeKind, CornerMode, FontSpec,
-            StartMenuKind, ToolsPlacement,
+            StartLogoKind, StartMenuKind, TaskbarAppsStyle, ToolsPlacement,
         },
     };
 
@@ -346,6 +349,8 @@ mod tests {
                     opaque_maximized: Some(flag),
                     show_desktop_sliver: Some(flag),
                     allow_app_light_dark_toggle: Some(flag),
+                    start_pill_show_text: Some(flag),
+                    start_orb_protrude: Some(flag),
                     ..Default::default()
                 };
                 let r = resolve(s, &empty, &u, !flag);
@@ -354,6 +359,24 @@ mod tests {
                 assert_eq!(r.opaque_maximized, flag, "opaque_maximized {s:?}");
                 assert_eq!(r.show_desktop_sliver, flag, "show_desktop_sliver {s:?}");
                 assert_eq!(r.allow_app_light_dark_toggle, flag, "allow_app_light_dark_toggle {s:?}");
+                assert_eq!(r.start_pill_show_text, flag, "start_pill_show_text {s:?}");
+                assert_eq!(r.start_orb_protrude, flag, "start_orb_protrude {s:?}");
+            }
+            for logo in [
+                StartLogoKind::Win11,
+                StartLogoKind::Win7Orb,
+                StartLogoKind::WinXpPill,
+                StartLogoKind::Win98Flag,
+                StartLogoKind::Mac,
+                StartLogoKind::Terminal,
+                StartLogoKind::Minimal,
+            ] {
+                let u = UserOverrides { start_logo: Some(logo), ..Default::default() };
+                assert_eq!(resolve(s, &empty, &u, true).start_logo, logo, "{s:?}");
+            }
+            for apps in [TaskbarAppsStyle::IconOnly, TaskbarAppsStyle::WideTextButtons] {
+                let u = UserOverrides { taskbar_apps_style: Some(apps), ..Default::default() };
+                assert_eq!(resolve(s, &empty, &u, true).taskbar_apps_style, apps, "{s:?}");
             }
             for tp in [
                 ToolsPlacement::LeftLead,

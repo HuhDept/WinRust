@@ -1,7 +1,7 @@
 //! Style-dependent bar flags, Start layout choices and bar metrics.
 
 use super::*;
-use i18n::style::{BarLayoutMode, BarSurfaceKind, LabelCombineMode, ResolvedTheme, SearchMode, StartMenuKind, ToolsPlacement, UserOverrides};
+use i18n::style::{BarLayoutMode, BarSurfaceKind, LabelCombineMode, ResolvedTheme, SearchMode, StartMenuKind, TaskbarAppsStyle, ToolsPlacement, UserOverrides};
 
 /// Windows 7 look family: every taskbar button is a wide pane with the app's name on it, a two-column Start menu and a
 /// taskbar with its tools behind one dropdown.
@@ -125,9 +125,21 @@ pub(crate) fn labels_of(mode: ButtonMode, resolved_combine: LabelCombineMode, si
     }
 }
 
+/// Whether XP-style wide text app buttons (`TaskbarAppsStyle::WideTextButtons`) are active.
+pub(crate) fn xp_wide_apps() -> bool {
+    i18n::style::resolved_bar().taskbar_apps_style == TaskbarAppsStyle::WideTextButtons
+}
+
 /// Whether the main bar's buttons get a label and a wide slot.
 pub(crate) fn show_labels() -> bool {
-    !vert() && labels_of(button_mode(), i18n::style::resolved_bar().label_combine, side_titles(), false)
+    if vert() {
+        return false;
+    }
+    let r = i18n::style::resolved_bar();
+    if r.taskbar_apps_style == TaskbarAppsStyle::WideTextButtons && button_mode() != ButtonMode::Icons {
+        return true;
+    }
+    labels_of(button_mode(), r.label_combine, side_titles(), false)
 }
 
 /// The same for a bar on the second monitors, which draws vertical rows too: `Titles` and the wide side bar

@@ -76,7 +76,12 @@ pub use resolved_cache::{WindowThemeCache, current_resolved_theme, current_theme
 pub use sys_signals::{NonClientMetricsDip, SystemThemeSignals};
 pub use windows_accent::{AccentPalette8, abgr_to_colorref, parse_accent_palette_bytes, read_accent_color_inactive, read_accent_palette};
 pub use screens::{Parts, ScreenDock, bar_screens, lend, save_screen_dock, screen_dock, screen_docks, shared_cfg, shared_parts};
-pub use spec::{AccentSource, BackdropKind, BarLayoutMode, BarLayoutSpec, BarSurfaceKind, CardAnchor, ChromeKind, ChromeSpec, CornerMode, FontSpec, IconLook, LabelCombineMode, OnAccentMode, PaletteSource, PaletteSpec, ResolvedTheme, SearchMode, ShellExtras, StartLogoKind, StartMenuKind, StartMenuSpec, SurfaceSpec, ThemePreset, ToolsPlacement, UserOverrides};
+pub use spec::{
+    AccentSource, BackdropKind, BarLayoutMode, BarLayoutSpec, BarSurfaceKind, CardAnchor, ChromeKind, ChromeSpec,
+    CornerMode, FontSpec, IconLook, LabelCombineMode, OnAccentMode, PaletteSource, PaletteSpec,
+    ResolvedTheme, SearchMode, ShellExtras, StartLogoKind, StartMenuKind, StartMenuSpec,
+    SurfaceSpec, TaskbarAppsStyle, ThemePreset, ToolsPlacement, UserOverrides,
+};
 pub use storage::{SHARED_FILES, data_dir, data_file, is_writable, write_atomic_bytes};
 pub use sys_ctx::{MaterialTier, SystemHighContrastPalette, SystemThemeContext, effective_tier, ensure_system_theme_listener, refresh_system_theme_context, system_theme_context, system_theme_generation};
 pub use themes::{Theme, reset_all, save_themes, themes, themes_from_text, themes_text};

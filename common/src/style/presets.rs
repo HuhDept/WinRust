@@ -9,7 +9,7 @@ use super::{
         BackdropKind, BarLayoutMode, BarLayoutSpec, BarSurfaceKind, CardAnchor, ChromeKind,
         ChromeSpec, CornerMode, FontSpec, IconLook, LabelCombineMode, OnAccentMode, PaletteSource,
         PaletteSpec, SearchMode, ShellExtras, StartLogoKind, StartMenuKind, StartMenuSpec,
-        SurfaceSpec, ThemePreset, ToolsPlacement,
+        SurfaceSpec, TaskbarAppsStyle, ThemePreset, ToolsPlacement,
     },
 };
 
@@ -48,6 +48,7 @@ fn default_preset(style: Style, light: bool) -> ThemePreset {
             layout_mode: BarLayoutMode::FullWidth,
             tools_placement: ToolsPlacement::LeftLead,
             label_combine: LabelCombineMode::Combined,
+            taskbar_apps_style: TaskbarAppsStyle::IconOnly,
             search_mode: SearchMode::Icon,
             align_left: None,
             start_left: false,
@@ -60,6 +61,8 @@ fn default_preset(style: Style, light: bool) -> ThemePreset {
         start: StartMenuSpec {
             mode: StartMenuKind::Win11,
             logo: StartLogoKind::Win11,
+            start_pill_show_text: true,
+            start_orb_protrude: false,
             show_favorites: true,
             show_recent: true,
             show_links: true,
@@ -211,10 +214,11 @@ pub fn preset_for(style: Style) -> ThemePreset {
             p.chrome.font = FontSpec::Tahoma;
             p.chrome.icon_look = IconLook::Classic98;
             p.bar.label_combine = LabelCombineMode::Titles;
+            p.bar.taskbar_apps_style = TaskbarAppsStyle::WideTextButtons;
             p.bar.align_left = Some(true);
             p.bar.start_left = true;
             p.start.mode = StartMenuKind::Win7;
-            p.start.logo = StartLogoKind::Win98Flag;
+            p.start.logo = StartLogoKind::WinXpPill;
             p
         }
         Style::Win7Classic => {
