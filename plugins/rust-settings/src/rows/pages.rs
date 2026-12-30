@@ -80,6 +80,39 @@ pub(crate) fn about_storage_rows() -> Vec<Row> {
     rows
 }
 
+/// Copy the displayed processor and memory, intentionally excluding the computer name.
+fn device_rows(computer_name: String, cpu: String, ram: String) -> Vec<Row> {
+    let mut rows = vec![
+        Row::Header(t!("Устройство", "Device", ja: "デバイス", pt: "Dispositivo", zh: "设备", es: "Dispositivo", de: "Gerät", fr: "Appareil", tr: "Aygıt", tw: "裝置", uk: "Пристрій", ar: "الجهاز", pl: "Urządzenie").into()),
+        Row::Info(t!("Имя компьютера", "Computer name", ja: "コンピューター名", pt: "Nome do computador", zh: "计算机名", es: "Nombre del equipo", de: "Computername", fr: "Nom de l’ordinateur", tr: "Bilgisayar adı", tw: "電腦名稱", uk: "Ім'я комп'ютера", ar: "اسم الكمبيوتر", pl: "Nazwa komputera").into(), computer_name),
+        Row::Info(t!("Процессор", "Processor", ja: "プロセッサ", pt: "Processador", zh: "处理器", es: "Procesador", de: "Prozessor", fr: "Processeur", tr: "İşlemci", tw: "處理器", uk: "Процесор", ar: "المعالج", pl: "Procesor").into(), cpu),
+        Row::Info(t!("Оперативная память", "Memory", ja: "メモリ", pt: "Memória", zh: "内存", es: "Memoria", de: "Arbeitsspeicher", fr: "Mémoire", tr: "Bellek", tw: "記憶體", uk: "Оперативна пам'ять", ar: "الذاكرة", pl: "Pamięć").into(), ram),
+    ];
+    let text = rows[2..].iter().filter_map(|r| match r {
+        Row::Info(label, value) => Some(format!("{label}: {value}")),
+        _ => None,
+    }).collect::<Vec<_>>().join("\r\n");
+    rows.push(Row::Item(t!("Копировать сведения о процессоре и памяти", "Copy processor and memory", ar: "نسخ معلومات المعالج والذاكرة", ja: "プロセッサとメモリをコピー", pt: "Copiar processador e memória", zh: "复制处理器和内存", cs: "Kopírovat procesor a paměť", es: "Copiar procesador y memoria", de: "Prozessor und Arbeitsspeicher kopieren", fr: "Copier le processeur et la mémoire", tr: "İşlemci ve belleği kopyala", tw: "複製處理器和記憶體", ko: "프로세서와 메모리 복사", uk: "Копіювати відомості про процесор і пам’ять", pl: "Kopiuj procesor i pamięć").into(), String::new(), Cmd::CopyHardwareInfo(text)));
+    rows
+}
+
+#[cfg(test)]
+mod device_rows_tests {
+    use super::*;
+
+    #[test]
+    fn copy_contains_exactly_processor_and_memory_without_device_name() {
+        let rows = device_rows("PRIVATE-HOST".into(), "Example CPU".into(), "16 GB".into());
+        let [Row::Header(_), Row::Info(_, name), Row::Info(cpu_label, cpu), Row::Info(ram_label, ram), Row::Item(_, _, Cmd::CopyHardwareInfo(text))] = rows.as_slice() else {
+            panic!("expected device rows and one hardware copy action");
+        };
+        assert_eq!(name, "PRIVATE-HOST");
+        assert_eq!(text, &format!("{cpu_label}: {cpu}\r\n{ram_label}: {ram}"));
+        assert_eq!(text.lines().count(), 2);
+        assert!(!text.contains(name));
+    }
+}
+
 /// Windows details are safe to share on their own; leave device name and hardware outside the copy.
 fn windows_rows(edition: String, version: String, build: String) -> Vec<Row> {
     let mut rows = vec![
@@ -163,12 +196,7 @@ pub(crate) fn pages_for(build: impl Fn(usize) -> bool) -> Vec<Page> {
         Page {
             title: t!("О системе", "About", ja: "バージョン情報", pt: "Sobre", zh: "关于", es: "Acerca de", de: "Info", fr: "À propos", tr: "Hakkında", tw: "關於", ko: "정보", uk: "Про систему", ar: "حول", pl: "Informacje").into(),
             rows: rows(ABOUT_PAGE, &|| {
-                let mut rows = vec![
-                    head(t!("Устройство", "Device", ja: "デバイス", pt: "Dispositivo", zh: "设备", es: "Dispositivo", de: "Gerät", fr: "Appareil", tr: "Aygıt", tw: "裝置", uk: "Пристрій", ar: "الجهاز", pl: "Urządzenie")),
-                    Row::Info(t!("Имя компьютера", "Computer name", ja: "コンピューター名", pt: "Nome do computador", zh: "计算机名", es: "Nombre del equipo", de: "Computername", fr: "Nom de l’ordinateur", tr: "Bilgisayar adı", tw: "電腦名稱", uk: "Ім'я комп'ютера", ar: "اسم الكمبيوتر", pl: "Nazwa komputera").into(), std::env::var("COMPUTERNAME").unwrap_or_default()),
-                    Row::Info(t!("Процессор", "Processor", ja: "プロセッサ", pt: "Processador", zh: "处理器", es: "Procesador", de: "Prozessor", fr: "Processeur", tr: "İşlemci", tw: "處理器", uk: "Процесор", ar: "المعالج", pl: "Procesor").into(), cpu.clone()),
-                    Row::Info(t!("Оперативная память", "Memory", ja: "メモリ", pt: "Memória", zh: "内存", es: "Memoria", de: "Arbeitsspeicher", fr: "Mémoire", tr: "Bellek", tw: "記憶體", uk: "Оперативна пам'ять", ar: "الذاكرة", pl: "Pamięć").into(), ram.clone()),
-                ];
+                let mut rows = device_rows(std::env::var("COMPUTERNAME").unwrap_or_default(), cpu.clone(), ram.clone());
                 rows.extend(about_storage_rows());
                 rows.extend([
                     head("Windows"),

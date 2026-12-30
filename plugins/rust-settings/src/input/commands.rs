@@ -277,6 +277,13 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                         }
                     }
                     Cmd::NativeSettings(uri) => winrust_common::settings::open_native(uri),
+                    Cmd::CopyHardwareInfo(text) => {
+                        say(if copy_text(hwnd, &text) {
+                            t!("Сведения о процессоре и памяти скопированы", "Processor and memory copied", ar: "تم نسخ معلومات المعالج والذاكرة", ja: "プロセッサとメモリをコピーしました", pt: "Processador e memória copiados", zh: "已复制处理器和内存", cs: "Procesor a paměť byly zkopírovány", es: "Procesador y memoria copiados", de: "Prozessor und Arbeitsspeicher kopiert", fr: "Processeur et mémoire copiés", tr: "İşlemci ve bellek kopyalandı", tw: "已複製處理器和記憶體", ko: "프로세서와 메모리 복사됨", uk: "Відомості про процесор і пам’ять скопійовано", pl: "Skopiowano procesor i pamięć")
+                        } else {
+                            t!("Не удалось скопировать сведения о процессоре и памяти", "Could not copy processor and memory", ar: "تعذر نسخ معلومات المعالج والذاكرة", ja: "プロセッサとメモリをコピーできませんでした", pt: "Não foi possível copiar processador e memória", zh: "无法复制处理器和内存", cs: "Procesor a paměť se nepodařilo zkopírovat", es: "No se pudo copiar el procesador y la memoria", de: "Prozessor und Arbeitsspeicher konnten nicht kopiert werden", fr: "Impossible de copier le processeur et la mémoire", tr: "İşlemci ve bellek kopyalanamadı", tw: "無法複製處理器和記憶體", ko: "프로세서와 메모리를 복사할 수 없음", uk: "Не вдалося скопіювати відомості про процесор і пам’ять", pl: "Nie udało się skopiować procesora i pamięci")
+                        }.into());
+                    }
                     Cmd::CopyWindowsInfo(text) => {
                         say(if copy_text(hwnd, &text) {
                             t!("Сведения о Windows скопированы", "Windows details copied", ar: "تم نسخ تفاصيل Windows", ja: "Windows の詳細をコピーしました", pt: "Detalhes do Windows copiados", zh: "已复制 Windows 详细信息", cs: "Údaje o Windows byly zkopírovány", es: "Detalles de Windows copiados", de: "Windows-Details kopiert", fr: "Informations Windows copiées", tr: "Windows bilgileri kopyalandı", tw: "已複製 Windows 詳細資料", ko: "Windows 정보를 복사했습니다", uk: "Відомості про Windows скопійовано", pl: "Skopiowano informacje o Windows")
