@@ -1,11 +1,8 @@
 //! Win7 Start menu pure geometry and OS Aero Glass / Opaque backdrop selection.
 
 use super::*;
-use i18n::materials::{BackdropRequest, apply_os_backdrop, select_os_backdrop};
-use i18n::style::{
-    BarSurfaceKind, EraVariant, ResolvedTheme,
-    sys_ctx::{effective_tier, system_theme_context},
-};
+use i18n::materials::BackdropRequest;
+use i18n::style::{BarSurfaceKind, EraVariant, ResolvedTheme};
 
 /// Logical y of the bottom of the columns' content (above the footer).
 pub(super) fn content_bottom(h: i32) -> i32 { h - FOOTER_H - FOOTER_PAD }
@@ -166,6 +163,7 @@ pub(super) fn footer_rect(w: i32, h: i32) -> RECT {
 pub(crate) const WIN7_SCRIM: i18n::style::color::Rgba8 = i18n::style::color::Rgba8::new(14, 30, 52, 214);
 
 /// Maps the resolved theme to a Win7 Start `BackdropRequest` (Aero Glass vs Opaque).
+#[allow(dead_code)] // exercised by the Win7 backdrop unit tests below
 pub(super) fn win7_backdrop_request(r: &ResolvedTheme) -> BackdropRequest {
     match r.bar_surface {
         BarSurfaceKind::Win7Aero => match r.era_variant {
@@ -174,11 +172,6 @@ pub(super) fn win7_backdrop_request(r: &ResolvedTheme) -> BackdropRequest {
         },
         _ => BackdropRequest::None,
     }
-}
-
-/// Returns `true` when the active Win7 Start menu requests a live DWM Aero Glass backdrop.
-pub(crate) fn uses_aero_backdrop() -> bool {
-    win7_backdrop_request(&i18n::style::resolved_bar()) != BackdropRequest::None
 }
 
 /// Pure rule: whether the Win7 Start left column shows the expanded All Programs list.
@@ -247,20 +240,6 @@ pub(super) unsafe fn fill_rgba(dc: HDC, x: i32, y: i32, w: i32, h: i32, c: i18n:
         GdipDeleteBrush(br as *mut GpBrush);
     }
     GdipDeleteGraphics(g);
-}
-
-/// Applies real OS Aero Glass (Tier 2) or Aero Opaque fallback (Tier 1/0) to the Win7 Start HWND.
-pub(crate) unsafe fn sync_backdrop(hw: HWND) {
-    let r = i18n::style::resolved_bar();
-    let req = win7_backdrop_request(&r);
-    let ctx = system_theme_context();
-    let tier = effective_tier(&ctx, r.material_tier, false, false);
-    let fallback = win7_start_palette(&r).frame_rgba.to_colorref();
-    let build = winrust_common::reg::get_text(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber")
-        .and_then(|s| s.trim().parse::<u32>().ok())
-        .unwrap_or(22621);
-    let action = select_os_backdrop(build, req, tier, false, false, fallback);
-    let _ = apply_os_backdrop(hw as isize, action);
 }
 
 #[cfg(test)]

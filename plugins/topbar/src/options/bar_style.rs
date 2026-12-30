@@ -76,8 +76,6 @@ pub(crate) fn start_metro_for(mode: StartMenuKind, opt_val: u32) -> bool {
     mode == StartMenuKind::Metro
         || (!matches!(mode, StartMenuKind::Win7 | StartMenuKind::WinXpCascade | StartMenuKind::Win10Hybrid) && opt_val != 0)
 }
-#[cfg(test)]
-pub(crate) fn start_metro_of(is_win7: bool, opt_val: u32) -> bool { !is_win7 && opt_val != 0 }
 /// Full-screen Windows 8.1 Metro Start screen: on by default (0 or 1) when Metro Start is active; 2 selects compact mode.
 pub(crate) fn start_metro_full() -> bool { start_metro_full_of(start_metro(), opt(Opt::StartMetroFull)) }
 pub(crate) fn start_metro_full_of(is_metro: bool, opt_val: u32) -> bool { is_metro && opt_val != 2 }
