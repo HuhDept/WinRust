@@ -1,13 +1,9 @@
 use super::history::{Entry, entries, history, now, open_target, yesterday};
-use crate::{
-    anim,
-    draw::{self, Font},
-    gui::*,
-};
+use crate::{anim, draw, gui::*, theme};
 use std::cell::{Cell, RefCell};
 use std::ptr::null;
 use windows_sys::Win32::Graphics::Gdi::*;
-use winrust_common::{quiet, style::pal, tr};
+use winrust_common::{quiet, style::{TypographyRole, pal}, tr};
 
 pub(super) const HEAD: i32 = 116;
 pub(super) const LIST_ID: usize = 1;
@@ -34,8 +30,8 @@ pub(super) fn paint_centre(h: HWND, dc: HDC, r: RECT) {
     let p = pal();
     let (area, pill, clear) = controls(h);
     draw::fill(dc, &r, p.bg);
-    let title = Font::new("Segoe UI", 18, 600);
-    let ui = Font::new("Segoe UI", 10, 400);
+    let title = theme::draw_font(TypographyRole::Title, Some(18), Some(600));
+    let ui = theme::draw_font(TypographyRole::Body, Some(10), Some(400));
     draw::text(dc, tr!("wintools.notifications"), RECT { left: px(24), top: px(14), right: r.right - px(24), bottom: px(62) }, p.text, &title, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     draw::text(dc, tr!("wintools.do_not_disturb"), RECT { left: px(24), right: pill.left - px(10), ..area }, p.text, &ui, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     let k = KNOB.get();
@@ -53,7 +49,7 @@ pub(super) fn paint_centre(h: HWND, dc: HDC, r: RECT) {
     if ENTRIES.with_borrow(Vec::is_empty) {
         let mid = (px(HEAD) + r.bottom) / 2;
         draw::glyph(dc, "\u{EA8F}", RECT { top: mid - px(90), bottom: mid - px(20), ..r }, mix(p.dim, p.bg, 0.3), 32);
-        draw::text(dc, tr!("wintools.no_notifications"), RECT { top: mid - px(10), bottom: mid + px(18), ..r }, p.text, &Font::new("Segoe UI", 13, 600), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        draw::text(dc, tr!("wintools.no_notifications"), RECT { top: mid - px(10), bottom: mid + px(18), ..r }, p.text, &theme::draw_font(TypographyRole::BodyStrong, Some(13), Some(600)), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         let sub = tr!("wintools.winrust_notifications_will_appear_here");
         draw::text(dc, sub, RECT { top: mid + px(20), bottom: mid + px(44), ..r }, p.dim, &ui, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     }
@@ -66,21 +62,21 @@ pub(super) fn draw_entry(d: &DRAWITEMSTRUCT) {
         let p = pal();
         draw::fill(dc, &r, p.bg);
         match e {
-            Entry::Day(s) => draw::text(dc, &s, RECT { left: r.left + px(6), top: r.top + px(12), ..r }, p.dim, &Font::new("Segoe UI", 10, 600), DT_LEFT | DT_VCENTER | DT_SINGLELINE),
+            Entry::Day(s) => draw::text(dc, &s, RECT { left: r.left + px(6), top: r.top + px(12), ..r }, p.dim, &theme::draw_font(TypographyRole::BodyStrong, Some(10), Some(600)), DT_LEFT | DT_VCENTER | DT_SINGLELINE),
             Entry::Note { time, title, text, open } => {
                 let card = RECT { top: r.top + px(4), bottom: r.bottom - px(4), right: r.right - px(4), ..r };
                 draw::round(dc, &card, px(16), draw::card(), Some(if selected { p.accent } else { p.line }));
                 draw::icon(dc, card.left + px(16), card.top + px(16), px(32));
-                let small = Font::new("Segoe UI", 9, 400);
+                let small = theme::draw_font(TypographyRole::Caption, Some(9), Some(400));
                 let tw = draw::width(dc, &time, &small);
                 let row = RECT { top: card.top + px(12), bottom: card.top + px(36), ..card };
                 draw::text(dc, &time, RECT { left: card.right - px(16) - tw, right: card.right - px(16), ..row }, p.dim, &small, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
                 let x = card.left + px(62);
                 let head = RECT { left: x, right: card.right - px(28) - tw, ..row };
-                draw::text(dc, &title, head, p.text, &Font::new("Segoe UI", 10, 600), DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+                draw::text(dc, &title, head, p.text, &theme::draw_font(TypographyRole::BodyStrong, Some(10), Some(600)), DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
                 let right = if open.is_empty() { card.right - px(16) } else { card.right - px(42) };
                 let body = RECT { left: x, top: card.top + px(38), right, bottom: card.bottom - px(10) };
-                draw::text(dc, &text, body, anim::mix(p.text, p.bg, 0.3), &Font::new("Segoe UI", 10, 400), DT_LEFT | DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS);
+                draw::text(dc, &text, body, anim::mix(p.text, p.bg, 0.3), &theme::draw_font(TypographyRole::Body, Some(10), Some(400)), DT_LEFT | DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS);
                 if !open.is_empty() {
                     // double click opens it
                     draw::glyph(dc, "\u{E8A7}", RECT { left: card.right - px(38), top: card.bottom - px(34), right: card.right - px(12), bottom: card.bottom - px(10) }, p.dim, 9);
