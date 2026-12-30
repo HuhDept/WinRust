@@ -181,7 +181,7 @@ pub(crate) fn labels(path: &str) -> (String, String) {
     let (dir, file) = path.rsplit_once('\\').unwrap_or(("", path));
     if is_app(path) {
         let stem = file.trim_end_matches(".lnk").trim_end_matches(".LNK");
-        (winrust_common::tables::start_name(stem).to_owned(), application())
+        (apps::system_label(path, winrust_common::lang()).unwrap_or_else(|| winrust_common::tables::start_name(stem)).to_owned(), application())
     } else {
         (file.to_string(), dir.to_string())
     }
@@ -237,6 +237,13 @@ pub(crate) fn close_after_deactivate(visible: bool, target_alpha: f32, foregroun
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn system_link_uses_display_label() {
+        let path = format!(r"{}System Tools\Command Prompt.lnk", winrust_common::apps::own_start_menus()[0]);
+        let expected = winrust_common::apps::system_label(&path, winrust_common::lang()).unwrap();
+        assert_eq!(super::labels(&path).0, expected);
+    }
+
     use super::*;
     use std::time::Duration;
 

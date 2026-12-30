@@ -115,7 +115,10 @@ pub fn load_apps() {
             // .url: a game of Steam or Epic has no other shortcut
             if is("lnk") || is("appref-ms") || (is("url") && std::fs::read(&p).is_ok_and(|b| url_starts_app(&String::from_utf8_lossy(&b)))) {
                 let name = p.file_stem().unwrap_or_default().to_string_lossy().to_string();
-                let entry = AppEntry::new(winrust_common::tables::start_name(&name).to_owned(), wide(&p.to_string_lossy()), false);
+                let path = p.to_string_lossy();
+                let label = winrust_common::apps::system_label(&path, winrust_common::lang())
+                    .unwrap_or_else(|| winrust_common::tables::start_name(&name));
+                let entry = AppEntry::new(label.to_owned(), wide(&path), false);
                 if !winrust_common::apps::is_uninstall_entry(&entry.lower) {
                     // On Windows the directory enumeration already returned these timestamps.
                     if !is("appref-ms")
@@ -189,7 +192,7 @@ pub fn load_apps() {
     for (name, id, target, time) in folder {
         let ok = id.contains('!') || has_exe_suffix(&id) || id.starts_with("Microsoft.Windows."); // apps, not docs / web links
         if let Some(i) = target.and_then(|t| by_target.get(&t).copied().flatten()) {
-            if v[i].name != name {
+            if v[i].aliases.is_none() && v[i].name != name {
                 let path = v[i].path.clone();
                 v[i] = AppEntry::new(name, path, false);
             }
