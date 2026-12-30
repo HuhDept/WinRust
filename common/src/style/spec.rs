@@ -12,6 +12,7 @@ use super::{
     Pal, Side, Style,
     color::{AeroBalances, ExtendedPalette},
     era_variants::EraVariant,
+    overrides::{A11yMediaOverrides, ExplorerOverrides, MaterialsOverrides, ShellOverrides},
     sys_ctx::MaterialTier,
     typography::TypeScale,
 };
@@ -147,7 +148,7 @@ pub struct BarLayoutSpec {
 
 /// Start menu layout family.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum StartMenuKind { Win11, Win7, WinXpCascade, Mac, Metro }
+pub enum StartMenuKind { Win11, Win7, WinXpCascade, Mac, Metro, Win10Hybrid }
 
 /// Emblem shown on the Start button.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -243,6 +244,14 @@ pub struct UserOverrides {
     pub material_tier: Option<MaterialTier>,
     /// Optional historical Windows era sub-variant override.
     pub era_variant: Option<EraVariant>,
+    /// Shell-specific overrides (opt-in).
+    pub shell: Option<ShellOverrides>,
+    /// Materials-specific overrides (opt-in).
+    pub materials: Option<MaterialsOverrides>,
+    /// Explorer-specific overrides (opt-in).
+    pub explorer: Option<ExplorerOverrides>,
+    /// A11y/media-specific overrides (opt-in).
+    pub a11y_media: Option<A11yMediaOverrides>,
 }
 
 impl UserOverrides {
