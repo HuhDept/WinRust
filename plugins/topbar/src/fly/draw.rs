@@ -13,6 +13,10 @@ pub(crate) mod metro;
 use metro::paint_start_metro;
 pub(crate) mod win10;
 pub(crate) use win10::*;
+pub(crate) mod action_center;
+pub(crate) use action_center::*;
+pub(crate) mod classic_quick;
+pub(crate) use classic_quick::*;
 use super::*;
 
 /// Flyout panel base colour: uses `dialog_surface` (e.g. `#ECE9D8` XP, `#F0F0F0` Win7/8) for classic eras
