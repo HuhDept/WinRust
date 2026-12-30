@@ -158,11 +158,11 @@ fn notify_fit_change() {
 /// Sets the Windows desktop wallpaper to the given image file (any format GDI+ decodes).
 pub fn set(path: &str) -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SystemParametersInfoW};
+    let was_solid = !path.is_empty() && solid_color();
+    if was_solid { crate::reg::set_dword(BACKGROUND, "BackgroundType", 0); }
     let w = wide(path);
     let ok = unsafe { SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, w.as_ptr() as *mut _, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE) != 0 };
-    if ok && !path.is_empty() && solid_color() {
-        crate::reg::set_dword(BACKGROUND, "BackgroundType", 0);
-    }
+    if !ok && was_solid { crate::reg::set_dword(BACKGROUND, "BackgroundType", 1); }
     ok
 }
 

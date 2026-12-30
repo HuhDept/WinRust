@@ -116,16 +116,15 @@ unsafe fn paint_monitor(ddc: HDC, sdc: HDC, m: RECT, bw: i32, bh: i32, fit: Fit)
 /// or Span) over the desktop background colour. A monitor with a picture of its own shows that one on its own area.
 /// 0 = no wallpaper file.
 pub fn load(vx: i32, vy: i32, cw: i32, ch: i32, fit: Fit) -> isize {
+    if winrust_common::wallpaper::solid_color() { return 0; }
     let Ok(base) = std::env::var("LOCALAPPDATA") else { return 0 };
     let path: Vec<u16> = format!(r"{base}\rs-shell\wallpaper.bmp").encode_utf16().chain([0]).collect();
     let mut screens = own_pictures(vx, vy);
-    let solid = winrust_common::wallpaper::solid_color();
-    if solid && screens.iter().all(|m| m.1 == 0) { return 0; }
     if screens.is_empty() && !spans_desktop(fit) {
         screens = monitors(vx, vy).into_iter().map(|m| (m, 0)).collect();
     }
     unsafe {
-        let src = if solid { std::ptr::null_mut() } else { LoadImageW(std::ptr::null_mut(), path.as_ptr(), IMAGE_BITMAP, 0, 0, LR_LOADFROMFILE) };
+        let src = LoadImageW(std::ptr::null_mut(), path.as_ptr(), IMAGE_BITMAP, 0, 0, LR_LOADFROMFILE);
         if src.is_null() && screens.iter().all(|m| m.1 == 0) { return 0; }
         let screen = GetDC(std::ptr::null_mut());
         let (sdc, ddc) = (CreateCompatibleDC(screen), CreateCompatibleDC(screen));

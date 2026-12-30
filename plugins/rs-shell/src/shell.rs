@@ -111,8 +111,8 @@ unsafe extern "system" fn park(h: HWND, _: LPARAM) -> BOOL {
 
 /// HKCU\Control Panel\Desktop\WallPaper through the registry API: `reg query` prints in the OEM code page, which garbled
 /// non-ASCII paths (a Cyrillic user name), and REG_EXPAND_SZ came back unexpanded.
-/// Shell mode only: without explorer's transcoder the system desktop paints only BMP. Next to Explorer (`--overlay`) the
-/// system wallpaper is never touched: Explorer shows the original itself.
+/// Shell mode only: without explorer's transcoder the system desktop paints only BMP (or clears it with "" in solid-color
+/// mode). Next to Explorer (`--overlay`) the system wallpaper is never touched: Explorer shows the original itself.
 pub(crate) fn set_wallpaper() {
     let arg = winrust_common::wallpaper::bmp(false).map_or_else(String::new, |p| p.to_string_lossy().into_owned());
     unsafe { SystemParametersInfoW(0x14, 0, wide(&arg).as_ptr() as _, 0) }; // SPI_SETDESKWALLPAPER

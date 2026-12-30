@@ -99,7 +99,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                     SetWindowPos(h, HWND_BOTTOM, vx, vy, vw, vh, SWP_NOACTIVATE); // WM_SIZE lays out
                     desk_alpha::invalidate_wallpaper(ST.with_borrow(|st| st.list));
                     redraw_desktop(h);
-                } else if wp == SPI_SETDESKWALLPAPER as usize || wp == 0 {
+                } else if wp == SPI_SETDESKWALLPAPER as usize || (wp == 0 && is_desktop_setting(lp)) {
                     follow_wallpaper(h);
                 } else if wp == SPI_SETWORKAREA as usize {
                     winrust_common::style::reload();
