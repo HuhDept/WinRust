@@ -13,3 +13,16 @@
 "common.error" = "Chyba"
 "common.warning" = "Upozornění"
 "common.input_language" = "Jazyk vstupu: {}"
+
+"photoview.btn.next" = "Další obrázek"
+"photoview.btn.prev" = "Předchozí obrázek"
+"photoview.btn.print" = "Tisk"
+"photoview.btn.rotate_cw" = "Otočit po směru hodinových ručiček"
+"photoview.menu.exit_fullscreen" = "Ukončit režim celé obrazovky\tF11"
+"photoview.menu.fullscreen" = "Celá obrazovka\tF11"
+"photoview.menu.slideshow" = "Prezentace\tF5"
+"photoview.print.failed" = "Obrázek se nepodařilo vytisknout."
+"photoview.title" = "Prohlížeč fotografií"
+
+"wiztree.other" = "Ostatní"
+"wiztree.reading_drive" = "Čtení disku {drive}: ..."

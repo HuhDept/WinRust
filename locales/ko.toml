@@ -13,3 +13,16 @@
 "common.error" = "오류"
 "common.warning" = "경고"
 "common.input_language" = "입력 언어: {}"
+
+"photoview.btn.next" = "다음 사진"
+"photoview.btn.prev" = "이전 사진"
+"photoview.btn.print" = "인쇄"
+"photoview.btn.rotate_cw" = "시계 방향으로 회전"
+"photoview.menu.exit_fullscreen" = "전체 화면 종료\tF11"
+"photoview.menu.fullscreen" = "전체 화면\tF11"
+"photoview.menu.slideshow" = "슬라이드 쇼\tF5"
+"photoview.print.failed" = "이미지를 인쇄할 수 없습니다."
+"photoview.title" = "사진 뷰어"
+
+"wiztree.other" = "기타"
+"wiztree.reading_drive" = "드라이브 {drive}: 읽는 중..."
