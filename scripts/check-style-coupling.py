@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SCAN_DIRS = ('common', 'plugins', 'src')
 STYLE_VARIANT = re.compile(
     r'\bStyle::(?:Normal|Terminal|Dock|Tiling|Road|Ruby|Win98|Win7Dark|Win7'
-    r'|Win11Light|Win11Dark|Mac|Sakura|Lagoon|Caelestia)\b'
+    r'|Win11Light|Win11Dark|Mac|Sakura|Lagoon|Caelestia'
+    r'|WinXpClassic|Win7Classic|Win8Classic|Win81Classic|Win10Classic|Win11Classic)\b'
 )
 TEST_ITEM_OPEN = re.compile(r'\s*(?:pub(?:\([^)]*\))?\s+)?(?:mod|fn)\s+\w+')
 
@@ -22,8 +23,8 @@ TEST_ITEM_OPEN = re.compile(r'\s*(?:pub(?:\([^)]*\))?\s+)?(?:mod|fn)\s+\w+')
 # Entries may only decrease (remove once 0). Never add new files here; resolve via `ThemePreset` instead.
 ALLOWLIST = {
     # Declarative style system internals in winrust-common
-    'common/src/style/mod.rs': 62,          # enum definition, ALL, name/title/legacy helpers
-    'common/src/style/presets.rs': 15,      # declarative Style -> ThemePreset table
+    'common/src/style/mod.rs': 91,          # enum definition, ALL, name/title/legacy helpers
+    'common/src/style/presets.rs': 21,      # declarative Style -> ThemePreset table
     'common/src/style/bar.rs': 1,           # legacy tiling_top() compatibility helper
     'common/src/style/own.rs': 2,           # OwnStyle::Fixed serialization/default
     'common/src/style/resolve.rs': 1,       # resolve fallback bridge
