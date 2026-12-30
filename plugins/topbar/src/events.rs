@@ -142,6 +142,7 @@ pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Access
             if opt(Opt::NoLang) == 0 {
                 refresh_lang();
             }
+            lang::sync_poll_rate(bar);
             true
         }
         _ => {

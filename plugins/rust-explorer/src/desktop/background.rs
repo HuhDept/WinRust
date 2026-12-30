@@ -8,8 +8,7 @@ pub(crate) fn is_wallpaper_image(p: &Path) -> bool {
 }
 
 pub(crate) fn set_wallpaper(h: HWND, p: &Path) {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE};
-    let ok = unsafe { SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, w(&p.to_string_lossy()).as_ptr() as _, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE) } != 0;
+    let ok = winrust_common::wallpaper::set(&p.to_string_lossy());
     if ok {
         winrust_common::live_wallpaper::off();
         winrust_common::wallpaper::end_slideshow();

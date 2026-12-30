@@ -35,6 +35,7 @@ pub(crate) mod drive_tiles;
 mod nav_bar;
 mod nav_layout;
 mod nav_paint;
+mod nav_tree;
 pub(crate) mod nav_icons;
 pub(crate) mod fitted;
 #[cfg(test)]
@@ -78,6 +79,7 @@ pub(crate) use drive_tiles::{free_text, usage_bar};
 pub use nav_layout::{layout_children};
 pub(crate) use nav_layout::*;
 pub(crate) use nav_paint::*;
+pub(crate) use nav_tree::*;
 pub(crate) use chrome::proc;
 
 // The colours come from the WinRust style the topbar gear picks (normal, terminal, dock, tiling): the same palette as the bar.

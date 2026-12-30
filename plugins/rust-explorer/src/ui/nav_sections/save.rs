@@ -32,7 +32,7 @@ pub(crate) fn set_save_row(rows: &mut Vec<NavItem>, on: bool) -> bool {
         (None, true) => {
             let Some(at) = find(rows, MAPDRIVE) else { return false };
             let title = tr!("rust_explorer.save_this_network_place");
-            rows.insert(at, NavItem { title: title.into(), path: SAVENET.into(), glyph: "\u{E718}", cap: None, sec: None });
+            rows.insert(at, NavItem { title: title.into(), path: SAVENET.into(), glyph: "\u{E718}", cap: None, sec: None, depth: 0 });
         }
         (Some(at), false) => { rows.remove(at); }
         _ => return false,
@@ -71,7 +71,7 @@ mod tests {
 
     #[test]
     fn the_row_is_above_map_network_drive_and_only_there_once() {
-        let row = |p: &str| NavItem { title: String::new(), path: p.into(), glyph: "", cap: None, sec: None };
+        let row = |p: &str| NavItem { title: String::new(), path: p.into(), glyph: "", cap: None, sec: None, depth: 0 };
         let mut rows = vec![row("N:\\"), row(MAPDRIVE)];
         assert!(!set_save_row(&mut rows, false));
         assert!(set_save_row(&mut rows, true) && !set_save_row(&mut rows, true));
