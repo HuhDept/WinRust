@@ -156,6 +156,8 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                         nodes_v.push((rc, Act::App(i - pin_n)));
                     }
                 }
+                // Expandable "All Programs ▸" / "◂ Back" toggle above the search box.
+                nodes_v.push((win7::all_programs_rect(h), Act::AllPrograms));
                 // Search box at the bottom of the left column — only the glyph button opens OSK.
                 if show_start_kbd() { nodes_v.push((win7::keyboard_rect(h), Act::Keyboard)); }
                 // Right column links, as many as clear the shut-down button.
@@ -183,6 +185,27 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                         }
                         nodes_v.push((win7::shutdown_arrow_rect(w, h), Act::PowerMenu)); // the arrow toggles the menu shut
                     }
+                }
+                nodes_v
+            } else if crate::start_xp() {
+                let sy = SCROLL_Y.get();
+                let mut nodes_v = Vec::new();
+                let (pin_n, total_rows) = xp::xp_rows();
+                for i in 0..total_rows {
+                    let Some(rc) = xp::left_row_clip(xp::left_row(i, sy), h) else { continue };
+                    nodes_v.push((rc, if i < pin_n { Act::PinItem(i) } else { Act::App(i - pin_n) }));
+                }
+                nodes_v.push((xp::all_programs_rect(w, h), Act::AllPrograms));
+                for (j, &li) in xp::xp_links(h).iter().enumerate() {
+                    nodes_v.push((xp::right_link_rect(j, w), Act::Link(li as u8)));
+                }
+                if asks_power() {
+                    let (cancel, go) = xp::confirm_rects(w, h);
+                    nodes_v.push((cancel, Act::PowerNo));
+                    nodes_v.push((go, Act::PowerGo(CONFIRM.get() as u8)));
+                } else {
+                    nodes_v.push((xp::logoff_rect(w, h), Act::Power(5)));
+                    nodes_v.push((xp::shutdown_rect(w, h), Act::Power(3)));
                 }
                 nodes_v
             } else if crate::start_mac() {
@@ -221,7 +244,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                 nodes_v
             };
             v.extend(start_bar::strip(content_h).map(|rc| (rc, Act::StartScroll))); // over the rows, under an open card or menu
-            if !crate::start_win7() {
+            if !crate::start_win7() && !crate::start_xp() {
                 if store_on() {
                     v.push((r(20, start_top(), w - 20, start_top() + 52), Act::Store));
                 }

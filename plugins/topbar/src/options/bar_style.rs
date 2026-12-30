@@ -58,13 +58,15 @@ pub(crate) fn start_mode_for(
     resolved.start_mode
 }
 
-/// Active Start menu layout family (`Win11`, `Win7`, `Mac`, or `Metro`).
+/// Active Start menu layout family (`Win11`, `Win7`, `WinXpCascade`, `Mac`, or `Metro`).
 pub(crate) fn start_mode() -> StartMenuKind {
     start_mode_for(&i18n::style::resolved_bar(), &i18n::style::user_overrides(), opt(Opt::StartWin7) != 0)
 }
 
 /// Windows 7 two-column Start menu.
 pub(crate) fn start_win7() -> bool { start_mode() == StartMenuKind::Win7 }
+/// Windows XP two-column cascade Start menu.
+pub(crate) fn start_xp() -> bool { start_mode() == StartMenuKind::WinXpCascade }
 /// macOS Start layout.
 pub(crate) fn start_mac() -> bool { start_mode() == StartMenuKind::Mac }
 
@@ -272,6 +274,10 @@ mod tests {
         assert_eq!(start_mode_for(&resolve(Style::Win7, &empty, &ov_mac, true), &ov_mac, true), StartMenuKind::Mac);
         let ov_metro = UserOverrides { start_mode: Some(StartMenuKind::Metro), ..Default::default() };
         assert_eq!(start_mode_for(&resolve(Style::Win7, &empty, &ov_metro, true), &ov_metro, false), StartMenuKind::Metro);
+        // WinXpClassic defaults to WinXpCascade, and WinXpCascade can be forced on any preset.
+        assert_eq!(start_mode_for(&resolve(Style::WinXpClassic, &empty, &empty, true), &empty, false), StartMenuKind::WinXpCascade);
+        let ov_xp = UserOverrides { start_mode: Some(StartMenuKind::WinXpCascade), ..Default::default() };
+        assert_eq!(start_mode_for(&resolve(Style::Normal, &empty, &ov_xp, true), &ov_xp, true), StartMenuKind::WinXpCascade);
     }
 
     #[test]

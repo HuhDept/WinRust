@@ -12,10 +12,11 @@ pub(super) const TOOLS_CHOICES: [Option<ToolsPlacement>; 6] = [
     Some(ToolsPlacement::CaelestiaVertical),
 ];
 
-pub(super) const START_CHOICES: [Option<StartMenuKind>; 5] = [
+pub(super) const START_CHOICES: [Option<StartMenuKind>; 6] = [
     None,
     Some(StartMenuKind::Win11),
     Some(StartMenuKind::Win7),
+    Some(StartMenuKind::WinXpCascade),
     Some(StartMenuKind::Mac),
     Some(StartMenuKind::Metro),
 ];
@@ -65,6 +66,7 @@ fn start_label(v: Option<StartMenuKind>) -> String {
         None => status_label(false).into(),
         Some(StartMenuKind::Win11) => "Win11".into(),
         Some(StartMenuKind::Win7) => "Win7".into(),
+        Some(StartMenuKind::WinXpCascade) => "WinXP".into(),
         Some(StartMenuKind::Mac) => "Mac".into(),
         Some(StartMenuKind::Metro) => "Metro".into(),
     }

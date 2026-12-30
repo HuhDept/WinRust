@@ -135,7 +135,7 @@ pub struct BarLayoutSpec {
 
 /// Start menu layout family.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum StartMenuKind { Win11, Win7, Mac, Metro }
+pub enum StartMenuKind { Win11, Win7, WinXpCascade, Mac, Metro }
 
 /// Emblem shown on the Start button.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -125,7 +125,14 @@ pub fn parse_overrides(text: &str) -> UserOverrides {
             "dock_reserves_space" => o.dock_reserves_space = parse_bool(v).or(o.dock_reserves_space),
             "gear_on_bar" => o.gear_on_bar = parse_bool(v).or(o.gear_on_bar),
             "show_desktop_sliver" => o.show_desktop_sliver = parse_bool(v).or(o.show_desktop_sliver),
-            "start_mode" => o.start_mode = match v { "win11" => Some(StartMenuKind::Win11), "win7" => Some(StartMenuKind::Win7), "mac" => Some(StartMenuKind::Mac), "metro" => Some(StartMenuKind::Metro), _ => o.start_mode },
+            "start_mode" => o.start_mode = match v {
+                "win11" => Some(StartMenuKind::Win11),
+                "win7" | "win7-aero" | "win7_aero" => Some(StartMenuKind::Win7),
+                "winxp_cascade" | "xp_cascade" | "winxp-cascade" => Some(StartMenuKind::WinXpCascade),
+                "mac" => Some(StartMenuKind::Mac),
+                "metro" => Some(StartMenuKind::Metro),
+                _ => o.start_mode,
+            },
             "start_logo" => o.start_logo = match v { "win11" => Some(StartLogoKind::Win11), "win8_perspective" => Some(StartLogoKind::Win8Perspective), "win7_orb" => Some(StartLogoKind::Win7Orb), "winxp_pill" => Some(StartLogoKind::WinXpPill), "win98" => Some(StartLogoKind::Win98Flag), "mac" => Some(StartLogoKind::Mac), "terminal" => Some(StartLogoKind::Terminal), "minimal" => Some(StartLogoKind::Minimal), _ => o.start_logo },
             "start_pill_show_text" => o.start_pill_show_text = parse_bool(v).or(o.start_pill_show_text),
             "start_orb_protrude" => o.start_orb_protrude = parse_bool(v).or(o.start_orb_protrude),
@@ -201,7 +208,15 @@ pub fn serialize_overrides(o: &UserOverrides) -> String {
     kb(&mut s, "dock_reserves_space", o.dock_reserves_space);
     kb(&mut s, "gear_on_bar", o.gear_on_bar);
     kb(&mut s, "show_desktop_sliver", o.show_desktop_sliver);
-    if let Some(v) = o.start_mode { kv(&mut s, "start_mode", match v { StartMenuKind::Win11 => "win11", StartMenuKind::Win7 => "win7", StartMenuKind::Mac => "mac", StartMenuKind::Metro => "metro" }); }
+    if let Some(v) = o.start_mode {
+        kv(&mut s, "start_mode", match v {
+            StartMenuKind::Win11 => "win11",
+            StartMenuKind::Win7 => "win7",
+            StartMenuKind::WinXpCascade => "winxp_cascade",
+            StartMenuKind::Mac => "mac",
+            StartMenuKind::Metro => "metro",
+        });
+    }
     if let Some(v) = o.start_logo { kv(&mut s, "start_logo", match v { StartLogoKind::Win11 => "win11", StartLogoKind::Win8Perspective => "win8_perspective", StartLogoKind::Win7Orb => "win7_orb", StartLogoKind::WinXpPill => "winxp_pill", StartLogoKind::Win98Flag => "win98", StartLogoKind::Mac => "mac", StartLogoKind::Terminal => "terminal", StartLogoKind::Minimal => "minimal" }); }
     kb(&mut s, "start_pill_show_text", o.start_pill_show_text);
     kb(&mut s, "start_orb_protrude", o.start_orb_protrude);
@@ -347,5 +362,31 @@ mod tests {
         assert!(xp_txt.contains("bar_surface=winxp_luna"));
         assert!(xp_txt.contains("window_chrome=winxp_luna"));
         assert_eq!(parse_overrides(&xp_txt), xp);
+    }
+
+    #[test]
+    fn overrides_round_trip_winxp_cascade_and_read_aliases() {
+        let o = UserOverrides {
+            start_mode: Some(StartMenuKind::WinXpCascade),
+            ..Default::default()
+        };
+        let text = serialize_overrides(&o);
+        assert!(text.contains("start_mode=winxp_cascade"));
+        assert_eq!(parse_overrides(&text), o);
+
+        for alias in ["xp_cascade", "winxp-cascade", "winxp_cascade"] {
+            assert_eq!(
+                parse_overrides(&format!("start_mode={alias}\n")).start_mode,
+                Some(StartMenuKind::WinXpCascade),
+                "alias={alias}"
+            );
+        }
+        for alias in ["win7", "win7-aero", "win7_aero"] {
+            assert_eq!(
+                parse_overrides(&format!("start_mode={alias}\n")).start_mode,
+                Some(StartMenuKind::Win7),
+                "alias={alias}"
+            );
+        }
     }
 }
