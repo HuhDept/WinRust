@@ -76,7 +76,7 @@ pub fn monitor_info() -> Option<(usize, usize, String, bool)> {
     let (name, primary) = selected()?;
     let label = selected_path().and_then(|p| friendly_name(&p)).unwrap_or_default();
     // no EDID name (a laptop's own panel often has none): a plain name instead of "\\.\DISPLAY1"
-    let fallback = || if primary && total == 1 { winrust_common::winrust_common::tr!("rust_settings.built_in_display").to_string() } else { winrust_common::winrust_common::trf!("rust_settings.display_2", name_text(&name).trim_start_matches(r"\\.\DISPLAY")) };
+    let fallback = || if primary && total == 1 { winrust_common::tr!("rust_settings.built_in_display").to_string() } else { winrust_common::trf!("rust_settings.display_2", name_text(&name).trim_start_matches(r"\\.\DISPLAY")) };
     Some((SEL.get() % total.max(1) + 1, total, if label.is_empty() { fallback() } else { label }, primary))
 }
 

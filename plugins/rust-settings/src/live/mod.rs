@@ -25,7 +25,7 @@ const SPEEDS: [u32; 6] = [50, 75, 100, 125, 150, 200];
 /// What Media Foundation plays without extra codecs.
 const EXTS: [&str; 4] = ["mp4", "m4v", "mov", "wmv"];
 pub fn filter() -> String {
-    format!("{}\0*.mp4;*.m4v;*.mov;*.wmv", winrust_common::winrust_common::tr!("rust_settings.video"))
+    format!("{}\0*.mp4;*.m4v;*.mov;*.wmv", winrust_common::tr!("rust_settings.video"))
 }
 
 thread_local! { pub(super) static SCREEN: Cell<usize> = const { Cell::new(1) } } // n = the n-th display (the first to begin with), 0 = all
