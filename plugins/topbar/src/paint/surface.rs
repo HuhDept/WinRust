@@ -42,7 +42,6 @@ pub(super) unsafe fn replace_dc_bitmap(dc: HDC, old: HBITMAP, next: HBITMAP) -> 
 
 /// The bar's background for this size, side and style, redrawn only when one of them changes.
 pub(super) unsafe fn bg_layer(wdc: HDC, cr: RECT) -> HDC {
-    use i18n::style::BarSurfaceKind;
     let h = cr.bottom;
     let p = pal();
     let r = i18n::style::resolved_bar();
@@ -67,6 +66,7 @@ pub(super) unsafe fn bg_layer(wdc: HDC, cr: RECT) -> HDC {
 /// Paints the bar's background for this size, side and style over `cr`: what `bg_layer` keeps, and what a floating dock
 /// on another monitor stands on.
 pub(crate) unsafe fn bar_background(dc: HDC, cr: RECT) {
+    use i18n::style::BarSurfaceKind;
     let h = cr.bottom;
     let r = i18n::style::resolved_bar();
     let flat = crate::opt(Opt::FlatBar) != 0;
