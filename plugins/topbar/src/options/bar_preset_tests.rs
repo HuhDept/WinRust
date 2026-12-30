@@ -14,7 +14,7 @@ use i18n::style::{
 #[test]
 fn all_15_presets_without_overrides_match_legacy_bar_behavior_1_to_1() {
     let empty = UserOverrides::default();
-    for s in ALL {
+    for s in ALL.into_iter().take(15) {
         let r = resolve(s, &empty, &empty, true);
         let is_win7 = s.is_win7();
         let is_mac = s == Style::Mac;

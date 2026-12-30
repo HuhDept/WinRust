@@ -9,7 +9,7 @@ use super::{
     overrides_codec::parse_side_strict,
     own,
     palette::cached_file_colors,
-    preset_for, resolve_with_ctx, scheme,
+    preset_for, project_bar_palette, resolve_with_ctx, scheme,
     storage::{read_file_in, write_file_in},
     style, style_generation, switch_preset_overrides,
     sys_ctx::{system_theme_context, system_theme_generation},
@@ -195,7 +195,7 @@ pub(super) fn effective_palette_source(s: Style, _is_own: bool) -> PaletteSource
     user_overrides().palette_source.unwrap_or_else(|| preset_for(s).palette.source)
 }
 
-fn resolved_for(s: Style, is_own: bool) -> ResolvedTheme {
+fn resolved_for(s: Style, is_own: bool, is_bar: bool) -> ResolvedTheme {
     let mut saved = UserOverrides::default();
     let mut user = user_overrides();
     let has_wl = !is_own && windows_looks::active().is_some();
@@ -219,7 +219,7 @@ fn resolved_for(s: Style, is_own: bool) -> ResolvedTheme {
         if merged.iter().any(|&v| v != u32::MAX) { user.custom_colors = Some(merged); }
     }
     let sys_ctx = system_theme_context();
-    resolve_with_ctx(
+    let resolved = resolve_with_ctx(
         s,
         &saved,
         &user,
@@ -231,7 +231,8 @@ fn resolved_for(s: Style, is_own: bool) -> ResolvedTheme {
             allow_hc_override: false,
             accent: sys_ctx.dwm_colorization,
         },
-    )
+    );
+    if is_bar { project_bar_palette(resolved) } else { resolved }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -250,6 +251,7 @@ fn cached_resolved(
     slot: &Mutex<Option<(CacheKey, Arc<ResolvedTheme>)>>,
     s: Style,
     is_own: bool,
+    is_bar: bool,
     own_key: u8,
 ) -> Arc<ResolvedTheme> {
     let key = CacheKey {
@@ -267,7 +269,7 @@ fn cached_resolved(
             }
         }
     }
-    let fresh = Arc::new(resolved_for(s, is_own));
+    let fresh = Arc::new(resolved_for(s, is_own, is_bar));
     let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
     *guard = Some((key, Arc::clone(&fresh)));
     fresh
@@ -276,12 +278,12 @@ fn cached_resolved(
 /// Cached `Arc<ResolvedTheme>` for the current program (`style()`, respecting `own::active()`).
 pub fn resolved_arc() -> Arc<ResolvedTheme> {
     let own_key = own::own_key();
-    cached_resolved(&APP_RESOLVED, style(), own_key != u8::MAX, own_key)
+    cached_resolved(&APP_RESOLVED, style(), own_key != u8::MAX, false, own_key)
 }
 
 /// Cached `Arc<ResolvedTheme>` for the shared taskbar (`bar_style()`).
 pub fn resolved_bar_arc() -> Arc<ResolvedTheme> {
-    cached_resolved(&BAR_RESOLVED, bar_style(), false, u8::MAX)
+    cached_resolved(&BAR_RESOLVED, bar_style(), false, true, u8::MAX)
 }
 
 /// Fully resolved theme for the current program (`style()`, respecting `own::active()`).
