@@ -237,13 +237,7 @@ mod tests {
             // Taskbar foreground on taskbar background (worst-case over #000/#FFF when translucent).
             let tb_ratio = if p.taskbar_bg.a < 255 {
                 let min_op = p.taskbar_bg.a as f32 / 255.0;
-                if variant == EraVariant::Win7AeroGlass {
-                    // Win7 Aero Glass taskbar uses a white glow behind icons/text; check over glow halo.
-                    let glow_bg = SrgbPremul8::from_rgba(Rgba8::new(255, 255, 255, 204)).over_opaque(p.taskbar_bg.with_alpha(255));
-                    contrast_ratio(p.taskbar_fg, glow_bg)
-                } else {
-                    worst_case_on_material(p.taskbar_fg, p.taskbar_bg, min_op)
-                }
+                worst_case_on_material(p.taskbar_fg, p.taskbar_bg, min_op)
             } else {
                 contrast_ratio(p.taskbar_fg, p.taskbar_bg)
             };
