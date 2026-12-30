@@ -1,14 +1,10 @@
 use super::history::open_target;
-use crate::{
-    anim,
-    draw::{self, Font},
-    gui::*,
-};
+use crate::{anim, draw::{self, Font}, gui::*, theme};
 use std::cell::RefCell;
 use std::ptr::{null, null_mut};
 use std::time::Instant;
 use windows_sys::Win32::Graphics::{Dwm::DwmSetWindowAttribute, Gdi::*};
-use winrust_common::{style::pal, tr};
+use winrust_common::{style::{TypographyRole, pal}, tr};
 
 pub(super) const WIDTH: i32 = 364;
 pub(super) const LIFE_MS: f32 = 6500.0;
@@ -58,7 +54,11 @@ pub(super) struct Card {
 thread_local!(static CARD: RefCell<Option<Card>> = const { RefCell::new(None) });
 
 pub(super) fn fonts() -> (Font, Font, Font) {
-    (Font::new("Segoe UI", 11, 600), Font::new("Segoe UI", 10, 400), Font::new("Segoe UI", 9, 400))
+    (
+        theme::draw_font(TypographyRole::BodyStrong, Some(11), Some(600)),
+        theme::draw_font(TypographyRole::Body, Some(10), Some(400)),
+        theme::draw_font(TypographyRole::Caption, Some(9), Some(400)),
+    )
 }
 
 pub(super) fn geometry(body: &str, button: bool) -> Geo {
@@ -104,7 +104,7 @@ pub(super) fn paint_card(dc: HDC, r: RECT, c: &Card) {
         let ink = draw::on(p.accent);
         let fill = if c.hot == Hot::Button { anim::mix(p.accent, ink, 0.14) } else { p.accent };
         draw::round(dc, &b, px(10), fill, None);
-        draw::text(dc, tr!("wintools.open"), b, ink, &Font::new("Segoe UI", 10, 600), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        draw::text(dc, tr!("wintools.open"), b, ink, &theme::draw_font(TypographyRole::BodyStrong, Some(10), Some(600)), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     }
     // the time left, shrinking; it waits while the pointer is over the card
     let bar = RECT { top: r.bottom - px(3), ..r };

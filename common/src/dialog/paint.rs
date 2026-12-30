@@ -2,12 +2,14 @@
 use super::{DialogButton, DialogLayout, DialogSpec, DialogTheme, RectPx, Tone, scale_px};
 use super::glass::contrast_ink;
 use crate::{
-    materials::backdrop_os::BackdropRequest,
-    style::{BAD, ChromeGlyph, ChromeKind, CornerMode, GlyphPrimitive, ResolvedTheme, argb_u8, build_chrome_glyph, era_variants::EraVariant, icon_face, mix, resolved, rgb, sys_ctx::MaterialTier, ui_face},
-    ui_metrics::{DpiSnap, ScaledMetrics, WindowThemeState},
+    controls::{ButtonStyle, ControlState, PushButtonVisual, layout_push_button, resolve_push_button},
+    dwrite,
+    materials::{ElevationBorderParams, PaintBackend, backdrop_os::BackdropRequest},
+    style::{BAD, ChromeGlyph, ChromeKind, CornerMode, GlyphPrimitive, ResolvedTheme, TextRenderPolicy, TypeStyle, TypographyRole, argb_u8, build_chrome_glyph, era_variants::EraVariant, font_family_installed, icon_face, mix, pick_installed_family, resolved, rgb, sys_ctx::MaterialTier, ui_face},
+    ui_metrics::{DpiSnap, PhysPoint, ScaledMetrics, WindowThemeState},
 };
 use std::ptr::null_mut;
-use windows_sys::Win32::{Foundation::{COLORREF, RECT}, Graphics::{Gdi::*, GdiPlus::*}};
+use windows_sys::Win32::{Foundation::RECT, Graphics::{Gdi::*, GdiPlus::*}};
 
 const WHITE: u32 = rgb(255, 255, 255);
 
@@ -174,13 +176,34 @@ unsafe fn draw_chrome_glyph(g: *mut GpGraphics, r: RectPx, glyph: ChromeGlyph, d
     }
 }
 
-unsafe fn draw_txt(dc: HDC, text: &str, r: RectPx, dpi: i32, size: i32, weight: i32, face: &str, color: u32, flags: u32) {
+/// Resolves a dialog typography role from `ResolvedTheme::type_scale` with family fallback.
+pub(super) fn resolve_dialog_type(r: &ResolvedTheme, role: TypographyRole, has_alpha: bool, is_installed: impl Fn(&str) -> bool) -> (String, TypeStyle) {
+    let st = r.type_scale.style_for(role, has_alpha);
+    (pick_installed_family(&st, is_installed).to_string(), st)
+}
+
+/// Resolves push-button visual tokens (`ControlVisual`, bevel/gloss/elevation, `CornerRadiusClass::Control`).
+pub(super) fn resolve_dialog_button(r: &ResolvedTheme, rect: RectPx, dpi: u32, state: ControlState, accent: bool) -> PushButtonVisual {
+    let m = ScaledMetrics::compute(&r.geometry, WindowThemeState::new(true, false, dpi.max(96)));
+    let lo = layout_push_button(PhysPoint { x: rect.l, y: rect.t }, (rect.w().max(1), rect.h().max(1)), &r.geometry, &m);
+    resolve_push_button(&lo, state, &r.extended_palette, &m, &r.motion, r.window_chrome, PaintBackend::Tier1GdiOpaque, false, accent)
+}
+
+unsafe fn draw_elevation_border(g: *mut GpGraphics, r: RECT, rad: f32, elev: ElevationBorderParams) {
+    let (top, bot, bh) = (elev.top_stroke.to_colorref().raw(), elev.bottom_stroke.to_colorref().raw(), elev.transition_px.max(1) as i32);
+    unsafe {
+        round_stroke(g, r, rad, top, 255, 1.0);
+        round_grad_v(g, RECT { top: (r.bottom - bh).max(r.top), ..r }, rad.min(bh as f32), top, 120, bot, 220);
+    }
+}
+
+unsafe fn draw_txt(dc: HDC, text: &str, r: RectPx, dpi: i32, size: i32, weight: i32, face: &str, color: u32, flags: u32, policy: TextRenderPolicy) {
     unsafe {
         let f = CreateFontW(-scale_px(size, dpi), 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, wide(face).as_ptr());
         let old = SelectObject(dc, f);
-        SetBkMode(dc, TRANSPARENT as i32); SetTextColor(dc, color as COLORREF);
-        let mut rc = to_rect(r);
-        DrawTextW(dc, wide(&crate::bidi::display(text)).as_ptr(), -1, &mut rc, flags | DT_NOPREFIX);
+        SetBkMode(dc, TRANSPARENT as i32);
+        let _guard = dwrite::render_policy_scope(Some(policy));
+        dwrite::draw_text(dc, text, to_rect(r), color, flags | DT_NOPREFIX);
         SelectObject(dc, old); DeleteObject(f);
     }
 }
@@ -198,8 +221,14 @@ pub(super) unsafe fn measure_txt(dc: HDC, text: &str, max_w: i32, dpi: i32, size
 
 pub(super) unsafe fn paint_button(dc: HDC, g: *mut GpGraphics, btn: &DialogButton, r: RectPx, c: Colors, dpi: i32, focused: bool, hovered: bool, pressed: bool, backdrop: Option<(HDC, i32, i32)>) {
     let p = |n: i32| scale_px(n, dpi);
-    let rad = if c.square { 0.0 } else { c.control_radius_px.max(p(4)) as f32 };
-    let (base, ink) = btn.tone.map_or((c.card, c.text), |t| tone_colors(c, t, hovered || pressed));
+    let res = resolved();
+    let has_alpha = c.glass || matches!(c.backdrop_request, BackdropRequest::AeroGlass | BackdropRequest::Acrylic);
+    let state = if pressed { ControlState::Pressed } else if hovered { ControlState::Hover } else if focused { ControlState::Focused } else { ControlState::Rest };
+    let vis = resolve_dialog_button(&res, r, dpi.max(96) as u32, state, btn.tone.is_some());
+    let rad = if c.square { 0.0 } else { vis.visual.radius_px as f32 };
+    let (base, ink) = btn.tone.map_or((vis.visual.bg.to_colorref().raw(), vis.visual.fg.to_colorref().raw()), |t| tone_colors(c, t, hovered || pressed));
+    let (body_fam, body_st) = resolve_dialog_type(&res, TypographyRole::BodyStrong, has_alpha, font_family_installed);
+    let (cap_fam, cap_st) = resolve_dialog_type(&res, TypographyRole::Caption, has_alpha, font_family_installed);
     unsafe {
         match backdrop {
             Some((bdc, bx, by)) => { BitBlt(dc, r.l, r.t, r.w(), r.h(), bdc, bx, by, SRCCOPY); }
@@ -210,26 +239,37 @@ pub(super) unsafe fn paint_button(dc: HDC, g: *mut GpGraphics, btn: &DialogButto
             round_fill(g, to_rect(r), rad, c.text, a);
             round_stroke(g, to_rect(r), rad, if focused { c.accent } else { c.text }, if focused { 255 } else if hovered { 66 } else { 32 }, if focused { p(2) as f32 } else { 1.0 });
         } else {
-            let fill = if pressed { mix(base, ink, 0.16) } else if hovered { mix(base, ink, 0.08) } else { base };
-            let border = if focused { if btn.tone.is_some() { c.text } else { c.accent } } else if btn.tone.is_some() { fill } else { c.line };
+            let fill = if btn.tone.is_some() { if pressed { mix(base, ink, 0.16) } else if hovered { mix(base, ink, 0.08) } else { base } } else { base };
+            let border = if focused { if btn.tone.is_some() { c.text } else { c.accent } } else if btn.tone.is_some() { fill } else { vis.visual.border.to_colorref().raw() };
             if focused {
                 round_fill(g, to_rect(r), rad, border, 255);
                 round_fill(g, RECT { left: r.l + p(2), top: r.t + p(2), right: r.r - p(2), bottom: r.b - p(2) }, (rad - p(2) as f32).max(0.0), fill, 255);
             } else { round_box(g, to_rect(r), rad, fill, border); }
+            if let (Some(lt), Some(dk)) = (vis.bevel_light, vis.bevel_dark) {
+                let (lc, dc_c) = (lt.to_colorref().raw(), dk.to_colorref().raw());
+                for (rc, col) in [(RECT { left: r.l, top: r.t, right: r.r, bottom: r.t + 1 }, lc), (RECT { left: r.l, top: r.t, right: r.l + 1, bottom: r.b }, lc), (RECT { left: r.l, top: r.b - 1, right: r.r, bottom: r.b }, dc_c), (RECT { left: r.r - 1, top: r.t, right: r.r, bottom: r.b }, dc_c)] { round_fill(g, rc, 0.0, col, 255); }
+            } else if vis.style == ButtonStyle::Gloss7 {
+                if let Some(gb) = vis.gloss_top_band { round_grad_v(g, RECT { left: gb.left, top: gb.top, right: gb.right, bottom: gb.bottom }, rad, WHITE, 110, WHITE, 16); }
+            } else if let Some(elev) = vis.visual.elevation_border { draw_elevation_border(g, to_rect(r), rad, elev); }
         }
         if btn.subtitle.is_empty() {
-            draw_txt(dc, &btn.label, r, dpi, 13, 600, ui_face(), ink, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            draw_txt(dc, &btn.label, r, dpi, body_st.size_dip.round() as i32, body_st.weight as i32, &body_fam, ink, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, body_st.render_policy);
         } else {
             let inn = RectPx { l: r.l + p(14), t: r.t + p(9), r: r.r - p(14), b: r.b - p(9) };
-            let (_, lh) = measure_txt(dc, &btn.label, inn.w(), dpi, 13, 600, true);
-            draw_txt(dc, &btn.label, RectPx { b: inn.t + lh, ..inn }, dpi, 13, 600, ui_face(), ink, DT_LEFT | DT_WORDBREAK);
-            draw_txt(dc, &btn.subtitle, RectPx { t: inn.t + lh + p(2), ..inn }, dpi, 12, 400, ui_face(), if btn.tone.is_some() { mix(ink, base, 0.22) } else { c.dim }, DT_LEFT | DT_WORDBREAK);
+            let (_, lh) = measure_txt(dc, &btn.label, inn.w(), dpi, body_st.size_dip.round() as i32, body_st.weight as i32, true);
+            draw_txt(dc, &btn.label, RectPx { b: inn.t + lh, ..inn }, dpi, body_st.size_dip.round() as i32, body_st.weight as i32, &body_fam, ink, DT_LEFT | DT_WORDBREAK, body_st.render_policy);
+            draw_txt(dc, &btn.subtitle, RectPx { t: inn.t + lh + p(2), ..inn }, dpi, cap_st.size_dip.round() as i32, cap_st.weight as i32, &cap_fam, if btn.tone.is_some() { mix(ink, base, 0.22) } else { c.dim }, DT_LEFT | DT_WORDBREAK, cap_st.render_policy);
         }
     }
 }
 
 pub(super) unsafe fn paint_dialog_surface(dc: HDC, spec: &DialogSpec, lo: &DialogLayout, c: Colors, dpi: i32, draw_btns: bool, focused: i32, hovered: i32, backdrop: Option<HDC>) {
     let p = |n: i32| scale_px(n, dpi);
+    let res = resolved();
+    let has_alpha = c.glass || matches!(c.backdrop_request, BackdropRequest::AeroGlass | BackdropRequest::Acrylic);
+    let (title_fam, title_st) = resolve_dialog_type(&res, TypographyRole::Title, has_alpha, font_family_installed);
+    let (body_fam, body_st) = resolve_dialog_type(&res, TypographyRole::Body, has_alpha, font_family_installed);
+    let (cap_fam, cap_st) = resolve_dialog_type(&res, TypographyRole::Caption, has_alpha, font_family_installed);
     unsafe {
         if let Some(bdc) = backdrop { BitBlt(dc, 0, 0, lo.width, lo.height, bdc, 0, 0, SRCCOPY); }
         else {
@@ -242,10 +282,10 @@ pub(super) unsafe fn paint_dialog_surface(dc: HDC, spec: &DialogSpec, lo: &Dialo
         let (tint, br) = (icon_tint(c, spec.icon_tone), if c.square { 0.0 } else { (c.control_radius_px * 2).max(p(6)) as f32 });
         if c.glass { round_fill(g, to_rect(lo.badge), br, tint, if c.light { 36 } else { 44 }); round_stroke(g, to_rect(lo.badge), br, tint, 92, 1.0); }
         else { round_box(g, to_rect(lo.badge), br, mix(c.bg, tint, 0.14), mix(c.bg, tint, 0.30)); }
-        draw_txt(dc, spec.icon, lo.badge, dpi, 20, 400, icon_face(), tint, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
-        draw_txt(dc, &spec.brand, lo.brand, dpi, 12, 600, ui_face(), c.dim, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
-        draw_txt(dc, &spec.heading, lo.heading, dpi, 18, 600, ui_face(), c.text, DT_LEFT | DT_WORDBREAK);
-        draw_txt(dc, &spec.body, lo.body, dpi, 13, 400, ui_face(), c.text, DT_LEFT | DT_WORDBREAK);
+        draw_txt(dc, spec.icon, lo.badge, dpi, 20, 400, icon_face(), tint, DT_CENTER | DT_SINGLELINE | DT_VCENTER, body_st.render_policy);
+        draw_txt(dc, &spec.brand, lo.brand, dpi, cap_st.size_dip.round() as i32, 600, &cap_fam, c.dim, DT_LEFT | DT_SINGLELINE | DT_VCENTER, cap_st.render_policy);
+        draw_txt(dc, &spec.heading, lo.heading, dpi, 18, title_st.weight as i32, &title_fam, c.text, DT_LEFT | DT_WORDBREAK, title_st.render_policy);
+        draw_txt(dc, &spec.body, lo.body, dpi, body_st.size_dip.round() as i32, body_st.weight as i32, &body_fam, c.text, DT_LEFT | DT_WORDBREAK, body_st.render_policy);
         if let Some(card_r) = lo.card {
             let rad = if c.square { 0.0 } else { (c.control_radius_px * 2).max(p(6)) as f32 };
             if c.glass {
@@ -255,7 +295,7 @@ pub(super) unsafe fn paint_dialog_surface(dc: HDC, spec: &DialogSpec, lo: &Dialo
             let dot_col = if spec.icon_tone == Tone::Accent { c.dim } else { tint };
             for (line, lr) in spec.bullets.iter().zip(&lo.bullets) {
                 draw_chrome_glyph(g, RectPx { l: lr.l - p(14), r: lr.l - p(2), t: lr.t + p(2), b: lr.t + p(14) }, ChromeGlyph::ChevronRight, dpi, dot_col);
-                draw_txt(dc, line, *lr, dpi, 12, 400, ui_face(), c.text, DT_LEFT | DT_WORDBREAK);
+                draw_txt(dc, line, *lr, dpi, cap_st.size_dip.round() as i32, cap_st.weight as i32, &cap_fam, c.text, DT_LEFT | DT_WORDBREAK, cap_st.render_policy);
             }
         }
         if draw_btns {
@@ -310,5 +350,46 @@ mod tests {
         let native = dlg_colors(Style::Win7Classic, true, 96);
         assert!(native.use_native_frame);
         assert!(!should_apply_os_backdrop(native, MaterialTier::Tier2GpuHw, false));
+    }
+
+    #[test]
+    fn dialog_type_scale_and_button_visual_resolve_per_era() {
+        let empty = UserOverrides::default();
+        let rect = RectPx { l: 0, t: 0, r: 100, b: 32 };
+
+        let xp = resolve(Style::WinXpClassic, &empty, &empty, true);
+        let (xp_title_fam, xp_title) = resolve_dialog_type(&xp, TypographyRole::Title, false, |_| true);
+        let (xp_body_fam, xp_body) = resolve_dialog_type(&xp, TypographyRole::Body, false, |_| true);
+        assert_eq!(xp_title_fam, "Trebuchet MS");
+        assert_eq!(xp_body_fam, "Tahoma");
+        assert_eq!(xp_title.render_policy, TextRenderPolicy::GdiClassic);
+        assert_eq!(xp_body.render_policy, TextRenderPolicy::GdiClassic);
+        let xp_btn = resolve_dialog_button(&xp, rect, 96, ControlState::Rest, false);
+        assert_eq!(xp_btn.style, ButtonStyle::Bevel98);
+        assert!(xp_btn.bevel_light.is_some() && xp_btn.bevel_dark.is_some());
+
+        let w7 = resolve(Style::Win7Classic, &empty, &empty, true);
+        let (w7_fam, w7_alpha) = resolve_dialog_type(&w7, TypographyRole::Body, true, |_| true);
+        assert_eq!(w7_fam, "Segoe UI");
+        assert_eq!(w7_alpha.render_policy, TextRenderPolicy::DirectWriteGrayscale);
+        let w7_btn = resolve_dialog_button(&w7, rect, 96, ControlState::Rest, false);
+        assert_eq!(w7_btn.style, ButtonStyle::Gloss7);
+        assert!(w7_btn.gloss_top_band.is_some());
+        assert_eq!(w7_btn.visual.radius_px, 3);
+
+        let w10 = resolve(Style::Win10Classic, &empty, &empty, true);
+        let w10_btn = resolve_dialog_button(&w10, rect, 96, ControlState::Rest, false);
+        assert_eq!(w10_btn.visual.radius_px, 0);
+
+        let w11 = resolve(Style::Win11Classic, &empty, &empty, true);
+        let (w11_fam, w11_body) = resolve_dialog_type(&w11, TypographyRole::Body, true, |_| true);
+        assert_eq!(w11_fam, "Segoe UI Variable");
+        assert!(w11_body.opsz_pt.is_some());
+        assert_eq!(w11_body.render_policy, TextRenderPolicy::DirectWriteGrayscale);
+        let w11_btn = resolve_dialog_button(&w11, rect, 96, ControlState::Rest, false);
+        assert_eq!(w11_btn.style, ButtonStyle::FlatFluent);
+        assert_eq!(w11_btn.visual.radius_px, 4);
+        assert_eq!(w11_btn.visual.elevation_border.map(|e| e.transition_px), Some(3));
+        assert_eq!(w11_btn.visual.bg, w11.extended_palette.control_rest);
     }
 }

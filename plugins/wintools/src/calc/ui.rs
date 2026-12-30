@@ -1,7 +1,7 @@
 use super::{eval::{categories, clean, convert, calc}, history, keys::press, num::{Num, RADIANS, show}};
-use crate::gui::*;
+use crate::{gui::*, theme};
 use std::cell::{Cell, RefCell};
-use winrust_common::tr;
+use winrust_common::{style::TypographyRole, tr};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Mode {
@@ -182,10 +182,10 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
         WM_CREATE => {
             MAIN_H.set(h as isize);
             let e = ctl(h, "EDIT", "", WS_TABSTOP | (ES_RIGHT | ES_AUTOHSCROLL) as u32, WS_EX_CLIENTEDGE, FIELD);
-            send(e, WM_SETFONT, font("Segoe UI", 20) as usize, 1);
+            send(e, WM_SETFONT, theme::hfont_for(TypographyRole::Title, Some(20)) as usize, 1);
             ctl(h, "LISTBOX", "", WS_TABSTOP | WS_VSCROLL | (LBS_NOTIFY | LBS_NOINTEGRALHEIGHT) as u32 | WS_HSCROLL, WS_EX_CLIENTEDGE, HISTORY);
             let b = ctl(h, "EDIT", "", (ES_MULTILINE | ES_READONLY) as u32, 0, BASES);
-            send(b, WM_SETFONT, font("Consolas", 11) as usize, 1);
+            send(b, WM_SETFONT, theme::hfont_for(TypographyRole::Mono, Some(11)) as usize, 1);
             for (i, k) in BASE.iter().chain(&MEMORY).enumerate() {
                 let b = ctl(h, "BUTTON", k, WS_TABSTOP, 0, KEY0 + i);
                 set_kind(b, if *k == "=" { KIND_ACCENT } else if i >= BASE.len() { KIND_FLAT } else { 0 });
@@ -202,7 +202,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 ctl(h, "COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST as u32, 0, id);
             }
             let r = ctl(h, "EDIT", "", (ES_RIGHT | ES_READONLY) as u32, WS_EX_CLIENTEDGE, RESULT);
-            send(r, WM_SETFONT, font("Segoe UI", 20) as usize, 1);
+            send(r, WM_SETFONT, theme::hfont_for(TypographyRole::Title, Some(20)) as usize, 1);
             fill_units();
             menu(h, &[(tr!("wintools.mode"), &[(10, tr!("wintools.standard_ctrl_1")), (11, tr!("wintools.scientific_ctrl_2")), (12, tr!("wintools.programmer_ctrl_3")), (13, tr!("wintools.converter_ctrl_4"))]),
                 (tr!("wintools.history"), &[

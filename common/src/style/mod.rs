@@ -63,7 +63,7 @@ pub use notify::{allow_theme_reload_uipi, bar_settings_msg, broadcast, broadcast
 pub use corners::{CORNERS, Corners, corners, try_set_corners};
 pub use dwm::{dark_title_bar_attr, set_dark_title_bar, set_window_border_color, set_window_caption_color, set_window_corner_preference, set_window_text_color};
 pub use era_variants::{ClassicEra, ClassicEraProfile, EraVariant, profile_for_variant};
-pub use font_probe::icon_face_for;
+pub use font_probe::{font_family_installed, icon_face_for};
 pub use fonts::{custom_ui_font, icon_face, load_private_fonts, mac_face, sans_face, set_custom_ui_font, system_font_substitute, ui_face, ui_face_for};
 pub use glass::{DOCK_HEIGHTS, DOCK_ICONS, GLASS_DEFAULT, GlassCfg, START_LINKS, START_LINKS_DEFAULT, dock_apps, dock_seen, dock_side, dock_sizes, glass_cfg, glass_file, glass_text, mac_light, nearest_size, parse_glass, save_glass, set_dock_apps, set_dock_seen, start_links, welcome_due, welcome_due_of, welcome_file, welcome_seen, windows_apps_light};
 pub use menus::{MENU_CORNER_D, MENU_GLYPH_PX, MENU_HOVER_R, MENU_ICON_PX, MENU_ICON_SLOT, MENU_INNER_PAD, MENU_OUTER_MARGIN, MENU_RIGHT_SLOT, MENU_ROW_H, MENU_SEP_H, MENU_SEP_INSET, MenuMetrics, high_contrast, menu_metrics, menu_metrics_for, menus, set_menu_theme, uxtheme_mode};
