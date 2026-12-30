@@ -21,7 +21,7 @@ pub(crate) fn clamp_nav_w(dip: i32, cw: i32, scale: f32) -> i32 {
 }
 
 #[derive(PartialEq)]
-pub(crate) struct NavItem { pub(crate) title: String, pub(crate) path: PathBuf, pub(crate) glyph: &'static str, pub(crate) cap: Option<(u64, u64)>, pub(crate) sec: Option<Section> } // empty path = section heading (`sec` says which); cap = (free, total) bytes of a drive
+pub(crate) struct NavItem { pub(crate) title: String, pub(crate) path: PathBuf, pub(crate) glyph: &'static str, pub(crate) cap: Option<(u64, u64)>, pub(crate) sec: Option<Section>, pub(crate) depth: u8 } // empty path = section heading (`sec` says which); cap = (free, total) bytes of a drive
 
 pub(crate) const NAV_DRIVE: i32 = 52; // a drive row also shows how full it is
 
@@ -173,7 +173,7 @@ fn quick_rows_for(paths: Vec<PathBuf>, folders: &[pins::KnownFolder], roots: &[P
             Some(f) => f.glyph,
             None => if path.to_string_lossy().starts_with(r"\\") { "\u{E8CE}" } else { "\u{E718}" },
         };
-        NavItem { title: pins::title(&path, folders), path, glyph, cap: None, sec: None }
+        NavItem { title: pins::title(&path, folders), path, glyph, cap: None, sec: None, depth: 0 }
     }).collect();
     let count = rows.len();
     if !hidden {
@@ -186,7 +186,7 @@ fn quick_rows_for(paths: Vec<PathBuf>, folders: &[pins::KnownFolder], roots: &[P
 
 fn cloud_row(path: PathBuf, registered: &Path) -> NavItem {
     let title = pins::title(registered, &[]);
-    NavItem { title, path, glyph: ONEDRIVE_GLYPH, cap: None, sec: None }
+    NavItem { title, path, glyph: ONEDRIVE_GLYPH, cap: None, sec: None, depth: 0 }
 }
 
 pub fn is_automatic_onedrive_row(i: usize) -> bool {
