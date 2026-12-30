@@ -667,7 +667,6 @@
 "topbar.memory_in_use" = "Zajęta pamięć"
 "topbar.graphics_card_load" = "Obciążenie karty graficznej"
 "topbar.npu_load" = "Obciążenie NPU"
-"topbar.only_on_pcs_with_an_npu" = "tylko na komputerach z NPU; format jak dla obciążenia procesora"
 "topbar.compact_gpu_and_npu" = "Kompaktowe GPU i NPU"
 "topbar.one_pill_the_gpu_over_the_npu" = "jeden przycisk: GPU nad NPU"
 "topbar.graphics_card_memory" = "Pamięć karty graficznej"

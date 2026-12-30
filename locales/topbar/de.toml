@@ -667,7 +667,6 @@
 "topbar.memory_in_use" = "Belegter Arbeitsspeicher"
 "topbar.graphics_card_load" = "GPU-Auslastung"
 "topbar.npu_load" = "NPU-Auslastung"
-"topbar.only_on_pcs_with_an_npu" = "nur auf PCs mit NPU; Format wie bei der Prozessorauslastung"
 "topbar.compact_gpu_and_npu" = "GPU und NPU kompakt"
 "topbar.one_pill_the_gpu_over_the_npu" = "eine Schaltfläche: GPU über NPU"
 "topbar.graphics_card_memory" = "GPU-Speicher"

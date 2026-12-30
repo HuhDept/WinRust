@@ -663,7 +663,6 @@
 "topbar.memory_in_use" = "Memoria en uso"
 "topbar.graphics_card_load" = "Carga de la GPU"
 "topbar.npu_load" = "Carga de la NPU"
-"topbar.only_on_pcs_with_an_npu" = "solo en PC con NPU; sigue el formato de la carga del procesador"
 "topbar.compact_gpu_and_npu" = "GPU y NPU compactos"
 "topbar.one_pill_the_gpu_over_the_npu" = "un botón: GPU sobre NPU"
 "topbar.graphics_card_memory" = "Memoria de la GPU"

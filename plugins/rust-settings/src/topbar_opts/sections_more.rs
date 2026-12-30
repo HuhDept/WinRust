@@ -124,16 +124,29 @@ fn buttons_rows() -> Vec<Row> {
         ch::<13>(tr!("rust_settings.processor_load")),
         sw::<27>(tr!("rust_settings.memory_in_use")),
         sw::<28>(tr!("rust_settings.graphics_card_load")),
-        sw_h::<113>(tr!("rust_settings.npu_load"),
-            tr!("rust_settings.only_on_pcs_with_an_npu")),
+        sw::<116>(tr!("rust_settings.npu_load")),
         sw::<107>(tr!("rust_settings.graphics_card_memory")),
         ch::<28>(tr!("rust_settings.network_speed")),
         sw_h::<30>(tr!("rust_settings.compact_cpu_and_ram"),
             tr!("rust_settings.one_button_cpu_stacked_over_ram")),
-        sw_h::<114>(tr!("rust_settings.compact_gpu_and_npu"),
+        sw_h::<117>(tr!("rust_settings.compact_gpu_and_npu"),
             tr!("rust_settings.one_button_gpu_stacked_over_npu")),
     ]);
+    hide_missing(&mut v, winrust_common::devices::has_gpu(), winrust_common::devices::has_npu());
     v
+}
+
+/// The graphics card and NPU rows stand only on a PC that has one; the shared pill needs both.
+fn hide_missing(rows: &mut Vec<Row>, gpu: bool, npu: bool) {
+    rows.retain(|r| {
+        let r = if let Row::Hint(inner, _) = r { inner } else { r };
+        match r {
+            Row::Switch(_, _, Op::BarFlag(28 | 107)) => gpu,
+            Row::Switch(_, _, Op::BarFlag(116)) => npu,
+            Row::Switch(_, _, Op::BarFlag(117)) => gpu && npu,
+            _ => true,
+        }
+    });
 }
 
 fn windows_rows() -> Vec<Row> {
@@ -293,4 +306,19 @@ fn more_rows() -> Vec<Row> {
             tr!("rust_settings.click_twice_to_restore_all_defaults").into()),
     ]);
     v
+}
+
+#[cfg(test)]
+mod missing_hardware {
+    use super::*;
+
+    #[test]
+    fn rows_follow_the_hardware() {
+        let ids = |gpu, npu| {
+            let mut rows = vec![sw::<27>("memory"), sw::<28>("gpu"), sw::<116>("npu"), sw::<107>("vram"), sw_h::<117>("both", "h")];
+            hide_missing(&mut rows, gpu, npu);
+            rows.len()
+        };
+        assert_eq!((ids(true, true), ids(true, false), ids(false, true), ids(false, false)), (5, 3, 2, 1));
+    }
 }

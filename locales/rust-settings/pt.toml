@@ -942,7 +942,6 @@
 "rust_settings.memory_in_use" = "Memória em uso"
 "rust_settings.graphics_card_load" = "Uso da placa de vídeo"
 "rust_settings.npu_load" = "Uso da NPU"
-"rust_settings.only_on_pcs_with_an_npu" = "Somente em PCs com NPU; segue o formato do uso do processador"
 "rust_settings.compact_gpu_and_npu" = "GPU e NPU compactos"
 "rust_settings.one_button_gpu_stacked_over_npu" = "Um botão: GPU acima da NPU"
 "rust_settings.graphics_card_memory" = "Memória da placa de vídeo"

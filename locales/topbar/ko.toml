@@ -387,7 +387,6 @@
 "topbar.memory_in_use" = "메모리 사용량"
 "topbar.graphics_card_load" = "GPU 사용량"
 "topbar.npu_load" = "NPU 사용량"
-"topbar.only_on_pcs_with_an_npu" = "NPU가 있는 PC에서만 표시; CPU 사용량 형식을 따름"
 "topbar.compact_gpu_and_npu" = "GPU·NPU 한 장으로"
 "topbar.one_pill_the_gpu_over_the_npu" = "한 장: GPU 위, NPU 아래"
 "topbar.graphics_card_memory" = "GPU 메모리 사용량"

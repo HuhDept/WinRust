@@ -668,5 +668,4 @@
 "rust_settings.no_internet_connection" = "인터넷에 연결되어 있지 않음"
 "rust_settings.windows_gave_no_reason" = "Windows가 이유를 알려 주지 않음"
 "rust_settings.npu_load" = "NPU 사용량"
-"rust_settings.only_on_pcs_with_an_npu" = "NPU가 있는 PC에서만 표시; CPU 사용량 형식을 따름"
 "rust_settings.compact_gpu_and_npu" = "GPU·NPU 한 장으로"

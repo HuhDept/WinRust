@@ -667,7 +667,6 @@
 "topbar.memory_in_use" = "Занятая память"
 "topbar.graphics_card_load" = "Загрузка видеокарты"
 "topbar.npu_load" = "Загрузка NPU"
-"topbar.only_on_pcs_with_an_npu" = "только на ПК с NPU; вид как у загрузки процессора"
 "topbar.compact_gpu_and_npu" = "GPU и NPU в одной кнопке"
 "topbar.one_pill_the_gpu_over_the_npu" = "одна кнопка: GPU над NPU"
 "topbar.graphics_card_memory" = "Занятая видеопамять"

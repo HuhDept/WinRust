@@ -945,7 +945,6 @@
 "rust_settings.memory_in_use" = "メモリ使用率"
 "rust_settings.graphics_card_load" = "GPU 使用率"
 "rust_settings.npu_load" = "NPU 使用率"
-"rust_settings.only_on_pcs_with_an_npu" = "NPU 搭載 PC のみ。表示形式は CPU 使用率に従います"
 "rust_settings.compact_gpu_and_npu" = "GPU と NPU を 1 枚に"
 "rust_settings.one_button_gpu_stacked_over_npu" = "1つのボタンにGPUとNPUを上下表示"
 "rust_settings.graphics_card_memory" = "GPU メモリ使用率"

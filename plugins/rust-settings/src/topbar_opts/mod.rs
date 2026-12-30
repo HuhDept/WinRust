@@ -45,9 +45,9 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (27, "topbar-widget-memory.txt", false),
     (28, "topbar-widget-gpu.txt", false),
     (107, "topbar-widget-vram.txt", false),
-    (113, "topbar-widget-npu.txt", false),
+    (116, "topbar-widget-npu.txt", false),
     (30, "topbar-compact-stats.txt", false),
-    (114, "topbar-compact-gpu-npu.txt", false),
+    (117, "topbar-compact-gpu-npu.txt", false),
     (31, "topbar-no-drag-snap.txt", true),
     (105, "topbar-win-snap.txt", false),
     (32, "topbar-own-monitor.txt", false),
@@ -684,18 +684,19 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("wr_npu_opt_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        for (id, name) in [(113u8, "topbar-widget-npu.txt"), (114, "topbar-compact-gpu-npu.txt")] {
+        let (gpu, npu) = (winrust_common::devices::has_gpu(), winrust_common::devices::has_npu());
+        for (id, name, shown) in [(116u8, "topbar-widget-npu.txt", npu), (117, "topbar-compact-gpu-npu.txt", gpu && npu)] {
             let row = usize::from(id);
             assert_eq!(FLAGS.iter().filter(|f| f.0 == row).count(), 1);
             assert!(FLAGS.contains(&(row, name, false)));
             assert!(!(START_POWER_FLAG_BASE..=96).contains(&id));
             assert_ne!(id, tiler::FLAG);
             assert!(editors::extra_flag_state(id).is_none());
-            assert!(buttons.iter().any(|r| match r {
+            assert_eq!(buttons.iter().any(|r| match r {
                 Row::Switch(_, _, Op::BarFlag(i)) => *i == id,
                 Row::Hint(inner, _) => matches!(&**inner, Row::Switch(_, _, Op::BarFlag(i)) if *i == id),
                 _ => false,
-            }), "{id} has no row");
+            }), shown, "{id}");
             assert_eq!(read_opt_in(&dir, name), None);
             write_opt_in(&dir, name, 1);
             assert_eq!(read_opt_in(&dir, name), Some(1));
@@ -716,7 +717,7 @@ mod tests {
         assert_ne!(107, tiler::FLAG);
         assert!(editors::extra_flag_state(107).is_none());
         let buttons = sections::rows_for(cards::TopbarView::Buttons);
-        assert!(buttons.iter().any(|r| matches!(r, Row::Switch(_, _, Op::BarFlag(107)))));
+        assert_eq!(buttons.iter().any(|r| matches!(r, Row::Switch(_, _, Op::BarFlag(107)))), winrust_common::devices::has_gpu());
         let dir = std::env::temp_dir().join(format!("wr_vram_opt_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();

@@ -989,7 +989,6 @@
 "rust_settings.memory_in_use" = "Memory in use"
 "rust_settings.graphics_card_load" = "Graphics card load"
 "rust_settings.npu_load" = "NPU load"
-"rust_settings.only_on_pcs_with_an_npu" = "Only on PCs with an NPU; follows the Processor load format"
 "rust_settings.compact_gpu_and_npu" = "Compact GPU and NPU"
 "rust_settings.one_button_gpu_stacked_over_npu" = "One button: GPU stacked over NPU"
 "rust_settings.graphics_card_memory" = "Graphics card memory"

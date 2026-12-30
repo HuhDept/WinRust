@@ -955,7 +955,6 @@
 "rust_settings.memory_in_use" = "Зайнята пам'ять"
 "rust_settings.graphics_card_load" = "Завантаження відеокарти"
 "rust_settings.npu_load" = "Завантаження NPU"
-"rust_settings.only_on_pcs_with_an_npu" = "Лише на ПК з NPU; вигляд як у завантаження процесора"
 "rust_settings.compact_gpu_and_npu" = "GPU і NPU в одній кнопці"
 "rust_settings.one_button_gpu_stacked_over_npu" = "Одна кнопка: GPU над NPU"
 "rust_settings.graphics_card_memory" = "Зайнята відеопам'ять"
