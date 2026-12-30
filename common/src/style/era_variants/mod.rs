@@ -255,6 +255,21 @@ mod tests {
     }
 
     #[test]
+    fn win8_metro_palette_matches_verified_tokens() {
+        let prof = profile_for_variant(EraVariant::Win8Metro);
+        let p = &prof.palette;
+        assert_eq!(p.taskbar_bg, Rgba8::new(0x1B, 0x1F, 0x26, 224));
+        assert_eq!(p.taskbar_systray_bg, Rgba8::new(0x17, 0x1B, 0x21, 236));
+        assert_eq!(p.taskbar_fg, Rgba8::opaque(255, 255, 255));
+        assert_eq!(p.window_client, Rgba8::opaque(255, 255, 255));
+        assert_eq!(p.dialog_surface, Rgba8::opaque(0xF0, 0xF0, 0xF0));
+        assert_eq!(p.titlebar_active_bg, Rgba8::opaque(0x20, 0x6B, 0xE6));
+        assert_eq!(p.titlebar_active_fg, Rgba8::opaque(255, 255, 255));
+        assert_eq!(p.close_default_bg, Rgba8::opaque(0xC7, 0x50, 0x50));
+        assert_eq!(p.close_hover_bg, Rgba8::opaque(0xE0, 0x43, 0x43));
+    }
+
+    #[test]
     fn win81_modern_separates_dark_taskbar_and_sky_blue_titlebar() {
         let prof = profile_for_variant(EraVariant::Win81Modern);
         let p = &prof.palette;

@@ -60,10 +60,11 @@ const LAYOUT_OPTS: [BarLayoutMode; 5] = [
     BarLayoutMode::VerticalRail,
 ];
 
-const SURFACE_OPTS: [BarSurfaceKind; 7] = [
+const SURFACE_OPTS: [BarSurfaceKind; 8] = [
     BarSurfaceKind::Frosted,
     BarSurfaceKind::Solid,
     BarSurfaceKind::Win98Bevel,
+    BarSurfaceKind::WinXpLuna,
     BarSurfaceKind::Win7Aero,
     BarSurfaceKind::Win7Dark,
     BarSurfaceKind::LiquidGlass,
@@ -167,6 +168,7 @@ fn surface_name(v: BarSurfaceKind) -> &'static str {
         BarSurfaceKind::Frosted => tr!("rust_settings.look.overrides_surface_frosted"),
         BarSurfaceKind::Solid => tr!("rust_settings.look.overrides_surface_solid"),
         BarSurfaceKind::Win98Bevel => "Win98",
+        BarSurfaceKind::WinXpLuna => "WinXP Luna",
         BarSurfaceKind::Win7Aero => "Win7 Aero",
         BarSurfaceKind::Win7Dark => "Win7 Dark",
         BarSurfaceKind::LiquidGlass => "Liquid Glass",

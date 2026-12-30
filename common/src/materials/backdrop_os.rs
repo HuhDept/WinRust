@@ -36,6 +36,8 @@ pub const ACCENT_ENABLE_ACRYLICBLURBEHIND: u32 = 4;
 
 /// Default alpha byte for Win10 Acrylic tint when synthesized from a fallback background.
 pub const DEFAULT_WIN10_ACRYLIC_ALPHA: u8 = 0xCC;
+/// Explicit dark-blue Aero Glass tint for Windows 10 `ACCENT_ENABLE_ACRYLICBLURBEHIND`.
+pub const WIN10_AERO_TINT: ColorRef = ColorRef::from_rgb(28, 52, 78);
 
 /// Material backdrop requested by a resolved theme preset.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -104,7 +106,10 @@ pub const fn select_os_backdrop(
         }
     } else {
         match request {
-            BackdropRequest::AeroGlass => OsBackdropAction::Win10AccentBlurBehind,
+            BackdropRequest::AeroGlass if in_sizemove => OsBackdropAction::OpaqueFallback(fallback_bg),
+            BackdropRequest::AeroGlass => OsBackdropAction::Win10AccentAcrylic {
+                abgr_tint: colorref_to_abgr(WIN10_AERO_TINT, DEFAULT_WIN10_ACRYLIC_ALPHA),
+            },
             BackdropRequest::Acrylic if in_sizemove => OsBackdropAction::OpaqueFallback(fallback_bg),
             BackdropRequest::Acrylic => OsBackdropAction::Win10AccentAcrylic {
                 abgr_tint: colorref_to_abgr(fallback_bg, DEFAULT_WIN10_ACRYLIC_ALPHA),
@@ -198,7 +203,13 @@ mod tests {
     fn win10_backdrop_matrix_handles_aero_acrylic_sizemove_and_mica() {
         assert_eq!(
             select_os_backdrop(19045, BackdropRequest::AeroGlass, MaterialTier::Tier2GpuHw, false, false, BG),
-            OsBackdropAction::Win10AccentBlurBehind
+            OsBackdropAction::Win10AccentAcrylic {
+                abgr_tint: colorref_to_abgr(WIN10_AERO_TINT, DEFAULT_WIN10_ACRYLIC_ALPHA)
+            }
+        );
+        assert_eq!(
+            select_os_backdrop(19045, BackdropRequest::AeroGlass, MaterialTier::Tier2GpuHw, true, false, BG),
+            OsBackdropAction::OpaqueFallback(BG)
         );
         assert_eq!(
             select_os_backdrop(19045, BackdropRequest::Acrylic, MaterialTier::Tier2GpuHw, false, false, BG),

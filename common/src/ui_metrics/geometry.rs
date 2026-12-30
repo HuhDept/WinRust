@@ -63,7 +63,8 @@ impl GeometrySpec {
         bar_surface: BarSurfaceKind,
     ) -> Self {
         let mut spec = match (window_chrome, bar_surface) {
-            (ChromeKind::Win98Bevel, _) | (_, BarSurfaceKind::Win98Bevel) => Self::win98_bevel(),
+            (ChromeKind::Win98Bevel | ChromeKind::WinXpLuna, _)
+            | (_, BarSurfaceKind::Win98Bevel | BarSurfaceKind::WinXpLuna) => Self::win98_bevel(),
             (ChromeKind::Win7Gloss, _)
             | (_, BarSurfaceKind::Win7Aero | BarSurfaceKind::Win7Dark) => Self::win7_aero(),
             (ChromeKind::Glass, _) | (_, BarSurfaceKind::LiquidGlass) => Self::liquid_glass(),
