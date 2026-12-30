@@ -136,21 +136,23 @@ fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
     // left). A side bar's cells come from `fit::side_cell` instead: the same pitch rule as the secondary side
     // bars, with the spacing air capped by what the height affords (#4066).
     let pitch = fit::compact_width(icon_px(), icon_air());
-    let start_reserve = paint::start_button_width(pitch);
-    let flush_start = sl && paint::is_xp_start_pill() && !dock();
+    let hot_corner = paint::is_start_hot_corner();
+    let start_revealed = paint::start_hot_corner_revealed(hot_corner, HOT.get() == 0, fly::is_open(fly::Kind::Start));
+    let start_reserve = if hot_corner && !start_revealed { 0 } else { paint::start_button_width(pitch) };
+    let flush_start = sl && (paint::is_xp_start_pill() || hot_corner) && !dock();
     let start_origin = if flush_start { 0 } else { sc(GEAR_X.0) };
     let gear_air = if gear_on_bar() { sc(GEAR_X.1 + 6) } else { 0 };
-    let left_min = start_origin + if sl { start_reserve + gap } else { 0 } + gear_air; // clear of the gear (and Start if pinned left)
+    let left_min = start_origin + if sl && start_reserve > 0 { start_reserve + gap } else if hot_corner && !start_revealed { paint::start_hot_corner_trigger_px(display_scale()) } else { 0 } + gear_air; // clear of the gear (and Start if pinned left)
     let room = (app_stop - sc(8) - left_min).max(sc(16)); // from the left end of the row to the tray icons
     // A content-fit bar is capped by the screen, so it squeezes its row like every other bar once the row is wider
     // than the room left of the tray, instead of painting its last buttons under the tray icons (#1915).
     let bw = if vert() { fit::side_cell(group_n, room, gap, icon_px(), icon_air(), sc(16)) } else { fit::compact_slot(group_n, room, gap, pitch, sc(16)) };
-    let start_w = paint::start_button_width(bw);
+    let start_w = if hot_corner && !start_revealed { paint::start_hot_corner_trigger_px(display_scale()) } else { paint::start_button_width(bw) };
     let group_w = group_n * (bw + gap) - gap;
     // ...but never so far right that the windows' buttons run into the tray: then the whole row shifts left
     let right_limit = (app_stop - sc(8) - group_w).max(left_min);
     let start_left_x = if sl { start_origin } else { 0 };
-    let gear_x = if sl { start_origin + start_w + gap } else { sc(GEAR_X.0) };
+    let gear_x = if sl { start_origin + if hot_corner && !start_revealed { start_w } else { start_w + gap } } else { sc(GEAR_X.0) };
     let x0 = if i18n::style::align_left() { left_min } else { ((w - group_w) / 2).clamp(left_min, right_limit) };
     let start_x = if sl { start_left_x } else { x0 + if opt(Opt::StartFirst) != 0 { 0 } else { lead * (bw + gap) } };
     Layout { lead, gear_x, start_x, start_w, x0, bw, gap, power, apps, sys, wid, clock, rtools, showdesk_x, btn_x: Vec::new(), btn_w: Vec::new(), edge: x0 == left_min }

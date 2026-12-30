@@ -45,6 +45,7 @@ fn all_15_presets_without_overrides_match_legacy_bar_behavior_1_to_1() {
         let logo = resolve_start_logo(0, r.start_logo);
         let expected_logo = match r.start_logo {
             StartLogoKind::Win11 => ResolvedStartLogo::Win11,
+            StartLogoKind::Win8Perspective => ResolvedStartLogo::Win8Perspective,
             StartLogoKind::Win7Orb => ResolvedStartLogo::Win7Orb,
             StartLogoKind::WinXpPill => ResolvedStartLogo::WinXpPill,
             StartLogoKind::Win98Flag => ResolvedStartLogo::Win98Flag,

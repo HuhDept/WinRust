@@ -31,7 +31,9 @@ pub(crate) fn win7_orb_diameter(slot_w: i32, slot_h: i32, bar_h: i32, scale: f32
     target.min(bound)
 }
 
-/// Draws a 4-color wavy/perspective Windows flag centered at `(cx, cy)` with overall size `side`.
+/// Draws a 4-color wavy/curved Windows flag centered at `(cx, cy)` with overall size `side`.
+/// When `wavy` is `true`, each pane uses a curved multi-point S-wave polygon with a bright inner
+/// sheen to faithfully render the classic XP / Win7 waving flag.
 unsafe fn draw_four_color_flag(dc: HDC, cx: f32, cy: f32, side: f32, wavy: bool) {
     let mut g: *mut GpGraphics = null_mut();
     if GdipCreateFromHDC(dc, &mut g) != 0 || g.is_null() {
@@ -46,32 +48,49 @@ unsafe fn draw_four_color_flag(dc: HDC, cx: f32, cy: f32, side: f32, wavy: bool)
     }
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
     GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
-    let gap = (side * 0.09).max(1.0);
+    let gap = (side * 0.085).max(1.0);
     let half = gap / 2.0;
     let (x0, x1) = (cx - side / 2.0, cx + side / 2.0);
     let xm = (x0 + x1) / 2.0;
-    let wave = if wavy { side * 0.10 } else { 0.0 };
+    let amp = if wavy { side * 0.13 } else { 0.0 };
+    let wave_y = |x: f32| {
+        let u = ((x - x0) / side.max(1.0)).clamp(0.0, 1.0);
+        -(u * std::f32::consts::TAU).sin() * amp
+    };
     let q = |x: f32, y: f32| Point { X: x.round() as i32, Y: y.round() as i32 };
-    let panes: [([Point; 4], u32); 4] = [
-        ([q(x0, cy - side * 0.44 - wave), q(xm - half, cy - side * 0.48 + wave), q(xm - half, cy - half + wave), q(x0, cy - half - wave)], FLAG_COLORS[0]),
-        ([q(xm + half, cy - side * 0.48 + wave), q(x1, cy - side * 0.44 - wave), q(x1, cy - half - wave), q(xm + half, cy - half + wave)], FLAG_COLORS[1]),
-        ([q(x0, cy + half - wave), q(xm - half, cy + half + wave), q(xm - half, cy + side * 0.48 + wave), q(x0, cy + side * 0.44 - wave)], FLAG_COLORS[2]),
-        ([q(xm + half, cy + half + wave), q(x1, cy + half - wave), q(x1, cy + side * 0.44 - wave), q(xm + half, cy + side * 0.48 + wave)], FLAG_COLORS[3]),
-    ];
-    for (pts, col) in panes {
+    let draw_pane = |xa: f32, xb: f32, top_pane: bool, col: u32| {
+        let tilt_a = if wavy { -side * 0.05 } else { 0.0 };
+        let tilt_b = if wavy { side * 0.05 } else { 0.0 };
+        let (ya0, yb0) = if top_pane { (cy - side * 0.44, cy - half) } else { (cy + half, cy + side * 0.44) };
+        let mut pts = [Point { X: 0, Y: 0 }; 8];
+        for i in 0..4 {
+            let t = i as f32 / 3.0;
+            let x = xa + (xb - xa) * t;
+            pts[i] = q(x + tilt_a, ya0 + wave_y(x));
+        }
+        for i in 0..4 {
+            let t = (3 - i) as f32 / 3.0;
+            let x = xa + (xb - xa) * t;
+            pts[4 + i] = q(x + tilt_b, yb0 + wave_y(x));
+        }
         let mut br: *mut GpSolidFill = null_mut();
         let argb = 0xFF00_0000 | (col & 255) << 16 | (col & 0xFF00) | (col >> 16 & 255);
         GdipCreateSolidFill(argb, &mut br);
         if !br.is_null() {
-            GdipFillPolygonI(g, br as *mut GpBrush, pts.as_ptr(), 4, FillModeAlternate);
+            GdipFillPolygonI(g, br as *mut GpBrush, pts.as_ptr(), 8, FillModeAlternate);
             GdipDeleteBrush(br as *mut GpBrush);
         }
-    }
+    };
+    draw_pane(x0, xm - half, true, FLAG_COLORS[0]);
+    draw_pane(xm + half, x1, true, FLAG_COLORS[1]);
+    draw_pane(x0, xm - half, false, FLAG_COLORS[2]);
+    draw_pane(xm + half, x1, false, FLAG_COLORS[3]);
     GdipDeleteGraphics(g);
 }
 
-/// Inscribed Aero Start orb (`38..=40 DIP`, never exceeding the bar HWND height) with upper
-/// specular glass highlight, cyan hover/press glow, and centered 4-color Windows flag.
+/// Inscribed Aero Start orb (`38..=40 DIP`, never exceeding the bar HWND height) with metallic
+/// glass rim, deep navy upper dome, turquoise/cyan lower depth glow, upper specular reflection,
+/// and centered waving 4-color Windows flag.
 pub(crate) unsafe fn win7_orb_logo(dc: HDC, r: RECT, hover: f32, press: f32) {
     let slot_w = (r.right - r.left).max(1);
     let slot_h = (r.bottom - r.top).max(1);
@@ -80,33 +99,45 @@ pub(crate) unsafe fn win7_orb_logo(dc: HDC, r: RECT, hover: f32, press: f32) {
     let cy = (r.top + r.bottom) as f32 / 2.0;
     let (x, y) = (cx - d / 2.0, cy - d / 2.0);
     // Outer cyan glow on hover/press (stays strictly inscribed inside `d`).
-    let glow_a = (0.38 * hover + 0.25 * press).clamp(0.0, 0.55);
+    let glow_a = (0.42 * hover + 0.28 * press).clamp(0.0, 0.60);
     if glow_a > 0.01 {
-        crate::mac::fill_round(dc, x, y, d, d, d / 2.0, rgb(92, 214, 255), glow_a);
+        crate::mac::fill_round(dc, x, y, d, d, d / 2.0, rgb(92, 220, 255), glow_a);
     }
     let inset = if glow_a > 0.01 { (d * 0.04).max(1.0) } else { 0.0 };
     let od = (d - 2.0 * inset).max(4.0);
     let (ox, oy) = (cx - od / 2.0, cy - od / 2.0);
-    let base = mix(rgb(18, 78, 148), pal().accent, 0.35 + 0.35 * hover);
+    // Metallic silver-blue outer ring + dark glass inner rim.
+    crate::mac::fill_round(dc, ox, oy, od, od, od / 2.0, rgb(146, 174, 202), 0.96);
+    let rim_d = (od - 2.0).max(4.0);
+    crate::mac::fill_round(dc, cx - rim_d / 2.0, cy - rim_d / 2.0, rim_d, rim_d, rim_d / 2.0, rgb(10, 38, 72), 0.98);
+    let inner_d = (od - 4.0).max(4.0);
+    let (ix, iy) = (cx - inner_d / 2.0, cy - inner_d / 2.0);
+    let base = mix(rgb(10, 53, 102), i18n::style::bar_pal().accent, 0.22 + 0.35 * hover);
     let body = mix(base, 0, 0.25 * press);
-    crate::mac::fill_round(dc, ox, oy, od, od, od / 2.0, body, 0.94);
-    // Lower turquoise Aero depth glow.
-    crate::mac::fill_round(dc, ox + od * 0.14, oy + od * 0.56, od * 0.72, od * 0.36, od * 0.18, rgb(70, 205, 255), 0.26 + 0.18 * hover);
-    // Upper specular glass reflection.
-    crate::mac::fill_round(dc, ox + od * 0.14, oy + od * 0.05, od * 0.72, od * 0.42, od * 0.21, rgb(255, 255, 255), 0.34 + 0.16 * hover);
-    let flag_side = (od * 0.50 * (1.0 + 0.06 * hover) * (1.0 - 0.08 * press)).max(8.0);
+    crate::mac::fill_round(dc, ix, iy, inner_d, inner_d, inner_d / 2.0, body, 0.96);
+    // Luminous turquoise/cyan lower depth pool (`#007EB8` -> `#4CE0FF`).
+    crate::mac::fill_round(dc, ix + inner_d * 0.10, iy + inner_d * 0.50, inner_d * 0.80, inner_d * 0.44, inner_d * 0.22, rgb(0, 148, 214), 0.58 + 0.20 * hover);
+    crate::mac::fill_round(dc, ix + inner_d * 0.20, iy + inner_d * 0.64, inner_d * 0.60, inner_d * 0.28, inner_d * 0.14, rgb(110, 232, 255), 0.38 + 0.22 * hover);
+    // Upper specular glass reflection dome.
+    crate::mac::fill_round(dc, ix + inner_d * 0.10, iy + inner_d * 0.03, inner_d * 0.80, inner_d * 0.46, inner_d * 0.23, rgb(255, 255, 255), 0.46 + 0.16 * hover);
+    let flag_side = (inner_d * 0.52 * (1.0 + 0.06 * hover) * (1.0 - 0.08 * press)).max(8.0);
     draw_four_color_flag(dc, cx, cy, flag_side, true);
 }
 
-/// 100% in-band Windows XP Start pill: Luna green / Zune orange vertical gradient from
-/// `extended_palette.taskbar_start_btn_bg`, flat left edge when docked flush on `FullWidth`,
-/// rounded right cap, 4-color wavy flag, and optional localized "Start" label.
+/// 100% in-band Windows XP Start pill: Luna green (`#5EDB5E` / `#31A431` / `#008D00`) or Zune orange
+/// (`#E06A00`) vertical gradient from `extended_palette.taskbar_start_btn_bg`, flat left edge when
+/// docked flush on `FullWidth`, rounded right cap, 4-color wavy flag, and optional localized "Start" label.
 pub(crate) unsafe fn winxp_pill_logo(dc: HDC, r: RECT, hover: f32, press: f32) {
     let theme = i18n::style::resolved_bar();
     let base_raw = theme.extended_palette.taskbar_start_btn_bg.to_colorref().raw();
-    let base = mix(mix(base_raw, rgb(255, 255, 255), 0.16 * hover), 0, 0.24 * press);
-    let top_col = mix(base, rgb(255, 255, 255), 0.38);
-    let bot_col = mix(base, 0, 0.28);
+    let (top_raw, mid_raw, bot_raw) = if base_raw == rgb(0x31, 0xA4, 0x31) {
+        (rgb(0x5E, 0xDB, 0x5E), rgb(0x31, 0xA4, 0x31), rgb(0x00, 0x8D, 0x00))
+    } else {
+        (mix(base_raw, rgb(255, 255, 255), 0.38), base_raw, mix(base_raw, 0, 0.30))
+    };
+    let top_col = mix(mix(top_raw, rgb(255, 255, 255), 0.18 * hover), 0, 0.22 * press);
+    let base = mix(mix(mid_raw, rgb(255, 255, 255), 0.14 * hover), 0, 0.24 * press);
+    let bot_col = mix(mix(bot_raw, rgb(255, 255, 255), 0.10 * hover), 0, 0.28 * press);
     let w = (r.right - r.left).max(1);
     let h = (r.bottom - r.top).max(1);
     let flush_left = !dock() && i18n::style::start_left() && r.left <= sc(2);
@@ -155,9 +186,10 @@ pub(crate) unsafe fn winxp_pill_logo(dc: HDC, r: RECT, hover: f32, press: f32) {
 
 /// Classic Windows 98 4-color segmented flag with subtle 3D bevel frame.
 pub(crate) unsafe fn win98_flag_logo(dc: HDC, r: RECT, hover: f32, press: f32) {
+    let bp = i18n::style::bar_pal();
     let slot = (r.right - r.left).min(r.bottom - r.top).max(1);
-    let hi = if press > 0.3 { mix(pal().bg, 0, 0.35) } else { rgb(255, 255, 255) };
-    let lo = if press > 0.3 { rgb(255, 255, 255) } else { mix(pal().bg, 0, 0.42) };
+    let hi = if press > 0.3 { mix(bp.bg, 0, 0.35) } else { rgb(255, 255, 255) };
+    let lo = if press > 0.3 { rgb(255, 255, 255) } else { mix(bp.bg, 0, 0.42) };
     fill(dc, RECT { left: r.left, top: r.top, right: r.right, bottom: r.top + 1 }, hi, 0);
     fill(dc, RECT { left: r.left, top: r.top, right: r.left + 1, bottom: r.bottom }, hi, 0);
     fill(dc, RECT { left: r.left, top: r.bottom - 1, right: r.right, bottom: r.bottom }, lo, 0);
@@ -168,13 +200,14 @@ pub(crate) unsafe fn win98_flag_logo(dc: HDC, r: RECT, hover: f32, press: f32) {
 
 /// Clean-room minimalist geometric Oxid/macOS Start emblem (concentric rounded aperture).
 pub(crate) unsafe fn mac_logo(dc: HDC, r: RECT, hover: f32, press: f32) {
+    let bp = i18n::style::bar_pal();
     let slot = (r.right - r.left).min(r.bottom - r.top).max(1) as f32;
     let d = (slot * 0.54 * (1.0 + 0.08 * hover) * (1.0 - 0.12 * press)).max(10.0);
     let (cx, cy) = ((r.left + r.right) as f32 / 2.0, (r.top + r.bottom) as f32 / 2.0);
-    let col = mix(icon_ink(), pal().accent, (0.55 * hover).min(1.0));
+    let col = mix(i18n::style::bar_icon_ink(), bp.accent, (0.55 * hover).min(1.0));
     crate::mac::fill_round(dc, cx - d / 2.0, cy - d / 2.0, d, d, d * 0.34, col, 0.92);
     let inner = d * 0.44;
-    crate::mac::fill_round(dc, cx - inner / 2.0, cy - inner / 2.0, inner, inner, inner * 0.5, pal().bg, 0.95);
+    crate::mac::fill_round(dc, cx - inner / 2.0, cy - inner / 2.0, inner, inner, inner * 0.5, bp.bg, 0.95);
     let dot = d * 0.18;
     crate::mac::fill_round(dc, cx - dot / 2.0, cy - dot / 2.0, dot, dot, dot * 0.5, col, 0.95);
 }
@@ -184,7 +217,7 @@ pub(crate) unsafe fn terminal_logo(dc: HDC, r: RECT, hover: f32, press: f32) {
     let slot = (r.right - r.left).min(r.bottom - r.top).max(1) as f32;
     let side = (slot * 0.52 * (1.0 + 0.08 * hover) * (1.0 - 0.12 * press)).max(10.0);
     let (cx, cy) = ((r.left + r.right) as f32 / 2.0, (r.top + r.bottom) as f32 / 2.0);
-    let col = mix(icon_ink(), pal().accent, (0.65 * hover).min(1.0));
+    let col = mix(i18n::style::bar_icon_ink(), i18n::style::bar_pal().accent, (0.65 * hover).min(1.0));
     let mut g: *mut GpGraphics = null_mut();
     if GdipCreateFromHDC(dc, &mut g) != 0 || g.is_null() {
         return;
@@ -214,7 +247,7 @@ pub(crate) unsafe fn minimal_logo(dc: HDC, r: RECT, hover: f32, press: f32) {
     let slot = (r.right - r.left).min(r.bottom - r.top).max(1) as f32;
     let d = (slot * 0.46 * (1.0 + 0.08 * hover) * (1.0 - 0.12 * press)).max(8.0);
     let (cx, cy) = ((r.left + r.right) as f32 / 2.0, (r.top + r.bottom) as f32 / 2.0);
-    let col = mix(icon_ink(), pal().accent, (0.60 * hover).min(1.0));
+    let col = mix(i18n::style::bar_icon_ink(), i18n::style::bar_pal().accent, (0.60 * hover).min(1.0));
     let mut g: *mut GpGraphics = null_mut();
     if GdipCreateFromHDC(dc, &mut g) != 0 || g.is_null() {
         return;

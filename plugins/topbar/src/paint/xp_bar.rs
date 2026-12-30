@@ -92,27 +92,64 @@ pub(crate) unsafe fn paint_win8_dark_bar_bg(dc: HDC, cr: RECT, ext: &ExtendedPal
 }
 
 /// Paints the differentiated XP notification area (systray + clock) in `taskbar_systray_bg`
-/// with a crisp left separator bevel.
+/// (Luna Blue `#0F8FEF -> #14A5F4`) with a crisp left separator bevel.
 pub(crate) unsafe fn paint_xp_systray_bg(dc: HDC, x0: i32, x1: i32, h: i32, ext: &ExtendedPalette) {
     if x1 <= x0 || h <= 0 {
         return;
     }
     let base = ext.taskbar_systray_bg.to_colorref().raw();
-    let top_hi = mix(base, rgb(255, 255, 255), 0.30);
-    let bot_lo = mix(base, 0, 0.18);
+    let (top_col, bot_col) = if base == rgb(0x14, 0xA5, 0xF4) {
+        (rgb(0x0F, 0x8F, 0xEF), rgb(0x14, 0xA5, 0xF4))
+    } else {
+        (mix(base, rgb(255, 255, 255), 0.24), mix(base, 0, 0.14))
+    };
     for y in 0..h {
         let t = y as f32 / (h - 1).max(1) as f32;
-        let c = if t < 0.16 { mix(top_hi, base, t / 0.16) } else { mix(base, bot_lo, (t - 0.16) / 0.84) };
+        let c = mix(top_col, bot_col, t);
         fill(dc, RECT { left: x0, top: y, right: x1, bottom: y + 1 }, c, 0);
     }
+    let top_hi = mix(top_col, rgb(255, 255, 255), 0.28);
+    let edge = if at_top() { h - 1 } else { 0 };
+    fill(dc, RECT { left: x0, top: edge, right: x1, bottom: edge + 1 }, top_hi, 0);
     let sep_dark = ext.taskbar_btn_border.to_colorref().raw();
-    let sep_light = mix(base, rgb(255, 255, 255), 0.42);
+    let sep_light = mix(bot_col, rgb(255, 255, 255), 0.42);
     fill(dc, RECT { left: x0, top: 0, right: x0 + 1, bottom: h }, sep_dark, 0);
     fill(dc, RECT { left: x0 + 1, top: 0, right: x0 + 2, bottom: h }, sep_light, 0);
 }
 
+/// Pure colour stops `(top, bottom, top_bevel)` for an XP-style wide taskbar app button.
+/// For Luna Blue: sunken darker active (`#1941A5`) vs bright raised inactive (`#3C81F3`).
+pub(crate) fn xp_app_button_colors(
+    era: Option<EraVariant>,
+    tb_bg: u32,
+    act: bool,
+    att: bool,
+    hover: f32,
+    press: f32,
+) -> (u32, u32, u32) {
+    if att {
+        return (rgb(0xF3, 0xA5, 0x4A), rgb(0xE6, 0x8B, 0x2C), rgb(0xFF, 0xD2, 0x8A));
+    }
+    let sunken = act || press > 0.3;
+    if era == Some(EraVariant::XpLunaBlue) {
+        if sunken {
+            (rgb(0x13, 0x33, 0x88), rgb(0x19, 0x41, 0xA5), rgb(0x0C, 0x24, 0x6B))
+        } else {
+            let top = mix(rgb(0x56, 0x98, 0xFA), rgb(255, 255, 255), 0.16 * hover);
+            let bot = mix(rgb(0x3C, 0x81, 0xF3), rgb(255, 255, 255), 0.14 * hover);
+            (top, bot, mix(top, rgb(255, 255, 255), 0.25))
+        }
+    } else if sunken {
+        let mid = mix(tb_bg, 0, 0.30);
+        (mix(mid, 0, 0.16), mid, mix(tb_bg, 0, 0.45))
+    } else {
+        let mid = mix(mix(tb_bg, rgb(255, 255, 255), 0.16), rgb(255, 255, 255), 0.16 * hover);
+        (mix(mid, rgb(255, 255, 255), 0.16), mix(mid, 0, 0.08), mix(mid, rgb(255, 255, 255), 0.28))
+    }
+}
+
 /// Paints a single XP-style wide taskbar button (`TaskbarAppsStyle::WideTextButtons`) with a
-/// Luna gradient capsule derived from `extended_palette.taskbar_bg`, 16x16 icon, and truncated title.
+/// soft vertical Luna gradient capsule, 2-3 DIP rounded corners, 16x16 icon, and truncated title.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn paint_xp_app_button(
     dc: HDC,
@@ -128,21 +165,25 @@ pub(crate) unsafe fn paint_xp_app_button(
 ) {
     let theme = i18n::style::resolved_bar();
     let tb_bg = theme.extended_palette.taskbar_bg.to_colorref().raw();
-    let border = theme.extended_palette.taskbar_btn_border.to_colorref().raw();
     let fg = theme.extended_palette.taskbar_fg.to_colorref().raw();
-    let rad = sc(3);
-    let body = if att {
-        rgb(0xE6, 0x8B, 0x2C)
-    } else if act || tp > 0.3 {
-        mix(tb_bg, 0, 0.28)
-    } else {
-        mix(mix(tb_bg, rgb(255, 255, 255), 0.14), rgb(255, 255, 255), 0.18 * th)
-    };
-    fill(dc, r, body, rad);
-    // Top highlight on raised rest/hover; dark top inner edge when sunken active.
-    let edge_c = if act || tp > 0.3 { mix(border, 0, 0.30) } else { mix(body, rgb(255, 255, 255), 0.28) };
-    fill(dc, RECT { left: r.left + 1, top: r.top, right: r.right - 1, bottom: r.top + 1 }, edge_c, 0);
-    fill(dc, RECT { left: r.left + 1, top: r.bottom - 1, right: r.right - 1, bottom: r.bottom }, border, 0);
+    let (top_c, bot_c, bevel_c) = xp_app_button_colors(theme.era_variant, tb_bg, act, att, th, tp);
+    let h = (r.bottom - r.top).max(1);
+    let rad = sc(3).min(h / 3).max(2);
+    // Smooth vertical gradient clipped to subtle 2-3 DIP rounded corners.
+    for row in 0..h {
+        let t = row as f32 / (h - 1).max(1) as f32;
+        let c = if row == 0 { bevel_c } else { mix(top_c, bot_c, t) };
+        let inset = if row == 0 || row == h - 1 {
+            rad.min(2)
+        } else if row == 1 || row == h - 2 {
+            1
+        } else {
+            0
+        };
+        let left = r.left + inset;
+        let right = (r.right - inset).max(left + 1);
+        fill(dc, RECT { left, top: r.top + row, right, bottom: r.top + row + 1 }, c, 0);
+    }
 
     let mid = (r.top + r.bottom) / 2;
     let isz = sc(16).min((r.bottom - r.top - sc(4)).max(sc(12)));
@@ -219,6 +260,16 @@ mod tests {
             ..Default::default()
         };
         assert!(!has_differentiated_systray(&resolve(Style::Win11Classic, &empty, &hc_ov, true)));
+    }
+
+    #[test]
+    fn xp_luna_app_button_colors_distinguish_sunken_active_from_bright_inactive() {
+        let tb_bg = rgb(0x24, 0x5D, 0xDA);
+        let (act_top, act_bot, _) = xp_app_button_colors(Some(EraVariant::XpLunaBlue), tb_bg, true, false, 0.0, 0.0);
+        let (rest_top, rest_bot, _) = xp_app_button_colors(Some(EraVariant::XpLunaBlue), tb_bg, false, false, 0.0, 0.0);
+        assert_eq!(act_bot, rgb(0x19, 0x41, 0xA5));
+        assert_eq!(rest_bot, rgb(0x3C, 0x81, 0xF3));
+        assert_ne!(act_top, rest_top);
     }
 
     #[test]

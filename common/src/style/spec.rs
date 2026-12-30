@@ -151,7 +151,7 @@ pub enum StartMenuKind { Win11, Win7, Mac, Metro }
 
 /// Emblem shown on the Start button.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum StartLogoKind { Win11, Win7Orb, WinXpPill, Win98Flag, Mac, Terminal, Minimal }
+pub enum StartLogoKind { Win11, Win8Perspective, Win7Orb, WinXpPill, Win98Flag, Mac, Terminal, Minimal }
 
 /// Start menu defaults declared by a preset.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -160,6 +160,8 @@ pub struct StartMenuSpec {
     pub logo: StartLogoKind,
     pub start_pill_show_text: bool,
     pub start_orb_protrude: bool,
+    /// When `true` (Windows 8 default), the Start button hides at rest and reveals on hot-corner hover.
+    pub start_button_hot_corner: bool,
     pub show_favorites: bool,
     pub show_recent: bool,
     pub show_links: bool,
@@ -227,6 +229,7 @@ pub struct UserOverrides {
     pub start_logo: Option<StartLogoKind>,
     pub start_pill_show_text: Option<bool>,
     pub start_orb_protrude: Option<bool>,
+    pub start_button_hot_corner: Option<bool>,
     pub show_favorites: Option<bool>,
     pub show_recent: Option<bool>,
     pub show_links: Option<bool>,
@@ -295,6 +298,7 @@ pub struct ResolvedTheme {
     pub start_logo: StartLogoKind,
     pub start_pill_show_text: bool,
     pub start_orb_protrude: bool,
+    pub start_button_hot_corner: bool,
     pub show_favorites: bool,
     pub show_recent: bool,
     pub show_links: bool,

@@ -17,7 +17,7 @@ unsafe fn win7_vertical(dc: HDC, cr: RECT) -> bool {
     if !vert() {
         return false;
     }
-    let p = pal();
+    let p = i18n::style::bar_pal();
     let (w, h) = (cr.right, cr.bottom);
     let left = mix(p.bg, 0, 0.12);
     let right = mix(p.bg, p.text, 0.04);
@@ -39,7 +39,7 @@ unsafe fn aero_layer(dc: HDC, cr: RECT) {
     if win7_vertical(dc, cr) {
         return;
     }
-    let p = pal();
+    let p = i18n::style::bar_pal();
     let h = cr.bottom;
     // Sakura and Lagoon: the colour runs along the bar from the first glow to the second, with a bright edge to the windows
     if let i18n::style::BackdropKind::TintedGlows([a, b, _]) = i18n::style::resolved_bar().backdrop {
@@ -77,7 +77,7 @@ unsafe fn win7_dark_layer(dc: HDC, cr: RECT) {
     if win7_vertical(dc, cr) {
         return;
     }
-    let p = pal();
+    let p = i18n::style::bar_pal();
     let h = cr.bottom;
     // top a touch darker than the bottom
     let top = mix(p.bg, 0, 0.12);
