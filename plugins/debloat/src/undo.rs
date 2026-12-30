@@ -1,4 +1,5 @@
 use crate::catalog::{Group, UPD_TASKS, WINGET_TASK, regs, services, upd_services};
+use crate::hdd::{MmAgentFeature, all_hdd_regs, created_key_allowed, restore_created_key, restore_mmagent};
 use crate::probe::{
     hosts_path, ps, psq, read_hosts, reg_set, run, starts_with_any, strip_block, undo_path,
     write_hosts,
@@ -8,25 +9,24 @@ use std::{
     io,
     path::Path,
 };
-use winrust_common::{
-    reg, t, tf,
-    tweaks::{TELEMETRY_TASKS, bg_regs, ntfs_regs, vbs_regs},
-};
+use winrust_common::{reg, tweaks::{TELEMETRY_TASKS, bg_regs, ntfs_regs, vbs_regs}, tr, trf};
 
 mod task;
 
 /// The left-margin marker of an undo line: eight columns in every language.
 fn restored(ok: bool) -> &'static str {
     if ok {
-        t!("восстановлено", "restored", ar: "تمت الاستعادة", ja: "復元    ", pt: "restaurado", zh: "已恢复  ", es: "restaurado", de: "wiederhergestellt", fr: "restauré", tr: "geri yüklendi", tw: "已還原", uk: "відновлено", pl: "przywrócono")
+        tr!("debloat.restored")
     } else {
-        t!("ОШИБКА  ", "FAILED  ", ar: "فشل  ", ja: "失敗    ", pt: "FALHOU   ", zh: "失败    ", es: "FALLÓ", de: "FEHLER  ", fr: "ÉCHEC  ", tr: "BAŞARISIZ  ", tw: "失敗    ", uk: "ПОМИЛКА  ", pl: "BŁĄD  ")
+        tr!("debloat.failed_2")
     }
 }
 
 pub(crate) enum UndoEntry<'a> {
     Service { name: &'a str, mode: &'a str },
     Registry { key: &'a str, value: &'a str, previous: &'a str },
+    CreatedRegKey(&'a str),
+    MmAgent { feature: MmAgentFeature, enabled: bool },
     EnableTask(&'a str),
     DeleteTask(&'a str),
     DefenderExclusion { kind: &'static str, value: &'a str },
@@ -47,6 +47,10 @@ pub(crate) fn parse_undo_line(line: &str) -> Option<UndoEntry<'_>> {
             && (*previous == "-" || previous.parse::<u32>().is_ok()) =>
         {
             UndoEntry::Registry { key, value, previous }
+        }
+        ["regkey", key] if present(key) => UndoEntry::CreatedRegKey(key),
+        ["mmagent", feature, state @ ("true" | "false")] => {
+            UndoEntry::MmAgent { feature: MmAgentFeature::parse(feature)?, enabled: *state == "true" }
         }
         ["task", name] if present(name) => UndoEntry::EnableTask(name),
         ["newtask", name] if present(name) => UndoEntry::DeleteTask(name),
@@ -120,7 +124,9 @@ pub(crate) fn known(entry: &UndoEntry<'_>) -> bool {
         UndoEntry::Service { name, .. } => services().iter().chain(&upd_services()).any(|s| s.0.eq_ignore_ascii_case(name)),
         // debloat up to 0.8.8 wrote SubscribedContent-<id>Value, a name Windows does not read: its undo files must still work
         UndoEntry::Registry { key, value, .. } if value.starts_with("SubscribedContent-") && value.ends_with("Value") => known(&UndoEntry::Registry { key, value: &value.replace("Value", "Enabled"), previous: "-" }),
-        UndoEntry::Registry { key, value, .. } => regs().into_iter().chain(ntfs_regs()).chain(bg_regs()).chain(vbs_regs()).any(|r| r.0.eq_ignore_ascii_case(key) && r.1.eq_ignore_ascii_case(value)),
+        UndoEntry::Registry { key, value, .. } => regs().into_iter().chain(ntfs_regs()).chain(bg_regs()).chain(vbs_regs()).chain(all_hdd_regs()).any(|r| r.0.eq_ignore_ascii_case(key) && r.1.eq_ignore_ascii_case(value)),
+        UndoEntry::CreatedRegKey(key) => created_key_allowed(key),
+        UndoEntry::MmAgent { .. } => true,
         UndoEntry::EnableTask(name) => starts_with_any(name, UPD_TASKS) || starts_with_any(name, TELEMETRY_TASKS),
         UndoEntry::DeleteTask(name) => name == WINGET_TASK,
         UndoEntry::DefenderExclusion { .. } | UndoEntry::HostsBlock => true,
@@ -138,6 +144,8 @@ pub(crate) fn restore_entry(entry: UndoEntry<'_>) -> bool {
         UndoEntry::Registry { key, value, previous } => {
             previous.parse().is_ok_and(|data| reg_set(key, value, data))
         }
+        UndoEntry::CreatedRegKey(key) => restore_created_key(key),
+        UndoEntry::MmAgent { feature, enabled } => restore_mmagent(feature, enabled),
         UndoEntry::EnableTask(name) => task::enable(name),
         UndoEntry::DeleteTask(name) => {
             run("schtasks.exe", &["/delete", "/tn", name, "/f"]).0 || task_is_missing(name, ps)
@@ -164,12 +172,12 @@ pub(crate) fn undo_journal(path: &Path, read: io::Result<String>, mut restore: i
     let text = match read {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            println!("{}", t!("отменять нечего (нет файла отмены)", "nothing to undo (no undo file)", ar: "لا شيء للتراجع عنه (لا يوجد ملف تراجع)", ja: "元に戻すものはありません (元に戻すファイルがありません)", pt: "nada para desfazer (sem arquivo de desfazer)", zh: "没有可撤销的内容（没有撤销文件）", es: "nada que deshacer (no hay archivo para deshacer)", de: "nichts rückgängig zu machen (keine Undo-Datei)", fr: "rien à annuler (aucun fichier d’annulation)", tr: "geri alınacak bir şey yok (geri alma dosyası yok)", tw: "沒有可還原的項目（找不到還原檔案）", uk: "скасовувати нічого (немає файлу скасування)", pl: "nie ma czego cofać (brak pliku cofania)"));
+            println!("{}", tr!("debloat.nothing_to_undo_no_undo"));
             return Ok(());
         }
-        Err(error) => return Err(tf!("Не удалось прочитать файл отмены {}: {error}", "Could not read undo file {}: {error}", ar: "تعذر قراءة ملف التراجع {}: {error}", ja: "元に戻すファイル {} を読み取れませんでした: {error}", pt: "Não foi possível ler o arquivo de desfazer {}: {error}", zh: "无法读取撤销文件 {}：{error}", es: "No se pudo leer el archivo para deshacer {}: {error}", de: "Undo-Datei {} konnte nicht gelesen werden: {error}", fr: "Impossible de lire le fichier d’annulation {} : {error}", tr: "{} geri alma dosyası okunamadı: {error}", tw: "無法讀取還原檔案 {}：{error}", uk: "Не вдалося прочитати файл скасування {}: {error}", pl: "Nie można odczytać pliku cofania {}: {error}", path.display())),
+        Err(error) => return Err(trf!("debloat.could_not_read_undo_file", path.display(), error = error)),
     };
-    let invalid = |line| tf!("Неверная строка {line} в файле отмены {}; файл сохранён", "Invalid line {line} in undo file {}; the file was kept", ar: "سطر غير صالح {line} في ملف التراجع {}؛ تم الاحتفاظ بالملف", ja: "元に戻すファイル {} の {line} 行目が無効です。ファイルは保持されました", pt: "Linha {line} inválida no arquivo de desfazer {}; o arquivo foi mantido", zh: "撤销文件 {} 的第 {line} 行无效，文件已保留", es: "Línea {line} no válida en el archivo para deshacer {}; el archivo se conservó", de: "Ungültige Zeile {line} in der Undo-Datei {}; die Datei wurde beibehalten", fr: "Ligne {line} invalide dans le fichier d’annulation {} ; le fichier a été conservé", tr: "Geri alma dosyasında geçersiz satır {line}: {}; dosya korundu", tw: "還原檔案 {} 的第 {line} 行無效；檔案已保留", uk: "Неправильний рядок {line} у файлі скасування {}; файл збережено", pl: "Nieprawidłowy wiersz {line} w pliku cofania {}; plik zachowano", path.display());
+    let invalid = |line| trf!("debloat.invalid_line_in_undo_file", path.display(), line = line);
     let entries: Vec<_> = text.lines().enumerate().map(|(index, line)| {
         parse_undo_line(line).map(|entry| (line, entry)).ok_or_else(|| invalid(index + 1))
     }).collect::<Result<_, _>>()?;
@@ -183,13 +191,13 @@ pub(crate) fn undo_journal(path: &Path, read: io::Result<String>, mut restore: i
     for (line, entry) in entries.into_iter().rev() {
         let ok = restore(entry);
         failed += !ok as u32;
-        println!("{}", tf!("{0}  {1}", "{0}  {1}", ar: "{0}  {1}", ja: "{0}  {1}", pt: "{0}  {1}", zh: "{0}  {1}", es: "{0}  {1}", tw: "{0}  {1}", uk: "{0}  {1}", de: "{0}  {1}", pl: "{0}  {1}", restored(ok), line));
+        println!("{}", trf!("debloat.label_5", restored(ok), line));
     }
     if failed > 0 {
-        return Err(tf!("{failed} элемент(ов) не восстановлено; файл отмены сохранён в {}", "{failed} item(s) not restored; the undo file is kept at {}", ar: "لم تُستعد {failed} عنصر(ات)؛ يُحتفظ بملف التراجع في {}", ja: "{failed} 件を元に戻せませんでした。元に戻すファイルは {} に残っています", pt: "{failed} item(ns) não restaurado(s); o arquivo de desfazer foi mantido em {}", zh: "{failed} 项未能恢复；撤销文件保留在 {}", es: "{failed} elemento(s) sin restaurar; el archivo para deshacer se conserva en {}", de: "{failed} Element(e) nicht wiederhergestellt; die Undo-Datei bleibt unter {} erhalten", fr: "{failed} élément(s) non restauré(s) ; le fichier d’annulation est conservé dans {}", tr: "{failed} öğe geri yüklenemedi; geri alma dosyası burada: {}", tw: "{failed} 個項目未能還原；還原檔案已保留於 {}", uk: "{failed} ел. не відновлено; файл скасування збережено в {}", pl: "Nieprzywrócone elementy: {failed}; plik cofania zachowano w {}", path.display()));
+        return Err(trf!("debloat.item_s_not_restored_the", path.display(), failed = failed));
     }
     fs::remove_file(path).map_err(|e| e.to_string())?;
-    println!("{}", t!("\nВсё восстановлено (службы снова запустятся после перезагрузки или вручную).", "\nRestored (services start again after a reboot or by hand).", ar: "\nتمت الاستعادة (تبدأ الخدمات مجددًا بعد إعادة التشغيل أو يدويًا).", ja: "\n復元しました (サービスは再起動後、または手動で再び開始されます)。", pt: "\nRestaurado (os serviços voltam a iniciar após reiniciar ou manualmente).", zh: "\n已恢复（服务会在重启后或手动启动时重新运行）。", es: "\nRestaurado (los servicios vuelven a iniciarse tras reiniciar o a mano).", de: "\nWiederhergestellt (Dienste starten nach einem Neustart oder von Hand wieder).", fr: "\nRestauré (les services redémarreront après un redémarrage ou manuellement).", tr: "\nGeri yüklendi (hizmetler yeniden başlatınca veya elle çalışır).", tw: "\n已全部還原（服務將在重新啟動或手動啟動後再次執行）。", uk: "\nУсе відновлено (служби знову запустяться після перезавантаження або вручну).", pl: "\nPrzywrócono (usługi uruchomią się po ponownym uruchomieniu komputera lub ręcznie)."));
+    println!("{}", tr!("debloat.restored_services_start_again_after"));
     Ok(())
 }
 

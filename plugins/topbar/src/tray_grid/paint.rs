@@ -60,9 +60,14 @@ pub(crate) unsafe fn paint_system_h(dc: HDC, l: &Layout, hot: i32, top: i32, bot
         x += sc(g.bat);
     }
     for d in devs {
-        ink_glyph(dc, d.glyph, cell(x, slot_px), pal().text);
+        let glyph_w = if d.charging { slot_px - sc(7) } else { slot_px };
+        ink_glyph(dc, d.glyph, cell(x, glyph_w), pal().text);
+        if d.charging {
+            let half = sc(6);
+            bolt(dc, RECT { left: x + glyph_w, top: mid - half, right: x + slot_px + gap_px, bottom: mid + half });
+        }
         SelectObject(dc, f_txt);
-        ink_text(dc, &format!("{}%", d.pct), cell(x + slot_px + gap_px, pct_px), if d.pct <= 15 { BAD } else { pal().text }, DT_LEFT);
+        ink_text(dc, &format!("{}%", d.pct), cell(x + slot_px + gap_px, pct_px), battery_color(d.pct.into(), d.charging, false, pal().text), DT_LEFT);
         x += sc(g.dev);
     }
 }

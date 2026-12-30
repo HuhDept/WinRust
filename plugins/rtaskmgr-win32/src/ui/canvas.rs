@@ -10,10 +10,14 @@ pub struct G<'a> {
     pub seen: HDC,
     pub s: f64,
     pub th: Theme,
+    pub gdiplus: &'a super::GdiPlus,
     pub fonts: &'a Fonts,
 }
 
 impl<'a> G<'a> {
+    pub fn dp(&self, logical: i32) -> i32 { self.px(logical as f64) }
+    pub fn dpi(&self) -> i32 { self.dp(96) }
+
     pub fn px(&self, v: f64) -> i32 {
         (v * self.s).round() as i32
     }
@@ -47,37 +51,37 @@ impl<'a> G<'a> {
         self.fill(R::new(x, y0, x + 1.max(self.px(1.0) / 2), y1), c)
     }
 
-    pub fn round(&self, r: R, radius: i32, fill: Option<Rgb>, border: Option<Rgb>) {
-        let corner = if winrust_common::style::style().square() { 0 } else { radius };
-        unsafe {
-            let brush: HBRUSH = match fill {
-                Some(c) => CreateSolidBrush(c.c()),
-                None => GetStockObject(NULL_BRUSH as i32) as HBRUSH,
-            };
-            let pen = match border {
-                Some(c) => CreatePen(PS_SOLID as i32, 1, c.c()),
-                None => GetStockObject(NULL_PEN as i32) as _,
-            };
-            let (ob, op) = (SelectObject(self.dc, brush as HGDIOBJ), SelectObject(self.dc, pen as HGDIOBJ));
-            RoundRect(self.dc, r.l, r.t, r.r + 1, r.b + 1, corner * 2, corner * 2);
-            SelectObject(self.dc, ob);
-            SelectObject(self.dc, op);
-            if fill.is_some() {
-                DeleteObject(brush as HGDIOBJ);
+    pub fn round(&self, r: R, diameter: i32, color: Rgb, border: Option<Rgb>) {
+        if r.w() <= 0 || r.h() <= 0 { return; }
+        let corner = if self.th.square { 0 } else { diameter };
+        let paint = |r: R, d, c| {
+            if d <= 0 {
+                self.fill(r, c);
+            } else if !self.smooth(|canvas| canvas.rounded(r, d, c)) {
+                unsafe {
+                    let brush = CreateSolidBrush(c.c());
+                    let ob = SelectObject(self.dc, brush.cast());
+                    let op = SelectObject(self.dc, GetStockObject(NULL_PEN as i32));
+                    RoundRect(self.dc, r.l, r.t, r.r + 1, r.b + 1, d, d);
+                    SelectObject(self.dc, ob);
+                    SelectObject(self.dc, op);
+                    DeleteObject(brush.cast());
+                }
             }
-            if border.is_some() {
-                DeleteObject(pen as HGDIOBJ);
-            }
-            if let Some(c) = fill {
-                let rc = windows_sys::Win32::Foundation::RECT { left: r.l, top: r.t, right: r.r, bottom: r.b };
-                winrust_common::style::finish(self.dc as _, rc, c.c(), radius * 2);
-            }
+        };
+        if let Some(edge) = border {
+            paint(r, corner, edge);
+            paint(r.inset(1), corner - 2, color);
+        } else {
+            paint(r, corner, color);
         }
+        let rc = windows_sys::Win32::Foundation::RECT { left: r.l, top: r.t, right: r.r, bottom: r.b };
+        if !self.th.contrast { unsafe { winrust_common::style::finish(self.dc.cast(), rc, color.c(), corner) }; }
     }
 
     /// Текст в прямоугольнике. `flags` — DT_*; по умолчанию слева, по центру по вертикали, с многоточием.
     pub fn text_in(&self, r: R, s: &str, f: Font, c: Rgb, flags: u32) {
-        if s.is_empty() {
+        if s.is_empty() || r.w() <= 0 || r.h() <= 0 {
             return;
         }
         let w: Vec<u16> = s.encode_utf16().collect();

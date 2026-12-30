@@ -209,7 +209,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             }
         }
         _ if wp == LANG_TIMER => {
-            if opt(Opt::NoLang) == 0 || mac_dock() {
+            if opt(Opt::NoLang) == 0 {
                 refresh_lang();
             }
             drop_target::poll(); // a drag held over a button of an elevated bar (no drop target there) brings its window forward
@@ -243,6 +243,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             hide_taskbar_if_shown();
             refresh_windows();
             keep_in_place(hwnd); // content-fit sizing follows opened, closed, or retitled app buttons immediately
+            second::follow_content();
             repaint_if_changed(hwnd, false);
         }
         _ => {
@@ -284,6 +285,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             }
             fs_update(hwnd); // style switches (auto-hide, dock) take effect without a window event
             keep_in_place(hwnd);
+            second::follow_content();
             repaint_if_changed(hwnd, true);
         }
     }

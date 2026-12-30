@@ -20,10 +20,10 @@ pub use perf_layout::{PerfItem, PerfKind, graph_span, perf_kinds, perf_layout, p
 use perf_layout::mem_dimm_facts;
 pub use perf_view::{GLayout, GraphSpec};
 
-pub const ROW_H: f64 = 28.0;
-pub const NAV_W: f64 = 48.0;
-pub const NAV_W_OPEN: f64 = 220.0;
-pub const BAND_H: f64 = 52.0;
+pub const ROW_H: f64 = tok::FIELD_H as f64;
+pub const NAV_W: f64 = (tok::nav::ICON_SLOT + 2 * tok::space::CONTROL) as f64;
+pub const NAV_W_OPEN: f64 = tok::SIDE as f64;
+pub const BAND_H: f64 = tok::HEAD as f64;
 /// Минимальная ширина колонки при перетаскивании границы (логические px).
 pub const COL_MIN: f64 = 48.0;
 /// Максимальная ширина: дальше колонка просто уводит остальные за правый край.
@@ -105,7 +105,7 @@ pub fn setting_on(id: SettingId, d: &Data) -> bool {
 }
 
 
-pub(super) fn draw_vbar(g: &G, track: R, content: f64, scroll: f64, active: bool) {
+pub(crate) fn draw_vbar(g: &G, track: R, content: f64, scroll: f64, active: bool) {
     let area = track.h() as f64;
     if content <= area || area <= 0.0 {
         return;
@@ -113,8 +113,9 @@ pub(super) fn draw_vbar(g: &G, track: R, content: f64, scroll: f64, active: bool
     let thumb_h = ((area / content) * area).max(g.px(24.0) as f64).min(area);
     let max_scroll = content - area;
     let ty = track.t as f64 + (scroll / max_scroll) * (area - thumb_h);
-    let w = if active { g.px(6.0) } else { g.px(3.0) };
-    g.round(R::new(track.r - w - g.px(2.0), ty as i32, track.r - g.px(2.0), (ty + thumb_h) as i32), g.px(2.0), Some(g.th.dim.lerp(g.th.bg, if active { 0.0 } else { 0.35 })), None);
+    let rc = winrust_common::ui::chrome::scroll_indicator(track.r, ty as i32, (ty + thumb_h) as i32, g.dpi());
+    let r = R::new(rc.left, rc.top, rc.right, rc.bottom);
+    g.round(r, r.w(), if active { g.th.text } else { g.th.dim }, None);
 }
 
 /// Splits a horizontal header line `[l, r)` between a left title and a right label without needless ellipsis.
@@ -221,6 +222,8 @@ mod tests {
             rd: 0.0,
             wr: 0.0,
             ms: 0.0,
+            queue_len: 0.0,
+            split_io: 0.0,
             s_active: Default::default(),
             s_rd: Default::default(),
             s_wr: Default::default(),
@@ -374,8 +377,8 @@ mod tests {
                 let ch = px(win_h - 39.0);
                 let nav_w = px(if nav_open { NAV_W_OPEN } else { NAV_W });
                 let body = R::new(nav_w, px(BAND_H), cw, ch);
-                let list_w = px(268.0).min((body.w() / 3).max(px(200.0)));
-                let vp = R::new(body.l + list_w + px(24.0), body.t + px(16.0), body.r - px(24.0), body.b - px(12.0));
+                let list_w = px(tok::SIDE as f64).min((body.w() / 3).max(px(200.0)));
+                let vp = R::new(body.l + list_w + px(24.0), body.t + px(8.0), body.r - px(24.0), body.b - px(12.0));
 
                 for &kind in &kinds {
                     let pl = perf_layout(vp, scale, perf_metrics(&d, kind));
@@ -418,9 +421,9 @@ mod tests {
         d.series.cores = vec![VecDeque::new(); 8];
         let pairs = |items: &[PerfItem]| items.iter().map(|i| i.stats.len() + i.facts.len()).sum::<usize>();
         let full = perf_items(&d);
-        // CPU 6+8, memory 6+6, two disks 4+5, two adapters 2+3, two GPUs 4+5
-        assert_eq!(pairs(&full), 72);
-        assert_eq!(pairs(&perf_items_for(&d, Some(PerfKind::Disk(1)))), 9);
+        // CPU 6+8, memory 6+6, two disks 6+6, two adapters 2+3, two GPUs 4+5
+        assert_eq!(pairs(&full), 78);
+        assert_eq!(pairs(&perf_items_for(&d, Some(PerfKind::Disk(1)))), 12);
         for sel in perf_kinds(&d) {
             let part = perf_items_for(&d, Some(sel));
             assert_eq!(part.len(), full.len());

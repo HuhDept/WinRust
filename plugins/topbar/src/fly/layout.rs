@@ -109,12 +109,12 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
             BT_DEVS.with_borrow(|devs| {
                 for (i, &(t, b)) in rows.iter().enumerate() {
                     v.push((r(12, t, w - 12, b), Act::BtDev(i)));
-                    if devs.get(i).is_some_and(|d| d.connected) {
+                    if devs.get(i).is_some_and(|d| d.connected && bt_toggleable(d)) {
                         v.push((r(w - 12 - 108, t + 14, w - 24, b - 14), Act::BtOff(i)));
                     }
                 }
             });
-            let hdr = detail_header::detail_header_rects(w, detail_header::bt_back(), false, BT_ON.get() == Some(true));
+            let hdr = detail_header::detail_header_rects(w, detail_header::bt_back(), false, BT_ON.get().is_some());
             if let Some([l, t, ri, b]) = hdr.back { v.push((r(l, t, ri, b), Act::BtBack)); }
             v.push((r(hdr.switch[0], hdr.switch[1], hdr.switch[2], hdr.switch[3]), Act::BtSwitch));
             if let Some([l, t, ri, b]) = hdr.scan { v.push((r(l, t, ri, b), Act::BtScan)); }

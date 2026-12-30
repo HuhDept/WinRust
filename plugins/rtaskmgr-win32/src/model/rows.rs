@@ -90,6 +90,7 @@ pub(super) fn proc_row(d: &Data, key: String, depth: u8, name: String, members: 
         tip: tip_for(members, members.len() > 1),
         pids: members.iter().map(|p| p.pid).collect(),
         header: false,
+        boost_state: None,
         aux: String::new(),
     }
 }

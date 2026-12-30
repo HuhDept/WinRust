@@ -275,12 +275,23 @@ pub(crate) unsafe fn click_group(wins: &[HWND]) -> bool {
     }
 }
 
+/// `dwExtraInfo` tag for `topbar`'s own `SendInput` capability probe (must not clear `WIN_ALONE`).
+pub(crate) const PROBE_TAG: usize = 0x5752_5442;
+/// `dwExtraInfo` tag for `topbar`'s own synthetic `SendInput` / `keybd_event` keys so `kb_hook` skips them (#3816).
+pub(crate) const SYNTH_TAG: usize = 0x5752_5453;
+
+/// Maps an unspecified `0` tag to `SYNTH_TAG` so every `topbar`-emitted synthetic key carries an explicit
+/// `dwExtraInfo` marker (leaving `0` / untagged exclusively for external injected input in `kb_hook`).
+pub(crate) fn synth_tag(tag: usize) -> usize {
+    if tag == 0 { SYNTH_TAG } else { tag }
+}
+
 pub(crate) fn key_input(vk: u16, flags: u32, tag: usize) -> INPUT {
     let mut i: INPUT = unsafe { zeroed() };
     i.r#type = INPUT_KEYBOARD;
     i.Anonymous.ki.wVk = vk;
     i.Anonymous.ki.dwFlags = flags;
-    i.Anonymous.ki.dwExtraInfo = tag;
+    i.Anonymous.ki.dwExtraInfo = synth_tag(tag);
     i
 }
 
@@ -295,6 +306,6 @@ pub(crate) unsafe fn tap_e8(tag: usize) -> bool {
 /// SendInput call, so no real key lands in between. false = Windows took nothing or only a part.
 pub(crate) unsafe fn masked_release(vk: u16, extended: bool) -> bool {
     let up = KEYEVENTF_KEYUP | if extended { KEYEVENTF_EXTENDEDKEY } else { 0 };
-    let v = [key_input(0xE8, 0, 0), key_input(0xE8, KEYEVENTF_KEYUP, 0), key_input(vk, up, 0)];
+    let v = [key_input(0xE8, 0, SYNTH_TAG), key_input(0xE8, KEYEVENTF_KEYUP, SYNTH_TAG), key_input(vk, up, SYNTH_TAG)];
     SendInput(v.len() as u32, v.as_ptr(), size_of::<INPUT>() as i32) == v.len() as u32
 }

@@ -184,6 +184,6 @@ unsafe fn cancel_check() {
     if !CANCEL_FRESH.replace(false) {
         return; // this press already sent its Esc
     }
-    keybd_event(VK_ESCAPE as u8, 0, 0, 0);
-    keybd_event(VK_ESCAPE as u8, 0, KEYEVENTF_KEYUP, 0);
+    keybd_event(VK_ESCAPE as u8, 0, 0, SYNTH_TAG);
+    keybd_event(VK_ESCAPE as u8, 0, KEYEVENTF_KEYUP, SYNTH_TAG);
 }

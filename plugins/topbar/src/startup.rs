@@ -49,7 +49,7 @@ pub(super) fn run() {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             touchpad::give_back(); system_theme::restore(); // a killed bar left Windows' swipes or tray theme changed
             barmon::apply();
-            restore_taskbar();
+            restore_taskbar(); tiler::restore();
             announce(); // a killed bar took its tray icons with it; apps re-register with explorer
             return;
         }

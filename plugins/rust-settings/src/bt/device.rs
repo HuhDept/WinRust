@@ -72,6 +72,7 @@ pub fn pair(id: String, done: fn()) {
     std::thread::spawn(move || {
         let mut paired = false;
         let msg = (|| -> windows::core::Result<String> {
+            if !crate::com::hold_mta() { return Err(windows::core::Error::from_hresult(windows::Win32::Foundation::CO_E_NOTINITIALIZED)); }
             let info = match scan::found(&id) {
                 Some(d) => d,
                 None => DeviceInformation::CreateFromIdAsync(&HSTRING::from(&id))?.join()?,
@@ -108,6 +109,7 @@ pub fn pair(id: String, done: fn()) {
         })()
         .unwrap_or_else(|e| tf!("Не удалось сопрячь: {}", "Could not pair: {}", ar: "تعذر الاقتران: {}", ja: "ペアリングできませんでした: {}", pt: "Não foi possível parear: {}", zh: "无法配对：{}", es: "No se pudo emparejar: {}", de: "Koppeln nicht möglich: {}", fr: "Impossible d’associer : {}", tr: "Eşleştirilemedi: {}", tw: "無法配對：{}", uk: "Не вдалося створити пару: {}", pl: "Nie udało się sparować: {}", e.message()));
         PIN_SHOWN.store(false, Relaxed);
+        if paired { scan::fold(); }
         end(&id, Some(msg), done, |s| {
             if paired && let Some(i) = s.nearby.iter().position(|d| d.id == id) {
                 let d = s.nearby.remove(i);

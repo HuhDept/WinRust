@@ -82,9 +82,9 @@ pub(super) unsafe fn alt_tab(back: bool, by_row: bool) {
         }
         // Filtering preserves z-order within each tier. Only query topmost styles for
         // windows that made the grid, then move overlays behind normal windows (#549).
-        let with_topmost: Vec<_> = v.iter().map(|&w| (w, GetWindowLongW(w, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0)).collect();
-        v = recent::order(&with_topmost, front);
-        SW.set((v, if n == 1 { 0 } else if back { n - 1 } else { 1 }));
+        v = recent::live_order(&v, front);
+        let desktop = recent::apply_desktop(&mut v, front);
+        SW.set((v, if back { n - 1 } else { usize::from(n > 1 && !desktop) }));
         SW_MON.set(mon);
         // a game in mouse-look clips the pointer to a pixel at its center and re-clips it while it keeps the focus, so the
         // pointer snaps back the moment it leaves the cards. Take the focus (as the system switcher does) so the game lets

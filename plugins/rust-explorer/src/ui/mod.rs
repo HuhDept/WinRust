@@ -68,7 +68,7 @@ pub(crate) use status::margin_dirty;
 pub use status::{paint_status, status_dirty};
 pub use tips::{dismiss_tip};
 pub(crate) use tips::*;
-pub use nav_pins::{HOME_ROW, nav_at, nav_hot, nav_pin_hot, nav_pin_zone, nav_refresh, nav_refresh_pins, nav_window, onedrive, onedrive_hidden, pin_action, save_pin, save_pin_place, set_onedrive_hidden};
+pub use nav_pins::{HOME_ROW, nav_at, nav_hot, nav_pin_hot, nav_pin_zone, nav_refresh, nav_refresh_pins, nav_window, onedrive_roots, onedrive_hidden, is_automatic_onedrive_row, pin_action, save_pin, save_pin_place, set_onedrive_hidden};
 pub(crate) use nav_pins::*;
 pub use drives::{command_row, FAVORITES, MAPDRIVE, drive_rows, drive_text, nav_dirty, nav_path};
 pub(crate) use drives::*;

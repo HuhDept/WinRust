@@ -26,7 +26,7 @@ mod scan;
 pub use device::{connect, pair, unpair};
 pub use list::{Dev, Doing, Search, unpaired};
 use list::{low_energy, merge};
-pub use scan::{fold, stop, unfold};
+pub use scan::{find, fold, picker_open, stop};
 
 #[derive(Default, Clone)]
 pub struct State {
@@ -71,6 +71,7 @@ fn with<T>(f: impl FnOnce(&mut State) -> T) -> Option<T> {
 }
 
 fn radios() -> Vec<Radio> {
+    if !crate::com::hold_mta() { return Vec::new(); }
     let _ = Radio::RequestAccessAsync().and_then(|a| a.join());
     Radio::GetRadiosAsync().and_then(|a| a.join()).map(|v| v.into_iter().collect()).unwrap_or_default()
 }
@@ -100,6 +101,7 @@ fn read_in_thread(done: fn(), mut asked: bool) {
     std::thread::spawn(move || {
         loop {
             if read() || asked {
+                scan::start_if_ready(crate::ping_page);
                 done();
             }
             let Ok(mut r) = READER.lock() else { return };
@@ -119,18 +121,18 @@ fn read() -> bool {
     let bt: Vec<_> = rs.iter().filter(|r| is_bluetooth(r)).collect();
     let bt_on = (!bt.is_empty()).then(|| bt.iter().any(|r| r.State().is_ok_and(|s| s == RadioState::On)));
     let air = (!rs.is_empty()).then(|| rs.iter().all(|r| r.State().is_ok_and(|s| s != RadioState::On)));
-    let paired = if bt_on == Some(true) {
-        paired()
-    } else {
-        fold(); // switched off: a list left open would come back empty, without a search
-        vec![]
-    };
+    let paired = if bt_on == Some(true) { paired() } else { vec![] };
     with(|s| {
-        let new = Some(s.changes) == before && (s.bt != bt_on || s.air != air || s.paired != paired);
-        if new {
+        if Some(s.changes) != before { return false; }
+        let changed = s.bt != bt_on || s.air != air || s.paired != paired;
+        if changed {
             (s.bt, s.air, s.paired) = (bt_on, air, paired);
         }
-        new
+        if bt_on != Some(true) && !matches!(s.search, Search::Folded | Search::Waiting) {
+            scan::wait_for_radio(s);
+            return true;
+        }
+        changed
     }) == Some(true)
 }
 
@@ -171,17 +173,19 @@ fn low_energy_filter(paired: bool) -> windows::core::Result<HSTRING> {
     BluetoothLEDevice::GetDeviceSelectorFromPairingState(paired)
 }
 
-/// A listed device; None for one without a name, or a beacon in range that cannot be paired.
+/// A controller can advertise its address before Windows resolves its name. Never list anonymous LE beacons.
 fn read_dev(d: &DeviceInformation, paired: bool) -> Option<Dev> {
-    let (id, name) = (d.Id().ok()?.to_string(), d.Name().ok()?.to_string());
-    let beacon = || low_energy(&id) && prop(d, CAN_PAIR).and_then(|v| v.GetBoolean().ok()) == Some(false);
-    if name.trim().is_empty() || !paired && beacon() {
+    let (id, mut name) = (d.Id().ok()?.to_string(), d.Name().ok()?.to_string());
+    if !paired && low_energy(&id) && prop(d, CAN_PAIR).and_then(|v| v.GetBoolean().ok()) == Some(false) {
         return None;
     }
     let mac = prop(d, ADDRESS).and_then(|v| v.GetString().ok()).and_then(|m| parse_mac(&m.to_string())).map(format_mac).unwrap_or_default();
-    let mut dev = Dev { id, name, mac, ..Dev::default() };
+    if name.trim().is_empty() {
+        if paired || low_energy(&id) || mac.is_empty() { return None; }
+        name.clone_from(&mac);
+    }
+    let mut dev = Dev { id, name, mac, container_id: read_container_id(d), ..Dev::default() };
     if paired {
-        dev.container_id = read_container_id(d);
         let connected = prop(d, CONNECTED).and_then(|v| v.GetBoolean().ok());
         dev.connected = connected == Some(true);
         // Windows left the properties out: ask the device itself
@@ -282,11 +286,13 @@ mod live {
     fn print_nearby() {
         let t0 = *T0.get_or_init(std::time::Instant::now);
         println!("radios: {:?}", radios().iter().map(|r| (r.Kind(), r.State())).collect::<Vec<_>>()); // nothing is found with the radio off
-        scan::scan(|| println!("{:?}: {} listed", T0.get().map(|t| t.elapsed()), state().nearby.len()));
-        while state().search != Search::Ended {
+        read();
+        if state().bt != Some(true) { return; }
+        scan::find(|| println!("{:?}: {} listed", T0.get().map(|t| t.elapsed()), state().nearby.len()));
+        while state().search == Search::Running {
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
-        println!("ended after {:?}", t0.elapsed());
+        println!("{:?} after {:?}", state().search, t0.elapsed());
         for d in state().nearby {
             println!("{d:x?}");
             scan::found(&d.id).iter().for_each(print);

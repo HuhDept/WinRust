@@ -45,7 +45,7 @@ pub(crate) fn classify_shell_outcome(outcome: &sh::Outcome, cut: bool, count: us
 pub(crate) fn delete_to_bin(h: HWND, paths: &[PathBuf], _dir: &Path) -> bool {
     let (done, history) = if paths.iter().any(sh::is_portable) || ask_delete::permanently_deletes(paths) {
         if paths.iter().any(|p| sh::is_portable(p) && p.components().count() <= 2) { return false; }
-        if !ask_delete::confirm_permanent(h, paths) { return false; }
+        if !ask_delete::confirm_permanent(h, paths, false) { return false; }
         let r = jobs::delete_permanent_modal(h as isize, paths);
         if let sh::Outcome::Failed(e) = &r.outcome { warn(h, e); }
         let history = (!r.deleted.is_empty() || matches!(r.outcome, sh::Outcome::Done))
@@ -82,18 +82,27 @@ fn recycle_paths(h: HWND, paths: &[PathBuf], asked: bool) -> (bool, Option<Histo
 /// Items without a Recycle Bin (portable/MTP, UNC/network, removable drives, or NukeOnDelete volumes) confirm once and delete permanently.
 pub(crate) fn delete_in_background(h: HWND, paths: &[PathBuf]) {
     if paths.iter().any(sh::is_portable) || ask_delete::permanently_deletes(paths) {
-        delete_permanently(h, paths);
+        delete_permanently(h, paths, false);
         return;
     }
     let Some(asked) = ask_delete::confirm(h, paths) else { return };
     if !jobs::recycle_delete(h as isize, paths.to_vec(), asked) { super::run::warn_busy(h); }
 }
 
-/// Permanently deletes `paths` after confirming with the user: uses multi-threaded filesystem removal for local items
-/// and falls back to shell permanent delete for portable/MTP items.
-pub(crate) fn delete_permanently(h: HWND, paths: &[PathBuf]) {
+/// The plain Delete key/menu command: takes the pure `ask_delete::route` decision (#4257).
+pub(crate) fn delete_key(h: HWND, paths: &[PathBuf]) {
+    let portable = paths.iter().any(sh::is_portable);
+    match ask_delete::route(false, ask_delete::delete_permanently_default(), portable) {
+        ask_delete::Route::Permanent => delete_permanently(h, paths, false),
+        ask_delete::Route::Recycle => delete_in_background(h, paths),
+    }
+}
+
+/// Permanently deletes `paths` after the pure `ask_delete::permanent_confirm` decision: uses multi-threaded
+/// filesystem removal for local items and falls back to shell permanent delete for portable/MTP items.
+pub(crate) fn delete_permanently(h: HWND, paths: &[PathBuf], shift: bool) {
     if paths.iter().any(|p| sh::is_portable(p) && p.components().count() <= 2) { return; }
-    if ask_delete::confirm_permanent(h, paths) {
+    if ask_delete::confirm_permanent(h, paths, shift) {
         let started = if paths.iter().all(|p| p.has_root() && exact::symlink_metadata(p).is_ok()) {
             jobs::delete(h as isize, paths.to_vec())
         } else {
@@ -179,4 +188,3 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 }
-

@@ -100,11 +100,11 @@ pub(crate) unsafe fn clear_below_rows(list: HWND, dc: HDC, cr: RECT, count: isiz
 }
 
 /// The name a details row shows for `name`: of a search hit, which is an absolute path, only the file name.
-pub(crate) fn row_title(name: &str, drives: bool) -> String {
+pub(crate) fn row_title(name: &str, drives: bool, is_dir: bool) -> String {
     if drives { return drive_text(name, 0); }
     let p = Path::new(name);
     let file = if p.is_absolute() { p.file_name().map(|n| n.to_string_lossy()) } else { None };
-    crate::shown_name(file.as_deref().unwrap_or(name), false)
+    crate::shown_name(file.as_deref().unwrap_or(name), false, is_dir)
 }
 
 /// Width of the usage bar in This PC's "Free space" column.
@@ -262,7 +262,7 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             let (f_name, f_det) = list_fonts();
             SetBkMode(dc, TRANSPARENT as i32);
             let of = SelectObject(dc, f_name as HFONT);
-            let shown = row_title(&name, drives);
+            let shown = row_title(&name, drives, is_dir);
             if EDIT_ROW.get() == i as isize {
                 let er = EDIT_RECT.get();
                 let frame = rc(er.left - sc(5), er.top - sc(3), er.right + sc(5), er.bottom + sc(3));

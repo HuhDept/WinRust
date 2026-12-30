@@ -129,7 +129,7 @@ pub(super) fn fast_poll_ime(layout: HKL, label_shown: bool) -> bool {
 pub(crate) unsafe fn sync_poll_rate(bar: HWND) {
     let target = lang_target();
     let layout = GetKeyboardLayout(input_thread(target));
-    let shown = opt(Opt::NoLang) == 0 || mac_dock();
+    let shown = opt(Opt::NoLang) == 0;
     let ms = poll_ms(fast_poll_ime(layout, shown), drop_target::drag_active());
     if LANG_POLL.replace(ms) != ms {
         SetTimer(bar, LANG_TIMER, ms, None);
@@ -203,7 +203,7 @@ pub(crate) unsafe fn lang_ready(bar: HWND) {
     };
     let target = lang_target();
     let layout = GetKeyboardLayout(input_thread(target));
-    let shown = opt(Opt::NoLang) == 0 || mac_dock();
+    let shown = opt(Opt::NoLang) == 0;
     let ms = poll_ms(fast_poll_ime(layout, shown), drop_target::drag_active());
     if LANG_POLL.replace(ms) != ms {
         SetTimer(bar, LANG_TIMER, ms, None);

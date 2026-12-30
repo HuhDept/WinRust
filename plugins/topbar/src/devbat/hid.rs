@@ -21,9 +21,9 @@ unsafe fn hid_paths() -> Vec<(String, Vec<u16>)> {
 struct Hid(HANDLE);
 
 impl Hid {
-    unsafe fn open(path: &[u16]) -> Option<Hid> {
-        let h = unsafe { CreateFileW(path.as_ptr(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, null(), OPEN_EXISTING, FILE_FLAG_OVERLAPPED, null_mut()) };
-        (h != INVALID_HANDLE_VALUE).then_some(Hid(h))
+    unsafe fn open(path: &[u16], access: u32) -> Option<Hid> {
+        let h = unsafe { CreateFileW(path.as_ptr(), access, FILE_SHARE_READ | FILE_SHARE_WRITE, null(), OPEN_EXISTING, FILE_FLAG_OVERLAPPED, null_mut()) };
+        (h != INVALID_HANDLE_VALUE).then(|| Hid(h))
     }
     unsafe fn write(&self, b: &[u8]) -> bool {
         unsafe { self.io(b.as_ptr().cast_mut(), b.len(), true) }.is_some()
@@ -59,27 +59,28 @@ impl Drop for Hid {
 
 /// The devices that keep their level to themselves: a DualSense, a Logitech mouse or keyboard on a receiver (HID++), a
 /// SteelSeries Arctis Nova 7 headset on its dongle.
-pub(super) unsafe fn hid_devices(skip_dualsense: bool) -> Vec<Dev> {
+pub(super) unsafe fn hid_devices() -> Vec<Dev> {
     let paths = unsafe { hid_paths() };
     let mut out = Vec::new();
+    let read_write = GENERIC_READ | GENERIC_WRITE;
     for (s, path) in &paths {
-        if !skip_dualsense && s.contains("054c") && ["0ce6", "0df2"].iter().any(|p| s.contains(&format!("pid&{p}")) || s.contains(&format!("pid_{p}"))) {
-            if let Some(pct) = unsafe { Hid::open(path).and_then(|h| read_dualsense(&h)) } {
-                out.push(Dev { name: if s.contains("0df2") { "DualSense Edge" } else { "DualSense" }.into(), pct, glyph: "\u{E7FC}" });
+        if s.contains("054c") && ["pid&0ce6", "pid_0ce6", "pid&0df2", "pid_0df2"].iter().any(|p| s.contains(p)) {
+            if let Some((pct, charging)) = unsafe { Hid::open(path, GENERIC_READ).and_then(|h| read_dualsense(&h)) } {
+                out.push(Dev { name: if s.contains("0df2") { "DualSense Edge" } else { "DualSense" }.into(), pct, charging, glyph: "\u{E7FC}" });
             }
         }
         // the receiver's HID++ pair: short reports (0x10) go out on Col01, the long answers (0x11) come back on Col02
         if s.contains("vid_046d") && s.contains("&mi_02&col01") {
             let long = paths.iter().find(|(l, _)| hidpp_pair(s, l));
-            if let (Some(short), Some(long)) = (unsafe { Hid::open(path) }, long.and_then(|(_, l)| unsafe { Hid::open(l) })) {
+            if let (Some(short), Some(long)) = (unsafe { Hid::open(path, read_write) }, long.and_then(|(_, l)| unsafe { Hid::open(l, read_write) })) {
                 // shortcut: device slots 1..=2 only (one mouse, maybe a keyboard); a Unifying receiver with more is rare
                 out.extend((1..=2).filter_map(|dev| unsafe { logitech(&short, &long, dev) }));
             }
         }
         // shortcut: only the Arctis Nova 7 Gen 2 (1038:227E) is checked; other Arctis models answer other commands
         if s.contains("vid_1038&pid_227e&mi_03") {
-            if let Some(pct) = unsafe { Hid::open(path).and_then(|h| read_arctis(&h)) } {
-                out.push(Dev { name: "Arctis Nova 7".into(), pct, glyph: "\u{E7F6}" });
+            if let Some(pct) = unsafe { Hid::open(path, read_write).and_then(|h| read_arctis(&h)) } {
+                out.push(Dev { name: "Arctis Nova 7".into(), pct, charging: false, glyph: "\u{E7F6}" });
             }
         }
     }
@@ -92,19 +93,12 @@ pub(super) fn hidpp_pair(short: &str, long: &str) -> bool {
     long.replace("&col02", "&col01").split('#').nth(1) == short.split('#').nth(1) && inst(long) == inst(short) && long.contains("&col02")
 }
 
-unsafe fn read_dualsense(h: &Hid) -> Option<u8> {
+unsafe fn read_dualsense(h: &Hid) -> Option<(u8, bool)> {
+    // Requesting calibration (feature 0x05) changes the Bluetooth report format for every reader, including games.
+    // Leave that choice to the game. The basic report has no battery; keep Windows' reading if one exists.
     let mut r = [0u8; 128];
-    // Over Bluetooth the pad sends the short report 0x01 (no battery) until its calibration (feature 0x05) is read;
-    // reading it switches the pad to the full report 0x31, as Steam and games do
-    r[0] = 0x05;
-    unsafe { HidD_GetFeature(h.0, r.as_mut_ptr().cast(), 41) };
-    for _ in 0..30 {
-        let n = unsafe { h.read(&mut r) }?;
-        if let Some(p) = battery_of_report(&r[..n]) {
-            return Some(p);
-        }
-    }
-    None
+    let n = unsafe { h.read(&mut r) }?;
+    battery_of_report(&r[..n])
 }
 
 /// One HID++ 2.0 request to device slot `dev` of a receiver and its answer (feature `feat`, function `func`).
@@ -144,7 +138,7 @@ unsafe fn logitech(short: &Hid, long: &Hid, dev: u8) -> Option<Dev> {
     });
     let name = name.filter(|n| !n.is_empty()).unwrap_or_else(|| "Logitech".into());
     let kind = info.and_then(|f| unsafe { hidpp(short, long, dev, f, 2, [0; 3]) }).map(|r| r[4]);
-    Some(Dev { glyph: logitech_glyph(kind).unwrap_or_else(|| glyph(0, &name)), name, pct })
+    Some(Dev { glyph: logitech_glyph(kind).unwrap_or_else(|| glyph(0, &name)), name, pct, charging: false })
 }
 
 /// HID++ getDeviceType: 0 keyboard, 3 mouse, 4 trackpad, 5 trackball, 8 headset, 11/12 joystick/gamepad.
@@ -181,13 +175,15 @@ pub(super) fn arctis_level(r: &[u8]) -> Option<u8> {
     }
 }
 
-/// The level in a DualSense input report: USB 0x01 (64 bytes) or Bluetooth 0x31; low nibble 0..10, high nibble 2 = full.
-pub(super) fn battery_of_report(r: &[u8]) -> Option<u8> {
+/// DualSense (percentage, charging). The high nibble reports charging (1) or full (2), independent of the level.
+pub(super) fn battery_of_report(r: &[u8]) -> Option<(u8, bool)> {
     let b = match (r.first(), r.len()) {
         (Some(0x31), n) if n > 54 => r[54],
-        (Some(0x01), n) if n >= 64 => r[53],
+        (Some(0x01), 64) => r[53], // USB only. Windows can pad a basic Bluetooth report to 78 bytes.
         _ => return None,
     };
-    Some(if b >> 4 == 2 { 100 } else { ((b & 0x0f) * 10 + 5).min(100) })
+    let state = b >> 4;
+    let pct = if state == 2 { 100 } else { ((b & 0x0f) * 10 + 5).min(100) };
+    Some((pct, state == 1))
 }
 

@@ -33,13 +33,76 @@ fn celsius(t: f32) -> String {
     format!("{} °C", dec(t as f64, 0))
 }
 
-fn disk_stats(active: f32, ms: f32, rd: f64, wr: f64) -> Vec<(String, String)> {
+fn disk_stats(active: f32, ms: f32, rd: f64, wr: f64, queue_len: f32, split_io: f32) -> Vec<(String, String)> {
     vec![
-        (t!("Время активности", "Active time", ja: "アクティブな時間", pt: "Tempo ativo", zh: "活动时间", es: "Tiempo activo", de: "Aktive Zeit", fr: "Temps d’activité", tr: "Etkin süre", tw: "作用時間", uk: "Час активності", pl: "Czas aktywności").into(), format!("{:.0}%", active)),
-        (t!("Средний отклик", "Average response time", ja: "平均応答時間", pt: "Tempo médio de resposta", zh: "平均响应时间", es: "Tiempo medio de respuesta", de: "Durchschnittliche Antwortzeit", fr: "Temps de réponse moyen", tr: "Ortalama yanıt süresi", tw: "平均回應時間", uk: "Середній час відгуку", pl: "Średni czas odpowiedzi").into(), tf!("{} мс", "{} ms", ja: "{} ms", pt: "{} ms", zh: "{} ms", es: "{} ms", de: "{} ms", tw: "{} 毫秒", uk: "{} мс", pl: "{} ms", dec(ms as f64, 1))),
-        (t!("Скорость чтения", "Read speed", ja: "読み取り速度", pt: "Velocidade de leitura", zh: "读取速度", es: "Velocidad de lectura", de: "Lesegeschwindigkeit", fr: "Vitesse de lecture", tr: "Okuma hızı", tw: "讀取速度", uk: "Швидкість читання", pl: "Szybkość odczytu").into(), mb_s(rd)),
-        (t!("Скорость записи", "Write speed", ja: "書き込み速度", pt: "Velocidade de gravação", zh: "写入速度", es: "Velocidad de escritura", de: "Schreibgeschwindigkeit", fr: "Vitesse d’écriture", tr: "Yazma hızı", tw: "寫入速度", uk: "Швидкість запису", pl: "Szybkość zapisu").into(), mb_s(wr)),
+        (t!("Время активности", "Active time", ar: "وقت النشاط", ja: "アクティブな時間", pt: "Tempo ativo", zh: "活动时间", cs: "Aktivní čas", es: "Tiempo activo", de: "Aktive Zeit", fr: "Temps d’activité", tr: "Etkin süre", tw: "作用時間", ko: "활성 시간", uk: "Час активності", pl: "Czas aktywności").into(), format!("{:.0}%", active)),
+        (t!("Средний отклик", "Average response time", ar: "متوسط وقت الاستجابة", ja: "平均応答時間", pt: "Tempo médio de resposta", zh: "平均响应时间", cs: "Průměrná doba odezvy", es: "Tiempo medio de respuesta", de: "Durchschnittliche Antwortzeit", fr: "Temps de réponse moyen", tr: "Ortalama yanıt süresi", tw: "平均回應時間", ko: "평균 응답 시간", uk: "Середній час відгуку", pl: "Średni czas odpowiedzi").into(), tf!("{} мс", "{} ms", ar: "{} ms", ja: "{} ms", pt: "{} ms", zh: "{} ms", cs: "{} ms", es: "{} ms", de: "{} ms", fr: "{} ms", tr: "{} ms", tw: "{} 毫秒", ko: "{} ms", uk: "{} мс", pl: "{} ms", dec(ms as f64, 1))),
+        (t!("Скорость чтения", "Read speed", ar: "سرعة القراءة", ja: "読み取り速度", pt: "Velocidade de leitura", zh: "读取速度", cs: "Rychlost čtení", es: "Velocidad de lectura", de: "Lesegeschwindigkeit", fr: "Vitesse de lecture", tr: "Okuma hızı", tw: "讀取速度", ko: "읽기 속도", uk: "Швидкість читання", pl: "Szybkość odczytu").into(), mb_s(rd)),
+        (t!("Скорость записи", "Write speed", ar: "سرعة الكتابة", ja: "書き込み速度", pt: "Velocidade de gravação", zh: "写入速度", cs: "Rychlost zápisu", es: "Velocidad de escritura", de: "Schreibgeschwindigkeit", fr: "Vitesse d’écriture", tr: "Yazma hızı", tw: "寫入速度", ko: "쓰기 속도", uk: "Швидкість запису", pl: "Szybkość zapisu").into(), mb_s(wr)),
+        (t!("Длина очереди", "Avg. queue length", ar: "متوسط طول قائمة الانتظار", ja: "平均キュー長", pt: "Comprimento médio da fila", zh: "平均队列长度", cs: "Průměrná délka fronty", es: "Cola promedio", de: "Durchschn. Warteschlange", fr: "Longueur moy. de file", tr: "Ort. kuyruk uzunluğu", tw: "平均佇列長度", ko: "평균 큐 길이", uk: "Довжина черги", pl: "Śr. długość kolejki").into(), dec(queue_len as f64, 2)),
+        (t!("Разделённый I/O", "Split I/O", ar: "إدخال/إخراج مقسّم", ja: "分割 I/O", pt: "E/S dividida", zh: "拆分 I/O", cs: "Rozdělené I/O", es: "E/S divididas", de: "Geteilte E/A", fr: "E/S fractionnées", tr: "Bölünmüş G/Ç", tw: "分割 I/O", ko: "분할 I/O", uk: "Розділений I/O", pl: "Podzielone I/O").into(), tf!("{}/с", "{}/s", ar: "{}/ث", ja: "{}/秒", pt: "{}/s", zh: "{}/秒", cs: "{}/s", es: "{}/s", de: "{}/s", fr: "{}/s", tr: "{}/sn", tw: "{}/秒", ko: "{}/초", uk: "{}/с", pl: "{}/s", dec(split_io as f64, 1))),
     ]
+}
+
+fn saturation_text(active: f32, ms: f32, queue_len: f32, pages_per_sec: f64, mem_pct: f32, has_pagefile: bool) -> String {
+    use crate::perf::{DiskSaturation, classify_saturation};
+    let idle_pct = (100.0 - active).clamp(0.0, 100.0);
+    match classify_saturation(active, ms, queue_len, pages_per_sec, mem_pct, has_pagefile) {
+        DiskSaturation::PagingThrash => tf!(
+            "Подкачка ОЗУ↔диск ({:.0} стр./с)",
+            "RAM↔Disk paging ({:.0} pages/s)",
+            ar: "تبديل الذاكرة↔القرص ({:.0} صفحة/ث)",
+            ja: "RAM↔ディスク ページング ({:.0} ページ/秒)",
+            pt: "Paginação RAM↔disco ({:.0} pág./s)",
+            zh: "内存↔磁盘分页 ({:.0} 页/秒)",
+            cs: "Stránkování RAM↔disk ({:.0} str./s)",
+            es: "Paginación RAM↔disco ({:.0} pág./s)",
+            de: "RAM↔Datenträger-Auslagerung ({:.0} Seiten/s)",
+            fr: "Pagination RAM↔disque ({:.0} pages/s)",
+            tr: "RAM↔disk sayfalama ({:.0} sayfa/sn)",
+            tw: "記憶體↔磁碟分頁 ({:.0} 頁/秒)",
+            ko: "RAM↔디스크 페이징 ({:.0} 페이지/초)",
+            uk: "Підкачка ОЗП↔диск ({:.0} стор./с)",
+            pl: "Stronicowanie RAM↔dysk ({:.0} str./s)",
+            pages_per_sec
+        ),
+        DiskSaturation::Saturated => tf!(
+            "Перегружен (простой {:.0}%)",
+            "Saturated ({:.0}% idle)",
+            ar: "مشبع (خمول {:.0}%)",
+            ja: "飽和状態 (アイドル {:.0}%)",
+            pt: "Saturado ({:.0}% ocioso)",
+            zh: "已饱和（空闲 {:.0}%）",
+            cs: "Přetížen (nečinnost {:.0}%)",
+            es: "Saturado ({:.0}% inactivo)",
+            de: "Überlastet ({:.0} % Leerlauf)",
+            fr: "Saturé ({:.0} % inactif)",
+            tr: "Doygun (%{:.0} boşta)",
+            tw: "已飽和（閒置 {:.0}%）",
+            ko: "포화 상태 (유휴 {:.0}%)",
+            uk: "Перевантажено (простій {:.0}%)",
+            pl: "Przeciążony ({:.0}% bezczynności)",
+            idle_pct
+        ),
+        DiskSaturation::Normal => tf!(
+            "В норме (простой {:.0}%)",
+            "Normal ({:.0}% idle)",
+            ar: "طبيعي (خمول {:.0}%)",
+            ja: "正常 (アイドル {:.0}%)",
+            pt: "Normal ({:.0}% ocioso)",
+            zh: "正常（空闲 {:.0}%）",
+            cs: "V normě (nečinnost {:.0}%)",
+            es: "Normal ({:.0}% inactivo)",
+            de: "Normal ({:.0} % Leerlauf)",
+            fr: "Normal ({:.0} % inactif)",
+            tr: "Normal (%{:.0} boşta)",
+            tw: "正常（閒置 {:.0}%）",
+            ko: "정상 (유휴 {:.0}%)",
+            uk: "У нормі (простій {:.0}%)",
+            pl: "W normie ({:.0}% bezczynności)",
+            idle_pct
+        ),
+    }
 }
 
 fn group_title(pool: &PoolState) -> String {
@@ -70,17 +133,19 @@ pub(super) fn disk_item<'a>(d: &'a Data, i: usize, pool_idx: Option<usize>, colo
         (k, b) => format!("{k} ({b})"),
     };
     let title = disk_title(dk.number, dk.letters.trim());
-    let system = dk.letters.to_uppercase().contains("C:");
     let temp = d.disk_temps.get(&dk.number).copied().map(celsius);
     let mut facts = if !full {
         vec![]
     } else {
+        let system = dk.letters.to_uppercase().contains("C:");
+        let has_pagefile = crate::hw::has_page_file(&dk.letters) || pool_idx.is_some_and(|p| crate::hw::has_page_file(&d.pools[p].letters));
         vec![
             (t!("Ёмкость:", "Capacity:", ja: "容量:", pt: "Capacidade:", zh: "容量：", es: "Capacidad:", de: "Kapazität:", fr: "Capacité\u{00A0}:", tr: "Kapasite:", tw: "容量：", uk: "Ємність:", pl: "Pojemność:").into(), gb(info.capacity.max(dk.formatted))),
             (t!("Форматированный объём:", "Formatted:", ja: "フォーマット済み:", pt: "Formatada:", zh: "已格式化：", es: "Formateado:", de: "Formatiert:", fr: "Formaté\u{00A0}:", tr: "Biçimlendirilmiş:", tw: "已格式化：", uk: "Відформатований обсяг:", pl: "Sformatowano:").into(), gb(dk.formatted)),
             (t!("Системный диск:", "System disk:", ja: "システム ディスク:", pt: "Disco do sistema:", zh: "系统盘：", es: "Disco del sistema:", de: "Systemdatenträger:", fr: "Disque système\u{00A0}:", tr: "Sistem diski:", tw: "系統磁碟：", uk: "Системний диск:", pl: "Dysk systemowy:").into(), if system { t!("Да", "Yes", ja: "はい", pt: "Sim", zh: "是", es: "Sí", de: "Ja", fr: "Oui", tr: "Evet", tw: "是", uk: "Так", pl: "Tak") } else { t!("Нет", "No", ja: "いいえ", pt: "Não", zh: "否", es: "No", de: "Nein", fr: "Non", tr: "Hayır", tw: "否", uk: "Ні", pl: "Nie") }.into()),
-            (t!("Файл подкачки:", "Page file:", ja: "ページ ファイル:", pt: "Arquivo de paginação:", zh: "页面文件：", es: "Archivo de paginación:", de: "Auslagerungsdatei:", fr: "Fichier d’échange\u{00A0}:", tr: "Sayfalama dosyası:", tw: "分頁檔：", uk: "Файл підкачки:", pl: "Plik stronicowania:").into(), if crate::hw::has_page_file(&dk.letters) || pool_idx.is_some_and(|p| crate::hw::has_page_file(&d.pools[p].letters)) { t!("Да", "Yes", ja: "はい", pt: "Sim", zh: "是", es: "Sí", de: "Ja", fr: "Oui", tr: "Evet", tw: "是", uk: "Так", pl: "Tak") } else { t!("Нет", "No", ja: "いいえ", pt: "Não", zh: "否", es: "No", de: "Nein", fr: "Non", tr: "Hayır", tw: "否", uk: "Ні", pl: "Nie") }.into()),
+            (t!("Файл подкачки:", "Page file:", ja: "ページ ファイル:", pt: "Arquivo de paginação:", zh: "页面文件：", es: "Archivo de paginación:", de: "Auslagerungsdatei:", fr: "Fichier d’échange\u{00A0}:", tr: "Sayfalama dosyası:", tw: "分頁檔：", uk: "Файл підкачки:", pl: "Plik stronicowania:").into(), if has_pagefile { t!("Да", "Yes", ja: "はい", pt: "Sim", zh: "是", es: "Sí", de: "Ja", fr: "Oui", tr: "Evet", tw: "是", uk: "Так", pl: "Tak") } else { t!("Нет", "No", ja: "いいえ", pt: "Não", zh: "否", es: "No", de: "Nein", fr: "Non", tr: "Hayır", tw: "否", uk: "Ні", pl: "Nie") }.into()),
             (t!("Тип:", "Type:", ja: "種類:", pt: "Tipo:", zh: "类型：", es: "Tipo:", de: "Typ:", fr: "Type\u{00A0}:", tr: "Tür:", tw: "類型：", uk: "Тип:", pl: "Typ:").into(), kind_txt.clone()),
+            (t!("Состояние:", "Status:", ar: "الحالة:", ja: "状態:", pt: "Status:", zh: "状态：", cs: "Stav:", es: "Estado:", de: "Status:", fr: "État\u{00A0}:", tr: "Durum:", tw: "狀態：", ko: "상태:", uk: "Стан:", pl: "Stan:").into(), saturation_text(dk.active, dk.ms, dk.queue_len, d.sample.mem_pages_per_sec, d.mem_pct, has_pagefile)),
         ]
     };
     if full {
@@ -102,7 +167,7 @@ pub(super) fn disk_item<'a>(d: &'a Data, i: usize, pool_idx: Option<usize>, colo
         big_title: title,
         device: model,
         stats: if !full { vec![] } else {
-            let mut stats = disk_stats(dk.active, dk.ms, dk.rd, dk.wr);
+            let mut stats = disk_stats(dk.active, dk.ms, dk.rd, dk.wr, dk.queue_len, dk.split_io);
             stats.extend(temp.map(|t| (t!("Температура", "Temperature", ar: "درجة الحرارة", ja: "温度", pt: "Temperatura", zh: "温度", cs: "Teplota", ko: "온도", tw: "溫度", uk: "Температура", es: "Temperatura", fr: "Température", de: "Temperatur", tr: "Sıcaklık", pl: "Temperatura").into(), t)));
             stats
         },
@@ -139,6 +204,7 @@ pub(super) fn pool_item<'a>(d: &'a Data, p: usize, color: Rgb, full: bool) -> Pe
             (t!("Форматированный объём:", "Formatted:", ja: "フォーマット済み:", pt: "Formatada:", zh: "已格式化：", es: "Formateado:", de: "Formatiert:", fr: "Formaté\u{00A0}:", tr: "Biçimlendirilmiş:", tw: "已格式化：", uk: "Відформатований обсяг:", pl: "Sformatowano:").into(), gb(pool.capacity)),
             (t!("Свободно:", "Free space:", ja: "空き領域:", pt: "Espaço livre:", zh: "可用空间：", cs: "Volné místo:", es: "Espacio libre:", de: "Freier Speicher:", fr: "Espace libre\u{00A0}:", tr: "Boş alan:", tw: "可用空間：", ko: "사용 가능한 공간:", uk: "Вільно:", pl: "Wolne miejsce:").into(), gb(pool.free)),
             (t!("Тип:", "Type:", ja: "種類:", pt: "Tipo:", zh: "类型：", es: "Tipo:", de: "Typ:", fr: "Type\u{00A0}:", tr: "Tür:", tw: "類型：", uk: "Тип:", pl: "Typ:").into(), model.clone()),
+            (t!("Состояние:", "Status:", ar: "الحالة:", ja: "状態:", pt: "Status:", zh: "状态：", cs: "Stav:", es: "Estado:", de: "Status:", fr: "État\u{00A0}:", tr: "Durum:", tw: "狀態：", ko: "상태:", uk: "Стан:", pl: "Stan:").into(), saturation_text(pool.active, pool.ms, pool.queue_len, d.sample.mem_pages_per_sec, d.mem_pct, crate::hw::has_page_file(&pool.letters))),
             (t!("Диски в пуле:", "Member disks:", ja: "メンバー ディスク:", pt: "Discos membros:", zh: "成员磁盘：", cs: "Členské disky:", es: "Discos miembros:", de: "Mitgliedsdatenträger:", fr: "Disques membres\u{00A0}:", tr: "Üye diskler:", tw: "成員磁碟：", ko: "구성원 디스크:", uk: "Диски в пулі:", pl: "Dyski w puli:").into(), summary),
         ];
         if pool.layout.is_some() {
@@ -162,7 +228,7 @@ pub(super) fn pool_item<'a>(d: &'a Data, p: usize, color: Rgb, full: bool) -> Pe
         layout: GLayout::Stack,
         big_title: title,
         device: model,
-        stats: if !full { vec![] } else { disk_stats(pool.active, pool.ms, pool.rd, pool.wr) },
+        stats: if !full { vec![] } else { disk_stats(pool.active, pool.ms, pool.rd, pool.wr, pool.queue_len, pool.split_io) },
         stat_cols: 2,
         facts,
         thumb: None,
@@ -187,6 +253,8 @@ mod tests {
             rd: 0.0,
             wr: 0.0,
             ms: 0.0,
+            queue_len: 0.0,
+            split_io: 0.0,
             s_active: VecDeque::from([active]),
             s_rd: VecDeque::from([0.0]),
             s_wr: VecDeque::from([0.0]),
@@ -207,7 +275,7 @@ mod tests {
         assert_eq!(p.big_title, p.title);
         assert_eq!(p.device, format!("2 × {model}"));
         assert_eq!(p.line1, p.device);
-        assert_eq!(p.facts.len(), 6);
+        assert_eq!(p.facts.len(), 7);
         assert_eq!(perf_metrics(&d, p.kind), p.metrics());
         assert_eq!(items[3].facts.last().unwrap().1, p.title);
         d.disks[1].info.model = "Other_Model".into();
@@ -226,7 +294,7 @@ mod tests {
         let (nvme, usb) = (&items[2], &items[3]);
         assert_eq!((nvme.line2.as_str(), usb.line2.as_str()), ("12% (47 °C)", "0%"));
         assert_eq!(nvme.stats.last().unwrap(), &("Температура".to_string(), "47 °C".to_string()));
-        assert_eq!((nvme.stats.len(), usb.stats.len()), (5, 4));
+        assert_eq!((nvme.stats.len(), usb.stats.len()), (7, 6));
         for i in [nvme, usb] {
             assert_eq!(perf_metrics(&d, i.kind), i.metrics());
         }
@@ -254,6 +322,8 @@ mod tests {
             rd: 100.0 * 1_048_576.0,
             wr: 25.0 * 1_048_576.0,
             ms: 6.5,
+            queue_len: 1.2,
+            split_io: 4.0,
             s_active: VecDeque::from([70.0]),
             s_rd: VecDeque::from([100.0]),
             s_wr: VecDeque::from([25.0]),
@@ -322,5 +392,36 @@ mod tests {
     fn pool_title_handles_lettered_and_letterless_pools() {
         assert_eq!(pool_title("H:"), "Пул (H:)");
         assert_eq!(pool_title(""), "Пул");
+    }
+
+    #[test]
+    fn disk_view_shows_queue_split_and_saturation_without_idle_false_positives() {
+        let mut d = Data::new(crate::store::Settings::default());
+        d.mem_pct = 85.0;
+        d.sample.mem_pages_per_sec = 40.0;
+        let pf_letter = ["C:", "D:", "E:", "F:"].into_iter().find(|l| crate::hw::has_page_file(l));
+        let busy_letter = pf_letter.unwrap_or("C:");
+        let idle_letter = if busy_letter == "D:" { "E:" } else { "D:" };
+        let mut busy = mk_disk(0, busy_letter, "WDC_HDD", 1000, 75.0);
+        busy.ms = 30.0; // 0.03 * 40 = 1.2 > 0.1 and active > 15% -> PagingThrash when pagefile is on this disk
+        busy.queue_len = 2.45;
+        busy.split_io = 11.2;
+        let mut idle = mk_disk(1, idle_letter, "WDC_BACKUP", 2000, 2.0);
+        idle.ms = 30.0; // idle disk must remain Normal despite global Pages/sec = 40
+        d.disks = vec![busy, idle];
+
+        let items = perf_items(&d);
+        let it0 = &items[2];
+        let it1 = &items[3];
+        assert_eq!(it0.stats.len(), 6);
+        assert_eq!(perf_metrics(&d, it0.kind), it0.metrics());
+        assert!(it0.stats.iter().any(|(k, v)| k == "Длина очереди" && v == "2,45"));
+        assert!(it0.stats.iter().any(|(k, v)| k == "Разделённый I/O" && v == "11,2/с"));
+        let expected_busy = if pf_letter.is_some() { "Подкачка ОЗУ↔диск" } else { "Перегружен" };
+        assert!(it0.facts.iter().any(|(k, v)| k == "Состояние:" && v.contains(expected_busy)));
+        assert!(it1.facts.iter().any(|(k, v)| k == "Состояние:" && v.contains("В норме")));
+        assert!(super::saturation_text(75.0, 30.0, 2.45, 40.0, 85.0, true).contains("Подкачка ОЗУ↔диск"));
+        assert!(super::saturation_text(75.0, 30.0, 2.45, 40.0, 85.0, false).contains("Перегружен"));
+        assert!(super::saturation_text(2.0, 30.0, 0.0, 40.0, 85.0, true).contains("В норме"));
     }
 }

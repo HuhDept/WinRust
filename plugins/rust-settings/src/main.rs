@@ -61,6 +61,7 @@ mod topbar_opts;
 mod startmenu_rows; // Start menu appearance switches on Personalization
 mod rows;
 mod deskicon_rows; // desktop-icon switches on the Appearance page
+mod explorer_opts; // file-manager extension and deletion switches shared with rust-explorer
 mod security;
 mod sidebar;
 mod draw;
@@ -156,6 +157,7 @@ fn main() {
     let arg1 = args.get(1).map(String::as_str);
     let start = start_page(arg1);
     let app_query = start_app_query(start, args.get(2).map(String::as_str));
+    let find_bt = start == Some(BT_PAGE) && args.get(2).is_some_and(|a| a == "--find");
     let class = wide("WinRustSettings");
     let apply_ver = arg1.and_then(winrust_common::install::parse_apply_uri);
     let dev_action = arg1.and_then(winrust_common::install::parse_dev_uri);
@@ -169,7 +171,7 @@ fn main() {
             let starting = !h.is_null() && GetLastError() == ERROR_ALREADY_EXISTS;
             let guard = (!h.is_null()).then(|| OwnedHandle::from_raw_handle(h));
             let old = FindWindowW(class.as_ptr(), null());
-            if !old.is_null() && mini::reuse(old, start, app_query.as_deref()) { return; }
+            if !old.is_null() && mini::reuse(old, start, app_query.as_deref(), find_bt) { return; }
             if starting && old.is_null() { return; } // two quick clicks before the first window exists
             guard
         }
@@ -226,6 +228,7 @@ fn main() {
         if !mini::active() { overview::refresh(); bt::refresh(ping); }
         if let Some(page) = start {
             goto(hwnd, page); // reads the page fresh and starts what it needs (a Wi-Fi scan, the Bluetooth lists)
+            if find_bt { find_bluetooth(); }
             if dev_action.is_some() { rows::handle_dev_notice(); }
             if let Some(q) = app_query.as_deref() {
                 apply_app_query(hwnd, q);

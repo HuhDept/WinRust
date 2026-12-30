@@ -41,14 +41,21 @@ pub(super) unsafe fn visible(w: HWND) -> Rect {
     [f.left, f.top, f.right, f.bottom]
 }
 
+/// Window classes excluded from automatic tiling: dialogs (`#32770`) and WSLg / RemoteApp seamless windows
+/// (`RAIL_WINDOW`). Filtering by class avoids `OpenProcess` and keeps full-desktop `msrdc.exe` (AVD/Windows App)
+/// sessions tileable.
+pub(super) fn excluded_class(class: &str) -> bool {
+    class == "#32770" || class.eq_ignore_ascii_case("RAIL_WINDOW")
+}
+
 /// A window of another program that can take any size: not a dialog, an always-on-top overlay or a full screen one.
 pub(super) unsafe fn tileable(w: HWND) -> bool {
-    let mut class = [0u16; 8];
-    let n = GetClassNameW(w, class.as_mut_ptr(), 8).max(0) as usize;
+    let mut class = [0u16; 256];
+    let n = GetClassNameW(w, class.as_mut_ptr(), class.len() as i32).max(0) as usize;
     if IsWindow(w) == 0 || IsWindowVisible(w) == 0 || IsIconic(w) != 0 || IsHungAppWindow(w) != 0
         || GetWindowLongW(w, GWL_STYLE) as u32 & WS_THICKFRAME == 0
         || GetWindowLongW(w, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0
-        || String::from_utf16_lossy(&class[..n]) == "#32770"
+        || excluded_class(&String::from_utf16_lossy(&class[..n]))
         || pid_of(w) == std::process::id()
     {
         return false;
@@ -75,6 +82,23 @@ pub(super) unsafe fn put_now(w: HWND, to: Rect) {
     if let Some(outer) = framed_to(w, to) {
         super::anim::cancel(w);
         super::anim::place(w, outer);
+    }
+}
+
+/// Places multiple windows instantaneously in a deferred batch (on the tiler worker thread).
+pub(super) unsafe fn put_batch(moves: &[(HWND, Rect)]) {
+    let outer: Vec<(HWND, Rect)> = moves.iter().filter_map(|&(w, to)| Some((w, framed_to(w, to)?))).collect();
+    super::anim::place_batch(&outer);
+}
+
+/// Applies a sync relayout: atomic deferred batch when animations are off, animated glides otherwise.
+pub(super) unsafe fn put_moves(moves: &[(HWND, Rect)], opened: Option<HWND>) {
+    if !i18n::motion::enabled() {
+        put_batch(moves);
+        return;
+    }
+    for &(w, to) in moves {
+        if Some(w) == opened { put_now(w, to) } else { put(w, to) }
     }
 }
 
@@ -122,4 +146,70 @@ pub(super) unsafe fn give_back(w: HWND, pid: u32, mut place: WINDOWPLACEMENT) {
     }
     place.flags |= WPF_ASYNCWINDOWPLACEMENT;
     SetWindowPlacement(w, &place);
+}
+
+/// True when a live `topbar` instance owns the single-instance mutex or bar window.
+unsafe fn topbar_running() -> bool {
+    if !FindWindowW(wide("topbar").as_ptr(), null()).is_null() {
+        return true;
+    }
+    let m = windows_sys::Win32::System::Threading::OpenMutexW(0x0010_0000, 0, wide("Local\\topbar-single").as_ptr());
+    if !m.is_null() {
+        CloseHandle(m);
+        return true;
+    }
+    false
+}
+
+/// `--restore`: gives back windows left tiled by a killed bar, reading `%APPDATA%\topbar-tiler.txt`.
+/// No-op when a live bar is running, `%APPDATA%` is unavailable, or no windows were saved.
+pub(crate) unsafe fn restore() {
+    if topbar_running() {
+        return;
+    }
+    let Some(path) = super::store::restore_path(std::env::var_os("APPDATA").as_deref()) else { return };
+    let Ok(text) = std::fs::read_to_string(&path) else { return };
+    let mut saved = super::store::parse(&text);
+    if saved.wins.is_empty() {
+        return;
+    }
+    let _aware = Aware::new();
+    let changed = super::store::retain_wins(&mut saved, |&(w, pid, show, [left, top, right, bottom])| {
+        let hwnd = w as HWND;
+        let live_same_pid = IsWindow(hwnd) != 0 && GetAncestor(hwnd, GA_ROOT) == hwnd && pid_of(hwnd) == pid;
+        if !live_same_pid {
+            return false; // dead or PID-reused: drop
+        }
+        if IsWindowVisible(hwnd) == 0 {
+            return true; // live window skipped (e.g. hidden/minimized to tray): keep its pre-tiling rect
+        }
+        let mut before: WINDOWPLACEMENT = zeroed();
+        before.length = size_of::<WINDOWPLACEMENT>() as u32;
+        before.showCmd = if show == SW_SHOWMAXIMIZED as u32 { SW_SHOWMAXIMIZED as u32 } else { SW_SHOWNORMAL as u32 };
+        before.rcNormalPosition = RECT { left, top, right, bottom };
+        plain_border(hwnd);
+        give_back(hwnd, pid, before);
+        false
+    });
+    if changed {
+        let _ = std::fs::write(&path, super::store::format(&saved));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn excluded_class_rejects_dialogs_and_wslg_rail_windows() {
+        assert!(excluded_class("#32770"));
+        assert!(excluded_class("RAIL_WINDOW"));
+        assert!(excluded_class("rail_window"));
+        assert!(excluded_class("Rail_Window"));
+        // Normal apps and full-desktop msrdc.exe (AVD / Windows App) sessions remain tileable.
+        assert!(!excluded_class("Chrome_WidgetWin_1"));
+        assert!(!excluded_class("TscShellContainerClass"));
+        assert!(!excluded_class("CabinetWClass"));
+        assert!(!excluded_class(""));
+    }
 }

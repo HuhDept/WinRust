@@ -103,7 +103,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             winrust_common::night_light::end_drag();
         }
         if hw == FH.get() {
-            FH.set(null_mut()); RECLAIM_TRIES.set(0);
+            FH.set(null_mut()); RECLAIM_TRIES.set(0); WIFI_RESIZE_UNTIL.set(0);
             START_HW.store(0, Release); READ_TARGET.store(0, Relaxed);
             match FLY.replace(None) {
                 Some(k @ (Kind::Start | Kind::Menu)) => {
@@ -202,6 +202,20 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             ICON_WAIT.set(false);
             if drain_ready_icons() {
                 InvalidateRect(hw, null(), 0);
+            }
+        }
+        WM_TIMER if wp == WIFI_RESIZE_TIMER => {
+            let now = now_ms();
+            let until = WIFI_RESIZE_UNTIL.get();
+            if wifi_resize_deferred(now, until) {
+                SetTimer(hw, WIFI_RESIZE_TIMER, (until - now) as u32, None); // a repeated toggle extended the quiet interval
+            } else {
+                KillTimer(hw, WIFI_RESIZE_TIMER);
+                WIFI_RESIZE_UNTIL.set(0);
+                if k == Kind::Wifi {
+                    resize_state_panel(hw, k);
+                    InvalidateRect(hw, null(), 0);
+                }
             }
         }
         WM_APP_APPS => {

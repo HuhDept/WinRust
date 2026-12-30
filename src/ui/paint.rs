@@ -68,13 +68,15 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         button(&ui, okb, &ok_label, if danger { 2 } else { 0 }, hot(ID_OK));
     }
 
-    // settings panel of a plugin (topbar: the OneDrive icon, rust-search: Windows' own search, wintools: app list)
+    // settings panel of a plugin (topbar: the OneDrive icon, rust-search: Windows' own search and indexing on battery, rust-explorer: logon shell, wintools: app list)
     if let Some(i) = SETTINGS.get() {
         ui.shape([0.0, 0.0, w, WIN_H + 1.0], 0.0, argb(0, 160));
         if PLUGINS[i].name == "wintools" {
             paint_wt_panel(&ui, w, i, hover);
+        } else if PLUGINS[i].name == RUST_EXPLORER {
+            paint_rx_panel(&ui, w, i, hover);
         } else {
-            let two_rows = PLUGINS[i].name == "topbar" && feeds_policy_supported();
+            let two_rows = two_switches(i);
             let (d, _, closeb) = settings_boxes_for(w, two_rows);
             ui.round(d, 4.0, PANEL, BORDER);
             ui.shape([d[0], d[1], d[2], d[1] + 3.0], 0.0, argb(ACCENT, 255));
@@ -95,11 +97,16 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
                 let g2 = [d[0] + 24.0, d[1] + 72.0 + 74.0, d[2] - 24.0, d[1] + 72.0 + 74.0 + 64.0];
                 ui.round(g2, 3.0, inner, inner);
                 let (sw2, t2) = (switch_box_row(w, true, 1), g2[1]);
-                let l2 = t!("Отключить ленту и виджеты Windows", "Disable Windows Feeds / Widgets", es: "Desactivar Noticias y Widgets de Windows", de: "Windows-Feeds / Widgets deaktivieren", fr: "Désactiver les actualités et widgets Windows", ja: "Windows フィード / ウィジェットを無効化", pt: "Desativar Feeds / Widgets do Windows", zh: "禁用 Windows 资讯和小组件", tw: "停用 Windows 資訊和小工具", ko: "Windows 피드 / 위젯 비활성화", uk: "Вимкнути стрічку й віджети Windows", pl: "Wyłącz Wiadomości i widżety Windows", tr: "Windows Akış / Araç Takımlarını kapat", ar: "تعطيل موجز الأخبار والأدوات المصغّرة في Windows");
-                let s2 = t!("Записывает политику HKLM для системы; удаляется при удалении", "Writes a machine-wide HKLM policy; removed on uninstall", es: "Escribe una política HKLM del sistema; se elimina al desinstalar", de: "Schreibt eine systemweite HKLM-Richtlinie; wird bei Deinstallation entfernt", fr: "Écrit une stratégie HKLM système ; supprimée à la désinstallation", ja: "システム全体の HKLM ポリシーを書き込みます（アンインストール時に削除）", pt: "Grava uma política HKLM do sistema; removida na desinstalação", zh: "写入系统级 HKLM 策略；卸载时自动移除", tw: "寫入系統級 HKLM 原則；解除安裝時自動移除", ko: "시스템 전체 HKLM 정책을 기록합니다(제거 시 삭제됨)", uk: "Записує системну політику HKLM; видаляється під час видалення", pl: "Zapisuje systemową zasadę HKLM; usuwana przy odinstalowaniu", tr: "Sistem genelinde HKLM ilkesi yazar; kaldırılınca silinir", ar: "يكتب سياسة HKLM على مستوى النظام؛ تُزال عند إلغاء التثبيت");
+                let (l2, s2, on2) = if PLUGINS[i].name == "rust-search" {
+                    (t!("Приостанавливать индексацию от батареи", "Pause indexing on battery", ar: "إيقاف الفهرسة مؤقتًا عند العمل على البطارية", ja: "バッテリー駆動中は索引作成を一時停止", pt: "Pausar a indexação na bateria", zh: "使用电池时暂停索引", cs: "Pozastavit indexování při napájení z baterie", es: "Pausar la indexación con batería", de: "Indizierung im Akkubetrieb pausieren", fr: "Suspendre l’indexation sur batterie", tr: "Pildeyken dizin oluşturmayı duraklat", tw: "使用電池時暫停索引", ko: "배터리 사용 중 색인 일시 중지", uk: "Призупиняти індексацію від батареї", pl: "Wstrzymuj indeksowanie na baterii"), t!("Поиск работает; индекс обновится при подключении к сети", "Search keeps working; the index catches up when plugged in", ar: "يستمر البحث في العمل؛ يُحدَّث الفهرس عند توصيل الشاحن", ja: "検索は使えます。電源につなぐと索引が更新されます", pt: "A pesquisa continua; o índice é atualizado ao ligar na tomada", zh: "搜索仍可使用；接通电源后索引会更新", cs: "Hledání funguje dál; index se aktualizuje po připojení k síti", es: "La búsqueda sigue funcionando; el índice se actualiza al enchufar", de: "Die Suche läuft weiter; der Index wird am Netzteil aktualisiert", fr: "La recherche continue ; l’index se met à jour une fois branché", tr: "Arama çalışmaya devam eder; dizin prize takınca güncellenir", tw: "搜尋仍可使用；接上電源後索引會更新", ko: "검색은 계속 작동하며 전원을 연결하면 색인이 갱신됩니다", uk: "Пошук працює; індекс оновиться після підключення до мережі", pl: "Wyszukiwanie działa; indeks zaktualizuje się po podłączeniu zasilania"), pause_on_battery())
+                } else {
+                    let l2 = t!("Отключить ленту и виджеты Windows", "Disable Windows Feeds / Widgets", es: "Desactivar Noticias y Widgets de Windows", de: "Windows-Feeds / Widgets deaktivieren", fr: "Désactiver les actualités et widgets Windows", ja: "Windows フィード / ウィジェットを無効化", pt: "Desativar Feeds / Widgets do Windows", zh: "禁用 Windows 资讯和小组件", tw: "停用 Windows 資訊和小工具", ko: "Windows 피드 / 위젯 비활성화", uk: "Вимкнути стрічку й віджети Windows", pl: "Wyłącz Wiadomości i widżety Windows", tr: "Windows Akış / Araç Takımlarını kapat", ar: "تعطيل موجز الأخبار والأدوات المصغّرة في Windows");
+                    let s2 = t!("Записывает политику HKLM для системы; удаляется при удалении", "Writes a machine-wide HKLM policy; removed on uninstall", es: "Escribe una política HKLM del sistema; se elimina al desinstalar", de: "Schreibt eine systemweite HKLM-Richtlinie; wird bei Deinstallation entfernt", fr: "Écrit une stratégie HKLM système ; supprimée à la désinstallation", ja: "システム全体の HKLM ポリシーを書き込みます（アンインストール時に削除）", pt: "Grava uma política HKLM do sistema; removida na desinstalação", zh: "写入系统级 HKLM 策略；卸载时自动移除", tw: "寫入系統級 HKLM 原則；解除安裝時自動移除", ko: "시스템 전체 HKLM 정책을 기록합니다(제거 시 삭제됨)", uk: "Записує системну політику HKLM; видаляється під час видалення", pl: "Zapisuje systemową zasadę HKLM; usuwana przy odinstalowaniu", tr: "Sistem genelinde HKLM ilkesi yazar; kaldırılınca silinir", ar: "يكتب سياسة HKLM على مستوى النظام؛ تُزال عند إلغاء التثبيت");
+                    (l2, s2, feeds_hidden())
+                };
                 ui.text(l2, [g2[0] + 16.0, t2 + 12.0, sw2[0] - 12.0, t2 + 32.0], 14.0, 500, TEXT, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
                 ui.text(s2, [g2[0] + 16.0, t2 + 32.0, sw2[0] - 12.0, t2 + 52.0], 12.0, 400, DIM, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-                switch(&ui, sw2, feeds_hidden(), BUSY.load(Relaxed));
+                switch(&ui, sw2, on2, BUSY.load(Relaxed));
             }
             button(&ui, closeb, t!("Готово", "Done", ar: "تم", ja: "完了", pt: "Concluído", zh: "完成", es: "Listo", de: "Fertig", fr: "Terminé", tr: "Tamamlandı", tw: "完成", uk: "Готово", pl: "Gotowe"), 0, hot(ID_CANCEL));
         }

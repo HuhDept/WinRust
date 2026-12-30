@@ -72,7 +72,7 @@ pub(crate) unsafe fn measure(list: HWND, dc: HDC, drives: bool, keep: bool) {
     ImageList_GetIconSize(himl as _, &mut iw, &mut ih);
     let around = icon_x() + iw + sc(24);
     let names = ST.with_borrow(|st| {
-        longest(st.rows.iter().filter(|r| !r.hdr).take(2000).map(|r| row_title(&r.name, drives)), NAME.map(|w| sc(w) - around), sc(16), |s| label_width(dc, s))
+        longest(st.rows.iter().filter(|r| !r.hdr).take(2000).map(|r| row_title(&r.name, drives, r.dir)), NAME.map(|w| sc(w) - around), sc(16), |s| label_width(dc, s))
     });
     WIDTH.set(wanted(WIDTH.get(), around + names, keep));
 }

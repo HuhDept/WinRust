@@ -146,6 +146,8 @@ pub fn set_titlebar(h: winapi::shared::windef::HWND, th: crate::ui::Theme) {
     // Windows 10 keeps the dark/light fallback when the Windows 11 colour attributes are unsupported.
     winrust_common::style::set_dark_title_bar(h.cast(), th.dark);
     for (attr, value) in [
+        (33, if th.square { 1 } else { 2 }), // DWMWA_WINDOW_CORNER_PREFERENCE
+        (34, th.edge.c()),    // DWMWA_BORDER_COLOR
         (35, th.bg.c()),      // DWMWA_CAPTION_COLOR
         (36, th.text.c()),    // DWMWA_TEXT_COLOR
     ] {

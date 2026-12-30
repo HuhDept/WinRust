@@ -185,6 +185,7 @@ const ROWS: usize = 10;
 const WM_APP_ICON: u32 = WM_APP + 20;
 const ICON_TIMER: usize = 7; // icons that finished loading are shown together, not with a repaint each
 const RECLAIM_TIMER: usize = 8; // reclaims focus from stock Start when it briefly steals activation
+const WIFI_RESIZE_TIMER: usize = 10; // applies a Wi-Fi panel resize deferred after a switch press (#4473)
 const WM_APP_APPS: u32 = WM_APP + 21;
 /// Start's height below its app list: the gap and the power buttons.
 const START_FOOT: i32 = 112;

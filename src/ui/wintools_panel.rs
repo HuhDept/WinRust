@@ -34,11 +34,22 @@ pub(crate) fn wt_pill_box() -> Box4 {
     [b[0] + 10.0, b[3] - 43.0, b[2] - 10.0, b[3] - 23.0]
 }
 
+/// Whether the settings panel of plugin `i` has a second switch.
+pub(crate) fn two_switches(i: usize) -> bool {
+    match PLUGINS[i].name {
+        "rust-search" => true,
+        "topbar" => feeds_policy_supported(),
+        _ => false,
+    }
+}
+
 pub(crate) fn settings_panel_rect(w: f32, i: usize) -> Box4 {
     if PLUGINS[i].name == "wintools" {
         wt_panel_boxes(w).0
+    } else if PLUGINS[i].name == RUST_EXPLORER {
+        rx_panel_boxes(w).0
     } else {
-        settings_boxes_for(w, PLUGINS[i].name == "topbar" && feeds_policy_supported()).0
+        settings_boxes_for(w, two_switches(i)).0
     }
 }
 
@@ -60,7 +71,10 @@ pub(crate) fn hit_settings_panel(w: f32, i: usize, inside: impl Fn(Box4) -> bool
     if PLUGINS[i].name == "wintools" {
         return hit_wt_panel(w, inside);
     }
-    let two_rows = PLUGINS[i].name == "topbar" && feeds_policy_supported();
+    if PLUGINS[i].name == RUST_EXPLORER {
+        return hit_rx_panel(w, inside);
+    }
+    let two_rows = two_switches(i);
     let (_, _, closeb) = settings_boxes_for(w, two_rows);
     if inside(switch_box_row(w, two_rows, 0)) {
         Some(ID_SWITCH)
@@ -78,11 +92,19 @@ pub(crate) unsafe fn click_settings_panel(hwnd: HWND, i: usize, id: usize) {
         if click_wt_panel(id) {
             MSG.lock().unwrap().0.clear();
         }
+    } else if id == ID_SWITCH && PLUGINS[i].name == RUST_EXPLORER {
+        switch_skip_explorer(hwnd);
     } else if id == ID_SWITCH && PLUGINS[i].name == "rust-search" {
         switch_windows_search(hwnd);
     } else if id == ID_SWITCH {
         if let Err(e) = set_od_hidden(!od_hidden()) {
             *MSG.lock().unwrap() = (tf!("Ошибка: {e}", "Error: {e}", ja: "エラー: {e}", pt: "Erro: {e}", zh: "错误：{e}", es: "Error: {e}", de: "Fehler: {e}", fr: "Erreur\u{00a0}: {e}", tr: "Hata: {e}", tw: "錯誤：{e}", uk: "Помилка: {e}", pl: "Błąd: {e}"), false);
+        }
+    } else if id == ID_SWITCH2 && PLUGINS[i].name == "rust-search" {
+        if !BUSY.load(Relaxed) {
+            if let Err(e) = set_pause_on_battery(!pause_on_battery()) {
+                *MSG.lock().unwrap() = (tf!("Ошибка: {e}", "Error: {e}", ja: "エラー: {e}", pt: "Erro: {e}", zh: "错误：{e}", es: "Error: {e}", de: "Fehler: {e}", fr: "Erreur\u{00a0}: {e}", tr: "Hata: {e}", tw: "錯誤：{e}", uk: "Помилка: {e}", pl: "Błąd: {e}"), false);
+            }
         }
     } else if id == ID_SWITCH2 && PLUGINS[i].name == "topbar" {
         if let Err(e) = set_feeds_hidden(!feeds_hidden()) {

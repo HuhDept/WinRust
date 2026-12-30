@@ -232,18 +232,186 @@ pub fn elevated() -> bool {
     }
 }
 
+/// Per-user Winlogon key where an opt-in custom shell (`rs-shell.exe`) may be registered.
+pub const HKCU_WINLOGON: &str = r"HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon";
+
+/// True when a `Winlogon\Shell` value names a program other than `explorer.exe`.
+pub fn is_custom_shell_value(val: &str) -> bool {
+    match split_exe(val) {
+        Some((exe, _)) => !exe.is_empty() && !is_explorer(exe),
+        None => !val.trim().is_empty(),
+    }
+}
+
+/// Restores a temporarily cleared `HKCU\...\Winlogon\Shell` value on drop unless disarmed.
+struct ShellOverrideGuard<R: FnMut(&str, &str)> {
+    saved: Option<(String, String)>,
+    restore: R,
+}
+
+impl<R: FnMut(&str, &str)> ShellOverrideGuard<R> {
+    fn disarm(&mut self) {
+        self.saved = None;
+    }
+}
+
+impl<R: FnMut(&str, &str)> Drop for ShellOverrideGuard<R> {
+    fn drop(&mut self) {
+        if let Some((ty, data)) = self.saved.take() {
+            (self.restore)(&ty, &data);
+        }
+    }
+}
+
+fn start_shell_explorer_with(
+    permanent: bool,
+    read_shell: impl FnOnce() -> Option<(String, String)>,
+    clear_shell: impl FnOnce() -> bool,
+    restore_shell: impl FnMut(&str, &str),
+    kill_runtime: impl FnOnce(),
+    launch_explorer: impl FnOnce() -> bool,
+    wait_for_shell: impl FnOnce(),
+) -> std::io::Result<()> {
+    let mut guard = match read_shell().filter(|(_, data)| is_custom_shell_value(data)) {
+        Some((ty, data)) => {
+            if !clear_shell() {
+                return Err(std::io::Error::other("could not clear custom Winlogon\\Shell"));
+            }
+            Some(ShellOverrideGuard { saved: Some((ty, data)), restore: restore_shell })
+        }
+        None => None,
+    };
+    if permanent {
+        if let Some(g) = guard.as_mut() {
+            g.disarm();
+        }
+    }
+    kill_runtime();
+    if !launch_explorer() {
+        return Err(std::io::Error::other("explorer.exe was not started"));
+    }
+    if guard.is_some() && !permanent {
+        wait_for_shell();
+    }
+    Ok(())
+}
+
+fn start_shell_explorer_inner(permanent: bool) -> std::io::Result<()> {
+    start_shell_explorer_with(
+        permanent,
+        || crate::reg::query_typed(HKCU_WINLOGON, "Shell").ok().flatten(),
+        || crate::reg::delete_value(HKCU_WINLOGON, "Shell"),
+        |ty, data| {
+            let _ = crate::reg::set_str_err(HKCU_WINLOGON, "Shell", data, ty.eq_ignore_ascii_case("REG_EXPAND_SZ"));
+        },
+        // rs-shell's stand-in shell (#242) would keep the shell window and stop Explorer from taking the desktop (#498)
+        || pids("ShellAppRuntime.exe").into_iter().for_each(kill),
+        || crate::launch::executable_args(std::path::Path::new(&crate::launch::system_program("explorer.exe")), &[]),
+        || {
+            let start = std::time::Instant::now();
+            let timeout = std::time::Duration::from_secs(8);
+            while !crate::settings::explorer_shell() && start.elapsed() < timeout {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        },
+    )
+}
+
 /// Starts Explorer as the shell with the user's normal token. From an elevated caller (the installer's uninstall, the bar)
 /// that is the session's own token (`launch`): under the old `runas /trustlevel` one Explorer was a shell that never showed
 /// a Store app, so after uninstalling WinRust Start and Settings did not open until a restart.
+/// When `HKCU\...\Winlogon\Shell` points to a custom shell (e.g. `rs-shell.exe`), clears it temporarily until Explorer
+/// owns `GetShellWindow()` so Windows launches Explorer as the shell rather than a folder window, then restores it.
 pub fn start_shell_explorer() -> std::io::Result<()> {
-    // rs-shell's stand-in shell (#242) would keep the shell window and stop Explorer from taking the desktop (#498)
-    pids("ShellAppRuntime.exe").into_iter().for_each(kill);
-    crate::launch::executable_args(std::path::Path::new(&crate::launch::system_program("explorer.exe")), &[]).then_some(()).ok_or_else(|| std::io::Error::other("explorer.exe was not started"))
+    start_shell_explorer_inner(false)
+}
+
+/// Starts Explorer as the shell and leaves `HKCU\...\Winlogon\Shell` cleared when a custom shell was configured, so a
+/// failing shell supervisor does not loop on the next sign-in.
+pub fn start_shell_explorer_fallback() -> std::io::Result<()> {
+    start_shell_explorer_inner(true)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{is_folder_host_cmdline, is_shell_cmdline};
+    use super::{is_custom_shell_value, is_folder_host_cmdline, is_shell_cmdline, start_shell_explorer_with};
+    use std::cell::RefCell;
+
+    #[test]
+    fn detects_custom_winlogon_shell_values() {
+        assert!(!is_custom_shell_value(""));
+        assert!(!is_custom_shell_value("   "));
+        assert!(!is_custom_shell_value("explorer.exe"));
+        assert!(!is_custom_shell_value(r"C:\Windows\EXPLORER.EXE"));
+        assert!(!is_custom_shell_value(r#""C:\Windows\explorer.exe" /NoUACCheck"#));
+        assert!(is_custom_shell_value(r"C:\Program Files\rust-explorer\rs-shell.exe"));
+        assert!(is_custom_shell_value(r#""C:\Program Files\rust-explorer\rs-shell.exe""#));
+        assert!(is_custom_shell_value("rs-shell.exe"));
+    }
+
+    #[test]
+    fn start_shell_explorer_skips_registry_guard_when_no_custom_shell() {
+        let log = RefCell::new(Vec::<String>::new());
+        start_shell_explorer_with(
+            false,
+            || Some(("REG_SZ".into(), "explorer.exe".into())),
+            || { log.borrow_mut().push("clear".into()); true },
+            |_, _| log.borrow_mut().push("restore".into()),
+            || log.borrow_mut().push("kill".into()),
+            || { log.borrow_mut().push("launch".into()); true },
+            || log.borrow_mut().push("wait".into()),
+        ).unwrap();
+        assert_eq!(*log.borrow(), vec!["kill", "launch"]);
+    }
+
+    #[test]
+    fn start_shell_explorer_clears_waits_and_restores_custom_shell() {
+        let log = RefCell::new(Vec::<String>::new());
+        start_shell_explorer_with(
+            false,
+            || Some(("REG_SZ".into(), r"C:\Program Files\rust-explorer\rs-shell.exe".into())),
+            || { log.borrow_mut().push("clear".into()); true },
+            |ty, data| log.borrow_mut().push(format!("restore:{ty}:{data}")),
+            || log.borrow_mut().push("kill".into()),
+            || { log.borrow_mut().push("launch".into()); true },
+            || log.borrow_mut().push("wait".into()),
+        ).unwrap();
+        assert_eq!(
+            *log.borrow(),
+            vec!["clear", "kill", "launch", "wait", r"restore:REG_SZ:C:\Program Files\rust-explorer\rs-shell.exe"]
+        );
+    }
+
+    #[test]
+    fn start_shell_explorer_restores_custom_shell_on_launch_error() {
+        let log = RefCell::new(Vec::<String>::new());
+        let err = start_shell_explorer_with(
+            false,
+            || Some(("REG_EXPAND_SZ".into(), r"C:\Shell\rs-shell.exe".into())),
+            || { log.borrow_mut().push("clear".into()); true },
+            |ty, data| log.borrow_mut().push(format!("restore:{ty}:{data}")),
+            || log.borrow_mut().push("kill".into()),
+            || { log.borrow_mut().push("launch".into()); false },
+            || log.borrow_mut().push("wait".into()),
+        );
+        assert!(err.is_err());
+        assert_eq!(*log.borrow(), vec!["clear", "kill", "launch", r"restore:REG_EXPAND_SZ:C:\Shell\rs-shell.exe"]);
+    }
+
+    #[test]
+    fn start_shell_explorer_fallback_keeps_custom_shell_cleared() {
+        let log = RefCell::new(Vec::<String>::new());
+        start_shell_explorer_with(
+            true,
+            || Some(("REG_SZ".into(), r"C:\Program Files\rust-explorer\rs-shell.exe".into())),
+            || { log.borrow_mut().push("clear".into()); true },
+            |_, _| log.borrow_mut().push("restore".into()),
+            || log.borrow_mut().push("kill".into()),
+            || { log.borrow_mut().push("launch".into()); true },
+            || log.borrow_mut().push("wait".into()),
+        ).unwrap();
+        assert_eq!(*log.borrow(), vec!["clear", "kill", "launch"]);
+    }
 
     #[test]
     fn only_a_bare_explorer_is_the_shell() {

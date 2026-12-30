@@ -65,11 +65,10 @@ pub(super) unsafe fn place(hwnd: HWND) {
     // and left a staircase (#349), so the pill is only for Windows 10, which has no DWM rounding.
     // The glass style cuts its own corners into the picture (liquid.rs), so Windows must not round the window as well:
     // its smaller rounding and the shadow that comes with it showed as a faint second outline around the dock's ends.
-    let corner: i32 = if mac() || (dock() && style().square()) { 1 } else if dock() { 2 } else { 0 }; // DWMWA_WINDOW_CORNER_PREFERENCE: square / round / default
-    let dwm = DwmSetWindowAttribute(hwnd, 33, &corner as *const i32 as _, 4) == 0;
+    let dwm = dock_corner(hwnd);
     mac_glass(hwnd);
     liquid::aside(hwnd, mac_dock());
-    SetWindowRgn(hwnd, if bar_needs_rgn(dock(), mac(), style().square(), dwm) { CreateRoundRectRgn(0, 0, w + 1, bar_h() + 1, bar_h(), bar_h()) } else { null_mut() }, 1);
+    dock_region(hwnd, w, bar_h(), dwm);
     if vert() {
         SetWindowPos(hwnd, HWND_TOPMOST, bar_x(), my, bar_h(), cy, SWP_NOACTIVATE | SWP_NOZORDER);
     } else {
@@ -82,6 +81,23 @@ pub(super) unsafe fn place(hwnd: HWND) {
     if old != mon || old_own != (own[0], own[1], own[2], own[3]) {
         tray::appbar::notify_all();
     }
+}
+
+/// Asks DWM for the corners of a bar: round for the floating dock. False on Windows 10, which rounds none.
+unsafe fn dock_corner(hwnd: HWND) -> bool {
+    let corner: i32 = if mac() || (dock() && style().square()) { 1 } else if dock() { 2 } else { 0 }; // DWMWA_WINDOW_CORNER_PREFERENCE: square / round / default
+    DwmSetWindowAttribute(hwnd, 33, &corner as *const i32 as _, 4) == 0
+}
+
+/// Cuts the pill out of a dock `w` x `h` px that DWM does not round, and takes the region off every other bar.
+unsafe fn dock_region(hwnd: HWND, w: i32, h: i32, dwm: bool) {
+    SetWindowRgn(hwnd, if bar_needs_rgn(dock(), mac(), style().square(), dwm) { CreateRoundRectRgn(0, 0, w + 1, h + 1, h, h) } else { null_mut() }, 1);
+}
+
+/// The main dock's corners on another monitor's bar, `w` x `h` real pixels.
+pub(crate) unsafe fn round_dock(hwnd: HWND, w: i32, h: i32) {
+    let dwm = dock_corner(hwnd);
+    dock_region(hwnd, w, h, dwm);
 }
 
 /// Legacy `SHAppBarMessage` positioning (used when WinSnap is off or Explorer rejects direct registration).

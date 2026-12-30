@@ -44,6 +44,7 @@ pub(crate) const RX_FOLDERS: [&str; 3] = [r"HKCU\Software\Classes\Directory\shel
 mod folder_backup;
 mod folder_bindings;
 mod service_trim;
+mod shell_opt_in;
 
 pub(crate) use folder_bindings::rx_folders_bak;
 use folder_bindings::{any_our_winlogon_shell, clear_all_our_winlogon_shells, clear_remaining_our_bindings, clear_user_switches, ensure_user_hive_loaded, export_folder_binding, export_sids, folder_verb_exists, our_folder_binding, restore_folder_bindings};
@@ -51,6 +52,83 @@ use service_trim::{
     apply_service_trim, give_back_services, restore_service_trim, trim_read, trim_registry_error, trim_subkey,
     trim_write,
 };
+use shell_opt_in::{
+    HKCU_WINLOGON, SHELL_FALLBACK_KEY, SHELL_FALLBACK_VAL, SKIP_EXPLORER_KEY, SKIP_EXPLORER_VAL,
+    expanded_shell_path, should_apply_shell_opt_in, should_skip_uninstall,
+};
+
+pub(crate) fn rx_journal() -> Result<Journal, String> {
+    Journal::open(RUST_EXPLORER, Vec::new)
+}
+
+fn fallback_key_for_session() -> String {
+    match init() {
+        Ok(s) => i18n::reg::for_user(SHELL_FALLBACK_KEY, &s.sid),
+        Err(_) => SHELL_FALLBACK_KEY.to_string(),
+    }
+}
+
+/// Opt-in advanced setting: skip launching Windows Explorer at logon via `HKCU\...\Winlogon\Shell`. Off by default,
+/// and treated as off if `rs-shell`'s crash-loop fallback disarmed the shell for this user.
+pub(crate) fn skip_explorer_shell() -> bool {
+    if i18n::reg::get_dword(SKIP_EXPLORER_KEY, SKIP_EXPLORER_VAL) != Some(1) {
+        return false;
+    }
+    i18n::reg::get_dword(&fallback_key_for_session(), SHELL_FALLBACK_VAL) != Some(1)
+}
+
+/// Toggles the opt-in `HKCU\...\Winlogon\Shell` setting. When `rust-explorer` is already installed, applies or reverts
+/// it immediately through `Journal` (honoring GPO) and switches between direct Winlogon shell and `rs-overlay` task.
+pub(crate) fn set_skip_explorer_shell(on: bool) -> Result<(), String> {
+    let session_sid = init()?.sid.as_str();
+    let gpo_managed = winrust_common::policy::shell_is_gpo_managed(&winrust_common::policy::read_shell_policy());
+    if on && gpo_managed {
+        return Err(t!(
+            "оболочка задана политикой (GPO): изменить Winlogon\\Shell нельзя",
+            "the shell is set by policy (GPO): Winlogon\\Shell cannot be changed",
+            ja: "シェルはポリシー (GPO) で管理されているため、Winlogon\\Shell を変更できません",
+            pt: "o shell é gerenciado por política (GPO): não é possível alterar Winlogon\\Shell",
+            zh: "shell 受策略 (GPO) 管理：无法更改 Winlogon\\Shell",
+            cs: "shell je řízen zásadou (GPO): Winlogon\\Shell nelze změnit",
+            es: "el shell está administrado por política (GPO): no se puede cambiar Winlogon\\Shell",
+            de: "die Shell wird per Richtlinie (GPO) verwaltet: Winlogon\\Shell kann nicht geändert werden",
+            fr: "l’interpréteur est géré par stratégie (GPO)\u{00a0}: impossible de modifier Winlogon\\Shell",
+            tr: "kabuk ilke (GPO) tarafından yönetiliyor: Winlogon\\Shell değiştirilemez",
+            tw: "殼層受原則 (GPO) 管理：無法變更 Winlogon\\Shell",
+            ko: "셸이 정책(GPO)으로 관리되고 있어 Winlogon\\Shell을 변경할 수 없습니다",
+            uk: "оболонку задано політикою (GPO): змінити Winlogon\\Shell не можна",
+            ar: "الصدفة مُدارة بالنهج (GPO): لا يمكن تغيير Winlogon\\Shell",
+            pl: "powłoka jest zarządzana przez zasady (GPO): nie można zmienić Winlogon\\Shell"
+        ).into());
+    }
+    let fb_key = i18n::reg::for_user(SHELL_FALLBACK_KEY, session_sid);
+    if on {
+        let _ = reg_del_val(&fb_key, SHELL_FALLBACK_VAL);
+    }
+    let sh = rx_dir().join("rs-shell.exe");
+    if sh.is_file() {
+        let saved_sid = winrust_common::reg::get_text(RX_STATE, RX_USER_SID);
+        let sid = folder_backup::resolve_target_sid(saved_sid.as_deref(), &export_sids(), Some(session_sid))
+            .ok_or_else(mismatched_exports_msg)?;
+        ensure_user_hive_loaded(&sid)?;
+        let j = rx_journal()?;
+        let run_key = i18n::reg::for_user(RUN_KEY, &sid);
+        if should_apply_shell_opt_in(on, gpo_managed) {
+            let wl_key = i18n::reg::for_user(HKCU_WINLOGON, &sid);
+            let sh_path = expanded_shell_path(&rx_dir())?;
+            j.set_reg(&wl_key, "Shell", "REG_SZ", &sh_path)?;
+            // Do not let the overlay logon task race Winlogon's direct rs-shell launch for the supervisor mutex.
+            let _ = crate::task::delete("rs-overlay");
+            let _ = reg_del_val(&run_key, "rs-overlay");
+        } else {
+            j.give_back()?;
+            let _ = crate::task::Task { name: "rs-overlay", exe: &sh, args: "--overlay", user: Some(&sid), highest: false, when: crate::task::When::Logon }.register();
+        }
+    }
+    reg_add_dword(SKIP_EXPLORER_KEY, SKIP_EXPLORER_VAL, u32::from(on))?;
+    log(&format!("rust-explorer: {SKIP_EXPLORER_VAL}={}", on as u8));
+    Ok(())
+}
 
 pub(crate) fn rx_lnk() -> PathBuf {
     program_data().join(r"plugin-launcher\rs-overlay.lnk")
@@ -178,18 +256,37 @@ pub(crate) fn rx_install() -> Result<(), String> {
         }
         // A logon task starts the overlay right at sign-in; Explorer runs the Run key only after its own startup delay (~20 s of
         // plain Windows on screen). Limited run level: the shell side must never run elevated. Fallback: the Run key.
+        // When the opt-in custom Winlogon\Shell mode is active, skip the overlay task so it never races Winlogon's rs-shell.exe.
         let run_key = i18n::reg::for_user(RUN_KEY, sid);
         let switch_key = i18n::reg::for_user(RX_SWITCH, sid);
-        let task_ok = crate::task::Task { name: "rs-overlay", exe: &sh, args: "--overlay", user: Some(sid), highest: false, when: crate::task::When::Logon }.register().is_ok();
-        if task_ok {
+        let gpo_managed = winrust_common::policy::shell_is_gpo_managed(&winrust_common::policy::read_shell_policy());
+        let custom_shell = should_apply_shell_opt_in(skip_explorer_shell(), gpo_managed);
+        let task_ok = if custom_shell {
+            let _ = crate::task::delete("rs-overlay");
             let _ = reg_del_val(&run_key, "rs-overlay");
+            false
         } else {
-            WARN.lock().unwrap().push(t!("задача rs-overlay не создана: запуск через Run, с задержкой Windows", "rs-overlay task was not created: it starts via Run, with a Windows startup delay", ar: "لم تُنشأ مهمة rs-overlay: فهي تبدأ عبر Run، مع تأخير بدء تشغيل Windows", ja: "rs-overlay タスクを作成できませんでした: Windows の起動遅延付きで Run 経由で起動します", pt: "a tarefa rs-overlay não foi criada: ela inicia pelo Run, com o atraso de inicialização do Windows", zh: "rs-overlay 计划任务未创建：它将通过 Run 启动，会有 Windows 启动延迟", es: "no se creó la tarea rs-overlay: se inicia mediante Run, con el retraso de inicio de Windows", de: "Aufgabe rs-overlay wurde nicht erstellt: Sie startet über Run, mit Windows-Startverzögerung", fr: "la tâche rs-overlay n’a pas été créée : elle démarre via Run, avec un délai au démarrage de Windows", tr: "rs-overlay görevi oluşturulmadı: Bu görev, “Çalıştır” üzerinden başlatılıyor ve Windows’un açılışında bir gecikme yaşanıyor", tw: "未建立 rs-overlay 排程工作：它將透過 Run 機碼啟動，並會有 Windows 啟動延遲", uk: "завдання rs-overlay не створено: запуск через Run, із затримкою Windows", pl: "nie utworzono zadania rs-overlay: uruchamia się przez Run, z opóźnieniem startowym Windows").into());
-            reg_add_str(&run_key, "rs-overlay", &format!("\"{}\" --overlay", sh.display()))?;
-        }
+            let ok = crate::task::Task { name: "rs-overlay", exe: &sh, args: "--overlay", user: Some(sid), highest: false, when: crate::task::When::Logon }.register().is_ok();
+            if ok {
+                let _ = reg_del_val(&run_key, "rs-overlay");
+            } else {
+                WARN.lock().unwrap().push(t!("задача rs-overlay не создана: запуск через Run, с задержкой Windows", "rs-overlay task was not created: it starts via Run, with a Windows startup delay", ar: "لم تُنشأ مهمة rs-overlay: فهي تبدأ عبر Run، مع تأخير بدء تشغيل Windows", ja: "rs-overlay タスクを作成できませんでした: Windows の起動遅延付きで Run 経由で起動します", pt: "a tarefa rs-overlay não foi criada: ela inicia pelo Run, com o atraso de inicialização do Windows", zh: "rs-overlay 计划任务未创建：它将通过 Run 启动，会有 Windows 启动延迟", es: "no se creó la tarea rs-overlay: se inicia mediante Run, con el retraso de inicio de Windows", de: "Aufgabe rs-overlay wurde nicht erstellt: Sie startet über Run, mit Windows-Startverzögerung", fr: "la tâche rs-overlay n’a pas été créée : elle démarre via Run, avec un délai au démarrage de Windows", tr: "rs-overlay görevi oluşturulmadı: Bu görev, “Çalıştır” üzerinden başlatılıyor ve Windows’un açılışında bir gecikme yaşanıyor", tw: "未建立 rs-overlay 排程工作：它將透過 Run 機碼啟動，並會有 Windows 啟動延遲", uk: "завдання rs-overlay не створено: запуск через Run, із затримкою Windows", pl: "nie utworzono zadania rs-overlay: uruchamia się przez Run, z opóźnieniem startowym Windows").into());
+                reg_add_str(&run_key, "rs-overlay", &format!("\"{}\" --overlay", sh.display()))?;
+            }
+            ok
+        };
         // on by default, but an update keeps the user's choice: turning it off in the gear menu must survive a reinstall
         if first_setup || winrust_common::reg::get_dword(&switch_key, "ReplaceExplorer").is_none() {
             reg_add_dword(&switch_key, "ReplaceExplorer", 1)?;
+        }
+        // Opt-in advanced logon shell (HKCU\...\Winlogon\Shell): recorded in Journal so uninstall restores the exact prior state.
+        let j = rx_journal()?;
+        if custom_shell {
+            let wl_key = i18n::reg::for_user(HKCU_WINLOGON, sid);
+            let sh_path = expanded_shell_path(&rx_dir())?;
+            j.set_reg(&wl_key, "Shell", "REG_SZ", &sh_path)?;
+        } else {
+            j.give_back()?;
         }
         if first_setup || has_snapshot {
             trim_write(AUTO_RESTART_SHELL.target, 0)?;
@@ -229,7 +326,8 @@ pub(crate) fn rx_uninstall() -> Result<(), String> {
         super::owned::remove(&rx_dir(), &tool_files("rust-explorer")?)?;
         return remove_dword(RX_SETUP_PENDING);
     }
-    if !has_snapshot && !rx_dir().join("rust-explorer.exe").is_file() && !rx_leftovers() {
+    let has_journal = program_data().join("plugin-launcher").join(format!("journal-{RUST_EXPLORER}.txt")).is_file();
+    if should_skip_uninstall(has_snapshot, rx_dir().join("rust-explorer.exe").is_file(), has_journal) && !rx_leftovers() {
         return Ok(());
     }
     let service_restore = restore_service_trim();
@@ -248,11 +346,23 @@ pub(crate) fn rx_uninstall() -> Result<(), String> {
     let session_sid = init().ok().map(|s| s.sid.as_str());
     let target_sid = folder_backup::resolve_target_sid(saved_sid.as_deref(), &exports, session_sid);
     if let Some(ref sid) = target_sid {
+        let _ = ensure_user_hive_loaded(sid);
         clear_user_switches(sid);
     }
+    // Stop the logon task first, then restore HKCU\...\Winlogon\Shell before launching Explorer so Explorer comes back as the shell, not a folder window.
     let _ = crate::task::stop("rs-overlay");
     let _ = crate::task::delete("rs-overlay");
-    let shell_restore = clear_all_our_winlogon_shells();
+    let j = rx_journal();
+    let journal_restore = match &j {
+        Ok(j) => j.give_back(),
+        Err(e) => Err(e.clone()),
+    };
+    let clear_restore = clear_all_our_winlogon_shells();
+    let shell_restore = match (journal_restore, clear_restore) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Err(e), Ok(())) | (Ok(()), Err(e)) => Err(e),
+        (Err(e1), Err(e2)) => Err(format!("{e1}; {e2}")),
+    };
     let mut skip_sids = exports;
     let folder_restore = match backup_probe {
         Err(e) => Err(e),
@@ -280,7 +390,7 @@ pub(crate) fn rx_uninstall() -> Result<(), String> {
         let _ = run("taskkill", &["/f", "/im", n]);
     }
     winrust_common::settings::ensure_explorer_shell();
-    // Hand back the shell even on failure. Keep the executables and snapshots for retry if any restore step failed.
+    // Hand back the shell even on failure. Keep the executables, snapshots and journal for retry if any restore step failed.
     let mut restore_errs = Vec::new();
     for r in [auto_restart_restore.map(|_| ()), shell_restore, folder_restore, service_restore] {
         if let Err(e) = r {
@@ -300,6 +410,9 @@ pub(crate) fn rx_uninstall() -> Result<(), String> {
     let remove_snapshot = reg_del_tree(RX_STATE);
     if has_snapshot || saved_sid.is_some() {
         remove_snapshot?;
+    }
+    if let Ok(j) = j {
+        j.finish_if(!rx_dir().join("rs-shell.exe").is_file());
     }
     Ok(())
 }

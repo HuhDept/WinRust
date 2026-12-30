@@ -133,8 +133,8 @@ pub(crate) unsafe fn show_tip(hwnd: HWND, k: i32) {
     let (x, y) = tip_pos(anchor, (t_w, t_h), area, sc(TIP_GAP));
     TIPTEXT.replace(text);
     SetWindowRgn(tw, CreateRoundRectRgn(0, 0, t_w + 1, t_h + 1, sc(8), sc(8)), 1);
-    SetWindowPos(tw, HWND_TOPMOST, x, y, t_w, t_h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    InvalidateRect(tw, ptr::null(), 1);
+    SetWindowPos(tw, HWND_TOPMOST, x, y, t_w, t_h, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOREDRAW);
+    InvalidateRect(tw, ptr::null(), 0);
 }
 
 /// Floating hint that follows the pointer while a dragged tab is outside the tab bar.
@@ -163,7 +163,7 @@ pub(crate) unsafe fn show_drag_hint(hwnd: HWND, x: i32, y: i32, text: &str) {
         TIPSIZE.set((t_w, t_h));
         TIPTEXT.replace(text.to_owned());
         SetWindowRgn(tw, CreateRoundRectRgn(0, 0, t_w + 1, t_h + 1, sc(8), sc(8)), 1);
-        InvalidateRect(tw, ptr::null(), 1);
+        InvalidateRect(tw, ptr::null(), 0);
     }
     let (t_w, t_h) = TIPSIZE.get();
     let mut pt = POINT { x, y };
@@ -177,7 +177,7 @@ pub(crate) unsafe fn show_drag_hint(hwnd: HWND, x: i32, y: i32, text: &str) {
     };
     let px = (pt.x + sc(16)).clamp(area.left, (area.right - t_w).max(area.left));
     let py = if pt.y + sc(18) + t_h <= area.bottom { pt.y + sc(18) } else { (pt.y - t_h - sc(12)).max(area.top) };
-    SetWindowPos(tw, HWND_TOPMOST, px, py, t_w, t_h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    SetWindowPos(tw, HWND_TOPMOST, px, py, t_w, t_h, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOREDRAW);
 }
 
 /// Hides the toolbar tooltip now (the window went inactive while the pointer still rested on a button).

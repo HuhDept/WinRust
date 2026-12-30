@@ -237,6 +237,7 @@ pub(super) fn search(apps: &[AppEntry], q: &str, uses: impl Fn(&str) -> u32) -> 
         .filter_map(|(i, a)| {
             // a Chinese name's pinyin (full and initials) matches after its own letters
             let s = score_query(&a.lower, &a.initials, &query)
+                .or_else(|| a.aliases.as_ref().and_then(|names| score_query(names, "", &query)))
                 .or_else(|| a.pinyin.iter().filter_map(|(full, ini)| score_query(full, ini, &query)).min().map(|s| s + 4))
                 .or_else(|| if same_layout { None } else { score_query(&a.lower, &a.initials, &fquery).map(|s| s + 4) })
                 .or_else(|| (runs(&a.program, q) || runs(&a.program, &flipped)).then_some(8))?; // after every match by name

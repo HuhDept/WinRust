@@ -3,15 +3,33 @@ use super::*;
 use super::upload::{send};
 use windows::Win32::UI::Shell::FOLDERID_Pictures;
 
-/// PrtSc: the whole desktop (all monitors), saved and copied as the settings say. The system's own capture overlay
-/// (ms-screenclip:) does not come up without explorer as the shell. Returns the saved file's path ("": clipboard only).
-/// `topbar --shot` does the same from a command line.
+/// The rectangle PrtSc captures `(x, y, w, h)` from the virtual desktop and the primary display (#3813).
+/// When primary-only is asked for but the primary's size is unknown, refuse (`None`) rather than capture other screens.
+fn shot_bounds(desktop: [i32; 4], primary: Option<[i32; 4]>, primary_only: bool) -> Option<[i32; 4]> {
+    if primary_only { primary } else { Some(desktop) }
+}
+
+/// Windows' primary display in real pixels from its origin `(0, 0)`, not the monitor the bar is on (#3813).
+/// Invalid dimensions refuse the capture instead of widening it to every monitor.
+fn primary_bounds_of(w: i32, h: i32) -> Option<[i32; 4]> {
+    (w > 0 && h > 0).then_some([0, 0, w, h])
+}
+
+/// PrtSc: the whole desktop (all monitors), saved and copied as the settings say.
+/// The system's own capture overlay (ms-screenclip:) does not come up without explorer as the shell.
+/// Returns the saved file's path ("": clipboard only). `topbar --shot` and the Alt+PrtSc fallback call this.
 pub(crate) unsafe fn screenshot() -> Option<String> {
+    screenshot_scope(false)
+}
+
+/// PrtSc / island button: Windows' primary display only when opted in (#3813), otherwise the whole desktop.
+pub(crate) unsafe fn screenshot_scope(primary_only: bool) -> Option<String> {
     let prev = windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(-4isize as _); // real pixels of every monitor (#77)
-    let (x, y, w, h) = (GetSystemMetrics(76), GetSystemMetrics(77), GetSystemMetrics(78), GetSystemMetrics(79)); // virtual screen
-    let bmp = copy_screen(x, y, w, h);
+    let desktop = [GetSystemMetrics(76), GetSystemMetrics(77), GetSystemMetrics(78), GetSystemMetrics(79)]; // virtual screen
+    let primary = primary_bounds_of(GetSystemMetrics(0), GetSystemMetrics(1)); // SM_CXSCREEN, SM_CYSCREEN under PMv2
+    let shot = shot_bounds(desktop, primary, primary_only).map(|[x, y, w, h]| copy_screen(x, y, w, h));
     windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(prev);
-    save_bitmap(bmp?, &window_name(GetForegroundWindow()), false)
+    save_bitmap(shot??, &window_name(GetForegroundWindow()), false)
 }
 
 /// Alt+PrtSc: only the window in front, without its shadow. The whole screen when there is no such window (the desktop).
@@ -240,6 +258,32 @@ unsafe fn webp(bmp: HBITMAP, path: &std::path::Path) -> bool {
     let rgb: Vec<u8> = px.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]).collect();
     let Ok(file) = std::fs::File::create(path) else { return false };
     lines == h && image_webp::WebPEncoder::new(std::io::BufWriter::new(file)).encode(&rgb, w as u32, h as u32, image_webp::ColorType::Rgb8).is_ok()
+}
+
+#[cfg(test)]
+#[test]
+fn shot_bounds_defaults_to_the_whole_desktop_and_never_captures_extra_screens_on_failure() {
+    let desktop = [-1920, 0, 3840, 1080]; // two monitors, one to the left of the primary
+    let primary = Some([0, 0, 1920, 1080]);
+    assert_eq!(shot_bounds(desktop, primary, false), Some(desktop)); // default and --shot: every monitor
+    assert_eq!(shot_bounds(desktop, primary, true), primary); // opt-in: primary display only
+    assert_eq!(shot_bounds(desktop, None, false), Some(desktop)); // window fallback stays whole desktop
+    assert_eq!(shot_bounds(desktop, None, true), None); // invalid primary: refuse, never widen
+}
+
+#[cfg(test)]
+#[test]
+fn primary_bounds_rejects_non_positive_dimensions() {
+    assert_eq!(primary_bounds_of(1920, 1080), Some([0, 0, 1920, 1080]));
+    assert_eq!(primary_bounds_of(0, 1080), None);
+    assert_eq!(primary_bounds_of(1920, -1), None);
+}
+
+#[cfg(test)]
+#[test]
+fn only_prtsc_and_island_use_scoped_capture() {
+    assert!(include_str!("upload.rs").contains("screenshot_scope(prtsc_primary())"));
+    assert!(include_str!("../startup.rs").contains("screenshot();")); // --shot keeps the whole desktop
 }
 
 #[cfg(test)]

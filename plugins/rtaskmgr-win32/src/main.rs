@@ -28,7 +28,6 @@ use model::*;
 use native_windows_gui as nwg;
 use std::{
     cell::{Cell, RefCell},
-    collections::{HashMap, HashSet},
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -82,7 +81,7 @@ fn bring_running_forward(hidden: bool) -> bool {
         if hidden {
             return true; // автозагрузка, а диспетчер уже открыт: второй значок в трее не нужен
         }
-        let title = w(t!("Диспетчер задач", "Task Manager", ar: "إدارة المهام", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", uk: "Диспетчер завдань", pl: "Menedżer zadań"));
+        let title = w(app::frame::title_text());
         let h = FindWindowW(w("NativeWindowsGuiWindow").as_ptr(), title.as_ptr());
         if h.is_null() {
             return false; // окна не нашли (у первой копии другой язык): лучше второе окно, чем никакого
@@ -134,7 +133,7 @@ fn main() {
     // Только один экземпляр: второй запуск (Ctrl+Shift+Esc, ярлык, «Параметры» → автозагрузка) поднимает уже
     // открытое окно. Из автозагрузки — молча выходим, чтобы вход в систему не открывал окно сам.
     // Мьютекс берём после перезапуска с правами администратора: иначе его держал бы промежуточный процесс.
-    let title = t!("Диспетчер задач", "Task Manager", ar: "إدارة المهام", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", uk: "Диспетчер завдань", pl: "Menedżer zadań");
+    let title = app::frame::title_text();
     let restarting = sys::is_admin() && args.first().is_some_and(|a| a == "--restart-admin");
     if !single::claim(restarting) {
         // consumed here too: a flag left behind would keep every later launch hidden
@@ -160,7 +159,8 @@ fn main() {
     nwg::init().expect("не удалось инициализировать Win32");
     let scale = nwg::scale_factor();
     let mut font = nwg::Font::default();
-    nwg::Font::builder().family("Segoe UI").size(17).build(&mut font).unwrap();
+    nwg::Font::builder().family(winrust_common::style::ui_face())
+        .size_absolute(tok::type_scale::BODY.px().round() as u32).build(&mut font).unwrap();
     nwg::Font::set_global_default(Some(font));
 
     store::trim_history(10_080);
@@ -214,33 +214,7 @@ fn main() {
     let mut tray = nwg::TrayNotification::default();
     nwg::TrayNotification::builder().parent(&win).icon(Some(&tray_icon)).tip(Some(t!("Диспетчер задач (Rust)", "Task Manager (Rust)", ar: "إدارة المهام (Rust)", ja: "タスク マネージャー (Rust)", pt: "Gerenciador de Tarefas (Rust)", zh: "任务管理器（Rust）", es: "Administrador de tareas (Rust)", de: "Task-Manager (Rust)", fr: "Gestionnaire des tâches (Rust)", tr: "Görev Yöneticisi (Rust)", tw: "工作管理員（Rust）", uk: "Диспетчер завдань (Rust)", pl: "Menedżer zadań (Rust)"))).build(&mut tray).unwrap();
 
-    let ui = Ui {
-        page,
-        nav_open: false,
-        th: ui::current_theme(true),
-        last_style: winrust_common::style::style(),
-        rows: vec![],
-        sel: None,
-        hold: None,
-        hover_list: false,
-        expanded: HashSet::new(),
-        sorts: HashMap::from([(Page::Processes, (cfg.sort.min(7), cfg.desc))]),
-        search: String::new(),
-        hit: Hit::None,
-        mouse: (0, 0),
-        scroll: 0.0,
-        drag: None,
-        hscroll: 0.0,
-        hdrag: None,
-        perf_sel: draw::PerfKind::Cpu,
-        toast: None,
-        tip: None,
-        lay: None,
-        last_click: None,
-        col_drag: None,
-        head_drag: None,
-        run: false,
-    };
+    let ui = Ui::new(page, &cfg);
     let app = Rc::new(App {
         win,
         search,
@@ -252,7 +226,8 @@ fn main() {
         icon_big,
         data: RefCell::new(Data::new(cfg.clone())),
         ui: RefCell::new(ui),
-        fonts,
+        gdiplus: GdiPlus::start(),
+        fonts: RefCell::new(fonts),
         scale,
         edit_brush: Cell::new(0),
         search_rect: Cell::new(R::new(0, 0, 0, 0)),

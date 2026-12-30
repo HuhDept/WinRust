@@ -28,12 +28,20 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             return 0;
         }
         if m == WM_SETTINGCHANGE && icons_only::reload() { icons_only::apply(h); }
+        if m == WM_SETTINGCHANGE {
+            // Unicode Win32: lParam, when non-null, is a NUL-terminated LPCWSTR.
+            let section = if wp != 0 { None }
+                else if lp == 0 { Some(String::new()) }
+                else { Some(wstr(lp as *const u16)) };
+            if hide_ext::association_setting_change(section.as_deref()) && hide_ext::reload_for_setting_change() { hide_ext::apply(h); }
+        }
         // Explorer can run without topbar. Desktop labels have a separate Windows font.
         let style_changed = m == winrust_common::style::msg()
             || (m == WM_SETTINGCHANGE && (wp == SPI_SETNONCLIENTMETRICS as usize || (desk() && wp == SPI_SETICONTITLELOGFONT as usize)));
         let windows_changed = (m == WM_THEMECHANGED || (m == WM_SETTINGCHANGE && wp == 0))
             && winrust_common::style::refresh_windows_look();
-        if style_changed || windows_changed {
+        let text_changed = !desk() && m == WM_SETTINGCHANGE && text_size::reload();
+        if style_changed || windows_changed || text_changed {
             // the topbar switched the WinRust style or UI font: take it now (the desktop's list keeps its see-through colours)
             if style_changed { ownstyle::load(); winrust_common::style::reload(); }
             menu::invalidate();
@@ -295,5 +303,31 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             WM_DESTROY => { fences::trace("chrome WM_DESTROY (main window destroyed -> quit)"); navigate::zoom::flush_zoom_save(h); ui::smooth_scroll::cancel_all(); wm::NETWORK_NAV.bump(); wm::LISTING.bump(); cancel_dir_sizes(); rowicons::clear_inbox(); listing::pictures::clear_inbox(); listing::pictures::clear_caches(); thumbicons::clear_cache(); if !desk() && GetWindowLongW(h, GWL_STYLE) as u32 & WS_OVERLAPPEDWINDOW != 0 { save_place(h); } clipcue::leave(h); crate::shell_badges::stop(h); shellwin::revoke(); PostQuitMessage(0); 0 }
             _ => DefWindowProcW(h, m, wp, lp),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn setting_change_decodes_utf16_association_sections() {
+        let src = include_str!("mod.rs").split("#[cfg(test)]").next().unwrap_or_default();
+        assert!(src.contains("wstr(lp as *const u16)"), "WM_SETTINGCHANGE must decode LPCWSTR via wstr");
+        assert!(!src.contains("CStr::from_ptr"), "no ANSI CStr decoding in a Unicode process");
+        for (text, want) in [
+            ("ShellState", true),
+            ("Associations", true),
+            (r"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts", true),
+            ("SPI_SETNONCLIENTMETRICS", false),
+            ("WindowsThemeElement", false),
+        ] {
+            let wide: Vec<u16> = text.encode_utf16().chain([0]).collect();
+            let section = wstr(wide.as_ptr());
+            assert_eq!(section, text);
+            assert_eq!(hide_ext::association_setting_change(Some(&section)), want, "{text:?}");
+        }
+        assert!(hide_ext::association_setting_change(Some(""))); // lp == 0
+        assert!(!hide_ext::association_setting_change(None)); // wp != 0
     }
 }

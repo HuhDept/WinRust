@@ -194,9 +194,15 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
         let devs = crate::devbat::list();
         for (slot, d) in st.devs[..st.dev_n].iter().zip(&devs) {
             SelectObject(dc, f_glyph);
-            text(dc, d.glyph, RECT { left: tb.left + slot.glyph, top, right: tb.left + slot.glyph + slot.glyph_w, bottom: bot }, mark, DT_CENTER);
+            let right = tb.left + slot.glyph + slot.glyph_w;
+            text(dc, d.glyph, RECT { left: tb.left + slot.glyph, top, right, bottom: bot }, mark, DT_CENTER);
+            if d.charging {
+                let y = mid - st.wifi.1 / 2;
+                bolt(dc, RECT { left: right, top: y, right: tb.left + slot.pct, bottom: y + st.wifi.1 });
+            }
             SelectObject(dc, f_small);
-            text(dc, &format!("{}%", d.pct), RECT { left: tb.left + slot.pct, top, right: tb.right + sc(40), bottom: bot }, if d.pct <= 15 { BAD } else { ink }, DT_LEFT | DT_NOCLIP);
+            let color = battery_color(d.pct.into(), d.charging, false, ink);
+            text(dc, &format!("{}%", d.pct), RECT { left: tb.left + slot.pct, top, right: tb.right + sc(40), bottom: bot }, color, DT_LEFT | DT_NOCLIP);
         }
     }
     // the bell: lit in the accent with their number when notifications wait
