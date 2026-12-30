@@ -152,6 +152,19 @@ fn our_winlogon_shell(sid: &str) -> bool {
     i18n::reg::get_text(&key, "Shell").is_some_and(|v| folder_backup::is_our_shell_value(&v, &exe))
 }
 
+/// Registers per-user `HKU\<sid>\...\Winlogon\Shell` to `exe` unless another custom shell is already configured.
+/// Returns `Ok(true)` when registered, or `Ok(false)` when an existing third-party shell was preserved.
+pub(super) fn set_user_winlogon_shell(sid: &str, exe: &Path) -> Result<bool, String> {
+    let key = i18n::reg::for_user(USER_WINLOGON_KEY, sid);
+    let exe_str = exe.to_string_lossy();
+    let existing = i18n::reg::get_text(&key, "Shell");
+    if !folder_backup::can_set_winlogon_shell(existing.as_deref(), &exe_str) {
+        return Ok(false);
+    }
+    reg_add_str(&key, "Shell", &exe_str)?;
+    Ok(true)
+}
+
 /// Removes `HKU\<sid>\...\Winlogon\Shell` for every loaded user hive where it points to our `rs-shell.exe`
 /// (left behind if `rs-shell --enable` was used). Another program's custom shell is left untouched.
 pub(super) fn clear_all_our_winlogon_shells() -> Result<(), String> {
