@@ -242,6 +242,7 @@
 "common_lib.shortcut_topbar_pinspass" = "Przełącz przepuszczanie kliknięć przez przypięte"
 "common_lib.shortcut_topbar_pinsvisible" = "Pokaż lub ukryj przypięte"
 "common_lib.shortcut_topbar_power_menu" = "Menu użytkownika zaawansowanego"
+"common_lib.shortcut_topbar_charms" = "Pasek Charms"
 "common_lib.shortcut_topbar_record" = "Nagrywanie ekranu"
 "common_lib.shortcut_topbar_restore_all" = "Przywróć zminimalizowane okna"
 "common_lib.shortcut_topbar_screenshot" = "Zrzut ekranu"

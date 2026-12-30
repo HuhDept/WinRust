@@ -242,6 +242,7 @@
 "common_lib.shortcut_topbar_pinspass" = "Пропускать щелчки"
 "common_lib.shortcut_topbar_pinsvisible" = "Показать или скрыть снимки"
 "common_lib.shortcut_topbar_power_menu" = "Меню опытного пользователя"
+"common_lib.shortcut_topbar_charms" = "Панель Charms"
 "common_lib.shortcut_topbar_record" = "Запись экрана"
 "common_lib.shortcut_topbar_restore_all" = "Восстановить свёрнутые окна"
 "common_lib.shortcut_topbar_screenshot" = "Снимок экрана"

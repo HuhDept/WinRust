@@ -331,6 +331,14 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool, lower_il
         if first_press(&WIN_HELD, k.vkCode, down0) { eat_win(); PostMessageW(BAR.load(Relaxed) as HWND, BAR_TOGGLE, 0, 0); }
         return true;
     }
+    // Win+C: open the Charms bar (search, share, start, devices, settings)
+    if is(Action::BarCharms) {
+        if down0 && first_press(&WIN_HELD, k.vkCode, down0) {
+            eat_win();
+            crate::charms::toggle();
+        }
+        return true;
+    }
     // Win+A / Win+G / Win+N / Win+P while the shell is absent (or Win was swallowed over a protected game). Ignore auto-repeat.
     let shell_sees_win = EXPLORER_UP.load(Relaxed) && SWALLOWED_WIN.load(Relaxed) == 0;
     if cur == sc::MOD_WIN && panel_key(&sc::cached_table(), cur, k.vkCode, shell_sees_win) {

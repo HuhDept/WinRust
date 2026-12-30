@@ -239,6 +239,7 @@
 "common_lib.shortcut_topbar_pinspass" = "クリック透過"
 "common_lib.shortcut_topbar_pinsvisible" = "貼り付けの表示"
 "common_lib.shortcut_topbar_power_menu" = "パワーユーザーメニュー"
+"common_lib.shortcut_topbar_charms" = "チャーム バー"
 "common_lib.shortcut_topbar_record" = "画面録画"
 "common_lib.shortcut_topbar_restore_all" = "最小化したウィンドウを元に戻す"
 "common_lib.shortcut_topbar_screenshot" = "スクリーンショット"

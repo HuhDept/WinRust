@@ -242,6 +242,7 @@
 "common_lib.shortcut_topbar_pinspass" = "Alternar clics a través en imágenes fijadas"
 "common_lib.shortcut_topbar_pinsvisible" = "Mostrar u ocultar imágenes fijadas"
 "common_lib.shortcut_topbar_power_menu" = "Menú de usuario avanzado"
+"common_lib.shortcut_topbar_charms" = "Barra de Charms"
 "common_lib.shortcut_topbar_record" = "Grabación de pantalla"
 "common_lib.shortcut_topbar_restore_all" = "Restaurar ventanas minimizadas"
 "common_lib.shortcut_topbar_screenshot" = "Captura de pantalla"
