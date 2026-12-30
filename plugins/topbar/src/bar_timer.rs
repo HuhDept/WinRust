@@ -89,6 +89,7 @@ pub(crate) fn should_defer_for_slide(sliding: bool, overdue: bool) -> bool {
 pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
     match wp {
         _ if wp == DIM_TIMER => dim::tick(hwnd),
+        _ if wp == startup::LATE_TIMER => startup::late(hwnd),
         _ if wp == 41 => mac::width_step(hwnd),
         _ if wp == 43 => {
             KillTimer(hwnd, 43);
@@ -262,6 +263,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
                 }
                 bar_step(hwnd);
             }
+            taskbar_busy::catch_up(hwnd);
             desk_icons::ensure();
             tray::appbar::prune_dead();
             if work_area_drifted() { if may_fix_drift() { fix_work_area_drift(hwnd); } } else { note_work_area_healthy(); }

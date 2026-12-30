@@ -88,11 +88,11 @@ pub(super) unsafe fn place(hwnd: HWND) {
 unsafe fn legacy_appbar(hwnd: HWND, mon: [i32; 4], edge: workarea::Edge, strip: i32) -> [i32; 4] {
     let r = explorer_appbar::edge_rect(mon, edge, strip);
     let mut ab = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: hwnd, uEdge: explorer_appbar::edge_code(edge), rc: RECT { left: r[0], top: r[1], right: r[2], bottom: r[3] }, ..zeroed() };
-    SHAppBarMessage(ABM_QUERYPOS, &mut ab);
+    taskbar_busy::ask_appbar(ABM_QUERYPOS, &mut ab);
     let c = explorer_appbar::clamp_queried_rect(mon, edge, strip, [ab.rc.left, ab.rc.top, ab.rc.right, ab.rc.bottom]);
     ab.rc = RECT { left: c[0], top: c[1], right: c[2], bottom: c[3] };
     let ab_key = (ab.uEdge, c[0], c[1], c[2], c[3]);
-    if LAST_APPBAR.replace(ab_key) != ab_key { SHAppBarMessage(ABM_SETPOS, &mut ab); }
+    if LAST_APPBAR.replace(ab_key) != ab_key { taskbar_busy::ask_appbar(ABM_SETPOS, &mut ab); }
     explorer_appbar::work_excluding_bar(mon, edge, c)
 }
 
