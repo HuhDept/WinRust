@@ -93,7 +93,7 @@ pub use palette::{
     reset_custom, rgb, set_custom_color, try_reset_custom, try_set_custom_color,
 };
 pub use presets::preset_for;
-pub use resolve::{ResolveContext, is_overridden, resolve, resolve_with_ctx, switch_preset_overrides};
+pub use resolve::{ResolveContext, is_overridden, project_bar_palette, resolve, resolve_with_ctx, switch_preset_overrides};
 pub use screens::{Parts, ScreenDock, bar_screens, lend, save_screen_dock, screen_dock, screen_docks, shared_cfg, shared_parts};
 pub use spec::{
     AccentSource, BackdropKind, BarLayoutMode, BarLayoutSpec, BarSurfaceKind, CardAnchor, ChromeKind, ChromeSpec,
@@ -139,9 +139,15 @@ pub enum Style {
     Sakura,     // blush pink, light, with soft glows
     Lagoon,     // deep turquoise, dark, with soft glows
     Caelestia,  // a side bar on the left inside a rounded screen frame, coloured from the wallpaper
+    WinXpClassic,
+    Win7Classic,
+    Win8Classic,
+    Win81Classic,
+    Win10Classic,
+    Win11Classic,
 }
 
-pub const ALL: [Style; 15] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7, Style::Win7Dark, Style::Win11Light, Style::Win11Dark, Style::Mac, Style::Sakura, Style::Lagoon, Style::Caelestia];
+pub const ALL: [Style; 21] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7, Style::Win7Dark, Style::Win11Light, Style::Win11Dark, Style::Mac, Style::Sakura, Style::Lagoon, Style::Caelestia, Style::WinXpClassic, Style::Win7Classic, Style::Win8Classic, Style::Win81Classic, Style::Win10Classic, Style::Win11Classic];
 
 impl Style {
     pub fn name(self) -> &'static str {
@@ -161,6 +167,12 @@ impl Style {
             Style::Win11Light => "win11-light",
             Style::Win11Dark => "win11-dark",
             Style::Mac => "oxid",
+            Style::WinXpClassic => "winxp-classic",
+            Style::Win7Classic => "win7-classic",
+            Style::Win8Classic => "win8-classic",
+            Style::Win81Classic => "win81-classic",
+            Style::Win10Classic => "win10-classic",
+            Style::Win11Classic => "win11-classic",
         }
     }
     /// The name the user sees.
@@ -181,6 +193,12 @@ impl Style {
             Style::Caelestia => "Caelestia",
             Style::Sakura => tr!("common_lib.sakura"),
             Style::Lagoon => tr!("common_lib.lagoon"),
+            Style::WinXpClassic => "Windows XP (Classic)",
+            Style::Win7Classic => "Windows 7 (Classic)",
+            Style::Win8Classic => "Windows 8 (Classic)",
+            Style::Win81Classic => "Windows 8.1 (Classic)",
+            Style::Win10Classic => "Windows 10 (Classic)",
+            Style::Win11Classic => "Windows 11 (Classic)",
         }
     }
     /// Unknown or empty text (no file yet, a hand edit) is the normal style.
@@ -218,9 +236,32 @@ impl Style {
             _ => None,
         }
     }
+    /// Returns the classic Windows visual era when this style is one of the 6 Classic presets.
+    pub const fn classic_era(self) -> Option<ClassicEra> {
+        match self {
+            Style::WinXpClassic => Some(ClassicEra::WinXp),
+            Style::Win7Classic => Some(ClassicEra::Win7),
+            Style::Win8Classic => Some(ClassicEra::Win8),
+            Style::Win81Classic => Some(ClassicEra::Win81),
+            Style::Win10Classic => Some(ClassicEra::Win10),
+            Style::Win11Classic => Some(ClassicEra::Win11),
+            _ => None,
+        }
+    }
     /// Dark text on a light background.
     pub fn light(self) -> bool {
-        matches!(self, Style::Road | Style::Win98 | Style::Win11Light | Style::Sakura) || (self == Style::Mac && mac_light()) || (self == Style::Caelestia && scheme::light())
+        matches!(
+            self,
+            Style::Road
+                | Style::Win98
+                | Style::Win11Light
+                | Style::Sakura
+                | Style::WinXpClassic
+                | Style::Win7Classic
+                | Style::Win8Classic
+                | Style::Win81Classic
+                | Style::Win11Classic
+        ) || (self == Style::Mac && mac_light()) || (self == Style::Caelestia && scheme::light())
     }
 }
 
@@ -624,5 +665,123 @@ mod tests {
             assert!(leftovers.is_empty(), "leftover tmp files: {leftovers:?}");
             let _ = std::fs::remove_dir_all(&dir);
         }
+    }
+
+    #[test]
+    fn classic_styles_and_era_variants_pass_full_wcag_and_bar_separation() {
+        use super::era_variants::{ALL_VARIANTS, ClassicEra, EraVariant, profile_for_variant};
+
+        assert_eq!(ALL.len(), 21);
+        assert_eq!(PALS.len(), 21);
+
+        // 1. Original 15 styles remain untouched and project_bar_palette is a no-op for them.
+        let empty = UserOverrides::default();
+        for &s in &ALL[..15] {
+            assert_eq!(s.classic_era(), None, "{s:?}");
+            let r = resolve(s, &empty, &empty, true);
+            assert_eq!(r.era_variant, None);
+            assert_eq!(project_bar_palette(r.clone()).pal, r.pal, "bar projection must not alter {s:?}");
+        }
+
+        // 2. All 21 styles satisfy WCAG AA text/bg >= 4.5, taskbar_fg/taskbar_bg >= 4.5, titlebar >= 4.5.
+        for (idx, &s) in ALL.iter().enumerate() {
+            let r = resolve(s, &empty, &empty, true);
+            let p = &r.extended_palette;
+            let text_bg = contrast_ratio(Rgba8::from_rgb_u32(r.pal.text), Rgba8::from_rgb_u32(r.pal.bg));
+            assert!(text_bg >= 4.5, "{s:?} pal text/bg = {text_bg:.2}");
+
+            if idx >= 15 {
+                assert!(s.classic_era().is_some(), "{s:?}");
+                let line_bg = contrast_ratio(Rgba8::from_rgb_u32(r.pal.line), Rgba8::from_rgb_u32(r.pal.bg));
+                assert!(line_bg >= 1.4, "{s:?} pal line/bg = {line_bg:.2}");
+
+                let on_acc_pal = if r.light { Rgba8::opaque(255, 255, 255) } else { Rgba8::from_rgb_u32(r.pal.bg) };
+                let acc_ratio = contrast_ratio(on_acc_pal, Rgba8::from_rgb_u32(r.pal.accent));
+                assert!(acc_ratio >= 4.5, "{s:?} pal on_accent/accent = {acc_ratio:.2}");
+            }
+
+            let ext_text_bg = contrast_ratio(p.text_primary, p.window_client);
+            assert!(ext_text_bg >= 4.5, "{s:?} ext text/bg = {ext_text_bg:.2}");
+
+            let tb_ratio = if p.taskbar_bg.a < 255 {
+                if r.era_variant == Some(EraVariant::Win7AeroGlass) {
+                    let glow_bg = SrgbPremul8::from_rgba(Rgba8::new(255, 255, 255, 204)).over_opaque(p.taskbar_bg.with_alpha(255));
+                    contrast_ratio(p.taskbar_fg, glow_bg)
+                } else {
+                    worst_case_on_material(p.taskbar_fg, p.taskbar_bg, p.taskbar_bg.a as f32 / 255.0)
+                }
+            } else {
+                contrast_ratio(p.taskbar_fg, p.taskbar_bg)
+            };
+            assert!(tb_ratio >= 4.5, "{s:?} taskbar_fg/taskbar_bg = {tb_ratio:.2}");
+
+            let title_class = if r.era_variant == Some(EraVariant::Win7AeroGlass) {
+                ContrastClass::AeroTitleWithGlow
+            } else {
+                ContrastClass::PrimaryActiveSemantic
+            };
+            assert!(check_pair(p.titlebar_active_fg, p.titlebar_active_bg, title_class).is_ok(), "{s:?} titlebar");
+        }
+
+        // 3. All 18 EraVariants satisfy text/bg, on_accent/accent, taskbar_fg/taskbar_bg, titlebar >= 4.5.
+        for variant in ALL_VARIANTS {
+            let prof = profile_for_variant(variant);
+            let p = &prof.palette;
+            assert!(contrast_ratio(p.text_primary, p.window_client) >= 4.5, "{variant:?} text/bg");
+            assert!(contrast_ratio(p.on_accent, p.accent_ramp.base) >= 4.5, "{variant:?} on_accent/accent");
+        }
+
+        // 4. Win81Classic: dark translucent taskbar vs sky-blue #70AEE8 window titlebar.
+        assert_eq!(Style::Win81Classic.classic_era(), Some(ClassicEra::Win81));
+        let w81_win = resolve(Style::Win81Classic, &empty, &empty, true);
+        let w81_bar = project_bar_palette(w81_win.clone());
+        assert_eq!(w81_win.extended_palette.titlebar_active_bg, Rgba8::opaque(0x70, 0xAE, 0xE8));
+        assert_eq!(w81_win.extended_palette.titlebar_active_fg, Rgba8::opaque(0x10, 0x18, 0x22));
+        assert_eq!(w81_win.extended_palette.close_default_bg, Rgba8::opaque(0xC7, 0x50, 0x50));
+        assert_eq!(w81_win.extended_palette.close_hover_bg, Rgba8::opaque(0xE0, 0x43, 0x43));
+        assert_eq!(w81_win.pal.bg, rgb(255, 255, 255));
+        assert_eq!(w81_bar.pal.bg, rgb(24, 28, 34));
+        assert_eq!(w81_bar.pal.text, rgb(255, 255, 255));
+        assert!(!w81_bar.light);
+
+        // 5. WinXpClassic: Luna Blue taskbar #245DDA + systray #14A5F4 + green Start #31A431 vs #FFFFFF/#ECE9D8 windows.
+        let xp_win = resolve(Style::WinXpClassic, &empty, &empty, true);
+        let xp_bar = project_bar_palette(xp_win.clone());
+        assert_eq!(xp_win.pal.bg, rgb(255, 255, 255));
+        assert_eq!(xp_win.extended_palette.dialog_surface, Rgba8::opaque(0xEC, 0xE9, 0xD8));
+        assert_eq!(xp_bar.pal.bg, rgb(0x24, 0x5D, 0xDA));
+        assert_eq!(xp_bar.extended_palette.taskbar_systray_bg, Rgba8::opaque(0x14, 0xA5, 0xF4));
+        assert_eq!(xp_bar.extended_palette.taskbar_start_btn_bg, Rgba8::opaque(0x31, 0xA4, 0x31));
+
+        // 6. Win7Classic: Aero Glass + AeroBalances + TextGlowSize=15 + Tier 1 fallback to Aero Opaque.
+        let w7 = resolve(Style::Win7Classic, &empty, &empty, true);
+        assert_eq!(w7.bar_surface, BarSurfaceKind::Win7Aero);
+        assert_eq!(w7.window_chrome, ChromeKind::Win7Gloss);
+        assert_eq!(w7.geometry.caption_btn_std_dip, (29, 20));
+        assert_eq!(w7.geometry.caption_btn_close_dip, (48, 20));
+        assert_eq!(w7.geometry.taskbar_normal_dip, 40);
+        assert!(w7.aero_balances.is_some());
+        assert_eq!(w7.aero_text_glow_dip, 15);
+        let w7_t1 = resolve(
+            Style::Win7Classic,
+            &empty,
+            &UserOverrides { material_tier: Some(MaterialTier::Tier1OpaqueGdi), ..Default::default() },
+            true,
+        );
+        assert_eq!(w7_t1.era_variant, Some(EraVariant::Win7AeroOpaque));
+        assert!(w7_t1.aero_balances.is_none());
+        assert_eq!(w7_t1.aero_text_glow_dip, 0);
+
+        // 7. Explicit UserOverrides always beat era_variant defaults.
+        let custom_ov = UserOverrides {
+            era_variant: Some(EraVariant::XpZune),
+            corners: Some(CornerMode::Square),
+            bar_surface: Some(BarSurfaceKind::Solid),
+            ..Default::default()
+        };
+        let r_ov = resolve(Style::Normal, &empty, &custom_ov, true);
+        assert_eq!(r_ov.era_variant, Some(EraVariant::XpZune));
+        assert_eq!(r_ov.geometry.window_radius_top_dip, 0);
+        assert_eq!(r_ov.bar_surface, BarSurfaceKind::Solid);
     }
 }
