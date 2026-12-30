@@ -6,6 +6,7 @@ pub(super) use icon_groups::fill_icon_groups_at;
 #[cfg(test)]
 pub(super) use rows::rows_of;
 
+pub(crate) mod file_id;
 mod folder_path;
 mod group;
 mod icon_groups;

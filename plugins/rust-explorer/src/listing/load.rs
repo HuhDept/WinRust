@@ -11,8 +11,8 @@ use super::rows::{folder_names_for, rows_changed_from, rows_differ};
 pub(crate) fn load(h: HWND, dir: PathBuf) { load_with(h, folder_path::normalize(dir), None); }
 
 /// `load` with the rows a worker read, in the order `sort`.
-pub(super) fn load_read(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTime>, sort: (usize, bool), rows: Vec<Row>) {
-    load_with(h, dir, Some((seen, sort, rows)));
+pub(super) fn load_read(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTime>, sort: (usize, bool), rows: Vec<Row>, file_ids: Option<std::collections::HashMap<String, u64>>) {
+    load_with(h, dir, Some((seen, sort, rows, file_ids)));
 }
 
 /// Another view of the folder or the search results on screen: the rows are laid out anew, the disk is not read.
@@ -50,7 +50,7 @@ fn notify_shell_if_needed(network_refresh: bool, dir: &Path, notify: impl FnOnce
     }
 }
 
-type Ready = (Option<std::time::SystemTime>, (usize, bool), Vec<Row>);
+type Ready = (Option<std::time::SystemTime>, (usize, bool), Vec<Row>, Option<std::collections::HashMap<String, u64>>);
 
 fn load_with(h: HWND, dir: PathBuf, ready: Option<Ready>) {
     let moved = ST.with_borrow(|st| st.dir != dir);
@@ -71,13 +71,13 @@ fn load_with(h: HWND, dir: PathBuf, ready: Option<Ready>) {
         ui::set_search(None); // a folder again: the pill shows its path, and rows group again
         ui::place_edit(ST.with_borrow(|st| st.tab));
     }
-    let rows = match ready {
-        Some((_, sort, mut rows)) => {
+    let (rows, file_ids) = match ready {
+        Some((_, sort, mut rows, file_ids)) => {
             let now = (SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed));
             if now != sort && !is_home(&dir) { sort_rows(&mut rows, now.0, now.1, group_by(&dir)); } // a header was clicked meanwhile
-            Some(rows)
+            (Some(rows), file_ids)
         }
-        None => rows_of(&dir),
+        None => (rows_of(&dir), None),
     };
     let Some(rows) = rows else {
         set_sort(sort);
@@ -85,22 +85,22 @@ fn load_with(h: HWND, dir: PathBuf, ready: Option<Ready>) {
         return
     };
     if moved && !desk() { folders::visited(&dir); }
-    load_rows(h, dir, seen, rows, false);
+    load_rows_with_ids(h, dir, seen, rows, false, file_ids);
 }
 
 /// Shows `rows` of another folder, sorted by `sort`: the second half of `load`, for rows read on a worker.
-pub(super) fn show_folder(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTime>, rows: Vec<Row>, sort: (usize, bool)) {
+pub(super) fn show_folder(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTime>, rows: Vec<Row>, sort: (usize, bool), file_ids: Option<std::collections::HashMap<String, u64>>) {
     folders::visited(&dir);
-    show(h, dir, seen, rows, sort, false);
+    show(h, dir, seen, rows, sort, false, file_ids);
 }
 
 /// An empty list in place of `dir`, whose rows are still being read; the disk is not asked for anything.
 pub(super) fn show_loading(h: HWND, dir: PathBuf) {
     let sort = folders::for_dir(&dir).0;
-    show(h, dir, None, vec![], sort, true);
+    show(h, dir, None, vec![], sort, true, None);
 }
 
-fn show(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTime>, rows: Vec<Row>, sort: (usize, bool), quiet: bool) {
+fn show(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTime>, rows: Vec<Row>, sort: (usize, bool), quiet: bool, file_ids: Option<std::collections::HashMap<String, u64>>) {
     SORT_COL.store(sort.0, Relaxed);
     SORT_ASC.store(sort.1, Relaxed);
     remember_scroll();
@@ -109,10 +109,14 @@ fn show(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTime>, rows: Vec<Ro
     ui::place_edit(ST.with_borrow(|st| st.tab));
     let (thumbs, size) = folders::for_dir(&dir).1; // each folder has its own view
     apply_folder_view(size, thumbs);
-    load_rows(h, dir, seen, rows, quiet);
+    load_rows_with_ids(h, dir, seen, rows, quiet, file_ids);
 }
 
-pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTime>, mut rows: Vec<Row>, network_refresh: bool) {
+pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTime>, rows: Vec<Row>, network_refresh: bool) {
+    load_rows_with_ids(h, dir, seen, rows, network_refresh, None);
+}
+
+fn load_rows_with_ids(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTime>, mut rows: Vec<Row>, network_refresh: bool, file_ids: Option<std::collections::HashMap<String, u64>>) {
     let was_loading = super::reader::loading();
     super::reader::loaded();
     hide_ext::reload();
@@ -162,6 +166,7 @@ pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTim
         reset_thumbs();
         for r in rows.iter_mut().chain(hidden.iter_mut().flatten()) { r.thumb = -2; }
     }
+    if file_ids.is_some() { super::file_id::publish(wm::LISTING.current(), &dir, file_ids); }
     if !same || smart_sizes { cancel_dir_sizes(); }
     let (list, main_list, glist, tab, edit, active, n) = ST.with_borrow_mut(|st| {
         if let Some(t) = st.tabs.get_mut(st.active) { t.set_dir(dir.clone()); }
