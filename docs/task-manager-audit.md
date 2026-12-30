@@ -30,10 +30,18 @@ The hardware, event log and process tests need a normal view of the host.
 - [Interaction tests](../plugins/rtaskmgr-win32/src/app/review/interaction.rs) cover search placement and clearing, expanded Speed cards and the plain GDI fallback for complex clips.
 - Run `cargo test --locked -p rtaskmgr-win32 app::review::render_pages -- --ignored` for 22 offscreen renders in `target/taskmgr-review`. Each filename contains the width and height. Pixels are top-down BGRA with unused alpha. The fixture uses Russian test labels and example data. Native child edits, system menus and live sampling are outside these captures.
 
-**Pending live check for the two-pixel reveal strip.** Use Windows Explorer's taskbar with auto-hide enabled.
-At both 100% and 150% scaling, restart Task Manager and maximize it. Wait for the taskbar to hide,
-then move the pointer to the middle of its screen edge without clicking. Verify that the taskbar appears,
-hides when the pointer moves away and reappears on a second attempt. Record the Windows build, scale,
-taskbar edge and result for each run. The geometry tests alone cannot verify shell behavior.
+**Live check of the two-pixel reveal strip.** On Windows 11 build 26300.10253, Explorer's auto-hidden
+bottom taskbar appeared on hover at both scales. The test used a single 3840 × 2160 display and an
+isolated build of `434790fe` with separate startup and profile handling. The frame and DPI manifest
+were unchanged. At both scales the maximized client ended at y = 2158, where the hidden taskbar began.
+
+| Scale | Pointer at the bottom edge | Pointer moved away |
+| --- | --- | --- |
+| 150% | Taskbar rose to y = 2088 twice | Hid again both times |
+| 100% | Taskbar rose to y = 2112 on two separate attempts | Stayed visible. This also happened with Task Manager closed. |
+
+To repeat, restart Task Manager at each scale, maximize it and wait for Explorer to hide the taskbar.
+Move the pointer to the bottom edge without clicking, move away and repeat. Close any full-screen
+test overlays first. Recheck the full hide and reveal cycle at 100% in a fresh session.
 
 Also check snap layouts, monitor transitions, native edit focus, screen reader output and high contrast on Windows. Use an isolated profile to check tray behavior and confirmation flows. The application still uses NWG's system DPI model. The scale matrix exercises layout at each scale separately.
