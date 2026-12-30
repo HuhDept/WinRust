@@ -155,14 +155,33 @@ pub(super) unsafe fn rows() -> Vec<Row> {
 
         if panel.enabled {
             let m = panel.modules;
-            out.push(toggle(t!("Кнопка «Пуск»", "Start button", ar: "زر ابدأ", ja: "スタート ボタン", pt: "Botão Iniciar", zh: "开始按钮", cs: "Tlačítko Start", es: "Botón Inicio", de: "Start-Schaltfläche", fr: "Bouton Démarrer", tr: "Başlat düğmesi", tw: "「開始」按鈕", ko: "시작 단추", uk: "Кнопка «Пуск»", pl: "Przycisk Start"), m.start, move || update_panel(idx, |p| p.modules.start = !p.modules.start)));
-            out.push(toggle(t!("Закреплённые приложения", "Pinned apps", ar: "التطبيقات المثبّتة", ja: "ピン留めアプリ", pt: "Aplicativos fixados", zh: "固定应用", cs: "Připnuté aplikace", es: "Aplicaciones ancladas", de: "Angeheftete Apps", fr: "Applications épinglées", tr: "Sabitlenmiş uygulamalar", tw: "釘選應用程式", ko: "고정된 앱", uk: "Закріплені програми", pl: "Przypięte aplikacje"), m.pins, move || update_panel(idx, |p| p.modules.pins = !p.modules.pins)));
-            out.push(toggle(t!("Открытые окна", "Open windows", ar: "النوافذ المفتوحة", ja: "開いているウィンドウ", pt: "Janelas abertas", zh: "打开的窗口", cs: "Otevřená okna", es: "Ventanas abiertas", de: "Geöffnete Fenster", fr: "Fenêtres ouvertes", tr: "Açık pencereler", tw: "開啟的視窗", ko: "열린 창", uk: "Відкриті вікна", pl: "Otwarte okna"), m.windows, move || update_panel(idx, |p| p.modules.windows = !p.modules.windows)));
-            out.push(toggle(t!("Поиск", "Search", ar: "البحث", ja: "検索", pt: "Pesquisar", zh: "搜索", cs: "Hledat", es: "Buscar", de: "Suche", fr: "Rechercher", tr: "Ara", tw: "搜尋", ko: "검색", uk: "Пошук", pl: "Wyszukiwanie"), m.search, move || update_panel(idx, |p| p.modules.search = !p.modules.search)));
-            out.push(toggle(t!("Трей и системные значки", "Tray and system icons", ar: "علبة النظام والأيقونات", ja: "トレイとシステムアイコン", pt: "Bandeja e ícones do sistema", zh: "托盘与系统图标", cs: "Oznamovací oblast a ikony systému", es: "Bandeja e iconos del sistema", de: "Infobereich und Systemsymbole", fr: "Zone de notification et icônes système", tr: "Tepsi ve sistem simgeleri", tw: "系統匣與系統圖示", ko: "트레이 및 시스템 아이콘", uk: "Трей і системні значки", pl: "Zasobnik i ikony systemowe"), m.tray, move || update_panel(idx, |p| p.modules.tray = !p.modules.tray)));
-            out.push(toggle(t!("Часы", "Clock", ar: "الساعة", ja: "時計", pt: "Relógio", zh: "时钟", cs: "Hodiny", es: "Reloj", de: "Uhr", fr: "Horloge", tr: "Saat", tw: "時鐘", ko: "시계", uk: "Годинник", pl: "Zegar"), m.clock, move || update_panel(idx, |p| p.modules.clock = !p.modules.clock)));
+            let prefix = tf!(
+                "Панель {}",
+                "Panel {}",
+                ar: "اللوحة {}",
+                ja: "パネル {}",
+                pt: "Painel {}",
+                zh: "面板 {}",
+                cs: "Panel {}",
+                es: "Panel {}",
+                de: "Leiste {}",
+                fr: "Panneau {}",
+                tr: "Panel {}",
+                tw: "面板 {}",
+                ko: "패널 {}",
+                uk: "Панель {}",
+                pl: "Panel {}",
+                num
+            );
+            let mod_label = |name: &str| format!("{prefix} · {name}");
+            out.push(toggle(mod_label(t!("Кнопка «Пуск»", "Start button", ar: "زر ابدأ", ja: "スタート ボタン", pt: "Botão Iniciar", zh: "开始按钮", cs: "Tlačítko Start", es: "Botón Inicio", de: "Start-Schaltfläche", fr: "Bouton Démarrer", tr: "Başlat düğmesi", tw: "「開始」按鈕", ko: "시작 단추", uk: "Кнопка «Пуск»", pl: "Przycisk Start")), m.start, move || update_panel(idx, |p| p.modules.start = !p.modules.start)));
+            out.push(toggle(mod_label(t!("Закреплённые приложения", "Pinned apps", ar: "التطبيقات المثبّتة", ja: "ピン留めアプリ", pt: "Aplicativos fixados", zh: "固定应用", cs: "Připnuté aplikace", es: "Aplicaciones ancladas", de: "Angeheftete Apps", fr: "Applications épinglées", tr: "Sabitlenmiş uygulamalar", tw: "釘選應用程式", ko: "고정된 앱", uk: "Закріплені програми", pl: "Przypięte aplikacje")), m.pins, move || update_panel(idx, |p| p.modules.pins = !p.modules.pins)));
+            out.push(toggle(mod_label(t!("Открытые окна", "Open windows", ar: "النوافذ المفتوحة", ja: "開いているウィンドウ", pt: "Janelas abertas", zh: "打开的窗口", cs: "Otevřená okna", es: "Ventanas abiertas", de: "Geöffnete Fenster", fr: "Fenêtres ouvertes", tr: "Açık pencereler", tw: "開啟的視窗", ko: "열린 창", uk: "Відкриті вікна", pl: "Otwarte okna")), m.windows, move || update_panel(idx, |p| p.modules.windows = !p.modules.windows)));
+            out.push(toggle(mod_label(t!("Поиск", "Search", ar: "البحث", ja: "検索", pt: "Pesquisar", zh: "搜索", cs: "Hledat", es: "Buscar", de: "Suche", fr: "Rechercher", tr: "Ara", tw: "搜尋", ko: "검색", uk: "Пошук", pl: "Wyszukiwanie")), m.search, move || update_panel(idx, |p| p.modules.search = !p.modules.search)));
+            out.push(toggle(mod_label(t!("Трей и системные значки", "Tray and system icons", ar: "علبة النظام والأيقونات", ja: "トレイとシステムアイコン", pt: "Bandeja e ícones do sistema", zh: "托盘与系统图标", cs: "Oznamovací oblast a ikony systému", es: "Bandeja e iconos del sistema", de: "Infobereich und Systemsymbole", fr: "Zone de notification et icônes système", tr: "Tepsi ve sistem simgeleri", tw: "系統匣與系統圖示", ko: "트레이 및 시스템 아이콘", uk: "Трей і системні значки", pl: "Zasobnik i ikony systemowe")), m.tray, move || update_panel(idx, |p| p.modules.tray = !p.modules.tray)));
+            out.push(toggle(mod_label(t!("Часы", "Clock", ar: "الساعة", ja: "時計", pt: "Relógio", zh: "时钟", cs: "Hodiny", es: "Reloj", de: "Uhr", fr: "Horloge", tr: "Saat", tw: "時鐘", ko: "시계", uk: "Годинник", pl: "Zegar")), m.clock, move || update_panel(idx, |p| p.modules.clock = !p.modules.clock)));
             if !panel.edge.is_vert() {
-                out.push(toggle(t!("Виджеты", "Widgets", ar: "الأدوات المصغّرة", ja: "ウィジェット", pt: "Widgets", zh: "小组件", cs: "Widgety", es: "Widgets", de: "Widgets", fr: "Widgets", tr: "Araçlar", tw: "小工具", ko: "위젯", uk: "Віджети", pl: "Widżety"), m.widgets, move || update_panel(idx, |p| p.modules.widgets = !p.modules.widgets)));
+                out.push(toggle(mod_label(t!("Виджеты", "Widgets", ar: "الأدوات المصغّرة", ja: "ウィジェット", pt: "Widgets", zh: "小组件", cs: "Widgety", es: "Widgets", de: "Widgets", fr: "Widgets", tr: "Araçlar", tw: "小工具", ko: "위젯", uk: "Віджети", pl: "Widżety")), m.widgets, move || update_panel(idx, |p| p.modules.widgets = !p.modules.widgets)));
             }
         }
 
