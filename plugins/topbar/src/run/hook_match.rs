@@ -143,6 +143,25 @@ pub(super) fn matches_close_foreground(table: &sc::Table, cur: u32, vk: u32) -> 
                 && table[a as usize] != a.default() && table[a as usize].matches(cur, vk)))
 }
 
+/// `TaskmgrToggle` (default Ctrl+Alt+T) or the system `Ctrl+Shift+Esc` chord while `rtaskmgr-win32` is installed.
+/// Default `TaskmgrToggle` yields to any other global action explicitly bound to the same chord, and `Ctrl+Shift+Esc`
+/// yields to any global action bound to it (mirroring `ctrl_esc_start`).
+pub(super) fn matches_taskmgr_hook(table: &sc::Table, cur: u32, vk: u32, installed: bool) -> bool {
+    if !installed {
+        return false;
+    }
+    let configured = table[Action::TaskmgrToggle as usize];
+    if configured.matches(cur, vk) {
+        return configured != Action::TaskmgrToggle.default()
+            || !sc::ALL.iter().any(|&a| {
+                a != Action::TaskmgrToggle && a.global() && table[a as usize] != a.default() && table[a as usize].matches(cur, vk)
+            });
+    }
+    cur == sc::MOD_CONTROL | sc::MOD_SHIFT
+        && vk == VK_ESCAPE as u32
+        && !sc::ALL.iter().any(|&a| a.global() && table[a as usize].matches(cur, vk))
+}
+
 pub(super) fn matches_win_q_fallback(table: &i18n::shortcuts::Table, cur: u32, vk: u32) -> bool {
     use i18n::shortcuts::{self as sc, Action};
     vk == 0x51

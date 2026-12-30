@@ -11,6 +11,7 @@ pub(super) fn size(k: Kind) -> (i32, i32) {
         Kind::Cal if CAL_MINI.get() => (mz(CAL_W), mz(CAL_H)), // the month alone, from the island's date
         Kind::Cal => (CAL_W, cal_metrics().total_h),
         Kind::Wifi => (360, wifi_rows().2),
+        Kind::Night => (360, 174),
         Kind::Bt => (360, bt_rows().2),
         Kind::Mixer => mixer::mixer_size(),
         Kind::Brightness => displays::panel_size(),
@@ -143,7 +144,12 @@ pub(super) fn more_rect(id: u8) -> Option<(RECT, Act)> {
     if !crate::mac() {
         return Some((tile_more_rect(l, t), a));
     }
+    if p >= 4 && id == 7 { return Some((night_arrow(l, t), a)); }
     (p < 4).then(|| (r(l + Q_WIDE.0 - 36, t + 15, l + Q_WIDE.0 - 6, t + 45), a))
+}
+
+pub(super) fn night_arrow(l: i32, t: i32) -> RECT {
+    r(l + 50, t + 9, l + 76, t + 39)
 }
 
 /// The VPN tile's cross, while Mullvad is left running with the VPN off.

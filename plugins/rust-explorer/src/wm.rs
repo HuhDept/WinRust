@@ -48,7 +48,7 @@ pub(crate) const WM_LOOK: u32 = WM_APP + 46; // pictures are missing on screen: 
 pub(crate) const WM_ROWS: u32 = WM_APP + 48; // folder reader -> UI: wp = Box<listing::Answer>
 pub(crate) const WM_LINK_MADE: u32 = WM_APP + 49; // worker of the New shortcut dialog -> dialog: wp = Box<Result<file, error text>>
 pub(crate) const WM_PREVIEW: u32 = WM_APP + 47; // details preview worker -> pane: picture or icon waiting in PREVIEW_DONE
-pub(crate) const WM_DESKPIC: u32 = WM_APP + 60; // desktop icon loader -> UI: wp = Box<desk_pics::PicResult>
+pub(crate) const WM_DESKPIC: u32 = WM_APP + 61; // desktop icon loader -> UI: wp = Box<desk_pics::PicResult>
 pub(crate) const WM_THUMB_ICON: u32 = WM_APP + 56; // thumbicons workers -> UI: ready placeholder icons waiting in inbox
 pub(crate) const WM_FENCE_PROBE: u32 = WM_APP + 51; // fence hang watchdog -> desktop: answer the liveness probe
 pub(crate) const WM_FENCE_RENAME: u32 = WM_APP + 52; // fence menu -> fence: open the inline sheet-name box
@@ -59,6 +59,7 @@ pub(crate) const WM_DROP_TRANSFER: u32 = WM_APP + 55; // OLE IDropTarget::Drop -
 pub(crate) const WM_SIZE_OPTIONS: u32 = WM_APP + 57; // another Explorer window changed the size cache settings
 pub(crate) const WM_SIZE_RESULTS: u32 = WM_APP + 58; // a batch of folder sizes is ready for this generation
 pub(crate) const WM_SHELL_BADGES: u32 = WM_APP + 59; // shell associations or overlay images changed: drop badge caches
+pub(crate) const WM_PORTABLE_DEVICES: u32 = WM_APP + 60; // background portable device scan -> UI: wp = Box<(u32, Vec<PortableDevice>, Vec<(PathBuf, PortablePidl)>)>
 
 /// Typed handle for a `WM_APP` message whose `WPARAM` carries an owned `Box<T>`.
 pub(crate) struct Msg<T> {
@@ -120,6 +121,7 @@ pub(crate) const DESKPIC: Msg<crate::desk_pics::PicResult> = Msg::new(WM_DESKPIC
 pub(crate) const LINK_MADE: Msg<Result<PathBuf, String>> = Msg::new(WM_LINK_MADE);
 pub(crate) const SHELL_TRANSFER: Msg<crate::actions::ShellTransferDone> = Msg::new(WM_SHELL_TRANSFER);
 pub(crate) const DROP_TRANSFER: Msg<crate::actions::DropTransfer> = Msg::new(WM_DROP_TRANSFER);
+pub(crate) const PORTABLE_DEVICES: Msg<(u32, Option<crate::sh::PortableScan>)> = Msg::new(WM_PORTABLE_DEVICES);
 
 /// Wrapping generation counter shared between UI state and background workers.
 pub(crate) struct Epoch(AtomicU32);
@@ -327,6 +329,8 @@ mod tests {
             ("WM_THUMB_ICON", WM_THUMB_ICON),
             ("WM_SIZE_OPTIONS", WM_SIZE_OPTIONS),
             ("WM_SIZE_RESULTS", WM_SIZE_RESULTS),
+            ("WM_SHELL_BADGES", WM_SHELL_BADGES),
+            ("WM_PORTABLE_DEVICES", WM_PORTABLE_DEVICES),
         ];
         let mut seen = HashSet::new();
         for &(name, id) in ids {

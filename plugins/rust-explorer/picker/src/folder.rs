@@ -1,21 +1,23 @@
 //! The folder chooser: WinRust Explorer's where it stands in for Windows Explorer, else the Windows one.
 use super::*;
 
-/// A folder on disk, starting where the last one was chosen. None when cancelled.
-pub fn choose_folder(owner: HWND) -> Option<PathBuf> {
+/// A folder on disk, None when cancelled. `title` in place of "Select folder"; `start` in place of where the last one was chosen.
+pub fn choose_folder(owner: HWND, title: Option<&str>, start: Option<&Path>) -> Option<PathBuf> {
     let choice=if winrust_common::replacement_file_manager().is_some() {
-        let start=LAST.with_borrow(Clone::clone);
-        show(owner,start.as_deref(),&[],false)
+        let last=LAST.with_borrow(Clone::clone);
+        show(owner,start.or(last.as_deref()),&[],false,title)
     } else { Choice::Windows };
-    finish(owner,choice,|| unsafe { windows_folder(owner) })
+    finish(owner,choice,|| unsafe { windows_folder(owner,title,start) })
 }
 
 /// The Explorer window of Windows, not the small tree of SHBrowseForFolder.
-unsafe fn windows_folder(owner: HWND) -> Option<PathBuf> {
-    use windows::Win32::{System::Com::*, UI::Shell::*};
+unsafe fn windows_folder(owner: HWND, title: Option<&str>, start: Option<&Path>) -> Option<PathBuf> {
+    use windows::{Win32::{System::Com::*, UI::Shell::*},core::HSTRING};
     let _=CoInitializeEx(None,COINIT_APARTMENTTHREADED);
     let d:IFileOpenDialog=CoCreateInstance(&FileOpenDialog,None,CLSCTX_INPROC_SERVER).ok()?;
     d.SetOptions(d.GetOptions().ok()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM).ok()?;
+    if let Some(title)=title { let _=d.SetTitle(&HSTRING::from(title)); }
+    if let Some(item)=start.and_then(|p| SHCreateItemFromParsingName::<_,_,IShellItem>(&HSTRING::from(p),None).ok()) { let _=d.SetFolder(&item); }
     d.Show(Some(windows::Win32::Foundation::HWND(owner as _))).ok()?;
     let path=d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
     let folder=path.to_string().ok().map(PathBuf::from);
@@ -77,7 +79,7 @@ mod tests {
                 until("the new folder is open",&|| field(LOCATION)==made.to_string_lossy());
                 press(IDOK);
             });
-            let choice=show(null_mut(),Some(&root),&[],false);
+            let choice=show(null_mut(),Some(&root),&[],false,None);
             user.join().unwrap();
             assert_eq!(choice,Choice::File(shots));
             SetThreadDesktop(saved);
