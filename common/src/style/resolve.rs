@@ -295,9 +295,17 @@ pub fn project_bar_palette(mut theme: ResolvedTheme) -> ResolvedTheme {
         theme.pal.bg = bg;
         theme.pal.text = text;
         theme.pal.line = line;
-        theme.pal.hover = super::mix(bg, text, 0.12);
+        theme.pal.hover = if theme.bar_surface == super::BarSurfaceKind::WinXpLuna {
+            super::mix(bg, super::rgb(255, 255, 255), 0.22)
+        } else {
+            super::mix(bg, text, 0.12)
+        };
         theme.pal.active = super::mix(bg, text, 0.20);
-        theme.pal.dim = super::mix(bg, text, 0.65);
+        theme.pal.dim = if theme.era_variant == Some(EraVariant::Win8Metro) {
+            super::rgb(0xB8, 0xC0, 0xCC)
+        } else {
+            super::mix(bg, text, 0.65)
+        };
         theme.light = relative_luminance(ext.taskbar_bg.with_alpha(255)) > 0.35;
     }
     theme
@@ -410,6 +418,7 @@ mod tests {
                 BarSurfaceKind::Frosted,
                 BarSurfaceKind::Solid,
                 BarSurfaceKind::Win98Bevel,
+                BarSurfaceKind::WinXpLuna,
                 BarSurfaceKind::Win7Aero,
                 BarSurfaceKind::Win7Dark,
                 BarSurfaceKind::LiquidGlass,
@@ -418,7 +427,7 @@ mod tests {
                 let u = UserOverrides { bar_surface: Some(bs), ..Default::default() };
                 assert_eq!(resolve(s, &empty, &u, true).bar_surface, bs, "{s:?}");
             }
-            for wc in [ChromeKind::Modern, ChromeKind::Win98Bevel, ChromeKind::Win7Gloss, ChromeKind::Glass] {
+            for wc in [ChromeKind::Modern, ChromeKind::Win98Bevel, ChromeKind::WinXpLuna, ChromeKind::Win7Gloss, ChromeKind::Glass] {
                 let u = UserOverrides { window_chrome: Some(wc), ..Default::default() };
                 assert_eq!(resolve(s, &empty, &u, true).window_chrome, wc, "{s:?}");
             }

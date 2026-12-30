@@ -148,7 +148,7 @@ pub(super) fn geometry_for(variant: EraVariant) -> GeometrySpec {
 
 pub(super) fn type_scale_for(variant: EraVariant) -> TypeScale {
     match variant.era() {
-        ClassicEra::WinXp => TypeScale::derive_from(&FontSpec::Tahoma, ChromeKind::Win98Bevel, BarSurfaceKind::Win98Bevel),
+        ClassicEra::WinXp => TypeScale::derive_from(&FontSpec::Tahoma, ChromeKind::WinXpLuna, BarSurfaceKind::WinXpLuna),
         ClassicEra::Win7 | ClassicEra::Win8 | ClassicEra::Win81 => {
             TypeScale::derive_from(&FontSpec::SystemSans, ChromeKind::Win7Gloss, BarSurfaceKind::Win7Aero)
         }
@@ -159,7 +159,7 @@ pub(super) fn type_scale_for(variant: EraVariant) -> TypeScale {
 
 pub(super) fn motion_for(variant: EraVariant) -> MotionPolicy {
     match variant.era() {
-        ClassicEra::WinXp => MotionPolicy::derive_from(ChromeKind::Win98Bevel, BarSurfaceKind::Win98Bevel),
+        ClassicEra::WinXp => MotionPolicy::derive_from(ChromeKind::WinXpLuna, BarSurfaceKind::WinXpLuna),
         ClassicEra::Win7 => MotionPolicy::derive_from(ChromeKind::Win7Gloss, BarSurfaceKind::Win7Aero),
         ClassicEra::Win8 | ClassicEra::Win81 => MotionPolicy {
             control_state: MotionSpec { duration_ms: 83, easing: Easing::Linear },

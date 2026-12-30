@@ -16,8 +16,10 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         EndPaint(hwnd, &ps);
         return;
     }
+    let r = i18n::style::resolved_bar();
+    let aero_glass = crate::paint::xp_bar::aero_glass_per_pixel_active(&r);
     let alpha = bar_alpha_for(hwnd);
-    let per_pixel = alpha < 255;
+    let per_pixel = alpha < 255 || aero_glass;
     let dib = per_pixel || crate::dim::enabled();
     let (dc, bits) = FRAMES.with_borrow_mut(|frames| {
         let slot = frames.entry(hwnd).or_insert_with(|| Cell::new(FrameBuf::EMPTY));
@@ -31,12 +33,16 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     SetBkMode(dc, TRANSPARENT as i32);
     let [f_txt, f_small, f_glyph, f_bold] = bar_fonts();
     let of = SelectObject(dc, f_txt);
-    let r = i18n::style::resolved_bar();
     let p = i18n::style::bar_pal();
     if floats(hwnd) {
         crate::paint::bar_background(dc, cr);
     } else {
         match r.bar_surface {
+            i18n::style::BarSurfaceKind::WinXpLuna => {
+                let lv = crate::paint::xp_bar::luna_variant_for(r.era_variant)
+                    .unwrap_or(i18n::materials::LunaVariant::Blue);
+                crate::paint::xp_bar::paint_luna_bar_bg(dc, cr, lv);
+            }
             i18n::style::BarSurfaceKind::Win98Bevel => {
                 if let Some(lv) = crate::paint::xp_bar::luna_variant_for(r.era_variant) {
                     crate::paint::xp_bar::paint_luna_bar_bg(dc, cr, lv);
@@ -104,7 +110,8 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u
 
     let resolved_bar = i18n::style::resolved_bar();
     let bp = i18n::style::bar_pal();
-    let xp_luna = crate::paint::xp_bar::luna_variant_for(resolved_bar.era_variant).is_some();
+    let xp_luna = resolved_bar.bar_surface == i18n::style::BarSurfaceKind::WinXpLuna
+        || crate::paint::xp_bar::luna_variant_for(resolved_bar.era_variant).is_some();
     let xp_wide = crate::xp_wide_apps();
     let (top, bot) = (bar_btn_inset(), cr.bottom - bar_btn_inset());
     let mid = (top + bot) / 2;
@@ -132,7 +139,7 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u
                 if !revealed {
                     continue;
                 }
-                let start_r = if crate::paint::is_xp_start_pill() {
+                let start_r = if crate::paint::is_xp_start_pill() || crate::paint::is_win7_start_orb() {
                     RECT { left: x, top: 0, right: x + bw, bottom: cr.bottom }
                 } else if hot_corner {
                     RECT { left: 0, top: 0, right: bw.max(sc(40)), bottom: cr.bottom }
@@ -140,7 +147,12 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u
                     r
                 };
                 if hot_corner {
-                    fill(dc, start_r, rgb(0x1E, 0x24, 0x2B), 0);
+                    fill(dc, start_r, rgb(0x1F, 0x24, 0x2C), 0);
+                    if hot == 0 || fly::is_open(fly::Kind::Start) {
+                        let edge = if at_top() { start_r.bottom - sc(2).max(1) } else { start_r.top };
+                        fill(dc, RECT { left: start_r.left, top: edge, right: start_r.right, bottom: edge + sc(2).max(1) }, bp.accent, 0);
+                        fill(dc, RECT { left: start_r.right - 1, top: start_r.top, right: start_r.right, bottom: start_r.bottom }, mix(rgb(0x1F, 0x24, 0x2C), bp.accent, 0.65), 0);
+                    }
                 } else if !crate::paint::is_xp_start_pill() && !crate::paint::is_win7_start_orb() {
                     glow(dc, 0, hot == 0, r, bp.bg, bp.hover, rad);
                 }

@@ -4,6 +4,8 @@ pub(crate) const SEARCH_GLYPH: &str = "\u{E721}";
 
 /// Draws the power buttons; `cell(start, len)` is the button's rectangle along the bar.
 pub(crate) unsafe fn paint_power(dc: HDC, l: &Layout, hot: i32, f_glyph: HFONT, cell: impl Fn(i32, i32) -> RECT) {
+    let bp = i18n::style::bar_pal();
+    let ink = i18n::style::bar_icon_ink();
     // Power buttons belong to the taskbar's tray end, not to app buttons: their icons follow the tray icon size.
     let tray_px = if mac_dock() || caelestia_bar() { None } else {
         Some(crate::tray_grid::glyph_px_for_dpi(display_scale(), crate::tray_grid::metrics().icon))
@@ -16,24 +18,24 @@ pub(crate) unsafe fn paint_power(dc: HDC, l: &Layout, hot: i32, f_glyph: HFONT, 
             crate::mac::wash(dc, rc, lit, sc(8));
         } else {
             // No resting pill: every other bar button stays clear at rest, so translucent bars never show an opaque backdrop or dark AA corners (#2637).
-            glow(dc, k, hot == k, rc, pal().bg, mix(pal().hover, pal().accent, 0.35), sc(8));
+            glow(dc, k, hot == k, rc, bp.bg, mix(bp.hover, bp.accent, 0.35), sc(8));
         }
         if caelestia_bar() {
             let shape = if k == KEYB { crate::paint::symbols::KEYBOARD } else { crate::paint::symbols::POWER_SETTINGS_NEW };
-            crate::paint::symbol(dc, (rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2, crate::paint::symbol_px(), shape, if k == KEYB { crate::paint::secondary() } else { mix(BAD, pal().text, 0.25) });
+            crate::paint::symbol(dc, (rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2, crate::paint::symbol_px(), shape, if k == KEYB { crate::paint::secondary() } else { mix(BAD, bp.text, 0.25) });
             continue;
         }
         let glyph = match k { POW_R => "\u{E777}", POW_S => "\u{E7E8}", POW_H => hibernate_glyph(), _ => "\u{E765}" };
         let glyph_px = tray_px.map(|px| power_glyph_px(k, px));
         if !mac_dock()
             && let Some(side) = glyph_px
-            && crate::tray_grid::ink_glyph_sized(dc, glyph, rc, side, side, icon_ink()).is_some()
+            && crate::tray_grid::ink_glyph_sized(dc, glyph, rc, side, side, ink).is_some()
         {
             continue;
         }
         let font = if mac_dock() { f_glyph } else { glyph_px.map_or(f_glyph, |px| symbol_font(px, f_glyph)) };
         SelectObject(dc, font);
-        text(dc, glyph, rc, icon_ink(), DT_CENTER);
+        text(dc, glyph, rc, ink, DT_CENTER);
     }
     SelectObject(dc, f_glyph);
 }
@@ -147,6 +149,8 @@ unsafe fn symbol_font(px: i32, fallback: HFONT) -> HFONT {
 
 /// The `glyph` of a one-slot button in `cell`, over its highlight.
 pub(crate) unsafe fn lead_icon(dc: HDC, glyph: &str, cell: RECT, hot: bool, f_glyph: HFONT, scale: f32) {
+    let bp = i18n::style::bar_pal();
+    let ink = i18n::style::bar_icon_ink();
     if caelestia_bar() {
         use crate::paint::symbols;
         let shape = match glyph {
@@ -155,31 +159,34 @@ pub(crate) unsafe fn lead_icon(dc: HDC, glyph: &str, cell: RECT, hot: bool, f_gl
             "\u{E7C4}" => symbols::SELECT_WINDOW,
             _ => symbols::DELETE,
         };
-        let col = if hot { pal().text } else { mix(pal().dim, pal().text, 0.5) };
+        let col = if hot { bp.text } else { mix(bp.dim, bp.text, 0.5) };
         crate::paint::symbol(dc, (cell.left + cell.right) / 2, (cell.top + cell.bottom) / 2, crate::paint::symbol_px(), shape, col);
         return;
     }
     SelectObject(dc, navigation_font(cell, f_glyph));
-    text_scaled(dc, glyph, cell, if hot { icon_ink() } else { mix(pal().dim, icon_ink(), 0.5) }, DT_CENTER, scale);
+    text_scaled(dc, glyph, cell, if hot { ink } else { mix(bp.dim, ink, 0.5) }, DT_CENTER, scale);
     SelectObject(dc, f_glyph);
 }
 
 /// The wide search field in `rc`, over its highlight: the glass, then what is typed into Start or the field's name (#228).
 pub(crate) unsafe fn search_field(dc: HDC, rc: RECT, f_glyph: HFONT) {
+    let bp = i18n::style::bar_pal();
     let glass = RECT { right: rc.left + sc(36), ..rc };
     SelectObject(dc, navigation_font(glass, f_glyph));
-    text(dc, SEARCH_GLYPH, glass, pal().dim, DT_CENTER);
+    text(dc, SEARCH_GLYPH, glass, bp.dim, DT_CENTER);
     SelectObject(dc, bar_fonts()[0]);
     let at = RECT { left: rc.left + sc(38), right: rc.right - sc(8), ..rc };
     match fly::typed().filter(|q| !q.is_empty()) {
-        Some(q) => text(dc, &pill_text(&q), at, pal().text, DT_LEFT),
-        None => text(dc, tr!("topbar.search_3"), at, pal().dim, DT_LEFT),
+        Some(q) => text(dc, &pill_text(&q), at, bp.text, DT_LEFT),
+        None => text(dc, tr!("topbar.search_3"), at, bp.dim, DT_LEFT),
     }
     SelectObject(dc, f_glyph);
 }
 
 /// The gear, Search, Task View and Recycle Bin; `cell(start, len)` is a button's rectangle along the bar.
 pub(crate) unsafe fn paint_lead(dc: HDC, l: &Layout, hot: i32, f_glyph: HFONT, cell: impl Fn(i32, i32) -> RECT) {
+    let bp = i18n::style::bar_pal();
+    let ink_base = i18n::style::bar_icon_ink();
     let all = [
         (GEAR, gear_on_bar().then_some(l.gear_x), sc(GEAR_X.1), "\u{E713}"),
         (SEARCH, l.lead_pos(SEARCH), l.bw, SEARCH_GLYPH),
@@ -190,10 +197,10 @@ pub(crate) unsafe fn paint_lead(dc: HDC, l: &Layout, hot: i32, f_glyph: HFONT, c
         // Windows 7 tools dropdown: one chevron next to Start, turned over while its strip is open.
         let rc = cell(at, l.bw);
         let open = fly::is_open(fly::Kind::Tools);
-        glow(dc, TOOLS, hot == TOOLS || open, rc, mix(pal().bg, pal().hover, 0.5), pal().hover, sc(8));
+        glow(dc, TOOLS, hot == TOOLS || open, rc, mix(bp.bg, bp.hover, 0.5), bp.hover, sc(8));
         let turn = hv(900_001, open);
         let deg = if at_top() { 180.0 } else { 0.0 } + 180.0 * turn;
-        let ink = mix(mix(pal().dim, icon_ink(), 0.6), pal().accent, turn);
+        let ink = mix(mix(bp.dim, ink_base, 0.6), bp.accent, turn);
         chevron(dc, (rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2, icon_sc(5), deg, ink);
         SelectObject(dc, f_glyph);
     }
@@ -202,22 +209,22 @@ pub(crate) unsafe fn paint_lead(dc: HDC, l: &Layout, hot: i32, f_glyph: HFONT, c
             let slots = lead_keys().iter().filter(|&&x| x == k).count() as i32;
             if slots > 1 {
                 let rc = cell(at, slots * (l.bw + l.gap) - l.gap);
-                glow(dc, k, hot == k, rc, mix(pal().bg, pal().hover, 0.7), pal().hover, sc(16));
+                glow(dc, k, hot == k, rc, mix(bp.bg, bp.hover, 0.7), bp.hover, sc(16));
                 search_field(dc, rc, f_glyph);
                 continue;
             }
             let rc = cell(at, len);
-            glow(dc, k, hot == k, rc, pal().bg, pal().hover, sc(8));
+            glow(dc, k, hot == k, rc, bp.bg, bp.hover, sc(8));
             let (scale, _) = icon_scale(k, hot == k);
             lead_icon(dc, glyph, rc, hot == k, f_glyph, scale);
         } else if let Some((rat, rlen)) = l.right_tool_pos(k) {
             let slots = right_tool_keys().iter().filter(|&&x| x == k).count() as i32;
             let rc = cell(rat, rlen);
             if slots > 1 {
-                glow(dc, k, hot == k, rc, mix(pal().bg, pal().hover, 0.7), pal().hover, sc(16));
+                glow(dc, k, hot == k, rc, mix(bp.bg, bp.hover, 0.7), bp.hover, sc(16));
                 search_field(dc, rc, f_glyph);
             } else {
-                glow(dc, k, hot == k, rc, pal().bg, pal().hover, sc(8));
+                glow(dc, k, hot == k, rc, bp.bg, bp.hover, sc(8));
                 let (scale, _) = icon_scale(k, hot == k);
                 lead_icon(dc, glyph, rc, hot == k, f_glyph, scale);
             }

@@ -34,7 +34,7 @@ impl ConsciousScrollbar {
     /// Selects default scrollbar geometry for `chrome` (classic Win98 stays always expanded).
     pub const fn for_chrome(chrome: ChromeKind) -> Self {
         match chrome {
-            ChromeKind::Win98Bevel => Self::new(16, 16),
+            ChromeKind::Win98Bevel | ChromeKind::WinXpLuna => Self::new(16, 16),
             ChromeKind::Win7Gloss => Self::new(12, 16),
             ChromeKind::Modern | ChromeKind::Glass => Self::new(4, 12),
         }

@@ -46,7 +46,7 @@ fn xp_palette(
     let mut ext = base_ext(
         WHITE, BLACK, accent, rgb8(0x7F, 0x9D, 0xB9), rgb8(0xF2, 0xC9, 0x77),
         rgb8(0xE6, 0x8B, 0x2C), rgb8(0x00, 0x46, 0xD5),
-        true, ChromeKind::Win98Bevel, BarSurfaceKind::Win98Bevel, InterpolationSpace::Srgb,
+        true, ChromeKind::WinXpLuna, BarSurfaceKind::WinXpLuna, InterpolationSpace::Srgb,
     );
     ext.window_client = WHITE;
     ext.dialog_surface = dialog;
@@ -141,8 +141,8 @@ fn win8_family_palette(is_81: bool) -> ExtendedPalette {
         ext.titlebar_active_fg = rgb8(0x10, 0x18, 0x22);
     } else {
         // Slightly deeper than #2672EC (ratio 4.47) to meet WCAG AA >= 4.5:1 with #FFFFFF text.
-        ext.taskbar_bg = Rgba8::new(0x1B, 0x1F, 0x26, 217);
-        ext.taskbar_systray_bg = Rgba8::new(0x1B, 0x1F, 0x26, 228);
+        ext.taskbar_bg = Rgba8::new(0x1B, 0x1F, 0x26, 224);
+        ext.taskbar_systray_bg = Rgba8::new(0x17, 0x1B, 0x21, 236);
         ext.taskbar_start_btn_bg = Rgba8::new(0, 0, 0, 0);
         ext.titlebar_active_bg = rgb8(0x20, 0x6B, 0xE6);
         ext.titlebar_active_fg = WHITE;

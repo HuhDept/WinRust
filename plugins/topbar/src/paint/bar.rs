@@ -12,8 +12,10 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     GetClientRect(hwnd, &mut cr);
     let h = cr.bottom;
     if cr.right <= 0 || h <= 0 { EndPaint(hwnd, &ps); return; }
+    let resolved_bar = i18n::style::resolved_bar();
+    let aero_glass = super::xp_bar::aero_glass_per_pixel_active(&resolved_bar);
     let alpha = bar_alpha_for(hwnd);
-    let per_pixel = alpha < 255;
+    let per_pixel = alpha < 255 || aero_glass;
     let glass = liquid_bar();
     let dib = glass || per_pixel || crate::dim::enabled();
     let previous = FRAME.get().bmp;
@@ -103,9 +105,9 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
     let bp = i18n::style::bar_pal();
     let active_bg = mix(bp.active, bp.accent, 0.12); // the focused app's button: a hint of the accent, not plain grey
     let rad = bar_btn_rad();
-    let resolved_bar = i18n::style::resolved_bar();
     let win98 = resolved_bar.bar_surface == i18n::style::BarSurfaceKind::Win98Bevel;
-    let xp_luna = super::xp_bar::luna_variant_for(resolved_bar.era_variant).is_some();
+    let xp_luna = resolved_bar.bar_surface == i18n::style::BarSurfaceKind::WinXpLuna
+        || super::xp_bar::luna_variant_for(resolved_bar.era_variant).is_some();
     let xp_wide = xp_wide_apps();
     let mark_gap = bar_mark_gap();
 
@@ -143,22 +145,17 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
             let (ta, tp) = (hv(2000 + i as i32, act), press_t(i as i32));
             if i == 0 {
                 let hot_corner = is_start_hot_corner();
-                let revealed = start_hot_corner_revealed(hot_corner, hot == 0 || th > 0.01, fly::is_open(fly::Kind::Start));
-                if !revealed {
-                    continue;
-                }
-                let start_r = if is_xp_start_pill() {
-                    RECT { left: x, top: 0, right: x + bw, bottom: h }
-                } else if hot_corner {
-                    RECT { left: 0, top: 0, right: bw.max(sc(40)), bottom: h }
-                } else if is_win7_start_orb() {
-                    r
-                } else {
-                    let edge = bar_edge();
-                    grow_rect_from_edge(r, cap_scale(r, iscale, edge, cr.right, h), edge)
-                };
+                if !start_hot_corner_revealed(hot_corner, hot == 0 || th > 0.01, fly::is_open(fly::Kind::Start)) { continue; }
+                let start_r = if is_xp_start_pill() || is_win7_start_orb() { RECT { left: x, top: 0, right: x + bw, bottom: h } }
+                    else if hot_corner { RECT { left: 0, top: 0, right: bw.max(sc(40)), bottom: h } }
+                    else { let edge = bar_edge(); grow_rect_from_edge(r, cap_scale(r, iscale, edge, cr.right, h), edge) };
                 if hot_corner {
-                    fill(dc, start_r, rgb(0x1E, 0x24, 0x2B), 0);
+                    fill(dc, start_r, rgb(0x1F, 0x24, 0x2C), 0);
+                    if th > 0.01 || fly::is_open(fly::Kind::Start) {
+                        let edge = if at_top() { start_r.bottom - sc(2).max(1) } else { start_r.top };
+                        fill(dc, RECT { left: start_r.left, top: edge, right: start_r.right, bottom: edge + sc(2).max(1) }, bp.accent, 0);
+                        fill(dc, RECT { left: start_r.right - 1, top: start_r.top, right: start_r.right, bottom: start_r.bottom }, mix(rgb(0x1F, 0x24, 0x2C), bp.accent, 0.65), 0);
+                    }
                 } else if !is_xp_start_pill() && !is_win7_start_orb() && (th > 0.01 || ta > 0.01 || tp > 0.0 || (win98 && !xp_luna)) {
                     fill(dc, r, mix(mix(mix(bp.bg, bp.hover, th), active_bg, ta), bp.accent, 0.5 * tp), rad);
                 }
