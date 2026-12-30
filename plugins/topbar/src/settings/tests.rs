@@ -123,6 +123,21 @@ fn the_search_answers_a_part_of_the_label_or_hint_and_ignores_blank_text() {
 }
 
 #[test]
+fn no_lang_toggle_matches_language_switcher_search_queries() {
+    let page = unsafe { rows(3) };
+    let row = page.iter().find(|r| r.label == "Раскладка клавиатуры (РУС, ENG…)").expect("no-lang toggle");
+    assert!(matches!(row.kind, Kind::Toggle(_)));
+    for q in ["переключатель языка", "языка ввода", "язык"] {
+        assert!(row_matches(&row.label, &row.hint, q), "row should match {q:?}");
+    }
+    let en_label = "Keyboard layout label (ENG, DEU…)";
+    let en_hint = "Show the input language switcher on the taskbar; Win+Space still switches languages when hidden";
+    for q in ["language", "language switcher", "input language"] {
+        assert!(row_matches(en_label, en_hint, q), "English row should match {q:?}");
+    }
+}
+
+#[test]
 fn every_section_has_a_title_and_rows() {
     assert_eq!(title(), "Настройки панели");
     for s in 0..sections().len() {
