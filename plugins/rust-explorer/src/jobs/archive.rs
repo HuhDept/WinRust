@@ -6,6 +6,7 @@ use crate::undo::UndoAction;
 use std::{path::{Path, PathBuf}, sync::{atomic::{AtomicU64, Ordering::Relaxed}}};
 use winrust_common::{t, tf};
 use super::archive_password;
+use super::archive_tool;
 
 // ---------- ZIP / 7z / TAR / RAR ----------
 
@@ -131,7 +132,8 @@ pub fn extract(h: isize, archives: Vec<(PathBuf, PathBuf)>) -> bool {
             p.set_current(a);
             let stem = tar_rar::stem(a).unwrap_or_else(|| a.file_stem().unwrap_or_default().to_string_lossy().into_owned());
             let out = free_name(dir, &stem, true);
-            let r = with_password(h, a, |password| extract_with(a, &out, p, password));
+            let r = archive_tool::extract(a, &out, p).unwrap_or_else(||
+                with_password(h, a, |password| extract_with(a, &out, p, password)));
             if r.is_err() && p.cancelled() {
                 return Ok(JobProduct::None);
             }
@@ -148,7 +150,7 @@ pub fn extract_names(h: isize, archive: PathBuf, names: Vec<String>, out: PathBu
     let what = tf!("Распаковка {}", "Extracting {}", ar: "جارٍ استخراج {}", ja: "{} を展開中", pt: "Extraindo {}", zh: "正在解压 {}", es: "Extrayendo {}", de: "{} wird entpackt", fr: "Extraction de {}", tr: "{} çıkarılıyor", tw: "正在解壓縮 {}", uk: "Розпакування {}", pl: "Wyodrębnianie {}", archive.file_name().unwrap_or_default().to_string_lossy());
     spawn(h, what, move |p| {
         p.set_current(&archive);
-        let r = with_password(h, &archive, |password| crate::zipx::extract_password(&archive, &out, Some(&names), password, |t| _ = p.total_bytes.fetch_add(t, Relaxed), |n| { p.bytes.fetch_add(n, Relaxed); p.wait() }));
+        let r = extract_selected(h, &archive, &out, &names, p);
         if r.is_err() && p.cancelled() { return Ok(JobProduct::None); }
         r.map_err(|e| format!("{}: {e}", archive.display()))?;
         Ok(JobProduct::Invalidate)
@@ -160,12 +162,17 @@ pub fn take_out(h: isize, archive: PathBuf, names: Vec<String>, out: PathBuf, op
     let what = tf!("Распаковка {}", "Extracting {}", ar: "جارٍ استخراج {}", ja: "{} を展開中", pt: "Extraindo {}", zh: "正在解压 {}", es: "Extrayendo {}", de: "{} wird entpackt", fr: "Extraction de {}", tr: "{} çıkarılıyor", tw: "正在解壓縮 {}", uk: "Розпакування {}", pl: "Wyodrębnianie {}", archive.file_name().unwrap_or_default().to_string_lossy());
     spawn(h, what, move |p| {
         p.set_current(&archive);
-        let r = with_password(h, &archive, |password| crate::zipx::extract_password(&archive, &out, Some(&names), password, |t| _ = p.total_bytes.fetch_add(t, Relaxed), |n| { p.bytes.fetch_add(n, Relaxed); p.wait() }));
-        if r.is_err() { let _ = fs::remove_dir_all(&out); } // made just now, for this
+        let r = extract_selected(h, &archive, &out, &names, p);
         if p.cancelled() { return Ok(JobProduct::None); }
         r.map_err(|e| format!("{}: {e}", archive.display()))?;
         Ok(JobProduct::Taken(crate::taken_out(&out, &names), open))
     })
+}
+
+fn extract_selected(h: isize, archive: &Path, out: &Path, names: &[String], p: &Progress) -> Result<(), String> {
+    archive_tool::extract_selected(archive, out, names, p).unwrap_or_else(||
+        with_password(h, archive, |password| crate::zipx::extract_password(archive, out, Some(names), password,
+            |t| _ = p.total_bytes.fetch_add(t, Relaxed), |n| { p.bytes.fetch_add(n, Relaxed); p.wait() })))
 }
 
 /// A 7z entry's data that stops when the job is cancelled (and waits while it is paused).

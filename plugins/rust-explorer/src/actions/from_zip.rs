@@ -33,7 +33,7 @@ pub(crate) fn taken_out(out: &Path, names: &[String]) -> Vec<PathBuf> {
 /// False: not in an archive, or small enough to do at once.
 pub(super) fn taken_by_job(h: HWND, paths: &[PathBuf], open: bool) -> bool {
     const BIG: u64 = 32 << 20;
-    let Some((arc, names)) = zip_names(paths).filter(|(arc, names)| zipx::size_of(arc, names) > BIG) else { return false };
+    let Some((arc, names)) = zip_names(paths).filter(|(arc, names)| zipx::encrypted(arc) || zipx::size_of(arc, names) > BIG) else { return false };
     jobs::take_out(h as isize, arc, names, temp_out(), open);
     true
 }

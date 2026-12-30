@@ -183,6 +183,7 @@ pub fn dos_to_filetime(t: (u16, u16)) -> u64 {
 
 /// Unpacks the archive into `out` (created) and gives files and folders their stored times. Stops at the first bad entry.
 /// `total` is told the unpacked size of everything up front; `step` the bytes written in each step (false = stop, "cancelled").
+#[cfg(test)]
 pub fn extract(archive: &Path, out: &Path, total: impl FnOnce(u64), step: impl FnMut(u64) -> bool) -> Result<(), String> {
     extract_where(archive, out, None, total, step)
 }
@@ -277,7 +278,9 @@ fn unpack(archive: &Path, out: &Path, names: Option<&[String]>, password: Option
                 }
                 (crc, n)
             }
-            8 => inflate(src, &mut w, &mut step).map_err(ctx)?,
+            8 => inflate(src, &mut w, &mut step).map_err(|e| {
+                if encrypted && e.kind() != io::ErrorKind::Interrupted { format!("{name}: incorrect password or damaged data") } else { ctx(e) }
+            })?,
             m => return Err(format!("{name}: {}", winrust_common::tf!("Метод сжатия {m} не поддерживается", "compression method {m} is not supported", ar: "طريقة الضغط {m} غير مدعومة", zh: "不支持压缩方法 {m}", tw: "不支援壓縮方法 {m}", ja: "圧縮方式 {m} はサポートされていません", pt: "Método de compressão {m} não aceito", cs: "Metoda komprese {m} není podporována", es: "Método de compresión {m} no admitido", de: "Kompressionsmethode {m} wird nicht unterstützt", fr: "Méthode de compression {m} non prise en charge", tr: "{m} sıkıştırma yöntemi desteklenmiyor", ko: "압축 방식 {m}은 지원되지 않습니다", uk: "Метод стиснення {m} не підтримується", pl: "metoda kompresji {m} nie jest obsługiwana"))),
         };
         let file = w.into_inner().map_err(|x| ctx(x.into_error()))?;
@@ -286,6 +289,7 @@ fn unpack(archive: &Path, out: &Path, names: Option<&[String]>, password: Option
         }
         drop(file);
         if crc != e.crc || size != e.usize {
+            if encrypted { return Err(format!("{name}: incorrect password or damaged data")); }
             return Err(format!("{name}: {}", winrust_common::t!("Данные повреждены (не совпадает контрольная сумма или размер)", "the data is damaged (checksum or size differs)", ar: "البيانات تالفة (يختلف المجموع الاختباري أو الحجم)", zh: "数据已损坏（校验和或大小不符）", tw: "資料已損毀（總和檢查碼或大小不符）", ja: "データが破損しています（チェックサムまたはサイズが不一致）", pt: "Dados danificados (soma de verificação ou tamanho incorreto)", cs: "Poškozená data (nesouhlasí kontrolní součet nebo velikost)", es: "Datos dañados (suma de comprobación o tamaño distinto)", de: "Daten beschädigt (Prüfsumme oder Größe weicht ab)", fr: "Données endommagées (somme de contrôle ou taille incorrecte)", tr: "Veri bozuk (sağlama toplamı veya boyut farklı)", ko: "데이터 손상(체크섬 또는 크기 불일치)", uk: "Дані пошкоджено (контрольна сума або розмір не збігається)", pl: "dane są uszkodzone (inna suma kontrolna lub rozmiar)")));
         }
     }

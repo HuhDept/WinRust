@@ -35,3 +35,33 @@ impl<R: Read> Read for Decrypt<R> {
         Ok(n)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{io::{Cursor, Write}, path::PathBuf};
+    use zip::{ZipWriter, write::SimpleFileOptions, unstable::write::FileOptionsExt};
+
+    struct Temp(PathBuf);
+    impl Drop for Temp {
+        fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+    }
+
+    #[test]
+    fn reads_zipcrypto_and_rejects_the_wrong_password() {
+        let dir = Temp(std::env::temp_dir().join(format!("winrust-zipcrypto-{}", std::process::id())));
+        std::fs::create_dir(&dir.0).unwrap();
+        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+        let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated)
+            .with_deprecated_encryption(b"correct password").unwrap();
+        writer.start_file("hello.txt", options).unwrap();
+        writer.write_all(b"hello from an encrypted archive").unwrap();
+        let archive = dir.0.join("test.zip");
+        std::fs::write(&archive, writer.finish().unwrap().into_inner()).unwrap();
+        assert!(super::super::encrypted(&archive));
+        let out = dir.0.join("out");
+        assert!(super::super::extract_password(&archive, &out, None, Some("wrong"), |_| {}, |_| true).is_err());
+        assert!(!out.exists());
+        super::super::extract_password(&archive, &out, None, Some("correct password"), |_| {}, |_| true).unwrap();
+        assert_eq!(std::fs::read(out.join("hello.txt")).unwrap(), b"hello from an encrypted archive");
+    }
+}

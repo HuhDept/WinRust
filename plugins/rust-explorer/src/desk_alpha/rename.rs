@@ -80,7 +80,7 @@ pub(crate) unsafe fn begin_rename(list: HWND, edit: HWND, item: usize, is_dir: b
     // list; if that cannot run, fall back to the native item rect like a missing anchor would.
     let mut lr = RECT { left: LVIR_ICON as i32, ..std::mem::zeroed() };
     let live = (SendMessageW(list, LVM_GETITEMRECT, item, &mut lr as *mut _ as isize) != 0 && lr.right > lr.left)
-        .then(|| ((lr.left + lr.right) / 2, (lr.top + lr.bottom) / 2));
+        .then_some(((lr.left + lr.right) / 2, (lr.top + lr.bottom) / 2));
     let was_stale = STATE.with_borrow(|s| anchor_is_stale(&s.items, item, live, s.icon_px));
     if was_stale { super::render::render_core(list, None, None); }
     let (cw, anchor) = STATE.with_borrow(|s| {
