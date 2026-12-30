@@ -4,6 +4,8 @@
 //! Hybrid apps with Win32 child HWNDs (Explorer, Task Manager) use `lite::apply_chrome_lite`.
 
 pub mod caption_btns;
+pub mod cur_validate;
+pub mod era_cursors;
 pub mod lite;
 pub mod nc_frame;
 pub mod parallax;
