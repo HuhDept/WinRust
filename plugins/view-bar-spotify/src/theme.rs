@@ -94,9 +94,9 @@ mod tests {
     use winrust_common::style::{ALL, PALS, rgb};
 
     #[test]
-    fn covers_all_fifteen_styles_including_sakura_lagoon_and_caelestia() {
+    fn covers_all_styles_including_sakura_lagoon_caelestia_and_classics() {
         let empty = UserOverrides::default();
-        assert_eq!(ALL.len(), 15);
+        assert_eq!(ALL.len(), 21);
         for (idx, s) in ALL.into_iter().enumerate() {
             let r = style::resolve(s, &empty, &empty, false);
             let t = from_resolved(&r, "Segoe UI");
@@ -106,7 +106,17 @@ mod tests {
             assert_eq!(t.square, r.corners == CornerMode::Square, "square mismatch for {s:?}");
             assert!(!t.fonts.is_empty(), "fonts empty for {s:?}");
         }
-        for special in [Style::Sakura, Style::Lagoon, Style::Caelestia] {
+        for special in [
+            Style::Sakura,
+            Style::Lagoon,
+            Style::Caelestia,
+            Style::WinXpClassic,
+            Style::Win7Classic,
+            Style::Win8Classic,
+            Style::Win81Classic,
+            Style::Win10Classic,
+            Style::Win11Classic,
+        ] {
             let r = style::resolve(special, &empty, &empty, false);
             let t = from_resolved(&r, "Segoe UI");
             assert_eq!(t.accent, colorref(r.pal.accent));
