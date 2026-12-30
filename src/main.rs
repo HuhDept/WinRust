@@ -17,21 +17,7 @@ mod ui;
 mod update;
 mod updater_ui;
 use {cli::*, install::*, selection::*, ui::*, update::*};
-use std::{
-    cell::Cell,
-    env, fs,
-    io::Write,
-    mem::{size_of, zeroed},
-    os::windows::process::CommandExt,
-    path::{Path, PathBuf},
-    process::Command,
-    ptr::{null, null_mut},
-    sync::{
-        Mutex,
-        atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
-    },
-    thread,
-};
+use std::{cell::Cell, env, fs, io::Write, mem::{size_of, zeroed}, os::windows::process::CommandExt, path::{Path, PathBuf}, process::Command, ptr::{null, null_mut}, sync::{Mutex, atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed}}, thread};
 use windows_sys::Win32::{
     Foundation::*,
     Graphics::{
@@ -195,6 +181,18 @@ const PLUGINS: &[Plugin] = &[
         settings: false,
         bulk: false, // an extra: never part of "install everything"
         glyph: "\u{E8B7}", // folder
+    },
+    Plugin {
+        name: "winrust-shot",
+        title: Tr("Скриншоты", "Screenshot", "スクリーンショット", "Captura de tela", "截图工具"),
+        group: APPS,
+        desc: Tr("Инструмент скриншотов и записи экрана отдельно от topbar: ярлык «WinRust Screenshot» в меню Пуск. Панель задач Windows не трогается.", "Standalone screenshot and screen-recording clipper without topbar: a 'WinRust Screenshot' Start menu shortcut. The Windows taskbar is not touched.", "topbar なしで使える単独のスクリーンショットと画面録画ツール: スタート メニューに「WinRust Screenshot」ショートカットを追加します。Windows タスクバーは変更しません。", "Ferramenta independente de captura e gravação de tela sem a topbar: um atalho 'WinRust Screenshot' no menu Iniciar. A barra de tarefas do Windows não muda.", "不依赖 topbar 的独立截图与录屏工具：在开始菜单中添加「WinRust Screenshot」快捷方式，不改动 Windows 任务栏。"),
+        warn: Tr("Ничего системного не меняется: файл в Program Files и ярлык «WinRust Screenshot» в меню Пуск.", "Nothing in the system changes: a file in Program Files and a 'WinRust Screenshot' Start menu shortcut.", "システムは何も変更しません: Program Files のファイルとスタート メニューの「WinRust Screenshot」ショートカットだけです。", "Nada no sistema muda: um arquivo em Arquivos de Programas e um atalho 'WinRust Screenshot' no menu Iniciar.", "不更改任何系统设置：仅在 Program Files 中放置文件并添加「WinRust Screenshot」开始菜单快捷方式。"),
+        installed: || shot_dir().join(SHOT_EXE).is_file(),
+        actions: Some((shot_install, shot_uninstall)),
+        settings: false,
+        bulk: false, // an extra: never part of "install everything"
+        glyph: "\u{E722}", // camera
     },
     Plugin {
         name: "wintools",

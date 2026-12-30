@@ -190,6 +190,7 @@ pub fn component_label(id: &str) -> &'static str {
         "topbar" => t!("Панель задач (topbar)", "Taskbar (topbar)", ar: "شريط المهام (topbar)", ja: "タスクバー (topbar)", pt: "Barra de tarefas (topbar)", zh: "任务栏 (topbar)", es: "Barra de tareas (topbar)", de: "Taskleiste (topbar)", fr: "Barre des tâches (topbar)", tr: "Görev çubuğu (topbar)", tw: "工作列 (topbar)", ko: "작업 표시줄 (topbar)", uk: "Панель завдань (topbar)", pl: "Pasek zadań (topbar)"),
         "rust-explorer" => t!("Замена Проводника", "Explorer replacement", ar: "بديل Explorer", ja: "エクスプローラーの置き換え", pt: "Substituir o Explorer", zh: "替换资源管理器", es: "Reemplazo del Explorador", de: "Explorer-Ersatz", fr: "Remplacement de l’Explorateur", tr: "Explorer değişimi", tw: "檔案總管取代程式", ko: "탐색기 대체", uk: "Заміна Провідника", pl: "Zamiennik Eksploratora"),
         "rust-explorer-app" => t!("Файловый менеджер", "File manager", ar: "مدير الملفات", ja: "ファイル マネージャー", pt: "Gerenciador de arquivos", zh: "文件管理器", es: "Administrador de archivos", de: "Dateimanager", fr: "Gestionnaire de fichiers", tr: "Dosya yöneticisi", tw: "檔案管理員", ko: "파일 관리자", uk: "Файловий менеджер", pl: "Menedżer plików"),
+        "winrust-shot" => t!("Скриншоты", "Screenshot", ar: "لقطة شاشة", ja: "スクリーンショット", pt: "Captura de tela", zh: "截图工具", es: "Capturas de pantalla", de: "Screenshot", fr: "Capture d’écran", tr: "Ekran görüntüsü", tw: "螢幕擷取", ko: "스크린샷", uk: "Знімки екрана", pl: "Zrzuty ekranu"),
         "rust-search" => t!("Поиск файлов", "File search", ar: "بحث الملفات", ja: "ファイル検索", pt: "Pesquisa de arquivos", zh: "文件搜索", es: "Búsqueda de archivos", de: "Dateisuche", fr: "Recherche de fichiers", tr: "Dosya arama", tw: "檔案搜尋", ko: "파일 검색", uk: "Пошук файлів", pl: "Wyszukiwanie plików"),
         "rtaskmgr-win32" => t!("Диспетчер задач", "Task Manager", ar: "إدارة المهام", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", ko: "작업 관리자", uk: "Диспетчер завдань", pl: "Menedżer zadań"),
         "rust-settings" => t!("Параметры", "Settings", ar: "الإعدادات", ja: "設定", pt: "Configurações", zh: "设置", es: "Configuración", de: "Einstellungen", fr: "Paramètres", tr: "Ayarlar", tw: "設定", ko: "설정", uk: "Параметри", pl: "Ustawienia"),
@@ -211,6 +212,7 @@ pub fn installed_components_in(pf: &Path) -> Vec<(&'static str, &'static str)> {
         ("topbar", r"topbar\topbar.exe"),
         ("rust-explorer", r"rust-explorer\rust-explorer.exe"),
         ("rust-explorer-app", r"winrust-files\rs-files.exe"),
+        ("winrust-shot", r"winrust-shot\rs-shot.exe"),
         ("rust-search", r"rs-search\rs.exe"),
         ("rtaskmgr-win32", r"rtaskmgr\rtaskmgr-win32.exe"),
         ("rust-settings", r"rust-settings\rust-settings.exe"),
@@ -279,6 +281,7 @@ mod tests {
             r"rtaskmgr\rtaskmgr-win32.exe",
             r"winrust-disk\wiztree.exe",
             r"winrust-files\rs-files.exe",
+            r"winrust-shot\rs-shot.exe",
             r"wintools\wintools.exe",
             r"debloat\debloat.exe",
         ] {
@@ -287,7 +290,7 @@ mod tests {
             fs::write(&p, b"").unwrap();
         }
         let ids: Vec<&str> = installed_components_in(&dir).into_iter().map(|(id, _)| id).collect();
-        assert_eq!(ids, vec!["rust-explorer-app", "rust-search", "rtaskmgr-win32", "wiztree", "wintools", "debloat"]);
+        assert_eq!(ids, vec!["rust-explorer-app", "winrust-shot", "rust-search", "rtaskmgr-win32", "wiztree", "wintools", "debloat"]);
         let _ = fs::remove_dir_all(&dir);
     }
 

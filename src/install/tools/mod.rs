@@ -119,6 +119,7 @@ pub(crate) fn tool_link(name: &str) -> Option<PathBuf> {
         "rust-settings" => "WinRust Settings",
         "rust-shortcuts" => "WinRust Shortcuts",
         "rust-explorer-app" => "WinRust Explorer",
+        "winrust-shot" => "WinRust Screenshot",
         "wiztree" => "WinRust Disk",
         "photoview" => "Photo viewer",
         _ => return None,
