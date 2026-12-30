@@ -220,7 +220,7 @@ unsafe fn render(hwnd: HWND, dc: HDC, rc: RECT, zoomed: bool, present: bool, ban
             }
             // BindDC copies its entire bounds. Only the content column contains moving text.
             if let Some(b) = band { return ink.flush(mem, b.rows, a); }
-            chrome::paint_buttons(mem, a, &t, cw, zoomed, &mut ink);
+            chrome::paint_buttons(mem, a, &t, cw, ch, zoomed, &mut ink);
             ink.flush(mem, rc, a);
             paint_bar(mem, a, &t, cw, ch);
             paint_pick(mem, a, &t, cw, ch);

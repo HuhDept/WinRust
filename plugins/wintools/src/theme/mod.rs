@@ -4,7 +4,7 @@ use crate::gui::*;
 use std::cell::{Cell, RefCell};
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::{
-    Graphics::{Dwm::DwmSetWindowAttribute, Gdi::*},
+    Graphics::Gdi::*,
     System::Threading::GetCurrentThreadId,
     UI::Shell::{DefSubclassProc, SetWindowSubclass},
 };
@@ -38,8 +38,7 @@ pub fn is_square() -> bool {
 
 /// One brush for the colour in use. Menus keep the handle, so it is replaced only when the colour changes:
 /// the old one is not deleted (a handful per style switch), another window may still paint with it.
-fn brush() -> HBRUSH {
-    let colour = pal().bg;
+fn brush_for(colour: u32) -> HBRUSH {
     let (made_for, brush) = BG.get();
     if brush != 0 && made_for == colour {
         return brush as HBRUSH;
@@ -47,6 +46,10 @@ fn brush() -> HBRUSH {
     let brush = unsafe { CreateSolidBrush(colour) };
     BG.set((colour, brush as isize));
     brush
+}
+
+fn brush() -> HBRUSH {
+    brush_for(style::resolved().extended_palette.window_client.to_colorref().raw())
 }
 
 /// The darker band behind notepad's tabs; the title bar takes it too.
@@ -193,21 +196,15 @@ unsafe extern "system" fn swap_font(h: HWND, lp: LPARAM) -> i32 {
 
 /// (Re)colours the window, its title bar, menu and controls.
 fn apply(main: HWND) {
-    let p = pal();
-    let dark = !style::resolved().light as i32;
+    chrome::apply_frame(main);
     unsafe {
-        // 20 dark title bar, 35 caption colour, 36 caption text (the last two are Windows 11 only, ignored elsewhere)
-        let caption = if GetPropW(main, w("wr-strip").as_ptr()).is_null() { p.bg } else { strip() };
-        for (attr, value) in [(20, dark as u32), (35, caption), (36, p.text)] {
-            DwmSetWindowAttribute(main, attr, (&value as *const u32).cast(), 4);
-        }
         EnumChildWindows(main, Some(style_child), 0);
         let bar = GetMenu(main);
         if !bar.is_null() {
             let mut mi: MENUINFO = std::mem::zeroed();
             mi.cbSize = size_of::<MENUINFO>() as u32;
             mi.fMask = MIM_BACKGROUND | MIM_APPLYTOSUBMENUS;
-            mi.hbrBack = brush();
+            mi.hbrBack = brush_for(chrome::surface_color(main));
             SetMenuInfo(bar, &mi);
             DrawMenuBar(main);
         }
@@ -244,6 +241,7 @@ unsafe extern "system" fn post_restyle(h: HWND, _: LPARAM) -> i32 {
     1
 }
 
+mod chrome;
 mod paint;
 use paint::{draw_button, draw_menu, edge_proc, header_proc, measure_menu};
 
@@ -256,18 +254,23 @@ unsafe extern "system" fn window_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM,
     if (msg == WM_THEMECHANGED || (msg == WM_SETTINGCHANGE && wp == 0)) && style::refresh_windows_look() {
         unsafe { EnumThreadWindows(GetCurrentThreadId(), Some(post_restyle), 0) };
     }
+    if let Some(r) = unsafe { chrome::handle_message(h, msg, wp, lp) } {
+        return r;
+    }
     unsafe {
         match msg {
             WM_ERASEBKGND => {
                 let mut r: RECT = std::mem::zeroed();
                 GetClientRect(h, &mut r);
-                FillRect(wp as HDC, &r, brush());
+                FillRect(wp as HDC, &r, brush_for(chrome::surface_color(h)));
+                chrome::paint_caption(h, wp as HDC, r.right);
                 return 1;
             }
             WM_CTLCOLOREDIT | WM_CTLCOLORSTATIC | WM_CTLCOLORLISTBOX | WM_CTLCOLORBTN => {
-                SetTextColor(wp as HDC, pal().text);
-                SetBkColor(wp as HDC, pal().bg);
-                return brush() as LRESULT;
+                let surf = chrome::surface_color(h);
+                SetTextColor(wp as HDC, style::resolved().extended_palette.text_primary.to_colorref().raw());
+                SetBkColor(wp as HDC, surf);
+                return brush_for(surf) as LRESULT;
             }
             WM_MEASUREITEM if (*(lp as *const MEASUREITEMSTRUCT)).CtlType == ODT_MENU => {
                 measure_menu(h, &mut *(lp as *mut MEASUREITEMSTRUCT));
