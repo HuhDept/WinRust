@@ -138,6 +138,9 @@ pub unsafe fn reset(h: HWND) {
         (std::mem::take(&mut r.hooks), r.clip, r.kb)
     });
     if timers { SetTimer(h, T_MODS, 1000, None) } else { KillTimer(h, T_MODS) as usize };
+    if !all.is_empty() {
+        tick(); // immediately refresh widgets after a reload / settings save
+    }
     // window events: out of context, delivered in this thread's message loop
     old_hooks.into_iter().for_each(|x| _ = windows_sys::Win32::UI::Accessibility::UnhookWinEvent(x as _));
     if win_events {

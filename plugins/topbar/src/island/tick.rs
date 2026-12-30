@@ -115,7 +115,7 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
             size = Size::Agent;
         }
         let wide = playing && !timer;
-        let mods = (size == Size::Expanded && !has_media && crate::widgets::has_mod_lines())
+        let mods = (size == Size::Expanded && !has_media && mod_expanded())
             || (size == Size::Compact && !wide && !timer && mc);
         let (tw, th) = dims(size, wide, has_media, mods);
         // real elapsed time: a late WM_TIMER must not slow the animation down (clamped after a rest)

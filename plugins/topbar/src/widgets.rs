@@ -187,13 +187,20 @@ fn own() -> (Vec<String>, bool) {
     (v, changed)
 }
 
+/// Clears latched pill widths so toggling compact mode or hiding mod widgets resizes the bar cleanly.
+pub(crate) fn clear_slots() {
+    SLOTS.lock().unwrap().clear();
+}
+
 /// What the bar being drawn or measured shows: nothing on another monitor's dock whose widgets are hidden.
 fn texts() -> Vec<String> {
     if second::hides().widgets {
         return Vec::new();
     }
     let mut v = OWN.lock().unwrap().clone();
-    v.extend(TEXTS.lock().unwrap().iter().cloned());
+    if crate::opt(Opt::NoBarModWidgets) == 0 {
+        v.extend(TEXTS.lock().unwrap().iter().cloned());
+    }
     v
 }
 
@@ -215,6 +222,9 @@ fn poll_mods() -> bool {
     let new = parse(&std::fs::read_to_string(&f).unwrap_or_default());
     let mut t = TEXTS.lock().unwrap();
     let changed = *t != new;
+    if t.len() != new.len() {
+        SLOTS.lock().unwrap().clear(); // re-measure when a mod adds/removes pills
+    }
     *t = new;
     changed
 }

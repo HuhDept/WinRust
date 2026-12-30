@@ -117,7 +117,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             super::dashboard::draw(dc, w, m, hot, &fonts);
         } else {
         let y = |v: i32| top_pad + scaled(v);
-        let mod_lines = crate::widgets::mod_lines();
+        let mod_lines = if mod_expanded() { crate::widgets::mod_lines() } else { Vec::new() };
         let btns = buttons(w, h, m.is_some(), timer, DATE_W.get(), m.is_none() && !mod_lines.is_empty(), zoom);
         let muted = VOL.get().1;
         // what the button under the pointer does, in the place of the second line

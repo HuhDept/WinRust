@@ -64,6 +64,9 @@ fn stats() -> bool {
 fn mod_compact() -> bool {
     crate::opt(Opt::NoIslandModCompact) == 0 && crate::widgets::has_mod_lines()
 }
+fn mod_expanded() -> bool {
+    crate::opt(Opt::NoIslandModExpanded) == 0 && crate::widgets::has_mod_lines()
+}
 const GRACE_MS: u64 = 220; // and may leave an open island this long without closing it
 const IDLE_MS: u64 = 5000; // a pointer that lies still on the open island this long closes it: a player hides the pointer where it was left
 const PIN_MS: u64 = 10_000; // a click keeps it open this long after the pointer last moved on it, or left

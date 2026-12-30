@@ -299,17 +299,65 @@ pub unsafe fn open_default(main: HWND) {
     store_win::open(main);
 }
 
+const TOPBAR_OPT_KEYS: [(&str, &str, &str); 3] = [
+    ("__topbar_show_bar", "Show on Taskbar", "topbar-no-bar-mod-widgets.txt"),
+    ("__topbar_show_island_mini", "Show in Dynamic Island (idle)", "topbar-no-island-mod-compact.txt"),
+    ("__topbar_show_island_open", "Show in Dynamic Island (expanded)", "topbar-no-island-mod-expanded.txt"),
+];
+
+fn appdata_opt_path(file: &str) -> Option<PathBuf> {
+    std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join(file))
+}
+
+fn read_topbar_show_opt(file: &str) -> bool {
+    let hidden = appdata_opt_path(file)
+        .and_then(|p| fs::read_to_string(p).ok())
+        .and_then(|s| s.trim().parse::<u32>().ok())
+        .unwrap_or(0);
+    hidden == 0
+}
+
+fn write_topbar_show_opt(file: &str, show: bool) {
+    let Some(p) = appdata_opt_path(file) else { return };
+    if show {
+        let _ = fs::remove_file(p);
+    } else {
+        let _ = fs::write(p, "1");
+    }
+}
+
+unsafe fn notify_topbar_reload() {
+    let hw = FindWindowW(wide("topbar").as_ptr(), null());
+    if hw.is_null() {
+        return;
+    }
+    let msg = RegisterWindowMessageW(wide("WinRustReloadBarOpts").as_ptr());
+    if msg != 0 {
+        PostMessageW(hw, msg, 0, 0);
+    }
+}
+
 /// Opens the native Mod Settings GUI for `ctx`. If the mod has no settings yet, falls back to Notepad.
 pub unsafe fn open(main: HWND, ctx: &script::Ctx) {
     let ini = ctx.settings_file();
     let rhai_path = ctx.dir.join(format!("{}.rhai", ctx.name));
     let rhai_src = fs::read_to_string(&rhai_path).unwrap_or_default();
     let ini_src = fs::read_to_string(&ini).unwrap_or_default();
-    let rows = load_rows(&rhai_src, &ini_src);
-    if rows.is_empty() {
+    let mut rows = Vec::new();
+    for (key, label, opt_file) in TOPBAR_OPT_KEYS {
+        rows.push(RowItem {
+            key: key.to_string(),
+            label: label.to_string(),
+            kind: FieldKind::Bool,
+            value: if read_topbar_show_opt(opt_file) { "true" } else { "false" }.into(),
+        });
+    }
+    let mod_rows = load_rows(&rhai_src, &ini_src);
+    if mod_rows.is_empty() {
         ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(&crate::run::past_alias("notepad.exe")).as_ptr(), wide(&format!("\"{}\"", ini.display())).as_ptr(), null(), SW_SHOWNORMAL);
         return;
     }
+    rows.extend(mod_rows);
     let title_name = script::header(&rhai_src, "name").unwrap_or(&ctx.name).to_string();
     let old = ms(|s| s.hwnd) as HWND;
     if !old.is_null() && IsWindow(old) != 0 {
@@ -402,10 +450,21 @@ unsafe fn restyle(h: HWND) {
 
 unsafe fn save_and_reload() {
     let (ini, rows, main) = ms(|s| (s.ini_path.clone(), s.rows.clone(), s.main as HWND));
+    let mut topbar_changed = false;
+    let mut mod_rows = Vec::new();
+    for r in &rows {
+        if let Some((_, _, opt_file)) = TOPBAR_OPT_KEYS.iter().find(|(k, _, _)| *k == r.key) {
+            let show = r.value.trim().eq_ignore_ascii_case("true");
+            write_topbar_show_opt(opt_file, show);
+            topbar_changed = true;
+        } else {
+            mod_rows.push(r.clone());
+        }
+    }
     let old = fs::read_to_string(&ini).unwrap_or_default();
     let name = ini.file_stem().and_then(|s| s.to_str()).unwrap_or("mod");
     let head = format!("# {name}: change the values, the mod reads them the next time it uses them\n");
-    let body = update_ini(&old, &rows, &head);
+    let body = update_ini(&old, &mod_rows, &head);
     if let Some(parent) = ini.parent() {
         let _ = fs::create_dir_all(parent);
     }
@@ -415,7 +474,12 @@ unsafe fn save_and_reload() {
         s.editing = None;
     });
     if !main.is_null() && IsWindow(main) != 0 {
+        // Force reload even if NTFS mtime resolution matched the previous second
+        st(|s| s.scripts.clear());
         load_mods(main);
+    }
+    if topbar_changed {
+        notify_topbar_reload();
     }
 }
 

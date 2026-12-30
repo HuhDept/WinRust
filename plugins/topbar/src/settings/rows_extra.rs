@@ -219,8 +219,18 @@ pub(super) unsafe fn island_rows() -> Vec<Row> {
             flip(Opt::IslandStats);
             island::update();
         }),
+        toggle(t!("Показывать виджеты модов на панели задач", "Show mod widgets on taskbar"), crate::opt(Opt::NoBarModWidgets) == 0, || {
+            flip(Opt::NoBarModWidgets);
+            crate::widgets::clear_slots();
+            InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0);
+            second::invalidate();
+        }),
         toggle(t!("Показывать виджеты модов в свёрнутом острове", "Show mod widgets in minimized island"), crate::opt(Opt::NoIslandModCompact) == 0, || {
             flip(Opt::NoIslandModCompact);
+            island::update();
+        }),
+        toggle(t!("Показывать виджеты модов в раскрытом острове", "Show mod widgets in expanded island"), crate::opt(Opt::NoIslandModExpanded) == 0, || {
+            flip(Opt::NoIslandModExpanded);
             island::update();
         }),
         head(t!("Поведение", "Behavior", ar: "السلوك", zh: "行为", tw: "行為", es: "Comportamiento", ja: "動作", pt: "Comportamento", uk: "Поведінка", fr: "Comportement", de: "Verhalten", tr: "Davranış", pl: "Zachowanie")),
