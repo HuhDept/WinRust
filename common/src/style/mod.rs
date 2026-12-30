@@ -60,7 +60,7 @@ pub use color::{
 pub use corners::{CORNERS, Corners, corners, try_set_corners};
 pub use dwm::{dark_title_bar_attr, set_dark_title_bar};
 pub use era_variants::{ClassicEra, ClassicEraProfile, EraVariant, profile_for_variant};
-pub use font_probe::icon_face_for;
+pub use font_probe::{font_family_installed, icon_face_for};
 pub use fonts::{
     custom_ui_font, icon_face, load_private_fonts, mac_face, sans_face,
     set_custom_ui_font, system_font_substitute, ui_face, ui_face_for,

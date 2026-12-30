@@ -21,11 +21,11 @@ pub fn ui_face() -> &'static str {
     style::ui_face()
 }
 
-/// The interface font of the current style.
+/// The interface font of the current style (from `ResolvedTheme::type_scale`).
 pub fn ui_font() -> HFONT {
     FONT.with(|f| {
         if f.get() == 0 {
-            f.set(font(ui_face(), 9) as isize);
+            f.set(hfont_for(style::TypographyRole::Body, Some(9)) as isize);
         }
         f.get() as HFONT
     })
@@ -85,6 +85,7 @@ pub(super) fn fill(dc: HDC, r: &RECT, colour: u32) {
 
 pub(super) fn label(dc: HDC, s: &str, r: RECT, colour: u32, format: u32) {
     unsafe {
+        let _pol = winrust_common::dwrite::render_policy_scope(Some(role_font_spec(style::TypographyRole::Body).render_policy));
         SetBkMode(dc, TRANSPARENT as i32);
         winrust_common::dwrite::draw_text(dc, s, r, colour, format | DT_SINGLELINE | DT_VCENTER);
     }
@@ -243,6 +244,7 @@ unsafe extern "system" fn post_restyle(h: HWND, _: LPARAM) -> i32 {
 
 mod chrome;
 mod paint;
+pub use paint::{draw_font, hfont_for, role_font_spec};
 use paint::{draw_button, draw_menu, edge_proc, header_proc, measure_menu};
 
 unsafe extern "system" fn window_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, _: usize) -> LRESULT {

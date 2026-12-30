@@ -215,8 +215,8 @@ unsafe fn render(hwnd: HWND, dc: HDC, rc: RECT, zoomed: bool, present: bool, ban
                 sidebar::paint(mem, a, &t, ch, searching, &mut ink);
             }
             if let Some(r) = chrome::thumb_rect(a, cw, ch) {
-                let k = if a.thumb.is_some() { 0.5 } else { 0.25 };
-                glass::with_canvas(mem, |g| glass::fill_rounded_on(g, r, t.fg, k, if t.square { 0 } else { r.right - r.left }));
+                let res = winrust_common::style::resolved();
+                glass::with_canvas(mem, |g| controls_classic::paint_scrollbar_thumb(g, r, &t, &res, a.dpi, a.thumb.is_some()));
             }
             // BindDC copies its entire bounds. Only the content column contains moving text.
             if let Some(b) = band { return ink.flush(mem, b.rows, a); }
@@ -236,23 +236,25 @@ unsafe fn render(hwnd: HWND, dc: HDC, rc: RECT, zoomed: bool, present: bool, ban
 /// The strip above the page: its title and, under it, what the page is about (the names of its sections).
 unsafe fn paint_header(mem: HDC, a: &App, t: &Theme, cw: i32, app_search: bool, ink: &mut Ink) {
     let p = |v: i32| v * a.dpi / 96;
-    let rd = |v: i32| if t.square { 0 } else { p(v) };
     let (mut l, r) = col(cw, a.dpi);
     let mut right = r;
     let Some(pg) = a.pages.get(a.page) else { return };
     unsafe {
+        let res = winrust_common::style::resolved();
         if show_back(a) {
             let (b, lit) = (back_rect(cw, a.dpi), fx::FX.with_borrow_mut(|f| f.back()));
-            glass::with_canvas(mem, |g| glass::field(g, b, t, rd(36), lit));
+            let st = if lit > 0.2 { winrust_common::controls::ControlState::Hover } else { winrust_common::controls::ControlState::Rest };
+            glass::with_canvas(mem, |g| controls_classic::paint_button_surface(g, b, t, &res, a.dpi, st, false));
             ink.icon(13.0, "\u{E72B}", b, t.fg, DT_CENTER);
             l = b.right + p(12);
         }
         if !a.home && a.page == APPS_PAGE && app_search {
             let (box_r, ed) = search_rect(cw, a.dpi);
             right = box_r.left - p(12);
+            let cd = controls_classic::corner_diameter(&res, winrust_common::ui_metrics::CornerRadiusClass::Control, a.dpi);
             glass::with_canvas(mem, |g| {
-                glass::field(g, box_r, t, rd(16), 0.0);
-                glass::fill_rounded_on(g, inset(box_r, 1), t.card, 1.0, rd(16) - 2); // the solid colour of the edit control in it
+                controls_classic::paint_button_surface(g, box_r, t, &res, a.dpi, winrust_common::controls::ControlState::Rest, false);
+                glass::fill_rounded_on(g, inset(box_r, 1), t.card, 1.0, (cd - 2).max(0)); // the solid colour of the edit control in it
             });
             ink.icon(14.0, "\u{E721}", RECT { right: ed.left, ..box_r }, t.dim, DT_CENTER);
         }

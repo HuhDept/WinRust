@@ -1,0 +1,333 @@
+//! Era-authentic typography (`TypeScale` + `dwrite::policy`), hierarchical corner radii
+//! (`CornerRadiusClass`), and `common::controls::*` visual resolution and GDI+ painting
+//! for `rust-settings`. Zero `Style::*` coupling.
+
+use super::*;
+use windows_sys::Win32::Graphics::GdiPlus::*;
+use winrust_common::{
+    controls::{
+        ButtonStyle, CheckState, CheckboxVisual, ConsciousScrollbar, ControlState, ControlVisual,
+        PushButtonVisual, SliderVisual, TabItemVisual, layout_push_button, layout_slider,
+        resolve_checkbox, resolve_push_button, resolve_slider_visual, resolve_tab_item,
+    },
+    materials::{ElevationBorderParams, PaintBackend},
+    style::{
+        BackdropKind, ChromeKind, GlyphPrimitive, ResolvedTheme, TextRenderPolicy, TypographyRole,
+        color::Rgba8, font_family_installed, pick_installed_family,
+    },
+    ui_metrics::{CornerRadiusClass, DpiSnap, PhysPoint, PhysRect, ScaledMetrics, WindowThemeState},
+};
+
+/// Resolved font family, metrics, `opsz`, and DirectWrite render policy for a `TypographyRole`.
+#[derive(Clone, PartialEq, Debug)]
+pub(crate) struct ResolvedRoleFont {
+    pub family: String,
+    pub size_dip: f32,
+    pub weight: u16,
+    pub opsz_pt: Option<f32>,
+    pub render_policy: TextRenderPolicy,
+}
+
+/// Pure typography resolution from `ResolvedTheme::type_scale` with pluggable family availability.
+pub(crate) fn resolve_role_font_with(r: &ResolvedTheme, role: TypographyRole, has_alpha: bool, is_installed: impl Fn(&str) -> bool) -> ResolvedRoleFont {
+    let st = r.type_scale.style_for(role, has_alpha);
+    ResolvedRoleFont { family: pick_installed_family(&st, is_installed).to_string(), size_dip: st.size_dip, weight: st.weight, opsz_pt: st.opsz_pt, render_policy: st.render_policy }
+}
+
+/// Resolves a `TypographyRole` against the installed Windows font families.
+pub(crate) fn resolve_role_font(r: &ResolvedTheme, role: TypographyRole, has_alpha: bool) -> ResolvedRoleFont {
+    resolve_role_font_with(r, role, has_alpha, font_family_installed)
+}
+
+/// Returns `true` when text is drawn over a translucent/glass/aurora surface (forcing Grayscale AA).
+pub(crate) fn surface_has_alpha(r: &ResolvedTheme, glass_aurora: bool) -> bool {
+    glass_aurora || matches!(r.window_chrome, ChromeKind::Glass | ChromeKind::Win7Gloss) || !matches!(r.backdrop, BackdropKind::None)
+}
+
+/// Computes `ScaledMetrics` for `(r, dpi, maximized)`.
+pub(crate) fn scaled_metrics(r: &ResolvedTheme, dpi: i32, maximized: bool) -> ScaledMetrics {
+    ScaledMetrics::compute(&r.geometry, WindowThemeState::new(true, maximized, dpi.max(96) as u32))
+}
+
+/// Hierarchical physical corner radius in pixels for `class`.
+pub(crate) fn corner_radius_px(r: &ResolvedTheme, class: CornerRadiusClass, dpi: i32, maximized: bool) -> i32 {
+    let m = scaled_metrics(r, dpi, maximized);
+    match class {
+        CornerRadiusClass::WindowTop => m.window_radius_top_px,
+        CornerRadiusClass::WindowBottom => m.window_radius_bottom_px,
+        CornerRadiusClass::WindowMaximized => 0,
+        CornerRadiusClass::Flyout => m.flyout_radius_px,
+        CornerRadiusClass::Control => m.control_radius_px,
+        CornerRadiusClass::Tooltip => m.tooltip_radius_px,
+        CornerRadiusClass::CaptionCluster => DpiSnap::dip_to_px(r.geometry.caption_cluster_radius_dip as f32, m.dpi),
+    }
+}
+
+/// Corner diameter (`radius * 2`) for GDI+ rounded-rect helpers.
+pub(crate) fn corner_diameter(r: &ResolvedTheme, class: CornerRadiusClass, dpi: i32) -> i32 {
+    corner_radius_px(r, class, dpi, false) * 2
+}
+
+/// Resolves push-button visual tokens from `common::controls::button`.
+pub(crate) fn resolve_button_visual(r: &ResolvedTheme, rc: RECT, dpi: i32, state: ControlState, accent: bool) -> PushButtonVisual {
+    let m = scaled_metrics(r, dpi, false);
+    let lo = layout_push_button(PhysPoint { x: rc.left, y: rc.top }, ((rc.right - rc.left).max(1), (rc.bottom - rc.top).max(1)), &r.geometry, &m);
+    resolve_push_button(&lo, state, &r.extended_palette, &m, &r.motion, r.window_chrome, PaintBackend::Tier1GdiOpaque, false, accent)
+}
+
+/// Resolves checkbox visual tokens and vector `ChromeGlyph::Check` primitives.
+pub(crate) fn resolve_checkbox_visual(r: &ResolvedTheme, dpi: i32, state: ControlState, checked: CheckState) -> CheckboxVisual {
+    let m = scaled_metrics(r, dpi, false);
+    resolve_checkbox(state, checked, &r.extended_palette, &r.geometry, &m, &r.motion, r.window_chrome, PaintBackend::Tier1GdiOpaque, false)
+}
+
+/// Resolves slider track/active/thumb visual tokens from `common::controls::slider`.
+pub(crate) fn resolve_slider_tokens(r: &ResolvedTheme, dpi: i32, state: ControlState) -> SliderVisual {
+    let m = scaled_metrics(r, dpi, false);
+    resolve_slider_visual(state, &r.extended_palette, &m, &r.motion, r.window_chrome, PaintBackend::Tier1GdiOpaque, false)
+}
+
+/// Resolves tab item visual tokens from `common::controls::tabs`.
+#[allow(dead_code)]
+pub(crate) fn resolve_tab_tokens(r: &ResolvedTheme, dpi: i32, active: bool, state: ControlState) -> TabItemVisual {
+    let m = scaled_metrics(r, dpi, false);
+    resolve_tab_item(active, state, &r.extended_palette, &m, &r.motion, r.window_chrome, PaintBackend::Tier1GdiOpaque, false)
+}
+
+/// Resolves `ConsciousScrollbar` geometry and `ControlVisual` tokens.
+pub(crate) fn resolve_scrollbar_visual(r: &ResolvedTheme, dpi: i32, state: ControlState) -> (ConsciousScrollbar, ControlVisual) {
+    let m = scaled_metrics(r, dpi, false);
+    let sb = ConsciousScrollbar::for_chrome(r.window_chrome);
+    let vis = sb.visual(state, &r.extended_palette, &m, &r.motion, r.window_chrome, PaintBackend::Tier1GdiOpaque, false);
+    (sb, vis)
+}
+
+unsafe fn paint_bevel(g: *mut GpGraphics, r: RECT, light: Rgba8, dark: Rgba8) {
+    let (lc, dc) = (light.to_colorref().raw(), dark.to_colorref().raw());
+    for (rect, col) in [(RECT { bottom: r.top + 1, ..r }, lc), (RECT { right: r.left + 1, ..r }, lc), (RECT { top: r.bottom - 1, ..r }, dc), (RECT { left: r.right - 1, ..r }, dc)] {
+        unsafe { glass::fill_rounded_on(g, rect, col, 1.0, 0) };
+    }
+}
+
+/// Paints a 3 px vertical `ControlElevationBorder` (`top_stroke` -> `bottom_stroke`).
+pub(crate) unsafe fn paint_elevation_border(g: *mut GpGraphics, r: RECT, d: i32, elev: ElevationBorderParams) {
+    let (top, bot) = (elev.top_stroke.to_colorref().raw(), elev.bottom_stroke.to_colorref().raw());
+    let band = elev.transition_px.max(1) as i32;
+    unsafe {
+        glass::outline(g, r, top, 1.0, 1.0, d);
+        let strip = RECT { left: r.left + 1, top: (r.bottom - band).max(r.top), right: r.right - 1, bottom: r.bottom };
+        glass::fill_rounded_on(g, strip, bot, 0.35, d.min(band * 2));
+    }
+}
+
+/// Paints a settings card using hierarchical `CornerRadiusClass::Flyout` and era chrome finish.
+pub(crate) unsafe fn paint_card(g: *mut GpGraphics, r: RECT, t: &Theme, res: &ResolvedTheme, dpi: i32) {
+    let d = corner_diameter(res, CornerRadiusClass::Flyout, dpi);
+    unsafe {
+        if t.glass || t.themed {
+            return glass::card(g, r, t, d);
+        }
+        let vis = ControlVisual::resolve(ControlState::Rest, &res.extended_palette, &scaled_metrics(res, dpi, false), &res.motion, res.window_chrome, PaintBackend::Tier1GdiOpaque, false, false);
+        glass::fill_rounded_on(g, r, res.extended_palette.card_default.to_colorref().raw(), 1.0, d);
+        if res.window_chrome == ChromeKind::Win98Bevel {
+            paint_bevel(g, r, Rgba8::opaque(255, 255, 255), res.extended_palette.stroke_default);
+        } else if let Some(elev) = vis.elevation_border {
+            paint_elevation_border(g, r, d, elev);
+        } else {
+            glass::outline(g, r, vis.border.to_colorref().raw(), 1.0, 1.0, d);
+        }
+    }
+}
+
+/// Paints a button/field surface via `PushButtonVisual`, `CornerRadiusClass::Control`, and era finish.
+pub(crate) unsafe fn paint_button_surface(g: *mut GpGraphics, r: RECT, t: &Theme, res: &ResolvedTheme, dpi: i32, state: ControlState, accent: bool) {
+    let d = corner_diameter(res, CornerRadiusClass::Control, dpi);
+    unsafe {
+        if t.glass || t.themed {
+            return glass::field(g, r, t, d, if state == ControlState::Hover || state == ControlState::Focused { 1.0 } else { 0.0 });
+        }
+        let vis = resolve_button_visual(res, r, dpi, state, accent);
+        glass::fill_rounded_on(g, r, vis.visual.bg.to_colorref().raw(), 1.0, d);
+        if let (Some(lt), Some(dk)) = (vis.bevel_light, vis.bevel_dark) {
+            paint_bevel(g, r, lt, dk);
+        } else if vis.style == ButtonStyle::Gloss7 {
+            if let Some(gb) = vis.gloss_top_band {
+                glass::fill_rounded_on(g, RECT { left: gb.left, top: gb.top, right: gb.right, bottom: gb.bottom }, rgb(255, 255, 255), 0.36, d);
+            }
+            glass::outline(g, r, vis.visual.border.to_colorref().raw(), 1.0, 1.0, d);
+        } else if let Some(elev) = vis.visual.elevation_border {
+            paint_elevation_border(g, r, d, elev);
+        } else {
+            glass::outline(g, r, vis.visual.border.to_colorref().raw(), 1.0, 1.0, d);
+        }
+    }
+}
+
+/// Paints an era-authentic checkbox (XP/Win7) or Fluent switch (Win8/10/11/Glass).
+pub(crate) unsafe fn paint_switch_or_check(g: *mut GpGraphics, right: i32, cy: i32, at: Option<f32>, t: &Theme, res: &ResolvedTheme, dpi: i32, warm: bool) {
+    if !t.glass && !t.themed && matches!(res.window_chrome, ChromeKind::Win98Bevel | ChromeKind::Win7Gloss) {
+        let state = if at.is_none() { ControlState::Disabled } else { ControlState::Rest };
+        let checked = if at.is_some_and(|v| v >= 0.5) { CheckState::Checked } else { CheckState::Unchecked };
+        let vis = resolve_checkbox_visual(res, dpi, state, checked);
+        let sz = DpiSnap::dip_to_px(res.geometry.checkbox_dip.max(13) as f32, dpi.max(96) as u32);
+        let bx = RECT { left: right - sz, top: cy - sz / 2, right, bottom: cy - sz / 2 + sz };
+        let d = corner_diameter(res, CornerRadiusClass::Control, dpi);
+        unsafe {
+            glass::fill_rounded_on(g, bx, vis.box_fill.to_colorref().raw(), 1.0, d);
+            if res.window_chrome == ChromeKind::Win98Bevel {
+                paint_bevel(g, bx, vis.box_border, Rgba8::opaque(255, 255, 255));
+            } else {
+                glass::outline(g, bx, vis.box_border.to_colorref().raw(), 1.0, 1.0, d);
+            }
+            let col = glass::argb(vis.glyph_color.to_colorref().raw(), 1.0);
+            for prim in vis.glyph_primitives {
+                if let GlyphPrimitive::Line { x0, y0, x1, y1, stroke_px } = prim {
+                    let mut pen = null_mut();
+                    if GdipCreatePen1(col, stroke_px.max(1.5), UnitPixel, &mut pen) == Ok && !pen.is_null() {
+                        GdipDrawLine(g, pen, bx.left as f32 + x0, bx.top as f32 + y0, bx.left as f32 + x1, bx.top as f32 + y1);
+                        GdipDeletePen(pen);
+                    }
+                }
+            }
+        }
+        return;
+    }
+    unsafe { glass::switch(g, right, cy, at, t, dpi, warm) };
+}
+
+/// Paints a slider using `common::controls::slider` layout/visual tokens or glass fallback.
+pub(crate) unsafe fn paint_slider(g: *mut GpGraphics, l: i32, r: i32, cy: i32, v: Option<f32>, colors: (u32, u32), t: &Theme, res: &ResolvedTheme, dpi: i32) {
+    if t.glass || t.themed {
+        return unsafe { glass::slider(g, l, r, cy, v, colors, t, dpi) };
+    }
+    let m = scaled_metrics(res, dpi, false);
+    let bounds = PhysRect { left: l, top: cy - 12, right: r, bottom: cy + 12 };
+    let lo = layout_slider(bounds, v.unwrap_or(0.0), &res.geometry, &m, false);
+    let vis = resolve_slider_tokens(res, dpi, if v.is_none() { ControlState::Disabled } else { ControlState::Rest });
+    let d = corner_diameter(res, CornerRadiusClass::Control, dpi);
+    let to_r = |pr: PhysRect| RECT { left: pr.left, top: pr.top, right: pr.right, bottom: pr.bottom };
+    unsafe {
+        glass::fill_rounded_on(g, to_r(lo.track_rect), vis.track_bg.to_colorref().raw(), 1.0, d);
+        if v.is_some() {
+            glass::fill_rounded_on(g, to_r(lo.active_track_rect), vis.active_fill.to_colorref().raw(), 1.0, d);
+            let tr = to_r(lo.thumb_rect);
+            let td = if res.window_chrome == ChromeKind::Win98Bevel || res.corners == winrust_common::style::CornerMode::Square { 0 } else { (tr.right - tr.left).max(d) };
+            glass::fill_rounded_on(g, tr, vis.thumb_fill.to_colorref().raw(), 1.0, td);
+            if res.window_chrome == ChromeKind::Win98Bevel {
+                paint_bevel(g, tr, Rgba8::opaque(255, 255, 255), vis.thumb_border);
+            } else {
+                glass::outline(g, tr, vis.thumb_border.to_colorref().raw(), 1.0, 1.0, td);
+            }
+        }
+    }
+}
+
+/// Paints the scrollbar thumb via `ConsciousScrollbar` + `ControlVisual`.
+pub(crate) unsafe fn paint_scrollbar_thumb(g: *mut GpGraphics, r: RECT, t: &Theme, res: &ResolvedTheme, dpi: i32, dragging: bool) {
+    let (_, vis) = resolve_scrollbar_visual(res, dpi, if dragging { ControlState::Pressed } else { ControlState::Rest });
+    let d = if res.corners == winrust_common::style::CornerMode::Square || res.window_chrome == ChromeKind::Win98Bevel {
+        0
+    } else {
+        (r.right - r.left).max(vis.radius_px * 2)
+    };
+    let alpha = if t.glass || t.themed { if dragging { 0.5 } else { 0.25 } } else { 1.0 };
+    let col = if t.glass || t.themed { t.fg } else { vis.border.to_colorref().raw() };
+    unsafe {
+        glass::fill_rounded_on(g, r, col, alpha, d);
+        if !t.glass && !t.themed && res.window_chrome == ChromeKind::Win98Bevel {
+            paint_bevel(g, r, Rgba8::opaque(255, 255, 255), vis.border);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use winrust_common::style::{Style, UserOverrides, resolve};
+
+    fn resolved_style(style: Style) -> ResolvedTheme {
+        let empty = UserOverrides::default();
+        resolve(style, &empty, &empty, true)
+    }
+
+    #[test]
+    fn era_typography_resolves_families_opsz_and_render_policy() {
+        let xp = resolved_style(Style::WinXpClassic);
+        let xp_body = resolve_role_font_with(&xp, TypographyRole::Body, false, |_| true);
+        let xp_title = resolve_role_font_with(&xp, TypographyRole::Title, false, |_| true);
+        assert_eq!(xp_body.family, "Tahoma");
+        assert_eq!(xp_body.render_policy, TextRenderPolicy::GdiClassic);
+        assert_eq!(xp_title.family, "Trebuchet MS");
+        assert_eq!(xp_title.render_policy, TextRenderPolicy::GdiClassic);
+
+        let w7 = resolved_style(Style::Win7Classic);
+        let w7_body = resolve_role_font_with(&w7, TypographyRole::Body, false, |_| true);
+        assert_eq!(w7_body.family, "Segoe UI");
+        assert_eq!(w7_body.render_policy, TextRenderPolicy::DirectWriteClearType);
+        assert_eq!(w7_body.opsz_pt, None);
+
+        let w11 = resolved_style(Style::Win11Classic);
+        let w11_alpha = resolve_role_font_with(&w11, TypographyRole::Body, true, |_| true);
+        assert_eq!(w11_alpha.family, "Segoe UI Variable");
+        assert!(w11_alpha.opsz_pt.is_some());
+        assert_eq!(w11_alpha.render_policy, TextRenderPolicy::DirectWriteGrayscale);
+        let w11_mono = resolve_role_font_with(&w11, TypographyRole::Mono, false, |_| true);
+        assert_eq!(w11_mono.family, "Consolas");
+    }
+
+    #[test]
+    fn hierarchical_corner_radii_match_each_era() {
+        let xp = resolved_style(Style::WinXpClassic);
+        assert_eq!(corner_radius_px(&xp, CornerRadiusClass::Control, 96, false), 1);
+        assert_eq!(corner_radius_px(&xp, CornerRadiusClass::Flyout, 96, false), 0);
+        assert_eq!(corner_radius_px(&xp, CornerRadiusClass::Tooltip, 96, false), 0);
+
+        let w7 = resolved_style(Style::Win7Classic);
+        assert_eq!(corner_radius_px(&w7, CornerRadiusClass::Control, 96, false), 3);
+        assert_eq!(corner_radius_px(&w7, CornerRadiusClass::Flyout, 96, false), 6);
+        assert_eq!(corner_radius_px(&w7, CornerRadiusClass::Tooltip, 96, false), 3);
+
+        for flat in [Style::Win8Classic, Style::Win81Classic, Style::Win10Classic] {
+            let r = resolved_style(flat);
+            assert_eq!(corner_radius_px(&r, CornerRadiusClass::Control, 96, false), 0);
+            assert_eq!(corner_radius_px(&r, CornerRadiusClass::Flyout, 96, false), 0);
+            assert_eq!(corner_radius_px(&r, CornerRadiusClass::Tooltip, 96, false), 0);
+        }
+
+        let w11 = resolved_style(Style::Win11Classic);
+        assert_eq!(corner_radius_px(&w11, CornerRadiusClass::Control, 96, false), 4);
+        assert_eq!(corner_radius_px(&w11, CornerRadiusClass::Flyout, 96, false), 8);
+        assert_eq!(corner_radius_px(&w11, CornerRadiusClass::Tooltip, 96, false), 4);
+        assert_eq!(corner_radius_px(&w11, CornerRadiusClass::WindowTop, 96, true), 0);
+    }
+
+    #[test]
+    fn controls_resolve_elevation_border_bevel_and_gloss_per_era() {
+        let rc = RECT { left: 0, top: 0, right: 120, bottom: 32 };
+        let w11 = resolved_style(Style::Win11Classic);
+        let btn11 = resolve_button_visual(&w11, rc, 96, ControlState::Rest, false);
+        assert_eq!(btn11.style, ButtonStyle::FlatFluent);
+        assert_eq!(btn11.visual.elevation_border.map(|e| e.transition_px), Some(3));
+        assert_eq!(btn11.visual.radius_px, 4);
+
+        let xp = resolved_style(Style::WinXpClassic);
+        let btn_xp = resolve_button_visual(&xp, rc, 96, ControlState::Rest, false);
+        assert_eq!(btn_xp.style, ButtonStyle::Bevel98);
+        assert!(btn_xp.bevel_light.is_some() && btn_xp.bevel_dark.is_some());
+        assert!(btn_xp.visual.elevation_border.is_none());
+
+        let w7 = resolved_style(Style::Win7Classic);
+        let btn_w7 = resolve_button_visual(&w7, rc, 96, ControlState::Rest, false);
+        assert_eq!(btn_w7.style, ButtonStyle::Gloss7);
+        assert!(btn_w7.gloss_top_band.is_some());
+
+        let chk = resolve_checkbox_visual(&xp, 96, ControlState::Rest, CheckState::Checked);
+        assert!(!chk.glyph_primitives.is_empty());
+        let sl = resolve_slider_tokens(&w11, 96, ControlState::Hover);
+        assert_eq!(sl.active_fill, w11.extended_palette.accent_ramp.light1);
+        let tab = resolve_tab_tokens(&w11, 96, true, ControlState::Rest);
+        assert_eq!(tab.indicator_color, Some(w11.extended_palette.accent_ramp.base));
+        let (sb, _) = resolve_scrollbar_visual(&xp, 96, ControlState::Rest);
+        assert_eq!(sb.collapsed_dip, 16);
+    }
+}
