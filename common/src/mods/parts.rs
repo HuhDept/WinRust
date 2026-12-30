@@ -3,8 +3,9 @@
 //! gauges and labels can shift colour according to live load.
 //!
 //! A drawn widget's line starts with `\u{1}`, its parts separated by `\u{1F}`: `t<text>`, `g<v,v,..>`, `m<v>`, `r<v>`,
-//! `b<v>` or `b<v>+` (charging), `i<name>`, optionally prefixed with `cRRGGBB` for a per-part colour (e.g.
-//! `c30D158tCPU 42%`). A line without the mark is plain text, as widgets always were.
+//! `b<v>` or `b<v>+` (charging), `i<name>`. Optional colour-state tokens (`cRRGGBB` to set colour for following parts,
+//! `c-` to reset to theme ink) are emitted as separate `\u{1F}` tokens so older readers that do not understand `c`
+//! skip only the colour token and still paint every shape and text cleanly.
 
 /// The mark that starts a drawn widget's line.
 pub const MARK: char = '\u{1}';
@@ -113,11 +114,15 @@ fn clean(s: &str) -> String {
 }
 
 /// Styled parts as one widgets.txt line, kept to `MAX_PARTS` and `max_text`.
+/// Colour changes are emitted as standalone `cRRGGBB` / `c-` tokens so older decoders ignore them and still draw
+/// every part in theme ink.
 pub fn encode_styled(parts: &[Styled], max_text: usize) -> String {
     let mut left = max_text;
+    let mut count = 0usize;
+    let mut cur_color: Option<u32> = None;
     let mut out: Vec<String> = Vec::new();
     for item in parts {
-        if out.len() == MAX_PARTS {
+        if count == MAX_PARTS {
             break;
         }
         let body = match &item.part {
@@ -134,13 +139,18 @@ pub fn encode_styled(parts: &[Styled], max_text: usize) -> String {
             Part::Battery(v, c) => format!("b{}{}", v.min(&100), if *c { "+" } else { "" }),
             Part::Icon(i) => format!("i{}", i.name()),
         };
-        let s = match item.color {
-            Some(rgb) => format!("c{:06X}{body}", rgb & 0x00FF_FFFF),
-            None => body,
-        };
-        out.push(s);
+        let want = item.color.map(|c| c & 0x00FF_FFFF);
+        if want != cur_color {
+            match want {
+                Some(rgb) => out.push(format!("c{rgb:06X}")),
+                None => out.push("c-".to_string()),
+            }
+            cur_color = want;
+        }
+        out.push(body);
+        count += 1;
     }
-    if out.is_empty() { String::new() } else { format!("{MARK}{}", out.join(&SEP.to_string())) }
+    if count == 0 { String::new() } else { format!("{MARK}{}", out.join(&SEP.to_string())) }
 }
 
 /// The parts as one widgets.txt line, kept to the limits: `MAX_PARTS` parts, `max_text` characters of text in all,
@@ -154,20 +164,28 @@ pub fn encode(parts: &[Part], max_text: usize) -> String {
 pub fn decode_styled(line: &str) -> Option<Vec<Styled>> {
     let body = line.strip_prefix(MARK)?;
     let num = |s: &str| s.trim().parse::<f64>().ok();
-    let parts = body.split(SEP).filter_map(|raw| {
-        let (color, p) = if let Some(rest) = raw.strip_prefix('c') {
-            if rest.len() >= 7 && rest.is_char_boundary(6) {
-                let hex = &rest[..6];
-                let rgb = u32::from_str_radix(hex, 16).ok()?;
-                (Some(rgb & 0x00FF_FFFF), &rest[6..])
-            } else {
-                return None;
+    let mut cur_color: Option<u32> = None;
+    let mut out = Vec::new();
+    for raw in body.split(SEP) {
+        if out.len() == MAX_PARTS {
+            break;
+        }
+        if let Some(rest) = raw.strip_prefix('c') {
+            if rest == "-" {
+                cur_color = None;
+                continue;
             }
-        } else {
-            (None, raw)
-        };
-        let mut ch = p.chars();
-        let kind = ch.next()?;
+            if rest.len() == 6 && rest.is_char_boundary(6) {
+                if let Ok(rgb) = u32::from_str_radix(rest, 16) {
+                    cur_color = Some(rgb & 0x00FF_FFFF);
+                }
+                continue;
+            }
+            // Unknown or malformed `c...` token: skip safely without disturbing previous colour.
+            continue;
+        }
+        let mut ch = raw.chars();
+        let Some(kind) = ch.next() else { continue };
         let rest = ch.as_str();
         let part = match kind {
             't' if !rest.is_empty() => Some(Part::Text(rest.to_string())),
@@ -177,10 +195,12 @@ pub fn decode_styled(line: &str) -> Option<Vec<Styled>> {
             'b' => num(rest.trim_end_matches('+')).map(|v| Part::battery(v, rest.ends_with('+'))),
             'i' => Icon::from_name(rest).map(Part::Icon),
             _ => None,
-        }?;
-        Some(Styled { part, color })
-    });
-    Some(parts.take(MAX_PARTS).collect())
+        };
+        if let Some(part) = part {
+            out.push(Styled { part, color: cur_color });
+        }
+    }
+    Some(out)
 }
 
 /// The parts of a drawn widget's line; None for a plain text line. Unknown or broken parts are skipped.
@@ -201,7 +221,7 @@ mod tests {
     }
 
     #[test]
-    fn styled_parts_preserve_colors_and_decode_backward_compatibly() {
+    fn styled_parts_preserve_colors_and_remain_readable_by_legacy_decoders() {
         let styled = vec![
             Styled::colored(Part::Graph(vec![10, 80]), Some(0x30D158)),
             Styled::colored(Part::Text("CPU 80%".into()), Some(0xFF9F0A)),
@@ -209,6 +229,9 @@ mod tests {
             Styled::colored(Part::Icon(Icon::Down), Some(0x38BDF8)),
         ];
         let line = encode_styled(&styled, 40);
+        // Legacy decoder skips `c...` tokens and still sees every part intact:
+        assert!(line.contains(&format!("{SEP}g10,80{SEP}")));
+        assert!(line.contains(&format!("{SEP}tCPU 80%{SEP}")));
         assert_eq!(decode_styled(&line), Some(styled));
         assert_eq!(decode(&line), Some(vec![Part::Graph(vec![10, 80]), Part::Text("CPU 80%".into()), Part::Ring(42), Part::Icon(Icon::Down)]));
     }
@@ -255,7 +278,7 @@ mod tests {
 
     #[test]
     fn broken_parts_are_skipped() {
-        let line = format!("{MARK}m{SEP}x1{SEP}cZZZ{SEP}iunknown{SEP}g{SEP}r55{SEP}cFF00AAb80+");
+        let line = format!("{MARK}m{SEP}x1{SEP}cZZZ{SEP}iunknown{SEP}g{SEP}r55{SEP}cFF00AA{SEP}b80+");
         assert_eq!(decode_styled(&line), Some(vec![Styled::plain(Part::Ring(55)), Styled::colored(Part::Battery(80, true), Some(0xFF00AA))]));
         assert_eq!(Icon::from_name(" Partly "), Some(Icon::Partly));
     }
