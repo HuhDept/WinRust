@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 pub const IGNORE_DOUBLE_WIN_FILE: &str = "topbar-ignore-double-win.txt";
 
 pub fn ignore_double_win_label() -> &'static str {
-    crate::t!("Игнорировать двойное нажатие Win", "Ignore double taps of the Windows key",
+    crate::t!("Игнорировать двойное нажатие Win", "Ignore double taps of the Windows key", fa: "نادیده گرفتن دو بار فشار دادن کلید ویندوز",
         ar: "تجاهل الضغط المزدوج على مفتاح Windows", ja: "Windows キーの 2 回押しを無視",
         pt: "Ignorar dois toques na tecla Windows", zh: "忽略 Windows 键双击", cs: "Ignorovat dvojí stisk klávesy Windows",
         es: "Ignorar la doble pulsación de la tecla Windows", de: "Doppeltes Drücken der Windows-Taste ignorieren",
@@ -21,7 +21,7 @@ pub fn ignore_double_win_label() -> &'static str {
 }
 
 pub fn ignore_double_win_hint() -> &'static str {
-    crate::t!("Одиночное нажатие открывает Пуск через 300 мс.", "A single tap opens Start after 300 ms.",
+    crate::t!("Одиночное нажатие открывает Пуск через 300 мс.", "A single tap opens Start after 300 ms.", fa: "با یک بار فشار دادن کلید، منوی شروع پس از ۳۰۰ میلی‌ثانیه باز می‌شود.",
         ar: "ضغطة واحدة تفتح قائمة ابدأ بعد 300 مللي ثانية.", ja: "1 回押すと 300 ミリ秒後にスタートが開きます。",
         pt: "Um toque abre o Iniciar após 300 ms.", zh: "单击将在 300 毫秒后打开“开始”菜单。", cs: "Jedno stisknutí otevře Start po 300 ms.",
         es: "Una pulsación abre Inicio tras 300 ms.", de: "Einmaliges Drücken öffnet Start nach 300 ms.",

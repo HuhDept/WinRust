@@ -3,7 +3,7 @@
 use std::cell::Cell;
 use std::ptr::null_mut;
 use windows_sys::Win32::Foundation::RECT;
-use windows_sys::Win32::Graphics::Gdi::{BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, HBITMAP, HDC, SRCCOPY, SelectObject};
+use windows_sys::Win32::Graphics::Gdi::{BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GDI_ERROR, GetLayout, SetLayout, LAYOUT_RTL, HBITMAP, HDC, SRCCOPY, SelectObject};
 
 /// One per paint function, in a `thread_local`. Its picture is at least as big as asked and holds the last paint:
 /// the caller draws over all of its part.
@@ -26,10 +26,14 @@ impl BackBuffer {
     /// `wdc` is a valid DC of the window painted.
     pub unsafe fn get(&self, wdc: HDC, w: i32, h: i32) -> HDC {
         let (mut dc, old, ow, oh) = self.0.get();
+        // Both drawing and BitBlt use logical x=0, the rightmost pixel on RTL DCs.
+        let layout = unsafe { GetLayout(wdc) };
+        let layout = if layout == GDI_ERROR as u32 { 0 } else { layout & LAYOUT_RTL };
         if !old.is_null() && w <= ow && h <= oh {
+            unsafe { SetLayout(dc, layout) };
             return dc;
         }
-        let (w, h) = (w.max(ow).max(1), h.max(oh).max(1)); // only grows: a pane dragged wider and narrower keeps one
+        let (w, h) = (w.max(ow).max(1), h.max(oh).max(1));
         unsafe {
             if dc.is_null() {
                 dc = CreateCompatibleDC(wdc);
@@ -40,6 +44,7 @@ impl BackBuffer {
                 return null_mut();
             }
             SelectObject(dc, bmp);
+            SetLayout(dc, layout);
             if !old.is_null() {
                 DeleteObject(old);
             }
@@ -75,6 +80,31 @@ impl Drop for BackBuffer {
 mod tests {
     use super::*;
     use windows_sys::Win32::Graphics::Gdi::{GetDC, GetPixel, ReleaseDC, SetPixel};
+
+    #[test]
+    fn rtl_shrink_reuses_the_right_edge_of_the_bitmap() {
+        unsafe {
+            let screen = GetDC(null_mut());
+            let dest = CreateCompatibleDC(screen);
+            let bitmap = CreateCompatibleBitmap(screen, 40, 20);
+            let old = SelectObject(dest, bitmap);
+            SetLayout(dest, LAYOUT_RTL);
+            let b = BackBuffer::new();
+            let dc = b.get(dest, 80, 20);
+            let first = b.0.get().1;
+            assert_eq!(b.get(dest, 40, 20), dc);
+            assert_eq!(b.0.get().1, first);
+            SetPixel(dc, 0, 0, 0xff);
+            SetPixel(dc, 39, 0, 0xff0000);
+            b.show(dest, &RECT { right: 40, bottom: 20, ..RECT::default() });
+            SetLayout(dest, 0);
+            assert_eq!((GetPixel(dest, 39, 0), GetPixel(dest, 0, 0)), (0xff, 0xff0000));
+            SelectObject(dest, old);
+            DeleteObject(bitmap);
+            DeleteDC(dest);
+            ReleaseDC(null_mut(), screen);
+        }
+    }
 
     #[test]
     fn is_kept_and_only_grows() {

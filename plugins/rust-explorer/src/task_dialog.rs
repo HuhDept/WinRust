@@ -6,7 +6,7 @@ use windows_sys::Win32::{
     Foundation::{FreeLibrary, HWND},
     System::LibraryLoader::GetProcAddress,
     UI::Controls::{PFTASKDIALOGCALLBACK, TASKDIALOG_BUTTON, TASKDIALOGCONFIG, TDCBF_CANCEL_BUTTON,
-        TDF_ALLOW_DIALOG_CANCELLATION, TDF_USE_COMMAND_LINKS},
+        TDF_ALLOW_DIALOG_CANCELLATION, TDF_RTL_LAYOUT, TDF_USE_COMMAND_LINKS},
 };
 
 pub(super) const FIRST_ID: i32 = 101; // clear of the dialog's own IDs (e.g. IDCANCEL)
@@ -28,13 +28,15 @@ pub(super) fn choose(owner: HWND, title: &str, heading: &str, content: &str, lab
 /// Shows the box and waits: (the button that closed it, the checkbox).
 pub(super) fn show(config: &TASKDIALOGCONFIG) -> Result<(i32, bool), String> {
     type Dialog = unsafe extern "system" fn(*const TASKDIALOGCONFIG, *mut i32, *mut i32, *mut i32) -> i32;
+    let mut config = *config;
+    if winrust_common::lang().is_rtl() { config.dwFlags |= TDF_RTL_LAYOUT; }
     unsafe {
         let lib = winrust_common::load_system_dll("comctl32.dll");
         if lib.is_null() { return Err(std::io::Error::last_os_error().to_string()); }
         let (mut id, mut checked) = (0, 0);
         let hr = GetProcAddress(lib, c"TaskDialogIndirect".as_ptr().cast()).map(|f| {
             let dialog: Dialog = std::mem::transmute(f);
-            dialog(config, &mut id, ptr::null_mut(), &mut checked)
+            dialog(&config, &mut id, ptr::null_mut(), &mut checked)
         });
         FreeLibrary(lib);
         let hr = hr.ok_or("TaskDialogIndirect is missing")?;

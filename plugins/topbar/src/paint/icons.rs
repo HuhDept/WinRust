@@ -33,6 +33,7 @@ unsafe fn fill_flat(dc: HDC, r: RECT, c: u32, rad: i32) {
         DeleteObject(b);
         return;
     }
+    winrust_common::style::mirror_gdip(dc, g);
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
     GdipSetPixelOffsetMode(g, PixelOffsetModeHalf); // pixel i spans [i, i+1): straight edges stay crisp
     let (x, y, d) = (r.left as f32, r.top as f32, (rad as f32).min(w).min(h));

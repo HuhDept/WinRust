@@ -259,7 +259,7 @@ pub fn reason_text(code: u32) -> String {
             return s;
         }
     }
-    tf!("код {}", "code {}", ar: "الرمز {}", ja: "コード {}", pt: "código {}", zh: "代码 {}", es: "código {}", de: "Code {}", tr: "kod {}", tw: "代碼 {}", uk: "код {}", fr: "code {}", de: "Code {}", tr: "kod {}", pl: "kod {}", code)
+    tf!("код {}", "code {}", fa: "کد {}", ar: "الرمز {}", ja: "コード {}", pt: "código {}", zh: "代码 {}", es: "código {}", de: "Code {}", tr: "kod {}", tw: "代碼 {}", uk: "код {}", fr: "code {}", de: "Code {}", tr: "kod {}", pl: "kod {}", code)
 }
 
 #[cfg(test)]

@@ -103,6 +103,7 @@ pub(crate) unsafe fn canvas(dc: HDC) -> *mut GpGraphics {
     if GdipCreateFromHDC(dc, &mut g) != 0 {
         return null_mut();
     }
+    winrust_common::style::mirror_gdip(dc, g);
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
     GdipSetInterpolationMode(g, InterpolationModeHighQualityBicubic);
     GdipSetPixelOffsetMode(g, PixelOffsetModeHighQuality);

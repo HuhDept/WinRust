@@ -67,7 +67,7 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
         nodes.push(StartNode::SectionHeader {
             text: t!(
                 "Закреплённые",
-                "Pinned", ar: "المثبتة",
+                "Pinned", fa: "سنجاق‌شده‌ها", ar: "المثبتة",
                 ja: "ピン留め済み",
                 pt: "Fixados",
                 zh: "已固定",
@@ -101,7 +101,7 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
 
     if recent_count > 0 {
         nodes.push(StartNode::SectionHeader {
-            text: t!("Недавние", "Recent", ar: "الأخيرة", zh: "最近使用", es: "Recientes", tw: "最近使用", uk: "Нещодавні", fr: "Récentes", de: "Zuletzt verwendet", tr: "Son kullanılanlar", pl: "Ostatnie"),
+            text: t!("Недавние", "Recent", fa: "موارد اخیر", ar: "الأخيرة", zh: "最近使用", es: "Recientes", tw: "最近使用", uk: "Нещодавні", fr: "Récentes", de: "Zuletzt verwendet", tr: "Son kullanılanlar", pl: "Ostatnie"),
             top: y,
             bottom: y + START_HEADER_H,
         });
@@ -128,7 +128,7 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
         nodes.push(StartNode::SectionHeader {
             text: t!(
                 "Все",
-                "All", ar: "الكل",
+                "All", fa: "همه", ar: "الكل",
                 ja: "すべて",
                 pt: "Todos",
                 zh: "全部",

@@ -198,7 +198,7 @@ pub(crate) fn bar_install() -> Result<(), String> {
         if user_task("topbar", &dst, "", true, crate::task::When::Logon).is_ok() && crate::task::run("topbar").is_ok() {
             let _ = reg_del_val(RUN_KEY, "topbar");
         } else {
-            WARN.lock().unwrap().push(t!("задача topbar не создана: запуск через Run, без прав администратора", "topbar task was not created: it starts via Run, without administrator rights", ar: "لم تُنشأ مهمة topbar: فهي تبدأ عبر Run، دون صلاحيات المسؤول", ja: "topbar タスクを作成できませんでした: 管理者権限なしで Run 経由で起動します", pt: "a tarefa topbar não foi criada: ela inicia pelo Run, sem direitos de administrador", zh: "topbar 计划任务未创建：它将通过 Run 启动，没有管理员权限", es: "no se creó la tarea topbar: se inicia mediante Run, sin permisos de administrador", de: "Aufgabe topbar wurde nicht erstellt: Start über Run, ohne Administratorrechte", fr: "la tâche topbar n’a pas été créée : elle démarre via Run, sans droits d’administrateur", tr: "topbar görevi oluşturulamadı: yönetici izni olmadan Çalıştır üzerinden başlayacak", tw: "未建立 topbar 排程工作：它將透過 Run 機碼啟動，且不具系統管理員權限", uk: "завдання topbar не створено: запуск через Run, без прав адміністратора", pl: "nie utworzono zadania topbar: uruchamia się przez Run, bez uprawnień administratora").into());
+            WARN.lock().unwrap().push(t!("задача topbar не создана: запуск через Run, без прав администратора", "topbar task was not created: it starts via Run, without administrator rights", fa: "وظیفهٔ topbar ساخته نشد. برنامه از طریق Run و بدون دسترسی مدیر اجرا می‌شود", ar: "لم تُنشأ مهمة topbar: فهي تبدأ عبر Run، دون صلاحيات المسؤول", ja: "topbar タスクを作成できませんでした: 管理者権限なしで Run 経由で起動します", pt: "a tarefa topbar não foi criada: ela inicia pelo Run, sem direitos de administrador", zh: "topbar 计划任务未创建：它将通过 Run 启动，没有管理员权限", es: "no se creó la tarea topbar: se inicia mediante Run, sin permisos de administrador", de: "Aufgabe topbar wurde nicht erstellt: Start über Run, ohne Administratorrechte", fr: "la tâche topbar n’a pas été créée : elle démarre via Run, sans droits d’administrateur", tr: "topbar görevi oluşturulamadı: yönetici izni olmadan Çalıştır üzerinden başlayacak", tw: "未建立 topbar 排程工作：它將透過 Run 機碼啟動，且不具系統管理員權限", uk: "завдання topbar не створено: запуск через Run, без прав адміністратора", pl: "nie utworzono zadania topbar: uruchamia się przez Run, bez uprawnień administratora").into());
             reg_add_str(RUN_KEY, "topbar", &format!("\"{}\"", dst.display()))?;
             let _ = winrust_common::launch::program(&dst.to_string_lossy()); // normal user token, like rs-launcher
         }
@@ -208,7 +208,7 @@ pub(crate) fn bar_install() -> Result<(), String> {
                 soft("feeds-policy", apply_feeds_policy(&j));
             }
         }
-        soft(t!("профиль PowerShell не записан", "PowerShell profile was not written", ar: "لم يُكتب ملف تعريف PowerShell", ja: "PowerShell プロファイルを書き込めませんでした", pt: "o perfil do PowerShell não foi gravado", zh: "PowerShell 配置文件未写入", es: "no se escribió el perfil de PowerShell", de: "Das PowerShell-Profil wurde nicht geschrieben", fr: "le profil PowerShell n’a pas été écrit", tr: "PowerShell profili yazılamadı", tw: "未寫入 PowerShell 設定檔", uk: "профіль PowerShell не записано", pl: "nie zapisano profilu PowerShell"), profile_install()); // a shell nicety, must not fail the bar install
+        soft(t!("профиль PowerShell не записан", "PowerShell profile was not written", fa: "نمایهٔ PowerShell نوشته نشد", ar: "لم يُكتب ملف تعريف PowerShell", ja: "PowerShell プロファイルを書き込めませんでした", pt: "o perfil do PowerShell não foi gravado", zh: "PowerShell 配置文件未写入", es: "no se escribió el perfil de PowerShell", de: "Das PowerShell-Profil wurde nicht geschrieben", fr: "le profil PowerShell n’a pas été écrit", tr: "PowerShell profili yazılamadı", tw: "未寫入 PowerShell 設定檔", uk: "профіль PowerShell не записано", pl: "nie zapisano profilu PowerShell"), profile_install()); // a shell nicety, must not fail the bar install
         Ok(())
     })
 }
@@ -228,7 +228,7 @@ pub(crate) fn bar_uninstall() -> Result<(), String> {
     if rx_installed() {
         return Err(t!(
             "сначала удалите замену Проводника (rust-explorer): без topbar и Explorer в системе не останется панели",
-            "uninstall the Explorer replacement (rust-explorer) first: without topbar and Explorer there will be no bar",
+            "uninstall the Explorer replacement (rust-explorer) first: without topbar and Explorer there will be no bar", fa: "ابتدا جایگزین کاوشگر (rust-explorer) را حذف کنید. بدون topbar و کاوشگر، نوار وظیفه در دسترس نخواهد بود",
             ar: "أزل بديل مستكشف الملفات (rust-explorer) أولًا: بدون topbar وExplorer لن يبقى أي شريط",
             ja: "先にエクスプローラーの置き換え (rust-explorer) をアンインストールしてください: topbar と Explorer の両方がないとバーがなくなります",
             pt: "desinstale primeiro a substituição do Explorer (rust-explorer): sem topbar e Explorer não haverá barra",

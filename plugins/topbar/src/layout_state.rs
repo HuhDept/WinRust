@@ -195,7 +195,7 @@ pub(crate) fn bar_click_axis(vertical: bool, bar_x: i32, x: i32, y: i32) -> i32 
 /// Screen x of the middle of a bar element, for its tooltip and menus.
 pub(crate) unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
     // along the bar: screen x for a bottom bar, screen y for a side bar
-    (if vert() { crate::barmon::top() } else { bar_x_w().0 }) + match h {
+    let pos = match h {
         GEAR => l.gear_x + sc(GEAR_X.1 / 2),
         TRASH => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
         TOOLS => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
@@ -215,7 +215,8 @@ pub(crate) unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
         DEV_I => l.sys.1 - sc(tray_grid::metrics().end + dev_slot() * devbat::list().len() as i32) / 2,
         t if (TAPP..TAPP + 100).contains(&t) => tray::tip_center(l.apps.0, t),
         i => l.btn_pos(i) + l.btn_width(i) / 2,
-    }
+    };
+    (if vert() { crate::barmon::top() } else { bar_x_w().0 }) + pos
 }
 
 pub(crate) unsafe fn bar_layout(hwnd: HWND) -> Layout {

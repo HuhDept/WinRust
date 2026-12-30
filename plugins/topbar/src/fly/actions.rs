@@ -75,7 +75,7 @@ pub(super) unsafe fn pointer_target(hw: HWND) -> (bool, Option<Act>) {
     if GetCursorPos(&mut pt) == 0 || WindowFromPoint(pt) != hw {
         return (false, None);
     }
-    if ScreenToClient(hw, &mut pt) == 0 {
+    if crate::rtl::screen_point_to_client(hw, &mut pt) == 0 {
         return (false, None);
     }
     (true, act_at(Kind::Start, pt.x, pt.y).map(|(_, act)| act))
@@ -190,7 +190,7 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
                 None => {
                     // no answer from the radio list (still reading, or Windows hides it from us): do not sit silent, show Windows' page
                     crate::quick::refresh();
-                    NOTE.set(t!("Нет данных о Bluetooth, открываю параметры", "No Bluetooth state, opening Settings", ar: "لا توجد حالة Bluetooth، جارٍ فتح الإعدادات", ja: "Bluetooth の状態を取得できません。設定を開きます", pt: "Sem estado do Bluetooth, abrindo as Configurações", zh: "无法获取蓝牙状态，正在打开设置", es: "Sin estado de Bluetooth; abriendo Configuración", de: "Kein Bluetooth-Status, Einstellungen werden geöffnet", fr: "État Bluetooth indisponible, ouverture des Paramètres", tr: "Bluetooth durumu alınamadı, Ayarlar açılıyor", tw: "無法取得藍牙狀態，正在開啟設定", uk: "Немає даних про Bluetooth, відкриваю параметри", pl: "Brak informacji o stanie Bluetooth, otwieranie Ustawień").into());
+                    NOTE.set(t!("Нет данных о Bluetooth, открываю параметры", "No Bluetooth state, opening Settings", fa: "وضعیت بلوتوث مشخص نیست. تنظیمات باز می‌شود", ar: "لا توجد حالة Bluetooth، جارٍ فتح الإعدادات", ja: "Bluetooth の状態を取得できません。設定を開きます", pt: "Sem estado do Bluetooth, abrindo as Configurações", zh: "无法获取蓝牙状态，正在打开设置", es: "Sin estado de Bluetooth; abriendo Configuración", de: "Kein Bluetooth-Status, Einstellungen werden geöffnet", fr: "État Bluetooth indisponible, ouverture des Paramètres", tr: "Bluetooth durumu alınamadı, Ayarlar açılıyor", tw: "無法取得藍牙狀態，正在開啟設定", uk: "Немає даних про Bluetooth, відкриваю параметри", pl: "Brak informacji o stanie Bluetooth, otwieranie Ustawień").into());
                     open(&wide("ms-settings:bluetooth"));
                     close();
                 }
@@ -203,10 +203,10 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
                 let (nar, mag) = (crate::quick::running("Narrator.exe"), crate::quick::running("Magnify.exe"));
                 let (sticky, filter) = (crate::quick::sticky_keys(), crate::quick::filter_keys());
                 let items = vec![
-                    MItem::new(t!("Экранный диктор", "Narrator", ar: "الراوي", ja: "ナレーター", pt: "Narrador", zh: "讲述人", es: "Narrador", de: "Sprachausgabe", fr: "Narrateur", tr: "Ekran Okuyucusu", tw: "朗讀程式", uk: "Екранний диктор", pl: "Narrator")).hint("Win+Ctrl+Enter").on(nar),
-                    MItem::new(t!("Экранная лупа", "Magnifier", ar: "المكبّر", ja: "拡大鏡", pt: "Lupa", zh: "放大镜", es: "Lupa", de: "Bildschirmlupe", fr: "Loupe", tr: "Büyüteç", tw: "放大鏡", uk: "Екранна лупа", pl: "Lupa")).hint("Win +/Esc").on(mag),
-                    MItem::new(t!("Залипание клавиш", "Sticky keys", ar: "المفاتيح الثابتة", ja: "固定キー機能", pt: "Teclas de Aderência", zh: "粘滞键", es: "Teclas especiales", de: "Einrastfunktion", fr: "Touches rémanentes", tr: "Yapışkan Tuşlar", tw: "相黏鍵", uk: "Залипання клавіш", pl: "Klawisze trwałe")).on(sticky).sep(),
-                    MItem::new(t!("Фильтрация ввода", "Filter keys", ar: "مفاتيح التصفية", ja: "フィルター キー機能", pt: "Teclas de Filtro", zh: "筛选键", es: "Teclas filtro", de: "Anschlagverzögerung", fr: "Touches filtres", tr: "Filtre Tuşları", tw: "篩選鍵", uk: "Фільтрація вводу", pl: "Klawisze filtru")).on(filter),
+                    MItem::new(t!("Экранный диктор", "Narrator", fa: "راوی", ar: "الراوي", ja: "ナレーター", pt: "Narrador", zh: "讲述人", es: "Narrador", de: "Sprachausgabe", fr: "Narrateur", tr: "Ekran Okuyucusu", tw: "朗讀程式", uk: "Екранний диктор", pl: "Narrator")).hint("Win+Ctrl+Enter").on(nar),
+                    MItem::new(t!("Экранная лупа", "Magnifier", fa: "ذره‌بین", ar: "المكبّر", ja: "拡大鏡", pt: "Lupa", zh: "放大镜", es: "Lupa", de: "Bildschirmlupe", fr: "Loupe", tr: "Büyüteç", tw: "放大鏡", uk: "Екранна лупа", pl: "Lupa")).hint("Win +/Esc").on(mag),
+                    MItem::new(t!("Залипание клавиш", "Sticky keys", fa: "کلیدهای چسبان", ar: "المفاتيح الثابتة", ja: "固定キー機能", pt: "Teclas de Aderência", zh: "粘滞键", es: "Teclas especiales", de: "Einrastfunktion", fr: "Touches rémanentes", tr: "Yapışkan Tuşlar", tw: "相黏鍵", uk: "Залипання клавіш", pl: "Klawisze trwałe")).on(sticky).sep(),
+                    MItem::new(t!("Фильтрация ввода", "Filter keys", fa: "کلیدهای فیلتر", ar: "مفاتيح التصفية", ja: "フィルター キー機能", pt: "Teclas de Filtro", zh: "筛选键", es: "Teclas filtro", de: "Anschlagverzögerung", fr: "Touches filtres", tr: "Filtre Tuşları", tw: "篩選鍵", uk: "Фільтрація вводу", pl: "Klawisze filtru")).on(filter),
                 ];
                 tile_menu(None, items, move |i| match i {
                     0 => keys(&[VK_LWIN, VK_CONTROL, VK_RETURN]),
@@ -222,7 +222,7 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
             6 => match crate::quick::hotspot() {
                 Some(on) => crate::quick::set_hotspot(!on),
                 None => {
-                    NOTE.set(t!("Нет подключения к интернету для раздачи, открываю параметры", "No internet connection to share, opening Settings", ar: "لا يوجد اتصال بالإنترنت للمشاركة، جارٍ فتح الإعدادات", ja: "共有できるインターネット接続がありません。設定を開きます", pt: "Sem conexão com a internet para compartilhar, abrindo as Configurações", zh: "没有可共享的互联网连接，正在打开设置", es: "No hay conexión a internet para compartir, abriendo Configuración", de: "Keine Internetverbindung zum Teilen, Einstellungen werden geöffnet", fr: "Aucune connexion Internet à partager, ouverture des Paramètres", tr: "Paylaşılacak internet bağlantısı yok, Ayarlar açılıyor", tw: "沒有可分享的網際網路連線，正在開啟設定", uk: "Немає підключення до інтернету для роздачі, відкриваю параметри", pl: "Brak połączenia z internetem do udostępnienia, otwieranie Ustawień").into());
+                    NOTE.set(t!("Нет подключения к интернету для раздачи, открываю параметры", "No internet connection to share, opening Settings", fa: "اینترنتی برای اشتراک‌گذاری وجود ندارد. تنظیمات باز می‌شود", ar: "لا يوجد اتصال بالإنترنت للمشاركة، جارٍ فتح الإعدادات", ja: "共有できるインターネット接続がありません。設定を開きます", pt: "Sem conexão com a internet para compartilhar, abrindo as Configurações", zh: "没有可共享的互联网连接，正在打开设置", es: "No hay conexión a internet para compartir, abriendo Configuración", de: "Keine Internetverbindung zum Teilen, Einstellungen werden geöffnet", fr: "Aucune connexion Internet à partager, ouverture des Paramètres", tr: "Paylaşılacak internet bağlantısı yok, Ayarlar açılıyor", tw: "沒有可分享的網際網路連線，正在開啟設定", uk: "Немає підключення до інтернету для роздачі, відкриваю параметри", pl: "Brak połączenia z internetem do udostępnienia, otwieranie Ustawień").into());
                     open(&wide("ms-settings:network-mobilehotspot"));
                     close();
                 }
@@ -230,7 +230,7 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
             8 => project(),
             9 => {
                 if !crate::quick::toggle_vpn() {
-                    NOTE.set(t!("VPN не настроен, открываю параметры", "No VPN set up, opening Settings", ar: "لم تُعدّ VPN، جارٍ فتح الإعدادات", ja: "VPN が設定されていません。設定を開きます", pt: "Nenhuma VPN configurada, abrindo Configurações", zh: "未设置 VPN，正在打开设置", es: "No hay ninguna VPN configurada, abriendo Configuración", de: "Kein VPN eingerichtet, Einstellungen werden geöffnet", fr: "Aucun VPN configuré, ouverture des Paramètres", tr: "VPN ayarlanmamış, Ayarlar açılıyor", tw: "未設定 VPN，正在開啟設定", uk: "VPN не налаштовано, відкриваю параметри", pl: "Nie skonfigurowano VPN, otwieranie Ustawień").into());
+                    NOTE.set(t!("VPN не настроен, открываю параметры", "No VPN set up, opening Settings", fa: "هیچ VPN تنظیم نشده است. تنظیمات باز می‌شود", ar: "لم تُعدّ VPN، جارٍ فتح الإعدادات", ja: "VPN が設定されていません。設定を開きます", pt: "Nenhuma VPN configurada, abrindo Configurações", zh: "未设置 VPN，正在打开设置", es: "No hay ninguna VPN configurada, abriendo Configuración", de: "Kein VPN eingerichtet, Einstellungen werden geöffnet", fr: "Aucun VPN configuré, ouverture des Paramètres", tr: "VPN ayarlanmamış, Ayarlar açılıyor", tw: "未設定 VPN，正在開啟設定", uk: "VPN не налаштовано, відкриваю параметри", pl: "Nie skonfigurowano VPN, otwieranie Ustawień").into());
                     open(&wide("ms-settings:network-vpn"));
                     close();
                 }
@@ -301,7 +301,7 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
             if open_store() {
                 close();
             } else {
-                note(t!("Магазин модов работает вместе с поиском rust-search: установите его в WinRust", "The mod store comes with rust-search: install it from WinRust", ar: "يأتي متجر الإضافات مع rust-search: ثبّته من WinRust", ja: "MOD ストアは rust-search と一緒に動作します: WinRust でインストールしてください", pt: "A loja de mods vem com o rust-search: instale-o pela WinRust", zh: "模组商店需要 rust-search：请在 WinRust 中安装", es: "La tienda de mods viene con rust-search: instálalo desde WinRust", de: "Der Mod-Store gehört zu rust-search: Installieren Sie es über WinRust", fr: "La boutique de mods est fournie avec rust-search : installez-le depuis WinRust", tr: "Mod mağazası rust-search ile gelir; WinRust üzerinden yükle", tw: "模組商店隨附於 rust-search：請從 WinRust 安裝", uk: "Магазин модів працює разом із пошуком rust-search: встановіть його у WinRust", pl: "Sklep z modami jest częścią rust-search: zainstaluj go przez WinRust"));
+                note(t!("Магазин модов работает вместе с поиском rust-search: установите его в WinRust", "The mod store comes with rust-search: install it from WinRust", fa: "فروشگاه افزونه‌ها همراه rust-search ارائه می‌شود. آن را از طریق WinRust نصب کنید", ar: "يأتي متجر الإضافات مع rust-search: ثبّته من WinRust", ja: "MOD ストアは rust-search と一緒に動作します: WinRust でインストールしてください", pt: "A loja de mods vem com o rust-search: instale-o pela WinRust", zh: "模组商店需要 rust-search：请在 WinRust 中安装", es: "La tienda de mods viene con rust-search: instálalo desde WinRust", de: "Der Mod-Store gehört zu rust-search: Installieren Sie es über WinRust", fr: "La boutique de mods est fournie avec rust-search : installez-le depuis WinRust", tr: "Mod mağazası rust-search ile gelir; WinRust üzerinden yükle", tw: "模組商店隨附於 rust-search：請從 WinRust 安裝", uk: "Магазин модів працює разом із пошуком rust-search: встановіть його у WinRust", pl: "Sklep z modami jest częścią rust-search: zainstaluj go przez WinRust"));
             }
         }
         other => {

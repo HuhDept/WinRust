@@ -56,7 +56,7 @@ pub(crate) fn wt_warning(selected: WtSelection, full_warn: &str) -> String {
     if replaced.is_empty() {
         return t!(
             "Ничего системного не меняется: добавится только ярлык «Уведомления WinRust» в меню Пуск.",
-            "Nothing in Windows is replaced: only WinRust Notifications is added (Start menu shortcut).",
+            "Nothing in Windows is replaced: only WinRust Notifications is added (Start menu shortcut).", fa: "فقط اعلان‌های WinRust با میان‌بری در منوی شروع اضافه می‌شود. هیچ جزئی از ویندوز جایگزین نمی‌شود.",
             ja: "Windows の機能は置き換わりません: スタート メニューに「WinRust 通知」のショートカットだけが追加されます。",
             pt: "Nada no Windows é substituído: apenas o atalho 'WinRust Notificações' é adicionado ao menu Iniciar.",
             zh: "不替换任何 Windows 程序：仅在开始菜单中添加「WinRust 通知」快捷方式。",
@@ -74,7 +74,7 @@ pub(crate) fn wt_warning(selected: WtSelection, full_warn: &str) -> String {
     let list = replaced.join(", ");
     tf!(
         "Выбранные приложения заменят стандартные программы Windows (через реестр, системные файлы не меняются): {list}. Удаление wintools всё возвращает.",
-        "Selected apps will replace Windows' versions (through the registry, system files stay): {list}. Uninstalling wintools brings them back.",
+        "Selected apps will replace Windows' versions (through the registry, system files stay): {list}. Uninstalling wintools brings them back.", fa: "نسخه‌های ویندوز این برنامه‌ها از طریق رجیستری جایگزین می‌شوند و فایل‌های سیستم حفظ می‌شوند: {list}. حذف wintools نسخه‌های اصلی را برمی‌گرداند.",
         ja: "選択したアプリは Windows 標準のものを置き換えます (レジストリ経由、システム ファイルは変更しません): {list}。wintools を削除すると元に戻ります。",
         pt: "Os apps selecionados substituirão os do Windows (pelo registro, os arquivos do sistema não mudam): {list}. Desinstalar o wintools restaura tudo.",
         zh: "所选应用将通过注册表替换对应的 Windows 程序（不修改系统文件）：{list}。卸载 wintools 即可恢复。",
@@ -123,7 +123,7 @@ fn wt_sync_redirect(selected: WtSelection) -> Result<(), String> {
         }
         let key = ifeo(name);
         if reg_str(&key, "Debugger").is_some() && !wt_redirected(&key) {
-            soft(name, Err(tf!("уже заменён другой программой, не трогаю", "already replaced by another program, left alone", ar: "استُبدل بالفعل ببرنامج آخر، فتُرك كما هو", es: "ya reemplazado por otro programa, se deja como está", tw: "已由其他程式取代，保持不變", uk: "уже замінено іншою програмою, не чіпаю", de: "bereits durch ein anderes Programm ersetzt, bleibt unverändert", pl: "już zastąpione przez inny program, pozostawiono bez zmian")));
+            soft(name, Err(tf!("уже заменён другой программой, не трогаю", "already replaced by another program, left alone", fa: "برنامهٔ دیگری قبلاً جایگزین آن شده است. تغییری ایجاد نشد", ar: "استُبدل بالفعل ببرنامج آخر، فتُرك كما هو", es: "ya reemplazado por otro programa, se deja como está", tw: "已由其他程式取代，保持不變", uk: "уже замінено іншою програмою, не чіпаю", de: "bereits durch ein anderes Programm ersetzt, bleibt unverändert", pl: "już zastąpione przez inny program, pozostawiono bez zmian")));
             continue;
         }
         // Windows 11 filters notepad.exe to its Store app, which skips the Debugger above

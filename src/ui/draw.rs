@@ -28,12 +28,21 @@ pub(crate) struct Ui {
     pub(crate) dc: HDC,
     pub(crate) g: *mut GpGraphics,
     pub(crate) s: f32,
+    pub(crate) width: f32,
+    pub(crate) rtl: bool,
 }
 impl Ui {
+    // Paint each primitive in physical coordinates. Mirroring the final bitmap
+    // would also reverse glyphs, hotkeys and version numbers.
+    fn rect(&self, [l, t, r, b]: Box4) -> Box4 {
+        if self.rtl { [self.width - r, t, self.width - l, b] } else { [l, t, r, b] }
+    }
+
     pub(crate) fn px(&self, v: f32) -> i32 {
         (v * self.s).round() as i32
     }
     pub(crate) unsafe fn shape(&self, b: Box4, rad: f32, color: u32) {
+        let b = self.rect(b);
         let (s, mut path) = (self.s, null_mut::<GpPath>());
         let (x, y, w, h) = (b[0] * s, b[1] * s, (b[2] - b[0]) * s, (b[3] - b[1]) * s);
         let d = (rad * 2.0 * s).min(h).min(w).max(0.01);
@@ -61,6 +70,7 @@ impl Ui {
     }
     /// A box filled from its top left to its bottom right corner.
     pub(crate) unsafe fn gradient(&self, b: Box4, from: u32, to: u32) {
+        let b = self.rect(b);
         let r = RectF { X: b[0] * self.s, Y: b[1] * self.s, Width: (b[2] - b[0]) * self.s, Height: (b[3] - b[1]) * self.s };
         let mut br = null_mut::<GpLineGradient>();
         GdipCreateLineBrushFromRect(&r, argb(from, 255), argb(to, 255), LinearGradientModeForwardDiagonal, WrapModeTileFlipXY, &mut br);
@@ -82,12 +92,17 @@ impl Ui {
         GdipDeletePen(pen);
     }
     pub(crate) fn points(&self, pts: &[(f32, f32)]) -> Vec<PointF> {
-        pts.iter().map(|&(x, y)| PointF { X: x * self.s, Y: y * self.s }).collect()
+        pts.iter().map(|&(x, y)| PointF { X: (if self.rtl { self.width - x } else { x }) * self.s, Y: y * self.s }).collect()
     }
     pub(crate) unsafe fn font(&self, size: f32, weight: i32, face: &str) -> HFONT {
         CreateFontW(-self.px(size), 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, wide(face).as_ptr())
     }
     pub(crate) unsafe fn text_in(&self, s: &str, b: Box4, size: f32, weight: i32, color: u32, flags: u32, face: &str) {
+        let b = self.rect(b);
+        let flags = if self.rtl && flags & DT_CENTER == 0 { flags ^ DT_RIGHT } else { flags };
+        let flags = if self.rtl && s.chars().any(|c| ('\u{600}'..='\u{6ff}').contains(&c)) {
+            flags | DT_RTLREADING
+        } else { flags };
         let f = self.font(size, weight, face);
         let of = SelectObject(self.dc, f);
         SetTextColor(self.dc, color);

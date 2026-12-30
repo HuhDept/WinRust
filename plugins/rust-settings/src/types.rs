@@ -147,7 +147,7 @@ pub(crate) enum Op {
 }
 
 /// The languages the drop-down offers, in the order it shows them.
-pub(crate) const LANGS: [winrust_common::Lang; 15] = [winrust_common::Lang::En, winrust_common::Lang::Ru, winrust_common::Lang::Ja, winrust_common::Lang::Pt, winrust_common::Lang::Zh, winrust_common::Lang::Cs, winrust_common::Lang::Es, winrust_common::Lang::De, winrust_common::Lang::Fr, winrust_common::Lang::Tr, winrust_common::Lang::ZhTw, winrust_common::Lang::Ko, winrust_common::Lang::Uk, winrust_common::Lang::Ar, winrust_common::Lang::Pl];
+pub(crate) const LANGS: [winrust_common::Lang; 16] = [winrust_common::Lang::En, winrust_common::Lang::Ru, winrust_common::Lang::Ja, winrust_common::Lang::Pt, winrust_common::Lang::Zh, winrust_common::Lang::Cs, winrust_common::Lang::Es, winrust_common::Lang::De, winrust_common::Lang::Fr, winrust_common::Lang::Tr, winrust_common::Lang::ZhTw, winrust_common::Lang::Ko, winrust_common::Lang::Uk, winrust_common::Lang::Ar, winrust_common::Lang::Pl, winrust_common::Lang::Fa];
 
 #[derive(Clone)]
 pub(crate) enum Cmd {

@@ -41,7 +41,7 @@ pub(super) fn confirm_text(path: &Path) -> String {
     if is_video(path) {
         tf!(
             "Вы уверены, что хотите удалить это видео?\n\n{name}",
-            "Are you sure you want to delete this video?\n\n{name}",
+            "Are you sure you want to delete this video?\n\n{name}", fa: "از حذف این ویدیو مطمئنید؟\n\n{name}",
             ar: "هل أنت متأكد من أنك تريد حذف هذا الفيديو؟\n\n{name}",
             ja: "この動画を削除してもよろしいですか？\n\n{name}",
             pt: "Tem certeza de que deseja excluir este vídeo?\n\n{name}",
@@ -57,7 +57,7 @@ pub(super) fn confirm_text(path: &Path) -> String {
     } else {
         tf!(
             "Вы уверены, что хотите удалить этот файл?\n\n{name}",
-            "Are you sure you want to delete this file?\n\n{name}",
+            "Are you sure you want to delete this file?\n\n{name}", fa: "از حذف این فایل مطمئنید؟\n\n{name}",
             ar: "هل أنت متأكد من أنك تريد حذف هذا الملف؟\n\n{name}",
             ja: "このファイルを削除してもよろしいですか？\n\n{name}",
             pt: "Tem certeza de que deseja excluir este arquivo?\n\n{name}",
@@ -96,7 +96,7 @@ fn reset_empty(h: HWND) {
     if SCREEN_HWND.get() != 0 {
         unsafe { InvalidateRect(SCREEN_HWND.get() as HWND, std::ptr::null(), 0) };
     }
-    set_text(h, t!("Плеер", "Player", ar: "المشغّل", ja: "プレーヤー", pt: "Reprodutor", zh: "播放器", es: "Reproductor", de: "Player", fr: "Lecteur", tr: "Oynatıcı", tw: "媒體播放器", uk: "Плеєр", pl: "Odtwarzacz"));
+    set_text(h, t!("Плеер", "Player", fa: "پخش‌کننده", ar: "المشغّل", ja: "プレーヤー", pt: "Reprodutor", zh: "播放器", es: "Reproductor", de: "Player", fr: "Lecteur", tr: "Oynatıcı", tw: "媒體播放器", uk: "Плеєр", pl: "Odtwarzacz"));
     layout(h);
 }
 
@@ -154,7 +154,7 @@ pub(super) fn delete_current(h: HWND) {
         Ok(None) => return,
         Err(()) => return info(h, t!(
             "Не удалось проверить исходный файл. Ничего не удалено.",
-            "Could not verify the original file. Nothing was deleted.",
+            "Could not verify the original file. Nothing was deleted.", fa: "فایل اصلی قابل تأیید نبود. چیزی حذف نشد.",
             ar: "تعذّر التحقق من الملف الأصلي. لم يُحذف شيء.",
             ja: "元のファイルを確認できませんでした。何も削除されていません。",
             pt: "Não foi possível verificar o ficheiro original. Nada foi eliminado.",
@@ -177,7 +177,7 @@ pub(super) fn delete_current(h: HWND) {
             if let DeleteOutcome::Failed(rc) = outcome {
                 let msg = tf!(
                     "Не удалось переместить файл в корзину (код {rc})",
-                    "Could not move file to the Recycle Bin (code {rc})",
+                    "Could not move file to the Recycle Bin (code {rc})", fa: "انتقال فایل به سطل بازیافت ممکن نبود (کد {rc})",
                     ar: "تعذّر نقل الملف إلى سلة المحذوفات (الرمز {rc})",
                     ja: "ファイルをごみ箱に移動できませんでした (コード {rc})",
                     pt: "Não foi possível mover o arquivo para a Lixeira (código {rc})",

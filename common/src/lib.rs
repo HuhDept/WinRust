@@ -87,6 +87,11 @@ pub mod window_list;
 pub mod wintools;
 pub mod zip_temp;
 
+/// Let Windows lay out popup menus, including submenus and check marks, in reading order.
+pub fn popup_layout() -> u32 {
+    if lang().is_rtl() { windows_sys::Win32::UI::WindowsAndMessaging::TPM_LAYOUTRTL } else { 0 }
+}
+
 pub use i18n::{Lang, lang, oem_to_utf8, reload_lang, set_lang};
 #[cfg(test)]
 use i18n::file;
@@ -260,16 +265,17 @@ macro_rules! __lang {
     (uk) => { $crate::Lang::Uk };
     (ar) => { $crate::Lang::Ar };
     (pl) => { $crate::Lang::Pl };
+    (fa) => { $crate::Lang::Fa };
 }
 
 #[cfg(test)]
 mod tests {
     #[test]
     fn tests_run_in_russian() {
-        assert_eq!(t!("да", "yes", ar: "نعم", pl: "tak"), "да");
-        assert_eq!(tf!("{} шт", "{} pcs", ar: "{} قطعة", pl: "{} szt.", 3), "3 шт");
-        assert_eq!(t!("да", "yes", ar: "نعم", ja: "はい", pt: "sim", zh: "是", uk: "так", pl: "tak"), "да");
-        assert_eq!(tf!("{} шт", "{} pcs", ar: "{} قطعة", ja: "{} 個", pt: "{} un.", zh: "{} 个", uk: "{} шт", pl: "{} szt.", 3), "3 шт");
+        assert_eq!(t!("да", "yes", fa: "بله", ar: "نعم", pl: "tak"), "да");
+        assert_eq!(tf!("{} шт", "{} pcs", fa: "{} عدد", ar: "{} قطعة", pl: "{} szt.", 3), "3 шт");
+        assert_eq!(t!("да", "yes", fa: "بله", ar: "نعم", ja: "はい", pt: "sim", zh: "是", uk: "так", pl: "tak"), "да");
+        assert_eq!(tf!("{} шт", "{} pcs", fa: "{} عدد", ar: "{} قطعة", ja: "{} 個", pt: "{} un.", zh: "{} 个", uk: "{} шт", pl: "{} szt.", 3), "3 шт");
     }
 
     #[test]
@@ -288,7 +294,9 @@ mod tests {
         assert_eq!(Lang::Ko.next(), Lang::Uk);
         assert_eq!(Lang::Uk.next(), Lang::Ar);
         assert_eq!(Lang::Ar.next(), Lang::Pl);
-        assert_eq!(Lang::Pl.next(), Lang::En);
+        assert_eq!(Lang::Pl.next(), Lang::Fa);
+        assert_eq!(Lang::Fa.next(), Lang::En);
+        assert_eq!(Lang::parse("fa-IR"), Lang::Fa);
         assert_eq!(Lang::parse("pl-PL"), Lang::Pl);
         assert_eq!(Lang::parse("ar-SA"), Lang::Ar);
         assert_eq!(Lang::parse("ar"), Lang::Ar);

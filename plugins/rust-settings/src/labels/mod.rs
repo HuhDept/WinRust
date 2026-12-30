@@ -64,7 +64,7 @@ pub(super) fn monitor_text() -> String {
 
 pub(super) fn topo_text() -> String {
     if display::connected() < 2 {
-        return t!("Один экран", "Single display", ar: "شاشة واحدة", ja: "単一ディスプレイ", pt: "Tela única", zh: "单显示器", es: "Una sola pantalla", de: "Einzelner Bildschirm", fr: "Écran unique", tr: "Tek ekran", tw: "單一顯示器", uk: "Один екран", pl: "Jeden ekran").into();
+        return t!("Один экран", "Single display", fa: "تک‌نمایشگر", ar: "شاشة واحدة", ja: "単一ディスプレイ", pt: "Tela única", zh: "单显示器", es: "Una sola pantalla", de: "Einzelner Bildschirm", fr: "Écran unique", tr: "Tek ekran", tw: "單一顯示器", uk: "Один екран", pl: "Jeden ekran").into();
     }
     display::topology().map_or("?".into(), |t| topo_name(t).into())
 }
@@ -72,17 +72,17 @@ pub(super) fn topo_text() -> String {
 pub(super) fn topo_name(t: display::Topo) -> &'static str {
     use display::Topo::*;
     match t {
-        Extend => t!("Расширить", "Extend", ar: "توسيع", ja: "拡張", pt: "Estender", zh: "扩展", es: "Extender", de: "Erweitern", fr: "Étendre", tr: "Genişlet", tw: "延伸", uk: "Розширити", pl: "Rozszerz"),
-        Duplicate => t!("Повторять", "Duplicate", ar: "تكرار", ja: "複製", pt: "Duplicar", zh: "复制", es: "Duplicar", de: "Duplizieren", fr: "Dupliquer", tr: "Çoğalt", tw: "同步顯示", uk: "Дублювати", pl: "Duplikuj"),
-        PcOnly => t!("Только этот ПК", "PC screen only", ar: "شاشة الكمبيوتر فقط", ja: "PC 画面のみ", pt: "Somente a tela do PC", zh: "仅电脑屏幕", es: "Solo la pantalla del PC", de: "Nur PC-Bildschirm", fr: "Écran du PC uniquement", tr: "Yalnızca bilgisayar ekranı", tw: "僅限電腦螢幕", uk: "Лише екран ПК", pl: "Tylko ekran komputera"),
-        SecondOnly => t!("Только второй экран", "Second screen only", ar: "الشاشة الثانية فقط", ja: "2 番目の画面のみ", pt: "Somente a segunda tela", zh: "仅第二屏幕", es: "Solo la segunda pantalla", de: "Nur zweiter Bildschirm", fr: "Second écran uniquement", tr: "Yalnızca ikinci ekran", tw: "僅限第二個螢幕", uk: "Лише другий екран", pl: "Tylko drugi ekran"),
+        Extend => t!("Расширить", "Extend", fa: "گسترش", ar: "توسيع", ja: "拡張", pt: "Estender", zh: "扩展", es: "Extender", de: "Erweitern", fr: "Étendre", tr: "Genişlet", tw: "延伸", uk: "Розширити", pl: "Rozszerz"),
+        Duplicate => t!("Повторять", "Duplicate", fa: "تکرار تصویر", ar: "تكرار", ja: "複製", pt: "Duplicar", zh: "复制", es: "Duplicar", de: "Duplizieren", fr: "Dupliquer", tr: "Çoğalt", tw: "同步顯示", uk: "Дублювати", pl: "Duplikuj"),
+        PcOnly => t!("Только этот ПК", "PC screen only", fa: "فقط صفحهٔ رایانه", ar: "شاشة الكمبيوتر فقط", ja: "PC 画面のみ", pt: "Somente a tela do PC", zh: "仅电脑屏幕", es: "Solo la pantalla del PC", de: "Nur PC-Bildschirm", fr: "Écran du PC uniquement", tr: "Yalnızca bilgisayar ekranı", tw: "僅限電腦螢幕", uk: "Лише екран ПК", pl: "Tylko ekran komputera"),
+        SecondOnly => t!("Только второй экран", "Second screen only", fa: "فقط صفحهٔ دوم", ar: "الشاشة الثانية فقط", ja: "2 番目の画面のみ", pt: "Somente a segunda tela", zh: "仅第二屏幕", es: "Solo la segunda pantalla", de: "Nur zweiter Bildschirm", fr: "Second écran uniquement", tr: "Yalnızca ikinci ekran", tw: "僅限第二個螢幕", uk: "Лише другий екран", pl: "Tylko drugi ekran"),
     }
 }
 
 pub(super) fn primary_text() -> String {
     match display::monitor_info() {
-        Some((_, _, _, true)) => t!("Этот дисплей основной", "This is the main display", ar: "هذه هي الشاشة الرئيسية", ja: "これがメイン ディスプレイです", pt: "Esta é a tela principal", zh: "这是主显示器", es: "Esta es la pantalla principal", de: "Das ist der Hauptbildschirm", fr: "Ceci est l’écran principal", tr: "Bu ana ekran", tw: "這是主顯示器", uk: "Цей дисплей основний", pl: "To jest ekran główny").into(),
-        Some(_) => t!("Сделать основным", "Make main", ar: "جعله الرئيسي", ja: "メインにする", pt: "Tornar principal", zh: "设为主显示器", es: "Convertir en principal", de: "Zum Hauptbildschirm machen", fr: "Définir comme écran principal", tr: "Ana ekran yap", tw: "設為主顯示器", uk: "Зробити основним", pl: "Ustaw jako główny").into(),
+        Some((_, _, _, true)) => t!("Этот дисплей основной", "This is the main display", fa: "این نمایشگر اصلی است", ar: "هذه هي الشاشة الرئيسية", ja: "これがメイン ディスプレイです", pt: "Esta é a tela principal", zh: "这是主显示器", es: "Esta es la pantalla principal", de: "Das ist der Hauptbildschirm", fr: "Ceci est l’écran principal", tr: "Bu ana ekran", tw: "這是主顯示器", uk: "Цей дисплей основний", pl: "To jest ekran główny").into(),
+        Some(_) => t!("Сделать основным", "Make main", fa: "انتخاب به‌عنوان نمایشگر اصلی", ar: "جعله الرئيسي", ja: "メインにする", pt: "Tornar principal", zh: "设为主显示器", es: "Convertir en principal", de: "Zum Hauptbildschirm machen", fr: "Définir comme écran principal", tr: "Ana ekran yap", tw: "設為主顯示器", uk: "Зробити основним", pl: "Ustaw jako główny").into(),
         None => "?".into(),
     }
 }
@@ -127,7 +127,7 @@ pub(super) fn orient_text() -> String {
 }
 
 pub(super) fn orient_names() -> [&'static str; 4] {
-    [t!("Альбомная", "Landscape", ar: "أفقي", ja: "横", pt: "Paisagem", zh: "横向", cs: "Na šířku", es: "Horizontal", de: "Querformat", fr: "Paysage", tr: "Yatay", tw: "橫向", ko: "가로", uk: "Альбомна", pl: "Pozioma"), t!("Книжная", "Portrait", ar: "عمودي", ja: "縦", pt: "Retrato", zh: "纵向", cs: "Na výšku", es: "Vertical", de: "Hochformat", fr: "Portrait", tr: "Dikey", tw: "直向", ko: "세로", uk: "Книжкова", pl: "Pionowa"), t!("Альбомная (перевёрнутая)", "Landscape (flipped)", ar: "أفقي (مقلوب)", ja: "横 (反転)", pt: "Paisagem (invertida)", zh: "横向（翻转）", cs: "Na šířku (převráceno)", es: "Horizontal (volteada)", de: "Querformat (gedreht)", fr: "Paysage (retourné)", tr: "Yatay (ters)", tw: "橫向（翻轉）", ko: "가로(대칭 이동)", uk: "Альбомна (перевернута)", pl: "Pozioma (odwrócona)"), t!("Книжная (перевёрнутая)", "Portrait (flipped)", ar: "عمودي (مقلوب)", ja: "縦 (反転)", pt: "Retrato (invertido)", zh: "纵向（翻转）", cs: "Na výšku (převráceno)", es: "Vertical (volteada)", de: "Hochformat (gedreht)", fr: "Portrait (retourné)", tr: "Dikey (ters)", tw: "直向（翻轉）", ko: "세로(대칭 이동)", uk: "Книжкова (перевернута)", pl: "Pionowa (odwrócona)")]
+    [t!("Альбомная", "Landscape", fa: "افقی", ar: "أفقي", ja: "横", pt: "Paisagem", zh: "横向", cs: "Na šířku", es: "Horizontal", de: "Querformat", fr: "Paysage", tr: "Yatay", tw: "橫向", ko: "가로", uk: "Альбомна", pl: "Pozioma"), t!("Книжная", "Portrait", fa: "عمودی", ar: "عمودي", ja: "縦", pt: "Retrato", zh: "纵向", cs: "Na výšku", es: "Vertical", de: "Hochformat", fr: "Portrait", tr: "Dikey", tw: "直向", ko: "세로", uk: "Книжкова", pl: "Pionowa"), t!("Альбомная (перевёрнутая)", "Landscape (flipped)", fa: "افقی وارونه", ar: "أفقي (مقلوب)", ja: "横 (反転)", pt: "Paisagem (invertida)", zh: "横向（翻转）", cs: "Na šířku (převráceno)", es: "Horizontal (volteada)", de: "Querformat (gedreht)", fr: "Paysage (retourné)", tr: "Yatay (ters)", tw: "橫向（翻轉）", ko: "가로(대칭 이동)", uk: "Альбомна (перевернута)", pl: "Pozioma (odwrócona)"), t!("Книжная (перевёрнутая)", "Portrait (flipped)", fa: "عمودی وارونه", ar: "عمودي (مقلوب)", ja: "縦 (反転)", pt: "Retrato (invertido)", zh: "纵向（翻转）", cs: "Na výšku (převráceno)", es: "Vertical (volteada)", de: "Hochformat (gedreht)", fr: "Portrait (retourné)", tr: "Dikey (ters)", tw: "直向（翻轉）", ko: "세로(대칭 이동)", uk: "Книжкова (перевернута)", pl: "Pionowa (odwrócona)")]
 }
 
 /// "72%", a dash when there is no value.
@@ -136,7 +136,7 @@ pub(super) fn percent_text(v: Option<f32>) -> String {
 }
 
 pub(super) fn brightness_text() -> &'static str {
-    t!("Яркость", "Brightness", ar: "السطوع", ja: "明るさ", pt: "Brilho", zh: "亮度", cs: "Jas", es: "Brillo", de: "Helligkeit", fr: "Luminosité", tr: "Parlaklık", tw: "亮度", ko: "밝기", uk: "Яскравість", pl: "Jasność")
+    t!("Яркость", "Brightness", fa: "روشنایی", ar: "السطوع", ja: "明るさ", pt: "Brilho", zh: "亮度", cs: "Jas", es: "Brillo", de: "Helligkeit", fr: "Luminosité", tr: "Parlaklık", tw: "亮度", ko: "밝기", uk: "Яскравість", pl: "Jasność")
 }
 
 pub(super) fn out_dev_text() -> String {

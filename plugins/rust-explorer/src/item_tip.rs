@@ -28,10 +28,10 @@ thread_local! {
     static CONTENT: RefCell<TipContent> = const { RefCell::new(TipContent { title: String::new(), details: String::new() }) };
 }
 
-fn type_label() -> &'static str { t!("Тип", "Type", ar: "النوع", ja: "種類", pt: "Tipo", zh: "项目类型", es: "Tipo", de: "Typ", fr: "Type", tr: "Tür", tw: "項目類型", ko: "유형", uk: "Тип", pl: "Typ") }
-fn size_label() -> &'static str { t!("Размер", "Size", ar: "الحجم", ja: "サイズ", pt: "Tamanho", zh: "大小", es: "Tamaño", de: "Größe", fr: "Taille", tr: "Boyut", tw: "大小", ko: "크기", uk: "Розмір", pl: "Rozmiar") }
-fn modified_label() -> &'static str { t!("Дата изменения", "Date modified", ar: "تاريخ التعديل", ja: "更新日時", pt: "Data de modificação", zh: "修改日期", es: "Fecha de modificación", de: "Änderungsdatum", fr: "Date de modification", tr: "Değiştirilme tarihi", tw: "修改日期", ko: "수정한 날짜", uk: "Дата змінення", pl: "Data modyfikacji") }
-fn location_label() -> &'static str { t!("Расположение", "Location", ar: "الموقع", ja: "場所", pt: "Local", zh: "位置", es: "Ubicación", de: "Speicherort", fr: "Emplacement", tr: "Konum", tw: "位置", ko: "위치", uk: "Розташування", pl: "Lokalizacja") }
+fn type_label() -> &'static str { t!("Тип", "Type", fa: "نوع", ar: "النوع", ja: "種類", pt: "Tipo", zh: "项目类型", es: "Tipo", de: "Typ", fr: "Type", tr: "Tür", tw: "項目類型", ko: "유형", uk: "Тип", pl: "Typ") }
+fn size_label() -> &'static str { t!("Размер", "Size", fa: "اندازه", ar: "الحجم", ja: "サイズ", pt: "Tamanho", zh: "大小", es: "Tamaño", de: "Größe", fr: "Taille", tr: "Boyut", tw: "大小", ko: "크기", uk: "Розмір", pl: "Rozmiar") }
+fn modified_label() -> &'static str { t!("Дата изменения", "Date modified", fa: "تاریخ تغییر", ar: "تاريخ التعديل", ja: "更新日時", pt: "Data de modificação", zh: "修改日期", es: "Fecha de modificación", de: "Änderungsdatum", fr: "Date de modification", tr: "Değiştirilme tarihi", tw: "修改日期", ko: "수정한 날짜", uk: "Дата змінення", pl: "Data modyfikacji") }
+fn location_label() -> &'static str { t!("Расположение", "Location", fa: "مکان", ar: "الموقع", ja: "場所", pt: "Local", zh: "位置", es: "Ubicación", de: "Speicherort", fr: "Emplacement", tr: "Konum", tw: "位置", ko: "위치", uk: "Розташування", pl: "Lokalizacja") }
 
 pub(crate) fn format_item_tip(
     title: &str,

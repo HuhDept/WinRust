@@ -58,7 +58,7 @@ pub(crate) unsafe fn paint_item(mem: HDC, ink: &mut Ink, a: &App, t: &Theme, r: 
     }
     let bt = if let Cmd::BtDevice(id) = cmd { Some(id.as_str()) } else { None };
     let armed = a.armed.as_deref() == Some(bt.unwrap_or(label)); // two devices can have one name
-    let value = if armed { t!("Нажмите ещё раз", "Click again", ar: "انقر مرة أخرى", ja: "もう一度クリック", pt: "Clique de novo", zh: "再次点击", es: "Haz clic de nuevo", de: "Erneut klicken", fr: "Cliquez à nouveau", tr: "Tekrar tıkla", tw: "再按一下", uk: "Натисніть ще раз", pl: "Kliknij ponownie").to_string() } else { value.to_string() };
+    let value = if armed { t!("Нажмите ещё раз", "Click again", fa: "دوباره کلیک کنید", ar: "انقر مرة أخرى", ja: "もう一度クリック", pt: "Clique de novo", zh: "再次点击", es: "Haz clic de nuevo", de: "Erneut klicken", fr: "Cliquez à nouveau", tr: "Tekrar tıkla", tw: "再按一下", uk: "Натисніть ще раз", pl: "Kliknij ponownie").to_string() } else { value.to_string() };
     let reveal = bt.is_some() || matches!(cmd, Cmd::Reveal(_));
     let btn = p(SIDE_BTN);
     let avail = (inner.right - inner.left - if reveal { btn + p(26) } else { p(38) }).max(0);
@@ -67,7 +67,7 @@ pub(crate) unsafe fn paint_item(mem: HDC, ink: &mut Ink, a: &App, t: &Theme, r: 
     let lr = RECT { right: if hint.is_some() { (inner.right - if reveal { btn + p(16) } else { p(28) } - vw).max(inner.left + lw) } else { inner.left + lw }, ..inner };
     row_label(ink, label, hint, r, lr, if armed { t.bad } else { t.fg }, t.dim, p);
     let default = match cmd { Cmd::DefaultApps(_, done) => Some(*done), _ => None };
-    let color = if armed { t.bad } else if default == Some(true) { sidebar::good(t) } else if default == Some(false) || matches!(cmd, Cmd::Portal) || matches!(cmd, Cmd::Vpn(v) if v.on) || value == t!("Подключено", "Connected", ar: "متصل", ja: "接続済み", pt: "Conectado", zh: "已连接", cs: "Připojeno", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", ko: "연결됨", uk: "Підключено", pl: "Połączono") { t.accent } else { t.dim };
+    let color = if armed { t.bad } else if default == Some(true) { sidebar::good(t) } else if default == Some(false) || matches!(cmd, Cmd::Portal) || matches!(cmd, Cmd::Vpn(v) if v.on) || value == t!("Подключено", "Connected", fa: "متصل", ar: "متصل", ja: "接続済み", pt: "Conectado", zh: "已连接", cs: "Připojeno", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", ko: "연결됨", uk: "Підключено", pl: "Połączono") { t.accent } else { t.dim };
     let value_right = inner.right - if reveal { btn + p(12) } else { p(22) };
     if is_new {
         unsafe { paint_new_chip(mem, ink, a, t, r, inner.left, value_right - vw - p(8), label, hint.is_some(), p) };

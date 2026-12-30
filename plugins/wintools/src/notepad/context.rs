@@ -52,7 +52,7 @@ pub(super) fn open(e: HWND, lp: LPARAM) {
             AppendMenuW(m, MF_OWNERDRAW, id, it.dwItemData as *const u16);
         }
         crate::theme::menu_bg(m);
-        let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, main_h(), null());
+        let cmd = TrackPopupMenu(m, winrust_common::popup_layout() | TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, main_h(), null());
         DestroyMenu(m);
         if cmd != 0 {
             super::actions::command(cmd as usize);

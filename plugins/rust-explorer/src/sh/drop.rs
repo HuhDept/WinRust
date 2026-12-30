@@ -24,11 +24,11 @@ impl DropT {
     /// The folder a drop at screen point `pt` goes into, lighting what the pointer is over (#187): a folder of the
     /// left pane, a folder row (or desktop icon), else the folder shown.
     fn target(&self, pt: &POINTL) -> Option<DropAt> {
-        use windows_sys::Win32::{Foundation::POINT, Graphics::Gdi::ScreenToClient};
+        use windows_sys::Win32::{Foundation::POINT, Graphics::Gdi::MapWindowPoints};
         let mut p = POINT { x: pt.x, y: pt.y };
         let nav = crate::ui::nav_window();
         if self.own == nav {
-            unsafe { ScreenToClient(nav as _, &mut p) };
+            unsafe { MapWindowPoints(std::ptr::null_mut(), nav as _, &mut p, 1) };
             // a folder dropped on an empty part of the pane is pinned to Quick access, like Explorer
             if let Some(h) = crate::ui::nav_at(p.y).filter(|(_, path)| !crate::ui::command_row(path)) {
                 self.pin.set(false);
@@ -48,7 +48,7 @@ impl DropT {
             if !background::over_list(self.main as _, list, p) { return None; }
             -1 // card margins belong to the folder, not the nearest item
         } else {
-            unsafe { ScreenToClient(list, &mut p); crate::desk_alpha::drop_row(list, p) }
+            unsafe { MapWindowPoints(std::ptr::null_mut(), list, &mut p, 1); crate::desk_alpha::drop_row(list, p) }
         };
         let row = crate::ST.with_borrow(|st| {
             let r = usize::try_from(i).ok().and_then(|i| st.rows.get(i)).filter(|r| !r.hdr && (r.dir || r.name == crate::BIN || takes_files(Path::new(&r.name))))?;

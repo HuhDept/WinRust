@@ -191,9 +191,9 @@ fn portable_right_drop_menu(main: isize, pt: &POINTL, allowed: DROPEFFECT) -> DR
     let can_move = allowed.0 & DROPEFFECT_MOVE.0 != 0;
     if !can_copy && !can_move { return DROPEFFECT_NONE; }
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let copy = t!("Копировать сюда", "Copy here", ar: "نسخ هنا", ja: "ここにコピー", pt: "Copiar aqui", zh: "复制到此处", cs: "Kopírovat sem", es: "Copiar aquí", de: "Hierher kopieren", fr: "Copier ici", tr: "Buraya kopyala", tw: "複製至此", ko: "여기에 복사", uk: "Копіювати сюди", pl: "Kopiuj tutaj");
-    let mov = t!("Переместить сюда", "Move here", ar: "نقل هنا", ja: "ここに移動", pt: "Mover aqui", zh: "移动到此处", cs: "Přesunout sem", es: "Mover aquí", de: "Hierher verschieben", fr: "Déplacer ici", tr: "Buraya taşı", tw: "移動至此", ko: "여기로 이동", uk: "Перемістити сюди", pl: "Przenieś tutaj");
-    let cancel = t!("Отмена", "Cancel", ar: "إلغاء الأمر", ja: "キャンセル", pt: "Cancelar", zh: "取消", cs: "Zrušit", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消", ko: "취소", uk: "Скасувати", pl: "Anuluj");
+    let copy = t!("Копировать сюда", "Copy here", fa: "کپی در اینجا", ar: "نسخ هنا", ja: "ここにコピー", pt: "Copiar aqui", zh: "复制到此处", cs: "Kopírovat sem", es: "Copiar aquí", de: "Hierher kopieren", fr: "Copier ici", tr: "Buraya kopyala", tw: "複製至此", ko: "여기에 복사", uk: "Копіювати сюди", pl: "Kopiuj tutaj");
+    let mov = t!("Переместить сюда", "Move here", fa: "انتقال به اینجا", ar: "نقل هنا", ja: "ここに移動", pt: "Mover aqui", zh: "移动到此处", cs: "Přesunout sem", es: "Mover aquí", de: "Hierher verschieben", fr: "Déplacer ici", tr: "Buraya taşı", tw: "移動至此", ko: "여기로 이동", uk: "Перемістити сюди", pl: "Przenieś tutaj");
+    let cancel = t!("Отмена", "Cancel", fa: "لغو", ar: "إلغاء الأمر", ja: "キャンセル", pt: "Cancelar", zh: "取消", cs: "Zrušit", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消", ko: "취소", uk: "Скасувати", pl: "Anuluj");
     unsafe {
         let menu = MenuGuard(CreatePopupMenu());
         if menu.0.is_null() { return DROPEFFECT_NONE; }
@@ -262,13 +262,13 @@ pub(super) fn handle_right_drop(main: isize, o: &IDataObject, dragged: &[PathBuf
         }
         DropAt::Bin(_) => {
             before_menu(DROPEFFECT_MOVE);
-            let act = winrust_common::t!("Переместить в корзину", "Move to Recycle Bin", ar: "النقل إلى سلة المحذوفات", zh: "移至回收站", tw: "移至資源回收筒", ja: "ごみ箱に移動", pt: "Mover para a Lixeira", es: "Mover a la Papelera", de: "In den Papierkorb verschieben", fr: "Déplacer vers la Corbeille", tr: "Geri Dönüşüm Kutusuna taşı", ko: "휴지통으로 이동", uk: "Перемістити в Кошик", pl: "Przenieś do Kosza");
+            let act = winrust_common::t!("Переместить в корзину", "Move to Recycle Bin", fa: "انتقال به سطل بازیافت", ar: "النقل إلى سلة المحذوفات", zh: "移至回收站", tw: "移至資源回收筒", ja: "ごみ箱に移動", pt: "Mover para a Lixeira", es: "Mover a la Papelera", de: "In den Papierkorb verschieben", fr: "Déplacer vers la Corbeille", tr: "Geri Dönüşüm Kutusuna taşı", ko: "휴지통으로 이동", uk: "Перемістити в Кошик", pl: "Przenieś do Kosza");
             (!confirm_drop_menu(main, pt, act)).then_some(Ok(DROPEFFECT_NONE))
         }
         DropAt::File(target) => {
             before_menu(DROPEFFECT_LINK);
             let name = target.file_name().unwrap_or_default().to_string_lossy();
-            let act = winrust_common::tf!("Открыть с помощью {name}", "Open with {name}", ar: "الفتح باستخدام {name}", zh: "使用 {name} 打开", tw: "以 {name} 開啟", ja: "{name} で開く", pt: "Abrir com {name}", es: "Abrir con {name}", de: "Mit {name} öffnen", fr: "Ouvrir avec {name}", tr: "{name} ile aç", ko: "{name}(으)로 열기", uk: "Відкрити за допомогою {name}", pl: "Otwórz za pomocą {name}");
+            let act = winrust_common::tf!("Открыть с помощью {name}", "Open with {name}", fa: "باز کردن با {name}", ar: "الفتح باستخدام {name}", zh: "使用 {name} 打开", tw: "以 {name} 開啟", ja: "{name} で開く", pt: "Abrir com {name}", es: "Abrir con {name}", de: "Mit {name} öffnen", fr: "Ouvrir avec {name}", tr: "{name} ile aç", ko: "{name}(으)로 열기", uk: "Відкрити за допомогою {name}", pl: "Otwórz za pomocą {name}");
             (!confirm_drop_menu(main, pt, &act)).then_some(Ok(DROPEFFECT_NONE))
         }
         _ => None,
@@ -279,14 +279,14 @@ pub(super) fn handle_right_drop(main: isize, o: &IDataObject, dragged: &[PathBuf
 pub(super) fn confirm_drop_menu(main: isize, pt: &POINTL, action: &str) -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::{AppendMenuW, CreatePopupMenu, DestroyMenu, MF_STRING, SetForegroundWindow as SysSetFg, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu};
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let cancel = winrust_common::t!("Отмена", "Cancel", ar: "إلغاء الأمر", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消", ko: "취소", uk: "Скасувати", pl: "Anuluj");
+    let cancel = winrust_common::t!("Отмена", "Cancel", fa: "لغو", ar: "إلغاء الأمر", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消", ko: "취소", uk: "Скасувати", pl: "Anuluj");
     unsafe {
         let menu = CreatePopupMenu();
         if menu.is_null() { return false; }
         AppendMenuW(menu, MF_STRING, 1, wide(action).as_ptr());
         AppendMenuW(menu, MF_STRING, 0, wide(cancel).as_ptr());
         SysSetFg(main as _);
-        let cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, main as _, std::ptr::null());
+        let cmd = TrackPopupMenu(menu, winrust_common::popup_layout() | TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, main as _, std::ptr::null());
         DestroyMenu(menu);
         cmd == 1
     }
@@ -402,9 +402,9 @@ pub(super) fn set_drop_description(o: &IDataObject, inserting: bool, original: O
         if let Some(bytes) = original { return put_drop_desc(o, bytes); }
     }
     let msg = if inserting {
-        t!("Вставить", "Insert", ar: "إدراج", ja: "挿入", pt: "Inserir", zh: "插入", es: "Insertar", de: "Einfügen", fr: "Insérer", tr: "Ekle", tw: "插入", ko: "삽입", uk: "Вставити", pl: "Wstaw")
+        t!("Вставить", "Insert", fa: "درج", ar: "إدراج", ja: "挿入", pt: "Inserir", zh: "插入", es: "Insertar", de: "Einfügen", fr: "Insérer", tr: "Ekle", tw: "插入", ko: "삽입", uk: "Вставити", pl: "Wstaw")
     } else {
-        t!("Переместить", "Move", ja: "移動", pt: "Mover", zh: "移动", es: "Mover", de: "Verschieben", fr: "Déplacer", tr: "Taşı", tw: "移動", ko: "이동", uk: "Перемістити", pl: "Przenieś")
+        t!("Переместить", "Move", fa: "انتقال", ja: "移動", pt: "Mover", zh: "移动", es: "Mover", de: "Verschieben", fr: "Déplacer", tr: "Taşı", tw: "移動", ko: "이동", uk: "Перемістити", pl: "Przenieś")
     };
     let mut d = DropDesc { kind: 2, message: [0; 260], insert: [0; 260] };
     for (slot, ch) in d.message.iter_mut().zip(msg.encode_utf16()) { *slot = ch; }
@@ -477,7 +477,7 @@ mod tests {
         assert!(set_drop_description(&data, true, orig.as_deref()));
         let raw = take_drop_description(&data).unwrap();
         let d = unsafe { &*(raw.as_ptr() as *const DropDesc) };
-        let want: Vec<u16> = t!("Вставить", "Insert", ar: "إدراج", ja: "挿入", pt: "Inserir", zh: "插入", es: "Insertar", de: "Einfügen", fr: "Insérer", tr: "Ekle", tw: "插入", ko: "삽입", uk: "Вставити", pl: "Wstaw").encode_utf16().collect();
+        let want: Vec<u16> = t!("Вставить", "Insert", fa: "درج", ar: "إدراج", ja: "挿入", pt: "Inserir", zh: "插入", es: "Insertar", de: "Einfügen", fr: "Insérer", tr: "Ekle", tw: "插入", ko: "삽입", uk: "Вставити", pl: "Wstaw").encode_utf16().collect();
         assert_eq!(d.kind, 2);
         assert_eq!(&d.message[..want.len()], &want[..]);
         assert!(set_drop_description(&data, false, orig.as_deref()));

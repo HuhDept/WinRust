@@ -44,13 +44,14 @@ pub unsafe fn draw_runs(dc: HDC, bounds: RECT, runs: &[Run]) -> bool {
     if runs.is_empty() {
         return true;
     }
-    let wrc = WRECT { left: bounds.left, top: bounds.top, right: bounds.right, bottom: bounds.bottom };
-    let local = |r: &RECT| D2D_RECT_F {
+    let mirror = unsafe { physical::axis(dc) };
+    let wrc = physical::bounds(bounds, mirror);
+    let local = |r: &RECT| physical::rect(D2D_RECT_F {
         left: (r.left - bounds.left) as f32,
         top: (r.top - bounds.top) as f32,
         right: (r.right - bounds.left) as f32,
         bottom: (r.bottom - bounds.top) as f32,
-    };
+    }, mirror.map(|_| (bounds.right - bounds.left) as f32));
 
     with_engine(|slot| {
         let Some(eng) = slot.as_mut() else {
@@ -59,11 +60,12 @@ pub unsafe fn draw_runs(dc: HDC, bounds: RECT, runs: &[Run]) -> bool {
         let mut fmts: Vec<IDWriteTextFormat> = Vec::with_capacity(runs.len());
         for run in runs {
             let spec = FontSpec { face: run.face.to_string(), px: run.px.max(1), weight: run.weight, italic: false };
-            match unsafe { eng.format(FormatKey::new(spec, parse_flags(run.flags))) } {
+            match unsafe { eng.format(physical::format(FormatKey::new(spec, parse_flags(run.flags), run.text), mirror)) } {
                 Some(f) => fmts.push(f.clone()),
                 None => return false,
             }
         }
+        let Some(_layout) = (unsafe { physical::bind(dc, mirror) }) else { return false };
         if unsafe { eng.rt_opaque.BindDC(WHDC(dc as _), &wrc) }.is_err() {
             *slot = None;
             return false;

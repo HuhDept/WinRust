@@ -265,6 +265,7 @@ pub(super) fn bar(cw: i32, ch: i32, dpi: i32) -> (RECT, RECT) {
 }
 mod cache;
 mod ink;
+pub(crate) mod rtl;
 mod menu_ui;
 mod paint;
 mod popups;

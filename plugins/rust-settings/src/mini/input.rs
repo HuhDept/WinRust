@@ -2,9 +2,9 @@ use super::*;
 
 pub(super) fn labels() -> [&'static str; 3] {
     [
-        t!("Выход","Exit",ar:"خروج",ja:"終了",pt:"Sair",zh:"退出",es:"Salir",de:"Beenden",fr:"Quitter",tr:"Çıkış",tw:"離開",ko:"종료",uk:"Вийти", pl: "Zakończ"),
-        t!("Все настройки","All settings",ar:"كل الإعدادات",ja:"すべての設定",pt:"Configurações",zh:"所有设置",es:"Configuración",de:"Alle Einstellungen",fr:"Paramètres",tr:"Ayarlar",tw:"所有設定",ko:"모든 설정",uk:"Усі параметри", pl: "Wszystkie ustawienia"),
-        t!("Показывать кнопку «Все настройки»","Show “All settings” button",ar:"إظهار زر «كل الإعدادات»",ja:"「すべての設定」ボタンを表示",pt:"Mostrar botão Configurações",zh:"显示所有设置按钮",es:"Mostrar botón Configuración",de:"Schaltfläche „Alle Einstellungen“ anzeigen",fr:"Afficher le bouton Paramètres",tr:"Ayarlar düğmesini göster",tw:"顯示所有設定按鈕",ko:"모든 설정 버튼 표시",uk:"Показувати кнопку «Усі параметри»", pl: "Pokazuj przycisk „Wszystkie ustawienia”"),
+        t!("Выход","Exit", fa: "خروج",ar:"خروج",ja:"終了",pt:"Sair",zh:"退出",es:"Salir",de:"Beenden",fr:"Quitter",tr:"Çıkış",tw:"離開",ko:"종료",uk:"Вийти", pl: "Zakończ"),
+        t!("Все настройки","All settings", fa: "همهٔ تنظیمات",ar:"كل الإعدادات",ja:"すべての設定",pt:"Configurações",zh:"所有设置",es:"Configuración",de:"Alle Einstellungen",fr:"Paramètres",tr:"Ayarlar",tw:"所有設定",ko:"모든 설정",uk:"Усі параметри", pl: "Wszystkie ustawienia"),
+        t!("Показывать кнопку «Все настройки»","Show “All settings” button", fa: "نمایش دکمهٔ «همهٔ تنظیمات»",ar:"إظهار زر «كل الإعدادات»",ja:"「すべての設定」ボタンを表示",pt:"Mostrar botão Configurações",zh:"显示所有设置按钮",es:"Mostrar botón Configuración",de:"Schaltfläche „Alle Einstellungen“ anzeigen",fr:"Afficher le bouton Paramètres",tr:"Ayarlar düğmesini göster",tw:"顯示所有設定按鈕",ko:"모든 설정 버튼 표시",uk:"Показувати кнопку «Усі параметри»", pl: "Pokazuj przycisk „Wszystkie ustawienia”"),
     ]
 }
 
@@ -24,7 +24,7 @@ unsafe fn menu(hwnd: HWND, lp: LPARAM) {
             GetWindowRect(hwnd,&mut r);
             ((r.left+r.right)/2,(r.top+r.bottom)/2)
         } else { xy(lp) };
-        let cmd = TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,x,y,0,hwnd,null());
+        let cmd = TrackPopupMenu(menu,winrust_common::popup_layout() | TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,x,y,0,hwnd,null());
         DestroyMenu(menu);
         if cmd > 0 && active() { run(hwnd,cmd as usize); }
     }
@@ -53,7 +53,7 @@ fn xy(lp: LPARAM) -> (i32,i32) { (lp as i16 as i32,(lp>>16) as i16 as i32) }
 unsafe fn bounds(hwnd: HWND) -> Cells {
     let mut r = RECT::default();
     unsafe { GetClientRect(hwnd,&mut r); }
-    cells(PREF.get(),APP.with_borrow(|a|a.dpi),r.right,r.bottom)
+    physical_cells(cells(PREF.get(),APP.with_borrow(|a|a.dpi),r.right,r.bottom),r.right,winrust_common::lang().is_rtl())
 }
 
 pub(super) unsafe fn hit_test(hwnd: HWND, lp: LPARAM) -> LRESULT {
@@ -63,7 +63,7 @@ pub(super) unsafe fn hit_test(hwnd: HWND, lp: LPARAM) -> LRESULT {
         ScreenToClient(hwnd,&mut pt);
         let c = bounds(hwnd);
         // Keep tracking continuous between rows. Drag from the outer margin, header or footer gaps.
-        let inside = pt.x>=c[0].left && pt.x<c[1].right
+        let inside = pt.x>=c[0].left.min(c[1].left) && pt.x<c[0].right.max(c[1].right)
             && pt.y>=c[0].top && pt.y<c[EXIT-1].bottom;
         if inside || target(&c,pt.x,pt.y).is_some() { HTCLIENT as _ } else { HTCAPTION as _ }
     }

@@ -65,6 +65,7 @@ pub(super) unsafe fn fill_outline_alpha(dc: HDC, rc: RECT, fill_argb: u32, strok
     if GdipCreateFromHDC(dc, &mut g) != 0 || g.is_null() {
         return;
     }
+    winrust_common::style::mirror_gdip(dc, g);
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
     GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
     let (x, y, d) = (rc.left as f32, rc.top as f32, (rad as f32).min(w).min(h).max(1.0));
@@ -108,19 +109,19 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     GetClientRect(hw, &mut cr);
     if cr.right <= 0 || cr.bottom <= 0 { EndPaint(hw, &ps); return; }
     BUSY.set(false);
-    // Keep the many antialiased GDI+ writes in a CPU-accessible DIB.
     let glass = fly_glass(k);
     let needs_dib = matches!(k, Kind::Start | Kind::Menu | Kind::Quick | Kind::Volume | Kind::Mixer | Kind::Brightness) || glass;
     let mut canvas = CANVAS.take();
     if !canvas.resize(wdc, cr.right, cr.bottom, needs_dib) { EndPaint(hw, &ps); return; }
     let (dc, bits) = (canvas.dc, canvas.bits);
     let clean = SaveDC(dc); // a painter may leave a clip or colours behind
-    if k == Kind::Start && !glass {
+    SetLayout(dc, GetLayout(wdc) & LAYOUT_RTL);
+    if k == Kind::Start && !glass && !crate::rtl::mirrored(hw) {
         // only what is out of date is drawn: under a moving pointer, a few rows (glass is presented as a whole)
         IntersectClipRect(dc, ps.rcPaint.left, ps.rcPaint.top, ps.rcPaint.right, ps.rcPaint.bottom);
     }
     PatBlt(dc, 0, 0, cr.right, cr.bottom, BLACKNESS); // the smooth corners blend with what is under them
-    let _frame = (glass || matches!(k, Kind::Quick | Kind::Volume)).then(|| crate::liquid::frame(dc, bits, cr.right, cr.bottom));
+    let _frame = (glass || !crate::rtl::mirrored(hw) && matches!(k, Kind::Quick | Kind::Volume)).then(|| crate::liquid::frame(dc, bits, cr.right, cr.bottom));
     if let Some(look) = menus::desktop::current(k) {
         look.paint(&mut canvas, cr);
     } else {
@@ -222,16 +223,16 @@ unsafe fn tile_faces() -> (i32, [bool; TILES as usize], [(&'static str, String, 
     let ssid = NETS.with_borrow(|n| n.iter().find(|n| n.connected).map(|n| n.ssid.clone()));
     let wsub = match (q >= 0, ssid) {
         (true, Some(s)) => s,
-        (true, None) => t!("Подключено", "Connected", ar: "متصل", ja: "接続済み", pt: "Conectado", zh: "已连接", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", uk: "Підключено", pl: "Połączono").into(),
-        _ if !won => t!("Выключен", "Off", ar: "إيقاف", ja: "オフ", pt: "Desligado", zh: "关", es: "Desactivado", de: "Aus", fr: "Désactivé", tr: "Kapalı", tw: "關閉", uk: "Вимкнено", pl: "Wył.").into(),
-        _ => t!("Не подключено", "Not connected", ar: "غير متصل", ja: "未接続", pt: "Não conectado", zh: "未连接", es: "No conectado", de: "Nicht verbunden", fr: "Non connecté", tr: "Bağlı değil", tw: "未連線", uk: "Не підключено", pl: "Nie połączono").into(),
+        (true, None) => t!("Подключено", "Connected", fa: "متصل", ar: "متصل", ja: "接続済み", pt: "Conectado", zh: "已连接", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", uk: "Підключено", pl: "Połączono").into(),
+        _ if !won => t!("Выключен", "Off", fa: "خاموش", ar: "إيقاف", ja: "オフ", pt: "Desligado", zh: "关", es: "Desactivado", de: "Aus", fr: "Désactivé", tr: "Kapalı", tw: "關閉", uk: "Вимкнено", pl: "Wył.").into(),
+        _ => t!("Не подключено", "Not connected", fa: "متصل نیست", ar: "غير متصل", ja: "未接続", pt: "Não conectado", zh: "未连接", es: "No conectado", de: "Nicht verbunden", fr: "Non connecté", tr: "Bağlı değil", tw: "未連線", uk: "Не підключено", pl: "Nie połączono").into(),
     };
     let QuickState { access: acc, saver: eco, night_light: night, night_k, light } = QUICK_CACHE.get();
     let (bt, air) = (crate::quick::bluetooth(), crate::quick::airplane());
     let onoff = |b: Option<bool>| match b {
-        Some(true) => t!("Вкл.", "On", cs: "Zapnuto", ko: "켜짐", ar: "مفعّل", ja: "オン", pt: "Ligado", zh: "开", es: "Activado", de: "Ein", fr: "Activé", tr: "Açık", tw: "開啟", uk: "Увімк.", pl: "Wł.").to_string(),
-        Some(false) => t!("Выкл.", "Off", cs: "Vypnuto", ko: "꺼짐", ar: "إيقاف", ja: "オフ", pt: "Desligado", zh: "关", es: "Desactivado", de: "Aus", fr: "Désactivé", tr: "Kapalı", tw: "關閉", uk: "Вимк.", pl: "Wył.").to_string(),
-        None => t!("Нет", "None", cs: "Žádné", ko: "없음", ar: "لا شيء", ja: "なし", pt: "Nenhum", zh: "无", es: "Ninguno", de: "Keine", fr: "Aucun", tr: "Yok", tw: "無", uk: "Немає", pl: "Brak").to_string(),
+        Some(true) => t!("Вкл.", "On", fa: "روشن", cs: "Zapnuto", ko: "켜짐", ar: "مفعّل", ja: "オン", pt: "Ligado", zh: "开", es: "Activado", de: "Ein", fr: "Activé", tr: "Açık", tw: "開啟", uk: "Увімк.", pl: "Wł.").to_string(),
+        Some(false) => t!("Выкл.", "Off", fa: "خاموش", cs: "Vypnuto", ko: "꺼짐", ar: "إيقاف", ja: "オフ", pt: "Desligado", zh: "关", es: "Desactivado", de: "Aus", fr: "Désactivé", tr: "Kapalı", tw: "關閉", uk: "Вимк.", pl: "Wył.").to_string(),
+        None => t!("Нет", "None", fa: "هیچ‌کدام", cs: "Žádné", ko: "없음", ar: "لا شيء", ja: "なし", pt: "Nenhum", zh: "无", es: "Ninguno", de: "Keine", fr: "Aucun", tr: "Yok", tw: "無", uk: "Немає", pl: "Brak").to_string(),
     };
     let (hot, vpn) = (crate::quick::hotspot(), crate::quick::vpn());
     let bt_sub = {
@@ -239,25 +240,25 @@ unsafe fn tile_faces() -> (i32, [bool; TILES as usize], [(&'static str, String, 
         if bt == Some(true) && !connected.is_empty() { connected.join(", ") } else { onoff(bt) }
     };
     let states = [won, bt == Some(true), air == Some(true), acc, eco, false, hot == Some(true), night == Some(true), false, vpn == Some(true), !light[0], crate::quiet::on()];
-    let vpn_sub = if crate::quick::vpn_connecting() { t!("Подключение…", "Connecting…", ar: "جارٍ الاتصال…", ja: "接続中…", pt: "Conectando…", zh: "正在连接…", es: "Conectando…", de: "Verbindung wird hergestellt…", fr: "Connexion…", tr: "Bağlanıyor…", tw: "正在連線…", uk: "Підключення…", pl: "Łączenie…").to_string() } else { onoff(vpn) };
+    let vpn_sub = if crate::quick::vpn_connecting() { t!("Подключение…", "Connecting…", fa: "در حال اتصال…", ar: "جارٍ الاتصال…", ja: "接続中…", pt: "Conectando…", zh: "正在连接…", es: "Conectando…", de: "Verbindung wird hergestellt…", fr: "Connexion…", tr: "Bağlanıyor…", tw: "正在連線…", uk: "Підключення…", pl: "Łączenie…").to_string() } else { onoff(vpn) };
     let mode = match light {
-        [true, true] => t!("Светлый", "Light", ar: "فاتح", zh: "浅色", tw: "淺色", ja: "ライト", pt: "Claro", cs: "Světlý", es: "Claro", de: "Hell", fr: "Clair", tr: "Açık", ko: "라이트", uk: "Світлий", pl: "Jasny"),
-        [false, false] => t!("Тёмный", "Dark", ar: "داكن", zh: "深色", tw: "深色", ja: "ダーク", pt: "Escuro", cs: "Tmavý", es: "Oscuro", de: "Dunkel", fr: "Sombre", tr: "Koyu", ko: "다크", uk: "Темний", pl: "Ciemny"),
-        _ => t!("Особый", "Custom", ar: "مخصص", zh: "自定义", tw: "自訂", ja: "カスタム", pt: "Personalizado", cs: "Vlastní", es: "Personalizado", de: "Benutzerdefiniert", fr: "Personnalisé", tr: "Özel", ko: "사용자 지정", uk: "Настроюваний", pl: "Własny"),
+        [true, true] => t!("Светлый", "Light", fa: "روشن", ar: "فاتح", zh: "浅色", tw: "淺色", ja: "ライト", pt: "Claro", cs: "Světlý", es: "Claro", de: "Hell", fr: "Clair", tr: "Açık", ko: "라이트", uk: "Світлий", pl: "Jasny"),
+        [false, false] => t!("Тёмный", "Dark", fa: "تیره", ar: "داكن", zh: "深色", tw: "深色", ja: "ダーク", pt: "Escuro", cs: "Tmavý", es: "Oscuro", de: "Dunkel", fr: "Sombre", tr: "Koyu", ko: "다크", uk: "Темний", pl: "Ciemny"),
+        _ => t!("Особый", "Custom", fa: "سفارشی", ar: "مخصص", zh: "自定义", tw: "自訂", ja: "カスタム", pt: "Personalizado", cs: "Vlastní", es: "Personalizado", de: "Benutzerdefiniert", fr: "Personnalisé", tr: "Özel", ko: "사용자 지정", uk: "Настроюваний", pl: "Własny"),
     };
     let tiles = [
         ("\u{E701}", "Wi‑Fi".to_string(), wsub),
-        ("\u{E702}", t!("Bluetooth", "Bluetooth", ar: "Bluetooth", ja: "Bluetooth", pt: "Bluetooth", zh: "蓝牙", es: "Bluetooth", tw: "藍牙", uk: "Bluetooth", de: "Bluetooth", pl: "Bluetooth").to_string(), bt_sub),
-        ("\u{E709}", t!("Авиарежим", "Airplane mode", ar: "وضع الطيران", ja: "機内モード", pt: "Modo avião", zh: "飞行模式", es: "Modo avión", de: "Flugzeugmodus", fr: "Mode avion", tr: "Uçak modu", tw: "飛航模式", uk: "Режим польоту", pl: "Tryb samolotowy").to_string(), onoff(air)),
-        ("\u{E776}", t!("Спец. возможности", "Accessibility", ar: "إمكانية الوصول", ja: "アクセシビリティ", pt: "Acessibilidade", zh: "辅助功能", es: "Accesibilidad", de: "Barrierefreiheit", fr: "Accessibilité", tr: "Erişilebilirlik", tw: "協助工具", uk: "Спец. можливості", pl: "Ułatwienia dostępu").to_string(), onoff(Some(acc))),
-        ("\u{E945}", t!("Экономия энергии", "Energy saver", ar: "موفّر الطاقة", ja: "省エネ", pt: "Economia de energia", zh: "节能模式", es: "Modo ahorro", de: "Energiesparmodus", fr: "Économiseur d’énergie", tr: "Enerji tasarrufu", tw: "省電模式", uk: "Енергозбереження", pl: "Oszczędzanie energii").to_string(), onoff(Some(eco))),
-        ("\u{E7F0}", t!("Субтитры", "Live captions", ar: "التسميات التوضيحية المباشرة", ja: "ライブ キャプション", pt: "Legendas ao vivo", zh: "实时字幕", es: "Subtítulos", de: "Live-Untertitel", fr: "Sous-titres en direct", tr: "Canlı altyazılar", tw: "即時字幕", uk: "Субтитри наживо", pl: "Napisy na żywo").to_string(), String::new()),
-        ("\u{E704}", t!("Точка доступа", "Mobile hotspot", ar: "نقطة اتصال محمولة", ja: "モバイル ホットスポット", pt: "Hotspot móvel", zh: "移动热点", es: "Zona Wi-Fi", de: "Mobiler Hotspot", fr: "Point d’accès mobile", tr: "Mobil erişim noktası", tw: "行動熱點", uk: "Мобільна точка доступу", pl: "Hotspot mobilny").to_string(), onoff(hot)),
+        ("\u{E702}", t!("Bluetooth", "Bluetooth", fa: "بلوتوث", ar: "Bluetooth", ja: "Bluetooth", pt: "Bluetooth", zh: "蓝牙", es: "Bluetooth", tw: "藍牙", uk: "Bluetooth", de: "Bluetooth", pl: "Bluetooth").to_string(), bt_sub),
+        ("\u{E709}", t!("Авиарежим", "Airplane mode", fa: "حالت هواپیما", ar: "وضع الطيران", ja: "機内モード", pt: "Modo avião", zh: "飞行模式", es: "Modo avión", de: "Flugzeugmodus", fr: "Mode avion", tr: "Uçak modu", tw: "飛航模式", uk: "Режим польоту", pl: "Tryb samolotowy").to_string(), onoff(air)),
+        ("\u{E776}", t!("Спец. возможности", "Accessibility", fa: "دسترس‌پذیری", ar: "إمكانية الوصول", ja: "アクセシビリティ", pt: "Acessibilidade", zh: "辅助功能", es: "Accesibilidad", de: "Barrierefreiheit", fr: "Accessibilité", tr: "Erişilebilirlik", tw: "協助工具", uk: "Спец. можливості", pl: "Ułatwienia dostępu").to_string(), onoff(Some(acc))),
+        ("\u{E945}", t!("Экономия энергии", "Energy saver", fa: "صرفه‌جویی در انرژی", ar: "موفّر الطاقة", ja: "省エネ", pt: "Economia de energia", zh: "节能模式", es: "Modo ahorro", de: "Energiesparmodus", fr: "Économiseur d’énergie", tr: "Enerji tasarrufu", tw: "省電模式", uk: "Енергозбереження", pl: "Oszczędzanie energii").to_string(), onoff(Some(eco))),
+        ("\u{E7F0}", t!("Субтитры", "Live captions", fa: "زیرنویس زنده", ar: "التسميات التوضيحية المباشرة", ja: "ライブ キャプション", pt: "Legendas ao vivo", zh: "实时字幕", es: "Subtítulos", de: "Live-Untertitel", fr: "Sous-titres en direct", tr: "Canlı altyazılar", tw: "即時字幕", uk: "Субтитри наживо", pl: "Napisy na żywo").to_string(), String::new()),
+        ("\u{E704}", t!("Точка доступа", "Mobile hotspot", fa: "نقطهٔ اتصال همراه", ar: "نقطة اتصال محمولة", ja: "モバイル ホットスポット", pt: "Hotspot móvel", zh: "移动热点", es: "Zona Wi-Fi", de: "Mobiler Hotspot", fr: "Point d’accès mobile", tr: "Mobil erişim noktası", tw: "行動熱點", uk: "Мобільна точка доступу", pl: "Hotspot mobilny").to_string(), onoff(hot)),
         ("\u{E708}", night_title().to_string(), night_label(night, night_k).unwrap_or_else(|| onoff(night))),
-        ("\u{E7F4}", t!("Проецировать", "Project", ar: "العرض", ja: "表示", pt: "Projetar", zh: "投影", es: "Proyectar", de: "Projizieren", fr: "Projeter", tr: "Yansıt", tw: "投影", uk: "Проєктувати", pl: "Wyświetlanie").to_string(), String::new()),
+        ("\u{E7F4}", t!("Проецировать", "Project", fa: "پخش روی نمایشگر", ar: "العرض", ja: "表示", pt: "Projetar", zh: "投影", es: "Proyectar", de: "Projizieren", fr: "Projeter", tr: "Yansıt", tw: "投影", uk: "Проєктувати", pl: "Wyświetlanie").to_string(), String::new()),
         ("\u{E705}", "VPN".to_string(), vpn_sub),
-        ("\u{E793}", t!("Режим Windows", "Windows mode", ar: "وضع Windows", zh: "深浅色模式", tw: "深淺色模式", ja: "Windows のモード", pt: "Modo do Windows", cs: "Režim Windows", es: "Modo de Windows", de: "Windows-Modus", fr: "Mode Windows", tr: "Windows modu", ko: "Windows 모드", uk: "Режим Windows", pl: "Tryb Windows").to_string(), mode.to_string()),
-        ("\u{E7ED}", t!("Не беспокоить", "Do not disturb", ar: "عدم الإزعاج", ja: "応答不可", pt: "Não incomodar", zh: "勿扰", cs: "Nerušit", es: "No molestar", de: "Nicht stören", fr: "Ne pas déranger", tr: "Rahatsız etmeyin", tw: "勿擾模式", ko: "방해 금지", uk: "Не турбувати", pl: "Nie przeszkadzać").to_string(), onoff(Some(crate::quiet::on()))),
+        ("\u{E793}", t!("Режим Windows", "Windows mode", fa: "حالت ویندوز", ar: "وضع Windows", zh: "深浅色模式", tw: "深淺色模式", ja: "Windows のモード", pt: "Modo do Windows", cs: "Režim Windows", es: "Modo de Windows", de: "Windows-Modus", fr: "Mode Windows", tr: "Windows modu", ko: "Windows 모드", uk: "Режим Windows", pl: "Tryb Windows").to_string(), mode.to_string()),
+        ("\u{E7ED}", t!("Не беспокоить", "Do not disturb", fa: "مزاحم نشوید", ar: "عدم الإزعاج", ja: "応答不可", pt: "Não incomodar", zh: "勿扰", cs: "Nerušit", es: "No molestar", de: "Nicht stören", fr: "Ne pas déranger", tr: "Rahatsız etmeyin", tw: "勿擾模式", ko: "방해 금지", uk: "Не турбувати", pl: "Nie przeszkadzać").to_string(), onoff(Some(crate::quiet::on()))),
     ];
     (q, states, tiles)
 }

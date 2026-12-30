@@ -133,7 +133,7 @@ pub(super) fn bt_toggle_conn(dev: BtDev, connect: bool) {
                 let msg = if connect {
                     tf!(
                         "«{}» подключается сам, когда включён",
-                        "\"{}\" connects by itself when it is on", ar: "يتصل \"{}\" تلقائيًا عند تشغيله",
+                        "\"{}\" connects by itself when it is on", fa: "«{}» پس از روشن شدن خودکار وصل می‌شود", ar: "يتصل \"{}\" تلقائيًا عند تشغيله",
                         ja: "「{}」は電源が入っていると自動で接続されます",
                         pt: "\"{}\" conecta sozinho quando está ligado",
                         zh: "“{}”开启后会自行连接",
@@ -147,7 +147,7 @@ pub(super) fn bt_toggle_conn(dev: BtDev, connect: bool) {
                 } else {
                     tf!(
                         "Не удалось отключить «{}»",
-                        "Could not disconnect \"{}\"", ar: "تعذر قطع اتصال \"{}\"",
+                        "Could not disconnect \"{}\"", fa: "قطع اتصال «{}» ممکن نبود", ar: "تعذر قطع اتصال \"{}\"",
                         ja: "「{}」を切断できませんでした",
                         pt: "Não foi possível desconectar \"{}\"",
                         zh: "无法断开“{}”",
@@ -167,7 +167,7 @@ pub(super) fn bt_toggle_conn(dev: BtDev, connect: bool) {
                 let msg = if connect {
                     tf!(
                         "Не удалось подключить «{}»",
-                        "Could not connect \"{}\"", ar: "تعذر الاتصال بـ\"{}\"",
+                        "Could not connect \"{}\"", fa: "اتصال به «{}» ممکن نبود", ar: "تعذر الاتصال بـ\"{}\"",
                         ja: "「{}」に接続できませんでした",
                         pt: "Não foi possível conectar \"{}\"",
                         zh: "无法连接“{}”",
@@ -181,7 +181,7 @@ pub(super) fn bt_toggle_conn(dev: BtDev, connect: bool) {
                 } else {
                     tf!(
                         "Не удалось отключить «{}»",
-                        "Could not disconnect \"{}\"", ar: "تعذر قطع اتصال \"{}\"",
+                        "Could not disconnect \"{}\"", fa: "قطع اتصال «{}» ممکن نبود", ar: "تعذر قطع اتصال \"{}\"",
                         ja: "「{}」を切断できませんでした",
                         pt: "Não foi possível desconectar \"{}\"",
                         zh: "无法断开“{}”",

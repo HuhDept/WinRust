@@ -158,7 +158,7 @@ pub unsafe fn remote_tab_drag(h: HWND, sx: i32, sy: i32) -> Option<usize> {
         return None;
     }
     let mut p = POINT { x: sx, y: sy };
-    ScreenToClient(chrome, &mut p);
+    windows_sys::Win32::Graphics::Gdi::MapWindowPoints(std::ptr::null_mut(), chrome, &mut p, 1);
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(chrome, &mut cr);
     let slot = if p.y >= 0 && p.y < sc(40) { tab_gap(&layout(cr.right, n).tabs, p.x) } else { n };

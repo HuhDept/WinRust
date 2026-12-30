@@ -20,7 +20,7 @@ pub(crate) fn is_home_address(address: &str) -> bool {
 }
 
 pub(crate) fn home_label() -> &'static str {
-    t!("Главная", "Home", ar: "الرئيسية", ja: "ホーム", pt: "Início", zh: "主页", cs: "Domů", es: "Inicio", de: "Start", fr: "Accueil", tr: "Ana sayfa", tw: "首頁", ko: "홈", uk: "Головна", pl: "Strona główna")
+    t!("Главная", "Home", fa: "خانه", ar: "الرئيسية", ja: "ホーム", pt: "Início", zh: "主页", cs: "Domů", es: "Inicio", de: "Start", fr: "Accueil", tr: "Ana sayfa", tw: "首頁", ko: "홈", uk: "Головна", pl: "Strona główna")
 }
 
 /// Section headings for Home in group-id order: 0 = Quick access, 1 = Favorites, 2 = Recent files.

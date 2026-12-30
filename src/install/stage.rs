@@ -43,7 +43,7 @@ pub(crate) fn fresh_dir(home: &Path) -> Result<PathBuf, String> {
             Err(e) => return Err(format!("{}: {e}", d.display())),
         }
     }
-    Err(tf!("не удалось создать временную папку в {}", "could not create a temporary folder in {}", ar: "تعذر إنشاء مجلد مؤقت في {}", ja: "{} に一時フォルダーを作成できませんでした", pt: "não foi possível criar uma pasta temporária em {}", zh: "无法在 {} 中创建临时文件夹", es: "no se pudo crear una carpeta temporal en {}", de: "Temporärer Ordner konnte in {} nicht erstellt werden", fr: "impossible de créer un dossier temporaire dans {}", tr: "{} içinde geçici klasör oluşturulamadı", tw: "無法在 {} 建立暫存資料夾", uk: "не вдалося створити тимчасову папку в {}", pl: "nie można utworzyć folderu tymczasowego w {}", cs: "dočasnou složku v {} se nepodařilo vytvořit", ko: "{}에 임시 폴더를 만들 수 없습니다", home.display()))
+    Err(tf!("не удалось создать временную папку в {}", "could not create a temporary folder in {}", fa: "ساخت پوشهٔ موقت در {} ممکن نبود", ar: "تعذر إنشاء مجلد مؤقت في {}", ja: "{} に一時フォルダーを作成できませんでした", pt: "não foi possível criar uma pasta temporária em {}", zh: "无法在 {} 中创建临时文件夹", es: "no se pudo crear una carpeta temporal en {}", de: "Temporärer Ordner konnte in {} nicht erstellt werden", fr: "impossible de créer un dossier temporaire dans {}", tr: "{} içinde geçici klasör oluşturulamadı", tw: "無法在 {} 建立暫存資料夾", uk: "не вдалося створити тимчасову папку в {}", pl: "nie można utworzyć folderu tymczasowego w {}", cs: "dočasnou složku v {} se nepodařilo vytvořit", ko: "{}에 임시 폴더를 만들 수 없습니다", home.display()))
 }
 
 /// Deletes the staging folder. A failure is logged; the next run's sweep retries it.

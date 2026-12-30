@@ -39,7 +39,7 @@ fn can_reuse(a: &App) -> bool {
 
 pub(crate) unsafe fn invalidate_sidebar(hwnd: HWND, rc: RECT) {
     let dpi = APP.with_borrow(|a| a.dpi);
-    if STILL.get() == Some((rc.right, rc.bottom, dpi)) {
+    if !winrust_common::lang().is_rtl() && STILL.get() == Some((rc.right, rc.bottom, dpi)) {
         let side = RECT { right: SIDE * dpi / 96, ..rc };
         NAV_DIRTY.set(true);
         unsafe { InvalidateRect(hwnd, &side, 0); }
@@ -107,8 +107,9 @@ unsafe fn present_ready(dc: HDC, rc: RECT) -> Option<(u32, bool, bool)> {
     unsafe {
         let mem = CreateCompatibleDC(dc);
         if mem.is_null() { return None; }
+        SetLayout(mem, 0);
         let old = SelectObject(mem, bmp);
-        let copied = !old.is_null() && BitBlt(dc, 0, 0, cw, ch, mem, 0, 0, SRCCOPY) != 0;
+        let copied = !old.is_null() && super::rtl::present(dc, mem, cw, ch);
         if !old.is_null() { SelectObject(mem, old); }
         DeleteDC(mem);
         copied.then_some((hz, false, true))
@@ -134,7 +135,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             frame::set_animating(hwnd, 60, false);
             return;
         }
-        if nav_dirty && paint_sidebar(hwnd, dc, rc, ps.rcPaint) {
+        if !winrust_common::lang().is_rtl() && nav_dirty && paint_sidebar(hwnd, dc, rc, ps.rcPaint) {
             EndPaint(hwnd, &ps);
             return;
         }
@@ -178,6 +179,7 @@ unsafe fn render(hwnd: HWND, dc: HDC, rc: RECT, zoomed: bool, present: bool, ban
             if present { shape(dc, rc, theme().bg, 0); }
             return (60, false, false);
         }
+        SetLayout(mem, 0);
         let t = theme();
         let hz = frame::display_refresh_hz(hwnd);
         fx::FX.with_borrow_mut(|f| f.begin(hz));
@@ -200,7 +202,7 @@ unsafe fn render(hwnd: HWND, dc: HDC, rc: RECT, zoomed: bool, present: bool, ban
             if a.home {
                 overview::paint(mem, a, &t, cw, ch, scroll, &mut ink);
             } else if a.page == SECURITY_PAGE && security::is_home() {
-                security::paint_home(mem, a, &t, cw, ch, scroll);
+                security::paint_home(mem, a, &t, cw, ch, scroll, &mut ink);
             } else if a.page == TOPBAR_PAGE && topbar_opts::is_home() {
                 topbar_opts::paint_home(mem, a, &t, cw, ch, scroll, &mut ink);
             } else {
@@ -221,12 +223,17 @@ unsafe fn render(hwnd: HWND, dc: HDC, rc: RECT, zoomed: bool, present: bool, ban
             // BindDC copies its entire bounds. Only the content column contains moving text.
             if let Some(b) = band { return ink.flush(mem, b.rows, a); }
             chrome::paint_buttons(mem, a, &t, cw, zoomed, &mut ink);
-            ink.flush(mem, rc, a);
+            // Reflect the layout before adding text and overlays.
+            if winrust_common::lang().is_rtl() {
+                super::rtl::flush(mem, rc, a, &mut ink);
+            } else {
+                ink.flush(mem, rc, a);
+            }
             paint_bar(mem, a, &t, cw, ch);
             paint_pick(mem, a, &t, cw, ch);
         });
         let pulse = mini::flash(mem, rc);
-        let copied = !present || BitBlt(dc, 0, 0, cw, ch, mem, 0, 0, SRCCOPY) != 0;
+        let copied = !present || super::rtl::present(dc, mem, cw, ch);
         SelectObject(mem, old);
         DeleteDC(mem);
         (hz, pulse, copied)

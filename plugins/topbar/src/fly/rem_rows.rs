@@ -35,7 +35,7 @@ pub(super) fn in_view(day: (i32, i32, i32)) -> (Vec<Rem>, usize, usize) {
 /// The wheel at a point of the screen. true = it was over the reminders.
 pub(super) unsafe fn wheel(hw: HWND, mut pt: POINT, delta: i16) -> bool {
     let cm = cal_metrics();
-    if !cm.show_rem || ScreenToClient(hw, &mut pt) == 0 || pt.x < 0 || pt.x >= sc(CAL_W)
+    if !cm.show_rem || crate::rtl::screen_point_to_client(hw, &mut pt) == 0 || pt.x < 0 || pt.x >= sc(CAL_W)
         || pt.y < sc(cm.rem_y) || pt.y >= sc(cm.rem_y + cm.rem_h - 2) {
         return false;
     }

@@ -120,7 +120,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 let mut pt: POINT = std::mem::zeroed();
                 GetCursorPos(&mut pt);
                 if WindowFromPoint(pt) == list {
-                    ScreenToClient(list, &mut pt);
+                    windows_sys::Win32::Graphics::Gdi::MapWindowPoints(std::ptr::null_mut(), list, &mut pt, 1);
                     let mut ht: LVHITTESTINFO = std::mem::zeroed();
                     ht.pt = pt;
                     let i = put(list, LVM_SUBITEMHITTEST, 0, &mut ht as *mut _ as isize);
@@ -278,7 +278,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             // the list margins belong to the window, not the list: right-clicking them opens the folder's own menu
             WM_RBUTTONUP if !desk() => {
                 let mut at = POINT { x: lp as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 };
-                ClientToScreen(h, &mut at);
+                windows_sys::Win32::Graphics::Gdi::MapWindowPoints(h, std::ptr::null_mut(), &mut at, 1);
                 bg_menu(h, Some(at));
                 0
             }

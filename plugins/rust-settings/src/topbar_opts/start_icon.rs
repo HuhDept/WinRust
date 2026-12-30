@@ -55,7 +55,7 @@ pub(super) fn clear_in(appdata: &Path) {
 pub(super) fn icon_filter() -> String {
     format!(
         "{}\0*.ico;*.png;*.bmp;*.jpg;*.jpeg;*.gif",
-        t!("Изображения", "Images", zh: "图片", tw: "圖片", ja: "画像", pt: "Imagens", cs: "Obrázky", es: "Imágenes", de: "Bilder", fr: "Images", tr: "Resimler", ko: "이미지", uk: "Зображення", ar: "الصور", pl: "Obrazy")
+        t!("Изображения", "Images", fa: "تصاویر", zh: "图片", tw: "圖片", ja: "画像", pt: "Imagens", cs: "Obrázky", es: "Imágenes", de: "Bilder", fr: "Images", tr: "Resimler", ko: "이미지", uk: "Зображення", ar: "الصور", pl: "Obrazy")
     )
 }
 

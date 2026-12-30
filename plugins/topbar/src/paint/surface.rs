@@ -232,11 +232,21 @@ pub(crate) unsafe fn present(hwnd: HWND, wdc: HDC, dc: HDC, bits: *mut u32, bg: 
     if dim_amount > 0 { crate::dim::darken_pixels(px, dim_amount); }
     let (size, from) = (SIZE { cx: cr.right, cy: cr.bottom }, POINT { x: 0, y: 0 });
     let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+    // The DIB is already in physical order. Layered-window presentation reads
+    // the entire bitmap, so it must start at its physical left edge.
+    let layout = GetLayout(dc);
+    if layout & LAYOUT_RTL != 0 { SetLayout(dc, 0); }
     let ulw = || UpdateLayeredWindow(hwnd, null_mut(), null(), &size, dc, &from, 0, &blend, ULW_ALPHA) != 0;
-    if ulw() { return true; }
-    if !should_reset_layered_on_ulw_err(GetLastError()) { return false; }
-    reset_layered(hwnd); // silent opacity refresh or dropped style broadcast left hwnd in LWA mode (err 87)
-    ulw()
+    let shown = if ulw() {
+        true
+    } else if should_reset_layered_on_ulw_err(GetLastError()) {
+        reset_layered(hwnd); // silent opacity refresh left hwnd in LWA mode
+        ulw()
+    } else {
+        false
+    };
+    if layout & LAYOUT_RTL != 0 { SetLayout(dc, layout); }
+    shown
 }
 
 /// Converts opacity percent (`0..=100`) to background alpha, floored at `1` so clicks still hit the bar.

@@ -1,14 +1,14 @@
 use winrust_common::{t, tf};
 
 pub(super) fn reinstall() -> &'static str {
-    t!("Переустановите rust-search", "Reinstall rust-search", ar: "أعد تثبيت rust-search", ja: "rust-search を再インストールしてください",
+    t!("Переустановите rust-search", "Reinstall rust-search", fa: "نصب دوبارهٔ rust-search", ar: "أعد تثبيت rust-search", ja: "rust-search を再インストールしてください",
         pt: "Reinstale o rust-search", zh: "请重新安装 rust-search", tw: "請重新安裝 rust-search", ko: "rust-search를 다시 설치하세요",
         cs: "Přeinstalujte rust-search", de: "rust-search neu installieren", es: "Reinstala rust-search", fr: "Réinstallez rust-search",
         tr: "rust-search uygulamasını yeniden yükleyin", uk: "Перевстановіть rust-search", pl: "Zainstaluj ponownie rust-search")
 }
 
 pub(super) fn missing(drives: &str) -> String {
-    tf!("Нет индекса для {drives}", "Not indexed: {drives}",
+    tf!("Нет индекса для {drives}", "Not indexed: {drives}", fa: "نمایه‌سازی نشده: {drives}",
         ar: "غير مفهرس: {drives}", ja: "インデックス未作成のドライブ {drives}", pt: "Sem índice: {drives}",
         zh: "尚未建立索引的驱动器：{drives}", tw: "尚未建立索引的磁碟機：{drives}", ko: "인덱스 없음: {drives}",
         cs: "Bez indexu: {drives}", de: "Nicht indiziert: {drives}", es: "Sin índice: {drives}", fr: "Sans index : {drives}",
@@ -17,7 +17,7 @@ pub(super) fn missing(drives: &str) -> String {
 
 pub(super) fn confirm(d: char) -> String {
     tf!("Создать системную задачу для индексации имён файлов на {d}: сейчас и при каждом запуске Windows?",
-        "Create a system task to index file names on {d}: now and at every Windows startup?",
+        "Create a system task to index file names on {d}: now and at every Windows startup?", fa: "وظیفه‌ای سیستمی ایجاد شود تا نام فایل‌های درایو {d}: را اکنون و در هر بار راه‌اندازی ویندوز نمایه‌سازی کند؟",
         ar: "هل تريد إنشاء مهمة نظام لفهرسة أسماء الملفات على {d}: الآن وعند كل بدء تشغيل لـ Windows؟",
         ja: "今すぐ、また Windows の起動時に毎回、{d}: のファイル名を索引化するシステムタスクを作成しますか？",
         pt: "Criar uma tarefa do sistema para indexar os nomes dos arquivos de {d}: agora e a cada inicialização do Windows?",
@@ -35,14 +35,14 @@ pub(super) fn confirm(d: char) -> String {
 
 pub(super) fn outcome(ok: bool) -> &'static str {
     if ok {
-        t!("Задача запущена. Повторите поиск через несколько минут.", "Task started. Search again in a few minutes.",
+        t!("Задача запущена. Повторите поиск через несколько минут.", "Task started. Search again in a few minutes.", fa: "وظیفه آغاز شد. چند دقیقهٔ دیگر دوباره جست‌وجو کنید.",
             ar: "بدأت المهمة. أعد البحث بعد بضع دقائق.", ja: "タスクを開始しました。数分後にもう一度検索してください。", pt: "Tarefa iniciada. Pesquise novamente em alguns minutos.",
             zh: "任务已启动。请在几分钟后重新搜索。", tw: "已啟動索引排程，請稍候幾分鐘再搜尋。", ko: "작업을 시작했습니다. 몇 분 후에 다시 검색하세요.",
             cs: "Úloha byla spuštěna. Zkuste hledat znovu za několik minut.", de: "Aufgabe gestartet. In einigen Minuten erneut suchen.",
             es: "Tarea iniciada. Vuelve a buscar en unos minutos.", fr: "Tâche démarrée. Relancez la recherche dans quelques minutes.",
             tr: "Görev başlatıldı. Birkaç dakika sonra tekrar arayın.", uk: "Завдання запущено. Повторіть пошук за кілька хвилин.", pl: "Zadanie uruchomione. Wyszukaj ponownie za kilka minut.")
     } else {
-        t!("Не удалось запустить индексацию. Проверьте установку rust-search и планировщик заданий.", "Could not start indexing. Check the rust-search installation and Task Scheduler.",
+        t!("Не удалось запустить индексацию. Проверьте установку rust-search и планировщик заданий.", "Could not start indexing. Check the rust-search installation and Task Scheduler.", fa: "شروع نمایه‌سازی ممکن نبود. نصب rust-search و زمان‌بند وظایف را بررسی کنید.",
             ar: "تعذر بدء الفهرسة. تحقق من تثبيت rust-search وجدولة المهام.", ja: "インデックス作成を開始できません。rust-search のインストールとタスク スケジューラを確認してください。",
             pt: "Falha ao iniciar a indexação. Verifique a instalação do rust-search e o Agendador de Tarefas.",
             zh: "无法启动索引。请检查 rust-search 的安装和任务计划程序。", tw: "無法啟動索引。請檢查 rust-search 安裝狀態和工作排程器。", ko: "인덱싱을 시작할 수 없습니다. rust-search 설치와 작업 스케줄러를 확인하세요.",

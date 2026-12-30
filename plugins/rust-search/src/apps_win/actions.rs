@@ -25,7 +25,7 @@ pub(super) unsafe fn manifest_done(h: HWND, entry: store::IndexEntry, manifest: 
 
 /// A Yes/No question over the store window; Enter answers No.
 unsafe fn confirm(h: HWND, ask: &str) -> bool {
-    let title = wide(t!("Магазин приложений WinRust", "WinRust app store", ar: "متجر تطبيقات WinRust", ja: "WinRust アプリストア", pt: "Loja de apps da WinRust", zh: "WinRust 应用商店", cs: "Obchod s aplikacemi WinRust", es: "Tienda de apps de WinRust", de: "WinRust App-Store", fr: "Boutique d’applications WinRust", tr: "WinRust uygulama mağazası", tw: "WinRust 應用程式商店", ko: "WinRust 앱 스토어", uk: "Магазин застосунків WinRust", pl: "Sklep z aplikacjami WinRust"));
+    let title = wide(t!("Магазин приложений WinRust", "WinRust app store", fa: "فروشگاه برنامه‌های WinRust", ar: "متجر تطبيقات WinRust", ja: "WinRust アプリストア", pt: "Loja de apps da WinRust", zh: "WinRust 应用商店", cs: "Obchod s aplikacemi WinRust", es: "Tienda de apps de WinRust", de: "WinRust App-Store", fr: "Boutique d’applications WinRust", tr: "WinRust uygulama mağazası", tw: "WinRust 應用程式商店", ko: "WinRust 앱 스토어", uk: "Магазин застосунків WinRust", pl: "Sklep z aplikacjami WinRust"));
     MessageBoxW(h, wide(ask).as_ptr(), title.as_ptr(), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_TOPMOST | MB_SETFOREGROUND) == IDYES
 }
 
@@ -46,13 +46,13 @@ fn permission_list(permissions: &[String]) -> String {
 /// claims, with the usual reminder.
 fn prompt(name: &str, permissions: &[String]) -> String {
     let perms = if permissions.is_empty() {
-        t!("не заявлены", "none declared", ar: "غير معلنة", ja: "申告なし", pt: "nenhuma declarada", zh: "未声明", cs: "žádná deklarovaná", es: "ninguno declarado", de: "keine angegeben", fr: "aucune déclarée", tr: "bildirilmedi", tw: "未宣告", ko: "선언되지 않음", uk: "не заявлені", pl: "brak deklaracji").to_string()
+        t!("не заявлены", "none declared", fa: "موردی اعلام نشده", ar: "غير معلنة", ja: "申告なし", pt: "nenhuma declarada", zh: "未声明", cs: "žádná deklarovaná", es: "ninguno declarado", de: "keine angegeben", fr: "aucune déclarée", tr: "bildirilmedi", tw: "未宣告", ko: "선언되지 않음", uk: "не заявлені", pl: "brak deklaracji").to_string()
     } else {
         permission_list(permissions)
     };
     tf!(
         "Установить {}?\n\nЗаявленные разрешения: {}\n\n«Проверено» — не гарантия безопасности; разрешения заявлены автором.",
-        "Install {}?\n\nClaimed permissions: {}\n\n\"Reviewed\" is not a safety guarantee; permissions are claims by the author.",
+        "Install {}?\n\nClaimed permissions: {}\n\n\"Reviewed\" is not a safety guarantee; permissions are claims by the author.", fa: "{} نصب شود؟\n\nمجوزهای اعلام‌شده: {}\n\n«بررسی‌شده» تضمین ایمنی نیست؛ مجوزها را نویسنده اعلام کرده است.",
         ar: "تثبيت {}؟\n\nالأذونات المعلنة: {}\n\n«تمت مراجعته» ليس ضمانًا للأمان؛ الأذونات ادعاءات من المؤلف.",
         ja: "{} をインストールしますか?\n\n申告された権限: {}\n\n「レビュー済み」は安全を保証するものではありません。権限は作者の申告です。",
         pt: "Instalar {}?\n\nPermissões declaradas: {}\n\n\"Revisado\" não é uma garantia de segurança; as permissões são declarações do autor.",
@@ -97,7 +97,7 @@ pub(super) unsafe fn remove(h: HWND, name: &str) {
 fn remove_prompt(name: &str, folder: &str) -> String {
     tf!(
         "Удалить {}?\n\nБудет удалена только папка программы:\n{}\n\nЕсли программа добавила что-то в Windows (автозапуск, пункты меню), сначала закройте её и запустите её собственный деинсталлятор из этой папки: он удалится вместе с ней.",
-        "Remove {}?\n\nThis only deletes the program's folder:\n{}\n\nIf the program added anything to Windows (auto-start, menu entries), first close it and run its own uninstaller from that folder: it is deleted too.",
+        "Remove {}?\n\nThis only deletes the program's folder:\n{}\n\nIf the program added anything to Windows (auto-start, menu entries), first close it and run its own uninstaller from that folder: it is deleted too.", fa: "{} حذف شود؟\n\nفقط پوشهٔ برنامه حذف می‌شود:\n{}\n\nاگر برنامه چیزی به ویندوز اضافه کرده (اجرای خودکار، گزینه‌های منو)، ابتدا آن را ببندید و حذف‌کنندهٔ خودش را از همان پوشه اجرا کنید، چون آن هم پاک می‌شود.",
         ar: "إزالة {}؟\n\nسيؤدي هذا إلى حذف مجلد البرنامج فقط:\n{}\n\nإذا أضاف البرنامج شيئًا إلى Windows (التشغيل التلقائي، عناصر القائمة)، فأغلقه أولًا وشغّل أداة إلغاء التثبيت الخاصة به من هذا المجلد، لأنها ستُحذف معه.",
         ja: "{} を削除しますか?\n\n削除されるのはプログラムのフォルダーだけです:\n{}\n\nプログラムが Windows に何か (自動起動、メニュー項目) を追加した場合は、先にプログラムを終了し、このフォルダーにある専用のアンインストーラーを実行してください。アンインストーラーも一緒に削除されます。",
         pt: "Remover {}?\n\nIsto exclui apenas a pasta do programa:\n{}\n\nSe o programa adicionou algo ao Windows (início automático, itens de menu), primeiro feche-o e execute o desinstalador dele nessa pasta: ele também será excluído.",
@@ -117,16 +117,16 @@ fn remove_prompt(name: &str, folder: &str) -> String {
 fn remove_folder(name: &str) -> String {
     match store::remove_project(name) {
         Ok(()) => String::new(),
-        Err(err) => tf!("Не удалось удалить: {err}", "Remove failed: {err}", ar: "فشلت الإزالة: {err}", ja: "削除に失敗しました: {err}", pt: "Falha ao remover: {err}", zh: "移除失败：{err}", cs: "Odebrání se nezdařilo: {err}", es: "Error al quitar: {err}", de: "Entfernen fehlgeschlagen: {err}", fr: "Échec de la suppression : {err}", tr: "Kaldırma başarısız: {err}", tw: "移除失敗：{err}", ko: "제거 실패: {err}", uk: "Не вдалося видалити: {err}", pl: "Nie udało się usunąć: {err}"),
+        Err(err) => tf!("Не удалось удалить: {err}", "Remove failed: {err}", fa: "حذف ناموفق بود: {err}", ar: "فشلت الإزالة: {err}", ja: "削除に失敗しました: {err}", pt: "Falha ao remover: {err}", zh: "移除失败：{err}", cs: "Odebrání se nezdařilo: {err}", es: "Error al quitar: {err}", de: "Entfernen fehlgeschlagen: {err}", fr: "Échec de la suppression : {err}", tr: "Kaldırma başarısız: {err}", tw: "移除失敗：{err}", ko: "제거 실패: {err}", uk: "Не вдалося видалити: {err}", pl: "Nie udało się usunąć: {err}"),
     }
 }
 
 fn checking() -> String {
-    t!("Проверка…", "Checking…", ar: "جارٍ التحقق…", ja: "確認中…", pt: "Verificando…", zh: "正在检查…", cs: "Kontroluji…", es: "Comprobando…", de: "Wird geprüft…", fr: "Vérification…", tr: "Denetleniyor…", tw: "檢查中…", ko: "확인 중…", uk: "Перевірка…", pl: "Sprawdzanie…").to_string()
+    t!("Проверка…", "Checking…", fa: "در حال بررسی…", ar: "جارٍ التحقق…", ja: "確認中…", pt: "Verificando…", zh: "正在检查…", cs: "Kontroluji…", es: "Comprobando…", de: "Wird geprüft…", fr: "Vérification…", tr: "Denetleniyor…", tw: "檢查中…", ko: "확인 중…", uk: "Перевірка…", pl: "Sprawdzanie…").to_string()
 }
 
 fn install_error(err: &str) -> String {
-    tf!("Не удалось установить: {err}", "Install failed: {err}", ar: "فشل التثبيت: {err}", ja: "インストールに失敗しました: {err}", pt: "Falha na instalação: {err}", zh: "安装失败：{err}", cs: "Instalace selhala: {err}", es: "Error de instalación: {err}", de: "Installation fehlgeschlagen: {err}", fr: "Échec de l’installation : {err}", tr: "Yükleme başarısız: {err}", tw: "安裝失敗：{err}", ko: "설치 실패: {err}", uk: "Не вдалося встановити: {err}", pl: "Instalacja nie powiodła się: {err}")
+    tf!("Не удалось установить: {err}", "Install failed: {err}", fa: "نصب ناموفق بود: {err}", ar: "فشل التثبيت: {err}", ja: "インストールに失敗しました: {err}", pt: "Falha na instalação: {err}", zh: "安装失败：{err}", cs: "Instalace selhala: {err}", es: "Error de instalación: {err}", de: "Installation fehlgeschlagen: {err}", fr: "Échec de l’installation : {err}", tr: "Yükleme başarısız: {err}", tw: "安裝失敗：{err}", ko: "설치 실패: {err}", uk: "Не вдалося встановити: {err}", pl: "Instalacja nie powiodła się: {err}")
 }
 
 #[cfg(test)]

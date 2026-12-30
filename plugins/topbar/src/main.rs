@@ -114,6 +114,7 @@ mod activate;
 mod attention;
 mod frame;
 mod paint;
+mod rtl;
 mod progress; // an app's progress on its button
 mod events;
 mod clock;

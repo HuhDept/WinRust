@@ -225,7 +225,7 @@ pub unsafe fn over_tab_bar(lp: LPARAM) -> bool {
     if tab.is_null() { return false; }
     let mut pt = POINT { x: (lp & 0xFFFF) as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 };
     if WindowFromPoint(pt) != tab { return false; }
-    ScreenToClient(tab, &mut pt);
+    windows_sys::Win32::Graphics::Gdi::MapWindowPoints(std::ptr::null_mut(), tab, &mut pt, 1);
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(tab, &mut cr);
     pt.x >= 0 && pt.x < cr.right && pt.y >= 0 && pt.y < sc(40)

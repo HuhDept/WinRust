@@ -1,7 +1,7 @@
 use super::*;
 
 pub(in crate::fly::draw) fn night_title() -> &'static str {
-    t!("Ночной свет", "Night light", ar: "الإضاءة الليلية", ja: "夜間モード", pt: "Luz noturna", zh: "去蓝光模式", cs: "Noční osvětlení", es: "Luz nocturna", de: "Nachtlicht", fr: "Éclairage nocturne", tr: "Gece ışığı", tw: "夜間光線", ko: "야간 모드", uk: "Нічне світло", pl: "Tryb nocny")
+    t!("Ночной свет", "Night light", fa: "نور شب", ar: "الإضاءة الليلية", ja: "夜間モード", pt: "Luz noturna", zh: "去蓝光模式", cs: "Noční osvětlení", es: "Luz nocturna", de: "Nachtlicht", fr: "Éclairage nocturne", tr: "Gece ışığı", tw: "夜間光線", ko: "야간 모드", uk: "Нічне світло", pl: "Tryb nocny")
 }
 
 pub(in crate::fly::draw) fn night_label(on: Option<bool>, k: Option<u32>) -> Option<String> {
@@ -21,7 +21,7 @@ pub(in crate::fly::draw) unsafe fn paint_night(dc: HDC, w: i32, glyph: HFONT, ti
 
     panel(dc, r(12, 56, w - 12, 162), card, edge(card), sc(20));
     SelectObject(dc, semi);
-    let strength = t!("Интенсивность", "Strength", ar: "الشدة", ja: "強さ", pt: "Intensidade", zh: "强度", cs: "Intenzita", es: "Intensidad", de: "Stärke", fr: "Intensité", tr: "Yoğunluk", tw: "強度", ko: "강도", uk: "Інтенсивність", pl: "Intensywność");
+    let strength = t!("Интенсивность", "Strength", fa: "شدت", ar: "الشدة", ja: "強さ", pt: "Intensidade", zh: "强度", cs: "Intenzita", es: "Intensidad", de: "Stärke", fr: "Intensité", tr: "Yoğunluk", tw: "強度", ko: "강도", uk: "Інтенсивність", pl: "Intensywność");
     text(dc, strength, r(26, 65, w - 120, 89), pal().text, DT_LEFT | DT_END_ELLIPSIS);
     let Some(k) = state.night_k else {
         text(dc, "—", r(w - 110, 65, w - 26, 89), pal().dim, DT_RIGHT);

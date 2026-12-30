@@ -101,7 +101,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             if (lp & 0xFFFF) as u32 == HTCLIENT {
                 let mut pt: POINT = std::mem::zeroed();
                 GetCursorPos(&mut pt);
-                ScreenToClient(h, &mut pt);
+                windows_sys::Win32::Graphics::Gdi::MapWindowPoints(std::ptr::null_mut(), h, &mut pt, 1);
                 let mut cr: RECT = std::mem::zeroed();
                 GetClientRect(h, &mut cr);
                 if DRAG.get().is_some() || on_grip(&cr, pt.x) {

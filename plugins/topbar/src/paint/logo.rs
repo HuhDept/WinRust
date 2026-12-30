@@ -161,6 +161,7 @@ unsafe fn win10_logo(dc: HDC, r: RECT, hover: f32, press: f32, in_orb: bool) {
         }
         return;
     }
+    winrust_common::style::mirror_gdip(dc, g);
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
     GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
     let mut br: *mut GpSolidFill = null_mut();

@@ -73,11 +73,11 @@ unsafe fn app_menu_path_inner(hw: HWND, path: &str, app_idx: Option<usize>, x: i
     }
     let file = !path.starts_with("shell:");
     let admin = safe_admin_target(path).and_then(|(w, s)| admin::Launcher::for_app(w, &s));
-    let pin_label = if start_pinned(path) { t!("Убрать из Пуска", "Remove from Start", ar: "الإزالة من ابدأ", ja: "スタートから削除", pt: "Remover do Iniciar", zh: "从开始菜单移除", es: "Quitar de Inicio", de: "Aus Start entfernen", fr: "Retirer de Démarrer", tr: "Başlat'tan kaldır", tw: "從開始功能表移除", uk: "Прибрати з «Пуску»", pl: "Usuń z menu Start") } else { t!("Добавить в Пуск", "Add to Start", ar: "الإضافة إلى ابدأ", ja: "スタートに追加", pt: "Adicionar ao Iniciar", zh: "添加到开始菜单", es: "Agregar a Inicio", de: "Zum Startmenü hinzufügen", fr: "Ajouter à Démarrer", tr: "Başlat'a ekle", tw: "新增至開始功能表", ko: "시작 메뉴에 추가", uk: "Додати до Пуску", pl: "Dodaj do menu Start") };
+    let pin_label = if start_pinned(path) { t!("Убрать из Пуска", "Remove from Start", fa: "حذف از منوی شروع", ar: "الإزالة من ابدأ", ja: "スタートから削除", pt: "Remover do Iniciar", zh: "从开始菜单移除", es: "Quitar de Inicio", de: "Aus Start entfernen", fr: "Retirer de Démarrer", tr: "Başlat'tan kaldır", tw: "從開始功能表移除", uk: "Прибрати з «Пуску»", pl: "Usuń z menu Start") } else { t!("Добавить в Пуск", "Add to Start", fa: "افزودن به منوی شروع", ar: "الإضافة إلى ابدأ", ja: "スタートに追加", pt: "Adicionar ao Iniciar", zh: "添加到开始菜单", es: "Agregar a Inicio", de: "Zum Startmenü hinzufügen", fr: "Ajouter à Démarrer", tr: "Başlat'a ekle", tw: "新增至開始功能表", ko: "시작 메뉴에 추가", uk: "Додати до Пуску", pl: "Dodaj do menu Start") };
     let menu = [
-        (1, t!("Открыть", "Open", ar: "فتح", ja: "開く", pt: "Abrir", zh: "打开", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기", uk: "Відкрити", pl: "Otwórz")),
+        (1, t!("Открыть", "Open", fa: "باز کردن", ar: "فتح", ja: "開く", pt: "Abrir", zh: "打开", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기", uk: "Відкрити", pl: "Otwórz")),
         (2, admin_label()),
-        (3, t!("Расположение файла", "Open file location", ar: "فتح موقع الملف", ja: "ファイルの場所を開く", pt: "Abrir local do arquivo", zh: "打开文件所在位置", es: "Abrir ubicación del archivo", de: "Dateispeicherort öffnen", fr: "Ouvrir l’emplacement du fichier", tr: "Dosya konumunu aç", tw: "開啟檔案位置", uk: "Розташування файлу", pl: "Otwórz lokalizację pliku")),
+        (3, t!("Расположение файла", "Open file location", fa: "باز کردن محل فایل", ar: "فتح موقع الملف", ja: "ファイルの場所を開く", pt: "Abrir local do arquivo", zh: "打开文件所在位置", es: "Abrir ubicación del archivo", de: "Dateispeicherort öffnen", fr: "Ouvrir l’emplacement du fichier", tr: "Dosya konumunu aç", tw: "開啟檔案位置", uk: "Розташування файлу", pl: "Otwórz lokalizację pliku")),
         (4, pin_label),
         (5, uninstall::label()),
     ];
@@ -89,9 +89,9 @@ unsafe fn app_menu_path_inner(hw: HWND, path: &str, app_idx: Option<usize>, x: i
         }
     }
     let mut pt = POINT { x, y };
-    ClientToScreen(hw, &mut pt);
+    windows_sys::Win32::Graphics::Gdi::MapWindowPoints(hw, std::ptr::null_mut(), &mut pt, 1);
     i18n::style::menus();
-    let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hw, null());
+    let cmd = TrackPopupMenu(m, winrust_common::popup_layout() | TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hw, null());
     DestroyMenu(m);
     match cmd {
         1 => {
@@ -126,7 +126,7 @@ unsafe fn app_menu_path_inner(hw: HWND, path: &str, app_idx: Option<usize>, x: i
 }
 
 pub(in crate::fly) fn output_title() -> &'static str {
-    t!("Вывод звука", "Audio output", ar: "إخراج الصوت", ja: "音声出力", pt: "Saída de áudio", zh: "音频输出", es: "Salida de audio", tw: "音訊輸出", uk: "Вивід звуку", fr: "Sortie audio", de: "Audioausgabe", tr: "Ses çıkışı", pl: "Wyjście dźwięku")
+    t!("Вывод звука", "Audio output", fa: "خروجی صدا", ar: "إخراج الصوت", ja: "音声出力", pt: "Saída de áudio", zh: "音频输出", es: "Salida de audio", tw: "音訊輸出", uk: "Вивід звуку", fr: "Sortie audio", de: "Audioausgabe", tr: "Ses çıkışı", pl: "Wyjście dźwięku")
 }
 
 pub(in crate::fly) fn output_items(devices: &[winrust_common::audio::Dev]) -> Vec<MItem> {
@@ -153,8 +153,8 @@ pub(in crate::fly) unsafe fn output_menu_returning(back: Option<Kind>) {
     use winrust_common::audio;
     let devices = audio::devices(false);
     if devices.is_empty() {
-        let msg = t!("Нет доступных устройств вывода", "No audio outputs available", ar: "لا توجد مخارج صوت متاحة", ja: "使用可能な出力デバイスがありません", pt: "Nenhuma saída disponível", zh: "没有可用的音频输出设备", es: "No hay salidas de audio disponibles", tw: "沒有可用的音訊輸出裝置", uk: "Немає доступних пристроїв виведення", fr: "Aucune sortie audio disponible", de: "Keine Audioausgabe verfügbar", tr: "Kullanılabilir ses çıkışı yok", pl: "Brak dostępnych wyjść dźwięku");
-        MessageBoxW(FH.get(), wide(msg).as_ptr(), wide(output_title()).as_ptr(), MB_OK | MB_ICONINFORMATION);
+        let msg = t!("Нет доступных устройств вывода", "No audio outputs available", fa: "خروجی صدایی در دسترس نیست", ar: "لا توجد مخارج صوت متاحة", ja: "使用可能な出力デバイスがありません", pt: "Nenhuma saída disponível", zh: "没有可用的音频输出设备", es: "No hay salidas de audio disponibles", tw: "沒有可用的音訊輸出裝置", uk: "Немає доступних пристроїв виведення", fr: "Aucune sortie audio disponible", de: "Keine Audioausgabe verfügbar", tr: "Kullanılabilir ses çıkışı yok", pl: "Brak dostępnych wyjść dźwięku");
+        MessageBoxW(FH.get(), wide(msg).as_ptr(), wide(output_title()).as_ptr(), crate::rtl::message_flags() | MB_OK | MB_ICONINFORMATION);
         return;
     }
     let bar = if back.is_some() { second_bar() } else { None };
@@ -167,8 +167,8 @@ pub(in crate::fly) unsafe fn output_menu_returning(back: Option<Kind>) {
         let Some(dev) = devices.get(i) else { return };
         let current = audio::default_device(false).and_then(|d| audio::dev_id(&d));
         if current.as_ref() != Some(&dev.id) && !audio::set_default(&dev.id) {
-            let msg = t!("Не удалось сменить устройство вывода", "Could not switch audio output", ar: "تعذّر تبديل إخراج الصوت", ja: "音声出力を切り替えられませんでした", pt: "Não foi possível trocar a saída de áudio", zh: "切换音频输出失败，请检查设备连接", es: "No se pudo cambiar la salida de audio", tw: "無法切換音訊輸出裝置", uk: "Не вдалося змінити пристрій виведення", fr: "Impossible de changer la sortie audio", de: "Audioausgabe konnte nicht gewechselt werden", tr: "Ses çıkışı değiştirilemedi", pl: "Nie udało się przełączyć wyjścia dźwięku");
-            MessageBoxW(null_mut(), wide(msg).as_ptr(), wide(output_title()).as_ptr(), MB_OK | MB_ICONWARNING);
+            let msg = t!("Не удалось сменить устройство вывода", "Could not switch audio output", fa: "تغییر خروجی صدا ممکن نبود", ar: "تعذّر تبديل إخراج الصوت", ja: "音声出力を切り替えられませんでした", pt: "Não foi possível trocar a saída de áudio", zh: "切换音频输出失败，请检查设备连接", es: "No se pudo cambiar la salida de audio", tw: "無法切換音訊輸出裝置", uk: "Не вдалося змінити пристрій виведення", fr: "Impossible de changer la sortie audio", de: "Audioausgabe konnte nicht gewechselt werden", tr: "Ses çıkışı değiştirilemedi", pl: "Nie udało się przełączyć wyjścia dźwięku");
+            MessageBoxW(null_mut(), wide(msg).as_ptr(), wide(output_title()).as_ptr(), crate::rtl::message_flags() | MB_OK | MB_ICONWARNING);
         }
         match back {
             Some(Kind::Quick) => toggle_on(Kind::Quick, bar),
@@ -198,7 +198,7 @@ pub(in crate::fly) unsafe fn output_menu_returning(back: Option<Kind>) {
 enum SpeakerAction { Mixer, Output, Settings, MoreSettings }
 
 fn more_sound_settings_label() -> &'static str {
-    t!("Дополнительные параметры звука", "More sound settings", ar: "المزيد من إعدادات الصوت", ja: "サウンドの詳細設定", pt: "Mais configurações de som", zh: "更多声音设置", cs: "Další nastavení zvuku", es: "Más opciones de configuración de sonido", de: "Weitere Soundeinstellungen", fr: "Autres paramètres audio", tr: "Diğer ses ayarları", tw: "更多音效設定", ko: "기타 소리 설정", uk: "Додаткові параметри звуку", pl: "Więcej ustawień dźwięku")
+    t!("Дополнительные параметры звука", "More sound settings", fa: "تنظیمات بیشتر صدا", ar: "المزيد من إعدادات الصوت", ja: "サウンドの詳細設定", pt: "Mais configurações de som", zh: "更多声音设置", cs: "Další nastavení zvuku", es: "Más opciones de configuración de sonido", de: "Weitere Soundeinstellungen", fr: "Autres paramètres audio", tr: "Diğer ses ayarları", tw: "更多音效設定", ko: "기타 소리 설정", uk: "Додаткові параметри звуку", pl: "Więcej ustawień dźwięku")
 }
 
 fn speaker_items() -> [(SpeakerAction, &'static str); 4] {

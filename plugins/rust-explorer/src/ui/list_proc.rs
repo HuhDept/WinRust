@@ -66,7 +66,7 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
             // Margins do not belong to a row: they pass through to the window, which starts the margin drag or opens
             // the folder menu. Grouped headings span the full width (covering the native chevron); item rows keep the right margin.
             let mut pt = POINT { x: lp as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 };
-            ScreenToClient(h, &mut pt);
+            windows_sys::Win32::Graphics::Gdi::MapWindowPoints(std::ptr::null_mut(), h, &mut pt, 1);
             let mut cr: RECT = std::mem::zeroed();
             GetClientRect(h, &mut cr);
             if custom_rows(h) {

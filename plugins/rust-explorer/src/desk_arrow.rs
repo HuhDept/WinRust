@@ -81,7 +81,7 @@ pub(crate) fn flip(h: HWND) {
 }
 
 pub(crate) fn label() -> &'static str {
-    t!("Стрелки ярлыков", "Shortcut arrows", ar: "أسهم الاختصارات", ja: "ショートカットの矢印", pt: "Setas de atalho", zh: "快捷方式箭头", cs: "Šipky zástupců", es: "Flechas de acceso directo", de: "Verknüpfungspfeile", fr: "Flèches de raccourci", tr: "Kısayol okları", tw: "捷徑箭頭", ko: "바로 가기 화살표", uk: "Стрілки ярликів", pl: "Strzałki skrótów")
+    t!("Стрелки ярлыков", "Shortcut arrows", fa: "پیکان‌های میان‌بر", ar: "أسهم الاختصارات", ja: "ショートカットの矢印", pt: "Setas de atalho", zh: "快捷方式箭头", cs: "Šipky zástupců", es: "Flechas de acceso directo", de: "Verknüpfungspfeile", fr: "Flèches de raccourci", tr: "Kısayol okları", tw: "捷徑箭頭", ko: "바로 가기 화살표", uk: "Стрілки ярликів", pl: "Strzałki skrótów")
 }
 
 struct CachedArrow { gp: *mut GpBitmap, _buf: Box<[u32]> }

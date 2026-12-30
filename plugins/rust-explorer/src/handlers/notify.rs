@@ -118,7 +118,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
             NM_RCLICK if nm.hwndFrom == list && !desk() => {
                 let a = &*(lp as *const NMITEMACTIVATE);
                 let mut at = a.ptAction;
-                windows_sys::Win32::Graphics::Gdi::ClientToScreen(list, &mut at);
+                windows_sys::Win32::Graphics::Gdi::MapWindowPoints(list, std::ptr::null_mut(), &mut at, 1);
                 list_menu(h, a.iItem as isize, at);
                 return 1; // else WM_CONTEXTMENU opens a second menu (#262)
             }
@@ -251,9 +251,9 @@ unsafe fn list_menu(h: HWND, i: isize, at: POINT) {
     if showing_drives() {
         if let Some(drive) = drive_at(i) {
             let menu = CreatePopupMenu();
-            menu::item(menu, 1, "\u{E838}", t!("Открыть", "Open", ar: "فتح", ja: "開く", pt: "Abrir", zh: "打开", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기", uk: "Відкрити", pl: "Otwórz"), false);
+            menu::item(menu, 1, "\u{E838}", t!("Открыть", "Open", fa: "باز کردن", ar: "فتح", ja: "開く", pt: "Abrir", zh: "打开", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기", uk: "Відкрити", pl: "Otwórz"), false);
             menu::item(menu, 3, "\u{E8A7}", open_tab_label(), false);
-            menu::item(menu, 2, "\u{E946}", t!("Свойства", "Properties", ar: "خصائص", ja: "プロパティ", pt: "Propriedades", zh: "属性", es: "Propiedades", de: "Eigenschaften", fr: "Propriétés", tr: "Özellikler", tw: "內容", uk: "Властивості", pl: "Właściwości"), false);
+            menu::item(menu, 2, "\u{E946}", t!("Свойства", "Properties", fa: "ویژگی‌ها", ar: "خصائص", ja: "プロパティ", pt: "Propriedades", zh: "属性", es: "Propiedades", de: "Eigenschaften", fr: "Propriétés", tr: "Özellikler", tw: "內容", uk: "Властивості", pl: "Właściwości"), false);
             match menu::track(h, menu) { 1 => go(h, drive), 3 => tab_open(drive), 2 => properties(&drive), _ => {} }
         } else { bg_menu(h, Some(at)); }
         return;
@@ -272,11 +272,10 @@ pub(crate) unsafe fn keyboard_menu(h: HWND, list: HWND) {
 
 /// The focused selected row and the screen point under its name; -1 and the list's corner when nothing is selected.
 pub(crate) unsafe fn under_selected(list: HWND) -> (isize, POINT) {
-    use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
     let i = put(list, LVM_GETNEXTITEM, usize::MAX, (LVNI_FOCUSED | LVNI_SELECTED) as isize);
     let mut r = RECT { left: LVIR_LABEL as i32, ..std::mem::zeroed() };
     let mut at = if i >= 0 && put(list, LVM_GETITEMRECT, i as usize, &mut r as *mut _ as isize) != 0 { POINT { x: r.left, y: r.bottom } } else { POINT { x: ui::sc(8), y: ui::sc(8) } };
-    ClientToScreen(list, &mut at);
+    windows_sys::Win32::Graphics::Gdi::MapWindowPoints(list, std::ptr::null_mut(), &mut at, 1);
     (i, at)
 }
 

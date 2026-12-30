@@ -11,6 +11,25 @@ pub(crate) struct Ink {
     pub(crate) alpha: f32,
 }
 
+#[cfg(test)]
+mod rtl_tests {
+    use super::*;
+
+    #[test]
+    fn reflected_navigation_glyphs_follow_the_layout() {
+        let r = RECT { left: 10, top: 0, right: 30, bottom: 20 };
+        let mut ink = Ink::new(r, 1.0);
+        ink.icon(12.0, "\u{E76C}", r, 0, DT_CENTER);
+        ink.icon(12.0, "\u{E72B}", r, 0, DT_CENTER);
+        ink.body(12.0, "Bluetooth", r, 0, DT_LEFT);
+        ink.reflect(100);
+        assert_eq!(ink.items[0].s, "\u{E76B}");
+        assert_eq!(ink.items[1].s, "\u{E72A}");
+        assert_eq!(ink.items[2].s, "Bluetooth");
+        assert_eq!((ink.items[0].r.left, ink.items[0].r.right), (70, 90));
+    }
+}
+
 struct Word {
     face: Face,
     px: f32,
@@ -49,6 +68,26 @@ impl Ink {
     pub(crate) fn icon(&mut self, px: f32, s: &str, r: RECT, color: u32, flags: u32) {
         self.add(Face::Icon, px, s, r, color, flags);
     }
+    pub(super) fn reflect(&mut self, width: i32) {
+        for word in &mut self.items {
+            word.r = super::rtl::reflect(word.r, width);
+            word.clip = super::rtl::reflect(word.clip, width);
+            if word.face == Face::Icon {
+                word.s = match word.s.as_str() {
+                    "\u{E76B}" => "\u{E76C}".into(),
+                    "\u{E76C}" => "\u{E76B}".into(),
+                    "\u{E72B}" => "\u{E72A}".into(),
+                    "\u{E72A}" => "\u{E72B}".into(),
+                    _ => std::mem::take(&mut word.s),
+                };
+            }
+            // DirectWrite already maps leading to the right for RTL paragraphs.
+            if word.flags & DT_CENTER == 0 && !winrust_common::dwrite::rtl_text(&word.s) {
+                word.flags ^= DT_RIGHT;
+            }
+        }
+    }
+
     /// Draws what was collected.
     pub(crate) unsafe fn flush(&mut self, dc: HDC, bounds: RECT, a: &App) {
         use winrust_common::{dwrite, style};

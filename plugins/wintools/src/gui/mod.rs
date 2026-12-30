@@ -44,7 +44,8 @@ pub fn set_text(h: HWND, s: &str) {
 }
 
 pub fn msg_box(owner: HWND, s: &str, flags: u32) -> i32 {
-    unsafe { MessageBoxW(owner, w(s).as_ptr(), w("WinRust").as_ptr(), flags) }
+    let reading = if winrust_common::lang().is_rtl() { MB_RTLREADING | MB_RIGHT } else { 0 };
+    unsafe { MessageBoxW(owner, w(s).as_ptr(), w("WinRust").as_ptr(), flags | reading) }
 }
 
 pub fn info(owner: HWND, s: &str) {
@@ -248,7 +249,7 @@ pub fn popup(h: HWND, ids: &[usize], pt: POINT) -> usize {
             AppendMenuW(m, MF_OWNERDRAW, id, it.dwItemData as *const u16);
         }
         theme::menu_bg(m);
-        let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, h, null());
+        let cmd = TrackPopupMenu(m, winrust_common::popup_layout() | TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, h, null());
         DestroyMenu(m);
         cmd as usize
     }

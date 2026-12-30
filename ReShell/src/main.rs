@@ -18,7 +18,7 @@ fn main() {
             0
         }
         _ => {
-            eprintln!("{}", winrust_common::t!("usage: reshell saver on|off | hotkeys (default)", "usage: reshell saver on|off | hotkeys (default)", ar: "الاستخدام: reshell saver on|off | hotkeys (الافتراضي)", tw: "用法：reshell saver on|off | hotkeys（預設）", uk: "використання: reshell saver on|off | hotkeys (типово)", es: "uso: reshell saver on|off | hotkeys (predeterminado)", de: "Verwendung: reshell saver on|off | hotkeys (Standard)", pl: "użycie: reshell saver on|off | hotkeys (domyślnie)"));
+            eprintln!("{}", winrust_common::t!("usage: reshell saver on|off | hotkeys (default)", "usage: reshell saver on|off | hotkeys (default)", fa: "روش استفاده: reshell saver on|off | hotkeys (پیش‌فرض)", ar: "الاستخدام: reshell saver on|off | hotkeys (الافتراضي)", tw: "用法：reshell saver on|off | hotkeys（預設）", uk: "використання: reshell saver on|off | hotkeys (типово)", es: "uso: reshell saver on|off | hotkeys (predeterminado)", de: "Verwendung: reshell saver on|off | hotkeys (Standard)", pl: "użycie: reshell saver on|off | hotkeys (domyślnie)"));
             2
         }
     };

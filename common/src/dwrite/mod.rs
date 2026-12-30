@@ -87,6 +87,7 @@ pub(super) struct FontSpec {
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct FormatKey {
+    rtl: bool,
     pub(super) spec: FontSpec,
     pub(super) h_align: u8,
     pub(super) v_align: u8,
@@ -95,9 +96,10 @@ pub(super) struct FormatKey {
 }
 
 impl FormatKey {
-    pub(super) fn new(spec: FontSpec, flags: ParsedFlags) -> Self {
+    pub(super) fn new(spec: FontSpec, flags: ParsedFlags, text: &str) -> Self {
         let face = optical_face(&spec.face, spec.px).to_string();
         Self {
+            rtl: rtl_text(text),
             spec: FontSpec { face, ..spec },
             h_align: flags.h_align,
             v_align: flags.v_align,
@@ -105,6 +107,12 @@ impl FormatKey {
             ellipsis: flags.ellipsis,
         }
     }
+}
+
+// Keep Latin-only paths, hotkeys and numeric values in their original reading order.
+pub fn rtl_text(text: &str) -> bool {
+    text.chars().any(|c| matches!(c, 'ء'..='غ' | 'ف'..='ي' | 'پ' | 'چ' | 'ژ' | 'ک' | 'گ' | 'ی'))
+        && crate::lang().is_rtl()
 }
 
 #[cfg(test)]

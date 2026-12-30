@@ -134,7 +134,7 @@ pub(in crate::fly::draw) unsafe fn paint_mixer(
                     let msg = if !ready {
                         t!(
                             "Загрузка…",
-                            "Loading…",
+                            "Loading…", fa: "در حال بارگذاری…",
                             ar: "جارٍ التحميل…",
                             ja: "読み込み中…",
                             pt: "Carregando…",
@@ -152,7 +152,7 @@ pub(in crate::fly::draw) unsafe fn paint_mixer(
                     } else {
                         t!(
                             "Нет приложений со звуком",
-                            "No apps playing sound",
+                            "No apps playing sound", fa: "هیچ برنامه‌ای صدا پخش نمی‌کند",
                             ar: "لا توجد تطبيقات تُشغّل الصوت",
                             ja: "音を再生しているアプリはありません",
                             pt: "Nenhum app reproduzindo som",

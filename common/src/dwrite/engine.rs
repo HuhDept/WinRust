@@ -123,6 +123,9 @@ impl Engine {
             )
         }
         .ok()?;
+        if key.rtl {
+            unsafe { fmt.SetReadingDirection(windows::Win32::Graphics::DirectWrite::DWRITE_READING_DIRECTION_RIGHT_TO_LEFT) }.ok()?;
+        }
         let _ = unsafe {
             fmt.SetTextAlignment(match key.h_align {
                 1 => DWRITE_TEXT_ALIGNMENT_CENTER,

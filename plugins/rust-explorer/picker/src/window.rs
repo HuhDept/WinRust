@@ -86,16 +86,16 @@ unsafe fn fit(h: HWND,v: &View) {
 }
 
 pub(crate) fn accept_label(folders: bool) -> &'static str {
-    if folders { t!("Выбрать папку","Select folder", ar: "تحديد مجلد",ja:"フォルダーの選択",pt:"Selecionar pasta",zh:"选择文件夹", es: "Seleccionar carpeta",tw:"選擇資料夾", uk: "Вибрати теку", fr: "Sélectionner un dossier", de: "Ordner auswählen", tr: "Klasör seç", cs: "Vybrat složku", ko: "폴더 선택", pl: "Wybierz folder") }
-    else { t!("Открыть","Open", ar: "فتح",ja:"開く",pt:"Abrir",zh:"打开", es: "Abrir",tw:"開啟", uk: "Відкрити", de: "Öffnen", pl: "Otwórz") }
+    if folders { t!("Выбрать папку","Select folder", fa: "انتخاب پوشه", ar: "تحديد مجلد",ja:"フォルダーの選択",pt:"Selecionar pasta",zh:"选择文件夹", es: "Seleccionar carpeta",tw:"選擇資料夾", uk: "Вибрати теку", fr: "Sélectionner un dossier", de: "Ordner auswählen", tr: "Klasör seç", cs: "Vybrat složku", ko: "폴더 선택", pl: "Wybierz folder") }
+    else { t!("Открыть","Open", fa: "باز کردن", ar: "فتح",ja:"開く",pt:"Abrir",zh:"打开", es: "Abrir",tw:"開啟", uk: "Відкрити", de: "Öffnen", pl: "Otwórz") }
 }
 
 pub(crate) fn new_folder() -> &'static str {
-    t!("Новая папка","New folder", ar: "مجلد جديد",ja:"新しいフォルダー",pt:"Nova pasta",zh:"新建文件夹", es: "Nueva carpeta",tw:"新增資料夾", uk: "Нова тека", fr: "Nouveau dossier", de: "Neuer Ordner", tr: "Yeni klasör", cs: "Nová složka", ko: "새 폴더", pl: "Nowy folder")
+    t!("Новая папка","New folder", fa: "پوشهٔ جدید", ar: "مجلد جديد",ja:"新しいフォルダー",pt:"Nova pasta",zh:"新建文件夹", es: "Nueva carpeta",tw:"新增資料夾", uk: "Нова тека", fr: "Nouveau dossier", de: "Neuer Ordner", tr: "Yeni klasör", cs: "Nová složka", ko: "새 폴더", pl: "Nowy folder")
 }
 
 fn this_pc() -> &'static str {
-    t!("Этот компьютер","This PC", ar: "هذا الكمبيوتر",ja:"PC",pt:"Este Computador",zh:"此电脑", es: "Este equipo",tw:"本機", uk: "Цей ПК", fr: "Ce PC", de: "Dieser PC", tr: "Bu Bilgisayar", cs: "Tento počítač", ko: "내 PC", pl: "Ten komputer")
+    t!("Этот компьютер","This PC", fa: "این رایانه", ar: "هذا الكمبيوتر",ja:"PC",pt:"Este Computador",zh:"此电脑", es: "Este equipo",tw:"本機", uk: "Цей ПК", fr: "Ce PC", de: "Dieser PC", tr: "Bu Bilgisayar", cs: "Tento počítač", ko: "내 PC", pl: "Ten komputer")
 }
 
 /// `path` as the address field has it.
@@ -114,19 +114,19 @@ pub(crate) unsafe fn controls(h: HWND,v:&View, filters:&[(&str,&str)]) -> bool {
     add(BACK,"BUTTON","←",button);
     add(UP,"BUTTON","↑",button);
     let edit = WS_TABSTOP|WS_BORDER|ES_AUTOHSCROLL as u32;
-    let search=t!("Поиск","Search", ar: "البحث",ja:"検索",pt:"Pesquisar",zh:"搜索", es: "Buscar",tw:"搜尋", uk: "Пошук", de: "Suchen", pl: "Szukaj");
+    let search=t!("Поиск","Search", fa: "جست‌وجو", ar: "البحث",ja:"検索",pt:"Pesquisar",zh:"搜索", es: "Buscar",tw:"搜尋", uk: "Пошук", de: "Suchen", pl: "Szukaj");
     let filename=if filters.is_empty() {
-        t!("Папка","Folder", ar: "المجلد",ja:"フォルダー",pt:"Pasta",zh:"文件夹", es: "Carpeta",tw:"資料夾", uk: "Тека", fr: "Dossier", de: "Ordner", tr: "Klasör", cs: "Složka", ko: "폴더", pl: "Folder")
-    } else { t!("Имя файла","File name", ar: "اسم الملف",ja:"ファイル名",pt:"Nome do arquivo",zh:"文件名", es: "Nombre de archivo",tw:"檔案名稱", uk: "Ім'я файлу", de: "Dateiname", pl: "Nazwa pliku") };
+        t!("Папка","Folder", fa: "پوشه", ar: "المجلد",ja:"フォルダー",pt:"Pasta",zh:"文件夹", es: "Carpeta",tw:"資料夾", uk: "Тека", fr: "Dossier", de: "Ordner", tr: "Klasör", cs: "Složka", ko: "폴더", pl: "Folder")
+    } else { t!("Имя файла","File name", fa: "نام فایل", ar: "اسم الملف",ja:"ファイル名",pt:"Nome do arquivo",zh:"文件名", es: "Nombre de archivo",tw:"檔案名稱", uk: "Ім'я файлу", de: "Dateiname", pl: "Nazwa pliku") };
     add(LOCATION,"EDIT","",edit);
     let query = add(QUERY,"EDIT","",edit);
     SendMessageW(query,EM_SETCUEBANNER,1,w(search).as_ptr() as _);
     for (i,label) in [
-        t!("Главная","Home", ar: "الرئيسية",ja:"ホーム",pt:"Início",zh:"主页", es: "Inicio",tw:"首頁", uk: "Головна", de: "Start", pl: "Strona główna"),
-        t!("Рабочий стол","Desktop", ar: "سطح المكتب",ja:"デスクトップ",pt:"Área de trabalho",zh:"桌面", es: "Escritorio",tw:"桌面", uk: "Робочий стіл", de: "Desktop", pl: "Pulpit"),
-        t!("Загрузки","Downloads", ar: "التنزيلات",ja:"ダウンロード",pt:"Downloads",zh:"下载", es: "Descargas",tw:"下載", uk: "Завантаження", de: "Downloads", pl: "Pobrane"),
-        t!("Документы","Documents", ar: "المستندات",ja:"ドキュメント",pt:"Documentos",zh:"文档", es: "Documentos",tw:"文件", uk: "Документи", de: "Dokumente", pl: "Dokumenty"),
-        t!("Изображения","Pictures", ar: "الصور",ja:"画像",pt:"Imagens",zh:"图片", es: "Imágenes",tw:"圖片", uk: "Зображення", de: "Bilder", pl: "Obrazy"),
+        t!("Главная","Home", fa: "خانه", ar: "الرئيسية",ja:"ホーム",pt:"Início",zh:"主页", es: "Inicio",tw:"首頁", uk: "Головна", de: "Start", pl: "Strona główna"),
+        t!("Рабочий стол","Desktop", fa: "میز کار", ar: "سطح المكتب",ja:"デスクトップ",pt:"Área de trabalho",zh:"桌面", es: "Escritorio",tw:"桌面", uk: "Робочий стіл", de: "Desktop", pl: "Pulpit"),
+        t!("Загрузки","Downloads", fa: "بارگیری‌ها", ar: "التنزيلات",ja:"ダウンロード",pt:"Downloads",zh:"下载", es: "Descargas",tw:"下載", uk: "Завантаження", de: "Downloads", pl: "Pobrane"),
+        t!("Документы","Documents", fa: "اسناد", ar: "المستندات",ja:"ドキュメント",pt:"Documentos",zh:"文档", es: "Documentos",tw:"文件", uk: "Документи", de: "Dokumente", pl: "Dokumenty"),
+        t!("Изображения","Pictures", fa: "تصاویر", ar: "الصور",ja:"画像",pt:"Imagens",zh:"图片", es: "Imágenes",tw:"圖片", uk: "Зображення", de: "Bilder", pl: "Obrazy"),
         this_pc(),
     ].into_iter().enumerate() { add(PLACE+i as i32,"BUTTON",label,button); }
     add(LIST,"LISTBOX","",WS_TABSTOP|WS_VSCROLL|WS_BORDER|(LBS_NODATA|LBS_OWNERDRAWFIXED|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY) as u32);
@@ -139,8 +139,8 @@ pub(crate) unsafe fn controls(h: HWND,v:&View, filters:&[(&str,&str)]) -> bool {
         SendMessageW(types,CB_SETCURSEL,0,0);
     }
     add(IDOK,"BUTTON",accept_label(filters.is_empty()),button);
-    add(IDCANCEL,"BUTTON",t!("Отмена","Cancel", ar: "إلغاء الأمر",ja:"キャンセル",pt:"Cancelar",zh:"取消", es: "Cancelar",tw:"取消", uk: "Скасувати", de: "Abbrechen", pl: "Anuluj"),button);
-    add(NATIVE,"BUTTON",t!("Диалог Windows","Windows dialog", ar: "مربع حوار Windows",ja:"Windows ダイアログ",pt:"Diálogo do Windows",zh:"Windows 对话框", es: "Diálogo de Windows",tw:"Windows 對話方塊", uk: "Діалог Windows", de: "Windows-Dialog", pl: "Okno systemu Windows"),button);
+    add(IDCANCEL,"BUTTON",t!("Отмена","Cancel", fa: "لغو", ar: "إلغاء الأمر",ja:"キャンセル",pt:"Cancelar",zh:"取消", es: "Cancelar",tw:"取消", uk: "Скасувати", de: "Abbrechen", pl: "Anuluj"),button);
+    add(NATIVE,"BUTTON",t!("Диалог Windows","Windows dialog", fa: "پنجرهٔ محاوره‌ای ویندوز", ar: "مربع حوار Windows",ja:"Windows ダイアログ",pt:"Diálogo do Windows",zh:"Windows 对话框", es: "Diálogo de Windows",tw:"Windows 對話方塊", uk: "Діалог Windows", de: "Windows-Dialog", pl: "Okno systemu Windows"),button);
     if !style().light() {
         for id in [LIST, TYPES] { SetWindowTheme(GetDlgItem(h,id),windows_sys::core::w!("DarkMode_Explorer"),null()); }
     }
@@ -201,7 +201,7 @@ pub(crate) unsafe fn refresh(h: HWND,v:&View,filters:&[(&str,&str)]) {
     SendMessageW(list,LB_SETCURSEL,usize::MAX,0);
     SendMessageW(list,LB_SETCOUNT,count,0);
     InvalidateRect(list,null(),1);
-    SetDlgItemTextW(h,STATUS,w(&format!("{}  ·  {count}",t!("Элементы","Items", ar: "العناصر",ja:"項目",pt:"Itens",zh:"项目", es: "Elementos",tw:"項目", uk: "Елементи", de: "Elemente", pl: "Elementy"))).as_ptr());
+    SetDlgItemTextW(h,STATUS,w(&format!("{}  ·  {count}",t!("Элементы","Items", fa: "موارد", ar: "العناصر",ja:"項目",pt:"Itens",zh:"项目", es: "Elementos",tw:"項目", uk: "Елементи", de: "Elemente", pl: "Elementy"))).as_ptr());
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

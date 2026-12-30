@@ -36,7 +36,7 @@ impl Drop for FolderWatch {
 
 /// Generated title of a blank items sheet at 1-based tab position `n`, shared by "+", the New sheet menu item and
 /// conversion of a folder mirror back to an ordinary storage sheet.
-pub(crate) fn default_sheet_title(n: usize) -> String { format!("{} {}", t!("Вкладка", "Fence", de: "Fence", zh: "收纳格", es: "Valla", tw: "收納格", pl: "Zagroda"), n) }
+pub(crate) fn default_sheet_title(n: usize) -> String { format!("{} {}", t!("Вкладка", "Fence", fa: "گروه میز کار", de: "Fence", zh: "收纳格", es: "Valla", tw: "收納格", pl: "Zagroda"), n) }
 
 /// Default tab title for a newly mapped folder: its own final path component (e.g. `示例资料`), so the mirror is
 /// recognizable without the user renaming the blank sheet first. Drive roots have no file name and keep the title.

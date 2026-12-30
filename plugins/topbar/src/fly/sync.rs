@@ -119,7 +119,7 @@ pub(super) unsafe fn deliver_reads(hw: HWND, k: Kind) {
                     let msg = if want {
                         tf!(
                             "Не удалось подключить «{}»",
-                            "Could not connect \"{}\"", ar: "تعذر الاتصال بـ\"{}\"",
+                            "Could not connect \"{}\"", fa: "اتصال به «{}» ممکن نبود", ar: "تعذر الاتصال بـ\"{}\"",
                             ja: "「{}」に接続できませんでした",
                             pt: "Não foi possível conectar \"{}\"",
                             zh: "无法连接“{}”",
@@ -133,7 +133,7 @@ pub(super) unsafe fn deliver_reads(hw: HWND, k: Kind) {
                     } else {
                         tf!(
                             "Не удалось отключить «{}»",
-                            "Could not disconnect \"{}\"", ar: "تعذر قطع اتصال \"{}\"",
+                            "Could not disconnect \"{}\"", fa: "قطع اتصال «{}» ممکن نبود", ar: "تعذر قطع اتصال \"{}\"",
                             ja: "「{}」を切断できませんでした",
                             pt: "Não foi possível desconectar \"{}\"",
                             zh: "无法断开“{}”",

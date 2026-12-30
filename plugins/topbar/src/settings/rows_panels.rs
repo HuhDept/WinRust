@@ -29,7 +29,7 @@ pub(super) unsafe fn rows() -> Vec<Row> {
     let mut out = vec![
         head(t!(
             "Дополнительные панели",
-            "Extra panels",
+            "Extra panels", fa: "پنل‌های اضافی",
             ar: "لوحات إضافية",
             ja: "追加パネル",
             pt: "Painéis extras",
@@ -47,7 +47,7 @@ pub(super) unsafe fn rows() -> Vec<Row> {
         Row::new(
             t!(
                 "Дополнительные панели на других краях этого монитора со своими модулями.",
-                "Additional panels on other edges of this monitor, each with its own modules.",
+                "Additional panels on other edges of this monitor, each with its own modules.", fa: "پنل‌های اضافی در لبه‌های دیگر این نمایشگر قرار می‌گیرند و هرکدام ماژول‌های خودشان را دارند.",
                 ar: "لوحات إضافية على حواف أخرى من هذه الشاشة، لكل منها وحداتها الخاصة.",
                 ja: "同じモニターの別の端に表示する追加パネルです。モジュールを個別に選べます。",
                 pt: "Painéis extras em outras bordas deste monitor, cada um com seus módulos.",
@@ -78,7 +78,7 @@ pub(super) unsafe fn rows() -> Vec<Row> {
         let num = idx + 1;
         let edge_label = tf!(
             "Панель {} · край",
-            "Panel {} edge",
+            "Panel {} edge", fa: "لبهٔ پنل {}",
             ar: "حافة اللوحة {}",
             ja: "パネル {} の位置",
             pt: "Borda do painel {}",
@@ -113,7 +113,7 @@ pub(super) unsafe fn rows() -> Vec<Row> {
             out.push(Row::new(
                 t!(
                     "Совпадает с основной панелью: выберите другой край",
-                    "Matches the main bar: pick another edge",
+                    "Matches the main bar: pick another edge", fa: "این لبه با نوار اصلی مشترک است. لبهٔ دیگری را انتخاب کنید",
                     ar: "يطابق الشريط الرئيسي: اختر حافة أخرى",
                     ja: "メインバーと同じ端です。別の端を選んでください",
                     pt: "Igual à barra principal: escolha outra borda",
@@ -135,7 +135,7 @@ pub(super) unsafe fn rows() -> Vec<Row> {
 
         let enabled_label = tf!(
             "Панель {} включена",
-            "Panel {} enabled",
+            "Panel {} enabled", fa: "فعال‌سازی پنل {}",
             ar: "تفعيل اللوحة {}",
             ja: "パネル {} を有効にする",
             pt: "Painel {} ativado",
@@ -157,7 +157,7 @@ pub(super) unsafe fn rows() -> Vec<Row> {
             let m = panel.modules;
             let prefix = tf!(
                 "Панель {}",
-                "Panel {}",
+                "Panel {}", fa: "پنل {}",
                 ar: "اللوحة {}",
                 ja: "パネル {}",
                 pt: "Painel {}",
@@ -174,20 +174,20 @@ pub(super) unsafe fn rows() -> Vec<Row> {
                 num
             );
             let mod_label = |name: &str| format!("{prefix} · {name}");
-            out.push(toggle(mod_label(t!("Кнопка «Пуск»", "Start button", ar: "زر ابدأ", ja: "スタート ボタン", pt: "Botão Iniciar", zh: "开始按钮", cs: "Tlačítko Start", es: "Botón Inicio", de: "Start-Schaltfläche", fr: "Bouton Démarrer", tr: "Başlat düğmesi", tw: "「開始」按鈕", ko: "시작 단추", uk: "Кнопка «Пуск»", pl: "Przycisk Start")), m.start, move || update_panel(idx, |p| p.modules.start = !p.modules.start)));
-            out.push(toggle(mod_label(t!("Закреплённые приложения", "Pinned apps", ar: "التطبيقات المثبّتة", ja: "ピン留めアプリ", pt: "Aplicativos fixados", zh: "固定应用", cs: "Připnuté aplikace", es: "Aplicaciones ancladas", de: "Angeheftete Apps", fr: "Applications épinglées", tr: "Sabitlenmiş uygulamalar", tw: "釘選應用程式", ko: "고정된 앱", uk: "Закріплені програми", pl: "Przypięte aplikacje")), m.pins, move || update_panel(idx, |p| p.modules.pins = !p.modules.pins)));
-            out.push(toggle(mod_label(t!("Открытые окна", "Open windows", ar: "النوافذ المفتوحة", ja: "開いているウィンドウ", pt: "Janelas abertas", zh: "打开的窗口", cs: "Otevřená okna", es: "Ventanas abiertas", de: "Geöffnete Fenster", fr: "Fenêtres ouvertes", tr: "Açık pencereler", tw: "開啟的視窗", ko: "열린 창", uk: "Відкриті вікна", pl: "Otwarte okna")), m.windows, move || update_panel(idx, |p| p.modules.windows = !p.modules.windows)));
-            out.push(toggle(mod_label(t!("Поиск", "Search", ar: "البحث", ja: "検索", pt: "Pesquisar", zh: "搜索", cs: "Hledat", es: "Buscar", de: "Suche", fr: "Rechercher", tr: "Ara", tw: "搜尋", ko: "검색", uk: "Пошук", pl: "Wyszukiwanie")), m.search, move || update_panel(idx, |p| p.modules.search = !p.modules.search)));
-            out.push(toggle(mod_label(t!("Трей и системные значки", "Tray and system icons", ar: "علبة النظام والأيقونات", ja: "トレイとシステムアイコン", pt: "Bandeja e ícones do sistema", zh: "托盘与系统图标", cs: "Oznamovací oblast a ikony systému", es: "Bandeja e iconos del sistema", de: "Infobereich und Systemsymbole", fr: "Zone de notification et icônes système", tr: "Tepsi ve sistem simgeleri", tw: "系統匣與系統圖示", ko: "트레이 및 시스템 아이콘", uk: "Трей і системні значки", pl: "Zasobnik i ikony systemowe")), m.tray, move || update_panel(idx, |p| p.modules.tray = !p.modules.tray)));
-            out.push(toggle(mod_label(t!("Часы", "Clock", ar: "الساعة", ja: "時計", pt: "Relógio", zh: "时钟", cs: "Hodiny", es: "Reloj", de: "Uhr", fr: "Horloge", tr: "Saat", tw: "時鐘", ko: "시계", uk: "Годинник", pl: "Zegar")), m.clock, move || update_panel(idx, |p| p.modules.clock = !p.modules.clock)));
+            out.push(toggle(mod_label(t!("Кнопка «Пуск»", "Start button", fa: "دکمهٔ شروع", ar: "زر ابدأ", ja: "スタート ボタン", pt: "Botão Iniciar", zh: "开始按钮", cs: "Tlačítko Start", es: "Botón Inicio", de: "Start-Schaltfläche", fr: "Bouton Démarrer", tr: "Başlat düğmesi", tw: "「開始」按鈕", ko: "시작 단추", uk: "Кнопка «Пуск»", pl: "Przycisk Start")), m.start, move || update_panel(idx, |p| p.modules.start = !p.modules.start)));
+            out.push(toggle(mod_label(t!("Закреплённые приложения", "Pinned apps", fa: "برنامه‌های سنجاق‌شده", ar: "التطبيقات المثبّتة", ja: "ピン留めアプリ", pt: "Aplicativos fixados", zh: "固定应用", cs: "Připnuté aplikace", es: "Aplicaciones ancladas", de: "Angeheftete Apps", fr: "Applications épinglées", tr: "Sabitlenmiş uygulamalar", tw: "釘選應用程式", ko: "고정된 앱", uk: "Закріплені програми", pl: "Przypięte aplikacje")), m.pins, move || update_panel(idx, |p| p.modules.pins = !p.modules.pins)));
+            out.push(toggle(mod_label(t!("Открытые окна", "Open windows", fa: "پنجره‌های باز", ar: "النوافذ المفتوحة", ja: "開いているウィンドウ", pt: "Janelas abertas", zh: "打开的窗口", cs: "Otevřená okna", es: "Ventanas abiertas", de: "Geöffnete Fenster", fr: "Fenêtres ouvertes", tr: "Açık pencereler", tw: "開啟的視窗", ko: "열린 창", uk: "Відкриті вікна", pl: "Otwarte okna")), m.windows, move || update_panel(idx, |p| p.modules.windows = !p.modules.windows)));
+            out.push(toggle(mod_label(t!("Поиск", "Search", fa: "جست‌وجو", ar: "البحث", ja: "検索", pt: "Pesquisar", zh: "搜索", cs: "Hledat", es: "Buscar", de: "Suche", fr: "Rechercher", tr: "Ara", tw: "搜尋", ko: "검색", uk: "Пошук", pl: "Wyszukiwanie")), m.search, move || update_panel(idx, |p| p.modules.search = !p.modules.search)));
+            out.push(toggle(mod_label(t!("Трей и системные значки", "Tray and system icons", fa: "ناحیهٔ اعلان و نمادهای سیستم", ar: "علبة النظام والأيقونات", ja: "トレイとシステムアイコン", pt: "Bandeja e ícones do sistema", zh: "托盘与系统图标", cs: "Oznamovací oblast a ikony systému", es: "Bandeja e iconos del sistema", de: "Infobereich und Systemsymbole", fr: "Zone de notification et icônes système", tr: "Tepsi ve sistem simgeleri", tw: "系統匣與系統圖示", ko: "트레이 및 시스템 아이콘", uk: "Трей і системні значки", pl: "Zasobnik i ikony systemowe")), m.tray, move || update_panel(idx, |p| p.modules.tray = !p.modules.tray)));
+            out.push(toggle(mod_label(t!("Часы", "Clock", fa: "ساعت", ar: "الساعة", ja: "時計", pt: "Relógio", zh: "时钟", cs: "Hodiny", es: "Reloj", de: "Uhr", fr: "Horloge", tr: "Saat", tw: "時鐘", ko: "시계", uk: "Годинник", pl: "Zegar")), m.clock, move || update_panel(idx, |p| p.modules.clock = !p.modules.clock)));
             if !panel.edge.is_vert() {
-                out.push(toggle(mod_label(t!("Виджеты", "Widgets", ar: "الأدوات المصغّرة", ja: "ウィジェット", pt: "Widgets", zh: "小组件", cs: "Widgety", es: "Widgets", de: "Widgets", fr: "Widgets", tr: "Araçlar", tw: "小工具", ko: "위젯", uk: "Віджети", pl: "Widżety")), m.widgets, move || update_panel(idx, |p| p.modules.widgets = !p.modules.widgets)));
+                out.push(toggle(mod_label(t!("Виджеты", "Widgets", fa: "ویجت‌ها", ar: "الأدوات المصغّرة", ja: "ウィジェット", pt: "Widgets", zh: "小组件", cs: "Widgety", es: "Widgets", de: "Widgets", fr: "Widgets", tr: "Araçlar", tw: "小工具", ko: "위젯", uk: "Віджети", pl: "Widżety")), m.widgets, move || update_panel(idx, |p| p.modules.widgets = !p.modules.widgets)));
             }
         }
 
         let remove_label = tf!(
             "Удалить панель {}",
-            "Remove panel {}",
+            "Remove panel {}", fa: "حذف پنل {}",
             ar: "إزالة اللوحة {}",
             ja: "パネル {} を削除",
             pt: "Remover painel {}",
@@ -220,7 +220,7 @@ pub(super) unsafe fn rows() -> Vec<Row> {
         out.push(Row::new(
             t!(
                 "Добавить дополнительную панель",
-                "Add extra panel",
+                "Add extra panel", fa: "افزودن پنل اضافی",
                 ar: "إضافة لوحة إضافية",
                 ja: "追加パネルを増やす",
                 pt: "Adicionar painel extra",

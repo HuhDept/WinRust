@@ -28,7 +28,7 @@ pub(crate) fn parse_import_args(args: &[String]) -> Option<ImportArgs> {
 
 fn usage_text() -> String {
     t!("Использование: rust-explorer --import-fences <файл> [--preview]",
-       "Usage: rust-explorer --import-fences <file> [--preview]",
+       "Usage: rust-explorer --import-fences <file> [--preview]", fa: "کاربرد: rust-explorer --import-fences <file> [--preview]",
        ar: "الاستخدام: rust-explorer --import-fences <ملف> [--preview]",
        ja: "使い方: rust-explorer --import-fences <ファイル> [--preview]",
        pt: "Uso: rust-explorer --import-fences <arquivo> [--preview]",
@@ -47,7 +47,7 @@ fn usage_text() -> String {
 fn preview_line(p: &Preview) -> String {
     let (fences, tabs, items, matched, unmatched) = (p.fences.len(), p.tabs, p.items, p.matched, p.unmatched.len());
     tf!("Предпросмотр файла-источника: групп {fences}, вкладок {tabs}, элементов {items}; найдено {matched}, не найдено {unmatched}. Файл не изменён.",
-        "Preview of the source file: {fences} fences, {tabs} tabs, {items} items; {matched} matched, {unmatched} unmatched. Nothing was written.",
+        "Preview of the source file: {fences} fences, {tabs} tabs, {items} items; {matched} matched, {unmatched} unmatched. Nothing was written.", fa: "پیش‌نمایش فایل مبدأ: {fences} گروه، {tabs} زبانه و {items} مورد. {matched} مورد مطابق و {unmatched} مورد بدون تطابق. چیزی ذخیره نشد.",
         ar: "معاينة ملف المصدر: {fences} مجموعات، {tabs} علامات تبويب، {items} عناصر؛ تمت مطابقة {matched}، غير مطابق {unmatched}. لم يُكتب أي شيء.",
         ja: "ソースファイルのプレビュー: フェンス {fences}、タブ {tabs}、項目 {items}、一致 {matched}、不一致 {unmatched}。何も書き込まれていません。",
         pt: "Pré-visualização do arquivo de origem: {fences} grupos, {tabs} abas, {items} itens; {matched} encontrados, {unmatched} não encontrados. Nada foi gravado.",
@@ -66,7 +66,7 @@ fn preview_line(p: &Preview) -> String {
 fn applied_line(a: &Added) -> String {
     let (fences, tabs, items) = (a.fences, a.tabs, a.items);
     tf!("Импортировано: новых групп {fences}, вкладок {tabs}, элементов {items}.",
-        "Imported: {fences} new fences, {tabs} tabs, {items} items.",
+        "Imported: {fences} new fences, {tabs} tabs, {items} items.", fa: "وارد شد: {fences} گروه جدید، {tabs} زبانه و {items} مورد.",
         ar: "تم الاستيراد: {fences} مجموعات جديدة، {tabs} علامات تبويب، {items} عناصر.",
         ja: "インポートしました: 新しいフェンス {fences}、タブ {tabs}、項目 {items}。",
         pt: "Importado: {fences} grupos novos, {tabs} abas, {items} itens.",
@@ -84,7 +84,7 @@ fn applied_line(a: &Added) -> String {
 
 fn desktop_running_text() -> String {
     t!("Рабочий стол WinRust запущен. Закройте его или выйдите из системы и войдите снова, затем повторите импорт — fences.txt не изменён.",
-      "The WinRust desktop is running. Close it or sign out and back in, then repeat the import; fences.txt was not changed.",
+      "The WinRust desktop is running. Close it or sign out and back in, then repeat the import; fences.txt was not changed.", fa: "میز کار WinRust در حال اجراست. آن را ببندید یا از حساب خارج شوید و دوباره وارد شوید، سپس ورود داده را تکرار کنید. فایل fences.txt تغییر نکرده است.",
       ar: "سطح مكتب WinRust قيد التشغيل. أغلقه أو سجّل الخروج ثم الدخول مجددًا ثم أعد الاستيراد؛ لم يتغير fences.txt.",
       ja: "WinRust デスクトップが実行中です。閉じるか、サインアウトして再度サインインしてからインポートをやり直してください。fences.txt は変更されていません。",
       pt: "A área de trabalho do WinRust está em execução. Feche-a ou saia e entre novamente e repita a importação; fences.txt não foi alterado.",
@@ -103,7 +103,7 @@ fn desktop_running_text() -> String {
 fn unmatched_line(u: &Unmatched) -> String {
     let (group, sheet, item) = (&u.group, &u.sheet, &u.item);
     tf!("Не найдено: группа «{group}», вкладка «{sheet}»: {item} — файл не тронут",
-        "Unmatched: fence \"{group}\", tab \"{sheet}\": {item} (file left untouched)",
+        "Unmatched: fence \"{group}\", tab \"{sheet}\": {item} (file left untouched)", fa: "بدون تطابق: گروه \"{group}\"، زبانهٔ \"{sheet}\": {item} (فایل دست‌نخورده باقی ماند)",
         ar: "غير مطابق: المجموعة \"{group}\"، علامة التبويب \"{sheet}\": {item} (لم يُمس الملف)",
         ja: "不一致: フェンス「{group}」、タブ「{sheet}」: {item}（ファイルは変更していません）",
         pt: "Não encontrado: grupo \"{group}\", aba \"{sheet}\": {item} (arquivo não alterado)",
@@ -121,7 +121,7 @@ fn unmatched_line(u: &Unmatched) -> String {
 
 fn desktop_names_unavailable() -> String {
     t!("Папки рабочего стола недоступны (сбой COM или системных папок)",
-      "Desktop folders are unavailable (COM or known folders failed)",
+      "Desktop folders are unavailable (COM or known folders failed)", fa: "پوشه‌های میز کار در دسترس نیستند (خطا در COM یا پوشه‌های شناخته‌شده)",
       ar: "مجلدات سطح المكتب غير متاحة (فشل COM أو المجلدات المعروفة)",
       ja: "デスクトップ フォルダーを取得できません（COM または既知のフォルダーの失敗）",
       pt: "As pastas da área de trabalho não estão disponíveis (falha de COM ou pastas conhecidas)",
@@ -139,7 +139,7 @@ fn desktop_names_unavailable() -> String {
 
 fn desktop_dirs_unreadable() -> String {
     t!("Не удалось прочитать ни папку рабочего стола пользователя, ни общую папку рабочего стола",
-      "Neither the user nor the public desktop folder can be read",
+      "Neither the user nor the public desktop folder can be read", fa: "پوشهٔ میز کار کاربر و پوشهٔ میز کار عمومی قابل خواندن نیستند",
       ar: "تعذرت قراءة مجلد سطح مكتب المستخدم ولا مجلد سطح المكتب العام",
       ja: "ユーザーのデスクトップ フォルダーもパブリック デスクトップ フォルダーも読み取れません",
       pt: "Não foi possível ler a pasta da área de trabalho do usuário nem a pública",

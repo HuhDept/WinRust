@@ -14,9 +14,10 @@ def placeholders(value):
     return sorted(re.findall(r'(?<!\\u){[^{}]*}', value))
 
 
-def check():
+def check(tag='tw'):
+    language = {'tw': 'ZhTw', 'fa': 'Fa'}[tag]
     tables = (ROOT / 'common/src/tables.rs').read_text(encoding='utf-8')
-    section = tables.split('Lang::ZhTw => match en {')[1].split('_ => return None')[0]
+    section = tables.split('Lang::' + language + ' => match en {')[1].split('_ => return None')[0]
     keys = set(re.findall(r'^\s*(' + STRING + r') => "[^"]+', section, re.M))
     launcher = (ROOT / 'src/main.rs').read_text(encoding='utf-8')
     bar_hints = re.findall(STRING, next(line for line in launcher.splitlines() if 'Desktop hotkeys' in line))
@@ -26,7 +27,7 @@ def check():
         yield 'The virtual desktop shortcut descriptions do not match the default Win+Ctrl+number.'
     menus = (ROOT / 'common/src/barmenu.rs').read_text(encoding='utf-8')
     if not any(m[2] == '"Remove Windows junk (irreversible)"' and
-               all(term in dict(ARM.findall(m[3])).get('tw', '') for term in ('應用程式', '無法復原'))
+               all(term in dict(ARM.findall(m[3])).get(tag, '') for term in (('應用程式', '無法復原') if tag == 'tw' else ('حذف', 'برگشت‌ناپذیر')))
                for m in CALL.finditer(menus)):
         yield 'The purge command must warn about irreversible app removal.'
     for key in ('Text file', 'Media file'):
@@ -34,12 +35,14 @@ def check():
             yield f'Missing file association label: {key}'
     data = (ROOT / 'plugins/rtaskmgr-win32/src/data/hints.rs').read_text(encoding='utf-8')
     disk = next(m for m in CALL.finditer(data) if 'The disk responds slowly' in m[2])
-    if '{:.0} ms' not in dict(ARM.findall(disk[3])).get('tw', '').split('%')[0]:
+    unit = 'ms' if tag == 'tw' else 'میلی‌ثانیه'
+    if f'{{:.0}} {unit}' not in re.split('[%٪]', dict(ARM.findall(disk[3])).get(tag, ''))[0]:
         yield 'Disk response time must precede the busy percentage.'
     actions = (ROOT / 'common/src/shortcuts/catalog.rs').read_text(encoding='utf-8').split('actions! {', 1)[1].split('\n}', 1)[0]
+    slot = 6 if tag == 'tw' else 14
     for row in actions.splitlines():
         fields = re.findall(STRING, row)
-        if fields and (len(fields) < 7 or fields[6] == '""'):
+        if fields and (len(fields) <= slot or fields[slot] == '""'):
             yield f'Missing inline shortcut translation for {fields[0]}'
     # (start marker, end marker, index of English string per row)
     groups = {
@@ -72,7 +75,7 @@ def check():
         'topbar/src/pins.rs': ['Added to Start: {}', 'Already in Start'],
     }.items():
         source = (ROOT / 'plugins' / file).read_text(encoding='utf-8')
-        translated = {m[2] for m in CALL.finditer(source) if 'tw' in dict(ARM.findall(m[3]))}
+        translated = {m[2] for m in CALL.finditer(source) if tag in dict(ARM.findall(m[3]))}
         for label in labels:
             if f'"{label}"' not in translated:
                 yield f'{file}: missing translation for {label}'
@@ -89,18 +92,18 @@ def check():
                 if source[source.rfind('\n', 0, match.start()) + 1:match.start()].lstrip().startswith('//'):
                     continue
                 en = match[2]
-                tw = dict(ARM.findall(match[3])).get('tw')
+                translation = dict(ARM.findall(match[3])).get(tag)
                 line = source.count('\n', 0, match.start()) + 1
-                if not tw or tw == '""':
-                    yield f'{name}:{line} missing tw: {en}'
-                elif placeholders(en) != placeholders(tw):
-                    yield f'{name}:{line} format mismatch: {en} / {tw}'
-                elif en.split(r'\t')[1:] != tw.split(r'\t')[1:]:
-                    yield f'{name}:{line} shortcut mismatch: {en} / {tw}'
+                if not translation or translation == '""':
+                    yield f'{name}:{line} missing {tag}: {en}'
+                elif placeholders(en) != placeholders(translation):
+                    yield f'{name}:{line} format mismatch: {en} / {translation}'
+                elif en.split(r'\t')[1:] != translation.split(r'\t')[1:]:
+                    yield f'{name}:{line} shortcut mismatch: {en} / {translation}'
 
 
 if __name__ == '__main__':
-    errors = list(check())
+    errors = [f'{tag}: {error}' for tag in ('tw', 'fa') for error in check(tag)]
     for error in errors:
         print(error)
     print(f'{len(errors)} translation errors')

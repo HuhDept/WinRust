@@ -67,6 +67,7 @@ pub(super) unsafe fn spinner(dc: HDC, b: RECT, color: u32, angle: f32) {
     if GdipCreateFromHDC(dc, &mut g) != 0 || g.is_null() {
         return;
     }
+    winrust_common::style::mirror_gdip(dc, g);
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
     let mut pen: *mut GpPen = null_mut();
     GdipCreatePen1(0xFF00_0000 | (color & 255) << 16 | (color & 0xFF00) | (color >> 16 & 255), sc(2) as f32, UnitPixel, &mut pen);

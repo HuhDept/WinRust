@@ -145,7 +145,7 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
             if (lp & 0xFFFF) as u32 == HTCLIENT {
                 let mut pt: POINT = std::mem::zeroed();
                 GetCursorPos(&mut pt);
-                ScreenToClient(h, &mut pt);
+                windows_sys::Win32::Graphics::Gdi::MapWindowPoints(std::ptr::null_mut(), h, &mut pt, 1);
                 if NAV_DRAG.get().is_some() || nav_on_grip(h, pt.x) {
                     SetCursor(LoadCursorW(ptr::null_mut(), IDC_SIZEWE));
                     return 1;
@@ -197,7 +197,7 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
             if let Some((i, _, true)) = NAVDRAG.get() {
                 // the rows moved under a dragged item: its gap follows (the wheel gives screen coordinates)
                 let mut pt = POINT { x, y };
-                ScreenToClient(h, &mut pt);
+                windows_sys::Win32::Graphics::Gdi::MapWindowPoints(std::ptr::null_mut(), h, &mut pt, 1);
                 NAVGAP.set(in_pane(h, pt.x, pt.y).then(|| drag_range(i).map(|r| drag_gap(pt.y, r))).flatten());
                 InvalidateRect(h, ptr::null(), 0);
             }
@@ -217,7 +217,7 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
             if NAV_DRAG.get().is_none() && !nav_on_grip(h, x) && !nav_bar::hit(h, x) {
                 if let Some((i, path)) = nav_at(y).filter(|(_, p)| !command_row(p)) {
                     let mut at = POINT { x, y };
-                    ClientToScreen(h, &mut at);
+                    windows_sys::Win32::Graphics::Gdi::MapWindowPoints(h, std::ptr::null_mut(), &mut at, 1);
                     crate::nav_menu(GetParent(h), path, (FIRST_PIN..FIRST_PIN + PIN_COUNT.get()).contains(&i), i, at);
                 }
             }

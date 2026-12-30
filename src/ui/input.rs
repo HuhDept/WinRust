@@ -2,11 +2,17 @@
 use super::*;
 use winrust_common::scrollbar::Press;
 
+pub(crate) fn logical_x(x: f32, width: f32, rtl: bool) -> f32 {
+    if rtl { width - 1.0 - x } else { x }
+}
+
+/// Clickable thing under the cursor (ID_*). While a panel is up only its buttons count; while a job runs nothing does.
 pub(crate) unsafe fn hit(hwnd: HWND, lp: isize) -> Option<usize> {
     let (x, y) = ((lp & 0xFFFF) as i16 as f32, ((lp >> 16) & 0xFFFF) as i16 as f32);
     let mut rc: RECT = zeroed();
     let s = scale();
     GetClientRect(hwnd, &mut rc);
+    let x = logical_x(x, rc.right as f32, winrust_common::lang().is_rtl());
     let w = rc.right as f32 / s;
     let inside = |b: Box4| x >= b[0] * s && x <= b[2] * s && y >= b[1] * s && y <= b[3] * s;
     if let Some(i) = SETTINGS.get() {
@@ -159,7 +165,7 @@ pub(crate) unsafe fn click(hwnd: HWND, id: usize) {
         (0, ID_TRY) => {
             match env::current_exe().and_then(|e| Command::new(e).arg("try").spawn()) {
                 Ok(_) => { ShowWindow(hwnd, SW_MINIMIZE); }
-                Err(e) => *MSG.lock().unwrap() = (tf!("Ошибка: {e}", "Error: {e}", ar: "خطأ: {e}", ja: "エラー: {e}", pt: "Erro: {e}", zh: "错误：{e}", es: "Error: {e}", de: "Fehler: {e}", fr: "Erreur : {e}", tr: "Hata: {e}", tw: "錯誤：{e}", uk: "Помилка: {e}", pl: "Błąd: {e}"), false),
+                Err(e) => *MSG.lock().unwrap() = (tf!("Ошибка: {e}", "Error: {e}", fa: "خطا: {e}", ar: "خطأ: {e}", ja: "エラー: {e}", pt: "Erro: {e}", zh: "错误：{e}", es: "Error: {e}", de: "Fehler: {e}", fr: "Erreur : {e}", tr: "Hata: {e}", tw: "錯誤：{e}", uk: "Помилка: {e}", pl: "Błąd: {e}"), false),
             }
             repaint();
         }
@@ -290,4 +296,20 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         _ => return DefWindowProcW(hwnd, msg, wp, lp),
     }
     0
+}
+
+#[cfg(test)]
+mod rtl_tests {
+    use super::logical_x;
+
+    #[test]
+    fn client_pixels_and_captured_pointer_positions_round_trip() {
+        for w in [1010.0, 1263.0, 2020.0] {
+            for x in [-1.0, 0.0, 12.0, w - 1.0, w] {
+                assert_eq!(logical_x(x, w, false), x);
+                assert_eq!(logical_x(logical_x(x, w, true), w, true), x);
+            }
+            assert_eq!(logical_x(0.0, w, true), w - 1.0);
+        }
+    }
 }

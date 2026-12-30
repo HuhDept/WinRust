@@ -8,13 +8,13 @@ unsafe fn power_menu_at(hw: HWND, mut at: POINT, open: impl FnOnce(i32)) {
     let bar = crate::second::bars().into_iter().map(|(b, _)| b).find(|&b| !crate::second::is_extra(b) && MonitorFromWindow(b, MONITOR_DEFAULTTONEAREST) == monitor);
     match bar {
         Some(bar) => {
-            crate::second::at_monitor(bar, || ClientToScreen(hw, &mut at));
+            crate::second::at_monitor(bar, || { windows_sys::Win32::Graphics::Gdi::MapWindowPoints(hw, std::ptr::null_mut(), &mut at, 1); });
             let anchor = if vert() { at.y } else { at.x };
             open(anchor);
             move_menu(anchor, bar, at_top());
         }
         None => {
-            ClientToScreen(hw, &mut at);
+            windows_sys::Win32::Graphics::Gdi::MapWindowPoints(hw, std::ptr::null_mut(), &mut at, 1);
             open(if vert() { at.y } else { at.x });
         }
     }

@@ -103,8 +103,8 @@ pub(super) unsafe fn append(m: HMENU) {
             menu::item(sub, FIRST + i, "", label, now.index() == i);
         }
         menu::sep(sub);
-        menu::item(sub, LAST, "", t!("Сегодня / Вчера", "Today / Yesterday", ar: "اليوم / أمس", ja: "今日 / 昨日", pt: "Hoje / Ontem", zh: "今天 / 昨天", cs: "Dnes / Včera", es: "Hoy / Ayer", de: "Heute / Gestern", fr: "Aujourd’hui / Hier", tr: "Bugün / Dün", tw: "今天 / 昨天", ko: "오늘 / 어제", uk: "Сьогодні / Вчора", pl: "Dzisiaj / Wczoraj"), now.relative());
-        menu::submenu(m, "\u{E787}", t!("Формат даты", "Date format", ar: "تنسيق التاريخ", ja: "日付の形式", pt: "Formato de data", zh: "日期格式", cs: "Formát data", es: "Formato de fecha", de: "Datumsformat", fr: "Format de date", tr: "Tarih biçimi", tw: "日期格式", ko: "날짜 형식", uk: "Формат дати", pl: "Format daty"), sub);
+        menu::item(sub, LAST, "", t!("Сегодня / Вчера", "Today / Yesterday", fa: "امروز / دیروز", ar: "اليوم / أمس", ja: "今日 / 昨日", pt: "Hoje / Ontem", zh: "今天 / 昨天", cs: "Dnes / Včera", es: "Hoy / Ayer", de: "Heute / Gestern", fr: "Aujourd’hui / Hier", tr: "Bugün / Dün", tw: "今天 / 昨天", ko: "오늘 / 어제", uk: "Сьогодні / Вчора", pl: "Dzisiaj / Wczoraj"), now.relative());
+        menu::submenu(m, "\u{E787}", t!("Формат даты", "Date format", fa: "قالب تاریخ", ar: "تنسيق التاريخ", ja: "日付の形式", pt: "Formato de data", zh: "日期格式", cs: "Formát data", es: "Formato de fecha", de: "Datumsformat", fr: "Format de date", tr: "Tarih biçimi", tw: "日期格式", ko: "날짜 형식", uk: "Формат дати", pl: "Format daty"), sub);
     }
 }
 

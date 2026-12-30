@@ -12,7 +12,7 @@ use super::*;
 use windows::{
     Win32::{
         Foundation::{POINT, POINTL, HWND},
-        Graphics::Gdi::ScreenToClient,
+        Graphics::Gdi::MapWindowPoints,
         System::{
             Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, DVASPECT_CONTENT, FORMATETC, IDataObject, STGMEDIUM, TYMED_HGLOBAL},
             Ole::{CF_HDROP, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_MOVE, DROPEFFECT_NONE, IDropTarget, IDropTarget_Impl, OleInitialize, RegisterDragDrop, ReleaseStgMedium, RevokeDragDrop},

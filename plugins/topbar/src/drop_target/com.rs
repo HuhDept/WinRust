@@ -41,7 +41,7 @@ unsafe fn hit_at(bar: HWND, pt: &POINTL) -> i32 {
         return second::button_at_cursor(bar.0);
     }
     let mut p = POINT { x: pt.x, y: pt.y };
-    let _ = ScreenToClient(bar, &mut p); // BOOL: 0 when the window is gone; the next drag asks again
+    MapWindowPoints(None, Some(bar), std::slice::from_mut(&mut p));
     hit(bar.0, p.x, p.y)
 }
 

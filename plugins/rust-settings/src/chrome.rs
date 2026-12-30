@@ -65,7 +65,7 @@ unsafe fn hit(hwnd: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             return def;
         }
         let mut pt = POINT { x: lp as i16 as i32, y: (lp >> 16) as i16 as i32 };
-        ScreenToClient(hwnd, &mut pt);
+        windows_sys::Win32::Graphics::Gdi::MapWindowPoints(std::ptr::null_mut(), hwnd, &mut pt, 1);
         let mut rc: RECT = std::mem::zeroed();
         GetClientRect(hwnd, &mut rc);
         let zoomed = IsZoomed(hwnd) != 0;

@@ -34,6 +34,7 @@ struct TextFrame {
 
 mod caret;
 mod frame;
+mod physical;
 mod runs;
 pub use caret::{caret_x, hit_test_x};
 pub use frame::{begin_text_frame, finish_text_frame, flush_text_frame};
@@ -69,7 +70,8 @@ unsafe fn gdi_fallback(dc: HDC, text: &str, mut r: RECT, color: u32, flags: u32)
     let w: Vec<u16> = text.encode_utf16().chain([0]).collect();
     unsafe {
         SetTextColor(dc, color);
-        DrawTextW(dc, w.as_ptr(), -1, &mut r, flags);
+        let direction = if super::rtl_text(text) { windows_sys::Win32::Graphics::Gdi::DT_RTLREADING } else { 0 };
+        DrawTextW(dc, w.as_ptr(), -1, &mut r, flags | direction);
     }
 }
 
@@ -98,22 +100,23 @@ pub unsafe fn draw_text_clipped(
     if text.is_empty() || r.right <= r.left || r.bottom <= r.top || clip.right <= clip.left || clip.bottom <= clip.top {
         return true;
     }
+    let mirror = unsafe { physical::axis(dc) };
     let Some(spec) = (unsafe { active_font(dc) }) else {
-        unsafe { gdi_fallback(dc, text, r, color, flags) };
+        unsafe { physical::fallback(dc, text, r, clip, color, flags) };
         return false;
     };
     let parsed = parse_flags(flags);
-    let key = FormatKey::new(spec, parsed);
+    let key = physical::format(FormatKey::new(spec, parsed, text), mirror);
     let premul = is_premultiplied();
     let (cr, cg, cb) = colorref_to_rgb(color);
     let d2d_col = D2D1_COLOR_F { r: cr, g: cg, b: cb, a: 1.0 };
-    let wrc = WRECT { left: clip.left, top: clip.top, right: clip.right, bottom: clip.bottom };
-    let dr = D2D_RECT_F {
+    let wrc = physical::bounds(clip, mirror);
+    let dr = physical::rect(D2D_RECT_F {
         left: (r.left - clip.left) as f32,
         top: (r.top - clip.top) as f32,
         right: (r.right - clip.left) as f32,
         bottom: (r.bottom - clip.top) as f32,
-    };
+    }, mirror.map(|_| (clip.right - clip.left) as f32));
     let opts = draw_options(parsed.no_clip);
 
     let ok = with_engine(|slot| {
@@ -145,13 +148,14 @@ pub unsafe fn draw_text_clipped(
             if visible.right > visible.left && visible.bottom > visible.top {
                 frame.labels.push(Label {
                     font: unsafe { GetCurrentObject(dc, OBJ_FONT as u32) }, area: r, rgb: color, style: flags,
-                    rect: D2D_RECT_F { left: r.left as _, top: r.top as _, right: r.right as _, bottom: r.bottom as _ },
-                    clip: visible, color: d2d_col, format: fmt.clone(), flags: opts, text: text.encode_utf16().collect(),
+                    rect: physical::rect(D2D_RECT_F { left: r.left as _, top: r.top as _, right: r.right as _, bottom: r.bottom as _ }, mirror),
+                    clip: physical::rect(visible, mirror), color: d2d_col, format: fmt.clone(), flags: opts, text: text.encode_utf16().collect(),
                 });
             }
             true
         }) { return true; }
         let utf16: Vec<u16> = text.encode_utf16().collect();
+        let Some(_layout) = (unsafe { physical::bind(dc, mirror) }) else { return false };
         if unsafe { rt.BindDC(WHDC(dc as _), &wrc) }.is_err() {
             *slot = None;
             return false;
@@ -169,7 +173,7 @@ pub unsafe fn draw_text_clipped(
     });
 
     if !ok {
-        unsafe { gdi_fallback(dc, text, r, color, flags) };
+        unsafe { physical::fallback(dc, text, r, clip, color, flags) };
     }
     ok
 }
@@ -185,7 +189,7 @@ pub unsafe fn measure_text(dc: HDC, text: &str, max_w: i32, flags: u32) -> (i32,
     }
     let parsed = parse_flags(flags);
     let measured = unsafe { active_font(dc) }.and_then(|spec| {
-        let key = FormatKey::new(spec, parsed);
+        let key = FormatKey::new(spec, parsed, text);
         let utf16: Vec<u16> = text.encode_utf16().collect();
         let mw = if max_w > 0 && parsed.word_break { max_w as f32 } else { 100_000.0 };
         with_engine(|slot| {

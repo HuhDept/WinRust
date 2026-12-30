@@ -117,7 +117,7 @@ pub(crate) fn available_version_for(
     transport: &impl ReleaseTransport,
 ) -> Result<Option<String>, String> {
     let m = fetch_manifest(base, work, key, transport)?;
-    let parse = |v: &str| ver(v).ok_or_else(|| tf!("Неверная версия: {v}", "Invalid version: {v}", ar: "إصدار غير صالح: {v}", tw: "無法辨識版本 {v}", uk: "Неправильна версія: {v}", es: "Versión no válida: {v}", de: "Ungültige Version: {v}", pl: "Nieprawidłowa wersja: {v}"));
+    let parse = |v: &str| ver(v).ok_or_else(|| tf!("Неверная версия: {v}", "Invalid version: {v}", fa: "نسخهٔ نامعتبر: {v}", ar: "إصدار غير صالح: {v}", tw: "無法辨識版本 {v}", uk: "Неправильна версія: {v}", es: "Versión no válida: {v}", de: "Ungültige Version: {v}", pl: "Nieprawidłowa wersja: {v}"));
     let (mv, cv) = (parse(&m.version)?, parse(current_ver)?);
     let ok = if allow_equal { mv >= cv } else { mv > cv };
     Ok(ok.then_some(m.version))
@@ -160,7 +160,7 @@ pub(crate) fn check_release_with_policy(
 ) -> Result<String, String> {
     let m = fetch_manifest(cfg.base, cfg.work, cfg.key, transport)?;
     if cfg.approved.is_some_and(|v| v != m.version) {
-        return Err(winrust_common::t!("Версия изменилась. Проверьте снова.", "Release changed. Check again.", ar: "تغيّر الإصدار. تحقق مرة أخرى.", tw: "可用的版本已變更，請重新檢查更新。", uk: "Версія змінилася. Перевірте ще раз.", es: "La versión publicada cambió. Compruebe de nuevo.", de: "Die Version hat sich geändert. Bitte erneut prüfen.", pl: "Wydanie się zmieniło. Sprawdź ponownie.").into());
+        return Err(winrust_common::t!("Версия изменилась. Проверьте снова.", "Release changed. Check again.", fa: "نسخهٔ منتشرشده تغییر کرد. دوباره بررسی کنید.", ar: "تغيّر الإصدار. تحقق مرة أخرى.", tw: "可用的版本已變更，請重新檢查更新。", uk: "Версія змінилася. Перевірте ще раз.", es: "La versión publicada cambió. Compruebe de nuevo.", de: "Die Version hat sich geändert. Bitte erneut prüfen.", pl: "Wydanie się zmieniło. Sprawdź ponownie.").into());
     }
     // Only a newer release replaces anything: an older signed manifest is a rollback attack, an equal one would
     // overwrite a local build of the same version. Explicit Stable restore bypasses only this version gate;
@@ -173,7 +173,7 @@ pub(crate) fn check_release_with_policy(
     if !explicit_restore {
         match version_action(&new_v, recorded.as_deref(), cfg.running_own) {
             VersionAction::Rollback => {
-                return Err(tf!("{}: релиз старше установленного, отказ", "{}: older than the installed release, refused", ar: "{}: أقدم من الإصدار المثبّت، رُفض", ja: "{}: インストール済みのリリースより古いため拒否しました", pt: "{}: mais antiga que a versão instalada, recusada", zh: "{}：比已安装的版本旧，已拒绝", es: "{}: es anterior a la versión instalada, rechazada", de: "{}: Version älter als die installierte, abgelehnt", fr: "{} : version antérieure à celle installée, mise à jour refusée", tr: "{}: kurulu sürümden eski; reddedildi", tw: "{}：版本舊於目前已安裝的發行版本，已拒絕", uk: "{}: реліз старіший за встановлений, відмова", pl: "{}: starsze niż zainstalowane wydanie, odrzucono", m.version));
+                return Err(tf!("{}: релиз старше установленного, отказ", "{}: older than the installed release, refused", fa: "{}: از نسخهٔ نصب‌شده قدیمی‌تر است و پذیرفته نشد", ar: "{}: أقدم من الإصدار المثبّت، رُفض", ja: "{}: インストール済みのリリースより古いため拒否しました", pt: "{}: mais antiga que a versão instalada, recusada", zh: "{}：比已安装的版本旧，已拒绝", es: "{}: es anterior a la versión instalada, rechazada", de: "{}: Version älter als die installierte, abgelehnt", fr: "{} : version antérieure à celle installée, mise à jour refusée", tr: "{}: kurulu sürümden eski; reddedildi", tw: "{}：版本舊於目前已安裝的發行版本，已拒絕", uk: "{}: реліз старіший за встановлений, відмова", pl: "{}: starsze niż zainstalowane wydanie, odrzucono", m.version));
             }
             VersionAction::UpToDate => {
                 let wait_replaces_dev = wait_baseline.is_some_and(|b| {
@@ -209,7 +209,7 @@ pub(crate) fn check_release_with_policy(
         // GitHub turns spaces in asset names into dots
         let got = transport.fetch(&format!("{}/download/{}/{}", cfg.base, m.version, name.replace(' ', ".")), &tmp).and_then(|_| {
             let b = fs::read(&tmp).map_err(|e| e.to_string())?;
-            if sha256_hex(&b) == *sha { Ok(()) } else { Err(tf!("{name}: хеш не совпадает с манифестом", "{name}: hash does not match the manifest", ar: "{name}: لا تتطابق البصمة مع البيان", ja: "{name}: ハッシュがマニフェストと一致しません", pt: "{name}: o hash não corresponde ao manifesto", zh: "{name}：哈希与清单不匹配", es: "{name}: el hash no coincide con el manifiesto", de: "{name}: Hash stimmt nicht mit dem Manifest überein", fr: "{name} : le hachage ne correspond pas au manifeste", tr: "{name}: hash değeri manifestoyla uyuşmuyor", tw: "{name}：雜湊值與資訊清單不符", uk: "{name}: хеш не збігається з маніфестом", pl: "{name}: suma kontrolna nie zgadza się z manifestem")) }
+            if sha256_hex(&b) == *sha { Ok(()) } else { Err(tf!("{name}: хеш не совпадает с манифестом", "{name}: hash does not match the manifest", fa: "{name}: هش با فهرست مشخصات مطابقت ندارد", ar: "{name}: لا تتطابق البصمة مع البيان", ja: "{name}: ハッシュがマニフェストと一致しません", pt: "{name}: o hash não corresponde ao manifesto", zh: "{name}：哈希与清单不匹配", es: "{name}: el hash no coincide con el manifiesto", de: "{name}: Hash stimmt nicht mit dem Manifest überein", fr: "{name} : le hachage ne correspond pas au manifeste", tr: "{name}: hash değeri manifestoyla uyuşmuyor", tw: "{name}：雜湊值與資訊清單不符", uk: "{name}: хеш не збігається з маніфестом", pl: "{name}: suma kontrolna nie zgadza się z manifestem")) }
         });
         match got.and_then(|_| apply_targets(&tmp, &stale, place_missing)) {
             Ok(()) => done.push(name.as_str()),
@@ -219,7 +219,7 @@ pub(crate) fn check_release_with_policy(
     if done.is_empty() && !errs.is_empty() {
         return Err(format!("{}: {}", m.version, errs.join("; ")));
     }
-    let msg = if done.is_empty() { winrust_common::install::up_to_date(&m.version) } else { tf!("{}: обновлено {}", "{}: updated {}", ar: "{}: حُدّث {}", ja: "{}: {} を更新しました", pt: "{}: atualizado {}", zh: "{}：已更新 {}", es: "{}: actualizado {}", de: "{}: {} aktualisiert", fr: "{} : {} mis à jour", tr: "{}: {} güncellendi", tw: "{}：已更新 {}", uk: "{}: оновлено {}", pl: "{}: zaktualizowano {}", m.version, done.join(", ")) };
+    let msg = if done.is_empty() { winrust_common::install::up_to_date(&m.version) } else { tf!("{}: обновлено {}", "{}: updated {}", fa: "{}: به‌روزرسانی شد {}", ar: "{}: حُدّث {}", ja: "{}: {} を更新しました", pt: "{}: atualizado {}", zh: "{}：已更新 {}", es: "{}: actualizado {}", de: "{}: {} aktualisiert", fr: "{} : {} mis à jour", tr: "{}: {} güncellendi", tw: "{}：已更新 {}", uk: "{}: оновлено {}", pl: "{}: zaktualizowano {}", m.version, done.join(", ")) };
     if errs.is_empty() {
         // Record the previous release in plugins.txt before advancing version.txt so an interrupted first Stage 2
         // does not leave plugins.txt missing and make installed_version() report the new launcher version (#3314).
@@ -279,7 +279,7 @@ pub(crate) fn apply_embedded(
         Some(Err(e)) => errs.push(e.clone()),
         _ => {}
     }
-    let msg = if done.is_empty() { String::new() } else { tf!("{own}: обновлено {}", "{own}: updated {}", ar: "{own}: حُدّث {}", ja: "{own}: {} を更新しました", pt: "{own}: atualizado {}", zh: "{own}：已更新 {}", es: "{own}: actualizado {}", de: "{own}: {} aktualisiert", fr: "{own} : {} mis à jour", tr: "{own}: {} güncellendi", tw: "{own}：已更新 {}", uk: "{own}: оновлено {}", pl: "{own}: zaktualizowano {}", done.join(", ")) };
+    let msg = if done.is_empty() { String::new() } else { tf!("{own}: обновлено {}", "{own}: updated {}", fa: "{own}: به‌روز شد {}", ar: "{own}: حُدّث {}", ja: "{own}: {} を更新しました", pt: "{own}: atualizado {}", zh: "{own}：已更新 {}", es: "{own}: actualizado {}", de: "{own}: {} aktualisiert", fr: "{own} : {} mis à jour", tr: "{own}: {} güncellendi", tw: "{own}：已更新 {}", uk: "{own}: оновлено {}", pl: "{own}: zaktualizowano {}", done.join(", ")) };
     if errs.is_empty() {
         if widget.is_some() { // else the next run looks again
             if let Err(e) = write_markers() {

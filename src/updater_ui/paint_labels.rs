@@ -1,15 +1,15 @@
 pub(super) fn fmt_age(secs: Option<u64>) -> String {
     let Some(ts) = secs else {
-        return t!("Не проверялось", "Never checked", ar: "لم يُتحقق قط", ja: "未確認", pt: "Nunca verificado", zh: "从未检查", cs: "Dosud nekontrolováno", es: "Nunca comprobado", de: "Nie geprüft", fr: "Jamais vérifié", tr: "Hiç denetlenmedi", tw: "從未檢查", ko: "확인한 적 없음", uk: "Ще не перевірялося", pl: "Nigdy nie sprawdzano").into();
+        return t!("Не проверялось", "Never checked", fa: "هرگز بررسی نشده", ar: "لم يُتحقق قط", ja: "未確認", pt: "Nunca verificado", zh: "从未检查", cs: "Dosud nekontrolováno", es: "Nunca comprobado", de: "Nie geprüft", fr: "Jamais vérifié", tr: "Hiç denetlenmedi", tw: "從未檢查", ko: "확인한 적 없음", uk: "Ще не перевірялося", pl: "Nigdy nie sprawdzano").into();
     };
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(ts, |d| d.as_secs());
     let diff = now.saturating_sub(ts);
     if diff < 60 {
-        t!("только что", "just now", ar: "الآن", ja: "たった今", pt: "agora mesmo", zh: "刚刚", cs: "právě teď", es: "justo ahora", de: "gerade eben", fr: "à l’instant", tr: "az önce", tw: "剛剛", ko: "방금", uk: "щойно", pl: "przed chwilą").into()
+        t!("только что", "just now", fa: "همین حالا", ar: "الآن", ja: "たった今", pt: "agora mesmo", zh: "刚刚", cs: "právě teď", es: "justo ahora", de: "gerade eben", fr: "à l’instant", tr: "az önce", tw: "剛剛", ko: "방금", uk: "щойно", pl: "przed chwilą").into()
     } else if diff < 3600 {
-        tf!("{} мин назад", "{} min ago", ar: "قبل {} دقيقة", ja: "{} 分前", pt: "há {} min", zh: "{} 分钟前", cs: "před {} min", es: "hace {} min", de: "vor {} Min.", fr: "il y a {} min", tr: "{} dk önce", tw: "{} 分鐘前", ko: "{}분 전", uk: "{} хв тому", pl: "{} min temu", diff / 60)
+        tf!("{} мин назад", "{} min ago", fa: "{} دقیقه پیش", ar: "قبل {} دقيقة", ja: "{} 分前", pt: "há {} min", zh: "{} 分钟前", cs: "před {} min", es: "hace {} min", de: "vor {} Min.", fr: "il y a {} min", tr: "{} dk önce", tw: "{} 分鐘前", ko: "{}분 전", uk: "{} хв тому", pl: "{} min temu", diff / 60)
     } else {
-        tf!("{} ч назад", "{} hr ago", ar: "قبل {} ساعة", ja: "{} 時間前", pt: "há {} h", zh: "{} 小时前", cs: "před {} h", es: "hace {} h", de: "vor {} Std.", fr: "il y a {} h", tr: "{} sa önce", tw: "{} 小時前", ko: "{}시간 전", uk: "{} год тому", pl: "{} godz. temu", diff / 3600)
+        tf!("{} ч назад", "{} hr ago", fa: "{} ساعت پیش", ar: "قبل {} ساعة", ja: "{} 時間前", pt: "há {} h", zh: "{} 小时前", cs: "před {} h", es: "hace {} h", de: "vor {} Std.", fr: "il y a {} h", tr: "{} sa önce", tw: "{} 小時前", ko: "{}시간 전", uk: "{} год тому", pl: "{} godz. temu", diff / 3600)
     }
 }
 
@@ -17,7 +17,7 @@ pub(crate) fn restart_banner(count: usize) -> String {
     if count == 1 {
         t!(
             "1 приложение нужно перезапустить, чтобы применить обновление. Выберите ниже или нажмите «Перезапустить все».",
-            "1 running app needs to restart to apply the update. Select it below or click Restart all.", ar: "يحتاج تطبيق واحد قيد التشغيل إلى إعادة التشغيل لتطبيق التحديث. حدّده أدناه أو انقر على إعادة تشغيل الكل.",
+            "1 running app needs to restart to apply the update. Select it below or click Restart all.", fa: "برای اعمال به‌روزرسانی باید یک برنامهٔ در حال اجرا دوباره راه‌اندازی شود. آن را در پایین انتخاب کنید یا «راه‌اندازی دوبارهٔ همه» را بزنید.", ar: "يحتاج تطبيق واحد قيد التشغيل إلى إعادة التشغيل لتطبيق التحديث. حدّده أدناه أو انقر على إعادة تشغيل الكل.",
             ja: "更新を適用するには、実行中のアプリ 1 件の再起動が必要です。下で選択するか「すべて再起動」を押してください。",
             pt: "1 app em execução precisa reiniciar para aplicar a atualização. Selecione abaixo ou clique em Reiniciar tudo.",
             zh: "有 1 个正在运行的应用需要重启以应用更新。请在下方选择或点击“全部重启”。",
@@ -31,7 +31,7 @@ pub(crate) fn restart_banner(count: usize) -> String {
     } else {
         tf!(
             "Нужно перезапустить приложений: {count}, чтобы применить обновление. Выберите ниже или нажмите «Перезапустить все».",
-            "{count} running apps need to restart to apply the update. Select which to restart below or click Restart all.", ar: "تحتاج {count} تطبيقات قيد التشغيل إلى إعادة التشغيل لتطبيق التحديث. حدّد ما تريد إعادة تشغيله أدناه أو انقر على إعادة تشغيل الكل.",
+            "{count} running apps need to restart to apply the update. Select which to restart below or click Restart all.", fa: "برای اعمال به‌روزرسانی باید {count} برنامهٔ در حال اجرا دوباره راه‌اندازی شوند. برنامه‌ها را در پایین انتخاب کنید یا «راه‌اندازی دوبارهٔ همه» را بزنید.", ar: "تحتاج {count} تطبيقات قيد التشغيل إلى إعادة التشغيل لتطبيق التحديث. حدّد ما تريد إعادة تشغيله أدناه أو انقر على إعادة تشغيل الكل.",
             ja: "更新を適用するには、実行中のアプリ {count} 件の再起動が必要です。下で選択するか「すべて再起動」を押してください。",
             pt: "{count} apps em execução precisam reiniciar para aplicar a atualização. Escolha abaixo ou clique em Reiniciar tudo.",
             zh: "有 {count} 个正在运行的应用需要重启以应用更新。请在下方选择或点击“全部重启”。",
