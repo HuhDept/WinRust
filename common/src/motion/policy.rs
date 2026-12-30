@@ -116,7 +116,7 @@ impl MotionPolicy {
         }
     }
 
-    const fn classic_instant() -> Self {
+    pub const fn classic_instant() -> Self {
         let zero = MotionSpec { duration_ms: 0, easing: Easing::StepEnd };
         Self {
             control_state: zero,

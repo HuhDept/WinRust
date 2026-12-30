@@ -225,11 +225,14 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
         toggle(tr!("topbar.start_as_a_grid_like_windows_11"), crate::start_prefs::grid(), tb(|| flip(Opt::StartGrid))),
         toggle(tr!("topbar.two_column_start_like_windows_7"), crate::start_win7(), tb(|| {
             let cur_win7 = crate::start_win7();
+            crate::set_opt(Opt::StartWin7, 0);
+            crate::set_opt(Opt::StartMetro, 0);
             let _ = st::try_update_overrides(|o| preset_rows::toggle_start_win7_override(o, cur_win7));
             st::broadcast();
         })).hint(if crate::win7() { tr!("topbar.on_with_the_windows_7_style") } else { "" }),
         toggle(t!("Пуск в стиле Metro, как в Windows 8.1", "Metro Start, like Windows 8.1", ar: "قائمة ابدأ بأسلوب Metro، مثل Windows 8.1", ja: "Metro スタートメニュー (Windows 8.1 風)", pt: "Iniciar Metro, como no Windows 8.1", zh: "Metro 开始菜单，如同 Windows 8.1", cs: "Start Metro, jako ve Windows 8.1", es: "Inicio Metro, como en Windows 8.1", de: "Metro-Startmenü, wie Windows 8.1", fr: "Démarrer Metro, comme Windows 8.1", tr: "Windows 8.1 gibi Metro Başlat", tw: "Metro「開始」功能表，如同 Windows 8.1", ko: "Windows 8.1 스타일 Metro 시작 메뉴", uk: "Пуск у стилі Metro, як у Windows 8.1", pl: "Menu Start Metro, jak w Windows 8.1"), crate::start_metro(), tb(|| {
             let next = if crate::start_metro() { st::StartMenuKind::Win11 } else { st::StartMenuKind::Metro };
+            crate::set_opt(Opt::StartWin7, 0);
             let _ = st::try_update_overrides(|o| o.start_mode = Some(next));
             crate::set_opt(Opt::StartMetro, u32::from(next == st::StartMenuKind::Metro));
             st::broadcast();
@@ -237,6 +240,7 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
         toggle(t!("Пуск Metro на весь экран", "Metro Start fullscreen", ar: "قائمة ابدأ Metro بملء الشاشة", ja: "Metro スタートを全画面表示", pt: "Iniciar Metro em tela cheia", zh: "全屏 Metro 开始菜单", cs: "Start Metro na celou obrazovku", es: "Inicio Metro a pantalla completa", de: "Metro-Startmenü im Vollbild", fr: "Démarrer Metro en plein écran", tr: "Tam ekran Metro Başlat", tw: "全螢幕 Metro「開始」功能表", ko: "Metro 시작 메뉴 전체 화면", uk: "Пуск Metro на весь екран", pl: "Menu Start Metro na pełnym ekranie"), crate::start_metro_full(), tb(|| {
             let was_metro = crate::start_metro();
             if !was_metro {
+                crate::set_opt(Opt::StartWin7, 0);
                 let _ = st::try_update_overrides(|o| o.start_mode = Some(st::StartMenuKind::Metro));
                 crate::set_opt(Opt::StartMetro, 1);
             }

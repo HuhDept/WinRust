@@ -35,7 +35,9 @@ pub(super) fn colors() -> [u32; 8] {
     if let Some((at, c)) = *kept
         && at.elapsed().as_millis() < 1000 { return c; }
     let c = read_colors();
+    let changed = kept.is_none_or(|(_, prev)| prev != c);
     *kept = Some((Instant::now(), c));
+    if changed { super::overrides_io::bump_overrides_gen(); }
     c
 }
 

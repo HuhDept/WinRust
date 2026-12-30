@@ -262,7 +262,10 @@ impl UserOverrides {
 
     /// Returns `true` when at least one theme property override is set.
     pub fn has_property_overrides(&self) -> bool {
-        *self != Self { keep_overrides_on_preset_switch: self.keep_overrides_on_preset_switch, ..Self::default() }
+        let mut normalized = self.clone();
+        normalized.keep_overrides_on_preset_switch = false;
+        super::overrides::codec::normalize_domains(&mut normalized);
+        normalized != Self::default()
     }
 }
 

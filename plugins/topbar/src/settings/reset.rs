@@ -15,8 +15,10 @@ pub(super) unsafe fn reset_section(h: HWND, s: usize) {
     match s {
         0 => {
             st::Theme { name: String::new(), style: Style::Normal, colors: [u32::MAX; 8], opacity: 100 }.apply();
+            let _ = st::try_reset_overrides_to_preset();
             crate::set_opt(Opt::PreviewGlass, 1);
-            off!(Opt::DimIdle, Opt::DimStrength, Opt::DimDelay, Opt::FlatBar, Opt::OpaqueMaximized, Opt::ClickThroughGaps, Opt::NoTrayLine);
+            off!(Opt::DimIdle, Opt::DimStrength, Opt::DimDelay, Opt::FlatBar, Opt::OpaqueMaximized, Opt::ClickThroughGaps, Opt::NoTrayLine, Opt::StartWin7, Opt::StartMetro, Opt::StartMetroFull);
+            st::broadcast();
             relook(false);
             second::invalidate();
         }
@@ -102,6 +104,8 @@ pub(super) unsafe fn reset_everything() {
     clock_format::reset();
     preferences::reset();
     i18n::style::reset_all();
+    let _ = i18n::style::try_set_keep_overrides_on_preset_switch(false);
+    let _ = i18n::style::try_reset_overrides_to_preset();
     crate::OPTS.iter().for_each(|o| crate::set_opt(o.0, 0));
     crate::paint::start_icon::clear();
     crate::barmon::set_chosen("");

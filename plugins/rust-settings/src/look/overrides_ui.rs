@@ -244,6 +244,14 @@ pub(crate) fn toggle_keep_overrides() {
     }
 }
 
+fn clear_legacy_start_flags() {
+    if let Some(d) = std::env::var_os("APPDATA").map(std::path::PathBuf::from) {
+        let _ = std::fs::remove_file(d.join("topbar-start-win7.txt"));
+        let _ = std::fs::remove_file(d.join("topbar-start-metro.txt"));
+    }
+    crate::topbar_opts::reload_topbar(0);
+}
+
 pub(crate) fn reset_to_preset() -> bool {
     if !has_any_preset_overrides(&st::user_overrides(), st::custom_colors().is_some()) {
         note(tr!("rust_settings.look.overrides_nothing_to_reset").into());
@@ -253,6 +261,7 @@ pub(crate) fn reset_to_preset() -> bool {
         super::write_denied_note();
         return false;
     }
+    clear_legacy_start_flags();
     st::broadcast();
     note(tr!("rust_settings.look.overrides_restored").into());
     true
@@ -309,6 +318,9 @@ impl PresetOverride {
         if res.is_err() {
             super::write_denied_note();
         } else if ok {
+            if self == StartMenu {
+                clear_legacy_start_flags();
+            }
             st::broadcast();
         }
     }
@@ -386,6 +398,14 @@ mod tests {
         assert!(has_any_preset_overrides(&with_tools, false));
         let with_logo = UserOverrides { start_logo: Some(StartLogoKind::Win7Orb), ..Default::default() };
         assert!(has_any_preset_overrides(&with_logo, false));
+        let empty_domain = UserOverrides {
+            shell: Some(Default::default()),
+            materials: Some(Default::default()),
+            explorer: Some(Default::default()),
+            a11y_media: Some(Default::default()),
+            ..Default::default()
+        };
+        assert!(!has_any_preset_overrides(&empty_domain, false));
     }
 
     #[test]

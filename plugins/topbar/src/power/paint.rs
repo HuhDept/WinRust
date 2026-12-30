@@ -31,10 +31,10 @@ pub(crate) unsafe fn paint_power(dc: HDC, l: &Layout, hot: i32, f_glyph: HFONT, 
 /// The tools in the Win7 dropdown, in order: the ones switched on in the settings (Search, Task View, Recycle Bin, gear).
 pub(crate) fn tools_keys() -> Vec<i32> {
     let mut v = Vec::new();
-    if opt(Opt::NoSearch) == 0 { v.push(SEARCH); }
-    if opt(Opt::NoTaskView) == 0 { v.push(TASKVIEW); }
+    if crate::search_state().0 { v.push(SEARCH); }
+    if crate::taskview_shown() { v.push(TASKVIEW); }
     if opt(Opt::RecycleBin) != 0 { v.push(TRASH); }
-    if opt(Opt::NoGear) == 0 { v.push(GEAR); }
+    if opt(Opt::NoGear) == 0 && i18n::style::user_overrides().gear_on_bar != Some(false) { v.push(GEAR); }
     v
 }
 

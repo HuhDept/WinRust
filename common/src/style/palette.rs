@@ -1,7 +1,7 @@
 //! Built-in style palettes, custom colour overrides, and colour mixing helpers.
 use super::{
-    Cached, CardAnchor, OnAccentMode, PaletteSource, broadcast, data_file, own, try_set_bar_opacity, windows_looks,
-    write_file,
+    Cached, CardAnchor, OnAccentMode, PaletteSource, broadcast, data_file, own,
+    windows_looks, write_file,
 };
 use std::io;
 
@@ -199,10 +199,12 @@ pub fn set_custom_color(i: usize, c: Option<u32>) {
     let _ = try_set_custom_color(i, c);
 }
 
-/// Back to the style's own colours and opacity.
+/// Back to the style's own colours and opacity (clears custom overrides instead of stamping `100%`).
 pub fn try_reset_custom() -> io::Result<()> {
     save_colors([u32::MAX; 8])?;
-    try_set_bar_opacity(100)
+    super::overrides_io::clear_custom_color_and_opacity_overrides()?;
+    broadcast();
+    Ok(())
 }
 
 pub fn reset_custom() {
@@ -280,6 +282,12 @@ pub fn mix(a: u32, b: u32, t: f32) -> u32 {
 
 /// The White road background over `r`: faceted ivory triangles, a few of them traced in gold.
 /// Does nothing in the other styles. Needs GDI+ started (GdiplusStartup) by the program.
+pub(super) fn refresh_colors_if_stale() {
+    if COLORS.refresh_if_changed(|t| parse_colors(t.unwrap_or_default())) {
+        super::overrides_io::bump_overrides_gen();
+    }
+}
+
 pub(super) fn invalidate_colors() {
     COLORS.invalidate();
     super::scheme::invalidate();
