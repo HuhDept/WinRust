@@ -40,6 +40,8 @@ pub(super) fn opt_vals() -> &'static [std::sync::atomic::AtomicU32; OPTS.len()] 
     OPT_VALS.get_or_init(|| {
         let raw = OPTS.map(|(_, f)| read_opt_file(f));
         let mut vals = raw.map(|v| v.unwrap_or(0));
+        // A missing setting uses the translucent Windows-style preview; retain explicit choices.
+        vals[Opt::PreviewGlass as usize] = raw[Opt::PreviewGlass as usize].unwrap_or(1);
         vals[Opt::IslandRest as usize] = resolve_island_rest(
             raw[Opt::IslandRest as usize],
             raw[Opt::IslandSlim as usize],
@@ -191,7 +193,7 @@ pub(crate) fn set_opt(o: Opt, v: u32) {
         if !bar.is_null() { unsafe { PostMessageW(bar, DIM_CHANGED, 0, 0); } }
     }
     let f = appdata_file(OPTS[o as usize].1);
-    let _ = if v == 0 { winrust_common::user_fs::remove_file(f) } else { winrust_common::user_fs::write(f, v.to_string()) };
+    let _ = if v == 0 && !matches!(o, Opt::PreviewGlass) { winrust_common::user_fs::remove_file(f) } else { winrust_common::user_fs::write(f, v.to_string()) };
     sync_glass_opt(o, v);
     if matches!(o, Opt::NoDeviceBattery) { devbat::on_opt_change(v != 0); }
     if matches!(o, Opt::StartProgram) { start_program::forget(); }
