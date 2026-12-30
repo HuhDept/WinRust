@@ -331,6 +331,10 @@ mod tests {
             use_native_window_frame: Some(true),
             material_tier: Some(MaterialTier::Tier1OpaqueGdi),
             era_variant: Some(EraVariant::Win81Modern),
+            shell: None,
+            materials: None,
+            explorer: None,
+            a11y_media: None,
         };
         let text = serialize_overrides(&full);
         let with_noise = format!("\u{FEFF}# comment\n\nfuture_key=xyz\nbar_opacity=150\n{text}unknown=1\n");
