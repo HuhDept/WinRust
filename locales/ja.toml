@@ -1,0 +1,15 @@
+# WinRust UI locale catalog (ja)
+
+"common.ok" = "OK"
+"common.cancel" = "キャンセル"
+"common.yes" = "はい"
+"common.no" = "いいえ"
+"common.close" = "閉じる"
+"common.save" = "保存"
+"common.apply" = "適用"
+"common.reset" = "リセット"
+"common.search" = "検索"
+"common.settings" = "設定"
+"common.error" = "エラー"
+"common.warning" = "警告"
+"common.input_language" = "入力言語: {}"

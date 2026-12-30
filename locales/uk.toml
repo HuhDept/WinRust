@@ -1,0 +1,15 @@
+# WinRust UI locale catalog (uk)
+
+"common.ok" = "ОК"
+"common.cancel" = "Скасувати"
+"common.yes" = "Так"
+"common.no" = "Ні"
+"common.close" = "Закрити"
+"common.save" = "Зберегти"
+"common.apply" = "Застосувати"
+"common.reset" = "Скинути"
+"common.search" = "Пошук"
+"common.settings" = "Параметри"
+"common.error" = "Помилка"
+"common.warning" = "Попередження"
+"common.input_language" = "Мова введення: {}"

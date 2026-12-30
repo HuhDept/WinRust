@@ -1,0 +1,15 @@
+# WinRust UI locale catalog (ar)
+
+"common.ok" = "موافق"
+"common.cancel" = "إلغاء"
+"common.yes" = "نعم"
+"common.no" = "لا"
+"common.close" = "إغلاق"
+"common.save" = "حفظ"
+"common.apply" = "تطبيق"
+"common.reset" = "إعادة تعيين"
+"common.search" = "بحث"
+"common.settings" = "الإعدادات"
+"common.error" = "خطأ"
+"common.warning" = "تحذير"
+"common.input_language" = "لغة الإدخال: {}"

@@ -1,0 +1,15 @@
+# WinRust UI locale catalog (de)
+
+"common.ok" = "OK"
+"common.cancel" = "Abbrechen"
+"common.yes" = "Ja"
+"common.no" = "Nein"
+"common.close" = "Schließen"
+"common.save" = "Speichern"
+"common.apply" = "Übernehmen"
+"common.reset" = "Zurücksetzen"
+"common.search" = "Suchen"
+"common.settings" = "Einstellungen"
+"common.error" = "Fehler"
+"common.warning" = "Warnung"
+"common.input_language" = "Eingabesprache: {}"

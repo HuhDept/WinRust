@@ -1,0 +1,15 @@
+# WinRust UI locale catalog (zh)
+
+"common.ok" = "确定"
+"common.cancel" = "取消"
+"common.yes" = "是"
+"common.no" = "否"
+"common.close" = "关闭"
+"common.save" = "保存"
+"common.apply" = "应用"
+"common.reset" = "重置"
+"common.search" = "搜索"
+"common.settings" = "设置"
+"common.error" = "错误"
+"common.warning" = "警告"
+"common.input_language" = "输入语言：{}"

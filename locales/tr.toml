@@ -1,0 +1,15 @@
+# WinRust UI locale catalog (tr)
+
+"common.ok" = "Tamam"
+"common.cancel" = "İptal"
+"common.yes" = "Evet"
+"common.no" = "Hayır"
+"common.close" = "Kapat"
+"common.save" = "Kaydet"
+"common.apply" = "Uygula"
+"common.reset" = "Sıfırla"
+"common.search" = "Ara"
+"common.settings" = "Ayarlar"
+"common.error" = "Hata"
+"common.warning" = "Uyarı"
+"common.input_language" = "Giriş dili: {}"

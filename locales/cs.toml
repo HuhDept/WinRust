@@ -1,0 +1,15 @@
+# WinRust UI locale catalog (cs)
+
+"common.ok" = "OK"
+"common.cancel" = "Zrušit"
+"common.yes" = "Ano"
+"common.no" = "Ne"
+"common.close" = "Zavřít"
+"common.save" = "Uložit"
+"common.apply" = "Použít"
+"common.reset" = "Obnovit"
+"common.search" = "Hledat"
+"common.settings" = "Nastavení"
+"common.error" = "Chyba"
+"common.warning" = "Upozornění"
+"common.input_language" = "Jazyk vstupu: {}"
