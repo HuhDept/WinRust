@@ -135,8 +135,22 @@ unsafe fn tile_lbutton_down(h: HWND, wp: WPARAM, pt: POINT, idx: usize) {
             nmlv.ptAction = pt;
             SendMessageW(parent, WM_NOTIFY, id_from, &mut nmlv as *mut _ as isize);
         }
-    } else if collapse_on_click {
-        apply_selection(h, &[idx], idx, Some(idx));
+    } else {
+        if collapse_on_click {
+            apply_selection(h, &[idx], idx, Some(idx));
+        }
+        if crate::actions::single_click() && !ctrl && !shift {
+            let parent = GetParent(h);
+            if !parent.is_null() {
+                let id_from = GetDlgCtrlID(h) as u32 as usize;
+                let mut nm: NMITEMACTIVATE = std::mem::zeroed();
+                nm.hdr = NMHDR { hwndFrom: h, idFrom: id_from, code: LVN_ITEMACTIVATE };
+                nm.iItem = idx as i32;
+                nm.ptAction = pt;
+                if GetKeyState(windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_MENU as i32) < 0 { nm.uKeyFlags = LVKF_ALT; }
+                SendMessageW(parent, WM_NOTIFY, id_from, &mut nm as *mut _ as isize);
+            }
+        }
     }
     if IsWindow(h) != 0 {
         request_render(h);

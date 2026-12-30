@@ -18,6 +18,16 @@ pub(super) fn single_click() -> bool {
     f._bitfield & 0x20 == 0 // fDoubleClickInWebView, the 6th flag
 }
 
+/// Keeps LVS_EX_ONECLICKACTIVATE in sync with Windows' single-click folder option on ShellState changes (#4859).
+pub(crate) fn sync_single_click() {
+    let val = if single_click() { LVS_EX_ONECLICKACTIVATE as isize } else { 0 };
+    ST.with_borrow(|st| {
+        for list in [st.main_list, st.glist] {
+            if !list.is_null() { put(list, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_ONECLICKACTIVATE as usize, val); }
+        }
+    });
+}
+
 pub(super) fn is_pic(p: &std::path::Path) -> bool {
     p.extension().and_then(|e| e.to_str()).is_some_and(|e| ["jpg", "jpeg", "jfif", "png", "bmp", "gif", "tif", "tiff", "webp", "heic", "avif"].contains(&e.to_ascii_lowercase().as_str()))
 }
