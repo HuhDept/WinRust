@@ -327,7 +327,7 @@ mod tests {
     fn dialog_colors_and_backdrop_reflect_each_classic_era_and_native_frame() {
         let xp = dlg_colors(Style::WinXpClassic, false, 96);
         assert_eq!(xp.bg, rgb(0xEC, 0xE9, 0xD8));
-        assert_eq!(xp.window_chrome, ChromeKind::Win98Bevel);
+        assert_eq!(xp.window_chrome, ChromeKind::WinXpLuna);
         assert_eq!(xp.backdrop_request, BackdropRequest::None);
 
         let w7 = dlg_colors(Style::Win7Classic, false, 96);
@@ -368,8 +368,8 @@ mod tests {
         assert_eq!(xp_title.render_policy, TextRenderPolicy::GdiClassic);
         assert_eq!(xp_body.render_policy, TextRenderPolicy::GdiClassic);
         let xp_btn = resolve_dialog_button(&xp, rect, 96, ControlState::Rest, false);
-        assert_eq!(xp_btn.style, ButtonStyle::Bevel98);
-        assert!(xp_btn.bevel_light.is_some() && xp_btn.bevel_dark.is_some());
+        assert_eq!(xp_btn.style, ButtonStyle::Gloss7);
+        assert!(xp_btn.gloss_top_band.is_some());
 
         let w7 = resolve(Style::Win7Classic, &empty, &empty, true);
         let (w7_fam, w7_alpha) = resolve_dialog_type(&w7, TypographyRole::Body, true, |_| true);

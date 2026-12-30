@@ -66,7 +66,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         NOTE.set(String::new());
         CONFIRM.set(-1);
         POWER_MENU.set(false);
-        WIN7_ALL_PROGRAMS.set(false);
+        metro::reset_state();
         close_start_letters();
         OVER.set(None);
         if k == Kind::Cal {
@@ -144,14 +144,14 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         let class = wide("topbar_fly");
         // the macOS style: glass, so not layered (DWM blurs only behind plain windows), and no fade: it is there at once
         let glass = fly_glass(k);
-        // Win7 Aero Start uses a live DWM backdrop + premultiplied scrim: skip LWA_ALPHA so white left pane stays crisp.
-        let win7_aero = k == Kind::Start && crate::start_win7() && win7::uses_aero_backdrop();
         // with Windows' animation effects off the flyout is there opaque at its place at once
-        let animate = !glass && !win7_aero && winrust_common::motion::enabled();
+        let animate = !glass && winrust_common::motion::enabled();
         // Compute geometry and create the flyout in PER_MONITOR_AWARE_V2 at the main bar monitor's live DPI:
         // topbar is system-DPI-aware, so after a live display-scale change barmon::rect() is virtualized while
         // the flyout window itself runs in physical pixels at the new DPI.
         let w7 = (crate::start_win7() || crate::start_xp()) && k == Kind::Start;
+        let metro_start = crate::start_metro() && k == Kind::Start;
+        let metro_full = crate::start_metro_full() && k == Kind::Start;
         let hw = at_main_bar(|mon, sys_mon| {
             let [ml, mt, mr, mb] = mon;
             let (sw, sh) = (mr - ml, mb - mt);
@@ -159,33 +159,42 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             let bar_top_y = if at_top() { mt } else { mb - bh - dock_gap() };
             let room = if vert() { sh - sc(16) } else if at_top() { sh - bh - sc(16) } else { bar_top_y - mt - sc(16) };
             BAR_ROOM.set(room.max(1));
-            let (w, h) = size(k);
-            let (w, h) = (sc(w), sc(h));
-            let x = if vert() {
-                if i18n::style::side() == i18n::style::Side::Left { ml + bh + sc(8) } else { mr - bh - sc(8) - w }
+            let (w, h, x, fy) = if metro_full {
+                let (x, fy, sw, sh, lw, lh) = metro_full_geometry(mon, SCALE.get());
+                metro::set_screen_logical(lw, lh);
+                (sw, sh, x, fy)
             } else {
-                let bx = map_coord(sys_bx, sys_mon[0], sys_mon[2], ml, mr);
-                let br = map_coord(sys_bx + sys_bw, sys_mon[0], sys_mon[2], ml, mr);
-                let bw = (br - bx).max(1);
-                let menu_x = map_coord(MENU_X.get(), sys_mon[0], sys_mon[2], ml, mr) - w / 2;
-                // Win7 Start hugs the screen's left edge; the other flyouts keep their 8 px air.
-                ml + flyout_x(k, w, sw, bx - ml, bw, opens_at_left(k), menu_x - ml, if w7 { 0 } else { sc(8) })
+                metro::set_screen_logical(0, 0);
+                let (lw, lh) = size(k);
+                let (w, h) = (sc(lw), sc(lh));
+                let x = if vert() {
+                    if i18n::style::side() == i18n::style::Side::Left { ml + bh + sc(8) } else { mr - bh - sc(8) - w }
+                } else {
+                    let bx = map_coord(sys_bx, sys_mon[0], sys_mon[2], ml, mr);
+                    let br = map_coord(sys_bx + sys_bw, sys_mon[0], sys_mon[2], ml, mr);
+                    let bw = (br - bx).max(1);
+                    let menu_x = map_coord(MENU_X.get(), sys_mon[0], sys_mon[2], ml, mr) - w / 2;
+                    // Win7 Start hugs the screen's left edge; the other flyouts keep their 8 px air.
+                    ml + flyout_x(k, w, sw, bx - ml, bw, opens_at_left(k), menu_x - ml, if w7 { 0 } else { sc(8) })
+                };
+                // min/max, not clamp: a page taller than the screen (the bar page at 150 %) made clamp panic and the menu never
+                // showed on a side bar (#271)
+                let fy = if vert() && k == Kind::Menu {
+                    let menu_y = map_coord(MENU_X.get(), sys_mon[1], sys_mon[3], mt, mb);
+                    (menu_y - h / 2).min(mb - h - sc(8)).max(mt + sc(8))
+                } else if vert() && k == Kind::Start {
+                    side_start_y(map_coord(sys_start_y, sys_mon[1], sys_mon[3], mt, mb), h, mt, mb, sc(8)) // beside its button (#1641)
+                } else if vert() {
+                    (mb - sc(8) - h).max(mt + sc(8))
+                } else if at_top() {
+                    mt + bh + if w7 { 0 } else { sc(8) }
+                } else {
+                    (bar_top_y - if w7 { 0 } else { sc(8) } - h).max(mt + sc(8))
+                };
+                (w, h, x, fy)
             };
-            // min/max, not clamp: a page taller than the screen (the bar page at 150 %) made clamp panic and the menu never
-            // showed on a side bar (#271)
-            let fy = if vert() && k == Kind::Menu {
-                let menu_y = map_coord(MENU_X.get(), sys_mon[1], sys_mon[3], mt, mb);
-                (menu_y - h / 2).min(mb - h - sc(8)).max(mt + sc(8))
-            } else if vert() && k == Kind::Start {
-                side_start_y(map_coord(sys_start_y, sys_mon[1], sys_mon[3], mt, mb), h, mt, mb, sc(8)) // beside its button (#1641)
-            } else if vert() {
-                (mb - sc(8) - h).max(mt + sc(8))
-            } else if at_top() {
-                mt + bh + if w7 { 0 } else { sc(8) }
-            } else {
-                (bar_top_y - if w7 { 0 } else { sc(8) } - h).max(mt + sc(8))
-            };
-            let hw = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | if glass || win7_aero { 0 } else { WS_EX_LAYERED }, class.as_ptr(), null(), WS_POPUP, x, if animate { fy + sc(14) } else { fy }, w, h, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+            let start_y_pos = if animate && !metro_full { fy + sc(14) } else { fy };
+            let hw = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | if glass { 0 } else { WS_EX_LAYERED }, class.as_ptr(), null(), WS_POPUP, x, start_y_pos, w, h, null_mut(), null_mut(), GetModuleHandleW(null()), null());
             if hw.is_null() { return null_mut(); }
             if quiet {
                 // nothing of it is on screen: the pointer and its wheel go to what is under it
@@ -193,7 +202,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             }
             if glass {
                 crate::mac_glass(hw); // also tells Windows not to round the window: the glass has its own corners
-            } else if !win7_aero {
+            } else {
                 SetLayeredWindowAttributes(hw, 0, if animate { 0 } else { crate::paint::atmosphere::fade(1.0) }, LWA_ALPHA); // starts invisible, anim_step fades it in
             }
             if k == Kind::Start {
@@ -214,11 +223,8 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             ICON_WAIT.set(false);
             if !glass {
                 let d = menus::desktop::current(k).map_or_else(|| rr(winrust_common::style::MENU_CORNER_D), |look| look.diameter(16));
-                let rgn = if w7 { start_region(w, h) } else { CreateRoundRectRgn(0, 0, w + 1, h + 1, d, d) };
+                let rgn = if w7 { start_region(w, h) } else if metro_start { CreateRectRgn(0, 0, w, h) } else { CreateRoundRectRgn(0, 0, w + 1, h + 1, d, d) };
                 SetWindowRgn(hw, rgn, 1);
-            }
-            if k == Kind::Start && crate::start_win7() {
-                win7::sync_backdrop(hw);
             }
             FH.set(hw);
             FLY.set(Some(k));
@@ -253,6 +259,9 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         if activate && !quiet {
             force_fg(hw);
         }
+        if metro_full && !quiet {
+            raise_metro_fullscreen();
+        }
         drop(_old);
         if FH.get() != hw || IsWindow(hw) == 0 { return; }
         if activate && !quiet && GetForegroundWindow() != hw {
@@ -278,6 +287,7 @@ pub(crate) fn move_over_second_pill(bar: HWND, x: i32, top: bool) {
     unsafe {
         at_bar(bar, |b| {
             place_at_bar(Kind::Start, bar, b, top);
+            if crate::start_metro_full() { return; }
             let (w, h) = (sc(size(Kind::Start).0), sc(size(Kind::Start).1));
             // the bar is as wide as its monitor
             let (x, y) = (x.min(b.right - w - sc(8)).max(b.left + sc(8)), FIN.get().1);
