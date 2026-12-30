@@ -8,19 +8,19 @@ fn swap(a: HWND, b: HWND) {
         let at = |w| s.order.iter().position(|o| o.w == w);
         if let (Some(i), Some(j)) = (at(a), at(b)) {
             s.order.swap(i, j);
+            if strip::scrolling(s) {
+                stack::trade_slots(s, i, j);
+            }
         }
     });
 }
 
 /// The other tile the pointer is over, and its place.
 unsafe fn under(w: HWND) -> Option<(HWND, Rect)> {
-    let mut p: POINT = zeroed();
-    if GetCursorPos(&mut p) == 0 {
-        return None;
-    }
+    let (x, y) = pointer()?;
     let open = open_windows();
     let places = STATE.with_borrow(|s| targets(s, &open));
-    places.into_iter().find(|&(o, r)| o != w && p.x >= r[0] && p.x < r[2] && p.y >= r[1] && p.y < r[3])
+    places.into_iter().find(|&(o, r)| o != w && x >= r[0] && x < r[2] && y >= r[1] && y < r[3])
 }
 
 /// The tile the dragged window `w` would take: another tile for a tile; for one that was too big, a tile that holds it.
@@ -41,7 +41,13 @@ pub(crate) unsafe fn under_pointer(w: HWND) -> Option<RECT> {
         return None;
     }
     let _aware = Aware::new();
-    landing(w).map(|(_, [left, top, right, bottom])| RECT { left, top, right, bottom })
+    let to = if owns(w) && STATE.with_borrow(strip::scrolling) {
+        let open = open_windows();
+        STATE.with_borrow(|s| stack::spot(s, &open, w)).map(|s| s.2)
+    } else {
+        landing(w).map(|l| l.1)
+    };
+    to.map(|[left, top, right, bottom]| RECT { left, top, right, bottom })
 }
 
 /// A window that had not fitted is dropped onto a tile that holds it: they trade, the tile's window floats instead.
@@ -52,7 +58,9 @@ pub(crate) unsafe fn adopt(w: HWND) -> bool {
         let i = s.order.iter().position(|o| o.w == other)?;
         let at = s.floating.iter().position(|f| f.0 == w && f.1.is_some())?;
         let win = s.floating.swap_remove(at).1?;
-        let out = std::mem::replace(&mut s.order[i], Win { sent: None, ..win });
+        // it also takes the other one's place in its column
+        let (column, share, part) = (s.order[i].column, s.order[i].share, s.order[i].part);
+        let out = std::mem::replace(&mut s.order[i], Win { sent: None, home: None, column, share, part, ..win });
         let back = (out.w, out.pid, out.before);
         s.floating.push((other, Some(Win { min: [0, 0], ..out })));
         Some(back)
@@ -104,6 +112,10 @@ unsafe fn reshape(s: &mut State, w: HWND, open: &[HWND]) -> Option<Vec<(HWND, Re
     if was[0] < work[0] || was[1] < work[1] || was[2] > work[2] || was[3] > work[3] {
         return None;
     }
+    if strip::scrolling(s) {
+        stack::keep_size(s, open, w, was, visible(w));
+        return Some(targets(s, open));
+    }
     let mut cuts = Vec::new();
     places_and_cuts(s, open, &mut cuts);
     for (node, share) in resized(&cuts, was, visible(w)) {
@@ -150,7 +162,11 @@ pub(crate) unsafe fn follow(w: HWND) -> bool {
 pub(crate) unsafe fn dropped(w: HWND, moved: bool) {
     let _aware = Aware::new();
     if moved || GRAB.get().0 == (0, 0) {
-        if let Some((other, _)) = under(w) {
+        if STATE.with_borrow(strip::scrolling) {
+            let open = open_windows();
+            let spot = STATE.with_borrow(|s| stack::spot(s, &open, w));
+            stack::dropped_on(w, spot.map(|s| (s.0, s.1)));
+        } else if let Some((other, _)) = under(w) {
             swap(w, other);
         }
     } else {
@@ -164,8 +180,26 @@ pub(crate) unsafe fn dropped(w: HWND, moved: bool) {
 /// Focus or move in a direction, from the window in front.
 pub(super) unsafe fn go(dir: Dir, moving: bool) {
     let open = open_windows();
-    let places = STATE.with_borrow(|s| targets(s, &open));
     let front = GetForegroundWindow();
+    let scrolling = STATE.with_borrow(strip::scrolling);
+    if scrolling && let Some(other) = STATE.with_borrow(|s| stack::beside(s, &open, front, dir)) {
+        if moving {
+            match dir {
+                Dir::Left | Dir::Right => STATE.with_borrow_mut(|s| stack::swap_columns(s, front, other)),
+                Dir::Up | Dir::Down => swap(front, other),
+            }
+            relay();
+        } else {
+            bring(other);
+        }
+        return;
+    }
+    let mut places = STATE.with_borrow(|s| targets(s, &open));
+    if scrolling {
+        // past the end of the strip or of the column it goes on to another monitor, to a window that can be seen
+        let (here, screens) = (STATE.with_borrow(|s| row(s, &open, front)), screens());
+        places.retain(|p| p.0 == front || !here.contains(&p.0) && screens.iter().any(|&s| scroll::overlap(p.1, s)));
+    }
     let rects: Vec<Rect> = places.iter().map(|p| p.1).collect();
     let Some(from) = places.iter().position(|p| p.0 == front) else { return };
     let Some(to) = neighbor(&rects, from, dir) else { return };
@@ -178,19 +212,29 @@ pub(super) unsafe fn go(dir: Dir, moving: bool) {
         return; // a maximized window has no tile to trade
     }
     swap(front, other);
+    strip::swap_homes(front, other);
     // sent first: the relayout below asks which monitor each one is heading for
-    put(front, rects[to]);
-    put(other, rects[from]);
+    strip::send(front, rects[to]);
+    strip::send(other, rects[from]);
     relay();
 }
 
 /// The window in front takes the big tile of its monitor; from there it trades with the second one.
 pub(super) unsafe fn promote() {
     let open = open_windows();
-    let places = STATE.with_borrow(|s| targets(s, &open));
     let front = GetForegroundWindow();
-    let Some((screen, ..)) = monitor(front) else { return };
-    let here: Vec<HWND> = places.iter().map(|p| p.0).filter(|&w| monitor(w).is_some_and(|m| m.0 == screen)).collect();
+    if STATE.with_borrow(strip::scrolling) {
+        // the whole column goes to the head of the strip
+        STATE.with_borrow_mut(|s| {
+            let Some((area, columns, c, _)) = stack::find(s, &open, front) else { return };
+            if let Some(rows) = columns.get(if c == 0 { 1 } else { 0 }) {
+                stack::swap_columns(s, front, area.wins[rows[0]].w);
+            }
+        });
+        relay();
+        return;
+    }
+    let here = STATE.with_borrow(|s| row(s, &open, front));
     let Some(at) = here.iter().position(|&w| w == front) else { return };
     let Some(&other) = here.get(if at == 0 { 1 } else { 0 }) else { return };
     swap(front, other);
@@ -202,7 +246,8 @@ pub(super) unsafe fn toggle_float() {
     let tiled = STATE.with_borrow_mut(|s| {
         if let Some(i) = s.floating.iter().position(|f| f.0 == w) {
             if let Some(win) = s.floating.swap_remove(i).1 {
-                s.order.push(Win { sent: None, min: [0, 0], ..win });
+                let column = s.fresh_column();
+                s.order.push(Win { sent: None, min: [0, 0], home: None, column, part: scroll::EVEN, ..win });
             }
             return None;
         }
@@ -245,7 +290,7 @@ pub(crate) unsafe fn settle() {
                 }
             });
         } else {
-            put(w, to);
+            strip::send(w, to);
         }
     }
     if !learned {
@@ -256,17 +301,21 @@ pub(crate) unsafe fn settle() {
     sync(&open);
 }
 
-/// Takes out of the grid the newest window whose tile is still too small for it.
+/// Takes out of the grid (or, stacked, out of its column) the newest window whose tile is still too small for it.
 unsafe fn float_one_that_cannot_fit(open: &[HWND]) -> bool {
     let places = STATE.with_borrow(|s| targets(s, open));
     let out = STATE.with_borrow_mut(|s| {
         let i = s.order.iter().rposition(|o| places.iter().any(|&(w, tile)| w == o.w && !holds(tile, o.min)))?;
+        if stack::leave_if_stacked(s, i) {
+            return Some(None);
+        }
         let o = s.order.remove(i);
         let w = o.w;
         s.floating.push((w, Some(o)));
-        Some((w, s.floating.len() as i32))
+        Some(Some((w, s.floating.len() as i32)))
     });
-    let Some((w, nth)) = out else { return false };
+    let Some(out) = out else { return false };
+    let Some((w, nth)) = out else { return true }; // stays on the strip, in a column of its own
     if let Some((_, work, _)) = monitor(w) {
         let now = visible(w);
         // a step aside for each floating window, so that they do not hide one another

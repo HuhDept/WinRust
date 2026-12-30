@@ -9,6 +9,8 @@ pub(crate) enum Mode {
     Dwindle,
     /// One big window, the rest stacked beside it (below it on a portrait screen).
     Master,
+    /// Columns on a strip that scrolls: `scroll` lays them out, not `tile`.
+    Scroll,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -23,7 +25,7 @@ fn cut(r: Rect, side_by_side: bool, (part, of): (i32, i32), gap: i32) -> (Rect, 
     if side_by_side { ([l, t, end, b], [next, t, rr, b]) } else { ([l, t, rr, end], [l, next, rr, b]) }
 }
 
-fn inset(r: Rect, gap: i32) -> Rect {
+pub(crate) fn inset(r: Rect, gap: i32) -> Rect {
     [r[0] + gap, r[1] + gap, r[2] - gap, r[3] - gap]
 }
 
@@ -45,7 +47,7 @@ pub(crate) fn tile(mode: Mode, area: Rect, min: &[[i32; 2]], gap: i32, ratio: i3
     let (first_plan, others_plan) = cut(rest, beside, (ratio, 100), gap);
     let axis = if beside { 0 } else { 1 };
     let others_need = match mode {
-        Mode::Dwindle => need(others_plan, &min[1..], gap),
+        Mode::Dwindle | Mode::Scroll => need(others_plan, &min[1..], gap),
         Mode::Master => min[1..].iter().fold([0, 0], |a, m| [a[0].max(m[0]), a[1].max(m[1])]),
     };
     let (first, others) = make_room(rest, beside, (first_plan, others_plan), [min[0][axis], others_need[axis]], gap);
@@ -53,7 +55,7 @@ pub(crate) fn tile(mode: Mode, area: Rect, min: &[[i32; 2]], gap: i32, ratio: i3
     out.push(first);
     let mut node = 1;
     match mode {
-        Mode::Dwindle => halve(others_plan, others, &min[1..], gap, shares, &mut node, cuts, &mut out),
+        Mode::Dwindle | Mode::Scroll => halve(others_plan, others, &min[1..], gap, shares, &mut node, cuts, &mut out),
         Mode::Master => {
             let mut stack = others;
             for left in (2..n).rev() {
