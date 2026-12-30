@@ -138,5 +138,7 @@ pub fn reset_all() {
     set_alttab_per_monitor(false);
     let _ = try_set_corners(Corners::Style);
     Theme { name: String::new(), style: Style::Normal, colors: [u32::MAX; 8], opacity: 100 }.apply();
+    let _ = super::try_reset_overrides_to_preset();
+    broadcast();
 }
 

@@ -48,18 +48,29 @@ pub fn theme_for(p: &crate::style::Pal, s: crate::style::Style, custom_bg: Optio
 }
 
 pub fn theme() -> Theme {
-    use crate::style as st;
+    use crate::style::{self as st, CornerMode};
     if let Some(t) = CONTRAST.get() { return t; }
-    let s = st::style();
+    let r = st::resolved();
+    let square = r.corners == CornerMode::Square;
     if let Some(at) = st::atmos::current() {
         let p = at.pal;
         return Theme {
             contrast: false, themed: true, good: at.good, warn: at.warn, bad: at.bad, on_accent: p.bg,
             bg: p.bg, card: at.surface, sep: p.line, accent: p.accent,
-            fg: p.text, dim: p.dim, square: s.square(), light: false,
+            fg: p.text, dim: p.dim, square, light: false,
         }.readable();
     }
-    theme_for(st::pal(), s, st::custom_colors().map(|c| c[0]), st::card())
+    let (good, warn, bad) = (st::GOOD, st::WARN, st::BAD);
+    let p = &r.pal;
+    let custom_bg = st::custom_colors().map(|c| c[0]).filter(|&c| c != u32::MAX);
+    let bg = custom_bg.unwrap_or(p.bg);
+    let up = |t: f32| mix(bg, p.text, t);
+    let accent = if r.light || square { p.accent } else { mix(p.accent, rgb(255, 255, 255), 0.32) };
+    Theme {
+        bg, card: st::card(), sep: up(0.1), accent, fg: p.text,
+        dim: mix(p.dim, p.text, 0.22), square, light: r.light,
+        contrast: false, themed: false, good, warn, bad, on_accent: st::on_accent(),
+    }.readable()
 }
 
 /// A quiet edge in ordinary themes. Keep the system foreground in contrast mode.

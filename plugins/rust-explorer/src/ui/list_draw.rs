@@ -232,7 +232,7 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             SendMessageW(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize);
             let right = fitted::rows_right(list, cr.right);
             let base = listbg();
-            let row_bg = zebra::stripe_bg(base, winrust_common::style::style().light(), zebra::on(), i, hdr);
+            let row_bg = zebra::stripe_bg(base, winrust_common::style::resolved().light, zebra::on(), i, hdr);
             let row_r = rc(0, r.top, cr.right, r.bottom);
             fill_rect_solid(dc, &row_r, row_bg);
             if hdr {

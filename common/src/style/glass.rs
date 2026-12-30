@@ -255,11 +255,19 @@ pub fn glass_cfg() -> GlassCfg {
 pub fn save_glass(cfg: &GlassCfg) -> io::Result<()> {
     write_file("glass.txt", &glass_text(cfg))?;
     GLASS.store(*cfg);
+    super::overrides_io::bump_overrides_gen();
     Ok(())
 }
 
 
+pub(super) fn refresh_glass_if_stale() {
+    if GLASS.refresh_if_changed(|t| parse_glass(t.unwrap_or_default())) {
+        super::overrides_io::bump_overrides_gen();
+    }
+}
+
 pub(super) fn invalidate_glass() {
     GLASS.invalidate();
     DOCK_APPS.invalidate();
+    super::overrides_io::bump_overrides_gen();
 }

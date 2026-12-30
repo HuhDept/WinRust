@@ -105,7 +105,7 @@ pub fn style_browser_list(list: HWND, edit: HWND) {
 
 pub(crate) fn style_list_with_font(list: HWND, body: isize) {
     unsafe {
-        let light = winrust_common::style::style().light(); // the dark scrollbar theme on a light list was #547
+        let light = winrust_common::style::resolved().light; // the dark scrollbar theme on a light list was #547
         SetWindowTheme(list, w(if light { "Explorer" } else { "DarkMode_Explorer" }).as_ptr(), ptr::null());
         let hdr = SendMessageW(list, LVM_GETHEADER, 0, 0) as HWND;
         SetWindowTheme(hdr, w(if light { "ItemsView" } else { "DarkMode_ItemsView" }).as_ptr(), ptr::null());

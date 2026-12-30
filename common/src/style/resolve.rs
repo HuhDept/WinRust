@@ -202,6 +202,12 @@ pub fn resolve_with_ctx(
                     aero = prof.aero_balances;
                     glow = if variant == EraVariant::Win7AeroGlass { 15 } else { 0 };
                 }
+                if user.a11y_media.as_ref().and_then(|a| a.motion_instant)
+                    .or_else(|| saved.a11y_media.as_ref().and_then(|a| a.motion_instant))
+                    == Some(true)
+                {
+                    mot = MotionPolicy::classic_instant();
+                }
                 (p, ext, ts, geo, mot, aero, glow)
             }
         };
@@ -544,6 +550,20 @@ mod tests {
         assert!(empty.is_empty());
         assert!(UserOverrides { keep_overrides_on_preset_switch: true, ..Default::default() }.is_empty());
         assert!(!wall.is_empty());
+
+        // motion_instant collapses animated era motion to 0ms.
+        let instant_ov = UserOverrides {
+            a11y_media: Some(super::super::overrides::A11yMediaOverrides {
+                motion_instant: Some(true),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let r_anim = resolve(Style::Win11Classic, &empty, &empty, true);
+        assert!(r_anim.motion.enter.duration_ms > 0);
+        let r_inst = resolve(Style::Win11Classic, &empty, &instant_ov, true);
+        assert_eq!(r_inst.motion.enter.duration_ms, 0);
+        assert_eq!(r_inst.motion.control_state.duration_ms, 0);
     }
 
     #[test]

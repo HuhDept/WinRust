@@ -156,6 +156,7 @@ pub fn parse_overrides(text: &str) -> UserOverrides {
                 "winxp_cascade" | "xp_cascade" | "winxp-cascade" => Some(StartMenuKind::WinXpCascade),
                 "mac" => Some(StartMenuKind::Mac),
                 "metro" => Some(StartMenuKind::Metro),
+                "win10_hybrid" | "win10-hybrid" => Some(StartMenuKind::Win10Hybrid),
                 _ => o.start_mode,
             },
             "start_logo" => o.start_logo = match v { "win11" => Some(StartLogoKind::Win11), "win8_perspective" => Some(StartLogoKind::Win8Perspective), "win7_orb" => Some(StartLogoKind::Win7Orb), "winxp_pill" => Some(StartLogoKind::WinXpPill), "win98" => Some(StartLogoKind::Win98Flag), "mac" => Some(StartLogoKind::Mac), "terminal" => Some(StartLogoKind::Terminal), "minimal" => Some(StartLogoKind::Minimal), _ => o.start_logo },
@@ -177,9 +178,10 @@ pub fn parse_overrides(text: &str) -> UserOverrides {
                 _ => o.material_tier,
             },
             "era_variant" => o.era_variant = EraVariant::parse(v).or(o.era_variant),
-            _ => {}
+            _ => super::overrides::codec::parse_domain_key(&mut o, k, v),
         }
     }
+    super::overrides::codec::normalize_domains(&mut o);
     o
 }
 
@@ -267,6 +269,7 @@ pub fn serialize_overrides(o: &UserOverrides) -> String {
         });
     }
     if let Some(v) = o.era_variant { kv(&mut s, "era_variant", v.slug()); }
+    super::overrides::codec::serialize_domains(o, &mut s);
     s
 }
 
@@ -439,5 +442,10 @@ mod tests {
                 "alias={alias}"
             );
         }
+        let hybrid = UserOverrides { start_mode: Some(StartMenuKind::Win10Hybrid), ..Default::default() };
+        let htext = serialize_overrides(&hybrid);
+        assert!(htext.contains("start_mode=win10_hybrid"));
+        assert_eq!(parse_overrides(&htext), hybrid);
+        assert_eq!(parse_overrides("start_mode=win10-hybrid\n").start_mode, Some(StartMenuKind::Win10Hybrid));
     }
 }
