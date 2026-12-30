@@ -145,6 +145,7 @@ impl App {
                 return;
             }
             Act::ToggleCol(i) => return self.toggle_col(i),
+            Act::SelectCols => return self.select_cols(),
             Act::ResetCols => return self.reset_cols(),
             Act::CopyPerf | Act::CopyRow => {
                 let text = if act == Act::CopyRow { self.row_text() } else { self.perf_text() };
@@ -225,7 +226,7 @@ impl App {
 
     /// The columns of a page as they are on the screen.
     fn shown_cols(&self, page: Page) -> Vec<usize> {
-        order::shown(&order::whole(self.data.borrow().cfg.cols.get(&(page as usize)), columns(page).len()))
+        order::shown(&order::for_page(self.data.borrow().cfg.cols.get(&(page as usize)), page))
     }
 
     /// The selected row as it is on the screen, one tab between two columns.

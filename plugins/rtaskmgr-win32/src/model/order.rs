@@ -2,19 +2,26 @@
 //! A column keeps its index in `columns()` everywhere else (cells, sort keys, widths); only painting and hit-testing
 //! go through this list. The first column (the name, with the icon and the tree) always stays first and shown.
 
+use super::{DETAILS_HANDLES_COL, Page, columns};
+
 /// (index in `columns()`, shown), left to right. A hidden column keeps its place for when it is shown again.
 pub type Order = Vec<(usize, bool)>;
 
 /// The saved order made whole for a page of `n` columns: unknown and repeated ones dropped, missing ones (added by a
-/// newer version) appended as shown.
-pub fn whole(saved: Option<&Order>, n: usize) -> Order {
+/// newer version) appended with their default visibility.
+fn whole(saved: Option<&Order>, n: usize, hidden: Option<usize>) -> Order {
     let mut out: Order = (n > 0).then_some((0, true)).into_iter().collect();
-    for &(c, on) in saved.into_iter().flatten().chain((0..n).map(|c| (c, true)).collect::<Order>().iter()) {
+    let defaults = (0..n).map(|c| (c, Some(c) != hidden));
+    for (c, on) in saved.into_iter().flatten().copied().chain(defaults) {
         if c < n && !out.iter().any(|x| x.0 == c) {
             out.push((c, on));
         }
     }
     out
+}
+
+pub fn for_page(saved: Option<&Order>, page: Page) -> Order {
+    whole(saved, columns(page).len(), (page == Page::Details).then_some(DETAILS_HANDLES_COL))
 }
 
 /// The shown columns, left to right.
@@ -70,15 +77,29 @@ mod tests {
 
     #[test]
     fn a_saved_order_is_made_whole() {
-        assert_eq!(shown(&whole(None, 3)), [0, 1, 2]);
+        assert_eq!(shown(&whole(None, 3, None)), [0, 1, 2]);
         // out of range and repeated ones go, the missing 1 comes at the end, the name returns to the front and is shown
-        assert_eq!(whole(Some(&parse("3,-0,9,-2,3")), 4), [(0, true), (3, true), (2, false), (1, true)]);
-        assert!(whole(Some(&parse("1,2")), 0).is_empty());
+        assert_eq!(whole(Some(&parse("3,-0,9,-2,3")), 4, None), [(0, true), (3, true), (2, false), (1, true)]);
+        assert!(whole(Some(&parse("1,2")), 0, None).is_empty());
+    }
+
+    #[test]
+    fn details_handles_are_opt_in_for_reset_and_older_settings() {
+        let defaults = for_page(None, Page::Details);
+        assert_eq!(shown(&defaults), (0..8).collect::<Vec<_>>());
+        assert_eq!(defaults.last(), Some(&(DETAILS_HANDLES_COL, false)));
+        let saved = parse("0,4,-2,1,3,5,6,7");
+        let mut expanded = saved.clone();
+        expanded.push((DETAILS_HANDLES_COL, false));
+        assert_eq!(for_page(Some(&saved), Page::Details), expanded);
+        toggle(&mut expanded, DETAILS_HANDLES_COL);
+        assert_eq!(for_page(Some(&parse(&render(&expanded))), Page::Details), expanded);
+        assert!(shown(&expanded).contains(&DETAILS_HANDLES_COL));
     }
 
     #[test]
     fn a_column_comes_back_to_its_place() {
-        let mut o = whole(None, 4);
+        let mut o = whole(None, 4, None);
         toggle(&mut o, 2);
         assert_eq!(shown(&o), [0, 1, 3]);
         toggle(&mut o, 2);
@@ -90,7 +111,7 @@ mod tests {
     #[test]
     fn columns_move_between_the_shown_ones() {
         let moved = |from, gap| {
-            let mut o = whole(None, 5);
+            let mut o = whole(None, 5, None);
             toggle(&mut o, 2); // shown: 0 1 3 4
             move_to(&mut o, from, gap);
             assert_eq!(o.len(), 5);

@@ -14,10 +14,19 @@ pub struct Usage {
     pub commit: u64,
     /// Bytes read and written since it was started.
     pub io: u64,
+    /// The kernel's count, retained only when the Details column is shown.
+    pub handles: Option<u32>,
+}
+
+impl Usage {
+    /// Match a process entry to sysinfo's creation time in Unix seconds. Zero means unavailable.
+    pub fn matches_start_time(&self, start_time: u64) -> bool {
+        start_time != 0 && (self.born / 10_000_000).saturating_sub(11_644_473_600) == start_time
+    }
 }
 
 /// Every process by PID. Empty: the kernel did not answer.
-pub fn process_usage() -> HashMap<u32, Usage> {
+pub fn process_usage(include_handles: bool) -> HashMap<u32, Usage> {
     #[link(name = "ntdll")]
     unsafe extern "system" {
         fn NtQuerySystemInformation(class: u32, info: *mut std::ffi::c_void, len: u32, ret: *mut u32) -> i32;
@@ -38,7 +47,8 @@ pub fn process_usage() -> HashMap<u32, Usage> {
         priority: usize,
         pid: usize,
         parent: usize,
-        handles: [u32; 2], // and the session
+        handle_count: u32,
+        session: u32,
         key: usize,
         virt: [usize; 2],
         page_faults: usize,
@@ -67,7 +77,8 @@ pub fn process_usage() -> HashMap<u32, Usage> {
         while at + size_of::<Spi5>() <= len {
             let p = unsafe { buf.as_ptr().cast::<u8>().add(at).cast::<Spi5>().read_unaligned() };
             let (cpu, io) = (p.kernel.saturating_add(p.user), p.read.saturating_add(p.written));
-            out.insert(p.pid as u32, Usage { born: p.created, cpu, private_ws: p.private_ws, commit: p.pagefile as u64, io });
+            let handles = include_handles.then_some(p.handle_count);
+            out.insert(p.pid as u32, Usage { born: p.created, cpu, private_ws: p.private_ws, commit: p.pagefile as u64, io, handles });
             if p.next == 0 {
                 break;
             }
@@ -100,12 +111,34 @@ mod tests {
         let me = std::process::id();
         std::fs::read(std::env::current_exe().unwrap()).unwrap();
         let (born, before) = times();
-        let all = process_usage();
+        let all = process_usage(false);
         let (u, after) = (all[&me], times().1);
         assert_eq!(u.born, born);
         assert!((before..=after).contains(&u.cpu), "{before} {} {after}", u.cpu);
         assert!(u.private_ws > 0 && u.commit > u.private_ws / 4 && u.io > 100_000, "{u:?}");
         assert!(all.len() > 20 && all[&4].cpu > 0, "the kernel's own process answers too");
+    }
+
+    #[test]
+    fn the_kernel_handle_count_is_available_on_request() {
+        use winapi::um::processthreadsapi::{GetCurrentProcess, GetProcessHandleCount};
+        let me = std::process::id();
+        assert_eq!(process_usage(false)[&me].handles, None);
+        let direct = || {
+            let mut count = 0;
+            assert_ne!(unsafe { GetProcessHandleCount(GetCurrentProcess(), &mut count) }, 0);
+            count
+        };
+        for _ in 0..8 {
+            let before = direct();
+            let sampled = process_usage(true)[&me].handles;
+            let after = direct();
+            if before == after {
+                assert_eq!(sampled, Some(before));
+                return;
+            }
+        }
+        panic!("the process handle count changed in all eight comparisons");
     }
 
     #[test]

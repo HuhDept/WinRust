@@ -90,14 +90,17 @@ pub fn build_rows(d: &Data, c: &BuildCtx) -> Vec<Row> {
             .procs
             .iter()
             .filter(|p| query.finds(p) || query.finds_args(&p.cmd))
-            .map(|p| Row {
-                key: p.pid.to_string(),
-                icon_path: p.exe.clone(),
-                cells: vec![p.name.clone(), p.pid.to_string(), (if d.suspended.contains(&p.pid) { t!("Приостановлен", "Suspended", ar: "معلّق", ja: "中断中", pt: "Suspenso", zh: "已挂起", es: "Suspendido", de: "Angehalten", fr: "Suspendu", tr: "Askıya alınmış", tw: "已暫停", uk: "Призупинено", pl: "Wstrzymany") } else { t!("Выполняется", "Running", ar: "قيد التشغيل", ja: "実行中", pt: "Em execução", zh: "正在运行", es: "En ejecución", de: "Wird ausgeführt", fr: "En cours d’exécution", tr: "Çalışıyor", tw: "執行中", uk: "Виконується", pl: "Uruchomione") }).into(), fmt_cpu(p.cpu), fmt_mem_ru(p.mem), fmt_mem_ru(p.commit), fmt_disk_ru(p.disk), p.cmd.clone()],
-                sortv: vec![f64::NAN, p.pid as f64, f64::NAN, tenths(p.cpu as f64), shown_mem(p.mem), shown_mem(p.commit), tenths(p.disk / 1_048_576.0), f64::NAN],
-                pids: vec![p.pid],
-                heat: vec![None; 8],
-                ..Default::default()
+            .map(|p| {
+                let handles = d.process_handles.get(&p.pid).copied();
+                Row {
+                    key: p.pid.to_string(),
+                    icon_path: p.exe.clone(),
+                    cells: vec![p.name.clone(), p.pid.to_string(), (if d.suspended.contains(&p.pid) { t!("Приостановлен", "Suspended", ar: "معلّق", ja: "中断中", pt: "Suspenso", zh: "已挂起", es: "Suspendido", de: "Angehalten", fr: "Suspendu", tr: "Askıya alınmış", tw: "已暫停", uk: "Призупинено", pl: "Wstrzymany") } else { t!("Выполняется", "Running", ar: "قيد التشغيل", ja: "実行中", pt: "Em execução", zh: "正在运行", es: "En ejecución", de: "Wird ausgeführt", fr: "En cours d’exécution", tr: "Çalışıyor", tw: "執行中", uk: "Виконується", pl: "Uruchomione") }).into(), fmt_cpu(p.cpu), fmt_mem_ru(p.mem), fmt_mem_ru(p.commit), fmt_disk_ru(p.disk), p.cmd.clone(), handles.map_or_else(|| "—".into(), |n| n.to_string())],
+                    sortv: vec![f64::NAN, p.pid as f64, f64::NAN, tenths(p.cpu as f64), shown_mem(p.mem), shown_mem(p.commit), tenths(p.disk / 1_048_576.0), f64::NAN, handles.map_or(f64::NAN, f64::from)],
+                    pids: vec![p.pid],
+                    heat: vec![None; 9],
+                    ..Default::default()
+                }
             })
             .collect(),
         Page::Services => d
