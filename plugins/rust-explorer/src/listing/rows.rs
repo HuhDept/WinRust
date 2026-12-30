@@ -92,6 +92,7 @@ pub(crate) fn sort_column(h: HWND, list: HWND, c: usize, asc: bool) {
     if ST.with_borrow(|st| st.thumbs) && !viewmode::list() { unsafe { ui::thumb_spacing(list) }; } // rows moved: fit their labels again
     put(list, LVM_REDRAWITEMS, 0, n as isize - 1);
     if c == 3 && !desk() { calc_dir_folder_sizes(h, true, None); }
+    if c == sort_extra::DURATION_COL && !desk() { sort_extra::ensure_durations(h); }
     if !desk() { unsafe { ui::status_dirty(h) }; } // it names the sort order
 }
 

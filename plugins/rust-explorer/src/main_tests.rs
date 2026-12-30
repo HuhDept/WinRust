@@ -284,6 +284,35 @@ mod tests {
         sort_rows(&mut rows, 1, true, None);
         assert_eq!(names(&rows), ["one", "two"]);
     }
+
+    #[test]
+    fn sort_by_created_orders_ascending_and_descending() {
+        let mut rows = [r("b", false, 0, 100), r("a", false, 0, 200)];
+        rows[0].created = 50;
+        rows[1].created = 10;
+        sort_rows(&mut rows, sort_extra::CREATED_COL, true, None);
+        assert_eq!(names(&rows), ["a", "b"]);
+        sort_rows(&mut rows, sort_extra::CREATED_COL, false, None);
+        assert_eq!(names(&rows), ["b", "a"]);
+    }
+
+    #[test]
+    fn sort_by_duration_handles_missing_and_known_lengths() {
+        let mut rows = [r("unknown", false, 0, 0), r("long", false, 0, 0), r("short", false, 0, 0)];
+        rows[1].duration = Some(900);
+        rows[2].duration = Some(120);
+        sort_rows(&mut rows, sort_extra::DURATION_COL, true, None);
+        assert_eq!(names(&rows), ["unknown", "short", "long"]);
+        sort_rows(&mut rows, sort_extra::DURATION_COL, false, None);
+        assert_eq!(names(&rows), ["long", "short", "unknown"]);
+    }
+
+    #[test]
+    fn parse_sort_accepts_created_and_duration_columns() {
+        assert_eq!(parse_sort("5 1"), Some((5, true)));
+        assert_eq!(parse_sort("6 0"), Some((6, false)));
+        assert_eq!(parse_sort("7 1"), None);
+    }
     fn names(v: &[Row]) -> Vec<&str> { v.iter().map(|r| r.name.as_str()).collect() }
 
     /// A folder name full of what cmd and PowerShell treat as code: both consoles must land in it and run nothing else.
