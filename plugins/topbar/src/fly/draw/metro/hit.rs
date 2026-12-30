@@ -3,8 +3,8 @@
 use super::*;
 use super::layout::{
     AllAppsNode, LRect, all_apps_cols, fallback_tile_cap, footer_layout, header_layout,
-    layout_all_apps, layout_tiles, max_scroll, power_menu_rect, power_menu_row, power_menu_rows,
-    tile_cols, viewport_bottom, viewport_h, viewport_top,
+    layout_all_apps, max_scroll, power_menu_rect, power_menu_row, power_menu_rows,
+    tile_cols, tile_rects, viewport_bottom, viewport_h, viewport_top,
 };
 
 /// Whether Metro is currently showing the All Apps / Search list rather than the Tiles grid.
@@ -81,7 +81,7 @@ pub(crate) fn content_height(w: i32) -> i32 {
     } else {
         let pins = metro_pin_count();
         let count = if pins > 0 { pins } else { filtered().len().min(fallback_tile_cap(w)) };
-        layout_tiles(w, count, pins > 0).1
+        tile_rects(w, count, pins > 0).1
     }
 }
 
@@ -114,10 +114,10 @@ pub(in crate::fly) fn metro_rects(w: i32, h: i32) -> Vec<(RECT, Act)> {
     } else {
         let pins = metro_pin_count();
         let (count, is_pin) = if pins > 0 { (pins, true) } else { (filtered().len().min(fallback_tile_cap(w)), false) };
-        let (tiles, _) = layout_tiles(w, count, is_pin);
-        for t in tiles {
-            if let Some(vis) = t.rc.shifted_y(vp_top - sy).clip_y(vp_top, vp_bot) {
-                let act = if t.is_pin { Act::PinItem(t.index) } else { Act::App(t.index) };
+        let (tiles, _) = tile_rects(w, count, is_pin);
+        for (i, t) in tiles.iter().enumerate() {
+            if let Some(vis) = t.shifted_y(vp_top - sy).clip_y(vp_top, vp_bot) {
+                let act = if is_pin { Act::PinItem(i) } else { Act::App(i) };
                 v.push((vis.to_phys(), act));
             }
         }
@@ -239,8 +239,8 @@ pub(crate) fn metro_move_sel(w: i32, h: i32, wp: usize) -> bool {
         rc.map_or((0, 0, ch), |r| (r.top, r.bottom, ch))
     } else {
         let pins = metro_pin_count();
-        let (tiles, ch) = layout_tiles(w, total, pins > 0);
-        tiles.get(next).map_or((0, 0, ch), |t| (t.rc.top, t.rc.bottom, ch))
+        let rects = tile_rects(w, total, pins > 0);
+        rects.0.get(next).map_or((0, 0, rects.1), |t| (t.top, t.bottom, rects.1))
     };
     let next_sy = scroll_to_fit(SCROLL_Y.get(), item_top, item_bot, vp_h, max_scroll(content_h, vp_h));
     SCROLL_Y.set(next_sy);
@@ -262,11 +262,12 @@ pub(crate) unsafe fn metro_activate_sel(w: i32) -> bool {
                 true
             }
             Some(crate::start_pins::StartItem::Group { .. }) => {
-                let (tiles, _) = layout_tiles(w, total, true);
+                let rects = tile_rects(w, total, true);
                 let vp_top = viewport_top(w, search_active());
-                let from = tiles
+                let from = rects
+                    .0
                     .get(sel)
-                    .map(|t| t.rc.shifted_y(vp_top - SCROLL_Y.get()).to_phys())
+                    .map(|t| t.shifted_y(vp_top - SCROLL_Y.get()).to_phys())
                     .unwrap_or_else(|| r(w / 2 - 60, vp_top, w / 2 + 60, vp_top + TILE_H));
                 open_pin_group_at(sel, from);
                 false

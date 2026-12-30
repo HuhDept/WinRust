@@ -2,6 +2,8 @@
 
 use super::*;
 
+use crate::fly::tiles_engine::TileSize;
+
 /// Logical rectangle before DPI scaling.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct LRect {
@@ -170,6 +172,39 @@ pub(crate) fn power_menu_rows(w: i32, h: i32, total: usize) -> usize {
     let top = header_layout(w, false).power_btn.bottom + 4;
     let avail = (viewport_bottom(w, h) - top - 2 * POWER_MENU_PAD).max(0);
     ((avail / POWER_ROW_H.max(1)).max(0) as usize).min(total)
+}
+
+/// Lays out a responsive Metro tile grid in content-relative coordinates (y starts at 0).
+/// Returns `(placed_tiles, content_height)`.
+/// Lays out a responsive Metro tile grid in content-relative coordinates (y starts at 0).
+/// Returns `(placed_tiles, content_height)`.
+pub(crate) fn layout_tiles(w: i32, count: usize, is_pin: bool) -> (Vec<PlacedTile>, i32) {
+/// Live Tile sizes (in engine sub-cells) for tiles `0..count`: the user's overrides, else the default.
+pub(crate) fn custom_tile_sizes(count: usize) -> Vec<crate::fly::tiles_engine::TileItem> {
+    (0..count)
+        .map(|i| crate::fly::tiles_engine::TileItem {
+            id: i.to_string(),
+            label: String::new(),
+            size: super::custom_tile_size(i).unwrap_or_default(),
+            group: 0,
+            accent_rgb: 0,
+        })
+        .collect()
+}
+
+/// Packed Live Tile geometry as `LRect`s in content coords: the engine's `pack_tiles` when any
+/// tile has a custom size, else the uniform grid of `layout_tiles` (current behavior by default).
+pub(crate) fn tile_rects(w: i32, count: usize, is_pin: bool) -> (Vec<LRect>, i32) {
+    let sizes = custom_tile_sizes(count);
+    let m = side_margin(w);
+    if sizes.iter().any(|t| t.size != crate::fly::tiles_engine::TileSize::default()) {
+        let (placed, _, ch) = crate::fly::tiles_engine::pack_tiles(&sizes, crate::fly::tiles_engine::FlowAxis::HorizontalGroups, 6);
+        let rects = placed.iter().map(|t| LRect::new(t.x + m, t.y, t.x + m + t.w, t.y + t.h)).collect();
+        (rects, ch)
+    } else {
+        let (lt, ch) = layout_tiles(w, count, is_pin);
+        (lt.iter().map(|t| t.rc).collect(), ch)
+    }
 }
 
 /// Lays out a responsive Metro tile grid in content-relative coordinates (y starts at 0).
