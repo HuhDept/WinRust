@@ -69,26 +69,28 @@ pub(super) unsafe fn watch(t: u64) {
 pub(super) unsafe fn step(screen: Screen) -> bool {
     let m = media();
     let has_media = m.is_some();
-    let playing = m.as_ref().is_some_and(|m| m.playing);
     let t = now();
     if ST.with_borrow(|s| t < s.out_until) {
         return true; // a screenshot is being taken
     }
     let cov = covered();
     let show = alerting();
-    let (hwnd, moving, draw, alert) = ST.with_borrow_mut(|s| {
-        // the player closed or finished its track: fold away so the island never stays open with a dead session
-        if s.had_media && !has_media {
+    let (hwnd, moving, draw, alert, render_m) = ST.with_borrow_mut(|s| {
+        // 切歌瞬态期间保留控制面板与上次媒体信息，仅在超过宽限期后才真正收起
+        if should_fold_on_media_loss(s.had_media, has_media, &mut s.media_lost_at, t) {
             if s.hover || s.pinned {
                 (s.hover, s.pinned, s.hot, s.block, s.fg, s.fg_set) = (false, false, None, true, null_mut(), false);
             }
             s.had_media = false;
+            s.last_media = None;
             s.dirty = true;
-        } else {
-            s.had_media = has_media;
+        } else if has_media {
+            s.had_media = true;
+            s.last_media = m.clone();
         }
+        let render_m = if m.is_some() { m.clone() } else if s.had_media && (s.hover || s.pinned) { s.last_media.clone() } else { None };
         // a new track is named for a moment; compare in place so the steady 10 Hz tick does not allocate the title twice
-        let title = m.as_ref().map_or("", |m| m.title.as_str());
+        let title = render_m.as_ref().map_or("", |m| m.title.as_str());
         if !title.is_empty() && title != s.track && !s.track.is_empty() && show && !(s.hover || s.pinned) {
             s.flash(G_NOTE, title.to_string(), -1, 2600);
         }
@@ -113,9 +115,11 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
         } else if matches!(size, Size::Nub | Size::Compact | Size::Hidden) && on() && !timer && !cov && agent::status(t).is_some() {
             size = Size::Agent;
         }
+        let has_display_media = render_m.is_some();
+        let playing = render_m.as_ref().is_some_and(|m| m.playing);
         let wide = playing && !timer;
-        let mods = size == Size::Expanded && !has_media && crate::widgets::has_mod_lines();
-        let (tw, th) = dims(size, wide, has_media, mods);
+        let mods = size == Size::Expanded && !has_display_media && crate::widgets::has_mod_lines();
+        let (tw, th) = dims(size, wide, has_display_media, mods);
         // real elapsed time: a late WM_TIMER must not slow the animation down (clamped after a rest)
         // Instant, not the tick count: that one only moves every 16 ms, and frames come closer than that
         let at = std::time::Instant::now();
@@ -163,7 +167,7 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
             s.last_draw = t;
             s.dirty = false;
         }
-        (s.hwnd, animating, draw, size == Size::Hud)
+        (s.hwnd, animating, draw, size == Size::Hud, render_m)
     });
     let alpha = ST.with_borrow(|s| s.alpha);
     if alpha <= 0.0 {
@@ -174,7 +178,7 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
         return moving;
     }
     if draw {
-        render(hwnd, m.as_ref(), alert);
+        render(hwnd, render_m.as_ref(), alert);
     }
     moving
 }
@@ -253,7 +257,7 @@ mod tests {
     fn fresh_state() -> State {
         State {
             hwnd: null_mut(), w: 0.0, h: 0.0, vw: 0.0, vh: 0.0, alpha: 0.0, hover: false, pinned: false, block: false,
-            fg: null_mut(), fg_set: false, had_media: false,
+            fg: null_mut(), fg_set: false, had_media: false, media_lost_at: 0, last_media: None,
             enter: 0, left: 0, pt: (0, 0), moved: 0, hot: None, hot_f: 0.0, hud: None, track: String::new(), phase: 0.0,
             shown: false, through: true, dirty: false, last_frame: None, last_draw: 0, last_poll: 0, last_watch: 0,
             last_top: 0, burst: 0, timer_end: 0, vol: None, out: String::new(), ac: None, bright: None,

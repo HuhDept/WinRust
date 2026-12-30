@@ -62,6 +62,7 @@ fn stats() -> bool {
     crate::opt(Opt::IslandStats) != 0
 }
 const GRACE_MS: u64 = 220; // and may leave an open island this long without closing it
+const MEDIA_END_GRACE_MS: u64 = 1500; // 切歌时 SMTC 可能短暂变空，宽限期内不折叠灵动岛
 const IDLE_MS: u64 = 5000; // a pointer that lies still on the open island this long closes it: a player hides the pointer where it was left
 const PIN_MS: u64 = 10_000; // a click keeps it open this long after the pointer last moved on it, or left
 const WM_MEDIA: u32 = WM_APP + 41; // a media event came in: show it now
@@ -173,6 +174,8 @@ struct State {
     fg: HWND,        // foreground window when the island opened; a switch folds it back to rest
     fg_set: bool,    // `fg` was recorded (it may legitimately be zero on the desktop)
     had_media: bool, // a player was showing on the last step: its session ending folds the island back too
+    media_lost_at: u64, // 媒体会话最近一次暂时变空的时间戳（0 = 正常或无媒体）
+    last_media: Option<crate::quick::Media>, // 切歌瞬态期间保留上一次媒体信息，避免控制按钮闪烁消失
     track: String, // the last title seen, to notice a new one
     phase: f32,    // the equalizer's animation clock
     shown: bool,
@@ -197,7 +200,7 @@ struct State {
 thread_local! {
     static ST: RefCell<State> = const { RefCell::new(State {
         hwnd: null_mut(), w: 0.0, h: 0.0, vw: 0.0, vh: 0.0, alpha: 0.0, hover: false, pinned: false, block: false, enter: 0, left: 0, pt: (0, 0), moved: 0,
-        hot: None, hot_f: 0.0, hud: None, fg: null_mut(), fg_set: false, had_media: false, track: String::new(), phase: 0.0, shown: false, through: true, dirty: false, last_frame: None, last_draw: 0,
+        hot: None, hot_f: 0.0, hud: None, fg: null_mut(), fg_set: false, had_media: false, media_lost_at: 0, last_media: None, track: String::new(), phase: 0.0, shown: false, through: true, dirty: false, last_frame: None, last_draw: 0,
         last_poll: 0, last_watch: 0, last_top: 0, burst: 0, timer_end: 0, vol: None, out: String::new(), ac: None, bright: None,
         last_bright: 0, out_until: 0,
     }) };
@@ -207,6 +210,23 @@ thread_local! {
 }
 static POLLING: AtomicBool = AtomicBool::new(false);
 static HWND_ISL: AtomicIsize = AtomicIsize::new(0); // for the media events' threads and the keyboard hook
+
+/// 判断媒体会话消失是否已超过宽限期：切歌瞬态不立即折叠，避免打断连续切歌。
+pub(super) fn should_fold_on_media_loss(had_media: bool, has_media: bool, lost_at: &mut u64, now: u64) -> bool {
+    if has_media || !had_media {
+        *lost_at = 0;
+        return false;
+    }
+    if *lost_at == 0 {
+        *lost_at = now.max(1);
+    }
+    now.saturating_sub(*lost_at) >= MEDIA_END_GRACE_MS
+}
+
+/// 仅对非曲目提示药丸在悬停时冻结倒计时；新歌提示允许鼠标直接悬停展开控制面板。
+pub(super) fn should_hold_alert(alert: bool, was_open: bool, hit_y: Option<i32>, glyph: Option<&str>) -> bool {
+    alert && !was_open && hit_y.is_some_and(|y| y >= 0) && glyph != Some(G_NOTE)
+}
 
 #[cfg(test)]
 mod tests {
@@ -244,6 +264,33 @@ mod tests {
         assert!(!stays_away(Screen::Full, true));
         // a game that owns the screen: a window raised over it throws it out of full screen and minimizes it (#723)
         assert!(stays_away(Screen::Exclusive, false) && stays_away(Screen::Exclusive, true));
+    }
+
+    #[test]
+    fn media_loss_grace_prevents_fold_during_track_switch() {
+        let mut lost_at = 0;
+        // 短暂断流期间保持展开，不折叠
+        assert!(!should_fold_on_media_loss(true, false, &mut lost_at, 1000));
+        assert_eq!(lost_at, 1000);
+        assert!(!should_fold_on_media_loss(true, false, &mut lost_at, 2499));
+        // 超过宽限期才真正折叠
+        assert!(should_fold_on_media_loss(true, false, &mut lost_at, 2500));
+        // 媒体恢复后清零宽限计时
+        assert!(!should_fold_on_media_loss(true, true, &mut lost_at, 2600));
+        assert_eq!(lost_at, 0);
+        // 原本就没有媒体时不应触发折叠
+        assert!(!should_fold_on_media_loss(false, false, &mut lost_at, 3000));
+        assert_eq!(lost_at, 0);
+    }
+
+    #[test]
+    fn track_notice_allows_hover_expand_while_other_alerts_hold() {
+        assert!(!should_hold_alert(true, false, Some(10), Some(G_NOTE)));
+        assert!(should_hold_alert(true, false, Some(10), Some(G_BELL)));
+        assert!(should_hold_alert(true, false, Some(10), Some(G_SUN)));
+        assert!(!should_hold_alert(true, false, Some(-1), Some(G_BELL)));
+        assert!(!should_hold_alert(true, true, Some(10), Some(G_BELL)));
+        assert!(!should_hold_alert(false, false, Some(10), Some(G_BELL)));
     }
 
     #[test]

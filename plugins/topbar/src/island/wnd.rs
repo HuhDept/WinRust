@@ -42,8 +42,10 @@ pub(super) unsafe fn button_at(x: i32, y: i32) -> Option<(RECT, Btn)> {
     if !has_controls(hh, zoom) {
         return None;
     }
-    let has_media = media().is_some();
-    let mods = !has_media && crate::widgets::has_mod_lines();
+    let (has_media, mods) = {
+        let has_media = media().is_some() || ST.with_borrow(|s| s.had_media && (s.hover || s.pinned) && s.last_media.is_some());
+        (has_media, !has_media && crate::widgets::has_mod_lines())
+    };
     buttons(w, hh, has_media, timer, DATE_W.get(), mods, zoom).into_iter().find(|(r, _)| hit(r, x, y))
 }
 
@@ -54,12 +56,12 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             let screen = screen();
             let fs = screen != Screen::Free;
             // The pointer is asked for, not waited for: the window takes no mouse messages while clicks go through it.
-            let (was_open, alert) = ST.with_borrow(|s| (s.hover || s.pinned, s.shown && s.hud.is_some()));
+            let (was_open, alert, hud_glyph) = ST.with_borrow(|s| (s.hover || s.pinned, s.shown && s.hud.is_some(), s.hud.as_ref().map(|h| h.glyph)));
             agent::CAN_SHOW.store(on() && !fs, Relaxed);
             let asking = agent::lock().card.is_some() && !fs;
             let hit = if (on() || alert) && !fs { pointer_in(h, was_open || asking) } else { None };
-            // Pause only on the actual alert. The strip above it still opens the island.
-            let holding = alert && !was_open && hit.is_some_and(|(_, y)| y >= 0);
+            // 仅非曲目提示暂停倒计时；新歌提示允许鼠标直接悬停展开
+            let holding = should_hold_alert(alert, was_open, hit.map(|(_, y)| y), hud_glyph);
             let over = if on() && !holding { hit } else { None };
             let hot = over.filter(|_| was_open || asking).and_then(|(x, y)| button_at(x, y)).map(|(_, b)| b);
             // a pressed button is a drag (a window carried to the top edge) or a click meant for what is under the line
