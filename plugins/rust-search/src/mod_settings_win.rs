@@ -55,6 +55,7 @@ enum Hit {
     Swatch(usize),
     Save,
     OpenIni,
+    GitHub,
 }
 
 #[derive(Default)]
@@ -252,7 +253,8 @@ fn hits() -> Vec<((i32, i32, i32, i32), Hit)> {
             FieldKind::Text => v.push(((r.2 - 168, r.1 + 7, r.2 - 12, r.3 - 7), Hit::RowControl(k))),
         }
     }
-    v.push(((SIDE, WH - FOOT_H + 11, SIDE + 122, WH - 11), Hit::OpenIni));
+    v.push(((SIDE, WH - FOOT_H + 11, SIDE + 108, WH - 11), Hit::OpenIni));
+    v.push(((SIDE + 116, WH - FOOT_H + 11, SIDE + 214, WH - 11), Hit::GitHub));
     v.push(((WW - SIDE - 146, WH - FOOT_H + 11, WW - SIDE, WH - 11), Hit::Save));
     v
 }
@@ -269,7 +271,7 @@ fn hit_at(x: i32, y: i32) -> Option<Hit> {
                 && x < *r
                 && y >= *t
                 && y < *b
-                && (in_list || matches!(h, Hit::Close | Hit::Save | Hit::OpenIni))
+                && (in_list || matches!(h, Hit::Close | Hit::Save | Hit::OpenIni | Hit::GitHub))
         })
         .map(|(_, h)| h)
 }
@@ -463,7 +465,8 @@ pub unsafe fn open(main: HWND, ctx: &script::Ctx) {
     let wa = mi.rcWork;
     let scale = store_scroll::fit(st(|s| s.scale), (WW, WH), &wa);
     let (w, h) = (((WW as f32 * scale) as i32).min(wa.right - wa.left), ((WH as f32 * scale) as i32).min(wa.bottom - wa.top));
-    let wtitle = wide(&format!("{title_name} — Settings"));
+    let display_title = if title_name == "ByteOn Stats" { "ByteOnStats-Settings".to_string() } else { format!("{title_name} — Settings") };
+    let wtitle = wide(&display_title);
     let hw = CreateWindowExW(
         WS_EX_APPWINDOW,
         cls.as_ptr(),
@@ -709,23 +712,27 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
     if hover == Some(Hit::Close) {
         fill(dc, p(close_r.0), p(close_r.1), p(close_r.2), p(close_r.3), (0xC4, 0x2B, 0x1C));
     }
-    text(dc, fonts[F_TITLE], txt, rect((SIDE, 0, WW - 52, TITLE_H)), &format!("{title} — Settings"), DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+    let header_title = if title == "ByteOn Stats" { "ByteOnStats-Settings".to_string() } else { format!("{title} — Settings") };
+    text(dc, fonts[F_TITLE], txt, rect((SIDE, 0, WW - 52, TITLE_H)), &header_title, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     text(dc, fonts[F_BODY], if hover == Some(Hit::Close) { (255, 255, 255) } else { dim }, rect(close_r), "✕", DT_SINGLELINE | DT_VCENTER | DT_CENTER);
     fill(dc, 0, p(TITLE_H), w, p(TITLE_H) + 1, line);
 
     // 4. Footer
     fill(dc, 0, p(WH - FOOT_H), w, hgt, bg);
     fill(dc, 0, p(WH - FOOT_H), w, p(WH - FOOT_H) + 1, line);
-    let ini_btn = (SIDE, WH - FOOT_H + 11, SIDE + 122, WH - 11);
+    let ini_btn = (SIDE, WH - FOOT_H + 11, SIDE + 108, WH - 11);
+    let gh_btn = (SIDE + 116, WH - FOOT_H + 11, SIDE + 214, WH - 11);
     let save_btn = (WW - SIDE - 146, WH - FOOT_H + 11, WW - SIDE, WH - 11);
     let mut g2: *mut GpGraphics = null_mut();
     GdipCreateFromHDC(dc, &mut g2);
     GdipSetSmoothingMode(g2, SmoothingModeAntiAlias);
     rr(g2, ini_btn, 10, if hover == Some(Hit::OpenIni) { mix(card_bg, txt, 0.14) } else { card_bg });
+    rr(g2, gh_btn, 10, if hover == Some(Hit::GitHub) { mix(card_bg, acc, 0.25) } else { card_bg });
     rr(g2, save_btn, 10, if hover == Some(Hit::Save) { mix(acc, txt, 0.18) } else { acc });
     GdipDeleteGraphics(g2);
 
     text(dc, fonts[F_BOLD], txt, rect(ini_btn), "Open INI", DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+    text(dc, fonts[F_BOLD], acc, rect(gh_btn), "GitHub ↗", DT_SINGLELINE | DT_VCENTER | DT_CENTER);
     let save_txt = if style().light() { bg } else { (255, 255, 255) };
     text(dc, fonts[F_BOLD], save_txt, rect(save_btn), if dirty { "Save & Apply *" } else { "Save & Apply" }, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
 }
@@ -736,6 +743,9 @@ unsafe fn handle_click(h: HWND, hit: Option<Hit>, right: bool) {
         Some(Hit::OpenIni) => {
             let ini = ms(|s| s.ini_path.clone());
             ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(&crate::run::past_alias("notepad.exe")).as_ptr(), wide(&format!("\"{}\"", ini.display())).as_ptr(), null(), SW_SHOWNORMAL);
+        }
+        Some(Hit::GitHub) => {
+            ShellExecuteW(null_mut(), wide("open").as_ptr(), wide("https://github.com/alimul-avro/ByteOn-WinRust").as_ptr(), null(), null(), SW_SHOWNORMAL);
         }
         Some(Hit::Save) => {
             save_and_reload();
