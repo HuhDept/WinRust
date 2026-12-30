@@ -144,7 +144,7 @@ impl ExtendedPalette {
 
         let (titlebar_active_bg, titlebar_active_fg, titlebar_inactive_bg, titlebar_inactive_fg) =
             match (window_chrome, bar_surface) {
-                (ChromeKind::Win98Bevel, _) => (accent, WHITE, stroke_default, Rgba8::opaque(212, 208, 200)),
+                (ChromeKind::Win98Bevel | ChromeKind::WinXpLuna, _) => (accent, WHITE, stroke_default, Rgba8::opaque(212, 208, 200)),
                 (ChromeKind::Win7Gloss, _) | (_, BarSurfaceKind::Win7Aero) => (
                     mix_rgba(window_client, accent, 0.30, blend_space),
                     text_primary,

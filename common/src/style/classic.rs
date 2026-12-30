@@ -90,6 +90,7 @@ mod tests {
         assert!(sunken(rgb(160, 160, 160), face) && sunken(rgb(0, 0, 128), face));
         assert!(!sunken(face, face) && !sunken(rgb(212, 208, 200), face));
         assert_eq!(active_finish(ChromeKind::Win98Bevel), Some(ChromeKind::Win98Bevel));
+        assert_eq!(active_finish(ChromeKind::WinXpLuna), None);
         assert_eq!(active_finish(ChromeKind::Win7Gloss), Some(ChromeKind::Win7Gloss));
         assert_eq!(active_finish(ChromeKind::Modern), None);
         assert_eq!(active_finish(ChromeKind::Glass), None);

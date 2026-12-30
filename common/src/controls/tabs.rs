@@ -22,7 +22,7 @@ pub enum TabStyle {
 impl TabStyle {
     pub const fn from_chrome(chrome: ChromeKind) -> Self {
         match chrome {
-            ChromeKind::Win98Bevel | ChromeKind::Win7Gloss => Self::ClassicTab,
+            ChromeKind::Win98Bevel | ChromeKind::WinXpLuna | ChromeKind::Win7Gloss => Self::ClassicTab,
             ChromeKind::Modern | ChromeKind::Glass => Self::FluentIndicator,
         }
     }

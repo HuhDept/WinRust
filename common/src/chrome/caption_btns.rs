@@ -77,7 +77,7 @@ impl CaptionClusterStyle {
     /// Derives a default cluster style from declarative `ChromeKind` (no `Style::*`).
     pub const fn from_chrome(chrome: ChromeKind) -> Self {
         match chrome {
-            ChromeKind::Win98Bevel => Self::XpJewels,
+            ChromeKind::Win98Bevel | ChromeKind::WinXpLuna => Self::XpJewels,
             ChromeKind::Win7Gloss => Self::Win7Capsule,
             ChromeKind::Modern | ChromeKind::Glass => Self::Win1011Flat,
         }

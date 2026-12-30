@@ -132,6 +132,7 @@ pub fn preset_for(style: Style) -> ThemePreset {
             let mut p = default_preset(style, false);
             p.surface.bar_surface = BarSurfaceKind::Win7Aero;
             p.surface.window_chrome = ChromeKind::Win7Gloss;
+            p.surface.bar_opacity = 76;
             p.chrome.icon_look = IconLook::Aero7;
             p.bar.tools_placement = ToolsPlacement::Win7Dropdown;
             p.bar.label_combine = LabelCombineMode::Titles;
@@ -209,11 +210,11 @@ pub fn preset_for(style: Style) -> ThemePreset {
         }
         Style::WinXpClassic => {
             let mut p = default_preset(style, true);
-            p.surface.bar_surface = BarSurfaceKind::Win98Bevel;
-            p.surface.window_chrome = ChromeKind::Win98Bevel;
+            p.surface.bar_surface = BarSurfaceKind::WinXpLuna;
+            p.surface.window_chrome = ChromeKind::WinXpLuna;
             p.chrome.corners = CornerMode::Square;
             p.chrome.font = FontSpec::Tahoma;
-            p.chrome.icon_look = IconLook::Classic98;
+            p.chrome.icon_look = IconLook::Fluent;
             p.bar.label_combine = LabelCombineMode::Titles;
             p.bar.taskbar_apps_style = TaskbarAppsStyle::WideTextButtons;
             p.bar.align_left = Some(true);
@@ -226,7 +227,7 @@ pub fn preset_for(style: Style) -> ThemePreset {
             let mut p = default_preset(style, true);
             p.surface.bar_surface = BarSurfaceKind::Win7Aero;
             p.surface.window_chrome = ChromeKind::Win7Gloss;
-            p.surface.bar_opacity = 80;
+            p.surface.bar_opacity = 76;
             p.chrome.icon_look = IconLook::Aero7;
             p.bar.tools_placement = ToolsPlacement::Win7Dropdown;
             p.bar.label_combine = LabelCombineMode::Icons;
@@ -344,5 +345,11 @@ mod tests {
         assert!(!preset_for(Style::Dock).bar.dock_reserves_space);
         assert_eq!(preset_for(Style::Win7Dark).surface.window_chrome, ChromeKind::Modern);
         assert_eq!(preset_for(Style::Win7Dark).surface.bar_surface, BarSurfaceKind::Win7Dark);
+        assert_eq!(preset_for(Style::Win7).surface.bar_opacity, 76);
+        assert_eq!(preset_for(Style::Win7Classic).surface.bar_opacity, 76);
+        let xp = preset_for(Style::WinXpClassic);
+        assert_eq!(xp.surface.bar_surface, BarSurfaceKind::WinXpLuna);
+        assert_eq!(xp.surface.window_chrome, ChromeKind::WinXpLuna);
+        assert_eq!(xp.chrome.icon_look, IconLook::Fluent);
     }
 }

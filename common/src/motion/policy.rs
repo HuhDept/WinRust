@@ -41,7 +41,8 @@ impl MotionPolicy {
     /// Derives a `MotionPolicy` from chrome and bar-surface capabilities without matching `Style::*`.
     pub const fn derive_from(window_chrome: ChromeKind, bar_surface: BarSurfaceKind) -> Self {
         match (window_chrome, bar_surface) {
-            (ChromeKind::Win98Bevel, _) | (_, BarSurfaceKind::Win98Bevel) => Self::classic_instant(),
+            (ChromeKind::Win98Bevel | ChromeKind::WinXpLuna, _)
+            | (_, BarSurfaceKind::Win98Bevel | BarSurfaceKind::WinXpLuna) => Self::classic_instant(),
             (ChromeKind::Win7Gloss, _)
             | (_, BarSurfaceKind::Win7Aero | BarSurfaceKind::Win7Dark) => Self::aero_win7(),
             (ChromeKind::Glass, _) | (_, BarSurfaceKind::LiquidGlass) => Self::liquid_glass(),
