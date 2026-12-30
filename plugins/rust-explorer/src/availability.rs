@@ -13,6 +13,7 @@
 //! Everything else (ordinary files and folders) has no availability and shows an empty cell.
 
 use std::{fs, os::windows::{fs::OpenOptionsExt, io::AsRawHandle}, path::Path};
+use winrust_common::tr;
 use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_NO_RECALL, FILE_FLAG_OPEN_REPARSE_POINT};
 
 /// `FSCTL_GET_REPARSE_POINT`: read the reparse tag of a link without following it or hydrating a cloud file.
