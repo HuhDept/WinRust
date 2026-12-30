@@ -76,6 +76,13 @@ pub(super) unsafe fn build_backdrop(like: HDC, lo: &DialogLayout, c: Colors, dpi
                 GdipFillRectangle(g, ln as *mut GpBrush, 0.0, lo.footer_top as f32, w as f32, 1.0);
                 GdipDeleteBrush(ln as *mut GpBrush);
             }
+            if matches!(c.window_chrome, crate::style::ChromeKind::Win98Bevel | crate::style::ChromeKind::Win7Gloss) {
+                let mut acc = null_mut::<GpSolidFill>();
+                if GdipCreateSolidFill(argb(c.titlebar_bg, 0.85), &mut acc) == 0 && !acc.is_null() {
+                    GdipFillRectangle(g, acc as *mut GpBrush, 0.0, 0.0, w as f32, 2.0);
+                    GdipDeleteBrush(acc as *mut GpBrush);
+                }
+            }
             GdipDeleteGraphics(g);
         }
         GdiFlush();
