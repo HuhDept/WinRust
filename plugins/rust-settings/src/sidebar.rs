@@ -281,7 +281,7 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: boo
             }
         }
         if list.is_empty() {
-            ink.body(13.5, t!("Ничего не найдено", "Nothing found", ar: "لم يتم العثور على شيء", ja: "見つかりませんでした", pt: "Nada encontrado", zh: "未找到结果", cs: "Nic nenalezeno", es: "Sin resultados", de: "Nichts gefunden", fr: "Aucun résultat", tr: "Sonuç yok", tw: "找不到結果", ko: "결과 없음", uk: "Нічого не знайдено", pl: "Nic nie znaleziono"), RECT { left: p(24), top: p(NAV_TOP), right: p(SIDE - 16), bottom: p(NAV_TOP + NAV_H) }, t.dim, DT_LEFT);
+            ink.body(13.5, tr!("rust_settings.nothing_found"), RECT { left: p(24), top: p(NAV_TOP), right: p(SIDE - 16), bottom: p(NAV_TOP + NAV_H) }, t.dim, DT_LEFT);
         }
         ink.clip = whole;
         RestoreDC(mem, saved);

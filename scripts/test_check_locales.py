@@ -58,5 +58,31 @@ class CheckLocalesTests(unittest.TestCase):
             self.assertEqual(len(errors), 2)
 
 
+    def test_per_crate_subdirs_merge_and_validate(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            (d / "en.toml").write_text('"common.ok" = "OK"\n', encoding="utf-8")
+            sub = d / "topbar"
+            sub.mkdir()
+            (sub / "en.toml").write_text('"topbar.clock" = "Clock {}"\n', encoding="utf-8")
+            (d / "de.toml").write_text('"common.ok" = "OK"\n', encoding="utf-8")
+            (sub / "de.toml").write_text('"topbar.clock" = "Uhr {}"\n', encoding="utf-8")
+            errors, coverage = MOD.check_locales(d)
+            self.assertEqual(errors, [])
+            self.assertEqual(coverage, ["de: 2/2 (100.0%)"])
+
+    def test_duplicate_key_across_subdir_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            (d / "en.toml").write_text('"common.ok" = "OK"\n', encoding="utf-8")
+            sub = d / "topbar"
+            sub.mkdir()
+            (sub / "en.toml").write_text('"common.ok" = "Dup"\n', encoding="utf-8")
+            (d / "de.toml").write_text('"common.ok" = "OK"\n', encoding="utf-8")
+            (sub / "de.toml").write_text('"common.ok" = "Doppelt"\n', encoding="utf-8")
+            errors, _ = MOD.check_locales(d)
+            self.assertEqual(len(errors), 2)
+            self.assertTrue(all("duplicate key" in e for e in errors))
+
 if __name__ == "__main__":
     unittest.main()

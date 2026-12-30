@@ -7,7 +7,7 @@ use std::{
     ptr::{null, null_mut},
 };
 use windows_sys::Win32::{Devices::DeviceAndDriverInstallation::*, Graphics::Gdi::{InvalidateRect, UpdateWindow}};
-use winrust_common::t;
+use winrust_common::tr;
 
 /// The row of the computer itself, above the classes.
 pub(super) const COMPUTER: isize = isize::MIN;
@@ -50,7 +50,7 @@ fn read(set: HDEVINFO, d: SP_DEVINFO_DATA) -> Dev {
         name = property(set, &d, SPDRP_DEVICEDESC);
     }
     if name.is_empty() {
-        name = t!("Неизвестное устройство", "Unknown device", ar: "جهاز غير معروف", ja: "不明なデバイス", pt: "Dispositivo desconhecido", zh: "未知设备", es: "Dispositivo desconocido", de: "Unbekanntes Gerät", fr: "Périphérique inconnu", tr: "Bilinmeyen aygıt", tw: "未知的裝置", ko: "알 수 없는 장치", uk: "Невідомий пристрій", pl: "Nieznane urządzenie").into();
+        name = tr!("wintools.unknown_device").into();
     }
     let (mut status, mut problem) = (0, 0);
     // no status at all = the device is not there now
@@ -60,7 +60,7 @@ fn read(set: HDEVINFO, d: SP_DEVINFO_DATA) -> Dev {
     }
     let mut b = [0u16; 256];
     let ok = unsafe { SetupDiGetClassDescriptionW(&d.ClassGuid, b.as_mut_ptr(), 256, null_mut()) } != 0;
-    let group = if ok { from_w(&b) } else { t!("Другие устройства", "Other devices", ar: "أجهزة أخرى", zh: "其他设备", tw: "其他裝置", uk: "Інші пристрої", es: "Otros dispositivos", fr: "Autres périphériques", de: "Andere Geräte", tr: "Diğer aygıtlar", pl: "Inne urządzenia").into() };
+    let group = if ok { from_w(&b) } else { tr!("wintools.other_devices").into() };
     Dev { name, group, class: property(set, &d, SPDRP_CLASS), maker: property(set, &d, SPDRP_MFG), hwid: property(set, &d, SPDRP_HARDWAREID), problem, absent, data: d }
 }
 
@@ -113,7 +113,7 @@ fn fill(was: Option<u32>) {
             let d = &devs[i];
             // the row is painted by `rows`; this is what a screen reader says
             let label = match (d.absent, d.problem) {
-                (true, _) => format!("{} ({})", d.name, t!("отсутствует", "not connected", ar: "غير متصل", zh: "未连接", tw: "未連線", uk: "відсутнє", es: "no conectado", fr: "non connecté", de: "nicht angeschlossen", tr: "bağlı değil", pl: "niepodłączone")),
+                (true, _) => format!("{} ({})", d.name, tr!("wintools.not_connected")),
                 (false, 0) => d.name.clone(),
                 _ => format!("⚠ {}", d.name),
             };

@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fmt::Write as _;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const LANGS: &[(&str, &str)] = &[
     ("en.toml", "En"),
@@ -27,17 +27,19 @@ fn main() {
     let locales_dir = Path::new(&manifest).join("..").join("locales");
     println!("cargo:rerun-if-changed={}", locales_dir.display());
 
-    let en_path = locales_dir.join("en.toml");
-    let en = parse_catalog(&en_path);
+    for subdir in list_subdirs(&locales_dir) {
+        println!("cargo:rerun-if-changed={}", subdir.display());
+    }
+
+    let en = load_lang_catalog(&locales_dir, "en.toml");
+    assert!(!en.is_empty(), "canonical en.toml catalog is empty");
 
     let mut catalogs: Vec<(&str, BTreeMap<String, String>)> = Vec::new();
     for &(file, variant) in LANGS {
-        let path = locales_dir.join(file);
-        println!("cargo:rerun-if-changed={}", path.display());
         if file == "en.toml" {
             continue;
         }
-        let map = if path.exists() { parse_catalog(&path) } else { BTreeMap::new() };
+        let map = load_lang_catalog(&locales_dir, file);
         validate_against_en(file, &en, &map);
         catalogs.push((variant, map));
     }
@@ -45,6 +47,44 @@ fn main() {
     let code = emit_rust(&en, &catalogs);
     let out_dir = env::var("OUT_DIR").expect("OUT_DIR");
     fs::write(Path::new(&out_dir).join("locales_gen.rs"), code).expect("write locales_gen.rs");
+}
+
+fn list_subdirs(locales_dir: &Path) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Ok(entries) = fs::read_dir(locales_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                dirs.push(path);
+            }
+        }
+    }
+    dirs.sort();
+    dirs
+}
+
+fn load_lang_catalog(locales_dir: &Path, file_name: &str) -> BTreeMap<String, String> {
+    let mut files = Vec::new();
+    let root = locales_dir.join(file_name);
+    if root.is_file() {
+        files.push(root);
+    }
+    for subdir in list_subdirs(locales_dir) {
+        let path = subdir.join(file_name);
+        if path.is_file() {
+            files.push(path);
+        }
+    }
+    let mut merged = BTreeMap::new();
+    for path in files {
+        println!("cargo:rerun-if-changed={}", path.display());
+        for (k, v) in parse_catalog(&path) {
+            if merged.insert(k.clone(), v).is_some() {
+                panic!("{}: duplicate key '{k}' across locale files", path.display());
+            }
+        }
+    }
+    merged
 }
 
 fn parse_catalog(path: &Path) -> BTreeMap<String, String> {

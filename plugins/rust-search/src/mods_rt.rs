@@ -3,7 +3,7 @@
 //! Hooks and timers exist only while a loaded mod needs them, so a setup without mods costs nothing.
 use super::*;
 use script::{Host, Script};
-use winrust_common::tf;
+use winrust_common::trf;
 use std::{
     sync::{Arc, Mutex, atomic::{AtomicIsize, Ordering::Relaxed}},
     time::{Duration, Instant},

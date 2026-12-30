@@ -27,7 +27,7 @@ use apply::{apply, plan};
 use catalog::Group;
 use probe::undo_path;
 use undo::undo;
-use winrust_common::{t, tf};
+use winrust_common::{tr, trf};
 
 fn main() {
     winrust_common::launch::trust_env();
@@ -43,7 +43,7 @@ fn main() {
     let mut groups = vec![];
     for g in &names {
         let Some(group) = Group::parse(g) else {
-            eprintln!("{}", tf!("неизвестная группа '{g}' (updaters, defender, ntfs, dns, background, vbs, hdd)", "unknown group '{g}' (updaters, defender, ntfs, dns, background, vbs, hdd)", ar: "مجموعة غير معروفة '{g}' (updaters, defender, ntfs, dns, background, vbs, hdd)", ja: "不明なグループ '{g}' (updaters、defender、ntfs、dns、background、vbs、hdd)", pt: "grupo desconhecido '{g}' (updaters, defender, ntfs, dns, background, vbs, hdd)", zh: "未知的组 '{g}'（updaters、defender、ntfs、dns、background、vbs、hdd）", es: "grupo desconocido '{g}' (updaters, defender, ntfs, dns, background, vbs, hdd)", de: "unbekannte Gruppe '{g}' (updaters, defender, ntfs, dns, background, vbs, hdd)", fr: "groupe inconnu '{g}' (updaters, defender, ntfs, dns, background, vbs, hdd)", tr: "'{g}' grubu bilinmiyor (updaters, defender, ntfs, dns, background, vbs, hdd)", tw: "未知的群組 '{g}'（updaters、defender、ntfs、dns、background、vbs、hdd）", uk: "невідома група '{g}' (updaters, defender, ntfs, dns, background, vbs, hdd)", pl: "nieznana grupa '{g}' (updaters, defender, ntfs, dns, background, vbs, hdd)"));
+            eprintln!("{}", trf!("debloat.unknown_group_updaters_defender_ntfs", g = g));
             std::process::exit(2); // before anything is changed
         };
         groups.push(group);
@@ -56,7 +56,7 @@ fn main() {
     for (i, &group) in groups.iter().enumerate() {
         let r = if has("--status") {
             let on = undo_path(group).is_file();
-            let state = if on { t!("включено", "on", ar: "تشغيل", ja: "オン", pt: "ligado", zh: "开", es: "activado", de: "an", fr: "activé", tr: "açık", tw: "開啟", uk: "увімкнено", pl: "włączone") } else { t!("выключено", "off", ar: "إيقاف", ja: "オフ", pt: "desligado", zh: "关", es: "desactivado", de: "aus", fr: "désactivé", tr: "kapalı", tw: "關閉", uk: "вимкнено", pl: "wyłączone") };
+            let state = if on { tr!("debloat.on") } else { tr!("debloat.off") };
             println!("{}{state}", if groups.len() > 1 { format!("{}: ", names[i]) } else { String::new() });
             failed |= !on;
             Ok(())

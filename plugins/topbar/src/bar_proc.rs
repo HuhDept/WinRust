@@ -244,6 +244,10 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             hide_taskbar_if_shown();
             if work_area_drifted() && may_fix_drift() { fix_work_area_drift(hwnd); }
         }
+        // ensure_hide_minimized uses fWinIni = 0 and checks ARW_HIDE first, so this never re-enters.
+        WM_SETTINGCHANGE if startup::is_window_metrics_change(wp, lp) && !EXPLORER_UP.load(Relaxed) => {
+            startup::ensure_hide_minimized();
+        }
         windows_sys::Win32::UI::WindowsAndMessaging::WM_ENDSESSION if wp != 0 => winrust_common::night_light::shutdown(),
         WM_WTSSESSION_CHANGE => session_changed(hwnd, wp as u32),
         0x0218 if on_power_broadcast(hwnd, wp) => return 1, // WM_POWERBROADCAST

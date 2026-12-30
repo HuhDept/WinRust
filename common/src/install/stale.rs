@@ -1,6 +1,5 @@
 //! Running component staleness detection and restart helpers.
 use super::{component_exe_paths, component_label, installed_components};
-use crate::tf;
 use std::{fs, path::{Path, PathBuf}};
 
 /// Runtime status of an installed WinRust component relative to the latest check and running processes.
@@ -220,20 +219,7 @@ pub fn restart_stale_component(
         let target = path.to_string_lossy().to_lowercase();
         let mtime = file_mtime_100ns(path);
         if still_procs.iter().any(|(pid, p, created)| *pid != my_pid && is_running_stale(p, &target, *created, mtime)) {
-            return Err(tf!(
-                "{} всё ещё запущен в старой версии",
-                "{} is still running the old version", ar: "{} لا يزال يعمل بالإصدار القديم",
-                ja: "{} は古いバージョンのまま実行中です",
-                pt: "{} ainda está executando a versão antiga",
-                zh: "{} 仍在运行旧版本",
-                es: "{} sigue ejecutando la versión anterior",
-                de: "{} läuft noch in der alten Version",
-                fr: "{} exécute toujours l’ancienne version",
-                tr: "{} hâlâ eski sürümü çalıştırıyor",
-                tw: "{} 仍在執行舊版本",
-                ko: "{}이(가) 아직 이전 버전으로 실행 중입니다", uk: "{} усе ще працює у старій версії", pl: "{} nadal działa w starej wersji",
-                component_label(id)
-            ));
+            return Err(trf!("common_lib.is_still_running_the_old_version", component_label(id)));
         }
     }
     Ok(())

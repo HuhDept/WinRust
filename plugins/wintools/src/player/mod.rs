@@ -11,14 +11,13 @@ mod playlist;
 mod state;
 mod wndproc;
 
-
 use gdip as g;
 use media::{mfplay_create, no_mfplay, open_all};
 use wndproc::proc;
 use crate::gui::*;
 use std::path::PathBuf;
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
-use winrust_common::t;
+use winrust_common::tr;
 
 pub fn run(path: Option<PathBuf>) {
     if mfplay_create().is_none() {
@@ -30,13 +29,12 @@ pub fn run(path: Option<PathBuf>) {
     }
     g::start();
     state::load_vol();
-    let h = window("wintools-player", t!("Плеер", "Player", zh: "播放器", tw: "媒體播放器", uk: "Плеєр", ar: "المشغّل", es: "Reproductor", fr: "Lecteur", de: "Player", tr: "Oynatıcı", pl: "Odtwarzacz"), 900, 580, proc, MAIN, 0);
+    let h = window("wintools-player", tr!("wintools.player_2"), 900, 580, proc, MAIN, 0);
     if let Some(p) = path {
         open_all(h, vec![p]);
     }
     crate::gui::run(h, &[(false, VK_LEFT, 40), (false, VK_RIGHT, 41), (false, VK_UP, 42), (false, VK_DOWN, 43), (false, VK_SPACE, 5), (true, b'O' as u16, 3), (false, VK_PRIOR, 4), (false, VK_NEXT, 6), (false, VK_F11, 21), (false, b'F' as u16, 21), (false, VK_ESCAPE, 25), (false, b'L' as u16, 22), (false, b'M' as u16, 26)]);
 }
-
 
 #[cfg(test)]
 mod tests {

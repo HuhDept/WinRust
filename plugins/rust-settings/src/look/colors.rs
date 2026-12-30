@@ -3,20 +3,20 @@
 use super::*;
 
 fn heading() -> &'static str {
-    t!("Свои цвета", "Your colors", ar: "ألوانك", ja: "カスタム カラー", pt: "Suas cores", zh: "自定义颜色", cs: "Vlastní barvy", es: "Tus colores", de: "Eigene Farben", fr: "Vos couleurs", tr: "Renkleriniz", tw: "自訂色彩", ko: "사용자 색상", uk: "Власні кольори", pl: "Twoje kolory")
+    tr!("rust_settings.your_colors")
 }
 
 pub(crate) fn original_hint() -> &'static str {
-    t!("Тема → Исходная", "Theme → Original", ar: "السمة ← الأصلية", ja: "テーマ → 元の設定", pt: "Tema → Original", zh: "主题 → 原始", cs: "Motiv → Původní", es: "Tema → Original", de: "Design → Original", fr: "Thème → Origine", tr: "Tema → Özgün", tw: "佈景主題 → 原始", ko: "테마 → 원래 설정", uk: "Тема → Початкова", pl: "Motyw → Oryginalny")
+    tr!("rust_settings.theme_original")
 }
 
 fn controls(locked: bool) -> Vec<Row> {
     if locked {
-        let label = t!("Изменить цвета", "Edit colors", ar: "تعديل الألوان", ja: "色を編集", pt: "Editar cores", zh: "编辑颜色", cs: "Upravit barvy", es: "Editar colores", de: "Farben ändern", fr: "Modifier les couleurs", tr: "Renkleri düzenle", tw: "編輯色彩", ko: "색상 편집", uk: "Змінити кольори", pl: "Edytuj kolory");
+        let label = tr!("rust_settings.edit_colors");
         let hint = original_hint();
         return vec![Row::Info(label.into(), hint.into())];
     }
-    vec![Row::Swatches(0), Row::Swatches(1), Row::Item(t!("Вернуть цвета темы", "Back to the theme's colors", ar: "العودة إلى ألوان السمة", ja: "テーマの色に戻す", pt: "Voltar às cores do tema", zh: "恢复主题颜色", cs: "Obnovit barvy motivu", es: "Volver a los colores del tema", de: "Zurück zu den Farben des Designs", fr: "Rétablir les couleurs du thème", tr: "Temanın renklerine dön", tw: "還原為佈景主題色彩", ko: "테마 색상으로 되돌리기", uk: "Повернути кольори теми", pl: "Wróć do kolorów motywu").into(), String::new(), Cmd::ResetColors)]
+    vec![Row::Swatches(0), Row::Swatches(1), Row::Item(tr!("rust_settings.back_to_the_theme_s_colors").into(), String::new(), Cmd::ResetColors)]
 }
 
 pub(crate) fn rows() -> Vec<Row> {
