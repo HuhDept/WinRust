@@ -479,15 +479,21 @@ fn detects_remote_desktop_and_vm_windows_without_catching_dialogs_or_local_apps(
 fn win_digits_are_ours_until_turned_off() {
     use super::hook_match::win_digit;
     use crate::i18n::shortcuts as sc;
-    for (i, vk) in (b'1'..=b'9').enumerate() {
-        assert_eq!(win_digit(sc::MOD_WIN, vk as u32, false), Some(i));
-        assert_eq!(win_digit(sc::MOD_WIN, vk as u32, true), None);
-        for more in [sc::MOD_CONTROL, sc::MOD_ALT, sc::MOD_SHIFT] {
-            assert_eq!(win_digit(sc::MOD_WIN | more, vk as u32, false), None);
+    for (i, vk) in b"1234567890".iter().copied().enumerate() {
+        for (mods, new_instance) in [(sc::MOD_WIN, false), (sc::MOD_WIN | sc::MOD_SHIFT, true)] {
+            assert_eq!(win_digit(mods, vk as u32, false, sc::defaults), Some((i, new_instance)));
+            assert_eq!(win_digit(mods, vk as u32, true, sc::defaults), None);
+            for more in [sc::MOD_CONTROL, sc::MOD_ALT] {
+                assert_eq!(win_digit(mods | more, vk as u32, false, sc::defaults), None);
+            }
         }
-        assert_eq!(win_digit(0, vk as u32, false), None);
+        assert_eq!(win_digit(0, vk as u32, false, sc::defaults), None);
     }
-    assert_eq!(win_digit(sc::MOD_WIN, b'0' as u32, false), None);
+    assert_eq!(win_digit(sc::MOD_WIN, b'A' as u32, false, sc::defaults), None);
+    let remapped = sc::parse_table("topbar.clipboard = Win+Shift+1\nsearch.win_s = Win+0\n");
+    assert_eq!(win_digit(sc::MOD_WIN | sc::MOD_SHIFT, b'1' as u32, false, || remapped), None);
+    assert_eq!(win_digit(sc::MOD_WIN, b'0' as u32, false, || remapped), None);
+    assert_eq!(win_digit(sc::MOD_WIN, b'1' as u32, false, || remapped), Some((0, false)));
 }
 
 #[test]
@@ -788,7 +794,7 @@ fn win_ctrl_t_and_third_party_win_chords_pass_through_without_explorer() {
         assert!(!matches_emoji_hook(&t, mods, vk_t, explorer_up, false));
         assert!(!panel_key(&t, mods, vk_t, explorer_up));
     }
-    assert_eq!(win_digit(mods, vk_t, false), None);
+    assert_eq!(win_digit(mods, vk_t, false, crate::i18n::shortcuts::defaults), None);
     assert!(!ctrl_esc_start(&t, mods, vk_t));
 
     // Without Explorer, Win down is never swallowed even when SendInput is blocked, so third-party hooks still see Win+Ctrl+T.

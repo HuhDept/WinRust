@@ -57,7 +57,7 @@ pub(crate) static BAR: AtomicIsize = AtomicIsize::new(0); // the bar window, for
 pub(crate) static OWN_APPBAR: AtomicIsize = AtomicIsize::new(0); // bar being registered via ABM_NEW, before BAR is stored
 pub(crate) static HOST_HWND: AtomicIsize = AtomicIsize::new(0); // our Shell_TrayWnd host, readable from any thread
 pub(crate) static CLOSING: AtomicBool = AtomicBool::new(false); // close_bar handoff to Explorer is in progress
-pub(crate) const WIN_NUM: u32 = WM_APP + 15; // posted by the keyboard hook: Win+1..9 (wp 0..8) = the n-th button of the bar
+pub(crate) const WIN_NUM: u32 = WM_APP + 15; // posted by the keyboard hook: Win+1..9,0 (wp 0..9); lp != 0 requests a new instance
 pub(crate) const WIN_X: u32 = WM_APP + 17; // posted by the keyboard hook: Win+X = our power-user menu (start_menu)
 pub(crate) const FOCUS_WIN: u32 = WM_APP + 44; // posted by fly::focus_when_shown: bring window wp to the front
 pub(crate) const TOAST: u32 = WM_APP + 20; // posted by notif::poll: new notifications wait in notif::FRESH
@@ -240,7 +240,7 @@ pub(crate) const OPTS: [(Opt, &str); 127] = [
     (Opt::NoBarHibernate, "topbar-no-bar-hibernate.txt"), // 1: hide Hibernate from the taskbar power pill (#3276)
     (Opt::OpenHere, "topbar-open-here.txt"), // an app clicked on a bar comes to that bar's monitor: 0 never, 1 when it is opened, 2 also when it runs already
     (Opt::JoinCopies, "topbar-join-copies.txt"), // 1: another copy of a pinned program joins its pin
-    (Opt::NoWinNum, "topbar-no-win-num.txt"), // 1: Win+1..9 go to other programs, e.g. komorebi (#3322)
+    (Opt::NoWinNum, "topbar-no-win-num.txt"), // 1: Win(+Shift)+1..9,0 go to other programs, e.g. komorebi (#3322)
     (Opt::IslandOpacity, "topbar-island-opacity.txt"), // 0: follow taskbar; 1..=101: explicit 0..=100%
     (Opt::IslandNoOpen, "topbar-island-no-open.txt"), // 1: a click on the track in the island does not open its player
     (Opt::CalJump, "topbar-cal-jump.txt"), (Opt::WheelBright, "topbar-wheel-brightness.txt"), // 1: calendar months jump; 1: wheel on left/top half adjusts brightness (#3271)

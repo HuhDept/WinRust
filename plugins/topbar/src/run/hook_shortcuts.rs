@@ -157,11 +157,11 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
         }
         return true;
     }
-    // Win+1..9: the n-th app button of the bar (Windows 11 taskbar behaviour)
-    if let Some(n) = win_digit(cur, k.vkCode, opt(Opt::NoWinNum) != 0) {
+    // Win+1..9,0: the n-th app button; with Shift, open another instance instead of switching.
+    if let Some((n, new_instance)) = win_digit(cur, k.vkCode, opt(Opt::NoWinNum) != 0, sc::cached_table) {
         if first_press(&WIN_HELD, k.vkCode, down0) {
             suppress_start(); // a key between Win down and up: no Start menu on release
-            PostMessageW(BAR.load(Relaxed) as HWND, WIN_NUM, n, 0);
+            PostMessageW(BAR.load(Relaxed) as HWND, WIN_NUM, n, new_instance as LPARAM);
         }
         return true;
     }

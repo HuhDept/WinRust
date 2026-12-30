@@ -165,7 +165,7 @@ topbar와 함께 사용하면 Win+R로 실행 모드가 열립니다. 실행 기
 
 Explorer 없이 동작합니다. 검색, 작업 보기, 설정 버튼 숨기기, 넓은 검색창, 글자 크기, 터치 키보드 버튼을 지원합니다. 앱 행 가운데 정렬, 모니터별 창 표시, 여러 창 클릭 미리 보기, PrtSc 영역 캡처, Alt+Tab 호버 및 스토어 배너 숨기기 기능이 있습니다. 알림을 클릭하면 전체 내용을 표시하고 네트워크 목록에서 VPN 버튼을 사용할 수 있습니다. v0.8.7부터: 창을 끌 때 맞춤 위치 미리 보기, Explorer 없이 Win+화살표, 작업 보기 버튼의 가상 데스크톱, 앱 점프 목록, 앱 버튼에 놓은 파일을 그 앱으로 열기, 빠른 설정의 VPN 타일과 볼륨 믹서, 아일랜드 날짜를 누르면 달력, 잠금·절전·종료 전 확인, 선택 사항인 휴지통 버튼과 GPU 위젯, 트레이 아이콘 크기와 아이콘 간격. Win+Shift+S로 도구 모음 열기: 영역, 창 또는 전체 화면을 스크린샷이나 동영상으로 저장. Win+Shift+R로 녹화 시작 및 종료(컴퓨터 소리가 포함된 MP4, 마이크 녹음 선택 가능, `Videos\Screen Recordings`에 저장).
 
-**Windows에서 바뀌는 것:** 기본 작업 표시줄을 숨깁니다. **reshell**도 설치합니다(바로 가기: Win+Ctrl+1/2/3 및 Win+\`으로 가상 데스크톱 전환, Win+1..9로 작업 표시줄 앱 실행, Win+D 바탕 화면 표시, Win+I 설정 열기, Win+E 파일 관리자 열기. topbar가 종료되면 작업 표시줄 복원). **rs-du**와 PowerShell 프로필 설정도 포함됩니다 (`zoxide`, `grep`=rg, `ll`=eza, `cat`=bat; 해당 도구가 없으면 아무 작업도 하지 않음). **rust-settings**도 설치되어 있으면 **Bar settings**는 WinRust 설정의 **Topbar** 페이지(8개 카드, 실시간 미리 보기, 기본 바 메뉴 편집기, 시계·소리 아이콘 표시 토글)를 엽니다. **rust-settings**가 없으면 톱니바퀴 또는 작업 표시줄 우클릭 메뉴의 **Bar settings**에서 독립 설정 창이 열리며 테마/색상, 저장된 테마, 위치/크기, 버튼, 창/알림, 언어, 초기화를 설정할 수 있습니다. 변경 사항은 즉시 적용되며 키보드(화살표, Enter, Tab, Esc)로 조작할 수 있습니다. 앱 버튼을 드래그해 순서를 바꿀 수 있습니다. 시작 메뉴는 폴더 기준으로 앱을 그룹화하고 고정 앱을 위에 표시합니다. 넓은 검색창이 켜져 있으면 검색 결과가 창 위에 표시됩니다. CPU/메모리 위젯, 보조 모니터별 알림 영역 아이콘, 창을 드래그하는 동안 가운데 클릭해 다음 모니터로 이동하는 기능도 있습니다. 재생 중인 곡을 바에 보여 주는 위젯 [View Bar Spotify](plugins/view-bar-spotify/README.md)도 설치합니다(`viewbar`로 열고 `viewbar off`로 닫음).
+**Windows에서 바뀌는 것:** 기본 작업 표시줄을 숨깁니다. **reshell**도 설치합니다(바로 가기: Win+Ctrl+1/2/3 및 Win+\`으로 가상 데스크톱 전환, Win+1..9,0 / Win+Shift+1..9,0로 작업 표시줄 앱 실행, Win+D 바탕 화면 표시, Win+I 설정 열기, Win+E 파일 관리자 열기. topbar가 종료되면 작업 표시줄 복원). **rs-du**와 PowerShell 프로필 설정도 포함됩니다 (`zoxide`, `grep`=rg, `ll`=eza, `cat`=bat; 해당 도구가 없으면 아무 작업도 하지 않음). **rust-settings**도 설치되어 있으면 **Bar settings**는 WinRust 설정의 **Topbar** 페이지(8개 카드, 실시간 미리 보기, 기본 바 메뉴 편집기, 시계·소리 아이콘 표시 토글)를 엽니다. **rust-settings**가 없으면 톱니바퀴 또는 작업 표시줄 우클릭 메뉴의 **Bar settings**에서 독립 설정 창이 열리며 테마/색상, 저장된 테마, 위치/크기, 버튼, 창/알림, 언어, 초기화를 설정할 수 있습니다. 변경 사항은 즉시 적용되며 키보드(화살표, Enter, Tab, Esc)로 조작할 수 있습니다. 앱 버튼을 드래그해 순서를 바꿀 수 있습니다. 시작 메뉴는 폴더 기준으로 앱을 그룹화하고 고정 앱을 위에 표시합니다. 넓은 검색창이 켜져 있으면 검색 결과가 창 위에 표시됩니다. CPU/메모리 위젯, 보조 모니터별 알림 영역 아이콘, 창을 드래그하는 동안 가운데 클릭해 다음 모니터로 이동하는 기능도 있습니다. 재생 중인 곡을 바에 보여 주는 위젯 [View Bar Spotify](plugins/view-bar-spotify/README.md)도 설치합니다(`viewbar`로 열고 `viewbar off`로 닫음).
 
 </details>
 
@@ -231,7 +231,7 @@ topbar는 필요하지 않습니다.
 <summary><b>rust-shortcuts</b> · 단축키 설정(시작 메뉴의 <code>WinRust Shortcuts</code>)</summary>
 <br>
 
-단축키 설정(시작 메뉴의 `WinRust Shortcuts`): 레지스트리에 등록된 6개 WinRust 도구(`rust-search`, `topbar`, `rust-explorer`, `rtaskmgr-win32`, `photoview`, `wiztree`)의 전역 및 창 내부 단축키를 보고 사용자 지정할 수 있으며, 키 입력 녹화, 충돌 검사, 즉시 반영, 기본값 복원을 지원합니다. 표준 Windows/대화 상자/셸 키(`Ctrl+C`/`X`/`V`/`A`, `Esc`, `Shift+Delete`, `Alt+Tab`, `Win+1..9` 등), `wintools`, `rust-settings`, `rust-search` 모드 단축키는 `%APPDATA%\WinRust\shortcuts.txt`에서 의도적으로 제외됩니다.
+단축키 설정(시작 메뉴의 `WinRust Shortcuts`): 레지스트리에 등록된 6개 WinRust 도구(`rust-search`, `topbar`, `rust-explorer`, `rtaskmgr-win32`, `photoview`, `wiztree`)의 전역 및 창 내부 단축키를 보고 사용자 지정할 수 있으며, 키 입력 녹화, 충돌 검사, 즉시 반영, 기본값 복원을 지원합니다. 표준 Windows/대화 상자/셸 키(`Ctrl+C`/`X`/`V`/`A`, `Esc`, `Shift+Delete`, `Alt+Tab`, `Win+1..9,0 / Win+Shift+1..9,0` 등), `wintools`, `rust-settings`, `rust-search` 모드 단축키는 `%APPDATA%\WinRust\shortcuts.txt`에서 의도적으로 제외됩니다.
 
 **Windows에서 바뀌는 것:** 프로그램 파일, 바로 가기, `%APPDATA%\WinRust\shortcuts.txt` 외에는 변경하지 않습니다.
 

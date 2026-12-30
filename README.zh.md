@@ -163,7 +163,7 @@ Windows 搜索是可选项：在精简过的 Windows 上（例如去掉 Windows 
 
 没有资源管理器时也会弹出通知；可以隐藏搜索、任务视图和齿轮按钮；还有宽搜索框、文字大小设置和触摸键盘按钮。新选项：图标居中；每个显示器的任务栏只显示本屏窗口；多窗口点击显示预览；PrtSc 截取区域；可关闭 Alt+Tab 悬停选择和商店横幅。点击通知可查看全文，网络列表中有 VPN 按钮。 v0.8.7 起：拖动窗口时预览贴靠位置；没有 Explorer 时也能用 Win+方向键；从任务视图按钮使用虚拟桌面；应用的跳转列表；拖到应用按钮上的文件用该应用打开；快速设置中的 VPN 磁贴和音量合成器；点击灵动岛日期打开日历；锁定、睡眠或关机前先确认；可选的回收站按钮和 GPU 小组件；托盘图标大小和图标间距。 Win+Shift+S 打开工具栏：以截图或视频方式截取区域、窗口或全屏；Win+Shift+R 开始和结束录制（带电脑声音的 MP4，可另外加入麦克风，保存在 `Videos\Screen Recordings`）。
 
-**对 Windows 的改动：** 隐藏系统任务栏。同时装 **reshell**（快捷键：Win+Ctrl+1/2/3 和 Win+\` 切换桌面（Win+1..9 打开栏上的应用按钮）、Win+D 显示桌面、Win+I 打开设置、Win+E 打开文件管理器；栏挂了它会把任务栏找回来）、**rs-du**，以及 PowerShell 配置文件里的一段（`zoxide`、`grep`=rg、`ll`=eza、`cat`=bat；没装就什么都不做）。同时安装了 **rust-settings** 时，**任务栏设置** 会打开 WinRust 设置中的 **Topbar** 页面（8 卡片布局、实时预览、原生栏菜单编辑器以及时钟和音量图标显示开关）。未安装 **rust-settings** 时，齿轮（或任务栏右键菜单里的**任务栏设置**）打开独立设置窗口，左侧是分区：主题与颜色（样式、栏和 WinRust 窗口的任何颜色、栏的不透明度）、已保存的外观（保存自己的一套外观并在其间切换）、位置与大小（底部 / 顶部 / 左侧 / 右侧、自动隐藏、栏、图标和文字的大小）、任务栏按钮（居中或像 Windows 10 那样靠左、开始按钮放在最左角、显示哪些按钮）、窗口与通知（吸附、平铺、每个显示器都有任务栏、Alt+Tab）、语言和重置；更改立即生效，也可以用键盘操作（方向键、Enter、Tab、Esc）。应用按钮可拖动调整顺序。另外：开始菜单按其中的文件夹对应用分组（固定的应用在上方，其余应用仍然列出）；启用宽搜索框后可直接在框中输入，结果在其上方打开；内置 CPU 和内存小组件；每个附加显示器的任务栏可以显示各自选定的托盘图标；拖动窗口时点击中键可将其移到下一个显示器。还会安装 [View Bar Spotify](plugins/view-bar-spotify/README.md)，在任务栏上显示正在播放的歌曲（`viewbar` 打开，`viewbar off` 关闭）。
+**对 Windows 的改动：** 隐藏系统任务栏。同时装 **reshell**（快捷键：Win+Ctrl+1/2/3 和 Win+\` 切换桌面（Win+1..9,0 / Win+Shift+1..9,0 打开栏上的应用按钮）、Win+D 显示桌面、Win+I 打开设置、Win+E 打开文件管理器；栏挂了它会把任务栏找回来）、**rs-du**，以及 PowerShell 配置文件里的一段（`zoxide`、`grep`=rg、`ll`=eza、`cat`=bat；没装就什么都不做）。同时安装了 **rust-settings** 时，**任务栏设置** 会打开 WinRust 设置中的 **Topbar** 页面（8 卡片布局、实时预览、原生栏菜单编辑器以及时钟和音量图标显示开关）。未安装 **rust-settings** 时，齿轮（或任务栏右键菜单里的**任务栏设置**）打开独立设置窗口，左侧是分区：主题与颜色（样式、栏和 WinRust 窗口的任何颜色、栏的不透明度）、已保存的外观（保存自己的一套外观并在其间切换）、位置与大小（底部 / 顶部 / 左侧 / 右侧、自动隐藏、栏、图标和文字的大小）、任务栏按钮（居中或像 Windows 10 那样靠左、开始按钮放在最左角、显示哪些按钮）、窗口与通知（吸附、平铺、每个显示器都有任务栏、Alt+Tab）、语言和重置；更改立即生效，也可以用键盘操作（方向键、Enter、Tab、Esc）。应用按钮可拖动调整顺序。另外：开始菜单按其中的文件夹对应用分组（固定的应用在上方，其余应用仍然列出）；启用宽搜索框后可直接在框中输入，结果在其上方打开；内置 CPU 和内存小组件；每个附加显示器的任务栏可以显示各自选定的托盘图标；拖动窗口时点击中键可将其移到下一个显示器。还会安装 [View Bar Spotify](plugins/view-bar-spotify/README.md)，在任务栏上显示正在播放的歌曲（`viewbar` 打开，`viewbar off` 关闭）。
 
 </details>
 
@@ -227,7 +227,7 @@ Windows 搜索是可选项：在精简过的 Windows 上（例如去掉 Windows 
 <summary><b>rust-shortcuts</b> · 快捷键设置（开始菜单里的「WinRust Shortcuts」）</summary>
 <br>
 
-快捷键设置（开始菜单里的「WinRust Shortcuts」）：统一查看与调整注册表中 6 个 WinRust 工具（`rust-search`、`topbar`、`rust-explorer`、`rtaskmgr-win32`、`photoview`、`wiztree`）的全局热键和窗口内快捷键，支持按键录制、冲突检测、实时热生效与一键恢复默认。刻意不包含在 `%APPDATA%\WinRust\shortcuts.txt` 中的内容：标准 Windows/对话框/系统外壳快捷键（`Ctrl+C`/`X`/`V`/`A`、`Esc`、`Shift+Delete`、`Alt+Tab`、`Win+1..9` 等）、`wintools`、`rust-settings` 以及 `rust-search` 模组热键。
+快捷键设置（开始菜单里的「WinRust Shortcuts」）：统一查看与调整注册表中 6 个 WinRust 工具（`rust-search`、`topbar`、`rust-explorer`、`rtaskmgr-win32`、`photoview`、`wiztree`）的全局热键和窗口内快捷键，支持按键录制、冲突检测、实时热生效与一键恢复默认。刻意不包含在 `%APPDATA%\WinRust\shortcuts.txt` 中的内容：标准 Windows/对话框/系统外壳快捷键（`Ctrl+C`/`X`/`V`/`A`、`Esc`、`Shift+Delete`、`Alt+Tab`、`Win+1..9,0 / Win+Shift+1..9,0` 等）、`wintools`、`rust-settings` 以及 `rust-search` 模组热键。
 
 **对 Windows 的改动：** 除了一个文件、一个快捷方式和 `%APPDATA%\WinRust\shortcuts.txt`，什么都不改。
 

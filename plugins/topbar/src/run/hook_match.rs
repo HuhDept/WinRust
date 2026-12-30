@@ -170,9 +170,17 @@ pub(super) fn matches_win_q_fallback(table: &i18n::shortcuts::Table, cur: u32, v
         && !sc::ALL.iter().any(|&a| a.global() && table[a as usize].matches(sc::MOD_WIN, 0x51))
 }
 
-/// The app button (`WIN_NUM`'s wParam) that Win and a digit alone stand for; None leaves the key to other programs.
-pub(super) fn win_digit(mods: u32, vk: u32, disabled: bool) -> Option<usize> {
-    (!disabled && mods == sc::MOD_WIN && (0x31..=0x39).contains(&vk)).then(|| vk as usize - 0x31)
+/// The app button and whether to launch a new instance. Zero is the tenth button, as in Windows.
+pub(super) fn win_digit(mods: u32, vk: u32, disabled: bool, table: impl FnOnce() -> sc::Table) -> Option<(usize, bool)> {
+    if disabled || (mods != sc::MOD_WIN && mods != (sc::MOD_WIN | sc::MOD_SHIFT)) { return None; }
+    let n = match vk { 0x31..=0x39 => vk as usize - 0x31, 0x30 => 9, _ => return None };
+    let new_instance = mods & sc::MOD_SHIFT != 0;
+    // The new bindings must not steal a chord the user already configured for another global action.
+    if new_instance || n == 9 {
+        let table = table();
+        if sc::ALL.iter().any(|&a| a.global() && table[a as usize].matches(mods, vk)) { return None; }
+    }
+    Some((n, new_instance))
 }
 
 /// The volume step (`VOLKEY`'s wParam) of a key the bar takes for itself without Explorer; None leaves the key to other programs.
