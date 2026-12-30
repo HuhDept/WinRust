@@ -33,15 +33,9 @@ pub(in crate::fly) fn save_pins(layout: &crate::start_pins::PinLayout) {
     let _ = winrust_common::user_fs::write_atomic(pin_file(), layout.serialize().as_bytes()); // never half a list
 }
 
-fn resolved_pin_target(path: &str) -> String {
-    let trimmed = path.trim();
-    if trimmed.to_ascii_lowercase().ends_with(".lnk") {
-        let target = unsafe { crate::lnk_target(&wide(trimmed)) };
-        if !target.is_empty() {
-            return target.to_lowercase();
-        }
-    }
-    trimmed.to_lowercase()
+/// The target a pin's identity is compared by (`pin_target`'s target, shared with the admin gate so the two never drift).
+pub(super) fn resolved_pin_target(path: &str) -> String {
+    pin_target(path).0
 }
 
 fn pin_exe_name(target: &str) -> Option<String> {

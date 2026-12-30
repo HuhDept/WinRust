@@ -16,6 +16,7 @@ pub(super) struct AppEntry {
     pub(super) is_group: bool,
     pub(super) loose: bool,
     pub(super) pin_search: bool, // a search-only entry for a pin absent from the app catalog
+    pub(super) pin_only: bool, // a row added only because topbar-start.txt pins it, absent from the app catalog
     pub(super) program: String, // the .exe it starts, lower case (`catalog::program`); "" when that says nothing about the app
     pub(super) group: Option<String>, // the folder row it is listed under: its Start menu folder, or Windows Tools
 }
@@ -72,11 +73,14 @@ impl AppEntry {
         let is_store = path_str.starts_with("shell:");
         let is_group = path_str.starts_with(GROUP);
         let group = catalog::group_of(&path_str).map(str::to_string);
-        Self { name, lower, initials, pinyin, path, path_str, path_folded, is_store, is_group, loose, pin_search: false, program: String::new(), group }
+        Self { name, lower, initials, pinyin, path, path_str, path_folded, is_store, is_group, loose, pin_search: false, pin_only: false, program: String::new(), group }
     }
 
-    /// A search-only pin does not extend Start's existing administrator eligibility.
-    pub(super) fn admin_eligible(&self) -> bool { !self.pin_search }
+    /// Narrows which Start rows offer "Run as administrator": Start catalog entries keep what they offered before,
+    /// while pins added outside it (`pin_search`, `pin_only`) and loose disk search hits (`loose`) do not. This only
+    /// narrows what Start offers, not a trust boundary (the per-user Start menu folder is in the catalog too); the
+    /// UAC prompt in `elevate::runas` remains the actual enforcement.
+    pub(super) fn admin_eligible(&self) -> bool { !self.pin_search && !self.pin_only && !self.loose }
 
     /// Whether this entry's path is `folded`, a path lower-cased with `to_lowercase`, without allocating.
     pub(super) fn path_is(&self, folded: &str) -> bool {
@@ -134,7 +138,10 @@ mod favorites;
 mod filter;
 mod layout;
 mod loader;
+mod pin_rows;
 mod pins_io;
+#[cfg(test)]
+mod pin_tests;
 #[cfg(test)]
 mod start_tests;
 
@@ -142,6 +149,9 @@ pub use catalog::apps_folder;
 pub use loader::load_apps;
 pub(in crate::fly) use loader::start_dirs_changed;
 pub use pins_io::{start_pin, start_pinned, start_toggle};
+pub(in crate::fly) use pin_rows::{catalog_row_for, pin_row_index, pin_target};
+#[cfg(test)]
+pub(in crate::fly) use pin_rows::pin_row_index_in;
 pub(in crate::fly) use favorites::{FAV_H, FAV_N, FAV_ROW, fav_on, favorites, favs_lead};
 pub(in crate::fly) use filter::{EnterHover, EnterTarget, arrow_row, clear_windows_recent, enter_choice, filtered, note_windows_recent_launch};
 pub(in crate::fly) use layout::{FOLDER_HALF_ICON, LINK_H, LINK_PAD, SIDE_W, Seg, app_rect, cap_h, fav_h, fav_y, foot, grid, is_open_folder_child, link_go, links, links_on, list_right, list_y, mac_search_rects, refresh_phys_kbd, scroll_max, show_start_kbd, show_start_search, start_h, start_kbd_rect, start_rows, start_step, start_top, start_w, store_on, win7_links};

@@ -173,10 +173,7 @@ fn filtered_all() -> (Vec<usize>, Seg) {
                 .filter(|p| pin_alive(p))
                 .map(|p| {
                     let w = wide(p);
-                    apps.iter().position(|a| a.path == w).unwrap_or_else(|| {
-                        apps.push(AppEntry::new(pin_name(p), w, false));
-                        apps.len() - 1
-                    })
+                    pin_row_index(&mut apps, &w, || pin_name(p))
                 })
                 .collect()
         } else {
