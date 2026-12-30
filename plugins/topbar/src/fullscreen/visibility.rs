@@ -169,7 +169,7 @@ pub(crate) unsafe fn apply_hide_method(hwnd: super::HWND, method: HideMethod) {
             );
         }
         HideMethod::Topmost => {
-            let z = bar_zorder_flag(true, super::capture_overlay_active());
+            let z = bar_zorder_flag(!super::fly::metro_fullscreen_open(), super::capture_overlay_active());
             super::SetWindowPos(
                 hwnd,
                 super::HWND_TOPMOST,

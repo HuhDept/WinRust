@@ -208,7 +208,7 @@ pub(super) unsafe fn bar_anim(hwnd: HWND) {
             if target > 0.0 && IsWindowVisible(hwnd) == 0 {
                 ShowWindow(hwnd, SW_SHOWNOACTIVATE);
                 let (px, py) = bar_pos();
-                let z = fullscreen::bar_zorder_flag(!FULLSCREEN.load(Relaxed), fullscreen::capture_overlay_active());
+                let z = fullscreen::bar_zorder_flag(!FULLSCREEN.load(Relaxed) && !fly::metro_fullscreen_open(), fullscreen::capture_overlay_active());
                 SetWindowPos(hwnd, HWND_TOPMOST, px, py, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | z);
                 InvalidateRect(hwnd, null(), 0);
             }
@@ -250,7 +250,7 @@ pub(super) unsafe fn bar_step(hwnd: HWND) {
         // on top of the other topmost windows only when it comes back, and never while a fullscreen window is up:
         // raising the bar there knocks it out of fullscreen, which then tries again — the bar flapping in and out
         // for no reason (the flicker reports). Sliding away never raises it.
-        let raise = should_raise_on_step(shown, p, target, slide.last_pos.is_none(), FULLSCREEN.load(Relaxed), fullscreen::capture_overlay_active());
+        let raise = should_raise_on_step(shown, p, target, slide.last_pos.is_none(), FULLSCREEN.load(Relaxed) || fly::metro_fullscreen_open(), fullscreen::capture_overlay_active());
         SetWindowPos(hwnd, HWND_TOPMOST, px, py, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | if raise { 0 } else { SWP_NOZORDER });
         slide.last_pos = Some((px, py));
     }

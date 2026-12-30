@@ -113,7 +113,7 @@ unsafe fn set_border(w: HWND, show: bool) {
 }
 
 unsafe fn raise_bars() {
-    if FULLSCREEN.load(Relaxed) {
+    if FULLSCREEN.load(Relaxed) || fly::metro_fullscreen_open() {
         return;
     }
     let bar = BAR.load(Relaxed) as HWND;
