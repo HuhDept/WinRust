@@ -15,8 +15,9 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
     let texts: Vec<_> = [85u32, 100, 110, 125].into_iter().map(|v| (v, pct(v))).collect();
     // room around the app icons (SPACING_AIR), narrowest first
     let spacings: Vec<(u32, String)> = [
-        (1, t!("Плотно", "Tight", ar: "ضيّق", ja: "狭い", pt: "Apertado", zh: "紧凑", es: "Estrecho", de: "Eng", fr: "Serré", tr: "Sıkı", tw: "緊密", ko: "좁게", uk: "Щільно", pl: "Ciasno")),
-        (2, t!("Чуть плотнее", "Tighter", ar: "أضيق", ja: "やや狭い", pt: "Um pouco apertado", zh: "稍紧", es: "Algo estrecho", de: "Etwas enger", fr: "Plus serré", tr: "Biraz sıkı", tw: "稍緊", ko: "약간 좁게", uk: "Щільніше", pl: "Nieco ciaśniej")),
+        (5, t!("Очень плотно", "Very tight", ar: "ضيّق جدًا", ja: "とても狭い", pt: "Muito apertado", zh: "很紧", es: "Muy estrecho", de: "Sehr eng", fr: "Très serré", tr: "Çok sıkı", tw: "很緊", ko: "아주 좁게", uk: "Дуже щільно", pl: "Bardzo ciasno")),
+        (1, t!("Плотно", "Tighter", ar: "أضيق", ja: "狭い", pt: "Apertado", zh: "紧凑", es: "Estrecho", de: "Eng", fr: "Plus serré", tr: "Sıkı", tw: "緊密", ko: "좁게", uk: "Щільніше", pl: "Ciasno")),
+        (2, t!("Чуть плотнее", "Tight", ar: "ضيّق", ja: "やや狭い", pt: "Um pouco apertado", zh: "稍紧", es: "Algo estrecho", de: "Etwas enger", fr: "Serré", tr: "Biraz sıkı", tw: "稍緊", ko: "약간 좁게", uk: "Щільно", pl: "Nieco ciaśniej")),
         (0, t!("Обычно", "Normal", ar: "عادي", ja: "標準", pt: "Normal", ar: "عادي", zh: "正常", es: "Normal", ar: "عادي", de: "Normal", ar: "عادي", fr: "Normal", ar: "عادي", tr: "Normal", ar: "عادي", tw: "正常", ko: "보통", uk: "Звичайно", pl: "Normalnie")),
         (3, t!("Шире", "Wide", ar: "واسع", ja: "広い", pt: "Largo", zh: "宽", es: "Amplio", de: "Weit", fr: "Large", tr: "Geniş", tw: "寬", ko: "넓게", uk: "Ширше", pl: "Szeroko")),
         (4, t!("Очень широко", "Very wide", ar: "واسع جدًا", ja: "とても広い", pt: "Muito largo", zh: "很宽", es: "Muy amplio", de: "Sehr weit", fr: "Très large", tr: "Çok geniş", tw: "很寬", ko: "아주 넓게", uk: "Дуже широко", pl: "Bardzo szeroko")),

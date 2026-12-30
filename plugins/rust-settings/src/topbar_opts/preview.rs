@@ -209,7 +209,7 @@ unsafe fn paint_island(dc: HDC, ink: &mut Ink, b: RECT, t: &Theme, p: &dyn Fn(i3
 
 unsafe fn paint_bar(dc: HDC, ink: &mut Ink, b: RECT, t: &Theme, p: &dyn Fn(i32) -> i32, rd: &dyn Fn(i32) -> i32) {
     let fit = read_opt("topbar-fit-content.txt") != 0;
-    let spacing = match read_opt("topbar-spacing.txt") { 1 => 3, 2 => 5, 3 => 13, 4 => 18, _ => 8 };
+    let spacing = match read_opt("topbar-spacing.txt") { 1 => 3, 2 => 5, 3 => 13, 4 => 18, 5 => 1, _ => 8 };
     let ind = read_opt("topbar-indicator-style.txt");
     let attn = read_opt("topbar-attention.txt");
     let icon_px = match read_opt("topbar-app-icon-px.txt") { 16..=32 => (read_opt("topbar-app-icon-px.txt") as i32 * 3 / 4).clamp(13, 22), _ => (st::icon_size() as i32 * 18 / 100).clamp(13, 20) };

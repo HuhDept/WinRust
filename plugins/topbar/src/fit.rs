@@ -29,6 +29,13 @@ pub(crate) const fn compact_width(icon_px: i32, air: i32) -> i32 {
     icon_px + 2 * air
 }
 
+/// The icon a compact button `bw` wide draws: `want`, unless the row is too crowded for it and `margin` px. A spacing
+/// narrower than that margin leaves its own air (`2 * air`) instead: shrinking the icon there would only blur it.
+pub(crate) const fn compact_icon(want: i32, bw: i32, air: i32, margin: i32) -> i32 {
+    let margin = if 2 * air < margin { 2 * air } else { margin };
+    if want < bw - margin { want } else { bw - margin }
+}
+
 /// What `content_width()` has to reserve per compact (icon-only) button. A row with labels draws its icon-only
 /// buttons at the bar-size icon slot, a row without them at the icon's own pitch; reserving the other one made the
 /// bar narrower than the row it holds and its last buttons ran into the tray (#1915, #540).
@@ -164,6 +171,16 @@ pub(crate) const fn dock_cell(apps_n: i32, room: i32, cell: i32, min_cell: i32) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_compact_icon_keeps_its_size_at_every_spacing() {
+        for air in [2, 4, 6, 8, 11, 14] { // options::SPACING_AIR
+            for icon in [16, 20, 24, 32, 48] {
+                assert_eq!(compact_icon(icon, compact_width(icon, air), air, 6), icon, "icon {icon}, air {air}");
+            }
+        }
+        assert_eq!(compact_icon(24, 26, 8, 6), 20); // a crowded row still shrinks its icons, as before
+    }
 
     #[test]
     fn a_titled_side_bar_is_a_list_at_every_bar_size() {

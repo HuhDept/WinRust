@@ -29,7 +29,7 @@ const TRAY_ICON_PX: [u32; 4] = [0, 18, 20, 22];
 const HIDE_DELAYS: [u32; 5] = [1, 500, 1000, 2000, 5000];
 const TEXT_PCTS: [u32; 4] = [85, 100, 110, 125];
 const ISLAND_SIZES: [u32; 5] = [1, 0, 2, 3, 4];
-const SPACINGS: [u32; 5] = [1, 2, 0, 3, 4];
+const SPACINGS: [u32; 6] = [5, 1, 2, 0, 3, 4];
 const JPG_QUALS: [u32; 6] = [60, 75, 85, 90, 95, 100];
 
 pub(super) const NO_TOASTS_FILE: &str = "topbar-no-toasts.txt";
@@ -80,8 +80,9 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
             (v, idx(&APP_ICON_PX, if APP_ICON_PX.contains(&cur) { cur } else { 0 }))
         }
         9 => (vec![
-            t!("Плотно", "Tight", ar: "ضيّق", ja: "狭い", pt: "Apertado", zh: "紧凑", es: "Estrecho", tw: "緊密", uk: "Щільно", fr: "Serré", de: "Eng", tr: "Sıkı", pl: "Ciasno").into(),
-            t!("Чуть плотнее", "Tighter", ar: "أضيق", ja: "やや狭い", pt: "Um pouco apertado", zh: "稍紧", es: "Algo estrecho", tw: "稍緊", uk: "Щільніше", fr: "Plus serré", de: "Etwas enger", tr: "Biraz sıkı", pl: "Nieco ciaśniej").into(),
+            t!("Очень плотно", "Very tight", ar: "ضيّق جدًا", ja: "とても狭い", pt: "Muito apertado", zh: "很紧", es: "Muy estrecho", de: "Sehr eng", fr: "Très serré", tr: "Çok sıkı", tw: "很緊", ko: "아주 좁게", uk: "Дуже щільно", pl: "Bardzo ciasno").into(),
+            t!("Плотно", "Tighter", ar: "أضيق", ja: "狭い", pt: "Apertado", zh: "紧凑", es: "Estrecho", tw: "緊密", uk: "Щільніше", fr: "Plus serré", de: "Eng", tr: "Sıkı", pl: "Ciasno").into(),
+            t!("Чуть плотнее", "Tight", ar: "ضيّق", ja: "やや狭い", pt: "Um pouco apertado", zh: "稍紧", es: "Algo estrecho", tw: "稍緊", uk: "Щільно", fr: "Serré", de: "Etwas enger", tr: "Biraz sıkı", pl: "Nieco ciaśniej").into(),
             t!("Обычно", "Normal", ar: "عادي", ja: "標準", pt: "Normal", zh: "正常", es: "Normal", tw: "正常", uk: "Звичайно", fr: "Normal", de: "Normal", tr: "Normal", pl: "Normalnie").into(),
             t!("Шире", "Wide", ar: "واسع", ja: "広い", pt: "Largo", zh: "宽", es: "Amplio", tw: "寬", uk: "Ширше", fr: "Large", de: "Weit", tr: "Geniş", pl: "Szeroko").into(),
             t!("Очень широко", "Very wide", ar: "واسع جدًا", ja: "とても広い", pt: "Muito largo", zh: "很宽", es: "Muy amplio", tw: "很寬", uk: "Дуже широко", fr: "Très large", de: "Sehr weit", tr: "Çok geniş", pl: "Bardzo szeroko").into(),
