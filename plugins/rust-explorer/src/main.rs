@@ -37,6 +37,7 @@ mod menu; // the folder's own menu, painted in our colours
 mod item_tip; // full-filename and metadata hover tooltip for list items
 mod preview; // the picture next to the pointer over pictures and videos
 mod availability; // "Availability status" column of cloud files (Cloud Files API placeholders)
+mod sort_extra; // extra sort options: Date created and Length (#4993)
 mod copy_conflicts;
 mod task_dialog; mod checksum; // "SHA-256 checksum" of a file, compared with the one on the clipboard
 mod power; // the desktop's Alt+F4: shut down, restart, sleep, sign out

@@ -272,7 +272,7 @@ mod tests {
 
     use super::*;
 
-    fn r(name: &str, dir: bool, size: u64, time: u64) -> Row { Row { avail: 0, display_date: None, name: name.into(), dir, size, time, icon: -1, thumb: -2 , hdr: false, grp: -1 } }
+    fn r(name: &str, dir: bool, size: u64, time: u64) -> Row { Row { avail: 0, display_date: None, name: name.into(), dir, size, time, created: 0, duration: None, icon: -1, thumb: -2 , hdr: false, grp: -1 } }
     #[test]
     fn port_display_date_sort_reverts_to_disk_order() {
         let mut rows = [r("one", true, 0, 10), r("two", true, 0, 20)];

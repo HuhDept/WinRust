@@ -57,7 +57,7 @@ mod tests {
             let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_POPUP | LVS_REPORT | LVS_OWNERDATA, 0, 0, 300, 200, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
             ST.with_borrow_mut(|st| {
                 st.list = list;
-                st.rows = (0..4).map(|i| Row { avail: 0, display_date: None, name: format!("f{i}"), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: i == 0, grp: 0 }).collect();
+                st.rows = (0..4).map(|i| Row { avail: 0, display_date: None, name: format!("f{i}"), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: i == 0, grp: 0 }).collect();
             });
             put(list, LVM_SETITEMCOUNT, 4, 0);
             let selected = || [1, 2, 3].map(|i| put(list, LVM_GETITEMSTATE, i, LVIS_SELECTED as isize) != 0);

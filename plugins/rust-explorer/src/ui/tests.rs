@@ -242,7 +242,7 @@ mod heading_tests {
             let gl = ImageList_Create(thumb(), thumb(), ILC_COLOR32, 4, 4);
             SendMessageW(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, gl as isize);
             ST.with_borrow_mut(|st| st.groups = vec!["Today".into(), "Yesterday".into()]);
-            ST.with_borrow_mut(|st| st.rows = (0..400).map(|i| crate::Row { avail: 0, display_date: None, name: format!("f{i}"), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: i / 200 }).collect());
+            ST.with_borrow_mut(|st| st.rows = (0..400).map(|i| crate::Row { avail: 0, display_date: None, name: format!("f{i}"), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: i / 200 }).collect());
             let paint = || {
                 let screen = GetDC(ptr::null_mut());
                 let dc = CreateCompatibleDC(screen);
@@ -317,7 +317,7 @@ mod heading_tests {
             SendMessageW(list, LVM_INSERTCOLUMNW, 0, &col as *const _ as isize);
             ST.with_borrow_mut(|st| {
                 (st.main_list, st.thumbs, st.dir) = (list, false, "C:\\x".into());
-                st.rows = (0..3).map(|i| crate::Row { avail: 0, display_date: None, name: format!("f{i}"), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: i == 2, grp: -1 }).collect();
+                st.rows = (0..3).map(|i| crate::Row { avail: 0, display_date: None, name: format!("f{i}"), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: i == 2, grp: -1 }).collect();
             });
             SendMessageW(list, LVM_SETITEMCOUNT, 3, 0);
             let selected = || [0, 1, 2].map(|i| SendMessageW(list, LVM_GETITEMSTATE, i, LVIS_SELECTED as isize) != 0);
@@ -481,7 +481,7 @@ mod heading_tests {
             let rows: Vec<crate::Row> = (0..600).map(|i| crate::Row { avail: 0,
                 display_date: None,
                 name: if i % 3 == 0 { format!("link_{i}.lnk") } else { format!("doc_{i}.txt") },
-                dir: false, size: 128, time: 0, icon: -1, thumb: -2, hdr: false, grp: i / 150,
+                dir: false, size: 128, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: i / 150,
             }).collect();
             let prev = ST.with_borrow_mut(|st| {
                 let old = (st.dir.clone(), std::mem::take(&mut st.rows), std::mem::take(&mut st.groups), st.list, st.main_list, st.glist, st.thumbs, st.grouped_icons);

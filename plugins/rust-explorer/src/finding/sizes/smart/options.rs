@@ -188,7 +188,7 @@ pub(crate) fn command(h: HWND, id: usize) {
 fn renamed_smart_folder_cannot_seed_the_timestamp_cache() {
     let dir = std::env::temp_dir().join("rx-smart-rename-test");
     let path = dir.join("renamed");
-    let mut rows = [Row { avail: 0, name: "renamed".into(), time: 12, display_date: None, dir: true, hdr: false, grp: 0, icon: -1, thumb: -1, size: SIZE_UNKNOWN }];
+    let mut rows = [Row { avail: 0, name: "renamed".into(), time: 12, display_date: None, dir: true, hdr: false, grp: 0, created: 0, duration: None, icon: -1, thumb: -1, size: SIZE_UNKNOWN }];
     PREF.set(Some(Config { on: true, ..Default::default() }));
     remember_size(&path, 12, 42);
     fill_known_sizes(&dir, &mut rows);

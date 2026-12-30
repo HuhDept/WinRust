@@ -191,11 +191,11 @@ pub(crate) fn small_icons() -> isize {
 
 pub fn drive_rows() -> Vec<Row> {
     let mut out: Vec<Row> = DRIVES.with_borrow(|drives| drives.iter().map(|d| {
-        Row { avail: 0, display_date: None, name: d.root.clone(), dir: true, size: 0, time: 0, icon: drive_icon(d), thumb: -1, hdr: false, grp: -1 }
+        Row { avail: 0, display_date: None, name: d.root.clone(), dir: true, size: 0, time: 0, created: 0, duration: None, icon: drive_icon(d), thumb: -1, hdr: false, grp: -1 }
     }).collect());
     DEVICES.with_borrow(|devs| {
         for d in devs {
-            out.push(Row { avail: 0, display_date: None, name: d.path.to_string_lossy().into_owned(), dir: true, size: 0, time: 0, icon: d.icon, thumb: -1, hdr: false, grp: -1 });
+            out.push(Row { avail: 0, display_date: None, name: d.path.to_string_lossy().into_owned(), dir: true, size: 0, time: 0, created: 0, duration: None, icon: d.icon, thumb: -1, hdr: false, grp: -1 });
         }
     });
     out

@@ -225,7 +225,7 @@ mod tests {
     #[test]
     fn selection_skips_headers_keeps_first_item_and_totals_known_sizes() {
         let mut sel = SelectedRows::default();
-        let mut row = Row { avail: 0, display_date: None, name: "folder".into(), dir: true, size: SIZE_UNKNOWN, time: 12, icon: 7, thumb: -2, hdr: true, grp: 0 };
+        let mut row = Row { avail: 0, display_date: None, name: "folder".into(), dir: true, size: SIZE_UNKNOWN, time: 12, created: 0, duration: None, icon: 7, thumb: -2, hdr: true, grp: 0 };
         sel.include(&row, false);
         assert!(sel.first.is_none());
         row.hdr = false;

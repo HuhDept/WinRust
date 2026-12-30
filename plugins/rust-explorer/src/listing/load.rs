@@ -240,7 +240,7 @@ mod tests {
 
     #[test]
     fn identical_desktop_rows_do_not_need_a_reload() {
-        let row = |name: &str, time: u64| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 10, time, icon: -1, thumb: -2, hdr: false, grp: 0 };
+        let row = |name: &str, time: u64| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 10, time, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: 0 };
         let old = [row("one.txt", 5), row("two.txt", 6)];
         let same = [row("one.txt", 5), row("two.txt", 6)];
         let shown: Vec<&Row> = old.iter().collect();
@@ -253,7 +253,7 @@ mod tests {
     #[test]
     fn rows_changed_from_skips_unchanged_and_catches_dir_mismatch_or_size_change() {
         let dir = PathBuf::from(r"C:\__rx_test_dir__");
-        let row = |name: &str, size: u64, time: u64| Row { avail: 0, display_date: None, name: name.into(), dir: false, size, time, icon: -1, thumb: -2, hdr: false, grp: 0 };
+        let row = |name: &str, size: u64, time: u64| Row { avail: 0, display_date: None, name: name.into(), dir: false, size, time, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: 0 };
         let old = ST.with_borrow_mut(|st| {
             (std::mem::replace(&mut st.dir, dir.clone()), std::mem::replace(&mut st.rows, vec![row("a.txt", 10, 5)]))
         });
@@ -266,8 +266,8 @@ mod tests {
     #[test]
     fn rows_changed_from_includes_folded_group_rows() {
         let dir = PathBuf::from(r"C:\__rx_folded_dir__");
-        let file = |name: &str, grp: i32| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 10, time: 5, icon: -1, thumb: -2, hdr: false, grp };
-        let hdr = |grp: i32| Row { avail: 0, display_date: None, name: String::new(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: true, grp };
+        let file = |name: &str, grp: i32| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 10, time: 5, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp };
+        let hdr = |grp: i32| Row { avail: 0, display_date: None, name: String::new(), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: true, grp };
         let hidden = vec![vec![], vec![file("folded.txt", 1)]];
         let old = ST.with_borrow_mut(|st| (
             std::mem::replace(&mut st.dir, dir.clone()),
@@ -283,9 +283,9 @@ mod tests {
     fn folder_names_for_selects_only_matching_folders() {
         let dir = Path::new(r"C:\work");
         let rows = vec![
-            Row { avail: 0, display_date: None, name: "src".into(), dir: true, size: SIZE_UNKNOWN, time: 0, icon: -1, thumb: -2, hdr: false, grp: 0 },
-            Row { avail: 0, display_date: None, name: "readme.md".into(), dir: false, size: 42, time: 0, icon: -1, thumb: -2, hdr: false, grp: 0 },
-            Row { avail: 0, display_date: None, name: "target".into(), dir: true, size: 100, time: 0, icon: -1, thumb: -2, hdr: false, grp: 0 },
+            Row { avail: 0, display_date: None, name: "src".into(), dir: true, size: SIZE_UNKNOWN, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: 0 },
+            Row { avail: 0, display_date: None, name: "readme.md".into(), dir: false, size: 42, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: 0 },
+            Row { avail: 0, display_date: None, name: "target".into(), dir: true, size: 100, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: 0 },
         ];
         let picked = vec![PathBuf::from(r"C:\work\src"), PathBuf::from(r"C:\work\readme.md")];
         assert_eq!(folder_names_for(dir, &rows, &picked), vec![("src".to_string(), 0)]);
@@ -299,7 +299,7 @@ mod tests {
         let _lock = wm::LISTING_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let _nav_lock = wm::NAV_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let _exclusive = finding::SIZE_TEST.lock().unwrap_or_else(|e| e.into_inner());
-        let row = |name: &str| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 1, icon: -1, thumb: -2, hdr: false, grp: -1 };
+        let row = |name: &str| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 1, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 };
         let prev = ST.with_borrow_mut(|st| {
             let old = (st.dir.clone(), std::mem::take(&mut st.rows), std::mem::take(&mut st.labels), st.list, st.main_list, st.thumbs);
             st.dir = PathBuf::from(r"C:\OldDir");
@@ -332,7 +332,7 @@ mod tests {
         let slot = unsafe { ImageList_Add(himl as _, bmp as _, ptr::null_mut()) };
         unsafe { windows_sys::Win32::Graphics::Gdi::DeleteObject(bmp as _); }
         assert_eq!(slot, 0);
-        let mk = |name: &str, thumb: i32| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 1, icon: -1, thumb, hdr: false, grp: -1 };
+        let mk = |name: &str, thumb: i32| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 1, created: 0, duration: None, icon: -1, thumb, hdr: false, grp: -1 };
         let prev = ST.with_borrow_mut(|st| {
             let old = (st.dir.clone(), std::mem::take(&mut st.rows), std::mem::take(&mut st.hidden), st.himl, st.list, st.main_list, st.thumbs, st.grouped_icons);
             st.dir = dir.clone();
