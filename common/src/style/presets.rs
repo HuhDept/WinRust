@@ -214,7 +214,7 @@ pub fn preset_for(style: Style) -> ThemePreset {
             p.surface.window_chrome = ChromeKind::WinXpLuna;
             p.chrome.corners = CornerMode::Square;
             p.chrome.font = FontSpec::Tahoma;
-            p.chrome.icon_look = IconLook::Fluent;
+            p.chrome.icon_look = IconLook::Classic98;
             p.bar.label_combine = LabelCombineMode::Titles;
             p.bar.taskbar_apps_style = TaskbarAppsStyle::WideTextButtons;
             p.bar.align_left = Some(true);
@@ -350,6 +350,6 @@ mod tests {
         let xp = preset_for(Style::WinXpClassic);
         assert_eq!(xp.surface.bar_surface, BarSurfaceKind::WinXpLuna);
         assert_eq!(xp.surface.window_chrome, ChromeKind::WinXpLuna);
-        assert_eq!(xp.chrome.icon_look, IconLook::Fluent);
+        assert_eq!(xp.chrome.icon_look, IconLook::Classic98);
     }
 }
