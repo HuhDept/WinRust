@@ -58,13 +58,13 @@ mod layout;
 mod paint;
 
 pub(crate) use layout::{
-    all_programs_rect, avatar_rect, confirm_rects, keyboard_rect, left_row, link_count, link_rect,
+    all_programs_rect, confirm_rects, keyboard_rect, left_row, link_count, link_rect,
     list_end, max_scroll, power_menu_rect, power_menu_row, power_menu_rows, row_clip, rows_avail,
     shutdown_arrow_rect, shutdown_main_rect, sync_backdrop, tool_rect, tools_size,
 };
 pub(crate) use paint::{paint_start_win7, paint_tools};
 #[cfg(test)]
-use layout::{rows_bottom, search_rect, shutdown_rect};
+use layout::{avatar_rect, rows_bottom, search_rect, shutdown_rect};
 
 #[cfg(test)]
 mod tests {

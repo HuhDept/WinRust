@@ -167,6 +167,7 @@ pub(super) fn win7_backdrop_request(r: &ResolvedTheme) -> BackdropRequest {
 }
 
 /// Pure rule: whether the Win7 Start left column shows the expanded All Programs list.
+#[cfg(test)]
 pub(crate) const fn is_all_programs_view(all_programs_expanded: bool, query_empty: bool) -> bool {
     all_programs_expanded || !query_empty
 }
