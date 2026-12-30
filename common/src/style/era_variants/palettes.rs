@@ -6,7 +6,7 @@
 use super::EraVariant;
 use crate::style::{
     BarSurfaceKind, CardAnchor, ChromeKind, OnAccentMode, Pal,
-    color::{AccentRamp, CompositeAlphaSpace, ExtendedPalette, InterpolationSpace, Rgba8},
+    color::{AccentRamp, CompositeAlphaSpace, ExtendedPalette, InterpolationSpace, Rgba8, SrgbPremul8},
 };
 
 const WHITE: Rgba8 = Rgba8::opaque(255, 255, 255);
@@ -14,21 +14,30 @@ const BLACK: Rgba8 = Rgba8::opaque(0, 0, 0);
 
 const fn rgb8(r: u8, g: u8, b: u8) -> Rgba8 { Rgba8::opaque(r, g, b) }
 
+fn flatten_over(c: Rgba8, bg: Rgba8) -> Rgba8 {
+    if c.a == 255 { c } else { SrgbPremul8::from_rgba(c).over_opaque(bg.with_alpha(255)) }
+}
+
 fn base_ext(
     bg: Rgba8, text: Rgba8, accent: Rgba8, line: Rgba8, hover: Rgba8, active: Rgba8, dim: Rgba8,
     light: bool, chrome: ChromeKind, surface: BarSurfaceKind, blend_space: InterpolationSpace,
 ) -> ExtendedPalette {
     let pal = Pal {
-        bg: bg.to_colorref().raw(), line: line.to_colorref().raw(),
-        hover: hover.to_colorref().raw(), active: active.to_colorref().raw(),
-        accent: accent.to_colorref().raw(), text: text.to_colorref().raw(),
-        dim: dim.to_colorref().raw(),
+        bg: bg.to_colorref().raw(), line: flatten_over(line, bg).to_colorref().raw(),
+        hover: flatten_over(hover, bg).to_colorref().raw(), active: flatten_over(active, bg).to_colorref().raw(),
+        accent: accent.to_colorref().raw(), text: flatten_over(text, bg).to_colorref().raw(),
+        dim: flatten_over(dim, bg).to_colorref().raw(),
     };
     let mut ext = ExtendedPalette::derive_from(
         pal, light, OnAccentMode::Auto,
         if light { CardAnchor::PureWhite } else { CardAnchor::MixBgText },
         surface, chrome,
     );
+    ext.stroke_default = line;
+    ext.control_hover = hover;
+    ext.control_pressed = active;
+    ext.text_primary = text;
+    ext.text_secondary = dim;
     ext.blend_space = blend_space;
     ext.composite_space = CompositeAlphaSpace::SrgbPremul;
     ext.accent_ramp = AccentRamp::derive(accent, blend_space);
@@ -40,19 +49,20 @@ fn base_ext(
 fn xp_palette(
     taskbar_bg: Rgba8, taskbar_fg: Rgba8, taskbar_systray_bg: Rgba8, taskbar_start_btn_bg: Rgba8,
     taskbar_btn_border: Rgba8, title_active_bg: Rgba8, title_active_fg: Rgba8,
-    title_inactive_bg: Rgba8, title_inactive_fg: Rgba8, accent: Rgba8, dialog: Rgba8,
-    elevated: Rgba8,
+    title_inactive_bg: Rgba8, title_inactive_fg: Rgba8, accent: Rgba8, border: Rgba8,
+    dialog: Rgba8, elevated: Rgba8,
 ) -> ExtendedPalette {
     let mut ext = base_ext(
-        WHITE, BLACK, accent, rgb8(0x7F, 0x9D, 0xB9), rgb8(0xF2, 0xC9, 0x77),
-        rgb8(0xE6, 0x8B, 0x2C), rgb8(0x00, 0x46, 0xD5),
+        WHITE, BLACK, accent, border, rgb8(0xF2, 0xC9, 0x77),
+        rgb8(0xE6, 0x8B, 0x2C), rgb8(0x54, 0x54, 0x4C),
         true, ChromeKind::WinXpLuna, BarSurfaceKind::WinXpLuna, InterpolationSpace::Srgb,
     );
     ext.window_client = WHITE;
     ext.dialog_surface = dialog;
     ext.elevated_pane = elevated;
-    ext.divider = rgb8(0xC7, 0xC5, 0xB2);
-    ext.text_disabled = rgb8(0xA1, 0xA1, 0x92);
+    ext.stroke_secondary = rgb8(0xAC, 0xA8, 0x99);
+    ext.divider = rgb8(0xAC, 0xA8, 0x99);
+    ext.text_disabled = rgb8(0x71, 0x6F, 0x64);
     ext.titlebar_active_bg = title_active_bg;
     ext.titlebar_active_fg = title_active_fg;
     ext.titlebar_inactive_bg = title_inactive_bg;
@@ -72,12 +82,14 @@ fn xp_palette(
 
 fn win7_palette(variant: EraVariant) -> ExtendedPalette {
     let mut ext = base_ext(
-        WHITE, BLACK, rgb8(0x33, 0x99, 0xFF), rgb8(0xCF, 0xCF, 0xCF),
-        rgb8(0xE5, 0xF3, 0xFB), rgb8(0xCB, 0xE8, 0xF6), rgb8(0x6D, 0x6D, 0x6D),
+        WHITE, BLACK, rgb8(0x00, 0x66, 0xCC), rgb8(0xA8, 0xB8, 0xCC),
+        rgb8(0xE5, 0xF3, 0xFB), rgb8(0xCB, 0xE8, 0xF6), rgb8(0x5A, 0x5A, 0x5A),
         true, ChromeKind::Win7Gloss, BarSurfaceKind::Win7Aero, InterpolationSpace::Srgb,
     );
     ext.window_client = WHITE;
     ext.dialog_surface = rgb8(0xF0, 0xF0, 0xF0);
+    ext.stroke_secondary = rgb8(0x8E, 0x8F, 0x8F);
+    ext.divider = rgb8(0xCF, 0xCF, 0xCF);
     ext.text_disabled = rgb8(0x6D, 0x6D, 0x6D);
     ext.close_default_bg = rgb8(0xD5, 0x4F, 0x36);
     ext.close_hover_bg = rgb8(0xD4, 0x28, 0x09);
@@ -119,13 +131,14 @@ fn win7_palette(variant: EraVariant) -> ExtendedPalette {
 
 fn win8_family_palette(is_81: bool) -> ExtendedPalette {
     let mut ext = base_ext(
-        WHITE, BLACK, rgb8(0x00, 0xAD, 0xEF),
+        WHITE, BLACK, rgb8(0x00, 0x72, 0xC6),
         if is_81 { rgb8(0x42, 0x7E, 0xBC) } else { rgb8(0xB4, 0xB4, 0xB4) },
-        rgb8(0xE5, 0xF3, 0xFB), rgb8(0xCC, 0xE8, 0xFF), rgb8(0x66, 0x66, 0x66),
+        rgb8(0xE5, 0xF3, 0xFB), rgb8(0xCC, 0xE8, 0xFF), rgb8(0x5E, 0x5E, 0x5E),
         true, ChromeKind::Modern, BarSurfaceKind::Solid, InterpolationSpace::Srgb,
     );
     ext.window_client = WHITE;
     ext.dialog_surface = rgb8(0xF0, 0xF0, 0xF0);
+    ext.divider = rgb8(0xD4, 0xD4, 0xD4);
     ext.titlebar_inactive_bg = rgb8(0xEB, 0xEB, 0xEB);
     ext.titlebar_inactive_fg = rgb8(0x5A, 0x5A, 0x5A);
     ext.close_default_bg = rgb8(0xC7, 0x50, 0x50);
@@ -155,11 +168,12 @@ fn win10_palette(dark: bool) -> ExtendedPalette {
     if dark {
         let mut ext = base_ext(
             BLACK, WHITE, accent, rgb8(0x33, 0x33, 0x33), rgb8(0x2B, 0x2B, 0x2B),
-            rgb8(0x3A, 0x3A, 0x3A), Rgba8::new(255, 255, 255, 153),
+            rgb8(0x3A, 0x3A, 0x3A), Rgba8::new(255, 255, 255, 178),
             false, ChromeKind::Modern, BarSurfaceKind::Frosted, InterpolationSpace::Linear,
         );
         ext.dialog_surface = rgb8(0x20, 0x20, 0x20);
         ext.elevated_pane = rgb8(0x1F, 0x1F, 0x1F);
+        ext.divider = rgb8(0x33, 0x33, 0x33);
         ext.taskbar_bg = Rgba8::new(0x10, 0x10, 0x10, 217);
         ext.taskbar_fg = WHITE;
         ext.taskbar_systray_bg = Rgba8::new(0x10, 0x10, 0x10, 228);
@@ -176,11 +190,12 @@ fn win10_palette(dark: bool) -> ExtendedPalette {
     } else {
         let mut ext = base_ext(
             WHITE, BLACK, accent, rgb8(0xCC, 0xCC, 0xCC), rgb8(0xE6, 0xE6, 0xE6),
-            rgb8(0xCC, 0xCC, 0xCC), Rgba8::new(0, 0, 0, 171),
+            rgb8(0xCC, 0xCC, 0xCC), Rgba8::new(0, 0, 0, 166),
             true, ChromeKind::Modern, BarSurfaceKind::Frosted, InterpolationSpace::Linear,
         );
         ext.dialog_surface = rgb8(0xF2, 0xF2, 0xF2);
         ext.elevated_pane = rgb8(0xE6, 0xE6, 0xE6);
+        ext.divider = rgb8(0xD4, 0xD4, 0xD4);
         ext.taskbar_bg = Rgba8::new(0xEE, 0xEE, 0xEE, 224);
         ext.taskbar_fg = BLACK;
         ext.taskbar_systray_bg = Rgba8::new(0xE6, 0xE6, 0xE6, 232);
@@ -197,14 +212,16 @@ fn win11_palette(dark: bool) -> ExtendedPalette {
     if dark {
         let mut ext = base_ext(
             rgb8(0x20, 0x20, 0x20), WHITE, rgb8(0x60, 0xCD, 0xFF),
-            Rgba8::new(255, 255, 255, 18), Rgba8::new(255, 255, 255, 21),
-            Rgba8::new(255, 255, 255, 8), Rgba8::new(255, 255, 255, 197),
+            Rgba8::new(255, 255, 255, 28), Rgba8::new(255, 255, 255, 21),
+            Rgba8::new(255, 255, 255, 12), Rgba8::new(255, 255, 255, 197),
             false, ChromeKind::Modern, BarSurfaceKind::Frosted, InterpolationSpace::Linear,
         );
         ext.dialog_surface = rgb8(0x20, 0x20, 0x20);
         ext.elevated_pane = rgb8(0x0A, 0x0A, 0x0A);
         ext.layer_default = Rgba8::new(0x3A, 0x3A, 0x3A, 76);
         ext.card_default = Rgba8::new(255, 255, 255, 13); // #2B2B2B over #202020 in SrgbPremul8
+        ext.stroke_secondary = Rgba8::new(255, 255, 255, 42);
+        ext.divider = Rgba8::new(255, 255, 255, 24);
         ext.taskbar_bg = Rgba8::new(0x1C, 0x1C, 0x1C, 224);
         ext.taskbar_fg = WHITE;
         ext.taskbar_systray_bg = Rgba8::new(0x1C, 0x1C, 0x1C, 232);
@@ -216,19 +233,21 @@ fn win11_palette(dark: bool) -> ExtendedPalette {
         ext
     } else {
         let mut ext = base_ext(
-            rgb8(0xF3, 0xF3, 0xF3), Rgba8::new(0, 0, 0, 228), rgb8(0x00, 0x78, 0xD4),
-            Rgba8::new(0, 0, 0, 15), Rgba8::new(0xF9, 0xF9, 0xF9, 128),
-            Rgba8::new(0xF9, 0xF9, 0xF9, 77), Rgba8::new(0, 0, 0, 158),
+            rgb8(0xF3, 0xF3, 0xF3), Rgba8::new(0, 0, 0, 228), rgb8(0x00, 0x67, 0xC0),
+            Rgba8::new(0, 0, 0, 38), Rgba8::new(0, 0, 0, 12),
+            Rgba8::new(0, 0, 0, 24), Rgba8::new(0, 0, 0, 158),
             true, ChromeKind::Modern, BarSurfaceKind::Frosted, InterpolationSpace::Linear,
         );
         ext.dialog_surface = rgb8(0xF3, 0xF3, 0xF3);
         ext.elevated_pane = rgb8(0xDA, 0xDA, 0xDA);
         ext.layer_default = Rgba8::new(255, 255, 255, 128);
         ext.card_default = Rgba8::new(255, 255, 255, 179);
+        ext.stroke_secondary = Rgba8::new(0, 0, 0, 56);
+        ext.divider = Rgba8::new(0, 0, 0, 26);
         ext.taskbar_bg = Rgba8::new(0xEE, 0xEE, 0xEE, 224);
         ext.taskbar_fg = Rgba8::new(0, 0, 0, 228);
         ext.taskbar_systray_bg = Rgba8::new(0xEE, 0xEE, 0xEE, 232);
-        ext.taskbar_start_btn_bg = rgb8(0x00, 0x78, 0xD4);
+        ext.taskbar_start_btn_bg = rgb8(0x00, 0x67, 0xC0);
         ext.taskbar_btn_border = Rgba8::new(0, 0, 0, 24);
         ext.titlebar_active_bg = rgb8(0xF3, 0xF3, 0xF3);
         ext.titlebar_active_fg = Rgba8::new(0, 0, 0, 228);
@@ -263,27 +282,27 @@ pub(super) fn palette_for(variant: EraVariant) -> ExtendedPalette {
         EraVariant::XpLunaBlue => xp_palette(
             rgb8(0x24, 0x5D, 0xDA), WHITE, rgb8(0x14, 0xA5, 0xF4), rgb8(0x31, 0xA4, 0x31), rgb8(0x0B, 0x3A, 0x9E),
             rgb8(0x00, 0x62, 0xEA), WHITE, rgb8(0x8E, 0xB6, 0xD9), rgb8(0xD2, 0xEC, 0xFF),
-            rgb8(0x31, 0x6A, 0xC5), rgb8(0xEC, 0xE9, 0xD8), rgb8(0xD6, 0xDF, 0xF5),
+            rgb8(0x31, 0x6A, 0xC5), rgb8(0x7F, 0x9D, 0xB9), rgb8(0xEC, 0xE9, 0xD8), rgb8(0xD6, 0xDF, 0xF5),
         ),
         EraVariant::XpLunaOlive => xp_palette(
             rgb8(0x7E, 0x93, 0x56), rgb8(0x11, 0x18, 0x09), rgb8(0x9C, 0xB2, 0x6A), rgb8(0xCC, 0x66, 0x00), rgb8(0x52, 0x62, 0x34),
             rgb8(0x7E, 0x93, 0x56), rgb8(0x11, 0x18, 0x09), rgb8(0xC2, 0xC9, 0xAD), rgb8(0x4E, 0x54, 0x41),
-            rgb8(0x93, 0xA0, 0x70), rgb8(0xEC, 0xE9, 0xD8), rgb8(0xE8, 0xEC, 0xD6),
+            rgb8(0x5A, 0x72, 0x33), rgb8(0x8A, 0x9B, 0x68), rgb8(0xEC, 0xE9, 0xD8), rgb8(0xE8, 0xEC, 0xD6),
         ),
         EraVariant::XpLunaSilver => xp_palette(
             rgb8(0xB4, 0xB7, 0xC7), rgb8(0x10, 0x14, 0x20), rgb8(0xCC, 0xCF, 0xDD), rgb8(0x31, 0xA4, 0x31), rgb8(0x7A, 0x7E, 0x91),
             rgb8(0xB4, 0xB7, 0xC7), rgb8(0x10, 0x14, 0x20), rgb8(0xDD, 0xDE, 0xE5), rgb8(0x5C, 0x60, 0x6E),
-            rgb8(0x71, 0x77, 0x8F), rgb8(0xEC, 0xE9, 0xD8), rgb8(0xE4, 0xE6, 0xEE),
+            rgb8(0x4E, 0x54, 0x6D), rgb8(0x8E, 0x92, 0xA4), rgb8(0xEC, 0xE9, 0xD8), rgb8(0xE4, 0xE6, 0xEE),
         ),
         EraVariant::XpRoyale => xp_palette(
             rgb8(0x1C, 0x56, 0xB5), WHITE, rgb8(0x17, 0x82, 0xD6), rgb8(0x38, 0xA8, 0x38), rgb8(0x0D, 0x36, 0x78),
             rgb8(0x1C, 0x56, 0xB5), WHITE, rgb8(0x8E, 0xB0, 0xD6), rgb8(0xD8, 0xE8, 0xFA),
-            rgb8(0x2B, 0x66, 0xC4), rgb8(0xEB, 0xEE, 0xF5), rgb8(0xD4, 0xE2, 0xF7),
+            rgb8(0x2B, 0x66, 0xC4), rgb8(0x7F, 0x9D, 0xB9), rgb8(0xEB, 0xEE, 0xF5), rgb8(0xD4, 0xE2, 0xF7),
         ),
         EraVariant::XpZune => xp_palette(
             rgb8(0x24, 0x24, 0x24), WHITE, rgb8(0x38, 0x38, 0x38), rgb8(0xE0, 0x6A, 0x00), rgb8(0x50, 0x50, 0x50),
             rgb8(0x24, 0x24, 0x24), WHITE, rgb8(0x70, 0x70, 0x70), rgb8(0xDF, 0xDF, 0xDF),
-            rgb8(0xE0, 0x6A, 0x00), rgb8(0xEC, 0xE9, 0xD8), rgb8(0xE2, 0xE2, 0xE2),
+            rgb8(0xB8, 0x54, 0x00), rgb8(0x7A, 0x7A, 0x7A), rgb8(0xEC, 0xE9, 0xD8), rgb8(0xE2, 0xE2, 0xE2),
         ),
         EraVariant::Win7AeroGlass | EraVariant::Win7AeroOpaque | EraVariant::Win7AeroBasic => win7_palette(variant),
         EraVariant::Win8Metro => win8_family_palette(false),

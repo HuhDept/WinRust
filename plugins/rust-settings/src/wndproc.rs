@@ -53,6 +53,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         if msg == winrust_common::style::msg() {
             winrust_common::style::reload(); // the style or UI font changed: repaint in it
+            chrome::bump_theme_gen();
             glass::reload_aurora();
             frame(hwnd);
             SetWindowPos(hwnd, null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);

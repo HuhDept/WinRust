@@ -42,20 +42,20 @@ pub(crate) unsafe fn paint_start_xp(
     f_title: HFONT,
 ) {
     let over = OVER.get();
-    let r = i18n::style::resolved_bar();
+    let r = i18n::style::resolved();
     let ext = &r.extended_palette;
     let luna_var = crate::paint::xp_bar::luna_variant_for(r.era_variant);
     let use_luna = luna_var.is_some() || r.light;
     let variant = luna_var.unwrap_or(LunaVariant::Blue);
     let hdr_bg = ext.titlebar_active_bg.to_colorref().raw();
-    let hdr_fg = if use_luna { rgb(255, 255, 255) } else { ext.titlebar_active_fg.to_colorref().raw() };
+    let hdr_fg = if luna_var.is_some() { ext.titlebar_active_fg.to_colorref().raw() } else if use_luna { rgb(255, 255, 255) } else { ext.titlebar_active_fg.to_colorref().raw() };
     let left_bg = if use_luna { rgb(255, 255, 255) } else { ext.window_client.to_colorref().raw() };
-    let left_fg = if use_luna { rgb(0x1E, 0x1E, 0x1E) } else { ext.text_primary.to_colorref().raw() };
-    let right_bg = if use_luna { rgb(0xD3, 0xE5, 0xFA) } else { ext.elevated_pane.to_colorref().raw() };
-    let right_fg = if use_luna { rgb(0x0A, 0x24, 0x6A) } else { ext.text_primary.to_colorref().raw() };
-    let sel_bg = if use_luna { rgb(0x31, 0x6A, 0xC5) } else { ext.accent_ramp.base.to_colorref().raw() };
-    let sel_fg = rgb(255, 255, 255);
-    let border_c = if use_luna { rgb(0x00, 0x3C, 0xA5) } else { ext.stroke_default.to_colorref().raw() };
+    let left_fg = if use_luna { rgb(0x00, 0x00, 0x00) } else { ext.text_primary.to_colorref().raw() };
+    let right_bg = if variant == LunaVariant::Blue && use_luna { rgb(0xD3, 0xE5, 0xFA) } else { ext.elevated_pane.to_colorref().raw() };
+    let right_fg = if variant == LunaVariant::Blue && use_luna { rgb(0x0A, 0x24, 0x6A) } else { ext.text_primary.to_colorref().raw() };
+    let sel_bg = if variant == LunaVariant::Blue && use_luna { rgb(0x31, 0x6A, 0xC5) } else { ext.accent_ramp.base.to_colorref().raw() };
+    let sel_fg = ext.on_accent.to_colorref().raw();
+    let border_c = if use_luna { sample_vertical_srgb(LunaGradientParams::for_variant(variant).stops, 1.0).to_colorref().raw() } else { ext.stroke_default.to_colorref().raw() };
 
     let (pw, ph) = (sc(w), sc(h));
     fill(dc, RECT { left: 0, top: 0, right: pw, bottom: ph }, border_c, 0);
@@ -73,7 +73,9 @@ pub(crate) unsafe fn paint_start_xp(
     let user = std::env::var("USERNAME").unwrap_or_else(|_| "User".into());
     SelectObject(dc, f_title);
     let uname_rc = RECT { left: av.right + sc(10), top: hdr.top, right: pw - sc(12), bottom: hdr.bottom };
-    text(dc, &user, RECT { left: uname_rc.left + 1, top: uname_rc.top + 1, right: uname_rc.right, bottom: uname_rc.bottom }, rgb(0x00, 0x1E, 0x5A), DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
+    if hdr_fg == rgb(255, 255, 255) {
+        text(dc, &user, RECT { left: uname_rc.left + 1, top: uname_rc.top + 1, right: uname_rc.right, bottom: uname_rc.bottom }, rgb(0x00, 0x1E, 0x5A), DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
+    }
     text(dc, &user, uname_rc, hdr_fg, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
 
     // Classic XP subtle orange/gold accent line below the blue Luna header.

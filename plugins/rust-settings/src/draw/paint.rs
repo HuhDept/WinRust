@@ -297,8 +297,9 @@ unsafe fn paint_header(mem: HDC, a: &App, t: &Theme, cw: i32, app_search: bool, 
             }
         }
         // the title ends before the caption buttons, the line under it runs below them
-        ink.bold(25.0, &name, RECT { left: l, top: p(18), right: right.min(chrome::title_right(cw, a.dpi)), bottom: p(56) }, t.fg, DT_LEFT);
-        ink.body(13.5, &sub, RECT { left: l, top: p(56), right, bottom: p(78) }, t.dim, DT_LEFT);
+        let (t0, t1, s0, s1) = if chrome_classic::has_classic_titlebar(&res) { (34, 68, 68, 90) } else { (18, 56, 56, 78) };
+        ink.bold(25.0, &name, RECT { left: l, top: p(t0), right: right.min(chrome::title_right(cw, a.dpi)), bottom: p(t1) }, t.fg, DT_LEFT);
+        ink.body(13.5, &sub, RECT { left: l, top: p(s0), right, bottom: p(s1) }, t.dim, DT_LEFT);
     }
 }
 

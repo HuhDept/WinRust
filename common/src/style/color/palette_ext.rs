@@ -239,16 +239,22 @@ impl ExtendedPalette {
         }
     }
 
-    /// Projects back to the legacy 7-slot GDI `Pal` for full backwards compatibility.
+    /// Projects back to the legacy 7-slot GDI `Pal` for full backwards compatibility,
+    /// compositing translucent tokens over `window_client` so alpha is never silently dropped.
     pub fn to_pal(&self) -> Pal {
+        let base = self.window_client.with_alpha(255);
+        let flat = |c: Rgba8| {
+            let eff = if c.a == 255 { c } else { super::SrgbPremul8::from_rgba(c).over_opaque(base) };
+            eff.to_colorref().raw()
+        };
         Pal {
-            bg: self.window_client.to_colorref().raw(),
-            line: self.stroke_default.to_colorref().raw(),
-            hover: self.control_hover.to_colorref().raw(),
-            active: self.control_pressed.to_colorref().raw(),
+            bg: base.to_colorref().raw(),
+            line: flat(self.stroke_default),
+            hover: flat(self.control_hover),
+            active: flat(self.control_pressed),
             accent: self.accent_ramp.base.to_colorref().raw(),
-            text: self.text_primary.to_colorref().raw(),
-            dim: self.text_secondary.to_colorref().raw(),
+            text: flat(self.text_primary),
+            dim: flat(self.text_secondary),
         }
     }
 }
