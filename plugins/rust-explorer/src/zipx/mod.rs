@@ -110,6 +110,9 @@ mod names;
 mod pick;
 pub use pick::size_of;
 mod read;
+mod crypto;
+const TABLE: [u32; 256] = CRC[0];
+pub use read::{encrypted, extract_password};
 mod write;
 #[cfg(test)]
 use deflate::{deflate, CHUNK};

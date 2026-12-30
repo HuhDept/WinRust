@@ -199,13 +199,25 @@ pub fn extract_some_with(archive: &Path, names: &[String], out: &Path, total: im
 }
 
 fn extract_where(archive: &Path, out: &Path, names: Option<&[String]>, total: impl FnOnce(u64), step: impl FnMut(u64) -> bool) -> Result<(), String> {
+    extract_password(archive, out, names, None, total, step)
+}
+
+pub fn encrypted(archive: &Path) -> bool {
+    fs::File::open(archive).and_then(|mut f| {
+        let mut found = false;
+        chosen(&mut f, None, |_, e| found |= e.flags & 1 != 0)?;
+        Ok(found)
+    }).unwrap_or(false)
+}
+
+pub fn extract_password(archive: &Path, out: &Path, names: Option<&[String]>, password: Option<&str>, total: impl FnOnce(u64), step: impl FnMut(u64) -> bool) -> Result<(), String> {
     let mut made = Made::default();
-    let r = unpack(archive, out, names, total, step, &mut made);
-    if r.as_ref().is_err_and(|e| e == "cancelled") { made.remove(); }
+    let r = unpack(archive, out, names, password, total, step, &mut made);
+    if r.as_ref().is_err_and(|e| e == "cancelled" || password.is_some()) { made.remove(); }
     r
 }
 
-fn unpack(archive: &Path, out: &Path, names: Option<&[String]>, total: impl FnOnce(u64), mut step: impl FnMut(u64) -> bool, made: &mut Made) -> Result<(), String> {
+fn unpack(archive: &Path, out: &Path, names: Option<&[String]>, password: Option<&str>, total: impl FnOnce(u64), mut step: impl FnMut(u64) -> bool, made: &mut Made) -> Result<(), String> {
     let mut f = fs::File::open(archive).map_err(|e| e.to_string())?;
     let mut entries = vec![];
     chosen(&mut f, names, |name, e| entries.push((name, e))).map_err(|e| e.to_string())?;
@@ -222,7 +234,7 @@ fn unpack(archive: &Path, out: &Path, names: Option<&[String]>, total: impl FnOn
             dirs.push((path, from_dos(e.time)));
             continue;
         }
-        if e.flags & 1 != 0 {
+        if e.flags & 1 != 0 && password.is_none() {
             return Err(format!("{name}: {}", winrust_common::t!("Зашифрованные файлы не поддерживаются", "encrypted entries are not supported", ar: "الإدخالات المشفرة غير مدعومة", zh: "暂不支持加密文件", tw: "不支援加密檔案", ja: "暗号化ファイルはサポートされていません", pt: "Entradas criptografadas não são aceitas", cs: "Šifrované položky nejsou podporovány", es: "No se admiten entradas cifradas", de: "Verschlüsselte Einträge werden nicht unterstützt", fr: "Entrées chiffrées non prises en charge", tr: "Şifreli girdiler desteklenmiyor", ko: "암호화된 항목은 지원되지 않습니다", uk: "Зашифровані файли не підтримуються", pl: "zaszyfrowane wpisy nie są obsługiwane")));
         }
         let ctx = |x: io::Error| if x.kind() == io::ErrorKind::Interrupted { "cancelled".to_string() } else { format!("{name}: {x}") };
@@ -239,7 +251,14 @@ fn unpack(archive: &Path, out: &Path, names: Option<&[String]>, total: impl FnOn
         }
         let mut w = BufWriter::with_capacity(1 << 20, fs::File::create(&path).map_err(ctx)?);
         if let Some(m) = &mark { super::mark::put(&path, m); } // before set_modified: it changes the time
-        let src = io::BufReader::with_capacity(1 << 16, (&mut f).take(e.csize));
+        let encrypted = e.flags & 1 != 0;
+        let raw = (&mut f).take(e.csize);
+        let reader: Box<dyn Read + '_> = if encrypted {
+            if e.method == 99 || e.flags & 0x40 != 0 { return Err("unsupported encryption".into()); }
+            let check = if e.flags & 8 != 0 { (e.time.0 >> 8) as u8 } else { (e.crc >> 24) as u8 };
+            Box::new(super::crypto::Decrypt::new(raw, password.unwrap_or_default(), check).map_err(|_| "incorrect password")?)
+        } else { Box::new(raw) };
+        let src = io::BufReader::with_capacity(1 << 16, reader);
         let (crc, size) = match e.method {
             0 => {
                 let mut src = src;
