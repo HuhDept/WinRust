@@ -31,7 +31,7 @@ pub(super) fn spawn_check(hwnd: HWND, st: Arc<Mutex<State>>) {
         s.prog_active = false;
         s.row_state.clear();
         s.epoch = s.epoch.wrapping_add(1);
-        s.status = t!("Проверка обновлений…", "Checking for updates…", ar: "جارٍ التحقق من وجود تحديثات…", ja: "更新を確認中…", pt: "Verificando atualizações…", zh: "正在检查更新…", es: "Buscando actualizaciones…", de: "Es wird nach Updates gesucht…", fr: "Recherche de mises à jour…", tr: "Güncellemeler denetleniyor…", tw: "正在檢查更新…", ko: "업데이트 확인 중…", uk: "Перевірка оновлень…", pl: "Sprawdzanie aktualizacji…").into();
+        s.status = tr!("installer.checking_for_updates").into();
         s.epoch
     };
     let h = hwnd as isize;
@@ -51,7 +51,7 @@ pub(super) fn spawn_check(hwnd: HWND, st: Arc<Mutex<State>>) {
             Ok(Some(v)) => {
                 s.has_error = false;
                 s.latest = Some(v.clone());
-                s.status = tf!("Доступно обновление: {v}", "Update available: {v}", ar: "يتوفر تحديث: {v}", ja: "利用可能な更新: {v}", pt: "Atualização disponível: {v}", zh: "有可用更新：{v}", es: "Actualización disponible: {v}", de: "Update verfügbar: {v}", fr: "Mise à jour disponible : {v}", tr: "Güncelleme mevcut: {v}", tw: "有可用更新：{v}", ko: "업데이트 가능: {v}", uk: "Доступне оновлення: {v}", pl: "Dostępna aktualizacja: {v}");
+                s.status = trf!("installer.update_available_2", v = v);
             }
             Ok(None) if !s.restart_needed.is_empty() => {
                 s.has_error = false;
@@ -61,7 +61,7 @@ pub(super) fn spawn_check(hwnd: HWND, st: Arc<Mutex<State>>) {
             Ok(None) => {
                 s.has_error = false;
                 s.latest = None;
-                s.status = t!("Установлена последняя версия", "Everything is up to date", ar: "كل شيء محدّث", ja: "最新バージョンです", pt: "Tudo atualizado", zh: "已是最新版本", es: "Todo está actualizado", de: "Alles auf dem neuesten Stand", fr: "Tout est à jour", tr: "Her şey güncel", tw: "已是最新版本", ko: "최신 버전입니다", uk: "Усе оновлено до останньої версії", pl: "Wszystko jest aktualne").into();
+                s.status = tr!("installer.everything_is_up_to_date").into();
             }
             Err(e) => {
                 s.has_error = true;
@@ -86,8 +86,8 @@ pub(super) fn spawn_demo_apply(hwnd: HWND, st: Arc<Mutex<State>>, version: Strin
     for &(id, _) in &comps {
         s.row_state.insert(id, RowBadge::Waiting);
     }
-    s.prog_label = tf!("Обновление до {version}…", "Updating to {version}…", ar: "جارٍ التحديث إلى {version}…", ja: "{version} に更新中…", pt: "Atualizando para {version}…", zh: "正在更新到 {version}…", es: "Actualizando a {version}…", de: "Wird auf {version} aktualisiert…", fr: "Mise à jour vers {version}…", tr: "{version} sürümüne güncelleniyor…", tw: "正在更新至 {version}…", ko: "{version}(으)로 업데이트 중…", uk: "Оновлення до {version}…", pl: "Aktualizowanie do {version}…");
-    s.status = tf!("Демо-обновление до {version}…", "Demo: updating to {version}…", ar: "عرض تجريبي: جارٍ التحديث إلى {version}…", ja: "デモ: {version} に更新中…", pt: "Demo: atualizando para {version}…", zh: "演示：正在更新到 {version}…", es: "Demostración: actualizando a {version}.", tw: "示範：正在更新至 {version}…", uk: "Демооновлення до {version}…", de: "Demo: Aktualisierung auf {version}…", pl: "Demo: aktualizowanie do {version}…");
+    s.prog_label = trf!("installer.updating_to", version = version);
+    s.status = trf!("installer.demo_updating_to", version = version);
     drop(s);
     let h = hwnd as isize;
     post(h);
@@ -97,7 +97,7 @@ pub(super) fn spawn_demo_apply(hwnd: HWND, st: Arc<Mutex<State>>, version: Strin
             {
                 let mut s = st.lock().unwrap();
                 s.row_state.insert(id, RowBadge::Updating);
-                s.prog_label = tf!("Обновление: {label} ({} / {total})", "Updating: {label}  ({} / {total})", ar: "جارٍ التحديث: {label}  ({} / {total})", ja: "更新中: {label} ({} / {total})", pt: "Atualizando: {label} ({} / {total})", zh: "正在更新：{label} ({} / {total})", es: "Actualizando: {label} ({} / {total})", de: "Wird aktualisiert: {label} ({} / {total})", fr: "Mise à jour : {label} ({} / {total})", tr: "Güncelleniyor: {label} ({} / {total})", tw: "正在更新：{label} ({} / {total})", ko: "업데이트 중: {label} ({} / {total})", uk: "Оновлення: {label} ({} / {total})", pl: "Aktualizowanie: {label}  ({} / {total})", idx + 1);
+                s.prog_label = trf!("installer.updating_2", idx + 1, label = label, total = total);
                 s.prog_pct = (((idx * 100) + 50) / total).min(99) as u8;
             }
             post(h);
@@ -118,7 +118,7 @@ pub(super) fn spawn_demo_apply(hwnd: HWND, st: Arc<Mutex<State>>, version: Strin
         let demo_stale: HashSet<&'static str> = comps.iter().map(|&(id, _)| id).collect();
         apply_restart_state(&mut s, demo_stale);
         s.status = if s.restart_needed.is_empty() {
-            tf!("Демо завершено ({version})", "Demo complete ({version}) — nothing changed on disk", ar: "اكتمل العرض التجريبي ({version}) — لم يتغير شيء على القرص", tw: "示範完成 ({version}) — 磁碟未變更", uk: "Демо завершено ({version}) — на диску нічого не змінено", es: "Demostración completada ({version}) - no se cambió nada en el disco", de: "Demo abgeschlossen ({version}) — auf dem Datenträger wurde nichts geändert", pl: "Demo ukończone ({version}) — nic nie zmieniono na dysku")
+            trf!("installer.demo_complete_nothing_changed_on_disk", version = version)
         } else {
             restart_banner(s.restart_needed.len())
         };
@@ -145,7 +145,7 @@ pub(super) fn spawn_apply(hwnd: HWND, st: Arc<Mutex<State>>, version: String) {
     for &(id, _) in &comps {
         s.row_state.insert(id, RowBadge::Waiting);
     }
-    s.prog_label = tf!("Обновление до {version}…", "Updating to {version}…", ar: "جارٍ التحديث إلى {version}…", ja: "{version} に更新中…", pt: "Atualizando para {version}…", zh: "正在更新到 {version}…", es: "Actualizando a {version}…", de: "Wird auf {version} aktualisiert…", fr: "Mise à jour vers {version}…", tr: "{version} sürümüne güncelleniyor…", tw: "正在更新至 {version}…", ko: "{version}(으)로 업데이트 중…", uk: "Оновлення до {version}…", pl: "Aktualizowanie do {version}…");
+    s.prog_label = trf!("installer.updating_to", version = version);
     s.status = s.prog_label.clone();
     drop(s);
     let h = hwnd as isize;
@@ -178,7 +178,7 @@ pub(super) fn spawn_apply(hwnd: HWND, st: Arc<Mutex<State>>, version: String) {
                 cur_idx = target_idx;
             }
             s.row_state.insert(id, RowBadge::Updating);
-            s.prog_label = tf!("Обновление: {label} ({} / {total})", "Updating: {label}  ({} / {total})", ar: "جارٍ التحديث: {label}  ({} / {total})", ja: "更新中: {label} ({} / {total})", pt: "Atualizando: {label} ({} / {total})", zh: "正在更新：{label} ({} / {total})", es: "Actualizando: {label} ({} / {total})", de: "Wird aktualisiert: {label} ({} / {total})", fr: "Mise à jour : {label} ({} / {total})", tr: "Güncelleniyor: {label} ({} / {total})", tw: "正在更新：{label} ({} / {total})", ko: "업데이트 중: {label} ({} / {total})", uk: "Оновлення: {label} ({} / {total})", pl: "Aktualizowanie: {label}  ({} / {total})", target_idx + 1);
+            s.prog_label = trf!("installer.updating_2", target_idx + 1, label = label, total = total);
             drop(s);
             post(h);
         }
@@ -211,7 +211,7 @@ pub(super) fn spawn_apply(hwnd: HWND, st: Arc<Mutex<State>>, version: String) {
                     for &(id, _) in &s.components.clone() {
                         s.row_state.insert(id, RowBadge::Updated);
                     }
-                    s.status = if m.is_empty() { t!("Обновление завершено", "Update complete", ar: "اكتمل التحديث", ja: "更新が完了しました", pt: "Atualização concluída", zh: "更新完成", es: "Actualización completada", de: "Update abgeschlossen", fr: "Mise à jour terminée", tr: "Güncelleme tamamlandı", tw: "更新完成", ko: "업데이트 완료", uk: "Оновлення завершено", pl: "Aktualizacja ukończona").into() } else { m };
+                    s.status = if m.is_empty() { tr!("installer.update_complete").into() } else { m };
                 }
             }
             Err(e) => {

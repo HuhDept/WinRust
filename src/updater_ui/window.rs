@@ -58,7 +58,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                                     let mut s = st.lock().unwrap();
                                     s.dev_on = live_ch == i18n::install::UpdateChannel::Developer;
                                     s.latest = None;
-                                    s.status = t!("Канал изменён — нажмите «Проверить».", "Update channel changed — click Check to refresh.", ar: "تغيّرت القناة — انقر على تحقق للتحديث.", ja: "チャンネルが変更されました。「確認」をクリックしてください。", pt: "Canal alterado — clique em Verificar para atualizar.", zh: "频道已更改，请点击“检查更新”。", cs: "Kanál byl změněn — klikněte na Zkontrolovat.", es: "Canal cambiado; pulsa Comprobar para actualizar.", de: "Kanal geändert — auf „Prüfen“ klicken.", fr: "Canal modifié — cliquez sur Vérifier.", tr: "Kanal değişti — yenilemek için Denetle’ye tıklayın.", tw: "更新頻道已變更，請按一下「檢查更新」。", ko: "채널이 변경되었습니다. 확인을 클릭하세요.", uk: "Канал змінено — натисніть «Перевірити».", pl: "Kanał został zmieniony — kliknij Sprawdź.").into();
+                                    s.status = tr!("installer.update_channel_changed_click_check_to_re").into();
                                     drop(s);
                                     InvalidateRect(hwnd, null(), 0);
                                 }
@@ -121,9 +121,9 @@ fn localize_saved_note(note: &str) -> String {
     if note.is_empty() {
         String::new()
     } else if i18n::install::is_up_to_date(note) {
-        t!("Установлена последняя версия", "Everything is up to date", ar: "كل شيء محدّث", ja: "最新バージョンです", pt: "Tudo atualizado", zh: "已是最新版本", es: "Todo está actualizado", de: "Alles auf dem neuesten Stand", fr: "Tout est à jour", tr: "Her şey güncel", tw: "已是最新版本", ko: "최신 버전입니다", uk: "Усе оновлено до останньої версії", pl: "Wszystko jest aktualne").into()
+        tr!("installer.everything_is_up_to_date").into()
     } else if let Some(v) = note.strip_prefix("Update available: ") {
-        tf!("Доступно обновление: {v}", "Update available: {v}", ar: "يتوفر تحديث: {v}", ja: "利用可能な更新: {v}", pt: "Atualização disponível: {v}", zh: "有可用更新：{v}", es: "Actualización disponible: {v}", de: "Update verfügbar: {v}", fr: "Mise à jour disponible : {v}", tr: "Güncelleme mevcut: {v}", tw: "有可用更新：{v}", ko: "업데이트 가능: {v}", uk: "Доступне оновлення: {v}", pl: "Dostępna aktualizacja: {v}")
+        trf!("installer.update_available_2", v = v)
     } else {
         note.to_string()
     }
@@ -153,7 +153,7 @@ pub(crate) fn run(#[cfg_attr(not(debug_assertions), allow(unused_variables))] de
     let stale = stale_components(&components);
     let restart_checked = stale.clone();
     #[cfg(debug_assertions)]
-    let demo_pair = demo.then(|| (Some("v0.8.8".into()), t!("Демо-режим — доступно обновление v0.8.8", "Demo mode — update available: v0.8.8 (click Update now to preview progress & restart)", ar: "الوضع التجريبي — يتوفر تحديث: v0.8.8 (انقر على التحديث الآن لمعاينة التقدم وإعادة التشغيل)", tw: "示範模式 — 有可用更新：v0.8.8", uk: "Деморежим — доступне оновлення v0.8.8 (натисніть «Оновити» для перегляду)", es: "Modo demostración - actualización disponible: v0.8.8 (haga clic en Actualizar ahora para previsualizar el progreso y reiniciar)", de: "Demo-Modus — Update verfügbar: v0.8.8 (klicken Sie auf Jetzt aktualisieren, um Fortschritt und Neustart als Vorschau zu sehen)", pl: "Tryb demo — dostępna aktualizacja: v0.8.8 (kliknij Zaktualizuj teraz, aby zobaczyć podgląd postępu i ponownego uruchamiania)").into()));
+    let demo_pair = demo.then(|| (Some("v0.8.8".into()), tr!("installer.demo_mode_update_available_v0_8_8_click").into()));
     #[cfg(not(debug_assertions))]
     let demo_pair: Option<(Option<String>, String)> = None;
     let live_channel = i18n::install::update_channel();
@@ -171,17 +171,17 @@ pub(crate) fn run(#[cfg_attr(not(debug_assertions), allow(unused_variables))] de
     } else if pending_refresh {
         (Some(super::channel::retry_label().into()), super::channel::pending_status(i18n::install::installed_dev_build().as_ref()))
     } else if stale_dev_notice {
-        (latest, t!("Канал обновлён до Stable — уведомление канала разработчика больше не активно.", "Update channel is now Stable — this developer notification is no longer active.", ar: "أصبحت القناة مستقرة الآن — إشعار المطورين هذا لم يعد نشطًا.", ja: "更新チャンネルは安定版です。この開発者通知はもう有効ではありません。", pt: "O canal agora é Estável — esta notificação de desenvolvedor não está mais ativa.", zh: "更新频道现为稳定版，此开发者通知已失效。", cs: "Kanál aktualizací je nyní Stable — toto vývojářské oznámení již není aktivní.", es: "El canal ahora es Estable; esta notificación de desarrollador ya no está activa.", de: "Der Update-Kanal ist jetzt Stable — diese Entwicklerbenachrichtigung ist nicht mehr aktiv.", fr: "Le canal est désormais Stable — cette notification développeur n’est plus active.", tr: "Güncelleme kanalı artık Kararlı — bu geliştirici bildirimi artık etkin değil.", tw: "更新頻道目前已設為穩定版，此開發者通知已不再生效。", ko: "업데이트 채널이 안정판으로 바뀌어 이 개발자 알림은 더 이상 유효하지 않습니다.", uk: "Канал оновлено до Stable — сповіщення каналу розробника більше не активне.", pl: "Kanał aktualizacji to teraz Stable — to powiadomienie deweloperskie nie jest już aktywne.").into())
+        (latest, tr!("installer.update_channel_is_now_stable_this_develo").into())
     } else if stale_stable_apply {
-        (latest, t!("Уведомление Stable пропущено согласно выбранному каналу обновлений.", "Stable update notification skipped for the selected update channel.", ar: "تم تخطي إشعار الإصدار المستقر وفقًا للقناة المحددة.", ja: "選択した更新チャンネルに基づき安定版通知をスキップしました。", pt: "Notificação Estável ignorada para o canal selecionado.", zh: "已根据所选更新频道跳过稳定版更新通知。", cs: "Oznámení Stable bylo podle vybraného kanálu přeskočeno.", es: "Notificación Estable omitida según el canal seleccionado.", de: "Stable-Benachrichtigung für den gewählten Kanal übersprungen.", fr: "Notification Stable ignorée pour le canal sélectionné.", tr: "Seçili güncelleme kanalı nedeniyle Kararlı bildirimi atlandı.", tw: "已依據目前的更新頻道略過此穩定版更新通知。", ko: "선택된 업데이트 채널에 따라 안정판 알림을 건너뛰었습니다.", uk: "Сповіщення Stable пропущено відповідно до вибраного каналу оновлень.", pl: "Powiadomienie Stable zostało pominięte dla wybranego kanału aktualizacji.").into())
+        (latest, tr!("installer.stable_update_notification_skipped_for_t").into())
     } else if !stale.is_empty() {
         (latest, restart_banner(stale.len()))
     } else if !note.is_empty() {
         (latest, note)
     } else if let Some(v) = &latest {
-        (latest.clone(), tf!("Доступно обновление: {v}", "Update available: {v}", ar: "يتوفر تحديث: {v}", ja: "利用可能な更新: {v}", pt: "Atualização disponível: {v}", zh: "有可用更新：{v}", es: "Actualización disponible: {v}", de: "Update verfügbar: {v}", fr: "Mise à jour disponible : {v}", tr: "Güncelleme mevcut: {v}", tw: "有可用更新：{v}", ko: "업데이트 가능: {v}", uk: "Доступне оновлення: {v}", pl: "Dostępna aktualizacja: {v}"))
+        (latest.clone(), trf!("installer.update_available_2", v = v))
     } else {
-        (latest, t!("Нажмите «Проверить», чтобы найти обновления", "Click Check to look for updates", ar: "انقر على تحقق للبحث عن التحديثات", ja: "「確認」をクリックして更新を探します", pt: "Clique em Verificar para buscar atualizações", zh: "点击「检查更新」查找更新", es: "Haz clic en Comprobar para buscar actualizaciones", de: "Auf „Prüfen“ klicken, um nach Updates zu suchen", fr: "Cliquez sur Vérifier pour rechercher des mises à jour", tr: "Güncellemeleri aramak için Denetle’ye tıklayın", tw: "按一下「檢查更新」以尋找更新", ko: "‘확인’을 클릭하여 업데이트 찾기", uk: "Натисніть «Перевірити», щоб знайти оновлення", pl: "Kliknij Sprawdź, aby wyszukać aktualizacje").into())
+        (latest, tr!("installer.click_check_to_look_for_updates").into())
     };
     let st = Arc::new(Mutex::new(State {
         #[cfg(debug_assertions)]

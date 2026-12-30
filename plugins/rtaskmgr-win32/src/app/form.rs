@@ -147,7 +147,7 @@ impl Lay {
 }
 
 fn choices() -> [&'static str; 3] {
-    [t!("Светлая", "Light", ar: "فاتح", ja: "ライト", pt: "Claro", zh: "浅色", es: "Claro", de: "Hell", fr: "Clair", tr: "Açık", tw: "淺色", uk: "Світла", pl: "Jasny"), t!("Тёмная", "Dark", ar: "داكن", ja: "ダーク", pt: "Escuro", zh: "深色", es: "Oscuro", de: "Dunkel", fr: "Sombre", tr: "Koyu", tw: "深色", uk: "Темна", pl: "Ciemny"), t!("Системная", "System", ar: "النظام", ja: "システム", pt: "Sistema", zh: "系统", es: "Sistema", fr: "Système", tr: "Sistem", tw: "系統", uk: "Системна", de: "System", pl: "Systemowy")]
+    [tr!("rtaskmgr.light"), tr!("rtaskmgr.dark"), tr!("rtaskmgr.system")]
 }
 
 impl App {
