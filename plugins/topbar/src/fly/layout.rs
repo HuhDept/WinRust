@@ -167,7 +167,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                     let (cancel, go) = win7::confirm_rects(w, h);
                     nodes_v.push((cancel, Act::PowerNo));
                     nodes_v.push((go, Act::PowerGo(CONFIRM.get() as u8)));
-                } else {
+                } else if !power_order().is_empty() {
                     nodes_v.push((win7::shutdown_main_rect(w, h), Act::Power(3)));
                     nodes_v.push((win7::shutdown_arrow_rect(w, h), Act::PowerMenu));
                 }
