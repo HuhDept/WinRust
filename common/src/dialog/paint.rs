@@ -1,9 +1,10 @@
 //! GDI+ anti-aliased painting and text measurement helpers for `crate::dialog`.
 use super::{DialogButton, DialogLayout, DialogSpec, DialogTheme, RectPx, Tone, scale_px};
 use super::glass::contrast_ink;
+#[cfg(feature = "dwrite")]
+use crate::dwrite;
 use crate::{
     controls::{ButtonStyle, ControlState, PushButtonVisual, layout_push_button, resolve_push_button},
-    dwrite,
     materials::{ElevationBorderParams, PaintBackend, backdrop_os::BackdropRequest},
     style::{BAD, ChromeGlyph, ChromeKind, CornerMode, GlyphPrimitive, ResolvedTheme, TextRenderPolicy, TypeStyle, TypographyRole, argb_u8, build_chrome_glyph, era_variants::EraVariant, font_family_installed, icon_face, mix, pick_installed_family, resolved, rgb, sys_ctx::MaterialTier, ui_face},
     ui_metrics::{DpiSnap, PhysPoint, ScaledMetrics, WindowThemeState},
@@ -202,8 +203,10 @@ unsafe fn draw_txt(dc: HDC, text: &str, r: RectPx, dpi: i32, size: i32, weight: 
         let f = CreateFontW(-scale_px(size, dpi), 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, wide(face).as_ptr());
         let old = SelectObject(dc, f);
         SetBkMode(dc, TRANSPARENT as i32);
-        let _guard = dwrite::render_policy_scope(Some(policy));
-        dwrite::draw_text(dc, text, to_rect(r), color, flags | DT_NOPREFIX);
+        #[cfg(feature = "dwrite")]
+        { let _guard = dwrite::render_policy_scope(Some(policy)); dwrite::draw_text(dc, text, to_rect(r), color, flags | DT_NOPREFIX); }
+        #[cfg(not(feature = "dwrite"))]
+        { let _ = policy; SetTextColor(dc, color); let mut rc = to_rect(r); DrawTextW(dc, wide(text).as_ptr(), -1, &mut rc, flags | DT_NOPREFIX); }
         SelectObject(dc, old); DeleteObject(f);
     }
 }
