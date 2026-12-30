@@ -234,7 +234,7 @@ pub(crate) unsafe fn refresh(h: HWND) {
         res.extend(apps);
         res.extend(quick::answers(&q, &mods, winrust_common::proc::list));
         res.extend(mods_rt::search_rows(&q, &scripts));
-        res.extend(found);
+        res.extend(place::ordered(found));
         if QUERY_SEQ.load(SeqCst) == seq {
             *ANSWER.lock().unwrap() = Some((seq, res));
             unsafe { PostMessageW(hw as HWND, WM_RESULTS, 0, 0) };

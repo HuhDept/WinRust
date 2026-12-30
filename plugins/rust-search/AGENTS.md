@@ -17,9 +17,10 @@ service, or the journal is not read up to its end), it walks the folder after th
 
 | File / folder under `src/` | What |
 |---|---|
-| `main.rs`, `index.rs` (`index/snapshot.rs`), `ntfs.rs`, `search.rs` (`search/folders.rs`: which folders a request may show), `install.rs` | `rs.exe` named-pipe server, compact MFT index, USN journal tailing, query engine, and scheduled-task install |
+| `main.rs`, `index.rs` (`index/snapshot.rs`), `ntfs.rs`, `search.rs` (`search/folders.rs`: which folders a request may show, `search/places.rs`: where each hit lies), `install.rs` | `rs.exe` named-pipe server, compact MFT index, USN journal tailing, query engine, and scheduled-task install |
 | `io_prio.rs` | best-effort `IoPriorityHintVeryLow` (`SetFileInformationByHandle` with 8-byte-aligned `FILE_IO_PRIORITY_HINT_INFO`) for background scan/tail/snapshot-write handles, and `FILE_FLAG_SEQUENTIAL_SCAN` snapshot read/atomic-write helpers; interactive CLI scans stay at normal priority |
 | `bin/rs-launcher/` | `rs-launcher.exe` UI, window procedure, input/IME, launch/mods/hotkeys, context menu, purge flow, and GDI/GDI+ rendering |
+| `place.rs` | the order of files in a search, shared by both programs: shortcuts, Word and Excel files, other documents, folders, then notes, mail, pictures and archives, `.exe` files, and last what programs keep for themselves |
 | `links.rs` | further names of hard linked files: read from the file table on the first scan (`common/src/mft_read.rs`), asked for again when the journal reports a change |
 | `watch.rs` | breaks off a pipe client that sends no request or does not read its answer |
 | `common.rs` | NTFS drive list and helpers shared by both programs |

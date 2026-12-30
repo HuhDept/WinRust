@@ -1,10 +1,19 @@
+use crate::place::Kind;
 use crate::*;
+use std::collections::BinaryHeap;
 use winrust_common::search::{is_wildcard, rank_text, wildcard_match};
 
 mod folders;
+mod places;
 use folders::Folders;
+use places::Places;
 
 pub(crate) const SHOW: usize = 100;
+/// Rows of the first answer that belong to each `Kind`, in its order: a word that hundreds of documents have still shows its programs.
+const ROOM: [usize; 12] = [15, 20, 10, 15, 5, 10, 8, 5, 10, 2, 0, 0];
+
+/// `(kind, rank, stem length, slot)`: smaller is better.
+type Hit = (Kind, u8, usize, u32);
 
 pub(crate) fn full_path(idx: &Index, drive: char, mut rec: u32) -> String {
     let mut parts = Vec::new();
@@ -74,16 +83,16 @@ pub(crate) fn term_matches(name: &str, t: &str) -> bool {
     }
 }
 
-/// `(not launchable, rank, stem length)` of a hit, as the lowercased name gives them. A broad term hits most of the
+/// `(rank, stem length)` of a hit, as the lowercased name gives them. A broad term hits most of the
 /// index, so an ASCII name is compared byte by byte instead of being lowercased into a new String.
-pub(crate) fn hit_key(name: &str, t: &str) -> (u8, u8, usize) {
+pub(crate) fn hit_key(name: &str, t: &str) -> (u8, usize) {
     if !name.is_ascii() {
         let n = name.to_lowercase();
         let stem = strip_app_ext(&n);
         let rank = if stem == t || n == t { 0 } else if n.starts_with(t) { 1 } else { 2 };
-        return (!is_launchable_ext(&n) as u8, rank, stem.len());
+        return (rank, stem.len());
     }
-    // ASCII lowercasing keeps every byte in place, and both extension checks ignore ASCII case.
+    // ASCII lowercasing keeps every byte in place, and the extension check ignores ASCII case.
     let lower_eq = |h: &[u8], t: &[u8]| h.len() == t.len() && h.iter().zip(t).all(|(a, b)| a.to_ascii_lowercase() == *b);
     let (n, t) = (name.as_bytes(), t.as_bytes());
     let stem = strip_app_ext(name).len();
@@ -94,10 +103,10 @@ pub(crate) fn hit_key(name: &str, t: &str) -> (u8, u8, usize) {
     } else {
         2
     };
-    (!is_launchable_ext(name) as u8, rank, stem)
+    (rank, stem)
 }
 
-/// Ranked paths (exact name, then name starts with first term, then the rest; shorter names first) and total hit count.
+/// Ranked paths (by `Kind`, then exact name, then name starts with first term, then the rest; shorter paths first) and total hit count.
 /// Paths under `rules` (the user's search-exclude.txt) are not hits at all, so they cannot fill the 100 rows.
 pub(crate) fn query(idx: &Index, drive: char, terms: &[String], rules: &[Exclude]) -> (Vec<String>, usize) {
     query_page(idx, drive, terms, rules, 0)
@@ -112,6 +121,24 @@ fn needed(terms: &[String]) -> Vec<String> {
     terms.iter().enumerate().filter(|(i, t)| *i == 0 || !implied(*i, t)).map(|(_, t)| t.clone()).collect()
 }
 
+/// The hits of the first answer: the best of every kind as far as its room goes, then the best kinds get the rows that are left.
+/// One pass that keeps `SHOW` of each kind: a single letter has millions of hits, too many to sort.
+fn first_answer(hits: &[Hit]) -> Vec<Hit> {
+    let mut best: [BinaryHeap<Hit>; ROOM.len()] = Default::default(); // the worst one kept is on top
+    for h in hits {
+        let kept = &mut best[h.0 as usize];
+        if kept.len() < SHOW { kept.push(*h); } else if let Some(mut worst) = kept.peek_mut().filter(|w| *h < **w) { *worst = *h; }
+    }
+    let mut rows: Vec<usize> = best.iter().zip(ROOM).map(|(k, room)| k.len().min(room)).collect();
+    let mut left = SHOW - rows.iter().sum::<usize>();
+    for (k, n) in best.iter().zip(&mut rows) {
+        let more = left.min(k.len() - *n);
+        *n += more;
+        left -= more;
+    }
+    best.into_iter().zip(rows).flat_map(|(k, n)| k.into_sorted_vec().into_iter().take(n)).collect()
+}
+
 /// Rank one fixed-size candidate block at a time. The record number breaks ties, so a stable index
 /// gives disjoint pages even when the parallel scan returns the same candidates in a different order.
 pub(crate) fn query_page(idx: &Index, drive: char, terms: &[String], rules: &[Exclude], offset: usize) -> (Vec<String>, usize) {
@@ -119,38 +146,41 @@ pub(crate) fn query_page(idx: &Index, drive: char, terms: &[String], rules: &[Ex
     let rank_by = rank_text(&terms[0]);
     let (wild, plain): (Vec<&String>, Vec<&String>) = terms.iter().partition(|t| is_wildcard(t));
     let folders = Folders::new(idx, drive, "", rules);
-    // Launchable entries are candidates first so a name-length cut cannot drop them behind data files or folders.
-    let mut hits: Vec<(u8, u8, usize, u32)> = idx.par_filter_map(|rec, n| {
+    let places = Places::new(idx, drive);
+    // The kind leads: a cut by name length must not drop documents and programs behind a thousand files of Windows.
+    let mut hits: Vec<Hit> = idx.par_filter_map(|rec, n| {
         if !plain.iter().all(|t| term_matches(n, t)) || !wild.iter().all(|t| wildcard_match(n, t)) || (!rules.is_empty() && !folders.shows(rec)) {
             return None;
         }
-        let (launch, rank, stem) = hit_key(n, rank_by);
-        Some((launch, rank, stem, rec))
+        let (rank, stem) = hit_key(n, rank_by);
+        Some((places.kind(rec, n), rank, stem, rec))
     });
     let total = hits.len();
     if offset >= total { return (Vec::new(), total); }
-    // Preserve the original first 1,000 candidates and their ordering. Deep pages need only
-    // one more partition, never the full paths of all earlier matches.
-    const CAND: usize = 10 * SHOW;
-    let start = offset / CAND * CAND;
-    if start != 0 { hits.select_nth_unstable(start); }
-    let block = &mut hits[start..];
-    if block.len() > CAND { block.select_nth_unstable(CAND - 1); }
-    // Ties: OS component stores (WinSxS, WindowsApps) last, then shorter paths first.
-    let mut paths: Vec<(u8, u8, u8, usize, String)> = block.iter().take(CAND).copied()
-        .map(|(_, rank, _, f)| {
+    let first = first_answer(&hits);
+    let (block, skip) = if offset < SHOW { (first, offset) } else {
+        let mut last = [None; ROOM.len()]; // of the hits shown, by kind: the others come after it
+        for h in first { last[h.0 as usize] = Some(h); }
+        hits.retain(|h| last[h.0 as usize].is_none_or(|l| *h > l));
+        // Deep pages need only one more partition, never the full paths of all earlier matches.
+        const CAND: usize = 10 * SHOW;
+        let offset = offset - SHOW;
+        let start = offset / CAND * CAND;
+        if start != 0 { hits.select_nth_unstable(start); }
+        let block = &mut hits[start..];
+        if block.len() > CAND { block.select_nth_unstable(CAND - 1); }
+        (block.iter().take(CAND).copied().collect(), offset - start)
+    };
+    // Among shortcuts those of the Start menu lead. Ties: shorter paths first.
+    let mut paths: Vec<(Kind, u8, u8, usize, String)> = block.into_iter()
+        .map(|(kind, rank, _, f)| {
             let p = full_path(idx, drive, f);
-            let l = p.to_lowercase();
-            let tier = path_tier(&l);
-            let junk = JUNK.iter().any(|j| l.contains(j)) as u8;
-            (tier, rank, junk, p.len(), p)
+            (kind, path_tier(&p.to_lowercase()), rank, p.len(), p)
         })
         .collect();
     paths.sort_unstable();
-    (paths.into_iter().skip(offset - start).take(SHOW).map(|t| t.4).collect(), total)
+    (paths.into_iter().skip(skip).take(SHOW).map(|t| t.4).collect(), total)
 }
-
-pub(crate) const JUNK: [&str; 2] = ["\\winsxs\\", "\\windowsapps\\"];
 
 pub(crate) fn render(idx: &Index, drive: char, terms: &[String], rules: &[Exclude]) -> String {
     // A colon cannot occur in a Windows file name. Keep the existing line protocol and exclusions.
@@ -249,11 +279,11 @@ mod hit_key_tests {
         assert_eq!(find("report*.pdf", "ol?"), find("report*.pdf", ""), "exclusions are whole names");
     }
 
-    fn lowered(name: &str, t: &str) -> (u8, u8, usize) {
+    fn lowered(name: &str, t: &str) -> (u8, usize) {
         let n = name.to_lowercase();
         let stem = strip_app_ext(&n);
         let rank = if stem == t || n == t { 0 } else if n.starts_with(t) { 1 } else { 2 };
-        (!is_launchable_ext(&n) as u8, rank, stem.len())
+        (rank, stem.len())
     }
 
     #[test]

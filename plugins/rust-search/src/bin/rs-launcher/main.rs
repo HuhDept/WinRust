@@ -17,6 +17,8 @@ mod drives;
 mod regsweep;
 #[path = "../../run.rs"]
 mod run;
+#[path = "../../place.rs"]
+mod place;
 #[path = "../../quick.rs"]
 mod quick;
 #[path = "../../script.rs"]
