@@ -158,15 +158,28 @@ pub(super) fn set_user_winlogon_shell(sid: &str, exe: &Path) -> Result<bool, Str
     let key = i18n::reg::for_user(USER_WINLOGON_KEY, sid);
     let exe_str = exe.to_string_lossy();
     let existing = i18n::reg::get_text(&key, "Shell");
+    if existing.is_none() && i18n::reg::exists(&key, Some("Shell")) {
+        return Ok(false);
+    }
     if !folder_backup::can_set_winlogon_shell(existing.as_deref(), &exe_str) {
         return Ok(false);
     }
-    reg_add_str(&key, "Shell", &exe_str)?;
+    let quoted = format!("\"{exe_str}\"");
+    reg_add_str(&key, "Shell", &quoted)?;
     Ok(true)
 }
 
-/// Removes `HKU\<sid>\...\Winlogon\Shell` for every loaded user hive where it points to our `rs-shell.exe`
-/// (left behind if `rs-shell --enable` was used). Another program's custom shell is left untouched.
+/// Removes `HKU\<sid>\...\Winlogon\Shell` for a single user if it still points to our `rs-shell.exe`.
+pub(super) fn clear_user_our_winlogon_shell(sid: &str) -> Result<(), String> {
+    if our_winlogon_shell(sid) {
+        let key = i18n::reg::for_user(USER_WINLOGON_KEY, sid);
+        reg_del_val(&key, "Shell")?;
+    }
+    Ok(())
+}
+
+/// Removes `HKU\<sid>\...\Winlogon\Shell` for every loaded user hive where it points to our `rs-shell.exe`.
+/// Another program's custom shell is left untouched.
 pub(super) fn clear_all_our_winlogon_shells() -> Result<(), String> {
     let mut errors = Vec::new();
     for sid in winrust_common::reg::subkeys("HKU") {

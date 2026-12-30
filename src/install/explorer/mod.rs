@@ -19,8 +19,8 @@ pub(crate) fn rx_dir() -> PathBuf {
 // ---------- rust-explorer: file manager + Explorer replacement ----------
 //
 // Install: our files in Program Files, folders / drives opened from any program go to rust-explorer (HKCU class verbs of the
-// installing user), rs-shell --overlay starts at sign-in and, with the ReplaceExplorer switch, ends the shell Explorer once topbar
-// and the rust-explorer desktop are on screen. AutoRestartShell is set to 0 so Windows does not bring Explorer back.
+// installing user), and per-user HKCU\...\Winlogon\Shell launches rs-shell directly at sign-in (falling back to --overlay when
+// another custom shell or NativeDesktop/ReplaceExplorer=0 compatibility mode is active). AutoRestartShell is set to 0.
 // Uninstall puts everything back and starts Explorer again. rs-shell itself hands the session back to Explorer if topbar dies.
 pub(crate) const RX_STATE: &str = r"HKLM\SOFTWARE\plugin-launcher\rust-explorer";
 const RX_USER_SID: &str = "UserSid";
@@ -47,7 +47,7 @@ mod service_trim;
 mod shell_opt_in;
 
 pub(crate) use folder_bindings::rx_folders_bak;
-use folder_bindings::{any_our_winlogon_shell, clear_all_our_winlogon_shells, clear_remaining_our_bindings, clear_user_switches, ensure_user_hive_loaded, export_folder_binding, export_sids, folder_verb_exists, our_folder_binding, restore_folder_bindings, set_user_winlogon_shell};
+use folder_bindings::{any_our_winlogon_shell, clear_all_our_winlogon_shells, clear_remaining_our_bindings, clear_user_our_winlogon_shell, clear_user_switches, ensure_user_hive_loaded, export_folder_binding, export_sids, folder_verb_exists, our_folder_binding, restore_folder_bindings, set_user_winlogon_shell};
 use service_trim::{
     apply_service_trim, give_back_services, restore_service_trim, trim_read, trim_registry_error, trim_subkey,
     trim_write,
@@ -254,12 +254,24 @@ pub(crate) fn rx_install() -> Result<(), String> {
             reg_add_str(&c, "", &format!("\"{}\" \"%1\"", fm.display()))?;
             reg_add_str(&c, "DelegateExecute", "")?;
         }
-        // Register per-user HKCU\...\Winlogon\Shell so Winlogon starts rs-shell directly without Explorer flashing on logon.
-        // Never touch HKLM\...\Winlogon\Shell or override a GPO-pinned shell; fall back to --overlay otherwise.
         let run_key = i18n::reg::for_user(RUN_KEY, sid);
         let switch_key = i18n::reg::for_user(RX_SWITCH, sid);
+        // on by default, but an update keeps the user's choice: turning it off in the gear menu must survive a reinstall
+        if first_setup || winrust_common::reg::get_dword(&switch_key, "ReplaceExplorer").is_none() {
+            reg_add_dword(&switch_key, "ReplaceExplorer", 1)?;
+        }
         let gpo_managed = winrust_common::policy::shell_is_gpo_managed(&winrust_common::policy::read_shell_policy());
-        let shell_set = if gpo_managed { false } else { set_user_winlogon_shell(sid, &sh)? };
+        let want_shell = !gpo_managed
+            && winrust_common::reg::get_dword(&switch_key, "ReplaceExplorer") == Some(1)
+            && winrust_common::reg::get_dword(&switch_key, "NativeDesktop") != Some(1);
+        // Register per-user HKCU\...\Winlogon\Shell so Winlogon starts rs-shell directly without Explorer flashing on logon.
+        // Never touch HKLM\...\Winlogon\Shell; use --overlay if GPO pins the shell, ReplaceExplorer is off, NativeDesktop is on, or another custom shell is set.
+        let shell_set = if want_shell {
+            set_user_winlogon_shell(sid, &sh)?
+        } else {
+            let _ = clear_user_our_winlogon_shell(sid);
+            false
+        };
         let task_ok = if shell_set {
             let _ = crate::task::delete("rs-overlay");
             let _ = reg_del_val(&run_key, "rs-overlay");
@@ -274,17 +286,13 @@ pub(crate) fn rx_install() -> Result<(), String> {
             }
             ok
         };
-        // on by default, but an update keeps the user's choice: turning it off in the gear menu must survive a reinstall
-        if first_setup || winrust_common::reg::get_dword(&switch_key, "ReplaceExplorer").is_none() {
-            reg_add_dword(&switch_key, "ReplaceExplorer", 1)?;
-        }
-        // Opt-in advanced logon shell (HKCU\...\Winlogon\Shell): recorded in Journal so uninstall restores the exact prior state.
+        // Record per-user HKCU\...\Winlogon\Shell in Journal so uninstall restores the exact prior state.
         let j = rx_journal()?;
         if shell_set {
             let wl_key = i18n::reg::for_user(HKCU_WINLOGON, sid);
             let sh_path = expanded_shell_path(&rx_dir())?;
             j.set_reg(&wl_key, "Shell", "REG_SZ", &format!("\"{sh_path}\""))?;
-        } else if gpo_managed {
+        } else if !want_shell {
             j.give_back()?;
         }
         if first_setup || has_snapshot {
@@ -299,14 +307,13 @@ pub(crate) fn rx_install() -> Result<(), String> {
         }
         // the bar's Start panel and the search list Start Menu shortcuts only: without one rust-explorer has no entry (and no icon) there
         soft(t!("ярлык «Rust Explorer» в меню Пуск не создан", "Start menu shortcut 'Rust Explorer' was not created", ar: "لم يُنشأ اختصار قائمة ابدأ 'Rust Explorer'", ja: "スタート メニューのショートカット「Rust Explorer」を作成できませんでした", pt: "O atalho 'Rust Explorer' do menu Iniciar não foi criado", zh: "开始菜单快捷方式「Rust Explorer」未创建", es: "no se creó el acceso directo «Rust Explorer» del menú Inicio", de: "Die Startmenü-Verknüpfung „Rust Explorer“ wurde nicht erstellt", fr: "le raccourci « Rust Explorer » du menu Démarrer n’a pas été créé", tr: "Başlat menüsünde 'Rust Explorer' oluşturamadım", tw: "未建立「開始」功能表捷徑「Rust Explorer」", uk: "ярлик «Rust Explorer» у меню «Пуск» не створено", pl: "nie utworzono skrótu „Rust Explorer” w menu Start"), shortcut(&start_lnk("Rust Explorer"), &fm, ""));
-        // Start it now, with the user's normal token. The logon task does exactly that (the user's limited token, --overlay);
-        // `explorer.exe <shortcut>` is only the fallback: with Explorer not the shell it shows "File system error
-        // (-2147219195)" instead of opening the shortcut.
+        // Start rs-shell --overlay for the current live session using the session user\'s normal token (next logon uses Winlogon\Shell);
+        // `explorer.exe <shortcut>` is only the last-resort fallback.
         let lnk = rx_lnk();
         let _ = fs::create_dir_all(lnk.parent().unwrap());
         soft(t!("overlay не запущен сейчас: он стартует при следующем входе", "overlay is not running now: it starts at the next logon", ar: "التراكب لا يعمل الآن: سيبدأ عند تسجيل الدخول التالي", ja: "オーバーレイは現在動作していません: 次回のログオン時に起動します", pt: "o overlay não está em execução agora: ele inicia no próximo logon", zh: "rs-overlay 当前未运行：它会在下次登录时启动", es: "el overlay no está en marcha ahora: se iniciará en el próximo inicio de sesión", de: "overlay läuft derzeit nicht: Es startet bei der nächsten Anmeldung", fr: "la surcouche n’est pas active pour le moment : elle démarrera à la prochaine ouverture de session", tr: "Arayüz şuan çalışmıyor:bir sonraki açışında belki gözükür", tw: "overlay 目前未執行：它將在下次登入時啟動", uk: "overlay зараз не запущено: він стартує під час наступного входу", pl: "nakładka teraz nie działa: uruchomi się przy następnym logowaniu"), shortcut(&lnk, &sh, "--overlay"));
         if !(task_ok && crate::task::run("rs-overlay").is_ok())
-            && !winrust_common::launch::executable_args(&sh, &["--overlay"])
+            && !winrust_common::launch::session_user_args(&sh, &["--overlay"])
         {
             let _ = Command::new(winrust_common::launch::system_program("explorer.exe")).arg(&lnk).spawn();
         }
@@ -316,7 +323,7 @@ pub(crate) fn rx_install() -> Result<(), String> {
     // denied): start the installed one again instead of leaving the session without its desktop until the next sign-in.
     if r.is_err() && stopped && !first_setup && rx_dir().join("rs-shell.exe").is_file()
         && crate::task::run("rs-overlay").is_err()
-        && !winrust_common::launch::executable_args(&rx_dir().join("rs-shell.exe"), &["--overlay"])
+        && !winrust_common::launch::session_user_args(&rx_dir().join("rs-shell.exe"), &["--overlay"])
     {
         let _ = Command::new(winrust_common::launch::system_program("explorer.exe")).arg(rx_lnk()).spawn();
     }
