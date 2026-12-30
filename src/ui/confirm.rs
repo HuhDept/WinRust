@@ -18,12 +18,19 @@ pub(crate) unsafe fn confirm_apply(hwnd: HWND) {
         }
         text.push_str(&tf!("Будет удалено: {} (вернутся стандартные части Windows).", "To be removed: {} (the stock Windows parts come back).", ar: "ستُزال: {} (وتعود أجزاء Windows الأصلية).", ja: "削除されるもの: {} (Windows 標準の部品が元に戻ります)。", pt: "Serão removidos: {} (as partes originais do Windows voltam).", zh: "将移除：{}（系统自带的 Windows 部件会恢复）。", es: "Se quitará: {} (vuelven las partes originales de Windows).", de: "Wird entfernt: {} (die Standardteile von Windows kommen zurück).", fr: "À supprimer : {} (les composants Windows d’origine seront restaurés).", tr: "Kaldırılacak: {} (Windows'un kendi bileşenleri geri gelir).", tw: "將移除：{}（Windows 原廠元件將會還原）。", uk: "Буде видалено: {} (повернуться стандартні компоненти Windows).", pl: "Do usunięcia: {} (wrócą oryginalne elementy Windows).", names(&rm)));
     }
+    let topbar_after = PLUGINS.iter().position(|p| p.name == "topbar").is_some_and(|t| SELECTED[t].load(Relaxed));
     let mut big: Vec<usize> = add.iter().copied().filter(|&i| PLUGINS[i].name == RUST_EXPLORER || !PLUGINS[i].bulk).collect();
     big.sort_by_key(|&i| PLUGINS[i].name != "purge");
     for i in big {
-        let warn = if PLUGINS[i].name == "wintools" { wt_warning(wt_selected(), PLUGINS[i].warn.get()) } else { PLUGINS[i].warn.get().to_string() };
+        let warn = if PLUGINS[i].name == "wintools" {
+            wt_warning(wt_selected(), PLUGINS[i].warn.get())
+        } else if PLUGINS[i].name == RUST_EXPLORER && !rx_will_replace_shell(topbar_after) {
+            rx_folder_only_warn().to_string()
+        } else {
+            PLUGINS[i].warn.get().to_string()
+        };
         text.push_str(&format!("\n\n{}: {warn}", PLUGINS[i].title.get()));
-        if let Some(note) = (PLUGINS[i].name == RUST_EXPLORER).then(rx_guests_note).flatten() {
+        if let Some(note) = (PLUGINS[i].name == RUST_EXPLORER && rx_will_replace_shell(topbar_after)).then(rx_guests_note).flatten() {
             text.push_str(&format!("\n{note}"));
         }
     }

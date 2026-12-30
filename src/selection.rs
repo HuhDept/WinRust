@@ -33,13 +33,9 @@ pub(crate) fn plan(rows: &[usize], installed: impl Fn(usize) -> bool, wanted: im
     (remove, install)
 }
 
-/// A switch that drags another along: rust-explorer needs topbar (on pulls topbar on, topbar off pulls rust-explorer off).
-pub(crate) fn linked(name: &str, on: bool) -> Option<(&'static str, bool)> {
-    match (name, on) {
-        (RUST_EXPLORER, true) => Some(("topbar", true)),
-        ("topbar", false) => Some((RUST_EXPLORER, false)),
-        _ => None,
-    }
+/// A switch that drags another along: none (rust-explorer works standalone for folder replacement without topbar).
+pub(crate) fn linked(_name: &str, _on: bool) -> Option<(&'static str, bool)> {
+    None
 }
 
 /// Components that cannot be enabled together: turning one on turns the other off.
@@ -127,9 +123,10 @@ mod tests {
     }
 
     #[test]
-    fn explorer_and_topbar_go_together() {
-        assert_eq!(linked(RUST_EXPLORER, true), Some(("topbar", true)));
-        assert_eq!(linked("topbar", false), Some((RUST_EXPLORER, false)));
+    fn explorer_and_topbar_are_independent() {
+        assert_eq!(linked(RUST_EXPLORER, true), None);
+        assert_eq!(linked(RUST_EXPLORER, false), None);
+        assert_eq!(linked("topbar", false), None);
         assert_eq!(linked("topbar", true), None);
     }
 

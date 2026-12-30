@@ -33,7 +33,13 @@ pub(super) fn plugin_files(plugin: &str) -> Vec<(&'static str, PathBuf)> {
             v.extend(crate::install::vbs_exe().map(|p| ("view-bar-spotify.exe", p)));
             v
         }
-        "rust-explorer" => vec![("rust-explorer.exe", rx_dir().join("rust-explorer.exe")), ("rs-shell.exe", rx_dir().join("rs-shell.exe"))],
+        "rust-explorer" => {
+            let mut v = vec![("rust-explorer.exe", rx_dir().join("rust-explorer.exe"))];
+            if rx_dir().join("rs-shell.exe").is_file() {
+                v.push(("rs-shell.exe", rx_dir().join("rs-shell.exe")));
+            }
+            v
+        }
         "rust-explorer-app" => vec![("rust-explorer.exe", files_dir().join(FILES_EXE))],
         "wintools" => vec![("wintools.exe", wt_dir().join("wintools.exe"))],
         "wiztree" => vec![("wiztree.exe", wz_dir().join("wiztree.exe"))],
