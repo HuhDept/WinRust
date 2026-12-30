@@ -90,7 +90,7 @@ impl Tool {
 }
 
 macro_rules! actions {
-    ($( $v:ident, $id:literal, $tool:ident, $global:literal, ($m:expr, $k:expr), ($ru:literal, $en:literal, $ja:literal, $pt:literal, $zh:literal, $tw:literal, $uk:literal, $es:literal, $fr:literal, $de:literal, $tr:literal, $ar:literal, $pl:literal, $id:literal); )*) => {
+    ($( $v:ident, $id:literal, $tool:ident, $global:literal, ($m:expr, $k:expr), ($ru:literal, $en:literal, $ja:literal, $pt:literal, $zh:literal, $tw:literal, $uk:literal, $es:literal, $fr:literal, $de:literal, $tr:literal, $ar:literal, $pl:literal, $idn:literal); )*) => {
         #[derive(Clone, Copy, PartialEq, Eq, Debug)]
         #[repr(usize)]
         pub enum Action { $($v),* }
@@ -101,7 +101,7 @@ macro_rules! actions {
             /// A system-wide hotkey (else it works in the program's window only).
             pub fn global(self) -> bool { match self { $(Action::$v => $global),* } }
             pub fn default(self) -> Shortcut { match self { $(Action::$v => sc($m, $k)),* } }
-            pub fn label(self) -> &'static str { match self { $(Action::$v => t!($ru, $en, ja: $ja, pt: $pt, zh: $zh, es: $es, tw: $tw, uk: $uk, fr: $fr, de: $de, tr: $tr, ar: $ar, pl: $pl, id: $id)),* } }
+            pub fn label(self) -> &'static str { match self { $(Action::$v => t!($ru, $en, ja: $ja, pt: $pt, zh: $zh, es: $es, tw: $tw, uk: $uk, fr: $fr, de: $de, tr: $tr, ar: $ar, pl: $pl, id: $idn)),* } }
         }
     };
 }
