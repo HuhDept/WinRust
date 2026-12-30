@@ -1,9 +1,24 @@
+//! Win7 Start menu pure geometry and OS Aero Glass / Opaque backdrop selection.
+
 use super::*;
+use i18n::materials::{BackdropRequest, apply_os_backdrop, select_os_backdrop};
+use i18n::style::{
+    BarSurfaceKind, EraVariant, ResolvedTheme,
+    sys_ctx::{effective_tier, system_theme_context},
+};
+
 /// Logical y of the bottom of the columns' content (above the footer).
 pub(super) fn content_bottom(h: i32) -> i32 { h - FOOTER_H - FOOTER_PAD }
 
-/// Logical y of the bottom of the list area (the search box sits below it).
-pub(super) fn rows_bottom(h: i32) -> i32 { content_bottom(h) - if show_start_search() { SEARCH_H + SEARCH_GAP } else { 0 } }
+/// Logical y of the bottom of the "All Programs" / "Back" toggle row.
+fn all_programs_bottom(h: i32) -> i32 {
+    content_bottom(h) - if show_start_search() { SEARCH_H + SEARCH_GAP } else { 0 }
+}
+
+/// Logical y of the bottom of the list area (above "All Programs" toggle and search box).
+pub(super) fn rows_bottom(h: i32) -> i32 {
+    all_programs_bottom(h) - ALL_PROGS_H - ALL_PROGS_GAP
+}
 
 /// Logical height of the list area: the rows the left column shows at once.
 pub(crate) fn rows_avail(h: i32) -> i32 { (rows_bottom(h) - TOP_MARGIN).max(0) }
@@ -12,7 +27,7 @@ pub(crate) fn rows_avail(h: i32) -> i32 { (rows_bottom(h) - TOP_MARGIN).max(0) }
 pub(crate) fn max_scroll(h: i32, rows: usize) -> i32 { (rows as i32 * ROW_H - rows_avail(h)).max(0) }
 
 /// The right column's x (physical px).
-fn right_x() -> i32 { sc(MARGIN + LEFT_W + GAP) }
+pub(super) fn right_x() -> i32 { sc(MARGIN + LEFT_W + GAP) }
 
 /// The right column's right edge (physical px).
 fn right_edge(w: i32) -> i32 { sc(w - MARGIN) }
@@ -36,6 +51,12 @@ pub(super) fn divider_x() -> i32 { sc(MARGIN + LEFT_W + GAP / 2) }
 /// Where the scrollbar of the list ends at the right (logical px): the line between the columns.
 pub(crate) fn list_end() -> i32 { MARGIN + LEFT_W + GAP / 2 }
 
+/// The expandable "All Programs ▸" / "◂ Back" toggle button rect at the bottom of the left list.
+pub(crate) fn all_programs_rect(h: i32) -> RECT {
+    let bottom = sc(all_programs_bottom(h));
+    RECT { left: sc(MARGIN), top: bottom - sc(ALL_PROGS_H), right: sc(MARGIN + LEFT_W), bottom }
+}
+
 /// The search box rect at the bottom of the left column, above the footer.
 pub(crate) fn search_rect(h: i32) -> RECT {
     let bottom = sc(content_bottom(h));
@@ -46,6 +67,14 @@ pub(crate) fn search_rect(h: i32) -> RECT {
 pub(crate) fn keyboard_rect(h: i32) -> RECT {
     let sr = search_rect(h);
     RECT { left: sr.right - sc(KEYBOARD_W), top: sr.top, right: sr.right, bottom: sr.bottom }
+}
+
+/// Top floating avatar frame in the right column (B4: strictly inscribed inside window bounds,
+/// never inflating `ACCENT_ENABLE_BLURBEHIND`).
+pub(crate) fn avatar_rect(w: i32) -> RECT {
+    let sz = sc(AVATAR_SIZE);
+    let cx = (right_x() + right_edge(w)) / 2;
+    RECT { left: cx - sz / 2, top: sc(TOP_MARGIN), right: cx + sz / 2, bottom: sc(TOP_MARGIN) + sz }
 }
 
 /// Size of the Win7 tools dropdown strip (logical px): one cell per enabled tool.
@@ -124,4 +153,66 @@ pub(crate) fn power_menu_rows(w: i32, h: i32, total: usize) -> usize {
 /// The footer strip rect at the bottom of the panel.
 pub(super) fn footer_rect(w: i32, h: i32) -> RECT {
     RECT { left: sc(MARGIN), top: sc(h - FOOTER_H), right: sc(w - MARGIN), bottom: sc(h - FOOTER_PAD) }
+}
+
+/// Maps the resolved theme to a Win7 Start `BackdropRequest` (Aero Glass vs Opaque).
+pub(super) fn win7_backdrop_request(r: &ResolvedTheme) -> BackdropRequest {
+    match r.bar_surface {
+        BarSurfaceKind::Win7Aero => match r.era_variant {
+            Some(EraVariant::Win7AeroOpaque | EraVariant::Win7AeroBasic) => BackdropRequest::None,
+            _ => BackdropRequest::AeroGlass,
+        },
+        _ => BackdropRequest::None,
+    }
+}
+
+/// Pure rule: whether the Win7 Start left column shows the expanded All Programs list.
+pub(crate) const fn is_all_programs_view(all_programs_expanded: bool, query_empty: bool) -> bool {
+    all_programs_expanded || !query_empty
+}
+
+/// Applies real OS Aero Glass (Tier 2) or Aero Opaque fallback (Tier 1/0) to the Win7 Start HWND.
+pub(crate) unsafe fn sync_backdrop(hw: HWND) {
+    let r = i18n::style::resolved_bar();
+    let req = win7_backdrop_request(&r);
+    let ctx = system_theme_context();
+    let tier = effective_tier(&ctx, r.material_tier, false, false);
+    let fallback = r.extended_palette.window_client.to_colorref();
+    let build = winrust_common::reg::get_text(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber")
+        .and_then(|s| s.trim().parse::<u32>().ok())
+        .unwrap_or(22621);
+    let action = select_os_backdrop(build, req, tier, false, false, fallback);
+    let _ = apply_os_backdrop(hw as isize, action);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use i18n::style::{Style, UserOverrides, resolve};
+
+    #[test]
+    fn all_programs_toggle_and_win7_rects_obey_b4_and_bounds() {
+        assert!(!is_all_programs_view(false, true));
+        assert!(is_all_programs_view(true, true));
+        assert!(is_all_programs_view(false, false));
+
+        for h in [WIN7_MIN_H, 460, WIN7_MAX_H] {
+            let sr = search_rect(h);
+            let ap = all_programs_rect(h);
+            let av = avatar_rect(WIN7_W);
+            let main = shutdown_main_rect(WIN7_W, h);
+            let arrow = shutdown_arrow_rect(WIN7_W, h);
+
+            assert!(sr.bottom <= sc(h) && sr.top < sr.bottom);
+            assert!(ap.bottom <= sr.top && ap.top < ap.bottom);
+            assert!(av.top >= 0 && av.bottom <= sc(h) && av.left >= 0 && av.right <= sc(WIN7_W));
+            assert_eq!(main.right, arrow.left);
+            assert!(main.left < main.right && arrow.left < arrow.right);
+        }
+
+        let empty = UserOverrides::default();
+        assert_eq!(win7_backdrop_request(&resolve(Style::Win7Classic, &empty, &empty, true)), BackdropRequest::AeroGlass);
+        let opaque = UserOverrides { era_variant: Some(EraVariant::Win7AeroOpaque), ..Default::default() };
+        assert_eq!(win7_backdrop_request(&resolve(Style::Win7Classic, &empty, &opaque, true)), BackdropRequest::None);
+    }
 }

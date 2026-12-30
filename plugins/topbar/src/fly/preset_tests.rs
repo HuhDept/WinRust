@@ -70,6 +70,7 @@ fn fly_glass_opens_at_left_and_letters_follow_resolved_capabilities() {
     assert!(letters_enabled_for(StartMenuKind::Win11));
     assert!(letters_enabled_for(StartMenuKind::Metro));
     assert!(!letters_enabled_for(StartMenuKind::Win7));
+    assert!(!letters_enabled_for(StartMenuKind::WinXpCascade));
     assert!(!letters_enabled_for(StartMenuKind::Mac));
 }
 

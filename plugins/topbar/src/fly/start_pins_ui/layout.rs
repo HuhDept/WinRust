@@ -249,6 +249,12 @@ pub(super) fn pin_tile_rect(w: i32, idx: usize) -> Option<RECT> {
 }
 
 pub(in crate::fly) fn clamp_start_scroll(w: i32) {
+    if crate::start_xp() {
+        let (_, total) = xp::xp_rows();
+        SCROLL_Y.set(SCROLL_Y.get().clamp(0, xp_max_scroll()));
+        SEL.set(SEL.get().min(total.saturating_sub(1)));
+        return;
+    }
     let w = phone::content_w(w);
     if crate::start_win7() {
         let (_, total) = win7_rows();

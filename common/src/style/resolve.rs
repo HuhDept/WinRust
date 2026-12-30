@@ -411,7 +411,13 @@ mod tests {
                 let u = UserOverrides { layout_mode: Some(lm), ..Default::default() };
                 assert_eq!(resolve(s, &empty, &u, true).layout_mode, lm, "{s:?}");
             }
-            for sm in [StartMenuKind::Win11, StartMenuKind::Win7, StartMenuKind::Mac, StartMenuKind::Metro] {
+            for sm in [
+                StartMenuKind::Win11,
+                StartMenuKind::Win7,
+                StartMenuKind::WinXpCascade,
+                StartMenuKind::Mac,
+                StartMenuKind::Metro,
+            ] {
                 let u = UserOverrides { start_mode: Some(sm), ..Default::default() };
                 assert_eq!(resolve(s, &empty, &u, true).start_mode, sm, "{s:?}");
             }

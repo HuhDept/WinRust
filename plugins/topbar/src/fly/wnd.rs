@@ -32,7 +32,7 @@ unsafe extern "system" fn nofg_mouse_hook(n: i32, w: WPARAM, l: LPARAM) -> LRESU
             unfocused_unwatch();
         } else {
             let pt = (*(l as *const MSLLHOOKSTRUCT)).pt;
-            if !point_in_window(hw, pt) && !point_in_any_bar(pt) {
+            if !point_in_window(hw, pt) && !xp::point_in_cascade(pt) && !point_in_any_bar(pt) {
                 unfocused_unwatch();
                 PostMessageW(hw, FLY_DISMISS, 0, 0);
             }
@@ -235,6 +235,10 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         }
         WM_ACTIVATE if wp & 0xffff != 0 => unfocused_unwatch(),
         WM_ACTIVATE if wp & 0xffff == 0 && !PREVIEW.load(Relaxed) => {
+            // Keep XP Start open when focus transitions to one of its cascade popup windows.
+            if k == Kind::Start && xp::owns_hwnd(lp as HWND) {
+                return 0;
+            }
             // A file drag that began elsewhere (desktop icon, folder window) deactivates this panel with the button still
             // down: keep Start open so the drop can land on it, and close once the button is up (timer 6).
             if defer_close_for_drag(hw, k) || own_click::holds(hw) {

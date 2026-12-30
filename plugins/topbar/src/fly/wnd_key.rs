@@ -77,6 +77,8 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
             } else if k == Kind::Cal && cal_reminders_on() && REM_TEXT.with_borrow(|t| !t.is_empty()) {
                 REM_TEXT.set(String::new()); // Esc clears the field first, the next one closes
                 REM_PAST.set(false);
+            } else if k == Kind::Start && crate::start_xp() && xp::on_root_key(VK_ESCAPE) {
+                return 0; // Esc closes only the deepest XP cascade level without closing root Start
             } else if k == Kind::Start && OPEN_PIN_GROUP.get().is_some() {
                 close_pin_group(hw, false); // Esc closes the group pop-up (and cancels any rename)
             } else if k == Kind::Start && POWER_MENU.get() {
@@ -144,6 +146,10 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                 query_changed(hw);
             }
             InvalidateRect(hw, null(), 0);
+        }
+        WM_KEYDOWN if k == Kind::Start && crate::start_xp() && xp::is_open()
+            && matches!(wp as u16, VK_DOWN | VK_UP | VK_LEFT | VK_RIGHT) => {
+            xp::on_root_key(wp as u16);
         }
         WM_KEYDOWN if !(k != Kind::Start || crate::start_mac() || start_letters_active() || crate::start_win7() && POWER_MENU.get())
             && matches!(wp as u16, VK_DOWN | VK_UP | VK_LEFT | VK_RIGHT) => {
@@ -222,7 +228,9 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                 }
             } else if k == Kind::Start {
                 if c == 13 {
-                    if crate::start_win7() && POWER_MENU.get() {
+                    if crate::start_xp() && xp::on_root_key(VK_RETURN) {
+                        return 0;
+                    } else if crate::start_win7() && POWER_MENU.get() {
                         POWER_MENU.set(false); // Enter closes the power menu, it does not launch a row behind it
                     } else if asks_power() {
                         CONFIRM.set(-1); // the same for the power question: nothing behind it starts, and nothing is switched off by accident
