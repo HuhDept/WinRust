@@ -2,7 +2,7 @@
 //! Desenhada aqui mesmo, no jeito do Windows 11, claro ou escuro; so existe na memoria enquanto esta aberta.
 use crate::{app, design::*, gfx::*, settings, t, theme::Rgb, widget::{SCENERIES, TITLES}};
 use std::cell::RefCell;
-use windows::{Win32::{Foundation::*, Graphics::{Direct2D::ID2D1PathGeometry, Dwm::*, Gdi::*}, System::{Com::*, DataExchange::*, LibraryLoader::GetModuleHandleW, Memory::*, Ole::CF_UNICODETEXT, Registry::*}, UI::{HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::*, Shell::{Common::COMDLG_FILTERSPEC, *}, WindowsAndMessaging::*}}, core::*};
+use windows::{Win32::{Foundation::*, Graphics::{Direct2D::ID2D1PathGeometry, Gdi::*}, System::{Com::*, DataExchange::*, LibraryLoader::GetModuleHandleW, Memory::*, Ole::CF_UNICODETEXT}, UI::{HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::*, Shell::{Common::COMDLG_FILTERSPEC, *}, WindowsAndMessaging::*}}, core::*};
 
 const COLORS: [&str; 8] = ["8B5CF6", "3B82F6", "06B6D4", "22C55E", "EAB308", "F97316", "EF4444", "EC4899"];
 const CLASS: PCWSTR = w!("ViewBarSpotifyCustomize");
@@ -56,11 +56,6 @@ pub fn pick_image() {
     if let Some(h) = hwnd() { unsafe { let _ = InvalidateRect(Some(h), None, false); } }
 }
 
-fn dword(key: PCWSTR, name: PCWSTR) -> Option<u32> {
-    let (mut v, mut n) = (0u32, 4u32);
-    unsafe { RegGetValueW(HKEY_CURRENT_USER, key, name, RRF_RT_REG_DWORD, None, Some(&mut v as *mut _ as _), Some(&mut n)).is_ok().then_some(v) }
-}
-
 pub fn open() {
     unsafe {
         if let Some(h) = hwnd() {
@@ -75,9 +70,10 @@ pub fn open() {
         let title = HSTRING::from(t("View Bar Spotify · Customize", "View Bar Spotify · Personalizar"));
         let Ok(h) = CreateWindowExW(WINDOW_EX_STYLE(0), CLASS, &title, WS_OVERLAPPEDWINDOW, room.left, room.top, 100, 100, None, None, Some(inst.into()), None) else { return };
         let (Ok(g), scale) = (Gfx::new(), GetDpiForWindow(h) as f64 / 96.0) else { let _ = DestroyWindow(h); return };
-        let dark = dword(w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"), w!("AppsUseLightTheme")) == Some(0);
-        let _ = DwmSetWindowAttribute(h, DWMWA_USE_IMMERSIVE_DARK_MODE, &(dark as i32) as *const _ as _, 4);
-        let a = dword(w!("Software\\Microsoft\\Windows\\DWM"), w!("AccentColor")).unwrap_or(0xFFD47800);
+        let r = winrust_common::style::resolved();
+        let dark = !r.light;
+        winrust_common::style::set_dark_title_bar(h.0, dark);
+        let a = r.pal.accent;
         let accent = crate::cover::readable(Rgb(a as u8, (a >> 8) as u8, (a >> 16) as u8), if dark { Rgb(32, 32, 32) } else { WHITE });
         let (Ok(arrow), Ok(check)) = (g.path("M0,0 L4,4 L8,0"), g.path("M0,4 L3.5,7.5 L10,0")) else { let _ = DestroyWindow(h); return };
         let font = g.font(&["Segoe UI Variable Text".into(), "Segoe UI".into()]);
@@ -331,6 +327,16 @@ impl Win {
     }
 
     fn handle(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+        if msg == winrust_common::style::msg() {
+            winrust_common::style::reload();
+            let r = winrust_common::style::resolved();
+            self.dark = !r.light;
+            let a = r.pal.accent;
+            self.accent = crate::cover::readable(Rgb(a as u8, (a >> 8) as u8, (a >> 16) as u8), if self.dark { Rgb(32, 32, 32) } else { WHITE });
+            winrust_common::style::set_dark_title_bar(self.hwnd.0, self.dark);
+            unsafe { let _ = InvalidateRect(Some(self.hwnd), None, false); }
+            return Some(LRESULT(0));
+        }
         let p = ((lp.0 as i16) as f64 / self.scale, ((lp.0 >> 16) as i16) as f64 / self.scale);
         match msg {
             WM_PAINT => unsafe {

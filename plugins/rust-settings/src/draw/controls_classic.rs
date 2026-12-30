@@ -69,11 +69,34 @@ pub(crate) fn corner_diameter(r: &ResolvedTheme, class: CornerRadiusClass, dpi: 
     corner_radius_px(r, class, dpi, false) * 2
 }
 
+const XP_LUNA_BORDER: Rgba8 = Rgba8::opaque(0x7F, 0x9D, 0xB9);
+
+/// Returns `true` when `r` targets a Windows XP visual style (Luna/Royale/Zune),
+/// which renders 3 DIP rounded glossy controls (`#7F9DB9` border) instead of Win98 `Bevel98`.
+pub(crate) fn is_xp_luna(r: &ResolvedTheme) -> bool {
+    use winrust_common::style::era_variants::EraVariant::*;
+    matches!(r.era_variant, Some(XpLunaBlue | XpLunaOlive | XpLunaSilver | XpRoyale | XpZune))
+}
+
 /// Resolves push-button visual tokens from `common::controls::button`.
 pub(crate) fn resolve_button_visual(r: &ResolvedTheme, rc: RECT, dpi: i32, state: ControlState, accent: bool) -> PushButtonVisual {
     let m = scaled_metrics(r, dpi, false);
     let lo = layout_push_button(PhysPoint { x: rc.left, y: rc.top }, ((rc.right - rc.left).max(1), (rc.bottom - rc.top).max(1)), &r.geometry, &m);
-    resolve_push_button(&lo, state, &r.extended_palette, &m, &r.motion, r.window_chrome, PaintBackend::Tier1GdiOpaque, false, accent)
+    let mut vis = resolve_push_button(&lo, state, &r.extended_palette, &m, &r.motion, r.window_chrome, PaintBackend::Tier1GdiOpaque, false, accent);
+    if is_xp_luna(r) {
+        (vis.style, vis.bevel_light, vis.bevel_dark) = (ButtonStyle::Gloss7, None, None);
+        (vis.visual.radius_px, vis.visual.border) = (DpiSnap::dip_to_px(3.0, m.dpi), XP_LUNA_BORDER);
+        if !accent {
+            vis.visual.bg = match state {
+                ControlState::Pressed => Rgba8::opaque(0xE3, 0xE1, 0xD4),
+                ControlState::Hover | ControlState::Focused => Rgba8::opaque(0xFF, 0xFD, 0xF5),
+                ControlState::Disabled => Rgba8::opaque(0xF4, 0xF2, 0xE8),
+                ControlState::Rest => Rgba8::opaque(0xFA, 0xFA, 0xF7),
+            };
+        }
+        vis.gloss_top_band = Some(PhysRect { left: rc.left + 1, top: rc.top + 1, right: (rc.right - 1).max(rc.left + 1), bottom: rc.top + ((rc.bottom - rc.top) / 2).max(1) });
+    }
+    vis
 }
 
 /// Resolves checkbox visual tokens and vector `ChromeGlyph::Check` primitives.
@@ -144,7 +167,8 @@ pub(crate) unsafe fn paint_elevation_border(g: *mut GpGraphics, r: RECT, d: i32,
 
 /// Paints a settings card using hierarchical `CornerRadiusClass::Flyout` and era chrome finish.
 pub(crate) unsafe fn paint_card(g: *mut GpGraphics, r: RECT, t: &Theme, res: &ResolvedTheme, dpi: i32) {
-    let d = corner_diameter(res, CornerRadiusClass::Flyout, dpi);
+    let xp = is_xp_luna(res);
+    let d = if xp { DpiSnap::dip_to_px(3.0, dpi.max(96) as u32) * 2 } else { corner_diameter(res, CornerRadiusClass::Flyout, dpi) };
     unsafe {
         if t.glass || t.themed {
             return glass::card(g, r, t, d);
@@ -152,7 +176,9 @@ pub(crate) unsafe fn paint_card(g: *mut GpGraphics, r: RECT, t: &Theme, res: &Re
         let vis = ControlVisual::resolve(ControlState::Rest, &res.extended_palette, &scaled_metrics(res, dpi, false), &res.motion, res.window_chrome, PaintBackend::Tier1GdiOpaque, false, false);
         let card_col = flatten_rgba(res.extended_palette.card_default, t.bg);
         glass::fill_rounded_on(g, r, card_col, 1.0, d);
-        if res.window_chrome == ChromeKind::Win98Bevel {
+        if xp {
+            glass::outline(g, r, XP_LUNA_BORDER.to_colorref().raw(), 1.0, 1.0, d);
+        } else if res.window_chrome == ChromeKind::Win98Bevel {
             paint_bevel(g, r, Rgba8::opaque(255, 255, 255), res.extended_palette.stroke_default);
         } else if let Some(elev) = vis.elevation_border {
             paint_elevation_border(g, r, d, elev, card_col);
@@ -164,19 +190,24 @@ pub(crate) unsafe fn paint_card(g: *mut GpGraphics, r: RECT, t: &Theme, res: &Re
 
 /// Paints a button/field surface via `PushButtonVisual`, `CornerRadiusClass::Control`, and era finish.
 pub(crate) unsafe fn paint_button_surface(g: *mut GpGraphics, r: RECT, t: &Theme, res: &ResolvedTheme, dpi: i32, state: ControlState, accent: bool) {
-    let d = corner_diameter(res, CornerRadiusClass::Control, dpi);
+    let xp = is_xp_luna(res);
+    let vis = resolve_button_visual(res, r, dpi, state, accent);
+    let d = if xp { vis.visual.radius_px * 2 } else { corner_diameter(res, CornerRadiusClass::Control, dpi) };
     unsafe {
         if t.glass || t.themed {
             return glass::field(g, r, t, d, if state == ControlState::Hover || state == ControlState::Focused { 1.0 } else { 0.0 });
         }
-        let vis = resolve_button_visual(res, r, dpi, state, accent);
         let fill_col = flatten_rgba(vis.visual.bg, t.card);
         glass::fill_rounded_on(g, r, fill_col, 1.0, d);
         if let (Some(lt), Some(dk)) = (vis.bevel_light, vis.bevel_dark) {
             paint_bevel(g, r, lt, dk);
         } else if vis.style == ButtonStyle::Gloss7 {
             if let Some(gb) = vis.gloss_top_band {
-                glass::fill_rounded_on(g, RECT { left: gb.left, top: gb.top, right: gb.right, bottom: gb.bottom }, rgb(255, 255, 255), 0.36, d);
+                glass::fill_rounded_on(g, RECT { left: gb.left, top: gb.top, right: gb.right, bottom: gb.bottom }, rgb(255, 255, 255), if xp { 0.55 } else { 0.36 }, d);
+            }
+            if xp && !accent {
+                let bot = RECT { left: r.left + 1, top: (r.top + r.bottom) / 2, right: (r.right - 1).max(r.left + 1), bottom: (r.bottom - 1).max(r.top + 1) };
+                glass::fill_rounded_on(g, bot, rgb(0xEC, 0xE9, 0xD8), 0.45, d);
             }
             glass::outline(g, r, flatten_rgba(vis.visual.border, fill_col), 1.0, 1.0, d);
         } else if let Some(elev) = vis.visual.elevation_border {
@@ -190,15 +221,18 @@ pub(crate) unsafe fn paint_button_surface(g: *mut GpGraphics, r: RECT, t: &Theme
 /// Paints an era-authentic checkbox (XP/Win7) or Fluent switch (Win8/10/11/Glass).
 pub(crate) unsafe fn paint_switch_or_check(g: *mut GpGraphics, right: i32, cy: i32, at: Option<f32>, t: &Theme, res: &ResolvedTheme, dpi: i32, warm: bool) {
     if !t.glass && !t.themed && matches!(res.window_chrome, ChromeKind::Win98Bevel | ChromeKind::Win7Gloss) {
+        let xp = is_xp_luna(res);
         let state = if at.is_none() { ControlState::Disabled } else { ControlState::Rest };
         let checked = if at.is_some_and(|v| v >= 0.5) { CheckState::Checked } else { CheckState::Unchecked };
         let vis = resolve_checkbox_visual(res, dpi, state, checked);
         let sz = DpiSnap::dip_to_px(res.geometry.checkbox_dip.max(13) as f32, dpi.max(96) as u32);
         let bx = RECT { left: right - sz, top: cy - sz / 2, right, bottom: cy - sz / 2 + sz };
-        let d = corner_diameter(res, CornerRadiusClass::Control, dpi);
+        let d = if xp { DpiSnap::dip_to_px(2.0, dpi.max(96) as u32) * 2 } else { corner_diameter(res, CornerRadiusClass::Control, dpi) };
         unsafe {
             glass::fill_rounded_on(g, bx, vis.box_fill.to_colorref().raw(), 1.0, d);
-            if res.window_chrome == ChromeKind::Win98Bevel {
+            if xp {
+                glass::outline(g, bx, XP_LUNA_BORDER.to_colorref().raw(), 1.0, 1.0, d);
+            } else if res.window_chrome == ChromeKind::Win98Bevel {
                 paint_bevel(g, bx, vis.box_border, Rgba8::opaque(255, 255, 255));
             } else {
                 glass::outline(g, bx, vis.box_border.to_colorref().raw(), 1.0, 1.0, d);
@@ -224,20 +258,23 @@ pub(crate) unsafe fn paint_slider(g: *mut GpGraphics, l: i32, r: i32, cy: i32, v
     if t.glass || t.themed {
         return unsafe { glass::slider(g, l, r, cy, v, colors, t, dpi) };
     }
+    let xp = is_xp_luna(res);
     let m = scaled_metrics(res, dpi, false);
     let bounds = PhysRect { left: l, top: cy - 12, right: r, bottom: cy + 12 };
     let lo = layout_slider(bounds, v.unwrap_or(0.0), &res.geometry, &m, false);
     let vis = resolve_slider_tokens(res, dpi, if v.is_none() { ControlState::Disabled } else { ControlState::Rest });
-    let d = corner_diameter(res, CornerRadiusClass::Control, dpi);
+    let d = if xp { DpiSnap::dip_to_px(3.0, m.dpi) * 2 } else { corner_diameter(res, CornerRadiusClass::Control, dpi) };
     let to_r = |pr: PhysRect| RECT { left: pr.left, top: pr.top, right: pr.right, bottom: pr.bottom };
     unsafe {
         glass::fill_rounded_on(g, to_r(lo.track_rect), vis.track_bg.to_colorref().raw(), 1.0, d);
         if v.is_some() {
             glass::fill_rounded_on(g, to_r(lo.active_track_rect), vis.active_fill.to_colorref().raw(), 1.0, d);
             let tr = to_r(lo.thumb_rect);
-            let td = if res.window_chrome == ChromeKind::Win98Bevel || res.corners == winrust_common::style::CornerMode::Square { 0 } else { (tr.right - tr.left).max(d) };
+            let td = if !xp && (res.window_chrome == ChromeKind::Win98Bevel || res.corners == winrust_common::style::CornerMode::Square) { 0 } else { (tr.right - tr.left).max(d) };
             glass::fill_rounded_on(g, tr, vis.thumb_fill.to_colorref().raw(), 1.0, td);
-            if res.window_chrome == ChromeKind::Win98Bevel {
+            if xp {
+                glass::outline(g, tr, XP_LUNA_BORDER.to_colorref().raw(), 1.0, 1.0, td);
+            } else if res.window_chrome == ChromeKind::Win98Bevel {
                 paint_bevel(g, tr, Rgba8::opaque(255, 255, 255), vis.thumb_border);
             } else {
                 glass::outline(g, tr, vis.thumb_border.to_colorref().raw(), 1.0, 1.0, td);
@@ -248,9 +285,12 @@ pub(crate) unsafe fn paint_slider(g: *mut GpGraphics, l: i32, r: i32, cy: i32, v
 
 /// Paints the scrollbar thumb via `ConsciousScrollbar` + `ControlVisual`.
 pub(crate) unsafe fn paint_scrollbar_thumb(g: *mut GpGraphics, r: RECT, t: &Theme, res: &ResolvedTheme, dpi: i32, dragging: bool) {
+    let xp = is_xp_luna(res);
     let (_, vis) = resolve_scrollbar_visual(res, dpi, if dragging { ControlState::Pressed } else { ControlState::Rest });
-    let d = if res.corners == winrust_common::style::CornerMode::Square || res.window_chrome == ChromeKind::Win98Bevel {
+    let d = if !xp && (res.corners == winrust_common::style::CornerMode::Square || res.window_chrome == ChromeKind::Win98Bevel) {
         0
+    } else if xp {
+        DpiSnap::dip_to_px(3.0, dpi.max(96) as u32) * 2
     } else {
         (r.right - r.left).max(vis.radius_px * 2)
     };
@@ -258,7 +298,7 @@ pub(crate) unsafe fn paint_scrollbar_thumb(g: *mut GpGraphics, r: RECT, t: &Them
     let col = if t.glass || t.themed { t.fg } else { flatten_rgba(vis.border, t.bg) };
     unsafe {
         glass::fill_rounded_on(g, r, col, alpha, d);
-        if !t.glass && !t.themed && res.window_chrome == ChromeKind::Win98Bevel {
+        if !t.glass && !t.themed && !xp && res.window_chrome == ChromeKind::Win98Bevel {
             paint_bevel(g, r, Rgba8::opaque(255, 255, 255), vis.border);
         }
     }
@@ -334,11 +374,21 @@ mod tests {
         assert_eq!(btn11.visual.elevation_border.map(|e| e.transition_px), Some(3));
         assert_eq!(btn11.visual.radius_px, 4);
 
+        let w98 = resolved_style(Style::Win98);
+        assert!(!is_xp_luna(&w98));
+        let btn_w98 = resolve_button_visual(&w98, rc, 96, ControlState::Rest, false);
+        assert_eq!(btn_w98.style, ButtonStyle::Bevel98);
+        assert!(btn_w98.bevel_light.is_some() && btn_w98.bevel_dark.is_some());
+        assert!(btn_w98.visual.elevation_border.is_none());
+
         let xp = resolved_style(Style::WinXpClassic);
+        assert!(is_xp_luna(&xp));
         let btn_xp = resolve_button_visual(&xp, rc, 96, ControlState::Rest, false);
-        assert_eq!(btn_xp.style, ButtonStyle::Bevel98);
-        assert!(btn_xp.bevel_light.is_some() && btn_xp.bevel_dark.is_some());
-        assert!(btn_xp.visual.elevation_border.is_none());
+        assert_ne!(btn_xp.style, ButtonStyle::Bevel98, "XP Luna must not use Win98 Bevel98 boxes");
+        assert!(btn_xp.bevel_light.is_none() && btn_xp.bevel_dark.is_none());
+        assert_eq!(btn_xp.visual.radius_px, 3);
+        assert_eq!(btn_xp.visual.border, XP_LUNA_BORDER);
+        assert!(btn_xp.gloss_top_band.is_some());
 
         let w7 = resolved_style(Style::Win7Classic);
         let btn_w7 = resolve_button_visual(&w7, rc, 96, ControlState::Rest, false);

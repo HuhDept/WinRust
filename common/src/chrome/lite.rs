@@ -1,11 +1,18 @@
 //! Chrome Lite (Red-Team M6): native OS window frame enhanced with DWM attributes
 //! `19`/`20`, `33`, `34`, `35`, and `36` for hybrid apps with Win32 child HWNDs.
 
-use crate::style::{
-    CornerMode, ResolvedTheme, color::ColorRef, set_dark_title_bar, set_window_border_color,
-    set_window_caption_color, set_window_corner_preference, set_window_text_color,
+use super::nc_frame::{apply_top_rounded_rgn, needs_top_rounded_rgn};
+use crate::{
+    style::{
+        CornerMode, ResolvedTheme, color::ColorRef, set_dark_title_bar, set_window_border_color,
+        set_window_caption_color, set_window_corner_preference, set_window_text_color,
+    },
+    ui_metrics::DpiSnap,
 };
-use windows_sys::Win32::Foundation::HWND;
+use windows_sys::Win32::{
+    Foundation::{HWND, RECT},
+    UI::{HiDpi::GetDpiForWindow, WindowsAndMessaging::{GetWindowRect, IsZoomed}},
+};
 
 /// `DWMWCP_DONOTROUND` (Win11 SDK).
 pub const DWMWCP_DONOTROUND: u32 = 1;
@@ -24,9 +31,13 @@ pub struct ChromeLiteAttrs {
 
 /// Computes the DWM Chrome Lite attributes for `theme` without touching Win32.
 pub fn chrome_lite_attrs(theme: &ResolvedTheme) -> ChromeLiteAttrs {
-    let corner_preference = match theme.corners {
-        CornerMode::Square => DWMWCP_DONOTROUND,
-        CornerMode::Round => DWMWCP_ROUND,
+    let corner_preference = if needs_top_rounded_rgn(&theme.geometry, false) {
+        DWMWCP_DONOTROUND
+    } else {
+        match theme.corners {
+            CornerMode::Square => DWMWCP_DONOTROUND,
+            CornerMode::Round => DWMWCP_ROUND,
+        }
     };
     ChromeLiteAttrs {
         dark_mode: !theme.light,
@@ -37,13 +48,37 @@ pub fn chrome_lite_attrs(theme: &ResolvedTheme) -> ChromeLiteAttrs {
     }
 }
 
-/// Applies Chrome Lite (native OS frame + DWM attributes 19/20, 33, 34, 35, 36) to `hwnd`.
+/// Applies or clears asymmetric XP top-only rounded corners (`SetWindowRgn`) for a Chrome Lite window.
+pub fn sync_chrome_lite_rgn(hwnd: isize, theme: &ResolvedTheme) {
+    let raw = hwnd as HWND;
+    if raw.is_null() {
+        return;
+    }
+    let maximized = unsafe { IsZoomed(raw) != 0 };
+    let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    if unsafe { GetWindowRect(raw, &mut rc) } == 0 {
+        return;
+    }
+    let dpi = match unsafe { GetDpiForWindow(raw) } {
+        0 => 96,
+        d => d,
+    };
+    let top_r = if needs_top_rounded_rgn(&theme.geometry, maximized) {
+        DpiSnap::dip_to_px(theme.geometry.window_radius_top_dip as f32, dpi)
+    } else {
+        0
+    };
+    apply_top_rounded_rgn(hwnd, rc.right - rc.left, rc.bottom - rc.top, top_r, maximized);
+}
+
+/// Applies Chrome Lite (native OS frame + DWM attributes 19/20, 33, 34, 35, 36 + XP top-rounded region) to `hwnd`.
 ///
 /// Silently tolerates `E_INVALIDARG` on Windows 10 1809–22H2 where Win11 attributes 33–36
 /// are unsupported.
 pub fn apply_chrome_lite(hwnd: isize, theme: &ResolvedTheme) {
     let attrs = chrome_lite_attrs(theme);
     apply_chrome_lite_attrs(hwnd, &attrs);
+    sync_chrome_lite_rgn(hwnd, theme);
 }
 
 /// Applies explicit `ChromeLiteAttrs` to `hwnd`, tolerating unsupported Win11 DWM attributes.
