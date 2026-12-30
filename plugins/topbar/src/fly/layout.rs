@@ -169,7 +169,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                     let (cancel, go) = win7::confirm_rects(w, h);
                     nodes_v.push((cancel, Act::PowerNo));
                     nodes_v.push((go, Act::PowerGo(CONFIRM.get() as u8)));
-                } else if !power_order().is_empty() {
+                } else {
                     nodes_v.push((win7::shutdown_main_rect(w, h), Act::Power(3)));
                     nodes_v.push((win7::shutdown_arrow_rect(w, h), Act::PowerMenu));
                 }
@@ -208,6 +208,8 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                     nodes_v.push((xp::shutdown_rect(w, h), Act::Power(3)));
                 }
                 nodes_v
+            } else if crate::start_metro() {
+                metro::metro_rects(w, h)
             } else if crate::start_mac() {
                 let f = filtered();
                 let s = SCROLL.get();
@@ -245,7 +247,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                 nodes_v
             };
             v.extend(start_bar::strip(content_h).map(|rc| (rc, Act::StartScroll))); // over the rows, under an open card or menu
-            if !crate::start_win7() && !crate::start_xp() {
+            if !crate::start_win7() && !crate::start_xp() && !crate::start_metro() {
                 let cw = if crate::start_mac() { w } else { phone::content_w(w) };
                 if store_on() {
                     v.push((r(20, start_top(), cw - 20, start_top() + 52), Act::Store));

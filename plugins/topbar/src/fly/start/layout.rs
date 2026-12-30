@@ -105,7 +105,7 @@ pub(in crate::fly) fn start_search_rect(w: i32, h: i32) -> Option<RECT> {
         let sr = crate::fly::win7::search_rect(h);
         return Some(RECT { left: sr.left + sc(52), top: sr.top, right: sr.right - sc(40), bottom: sr.bottom });
     }
-    if crate::mac() {
+    if crate::start_mac() {
         let (_, field, _) = mac_search_rects(w, show_start_kbd());
         return Some(r(field[0], field[1], field[2], field[3]));
     }
@@ -125,7 +125,7 @@ fn fav_full() -> i32 { if fav_show() { FAV_H + FAV_ROW * (fav_rows() - 1) } else
 // The macOS style's Start: narrower, rows a little lower, the list led by the recent apps under a caption, and a
 // column of places and tools at its right while nothing is typed.
 /// Start's width in logical px.
-pub(in crate::fly) fn start_w() -> i32 { if crate::start_xp() { xp::XP_W } else if crate::start_win7() { win7::WIN7_W } else if crate::start_mac() { 500 } else { 560 + phone::panel_w() } }
+pub(in crate::fly) fn start_w() -> i32 { if crate::start_xp() { xp::XP_W } else if crate::start_win7() { win7::WIN7_W } else if crate::start_metro_full() { metro::screen_w_or_default() } else if crate::start_metro() { metro::METRO_W } else if crate::start_mac() { 500 } else { 560 + phone::panel_w() } }
 /// One row of the list.
 pub(super) fn row_h() -> i32 { if crate::start_mac() { 36 } else { 40 } }
 /// Start's height below its app list.
@@ -247,6 +247,13 @@ pub(in crate::fly) fn start_h() -> i32 {
         // room, even when it is shorter than WIN7_MIN_H (#474).
         let hi = room.min(win7::WIN7_MAX_H);
         return hi.max(win7::WIN7_MIN_H.min(hi)).max(1);
+    }
+    if crate::start_metro_full() {
+        return metro::screen_h_or_default();
+    }
+    if crate::start_metro() {
+        let hi = room.min(metro::METRO_MAX_H);
+        return hi.max(metro::METRO_MIN_H.min(hi)).max(1);
     }
     if crate::start_mac() {
         // as tall as its favourites and eight rows under their caption need (ten links fit beside those); the same

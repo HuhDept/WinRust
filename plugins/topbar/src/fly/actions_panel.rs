@@ -171,9 +171,9 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
             start_group_rename(FH.get(), rect, x);
         }
         Act::PinItem(idx) => {
-            // In Win7/XP two-column Start, a pin item is a left-column row: open its app, or open its group card for a group.
+            // In Win7/XP and Metro Start, a pin item activates immediately: open its app, or open its group card for a group.
             // Other Start layouts activate pins on mouse-up via activate_pin_item in finish_pin_drag.
-            if crate::start_win7() || crate::start_xp() {
+            if crate::start_win7() || crate::start_xp() || crate::start_metro() {
                 let item = lock_pins().items.get(idx).cloned();
                 match item {
                     Some(crate::start_pins::StartItem::App(path)) => {
@@ -198,11 +198,45 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
             }
         }
         Act::PinGroupMember(_) => {}
+        Act::MetroToggleView => {
+            if crate::start_metro() {
+                metro::toggle_all_apps();
+                POWER_MENU.set(false);
+                SCROLL_Y.set(0);
+                SEL.set(0);
+                CHOSEN.set(false);
+                OVER.set(None);
+                reset_start_wheel();
+            }
+        }
+        Act::MetroSearch => {
+            if crate::start_metro() {
+                let open = metro::toggle_search();
+                POWER_MENU.set(false);
+                if !open && QUERY.with_borrow(|q| !q.is_empty()) {
+                    QUERY.set(String::new());
+                    ime::reset_query_caret();
+                    query_changed(FH.get());
+                } else {
+                    SCROLL_Y.set(0);
+                    SEL.set(0);
+                    CHOSEN.set(false);
+                    if open && !PREVIEW.load(Relaxed) {
+                        crate::force_fg(FH.get());
+                    }
+                }
+            }
+        }
         Act::PowerMenu => {
-            // Two-column Win7 Start's shut-down arrow: open or close the power menu above the button.
-            if crate::start_win7() {
+            // Win7 / Metro Start: open or close the power menu dropdown.
+            if crate::start_win7() || crate::start_metro() {
                 let (w, h) = size(Kind::Start);
-                let open = !POWER_MENU.get() && win7::power_menu_rows(w, h, power_order().len()) > 0;
+                let rows = if crate::start_metro() {
+                    metro::power_menu_rows(w, h, power_order().len())
+                } else {
+                    win7::power_menu_rows(w, h, power_order().len())
+                };
+                let open = !POWER_MENU.get() && rows > 0;
                 POWER_MENU.set(open);
                 CONFIRM.set(-1);
                 OVER.set(None);

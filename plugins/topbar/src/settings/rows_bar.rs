@@ -126,7 +126,7 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
     rows
 }
 
-/// Appends the Floating dock controls without hiding them on `Style::Dock` or `Style::Mac`.
+/// Appends the Floating dock controls without hiding them on `BarLayoutMode::FloatingDock` or `MacDock`.
 pub(super) unsafe fn append_floating_dock_rows(rows: &mut Vec<Row>) {
     use i18n::style as st;
     rows.push(head(tr!("topbar.floating_dock")));
@@ -228,6 +228,21 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
             let _ = st::try_update_overrides(|o| preset_rows::toggle_start_win7_override(o, cur_win7));
             st::broadcast();
         })).hint(if crate::win7() { tr!("topbar.on_with_the_windows_7_style") } else { "" }),
+        toggle(t!("Пуск в стиле Metro, как в Windows 8.1", "Metro Start, like Windows 8.1", ar: "قائمة ابدأ بأسلوب Metro، مثل Windows 8.1", ja: "Metro スタートメニュー (Windows 8.1 風)", pt: "Iniciar Metro, como no Windows 8.1", zh: "Metro 开始菜单，如同 Windows 8.1", cs: "Start Metro, jako ve Windows 8.1", es: "Inicio Metro, como en Windows 8.1", de: "Metro-Startmenü, wie Windows 8.1", fr: "Démarrer Metro, comme Windows 8.1", tr: "Windows 8.1 gibi Metro Başlat", tw: "Metro「開始」功能表，如同 Windows 8.1", ko: "Windows 8.1 스타일 Metro 시작 메뉴", uk: "Пуск у стилі Metro, як у Windows 8.1", pl: "Menu Start Metro, jak w Windows 8.1"), crate::start_metro(), tb(|| {
+            let next = if crate::start_metro() { st::StartMenuKind::Win11 } else { st::StartMenuKind::Metro };
+            let _ = st::try_update_overrides(|o| o.start_mode = Some(next));
+            crate::set_opt(Opt::StartMetro, u32::from(next == st::StartMenuKind::Metro));
+            st::broadcast();
+        })),
+        toggle(t!("Пуск Metro на весь экран", "Metro Start fullscreen", ar: "قائمة ابدأ Metro بملء الشاشة", ja: "Metro スタートを全画面表示", pt: "Iniciar Metro em tela cheia", zh: "全屏 Metro 开始菜单", cs: "Start Metro na celou obrazovku", es: "Inicio Metro a pantalla completa", de: "Metro-Startmenü im Vollbild", fr: "Démarrer Metro en plein écran", tr: "Tam ekran Metro Başlat", tw: "全螢幕 Metro「開始」功能表", ko: "Metro 시작 메뉴 전체 화면", uk: "Пуск Metro на весь екран", pl: "Menu Start Metro na pełnym ekranie"), crate::start_metro_full(), tb(|| {
+            let was_metro = crate::start_metro();
+            if !was_metro {
+                let _ = st::try_update_overrides(|o| o.start_mode = Some(st::StartMenuKind::Metro));
+                crate::set_opt(Opt::StartMetro, 1);
+            }
+            crate::set_opt(Opt::StartMetroFull, crate::next_metro_full_opt(was_metro, crate::opt(Opt::StartMetroFull)));
+            st::broadcast();
+        })).hint(t!("открывается на весь экран, как экран «Пуск» Windows 8.1", "opens across the whole monitor like the Windows 8.1 Start screen", ar: "يُفتح على كامل الشاشة مثل شاشة ابدأ في Windows 8.1", ja: "Windows 8.1 のスタート画面のようにモニター全体に表示します", pt: "abre em todo o monitor como a tela Iniciar do Windows 8.1", zh: "像 Windows 8.1 开始屏幕一样铺满整个显示器", cs: "otevře se přes celý monitor jako obrazovka Start ve Windows 8.1", es: "se abre en todo el monitor como la pantalla Inicio de Windows 8.1", de: "öffnet sich wie der Windows-8.1-Startbildschirm über den ganzen Monitor", fr: "s’ouvre sur tout l’écran comme l’écran d’accueil de Windows 8.1", tr: "Windows 8.1 Başlangıç ekranı gibi tüm monitörü kaplar", tw: "像 Windows 8.1 開始畫面一樣鋪滿整個顯示器", ko: "Windows 8.1 시작 화면처럼 전체 모니터에 열립니다", uk: "відкривається на весь монітор, як екран «Пуск» Windows 8.1", pl: "otwiera się na całym monitorze jak ekran Start w Windows 8.1")),
         choice(tr!("topbar.recent_apps_in_start"), &[
             (crate::StartRecentLayout::Off, tr!("topbar.off_7").into()),
             (crate::StartRecentLayout::Horizontal, tr!("topbar.horizontal_icons").into()),

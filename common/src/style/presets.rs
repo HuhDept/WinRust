@@ -15,7 +15,7 @@ use super::{
 
 fn base_pal(style: Style) -> super::Pal {
     let idx = ALL.iter().position(|&s| s == style).unwrap_or(0);
-    PALS[idx]
+    PALS[idx.min(PALS.len() - 1)]
 }
 
 fn default_preset(style: Style, light: bool) -> ThemePreset {
@@ -243,6 +243,7 @@ pub fn preset_for(style: Style) -> ThemePreset {
         Style::Win8Classic => {
             let mut p = default_preset(style, true);
             p.surface.bar_surface = BarSurfaceKind::Solid;
+            p.surface.bar_opacity = 88;
             p.chrome.corners = CornerMode::Square;
             p.bar.align_left = Some(true);
             p.bar.start_left = true;
@@ -255,6 +256,7 @@ pub fn preset_for(style: Style) -> ThemePreset {
         Style::Win81Classic => {
             let mut p = default_preset(style, true);
             p.surface.bar_surface = BarSurfaceKind::Solid;
+            p.surface.bar_opacity = 86;
             p.chrome.corners = CornerMode::Square;
             p.bar.align_left = Some(true);
             p.bar.start_left = true;

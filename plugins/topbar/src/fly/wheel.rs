@@ -112,6 +112,19 @@ pub(super) unsafe fn wheel_start(hw: HWND, delta: i16) {
             clear_tile_glide();
             InvalidateRect(hw, null(), 0);
         }
+    } else if crate::start_metro() && !(OPEN_PIN_GROUP.get().is_some() && QUERY.with_borrow(|q| q.is_empty())) {
+        let px = start_wheel_px(delta);
+        if px == 0 {
+            return;
+        }
+        let (w, h) = size(Kind::Start);
+        let max_y = metro::metro_max_scroll(w, h);
+        let cur = SCROLL_Y.get();
+        let next = apply_scroll_y(cur, px, max_y);
+        if next != cur {
+            SCROLL_Y.set(next);
+            InvalidateRect(hw, null(), 0);
+        }
     } else if OPEN_PIN_GROUP.get().is_some() {
         let steps = start_wheel_steps(delta);
         let mut changed = false;

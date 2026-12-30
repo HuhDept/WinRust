@@ -24,6 +24,7 @@ pub(crate) use admin::diff_user_label;
 mod draw;
 pub(crate) use draw::win7;
 pub(crate) use draw::xp;
+pub(crate) use draw::metro;
 mod hover;
 mod ime;
 mod search_caret;
@@ -64,7 +65,7 @@ use wheel::*;
 use wnd::{proc, unfocused_unwatch, unfocused_watch};
 pub(crate) use wnd::{on_external_foreground, open_window};
 pub use panel::{close, close_now, init, preview_start, toggle, toggle_click};
-pub(crate) use panel::{move_over_pill, preview_type, sweep_ghost, toggle_month, typed};
+pub(crate) use panel::{metro_fullscreen_open, move_over_pill, preview_type, raise_metro_fullscreen, sweep_ghost, toggle_month, typed};
 pub(crate) use pos::{move_menu, move_to_bar};
 pub use state::{MItem, sleep_now};
 pub(crate) use state::{active_hwnd, menu_row_h, menu_width};
@@ -173,6 +174,8 @@ enum Act {
     AllPrograms, // Win7 toggle ("All Programs" / "Back") and XP cascade trigger ("All Programs ▸")
     PowerGo(u8), // the question that follows a power button: yes
     PowerNo,     // ...and no
+    MetroToggleView, // Metro Start: bottom-left ↓ / ↑ button toggling Tiles and All Apps
+    MetroSearch,     // Metro Start: top-right magnifying glass button toggling the search bar
     Media(u8),  // quick settings' player: 0 previous, 1 play / pause, 2 next
     Keyboard,   // the on-screen keyboard button in the Start search field
     Store,      // the mod store banner, always at the top of Start
@@ -289,8 +292,8 @@ pub(crate) unsafe fn pinned_page_option_changed() {
     invalidate();
 }
 
-/// Whether flyout `k` uses the glass window surface (Win7/XP Start paint opaque GDI panels even with LiquidGlass).
-pub(super) fn fly_glass(k: Kind) -> bool { menus::desktop::current(k).is_none() && fly_glass_of(crate::liquid_bar(), k, crate::start_win7() || crate::start_xp()) }
+/// Whether flyout `k` uses the glass window surface (Win7, XP, and Metro Start paint opaque GDI panels even in LiquidGlass).
+pub(super) fn fly_glass(k: Kind) -> bool { menus::desktop::current(k).is_none() && fly_glass_of(crate::liquid_bar(), k, crate::start_win7() || crate::start_xp() || crate::start_metro()) }
 pub(super) fn fly_glass_of(glass: bool, k: Kind, start_win7: bool) -> bool { glass && !(k == Kind::Start && start_win7) }
 
 /// Short status line shown at the bottom of the open panel (Start: "Added to Start: ...").
