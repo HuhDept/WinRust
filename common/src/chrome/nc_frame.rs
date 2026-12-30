@@ -7,9 +7,10 @@
 //! - Unconditionally bypasses Custom Chrome when `use_native_window_frame == true`.
 
 use super::caption_btns::CaptionButtonKind;
+use crate::chrome::parallax::ParallaxBudget;
 use crate::ui_metrics::{GeometrySpec, PhysRect, WindowThemeState};
 use windows_sys::Win32::{
-    Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
+    Foundation::{BOOL, HWND, LPARAM, LRESULT, RECT, WPARAM},
     Graphics::Gdi::{
         CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, GetMonitorInfoW,
         MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, RGN_OR, SetWindowRgn,
@@ -20,7 +21,8 @@ use windows_sys::Win32::{
         Shell::{ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETAUTOHIDEBAREX, APPBARDATA, SHAppBarMessage},
         WindowsAndMessaging::{
             DefWindowProcW, IsZoomed, NCCALCSIZE_PARAMS, SM_CXPADDEDBORDER, SM_CXSIZEFRAME,
-            SM_CYSIZEFRAME, WM_NCACTIVATE, WM_NCCALCSIZE,
+            SM_CYSIZEFRAME, SPI_GETDRAGFULLWINDOWS, SystemParametersInfoW, WM_ENTERSIZEMOVE,
+            WM_EXITSIZEMOVE, WM_MOVE, WM_NCACTIVATE, WM_NCCALCSIZE,
         },
     },
 };
@@ -295,6 +297,34 @@ pub fn apply_top_rounded_rgn(hwnd: isize, w: i32, h: i32, top_radius_px: i32, ma
     }
 }
 
+/// Consulta `SPI_GETDRAGFULLWINDOWS` para saber si el arrastre de ventanas muestra el contenido completo.
+pub fn query_drag_full_windows() -> bool {
+    unsafe {
+        let mut enabled: BOOL = 0;
+        SystemParametersInfoW(SPI_GETDRAGFULLWINDOWS, 0, &mut enabled as *mut BOOL as *mut _, 0) != 0
+            && enabled != 0
+    }
+}
+
+/// Notifica `WM_ENTERSIZEMOVE` al presupuesto de paralaje.
+pub fn parallax_on_enter_size_move(budget: &mut ParallaxBudget) {
+    budget.on_enter_size_move();
+}
+
+/// Notifica `WM_EXITSIZEMOVE` al presupuesto de paralaje.
+pub fn parallax_on_exit_size_move(budget: &mut ParallaxBudget) {
+    budget.on_exit_size_move();
+}
+
+/// Notifica `WM_MOVE` al presupuesto de paralaje. Devuelve `true` si está listo para presentar un nuevo frame.
+pub fn parallax_on_move(budget: &mut ParallaxBudget, now_ms: u64) -> bool {
+    budget.on_move(now_ms)
+}
+
+/// Registra el tiempo de un frame en el presupuesto de paralaje.
+pub fn parallax_record_frame_ms(budget: &mut ParallaxBudget, frame_ms: f32) {
+    budget.record_frame_ms(frame_ms);
+}
 const fn rect_to_phys(r: RECT) -> PhysRect {
     PhysRect { left: r.left, top: r.top, right: r.right, bottom: r.bottom }
 }

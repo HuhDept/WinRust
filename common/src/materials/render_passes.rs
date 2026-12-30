@@ -18,6 +18,11 @@ pub struct AeroPassParams {
     pub bevel_outer: Rgba8,
     pub bevel_inner: Rgba8,
     pub text_glow_radius_dip: f32,
+    /// Habilita el desplazamiento de la reflexión en diagonal 54° por paralaje en `WM_MOVE`.
+    pub reflection_parallax: bool,
+    /// Fase de desplazamiento en píxeles aplicada a la reflexión diagonal cuando
+    /// `reflection_parallax` es `true`.
+    pub reflection_phase_px: f32,
 }
 
 impl Default for AeroPassParams {
@@ -27,6 +32,8 @@ impl Default for AeroPassParams {
             bevel_outer: Rgba8::new(0, 0, 0, 179),
             bevel_inner: Rgba8::new(255, 255, 255, 191),
             text_glow_radius_dip: AERO_TEXT_GLOW_RADIUS_DIP,
+            reflection_parallax: false,
+            reflection_phase_px: 0.0,
         }
     }
 }
@@ -209,6 +216,8 @@ mod tests {
     #[test]
     fn aero_pass_defaults_reflect_at_54_degrees_without_parallax() {
         assert!((AeroPassParams::default().static_reflection_angle_deg - 54.0).abs() < 1e-5);
+        assert!(!AeroPassParams::default().reflection_parallax);
+        assert!((AeroPassParams::default().reflection_phase_px - 0.0).abs() < 1e-5);
     }
 
     #[test]
