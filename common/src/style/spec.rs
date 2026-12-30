@@ -49,11 +49,11 @@ pub struct PaletteSpec {
 
 /// Background material of the taskbar / dock surface.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum BarSurfaceKind { Frosted, Solid, Win98Bevel, Win7Aero, Win7Dark, LiquidGlass, CaelestiaBar }
+pub enum BarSurfaceKind { Frosted, Solid, Win98Bevel, WinXpLuna, Win7Aero, Win7Dark, LiquidGlass, CaelestiaBar }
 
 /// Window/control chrome finish (`classic::finish` and DWM chrome).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum ChromeKind { Modern, Win98Bevel, Win7Gloss, Glass }
+pub enum ChromeKind { Modern, Win98Bevel, WinXpLuna, Win7Gloss, Glass }
 
 /// Decorative window/panel backdrop drawn behind surfaces (`backdrop.rs`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

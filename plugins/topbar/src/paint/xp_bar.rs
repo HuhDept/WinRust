@@ -2,6 +2,9 @@
 //! and OS backdrop integration via `winrust_common::materials`.
 
 use super::*;
+use windows_sys::Win32::Graphics::GdiPlus::{
+    GdipDrawRectangleI, GdipFillPolygon, GdipFillRectangleI, GdipSetSolidFillColor, PointF,
+};
 use i18n::materials::{
     AeroPassParams, BackdropRequest, LunaGradientParams, LunaVariant, apply_os_backdrop,
     sample_vertical_srgb, select_os_backdrop,
@@ -48,32 +51,72 @@ pub(crate) unsafe fn paint_luna_bar_bg(dc: HDC, cr: RECT, variant: LunaVariant) 
     fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + 1 }, top_hi, 0);
 }
 
+/// Draws a subtle 1 px white border (`rgba(255,255,255,0.35)`) for XP Luna hover pills.
+pub(crate) unsafe fn paint_xp_hover_border(dc: HDC, r: RECT) {
+    let (w, h) = (r.right - r.left, r.bottom - r.top);
+    if w < 2 || h < 2 { return; }
+    let mut g: *mut GpGraphics = null_mut();
+    if GdipCreateFromHDC(dc, &mut g) != 0 || g.is_null() { return; }
+    let mut pen: *mut GpPen = null_mut();
+    GdipCreatePen1(0x59FF_FFFF, 1.0, UnitPixel, &mut pen);
+    if !pen.is_null() {
+        GdipDrawRectangleI(g, pen, r.left, r.top, w - 1, h - 1);
+        GdipDeletePen(pen);
+    }
+    GdipDeleteGraphics(g);
+}
+
+/// Returns `true` when Win7 Aero Glass should force `per_pixel` / `UpdateLayeredWindow` compositing.
+pub(crate) fn aero_glass_per_pixel_active(r: &ResolvedTheme) -> bool {
+    if r.bar_surface != BarSurfaceKind::Win7Aero
+        || matches!(r.era_variant, Some(EraVariant::Win7AeroOpaque | EraVariant::Win7AeroBasic))
+    {
+        return false;
+    }
+    let ctx = system_theme_context();
+    effective_tier(&ctx, r.material_tier, false, false) == i18n::style::sys_ctx::MaterialTier::Tier2GpuHw
+}
+
 /// Paints the Win7 Aero Glass double 1 px bevel and static 54-degree diagonal reflection streak
-/// over `win7_layer` using `AeroPassParams`.
-pub(crate) unsafe fn paint_win7_aero_overlay(dc: HDC, cr: RECT, r: &ResolvedTheme) {
+/// over `win7_layer` using GDI+ alpha compositing (never opaque `FillRect`).
+pub(crate) unsafe fn paint_win7_aero_overlay(dc: HDC, cr: RECT, _r: &ResolvedTheme) {
     if vert() {
         return;
     }
-    let params = AeroPassParams::default();
-    let base = r.extended_palette.taskbar_bg.with_alpha(255);
-    let outer = SrgbPremul8::from_rgba(params.bevel_outer).over_opaque(base).to_colorref().raw();
-    let inner = SrgbPremul8::from_rgba(params.bevel_inner).over_opaque(base).to_colorref().raw();
     let (h, w) = (cr.bottom.max(1), cr.right.max(1));
-    let (y_out, y_in) = if at_top() { (h - 1, (h - 2).max(0)) } else { (0, 1.min(h - 1)) };
-    fill(dc, RECT { left: 0, top: y_out, right: w, bottom: y_out + 1 }, outer, 0);
-    fill(dc, RECT { left: 0, top: y_in, right: w, bottom: y_in + 1 }, inner, 0);
-    // Static 54-degree diagonal glass reflection band (no parallax on WM_MOVE).
-    let rad = params.static_reflection_angle_deg.to_radians();
-    let dx_per_y = 1.0 / rad.tan().max(0.2);
-    let streak_w = sc(56).max(12);
-    let base_x = (w / 4).max(sc(64));
-    let glint = mix(base.to_colorref().raw(), rgb(255, 255, 255), 0.14);
-    for y in 2..(h - 1).max(2) {
-        let sx = base_x - (y as f32 * dx_per_y).round() as i32;
-        if sx + streak_w > 0 && sx < w {
-            fill(dc, RECT { left: sx.max(0), top: y, right: (sx + streak_w).min(w), bottom: y + 1 }, glint, 0);
-        }
+    let params = AeroPassParams::default();
+    let mut g: *mut GpGraphics = null_mut();
+    if GdipCreateFromHDC(dc, &mut g) != 0 || g.is_null() {
+        return;
     }
+    GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
+    let to_argb = |c: i18n::style::color::Rgba8| {
+        ((c.a as u32) << 24) | ((c.r as u32) << 16) | ((c.g as u32) << 8) | (c.b as u32)
+    };
+    let (y_out, y_in) = if at_top() { (h - 1, (h - 2).max(0)) } else { (0, 1.min(h - 1)) };
+    let mut br: *mut GpSolidFill = null_mut();
+    GdipCreateSolidFill(to_argb(params.bevel_outer), &mut br);
+    if !br.is_null() {
+        GdipFillRectangleI(g, br as *mut GpBrush, 0, y_out, w, 1);
+        GdipSetSolidFillColor(br, to_argb(params.bevel_inner));
+        GdipFillRectangleI(g, br as *mut GpBrush, 0, y_in, w, 1);
+        // Static 54-degree diagonal glass reflection band (no parallax on WM_MOVE).
+        let rad = params.static_reflection_angle_deg.to_radians();
+        let dx = (h as f32 - 3.0).max(1.0) / rad.tan().max(0.2);
+        let streak_w = sc(56).max(12) as f32;
+        let base_x = (w / 4).max(sc(64)) as f32;
+        let (y0, y1) = (2.0f32, (h - 1).max(2) as f32);
+        let pts = [
+            PointF { X: base_x, Y: y0 },
+            PointF { X: base_x + streak_w, Y: y0 },
+            PointF { X: base_x + streak_w - dx, Y: y1 },
+            PointF { X: base_x - dx, Y: y1 },
+        ];
+        GdipSetSolidFillColor(br, 0x26FF_FFFF);
+        GdipFillPolygon(g, br as *mut GpBrush, pts.as_ptr(), 4, FillModeAlternate);
+        GdipDeleteBrush(br as *mut GpBrush);
+    }
+    GdipDeleteGraphics(g);
 }
 
 /// Paints a Windows 8 / 8.1 dark translucent taskbar surface from `extended_palette.taskbar_bg`
