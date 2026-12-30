@@ -171,9 +171,9 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
             start_group_rename(FH.get(), rect, x);
         }
         Act::PinItem(idx) => {
-            // In Win7 two-column Start, a pin item is a left-column row: open its app, or open its group card for a group.
+            // In Win7/XP two-column Start, a pin item is a left-column row: open its app, or open its group card for a group.
             // Other Start layouts activate pins on mouse-up via activate_pin_item in finish_pin_drag.
-            if crate::start_win7() {
+            if crate::start_win7() || crate::start_xp() {
                 let item = lock_pins().items.get(idx).cloned();
                 match item {
                     Some(crate::start_pins::StartItem::App(path)) => {
@@ -185,6 +185,16 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
                     }
                     None => {}
                 }
+            }
+        }
+        Act::AllPrograms => {
+            if crate::start_xp() {
+                xp::open_all_programs(FH.get(), rect);
+            } else if crate::start_win7() {
+                WIN7_ALL_PROGRAMS.set(!WIN7_ALL_PROGRAMS.get());
+                SCROLL_Y.set(0);
+                SEL.set(0);
+                OVER.set(None);
             }
         }
         Act::PinGroupMember(_) => {}

@@ -219,7 +219,7 @@ pub fn preset_for(style: Style) -> ThemePreset {
             p.bar.taskbar_apps_style = TaskbarAppsStyle::WideTextButtons;
             p.bar.align_left = Some(true);
             p.bar.start_left = true;
-            p.start.mode = StartMenuKind::Win7;
+            p.start.mode = StartMenuKind::WinXpCascade;
             p.start.logo = StartLogoKind::WinXpPill;
             p
         }
