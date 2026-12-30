@@ -49,6 +49,10 @@
 // @setting color_crit      | Custom critical color    | color  |
 // @setting color_net       | Custom network color     | color  |
 // @setting color_charge    | Custom charging color    | color  |
+// @setting cpu_tint        | Fixed CPU color override | color  |
+// @setting ram_tint        | Fixed RAM color override | color  |
+// @setting gpu_tint        | Fixed GPU color override | color  |
+// @setting vram_tint       | Fixed VRAM color override| color  |
 // @setting cpu_graph       | Legacy CPU graph switch  | bool   |
 
 fn clamp_int(v, lo, hi) {
@@ -372,6 +376,10 @@ let c_high = safe_color(setting("color_high", "#FF9F0A"), "#FF9F0A");
 let c_crit = safe_color(setting("color_crit", "#FF453A"), "#FF453A");
 let c_net = safe_color(setting("color_net", "#38BDF8"), "#38BDF8");
 let c_chg = safe_color(setting("color_charge", "#30D158"), "#30D158");
+let cpu_tint = safe_color(setting("cpu_tint", ""), "");
+let ram_tint = safe_color(setting("ram_tint", ""), "");
+let gpu_tint = safe_color(setting("gpu_tint", ""), "");
+let vram_tint = safe_color(setting("vram_tint", ""), "");
 let custom_csv = setting("custom_palette_csv", "");
 if type_of(custom_csv) == "string" {
     let cs = custom_csv;
@@ -439,7 +447,7 @@ widget "ByteOn CPU" 2.sec {
         cpu_hist.push(c);
     }
     let lbl = if view_mode == "icons" { `${c}%${mark(c, warn)}` } else if compact { `C${c}%${mark(c, warn)}` } else { `CPU ${c}%${mark(c, warn)}` };
-    let col = usage_color(c, low_t, mid_t, warn, pal, color_smooth);
+    let col = if cpu_tint != "" { cpu_tint } else { usage_color(c, low_t, mid_t, warn, pal, color_smooth) };
     stat_pill(cpu_style, view_mode, c, cpu_hist, lbl, col)
 }
 
@@ -455,7 +463,7 @@ widget "ByteOn RAM" 5.sec {
         ram_hist.push(m);
     }
     let lbl = if view_mode == "icons" { `${m}%${mark(m, warn)}` } else if compact { `R${m}%${mark(m, warn)}` } else { `RAM ${m}%${mark(m, warn)}` };
-    let col = usage_color(m, low_t, mid_t, warn, pal, color_smooth);
+    let col = if ram_tint != "" { ram_tint } else { usage_color(m, low_t, mid_t, warn, pal, color_smooth) };
     stat_pill(ram_style, view_mode, m, ram_hist, lbl, col)
 }
 
@@ -486,7 +494,7 @@ widget "ByteOn GPU" 2.sec {
         gpu_hist.push(g);
     }
     let lbl = if view_mode == "icons" { `${g}%${mark(g, gpu_warn)}` } else if compact { `G${g}%${mark(g, gpu_warn)}` } else { `GPU ${g}%${mark(g, gpu_warn)}` };
-    let col = usage_color(g, low_t, mid_t, gpu_warn, pal, color_smooth);
+    let col = if gpu_tint != "" { gpu_tint } else { usage_color(g, low_t, mid_t, gpu_warn, pal, color_smooth) };
     stat_pill(gpu_style, view_mode, g, gpu_hist, lbl, col)
 }
 
@@ -511,7 +519,7 @@ widget "ByteOn VRAM" 3.sec {
     } else {
         `VRAM ${v}%${mark(v, vram_warn)}`
     };
-    let col = usage_color(v, low_t, mid_t, vram_warn, pal, color_smooth);
+    let col = if vram_tint != "" { vram_tint } else { usage_color(v, low_t, mid_t, vram_warn, pal, color_smooth) };
     stat_pill(vram_style, view_mode, v, vram_hist, lbl, col)
 }
 
@@ -680,6 +688,15 @@ command "ByteOn: copy markdown" {
         `| Net ↓/↑ | ${format_speed(d, net_unit, net_min_unit)} / ${format_speed(u, net_unit, net_min_unit)} | ` +
         `${format_speed(peak_down, net_unit, net_min_unit)} / ${format_speed(peak_up, net_unit, net_min_unit)} |`;
     say("ByteOn Markdown", md);
+}
+
+command "ByteOn: presets" {
+    let msg = "Ready-made presets in ByteOn-WinRust/presets/:\n" +
+        "- gamer.ini: GPU/VRAM/CPU/Net, cyber gradient, Mb/s\n" +
+        "- minimal.ini: CPU/RAM/Battery, compact nord\n" +
+        "- laptop.ini: eco battery care, hide idle GPU/Net, catppuccin\n" +
+        "Copy any preset to %APPDATA%\\WinRust\\mods\\settings\\byteon-stats.ini";
+    say("ByteOn Presets", msg);
 }
 
 command "ByteOn: reset net" {
