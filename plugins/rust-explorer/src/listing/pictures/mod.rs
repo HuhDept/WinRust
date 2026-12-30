@@ -93,6 +93,7 @@ pub(crate) fn renumber() {
     let cur = wm::LISTING.bump();
     crate::shell_badges::forget_answers();
     thumbq::THUMBS.prune_era(cur);
+    crate::listing::file_id::clear_if_stale(cur);
     discard_stale();
     thumbicons::on_renumber();
     rowicons::clear_waiters();
@@ -482,6 +483,15 @@ mod tests {
         unsafe { drain(ptr::null_mut()); }
         ST.with_borrow(|st| assert_eq!(st.rows[1].thumb, -1, "stale cgen NoThumb must not overwrite refreshed row"));
 
+        // Stale-era Retry (folder changed) must NOT reset a live pending row in the new folder,
+        // whereas live-era Retry (scroll view_gen cancellation) cleanly restores -1 -> -2.
+        push_test_ready(ReadyThumb { era: era.wrapping_sub(1), cgen: cg, row: 1, path: dir.join("retry.png"), time: 10, size: 1, kind: ReadyKind::Retry });
+        unsafe { drain(ptr::null_mut()); }
+        ST.with_borrow(|st| assert_eq!(st.rows[1].thumb, -1, "obsolete-era retry must be ignored"));
+        push_test_ready(ReadyThumb { era, cgen: cg, row: 1, path: dir.join("retry.png"), time: 10, size: 1, kind: ReadyKind::Retry });
+        unsafe { drain(ptr::null_mut()); }
+        ST.with_borrow(|st| assert_eq!(st.rows[1].thumb, -2, "live-era scroll-cancel retry restores -2"));
+
         ST.with_borrow_mut(|st| { st.dir = prev.0; st.rows = prev.1; st.himl = prev.2; st.list = prev.3; st.grouped_icons = prev.4; });
         unsafe { ImageList_Destroy(himl as _); }
         clear_caches();
@@ -575,7 +585,7 @@ mod tests {
         // fill every outstanding slot with asks for the first visible row (workers do not run in tests,
         // so the queue stays full until this test pops and releases one itself)
         let mut filled = 0;
-        while thumbq::THUMBS.push_admitted(thumbq::Ask { era, cgen: cg, row: 0, path: dir.join("vis0.png"), make: false, time: 1, size: 1 }, || wm::LISTING.current()) { filled += 1; }
+        while thumbq::THUMBS.push_admitted(thumbq::Ask { era, cgen: cg, view_gen: thumbq::view_gen(), row: 0, path: dir.join("vis0.png"), make: false, time: 1, size: 1, file_id: 0, hdd: false }, || wm::LISTING.current()) { filled += 1; }
         assert!(filled > 0, "the queue filled to its cap");
         let row = |name: &str, thumb: i32| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 1, created: 0, duration: None, icon: -1, thumb, hdr: false, grp: -1 };
         let prev = ST.with_borrow_mut(|st| {
@@ -631,11 +641,11 @@ mod tests {
         thumbq::THUMBS.look_at(0, 3, false); // page 4
         thumbq::THUMBS.prune_era(era);
         let old = PathBuf::from(r"C:\Renamed\old.png");
-        let ask_old = thumbq::Ask { era, cgen: cg, row: 0, path: old.clone(), make: false, time: 1, size: 1 };
+        let ask_old = thumbq::Ask { era, cgen: cg, view_gen: thumbq::view_gen(), row: 0, path: old.clone(), make: false, time: 1, size: 1, file_id: 0, hdd: false };
         assert!(thumbq::THUMBS.push_admitted(ask_old, || wm::LISTING.current()));
         forget_paths(&[old]); // the rename seam (single rename and batch rename both call this)
         let mut admitted = 0;
-        while thumbq::THUMBS.push_admitted(thumbq::Ask { era, cgen: cg, row: 1, path: PathBuf::from(r"C:\Renamed\new.png"), make: false, time: 1, size: 1 }, || wm::LISTING.current()) { admitted += 1; }
+        while thumbq::THUMBS.push_admitted(thumbq::Ask { era, cgen: cg, view_gen: thumbq::view_gen(), row: 1, path: PathBuf::from(r"C:\Renamed\new.png"), make: false, time: 1, size: 1, file_id: 0, hdd: false }, || wm::LISTING.current()) { admitted += 1; }
         assert_eq!(admitted, thumbq::queue_cap(4), "the old name's ask no longer counts against the cap");
         thumbq::THUMBS.prune_era(wm::LISTING.bump());
     }
@@ -652,7 +662,7 @@ mod tests {
         thumbq::THUMBS.look_at(0, 1, false); // page 2, cap = queue_cap(2)
         thumbq::THUMBS.prune_era(era);
         let mut filled = 0;
-        while thumbq::THUMBS.push_admitted(thumbq::Ask { era, cgen: cg, row: 0, path: dir.join("vis0.png"), make: false, time: 1, size: 1 }, || wm::LISTING.current()) { filled += 1; }
+        while thumbq::THUMBS.push_admitted(thumbq::Ask { era, cgen: cg, view_gen: thumbq::view_gen(), row: 0, path: dir.join("vis0.png"), make: false, time: 1, size: 1, file_id: 0, hdd: false }, || wm::LISTING.current()) { filled += 1; }
         assert!(filled > 0, "the queue filled to its cap");
         let _done = thumbq::THUMBS.next(|| wm::LISTING.current());
         thumbq::THUMBS.release(); // one slot free: admission now depends only on the bounce skip
@@ -698,7 +708,7 @@ mod tests {
         thumbq::THUMBS.look_at(0, 1, false);
         thumbq::THUMBS.prune_era(era);
         let mut filled = 0;
-        while thumbq::THUMBS.push_admitted(thumbq::Ask { era, cgen: cg, row: 0, path: dir.join("vis0.png"), make: false, time: 1, size: 1 }, || wm::LISTING.current()) { filled += 1; }
+        while thumbq::THUMBS.push_admitted(thumbq::Ask { era, cgen: cg, view_gen: thumbq::view_gen(), row: 0, path: dir.join("vis0.png"), make: false, time: 1, size: 1, file_id: 0, hdd: false }, || wm::LISTING.current()) { filled += 1; }
         assert!(filled > 0, "the queue filled to its cap");
         let row = |name: &str, thumb: i32| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 1, created: 0, duration: None, icon: -1, thumb, hdr: false, grp: -1 };
         let prev = ST.with_borrow_mut(|st| {
