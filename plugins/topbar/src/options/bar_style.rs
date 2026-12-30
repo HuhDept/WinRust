@@ -20,9 +20,13 @@ pub(crate) fn start_win7_of(style_win7: bool, opt_val: u32) -> bool { style_win7
 /// Windows 8.1 Metro tile Start menu: opt-in on any style unless the Windows 7 Start menu is active.
 pub(crate) fn start_metro() -> bool { start_metro_of(start_win7(), opt(Opt::StartMetro)) }
 pub(crate) fn start_metro_of(is_win7: bool, opt_val: u32) -> bool { !is_win7 && opt_val != 0 }
-/// Full-screen Windows 8.1 Metro Start screen: opt-in when Metro Start is active.
+/// Full-screen Windows 8.1 Metro Start screen: on by default (0 or 1) when Metro Start is active; 2 selects compact mode.
 pub(crate) fn start_metro_full() -> bool { start_metro_full_of(start_metro(), opt(Opt::StartMetroFull)) }
-pub(crate) fn start_metro_full_of(is_metro: bool, opt_val: u32) -> bool { is_metro && opt_val != 0 }
+pub(crate) fn start_metro_full_of(is_metro: bool, opt_val: u32) -> bool { is_metro && opt_val != 2 }
+/// Next `Opt::StartMetroFull` value when the user clicks the Metro Fullscreen toggle.
+pub(crate) fn next_metro_full_opt(is_metro: bool, cur_full_opt: u32) -> u32 {
+    if !is_metro { 1 } else if cur_full_opt != 2 { 2 } else { 1 }
+}
 /// macOS Start layout: active in the macOS style unless the Windows 7 or Metro Start menu is enabled.
 pub(crate) fn start_mac() -> bool { start_mac_of(mac(), start_win7() || start_metro()) }
 pub(crate) fn start_mac_of(is_mac: bool, is_override: bool) -> bool { is_mac && !is_override }
@@ -191,8 +195,15 @@ mod tests {
         assert!(!start_metro_of(true, 1));
         assert!(!start_metro_full_of(false, 0));
         assert!(!start_metro_full_of(false, 1));
-        assert!(!start_metro_full_of(true, 0));
+        assert!(!start_metro_full_of(false, 2));
+        assert!(start_metro_full_of(true, 0));
         assert!(start_metro_full_of(true, 1));
+        assert!(!start_metro_full_of(true, 2));
+        assert_eq!(next_metro_full_opt(false, 0), 1);
+        assert_eq!(next_metro_full_opt(false, 2), 1);
+        assert_eq!(next_metro_full_opt(true, 0), 2);
+        assert_eq!(next_metro_full_opt(true, 1), 2);
+        assert_eq!(next_metro_full_opt(true, 2), 1);
     }
 
     #[test]

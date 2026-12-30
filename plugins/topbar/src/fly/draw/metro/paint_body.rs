@@ -18,7 +18,7 @@ pub(super) unsafe fn paint_tiles_body(
     chosen: bool,
     sel: usize,
     over: Option<Act>,
-    p: &Pal,
+    mp: &MetroPalette,
     f_small: HFONT,
     f_txt: HFONT,
 ) {
@@ -27,12 +27,12 @@ pub(super) unsafe fn paint_tiles_body(
     if count == 0 {
         let m = side_margin(w);
         SelectObject(dc, f_txt);
-        text(dc, t!("Здесь пока пусто", "Nothing here yet", ar: "لا شيء هنا بعد", ja: "まだ何もありません", pt: "Nada aqui ainda", zh: "这里还什么都没有", cs: "Zatím tu nic není", es: "Todavía no hay nada aquí", de: "Hier ist noch nichts", fr: "Rien ici pour l’instant", tr: "Burada henüz bir şey yok", tw: "這裡目前沒有任何項目", ko: "아직 아무것도 없습니다", uk: "Тут поки порожньо", pl: "Na razie nic tu nie ma"), r(m, vp_top + 12, w - m, vp_top + 48), p.dim, DT_LEFT);
+        text(dc, t!("Здесь пока пусто", "Nothing here yet", ar: "لا شيء هنا بعد", ja: "まだ何もありません", pt: "Nada aqui ainda", zh: "这里还什么都没有", cs: "Zatím tu nic není", es: "Todavía no hay nada aquí", de: "Hier ist noch nichts", fr: "Rien ici pour l’instant", tr: "Burada henüz bir şey yok", tw: "這裡目前沒有任何項目", ko: "아직 아무것도 없습니다", uk: "Тут поки порожньо", pl: "Na razie nic tu nie ma"), r(m, vp_top + 12, w - m, vp_top + 48), mp.dim, DT_LEFT);
         return;
     }
     let (tiles, _) = layout_tiles(w, count, is_pin);
     let px = sc(36);
-    let white = rgb(255, 255, 255);
+    let white = METRO_TEXT;
     for t in tiles {
         let shifted = t.rc.shifted_y(vp_top - sy);
         if shifted.clip_y(vp_top, vp_bot).is_none() {
@@ -48,8 +48,8 @@ pub(super) unsafe fn paint_tiles_body(
                 crate::start_pins::StartItem::App(path) => path.as_str(),
                 crate::start_pins::StartItem::Group { name, .. } => name.as_str(),
             };
-            let bg = tile_color(seed, p.accent);
-            draw_metro_tile_frame(dc, rc, bg, is_hot, is_sel);
+            let grad = tile_gradient(seed, mp.accent);
+            draw_metro_tile_frame(dc, rc, grad, is_hot, is_sel);
             match item {
                 crate::start_pins::StartItem::App(path) => {
                     let ic = cached_icon(&wide(path), px);
@@ -68,8 +68,8 @@ pub(super) unsafe fn paint_tiles_body(
             }
         } else {
             let Some(app) = f.get(t.index).and_then(|&ai| apps.get(ai)) else { continue };
-            let bg = tile_color(&app.path_str, p.accent);
-            draw_metro_tile_frame(dc, rc, bg, is_hot, is_sel);
+            let grad = tile_gradient(&app.path_str, mp.accent);
+            draw_metro_tile_frame(dc, rc, grad, is_hot, is_sel);
             let ic = cached_icon(&app.path, px);
             draw_tile_icon_centered(dc, rc, ic, px);
             draw_metro_tile_label(dc, rc, &app.name, white, f_small);
@@ -78,12 +78,40 @@ pub(super) unsafe fn paint_tiles_body(
     SelectObject(dc, f_txt);
 }
 
-unsafe fn draw_metro_tile_frame(dc: HDC, rc: RECT, bg: u32, hot: bool, sel: bool) {
-    let fill_col = if hot { mix(bg, rgb(255, 255, 255), 0.12) } else { bg };
-    fill(dc, rc, fill_col, 0);
+unsafe fn fill_h_gradient(dc: HDC, rc: RECT, left: u32, right: u32) {
+    use windows_sys::Win32::Graphics::GdiPlus::*;
+    let (w, h) = (rc.right - rc.left, rc.bottom - rc.top);
+    if w <= 0 || h <= 0 {
+        return;
+    }
+    let mut g: *mut GpGraphics = null_mut();
+    if GdipCreateFromHDC(dc, &mut g) != 0 || g.is_null() {
+        fill(dc, rc, left, 0);
+        return;
+    }
+    let argb = |c: u32| 0xFF00_0000 | (c & 0xFF) << 16 | (c & 0xFF00) | ((c >> 16) & 0xFF);
+    let mut br: *mut GpLineGradient = null_mut();
+    let p0 = Point { X: rc.left, Y: rc.top };
+    let p1 = Point { X: rc.right, Y: rc.top };
+    if GdipCreateLineBrushI(&p0, &p1, argb(left), argb(right), WrapModeTileFlipX, &mut br) == 0 && !br.is_null() {
+        GdipFillRectangleI(g, br as *mut GpBrush, rc.left, rc.top, w, h);
+        GdipDeleteBrush(br as *mut GpBrush);
+    } else {
+        fill(dc, rc, left, 0);
+    }
+    GdipDeleteGraphics(g);
+}
+
+unsafe fn draw_metro_tile_frame(dc: HDC, rc: RECT, (c0, c1): (u32, u32), hot: bool, sel: bool) {
+    let (left, right) = if hot {
+        (mix(c0, METRO_TEXT, 0.12), mix(c1, METRO_TEXT, 0.12))
+    } else {
+        (c0, c1)
+    };
+    fill_h_gradient(dc, rc, left, right);
     if sel || hot {
         let bw = sc(2).max(1);
-        let rim = if sel { rgb(255, 255, 255) } else { mix(fill_col, rgb(255, 255, 255), 0.55) };
+        let rim = if sel { METRO_TEXT } else { mix(right, METRO_TEXT, 0.55) };
         fill(dc, RECT { bottom: rc.top + bw, ..rc }, rim, 0);
         fill(dc, RECT { top: rc.bottom - bw, ..rc }, rim, 0);
         fill(dc, RECT { right: rc.left + bw, ..rc }, rim, 0);
@@ -135,14 +163,14 @@ pub(super) unsafe fn paint_all_apps_body(
     chosen: bool,
     sel: usize,
     over: Option<Act>,
-    p: &Pal,
+    mp: &MetroPalette,
     f_txt: HFONT,
     f_semi: HFONT,
 ) {
     if entries.is_empty() {
         let m = side_margin(w);
         SelectObject(dc, f_txt);
-        text(dc, t!("Приложения не найдены", "No apps found", ar: "لم يتم العثور على تطبيقات", ja: "アプリが見つかりません", pt: "Nenhum app encontrado", zh: "未找到应用", cs: "Nebyly nalezeny žádné aplikace", es: "No se encontraron aplicaciones", de: "Keine Apps gefunden", fr: "Aucune application trouvée", tr: "Uygulama bulunamadı", tw: "找不到應用程式", ko: "앱을 찾을 수 없습니다", uk: "Програми не знайдено", pl: "Nie znaleziono aplikacji"), r(m, vp_top + 12, w - m, vp_top + 48), p.dim, DT_LEFT);
+        text(dc, t!("Приложения не найдены", "No apps found", ar: "لم يتم العثور على تطبيقات", ja: "アプリが見つかりません", pt: "Nenhum app encontrado", zh: "未找到应用", cs: "Nebyly nalezeny žádné aplikace", es: "No se encontraron aplicaciones", de: "Keine Apps gefunden", fr: "Aucune application trouvée", tr: "Uygulama bulunamadı", tw: "找不到應用程式", ko: "앱을 찾을 수 없습니다", uk: "Програми не знайдено", pl: "Nie znaleziono aplikacji"), r(m, vp_top + 12, w - m, vp_top + 48), mp.dim, DT_LEFT);
         return;
     }
     let (nodes, _) = layout_all_apps(w, entries, search_mode);
@@ -155,9 +183,9 @@ pub(super) unsafe fn paint_all_apps_body(
                     continue;
                 }
                 let prc = shifted.to_phys();
-                fill(dc, prc, p.accent, 0);
+                fill(dc, prc, mp.accent, 0);
                 SelectObject(dc, f_semi);
-                text(dc, &label, prc, rgb(255, 255, 255), DT_CENTER | DT_VCENTER);
+                text(dc, &label, prc, mp.on_accent, DT_CENTER | DT_VCENTER);
             }
             AllAppsNode::App { filtered_idx, slot, rc } => {
                 let shifted = rc.shifted_y(vp_top - sy);
@@ -169,9 +197,9 @@ pub(super) unsafe fn paint_all_apps_body(
                 let is_sel = (chosen || search_mode) && sel == slot;
                 let is_hot = over == Some(Act::App(filtered_idx));
                 if is_sel {
-                    fill(dc, prc, p.accent, 0);
+                    fill(dc, prc, mp.accent, 0);
                 } else if is_hot {
-                    fill(dc, prc, mix(p.bg, p.text, 0.10), 0);
+                    fill(dc, prc, mix(mp.bg, mp.text, 0.12), 0);
                 }
                 let ic = cached_icon(&app.path, icon_px);
                 if !ic.is_null() {
@@ -179,7 +207,7 @@ pub(super) unsafe fn paint_all_apps_body(
                     draw_icon(dc, ic, (prc.left + sc(8)) as f32, iy as f32, icon_px as f32, 0.0);
                 }
                 SelectObject(dc, f_txt);
-                let fg = if is_sel { rgb(255, 255, 255) } else { p.text };
+                let fg = if is_sel { mp.on_accent } else { mp.text };
                 text(dc, &app.name, RECT { left: prc.left + sc(42), top: prc.top, right: prc.right - sc(8), bottom: prc.bottom }, fg, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
             }
         }

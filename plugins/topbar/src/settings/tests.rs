@@ -404,3 +404,11 @@ fn shot_auto_upload_round_trips_and_enforces_mutual_exclusion() {
     assert_eq!(apply_shot_auto_copy(true, 0), (false, 0));
     assert_eq!(apply_shot_auto_copy(true, 2), (false, 2));
 }
+
+#[test]
+fn metro_fullscreen_option_has_stable_filename_and_settings_row() {
+    assert_eq!(crate::OPTS[Opt::StartMetroFull as usize].1, "topbar-start-metro-full.txt");
+    let page = unsafe { rows(3) };
+    let row = page.iter().find(|r| r.label == "Пуск Metro на весь экран").expect("metro fullscreen toggle");
+    assert!(matches!(row.kind, Kind::Toggle(_)));
+}
