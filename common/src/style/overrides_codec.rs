@@ -2,8 +2,8 @@
 use super::{
     AccentSource, BackdropKind, BarLayoutMode, BarSurfaceKind, CardAnchor, ChromeKind, CornerMode,
     FontSpec, IconLook, LabelCombineMode, MaterialTier, OnAccentMode, PaletteSource, SearchMode,
-    Side, StartLogoKind, StartMenuKind, ToolsPlacement, UserOverrides, era_variants::EraVariant,
-    rgb,
+    Side, StartLogoKind, StartMenuKind, TaskbarAppsStyle, ToolsPlacement, UserOverrides,
+    era_variants::EraVariant, rgb,
 };
 use std::fmt::Write as _;
 
@@ -141,6 +141,7 @@ pub fn parse_overrides(text: &str) -> UserOverrides {
             "layout_mode" => o.layout_mode = match v { "full" => Some(BarLayoutMode::FullWidth), "dock" => Some(BarLayoutMode::FloatingDock), "mac_dock" => Some(BarLayoutMode::MacDock), "top_strip" => Some(BarLayoutMode::TopStrip), "vertical_rail" => Some(BarLayoutMode::VerticalRail), _ => o.layout_mode },
             "tools_placement" => o.tools_placement = match v { "left" => Some(ToolsPlacement::LeftLead), "right" => Some(ToolsPlacement::RightBeforeTray), "win7" => Some(ToolsPlacement::Win7Dropdown), "dock_minimal" => Some(ToolsPlacement::DockMinimal), "caelestia" => Some(ToolsPlacement::CaelestiaVertical), _ => o.tools_placement },
             "label_combine" => o.label_combine = match v { "icons" => Some(LabelCombineMode::Icons), "titles" => Some(LabelCombineMode::Titles), "combined" => Some(LabelCombineMode::Combined), _ => o.label_combine },
+            "taskbar_apps_style" => o.taskbar_apps_style = match v { "icons" => Some(TaskbarAppsStyle::IconOnly), "wide_text" => Some(TaskbarAppsStyle::WideTextButtons), _ => o.taskbar_apps_style },
             "search_mode" => o.search_mode = match v { "hidden" => Some(SearchMode::Hidden), "icon" => Some(SearchMode::Icon), "pill" => Some(SearchMode::Pill), _ => o.search_mode },
             "align_left" => o.align_left = parse_bool(v).or(o.align_left),
             "start_left" => o.start_left = parse_bool(v).or(o.start_left),
@@ -150,7 +151,9 @@ pub fn parse_overrides(text: &str) -> UserOverrides {
             "gear_on_bar" => o.gear_on_bar = parse_bool(v).or(o.gear_on_bar),
             "show_desktop_sliver" => o.show_desktop_sliver = parse_bool(v).or(o.show_desktop_sliver),
             "start_mode" => o.start_mode = match v { "win11" => Some(StartMenuKind::Win11), "win7" => Some(StartMenuKind::Win7), "mac" => Some(StartMenuKind::Mac), "metro" => Some(StartMenuKind::Metro), _ => o.start_mode },
-            "start_logo" => o.start_logo = match v { "win11" => Some(StartLogoKind::Win11), "win7_orb" => Some(StartLogoKind::Win7Orb), "win98" => Some(StartLogoKind::Win98Flag), "mac" => Some(StartLogoKind::Mac), "terminal" => Some(StartLogoKind::Terminal), "minimal" => Some(StartLogoKind::Minimal), _ => o.start_logo },
+            "start_logo" => o.start_logo = match v { "win11" => Some(StartLogoKind::Win11), "win7_orb" => Some(StartLogoKind::Win7Orb), "winxp_pill" => Some(StartLogoKind::WinXpPill), "win98" => Some(StartLogoKind::Win98Flag), "mac" => Some(StartLogoKind::Mac), "terminal" => Some(StartLogoKind::Terminal), "minimal" => Some(StartLogoKind::Minimal), _ => o.start_logo },
+            "start_pill_show_text" => o.start_pill_show_text = parse_bool(v).or(o.start_pill_show_text),
+            "start_orb_protrude" => o.start_orb_protrude = parse_bool(v).or(o.start_orb_protrude),
             "show_favorites" => o.show_favorites = parse_bool(v).or(o.show_favorites),
             "show_recent" => o.show_recent = parse_bool(v).or(o.show_recent),
             "show_links" => o.show_links = parse_bool(v).or(o.show_links),
@@ -217,6 +220,7 @@ pub fn serialize_overrides(o: &UserOverrides) -> String {
     if let Some(v) = o.layout_mode { kv(&mut s, "layout_mode", match v { BarLayoutMode::FullWidth => "full", BarLayoutMode::FloatingDock => "dock", BarLayoutMode::MacDock => "mac_dock", BarLayoutMode::TopStrip => "top_strip", BarLayoutMode::VerticalRail => "vertical_rail" }); }
     if let Some(v) = o.tools_placement { kv(&mut s, "tools_placement", match v { ToolsPlacement::LeftLead => "left", ToolsPlacement::RightBeforeTray => "right", ToolsPlacement::Win7Dropdown => "win7", ToolsPlacement::DockMinimal => "dock_minimal", ToolsPlacement::CaelestiaVertical => "caelestia" }); }
     if let Some(v) = o.label_combine { kv(&mut s, "label_combine", match v { LabelCombineMode::Icons => "icons", LabelCombineMode::Titles => "titles", LabelCombineMode::Combined => "combined" }); }
+    if let Some(v) = o.taskbar_apps_style { kv(&mut s, "taskbar_apps_style", match v { TaskbarAppsStyle::IconOnly => "icons", TaskbarAppsStyle::WideTextButtons => "wide_text" }); }
     if let Some(v) = o.search_mode { kv(&mut s, "search_mode", match v { SearchMode::Hidden => "hidden", SearchMode::Icon => "icon", SearchMode::Pill => "pill" }); }
     kb(&mut s, "align_left", o.align_left);
     kb(&mut s, "start_left", o.start_left);
@@ -226,7 +230,9 @@ pub fn serialize_overrides(o: &UserOverrides) -> String {
     kb(&mut s, "gear_on_bar", o.gear_on_bar);
     kb(&mut s, "show_desktop_sliver", o.show_desktop_sliver);
     if let Some(v) = o.start_mode { kv(&mut s, "start_mode", match v { StartMenuKind::Win11 => "win11", StartMenuKind::Win7 => "win7", StartMenuKind::Mac => "mac", StartMenuKind::Metro => "metro" }); }
-    if let Some(v) = o.start_logo { kv(&mut s, "start_logo", match v { StartLogoKind::Win11 => "win11", StartLogoKind::Win7Orb => "win7_orb", StartLogoKind::Win98Flag => "win98", StartLogoKind::Mac => "mac", StartLogoKind::Terminal => "terminal", StartLogoKind::Minimal => "minimal" }); }
+    if let Some(v) = o.start_logo { kv(&mut s, "start_logo", match v { StartLogoKind::Win11 => "win11", StartLogoKind::Win7Orb => "win7_orb", StartLogoKind::WinXpPill => "winxp_pill", StartLogoKind::Win98Flag => "win98", StartLogoKind::Mac => "mac", StartLogoKind::Terminal => "terminal", StartLogoKind::Minimal => "minimal" }); }
+    kb(&mut s, "start_pill_show_text", o.start_pill_show_text);
+    kb(&mut s, "start_orb_protrude", o.start_orb_protrude);
     kb(&mut s, "show_favorites", o.show_favorites);
     kb(&mut s, "show_recent", o.show_recent);
     kb(&mut s, "show_links", o.show_links);
@@ -281,6 +287,7 @@ mod tests {
             layout_mode: Some(BarLayoutMode::VerticalRail),
             tools_placement: Some(ToolsPlacement::CaelestiaVertical),
             label_combine: Some(LabelCombineMode::Titles),
+            taskbar_apps_style: Some(TaskbarAppsStyle::WideTextButtons),
             search_mode: Some(SearchMode::Pill),
             align_left: Some(false),
             start_left: Some(true),
@@ -290,7 +297,9 @@ mod tests {
             gear_on_bar: Some(false),
             show_desktop_sliver: Some(true),
             start_mode: Some(StartMenuKind::Metro),
-            start_logo: Some(StartLogoKind::Terminal),
+            start_logo: Some(StartLogoKind::WinXpPill),
+            start_pill_show_text: Some(false),
+            start_orb_protrude: Some(true),
             show_favorites: Some(false),
             show_recent: Some(false),
             show_links: Some(true),
@@ -345,5 +354,35 @@ mod tests {
         let parsed = parse_overrides("use_native_window_frame=maybe\nmaterial_tier=warp\n");
         assert_eq!(parsed.use_native_window_frame, None);
         assert_eq!(parsed.material_tier, None);
+    }
+
+    #[test]
+    fn overrides_round_trip_xp_start_pill_orb_and_taskbar_apps_style() {
+        for (apps, key) in [
+            (TaskbarAppsStyle::IconOnly, "icons"),
+            (TaskbarAppsStyle::WideTextButtons, "wide_text"),
+        ] {
+            for show_text in [false, true] {
+                for protrude in [false, true] {
+                    let o = UserOverrides {
+                        start_logo: Some(StartLogoKind::WinXpPill),
+                        start_pill_show_text: Some(show_text),
+                        start_orb_protrude: Some(protrude),
+                        taskbar_apps_style: Some(apps),
+                        ..Default::default()
+                    };
+                    let text = serialize_overrides(&o);
+                    assert!(text.contains("start_logo=winxp_pill"));
+                    assert!(text.contains(&format!("start_pill_show_text={}", u8::from(show_text))));
+                    assert!(text.contains(&format!("start_orb_protrude={}", u8::from(protrude))));
+                    assert!(text.contains(&format!("taskbar_apps_style={key}")));
+                    assert_eq!(parse_overrides(&text), o);
+                }
+            }
+        }
+        let invalid = parse_overrides("taskbar_apps_style=grid\nstart_pill_show_text=yes\nstart_orb_protrude=2\n");
+        assert_eq!(invalid.taskbar_apps_style, None);
+        assert_eq!(invalid.start_pill_show_text, None);
+        assert_eq!(invalid.start_orb_protrude, None);
     }
 }

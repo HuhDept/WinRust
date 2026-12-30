@@ -37,6 +37,11 @@ impl StartLogoStyle {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ResolvedStartLogo {
     Win7Orb,
+    WinXpPill,
+    Win98Flag,
+    Mac,
+    Terminal,
+    Minimal,
     Win10,
     Win11,
     Custom,
@@ -45,13 +50,53 @@ pub(crate) enum ResolvedStartLogo {
 pub(crate) fn resolve_start_logo(opt_val: u32, theme_logo: i18n::style::StartLogoKind) -> ResolvedStartLogo {
     match StartLogoStyle::from_opt(opt_val) {
         StartLogoStyle::FollowTheme => match theme_logo {
+            i18n::style::StartLogoKind::Win11 => ResolvedStartLogo::Win11,
             i18n::style::StartLogoKind::Win7Orb => ResolvedStartLogo::Win7Orb,
-            _ => ResolvedStartLogo::Win11,
+            i18n::style::StartLogoKind::WinXpPill => ResolvedStartLogo::WinXpPill,
+            i18n::style::StartLogoKind::Win98Flag => ResolvedStartLogo::Win98Flag,
+            i18n::style::StartLogoKind::Mac => ResolvedStartLogo::Mac,
+            i18n::style::StartLogoKind::Terminal => ResolvedStartLogo::Terminal,
+            i18n::style::StartLogoKind::Minimal => ResolvedStartLogo::Minimal,
         },
         StartLogoStyle::Win10 => ResolvedStartLogo::Win10,
         StartLogoStyle::Win11 => ResolvedStartLogo::Win11,
         StartLogoStyle::Custom => ResolvedStartLogo::Custom,
     }
+}
+
+/// Pure helper computing the reserved Start button width in physical px.
+pub(crate) fn start_button_width_for(
+    resolved: ResolvedStartLogo,
+    show_text: bool,
+    vertical: bool,
+    label_w_dip: i32,
+    scale: f32,
+    default_bw: i32,
+) -> i32 {
+    if !vertical && resolved == ResolvedStartLogo::WinXpPill {
+        let dip = super::logo_classic::xp_pill_width_dip(show_text, label_w_dip);
+        return ((dip as f32 * scale.max(0.5)).round() as i32).max(default_bw);
+    }
+    default_bw
+}
+
+/// Reserved width (px) of the Start button for the active theme and scale.
+pub(crate) fn start_button_width(default_bw: i32) -> i32 {
+    let r = i18n::style::resolved_bar();
+    let resolved = resolve_start_logo(opt(Opt::StartLogo), r.start_logo);
+    let label_chars = super::logo_classic::xp_start_label().chars().count() as i32;
+    let label_w_dip = (label_chars * 8).clamp(36, 96);
+    start_button_width_for(resolved, r.start_pill_show_text, vert(), label_w_dip, display_scale(), default_bw)
+}
+
+/// Whether the active Start button is rendered as `WinXpPill` on a horizontal bar.
+pub(crate) fn is_xp_start_pill() -> bool {
+    !vert() && resolve_start_logo(opt(Opt::StartLogo), i18n::style::resolved_bar().start_logo) == ResolvedStartLogo::WinXpPill
+}
+
+/// Whether the active Start button is rendered as `Win7Orb`.
+pub(crate) fn is_win7_start_orb() -> bool {
+    resolve_start_logo(opt(Opt::StartLogo), i18n::style::resolved_bar().start_logo) == ResolvedStartLogo::Win7Orb
 }
 
 /// Computes `(tile_px, gap_px)` for the four-square Windows 11 Start logo.
@@ -98,23 +143,25 @@ pub(crate) fn glyph_px(r: RECT) -> Option<i32> {
     app_icon::glyph_px(opt(Opt::NavigationIconPx), app, icons, display_scale(), (r.right - r.left).min(r.bottom - r.top))
 }
 
-unsafe fn win7_orb_logo(dc: HDC, r: RECT, hover: f32, press: f32) {
-    // the round glass orb under the logo, brighter on hover
-    let d = (r.bottom - r.top).min(r.right - r.left) as f32 * 0.94;
-    let (x, y) = ((r.left + r.right) as f32 / 2.0 - d / 2.0, (r.top + r.bottom) as f32 / 2.0 - d / 2.0);
-    crate::mac::fill_round(dc, x, y, d, d, d / 2.0, mix(rgb(24, 92, 168), pal().accent, 0.5 * hover), 1.0);
-    crate::mac::fill_round(dc, x + d * 0.15, y + d * 0.05, d * 0.7, d * 0.42, d * 0.21, rgb(255, 255, 255), 0.25 + 0.15 * hover);
-    win10_logo(dc, r, hover, press, true);
+unsafe fn draw_resolved_logo(dc: HDC, r: RECT, hover: f32, press: f32, kind: ResolvedStartLogo) {
+    match kind {
+        ResolvedStartLogo::Win7Orb => super::logo_classic::win7_orb_logo(dc, r, hover, press),
+        ResolvedStartLogo::WinXpPill => super::logo_classic::winxp_pill_logo(dc, r, hover, press),
+        ResolvedStartLogo::Win98Flag => super::logo_classic::win98_flag_logo(dc, r, hover, press),
+        ResolvedStartLogo::Mac => super::logo_classic::mac_logo(dc, r, hover, press),
+        ResolvedStartLogo::Terminal => super::logo_classic::terminal_logo(dc, r, hover, press),
+        ResolvedStartLogo::Minimal => super::logo_classic::minimal_logo(dc, r, hover, press),
+        ResolvedStartLogo::Win10 => win10_logo(dc, r, hover, press, false),
+        ResolvedStartLogo::Win11 | ResolvedStartLogo::Custom => win11_logo(dc, r, hover, press),
+    }
 }
 
 pub(crate) unsafe fn start_logo(dc: HDC, r: RECT, hover: f32, press: f32) {
     let theme_logo = i18n::style::resolved_bar().start_logo;
     match resolve_start_logo(opt(Opt::StartLogo), theme_logo) {
         ResolvedStartLogo::Custom if start_icon::draw(dc, r, hover, press) => {}
-        ResolvedStartLogo::Custom if theme_logo == i18n::style::StartLogoKind::Win7Orb => win7_orb_logo(dc, r, hover, press),
-        ResolvedStartLogo::Custom | ResolvedStartLogo::Win11 => win11_logo(dc, r, hover, press),
-        ResolvedStartLogo::Win7Orb => win7_orb_logo(dc, r, hover, press),
-        ResolvedStartLogo::Win10 => win10_logo(dc, r, hover, press, false),
+        ResolvedStartLogo::Custom => draw_resolved_logo(dc, r, hover, press, resolve_start_logo(0, theme_logo)),
+        other => draw_resolved_logo(dc, r, hover, press, other),
     }
 }
 
@@ -208,6 +255,35 @@ mod tests {
             assert_eq!(resolve_start_logo(bad, StartLogoKind::Win7Orb), ResolvedStartLogo::Win7Orb);
             assert_eq!(resolve_start_logo(bad, StartLogoKind::Win11), ResolvedStartLogo::Win11);
         }
+    }
+
+    #[test]
+    fn resolve_start_logo_maps_all_seven_start_logo_kinds_distinctly() {
+        use i18n::style::StartLogoKind;
+        let cases = [
+            (StartLogoKind::Win11, ResolvedStartLogo::Win11),
+            (StartLogoKind::Win7Orb, ResolvedStartLogo::Win7Orb),
+            (StartLogoKind::WinXpPill, ResolvedStartLogo::WinXpPill),
+            (StartLogoKind::Win98Flag, ResolvedStartLogo::Win98Flag),
+            (StartLogoKind::Mac, ResolvedStartLogo::Mac),
+            (StartLogoKind::Terminal, ResolvedStartLogo::Terminal),
+            (StartLogoKind::Minimal, ResolvedStartLogo::Minimal),
+        ];
+        for (kind, expected) in cases {
+            assert_eq!(resolve_start_logo(0, kind), expected, "{kind:?} must map to its own renderer");
+        }
+    }
+
+    #[test]
+    fn xp_pill_reserves_elastic_width_for_hit_testing_when_text_shown() {
+        let with_text = start_button_width_for(ResolvedStartLogo::WinXpPill, true, false, 48, 1.0, 40);
+        assert!((96..=140).contains(&with_text), "with_text={with_text}");
+        let icon_only = start_button_width_for(ResolvedStartLogo::WinXpPill, false, false, 48, 1.0, 40);
+        assert_eq!(icon_only, 40);
+        // Vertical bar keeps default slot width
+        assert_eq!(start_button_width_for(ResolvedStartLogo::WinXpPill, true, true, 48, 1.0, 40), 40);
+        // Non-XP logos keep default slot width
+        assert_eq!(start_button_width_for(ResolvedStartLogo::Win7Orb, true, false, 48, 1.0, 40), 40);
     }
 
     #[test]

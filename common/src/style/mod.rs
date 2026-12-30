@@ -97,7 +97,7 @@ pub use spec::{
     AccentSource, BackdropKind, BarLayoutMode, BarLayoutSpec, BarSurfaceKind, CardAnchor, ChromeKind, ChromeSpec,
     CornerMode, FontSpec, IconLook, LabelCombineMode, OnAccentMode, PaletteSource, PaletteSpec,
     ResolvedTheme, SearchMode, ShellExtras, StartLogoKind, StartMenuKind, StartMenuSpec,
-    SurfaceSpec, ThemePreset, ToolsPlacement, UserOverrides,
+    SurfaceSpec, TaskbarAppsStyle, ThemePreset, ToolsPlacement, UserOverrides,
 };
 pub use storage::{SHARED_FILES, data_dir, data_file, is_writable, write_atomic_bytes};
 pub use sys_ctx::{
