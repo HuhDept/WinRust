@@ -68,11 +68,13 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         button(&ui, okb, &ok_label, if danger { 2 } else { 0 }, hot(ID_OK));
     }
 
-    // settings panel of a plugin (topbar: the OneDrive icon, rust-search: Windows' own search and indexing on battery, wintools: app list)
+    // settings panel of a plugin (topbar: the OneDrive icon, rust-search: Windows' own search and indexing on battery, rust-explorer: logon shell, wintools: app list)
     if let Some(i) = SETTINGS.get() {
         ui.shape([0.0, 0.0, w, WIN_H + 1.0], 0.0, argb(0, 160));
         if PLUGINS[i].name == "wintools" {
             paint_wt_panel(&ui, w, i, hover);
+        } else if PLUGINS[i].name == RUST_EXPLORER {
+            paint_rx_panel(&ui, w, i, hover);
         } else {
             let two_rows = two_switches(i);
             let (d, _, closeb) = settings_boxes_for(w, two_rows);

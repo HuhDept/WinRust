@@ -44,6 +44,7 @@ pub(crate) const RX_FOLDERS: [&str; 3] = [r"HKCU\Software\Classes\Directory\shel
 mod folder_backup;
 mod folder_bindings;
 mod service_trim;
+mod shell_opt_in;
 
 pub(crate) use folder_bindings::rx_folders_bak;
 use folder_bindings::{any_our_winlogon_shell, clear_all_our_winlogon_shells, clear_remaining_our_bindings, clear_user_switches, ensure_user_hive_loaded, export_folder_binding, export_sids, folder_verb_exists, our_folder_binding, restore_folder_bindings};
@@ -51,6 +52,58 @@ use service_trim::{
     apply_service_trim, give_back_services, restore_service_trim, trim_read, trim_registry_error, trim_subkey,
     trim_write,
 };
+use shell_opt_in::{HKCU_WINLOGON, SKIP_EXPLORER_KEY, SKIP_EXPLORER_VAL, expanded_shell_path, should_apply_shell_opt_in};
+
+pub(crate) fn rx_journal() -> Result<Journal, String> {
+    Journal::open(RUST_EXPLORER, Vec::new)
+}
+
+/// Opt-in advanced setting: skip launching Windows Explorer at logon via `HKCU\...\Winlogon\Shell`. Off by default.
+pub(crate) fn skip_explorer_shell() -> bool {
+    i18n::reg::get_dword(SKIP_EXPLORER_KEY, SKIP_EXPLORER_VAL) == Some(1)
+}
+
+/// Toggles the opt-in `HKCU\...\Winlogon\Shell` setting. When `rust-explorer` is already installed, applies or reverts
+/// it immediately through `Journal` (honoring GPO).
+pub(crate) fn set_skip_explorer_shell(on: bool) -> Result<(), String> {
+    if on && winrust_common::policy::shell_is_gpo_managed(&winrust_common::policy::read_shell_policy()) {
+        return Err(t!(
+            "оболочка задана политикой (GPO): изменить Winlogon\\Shell нельзя",
+            "the shell is set by policy (GPO): Winlogon\\Shell cannot be changed",
+            ja: "シェルはポリシー (GPO) で管理されているため、Winlogon\\Shell を変更できません",
+            pt: "o shell é gerenciado por política (GPO): não é possível alterar Winlogon\\Shell",
+            zh: "shell 受策略 (GPO) 管理：无法更改 Winlogon\\Shell",
+            cs: "shell je řízen zásadou (GPO): Winlogon\\Shell nelze změnit",
+            es: "el shell está administrado por política (GPO): no se puede cambiar Winlogon\\Shell",
+            de: "die Shell wird per Richtlinie (GPO) verwaltet: Winlogon\\Shell kann nicht geändert werden",
+            fr: "l’interpréteur est géré par stratégie (GPO)\u{00a0}: impossible de modifier Winlogon\\Shell",
+            tr: "kabuk ilke (GPO) tarafından yönetiliyor: Winlogon\\Shell değiştirilemez",
+            tw: "殼層受原則 (GPO) 管理：無法變更 Winlogon\\Shell",
+            ko: "셸이 정책(GPO)으로 관리되고 있어 Winlogon\\Shell을 변경할 수 없습니다",
+            uk: "оболонку задано політикою (GPO): змінити Winlogon\\Shell не можна",
+            ar: "الصدفة مُدارة بالنهج (GPO): لا يمكن تغيير Winlogon\\Shell",
+            pl: "powłoka jest zarządzana przez zasady (GPO): nie można zmienić Winlogon\\Shell"
+        ).into());
+    }
+    if rx_dir().join("rs-shell.exe").is_file() {
+        let session_sid = init()?.sid.as_str();
+        let saved_sid = winrust_common::reg::get_text(RX_STATE, RX_USER_SID);
+        let sid = folder_backup::resolve_target_sid(saved_sid.as_deref(), &export_sids(), Some(session_sid))
+            .ok_or_else(mismatched_exports_msg)?;
+        ensure_user_hive_loaded(&sid)?;
+        let j = rx_journal()?;
+        if should_apply_shell_opt_in(on, false) {
+            let wl_key = i18n::reg::for_user(HKCU_WINLOGON, &sid);
+            let sh_path = expanded_shell_path(&rx_dir())?;
+            j.set_reg(&wl_key, "Shell", "REG_SZ", &sh_path)?;
+        } else {
+            j.give_back()?;
+        }
+    }
+    reg_add_dword(SKIP_EXPLORER_KEY, SKIP_EXPLORER_VAL, u32::from(on))?;
+    log(&format!("rust-explorer: {SKIP_EXPLORER_VAL}={}", on as u8));
+    Ok(())
+}
 
 pub(crate) fn rx_lnk() -> PathBuf {
     program_data().join(r"plugin-launcher\rs-overlay.lnk")
@@ -191,6 +244,15 @@ pub(crate) fn rx_install() -> Result<(), String> {
         if first_setup || winrust_common::reg::get_dword(&switch_key, "ReplaceExplorer").is_none() {
             reg_add_dword(&switch_key, "ReplaceExplorer", 1)?;
         }
+        // Opt-in advanced logon shell (HKCU\...\Winlogon\Shell): recorded in Journal so uninstall restores the exact prior state.
+        let j = rx_journal()?;
+        if should_apply_shell_opt_in(skip_explorer_shell(), false) {
+            let wl_key = i18n::reg::for_user(HKCU_WINLOGON, sid);
+            let sh_path = expanded_shell_path(&rx_dir())?;
+            j.set_reg(&wl_key, "Shell", "REG_SZ", &sh_path)?;
+        } else {
+            j.give_back()?;
+        }
         if first_setup || has_snapshot {
             trim_write(AUTO_RESTART_SHELL.target, 0)?;
         } else {
@@ -248,11 +310,23 @@ pub(crate) fn rx_uninstall() -> Result<(), String> {
     let session_sid = init().ok().map(|s| s.sid.as_str());
     let target_sid = folder_backup::resolve_target_sid(saved_sid.as_deref(), &exports, session_sid);
     if let Some(ref sid) = target_sid {
+        let _ = ensure_user_hive_loaded(sid);
         clear_user_switches(sid);
     }
+    // Stop the logon task first, then restore HKCU\...\Winlogon\Shell before launching Explorer so Explorer comes back as the shell, not a folder window.
     let _ = crate::task::stop("rs-overlay");
     let _ = crate::task::delete("rs-overlay");
-    let shell_restore = clear_all_our_winlogon_shells();
+    let j = rx_journal();
+    let journal_restore = match &j {
+        Ok(j) => j.give_back(),
+        Err(e) => Err(e.clone()),
+    };
+    let clear_restore = clear_all_our_winlogon_shells();
+    let shell_restore = match (journal_restore, clear_restore) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Err(e), Ok(())) | (Ok(()), Err(e)) => Err(e),
+        (Err(e1), Err(e2)) => Err(format!("{e1}; {e2}")),
+    };
     let mut skip_sids = exports;
     let folder_restore = match backup_probe {
         Err(e) => Err(e),
@@ -280,7 +354,7 @@ pub(crate) fn rx_uninstall() -> Result<(), String> {
         let _ = run("taskkill", &["/f", "/im", n]);
     }
     winrust_common::settings::ensure_explorer_shell();
-    // Hand back the shell even on failure. Keep the executables and snapshots for retry if any restore step failed.
+    // Hand back the shell even on failure. Keep the executables, snapshots and journal for retry if any restore step failed.
     let mut restore_errs = Vec::new();
     for r in [auto_restart_restore.map(|_| ()), shell_restore, folder_restore, service_restore] {
         if let Err(e) = r {
@@ -300,6 +374,9 @@ pub(crate) fn rx_uninstall() -> Result<(), String> {
     let remove_snapshot = reg_del_tree(RX_STATE);
     if has_snapshot || saved_sid.is_some() {
         remove_snapshot?;
+    }
+    if let Ok(j) = j {
+        j.finish_if(!rx_dir().join("rs-shell.exe").is_file());
     }
     Ok(())
 }

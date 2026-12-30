@@ -46,6 +46,8 @@ pub(crate) fn two_switches(i: usize) -> bool {
 pub(crate) fn settings_panel_rect(w: f32, i: usize) -> Box4 {
     if PLUGINS[i].name == "wintools" {
         wt_panel_boxes(w).0
+    } else if PLUGINS[i].name == RUST_EXPLORER {
+        rx_panel_boxes(w).0
     } else {
         settings_boxes_for(w, two_switches(i)).0
     }
@@ -69,6 +71,9 @@ pub(crate) fn hit_settings_panel(w: f32, i: usize, inside: impl Fn(Box4) -> bool
     if PLUGINS[i].name == "wintools" {
         return hit_wt_panel(w, inside);
     }
+    if PLUGINS[i].name == RUST_EXPLORER {
+        return hit_rx_panel(w, inside);
+    }
     let two_rows = two_switches(i);
     let (_, _, closeb) = settings_boxes_for(w, two_rows);
     if inside(switch_box_row(w, two_rows, 0)) {
@@ -87,6 +92,8 @@ pub(crate) unsafe fn click_settings_panel(hwnd: HWND, i: usize, id: usize) {
         if click_wt_panel(id) {
             MSG.lock().unwrap().0.clear();
         }
+    } else if id == ID_SWITCH && PLUGINS[i].name == RUST_EXPLORER {
+        switch_skip_explorer(hwnd);
     } else if id == ID_SWITCH && PLUGINS[i].name == "rust-search" {
         switch_windows_search(hwnd);
     } else if id == ID_SWITCH {

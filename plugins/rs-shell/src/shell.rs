@@ -128,9 +128,48 @@ pub(crate) fn log(msg: &str) {
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("log.txt")) { let _ = writeln!(f, "[{t}] {msg}"); }
 }
 
+/// Winlogon shell-ready events signalled in real shell mode (never prefixed with `Local\`).
+pub(crate) const WINLOGON_SHELL_EVENTS: [&str; 2] = ["msgina: ShellReadyEvent", "ShellDesktopSwitchEvent"];
+
+pub(crate) fn is_safe_mode(clean_boot: i32) -> bool {
+    clean_boot != 0
+}
+
+fn safe_mode() -> bool {
+    is_safe_mode(unsafe { GetSystemMetrics(SM_CLEANBOOT) })
+}
+
+fn signal_events_with(names: &[&str], mut signal: impl FnMut(&str) -> bool) -> usize {
+    names.iter().filter(|name| signal(name)).count()
+}
+
+/// Signals Winlogon that the shell has finished starting so the logon screen / startup sequence does not wait.
+/// Called only in real shell mode (`run_shell`), never in `--overlay`.
+fn signal_winlogon_shell_ready() {
+    use windows_sys::Win32::{
+        Foundation::CloseHandle,
+        System::Threading::{EVENT_MODIFY_STATE, OpenEventW, SetEvent},
+    };
+    let n = signal_events_with(&WINLOGON_SHELL_EVENTS, |name| unsafe {
+        let h = OpenEventW(EVENT_MODIFY_STATE, 0, wide(name).as_ptr());
+        if h.is_null() {
+            return false;
+        }
+        let ok = SetEvent(h) != 0;
+        CloseHandle(h);
+        ok
+    });
+    log(&format!("winlogon shell events signalled: {n}/{}", WINLOGON_SHELL_EVENTS.len()));
+}
+
 pub(crate) fn run_shell() {
     winrust_common::launch::detach_console();
     log("start");
+    if safe_mode() {
+        log("safe mode: starting explorer.exe as shell and exiting");
+        start_shell_explorer();
+        std::process::exit(0);
+    }
     start_app_runtime();
     watch_stray_windows(); // Explorer is gone here: keep its dialogs (the "open this file" chooser) on screen (#191)
     // without explorer a minimized window is drawn as a little caption stub on the desktop (apps started with
@@ -157,6 +196,7 @@ pub(crate) fn run_shell() {
     crate::overlay_boot::start_topbar_fast();
     let hotkeys = find_exe("reshell.exe"); // lives in topbar's folder, not ours
     if hotkeys.exists() { log(&format!("reshell spawn -> {:?}", quiet(&hotkeys).spawn().map(|_| ()))); }
+    signal_winlogon_shell_ready();
     // the supervisor runs on its own thread; this one owns the hotkeys (RegisterHotKey needs the thread's message loop)
     thread::spawn(supervise);
     hotkey_loop();
@@ -244,9 +284,10 @@ pub(crate) fn supervise() {
         if misses >= 6 && !still_starting(*missing.get_or_insert_with(Instant::now), Instant::now(), bar_running) { // ~6 s: the loop ticks every second now
             if !bar.allow(Instant::now()) {
                 log("shell: topbar keeps dying, system shell restored");
-                // topbar will not stay up: hand the session to explorer so the user is never left with nothing
+                // topbar will not stay up: hand the session to explorer and clear any custom Winlogon\Shell to prevent a crash loop
                 let _ = quiet(find_exe("topbar.exe")).arg("--restore").creation_flags(NO_WINDOW).status();
-                start_shell_explorer(); // ends ShellAppRuntime first, or Explorer never takes the desktop
+                let r = winrust_common::proc::start_shell_explorer_fallback();
+                log(&format!("explorer fallback shell started -> {:?}", r.map(|_| ())));
                 std::process::exit(0);
             }
             crate::overlay_boot::start_topbar_fast();
@@ -260,6 +301,29 @@ pub(crate) fn supervise() {
 mod tests {
     use super::*;
     use winrust_common::shortcuts::{Action, NONE};
+
+    #[test]
+    fn safe_mode_detects_clean_boot_values() {
+        assert!(!is_safe_mode(0));
+        assert!(is_safe_mode(1)); // Fail-safe boot
+        assert!(is_safe_mode(2)); // Fail-safe with network boot
+    }
+
+    #[test]
+    fn winlogon_shell_events_have_no_local_prefix_and_signal_all() {
+        assert_eq!(WINLOGON_SHELL_EVENTS, ["msgina: ShellReadyEvent", "ShellDesktopSwitchEvent"]);
+        for name in WINLOGON_SHELL_EVENTS {
+            assert!(!name.starts_with(r"Local\"), "must not have Local\\ prefix: {name}");
+            assert!(!name.starts_with(r"Global\"), "must not have Global\\ prefix: {name}");
+        }
+        let mut seen = Vec::new();
+        let n = signal_events_with(&WINLOGON_SHELL_EVENTS, |name| {
+            seen.push(name.to_string());
+            true
+        });
+        assert_eq!(n, 2);
+        assert_eq!(seen, WINLOGON_SHELL_EVENTS);
+    }
 
     #[test]
     fn a_hotkey_explorer_still_holds_is_retried_until_it_takes() {
