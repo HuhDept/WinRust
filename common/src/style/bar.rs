@@ -185,6 +185,14 @@ fn tiling_top_of(style: Style, side: u8) -> bool {
     style == Style::Tiling && side == 0
 }
 
+pub fn click_through_label() -> &'static str {
+    crate::t!("Пропускать щелчки в пустых местах основной горизонтальной панели при 0% непрозрачности", "Click through gaps in the main horizontal bar at 0% opacity",
+        ar: "النقر عبر فراغات الشريط الأفقي الرئيسي عند عتامة 0%", ja: "不透明度 0% のメイン横バーの空白をクリック透過", pt: "Clicar através dos espaços da barra horizontal principal com 0% de opacidade",
+        zh: "主横向任务栏不透明度为 0% 时允许点击穿透空白区域", tw: "主水平工作列不透明度為 0% 時允許點擊穿透空白區域", cs: "Prokliknout mezery hlavního vodorovného panelu při 0% krytí",
+        es: "Clic a través de huecos en la barra horizontal principal al 0% de opacidad", de: "Bei 0 % Deckkraft durch Lücken der horizontalen Hauptleiste klicken", fr: "Cliquer à travers les espaces de la barre horizontale principale à 0 % d’opacité",
+        tr: "Ana yatay çubuk %0 opakken boşluklardan arkaya tıkla", ko: "불투명도 0%에서 기본 가로 작업 표시줄의 빈 공간 클릭 통과", uk: "Клацання крізь проміжки основної горизонтальної панелі за 0% непрозорості", pl: "Klikaj przez przerwy na głównym poziomym pasku przy kryciu 0%")
+}
+
 static OPACITY: CachedU8 = CachedU8::new("bar-opacity.txt", 100);
 
 /// How opaque the topbar's background is, percent (0..=100; 0 = only the icons and texts show). Re-read once a second.
