@@ -79,7 +79,7 @@ pub(crate) fn state_at(path: &Path, attrs: u32) -> u8 {
 
 /// The column heading, worded as Windows Explorer words it (propsys.dll.mui, "Availability status").
 pub(crate) fn label() -> &'static str {
-    t!("Состояние доступности", "Availability status",
+    t!("Состояние доступности", "Availability status", id: "Status ketersediaan",
         ar: "حالة التوفر", ja: "可用性の状態", pt: "Status de disponibilidade", zh: "可用性状态",
         cs: "Stav dostupnosti", es: "Estado de disponibilidad", de: "Verfügbarkeitsstatus",
         fr: "État de disponibilité", tr: "Kullanılabilirlik durumu", tw: "可用性狀態",
@@ -94,19 +94,19 @@ pub(crate) fn header(drives: bool) -> &'static str {
 /// The cell text, worded as Windows Explorer words it (propsys.dll.mui, "Availability status").
 pub(crate) fn text(st: u8) -> &'static str {
     match st {
-        ONLINE => t!("Доступно: когда подключен к сети", "Available when online",
+        ONLINE => t!("Доступно: когда подключен к сети", "Available when online", id: "Tersedia saat online",
             ar: "متاح عند الاتصال بالإنترنت", ja: "オンライン時に使用可能", pt: "Disponível quando online",
             zh: "联机时可用", cs: "Dostupné po připojení k síti", es: "Disponible cuando esté en línea",
             de: "Verfügbar, wenn online", fr: "Disponible en ligne", tr: "Çevrimiçi olduğunda kullanılabilir",
             tw: "線上時可用", ko: "온라인일 때 사용 가능", uk: "Доступно, коли підключено до мережі",
             pl: "Dostępne po połączeniu z Internetem"),
-        LOCAL => t!("Доступно на этом устройстве", "Available on this device",
+        LOCAL => t!("Доступно на этом устройстве", "Available on this device", id: "Tersedia di perangkat ini",
             ar: "متاح على هذا الجهاز", ja: "このデバイスで使用可能", pt: "Disponível neste dispositivo",
             zh: "在此设备上可用", cs: "Dostupné na tomto zařízení", es: "Disponible en este dispositivo",
             de: "Auf diesem Gerät verfügbar", fr: "Disponible sur cet appareil", tr: "Bu cihazda kullanılabilir",
             tw: "在此裝置上可用", ko: "이 장치에서 사용 가능", uk: "Доступно на цьому пристрої",
             pl: "Dostępne na tym urządzeniu"),
-        ALWAYS => t!("Всегда доступно на этом устройстве", "Always available on this device",
+        ALWAYS => t!("Всегда доступно на этом устройстве", "Always available on this device", id: "Selalu tersedia di perangkat ini",
             ar: "متاح دائمًا على هذا الجهاز", ja: "このデバイスで常に使用可能", pt: "Sempre disponível neste dispositivo",
             zh: "始终在此设备上可用", cs: "Vždy dostupné na tomto zařízení", es: "Siempre disponible en este dispositivo",
             de: "Immer auf diesem Gerät verfügbar", fr: "Toujours disponible sur cet appareil",

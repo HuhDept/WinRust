@@ -45,7 +45,7 @@ pub(crate) fn changed_msg() -> u32 {
 pub(crate) fn label() -> &'static str {
     t!(
         "Тени подписей значков",
-        "Icon label drop shadows",
+        "Icon label drop shadows", id: "Bayangan label ikon",
         ja: "アイコン名のドロップ シャドウ",
         pt: "Sombras nos rótulos dos ícones",
         zh: "图标标签阴影",
