@@ -1,3 +1,5 @@
+"common_lib.end_confirm_label" = "Ptát se před ukončením souvisejících procesů"
+"common_lib.end_confirm_hint" = "Po vypnutí se bez varování ukončí i pomocné procesy. Můžete přijít o neuloženou práci."
 "common_lib.enable_developer_builds" = "Povolit vývojářské sestavení?"
 "common_lib.developer_builds_include_the_latest_chan" = "Vývojářská sestavení obsahují nejnovější změny z větve main před oficiálním vydáním."
 "common_lib.builds_may_be_unstable_or_contain_regres" = "Sestavení mohou být nestabilní nebo obsahovat regrese."
