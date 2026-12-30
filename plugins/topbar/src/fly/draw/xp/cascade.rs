@@ -357,11 +357,12 @@ unsafe fn paint_cascade_level(hw: HWND, depth: usize) {
 }
 
 unsafe fn paint_cascade_contents(dc: HDC, cr: RECT, depth: usize) {
-    let r = i18n::style::resolved_bar();
+    let r = i18n::style::resolved();
     let ext = &r.extended_palette;
     let bg = if r.light { rgb(255, 255, 255) } else { ext.window_client.to_colorref().raw() };
-    let fg = if r.light { rgb(0x1E, 0x1E, 0x1E) } else { ext.text_primary.to_colorref().raw() };
-    let sel_bg = if r.light { rgb(0x31, 0x6A, 0xC5) } else { ext.accent_ramp.base.to_colorref().raw() };
+    let fg = if r.light { rgb(0x00, 0x00, 0x00) } else { ext.text_primary.to_colorref().raw() };
+    let sel_bg = ext.accent_ramp.base.to_colorref().raw();
+    let sel_fg = ext.on_accent.to_colorref().raw();
     fill(dc, cr, ext.stroke_default.to_colorref().raw(), 0);
     fill(dc, inset(cr, 1), bg, 0);
 
@@ -378,7 +379,7 @@ unsafe fn paint_cascade_contents(dc: HDC, cr: RECT, depth: usize) {
             let rc = RECT { left: pad, top, right: cr.right - pad, bottom: top + item_h };
             let hi = hovered == Some(idx);
             if hi { fill(dc, rc, sel_bg, 0); }
-            let tc = if hi { rgb(255, 255, 255) } else { fg };
+            let tc = if hi { sel_fg } else { fg };
             match node {
                 CascadeNode::Folder { name, .. } => {
                     crate::fly::draw::classic_links::paint_link_icon(dc, RECT { left: rc.left + sc(4), top: rc.top, right: rc.left + sc(22), bottom: rc.bottom }, 0, tc);

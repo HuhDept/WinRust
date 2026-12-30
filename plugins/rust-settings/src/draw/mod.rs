@@ -78,23 +78,39 @@ pub(super) fn theme_from_resolved_with_custom(
         p.dim = controls_classic::flatten_rgba(ext.text_secondary, card);
     }
     let (card_rgba, fg_rgba) = (ColorRef::from_raw(card).to_rgba8(), ColorRef::from_raw(p.text).to_rgba8());
+    let (black, white_rgba) = (Rgba8::opaque(0, 0, 0), Rgba8::opaque(255, 255, 255));
     if contrast_ratio(fg_rgba, card_rgba) < 4.5 {
-        let (black, white) = (Rgba8::opaque(0, 0, 0), Rgba8::opaque(255, 255, 255));
-        p.text = if contrast_ratio(black, card_rgba) >= contrast_ratio(white, card_rgba) { black } else { white }.to_colorref().raw();
+        p.text = if contrast_ratio(black, card_rgba) >= contrast_ratio(white_rgba, card_rgba) { black } else { white_rgba }.to_colorref().raw();
     }
+    let dim_rgba = ColorRef::from_raw(p.dim).to_rgba8();
+    let bg_rgba = ColorRef::from_raw(p.bg).to_rgba8();
+    if custom_at(6).is_none() && (contrast_ratio(dim_rgba, card_rgba) < 4.5 || contrast_ratio(dim_rgba, bg_rgba) < 4.5) {
+        p.dim = mix(p.text, p.bg, 0.30);
+    }
+    let accent_rgba = ColorRef::from_raw(p.accent).to_rgba8();
+    let on_accent = if contrast_ratio(ext.on_accent, accent_rgba) >= 4.5 {
+        ext.on_accent.to_colorref().raw()
+    } else if contrast_ratio(white_rgba, accent_rgba) >= contrast_ratio(black, accent_rgba) {
+        rgb(255, 255, 255)
+    } else {
+        rgb(0, 0, 0)
+    };
     let use_aurora = aurora_on && r.era_variant.is_none() && custom_bg.is_none() && glass::use_aurora(r.backdrop, true);
     let white = rgb(255, 255, 255);
     let (good, warn, bad) = (winrust_common::style::GOOD, winrust_common::style::WARN, winrust_common::style::BAD);
     let square = r.corners == CornerMode::Square;
     if !use_aurora {
         let up = |t: f32| mix(p.bg, p.text, t);
+        let sep = custom_at(1).unwrap_or_else(|| {
+            if r.era_variant.is_some() { controls_classic::flatten_rgba(ext.divider, p.bg) } else { up(0.1) }
+        });
+        let hover = custom_at(2).unwrap_or_else(|| {
+            if r.era_variant.is_some() { controls_classic::flatten_rgba(ext.control_hover, card) } else { mix(card, p.text, 0.045) }
+        });
         return Theme {
-            bg: p.bg, card,
-            sep: custom_at(1).unwrap_or_else(|| if r.era_variant.is_some() { p.line } else { up(0.1) }),
-            hover: custom_at(2).unwrap_or_else(|| mix(card, p.text, 0.045)),
-            accent: p.accent, fg: p.text, dim: p.dim,
+            bg: p.bg, card, sep, hover, accent: p.accent, fg: p.text, dim: p.dim,
             off: custom_at(3).unwrap_or_else(|| up(0.2)),
-            square, glass: false, light: r.light, themed: false, online: None, good, warn, bad, on_accent: white,
+            square, glass: false, light: r.light, themed: false, online: None, good, warn, bad, on_accent,
         };
     }
     let bg = glass::solid_base_color(if r.light { rgb(220, 228, 242) } else { rgb(34, 40, 58) }, None);
@@ -107,7 +123,7 @@ pub(super) fn theme_from_resolved_with_custom(
         accent, fg: p.text,
         dim: custom_at(6).unwrap_or_else(|| mix(bg, p.text, 0.66)),
         off: custom_at(3).unwrap_or_else(|| mix(card, p.text, 0.22)),
-        square, glass: true, light: r.light, themed: false, online: None, good, warn, bad, on_accent: white,
+        square, glass: true, light: r.light, themed: false, online: None, good, warn, bad, on_accent,
     }
 }
 
@@ -228,7 +244,8 @@ pub(super) fn show_back(a: &App) -> bool {
 pub(super) fn back_rect(cw: i32, dpi: i32) -> RECT {
     let p = |v: i32| v * dpi / 96;
     let l = col(cw, dpi).0;
-    RECT { left: l - p(4), top: p(30), right: l + p(32), bottom: p(66) }
+    let (top, bot) = if chrome_classic::has_classic_titlebar(&winrust_common::style::resolved()) { (36, 70) } else { (30, 66) };
+    RECT { left: l - p(4), top: p(top), right: l + p(32), bottom: p(bot) }
 }
 
 /// Left and right end of a row's slider for a client width `cw`.

@@ -15,7 +15,7 @@ pub(in crate::fly::draw) unsafe fn paint_open_group(dc: HDC, w: i32, h: i32, app
         BUSY.set(true);
     }
     winrust_common::dwrite::flush_text_frame(); // the card covers the labels under it
-    let dim_a = (p * if i18n::style::resolved_bar().light { 70.0 } else { 145.0 }) as u32;
+    let dim_a = (p * if i18n::style::resolved().light { 70.0 } else { 145.0 }) as u32;
     fill_alpha(dc, r(1, 1, w - 1, h - 1), dim_a << 24, sc(16));
     let target = group_card_rect(w, h, members.len());
     let cur = lerp_rect(og.from, target, p);

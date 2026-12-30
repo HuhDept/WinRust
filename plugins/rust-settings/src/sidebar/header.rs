@@ -5,7 +5,12 @@ use super::*;
 /// Layout and both hit tests share the same rectangles, including the former gap.
 pub(super) fn header(dpi: i32, show_mini: bool) -> (RECT, Option<RECT>) {
     let p = |v: i32| v * dpi / 96;
-    let logo = RECT { left: p(16), top: p(16), right: p(if show_mini { SIDE - 66 } else { SIDE - 16 }), bottom: p(72) };
+    let (top, bot) = if crate::chrome_classic::has_classic_titlebar(&winrust_common::style::resolved()) {
+        (34, 86)
+    } else {
+        (16, 72)
+    };
+    let logo = RECT { left: p(16), top: p(top), right: p(if show_mini { SIDE - 66 } else { SIDE - 16 }), bottom: p(bot) };
     let button = show_mini.then(|| RECT { left: p(SIDE - 60), right: p(SIDE - 16), ..logo });
     (logo, button)
 }
