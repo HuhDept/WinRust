@@ -43,7 +43,16 @@ fn all_15_presets_without_overrides_match_legacy_bar_behavior_1_to_1() {
         assert_eq!(labeled, is_win7, "labels_of {s:?}");
 
         let logo = resolve_start_logo(0, r.start_logo);
-        assert_eq!(logo, if s == Style::Win7 { ResolvedStartLogo::Win7Orb } else { ResolvedStartLogo::Win11 }, "start_logo {s:?}");
+        let expected_logo = match r.start_logo {
+            StartLogoKind::Win11 => ResolvedStartLogo::Win11,
+            StartLogoKind::Win7Orb => ResolvedStartLogo::Win7Orb,
+            StartLogoKind::WinXpPill => ResolvedStartLogo::WinXpPill,
+            StartLogoKind::Win98Flag => ResolvedStartLogo::Win98Flag,
+            StartLogoKind::Mac => ResolvedStartLogo::Mac,
+            StartLogoKind::Terminal => ResolvedStartLogo::Terminal,
+            StartLogoKind::Minimal => ResolvedStartLogo::Minimal,
+        };
+        assert_eq!(logo, expected_logo, "start_logo {s:?}");
 
         let expected_tools = if is_win7 {
             ToolsPlacement::Win7Dropdown
