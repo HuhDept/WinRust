@@ -21,6 +21,7 @@ const ODS_FOCUS: u32 = 0x0010;
 const WM_DRAWITEM: u32 = 0x002B;
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const WM_MOUSEMOVE_MSG: u32 = 0x0200;
+const WM_ENSURE_VISIBLE: u32 = WM_APP + 1;
 
 #[repr(C)]
 struct DrawItemStruct {
@@ -129,6 +130,9 @@ unsafe extern "system" fn dlg_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
             }
             st.lo = Some(lo);
             SetFocus(GetDlgItem(h, st.spec.default_id));
+            if st.owner.is_null() {
+                PostMessageW(h, WM_ENSURE_VISIBLE, 0, 0);
+            }
             return 0;
         }
         let Some(st) = (GetWindowLongPtrW(h, GWLP_USERDATA) as *mut State).as_mut() else { return 0 };
@@ -154,6 +158,18 @@ unsafe extern "system" fn dlg_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                 GdipDeleteGraphics(g);
             }
             WM_CLOSE => { EndDialog(h, BTN_CANCEL as isize); }
+            WM_ENSURE_VISIBLE if st.owner.is_null() => {
+                if IsWindowVisible(h) == 0 {
+                    // Consume any inherited STARTUPINFO.wShowWindow (e.g. SW_HIDE) before forcing visibility.
+                    ShowWindow(h, SW_SHOWNORMAL);
+                    SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+                    SetForegroundWindow(h);
+                    let def = GetDlgItem(h, st.spec.default_id);
+                    if !def.is_null() { SetFocus(def); }
+                } else {
+                    SetForegroundWindow(h);
+                }
+            }
             WM_COMMAND if wp >> 16 == 0 => {
                 EndDialog(h, answer(wp as i32, GetDlgCtrlID(GetFocus()), st.spec.default_id) as isize);
             }

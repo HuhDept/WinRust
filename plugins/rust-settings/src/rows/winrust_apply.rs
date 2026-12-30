@@ -13,6 +13,15 @@ pub(super) enum ElevatedErr {
 
 /// Runs `exe` with `args_str` silently elevated (`runas` + `SW_HIDE`), distinguishing user cancel vs antivirus/missing exe.
 pub(super) fn run_elevated_hidden(exe: &std::path::Path, args_str: &str) -> Result<u32, ElevatedErr> {
+    run_elevated_with_show(exe, args_str, SW_HIDE)
+}
+
+/// Runs a GUI-subsystem `exe` elevated with `SW_SHOWNORMAL` so its confirmation dialog is not suppressed by `SW_HIDE`.
+pub(super) fn run_elevated_shown(exe: &std::path::Path, args_str: &str) -> Result<u32, ElevatedErr> {
+    run_elevated_with_show(exe, args_str, SW_SHOWNORMAL)
+}
+
+fn run_elevated_with_show(exe: &std::path::Path, args_str: &str, show: i32) -> Result<u32, ElevatedErr> {
     use windows_sys::Win32::{
         Foundation::GetLastError,
         System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
@@ -30,7 +39,7 @@ pub(super) fn run_elevated_hidden(exe: &std::path::Path, args_str: &str) -> Resu
     sei.lpVerb = verb.as_ptr();
     sei.lpFile = file.as_ptr();
     sei.lpParameters = args.as_ptr();
-    sei.nShow = SW_HIDE;
+    sei.nShow = show;
     if unsafe { ShellExecuteExW(&mut sei) } == 0 || sei.hProcess.is_null() {
         let err = unsafe { GetLastError() };
         return Err(match err {
