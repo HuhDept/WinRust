@@ -162,6 +162,9 @@ pub(super) fn footer_rect(w: i32, h: i32) -> RECT {
     RECT { left: sc(MARGIN), top: sc(h - FOOTER_H), right: sc(w - MARGIN), bottom: sc(h - FOOTER_PAD) }
 }
 
+/// Dark-blue premultiplied-alpha scrim (`rgba(14, 30, 52, 0.84)`) over the Win7 Aero backdrop.
+pub(crate) const WIN7_SCRIM: i18n::style::color::Rgba8 = i18n::style::color::Rgba8::new(14, 30, 52, 214);
+
 /// Maps the resolved theme to a Win7 Start `BackdropRequest` (Aero Glass vs Opaque).
 pub(super) fn win7_backdrop_request(r: &ResolvedTheme) -> BackdropRequest {
     match r.bar_surface {
@@ -171,6 +174,11 @@ pub(super) fn win7_backdrop_request(r: &ResolvedTheme) -> BackdropRequest {
         },
         _ => BackdropRequest::None,
     }
+}
+
+/// Returns `true` when the active Win7 Start menu requests a live DWM Aero Glass backdrop.
+pub(crate) fn uses_aero_backdrop() -> bool {
+    win7_backdrop_request(&i18n::style::resolved_bar()) != BackdropRequest::None
 }
 
 /// Pure rule: whether the Win7 Start left column shows the expanded All Programs list.
@@ -195,7 +203,7 @@ pub(crate) struct Win7StartPalette {
 pub(crate) fn win7_start_palette(r: &ResolvedTheme) -> Win7StartPalette {
     let ext = &r.extended_palette;
     if r.bar_surface == BarSurfaceKind::Win7Aero {
-        let frame_rgba = i18n::style::color::Rgba8::new(28, 52, 78, 225);
+        let frame_rgba = WIN7_SCRIM;
         return Win7StartPalette {
             frame_bg: frame_rgba.to_colorref().raw(),
             frame_rgba,
@@ -221,6 +229,24 @@ pub(crate) fn win7_start_palette(r: &ResolvedTheme) -> Win7StartPalette {
         right_fg: if r.light { rgb(0xFF, 0xFF, 0xFF) } else { ext.text_primary.to_colorref().raw() },
         right_dim: if r.light { rgb(0xDC, 0xEA, 0xF8) } else { mix(ext.text_primary.to_colorref().raw(), frame_bg, 0.25) },
     }
+}
+
+/// Fills a physical-pixel rectangle with a real-alpha GDI+ `SolidBrush` (preserving DWM backdrop alpha).
+pub(super) unsafe fn fill_rgba(dc: HDC, x: i32, y: i32, w: i32, h: i32, c: i18n::style::color::Rgba8, copy: bool) {
+    use windows_sys::Win32::Graphics::GdiPlus::{
+        CompositingModeSourceCopy, GdipCreateFromHDC, GdipCreateSolidFill, GdipDeleteBrush,
+        GdipDeleteGraphics, GdipFillRectangle, GdipSetCompositingMode, GpBrush,
+    };
+    let mut g = null_mut();
+    if GdipCreateFromHDC(dc, &mut g) != 0 || g.is_null() { return; }
+    if copy { GdipSetCompositingMode(g, CompositingModeSourceCopy); }
+    let argb = ((c.a as u32) << 24) | ((c.r as u32) << 16) | ((c.g as u32) << 8) | (c.b as u32);
+    let mut br = null_mut();
+    if GdipCreateSolidFill(argb, &mut br) == 0 && !br.is_null() {
+        GdipFillRectangle(g, br as *mut GpBrush, x as f32, y as f32, w as f32, h as f32);
+        GdipDeleteBrush(br as *mut GpBrush);
+    }
+    GdipDeleteGraphics(g);
 }
 
 /// Applies real OS Aero Glass (Tier 2) or Aero Opaque fallback (Tier 1/0) to the Win7 Start HWND.

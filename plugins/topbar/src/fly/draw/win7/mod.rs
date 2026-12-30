@@ -64,11 +64,12 @@ pub(crate) use layout::{
     all_programs_rect, confirm_rects, keyboard_rect, left_row, link_count, link_rect,
     list_end, max_scroll, power_menu_rect, power_menu_row, power_menu_rows, row_clip, rows_avail,
     search_rect, shutdown_arrow_rect, shutdown_main_rect, sync_backdrop, tool_rect, tools_size,
+    uses_aero_backdrop,
 };
 pub(crate) use paint::{paint_start_win7, paint_tools};
 #[cfg(test)]
 use layout::{
-    avatar_rect, footer_rect, rows_bottom, shutdown_rect, user_label_rect,
+    WIN7_SCRIM, avatar_rect, footer_rect, rows_bottom, shutdown_rect, user_label_rect,
     win7_start_palette,
 };
 
@@ -228,6 +229,18 @@ mod tests {
         assert!((1..5).contains(&n));
         let menu = power_menu_rect(WIN7_W, h, n);
         assert!(menu.top >= sc(TOP_MARGIN) && menu.bottom <= shutdown_rect(WIN7_W, h).top - sc(6));
+    }
+
+    #[test]
+    fn win7_scrim_over_pure_white_meets_contrast_targets() {
+        use i18n::style::color::{Rgba8, SrgbPremul8, contrast_ratio};
+        let white = Rgba8::opaque(0xFF, 0xFF, 0xFF);
+        let right_dim = Rgba8::opaque(0xDC, 0xEA, 0xF8);
+        let composited = SrgbPremul8::from_rgba(WIN7_SCRIM).over_opaque(white);
+        let white_ratio = contrast_ratio(white, composited);
+        let dim_ratio = contrast_ratio(right_dim, composited);
+        assert!(white_ratio >= 9.0, "white on Win7 scrim over #FFFFFF contrast {white_ratio:.2} < 9.0");
+        assert!(dim_ratio >= 7.5, "right_dim on Win7 scrim over #FFFFFF contrast {dim_ratio:.2} < 7.5");
     }
 
     #[test]

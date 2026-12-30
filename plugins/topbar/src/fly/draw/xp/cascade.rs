@@ -52,6 +52,12 @@ pub(crate) unsafe fn hide_all() {
     POOL.with_borrow(|p| for &hw in p { if !hw.is_null() && IsWindow(hw) != 0 { ShowWindow(hw, SW_HIDE); } });
 }
 
+/// Anchors the level-0 "All Programs" cascade popup to the right edge of the root Start window
+/// so it opens beside the Start menu and never overlaps the right column ("Log Off" / "Turn Off").
+pub(crate) const fn open_all_programs_anchor(root_rect: PhysRect, btn_rect: PhysRect) -> PhysRect {
+    PhysRect { left: root_rect.left, top: btn_rect.top, right: root_rect.right, bottom: btn_rect.bottom }
+}
+
 /// Opens level 0 ("All Programs") anchored to `anchor_client` in `root` strictly from in-memory `APPS`.
 pub(crate) unsafe fn open_all_programs(root: HWND, anchor_client: RECT) {
     if root.is_null() { return; }
@@ -60,7 +66,14 @@ pub(crate) unsafe fn open_all_programs(root: HWND, anchor_client: RECT) {
     let (mut tl, mut br) = (POINT { x: anchor_client.left, y: anchor_client.top }, POINT { x: anchor_client.right, y: anchor_client.bottom });
     ClientToScreen(root, &mut tl);
     ClientToScreen(root, &mut br);
-    open_level_nodes(root, 0, 0, PhysRect { left: tl.x, top: tl.y, right: br.x, bottom: br.y }, nodes, false);
+    let btn_rect = PhysRect { left: tl.x, top: tl.y, right: br.x, bottom: br.y };
+    let mut wr: RECT = zeroed();
+    let anchor = if GetWindowRect(root, &mut wr) != 0 {
+        open_all_programs_anchor(PhysRect { left: wr.left, top: wr.top, right: wr.right, bottom: wr.bottom }, btn_rect)
+    } else {
+        btn_rect
+    };
+    open_level_nodes(root, 0, 0, anchor, nodes, false);
 }
 
 pub(crate) unsafe fn on_root_key(vk: u16) -> bool {
@@ -169,17 +182,17 @@ unsafe extern "system" fn cascade_proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARA
         WM_ERASEBKGND => 1,
         WM_PAINT => { if let Some(d) = depth_of(hw) { paint_cascade_level(hw, d); } 0 }
         WM_MOUSEMOVE => { if let Some(d) = depth_of(hw) { on_cascade_move(hw, d, lp); } 0 }
+        WM_MOUSELEAVE => {
+            if let Some(d) = depth_of(hw) && STATE.with_borrow_mut(|st| st.level_mut(d).is_some_and(|l| l.hovered.take().is_some())) { repaint_level(d); }
+            0
+        }
         WM_LBUTTONUP => {
-            if let Some(d) = depth_of(hw) {
-                if let Some(sel) = STATE.with_borrow(|st| st.levels().get(d).and_then(|l| l.hovered)) { activate_item(d, sel); }
-            }
+            if let Some(d) = depth_of(hw) && let Some(sel) = STATE.with_borrow(|st| st.levels().get(d).and_then(|l| l.hovered)) { activate_item(d, sel); }
             0
         }
         WM_MOUSEWHEEL => {
             if let Some(d) = depth_of(hw) {
-                let delta = (wp >> 16) as i16;
-                let total = LEVEL_ITEMS.with_borrow(|li| li.get(d).map_or(0, Vec::len));
-                let item_h = sc(ITEM_H_DIP).max(18);
+                let (delta, total, item_h) = ((wp >> 16) as i16, LEVEL_ITEMS.with_borrow(|li| li.get(d).map_or(0, Vec::len)), sc(ITEM_H_DIP).max(18));
                 let changed = STATE.with_borrow_mut(|st| {
                     let Some(l) = st.level_mut(d) else { return false };
                     if !l.needs_scroll { return false; }
@@ -198,34 +211,27 @@ unsafe extern "system" fn cascade_proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARA
 }
 
 unsafe fn on_cascade_move(hw: HWND, depth: usize, lp: LPARAM) {
+    let mut track = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hw, dwHoverTime: 0 };
+    TrackMouseEvent(&mut track);
     let y = ((lp >> 16) & 0xFFFF) as u16 as i16 as i32;
     let mut pt = POINT { x: (lp & 0xFFFF) as u16 as i16 as i32, y };
     ClientToScreen(hw, &mut pt);
-    let phys = PhysPoint { x: pt.x, y: pt.y };
-    let now = now_ms();
+    let (phys, now) = (PhysPoint { x: pt.x, y: pt.y }, now_ms());
     if STATE.with_borrow(|st| st.depth() > depth + 1 && st.should_delay_sibling(phys, now)) { return; }
     let (item_h, pad) = (sc(ITEM_H_DIP).max(18), sc(PAD_DIP));
-    let (scroll, prev_hover, prev_depth) = STATE.with_borrow(|st| {
-        let l = st.levels().get(depth);
-        (l.map_or(0, |x| x.scroll_offset), l.and_then(|x| x.hovered), st.depth())
-    });
+    let (scroll, prev_hover, prev_depth) = STATE.with_borrow(|st| { let l = st.levels().get(depth); (l.map_or(0, |x| x.scroll_offset), l.and_then(|x| x.hovered), st.depth()) });
     let total = LEVEL_ITEMS.with_borrow(|li| li.get(depth).map_or(0, Vec::len));
     let idx = ((y - pad) / item_h).max(0) as usize + scroll;
     let next_hover = (idx < total).then_some(idx);
-    let is_folder = next_hover.is_some_and(|i| {
-        LEVEL_ITEMS.with_borrow(|li| li.get(depth).and_then(|v| v.get(i)).is_some_and(|n| matches!(n, CascadeNode::Folder { .. })))
-    });
+    let is_folder = next_hover.is_some_and(|i| LEVEL_ITEMS.with_borrow(|li| li.get(depth).and_then(|v| v.get(i)).is_some_and(|n| matches!(n, CascadeNode::Folder { .. }))));
     let next_depth = if is_folder { prev_depth.max(depth + 2) } else { (depth + 1).min(prev_depth) };
     if !should_repaint_cascade(prev_hover, next_hover, prev_depth, next_depth) { return; }
-    STATE.with_borrow_mut(|st| {
-        if let Some(l) = st.level_mut(depth) { l.hovered = next_hover; }
-    });
+    STATE.with_borrow_mut(|st| { if let Some(l) = st.level_mut(depth) { l.hovered = next_hover; } });
     repaint_level(depth);
     if let Some(i) = next_hover && is_folder {
         open_child_from_level(depth, i);
         if let Some(child_lvl) = STATE.with_borrow(|st| st.levels().get(depth + 1).copied()) {
-            let policy = i18n::style::resolved_bar().motion;
-            let tri = SafeTriangle::from_policy(phys, child_lvl.rect, child_lvl.open_left, now, &policy);
+            let tri = SafeTriangle::from_policy(phys, child_lvl.rect, child_lvl.open_left, now, &i18n::style::resolved_bar().motion);
             STATE.with_borrow_mut(|st| st.set_triangle(Some(tri)));
         }
     } else if prev_depth > depth + 1 {
@@ -235,9 +241,8 @@ unsafe fn on_cascade_move(hw: HWND, depth: usize, lp: LPARAM) {
 }
 
 unsafe fn paint_cascade_level(hw: HWND, depth: usize) {
-    let mut ps: PAINTSTRUCT = zeroed();
+    let (mut ps, mut cr): (PAINTSTRUCT, RECT) = (zeroed(), zeroed());
     let wdc = BeginPaint(hw, &mut ps);
-    let mut cr: RECT = zeroed();
     GetClientRect(hw, &mut cr);
     let (w, h) = (cr.right - cr.left, cr.bottom - cr.top);
     if w <= 0 || h <= 0 { EndPaint(hw, &ps); return; }
@@ -296,6 +301,18 @@ unsafe fn paint_cascade_contents(dc: HDC, cr: RECT, depth: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn open_all_programs_anchor_uses_root_right_edge() {
+        let root = PhysRect { left: 0, top: 400, right: 380, bottom: 860 };
+        let btn = PhysRect { left: 10, top: 790, right: 190, bottom: 818 };
+        let anchor = open_all_programs_anchor(root, btn);
+        assert_eq!(anchor.right, root.right);
+        assert_eq!(anchor.left, root.left);
+        assert_eq!((anchor.top, anchor.bottom), (btn.top, btn.bottom));
+        let (popup, _) = place_cascade_popup(anchor, (216, 200), PhysRect { left: 0, top: 0, right: 1920, bottom: 1040 }, false);
+        assert!(popup.left >= root.right - 2, "cascade popup must open beside root, never over right column");
+    }
 
     #[test]
     fn should_repaint_cascade_only_when_hover_or_depth_changes() {

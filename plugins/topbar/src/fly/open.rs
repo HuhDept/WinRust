@@ -144,8 +144,10 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         let class = wide("topbar_fly");
         // the macOS style: glass, so not layered (DWM blurs only behind plain windows), and no fade: it is there at once
         let glass = fly_glass(k);
+        // Win7 Aero Start uses a live DWM backdrop + premultiplied scrim: skip LWA_ALPHA so white left pane stays crisp.
+        let win7_aero = k == Kind::Start && crate::start_win7() && win7::uses_aero_backdrop();
         // with Windows' animation effects off the flyout is there opaque at its place at once
-        let animate = !glass && winrust_common::motion::enabled();
+        let animate = !glass && !win7_aero && winrust_common::motion::enabled();
         // Compute geometry and create the flyout in PER_MONITOR_AWARE_V2 at the main bar monitor's live DPI:
         // topbar is system-DPI-aware, so after a live display-scale change barmon::rect() is virtualized while
         // the flyout window itself runs in physical pixels at the new DPI.
@@ -183,7 +185,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             } else {
                 (bar_top_y - if w7 { 0 } else { sc(8) } - h).max(mt + sc(8))
             };
-            let hw = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | if glass { 0 } else { WS_EX_LAYERED }, class.as_ptr(), null(), WS_POPUP, x, if animate { fy + sc(14) } else { fy }, w, h, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+            let hw = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | if glass || win7_aero { 0 } else { WS_EX_LAYERED }, class.as_ptr(), null(), WS_POPUP, x, if animate { fy + sc(14) } else { fy }, w, h, null_mut(), null_mut(), GetModuleHandleW(null()), null());
             if hw.is_null() { return null_mut(); }
             if quiet {
                 // nothing of it is on screen: the pointer and its wheel go to what is under it
@@ -191,7 +193,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             }
             if glass {
                 crate::mac_glass(hw); // also tells Windows not to round the window: the glass has its own corners
-            } else {
+            } else if !win7_aero {
                 SetLayeredWindowAttributes(hw, 0, if animate { 0 } else { crate::paint::atmosphere::fade(1.0) }, LWA_ALPHA); // starts invisible, anim_step fades it in
             }
             if k == Kind::Start {
