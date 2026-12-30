@@ -93,27 +93,3 @@ pub unsafe fn draw_runs(dc: HDC, bounds: RECT, runs: &[Run]) -> bool {
         true
     })
 }
-
-/// Width and pixel-snapped baseline of a vertically centered single line.
-/// Use the same optical face and alignment as draw_runs.
-pub fn measure_line(text: &str, face: &str, weight: i32, px: i32, height: i32) -> Option<(i32, i32)> {
-    use windows::Win32::Graphics::DirectWrite::DWRITE_LINE_METRICS;
-    use windows_sys::Win32::Graphics::Gdi::{DT_SINGLELINE, DT_VCENTER, DT_END_ELLIPSIS};
-    let spec = FontSpec { face: face.to_string(), px: px.max(1), weight, italic: false };
-    let flags = parse_flags(DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-    let utf16: Vec<u16> = text.encode_utf16().collect();
-    with_engine(|slot| {
-        let eng = slot.as_mut()?;
-        let fmt = unsafe { eng.format(FormatKey::new(spec, flags)) }?.clone();
-        let layout = unsafe { eng.dw.CreateTextLayout(&utf16, &fmt, 100_000.0, height as f32) }.ok()?;
-        let mut metrics = DWRITE_TEXT_METRICS::default();
-        let mut lines = [DWRITE_LINE_METRICS::default()];
-        let mut count = 0;
-        unsafe {
-            layout.GetMetrics(&mut metrics).ok()?;
-            layout.GetLineMetrics(Some(&mut lines), &mut count).ok()?;
-        }
-        let baseline = (metrics.top + lines[0].baseline).round() as i32;
-        Some((metrics.widthIncludingTrailingWhitespace.ceil() as i32, baseline))
-    })
-}
