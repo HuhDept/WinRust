@@ -3,7 +3,7 @@
 
 use super::*;
 use super::hit::metro_pin_count;
-use super::layout::{AllAppsNode, fallback_tile_cap, layout_all_apps, layout_tiles, side_margin};
+use super::layout::{AllAppsNode, fallback_tile_cap, layout_all_apps, side_margin, tile_rects};
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn paint_tiles_body(
@@ -30,20 +30,21 @@ pub(super) unsafe fn paint_tiles_body(
         text(dc, tr!("topbar.nothing_here_yet_4"), r(m, vp_top + 12, w - m, vp_top + 48), mp.dim, DT_LEFT);
         return;
     }
-    let (tiles, _) = layout_tiles(w, count, is_pin);
+    let m = side_margin(w);
+    let (tiles, _) = tile_rects(w, count, is_pin);
     let px = sc(36);
     let white = METRO_TEXT;
-    for t in tiles {
-        let shifted = t.rc.shifted_y(vp_top - sy);
+    for (i, rc) in tiles.iter().enumerate() {
+        let shifted = rc.shifted_y(vp_top - sy);
         if shifted.clip_y(vp_top, vp_bot).is_none() {
             continue;
         }
         let rc = shifted.to_phys();
-        let act = if t.is_pin { Act::PinItem(t.index) } else { Act::App(t.index) };
+        let act = if is_pin { Act::PinItem(i) } else { Act::App(i) };
         let is_hot = over == Some(act);
-        let is_sel = chosen && sel == t.slot;
-        if t.is_pin {
-            let Some(item) = pin_items.get(t.index) else { continue };
+        let is_sel = chosen && sel == i;
+        if is_pin {
+            let Some(item) = pin_items.get(i) else { continue };
             let seed = match item {
                 crate::start_pins::StartItem::App(path) => path.as_str(),
                 crate::start_pins::StartItem::Group { name, .. } => name.as_str(),
@@ -67,7 +68,7 @@ pub(super) unsafe fn paint_tiles_body(
                 }
             }
         } else {
-            let Some(app) = f.get(t.index).and_then(|&ai| apps.get(ai)) else { continue };
+            let Some(app) = f.get(i).and_then(|&ai| apps.get(ai)) else { continue };
             let grad = tile_gradient(&app.path_str, mp.accent);
             draw_metro_tile_frame(dc, rc, grad, is_hot, is_sel);
             let ic = cached_icon(&app.path, px);

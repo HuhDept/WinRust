@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::mac::draw_icon;
+use crate::fly::tiles_engine::{FlowAxis, TileSize, pack_tiles};
 use winrust_common::style::Pal;
 
 /// Panel logical dimensions (px).
@@ -41,6 +42,29 @@ thread_local! {
     static ALL_APPS: Cell<bool> = const { Cell::new(false) };
     static SEARCH_OPEN: Cell<bool> = const { Cell::new(false) };
     static SCREEN_LOGICAL: Cell<(i32, i32)> = const { Cell::new((0, 0)) };
+    static CUSTOM_SIZES: std::cell::RefCell<std::collections::HashMap<usize, TileSize>> =
+        const { std::cell::RefCell::new(std::collections::HashMap::new()) };
+}
+
+/// Custom Live Tile size override for tile `i`, if the user resized it (Small/Medium/Wide/Large).
+pub(crate) fn custom_tile_size(i: usize) -> Option<TileSize> {
+    CUSTOM_SIZES.with(|m| m.borrow().get(&i).copied())
+}
+
+/// Sets (`Some`) or clears (`None`) a tile's size override and repaints an open Start.
+#[allow(dead_code)] // wired to the tiles' context menu in the next phase
+pub(crate) fn set_custom_tile_size(i: usize, s: Option<TileSize>) {
+    CUSTOM_SIZES.with(|m| match s {
+        Some(s) => {
+            m.borrow_mut().insert(i, s);
+        }
+        None => {
+            m.borrow_mut().remove(&i);
+        }
+    });
+    if crate::fly::is_open(crate::fly::Kind::Start) {
+        unsafe { crate::fly::invalidate() };
+    }
 }
 
 pub(crate) fn reset_state() {
@@ -179,7 +203,7 @@ mod paint_body;
 
 pub(crate) use hit::{metro_activate_sel, metro_item_count, metro_max_scroll, metro_move_sel, metro_pin_count};
 pub(in crate::fly) use hit::metro_rects;
-pub(crate) use layout::{power_menu_rows, viewport_bottom, viewport_top};
+pub(crate) use layout::{custom_tile_sizes, power_menu_rows, viewport_bottom, viewport_top};
 pub(crate) use paint::paint_start_metro;
 
 #[cfg(test)]

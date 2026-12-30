@@ -16,6 +16,7 @@ mod calendar;
 mod cal_clock;
 mod quick_time;
 mod tiles;
+mod tiles_engine;
 pub(crate) mod menus; // the bar's right-click menu; its labels are shown in the settings' Bar menu page too
 mod admin;
 mod uninstall;
