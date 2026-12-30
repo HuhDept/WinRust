@@ -493,6 +493,7 @@
 "rust_search.run_ctrl_shift_as_administrator" = "↵ ejecutar     Ctrl+Shift+↵ como administrador     Tab completar     Esc cerrar"
 "rust_search.type_the_new_name_rename" = "Escribe el nombre nuevo     ↵ cambiar nombre     Esc cancelar"
 "rust_search.recent" = "Recientes"
+"rust_search.clear_history" = "Borrar historial"
 "rust_search.remove_from_start" = "Quitar de Inicio"
 "rust_search.unpin_from_search" = "Dejar de fijar en la búsqueda"
 "rust_search.select_open_ctrl_folder_menu" = "{}/{} seleccionar     ↵ abrir     Ctrl+↵ carpeta     {} menú     Esc cerrar{}"

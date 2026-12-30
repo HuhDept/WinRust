@@ -480,6 +480,7 @@
 "rust_search.run_ctrl_shift_as_administrator" = "↵ 运行     Ctrl+Shift+↵ 以管理员身份运行     Tab 补全     Esc 关闭"
 "rust_search.type_the_new_name_rename" = "新名称     ↵ 重命名     Esc 取消"
 "rust_search.recent" = "最近打开"
+"rust_search.clear_history" = "清除历史记录"
 "rust_search.remove_from_start" = "从开始菜单移除"
 "rust_search.unpin_from_search" = "取消搜索置顶"
 "rust_search.select_open_ctrl_folder_menu" = "{}/{} 选择     ↵ 打开     Ctrl+↵ 文件夹     {} 菜单     Esc 关闭{}"

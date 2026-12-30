@@ -458,6 +458,7 @@
 "rust_search.run_ctrl_shift_as_administrator" = "↵ تشغيل     Ctrl+Shift+↵ كمسؤول     Tab إكمال     Esc إغلاق"
 "rust_search.type_the_new_name_rename" = "اكتب الاسم الجديد     ↵ إعادة التسمية     Esc إلغاء"
 "rust_search.recent" = "الأخيرة"
+"rust_search.clear_history" = "مسح السجل"
 "rust_search.remove_from_start" = "الإزالة من ابدأ"
 "rust_search.unpin_from_search" = "إلغاء التثبيت من البحث"
 "rust_search.select_open_ctrl_folder_menu" = "{}/{} تحديد     ↵ فتح     Ctrl+↵ مجلد     {} للقائمة     Esc إغلاق{}"

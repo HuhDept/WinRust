@@ -114,6 +114,8 @@
 "rust_search.a_name_cannot_be_empty" = "Název nesmí být prázdný ani obsahovat \\ / : * ? \" < > |"
 "rust_search.cannot_rename" = "Nelze přejmenovat"
 "rust_search.cannot_delete" = "Nelze odstranit"
+"rust_search.recent" = "Nedávné"
+"rust_search.clear_history" = "Vymazat historii"
 "rust_search.cannot_run_powershell" = "Nelze spustit PowerShell: {e}"
 "rust_search.cannot_determine_your_sid_from" = "Nelze určit SID uživatele z: {who}"
 "rust_search.no_fixed_ntfs_or_refs" = "Nenalezen žádný pevný disk NTFS ani ReFS"

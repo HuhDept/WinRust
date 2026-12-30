@@ -1,7 +1,7 @@
 //! What the search remembers: the words searched before stand over the text, the files opened before under it. One button
 //! forgets them all.
 use crate::*;
-use winrust_common::{Lang, shortcuts};
+use winrust_common::{Lang, locales, shortcuts};
 
 // logical pixels
 pub(crate) const ROW: i32 = 38;
@@ -17,23 +17,7 @@ pub(crate) fn height(s: &St) -> i32 {
 }
 
 fn label(lang: Lang) -> &'static str {
-    match lang {
-        Lang::Ru => "Очистить историю",
-        Lang::Ja => "履歴を消去",
-        Lang::Pt => "Limpar histórico",
-        Lang::Zh => "清除历史记录",
-        Lang::Cs => "Vymazat historii",
-        Lang::Es => "Borrar historial",
-        Lang::De => "Verlauf löschen",
-        Lang::Fr => "Effacer l’historique",
-        Lang::Tr => "Geçmişi temizle",
-        Lang::ZhTw => "清除歷程記錄",
-        Lang::Ko => "기록 지우기",
-        Lang::Uk => "Очистити історію",
-        Lang::Ar => "مسح السجل",
-        Lang::Pl => "Wyczyść historię",
-        _ => "Clear history",
-    }
+    locales::lookup(lang, locales::Key::RustSearchClearHistory)
 }
 
 /// Where the button begins, in logical pixels. Chinese, Japanese and Korean letters are twice as wide as the others.
@@ -111,7 +95,7 @@ fn forget(s: &mut St) {
 
 pub(crate) unsafe fn draw(dc: HDC, v: &View) {
     if let Some(r) = v.files {
-        text(dc, v.fonts[F_PATH], c_dim(), r, winrust_common::t!("Недавние", "Recent", cs: "Nedávné", ar: "الأخيرة", ja: "最近", pt: "Recentes", zh: "最近打开", es: "Recientes", de: "Zuletzt geöffnet", fr: "Récents", tr: "Son kullanılanlar", tw: "最近開啟", ko: "최근 항목", uk: "Нещодавні", pl: "Ostatnie"), DT_SINGLELINE | DT_VCENTER);
+        text(dc, v.fonts[F_PATH], c_dim(), r, winrust_common::tr!("rust_search.recent"), DT_SINGLELINE | DT_VCENTER);
     }
     let Some(r) = v.clear else { return };
     text(dc, v.fonts[F_PATH], c_accent(), r, label(winrust_common::lang!()), DT_SINGLELINE | DT_VCENTER | DT_RIGHT | DT_END_ELLIPSIS);
@@ -170,6 +154,7 @@ mod tests {
             Lang::En, Lang::Ru, Lang::Ja, Lang::Pt, Lang::Zh, Lang::Cs, Lang::Es, Lang::De, Lang::Fr, Lang::Tr, Lang::ZhTw, Lang::Ko, Lang::Uk, Lang::Ar, Lang::Pl,
         ] {
             assert!((400..W - PAD - 60).contains(&left(lang)) && left(lang) >= 14 + 6 * 80, "{lang:?}: {}", left(lang));
+            assert!(lang == Lang::En || label(lang) != label(Lang::En), "{lang:?} has no text of its own");
         }
     }
 

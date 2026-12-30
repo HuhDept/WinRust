@@ -379,6 +379,7 @@
 "rust_search.run_ctrl_shift_as_administrator" = "↵ çalıştır     Ctrl+Shift+↵ yönetici olarak     Tab tamamla     Esc kapat"
 "rust_search.type_the_new_name_rename" = "Yeni adı yaz     ↵ yeniden adlandır     Esc iptal"
 "rust_search.recent" = "Son kullanılanlar"
+"rust_search.clear_history" = "Geçmişi temizle"
 "rust_search.remove_from_start" = "Başlat'tan kaldır"
 "rust_search.unpin_from_search" = "Aramadaki sabitlemeyi kaldır"
 "rust_search.select_open_ctrl_folder_menu" = "{}/{} seç     ↵ aç     Ctrl+↵ klasör     {} menüsü     Esc kapat{}"
