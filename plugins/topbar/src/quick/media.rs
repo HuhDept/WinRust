@@ -28,6 +28,7 @@ use windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackSt
 
 mod art;
 mod bridge;
+mod fallback;
 mod session;
 pub(crate) use art::{ART, ART_DATA};
 pub(crate) use bridge::command_line;
@@ -279,6 +280,9 @@ pub fn media(cmd: u8) {
         let mut handled = selected.or_else(session).is_some_and(|s| run_session_cmd(&s, cmd));
         if !handled && winrust_common::launch::elevated() && winrust_common::launch::has_session_user_token() {
             handled = bridge::run_media_cmd(cmd) == Some(true);
+        }
+        if !handled {
+            handled = fallback::send_media_command(cmd);
         }
         if handled {
             std::thread::sleep(std::time::Duration::from_millis(300)); // the player needs a moment to report the new track
