@@ -145,7 +145,11 @@ pub(crate) fn show_labels() -> bool {
 /// The same for a bar on the second monitors, which draws vertical rows too: `Titles` and the wide side bar
 /// keep their labels there, `Icons` stays icon-only.
 pub(crate) fn bar_labels() -> bool {
-    labels_of(button_mode(), i18n::style::resolved_bar().label_combine, side_titles(), vert())
+    let r = i18n::style::resolved_bar();
+    if !vert() && r.taskbar_apps_style == TaskbarAppsStyle::WideTextButtons && button_mode() != ButtonMode::Icons {
+        return true;
+    }
+    labels_of(button_mode(), r.label_combine, side_titles(), vert())
 }
 
 /// The width the show-desktop strip at the bar's right end takes in logical px (12 like Windows 7's own).

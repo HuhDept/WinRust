@@ -257,6 +257,7 @@ pub fn resolve_with_ctx(
         start_logo: pick_copy(preset.start.logo, saved.start_logo, user.start_logo),
         start_pill_show_text: pick_copy(preset.start.start_pill_show_text, saved.start_pill_show_text, user.start_pill_show_text),
         start_orb_protrude: pick_copy(preset.start.start_orb_protrude, saved.start_orb_protrude, user.start_orb_protrude),
+        start_button_hot_corner: pick_copy(preset.start.start_button_hot_corner, saved.start_button_hot_corner, user.start_button_hot_corner),
         show_favorites: pick_copy(preset.start.show_favorites, saved.show_favorites, user.show_favorites),
         show_recent: pick_copy(preset.start.show_recent, saved.show_recent, user.show_recent),
         show_links: pick_copy(preset.start.show_links, saved.show_links, user.show_links),
@@ -351,6 +352,7 @@ mod tests {
                     allow_app_light_dark_toggle: Some(flag),
                     start_pill_show_text: Some(flag),
                     start_orb_protrude: Some(flag),
+                    start_button_hot_corner: Some(flag),
                     ..Default::default()
                 };
                 let r = resolve(s, &empty, &u, !flag);
@@ -361,9 +363,11 @@ mod tests {
                 assert_eq!(r.allow_app_light_dark_toggle, flag, "allow_app_light_dark_toggle {s:?}");
                 assert_eq!(r.start_pill_show_text, flag, "start_pill_show_text {s:?}");
                 assert_eq!(r.start_orb_protrude, flag, "start_orb_protrude {s:?}");
+                assert_eq!(r.start_button_hot_corner, flag, "start_button_hot_corner {s:?}");
             }
             for logo in [
                 StartLogoKind::Win11,
+                StartLogoKind::Win8Perspective,
                 StartLogoKind::Win7Orb,
                 StartLogoKind::WinXpPill,
                 StartLogoKind::Win98Flag,

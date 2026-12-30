@@ -89,7 +89,7 @@ pub use overrides_io::{
     user_overrides,
 };
 pub use palette::{
-    BAD, COLOR_NAMES, GOOD, MAC_LIGHT, PALS, Pal, WARN, card, custom_colors, icon_ink, mix, on_accent, pal,
+    BAD, COLOR_NAMES, GOOD, MAC_LIGHT, PALS, Pal, WARN, bar_icon_ink, bar_pal, card, custom_colors, icon_ink, mix, on_accent, pal,
     reset_custom, rgb, set_custom_color, try_reset_custom, try_set_custom_color,
 };
 pub use presets::preset_for;
@@ -704,12 +704,7 @@ mod tests {
             assert!(ext_text_bg >= 4.5, "{s:?} ext text/bg = {ext_text_bg:.2}");
 
             let tb_ratio = if p.taskbar_bg.a < 255 {
-                if r.era_variant == Some(EraVariant::Win7AeroGlass) {
-                    let glow_bg = SrgbPremul8::from_rgba(Rgba8::new(255, 255, 255, 204)).over_opaque(p.taskbar_bg.with_alpha(255));
-                    contrast_ratio(p.taskbar_fg, glow_bg)
-                } else {
-                    worst_case_on_material(p.taskbar_fg, p.taskbar_bg, p.taskbar_bg.a as f32 / 255.0)
-                }
+                worst_case_on_material(p.taskbar_fg, p.taskbar_bg, p.taskbar_bg.a as f32 / 255.0)
             } else {
                 contrast_ratio(p.taskbar_fg, p.taskbar_bg)
             };
@@ -753,10 +748,20 @@ mod tests {
         assert_eq!(xp_bar.extended_palette.taskbar_systray_bg, Rgba8::opaque(0x14, 0xA5, 0xF4));
         assert_eq!(xp_bar.extended_palette.taskbar_start_btn_bg, Rgba8::opaque(0x31, 0xA4, 0x31));
 
-        // 6. Win7Classic: Aero Glass + AeroBalances + TextGlowSize=15 + Tier 1 fallback to Aero Opaque.
+        // 6. Win7Classic: Aero Glass Superbar (dark translucent glass, IconOnly, Win7Orb) + Tier 1 fallback.
         let w7 = resolve(Style::Win7Classic, &empty, &empty, true);
+        let w7_bar = project_bar_palette(w7.clone());
         assert_eq!(w7.bar_surface, BarSurfaceKind::Win7Aero);
         assert_eq!(w7.window_chrome, ChromeKind::Win7Gloss);
+        assert_eq!(w7.taskbar_apps_style, TaskbarAppsStyle::IconOnly);
+        assert_eq!(w7.label_combine, LabelCombineMode::Icons);
+        assert_eq!(w7.start_logo, StartLogoKind::Win7Orb);
+        assert!(w7.bar_opacity < 100, "Win7Classic must be translucent Aero Glass");
+        assert_eq!(w7.extended_palette.taskbar_bg, Rgba8::new(28, 52, 78, 205));
+        assert_eq!(w7.extended_palette.taskbar_fg, Rgba8::opaque(255, 255, 255));
+        assert_eq!(w7_bar.pal.bg, rgb(28, 52, 78));
+        assert_eq!(w7_bar.pal.text, rgb(255, 255, 255));
+        assert!(!w7_bar.light);
         assert_eq!(w7.geometry.caption_btn_std_dip, (29, 20));
         assert_eq!(w7.geometry.caption_btn_close_dip, (48, 20));
         assert_eq!(w7.geometry.taskbar_normal_dip, 40);

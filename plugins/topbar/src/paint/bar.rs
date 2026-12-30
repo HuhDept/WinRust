@@ -100,10 +100,12 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
     let dragging = if lent { None } else { BUTTON_DRAG.with_borrow(|d| d.as_ref().filter(|d| d.moved).map(|d| (d.button.clone(), d.cur_x - d.grab))) };
     let pv = if lent { NONE } else { thumbs::pv_hot_on(BAR.load(Relaxed) as HWND) };
     let hot = if dragging.is_some() { -1 } else if pv != NONE { pv } else { HOT.get() };
-    let active_bg = mix(pal().active, pal().accent, 0.12); // the focused app's button: a hint of the accent, not plain grey
+    let bp = i18n::style::bar_pal();
+    let active_bg = mix(bp.active, bp.accent, 0.12); // the focused app's button: a hint of the accent, not plain grey
     let rad = bar_btn_rad();
     let resolved_bar = i18n::style::resolved_bar();
     let win98 = resolved_bar.bar_surface == i18n::style::BarSurfaceKind::Win98Bevel;
+    let xp_luna = super::xp_bar::luna_variant_for(resolved_bar.era_variant).is_some();
     let xp_wide = xp_wide_apps();
     let mark_gap = bar_mark_gap();
 
@@ -140,16 +142,25 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
             let (iscale, th) = if lifted { (1.0, 1.0) } else if i == 0 { icon_scale(0, hot_here) } else { dock_scale(i as i32, hot, n as i32) };
             let (ta, tp) = (hv(2000 + i as i32, act), press_t(i as i32));
             if i == 0 {
+                let hot_corner = is_start_hot_corner();
+                let revealed = start_hot_corner_revealed(hot_corner, hot == 0 || th > 0.01, fly::is_open(fly::Kind::Start));
+                if !revealed {
+                    continue;
+                }
                 let start_r = if is_xp_start_pill() {
                     RECT { left: x, top: 0, right: x + bw, bottom: h }
+                } else if hot_corner {
+                    RECT { left: 0, top: 0, right: bw.max(sc(40)), bottom: h }
                 } else if is_win7_start_orb() {
                     r
                 } else {
                     let edge = bar_edge();
                     grow_rect_from_edge(r, cap_scale(r, iscale, edge, cr.right, h), edge)
                 };
-                if !is_xp_start_pill() && !is_win7_start_orb() && (th > 0.01 || ta > 0.01 || tp > 0.0 || win98) {
-                    fill(dc, r, mix(mix(mix(pal().bg, pal().hover, th), active_bg, ta), pal().accent, 0.5 * tp), rad);
+                if hot_corner {
+                    fill(dc, start_r, rgb(0x1E, 0x24, 0x2B), 0);
+                } else if !is_xp_start_pill() && !is_win7_start_orb() && (th > 0.01 || ta > 0.01 || tp > 0.0 || (win98 && !xp_luna)) {
+                    fill(dc, r, mix(mix(mix(bp.bg, bp.hover, th), active_bg, ta), bp.accent, 0.5 * tp), rad);
                 }
                 start_logo(dc, start_r, th, tp);
                 continue;
@@ -165,18 +176,23 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
                 continue;
             }
             let classic = crate::paint::win10::enabled();
+            let paint_quick_launch_rest = !(xp_luna && b.wins.is_empty());
             if classic {
                 crate::paint::win10::draw(dc, r, cr, crate::second::current_edge(), &b.wins, (th > 0.01 || tp > 0.0, act, att));
             } else if th > 0.01 || ta > 0.01 || tp > 0.0 {
-                let base = if labeled { mix(pal().bg, pal().text, 0.05) } else { pal().bg };
-                fill(dc, r, mix(mix(mix(base, pal().hover, th), active_bg, ta), pal().accent, 0.5 * tp), rad);
-            } else if labeled || win98 || (win7_aero() && !b.wins.is_empty()) {
-                // 98 buttons are always raised; 7 puts a glass tile under every running app
-                let base = if win98 { pal().bg } else { mix(pal().bg, pal().text, 0.05) };
+                let base = if labeled { mix(bp.bg, bp.text, 0.05) } else { bp.bg };
+                fill(dc, r, mix(mix(mix(base, bp.hover, th), active_bg, ta), bp.accent, 0.5 * tp), rad);
+            } else if paint_quick_launch_rest && (labeled || (win98 && !xp_luna) || (win7_aero() && !b.wins.is_empty())) {
+                // 98 buttons are always raised; 7 puts a glass tile under every running app; XP Quick Launch stays transparent over Luna
+                let base = if win98 { bp.bg } else { mix(bp.bg, bp.text, 0.10) };
                 fill(dc, r, base, rad);
+                if win7_aero() && !b.wins.is_empty() {
+                    let rim = mix(bp.bg, rgb(255, 255, 255), 0.30);
+                    fill(dc, RECT { left: r.left + 1, top: r.top, right: r.right - 1, bottom: r.top + 1 }, rim, 0);
+                }
             }
             if att && !classic {
-                fill(dc, r, mix(pal().bg, pal().accent, 0.4), rad);
+                fill(dc, r, mix(bp.bg, bp.accent, 0.4), rad);
             }
             if labeled {
                 // a labeled pane keeps its icon size: the title sits right next to it
@@ -186,11 +202,11 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
                 let ix = x + pl;
                 task_icon(dc, ic, ix, mid - isz / 2 - sc(1) - (sc(1) as f32 * th) as i32, isz, att, &b.wins);
                 let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
-                let tc = if classic && att { crate::paint::win10::INK } else if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
-                text(dc, &b.title, RECT { left: x + pl + base_isz as i32 + gl, top, right: x + bw - pl, bottom: bot - sc(2) }, tc, DT_LEFT);
+                let tc = if classic && att { crate::paint::win10::INK } else if act || att { bp.text } else if min { mix(bp.dim, bp.text, 0.3) } else { mix(bp.text, bp.dim, 0.15) };
+                text(dc, &b.title, RECT { left: ix + isz + gl, top, right: x + bw - pl, bottom: bot - sc(2) }, tc, DT_LEFT);
                 let pw = sc(8) + (sc(16) as f32 * ta) as i32;
                 let py = bot - mark_gap;
-                let col = if act || att { pal().accent } else if min { mix(pal().dim, pal().bg, 0.45) } else { pal().dim };
+                let col = if act || att { bp.accent } else if min { mix(bp.dim, bp.bg, 0.45) } else { bp.dim };
                 app_mark(dc, RECT { left: x + (bw - pw) / 2, top: py, right: x + (bw + pw) / 2, bottom: py + sc(3) }, bw, &b.wins, col, act || att, false);
             } else {
                 paint_compact_app(dc, ic, x, bw, mid, top, bot, iscale, tp, att, &b.wins, cr.right, h);
@@ -198,7 +214,7 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
                     let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                     let pw = sc(6) + (sc(12) as f32 * ta) as i32; // the running-app pill stretches when its window is active
                     let py = bot - mark_gap;
-                    let col = if act || att { pal().accent } else if min { mix(pal().dim, pal().bg, 0.45) } else { pal().dim };
+                    let col = if act || att { bp.accent } else if min { mix(bp.dim, bp.bg, 0.45) } else { bp.dim };
                     app_pill(dc, RECT { left: x + (bw - pw) / 2, top: py, right: x + (bw + pw) / 2, bottom: py + sc(3) }, bw, &b.wins, col, act || att);
                 }
             }
@@ -215,25 +231,33 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
     // a hairline between the app buttons and the tray side
     if crate::opt(Opt::NoTrayLine) == 0 {
         let divider = argus::tray_divider(l.apps.0, l.wid.0);
-        fill(dc, RECT { left: divider, top: mid - sc(9), right: divider + 1, bottom: mid + sc(9) }, pal().line, 0);
+        fill(dc, RECT { left: divider, top: mid - sc(9), right: divider + 1, bottom: mid + sc(9) }, bp.line, 0);
     }
 
-    if super::xp_bar::has_differentiated_systray(&resolved_bar) {
+    let xp_systray = super::xp_bar::has_differentiated_systray(&resolved_bar);
+    let tray_bg = if xp_systray { resolved_bar.extended_palette.taskbar_systray_bg.to_colorref().raw() } else { bp.bg };
+    let tray_hover = if xp_systray { mix(tray_bg, bp.text, 0.16) } else { bp.hover };
+    if xp_systray {
         super::xp_bar::paint_xp_systray_bg(dc, l.apps.0 - sc(4), cr.right, h, &resolved_bar.extended_palette);
     } else if win98 { // the notification area is one sunken field
-        fill(dc, RECT { left: l.apps.0 - sc(2), top, right: l.clock.1, bottom: bot }, mix(pal().bg, 0, 0.06), rad);
+        fill(dc, RECT { left: l.apps.0 - sc(2), top, right: l.clock.1, bottom: bot }, mix(bp.bg, 0, 0.06), rad);
     }
 
     // tray apps
     let has_chevron = tray::chevron_shown();
     if has_chevron {
-        glow(dc, TAPP, hot == TAPP, cell(l.apps.0, sc(24)), pal().bg, pal().hover, sc(8));
+        glow(dc, TAPP, hot == TAPP, cell(l.apps.0, sc(24)), tray_bg, tray_hover, sc(8));
         SelectObject(dc, f_glyph);
         let open_tf = IsWindowVisible(TRAYFLY.get()) != 0;
         let turn = hv(TF_KEY, open_tf); // the chevron turns over as the flyout opens, and back
         let cc = cell(l.apps.0, sc(24));
+<<<<<<< HEAD
         let chev_s = tray_grid::glyph_px_for_dpi(display_scale(), tray_grid::metrics().chevron_half());
         chevron(dc, (cc.left + cc.right) / 2, mid, chev_s, if at_top() { 180.0 } else { 0.0 } + 180.0 * turn, mix(icon_ink(), pal().accent, turn));
+=======
+        let chev_s = tray_grid::glyph_px_for_dpi(display_scale(), (tray_grid::metrics().glyph_box().1 / 2).max(5));
+        chevron(dc, (cc.left + cc.right) / 2, mid, chev_s, if at_top() { 180.0 } else { 0.0 } + 180.0 * turn, mix(i18n::style::bar_icon_ink(), bp.accent, turn));
+>>>>>>> 47d3efad3 (fix(topbar): project bar palette, restore XP/Win7/Win8 Start logos, Aero Superbar, and secondary parity)
     }
     SelectObject(dc, f_txt);
     let bar = bar_idx();
@@ -241,7 +265,7 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
         for (k, &ix) in bar.iter().enumerate() {
             let (id, ti) = (k + 1, &t[ix]);
             let x = l.apps.0 + tray::tray_slot(k, has_chevron) as i32 * sc(24);
-            glow(dc, TAPP + id as i32, hot == TAPP + id as i32, cell(x, sc(24)), pal().bg, pal().hover, sc(8));
+            glow(dc, TAPP + id as i32, hot == TAPP + id as i32, cell(x, sc(24)), tray_bg, tray_hover, sc(8));
             if !ti.icon.is_null() {
                 let r = tray::main_icon_bounds(cr, x);
                 let size = r.right - r.left;
@@ -263,24 +287,23 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
     // time (semibold) over the date (dimmed); the cell is as wide as the wider line, so both get the same air
     if l.clock.1 > l.clock.0 {
         let cb = cell(l.clock.0, l.clock.1 - l.clock.0);
-        glow(dc, CLOCK, hot == CLOCK || fly::is_open(fly::Kind::Cal) && !fly::month_only(), cb, pal().bg, pal().hover, sc(8));
+        glow(dc, CLOCK, hot == CLOCK || fly::is_open(fly::Kind::Cal) && !fly::month_only(), cb, tray_bg, tray_hover, sc(8));
         let (tm, dt) = clock_texts();
         SelectObject(dc, f_bold);
-        text(dc, &tm, RECT { left: cb.left, top: cb.top, right: cb.right, bottom: if dt.is_empty() { cb.bottom } else { mid + sc(1) } }, pal().text, DT_CENTER);
+        text(dc, &tm, RECT { left: cb.left, top: cb.top, right: cb.right, bottom: if dt.is_empty() { cb.bottom } else { mid + sc(1) } }, bp.text, DT_CENTER);
         SelectObject(dc, f_small);
-        text(dc, &dt, RECT { left: cb.left, top: mid - sc(1), right: cb.right, bottom: cb.bottom }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
+        text(dc, &dt, RECT { left: cb.left, top: mid - sc(1), right: cb.right, bottom: cb.bottom }, mix(bp.dim, bp.text, 0.35), DT_CENTER);
     }
     // The show-desktop strip at the bar's right end: layout() reserves sc(showdesk_w()) right of the clock, and hit()
     // sends a click there to SHOWDESK (#87's sliver; Windows 7 has it always, other styles opt in via Opt::ShowDeskButton).
     if showdesk_strip() {
         let sd = RECT { left: l.showdesk_x, top, right: cr.right, bottom: bot };
         let t = hv(SHOWDESK, hot == SHOWDESK);
-        let p = pal();
         if t > 0.01 {
-            fill(dc, sd, mix(mix(p.bg, p.text, 0.06), p.hover, t), 0);
+            fill(dc, sd, mix(mix(bp.bg, bp.text, 0.06), bp.hover, t), 0);
         }
         let (hw, hx) = (sc(1).max(1), sd.left - sc(1).max(1));
-        fill(dc, RECT { left: hx, top, right: hx + hw, bottom: bot }, mix(p.bg, p.line, 0.6 + 0.4 * t), 0);
+        fill(dc, RECT { left: hx, top, right: hx + hw, bottom: bot }, mix(bp.bg, bp.line, 0.6 + 0.4 * t), 0);
     }
 }
 
