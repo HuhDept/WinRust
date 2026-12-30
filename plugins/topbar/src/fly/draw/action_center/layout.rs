@@ -55,7 +55,7 @@ pub fn compute_action_center_rect(
 
     // Horizontal docking: avoid overlapping `topbar` on the Right side.
     let x = match bar_side {
-        BarDockSide::Right => (wx + ww - panel_w).max(wx + bar_thickness_px),
+        BarDockSide::Right => (wx + ww - panel_w - bar_thickness_px).max(wx),
         BarDockSide::Bottom | BarDockSide::Top | BarDockSide::Left => wx + ww - panel_w,
     };
     let y = match bar_side {

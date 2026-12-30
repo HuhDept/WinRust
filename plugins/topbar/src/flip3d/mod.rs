@@ -1,6 +1,9 @@
 //! Flip 3D module: autodetection + manual backend selector, card layout.
 //! Re-exports and unit tests.
 
+mod backend;
+mod layout;
+
 pub use backend::{
     select_flip3d_backend, Flip3dActiveBackend, Flip3dEnv, Flip3dRequestedBackend,
     WGC_BORDERLESS_MIN_BUILD,

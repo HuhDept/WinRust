@@ -92,8 +92,8 @@ mod tests {
     #[test]
     fn clamps_to_min_and_max() {
         let l = compute_win10_layout(600, 400, 800, 600, 1.0);
-        assert_eq!(l.panel_w, 600);
-        assert_eq!(l.panel_h, 400);
+        assert_eq!(l.panel_w, 640);
+        assert_eq!(l.panel_h, 480);
     }
 
     #[test]

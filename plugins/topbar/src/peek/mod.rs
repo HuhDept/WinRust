@@ -1,6 +1,9 @@
 //! Aero Peek module (24H2-safe, no SetCloak, no PrintWindow default).
 //! Re-exports and click-through overlay style constants.
 
+mod desktop_bg;
+mod sheets;
+
 pub use desktop_bg::{
     adjust_source_rect, resolve_desktop_bg_source, DesktopBgSource, VirtualDesktopOrigin,
 };

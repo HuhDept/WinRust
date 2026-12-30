@@ -1,7 +1,5 @@
-//! Materiales del motor de renderizado Win10/Win11 Fluent.
-//!
-//! Contiene el reveal spotlight (Win10 Fluent) y el caché LRU de sombras
-//! internas (Win11 Fluent 2 / ThemeShadow).
+//! Unified materials engine: deferred GPU DLL loader, `GpuDevice` fault circuit breaker,
+//! pure-Win32 OS backdrop selector, generational Mica cache (`mica_v1.<gen>.bin`), and render passes.
 
 pub mod aero_colorization;
 pub mod backdrop_os;

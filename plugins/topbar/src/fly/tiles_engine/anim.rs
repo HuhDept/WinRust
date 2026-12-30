@@ -1,7 +1,7 @@
 //! Pure animation policy and a single coalesced timer scheduler for Live Tiles (host-testable).
 
 /// Current phase of a tile's flip/peek animation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TileAnimPhase {
     Idle,
     FlipOut(f32),
@@ -48,7 +48,7 @@ impl Default for TileScheduler {
 
 impl TileScheduler {
     pub fn new() -> Self {
-        Self { last_flip_ms: 0, next_index: 0, interval_ms: 5000 }
+        Self { last_flip_ms: -5000, next_index: 0, interval_ms: 5000 }
     }
 
     /// Call when the menu is hidden: forget pending animation state.

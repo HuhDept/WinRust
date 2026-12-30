@@ -28,7 +28,7 @@ pub unsafe fn paint_win10_panel(
     let light = style().light();
     let bg = if light { WIN10_LIGHT_BG } else { WIN10_DARK_BG };
     let p = pal();
-    let text = p.text;
+    let fg = p.text;
 
     // Tier 1 background: flat 0 px radius.
     fill(dc, cr, bg, 0);
@@ -56,7 +56,7 @@ pub unsafe fn paint_win10_panel(
         }
         let row = r(ax, top, aw, top + 32);
         SelectObject(dc, f_txt);
-        text(dc, name, row, text, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
+        text(dc, name, row, fg, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
     }
 
     // Tiles column background.

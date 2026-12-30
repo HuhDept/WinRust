@@ -1,7 +1,7 @@
 //! High-contrast source resolution + render policy. Pure, no Win32 calls except the message matcher.
 
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_THEMECHANGE,
+    WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_THEMECHANGED,
 };
 
 /// The channels Windows exposes through `GetSysColor` (COLORREF, `0x00BBGGRR`).
@@ -38,7 +38,7 @@ pub enum HighContrastSource {
 }
 
 /// Render policy derived from the active HC source. Programs apply it to every surface.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub struct HighContrastRenderPolicy {
     pub enabled: bool,
     pub source: HighContrastSource,
@@ -73,9 +73,9 @@ impl Default for HighContrastRenderPolicy {
     }
 }
 
-/// Resolve the effective HC source. When OS HC is active and not overridden, `SystemLive` always wins.
+/// Resolve the effective HC source. When OS HC is active, `SystemLive` always wins.
 pub fn resolve_hc_source(os_hc_active: bool, override_system: bool) -> HighContrastSource {
-    if os_hc_active && !override_system {
+    if os_hc_active {
         return HighContrastSource::SystemLive;
     }
     if override_system {
@@ -161,7 +161,7 @@ mod tests {
     #[test]
     fn hc_change_message_matches_the_triad() {
         assert!(is_hc_change_message(WM_SYSCOLORCHANGE, ""));
-        assert!(is_hc_change_message(WM_THEMECHANGE, ""));
+        assert!(is_hc_change_message(WM_THEMECHANGED, ""));
         assert!(is_hc_change_message(WM_SETTINGCHANGE, "ImmersiveColorSet"));
         assert!(is_hc_change_message(WM_SETTINGCHANGE, "HighContrast"));
         assert!(is_hc_change_message(WM_SETTINGCHANGE, "ContrastScheme"));

@@ -1,5 +1,7 @@
 //! Painting the Charms bar and the Clock Toast with GDI/GDI+ on the windows `wnd.rs` owns.
 
+#![allow(unsafe_op_in_unsafe_fn)]
+
 use super::*;
 
 /// The bar's opaque background; hover is one step lighter, the active charm takes the accent.
@@ -16,8 +18,9 @@ pub(super) unsafe fn paint_charms(h: HWND, ps: &PAINTSTRUCT, bar_h: i32, scale: 
     // The window's own size decides where the buttons sit, so the paint and the hit test agree.
     let rects = charm_rects(bar_h, scale);
     for (a, br) in rects {
+        let rc = RECT { left: br.0, top: br.1, right: br.2, bottom: br.3 };
         if hot == Some(a) {
-            fill(hdc, &br, HOVER);
+            fill(hdc, &rc, HOVER);
         }
         glyph(hdc, a, &br, INK);
         label(hdc, a, &br);
@@ -35,20 +38,19 @@ pub(super) unsafe fn paint_toast(h: HWND, ps: &PAINTSTRUCT, t: &SYSTEMTIME) {
     set_bk_transparent(hdc);
     let ink = color(INK);
     SetTextColor(hdc, ink);
-    let big = (r.2 - r.0) / 5;
+    let big = (r.right - r.left) / 5;
     let mut f: HFONT = zeroed();
     let of: HFONT = text_font(hdc, big.max(24), 700, &mut f);
-    text(hdc, &r, &time, DT_CENTER | DT_TOP | DT_SINGLELINE, 0);
+    draw_text(hdc, &(r.left, r.top, r.right, r.bottom), &time, DT_CENTER | DT_TOP | DT_SINGLELINE, 0);
     SetTextColor(hdc, color(0x00B0B0B0));
     let _ = text_font(hdc, (big / 3).max(14), 400, &mut f);
-    let mut dr = r;
-    dr.1 += big + big / 4;
-    text(hdc, &dr, &date, DT_CENTER | DT_TOP | DT_SINGLELINE, 0);
+    let dr = (r.left, r.top + big + big / 4, r.right, r.bottom);
+    draw_text(hdc, &dr, &date, DT_CENTER | DT_TOP | DT_SINGLELINE, 0);
     SelectObject(hdc, of);
 }
 
 /// A small vector glyph per charm, drawn with lines and arcs on the button's box.
-fn glyph(hdc: HDC, a: CharmAction, r: &(i32, i32, i32, i32), ink: u32) {
+unsafe fn glyph(hdc: HDC, a: CharmAction, r: &(i32, i32, i32, i32), ink: u32) {
     let cx = (r.0 + r.2) / 2;
     let cy = (r.1 + r.3) / 2;
     let s = (r.2 - r.0) / 4; // glyph box
@@ -105,18 +107,18 @@ fn glyph(hdc: HDC, a: CharmAction, r: &(i32, i32, i32, i32), ink: u32) {
 }
 
 /// The localized label under the glyph.
-fn label(hdc: HDC, a: CharmAction, r: &(i32, i32, i32, i32)) {
-    let text = match a {
+unsafe fn label(hdc: HDC, a: CharmAction, r: &(i32, i32, i32, i32)) {
+    let txt = match a {
         CharmAction::Search => t!("Поиск", "Search", ja: "検索", pt: "Pesquisa", zh: "搜索", es: "Buscar", tw: "搜尋", uk: "Пошук", fr: "Rechercher", de: "Suchen", tr: "Ara", ar: "بحث", pl: "Szukaj"),
         CharmAction::Share => t!("Общий доступ", "Share", ja: "共有", pt: "Compartilhar", zh: "共享", es: "Compartir", tw: "共用", uk: "Спільний доступ", fr: "Partager", de: "Freigeben", tr: "Paylaş", ar: "مشاركة", pl: "Udostępnij"),
         CharmAction::Start => t!("Пуск", "Start", ja: "スタート", pt: "Iniciar", zh: "开始", es: "Inicio", tw: "開始", uk: "Пуск", fr: "Démarrer", de: "Start", tr: "Başlat", ar: "ابدأ", pl: "Start"),
         CharmAction::Devices => t!("Устройства", "Devices", ja: "デバイス", pt: "Dispositivos", zh: "设备", es: "Dispositivos", tw: "裝置", uk: "Пристрої", fr: "Appareils", de: "Geräte", tr: "Aygıtlar", ar: "أجهزة", pl: "Urządzenia"),
         CharmAction::Settings => t!("Параметры", "Settings", ja: "設定", pt: "Configurações", zh: "设置", es: "Configuración", tw: "設定", uk: "Параметри", fr: "Paramètres", de: "Einstellungen", tr: "Ayarlar", ar: "إعدادات", pl: "Ustawienia"),
     };
-    let mut lr = (r.0, r.3 - 18, r.2, r.3);
+    let lr = (r.0, r.3 - 18, r.2, r.3);
     set_bk_transparent(hdc);
     SetTextColor(hdc, color(INK));
-    text(hdc, &lr, &text.to_string(), DT_CENTER | DT_BOTTOM | DT_SINGLELINE, 0);
+    draw_text(hdc, &lr, &txt.to_string(), DT_CENTER | DT_BOTTOM | DT_SINGLELINE, 0);
 }
 
 // ---- small GDI helpers shared by both panes ----
@@ -133,18 +135,18 @@ unsafe fn fill(hdc: HDC, r: &RECT, rgb: u32) {
 }
 
 unsafe fn text_font(hdc: HDC, h: i32, weight: i32, prev: &mut HFONT) -> HFONT {
-    let f = CreateFontW(-h, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, windows_sys::core::PCWSTR::null());
+    let f = CreateFontW(-h, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET as u32, OUT_DEFAULT_PRECIS as u32, CLIP_DEFAULT_PRECIS as u32, CLEARTYPE_QUALITY as u32, DEFAULT_PITCH as u32, null());
     *prev = SelectObject(hdc, f);
     f
 }
 
-unsafe fn text(hdc: HDC, r: &(i32, i32, i32, i32), s: &str, flags: u32, _pad: i32) {
+unsafe fn draw_text(hdc: HDC, r: &(i32, i32, i32, i32), s: &str, flags: u32, _pad: i32) {
     let mut w: Vec<u16> = s.encode_utf16().collect();
     w.push(0);
-    let rect = RECT { left: r.0, top: r.1, right: r.2, bottom: r.3 };
-    DrawTextW(hdc, w.as_ptr(), -1, &rect, flags | DT_NOPREFIX);
+    let mut rect = RECT { left: r.0, top: r.1, right: r.2, bottom: r.3 };
+    DrawTextW(hdc, w.as_ptr(), -1, &mut rect, flags | DT_NOPREFIX);
 }
 
-fn set_bk_transparent(hdc: HDC) {
-    SetBkMode(hdc, TRANSPARENT);
+unsafe fn set_bk_transparent(hdc: HDC) {
+    SetBkMode(hdc, TRANSPARENT as i32);
 }

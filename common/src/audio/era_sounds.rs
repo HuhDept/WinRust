@@ -62,7 +62,7 @@ pub fn synth_clean_pcm_wav(event: EraSoundEvent) -> Vec<u8> {
         let frac = i as f32 / span;
         let f = start_hz + (end_hz - start_hz) * frac;
         let fade = (1.0 - frac).min(1.0) * (1.0 - frac).min(1.0); // quadratic fade-out, no clicks
-        let amp = (0.25 * 32767.0 * fade) as f32;
+        let amp = 0.25 * 32767.0 * fade;
         let s = (2.0 * std::f32::consts::PI * f * t).sin();
         let v = (amp * s) as i16;
         pcm.extend_from_slice(&v.to_le_bytes());

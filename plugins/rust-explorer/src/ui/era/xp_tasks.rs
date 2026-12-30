@@ -9,7 +9,7 @@ use super::*;
 use super::{era_fill_round, era_text};
 
 /// Width of the tasks pane at 96 DPI, in logical pixels.
-pub(crate) const XP_NAV_BAR_W: i32 = 180;
+pub const XP_NAV_BAR_W: i32 = 180;
 
 // Luna blue gradient, cards, and headers.
 pub(crate) const LUNA_TOP: u32 = 0xE68CAA; // 0x6487DC in BGR: #6487DC → #8CAAE6 vertical gradient
@@ -23,7 +23,7 @@ const CARD_TITLE: u32 = 0x801E46; // #461E80
 
 /// One logical task row inside a card, or the card's own header.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct XpTaskCard {
+pub struct XpTaskCard {
     /// Section title painted above the card ("File and Folder Tasks").
     pub header: String,
     /// Rows: `(label, hit id)` — `id` is what a click reports through the hit table.
@@ -113,7 +113,7 @@ pub(crate) fn xp_tasks_hits(area: RECT, tasks: &[XpTaskCard], scale: f32) -> Vec
         let card_h = sc(8) + row_h * card.rows.len() as i32 + sc(8);
         let mut ry = y + sc(8);
         for (label, id) in &card.rows {
-            hits.push((rc(area.left + pad + sc(4), ry, area.left + pad + sc(4) + inner_w(area, pad, sc), ry + row_h), *id));
+            hits.push((rc(area.left + pad + sc(4), ry, area.left + pad + sc(4) + inner_w(area, pad, 0), ry + row_h), *id));
             ry += row_h;
         }
         y += card_h + pad;

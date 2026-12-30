@@ -65,7 +65,7 @@ pub use chrome_glyphs::{ChromeGlyph, GlyphPrimitive, align_stroke_coord, build_c
 pub use color::{AccentRamp, AeroBalances, ArgbU32, ColorRef, CompositeAlphaSpace, ContrastClass, ExtendedPalette, InterpolationSpace, LeafPaletteOverrides, LinearPremulF32, Rgba8, SeedPaletteInput, SrgbPremul8, check_pair, contrast_ratio, linear_to_srgb_u8, mix_rgba, premul_channel, relative_luminance, remap_accent_for_contrast, remap_accent_on_translucent, srgb_u8_to_linear, worst_case_on_material};
 pub use notify::{allow_theme_reload_uipi, bar_settings_msg, broadcast, broadcast_theme_reload, is_theme_change_msg, msg, pack_generation, reload, theme_reload_msg, unpack_generation};
 pub use hc_map::{
-    hc_render_policy, high_contrast_render_policy, is_hc_change_message,
+    hc_render_policy, is_hc_change_message,
     resolve_hc_source, SystemHighContrastColors, HighContrastSource,
     HighContrastRenderPolicy,
 };

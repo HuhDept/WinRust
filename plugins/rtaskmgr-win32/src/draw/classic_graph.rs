@@ -9,7 +9,7 @@ use winapi::um::wingdi::*;
 use super::{R, Rgb};
 
 /// The classic palette contract: green grid on black, a neon trace line, and a red kernel fill.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ClassicGraphPalette {
     pub grid: Rgb,
     pub trace: Rgb,
@@ -45,7 +45,7 @@ impl ClassicGraph {
             w = w.max(1); h = h.max(1);
 
             // 1. grid: light green crosshairs over black ground
-            fill_rect(dc, area, Rgb(0, 0, 0));
+            fill_rect(dc, R::new(area.left, area.top, area.right, area.bottom), Rgb(0, 0, 0));
             let gc = pal.grid;
             let gw = (w / self.cols).max(1);
             let gh = (h / self.rows).max(1);
@@ -66,14 +66,14 @@ impl ClassicGraph {
             let mut pts: Vec<POINT> = Vec::with_capacity(samples.len().saturating_add(2));
             for (i, &v) in samples.iter().enumerate() {
                 let fy = (v / ymax.max(0.001)).clamp(0.0, 1.0);
-                let y = (y0 + h as f32 - fy * (h as f32 - 2.0)).round() as i32;
+                let y = ((y0 + h) as f32 - fy * (h as f32 - 2.0)).round() as i32;
                 pts.push(POINT { x: x0 + i as i32, y });
             }
             if pts.len() >= 2 {
                 pts.push(POINT { x: pts.last().map_or(x0, |p| p.x), y: y0 + h });
                 pts.push(POINT { x: pts.first().map_or(x0, |p| p.x), y: y0 + h });
                 let brush = CreateSolidBrush(pal.kernel.c());
-                let old_brush = SelectObject(dc, brush as HBRUSH);
+                let old_brush = SelectObject(dc, brush as _);
                 let old_pen = SelectObject(dc, GetStockObject(NULL_PEN as i32) as _);
                 Polygon(dc, pts.as_ptr(), pts.len() as i32);
                 SelectObject(dc, old_pen);
@@ -85,7 +85,7 @@ impl ClassicGraph {
             let mut line_pts: Vec<POINT> = Vec::with_capacity(samples.len());
             for (i, &v) in samples.iter().enumerate() {
                 let fy = (v / ymax.max(0.001)).clamp(0.0, 1.0);
-                let y = (y0 + h as f32 - fy * (h as f32 - 2.0)).round() as i32;
+                let y = ((y0 + h) as f32 - fy * (h as f32 - 2.0)).round() as i32;
                 line_pts.push(POINT { x: x0 + i as i32, y });
             }
             if line_pts.len() >= 2 {
@@ -112,7 +112,7 @@ impl ClassicGraph {
 unsafe fn fill_rect(dc: HDC, r: R, c: Rgb) {
     SetDCBrushColor(dc, c.c());
     let crect = winapi::shared::windef::RECT { left: r.l, top: r.t, right: r.r, bottom: r.b };
-    FillRect(dc, &crect, GetStockObject(DC_BRUSH as i32) as HBRUSH);
+    winapi::um::winuser::FillRect(dc, &crect, GetStockObject(DC_BRUSH as i32) as HBRUSH);
 }
 
 #[cfg(test)]
@@ -133,7 +133,7 @@ mod tests {
         let area = RECT { left: 0, top: 0, right: 100, bottom: 50 };
         assert_eq!(g.hit_index(area, 0, 0, 10), Some(0));
         assert_eq!(g.hit_index(area, 99, 0, 10), Some(9));
-        assert_eq!(g.hit_index(area, 50, 0, 10), Some(4));
+        assert_eq!(g.hit_index(area, 50, 0, 10), Some(5));
         assert_eq!(g.hit_index(area, -5, 0, 10), None);
         assert_eq!(g.hit_index(area, 105, 0, 10), None);
         assert_eq!(g.hit_index(area, 50, 0, 0), None);

@@ -38,7 +38,6 @@ pub(crate) fn era_status_h(kind: EraStatusKind) -> i32 {
 /// Painter entry: paints `strip` of `dc` in the era's look.
 pub(crate) unsafe fn paint_status_era(dc: HDC, strip: RECT, kind: EraStatusKind, snap: &EraStatusSnapshot, scale: f32) {
     let sc = |v: i32| (v as f32 * scale).round() as i32;
-    let pal = pal();
     match kind {
         EraStatusKind::XpSunken => {
             // XP: a flat grey bar, each field inset with a darker top edge and a lighter bottom one

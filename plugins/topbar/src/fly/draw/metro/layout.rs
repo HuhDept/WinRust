@@ -174,11 +174,6 @@ pub(crate) fn power_menu_rows(w: i32, h: i32, total: usize) -> usize {
     ((avail / POWER_ROW_H.max(1)).max(0) as usize).min(total)
 }
 
-/// Lays out a responsive Metro tile grid in content-relative coordinates (y starts at 0).
-/// Returns `(placed_tiles, content_height)`.
-/// Lays out a responsive Metro tile grid in content-relative coordinates (y starts at 0).
-/// Returns `(placed_tiles, content_height)`.
-pub(crate) fn layout_tiles(w: i32, count: usize, is_pin: bool) -> (Vec<PlacedTile>, i32) {
 /// Live Tile sizes (in engine sub-cells) for tiles `0..count`: the user's overrides, else the default.
 pub(crate) fn custom_tile_sizes(count: usize) -> Vec<crate::fly::tiles_engine::TileItem> {
     (0..count)
