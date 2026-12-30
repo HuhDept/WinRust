@@ -5,6 +5,7 @@ use pages::*;
 pub(in crate::fly) use pages::{volume_key_delta, volume_rects, volume_size};
 mod mac;
 use mac::*;
+pub(crate) mod classic_links;
 pub(crate) mod win7;
 pub(crate) use win7::*;
 pub(crate) mod xp;
