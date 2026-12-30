@@ -14,7 +14,6 @@ pub mod account;
 pub mod adaptive_brightness;
 #[cfg(feature = "audio")]
 pub mod audio;
-pub mod chrome;
 pub mod media_scheme;
 pub mod apps;
 pub mod assoc;

@@ -43,7 +43,7 @@ thread_local! {
     static SEARCH_OPEN: Cell<bool> = const { Cell::new(false) };
     static SCREEN_LOGICAL: Cell<(i32, i32)> = const { Cell::new((0, 0)) };
     static CUSTOM_SIZES: std::cell::RefCell<std::collections::HashMap<usize, TileSize>> =
-        const { std::cell::RefCell::new(std::collections::HashMap::new()) };
+        std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
 /// Custom Live Tile size override for tile `i`, if the user resized it (Small/Medium/Wide/Large).

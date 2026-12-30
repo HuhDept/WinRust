@@ -25,6 +25,7 @@ const PARALLAX_ANGLE_RAD: f32 = 54.0 * PI / 180.0;
 // ——— Contexto de elegibilidad ———
 
 /// Condiciones de entorno y GPU para habilitar el paralaje dinámico.
+#[derive(Clone, Copy)]
 pub struct ParallaxContext {
     pub enabled: bool,
     pub tier2_gpu: bool,
@@ -60,6 +61,7 @@ pub fn compute_phase_px(window_x: i32, window_y: i32, period_px: f32) -> f32 {
 // ——— Presupuesto de frames ———
 
 /// Estado del presupuesto de presentación para `WM_MOVE`.
+#[derive(Default)]
 pub struct ParallaxBudget {
     /// Está dentro de `WM_ENTERSIZEMOVE` / `WM_EXITSIZEMOVE`.
     pub in_size_move: bool,
@@ -68,21 +70,9 @@ pub struct ParallaxBudget {
     /// Degradado hasta salir del modo size-move.
     pub degraded_until_exit: bool,
     /// Último momento de presentación en ms.
-    pub last_present_ms: u64,
+    pub last_present_ms: Option<u64>,
     /// Pendiente de presentar un nuevo frame.
     pub dirty: bool,
-}
-
-impl Default for ParallaxBudget {
-    fn default() -> Self {
-        Self {
-            in_size_move: false,
-            over_budget_streak: 0,
-            degraded_until_exit: false,
-            last_present_ms: 0,
-            dirty: false,
-        }
-    }
 }
 
 impl ParallaxBudget {
@@ -90,7 +80,7 @@ impl ParallaxBudget {
     pub fn on_enter_size_move(&mut self) {
         self.in_size_move = true;
         self.dirty = true;
-        self.last_present_ms = 0;
+        self.last_present_ms = None;
     }
 
     /// Notifica salida de `WM_EXITSIZEMOVE`. Resetea degradación y racha.
@@ -99,7 +89,7 @@ impl ParallaxBudget {
         self.degraded_until_exit = false;
         self.over_budget_streak = 0;
         self.dirty = false;
-        self.last_present_ms = 0;
+        self.last_present_ms = None;
     }
 
     /// Notifica `WM_MOVE`. Devuelve `true` cuando ha transcurrido `>= 16 ms`
@@ -109,13 +99,13 @@ impl ParallaxBudget {
             return false;
         }
         self.dirty = true;
-        if self.last_present_ms == 0 {
-            self.last_present_ms = now_ms;
+        let Some(last) = self.last_present_ms else {
+            self.last_present_ms = Some(now_ms);
             return true;
-        }
-        let elapsed = now_ms.saturating_sub(self.last_present_ms);
+        };
+        let elapsed = now_ms.saturating_sub(last);
         if elapsed >= 16 {
-            self.last_present_ms = now_ms;
+            self.last_present_ms = Some(now_ms);
             true
         } else {
             false
@@ -146,21 +136,21 @@ mod tests {
     #[test]
     fn compute_phase_px_positive_coords_wraps_within_period() {
         let phase = compute_phase_px(100, 200, DEFAULT_PATTERN_PERIOD_PX);
-        assert!(phase >= 0.0 && phase < DEFAULT_PATTERN_PERIOD_PX);
+        assert!((0.0..DEFAULT_PATTERN_PERIOD_PX).contains(&phase));
     }
 
     #[test]
     fn compute_phase_px_negative_coords_rem_euclid_wraps_positive() {
         let phase = compute_phase_px(-1920, 0, DEFAULT_PATTERN_PERIOD_PX);
-        assert!(phase >= 0.0 && phase < DEFAULT_PATTERN_PERIOD_PX);
+        assert!((0.0..DEFAULT_PATTERN_PERIOD_PX).contains(&phase));
     }
 
     #[test]
     fn compute_phase_px_negative_and_positive_in_range() {
         let a = compute_phase_px(0, 0, DEFAULT_PATTERN_PERIOD_PX);
         let b = compute_phase_px(0, 256, DEFAULT_PATTERN_PERIOD_PX);
-        assert!(a >= 0.0 && a < DEFAULT_PATTERN_PERIOD_PX);
-        assert!(b >= 0.0 && b < DEFAULT_PATTERN_PERIOD_PX);
+        assert!((0.0..DEFAULT_PATTERN_PERIOD_PX).contains(&a));
+        assert!((0.0..DEFAULT_PATTERN_PERIOD_PX).contains(&b));
     }
 
     #[test]

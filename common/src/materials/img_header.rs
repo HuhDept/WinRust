@@ -53,23 +53,26 @@ const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 /// Valida: firma PNG, presencia del chunk `IHDR`, ancho y alto en `1..=MAX_IMAGE_DIM`,
 /// y calcula `rgba_bytes = width * height * 4` de forma libre de overflow.
 pub fn inspect_png_ihdr(data: &[u8]) -> Result<ImageDimensions, ImageHeaderError> {
-    if data.len() < 8 || &data[..8] != PNG_SIGNATURE {
+    if data.len() < 8 {
+        return Err(ImageHeaderError::Truncated);
+    }
+    if data[..8] != PNG_SIGNATURE {
         return Err(ImageHeaderError::InvalidMagic);
     }
     // PNG: después de la firma de 8 bytes viene length(4) + type(4) + data...
-    if data.len() < 12 {
+    if data.len() < 16 {
         return Err(ImageHeaderError::Truncated);
     }
-    let chunk_type = &data[8..12];
+    let chunk_type = &data[12..16];
     if chunk_type != b"IHDR" {
         return Err(ImageHeaderError::InvalidMagic);
     }
     // IHDR data: width(4) + height(4) + bit_depth(1) + color_type(1) + ...
-    if data.len() < 21 {
+    if data.len() < 24 {
         return Err(ImageHeaderError::Truncated);
     }
-    let width = u32::from_be_bytes(data[13..17].try_into().unwrap());
-    let height = u32::from_be_bytes(data[17..21].try_into().unwrap());
+    let width = u32::from_be_bytes(data[16..20].try_into().unwrap());
+    let height = u32::from_be_bytes(data[20..24].try_into().unwrap());
     if width == 0 || width > MAX_IMAGE_DIM || height == 0 || height > MAX_IMAGE_DIM {
         return Err(ImageHeaderError::DimensionsExceeded);
     }
@@ -124,9 +127,9 @@ pub fn premultiply_bgra_in_place(bgra: &mut [u8]) {
     let mut i = 0;
     while i + 3 < bgra.len() {
         let a = bgra[i + 3] as u32;
-        bgra[i]     = ((bgra[i]     as u32) * a + 127) / 255; // B
-        bgra[i + 1] = ((bgra[i + 1] as u32) * a + 127) / 255; // G
-        bgra[i + 2] = ((bgra[i + 2] as u32) * a + 127) / 255; // R
+        bgra[i]     = (((bgra[i]     as u32) * a + 127) / 255) as u8; // B
+        bgra[i + 1] = (((bgra[i + 1] as u32) * a + 127) / 255) as u8; // G
+        bgra[i + 2] = (((bgra[i + 2] as u32) * a + 127) / 255) as u8; // R
         // A se deja tal cual.
         i += 4;
     }
@@ -206,7 +209,7 @@ mod tests {
     #[test]
     fn png_ihdr_chunk_no_es_ihdr() {
         let mut data = valid_png_ihdr(10, 10);
-        data[8..12].copy_from_slice(b"XXXX");
+        data[12..16].copy_from_slice(b"XXXX");
         assert_eq!(inspect_png_ihdr(&data), Err(ImageHeaderError::InvalidMagic));
     }
 

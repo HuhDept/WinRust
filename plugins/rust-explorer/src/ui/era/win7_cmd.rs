@@ -10,11 +10,11 @@ use super::{era_fill_round, era_text};
 /// Height of the Win7 command bar in device-independent pixels.
 pub(crate) const WIN7_CMD_BAR_DIP: i32 = 31; // 30..=32 DIP, inside the classic range
 
-pub(crate) fn win7_command_bar_h(_cw: i32) -> i32 { sc(WIN7_CMD_BAR_DIP) }
+pub fn win7_command_bar_h(_cw: i32) -> i32 { sc(WIN7_CMD_BAR_DIP) }
 
 /// One button on the Win7 command bar: a glyph, a translated label, and whether it is enabled.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Win7Command {
+pub struct Win7Command {
     pub label: String,
     pub glyph: &'static str,
     pub id: i32,
@@ -22,8 +22,8 @@ pub(crate) struct Win7Command {
 }
 
 /// The bar's own painter state: buttons laid out for the current width.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct Win7CommandBar {
+#[derive(Clone, Default)]
+pub struct Win7CommandBar {
     pub buttons: Vec<Win7Command>,
     rects: Vec<RECT>,
 }
@@ -60,9 +60,8 @@ impl Win7CommandBar {
     }
 
     /// Pure painter: the bar's ground, each button's bevel and its label + glyph.
-    pub(crate) fn paint(&self, dc: HDC, area: RECT, hot: i32, pressed: i32, scale: f32) {
+    pub(crate) unsafe fn paint(&self, dc: HDC, area: RECT, hot: i32, pressed: i32, scale: f32) {
         let sc = |v: i32| (v as f32 * scale).round() as i32;
-        let pal = pal();
         fill(dc, area, pal().bg, 0);
         fill(dc, rc(area.left, area.bottom - 1, area.right, area.bottom), pal().line, 0); // hairline above the list
         for (b, r) in self.buttons.iter().zip(&self.rects) {

@@ -7,12 +7,12 @@
 use super::*;
 use super::{era_fill_round, era_text};
 
-pub(crate) const RIBBON_COLLAPSED_DIP: i32 = 24;
-pub(crate) const RIBBON_EXPANDED_DIP: i32 = 116;
+pub const RIBBON_COLLAPSED_DIP: i32 = 24;
+pub const RIBBON_EXPANDED_DIP: i32 = 116;
 
 /// The commands the ribbon's Home tab exposes.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) enum RibbonCommand {
+pub enum RibbonCommand {
     Copy,
     Paste,
     Cut,
@@ -55,8 +55,8 @@ impl RibbonCommand {
 pub(crate) const RIBBON_TABS: [&str; 4] = ["File", "Home", "Share", "View"];
 
 /// Ribbon state: expanded or collapsed, the active tab, and the laid-out command rects.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct ExplorerRibbon {
+#[derive(Clone, Default)]
+pub struct ExplorerRibbon {
     pub expanded: bool,
     pub active_tab: usize,
     pub buttons: Vec<(RibbonCommand, RECT)>,
@@ -101,9 +101,8 @@ impl ExplorerRibbon {
     }
 
     /// Pure painter: tabs, expansion chevron, and (when expanded) the command buttons.
-    pub(crate) fn paint(&self, dc: HDC, area: RECT, hot_tab: i32, hot_btn: i32, scale: f32) {
+    pub(crate) unsafe fn paint(&self, dc: HDC, area: RECT, hot_tab: i32, hot_btn: i32, scale: f32) {
         let sc = |v: i32| (v as f32 * scale).round() as i32;
-        let pal = pal();
         fill(dc, area, pal().bg, 0);
         fill(dc, rc(area.left, area.bottom - 1, area.right, area.bottom), pal().line, 0);
         for (i, (t, r)) in RIBBON_TABS.iter().zip(&self.tabs).enumerate() {
@@ -136,6 +135,7 @@ impl ExplorerRibbon {
             let gi = kept_font(18, 400, winrust_common::style::icon_face()) as HFONT;
             SelectObject(dc, gi);
             era_text(dc, cmd.glyph(), rc(r.left, r.top, r.right, r.top + (r.bottom - r.top) * 3 / 5), fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            let f = kept_font(11, 400, ui_face()) as HFONT;
             SelectObject(dc, f);
             era_text(dc, cmd.label(), rc(r.left, r.top + (r.bottom - r.top) * 3 / 5, r.right, r.bottom), fg, DT_CENTER | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS);
         }

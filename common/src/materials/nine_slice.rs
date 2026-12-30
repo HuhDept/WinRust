@@ -166,7 +166,7 @@ mod tests {
         assert_eq!(patches[4].dst[3], 0); // centro alto 0
         // Las esquinas siguen ocupando su margen (clamped al destino).
         assert_eq!(patches[0].dst, [0, 0, 50, 50]);
-        assert_eq!(patches[2].dst, [10, 0, 50, 50]); // clamped: dst_x+dc0+dc1 = 0+50+0=10, dc2=50
+        assert_eq!(patches[2].dst, [50, 0, 10, 50]); // clamped: dst_x+dc0+dc1 = 0+50+0=50, dc2=10
     }
 
     #[test]

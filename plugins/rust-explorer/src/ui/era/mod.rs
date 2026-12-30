@@ -15,7 +15,7 @@ mod status_era;
 pub use xp_tasks::{XpTaskCard, CachedRowDetails, XP_NAV_BAR_W};
 pub use win7_cmd::{Win7CommandBar, Win7Command, win7_command_bar_h};
 pub use ribbon::{ExplorerRibbon, RibbonCommand, RIBBON_COLLAPSED_DIP, RIBBON_EXPANDED_DIP};
-pub use status_era::{ExplorerEraStatus, EraStatusKind};
+pub use status_era::EraStatusKind;
 
 /// Which chrome look the navigation area wears.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
@@ -94,7 +94,6 @@ pub struct ListViewThemeColors {
 /// Resolves the list-view theme colors for the given theme name. `""` (or unknown) means high
 /// contrast / system colors, so nothing custom is painted.
 pub fn listview_theme_colors(name: &str) -> ListViewThemeColors {
-    let pal = pal();
     let sys = |i: i32| -> u32 { unsafe { GetSysColor(i) } };
     match name {
         "Explorer" => ListViewThemeColors {
@@ -131,7 +130,7 @@ pub fn listview_theme_colors(name: &str) -> ListViewThemeColors {
 }
 
 /// Context carried by the era painters: clip rect, DPI scale and whether animations are on.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 pub struct EraPaintCtx<'a> {
     pub dc: HDC,
     pub clip: RECT,
