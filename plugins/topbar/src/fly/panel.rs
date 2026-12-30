@@ -206,8 +206,23 @@ pub(crate) fn typed() -> Option<String> {
     (FLY.get() == Some(Kind::Start)).then(|| QUERY.with_borrow(|q| q.clone()))
 }
 
+/// Whether fullscreen Metro Start is currently open (it must stay above every bar and overlay).
+pub(crate) fn metro_fullscreen_open() -> bool {
+    is_open(Kind::Start) && crate::start_metro_full()
+}
+
+/// Keeps an open fullscreen Metro Start window above the taskbar and any secondary bars.
+pub(crate) unsafe fn raise_metro_fullscreen() {
+    if !metro_fullscreen_open() { return; }
+    let hw = FH.get();
+    if !hw.is_null() && IsWindow(hw) != 0 {
+        SetWindowPos(hw, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+}
+
 /// Puts the just opened Start panel over the bar's search pill, its left edge at screen `x` (#228).
 pub(crate) fn move_over_pill(x: i32) {
+    if crate::start_metro_full() { return; }
     unsafe {
         at_main_bar(|mon, sys_mon| {
             let x = map_coord(x, sys_mon[0], sys_mon[2], mon[0], mon[2]);

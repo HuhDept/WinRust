@@ -160,10 +160,9 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             let room = if vert() { sh - sc(16) } else if at_top() { sh - bh - sc(16) } else { bar_top_y - mt - sc(16) };
             BAR_ROOM.set(room.max(1));
             let (w, h, x, fy) = if metro_full {
-                let lw = ((sw as f32 / SCALE.get()).round() as i32).max(metro::METRO_W);
-                let lh = ((sh as f32 / SCALE.get()).round() as i32).max(metro::METRO_MIN_H);
+                let (x, fy, sw, sh, lw, lh) = metro_full_geometry(mon, SCALE.get());
                 metro::set_screen_logical(lw, lh);
-                (sw, sh, ml, mt)
+                (sw, sh, x, fy)
             } else {
                 metro::set_screen_logical(0, 0);
                 let (lw, lh) = size(k);
@@ -260,6 +259,9 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         if activate && !quiet {
             force_fg(hw);
         }
+        if metro_full && !quiet {
+            raise_metro_fullscreen();
+        }
         drop(_old);
         if FH.get() != hw || IsWindow(hw) == 0 { return; }
         if activate && !quiet && GetForegroundWindow() != hw {
@@ -285,6 +287,7 @@ pub(crate) fn move_over_second_pill(bar: HWND, x: i32, top: bool) {
     unsafe {
         at_bar(bar, |b| {
             place_at_bar(Kind::Start, bar, b, top);
+            if crate::start_metro_full() { return; }
             let (w, h) = (sc(size(Kind::Start).0), sc(size(Kind::Start).1));
             // the bar is as wide as its monitor
             let (x, y) = (x.min(b.right - w - sc(8)).max(b.left + sc(8)), FIN.get().1);
