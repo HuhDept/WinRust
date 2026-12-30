@@ -104,6 +104,53 @@ impl ConsciousScrollbar {
     }
 }
 
+/// Scrollbar visual style: fixed classic width or conscious dynamic width.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum ScrollbarStyle {
+    #[default]
+    ClassicFixed17,
+    ConsciousDynamic,
+}
+
+/// Policy governing scrollbar width per the `DynamicScrollbars` accessibility setting.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct ScrollbarPolicy {
+    pub style: ScrollbarStyle,
+    pub os_dynamic_scrollbars: bool,
+    pub user_override_conscious: Option<bool>,
+    pub hovered_or_dragging: bool,
+}
+
+/// Scrollbar width in DIP.
+///
+/// - `ClassicFixed17` → fixed `17 DIP` (XP/7).
+/// - `os_dynamic_scrollbars == false` ("Always show scrollbars", HKCU DynamicScrollbars == 0)
+///   without a conscious override → stays expanded at `12 DIP`, respecting accessibility.
+/// - Conscious mode: `4 DIP` at rest → `12 DIP` when hovered or dragging.
+pub fn scrollbar_width_dip(p: &ScrollbarPolicy) -> i32 {
+    match p.style {
+        ScrollbarStyle::ClassicFixed17 => 17,
+        ScrollbarStyle::ConsciousDynamic => {
+            if !p.os_dynamic_scrollbars && p.user_override_conscious != Some(true) {
+                12
+            } else if p.hovered_or_dragging {
+                12
+            } else {
+                4
+            }
+        }
+    }
+}
+
+/// Reads `HKCU\Control Panel\Accessibility\DynamicScrollbars`. Defaults to `true` when absent.
+pub fn query_os_dynamic_scrollbars() -> bool {
+    use crate::reg::get_dword;
+    match get_dword(r"HKCU\Control Panel\Accessibility", "DynamicScrollbars") {
+        Some(0) => false,
+        _ => true,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,5 +189,52 @@ mod tests {
         assert_eq!(thumb.right, 400);
         assert_eq!(thumb.top, 0);
         assert_eq!(thumb.bottom, 125);
+    }
+
+    #[test]
+    fn classic_fixed17_is_seventeen_dip() {
+        let p = ScrollbarPolicy { style: ScrollbarStyle::ClassicFixed17, ..Default::default() };
+        assert_eq!(scrollbar_width_dip(&p), 17);
+        let p = ScrollbarPolicy { style: ScrollbarStyle::ClassicFixed17, os_dynamic_scrollbars: false, ..Default::default() };
+        assert_eq!(scrollbar_width_dip(&p), 17);
+    }
+
+    #[test]
+    fn dynamic_scrollbars_off_stays_expanded_without_override() {
+        let p = ScrollbarPolicy {
+            style: ScrollbarStyle::ConsciousDynamic,
+            os_dynamic_scrollbars: false,
+            user_override_conscious: None,
+            hovered_or_dragging: false,
+        };
+        assert_eq!(scrollbar_width_dip(&p), 12);
+
+        // Explicit conscious override forces expansion.
+        let p = ScrollbarPolicy { user_override_conscious: Some(true), ..p };
+        assert_eq!(scrollbar_width_dip(&p), 12);
+    }
+
+    #[test]
+    fn conscious_expands_on_hover_4_to_12() {
+        let base = ScrollbarPolicy {
+            style: ScrollbarStyle::ConsciousDynamic,
+            os_dynamic_scrollbars: true,
+            user_override_conscious: None,
+            hovered_or_dragging: false,
+        };
+        assert_eq!(scrollbar_width_dip(&base), 4);
+        let p = ScrollbarPolicy { hovered_or_dragging: true, ..base };
+        assert_eq!(scrollbar_width_dip(&p), 12);
+    }
+
+    #[test]
+    fn dynamic_scrollbars_off_with_override_false_stays_expanded() {
+        let p = ScrollbarPolicy {
+            style: ScrollbarStyle::ConsciousDynamic,
+            os_dynamic_scrollbars: false,
+            user_override_conscious: Some(false),
+            hovered_or_dragging: false,
+        };
+        assert_eq!(scrollbar_width_dip(&p), 12);
     }
 }
