@@ -66,12 +66,9 @@ fn build_nav(h: HWND, devices: Vec<crate::sh::PortableDevice>) {
     let mut pin_count = 0;
     if !section_folded(Section::Quick) {
         v.push(NavItem { title: crate::home_label().into(), path: PathBuf::from(crate::HOME), glyph: "\u{E80F}", cap: None, sec: None });
-        let rows = pin_rows();
-        pin_count = rows.len();
+        let (rows, count) = quick_rows();
+        pin_count = count;
         v.extend(rows);
-        if let Some(p) = onedrive().filter(|_| !onedrive_hidden()) {
-            v.push(NavItem { title: "OneDrive".into(), path: p, glyph: ONEDRIVE_GLYPH, cap: None, sec: None });
-        }
         if recent_allowed() { v.push(NavItem { title: recent_label().into(), path: RECENT.into(), glyph: "\u{E823}", cap: None, sec: None }); }
         let favorites = labels::folders();
         if !favorites.is_empty() {

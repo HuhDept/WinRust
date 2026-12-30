@@ -133,6 +133,11 @@ pub(crate) fn request(q: &str, types: &str) -> String {
     if types.is_empty() { q.to_string() } else { format!("{q} ext:{types}") }
 }
 
+/// Adds Windows' own tools named by the text. They are shortcuts: a chosen type leaves them out.
+pub(crate) fn add_tools(found: &mut Vec<String>, q: &str, types: &str) {
+    if types.is_empty() { winrust_common::apps::include_system_links(found, q); }
+}
+
 pub(crate) unsafe fn draw(dc: HDC, w: i32, v: &View) {
     let Some(&(last, ..)) = v.filter.last() else { return };
     let p = |x: i32| (x as f32 * v.scale).round() as i32;
@@ -276,6 +281,14 @@ mod tests {
     fn the_types_follow_the_words() {
         assert_eq!(request("rossi offer", ""), "rossi offer");
         assert_eq!(request("rossi offer", "pdf"), "rossi offer ext:pdf");
+    }
+
+    #[test]
+    fn a_type_leaves_the_tools_of_windows_out() {
+        let found = |types| { let mut v = vec![]; add_tools(&mut v, "event viewer", types); v };
+        let mut tools = vec![];
+        winrust_common::apps::include_system_links(&mut tools, "event viewer");
+        assert_eq!((found(""), found("pdf")), (tools, vec![]));
     }
 
     #[test]

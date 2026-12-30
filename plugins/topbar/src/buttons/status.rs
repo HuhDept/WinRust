@@ -118,6 +118,7 @@ pub(crate) fn refresh_status() {
     }
     devbat::start();
     unsafe {
+        watch_icons(n); // a program updated in place shows its new icon
         shelf::update(); // the notch's clock and apps
         second::notches();
         shelf::retop();

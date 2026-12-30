@@ -108,6 +108,7 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     GetClientRect(hw, &mut cr);
     if cr.right <= 0 || cr.bottom <= 0 { EndPaint(hw, &ps); return; }
     BUSY.set(false);
+    if k == Kind::Start { icons_new_paint(); }
     // Keep the many antialiased GDI+ writes in a CPU-accessible DIB.
     let glass = fly_glass(k);
     let needs_dib = matches!(k, Kind::Start | Kind::Menu | Kind::Quick | Kind::Volume | Kind::Mixer | Kind::Brightness) || glass;

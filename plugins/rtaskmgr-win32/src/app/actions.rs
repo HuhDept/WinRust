@@ -218,11 +218,6 @@ impl App {
         self.invalidate();
     }
 
-    pub(super) fn confirm(&self, text: &str) -> bool {
-        let p = nwg::MessageParams { title: t!("Подтверждение", "Confirmation", ar: "التأكيد", ja: "確認", pt: "Confirmação", zh: "确认", es: "Confirmación", de: "Bestätigung", tr: "Onay", tw: "確認", uk: "Підтвердження", pl: "Potwierdzenie"), content: text, buttons: nwg::MessageButtons::YesNo, icons: nwg::MessageIcons::Warning };
-        nwg::modal_message(&self.win, &p) == nwg::MessageChoice::Yes
-    }
-
     /// The columns of a page as they are on the screen.
     fn shown_cols(&self, page: Page) -> Vec<usize> {
         order::shown(&order::whole(self.data.borrow().cfg.cols.get(&(page as usize)), columns(page).len()))
@@ -236,7 +231,7 @@ impl App {
 
     pub(super) fn export(&self) {
         let ui = self.ui.borrow();
-        if !ui.has_table() {
+        if !ui.has_rows() {
             drop(ui);
             return self.toast(t!("На этой странице нечего экспортировать", "Nothing to export on this page", ar: "لا شيء لتصديره في هذه الصفحة", ja: "このページにはエクスポートするものがありません", pt: "Nada para exportar nesta página", zh: "此页面没有可导出的内容", es: "No hay nada que exportar en esta página", de: "Auf dieser Seite gibt es nichts zu exportieren", fr: "Rien à exporter sur cette page", tr: "Bu sayfada dışa aktarılacak bir şey yok", tw: "此頁面沒有可匯出的內容", uk: "На цій сторінці нічого експортувати", pl: "Na tej stronie nie ma czego eksportować"));
         }

@@ -58,7 +58,7 @@ pub(super) fn close_with(glass: bool, motion_enabled: bool) {
         kill_ghost();
         if fade {
             GHOST.set((h, now_ms(), FIN.get()));
-            KillTimer(h, 1); KillTimer(h, 2); KillTimer(h, 6); KillTimer(h, RECLAIM_TIMER);
+            KillTimer(h, 1); KillTimer(h, 2); KillTimer(h, 6); KillTimer(h, RECLAIM_TIMER); KillTimer(h, WIFI_RESIZE_TIMER);
             winrust_common::frames::next(h, 3);
         } else {
             crate::liquid::forget(h);
@@ -80,7 +80,7 @@ pub(super) fn detach_for_replace() -> HWND {
         if h.is_null() || IsWindow(h) == 0 { return null_mut(); }
         let bar_held = start_bar::forget();
         if (DRAG.replace(0) != 0 || bar_held) && GetCapture() == h { ReleaseCapture(); }
-        KillTimer(h, 1); KillTimer(h, 2); KillTimer(h, 3);
+        KillTimer(h, 1); KillTimer(h, 2); KillTimer(h, 3); KillTimer(h, WIFI_RESIZE_TIMER);
         crate::liquid::aside(h, true);
         REPLACING.set(h);
         h

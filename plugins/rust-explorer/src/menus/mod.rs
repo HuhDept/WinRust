@@ -155,6 +155,94 @@ fn run_verb(h: HWND, path: &Path, verb: &str) {
     unsafe { ShellExecuteExW(&mut sei) }; // failures and a refused UAC prompt are reported by the Shell itself
 }
 
+/// "Run with PowerShell": Windows 11 registers the verb as "Windows.PowerShell.Run", Windows 10 as the .ps1
+/// ProgID's shell key "0" — there the Windows 11 name has no registration and the Shell reports a
+/// file-association error (#4809).
+fn run_ps(h: HWND, path: &Path) {
+    let verb = ps_run_verb(verb_probed(path, "Windows.PowerShell.Run"), verb_probed(path, "0"));
+    run_verb(h, path, verb);
+}
+
+/// Whether the Shell's association data for a file type answers for a verb: found, confirmed absent, or not answerable.
+enum VerbProbe { Found, Missing, Unreadable }
+
+/// Asks the Shell, by the selected file's leading-dot extension (the documented form, as rust-settings resolves
+/// defaults), what a verb would run — the effective ProgID included, so a re-associated file type answers with its
+/// current verbs (#4809). Sized in two calls like default_apps' `resolved_exe`.
+fn verb_probed(path: &Path, verb: &str) -> VerbProbe {
+    let (ext, v) = (w(&format!(".{}", path.extension().map(|e| e.to_string_lossy()).unwrap_or_default())), w(verb));
+    let mut len = 0u32;
+    let hr = unsafe { AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_COMMAND, ext.as_ptr(), v.as_ptr(), ptr::null_mut(), &mut len) };
+    if hr != 0 && hr != 1 { return classified(hr, None); }
+    if !sized(len) { return VerbProbe::Unreadable; }
+    let mut buf = vec![0u16; len as usize];
+    let hr = unsafe { AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_COMMAND, ext.as_ptr(), v.as_ptr(), buf.as_mut_ptr(), &mut len) };
+    let command = String::from_utf16_lossy(&buf[..buf.iter().position(|&c| c == 0).unwrap_or(buf.len())]);
+    classified(hr, Some(command.as_str()))
+}
+
+/// The command length the Shell sized, within the cap default_apps reads with: none or oversized is no answer.
+fn sized(len: u32) -> bool { matches!(len, 1..=4096) }
+
+/// A verb is registered only when the Shell read a non-empty command for it; the two not-found codes confirm the
+/// verb is not registered; anything else — an empty command, a failed read — is no answer to switch verbs on.
+fn classified(hr: i32, command: Option<&str>) -> VerbProbe {
+    if hr == 0 && command.is_some_and(|c| !c.is_empty()) { return VerbProbe::Found }
+    if confirmed_absent(hr) { return VerbProbe::Missing }
+    VerbProbe::Unreadable
+}
+
+/// The two codes the Shell answers with when a file type has no such verb.
+fn confirmed_absent(hr: i32) -> bool {
+    hr == (0x8007_0000 | ERROR_NO_ASSOCIATION) as i32 || hr == (0x8007_0000 | ERROR_FILE_NOT_FOUND) as i32
+}
+
+/// The verb to pass to ShellExecute: only a "0" the file's own association confirms switches away from
+/// "Windows.PowerShell.Run", the verb this menu always used; an unreadable answer is no proof of absence.
+fn ps_run_verb(ps_run: VerbProbe, zero: VerbProbe) -> &'static str {
+    if matches!((ps_run, zero), (VerbProbe::Missing, VerbProbe::Found)) { "0" } else { "Windows.PowerShell.Run" }
+}
+
+#[cfg(test)]
+#[test]
+fn the_ps_run_verb_switches_only_on_a_confirmed_registration() {
+    use VerbProbe::{Found, Missing, Unreadable};
+    assert_eq!(ps_run_verb(Found, Found), "Windows.PowerShell.Run");
+    assert_eq!(ps_run_verb(Found, Missing), "Windows.PowerShell.Run"); // a customized ProgID with the verb: keep it
+    assert_eq!(ps_run_verb(Found, Unreadable), "Windows.PowerShell.Run");
+    assert_eq!(ps_run_verb(Missing, Found), "0"); // Windows 10: the ProgID's shell key "0"
+    assert_eq!(ps_run_verb(Missing, Missing), "Windows.PowerShell.Run"); // neither confirmed: keep the old verb
+    assert_eq!(ps_run_verb(Missing, Unreadable), "Windows.PowerShell.Run");
+    assert_eq!(ps_run_verb(Unreadable, Found), "Windows.PowerShell.Run"); // unreadable is not absence
+    assert_eq!(ps_run_verb(Unreadable, Missing), "Windows.PowerShell.Run");
+    assert_eq!(ps_run_verb(Unreadable, Unreadable), "Windows.PowerShell.Run");
+}
+
+#[cfg(test)]
+#[test]
+fn classification_follows_the_shells_answer() {
+    use VerbProbe::{Found, Missing, Unreadable};
+    let (no_assoc, not_found) = ((0x8007_0000 | ERROR_NO_ASSOCIATION) as i32, (0x8007_0000 | ERROR_FILE_NOT_FOUND) as i32);
+    assert!(matches!(classified(no_assoc, None), Missing)); // the sizing call already knows the verb is not registered
+    assert!(matches!(classified(not_found, None), Missing));
+    assert!(matches!(classified(0, Some(r"powershell.exe -file %1")), Found));
+    assert!(matches!(classified(0, Some("")), Unreadable)); // an empty command is no registration
+    assert!(matches!(classified(1, Some("sized but the read failed")), Unreadable)); // S_FALSE from the read call
+    assert!(matches!(classified((0x8007_0000 | ERROR_INSUFFICIENT_BUFFER) as i32, Some("")), Unreadable));
+    assert!(matches!(classified(E_FAIL, None), Unreadable));
+    assert!(sized(1) && sized(4096) && !sized(0) && !sized(4097));
+}
+
+#[cfg(test)]
+#[test]
+fn the_shell_answers_for_the_effective_association() {
+    sh::init();
+    // a verb no file type registers probes as absent
+    assert!(matches!(verb_probed(Path::new("x.ps1"), "WinRust.NoSuchVerb4809"), VerbProbe::Missing));
+    // the Shell's own way to run a program: a positive control no app choice removes
+    assert!(matches!(verb_probed(Path::new("x.exe"), "open"), VerbProbe::Found));
+}
+
 /// The folder `item` is worked on in. A search hit lies anywhere, not in `dir`, the folder the search started from. Elsewhere it
 /// stays `dir`: the desktop also shows the public desktop's items, whose own folder needs an administrator.
 fn item_folder<'a>(dir: &'a Path, item: &'a Path, searching: bool) -> &'a Path {
@@ -250,7 +338,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         Ok(sh::MenuChoice::Custom(MENU_OPEN_WITH)) => openwith::open_with(h, &paths[0]),
         Ok(sh::MenuChoice::Custom(MENU_RUNAS)) => crate::actions::run_admin(h, &paths[0], None),
         Ok(sh::MenuChoice::Custom(MENU_EDIT)) => run_verb(h, &paths[0], "edit"),
-        Ok(sh::MenuChoice::Custom(MENU_PS_RUN)) => run_verb(h, &paths[0], "Windows.PowerShell.Run"),
+        Ok(sh::MenuChoice::Custom(MENU_PS_RUN)) => run_ps(h, &paths[0]),
         Ok(sh::MenuChoice::Custom(id @ (MENU_CUT | MENU_COPY))) => if let Err(e) = sh::clip_set(h, paths, id == MENU_CUT) { warn(h, &e.message()) },
         Ok(sh::MenuChoice::Custom(MENU_COPY_PATH)) => if let Err(e) = sh::clip_text(h, &path_text(paths)) { warn(h, &e.message()) },
         Ok(sh::MenuChoice::Custom(MENU_DELETE)) | Ok(sh::MenuChoice::Delete) => {

@@ -228,8 +228,9 @@ pub(crate) unsafe fn refresh(h: HWND) {
     }
     let types = filter::types();
     std::thread::spawn(move || {
-        // pinned matches lead ask()'s answer; they go above the calculator, command and mod rows too, so Enter opens them
+        // Pinned matches precede calculator, commands and mods so Enter opens them.
         let mut found = ask_with_layout(&q, types);
+        filter::add_tools(&mut found, &q, types);
         let pins = winrust_common::search::pins();
         let n = found.iter().take_while(|p| winrust_common::search::is_pinned(&pins, p)).count();
         let mut res: Vec<String> = found.drain(..n).collect();

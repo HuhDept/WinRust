@@ -13,7 +13,7 @@ What each plugin changes in Windows and how that is undone. Used by the window a
 | `put.rs` | copies an unpacked exe into place (test target) |
 | `stage_dir.rs` | the payload staging folder name under `%ProgramFiles%\WinRust` and its sweep shape (test target) |
 | `stage.rs` | staging folder upkeep: plain-`home` check, leftover sweeps (current and legacy names), fresh folder per run |
-| `search.rs` | rust-search: service task, Alt+Space launcher, disables Windows Search (`SearchUI.exe` / `SearchApp.exe` / `SearchHost.exe` by Windows build) unless `KeepWindowsSearch` keeps it |
+| `search.rs` | rust-search: service task, Alt+Space launcher, disables Windows Search (`SearchUI.exe` / `SearchApp.exe` / `SearchHost.exe` by Windows build) unless `KeepWindowsSearch` keeps it; stores `PauseIndexingOnBattery` |
 | `taskmgr.rs` | rtaskmgr-win32: IFEO Debugger for `taskmgr.exe`, rs-du next to it |
 | `topbar.rs` | topbar, reshell hotkeys, PowerShell profile block (`profile.ps1`), optional journal-backed HKLM Feeds/Widgets policy (`EnableFeeds` / `AllowNewsAndInterests`, deleted on uninstall if absent beforehand) |
 | `sweep.rs` | after the last plugin: which files of the user go, which only when the user says so, which never (test target) |

@@ -198,7 +198,7 @@ pub unsafe fn begin_rename(list: HWND, edit: HWND, item: usize, is_dir: bool, na
     ImageList_GetIconSize(himl as _, &mut iw, &mut ih);
     let left = r.left + icon_x() + iw + sc(12);
     let right = (r.left + cw0 - sc(12)).max(left + sc(48));
-    let eh = sc(20).min((r.bottom - r.top - sc(8)).max(sc(16)));
+    let eh = sc(text_size::edit_height()).min((r.bottom - r.top - sc(8)).max(sc(16)));
     let top = (r.top + r.bottom - eh) / 2;
     let er = rc(left, top, right, top + eh);
     EDIT_ROW.set(item as isize);
@@ -229,6 +229,6 @@ pub unsafe fn end_rename(list: HWND) {
 }
 
 pub(crate) fn list_fonts() -> (isize, isize) {
-    if FONTS.get().0 == 0 { FONTS.set((font(14, 400, ui_face()), font(13, 400, ui_face()))); }
+    if FONTS.get().0 == 0 { FONTS.set((font(text_size::dip(14), 400, ui_face()), font(text_size::dip(13), 400, ui_face()))); }
     FONTS.get()
 }

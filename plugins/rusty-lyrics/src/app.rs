@@ -8,7 +8,7 @@ use crate::strip::ROLL;
 use crate::view::View;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::UI::WindowsAndMessaging::PostQuitMessage;
+use windows_sys::Win32::UI::WindowsAndMessaging::{KillTimer, PostQuitMessage, SetTimer};
 use winrust_common::frames;
 
 pub const TICK: usize = 1; // timers
@@ -25,11 +25,12 @@ pub struct App {
     release: u32, // a button went down on the text: the message when it goes up
     menu: bool, // it is open
     ticks: u32,
+    watch_active: bool,
 }
 
 impl App {
     pub fn new(set: Settings) -> App {
-        App { views: vec![View::new(0)], set, paused: None, followed: None, release: 0, menu: false, ticks: 0 }
+        App { views: vec![View::new(0)], set, paused: None, followed: None, release: 0, menu: false, ticks: 0, watch_active: false }
     }
 
     /// The window that gets the timers.
@@ -60,6 +61,13 @@ impl App {
             let there = wanted && v.update(&self.set, text.as_ref()).is_some();
             if !there && !self.menu { v.leave(&self.set); } // it waits for its menu
         }
+        self.sync_watch();
+    }
+
+    fn sync_watch(&mut self) {
+        // The spot stays set during a strip's exit animation. Any monitor can keep the watch alive.
+        let visible = self.views.iter().any(|v| v.spot().is_some());
+        sync_watch_timer(self.hwnd(), &mut self.watch_active, visible);
     }
 
     /// The text goes along with View Bar Spotify. True while that moves.
@@ -71,7 +79,8 @@ impl App {
     }
 
     pub fn watch(&mut self) {
-        if self.follow() { unsafe { frames::next(self.hwnd(), FRAME) }; }
+        // A WM_TIMER already queued before KillTimer can still arrive.
+        if self.watch_active && self.follow() { unsafe { frames::next(self.hwnd(), FRAME) }; }
     }
 
     /// The two lines for the bars. None: there is nothing to show.
@@ -87,6 +96,7 @@ impl App {
     pub fn frame(&mut self) {
         let mut moves = self.follow();
         for v in &mut self.views { moves |= v.frame(); }
+        self.sync_watch();
         if moves { unsafe { frames::next(self.hwnd(), FRAME) }; }
     }
 
@@ -115,6 +125,17 @@ impl App {
     }
 }
 
+/// Only a placed strip needs the fast movement timer. A failed start is retried on the next content/frame tick.
+fn sync_watch_timer(hwnd: HWND, active: &mut bool, visible: bool) {
+    if visible == *active { return; }
+    if visible {
+        *active = unsafe { SetTimer(hwnd, WATCH, WATCH_MS, None) } != 0;
+    } else {
+        unsafe { KillTimer(hwnd, WATCH) };
+        *active = false;
+    }
+}
+
 /// Where the song is in a moment: a new line is halfway in when it is sung. The user may want it `offset` ms earlier.
 pub fn soon(song: &Song, offset: i64) -> i64 {
     song.pos() + ROLL.as_millis() as i64 / 2 + offset
@@ -133,6 +154,65 @@ fn rested(paused: &mut Option<Instant>, playing: bool, now: Instant, hide: u64) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn movement_timer_sleeps_until_a_strip_is_placed_and_restarts() {
+        use std::ptr::{null, null_mut};
+        use windows_sys::Win32::UI::WindowsAndMessaging::*;
+        use windows_sys::w;
+
+        // Own, invisible message-only window: no real bar, player, settings, or global input.
+        struct Window(HWND);
+        impl Drop for Window {
+            fn drop(&mut self) { unsafe { DestroyWindow(self.0) }; }
+        }
+        let window = Window(unsafe {
+            CreateWindowExW(0, w!("STATIC"), null(), 0, 0, 0, 0, 0, HWND_MESSAGE, null_mut(), null_mut(), null())
+        });
+        assert!(!window.0.is_null());
+        let hwnd = window.0;
+
+        // Count actual Win32 timer messages, not just the requested rate.
+        let poll = |duration: Duration| {
+            let until = Instant::now() + duration;
+            let (mut watch, mut tick) = (0, 0);
+            loop {
+                let mut msg = MSG::default();
+                while unsafe { PeekMessageW(&mut msg, hwnd, WM_TIMER, WM_TIMER, PM_REMOVE) } != 0 {
+                    if msg.wParam == WATCH { watch += 1; }
+                    if msg.wParam == TICK { tick += 1; }
+                }
+                if Instant::now() >= until { break; }
+                std::thread::sleep(ms(5));
+            }
+            (watch, tick)
+        };
+        assert_ne!(unsafe { SetTimer(hwnd, TICK, TICK_MS, None) }, 0);
+        let mut active = false;
+        sync_watch_timer(hwnd, &mut active, false); // no strip at startup
+        let (watch, tick) = poll(ms(350));
+        assert_eq!(watch, 0);
+        assert!(tick > 0, "content timer must remain alive");
+
+        sync_watch_timer(hwnd, &mut active, true); // first strip, including a secondary-only strip
+        assert!(active);
+        assert!(poll(ms(350)).0 > 0);
+        sync_watch_timer(hwnd, &mut active, true); // still visible, including fading
+        assert!(active);
+        assert!(poll(ms(350)).0 > 0);
+
+        sync_watch_timer(hwnd, &mut active, false); // last strip finished leaving
+        assert!(!active);
+        let _ = poll(ms(50)); // KillTimer does not discard already queued messages.
+        let (watch, tick) = poll(ms(350));
+        assert_eq!(watch, 0);
+        assert!(tick > 0);
+
+        sync_watch_timer(hwnd, &mut active, true); // a new strip appears
+        assert!(active);
+        assert!(poll(ms(350)).0 > 0);
+        sync_watch_timer(hwnd, &mut active, false);
+    }
 
     #[test]
     fn text_leaves_after_the_chosen_time_of_pause() {

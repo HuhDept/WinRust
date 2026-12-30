@@ -33,6 +33,7 @@ use windows_sys::Win32::{
 #[cfg(test)]
 use std::fs;
 
+mod battery;
 mod index;
 mod install;
 mod io_prio;
@@ -65,15 +66,17 @@ fn start_ntfs_service(drive: char) -> Result<(Arc<Mutex<Shared>>, bool, usize), 
     let h = open_volume_bg(drive)?;
     let j = journal(h)?; // read the cursor BEFORE scanning so no change is missed
     // A saved snapshot is only a head start: the journal replays everything that changed since it was written.
-    let (idx, usn, loaded) = match load_saved(drive, &j) {
-        Some((idx, usn)) => (idx, usn, true),
-        None => (scan(drive, h)?, j.NextUsn, false),
+    let (idx, usn, loaded, later) = match load_saved(drive, &j) {
+        Some((idx, usn)) => (idx, usn, true, false),
+        None if battery::paused() => (Index::new(), j.NextUsn, false, true), // scanned once the PC is plugged in
+        None => (scan(drive, h)?, j.NextUsn, false, false),
     };
     unsafe { CloseHandle(h) };
     let count = idx.len();
-    let idx = Arc::new(Mutex::new(Shared { idx, jid: j.UsnJournalID, usn, saved: loaded.then_some(usn) }));
+    let saved = if later { Some(i64::MAX) } else { loaded.then_some(usn) }; // the empty stand-in is never written
+    let idx = Arc::new(Mutex::new(Shared { idx, jid: j.UsnJournalID, usn, saved }));
     let sh = idx.clone();
-    thread::spawn(move || maintain(drive, sh));
+    thread::spawn(move || if later { maintain_later(drive, sh) } else { maintain(drive, sh) });
     let sh = idx.clone();
     thread::spawn(move || loop {
         save(drive, &sh);
@@ -96,6 +99,7 @@ fn scan_volume(drive: char) -> Result<Index, String> {
 
 fn serve(drive: char, allow: Option<String>) -> Result<(), String> {
     let sa = pipe_security(allow.as_deref())?;
+    battery::start();
     winrust_common::mem::enable_privilege("SeBackupPrivilege"); // `names_of` / ReFS walk also opens files closed to SYSTEM
     let t = Instant::now();
     let (idx, loaded, count) = match availability::ready(|| volume_fs(drive), thread::sleep) {

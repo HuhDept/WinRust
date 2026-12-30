@@ -75,6 +75,17 @@ pub(crate) fn set_keep_windows_search(keep: bool) -> Result<(), String> {
     Ok(())
 }
 
+pub(crate) use winrust_common::search::pause_on_battery;
+
+/// The second switch: background indexing waits while the PC runs on battery (#4667). The running services follow the
+/// value by themselves.
+pub(crate) fn set_pause_on_battery(pause: bool) -> Result<(), String> {
+    use winrust_common::search::{BATTERY_KEY, BATTERY_VAL};
+    reg_add_dword(BATTERY_KEY, BATTERY_VAL, u32::from(pause))?;
+    log(&format!("rust-search: {BATTERY_VAL}={}", pause as u8));
+    Ok(())
+}
+
 /// Windows Search off, every old value in the journal first.
 fn block_windows_search(j: &Journal) -> Result<(), String> {
     if has_wsearch() {

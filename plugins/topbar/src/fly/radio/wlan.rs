@@ -235,6 +235,7 @@ pub(in crate::fly) fn wifi_rows() -> (Vec<(i32, i32)>, Option<i32>, i32) {
 
 /// Wi-Fi radio on/off (the Wi-Fi tile), software radio of every adapter (first PHY of each).
 pub(in crate::fly) unsafe fn wifi_radio(on: bool) {
+    note_wifi_switch(); // the panel keeps its size briefly, so a rapid second press still hits the switch (#4473)
     NET_READ.with_borrow_mut(ReadSlot::invalidate);
     if wlan_radio_on().is_some() {
         set_wlan_radio(Some(on));

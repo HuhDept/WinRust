@@ -276,6 +276,20 @@ mod tests {
     }
 
     #[test]
+    fn new_window_shortcut_is_unbound_until_assigned() {
+        assert!(!Action::ExplorerNewWindow.global());
+        assert_eq!(Action::ExplorerNewWindow.tool(), Tool::Explorer);
+        assert_eq!(Action::ExplorerNewWindow.default(), NONE);
+        let t = parse_table("explorer.new_window = Ctrl+N\n");
+        assert_eq!(t[Action::ExplorerNewWindow as usize], sc(C, 0x4E));
+        assert_eq!(format_table(&t), "explorer.new_window = Ctrl+N\n");
+        // Unsetting it writes nothing: the default is unbound.
+        let t = parse_table("explorer.new_window = none\n");
+        assert_eq!(t[Action::ExplorerNewWindow as usize], NONE);
+        assert_eq!(format_table(&t), "");
+    }
+
+    #[test]
     fn write_atomic_handles_bare_and_nested_paths() {
         let base = std::env::temp_dir().join(format!("winrust-atomic-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);

@@ -7,6 +7,7 @@ use super::*;
 pub(super) struct AppEntry {
     pub(super) name: String,
     pub(super) lower: String,
+    aliases: Option<String>,
     pub(super) initials: String,
     pub(super) pinyin: Vec<(String, String)>, // (full pinyin, initials) per reading of a name with Han characters: 音乐 -> yinle/yl, yinyue/yy
     pub(super) path: Vec<u16>,
@@ -72,7 +73,7 @@ impl AppEntry {
         let is_store = path_str.starts_with("shell:");
         let is_group = path_str.starts_with(GROUP);
         let group = catalog::group_of(&path_str).map(str::to_string);
-        Self { name, lower, initials, pinyin, path, path_str, path_folded, is_store, is_group, loose, pin_search: false, program: String::new(), group }
+        Self { aliases: winrust_common::apps::system_aliases(&path_str), name, lower, initials, pinyin, path, path_str, path_folded, is_store, is_group, loose, pin_search: false, program: String::new(), group }
     }
 
     /// A search-only pin does not extend Start's existing administrator eligibility.

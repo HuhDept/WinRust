@@ -23,7 +23,9 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
     DeleteObject(bg);
     winrust_common::style::backdrop(dc, cr, sc(100) as f32 / 100.0);
     SetBkMode(dc, TRANSPARENT as i32);
-    let (f_txt, f_head, f_glyph, f_small) = (kept_font(13, 400, ui_face()) as HFONT, kept_font(12, 600, ui_face()) as HFONT, kept_font(16, 400, winrust_common::style::icon_face()) as HFONT, kept_font(11, 400, ui_face()) as HFONT);
+    let label = |px, weight| kept_font(text_size::dip(px), weight, ui_face()) as HFONT;
+    let (f_txt, f_head, f_small) = (label(13, 400), label(12, 600), label(11, 400));
+    let f_glyph = kept_font(16, 400, winrust_common::style::icon_face()) as HFONT;
     let f_pin = kept_font(11, 400, winrust_common::style::icon_face()) as HFONT;
     let of = SelectObject(dc, f_txt);
     // where we are = the deepest item that contains the current folder

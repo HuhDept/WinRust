@@ -11,6 +11,8 @@ use winapi::um::winuser::*;
 mod actions;
 mod clicks;
 mod columns;
+mod form;
+pub(crate) mod frame;
 mod hscroll;
 pub(crate) use hscroll::draw_bar;
 mod keyboard;
@@ -20,8 +22,14 @@ mod lifecycle;
 mod menus;
 mod mouse;
 mod navigate;
+pub(crate) mod prompts;
+#[cfg(test)]
+mod review;
 mod row_actions;
 mod search_edit;
+mod speed;
+mod state;
+pub use state::Ui;
 
 pub use columns::HeadDrag;
 pub use layout::{ICON_BTN_W, REPAINT_TIMER, TOAST_TIMER};
@@ -52,6 +60,11 @@ pub enum Btn {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Hit {
     None,
+    Search,
+    CloseSearch,
+    Speed(usize),
+    SpeedAction(usize),
+    SpeedDetail(usize),
     NavToggle,
     Nav(usize),
     Button(Btn),
@@ -98,9 +111,10 @@ pub struct Lay {
     pub perf_list: R,
     pub perf_items: Vec<R>,
     pub perf_main: R,
-    pub perf_content_h: f64,
+    pub content_h: f64,
     pub perf_last_bottom: i32,
-    pub setting_cards: Vec<(R, SettingId)>,
+    pub form_rows: Vec<form::FormRow>,
+    pub speed: Vec<speed::Card>,
     /// Окно «Запустить новую задачу»: панель, поле ввода (настоящий контрол поверх), кнопки.
     pub run_panel: R,
     pub run_label: R,
@@ -108,50 +122,6 @@ pub struct Lay {
     pub run_ok: R,
     pub run_cancel: R,
     pub run_browse: R,
-}
-
-pub struct Ui {
-    pub page: Page,
-    pub nav_open: bool,
-    pub th: Theme,
-    pub last_style: winrust_common::style::Style,
-    pub rows: Vec<Row>,
-    pub sel: Option<String>,
-    /// Row order held while the pointer is over the list (see `keep_order`).
-    pub hold: Option<Vec<String>>,
-    pub hover_list: bool,
-    pub expanded: HashSet<String>,
-    pub sorts: HashMap<Page, (usize, bool)>,
-    pub search: String,
-    pub hit: Hit,
-    pub mouse: (i32, i32),
-    pub scroll: f64,
-    pub drag: Option<(i32, f64)>,
-    /// Sideways position of a table, and the drag of its bar: (x of the press, the position then).
-    pub hscroll: f64,
-    pub hdrag: Option<(i32, f64)>,
-    pub perf_sel: PerfKind,
-    pub toast: Option<(String, Instant)>,
-    pub tip: Option<(String, (i32, i32))>,
-    pub lay: Option<Lay>,
-    pub last_click: Option<(Instant, String)>,
-    /// Перетаскивание границы колонки: (граница i, x нажатия, ширина колонки i-1 в начале).
-    pub col_drag: Option<(usize, i32, f64)>,
-    pub head_drag: Option<HeadDrag>,
-    /// Открыто ли окно «Запустить новую задачу» (текст живёт в настоящем поле ввода).
-    pub run: bool,
-}
-
-impl Ui {
-    pub fn sort_of(&self, p: Page) -> (usize, bool) {
-        self.sorts.get(&p).copied().unwrap_or_else(|| default_sort(p))
-    }
-    pub fn page_has_search(&self) -> bool {
-        matches!(self.page, Page::Processes | Page::Users | Page::Details | Page::Services | Page::Startup | Page::History | Page::Rules)
-    }
-    pub fn has_table(&self) -> bool {
-        self.page_has_search() || self.page == Page::Boost
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -235,7 +205,8 @@ pub struct App {
     pub icon_big: nwg::Icon,
     pub data: RefCell<Data>,
     pub ui: RefCell<Ui>,
-    pub fonts: Fonts,
+    pub gdiplus: GdiPlus,
+    pub fonts: RefCell<Fonts>,
     pub scale: f64,
     pub edit_brush: Cell<isize>,
     pub search_rect: Cell<R>,

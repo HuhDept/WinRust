@@ -190,8 +190,12 @@ pub unsafe fn context_menu(h: HWND, list: HWND, lp: LPARAM) {
         bg_menu(h, Some(at));
     } else if let Some(name) = ST.with_borrow(|st| st.rows.get(row as usize).map(|r| r.name.clone())).filter(|n| is_special_row(n)) {
         // the namespace rows and the home folder: the Shell's own menu on the address; the bin's "properties" answers from ShellExecuteEx (#1106)
-        match sh::show(h, &[PathBuf::from(&name)], &[], Some(at), false) {
-            Ok(sh::MenuChoice::Custom(MENU_PROPERTIES)) => properties(&PathBuf::from(&name)),
+        let path = PathBuf::from(&name);
+        let one = std::slice::from_ref(&path);
+        let extra: Vec<(u32, &str)> = can_shortcut_to_desktop(one).then_some((MENU_SHORTCUT_DESKTOP, send_to_desktop_label())).into_iter().collect();
+        match sh::show(h, one, &extra, Some(at), false) {
+            Ok(sh::MenuChoice::Custom(MENU_PROPERTIES)) => properties(&path),
+            Ok(sh::MenuChoice::Custom(MENU_SHORTCUT_DESKTOP)) => crate::shortcuts_on_desktop(h, one),
             Ok(sh::MenuChoice::EmptyBin) => recycle::empty_from_menu(h),
             _ => {}
         }

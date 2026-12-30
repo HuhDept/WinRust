@@ -21,6 +21,10 @@ pub(super) fn rate(kbps: f32) -> String {
 /// One item per `perf_kinds`. `Some(kind)` builds stats, facts and composition for that item only: the list on the left draws the rest.
 pub fn perf_items_for<'a>(d: &'a Data, only: Option<PerfKind>) -> Vec<PerfItem<'a>> {
     let dark = crate::ui::current_theme(d.cfg.theme != 0 && (d.cfg.theme == 1 || crate::sys::system_dark())).dark;
+    for_theme(d, only, dark)
+}
+
+pub(super) fn for_theme(d: &Data, only: Option<PerfKind>, dark: bool) -> Vec<PerfItem<'_>> {
     let col = |i| series_color(i, dark);
     let s = &d.series;
     let last = |q: &VecDeque<f32>| q.back().copied().unwrap_or(0.0);

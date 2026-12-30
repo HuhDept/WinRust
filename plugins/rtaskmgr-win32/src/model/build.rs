@@ -155,6 +155,7 @@ pub fn build_rows(d: &Data, c: &BuildCtx) -> Vec<Row> {
                 };
                 Row {
                     key: id.key().into(),
+                    boost_state: Some(st),
                     cells: vec![id.title().into(), text, id.desc().into()],
                     sortv: vec![f64::NAN; 3],
                     heat: vec![None; 3],

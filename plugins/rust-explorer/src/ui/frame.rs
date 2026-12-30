@@ -102,7 +102,8 @@ pub fn style_browser_list(list: HWND, edit: HWND) {
     let (body, _) = list_fonts();
     style_list_with_font(list, body);
     unsafe {
-        SendMessageW(edit, WM_SETFONT, body as usize, 1);
+        // The address bar has a fixed-height edit box, independent of the file list.
+        SendMessageW(edit, WM_SETFONT, kept_font(14, 400, ui_face()) as usize, 1);
         let hdr = SendMessageW(list, LVM_GETHEADER, 0, 0) as HWND;
         if !hdr.is_null() { SetWindowSubclass(hdr, Some(hdr_sub), 2, 0); } // divider drags go through `resize_column`
     }

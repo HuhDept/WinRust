@@ -15,6 +15,7 @@ thread_local! {
 mod alt_tab;
 mod exe;
 mod icons;
+mod icon_watch;
 mod process;
 mod shown;
 mod win_icon;
@@ -51,6 +52,7 @@ pub(crate) fn cached_stem_exact(app: &str) -> Option<HICON> {
     })
 }
 use icons::msix_exe_icon;
+pub(crate) use icon_watch::watch_icons;
 pub(crate) use process::{end_app, end_app_later};
 pub(crate) use win_icon::{is_app_frame, win_icon, store_frame_aumid, store_icon_at, proc_aumid};
 pub(crate) use msix::{msix_family, fix_msix_pin, package_dir, pin_order_file, save_pin_order, pin_key, lnk_aumid, win_text_prop, icon_res, win_relaunch_icon, win_relaunch_name, relaunch_icon, win_aumid};

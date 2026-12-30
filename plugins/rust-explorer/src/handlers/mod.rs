@@ -7,7 +7,7 @@ mod look;
 mod notify;
 
 use super::*;
-pub(super) use keys::{allow_close_tab_globally, allow_fullscreen_key, handle_list_key};
+pub(super) use keys::{allow_close_tab_globally, allow_fullscreen_key, handle_list_key, swallow_new_window_repeat};
 pub(crate) use look::{look, look_at_row, look_soon, retry_look};
 pub(super) use look::ask_picture;
 pub(super) use notify::{keyboard_menu, on_notify, under_selected};
@@ -23,6 +23,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
         // desktop mode has no tab bar / address bar: the null handles are harmless to every SendMessage below
         let (mut tab, mut edit) = (0 as HWND, 0 as HWND);
         if !desk() {
+            text_size::reload();
             ui::dark_title(h);
             // the chrome (tabs, toolbar, address pill) is one painted window; the address box is a real edit inside its pill
             tab = CreateWindowExW(0, w("RxChrome").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN, 0, 0, 0, 0, h, 0 as _, inst, ptr::null());

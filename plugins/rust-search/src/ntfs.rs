@@ -51,6 +51,7 @@ pub(crate) fn records(b: &[u8], mut f: impl FnMut(u64, u64, u32, String)) {
 /// All names on the drive.
 pub(crate) fn scan(drive: char, h: HANDLE) -> Result<Index, String> {
     let mut idx = enumerate(h)?;
+    battery::wait();
     learn_links(drive, h, &mut idx);
     Ok(idx)
 }
@@ -61,6 +62,7 @@ pub(crate) fn enumerate(h: HANDLE) -> Result<Index, String> {
     let mut med = MFT_ENUM_DATA_V0 { StartFileReferenceNumber: 0, LowUsn: 0, HighUsn: i64::MAX };
     let mut buf = vec![0u8; 1 << 20];
     loop {
+        battery::wait();
         let mut n = 0u32;
         let ok = unsafe {
             DeviceIoControl(
@@ -129,6 +131,7 @@ pub(crate) fn lock(sh: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
 
 /// Applies journal changes to the shared index. Returns only when the journal can no longer be followed.
 pub(crate) fn tail(drive: char, sh: &Mutex<Shared>) {
+    battery::hold(sh);
     let h = match open_volume_bg(drive) {
         Ok(h) => h,
         Err(e) => return eprintln!("{e}"),
@@ -154,6 +157,7 @@ pub(crate) fn tail(drive: char, sh: &Mutex<Shared>) {
             unsafe { CloseHandle(h) };
             return;
         }
+        battery::hold(sh); // unplugged while the read waited: these changes are applied once plugged in
         let (b, from) = (&buf[..n as usize], usn);
         usn = i64::from_le_bytes(b[..8].try_into().unwrap());
         let wait = caught_up(from, usn, buf.len());
@@ -189,16 +193,28 @@ pub(crate) fn next_backoff(cur_secs: u64, ran: Duration) -> u64 {
 /// Keeps the index current for as long as the process lives: follow the journal, and when that is no
 /// longer possible (journal wrapped past us, recreated, volume remounted) index from scratch and go on.
 pub(crate) fn maintain(drive: char, sh: Arc<Mutex<Shared>>) {
+    keep(drive, sh, false);
+}
+
+/// [`maintain`] of a drive whose first scan was put off on battery: `sh` holds an empty index until that scan.
+pub(crate) fn maintain_later(drive: char, sh: Arc<Mutex<Shared>>) {
+    keep(drive, sh, true);
+}
+
+fn keep(drive: char, sh: Arc<Mutex<Shared>>, mut first: bool) {
     let mut backoff = 15u64;
     loop {
-        let t0 = Instant::now();
-        if catch_unwind(AssertUnwindSafe(|| tail(drive, &sh))).is_err() {
-            lock(&sh).saved = Some(i64::MAX); // half a change may be in it: not written to disk, scanned again below
+        if !std::mem::take(&mut first) {
+            let t0 = Instant::now();
+            if catch_unwind(AssertUnwindSafe(|| tail(drive, &sh))).is_err() {
+                lock(&sh).saved = Some(i64::MAX); // half a change may be in it: not written to disk, scanned again below
+            }
+            lock(&sh).idx.current = false; // nobody follows the journal until then
+            backoff = next_backoff(backoff, t0.elapsed());
+            thread::sleep(Duration::from_secs(backoff)); // never spin or hammer a resetting disk
         }
-        lock(&sh).idx.current = false; // nobody follows the journal until then
-        backoff = next_backoff(backoff, t0.elapsed());
-        thread::sleep(Duration::from_secs(backoff)); // never spin or hammer a resetting disk
         loop {
+            battery::wait();
             match open_volume_bg(drive).and_then(|h| {
                 // cursor first, then scan: nothing is missed
                 let r = journal(h).and_then(|j| scan(drive, h).map(|idx| (idx, j)));
@@ -257,6 +273,7 @@ pub(crate) fn save_with(sh: &Mutex<Shared>, persist: impl FnOnce(&[u8]) -> io::R
 /// Queries and journal updates can run while the filesystem writes and renames the snapshot.
 pub(crate) fn save_drive(drive: char, sh: &Mutex<Shared>, step: i64) {
     let Some(path) = index_path(drive) else { return };
+    battery::wait();
     let r = save_with_step(sh, step, |bytes| io_prio::write_snapshot_atomic(&path, bytes));
     if let Err(e) = r {
         eprintln!("{}", winrust_common::tf!("не удалось сохранить индекс в {}: {e}", "cannot save index to {}: {e}", ar: "تعذر حفظ الفهرس في {}: {e}", zh: "无法将索引保存到 {}：{e}", ja: "索引を {} に保存できません：{e}", pt: "Não foi possível salvar o índice em {}: {e}", cs: "Index nelze uložit do {}: {e}", de: "Index kann nicht unter {} gespeichert werden: {e}", fr: "Impossible d’enregistrer l’index dans {} : {e}", tr: "Dizin {} konumuna kaydedilemedi: {e}", ko: "{}에 색인을 저장할 수 없습니다: {e}", tw: "無法將索引儲存至 {}：{e}", uk: "не вдалося зберегти індекс до {}: {e}", es: "no se puede guardar el índice en {}: {e}", pl: "nie można zapisać indeksu w {}: {e}", path.display()));
