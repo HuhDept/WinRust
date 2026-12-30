@@ -114,21 +114,24 @@ unsafe fn work_area_for(root: HWND) -> PhysRect {
     }
 }
 
+/// Pure anti-flicker predicate: repaint or re-layout a cascade level only when hover or depth changes.
+pub(crate) const fn should_repaint_cascade(prev_hover: Option<usize>, next_hover: Option<usize>, prev_depth: usize, next_depth: usize) -> bool {
+    let hover_changed = match (prev_hover, next_hover) { (None, None) => false, (Some(a), Some(b)) => a != b, _ => true };
+    hover_changed || prev_depth != next_depth
+}
+
 unsafe fn open_level_nodes(root: HWND, depth: usize, parent_idx: usize, anchor: PhysRect, nodes: Vec<CascadeNode>, open_left: bool) {
     if depth >= MAX_CASCADE_DEPTH || nodes.is_empty() { return; }
     let (item_h, pad) = (sc(ITEM_H_DIP).max(18), sc(PAD_DIP));
     let (rect, needs_scroll) = place_cascade_popup(anchor, (sc(POPUP_W_DIP), nodes.len() as i32 * item_h + pad * 2), work_area_for(root), open_left);
-    let level = CascadeLevelState {
-        parent_item_idx: parent_idx, hovered: Some(0), scroll_offset: 0,
-        rect, needs_scroll, open_left: rect.right <= anchor.left + 4,
-    };
+    let hw = ensure_popup(root, depth);
+    if hw.is_null() { return; }
+    if STATE.with_borrow(|st| st.levels().get(depth).is_some_and(|l| l.parent_item_idx == parent_idx && l.rect == rect)) && IsWindowVisible(hw) != 0 { return; }
+    let level = CascadeLevelState { parent_item_idx: parent_idx, hovered: Some(0), scroll_offset: 0, rect, needs_scroll, open_left: rect.right <= anchor.left + 4 };
     if !STATE.with_borrow_mut(|st| st.open_level(depth, level)) { return; }
     hide_from(depth + 1);
     LEVEL_ITEMS.with_borrow_mut(|li| { li.truncate(depth); li.push(nodes); });
-    let hw = ensure_popup(root, depth);
-    if hw.is_null() { return; }
     SetWindowPos(hw, HWND_TOPMOST, rect.left, rect.top, rect.width(), rect.height(), SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    ShowWindow(hw, SW_SHOWNOACTIVATE);
     InvalidateRect(hw, null(), 0);
 }
 
@@ -202,25 +205,30 @@ unsafe fn on_cascade_move(hw: HWND, depth: usize, lp: LPARAM) {
     let now = now_ms();
     if STATE.with_borrow(|st| st.depth() > depth + 1 && st.should_delay_sibling(phys, now)) { return; }
     let (item_h, pad) = (sc(ITEM_H_DIP).max(18), sc(PAD_DIP));
-    let scroll = STATE.with_borrow(|st| st.levels().get(depth).map_or(0, |l| l.scroll_offset));
-    let idx = ((y - pad) / item_h).max(0) as usize + scroll;
-    let changed = STATE.with_borrow_mut(|st| {
-        let Some(l) = st.level_mut(depth) else { return false };
-        if l.hovered == Some(idx) { return false; }
-        l.hovered = Some(idx);
-        true
+    let (scroll, prev_hover, prev_depth) = STATE.with_borrow(|st| {
+        let l = st.levels().get(depth);
+        (l.map_or(0, |x| x.scroll_offset), l.and_then(|x| x.hovered), st.depth())
     });
-    if !changed { return; }
+    let total = LEVEL_ITEMS.with_borrow(|li| li.get(depth).map_or(0, Vec::len));
+    let idx = ((y - pad) / item_h).max(0) as usize + scroll;
+    let next_hover = (idx < total).then_some(idx);
+    let is_folder = next_hover.is_some_and(|i| {
+        LEVEL_ITEMS.with_borrow(|li| li.get(depth).and_then(|v| v.get(i)).is_some_and(|n| matches!(n, CascadeNode::Folder { .. })))
+    });
+    let next_depth = if is_folder { prev_depth.max(depth + 2) } else { (depth + 1).min(prev_depth) };
+    if !should_repaint_cascade(prev_hover, next_hover, prev_depth, next_depth) { return; }
+    STATE.with_borrow_mut(|st| {
+        if let Some(l) = st.level_mut(depth) { l.hovered = next_hover; }
+    });
     repaint_level(depth);
-    let is_folder = LEVEL_ITEMS.with_borrow(|li| li.get(depth).and_then(|v| v.get(idx)).is_some_and(|n| matches!(n, CascadeNode::Folder { .. })));
-    if is_folder {
-        open_child_from_level(depth, idx);
+    if let Some(i) = next_hover && is_folder {
+        open_child_from_level(depth, i);
         if let Some(child_lvl) = STATE.with_borrow(|st| st.levels().get(depth + 1).copied()) {
             let policy = i18n::style::resolved_bar().motion;
             let tri = SafeTriangle::from_policy(phys, child_lvl.rect, child_lvl.open_left, now, &policy);
             STATE.with_borrow_mut(|st| st.set_triangle(Some(tri)));
         }
-    } else {
+    } else if prev_depth > depth + 1 {
         STATE.with_borrow_mut(|st| st.close_from(depth + 1));
         hide_from(depth + 1);
     }
@@ -228,9 +236,24 @@ unsafe fn on_cascade_move(hw: HWND, depth: usize, lp: LPARAM) {
 
 unsafe fn paint_cascade_level(hw: HWND, depth: usize) {
     let mut ps: PAINTSTRUCT = zeroed();
-    let dc = BeginPaint(hw, &mut ps);
+    let wdc = BeginPaint(hw, &mut ps);
     let mut cr: RECT = zeroed();
     GetClientRect(hw, &mut cr);
+    let (w, h) = (cr.right - cr.left, cr.bottom - cr.top);
+    if w <= 0 || h <= 0 { EndPaint(hw, &ps); return; }
+    let (mem_dc, bmp) = (CreateCompatibleDC(wdc), CreateCompatibleBitmap(wdc, w, h));
+    if !mem_dc.is_null() && !bmp.is_null() {
+        let old_bmp = SelectObject(mem_dc, bmp);
+        paint_cascade_contents(mem_dc, cr, depth);
+        BitBlt(wdc, 0, 0, w, h, mem_dc, 0, 0, SRCCOPY);
+        SelectObject(mem_dc, old_bmp);
+    }
+    if !bmp.is_null() { DeleteObject(bmp); }
+    if !mem_dc.is_null() { DeleteDC(mem_dc); }
+    EndPaint(hw, &ps);
+}
+
+unsafe fn paint_cascade_contents(dc: HDC, cr: RECT, depth: usize) {
     let r = i18n::style::resolved_bar();
     let ext = &r.extended_palette;
     let bg = if r.light { rgb(255, 255, 255) } else { ext.window_client.to_colorref().raw() };
@@ -255,9 +278,9 @@ unsafe fn paint_cascade_level(hw: HWND, depth: usize) {
             let tc = if hi { rgb(255, 255, 255) } else { fg };
             match node {
                 CascadeNode::Folder { name, .. } => {
-                    text(dc, "📁", RECT { left: rc.left + sc(4), top: rc.top, right: rc.left + sc(22), bottom: rc.bottom }, tc, DT_CENTER | DT_VCENTER);
+                    crate::fly::draw::classic_links::paint_link_icon(dc, RECT { left: rc.left + sc(4), top: rc.top, right: rc.left + sc(22), bottom: rc.bottom }, 0, tc);
                     text(dc, name, RECT { left: rc.left + sc(24), top: rc.top, right: rc.right - sc(18), bottom: rc.bottom }, tc, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
-                    text(dc, "▸", RECT { left: rc.right - sc(16), top: rc.top, right: rc.right - sc(4), bottom: rc.bottom }, tc, DT_CENTER | DT_VCENTER);
+                    crate::fly::draw::classic_links::paint_right_triangle(dc, RECT { left: rc.right - sc(16), top: rc.top, right: rc.right - sc(4), bottom: rc.bottom }, tc);
                 }
                 CascadeNode::App { name, path } => {
                     draw_icon(dc, cached_icon(&wide(path), px), (rc.left + sc(4)) as f32, (rc.top + (item_h - px) / 2) as f32, px as f32, 0.0);
@@ -268,5 +291,20 @@ unsafe fn paint_cascade_level(hw: HWND, depth: usize) {
     });
     SelectObject(dc, of);
     DeleteObject(f);
-    EndPaint(hw, &ps);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn should_repaint_cascade_only_when_hover_or_depth_changes() {
+        assert!(!should_repaint_cascade(None, None, 1, 1));
+        assert!(!should_repaint_cascade(Some(3), Some(3), 2, 2));
+        assert!(should_repaint_cascade(Some(3), Some(4), 2, 2));
+        assert!(should_repaint_cascade(None, Some(0), 1, 1));
+        assert!(should_repaint_cascade(Some(0), None, 1, 1));
+        assert!(should_repaint_cascade(Some(2), Some(2), 1, 2));
+        assert!(should_repaint_cascade(Some(2), Some(2), 2, 1));
+    }
 }

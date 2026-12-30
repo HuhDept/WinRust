@@ -76,9 +76,16 @@ pub(crate) unsafe fn paint_start_xp(
     text(dc, &user, RECT { left: uname_rc.left + 1, top: uname_rc.top + 1, right: uname_rc.right, bottom: uname_rc.bottom }, rgb(0x00, 0x1E, 0x5A), DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
     text(dc, &user, uname_rc, hdr_fg, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
 
-    // Classic XP orange accent hairline below the header.
-    let accent_line = if use_luna { rgb(0xE8, 0x8C, 0x24) } else { ext.accent_ramp.base.to_colorref().raw() };
-    fill(dc, RECT { left: 2, top: hdr.bottom - sc(2).max(1), right: pw - 2, bottom: hdr.bottom }, accent_line, 0);
+    // Classic XP subtle orange/gold accent line below the blue Luna header.
+    let line_h = sc(1).max(1);
+    let (accent_top, accent_bot) = if use_luna {
+        (rgb(0xE6, 0x8B, 0x2C), rgb(0xF2, 0xC9, 0x77))
+    } else {
+        let a = ext.accent_ramp.base.to_colorref().raw();
+        (a, mix(a, rgb(255, 255, 255), 0.35))
+    };
+    fill(dc, RECT { left: 2, top: hdr.bottom - line_h * 2, right: pw - 2, bottom: hdr.bottom - line_h }, accent_top, 0);
+    fill(dc, RECT { left: 2, top: hdr.bottom - line_h, right: pw - 2, bottom: hdr.bottom }, accent_bot, 0);
 
     // ---- Two column panes ----
     let lp = left_pane_rect(w, h);
@@ -142,15 +149,14 @@ pub(crate) unsafe fn paint_start_xp(
     SelectObject(dc, f_small);
     text(dc, "▸", badge, rgb(255, 255, 255), DT_CENTER | DT_VCENTER);
 
-    // ---- Right column: system links ----
+    // ---- Right column: localized system links with clean vector icons ----
     for (j, &li) in xp_links(h).iter().enumerate() {
         let rc = right_link_rect(j, w);
         let hot = over == Some(Act::Link(li as u8));
         if hot { fill(dc, rc, sel_bg, sc(2)); }
-        let Some(&(glyph, _, label, _, _, _, _)) = i18n::style::START_LINKS.get(li) else { continue };
+        let label = crate::fly::draw::classic_links::link_label(li);
         let fg = if hot { sel_fg } else { right_fg };
-        SelectObject(dc, f_glyph);
-        text(dc, glyph, RECT { left: rc.left + sc(4), top: rc.top, right: rc.left + sc(26), bottom: rc.bottom }, fg, DT_CENTER | DT_VCENTER);
+        crate::fly::draw::classic_links::paint_link_icon(dc, RECT { left: rc.left + sc(4), top: rc.top, right: rc.left + sc(26), bottom: rc.bottom }, li, fg);
         SelectObject(dc, f_semi);
         text(dc, label, RECT { left: rc.left + sc(30), top: rc.top, right: rc.right - sc(6), bottom: rc.bottom }, fg, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
     }
