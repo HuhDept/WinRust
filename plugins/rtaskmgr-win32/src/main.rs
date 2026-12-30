@@ -109,6 +109,10 @@ fn main() {
         }
         std::process::exit(!errs.is_empty() as i32);
     }
+    // the task the bar starts when the standby list should go: no window
+    if args.first().is_some_and(|a| a == winrust_common::mem::PURGE_ARG) {
+        std::process::exit(!winrust_common::mem::purge_if_due() as i32);
+    }
     // the elevated copy the Startup page asks for: one entry on or off, no window
     if args.first().is_some_and(|a| a == startup::SWITCH_FLAG) {
         std::process::exit(startup::run_cli(&args[1..]) as i32);
