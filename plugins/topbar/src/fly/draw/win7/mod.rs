@@ -35,10 +35,13 @@ const FOOTER_H: i32 = 30;
 const FOOTER_PAD: i32 = 6;
 /// B4-compliant top avatar size inside the right column (strictly within the window bounds).
 const AVATAR_SIZE: i32 = 48;
+/// Username label directly below the right-column avatar.
+const USER_LABEL_GAP: i32 = 4;
+const USER_LABEL_H: i32 = 22;
 /// Height of one link row in the right column.
 const LINK_H: i32 = 32;
-/// Top margin for the links column (below the B4-inscribed avatar).
-const LINK_TOP: i32 = TOP_MARGIN + AVATAR_SIZE + 12;
+/// Top margin for the links column (below the B4-inscribed avatar and username label).
+const LINK_TOP: i32 = TOP_MARGIN + AVATAR_SIZE + USER_LABEL_GAP + USER_LABEL_H + 8;
 /// Height of the shut-down split button at bottom right.
 const SHUTDOWN_H: i32 = 44;
 /// Width of the arrow part of the shut-down button (opens the power menu).
@@ -60,11 +63,11 @@ mod paint;
 pub(crate) use layout::{
     all_programs_rect, confirm_rects, keyboard_rect, left_row, link_count, link_rect,
     list_end, max_scroll, power_menu_rect, power_menu_row, power_menu_rows, row_clip, rows_avail,
-    shutdown_arrow_rect, shutdown_main_rect, sync_backdrop, tool_rect, tools_size,
+    shutdown_arrow_rect, shutdown_main_rect, sync_backdrop, tool_rect, tools_size, user_label_rect,
 };
 pub(crate) use paint::{paint_start_win7, paint_tools};
 #[cfg(test)]
-use layout::{avatar_rect, rows_bottom, search_rect, shutdown_rect};
+use layout::{avatar_rect, footer_rect, rows_bottom, search_rect, shutdown_rect, win7_start_palette};
 
 #[cfg(test)]
 mod tests {
@@ -103,15 +106,39 @@ mod tests {
     }
 
     #[test]
-    fn avatar_is_inscribed_inside_window_bounds_without_inflating_blur() {
+    fn avatar_and_user_label_sit_in_right_column_never_bottom_left() {
         for h in [WIN7_MAX_H, 480, 420, WIN7_MIN_H] {
             let av = avatar_rect(WIN7_W);
+            let ul = user_label_rect(WIN7_W);
             let l0 = link_rect(0, WIN7_W);
+            let ft = footer_rect(WIN7_W, h);
+            let sr = search_rect(h);
             assert!(av.top >= 0, "avatar must never protrude above blur rect (B4)");
             assert!(av.left >= sc(MARGIN + LEFT_W + GAP));
             assert!(av.right <= sc(WIN7_W - MARGIN));
-            assert!(av.bottom <= l0.top, "avatar clears first system link");
-            assert!(av.bottom <= sc(h));
+            assert!(ul.left >= sc(MARGIN + LEFT_W + GAP), "user label must be in right column");
+            assert!(ul.right <= sc(WIN7_W - MARGIN));
+            assert!(ul.top >= av.bottom, "user label sits directly below avatar");
+            assert!(ul.bottom <= l0.top, "user label clears first system link");
+            assert!(ul.bottom < sr.top && ul.bottom < ft.top, "user label is not in bottom-left search/footer area");
+        }
+    }
+
+    #[test]
+    fn win7_aero_palette_keeps_dark_blue_right_pane_and_white_left_pane() {
+        use i18n::style::{EraVariant, Style, UserOverrides, resolve};
+        let empty = UserOverrides::default();
+        for ov in [
+            empty.clone(),
+            UserOverrides { era_variant: Some(EraVariant::Win7AeroOpaque), ..Default::default() },
+        ] {
+            let wp = win7_start_palette(&resolve(Style::Win7Classic, &empty, &ov, true));
+            // Dark-blue Aero frame/right column with crisp white text.
+            assert!(wp.frame_rgba.r < 60 && wp.frame_rgba.b > wp.frame_rgba.r);
+            assert_eq!(wp.right_fg, rgb(0xFF, 0xFF, 0xFF));
+            // Pure white left column with pure black text.
+            assert_eq!(wp.left_bg, rgb(0xFF, 0xFF, 0xFF));
+            assert_eq!(wp.left_fg, rgb(0x00, 0x00, 0x00));
         }
     }
 

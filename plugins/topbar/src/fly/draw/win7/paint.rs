@@ -4,49 +4,42 @@
 use super::*;
 use super::layout::{
     all_programs_rect, avatar_rect, content_bottom, divider_x, footer_rect, rows_bottom,
-    search_rect, shutdown_rect,
+    search_rect, shutdown_rect, user_label_rect, win7_start_palette,
 };
 use i18n::materials::AeroPassParams;
 use i18n::style::{BarSurfaceKind, color::SrgbPremul8};
 
-/// Draw the Win7-style Start menu using `resolved_bar().extended_palette` and Aero Glass/Opaque surface.
+/// Draw the Win7-style Start menu using dark-blue Aero Glass/Opaque right column and crisp white left column.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn paint_start_win7(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: HFONT, f_small: HFONT, f_glyph: HFONT, _f_semi: HFONT, f_title: HFONT) {
+pub(crate) unsafe fn paint_start_win7(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: HFONT, f_small: HFONT, f_glyph: HFONT, f_semi: HFONT, f_title: HFONT) {
     let over = OVER.get();
     let q = QUERY.with_borrow(|q| q.clone());
     let r = i18n::style::resolved_bar();
-    let ext = &r.extended_palette;
     let p = pal();
     let q_empty = q.is_empty();
     let aero = r.bar_surface == BarSurfaceKind::Win7Aero;
-    let frame_bg = if aero { ext.titlebar_active_bg.to_colorref().raw() } else { ext.elevated_pane.to_colorref().raw() };
-    let left_bg = ext.window_client.to_colorref().raw();
-    let left_fg = ext.text_primary.to_colorref().raw();
-    let left_dim = ext.text_secondary.to_colorref().raw();
-    let right_fg = if aero { ext.titlebar_active_fg.to_colorref().raw() } else { ext.text_primary.to_colorref().raw() };
-    let right_dim = mix(right_fg, frame_bg, 0.28);
+    let wp = win7_start_palette(&r);
+    let (frame_bg, left_bg, left_fg, left_dim, right_fg, right_dim) =
+        (wp.frame_bg, wp.left_bg, wp.left_fg, wp.left_dim, wp.right_fg, wp.right_dim);
 
     let (pw, ph) = (sc(w), sc(h));
     let t = sc(1).max(1);
-    if i18n::style::atmos::current().is_some() {
+    if !aero && i18n::style::atmos::current().is_some() {
         i18n::style::atmos::fill(dc, 0, 0, pw, ph, frame_bg);
     } else {
         fill(dc, RECT { left: 0, top: 0, right: pw, bottom: ph }, frame_bg, 0);
-        let lift = mix(frame_bg, rgb(255, 255, 255), if aero { 0.16 } else { 0.05 });
+        let lift = mix(frame_bg, rgb(255, 255, 255), if aero { 0.14 } else { 0.06 });
         let gh = sc(140).min(ph).max(1);
         for y in 0..gh {
             fill(dc, RECT { left: 0, top: y, right: pw, bottom: y + 1 }, mix(lift, frame_bg, y as f32 / gh as f32), 0);
         }
         if aero {
-            paint_aero_bevel_and_reflection(dc, pw, ph, ext.titlebar_active_bg.with_alpha(255));
+            paint_aero_bevel_and_reflection(dc, pw, ph, wp.frame_rgba);
         }
     }
     if !aero {
         let line = mix(frame_bg, right_fg, 0.14);
-        fill(dc, RECT { left: 0, top: 0, right: pw, bottom: t }, line, 0);
-        fill(dc, RECT { left: 0, top: ph - t, right: pw, bottom: ph }, line, 0);
-        fill(dc, RECT { left: 0, top: 0, right: t, bottom: ph }, line, 0);
-        fill(dc, RECT { left: pw - t, top: 0, right: pw, bottom: ph }, line, 0);
+        for rc in [RECT { left: 0, top: 0, right: pw, bottom: t }, RECT { left: 0, top: ph - t, right: pw, bottom: ph }, RECT { left: 0, top: 0, right: t, bottom: ph }, RECT { left: pw - t, top: 0, right: pw, bottom: ph }] { fill(dc, rc, line, 0); }
     }
 
     // ---- Left column white/theme client surface ----
@@ -120,33 +113,39 @@ pub(crate) unsafe fn paint_start_win7(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: 
         text(dc, "\u{E765}", kr, if search_hot { left_fg } else { left_dim }, DT_CENTER | DT_VCENTER);
     }
 
-    // ---- Right column: B4-inscribed top avatar + system links ----
+    // ---- Right column: B4-inscribed top avatar + username label + localized system links ----
     let av = avatar_rect(w);
-    fill(dc, av, mix(frame_bg, rgb(255, 255, 255), 0.45), sc(6));
+    fill(dc, av, mix(frame_bg, rgb(255, 255, 255), 0.48), sc(6));
     let av_in = inset(av, sc(2).max(1));
     fill(dc, av_in, mix(frame_bg, p.accent, 0.35), sc(4));
     SelectObject(dc, f_glyph);
     text(dc, "\u{E77B}", av_in, rgb(255, 255, 255), DT_CENTER | DT_VCENTER);
 
+    let user = std::env::var("USERNAME").unwrap_or_default();
+    if !user.is_empty() {
+        SelectObject(dc, f_semi);
+        text(dc, &user, user_label_rect(w), right_fg, DT_CENTER | DT_VCENTER | DT_END_ELLIPSIS);
+    }
+
     for (j, &li) in crate::fly::win7_links(h).iter().enumerate() {
-        draw_link_row(dc, link_rect(j, w), li, over == Some(Act::Link(li as u8)), frame_bg, right_fg, right_dim, f_txt, f_glyph);
+        draw_link_row(dc, link_rect(j, w), li, over == Some(Act::Link(li as u8)), frame_bg, right_fg, right_dim, f_txt);
     }
 
     // ---- Bottom right: shut-down split button or confirmation ----
     if asks_power() {
         let pv = CONFIRM.get() as u8;
         let (cancel, go) = confirm_rects(w, h);
-        let rest = mix(frame_bg, p.hover, 0.75);
+        let rest = mix(frame_bg, rgb(255, 255, 255), 0.16);
         fill(dc, cancel, rest, sc(6));
-        glow(dc, 1_009_901, over == Some(Act::PowerNo), cancel, rest, p.hover, sc(6));
+        glow(dc, 1_009_901, over == Some(Act::PowerNo), cancel, rest, mix(frame_bg, rgb(255, 255, 255), 0.28), sc(6));
         SelectObject(dc, f_small);
         text(dc, crate::power_cancel(), cancel, right_fg, DT_CENTER | DT_VCENTER);
         let go_base = mix(rest, p.accent, 0.45);
         fill(dc, go, go_base, sc(6));
-        glow(dc, 1_009_902, over == Some(Act::PowerGo(pv)), go, go_base, p.hover, sc(6));
+        glow(dc, 1_009_902, over == Some(Act::PowerGo(pv)), go, go_base, mix(frame_bg, p.accent, 0.60), sc(6));
         text(dc, crate::power_verb(pv), go, right_fg, DT_CENTER | DT_VCENTER);
     } else {
-        paint_shutdown_button(dc, w, h, over, frame_bg, right_fg, p, f_txt, f_glyph);
+        paint_shutdown_button(dc, w, h, over, frame_bg, right_fg, p, f_txt);
     }
 
     draw_footer(dc, w, h, f_small, over, frame_bg, right_dim);
@@ -199,23 +198,23 @@ unsafe fn paint_aero_bevel_and_reflection(dc: HDC, pw: i32, ph: i32, base: i18n:
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe fn paint_shutdown_button(dc: HDC, w: i32, h: i32, over: Option<Act>, frame_bg: u32, fg: u32, p: &Pal, f_txt: HFONT, f_glyph: HFONT) {
+unsafe fn paint_shutdown_button(dc: HDC, w: i32, h: i32, over: Option<Act>, frame_bg: u32, fg: u32, p: &Pal, f_txt: HFONT) {
     let (full, main, arrow) = (shutdown_rect(w, h), shutdown_main_rect(w, h), shutdown_arrow_rect(w, h));
-    let base = mix(frame_bg, p.hover, 0.65);
-    fill(dc, full, base, sc(6));
+    let border = mix(frame_bg, rgb(255, 255, 255), 0.32);
+    let base = mix(frame_bg, rgb(255, 255, 255), 0.14);
+    fill(dc, full, border, sc(5));
+    fill(dc, inset(full, 1), base, sc(4));
     if over == Some(Act::Power(3)) {
-        fill(dc, RECT { right: arrow.left, ..full }, mix(frame_bg, p.accent, 0.30), sc(6));
+        fill(dc, inset(RECT { right: arrow.left, ..full }, 1), mix(frame_bg, p.accent, 0.38), sc(4));
     } else if over == Some(Act::PowerMenu) {
-        fill(dc, RECT { left: arrow.left, ..full }, p.hover, sc(6));
+        fill(dc, inset(RECT { left: arrow.left, ..full }, 1), mix(frame_bg, rgb(255, 255, 255), 0.24), sc(4));
     }
-    let gap = sc(8);
-    fill(dc, RECT { left: arrow.left, top: full.top + gap, right: arrow.left + sc(1).max(1), bottom: full.bottom - gap }, mix(frame_bg, fg, 0.20), 0);
-    SelectObject(dc, f_glyph);
-    text(dc, "\u{F04D}", RECT { left: main.left + sc(10), top: main.top, right: main.left + sc(40), bottom: main.bottom }, fg, DT_CENTER | DT_VCENTER);
+    let gap = sc(6);
+    fill(dc, RECT { left: arrow.left, top: full.top + gap, right: arrow.left + sc(1).max(1), bottom: full.bottom - gap }, border, 0);
+    crate::fly::draw::classic_links::paint_power_icon(dc, RECT { left: main.left + sc(8), top: main.top, right: main.left + sc(32), bottom: main.bottom }, fg);
     SelectObject(dc, f_txt);
-    text(dc, crate::power_verb(3), RECT { left: main.left + sc(46), top: main.top, right: main.right - sc(4), bottom: main.bottom }, fg, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
-    SelectObject(dc, f_glyph);
-    text(dc, "\u{E70E}", arrow, fg, DT_CENTER | DT_VCENTER);
+    text(dc, crate::power_verb(3), RECT { left: main.left + sc(36), top: main.top, right: main.right - sc(4), bottom: main.bottom }, fg, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
+    crate::fly::draw::classic_links::paint_right_triangle(dc, arrow, fg);
 }
 
 unsafe fn draw_row(dc: HDC, rc: RECT, sel: bool, hot: bool, bg: u32, fg: u32, accent: u32) {
@@ -259,14 +258,14 @@ unsafe fn draw_app_row(dc: HDC, rc: RECT, app: &crate::fly::start::AppEntry, fg:
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe fn draw_link_row(dc: HDC, rc: RECT, li: usize, hot: bool, bg: u32, fg: u32, dim: u32, f_txt: HFONT, f_glyph: HFONT) {
-    let Some(&(glyph, _, label, _, _, _, _)) = i18n::style::START_LINKS.get(li) else { return };
+unsafe fn draw_link_row(dc: HDC, rc: RECT, li: usize, hot: bool, bg: u32, fg: u32, dim: u32, f_txt: HFONT) {
+    let label = crate::fly::draw::classic_links::link_label(li);
+    if label.is_empty() { return; }
     let ink = if hot { fg } else { dim };
-    if hot { fill(dc, rc, mix(bg, fg, 0.14), sc(4)); }
-    SelectObject(dc, f_glyph);
-    text(dc, glyph, RECT { left: rc.left + sc(8), top: rc.top, right: rc.left + sc(34), bottom: rc.bottom }, ink, DT_CENTER | DT_VCENTER);
+    if hot { fill(dc, rc, mix(bg, rgb(255, 255, 255), 0.16), sc(4)); }
+    crate::fly::draw::classic_links::paint_link_icon(dc, RECT { left: rc.left + sc(8), top: rc.top, right: rc.left + sc(32), bottom: rc.bottom }, li, ink);
     SelectObject(dc, f_txt);
-    text(dc, label, RECT { left: rc.left + sc(44), top: rc.top, right: rc.right - sc(8), bottom: rc.bottom }, ink, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
+    text(dc, label, RECT { left: rc.left + sc(38), top: rc.top, right: rc.right - sc(8), bottom: rc.bottom }, ink, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
 }
 
 unsafe fn draw_footer(dc: HDC, w: i32, h: i32, f_small: HFONT, over: Option<Act>, bg: u32, dim: u32) {
@@ -275,9 +274,9 @@ unsafe fn draw_footer(dc: HDC, w: i32, h: i32, f_small: HFONT, over: Option<Act>
     } else if let pv @ 0..=6 = CONFIRM.get() {
         crate::power_question(pv as u8).to_string()
     } else {
-        let note = NOTE.with_borrow(|n| n.clone());
-        if !note.is_empty() { note } else { std::env::var("USERNAME").unwrap_or_default() }
+        NOTE.with_borrow(|n| n.clone())
     };
+    if hint.is_empty() { return; }
     let line = sc(h - FOOTER_H);
     fill(dc, RECT { left: sc(MARGIN), top: line, right: sc(w - MARGIN), bottom: line + sc(1).max(1) }, mix(bg, dim, 0.20), 0);
     SelectObject(dc, f_small);
