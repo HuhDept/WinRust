@@ -35,8 +35,6 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
             Some((note, pal().dim))
         } else if !NET_READY.get() {
             None
-        } else if NO_ACCESS.get() {
-            Some((t!("Включите геолокацию для приложений", "Turn on location for desktop apps", ar: "تشغيل الموقع لتطبيقات سطح المكتب", ja: "デスクトップ アプリの位置情報をオンにしてください", pt: "Ative a localização para apps de área de trabalho", zh: "请为桌面应用开启定位", cs: "Zapněte polohu pro desktopové aplikace", es: "Activa la ubicación para apps de escritorio", de: "Standort für Desktop-Apps aktivieren", fr: "Activez la localisation pour les applications de bureau", tr: "Masaüstü uygulamaları için konumu açın", tw: "請為桌面應用程式開啟位置權限", ko: "데스크톱 앱의 위치 권한을 켜세요", uk: "Увімкніть геолокацію для програм", pl: "Włącz lokalizację dla aplikacji klasycznych").into(), pal().dim))
         } else {
             match state {
                 Link::Wifi(_) => None,
