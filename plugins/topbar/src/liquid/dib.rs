@@ -1,0 +1,54 @@
+//! A picture that a layered window shows.
+
+use super::*;
+
+/// A picture of a part of the screen that a layered window shows.
+pub(super) struct Dib {
+    dc: HDC,
+    bmp: HBITMAP,
+    old: HGDIOBJ,
+    bits: *mut u32,
+    pub(super) room: [i32; 4], // the part of the screen it covers
+}
+
+impl Dib {
+    pub(super) unsafe fn new(room: [i32; 4]) -> Option<Dib> {
+        let (w, h) = (room[2] - room[0], room[3] - room[1]);
+        let dc = CreateCompatibleDC(null_mut());
+        let mut bi: BITMAPINFO = std::mem::zeroed();
+        bi.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..std::mem::zeroed() };
+        let mut bits = null_mut();
+        let bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+        if dc.is_null() || bmp.is_null() || bits.is_null() {
+            if !bmp.is_null() { DeleteObject(bmp); }
+            if !dc.is_null() { DeleteDC(dc); }
+            return None;
+        }
+        Some(Dib { dc, bmp, old: SelectObject(dc, bmp), bits: bits as *mut u32, room })
+    }
+
+    pub(super) fn size(&self) -> (i32, i32) { (self.room[2] - self.room[0], self.room[3] - self.room[1]) }
+
+    pub(super) unsafe fn px(&mut self) -> &mut [u32] {
+        let (w, h) = self.size();
+        std::slice::from_raw_parts_mut(self.bits, (w * h) as usize)
+    }
+
+    /// Shows it where the window is.
+    pub(super) unsafe fn show_there(&self, hwnd: HWND) {
+        let (w, h) = self.size();
+        let (size, src) = (SIZE { cx: w, cy: h }, POINT { x: 0, y: 0 });
+        let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+        UpdateLayeredWindow(hwnd, null_mut(), std::ptr::null(), &size, self.dc, &src, 0, &blend, ULW_ALPHA);
+    }
+}
+
+impl Drop for Dib {
+    fn drop(&mut self) {
+        unsafe {
+            SelectObject(self.dc, self.old);
+            DeleteObject(self.bmp);
+            DeleteDC(self.dc);
+        }
+    }
+}
