@@ -2,6 +2,7 @@
 use crate::{data::*, model::*, ui::*};
 
 mod graph;
+mod classic_graph;
 mod overlays;
 mod perf_cpu;
 mod perf_disk;
