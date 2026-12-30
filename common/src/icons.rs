@@ -133,6 +133,7 @@ mod tests {
                 | Style::Sakura
                 | Style::Lagoon
                 | Style::Caelestia
+                | Style::WinXpClassic
                 | Style::Win8Classic
                 | Style::Win81Classic
                 | Style::Win10Classic
@@ -141,7 +142,7 @@ mod tests {
                 Style::Tiling => 3,
                 Style::Road => 4,
                 Style::Ruby => 5,
-                Style::Win98 | Style::WinXpClassic => 6,
+                Style::Win98 => 6,
                 Style::Win7 | Style::Win7Dark | Style::Win7Classic => 7,
             };
             assert_eq!(look(s, false), expected(false), "dark look mismatch for {s:?}");
