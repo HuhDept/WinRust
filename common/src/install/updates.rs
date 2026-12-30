@@ -1,6 +1,6 @@
 //! Release version parsing, friendly update error formatting, and unelevated GitHub check.
 use super::write_update_state;
-use crate::{tr, trf};
+use crate::tr;
 
 /// Official signed releases base URL.
 pub const RELEASE_BASE: &str = "https://github.com/HuhDept/WinRust/releases";

@@ -1,7 +1,7 @@
 //! Shared Developer Updates build discovery and GCM-authenticated artifact download.
 //! Discovery is strictly anonymous against official `HuhDept/WinRust` `build.yml` `main` push runs.
 //! Downloads require interactive user-context Git Credential Manager auth and never auto-execute unsigned installers.
-use crate::{tr, trf};
+use crate::tr;
 use std::io::Write;
 
 mod dialogs;

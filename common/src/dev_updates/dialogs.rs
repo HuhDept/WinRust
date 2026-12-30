@@ -1,6 +1,6 @@
 //! Shared localized themed dialog specs for Developer Updates (Settings + standalone Updater).
 use crate::dialog::{BTN_CANCEL, BTN_PRIMARY, BTN_SECONDARY, ButtonLayout, DialogButton, DialogSpec, Tone};
-use crate::{tr, trf};
+use crate::tr;
 
 pub fn enable_dev_spec() -> DialogSpec {
     DialogSpec {

@@ -1,5 +1,5 @@
 //! Raw reading of a volume's $MFT and of the names in its records.
-use crate::{mft::{MASK, data_runs, fixup, rd}, mft_io, mft_plan, storage::{MediaKind, cached_volume_profile}, t, tf};
+use crate::{mft::{MASK, data_runs, fixup, rd}, mft_io, mft_plan, storage::{MediaKind, cached_volume_profile}, tr};
 use std::{mem::size_of, ptr};
 use windows_sys::Win32::{Foundation::*, Storage::FileSystem::*, System::{IO::DeviceIoControl, Ioctl::*}};
 
@@ -12,14 +12,14 @@ impl Table {
         let mut vd: NTFS_VOLUME_DATA_BUFFER = unsafe { std::mem::zeroed() };
         let mut n = 0u32;
         let ok = unsafe { DeviceIoControl(h, FSCTL_GET_NTFS_VOLUME_DATA, ptr::null(), 0, &mut vd as *mut _ as _, size_of::<NTFS_VOLUME_DATA_BUFFER>() as u32, &mut n, ptr::null_mut()) };
-        if ok == 0 { return Err(trf!("common_lib.is_not_ntfs_error", drive, unsafe { GetLastError() }, 0 = 0, 1 = 1)); }
+        if ok == 0 { return Err(trf!("common_lib.is_not_ntfs_error", drive, unsafe { GetLastError() })); }
         let (rs, cl) = (vd.BytesPerFileRecordSegment as usize, vd.BytesPerCluster as u64);
         if rs == 0 { return Err(tr!("common_lib.the_mft_record_size_is_zero").to_string()); }
         // Record 0 is $MFT itself: its data runs say where the whole table lives, then we read it in big chunks.
         let mut out = vec![0u8; 12 + rs];
         let inp = NTFS_FILE_RECORD_INPUT_BUFFER { FileReferenceNumber: 0 };
         let ok = unsafe { DeviceIoControl(h, FSCTL_GET_NTFS_FILE_RECORD, &inp as *const _ as _, size_of::<NTFS_FILE_RECORD_INPUT_BUFFER>() as u32, out.as_mut_ptr() as _, out.len() as u32, &mut n, ptr::null_mut()) };
-        if ok == 0 { return Err(trf!("common_lib.cannot_read_the_mft_record_error", unsafe { GetLastError() }, 0 = 0)); }
+        if ok == 0 { return Err(trf!("common_lib.cannot_read_the_mft_record_error", unsafe { GetLastError() })); }
         let rec0 = out[12..12 + rs].to_vec();
         // the ioctl already hands back a record with the fixups undone (raw reads below do not)
         let runs = data_runs(&rec0).ok_or_else(|| tr!("common_lib.no_data_runs_in_the_mft_record").to_string())?;
@@ -93,7 +93,7 @@ fn overflow_err() -> String {
 }
 
 fn read_err(pos: i64, code: u32) -> String {
-    trf!("common_lib.reading_the_mft_failed_at_byte_error", pos, code, 0 = 0, 1 = 1)
+    trf!("common_lib.reading_the_mft_failed_at_byte_error", pos, code)
 }
 
 fn run_byte_offset(lcn: u64, cl: u64, len: u64) -> Option<i64> {

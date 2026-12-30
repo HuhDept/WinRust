@@ -1,7 +1,7 @@
 //! Pure model for the taskbar right-click menu (`%APPDATA%\topbar-barmenu.txt`).
 //! Shared between `topbar` and `rust-settings` so both agree on keys, defaults, order math, and labels.
 
-use crate::{t, tr, trf};
+use crate::{t, tr};
 
 /// One item of the bar's right-click menu.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

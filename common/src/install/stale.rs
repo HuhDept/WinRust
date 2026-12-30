@@ -1,6 +1,5 @@
 //! Running component staleness detection and restart helpers.
 use super::{component_exe_paths, component_label, installed_components};
-use crate::trf;
 use std::{fs, path::{Path, PathBuf}};
 
 /// Runtime status of an installed WinRust component relative to the latest check and running processes.

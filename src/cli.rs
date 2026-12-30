@@ -182,7 +182,7 @@ pub(crate) fn cli(args: &[String]) -> i32 {
                     Ok(m) => say(&m),
                     Err(e) => {
                         failed = true;
-                        say(&trf!("installer.error", PLUGINS[i].name, e, 0 = 0, 1 = 1));
+                        say(&trf!("installer.error", PLUGINS[i].name, e));
                     }
                 }
             }
@@ -196,7 +196,7 @@ pub(crate) fn cli(args: &[String]) -> i32 {
                     Ok(m) => say(&m),
                     Err(e) => {
                         failed = true;
-                        say(&trf!("installer.error", PLUGINS[i].name, e, 0 = 0, 1 = 1));
+                        say(&trf!("installer.error", PLUGINS[i].name, e));
                     }
                 }
             }

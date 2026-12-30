@@ -6,7 +6,7 @@ use crate::{draw, gui::*, theme};
 use windows_sys::Win32::Graphics::Gdi::*;
 use winrust_common::{
     style::{self, card, mix, pal},
-    t,
+    tr,
 };
 
 pub(super) fn label(dc: HDC, s: &str, rect: RECT, colour: u32, pt: i32, weight: i32, format: u32) {

@@ -1,7 +1,7 @@
 // NTFS MFT reader shared by rs-du (console) and wiztree (GUI), with a directory-walk fallback for ReFS and other file systems.
 use std::{collections::{HashMap, HashSet}, ptr};
 use crate::mft_walk::scan_tree;
-use crate::{mft_read::{Table, file_name, text}, mft_runs, tf};
+use crate::{mft_read::{Table, file_name, text}, mft_runs};
 use windows_sys::Win32::{Foundation::*, Storage::FileSystem::*};
 
 pub const MASK: u64 = 0xFFFF_FFFF_FFFF;
@@ -22,12 +22,12 @@ pub struct ScanIssue { pub path: String, pub kind: IssueKind, pub code: u32 }
 impl ScanIssue {
     pub fn message(&self) -> String {
         match self.kind {
-            IssueKind::Open => trf!("common_lib.could_not_open_error_skipped", self.path, self.code, 0 = 0, 1 = 1),
-            IssueKind::List => trf!("common_lib.could_not_list_error_skipped", self.path, self.code, 0 = 0, 1 = 1),
-            IssueKind::PathTooLong => trf!("common_lib.path_too_long_to_scan_error", self.path, self.code, 0 = 0, 1 = 1),
-            IssueKind::InvalidEntry => trf!("common_lib.invalid_directory_entry_in_error_remaini", self.path, self.code, 0 = 0, 1 = 1),
-            IssueKind::WorkerStart => trf!("common_lib.could_not_start_scan_worker_error_contin", self.code, 0 = 0),
-            IssueKind::DeviceQuery => trf!("common_lib.could_not_query_the_drive_properties_for", self.path, self.code, 0 = 0, 1 = 1),
+            IssueKind::Open => trf!("common_lib.could_not_open_error_skipped", self.path, self.code),
+            IssueKind::List => trf!("common_lib.could_not_list_error_skipped", self.path, self.code),
+            IssueKind::PathTooLong => trf!("common_lib.path_too_long_to_scan_error", self.path, self.code),
+            IssueKind::InvalidEntry => trf!("common_lib.invalid_directory_entry_in_error_remaini", self.path, self.code),
+            IssueKind::WorkerStart => trf!("common_lib.could_not_start_scan_worker_error_contin", self.code),
+            IssueKind::DeviceQuery => trf!("common_lib.could_not_query_the_drive_properties_for", self.path, self.code),
         }
     }
 }
@@ -171,7 +171,7 @@ fn is_ntfs(drive: char) -> Option<bool> {
 fn scan_mft(drive: char) -> Result<HashMap<u32, Rec>, String> {
     let path: Vec<u16> = format!("\\\\.\\{drive}:").encode_utf16().chain([0]).collect();
     let h = unsafe { CreateFileW(path.as_ptr(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, ptr::null(), OPEN_EXISTING, 0, ptr::null_mut()) };
-    if h == INVALID_HANDLE_VALUE { return Err(trf!("common_lib.cannot_open_volume_run_as_administrator", drive, unsafe { GetLastError() }, 0 = 0, 1 = 1)); }
+    if h == INVALID_HANDLE_VALUE { return Err(trf!("common_lib.cannot_open_volume_run_as_administrator", drive, unsafe { GetLastError() })); }
     let h = Volume(h);
     let table = Table::open(h.0, drive)?;
     let mut recs = HashMap::with_capacity(table.records() / 2);

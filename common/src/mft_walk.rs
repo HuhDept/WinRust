@@ -158,7 +158,7 @@ fn walk_worker(jobs: &Jobs, label: &str, buf_size: usize) -> (Vec<(u32, Rec)>, V
         if h == INVALID_HANDLE_VALUE {
             let err = unsafe { GetLastError() };
             if dir == ROOT {
-                stop_with(jobs, trf!("common_lib.cannot_open_folder_run_as_administrator", label, err, 0 = 0, 1 = 1));
+                stop_with(jobs, trf!("common_lib.cannot_open_folder_run_as_administrator", label, err));
             } else {
                 issues.push(ScanIssue { path: path_string(&path), kind: IssueKind::Open, code: err });
             }
@@ -168,12 +168,12 @@ fn walk_worker(jobs: &Jobs, label: &str, buf_size: usize) -> (Vec<(u32, Rec)>, V
                 Ok(()) => {}
                 Err(ReadError::Os(err)) => {
                     if dir == ROOT {
-                        stop_with(jobs, trf!("common_lib.cannot_list_folder_error", label, err, 0 = 0, 1 = 1));
+                        stop_with(jobs, trf!("common_lib.cannot_list_folder_error", label, err));
                     } else {
                         issues.push(ScanIssue { path: path_string(&path), kind: IssueKind::List, code: err });
                     }
                 }
-                Err(ReadError::TooMany) => stop_with(jobs, trf!("common_lib.too_many_files_or_folders_to_scan_limit", u32::MAX, 0 = 0)),
+                Err(ReadError::TooMany) => stop_with(jobs, trf!("common_lib.too_many_files_or_folders_to_scan_limit", u32::MAX)),
                 Err(ReadError::Stopped) => {}
             }
         }
