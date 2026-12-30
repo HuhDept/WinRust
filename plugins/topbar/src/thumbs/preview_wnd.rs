@@ -21,26 +21,23 @@ pub(crate) fn pv_hot_on(bar: HWND) -> i32 {
 /// In the split modes the previews cover the run of adjacent same-program buttons, each card mapped to its
 /// button. False when it has no windows (the caller shows the tip).
 pub(crate) unsafe fn show_preview(btn: i32, cx: i32) -> bool {
-    PV_BAR.set(null_mut());
     let pairs = if uncombine() { sibling_group(btn, None) } else { single_button_pairs(btn) };
-    show_preview_inner(btn, cx, false, pairs)
+    show_preview_inner(null_mut(), btn, cx, false, pairs)
 }
 
 /// `show_preview` over the bar `bar` of another monitor, of the windows that button stands for there (#2550).
 pub(crate) unsafe fn show_preview_on(bar: HWND, btn: i32, cx: i32, wins: Vec<HWND>) -> bool {
-    PV_BAR.set(bar);
     let pairs = if uncombine() { sibling_group(btn, Some(bar)) } else { pair_with_button(wins, btn) };
-    show_preview_inner(btn, cx, false, pairs)
+    show_preview_inner(bar, btn, cx, false, pairs)
 }
 
 /// Same as `show_preview`, but waits for the pointer to reach it (instead of hiding after 300 ms) so triggering from a tall menu header works (#713).
 pub(crate) unsafe fn show_preview_pinned(btn: i32, cx: i32) -> bool {
-    PV_BAR.set(null_mut());
     let pairs = if uncombine() { sibling_group(btn, None) } else { single_button_pairs(btn) };
-    show_preview_inner(btn, cx, true, pairs)
+    show_preview_inner(null_mut(), btn, cx, true, pairs)
 }
 
-unsafe fn show_preview_inner(btn: i32, cx: i32, pinned: bool, pairs: Vec<(HWND, i32)>) -> bool {
+unsafe fn show_preview_inner(bar: HWND, btn: i32, cx: i32, pinned: bool, pairs: Vec<(HWND, i32)>) -> bool {
     // every card must stay mapped to its own button while dead windows drop and the seen order re-sorts them
     let pairs = prepare_preview_pairs(pairs, |w| IsWindow(w) != 0);
     let pv = PVWND.get();
@@ -53,7 +50,8 @@ unsafe fn show_preview_inner(btn: i32, cx: i32, pinned: bool, pairs: Vec<(HWND, 
     let mut cards: Vec<PreviewCard> = Vec::with_capacity(groups.len() + wins.len());
     let mut card_btns: Vec<i32> = Vec::with_capacity(cards.capacity());
     for g in groups {
-        let focus = g.members.iter().map(|m| m.hwnd).find(|w| wins.contains(w)).unwrap_or(g.members[0].hwnd);
+        let Some(first) = g.members.first().map(|m| m.hwnd) else { continue; };
+        let focus = g.members.iter().map(|m| m.hwnd).find(|w| wins.contains(w)).unwrap_or(first);
         let members = g.members.into_iter().map(|m| (m.hwnd, m.rect)).collect();
         cards.push(PreviewCard::Group { members, work: g.work, focus });
         card_btns.push(win_btn.get(&(focus as isize)).copied().unwrap_or(btn));
@@ -72,11 +70,11 @@ unsafe fn show_preview_inner(btn: i32, cx: i32, pinned: bool, pairs: Vec<(HWND, 
     } else {
         PreviewHold::Hover
     };
+    PV_BAR.set(bar);
     PV_BTN.set(btn);
     PV_AWAY.set(0);
     PV_HOLD.set(hold);
-    let pv_bar = PV_BAR.get();
-    if pv_bar.is_null() { crate::fullscreen::keep_bar_awake(); } else { crate::second::keep_bar_awake(pv_bar); }
+    if bar.is_null() { crate::fullscreen::keep_bar_awake(); } else { crate::second::keep_bar_awake(bar); }
     layout_cards(pv, cards, cx, card_btns);
     SetTimer(pv, 1, if pinned { 50 } else { 150 }, None); // hides it once the pointer has left (or the user clicks away when pinned)
     // Refresh SMTC in the background so media controls work even when Dynamic Island / Quick Settings haven't polled yet.

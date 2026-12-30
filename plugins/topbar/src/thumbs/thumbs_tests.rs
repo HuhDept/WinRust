@@ -321,12 +321,17 @@ fn combined_and_split_preview_pairs_keep_button_mapping_and_filter_dead_windows(
 
 #[test]
 fn initial_preview_sel_only_highlights_multi_button_split_runs() {
-    use super::siblings::{holds_hot, initial_preview_sel};
+    use super::siblings::initial_preview_sel;
 
     assert_eq!(initial_preview_sel(&[3], 3), None);
     assert_eq!(initial_preview_sel(&[3, 3, 3], 3), None);
     assert_eq!(initial_preview_sel(&[2, 3, 4], 3), Some(1));
     assert_eq!(initial_preview_sel(&[], 3), None);
+}
+
+#[test]
+fn holds_hot_tracks_preview_button_and_split_siblings() {
+    use super::siblings::holds_hot;
 
     assert!(holds_hot(&[3, 3], 3, 3));
     assert!(!holds_hot(&[3, 3], 3, 4));

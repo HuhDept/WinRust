@@ -1,4 +1,4 @@
-//! The run of adjacent same-program buttons behind a hovered one: the split modes preview them as one group.
+//! Preview window-to-button pairing, split-mode sibling runs, and initial selection helpers.
 
 use super::*;
 
@@ -47,27 +47,27 @@ pub(super) unsafe fn sibling_group(btn: i32, bar_mon: Option<HWND>) -> Vec<(HWND
     if btn <= 0 {
         return Vec::new();
     }
-    let on_mon = |w: HWND| bar_mon.is_none_or(|bar| MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) == MonitorFromWindow(bar, MONITOR_DEFAULTTONEAREST));
-    BTNS.with_borrow(|b| {
-        let id = |i: usize| -> Option<String> {
-            let w = b.get(i)?.wins.first().copied()?;
-            group_key(&exe_of(w), &win_meta(w).0)
-        };
-        let idx = btn as usize;
-        let Some(my) = id(idx) else {
-            return b.get(idx)
-                .map(|item| item.wins.iter().copied().filter(|&w| on_mon(w)).map(|w| (w, btn)).collect())
-                .unwrap_or_default();
-        };
-        let (mut lo, mut hi) = (idx, idx);
-        while lo > 1 && id(lo - 1).as_deref() == Some(my.as_str()) { lo -= 1; }
-        while hi + 1 < b.len() && id(hi + 1).as_deref() == Some(my.as_str()) { hi += 1; }
-        let mut pairs = Vec::new();
-        for i in lo..=hi {
-            for &w in &b[i].wins {
-                if on_mon(w) { pairs.push((w, i as i32)); }
-            }
+    let target_mon = bar_mon.map(|bar| MonitorFromWindow(bar, MONITOR_DEFAULTTONEAREST));
+    let on_mon = |w: HWND| target_mon.is_none_or(|mon| MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) == mon);
+    let btn_wins: Vec<Vec<HWND>> = BTNS.with_borrow(|b| b.iter().map(|item| item.wins.clone()).collect());
+    let id = |i: usize| -> Option<String> {
+        let w = btn_wins.get(i)?.first().copied()?;
+        group_key(&exe_of(w), &win_meta(w).0)
+    };
+    let idx = btn as usize;
+    let Some(my) = id(idx) else {
+        return btn_wins.get(idx)
+            .map(|wins| wins.iter().copied().filter(|&w| on_mon(w)).map(|w| (w, btn)).collect())
+            .unwrap_or_default();
+    };
+    let (mut lo, mut hi) = (idx, idx);
+    while lo > 1 && id(lo - 1).as_deref() == Some(my.as_str()) { lo -= 1; }
+    while hi + 1 < btn_wins.len() && id(hi + 1).as_deref() == Some(my.as_str()) { hi += 1; }
+    let mut pairs = Vec::new();
+    for i in lo..=hi {
+        for &w in &btn_wins[i] {
+            if on_mon(w) { pairs.push((w, i as i32)); }
         }
-        pairs
-    })
+    }
+    pairs
 }
