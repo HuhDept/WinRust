@@ -242,6 +242,7 @@
 "common_lib.shortcut_topbar_pinspass" = "Увімкнути або вимкнути пропускання клацань"
 "common_lib.shortcut_topbar_pinsvisible" = "Показати або приховати закріплені знімки"
 "common_lib.shortcut_topbar_power_menu" = "Меню досвідченого користувача"
+"common_lib.shortcut_topbar_charms" = "Панель Charms"
 "common_lib.shortcut_topbar_record" = "Запис екрана"
 "common_lib.shortcut_topbar_restore_all" = "Відновити згорнуті вікна"
 "common_lib.shortcut_topbar_screenshot" = "Знімок екрана"

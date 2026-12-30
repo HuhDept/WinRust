@@ -229,6 +229,7 @@
 "common_lib.shortcut_topbar_pinspass" = "Clics à travers les épingles"
 "common_lib.shortcut_topbar_pinsvisible" = "Afficher ou masquer les épingles"
 "common_lib.shortcut_topbar_power_menu" = "Menu Win+X"
+"common_lib.shortcut_topbar_charms" = "Barre de charms"
 "common_lib.shortcut_topbar_record" = "Enregistrement de l’écran"
 "common_lib.shortcut_topbar_restore_all" = "Restaurer les fenêtres réduites"
 "common_lib.shortcut_topbar_screenshot" = "Capture d’écran"

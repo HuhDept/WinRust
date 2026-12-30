@@ -241,6 +241,7 @@
 "common_lib.shortcut_topbar_pinspass" = "切换贴图鼠标穿透"
 "common_lib.shortcut_topbar_pinsvisible" = "隐藏或显示全部贴图"
 "common_lib.shortcut_topbar_power_menu" = "高级用户菜单"
+"common_lib.shortcut_topbar_charms" = "超级按钮栏"
 "common_lib.shortcut_topbar_record" = "屏幕录制"
 "common_lib.shortcut_topbar_restore_all" = "还原已最小化的窗口"
 "common_lib.shortcut_topbar_screenshot" = "屏幕截图"
