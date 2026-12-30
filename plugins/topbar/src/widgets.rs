@@ -224,7 +224,8 @@ fn parse(s: &str) -> Vec<String> {
     winrust_common::mods::parse_widgets(s)
 }
 
-const PAD: i32 = 10; // inside a pill, each side
+const PAD: i32 = 10; // inside a plain text pill, each side
+const DRAW_PAD: i32 = 6; // tighter padding inside drawn mod pills so compact icon/stat rows save space
 const GAP: i32 = 4;
 
 type Latched = std::collections::BTreeMap<i32, Vec<i32>>;
@@ -249,7 +250,7 @@ fn slots(dc: HDC, f: HFONT, t: &[String]) -> Vec<i32> {
     for (i, s) in t.iter().enumerate() {
         let sam = sample(s);
         let want = if let Some(p) = winrust_common::mods::parts::decode_styled(s) {
-            (unsafe { draw::content_width(dc, f, &p) }) + 2 * sc(PAD)
+            (unsafe { draw::content_width(dc, f, &p) }) + 2 * sc(DRAW_PAD)
         } else if sam.contains('\n') {
             sam.lines().map(|l| unsafe { text_size(dc, f, l).0 }).max().unwrap_or(0) + 2 * sc(PAD)
         } else {
@@ -296,7 +297,7 @@ pub(crate) unsafe fn paint_for(dc: HDC, x0: i32, top: i32, bot: i32, glass: bool
         if glass { crate::mac::wash(dc, r, 0.1, sc(8)); } else if alpha == 255 { fill(dc, r, pill, sc(8)); }
         SelectObject(dc, f_small);
         if let Some(p) = winrust_common::mods::parts::decode_styled(s) {
-            draw::pill(dc, f_small, &p, RECT { left: x + sc(PAD), top: pt, right: x + w - sc(PAD), bottom: pb }, pill);
+            draw::pill(dc, f_small, &p, RECT { left: x + sc(DRAW_PAD), top: pt, right: x + w - sc(DRAW_PAD), bottom: pb }, pill);
         } else if s.contains('\n') {
             // the compact pill: one line per reading, each centred in its own half, never overlapping
             let slot = (pb - pt) / s.lines().count() as i32;

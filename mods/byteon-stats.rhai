@@ -13,6 +13,7 @@
 // @setting show_vram       | Show VRAM pill           | bool   |
 // @setting show_net        | Show Internet Speed pill | bool   |
 // @setting show_battery    | Show Battery pill        | bool   |
+// @setting view_mode       | Taskbar view mode        | enum   | compact,full,icons
 // @setting compact_labels  | Compact short labels     | bool   |
 // @setting palette         | Color palette            | enum   | traffic,cyber,ocean,pastel,sunset,mono,custom
 // @setting cpu_style       | CPU visual style         | enum   | graph,meter,ring,text
@@ -179,10 +180,29 @@ fn draw_pill(parts, col) {
     }
 }
 
-fn stat_pill(style, val, hist, label, col) {
+fn stat_pill(style, view_mode, val, hist, label, col) {
     let parts = [];
+    if view_mode == "icons" {
+        if style == "graph" || style == "meter" {
+            parts.push(#{ meter: val });
+        } else {
+            parts.push(#{ ring: val });
+        }
+        parts.push(label);
+        return draw_pill(parts, col);
+    }
     if style == "graph" {
-        parts.push(#{ graph: hist });
+        if view_mode == "compact" && hist.len() > 6 {
+            let short = [];
+            let i = hist.len() - 6;
+            while i < hist.len() {
+                short.push(hist[i]);
+                i += 1;
+            }
+            parts.push(#{ graph: short });
+        } else {
+            parts.push(#{ graph: hist });
+        }
     } else if style == "meter" {
         parts.push(#{ meter: val });
     } else if style == "ring" {
@@ -199,7 +219,11 @@ let show_gpu = safe_bool(setting("show_gpu", true), true);
 let show_vram = safe_bool(setting("show_vram", true), true);
 let show_net = safe_bool(setting("show_net", true), true);
 let show_battery = safe_bool(setting("show_battery", true), true);
-let compact = safe_bool(setting("compact_labels", false), false);
+
+let view_modes = ["compact", "full", "icons"];
+let view_mode = safe_choice(setting("view_mode", "compact"), view_modes, "compact");
+let compact_opt = safe_bool(setting("compact_labels", true), true);
+let compact = compact_opt || view_mode != "full";
 
 let styles = ["graph", "meter", "ring", "text"];
 let bat_styles = ["battery", "ring", "meter", "text"];
@@ -253,9 +277,9 @@ widget "ByteOn CPU" 2.sec {
         cpu_hist.shift();
         cpu_hist.push(c);
     }
-    let lbl = if compact { `C ${c}%${mark(c, warn)}` } else { `CPU ${c}%${mark(c, warn)}` };
+    let lbl = if view_mode == "icons" { `${c}%${mark(c, warn)}` } else if compact { `C${c}%${mark(c, warn)}` } else { `CPU ${c}%${mark(c, warn)}` };
     let col = usage_color(c, low_t, mid_t, warn, pal);
-    stat_pill(cpu_style, c, cpu_hist, lbl, col)
+    stat_pill(cpu_style, view_mode, c, cpu_hist, lbl, col)
 }
 
 // Pill 2: RAM
@@ -267,9 +291,9 @@ widget "ByteOn RAM" 5.sec {
         ram_hist.shift();
         ram_hist.push(m);
     }
-    let lbl = if compact { `R ${m}%${mark(m, warn)}` } else { `RAM ${m}%${mark(m, warn)}` };
+    let lbl = if view_mode == "icons" { `${m}%${mark(m, warn)}` } else if compact { `R${m}%${mark(m, warn)}` } else { `RAM ${m}%${mark(m, warn)}` };
     let col = usage_color(m, low_t, mid_t, warn, pal);
-    stat_pill(ram_style, m, ram_hist, lbl, col)
+    stat_pill(ram_style, view_mode, m, ram_hist, lbl, col)
 }
 
 // Pill 3: GPU
@@ -283,9 +307,9 @@ widget "ByteOn GPU" 2.sec {
         gpu_hist.shift();
         gpu_hist.push(g);
     }
-    let lbl = if compact { `G ${g}%${mark(g, warn)}` } else { `GPU ${g}%${mark(g, warn)}` };
+    let lbl = if view_mode == "icons" { `${g}%${mark(g, warn)}` } else if compact { `G${g}%${mark(g, warn)}` } else { `GPU ${g}%${mark(g, warn)}` };
     let col = usage_color(g, low_t, mid_t, warn, pal);
-    stat_pill(gpu_style, g, gpu_hist, lbl, col)
+    stat_pill(gpu_style, view_mode, g, gpu_hist, lbl, col)
 }
 
 // Pill 4: VRAM
@@ -299,9 +323,9 @@ widget "ByteOn VRAM" 3.sec {
         vram_hist.shift();
         vram_hist.push(v);
     }
-    let lbl = if compact { `V ${v}%${mark(v, warn)}` } else { `VRAM ${v}%${mark(v, warn)}` };
+    let lbl = if view_mode == "icons" { `${v}%${mark(v, warn)}` } else if compact { `V${v}%${mark(v, warn)}` } else { `VRAM ${v}%${mark(v, warn)}` };
     let col = usage_color(v, low_t, mid_t, warn, pal);
-    stat_pill(vram_style, v, vram_hist, lbl, col)
+    stat_pill(vram_style, view_mode, v, vram_hist, lbl, col)
 }
 
 // Pill 5: Internet speed (down / up)
@@ -316,7 +340,9 @@ widget "ByteOn Net" 2.sec {
     let col = net_color(d, u, net_high, pal);
     let ds = format_speed(d, net_unit);
     let us = format_speed(u, net_unit);
-    let parts = if compact {
+    let parts = if view_mode == "icons" {
+        [#{ icon: "down" }, ds]
+    } else if compact {
         [`↓${ds} ↑${us}`]
     } else {
         [#{ icon: "down" }, ds, #{ icon: "up" }, us]
@@ -332,7 +358,7 @@ widget "ByteOn Battery" 30.sec {
     let b = clamp_pct(b);
     let chg = charging();
     let col = bat_color(b, chg, low, pal);
-    let text = if !chg && b <= low { `${b}% LOW` } else { `${b}%` };
+    let text = if !chg && b <= low && view_mode == "full" { `${b}% LOW` } else if !chg && b <= low { `${b}!` } else { `${b}%` };
     let parts = [];
     if bat_style == "battery" {
         parts.push(#{ battery: b, charging: chg });
