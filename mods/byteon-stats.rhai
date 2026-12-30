@@ -15,7 +15,7 @@
 // @setting show_battery    | Show Battery pill        | bool   |
 // @setting view_mode       | Taskbar view mode        | enum   | compact,full,icons
 // @setting compact_labels  | Compact short labels     | bool   |
-// @setting palette|Color palette|enum|traffic,cyber,ocean,pastel,sunset,nord,dracula,catppuccin,solarized,high_contrast,heat,colorblind,emerald,crimson,gruvbox,tokyo_night,rose_pine,monokai,one_dark,everforest,aura,synthwave,mono,custom
+// @setting palette|Color palette|enum|traffic,cyber,ocean,pastel,sunset,nord,dracula,catppuccin,solarized,high_contrast,heat,colorblind,emerald,crimson,gruvbox,tokyo_night,rose_pine,monokai,one_dark,everforest,aura,synthwave,kanagawa,nightfox,ayu,horizon,material,mono,custom
 // @setting color_smooth     | Smooth gradient colors   | bool   |
 // @setting cpu_style        | CPU visual style         | enum   | graph,meter,ring,text
 // @setting ram_style        | RAM visual style         | enum   | ring,meter,graph,text
@@ -27,6 +27,8 @@
 // @setting net_min_unit     | Network idle floor unit  | enum   | B/s,KB/s
 // @setting net_hide_idle    | Hide Net when idle (<1K) | bool   |
 // @setting net_show_zero    | Show zero Net direction  | bool   |
+// @setting net_graph        | Network download graph   | bool   |
+// @setting trend_window     | Trend arrow window (2-6) | int    | 2..6
 // @setting low_threshold    | Low-to-mid % threshold   | int    | 0..100
 // @setting mid_threshold    | Mid-to-high % threshold  | int    | 0..100
 // @setting warning_percent  | High warning % (!)       | int    | 0..100
@@ -88,11 +90,19 @@ fn safe_color(v, fallback) {
     if s.len() == 7 && s.sub_string(0, 1) == "#" { s } else { fallback }
 }
 
-fn trend_arrow(hist) {
-    if hist.len() < 4 { return "→"; }
-    let prev = (hist[hist.len() - 4] + hist[hist.len() - 3]) / 2;
-    let curr = (hist[hist.len() - 2] + hist[hist.len() - 1]) / 2;
-    if curr - prev >= 5 { "↗" } else if prev - curr >= 5 { "↘" } else { "→" }
+fn trend_arrow(hist, win) {
+    let w = clamp_int(win, 2, 6);
+    if hist.len() < w * 2 { return "→"; }
+    let prev = 0;
+    let curr = 0;
+    let i = 0;
+    while i < w {
+        prev += hist[hist.len() - w * 2 + i];
+        curr += hist[hist.len() - w + i];
+        i += 1;
+    }
+    let diff = (curr - prev) / w;
+    if diff >= 5 { "↗" } else if diff <= -5 { "↘" } else { "→" }
 }
 
 fn mark(v, warn) {
@@ -136,56 +146,38 @@ fn lerp_hex(a, b, pct_t) {
 }
 
 fn resolve_palette(name, c_low, c_mid, c_high, c_crit, c_net, c_chg) {
-    if name == "cyber" {
-        ["#00F5D4", "#00BBF9", "#9B5DE5", "#F15BB5", "#00F5D4", "#00F5D4"]
-    } else if name == "ocean" {
-        ["#2EC4B6", "#3A86FF", "#8338EC", "#FF006E", "#38BDF8", "#2EC4B6"]
-    } else if name == "pastel" {
-        ["#80ED99", "#FFE66D", "#FFAD60", "#FF6B6B", "#72EFDD", "#80ED99"]
-    } else if name == "sunset" {
-        ["#FFD166", "#F78C6B", "#EF476F", "#D90429", "#4CC9F0", "#FFD166"]
-    } else if name == "nord" {
-        ["#A3BE8C", "#EBCB8B", "#D08770", "#BF616A", "#88C0D0", "#A3BE8C"]
-    } else if name == "dracula" {
-        ["#50FA7B", "#F1FA8C", "#FFB86C", "#FF5555", "#8BE9FD", "#50FA7B"]
-    } else if name == "catppuccin" {
-        ["#A6E3A1", "#F9E2AF", "#FAB387", "#F38BA8", "#89DCEB", "#A6E3A1"]
-    } else if name == "solarized" {
-        ["#859900", "#B58900", "#CB4B16", "#DC322F", "#268BD2", "#859900"]
-    } else if name == "high_contrast" {
-        ["#00FF66", "#FFFF00", "#FF8800", "#FF2222", "#00E5FF", "#00FF66"]
-    } else if name == "heat" {
-        ["#3B82F6", "#14B8A6", "#FACC15", "#EF4444", "#38BDF8", "#14B8A6"]
-    } else if name == "colorblind" {
-        ["#0072B2", "#56B4E9", "#E69F00", "#D55E00", "#56B4E9", "#009E73"]
-    } else if name == "emerald" {
-        ["#10B981", "#34D399", "#FBBF24", "#EF4444", "#2DD4BF", "#10B981"]
-    } else if name == "crimson" {
-        ["#F4A261", "#E76F51", "#E63946", "#9D0208", "#F4A261", "#2A9D8F"]
-    } else if name == "gruvbox" {
-        ["#B8BB26", "#FABD2F", "#FE8019", "#FB4934", "#83A598", "#B8BB26"]
-    } else if name == "tokyo_night" {
-        ["#9ECE6A", "#E0AF68", "#FF9E64", "#F7768E", "#7DCFFF", "#9ECE6A"]
-    } else if name == "rose_pine" {
-        ["#9CCFD8", "#F6C177", "#EA9A97", "#EB6F92", "#C4A7E7", "#9CCFD8"]
-    } else if name == "monokai" {
-        ["#A6E22E", "#E6DB74", "#FD971F", "#F92672", "#66D9EF", "#A6E22E"]
-    } else if name == "one_dark" {
-        ["#98C379", "#E5C07B", "#D19A66", "#E06C75", "#61AFEF", "#98C379"]
-    } else if name == "everforest" {
-        ["#A7C080", "#DBBC7F", "#E69875", "#E67E80", "#7FBBB3", "#A7C080"]
-    } else if name == "aura" {
-        ["#61FFCA", "#FFCA85", "#FF8F40", "#FF6767", "#A277FF", "#61FFCA"]
-    } else if name == "synthwave" {
-        ["#36F9F6", "#FEDE5D", "#FF8B39", "#FE4450", "#FF7EDB", "#36F9F6"]
-    } else if name == "mono" {
-        ["", "", "", "", "", ""]
-    } else if name == "custom" {
-        [c_low, c_mid, c_high, c_crit, c_net, c_chg]
-    } else {
-        // default: "traffic" (green -> yellow -> orange -> red)
-        ["#30D158", "#FFD60A", "#FF9F0A", "#FF453A", "#38BDF8", "#30D158"]
-    }
+    if name == "mono" { return ["", "", "", "", "", ""]; }
+    if name == "custom" { return [c_low, c_mid, c_high, c_crit, c_net, c_chg]; }
+    let map = #{
+        traffic: ["#30D158", "#FFD60A", "#FF9F0A", "#FF453A", "#38BDF8", "#30D158"],
+        cyber: ["#00F5D4", "#00BBF9", "#9B5DE5", "#F15BB5", "#00F5D4", "#00F5D4"],
+        ocean: ["#2EC4B6", "#3A86FF", "#8338EC", "#FF006E", "#38BDF8", "#2EC4B6"],
+        pastel: ["#80ED99", "#FFE66D", "#FFAD60", "#FF6B6B", "#72EFDD", "#80ED99"],
+        sunset: ["#FFD166", "#F78C6B", "#EF476F", "#D90429", "#4CC9F0", "#FFD166"],
+        nord: ["#A3BE8C", "#EBCB8B", "#D08770", "#BF616A", "#88C0D0", "#A3BE8C"],
+        dracula: ["#50FA7B", "#F1FA8C", "#FFB86C", "#FF5555", "#8BE9FD", "#50FA7B"],
+        catppuccin: ["#A6E3A1", "#F9E2AF", "#FAB387", "#F38BA8", "#89DCEB", "#A6E3A1"],
+        solarized: ["#859900", "#B58900", "#CB4B16", "#DC322F", "#268BD2", "#859900"],
+        high_contrast: ["#00FF66", "#FFFF00", "#FF8800", "#FF2222", "#00E5FF", "#00FF66"],
+        heat: ["#3B82F6", "#14B8A6", "#FACC15", "#EF4444", "#38BDF8", "#14B8A6"],
+        colorblind: ["#0072B2", "#56B4E9", "#E69F00", "#D55E00", "#56B4E9", "#009E73"],
+        emerald: ["#10B981", "#34D399", "#FBBF24", "#EF4444", "#2DD4BF", "#10B981"],
+        crimson: ["#F4A261", "#E76F51", "#E63946", "#9D0208", "#F4A261", "#2A9D8F"],
+        gruvbox: ["#B8BB26", "#FABD2F", "#FE8019", "#FB4934", "#83A598", "#B8BB26"],
+        tokyo_night: ["#9ECE6A", "#E0AF68", "#FF9E64", "#F7768E", "#7DCFFF", "#9ECE6A"],
+        rose_pine: ["#9CCFD8", "#F6C177", "#EA9A97", "#EB6F92", "#C4A7E7", "#9CCFD8"],
+        monokai: ["#A6E22E", "#E6DB74", "#FD971F", "#F92672", "#66D9EF", "#A6E22E"],
+        one_dark: ["#98C379", "#E5C07B", "#D19A66", "#E06C75", "#61AFEF", "#98C379"],
+        everforest: ["#A7C080", "#DBBC7F", "#E69875", "#E67E80", "#7FBBB3", "#A7C080"],
+        aura: ["#61FFCA", "#FFCA85", "#FF8F40", "#FF6767", "#A277FF", "#61FFCA"],
+        synthwave: ["#36F9F6", "#FEDE5D", "#FF8B39", "#FE4450", "#FF7EDB", "#36F9F6"],
+        kanagawa: ["#76946A", "#DCA561", "#FFA066", "#C34043", "#7E9CD8", "#76946A"],
+        nightfox: ["#81B29A", "#DBC074", "#F4A261", "#C94F6D", "#719CD6", "#81B29A"],
+        ayu: ["#7FD962", "#FFB454", "#F29668", "#F07178", "#59C2FF", "#7FD962"],
+        horizon: ["#27D797", "#FAC29A", "#F09383", "#E95678", "#25B0BC", "#27D797"],
+        material: ["#C3E88D", "#FFCB6B", "#F78C6C", "#F07178", "#89DDFF", "#C3E88D"],
+    };
+    if name in map { map[name] } else { map["traffic"] }
 }
 
 fn usage_color(pct, t_low, t_mid, t_warn, pal, smooth) {
@@ -335,7 +327,8 @@ let palettes = [
     "traffic", "cyber", "ocean", "pastel", "sunset", "nord",
     "dracula", "catppuccin", "solarized", "high_contrast", "heat", "colorblind",
     "emerald", "crimson", "gruvbox", "tokyo_night", "rose_pine",
-    "monokai", "one_dark", "everforest", "aura", "synthwave", "mono", "custom",
+    "monokai", "one_dark", "everforest", "aura", "synthwave",
+    "kanagawa", "nightfox", "ayu", "horizon", "material", "mono", "custom",
 ];
 let color_smooth = safe_bool(setting("color_smooth", true), true);
 
@@ -351,6 +344,8 @@ let net_unit = safe_choice(setting("net_unit", "auto"), units, "auto");
 let net_min_unit = safe_choice(setting("net_min_unit", "B/s"), min_units, "B/s");
 let net_hide_idle = safe_bool(setting("net_hide_idle", false), false);
 let net_show_zero = safe_bool(setting("net_show_zero", true), true);
+let net_graph = safe_bool(setting("net_graph", false), false);
+let trend_win = safe_int(setting("trend_window", 2), 2, 2, 6);
 
 let warn = safe_int(setting("warning_percent", 85), 85, 0, 100);
 let gpu_warn = safe_int(setting("gpu_warn_percent", warn), warn, 0, 100);
@@ -379,6 +374,7 @@ let cpu_hist = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 let ram_hist = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 let gpu_hist = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 let vram_hist = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+let net_hist = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 let peak_cpu = 0;
 let peak_ram = 0;
 let peak_gpu = 0;
@@ -506,6 +502,12 @@ widget "ByteOn Net" 2.sec {
     if u < 0 { u = 0; }
     if d > peak_down { peak_down = d; }
     if u > peak_up { peak_up = u; }
+    if net_graph {
+        let hi_bps = net_high * 125000;
+        let pct_n = if hi_bps > 0 { clamp_pct((d * 100) / hi_bps) } else { 0 };
+        net_hist.shift();
+        net_hist.push(pct_n);
+    }
     if d + u < 1024 {
         net_idle_ticks += 1;
     } else {
@@ -517,7 +519,9 @@ widget "ByteOn Net" 2.sec {
     let u_col = net_color(0, u, net_high, pal);
     let ds = format_speed(d, net_unit, net_min_unit);
     let us = format_speed(u, net_unit, net_min_unit);
-    let parts = if view_mode == "icons" {
+    let parts = if net_graph {
+        [#{ graph: net_hist }, `↓${ds}`]
+    } else if view_mode == "icons" {
         if d_col == "" { [#{ icon: "down" }, ds] } else { [#{ icon: "down", color: d_col }, ds] }
     } else if compact {
         if !net_show_zero && u < 1024 && d >= 1024 {
@@ -605,8 +609,8 @@ command "ByteOn: stats" {
     let pd_s = format_speed(peak_down, net_unit, net_min_unit);
     let pu_s = format_speed(peak_up, net_unit, net_min_unit);
     let net_txt = `↓${d_s} ↑${u_s} (peak ↓${pd_s} ↑${pu_s})`;
-    let msg = `CPU ${c}%${mark(c, warn)} ${trend_arrow(cpu_hist)} (avg ${avg_c}% / peak ${peak_cpu}%)\n` +
-        `RAM ${m}%${mark(m, warn)} ${trend_arrow(ram_hist)} (avg ${avg_m}% / peak ${peak_ram}%)\n` +
+    let msg = `CPU ${c}%${mark(c, warn)} ${trend_arrow(cpu_hist, trend_win)} (avg ${avg_c}% / peak ${peak_cpu}%)\n` +
+        `RAM ${m}%${mark(m, warn)} ${trend_arrow(ram_hist, trend_win)} (avg ${avg_m}% / peak ${peak_ram}%)\n` +
         `GPU ${g_txt}\n` +
         `VRAM ${v_txt}\n` +
         `Net ${net_txt}\n` +
@@ -632,6 +636,13 @@ command "ByteOn: copy markdown" {
         `| Net ↓/↑ | ${format_speed(d, net_unit, net_min_unit)} / ${format_speed(u, net_unit, net_min_unit)} | ` +
         `${format_speed(peak_down, net_unit, net_min_unit)} / ${format_speed(peak_up, net_unit, net_min_unit)} |`;
     say("ByteOn Markdown", md);
+}
+
+command "ByteOn: reset net" {
+    peak_down = 0;
+    peak_up = 0;
+    net_hist = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    say("ByteOn Stats", "Network peaks and sparkline history reset.");
 }
 
 command "ByteOn: reset peaks" {

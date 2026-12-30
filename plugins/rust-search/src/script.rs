@@ -797,7 +797,7 @@ command "valid" {
         let _ = std::fs::remove_dir_all(&d);
         let sc = load(&src, host.clone(), Ctx { name: "byteon-stats".into(), dir: d }).unwrap();
         assert_eq!(sc.widgets.len(), 6);
-        assert_eq!(sc.commands.len(), 3);
+        assert_eq!(sc.commands.len(), 4);
         assert_eq!(sc.search.len(), 1);
         assert_eq!(sc.on.len(), 1);
         // Every widget executes cleanly and emits coloured styled parts.

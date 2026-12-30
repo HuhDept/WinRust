@@ -231,6 +231,11 @@ fn palette_dots(name: &str) -> Option<[Rgb; 4]> {
         "everforest" => ["#A7C080", "#DBBC7F", "#E69875", "#E67E80"],
         "aura" => ["#61FFCA", "#FFCA85", "#FF8F40", "#FF6767"],
         "synthwave" => ["#36F9F6", "#FEDE5D", "#FF8B39", "#FE4450"],
+        "kanagawa" => ["#76946A", "#DCA561", "#FFA066", "#C34043"],
+        "nightfox" => ["#81B29A", "#DBC074", "#F4A261", "#C94F6D"],
+        "ayu" => ["#7FD962", "#FFB454", "#F29668", "#F07178"],
+        "horizon" => ["#27D797", "#FAC29A", "#F09383", "#E95678"],
+        "material" => ["#C3E88D", "#FFCB6B", "#F78C6C", "#F07178"],
         _ => return None,
     };
     Some([hex_to_rgb(hexes[0])?, hex_to_rgb(hexes[1])?, hex_to_rgb(hexes[2])?, hex_to_rgb(hexes[3])?])
@@ -402,6 +407,7 @@ unsafe fn pick_global_font(owner: HWND, current: &str) -> Option<String> {
 }
 
 const INSTALL_TOPBAR_KEY: &str = "__install_topbar";
+const REVERT_TOPBAR_KEY: &str = "__revert_topbar";
 const DEV_TOPBAR_PATH: &str = r"D:\Projects\WinRust\target\debug\topbar.exe";
 const INSTALLED_TOPBAR_PATH: &str = r"C:\Program Files\topbar\topbar.exe";
 const INSTALL_SCRIPT_PATH: &str = r"D:\Projects\ByteOn-WinRust\scripts\install_winrust_dev.ps1";
@@ -424,8 +430,9 @@ fn topbar_update_needed() -> Option<bool> {
     Some(false)
 }
 
-unsafe fn launch_install_topbar_script(owner: HWND) {
-    let args = format!("-ExecutionPolicy Bypass -File \"{INSTALL_SCRIPT_PATH}\"");
+unsafe fn launch_install_topbar_script(owner: HWND, revert: bool) {
+    let extra = if revert { " -Revert" } else { "" };
+    let args = format!("-ExecutionPolicy Bypass -File \"{INSTALL_SCRIPT_PATH}\"{extra}");
     ShellExecuteW(owner, wide("runas").as_ptr(), wide("powershell.exe").as_ptr(), wide(&args).as_ptr(), null(), SW_SHOWNORMAL);
 }
 
@@ -453,6 +460,12 @@ pub unsafe fn open(main: HWND, ctx: &script::Ctx) {
             label: if needs_update { "Taskbar binary update available (UAC)" } else { "Taskbar binary up to date" }.to_string(),
             kind: FieldKind::Action,
             value: if needs_update { "Install Update" } else { "Reinstall" }.to_string(),
+        });
+        rows.push(RowItem {
+            key: REVERT_TOPBAR_KEY.to_string(),
+            label: "Restore stock WinRust taskbar (UAC)".to_string(),
+            kind: FieldKind::Action,
+            value: "Revert to Stock".to_string(),
         });
     }
     for (key, label, opt_file) in TOPBAR_OPT_KEYS {
@@ -862,9 +875,13 @@ unsafe fn handle_click(h: HWND, hit: Option<Hit>, right: bool) {
             InvalidateRect(h, null(), 0);
         }
         Some(Hit::RowControl(k)) => {
-            let is_action = ms(|s| s.rows.get(k).is_some_and(|r| r.key == INSTALL_TOPBAR_KEY));
-            if is_action {
-                launch_install_topbar_script(h);
+            let act_key = ms(|s| s.rows.get(k).map(|r| r.key.clone()).unwrap_or_default());
+            if act_key == INSTALL_TOPBAR_KEY {
+                launch_install_topbar_script(h, false);
+                return;
+            }
+            if act_key == REVERT_TOPBAR_KEY {
+                launch_install_topbar_script(h, true);
                 return;
             }
             let is_font = ms(|s| s.rows.get(k).is_some_and(|r| matches!(r.kind, FieldKind::Font)));
@@ -975,6 +992,28 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
     }
     let pos = || ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
     match m {
+        WM_ACTIVATE => {
+            if (wp & 0xFFFF) != 0 {
+                if let Some(needs_update) = topbar_update_needed() {
+                    let changed = ms(|s| {
+                        let Some(r) = s.rows.iter_mut().find(|r| r.key == INSTALL_TOPBAR_KEY) else { return false };
+                        let want_lbl = if needs_update { "Taskbar binary update available (UAC)" } else { "Taskbar binary up to date" };
+                        let want_val = if needs_update { "Install Update" } else { "Reinstall" };
+                        if r.label != want_lbl || r.value != want_val {
+                            r.label = want_lbl.to_string();
+                            r.value = want_val.to_string();
+                            true
+                        } else {
+                            false
+                        }
+                    });
+                    if changed {
+                        InvalidateRect(h, null(), 0);
+                    }
+                }
+            }
+            0
+        }
         WM_NCHITTEST => {
             let mut pt = POINT { x: pos().0, y: pos().1 };
             ScreenToClient(h, &mut pt);
