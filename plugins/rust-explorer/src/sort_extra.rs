@@ -52,7 +52,7 @@ fn cache() -> &'static Mutex<HashMap<CacheKey, Option<u64>>> {
 static SCAN_GEN: AtomicU64 = AtomicU64::new(0);
 
 struct ScanJob {
-    gen: u64,
+    scan_gen: u64,
     hw: isize,
     dir: PathBuf,
     missing: Vec<(String, u64, u64, u64)>,
@@ -87,7 +87,7 @@ fn worker_loop(shared: Arc<(Mutex<Option<ScanJob>>, Condvar)>) {
         let mut entries = Vec::with_capacity(job.missing.len());
         let mut cancelled = false;
         for (name, size, time, created) in job.missing {
-            if SCAN_GEN.load(Relaxed) != job.gen {
+            if SCAN_GEN.load(Relaxed) != job.scan_gen {
                 cancelled = true;
                 break;
             }
@@ -96,11 +96,11 @@ fn worker_loop(shared: Arc<(Mutex<Option<ScanJob>>, Condvar)>) {
             cache_put((path, size, time, created), dur);
             entries.push((name, size, time, created, dur));
         }
-        if !cancelled && SCAN_GEN.load(Relaxed) == job.gen && !entries.is_empty() {
+        if !cancelled && SCAN_GEN.load(Relaxed) == job.scan_gen && !entries.is_empty() {
             let _ = wm::ROWS.post(
                 job.hw,
                 listing::Answer::Durations(FoundDurations {
-                    gen: job.gen,
+                    scan_gen: job.scan_gen,
                     dir: job.dir,
                     entries,
                 }),
@@ -212,7 +212,7 @@ pub(crate) fn fill_cached(dir: &Path, rows: &mut [crate::Row]) {
 
 /// Background-scan completion payload delivered on `wm::ROWS`.
 pub(crate) struct FoundDurations {
-    gen: u64,
+    scan_gen: u64,
     dir: PathBuf,
     entries: Vec<(String, u64, u64, u64, Option<u64>)>,
 }
@@ -255,8 +255,8 @@ pub(crate) fn ensure_durations(h: windows_sys::Win32::Foundation::HWND) {
     if missing.is_empty() {
         return;
     }
-    let gen = SCAN_GEN.fetch_add(1, Relaxed) + 1;
-    let job = ScanJob { gen, hw: h as isize, dir, missing };
+    let scan_gen = SCAN_GEN.fetch_add(1, Relaxed) + 1;
+    let job = ScanJob { scan_gen, hw: h as isize, dir, missing };
     let (lock, cvar) = &**worker_slot();
     *lock.lock().unwrap_or_else(|e| e.into_inner()) = Some(job);
     cvar.notify_one();
@@ -264,7 +264,7 @@ pub(crate) fn ensure_durations(h: windows_sys::Win32::Foundation::HWND) {
 
 /// Applies completed media durations to the active directory and schedules a re-sort if anything changed.
 pub(crate) fn apply_durations(h: windows_sys::Win32::Foundation::HWND, found: FoundDurations) {
-    if found.gen != SCAN_GEN.load(Relaxed) || crate::desk() {
+    if found.scan_gen != SCAN_GEN.load(Relaxed) || crate::desk() {
         return;
     }
     let mut changed = false;
