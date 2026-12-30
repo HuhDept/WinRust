@@ -168,16 +168,16 @@ unsafe fn active_popup(w: HWND) -> HWND {
 /// worker would let the next Alt+Tab run against the previous foreground again.
 unsafe fn switch_to_card(w: HWND) {
     let target = active_popup(w);
-    if GetForegroundWindow() == target && IsIconic(target) == 0 { return; }
+    if GetForegroundWindow() == target && !crate::activate::needs_restore(target) { return; }
     let mut pid = 0;
     GetWindowThreadProcessId(target, &mut pid);
     if pid != 0 { AllowSetForegroundWindow(pid); }
     // Keep slow cross-thread restores off the bar thread. Windows preserves
     // WPF_RESTORETOMAXIMIZED, and the bar remembers windows it minimized itself.
-    if IsIconic(w) != 0 { restore_card(w); }
-    if target != w && IsIconic(target) != 0 { restore_card(target); }
-    if SetForegroundWindow(target) == 0 {
-        bring(target); // keep the existing worker fallback for a refused activation
+    if crate::activate::needs_restore(w) { restore_card(w); }
+    if target != w && crate::activate::needs_restore(target) { restore_card(target); }
+    if SetForegroundWindow(target) == 0 || crate::activate::parked(target) {
+        bring(target); // also unparks a window SetForegroundWindow accepted while invisible (#4134)
     }
 }
 

@@ -175,7 +175,7 @@ pub(crate) unsafe fn apply(h: HWND) {
         ui::dismiss_tip();
         if desk() {
             desk_alpha::clear_label_cache();
-            fences::refresh_look();
+            fences::refresh_look(h);
             let list = ST.with_borrow(|st| st.list);
             if !list.is_null() { desk_alpha::request_render(list); }
         } else {

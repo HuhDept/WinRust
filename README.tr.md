@@ -302,6 +302,8 @@ Kaldırma işlemi değişikliklerden önce kaydedilen ayarları geri yükler. `p
 </tr>
 </table>
 
+**Caelestia**, çubuğu yuvarlatılmış bir ekran çerçevesi içinde sola yerleştirir ve renklerini duvar kâğıdından alır. Stil seçiliyken **Ayarlar → Kişiselleştirme** altında **Dinamik renk düzeni** (Otomatik, Açık veya Koyu) bulunur. Stili gösteren her WinRust programı, çubuk olsun olmasın bu renkleri kullanır; çubuk Windows’u da buna göre değiştirir. Bu çubuktaki bir uygulama simgesini değiştirmek için `%LOCALAPPDATA%\caelestia-icons\` klasörüne uygulamanın çalıştırılabilir dosyasıyla aynı adlı bir SVG koyun (`code.exe` için `code.svg`); yalnızca `<path>` öğeleri okunur ve vurgu rengiyle çizilir. PNG dosyaları da olur.
+
 <details>
 <summary><b>Kayıtlı görünümler, tema dosyaları ve önizleme saydamlığı</b></summary>
 

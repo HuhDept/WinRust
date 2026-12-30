@@ -141,6 +141,7 @@ pub unsafe fn track_at(h: HWND, m: HMENU, at: Option<POINT>) -> i32 {
     let (mut dx, mut dy) = (0, 0);
     let scale = (!mon.is_null() && GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) == 0 && dx != 0)
         .then_some(dx as f32 / 96.0);
+    SetForegroundWindow(h); // the desktop is often in the background, and submenus of such a window drop behind other programs (#4442)
     let id = with_popup_scale(scale, || TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, h, std::ptr::null()));
     PostMessageW(h, WM_NULL, 0, 0); // flush popup state before a chained Shell menu ("Show more options") opens
     DestroyMenu(m);
@@ -217,7 +218,8 @@ pub unsafe fn init_shell_popup(m: HMENU) {
                 crate::MENU_EXTRACT => "\u{E896}",
                 crate::MENU_PIN => "\u{E718}",
                 crate::MENU_RENAME => "\u{E8AC}",
-                crate::MENU_CMD | crate::MENU_TERM => "\u{E756}",
+                id if id == crate::MENU_CMD || id == crate::MENU_TERM || crate::menus::terminals::is_custom_term_id(id) => "\u{E756}",
+                crate::menus::terminals::MENU_CUSTOM_TERM_EDIT => "\u{E713}",
                 crate::MENU_CODE => "\u{E943}",
                 crate::MENU_CALC_SIZE => "\u{E9D9}",
                 crate::MENU_CHECKSUM => "\u{E928}",

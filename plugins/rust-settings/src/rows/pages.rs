@@ -170,6 +170,7 @@ pub(crate) fn page_visible(page: usize) -> bool {
 fn personalization_rows() -> Vec<Row> {
     let head = |s: &str| Row::Header(s.into());
     let mut rows = look::appearance_rows();
+    look::caelestia::sync_rows(&mut rows);
     rows.extend(look::colors::rows());
     rows.push(head(t!("Панель и рабочий стол WinRust", "WinRust bar & desktop", ar: "شريط وسطح مكتب WinRust", ja: "WinRust バーとデスクトップ", pt: "Barra e área de trabalho do WinRust", zh: "WinRust 任务栏与桌面", cs: "Lišta a plocha WinRust", es: "Barra y escritorio de WinRust", de: "WinRust-Leiste & Desktop", fr: "Barre et bureau WinRust", tr: "WinRust çubuğu ve masaüstü", tw: "WinRust 工作列與桌面", ko: "WinRust 표시줄 및 바탕 화면", uk: "Панель і робочий стіл WinRust", pl: "Pasek i pulpit WinRust")));
     rows.extend(look::personal_rows());

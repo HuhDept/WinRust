@@ -62,7 +62,7 @@ pub use tab_bar::{over_tab_bar, reveal_active_tab};
 pub(crate) use tab_bar::*;
 pub use layout::{clear_remote_tab_drag, new_menu_anchor, place_edit, remote_tab_drag, tab_at, view_menu_anchor};
 pub(crate) use layout::*;
-pub use paint::{gdiplus_start};
+pub use paint::{gdiplus_start, set_drop_crumb};
 pub(crate) use paint::*;
 pub(crate) use status::margin_dirty;
 pub use status::{paint_status, status_dirty};
@@ -166,6 +166,7 @@ pub(crate) fn crumb_is_current(i: usize) -> bool {
     CRUMBS.with_borrow(|c| c.get(i).is_some_and(|(_, p)| p.to_string_lossy().trim_end_matches(['\\', '/']).eq_ignore_ascii_case(cur.to_string_lossy().trim_end_matches(['\\', '/']))))
 }
 
+pub fn crumb_at_client(x: i32, y: i32) -> Option<usize> { crumb_at(x, y) }
 pub(crate) fn crumb_at(x: i32, y: i32) -> Option<usize> { CRUMBS.with_borrow(|c| c.iter().position(|(r, _)| inside(r, x, y))) }
 
 /// Path parts with the folder each one opens: C:\Users\me -> [("C:", C:\), ("Users", C:\Users), ("me", C:\Users\me)].
