@@ -242,6 +242,7 @@
 "common_lib.shortcut_topbar_pinspass" = "Toggle pin click-through"
 "common_lib.shortcut_topbar_pinsvisible" = "Show or hide pins"
 "common_lib.shortcut_topbar_power_menu" = "Power-user menu"
+"common_lib.shortcut_topbar_charms" = "Charms bar"
 "common_lib.shortcut_topbar_record" = "Screen recording"
 "common_lib.shortcut_topbar_restore_all" = "Restore minimized windows"
 "common_lib.shortcut_topbar_screenshot" = "Screenshot"

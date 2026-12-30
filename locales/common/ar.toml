@@ -234,6 +234,7 @@
 "common_lib.shortcut_topbar_pinspass" = "تبديل النقر عبر العنصر المثبت"
 "common_lib.shortcut_topbar_pinsvisible" = "إظهار العناصر المثبّتة أو إخفاؤها"
 "common_lib.shortcut_topbar_power_menu" = "قائمة المستخدم المتقدم"
+"common_lib.shortcut_topbar_charms" = "شريط Charms"
 "common_lib.shortcut_topbar_record" = "تسجيل الشاشة"
 "common_lib.shortcut_topbar_restore_all" = "استعادة النوافذ المصغرة"
 "common_lib.shortcut_topbar_screenshot" = "لقطة الشاشة"

@@ -234,6 +234,7 @@
 "common_lib.shortcut_topbar_pinspass" = "Sabitlenenlerin içinden tıklama"
 "common_lib.shortcut_topbar_pinsvisible" = "Sabitlenenleri göster veya gizle"
 "common_lib.shortcut_topbar_power_menu" = "Win+X menüsü"
+"common_lib.shortcut_topbar_charms" = "Charms çubuğu"
 "common_lib.shortcut_topbar_record" = "Ekran kaydı"
 "common_lib.shortcut_topbar_restore_all" = "Küçültülen pencereleri geri yükle"
 "common_lib.shortcut_topbar_screenshot" = "Ekran görüntüsü"

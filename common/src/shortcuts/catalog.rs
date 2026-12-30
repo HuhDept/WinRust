@@ -130,6 +130,7 @@ actions! {
     BarClip, "topbar.clipboard", Topbar, true, (W, 0x56), "common_lib.shortcut_topbar_clipboard";
     BarEmoji, "topbar.emoji", Topbar, true, (W, 0xBE), "common_lib.shortcut_topbar_emoji";
     BarPowerMenu, "topbar.power_menu", Topbar, true, (W, 0x58), "common_lib.shortcut_topbar_power_menu";
+    BarCharms, "topbar.charms", Topbar, true, (W, 0x43), "common_lib.shortcut_topbar_charms";
     BarToggle, "topbar.toggle", Topbar, true, (0, 0), "common_lib.shortcut_topbar_toggle";
     BarTile, "topbar.tile", Topbar, true, (W | A, 0x54), "common_lib.shortcut_topbar_tile";
     BarAlwaysOnTop, "topbar.always_on_top", Topbar, true, (W | C, 0x54), "common_lib.shortcut_topbar_always_on_top";

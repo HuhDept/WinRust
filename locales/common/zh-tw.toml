@@ -242,6 +242,7 @@
 "common_lib.shortcut_topbar_pinspass" = "切換貼圖滑鼠穿透"
 "common_lib.shortcut_topbar_pinsvisible" = "顯示或隱藏所有貼圖"
 "common_lib.shortcut_topbar_power_menu" = "進階使用者選單"
+"common_lib.shortcut_topbar_charms" = "常用鍵列"
 "common_lib.shortcut_topbar_record" = "螢幕錄製"
 "common_lib.shortcut_topbar_restore_all" = "還原已最小化的視窗"
 "common_lib.shortcut_topbar_screenshot" = "螢幕擷取畫面"
