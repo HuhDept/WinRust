@@ -26,6 +26,7 @@ fn glyph(item: Option<Item>) -> &'static str {
         Some(TaskMgr) => "\u{E9D9}",
         Some(Lock) => "\u{E72E}",
         Some(BarSettings) => "\u{E91B}",
+        Some(ModSettings) => "\u{E9E9}",
         Some(QuickSettings) => "\u{E9E9}",
         Some(WinSettings) => "\u{E713}",
         Some(Personalization) => "\u{E771}",

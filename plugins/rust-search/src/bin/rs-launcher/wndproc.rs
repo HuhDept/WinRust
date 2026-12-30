@@ -13,6 +13,14 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
         reload_hotkeys(h);
         return 0;
     }
+    let open_mod_settings_msg = {
+        static M: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+        *M.get_or_init(|| RegisterWindowMessageW(wide("WinRustOpenModSettings").as_ptr()))
+    };
+    if m != 0 && m == open_mod_settings_msg {
+        mod_settings_win::open_default(h);
+        return 0;
+    }
     match m {
         WM_HOTKEY if wp >= MOD_KEY0 as usize => {
             if let Some(cmd) = st(|s| s.mod_keys.get(wp - MOD_KEY0 as usize).cloned()) {

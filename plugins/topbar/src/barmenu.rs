@@ -68,7 +68,7 @@ mod tests {
     #[test]
     fn file_order_wins_and_minus_hides() {
         let v = of("bars\ncascade\n-close\nstacked\n");
-        assert_eq!(items(&v), vec![BarSettings, Cascade, Stacked, TaskMgr, QuickSettings, WinSettings, Personalization, DiskCleaner, Hardware, Oxid, Purge]);
+        assert_eq!(items(&v), vec![BarSettings, Cascade, Stacked, TaskMgr, ModSettings, QuickSettings, WinSettings, Personalization, DiskCleaner, Hardware, Oxid, Purge]);
     }
 
     #[test]
@@ -148,8 +148,8 @@ mod tests {
         assert!(shifted(&mut w, Cascade, true));
         assert_eq!(w[0], Entry::Item(CloseBar));
         assert_eq!(w[1], Entry::Item(Stacked));
-        assert_eq!(w[18], Entry::Divider);
-        assert_eq!(w[19], Entry::Item(Cascade));
+        assert_eq!(w[19], Entry::Divider);
+        assert_eq!(w[20], Entry::Item(Cascade));
         // the last item moved down wraps to the front
         let mut u = whole_menu();
         assert!(shifted(&mut u, CloseBar, false));

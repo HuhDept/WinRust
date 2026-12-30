@@ -263,6 +263,12 @@ pub fn context_menu(x: i32) {
             Some(B::TaskMgr) => open_taskmgr(),
             Some(B::Lock) => crate::arrange::set_locked(!crate::arrange::locked()),
             Some(B::BarSettings) => crate::open_bar_settings(),
+            Some(B::ModSettings) => {
+                let msg = windows_sys::Win32::UI::WindowsAndMessaging::RegisterWindowMessageW(wide("WinRustOpenModSettings").as_ptr());
+                if msg != 0 {
+                    windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(windows_sys::Win32::UI::WindowsAndMessaging::HWND_BROADCAST, msg, 0, 0);
+                }
+            }
             Some(B::QuickSettings) => crate::fly::toggle(crate::fly::Kind::Quick),
             Some(B::WinSettings) => crate::activate::open_settings_shortcut("ms-settings:"),
             Some(B::Personalization) => open(&wide("ms-settings:personalization")),

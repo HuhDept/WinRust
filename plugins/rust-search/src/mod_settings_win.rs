@@ -5,6 +5,7 @@
 
 use super::*;
 use std::path::PathBuf;
+use windows_sys::Win32::Graphics::GdiPlus::{CombineModeReplace, GdipSetClipRectI};
 use winrust_common::mods::parts::parse_color;
 
 const WW: i32 = 580;
@@ -271,6 +272,33 @@ fn hit_at(x: i32, y: i32) -> Option<Hit> {
         .map(|(_, h)| h)
 }
 
+/// Opens the native Mod Settings GUI for `byteon-stats` (or the first `.rhai` mod with settings), falling back to the Mod Store.
+pub unsafe fn open_default(main: HWND) {
+    if let Some(dir) = winrust_common::mods::dir() {
+        let preferred = dir.join("byteon-stats.rhai");
+        if preferred.is_file() {
+            let ctx = script::Ctx { name: "byteon-stats".into(), dir };
+            open(main, &ctx);
+            return;
+        }
+        if let Ok(entries) = fs::read_dir(&dir) {
+            for e in entries.flatten() {
+                let p = e.path();
+                if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("rhai")) {
+                    if let Some(stem) = p.file_stem().and_then(|s| s.to_str()) {
+                        let ctx = script::Ctx { name: stem.to_string(), dir: dir.clone() };
+                        if ctx.settings_file().is_file() {
+                            open(main, &ctx);
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    store_win::open(main);
+}
+
 /// Opens the native Mod Settings GUI for `ctx`. If the mod has no settings yet, falls back to Notepad.
 pub unsafe fn open(main: HWND, ctx: &script::Ctx) {
     let ini = ctx.settings_file();
@@ -420,21 +448,13 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
     SetBkMode(dc, TRANSPARENT as i32);
     fill(dc, 0, 0, w, hgt, bg);
 
-    // Header
-    text(dc, fonts[F_TITLE], txt, rect((SIDE, 0, WW - 52, TITLE_H)), &format!("{title} — Settings"), DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-    let close_r = (WW - 44, 0, WW, TITLE_H);
-    if hover == Some(Hit::Close) {
-        fill(dc, p(close_r.0), p(close_r.1), p(close_r.2 - close_r.0), p(close_r.3 - close_r.1), (0xC4, 0x2B, 0x1C));
-    }
-    text(dc, fonts[F_BODY], if hover == Some(Hit::Close) { (255, 255, 255) } else { dim }, rect(close_r), "✕", DT_SINGLELINE | DT_VCENTER | DT_CENTER);
-    fill(dc, 0, p(TITLE_H), w, 1, line);
-
-    // Scrollable rows
+    // 1. Scrollable list shapes (GDI+ first, clipped, then GdipDeleteGraphics before GDI text)
     let saved = SaveDC(dc);
     IntersectClipRect(dc, 0, p(LIST_TOP - 2), w, p(WH - FOOT_H));
     let mut g: *mut GpGraphics = null_mut();
     GdipCreateFromHDC(dc, &mut g);
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
+    GdipSetClipRectI(g, 0, p(LIST_TOP - 2), w, p(WH - FOOT_H) - p(LIST_TOP - 2), CombineModeReplace);
     let rr = |g: *mut GpGraphics, (l, t, r, b): (i32, i32, i32, i32), rad: i32, c: Rgb| {
         round_rect(g, p(l) as f32, p(t) as f32, (p(r) - p(l)) as f32, (p(b) - p(t)) as f32, p(rad) as f32, c)
     };
@@ -445,8 +465,6 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
             continue;
         }
         rr(g, r, 10, card_bg);
-        text(dc, fonts[F_BODY], txt, rect((r.0 + 14, r.1, r.2 - 180, r.3)), &row.label, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-
         match &row.kind {
             FieldKind::Bool => {
                 let on = row.value.trim().eq_ignore_ascii_case("true");
@@ -465,7 +483,6 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
                         rr(g, (dx, r.1 + 17, dx + 10, r.1 + 27), 5, *c);
                     }
                 }
-                text(dc, fonts[F_BOLD], txt, rect(br), &format!("‹  {}  ›", row.value), DT_SINGLELINE | DT_VCENTER | DT_CENTER);
             }
             FieldKind::Int(_, _) => {
                 let mr = (r.2 - 134, r.1 + 7, r.2 - 104, r.3 - 7);
@@ -474,10 +491,6 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
                 rr(g, mr, 8, if hover == Some(Hit::Minus(k)) { mix(card_bg, acc, 0.28) } else { mix(card_bg, txt, 0.1) });
                 rr(g, vr, 8, if editing == Some(k) { mix(bg, acc, 0.22) } else { mix(bg, line, 0.4) });
                 rr(g, pr, 8, if hover == Some(Hit::Plus(k)) { mix(card_bg, acc, 0.28) } else { mix(card_bg, txt, 0.1) });
-                text(dc, fonts[F_BOLD], txt, rect(mr), "−", DT_SINGLELINE | DT_VCENTER | DT_CENTER);
-                let disp = if editing == Some(k) { format!("{}|", row.value) } else { row.value.clone() };
-                text(dc, fonts[F_BOLD], txt, rect(vr), &disp, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
-                text(dc, fonts[F_BOLD], txt, rect(pr), "+", DT_SINGLELINE | DT_VCENTER | DT_CENTER);
             }
             FieldKind::Color => {
                 let sr = (r.2 - 150, r.1 + 9, r.2 - 122, r.3 - 9);
@@ -485,38 +498,80 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
                 let sw = hex_to_rgb(&row.value).unwrap_or(dim);
                 rr(g, sr, 7, sw);
                 rr(g, tr, 8, if editing == Some(k) { mix(bg, acc, 0.22) } else { mix(bg, line, 0.4) });
+            }
+            FieldKind::Text => {
+                let tr = (r.2 - 168, r.1 + 7, r.2 - 12, r.3 - 7);
+                rr(g, tr, 8, if editing == Some(k) { mix(bg, acc, 0.22) } else { mix(bg, line, 0.4) });
+            }
+        }
+    }
+    if let Some((ty, tb)) = view(rows.len()).thumb() {
+        round_rect(g, p(WW - 9) as f32, p(ty) as f32, p(5) as f32, (p(tb) - p(ty)) as f32, p(3) as f32, mix(dim, txt, 0.3));
+    }
+    GdipDeleteGraphics(g);
+
+    // 2. Scrollable row labels & values (GDI text after GdipDeleteGraphics)
+    for (k, row) in rows.iter().enumerate() {
+        let r = row_rect(k, scroll);
+        if r.3 < LIST_TOP - 2 || r.1 > WH - FOOT_H {
+            continue;
+        }
+        let label_r = if row.key == "palette" { r.2 - 236 } else { r.2 - 178 };
+        text(dc, fonts[F_BODY], txt, rect((r.0 + 14, r.1, label_r, r.3)), &row.label, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+        match &row.kind {
+            FieldKind::Bool => {}
+            FieldKind::Enum(_) => {
+                let br = (r.2 - 168, r.1 + 7, r.2 - 12, r.3 - 7);
+                text(dc, fonts[F_BOLD], txt, rect(br), &format!("‹  {}  ›", row.value), DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+            }
+            FieldKind::Int(_, _) => {
+                let mr = (r.2 - 134, r.1 + 7, r.2 - 104, r.3 - 7);
+                let vr = (r.2 - 100, r.1 + 7, r.2 - 46, r.3 - 7);
+                let pr = (r.2 - 42, r.1 + 7, r.2 - 12, r.3 - 7);
+                text(dc, fonts[F_BOLD], txt, rect(mr), "−", DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+                let disp = if editing == Some(k) { format!("{}|", row.value) } else { row.value.clone() };
+                text(dc, fonts[F_BOLD], txt, rect(vr), &disp, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+                text(dc, fonts[F_BOLD], txt, rect(pr), "+", DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+            }
+            FieldKind::Color => {
+                let tr = (r.2 - 116, r.1 + 7, r.2 - 12, r.3 - 7);
                 let disp = if editing == Some(k) { format!("{}|", row.value) } else { row.value.clone() };
                 text(dc, fonts[F_SMALL], txt, rect(tr), &disp, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
             }
             FieldKind::Text => {
                 let tr = (r.2 - 168, r.1 + 7, r.2 - 12, r.3 - 7);
-                rr(g, tr, 8, if editing == Some(k) { mix(bg, acc, 0.22) } else { mix(bg, line, 0.4) });
                 let disp = if editing == Some(k) { format!("{}|", row.value) } else { row.value.clone() };
                 text(dc, fonts[F_SMALL], txt, rect(tr), &disp, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
             }
         }
     }
-    GdipDeleteGraphics(g);
     RestoreDC(dc, saved);
 
-    // Scrollbar
+    // 3. Header (painted cleanly over the clip boundary)
+    fill(dc, 0, 0, w, p(LIST_TOP - 2), bg);
+    let close_r = (WW - 44, 0, WW, TITLE_H);
+    if hover == Some(Hit::Close) {
+        fill(dc, p(close_r.0), p(close_r.1), p(close_r.2), p(close_r.3), (0xC4, 0x2B, 0x1C));
+    }
+    text(dc, fonts[F_TITLE], txt, rect((SIDE, 0, WW - 52, TITLE_H)), &format!("{title} — Settings"), DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+    text(dc, fonts[F_BODY], if hover == Some(Hit::Close) { (255, 255, 255) } else { dim }, rect(close_r), "✕", DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+    fill(dc, 0, p(TITLE_H), w, p(TITLE_H) + 1, line);
+
+    // 4. Footer
+    fill(dc, 0, p(WH - FOOT_H), w, hgt, bg);
+    fill(dc, 0, p(WH - FOOT_H), w, p(WH - FOOT_H) + 1, line);
+    let ini_btn = (SIDE, WH - FOOT_H + 11, SIDE + 122, WH - 11);
+    let save_btn = (WW - SIDE - 146, WH - FOOT_H + 11, WW - SIDE, WH - 11);
     let mut g2: *mut GpGraphics = null_mut();
     GdipCreateFromHDC(dc, &mut g2);
     GdipSetSmoothingMode(g2, SmoothingModeAntiAlias);
-    if let Some((ty, tb)) = view(rows.len()).thumb() {
-        round_rect(g2, p(WW - 9) as f32, p(ty) as f32, p(5) as f32, (p(tb) - p(ty)) as f32, p(3) as f32, mix(dim, txt, 0.3));
-    }
-
-    // Footer
-    fill(dc, 0, p(WH - FOOT_H), w, 1, line);
-    let ini_btn = (SIDE, WH - FOOT_H + 11, SIDE + 122, WH - 11);
-    let save_btn = (WW - SIDE - 146, WH - FOOT_H + 11, WW - SIDE, WH - 11);
     rr(g2, ini_btn, 10, if hover == Some(Hit::OpenIni) { mix(card_bg, txt, 0.14) } else { card_bg });
     rr(g2, save_btn, 10, if hover == Some(Hit::Save) { mix(acc, txt, 0.18) } else { acc });
     GdipDeleteGraphics(g2);
 
     text(dc, fonts[F_BOLD], txt, rect(ini_btn), "Open INI", DT_SINGLELINE | DT_VCENTER | DT_CENTER);
-    text(dc, fonts[F_BOLD], bg, rect(save_btn), if dirty { "Save & Apply *" } else { "Save & Apply" }, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+    let save_txt = if style().light() { bg } else { (255, 255, 255) };
+    text(dc, fonts[F_BOLD], save_txt, rect(save_btn), if dirty { "Save & Apply *" } else { "Save & Apply" }, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
 }
 
 unsafe fn handle_click(h: HWND, hit: Option<Hit>, right: bool) {
