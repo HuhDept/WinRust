@@ -119,6 +119,7 @@ impl NavTree {
         changed && self.expanded.contains(key)
     }
 
+    #[cfg(test)]
     pub(crate) fn invalidate_cache(&mut self) {
         self.scan_gen = self.scan_gen.wrapping_add(1);
         self.children.clear();
