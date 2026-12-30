@@ -6,7 +6,80 @@ use super::preview_state::{
     HoldInput, HoldStep, PreviewHold, app_label, layout_pv_rects,
     narrow_by_title, step_hold,
 };
+use super::preview_wnd::preview_pairs;
 
+#[test]
+fn combined_preview_keeps_every_window_on_the_shared_button() {
+    let (a, b) = (1usize as HWND, 2usize as HWND);
+    assert_eq!(preview_pairs(7, vec![a, b], vec![]), [(a, 7), (b, 7)]);
+    assert_eq!(preview_pairs(7, vec![a], vec![]), [(a, 7)]);
+    assert!(preview_pairs(7, vec![], vec![]).is_empty());
+}
+
+#[test]
+fn split_preview_keeps_explicit_buttons_and_defaults_only_missing_ones() {
+    let (a, b) = (1usize as HWND, 2usize as HWND);
+    assert_eq!(preview_pairs(7, vec![a, b], vec![6, 8]), [(a, 6), (b, 8)]);
+    assert_eq!(preview_pairs(7, vec![a, b], vec![6]), [(a, 6), (b, 7)]);
+}
+
+// Run alone: the click handler reads the process-wide bar handle and settings.
+#[test]
+#[ignore = "needs a Windows desktop; run in a dedicated test process"]
+fn combined_preview_hover_and_click_show_two_cards() {
+    use windows_sys::Win32::{System::{StationsAndDesktops::*, Threading::GetCurrentThreadId}, UI::Input::Ime::ImmDisableIME};
+    use super::preview_state::PV;
+    unsafe {
+        let thread = GetCurrentThreadId();
+        let original = GetThreadDesktop(thread);
+        let name = wide(&format!("WinRustPreviewTest-{}", std::process::id()));
+        let desk = CreateDesktopW(name.as_ptr(), null(), null(), 0, DESKTOP_CREATEWINDOW | DESKTOP_READOBJECTS | DESKTOP_WRITEOBJECTS, null());
+        assert!(!desk.is_null());
+        assert_ne!(SetThreadDesktop(desk), 0);
+        ImmDisableIME(thread);
+        let hi = GetModuleHandleW(null());
+        let class = wide("WinRustPreviewTest");
+        assert_ne!(RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(DefWindowProcW), hInstance: hi, lpszClassName: class.as_ptr(), ..zeroed() }), 0);
+        let make = |x, w| CreateWindowExW(WS_EX_NOACTIVATE, class.as_ptr(), class.as_ptr(), WS_POPUP, x, 10, w, 180, null_mut(), null_mut(), hi, null());
+        let (bar, pv, a, b) = (make(0, 1280), make(0, 20), make(100, 300), make(450, 300));
+        assert!([bar, pv, a, b].iter().all(|w| !w.is_null()));
+        for w in [a, b] { ShowWindow(w, SW_SHOWNOACTIVATE); }
+        BAR.store(bar as isize, Relaxed);
+        PVWND.set(pv);
+        for opt in [Opt::NeverCombine, Opt::MenuClick, Opt::GroupClick, Opt::SideTitles] { opt_vals()[opt as usize].store(0, Relaxed); }
+        let button = |wins| Btn { pin: None, wins, icon: null_mut(), mon: 0, title: String::new() };
+        BTNS.set(vec![button(vec![]), button(vec![a, null_mut(), b])]);
+        HOT.set(1);
+        for path in ["hover", "click"] {
+            if path == "hover" {
+                crate::bar_timer::on_timer(bar, if mac_dock() { 42 } else { 2 });
+            } else {
+                crate::bar_click::click(1, true, false);
+            }
+            assert_ne!(IsWindowVisible(pv), 0, "{path}");
+            PV.with_borrow(|p| {
+                let wins: Vec<_> = p.cards.iter().filter_map(|c| c.window_hwnd()).collect();
+                assert!(wins.len() == 2 && wins.contains(&a) && wins.contains(&b), "{path}");
+                assert_eq!(p.btns, [1, 1]);
+                assert_eq!(p.rects.len(), 2);
+                for (i, r) in p.rects.iter().enumerate() {
+                    assert_eq!(card_at(&p.rects, (r.left + r.right) / 2, (r.top + r.bottom) / 2), Some(i), "{path}");
+                    assert!(p.thumbs[i][0].is_some(), "{path}: missing DWM thumbnail for card {i}");
+                }
+                eprintln!("{path}: two selectable cards; DWM thumbnails: {}", p.thumbs.iter().flatten().flatten().count());
+            });
+            hide_preview();
+            assert_eq!(IsWindowVisible(pv), 0);
+            assert!(PV.with_borrow(|p| p.thumbs.is_empty()));
+        }
+        BAR.store(0, Relaxed);
+        PVWND.set(null_mut());
+        for w in [pv, bar, a, b] { DestroyWindow(w); }
+        UnregisterClassW(class.as_ptr(), hi);
+        SetThreadDesktop(original);
+        CloseDesktop(desk);
+    }
+}
 
 #[test]
 fn media_matching_only_reads_the_window_app_id_when_needed() {
