@@ -126,10 +126,20 @@ pub(crate) fn uses_executable(command: &str, executable: &str) -> bool {
     path.eq_ignore_ascii_case(executable)
 }
 
-/// True when a per-user `Winlogon\Shell` value points to our `rs-shell.exe` (installed via `rs-shell --enable`).
+/// True when a per-user `Winlogon\Shell` value points to our `rs-shell.exe`.
 pub(crate) fn is_our_shell_value(value: &str, rs_shell_exe: &str) -> bool {
     let trimmed = value.trim();
     trimmed.eq_ignore_ascii_case(rs_shell_exe) || uses_executable(trimmed, rs_shell_exe)
+}
+
+/// True when `HKCU\...\Winlogon\Shell` may be written to `rs-shell.exe` without overwriting another custom shell.
+pub(crate) fn can_set_winlogon_shell(existing: Option<&str>, rs_shell_exe: &str) -> bool {
+    let Some(raw) = existing else { return true };
+    let trimmed = raw.trim().trim_matches('"');
+    trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case("explorer.exe")
+        || trimmed.to_ascii_lowercase().ends_with(r"\explorer.exe")
+        || is_our_shell_value(raw, rs_shell_exe)
 }
 
 pub(crate) fn restore_export<P>(
@@ -164,6 +174,18 @@ mod tests {
         assert!(!is_our_shell_value("explorer.exe", exe));
         assert!(!is_our_shell_value(r"C:\Other\rs-shell.exe", exe));
         assert!(!is_our_shell_value("", exe));
+    }
+
+    #[test]
+    fn can_set_winlogon_shell_preserves_other_custom_shells() {
+        let exe = r"C:\Program Files\rust-explorer\rs-shell.exe";
+        assert!(can_set_winlogon_shell(None, exe));
+        assert!(can_set_winlogon_shell(Some(""), exe));
+        assert!(can_set_winlogon_shell(Some("explorer.exe"), exe));
+        assert!(can_set_winlogon_shell(Some(r"C:\Windows\explorer.exe"), exe));
+        assert!(can_set_winlogon_shell(Some(exe), exe));
+        assert!(can_set_winlogon_shell(Some(&format!("\"{exe}\" --overlay")), exe));
+        assert!(!can_set_winlogon_shell(Some(r"C:\Shells\custom.exe"), exe));
     }
 
     fn export(sections: &str) -> Vec<u8> {

@@ -181,14 +181,14 @@ fn start(what: &str, done: impl FnOnce() + Send + 'static, job: impl FnOnce() ->
 
 /// Looks for updates.
 pub fn check(done: impl FnOnce() + Send + 'static) {
-    start(t!("Поиск обновлений…", "Checking for updates…", ar: "جارٍ التحقق من وجود تحديثات…", ja: "更新プログラムを確認しています…", pt: "Verificando atualizações…", zh: "正在检查更新…", es: "Buscando actualizaciones…", de: "Suche nach Updates …", fr: "Recherche de mises à jour…", tr: "Güncellemeler denetleniyor…", tw: "正在檢查更新…", uk: "Пошук оновлень…", pl: "Sprawdzanie aktualizacji…"), done, || match session().and_then(|s| search(&s)) {
+    start(tr!("rust_settings.checking_for_updates_2"), done, || match session().and_then(|s| search(&s)) {
         Ok(c) => {
             let t = list(&c);
             let n = available(&t);
             let note = if t.is_empty() {
-                t!("Обновлений нет: установлены все", "You're up to date", ar: "جهازك محدّث", ja: "最新の状態です", pt: "Você está atualizado", zh: "已安装所有更新", es: "Estás al día", de: "Sie sind auf dem neuesten Stand", fr: "Votre système est à jour", tr: "Her şey güncel", tw: "您的裝置已是最新狀態", uk: "Оновлень немає: усе встановлено", pl: "Wszystko jest aktualne").into()
+                tr!("rust_settings.you_re_up_to_date").into()
             } else {
-                tf!("Найдено обновлений: {}", "Updates found: {}", ar: "التحديثات الموجودة: {}", ja: "見つかった更新プログラム: {}", pt: "Atualizações encontradas: {}", zh: "找到更新：{}", es: "Actualizaciones encontradas: {}", de: "Gefundene Updates: {}", fr: "Mises à jour trouvées : {}", tr: "Bulunan güncellemeler: {}", tw: "找到更新：{}", uk: "Знайдено оновлень: {}", pl: "Znalezione aktualizacje: {}", n) + &if n < t.len() { tf!(", необязательных: {}", ", optional: {}", ar: "، اختياري: {}", ja: "、オプション: {}", pt: ", opcionais: {}", zh: "，可选：{}", es: ", opcionales: {}", tw: "，選用：{}", uk: ", необов'язкових: {}", fr: ", facultatives : {}", de: ", optional: {}", tr: ", isteğe bağlı: {}", pl: ", opcjonalne: {}", t.len() - n) } else { String::new() }
+                trf!("rust_settings.updates_found", n) + &if n < t.len() { trf!("rust_settings.optional", t.len() - n) } else { String::new() }
             };
             with(|s| {
                 s.picked.retain(|p| t.iter().any(|f| f.optional && &f.id == p)); // a pick survives a new search
@@ -196,7 +196,7 @@ pub fn check(done: impl FnOnce() + Send + 'static) {
             });
             note
         }
-        Err(e) => tf!("Не удалось проверить: {}", "Could not check: {}", ar: "تعذّر التحقق: {}", ja: "確認できませんでした: {}", pt: "Não foi possível verificar: {}", zh: "无法检查：{}", es: "No se pudo comprobar: {}", de: "Prüfung nicht möglich: {}", fr: "Impossible de rechercher les mises à jour : {}", tr: "Denetlenemedi: {}", tw: "無法檢查：{}", uk: "Не вдалося перевірити: {}", pl: "Nie udało się sprawdzić: {}", reason(e.code())),
+        Err(e) => trf!("rust_settings.could_not_check", reason(e.code())),
     });
 }
 
@@ -205,7 +205,7 @@ fn agrees(title: &str, terms: &str) -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::{IDYES, MB_DEFBUTTON2, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, MessageBoxW};
     // shortcut: a message box cannot scroll, long terms are cut; a scrolling dialog if real updates need it
     let cut: String = terms.chars().take(2000).collect();
-    let text = tf!("{cut}\n\nПринять условия лицензии и установить?", "{cut}\n\nAccept the licence terms and install?", ar: "{cut}\n\nهل تقبل شروط الترخيص وتثبّت؟", ja: "{cut}\n\nライセンス条項に同意してインストールしますか?", pt: "{cut}\n\nAceitar os termos de licença e instalar?", zh: "{cut}\n\n接受许可条款并安装吗？", es: "{cut}\n\n¿Aceptar los términos de licencia e instalar?", de: "{cut}\n\nLizenzbedingungen akzeptieren und installieren?", fr: "{cut}\n\nAccepter les termes de la licence et installer ?", tr: "{cut}\n\nLisans koşulları kabul edilip yüklensin mi?", tw: "{cut}\n\n接受授權條款並安裝嗎？", uk: "{cut}\n\nПрийняти умови ліцензії та встановити?", pl: "{cut}\n\nZaakceptować postanowienia licencyjne i zainstalować?");
+    let text = trf!("rust_settings.accept_the_licence_terms_and_install", cut = cut);
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
     let flags = MB_YESNO | MB_DEFBUTTON2 | MB_SETFOREGROUND | MB_TOPMOST;
     unsafe { MessageBoxW(std::ptr::null_mut(), wide(&text).as_ptr(), wide(title).as_ptr(), flags) == IDYES }
@@ -218,19 +218,19 @@ fn succeeded(c: OperationResultCode) -> bool {
 /// The last install in one line.
 fn summary(results: &[(Found, Outcome)]) -> String {
     if results.is_empty() {
-        return t!("Нечего устанавливать", "Nothing to install", ar: "لا شيء لتثبيته", ja: "インストールするものはありません", pt: "Nada para instalar", zh: "没有要安装的内容", es: "Nada que instalar", tw: "沒有可安裝的項目", uk: "Немає чого встановлювати", fr: "Rien à installer", de: "Nichts zu installieren", tr: "Yüklenecek bir şey yok", pl: "Nie ma nic do zainstalowania").into();
+        return tr!("rust_settings.nothing_to_install").into();
     }
     let failed = results.iter().filter(|(_, o)| !o.installed()).count();
     if failed > 0 {
-        return tf!("Не установлено обновлений: {} из {}", "{} of {} updates were not installed", ar: "لم يُثبّت {} من {} تحديثات", ja: "{} / {} 件の更新プログラムをインストールできませんでした", pt: "{} de {} atualizações não foram instaladas", zh: "有 {} 个更新未安装（共 {} 个）", es: "No se instalaron {} de {} actualizaciones", de: "{} von {} Updates wurden nicht installiert", fr: "{} mises à jour sur {} n’ont pas été installées", tr: "{}/{} güncelleme yüklenemedi", tw: "有 {} 個更新未安裝（共 {} 個）", uk: "Не встановлено оновлень: {} із {}", pl: "Niezainstalowane aktualizacje: {} z {}", failed, results.len());
+        return trf!("rust_settings.of_updates_were_not_installed", failed, results.len());
     }
-    if results.iter().any(|(_, o)| *o == Outcome::Restart) { t!("Установлено. Нужна перезагрузка", "Installed. Restart to finish", ar: "تم التثبيت. أعد التشغيل للإنهاء", ja: "インストールしました。完了するには再起動してください", pt: "Instalado. Reinicie para concluir", zh: "安装完成，需要重启", es: "Instaladas. Reinicia para terminar", de: "Installiert. Neustart zum Abschließen", fr: "Installation terminée. Redémarrez pour terminer", tr: "Yüklendi. Tamamlamak için yeniden başlat", tw: "已安裝。請重新啟動以完成更新", uk: "Установлено. Потрібне перезавантаження", pl: "Zainstalowano. Uruchom ponownie, aby zakończyć").into() } else { t!("Обновления установлены", "Updates installed", ar: "تم تثبيت التحديثات", ja: "更新プログラムをインストールしました", pt: "Atualizações instaladas", zh: "更新已安装", es: "Actualizaciones instaladas", de: "Updates installiert", fr: "Mises à jour installées", tr: "Güncellemeler yüklendi", tw: "更新已安裝", uk: "Оновлення встановлено", pl: "Zainstalowano aktualizacje").into() }
+    if results.iter().any(|(_, o)| *o == Outcome::Restart) { tr!("rust_settings.installed_restart_to_finish").into() } else { tr!("rust_settings.updates_installed").into() }
 }
 
 /// Downloads and installs the updates of `which`.
 pub fn install(which: Which, done: impl FnOnce() + Send + 'static) {
     let optional = state().optional_for(which);
-    start(t!("Загрузка и установка обновлений…", "Downloading and installing updates…", ar: "جارٍ تنزيل التحديثات وتثبيتها…", ja: "更新プログラムをダウンロードしてインストールしています…", pt: "Baixando e instalando atualizações…", zh: "正在下载并安装更新…", es: "Descargando e instalando actualizaciones…", de: "Updates werden heruntergeladen und installiert …", fr: "Téléchargement et installation des mises à jour…", tr: "Güncellemeler indiriliyor ve yükleniyor…", tw: "正在下載並安裝更新…", uk: "Завантаження та встановлення оновлень…", pl: "Pobieranie i instalowanie aktualizacji…"), done, move || {
+    start(tr!("rust_settings.downloading_and_installing_updates"), done, move || {
         let r = if winrust_common::proc::elevated() { run(which, &optional).map_err(|e| e.code()) } else { elevate::install(which, &optional) };
         match r {
             Ok(results) => {
@@ -245,7 +245,7 @@ pub fn install(which: Which, done: impl FnOnce() + Send + 'static) {
                 });
                 note
             }
-            Err(e) => tf!("Не удалось установить: {}", "Could not install: {}", ar: "تعذّر التثبيت: {}", ja: "インストールできませんでした: {}", pt: "Não foi possível instalar: {}", zh: "无法安装：{}", es: "No se pudo instalar: {}", de: "Installation nicht möglich: {}", fr: "Impossible d’installer les mises à jour : {}", tr: "Yüklenemedi: {}", tw: "無法安裝：{}", uk: "Не вдалося встановити: {}", pl: "Nie udało się zainstalować: {}", reason(e)),
+            Err(e) => trf!("rust_settings.could_not_install", reason(e)),
         }
     });
 }

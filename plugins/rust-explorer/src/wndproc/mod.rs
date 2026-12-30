@@ -34,6 +34,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 else if lp == 0 { Some(String::new()) }
                 else { Some(wstr(lp as *const u16)) };
             if hide_ext::association_setting_change(section.as_deref()) && hide_ext::reload_for_setting_change() { hide_ext::apply(h); }
+            if wp == 0 { actions::sync_single_click(lp); }
         }
         // Explorer can run without topbar. Desktop labels have a separate Windows font.
         let style_changed = m == winrust_common::style::msg()
@@ -55,6 +56,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                         place_desk_list(list);
                     }
                 }
+                if windows_changed { follow_wallpaper(h); }
                 redraw_desktop(h);
             } else {
                 rowicons::refresh_types();
@@ -107,7 +109,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                     SetWindowPos(h, HWND_BOTTOM, vx, vy, vw, vh, SWP_NOACTIVATE); // WM_SIZE lays out
                     desk_alpha::invalidate_wallpaper(ST.with_borrow(|st| st.list));
                     redraw_desktop(h);
-                } else if wp == SPI_SETDESKWALLPAPER as usize {
+                } else if wp == SPI_SETDESKWALLPAPER as usize || (wp == 0 && is_desktop_setting(lp)) {
                     follow_wallpaper(h);
                 } else if wp == SPI_SETWORKAREA as usize {
                     winrust_common::style::reload();
@@ -119,6 +121,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 }
                 0
             }
+            windows_sys::Win32::UI::WindowsAndMessaging::WM_SYSCOLORCHANGE if desk() => { follow_wallpaper(h); 0 }
             // mouse buttons 4 / 5 (and keyboard media keys) arrive as APPCOMMAND_BROWSER_BACKWARD / _FORWARD
             0x0319 if !desk() && matches!((lp >> 16) & 0x7FF, 1 | 2) => { nav(h, (lp >> 16) & 0x7FF == 1); 1 }
             // the list reports its button downs here: middle click on a folder row opens it in a new tab
