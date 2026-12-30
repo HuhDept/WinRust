@@ -82,9 +82,15 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                     let mut track = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hw, dwHoverTime: 0 };
                     TrackMouseEvent(&mut track);
                 }
-                let o = act_at(k, x, y).map(|a| a.1);
+                let hit_move = act_at(k, x, y);
+                let o = hit_move.map(|a| a.1);
                 let old = OVER.replace(o);
                 if old != o {
+                    if k == Kind::Start && crate::start_xp() && o == Some(Act::AllPrograms) {
+                        if let Some((rc, _)) = hit_move {
+                            xp::open_all_programs(hw, rc);
+                        }
+                    }
                     if o == Some(Act::StartScroll) {
                         start_bar::entered(hw);
                     }
@@ -124,7 +130,8 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                 } else if a == Act::StartScroll {
                     start_bar::press(hw, y);
                 } else if let Act::PinItem(idx) = a {
-                    if crate::start_win7() {
+                    if crate::start_win7() || crate::start_xp() {
+                        xp::hide_all();
                         run_act(a, rc, x);
                     } else {
                         PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::Top(idx), down: (x, y), cur: (x, y), active: false, dirty: false }));
@@ -296,6 +303,15 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                             (cur + steps as usize * st).min(scroll_max())
                         };
                         SCROLL.set(next);
+                        InvalidateRect(hw, null(), 0);
+                    }
+                    return 0;
+                }
+            } else if crate::start_xp() {
+                if let Some(dy) = winrust_common::touch::vertical_pan_logical(hw, lp, crate::sc(96).max(96) as u32) {
+                    if dy != 0 {
+                        SCROLL_Y.set(SCROLL_Y.get().saturating_add(dy).clamp(0, xp_max_scroll()));
+                        clear_tile_glide();
                         InvalidateRect(hw, null(), 0);
                     }
                     return 0;

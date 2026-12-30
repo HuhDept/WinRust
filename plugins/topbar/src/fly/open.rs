@@ -66,6 +66,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         NOTE.set(String::new());
         CONFIRM.set(-1);
         POWER_MENU.set(false);
+        WIN7_ALL_PROGRAMS.set(false);
         close_start_letters();
         OVER.set(None);
         if k == Kind::Cal {
@@ -148,7 +149,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         // Compute geometry and create the flyout in PER_MONITOR_AWARE_V2 at the main bar monitor's live DPI:
         // topbar is system-DPI-aware, so after a live display-scale change barmon::rect() is virtualized while
         // the flyout window itself runs in physical pixels at the new DPI.
-        let w7 = crate::start_win7() && k == Kind::Start;
+        let w7 = (crate::start_win7() || crate::start_xp()) && k == Kind::Start;
         let hw = at_main_bar(|mon, sys_mon| {
             let [ml, mt, mr, mb] = mon;
             let (sw, sh) = (mr - ml, mb - mt);
@@ -213,6 +214,9 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                 let d = menus::desktop::current(k).map_or_else(|| rr(winrust_common::style::MENU_CORNER_D), |look| look.diameter(16));
                 let rgn = if w7 { start_region(w, h) } else { CreateRoundRectRgn(0, 0, w + 1, h + 1, d, d) };
                 SetWindowRgn(hw, rgn, 1);
+            }
+            if k == Kind::Start && crate::start_win7() {
+                win7::sync_backdrop(hw);
             }
             FH.set(hw);
             FLY.set(Some(k));

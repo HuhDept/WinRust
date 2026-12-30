@@ -26,9 +26,10 @@ const TOOLS_OPTS: [ToolsPlacement; 5] = [
     ToolsPlacement::CaelestiaVertical,
 ];
 
-const START_OPTS: [StartMenuKind; 4] = [
+const START_OPTS: [StartMenuKind; 5] = [
     StartMenuKind::Win11,
     StartMenuKind::Win7,
+    StartMenuKind::WinXpCascade,
     StartMenuKind::Mac,
     StartMenuKind::Metro,
 ];
@@ -112,6 +113,7 @@ fn start_name(v: StartMenuKind) -> &'static str {
     match v {
         StartMenuKind::Win11 => "Windows 11",
         StartMenuKind::Win7 => "Windows 7",
+        StartMenuKind::WinXpCascade => "Windows XP",
         StartMenuKind::Mac => "Mac",
         StartMenuKind::Metro => "Metro",
     }
@@ -445,5 +447,19 @@ mod tests {
         let menu_pos = r.iter().position(|row| matches!(row, Row::Cycle(_, _, Op::PresetOverride(StartMenu)))).unwrap();
         let logo_pos = r.iter().position(|row| matches!(row, Row::Cycle(_, _, Op::PresetOverride(StartLogo)))).unwrap();
         assert_eq!(logo_pos, menu_pos + 1);
+    }
+
+    #[test]
+    fn start_menu_picker_cycles_winxp_cascade_and_all_variants() {
+        let mut ov = UserOverrides::default();
+        let (labels, cur) = StartMenu.choices_for(&ov);
+        assert_eq!(cur, Some(0));
+        assert_eq!(labels, ["Из пресета", "Windows 11", "Windows 7", "Windows XP", "Mac", "Metro"]);
+        for (idx, &expected) in START_OPTS.iter().enumerate() {
+            assert!(StartMenu.apply_to(&mut ov, idx + 1));
+            assert_eq!(ov.start_mode, Some(expected));
+        }
+        assert!(StartMenu.apply_to(&mut ov, 0));
+        assert_eq!(ov.start_mode, None);
     }
 }

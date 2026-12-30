@@ -9,6 +9,7 @@ pub fn init(hi: HINSTANCE) {
         let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: hi, hCursor: LoadCursorW(null_mut(), IDC_ARROW), lpszClassName: class.as_ptr(), ..zeroed() };
         RegisterClassW(&wc);
     }
+    xp::init_cascade(hi);
 }
 
 /// Starts the fade-out of the open flyout (it stays as a ghost window until the fade ends).
@@ -18,7 +19,8 @@ fn detach_active() -> HWND {
     unsafe { unfocused_unwatch() };
     let h = FH.replace(null_mut());
     reset_start_wheel();
-    unsafe { close_start_letters(); close_pin_group(h, true); cancel_pin_drag(true); }
+    WIN7_ALL_PROGRAMS.set(false);
+    unsafe { xp::hide_all(); close_start_letters(); close_pin_group(h, true); cancel_pin_drag(true); }
     draw::release_canvas();
     match FLY.replace(None) {
         Some(Kind::Night) => winrust_common::night_light::end_drag(),
