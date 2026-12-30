@@ -6,6 +6,9 @@
 
 mod palettes;
 mod specs;
+mod hc_presets;
+
+pub use hc_presets::{HighContrastPreset, HcPalette, hc_palette};
 
 use crate::{
     motion::MotionPolicy,
