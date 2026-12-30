@@ -6,8 +6,8 @@
 
 use super::*;
 use super::safe_triangle::{
-    CascadeKeyAction, CascadeLevelState, CascadeState, MAX_CASCADE_DEPTH, SafeTriangle,
-    place_cascade_popup,
+    CascadeKeyAction, CascadeLevelState, CascadeState, MAX_CASCADE_DEPTH, RootClickAction,
+    RootHoverAction, SafeTriangle, all_programs_hover_delay_ms, place_cascade_popup,
 };
 use crate::mac::draw_icon;
 use winrust_common::ui_metrics::{PhysPoint, PhysRect};
@@ -17,11 +17,19 @@ const ITEM_H_DIP: i32 = 24;
 const POPUP_W_DIP: i32 = 216;
 const PAD_DIP: i32 = 4;
 
+#[derive(Clone, Copy)]
+enum PendingTimer {
+    None,
+    Open(RECT),
+    Close,
+}
+
 thread_local! {
     static POOL: RefCell<[HWND; MAX_CASCADE_DEPTH]> = const { RefCell::new([null_mut(); MAX_CASCADE_DEPTH]) };
     static STATE: RefCell<CascadeState> = RefCell::new(CascadeState::new());
     static LEVEL_ITEMS: RefCell<Vec<Vec<CascadeNode>>> = const { RefCell::new(Vec::new()) };
     static ROOT_HW: Cell<HWND> = const { Cell::new(null_mut()) };
+    static PENDING_TIMER: Cell<PendingTimer> = const { Cell::new(PendingTimer::None) };
 }
 
 pub(crate) fn init_cascade(hi: HINSTANCE) {
@@ -46,34 +54,120 @@ pub(crate) unsafe fn point_in_cascade(pt: POINT) -> bool {
     POOL.with_borrow(|p| p.iter().any(|&hw| crate::fly::wnd::point_in_window(hw, pt)))
 }
 
+unsafe fn cancel_timer(root: HWND) {
+    PENDING_TIMER.set(PendingTimer::None);
+    if !root.is_null() && IsWindow(root) != 0 {
+        KillTimer(root, XP_CASCADE_TIMER);
+    }
+}
+
+unsafe fn cursor_in_cascade() -> bool {
+    let ctx = windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(-4isize as _);
+    let mut pt: POINT = zeroed();
+    let ok = GetCursorPos(&mut pt) != 0;
+    windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(ctx);
+    ok && point_in_cascade(pt)
+}
+
 pub(crate) unsafe fn hide_all() {
+    cancel_timer(ROOT_HW.get());
     STATE.with_borrow_mut(|s| s.clear());
     LEVEL_ITEMS.with_borrow_mut(|v| v.clear());
     POOL.with_borrow(|p| for &hw in p { if !hw.is_null() && IsWindow(hw) != 0 { ShowWindow(hw, SW_HIDE); } });
 }
 
-/// Anchors the level-0 "All Programs" cascade popup to the right edge of the root Start window
-/// so it opens beside the Start menu and never overlaps the right column ("Log Off" / "Turn Off").
-pub(crate) const fn open_all_programs_anchor(root_rect: PhysRect, btn_rect: PhysRect) -> PhysRect {
-    PhysRect { left: root_rect.left, top: btn_rect.top, right: root_rect.right, bottom: btn_rect.bottom }
-}
-
-/// Opens level 0 ("All Programs") anchored to `anchor_client` in `root` strictly from in-memory `APPS`.
+/// Opens level 0 ("All Programs") anchored directly to the "All Programs" button rect in `root`
+/// (overlapping the right column just like Windows XP) strictly from in-memory `APPS`.
 pub(crate) unsafe fn open_all_programs(root: HWND, anchor_client: RECT) {
     if root.is_null() { return; }
+    cancel_timer(root);
     ROOT_HW.set(root);
     let nodes = build_all_programs_tree(lock_apps().as_slice());
     let (mut tl, mut br) = (POINT { x: anchor_client.left, y: anchor_client.top }, POINT { x: anchor_client.right, y: anchor_client.bottom });
     ClientToScreen(root, &mut tl);
     ClientToScreen(root, &mut br);
-    let btn_rect = PhysRect { left: tl.x, top: tl.y, right: br.x, bottom: br.y };
-    let mut wr: RECT = zeroed();
-    let anchor = if GetWindowRect(root, &mut wr) != 0 {
-        open_all_programs_anchor(PhysRect { left: wr.left, top: wr.top, right: wr.right, bottom: wr.bottom }, btn_rect)
-    } else {
-        btn_rect
-    };
+    let anchor = PhysRect { left: tl.x, top: tl.y, right: br.x, bottom: br.y };
     open_level_nodes(root, 0, 0, anchor, nodes, false);
+    if let Some(lvl0) = STATE.with_borrow(|st| st.levels().first().copied()) {
+        let mut cur: POINT = zeroed();
+        let apex = if GetCursorPos(&mut cur) != 0 {
+            PhysPoint { x: cur.x, y: cur.y }
+        } else {
+            PhysPoint { x: (anchor.left + anchor.right) / 2, y: (anchor.top + anchor.bottom) / 2 }
+        };
+        let delay = all_programs_hover_delay_ms(i18n::style::resolved_bar().motion.hover_delay_ms);
+        let tri = SafeTriangle::from_submenu(apex, lvl0.rect, lvl0.open_left, now_ms(), delay);
+        STATE.with_borrow_mut(|st| st.set_root_triangle(Some(tri)));
+    }
+}
+
+/// Toggles the XP "All Programs" cascade on primary click.
+pub(crate) unsafe fn toggle_all_programs(root: HWND, anchor_client: RECT) {
+    cancel_timer(root);
+    match STATE.with_borrow(|st| st.on_root_click(true)) {
+        RootClickAction::Open => open_all_programs(root, anchor_client),
+        RootClickAction::Close => hide_all(),
+        RootClickAction::None => {}
+    }
+}
+
+/// Handles pointer motion over the root XP Start window: delayed hover-open on "All Programs"
+/// and automatic close (respecting the root safe triangle) when moving to other Start items.
+pub(crate) unsafe fn on_root_move(
+    root: HWND,
+    over_all_programs: bool,
+    all_programs_rc: Option<RECT>,
+    entered_all_programs: bool,
+    screen_pt: PhysPoint,
+) {
+    let action = STATE.with_borrow(|st| st.on_root_move(over_all_programs, entered_all_programs, screen_pt, now_ms()));
+    match action {
+        RootHoverAction::None => {}
+        RootHoverAction::ScheduleOpen => {
+            if let Some(rc) = all_programs_rc {
+                let delay = all_programs_hover_delay_ms(i18n::style::resolved_bar().motion.hover_delay_ms);
+                PENDING_TIMER.set(PendingTimer::Open(rc));
+                SetTimer(root, XP_CASCADE_TIMER, delay, None);
+            }
+        }
+        RootHoverAction::CancelPending => cancel_timer(root),
+        RootHoverAction::CloseNow => {
+            hide_all();
+            InvalidateRect(root, null(), 0);
+        }
+        RootHoverAction::ScheduleClose { delay_ms } => {
+            if !matches!(PENDING_TIMER.get(), PendingTimer::Close) {
+                PENDING_TIMER.set(PendingTimer::Close);
+                SetTimer(root, XP_CASCADE_TIMER, delay_ms.max(16), None);
+            }
+        }
+    }
+}
+
+/// Cancels a pending hover-open when the pointer leaves the root XP Start window.
+pub(crate) unsafe fn on_root_leave(root: HWND) {
+    if matches!(PENDING_TIMER.get(), PendingTimer::Open(_)) {
+        cancel_timer(root);
+    }
+}
+
+/// Handles `XP_CASCADE_TIMER` firing on the root XP Start window.
+pub(crate) unsafe fn on_root_timer(root: HWND, over_all_programs: bool) {
+    let pending = PENDING_TIMER.replace(PendingTimer::None);
+    if !root.is_null() && IsWindow(root) != 0 {
+        KillTimer(root, XP_CASCADE_TIMER);
+    }
+    match pending {
+        PendingTimer::Open(rc) if over_all_programs && !is_open() => {
+            open_all_programs(root, rc);
+            InvalidateRect(root, null(), 0);
+        }
+        PendingTimer::Close if !over_all_programs && is_open() && !cursor_in_cascade() => {
+            hide_all();
+            InvalidateRect(root, null(), 0);
+        }
+        _ => {}
+    }
 }
 
 pub(crate) unsafe fn on_root_key(vk: u16) -> bool {
@@ -213,6 +307,10 @@ unsafe extern "system" fn cascade_proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARA
 unsafe fn on_cascade_move(hw: HWND, depth: usize, lp: LPARAM) {
     let mut track = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hw, dwHoverTime: 0 };
     TrackMouseEvent(&mut track);
+    // Once inside the cascade popup, cancel any pending root close timer and clear the root safe triangle
+    // so moving back to another item on the root Start menu closes the cascade immediately.
+    cancel_timer(ROOT_HW.get());
+    STATE.with_borrow_mut(|st| st.set_root_triangle(None));
     let y = ((lp >> 16) & 0xFFFF) as u16 as i16 as i32;
     let mut pt = POINT { x: (lp & 0xFFFF) as u16 as i16 as i32, y };
     ClientToScreen(hw, &mut pt);
@@ -303,15 +401,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn open_all_programs_anchor_uses_root_right_edge() {
-        let root = PhysRect { left: 0, top: 400, right: 380, bottom: 860 };
-        let btn = PhysRect { left: 10, top: 790, right: 190, bottom: 818 };
-        let anchor = open_all_programs_anchor(root, btn);
-        assert_eq!(anchor.right, root.right);
-        assert_eq!(anchor.left, root.left);
-        assert_eq!((anchor.top, anchor.bottom), (btn.top, btn.bottom));
-        let (popup, _) = place_cascade_popup(anchor, (216, 200), PhysRect { left: 0, top: 0, right: 1920, bottom: 1040 }, false);
-        assert!(popup.left >= root.right - 2, "cascade popup must open beside root, never over right column");
+    fn all_programs_popup_anchors_to_button_right_edge() {
+        let btn = PhysRect { left: 10, top: 790, right: 208, bottom: 822 };
+        let (popup, _) = place_cascade_popup(btn, (216, 200), PhysRect { left: 0, top: 0, right: 1920, bottom: 1040 }, false);
+        assert_eq!(popup.left, btn.right - 2, "cascade popup must open right beside the All Programs button like Windows XP");
     }
 
     #[test]

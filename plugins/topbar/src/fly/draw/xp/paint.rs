@@ -135,7 +135,7 @@ pub(crate) unsafe fn paint_start_xp(
     // ---- "All Programs ▸" button at bottom of left column ----
     let ap = all_programs_rect(w, h);
     fill(dc, RECT { left: lp.left + sc(8), top: ap.top - sc(4), right: lp.right - sc(8), bottom: ap.top - sc(3) }, mix(left_bg, left_fg, 0.16), 0);
-    let ap_hot = over == Some(Act::AllPrograms) || is_open();
+    let ap_hot = all_programs_highlight(over == Some(Act::AllPrograms), is_open());
     if ap_hot { fill(dc, ap, sel_bg, sc(2)); }
     SelectObject(dc, f_semi);
     let all_label = t!(
