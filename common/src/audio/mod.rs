@@ -1,6 +1,7 @@
 //! Core Audio endpoint selection shared by Settings and the bar. The caller initializes COM.
 #![allow(non_snake_case)] // the method names of the COM interface below
 pub mod app_out;
+pub mod era_sounds;
 pub mod name;
 use std::ffi::c_void;
 use windows::{
@@ -182,7 +183,7 @@ unsafe trait IPolicyConfig: windows::core::IUnknown {
     fn GetMixFormat(&self, dev: PCWSTR, fmt: *mut *mut c_void) -> HRESULT;
     fn GetDeviceFormat(&self, dev: PCWSTR, default: i32, fmt: *mut *mut c_void) -> HRESULT;
     fn ResetDeviceFormat(&self, dev: PCWSTR) -> HRESULT;
-    fn SetDeviceFormat(&self, dev: PCWSTR, a: *mut c_void, b: *mut c_void) -> HRESULT;
+    fn SetDeviceFormat(&self, dev: PCWSTR, a: *mut c_void, b: *mut *mut c_void) -> HRESULT;
     fn GetProcessingPeriod(&self, dev: PCWSTR, default: i32, a: *mut i64, b: *mut i64) -> HRESULT;
     fn SetProcessingPeriod(&self, dev: PCWSTR, a: *mut i64) -> HRESULT;
     fn GetShareMode(&self, dev: PCWSTR, m: *mut c_void) -> HRESULT;
