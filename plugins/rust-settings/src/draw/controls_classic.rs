@@ -13,7 +13,8 @@ use winrust_common::{
     materials::{ElevationBorderParams, PaintBackend},
     style::{
         BackdropKind, ChromeKind, GlyphPrimitive, ResolvedTheme, TextRenderPolicy, TypographyRole,
-        color::Rgba8, font_family_installed, pick_installed_family,
+        color::{ColorRef, Rgba8, SrgbPremul8},
+        font_family_installed, pick_installed_family,
     },
     ui_metrics::{CornerRadiusClass, DpiSnap, PhysPoint, PhysRect, ScaledMetrics, WindowThemeState},
 };
@@ -109,9 +110,30 @@ unsafe fn paint_bevel(g: *mut GpGraphics, r: RECT, light: Rgba8, dark: Rgba8) {
     }
 }
 
+/// Flattens a possibly translucent `Rgba8` token over an opaque GDI `COLORREF` in `SrgbPremul8` space.
+pub(crate) fn flatten_rgba(c: Rgba8, bg: u32) -> u32 {
+    if c.a == 255 {
+        c.to_colorref().raw()
+    } else {
+        SrgbPremul8::from_rgba(c).flatten_on(ColorRef::from_raw(bg)).raw()
+    }
+}
+
+/// Computes the `rust-settings` canvas background from `ResolvedTheme`: uses `dialog_surface`
+/// (e.g. `#ECE9D8` in XP Luna, `#F0F0F0` in Win7/8) when an era variant defines a distinct dialog surface.
+pub(crate) fn settings_surface_bg(r: &ResolvedTheme, custom_bg: Option<u32>) -> u32 {
+    let ext = &r.extended_palette;
+    let base = if r.era_variant.is_some() && ext.dialog_surface != ext.window_client {
+        ext.dialog_surface.to_colorref().raw()
+    } else {
+        ext.window_client.to_colorref().raw()
+    };
+    glass::solid_base_color(base, custom_bg)
+}
+
 /// Paints a 3 px vertical `ControlElevationBorder` (`top_stroke` -> `bottom_stroke`).
-pub(crate) unsafe fn paint_elevation_border(g: *mut GpGraphics, r: RECT, d: i32, elev: ElevationBorderParams) {
-    let (top, bot) = (elev.top_stroke.to_colorref().raw(), elev.bottom_stroke.to_colorref().raw());
+pub(crate) unsafe fn paint_elevation_border(g: *mut GpGraphics, r: RECT, d: i32, elev: ElevationBorderParams, bg: u32) {
+    let (top, bot) = (flatten_rgba(elev.top_stroke, bg), flatten_rgba(elev.bottom_stroke, bg));
     let band = elev.transition_px.max(1) as i32;
     unsafe {
         glass::outline(g, r, top, 1.0, 1.0, d);
@@ -128,13 +150,14 @@ pub(crate) unsafe fn paint_card(g: *mut GpGraphics, r: RECT, t: &Theme, res: &Re
             return glass::card(g, r, t, d);
         }
         let vis = ControlVisual::resolve(ControlState::Rest, &res.extended_palette, &scaled_metrics(res, dpi, false), &res.motion, res.window_chrome, PaintBackend::Tier1GdiOpaque, false, false);
-        glass::fill_rounded_on(g, r, res.extended_palette.card_default.to_colorref().raw(), 1.0, d);
+        let card_col = flatten_rgba(res.extended_palette.card_default, t.bg);
+        glass::fill_rounded_on(g, r, card_col, 1.0, d);
         if res.window_chrome == ChromeKind::Win98Bevel {
             paint_bevel(g, r, Rgba8::opaque(255, 255, 255), res.extended_palette.stroke_default);
         } else if let Some(elev) = vis.elevation_border {
-            paint_elevation_border(g, r, d, elev);
+            paint_elevation_border(g, r, d, elev, card_col);
         } else {
-            glass::outline(g, r, vis.border.to_colorref().raw(), 1.0, 1.0, d);
+            glass::outline(g, r, flatten_rgba(vis.border, card_col), 1.0, 1.0, d);
         }
     }
 }
@@ -147,18 +170,19 @@ pub(crate) unsafe fn paint_button_surface(g: *mut GpGraphics, r: RECT, t: &Theme
             return glass::field(g, r, t, d, if state == ControlState::Hover || state == ControlState::Focused { 1.0 } else { 0.0 });
         }
         let vis = resolve_button_visual(res, r, dpi, state, accent);
-        glass::fill_rounded_on(g, r, vis.visual.bg.to_colorref().raw(), 1.0, d);
+        let fill_col = flatten_rgba(vis.visual.bg, t.card);
+        glass::fill_rounded_on(g, r, fill_col, 1.0, d);
         if let (Some(lt), Some(dk)) = (vis.bevel_light, vis.bevel_dark) {
             paint_bevel(g, r, lt, dk);
         } else if vis.style == ButtonStyle::Gloss7 {
             if let Some(gb) = vis.gloss_top_band {
                 glass::fill_rounded_on(g, RECT { left: gb.left, top: gb.top, right: gb.right, bottom: gb.bottom }, rgb(255, 255, 255), 0.36, d);
             }
-            glass::outline(g, r, vis.visual.border.to_colorref().raw(), 1.0, 1.0, d);
+            glass::outline(g, r, flatten_rgba(vis.visual.border, fill_col), 1.0, 1.0, d);
         } else if let Some(elev) = vis.visual.elevation_border {
-            paint_elevation_border(g, r, d, elev);
+            paint_elevation_border(g, r, d, elev, fill_col);
         } else {
-            glass::outline(g, r, vis.visual.border.to_colorref().raw(), 1.0, 1.0, d);
+            glass::outline(g, r, flatten_rgba(vis.visual.border, fill_col), 1.0, 1.0, d);
         }
     }
 }
@@ -231,7 +255,7 @@ pub(crate) unsafe fn paint_scrollbar_thumb(g: *mut GpGraphics, r: RECT, t: &Them
         (r.right - r.left).max(vis.radius_px * 2)
     };
     let alpha = if t.glass || t.themed { if dragging { 0.5 } else { 0.25 } } else { 1.0 };
-    let col = if t.glass || t.themed { t.fg } else { vis.border.to_colorref().raw() };
+    let col = if t.glass || t.themed { t.fg } else { flatten_rgba(vis.border, t.bg) };
     unsafe {
         glass::fill_rounded_on(g, r, col, alpha, d);
         if !t.glass && !t.themed && res.window_chrome == ChromeKind::Win98Bevel {
@@ -329,5 +353,54 @@ mod tests {
         assert_eq!(tab.indicator_color, Some(w11.extended_palette.accent_ramp.base));
         let (sb, _) = resolve_scrollbar_visual(&xp, 96, ControlState::Rest);
         assert_eq!(sb.collapsed_dip, 16);
+    }
+
+    #[test]
+    fn all_21_styles_and_era_variants_resolve_valid_fonts_and_wcag_row_contrast() {
+        use winrust_common::style::{
+            ALL, ColorRef, contrast_ratio,
+            era_variants::{ALL_VARIANTS, EraVariant},
+        };
+        let empty = UserOverrides::default();
+        for style in ALL {
+            let r = resolve(style, &empty, &empty, true);
+            let t = theme_from_resolved(&r, None, true);
+            let has_alpha = surface_has_alpha(&r, t.glass);
+            for role in [TypographyRole::Body, TypographyRole::BodyStrong, TypographyRole::Title, TypographyRole::Caption] {
+                let rf = resolve_role_font_with(&r, role, has_alpha, |_| true);
+                assert!(!rf.family.trim().is_empty(), "{style:?} {role:?} resolved empty family");
+                assert!(rf.weight >= 100 && rf.weight <= 900, "{style:?} {role:?} invalid weight {}", rf.weight);
+            }
+            let fg = ColorRef::from_raw(t.fg).to_rgba8();
+            let card = ColorRef::from_raw(t.card).to_rgba8();
+            let bg = ColorRef::from_raw(t.bg).to_rgba8();
+            assert!(contrast_ratio(fg, card) >= 4.5, "{style:?} row fg/card contrast < 4.5: {:.2}", contrast_ratio(fg, card));
+            assert!(contrast_ratio(fg, bg) >= 4.5, "{style:?} row fg/bg contrast < 4.5: {:.2}", contrast_ratio(fg, bg));
+        }
+
+        // WinXpClassic uses classic Luna cream #ECE9D8 (dialog_surface) as Settings canvas background.
+        let xp = resolve(Style::WinXpClassic, &empty, &empty, true);
+        let xp_theme = theme_from_resolved(&xp, None, true);
+        assert!(!xp_theme.glass, "WinXpClassic must use solid dialog surface instead of Aurora");
+        assert_eq!(xp_theme.bg, rgb(0xEC, 0xE9, 0xD8));
+        assert_eq!(xp_theme.card, rgb(255, 255, 255));
+        assert_eq!(xp_theme.fg, rgb(0, 0, 0));
+        // Custom background override still takes precedence over dialog_surface.
+        let custom = rgb(0xD8, 0xE2, 0xDC);
+        assert_eq!(settings_surface_bg(&xp, Some(custom)), custom);
+
+        // Translucent dark card_default (Win11FluentDark: white alpha=13 over #202020 -> #2B2B2B)
+        // must flatten cleanly instead of dropping alpha to #FFFFFF.
+        for variant in ALL_VARIANTS {
+            let ov = UserOverrides { era_variant: Some(variant), ..Default::default() };
+            let r = resolve(Style::Win11Classic, &empty, &ov, true);
+            let t = theme_from_resolved(&r, None, true);
+            let fg = ColorRef::from_raw(t.fg).to_rgba8();
+            let card = ColorRef::from_raw(t.card).to_rgba8();
+            assert!(contrast_ratio(fg, card) >= 4.5, "{variant:?} fg/card contrast < 4.5: {:.2}", contrast_ratio(fg, card));
+            if variant == EraVariant::Win11FluentDark {
+                assert_eq!(t.card, rgb(0x2B, 0x2B, 0x2B));
+            }
+        }
     }
 }
