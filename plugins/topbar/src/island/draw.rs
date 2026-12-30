@@ -183,12 +183,27 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
                 if !mod_lines.is_empty() && has_controls(h, zoom) {
                     let (row, badge) = (mod_row(w, h, zoom), wash(0.1));
                     let mut x = row.left;
-                    for line in &mod_lines {
-                        let r = RECT { left: x, right: (x + crate::widgets::island_line_width(dc, fonts.small, line) + scaled(16)).min(row.right), ..row };
-                        if r.right - r.left < scaled(30) { break; }
+                    let mut drawn = 0usize;
+                    for (idx, line) in mod_lines.iter().enumerate() {
+                        let rem = mod_lines.len() - idx;
+                        let reserve = if rem > 1 { scaled(28) } else { 0 };
+                        let need = crate::widgets::island_line_width(dc, fonts.small, line) + scaled(16);
+                        if x + need > row.right - reserve && drawn > 0 {
+                            let tag = format!("+{rem}");
+                            let r = RECT { left: x, right: (x + scaled(26)).min(row.right), ..row };
+                            if r.right - r.left >= scaled(18) {
+                                round_fill(dc, r, badge, scaled(9) as f32);
+                                SelectObject(dc, fonts.small);
+                                text(dc, &tag, r, dim, DT_CENTER);
+                            }
+                            break;
+                        }
+                        let r = RECT { left: x, right: (x + need).min(row.right), ..row };
+                        if r.right - r.left < scaled(24) { break; }
                         round_fill(dc, r, badge, scaled(9) as f32);
                         crate::widgets::island_paint(dc, fonts.small, line, RECT { left: r.left + scaled(8), right: r.right - scaled(8), ..row }, badge, white);
                         x = r.right + scaled(5);
+                        drawn += 1;
                     }
                 }
             }
@@ -279,13 +294,27 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             let badge = wash(0.11);
             let row = RECT { left: scaled(66), top: top_pad + scaled(4), right: w - scaled(10), bottom: h - scaled(4) };
             let mut x = row.left;
-            for line in &lines {
+            let mut drawn = 0usize;
+            for (idx, line) in lines.iter().enumerate() {
+                let rem = lines.len() - idx;
+                let reserve = if rem > 1 { scaled(26) } else { 0 };
                 let need = crate::widgets::island_line_width(dc, fonts.small, line) + scaled(12);
+                if x + need > row.right - reserve && drawn > 0 {
+                    let tag = format!("+{rem}");
+                    let r = RECT { left: x, right: (x + scaled(24)).min(row.right), ..row };
+                    if r.right - r.left >= scaled(18) {
+                        round_fill(dc, r, badge, scaled(8) as f32);
+                        SelectObject(dc, fonts.small);
+                        text(dc, &tag, r, dim, DT_CENTER);
+                    }
+                    break;
+                }
                 let r = RECT { left: x, right: (x + need).min(row.right), ..row };
                 if r.right - r.left < scaled(24) { break; }
                 round_fill(dc, r, badge, scaled(8) as f32);
                 crate::widgets::island_paint(dc, fonts.small, line, RECT { left: r.left + scaled(6), right: r.right - scaled(6), ..row }, badge, white);
                 x = r.right + scaled(4);
+                drawn += 1;
             }
         } else if stats() && lw > (COMPACT.0 + COMPACT_STATS.0) * zoom / 2.0 {
             // the clock, then the processor, the memory and the network

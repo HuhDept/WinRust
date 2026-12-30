@@ -73,8 +73,10 @@ struct WinState {
     bar: store_scroll::Bar,
     hover: Option<Hit>,
     editing: Option<usize>,
+    selected: Option<usize>,
     pending_high: Option<u16>,
     dirty: bool,
+    auto_apply: bool,
     saved_at: Option<std::time::Instant>,
 }
 
@@ -337,6 +339,8 @@ const TOPBAR_OPT_KEYS: [(&str, &str, &str); 3] = [
 ];
 
 const GLOBAL_FONT_KEY: &str = "__global_ui_font";
+const AUTO_APPLY_KEY: &str = "__auto_apply";
+const PRESET_KEY: &str = "__preset";
 const TOPBAR_FONT_PCT_KEYS: [(&str, &str, &str); 2] = [
     ("__topbar_font_pct", "Taskbar font size (%)", "topbar-font-percent.txt"),
     ("__island_font_pct", "Dynamic Island font size (%)", "topbar-island-font-percent.txt"),
@@ -378,6 +382,54 @@ fn write_topbar_pct_opt(file: &str, pct: u32) {
         let _ = fs::remove_file(p);
     } else {
         let _ = fs::write(p, v.to_string());
+    }
+}
+
+unsafe fn pick_rgb_color(owner: HWND, current: &str) -> Option<String> {
+    use windows_sys::Win32::UI::Controls::Dialogs::{CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW, ChooseColorW};
+    static mut CUSTOM: [u32; 16] = [0x0058D130, 0x000AD6FF, 0x000A9FFF, 0x003A45FF, 0x00F8BD38, 0x00D4F500, 0x00E55D9B, 0x00B55BF1, 0, 0, 0, 0, 0, 0, 0, 0];
+    let init = parse_color(current).map(|c| ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF)).unwrap_or(0x0058D130);
+    let mut cc: CHOOSECOLORW = zeroed();
+    cc.lStructSize = size_of::<CHOOSECOLORW>() as u32;
+    cc.hwndOwner = owner;
+    cc.rgbResult = init;
+    cc.lpCustColors = std::ptr::addr_of_mut!(CUSTOM) as *mut u32;
+    cc.Flags = CC_FULLOPEN | CC_RGBINIT;
+    if ChooseColorW(&mut cc) == 0 {
+        return None;
+    }
+    let (r, g, b) = (cc.rgbResult & 0xFF, (cc.rgbResult >> 8) & 0xFF, (cc.rgbResult >> 16) & 0xFF);
+    Some(format!("#{r:02X}{g:02X}{b:02X}"))
+}
+
+fn apply_preset_rows(rows: &mut [RowItem], preset: &str) {
+    let pairs: &[(&str, &str)] = match preset {
+        "Gamer" => &[
+            ("show_cpu", "true"), ("show_ram", "true"), ("show_gpu", "true"), ("show_vram", "true"),
+            ("show_net", "true"), ("show_battery", "false"), ("view_mode", "icons"), ("compact_labels", "true"),
+            ("palette", "cyber"), ("color_smooth", "true"), ("cpu_style", "graph"), ("ram_style", "meter"),
+            ("gpu_style", "graph"), ("gpu_idle_hide", "false"), ("vram_style", "ring"), ("net_unit", "Mb/s"),
+            ("net_hide_idle", "false"), ("sustained_warn_sec", "30"),
+        ],
+        "Minimal" => &[
+            ("show_cpu", "true"), ("show_ram", "true"), ("show_gpu", "false"), ("show_vram", "false"),
+            ("show_net", "false"), ("show_battery", "true"), ("view_mode", "compact"), ("compact_labels", "true"),
+            ("palette", "nord"), ("color_smooth", "true"), ("cpu_style", "meter"), ("ram_style", "meter"),
+            ("battery_low", "20"), ("charge_limit_alert", "80"),
+        ],
+        "Laptop" => &[
+            ("show_cpu", "true"), ("show_ram", "true"), ("show_gpu", "true"), ("show_vram", "false"),
+            ("show_net", "true"), ("show_battery", "true"), ("view_mode", "icons"), ("compact_labels", "true"),
+            ("palette", "catppuccin"), ("color_smooth", "true"), ("gpu_idle_hide", "true"),
+            ("net_hide_idle", "true"), ("net_show_zero", "false"), ("eco_on_battery", "true"),
+            ("battery_low", "20"), ("charge_limit_alert", "80"),
+        ],
+        _ => return,
+    };
+    for &(k, v) in pairs {
+        if let Some(r) = rows.iter_mut().find(|r| r.key == k) {
+            r.value = v.to_string();
+        }
     }
 }
 
@@ -476,6 +528,18 @@ pub unsafe fn open(main: HWND, ctx: &script::Ctx) {
         kind: FieldKind::Action,
         value: "Restart Launcher".to_string(),
     });
+    rows.push(RowItem {
+        key: AUTO_APPLY_KEY.to_string(),
+        label: "Live Auto-Apply (apply on every click)".to_string(),
+        kind: FieldKind::Bool,
+        value: "true".to_string(),
+    });
+    rows.push(RowItem {
+        key: PRESET_KEY.to_string(),
+        label: "Quick preset (Gamer / Minimal / Laptop)".to_string(),
+        kind: FieldKind::Enum(vec!["Custom".into(), "Gamer".into(), "Minimal".into(), "Laptop".into()]),
+        value: "Custom".to_string(),
+    });
     for (key, label, opt_file) in TOPBAR_OPT_KEYS {
         rows.push(RowItem {
             key: key.to_string(),
@@ -571,6 +635,7 @@ pub unsafe fn open(main: HWND, ctx: &script::Ctx) {
             title: title_name,
             ini_path: ini,
             rows,
+            auto_apply: true,
             ..Default::default()
         };
     });
@@ -601,6 +666,9 @@ unsafe fn save_and_reload() {
     let mut font_changed = false;
     let mut mod_rows = Vec::new();
     for r in &rows {
+        if r.key == AUTO_APPLY_KEY || r.key == PRESET_KEY || r.key == INSTALL_TOPBAR_KEY || r.key == REVERT_TOPBAR_KEY || r.key == RESTART_LAUNCHER_KEY {
+            continue;
+        }
         if let Some((_, _, opt_file)) = TOPBAR_OPT_KEYS.iter().find(|(k, _, _)| *k == r.key) {
             let show = r.value.trim().eq_ignore_ascii_case("true");
             write_topbar_show_opt(opt_file, show);
@@ -664,8 +732,8 @@ unsafe fn paint(h: HWND) {
 }
 
 unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
-    let (sc, fonts, title, rows, scroll, hover, editing, dirty) = ms(|s| {
-        (s.scale, s.fonts.clone(), s.title.clone(), s.rows.clone(), s.scroll, s.hover, s.editing, s.dirty)
+    let (sc, fonts, title, rows, scroll, hover, editing, selected, dirty) = ms(|s| {
+        (s.scale, s.fonts.clone(), s.title.clone(), s.rows.clone(), s.scroll, s.hover, s.editing, s.selected, s.dirty)
     });
     if fonts.len() < 4 {
         return;
@@ -692,6 +760,9 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
         let r = row_rect(k, scroll);
         if r.3 < LIST_TOP - 2 || r.1 > WH - FOOT_H {
             continue;
+        }
+        if selected == Some(k) {
+            rr(g, (r.0 - 2, r.1 - 2, r.2 + 2, r.3 + 2), 11, mix(bg, acc, 0.55));
         }
         rr(g, r, 10, card_bg);
         match &row.kind {
@@ -923,24 +994,41 @@ unsafe fn handle_click(h: HWND, hit: Option<Hit>, right: bool) {
                         });
                     }
                 }
+                if ms(|s| s.auto_apply && s.dirty) {
+                    save_and_reload();
+                }
                 InvalidateRect(h, null(), 0);
                 return;
             }
+            let mut should_auto = false;
             ms(|s| {
+                s.selected = Some(k);
                 let Some(row) = s.rows.get_mut(k) else { return };
                 match &row.kind {
                     FieldKind::Bool => {
                         let on = row.value.trim().eq_ignore_ascii_case("true");
-                        row.value = if on { "false" } else { "true" }.into();
+                        let next_on = !on;
+                        row.value = if next_on { "true" } else { "false" }.into();
+                        if row.key == AUTO_APPLY_KEY {
+                            s.auto_apply = next_on;
+                        } else {
+                            s.dirty = true;
+                            should_auto = s.auto_apply;
+                        }
                         s.editing = None;
-                        s.dirty = true;
                     }
                     FieldKind::Enum(opts) => {
                         let idx = opts.iter().position(|o| o == &row.value).unwrap_or(0);
                         let next = if right { (idx + opts.len() - 1) % opts.len() } else { (idx + 1) % opts.len() };
-                        row.value = opts[next].clone();
+                        let chosen = opts[next].clone();
+                        let is_preset = row.key == PRESET_KEY;
+                        row.value = chosen.clone();
+                        if is_preset && chosen != "Custom" {
+                            apply_preset_rows(&mut s.rows, &chosen);
+                        }
                         s.editing = None;
                         s.dirty = true;
+                        should_auto = s.auto_apply;
                     }
                     FieldKind::Int(_, _) | FieldKind::Color | FieldKind::Text => {
                         s.editing = Some(k);
@@ -948,44 +1036,78 @@ unsafe fn handle_click(h: HWND, hit: Option<Hit>, right: bool) {
                     FieldKind::Font | FieldKind::Action => {}
                 }
             });
+            if should_auto {
+                save_and_reload();
+            }
             InvalidateRect(h, null(), 0);
         }
         Some(Hit::Minus(k)) => {
-            ms(|s| {
+            let should_auto = ms(|s| {
+                s.selected = Some(k);
                 if let Some(row) = s.rows.get_mut(k) {
                     if let FieldKind::Int(lo, hi) = row.kind {
-                        let step = if hi >= 1000 { 10 } else { 5 };
+                        let step = if hi >= 1000 { 10 } else if hi <= 10 { 1 } else { 5 };
                         let v = row.value.trim().parse::<i64>().unwrap_or(lo).saturating_sub(step).clamp(lo, hi);
                         row.value = v.to_string();
                         s.dirty = true;
+                        return s.auto_apply;
                     }
                 }
+                false
             });
+            if should_auto {
+                save_and_reload();
+            }
             InvalidateRect(h, null(), 0);
         }
         Some(Hit::Plus(k)) => {
-            ms(|s| {
+            let should_auto = ms(|s| {
+                s.selected = Some(k);
                 if let Some(row) = s.rows.get_mut(k) {
                     if let FieldKind::Int(lo, hi) = row.kind {
-                        let step = if hi >= 1000 { 10 } else { 5 };
+                        let step = if hi >= 1000 { 10 } else if hi <= 10 { 1 } else { 5 };
                         let v = row.value.trim().parse::<i64>().unwrap_or(lo).saturating_add(step).clamp(lo, hi);
                         row.value = v.to_string();
                         s.dirty = true;
+                        return s.auto_apply;
                     }
                 }
+                false
             });
+            if should_auto {
+                save_and_reload();
+            }
             InvalidateRect(h, null(), 0);
         }
         Some(Hit::Swatch(k)) => {
-            ms(|s| {
-                if let Some(row) = s.rows.get_mut(k) {
-                    let cur = SWATCH_PRESETS.iter().position(|c| c.eq_ignore_ascii_case(row.value.trim())).unwrap_or(0);
-                    let next = if right { (cur + SWATCH_PRESETS.len() - 1) % SWATCH_PRESETS.len() } else { (cur + 1) % SWATCH_PRESETS.len() };
-                    row.value = SWATCH_PRESETS[next].to_string();
-                    s.editing = None;
-                    s.dirty = true;
+            let mut should_auto = false;
+            if right {
+                ms(|s| {
+                    if let Some(row) = s.rows.get_mut(k) {
+                        let cur = SWATCH_PRESETS.iter().position(|c| c.eq_ignore_ascii_case(row.value.trim())).unwrap_or(0);
+                        let next = (cur + 1) % SWATCH_PRESETS.len();
+                        row.value = SWATCH_PRESETS[next].to_string();
+                        s.editing = None;
+                        s.dirty = true;
+                        should_auto = s.auto_apply;
+                    }
+                });
+            } else {
+                let cur = ms(|s| s.rows.get(k).map(|r| r.value.clone()).unwrap_or_default());
+                if let Some(picked) = pick_rgb_color(h, &cur) {
+                    ms(|s| {
+                        if let Some(row) = s.rows.get_mut(k) {
+                            row.value = picked;
+                            s.editing = None;
+                            s.dirty = true;
+                            should_auto = s.auto_apply;
+                        }
+                    });
                 }
-            });
+            }
+            if should_auto {
+                save_and_reload();
+            }
             InvalidateRect(h, null(), 0);
         }
         None => {
@@ -1002,10 +1124,13 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
         InvalidateRect(h, null(), 0);
         return 0;
     }
-    let bar = matches!(m, WM_MOUSEWHEEL | WM_KEYDOWN | WM_LBUTTONDOWN | WM_MOUSEMOVE | WM_LBUTTONUP | WM_CAPTURECHANGED)
-        .then(|| ms(|s| (s.bar, s.scale, s.rows.len())));
-    if let Some((bar, sc, n)) = bar && bar.message(h, &view(n), sc, m, wp, lp, |b, pos| ms(|s| (s.bar, s.scroll) = (b, pos))) {
-        return 0;
+    let is_nav = m == WM_KEYDOWN && ms(|s| s.editing.is_none()) && matches!(wp as u16, VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT | VK_SPACE);
+    if !is_nav {
+        let bar = matches!(m, WM_MOUSEWHEEL | WM_KEYDOWN | WM_LBUTTONDOWN | WM_MOUSEMOVE | WM_LBUTTONUP | WM_CAPTURECHANGED)
+            .then(|| ms(|s| (s.bar, s.scale, s.rows.len())));
+        if let Some((bar, sc, n)) = bar && bar.message(h, &view(n), sc, m, wp, lp, |b, pos| ms(|s| (s.bar, s.scroll) = (b, pos))) {
+            return 0;
+        }
     }
     let pos = || ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
     match m {
@@ -1050,6 +1175,45 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
         }
         WM_LBUTTONUP => {
             handle_click(h, hit_at(pos().0, pos().1), false);
+            0
+        }
+        WM_KEYDOWN if is_nav => {
+            match wp as u16 {
+                VK_UP | VK_DOWN => {
+                    ms(|s| {
+                        if s.rows.is_empty() { return; }
+                        let cur = s.selected.unwrap_or(0);
+                        let next = if wp as u16 == VK_UP { cur.saturating_sub(1) } else { (cur + 1).min(s.rows.len() - 1) };
+                        s.selected = Some(next);
+                        let top = next as i32 * (ROW_H + ROW_GAP);
+                        let vis_h = WH - FOOT_H - LIST_TOP - 8;
+                        if top < s.scroll {
+                            s.scroll = top;
+                        } else if top + ROW_H > s.scroll + vis_h {
+                            s.scroll = (top + ROW_H - vis_h).min(max_scroll(s.rows.len()));
+                        }
+                    });
+                    InvalidateRect(h, null(), 0);
+                }
+                VK_SPACE => {
+                    if let Some(k) = ms(|s| s.selected) {
+                        handle_click(h, Some(Hit::RowControl(k)), false);
+                    }
+                }
+                VK_LEFT => {
+                    if let Some(k) = ms(|s| s.selected) {
+                        let is_int = ms(|s| s.rows.get(k).is_some_and(|r| matches!(r.kind, FieldKind::Int(_, _))));
+                        handle_click(h, Some(if is_int { Hit::Minus(k) } else { Hit::RowControl(k) }), true);
+                    }
+                }
+                VK_RIGHT => {
+                    if let Some(k) = ms(|s| s.selected) {
+                        let is_int = ms(|s| s.rows.get(k).is_some_and(|r| matches!(r.kind, FieldKind::Int(_, _))));
+                        handle_click(h, Some(if is_int { Hit::Plus(k) } else { Hit::RowControl(k) }), false);
+                    }
+                }
+                _ => {}
+            }
             0
         }
         WM_RBUTTONUP => {
@@ -1138,5 +1302,24 @@ mod tests {
         assert!(saved.starts_with("# user comment\n"));
         assert!(saved.contains("palette = cyber\n"));
         assert!(saved.contains("extra = 12\n"));
+    }
+
+    #[test]
+    fn handles_bom_crlf_malformed_ini_and_presets() {
+        let rhai = "\
+// @setting show_gpu | Show GPU | bool |
+// @setting palette  | Palette  | enum | traffic,cyber,nord
+// @setting warn     | Warn %   | int  | 0..100
+";
+        let ini = "\u{FEFF}# comment\r\nbroken_line_no_equals\r\nshow_gpu = true\r\npalette = traffic\r\nwarn = 85\r\n";
+        let mut rows = load_rows(rhai, ini);
+        assert_eq!(rows.len(), 3);
+        apply_preset_rows(&mut rows, "Minimal");
+        assert_eq!(rows[0].value, "false");
+        assert_eq!(rows[1].value, "nord");
+        let saved = update_ini("", &rows, "# fresh\n");
+        assert!(saved.starts_with("# fresh\n"));
+        assert!(saved.contains("show_gpu = false\n"));
+        assert!(saved.contains("palette = nord\n"));
     }
 }

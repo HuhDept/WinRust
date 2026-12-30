@@ -40,6 +40,33 @@ pub trait Host: Send + Sync {
     fn charging(&self) -> bool {
         false
     }
+    fn ram_used_mb(&self) -> i64 {
+        0
+    }
+    fn ram_total_mb(&self) -> i64 {
+        0
+    }
+    fn vram_used_mb(&self) -> i64 {
+        0
+    }
+    fn vram_total_mb(&self) -> i64 {
+        0
+    }
+    fn gpu_name(&self) -> String {
+        String::new()
+    }
+    fn net_total_rx(&self) -> i64 {
+        0
+    }
+    fn net_total_tx(&self) -> i64 {
+        0
+    }
+    fn uptime_secs(&self) -> i64 {
+        0
+    }
+    fn theme_dark(&self) -> bool {
+        true
+    }
     /// play_pause, next, previous, volume_up, volume_down, mute
     fn media(&self, op: &str);
     fn keys(&self, combo: &str) -> bool;

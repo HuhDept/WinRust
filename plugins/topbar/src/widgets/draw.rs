@@ -13,6 +13,21 @@ fn colorref(c: u32) -> u32 {
     rgb(((c >> 16) & 0xFF) as u8, ((c >> 8) & 0xFF) as u8, (c & 0xFF) as u8)
 }
 
+/// Perceived luminance (`0..=255`) of a Win32 `COLORREF` (`0x00BBGGRR`).
+fn luma(c: u32) -> i32 {
+    let (r, g, b) = ((c & 255) as i32, ((c >> 8) & 255) as i32, ((c >> 16) & 255) as i32);
+    (r * 299 + g * 587 + b * 114) / 1000
+}
+
+/// Nudges an explicit part colour away from `pill` if its luminance contrast is too low to read cleanly.
+fn ensure_contrast(c: u32, pill: u32, ink: u32) -> u32 {
+    if (luma(c) - luma(pill)).abs() >= 55 {
+        c
+    } else {
+        mix(c, ink, 0.55)
+    }
+}
+
 /// The parts' content width at this scale (the pill adds its padding).
 pub(super) unsafe fn content_width(dc: HDC, f: HFONT, parts: &[Styled]) -> i32 {
     let raw: Vec<Part> = parts.iter().map(|s| s.part.clone()).collect();
@@ -34,7 +49,7 @@ pub(super) unsafe fn pill_colors(dc: HDC, f: HFONT, parts: &[Styled], r: RECT, p
     SelectObject(dc, f);
     for (item, &(dx, w)) in parts.iter().zip(&pos) {
         let x = x0 + dx;
-        let c = item.color.map(colorref).unwrap_or(ink);
+        let c = item.color.map(|raw| ensure_contrast(colorref(raw), pill, ink)).unwrap_or(ink);
         let track = mix(pill, c, 0.18);
         let older = mix(pill, c, 0.55); // past graph bars: softened colour
         match &item.part {
@@ -56,7 +71,7 @@ pub(super) unsafe fn pill_colors(dc: HDC, f: HFONT, parts: &[Styled], r: RECT, p
                 }
             }
             Part::Ring(v) => ring(dc, x as f32 + w as f32 / 2.0, mid as f32, w as f32, *v, track, c),
-            Part::Battery(v, charging) => battery(dc, x, mid, *v, *charging, pill, ink, item.color.map(colorref)),
+            Part::Battery(v, charging) => battery(dc, x, mid, *v, *charging, pill, ink, item.color.map(|raw| ensure_contrast(colorref(raw), pill, ink))),
             Part::Icon(i) => icon(dc, *i, x as f32, mid as f32, w as f32, c, pill),
         }
     }

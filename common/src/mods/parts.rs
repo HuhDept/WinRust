@@ -282,4 +282,20 @@ mod tests {
         assert_eq!(decode_styled(&line), Some(vec![Styled::plain(Part::Ring(55)), Styled::colored(Part::Battery(80, true), Some(0xFF00AA))]));
         assert_eq!(Icon::from_name(" Partly "), Some(Icon::Partly));
     }
+
+    #[test]
+    fn unicode_control_chars_and_malformed_color_tokens_never_panic() {
+        let weird_inputs = [
+            format!("{MARK}c12345{SEP}c{SEP}c---{SEP}tПривет🚀\u{0}\u{7}OK{SEP}c00FF00{SEP}t↓12.4M"),
+            format!("{MARK}c日本語{SEP}cABCDEF{SEP}m50{SEP}c-{SEP}r75"),
+            format!("{MARK}{SEP}{SEP}c1234567{SEP}t✓"),
+        ];
+        for raw in &weird_inputs {
+            let decoded = decode_styled(raw).expect("marked line decodes");
+            let re = encode_styled(&decoded, 40);
+            let clean = decode_styled(&re).expect("re-encoded line decodes");
+            assert_eq!(clean.len(), decoded.len());
+            assert_eq!(encode_styled(&clean, 40), re, "re-encoding must be idempotent and strip control chars");
+        }
+    }
 }

@@ -178,6 +178,48 @@ pub(super) fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Ar
         Ok(h.net_up())
     });
     let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("ram_used_mb", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.ram_used_mb())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("ram_total_mb", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.ram_total_mb())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("vram_used_mb", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.vram_used_mb())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("vram_total_mb", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.vram_total_mb())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("gpu_name", move || -> Res<String> {
+        need(pp.system, "system")?;
+        Ok(h.gpu_name())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("net_total_rx", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.net_total_rx())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("net_total_tx", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.net_total_tx())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("uptime_secs", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.uptime_secs())
+    });
+    let h = host.clone();
+    e.register_fn("theme_dark", move || -> bool { h.theme_dark() });
+    let (h, pp) = (host.clone(), p.clone());
     e.register_fn("charging", move || -> Res<bool> {
         need(pp.system, "system")?;
         Ok(h.charging())

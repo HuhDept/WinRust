@@ -785,6 +785,15 @@ command "valid" {
             fn net_down(&self) -> i64 { 15_000_000 }
             fn net_up(&self) -> i64 { 2_500_000 }
             fn charging(&self) -> bool { true }
+            fn ram_used_mb(&self) -> i64 { 7578 }
+            fn ram_total_mb(&self) -> i64 { 12288 }
+            fn vram_used_mb(&self) -> i64 { 3584 }
+            fn vram_total_mb(&self) -> i64 { 8192 }
+            fn gpu_name(&self) -> String { "Test GPU RTX".into() }
+            fn net_total_rx(&self) -> i64 { 125_829_120 }
+            fn net_total_tx(&self) -> i64 { 14_680_064 }
+            fn uptime_secs(&self) -> i64 { 95_040 }
+            fn theme_dark(&self) -> bool { true }
             fn media(&self, op: &str) { self.0.media(op) }
             fn keys(&self, c: &str) -> bool { self.0.keys(c) }
             fn type_text(&self, t: &str) { self.0.type_text(t) }
@@ -814,12 +823,59 @@ command "valid" {
         assert_eq!(lines[1].1[0].color, Some(0xFFBC0A));
         assert_eq!(lines[2].1[0].color, Some(0xFF8418));
         assert_eq!(lines[3].1[0].color, Some(0xE6D514));
-        // Command and search run cleanly.
+        // Command and search run cleanly with v3 RAM/VRAM GB, GPU name, uptime & session RX/TX totals.
         let _ = sc.call(&sc.commands[0].1, ()).unwrap();
-        assert!(host.0.log().iter().any(|l| l.contains("GPU 78%") && l.contains("VRAM 44%") && l.contains("Net ↓")));
+        assert!(host.0.log().iter().any(|l| {
+            l.contains("GPU 78%") && l.contains("Test GPU RTX") && l.contains("3.5/8.0 GB") && l.contains("7.4/12.0 GB") && l.contains("Uptime 1d 2h 24m")
+        }));
         let rows = Script::rows(sc.call(&sc.search[0], ("byteon".to_string(),)).unwrap());
         assert_eq!(rows.len(), 4);
         // Event block runs cleanly.
         let _ = sc.call(&sc.on[0].1, (10i64,)).unwrap();
+    }
+
+    #[test]
+    fn byteon_stats_polls_zero_sensors_when_all_widgets_hidden() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct CountingHost(AtomicUsize);
+        impl Host for CountingHost {
+            fn open(&self, _: &str) {}
+            fn say(&self, _: &str, _: &str) {}
+            fn copy(&self, _: &str) {}
+            fn paste(&self) -> String { String::new() }
+            fn now(&self) -> String { "2026-01-01 00:00:00".into() }
+            fn windows(&self) -> Vec<Win> { vec![] }
+            fn active(&self) -> Option<Win> { None }
+            fn win_op(&self, _: i64, _: &str, _: &str, _: [i64; 4]) -> bool { false }
+            fn cpu(&self) -> f64 { self.0.fetch_add(1, Ordering::Relaxed); 10.0 }
+            fn ram(&self) -> f64 { self.0.fetch_add(1, Ordering::Relaxed); 10.0 }
+            fn battery(&self) -> i64 { self.0.fetch_add(1, Ordering::Relaxed); 50 }
+            fn gpu(&self) -> i64 { self.0.fetch_add(1, Ordering::Relaxed); 10 }
+            fn vram(&self) -> i64 { self.0.fetch_add(1, Ordering::Relaxed); 10 }
+            fn net_down(&self) -> i64 { self.0.fetch_add(1, Ordering::Relaxed); 0 }
+            fn net_up(&self) -> i64 { self.0.fetch_add(1, Ordering::Relaxed); 0 }
+            fn media(&self, _: &str) {}
+            fn keys(&self, _: &str) -> bool { false }
+            fn type_text(&self, _: &str) {}
+            fn fetch(&self, _: &str) -> Option<String> { None }
+        }
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../mods/byteon-stats.rhai");
+        let src = std::fs::read_to_string(&p).unwrap();
+        let d = dir().join("byteon_zero_poll_test");
+        let _ = std::fs::remove_dir_all(&d);
+        let settings_dir = d.join("settings");
+        std::fs::create_dir_all(&settings_dir).unwrap();
+        std::fs::write(
+            settings_dir.join("byteon-stats.ini"),
+            "show_cpu = false\nshow_ram = false\nshow_gpu = false\nshow_vram = false\nshow_net = false\nshow_battery = false\n",
+        )
+        .unwrap();
+        let host = Arc::new(CountingHost(AtomicUsize::new(0)));
+        let sc = load(&src, host.clone(), Ctx { name: "byteon-stats".into(), dir: d }).unwrap();
+        for (name, _, f) in &sc.widgets {
+            let v = sc.call(f, ()).unwrap_or_else(|e| panic!("widget {name} failed: {e}"));
+            assert_eq!(widget_line(v), "", "hidden widget {name} must emit empty string");
+        }
+        assert_eq!(host.0.load(Ordering::Relaxed), 0, "hidden widgets must perform zero sensor polls");
     }
 }

@@ -44,13 +44,22 @@ pub(crate) unsafe fn island_paint(dc: HDC, f: HFONT, line: &str, r: RECT, pill: 
 }
 
 /// Logical width (at 1.0 zoom) needed by the clock plus every mod widget pill in the minimized Dynamic Island.
+/// Cached by `(MOD_GEN, scale, font_face, island_font_pct)` so animation frames avoid creating a GDI DC.
 pub(crate) fn island_compact_logical_width() -> f32 {
+    static CACHE: Mutex<Option<(u64, f32)>> = Mutex::new(None);
     let lines = mod_lines();
     if lines.is_empty() {
         return 0.0;
     }
     let scale = display_scale().max(0.5);
-    unsafe {
+    let rev = MOD_GEN.load(std::sync::atomic::Ordering::Relaxed);
+    let key = key_of((rev, scale.to_bits(), winrust_common::style::sans_face(), crate::island::island_font_pct()));
+    if let Some((k, w)) = *CACHE.lock().unwrap() {
+        if k == key {
+            return w;
+        }
+    }
+    let measured = unsafe {
         let f_small = crate::island::mod_font(1.0);
         let dc = CreateCompatibleDC(null_mut());
         let mut w_px = 0i32;
@@ -63,13 +72,16 @@ pub(crate) fn island_compact_logical_width() -> f32 {
         DeleteDC(dc);
         // 68 logical px for clock + left/right padding + measured mod pills
         (68.0 + w_px as f32 / scale + 14.0).clamp(220.0, 680.0)
-    }
+    };
+    *CACHE.lock().unwrap() = Some((key, measured));
+    measured
 }
 use net::{NetUnit, Rates, format_rate, net_octets, rates};
 use parts::sample;
 
 static TEXTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static STAMP: Mutex<Option<std::time::SystemTime>> = Mutex::new(None);
+static MOD_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 fn file() -> Option<PathBuf> {
     winrust_common::mods::widgets_file()
@@ -224,6 +236,9 @@ fn poll_mods() -> bool {
     let changed = *t != new;
     if t.len() != new.len() {
         SLOTS.lock().unwrap().clear(); // re-measure when a mod adds/removes pills
+    }
+    if changed {
+        MOD_GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
     *t = new;
     changed

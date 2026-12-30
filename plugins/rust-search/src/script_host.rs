@@ -223,6 +223,37 @@ impl Host for WinHost {
     fn net_up(&self) -> i64 {
         sys_metrics::net_rates().1
     }
+    fn ram_used_mb(&self) -> i64 {
+        let mut m: MEMORYSTATUSEX = unsafe { zeroed() };
+        m.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
+        if unsafe { GlobalMemoryStatusEx(&mut m) } == 0 { 0 } else { (m.ullTotalPhys.saturating_sub(m.ullAvailPhys) / 1_048_576) as i64 }
+    }
+    fn ram_total_mb(&self) -> i64 {
+        let mut m: MEMORYSTATUSEX = unsafe { zeroed() };
+        m.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
+        if unsafe { GlobalMemoryStatusEx(&mut m) } == 0 { 0 } else { (m.ullTotalPhys / 1_048_576) as i64 }
+    }
+    fn vram_used_mb(&self) -> i64 {
+        sys_metrics::vram_info().1
+    }
+    fn vram_total_mb(&self) -> i64 {
+        sys_metrics::vram_info().2
+    }
+    fn gpu_name(&self) -> String {
+        sys_metrics::primary_gpu_name()
+    }
+    fn net_total_rx(&self) -> i64 {
+        sys_metrics::net_totals().0
+    }
+    fn net_total_tx(&self) -> i64 {
+        sys_metrics::net_totals().1
+    }
+    fn uptime_secs(&self) -> i64 {
+        (unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() } / 1000) as i64
+    }
+    fn theme_dark(&self) -> bool {
+        !winrust_common::style::style().light()
+    }
     fn media(&self, op: &str) {
         let vk = match op {
             "play_pause" => VK_MEDIA_PLAY_PAUSE,
@@ -263,9 +294,10 @@ mod sys_metrics {
     const REFRESH_MS: u64 = 900;
     const REAL_VRAM_MIN: u64 = 256 * 1024 * 1024;
 
-    #[derive(Clone, Copy)]
+    #[derive(Clone)]
     struct AdapterMem {
         luid: (u32, i32),
+        name: String,
         dedicated: u64,
         shared: u64,
     }
@@ -384,7 +416,9 @@ mod sys_metrics {
             if out.iter().any(|a: &AdapterMem| a.luid == luid) {
                 continue;
             }
-            out.push(AdapterMem { luid, dedicated: d.DedicatedVideoMemory as u64, shared: d.SharedSystemMemory as u64 });
+            let end = d.Description.iter().position(|&c| c == 0).unwrap_or(d.Description.len());
+            let name = String::from_utf16_lossy(&d.Description[..end]).trim().to_string();
+            out.push(AdapterMem { luid, name, dedicated: d.DedicatedVideoMemory as u64, shared: d.SharedSystemMemory as u64 });
         }
         out
     }
@@ -430,7 +464,7 @@ mod sys_metrics {
         ((used as u128 * 100 + total as u128 / 2) / total as u128).min(100) as i64
     }
 
-    fn vram_sample() -> i64 {
+    fn vram_sample_info() -> (i64, i64, i64) {
         use windows_sys::Win32::System::Performance::*;
         static QUERY: OnceLock<Option<(usize, usize, Option<usize>)>> = OnceLock::new();
         let &Some((query, ded_c, shr_c)) = QUERY.get_or_init(|| unsafe {
@@ -447,40 +481,69 @@ mod sys_metrics {
             let shr_opt = (PdhAddEnglishCounterW(q, shr_path.as_ptr(), 0, &mut shr) == 0).then_some(shr as usize);
             Some((q as usize, ded as usize, shr_opt))
         }) else {
-            return -1;
+            return (-1, 0, 0);
         };
         let adapters = cached_adapters();
         if adapters.is_empty() {
-            return -1;
+            return (-1, 0, 0);
         }
         unsafe {
             if PdhCollectQueryData(query as _) != 0 {
-                return -1;
+                return (-1, 0, 0);
             }
             let ded = luid_bytes(pdh_array(ded_c));
             let max_ded = adapters.iter().map(|a| a.dedicated).max().unwrap_or(0);
             if max_ded >= REAL_VRAM_MIN {
                 let min_ded = max_ded / 2;
-                adapters.iter().filter(|a| a.dedicated >= min_ded).map(|a| pct(ded.get(&a.luid).copied().unwrap_or(0), a.dedicated)).max().unwrap_or(0)
+                adapters
+                    .iter()
+                    .filter(|a| a.dedicated >= min_ded)
+                    .map(|a| {
+                        let used = ded.get(&a.luid).copied().unwrap_or(0);
+                        (pct(used, a.dedicated), (used / 1_048_576) as i64, (a.dedicated / 1_048_576) as i64)
+                    })
+                    .max_by_key(|x| x.0)
+                    .unwrap_or((0, 0, 0))
             } else {
                 let shr = shr_c.map(|c| luid_bytes(pdh_array(c))).unwrap_or_default();
-                adapters.iter().filter(|a| a.shared > 0).map(|a| pct(shr.get(&a.luid).copied().unwrap_or(0), a.shared)).max().unwrap_or(0)
+                adapters
+                    .iter()
+                    .filter(|a| a.shared > 0)
+                    .map(|a| {
+                        let used = shr.get(&a.luid).copied().unwrap_or(0);
+                        (pct(used, a.shared), (used / 1_048_576) as i64, (a.shared / 1_048_576) as i64)
+                    })
+                    .max_by_key(|x| x.0)
+                    .unwrap_or((0, 0, 0))
             }
         }
     }
 
-    pub(super) fn vram_load() -> i64 {
-        static CACHE: Mutex<Option<(Instant, i64)>> = Mutex::new(None);
+    pub(super) fn vram_info() -> (i64, i64, i64) {
+        static CACHE: Mutex<Option<(Instant, (i64, i64, i64))>> = Mutex::new(None);
         static BUSY: AtomicBool = AtomicBool::new(false);
         let cur = *CACHE.lock().unwrap_or_else(|e| e.into_inner());
         let stale = cur.is_none_or(|(at, _)| at.elapsed() >= Duration::from_millis(REFRESH_MS));
         if stale {
             spawn_refresh(&BUSY, || {
-                let v = vram_sample();
+                let v = vram_sample_info();
                 *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), v));
             });
         }
-        cur.map_or(0, |(_, v)| v)
+        cur.map_or((0, 0, 0), |(_, v)| v)
+    }
+
+    pub(super) fn vram_load() -> i64 {
+        vram_info().0
+    }
+
+    pub(super) fn primary_gpu_name() -> String {
+        let adapters = cached_adapters();
+        adapters
+            .into_iter()
+            .max_by_key(|a| (a.dedicated, a.shared))
+            .map(|a| a.name)
+            .unwrap_or_default()
     }
 
     fn read_octets() -> (u64, u64) {
@@ -503,17 +566,20 @@ mod sys_metrics {
 
     struct NetCache {
         at: Instant,
+        start_rx: u64,
+        start_tx: u64,
         rx: u64,
         tx: u64,
         down: i64,
         up: i64,
     }
 
+    static NET_CACHE: Mutex<Option<NetCache>> = Mutex::new(None);
+
     pub(super) fn net_rates() -> (i64, i64) {
-        static CACHE: Mutex<Option<NetCache>> = Mutex::new(None);
         static BUSY: AtomicBool = AtomicBool::new(false);
         let (cur, stale) = {
-            let g = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+            let g = NET_CACHE.lock().unwrap_or_else(|e| e.into_inner());
             match g.as_ref() {
                 Some(c) => ((c.down, c.up), c.at.elapsed() >= Duration::from_millis(REFRESH_MS)),
                 None => ((0, 0), true),
@@ -523,19 +589,59 @@ mod sys_metrics {
             spawn_refresh(&BUSY, || {
                 let (rx, tx) = read_octets();
                 let now = Instant::now();
-                let mut g = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-                let (down, up) = match g.as_ref() {
+                let mut g = NET_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+                let (start_rx, start_tx, down, up) = match g.as_ref() {
                     Some(prev) if now > prev.at => {
                         let dt = (now - prev.at).as_secs_f64();
                         let rate = |a: u64, b: u64| ((a.saturating_sub(b) as f64 / dt).round() as i64).max(0);
-                        (rate(rx, prev.rx), rate(tx, prev.tx))
+                        (prev.start_rx, prev.start_tx, rate(rx, prev.rx), rate(tx, prev.tx))
                     }
-                    _ => (0, 0),
+                    Some(prev) => (prev.start_rx, prev.start_tx, prev.down, prev.up),
+                    None => (rx, tx, 0, 0),
                 };
-                *g = Some(NetCache { at: now, rx, tx, down, up });
+                *g = Some(NetCache { at: now, start_rx, start_tx, rx, tx, down, up });
             });
         }
         cur
+    }
+
+    pub(super) fn net_totals() -> (i64, i64) {
+        let _ = net_rates();
+        let g = NET_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        match g.as_ref() {
+            Some(c) => (c.rx.saturating_sub(c.start_rx) as i64, c.tx.saturating_sub(c.start_tx) as i64),
+            None => (0, 0),
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) mod sampler_tests {
+        use super::*;
+
+        #[test]
+        fn parses_luid_and_sums_busiest_engine() {
+            assert_eq!(parse_luid("pid_123_luid_0x00000000_0x0001234A_phys_0_eng_0_engtype_3D"), Some((0x0001234A, 0)));
+            assert_eq!(parse_luid("bad_name"), None);
+            let load = busiest_engine(
+                vec![
+                    ("pid_1_luid_0x0_0x1_eng_0_engtype_3D".into(), 22.4),
+                    ("pid_2_luid_0x0_0x1_eng_0_engtype_3D".into(), 31.6),
+                    ("pid_3_luid_0x0_0x1_eng_1_engtype_Copy".into(), 12.0),
+                    ("pid_4_nan".into(), f64::NAN),
+                ]
+                .into_iter(),
+            );
+            assert_eq!(load, 54);
+            let mem = luid_bytes(vec![
+                ("luid_0x0_0x00010000_phys_0".into(), 1024.0),
+                ("luid_0x0_0x00010000_phys_0".into(), 2048.0),
+                ("luid_0x0_0x00010000_phys_0".into(), -5.0),
+            ]);
+            assert_eq!(mem.get(&(0x00010000, 0)), Some(&3072));
+            assert_eq!(pct(512, 1024), 50);
+            assert_eq!(pct(2048, 1024), 100);
+            assert_eq!(pct(10, 0), 0);
+        }
     }
 }
 

@@ -273,11 +273,45 @@ fn format_speed(bps, unit, min_unit) {
     }
 }
 
+fn format_gb(mb) {
+    if mb <= 0 { return ""; }
+    let t10 = (mb * 10 + 512) / 1024;
+    `${t10 / 10}.${t10 % 10}`
+}
+
+fn format_bytes(b) {
+    if b < 0 { return "0B"; }
+    if b < 1024 {
+        `${b}B`
+    } else if b < 1048576 {
+        `${b / 1024}K`
+    } else if b < 1073741824 {
+        let t10 = (b * 10) / 1048576;
+        `${t10 / 10}.${t10 % 10}MB`
+    } else {
+        let t10 = (b * 10) / 1073741824;
+        `${t10 / 10}.${t10 % 10}GB`
+    }
+}
+
+fn format_uptime(secs) {
+    if secs <= 0 { return "n/a"; }
+    let d = secs / 86400;
+    let h = (secs % 86400) / 3600;
+    let m = (secs % 3600) / 60;
+    if d > 0 { `${d}d ${h}h ${m}m` } else if h > 0 { `${h}h ${m}m` } else { `${m}m` }
+}
+
+fn adapt_light(col) {
+    if col.len() != 7 || theme_dark() { return col; }
+    lerp_hex(col, "#18181B", 24)
+}
+
 fn draw_pill(parts, col) {
     if col == "" {
         #{ draw: parts }
     } else {
-        #{ draw: parts, color: col }
+        #{ draw: parts, color: adapt_light(col) }
     }
 }
 
@@ -617,38 +651,38 @@ command "ByteOn: stats" {
     let u = net_up();
     let b = battery();
     let chg = charging();
+    let ru = ram_used_mb();
+    let rt = ram_total_mb();
+    let vu = vram_used_mb();
+    let vt = vram_total_mb();
+    let gn = gpu_name();
+    let rx_tot = net_total_rx();
+    let tx_tot = net_total_tx();
+    let up_s = format_uptime(uptime_secs());
     if c > peak_cpu { peak_cpu = c; }
     if m > peak_ram { peak_ram = m; }
     if g >= 0 && g > peak_gpu { peak_gpu = clamp_pct(g); }
     if v >= 0 && v > peak_vram { peak_vram = clamp_pct(v); }
     if d > peak_down { peak_down = d; }
     if u > peak_up { peak_up = u; }
-    if net_peak_alert > 0 {
-        let alert_bps = net_peak_alert * 125000;
-        if d >= alert_bps {
-            if !load("net_peak_said", false) {
-                save("net_peak_said", true);
-                say("ByteOn Stats", `Fast download: ${format_speed(d, "Mb/s", "B/s")}`);
-            }
-        } else if d < (alert_bps * 9) / 10 {
-            save("net_peak_said", false);
-        }
-    }
     let avg_c = if cnt_cpu > 0 { sum_cpu / cnt_cpu } else { c };
     let avg_m = if cnt_ram > 0 { sum_ram / cnt_ram } else { m };
+    let ram_gb = if rt > 0 { ` [${format_gb(ru)}/${format_gb(rt)} GB]` } else { "" };
+    let gpu_tag = if gn != "" { ` [${gn}]` } else { "" };
+    let vram_gb = if vt > 0 { ` [${format_gb(vu)}/${format_gb(vt)} GB]` } else { "" };
     let g_txt = if g < 0 {
         "n/a"
     } else {
         let gp = clamp_pct(g);
         let avg_g = if cnt_gpu > 0 { sum_gpu / cnt_gpu } else { gp };
-        `${gp}%${mark(gp, warn)} (avg ${avg_g}% / peak ${peak_gpu}%)`
+        `${gp}%${mark(gp, gpu_warn)}${gpu_tag} (avg ${avg_g}% / peak ${peak_gpu}%)`
     };
     let v_txt = if v < 0 {
         "n/a"
     } else {
         let vp = clamp_pct(v);
         let avg_v = if cnt_vram > 0 { sum_vram / cnt_vram } else { vp };
-        `${vp}%${mark(vp, warn)} (avg ${avg_v}% / peak ${peak_vram}%)`
+        `${vp}%${mark(vp, vram_warn)}${vram_gb} (avg ${avg_v}% / peak ${peak_vram}%)`
     };
     let b_txt = if b < 0 {
         "no battery"
@@ -660,13 +694,14 @@ command "ByteOn: stats" {
     let u_s = format_speed(u, net_unit, net_min_unit);
     let pd_s = format_speed(peak_down, net_unit, net_min_unit);
     let pu_s = format_speed(peak_up, net_unit, net_min_unit);
-    let net_txt = `↓${d_s} ↑${u_s} (peak ↓${pd_s} ↑${pu_s})`;
+    let ses_s = if rx_tot + tx_tot > 0 { ` | ses ↓${format_bytes(rx_tot)} ↑${format_bytes(tx_tot)}` } else { "" };
+    let net_txt = `↓${d_s} ↑${u_s} (peak ↓${pd_s} ↑${pu_s})${ses_s}`;
     let msg = `CPU ${c}%${mark(c, warn)} ${trend_arrow(cpu_hist, trend_win)} (avg ${avg_c}% / peak ${peak_cpu}%)\n` +
-        `RAM ${m}%${mark(m, warn)} ${trend_arrow(ram_hist, trend_win)} (avg ${avg_m}% / peak ${peak_ram}%)\n` +
+        `RAM ${m}%${mark(m, warn)} ${trend_arrow(ram_hist, trend_win)}${ram_gb} (avg ${avg_m}% / peak ${peak_ram}%)\n` +
         `GPU ${g_txt}\n` +
         `VRAM ${v_txt}\n` +
         `Net ${net_txt}\n` +
-        `Battery ${b_txt}\n` +
+        `Battery ${b_txt} | Uptime ${up_s}\n` +
         `Palette: ${pal_name} | Thresholds: ${low_t}/${mid_t}/${warn}% | Bat low/crit: ${low}/${bat_crit}%`;
     say("ByteOn Stats", msg);
 }
