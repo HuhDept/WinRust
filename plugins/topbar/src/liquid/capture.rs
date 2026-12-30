@@ -235,15 +235,16 @@ pub(crate) fn note(what: &str) {
 }
 
 /// The plain colour of a surface without glass, 0x00RRGGBB.
-pub(super) fn flat(mat: Mat, light: bool) -> u32 {
-    match (mat, light) {
+pub(super) fn flat(mat: Mat, light: bool, cfg: &winrust_common::style::GlassCfg) -> u32 {
+    let c = match (mat, light) {
         (Mat::Bar, true) => 0xECEEF2,
         (Mat::Bar, false) => 0x1E1E22,
         (Mat::Panel, true) => 0xF2F3F6,
         (Mat::Panel, false) => 0x1C1C1F,
         (Mat::Label, true) => 0xFBFBFC,
         (Mat::Label, false) => 0x2C2C30,
-    }
+    };
+    winrust_common::style::glass_shade(cfg.color, cfg.tint, light).map_or(c, |(to, a)| winrust_common::style::mix(c, to, a))
 }
 
 /// Cuts the rounded corners into an opaque picture: soft edges, alpha premultiplied. Returns the solid span of each row.

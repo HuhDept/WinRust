@@ -11,6 +11,7 @@ pub(super) struct Job {
     pub(super) shape: [f32; 5],
     pub(super) mat: Mat,
     pub(super) tint: f32,
+    pub(super) shade: Option<(u32, f32)>, // the glass's own colour, 0xRRGGBB, and how strong it is
     pub(super) clarity: f32,
     pub(super) light: bool,
 }
@@ -69,7 +70,7 @@ pub(crate) fn warm() {
         HAD_GPU.store(true, Relaxed);
         reset.1 = true;
         hl.set_full_redraw(true);
-        let mut scene = Scene { img: None, next: None, shape: [0.0; 5], mat: Mat::Panel, tint: 0.3, clarity: 0.4, light: true };
+        let mut scene = Scene { img: None, next: None, shape: [0.0; 5], mat: Mat::Panel, tint: 0.3, shade: None, clarity: 0.4, light: true };
         // one frame first: shaders and pipelines are built before the first surface needs them
         hl.step(&mut scene, 1.0 / 60.0, &[]);
         if hl.is_lost() {
@@ -122,6 +123,7 @@ pub(crate) fn warm() {
             scene.shape = job.shape;
             scene.mat = job.mat;
             scene.tint = job.tint;
+            scene.shade = job.shade;
             scene.clarity = job.clarity;
             scene.light = job.light;
             hl.step(&mut scene, 1.0 / 60.0, &[]);
@@ -239,6 +241,7 @@ struct Scene {
     shape: [f32; 5],
     mat: Mat,
     tint: f32,
+    shade: Option<(u32, f32)>,
     clarity: f32,
     light: bool,
 }
@@ -294,6 +297,7 @@ impl App for Scene {
         };
         m.shadow = 0.0;
         m.light_spill = 0.0;
+        m.tint = self.shade.map(|(c, a)| Color::hex(c).alpha(a));
         Panel::new("surface", rect(x / ppp, y / ppp, w / ppp, h / ppp)).corner(Corner::Radius(r / ppp)).material(m).padding(0.0).show(ctx, |_| {});
     }
 }

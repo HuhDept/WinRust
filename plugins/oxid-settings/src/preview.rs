@@ -1,4 +1,4 @@
-use crate::accent::accent_color;
+use crate::accent::hex;
 use crate::Glass;
 use rust_glass::prelude::*;
 use winrust_common::style as st;
@@ -23,6 +23,7 @@ impl Glass {
             inner_shadow: mix(r.inner_shadow, c.inner_shadow, t),
             shadow: 0.0,
             light_spill: 0.0,
+            tint: st::glass_shade(self.cfg.color, (self.tint * 100.0) as u8, !self.dark()).map(|(c, a)| hex(c).alpha(a)),
             ..r
         }
     }
@@ -42,7 +43,7 @@ impl Glass {
         let dark = self.dark();
         ctx.theme.dark = dark;
         let ink = if dark { Color::WHITE } else { Color::gray(0.1) };
-        let accent = accent_color(self.accent);
+        let accent = hex(self.accent);
         let colors = [accent, Color::ORANGE, Color::GREEN, Color::PINK, Color::INDIGO, Color::TEAL];
         let icons = [Icon::Folder, Icon::Mail, Icon::Music, Icon::Photo, Icon::Calendar, Icon::Gear];
         let dots = self.cfg.dots;
