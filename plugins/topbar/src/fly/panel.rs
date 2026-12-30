@@ -290,9 +290,9 @@ pub fn preview_start(mut catalog: Option<std::thread::JoinHandle<()>>) {
     open_panel(Kind::Start, catalog);
 }
 
-/// Window region for the Win7 Start panel: rounded corners on the screen side, square corners where it sits on the bar.
+/// Window region for the Win7 / WinXP Start panel: rounded corners on the screen side, square corners where it sits on the bar.
 pub(super) unsafe fn start_region(w: i32, h: i32) -> HRGN {
-    let rad = rr(12).max(2);
+    let rad = if crate::start_xp() { sc(8).max(2) } else { rr(12).max(2) };
     let round = CreateRoundRectRgn(0, 0, w + 1, h + 1, rad * 2, rad * 2);
     let square = if at_top() { CreateRectRgn(0, 0, w + 1, rad) } else { CreateRectRgn(0, h - rad, w + 1, h + 1) };
     let out = CreateRectRgn(0, 0, 0, 0);

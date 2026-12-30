@@ -86,7 +86,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                 let o = hit_move.map(|a| a.1);
                 let old = OVER.replace(o);
                 if old != o {
-                    if k == Kind::Start && crate::start_xp() && o == Some(Act::AllPrograms) {
+                    if k == Kind::Start && crate::start_xp() && o == Some(Act::AllPrograms) && !xp::is_open() {
                         if let Some((rc, _)) = hit_move {
                             xp::open_all_programs(hw, rc);
                         }
