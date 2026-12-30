@@ -13,6 +13,26 @@ pub const SHARED_FILES: &[&str] = &[
     "windows-looks.txt", "tray-all.txt", "alttab-monitor.txt", "ui-font.txt", "corners.txt",
 ];
 
+/// Every user may write the shared files (write only: not delete). Each user can do this for the files they made; the
+/// installer does it for the ones an elevated bar made.
+pub fn let_users_write() {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle, process::CommandExt};
+    use windows_sys::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ, GetFileInformationByHandle};
+    let Some(dir) = data_dir() else { return };
+    let icacls = crate::launch::system_program("icacls.exe");
+    for name in SHARED_FILES {
+        let f = dir.join(name);
+        // a plain file with one name only: never through a symlink or a hard link. The handle stays open (no delete
+        // sharing) while icacls runs, so the name cannot be swapped for a link in between.
+        let Ok(held) = std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT).open(&f) else { continue };
+        let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+        let read = unsafe { GetFileInformationByHandle(held.as_raw_handle() as _, &mut info) } != 0;
+        if read && info.nNumberOfLinks == 1 && info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT == 0 && held.metadata().is_ok_and(|m| m.is_file()) {
+            let _ = std::process::Command::new(&icacls).arg(&f).args(["/grant", "*S-1-5-32-545:(W)"]).creation_flags(0x0800_0000 /* CREATE_NO_WINDOW */).output();
+        }
+    }
+}
+
 /// %ProgramData%\WinRust, where shared look and bar settings live.
 pub fn data_dir() -> Option<PathBuf> {
     Some(PathBuf::from(crate::launch::program_data_dir()).join("WinRust"))
