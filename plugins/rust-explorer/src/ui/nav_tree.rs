@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering::Relaxed;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_DOWN, VK_LEFT, VK_RETURN, VK_RIGHT, VK_UP};
 
 pub(crate) const TREE_FOLDER_GLYPH: &str = "\u{E8B7}";
 pub(crate) const NAV_EXPAND_TIMER: usize = 6;
@@ -40,14 +41,14 @@ impl NavTree {
         let Some(s) = path.to_str() else { return false };
         if s.is_empty()
             || s == crate::HOME
-            || s == crate::RECENT
+            || s == RECENT
             || s == crate::THIS_PC
             || s == crate::NETWORK
             || s == crate::BIN
             || s == FAVORITES
             || s == MAPDRIVE
             || s == SAVENET
-            || crate::sh::is_portable(path)
+            || path.starts_with(crate::sh::PORTABLE)
         {
             return false;
         }
@@ -196,11 +197,12 @@ fn spawn_scan(nav_hwnd: HWND, dir: PathBuf) {
     let show_hidden = crate::SHOW_HIDDEN.load(Relaxed);
     let show_system = crate::SHOW_SYSTEM.load(Relaxed);
     let target = parent as isize;
+    let key_err = key.clone();
     if std::thread::Builder::new().name("nav-tree-scan".into()).spawn(move || {
         let dirs = scan_subdirs(&dir, show_hidden, show_system);
         let _ = crate::wm::NAV_TREE.post(target, (gen, key, dirs));
     }).is_err() {
-        TREE.with_borrow_mut(|t| { t.in_flight.remove(&NavTree::norm_key(&dir)); });
+        TREE.with_borrow_mut(|t| { t.in_flight.remove(&key_err); });
     }
 }
 
@@ -261,7 +263,7 @@ pub(crate) fn on_nav_tree(gen: u32, key: String, dirs: Vec<PathBuf>) {
 
 /// Arms or cancels the hover-to-expand timer when a drag hovers over a collapsed tree node.
 pub(crate) fn update_hover_expand(row: i32) {
-    let nav = NAVWND.get() as HWND;
+    let nav = nav_window() as HWND;
     if nav.is_null() {
         return;
     }
@@ -274,6 +276,12 @@ pub(crate) fn update_hover_expand(row: i32) {
         }
     } else if HOVER_EXPAND_ROW.replace(-1) != -1 {
         unsafe { KillTimer(nav, NAV_EXPAND_TIMER) };
+    }
+}
+
+pub(crate) unsafe fn cancel_hover_expand(h: HWND) {
+    if HOVER_EXPAND_ROW.replace(-1) != -1 {
+        KillTimer(h, NAV_EXPAND_TIMER);
     }
 }
 

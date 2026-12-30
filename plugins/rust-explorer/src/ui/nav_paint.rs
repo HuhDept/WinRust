@@ -4,7 +4,7 @@ use super::nav_pins::NAV;
 use super::timer_precise;
 use super::WM_MOUSELEAVE;
 use std::path::Path;
-use windows_sys::Win32::{UI::Input::KeyboardAndMouse::{TRACKMOUSEEVENT, TME_LEAVE, TrackMouseEvent}};
+use windows_sys::Win32::{UI::Input::KeyboardAndMouse::{SetFocus, TRACKMOUSEEVENT, TME_LEAVE, TrackMouseEvent}};
 use winrust_common::backbuf::BackBuffer;
 use crate::wm::WM_UI;
 
@@ -54,9 +54,10 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
             if th.max(ta) > 0.01 || p > 0.0 { fill(dc, r, mix(mix(mix(pal().bg, pal().hover, th), pal().active, ta), pal().accent, 0.3 * p), sc(10)); }
             if ta > 0.01 { fill(dc, rc(r.left, y + sc(10), r.left + sc(3), y + hgt - sc(10)), mix(pal().active, pal().accent, ta), sc(3)); }
             let label = labels::color(&it.path);
+            let is_fav = it.glyph == FAVORITE_GLYPH;
             let expandable = nav_tree::row_expandable(it);
             let tree_indent = i32::from(it.depth) * sc(14) + if expandable { sc(14) } else { 0 };
-            let inset = if it.glyph == FAVORITE_GLYPH { sc(12) } else { tree_indent };
+            let inset = if is_fav { sc(12) } else { tree_indent };
             let line = rc(r.left + inset, y, r.right, y + sc(spacing.nav_row)); // the title line (a drive has its usage bar below it)
             if expandable {
                 SelectObject(dc, f_pin);
@@ -67,7 +68,7 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
             // a drive shows its own coloured icon, as in Explorer; other rows theirs when that is switched on, else a glyph
             let own = DRIVES.with_borrow(|d| d.iter().find(|d| Path::new(&d.root) == it.path).map(drive_icon))
                 .or_else(|| device_icon(&it.path).filter(|&i| i >= 0));
-            let icon = own.unwrap_or_else(|| if inset > 0 { -1 } else { nav_icons::icon(&it.path) });
+            let icon = own.unwrap_or_else(|| if is_fav { -1 } else { nav_icons::icon(&it.path) });
             let himl = if icon >= 0 { small_icons() } else { 0 };
             if himl != 0 {
                 let (mut iw, mut ih) = (0, 0);
@@ -75,7 +76,7 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
                 ImageList_Draw(himl as _, icon, dc, line.left + sc(25) - iw / 2, (line.top + line.bottom - ih) / 2, ILD_TRANSPARENT);
             } else {
                 SelectObject(dc, f_glyph);
-                let ink = label.filter(|_| inset > 0).unwrap_or_else(|| mix(pal().dim, pal().accent, ta));
+                let ink = label.filter(|_| is_fav).unwrap_or_else(|| mix(pal().dim, pal().accent, ta));
                 text(dc, it.glyph, rc(line.left + sc(10), line.top, line.left + sc(40), line.bottom), ink, DT_CENTER);
             }
             SelectObject(dc, f_txt);
@@ -87,10 +88,10 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
                 SelectObject(dc, f_txt);
                 end -= sc(18);
             }
-            if let Some(c) = label.filter(|_| inset == 0) { spot(dc, end - sc(8), (line.top + line.bottom) / 2, c); end -= sc(18); }
+            if let Some(c) = label.filter(|_| !is_fav) { spot(dc, end - sc(8), (line.top + line.bottom) / 2, c); end -= sc(18); }
             text(dc, &it.title, rc(line.left + sc(48), line.top, end, line.bottom), mix(pal().dim, pal().text, ta.max(th)), DT_LEFT);
             if let Some(drive) = it.cap {
-                let bar = rc(r.left + sc(48), y + sc(spacing.nav_bar), r.right - sc(14), y + sc(spacing.nav_bar + 4));
+                let bar = rc(line.left + sc(48), y + sc(spacing.nav_bar), r.right - sc(14), y + sc(spacing.nav_bar + 4));
                 usage_bar(dc, bar, pal().bg, drive);
                 SelectObject(dc, f_small);
                 text(dc, &free_text(drive), rc(bar.left, bar.bottom + sc(1), r.right - sc(8), y + hgt - sc(2)), pal().dim, DT_LEFT);
@@ -146,7 +147,7 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
         WM_PAINT => paint_nav(h),
         WM_ERASEBKGND => return 1,
         WM_SIZE => { InvalidateRect(h, ptr::null(), 0); } // the scrollbar and the drives docked at the bottom depend on the height
-        WM_DESTROY => stop_nav_anim(h),
+        WM_DESTROY => { stop_nav_anim(h); nav_tree::cancel_hover_expand(h); }
         WM_TIMER if wp == 4 => { InvalidateRect(h, ptr::null(), 0); }
         WM_TIMER if wp == 5 => step_nav_anim(h),
         WM_TIMER if wp == nav_tree::NAV_EXPAND_TIMER => nav_tree::on_hover_expand_timer(h),
@@ -264,6 +265,7 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
                     NAVHOT.set(-1);
                     nav_refresh();
                 } else if let Some(path) = toggle_path {
+                    SetFocus(h);
                     nav_tree::toggle_node(h, &path);
                 } else {
                     PRESS.set((5000 + i as i32, now()));
