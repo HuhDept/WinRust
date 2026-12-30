@@ -226,7 +226,7 @@ pub(crate) fn changed_at(dir: &Path) -> Option<std::time::SystemTime> {
 }
 
 fn row_eq(a: &Row, b: &Row) -> bool {
-    a.name == b.name && a.dir == b.dir && a.size == b.size && a.time == b.time && a.created == b.created && a.avail == b.avail && a.display_date == b.display_date && a.grp == b.grp
+    a.name == b.name && a.dir == b.dir && a.size == b.size && a.time == b.time && a.created == b.created && a.duration == b.duration && a.avail == b.avail && a.display_date == b.display_date && a.grp == b.grp
 }
 
 #[cfg(test)]
