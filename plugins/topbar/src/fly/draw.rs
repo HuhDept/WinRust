@@ -11,6 +11,8 @@ pub(crate) use win7::*;
 pub(crate) mod xp;
 pub(crate) mod metro;
 use metro::paint_start_metro;
+pub(crate) mod win10;
+pub(crate) use win10::*;
 use super::*;
 
 /// Flyout panel base colour: uses `dialog_surface` (e.g. `#ECE9D8` XP, `#F0F0F0` Win7/8) for classic eras
