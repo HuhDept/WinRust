@@ -146,8 +146,8 @@ waits on. Nothing in the repository sets it today; process-level EcoQoS (`common
 `rust-search/src/index/snapshot.rs` (`RSIDX002`) already stores the journal ID and USN it matches, so a start replays only what
 changed. Missing: compression of the file and a full check before replay. Use `zstd` (about level 3) when the index lives on an HDD
 (fewer bytes beat CPU) and `lz4` on SSD/NVMe (decoding speed). Trust the snapshot only if `(VolumeSerialNumber, UsnJournalID)`
-match `FSCTL_QUERY_USN_JOURNAL` and the saved USN lies within `[FirstUsn, NextUsn]`; otherwise rescan. Neither crate is a
-dependency yet; adding one is a decision for that PR.
+match `FSCTL_QUERY_USN_JOURNAL` and the saved USN is not past `NextUsn`; otherwise rescan. One before `FirstUsn` still answers while
+the drive is scanned again (`good_to_start` in `ntfs.rs`). Neither crate is a dependency yet; adding one is a decision for that PR.
 
 ### Folders and thumbnails in `rust-explorer`
 
