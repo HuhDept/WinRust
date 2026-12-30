@@ -16,10 +16,17 @@ pub(super) unsafe fn clock_texts() -> (String, String) {
     clock_texts_on(false)
 }
 
+/// Returns `true` when the horizontal clock should automatically use a single line
+/// (e.g. compact 30 DIP XP taskbar) unless the user configured an explicit custom clock format.
+pub(crate) fn auto_one_line_for(bar_height_dip: i32, has_custom_format: bool, side: bool) -> bool {
+    !side && !has_custom_format && bar_height_dip < 36
+}
+
 /// `side`: without the week number, which the side bar shows on a line of its own.
 pub(super) unsafe fn clock_texts_on(side: bool) -> (String, String) {
     let (t, original) = clock_inputs();
-    settings::clock_format::render(&t, original, side)
+    let auto_inline = auto_one_line_for(bar_height_dip(), settings::clock_format::custom(), side);
+    settings::clock_format::render_with_auto_inline(&t, original, side, auto_inline)
 }
 
 /// The time by itself; unlike the bar labels, it never includes the date.
@@ -53,11 +60,12 @@ impl WidthContext {
 pub(crate) unsafe fn width_context() -> WidthContext {
     let (off, h24) = clock_prefs();
     let t = display_now();
+    let auto_inline = auto_one_line_for(bar_height_dip(), settings::clock_format::custom(), false);
     WidthContext {
         day: [t.wYear, t.wMonth, t.wDay, t.wDayOfWeek],
         h24: h24.unwrap_or(off.is_some()),
         seconds: SHOW_SECONDS.get() || ((liquid_bar() || mac_dock()) && i18n::style::glass_cfg().seconds),
-        format: settings::clock_format::width_key(),
+        format: settings::clock_format::width_key_with_auto_inline(auto_inline),
     }
 }
 
@@ -67,9 +75,10 @@ pub(crate) unsafe fn width_context() -> WidthContext {
 pub(crate) unsafe fn width_samples(c: WidthContext) -> Vec<(String, String)> {
     let mut t: SYSTEMTIME = zeroed();
     [t.wYear, t.wMonth, t.wDay, t.wDayOfWeek] = c.day;
+    let auto_inline = c.format[2] & 4 != 0;
     (0..24).map(|hour| {
         t.wHour = hour;
-        settings::clock_format::render(&t, clock_texts_for(&t, 0x0400, c.h24, c.seconds), false)
+        settings::clock_format::render_with_auto_inline(&t, clock_texts_for(&t, 0x0400, c.h24, c.seconds), false, auto_inline)
     }).collect()
 }
 /// How the user's region counts weeks (Windows' regional format). Monday and four days, as in ISO 8601, when Windows does not say.
@@ -146,6 +155,25 @@ fn clock_date_follows_the_displayed_day_and_locale() {
     clear_clock_date();
     assert!(CLOCK_DATE.with_borrow(Option::is_none));
     assert_eq!(localized, unsafe { clock_texts_for(&t, 0x0411, false, false) });
+}
+
+#[test]
+fn auto_one_line_clock_triggers_below_36_dip_unless_custom_format_set() {
+    assert!(auto_one_line_for(30, false, false));
+    assert!(auto_one_line_for(35, false, false));
+    assert!(!auto_one_line_for(36, false, false));
+    assert!(!auto_one_line_for(48, false, false));
+    // Explicit user custom format disables automatic single-line override
+    assert!(!auto_one_line_for(30, true, false));
+    // Vertical side bar manages its own stacked clock
+    assert!(!auto_one_line_for(30, false, true));
+
+    let t: SYSTEMTIME = unsafe { zeroed() };
+    let pair = ("14:30".to_string(), "12/30/2026".to_string());
+    let single = settings::clock_format::render_with_auto_inline(&t, pair.clone(), false, true);
+    assert_eq!(single, ("14:30  12/30/2026".into(), String::new()));
+    let two_line = settings::clock_format::render_with_auto_inline(&t, pair.clone(), false, false);
+    assert_eq!(two_line, pair);
 }
 
 #[test]
