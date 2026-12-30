@@ -103,7 +103,12 @@ impl Format {
 
 pub(crate) fn render_with_auto_inline(t: &SYSTEMTIME, original: (String, String), side: bool, auto_inline: bool) -> (String, String) {
     let f = CURRENT.get();
-    Format { week: f.week && !side, inline: f.inline || auto_inline, ..f }.render(t, original)
+    let rendered = Format { week: f.week && !side, ..f }.render(t, original);
+    if auto_inline && !f.inline {
+        (rendered.0, String::new())
+    } else {
+        rendered
+    }
 }
 
 #[cfg(test)]

@@ -11,9 +11,9 @@ thread_local! {
 }
 
 fn frame_key(cr: RECT, alpha: u8) -> u64 {
-    let p = pal();
-    let s = style();
-    super::surface::key_of((cr.right, cr.bottom, vert(), at_top(), i18n::style::side() == i18n::style::Side::Left, s.light(), format!("{s:?}"), [p.bg, p.text, p.line, p.accent, p.hover], SCALE.get().to_bits(), crate::opt(Opt::FlatBar) != 0, alpha))
+    let p = i18n::style::bar_pal();
+    let r = i18n::style::resolved_bar();
+    super::surface::key_of((cr.right, cr.bottom, vert(), at_top(), i18n::style::side() == i18n::style::Side::Left, r.light, format!("{:?}{:?}{:?}", r.bar_surface, r.era_variant, r.start_logo), [p.bg, p.text, p.line, p.accent, p.hover], SCALE.get().to_bits(), crate::opt(Opt::FlatBar) != 0, alpha))
 }
 
 pub(super) unsafe fn note_frame(cr: RECT, alpha: u8) {

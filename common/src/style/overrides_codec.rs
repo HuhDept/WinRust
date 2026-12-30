@@ -126,9 +126,10 @@ pub fn parse_overrides(text: &str) -> UserOverrides {
             "gear_on_bar" => o.gear_on_bar = parse_bool(v).or(o.gear_on_bar),
             "show_desktop_sliver" => o.show_desktop_sliver = parse_bool(v).or(o.show_desktop_sliver),
             "start_mode" => o.start_mode = match v { "win11" => Some(StartMenuKind::Win11), "win7" => Some(StartMenuKind::Win7), "mac" => Some(StartMenuKind::Mac), "metro" => Some(StartMenuKind::Metro), _ => o.start_mode },
-            "start_logo" => o.start_logo = match v { "win11" => Some(StartLogoKind::Win11), "win7_orb" => Some(StartLogoKind::Win7Orb), "winxp_pill" => Some(StartLogoKind::WinXpPill), "win98" => Some(StartLogoKind::Win98Flag), "mac" => Some(StartLogoKind::Mac), "terminal" => Some(StartLogoKind::Terminal), "minimal" => Some(StartLogoKind::Minimal), _ => o.start_logo },
+            "start_logo" => o.start_logo = match v { "win11" => Some(StartLogoKind::Win11), "win8_perspective" => Some(StartLogoKind::Win8Perspective), "win7_orb" => Some(StartLogoKind::Win7Orb), "winxp_pill" => Some(StartLogoKind::WinXpPill), "win98" => Some(StartLogoKind::Win98Flag), "mac" => Some(StartLogoKind::Mac), "terminal" => Some(StartLogoKind::Terminal), "minimal" => Some(StartLogoKind::Minimal), _ => o.start_logo },
             "start_pill_show_text" => o.start_pill_show_text = parse_bool(v).or(o.start_pill_show_text),
             "start_orb_protrude" => o.start_orb_protrude = parse_bool(v).or(o.start_orb_protrude),
+            "start_button_hot_corner" => o.start_button_hot_corner = parse_bool(v).or(o.start_button_hot_corner),
             "show_favorites" => o.show_favorites = parse_bool(v).or(o.show_favorites),
             "show_recent" => o.show_recent = parse_bool(v).or(o.show_recent),
             "show_links" => o.show_links = parse_bool(v).or(o.show_links),
@@ -201,9 +202,10 @@ pub fn serialize_overrides(o: &UserOverrides) -> String {
     kb(&mut s, "gear_on_bar", o.gear_on_bar);
     kb(&mut s, "show_desktop_sliver", o.show_desktop_sliver);
     if let Some(v) = o.start_mode { kv(&mut s, "start_mode", match v { StartMenuKind::Win11 => "win11", StartMenuKind::Win7 => "win7", StartMenuKind::Mac => "mac", StartMenuKind::Metro => "metro" }); }
-    if let Some(v) = o.start_logo { kv(&mut s, "start_logo", match v { StartLogoKind::Win11 => "win11", StartLogoKind::Win7Orb => "win7_orb", StartLogoKind::WinXpPill => "winxp_pill", StartLogoKind::Win98Flag => "win98", StartLogoKind::Mac => "mac", StartLogoKind::Terminal => "terminal", StartLogoKind::Minimal => "minimal" }); }
+    if let Some(v) = o.start_logo { kv(&mut s, "start_logo", match v { StartLogoKind::Win11 => "win11", StartLogoKind::Win8Perspective => "win8_perspective", StartLogoKind::Win7Orb => "win7_orb", StartLogoKind::WinXpPill => "winxp_pill", StartLogoKind::Win98Flag => "win98", StartLogoKind::Mac => "mac", StartLogoKind::Terminal => "terminal", StartLogoKind::Minimal => "minimal" }); }
     kb(&mut s, "start_pill_show_text", o.start_pill_show_text);
     kb(&mut s, "start_orb_protrude", o.start_orb_protrude);
+    kb(&mut s, "start_button_hot_corner", o.start_button_hot_corner);
     kb(&mut s, "show_favorites", o.show_favorites);
     kb(&mut s, "show_recent", o.show_recent);
     kb(&mut s, "show_links", o.show_links);
@@ -264,6 +266,7 @@ mod tests {
             start_logo: Some(StartLogoKind::WinXpPill),
             start_pill_show_text: Some(false),
             start_orb_protrude: Some(true),
+            start_button_hot_corner: Some(true),
             show_favorites: Some(false),
             show_recent: Some(false),
             show_links: Some(true),

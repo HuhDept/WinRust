@@ -44,7 +44,7 @@ pub(super) unsafe fn replace_dc_bitmap(dc: HDC, old: HBITMAP, next: HBITMAP) -> 
 pub(super) unsafe fn bg_layer(wdc: HDC, cr: RECT) -> HDC {
     use i18n::style::BarSurfaceKind;
     let h = cr.bottom;
-    let p = pal();
+    let p = i18n::style::bar_pal();
     let r = i18n::style::resolved_bar();
     let flat = crate::opt(Opt::FlatBar) != 0;
     let key = key_of((cr.right, h, vert(), at_top(), i18n::style::side() == i18n::style::Side::Left, r.light, format!("{:?}{:?}{:?}{:?}", r.bar_surface, r.backdrop, r.corners, r.era_variant), [p.bg, p.text, p.line, p.accent, r.extended_palette.taskbar_bg.to_colorref().raw(), r.extended_palette.taskbar_systray_bg.to_colorref().raw()], atmosphere::texture_key(), SCALE.get().to_bits(), flat));

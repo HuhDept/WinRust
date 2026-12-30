@@ -72,9 +72,7 @@ pub const GOOD: u32 = rgb(48, 209, 88);
 pub const WARN: u32 = rgb(255, 214, 10);
 pub const BAD: u32 = rgb(255, 69, 58);
 
-pub fn pal() -> &'static Pal {
-    if let Some(t) = super::atmos::current() { return &t.pal; }
-    let resolved = super::resolved().pal;
+fn intern_pal(resolved: Pal) -> &'static Pal {
     if let Some(p) = PALS.iter().find(|&&p| p == resolved) {
         return p;
     }
@@ -90,6 +88,17 @@ pub fn pal() -> &'static Pal {
     let p: &'static Pal = Box::leak(Box::new(resolved));
     v.push(p);
     p
+}
+
+pub fn pal() -> &'static Pal {
+    if let Some(t) = super::atmos::current() { return &t.pal; }
+    intern_pal(super::resolved().pal)
+}
+
+/// Taskbar palette (`resolved_bar().pal`), projecting era taskbar tokens (`taskbar_bg`, `taskbar_fg`).
+pub fn bar_pal() -> &'static Pal {
+    if let Some(t) = super::atmos::current() { return &t.pal; }
+    intern_pal(super::resolved_bar().pal)
 }
 
 /// The style's palette with the user's colours on top. Lines, hover and pressed colours that were not set follow the
@@ -202,6 +211,11 @@ pub(super) fn save_colors(c: [u32; 8]) -> io::Result<()> {
 /// The bar's own icons: the text colour unless the user gave them one. A preset has its own colours, as in `pal`.
 pub fn icon_ink() -> u32 {
     custom_colors().filter(|_| super::atmos::current().is_none()).map(|c| c[7]).filter(|&c| c != u32::MAX).unwrap_or(pal().text)
+}
+
+/// Taskbar icon ink: custom icon colour if set, otherwise `bar_pal().text`.
+pub fn bar_icon_ink() -> u32 {
+    custom_colors().filter(|_| super::atmos::current().is_none()).map(|c| c[7]).filter(|&c| c != u32::MAX).unwrap_or(bar_pal().text)
 }
 
 /// A raised surface (a card, a tile): pure white on the light style, a step up from the background on the dark ones.
