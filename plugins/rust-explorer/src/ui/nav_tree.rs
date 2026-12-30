@@ -109,8 +109,8 @@ impl NavTree {
     }
 
     /// Applies scanned child directories for `key`. Returns true if the visible tree changed.
-    pub(crate) fn apply_children(&mut self, gen: u32, key: &str, dirs: Vec<PathBuf>) -> bool {
-        if gen != self.scan_gen {
+    pub(crate) fn apply_children(&mut self, generation: u32, key: &str, dirs: Vec<PathBuf>) -> bool {
+        if generation != self.scan_gen {
             return false;
         }
         self.in_flight.remove(key);
@@ -187,20 +187,20 @@ fn spawn_scan(nav_hwnd: HWND, dir: PathBuf) {
         return;
     }
     let key = NavTree::norm_key(&dir);
-    let gen = TREE.with_borrow_mut(|t| {
+    let generation = TREE.with_borrow_mut(|t| {
         if !t.in_flight.insert(key.clone()) {
             return None;
         }
         Some(t.scan_gen)
     });
-    let Some(gen) = gen else { return };
+    let Some(generation) = generation else { return };
     let show_hidden = crate::SHOW_HIDDEN.load(Relaxed);
     let show_system = crate::SHOW_SYSTEM.load(Relaxed);
     let target = parent as isize;
     let key_err = key.clone();
     if std::thread::Builder::new().name("nav-tree-scan".into()).spawn(move || {
         let dirs = scan_subdirs(&dir, show_hidden, show_system);
-        let _ = crate::wm::NAV_TREE.post(target, (gen, key, dirs));
+        let _ = crate::wm::NAV_TREE.post(target, (generation, key, dirs));
     }).is_err() {
         TREE.with_borrow_mut(|t| { t.in_flight.remove(&key_err); });
     }
@@ -254,8 +254,8 @@ pub(crate) fn expand_to_folder(nav_hwnd: HWND, target: &Path) {
     nav_refresh();
 }
 
-pub(crate) fn on_nav_tree(gen: u32, key: String, dirs: Vec<PathBuf>) {
-    let changed = TREE.with_borrow_mut(|t| t.apply_children(gen, &key, dirs));
+pub(crate) fn on_nav_tree(generation: u32, key: String, dirs: Vec<PathBuf>) {
+    let changed = TREE.with_borrow_mut(|t| t.apply_children(generation, &key, dirs));
     if changed {
         nav_refresh();
     }
