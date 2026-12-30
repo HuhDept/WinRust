@@ -110,6 +110,10 @@ pub enum LabelCombineMode { Icons, Titles, Combined }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SearchMode { Hidden, Icon, Pill }
 
+/// How running application buttons are rendered on the taskbar.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TaskbarAppsStyle { IconOnly, WideTextButtons }
+
 /// Taskbar layout defaults declared by a preset.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct BarLayoutSpec {
@@ -117,6 +121,7 @@ pub struct BarLayoutSpec {
     pub layout_mode: BarLayoutMode,
     pub tools_placement: ToolsPlacement,
     pub label_combine: LabelCombineMode,
+    pub taskbar_apps_style: TaskbarAppsStyle,
     pub search_mode: SearchMode,
     /// `None` defers to the OS default (`!win11_default_center`).
     pub align_left: Option<bool>,
@@ -134,13 +139,15 @@ pub enum StartMenuKind { Win11, Win7, Mac, Metro }
 
 /// Emblem shown on the Start button.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum StartLogoKind { Win11, Win7Orb, Win98Flag, Mac, Terminal, Minimal }
+pub enum StartLogoKind { Win11, Win7Orb, WinXpPill, Win98Flag, Mac, Terminal, Minimal }
 
 /// Start menu defaults declared by a preset.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct StartMenuSpec {
     pub mode: StartMenuKind,
     pub logo: StartLogoKind,
+    pub start_pill_show_text: bool,
+    pub start_orb_protrude: bool,
     pub show_favorites: bool,
     pub show_recent: bool,
     pub show_links: bool,
@@ -194,6 +201,7 @@ pub struct UserOverrides {
     pub layout_mode: Option<BarLayoutMode>,
     pub tools_placement: Option<ToolsPlacement>,
     pub label_combine: Option<LabelCombineMode>,
+    pub taskbar_apps_style: Option<TaskbarAppsStyle>,
     pub search_mode: Option<SearchMode>,
     pub align_left: Option<bool>,
     pub start_left: Option<bool>,
@@ -204,6 +212,8 @@ pub struct UserOverrides {
     pub show_desktop_sliver: Option<bool>,
     pub start_mode: Option<StartMenuKind>,
     pub start_logo: Option<StartLogoKind>,
+    pub start_pill_show_text: Option<bool>,
+    pub start_orb_protrude: Option<bool>,
     pub show_favorites: Option<bool>,
     pub show_recent: Option<bool>,
     pub show_links: Option<bool>,
@@ -259,6 +269,7 @@ pub struct ResolvedTheme {
     pub layout_mode: BarLayoutMode,
     pub tools_placement: ToolsPlacement,
     pub label_combine: LabelCombineMode,
+    pub taskbar_apps_style: TaskbarAppsStyle,
     pub search_mode: SearchMode,
     pub align_left: bool,
     pub start_left: bool,
@@ -269,6 +280,8 @@ pub struct ResolvedTheme {
     pub show_desktop_sliver: bool,
     pub start_mode: StartMenuKind,
     pub start_logo: StartLogoKind,
+    pub start_pill_show_text: bool,
+    pub start_orb_protrude: bool,
     pub show_favorites: bool,
     pub show_recent: bool,
     pub show_links: bool,

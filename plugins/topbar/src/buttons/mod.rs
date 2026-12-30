@@ -19,6 +19,7 @@ mod status;
 mod toast_gate;
 mod drag;
 mod layout;
+pub(crate) mod wide_fit;
 
 pub(crate) use build::{refresh_buttons, in_seen_order, in_seen_order_pairs, mon_id, primary_n};
 #[cfg(test)]

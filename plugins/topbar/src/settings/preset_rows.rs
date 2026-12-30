@@ -1,7 +1,7 @@
 //! Preset override rows for Bar settings: ToolsPlacement, StartMenuKind, StartLogoKind,
 //! `keep_overrides_on_preset_switch`, and Reset-to-preset.
 use super::*;
-use i18n::style::{self as st, StartLogoKind, StartMenuKind, ToolsPlacement, UserOverrides};
+use i18n::style::{self as st, StartLogoKind, StartMenuKind, TaskbarAppsStyle, ToolsPlacement, UserOverrides};
 
 pub(super) const TOOLS_CHOICES: [Option<ToolsPlacement>; 6] = [
     None,
@@ -20,14 +20,23 @@ pub(super) const START_CHOICES: [Option<StartMenuKind>; 5] = [
     Some(StartMenuKind::Metro),
 ];
 
-pub(super) const START_LOGO_CHOICES: [Option<StartLogoKind>; 7] = [
+pub(super) const START_LOGO_CHOICES: [Option<StartLogoKind>; 8] = [
     None,
     Some(StartLogoKind::Win11),
     Some(StartLogoKind::Win7Orb),
+    Some(StartLogoKind::WinXpPill),
     Some(StartLogoKind::Win98Flag),
     Some(StartLogoKind::Mac),
     Some(StartLogoKind::Terminal),
     Some(StartLogoKind::Minimal),
+];
+
+pub(super) const START_PILL_TEXT_CHOICES: [Option<bool>; 3] = [None, Some(true), Some(false)];
+
+pub(super) const TASKBAR_APPS_CHOICES: [Option<TaskbarAppsStyle>; 3] = [
+    None,
+    Some(TaskbarAppsStyle::IconOnly),
+    Some(TaskbarAppsStyle::WideTextButtons),
 ];
 
 pub(super) fn status_label(overridden: bool) -> &'static str {
@@ -64,10 +73,27 @@ fn start_logo_label(v: Option<StartLogoKind>) -> String {
         None => status_label(false).into(),
         Some(StartLogoKind::Win11) => "Windows 11".into(),
         Some(StartLogoKind::Win7Orb) => "Windows 7 Orb".into(),
+        Some(StartLogoKind::WinXpPill) => "Windows XP".into(),
         Some(StartLogoKind::Win98Flag) => "Windows 98".into(),
         Some(StartLogoKind::Mac) => "Mac".into(),
         Some(StartLogoKind::Terminal) => "Terminal".into(),
         Some(StartLogoKind::Minimal) => "Minimal".into(),
+    }
+}
+
+fn start_pill_text_label(v: Option<bool>) -> String {
+    match v {
+        None => status_label(false).into(),
+        Some(true) => t!("Значок и текст", "Icon & text", es: "Ícono y texto", de: "Symbol & Text", fr: "Icône et texte", zh: "图标和文字", tw: "圖示與文字", uk: "Значок і текст").into(),
+        Some(false) => t!("Только значок", "Icon only", es: "Solo ícono", de: "Nur Symbol", fr: "Icône seule", zh: "仅图标", tw: "僅圖示", uk: "Лише значок").into(),
+    }
+}
+
+fn taskbar_apps_label(v: Option<TaskbarAppsStyle>) -> String {
+    match v {
+        None => status_label(false).into(),
+        Some(TaskbarAppsStyle::IconOnly) => t!("Только значки", "Icons only", es: "Solo íconos", de: "Nur Symbole", fr: "Icônes seules", zh: "仅图标", tw: "僅圖示", uk: "Лише значки").into(),
+        Some(TaskbarAppsStyle::WideTextButtons) => t!("Широкие кнопки с текстом (XP)", "Wide text buttons (XP)", es: "Botones anchos con texto (XP)", de: "Breite Textschaltflächen (XP)", fr: "Boutons larges avec texte (XP)", zh: "宽文本按钮（XP）", tw: "寬文字按鈕（XP）", uk: "Широкі кнопки з текстом (XP)").into(),
     }
 }
 
@@ -86,6 +112,16 @@ pub(super) fn apply_start_logo_choice(ov: &mut UserOverrides, val: Option<StartL
     ov.start_logo = val;
 }
 
+/// Pure helper: applies a `start_pill_show_text` selector choice to `UserOverrides`.
+pub(super) fn apply_start_pill_text_choice(ov: &mut UserOverrides, val: Option<bool>) {
+    ov.start_pill_show_text = val;
+}
+
+/// Pure helper: applies a `TaskbarAppsStyle` selector choice to `UserOverrides`.
+pub(super) fn apply_taskbar_apps_choice(ov: &mut UserOverrides, val: Option<TaskbarAppsStyle>) {
+    ov.taskbar_apps_style = val;
+}
+
 /// Pure helper: toggles Win7 two-column Start via `UserOverrides` on any preset (including Win7/Mac).
 pub(super) fn toggle_start_win7_override(ov: &mut UserOverrides, currently_win7: bool) {
     ov.start_mode = Some(if currently_win7 { StartMenuKind::Win11 } else { StartMenuKind::Win7 });
@@ -99,8 +135,9 @@ pub(super) fn active_override_count(ov: &UserOverrides, has_custom_colors: bool)
         light, palette_source, custom_colors, on_accent, card_anchor, derive_shades_on_custom,
         bar_surface, window_chrome, backdrop, bar_opacity, opaque_maximized, flyout_shadow_in_light,
         corners, font, icon_look, allow_app_light_dark_toggle, side, layout_mode, tools_placement,
-        label_combine, search_mode, align_left, start_left, floating, float_over_fullscreen,
+        label_combine, taskbar_apps_style, search_mode, align_left, start_left, floating, float_over_fullscreen,
         dock_reserves_space, gear_on_bar, show_desktop_sliver, start_mode, start_logo,
+        start_pill_show_text, start_orb_protrude,
         show_favorites, show_recent, show_links, show_vpn_tile, dock_shelf, desktop_frame,
         island_dashboard, use_native_window_frame, material_tier, era_variant
     );
@@ -113,6 +150,8 @@ pub(super) unsafe fn rows() -> Vec<Row> {
     let tools_opts: Vec<_> = TOOLS_CHOICES.iter().map(|&v| (v, tools_label(v))).collect();
     let start_opts: Vec<_> = START_CHOICES.iter().map(|&v| (v, start_label(v))).collect();
     let start_logo_opts: Vec<_> = START_LOGO_CHOICES.iter().map(|&v| (v, start_logo_label(v))).collect();
+    let start_pill_text_opts: Vec<_> = START_PILL_TEXT_CHOICES.iter().map(|&v| (v, start_pill_text_label(v))).collect();
+    let taskbar_apps_opts: Vec<_> = TASKBAR_APPS_CHOICES.iter().map(|&v| (v, taskbar_apps_label(v))).collect();
     let count = active_override_count(&ov, st::custom_colors().is_some());
     let reset_hint = if count > 0 {
         tf!("{} ({})", "{} ({})", es: "{} ({})", de: "{} ({})", fr: "{} ({})", tw: "{} ({})", uk: "{} ({})", status_label(true), count)
@@ -152,6 +191,28 @@ pub(super) unsafe fn rows() -> Vec<Row> {
                 unsafe { relook(true) };
             },
         ).hint(status_label(ov.start_logo.is_some())),
+        choice(
+            t!("Подпись кнопки «Пуск»", "Start button label", es: "Etiqueta en botón Inicio", de: "Start-Schaltflächen-Text", fr: "Libellé du bouton Démarrer", zh: "开始按钮标签", tw: "開始按鈕標籤", uk: "Підпис кнопки «Пуск»"),
+            &start_pill_text_opts,
+            ov.start_pill_show_text,
+            |v| {
+                let _ = st::try_update_overrides(|o| apply_start_pill_text_choice(o, v));
+                st::broadcast();
+                second::invalidate();
+                unsafe { relook(true) };
+            },
+        ).hint(status_label(ov.start_pill_show_text.is_some())),
+        choice(
+            t!("Кнопки приложений на панели", "Taskbar app buttons", es: "Botones de apps en barra", de: "Taskleisten-App-Schaltflächen", fr: "Boutons d’applications", zh: "任务栏应用按钮", tw: "工作列應用程式按鈕", uk: "Кнопки програм на панелі"),
+            &taskbar_apps_opts,
+            ov.taskbar_apps_style,
+            |v| {
+                let _ = st::try_update_overrides(|o| apply_taskbar_apps_choice(o, v));
+                st::broadcast();
+                second::invalidate();
+                unsafe { relook(true) };
+            },
+        ).hint(status_label(ov.taskbar_apps_style.is_some())),
         toggle(
             t!("Сохранять настройки при смене темы", "Keep customizations when switching themes", es: "Mantener personalizaciones al cambiar de tema", de: "Anpassungen beim Themenwechsel behalten", fr: "Conserver les personnalisations au changement de thème", tw: "切換佈景主題時保留自訂設定", uk: "Зберігати налаштування при зміні теми"),
             st::keep_overrides_on_preset_switch(),
@@ -193,16 +254,28 @@ mod tests {
             apply_start_logo_choice(&mut ov, choice);
             assert_eq!(ov.start_logo, choice);
         }
+        for &choice in &START_PILL_TEXT_CHOICES {
+            apply_start_pill_text_choice(&mut ov, choice);
+            assert_eq!(ov.start_pill_show_text, choice);
+        }
+        for &choice in &TASKBAR_APPS_CHOICES {
+            apply_taskbar_apps_choice(&mut ov, choice);
+            assert_eq!(ov.taskbar_apps_style, choice);
+        }
         assert_eq!(active_override_count(&UserOverrides::default(), false), 0);
         assert_eq!(active_override_count(&UserOverrides::default(), true), 1);
         ov.tools_placement = Some(ToolsPlacement::Win7Dropdown);
         ov.start_mode = Some(StartMenuKind::Mac);
-        ov.start_logo = Some(StartLogoKind::Win7Orb);
-        assert_eq!(active_override_count(&ov, false), 3);
+        ov.start_logo = Some(StartLogoKind::WinXpPill);
+        ov.start_pill_show_text = Some(false);
+        ov.taskbar_apps_style = Some(TaskbarAppsStyle::WideTextButtons);
+        assert_eq!(active_override_count(&ov, false), 5);
 
-        // Resetting overrides clears start_logo along with all other property overrides
+        // Resetting overrides clears start_logo, start_pill_show_text, and taskbar_apps_style
         let reset = UserOverrides { keep_overrides_on_preset_switch: ov.keep_overrides_on_preset_switch, ..Default::default() };
         assert_eq!(reset.start_logo, None);
+        assert_eq!(reset.start_pill_show_text, None);
+        assert_eq!(reset.taskbar_apps_style, None);
         assert_eq!(active_override_count(&reset, false), 0);
     }
 
