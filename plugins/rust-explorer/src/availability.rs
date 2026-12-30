@@ -100,7 +100,7 @@ pub(crate) fn text(st: u8) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use winrust_common::{lang, Lang, tr};
+    use winrust_common::{lang, Lang};
 
     #[test]
     fn states_follow_the_cloud_files_attribute_flags() {
