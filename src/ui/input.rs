@@ -99,17 +99,9 @@ fn toggle_component(i: usize) {
     let on = if PLUGINS[i].name == "wintools" { wt_toggle_bundle() } else { !SELECTED[i].fetch_xor(true, Relaxed) };
     if on {
         if let Some(other) = exclusive_with(PLUGINS[i].name).and_then(|n| PLUGINS.iter().position(|p| p.name == n)) {
-            if SELECTED[other].swap(false, Relaxed) && DRAGGED.get().is_some_and(|(_, dragged, _)| dragged == other) {
-                DRAGGED.set(None);
-            }
+            SELECTED[other].store(false, Relaxed);
         }
     }
-    let link = linked(PLUGINS[i].name, on).and_then(|(other, v)| Some((PLUGINS.iter().position(|p| p.name == other)?, v)));
-    let (set, memory) = drag(DRAGGED.get(), i, link, |o| SELECTED[o].load(Relaxed));
-    if let Some((o, v)) = set {
-        SELECTED[o].store(v, Relaxed);
-    }
-    DRAGGED.set(memory);
     if current_preset() != Some(Preset::Ltsc) {
         LTSC_NOTE.set(false);
     }
@@ -186,8 +178,20 @@ pub(crate) unsafe fn click(hwnd: HWND, id: usize) {
         }
         (0, ID_MAIN) if UPD_ONLY.get() => { INFO_OPEN.set(None); confirm_update(hwnd); }
         (0, i) if (ID_CHECK..ID_CHECK + PLUGINS.len()).contains(&i) => {
+<<<<<<< HEAD
             INFO_OPEN.set(None);
             toggle_component(i - ID_CHECK);
+=======
+            let i = i - ID_CHECK;
+            if !locked(i) {
+                MSG.lock().unwrap().0.clear(); // an old error would hide what the choice does
+                if PLUGINS[i].name == "wintools" {
+                    wt_toggle_bundle();
+                } else {
+                    SELECTED[i].fetch_xor(true, Relaxed);
+                }
+            }
+>>>>>>> e9ca2d43 (installer: fix shell teardown, stale relaunch, and dead link code)
             repaint();
         }
         (0, ID_MAIN) => { INFO_OPEN.set(None); confirm_apply(hwnd); }

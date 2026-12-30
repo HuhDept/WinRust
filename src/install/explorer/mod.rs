@@ -194,8 +194,8 @@ pub(crate) fn rx_install() -> Result<(), String> {
 
 pub(crate) fn rx_uninstall() -> Result<(), String> {
     let has_snapshot = AUTO_RESTART_SHELL.load(trim_read)?.is_some();
-    if !has_snapshot && trim_read(RX_SETUP_PENDING)? == Some(1) {
-        // The installer writes the shell associations only after it captures the baseline.
+    if !has_snapshot && trim_read(RX_SETUP_PENDING)? == Some(1) && winrust_common::reg::get_text(RX_STATE, RX_USER_SID).is_none() {
+        // The installer writes folder associations only after RX_USER_SID is saved.
         super::owned::remove(&rx_dir(), &tool_files("rust-explorer")?)?;
         return remove_dword(RX_SETUP_PENDING);
     }

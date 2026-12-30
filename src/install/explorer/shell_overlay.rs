@@ -60,7 +60,8 @@ pub(crate) fn rx_disable_shell_overlay() -> Result<(), String> {
         return Ok(());
     }
     let service_restore = restore_service_trim();
-    if !AUTO_RESTART_SHELL.restore(trim_read, trim_write, remove_dword)? && rx_dir().join("rs-shell.exe").is_file() {
+    let restore_res = AUTO_RESTART_SHELL.restore(trim_read, trim_write, remove_dword);
+    if matches!(restore_res, Ok(false)) && rx_dir().join("rs-shell.exe").is_file() {
         WARN.lock().unwrap().push(MISSING_AUTO_RESTART_BACKUP.get().into());
     }
     let saved_sid = winrust_common::reg::get_text(RX_STATE, RX_USER_SID);
@@ -77,6 +78,7 @@ pub(crate) fn rx_disable_shell_overlay() -> Result<(), String> {
     let _ = fs::remove_file(rx_dir().join("rs-shell.exe"));
     let _ = fs::remove_file(rx_lnk());
     winrust_common::settings::ensure_explorer_shell();
+    restore_res?;
     service_restore
 }
 
@@ -95,6 +97,7 @@ pub(crate) fn rx_folder_only_warn() -> &'static str {
         tr: "Klasörler ve sürücüler Explorer yerine rust-explorer ile açılır (kayıt defteri üzerinden). Windows görev çubuğu ve masaüstü değişmez. Kaldırma işlemi her şeyi geri getirir.",
         tw: "資料夾與磁碟機將改由 rust-explorer 開啟（透過登錄）。Windows 工作列與桌面保持不變。解除安裝即可還原關聯。",
         uk: "Теки й диски відкриватимуться в rust-explorer замість Провідника (через реєстр). Панель завдань і робочий стіл Windows не змінюються. Видалення поверне прив'язки.",
+        ko: "폴더와 드라이브가 탐색기 대신 rust-explorer에서 열립니다(레지스트리 사용). Windows 작업 표시줄과 바탕 화면은 그대로 유지됩니다. 플러그인을 제거하면 연결이 복원됩니다.",
         pl: "Foldery i dyski będą otwierane w rust-explorer zamiast w Eksploratorze (przez rejestr). Pasek zadań i pulpit Windows pozostaną bez zmian. Odinstalowanie przywróci powiązania."
     )
 }

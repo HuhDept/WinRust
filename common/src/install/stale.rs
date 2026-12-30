@@ -171,7 +171,8 @@ pub fn restart_stale_component(
             }
         }
         if id == "rust-explorer" {
-            need_overlay = true;
+            let sh = PathBuf::from(crate::launch::program_files_dir()).join(r"rust-explorer\rs-shell.exe");
+            need_overlay = sh.is_file();
         } else if id == "rust-search" && target.ends_with(r"\rs.exe") {
             need_rs_search = true;
         } else if path.is_file() {
@@ -185,7 +186,7 @@ pub fn restart_stale_component(
                     night_light = crate::reg::get_dword(r"HKCU\Software\WinRust\NightLight", "Kelvin").is_some_and(|k| k > 0).then(|| path.clone());
                     (None, !windows.is_empty())
                 }
-                "oxid-settings.exe" | "photoview.exe" | "debloat.exe" | "purge.exe" => (None, false),
+                "oxid-settings.exe" | "photoview.exe" | "debloat.exe" | "purge.exe" | "rs-shot.exe" => (None, false),
                 _ => (None, true),
             };
             if should_relaunch {
