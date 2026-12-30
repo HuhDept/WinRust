@@ -4,11 +4,12 @@
 
 use super::{
     MAC_LIGHT, Pal, Style,
-    color::{ColorRef, ExtendedPalette},
+    color::{ColorRef, ExtendedPalette, SrgbPremul8, relative_luminance},
+    era_variants::{EraVariant, profile_for_variant},
     palette::custom_pal,
     presets::preset_for,
-    spec::{AccentSource, CardAnchor, OnAccentMode, PaletteSource, ResolvedTheme, UserOverrides},
-    sys_ctx::SystemHighContrastPalette,
+    spec::{AccentSource, CardAnchor, CornerMode, OnAccentMode, PaletteSource, ResolvedTheme, UserOverrides},
+    sys_ctx::{MaterialTier, SystemHighContrastPalette},
     typography::TypeScale,
 };
 use crate::{motion::MotionPolicy, ui_metrics::GeometrySpec};
@@ -122,19 +123,80 @@ pub fn resolve_with_ctx(
     let card_anchor = pick_copy(default_card_anchor, saved.card_anchor, user.card_anchor);
     let bar_surface = pick_copy(preset.surface.bar_surface, saved.bar_surface, user.bar_surface);
     let window_chrome = pick_copy(preset.surface.window_chrome, saved.window_chrome, user.window_chrome);
-    let (pal, extended_palette) = match (ctx.sys_hc_colors, ctx.allow_hc_override) {
-        (Some(hc), false) => {
-            let ext = ExtendedPalette::from_system_high_contrast(hc);
-            (ext.to_pal(), ext)
-        }
-        _ => (pal, ExtendedPalette::derive_from(pal, light, on_accent, card_anchor, bar_surface, window_chrome)),
-    };
-
     let corners = pick_copy(preset.chrome.corners, saved.corners, user.corners);
     let font = pick_clone(preset.chrome.font, &saved.font, &user.font);
-    let type_scale = TypeScale::derive_from(&font, window_chrome, bar_surface);
-    let geometry = GeometrySpec::derive_from(corners, window_chrome, bar_surface);
-    let motion = MotionPolicy::derive_from(window_chrome, bar_surface);
+    let material_tier = user.material_tier.or(saved.material_tier);
+
+    let explicit_variant = user.era_variant.or(saved.era_variant);
+    let mut era_variant = explicit_variant.or_else(|| style.classic_era().map(EraVariant::default_for));
+    if material_tier == Some(MaterialTier::Tier1OpaqueGdi) && era_variant == Some(EraVariant::Win7AeroGlass) {
+        era_variant = Some(EraVariant::Win7AeroOpaque);
+    }
+
+    let has_custom_colors = user.custom_colors.or(saved.custom_colors).is_some();
+    let (mut pal, mut extended_palette, mut type_scale, mut geometry, mut motion, mut aero_balances, mut aero_text_glow_dip) =
+        match (ctx.sys_hc_colors, ctx.allow_hc_override) {
+            (Some(hc), false) => {
+                let ext = ExtendedPalette::from_system_high_contrast(hc);
+                (
+                    ext.to_pal(),
+                    ext,
+                    TypeScale::derive_from(&font, window_chrome, bar_surface),
+                    GeometrySpec::derive_from(corners, window_chrome, bar_surface),
+                    MotionPolicy::derive_from(window_chrome, bar_surface),
+                    None,
+                    0,
+                )
+            }
+            _ => {
+                let mut p = pal;
+                let mut ext = ExtendedPalette::derive_from(p, light, on_accent, card_anchor, bar_surface, window_chrome);
+                let mut ts = TypeScale::derive_from(&font, window_chrome, bar_surface);
+                let mut geo = GeometrySpec::derive_from(corners, window_chrome, bar_surface);
+                let mut mot = MotionPolicy::derive_from(window_chrome, bar_surface);
+                let mut aero = None;
+                let mut glow = 0u16;
+                if let Some(variant) = era_variant {
+                    let prof = profile_for_variant(variant);
+                    if !has_custom_colors {
+                        ext = prof.palette;
+                        if explicit_variant.is_some() {
+                            p = ext.to_pal();
+                        }
+                    }
+                    geo = prof.geometry;
+                    if let Some(c) = user.corners.or(saved.corners) {
+                        if c == CornerMode::Square {
+                            geo.window_radius_top_dip = 0;
+                            geo.window_radius_bottom_dip = 0;
+                            geo.flyout_radius_dip = 0;
+                            geo.control_radius_dip = 0;
+                            geo.tooltip_radius_dip = 0;
+                            geo.caption_cluster_radius_dip = 0;
+                        } else if geo.window_radius_top_dip == 0 {
+                            geo = GeometrySpec::derive_from(c, window_chrome, bar_surface);
+                        }
+                    }
+                    ts = if user.font.as_ref().or(saved.font.as_ref()).is_some() {
+                        TypeScale::derive_from(&font, window_chrome, bar_surface)
+                    } else {
+                        prof.type_scale
+                    };
+                    mot = if user.bar_surface.or(saved.bar_surface).is_some()
+                        || user.window_chrome.or(saved.window_chrome).is_some()
+                    {
+                        MotionPolicy::derive_from(window_chrome, bar_surface)
+                    } else {
+                        prof.motion
+                    };
+                    aero = prof.aero_balances;
+                    glow = if variant == EraVariant::Win7AeroGlass { 15 } else { 0 };
+                }
+                (p, ext, ts, geo, mot, aero, glow)
+            }
+        };
+    // Keep bindings mutable-free after initialization.
+    let _ = (&mut pal, &mut extended_palette, &mut type_scale, &mut geometry, &mut motion, &mut aero_balances, &mut aero_text_glow_dip);
 
     ResolvedTheme {
         style,
@@ -200,8 +262,41 @@ pub fn resolve_with_ctx(
         desktop_frame: pick_copy(preset.extras.desktop_frame, saved.desktop_frame, user.desktop_frame),
         island_dashboard: pick_copy(preset.extras.island_dashboard, saved.island_dashboard, user.island_dashboard),
         use_native_window_frame: pick_copy(false, saved.use_native_window_frame, user.use_native_window_frame),
-        material_tier: user.material_tier.or(saved.material_tier),
+        material_tier,
+        era_variant,
+        aero_balances,
+        aero_text_glow_dip,
     }
+}
+
+/// Projects taskbar surface tokens (`taskbar_bg`, `taskbar_fg`, `taskbar_btn_border`) into `pal`
+/// whenever the taskbar surface differs from the window client surface (e.g. Win8.1 dark taskbar vs
+/// sky-blue window titlebar, or WinXP Luna Blue taskbar vs white/beige windows).
+pub fn project_bar_palette(mut theme: ResolvedTheme) -> ResolvedTheme {
+    let ext = &theme.extended_palette;
+    if ext.taskbar_bg != ext.window_client
+        || ext.taskbar_fg != ext.text_primary
+        || ext.taskbar_btn_border != ext.stroke_default
+    {
+        let bg = ext.taskbar_bg.to_colorref().raw();
+        let text = ext.taskbar_fg.to_colorref().raw();
+        let line = if ext.taskbar_btn_border.a < 255 {
+            SrgbPremul8::from_rgba(ext.taskbar_btn_border)
+                .over_opaque(ext.taskbar_bg.with_alpha(255))
+                .to_colorref()
+                .raw()
+        } else {
+            ext.taskbar_btn_border.to_colorref().raw()
+        };
+        theme.pal.bg = bg;
+        theme.pal.text = text;
+        theme.pal.line = line;
+        theme.pal.hover = super::mix(bg, text, 0.12);
+        theme.pal.active = super::mix(bg, text, 0.20);
+        theme.pal.dim = super::mix(bg, text, 0.65);
+        theme.light = relative_luminance(ext.taskbar_bg.with_alpha(255)) > 0.35;
+    }
+    theme
 }
 
 /// Computes the `UserOverrides` to persist after switching to a different preset.

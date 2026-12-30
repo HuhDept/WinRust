@@ -22,7 +22,7 @@ pub const fn rgb(r: u8, g: u8, b: u8) -> u32 {
 }
 
 /// In the order of `ALL`. Neutral, low-contrast surfaces and one restrained accent (the look of macOS / modern fintech apps).
-pub const PALS: [Pal; 15] = [
+pub const PALS: [Pal; 21] = [
     // normal: graphite with the Apple system blue
     Pal { bg: rgb(22, 22, 24), line: rgb(46, 46, 50), hover: rgb(36, 36, 40), active: rgb(44, 44, 49), accent: rgb(10, 132, 255), text: rgb(245, 245, 247), dim: rgb(142, 142, 147) },
     // terminal: green on black
@@ -53,6 +53,18 @@ pub const PALS: [Pal; 15] = [
     Pal { bg: rgb(6, 30, 34), line: rgb(24, 74, 80), hover: rgb(12, 48, 54), active: rgb(18, 62, 69), accent: rgb(45, 212, 191), text: rgb(226, 250, 247), dim: rgb(128, 176, 178) },
     // caelestia: used until the wallpaper's colours are ready
     Pal { bg: rgb(19, 19, 24), line: rgb(70, 70, 80), hover: rgb(31, 31, 37), active: rgb(42, 41, 48), accent: rgb(190, 194, 255), text: rgb(229, 225, 233), dim: rgb(199, 197, 208) },
+    // winxp-classic: Luna Blue window surfaces (bar colours projected from ExtendedPalette)
+    Pal { bg: rgb(255, 255, 255), line: rgb(127, 157, 185), hover: rgb(242, 201, 119), active: rgb(230, 139, 44), accent: rgb(49, 106, 197), text: rgb(0, 0, 0), dim: rgb(84, 84, 76) },
+    // win7-classic: Aero Glass window surfaces (bar and titlebar projected from ExtendedPalette)
+    Pal { bg: rgb(255, 255, 255), line: rgb(168, 184, 204), hover: rgb(229, 243, 251), active: rgb(203, 232, 246), accent: rgb(0, 102, 204), text: rgb(0, 0, 0), dim: rgb(109, 109, 109) },
+    // win8-classic: Metro flat white windows with dark translucent taskbar
+    Pal { bg: rgb(255, 255, 255), line: rgb(180, 180, 180), hover: rgb(229, 243, 251), active: rgb(204, 232, 255), accent: rgb(0, 114, 198), text: rgb(0, 0, 0), dim: rgb(102, 102, 102) },
+    // win81-classic: Modern white windows, sky-blue titlebars, dark translucent taskbar
+    Pal { bg: rgb(255, 255, 255), line: rgb(66, 126, 188), hover: rgb(229, 243, 251), active: rgb(204, 232, 255), accent: rgb(0, 114, 198), text: rgb(0, 0, 0), dim: rgb(102, 102, 102) },
+    // win10-classic: Fluent dark surfaces with classic square corners
+    Pal { bg: rgb(0, 0, 0), line: rgb(51, 51, 51), hover: rgb(43, 43, 43), active: rgb(58, 58, 58), accent: rgb(0, 120, 215), text: rgb(255, 255, 255), dim: rgb(153, 153, 153) },
+    // win11-classic: Fluent light surfaces with crisp 1.54:1 borders
+    Pal { bg: rgb(243, 243, 243), line: rgb(198, 198, 198), hover: rgb(234, 234, 234), active: rgb(214, 214, 214), accent: rgb(0, 103, 192), text: rgb(26, 26, 26), dim: rgb(97, 97, 97) },
 ];
 
 /// Status colours shared by every style (Apple's dark-mode system green, yellow, red).

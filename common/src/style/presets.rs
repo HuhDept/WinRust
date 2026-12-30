@@ -203,6 +203,59 @@ pub fn preset_for(style: Style) -> ThemePreset {
             p.extras.island_dashboard = true;
             p
         }
+        Style::WinXpClassic => {
+            let mut p = default_preset(style, true);
+            p.surface.bar_surface = BarSurfaceKind::Win98Bevel;
+            p.surface.window_chrome = ChromeKind::Win98Bevel;
+            p.chrome.corners = CornerMode::Square;
+            p.chrome.font = FontSpec::Tahoma;
+            p.chrome.icon_look = IconLook::Classic98;
+            p.bar.label_combine = LabelCombineMode::Titles;
+            p.bar.align_left = Some(true);
+            p.bar.start_left = true;
+            p.start.mode = StartMenuKind::Win7;
+            p.start.logo = StartLogoKind::Win98Flag;
+            p
+        }
+        Style::Win7Classic => {
+            let mut p = default_preset(style, true);
+            p.surface.bar_surface = BarSurfaceKind::Win7Aero;
+            p.surface.window_chrome = ChromeKind::Win7Gloss;
+            p.chrome.icon_look = IconLook::Aero7;
+            p.bar.tools_placement = ToolsPlacement::Win7Dropdown;
+            p.bar.label_combine = LabelCombineMode::Titles;
+            p.bar.align_left = Some(true);
+            p.bar.start_left = true;
+            p.bar.gear_on_bar = false;
+            p.bar.show_desktop_sliver = true;
+            p.start.mode = StartMenuKind::Win7;
+            p.start.logo = StartLogoKind::Win7Orb;
+            p
+        }
+        Style::Win8Classic | Style::Win81Classic => {
+            let mut p = default_preset(style, true);
+            p.surface.bar_surface = BarSurfaceKind::Solid;
+            p.chrome.corners = CornerMode::Square;
+            p.bar.align_left = Some(true);
+            p.bar.start_left = true;
+            p.bar.show_desktop_sliver = true;
+            p.start.mode = StartMenuKind::Metro;
+            p
+        }
+        Style::Win10Classic => {
+            let mut p = default_preset(style, false);
+            p.chrome.corners = CornerMode::Square;
+            p.bar.align_left = Some(true);
+            p.bar.start_left = true;
+            p.bar.show_desktop_sliver = true;
+            p
+        }
+        Style::Win11Classic => {
+            let mut p = default_preset(style, true);
+            p.bar.align_left = Some(false);
+            p.bar.show_desktop_sliver = true;
+            p
+        }
     }
 }
 
@@ -213,7 +266,7 @@ mod tests {
 
     #[test]
     fn presets_match_existing_style_behavior_1_to_1() {
-        for (idx, s) in ALL.into_iter().enumerate() {
+        for (idx, s) in ALL.into_iter().take(15).enumerate() {
             let p = preset_for(s);
             assert_eq!(p.style, s);
             assert_eq!(p.palette.base, PALS[idx], "palette mismatch for {s:?}");

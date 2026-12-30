@@ -32,6 +32,7 @@ fn base_ext(
     ext.blend_space = blend_space;
     ext.composite_space = CompositeAlphaSpace::SrgbPremul;
     ext.accent_ramp = AccentRamp::derive(accent, blend_space);
+    ext.on_accent = if crate::style::color::contrast_ratio(WHITE, accent) >= 4.5 { WHITE } else { BLACK };
     ext
 }
 

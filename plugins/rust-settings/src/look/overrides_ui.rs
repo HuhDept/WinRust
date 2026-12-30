@@ -272,13 +272,16 @@ pub(crate) fn sync_reset_row() -> bool {
 
 pub(crate) fn rows() -> Vec<Row> {
     let reset_status = reset_status_label();
-    vec![
+    let mut rows = vec![
         Row::Header(tr!("rust_settings.look.overrides_header").into()),
         Row::Cycle(tr!("rust_settings.look.overrides_tools_placement").into(), tools_value, Op::PresetOverride(ToolsPlacement)),
         Row::Cycle(tr!("rust_settings.look.overrides_start_menu_style").into(), start_value, Op::PresetOverride(StartMenu)),
         Row::Cycle(tr!("rust_settings.look.overrides_start_button").into(), start_logo_value, Op::PresetOverride(StartLogo)),
         Row::Cycle(tr!("rust_settings.look.overrides_taskbar_layout").into(), layout_value, Op::PresetOverride(BarLayout)),
         Row::Cycle(tr!("rust_settings.look.overrides_taskbar_surface").into(), surface_value, Op::PresetOverride(BarSurface)),
+    ];
+    rows.extend(super::era_variants_ui::rows());
+    rows.extend([
         Row::Hint(
             Box::new(Row::Switch(
                 tr!("rust_settings.look.overrides_keep_customizations").into(),
@@ -292,7 +295,8 @@ pub(crate) fn rows() -> Vec<Row> {
             reset_status.into(),
             Cmd::ResetToPreset,
         ),
-    ]
+    ]);
+    rows
 }
 
 #[cfg(test)]
