@@ -74,6 +74,7 @@ struct WinState {
     editing: Option<usize>,
     pending_high: Option<u16>,
     dirty: bool,
+    saved_at: Option<std::time::Instant>,
 }
 
 thread_local! {
@@ -219,6 +220,11 @@ fn palette_dots(name: &str) -> Option<[Rgb; 4]> {
         "high_contrast" => ["#00FF66", "#FFFF00", "#FF8800", "#FF2222"],
         "heat" => ["#3B82F6", "#14B8A6", "#FACC15", "#EF4444"],
         "colorblind" => ["#0072B2", "#56B4E9", "#E69F00", "#D55E00"],
+        "emerald" => ["#10B981", "#34D399", "#FBBF24", "#EF4444"],
+        "crimson" => ["#F4A261", "#E76F51", "#E63946", "#9D0208"],
+        "gruvbox" => ["#B8BB26", "#FABD2F", "#FE8019", "#FB4934"],
+        "tokyo_night" => ["#9ECE6A", "#E0AF68", "#FF9E64", "#F7768E"],
+        "rose_pine" => ["#9CCFD8", "#F6C177", "#EA9A97", "#EB6F92"],
         _ => return None,
     };
     Some([hex_to_rgb(hexes[0])?, hex_to_rgb(hexes[1])?, hex_to_rgb(hexes[2])?, hex_to_rgb(hexes[3])?])
@@ -563,6 +569,7 @@ unsafe fn save_and_reload() {
     ms(|s| {
         s.dirty = false;
         s.editing = None;
+        s.saved_at = Some(std::time::Instant::now());
     });
     if !main.is_null() && IsWindow(main) != 0 {
         // Force reload even if NTFS mtime resolution matched the previous second
@@ -750,7 +757,9 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
     text(dc, fonts[F_BOLD], if hover == Some(Hit::Reset) { (255, 255, 255) } else { txt }, rect(reset_btn), "Reset", DT_SINGLELINE | DT_VCENTER | DT_CENTER);
     text(dc, fonts[F_BOLD], txt, rect(gh_btn), "GitHub ↗", DT_SINGLELINE | DT_VCENTER | DT_CENTER);
     let save_txt = if style().light() { bg } else { (255, 255, 255) };
-    text(dc, fonts[F_BOLD], save_txt, rect(save_btn), if dirty { "Save & Apply *" } else { "Save & Apply" }, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+    let saved_flash = ms(|s| s.saved_at.is_some_and(|t| t.elapsed().as_millis() < 2000));
+    let save_lbl = if dirty { "Save & Apply *" } else if saved_flash { "✓ Saved!" } else { "Save & Apply" };
+    text(dc, fonts[F_BOLD], save_txt, rect(save_btn), save_lbl, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
 }
 
 unsafe fn handle_click(h: HWND, hit: Option<Hit>, right: bool) {

@@ -809,11 +809,11 @@ command "valid" {
             assert!(decoded.iter().all(|p| p.color.is_some()), "widget {name} missing dynamic colour: {decoded:?}");
             lines.push((name.clone(), decoded));
         }
-        // Traffic palette: CPU 91% -> red (#FF453A), RAM 62% -> yellow (#FFD60A), GPU 78% -> orange (#FF9F0A), VRAM 44% -> green (#30D158)
+        // Traffic palette with smooth RGB gradient: CPU 91% -> #FF453A, RAM 62% -> #FFBC0A, GPU 78% -> #FF8418, VRAM 44% -> #E6D514
         assert_eq!(lines[0].1[0].color, Some(0xFF453A));
-        assert_eq!(lines[1].1[0].color, Some(0xFFD60A));
-        assert_eq!(lines[2].1[0].color, Some(0xFF9F0A));
-        assert_eq!(lines[3].1[0].color, Some(0x30D158));
+        assert_eq!(lines[1].1[0].color, Some(0xFFBC0A));
+        assert_eq!(lines[2].1[0].color, Some(0xFF8418));
+        assert_eq!(lines[3].1[0].color, Some(0xE6D514));
         // Command and search run cleanly.
         let _ = sc.call(&sc.commands[0].1, ()).unwrap();
         assert!(host.0.log().iter().any(|l| l.contains("GPU 78%") && l.contains("VRAM 44%") && l.contains("Net ↓")));

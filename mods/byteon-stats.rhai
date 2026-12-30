@@ -15,21 +15,27 @@
 // @setting show_battery    | Show Battery pill        | bool   |
 // @setting view_mode       | Taskbar view mode        | enum   | compact,full,icons
 // @setting compact_labels  | Compact short labels     | bool   |
-// @setting palette|Color palette|enum|traffic,cyber,ocean,pastel,sunset,nord,dracula,catppuccin,solarized,high_contrast,heat,colorblind,mono,custom
-// @setting cpu_style       | CPU visual style         | enum   | graph,meter,ring,text
-// @setting ram_style       | RAM visual style         | enum   | ring,meter,graph,text
-// @setting gpu_style       | GPU visual style         | enum   | graph,meter,ring,text
-// @setting vram_style      | VRAM visual style        | enum   | ring,meter,graph,text
-// @setting battery_style   | Battery visual style     | enum   | battery,ring,meter,text
-// @setting net_unit        | Network speed unit       | enum   | auto,MB/s,Mb/s,KB/s
-// @setting net_min_unit    | Network idle floor unit  | enum   | B/s,KB/s
-// @setting net_hide_idle   | Hide Net when idle (<1K) | bool   |
-// @setting low_threshold   | Low-to-mid % threshold   | int    | 0..100
-// @setting mid_threshold   | Mid-to-high % threshold  | int    | 0..100
-// @setting warning_percent | High warning % (!)       | int    | 0..100
-// @setting battery_low     | Low battery % threshold  | int    | 0..100
-// @setting battery_critical| Critical battery % alert | int    | 0..50
-// @setting battery_alert   | Low battery popup alert  | bool   |
+// @setting palette|Color palette|enum|traffic,cyber,ocean,pastel,sunset,nord,dracula,catppuccin,solarized,high_contrast,heat,colorblind,emerald,crimson,gruvbox,tokyo_night,rose_pine,mono,custom
+// @setting color_smooth     | Smooth gradient colors   | bool   |
+// @setting cpu_style        | CPU visual style         | enum   | graph,meter,ring,text
+// @setting ram_style        | RAM visual style         | enum   | ring,meter,graph,text
+// @setting gpu_style        | GPU visual style         | enum   | graph,meter,ring,text
+// @setting gpu_idle_hide    | Hide GPU/VRAM when <2%   | bool   |
+// @setting vram_style       | VRAM visual style        | enum   | ring,meter,graph,text
+// @setting battery_style    | Battery visual style     | enum   | battery,ring,meter,text
+// @setting net_unit         | Network speed unit       | enum   | auto,MB/s,Mb/s,KB/s
+// @setting net_min_unit     | Network idle floor unit  | enum   | B/s,KB/s
+// @setting net_hide_idle    | Hide Net when idle (<1K) | bool   |
+// @setting net_show_zero    | Show zero Net direction  | bool   |
+// @setting low_threshold    | Low-to-mid % threshold   | int    | 0..100
+// @setting mid_threshold    | Mid-to-high % threshold  | int    | 0..100
+// @setting warning_percent  | High warning % (!)       | int    | 0..100
+// @setting gpu_warn_percent | GPU warning % (!)        | int    | 0..100
+// @setting sustained_warn_sec | Sustained alert (sec)  | int    | 0..300
+// @setting battery_low      | Low battery % threshold  | int    | 0..100
+// @setting battery_critical | Critical battery % alert | int    | 0..50
+// @setting charge_limit_alert | Charge limit % alert   | int    | 0..100
+// @setting battery_alert    | Battery popup alerts     | bool   |
 // @setting net_high_mbps   | High network speed Mb/s  | int    | 1..10000
 // @setting color_low       | Custom low color         | color  |
 // @setting color_mid       | Custom mid color         | color  |
@@ -85,6 +91,42 @@ fn mark(v, warn) {
     if v >= warn { "!" } else { "" }
 }
 
+fn hex_val(ch) {
+    if ch == "0" { 0 } else if ch == "1" { 1 } else if ch == "2" { 2 } else if ch == "3" { 3 }
+    else if ch == "4" { 4 } else if ch == "5" { 5 } else if ch == "6" { 6 } else if ch == "7" { 7 }
+    else if ch == "8" { 8 } else if ch == "9" { 9 }
+    else if ch == "A" || ch == "a" { 10 } else if ch == "B" || ch == "b" { 11 }
+    else if ch == "C" || ch == "c" { 12 } else if ch == "D" || ch == "d" { 13 }
+    else if ch == "E" || ch == "e" { 14 } else if ch == "F" || ch == "f" { 15 }
+    else { 0 }
+}
+
+fn hex_dig(n) {
+    let d = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F"];
+    let i = if n < 0 { 0 } else if n > 15 { 15 } else { n };
+    d[i]
+}
+
+fn hex_byte(n) {
+    let v = clamp_int(n, 0, 255);
+    hex_dig(v / 16) + hex_dig(v % 16)
+}
+
+fn lerp_hex(a, b, pct_t) {
+    if a.len() != 7 || b.len() != 7 { return a; }
+    let t = clamp_int(pct_t, 0, 100);
+    let r1 = hex_val(a.sub_string(1, 1)) * 16 + hex_val(a.sub_string(2, 1));
+    let g1 = hex_val(a.sub_string(3, 1)) * 16 + hex_val(a.sub_string(4, 1));
+    let b1 = hex_val(a.sub_string(5, 1)) * 16 + hex_val(a.sub_string(6, 1));
+    let r2 = hex_val(b.sub_string(1, 1)) * 16 + hex_val(b.sub_string(2, 1));
+    let g2 = hex_val(b.sub_string(3, 1)) * 16 + hex_val(b.sub_string(4, 1));
+    let b2 = hex_val(b.sub_string(5, 1)) * 16 + hex_val(b.sub_string(6, 1));
+    let r = r1 + ((r2 - r1) * t) / 100;
+    let g = g1 + ((g2 - g1) * t) / 100;
+    let bl = b1 + ((b2 - b1) * t) / 100;
+    "#" + hex_byte(r) + hex_byte(g) + hex_byte(bl)
+}
+
 fn resolve_palette(name, c_low, c_mid, c_high, c_crit, c_net, c_chg) {
     if name == "cyber" {
         ["#00F5D4", "#00BBF9", "#9B5DE5", "#F15BB5", "#00F5D4", "#00F5D4"]
@@ -108,6 +150,16 @@ fn resolve_palette(name, c_low, c_mid, c_high, c_crit, c_net, c_chg) {
         ["#3B82F6", "#14B8A6", "#FACC15", "#EF4444", "#38BDF8", "#14B8A6"]
     } else if name == "colorblind" {
         ["#0072B2", "#56B4E9", "#E69F00", "#D55E00", "#56B4E9", "#009E73"]
+    } else if name == "emerald" {
+        ["#10B981", "#34D399", "#FBBF24", "#EF4444", "#2DD4BF", "#10B981"]
+    } else if name == "crimson" {
+        ["#F4A261", "#E76F51", "#E63946", "#9D0208", "#F4A261", "#2A9D8F"]
+    } else if name == "gruvbox" {
+        ["#B8BB26", "#FABD2F", "#FE8019", "#FB4934", "#83A598", "#B8BB26"]
+    } else if name == "tokyo_night" {
+        ["#9ECE6A", "#E0AF68", "#FF9E64", "#F7768E", "#7DCFFF", "#9ECE6A"]
+    } else if name == "rose_pine" {
+        ["#9CCFD8", "#F6C177", "#EA9A97", "#EB6F92", "#C4A7E7", "#9CCFD8"]
     } else if name == "mono" {
         ["", "", "", "", "", ""]
     } else if name == "custom" {
@@ -118,8 +170,22 @@ fn resolve_palette(name, c_low, c_mid, c_high, c_crit, c_net, c_chg) {
     }
 }
 
-fn usage_color(pct, t_low, t_mid, t_warn, pal) {
+fn usage_color(pct, t_low, t_mid, t_warn, pal, smooth) {
     if pal[0] == "" { return ""; }
+    if smooth {
+        if pct >= t_warn {
+            return pal[3];
+        } else if pct >= t_mid {
+            let span = if t_warn > t_mid { t_warn - t_mid } else { 1 };
+            return lerp_hex(pal[2], pal[3], ((pct - t_mid) * 100) / span);
+        } else if pct >= t_low {
+            let span = if t_mid > t_low { t_mid - t_low } else { 1 };
+            return lerp_hex(pal[1], pal[2], ((pct - t_low) * 100) / span);
+        } else {
+            let span = if t_low > 0 { t_low } else { 1 };
+            return lerp_hex(pal[0], pal[1], (pct * 100) / span);
+        }
+    }
     if pct >= t_warn {
         pal[3]
     } else if pct >= t_mid {
@@ -249,25 +315,32 @@ let units = ["auto", "MB/s", "Mb/s", "KB/s"];
 let min_units = ["B/s", "KB/s"];
 let palettes = [
     "traffic", "cyber", "ocean", "pastel", "sunset", "nord",
-    "dracula", "catppuccin", "solarized", "high_contrast", "heat", "colorblind", "mono", "custom",
+    "dracula", "catppuccin", "solarized", "high_contrast", "heat", "colorblind",
+    "emerald", "crimson", "gruvbox", "tokyo_night", "rose_pine", "mono", "custom",
 ];
+let color_smooth = safe_bool(setting("color_smooth", true), true);
 
 let legacy_graph = safe_bool(setting("cpu_graph", true), true);
 let cpu_style_raw = safe_choice(setting("cpu_style", "graph"), styles, "graph");
 let cpu_style = if !legacy_graph && cpu_style_raw == "graph" { "text" } else { cpu_style_raw };
 let ram_style = safe_choice(setting("ram_style", "ring"), styles, "ring");
 let gpu_style = safe_choice(setting("gpu_style", "graph"), styles, "graph");
+let gpu_idle_hide = safe_bool(setting("gpu_idle_hide", false), false);
 let vram_style = safe_choice(setting("vram_style", "ring"), styles, "ring");
 let bat_style = safe_choice(setting("battery_style", "battery"), bat_styles, "battery");
 let net_unit = safe_choice(setting("net_unit", "auto"), units, "auto");
 let net_min_unit = safe_choice(setting("net_min_unit", "B/s"), min_units, "B/s");
 let net_hide_idle = safe_bool(setting("net_hide_idle", false), false);
+let net_show_zero = safe_bool(setting("net_show_zero", true), true);
 
 let warn = safe_int(setting("warning_percent", 85), 85, 0, 100);
+let gpu_warn = safe_int(setting("gpu_warn_percent", warn), warn, 0, 100);
+let sustained_sec = safe_int(setting("sustained_warn_sec", 0), 0, 0, 300);
 let mid_t = safe_int(setting("mid_threshold", 75), 75, 0, warn);
 let low_t = safe_int(setting("low_threshold", 50), 50, 0, mid_t);
 let low = safe_int(setting("battery_low", 15), 15, 0, 100);
 let bat_crit = safe_int(setting("battery_critical", 5), 5, 0, low);
+let charge_limit = safe_int(setting("charge_limit_alert", 0), 0, 0, 100);
 let low_reset = clamp_pct(low + 2);
 let bat_alert = safe_bool(setting("battery_alert", true), true);
 let net_high = safe_int(setting("net_high_mbps", 50), 50, 1, 10000);
@@ -301,6 +374,8 @@ let cnt_gpu = 0;
 let sum_vram = 0;
 let cnt_vram = 0;
 let net_idle_ticks = 0;
+let cpu_hot_ticks = 0;
+let gpu_hot_ticks = 0;
 
 // Pill 1: CPU
 widget "ByteOn CPU" 2.sec {
@@ -309,12 +384,24 @@ widget "ByteOn CPU" 2.sec {
     if c > peak_cpu { peak_cpu = c; }
     sum_cpu += c;
     cnt_cpu += 1;
+    if sustained_sec > 0 {
+        if c >= warn {
+            cpu_hot_ticks += 2;
+            if cpu_hot_ticks >= sustained_sec && !load("cpu_hot_said", false) {
+                save("cpu_hot_said", true);
+                say("ByteOn Stats", `Sustained high CPU: ${c}% for ${sustained_sec}s`);
+            }
+        } else {
+            cpu_hot_ticks = 0;
+            save("cpu_hot_said", false);
+        }
+    }
     if cpu_style == "graph" {
         cpu_hist.shift();
         cpu_hist.push(c);
     }
     let lbl = if view_mode == "icons" { `${c}%${mark(c, warn)}` } else if compact { `C${c}%${mark(c, warn)}` } else { `CPU ${c}%${mark(c, warn)}` };
-    let col = usage_color(c, low_t, mid_t, warn, pal);
+    let col = usage_color(c, low_t, mid_t, warn, pal, color_smooth);
     stat_pill(cpu_style, view_mode, c, cpu_hist, lbl, col)
 }
 
@@ -330,7 +417,7 @@ widget "ByteOn RAM" 5.sec {
         ram_hist.push(m);
     }
     let lbl = if view_mode == "icons" { `${m}%${mark(m, warn)}` } else if compact { `R${m}%${mark(m, warn)}` } else { `RAM ${m}%${mark(m, warn)}` };
-    let col = usage_color(m, low_t, mid_t, warn, pal);
+    let col = usage_color(m, low_t, mid_t, warn, pal, color_smooth);
     stat_pill(ram_style, view_mode, m, ram_hist, lbl, col)
 }
 
@@ -340,15 +427,28 @@ widget "ByteOn GPU" 2.sec {
     let g = gpu();
     if g < 0 { return ""; }
     let g = clamp_pct(g);
+    if gpu_idle_hide && g < 2 { return ""; }
     if g > peak_gpu { peak_gpu = g; }
     sum_gpu += g;
     cnt_gpu += 1;
+    if sustained_sec > 0 {
+        if g >= gpu_warn {
+            gpu_hot_ticks += 2;
+            if gpu_hot_ticks >= sustained_sec && !load("gpu_hot_said", false) {
+                save("gpu_hot_said", true);
+                say("ByteOn Stats", `Sustained high GPU: ${g}% for ${sustained_sec}s`);
+            }
+        } else {
+            gpu_hot_ticks = 0;
+            save("gpu_hot_said", false);
+        }
+    }
     if gpu_style == "graph" {
         gpu_hist.shift();
         gpu_hist.push(g);
     }
-    let lbl = if view_mode == "icons" { `${g}%${mark(g, warn)}` } else if compact { `G${g}%${mark(g, warn)}` } else { `GPU ${g}%${mark(g, warn)}` };
-    let col = usage_color(g, low_t, mid_t, warn, pal);
+    let lbl = if view_mode == "icons" { `${g}%${mark(g, gpu_warn)}` } else if compact { `G${g}%${mark(g, gpu_warn)}` } else { `GPU ${g}%${mark(g, gpu_warn)}` };
+    let col = usage_color(g, low_t, mid_t, gpu_warn, pal, color_smooth);
     stat_pill(gpu_style, view_mode, g, gpu_hist, lbl, col)
 }
 
@@ -358,6 +458,7 @@ widget "ByteOn VRAM" 3.sec {
     let v = vram();
     if v < 0 { return ""; }
     let v = clamp_pct(v);
+    if gpu_idle_hide && v < 2 { return ""; }
     if v > peak_vram { peak_vram = v; }
     sum_vram += v;
     cnt_vram += 1;
@@ -365,8 +466,14 @@ widget "ByteOn VRAM" 3.sec {
         vram_hist.shift();
         vram_hist.push(v);
     }
-    let lbl = if view_mode == "icons" { `${v}%${mark(v, warn)}` } else if compact { `V${v}%${mark(v, warn)}` } else { `VRAM ${v}%${mark(v, warn)}` };
-    let col = usage_color(v, low_t, mid_t, warn, pal);
+    let lbl = if view_mode == "icons" {
+        `${v}%${mark(v, gpu_warn)}`
+    } else if compact {
+        `V${v}%${mark(v, gpu_warn)}`
+    } else {
+        `VRAM ${v}%${mark(v, gpu_warn)}`
+    };
+    let col = usage_color(v, low_t, mid_t, gpu_warn, pal, color_smooth);
     stat_pill(vram_style, view_mode, v, vram_hist, lbl, col)
 }
 
@@ -393,9 +500,19 @@ widget "ByteOn Net" 2.sec {
     let parts = if view_mode == "icons" {
         if d_col == "" { [#{ icon: "down" }, ds] } else { [#{ icon: "down", color: d_col }, ds] }
     } else if compact {
-        [`↓${ds} ↑${us}`]
+        if !net_show_zero && u < 1024 && d >= 1024 {
+            [`↓${ds}`]
+        } else if !net_show_zero && d < 1024 && u >= 1024 {
+            [`↑${us}`]
+        } else {
+            [`↓${ds} ↑${us}`]
+        }
     } else {
-        if d_col == "" {
+        if !net_show_zero && u < 1024 && d >= 1024 {
+            if d_col == "" { [#{ icon: "down" }, ds] } else { [#{ icon: "down", color: d_col }, ds] }
+        } else if !net_show_zero && d < 1024 && u >= 1024 {
+            if u_col == "" { [#{ icon: "up" }, us] } else { [#{ icon: "up", color: u_col }, us] }
+        } else if d_col == "" {
             [#{ icon: "down" }, ds, #{ icon: "up" }, us]
         } else {
             [#{ icon: "down", color: d_col }, ds, #{ icon: "up", color: u_col }, us]
@@ -524,25 +641,34 @@ search q {
     ]
 }
 
-// Warn once when the battery drops to low or critical marks while discharging; reset with 2% hysteresis.
+// Warn once when battery hits low, critical, or charge-limit marks; reset with 2% hysteresis.
 on battery(level) {
     if !bat_alert { return; }
     if level >= 0 {
         let b = clamp_pct(level);
-        if b <= bat_crit && !charging() {
+        let chg = charging();
+        if charge_limit > 0 && chg && b >= charge_limit {
+            if !load("chg_lim_said", false) {
+                save("chg_lim_said", true);
+                say("ByteOn Stats", `Charge limit reached: ${b}% (unplug to preserve battery health)`);
+            }
+        } else if !chg || b < charge_limit - 2 {
+            save("chg_lim_said", false);
+        }
+        if b <= bat_crit && !chg {
             if !load("crit_said", false) {
                 save("crit_said", true);
                 say("ByteOn Stats", `CRITICAL battery: ${b}% (plug in charger now!)`);
             }
-        } else if b > clamp_pct(bat_crit + 2) || charging() {
+        } else if b > clamp_pct(bat_crit + 2) || chg {
             save("crit_said", false);
         }
-        if b <= low && !charging() {
+        if b <= low && !chg {
             if !load("low_said", false) {
                 save("low_said", true);
                 say("ByteOn Stats", `Battery is low: ${b}% (threshold ${low}%)`);
             }
-        } else if b > low_reset || b == 100 || charging() {
+        } else if b > low_reset || b == 100 || chg {
             save("low_said", false);
         }
     }
