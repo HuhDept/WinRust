@@ -102,8 +102,8 @@ pub fn parse_overrides(text: &str) -> UserOverrides {
             "on_accent" => o.on_accent = match v { "auto" => Some(OnAccentMode::Auto), "white" => Some(OnAccentMode::AlwaysWhite), "bg" => Some(OnAccentMode::AlwaysBg), _ => o.on_accent },
             "card_anchor" => o.card_anchor = match v { "white" => Some(CardAnchor::PureWhite), "mix" => Some(CardAnchor::MixBgText), _ => o.card_anchor },
             "derive_shades_on_custom" => o.derive_shades_on_custom = parse_bool(v).or(o.derive_shades_on_custom),
-            "bar_surface" => o.bar_surface = match v { "frosted" => Some(BarSurfaceKind::Frosted), "solid" => Some(BarSurfaceKind::Solid), "win98" => Some(BarSurfaceKind::Win98Bevel), "win7_aero" => Some(BarSurfaceKind::Win7Aero), "win7_dark" => Some(BarSurfaceKind::Win7Dark), "liquid_glass" => Some(BarSurfaceKind::LiquidGlass), "caelestia" => Some(BarSurfaceKind::CaelestiaBar), _ => o.bar_surface },
-            "window_chrome" => o.window_chrome = match v { "modern" => Some(ChromeKind::Modern), "win98" => Some(ChromeKind::Win98Bevel), "win7" => Some(ChromeKind::Win7Gloss), "glass" => Some(ChromeKind::Glass), _ => o.window_chrome },
+            "bar_surface" => o.bar_surface = match v { "frosted" => Some(BarSurfaceKind::Frosted), "solid" => Some(BarSurfaceKind::Solid), "win98" => Some(BarSurfaceKind::Win98Bevel), "winxp_luna" => Some(BarSurfaceKind::WinXpLuna), "win7_aero" => Some(BarSurfaceKind::Win7Aero), "win7_dark" => Some(BarSurfaceKind::Win7Dark), "liquid_glass" => Some(BarSurfaceKind::LiquidGlass), "caelestia" => Some(BarSurfaceKind::CaelestiaBar), _ => o.bar_surface },
+            "window_chrome" => o.window_chrome = match v { "modern" => Some(ChromeKind::Modern), "win98" => Some(ChromeKind::Win98Bevel), "winxp_luna" => Some(ChromeKind::WinXpLuna), "win7" => Some(ChromeKind::Win7Gloss), "glass" => Some(ChromeKind::Glass), _ => o.window_chrome },
             "backdrop" => o.backdrop = parse_backdrop(v).or(o.backdrop),
             "bar_opacity" => o.bar_opacity = v.parse::<u8>().ok().map(|n| n.min(100)).or(o.bar_opacity),
             "opaque_maximized" => o.opaque_maximized = parse_bool(v).or(o.opaque_maximized),
@@ -162,8 +162,8 @@ pub fn serialize_overrides(o: &UserOverrides) -> String {
     if let Some(v) = o.on_accent { kv(&mut s, "on_accent", match v { OnAccentMode::Auto => "auto", OnAccentMode::AlwaysWhite => "white", OnAccentMode::AlwaysBg => "bg" }); }
     if let Some(v) = o.card_anchor { kv(&mut s, "card_anchor", match v { CardAnchor::PureWhite => "white", CardAnchor::MixBgText => "mix" }); }
     kb(&mut s, "derive_shades_on_custom", o.derive_shades_on_custom);
-    if let Some(v) = o.bar_surface { kv(&mut s, "bar_surface", match v { BarSurfaceKind::Frosted => "frosted", BarSurfaceKind::Solid => "solid", BarSurfaceKind::Win98Bevel => "win98", BarSurfaceKind::Win7Aero => "win7_aero", BarSurfaceKind::Win7Dark => "win7_dark", BarSurfaceKind::LiquidGlass => "liquid_glass", BarSurfaceKind::CaelestiaBar => "caelestia" }); }
-    if let Some(v) = o.window_chrome { kv(&mut s, "window_chrome", match v { ChromeKind::Modern => "modern", ChromeKind::Win98Bevel => "win98", ChromeKind::Win7Gloss => "win7", ChromeKind::Glass => "glass" }); }
+    if let Some(v) = o.bar_surface { kv(&mut s, "bar_surface", match v { BarSurfaceKind::Frosted => "frosted", BarSurfaceKind::Solid => "solid", BarSurfaceKind::Win98Bevel => "win98", BarSurfaceKind::WinXpLuna => "winxp_luna", BarSurfaceKind::Win7Aero => "win7_aero", BarSurfaceKind::Win7Dark => "win7_dark", BarSurfaceKind::LiquidGlass => "liquid_glass", BarSurfaceKind::CaelestiaBar => "caelestia" }); }
+    if let Some(v) = o.window_chrome { kv(&mut s, "window_chrome", match v { ChromeKind::Modern => "modern", ChromeKind::Win98Bevel => "win98", ChromeKind::WinXpLuna => "winxp_luna", ChromeKind::Win7Gloss => "win7", ChromeKind::Glass => "glass" }); }
     if let Some(v) = o.backdrop {
         match v {
             BackdropKind::None => kv(&mut s, "backdrop", "none"),
@@ -337,5 +337,15 @@ mod tests {
         assert_eq!(invalid.taskbar_apps_style, None);
         assert_eq!(invalid.start_pill_show_text, None);
         assert_eq!(invalid.start_orb_protrude, None);
+
+        let xp = UserOverrides {
+            bar_surface: Some(BarSurfaceKind::WinXpLuna),
+            window_chrome: Some(ChromeKind::WinXpLuna),
+            ..Default::default()
+        };
+        let xp_txt = serialize_overrides(&xp);
+        assert!(xp_txt.contains("bar_surface=winxp_luna"));
+        assert!(xp_txt.contains("window_chrome=winxp_luna"));
+        assert_eq!(parse_overrides(&xp_txt), xp);
     }
 }

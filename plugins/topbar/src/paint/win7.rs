@@ -1,6 +1,9 @@
 //! Windows 7 look bar backgrounds: Aero glass for Win7 and the flat dark surface for Win7 Dark.
 
 use super::*;
+use windows_sys::Win32::Graphics::GdiPlus::{
+    CompositingModeSourceCopy, GdipFillRectangleI, GdipSetCompositingMode, GdipSetSolidFillColor,
+};
 
 /// The Windows 7 look's bar background: Aero glass for the Win7 style, the flat dark surface for Win7 Dark.
 pub(crate) unsafe fn win7_layer(dc: HDC, cr: RECT) {
@@ -41,15 +44,33 @@ unsafe fn aero_layer(dc: HDC, cr: RECT) {
     }
     let p = i18n::style::bar_pal();
     let h = cr.bottom;
+    let mut g: *mut GpGraphics = null_mut();
+    let use_gp = GdipCreateFromHDC(dc, &mut g) == 0 && !g.is_null();
+    let mut br: *mut GpSolidFill = null_mut();
+    if use_gp {
+        GdipSetCompositingMode(g, CompositingModeSourceCopy);
+        GdipCreateSolidFill(0xFF00_0000, &mut br);
+    }
+    let paint_row = |x: i32, y: i32, w: i32, rh: i32, c: u32| {
+        if use_gp && !br.is_null() {
+            let argb = 0xFF00_0000 | (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255);
+            GdipSetSolidFillColor(br, argb);
+            GdipFillRectangleI(g, br as *mut GpBrush, x, y, w, rh);
+        } else {
+            fill_flat(dc, RECT { left: x, top: y, right: x + w, bottom: y + rh }, c, 0);
+        }
+    };
     // Sakura and Lagoon: the colour runs along the bar from the first glow to the second, with a bright edge to the windows
     if let i18n::style::BackdropKind::TintedGlows([a, b, _]) = i18n::style::resolved_bar().backdrop {
         let step = sc(3).max(1);
         for x in (0..cr.right).step_by(step as usize) {
             let t = x as f32 / cr.right.max(1) as f32;
-            fill(dc, RECT { left: x, top: 0, right: x + step, bottom: h }, mix(p.bg, mix(a, b, t), 0.22), 0);
+            paint_row(x, 0, step, h, mix(p.bg, mix(a, b, t), 0.22));
         }
         let edge = if at_top() { h - 2 } else { 0 };
-        fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + 2 }, mix(p.bg, p.accent, 0.75), 0);
+        paint_row(0, edge, cr.right, 2, mix(p.bg, p.accent, 0.75));
+        if !br.is_null() { GdipDeleteBrush(br as *mut GpBrush); }
+        if use_gp { GdipDeleteGraphics(g); }
         return;
     }
     let half = (h / 2).max(1);
@@ -60,14 +81,16 @@ unsafe fn aero_layer(dc: HDC, cr: RECT) {
             let t = (y - half) as f32 / (h - half).max(1) as f32;
             mix(mix(p.bg, 0, 0.22), mix(p.bg, p.text, 0.06), t * t)
         };
-        fill(dc, RECT { left: 0, top: y, right: cr.right, bottom: y + 1 }, c, 0);
+        paint_row(0, y, cr.right, 1, c);
     }
     // the hairline faces the windows
     let edge = if at_top() { h - 1 } else { 0 };
-    fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + 1 }, mix(p.line, p.text, 0.10), 0);
+    paint_row(0, edge, cr.right, 1, mix(p.line, p.text, 0.10));
     if !at_top() {
-        fill(dc, RECT { left: 0, top: 1, right: cr.right, bottom: 2 }, mix(p.bg, p.text, 0.07), 0);
+        paint_row(0, 1, cr.right, 1, mix(p.bg, p.text, 0.07));
     }
+    if !br.is_null() { GdipDeleteBrush(br as *mut GpBrush); }
+    if use_gp { GdipDeleteGraphics(g); }
 }
 
 /// The Win7 dark style's bar background, as #1422 drew it: a sleek dark surface (near-black, a faint vertical

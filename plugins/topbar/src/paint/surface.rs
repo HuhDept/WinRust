@@ -61,37 +61,20 @@ pub(super) unsafe fn bg_layer(wdc: HDC, cr: RECT) -> HDC {
         BG.set((dc, bmp, key));
     }
     match r.bar_surface {
-        BarSurfaceKind::LiquidGlass => {
-            // clear glass: DWM shows its blur where the bar is black, and draws the rim
-            fill(dc, cr, 0, 0);
-        }
-        BarSurfaceKind::Win98Bevel => {
-            if let Some(lv) = super::xp_bar::luna_variant_for(r.era_variant) {
-                super::xp_bar::paint_luna_bar_bg(dc, cr, lv);
-            } else {
-                // flat button face with the white highlight on the side that faces the windows
-                fill(dc, cr, p.bg, 0);
-                let edge = if at_top() { h - sc(2) } else { sc(1) };
-                if !vert() { fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + sc(1) }, rgb(255, 255, 255), 0); }
-            }
-        }
-        BarSurfaceKind::Win7Aero => {
-            win7::win7_layer(dc, cr);
-            super::xp_bar::paint_win7_aero_overlay(dc, cr, &r);
-        }
-        BarSurfaceKind::Win7Dark => {
-            win7::win7_layer(dc, cr);
-        }
-        BarSurfaceKind::Solid => {
-            if r.era_variant.is_some() && r.extended_palette.taskbar_bg.a < 255 {
-                super::xp_bar::paint_win8_dark_bar_bg(dc, cr, &r.extended_palette);
-            } else {
-                super::frosted::frosted_layer(dc, cr, true);
-            }
-        }
-        BarSurfaceKind::Frosted | BarSurfaceKind::CaelestiaBar => {
-            super::frosted::frosted_layer(dc, cr, flat);
-        }
+        BarSurfaceKind::LiquidGlass => fill(dc, cr, 0, 0),
+        BarSurfaceKind::WinXpLuna => super::xp_bar::paint_luna_bar_bg(dc, cr, super::xp_bar::luna_variant_for(r.era_variant).unwrap_or(i18n::materials::LunaVariant::Blue)),
+        BarSurfaceKind::Win98Bevel => if let Some(lv) = super::xp_bar::luna_variant_for(r.era_variant) {
+            super::xp_bar::paint_luna_bar_bg(dc, cr, lv);
+        } else {
+            fill(dc, cr, p.bg, 0);
+            let edge = if at_top() { h - sc(2) } else { sc(1) };
+            if !vert() { fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + sc(1) }, rgb(255, 255, 255), 0); }
+        },
+        BarSurfaceKind::Win7Aero => { win7::win7_layer(dc, cr); super::xp_bar::paint_win7_aero_overlay(dc, cr, &r); }
+        BarSurfaceKind::Win7Dark => win7::win7_layer(dc, cr),
+        BarSurfaceKind::Solid if r.era_variant.is_some() && r.extended_palette.taskbar_bg.a < 255 => super::xp_bar::paint_win8_dark_bar_bg(dc, cr, &r.extended_palette),
+        BarSurfaceKind::Solid => super::frosted::frosted_layer(dc, cr, true),
+        BarSurfaceKind::Frosted | BarSurfaceKind::CaelestiaBar => super::frosted::frosted_layer(dc, cr, flat),
     }
     dc
 }

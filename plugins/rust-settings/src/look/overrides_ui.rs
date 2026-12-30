@@ -60,10 +60,11 @@ const LAYOUT_OPTS: [BarLayoutMode; 5] = [
     BarLayoutMode::VerticalRail,
 ];
 
-const SURFACE_OPTS: [BarSurfaceKind; 7] = [
+const SURFACE_OPTS: [BarSurfaceKind; 8] = [
     BarSurfaceKind::Frosted,
     BarSurfaceKind::Solid,
     BarSurfaceKind::Win98Bevel,
+    BarSurfaceKind::WinXpLuna,
     BarSurfaceKind::Win7Aero,
     BarSurfaceKind::Win7Dark,
     BarSurfaceKind::LiquidGlass,
@@ -167,6 +168,7 @@ fn surface_name(v: BarSurfaceKind) -> &'static str {
         BarSurfaceKind::Frosted => t!("Матовая", "Frosted", es: "Esmerilada", de: "Mattiert", fr: "Dépolie", tw: "霧面", uk: "Матова"),
         BarSurfaceKind::Solid => t!("Сплошная", "Solid", es: "Plana", de: "Einfarbig", fr: "Unie", tw: "純色", uk: "Суцільна"),
         BarSurfaceKind::Win98Bevel => "Win98",
+        BarSurfaceKind::WinXpLuna => "WinXP Luna",
         BarSurfaceKind::Win7Aero => "Win7 Aero",
         BarSurfaceKind::Win7Dark => "Win7 Dark",
         BarSurfaceKind::LiquidGlass => "Liquid Glass",

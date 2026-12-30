@@ -5,11 +5,19 @@ use super::*;
 /// Fills `r` (right / bottom exclusive) in colour `c`; `rad` > 0 rounds the corners (rad = corner diameter), anti-aliased
 /// through GDI+. Plain GDI for square boxes and when GDI+ is not available.
 pub(crate) unsafe fn fill(dc: HDC, r: RECT, c: u32, rad: i32) {
+    if i18n::style::resolved_bar().bar_surface == i18n::style::BarSurfaceKind::WinXpLuna {
+        let (w, h) = (r.right - r.left, r.bottom - r.top);
+        let is_btn = rad > 0 && rad < w.min(h) && w >= sc(12) && h >= sc(12);
+        let col = if is_btn { mix(i18n::style::bar_pal().bg, rgb(255, 255, 255), 0.22) } else { c };
+        fill_flat(dc, r, col, rad);
+        if is_btn { super::xp_bar::paint_xp_hover_border(dc, r); }
+        return;
+    }
     fill_flat(dc, r, c, rad);
     winrust_common::style::finish(dc, r, c, rad);
 }
 
-unsafe fn fill_flat(dc: HDC, r: RECT, c: u32, rad: i32) {
+pub(crate) unsafe fn fill_flat(dc: HDC, r: RECT, c: u32, rad: i32) {
     let rad = if style().square() { 0 } else { rad };
     let (w, h) = ((r.right - r.left) as f32, (r.bottom - r.top) as f32);
     if w <= 0.0 || h <= 0.0 {
@@ -22,13 +30,10 @@ unsafe fn fill_flat(dc: HDC, r: RECT, c: u32, rad: i32) {
     let mut g: *mut GpGraphics = null_mut();
     if rad <= 0 || GdipCreateFromHDC(dc, &mut g) != 0 || g.is_null() {
         let b = CreateSolidBrush(c);
-        if rad <= 0 {
-            FillRect(dc, &r, b);
-        } else {
+        if rad <= 0 { FillRect(dc, &r, b); } else {
             let (ob, op) = (SelectObject(dc, b), SelectObject(dc, GetStockObject(NULL_PEN)));
             RoundRect(dc, r.left, r.top, r.right + 1, r.bottom + 1, rad, rad);
-            SelectObject(dc, ob);
-            SelectObject(dc, op);
+            SelectObject(dc, ob); SelectObject(dc, op);
         }
         DeleteObject(b);
         return;

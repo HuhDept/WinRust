@@ -25,7 +25,7 @@ impl ButtonStyle {
     pub const fn from_chrome(chrome: ChromeKind) -> Self {
         match chrome {
             ChromeKind::Win98Bevel => Self::Bevel98,
-            ChromeKind::Win7Gloss => Self::Gloss7,
+            ChromeKind::WinXpLuna | ChromeKind::Win7Gloss => Self::Gloss7,
             ChromeKind::Glass => Self::Glass,
             ChromeKind::Modern => Self::FlatFluent,
         }
