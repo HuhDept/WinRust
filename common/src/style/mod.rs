@@ -23,6 +23,7 @@ mod glass;
 mod menus;
 mod notify;
 mod overrides_codec;
+mod overrides;
 mod overrides_io;
 mod own;
 mod palette;

@@ -69,6 +69,7 @@ fn start_label(v: Option<StartMenuKind>) -> String {
         Some(StartMenuKind::WinXpCascade) => "WinXP".into(),
         Some(StartMenuKind::Mac) => "Mac".into(),
         Some(StartMenuKind::Metro) => "Metro".into(),
+        Some(StartMenuKind::Win10Hybrid) => "Win10 Hybrid".into(),
     }
 }
 
