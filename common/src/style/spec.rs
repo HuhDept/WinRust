@@ -3,7 +3,13 @@
 //! Every built-in `Style` is described as a pure `ThemePreset` over one shared set of properties.
 //! `UserOverrides` lets the user override any property on any preset: no preset may veto `Some(v)`.
 
-use super::{Pal, Side, Style, color::ExtendedPalette, sys_ctx::MaterialTier, typography::TypeScale};
+use super::{
+    Pal, Side, Style,
+    color::{AeroBalances, ExtendedPalette},
+    era_variants::EraVariant,
+    sys_ctx::MaterialTier,
+    typography::TypeScale,
+};
 use crate::{motion::MotionPolicy, ui_metrics::GeometrySpec};
 
 /// How a preset sources its base colours before user custom-colour overrides are applied.
@@ -209,6 +215,8 @@ pub struct UserOverrides {
     pub use_native_window_frame: Option<bool>,
     /// Optional explicit material tier (`None` = automatic from `SystemThemeContext`).
     pub material_tier: Option<MaterialTier>,
+    /// Optional historical Windows era sub-variant override.
+    pub era_variant: Option<EraVariant>,
 }
 
 impl UserOverrides {
@@ -270,4 +278,7 @@ pub struct ResolvedTheme {
     pub island_dashboard: bool,
     pub use_native_window_frame: bool,
     pub material_tier: Option<MaterialTier>,
+    pub era_variant: Option<EraVariant>,
+    pub aero_balances: Option<AeroBalances>,
+    pub aero_text_glow_dip: u16,
 }

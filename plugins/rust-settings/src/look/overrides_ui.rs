@@ -273,13 +273,16 @@ pub(crate) fn sync_reset_row() -> bool {
 
 pub(crate) fn rows() -> Vec<Row> {
     let reset_status = reset_status_label();
-    vec![
+    let mut rows = vec![
         Row::Header(t!("Настройка пресета", "Preset overrides", es: "Personalización del preset", de: "Vorlagen-Anpassungen", fr: "Personnalisation du préréglage", tw: "預設覆寫", uk: "Налаштування пресету").into()),
         Row::Cycle(t!("Расположение инструментов", "Tools placement", es: "Posición de herramientas", de: "Werkzeugposition", fr: "Position des outils", tw: "工具位置", uk: "Розташування інструментів").into(), tools_value, Op::PresetOverride(ToolsPlacement)),
         Row::Cycle(t!("Стиль меню «Пуск»", "Start menu style", es: "Estilo de Menú Inicio", de: "Startmenü-Stil", fr: "Style du menu Démarrer", tw: "開始功能表樣式", uk: "Стиль меню «Пуск»").into(), start_value, Op::PresetOverride(StartMenu)),
         Row::Cycle(t!("Кнопка «Пуск»", "Start button", es: "Botón Inicio", de: "Start-Schaltfläche", fr: "Bouton Démarrer", tw: "開始按鈕", uk: "Кнопка «Пуск»").into(), start_logo_value, Op::PresetOverride(StartLogo)),
         Row::Cycle(t!("Режим панели задач", "Taskbar layout mode", es: "Modo de barra", de: "Taskleisten-Modus", fr: "Mode de la barre", tw: "工作列版面模式", uk: "Режим панелі завдань").into(), layout_value, Op::PresetOverride(BarLayout)),
         Row::Cycle(t!("Поверхность панели задач", "Taskbar surface", es: "Superficie de barra", de: "Taskleisten-Oberfläche", fr: "Surface de la barre", tw: "工作列外觀材質", uk: "Поверхня панелі завдань").into(), surface_value, Op::PresetOverride(BarSurface)),
+    ];
+    rows.extend(super::era_variants_ui::rows());
+    rows.extend([
         Row::Hint(
             Box::new(Row::Switch(
                 t!("Сохранять настройки при смене темы", "Keep customizations when switching themes", es: "Mantener personalizaciones al cambiar de tema", de: "Anpassungen beim Themenwechsel behalten", fr: "Conserver les personnalisations au changement de thème", tw: "切換佈景主題時保留自訂設定", uk: "Зберігати налаштування при зміні теми").into(),
@@ -293,7 +296,8 @@ pub(crate) fn rows() -> Vec<Row> {
             reset_status.into(),
             Cmd::ResetToPreset,
         ),
-    ]
+    ]);
+    rows
 }
 
 #[cfg(test)]

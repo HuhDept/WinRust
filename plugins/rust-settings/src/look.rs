@@ -7,6 +7,7 @@ use winrust_common::style::{self as st, ALL, AUTOHIDES, CORNERS, ICON_SIZES, OPA
 mod appearance;
 pub(crate) mod caelestia;
 pub(crate) mod colors;
+pub(crate) mod era_variants_ui;
 pub(crate) mod overrides_ui;
 pub(crate) use appearance::{Appearance, appearance_rows};
 

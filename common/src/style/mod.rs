@@ -16,6 +16,7 @@ mod classic;
 pub mod color;
 mod corners;
 mod dwm;
+pub mod era_variants;
 mod font_probe;
 mod fonts;
 mod glass;
@@ -58,6 +59,7 @@ pub use color::{
 };
 pub use corners::{CORNERS, Corners, corners, try_set_corners};
 pub use dwm::{dark_title_bar_attr, set_dark_title_bar};
+pub use era_variants::{ClassicEra, ClassicEraProfile, EraVariant, profile_for_variant};
 pub use font_probe::icon_face_for;
 pub use fonts::{
     custom_ui_font, icon_face, load_private_fonts, mac_face, sans_face,
@@ -87,7 +89,7 @@ pub use palette::{
     reset_custom, rgb, set_custom_color, try_reset_custom, try_set_custom_color,
 };
 pub use presets::preset_for;
-pub use resolve::{ResolveContext, is_overridden, resolve, resolve_with_ctx, switch_preset_overrides};
+pub use resolve::{ResolveContext, is_overridden, project_bar_palette, resolve, resolve_with_ctx, switch_preset_overrides};
 pub use screens::{Parts, ScreenDock, bar_screens, lend, save_screen_dock, screen_dock, screen_docks, shared_cfg, shared_parts};
 pub use spec::{
     BackdropKind, BarLayoutMode, BarLayoutSpec, BarSurfaceKind, CardAnchor, ChromeKind, ChromeSpec,
@@ -132,9 +134,15 @@ pub enum Style {
     Sakura,   // blush pink, light, with soft glows
     Lagoon,   // deep turquoise, dark, with soft glows
     Caelestia,  // a side bar on the left inside a rounded screen frame, coloured from the wallpaper
+    WinXpClassic,
+    Win7Classic,
+    Win8Classic,
+    Win81Classic,
+    Win10Classic,
+    Win11Classic,
 }
 
-pub const ALL: [Style; 15] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7, Style::Win7Dark, Style::Win11Light, Style::Win11Dark, Style::Mac, Style::Sakura, Style::Lagoon, Style::Caelestia];
+pub const ALL: [Style; 21] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7, Style::Win7Dark, Style::Win11Light, Style::Win11Dark, Style::Mac, Style::Sakura, Style::Lagoon, Style::Caelestia, Style::WinXpClassic, Style::Win7Classic, Style::Win8Classic, Style::Win81Classic, Style::Win10Classic, Style::Win11Classic];
 
 impl Style {
     pub fn name(self) -> &'static str {
@@ -154,6 +162,12 @@ impl Style {
             Style::Win11Light => "win11-light",
             Style::Win11Dark => "win11-dark",
             Style::Mac => "oxid",
+            Style::WinXpClassic => "winxp-classic",
+            Style::Win7Classic => "win7-classic",
+            Style::Win8Classic => "win8-classic",
+            Style::Win81Classic => "win81-classic",
+            Style::Win10Classic => "win10-classic",
+            Style::Win11Classic => "win11-classic",
         }
     }
     /// The name the user sees.
@@ -174,6 +188,12 @@ impl Style {
             Style::Caelestia => "Caelestia",
             Style::Sakura => crate::t!("Сакура", "Sakura", ar: "ساكورا", ja: "さくら", pt: "Sakura", zh: "樱花", es: "Sakura", tw: "櫻花", uk: "Сакура", fr: "Sakura", de: "Sakura", tr: "Sakura", ko: "벚꽃", pl: "Sakura"),
             Style::Lagoon => crate::t!("Лагуна", "Lagoon", ar: "لاغون", ja: "ラグーン", pt: "Lagoa", zh: "泻湖", es: "Laguna", tw: "潟湖", uk: "Лагуна", fr: "Lagon", de: "Lagune", tr: "Lagün", ko: "라군", pl: "Laguna"),
+            Style::WinXpClassic => "Windows XP (Classic)",
+            Style::Win7Classic => "Windows 7 (Classic)",
+            Style::Win8Classic => "Windows 8 (Classic)",
+            Style::Win81Classic => "Windows 8.1 (Classic)",
+            Style::Win10Classic => "Windows 10 (Classic)",
+            Style::Win11Classic => "Windows 11 (Classic)",
         }
     }
     /// Unknown or empty text (no file yet, a hand edit) is the normal style.
@@ -211,9 +231,32 @@ impl Style {
             _ => None,
         }
     }
+    /// Returns the classic Windows visual era when this style is one of the 6 Classic presets.
+    pub const fn classic_era(self) -> Option<ClassicEra> {
+        match self {
+            Style::WinXpClassic => Some(ClassicEra::WinXp),
+            Style::Win7Classic => Some(ClassicEra::Win7),
+            Style::Win8Classic => Some(ClassicEra::Win8),
+            Style::Win81Classic => Some(ClassicEra::Win81),
+            Style::Win10Classic => Some(ClassicEra::Win10),
+            Style::Win11Classic => Some(ClassicEra::Win11),
+            _ => None,
+        }
+    }
     /// Dark text on a light background.
     pub fn light(self) -> bool {
-        matches!(self, Style::Road | Style::Win98 | Style::Win11Light | Style::Sakura) || (self == Style::Mac && mac_light()) || (self == Style::Caelestia && scheme::light())
+        matches!(
+            self,
+            Style::Road
+                | Style::Win98
+                | Style::Win11Light
+                | Style::Sakura
+                | Style::WinXpClassic
+                | Style::Win7Classic
+                | Style::Win8Classic
+                | Style::Win81Classic
+                | Style::Win11Classic
+        ) || (self == Style::Mac && mac_light()) || (self == Style::Caelestia && scheme::light())
     }
 }
 

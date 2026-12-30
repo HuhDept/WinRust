@@ -102,7 +102,7 @@ pub(super) fn active_override_count(ov: &UserOverrides, has_custom_colors: bool)
         label_combine, search_mode, align_left, start_left, floating, float_over_fullscreen,
         dock_reserves_space, gear_on_bar, show_desktop_sliver, start_mode, start_logo,
         show_favorites, show_recent, show_links, show_vpn_tile, dock_shelf, desktop_frame,
-        island_dashboard
+        island_dashboard, use_native_window_frame, material_tier, era_variant
     );
     if has_custom_colors && ov.custom_colors.is_none() { n += 1; }
     n
