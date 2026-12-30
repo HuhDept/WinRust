@@ -45,6 +45,9 @@ pub(crate) fn vert_clock_h() -> i32 {
     if winrust_common::style::caelestia() {
         return sc(58); // calendar icon over hours over minutes
     }
+    if super::side_clock_big::big_side_clock() {
+        return sc(super::side_clock_big::big_clock_height(pct));
+    }
     if settings::clock_format::one_line() && !side_titles() {
         return unsafe { super::side_clock_rot::rot_clock_h() };
     }
@@ -245,6 +248,9 @@ pub(crate) unsafe fn fit_vert_line(dc: HDC, base_font: HFONT, s: &str, extra_fal
 
 /// Paints the stacked vertical-bar clock (time, date, optional week line) inside `cb` without clipping or ellipsis.
 pub(crate) unsafe fn paint_vert_clock(dc: HDC, cb: RECT, f_bold: HFONT, f_small: HFONT) {
+    if super::side_clock_big::big_side_clock() && super::side_clock_big::paint_big_clock(dc, cb, f_bold) {
+        return;
+    }
     // "One line" on a narrow side bar: turn the whole line along the bar instead of trying to fit it across.
     if !side_titles() && settings::clock_format::one_line() {
         super::side_clock_rot::paint_rot_clock(dc, cb, f_bold);
