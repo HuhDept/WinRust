@@ -49,6 +49,7 @@ pub(crate) unsafe fn apply_style_change(hwnd: HWND) {
     tray_grid::invalidate();
     cleanup_inactive_style();
     clear_clock_prefs();
+    widgets::clear_slots();
     reload_icons();
     relook(true);
     crate::frame::sync(); // start the Caelestia frame as soon as the style changes

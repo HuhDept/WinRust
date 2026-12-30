@@ -33,7 +33,7 @@ pub(crate) use draw::{decode_island_opacity, encode_island_opacity};
 pub(crate) use feed::{brightness, keys, language, remind, update};
 use feed::{covered, poll_media, vol_glyph};
 use gfx::*;
-pub(crate) use gfx::gp_rounded;
+pub(crate) use gfx::{gp_rounded, island_font_pct, mod_font};
 use layout::*;
 pub(crate) use layout::{alerting, alerts_enabled, hud_on, preview_size, SIZES};
 use layout::hit;

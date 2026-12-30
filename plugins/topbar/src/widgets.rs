@@ -51,7 +51,7 @@ pub(crate) fn island_compact_logical_width() -> f32 {
     }
     let scale = display_scale().max(0.5);
     unsafe {
-        let [_, f_small, _, _] = bar_fonts();
+        let f_small = crate::island::mod_font(1.0);
         let dc = CreateCompatibleDC(null_mut());
         let mut w_px = 0i32;
         for (i, line) in lines.iter().enumerate() {
@@ -62,7 +62,7 @@ pub(crate) fn island_compact_logical_width() -> f32 {
         }
         DeleteDC(dc);
         // 68 logical px for clock + left/right padding + measured mod pills
-        (68.0 + w_px as f32 / scale + 14.0).clamp(220.0, 660.0)
+        (68.0 + w_px as f32 / scale + 14.0).clamp(220.0, 680.0)
     }
 }
 use net::{NetUnit, Rates, format_rate, net_octets, rates};

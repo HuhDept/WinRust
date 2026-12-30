@@ -34,6 +34,7 @@ pub(crate) enum FieldKind {
     Enum(Vec<String>),
     Int(i64, i64),
     Color,
+    Font,
     Text,
 }
 
@@ -247,6 +248,7 @@ fn hits() -> Vec<((i32, i32, i32, i32), Hit)> {
                 v.push(((r.2 - 150, r.1 + 9, r.2 - 122, r.3 - 9), Hit::Swatch(k)));
                 v.push(((r.2 - 116, r.1 + 7, r.2 - 12, r.3 - 7), Hit::RowControl(k)));
             }
+            FieldKind::Font => v.push(((r.2 - 196, r.1 + 7, r.2 - 12, r.3 - 7), Hit::RowControl(k))),
             FieldKind::Text => v.push(((r.2 - 168, r.1 + 7, r.2 - 12, r.3 - 7), Hit::RowControl(k))),
         }
     }
@@ -305,6 +307,12 @@ const TOPBAR_OPT_KEYS: [(&str, &str, &str); 3] = [
     ("__topbar_show_island_open", "Show in Dynamic Island (expanded)", "topbar-no-island-mod-expanded.txt"),
 ];
 
+const GLOBAL_FONT_KEY: &str = "__global_ui_font";
+const TOPBAR_FONT_PCT_KEYS: [(&str, &str, &str); 2] = [
+    ("__topbar_font_pct", "Taskbar font size (%)", "topbar-font-percent.txt"),
+    ("__island_font_pct", "Dynamic Island font size (%)", "topbar-island-font-percent.txt"),
+];
+
 fn appdata_opt_path(file: &str) -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join(file))
 }
@@ -326,14 +334,57 @@ fn write_topbar_show_opt(file: &str, show: bool) {
     }
 }
 
-unsafe fn notify_topbar_reload() {
+fn read_topbar_pct_opt(file: &str) -> u32 {
+    let v = appdata_opt_path(file)
+        .and_then(|p| fs::read_to_string(p).ok())
+        .and_then(|s| s.trim().parse::<u32>().ok())
+        .unwrap_or(0);
+    if v == 0 { 100 } else { v.clamp(70, 180) }
+}
+
+fn write_topbar_pct_opt(file: &str, pct: u32) {
+    let Some(p) = appdata_opt_path(file) else { return };
+    let v = pct.clamp(70, 180);
+    if v == 100 {
+        let _ = fs::remove_file(p);
+    } else {
+        let _ = fs::write(p, v.to_string());
+    }
+}
+
+unsafe fn pick_global_font(owner: HWND, current: &str) -> Option<String> {
+    use windows_sys::Win32::{
+        Graphics::Gdi::LOGFONTW,
+        UI::Controls::Dialogs::{CF_INITTOLOGFONTSTRUCT, CF_SCREENFONTS, CHOOSEFONTW, ChooseFontW},
+    };
+    let mut lf: LOGFONTW = zeroed();
+    lf.lfHeight = -16;
+    lf.lfWeight = 400;
+    let seed = if current.is_empty() || current.eq_ignore_ascii_case("Default") { ui_face() } else { current };
+    for (dst, src) in lf.lfFaceName.iter_mut().zip(seed.encode_utf16()) {
+        *dst = src;
+    }
+    let mut cf: CHOOSEFONTW = zeroed();
+    cf.lStructSize = size_of::<CHOOSEFONTW>() as u32;
+    cf.hwndOwner = owner;
+    cf.lpLogFont = &mut lf;
+    cf.Flags = CF_SCREENFONTS | CF_INITTOLOGFONTSTRUCT;
+    if ChooseFontW(&mut cf) == 0 {
+        return None;
+    }
+    let end = lf.lfFaceName.iter().position(|&c| c == 0).unwrap_or(lf.lfFaceName.len());
+    let name = String::from_utf16_lossy(&lf.lfFaceName[..end]).trim().to_string();
+    (!name.is_empty()).then_some(name)
+}
+
+unsafe fn notify_topbar_reload(hint: usize) {
     let hw = FindWindowW(wide("topbar").as_ptr(), null());
     if hw.is_null() {
         return;
     }
     let msg = RegisterWindowMessageW(wide("WinRustReloadBarOpts").as_ptr());
     if msg != 0 {
-        PostMessageW(hw, msg, 0, 0);
+        PostMessageW(hw, msg, hint, 0);
     }
 }
 
@@ -350,6 +401,20 @@ pub unsafe fn open(main: HWND, ctx: &script::Ctx) {
             label: label.to_string(),
             kind: FieldKind::Bool,
             value: if read_topbar_show_opt(opt_file) { "true" } else { "false" }.into(),
+        });
+    }
+    rows.push(RowItem {
+        key: GLOBAL_FONT_KEY.to_string(),
+        label: "Global UI font (right-click resets)".to_string(),
+        kind: FieldKind::Font,
+        value: winrust_common::style::custom_ui_font().unwrap_or_else(|| "Default".to_string()),
+    });
+    for (key, label, opt_file) in TOPBAR_FONT_PCT_KEYS {
+        rows.push(RowItem {
+            key: key.to_string(),
+            label: label.to_string(),
+            kind: FieldKind::Int(70, 180),
+            value: read_topbar_pct_opt(opt_file).to_string(),
         });
     }
     let mod_rows = load_rows(&rhai_src, &ini_src);
@@ -449,13 +514,27 @@ unsafe fn restyle(h: HWND) {
 }
 
 unsafe fn save_and_reload() {
-    let (ini, rows, main) = ms(|s| (s.ini_path.clone(), s.rows.clone(), s.main as HWND));
+    let (ini, rows, main, hw) = ms(|s| (s.ini_path.clone(), s.rows.clone(), s.main as HWND, s.hwnd as HWND));
     let mut topbar_changed = false;
+    let mut font_changed = false;
     let mut mod_rows = Vec::new();
     for r in &rows {
         if let Some((_, _, opt_file)) = TOPBAR_OPT_KEYS.iter().find(|(k, _, _)| *k == r.key) {
             let show = r.value.trim().eq_ignore_ascii_case("true");
             write_topbar_show_opt(opt_file, show);
+            topbar_changed = true;
+        } else if r.key == GLOBAL_FONT_KEY {
+            let face = if r.value.trim().is_empty() || r.value.trim().eq_ignore_ascii_case("Default") { "" } else { r.value.trim() };
+            let cur = winrust_common::style::custom_ui_font().unwrap_or_default();
+            if cur != face {
+                let _ = winrust_common::style::set_custom_ui_font(face);
+                winrust_common::style::reload();
+                font_changed = true;
+                topbar_changed = true;
+            }
+        } else if let Some((_, _, opt_file)) = TOPBAR_FONT_PCT_KEYS.iter().find(|(k, _, _)| *k == r.key) {
+            let pct = r.value.trim().parse::<u32>().unwrap_or(100).clamp(70, 180);
+            write_topbar_pct_opt(opt_file, pct);
             topbar_changed = true;
         } else {
             mod_rows.push(r.clone());
@@ -478,8 +557,11 @@ unsafe fn save_and_reload() {
         st(|s| s.scripts.clear());
         load_mods(main);
     }
+    if font_changed && !hw.is_null() && IsWindow(hw) != 0 {
+        restyle(hw);
+    }
     if topbar_changed {
-        notify_topbar_reload();
+        notify_topbar_reload(if font_changed { 2 } else { 0 });
     }
 }
 
@@ -563,6 +645,11 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
                 rr(g, sr, 7, sw);
                 rr(g, tr, 8, if editing == Some(k) { mix(bg, acc, 0.22) } else { mix(bg, line, 0.4) });
             }
+            FieldKind::Font => {
+                let br = (r.2 - 196, r.1 + 7, r.2 - 12, r.3 - 7);
+                let hot = hover == Some(Hit::RowControl(k));
+                rr(g, br, 8, if hot { mix(card_bg, acc, 0.28) } else { mix(card_bg, txt, 0.1) });
+            }
             FieldKind::Text => {
                 let tr = (r.2 - 168, r.1 + 7, r.2 - 12, r.3 - 7);
                 rr(g, tr, 8, if editing == Some(k) { mix(bg, acc, 0.22) } else { mix(bg, line, 0.4) });
@@ -580,7 +667,7 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
         if r.3 < LIST_TOP - 2 || r.1 > WH - FOOT_H {
             continue;
         }
-        let label_r = if row.key == "palette" { r.2 - 236 } else { r.2 - 178 };
+        let label_r = if row.key == "palette" { r.2 - 236 } else if matches!(row.kind, FieldKind::Font) { r.2 - 206 } else { r.2 - 178 };
         text(dc, fonts[F_BODY], txt, rect((r.0 + 14, r.1, label_r, r.3)), &row.label, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
         match &row.kind {
             FieldKind::Bool => {}
@@ -601,6 +688,11 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
                 let tr = (r.2 - 116, r.1 + 7, r.2 - 12, r.3 - 7);
                 let disp = if editing == Some(k) { format!("{}|", row.value) } else { row.value.clone() };
                 text(dc, fonts[F_SMALL], txt, rect(tr), &disp, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+            }
+            FieldKind::Font => {
+                let br = (r.2 - 196, r.1 + 7, r.2 - 12, r.3 - 7);
+                let disp = if row.value.trim().is_empty() { "Default".to_string() } else { row.value.clone() };
+                text(dc, fonts[F_BOLD], txt, rect((br.0 + 8, br.1, br.2 - 8, br.3)), &disp, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_END_ELLIPSIS);
             }
             FieldKind::Text => {
                 let tr = (r.2 - 168, r.1 + 7, r.2 - 12, r.3 - 7);
@@ -650,6 +742,31 @@ unsafe fn handle_click(h: HWND, hit: Option<Hit>, right: bool) {
             InvalidateRect(h, null(), 0);
         }
         Some(Hit::RowControl(k)) => {
+            let is_font = ms(|s| s.rows.get(k).is_some_and(|r| matches!(r.kind, FieldKind::Font)));
+            if is_font {
+                if right {
+                    ms(|s| {
+                        if let Some(row) = s.rows.get_mut(k) {
+                            row.value = "Default".to_string();
+                            s.editing = None;
+                            s.dirty = true;
+                        }
+                    });
+                } else {
+                    let cur = ms(|s| s.rows.get(k).map(|r| r.value.clone()).unwrap_or_default());
+                    if let Some(picked) = pick_global_font(h, &cur) {
+                        ms(|s| {
+                            if let Some(row) = s.rows.get_mut(k) {
+                                row.value = picked;
+                                s.editing = None;
+                                s.dirty = true;
+                            }
+                        });
+                    }
+                }
+                InvalidateRect(h, null(), 0);
+                return;
+            }
             ms(|s| {
                 let Some(row) = s.rows.get_mut(k) else { return };
                 match &row.kind {
@@ -669,6 +786,7 @@ unsafe fn handle_click(h: HWND, hit: Option<Hit>, right: bool) {
                     FieldKind::Int(_, _) | FieldKind::Color | FieldKind::Text => {
                         s.editing = Some(k);
                     }
+                    FieldKind::Font => {}
                 }
             });
             InvalidateRect(h, null(), 0);
