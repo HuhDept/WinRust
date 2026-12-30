@@ -31,12 +31,6 @@ pub(super) fn subtle_hover() -> u32 {
     if style().light() { mix(pal().bg, pal().dim, 0.09) } else { mix(pal().bg, pal().text, 0.06) }
 }
 
-pub(super) fn accent_argb(alpha: u32) -> u32 {
-    let ac = pal().accent;
-    let rgb = (ac & 255) << 16 | (ac & 0xFF00) | (ac >> 16 & 255);
-    (alpha << 24) | rgb
-}
-
 pub(super) unsafe fn draw_stack_on_outline(dc: HDC, target_rc: RECT) {
     fill_outline_alpha(dc, inset(target_rc, sc(4)), accent_argb(0x26), accent_argb(0xCC), sc(2).max(1) as f32, sc(8));
 }

@@ -49,6 +49,22 @@ pub(super) fn inset(rc: RECT, d: i32) -> RECT {
     RECT { left: rc.left + d, top: rc.top + d, right: rc.right - d, bottom: rc.bottom - d }
 }
 
+/// `alpha` with the accent colour as a GDI+ ARGB value (for [`fill_alpha`]).
+pub(super) fn accent_argb(alpha: u32) -> u32 {
+    let ac = pal().accent;
+    let rgb = (ac & 255) << 16 | (ac & 0xFF00) | (ac >> 16 & 255);
+    (alpha << 24) | rgb
+}
+
+/// Fills a rounded translucent accent highlight behind a selected text range, clamped horizontally to `bounds`.
+pub(super) unsafe fn fill_selection(dc: HDC, rc: RECT, bounds: RECT) {
+    let left = rc.left.max(bounds.left);
+    let right = rc.right.min(bounds.right);
+    if left < right && rc.top < rc.bottom {
+        fill_alpha(dc, RECT { left, top: rc.top, right, bottom: rc.bottom }, accent_argb(0x48), sc(4));
+    }
+}
+
 /// Fills a rounded rect with a semi-transparent ARGB colour through GDI+ (used for overlays and drag highlights).
 pub(super) unsafe fn fill_alpha(dc: HDC, rc: RECT, argb: u32, rad: i32) {
     fill_outline_alpha(dc, rc, argb, 0, 0.0, rad);
