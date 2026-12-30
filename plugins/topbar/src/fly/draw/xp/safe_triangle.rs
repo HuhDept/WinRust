@@ -10,6 +10,7 @@ use winrust_common::ui_metrics::{PhysPoint, PhysRect};
 pub const MAX_CASCADE_DEPTH: usize = 5;
 
 /// Default hover delay before switching siblings while moving diagonally toward a submenu.
+#[cfg(test)]
 pub const DEFAULT_HOVER_DELAY_MS: u32 = 400;
 
 /// Virtual-key codes used by the pure keyboard handler (matching Win32 `VK_*` constants).
