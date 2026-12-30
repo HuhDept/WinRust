@@ -222,9 +222,7 @@ pub(super) fn run() {
         // them as caption stubs on the desktop. Becoming that window (what explorer's taskbar does) makes them hide properly
         // and gets us HSHELL_GETMINRECT. Only when explorer's taskbar is absent: with it running its own registration stays.
         if matches!(tray_state(), winrust_common::settings::ShellTray::NotFound) {
-            if let Some(f) = GetProcAddress(GetModuleHandleW(wide("user32.dll").as_ptr()), b"SetTaskmanWindow\0".as_ptr()) {
-                std::mem::transmute::<_, unsafe extern "system" fn(HWND) -> i32>(f)(hwnd);
-            }
+            claim_taskman(hwnd);
         }
         // window events for the shell (minimize target, HSHELL_FLASH): also next to explorer, whose taskbar we hide
         RegisterShellHookWindow(hwnd);
@@ -305,16 +303,41 @@ fn needs_arw_hide(arrange: i32) -> bool {
     (arrange & ARW_HIDE) == 0
 }
 
-/// Without explorer nobody hides minimized windows: they sit as small caption stubs at the bottom left of the screen.
-/// ARW_HIDE moves them off screen (this session only: fWinIni 0 does not touch the saved setting).
-pub(crate) unsafe fn ensure_hide_minimized() {
-    let mut mm: MINIMIZEDMETRICS = zeroed();
-    mm.cbSize = size_of::<MINIMIZEDMETRICS>() as u32;
-    if SystemParametersInfoW(SPI_GETMINIMIZEDMETRICS, mm.cbSize, &mut mm as *mut _ as *mut _, 0) != 0
-        && needs_arw_hide(mm.iArrange)
-    {
-        mm.iArrange |= ARW_HIDE;
-        SystemParametersInfoW(SPI_SETMINIMIZEDMETRICS, mm.cbSize, &mut mm as *mut _ as *mut _, 0);
+/// Sets ARW_HIDE for this session (fWinIni = 0) when missing so minimized windows hide off-screen without Explorer.
+pub(super) fn ensure_hide_minimized() {
+    unsafe {
+        let mut mm: MINIMIZEDMETRICS = zeroed();
+        mm.cbSize = size_of::<MINIMIZEDMETRICS>() as u32;
+        if SystemParametersInfoW(SPI_GETMINIMIZEDMETRICS, mm.cbSize, &mut mm as *mut _ as *mut _, 0) != 0
+            && needs_arw_hide(mm.iArrange)
+        {
+            mm.iArrange |= ARW_HIDE;
+            SystemParametersInfoW(SPI_SETMINIMIZEDMETRICS, mm.cbSize, &mut mm as *mut _ as *mut _, 0);
+        }
+    }
+}
+
+/// Registers `hwnd` as the shell taskman window so Windows hides minimized windows and sends HSHELL_GETMINRECT.
+pub(super) fn claim_taskman(hwnd: HWND) {
+    unsafe {
+        if let Some(f) = GetProcAddress(GetModuleHandleW(wide("user32.dll").as_ptr()), b"SetTaskmanWindow\0".as_ptr()) {
+            std::mem::transmute::<_, unsafe extern "system" fn(HWND) -> i32>(f)(hwnd);
+        }
+    }
+}
+
+pub(super) fn is_window_metrics_change(wp: WPARAM, lp: LPARAM) -> bool {
+    if wp == SPI_SETMINIMIZEDMETRICS as usize {
+        return true;
+    }
+    if wp != 0 || lp == 0 {
+        return false;
+    }
+    unsafe {
+        let mut len = 0usize;
+        let ptr = lp as *const u16;
+        while len < 32 && *ptr.add(len) != 0 { len += 1; }
+        String::from_utf16_lossy(std::slice::from_raw_parts(ptr, len)).eq_ignore_ascii_case("WindowMetrics")
     }
 }
 
