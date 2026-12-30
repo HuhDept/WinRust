@@ -34,6 +34,7 @@ pub(crate) unsafe fn paint(h: HWND) {
         purge: purge_view(s),
         run: s.run,
         recent: s.recent,
+        filter: filter::row(s),
     });
     let mut ps: PAINTSTRUCT = zeroed();
     let dc = BeginPaint(h, &mut ps);
@@ -100,7 +101,8 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
     fill(dc, 0, 0, w, hgt, c_bg());
 
     let top = if v.history.is_empty() { 0 } else { p(editor::HISTORY_H) };
-    let (rows_top, row_h) = (top + p(INPUT_H + PAD), ROW_H as f32 * s);
+    let head = top + p(INPUT_H) + if v.filter.is_empty() { 0 } else { p(filter::ROW) }; // the text, and the types under it
+    let (rows_top, row_h) = (head + p(PAD), ROW_H as f32 * s);
     let nrows = v.rows.len();
 
     // anti-aliased shapes first, then text on top
@@ -187,8 +189,9 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
         fill(dc, p(58), mid - p(13), p(58) + p(2), mid + p(13), c_accent());
     }
 
+    filter::draw(dc, w, v);
     if !v.text.is_empty() || v.purge.is_some() || nrows > 0 {
-        fill(dc, p(PAD + 6), top+p(INPUT_H) - 1, w - p(PAD + 6), top+p(INPUT_H), c_border()); // separator
+        fill(dc, p(PAD + 6), head - 1, w - p(PAD + 6), head, c_border()); // separator
     }
     if let Some(pv) = &v.purge {
         return draw_purge(dc, w, v, pv);

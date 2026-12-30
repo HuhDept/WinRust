@@ -1,5 +1,5 @@
 use crate::*;
-use winrust_common::search::{is_wildcard, rank_text, wildcard_match};
+use winrust_common::search::{has_type, is_wildcard, rank_text, types_of, wildcard_match};
 
 mod folders;
 use folders::Folders;
@@ -104,10 +104,11 @@ pub(crate) fn query(idx: &Index, drive: char, terms: &[String], rules: &[Exclude
 }
 
 /// The terms that can change the answer: one that repeats or is part of another says nothing new. A request of two
-/// thousand times "a" kept every other search waiting for 15 seconds. The first stays, the ranking goes by it.
+/// thousand times "a" kept every other search waiting for 15 seconds. The first stays, the ranking goes by it. The letters of
+/// `ext:` and its types are in no name.
 fn needed(terms: &[String]) -> Vec<String> {
     let implied = |i: usize, t: &String| terms.iter().enumerate().any(|(j, o)| {
-        j != i && if o == t { j < i } else { !t.contains(['*', '?']) && o.trim_start_matches('*').contains(t.as_str()) }
+        j != i && if o == t { j < i } else { !t.contains(['*', '?']) && types_of(o).is_none() && o.trim_start_matches('*').contains(t.as_str()) }
     });
     terms.iter().enumerate().filter(|(i, t)| *i == 0 || !implied(*i, t)).map(|(_, t)| t.clone()).collect()
 }
@@ -116,12 +117,13 @@ fn needed(terms: &[String]) -> Vec<String> {
 /// gives disjoint pages even when the parallel scan returns the same candidates in a different order.
 pub(crate) fn query_page(idx: &Index, drive: char, terms: &[String], rules: &[Exclude], offset: usize) -> (Vec<String>, usize) {
     let terms = needed(terms);
-    let rank_by = rank_text(&terms[0]);
-    let (wild, plain): (Vec<&String>, Vec<&String>) = terms.iter().partition(|t| is_wildcard(t));
+    let types: Vec<&str> = terms.iter().filter_map(|t| types_of(t)).collect();
+    let (wild, plain): (Vec<&String>, Vec<&String>) = terms.iter().filter(|t| types_of(t).is_none()).partition(|t| is_wildcard(t));
+    let rank_by = terms.iter().find(|t| types_of(t).is_none()).map_or("", |t| rank_text(t));
     let folders = Folders::new(idx, drive, "", rules);
     // Launchable entries are candidates first so a name-length cut cannot drop them behind data files or folders.
     let mut hits: Vec<(u8, u8, usize, u32)> = idx.par_filter_map(|rec, n| {
-        if !plain.iter().all(|t| term_matches(n, t)) || !wild.iter().all(|t| wildcard_match(n, t)) || (!rules.is_empty() && !folders.shows(rec)) {
+        if !types.iter().all(|t| has_type(n, t)) || !plain.iter().all(|t| term_matches(n, t)) || !wild.iter().all(|t| wildcard_match(n, t)) || (!rules.is_empty() && !folders.shows(rec)) {
             return None;
         }
         let (launch, rank, stem) = hit_key(n, rank_by);
@@ -247,6 +249,31 @@ mod hit_key_tests {
         }
         assert_eq!(find("report*.pdf", "old"), ["Report.PDF", "report 2024.pdf"]);
         assert_eq!(find("report*.pdf", "ol?"), find("report*.pdf", ""), "exclusions are whole names");
+    }
+
+    #[test]
+    fn types_in_a_search_leave_only_those_files() {
+        let mut idx = Index::new();
+        for (i, n) in ["report.xlsx", "Report 2.XLS", "report.docx", "report.xlsx.zip", "my report.pdf", "xlsx", "report.xlsx.lnk", "Bericht.pdf"].iter().enumerate() {
+            idx.insert(i as u64 + 1, 0, n);
+        }
+        let find = |q: &str| -> Vec<String> {
+            let terms: Vec<String> = q.split_whitespace().map(str::to_lowercase).collect();
+            query(&idx, 'C', &terms, &[]).0.into_iter().map(|p| p[3..].to_string()).collect()
+        };
+        for (q, want) in [
+            ("report ext:xlsx", &["report.xlsx"][..]),
+            ("report ext:xls,xlsx", &["report.xlsx", "Report 2.XLS"]),
+            ("ext:xls,xlsx,pdf report", &["report.xlsx", "Report 2.XLS", "my report.pdf"]), // ranked by the word, not by the types
+            ("report EXT:.PDF", &["my report.pdf"]),
+            ("ext:pdf", &["Bericht.pdf", "my report.pdf"]),
+            ("report pdf ext:xls,pdf", &["my report.pdf"]), // the types say nothing about the name: "pdf" still has to be in it
+            ("report ext:pdf ext:xls", &[]),
+            ("rep*.x* ext:xlsx", &["report.xlsx"]),
+        ] {
+            assert_eq!(find(q), want, "{q}");
+        }
+        assert_eq!(find("report ext:"), find("report"), "nothing asked for yet");
     }
 
     fn lowered(name: &str, t: &str) -> (u8, u8, usize) {

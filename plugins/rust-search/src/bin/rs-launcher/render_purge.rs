@@ -25,6 +25,7 @@ pub(crate) struct View {
     pub(crate) purge: Option<PView>,
     pub(crate) run: bool,
     pub(crate) recent: bool, // rows are the search history (empty query)
+    pub(crate) filter: Vec<(RECT, &'static str, bool)>, // the types of files under the text: place, name, chosen
 }
 
 /// What the purge panel shows, snapshotted for one paint.

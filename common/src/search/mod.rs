@@ -180,7 +180,8 @@ fn rank_key(path: &str, full_q: &str, first: &str) -> (u8, u8, u8, usize, usize,
 
 /// Re-ranks merged cross-drive paths with Start Menu apps and closer name matches first.
 pub fn sort_paths(paths: &mut [String], q: &str) {
-    let terms: Vec<String> = q.split_whitespace().map(|t| rank_text(&t.to_lowercase()).to_string()).filter(|t| !t.is_empty()).collect();
+    let words = q.split_whitespace().map(str::to_lowercase).filter(|t| types_of(t).is_none());
+    let terms: Vec<String> = words.map(|t| rank_text(&t).to_string()).filter(|t| !t.is_empty()).collect();
     let full_q = terms.join(" ");
     let first = terms.first().map(String::as_str).unwrap_or("");
     paths.sort_by_cached_key(|p| rank_key(p, &full_q, first));
@@ -189,6 +190,7 @@ pub fn sort_paths(paths: &mut [String], q: &str) {
 mod drives;
 mod folder;
 mod rules;
+mod types;
 mod wildcard;
 pub use drives::drive_replies;
 pub use folder::{NAMED, NAMED_ALL, NAMED_MAX, names_in};
@@ -196,6 +198,7 @@ pub use rules::{
     Exclude, exclude_file, excludes, hidden, is_pinned, parse_excludes, pin_first, pins, pins_file,
     request, toggle_pin,
 };
+pub use types::{has_type, types_of};
 pub use wildcard::{is_wildcard, rank_text, wildcard_match};
 
 /// `ask` with the user's exclusions. The service drops excluded paths before it cuts its reply to 100, so a big excluded
