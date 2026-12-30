@@ -58,6 +58,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             winrust_common::style::reload(); // the style or UI font changed: repaint in it
             glass::reload_aurora();
             frame(hwnd);
+            SetWindowPos(hwnd, null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
             winrust_common::icons::apply(hwnd, 1);
             if look::colors::sync() | look::caelestia::sync() | look::overrides_ui::sync_reset_row() {
                 clamp_scroll(hwnd, 0);

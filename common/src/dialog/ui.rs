@@ -1,12 +1,19 @@
 //! Win32 modal dialog loop and preview surface renderer for `crate::dialog::DialogSpec`.
 use super::{BTN_CANCEL, DialogLayout, DialogSpec, DialogTheme, RectPx, answer, compute_layout, scale_px};
 use super::glass::{build_backdrop, center_rect, free_backdrop};
-use super::paint::{Colors, colors_from_theme, current_colors, measure_txt, paint_button, paint_dialog_surface, wide};
-use crate::style::mix;
+use super::paint::{
+    Colors, colors_from_theme, current_colors, measure_txt, paint_button, paint_dialog_surface,
+    should_apply_os_backdrop, wide,
+};
+use crate::{
+    chrome::lite::{ChromeLiteAttrs, DWMWCP_DONOTROUND, DWMWCP_ROUND, apply_chrome_lite, apply_chrome_lite_attrs},
+    materials::backdrop_os::{apply_os_backdrop, select_os_backdrop},
+    style::{color::ColorRef, effective_tier, mix, resolved, system_theme_context},
+};
 use std::{mem::zeroed, ptr::{null, null_mut}};
 use windows_sys::Win32::{
     Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
-    Graphics::{Dwm::DwmSetWindowAttribute, Gdi::*, GdiPlus::*},
+    Graphics::{Gdi::*, GdiPlus::*},
     System::{LibraryLoader::GetModuleHandleW, Threading::GetCurrentThreadId},
     UI::{
         HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetThreadDpiAwarenessContext},
@@ -90,13 +97,24 @@ unsafe extern "system" fn dlg_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
             };
             let (x, y) = center_rect(owner_rc, st.work, ww, wh);
             SetWindowPos(h, null_mut(), x, y, ww, wh, SWP_NOZORDER | SWP_NOACTIVATE);
-            crate::style::set_dark_title_bar(h, !st.colors.light);
-            let corner: i32 = if st.colors.square { 1 } else { 2 };
-            DwmSetWindowAttribute(h, 33, (&corner as *const i32).cast(), 4);
-            let border = if st.themed { mix(st.colors.bg, st.colors.text, if st.colors.light { 0.2 } else { 0.32 }) } else { st.colors.line };
-            DwmSetWindowAttribute(h, 34, (&border as *const u32).cast(), 4);
-            DwmSetWindowAttribute(h, 35, (&st.colors.bg as *const u32).cast(), 4);
-            DwmSetWindowAttribute(h, 36, (&st.colors.text as *const u32).cast(), 4);
+            let r = resolved();
+            if st.themed {
+                let border = mix(st.colors.bg, st.colors.text, if st.colors.light { 0.2 } else { 0.32 });
+                apply_chrome_lite_attrs(h as isize, &ChromeLiteAttrs {
+                    dark_mode: !st.colors.light,
+                    corner_preference: if st.colors.square { DWMWCP_DONOTROUND } else { DWMWCP_ROUND },
+                    border_color: ColorRef::from_raw(border),
+                    caption_color: ColorRef::from_raw(st.colors.titlebar_bg),
+                    text_color: ColorRef::from_raw(st.colors.titlebar_fg),
+                });
+            } else {
+                apply_chrome_lite(h as isize, &r);
+            }
+            let tier = effective_tier(&system_theme_context(), r.material_tier, false, false);
+            if should_apply_os_backdrop(st.colors, tier, !lo.buttons.is_empty()) {
+                let act = select_os_backdrop(crate::windows_build(), st.colors.backdrop_request, tier, false, false, ColorRef::from_raw(st.colors.bg));
+                let _ = apply_os_backdrop(h as isize, act);
+            }
             if st.themed {
                 let (mut small, mut big) = (0usize, 0usize);
                 if !st.owner.is_null() && IsWindow(st.owner) != 0 {
@@ -195,7 +213,7 @@ pub fn ask_with_theme(owner: HWND, spec: &DialogSpec, theme: Option<DialogTheme>
         let mut work = RECT { left: 0, top: 0, right: 1280, bottom: 720 };
         if GetMonitorInfoW(mon, &mut mi) != 0 { work = mi.rcWork; }
         let dpi = if owner_valid { (GetDpiForWindow(live_owner) as i32).max(96) } else { 96 };
-        let colors = theme.map_or_else(current_colors, colors_from_theme);
+        let colors = theme.map_or_else(|| current_colors(dpi), |t| colors_from_theme(t, dpi));
         let mut st = State { spec, colors, dpi, work, owner: live_owner, themed: theme.is_some(), lo: None, backdrop: None, hover: 0, prev_btn: None };
         let style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
         let ex = if modal_owner.is_null() { WS_EX_TOPMOST } else { 0 };
@@ -226,7 +244,7 @@ pub fn paint_preview_with_theme(spec: &DialogSpec, dpi: i32, focused_id: i32, ho
         let mut bits = null_mut();
         let bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
         let old = SelectObject(dc, bmp);
-        let colors = theme.map_or_else(current_colors, colors_from_theme);
+        let colors = theme.map_or_else(|| current_colors(dpi), |t| colors_from_theme(t, dpi));
         let bdrop = (colors.glass || colors.use_style_backdrop).then(|| build_backdrop(dc, &lo, colors, dpi)).flatten();
         paint_dialog_surface(dc, spec, &lo, colors, dpi, true, focused_id, hovered_id, bdrop.map(|b| b.0));
         if let Some(b) = bdrop { free_backdrop(b); }
