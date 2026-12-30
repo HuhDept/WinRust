@@ -212,12 +212,8 @@ pub(super) fn enable() -> Result<(), String> {
     let mut need_plugin_refresh = false;
     if !same && newer.is_none() {
         place_own(&me, &self_exe(), &put)?;
-        // installed by hand over an older release (or fresh install with no marker yet): keep version.txt current (#836)
-        let marker = version_file();
-        let existing = fs::read_to_string(&marker).ok();
-        if existing.as_deref().is_none_or(|s| s.trim().is_empty() || marker_outdated(s, current())) {
-            soft("version.txt", fs::write(&marker, current()).map_err(|e| e.to_string()));
-        }
+        // installed by hand over another release (or fresh install with no marker yet): keep version.txt current (#836)
+        soft("version.txt", i18n::install::record_own_release_in(&home(), current()));
         match dev_channel::record_manual_build_in(&home(), same, newer.is_some(), current(), dev_meta.as_ref()) {
             Ok(pl) => need_plugin_refresh = pl.need_plugin_refresh,
             Err(e) => soft("dev-build.txt", Err(e.to_string())),

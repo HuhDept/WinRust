@@ -293,3 +293,22 @@ fn write_atomic_replaces_cleanly_and_cleans_up_on_error() {
     assert_eq!(leftover, 0);
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn an_installer_records_its_own_release_and_leaves_an_unfinished_older_one_pending() {
+    let dir = temp_home("own-release");
+    let read = |f: &str| fs::read_to_string(dir.join(f)).unwrap_or_default();
+    // Fresh install: the plugin markers are Stage 2's to write.
+    record_own_release_in(&dir, "v0.9.0").unwrap();
+    assert_eq!((read("version.txt").as_str(), dir.join("plugins.txt").exists()), ("v0.9.0", false));
+    // Over an older release: its plugins still have to be refreshed.
+    write_plugin_markers_in(&dir, "v0.9.0", "stable:v0.9.0").unwrap();
+    record_own_release_in(&dir, "v0.9.1").unwrap();
+    assert_eq!((read("version.txt").as_str(), read("plugins.txt").as_str()), ("v0.9.1", "v0.9.0"));
+    assert!(plugins_refresh_pending_for_home(&dir));
+    // In place of a newer one whose exe is gone.
+    write_plugin_markers_in(&dir, "v0.9.1", "stable:v0.9.1").unwrap();
+    record_own_release_in(&dir, "v0.9.0").unwrap();
+    assert_eq!((read("version.txt").as_str(), read("plugins.txt").as_str(), read("plugins-build.txt").as_str()), ("v0.9.0", "v0.9.0", "stable:v0.9.0"));
+    let _ = fs::remove_dir_all(&dir);
+}
