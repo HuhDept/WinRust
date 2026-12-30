@@ -33,10 +33,6 @@ pub(crate) struct Theme {
 
 #[cfg(test)]
 pub(super) fn theme_for(p: &winrust_common::style::Pal, s: winrust_common::style::Style, custom: Option<[u32; 8]>, aurora_on: bool, card: u32) -> Theme {
-    theme_for_backdrop(p, s, winrust_common::style::preset_for(s).surface.backdrop, custom, aurora_on, card)
-}
-
-pub(super) fn theme_for_backdrop(p: &winrust_common::style::Pal, s: winrust_common::style::Style, backdrop: winrust_common::style::BackdropKind, custom: Option<[u32; 8]>, aurora_on: bool, card: u32) -> Theme {
     use winrust_common::style as st;
     let (good, warn, bad) = (st::GOOD, st::WARN, st::BAD);
     let custom_at = |i: usize| custom.and_then(|c| (c[i] != u32::MAX).then_some(c[i]));
@@ -49,7 +45,7 @@ pub(super) fn theme_for_backdrop(p: &winrust_common::style::Pal, s: winrust_comm
         };
     }
     let base = st::ALL.iter().position(|&v| v == s).map_or(p, |i| &st::PALS[i]);
-    let glass = glass::use_aurora(backdrop, aurora_on);
+    let glass = glass::use_aurora(s, aurora_on);
     if !glass {
         let bg = glass::solid_base_color(p.bg, None);
         let up = |t: f32| mix(bg, base.text, t);
@@ -62,23 +58,80 @@ pub(super) fn theme_for_backdrop(p: &winrust_common::style::Pal, s: winrust_comm
     Theme { bg, card, sep: custom_at(1).unwrap_or_else(|| mix(card, base.text, 0.14)), hover: custom_at(2).unwrap_or_else(|| mix(card, base.text, 0.08)), accent, fg: p.text, dim: custom_at(6).unwrap_or_else(|| mix(bg, base.text, 0.66)), off: custom_at(3).unwrap_or_else(|| mix(card, base.text, 0.22)), square: s.square(), glass, light, themed: false, online: None, good, warn, bad, on_accent: white }
 }
 
+pub(super) fn theme_from_resolved_with_custom(
+    r: &winrust_common::style::ResolvedTheme,
+    custom: Option<[u32; 8]>,
+    aurora_on: bool,
+) -> Theme {
+    use winrust_common::style::{ColorRef, CornerMode, Rgba8, contrast_ratio};
+    let custom_at = |i: usize| custom.and_then(|c| (c[i] != u32::MAX).then_some(c[i]));
+    let custom_bg = custom_at(0);
+    let ext = &r.extended_palette;
+    let bg_solid = controls_classic::settings_surface_bg(r, custom_bg);
+    let card = controls_classic::flatten_rgba(ext.card_default, bg_solid);
+    let mut p = r.pal;
+    p.bg = bg_solid;
+    if custom_at(5).is_none() {
+        p.text = controls_classic::flatten_rgba(ext.text_primary, card);
+    }
+    if custom_at(6).is_none() {
+        p.dim = controls_classic::flatten_rgba(ext.text_secondary, card);
+    }
+    let (card_rgba, fg_rgba) = (ColorRef::from_raw(card).to_rgba8(), ColorRef::from_raw(p.text).to_rgba8());
+    if contrast_ratio(fg_rgba, card_rgba) < 4.5 {
+        let (black, white) = (Rgba8::opaque(0, 0, 0), Rgba8::opaque(255, 255, 255));
+        p.text = if contrast_ratio(black, card_rgba) >= contrast_ratio(white, card_rgba) { black } else { white }.to_colorref().raw();
+    }
+    let use_aurora = aurora_on && r.era_variant.is_none() && custom_bg.is_none() && glass::use_aurora(r.style, true);
+    let white = rgb(255, 255, 255);
+    let (good, warn, bad) = (winrust_common::style::GOOD, winrust_common::style::WARN, winrust_common::style::BAD);
+    let square = r.corners == CornerMode::Square;
+    if !use_aurora {
+        let up = |t: f32| mix(p.bg, p.text, t);
+        return Theme {
+            bg: p.bg, card,
+            sep: custom_at(1).unwrap_or_else(|| if r.era_variant.is_some() { p.line } else { up(0.1) }),
+            hover: custom_at(2).unwrap_or_else(|| mix(card, p.text, 0.045)),
+            accent: p.accent, fg: p.text, dim: p.dim,
+            off: custom_at(3).unwrap_or_else(|| up(0.2)),
+            square, glass: false, light: r.light, themed: false, online: None, good, warn, bad, on_accent: white,
+        };
+    }
+    let bg = glass::solid_base_color(if r.light { rgb(220, 228, 242) } else { rgb(34, 40, 58) }, None);
+    let card = mix(bg, white, if r.light { 0.72 } else { 0.10 });
+    let accent = custom_at(4).unwrap_or_else(|| if r.light { p.accent } else { mix(p.accent, white, 0.42) });
+    Theme {
+        bg, card,
+        sep: custom_at(1).unwrap_or_else(|| mix(card, p.text, 0.14)),
+        hover: custom_at(2).unwrap_or_else(|| mix(card, p.text, 0.08)),
+        accent, fg: p.text,
+        dim: custom_at(6).unwrap_or_else(|| mix(bg, p.text, 0.66)),
+        off: custom_at(3).unwrap_or_else(|| mix(card, p.text, 0.22)),
+        square, glass: true, light: r.light, themed: false, online: None, good, warn, bad, on_accent: white,
+    }
+}
+
+#[cfg(test)]
+pub(super) fn theme_from_resolved(r: &winrust_common::style::ResolvedTheme, custom_bg: Option<u32>, aurora_on: bool) -> Theme {
+    let custom = custom_bg.map(|bg| {
+        let mut c = [u32::MAX; 8];
+        c[0] = bg;
+        c
+    });
+    theme_from_resolved_with_custom(r, custom, aurora_on)
+}
+
 pub(super) fn theme() -> Theme {
     use winrust_common::style as st;
-    let s = st::style();
     if let Some(at) = st::atmos::current() {
-        let p = at.pal;
+        let (p, square) = (at.pal, st::resolved().corners == st::CornerMode::Square);
         return Theme {
             themed: true, online: Some(at.online), good: at.good, warn: at.warn, bad: at.bad, on_accent: p.bg,
             bg: p.bg, card: at.surface, sep: p.line, hover: p.hover, accent: p.accent,
-            fg: p.text, dim: p.dim, off: mix(p.bg, p.text, 0.24), square: s.square(), glass: false, light: false,
+            fg: p.text, dim: p.dim, off: mix(p.bg, p.text, 0.24), square, glass: false, light: false,
         };
     }
-    let r = st::resolved();
-    let mut p = *st::pal();
-    if st::custom_colors().is_none() {
-        p.bg = r.extended_palette.window_client.to_colorref().raw();
-    }
-    theme_for_backdrop(&p, s, r.backdrop, st::custom_colors(), glass::aurora_enabled(), r.extended_palette.card_default.to_colorref().raw())
+    theme_from_resolved_with_custom(&st::resolved(), st::custom_colors(), glass::aurora_enabled())
 }
 
 /// Fills `r`; `d` is the corner diameter (0 = square corners). Rounded shapes go through GDI+ for smooth edges;
@@ -218,7 +271,6 @@ fn window_alpha(themed: bool, transparency: u8) -> u8 {
 }
 
 /// Dark or light borders, the border's colour and round corners (Windows 11; older Windows ignores the calls).
-#[allow(dead_code)]
 pub(super) fn frame_color(t:&Theme) -> u32 {
     mix(t.bg,t.fg,if t.light {0.2} else {0.32})
 }
@@ -226,25 +278,14 @@ pub(super) fn frame_color(t:&Theme) -> u32 {
 pub(super) unsafe fn frame(hwnd: HWND) {
     use windows_sys::Win32::Graphics::Dwm::*;
     let t = theme();
-    let r = winrust_common::style::resolved();
     let compact = mini::active();
-    chrome::bump_theme_gen();
-    if !compact && r.use_native_window_frame {
-        winrust_common::chrome::lite::apply_chrome_lite(hwnd as isize, &r);
-    } else {
-        let set = |attr: i32, v: u32| unsafe { DwmSetWindowAttribute(hwnd, attr as u32, &v as *const u32 as _, 4) };
-        set(DWMWA_USE_IMMERSIVE_DARK_MODE, !t.light as u32);
-        let border = if compact { DWMWA_COLOR_NONE } else if t.themed { t.sep } else { r.extended_palette.stroke_secondary.to_colorref().raw() };
-        set(DWMWA_BORDER_COLOR, border);
-        let corner = if compact || t.square { DWMWCP_DONOTROUND } else { DWMWCP_ROUND };
-        set(DWMWA_WINDOW_CORNER_PREFERENCE, corner as u32);
-    }
-    if !compact {
-        let tier = winrust_common::style::effective_tier(&winrust_common::style::system_theme_context(), r.material_tier, false, false);
-        let req = chrome_classic::backdrop_request_for(&r);
-        let act = winrust_common::materials::select_os_backdrop(winrust_common::windows_build(), req, tier, false, false, r.extended_palette.window_client.to_colorref());
-        let _ = winrust_common::materials::apply_os_backdrop(hwnd as isize, act);
-    }
+    let set = |attr: i32, v: u32| unsafe { DwmSetWindowAttribute(hwnd,attr as u32,&v as *const u32 as _,4) };
+    set(DWMWA_USE_IMMERSIVE_DARK_MODE,!t.light as u32);
+    // DWM draws its own smaller corners outside our shaped popup. Only the
+    // normal window should have a non-client border and compositor rounding.
+    set(DWMWA_BORDER_COLOR,if compact { DWMWA_COLOR_NONE } else { if t.themed { t.sep } else { frame_color(&t) } });
+    let corner = if compact || t.square { DWMWCP_DONOTROUND } else { DWMWCP_ROUND };
+    set(DWMWA_WINDOW_CORNER_PREFERENCE,corner as u32);
     // The Settings window starts opaque. Remove layering again when the preset is disabled.
     let alpha = window_alpha(t.themed, winrust_common::style::atmos::config().transparency);
     unsafe {
@@ -264,11 +305,8 @@ pub(super) fn refresh_fonts() {
     thread_local! {
         static LAST_FACE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
     }
-    let r = winrust_common::style::resolved();
     let mono = winrust_common::style::style().mono() || winrust_common::style::atmos::current().is_some();
-    let body_f = controls_classic::resolve_role_font(&r, winrust_common::style::TypographyRole::Body, false);
-    let title_f = controls_classic::resolve_role_font(&r, winrust_common::style::TypographyRole::Title, false);
-    let face = body_f.family.as_str();
+    let face = winrust_common::style::ui_face();
     APP.with_borrow_mut(|a| {
         let same_face = LAST_FACE.with_borrow(|f| f.as_str() == face);
         if a.fonts[0] != 0 && a.mono == mono && same_face && a.fonts_dpi == a.dpi {
@@ -276,7 +314,7 @@ pub(super) fn refresh_fonts() {
         }
         let font = |h: f32, w: i32, face: &str| unsafe { CreateFontW(-((h * a.dpi as f32 / 96.0).round() as i32), 0, 0, 0, w, 0, 0, 0, 1, 0, 0, 5, 0, wide(face).as_ptr()) as isize };
         let icons = winrust_common::style::icon_face();
-        let new = [font(14.5, body_f.weight as i32, face), font(25.0, title_f.weight as i32, &title_f.family), font(16.0, 400, icons), font(12.0, 400, face), font(14.5, 600, face), font(13.0, 400, icons), font(10.0, 400, icons)];
+        let new = [font(14.5, 400, face), font(25.0, 600, face), font(16.0, 400, icons), font(12.0, 400, face), font(14.5, 600, face), font(13.0, 400, icons), font(10.0, 400, icons)];
         for f in a.fonts.into_iter().filter(|&f| f != 0) {
             unsafe { DeleteObject(f as _) };
         }
@@ -300,7 +338,6 @@ pub(super) fn bar(cw: i32, ch: i32, dpi: i32) -> (RECT, RECT) {
     (r, e)
 }
 mod cache;
-pub(crate) mod controls_classic;
 mod ink;
 mod menu_ui;
 mod paint;

@@ -4,8 +4,8 @@
 use std::cell::Cell;
 
 use windows::Win32::Graphics::Direct2D::{
-    D2D1_TEXT_ANTIALIAS_MODE_ALIASED, D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE,
-    D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, ID2D1DCRenderTarget,
+    D2D1_TEXT_ANTIALIAS_MODE, D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE,
+    D2D1_TEXT_ANTIALIAS_MODE_DEFAULT, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, ID2D1DCRenderTarget,
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FONT_AXIS_TAG_ITALIC, DWRITE_FONT_AXIS_TAG_OPTICAL_SIZE, DWRITE_FONT_AXIS_TAG_WEIGHT,
@@ -86,25 +86,38 @@ pub(super) unsafe fn create_gdi_classic_params(dw: &IDWriteFactory) -> Option<ID
     .ok()
 }
 
+/// Selects the Direct2D text antialias mode compatible with `policy`.
+///
+/// `DWRITE_RENDERING_MODE_GDI_CLASSIC` in `IDWriteRenderingParams` is incompatible with
+/// `D2D1_TEXT_ANTIALIAS_MODE_ALIASED` (Direct2D puts the render target into an error state);
+/// `D2D1_TEXT_ANTIALIAS_MODE_DEFAULT` delegates cleanly to the custom `GDI_CLASSIC` params.
+pub(super) const fn d2d_antialias_mode(
+    policy: TextRenderPolicy,
+    has_gdi_params: bool,
+) -> D2D1_TEXT_ANTIALIAS_MODE {
+    match policy {
+        TextRenderPolicy::DirectWriteGrayscale => D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
+        TextRenderPolicy::DirectWriteClearType => D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE,
+        TextRenderPolicy::GdiClassic if has_gdi_params => D2D1_TEXT_ANTIALIAS_MODE_DEFAULT,
+        TextRenderPolicy::GdiClassic => D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
+    }
+}
+
 /// Applies `policy` to a Direct2D DC render target before drawing text.
 pub(super) unsafe fn apply_render_policy(
     rt: &ID2D1DCRenderTarget,
     policy: TextRenderPolicy,
     gdi_params: Option<&IDWriteRenderingParams>,
 ) {
-    match policy {
-        TextRenderPolicy::DirectWriteGrayscale => unsafe {
-            rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-            rt.SetTextRenderingParams(None);
-        },
-        TextRenderPolicy::DirectWriteClearType => unsafe {
-            rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE);
-            rt.SetTextRenderingParams(None);
-        },
-        TextRenderPolicy::GdiClassic => unsafe {
-            rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_ALIASED);
-            rt.SetTextRenderingParams(gdi_params);
-        },
+    let mode = d2d_antialias_mode(policy, gdi_params.is_some());
+    unsafe {
+        rt.SetTextAntialiasMode(mode);
+        match policy {
+            TextRenderPolicy::GdiClassic => rt.SetTextRenderingParams(gdi_params),
+            TextRenderPolicy::DirectWriteGrayscale | TextRenderPolicy::DirectWriteClearType => {
+                rt.SetTextRenderingParams(None);
+            }
+        }
     }
 }
 
@@ -188,6 +201,26 @@ mod tests {
         assert_eq!(opsz_for_variable_face("Segoe UI Variable Text", 8), Some(8.0));
         assert_eq!(opsz_for_variable_face("Segoe UI", 14), None);
         assert_eq!(opsz_for_variable_face("Tahoma", 11), None);
+    }
+
+    #[test]
+    fn gdi_classic_uses_default_aa_mode_compatible_with_custom_rendering_params() {
+        assert_eq!(
+            d2d_antialias_mode(TextRenderPolicy::GdiClassic, true),
+            D2D1_TEXT_ANTIALIAS_MODE_DEFAULT
+        );
+        assert_eq!(
+            d2d_antialias_mode(TextRenderPolicy::GdiClassic, false),
+            D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE
+        );
+        assert_eq!(
+            d2d_antialias_mode(TextRenderPolicy::DirectWriteClearType, true),
+            D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE
+        );
+        assert_eq!(
+            d2d_antialias_mode(TextRenderPolicy::DirectWriteGrayscale, true),
+            D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE
+        );
     }
 
     #[test]
