@@ -2,6 +2,7 @@
 // wintools <notepad|calc|regedit|events|devices|disks|player|notify> [args]
 // Small replacements of the Windows accessories, one exe. Nothing of Windows is replaced or hooked.
 mod anim;
+mod asadmin;
 mod calc;
 mod devices;
 mod draw;
@@ -73,6 +74,7 @@ fn main() {
         "calc" => calc::run(),
         "regedit" => regedit::run(),
         "events" => events::run(file),
+        "devices" if asadmin::restarted("devices") => {}
         "devices" => devices::run(),
         "disks" => disks::run(),
         "player" => player::run(file),
