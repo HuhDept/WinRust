@@ -117,33 +117,9 @@ pub(super) unsafe fn deliver_reads(hw: HWND, k: Kind) {
                 });
                 if let Some((name, want)) = timed_out {
                     let msg = if want {
-                        tf!(
-                            "Не удалось подключить «{}»",
-                            "Could not connect \"{}\"", ar: "تعذر الاتصال بـ\"{}\"",
-                            ja: "「{}」に接続できませんでした",
-                            pt: "Não foi possível conectar \"{}\"",
-                            zh: "无法连接“{}”",
-                            es: "No se pudo conectar «{}»",
-                            de: "„{}“ konnte nicht verbunden werden",
-                            fr: "Impossible de connecter « {} »",
-                            tr: "\"{}\" bağlanamadı",
-                            tw: "無法連線至「{}」", uk: "Не вдалося підключити «{}»", pl: "Nie udało się połączyć z „{}”",
-                            name
-                        )
+                        trf!("topbar.could_not_connect", name)
                     } else {
-                        tf!(
-                            "Не удалось отключить «{}»",
-                            "Could not disconnect \"{}\"", ar: "تعذر قطع اتصال \"{}\"",
-                            ja: "「{}」を切断できませんでした",
-                            pt: "Não foi possível desconectar \"{}\"",
-                            zh: "无法断开“{}”",
-                            es: "No se pudo desconectar «{}»",
-                            de: "„{}“ konnte nicht getrennt werden",
-                            fr: "Impossible de déconnecter « {} »",
-                            tr: "\"{}\" bağlantısı kesilemedi",
-                            tw: "無法中斷「{}」的連線", uk: "Не вдалося від'єднати «{}»", pl: "Nie udało się rozłączyć „{}”",
-                            name
-                        )
+                        trf!("topbar.could_not_disconnect", name)
                     };
                     NOTE.set(msg);
                 }
