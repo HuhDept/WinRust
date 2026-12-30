@@ -334,27 +334,80 @@ mod tests {
 
     #[test]
     fn theme_refresh_detects_style_and_system_theme_changes() {
-        use winrust_common::style::Style;
+        use winrust_common::style::{ResolvedTheme, Style, UserOverrides};
+        // The refresh check compares against the resolved theme the app would adopt now.
+        fn theme_for(style: Style) -> ResolvedTheme {
+            winrust_common::style::resolve(style, &UserOverrides::default(), &UserOverrides::default(), false)
+        }
+        // Exactly the flag apply_theme records in `ui.last_theme_fixed` for that resolved theme.
+        fn fixed_for(style: Style) -> bool {
+            crate::ui::theme_fixed_for(&theme_for(style))
+        }
         // Style changes trigger refresh even in manual Light (0) / Dark (1) modes when `dark` did not change.
         for (from, to) in [(Style::Normal, Style::Win98), (Style::Win98, Style::Normal), (Style::Normal, Style::Terminal)] {
             for mode in [0, 1, 2] {
                 for dark in [false, true] {
-                    assert!(needs_theme_refresh(mode, dark, from, to, || unreachable!()));
+                    assert!(needs_theme_refresh(mode, dark, from, fixed_for(to), &theme_for(to), || unreachable!()));
                 }
             }
         }
         // System theme mode (2) triggers refresh when system_dark flips and style is unchanged.
         for dark in [false, true] {
-            assert!(needs_theme_refresh(2, dark, Style::Normal, Style::Normal, || !dark));
-            assert!(!needs_theme_refresh(2, dark, Style::Normal, Style::Normal, || dark));
+            assert!(needs_theme_refresh(
+                2,
+                dark,
+                Style::Normal,
+                fixed_for(Style::Normal),
+                &theme_for(Style::Normal),
+                || !dark
+            ));
+            assert!(!needs_theme_refresh(
+                2,
+                dark,
+                Style::Normal,
+                fixed_for(Style::Normal),
+                &theme_for(Style::Normal),
+                || dark
+            ));
             for manual in [0, 1] {
-                assert!(!needs_theme_refresh(manual, dark, Style::Normal, Style::Normal, || unreachable!()));
+                assert!(!needs_theme_refresh(
+                    manual,
+                    dark,
+                    Style::Normal,
+                    fixed_for(Style::Normal),
+                    &theme_for(Style::Normal),
+                    || unreachable!()
+                ));
             }
         }
         // Win98 overrides light/dark (always dark = false), so unchanged Win98 must not spuriously refresh.
         for mode in [0, 1, 2] {
-            assert!(!needs_theme_refresh(mode, false, Style::Win98, Style::Win98, || unreachable!()));
+            assert!(!needs_theme_refresh(
+                mode,
+                false,
+                Style::Win98,
+                fixed_for(Style::Win98),
+                &theme_for(Style::Win98),
+                || unreachable!()
+            ));
         }
+        // A flipped fixed flag alone refreshes, even with an unchanged style in manual Light mode.
+        assert!(needs_theme_refresh(
+            0,
+            false,
+            Style::Normal,
+            !fixed_for(Style::Normal),
+            &theme_for(Style::Normal),
+            || unreachable!()
+        ));
+        assert!(!needs_theme_refresh(
+            0,
+            false,
+            Style::Normal,
+            fixed_for(Style::Normal),
+            &theme_for(Style::Normal),
+            || unreachable!()
+        ));
     }
 
     use super::*;
