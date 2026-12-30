@@ -71,7 +71,7 @@ pub unsafe fn draw_runs(dc: HDC, bounds: RECT, runs: &[Run]) -> bool {
         unsafe { eng.rt_opaque.BeginDraw() };
         for (run, fmt) in runs.iter().zip(fmts.iter()) {
             let (r, g, b) = colorref_to_rgb(run.color);
-            let utf16: Vec<u16> = run.text.encode_utf16().collect();
+            let utf16: Vec<u16> = crate::bidi::display(run.text).encode_utf16().collect();
             let (rect, clip) = (&run.rect, &run.clip);
             let cut = rect.left < clip.left || rect.top < clip.top || rect.right > clip.right || rect.bottom > clip.bottom;
             unsafe {

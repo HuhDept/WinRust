@@ -87,7 +87,7 @@ pub(crate) unsafe fn text(dc: HDC, s: &str, mut r: RECT, c: u32, flags: u32) {
     thread_local! { static WIDE: RefCell<Vec<u16>> = RefCell::new(Vec::with_capacity(128)); }
     WIDE.with_borrow_mut(|buf| {
         buf.clear();
-        buf.extend(s.encode_utf16());
+        buf.extend(winrust_common::bidi::display(s).encode_utf16());
         DrawTextW(dc, buf.as_ptr(), buf.len() as i32, &mut r, flags | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
     });
 }

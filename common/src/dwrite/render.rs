@@ -96,6 +96,7 @@ pub unsafe fn draw_text_clipped(
     if text.is_empty() || r.right <= r.left || r.bottom <= r.top || clip.right <= clip.left || clip.bottom <= clip.top {
         return true;
     }
+    let text = &*crate::bidi::display(text);
     let Some(spec) = (unsafe { active_font(dc) }) else {
         unsafe { gdi_fallback(dc, text, r, color, flags) };
         return false;
@@ -181,6 +182,7 @@ pub unsafe fn measure_text(dc: HDC, text: &str, max_w: i32, flags: u32) -> (i32,
     if text.is_empty() {
         return (0, 0);
     }
+    let text = &*crate::bidi::display(text);
     let parsed = parse_flags(flags);
     let measured = unsafe { active_font(dc) }.and_then(|spec| {
         let key = FormatKey::new(spec, parsed);

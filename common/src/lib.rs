@@ -14,6 +14,7 @@ pub mod audio;
 pub mod apps;
 pub mod assoc;
 pub mod backbuf;
+pub mod bidi;
 pub mod bar_displays;
 pub mod barmenu;
 pub mod brightness;

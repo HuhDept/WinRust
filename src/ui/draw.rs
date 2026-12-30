@@ -93,7 +93,7 @@ impl Ui {
         SetTextColor(self.dc, color);
         SetBkMode(self.dc, TRANSPARENT as i32);
         let mut r = RECT { left: self.px(b[0]), top: self.px(b[1]), right: self.px(b[2]), bottom: self.px(b[3]) };
-        DrawTextW(self.dc, wide(s).as_ptr(), -1, &mut r, flags | DT_NOPREFIX);
+        DrawTextW(self.dc, wide(&winrust_common::bidi::display(s)).as_ptr(), -1, &mut r, flags | DT_NOPREFIX);
         SelectObject(self.dc, of);
         DeleteObject(f);
     }
