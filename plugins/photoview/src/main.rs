@@ -79,11 +79,18 @@ pub(crate) fn is_pic(p: &Path) -> bool {
 }
 
 pub(crate) fn open(hwnd: HWND, path: &Path) {
+    open_with_order(hwnd, path, None);
+}
+
+fn open_with_order(hwnd: HWND, path: &Path, order: Option<&[String]>) {
     // a bare name from a command line: it has no folder to list, and the Recycle Bin takes full paths only
     let path = &std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let folder = path.is_dir(); // dropped, or given on the command line: its first picture is shown
     let Some(dir) = (if folder { Some(path.as_path()) } else { path.parent() }) else { return };
     let mut files = album::pictures(dir);
+    if !folder && let Some(ordered) = order.and_then(|names| album::ordered(&files, names, path.as_os_str())) {
+        files = ordered;
+    }
     let idx = album::index_of(&files, path.as_os_str()).unwrap_or_else(|| {
         if !folder {
             files.insert(0, path.to_path_buf());
@@ -238,8 +245,12 @@ fn main() {
         winrust_common::icons::apply(hwnd, 1);
         frame::apply(hwnd);
         ShowWindow(hwnd, winrust_common::window_memory::restore(hwnd, "photoview"));
-        if let Some(p) = std::env::args_os().nth(1) {
-            open(hwnd, Path::new(&p));
+        let mut args = std::env::args_os().skip(1);
+        if let Some(p) = args.next() {
+            let order = if args.next().is_some_and(|arg| arg == winrust_common::photo_order::FLAG) {
+                winrust_common::photo_order::read(std::io::stdin().lock())
+            } else { None };
+            open_with_order(hwnd, Path::new(&p), order.as_deref());
         }
         let mut m: MSG = std::mem::zeroed();
         while winrust_common::msg::next(&mut m) {
