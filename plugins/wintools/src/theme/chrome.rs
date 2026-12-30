@@ -131,14 +131,14 @@ fn paint_glyph_gdi(dc: HDC, r: PhysRect, glyph: ChromeGlyph, dpi: u32, fg: u32) 
         for p in prims {
             match p {
                 GlyphPrimitive::Line { x0, y0, x1, y1, stroke_px } => {
-                    let pen = CreatePen(PS_SOLID as i32, stroke_px.round().max(1.0) as i32, fg);
+                    let pen = CreatePen(PS_SOLID, stroke_px.round().max(1.0) as i32, fg);
                     let old = SelectObject(dc, pen as _);
                     MoveToEx(dc, r.left + x0.round() as i32, r.top + y0.round() as i32, null_mut());
                     LineTo(dc, r.left + x1.round() as i32, r.top + y1.round() as i32);
                     SelectObject(dc, old); DeleteObject(pen as _);
                 }
                 GlyphPrimitive::RectStroke { x, y, w, h, stroke_px } => {
-                    let pen = CreatePen(PS_SOLID as i32, stroke_px.round().max(1.0) as i32, fg);
+                    let pen = CreatePen(PS_SOLID, stroke_px.round().max(1.0) as i32, fg);
                     let (old_p, old_b) = (SelectObject(dc, pen as _), SelectObject(dc, GetStockObject(NULL_BRUSH)));
                     Rectangle(dc, r.left + x.round() as i32, r.top + y.round() as i32, r.left + (x + w).round() as i32, r.top + (y + h).round() as i32);
                     SelectObject(dc, old_b); SelectObject(dc, old_p); DeleteObject(pen as _);
