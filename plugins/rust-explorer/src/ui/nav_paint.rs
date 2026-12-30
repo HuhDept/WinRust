@@ -62,7 +62,7 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
             if expandable {
                 SelectObject(dc, f_pin);
                 let ch = if nav_tree::is_expanded(&it.path) { "\u{E70D}" } else { "\u{E76C}" };
-                let cr_ch = nav_tree::chevron_rect(r.left, line.top, line.bottom, it.depth);
+                let cr_ch = nav_tree::chevron_rect(r.left, y, y + hgt, it.depth);
                 text(dc, ch, cr_ch, mix(pal().dim, pal().text, th), DT_CENTER);
             }
             // a drive shows its own coloured icon, as in Explorer; other rows theirs when that is switched on, else a glyph

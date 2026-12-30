@@ -167,7 +167,7 @@ pub(crate) fn append_children(parent: &Path, depth: u8, out: &mut Vec<NavItem>) 
 }
 
 pub(crate) fn chevron_rect(row_left: i32, top: i32, bottom: i32, depth: u8) -> RECT {
-    let x = row_left + i32::from(depth) * sc(14) + sc(2);
+    let x = row_left + i32::from(depth) * sc(14) + sc(6);
     rc(x, top, x + sc(16), bottom)
 }
 
