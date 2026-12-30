@@ -183,6 +183,18 @@ pub(crate) unsafe fn open_files_shortcut() {
     }
 }
 
+/// Keyboard volume key step (matches Windows' default 2% step and mouse-wheel volume scrolling, #4711).
+pub(super) const VOLKEY_STEP: i32 = 2;
+
+/// Maps `VOLKEY` `wParam` (0 = up, 1 = down, 2 = mute) to a volume delta, or `None` for mute/unknown.
+pub(super) fn volkey_delta(wp: usize) -> Option<i32> {
+    match wp {
+        0 => Some(VOLKEY_STEP),
+        1 => Some(-VOLKEY_STEP),
+        _ => None,
+    }
+}
+
 /// Extracts the `APPCOMMAND_*` code from a `WM_APPCOMMAND` / `HSHELL_APPCOMMAND` `lParam`.
 pub(super) fn appcommand_of(lp: LPARAM) -> u32 {
     (((lp as usize >> 16) & 0xFFFF) & !(FAPPCOMMAND_MASK as usize)) as u32
@@ -236,5 +248,13 @@ mod tests {
         assert_eq!(files_shortcut_replacement(None, true), None);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn volume_key_step_matches_windows_default() {
+        assert_eq!(volkey_delta(0), Some(2));
+        assert_eq!(volkey_delta(1), Some(-2));
+        assert_eq!(volkey_delta(2), None);
+        assert_eq!(volkey_delta(99), None);
     }
 }

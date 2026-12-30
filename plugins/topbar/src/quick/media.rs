@@ -182,6 +182,15 @@ pub(crate) fn read_media() {
     drop(old_session);
 }
 
+/// Refreshes media state on its own non-overlapping worker so WinRT radio stalls never block the media card (#4711).
+pub fn refresh_media() {
+    static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    crate::shared::spawn_one(&BUSY, || {
+        read_media();
+        crate::fly::radios_changed();
+    });
+}
+
 /// True when an SMTC `SourceAppUserModelId` belongs to the window's executable or AppUserModelID.
 pub(crate) fn media_matches_app(app_id: &str, exe_path: &str, win_aumid: &str) -> bool {
     let id = app_id.trim().to_ascii_lowercase();
