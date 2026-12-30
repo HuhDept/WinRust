@@ -306,6 +306,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             return DefWindowProcW(hw, msg, wp, lp);
         }
         WM_CAPTURECHANGED => {
+            ime::mouse_up();
             if DRAG.replace(0) == DRAG_NIGHT { winrust_common::night_light::end_drag(); }
             end_group_rename_drag();
             cancel_pin_drag(false);

@@ -98,6 +98,20 @@ pub(in crate::fly) fn start_kbd_rect(w: i32) -> RECT {
     }
 }
 
+/// The editable part of Start's owner-drawn search row, in physical pixels.
+pub(in crate::fly) fn start_search_rect(w: i32, h: i32) -> Option<RECT> {
+    if !show_start_search() { return None; }
+    if crate::start_win7() {
+        let sr = crate::fly::win7::search_rect(h);
+        return Some(RECT { left: sr.left + sc(52), top: sr.top, right: sr.right - sc(40), bottom: sr.bottom });
+    }
+    if crate::mac() {
+        let (_, field, _) = mac_search_rects(w, show_start_kbd());
+        return Some(r(field[0], field[1], field[2], field[3]));
+    }
+    Some(r(64, 20, if show_start_kbd() { w - 64 } else { w - 28 }, 56))
+}
+
 pub(in crate::fly) fn start_top() -> i32 { if show_start_search() { 66 } else { 14 } }
 
 pub(in crate::fly) fn store_on() -> bool {

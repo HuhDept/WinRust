@@ -23,6 +23,16 @@ unsafe fn power_menu_at(hw: HWND, mut at: POINT, open: impl FnOnce(i32)) {
 pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind, x: i32, y: i32) -> LRESULT {
     match msg {
         WM_MOUSEMOVE => {
+            if k == Kind::Start && ime::mouse_dragging() {
+                if wp & 1 != 0 {
+                    ime::mouse_move(x);
+                    InvalidateRect(hw, null(), 0);
+                } else {
+                    ime::mouse_up();
+                    if GetCapture() == hw { ReleaseCapture(); }
+                }
+                return 0;
+            }
             if start_bar::drag(hw, y, wp & 1 != 0) {
                 return 0;
             }
@@ -93,6 +103,16 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
             }
             if k == Kind::Start && start_letters_active() && !matches!(hit, Some((_, Act::JumpLetter(_)))) {
                 close_start_letters(); // a click beside the letter grid closes it
+            }
+            if k == Kind::Start {
+                let (w, h) = size(Kind::Start);
+                if start_search_rect(w, h).is_some_and(|rc| x >= rc.left && x < rc.right && y >= rc.top && y < rc.bottom) {
+                    if needs_focus_on_start_click(GetFocus(), hw, PREVIEW.load(Relaxed)) { crate::force_fg(hw); }
+                    ime::mouse_down(x);
+                    SetCapture(hw);
+                    InvalidateRect(hw, null(), 0);
+                    return 0;
+                }
             }
             if CTX.with_borrow(|c| c.is_some()) && !matches!(hit, Some((_, Act::Ctx(_)))) {
                 CTX.set(None); // a click beside the open menu only closes it
@@ -182,6 +202,12 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
             }
         }
         WM_LBUTTONUP => {
+            if k == Kind::Start && ime::mouse_dragging() {
+                ime::mouse_up();
+                if GetCapture() == hw { ReleaseCapture(); }
+                InvalidateRect(hw, null(), 0);
+                return 0;
+            }
             let letter = start_bar::held_letter().is_some();
             if start_bar::release(hw) {
                 if letter { OVER.set(act_at(k, x, y).map(|(_, a)| a)); }
