@@ -139,8 +139,7 @@ pub(crate) fn start_button_width_for(
 pub(crate) fn start_button_width(default_bw: i32) -> i32 {
     let r = i18n::style::resolved_bar();
     let resolved = active_start_logo();
-    let label_chars = super::logo_classic::xp_start_label().chars().count() as i32;
-    let label_w_dip = (label_chars * 8).clamp(36, 96);
+    let label_w_dip = super::logo_classic::xp_label_width_dip(super::logo_classic::xp_start_label());
     start_button_width_for(resolved, r.start_pill_show_text, vert(), label_w_dip, display_scale(), default_bw)
 }
 
@@ -360,8 +359,8 @@ mod tests {
 
     #[test]
     fn xp_pill_reserves_elastic_width_for_hit_testing_when_text_shown() {
-        let with_text = start_button_width_for(ResolvedStartLogo::WinXpPill, true, false, 48, 1.0, 40);
-        assert!((96..=140).contains(&with_text), "with_text={with_text}");
+        let with_text = start_button_width_for(ResolvedStartLogo::WinXpPill, true, false, 60, 1.0, 40);
+        assert!((104..=164).contains(&with_text), "with_text={with_text}");
         let icon_only = start_button_width_for(ResolvedStartLogo::WinXpPill, false, false, 48, 1.0, 40);
         assert_eq!(icon_only, 40);
         // Vertical bar keeps default slot width

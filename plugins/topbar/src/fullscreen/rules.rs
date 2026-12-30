@@ -139,13 +139,24 @@ pub(crate) fn raise_bars_for(open: Option<crate::fly::Kind>, on_bar_monitor: boo
     (flyout_holds_bar(open, on_bar_monitor), secondary)
 }
 
+/// Mode-aware variant of `raise_bars_for`: fullscreen Metro Start covers the full monitor above every taskbar, so
+/// opening it must never re-raise the primary or secondary bars over the Start window. Compact Metro and other
+/// Start styles keep the bar visible and raised as usual.
+pub(crate) fn raise_bars_for_mode(open: Option<crate::fly::Kind>, on_bar_monitor: bool, metro_full: bool) -> (bool, bool) {
+    if open == Some(crate::fly::Kind::Start) && metro_full {
+        return (false, false);
+    }
+    raise_bars_for(open, on_bar_monitor)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         FgSample, cloaked_on_other_desktop, fg_needs_exclusive_sample, flyout_holds_bar,
-        is_capture_window, needs_fs_poll, quns_d3d_trusts_fg, raise_bars_for, shell_hook_checks_fullscreen,
-        should_clear_fs_wnd, win_event_checks_fullscreen, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-        WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_THICKFRAME,
+        is_capture_window, needs_fs_poll, quns_d3d_trusts_fg, raise_bars_for, raise_bars_for_mode,
+        shell_hook_checks_fullscreen, should_clear_fs_wnd, win_event_checks_fullscreen,
+        WS_CAPTION, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
+        WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_THICKFRAME,
     };
     use crate::fly::Kind;
     use windows_sys::Win32::UI::WindowsAndMessaging::WS_EX_WINDOWEDGE;
@@ -178,6 +189,21 @@ mod tests {
         assert_eq!(raise_bars_for(Some(Kind::Start), false), (true, true));
         assert_eq!(raise_bars_for(Some(Kind::Cal), true), (false, false));
         assert_eq!(raise_bars_for(None, true), (false, false));
+    }
+
+    #[test]
+    fn metro_fullscreen_never_raises_bars_over_start() {
+        // Fullscreen Metro Start sits above every taskbar on its monitor.
+        assert_eq!(raise_bars_for_mode(Some(Kind::Start), true, true), (false, false));
+        assert_eq!(raise_bars_for_mode(Some(Kind::Start), false, true), (false, false));
+        // Compact Metro (metro_full = false) and other Start styles keep the taskbar visible and raised.
+        assert_eq!(raise_bars_for_mode(Some(Kind::Start), true, false), (true, true));
+        assert_eq!(raise_bars_for_mode(Some(Kind::Start), false, false), (true, true));
+        // Context menus and non-Start flyouts keep their normal Z-order policy regardless of Metro fullscreen setting.
+        assert_eq!(raise_bars_for_mode(Some(Kind::Menu), true, true), (true, true));
+        assert_eq!(raise_bars_for_mode(Some(Kind::Menu), false, true), (false, true));
+        assert_eq!(raise_bars_for_mode(Some(Kind::Cal), true, true), (false, false));
+        assert_eq!(raise_bars_for_mode(None, true, true), (false, false));
     }
 
     #[test]

@@ -38,7 +38,7 @@ pub(crate) const fn should_use_chrome_lite(r: &ResolvedTheme, is_secondary: bool
 
 pub(crate) fn cluster_style_for(r: &ResolvedTheme) -> CaptionClusterStyle {
     match r.window_chrome {
-        ChromeKind::Win98Bevel => CaptionClusterStyle::XpJewels,
+        ChromeKind::Win98Bevel | ChromeKind::WinXpLuna => CaptionClusterStyle::XpJewels,
         ChromeKind::Win7Gloss => CaptionClusterStyle::Win7Capsule,
         ChromeKind::Modern if r.corners == CornerMode::Square && r.geometry.caption_btn_std_dip.0 == 26 => CaptionClusterStyle::Win8Flat,
         ChromeKind::Modern | ChromeKind::Glass => CaptionClusterStyle::Win1011Flat,

@@ -82,7 +82,7 @@ pub(super) fn theme_from_resolved_with_custom(
         let (black, white) = (Rgba8::opaque(0, 0, 0), Rgba8::opaque(255, 255, 255));
         p.text = if contrast_ratio(black, card_rgba) >= contrast_ratio(white, card_rgba) { black } else { white }.to_colorref().raw();
     }
-    let use_aurora = aurora_on && r.era_variant.is_none() && custom_bg.is_none() && glass::use_aurora(r.style, true);
+    let use_aurora = aurora_on && r.era_variant.is_none() && custom_bg.is_none() && glass::use_aurora(r.backdrop, true);
     let white = rgb(255, 255, 255);
     let (good, warn, bad) = (winrust_common::style::GOOD, winrust_common::style::WARN, winrust_common::style::BAD);
     let square = r.corners == CornerMode::Square;
@@ -354,6 +354,7 @@ pub(super) fn bar(cw: i32, ch: i32, dpi: i32) -> (RECT, RECT) {
     (r, e)
 }
 mod cache;
+pub(crate) mod controls_classic;
 mod ink;
 mod menu_ui;
 mod paint;

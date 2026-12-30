@@ -69,6 +69,22 @@ pub(crate) fn start_win7() -> bool { start_mode() == StartMenuKind::Win7 }
 pub(crate) fn start_xp() -> bool { start_mode() == StartMenuKind::WinXpCascade }
 /// macOS Start layout.
 pub(crate) fn start_mac() -> bool { start_mode() == StartMenuKind::Mac }
+/// Windows 8 / 8.1 Metro tile Start menu: active by default when `start_mode() == StartMenuKind::Metro`,
+/// or opt-in via `Opt::StartMetro` on non-classic-override styles (`Win11` / `Mac`).
+pub(crate) fn start_metro() -> bool { start_metro_for(start_mode(), opt(Opt::StartMetro)) }
+pub(crate) fn start_metro_for(mode: StartMenuKind, opt_val: u32) -> bool {
+    mode == StartMenuKind::Metro
+        || (!matches!(mode, StartMenuKind::Win7 | StartMenuKind::WinXpCascade | StartMenuKind::Win10Hybrid) && opt_val != 0)
+}
+#[cfg(test)]
+pub(crate) fn start_metro_of(is_win7: bool, opt_val: u32) -> bool { !is_win7 && opt_val != 0 }
+/// Full-screen Windows 8.1 Metro Start screen: on by default (0 or 1) when Metro Start is active; 2 selects compact mode.
+pub(crate) fn start_metro_full() -> bool { start_metro_full_of(start_metro(), opt(Opt::StartMetroFull)) }
+pub(crate) fn start_metro_full_of(is_metro: bool, opt_val: u32) -> bool { is_metro && opt_val != 2 }
+/// Next `Opt::StartMetroFull` value when the user clicks the Metro Fullscreen toggle.
+pub(crate) fn next_metro_full_opt(is_metro: bool, cur_full_opt: u32) -> u32 {
+    if !is_metro { 1 } else if cur_full_opt != 2 { 2 } else { 1 }
+}
 
 /// Pure rule for whether the Settings gear sits on the bar.
 pub(crate) fn gear_on_bar_for(
@@ -284,6 +300,20 @@ mod tests {
         assert_eq!(start_mode_for(&resolve(Style::WinXpClassic, &empty, &empty, true), &empty, false), StartMenuKind::WinXpCascade);
         let ov_xp = UserOverrides { start_mode: Some(StartMenuKind::WinXpCascade), ..Default::default() };
         assert_eq!(start_mode_for(&resolve(Style::Normal, &empty, &ov_xp, true), &ov_xp, true), StartMenuKind::WinXpCascade);
+
+        // Win8Classic and Win81Classic default to Metro Start without needing legacy Opt::StartMetro.
+        for s in [Style::Win8Classic, Style::Win81Classic] {
+            let m = start_mode_for(&resolve(s, &empty, &empty, true), &empty, false);
+            assert_eq!(m, StartMenuKind::Metro, "{s:?} must resolve to StartMenuKind::Metro");
+            assert!(start_metro_for(m, 0), "{s:?} must activate Metro Start when Opt::StartMetro is 0");
+        }
+        // Classic WinXP, Win7, and Win10Hybrid are never hijacked by legacy Opt::StartMetro.
+        assert!(!start_metro_for(StartMenuKind::WinXpCascade, 1));
+        assert!(!start_metro_for(StartMenuKind::Win7, 1));
+        assert!(!start_metro_for(StartMenuKind::Win10Hybrid, 1));
+        // Modern presets still allow opt-in Metro Start via Opt::StartMetro.
+        assert!(!start_metro_for(StartMenuKind::Win11, 0));
+        assert!(start_metro_for(StartMenuKind::Win11, 1));
     }
 
     #[test]

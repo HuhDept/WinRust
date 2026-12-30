@@ -28,9 +28,9 @@ pub(crate) use visibility::{HideMethod, MonitorSnapshot, apply_hide_method, appl
 pub(crate) use exclusive::{cached_exclusive_ownership, effective_quns, exclusive_fullscreen, exclusive_ownership, quns_exclusive_fullscreen, quns_fullscreen, quns_is_exclusive_fullscreen, sample_exclusive_on_fg, should_query_kernel_ownership};
 #[cfg(test)]
 pub(crate) use detect::keeps_fullscreen;
-pub(crate) use rules::{flyout_holds_bar, needs_fs_poll, raise_bars_for, shell_hook_checks_fullscreen, win_event_checks_fullscreen};
+pub(crate) use rules::{flyout_holds_bar, needs_fs_poll, raise_bars_for_mode, shell_hook_checks_fullscreen, win_event_checks_fullscreen};
 #[cfg(test)]
-pub(crate) use rules::{back_to_own_window, left_for_real};
+pub(crate) use rules::{back_to_own_window, left_for_real, raise_bars_for};
 #[cfg(test)]
 pub(crate) use exclusive::quns_is_fullscreen;
 pub(crate) use dock::{bar_revealed, clear_bar_reveal, front_covers, fs_update, hide_delay, keep_in_place, toggle_bar_reveal};

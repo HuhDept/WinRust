@@ -78,7 +78,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                 REM_TEXT.set(String::new()); // Esc clears the field first, the next one closes
                 REM_PAST.set(false);
             } else if k == Kind::Start && crate::start_xp() && xp::on_root_key(VK_ESCAPE) {
-                return 0; // Esc closes only the deepest XP cascade level without closing root Start
+                return 0;
             } else if k == Kind::Start && OPEN_PIN_GROUP.get().is_some() {
                 close_pin_group(hw, false); // Esc closes the group pop-up (and cancels any rename)
             } else if k == Kind::Start && POWER_MENU.get() {
@@ -102,7 +102,17 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                 reset_start_wheel();
                 SEL.set(0);
                 CHOSEN.set(false);
-            } else if (k == Kind::Mixer && mixer::on_escape()) || (k == Kind::Brightness && displays::on_escape()) {
+            } else if k == Kind::Start && crate::start_metro() && metro::search_open() {
+                metro::set_search_open(false);
+                SCROLL_Y.set(0);
+            } else if k == Kind::Start && crate::start_metro() && metro::all_apps() {
+                metro::set_all_apps(false);
+                SCROLL_Y.set(0);
+                SEL.set(0);
+                CHOSEN.set(false);
+            } else if k == Kind::Mixer && mixer::on_escape() {
+                return 0;
+            } else if k == Kind::Brightness && displays::on_escape() {
                 return 0;
             } else if k == Kind::Menu && MBACK.with_borrow(|a| a.is_some()) {
                 run_menu_back();
@@ -151,7 +161,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
             && matches!(wp as u16, VK_DOWN | VK_UP | VK_LEFT | VK_RIGHT) => {
             xp::on_root_key(wp as u16);
         }
-        WM_KEYDOWN if !(k != Kind::Start || crate::start_mac() || start_letters_active() || crate::start_win7() && POWER_MENU.get())
+        WM_KEYDOWN if !(k != Kind::Start || crate::start_mac() || start_letters_active() || (crate::start_win7() || crate::start_metro()) && POWER_MENU.get())
             && matches!(wp as u16, VK_DOWN | VK_UP | VK_LEFT | VK_RIGHT) => {
             if move_start_sel(phone::content_w(size(Kind::Start).0), wp) {
                 InvalidateRect(hw, null(), 0);
@@ -230,7 +240,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                 if c == 13 {
                     if crate::start_xp() && xp::on_root_key(VK_RETURN) {
                         return 0;
-                    } else if crate::start_win7() && POWER_MENU.get() {
+                    } else if (crate::start_win7() || crate::start_metro()) && POWER_MENU.get() {
                         POWER_MENU.set(false); // Enter closes the power menu, it does not launch a row behind it
                     } else if asks_power() {
                         CONFIRM.set(-1); // the same for the power question: nothing behind it starts, and nothing is switched off by accident
@@ -259,11 +269,13 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                     }
                     if let Some(clip) = clip
                         && ime::query_paste(&clip) {
+                            if crate::start_metro() { metro::set_search_open(true); }
                             CHOSEN.set(false);
                             query_changed(hw);
                         }
                 } else {
                     if ime::query_char(c) {
+                        if crate::start_metro() && QUERY.with_borrow(|q| !q.is_empty()) { metro::set_search_open(true); }
                         CHOSEN.set(false);
                         query_changed(hw);
                     }

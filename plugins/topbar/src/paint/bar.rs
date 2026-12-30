@@ -12,10 +12,8 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     GetClientRect(hwnd, &mut cr);
     let h = cr.bottom;
     if cr.right <= 0 || h <= 0 { EndPaint(hwnd, &ps); return; }
-    let resolved_bar = i18n::style::resolved_bar();
-    let aero_glass = super::xp_bar::aero_glass_per_pixel_active(&resolved_bar);
     let alpha = bar_alpha_for(hwnd);
-    let per_pixel = alpha < 255 || aero_glass;
+    let per_pixel = alpha < 255;
     let glass = liquid_bar();
     let dib = glass || per_pixel || crate::dim::enabled();
     let previous = FRAME.get().bmp;
@@ -65,7 +63,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     winrust_common::dwrite::finish_text_frame();
     }
 
-    if style().glass() {
+    if glass {
         liquid::present(hwnd, dc, bits, cr.right, h);
     } else if per_pixel {
         present(hwnd, wdc, dc, bits, &bg, cr, alpha, per_pixel, crate::dim::amount(hwnd)); BG_SNAP.set(bg);
@@ -102,12 +100,12 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
     let dragging = if lent { None } else { BUTTON_DRAG.with_borrow(|d| d.as_ref().filter(|d| d.moved).map(|d| (d.button.clone(), d.cur_x - d.grab))) };
     let pv = if lent { NONE } else { thumbs::pv_hot_on(BAR.load(Relaxed) as HWND) };
     let hot = if dragging.is_some() { -1 } else if pv != NONE { pv } else { HOT.get() };
+    let resolved_bar = i18n::style::resolved_bar();
     let bp = i18n::style::bar_pal();
     let active_bg = mix(bp.active, bp.accent, 0.12); // the focused app's button: a hint of the accent, not plain grey
     let rad = bar_btn_rad();
     let win98 = resolved_bar.bar_surface == i18n::style::BarSurfaceKind::Win98Bevel;
-    let xp_luna = resolved_bar.bar_surface == i18n::style::BarSurfaceKind::WinXpLuna
-        || super::xp_bar::luna_variant_for(resolved_bar.era_variant).is_some();
+    let xp_luna = resolved_bar.bar_surface == i18n::style::BarSurfaceKind::WinXpLuna;
     let xp_wide = xp_wide_apps();
     let mark_gap = bar_mark_gap();
 
@@ -176,13 +174,23 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
             if th > 0.01 || ta > 0.01 || tp > 0.0 {
                 let base = if labeled { mix(bp.bg, bp.text, 0.05) } else { bp.bg };
                 fill(dc, r, mix(mix(mix(base, bp.hover, th), active_bg, ta), bp.accent, 0.5 * tp), rad);
+                if win7_aero() && !b.wins.is_empty() {
+                    let rim = mix(bp.bg, rgb(255, 255, 255), 0.34 + 0.16 * ta.max(th));
+                    fill(dc, RECT { left: r.left + 1, top: r.top, right: r.right - 1, bottom: r.top + 1 }, rim, 0);
+                    fill(dc, RECT { left: r.left, top: r.top + 1, right: r.left + 1, bottom: r.bottom - 1 }, mix(bp.bg, rgb(255, 255, 255), 0.22), 0);
+                    fill(dc, RECT { left: r.right - 1, top: r.top + 1, right: r.right, bottom: r.bottom - 1 }, mix(bp.bg, rgb(255, 255, 255), 0.22), 0);
+                    fill(dc, RECT { left: r.left + 1, top: r.bottom - 1, right: r.right - 1, bottom: r.bottom }, mix(bp.bg, 0, 0.32), 0);
+                }
             } else if paint_quick_launch_rest && (labeled || (win98 && !xp_luna) || (win7_aero() && !b.wins.is_empty())) {
                 // 98 buttons are always raised; 7 puts a glass tile under every running app; XP Quick Launch stays transparent over Luna
                 let base = if win98 { bp.bg } else { mix(bp.bg, bp.text, 0.10) };
                 fill(dc, r, base, rad);
                 if win7_aero() && !b.wins.is_empty() {
-                    let rim = mix(bp.bg, rgb(255, 255, 255), 0.30);
+                    let rim = mix(bp.bg, rgb(255, 255, 255), 0.32);
                     fill(dc, RECT { left: r.left + 1, top: r.top, right: r.right - 1, bottom: r.top + 1 }, rim, 0);
+                    fill(dc, RECT { left: r.left, top: r.top + 1, right: r.left + 1, bottom: r.bottom - 1 }, mix(bp.bg, rgb(255, 255, 255), 0.20), 0);
+                    fill(dc, RECT { left: r.right - 1, top: r.top + 1, right: r.right, bottom: r.bottom - 1 }, mix(bp.bg, rgb(255, 255, 255), 0.20), 0);
+                    fill(dc, RECT { left: r.left + 1, top: r.bottom - 1, right: r.right - 1, bottom: r.bottom }, mix(bp.bg, 0, 0.28), 0);
                 }
             }
             if att {
@@ -198,13 +206,15 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
                 let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                 let tc = if act || att { bp.text } else if min { mix(bp.dim, bp.text, 0.3) } else { mix(bp.text, bp.dim, 0.15) };
                 text(dc, &b.title, RECT { left: ix + isz + gl, top, right: x + bw - pl, bottom: bot - sc(2) }, tc, DT_LEFT);
-                let pw = sc(8) + (sc(16) as f32 * ta) as i32;
-                let py = bot - mark_gap;
-                let col = if act || att { bp.accent } else if min { mix(bp.dim, bp.bg, 0.45) } else { bp.dim };
-                app_mark(dc, RECT { left: x + (bw - pw) / 2, top: py, right: x + (bw + pw) / 2, bottom: py + sc(3) }, bw, &b.wins, col, act || att, false);
+                if !win7_aero() {
+                    let pw = sc(8) + (sc(16) as f32 * ta) as i32;
+                    let py = bot - mark_gap;
+                    let col = if act || att { bp.accent } else if min { mix(bp.dim, bp.bg, 0.45) } else { bp.dim };
+                    app_mark(dc, RECT { left: x + (bw - pw) / 2, top: py, right: x + (bw + pw) / 2, bottom: py + sc(3) }, bw, &b.wins, col, act || att, false);
+                }
             } else {
                 paint_compact_app(dc, ic, x, bw, mid, top, bot, iscale, tp, att, &b.wins, cr.right, h);
-                if !b.wins.is_empty() {
+                if !b.wins.is_empty() && !win7_aero() {
                     let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                     let pw = sc(6) + (sc(12) as f32 * ta) as i32; // the running-app pill stretches when its window is active
                     let py = bot - mark_gap;

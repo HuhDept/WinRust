@@ -218,9 +218,14 @@ pub(crate) unsafe fn paint_button_surface(g: *mut GpGraphics, r: RECT, t: &Theme
     }
 }
 
+/// Whether a boolean setting row uses a classic era checkbox (Win98/XP/Win7) instead of a Fluent switch.
+pub(crate) fn uses_classic_checkbox(res: &ResolvedTheme, t: &Theme) -> bool {
+    !t.glass && !t.themed && matches!(res.window_chrome, ChromeKind::Win98Bevel | ChromeKind::WinXpLuna | ChromeKind::Win7Gloss)
+}
+
 /// Paints an era-authentic checkbox (XP/Win7) or Fluent switch (Win8/10/11/Glass).
 pub(crate) unsafe fn paint_switch_or_check(g: *mut GpGraphics, right: i32, cy: i32, at: Option<f32>, t: &Theme, res: &ResolvedTheme, dpi: i32, warm: bool) {
-    if !t.glass && !t.themed && matches!(res.window_chrome, ChromeKind::Win98Bevel | ChromeKind::Win7Gloss) {
+    if uses_classic_checkbox(res, t) {
         let xp = is_xp_luna(res);
         let state = if at.is_none() { ControlState::Disabled } else { ControlState::Rest };
         let checked = if at.is_some_and(|v| v >= 0.5) { CheckState::Checked } else { CheckState::Unchecked };
@@ -432,9 +437,27 @@ mod tests {
         let xp = resolve(Style::WinXpClassic, &empty, &empty, true);
         let xp_theme = theme_from_resolved(&xp, None, true);
         assert!(!xp_theme.glass, "WinXpClassic must use solid dialog surface instead of Aurora");
+        assert!(!xp_theme.themed, "Classic eras must not set atmos themed=true (which bypasses classic controls)");
+        assert!(uses_classic_checkbox(&xp, &xp_theme), "WinXpClassic must draw classic XP checkboxes, not Fluent switches");
         assert_eq!(xp_theme.bg, rgb(0xEC, 0xE9, 0xD8));
         assert_eq!(xp_theme.card, rgb(255, 255, 255));
         assert_eq!(xp_theme.fg, rgb(0, 0, 0));
+
+        // Win7Classic must be light, solid, high-contrast, with classic Win7 checkboxes.
+        let w7 = resolve(Style::Win7Classic, &empty, &empty, true);
+        let w7_theme = theme_from_resolved(&w7, None, true);
+        assert!(!w7_theme.glass && !w7_theme.themed && w7_theme.light);
+        assert!(uses_classic_checkbox(&w7, &w7_theme));
+        assert_eq!(w7_theme.fg, rgb(0, 0, 0));
+        assert_eq!(w7_theme.card, rgb(255, 255, 255));
+
+        // Win8 / Win8.1 / Win10 / Win11 Classic use Fluent switches, not classic checkboxes.
+        for modern_classic in [Style::Win8Classic, Style::Win81Classic, Style::Win10Classic, Style::Win11Classic] {
+            let r = resolve(modern_classic, &empty, &empty, true);
+            let t = theme_from_resolved(&r, None, true);
+            assert!(!t.glass && !t.themed, "{modern_classic:?} must disable Aurora and atmos themed flag");
+            assert!(!uses_classic_checkbox(&r, &t), "{modern_classic:?} should use Fluent switches");
+        }
         // Custom background override still takes precedence over dialog_surface.
         let custom = rgb(0xD8, 0xE2, 0xDC);
         assert_eq!(settings_surface_bg(&xp, Some(custom)), custom);
