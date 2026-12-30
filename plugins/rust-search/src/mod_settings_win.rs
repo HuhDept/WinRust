@@ -55,6 +55,7 @@ enum Hit {
     Swatch(usize),
     Save,
     OpenIni,
+    Reset,
     GitHub,
 }
 
@@ -211,6 +212,13 @@ fn palette_dots(name: &str) -> Option<[Rgb; 4]> {
         "ocean" => ["#2EC4B6", "#3A86FF", "#8338EC", "#FF006E"],
         "pastel" => ["#80ED99", "#FFE66D", "#FFAD60", "#FF6B6B"],
         "sunset" => ["#FFD166", "#F78C6B", "#EF476F", "#D90429"],
+        "nord" => ["#A3BE8C", "#EBCB8B", "#D08770", "#BF616A"],
+        "dracula" => ["#50FA7B", "#F1FA8C", "#FFB86C", "#FF5555"],
+        "catppuccin" => ["#A6E3A1", "#F9E2AF", "#FAB387", "#F38BA8"],
+        "solarized" => ["#859900", "#B58900", "#CB4B16", "#DC322F"],
+        "high_contrast" => ["#00FF66", "#FFFF00", "#FF8800", "#FF2222"],
+        "heat" => ["#3B82F6", "#14B8A6", "#FACC15", "#EF4444"],
+        "colorblind" => ["#0072B2", "#56B4E9", "#E69F00", "#D55E00"],
         _ => return None,
     };
     Some([hex_to_rgb(hexes[0])?, hex_to_rgb(hexes[1])?, hex_to_rgb(hexes[2])?, hex_to_rgb(hexes[3])?])
@@ -253,9 +261,10 @@ fn hits() -> Vec<((i32, i32, i32, i32), Hit)> {
             FieldKind::Text => v.push(((r.2 - 168, r.1 + 7, r.2 - 12, r.3 - 7), Hit::RowControl(k))),
         }
     }
-    v.push(((SIDE, WH - FOOT_H + 11, SIDE + 108, WH - 11), Hit::OpenIni));
-    v.push(((SIDE + 116, WH - FOOT_H + 11, SIDE + 214, WH - 11), Hit::GitHub));
-    v.push(((WW - SIDE - 146, WH - FOOT_H + 11, WW - SIDE, WH - 11), Hit::Save));
+    v.push(((SIDE, WH - FOOT_H + 11, SIDE + 90, WH - 11), Hit::OpenIni));
+    v.push(((SIDE + 98, WH - FOOT_H + 11, SIDE + 174, WH - 11), Hit::Reset));
+    v.push(((SIDE + 182, WH - FOOT_H + 11, SIDE + 276, WH - 11), Hit::GitHub));
+    v.push(((WW - SIDE - 140, WH - FOOT_H + 11, WW - SIDE, WH - 11), Hit::Save));
     v
 }
 
@@ -271,7 +280,7 @@ fn hit_at(x: i32, y: i32) -> Option<Hit> {
                 && x < *r
                 && y >= *t
                 && y < *b
-                && (in_list || matches!(h, Hit::Close | Hit::Save | Hit::OpenIni | Hit::GitHub))
+                && (in_list || matches!(h, Hit::Close | Hit::Save | Hit::OpenIni | Hit::Reset | Hit::GitHub))
         })
         .map(|(_, h)| h)
 }
@@ -465,7 +474,7 @@ pub unsafe fn open(main: HWND, ctx: &script::Ctx) {
     let wa = mi.rcWork;
     let scale = store_scroll::fit(st(|s| s.scale), (WW, WH), &wa);
     let (w, h) = (((WW as f32 * scale) as i32).min(wa.right - wa.left), ((WH as f32 * scale) as i32).min(wa.bottom - wa.top));
-    let display_title = if title_name == "ByteOn Stats" { "ByteOnStats-Settings".to_string() } else { format!("{title_name} — Settings") };
+    let display_title = if title_name == "ByteOn Stats" { "ByteOnStats Settings".to_string() } else { format!("{title_name} — Settings") };
     let wtitle = wide(&display_title);
     let hw = CreateWindowExW(
         WS_EX_APPWINDOW,
@@ -644,8 +653,12 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
             FieldKind::Color => {
                 let sr = (r.2 - 150, r.1 + 9, r.2 - 122, r.3 - 9);
                 let tr = (r.2 - 116, r.1 + 7, r.2 - 12, r.3 - 7);
+                let valid = row.value.trim().is_empty() || parse_color(&row.value).is_some();
                 let sw = hex_to_rgb(&row.value).unwrap_or(dim);
                 rr(g, sr, 7, sw);
+                if !valid {
+                    rr(g, (tr.0 - 2, tr.1 - 2, tr.2 + 2, tr.3 + 2), 9, (220, 68, 68));
+                }
                 rr(g, tr, 8, if editing == Some(k) { mix(bg, acc, 0.22) } else { mix(bg, line, 0.4) });
             }
             FieldKind::Font => {
@@ -712,7 +725,7 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
     if hover == Some(Hit::Close) {
         fill(dc, p(close_r.0), p(close_r.1), p(close_r.2), p(close_r.3), (0xC4, 0x2B, 0x1C));
     }
-    let header_title = if title == "ByteOn Stats" { "ByteOnStats-Settings".to_string() } else { format!("{title} — Settings") };
+    let header_title = if title == "ByteOn Stats" { "ByteOnStats Settings".to_string() } else { format!("{title} — Settings") };
     text(dc, fonts[F_TITLE], txt, rect((SIDE, 0, WW - 52, TITLE_H)), &header_title, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     text(dc, fonts[F_BODY], if hover == Some(Hit::Close) { (255, 255, 255) } else { dim }, rect(close_r), "✕", DT_SINGLELINE | DT_VCENTER | DT_CENTER);
     fill(dc, 0, p(TITLE_H), w, p(TITLE_H) + 1, line);
@@ -720,18 +733,21 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
     // 4. Footer
     fill(dc, 0, p(WH - FOOT_H), w, hgt, bg);
     fill(dc, 0, p(WH - FOOT_H), w, p(WH - FOOT_H) + 1, line);
-    let ini_btn = (SIDE, WH - FOOT_H + 11, SIDE + 108, WH - 11);
-    let gh_btn = (SIDE + 116, WH - FOOT_H + 11, SIDE + 214, WH - 11);
-    let save_btn = (WW - SIDE - 146, WH - FOOT_H + 11, WW - SIDE, WH - 11);
+    let ini_btn = (SIDE, WH - FOOT_H + 11, SIDE + 90, WH - 11);
+    let reset_btn = (SIDE + 98, WH - FOOT_H + 11, SIDE + 174, WH - 11);
+    let gh_btn = (SIDE + 182, WH - FOOT_H + 11, SIDE + 276, WH - 11);
+    let save_btn = (WW - SIDE - 140, WH - FOOT_H + 11, WW - SIDE, WH - 11);
     let mut g2: *mut GpGraphics = null_mut();
     GdipCreateFromHDC(dc, &mut g2);
     GdipSetSmoothingMode(g2, SmoothingModeAntiAlias);
     rr(g2, ini_btn, 10, if hover == Some(Hit::OpenIni) { mix(card_bg, txt, 0.14) } else { card_bg });
+    rr(g2, reset_btn, 10, if hover == Some(Hit::Reset) { (0x9E, 0x2B, 0x25) } else { card_bg });
     rr(g2, gh_btn, 10, if hover == Some(Hit::GitHub) { mix(card_bg, acc, 0.25) } else { card_bg });
     rr(g2, save_btn, 10, if hover == Some(Hit::Save) { mix(acc, txt, 0.18) } else { acc });
     GdipDeleteGraphics(g2);
 
     text(dc, fonts[F_BOLD], txt, rect(ini_btn), "Open INI", DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+    text(dc, fonts[F_BOLD], if hover == Some(Hit::Reset) { (255, 255, 255) } else { txt }, rect(reset_btn), "Reset", DT_SINGLELINE | DT_VCENTER | DT_CENTER);
     text(dc, fonts[F_BOLD], txt, rect(gh_btn), "GitHub ↗", DT_SINGLELINE | DT_VCENTER | DT_CENTER);
     let save_txt = if style().light() { bg } else { (255, 255, 255) };
     text(dc, fonts[F_BOLD], save_txt, rect(save_btn), if dirty { "Save & Apply *" } else { "Save & Apply" }, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
@@ -743,6 +759,29 @@ unsafe fn handle_click(h: HWND, hit: Option<Hit>, right: bool) {
         Some(Hit::OpenIni) => {
             let ini = ms(|s| s.ini_path.clone());
             ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(&crate::run::past_alias("notepad.exe")).as_ptr(), wide(&format!("\"{}\"", ini.display())).as_ptr(), null(), SW_SHOWNORMAL);
+        }
+        Some(Hit::Reset) => {
+            let (ini, main) = ms(|s| (s.ini_path.clone(), s.main as HWND));
+            for (_, _, opt_file) in TOPBAR_OPT_KEYS {
+                write_topbar_show_opt(opt_file, true);
+            }
+            for (_, _, opt_file) in TOPBAR_FONT_PCT_KEYS {
+                write_topbar_pct_opt(opt_file, 100);
+            }
+            let _ = fs::remove_file(&ini);
+            if !main.is_null() && IsWindow(main) != 0 {
+                st(|s| s.scripts.clear());
+                load_mods(main);
+            }
+            notify_topbar_reload(0);
+            if let Some(stem) = ini.file_stem().and_then(|s| s.to_str()) {
+                if let Some(dir) = ini.parent().and_then(|p| p.parent()) {
+                    let ctx = script::Ctx { name: stem.to_string(), dir: dir.to_path_buf() };
+                    open(main, &ctx);
+                    return;
+                }
+            }
+            InvalidateRect(h, null(), 0);
         }
         Some(Hit::GitHub) => {
             ShellExecuteW(null_mut(), wide("open").as_ptr(), wide("https://github.com/alimul-avro/ByteOn-WinRust").as_ptr(), null(), null(), SW_SHOWNORMAL);
@@ -888,6 +927,12 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
         }
         WM_CHAR => {
             let ch = wp as u32;
+            if ch == 19 {
+                // Ctrl+S: Save & Apply immediately
+                save_and_reload();
+                InvalidateRect(h, null(), 0);
+                return 0;
+            }
             if ch == 27 {
                 // Esc: stop editing or close
                 if ms(|s| s.editing.take().is_some()) {

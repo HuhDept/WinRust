@@ -15,17 +15,20 @@
 // @setting show_battery    | Show Battery pill        | bool   |
 // @setting view_mode       | Taskbar view mode        | enum   | compact,full,icons
 // @setting compact_labels  | Compact short labels     | bool   |
-// @setting palette         | Color palette            | enum   | traffic,cyber,ocean,pastel,sunset,mono,custom
+// @setting palette|Color palette|enum|traffic,cyber,ocean,pastel,sunset,nord,dracula,catppuccin,solarized,high_contrast,heat,colorblind,mono,custom
 // @setting cpu_style       | CPU visual style         | enum   | graph,meter,ring,text
 // @setting ram_style       | RAM visual style         | enum   | ring,meter,graph,text
 // @setting gpu_style       | GPU visual style         | enum   | graph,meter,ring,text
 // @setting vram_style      | VRAM visual style        | enum   | ring,meter,graph,text
 // @setting battery_style   | Battery visual style     | enum   | battery,ring,meter,text
 // @setting net_unit        | Network speed unit       | enum   | auto,MB/s,Mb/s,KB/s
+// @setting net_min_unit    | Network idle floor unit  | enum   | B/s,KB/s
+// @setting net_hide_idle   | Hide Net when idle (<1K) | bool   |
 // @setting low_threshold   | Low-to-mid % threshold   | int    | 0..100
 // @setting mid_threshold   | Mid-to-high % threshold  | int    | 0..100
 // @setting warning_percent | High warning % (!)       | int    | 0..100
 // @setting battery_low     | Low battery % threshold  | int    | 0..100
+// @setting battery_critical| Critical battery % alert | int    | 0..50
 // @setting battery_alert   | Low battery popup alert  | bool   |
 // @setting net_high_mbps   | High network speed Mb/s  | int    | 1..10000
 // @setting color_low       | Custom low color         | color  |
@@ -91,6 +94,20 @@ fn resolve_palette(name, c_low, c_mid, c_high, c_crit, c_net, c_chg) {
         ["#80ED99", "#FFE66D", "#FFAD60", "#FF6B6B", "#72EFDD", "#80ED99"]
     } else if name == "sunset" {
         ["#FFD166", "#F78C6B", "#EF476F", "#D90429", "#4CC9F0", "#FFD166"]
+    } else if name == "nord" {
+        ["#A3BE8C", "#EBCB8B", "#D08770", "#BF616A", "#88C0D0", "#A3BE8C"]
+    } else if name == "dracula" {
+        ["#50FA7B", "#F1FA8C", "#FFB86C", "#FF5555", "#8BE9FD", "#50FA7B"]
+    } else if name == "catppuccin" {
+        ["#A6E3A1", "#F9E2AF", "#FAB387", "#F38BA8", "#89DCEB", "#A6E3A1"]
+    } else if name == "solarized" {
+        ["#859900", "#B58900", "#CB4B16", "#DC322F", "#268BD2", "#859900"]
+    } else if name == "high_contrast" {
+        ["#00FF66", "#FFFF00", "#FF8800", "#FF2222", "#00E5FF", "#00FF66"]
+    } else if name == "heat" {
+        ["#3B82F6", "#14B8A6", "#FACC15", "#EF4444", "#38BDF8", "#14B8A6"]
+    } else if name == "colorblind" {
+        ["#0072B2", "#56B4E9", "#E69F00", "#D55E00", "#56B4E9", "#009E73"]
     } else if name == "mono" {
         ["", "", "", "", "", ""]
     } else if name == "custom" {
@@ -146,8 +163,9 @@ fn net_color(down_bps, up_bps, high_mbps, pal) {
     }
 }
 
-fn format_speed(bps, unit) {
+fn format_speed(bps, unit, min_unit) {
     let b = if bps < 0 { 0 } else { bps };
+    if min_unit == "KB/s" && b < 1024 { return "0K"; }
     if unit == "KB/s" {
         let kb = b / 1024;
         if kb > 9999 { `${kb / 1024}M` } else { `${kb}K` }
@@ -228,7 +246,11 @@ let compact = compact_opt || view_mode != "full";
 let styles = ["graph", "meter", "ring", "text"];
 let bat_styles = ["battery", "ring", "meter", "text"];
 let units = ["auto", "MB/s", "Mb/s", "KB/s"];
-let palettes = ["traffic", "cyber", "ocean", "pastel", "sunset", "mono", "custom"];
+let min_units = ["B/s", "KB/s"];
+let palettes = [
+    "traffic", "cyber", "ocean", "pastel", "sunset", "nord",
+    "dracula", "catppuccin", "solarized", "high_contrast", "heat", "colorblind", "mono", "custom",
+];
 
 let legacy_graph = safe_bool(setting("cpu_graph", true), true);
 let cpu_style_raw = safe_choice(setting("cpu_style", "graph"), styles, "graph");
@@ -238,11 +260,14 @@ let gpu_style = safe_choice(setting("gpu_style", "graph"), styles, "graph");
 let vram_style = safe_choice(setting("vram_style", "ring"), styles, "ring");
 let bat_style = safe_choice(setting("battery_style", "battery"), bat_styles, "battery");
 let net_unit = safe_choice(setting("net_unit", "auto"), units, "auto");
+let net_min_unit = safe_choice(setting("net_min_unit", "B/s"), min_units, "B/s");
+let net_hide_idle = safe_bool(setting("net_hide_idle", false), false);
 
 let warn = safe_int(setting("warning_percent", 85), 85, 0, 100);
 let mid_t = safe_int(setting("mid_threshold", 75), 75, 0, warn);
 let low_t = safe_int(setting("low_threshold", 50), 50, 0, mid_t);
 let low = safe_int(setting("battery_low", 15), 15, 0, 100);
+let bat_crit = safe_int(setting("battery_critical", 5), 5, 0, low);
 let low_reset = clamp_pct(low + 2);
 let bat_alert = safe_bool(setting("battery_alert", true), true);
 let net_high = safe_int(setting("net_high_mbps", 50), 50, 1, 10000);
@@ -267,12 +292,23 @@ let peak_gpu = 0;
 let peak_vram = 0;
 let peak_down = 0;
 let peak_up = 0;
+let sum_cpu = 0;
+let cnt_cpu = 0;
+let sum_ram = 0;
+let cnt_ram = 0;
+let sum_gpu = 0;
+let cnt_gpu = 0;
+let sum_vram = 0;
+let cnt_vram = 0;
+let net_idle_ticks = 0;
 
 // Pill 1: CPU
 widget "ByteOn CPU" 2.sec {
     if !show_cpu { return ""; }
     let c = clamp_pct(cpu());
     if c > peak_cpu { peak_cpu = c; }
+    sum_cpu += c;
+    cnt_cpu += 1;
     if cpu_style == "graph" {
         cpu_hist.shift();
         cpu_hist.push(c);
@@ -287,6 +323,8 @@ widget "ByteOn RAM" 5.sec {
     if !show_ram { return ""; }
     let m = clamp_pct(ram());
     if m > peak_ram { peak_ram = m; }
+    sum_ram += m;
+    cnt_ram += 1;
     if ram_style == "graph" {
         ram_hist.shift();
         ram_hist.push(m);
@@ -303,6 +341,8 @@ widget "ByteOn GPU" 2.sec {
     if g < 0 { return ""; }
     let g = clamp_pct(g);
     if g > peak_gpu { peak_gpu = g; }
+    sum_gpu += g;
+    cnt_gpu += 1;
     if gpu_style == "graph" {
         gpu_hist.shift();
         gpu_hist.push(g);
@@ -319,6 +359,8 @@ widget "ByteOn VRAM" 3.sec {
     if v < 0 { return ""; }
     let v = clamp_pct(v);
     if v > peak_vram { peak_vram = v; }
+    sum_vram += v;
+    cnt_vram += 1;
     if vram_style == "graph" {
         vram_hist.shift();
         vram_hist.push(v);
@@ -337,15 +379,27 @@ widget "ByteOn Net" 2.sec {
     if u < 0 { u = 0; }
     if d > peak_down { peak_down = d; }
     if u > peak_up { peak_up = u; }
+    if d + u < 1024 {
+        net_idle_ticks += 1;
+    } else {
+        net_idle_ticks = 0;
+    }
+    if net_hide_idle && net_idle_ticks >= 5 { return ""; }
     let col = net_color(d, u, net_high, pal);
-    let ds = format_speed(d, net_unit);
-    let us = format_speed(u, net_unit);
+    let d_col = net_color(d, 0, net_high, pal);
+    let u_col = net_color(0, u, net_high, pal);
+    let ds = format_speed(d, net_unit, net_min_unit);
+    let us = format_speed(u, net_unit, net_min_unit);
     let parts = if view_mode == "icons" {
-        [#{ icon: "down" }, ds]
+        if d_col == "" { [#{ icon: "down" }, ds] } else { [#{ icon: "down", color: d_col }, ds] }
     } else if compact {
         [`↓${ds} ↑${us}`]
     } else {
-        [#{ icon: "down" }, ds, #{ icon: "up" }, us]
+        if d_col == "" {
+            [#{ icon: "down" }, ds, #{ icon: "up" }, us]
+        } else {
+            [#{ icon: "down", color: d_col }, ds, #{ icon: "up", color: u_col }, us]
+        }
     };
     draw_pill(parts, col)
 }
@@ -387,31 +441,69 @@ command "ByteOn: stats" {
     if v >= 0 && v > peak_vram { peak_vram = clamp_pct(v); }
     if d > peak_down { peak_down = d; }
     if u > peak_up { peak_up = u; }
-    let g_txt = if g < 0 { "n/a" } else { `${clamp_pct(g)}%${mark(clamp_pct(g), warn)} (peak ${peak_gpu}%)` };
-    let v_txt = if v < 0 { "n/a" } else { `${clamp_pct(v)}%${mark(clamp_pct(v), warn)} (peak ${peak_vram}%)` };
+    let avg_c = if cnt_cpu > 0 { sum_cpu / cnt_cpu } else { c };
+    let avg_m = if cnt_ram > 0 { sum_ram / cnt_ram } else { m };
+    let g_txt = if g < 0 {
+        "n/a"
+    } else {
+        let gp = clamp_pct(g);
+        let avg_g = if cnt_gpu > 0 { sum_gpu / cnt_gpu } else { gp };
+        `${gp}%${mark(gp, warn)} (avg ${avg_g}% / peak ${peak_gpu}%)`
+    };
+    let v_txt = if v < 0 {
+        "n/a"
+    } else {
+        let vp = clamp_pct(v);
+        let avg_v = if cnt_vram > 0 { sum_vram / cnt_vram } else { vp };
+        `${vp}%${mark(vp, warn)} (avg ${avg_v}% / peak ${peak_vram}%)`
+    };
     let b_txt = if b < 0 {
         "no battery"
     } else {
         let bp = clamp_pct(b);
-        if chg { `${bp}% (charging)` } else if bp <= low { `${bp}% LOW` } else { `${bp}%` }
+        if chg { `${bp}% (charging)` } else if bp <= bat_crit { `${bp}% CRIT` } else if bp <= low { `${bp}% LOW` } else { `${bp}%` }
     };
-    let net_txt = `↓${format_speed(d, net_unit)} ↑${format_speed(u, net_unit)}`;
-    let msg = `CPU ${c}%${mark(c, warn)} (peak ${peak_cpu}%)\n` +
-        `RAM ${m}%${mark(m, warn)} (peak ${peak_ram}%)\n` +
+    let d_s = format_speed(d, net_unit, net_min_unit);
+    let u_s = format_speed(u, net_unit, net_min_unit);
+    let pd_s = format_speed(peak_down, net_unit, net_min_unit);
+    let pu_s = format_speed(peak_up, net_unit, net_min_unit);
+    let net_txt = `↓${d_s} ↑${u_s} (peak ↓${pd_s} ↑${pu_s})`;
+    let msg = `CPU ${c}%${mark(c, warn)} (avg ${avg_c}% / peak ${peak_cpu}%)\n` +
+        `RAM ${m}%${mark(m, warn)} (avg ${avg_m}% / peak ${peak_ram}%)\n` +
         `GPU ${g_txt}\n` +
         `VRAM ${v_txt}\n` +
         `Net ${net_txt}\n` +
         `Battery ${b_txt}\n` +
-        `Palette: ${pal_name} | Thresholds: ${low_t}/${mid_t}/${warn}% | Bat low: ${low}%`;
+        `Palette: ${pal_name} | Thresholds: ${low_t}/${mid_t}/${warn}% | Bat low/crit: ${low}/${bat_crit}%`;
     say("ByteOn Stats", msg);
 }
 
-// Fast scoped search rows when typing "byteon" or "stats".
+command "ByteOn: reset peaks" {
+    peak_cpu = 0;
+    peak_ram = 0;
+    peak_gpu = 0;
+    peak_vram = 0;
+    peak_down = 0;
+    peak_up = 0;
+    sum_cpu = 0;
+    cnt_cpu = 0;
+    sum_ram = 0;
+    cnt_ram = 0;
+    sum_gpu = 0;
+    cnt_gpu = 0;
+    sum_vram = 0;
+    cnt_vram = 0;
+    say("ByteOn Stats", "Session peaks and rolling averages reset to 0.");
+}
+
+// Fast scoped search rows when typing "byteon", "stats", or exact hardware keywords.
 search q {
     let ql = q;
     ql.trim();
     ql.to_lower();
-    if ql != "byteon" && ql != "stats" && ql.sub_string(0, 7) != "byteon " { return []; }
+    let is_byteon = ql == "byteon" || ql == "stats" || ql.sub_string(0, 7) == "byteon ";
+    let is_kw = ql == "cpu" || ql == "ram" || ql == "gpu" || ql == "vram" || ql == "net" || ql == "speed" || ql == "bat";
+    if !is_byteon && !is_kw { return []; }
     let c = clamp_pct(cpu());
     let m = clamp_pct(ram());
     let g = gpu();
@@ -420,18 +512,31 @@ search q {
     let u = net_up();
     let g_s = if g < 0 { "n/a" } else { `${clamp_pct(g)}%` };
     let v_s = if v < 0 { "n/a" } else { `${clamp_pct(v)}%` };
-    let line = `CPU ${c}% | RAM ${m}% | GPU ${g_s} | VRAM ${v_s} | ↓${format_speed(d, net_unit)} ↑${format_speed(u, net_unit)}`;
+    let line = `CPU ${c}% | RAM ${m}% | GPU ${g_s} | VRAM ${v_s} | ↓${format_speed(d, net_unit, net_min_unit)} ↑${format_speed(u, net_unit, net_min_unit)}`;
+    if is_kw {
+        return [#{ title: line, subtitle: `ByteOn Stats (${pal_name}) — Enter to copy`, copy: line }];
+    }
     [
         #{ title: line, subtitle: `ByteOn Stats (${pal_name}) — Enter to copy`, copy: line },
+        #{ title: "ByteOn: Graphics settings", subtitle: "Open Windows Graphics & GPU settings", open: "ms-settings:display" },
+        #{ title: "ByteOn: Network status", subtitle: "Open Windows Network & internet", open: "ms-settings:network-status" },
         #{ title: "ByteOn: Battery & Power settings", subtitle: "Open Windows Power & battery", open: "ms-settings:powersleep" },
     ]
 }
 
-// Warn once when the battery drops to the low mark while discharging; reset after rising 2% above it.
+// Warn once when the battery drops to low or critical marks while discharging; reset with 2% hysteresis.
 on battery(level) {
     if !bat_alert { return; }
     if level >= 0 {
         let b = clamp_pct(level);
+        if b <= bat_crit && !charging() {
+            if !load("crit_said", false) {
+                save("crit_said", true);
+                say("ByteOn Stats", `CRITICAL battery: ${b}% (plug in charger now!)`);
+            }
+        } else if b > clamp_pct(bat_crit + 2) || charging() {
+            save("crit_said", false);
+        }
         if b <= low && !charging() {
             if !load("low_said", false) {
                 save("low_said", true);

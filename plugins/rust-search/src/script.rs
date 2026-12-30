@@ -797,7 +797,7 @@ command "valid" {
         let _ = std::fs::remove_dir_all(&d);
         let sc = load(&src, host.clone(), Ctx { name: "byteon-stats".into(), dir: d }).unwrap();
         assert_eq!(sc.widgets.len(), 6);
-        assert_eq!(sc.commands.len(), 1);
+        assert_eq!(sc.commands.len(), 2);
         assert_eq!(sc.search.len(), 1);
         assert_eq!(sc.on.len(), 1);
         // Every widget executes cleanly and emits coloured styled parts.
@@ -818,7 +818,7 @@ command "valid" {
         let _ = sc.call(&sc.commands[0].1, ()).unwrap();
         assert!(host.0.log().iter().any(|l| l.contains("GPU 78%") && l.contains("VRAM 44%") && l.contains("Net ↓")));
         let rows = Script::rows(sc.call(&sc.search[0], ("byteon".to_string(),)).unwrap());
-        assert_eq!(rows.len(), 2);
+        assert_eq!(rows.len(), 4);
         // Event block runs cleanly.
         let _ = sc.call(&sc.on[0].1, (10i64,)).unwrap();
     }
