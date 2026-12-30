@@ -94,7 +94,7 @@ impl ThemeDraft {
     pub(crate) fn preview_theme(&self) -> draw::Theme {
         let pal = st::resolve_pal(self.draft.style, self.draft.colors);
         let card = if self.draft.style.light() { rgb(255, 255, 255) } else { draw::mix(pal.bg, pal.text, 0.06) };
-        let custom_bg = (self.draft.colors[0] != u32::MAX).then_some(self.draft.colors[0]);
+        let custom_bg = (self.draft.colors[0] != u32::MAX).then_some(self.draft.colors);
         let aurora = self.draft.extra.aurora.unwrap_or(true);
         let mut t = draw::theme_for(&pal, self.draft.style, custom_bg, aurora, card);
         if let Some(c) = self.draft.extra.corners {
