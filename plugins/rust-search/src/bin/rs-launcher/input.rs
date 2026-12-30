@@ -95,12 +95,12 @@ pub(crate) unsafe fn apply_style(main: HWND) {
         }
     }
     // Windows 11: rounded corners (square in the terminal and tiling styles), dark frame, border colour. Windows 10 rejects the corner attribute.
-    let square = style().square();
-    let (round, dark, border) = (if square { 1i32 } else { 2i32 }, !style().light() as i32, rgb(c_border()) as i32);
-    let hr = DwmSetWindowAttribute(main, 33, &round as *const _ as _, 4);
-    DwmSetWindowAttribute(main, 20, &dark as *const _ as _, 4);
-    DwmSetWindowAttribute(main, 34, &border as *const _ as _, 4);
-    st(|s| s.round_with_region = hr != 0 && !square);
+    let r = winrust_common::style::resolved();
+    let square = r.corners == winrust_common::style::CornerMode::Square;
+    let mut attrs = winrust_common::chrome::lite::chrome_lite_attrs(&r);
+    attrs.border_color = winrust_common::style::ColorRef::from_raw(rgb(c_border()));
+    winrust_common::chrome::lite::apply_chrome_lite_attrs(main as isize, &attrs);
+    st(|s| s.round_with_region = !square && winrust_common::windows_build() < 22000);
     if square {
         SetWindowRgn(main, null_mut(), 1);
     }

@@ -108,6 +108,35 @@ pub(crate) fn resolve_chrome_visual(r: &ResolvedTheme, state: WindowThemeState) 
     }
 }
 
+/// Applies or clears asymmetric XP top-only rounded window corners (`SetWindowRgn`).
+pub(crate) unsafe fn sync_top_rounded_rgn(hwnd: HWND) {
+    if hwnd.is_null() {
+        return;
+    }
+    let r = winrust_common::style::resolved();
+    let maximized = unsafe { IsZoomed(hwnd) != 0 };
+    let mut rc = RECT::default();
+    if unsafe { GetWindowRect(hwnd, &mut rc) } == 0 {
+        return;
+    }
+    let dpi = match unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd) } {
+        0 => 96,
+        d => d,
+    };
+    let top_px = if !mini::active() && winrust_common::chrome::nc_frame::needs_top_rounded_rgn(&r.geometry, maximized) {
+        DpiSnap::dip_to_px(r.geometry.window_radius_top_dip as f32, dpi)
+    } else {
+        0
+    };
+    winrust_common::chrome::nc_frame::apply_top_rounded_rgn(
+        hwnd as isize,
+        rc.right - rc.left,
+        rc.bottom - rc.top,
+        top_px,
+        maximized,
+    );
+}
+
 /// Computes `CaptionClusterLayout` in client-local physical pixels (`left = 0, top = 0`).
 pub(crate) fn client_cluster_layout(cw: i32, ch: i32, metrics: &ScaledMetrics, r: &ResolvedTheme, zoomed: bool) -> CaptionClusterLayout {
     CaptionClusterLayout::compute(PhysRect { left: 0, top: 0, right: cw.max(1), bottom: ch.max(1) }, metrics, cluster_style_for(r), zoomed)

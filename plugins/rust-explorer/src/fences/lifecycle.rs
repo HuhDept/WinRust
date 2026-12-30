@@ -1,5 +1,4 @@
 use super::*;
-use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND};
 
 // ---------- showing ----------
 
@@ -87,11 +86,17 @@ pub(crate) fn show(h: HWND, i: usize) {
 /// A see-through body also gets what is behind it blurred (frosted glass); an opaque one has nothing to blur.
 pub(crate) fn apply_opacity(hwnd: HWND) {
     let glass = style::bar_opacity() < 100;
+    let r = style::resolved();
+    let mut attrs = winrust_common::chrome::lite::chrome_lite_attrs(&r);
     // Windows 11 rounds the window like the body's painted corners, or the blur would show square ones; 1 = square
-    let corner: i32 = if glass { DWMWCP_ROUND } else { DWMWCP_DONOTROUND };
+    attrs.corner_preference = if glass && r.corners != style::CornerMode::Square {
+        winrust_common::chrome::lite::DWMWCP_ROUND
+    } else {
+        winrust_common::chrome::lite::DWMWCP_DONOTROUND
+    };
     unsafe {
         style::set_blur(hwnd, glass);
-        DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32, (&raw const corner).cast(), size_of::<i32>() as u32);
+        winrust_common::chrome::lite::apply_chrome_lite_attrs(hwnd as isize, &attrs);
         InvalidateRect(hwnd, ptr::null(), 0);
     }
 }

@@ -233,12 +233,17 @@ pub(super) unsafe fn frame(hwnd: HWND) {
         winrust_common::chrome::lite::apply_chrome_lite(hwnd as isize, &r);
     } else {
         let set = |attr: i32, v: u32| unsafe { DwmSetWindowAttribute(hwnd, attr as u32, &v as *const u32 as _, 4) };
-        set(DWMWA_USE_IMMERSIVE_DARK_MODE, !t.light as u32);
+        winrust_common::style::set_dark_title_bar(hwnd, !t.light);
         let border = if compact { DWMWA_COLOR_NONE } else if t.themed { t.sep } else { r.extended_palette.stroke_secondary.to_colorref().raw() };
         set(DWMWA_BORDER_COLOR, border);
-        let corner = if compact || t.square { DWMWCP_DONOTROUND } else { DWMWCP_ROUND };
+        let corner = if compact || t.square || winrust_common::chrome::nc_frame::needs_top_rounded_rgn(&r.geometry, false) {
+            DWMWCP_DONOTROUND
+        } else {
+            DWMWCP_ROUND
+        };
         set(DWMWA_WINDOW_CORNER_PREFERENCE, corner as u32);
     }
+    unsafe { chrome_classic::sync_top_rounded_rgn(hwnd) };
     if !compact {
         let tier = winrust_common::style::effective_tier(&winrust_common::style::system_theme_context(), r.material_tier, false, false);
         let req = chrome_classic::backdrop_request_for(&r);
