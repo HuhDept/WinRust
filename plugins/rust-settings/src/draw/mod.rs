@@ -45,7 +45,7 @@ pub(super) fn theme_for(p: &winrust_common::style::Pal, s: winrust_common::style
         };
     }
     let base = st::ALL.iter().position(|&v| v == s).map_or(p, |i| &st::PALS[i]);
-    let glass = glass::use_aurora(s, aurora_on);
+    let glass = glass::use_aurora(st::preset_for(s).surface.backdrop, aurora_on);
     if !glass {
         let bg = glass::solid_base_color(p.bg, None);
         let up = |t: f32| mix(bg, base.text, t);
