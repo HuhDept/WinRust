@@ -278,14 +278,30 @@ pub(super) fn frame_color(t:&Theme) -> u32 {
 pub(super) unsafe fn frame(hwnd: HWND) {
     use windows_sys::Win32::Graphics::Dwm::*;
     let t = theme();
+    let r = winrust_common::style::resolved();
     let compact = mini::active();
-    let set = |attr: i32, v: u32| unsafe { DwmSetWindowAttribute(hwnd,attr as u32,&v as *const u32 as _,4) };
-    set(DWMWA_USE_IMMERSIVE_DARK_MODE,!t.light as u32);
-    // DWM draws its own smaller corners outside our shaped popup. Only the
-    // normal window should have a non-client border and compositor rounding.
-    set(DWMWA_BORDER_COLOR,if compact { DWMWA_COLOR_NONE } else { if t.themed { t.sep } else { frame_color(&t) } });
-    let corner = if compact || t.square { DWMWCP_DONOTROUND } else { DWMWCP_ROUND };
-    set(DWMWA_WINDOW_CORNER_PREFERENCE,corner as u32);
+    chrome::bump_theme_gen();
+    if !compact && r.use_native_window_frame {
+        winrust_common::chrome::lite::apply_chrome_lite(hwnd as isize, &r);
+    } else {
+        let set = |attr: i32, v: u32| unsafe { DwmSetWindowAttribute(hwnd, attr as u32, &v as *const u32 as _, 4) };
+        winrust_common::style::set_dark_title_bar(hwnd, !t.light);
+        let border = if compact { DWMWA_COLOR_NONE } else if t.themed { t.sep } else { r.extended_palette.stroke_secondary.to_colorref().raw() };
+        set(DWMWA_BORDER_COLOR, border);
+        let corner = if compact || t.square || winrust_common::chrome::nc_frame::needs_top_rounded_rgn(&r.geometry, false) {
+            DWMWCP_DONOTROUND
+        } else {
+            DWMWCP_ROUND
+        };
+        set(DWMWA_WINDOW_CORNER_PREFERENCE, corner as u32);
+    }
+    unsafe { chrome_classic::sync_top_rounded_rgn(hwnd) };
+    if !compact {
+        let tier = winrust_common::style::effective_tier(&winrust_common::style::system_theme_context(), r.material_tier, false, false);
+        let req = chrome_classic::backdrop_request_for(&r);
+        let act = winrust_common::materials::select_os_backdrop(winrust_common::windows_build(), req, tier, false, false, r.extended_palette.window_client.to_colorref());
+        let _ = winrust_common::materials::apply_os_backdrop(hwnd as isize, act);
+    }
     // The Settings window starts opaque. Remove layering again when the preset is disabled.
     let alpha = window_alpha(t.themed, winrust_common::style::atmos::config().transparency);
     unsafe {
