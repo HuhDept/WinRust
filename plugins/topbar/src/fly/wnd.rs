@@ -294,6 +294,11 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             InvalidateRect(hw, null(), 0);
         }
         WM_TIMER if wp == PIN_REORDER_TIMER_ID => on_pin_reorder_timer(hw),
+        WM_TIMER if wp == XP_CASCADE_TIMER => {
+            if k == Kind::Start && crate::start_xp() {
+                xp::on_root_timer(hw, OVER.get() == Some(Act::AllPrograms));
+            }
+        }
         WM_TIMER => {
             if k == Kind::Cal {
                 if cal_notifs_on() { crate::notif::refresh(); }
@@ -333,7 +338,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             displays::cancel_drag();
             InvalidateRect(hw, null(), 0);
         }
-        WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_RBUTTONUP | WM_MBUTTONUP | WM_LBUTTONUP | WM_MOUSEWHEEL
+        WM_MOUSEMOVE | WM_MOUSELEAVE | WM_LBUTTONDOWN | WM_RBUTTONUP | WM_MBUTTONUP | WM_LBUTTONUP | WM_MOUSEWHEEL
             | winrust_common::touch::WM_GESTURENOTIFY | winrust_common::touch::WM_GESTURE => {
             if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP) {
                 crate::here::pressed(hw);
