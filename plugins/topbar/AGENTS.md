@@ -78,6 +78,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `paint/` | drawing the bar (`mod.rs`, `bar.rs`, `icons.rs`, `logo.rs`, `side_clock.rs`, `surface.rs`, `vertical.rs`, `paint_tests.rs`). |
 | `paint/app_logo.rs`, `paint/symbols.rs` | the user's own app logos (`%LOCALAPPDATA%\caelestia-icons`); Material Symbols outlines. |
 | `paint/caelestia*.rs` | drawing the Caelestia bar: its parts, the side bar and its text. |
+| `panels.rs` | multi-panel profile model and `%APPDATA%\topbar-panels.txt` persistence for simultaneous extra panels on other edges of the main bar's monitor (pure, host-tested; UI in `settings/rows_panels.rs`). |
 | `pinmatch.rs` | Which pin a window belongs to: the rule that puts a window on a pinned button, kept apart from the Win32 code |
 | `pins.rs` | pinned apps: load, pin, unpin, drop a file on the bar. |
 | `placement/` | the work area and how windows fit around the bar (`mod.rs`, `fit.rs`, `unlock.rs`, `explorer_appbar.rs`: direct Explorer `Shell_TrayWnd` AppBar registration for native Windows snapping). |

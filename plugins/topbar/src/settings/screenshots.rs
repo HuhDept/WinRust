@@ -137,18 +137,6 @@ unsafe fn edit_shot_file() {
     i18n::launch::executable_args(&notepad, &[&file.to_string_lossy()]);
 }
 
-unsafe fn pick_folder(owner: HWND) -> Option<String> {
-    use windows::Win32::{System::Com::*, UI::Shell::*};
-    let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-    let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
-    d.SetOptions(d.GetOptions().ok()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM).ok()?;
-    d.Show(Some(windows::Win32::Foundation::HWND(owner as _))).ok()?;
-    let path = d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
-    let out = path.to_string().ok();
-    CoTaskMemFree(Some(path.0 as _));
-    out
-}
-
 /// The "Screenshots" section.
 pub(super) unsafe fn shot_rows() -> Vec<Row> {
     let c = shot::cfg();
@@ -183,8 +171,8 @@ pub(super) unsafe fn shot_rows() -> Vec<Row> {
             }
         }),
         Row::new(t!("Папка", "Folder", ar: "المجلد", ja: "フォルダー", pt: "Pasta", zh: "文件夹", es: "Carpeta", tw: "資料夾", uk: "Тека", fr: "Dossier", de: "Ordner", tr: "Klasör", pl: "Folder"), Kind::Action, |_| {
-            if let Some(path) = pick_folder(WIN.get()) {
-                if let Some(text) = shot_text() { let _ = winrust_common::user_fs::write(shot::cfg_file(), shotcfg::with_line(&text, "folder", &path)); }
+            if let Some(path) = winrust_picker::choose_folder(WIN.get(), None, None) {
+                if let Some(text) = shot_text() { let _ = winrust_common::user_fs::write(shot::cfg_file(), shotcfg::with_line(&text, "folder", &path.to_string_lossy())); }
             }
         }).hint(shot::folder(&c).to_string_lossy()),
     ];

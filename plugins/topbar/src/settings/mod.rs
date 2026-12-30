@@ -114,6 +114,7 @@ mod reset;
 mod rows;
 mod rows_bar;
 mod rows_extra;
+mod rows_panels;
 mod rows_look;
 mod screenshots;
 mod scroll;
@@ -137,7 +138,7 @@ pub(crate) use screenshots::record_key;
 pub(crate) use wnd::{bar_settings, is_open};
 
 /// True when the "Prevent changes to Taskbar and Start Menu Settings" GPO is on: the bar's settings are read-only.
-fn bar_settings_locked() -> bool {
+pub(crate) fn bar_settings_locked() -> bool {
     i18n::policy::read_shell_policy().no_set_taskbar
 }
 

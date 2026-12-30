@@ -24,7 +24,7 @@ mod drop_util;
 mod drop;
 mod tab_drop;
 
-pub use portable::{PORTABLE, PortableDevice, is_portable, paste_target, portable_device_list, portable_properties, portable_rows, open_portable, PortablePidl, marshal_portable, enter_portable};
+pub use portable::{PORTABLE, PortableDevice, PortableScan, is_portable, paste_target, fetch_portable_devices, portable_properties, portable_rows, portable_rows_worker, open_portable, PortablePidl, marshal_portable, marshal_portable_dir, hydrate_portable_items, enter_portable};
 use portable::name_of;
 
 pub(crate) use fileop::{tracked_fileop, tracked_copy_as};

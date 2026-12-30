@@ -37,7 +37,7 @@ pub(super) fn run() {
     unsafe {
         // `topbar --activate <app id>`: the short-lived helper of an elevated bar (see activate_app); no bar, no hooks
         let argv: Vec<String> = winrust_common::launch::args().collect();
-        if crate::agent::command_line(&argv) {
+        if crate::agent::command_line(&argv) || crate::quick::media_command_line(&argv) {
             return;
         }
         if let Some(id) = activate_request(&argv) {
@@ -161,6 +161,7 @@ pub(super) fn run() {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
+            winrust_common::night_light::shutdown();
             return;
         }
         init_dpi_awareness(); // before any User32/GDI/GDI+ call so monitor rects and GetCursorPos share one DPI space
@@ -304,5 +305,6 @@ pub(super) fn run() {
             TranslateMessage(&m);
             DispatchMessageW(&m);
         }
+        winrust_common::night_light::shutdown();
     }
 }

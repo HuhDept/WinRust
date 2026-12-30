@@ -75,6 +75,12 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
             }
             v
         }
+        Kind::Night => {
+            let (back, _, switch, slider) = night_rects(w);
+            let mut v = vec![(back, Act::NightBack), (switch, Act::NightSwitch)];
+            if QUICK_CACHE.get().night_k.is_some() { v.push((slider, Act::NightSlide)); }
+            v
+        }
         Kind::Wifi => {
             // the password box covers the list: no row under it takes a click
             let portal = wifi_portal_shown();
@@ -292,4 +298,10 @@ pub(super) fn slider_span(k: Kind, mac: bool, rc: RECT) -> crate::slider::Span {
 pub(super) fn act_at(k: Kind, x: i32, y: i32) -> Option<(RECT, Act)> {
     if k == Kind::Cal { return calendar_hit(x, y); }
     rects(k).into_iter().rev().find(|(r, _)| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
+}
+
+pub(super) fn night_rects(w: i32) -> (RECT, RECT, RECT, RECT) {
+    let hdr = detail_header::detail_header_rects(w, true, false, false);
+    let rect = |[l, t, right, b]: [i32; 4]| r(l, t, right, b);
+    (rect(hdr.back.unwrap()), rect(hdr.title), rect(hdr.switch), r(18, 90, w - 18, 130))
 }

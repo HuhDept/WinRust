@@ -25,6 +25,7 @@ pub(crate) use own::{any_bell, any_liquid};
 thread_local! {
     pub(super) static FRAMES: RefCell<HashMap<HWND, Cell<FrameBuf>>> = RefCell::new(HashMap::new());
     pub(super) static BARS: RefCell<Vec<(HWND, [i32; 4])>> = const { RefCell::new(Vec::new()) }; // window and its monitor (l, t, r, b)
+    pub(super) static EXTRA_META: RefCell<HashMap<HWND, crate::panels::Panel>> = RefCell::new(HashMap::new()); // extra panels on the main bar's monitor (#4243)
     // the scale the rest of the bar (and the shared icon caches) run at, noted while a bar is drawn at its own monitor's scale
     static BASE: Cell<f32> = const { Cell::new(1.0) };
     static DEPTH: Cell<u32> = const { Cell::new(0) };
@@ -235,6 +236,45 @@ pub(crate) fn current_edge() -> workarea::Edge {
         _ if at_top() => workarea::Edge::Top,
         _ => workarea::Edge::Bottom,
     }
+}
+
+/// Whether `w` is an extra panel instance on the main bar's monitor (as opposed to another monitor's bar).
+pub(crate) fn is_extra(w: HWND) -> bool {
+    EXTRA_META.with_borrow(|m| m.contains_key(&w))
+}
+
+pub(super) fn extra_of(w: HWND) -> Option<crate::panels::Panel> {
+    EXTRA_META.with_borrow(|m| m.get(&w).copied())
+}
+
+/// The screen edge a specific secondary bar or extra panel `w` stands on.
+pub(crate) fn edge_of(w: HWND) -> workarea::Edge {
+    extra_of(w).map_or_else(current_edge, |p| p.edge)
+}
+
+/// Per-panel module visibility for `w` (extra panel's own config, or secondary-monitor defaults).
+pub(super) fn modules_of(w: HWND) -> crate::panels::PanelModules {
+    if let Some(p) = extra_of(w) {
+        return p.modules;
+    }
+    crate::panels::PanelModules {
+        start: opt(Opt::SecondNoStart) == 0,
+        pins: opt(Opt::SecondNoPins) == 0,
+        windows: true,
+        search: opt(Opt::SecondNoSearch) == 0,
+        tray: opt(Opt::SecondNoTray) == 0,
+        clock: opt(Opt::SecondNoClock) == 0,
+        widgets: opt(Opt::SecondNoWidgets) == 0,
+    }
+}
+
+/// Extra panels always render as standard edge bars rather than floating Oxid docks.
+pub(super) fn use_dock(w: HWND) -> bool {
+    crate::mac_dock() && !is_extra(w)
+}
+
+pub(super) fn bar_side_titles(w: HWND) -> bool {
+    edge_of(w).is_vert() && opt(Opt::SideTitles) != 0 && !crate::mac()
 }
 
 pub(crate) mod clock_width;

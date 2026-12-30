@@ -74,13 +74,7 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
         }
         // switch: the track fades to the accent, a white knob glides across
         let sw = r(hdr.switch[0], hdr.switch[1], hdr.switch[2], hdr.switch[3]);
-        let ts = ease(hv(1_500_000, on));
-        let swh = sw.bottom - sw.top;
-        fill(dc, sw, mix(mix(card, pal().text, 0.18), pal().accent, ts), swh);
-        let kr = swh / 2 - sc(2);
-        let kx = sw.left + swh / 2 + ((sw.right - sw.left - swh) as f32 * ts) as i32;
-        let ky = (sw.top + sw.bottom) / 2;
-        fill(dc, RECT { left: kx - kr, top: ky - kr, right: kx + kr, bottom: ky + kr }, rgb(255, 255, 255), 2 * kr);
+        detail_switch(dc, sw, card, on, 1_500_000);
         let rs = rects(k);
         let pass = PASS.with_borrow(|p| p.clone());
         if let Some((i, p, _)) = pass {
@@ -93,10 +87,7 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
             text(dc, &dots, r(30, 90, w - 30, 128), pal().text, DT_LEFT);
             // a blinking caret after the dots
             if (now_ms() / 530).is_multiple_of(2) {
-                let mut tr = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-                let wd = wide(&dots);
-                DrawTextW(dc, wd.as_ptr(), -1, &mut tr, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
-                let cx = sc(30) + tr.right - tr.left + sc(2);
+                let cx = (sc(30) + winrust_common::dwrite::caret_x(dc, &dots, dots.chars().count(), DT_SINGLELINE | DT_NOPREFIX) + sc(2)).min(sc(w - 30));
                 fill(dc, RECT { left: cx, top: sc(100), right: cx + sc(2), bottom: sc(118) }, pal().accent, 0);
             }
             BUSY.set(true);
