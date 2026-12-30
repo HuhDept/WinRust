@@ -4,10 +4,13 @@
 pub mod aero_colorization;
 pub mod backdrop_os;
 pub mod device;
+pub mod img_header;
 pub mod loader;
 pub mod mica_cache;
-pub mod render_passes;
+pub mod nine_slice;
 pub mod parallax;
+pub mod render_passes;
+pub mod texture_pack;
 
 pub use aero_colorization::{AeroColorizationParams, RawDwmColorizationParams};
 pub use backdrop_os::{BackdropRequest, OsBackdropAction, apply_os_backdrop, select_os_backdrop};
