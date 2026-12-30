@@ -7,6 +7,7 @@ use super::hook_match::{
     should_open_start_on_win_up, should_swallow_win_down, step_injected_gesture, volume_key,
 };
 use super::hook_shortcuts::handle_shortcuts;
+use super::remote::{AltTabAction, alt_tab_action};
 use super::synth::{
     dispatch_touchpad_gesture, mask_injected_win_release, note_suppress, queue_alt_up, queue_enter_switch, queue_mask,
     queue_release, remote_win, should_probe_win, track_alt_key, track_win_key,
@@ -163,13 +164,20 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             let down = w == WM_KEYDOWN as usize || w == WM_SYSKEYDOWN as usize;
             let bar = BAR.load(Relaxed) as HWND;
             // Alt+Tab: our own switcher. Without explorer Windows only flips to the next window blindly, and a fullscreen
-            // game often takes the focus straight back.
+            // game often takes the focus straight back. When the switcher is not yet open, let downstream hooks (e.g.
+            // VNC/VDI keyboard grabbers) consume Alt+Tab first so our 30s hook reinstall cannot steal it back (#4480).
             if k.vkCode == VK_TAB as u32 && k.flags & LLKHF_ALTDOWN != 0 && GetAsyncKeyState(VK_CONTROL as i32) >= 0 {
-                if down {
-                    SWITCHING.store(true, Relaxed);
-                    PostMessageW(bar, ALT_TAB, (GetAsyncKeyState(VK_SHIFT as i32) < 0) as usize, 0);
-                }
-                return 1;
+                let switching = SWITCHING.load(Relaxed);
+                let downstream = (!switching).then(|| CallNextHookEx(null_mut(), n, w, l));
+                return match alt_tab_action(switching, down, downstream) {
+                    AltTabAction::PassDownstream(r) => r,
+                    AltTabAction::StepSwitcher => {
+                        SWITCHING.store(true, Relaxed);
+                        PostMessageW(bar, ALT_TAB, (GetAsyncKeyState(VK_SHIFT as i32) < 0) as usize, 0);
+                        1
+                    }
+                    AltTabAction::Swallow => 1,
+                };
             }
             if SWITCHING.load(Relaxed) {
                 let vk = k.vkCode as u16;

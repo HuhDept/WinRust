@@ -67,7 +67,7 @@ pub(super) unsafe fn deliver_reads(hw: HWND, k: Kind) {
     let network = NET_READ.with_borrow_mut(|slot| slot.take(generation));
     let bt_snap = BT_READ.with_borrow_mut(|slot| slot.take(generation));
     let mut redraw = false;
-    if k == Kind::Quick {
+    if matches!(k, Kind::Quick | Kind::Night) {
         if let Some(s) = quick {
             QUICK_CACHE.set(s);
             redraw = true;
@@ -168,7 +168,7 @@ pub(super) unsafe fn deliver_reads(hw: HWND, k: Kind) {
     }
 
     let wake = || wake_reads(READS_READY);
-    if k == Kind::Quick {
+    if matches!(k, Kind::Quick | Kind::Night) {
         QUICK_READ.with_borrow_mut(|slot| slot.start(generation, QuickState::read, wake));
     }
     if matches!(k, Kind::Quick | Kind::Brightness) {

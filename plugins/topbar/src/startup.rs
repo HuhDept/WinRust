@@ -161,6 +161,7 @@ pub(super) fn run() {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
+            winrust_common::night_light::shutdown();
             return;
         }
         init_dpi_awareness(); // before any User32/GDI/GDI+ call so monitor rects and GetCursorPos share one DPI space
@@ -304,5 +305,6 @@ pub(super) fn run() {
             TranslateMessage(&m);
             DispatchMessageW(&m);
         }
+        winrust_common::night_light::shutdown();
     }
 }

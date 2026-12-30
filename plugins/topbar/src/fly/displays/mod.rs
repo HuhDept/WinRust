@@ -107,7 +107,7 @@ pub(in crate::fly) fn start_read(generation: u64, wake: impl FnOnce() + Send + '
 /// Applies the latest background display list, unless a slider is being dragged.
 pub(in crate::fly) fn deliver(generation: u64) -> bool {
     let Some(list) = READ.with_borrow_mut(|slot| slot.take(generation)) else { return false; };
-    if DRAG.get() == 2 || DRAG.get() == 4 {
+    if DRAG.get() == 2 || DRAG.get() == DRAG_DISPLAY {
         return false;
     }
     let first = list.first().map(|d| d.level);
@@ -152,7 +152,7 @@ pub(in crate::fly) unsafe fn handle_act(a: Act, rect: RECT, x: i32) -> bool {
             true
         }
         Act::DisplaySlide(id) => {
-            DRAG.set(4);
+            DRAG.set(DRAG_DISPLAY);
             DRAG_ID.set(Some(id));
             SetCapture(FH.get());
             slide(id, x, rect);
