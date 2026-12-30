@@ -5,7 +5,7 @@ use windows_sys::Win32::{
     UI::{
         Input::KeyboardAndMouse::keybd_event,
         WindowsAndMessaging::{
-            EnumChildWindows, EnumWindows, GA_ROOT, GetAncestor, GetClassNameW,
+            EnumChildWindows, EnumWindows, FindWindowExW, GA_ROOT, GetAncestor, GetClassNameW,
             GetDesktopWindow, GetShellWindow, GetWindow, GetWindowThreadProcessId, IsHungAppWindow,
             IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow,
         },
@@ -248,6 +248,11 @@ pub fn wait_for_explorer(max: Duration) -> bool {
         sleep(Duration::from_millis(250));
     }
     true
+}
+
+/// Our desktop's window (class Progman as Explorer's, with a title of its own).
+pub(super) fn desktop_window_up() -> bool {
+    unsafe { !FindWindowExW(std::ptr::null_mut(), std::ptr::null_mut(), w("Progman").as_ptr(), w("rs-desktop").as_ptr()).is_null() }
 }
 
 pub(super) fn has_desktop(p: u32) -> bool {

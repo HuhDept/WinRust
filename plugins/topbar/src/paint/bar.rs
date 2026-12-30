@@ -226,7 +226,8 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     winrust_common::dwrite::finish_text_frame();
     }
 
-    if style().glass() {
+    if mac_dock() && mac::zoom::cover(hwnd, bits, cr.right, h) { // the window over the dock shows this frame
+    } else if style().glass() {
         liquid::present(hwnd, dc, bits, cr.right, h);
     } else if per_pixel {
         present(hwnd, wdc, dc, bits, &bg, cr, alpha, per_pixel, crate::dim::amount(hwnd)); BG_SNAP.set(bg);

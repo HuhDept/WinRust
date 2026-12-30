@@ -43,12 +43,10 @@ pub(in crate::fly::draw) unsafe fn paint_volume(dc: HDC, w: i32, h: i32, f_txt: 
     let hot = |a: Act| over == Some(a);
 
     if crate::mac() {
-        use crate::mac::{fill_round, wash};
-        let light = style().light();
-        let white = rgb(255, 255, 255);
+        use crate::mac::glass_card;
         let soft = mix(pal().text, pal().dim, 0.45);
         // Output device selector pill
-        wash(dc, out_rc, if hot(Act::Outputs) { 0.17 } else { 0.08 }, (out_rc.bottom - out_rc.top) / 2);
+        glass_card(dc, out_rc, if hot(Act::Outputs) { 1.0 } else { 0.0 }, (out_rc.bottom - out_rc.top) / 2);
         SelectObject(dc, f_gs);
         crate::status::themes::control(dc, "\u{E7F5}", RECT { right: out_rc.left + sc(34), ..out_rc }, soft, DT_CENTER);
         SelectObject(dc, f_small);
@@ -60,17 +58,11 @@ pub(in crate::fly::draw) unsafe fn paint_volume(dc: HDC, w: i32, h: i32, f_txt: 
         crate::status::themes::control(dc, "\u{E76C}", RECT { left: out_rc.right - sc(30), ..out_rc }, soft, DT_CENTER);
         // Mute button
         let mb = RECT { left: mute_rc.left + sc(2), top: mute_rc.top + sc(4), right: mute_rc.right - sc(2), bottom: mute_rc.bottom - sc(4) };
-        wash(dc, mb, if hot(Act::Mute) { 0.18 } else { 0.09 }, (mb.bottom - mb.top) / 2);
+        drops::button(dc, 100, mb, false, hot(Act::Mute));
         SelectObject(dc, f_glyph);
         crate::status::themes::control(dc, if muted || vol == 0 { "\u{E74F}" } else { "\u{E767}" }, mb, if muted { BAD } else { icon_ink() }, DT_CENTER);
-        // Capsule slider aligned with slide()'s active span + percentage readout
-        let cap = slider_capsule(Kind::Volume, vol_rc);
-        let g = crate::slider::capsule_draw(cap.left, cap.top, cap.right, cap.bottom, vpct as f32 / 100.0);
-        wash(dc, cap, 0.12, (g.kd / 2.0) as i32);
-        let (x, yy) = (cap.left as f32, cap.top as f32);
-        fill_round(dc, x, yy, g.fill_w, g.kd, g.kd / 2.0, if light { pal().accent } else { rgb(236, 237, 240) }, 1.0);
-        fill_round(dc, g.knob_x - 1.0, yy - 1.0, g.kd + 2.0, g.kd + 2.0, g.kd / 2.0 + 1.0, rgb(0, 0, 0), 0.16);
-        fill_round(dc, g.knob_x, yy, g.kd, g.kd, g.kd / 2.0, white, 1.0);
+        // the line and its knob go where slide() reads the pointer; the percentage beside them
+        drops::slider(dc, 1, slider_capsule(Kind::Volume, vol_rc), vpct as f32 / 100.0, DRAG.get() == 1);
         SelectObject(dc, f_semi);
         text(dc, &format!("{vpct}%"), RECT { left: vol_rc.right - sc(SL_PCT_W), right: vol_rc.right - sc(4), ..vol_rc }, pal().text, DT_RIGHT);
         return;

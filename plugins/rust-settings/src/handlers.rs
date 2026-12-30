@@ -8,6 +8,7 @@ pub(super) unsafe fn on_mousemove(hwnd: HWND, lp: LPARAM) -> LRESULT {
         let (x, y) = ((lp & 0xFFFF) as i16 as i32, (lp >> 16) as i16 as i32);
         let mut rc: RECT = std::mem::zeroed();
         GetClientRect(hwnd, &mut rc);
+        if hold::drag(hwnd, x) { return 0; }
         if let Some((dial, v)) = APP.with_borrow(|a| a.drag.as_ref().map(|d| (d.dial, slider_value(x, d.l, d.r)))) {
             dial.set(v, true);
             stale();
@@ -116,6 +117,7 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
             InvalidateRect(hwnd, null(), 0); // the row under the bar is not what was clicked
             return 0;
         }
+        if hold::press(hwnd, lp) { return 0; }
         let act = click(x, y, rc.right, rc.bottom);
         // anything that is not a command row (a header, the sidebar, a blank margin) disarms a pending delete
         if !matches!(&act, Some(Act::Cmd(_))) {
@@ -128,6 +130,7 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
             }
             Some(Act::Do(Op::Hidden)) => open_prompt(hwnd, Prompt::Ssid),
             Some(Act::Do(op)) => display_or_mute(hwnd, op),
+            Some(Act::Pick(_, row, _)) if glass::drops::spot(row).is_some() => {} // beside its choices
             Some(Act::Pick(op, row, at)) => open_pick(hwnd, op, row, at),
             Some(Act::Slide(dial, x)) => {
                 let (l, r) = track(rc.right, APP.with_borrow(|a| a.dpi));

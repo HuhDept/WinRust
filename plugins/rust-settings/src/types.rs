@@ -256,8 +256,7 @@ pub(crate) enum Prompt {
     /// The network and whether it is a hidden one (then an empty password means an open network).
     Key(wifi::Net, bool),
     /// The mobile hotspot's network name / password.
-    HotName,
-    HotPass,
+    HotName, HotPass,
     /// The Night Light schedule: "HH:MM-HH:MM", empty turns it off.
     NightSchedule,
     /// Custom DNS servers for the selected adapter (prefill text).

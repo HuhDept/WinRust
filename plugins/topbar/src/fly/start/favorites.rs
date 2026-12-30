@@ -13,7 +13,7 @@ pub(in crate::fly) fn fav_on() -> bool {
 }
 /// The favourites are part of this Start, whether a search hides them right now or not.
 pub(super) fn fav_show() -> bool {
-    crate::mac() && i18n::style::glass_cfg().favorites && !favorites().is_empty()
+    crate::mac() && !launchpad::on() && i18n::style::glass_cfg().favorites && !favorites().is_empty()
 }
 
 /// Whether favourites lead: the query is empty and no list row was explicitly chosen.

@@ -89,6 +89,8 @@ pub(crate) fn should_defer_for_slide(sliding: bool, overdue: bool) -> bool {
 pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
     match wp {
         _ if wp == DIM_TIMER => dim::tick(hwnd),
+        _ if wp == startup::LATE_TIMER => startup::late(hwnd),
+        _ if wp == pins::kept::TIMER => pins::kept::check(hwnd),
         _ if wp == 41 => mac::width_step(hwnd),
         _ if wp == 43 => {
             KillTimer(hwnd, 43);
@@ -222,6 +224,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
                 KillTimer(hwnd, 9);
             } else {
                 InvalidateRect(hwnd, null(), 0); // the next charging pulse
+                menubar::invalidate();
             }
         }
         _ if wp == 4 => {
@@ -262,6 +265,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
                 }
                 bar_step(hwnd);
             }
+            taskbar_busy::catch_up(hwnd);
             desk_icons::ensure();
             tray::appbar::prune_dead();
             if work_area_drifted() { if may_fix_drift() { fix_work_area_drift(hwnd); } } else { note_work_area_healthy(); }
@@ -270,6 +274,8 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             refresh_status();
             note_front();
             argus::poll(hwnd); // an Argus readings strip is taken over, followed, or given back here
+            mac::bin::tick();
+            mac::follow_sizes();
             if widgets::poll() {
                 if HOT.get() == CPU_METER && IsWindowVisible(TIPWND.get()) != 0 {
                     show_tip(widgets::cpu_tip(), tip_cx(&bar_layout(hwnd), CPU_METER), false);

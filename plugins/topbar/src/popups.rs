@@ -26,7 +26,9 @@ mod fly_wnd;
 mod notice;
 mod notice_draw;
 mod overflow;
+mod tip_place;
 mod tip_wnd;
+mod tray_choice;
 mod vol_osd;
 
 use notice::thumb_drop;
@@ -37,8 +39,16 @@ pub(crate) use desk_osd::{show_desktop_osd, start_desktop_watch, stop_desktop_wa
 pub(crate) use fly_wnd::{fly_proc, tray_flyout_on_bar, tray_flyout_on_primary, tray_foreground_changed};
 pub(crate) use notice::{pointer_on_tip, repaint_tip};
 pub(crate) use overflow::{fly_over, fly_px, fly_refresh, fly_toggle};
-#[cfg(test)] pub(crate) use overflow::{dedup_tray_entries, fly_dimensions};
+#[cfg(test)]
+pub(crate) use overflow::fly_dimensions;
+pub(super) use tip_place::tip_follow;
+#[cfg(test)]
+pub(crate) use tip_place::tip_resting_y;
+use tip_place::place_tip;
 pub(crate) use tip_wnd::tip_proc;
+pub(crate) use tray_choice::choose_shown;
+#[cfg(test)]
+pub(crate) use tray_choice::dedup_tray_entries;
 pub(crate) use vol_osd::{TIP_EX_STYLE, request_vol_osd, show_brightness_osd, show_vol_osd};
 use vol_osd::{OsdKind, set_tip_transparent, show_osd_pill, show_osd_pill_sized, tip_font};
 #[cfg(test)] use vol_osd::{OSD_SWP_FLAGS, tip_ex_style_for_osd, vol_osd_fill_width, vol_osd_glyph, vol_osd_pos};
@@ -102,12 +112,6 @@ pub(super) fn vol_tip() -> String {
         (_, true) => t!("Без звука", "Muted", ar: "مكتوم", ja: "ミュート", pt: "Sem som", de: "Stumm", fr: "Muet", tr: "Sessiz", ko: "음소거", tw: "已靜音", zh: "已静音", es: "Silenciado", uk: "Без звуку", pl: "Wyciszono").into(),
         _ => t!("Громкость", "Volume", ar: "مستوى الصوت", ja: "音量", pt: "Volume", de: "Lautstärke", fr: "Volume", tr: "Ses", ko: "볼륨", tw: "音量", zh: "音量", es: "Volumen", uk: "Гучність", pl: "Głośność").into(),
     }
-}
-
-/// Where a readout's top goes while the dock is down: right above the notch, or above the screen's bottom edge when
-/// there is no notch either. None while the dock is up: the readout stands over its own symbol.
-pub(crate) fn tip_resting_y(dock_up: bool, notch_top: Option<i32>, screen_h: i32, h: i32, gap: i32) -> Option<i32> {
-    (!dock_up).then(|| notch_top.unwrap_or(screen_h) - h - gap)
 }
 
 /// Whether a popup on `TIPWND` is suppressed by fullscreen state: hover tips and notices stay away over any
@@ -197,6 +201,8 @@ pub(super) unsafe fn show_tip_at(s: String, cx: i32, buttons: bool, anchor: Opti
     let (w, h) = (tw_px + sc(16), th_px + sc(10));
     TIP.set(s);
     TIP_BTNS.set(Vec::new());
+    let fresh = mac() && IsWindowVisible(tw) == 0;
+    if fresh { liquid::pop::enter(tw, 102, [0.0; 4], 2.6); }
     if let Some(anchor) = anchor {
         let pt = anchor.center();
         let mut mi: MONITORINFO = zeroed();
@@ -206,6 +212,7 @@ pub(super) unsafe fn show_tip_at(s: String, cx: i32, buttons: bool, anchor: Opti
         SetWindowRgn(tw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(8), rr(8)), 1);
         SetWindowPos(tw, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     } else { place_tip(tw, w, h, cx, 8); }
+    if fresh { tip_place::pop_label(tw, anchor.map(|a| a.center())); }
     InvalidateRect(tw, null(), 1);
     true
 }
@@ -230,32 +237,6 @@ unsafe fn show_notice_bar(tw: HWND, cx: i32) -> bool {
     place_tip(tw, geo.w, geo.h, cx, 14);
     InvalidateRect(tw, null(), 1);
     true
-}
-
-/// A rounded popup `w`×`h` in place above the bar, centered on screen x `cx` (`rad`: the corner's diameter).
-unsafe fn place_tip(tw: HWND, w: i32, h: i32, cx: i32, rad: i32) {
-    if mac() {
-        SetWindowRgn(tw, null_mut(), 1);
-    } else {
-        SetWindowRgn(tw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(rad), rr(rad)), 1);
-    }
-    mac_glass(tw);
-    let (ml, mw, mt, mh) = (crate::barmon::left(), crate::barmon::width(), crate::barmon::top(), crate::barmon::height());
-    if vert() {
-        let y = (cx - h / 2).min(mt + mh - h - sc(4)).max(mt + sc(4));
-        SetWindowPos(tw, HWND_TOPMOST, side_x(w), y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-        return;
-    }
-    // The dock is down (over an app that fills the screen, or a film): a readout over where its symbol would be hangs
-    // in mid-air. It keeps to what is on screen then: the notch, or the screen's edge.
-    let bar = BAR.load(Relaxed) as HWND;
-    let up = !mac_dock() || (IsWindowVisible(bar) != 0 && BAR_P.get() > 0.0);
-    if let Some(y) = tip_resting_y(up, shelf::top(), mt + mh, h, sc(6)) {
-        SetWindowPos(tw, HWND_TOPMOST, ml + (mw - w) / 2, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-        return;
-    }
-    let x = (cx - w / 2).min(ml + mw - w - sc(4)).max(ml + sc(4));
-    SetWindowPos(tw, HWND_TOPMOST, x, if at_top() { mt + bar_h() - bar_off() + sc(6) } else { bar_top() + bar_off() - h - sc(6) }, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
 }
 
 /// The pointer is still about where the switcher found it: a hand resting on the mouse while typing Alt+Tab nudges it a
@@ -291,6 +272,7 @@ pub(super) unsafe fn hide_tip(bar: HWND) {
     if !tw.is_null() {
         set_tip_transparent(tw, false);
         if IsWindowVisible(tw) != 0 {
+            liquid::pop::leave(tw);
             liquid::forget(tw);
             ShowWindow(tw, SW_HIDE);
         }

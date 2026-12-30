@@ -12,14 +12,16 @@ pub(in crate::fly::draw) unsafe fn paint_night(dc: HDC, w: i32, glyph: HFONT, ti
     let (back, label, switch, slider) = night_rects(w);
     let state = QUICK_CACHE.get();
     let card = card();
-    glow(dc, 1_500_003, OVER.get() == Some(Act::NightBack), back, card, mix(card, pal().text, 0.1), sc(32));
+    let over = OVER.get() == Some(Act::NightBack);
+    if crate::mac() { drops::button(dc, 101, back, false, over); } else { glow(dc, 1_500_003, over, back, card, mix(card, pal().text, 0.1), sc(32)); }
     SelectObject(dc, glyph);
     text(dc, "\u{E72B}", back, pal().text, DT_CENTER);
     SelectObject(dc, title);
     text(dc, night_title(), label, pal().text, DT_LEFT | DT_END_ELLIPSIS);
     detail_switch(dc, switch, card, state.night_light == Some(true), 1_500_002);
 
-    panel(dc, r(12, 56, w - 12, 162), card, edge(card), sc(20));
+    let body = r(12, 56, w - 12, 162);
+    if crate::mac() { crate::mac::glass_card(dc, body, 0.0, sc(18)); } else { panel(dc, body, card, edge(card), sc(20)); }
     SelectObject(dc, semi);
     let strength = t!("Интенсивность", "Strength", ar: "الشدة", ja: "強さ", pt: "Intensidade", zh: "强度", cs: "Intenzita", es: "Intensidad", de: "Stärke", fr: "Intensité", tr: "Yoğunluk", tw: "強度", ko: "강도", uk: "Інтенсивність", pl: "Intensywność");
     text(dc, strength, r(26, 65, w - 120, 89), pal().text, DT_LEFT | DT_END_ELLIPSIS);

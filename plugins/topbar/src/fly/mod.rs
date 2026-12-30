@@ -1,9 +1,9 @@
 // Own flyouts instead of the stock Windows ones: Start (search + all apps + power), Wi-Fi, volume, battery
 // (+ brightness), calendar. One popup window; what it shows depends on `Kind`.
-mod appicons;
+mod appicons; mod iconstore; pub(crate) use iconstore::{AsIcon, Kept, Pictures};
 mod start;
 mod start_pins_ui;
-mod radio;
+mod radio; pub(crate) mod net;
 mod bt;
 mod detail_header;
 mod displays;
@@ -12,16 +12,17 @@ mod cal_wheel;
 mod mixer;
 pub(crate) use mixer::prefetch as read_mixer_ahead;
 mod calendar;
+mod notes;
+pub(crate) use notes::{notes_only, notes_open, toggle_notes};
 mod cal_clock;
 mod quick_time;
 mod tiles;
 pub(crate) mod menus; // the bar's right-click menu; its labels are shown in the settings' Bar menu page too
-mod admin;
-mod uninstall;
+mod admin; mod uninstall;
 pub(super) use admin::{Launcher, start_admin_key};
 pub(crate) use admin::diff_user_label;
-mod draw;
-pub(crate) use draw::win7;
+mod draw; pub(crate) mod drops;
+pub(crate) use draw::{tint, win7};
 mod hover;
 mod ime;
 mod reads;
@@ -31,16 +32,15 @@ mod actions_panel;
 mod layout;
 mod menu_keys;
 mod open; mod own_click;
+mod dock_group;
 mod panel;
 mod panel_keys;
-mod pos;
+mod pop_from; mod pos;
 mod start_bar;
 mod state;
 mod sync;
 mod wheel;
-mod wnd;
-mod wnd_key;
-mod wnd_mouse;
+mod wnd; mod wnd_key; mod wnd_mouse;
 #[cfg(test)]
 mod tests;
 use actions::*;
@@ -50,6 +50,7 @@ use hover::*;
 use layout::*;
 use open::*;
 pub(crate) use open::{move_over_second_pill, preview_start_settings};
+pub(crate) use dock_group::*;
 use panel::*;
 use pos::*;
 use pos::ORDER; // ours, not the bar's of the same name
@@ -60,7 +61,7 @@ use wnd::{proc, unfocused_unwatch, unfocused_watch};
 pub(crate) use wnd::{on_external_foreground, open_window};
 pub use panel::{close, close_now, init, preview_start, toggle, toggle_click};
 pub(crate) use panel::{move_over_pill, preview_type, sweep_ghost, toggle_month, typed};
-pub(crate) use pos::{move_menu, move_to_bar};
+pub(crate) use {pop_from::menu_on, pos::{map_coord, move_menu, move_to_bar}};
 pub use state::{MItem, sleep_now};
 pub(crate) use state::{active_hwnd, menu_row_h, menu_width};
 pub(crate) use sync::{brightness_changed, bt_changed, radios_changed, refresh_mixer, wifi_changed};
@@ -70,7 +71,7 @@ pub(crate) use start::*;
 use radio::*;
 use bt::*;
 pub(crate) use radio::brightness_fast; // the island reads it for its readout
-use start_pins_ui::*;
+pub(crate) use start_pins_ui::{default_group_name, *};
 use calendar::*;
 pub(crate) use calendar::cal_grid;
 use cal_clock::*;
@@ -89,13 +90,14 @@ pub enum Kind {
     Quick,
     Volume,
     Wifi,
-    Bt,
+    Bt, Net, // Net: the details of the top bar's network speed
     Night,
     Mixer,
     Brightness,
     Cal,
     Start,
     Menu, // right-click menu of the bar
+    Group, // the open group of the Oxid dock
     Tools, // Win7: the dropdown strip of Search, Task View, Recycle Bin and the gear
 }
 #[derive(Clone, Copy, PartialEq)]
@@ -233,13 +235,15 @@ pub fn has_text_input() -> bool {
 
 pub fn any_open() -> bool { FLY.get().is_some() }
 
-/// A flyout is open on the monitor `m`: it keeps the bar there, and only that one.
+/// A flyout is open on the monitor `m`: it keeps the bar there, and only that one (one that hangs from the top bar does not call the dock up).
 pub(crate) unsafe fn open_on(m: windows_sys::Win32::Graphics::Gdi::HMONITOR) -> bool {
-    current_hwnd().is_some_and(|h| MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) == m)
+    !(FIN_TOP.get() && crate::menubar::on()) && current_hwnd().is_some_and(|h| MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) == m)
 }
 
 pub(crate) fn current_hwnd() -> Option<HWND> { let h = FH.get(); (!h.is_null() && FLY.get().is_some()).then_some(h) }
 
+#[cfg(test)]
+pub(crate) mod shown;
 #[cfg(test)]
 pub(crate) fn start_hwnd() -> HWND { START_HW.load(Acquire) as HWND }
 

@@ -192,8 +192,7 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: boo
             if !e.name.is_empty() || !shown(&row(i)) { return None; }
             let b = overview::badge(e.page)?;
             let w = match &b {
-                overview::Badge::Good(s) | overview::Badge::Plain(s) => text_width(mem, a.fonts[3], s) + p(16),
-                _ => p(18),
+                overview::Badge::Good(s) | overview::Badge::Plain(s) => text_width(mem, a.fonts[3], s) + p(16), _ => p(18),
             };
             Some((i, b, w))
         }).collect();
@@ -201,17 +200,17 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: boo
             let r = row(i);
             RECT { left: r.right - p(8) - w, top: r.top + p(6), right: r.right - p(8), bottom: r.bottom - p(6) }
         };
+        let to = if a.home { Some((lg, rd(24))) } else { list.iter().position(|e| matches!(e, Entry::Item(e) if current(e))).map(|i| (row(i), rd(16))) };
+        let cut = t.liquid && !a.home && to.is_none_or(|(r, _)| r.top < p(NAV_TOP - 4) || r.bottom > foot);
         glass::with_canvas(mem, |g| {
             if let Some(mini) = mini {
                 glass::card(g, mini, t, rd(22));
                 glass::fill_rounded_on(g, mini, t.accent, 0.1 + 0.14 * hot(Nav::Mini), rd(22));
             }
             glass::card(g, lg, t, rd(24));
-            if a.home {
-                glass::chosen(g, lg, t, rd(24));
-            } else {
-                glass::fill_rounded_on(g, lg, t.fg, 0.05 * hot(Nav::Logo), rd(24));
-            }
+            if t.liquid && !cut { glass::drops::page(g, t, a.dpi, (scroll, a.home), to); } // over the search field
+            if a.home && !t.liquid { glass::chosen(g, lg, t, rd(24)); }
+            else { glass::fill_rounded_on(g, lg, t.fg, 0.05 * hot(Nav::Logo), rd(24)); }
             let mark = RECT { left: lg.left + p(10), top: lg.top + p(12), right: lg.left + p(42), bottom: lg.top + p(44) };
             glass::fill_rounded_on(g, mark, if t.light || t.themed { t.accent } else { mix(t.accent, rgb(255, 255, 255), 0.25) }, if t.square || t.themed { 1.0 } else { 0.75 }, rd(16));
             glass::field(g, sp, t, rd(30), hot(Nav::Search));
@@ -239,10 +238,11 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: boo
         let saved = SaveDC(mem);
         IntersectClipRect(mem, 0, p(NAV_TOP - 4), p(SIDE), foot);
         glass::with_canvas(mem, |g| {
+            if cut { glass::drops::page(g, t, a.dpi, (scroll, a.home), to); }
             for (i, entry) in list.iter().enumerate().filter(|(i, _)| shown(&row(*i))) {
                 let Entry::Item(e) = entry else { continue };
                 if current(e) {
-                    glass::chosen(g, row(i), t, rd(16));
+                    if !t.liquid { glass::chosen(g, row(i), t, rd(16)); }
                 } else {
                     glass::fill_rounded_on(g, row(i), t.fg, 0.07 * hot(Nav::Item(i)), rd(16));
                 }
@@ -265,9 +265,9 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: boo
                 Entry::Item(e) => {
                     let (glyph, color) = ICONS[e.page];
                     let on = current(e);
-                    ink.icon(16.0, glyph, RECT { left: r.left + p(8), right: r.left + p(28), ..r }, tint(color), DT_CENTER);
+                    ink.icon(16.0, glyph, RECT { left: r.left + p(8), right: r.left + p(28), ..r }, if on && t.liquid { t.on_accent } else { tint(color) }, DT_CENTER);
                     let room = badges.iter().find(|b| b.0 == i).map_or(0, |b| b.2 + p(6));
-                    ink.body(13.5, &line_text(e, &list, &a.pages), RECT { left: r.left + p(36), right: r.right - p(8) - room, ..r }, if on || t.square { t.fg } else { mix(t.dim, t.fg, 0.8) }, DT_LEFT);
+                    ink.body(13.5, &line_text(e, &list, &a.pages), RECT { left: r.left + p(36), right: r.right - p(8) - room, ..r }, if on && t.liquid { t.on_accent } else if on || t.square { t.fg } else { mix(t.dim, t.fg, 0.8) }, DT_LEFT);
                 }
             }
         }

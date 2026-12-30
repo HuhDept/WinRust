@@ -52,12 +52,22 @@ fn windows_ar(n: usize) -> String {
     format!("{n} {w}")
 }
 
+fn notes_item() -> fly::MItem {
+    fly::MItem::new(t!("Параметры уведомлений", "Notification settings", ar: "إعدادات الإشعارات", ja: "通知の設定", pt: "Configurações de notificação", es: "Configuración de notificaciones", de: "Benachrichtigungseinstellungen", fr: "Paramètres des notifications", tr: "Bildirim ayarları", tw: "通知設定", zh: "通知设置", uk: "Параметри сповіщень", pl: "Ustawienia powiadomień"))
+}
+
+/// The menu of the bell in the top bar.
+pub(crate) unsafe fn bell_menu(cx: i32) {
+    fly::menu(cx, None, vec![notes_item()], |_| open(&wide("ms-settings:notifications")));
+}
+
 /// Right-click menu of the clock: the date and time and the notification settings (#126), opening at screen x `cx`.
 pub(crate) unsafe fn clock_menu(cx: i32) {
+    let own = !menubar::on() || !i18n::style::glass_cfg().bell; // else they are in the bell's menu
     let mut items = vec![
         fly::MItem::new(t!("Настройка даты и времени", "Adjust date and time", ar: "ضبط التاريخ والوقت", ja: "日付と時刻を調整する", pt: "Ajustar data e hora", es: "Ajustar fecha y hora", de: "Datum und Uhrzeit anpassen", fr: "Régler la date et l’heure", tr: "Tarih ve saati ayarla", tw: "調整日期和時間", zh: "调整日期和时间", uk: "Налаштування дати й часу", pl: "Dostosuj datę i godzinę")),
-        fly::MItem::new(t!("Параметры уведомлений", "Notification settings", ar: "إعدادات الإشعارات", ja: "通知の設定", pt: "Configurações de notificação", es: "Configuración de notificaciones", de: "Benachrichtigungseinstellungen", fr: "Paramètres des notifications", tr: "Bildirim ayarları", tw: "通知設定", zh: "通知设置", uk: "Параметри сповіщень", pl: "Ustawienia powiadomień")),
     ];
+    if own { items.push(notes_item()); }
     if !mac() {
         items.push(fly::MItem::new(t!("Показывать секунды", "Show seconds", ar: "إظهار الثواني", ja: "秒を表示", pt: "Mostrar segundos", zh: "显示秒数", es: "Mostrar segundos", de: "Sekunden anzeigen", fr: "Afficher les secondes", tr: "Saniyeleri göster", tw: "顯示秒數", ko: "초 표시", uk: "Показувати секунди", pl: "Pokaż sekundy")).on(settings::clock_format::seconds()));
     }
@@ -66,7 +76,7 @@ pub(crate) unsafe fn clock_menu(cx: i32) {
             // the classic applet opens at once with or without Explorer; the Settings page needs Explorer started first
             let _ = Command::new("control.exe").arg("timedate.cpl").creation_flags(NO_WINDOW).spawn();
         } else if i == 2 {
-            toggle_seconds();
+            toggle_seconds(); // (never with a bell of its own)
         } else {
             open(&wide("ms-settings:notifications"));
         }

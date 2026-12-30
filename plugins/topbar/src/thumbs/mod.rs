@@ -136,7 +136,7 @@ mod preview_wnd;
 mod siblings;
 pub(crate) mod thumbbar;
 
-pub(crate) use cards::paint;
+pub(crate) use cards::{Mark, glass_content, paint};
 pub(crate) use dirty::{card_paint_pad, clamp_paint_rect, inflate_rect, invalidate_cards, rects_intersect};
 #[cfg(test)]
 pub(crate) use dirty::dirty_cards_rect;

@@ -92,10 +92,10 @@ pub(crate) fn write_backdrop_pixels(dst: &mut [u32], w: usize, h: usize, base: u
     }
 }
 
-type Key = (i32, i32, i32, u32, u32, Style, bool, Option<(u32, u16)>);
+type Key = (i32, i32, i32, u32, u32, Style, bool, Option<(u32, u16)>, u32);
 
 fn back_key(cw: i32, ch: i32, dpi: i32, t: &Theme, style: Style, aurora_on: bool, grain: u16) -> Key {
-    (cw, ch, dpi, t.bg, t.fg, style, aurora_on, t.themed.then_some((t.card, grain)))
+    (cw, ch, dpi, t.bg, t.fg, style, aurora_on, t.themed.then_some((t.card, grain)), super::wall::wall().map_or(0, |w| w.id))
 }
 
 struct Back {
@@ -103,6 +103,9 @@ struct Back {
     bmp: HBITMAP,
     old: HGDIOBJ,
     key: Key,
+    bits: *mut u32,
+    frost: Vec<u32>, // the frosted picture at half the size; empty: no liquid glass
+    cards: Vec<((i32, i32, i32, i32, i32, bool), Vec<u32>)>, // the glass made lately
 }
 
 impl Drop for Back {
@@ -134,7 +137,7 @@ pub(crate) unsafe fn backdrop(mem: HDC, cw: i32, ch: i32, t: &Theme, dpi: i32) {
 }
 
 unsafe fn draw_back(like: HDC, key: Key, t: &Theme) -> Option<Back> {
-    let (cw, ch, dpi, _, _, style, aurora_on, matte) = key;
+    let (cw, ch, dpi, _, _, style, aurora_on, matte, _) = key;
     if cw <= 0 || ch <= 0 {
         return None;
     }
@@ -142,15 +145,28 @@ unsafe fn draw_back(like: HDC, key: Key, t: &Theme) -> Option<Back> {
     unsafe {
         let (bmp, bits) = dib(like, cw, ch)?;
         let dc = CreateCompatibleDC(like);
-        let back = Back { dc, bmp, old: SelectObject(dc, bmp as _), key };
+        let mut back = Back { dc, bmp, old: SelectObject(dc, bmp as _), key, bits, frost: vec![], cards: vec![] };
         let all = RECT { left: 0, top: 0, right: cw, bottom: ch };
         let side = p(SIDE);
-        if let Some((surface, _)) = matte {
-            style::atmos::fill(dc, 0, 0, side.min(cw), ch, t.bg);
-            if cw > side { style::atmos::fill(dc, side, 0, cw - side, ch, surface); }
-        } else {
-            let dst = std::slice::from_raw_parts_mut(bits, cw as usize * ch as usize);
-            write_backdrop_pixels(dst, cw as usize, ch as usize, t.bg, if t.light { 0.45 } else { 1.0 }, style, aurora_on);
+        let dst = std::slice::from_raw_parts_mut(bits, cw as usize * ch as usize);
+        match (matte, super::wall::wall()) {
+            (Some((surface, _)), _) => {
+                style::atmos::fill(dc, 0, 0, side.min(cw), ch, t.bg);
+                if cw > side { style::atmos::fill(dc, side, 0, cw - side, ch, surface); }
+            }
+            (None, Some(w)) => {
+                let (w0, h0) = (cw as usize, ch as usize);
+                w.fill(dst, (w0, h0), false);
+                back.frost = vec![0; w0.div_ceil(2) * h0.div_ceil(2)];
+                w.fill(&mut back.frost, (w0.div_ceil(2), h0.div_ceil(2)), true);
+                // the sidebar floats over it
+                let (r, m) = (RECT { left: p(8), top: p(4), right: p(SIDE - 6), bottom: ch - p(8) }, lens::room(dpi));
+                let under = lens::Under { clear: dst, frost: &back.frost, w: w0, h: h0 };
+                let px = lens::glass(&under, r, p(32), film(t.light), t.light, dpi);
+                lens::lay(dst, w0, &px, (r.right - r.left + 2 * m) as usize, (r.left - m, r.top - m));
+                return Some(back);
+            }
+            (None, None) => write_backdrop_pixels(dst, cw as usize, ch as usize, t.bg, if t.light { 0.45 } else { 1.0 }, style, aurora_on),
         }
         if matte.is_none() && !aurora_style_for(style) {
             let saved = SaveDC(dc);
@@ -171,13 +187,29 @@ unsafe fn draw_back(like: HDC, key: Key, t: &Theme) -> Option<Back> {
     }
 }
 
+fn film(light: bool) -> (f32, f32) { if light { CARD_LIGHT } else { CARD } }
+
+/// Draws a card of liquid glass; false when the picture behind is not made for it.
+pub(super) unsafe fn liquid(g: *mut GpGraphics, r: RECT, d: i32, light: bool) -> bool {
+    BACK.with_borrow_mut(|b| {
+        let Some(b) = b.as_mut().filter(|b| !b.frost.is_empty() && r.right > r.left && r.bottom > r.top) else { return false };
+        let ((w, h, dpi, ..), m) = (b.key, lens::room(b.key.2));
+        let clear = unsafe { std::slice::from_raw_parts(b.bits, w as usize * h as usize) };
+        let key = (r.left, r.top, r.right, r.bottom, d, light); // the picture behind stays, so it looks the same there
+        let at = b.cards.iter().position(|c| c.0 == key);
+        let mut card = at.map_or_else(|| (key, lens::glass(&lens::Under { clear, frost: &b.frost, w: w as usize, h: h as usize }, r, d, film(light), light, dpi)), |i| b.cards.remove(i));
+        unsafe { lens::put(g, &mut card.1, r.right - r.left + 2 * m, (r.left - m, r.top - m)) };
+        b.cards.push(card); // the last used at the end
+        while b.cards.iter().map(|c| c.1.len() * 4).sum::<usize>() > 6 << 20 { b.cards.remove(0); }
+        true
+    })
+}
+
 /// Fades what is drawn in `r` back into the picture behind it: `a` 0 leaves it alone, 1 hides it.
 pub(crate) unsafe fn fade(mem: HDC, r: RECT, a: f32) {
     let alpha = (a.clamp(0.0, 1.0) * 255.0) as u8;
     let (w, h) = (r.right - r.left, r.bottom - r.top);
-    if alpha == 0 || w <= 0 || h <= 0 {
-        return;
-    }
+    if alpha == 0 || w <= 0 || h <= 0 { return; }
     BACK.with_borrow(|b| {
         if let Some(b) = b {
             let f = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: alpha, AlphaFormat: 0 };
@@ -266,7 +298,7 @@ mod tests {
 
     #[test]
     fn back_key_invalidates_when_aurora_toggles_even_with_same_bg() {
-        let t = Theme { bg: rgb(22, 22, 24), card: rgb(36, 36, 40), sep: rgb(46, 46, 50), hover: rgb(44, 44, 49), accent: rgb(10, 132, 255), fg: rgb(245, 245, 247), dim: rgb(142, 142, 147), off: rgb(60, 60, 65), square: false, glass: false, light: false, themed: false, online: None, good: style::GOOD, warn: style::WARN, bad: style::BAD, on_accent: WHITE };
+        let t = Theme { bg: rgb(22, 22, 24), card: rgb(36, 36, 40), sep: rgb(46, 46, 50), hover: rgb(44, 44, 49), accent: rgb(10, 132, 255), fg: rgb(245, 245, 247), dim: rgb(142, 142, 147), off: rgb(60, 60, 65), square: false, glass: false, light: false, liquid: false, themed: false, online: None, good: style::GOOD, warn: style::WARN, bad: style::BAD, on_accent: WHITE };
         let k_on = back_key(1010, 740, 96, &t, Style::Normal, true, 0);
         let k_off = back_key(1010, 740, 96, &t, Style::Normal, false, 0);
         assert_ne!(k_on, k_off);

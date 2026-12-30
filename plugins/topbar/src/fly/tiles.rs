@@ -13,10 +13,12 @@ pub(super) fn size(k: Kind) -> (i32, i32) {
         Kind::Wifi => (360, wifi_rows().2),
         Kind::Night => (360, 174),
         Kind::Bt => (360, bt_rows().2),
+        Kind::Net => net::size(),
         Kind::Mixer => mixer::mixer_size(),
         Kind::Brightness => displays::panel_size(),
         Kind::Start => (start_w(), start_h()),
         Kind::Menu => (mw(), menu_rows().1),
+        Kind::Group => dock_group_size(),
         Kind::Tools => crate::fly::draw::tools_size(),
     }
 }

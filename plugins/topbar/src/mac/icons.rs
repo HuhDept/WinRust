@@ -2,6 +2,9 @@
 
 use super::*;
 
+mod sized;
+pub(crate) use sized::dock_icon;
+
 const PIXEL_FORMAT_32BPP_ARGB: i32 = 0x0026_200A;
 
 thread_local! {
@@ -28,6 +31,13 @@ fn apply_legacy_mask(px: &mut [u8], mask: &[u8]) {
 
 /// Reads `ic` into a GDI+ bitmap and keeps the pixels alive for it. The caller disposes the image.
 unsafe fn load_bitmap(ic: HICON) -> Option<(*mut GpBitmap, Vec<u8>)> {
+    let (w, h, mut px) = icon_pixels(ic)?;
+    let mut b: *mut GpBitmap = null_mut();
+    (GdipCreateBitmapFromScan0(w, h, w * 4, PIXEL_FORMAT_32BPP_ARGB, px.as_mut_ptr(), &mut b) == 0 && !b.is_null()).then_some((b, px))
+}
+
+/// The size of `ic` and its BGRA pixels from the top.
+pub(crate) unsafe fn icon_pixels(ic: HICON) -> Option<(i32, i32, Vec<u8>)> {
     let mut ii: ICONINFO = zeroed();
     if GetIconInfo(ic, &mut ii) == 0 {
         return None;
@@ -50,10 +60,7 @@ unsafe fn load_bitmap(ic: HICON) -> Option<(*mut GpBitmap, Vec<u8>)> {
             apply_legacy_mask(&mut px, &m);
         }
         ReleaseDC(null_mut(), dc);
-        let mut b: *mut GpBitmap = null_mut();
-        if GdipCreateBitmapFromScan0(w, h, w * 4, PIXEL_FORMAT_32BPP_ARGB, px.as_mut_ptr(), &mut b) == 0 && !b.is_null() {
-            out = Some((b, px));
-        }
+        out = Some((w, h, px));
     }
     if !ii.hbmColor.is_null() {
         DeleteObject(ii.hbmColor);
@@ -76,7 +83,7 @@ unsafe fn bitmap_of(ic: HICON) -> *mut GpBitmap {
         return null_mut();
     };
     BMPS.with_borrow_mut(|m| {
-        if m.len() > 400 {
+        if m.len() > 500 {
             forget_icons_in(m);
         }
         m.insert(ic as isize, (b as usize, px));
@@ -94,7 +101,16 @@ unsafe fn forget_icons_in(m: &mut HashMap<isize, (usize, Vec<u8>)>) {
 
 /// Drops the cached bitmaps (the icons were loaded again: their handles may be reused).
 pub(crate) unsafe fn forget_icons() {
+    sized::forget();
     BMPS.with_borrow_mut(|m| forget_icons_in(m));
+}
+
+/// Drops the cached bitmap of one icon that is about to be destroyed.
+pub(crate) unsafe fn forget_icon(ic: HICON) {
+    sized::forget_one(ic);
+    if let Some((b, _)) = BMPS.with_borrow_mut(|m| m.remove(&(ic as isize))) {
+        GdipDisposeImage(b as *mut GpImage);
+    }
 }
 
 /// A GDI+ canvas over `dc`, smoothing on.
@@ -103,10 +119,14 @@ pub(crate) unsafe fn canvas(dc: HDC) -> *mut GpGraphics {
     if GdipCreateFromHDC(dc, &mut g) != 0 {
         return null_mut();
     }
+    smooth(g);
+    g
+}
+
+pub(super) unsafe fn smooth(g: *mut GpGraphics) {
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
     GdipSetInterpolationMode(g, InterpolationModeHighQualityBicubic);
     GdipSetPixelOffsetMode(g, PixelOffsetModeHighQuality);
-    g
 }
 
 /// Draws bitmap `b` at (x, y) `s` px wide, smoothly scaled; `dark` 0..1 dims it (pressed).
@@ -118,10 +138,16 @@ unsafe fn draw_bitmap(dc: HDC, b: *mut GpBitmap, x: f32, y: f32, s: f32, dark: f
     if g.is_null() {
         return false;
     }
+    draw_bitmap_on(g, b, x, y, s, dark);
+    GdipDeleteGraphics(g);
+    true
+}
+
+unsafe fn draw_bitmap_on(g: *mut GpGraphics, b: *mut GpBitmap, x: f32, y: f32, s: f32, dark: f32) {
     let (mut bw, mut bh) = (0u32, 0u32);
     windows_sys::Win32::Graphics::GdiPlus::GdipGetImageWidth(b as *mut GpImage, &mut bw);
     windows_sys::Win32::Graphics::GdiPlus::GdipGetImageHeight(b as *mut GpImage, &mut bh);
-    if (s - bw as f32).abs() < 0.5 {
+    if (s - bw as f32).abs() < 0.5 && x.fract() == 0.0 && y.fract() == 0.0 {
         // drawn at its own size: nothing to resample
         GdipSetInterpolationMode(g, windows_sys::Win32::Graphics::GdiPlus::InterpolationModeNearestNeighbor);
     }
@@ -141,14 +167,22 @@ unsafe fn draw_bitmap(dc: HDC, b: *mut GpBitmap, x: f32, y: f32, s: f32, dark: f
     if !attrs.is_null() {
         GdipDisposeImageAttributes(attrs);
     }
-    GdipDeleteGraphics(g);
-    true
+}
+
+/// `draw_icon` on a canvas the caller has (an icon GDI+ cannot read is left out).
+pub(super) unsafe fn draw_icon_on(g: *mut GpGraphics, ic: HICON, x: f32, y: f32, s: f32, dark: f32) {
+    let b = bitmap_of(ic);
+    if !b.is_null() {
+        // on its way between two sizes: from the picture made for the largest one, the full one takes several times as long
+        let from = if s.fract() == 0.0 { s } else { (icon_load_px() as f32).max(s.ceil()) };
+        draw_bitmap_on(g, sized::at(ic, b, from).unwrap_or(b), x, y, s, dark);
+    }
 }
 
 /// Draws `ic` at (x, y) `s` px wide, smoothly scaled; `dark` 0..1 dims it (pressed). Falls back to DrawIconEx.
 pub(crate) unsafe fn draw_icon(dc: HDC, ic: HICON, x: f32, y: f32, s: f32, dark: f32) {
     let b = bitmap_of(ic);
-    if !b.is_null() && draw_bitmap(dc, b, x, y, s, dark) {
+    if !b.is_null() && draw_bitmap(dc, sized::at(ic, b, s).unwrap_or(b), x, y, s, dark) {
         return;
     }
     DrawIconEx(dc, x as i32, y as i32, ic, s as i32, s as i32, 0, null_mut(), DI_NORMAL);

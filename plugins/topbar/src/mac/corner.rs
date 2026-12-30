@@ -23,6 +23,7 @@ pub(crate) fn corner_wanted(full_screen: bool, dock_up: bool, dock: bool, pickin
 }
 
 pub(crate) unsafe fn corner_hide() {
+    zoom::hide(); // what else stands over the dock goes with it
     let c = CORNER.load(Relaxed) as HWND;
     if !c.is_null() {
         ShowWindow(c, SW_HIDE);
@@ -100,9 +101,9 @@ unsafe fn zoomed_here(w: HWND) -> Option<(RECT, i32)> {
     }
     let mut r: RECT = zeroed();
     GetWindowRect(w, &mut r);
-    let (ml, mt) = (crate::barmon::left(), crate::barmon::top());
+    let (ml, mt) = (crate::barmon::left(), crate::barmon::top() + menubar::height());
     let frame = ml - r.left;
-    ((0..=sc(16)).contains(&frame) && r.right == ml + crate::barmon::width() + frame && r.top == mt - frame).then_some((r, frame))
+    ((0..=sc(16)).contains(&frame) && r.right == ml + crate::barmon::width() + frame && (r.top == mt - frame || menubar::title::lifted(w))).then_some((r, frame))
 }
 
 /// A maximized window gets the height its app is set to: the whole screen, or down to the dock. Only the size
@@ -119,7 +120,7 @@ pub(crate) unsafe fn fit_app(w: HWND) {
     let want = if fills(w) { sh } else { sh - bar_h() - dock_gap() } + frame;
     let bottom = crate::barmon::top() + want;
     if (r.bottom - bottom).abs() > 1 {
-        SetWindowPos(w, null_mut(), 0, 0, r.right - r.left, bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS); // a busy app must not hold up the bar
+        SetWindowPos(w, null_mut(), 0, 0, r.right - r.left, bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS | if menubar::title::lifted(w) { SWP_NOSENDCHANGING } else { 0 }); // a busy app must not hold up the bar
     }
 }
 

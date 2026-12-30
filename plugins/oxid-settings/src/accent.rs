@@ -34,51 +34,46 @@ fn stored() -> Option<u32> {
         .and_then(|(_, v)| u32::from_str_radix(v.trim(), 16).ok())
 }
 
-/// The accent in use as an index into ACCENTS: blue when unset, past the end for a colour of the user's own.
-pub(crate) fn read_accent() -> usize {
-    index_of(stored())
+/// The accent in use, 0xRRGGBB: blue when none is set.
+pub(crate) fn read_accent() -> u32 {
+    stored().filter(|&v| v <= 0xFF_FFFF).unwrap_or(ACCENTS[0].2)
 }
 
-pub(crate) fn index_of(stored: Option<u32>) -> usize {
-    stored.map_or(0, |v| ACCENTS.iter().position(|a| a.2 == v).unwrap_or(ACCENTS.len()))
+/// An accent as a Win32 COLORREF (`None` for the default blue).
+pub(crate) fn accent_colorref(c: u32) -> Option<u32> {
+    (c != ACCENTS[0].2).then(|| st::rgb((c >> 16) as u8, (c >> 8) as u8, c as u8))
 }
 
-/// The colour of `read_accent`'s index.
-pub(crate) fn accent_color(i: usize) -> Color {
-    static OWN: std::sync::OnceLock<u32> = std::sync::OnceLock::new(); // asked for on every frame
-    hex(ACCENTS.get(i).map_or_else(|| *OWN.get_or_init(|| stored().unwrap_or(ACCENTS[0].2)), |a| a.2))
+pub(crate) fn write_accent(c: u32) {
+    let _ = st::try_set_custom_color(4, accent_colorref(c));
 }
 
-/// Converts an `ACCENTS` index into a Win32 COLORREF (`None` for default Blue or out-of-range).
-pub(crate) fn accent_colorref(i: usize) -> Option<u32> {
-    ACCENTS.get(i).filter(|_| i != 0).map(|a| st::rgb((a.2 >> 16) as u8, (a.2 >> 8) as u8, a.2 as u8))
-}
-
-/// Sets the accent colour (slot 4) through winrust_common::style, preserving other colours and broadcasting a repaint.
-pub(crate) fn write_accent(i: usize) {
-    let _ = st::try_set_custom_color(4, accent_colorref(i));
-}
-
-/// The accents as a row of round swatches; a click or keyboard activation picks one.
-pub(crate) fn swatches(ui: &mut Ui, accent: &mut usize) {
-    for (i, (ru, en, c)) in ACCENTS.iter().enumerate() {
-        let label = winrust_common::tables::extra(en, t!(*ru, *en));
+/// The accents as a row of round swatches and, for any other colour, a picker. `none`: the row begins with "no colour".
+pub(crate) fn swatches(ui: &mut Ui, now: &mut u32, none: bool) {
+    let clear = none.then(|| (t!("Без цвета", "No colour", ar: "بلا لون", ja: "色なし", pt: "Sem cor", zh: "无颜色", cs: "Bez barvy", es: "Sin color", de: "Keine Farbe", fr: "Aucune couleur", tr: "Renksiz", tw: "無顏色", ko: "색 없음", uk: "Без кольору", pl: "Bez koloru"), st::NO_COLOR));
+    let all = clear.into_iter().chain(ACCENTS.iter().map(|&(ru, en, c)| (winrust_common::tables::extra(en, t!(ru, en)), c)));
+    let mut own = true;
+    for (name, c) in all {
         let r = ui.allocate_response(vec2(30.0, 30.0), Sense::Click);
         ui.ctx.focusable(r.id);
         if r.hovered || r.held {
             ui.ctx.cursor = Cursor::Pointer;
         }
         if r.clicked() {
-            *accent = i;
+            *now = c;
         }
-        let selected = i == *accent;
+        let selected = c == *now;
+        own &= !selected;
         if let Some(n) = ui.access(r.id, Role::RadioButton, r.rect) {
-            n.label(label).selected(selected);
+            n.label(name).selected(selected);
         }
-        let col = hex(*c);
         let inset = if r.held { 4.5 } else if r.hovered { 2.0 } else { 3.0 };
         let mut p = ui.painter();
-        p.fill(r.rect.shrink(inset), Corner::Capsule, col);
+        if c == st::NO_COLOR {
+            p.stroke(r.rect.shrink(inset), Corner::Capsule, 1.5, Color::WHITE.alpha(0.5));
+        } else {
+            p.fill(r.rect.shrink(inset), Corner::Capsule, hex(c));
+        }
         if selected {
             p.stroke(r.rect, Corner::Capsule, 2.0, Color::WHITE.alpha(0.9));
             p.icon(r.rect.center(), 14.0, Icon::Check, Color::WHITE);
@@ -86,8 +81,17 @@ pub(crate) fn swatches(ui: &mut Ui, accent: &mut usize) {
             p.stroke(r.rect, Corner::Capsule, 1.5, Color::WHITE.alpha(if r.held { 0.65 } else { 0.45 }));
         }
         ui.focus_ring(r.id, r.rect, Corner::Capsule);
-        r.on_hover_text(ui, label);
+        r.on_hover_text(ui, name);
     }
+    let mut col = hex(if *now == st::NO_COLOR { 0x2A7F8C } else { *now });
+    let r = ui.add(ColorPicker::new(&mut col));
+    if r.changed {
+        *now = col.to_hex();
+    }
+    if own {
+        ui.painter().stroke(r.rect.expand(2.0), Corner::Capsule, 2.0, Color::WHITE.alpha(0.9));
+    }
+    r.on_hover_text(ui, t!("Свой цвет", "Your own colour", ar: "لونك الخاص", ja: "カスタム カラー", pt: "Sua própria cor", zh: "自定义颜色", cs: "Vlastní barva", es: "Color propio", de: "Eigene Farbe", fr: "Votre couleur", tr: "Kendi renginiz", tw: "自訂顏色", ko: "사용자 지정 색", uk: "Свій колір", pl: "Własny kolor"));
 }
 
 /// Oxid's ring, as RGBA.
@@ -125,13 +129,13 @@ mod tests {
     fn swatches_support_keyboard_focus_cursor_and_accessibility() {
         let mut ctx = Context::new();
         ctx.set_accessibility(true);
-        let mut accent = 0;
-        let draw = |ctx: &mut Context, acc: &mut usize, t: f64, events: &[Event]| -> Rect {
+        let mut accent = ACCENTS[0].2;
+        let draw = |ctx: &mut Context, acc: &mut u32, t: f64, events: &[Event]| -> Rect {
             let mut r = Rect::default();
             ctx.begin_frame(vec2(400.0, 100.0), 1.0, t, events);
             region(ctx, "page", rect(0.0, 0.0, 400.0, 100.0), |ui| {
                 ui.horizontal(|ui| {
-                    swatches(ui, acc);
+                    swatches(ui, acc, false);
                 });
                 r = ui.ctx.access_nodes()[0].rect;
             });
@@ -140,8 +144,8 @@ mod tests {
         };
 
         let first_rect = draw(&mut ctx, &mut accent, 0.0, &[]);
-        assert_eq!(ctx.access_nodes().len(), ACCENTS.len());
-        assert!(ctx.access_nodes().iter().all(|n| n.role == Role::RadioButton && n.focusable));
+        assert!(ctx.access_nodes().len() >= ACCENTS.len()); // the picker comes after them
+        assert!(ctx.access_nodes()[..ACCENTS.len()].iter().all(|n| n.role == Role::RadioButton && n.focusable));
         assert_eq!(ctx.access_nodes()[0].selected, Some(true));
         assert_eq!(ctx.access_nodes()[1].selected, Some(false));
 
@@ -153,7 +157,7 @@ mod tests {
         draw(&mut ctx, &mut accent, 0.04, &[Event::Key(Key::Tab)]);
         draw(&mut ctx, &mut accent, 0.06, &[Event::Key(Key::Tab)]);
         draw(&mut ctx, &mut accent, 0.08, &[Event::Key(Key::Enter)]);
-        assert_eq!(accent, 1);
+        assert_eq!(accent, ACCENTS[1].2);
     }
 }
 

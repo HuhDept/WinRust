@@ -52,6 +52,8 @@ impl Fx {
     pub(super) fn idle(&mut self) {
         self.frame = None;
     }
+    /// Something the drops of glass keep track of moves.
+    pub(super) fn stir(&mut self) { self.moving = true; }
     pub(super) fn moving(&self) -> bool {
         self.moving
     }
@@ -66,6 +68,7 @@ impl Fx {
         self.ready = false;
         self.row = (None, 0.0);
         self.switches.clear();
+        glass::drops::enter();
         (self.scroll, self.back_hover, self.preview_init) = (0.0, false, 0);
     }
     /// Smoothly animates a preview float (`0..14`); initializes to `target` on first frame and stops requesting frames once settled.

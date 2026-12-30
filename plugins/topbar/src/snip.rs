@@ -79,6 +79,7 @@ pub(crate) fn watch_external_capture() {
 /// tells nothing about how that went, so the program of the capture is looked for; without it, our overlay opens.
 pub(crate) fn windows_capture() {
     static BUSY: AtomicBool = AtomicBool::new(false);
+    crate::liquid::live::pause();
     crate::shared::spawn_one(&BUSY, || unsafe {
         AllowSetForegroundWindow(u32::MAX); // ASFW_ANY: the capture has to come to the front
         let explorer = winrust_common::launch::system_program("explorer.exe");

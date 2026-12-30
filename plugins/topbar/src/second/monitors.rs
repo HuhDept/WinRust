@@ -247,7 +247,7 @@ pub(crate) unsafe fn update(main: HWND) {
             let b = if dock { dock::stands(w) } else { real_bar(m) };
             let hmon = MonitorFromPoint(POINT { x: (m[0] + m[2]) / 2, y: (m[1] + m[3]) / 2 }, MONITOR_DEFAULTTONEAREST);
             let edge_px = { let (mut dx, mut dy) = (96u32, 96u32); GetDpiForMonitor(hmon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy); let s = SCALE.replace(dx as f32 / 96.0); let px = crate::edge::edge_px(); SCALE.set(s); px };
-            let over = if dock { dock::over(m, b, (pt.x, pt.y), shown) || crate::shelf::under_at(w as isize, m, pt) } else { workarea::over_edge(m, b, (pt.x, pt.y), shown, edge, edge_px) };
+            let over = if dock { dock::over(m, b, (pt.x, pt.y), shown) } else { workarea::over_edge(m, b, (pt.x, pt.y), shown, edge, edge_px) };
             let id = crate::mon_id(hmon);
             let hides = match own::lend(id, |_, _| i18n::style::autohide_mode()) {
                 i18n::style::AutoHide::Always => true,
@@ -282,6 +282,7 @@ pub(crate) unsafe fn update(main: HWND) {
 }
 
 pub(crate) unsafe fn invalidate() {
+    crate::menubar::invalidate();
     for (w, _) in bars() { InvalidateRect(w, null(), 0); }
 }
 
@@ -300,9 +301,7 @@ pub(crate) unsafe fn release() {
         KEPT.with_borrow_mut(|k| k.remove(&(w as isize)));
         dock::forget(w); fades::forget(w);
         DestroyWindow(w);
-        if let Some(slot) = FRAMES.with_borrow_mut(|frames| frames.remove(&w)) {
-            slot.get().release();
-        }
+        drop_frame(w);
     }
     if !all_managed { restore_work_areas(); }
 }

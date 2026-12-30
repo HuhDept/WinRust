@@ -48,6 +48,7 @@ pub(crate) const WM_LOOK: u32 = WM_APP + 46; // pictures are missing on screen: 
 pub(crate) const WM_ROWS: u32 = WM_APP + 48; // folder reader -> UI: wp = Box<listing::Answer>
 pub(crate) const WM_LINK_MADE: u32 = WM_APP + 49; // worker of the New shortcut dialog -> dialog: wp = Box<Result<file, error text>>
 pub(crate) const WM_PREVIEW: u32 = WM_APP + 47; // details preview worker -> pane: picture or icon waiting in PREVIEW_DONE
+pub(crate) const WM_DESKPIC: u32 = WM_APP + 61; // desktop icon loader -> UI: wp = Box<desk_pics::PicResult>
 pub(crate) const WM_THUMB_ICON: u32 = WM_APP + 56; // thumbicons workers -> UI: ready placeholder icons waiting in inbox
 pub(crate) const WM_FENCE_PROBE: u32 = WM_APP + 51; // fence hang watchdog -> desktop: answer the liveness probe
 pub(crate) const WM_FENCE_RENAME: u32 = WM_APP + 52; // fence menu -> fence: open the inline sheet-name box
@@ -116,6 +117,7 @@ pub(crate) const LABEL_FULL: Msg<(Vec<u16>, usize)> = Msg::new(WM_LABEL_FULL);
 pub(crate) const NET: Msg<(u32, PathBuf, std::io::Result<()>)> = Msg::new(WM_NET);
 pub(crate) const ROWS: Msg<crate::listing::Answer> = Msg::new(WM_ROWS);
 pub(crate) const DESTHUMB: Msg<crate::desk_thumbs::ThumbResult> = Msg::new(WM_DESTHUMB);
+pub(crate) const DESKPIC: Msg<crate::desk_pics::PicResult> = Msg::new(WM_DESKPIC);
 pub(crate) const LINK_MADE: Msg<Result<PathBuf, String>> = Msg::new(WM_LINK_MADE);
 pub(crate) const SHELL_TRANSFER: Msg<crate::actions::ShellTransferDone> = Msg::new(WM_SHELL_TRANSFER);
 pub(crate) const DROP_TRANSFER: Msg<crate::actions::DropTransfer> = Msg::new(WM_DROP_TRANSFER);
@@ -311,6 +313,7 @@ mod tests {
             ("WM_LABEL_FULL", WM_LABEL_FULL),
             ("WM_NET", WM_NET),
             ("WM_DESTHUMB", WM_DESTHUMB),
+            ("WM_DESKPIC", WM_DESKPIC),
             ("WM_TAB_DRAG", WM_TAB_DRAG),
             ("WM_TAB_DRAG_LEAVE", WM_TAB_DRAG_LEAVE),
             ("WM_TAB_MOVE", WM_TAB_MOVE),

@@ -1,11 +1,11 @@
 use super::*;
 
 pub(crate) fn refresh_buttons() {
-    if file_manager::replacement() != i18n::replacement_file_manager() {
+    if !cfg!(test) && file_manager::replacement() != i18n::replacement_file_manager() {
         unsafe { load_pins(); }
     }
     let mut wins: Vec<HWND> = Vec::new();
-    unsafe { EnumWindows(Some(collect), &mut wins as *mut _ as LPARAM) };
+    if !cfg!(test) { unsafe { EnumWindows(Some(collect), &mut wins as *mut _ as LPARAM) }; } // no test shows or moves what is open
     OVERLAYS.with_borrow_mut(|icons| icons.retain(|&(w, icon)| unsafe {
         if IsWindow(w) != 0 { return true; }
         DestroyIcon(icon);
@@ -187,9 +187,11 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
                 order.push(key.clone());
             }
         }
+        mac::groups::gather(order);
         let rest = super::order::in_order(btns.split_off(1), &slots, order);
         btns.extend(rest);
     });
+    mac::groups::fold(&mut btns);
     let mut primary = btns.len();
     if opt(Opt::OwnMonitor) != 0 && second::enabled() {
         // Asked by geometry, never by the bar window's current monitor: a bar that slides away (fullscreen, auto-hide)

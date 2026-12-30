@@ -243,11 +243,13 @@ pub(crate) unsafe fn update_remote_fg(fg: HWND) {
     if fg.is_null() || IsWindowVisible(fg) == 0 || IsIconic(fg) != 0 {
         REMOTE_FG.store(false, Relaxed);
         SENDINPUT_BLOCKED.store(false, Relaxed);
+        super::admin::note(0);
         recover_stuck_modifiers();
         return;
     }
     let mut pid = 0u32;
     GetWindowThreadProcessId(fg, &mut pid);
+    super::admin::note(if pid == std::process::id() { 0 } else { pid });
     if pid == std::process::id() {
         REMOTE_FG.store(false, Relaxed);
         SENDINPUT_BLOCKED.store(false, Relaxed);

@@ -48,15 +48,15 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
         Kind::Cal => {
             let cm = cal_metrics();
             let cy = cm.clock_h;
-            let mut v = vec![
+            let mut v = if notes_only() { vec![] } else { vec![
                 (head_rect(CAL_W - 84, cy + 10, CAL_W - 52, cy + 42), Act::CalPrev),
                 (head_rect(CAL_W - 48, cy + 10, CAL_W - 16, cy + 42), Act::CalNext),
                 (head_rect(16, cy + 10, CAL_W - 100, cy + 42), Act::CalToday),
-            ];
+            ] };
             let (y, m) = CAL.get();
             // six weeks: the grey days around the month count on from its 1st, before (< 1) and after it (past its last)
             let first = cal_wheel::glide::column((y, m), week_rule().first_day);
-            v.extend((1 - first..=42 - first).map(|d| {
+            v.extend((1 - first..=42 - first).filter(|_| !notes_only()).map(|d| {
                 let (col, row) = ((first + d - 1) % 7, (first + d - 1) / 7);
                 (rm(col_left(col, cal_rtl()), cy + 84 + 40 * row, col_left(col, cal_rtl()) + 42, cy + 120 + 40 * row), Act::CalDay(d))
             }));
@@ -121,6 +121,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
             v.push((r(12, h - 44, w - 12, h - 8), Act::Settings("ms-settings:bluetooth")));
             v
         }
+        Kind::Net => vec![(r(12, h - 44, w - 12, h - 10), Act::Settings("ms-settings:network"))],
         Kind::Mixer => mixer::mixer_rects(),
         Kind::Brightness => displays::display_rects(),
         Kind::Menu => {
@@ -140,6 +141,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
             });
             v
         }
+        Kind::Group => group_rects(w, h),
         Kind::Tools => crate::tools_keys().iter().enumerate().map(|(i, &key)| (win7::tool_rect(i), Act::Tool(key))).collect(),
         Kind::Start => {
             let mut content_h = None;
@@ -185,10 +187,12 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                     }
                 }
                 nodes_v
+            } else if grid() {
+                start::launchpad::tiles(w).into_iter().map(|(rc, i)| (rc, Act::App(i))).collect()
             } else if crate::mac() {
                 let f = filtered();
                 let s = SCROLL.get();
-                let indent = if grid() { 0 } else { sc(FOLDER_HALF_ICON) };
+                let indent = sc(FOLDER_HALF_ICON);
                 let rows_n = (s + start_rows()).min(f.len()).saturating_sub(s);
                 // worked out before app_rect(): it reaches favourites(), which takes APPS again (a second lock would deadlock)
                 let mut indented = vec![false; rows_n];
@@ -241,48 +245,36 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                         (r(16 + tw * c, top + 2, 16 + tw * (c + 1), top + FAV_H - 8), Act::Fav(ai))
                     }));
                 }
-                if !crate::mac() && QUERY.with_borrow(|q| q.is_empty()) {
-                    if let Some((og, _, members)) = open_group_snapshot() {
-                        let vis_rows = group_visible_rows(h, members.len());
-                        let card = group_card_rect(w, h, members.len());
-                        v.push((r(0, 0, w, h), Act::PinGroupBackdrop));
-                        v.push((card, Act::PinGroupCard));
-                        v.push((group_title_rect(card), Act::PinGroupTitle));
-                        for j in 0..members.len() {
-                            if let Some(mrc) = group_member_rect(card, j, og.scroll_row, vis_rows) {
-                                v.push((mrc, Act::PinGroupMember(j)));
-                            }
-                        }
-                    }
+                if (!crate::mac() || start::launchpad::on()) && QUERY.with_borrow(|q| q.is_empty()) {
+                    v.extend(group_rects(w, h));
                 }
             }
             // Win7: the open group card lies over the two columns, so its hit rects come last (act_at searches backwards).
             if crate::start_win7() && QUERY.with_borrow(|q| q.is_empty()) {
-                if let Some((og, _, members)) = open_group_snapshot() {
-                    let vis_rows = group_visible_rows(h, members.len());
-                    let card = group_card_rect(w, h, members.len());
-                    v.push((r(0, 0, w, h), Act::PinGroupBackdrop));
-                    v.push((card, Act::PinGroupCard));
-                    v.push((group_title_rect(card), Act::PinGroupTitle));
-                    for j in 0..members.len() {
-                        if let Some(mrc) = group_member_rect(card, j, og.scroll_row, vis_rows) {
-                            v.push((mrc, Act::PinGroupMember(j)));
-                        }
-                    }
-                }
+                v.extend(group_rects(w, h));
             }
             v
         }
     }
 }
+
+/// The open group's card in a panel `w` by `h`: what is behind it, the card, its title and its apps.
+fn group_rects(w: i32, h: i32) -> Vec<(RECT, Act)> {
+    let Some((og, _, members)) = open_group_snapshot() else { return vec![] };
+    let (rows, card) = (group_visible_rows(h, members.len()), group_card_rect(w, h, members.len()));
+    let mut v = vec![(r(0, 0, w, h), Act::PinGroupBackdrop), (card, Act::PinGroupCard), (group_title_rect(card), Act::PinGroupTitle)];
+    v.extend((0..members.len()).filter_map(|j| Some((group_member_rect(card, j, members.len(), og.scroll_row, rows)?, Act::PinGroupMember(j)))));
+    v
+}
+
 /// Slider row hit-test rect in `Kind::Quick` (`glass` = Oxid style) for `a` at logical row top `y`.
 pub(super) fn quick_slider_rect(w: i32, y: i32, glass: bool, _a: Act) -> RECT {
     if glass { r(QM + 38, y, w - QM - 38, y + 40) } else { r(64, y, w - 64, y + 40) }
 }
 
-/// Capsule rectangle of an Oxid slider inside its hit-test row `rc`.
+/// The room of an Oxid slider's line inside its hit-test row `rc`.
 pub(super) fn slider_capsule(k: Kind, rc: RECT) -> RECT {
-    if k == Kind::Volume {
+    if matches!(k, Kind::Volume | Kind::Mixer) { // the percentage stands beside it
         RECT { left: rc.left + sc(4), top: rc.top + sc(7), right: rc.right - sc(SL_PCT_W + 4), bottom: rc.bottom - sc(7) }
     } else {
         RECT { left: rc.left, top: rc.top + sc(5), right: rc.right, bottom: rc.bottom - sc(5) }
@@ -291,12 +283,17 @@ pub(super) fn slider_capsule(k: Kind, rc: RECT) -> RECT {
 
 /// Active thumb-center travel span shared by slider drawing and pointer hit mapping.
 pub(super) fn slider_span(k: Kind, mac: bool, rc: RECT) -> crate::slider::Span {
-    if mac && !matches!(k, Kind::Mixer | Kind::Brightness) { let c = slider_capsule(k, rc); crate::slider::Span::capsule(c.left, c.top, c.right, c.bottom) }
-    else { crate::slider::Span::track(rc.left, rc.right, sc(10), sc(10 + SL_PCT_W)) }
+    if mac && k != Kind::Brightness { // its page has the plain track
+        let c = slider_capsule(k, rc);
+        crate::slider::Span::line(c.left, c.right, sc(100) as f32 / 100.0)
+    } else {
+        crate::slider::Span::track(rc.left, rc.right, sc(10), sc(10 + SL_PCT_W))
+    }
 }
 
 pub(super) fn act_at(k: Kind, x: i32, y: i32) -> Option<(RECT, Act)> {
     if k == Kind::Cal { return calendar_hit(x, y); }
+    if k == Kind::Start && start::ctx::is_open() { return start::ctx::hit(x, y); } // nothing behind the open menu
     rects(k).into_iter().rev().find(|(r, _)| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
 }
 

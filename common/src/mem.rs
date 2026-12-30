@@ -7,6 +7,7 @@ use windows_sys::Win32::{
     Foundation::{CloseHandle, HANDLE, LUID},
     Security::{AdjustTokenPrivileges, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED, TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES},
     System::{
+        Performance::{PDH_CSTATUS_VALID_DATA, PDH_FMT_COUNTERVALUE, PDH_FMT_LARGE, PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterValue, PdhOpenQueryW},
         SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
         Threading::{GetCurrentProcess, OpenProcessToken},
     },
@@ -103,20 +104,76 @@ pub fn auto_on() -> bool {
     auto_file().is_some_and(|f| f.is_file())
 }
 
-/// Endless loop for a resident elevated program (topbar): every 10 s, while the switch file exists, purges when `should_purge`,
-/// at most once a minute.
+/// The argument of the task manager, and the scheduled task that starts it with that argument as administrator. The bar has
+/// the user's normal rights and Windows gives the purge to administrators only.
+pub const PURGE_ARG: &str = "--clear-standby";
+pub const PURGE_TASK: &str = "rtaskmgr-memory";
+
+/// `lists` without administrator rights: from the performance counters.
+struct Counters { query: *mut c_void, free: *mut c_void, standby: [*mut c_void; 3] }
+
+impl Counters {
+    fn open() -> Option<Self> {
+        let mut c = Self { query: std::ptr::null_mut(), free: std::ptr::null_mut(), standby: [std::ptr::null_mut(); 3] };
+        if unsafe { PdhOpenQueryW(std::ptr::null(), 0, &mut c.query) } != 0 { return None; }
+        let names = ["Free & Zero Page List Bytes", "Standby Cache Reserve Bytes", "Standby Cache Normal Priority Bytes", "Standby Cache Core Bytes"];
+        for (name, to) in names.into_iter().zip(std::iter::once(&mut c.free).chain(&mut c.standby)) {
+            let path: Vec<u16> = format!(r"\Memory\{name}").encode_utf16().chain([0]).collect();
+            if unsafe { PdhAddEnglishCounterW(c.query, path.as_ptr(), 0, to) } != 0 { return None; }
+        }
+        Some(c)
+    }
+
+    fn read(&self) -> Option<Lists> {
+        let value = |counter| unsafe {
+            let mut v: PDH_FMT_COUNTERVALUE = std::mem::zeroed();
+            (PdhGetFormattedCounterValue(counter, PDH_FMT_LARGE, std::ptr::null_mut(), &mut v) == 0 && v.CStatus == PDH_CSTATUS_VALID_DATA).then(|| v.Anonymous.largeValue.max(0) as u64)
+        };
+        if unsafe { PdhCollectQueryData(self.query) } != 0 { return None; }
+        Some(Lists { free: value(self.free)?, standby: self.standby.iter().map(|&c| value(c)).sum::<Option<u64>>()? })
+    }
+}
+
+impl Drop for Counters {
+    fn drop(&mut self) { unsafe { PdhCloseQuery(self.query); } }
+}
+
+/// What `PURGE_TASK` does: one look, one purge. Any program of the user can start that task, so the switch and the rule
+/// are checked here again.
+pub fn purge_if_due() -> bool {
+    auto_on() && lists().is_some_and(|l| should_purge(l, total_ram())) && purge_standby().is_ok()
+}
+
+/// Endless loop for the bar: every 10 s, while the switch file exists, purges when `should_purge`, at most once a minute.
+/// Without administrator rights the task manager's task does it.
 pub fn auto_loop() {
     let total = total_ram();
     let mut last: Option<std::time::Instant> = None;
+    let mut counters = None;
     loop {
         thread::sleep(Duration::from_secs(10));
-        if !auto_on() || last.is_some_and(|t| t.elapsed() < Duration::from_secs(60)) {
+        if !auto_on() {
+            counters = None;
             continue;
         }
-        if lists().is_some_and(|l| should_purge(l, total)) && purge_standby().is_ok() {
-            last = Some(std::time::Instant::now());
+        if last.is_some_and(|t| t.elapsed() < Duration::from_secs(60)) {
+            continue;
+        }
+        if crate::proc::elevated() {
+            if purge_if_due() { last = Some(std::time::Instant::now()); }
+            continue;
+        }
+        if counters.is_none() { counters = Counters::open(); }
+        if counters.as_ref().and_then(Counters::read).is_some_and(|l| should_purge(l, total)) {
+            run_purge_task();
+            last = Some(std::time::Instant::now()); // also when it failed: not one process after another
         }
     }
+}
+
+fn run_purge_task() {
+    use std::os::windows::process::CommandExt;
+    let _ = std::process::Command::new(crate::launch::system_program("schtasks.exe")).args(["/Run", "/TN", PURGE_TASK]).creation_flags(0x0800_0000 /* CREATE_NO_WINDOW */).output();
 }
 
 #[cfg(test)]
@@ -130,6 +187,12 @@ mod tests {
         assert!(!should_purge(Lists { free: 2 * gb, standby: 4 * gb }, 16 * gb), "enough free memory");
         assert!(!should_purge(Lists { free: 100 << 20, standby: 500 << 20 }, 16 * gb), "nothing worth dropping");
         assert!(should_purge(Lists { free: gb, standby: 8 * gb }, 64 * gb), "5% of 64 GB is 3.2 GB");
+    }
+
+    #[test]
+    fn the_counters_tell_the_lists_without_rights() {
+        let l = Counters::open().and_then(|c| c.read()).expect("counters");
+        assert!(l.free + l.standby > 0 && l.free + l.standby <= total_ram(), "{l:?}");
     }
 
     #[test]

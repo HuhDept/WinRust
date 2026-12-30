@@ -31,6 +31,7 @@ pub(crate) unsafe fn draw_widgets(dc: HDC, l: &Layout, top: i32, bot: i32, alpha
 }
 
 pub(crate) unsafe fn invalidate_widgets(hwnd: HWND) {
+    if menubar::on() { return menubar::invalidate(); } // they stand in the top bar
     if hwnd.is_null() || vert() { return; }
     let (left, right, _) = SLOT.get();
     if widgets::width() != right - left {

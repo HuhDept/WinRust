@@ -232,6 +232,7 @@ pub(super) fn note(s: String) {
 
 
 mod commands;
+pub(super) mod hold;
 mod nav;
 
 pub(super) use commands::{run_cmd, sync_ui_font_row};

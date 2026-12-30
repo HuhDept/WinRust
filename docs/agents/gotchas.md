@@ -15,7 +15,10 @@ HKLM is real.
 
 ## Programs that run elevated
 
-topbar and the task manager are started elevated by a task, with no UAC prompt, but with the user's environment and files:
+The task manager is started elevated by a task, with no UAC prompt, but with the user's environment and files. topbar was too,
+up to 0.9.0; now its task has normal rights, and an elevated topbar hands over to a normal copy (`hand_over` in its `main.rs`).
+Keep it that way: what needs more asks through UAC, or is a service with as few rights as possible (`plugins/net-watch`),
+or a task that checks by itself whether it may act (`mem::PURGE_TASK`).
 
 - `main` starts with `launch::trust_env()`: a user's own `SystemRoot`, `ProgramFiles` or `COR_PROFILER` would otherwise choose
   what runs as administrator. PowerShell for our own work gets `PSModulePath` = `launch::system_modules()`.

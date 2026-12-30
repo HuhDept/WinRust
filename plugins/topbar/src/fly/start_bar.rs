@@ -25,9 +25,9 @@ fn bar(content_h: Option<i32>) -> Option<(Bar, i32)> {
         let view = win7::rows_avail(h);
         (win7::TOP_MARGIN, view, win7_max_scroll(), view, win7::list_end())
     } else if crate::start_mac() {
-        let st = start_step();
+        let (max, page) = scroll_span();
         let right = if links_on() { list_right(w) + 3 } else { w }; // up to the line before the links
-        (list_y(), start_h() - foot() - list_y(), (scroll_max() / st) as i32, (start_rows() / st) as i32, right)
+        (list_y(), start_h() - foot() - list_y(), max as i32, page as i32, right)
     } else {
         let view = start_vp_bottom() - list_y();
         (list_y(), view, max_scroll_y(content_h.unwrap_or_else(|| start_layout(w).content_h)), view, w)
@@ -37,7 +37,7 @@ fn bar(content_h: Option<i32>) -> Option<(Bar, i32)> {
 }
 
 fn scroll() -> i32 {
-    if crate::start_mac() { (SCROLL.get() / start_step()) as i32 } else { SCROLL_Y.get() }
+    if crate::start_mac() { SCROLL.get() as i32 } else { SCROLL_Y.get() }
 }
 
 unsafe fn go(hw: HWND, to: i32) {
@@ -45,7 +45,7 @@ unsafe fn go(hw: HWND, to: i32) {
         return;
     }
     if crate::start_mac() {
-        SCROLL.set(to as usize * start_step());
+        SCROLL.set(to as usize);
     } else {
         SCROLL_Y.set(to);
         clear_tile_glide();

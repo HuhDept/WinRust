@@ -17,6 +17,7 @@ impl Drop for ReplaceGuard {
         if !h.is_null() {
             if REPLACING.get() == h { REPLACING.set(null_mut()); }
             unsafe {
+                crate::liquid::pop::leave(h);
                 crate::liquid::forget(h);
                 if IsWindow(h) != 0 { DestroyWindow(h); }
             }
@@ -52,6 +53,8 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
     unsafe {
         HV.with_borrow_mut(|m| m.retain(|k, _| *k < 1_000_000)); // flyout keys are >= 1_000_000: no stale glow from the last panel
         CTX.set(None);
+        start::ctx::dismiss();
+        start::hold::cancel();
         ime::reset();
         QUERY.set(String::new());
         QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));
@@ -108,6 +111,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                 crate::quick::refresh();
             }
             Kind::Volume => read_volume(),
+            Kind::Net => net::opened(),
             Kind::Cal => {
                 reset_notes();
                 if cal_notifs_on() { crate::notif::opened(); }
@@ -151,19 +155,22 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             let (sw, sh) = (mr - ml, mb - mt);
             let bh = bar_h();
             let bar_top_y = if at_top() { mt } else { mb - bh - dock_gap() };
-            let room = if vert() { sh - sc(16) } else if at_top() { sh - bh - sc(16) } else { bar_top_y - mt - sc(16) };
+            let (under, hangs) = (crate::menubar::height(), crate::menubar::holds(k)); // the top bar, and whether this opens from it
+            let air = pop_from::air(k);
+            let room = if vert() { sh - sc(16) } else if hangs { sh - under - air - sc(8) } else if at_top() { sh - bh - air - sc(8) } else { bar_top_y - mt - under - air - sc(8) };
             BAR_ROOM.set(room.max(1));
             let (w, h) = size(k);
             let (w, h) = (sc(w), sc(h));
             let x = if vert() {
-                if i18n::style::side() == i18n::style::Side::Left { ml + bh + sc(8) } else { mr - bh - sc(8) - w }
+                if i18n::style::side() == i18n::style::Side::Left { ml + bh + air } else { mr - bh - air - w }
             } else {
                 let bx = map_coord(sys_bx, sys_mon[0], sys_mon[2], ml, mr);
                 let br = map_coord(sys_bx + sys_bw, sys_mon[0], sys_mon[2], ml, mr);
-                let bw = (br - bx).max(1);
+                let (bx, bw) = if hangs { (ml, sw) } else { (bx, (br - bx).max(1)) };
                 let menu_x = map_coord(MENU_X.get(), sys_mon[0], sys_mon[2], ml, mr) - w / 2;
                 // Win7 Start hugs the screen's left edge; the other flyouts keep their 8 px air.
-                ml + flyout_x(k, w, sw, bx - ml, bw, opens_at_left(k), menu_x - ml, if w7 { 0 } else { sc(8) })
+                let own = if hangs { crate::menubar::panel_x(k, w, mon, sys_mon, sc(8)) } else { None };
+                own.unwrap_or(ml + flyout_x(k, w, sw, bx - ml, bw, opens_at_left(k), menu_x - ml, if w7 { 0 } else { sc(8) }))
             };
             // min/max, not clamp: a page taller than the screen (the bar page at 150 %) made clamp panic and the menu never
             // showed on a side bar (#271)
@@ -174,10 +181,12 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                 side_start_y(map_coord(sys_start_y, sys_mon[1], sys_mon[3], mt, mb), h, mt, mb, sc(8)) // beside its button (#1641)
             } else if vert() {
                 (mb - sc(8) - h).max(mt + sc(8))
+            } else if hangs {
+                mt + under + air
             } else if at_top() {
-                mt + bh + if w7 { 0 } else { sc(8) }
+                mt + bh + if w7 { 0 } else { air }
             } else {
-                (bar_top_y - if w7 { 0 } else { sc(8) } - h).max(mt + sc(8))
+                (bar_top_y - if w7 { 0 } else { air } - h).max(mt + under + sc(8))
             };
             let hw = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | if glass { 0 } else { WS_EX_LAYERED }, class.as_ptr(), null(), WS_POPUP, x, if animate { fy + sc(14) } else { fy }, w, h, null_mut(), null_mut(), GetModuleHandleW(null()), null());
             if hw.is_null() { return null_mut(); }
@@ -203,7 +212,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                 }
             }
             FIN.set((x, fy));
-            FIN_TOP.set(at_top());
+            FIN_TOP.set(at_top() || hangs);
             T0.set(now_ms());
             ICON_WAIT.set(false);
             if !glass {
@@ -214,6 +223,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             FH.set(hw);
             FLY.set(Some(k));
             FLY_HW.store(hw as isize, Release);
+            if k == Kind::Group { open_pin_group_at(DOCK_GROUP.get().0, r(0, 0, 0, 0)); }
             if k == Kind::Cal { refresh_calendar(); }
             if matches!(k, Kind::Start | Kind::Menu) {
                 flyout_changed();
@@ -223,6 +233,8 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         });
         if hw.is_null() { return; }
         crate::liquid::note("open: window made");
+        pop_from::place(k);
+        pop_from::enter(k, hw);
         ShowWindow(hw, if activate { SW_SHOW } else { SW_SHOWNOACTIVATE });
         if FH.get() != hw || IsWindow(hw) == 0 { return; }
         if k == Kind::Cal { hover_calendar(hw); }
@@ -250,7 +262,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             unfocused_watch();
         }
         crate::liquid::note("open: focused");
-        if matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Night | Kind::Mixer | Kind::Brightness | Kind::Cal) {
+        if matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Night | Kind::Mixer | Kind::Brightness | Kind::Net | Kind::Cal) {
             SetTimer(hw, 1, 1000, None);
         }
         if k == Kind::Cal && cal_reminders_on() { reset_caret_timer(hw); }
@@ -274,6 +286,7 @@ pub(crate) fn move_over_second_pill(bar: HWND, x: i32, top: bool) {
             let (x, y) = (x.min(b.right - w - sc(8)).max(b.left + sc(8)), FIN.get().1);
             FIN.set((x, y));
             settle(Kind::Start, x, y, w, h);
+            pop_from::moved(Kind::Start);
         });
     }
 }

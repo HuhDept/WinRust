@@ -5,7 +5,7 @@ use super::*;
 
 
 mod picker;
-pub(super) use picker::{choose, listed, open_pick, pick_geom, pick_item};
+pub(super) use picker::{choices, choose, listed, open_pick, pick_geom, pick_item};
 
 pub(super) fn lang_text() -> String {
     lang!().name().to_string()

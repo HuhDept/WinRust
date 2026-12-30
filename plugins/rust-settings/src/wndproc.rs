@@ -8,15 +8,14 @@ use windows_sys::Win32::{
     NetworkManagement::WiFi::wlan_notification_acm_connection_complete,
     UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
-thread_local! {
-    static PAUSED_POLL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
+thread_local! { static PAUSED_POLL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
 
 pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         match msg {
             WM_ENDSESSION if wp != 0 => winrust_common::night_light::shutdown(),
-            WM_DISPLAYCHANGE | WM_DEVICECHANGE | WM_SETTINGCHANGE => frame::forget_rate(),
+            WM_DISPLAYCHANGE | WM_DEVICECHANGE => frame::forget_rate(),
+            WM_SETTINGCHANGE => { frame::forget_rate(); glass::forget_wall(); } // the wallpaper may be another one
             WM_SIZE if !mini::active() && wp as u32 == SIZE_MINIMIZED => {
                 // There may be no final paint to stop the animation thread.
                 // Leave the display rollback countdown and operation timeouts alone.
@@ -53,6 +52,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         if msg == winrust_common::style::msg() {
             winrust_common::style::reload(); // the style or UI font changed: repaint in it
             glass::reload_aurora();
+            glass::forget_wall();
             frame(hwnd);
             winrust_common::icons::apply(hwnd, 1);
             if look::colors::sync() | look::caelestia::sync() {

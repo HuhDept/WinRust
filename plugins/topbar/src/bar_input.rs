@@ -80,7 +80,8 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
             let moving = BUTTON_DRAG.with_borrow_mut(|d| d.as_mut()?.track(x, y, || button_key(h)));
             if let Some(from) = moving {
                 if !arrange::locked() {
-                    if let Some(to) = drag_target(hwnd, x, y) { reorder_buttons(from, to); }
+                    let grab = BUTTON_DRAG.with_borrow(|d| d.as_ref().map_or(0, |d| d.grab));
+                    if let Some(to) = mac::group_drag::track(hwnd, &from, x, y, grab) { reorder_buttons(from, to); }
                 }
                 hide_tip(hwnd);
                 InvalidateRect(hwnd, null(), 0);
@@ -88,6 +89,7 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
             }
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
+            if mac_dock() { mac::zoom::moved(hwnd, x); }
             if HOT.replace(h) != h {
                 if h == VOL_I { fly::read_mixer_ahead(); }
                 HOT_TASKVIEW.store(h == TASKVIEW, Relaxed);
@@ -105,7 +107,9 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
                 InvalidateRect(hwnd, null(), 0);
             } else { tray::hover::moved(hwnd); }
         }
+        WM_MOUSELEAVE if mac::zoom::holds() => {} // up on the grown icon, which is the dock's too
         WM_MOUSELEAVE => {
+            mac::zoom::left();
             tray::hover::leave(hwnd);
             hide_tip(hwnd);
             KillTimer(hwnd, 42); // (not the previews: they are above the dock, and the pointer leaves it to reach them)
@@ -162,6 +166,7 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
             let h = hit(hwnd, x, y);
             if msg == WM_LBUTTONDOWN {
                 if let Some(button) = button_key(h) {
+                    fly::pressed();
                     if fly::any_open() { fly::close(); }
                     let grab = if vert() { 0 } else { (x - bar_layout(hwnd).btn_pos(h)).clamp(0, bar_layout(hwnd).bw) };
                     BUTTON_DRAG.set(Some(ButtonDrag { button, new_instance: shift_click(msg, wp), start_x: x, start_y: y, moved: false, grab, cur_x: x }));
@@ -216,21 +221,24 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
             }
             let drag = BUTTON_DRAG.take();
             if let Some(drag) = drag {
+                let onto = mac::group_drag::drop(); // first: WM_CAPTURECHANGED comes before ReleaseCapture is back, and forgets it
                 ReleaseCapture();
                 let target = hit(hwnd, (lp & 0xffff) as i16 as i32, (lp >> 16) as i16 as i32);
                 if drag.moved {
                     clear_toggle();
                     if !arrange::locked() { // "Lock the taskbar" stops the buttons from being dragged into a new order
-                        if let Some(to) = drag_target(hwnd, (lp & 0xffff) as i16 as i32, (lp >> 16) as i16 as i32) { reorder_buttons(drag.button, to); }
+                        if let Some((onto, held)) = onto {
+                            if held { mac::groups::join(&drag.button, &onto); } else { reorder_buttons(drag.button, onto); }
+                        } else if let Some(to) = drag_target(hwnd, (lp & 0xffff) as i16 as i32, (lp >> 16) as i16 as i32).filter(|_| !mac::groups::on()) { reorder_buttons(drag.button, to); }
                         save_button_order();
                     }
                 } else if button_key(target).as_ref() == Some(&drag.button) {
-                    if drag.new_instance { clear_toggle(); launch_instance(drag.button); } else { click(target, true, false); }
+                    if drag.new_instance && mac::groups::at(target).is_none() { clear_toggle(); launch_instance(drag.button); } else { click(target, true, false); }
                 }
                 InvalidateRect(hwnd, null(), 0);
             }
         }
-        WM_CAPTURECHANGED => { TRAY_DRAG.take(); if BUTTON_DRAG.take().is_some_and(|d| d.moved) { save_button_order(); } }
+        WM_CAPTURECHANGED => { TRAY_DRAG.take(); mac::group_drag::drop(); if BUTTON_DRAG.take().is_some_and(|d| d.moved) { save_button_order(); } }
         _ => {}
     }
 }

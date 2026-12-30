@@ -14,6 +14,7 @@ pub(super) struct Key {
     pub(super) radius: i32,
     pub(super) mat: u8,
     pub(super) tint: u8,
+    pub(super) color: u32,
     pub(super) clarity: u8,
     pub(super) light: bool,
     pub(super) gpu: bool,
@@ -80,6 +81,7 @@ impl Drop for Fade {
     }
 }
 
+pub(super) const WM_LAYER: u32 = WM_APP + 0x51; // wp: the window whose layer is wanted (live glass)
 const FADE_TIMER: usize = 0x4C51;
 const PACER_CLASS: &str = "topbar_liquid_fade";
 
@@ -87,7 +89,7 @@ thread_local! {
     static PACER: std::cell::Cell<HWND> = const { std::cell::Cell::new(null_mut()) };
 }
 
-unsafe fn pacer() -> HWND {
+pub(super) unsafe fn pacer() -> HWND {
     let h = PACER.get();
     if !h.is_null() && IsWindow(h) != 0 {
         return h;
@@ -129,6 +131,10 @@ pub(super) unsafe fn shutdown() {
 unsafe extern "system" fn pacer_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if msg == WM_TIMER && wp == FADE_TIMER {
         fade_tick(h);
+        return 0;
+    }
+    if msg == WM_LAYER {
+        live::asked(wp as HWND);
         return 0;
     }
     DefWindowProcW(h, msg, wp, lp)

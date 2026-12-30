@@ -1076,9 +1076,8 @@ mod classic_flyout_tests {
 
     fn drawn_thumb_x(k: Kind, mac: bool, rc: RECT, pct: i32) -> i32 {
         let frac = pct as f32 / 100.0;
-        if mac && !matches!(k, Kind::Mixer | Kind::Brightness) {
-            let c = slider_capsule(k, rc);
-            crate::slider::capsule_draw(c.left, c.top, c.right, c.bottom, frac).center_x().round() as i32
+        if mac && k != Kind::Brightness {
+            slider_span(k, true, rc).thumb_px(frac)
         } else {
             crate::slider::track_draw(slider_span(k, false, rc), frac).thumb_x
         }
@@ -1126,6 +1125,8 @@ mod classic_flyout_tests {
                 (Kind::Mixer, true, Act::VolSlide, mixer_vol_rc, 0),
                 (Kind::Mixer, false, Act::VolSlide, mixer::app_slide_rect(0), 0),
                 (Kind::Mixer, false, Act::VolSlide, mixer::app_slide_rect(100), 0),
+                (Kind::Mixer, true, Act::VolSlide, mixer::app_slide_rect(0), 0),
+                (Kind::Mixer, true, Act::VolSlide, mixer::app_slide_rect(100), 0),
             ];
             for (k, mac, act, rc, min_v) in cases {
                 if mac && k != Kind::Mixer {
@@ -1185,7 +1186,8 @@ mod classic_flyout_tests {
         let rs = rects(Kind::Quick);
         let brc = rs.iter().find(|(_, a)| *a == Act::BrightSlide).unwrap().0;
         let pc = rs.iter().find(|(_, a)| *a == Act::BrightPanel).unwrap().0;
-        assert_eq!((brc.left, brc.right, brc.top), (64, 296, pc.top));
+        let mid = |r: RECT| (r.top + r.bottom) / 2;
+        assert_eq!((brc.left, brc.right, mid(brc)), if style().glass() { (52, 356, mid(pc)) } else { (64, 296, mid(pc)) }); // the style of this PC
         assert!(!overlaps(brc, pc));
         assert!(act_at(Kind::Quick, (brc.left + brc.right) / 2, (brc.top + brc.bottom) / 2).is_some_and(|t| t.1 == Act::BrightSlide));
         assert!(act_at(Kind::Quick, (pc.left + pc.right) / 2, (pc.top + pc.bottom) / 2).is_some_and(|t| t.1 == Act::BrightPanel));

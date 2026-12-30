@@ -147,6 +147,7 @@ members = [
     "plugins/rust-shortcuts",
     "plugins/wintools",
     "plugins/oxid-settings",
+    "plugins/net-watch",
     "tools/winrust-sign",
     "tools/winrust-dev-dl",
 ]

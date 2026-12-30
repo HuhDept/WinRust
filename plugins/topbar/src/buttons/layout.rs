@@ -18,20 +18,26 @@ fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
         // the dock: apps from the left in even cells, the right group at the right end as in the other styles
         let pad = mac::pad();
         let g = mac::group_gap(); // the pieces of the right group stand apart
-        let clock = (w - pad - clock_w(), w - pad);
+        if menubar::part() == menubar::Part::Dock {
+            // the top bar has the right group: the dock ends where its apps do
+            let end = (w - pad + mac::divider_room(), w - pad + mac::divider_room());
+            return dock_layout(pad, Right { apps: end, wid: end, sys: end, power: end, clock: end });
+        }
+        let edge = w - pad - menubar::title::room(); // a maximized app's window buttons stand in the corner
+        let clock_at = menubar::clock_place::now();
+        let at_end = clock_at == menubar::clock_place::ClockPlace::Right;
+        let clock = if at_end { (edge - clock_w(), edge) } else { (edge + g, edge + g) }; // elsewhere: the bell is the last
+        let speed = |at| menubar::speed::room(at); // the network speed, in the place it was given
         let bell = if mac::bell_w() > 0 { mac::bell_w() + g } else { 0 }; // the bell stands between them and the clock
-        let power = (clock.0 - g - bell - sc(32) * power_keys().len() as i32, clock.0 - g - bell);
+        let end = clock.0 - if at_end { speed(menubar::speed::Place::Clock) } else { 0 } - g - bell;
+        let power = (end - sc(32) * power_keys().len() as i32, end);
         let sys = (power.0 - sys_w(), power.0);
-        let wid = (sys.0 - g - widgets::width() - argus::width(), sys.0 - g);
-        let apps = (wid.0 - sc(24) * tray_count() as i32, wid.0);
-        let start_w = mac::start_w();
-        let n = primary_n() as i32;
-        let a0 = mac::apps_x0();
-        let room = (apps.0 - mac::divider_room() - a0).max(0);
-        let bw = fit::dock_cell(n - 1, room, mac::cell(), sc(16));
-        let btn_x = (0..n).map(|i| if i == 0 { pad } else { a0 + (i - 1) * bw }).collect();
-        let btn_w = (0..n).map(|i| if i == 0 { start_w } else { bw }).collect();
-        return Layout { lead: 0, gear_x: -100_000, start_x: pad, x0: a0 - bw, bw, gap: 0, power, apps, sys, wid, clock, showdesk_x: clock.1, btn_x, btn_w, edge: false };
+        let end = sys.0 - speed(menubar::speed::Place::Network) - g;
+        let wid = (end - widgets::width() - argus::width(), end);
+        let end = wid.0 - speed(menubar::speed::Place::Tray); // a chip as the widgets are, before them
+        let apps = (end - sc(24) * tray_count() as i32, end);
+        let clock = if at_end { clock } else { menubar::clock_place::cell(w, apps.0) };
+        return dock_layout(pad, Right { apps, wid, sys, power, clock });
     }
     let gap = bar_gap();
     // Keep Show Desktop at the screen edge. Only the clock and the groups to its left move.
@@ -130,6 +136,27 @@ fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
     Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, showdesk_x, btn_x: Vec::new(), btn_w: Vec::new(), edge: x0 == left_min }
 }
 
+/// Where the pieces of the dock's right group stand.
+struct Right {
+    apps: (i32, i32),
+    wid: (i32, i32),
+    sys: (i32, i32),
+    power: (i32, i32),
+    clock: (i32, i32),
+}
+
+/// The Oxid dock: Start and the apps from the left, `right` at its other end.
+fn dock_layout(pad: i32, Right { apps, wid, sys, power, clock }: Right) -> Layout {
+    let start_w = mac::start_w();
+    let n = primary_n() as i32;
+    let a0 = mac::apps_x0();
+    let room = (apps.0 - mac::divider_room() - mac::bin::room() - a0).max(0);
+    let bw = fit::dock_cell(n - 1, room, mac::cell(), sc(16));
+    let btn_x = (0..n).map(|i| if i == 0 { pad } else { a0 + (i - 1) * bw }).collect();
+    let btn_w = (0..n).map(|i| if i == 0 { start_w } else { bw }).collect();
+    Layout { lead: 0, gear_x: -100_000, start_x: pad, x0: a0 - bw, bw, gap: 0, power, apps, sys, wid, clock, showdesk_x: clock.1, btn_x, btn_w, edge: false }
+}
+
 pub(crate) fn system_center(h: i32) -> i32 {
     match h {
         LANG => sc(lang_slot()) / 2,
@@ -151,12 +178,21 @@ pub(crate) fn system_hit(d: i32) -> i32 {
 pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
     let mut r: RECT = zeroed();
     GetClientRect(hwnd, &mut r);
+    let y = if mac_dock() { mac::zoom::onto(hwnd, y) } else { y };
     if !dropopen::inside(r.right, r.bottom, x, y) { return NONE; } // captured mouse events can be outside the bar
     // a side bar runs the same layout along its height
     let cross = x;
     let (x, l) = (if vert() { y } else { x }, client_layout(r));
     let (sl, gear) = (i18n::style::start_left(), gear_on_bar());
-    if mac_dock() {
+    if menubar::part() == menubar::Part::Group {
+        let bx = mac::bell_x(&l);
+        if mac::bell_w() > 0 && x >= bx && x < bx + mac::bell_w() {
+            return BELL;
+        }
+        if x < l.apps.0 {
+            return NONE;
+        }
+    } else if mac_dock() {
         let n = primary_n() as i32;
         let (sx, sw, _) = mac::search();
         let (tx, tw) = mac::taskview();
@@ -174,9 +210,12 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
             return BELL;
         }
         let a0 = mac::apps_x0();
-        let apps_end = (a0 + (n - 1) * l.bw).min(l.apps.0 - mac::divider_room());
+        let apps_end = (a0 + (n - 1) * l.bw).min(mac::apps_limit(&l));
         if n > 1 && l.bw > 0 && x >= a0 && x < apps_end {
             return 1 + (x - a0) / l.bw;
+        }
+        if mac::bin::at(&l).is_some_and(|(a, b)| (a..b).contains(&x)) {
+            return TRASH;
         }
         if x < l.apps.0 {
             return NONE; // a divider's air
@@ -209,11 +248,12 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
             return NONE;
         }
     } else {
-        if x >= l.clock.1 {
+        let clock_last = menubar::clock_place::now() == menubar::clock_place::ClockPlace::Right;
+        if clock_last && x >= l.clock.1 {
             // The transparent parts of the player must not trigger Show Desktop.
             return if mac_dock() || x < l.showdesk_x { NONE } else { SHOWDESK };
         }
-        if x >= l.clock.0 && l.clock.1 > l.clock.0 {
+        if clock_last && x >= l.clock.0 && l.clock.1 > l.clock.0 {
             return CLOCK;
         }
         if x >= l.power.0 {

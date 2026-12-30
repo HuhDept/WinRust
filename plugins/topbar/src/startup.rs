@@ -3,6 +3,12 @@
 
 use super::*;
 
+mod guard;
+mod late;
+pub(crate) use late::{TIMER as LATE_TIMER, late};
+
+fn mark(what: &str) { winrust_common::startlog::mark("bar", what); }
+
 unsafe fn init_dpi_awareness() {
     let _ = winrust_common::dpi::per_monitor_aware_v2();
 }
@@ -143,7 +149,7 @@ pub(super) fn run() {
                 let sub = tf!("Запущено · {}", "Running · {}", ar: "قيد التشغيل · {}", ja: "実行中 · {}", pt: "Em execução · {}", zh: "运行中 · {}", es: "En ejecución · {}", de: "Aktiv · {}", fr: "En cours · {}", tr: "Çalışıyor · {}", tw: "執行中 · {}", uk: "Запущено · {}", pl: "Uruchomione · {}", windows_ru(3));
                 fly::menu(barmon::width() / 2, Some((null_mut(), "\u{E8A5}", "Notepad".into(), sub)), items, |_| {});
                 fly::menu_closer(|_| {});
-            } else if p == "lang" {
+            } else if p == "genie" { genie::preview(); } else if p == "menubar" { menubar::preview(); } else if p == "lang" {
                 lang::preview_picker();
             } else if p == "month" {
                 fly::toggle_month(barmon::left() + barmon::width() / 2, barmon::top() + sc(40));
@@ -153,11 +159,11 @@ pub(super) fn run() {
                     fly::preview_type(&q); // as if this had been typed into the search
                 }
             } else {
-                fly::toggle(match p.as_str() { "wifi" => fly::Kind::Wifi, "bt" => fly::Kind::Bt, "volume" => fly::Kind::Volume, "mixer" => fly::Kind::Mixer, _ => fly::Kind::Quick });
+                fly::toggle(match p.as_str() { "wifi" => fly::Kind::Wifi, "bt" => fly::Kind::Bt, "net" => fly::Kind::Net, "cal" => fly::Kind::Cal, "mixer" => fly::Kind::Mixer, "volume" => fly::Kind::Volume, _ => fly::Kind::Quick });
             }
             let mut msg: MSG = zeroed();
             while (p != "mixer" || fly::open_kind().is_some()) && winrust_common::msg::next(&mut msg) {
-                if fly::start_admin_key(&msg) { continue; }
+                if liquid::press::note(&msg) || fly::start_admin_key(&msg) { continue; }
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
@@ -172,6 +178,7 @@ pub(super) fn run() {
         }
         // our Shell_TrayWnd up before Explorer's kept a sign-in Explorer from becoming the shell (no Settings, no Win+I)
         winrust_common::settings::wait_for_explorer(std::time::Duration::from_secs(45));
+        mark("begin");
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         // Without explorer nobody hides minimized windows: they sit as small caption stubs at the bottom left of the screen.
         // ARW_HIDE moves them off screen (this session only: fWinIni 0 does not touch the saved setting).
@@ -190,14 +197,12 @@ pub(super) fn run() {
         let s = main_bar_scale();
         SCALE.set(s);
         SCALE_BITS.store(s.to_bits(), Relaxed);
-        thread::spawn(fly::load_apps); // overlap the shortcut scan with reading tray preferences and pins
         // our own list once the user moved an icon; before that, what Windows 11 shows on its taskbar
         SHOWN.set(std::fs::read_to_string(appdata_file("topbar-tray.txt")).ok().map(|s| s.lines().map(str::to_string).collect()).or_else(windows_promoted));
-        load_pins();
+        pins::kept::begin(); load_pins();
+        mark("pins");
         pins::seed(); // the pin folder watcher starts from what was just loaded
         fly::init(GetModuleHandleW(null()));
-        // Speed-page helpers: efficiency mode (Game profile, minimized programs), auto standby purge, packaged shell-process block guard
-        for f in [winrust_common::eco::auto_loop as fn(), || winrust_common::calm::auto_loop(winrust_common::audio::playing), winrust_common::mem::auto_loop, winrust_common::shell_block::guard_loop] { thread::spawn(f); }
         let hi = GetModuleHandleW(null());
         let class = wide("topbar");
         let wc = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: hi, hCursor: LoadCursorW(null_mut(), IDC_ARROW), lpszClassName: class.as_ptr(), ..zeroed() };
@@ -223,6 +228,7 @@ pub(super) fn run() {
         let pvc = wide("topbar_preview");
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(thumbs::pv_proc), hInstance: hi, hCursor: LoadCursorW(null_mut(), IDC_ARROW), lpszClassName: pvc.as_ptr(), ..zeroed() });
         thumbs::PVWND.set(CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, pvc.as_ptr(), null(), WS_POPUP, 0, 0, 1, 1, null_mut(), null_mut(), hi, null()));
+        mark("windows made");
         OLD_STATE.set(remember_taskbar_state());
         appbar_new(hwnd);
         // Without explorer nobody is the "taskman" window, so Windows treats minimized windows as loose icons and leaves
@@ -236,44 +242,34 @@ pub(super) fn run() {
         // window events for the shell (minimize target, HSHELL_FLASH): also next to explorer, whose taskbar we hide
         RegisterShellHookWindow(hwnd);
         hide_taskbar();
+        mark("Windows taskbar asked");
         lang::init(hwnd); refresh_lang();
         listen_unlock(hwnd);
         place(hwnd);
+        mark("placed");
         tiler::load(); refresh(); // the tiler first: before the first look at the windows
         update_remote_fg(GetForegroundWindow());
-        quick::refresh();
         system_theme::sync(); announce(); // sync SystemUsesLightTheme before apps re-add their tray icons
+        mark("buttons");
         fly::read_mixer_ahead(); // the first opening of the sound panel has its list
         SetTimer(hwnd, 1, 1000, None); // status poll; windows come from win_event
         SetTimer(hwnd, LANG_TIMER, lang::LANG_IDLE_MS, None); // lang_ready / sync_poll_rate speed up only for a Chinese/Japanese IME or active elevated drag
         BAR.store(hwnd as isize, Relaxed);
+        let _ = winrust_common::desktop::BEFORE.set(genie::before_desktop);
         refresh_rtaskmgr_installed();
-        touchpad::start(hwnd); // the three-finger swipes Explorer cannot do (or does with its own switcher) without its taskbar
         i18n::shortcuts::allow_broadcast(hwnd as _); // the bar may run elevated, rust-shortcuts does not
-        shared::let_users_write();
-        hist::init(hwnd); popups::start_desktop_watch();
-        island::update(); dim::sync(hwnd); // Dynamic Island (when on) and idle dimming
         bar_anim(hwnd); // the bar slides in (it starts hidden above the screen)
-        mac::welcome(); // a first install of Oxid: its welcome page, once
         SetTimer(hwnd, 3, 250, None); // fullscreen watch
         crate::frame::sync(); // the Caelestia frame's thread, only under that style
         windows_sys::Win32::UI::Accessibility::SetWinEventHook(0x000A, 0x000B, null_mut(), Some(snap_proc), 0, 0, 0); // EVENT_SYSTEM_MOVESIZESTART..END
         // Foreground includes our own popups, so opening Start or another panel dismisses the tray.
         windows_sys::Win32::UI::Accessibility::SetWinEventHook(0x0003, 0x0003, null_mut(), Some(win_event), 0, 0, 0);
-        // Minimize start/end, create..hide, name, cloaked/uncloaked (2 = WINEVENT_SKIPOWNPROCESS). Not
+        // Mouse capture, minimize start/end, create..hide, name, cloaked/uncloaked (2 = WINEVENT_SKIPOWNPROCESS). Not
         // LOCATIONCHANGE: it fires for every caret and cursor move; a fullscreen switch comes as ABN_FULLSCREENAPP and the 1 s tick
-        for (a, b) in [(0x0016, 0x0017), (0x8000, 0x8003), (0x800C, 0x800C), (0x8017, 0x8018)] {
+        for (a, b) in [(0x0008, 0x0008), (0x0016, 0x0017), (0x8000, 0x8003), (0x800C, 0x800C), (0x8017, 0x8018)] {
             windows_sys::Win32::UI::Accessibility::SetWinEventHook(a, b, null_mut(), Some(win_event), 0, 0, 2);
         }
         i18n::shortcuts::reload();
-        let legacy_shot = opt(Opt::ShotKey);
-        if legacy_shot != 0 {
-            if i18n::shortcuts::get(i18n::shortcuts::Action::BarScreenshot) == i18n::shortcuts::Action::BarScreenshot.default() {
-                let _ = i18n::shortcuts::set(i18n::shortcuts::Action::BarScreenshot, shotcfg::to_shortcut(legacy_shot));
-            }
-            set_opt(Opt::ShotKey, 0);
-        }
-        snip::watch_external_capture();
         thread::spawn(|| {
             // every key waits for this thread: a game using all cores must not delay it (#308)
             windows_sys::Win32::System::Threading::SetThreadPriority(windows_sys::Win32::System::Threading::GetCurrentThread(), 15); // THREAD_PRIORITY_TIME_CRITICAL
@@ -283,7 +279,7 @@ pub(super) fn run() {
             // GetMessageW on this thread, so swapping here never delivers a key twice.
             let refresh = SetTimer(null_mut(), 0, 30_000, None);
             let mut m: MSG = zeroed();
-            while winrust_common::msg::next(&mut m) {
+            while run::admin::next(&mut m) {
                 if m.message == WM_TIMER && m.wParam != refresh {
                     run::start_key::timer(m.wParam);
                 } else if m.message == WM_TIMER {
@@ -299,9 +295,11 @@ pub(super) fn run() {
                 }
             }
         });
+        late::soon(hwnd);
+        mark("ready");
         let mut m: MSG = zeroed();
         while winrust_common::msg::next(&mut m) {
-            if fly::start_admin_key(&m) { continue; }
+            if liquid::press::note(&m) || fly::start_admin_key(&m) { continue; }
             TranslateMessage(&m);
             DispatchMessageW(&m);
         }

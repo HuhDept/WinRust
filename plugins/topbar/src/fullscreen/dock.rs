@@ -74,7 +74,8 @@ pub(crate) unsafe fn front_covers(bar_wnd: HWND, bar: [i32; 4]) -> bool {
             rect: [r.left, r.top, r.right, r.bottom],
         }
     };
-    let focused = (!fg.is_null()).then(|| read(fg));
+    // the top bar's panel has the focus: the app behind it decides, as before the panel came
+    let focused = (!fg.is_null() && !super::autohide::of_top_bar(fg)).then(|| read(fg));
     let here = focused.as_ref().is_some_and(|w| w.monitor == monitor as isize);
     // a hidden window has the focus while a tray icon's menu is open: the bar it came from stays
     if fg == bar_wnd || (!fg.is_null() && IsWindowVisible(fg) == 0) || (here && IsIconic(fg) != 0) {
@@ -162,9 +163,10 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
     let now = now_ms();
     let over = crate::barmon::with_others(|others| {
         primary_over_edge(second::current_edge(), crate::barmon::rect(), others, bar_h(), dock_gap(), crate::edge::edge_px(), BAR_P.get() > 0.0, (pt.x, pt.y))
-    }) || shelf::under(pt);
+    });
     if mac_dock() {
         mac::fit_app(GetForegroundWindow()); // a window just maximized gets its app's height without waiting for the 1 s tick
+        menubar::title::update();
     }
     let mac_cov = mac_dock() && mac::covered(hwnd);
     let keep = primary_keep_open(pt, over);
@@ -196,7 +198,7 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
         if fs {
             mac::corner_hide(); // at once: the screen's corner is the film's (its "leave full screen" is often there)
             // a menu still open here is on another monitor's bar (flyout_holds_bar): the game does not need that screen
-            if !fly::is_open(fly::Kind::Menu) { fly::close_now(); }
+            if !fly::is_open(fly::Kind::Menu) { fly::close_now(); liquid::pop::stop(); }
             popups::hide_tip_for_fullscreen(hwnd);
             thumbs::hide_preview();
         } else {
@@ -220,6 +222,7 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
             hide_tip(hwnd);
         }
     }
+    menubar::show(!fs);
     // Keep the 250 ms watch on while auto-hide/dock/desktop-hide or a fullscreen window is active,
     // so web fullscreen exit is caught promptly even without ABN_FULLSCREENAPP (#3148).
     let poll = needs_fs_poll(i18n::style::autohide(), dock(), DESK_HIDE.load(Relaxed), fs, FS_OFF.get() != 0);

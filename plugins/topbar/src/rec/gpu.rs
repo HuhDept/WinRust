@@ -35,7 +35,7 @@ pub(super) struct Gpu {
 }
 
 /// The monitor that holds all of `r`, and the card that drives it.
-unsafe fn output_of(r: Rt) -> Option<(IDXGIAdapter1, IDXGIOutput1, RECT)> {
+pub(crate) unsafe fn output_of(r: Rt) -> Option<(IDXGIAdapter1, IDXGIOutput1, RECT)> {
     let factory: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
     for a in 0.. {
         let adapter = factory.EnumAdapters1(a).ok()?;
@@ -53,7 +53,7 @@ unsafe fn output_of(r: Rt) -> Option<(IDXGIAdapter1, IDXGIOutput1, RECT)> {
     None
 }
 
-unsafe fn create_device(adapter: &IDXGIAdapter1) -> Option<(ID3D11Device, ID3D11DeviceContext)> {
+pub(crate) unsafe fn create_device(adapter: &IDXGIAdapter1) -> Option<(ID3D11Device, ID3D11DeviceContext)> {
     // looked up by hand: the bar must not load Direct3D at every start
     let dll = LoadLibraryExW(crate::wide("d3d11.dll").as_ptr(), std::ptr::null_mut(), 0x800);
     if dll.is_null() {

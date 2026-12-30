@@ -17,31 +17,9 @@ unsafe fn refresh_layout(list: HWND, cw: i32, ch: i32) {
         let snap: Vec<(String, String, bool, bool, i32)> = st.rows.iter().map(|r| (r.name.clone(), shown_name(&r.name, true), r.dir, r.hdr, r.icon)).collect();
         Some((st.dir.clone(), snap))
     }) else { RERENDER.set(true); return; };
-    let mut resolved = false;
-    for (raw_name, _, is_dir, hdr, icon) in &mut rows_snap {
-        if *icon < 0 && !*hdr {
-            *icon = crate::icon_of(&dir.join(raw_name.as_str()), *is_dir);
-            resolved = true;
-        }
-    }
-    if resolved {
-        let drifted = ST.with(|c| match c.try_borrow_mut() {
-            Ok(mut st) if st.dir == dir => {
-                for (i, (raw_name, _, is_dir, _, icon)) in rows_snap.iter().enumerate() {
-                    if *icon >= 0 {
-                        if let Some(r) = st.rows.get_mut(i).filter(|r| r.name == *raw_name && r.dir == *is_dir && r.icon < 0) {
-                            r.icon = *icon;
-                        }
-                    }
-                }
-                st.rows.len() != rows_snap.len()
-            }
-            _ => true,
-        });
-        if drifted { RERENDER.set(true); }
-    }
     let base = Metrics::of(list);
     let icon_px = base.icon_px;
+    crate::desk_pics::fill(GetAncestor(list, GA_ROOT) as isize, &dir, icon_px, &mut rows_snap);
     let count = (put(list, LVM_GETITEMCOUNT, 0, 0).max(0) as usize).min(rows_snap.len());
     let scales = desk::icon_scales(list, count);
 
@@ -66,7 +44,8 @@ unsafe fn refresh_layout(list: HWND, cw: i32, ch: i32) {
             .then(|| crate::shell_badges::BadgeRef::for_row(&dir, i, raw));
         let (tile, _, lbl_top) = m.tile(cx, iy, label_height(name, max_lbl_w, &m, sel), cw, ch);
         let thumb_path = crate::desk_thumbs::thumb_path(&dir, raw, is_dir, hdr);
-        items.push(ItemLayout { idx: i, name: name.clone(), sys_idx, link, badge, thumb_path, cx, iy, lbl_top, max_lbl_w, tile, sel, drop_lit, clip, m });
+        let old = (sys_idx < 0 && !hdr).then(|| dir.join(raw));
+        items.push(ItemLayout { idx: i, name: name.clone(), sys_idx, old, link, badge, thumb_path, cx, iy, lbl_top, max_lbl_w, tile, sel, drop_lit, clip, m });
     }
     let sizes: Vec<i32> = items.iter().map(|it| it.m.icon_px).chain([icon_px]).collect();
     desk_icons::keep_sizes(&sizes);
@@ -245,7 +224,7 @@ pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: 
                     let icon_px = it.m.icon_px;
                     let (ix, iy) = (it.cx - icon_px / 2, it.iy);
                     let gp_thumb = it.thumb_path.as_ref().map_or(ptr::null_mut(), |p| crate::desk_thumbs::get(p, icon_px));
-                    let gp_icon = if gp_thumb.is_null() { desk_icons::get_cached(it.sys_idx, icon_px) } else { gp_thumb };
+                    let gp_icon = if !gp_thumb.is_null() { gp_thumb } else if let Some(p) = &it.old { crate::desk_pics::old(p, icon_px) } else { desk_icons::get_cached(it.sys_idx, icon_px) };
                     let gp_badge = if gp_thumb.is_null() {
                         item_badges.get(pos).and_then(|b| b.as_ref()).map_or(ptr::null_mut(), |b| b.raw())
                     } else { ptr::null_mut() };

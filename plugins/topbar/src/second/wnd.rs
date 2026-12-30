@@ -54,6 +54,12 @@ pub(super) unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
         0 if msg == WM_LBUTTONDOWN => if !crate::start_program::open_chosen() { panel(hwnd, fly::Kind::Start) },
         1.. => {
             if msg == WM_LBUTTONDOWN && fly::any_open() { fly::close(); }
+            if let Some(g) = crate::mac::groups::at(i) {
+                if msg == WM_LBUTTONDOWN && let Some(cx) = at_monitor(hwnd, || dock::button_cx(hwnd, i)) {
+                    fly::click_dock_group(g.idx, cx); fly::move_menu(cx, hwnd, at_top());
+                }
+                return;
+            }
             if msg == WM_MBUTTONDOWN && crate::opt(crate::Opt::MidNew) == 2 { return; }
             if (shift_click(msg, wp) || (msg == WM_MBUTTONDOWN && crate::opt(crate::Opt::MidNew) == 1)) && let Some(button) = button_key(i) {
                 launch_instance(button);
@@ -119,16 +125,15 @@ unsafe fn right_click(hwnd: HWND, x: i32, y: i32) {
         (h, cx)
     });
     let top = at_top();
-    match h {
+    if matches!(h, LANG | WIFI_I | VOL_I | BAT_I) { return vertical::system_click(hwnd, h, false, false); }
+    fly::menu_on(hwnd, cx, top, || match h {
         NONE => fly::context_menu(cx),
-        CHEV => return choose(hwnd),
-        LANG | WIFI_I | VOL_I | BAT_I => return vertical::system_click(hwnd, h, false, false),
+        CHEV => choose(hwnd),
         CLOCK => clock_menu(cx),
         0 => start_menu(cx),
-        i if i > 0 => return app_menu_on(hwnd, i, Some((cx, hwnd, top))),
-        _ => return, // Search has none, as on the primary bar; a tray icon's own menu comes from the icon itself on WM_RBUTTONUP
-    }
-    fly::move_menu(cx, hwnd, top);
+        i if i > 0 => app_menu_on(hwnd, i, Some((cx, hwnd, top))),
+        _ => {} // Search has none, as on the primary bar; a tray icon's own menu comes from the icon itself on WM_RBUTTONUP
+    });
 }
 
 pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -292,6 +297,10 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
     0
 }
 
+/// Frees the back buffer of the window `w`, which closed.
+pub(crate) unsafe fn drop_frame(w: HWND) {
+    if let Some(slot) = FRAMES.with_borrow_mut(|frames| frames.remove(&w)) { slot.get().release(); }
+}
 #[cfg(test)]
 #[test]
 fn secondary_preview_targets_an_app_on_the_hovered_bar() {

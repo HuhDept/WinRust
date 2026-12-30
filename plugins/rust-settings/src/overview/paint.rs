@@ -30,7 +30,7 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
     let (snap, d) = (SNAP.with_borrow(Arc::clone), DISP.with_borrow(Disp::clone));
     let (level, bt, wu) = (bright::level(), bt::state(), wu::state());
     let lit_k = fx::FX.with_borrow_mut(|f| f.row_hover(a.hover));
-    let night = d.night.map(|on| fx::FX.with_borrow_mut(|f| f.knob(usize::MAX, on)));
+    let held = |dial: Dial| a.drag.as_ref().is_some_and(|d| d.dial == dial);
     let on = |r: &RECT| place(r, cw, a.dpi, scroll);
     let visible = |r: &RECT| r.bottom > p(HEAD) && r.top < ch;
     let label = |page: usize, want: &dyn Fn(&Row) -> bool| {
@@ -63,12 +63,12 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
                         ink.icon(11.0, "\u{E76C}", r, mix(t.dim, t.accent, lit), DT_RIGHT);
                     }
                     Part::Bright => {
-                        glass::slider(g, r.left, r.right, (r.top + r.bottom) / 2, level, glass::blue(t), t, a.dpi);
+                        glass::slider(g, r.left, r.right, (r.top + r.bottom) / 2, level, glass::blue(t), t, a.dpi, (i, held(Dial::Bright)));
                         ink.body(13.5, brightness_text(), row, mix(t.dim, t.fg, 0.6), DT_LEFT);
                         ink.bold(13.5, &percent_text(level), row, t.fg, DT_RIGHT);
                     }
                     Part::Vol => {
-                        glass::slider(g, r.left, r.right, (r.top + r.bottom) / 2, snap.volume, glass::sound(t), t, a.dpi);
+                        glass::slider(g, r.left, r.right, (r.top + r.bottom) / 2, snap.volume, glass::sound(t), t, a.dpi, (i, held(Dial::Sound(audio::Src::Out))));
                         ink.body(13.5, label(1, &|r| matches!(r, Row::Slider(_, Dial::Sound(audio::Src::Out), ..))), row, mix(t.dim, t.fg, 0.6), DT_LEFT);
                         ink.bold(13.5, &percent_text(snap.volume), row, t.fg, DT_RIGHT);
                     }
@@ -107,7 +107,7 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
                     }
                     Part::Night => {
                         ink.body(13.5, label(0, &|r| matches!(r, Row::Switch(_, _, Op::Night))), r, t.fg, DT_LEFT);
-                        glass::switch(g, r.right, (r.top + r.bottom) / 2, night, t, a.dpi, true);
+                        glass::switch(g, r.right, (r.top + r.bottom) / 2, d.night, t, a.dpi, i, true);
                         glass::fill_rounded_on(g, RECT { top: r.bottom + p(8), bottom: r.bottom + p(8) + 1, ..r }, t.fg, 0.12, 0);
                     }
                     Part::Res => {

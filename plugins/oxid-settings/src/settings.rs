@@ -108,11 +108,15 @@ impl Glass {
                             });
                         }
                     });
+                    section(ui, t!("Цвет стекла", "Glass colour", ar: "لون الزجاج", ja: "ガラスの色", pt: "Cor do vidro", zh: "玻璃颜色", cs: "Barva skla", es: "Color del cristal", de: "Glasfarbe", fr: "Couleur du verre", tr: "Cam rengi", tw: "玻璃顏色", ko: "유리 색", uk: "Колір скла", pl: "Kolor szkła"), |ui| {
+                        ui.horizontal(|ui| swatches(ui, &mut cfg.color, true));
+                        ui.caption(t!("Насколько цвет заметен, задаёт «Оттенок».", "Tint sets how strong the colour is.", ar: "تحدّد «الصبغة» مدى قوة اللون.", ja: "色の濃さは「Tint」で決まります。", pt: "“Tint” define a intensidade da cor.", zh: "“着色”决定颜色的深浅。", cs: "Sílu barvy určuje „Tint“.", es: "«Tinte» define la intensidad del color.", de: "„Färbung“ bestimmt, wie kräftig die Farbe ist.", fr: "« Tint » règle l’intensité de la couleur.", tr: "Rengin gücünü “Tint” belirler.", tw: "「色調」決定顏色的深淺。", ko: "색의 진하기는 ‘Tint’로 정합니다.", uk: "Наскільки колір помітний, задає «Відтінок».", pl: "„Odcień” określa, jak mocny jest kolor."));
+                    });
                     if !main_bar {
                         return; // the accent and the font are one for all bars
                     }
                     section(ui, t!("Акцент", "Accent", ar: "لون التمييز", zh: "强调色", es: "Énfasis", tw: "強調色", uk: "Акцент", de: "Akzent", pl: "Akcent"), |ui| {
-                        ui.horizontal(|ui| swatches(ui, &mut accent));
+                        ui.horizontal(|ui| swatches(ui, &mut accent, false));
                     });
                     section(ui, t!("Шрифт", "Font", ar: "الخط", zh: "字体", es: "Fuente", tw: "字型", uk: "Шрифт", de: "Schriftart", pl: "Czcionka"), |ui| {
                         ui.add(Segmented::new(&mut font, &["Inter", "Segoe UI Variable", "Segoe UI", t!("Другой", "Other", ar: "أخرى", zh: "其他", es: "Otros", tw: "其他", uk: "Інший", de: "Sonstige", pl: "Inne")]).fit());

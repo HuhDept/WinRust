@@ -38,6 +38,7 @@ pub(crate) const POW_H: i32 = -19; // Hibernate button, next to them where the P
 pub(crate) const CPU_METER: i32 = -18;
 pub(crate) const KEYB: i32 = -17; // touch keyboard button, in the same pill (#195)
 pub(crate) const DEV_I: i32 = -31; // the connected devices' batteries, at the end of the system pill
+pub(crate) const LOGO: i32 = -52; // the top bar's logo, which opens its menu
 pub(crate) const BELL: i32 = -30; // the macOS style's notification bell, left of the clock (clear of WinRust's own ids, which grow downwards)
 pub(crate) const CLOCK_PAD: i32 = 6; // air on each side of the clock block
 pub(crate) const CLOCK_MIN: i32 = 72; // a short date ("1/1/2026") must not make the block hug its edges
@@ -130,8 +131,8 @@ pub(crate) struct Cds {
 }
 /// The bar's small settings: a number in a file of its own, 0 = the default. Read once, the paint code asks for them all the time.
 #[derive(Clone, Copy)]
-pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, StartWin7, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound, SecondNoStart, SecondNoPins, SecondNoTray, SecondNoClock, SecondNoWidgets, HideTrayIcons, Attention, NoStartSearch, ShotLens, ColorRgb, ShotHint, IslandSize, IslandAlertSize, DimIdle, DimStrength, DimDelay, NoNet, NoSound, NoClock, WheelWindow, NoChargeAnim, StartProgram, PrtScWindows, PreviewDelay, DockSpace, SideTitles, NoLowBattery, RecMic, IslandAllScreens, AltTabPointer, NoEmoji, FlatBar, SystemIcons, HideStartPower, NoDeviceBattery, NoVolKeys, WheelVolIcon, HideSlide, SecondNoSearch, NoPowerConfirm, StartLogo, ClassicFlyouts, CalClock, CalNoReminders, CalNoNotifs, ShotAutoCopy, NoBarHibernate, OpenHere, JoinCopies, NoWinNum, IslandOpacity, IslandNoOpen, CalJump, WheelBright, NotifySide, NoBatteryPct, WinSnap, VramWidget, NoAlwaysOnTopBorder, OpaqueMaximized, NoTrayLine, RecAutoCopy, IgnoreDoubleWin }
-pub(crate) const OPTS: [(Opt, &str); 126] = [
+pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, StartWin7, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound, SecondNoStart, SecondNoPins, SecondNoTray, SecondNoClock, SecondNoWidgets, HideTrayIcons, Attention, NoStartSearch, ShotLens, ColorRgb, ShotHint, IslandSize, IslandAlertSize, DimIdle, DimStrength, DimDelay, NoNet, NoSound, NoClock, WheelWindow, NoChargeAnim, StartProgram, PrtScWindows, PreviewDelay, DockSpace, SideTitles, NoLowBattery, RecMic, IslandAllScreens, AltTabPointer, NoEmoji, FlatBar, SystemIcons, HideStartPower, NoDeviceBattery, NoVolKeys, WheelVolIcon, HideSlide, SecondNoSearch, NoPowerConfirm, StartLogo, ClassicFlyouts, CalClock, CalNoReminders, CalNoNotifs, ShotAutoCopy, NoBarHibernate, OpenHere, JoinCopies, NoWinNum, IslandOpacity, IslandNoOpen, CalJump, WheelBright, MenuBar, BarSpeed, NoUnread, NoLiveGlass, NoTitles, NotifySide, NoBatteryPct, WinSnap, VramWidget, NoAlwaysOnTopBorder, OpaqueMaximized, NoTrayLine, RecAutoCopy, ClockPlace, IgnoreDoubleWin }
+pub(crate) const OPTS: [(Opt, &str); 132] = [
     (Opt::NoSearch, "topbar-no-search.txt"),
     (Opt::NoTaskView, "topbar-no-taskview.txt"),
     (Opt::NoGear, "topbar-no-gear.txt"),
@@ -243,7 +244,9 @@ pub(crate) const OPTS: [(Opt, &str); 126] = [
     (Opt::NoWinNum, "topbar-no-win-num.txt"), // 1: Win+1..9 go to other programs, e.g. komorebi (#3322)
     (Opt::IslandOpacity, "topbar-island-opacity.txt"), // 0: follow taskbar; 1..=101: explicit 0..=100%
     (Opt::IslandNoOpen, "topbar-island-no-open.txt"), // 1: a click on the track in the island does not open its player
-    (Opt::CalJump, "topbar-cal-jump.txt"), (Opt::WheelBright, "topbar-wheel-brightness.txt"), // 1: calendar months jump; 1: wheel on left/top half adjusts brightness (#3271)
+    (Opt::CalJump, "topbar-cal-jump.txt"), // 1: the calendar's months change at once instead of gliding; next, 1: wheel on the left/top half adjusts brightness (#3271)
+    (Opt::WheelBright, "topbar-wheel-brightness.txt"), (Opt::MenuBar, "topbar-menu-bar.txt"), // 1: the Oxid dock's right group stands in a thin bar at the top of the screen
+    (Opt::BarSpeed, "topbar-menu-bar-speed.txt"), (Opt::NoUnread, "topbar-menu-bar-no-unread.txt"), (Opt::NoLiveGlass, "topbar-no-live-glass.txt"), (Opt::NoTitles, "topbar-menu-bar-no-titles.txt"), // the network speed in it: 0 off, by 1 the tray, 2 the network icon, 3 the clock, 4 the app's name
     (Opt::NotifySide, "topbar-notify-side.txt"), // notification position (standard & floating): 0 right (default), 1 left
     (Opt::NoBatteryPct, "topbar-no-battery-pct.txt"), // 1: hide the PC battery percentage text beside the icon
     (Opt::WinSnap, "topbar-win-snap.txt"), // 1: register bars directly with Explorer as appbars and suspend topbar's own drag snapping (#3875)
@@ -252,6 +255,7 @@ pub(crate) const OPTS: [(Opt, &str); 126] = [
     (Opt::OpaqueMaximized, "topbar-opaque-maximized.txt"), // 1: bar turns 100% opaque while a window is maximized on its monitor (#4153)
     (Opt::NoTrayLine, "topbar-no-tray-line.txt"), // 1: no hairline between the app buttons and the tray side
     (Opt::RecAutoCopy, "topbar-record-autocopy.txt"), // 1: a finished screen recording is copied as a file (#3976)
+    (Opt::ClockPlace, "topbar-menu-bar-clock.txt"), // the Oxid top bar's clock: 0 right, 1 center, 2 left
     (Opt::IgnoreDoubleWin, i18n::startmenu::IGNORE_DOUBLE_WIN_FILE),
 ];
 thread_local! {
@@ -287,7 +291,6 @@ thread_local! {
     pub(crate) static FLASH_ON: Cell<bool> = const { Cell::new(true) }; // blink phase of the flashing buttons/tray icons, toggled by FLASH_TIMER
 }
 pub(crate) static SCALE_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3F80_0000); // 1.0f32 shared across worker threads
-// ---------- taskbar / appbar ----------
 pub(crate) const FCELL: i32 = 38;
 /// The first arm that matches takes a tick: HOST_TIMER was once 45, a number `bar_timer` uses for a drag, and never ran.
 #[test]

@@ -159,7 +159,21 @@ impl Frame {
                 opaque_alpha_rect(pixels, w as usize, h as usize, p);
             }
         }
+        self.show(dc);
+    }
+
+    /// The part to paint as it is in `pixels`, its alpha included.
+    pub(super) unsafe fn show(&self, dc: HDC) {
+        let (p, buf) = (self.paint, self.buffers.as_ref().unwrap());
         BitBlt(dc, p.left, p.top, p.right - p.left, p.bottom - p.top, buf.color.dc, p.left, p.top, SRCCOPY);
+    }
+
+    /// All its pixels (0xAARRGGBB, the top row first); none when it was not made with `glass`.
+    #[allow(clippy::mut_from_ref)] // the bitmap belongs to the frame and is drawn on through its `dc` as well
+    pub(super) unsafe fn pixels(&self) -> &mut [u32] {
+        let c = self.buffers.as_ref().unwrap();
+        if !c.color_dib { return &mut []; }
+        std::slice::from_raw_parts_mut(c.color.bits.cast(), (c.w * c.h) as usize)
     }
 }
 

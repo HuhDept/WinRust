@@ -46,6 +46,7 @@ mod explorer_pins; // Windows Explorer's pinned Quick access folders, imported o
 mod recycle; // rust-explorer --bin: the Recycle Bin window (restore, delete, empty) without Explorer
 mod desk_arrow; mod desk_icons; // high-DPI shell icons (SHIL_EXTRALARGE / SHIL_JUMBO) and drag ghost bitmaps; also the shortcut arrow
 mod desk_alpha; // unified 32-bit ARGB dirty-rect desktop compositor (live wallpapers + static)
+mod desk_pics; // desktop icons read beside the UI thread, and kept for the next start
 mod desk_thumbs; // desktop file thumbnails loaded in the background (#1109)
 mod desk_metrics; // icon / cell / label numbers for the desktop size presets (pure, tested without Windows)
 mod places;
@@ -158,7 +159,9 @@ fn main() {
         let cls = w("RustExplorer");
         if desktop {
             // a Progman window of ours up before Explorer's kept a sign-in Explorer from becoming the shell (no Settings, no Win+I)
+            winrust_common::startlog::mark("desktop", "begin");
             winrust_common::settings::wait_for_explorer(std::time::Duration::from_secs(45));
+            desk_pics::begin();
         }
         // desktop without a wallpaper file shows black, not window white
         // desktop: COLOR_BACKGROUND, the user's solid colour when there is no picture, never black (#108, #111)
@@ -179,6 +182,7 @@ fn main() {
             let (vx, vy, vw, vh) = virt(); // every monitor: the wallpaper reaches the secondary ones too (#67)
             let d = CreateWindowExW(WS_EX_TOOLWINDOW, pm.as_ptr(), w("rs-desktop").as_ptr(), desk::DESKTOP_STYLE, vx, vy, vw, vh, 0 as _, 0 as _, inst, ptr::null());
             SetWindowPos(d, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            winrust_common::startlog::mark("desktop", "window shown");
             ptr::null_mut()
         } else {
             shellbags::warmup();

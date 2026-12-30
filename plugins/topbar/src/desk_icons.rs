@@ -243,7 +243,7 @@ unsafe fn worker_loop(mut req: Request) {
 pub(super) unsafe fn apply(work: RECT) {
     let (cx, cy) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
     let full = RECT { left: 0, top: 0, right: cx, bottom: cy };
-    let Some(want) = list_area(work, full, at_top() && !i18n::style::autohide()) else { return };
+    let Some(want) = list_area(work, full, at_top() && !i18n::style::autohide() || menubar::on()) else { return };
     let lv = desktop_list();
     if lv.is_null() { return; }
     let key = [want.left, want.top, want.right, want.bottom];

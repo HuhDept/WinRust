@@ -142,6 +142,8 @@ pub(super) fn clear_user_switches(sid: &str) {
     let _ = reg_del_val(&run_key, "rs-overlay");
     // Only undo the installer-owned switch. NativeDesktop is a user preference that must survive a reinstall.
     let _ = winrust_common::reg::delete_value(&i18n::reg::for_user(RX_SWITCH, sid), "ReplaceExplorer");
+    // `rs-shell --enable`: without this Windows would look for a shell that is no longer installed, a black screen
+    winrust_common::settings::own_shell::remove_from(&i18n::reg::for_user(winrust_common::settings::own_shell::WINLOGON, sid));
 }
 
 const USER_WINLOGON_KEY: &str = r"HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon";

@@ -95,6 +95,10 @@ pub(super) unsafe fn launch(i: usize) -> bool {
         InvalidateRect(FH.get(), null(), 0);
         return false; // the panel stays
     }
+    if let Some(g) = start::launch_drag::folder(&app.path_str) {
+        start::launch_drag::open_folder(i, g);
+        return false;
+    }
     note_windows_recent_launch(&app);
     if app.is_store {
         bump_name(&app.name); // open() counts only .lnk files

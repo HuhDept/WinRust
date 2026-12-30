@@ -244,6 +244,13 @@ fn replace_file(tmp: &Path, dst: &Path) -> bool {
     ok
 }
 
+/// Whether the BMP copy is there and up to date: `bmp` has nothing to make then.
+pub fn made() -> bool {
+    let (Some(src), Some(dst)) = (source(), copy_path()) else { return true };
+    let recorded = std::fs::read_to_string(dst.with_extension("src")).ok();
+    src == dst || !needs_convert(false, dst.is_file(), modified(&dst), modified(&src), recorded.as_deref(), &src)
+}
+
 /// Makes the BMP and returns the file to show. Writes via a temp file and replaces atomically so a concurrent
 /// desktop reload never reads a missing or half-written BMP, and records the source path so switching to an
 /// older image before restart is never skipped (#108, #111, #3771).

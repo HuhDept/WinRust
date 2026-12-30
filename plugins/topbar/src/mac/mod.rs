@@ -1,7 +1,7 @@
 // The macOS style: one slim bar of Liquid Glass (liquid.rs) as wide as what is on it. Left to right: Start, a search
-// pill, the apps (a soft tile behind the one in front, a short line under each running one), the tray and status
-// icons, and the time and date on one line. No rim, no shadow, nothing that moves under the pointer: hovering only
-// lights a tile, so a frame is cheap. App icons are scaled smoothly from hi-res sources by GDI+.
+// pill, the apps (a soft tile behind the one in front, a dot under each running one), the tray and status
+// icons, and the time and date on one line. No rim, no shadow. The app icons grow under the pointer (zoom.rs), the rest
+// only lights a tile. App icons are scaled smoothly from hi-res sources by GDI+.
 use super::*;
 use windows_sys::Win32::Graphics::GdiPlus::{
     ColorAdjustTypeDefault, ColorMatrix, ColorMatrixFlagsDefault, GdipAddPathArc, GdipClosePathFigure, GdipCreateBitmapFromScan0, GdipCreateImageAttributes, GdipCreatePath, GdipDeletePath, GdipDisposeImage,
@@ -11,27 +11,41 @@ use windows_sys::Win32::Graphics::GdiPlus::{
 
 mod anim;
 mod bell;
+pub(crate) mod bin;
 mod corner;
 mod draw;
+mod follow;
+mod folder;
+pub(crate) mod group_drag;
+pub(crate) mod groups;
 mod icons;
 mod labels;
+mod right;
 mod shapes;
+mod status;
 mod system;
+pub(crate) mod zoom;
 
 pub(crate) use anim::{bounce, release_unused, tick, under};
+pub(crate) use follow::follow_sizes;
 pub(crate) use bell::{badge_label, bell_layout, bell_w, bell_x};
-pub(crate) use corner::{corner_hide, corner_place, covered, fit_app, floats};
+pub(crate) use corner::{corner_hide, corner_place, covered, fit_app, floats, is_desktop_class};
 #[cfg(test)]
 pub(crate) use corner::corner_wanted;
 pub(crate) use draw::paint;
-pub(crate) use icons::{canvas, draw_icon, draw_icon_temp, draw_tray_icon, forget_icons, forget_tray_icons};
+pub(crate) use folder::{SHOWN, tile as folder_tile};
+pub(crate) use icons::{canvas, dock_icon, draw_icon, draw_icon_temp, draw_tray_icon, forget_icon, forget_icons, icon_pixels, forget_tray_icons};
 pub(crate) use labels::{app_name, clock_line, label, real_name};
-pub(crate) use shapes::{field, fill_round, hair, wash};
+pub(crate) use right::right_group;
+pub(crate) use shapes::{field, fill_round, glass_accent, glass_button, glass_card, glass_pill, hair, start_mark, wash};
+pub(crate) use status::status;
+#[cfg(test)]
+pub(crate) use status::{status_layout, status_layout_devs};
 pub(crate) use system::{dib, draw_avatar, power_with_update, radius, update_waits, user_name, welcome};
 
 use anim::hop;
 use labels::button_app;
-use shapes::{argb, divider, magnifier, round_path, start_mark, windows_mark};
+use shapes::{argb, divider, magnifier, round_path, start_tiles, wash_of, windows_mark};
 
 thread_local! {
     pub(super) static SEEN: RefCell<HashMap<isize, u64>> = RefCell::new(HashMap::new()); // when each dock icon first showed
@@ -71,116 +85,10 @@ fn sizes() -> (f32, f32) {
 
 /// The size of the side text and of the side symbols (1.0: 13 px and 16 px): they follow the dock's height.
 pub(crate) fn side() -> (f32, f32) {
+    if menubar::part() == menubar::Part::Group {
+        return (1.0, 1.0); // the top bar has a height of its own
+    }
     i18n::style::dock_side(sizes().1)
-}
-
-/// One connected device's battery slot inside the dock's status pill.
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub(crate) struct DevSlot {
-    pub glyph: i32,
-    pub glyph_w: i32,
-    pub pct: i32,
-}
-
-pub(crate) const MAX_DEVS: usize = 4;
-
-/// The dock's status group, px from its left edge: the language's slot, then one pill with the network symbol, the
-/// volume, the laptop battery, and any connected Bluetooth/HID devices' batteries.
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub(crate) struct Status {
-    pub lang: i32,      // the language slot's width
-    pub pill: i32,      // where the pill starts
-    pub wifi: (i32, i32), // the network symbol: its centre and its size (the symbol is 1.25 of it wide, as tall as it)
-    pub vol: i32,       // the volume's ink: its left edge
-    pub bat: (i32, i32, i32), // the battery: its left edge (-1: none), width and height
-    pub pct: i32,       // the percentage's left edge
-    pub cuts: (i32, i32), // where the volume's and the battery's parts of the pill start, for the pointer
-    pub dev_cut: i32,   // where the connected devices' batteries start (i32::MAX when none)
-    pub devs: [DevSlot; MAX_DEVS],
-    pub dev_n: usize,
-    pub w: i32,         // the whole group
-}
-
-/// `u`: px per unit (a symbol's box is 16 units); `vol_w`: the volume glyph's ink; `pct_w`: the percentage's text,
-/// None without a battery.
-#[cfg(test)]
-pub(crate) fn status_layout(u: f32, vol_w: i32, pct_w: Option<i32>) -> Status {
-    status_layout_devs(u, vol_w, pct_w, &[], [true; 2])
-}
-
-pub(crate) fn status_layout_devs(u: f32, vol_w: i32, pct_w: Option<i32>, dev_pct_ws: &[i32], [has_lang, has_net]: [bool; 2]) -> Status {
-    let r = |v: f32| (v * u).round() as i32;
-    let (pad, gap) = (r(9.0), r(9.0));
-    let (lang, size) = (if has_lang { r(36.0) } else { 0 }, r(13.5)); // as tall as the volume glyph's ink
-    let wifi_w = (size as f32 * 1.25).round() as i32;
-    let pill = if has_lang { lang + r(2.0) } else { 0 };
-    let x0 = pill + pad;
-    let has_vol = vol_w > 0;
-    let vol = x0 + if has_net { wifi_w + if has_vol { gap } else { 0 } } else { 0 };
-    let mut st = Status { lang, pill, wifi: (x0 + wifi_w / 2, size), vol, bat: (-1, r(22.0), r(11.0)), cuts: (if has_net { x0 + wifi_w + gap / 2 } else { 0 }, i32::MAX), dev_cut: i32::MAX, ..Default::default() };
-    let mut end = vol + vol_w;
-    if let Some(pw) = pct_w {
-        st.bat.0 = end + if has_net || has_vol { gap } else { 0 };
-        st.cuts.1 = st.bat.0 - gap / 2;
-        if pw > 0 {
-            st.pct = st.bat.0 + st.bat.1 + r(2.5) + r(5.5); // after the battery's nub
-            end = st.pct + pw;
-        } else {
-            st.pct = -1;
-            end = st.bat.0 + st.bat.1 + r(2.5); // battery nub only when percentage text is hidden
-        }
-    }
-    let (dev_gw, dev_gap) = (r(16.0), r(3.5));
-    for (i, &dw) in dev_pct_ws.iter().take(MAX_DEVS).enumerate() {
-        let gx = end + if i > 0 || has_net || has_vol || pct_w.is_some() { gap } else { 0 };
-        if i == 0 { st.dev_cut = gx - gap / 2; }
-        let px = gx + dev_gw + dev_gap;
-        st.devs[i] = DevSlot { glyph: gx, glyph_w: dev_gw, pct: px };
-        st.dev_n = i + 1;
-        end = px + dw;
-    }
-    st.w = if has_net || has_vol || pct_w.is_some() || st.dev_n > 0 { end + pad } else { pill };
-    st
-}
-
-thread_local! {
-    static STATUS: Cell<(u64, Status, [i32; 4])> = const { Cell::new((0, Status { lang: 0, pill: 0, wifi: (0, 0), vol: 0, bat: (0, 0, 0), pct: 0, cuts: (0, 0), dev_cut: i32::MAX, devs: [DevSlot { glyph: 0, glyph_w: 0, pct: 0 }; MAX_DEVS], dev_n: 0, w: 0 }, [0; 4])) };
-}
-
-/// The status group as it stands now, and the volume glyph's ink in its font: where it starts in the glyph's cell
-/// (x, then y from the cell's top) and its size. Measured again only when the fonts, battery or devices change.
-pub(crate) unsafe fn status() -> (Status, [i32; 4]) {
-    let [_, f_small, f_glyph, _] = bar_fonts();
-    let pct = BAT.get().0;
-    let devs = crate::devbat::list();
-    let u = side().1 * crate::SCALE.get();
-    let shown = [Opt::NoLang, Opt::NoNet, Opt::NoSound, Opt::NoBatteryPct].map(|o| crate::opt(o) == 0);
-    let key = crate::FONTS.get()[0].1 ^ key_of((pct, u.to_bits(), &devs, shown)) | 1;
-    let (k, st, ink) = STATUS.get();
-    if k == key {
-        return (st, ink);
-    }
-    use windows_sys::Win32::Graphics::Gdi::{GetGlyphOutlineW, GetTextMetricsW, FIXED, GGO_METRICS, GLYPHMETRICS, MAT2, TEXTMETRICW};
-    let dc = CreateCompatibleDC(null_mut());
-    let old = SelectObject(dc, f_glyph);
-    let (mut gm, mut tm): (GLYPHMETRICS, TEXTMETRICW) = (zeroed(), zeroed());
-    let one = FIXED { fract: 0, value: 1 };
-    let m = MAT2 { eM11: one, eM12: FIXED { fract: 0, value: 0 }, eM21: FIXED { fract: 0, value: 0 }, eM22: one };
-    GetTextMetricsW(dc, &mut tm);
-    let em = (16.0 * u).round() as i32;
-    // the loudest glyph: the others are the same speaker with fewer waves, so they all start where it starts
-    let ink = if GetGlyphOutlineW(dc, 0xE995, GGO_METRICS, &mut gm, 0, null_mut(), &m) != u32::MAX && gm.gmBlackBoxX > 0 {
-        [gm.gmptGlyphOrigin.x, gm.gmBlackBoxX as i32, tm.tmAscent - gm.gmptGlyphOrigin.y, gm.gmBlackBoxY as i32]
-    } else {
-        [0, em, em / 8, em * 3 / 4]
-    };
-    let pw = (pct >= 0).then(|| if shown[3] { text_size(dc, f_small, &format!("{pct}%")).0 } else { 0 });
-    let dev_ws: Vec<i32> = devs.iter().take(MAX_DEVS).map(|d| text_size(dc, f_small, &format!("{}%", d.pct)).0).collect();
-    SelectObject(dc, old);
-    DeleteDC(dc);
-    let st = status_layout_devs(u, if shown[2] { ink[1] } else { 0 }, pw, &dev_ws, [shown[0], shown[1]]);
-    STATUS.set((key, st, ink));
-    (st, ink)
 }
 
 /// An app icon, px.
@@ -195,12 +103,12 @@ pub(crate) fn bar_height() -> i32 {
 
 /// One app's cell.
 pub(crate) fn cell() -> i32 {
-    icon_rest().round() as i32 + sc(18)
+    icon_rest().round() as i32 + sc(18 + spacing_delta())
 }
 
-/// The size app icons are loaded at.
+/// The size app icons are loaded at elsewhere than on the dock (there: `dock_icon`).
 pub(crate) fn icon_load_px() -> i32 {
-    icon_rest().round() as i32 // drawn at this size: no scaling
+    (icon_rest() * zoom::MOST).round() as i32 // as large as it gets under the pointer (zoom.rs): only ever scaled down
 }
 
 /// Start's cell: none on another monitor's dock that leaves Start out.
@@ -259,6 +167,10 @@ thread_local! {
 }
 
 
+/// How far to the right the apps may go on the dock laid out as `l`.
+pub(crate) fn apps_limit(l: &Layout) -> i32 {
+    l.apps.0 - divider_room() - bin::room()
+}
 
 /// Where the apps end (`n`: buttons on the bar, Start included).
 fn apps_end(n: i32) -> i32 {
@@ -273,7 +185,7 @@ unsafe fn target_w() -> i32 {
 /// The same on a monitor `room` px wide, for the buttons in effect.
 pub(crate) unsafe fn fitted_w(room: i32) -> i32 {
     let (big, l) = (100_000, layout(100_000));
-    let w = apps_end(primary_n() as i32) + divider_room() + (big - l.apps.0);
+    let w = apps_end(primary_n() as i32) + divider_room() + bin::room() + (big - l.apps.0);
     w.min(room - sc(16))
 }
 

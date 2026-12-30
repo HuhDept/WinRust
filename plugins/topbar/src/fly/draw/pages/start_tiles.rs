@@ -18,7 +18,7 @@ pub(in crate::fly::draw) unsafe fn cached_icon(wpath: &[u16], px: i32) -> HICON 
     })
 }
 
-pub(super) fn lerp_rect(a: RECT, b: RECT, t: f32) -> RECT {
+pub(in crate::fly::draw) fn lerp_rect(a: RECT, b: RECT, t: f32) -> RECT {
     let lerp = |u: i32, v: i32| u + ((v - u) as f32 * t).round() as i32;
     RECT { left: lerp(a.left, b.left), top: lerp(a.top, b.top), right: lerp(a.right, b.right), bottom: lerp(a.bottom, b.bottom) }
 }

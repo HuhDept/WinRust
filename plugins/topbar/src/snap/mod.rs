@@ -126,6 +126,7 @@ pub(super) unsafe fn magnet_window(w: HWND, r: RECT) {
 /// Win+1..9: opens the n-th app button's pin, or brings its window up (a second press on the only window minimizes it,
 /// with several windows each press moves on to the next one).
 pub(super) unsafe fn win_num(n: usize) {
+    if let Some(g) = mac::groups::at(n as i32 + 1) { return fly::click_dock_group(g.idx, tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), n as i32 + 1)); }
     let Some((wins, pin)) = BTNS.with_borrow(|b| b.get(n + 1).map(|b| (b.wins.clone(), b.pin))) else { return };
     if wins.is_empty() {
         if let Some(l) = pin.and_then(|p| PINS.with_borrow(|p2| p2.get(p).map(|x| x.lnk.clone()))) {

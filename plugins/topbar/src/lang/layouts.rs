@@ -175,7 +175,7 @@ pub(super) fn keyboard_tag(klid: &str) -> Option<String> {
     (tag.len() >= 2).then_some(tag)
 }
 
-pub(super) fn lang_short_of(lang: u32) -> String {
+pub(crate) fn lang_short_of(lang: u32) -> String {
     let mut b = [0u16; 16];
     let n = unsafe { GetLocaleInfoW(lang, 3, b.as_mut_ptr(), 16) }.max(1) as usize - 1; // LOCALE_SABBREVLANGNAME
     let s = String::from_utf16_lossy(&b[..n]).to_uppercase();

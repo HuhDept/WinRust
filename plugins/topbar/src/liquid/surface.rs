@@ -3,7 +3,7 @@
 use super::*;
 use super::capture::{Area, CACHE, HOME, bar_capture_area, cut, flat, grab_for, keep, look_again, take_look, trace};
 use super::fade::{Key, fade_frame};
-use super::gpu::{FAILS, GpuMiss, Job, PAUSED, READY, STATE, TX, invalidate_if_visible, miss_action};
+use super::gpu::{FAILS, GpuMiss, Job, PAUSED, PLAIN, READY, STATE, TX, invalidate_if_visible, miss_action};
 use super::tilt_fill::{TILT, show_tilted};
 
 /// Fills the frame of a surface (`bits`: `w` x `h` BGRA pixels) with its glass: the whole client area is one shape
@@ -14,11 +14,14 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
         return;
     }
     let frame = std::slice::from_raw_parts_mut(bits, (w * h) as usize);
+    if let Some(c) = live::ground(hwnd) { return frame.fill(c); }
+    if mat == Mat::Label { live::veil(hwnd); }
     let cfg = winrust_common::style::glass_cfg();
     let light = winrust_common::style::mac_light();
     let gpu = cfg.liquid && mat != Mat::Label;
     if gpu { warm(); } else if !cfg.liquid && !super::wanted() { super::gpu::stop_worker(); }
     let id = hwnd as isize;
+    super::press::begin(hwnd);
     let mut wr: RECT = std::mem::zeroed();
     GetWindowRect(hwnd, &mut wr);
     if let Some((x, y)) = HOME.get() {
@@ -31,11 +34,25 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
     let need = Area { left: scene.left.max(vx), top: scene.top.max(vy), right: scene.right.min(vr), bottom: scene.bottom.min(vb) };
     let want = bar_capture_area(need, id == crate::BAR.load(Relaxed), crate::barmon::rect());
     let use_gpu = gpu && ready();
+    if gpu && !use_gpu {
+        let mut plain = PLAIN.lock().unwrap_or_else(|e| e.into_inner());
+        if !plain.contains(&id) { plain.push(id); }
+    }
     CACHE.with_borrow_mut(|c| {
         if !c.contains_key(&id) {
             c.retain(|&k, _| IsWindow(k as HWND) != 0); // closed windows: each keeps about 5 MB of pictures
         }
     });
+    let key0 = Key { serial: 0, x: scene.left, y: scene.top, w, h, radius, mat: mat as u8, tint: cfg.tint, color: cfg.color, clarity: cfg.clarity, light, gpu: true };
+    if use_gpu && !STILL.get() && CACHE.with_borrow_mut(|c| {
+        let e = c.entry(id).or_default();
+        e.live = live;
+        let got = live::fill(hwnd, key0, want, scene, e) && e.baked.len() == frame.len();
+        if got { frame.copy_from_slice(&e.baked); }
+        got
+    }) {
+        return;
+    }
     if use_gpu {
         let (have, shown) = CACHE.with_borrow_mut(|c| {
             c.get_mut(&id).map_or((false, false), |e| {
@@ -62,7 +79,7 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
     CACHE.with_borrow_mut(|c| {
         let e = c.entry(id).or_default();
         e.live = live;
-        let key = Key { serial: if use_gpu { e.serial } else { 0 }, x: scene.left, y: scene.top, w, h, radius, mat: mat as u8, tint: cfg.tint, clarity: cfg.clarity, light, gpu: use_gpu };
+        let key = Key { serial: if use_gpu { e.serial } else { 0 }, x: scene.left, y: scene.top, w, h, radius, mat: mat as u8, tint: cfg.tint, color: cfg.color, clarity: cfg.clarity, light, gpu: use_gpu };
         if e.key != key || e.baked.len() != frame.len() {
             let t0 = std::time::Instant::now();
             let (sw, sh) = (w + 2 * m, h + 2 * m);
@@ -81,41 +98,9 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
             let mut send_miss = GpuMiss::Unavailable;
             if use_gpu && asked.is_none() {
                 // the backdrop of the scene, cut from the copy and averaged down (black where it runs off the screen)
-                let (cw, ch) = (e.cap.right - e.cap.left, e.cap.bottom - e.cap.top);
-                let (ox, oy) = (scene.left - e.cap.left, scene.top - e.cap.top);
-                let mut bg = vec![0u8; (lw * lh * 4) as usize];
-                for ly in 0..lh {
-                    for lx in 0..lw {
-                        let (mut r, mut g, mut b, mut n) = (0u32, 0u32, 0u32, 0u32);
-                        for dy in 0..f {
-                            let sy = oy + ly * f + dy;
-                            if sy < 0 || sy >= ch {
-                                continue;
-                            }
-                            for dx in 0..f {
-                                let sx = ox + lx * f + dx;
-                                if sx < 0 || sx >= cw {
-                                    continue;
-                                }
-                                let p = e.cap_px[(sy * cw + sx) as usize];
-                                r += p >> 16 & 255;
-                                g += p >> 8 & 255;
-                                b += p & 255;
-                                n += 1;
-                            }
-                        }
-                        let o = ((ly * lw + lx) * 4) as usize;
-                        if n > 0 {
-                            bg[o] = (r / n) as u8;
-                            bg[o + 1] = (g / n) as u8;
-                            bg[o + 2] = (b / n) as u8;
-                        }
-                        bg[o + 3] = 255;
-                    }
-                }
-                let k = 1.0 / f as f32;
+                let bg = super::bake::backdrop(e.cap, &e.cap_px, scene, (lw, lh), f);
                 let (reply, got) = sync_channel(1);
-                let job = Job { hwnd: id, w: lw as u32, h: lh as u32, ppp: crate::SCALE.get().max(0.5) * k, bg, shape: [m as f32 * k, m as f32 * k, w as f32 * k, h as f32 * k, radius as f32 * k], mat, tint: cfg.tint as f32 / 100.0, clarity: cfg.clarity as f32 / 100.0, light };
+                let job = Job::of(id, &key, m, bg, (lw, lh), f, false);
                 asked = match TX.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
                     Some(t) => match t.try_send((job, reply)) {
                         Ok(()) => Some((key, got, t0)),
@@ -162,28 +147,11 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
                     }
                 }
             }
-            let mut baked = vec![0xFF00_0000 | flat(mat, light); frame.len()];
-            if let Some(px) = &glass {
-                // stretched back, between the four nearest: 8-bit fixed point
-                let at = |v: i32, max: i32| {
-                    let u = (((v + m) * 2 + 1) * 256 / (2 * f) - 128).clamp(0, (max - 1) * 256);
-                    ((u >> 8) as usize, ((u >> 8) + 1).min(max - 1) as usize, (u & 255) as u32)
-                };
-                let xs: Vec<(usize, usize, u32)> = (0..w).map(|x| at(x, lw)).collect();
-                for y in 0..h {
-                    let (y0, y1, wy) = at(y, lh);
-                    let (r0, r1) = (&px[y0 * lw as usize * 4..(y0 + 1) * lw as usize * 4], &px[y1 * lw as usize * 4..(y1 + 1) * lw as usize * 4]);
-                    let dst = &mut baked[(y * w) as usize..((y + 1) * w) as usize];
-                    for (d, &(x0, x1, wx)) in dst.iter_mut().zip(&xs) {
-                        let ch = |c: usize| {
-                            let top = r0[x0 * 4 + c] as u32 * (256 - wx) + r0[x1 * 4 + c] as u32 * wx;
-                            let bot = r1[x0 * 4 + c] as u32 * (256 - wx) + r1[x1 * 4 + c] as u32 * wx;
-                            (top * (256 - wy) + bot * wy) >> 16
-                        };
-                        *d = 0xFF00_0000 | ch(0) << 16 | ch(1) << 8 | ch(2);
-                    }
-                }
-            }
+            let mut baked = match &glass {
+                Some(px) => super::bake::stretch(px, (lw, lh), (w, h), m, f),
+                None => vec![0xFF00_0000 | flat(mat, light, &cfg); frame.len()],
+            };
+            if glass.is_some() { super::lens::calm(&mut baked, w, h, radius, mat, light); }
             e.spans = cut(&mut baked, w, h, radius);
             // on screen with glass of this size: the frame goes over to the new glass (see `fade_frame`)
             let old = std::mem::replace(&mut e.baked, baked);
@@ -201,6 +169,23 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
     });
 }
 
+thread_local! { static STILL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+
+/// The glass of a panel that is not made anew while it is open, for a window that shows it itself. False: only its plain
+/// colour, the GPU had no answer yet; the window is painted again when there is one.
+pub(crate) unsafe fn still(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i32) -> bool {
+    STILL.set(true);
+    base(hwnd, bits, w, h, radius, Mat::Panel, false);
+    STILL.set(false);
+    finish(hwnd, bits, w, h);
+    serial_of(hwnd) > 0 || !super::enabled()
+}
+
+/// The glass the last frame of `hwnd` was painted over.
+fn serial_of(hwnd: HWND) -> u64 {
+    CACHE.with_borrow(|c| c.get(&(hwnd as isize)).map_or(0, |e| e.key.serial))
+}
+
 /// The alpha of a frame painted over `base` put right (see `present`, which also shows it): for a window that shows
 /// its frame itself (the dock's notch, which adds its feet and fades).
 pub(crate) unsafe fn finish(hwnd: HWND, bits: *mut u32, w: i32, h: i32) {
@@ -208,6 +193,7 @@ pub(crate) unsafe fn finish(hwnd: HWND, bits: *mut u32, w: i32, h: i32) {
         return;
     }
     GdiFlush();
+    live::itself(hwnd, false, serial_of(hwnd));
     let frame = std::slice::from_raw_parts_mut(bits, (w * h) as usize);
     CACHE.with_borrow_mut(|c| {
         let e = c.entry(hwnd as isize).or_default();
@@ -235,6 +221,7 @@ pub(crate) unsafe fn present(hwnd: HWND, dc: HDC, bits: *mut u32, w: i32, h: i32
     if bits.is_null() || w <= 0 || h <= 0 {
         return;
     }
+    if live::catch(hwnd, bits, w, h) { return; } // painted for its layer only
     let t0 = std::time::Instant::now();
     finish(hwnd, bits, w, h);
     let frame = std::slice::from_raw_parts_mut(bits, (w * h) as usize);
@@ -252,8 +239,9 @@ pub(crate) unsafe fn present(hwnd: HWND, dc: HDC, bits: *mut u32, w: i32, h: i32
     });
     // new glass that comes while the dock slides is simply there: no going over to it
     let sliding = (hwnd as isize == crate::BAR.load(Relaxed) && crate::bar_sliding()) || crate::second::dock_sliding(hwnd);
-    fade_frame(hwnd, frame, w, h, lean > 0.0 || sliding);
+    fade_frame(hwnd, frame, w, h, lean > 0.0 || sliding || live::on());
     if lean > 0.0 {
+        live::itself(hwnd, true, 0);
         show_tilted(hwnd);
         trace("present", t0, w, h);
         return;
@@ -267,8 +255,12 @@ pub(crate) unsafe fn present(hwnd: HWND, dc: HDC, bits: *mut u32, w: i32, h: i32
     let size = SIZE { cx: w, cy: h };
     let src = POINT { x: 0, y: 0 };
     let dst = POINT { x: wr.left, y: wr.top };
-    let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+    // on its way out of its button only the drop over it is seen (all but: clicks go through what is quite unseen)
+    let seen = super::pop::frame(hwnd, frame, w, h);
+    if seen == 255 { super::tail::painted(hwnd, frame, w, h); } else { super::tail::hide(hwnd); }
+    let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: seen, AlphaFormat: AC_SRC_ALPHA as u8 };
     UpdateLayeredWindow(hwnd, null_mut(), &dst, &size, dc, &src, 0, &blend, ULW_ALPHA);
+    if seen == 255 { live::shown(hwnd, serial_of(hwnd), dim_k); } else { live::itself(hwnd, true, 0); }
     trace("present", t0, w, h);
 }
 

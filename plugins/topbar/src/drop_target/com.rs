@@ -91,6 +91,7 @@ impl BarDropT {
                 files.iter().for_each(|f| pin_exe(f, ""));
                 refresh_buttons();
             }
+            _ if mac::groups::at(h).is_some() => return, // which app of the group?
             0 => {
                 for f in &files {
                     fly::start_pin(f);

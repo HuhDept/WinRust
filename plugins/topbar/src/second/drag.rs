@@ -7,6 +7,7 @@ thread_local! {
 
 pub(super) unsafe fn begin(hwnd: HWND, hit: i32, x: i32, y: i32, wp: WPARAM) -> bool {
     let Some(button) = button_key(hit) else { return false };
+    fly::pressed(); // the click comes with the release: a group that this closes stays closed
     if fly::any_open() { fly::close(); }
     SetCapture(hwnd);
     if GetCapture() != hwnd { return false; }

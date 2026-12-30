@@ -21,7 +21,7 @@ pub(crate) fn tm_leftovers() -> bool {
         && ["rtaskmgr-win32.exe", "debloat.exe"].iter().any(|n| !crate::update::target_files(&dir.join(n)).is_empty());
     owned_left
         || i18n::reg::exists(TM_STATE, None)
-        || crate::task::launches("rtaskmgr", &dir.join("rtaskmgr-win32.exe"))
+        || ["rtaskmgr", winrust_common::mem::PURGE_TASK].iter().any(|t| crate::task::launches(t, &dir.join("rtaskmgr-win32.exe")))
         || start_lnk("Task manager").is_file()
 }
 
@@ -64,6 +64,8 @@ pub(crate) fn tm_install() -> Result<(), String> {
         soft(t!("ярлык в меню Пуск не создан, поиск не увидит диспетчер", "Start menu shortcut was not created, search will not find the task manager", ar: "لم يُنشأ اختصار قائمة ابدأ، فلن يجد البحث إدارة المهام", ja: "スタート メニューのショートカットを作成できませんでした。検索でタスク マネージャーが見つかりません", pt: "O atalho do menu Iniciar não foi criado; a pesquisa não encontrará o gerenciador de tarefas", zh: "开始菜单快捷方式未创建，搜索将找不到任务管理器", es: "no se creó el acceso directo del menú Inicio; la búsqueda no encontrará el administrador de tareas", de: "Die Startmenü-Verknüpfung wurde nicht erstellt, die Suche findet den Task-Manager nicht", fr: "le raccourci du menu Démarrer n’a pas été créé ; le Gestionnaire des tâches ne sera pas trouvé par la recherche", tr: "Başlat menüsü kısayolu oluşturulamadı; arama Görev Yöneticisi'ni bulamayacak", tw: "未建立「開始」功能表捷徑，搜尋將找不到工作管理員", uk: "ярлик у меню «Пуск» не створено, пошук не побачить диспетчер завдань", pl: "nie utworzono skrótu w menu Start, wyszukiwanie nie znajdzie menedżera zadań"), shortcut(&start_lnk("Task manager"), &dst, ""));
         // elevated start without a UAC prompt (the exe re-launches itself through this task), so it can end protected processes
         soft(t!("задача rtaskmgr не создана, запуск от администратора будет через UAC", "rtaskmgr task was not created, launching as administrator will go through UAC", ar: "لم تُنشأ مهمة rtaskmgr، وسيمر التشغيل كمسؤول عبر UAC", ja: "rtaskmgr タスクを作成できませんでした。管理者として起動すると UAC が表示されます", pt: "a tarefa rtaskmgr não foi criada; abrir como administrador passará pelo UAC", zh: "rtaskmgr 计划任务未创建，以管理员身份启动时会经过 UAC", es: "no se creó la tarea rtaskmgr; abrirlo como administrador pasará por el UAC", de: "Die Aufgabe rtaskmgr wurde nicht erstellt, der Start als Administrator läuft über die Benutzerkontensteuerung", fr: "la tâche rtaskmgr n’a pas été créée ; son lancement en tant qu’administrateur passera par l’UAC", tr: "rtaskmgr görevi oluşturulamadı; yönetici olarak açarken UAC devreye girecek", tw: "未建立 rtaskmgr 排程工作，以系統管理員身分啟動時將會經過 UAC 提示", uk: "завдання rtaskmgr не створено, запуск від імені адміністратора відбуватиметься через UAC", pl: "nie utworzono zadania rtaskmgr, uruchamianie jako administrator będzie wymagać UAC"), user_task("rtaskmgr", &dst, "", true, crate::task::When::OnDemand));
+        // the Speed page's automatic purge: the bar that asks for it has no administrator rights
+        soft(winrust_common::mem::PURGE_TASK, user_task(winrust_common::mem::PURGE_TASK, &dst, winrust_common::mem::PURGE_ARG, true, crate::task::When::OnDemand));
         reg_add_str(TM_KEY, "Debugger", &format!("\"{}\"", dst.display()))
     })
 }
@@ -87,6 +89,7 @@ pub(crate) fn tm_uninstall() -> Result<(), String> {
     soft("Task manager", super::owned::remove_file(&start_lnk("Task manager")));
     let _ = crate::task::stop("rtaskmgr");
     let _ = crate::task::delete("rtaskmgr");
+    let _ = crate::task::delete(winrust_common::mem::PURGE_TASK);
     let dir = tm_dir();
     let debloat = dir.join("debloat.exe");
     i18n::proc::kill_exe(&exe);

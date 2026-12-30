@@ -71,7 +71,7 @@ pub(in crate::fly::draw) unsafe fn paint_bt(dc: HDC, k: Kind, w: i32, f_txt: HFO
         }
         let others: Vec<usize> = (0..devs.len()).filter(|&i| !devs[i].connected).collect();
         if let (Some(&a), Some(&b)) = (others.first(), others.last()) {
-            surface(dc, r(12, rows[a].0, w - 12, rows[b].1), card, sc(14));
+            plate(dc, r(12, rows[a].0, w - 12, rows[b].1), card, sc(14));
         }
         for (i, d) in devs.iter().enumerate() {
             let Some(&(rc, _)) = rs.iter().find(|(_, a)| *a == Act::BtDev(i)) else { continue };
@@ -82,20 +82,20 @@ pub(in crate::fly::draw) unsafe fn paint_bt(dc: HDC, k: Kind, w: i32, f_txt: HFO
             let ink = |c: u32| mix(card, c, t);
             let dev_busy = busy_state.as_ref().filter(|(id, _, _)| *id == d.id).map(|(_, want, _)| *want);
             if d.connected {
-                surface(dc, rc, card, sc(14));
+                plate(dc, rc, card, sc(14));
             } else if others.last() != Some(&i) {
-                fill(dc, RECT { left: rc.left + sc(48), top: rc.bottom - 1, right: rc.right - sc(14), bottom: rc.bottom }, mix(card, pal().text, 0.08), 0);
+                tint(dc, RECT { left: rc.left + sc(48), top: rc.bottom - 1, right: rc.right - sc(14), bottom: rc.bottom }, card, mix(card, pal().text, 0.08), 0);
             }
             let open = hot(Act::BtDev(i)) || (d.connected && hot(Act::BtOff(i)));
             g(Act::BtDev(i), RECT { left: rc.left + sc(4), top: rc.top + sc(4), right: rc.right - sc(4), bottom: rc.bottom - sc(4) }, card, mix(card, pal().text, 0.045), sc(10));
             let cy = (rc.top + rc.bottom) / 2;
             SelectObject(dc, f_glyph);
-            let gc = if d.connected || dev_busy.is_some() { pal().accent } else { pal().text };
+            let gc = if d.connected || dev_busy.is_some() { accent_ink() } else { pal().text };
             text(dc, "\u{E702}", RECT { left: rc.left + sc(12), right: rc.left + sc(42), ..rc }, ink(gc), DT_CENTER);
             let (st_text, st_col) = match dev_busy {
                 Some(true) => {
                     BUSY.set(true);
-                    (format!("{}{}", t!("Подключение", "Connecting", ar: "جارٍ الاتصال", ja: "接続中", pt: "Conectando", zh: "正在连接", es: "Conectando", de: "Verbindung wird hergestellt", fr: "Connexion en cours", tr: "Bağlanıyor", tw: "正在連線", uk: "Підключення", pl: "Łączenie"), &"...."[..(now / 400 % 4) as usize]), pal().accent)
+                    (format!("{}{}", t!("Подключение", "Connecting", ar: "جارٍ الاتصال", ja: "接続中", pt: "Conectando", zh: "正在连接", es: "Conectando", de: "Verbindung wird hergestellt", fr: "Connexion en cours", tr: "Bağlanıyor", tw: "正在連線", uk: "Підключення", pl: "Łączenie"), &"...."[..(now / 400 % 4) as usize]), accent_ink())
                 }
                 Some(false) => {
                     BUSY.set(true);
@@ -123,22 +123,22 @@ pub(in crate::fly::draw) unsafe fn paint_bt(dc: HDC, k: Kind, w: i32, f_txt: HFO
                     if let Some(&(ob, _)) = rs.iter().find(|(_, a)| *a == Act::BtOff(i)) {
                         g(Act::BtOff(i), ob, card, mix(card, BAD, 0.14), ob.bottom - ob.top);
                         SelectObject(dc, f_semi);
-                        text(dc, t!("Отключиться", "Disconnect", ar: "قطع الاتصال", ja: "切断", pt: "Desconectar", zh: "断开连接", es: "Desconectar", de: "Trennen", fr: "Déconnecter", tr: "Bağlantıyı kes", tw: "中斷連線", uk: "Відключитися", pl: "Rozłącz"), ob, if hot(Act::BtOff(i)) { BAD } else { pal().dim }, DT_CENTER);
+                        text(dc, t!("Отключиться", "Disconnect", ar: "قطع الاتصال", ja: "切断", pt: "Desconectar", zh: "断开连接", es: "Desconectar", de: "Trennen", fr: "Déconnecter", tr: "Bağlantıyı kes", tw: "中斷連線", uk: "Відключитися", pl: "Rozłącz"), ob, if hot(Act::BtOff(i)) { readable(BAD) } else { pal().dim }, DT_CENTER);
                     }
                 } else if dev_busy.is_none() {
                     SelectObject(dc, f_glyph);
-                    text(dc, "\u{E73E}", RECT { left: rc.right - sc(44), right: rc.right - sc(14), ..rc }, ink(pal().accent), DT_CENTER);
+                    text(dc, "\u{E73E}", RECT { left: rc.right - sc(44), right: rc.right - sc(14), ..rc }, ink(accent_ink()), DT_CENTER);
                 }
             } else if open && dev_busy.is_none() {
                 SelectObject(dc, f_semi);
-                text(dc, t!("Подключить", "Connect", ar: "اتصال", ja: "接続", pt: "Conectar", zh: "连接", es: "Conectar", de: "Verbinden", fr: "Connecter", tr: "Bağlan", tw: "連線", uk: "Підключити", pl: "Połącz"), RECT { left: rc.right - sc(130), right: rc.right - sc(16), ..rc }, pal().accent, DT_RIGHT);
+                text(dc, t!("Подключить", "Connect", ar: "اتصال", ja: "接続", pt: "Conectar", zh: "连接", es: "Conectar", de: "Verbinden", fr: "Connecter", tr: "Bağlan", tw: "連線", uk: "Підключити", pl: "Połącz"), RECT { left: rc.right - sc(130), right: rc.right - sc(16), ..rc }, accent_ink(), DT_RIGHT);
             }
         }
     });
     if let Some(&(lr, la)) = rs.iter().find(|(_, a)| matches!(a, Act::Settings(_))) {
         g(la, lr, pal().bg, mix(pal().bg, pal().text, 0.05), sc(10));
         SelectObject(dc, f_txt);
-        text(dc, t!("Параметры Bluetooth", "Bluetooth settings", ar: "إعدادات Bluetooth", ja: "Bluetooth 設定", pt: "Configurações de Bluetooth", zh: "蓝牙设置", es: "Configuración de Bluetooth", de: "Bluetooth-Einstellungen", fr: "Paramètres Bluetooth", tr: "Bluetooth ayarları", tw: "藍牙設定", uk: "Параметри Bluetooth", pl: "Ustawienia Bluetooth"), RECT { left: lr.left + sc(8), ..lr }, pal().accent, DT_LEFT);
+        text(dc, t!("Параметры Bluetooth", "Bluetooth settings", ar: "إعدادات Bluetooth", ja: "Bluetooth 設定", pt: "Configurações de Bluetooth", zh: "蓝牙设置", es: "Configuración de Bluetooth", de: "Bluetooth-Einstellungen", fr: "Paramètres Bluetooth", tr: "Bluetooth ayarları", tw: "藍牙設定", uk: "Параметри Bluetooth", pl: "Ustawienia Bluetooth"), RECT { left: lr.left + sc(8), ..lr }, accent_ink(), DT_LEFT);
         SelectObject(dc, f_gs);
         text(dc, "\u{E76C}", RECT { left: lr.right - sc(34), ..lr }, pal().dim, DT_CENTER);
     }

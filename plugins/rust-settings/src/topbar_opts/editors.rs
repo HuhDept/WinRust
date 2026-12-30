@@ -130,7 +130,7 @@ pub(super) fn extra_choices(id: u8) -> Option<(Vec<String>, Option<usize>)> {
             t!("Авто", "Auto", ja: "自動", pt: "Auto", zh: "自动", es: "Automático", tw: "自動", ko: "자동", uk: "Авто", fr: "Auto", de: "Auto", tr: "Otomatik", pl: "Auto").into(),
             "MB/s".into(),
             "Mb/s".into(),
-        ], Some(match read_opt("topbar-widget-network.txt") { 0 => 0, 2 => 2, 3 => 3, _ => 1 }))),
+        ], Some(match read_opt("topbar-widget-network.txt") { 0 => super::top_bar_speed() as usize, 2 => 2, 3 => 3, _ => 1 }))),
         31 => {
             let mut labels = vec![t!("Как у панели", "Follow taskbar", ar: "مثل شريط المهام", ja: "タスクバーに合わせる", pt: "Seguir a barra", zh: "跟随任务栏", cs: "Podle panelu", es: "Seguir la barra", de: "Wie Taskleiste", fr: "Comme la barre", tr: "Çubukla aynı", tw: "跟隨工作列", ko: "작업 표시줄 따름", uk: "Як у панелі", pl: "Jak pasek zadań").into()];
             labels.extend(st::OPACITIES.iter().map(|v| format!("{v} %")));
@@ -151,7 +151,10 @@ pub(super) fn extra_choose(id: u8, i: usize) -> bool {
     match id {
         26 => if let Some(&s) = DIM_STRENGTHS.get(i) { write_opt("topbar-dim-strength.txt", if s == 70 { 0 } else { s }, 0); },
         27 => if let Some(&v) = DIM_DELAYS.get(i) { write_opt("topbar-dim-delay.txt", v, 0); },
-        28 => write_opt("topbar-widget-network.txt", i.min(3) as u32, 0),
+        28 => {
+            if i == 0 && super::top_bar_speed() { write_opt("topbar-menu-bar-speed.txt", 0, 0); } // the Oxid top bar's own meter
+            write_opt("topbar-widget-network.txt", i.min(3) as u32, 0)
+        }
         31 => if i == 0 { write_opt(ISLAND_OPACITY_FILE, 0, 0); } else if let Some(&v) = st::OPACITIES.get(i - 1) { write_opt(ISLAND_OPACITY_FILE, encode_island_opacity(Some(v)), 0); },
         33 => {
             if let Some(f) = appdata_dir().map(|d| d.join(BAR_MONITOR_FILE)) {

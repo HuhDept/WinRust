@@ -56,6 +56,7 @@ mod shot;
 mod lang;
 mod settings;
 mod shared; // the look files other programs may write
+mod menubar; // the Oxid style's thin bar at the top
 mod second; // a bar on every other monitor
 mod drop_target; // files dropped on the bar as an OLE drop target: a file opens with the app under the button
 mod workarea; // the strip a monitor's bar reserves: pure geometry, testable on the host
@@ -90,6 +91,7 @@ mod elevate; // "Run as administrator" through a normal-rights copy, so that UAC
 mod preview_material;
 mod wmi;
 mod grouping; // which windows share one taskbar button
+mod genie; // app windows flow into the dock and out of it
 mod discord; // Discord's unread count from its window title
 mod geometry;
 mod options;
@@ -97,7 +99,7 @@ mod popups;
 mod outside_click;
 mod switcher;
 mod switcher_hover; // when an Alt+Tab hover may take the selection
-mod taskbar;
+mod taskbar; mod taskbar_busy;
 mod taskbar_rehide;
 mod placement;
 mod desk_icons;
@@ -232,6 +234,29 @@ const WINX_POWER: [(&str, &str, &str, &str, &str, &str); 5] = [
 /// keeps them on their items: one item added on top once shifted them all, and U, U hibernated.
 const WINX_KEYS: [&str; 22] = ["b", "f", "o", "v", "y", "m", "w", "k", "g", "i", "a", "t", "n", "e", "r", "d", "", "", "us", "uh", "ur", "uu"];
 
+/// The argument of the copy below: it stays, whatever rights it has.
+const NORMAL_RIGHTS: &str = "--normal-rights";
+
+/// The bar reads files, icons and messages that any program can write, so it does not keep administrator rights: a copy
+/// with the user's normal ones takes over. Only once, and only when the session has such rights to give: with UAC off
+/// every program is elevated, and copies would start copies for ever.
+fn hands_over(elevated: bool, normal_token: impl FnOnce() -> bool) -> bool {
+    elevated && normal_token()
+}
+
+fn hand_over() -> bool {
+    hands_over(winrust_common::proc::elevated(), winrust_common::launch::has_session_user_token)
+        && std::env::current_exe().is_ok_and(|exe| winrust_common::launch::executable_args(&exe, &[NORMAL_RIGHTS]))
+}
+
+#[test]
+fn only_an_elevated_bar_hands_over_and_only_to_normal_rights() {
+    assert!(hands_over(true, || true));
+    assert!(!hands_over(true, || false)); // UAC off: it stays as it is
+    assert!(!hands_over(false, || unreachable!()));
+    assert!(NORMAL_RIGHTS.len() > 1); // the copy has an argument, and only a bar without any asks at all
+}
+
 fn main() {
     winrust_common::launch::trust_env();
     winrust_common::crash::log_panics("topbar");
@@ -245,8 +270,8 @@ fn main() {
         notify_ui::preview::run();
         return;
     }
-    if std::env::args().len() == 1 && winrust_common::launch::leave_job() {
-        return; // the bar of an account without admin rights, from its logon task
+    if std::env::args().len() == 1 && (winrust_common::launch::leave_job() || hand_over()) {
+        return; // out of its logon task, or out of the administrator rights somebody started it with
     }
     startup::run();
 }

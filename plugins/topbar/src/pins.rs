@@ -9,7 +9,10 @@ pub(crate) use relaunch::{pin_relaunch, relaunch_of};
 mod args;
 pub(crate) use args::pin_window;
 mod load;
+pub(crate) mod kept;
 mod store;
+mod desktop;
+pub(crate) use desktop::{properties, put_on_desktop};
 pub(crate) use store::{pin_store_app, store_window_id};
 pub(crate) use load::{key_line, load_pins};
 mod watch;
@@ -245,7 +248,7 @@ pub(super) unsafe fn dropped_files(hd: HDROP) -> Vec<String> {
 /// The program the app button `h` stands for and the arguments its shortcut passes, and whether it is the file manager's:
 /// a pin's target, or the exe of the button's window. None for anything that is not an app button.
 fn button_app(h: i32) -> Option<(String, String, bool)> {
-    if h < 1 {
+    if h < 1 || mac::groups::at(h).is_some() {
         return None;
     }
     let (pin, window) = BTNS.with_borrow(|b| b.get(h as usize).map(|btn| (btn.pin, btn.wins.first().copied())))?;

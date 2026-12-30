@@ -1,8 +1,9 @@
-use crate::autostart::{autostart, claim_autostart, launch};
-use crate::overlay::{start_app_runtime, start_shell_explorer};
-use crate::restarts::{Restarts, still_starting};
-use crate::{NO_WINDOW, quiet};
-use std::{os::windows::process::CommandExt, path::{Path, PathBuf}, ptr, thread, time::{Duration, Instant}};
+use crate::autostart::{autostart, claim_autostart, start_night_light, store};
+use crate::overlay::{DesktopPolicy, overlay, overlay_watch, start_app_runtime, start_shell_explorer};
+use crate::overlay_boot::{Handoff, desktop_window, start_topbar_fast};
+use crate::{onetime, quiet};
+use winrust_common::settings::own_shell;
+use std::{path::{Path, PathBuf}, ptr, thread, time::{Duration, Instant}};
 use windows_sys::{
     core::BOOL,
     Win32::{
@@ -128,39 +129,85 @@ pub(crate) fn log(msg: &str) {
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("log.txt")) { let _ = writeln!(f, "[{t}] {msg}"); }
 }
 
+fn mark(what: &str) { winrust_common::startlog::mark("shell", what); }
+
+/// Windows started us instead of Explorer. The desktop and the bar first and together; the user's programs once both are up.
 pub(crate) fn run_shell() {
     winrust_common::launch::detach_console();
-    log("start");
-    start_app_runtime();
-    watch_stray_windows(); // Explorer is gone here: keep its dialogs (the "open this file" chooser) on screen (#191)
+    log("start as the shell");
+    mark("begin as the shell");
+    if own_shell::own_shell() && !own_shell::begin_try() {
+        log("shell: two starts without a bar and a desktop, Explorer is the shell again");
+        own_shell::remove_from(own_shell::WINLOGON);
+        start_shell_explorer();
+        return;
+    }
+    let native = winrust_common::reg::get_dword(r"HKCU\Software\rs-shell", "NativeDesktop") == Some(1);
+    if let Some(why) = onetime::waiting().or_else(|| native.then(|| "the native desktop is on".into())) {
+        log(&format!("shell: this sign-in uses Explorer: {why}"));
+        own_shell::start_worked();
+        start_shell_explorer();
+        return overlay(); // as if Windows had started Explorer; it goes on in this process
+    }
+    // before anything that runs the Run keys itself when it finds no marker (ShellAppRuntime, an Explorer lent for Settings)
+    let first = !claim_autostart().handled;
+    let picture = thread::spawn(set_wallpaper);
+    if !winrust_common::wallpaper::made() { let _ = picture.join(); } // the desktop paints this file
+    let desktop = find_explorer_exe().unwrap_or_else(|| dir().join("rust-explorer.exe"));
+    if desktop.exists() && desktop_window().is_null() {
+        let ok = winrust_common::launch::executable_args(&desktop, &["--desktop"]);
+        log(&format!("desktop spawn (user token) -> {ok}"));
+    }
+    thread::spawn(start_topbar_fast); // the task scheduler can take its time: it holds up nothing
+    let hotkeys = find_exe("reshell.exe"); // lives in topbar's folder, not ours
+    if hotkeys.exists() { log(&format!("reshell spawn -> {:?}", quiet(&hotkeys).spawn().map(|_| ()))); }
+    mark("bar, desktop and hotkeys started");
     // without explorer a minimized window is drawn as a little caption stub on the desktop (apps started with
     // --minimized left grey rectangles over the icons): hide them, the bar lists the windows anyway
     let mut mm = MINIMIZEDMETRICS { cbSize: size_of::<MINIMIZEDMETRICS>() as u32, iWidth: 0, iHorzGap: 0, iVertGap: 0, iArrange: ARW_HIDE };
     unsafe { SystemParametersInfoW(SPI_SETMINIMIZEDMETRICS, mm.cbSize, &mut mm as *mut _ as _, 0) };
-    // the desktop is blank without explorer: repaint the user's wallpaper (again below, once the session has settled)
-    thread::spawn(set_wallpaper); // the first conversion takes a second or two; do not hold up autostart
-    // the desktop first: with no explorer the screen stays black until it is up
-    let desktop = find_explorer_exe().unwrap_or_else(|| dir().join("rust-explorer.exe"));
-    // the rust-explorer desktop: class "Progman" (so Wallpaper Engine finds it), title "rs-desktop" (explorer's is "Program Manager")
-    let desktop_up = || unsafe { !FindWindowW(wide("Progman").as_ptr(), wide("rs-desktop").as_ptr()).is_null() };
-    log(&format!("desktop exe {} exists={} up={}", desktop.display(), desktop.exists(), desktop_up()));
-    if desktop.exists() && !desktop_up() { let ok = winrust_common::launch::executable_args(&desktop, &["--desktop"]); log(&format!("desktop spawn (user token) -> {ok}")); }
-    if !claim_autostart().handled {
-        let list = autostart();
-        log(&format!("autostart: {} entries", list.len()));
-        for entry in list { launch(entry); }
-    }
-    crate::runonce::start_hkcu_run_once(true);
-    thread::sleep(Duration::from_secs(4)); // topbar may already have been started by its own Run entry
-    set_wallpaper();
-    // Prefer the installed task, just like overlay mode. User-mode installs fall back to a direct launch.
-    crate::overlay_boot::start_topbar_fast();
-    let hotkeys = find_exe("reshell.exe"); // lives in topbar's folder, not ours
-    if hotkeys.exists() { log(&format!("reshell spawn -> {:?}", quiet(&hotkeys).spawn().map(|_| ()))); }
-    // the supervisor runs on its own thread; this one owns the hotkeys (RegisterHotKey needs the thread's message loop)
-    thread::spawn(supervise);
+    watch_stray_windows(); // Explorer is not here: keep its dialogs (the "open this file" chooser) on screen (#191)
+    start_night_light();
+    thread::spawn(move || { settle(); start_programs(first); prove(); });
+    // the watch runs on its own thread; this one owns the hotkeys (RegisterHotKey needs the thread's message loop)
+    thread::spawn(move || overlay_watch(DesktopPolicy::new(true, false), desktop, || !desktop_window().is_null(), true));
     hotkey_loop();
 }
+
+/// Waits until the bar and the desktop are there, so that the user's programs do not take the disk from them; not for long.
+fn settle() {
+    let began = Instant::now();
+    while began.elapsed() < Duration::from_secs(12) {
+        if bar_up() && !desktop_window().is_null() { return mark("bar and desktop are there"); }
+        thread::sleep(Duration::from_millis(100));
+    }
+    mark("bar or desktop still missing: going on");
+}
+
+/// Everything Explorer would start at a sign-in, each once and one after another.
+fn start_programs(first: bool) {
+    start_app_runtime(); // Store apps need it, also those started below
+    if first {
+        let (list, store) = (autostart(), store::enabled());
+        log(&format!("autostart: {} entries, {} of Store apps", list.len(), store.len()));
+        store::replay(list, store);
+    }
+    crate::runonce::start_hkcu_run_once(true);
+    mark("programs started");
+}
+
+/// The start counts as good once the bar and the desktop have both been there, answering, for three seconds in a row.
+fn prove() {
+    let mut both = Handoff::default();
+    for _ in 0..60 {
+        if both.ready() { own_shell::start_worked(); return log("shell: the bar and the desktop are up"); }
+        thread::sleep(Duration::from_secs(1));
+    }
+    log("shell: no bar or desktop for a minute, this start counts as failed");
+}
+
+/// Parks caption stubs of minimized windows; the watch calls it now and then.
+pub(crate) fn park_minimized() { unsafe { EnumWindows(Some(park), 0) }; }
 
 /// Nothing the system accepted for a hotkey slot yet (a packed shortcut is at most 0x000F_FFFF: `Shortcut::pack` keeps
 /// 4 bits of modifiers and 16 of virtual key).
@@ -232,27 +279,6 @@ pub(crate) fn hotkey_loop() {
                 _ => { TranslateMessage(&m); DispatchMessageW(&m); }
             }
         }
-    }
-}
-
-/// Keeps topbar alive; if it will not stay up, hands the session to explorer.exe and ends the shell.
-pub(crate) fn supervise() {
-    let (mut bar, mut misses, mut missing) = (Restarts::new(Instant::now()), 0, None);
-    loop {
-        unsafe { EnumWindows(Some(park), 0) };
-        if bar_up() { (misses, missing) = (0, None); } else { misses += 1; }
-        if misses >= 6 && !still_starting(*missing.get_or_insert_with(Instant::now), Instant::now(), bar_running) { // ~6 s: the loop ticks every second now
-            if !bar.allow(Instant::now()) {
-                log("shell: topbar keeps dying, system shell restored");
-                // topbar will not stay up: hand the session to explorer so the user is never left with nothing
-                let _ = quiet(find_exe("topbar.exe")).arg("--restore").creation_flags(NO_WINDOW).status();
-                start_shell_explorer(); // ends ShellAppRuntime first, or Explorer never takes the desktop
-                std::process::exit(0);
-            }
-            crate::overlay_boot::start_topbar_fast();
-            misses = 0;
-        }
-        thread::sleep(Duration::from_secs(1));
     }
 }
 

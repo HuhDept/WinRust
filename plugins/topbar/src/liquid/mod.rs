@@ -34,16 +34,31 @@ pub(crate) enum Mat {
     Bar,
     /// Start, menus and panels: thicker, so text over busy windows stays legible.
     Panel,
+    /// The bar at the top of the screen: frosted and even, so its small text reads over any wallpaper.
+    Strip,
     /// Small labels over the dock: a plain fill, no glass (they come and go with the pointer).
     Label,
 }
 
+/// How dark and how bright the glass gets under text, whatever is behind it: on dark glass, then on light. Along the edges
+/// it is clearer (`lens::EDGE`).
+pub(crate) const STRIP: [(f32, f32); 2] = [(0.05, 0.27), (0.80, 1.0)];
+pub(crate) const PANEL: [(f32, f32); 2] = [(0.02, 0.255), (0.82, 1.0)];
 
+mod bake;
 mod capture;
+mod drop;
 mod fade;
 mod gpu;
+mod lens;
+pub(crate) mod live;
+mod miss;
+pub(crate) mod press;
+mod scene;
+pub(crate) mod pop;
 mod strip;
 mod surface;
+pub(crate) mod tail;
 mod tilt_fill;
 #[cfg(test)]
 mod liquid_tests;
@@ -66,8 +81,16 @@ pub(super) fn wanted() -> bool {
     winrust_common::style::lend(None, enabled) || crate::style().glass() && unsafe { crate::second::any_liquid() }
 }
 
+#[cfg(test)]
+pub(crate) use capture::BACKDROP;
 pub(crate) use capture::{aside, forget, home, note, refresh};
+pub(crate) use drop::lay_drop;
+pub(crate) use lens::{lens, lens_on};
+
+/// What is on the screen in `at` (left, top, right, bottom).
+pub(crate) unsafe fn grab_screen([left, top, right, bottom]: [i32; 4]) -> Vec<u32> { capture::grab(capture::Area { left, top, right, bottom }) }
+
 pub(crate) use gpu::{ready, stop, sync_gpu, warm};
 pub(crate) use strip::repaint_strip;
-pub(crate) use surface::{base, finish, present};
+pub(crate) use surface::{base, finish, present, still};
 pub(crate) use tilt_fill::{Span, adopt, fill, frame, release, tilt};

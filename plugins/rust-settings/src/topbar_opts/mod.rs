@@ -103,6 +103,17 @@ pub(super) fn read_opt(name: &str) -> u32 {
     appdata_dir().and_then(|d| read_opt_in(&d, name)).unwrap_or(0)
 }
 
+/// The Oxid dock at the bottom of the screen.
+fn oxid_dock() -> bool {
+    use winrust_common::style as st;
+    matches!(st::style(), st::Style::Mac) && !matches!(st::side(), st::Side::Left | st::Side::Right)
+}
+
+/// The Oxid dock's top bar shows its network speed meter, which stands for the widget there.
+fn top_bar_speed() -> bool {
+    oxid_dock() && read_opt("topbar-menu-bar.txt") != 0 && read_opt("topbar-menu-bar-speed.txt") != 0
+}
+
 pub(super) fn write_opt(name: &str, v: u32, hint: usize) {
     if let Some(d) = appdata_dir() {
         write_opt_in(&d, name, v);
@@ -464,7 +475,7 @@ mod tests {
         // The old switch is retired: flag 11 stays free, the file belongs to choice 35 and the reset list.
         assert!(!FLAGS.iter().any(|&(_, f, _)| f == "topbar-never-combine.txt"));
         let buttons = sections::rows_for(cards::TopbarView::Buttons);
-        assert!(buttons.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Cycle(_, _, Op::BarOpt(35))))));
+        assert_eq!(buttons.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Cycle(_, _, Op::BarOpt(35))))), !oxid_dock()); // no labels in that dock
         assert!(!buttons.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(11))))));
         assert!(include_str!("editors.rs").contains("\"topbar-never-combine.txt\""));
     }

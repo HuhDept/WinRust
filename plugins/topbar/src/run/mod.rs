@@ -4,6 +4,7 @@ use super::*;
 use i18n::shortcuts::{self as sc, Action};
 use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, AtomicUsize};
 
+pub(crate) mod admin;
 mod desktops;
 mod hook;
 mod hook_match;

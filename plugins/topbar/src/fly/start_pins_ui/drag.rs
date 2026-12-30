@@ -45,7 +45,7 @@ pub(in crate::fly) fn group_member_glide_key(path: &str) -> String {
     format!("m:{}", path.to_lowercase())
 }
 
-pub(super) fn tile_glide_current(key: &str, now: std::time::Instant) -> (f32, f32) {
+pub(in crate::fly) fn tile_glide_current(key: &str, now: std::time::Instant) -> (f32, f32) {
     TILE_GLIDE.with_borrow(|m| {
         let Some(&(dx, dy, t0)) = m.get(key) else { return (0.0, 0.0) };
         let elapsed = now.saturating_duration_since(t0).as_secs_f32() * 1000.0;
@@ -75,7 +75,7 @@ pub(in crate::fly) fn tile_glide_offset(key: &str, now: std::time::Instant) -> (
 }
 
 /// Shared diff helper that seeds `TILE_GLIDE` offsets from previous visual positions to new slot origins.
-pub(super) fn seed_tile_glide(old_pos: &[(String, f32, f32)], new_slots: impl Iterator<Item = (String, i32, i32)>, now: std::time::Instant) {
+pub(in crate::fly) fn seed_tile_glide(old_pos: &[(String, f32, f32)], new_slots: impl Iterator<Item = (String, i32, i32)>, now: std::time::Instant) {
     let old_map: HashMap<&str, (f32, f32)> = old_pos.iter().map(|(k, x, y)| (k.as_str(), (*x, *y))).collect();
     TILE_GLIDE.with_borrow_mut(|m| {
         for (key, nx, ny) in new_slots {
@@ -93,13 +93,14 @@ pub(super) fn seed_tile_glide(old_pos: &[(String, f32, f32)], new_slots: impl It
 
 /// Safely cancels any active pin drag, releasing mouse capture and persisting dirty reorders.
 pub(in crate::fly) unsafe fn cancel_pin_drag(release_capture: bool) {
+    start::launch_drag::cancel(release_capture);
     if let Some(d) = PIN_DRAG.take() {
         if release_capture && d.active {
             ReleaseCapture();
         }
         if d.dirty {
-            let layout = lock_pins();
-            save_pins(&layout);
+            let layout = lock_groups();
+            save_groups(&layout);
         }
     }
     clear_tile_glide();
@@ -121,7 +122,7 @@ pub(in crate::fly) fn sync_start_after_pin_change(empty_now: bool) {
 }
 
 pub(in crate::fly) unsafe fn live_pin_drag(d: &mut PinDrag) {
-    let (w, h) = size(Kind::Start);
+    let (w, h) = card_room();
     match d.src {
         PinDragSrc::Top(from) => {
             let mut layout = lock_pins();
@@ -162,7 +163,7 @@ pub(in crate::fly) unsafe fn live_pin_drag(d: &mut PinDrag) {
         }
         PinDragSrc::Member { group, member } => {
             let scroll_row = OPEN_PIN_GROUP.get().map_or(0, |og| og.scroll_row);
-            let mut layout = lock_pins();
+            let mut layout = lock_groups();
             let member_count = match layout.items.get(group) {
                 Some(crate::start_pins::StartItem::Group { apps, .. }) => apps.len(),
                 _ => return,
@@ -177,7 +178,7 @@ pub(in crate::fly) unsafe fn live_pin_drag(d: &mut PinDrag) {
             }
             let mut to = None;
             for j in 0..member_count {
-                if let Some(mrc) = group_member_rect(card, j, scroll_row, vis_rows) {
+                if let Some(mrc) = group_member_rect(card, j, member_count, scroll_row, vis_rows) {
                     if pt_in_rect(mrc, d.cur.0, d.cur.1) {
                         to = Some(crate::start_pins::reorder_index(member, j, d.cur.0 - mrc.left, mrc.right - mrc.left));
                         break;
@@ -191,7 +192,7 @@ pub(in crate::fly) unsafe fn live_pin_drag(d: &mut PinDrag) {
             let now = std::time::Instant::now();
             let old_pos: Vec<(String, f32, f32)> = match layout.items.get(group) {
                 Some(crate::start_pins::StartItem::Group { apps, .. }) => apps.iter().enumerate().filter_map(|(j, path)| {
-                    let mrc = group_member_rect(card, j, scroll_row, vis_rows)?;
+                    let mrc = group_member_rect(card, j, member_count, scroll_row, vis_rows)?;
                     let key = group_member_glide_key(path);
                     let (gx, gy) = tile_glide_current(&key, now);
                     Some((key, mrc.left as f32 + gx, mrc.top as f32 + gy))
@@ -208,7 +209,7 @@ pub(in crate::fly) unsafe fn live_pin_drag(d: &mut PinDrag) {
                 seed_tile_glide(
                     &old_pos,
                     apps.iter().enumerate().filter(|&(j, _)| j != to).filter_map(|(j, path)| {
-                        let mrc = group_member_rect(card, j, scroll_row, vis_rows)?;
+                        let mrc = group_member_rect(card, j, member_count, scroll_row, vis_rows)?;
                         Some((group_member_glide_key(path), mrc.left, mrc.top))
                     }),
                     now,
@@ -223,7 +224,7 @@ pub(in crate::fly) fn pin_drop_preview(w: i32, d: PinDrag) -> Option<(usize, cra
     if !d.active {
         return None;
     }
-    let layout = lock_pins();
+    let layout = lock_groups();
     top_drop_hit(&layout, w, from, d.cur)
 }
 

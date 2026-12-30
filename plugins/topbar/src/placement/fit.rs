@@ -71,7 +71,7 @@ unsafe fn frontmost_zoomed(fg: HWND) -> HWND {
 pub(crate) unsafe fn keep_maximized_clear_of_bar(w: HWND) {
     let w = frontmost_zoomed(w);
     let candidate = || {
-        if w.is_null() {
+        if w.is_null() || menubar::title::lifted(w) {
             return None;
         }
         let mut mi: MONITORINFO = zeroed();

@@ -53,8 +53,10 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             return min_rect(lp as usize, hwnd) as isize; // HSHELL_GETMINRECT
         }
         // Without Explorer, nobody handles shell-level APPCOMMANDs (media keys, Calculator, Mail, etc., #572).
-        if wp == HSHELL_APPCOMMAND as usize && !EXPLORER_UP.load(Relaxed) {
-            return handle_appcommand(hwnd, appcommand_of(lp)) as isize;
+        if wp == HSHELL_APPCOMMAND as usize && !EXPLORER_UP.load(Relaxed) { return handle_appcommand(hwnd, appcommand_of(lp)) as isize; }
+        if wp == HSHELL_TASKMAN as usize && run::admin::in_front() {
+            PostMessageW(hwnd, WIN_START, 0, 0); // Win alone: our hook does not see it over an administrator's window
+            return 1;
         }
         let w = lp as HWND;
         match wp {
@@ -139,7 +141,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         WIN_PANEL => match wp {
             0x41 => { fly::toggle(fly::Kind::Quick); dim::wake(hwnd); }
             0x47 => open_game_bar(),
-            0x4E => { fly::toggle(fly::Kind::Cal); dim::wake(hwnd); }
+            0x4E => { if mac::bell_w() > 0 || menubar::on() && i18n::style::glass_cfg().bell { fly::toggle_notes() } else { fly::toggle(fly::Kind::Cal) } dim::wake(hwnd); }
             0x50 => fly::project(),
             _ => {}
         },
@@ -258,7 +260,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 SHAppBarMessage(ABM_REMOVE, &mut ab);
                 set_work_area(RECT { left: l, top: t, right: r, bottom: b }); // ours: give the strip back
             }
-            second::release(); paint::start_icon::release();
+            second::release(); paint::start_icon::release(); menubar::release();
             release_host(hwnd); touchpad::give_back(); system_theme::restore_at_exit();
             show_taskbar(OLD_STATE.get());
             forget_taskbar_state();
@@ -291,6 +293,7 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     if diff(Opt::StartRecent) && next[Opt::StartRecent as usize] == 0 { fly::clear_windows_recent(); }
     if diff(Opt::NoEmoji) && next[Opt::NoEmoji as usize] != 0 { emoji::close(); }
     if diff(Opt::NoDeviceBattery) { devbat::on_opt_change(next[Opt::NoDeviceBattery as usize] != 0); }
+    if diff(Opt::NetWidget) && next[Opt::NetWidget as usize] == 0 { menubar::speed::set_widget(0); } // off is off for the top bar's meter too
     if diff(Opt::CpuWidget) || diff(Opt::MemWidget) || diff(Opt::GpuWidget) || diff(Opt::VramWidget) || diff(Opt::NetWidget) || diff(Opt::CompactStats) { widgets::poll(); }
     if diff(Opt::AppIconPx) { reload_icons(); }
     let moved = barmon::apply(); // another monitor for the main bar

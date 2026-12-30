@@ -153,7 +153,7 @@ pub(crate) fn refresh_status() {
             hide_taskbar_if_shown();
         }
         let pop = should_pop_toasts(up, tray_vis, shell_exp, native_host, toast_mode_from_opt(opt(Opt::NoToasts)));
-        let mac_bell = mac_dock() && i18n::style::glass_cfg().bell;
+        let mac_bell = mac_dock() && (i18n::style::glass_cfg().bell || menubar::unread::wanted()); // the bell and the top bar count the list
         notif::set_pop_allowed(pop);
         if should_poll_notifs(pop, mac_bell) {
             notif_watch::ensure_started();
@@ -279,6 +279,7 @@ pub(crate) fn prune_eject_icons() {
         if removed {
             fly_refresh();
             InvalidateRect(BAR.load(Relaxed) as HWND, std::ptr::null(), 0);
+            menubar::invalidate();
         }
     }
 }

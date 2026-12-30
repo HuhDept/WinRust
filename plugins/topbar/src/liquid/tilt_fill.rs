@@ -156,6 +156,9 @@ thread_local! {
     static FRAME: std::cell::Cell<(isize, *mut u32, i32, i32)> = const { std::cell::Cell::new((0, null_mut(), 0, 0)) };
 }
 
+/// The frame of glass being painted: its DC, its pixels and their size.
+pub(super) fn framed() -> (isize, *mut u32, i32, i32) { FRAME.get() }
+
 /// While it lives, fills on `dc` go straight into `bits` (`w` x `h` BGRA pixels, the DIB selected into `dc`).
 pub(crate) struct Frame;
 

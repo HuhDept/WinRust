@@ -4,22 +4,13 @@ use super::*;
 /// The rows sit where rects() puts them, so clicks, keys and scrolling work as in the other styles.
 /// The Control Center on glass (the layout is described at QW).
 pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn Fn(Act) -> bool, [f_txt, f_small, f_glyph, f_gs, f_semi]: [HFONT; 5]) {
-    use crate::mac::{fill_round, wash};
+    use crate::mac::{glass_card, wash};
     let rs = rects(Kind::Quick);
     let at = |a: Act| rs.iter().find(|x| x.1 == a).map(|x| x.0);
     let (q, states, tiles) = { let _t = crate::liquid::Span::new("    q-state"); tile_faces() };
     let light = style().light();
-    let white = rgb(255, 255, 255);
     let soft = mix(pal().text, pal().dim, 0.45); // names under the round buttons, icons that do nothing
     let f_tiny = CreateFontW(-sc(11), 0, 0, 0, 500, 0, 0, 0, 1, 0, 0, 5, 0, wide(ui_face()).as_ptr());
-    // a round icon button: lit in the accent when on, a patch of lighter glass when off
-    let badge = |rc: RECT, on: bool, over: bool| {
-        if on {
-            fill(dc, rc, if over { mix(pal().accent, white, 0.1) } else { pal().accent }, rc.right - rc.left);
-        } else {
-            wash(dc, rc, if over { 0.2 } else { 0.12 }, (rc.right - rc.left) / 2);
-        }
-    };
 
     let drawn = tiles_drawn();
     let vis = visible_tiles();
@@ -58,9 +49,9 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
         };
         if p < 4 {
             let full = r(tl, tt, tl + tw, tt + th);
-            wash(dc, full, if up { 0.22 } else if over { 0.14 } else { 0.09 }, sc(20));
+            glass_card(dc, full, if up { 2.5 } else { over as i32 as f32 }, sc(20));
             let b = r(tl + 10, tt + 12, tl + 46, tt + 48);
-            badge(b, on, false);
+            drops::button(dc, i as i32, b, on, over);
             icon(b);
             let arrow = if up { None } else { more_rect(i as u8) };
             let right = tl + tw - if arrow.is_some() { 36 } else { 10 };
@@ -73,7 +64,7 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
                 text(dc, sub, r(tl + 54, tt + 30, right, tt + 47), pal().dim, DT_LEFT);
             }
             if let Some((mr, ma)) = arrow {
-                wash(dc, mr, if hot(ma) { 0.14 } else { 0.0 }, sc(15));
+                if hot(ma) { drops::mark(mr, sc(15)); }
                 SelectObject(dc, f_gs);
                 crate::status::themes::control(dc, "\u{E76C}", mr, if hot(ma) { icon_ink() } else { pal().dim }, DT_CENTER);
             }
@@ -83,7 +74,7 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
             if up {
                 wash(dc, RECT { left: b.left - sc(3), top: b.top - sc(3), right: b.right + sc(3), bottom: b.bottom + sc(3) }, 0.14, sc(25));
             }
-            badge(b, on, over);
+            drops::button(dc, i as i32, b, on, over);
             icon(b);
             if i == 7 {
                 if !up {
@@ -105,32 +96,25 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
         }
     }
 
-    // the sliders: a capsule that fills up to a white knob, the icon in a round button at its left
+    // the sliders: a line that fills up to the knob, the icon in a round button at its left
     let (vol, muted) = VOL.get();
-    let slider = |y: i32, rc: RECT, frac: f32, glyph: &str, ink: u32, press: Option<Act>| {
+    let slider = |y: i32, rc: RECT, frac: f32, glyph: &str, ink: u32, id: i32, press: Option<Act>| {
         let b = r(QM, y + 4, QM + 32, y + 36);
         if let Some(a) = press {
-            wash(dc, b, if hot(a) { 0.18 } else { 0.09 }, sc(16));
+            drops::button(dc, 100, b, false, hot(a));
         }
         SelectObject(dc, f_glyph);
         crate::status::themes::control(dc, glyph, b, ink, DT_CENTER);
-        let c = slider_capsule(Kind::Quick, rc);
-        let g = crate::slider::capsule_draw(c.left, c.top, c.right, c.bottom, frac);
-        wash(dc, c, 0.12, (g.kd / 2.0) as i32);
-        let (x, yy) = (c.left as f32, c.top as f32);
-        fill_round(dc, x, yy, g.fill_w, g.kd, g.kd / 2.0, if light { pal().accent } else { rgb(236, 237, 240) }, 1.0);
-        // the knob: white, with a faint dark ring that sets it off from the fill
-        fill_round(dc, g.knob_x - 1.0, yy - 1.0, g.kd + 2.0, g.kd + 2.0, g.kd / 2.0 + 1.0, rgb(0, 0, 0), 0.16);
-        fill_round(dc, g.knob_x, yy, g.kd, g.kd, g.kd / 2.0, white, 1.0);
+        drops::slider(dc, id, slider_capsule(Kind::Quick, rc), frac, DRAG.get() as i32 == id);
     };
     let mut y = sl_top();
     let b = BRIGHT.get();
     if b >= 0 {
         if let Some(rc) = at(Act::BrightSlide) {
-            slider(y, rc, b as f32 / 100.0, "\u{E706}", soft, None);
+            slider(y, rc, b as f32 / 100.0, "\u{E706}", soft, 2, None);
         }
         if let Some(br) = at(Act::BrightPanel) {
-            wash(dc, br, if hot(Act::BrightPanel) { 0.18 } else { 0.09 }, sc(16));
+            drops::button(dc, 103, br, false, hot(Act::BrightPanel));
             SelectObject(dc, f_glyph);
             crate::status::themes::control(dc, "\u{E7F4}", br, pal().text, DT_CENTER);
         }
@@ -138,17 +122,17 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
     }
     if let Some(rc) = at(Act::VolSlide) {
         let vpct = crate::slider::shown_volume((vol, muted));
-        slider(y, rc, vpct as f32 / 100.0, if muted || vol == 0 { "\u{E74F}" } else { "\u{E767}" }, if muted { BAD } else { icon_ink() }, Some(Act::Mute));
+        slider(y, rc, vpct as f32 / 100.0, if muted || vol == 0 { "\u{E74F}" } else { "\u{E767}" }, if muted { BAD } else { icon_ink() }, 1, Some(Act::Mute));
     }
     if let Some(mr) = at(Act::Mixer) {
-        wash(dc, mr, if hot(Act::Mixer) { 0.18 } else { 0.09 }, sc(16));
+        drops::button(dc, 102, mr, false, hot(Act::Mixer));
         SelectObject(dc, f_glyph);
         let mixer = if winrust_common::style::icon_face() == "Segoe Fluent Icons" { "\u{F4C3}" } else { "\u{E9E9}" };
         crate::status::themes::control(dc, mixer, mr, pal().text, DT_CENTER);
     }
     // where the sound goes: the device's name in a capsule, a click lists the others to switch to
     if let Some(row) = at(Act::Outputs) {
-        wash(dc, row, if hot(Act::Outputs) { 0.17 } else { 0.08 }, (row.bottom - row.top) / 2);
+        glass_card(dc, row, hot(Act::Outputs) as i32 as f32, (row.bottom - row.top) / 2);
         SelectObject(dc, f_gs);
         crate::status::themes::control(dc, "\u{E7F5}", RECT { right: row.left + sc(38), ..row }, soft, DT_CENTER);
         SelectObject(dc, f_small);
@@ -162,7 +146,7 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
 
     // the player: what plays now, previous / play or pause / next
     let mc = media_card(w);
-    wash(dc, mc, 0.09, sc(20));
+    glass_card(dc, mc, 0.0, sc(20));
     let m = crate::quick::MEDIA.lock().unwrap().clone();
     let tr = RECT { left: mc.left + sc(16), top: mc.top + sc(11), right: mc.right - sc(12 + 40 * 3 + 6), bottom: mc.top + sc(31) };
     match &m {
@@ -183,7 +167,7 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
     for (rc, a) in rs.iter().filter(|(_, a)| matches!(a, Act::Media(_))) {
         let Act::Media(j) = *a else { continue };
         if m.is_some() && hot(*a) {
-            wash(dc, *rc, 0.16, (rc.right - rc.left) / 2);
+            drops::mark(*rc, (rc.right - rc.left) / 2);
         }
         let glyph = match j { 0 => "\u{E892}", 2 => "\u{E893}", _ if m.as_ref().is_some_and(|m| m.playing) => "\u{E769}", _ => "\u{E768}" };
         crate::status::themes::control(dc, glyph, *rc, if m.is_some() { icon_ink() } else { mix(pal().dim, pal().bg, 0.35) }, DT_CENTER);
@@ -193,14 +177,14 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
     let (pct, ac) = BAT.get();
     if pct >= 0 {
         let pill = r(QM, h - QM - 36, QM + 94, h - QM);
-        wash(dc, pill, 0.09, sc(18));
+        glass_card(dc, pill, 0.0, sc(18));
         SelectObject(dc, f_glyph);
         crate::status::themes::control(dc, if ac { "\u{E83E}" } else { "\u{E83F}" }, r(QM + 10, h - QM - 36, QM + 38, h - QM), battery_color(pct, ac, SAVER.load(Relaxed), icon_ink()), DT_CENTER);
         SelectObject(dc, f_semi);
         text(dc, &format!("{pct}%"), r(QM + 44, h - QM - 36, QM + 90, h - QM), pal().text, DT_LEFT);
     }
     if let Some(gear) = at(Act::Settings("ms-settings:")) {
-        wash(dc, gear, if hot(Act::Settings("ms-settings:")) { 0.18 } else { 0.09 }, sc(18));
+        glass_card(dc, gear, hot(Act::Settings("ms-settings:")) as i32 as f32, sc(18));
         SelectObject(dc, f_glyph);
         crate::status::themes::control(dc, "\u{E713}", gear, icon_ink(), DT_CENTER);
     }

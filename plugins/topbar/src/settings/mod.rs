@@ -114,6 +114,7 @@ mod reset;
 mod rows;
 mod rows_bar;
 mod rows_extra;
+mod rows_menu_bar;
 mod rows_look;
 mod screenshots;
 mod scroll;

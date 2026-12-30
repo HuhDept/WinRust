@@ -3,14 +3,14 @@ use super::{busy, cpu_times, mem_load};
 use std::sync::Mutex;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum NetUnit {
+pub(crate) enum NetUnit {
     Auto,
     MegaBytes,
     MegaBits,
 }
 
 impl NetUnit {
-    pub(super) fn from_opt(v: u32) -> Self {
+    pub(crate) fn from_opt(v: u32) -> Self {
         match v {
             2 => Self::MegaBytes,
             3 => Self::MegaBits,
@@ -20,7 +20,7 @@ impl NetUnit {
 }
 
 /// Format a transfer rate (bytes/sec) in the chosen unit, keeping width bounded for `sample`.
-pub(super) fn format_rate(bytes: u64, unit: NetUnit) -> String {
+pub(crate) fn format_rate(bytes: u64, unit: NetUnit) -> String {
     let b = bytes as f64;
     match unit {
         NetUnit::Auto => {
@@ -42,11 +42,11 @@ pub(super) fn format_rate(bytes: u64, unit: NetUnit) -> String {
     }
 }
 
-pub(super) type Octets = (std::time::Instant, u64, u64); // when, bytes in, bytes out
-pub(super) type Rates = Option<(Octets, Option<(u64, u64)>)>; // a reader's last octets and the rates (in, out) it showed with them
+pub(crate) type Octets = (std::time::Instant, u64, u64); // when, bytes in, bytes out
+pub(crate) type Rates = Option<(Octets, Option<(u64, u64)>)>; // a reader's last octets and the rates (in, out) it showed with them
 
 /// The last octets. Windows takes 20 to 35 ms to list the adapters: a worker does it, and this asks it for the next ones.
-pub(super) fn net_octets() -> Option<Octets> {
+pub(crate) fn net_octets() -> Option<Octets> {
     static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     static LAST: Mutex<Option<Octets>> = Mutex::new(None);
     crate::shared::spawn_one(&BUSY, || {
@@ -57,7 +57,7 @@ pub(super) fn net_octets() -> Option<Octets> {
 }
 
 /// Bytes a second since the reader's last look; None until there were two. No newer octets yet: the same rates again.
-pub(super) fn rates(last: &mut Rates, now: Option<Octets>) -> Option<(u64, u64)> {
+pub(crate) fn rates(last: &mut Rates, now: Option<Octets>) -> Option<(u64, u64)> {
     let (t, rx, tx) = now?;
     match *last {
         Some(((t0, r0, x0), _)) if t > t0 => {
@@ -70,23 +70,44 @@ pub(super) fn rates(last: &mut Rates, now: Option<Octets>) -> Option<(u64, u64)>
     last.and_then(|l| l.1)
 }
 
-/// Bytes received and sent by the physical adapters that are up (virtual ones would count the same traffic twice).
+/// What came and went since the last look at `now` (adapter, bytes in, bytes out), added to `sum`. An adapter that comes up
+/// brings the bytes of days with it: it counts from then on.
+fn grow(seen: &mut Vec<(u64, u64, u64)>, sum: &mut (u64, u64), now: Vec<(u64, u64, u64)>) {
+    if !seen.is_empty() {
+        for &(id, rx, tx) in &now {
+            if let Some(&(_, r0, t0)) = seen.iter().find(|s| s.0 == id) {
+                *sum = (sum.0 + rx.saturating_sub(r0), sum.1 + tx.saturating_sub(t0));
+            }
+        }
+    }
+    *seen = now;
+}
+
+/// Bytes received and sent since the bar started by the physical adapters that are up (virtual ones would count the same
+/// traffic twice).
 fn read_octets() -> (u64, u64) {
     use windows_sys::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2};
     let mut t: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
-    let (mut rx, mut tx) = (0u64, 0u64);
+    static SEEN: Mutex<(Vec<(u64, u64, u64)>, (u64, u64))> = Mutex::new((Vec::new(), (0, 0)));
+    let mut s = SEEN.lock().unwrap();
+    let (seen, sum) = &mut *s;
     unsafe {
         if GetIfTable2(&mut t) != 0 || t.is_null() {
-            return (0, 0);
+            return *sum;
         }
         let rows = std::slice::from_raw_parts((*t).Table.as_ptr(), (*t).NumEntries as usize);
-        for r in rows.iter().filter(|r| r.OperStatus == 1 && r.InterfaceAndOperStatusFlags._bitfield & 1 != 0) {
-            rx += r.InOctets;
-            tx += r.OutOctets;
-        }
+        let up = rows.iter().filter(|r| r.OperStatus == 1 && r.InterfaceAndOperStatusFlags._bitfield & 1 != 0);
+        grow(seen, sum, up.map(|r| (r.InterfaceLuid.Value, r.InOctets, r.OutOctets)).collect());
         FreeMibTable(t as _);
     }
-    (rx, tx)
+    *sum
+}
+
+#[test]
+fn an_adapter_that_comes_up_is_no_traffic() {
+    let (mut seen, mut sum) = (Vec::new(), (0, 0));
+    for now in [vec![(1, 9000, 500)], vec![(1, 9100, 510)], vec![], vec![(1, 9200, 520), (2, 1 << 40, 7)], vec![(1, 9250, 520), (2, (1 << 40) + 5, 8)]] { grow(&mut seen, &mut sum, now); }
+    assert_eq!(sum, (155, 11));
 }
 
 #[test]

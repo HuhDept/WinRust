@@ -9,7 +9,7 @@ pub(in crate::fly) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i3
     if d.active {
         ReleaseCapture();
     }
-    let (w, h) = size(Kind::Start);
+    let (w, h) = card_room();
     if !d.active {
         match d.src {
             PinDragSrc::Top(idx) => {
@@ -18,13 +18,12 @@ pub(in crate::fly) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i3
                 }
             }
             PinDragSrc::Member { group, member } => {
-                let path = lock_pins().items.get(group).and_then(|it| match it {
+                let path = lock_groups().items.get(group).and_then(|it| match it {
                     crate::start_pins::StartItem::Group { apps, .. } => apps.get(member).cloned(),
                     _ => None,
                 });
                 if let Some(path) = path {
-                    launch_path(&path);
-                    return;
+                    return choose_member(&path);
                 }
             }
         }
@@ -86,7 +85,7 @@ pub(in crate::fly) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i3
         }
         PinDragSrc::Member { group, member } => {
             let scroll_row = OPEN_PIN_GROUP.get().map_or(0, |og| og.scroll_row);
-            let member_count = match lock_pins().items.get(group) {
+            let member_count = match lock_groups().items.get(group) {
                 Some(crate::start_pins::StartItem::Group { apps, .. }) => apps.len(),
                 _ => 0,
             };
@@ -98,7 +97,7 @@ pub(in crate::fly) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i3
             if pt_in_rect(card, x, y) {
                 let mut to = None;
                 for j in 0..member_count {
-                    if let Some(mrc) = group_member_rect(card, j, scroll_row, vis_rows) {
+                    if let Some(mrc) = group_member_rect(card, j, member_count, scroll_row, vis_rows) {
                         if pt_in_rect(mrc, x, y) {
                             to = Some(crate::start_pins::reorder_index(member, j, x - mrc.left, mrc.right - mrc.left));
                             break;
@@ -106,10 +105,10 @@ pub(in crate::fly) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i3
                     }
                 }
                 let to = to.unwrap_or(member_count - 1);
-                let mut layout = lock_pins();
+                let mut layout = lock_groups();
                 let old_pos: Vec<(String, f32, f32)> = match layout.items.get(group) {
                     Some(crate::start_pins::StartItem::Group { apps, .. }) => apps.iter().enumerate().filter_map(|(j, path)| {
-                        let mrc = group_member_rect(card, j, scroll_row, vis_rows)?;
+                        let mrc = group_member_rect(card, j, member_count, scroll_row, vis_rows)?;
                         let key = group_member_glide_key(path);
                         if j == member {
                             Some((key, (x - (mrc.right - mrc.left) / 2) as f32, (y - sc(PIN_H) / 2) as f32))
@@ -125,24 +124,26 @@ pub(in crate::fly) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i3
                     seed_tile_glide(
                         &old_pos,
                         apps.iter().enumerate().filter_map(|(j, path)| {
-                            let mrc = group_member_rect(card, j, scroll_row, vis_rows)?;
+                            let mrc = group_member_rect(card, j, member_count, scroll_row, vis_rows)?;
                             Some((group_member_glide_key(path), mrc.left, mrc.top))
                         }),
                         now,
                     );
                 }
                 if changed || d.dirty {
-                    save_pins(&layout);
+                    save_groups(&layout);
                 }
             } else {
                 let dissolved = {
-                    let mut layout = lock_pins();
+                    let mut layout = lock_groups();
                     if layout.ungroup_item(group, member, None) || d.dirty {
-                        save_pins(&layout);
+                        save_groups(&layout);
                     }
                     !matches!(layout.items.get(group), Some(crate::start_pins::StartItem::Group { .. }))
                 };
-                if dissolved {
+                if is_on() {
+                    close(); // the dock has the app now
+                } else if dissolved {
                     close_pin_group(hw, false);
                 }
             }

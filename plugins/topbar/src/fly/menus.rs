@@ -104,6 +104,7 @@ pub fn mark_menu(on: usize) {
 }
 
 pub(super) fn pick_menu(i: usize) {
+    if MITEMS.with_borrow(|m| m.get(i).is_some_and(|it| it.off)) { return; }
     let pick = MPICK.take();
     PICK_BAR.set(unsafe { second_bar() });
     close();
@@ -136,9 +137,7 @@ pub(super) fn close_box(w: i32, t: i32, b: i32) -> RECT {
 pub fn menu_keys(keys: Vec<&'static str>) {
     // shown after the name: the letters were there but nothing told which (#321)
     MITEMS.with_borrow_mut(|items| {
-        for (it, k) in items.iter_mut().zip(&keys).filter(|(_, k)| !k.is_empty()) {
-            it.label += &format!(" ({})", k.to_uppercase());
-        }
+        for (it, k) in items.iter_mut().zip(&keys).filter(|(_, k)| !k.is_empty()) { it.label += &format!(" ({})", k.to_uppercase()); }
     });
     MKEYS.set((String::new(), keys));
 }
@@ -223,12 +222,8 @@ pub fn context_menu(x: i32) {
     }
     for (i, sep) in crate::barmenu::shown(&crate::barmenu::order(), available) {
         let mut it = MItem::new(bar_menu_label(i, op));
-        if matches!(i, B::Lock) {
-            it = it.on(crate::arrange::locked());
-        }
-        if sep {
-            it = it.sep();
-        }
+        if matches!(i, B::Lock) { it = it.on(crate::arrange::locked()); }
+        if sep { it = it.sep(); }
         if crate::opt(Opt::NoMenuHints) == 0 {
             if matches!(i, B::WinSettings) {
                 // this row follows the configurable shell.open_settings binding, so it always agrees with the shortcut
@@ -241,15 +236,13 @@ pub fn context_menu(x: i32) {
                 it = it.hint(bar_menu_hint(i));
             }
         }
-        if matches!(i, B::CloseBar) {
-            it = it.danger();
-        }
+        if matches!(i, B::CloseBar) { it = it.danger(); }
         items.push(it);
         ids.push(Some(i));
     }
-    let look = desktop::Look::load(&ids);
+    let look = (!crate::mac()).then(|| desktop::Look::load(&ids)); // Oxid: the glass of its other menus
     widen_next_menu(48);
-    show_menu(x, None, items, Some(look), move |i| unsafe {
+    show_menu(x, None, items, look, move |i| unsafe {
         let choice = ids.get(i).copied().flatten();
         // The isolated preview can show the confirmation, but never perform a command.
         if PREVIEW.load(Relaxed) && choice != Some(B::CloseBar) { return; }
@@ -275,16 +268,18 @@ pub fn context_menu(x: i32) {
                 i18n::style::set_bar_opacity(steps[next]);
                 crate::settings::relook(false);
             }
-            Some(B::Oxid) => {
-                let glass = std::env::current_exe().ok().map(|p| p.with_file_name("oxid-settings.exe")).filter(|p| p.exists());
-                if let Some(exe) = glass.as_ref() {
-                    let _ = winrust_common::launch::executable_args(exe, &[]); // as the session user when the bar runs elevated
-                }
-            }
+            Some(B::Oxid) => open_oxid(),
             Some(B::Purge) => crate::open_purge(),
             Some(B::CloseBar) => crate::close_bar(), // quits the bar, brings the Windows taskbar back
         }
     });
+}
+
+/// Oxid's own settings, a program beside the bar.
+pub(crate) unsafe fn open_oxid() {
+    if let Some(exe) = std::env::current_exe().ok().map(|p| p.with_file_name("oxid-settings.exe")).filter(|p| p.exists()) {
+        let _ = winrust_common::launch::executable_args(&exe, &[]); // as the session user when the bar runs elevated
+    }
 }
 
 pub(crate) fn admin_label() -> &'static str {
@@ -293,7 +288,7 @@ pub(crate) fn admin_label() -> &'static str {
 
 
 mod actions;
-pub(in crate::fly) use actions::{app_menu, app_menu_of, app_menu_path, menu_back_rect, output_title, run_menu_back, safe_admin_target};
+pub(in crate::fly) use actions::{app_menu, app_menu_of, app_menu_path, location_label, menu_back_rect, output_title, pin_label, run_menu_back, safe_admin_target};
 pub(crate) use actions::{output_menu, speaker_menu};
 #[cfg(test)]
 pub(in crate::fly) use actions::{menu_back, output_items};

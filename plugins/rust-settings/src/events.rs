@@ -139,7 +139,7 @@ pub(crate) unsafe fn cancel_night_drag(hwnd: HWND) {
 pub(crate) unsafe fn on_capture_lost(hwnd: HWND) -> LRESULT {
     winrust_common::night_light::end_drag();
     let held = APP.with_borrow_mut(|a| [a.drag.take().is_some(), a.thumb.take().is_some(), a.arr.take().is_some()].contains(&true));
-    if held {
+    if hold::lost() || held {
         unsafe { InvalidateRect(hwnd, null(), 0) };
     }
     0
@@ -149,6 +149,7 @@ pub(crate) unsafe fn on_capture_lost(hwnd: HWND) -> LRESULT {
 pub(crate) unsafe fn on_lbuttonup(hwnd: HWND) -> LRESULT {
     winrust_common::night_light::end_drag();
     unsafe {
+        if hold::release(hwnd) { return 0; }
         let dropped = APP.with_borrow_mut(|a| {
             (a.drag, a.thumb) = (None, None);
             a.arr.take().map(|d| (d, a.layout.clone()))

@@ -118,6 +118,13 @@ pub(crate) fn apply_glass_opt(cfg: &mut i18n::style::GlassCfg, o: Opt, v: u32, s
             cfg.store = next;
             true
         }
+        // the dock's icons: the size chosen last, here or in Oxid's settings (0: as the general icon size has them)
+        Opt::AppIconPx => {
+            let next = if v == 0 { 0 } else { v.clamp(20, 44) as u8 };
+            std::mem::replace(&mut cfg.icon, next) != next
+        }
+        // the running-app mark is a dot on the dock, or none
+        Opt::IndicatorStyle => std::mem::replace(&mut cfg.dots, v != 3) != (v != 3),
         _ => false,
     }
 }
@@ -125,7 +132,7 @@ pub(crate) fn apply_glass_opt(cfg: &mut i18n::style::GlassCfg, o: Opt, v: u32, s
 /// Mirrors `Opt::*` updates into `glass.txt` when the active style reads those fields from `GlassCfg`.
 pub(crate) fn sync_glass_opt(o: Opt, v: u32) {
     let active = match o {
-        Opt::NoSearch | Opt::SearchPill | Opt::NoTaskView => mac_dock(),
+        Opt::NoSearch | Opt::SearchPill | Opt::NoTaskView | Opt::AppIconPx | Opt::IndicatorStyle => mac_dock(),
         Opt::NoStore => mac(),
         _ => false,
     };
@@ -137,7 +144,7 @@ pub(crate) fn sync_glass_opt(o: Opt, v: u32) {
 }
 
 pub(crate) fn sync_glass_diffs(old: &[u32; OPTS.len()], next: &[u32; OPTS.len()]) {
-    for o in [Opt::NoSearch, Opt::SearchPill, Opt::NoTaskView, Opt::NoStore] {
+    for o in [Opt::NoSearch, Opt::SearchPill, Opt::NoTaskView, Opt::NoStore, Opt::AppIconPx, Opt::IndicatorStyle] {
         let i = o as usize;
         if old[i] != next[i] { sync_glass_opt(o, next[i]); }
     }
@@ -182,6 +189,10 @@ mod tests {
     #[test]
     fn glass_opt_syncs_search_taskview_and_store() {
         let mut cfg = i18n::style::GLASS_DEFAULT;
+        // Pin the fields this test toggles so it checks apply_glass_opt, not whatever GLASS_DEFAULT happens to be.
+        cfg.search = 1;
+        cfg.taskview = true;
+        cfg.store = false;
         assert!(apply_glass_opt(&mut cfg, Opt::NoSearch, 1, false, false));
         assert_eq!(cfg.search, 0);
         assert!(!apply_glass_opt(&mut cfg, Opt::NoSearch, 1, false, false));
@@ -195,5 +206,22 @@ mod tests {
         assert!(!cfg.taskview);
         assert!(apply_glass_opt(&mut cfg, Opt::NoStore, 0, false, false));
         assert!(cfg.store);
+    }
+
+    #[test]
+    fn icon_size_and_running_mark_reach_the_dock() {
+        let mut cfg = i18n::style::GLASS_DEFAULT;
+        assert!(apply_glass_opt(&mut cfg, Opt::AppIconPx, 32, false, false));
+        assert_eq!(cfg.icon, 32);
+        assert!(!apply_glass_opt(&mut cfg, Opt::AppIconPx, 32, false, false));
+        assert!(apply_glass_opt(&mut cfg, Opt::AppIconPx, 16, false, false));
+        assert_eq!(cfg.icon, 20); // the smallest a dock has
+        assert!(apply_glass_opt(&mut cfg, Opt::AppIconPx, 0, false, false));
+        assert_eq!(cfg.icon, 0);
+        cfg.dots = true;
+        assert!(apply_glass_opt(&mut cfg, Opt::IndicatorStyle, 3, false, false));
+        assert!(!cfg.dots);
+        assert!(apply_glass_opt(&mut cfg, Opt::IndicatorStyle, 1, false, false));
+        assert!(cfg.dots);
     }
 }

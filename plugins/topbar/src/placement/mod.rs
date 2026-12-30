@@ -74,6 +74,7 @@ pub(super) unsafe fn place(hwnd: HWND) {
         SetWindowPos(hwnd, HWND_TOPMOST, x, bar_y(), w, bar_h(), SWP_NOACTIVATE | SWP_NOZORDER);
     }
     InvalidateRect(hwnd, null(), 0);
+    menubar::sync();
     second::sync();
     if old != mon || old_own != (own[0], own[1], own[2], own[3]) {
         tray::appbar::notify_all();
@@ -84,12 +85,14 @@ pub(super) unsafe fn place(hwnd: HWND) {
 unsafe fn legacy_appbar(hwnd: HWND, mon: [i32; 4], edge: workarea::Edge, strip: i32) -> [i32; 4] {
     let r = explorer_appbar::edge_rect(mon, edge, strip);
     let mut ab = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: hwnd, uEdge: explorer_appbar::edge_code(edge), rc: RECT { left: r[0], top: r[1], right: r[2], bottom: r[3] }, ..zeroed() };
-    SHAppBarMessage(ABM_QUERYPOS, &mut ab);
+    taskbar_busy::ask_appbar(ABM_QUERYPOS, &mut ab);
     let c = explorer_appbar::clamp_queried_rect(mon, edge, strip, [ab.rc.left, ab.rc.top, ab.rc.right, ab.rc.bottom]);
     ab.rc = RECT { left: c[0], top: c[1], right: c[2], bottom: c[3] };
     let ab_key = (ab.uEdge, c[0], c[1], c[2], c[3]);
-    if LAST_APPBAR.replace(ab_key) != ab_key { SHAppBarMessage(ABM_SETPOS, &mut ab); }
-    explorer_appbar::work_excluding_bar(mon, edge, c)
+    if LAST_APPBAR.replace(ab_key) != ab_key { taskbar_busy::ask_appbar(ABM_SETPOS, &mut ab); }
+    let w = explorer_appbar::work_excluding_bar(mon, edge, c);
+    let w = menubar::below(RECT { left: w[0], top: w[1], right: w[2], bottom: w[3] }, mon[1]);
+    [w.left, w.top, w.right, w.bottom]
 }
 
 /// Base work area on `mon` with only WinRust's own bar strip subtracted (before third-party AppBars).
@@ -206,6 +209,7 @@ unsafe fn main_work_pair() -> Option<([i32; 4], [i32; 4])> {
 
 /// Explorer and display changes can reset the work area after the bar has already claimed its edge.
 pub(super) unsafe fn work_area_drifted() -> bool {
+    if menubar::title::moving() { return false; }
     if cached_work(BAR_WORK.get()).is_none() { return false; }
     second::drifted(main_work_pair()) // and every other monitor: a fullscreen app can reset one without touching the bar's (#601)
 }

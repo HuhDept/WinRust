@@ -79,6 +79,7 @@ pub(crate) fn overlay() {
     let policy = DesktopPolicy::new(replace_on(), reg::get_dword(r"HKCU\Software\rs-shell", "NativeDesktop") == Some(1));
     let replace = policy.replace;
     log(&format!("overlay start (replace explorer: {replace}, native desktop: {})", !policy.custom_desktop));
+    winrust_common::startlog::mark("shell", "begin beside Explorer");
     if !policy.custom_desktop && winrust_common::proc::shell_explorers().is_empty() {
         start_native_explorer();
     }
@@ -98,7 +99,7 @@ pub(crate) fn overlay() {
     // fails once the shell is gone. A second copy exits at once (one hook per session).
     let hk = find_exe("reshell.exe");
     if hk.exists() { log(&format!("reshell spawn -> {:?}", quiet(&hk).spawn().map(|_| ()))); }
-    let _ = wp.join(); // the BMP conversion (only on a fresh install or a new wallpaper) finishes before the desktop paints it
+    if !winrust_common::wallpaper::made() { let _ = wp.join(); } // the desktop paints this BMP: only a new one is waited for
     let desktop = find_explorer_exe().unwrap_or_else(|| dir().join("rust-explorer.exe"));
     let up = || !desktop_window().is_null();
     if policy.custom_desktop && desktop.exists() && !up() {
@@ -107,25 +108,26 @@ pub(crate) fn overlay() {
     }
     if replace {
         // Explorer is being replaced: this thread watches, the main one owns Win+D / Win+E
-        thread::spawn(move || overlay_watch(policy, desktop, up));
+        thread::spawn(move || overlay_watch(policy, desktop, up, false));
         hotkey_loop();
     } else {
-        overlay_watch(policy, desktop, up);
+        overlay_watch(policy, desktop, up, false);
     }
 }
 
 /// Keeps topbar and the desktop alive. With `replace` it also ends the shell Explorer once both are up, and gives it back
 /// (so the user is never left without a shell) if the bar will not stay up.
-fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool) {
+/// `shell`: Windows started us instead of Explorer, so there is none to end and `run_shell` starts the user's programs.
+pub(crate) fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool, shell: bool) {
     let replace = policy.replace;
     let mut native_retry = Instant::now();
-    let (mut misses, mut dmiss, mut killed) = (0, 0, false);
+    let (mut misses, mut dmiss, mut killed) = (0, 0, shell);
     let mut missing = None; // since when the bar has no window
     let mut handoff = Handoff::default();
     let mut runtime_check: Option<Instant> = None;
     let began = Instant::now();
     let (mut bar, mut desk, mut desk_rest) = (Restarts::new(began), Restarts::new(began), began); // desk_rest: no desktop is started before
-    let (mut list, expected) = if replace {
+    let (mut list, expected) = if replace && !shell {
         let list = autostart();
         let (expected, untracked) = expected_autostart(&list);
         log(&format!("autostart to watch: {} exe(s) {:?}, {} other entr(ies)", expected.len(), expected, untracked));
@@ -133,12 +135,13 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
     } else {
         (Vec::new(), Vec::new())
     };
-    let mut pending = if replace && !session_value(AUTOSTART_DONE) { store::enabled() } else { vec![] };
+    let mut pending = if replace && !shell && !session_value(AUTOSTART_DONE) { store::enabled() } else { vec![] };
     let mut seen_procs = std::collections::HashSet::new();
     loop {
         // Poll every second until the handoff so the bar and the desktop only need ~3 s of stable checks before
         // Explorer is ended; after that the slower 3 s watch is enough.
         thread::sleep(if replace && !killed { Duration::from_secs(1) } else { Duration::from_secs(3) });
+        if shell { crate::shell::park_minimized(); }
         schedule::apply(); // turns Night Light on and off at the user's times while the session runs
         if !policy.custom_desktop && native_retry.elapsed() >= Duration::from_secs(15) {
             native_retry = Instant::now();

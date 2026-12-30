@@ -237,6 +237,14 @@ pub(crate) fn current_edge() -> workarea::Edge {
     }
 }
 
+/// The screen edge the bar `w` stands on: the top bar of the Oxid style is not on the bars' own edge.
+pub(crate) fn edge_of(w: HWND) -> workarea::Edge {
+    if crate::menubar::window() == Some(w) { workarea::Edge::Top } else { current_edge() }
+}
+
+pub(crate) use dock::glass_bar;
+pub(crate) use wnd::drop_frame;
+
 pub(crate) mod clock_width;
 mod draw;
 mod fades;

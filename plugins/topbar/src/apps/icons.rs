@@ -42,13 +42,13 @@ pub(crate) unsafe fn lnk_icon(lnk: &[u16], target: &str) -> HICON {
     if !ic.is_null() {
         return ic;
     }
-    let ic = item_icon(&resolve_cmd(&wstr_of(lnk)), icon_px());
+    let ic = bar_icon(&resolve_cmd(&wstr_of(lnk)));
     if !ic.is_null() {
         return ic;
     }
     let mut icon: HICON = null_mut();
     if !target.is_empty() {
-        let ic = item_icon(target, icon_px());
+        let ic = bar_icon(target);
         if !ic.is_null() {
             return ic;
         }
@@ -71,7 +71,7 @@ pub(super) unsafe fn msix_exe_icon(exe: &str, known: impl FnOnce() -> String) ->
     let names = if known.trim().to_lowercase().starts_with(&format!("{family}!")) { vec![] } else { exe_names(exe) };
     let list = || fly::apps_folder();
     let Some(id) = APP_IDS.with(|ids| family_app_id(ids, &family, &known, &names, list)) else { return null_mut() };
-    item_icon(&format!(r"shell:AppsFolder\{id}"), icon_px())
+    bar_icon(&format!(r"shell:AppsFolder\{id}"))
 }
 
 /// The Apps folder listing, (display name, app id), shared by the icon loads of one `reload_icons` pass: None outside
@@ -120,6 +120,11 @@ pub(super) fn with_app_ids<R>(ids: &AppIds, f: impl FnOnce() -> R) -> R {
     }
     let _end = End(ids, outer);
     f()
+}
+
+/// `item_icon` for a button of the bar: at the size it is drawn at, on the dock as large as there is one.
+pub(super) unsafe fn bar_icon(path: &str) -> HICON {
+    if mac_dock() { mac::dock_icon(path) } else { item_icon(path, icon_px()) }
 }
 
 /// Size app icons are drawn at. Icons are loaded at exactly this size:

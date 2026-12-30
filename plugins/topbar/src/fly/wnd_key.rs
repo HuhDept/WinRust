@@ -70,6 +70,9 @@ fn an_emoji_is_typed_in_two_halves() {
 }
 
 pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind) -> LRESULT {
+    if k == Kind::Start && start::ctx::key(hw, msg, wp as u16) {
+        return 0;
+    }
     match msg {
         WM_KEYDOWN if wp as u16 == VK_ESCAPE => {
             if k == Kind::Cal && quick_time::dismiss() {
@@ -77,6 +80,9 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
             } else if k == Kind::Cal && cal_reminders_on() && REM_TEXT.with_borrow(|t| !t.is_empty()) {
                 REM_TEXT.set(String::new()); // Esc clears the field first, the next one closes
                 REM_PAST.set(false);
+            } else if k == Kind::Group && GROUP_RENAME.with_borrow(|r| r.is_some()) {
+                cancel_group_rename(hw); // Esc gives the old name back, the next one closes
+            } else if k == Kind::Start && start::launch_drag::cancel(true) {
             } else if k == Kind::Start && OPEN_PIN_GROUP.get().is_some() {
                 close_pin_group(hw, false); // Esc closes the group pop-up (and cancels any rename)
             } else if k == Kind::Start && POWER_MENU.get() {
@@ -114,7 +120,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
             InvalidateRect(hw, null(), 0);
             repaint_bar();
         }
-        WM_KEYDOWN if k == Kind::Cal && cal_keys::press(hw, wp as u16) => {}
+        WM_KEYDOWN if k == Kind::Cal && !notes_only() && cal_keys::press(hw, wp as u16) => {}
         WM_KEYDOWN if k == Kind::Volume => {
             if let Some(delta) = draw::volume_key_delta(wp as u16) {
                 add_volume(delta);
@@ -126,12 +132,13 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                 repaint_bar();
             }
         }
-        WM_KEYDOWN if k == Kind::Start && GROUP_RENAME.with_borrow(|r| r.is_some()) => {
+        WM_KEYDOWN if matches!(k, Kind::Start | Kind::Group) && GROUP_RENAME.with_borrow(|r| r.is_some()) => {
             if handle_group_rename_key(hw, wp) {
                 InvalidateRect(hw, null(), 0);
             }
         }
-        WM_KEYDOWN if k == Kind::Start && !crate::start_mac() && OPEN_PIN_GROUP.get().is_some() && matches!(wp as u16, VK_DOWN | VK_UP | VK_LEFT | VK_RIGHT) => {
+        WM_KEYDOWN if matches!(k, Kind::Start | Kind::Group) && OPEN_PIN_GROUP.get().is_some() && matches!(wp as u16, VK_DOWN | VK_UP | VK_LEFT | VK_RIGHT) => {
+            CHOSEN.set(true); // the card on glass shows the chosen one from then on
             if move_pin_group_sel(wp) {
                 InvalidateRect(hw, null(), 0);
             }
@@ -153,22 +160,18 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                 InvalidateRect(hw, null(), 0);
             }
         }
-        WM_KEYDOWN if k == Kind::Start && crate::start_mac() && (wp == VK_DOWN as usize || wp == VK_UP as usize || grid() && (wp == VK_LEFT as usize || wp == VK_RIGHT as usize)) => {
-            // arrows move the row (the tile) Enter opens; the list scrolls to keep it in view
+        WM_KEYDOWN if k == Kind::Start && grid() && matches!(wp as u16, VK_DOWN | VK_UP | VK_LEFT | VK_RIGHT) => {
+            start::launchpad::key(wp as u16);
+            InvalidateRect(hw, null(), 0);
+        }
+        WM_KEYDOWN if k == Kind::Start && crate::start_mac() && (wp == VK_DOWN as usize || wp == VK_UP as usize) => {
+            // arrows move the row Enter opens; the list scrolls to keep it in view
             let n = filtered().len();
             if n > 0 {
-                let st = if wp == VK_DOWN as usize || wp == VK_UP as usize { start_step() } else { 1 };
-                let down = wp == VK_DOWN as usize || wp == VK_RIGHT as usize;
-                let chosen = CHOSEN.get().then_some(SEL.get());
-                let s = if grid() && (wp == VK_LEFT as usize || wp == VK_RIGHT as usize) {
-                    arrow_row(Some(SEL.get()), down, st, n)
-                } else {
-                    arrow_row(chosen, down, st, n)
-                };
+                let s = arrow_row(CHOSEN.get().then_some(SEL.get()), wp == VK_DOWN as usize, 1, n);
                 CHOSEN.set(true);
                 SEL.set(s);
-                let row = s - s % start_step(); // the grid scrolls by whole rows
-                SCROLL.set(SCROLL.get().min(row).max((row + start_step()).saturating_sub(start_rows())));
+                SCROLL.set(SCROLL.get().min(s).max((s + 1).saturating_sub(start_rows())));
                 InvalidateRect(hw, null(), 0);
             }
         }
@@ -193,7 +196,10 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                         REM_TEXT.with_borrow_mut(|t| type_char(t, c, clip, 80));
                     }
                 }
-            } else if k == Kind::Start && GROUP_RENAME.with_borrow(|r| r.is_some()) {
+            } else if k == Kind::Group && c == 13 && GROUP_RENAME.with_borrow(|r| r.is_none()) {
+                activate_pin_group_sel();
+                return 0;
+            } else if matches!(k, Kind::Start | Kind::Group) && GROUP_RENAME.with_borrow(|r| r.is_some()) {
                 handle_group_rename_char(hw, c);
             } else if k == Kind::Wifi && PASS.with_borrow(|p| p.is_some()) {
                 PASS.with(|pass| {
@@ -231,7 +237,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                         OVER.set(None);
                     } else if start_letters_active() {
                         close_start_letters(); // Enter closes the letter grid without launching an app behind it
-                    } else if !crate::start_mac() && OPEN_PIN_GROUP.get().is_some() {
+                    } else if OPEN_PIN_GROUP.get().is_some() {
                         if activate_pin_group_sel() {
                             return 0;
                         }

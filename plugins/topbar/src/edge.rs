@@ -66,8 +66,7 @@ pub(super) unsafe fn edge_watch(hwnd: HWND) {
         primary_over_edge(edge, mon, others, bar_h(), dock_gap(), edge_px(), shown, (pt.x, pt.y)),
         edge_distance(edge, mon, others, (pt.x, pt.y)),
     ));
-    let over = over_edge || shelf::under(pt);
-    let keep = primary_keep_open(pt, over);
+    let keep = primary_keep_open(pt, over_edge);
     let desk = !bar_revealed() && step_primary_autohide(false, true, keep, now, delay);
     let changed = DESK_HIDE.swap(desk, Relaxed) != desk;
     if changed || should_reveal_autohide(desk, false, BAR_P.get(), IsWindowVisible(hwnd) != 0, bar_sliding()) {

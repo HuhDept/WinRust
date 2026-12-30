@@ -98,6 +98,7 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
             NOTE.set(t!("Отключено", "Disconnected", ar: "منقطع الاتصال", ja: "切断", pt: "Desconectado", zh: "已断开", es: "Desconectado", de: "Getrennt", fr: "Déconnecté", tr: "Bağlı değil", tw: "已中斷連線", uk: "Відключено", pl: "Rozłączono").into());
             networks_changed();
         }
+        Act::Ctx(j) if is_open(Kind::Start) => start::ctx::run(j as usize),
         Act::Portal => {
             if winrust_common::portal::open_current() {
                 close();
@@ -155,7 +156,7 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
             launch_from_start(&app.path);
         }
         Act::PinGroupBackdrop | Act::PinGroupCard => {
-            close_pin_group(FH.get(), true);
+            if is_on() { commit_group_rename(FH.get()); } else { close_pin_group(FH.get(), true); }
         }
         Act::PinGroupTitle => {
             start_group_rename(FH.get(), rect, x);

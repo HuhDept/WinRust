@@ -66,18 +66,30 @@ pub(in crate::fly) unsafe fn app_menu_path(hw: HWND, path: &str, x: i32, y: i32)
     app_menu_path_inner(hw, path, None, x, y);
 }
 
+/// What the item that adds an app to Start, or takes it out, says.
+pub(in crate::fly) fn pin_label(pinned: bool) -> &'static str {
+    if pinned { t!("Убрать из Пуска", "Remove from Start", ar: "الإزالة من ابدأ", ja: "スタートから削除", pt: "Remover do Iniciar", zh: "从开始菜单移除", es: "Quitar de Inicio", de: "Aus Start entfernen", fr: "Retirer de Démarrer", tr: "Başlat'tan kaldır", tw: "從開始功能表移除", uk: "Прибрати з «Пуску»", pl: "Usuń z menu Start") } else { t!("Добавить в Пуск", "Add to Start", ar: "الإضافة إلى ابدأ", ja: "スタートに追加", pt: "Adicionar ao Iniciar", zh: "添加到开始菜单", es: "Agregar a Inicio", de: "Zum Startmenü hinzufügen", fr: "Ajouter à Démarrer", tr: "Başlat'a ekle", tw: "新增至開始功能表", ko: "시작 메뉴에 추가", uk: "Додати до Пуску", pl: "Dodaj do menu Start") }
+}
+
+pub(in crate::fly) fn location_label() -> &'static str {
+    t!("Расположение файла", "Open file location", ar: "فتح موقع الملف", ja: "ファイルの場所を開く", pt: "Abrir local do arquivo", zh: "打开文件所在位置", es: "Abrir ubicación del archivo", de: "Dateispeicherort öffnen", fr: "Ouvrir l’emplacement du fichier", tr: "Dosya konumunu aç", tw: "開啟檔案位置", uk: "Розташування файлу", pl: "Otwórz lokalizację pliku")
+}
+
 unsafe fn app_menu_path_inner(hw: HWND, path: &str, app_idx: Option<usize>, x: i32, y: i32) {
+    if crate::start_mac() {
+        return start::ctx::show(hw, path, x, y);
+    }
     let m = CreatePopupMenu();
     if m.is_null() {
         return;
     }
     let file = !path.starts_with("shell:");
     let admin = safe_admin_target(path).and_then(|(w, s)| admin::Launcher::for_app(w, &s));
-    let pin_label = if start_pinned(path) { t!("Убрать из Пуска", "Remove from Start", ar: "الإزالة من ابدأ", ja: "スタートから削除", pt: "Remover do Iniciar", zh: "从开始菜单移除", es: "Quitar de Inicio", de: "Aus Start entfernen", fr: "Retirer de Démarrer", tr: "Başlat'tan kaldır", tw: "從開始功能表移除", uk: "Прибрати з «Пуску»", pl: "Usuń z menu Start") } else { t!("Добавить в Пуск", "Add to Start", ar: "الإضافة إلى ابدأ", ja: "スタートに追加", pt: "Adicionar ao Iniciar", zh: "添加到开始菜单", es: "Agregar a Inicio", de: "Zum Startmenü hinzufügen", fr: "Ajouter à Démarrer", tr: "Başlat'a ekle", tw: "新增至開始功能表", ko: "시작 메뉴에 추가", uk: "Додати до Пуску", pl: "Dodaj do menu Start") };
+    let pin_label = pin_label(start_pinned(path));
     let menu = [
         (1, t!("Открыть", "Open", ar: "فتح", ja: "開く", pt: "Abrir", zh: "打开", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기", uk: "Відкрити", pl: "Otwórz")),
         (2, admin_label()),
-        (3, t!("Расположение файла", "Open file location", ar: "فتح موقع الملف", ja: "ファイルの場所を開く", pt: "Abrir local do arquivo", zh: "打开文件所在位置", es: "Abrir ubicación del archivo", de: "Dateispeicherort öffnen", fr: "Ouvrir l’emplacement du fichier", tr: "Dosya konumunu aç", tw: "開啟檔案位置", uk: "Розташування файлу", pl: "Otwórz lokalizację pliku")),
+        (3, location_label()),
         (4, pin_label),
         (5, uninstall::label()),
     ];
@@ -215,7 +227,10 @@ pub(crate) unsafe fn speaker_menu(cx: i32) {
     let rows = entries.iter().map(|&(_, label)| MItem::new(label)).collect();
     menu(cx, None, rows, move |i| match entries[i].0 {
         SpeakerAction::Mixer => crate::fly::mixer::open(false, PICK_BAR.take()),
-        SpeakerAction::Output => output_menu(false),
+        SpeakerAction::Output => match PICK_BAR.take() { // over the bar this menu was on
+            Some(bar) => pop_from::menu_on(bar, MENU_X.get(), crate::at_top(), || output_menu(false)),
+            None => output_menu(false),
+        },
         SpeakerAction::Settings => open(&wide("ms-settings:sound")),
         SpeakerAction::MoreSettings => open(&wide("mmsys.cpl")),
     });

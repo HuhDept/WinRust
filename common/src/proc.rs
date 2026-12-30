@@ -218,17 +218,35 @@ pub fn kill_shell_explorers() -> usize {
     v.len()
 }
 
+/// Whether the process `pid` runs with an elevated token. One that does not let itself be asked has more rights than we do.
+pub fn elevated_pid(pid: u32) -> bool {
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    unsafe {
+        let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if p.is_null() {
+            return true;
+        }
+        let yes = token_elevated(p);
+        CloseHandle(p);
+        yes.unwrap_or(true)
+    }
+}
+
 /// Whether this process runs with an elevated (administrator) token.
 pub fn elevated() -> bool {
-    use windows_sys::Win32::{Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation}, System::Threading::{GetCurrentProcess, OpenProcessToken}};
+    unsafe { token_elevated(windows_sys::Win32::System::Threading::GetCurrentProcess()) == Some(true) }
+}
+
+unsafe fn token_elevated(process: windows_sys::Win32::Foundation::HANDLE) -> Option<bool> {
+    use windows_sys::Win32::{Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation}, System::Threading::OpenProcessToken};
     let (mut t, mut e, mut n) = (null_mut(), TOKEN_ELEVATION { TokenIsElevated: 0 }, 0u32);
     unsafe {
-        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut t) == 0 {
-            return false;
+        if OpenProcessToken(process, TOKEN_QUERY, &mut t) == 0 {
+            return None;
         }
         let ok = GetTokenInformation(t, TokenElevation, &mut e as *mut _ as _, size_of::<TOKEN_ELEVATION>() as u32, &mut n);
         CloseHandle(t);
-        ok != 0 && e.TokenIsElevated != 0
+        (ok != 0).then_some(e.TokenIsElevated != 0)
     }
 }
 
@@ -238,7 +256,7 @@ pub fn elevated() -> bool {
 pub fn start_shell_explorer() -> std::io::Result<()> {
     // rs-shell's stand-in shell (#242) would keep the shell window and stop Explorer from taking the desktop (#498)
     pids("ShellAppRuntime.exe").into_iter().for_each(kill);
-    crate::launch::executable_args(std::path::Path::new(&crate::launch::system_program("explorer.exe")), &[]).then_some(()).ok_or_else(|| std::io::Error::other("explorer.exe was not started"))
+    crate::settings::own_shell::with_explorer_configured(|| crate::launch::executable_args(std::path::Path::new(&crate::launch::system_program("explorer.exe")), &[])).then_some(()).ok_or_else(|| std::io::Error::other("explorer.exe was not started"))
 }
 
 #[cfg(test)]

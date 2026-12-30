@@ -98,8 +98,8 @@ pub(super) unsafe fn place_of(m: [i32; 4], id: isize) -> [i32; 4] {
     with_cells(id, |_| centered(m, mac::fitted_w(m[2] - m[0]), bar_h(), crate::dock_gap()))
 }
 
-/// Paints a dock: its glass, then `content` over it.
-unsafe fn glass_bar(hwnd: HWND, content: impl FnOnce(HDC, RECT, [HFONT; 4])) {
+/// Paints a dock (`round`) or the top bar: its glass, then `content` over it.
+pub(crate) unsafe fn glass_bar(hwnd: HWND, round: bool, content: impl FnOnce(HDC, RECT, [HFONT; 4])) {
     let mut ps: PAINTSTRUCT = zeroed();
     let wdc = BeginPaint(hwnd, &mut ps);
     let mut cr: RECT = zeroed();
@@ -116,8 +116,8 @@ unsafe fn glass_bar(hwnd: HWND, content: impl FnOnce(HDC, RECT, [HFONT; 4])) {
     if !dc.is_null() && !bits.is_null() {
         std::slice::from_raw_parts_mut(bits, (w * h) as usize).fill(0);
         let _frame = liquid::frame(dc, bits, w, h);
-        liquid::home(super::dock_anim::home_pos(hwnd));
-        liquid::base(hwnd, bits, w, h, mac::radius(h), liquid::Mat::Bar, true);
+        liquid::home(super::dock_anim::home_pos(hwnd).or_else(|| crate::menubar::title::looks_at(hwnd)));
+        liquid::base(hwnd, bits, w, h, if round { mac::radius(h) } else { 0 }, if round { liquid::Mat::Bar } else { liquid::Mat::Strip }, true);
         liquid::home(None);
         SetBkMode(dc, TRANSPARENT as i32);
         let fonts = bar_fonts();
@@ -226,7 +226,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         let state = STATES.with_borrow_mut(|s| s.remove(&(hwnd as isize))).unwrap_or_default();
         let key = if hot >= 0 { list.iter().position(|&i| i as i32 == hot).map_or(NONE, |k| k as i32) } else { hot };
         let main = (crate::HOT.replace(key), HV.replace(state.hv), PRESS.replace(state.press), crate::BUSY.replace(false));
-        glass_bar(hwnd, |dc, cr, fonts| mac::paint(dc, cr, fonts));
+        glass_bar(hwnd, true, |dc, cr, fonts| mac::paint(dc, cr, fonts));
         let mut c: RECT = zeroed();
         GetClientRect(hwnd, &mut c);
         let room = bars().iter().find(|b| b.0 == hwnd).map_or(0, |b| b.1[2] - b.1[0]);
@@ -290,7 +290,7 @@ pub(crate) unsafe fn tick() {
         let every = own::lend(own::id_of(m), |_, _| i18n::style::glass_cfg().look as u32);
         let now = mac::under(fg, w);
         let was = STATES.with_borrow_mut(|s| std::mem::replace(&mut s.entry(w as isize).or_default().under, now));
-        let due = now.0 && every > 0 && age.is_multiple_of(every) && HOT.get().1 == NONE && !fly::any_open();
+        let due = now.0 && !liquid::live::on() && every > 0 && age.is_multiple_of(every) && HOT.get().1 == NONE && !fly::any_open();
         if due || now.0 != was.0 || (now.0 && now.1 != was.1) {
             refresh(w);
         }

@@ -50,8 +50,9 @@ thread_local! {
     static SLOTS: RefCell<Slots> = RefCell::new(Slots::default());
 }
 
-/// Whether the user enabled "Use Windows snapping" (`topbar-win-snap.txt`).
-pub(crate) fn enabled() -> bool { opt(Opt::WinSnap) != 0 }
+/// Whether the user enabled "Use Windows snapping" (`topbar-win-snap.txt`). Not beside the top bar: Explorer would know of
+/// the dock's strip only, and windows would go under the top bar.
+pub(crate) fn enabled() -> bool { opt(Opt::WinSnap) != 0 && !menubar::on() }
 
 pub(crate) fn edge_code(edge: workarea::Edge) -> u32 {
     match edge {

@@ -67,12 +67,13 @@ pub(crate) fn bell_layout() -> BellLayout {
 
 /// The notification bell's width: wider when it shows a number (0 when it is switched off).
 pub(crate) fn bell_w() -> i32 {
-    if !i18n::style::glass_cfg().bell { 0 } else { bell_layout().w }
+    if !i18n::style::glass_cfg().bell || menubar::part() == menubar::Part::Dock { 0 } else { bell_layout().w }
 }
 
-/// The bell's left edge: it stands left of the clock.
+/// The bell's left edge: it stands left of the clock, and in the top bar at the end of the group before it.
 pub(crate) fn bell_x(l: &Layout) -> i32 {
-    l.clock.0 - group_gap() - bell_w()
+    if menubar::part() == menubar::Part::Group { return l.power.1 + group_gap(); }
+    l.clock.0 - menubar::speed::room(menubar::speed::Place::Clock) - group_gap() - bell_w()
 }
 
 #[cfg(test)]

@@ -137,6 +137,9 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
             relook(true);
         }));
     }
+    if crate::mac_dock() { rows.push(rows_menu_bar::menu_bar_row()); }
+    if crate::mac() { rows.push(rows_menu_bar::live_row()); }
+    if crate::menubar::on() { rows.extend([rows_menu_bar::clock_row(), rows_menu_bar::speed_row(), rows_menu_bar::unread_row(), rows_menu_bar::titles_row()]); }
     // Oxid has its own setting for this; a bar that hides keeps no space
     if crate::dock() && !crate::mac_dock() && !st::autohide() {
         rows.push(toggle(t!("Окна не заходят под плавающий док", "Windows stop above the floating dock", ar: "تتوقف النوافذ فوق Dock العائم", ja: "ウィンドウをフローティングドックの上までにする", pt: "As janelas param acima da doca flutuante", zh: "窗口不延伸到悬浮停靠栏下方", es: "Las ventanas terminan encima del dock flotante", fr: "Les fenêtres s’arrêtent au-dessus du dock flottant", de: "Fenster enden über dem schwebenden Dock", tr: "Pencereler yüzen dock'un üstünde biter", ko: "창이 플로팅 도크 위에서 끝남", tw: "視窗不延伸到浮動 Dock 下方", uk: "Вікна не заходять під плавучий док", pl: "Okna kończą się nad pływającym dokiem"), crate::opt(Opt::DockSpace) != 0, || {
@@ -283,8 +286,8 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
         toggle(t!("Занятая видеопамять", "Graphics card memory", ar: "ذاكرة بطاقة الرسومات", ja: "GPU メモリ使用率", pt: "Memória da placa de vídeo", zh: "显存占用", es: "Memoria de la GPU", de: "GPU-Speicher", fr: "Mémoire du GPU", tr: "Ekran kartı belleği", tw: "GPU 記憶體使用率", ko: "GPU 메모리 사용량", uk: "Зайнята відеопам'ять", pl: "Pamięć karty graficznej"), crate::opt(Opt::VramWidget) != 0, tb(|| {
             flip(Opt::VramWidget); crate::widgets::poll();
         })),
-        choice(t!("Скорость сети", "Network speed", ar: "سرعة الشبكة", ja: "ネットワーク速度", pt: "Velocidade da rede", zh: "网速", es: "Velocidad de red", de: "Netzwerkgeschwindigkeit", fr: "Débit réseau", tr: "Ağ hızı", tw: "網路速度", ko: "네트워크 속도", uk: "Швидкість мережі", pl: "Szybkość sieci"), &[(0, cpu[0].1.clone()), (1, t!("Авто", "Auto", ja: "自動", pt: "Auto", zh: "自动", es: "Automático", de: "Auto", fr: "Auto", tr: "Otomatik", tw: "自動", ko: "자동", uk: "Авто", pl: "Auto").into()), (2, "MB/s".into()), (3, "Mb/s".into())], match crate::opt(Opt::NetWidget) { 0 => 0, 2 => 2, 3 => 3, _ => 1 }, |v| {
-            crate::set_opt(Opt::NetWidget, v); crate::widgets::poll(); crate::island::update(); relook(true);
+        choice(t!("Скорость сети", "Network speed", ar: "سرعة الشبكة", ja: "ネットワーク速度", pt: "Velocidade da rede", zh: "网速", es: "Velocidad de red", de: "Netzwerkgeschwindigkeit", fr: "Débit réseau", tr: "Ağ hızı", tw: "網路速度", ko: "네트워크 속도", uk: "Швидкість мережі", pl: "Szybkość sieci"), &[(0, cpu[0].1.clone()), (1, t!("Авто", "Auto", ja: "自動", pt: "Auto", zh: "自动", es: "Automático", de: "Auto", fr: "Auto", tr: "Otomatik", tw: "自動", ko: "자동", uk: "Авто", pl: "Auto").into()), (2, "MB/s".into()), (3, "Mb/s".into())], match crate::menubar::speed::widget_value() { 0 => 0, 2 => 2, 3 => 3, _ => 1 }, |v| {
+            crate::menubar::speed::set_widget(v); crate::widgets::poll(); crate::island::update(); relook(true);
         }),
         // compact: the two readings share one pill, CPU over RAM, instead of two pills of the row
         toggle(t!("CPU и RAM в одной кнопке", "Compact CPU and RAM", ar: "CPU وRAM مضغوطان", ja: "CPU と RAM を 1 枚に", pt: "CPU e RAM compactos", zh: "CPU 与 RAM 合并为一张卡片", es: "CPU y RAM compactos", de: "CPU und RAM kompakt", fr: "CPU et RAM compacts", tr: "Kompakt CPU ve RAM", tw: "CPU 與 RAM 合併為一張卡片", ko: "CPU·RAM 한 장으로", uk: "CPU і RAM в одній кнопці", pl: "Kompaktowe CPU i RAM"), crate::opt(Opt::CompactStats) != 0, tb(|| {

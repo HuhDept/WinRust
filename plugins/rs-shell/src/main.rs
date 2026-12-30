@@ -4,8 +4,8 @@
 // rs-shell --disable    back to the normal shell (deletes that one value)
 // rs-shell --dry-run    print what it would start, change nothing
 // rs-shell --overlay    run NEXT TO explorer.exe (it stays the shell): topbar + desktop + keep the bar alive. Started at logon by the "rs-overlay" scheduled task (HKCU Run as the fallback).
-// Put it next to topbar.exe. Recovery from a black screen: Ctrl+Alt+Del -> Task Manager -> run explorer.exe,
-// then `rs-shell --disable`; or sign in as another admin and run `reg delete` on the key printed by --enable.
+// Put it next to topbar.exe. Recovery from a black screen: Ctrl+Alt+Del -> Task Manager -> Run new task ->
+// `"C:\Program Files\rust-explorer\rs-shell.exe" --disable` (it brings Explorer up; explorer.exe alone would only open a folder); or sign in as another admin and run `reg delete` on the key printed by --enable.
 // Also: starts `rust-explorer.exe --desktop` (desktop icons), Win+D = show desktop / bring the windows back (winrust-common),
 // Win+E = file manager (rust-explorer.exe if next to us). Put rust-explorer.exe next to rs-shell.exe.
 // shortcuts: Win+D only minimizes ordinary top-level windows (no per-monitor / virtual-desktop logic),
@@ -13,6 +13,7 @@
 // HKCU RunOnce entries are run once and removed; no HKLM RunOnce or startup-delay rules), topbar's "open" still shells out to explorer.exe for /select; upgrade when those matter.
 mod autostart;
 mod lnk;
+mod onetime;
 mod overlay;
 mod overlay_boot;
 mod restarts;
@@ -20,6 +21,7 @@ mod runonce;
 mod schedule;
 mod shell;
 
+use winrust_common::settings::own_shell;
 use autostart::{autostart, night_light_cmd, startup_run};
 use overlay::{DesktopPolicy, bootstrap, overlay, replace_on};
 use shell::{find_exe, run_shell};
@@ -47,7 +49,12 @@ fn main() {
     let a: Vec<String> = winrust_common::launch::args().skip(1).collect();
     let code = match a.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         [] => { if !bootstrap() && overlay_boot::claim_supervisor() { run_shell(); } 0 }
-        ["--overlay"] => { if !winrust_common::launch::leave_job() { overlay(); } 0 }
+        ["--overlay"] => {
+            // Windows starts us as the shell as well: that one goes first, and this one steps in only when it is not there
+            if own_shell::own_shell() { std::thread::sleep(std::time::Duration::from_secs(10)); }
+            if !winrust_common::launch::leave_job() { overlay(); }
+            0
+        }
         ["--dry-run"] => {
             println!("{}", winrust_common::tf!("desktop policy: {:?}", "desktop policy: {:?}", ar: "سياسة سطح المكتب: {:?}", tw: "桌面原則：{:?}", uk: "політика робочого столу: {:?}", es: "política del escritorio: {:?}", de: "Desktop-Richtlinie: {:?}", pl: "desktop policy: {:?}", DesktopPolicy::new(replace_on(), reg::get_dword(r"HKCU\Software\rs-shell", "NativeDesktop") == Some(1))));
             println!("{}", winrust_common::tf!("wallpaper: {:?}", "wallpaper: {:?}", ar: "الخلفية: {:?}", tw: "桌布：{:?}", uk: "шпалери: {:?}", es: "fondo de pantalla: {:?}", de: "Hintergrundbild: {:?}", pl: "wallpaper: {:?}", reg::get_text(r"HKCU\Control Panel\Desktop", "WallPaper")));
@@ -66,6 +73,7 @@ fn main() {
                 eprintln!("{}", winrust_common::tf!("refusing: topbar.exe is not next to {} (no bar = no way to launch anything)", "refusing: topbar.exe is not next to {} (no bar = no way to launch anything)", ar: "رفض: topbar.exe ليس بجانب {} (بلا شريط = لا وسيلة لتشغيل أي شيء)", tw: "無法啟用：在 {} 所在的資料夾中找不到 topbar.exe。若沒有工作列，就無法啟動程式。", uk: "відхилено: topbar.exe не знайдено поруч із {} (без панелі неможливо нічого запустити)", es: "rechazado: topbar.exe no está junto a {} (sin barra no hay forma de iniciar nada)", de: "abgelehnt: topbar.exe liegt nicht neben {} (ohne Leiste gibt es keine Möglichkeit, etwas zu starten)", pl: "odmowa: obok {} nie ma topbar.exe (brak paska = brak możliwości uruchomienia czegokolwiek)", exe.display()));
                 1
             } else if reg(&["add", WINLOGON, "/v", "Shell", "/t", "REG_SZ", "/d", &exe.to_string_lossy(), "/f"]).is_some() {
+                own_shell::start_worked(); // failures of an earlier time do not count
                 println!("{}", winrust_common::tf!("done: you get rs-shell instead of explorer at the next sign-in.\nundo: rs-shell --disable   (or: reg delete \"{WINLOGON}\" /v Shell /f)", "done: you get rs-shell instead of explorer at the next sign-in.\nundo: rs-shell --disable   (or: reg delete \"{WINLOGON}\" /v Shell /f)", ar: "تم: ستحصل على rs-shell بدلًا من explorer عند تسجيل الدخول التالي.\nللتراجع: rs-shell --disable   (أو: reg delete \"{WINLOGON}\" /v Shell /f)", tw: "已完成。下次登入時，將以 rs-shell 取代檔案總管。\n若要還原，請執行 rs-shell --disable（或 reg delete \"{WINLOGON}\" /v Shell /f）", uk: "готово: під час наступного входу замість explorer запуститься rs-shell.\nскасувати: rs-shell --disable   (або: reg delete \"{WINLOGON}\" /v Shell /f)", es: "hecho: al iniciar sesión la próxima vez tendrás rs-shell en lugar de explorer.\ndeshacer: rs-shell --disable   (o: reg delete \"{WINLOGON}\" /v Shell /f)", de: "Fertig: Bei der nächsten Anmeldung erhalten Sie rs-shell statt explorer.\nRückgängig: rs-shell --disable   (oder: reg delete \"{WINLOGON}\" /v Shell /f)", pl: "gotowe: przy następnym logowaniu zamiast explorera uruchomi się rs-shell.\ncofnięcie: rs-shell --disable   (lub: reg delete \"{WINLOGON}\" /v Shell /f)"));
                 0
             } else { eprintln!("{}", winrust_common::t!("reg add failed", "reg add failed", ar: "فشل reg add", tw: "reg add 執行失敗", uk: "помилка reg add", es: "reg add falló", de: "reg add fehlgeschlagen", pl: "reg add nie powiodło się")); 1 }
@@ -74,6 +82,8 @@ fn main() {
             // deleting a value that is not there is fine too
             let _ = reg(&["delete", WINLOGON, "/v", "Shell", "/f"]);
             println!("{}", winrust_common::t!("done: normal shell at the next sign-in", "done: normal shell at the next sign-in", ar: "تم: الواجهة العادية عند تسجيل الدخول التالي", tw: "已完成。下次登入時會還原 Windows 原有的桌面介面。", uk: "готово: звичайна оболонка під час наступного входу", es: "hecho: shell normal al iniciar sesión la próxima vez", de: "Fertig: normale Shell bei der nächsten Anmeldung", pl: "gotowe: zwykła powłoka przy następnym logowaniu"));
+            // from a black screen (Task Manager, Run new task): this session gets its desktop back as well
+            if !winrust_common::settings::explorer_shell() && overlay_boot::desktop_window().is_null() { overlay::start_shell_explorer(); }
             0
         }
         _ => { eprintln!("{}", winrust_common::t!("usage: rs-shell [--enable | --disable | --dry-run]", "usage: rs-shell [--enable | --disable | --dry-run]", ar: "الاستخدام: rs-shell [--enable | --disable | --dry-run]", tw: "用法：rs-shell [--enable | --disable | --dry-run]", uk: "використання: rs-shell [--enable | --disable | --dry-run]", es: "uso: rs-shell [--enable | --disable | --dry-run]", de: "Verwendung: rs-shell [--enable | --disable | --dry-run]", pl: "użycie: rs-shell [--enable | --disable | --dry-run]")); 2 }

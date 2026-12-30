@@ -75,7 +75,7 @@ impl Glass {
                     });
                     ui.caption(t!("Режим «Авто» следует светлой или тёмной теме Windows.", "Auto follows the light or dark mode of Windows.", ar: "يتبع الوضع التلقائي وضع Windows الفاتح أو الداكن.", zh: "选择「跟随系统」时，主题随 Windows 的深浅色模式切换。", es: "Automático sigue el modo claro u oscuro de Windows.", tw: "「自動」會跟隨 Windows 的淺色或深色模式。", uk: "Режим «Авто» дотримується світлої або темної теми Windows.", de: "„Auto“ folgt dem hellen oder dunklen Modus von Windows.", pl: "Auto dopasowuje się do jasnego lub ciemnego trybu Windows."));
                     ui.separator();
-                    SettingsRow::new(t!("Акцент", "Accent", ar: "لون التمييز", zh: "强调色", es: "Énfasis", tw: "強調色", uk: "Акцент", de: "Akzent", pl: "Akcent")).icon(Icon::Palette, Color::PINK).show(ui, |ui| swatches(ui, &mut accent));
+                    SettingsRow::new(t!("Акцент", "Accent", ar: "لون التمييز", zh: "强调色", es: "Énfasis", tw: "強調色", uk: "Акцент", de: "Akzent", pl: "Akcent")).icon(Icon::Palette, Color::PINK).show(ui, |ui| swatches(ui, &mut accent, false));
                 });
                 section(ui, t!("Док", "Dock", ar: "شريط الإرساء", zh: "停靠栏", es: "Dock", tw: "Dock", uk: "Док", de: "Dock", pl: "Dok"), |ui| {
                     ui.spacing = 4.0;

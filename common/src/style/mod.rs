@@ -44,8 +44,8 @@ pub use fonts::{
     set_custom_ui_font, system_font_substitute, ui_face, ui_face_for,
 };
 pub use glass::{
-    DOCK_HEIGHTS, DOCK_ICONS, GLASS_DEFAULT, GlassCfg, START_LINKS, START_LINKS_DEFAULT,
-    dock_apps, dock_seen, dock_side, dock_sizes, glass_cfg, glass_file, glass_text, mac_light,
+    DOCK_HEIGHTS, DOCK_ICONS, GLASS_DEFAULT, GlassCfg, NO_COLOR, START_LINKS, START_LINKS_DEFAULT,
+    dock_apps, dock_seen, dock_side, dock_sizes, glass_cfg, glass_file, glass_shade, glass_text, mac_light,
     nearest_size, parse_glass, save_glass, set_dock_apps, set_dock_seen, start_links, welcome_due,
     welcome_due_of, welcome_file, welcome_seen, windows_apps_light,
 };
@@ -60,7 +60,7 @@ pub use palette::{
     reset_custom, rgb, set_custom_color, try_reset_custom, try_set_custom_color,
 };
 pub use screens::{Parts, ScreenDock, bar_screens, lend, save_screen_dock, screen_dock, screen_docks, shared_cfg, shared_parts};
-pub use storage::{SHARED_FILES, data_dir, data_file, is_writable, write_atomic_bytes};
+pub use storage::{SHARED_FILES, data_dir, data_file, let_users_write, is_writable, write_atomic_bytes};
 pub use themes::{Theme, reset_all, save_themes, themes, themes_from_text, themes_text};
 pub use windows_looks::{
     WindowsLooks, following_windows, refresh_windows_look, set_windows_looks, windows_looks,
@@ -300,15 +300,15 @@ mod tests {
         assert_eq!(on, ["File Explorer", "Downloads", "Documents", "Settings", "Microsoft Store", "Installed apps", "Terminal", "Task Manager"]);
         // a file from before these settings existed has them as a new install does
         let old = parse_glass("liquid=0\nappearance=1\n");
-        assert_eq!((old.recent, old.links, old.store), (6, START_LINKS_DEFAULT, false));
+        assert_eq!((old.recent, old.links, old.store), (6, START_LINKS_DEFAULT, true));
         let mine = GlassCfg { recent: 8, links: 0b101, store: true, ..GLASS_DEFAULT };
         assert_eq!(parse_glass(&glass_text(&mine)), mine);
         // a bit past the table is dropped, the list switched off stays off
         assert_eq!(parse_glass("links=4294967295\n").links, (1 << START_LINKS.len()) - 1);
         assert_eq!(parse_glass("links=0\nrecent=99\n").links, 0);
         assert_eq!(parse_glass("recent=99\n").recent, 12);
-        // the glass looks behind itself every other second unless told otherwise; never less often than every ten
-        assert_eq!((old.look, parse_glass("look=0\n").look, parse_glass("look=1\n").look, parse_glass("look=60\n").look), (2, 0, 1, 10));
+        // the glass looks behind itself every second unless told otherwise; never less often than every ten
+        assert_eq!((old.look, parse_glass("look=0\n").look, parse_glass("look=1\n").look, parse_glass("look=60\n").look), (1, 0, 1, 10));
         assert_eq!(parse_glass(&glass_text(&GlassCfg { look: 5, ..GLASS_DEFAULT })).look, 5);
         // the most opened apps fill Start's grid unless switched off
         assert!(old.mostused && !parse_glass(&glass_text(&GlassCfg { mostused: false, ..GLASS_DEFAULT })).mostused);

@@ -44,6 +44,7 @@ thread_local! {
     pub(super) static OVER: Cell<Option<Act>> = const { Cell::new(None) };
     pub(super) static DRAG: Cell<u8> = const { Cell::new(0) }; // 0 none, 1 volume slider, 2 brightness slider, 3 app volume slider, see DRAG_* above
     pub(super) static MENU_X: Cell<i32> = const { Cell::new(0) };
+    pub(super) static CAL_NOTES: Cell<bool> = const { Cell::new(false) }; // the notifications alone, opened from the bell (notes.rs)
     pub(super) static CAL_MINI: Cell<bool> = const { Cell::new(false) }; // the calendar shows the month alone (opened from the island's date)
     pub(super) static CONFIRM: Cell<i32> = const { Cell::new(-1) }; // 0..5 (the power index) while Start asks "really?", else -1
     pub(super) static POWER_MENU: Cell<bool> = const { Cell::new(false) }; // Win7 Start: the shut-down button's arrow opened the power menu
@@ -130,12 +131,14 @@ pub struct MItem {
     pub danger: bool,
     pub sep: bool,
     pub close: bool, // a window's row: a × on hover (and a middle click) closes that window only (#401)
+    pub sym: &'static str, // a symbol of the icon font in place of an icon (the macOS style)
     pub head: bool,  // a section caption (a jump list's "Tasks"): small dim text, not clickable
+    pub off: bool,   // grey: it is there but cannot be picked now
 }
 
 impl MItem {
     pub fn new(label: impl Into<String>) -> Self {
-        MItem { icon: null_mut(), label: label.into(), sub: String::new(), tag: Default::default(), hint: "".into(), on: false, danger: false, sep: false, close: false, head: false }
+        MItem { icon: null_mut(), label: label.into(), sub: String::new(), tag: Default::default(), hint: "".into(), on: false, danger: false, sep: false, close: false, sym: "", head: false, off: false }
     }
     pub fn head(label: impl Into<String>) -> Self {
         MItem { head: true, ..MItem::new(label) }
@@ -150,6 +153,10 @@ impl MItem {
     }
     pub fn two_lines(mut self, sub: String, icon: HICON, tag: (String, String)) -> Self {
         (self.sub, self.icon, self.tag) = (sub, icon, tag);
+        self
+    }
+    pub fn sym(mut self, sym: &'static str) -> Self {
+        self.sym = sym;
         self
     }
     pub fn on(mut self, on: bool) -> Self {

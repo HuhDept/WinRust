@@ -27,6 +27,7 @@ pub(super) static SERIAL: AtomicU64 = AtomicU64::new(1);
 
 /// The screen behind `hwnd` changed: its next frame copies it again.
 pub(crate) fn refresh(hwnd: HWND) {
+    if live::again(hwnd) { return; }
     CACHE.with_borrow_mut(|c| {
         if let Some(e) = c.get_mut(&(hwnd as isize)) {
             e.stale = true;
@@ -45,12 +46,19 @@ pub(crate) fn home(at: Option<(i32, i32)>) {
 /// Forgets a window that closed.
 pub(crate) fn forget(hwnd: HWND) {
     CACHE.with_borrow_mut(|c| c.remove(&(hwnd as isize)));
+    super::tail::gone(hwnd);
     aside(hwnd, false);
+    live::forget(hwnd);
     super::tilt_fill::forget_tilt(hwnd);
     unsafe { stop_if_idle() };
 }
 
-unsafe fn grab(r: Area) -> Vec<u32> {
+#[cfg(test)]
+thread_local! { pub(crate) static BACKDROP: std::cell::Cell<Option<fn(i32, i32) -> u32>> = const { std::cell::Cell::new(None) }; } // a made-up screen
+
+pub(super) unsafe fn grab(r: Area) -> Vec<u32> {
+    #[cfg(test)]
+    if let Some(f) = BACKDROP.get() { return (r.top..r.bottom).flat_map(|y| (r.left..r.right).map(move |x| f(x, y))).collect(); }
     let (w, h) = ((r.right - r.left).max(1), (r.bottom - r.top).max(1));
     let sdc = GetDC(null_mut());
     if sdc.is_null() {
@@ -130,10 +138,12 @@ pub(super) static ASIDE: Mutex<AsideSet> = Mutex::new(AsideSet::new());
 /// glass).
 pub(crate) fn aside(hwnd: HWND, on: bool) {
     ASIDE.lock().unwrap_or_else(|e| e.into_inner()).set(hwnd as isize, on);
+    if on { live::veil(hwnd); } else { live::unveil(hwnd); }
 }
 
 /// Copies the screen for the glass of `hwnd` (`shown`: it is on screen, and is left out), without the windows set aside.
 pub(super) unsafe fn grab_for(hwnd: HWND, shown: bool, r: Area) -> Vec<u32> {
+    if live::veiled() { return grab(r); } // nothing of ours is in it
     static ONE: Mutex<()> = Mutex::new(()); // two at once would put each other's windows back into the picture
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let excluded: Vec<HWND> = ASIDE
@@ -188,8 +198,10 @@ pub(super) fn take_look(e: &mut Cache) {
 
 /// Copies the screen behind a surface that is on screen on a thread of its own: the copy waits for the compositor and
 /// takes 10 to 20 ms, frames the bar would drop. The old glass stays meanwhile; the surface is painted again when the
-/// copy is there. False when Windows refuses the thread.
+/// copy is there. False when Windows refuses the thread. On a shared screen the old glass stays for good: with every copy the
+/// surface would be gone from the others' picture for a moment.
 pub(super) fn look_again(e: &mut Cache, hwnd: HWND, at: Area) -> bool {
+    if live::shared() { return true; }
     let (tx, got) = sync_channel(1);
     let id = hwnd as isize;
     let started = crate::shared::spawn(move || unsafe {
@@ -216,7 +228,8 @@ fn trace_file() -> Option<&'static std::fs::File> {
 pub(super) fn trace(what: &str, t0: std::time::Instant, w: i32, h: i32) {
     if let Some(mut o) = trace_file() {
         use std::io::Write;
-        let _ = writeln!(o, "[{:>7.1}] {what} {w}x{h} {:.1} ms", since_start(), t0.elapsed().as_secs_f32() * 1000.0);
+        // in one piece: more than one thread writes here
+        let _ = o.write_all(format!("[{:>7.1}] {what} {w}x{h} {:.1} ms\n", since_start(), t0.elapsed().as_secs_f32() * 1000.0).as_bytes());
     }
 }
 
@@ -228,22 +241,28 @@ fn since_start() -> f32 {
 
 /// A line in the trace (see `trace`).
 pub(crate) fn note(what: &str) {
-    if let Some(mut o) = trace_file() {
+    // or, for these few lines alone, an (empty) file of this name: for what cannot be started by hand, like a sign-in
+    static OWN: OnceLock<Option<std::fs::File>> = OnceLock::new();
+    let own = || OWN.get_or_init(|| Some(crate::appdata_file("topbar-notes.txt")).filter(|f| !cfg!(test) && f.exists()).and_then(|f| winrust_common::user_fs::append(f).ok())).as_ref();
+    if let Some(mut o) = trace_file().or_else(own) && o.metadata().is_ok_and(|m| m.len() < 400_000) {
         use std::io::Write;
         let _ = writeln!(o, "[{:>7.1}] {what}", since_start());
     }
 }
 
 /// The plain colour of a surface without glass, 0x00RRGGBB.
-pub(super) fn flat(mat: Mat, light: bool) -> u32 {
-    match (mat, light) {
+pub(super) fn flat(mat: Mat, light: bool, cfg: &winrust_common::style::GlassCfg) -> u32 {
+    let c = match (mat, light) {
         (Mat::Bar, true) => 0xECEEF2,
         (Mat::Bar, false) => 0x1E1E22,
+        (Mat::Strip, true) => 0xEEF0F4,
+        (Mat::Strip, false) => 0x202024,
         (Mat::Panel, true) => 0xF2F3F6,
         (Mat::Panel, false) => 0x1C1C1F,
         (Mat::Label, true) => 0xFBFBFC,
         (Mat::Label, false) => 0x2C2C30,
-    }
+    };
+    winrust_common::style::glass_shade(cfg.color, cfg.tint, light).map_or(c, |(to, a)| winrust_common::style::mix(c, to, a))
 }
 
 /// Cuts the rounded corners into an opaque picture: soft edges, alpha premultiplied. Returns the solid span of each row.

@@ -22,7 +22,7 @@ pub(super) unsafe fn point_in_window(w: HWND, pt: POINT) -> bool {
 
 pub(super) unsafe fn point_in_any_bar(pt: POINT) -> bool {
     point_in_window(BAR.load(Relaxed) as HWND, pt)
-        || crate::second::bars().into_iter().any(|(b, _)| point_in_window(b, pt))
+        || crate::second::bars().into_iter().map(|(b, _)| b).chain(crate::menubar::window()).any(|b| point_in_window(b, pt))
 }
 
 unsafe extern "system" fn nofg_mouse_hook(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -106,6 +106,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             FH.set(null_mut()); RECLAIM_TRIES.set(0);
             START_HW.store(0, Release); READ_TARGET.store(0, Relaxed);
             match FLY.replace(None) {
+                Some(Kind::Net) => net::closed(),
                 Some(k @ (Kind::Start | Kind::Menu)) => {
                     if k == Kind::Menu { MPICK.take(); MBACK.take(); }
                     flyout_changed();
@@ -281,6 +282,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             if k == Kind::Mixer { mixer::request_read(); }
             if k == Kind::Brightness { displays::request_read(); }
             if matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Night | Kind::Mixer | Kind::Brightness) { deliver_reads(hw, k); }
+            if k == Kind::Net { net::tick(); }
             InvalidateRect(hw, null(), 0);
         }
         WM_MOUSELEAVE if k == Kind::Start => start_bar::left(hw),
@@ -295,7 +297,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             if DRAG.replace(0) == DRAG_NIGHT { winrust_common::night_light::end_drag(); }
             end_group_rename_drag();
             cancel_pin_drag(false);
-            start_bar::forget();
+            start_bar::forget(); start::hold::cancel();
             TILE_GRAB.set(None); // the button came up elsewhere: the tile must not stay stuck to the pointer
             mixer::cancel_drag();
             displays::cancel_drag();

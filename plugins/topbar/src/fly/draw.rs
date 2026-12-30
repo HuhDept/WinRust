@@ -5,6 +5,9 @@ use pages::*;
 pub(in crate::fly) use pages::{volume_key_delta, volume_rects, volume_size};
 mod mac;
 use mac::*;
+pub(super) use mac::{mac_menu_drop, mac_menu_head, mac_menu_row};
+mod glass;
+pub(crate) use glass::*;
 pub(crate) mod win7;
 pub(crate) use win7::*;
 use super::*;
@@ -17,6 +20,12 @@ pub(super) unsafe fn surface(dc: HDC, rc: RECT, base: u32, rad: i32) {
     }
     fill(dc, rc, if light { mix(pal().bg, pal().line, 0.9) } else { mix(base, pal().text, 0.07) }, rad);
     fill(dc, RECT { left: rc.left + 1, top: rc.top + 1, right: rc.right - 1, bottom: rc.bottom - 1 }, base, (rad - 2).max(0));
+}
+
+/// A card of a panel with corners of `rad` px across: a pane on the glass, a raised surface elsewhere. What lies over
+/// other things (a menu in a panel) is a `surface` everywhere.
+pub(super) unsafe fn plate(dc: HDC, rc: RECT, base: u32, rad: i32) {
+    if style().glass() { crate::mac::glass_card(dc, rc, 0.0, rad / 2) } else { surface(dc, rc, base, rad) }
 }
 
 /// The hairline edge of a card: the light style draws a line, the dark one lifts the base a little.
@@ -58,9 +67,7 @@ pub(super) unsafe fn fill_alpha(dc: HDC, rc: RECT, argb: u32, rad: i32) {
 pub(super) unsafe fn fill_outline_alpha(dc: HDC, rc: RECT, fill_argb: u32, stroke_argb: u32, stroke_w: f32, rad: i32) {
     let rad = if style().square() { 0 } else { rad };
     let (w, h) = ((rc.right - rc.left) as f32, (rc.bottom - rc.top) as f32);
-    if w <= 0.0 || h <= 0.0 {
-        return;
-    }
+    if w <= 0.0 || h <= 0.0 { return; }
     let mut g: *mut GpGraphics = null_mut();
     if GdipCreateFromHDC(dc, &mut g) != 0 || g.is_null() {
         return;
@@ -99,14 +106,15 @@ pub(super) unsafe fn fill_outline_alpha(dc: HDC, rc: RECT, fill_argb: u32, strok
 // The open panel's picture and fonts, kept between its frames; released when it closes.
 thread_local! { static CANVAS: RefCell<crate::surface::Surface> = RefCell::default(); }
 
-pub(super) fn release_canvas() { CANVAS.take(); forget_moving(); }
+pub(super) fn release_canvas() { CANVAS.take(); forget_moving(); drops::forget(); }
+
 pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     let _t = crate::liquid::Span::new("panel-frame");
     let mut ps: PAINTSTRUCT = zeroed();
     let wdc = BeginPaint(hw, &mut ps);
     let mut cr: RECT = zeroed();
     GetClientRect(hw, &mut cr);
-    if cr.right <= 0 || cr.bottom <= 0 { EndPaint(hw, &ps); return; }
+    if cr.right <= 0 || cr.bottom <= 0 || crate::liquid::pop::holds(hw) { EndPaint(hw, &ps); return; }
     BUSY.set(false);
     // Keep the many antialiased GDI+ writes in a CPU-accessible DIB.
     let glass = fly_glass(k);
@@ -161,10 +169,8 @@ unsafe fn paint_panel(hw: HWND, k: Kind, canvas: &mut crate::surface::Surface, c
     let mut font = |f, px, wt| canvas.font(f, sc(if k == Kind::Cal { mz(px) } else { px }), wt);
     let (f_txt, f_small, f_glyph, f_title, f_big) = (font(face, 13, 400), font(face, 12, 400), font(gface, 16, 400), font(face, 15, 600), font(face, 30, 600));
     let (f_semi, _f_head, f_gs, f_label, f_tiny) = (font(face, 13, 600), font(face, 18, 700), font(gface, 11, 400), font(face, 12, 600), font(face, 11, 400));
-    let of = SelectObject(dc, f_txt);
-    let (w, h) = size(k);
+    let (of, (w, h)) = (SelectObject(dc, f_txt), size(k));
     // hover highlight that fades; the key is the element's position (flyout keys start at 1_000_000)
-
     let over = OVER.get();
     let hot = |a: Act| over == Some(a);
     // one pass for all the labels: each on its own cost most of a millisecond (the calendar opens its own)
@@ -176,25 +182,29 @@ unsafe fn paint_panel(hw: HWND, k: Kind, canvas: &mut crate::surface::Surface, c
         Kind::Cal => {
             winrust_common::dwrite::begin_text_frame(dc, cr.right, cr.bottom);
             paint_cal(dc, w, f_txt, f_small, f_glyph, f_title, f_big, f_semi, f_gs, f_label, f_tiny);
+            drops::settle(dc);
             winrust_common::dwrite::finish_text_frame();
-            quick_time::paint(dc, f_glyph, f_txt);
+            quick_time::paint(dc, (bits, (cr.right, cr.bottom)), f_glyph, f_txt);
         }
         Kind::Wifi => paint_wifi(dc, k, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs),
         Kind::Night => paint_night(dc, w, f_glyph, f_title, f_semi, f_small),
         Kind::Bt => paint_bt(dc, k, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs),
+        Kind::Net => mac_net(dc, w, h, &hot, [f_txt, f_small, f_semi, f_title]),
+        Kind::Mixer if crate::mac() => mac_mixer(dc, w, &hot, [f_txt, f_small, f_glyph, f_title, f_semi, f_gs]),
         Kind::Mixer => paint_mixer(dc, k, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs),
         Kind::Brightness => paint_displays(dc, k, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs),
         Kind::Menu => paint_menu(dc, k, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs),
         Kind::Tools => paint_tools(dc, w, h, f_glyph),
+        Kind::Group => {} // `folders` draws it
         Kind::Start if win7_start => paint_start_win7(dc, k, w, h, f_txt, f_small, f_glyph, f_semi, f_title),
         Kind::Start if crate::start_mac() => mac_start(dc, w, h, &hot, [f_txt, f_small, f_glyph, f_gs, f_semi]),
         Kind::Start => paint_start(dc, k, w, h, f_txt, f_small, f_glyph, f_semi, f_title, f_label),
     }
     if k == Kind::Start { start_bar::paint(dc); }
-
-    if k != Kind::Cal { winrust_common::dwrite::finish_text_frame(); }
-    drop(_pc);
-    SelectObject(dc, of);
+    if k != Kind::Cal { drops::settle(dc); winrust_common::dwrite::finish_text_frame(); }
+    if matches!(k, Kind::Start | Kind::Group) { folders(dc, bits, (cr.right, cr.bottom), [f_small, f_title]); }
+    if k == Kind::Start { start::ctx::paint(dc, bits, (cr.right, cr.bottom), [f_txt, f_small, f_glyph]); }
+    drop(_pc); SelectObject(dc, of);
 }
 
 /// The section captions of the open menu (a jump list's "Tasks", "Recently closed"): small dim text over their rows, a
@@ -275,15 +285,6 @@ unsafe fn draw_track(dc: HDC, rc: RECT, span: crate::slider::Span, frac: f32) {
     fill(dc, RECT { left: g.thumb_x - kr, top: m - kr, right: g.thumb_x + kr, bottom: m + kr }, if style().light() { rgb(255, 255, 255) } else { mix(pal().text, card(), 0.04) }, 2 * kr);
 }
 
-/// Corner radius of a panel of glass: menus are tighter, like a Mac's.
-fn glass_radius(k: Kind) -> i32 {
-    match k {
-        Kind::Menu => sc(12),
-        Kind::Quick => sc(28), // rounder: what is in it is capsules and circles
-        _ => sc(20),
-    }
-}
-
 #[test]
 fn small_text_on_the_lit_row_is_readable_in_every_style() {
     use winrust_common::style::{MAC_LIGHT, PALS};
@@ -301,4 +302,24 @@ fn small_text_on_the_lit_row_is_readable_in_every_style() {
         let contrast = (a.max(b) + 0.05) / (a.min(b) + 0.05);
         assert!(contrast >= 4.5, "{contrast:.2} with the accent {:06x}", p.accent);
     }
+}
+
+/// The panel `k` as it is painted at (`x`, `y`), for a picture: its pixels, width and height.
+#[cfg(test)]
+pub(crate) unsafe fn picture(k: Kind, x: i32, y: i32) -> (Vec<u32>, i32, i32) {
+    let (w, h) = (sc(size(k).0), sc(size(k).1));
+    let hw = CreateWindowExW(0, wide("STATIC").as_ptr(), null(), WS_POPUP, x, y, w, h, null_mut(), null_mut(), null_mut(), null());
+    let screen = GetDC(null_mut());
+    let mut c = crate::surface::Surface::default();
+    assert!(c.resize(screen, w, h, true));
+    ReleaseDC(null_mut(), screen);
+    {
+        let _f = crate::liquid::frame(c.dc, c.bits, w, h);
+        paint_panel(hw, k, &mut c, RECT { left: 0, top: 0, right: w, bottom: h }, true);
+    }
+    crate::liquid::finish(hw, c.bits, w, h);
+    let px = std::slice::from_raw_parts(c.bits, (w * h) as usize).to_vec();
+    crate::liquid::forget(hw);
+    DestroyWindow(hw);
+    (px, w, h)
 }

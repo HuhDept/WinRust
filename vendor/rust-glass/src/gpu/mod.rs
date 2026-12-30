@@ -1255,6 +1255,18 @@ impl Renderer {
         ImageId(id)
     }
 
+    /// Puts other pixels into the image `id` of the same size (only its full size: for one drawn pixel for pixel).
+    /// Returns `false` when there is none. Added for WinRust's live glass.
+    pub fn put_image(&mut self, id: ImageId, w: u32, h: u32, rgba: &[u8]) -> bool {
+        let Some((t, _)) = self.images.get(&id.0).filter(|(t, _)| (t.width(), t.height()) == (w, h)) else { return false };
+        if Some(rgba.len()) != rgba_byte_len(w, h) {
+            return false;
+        }
+        self.write_texture(t, 0, 0, 0, w, h, 4, rgba);
+        self.damage.valid = false; // the same shapes, other pixels
+        true
+    }
+
     /// The id the next image will get.
     pub(crate) fn next_image(&self) -> u32 {
         self.next_image

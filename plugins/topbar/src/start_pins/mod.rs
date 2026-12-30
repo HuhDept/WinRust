@@ -265,6 +265,7 @@ impl PinLayout {
 }
 
 
+mod edit;
 mod ops;
 
 use self::ops::{sanitize_group_name, sanitize_group_name_or_default, flush_group};

@@ -18,9 +18,11 @@ fn detach_active() -> HWND {
     unsafe { unfocused_unwatch() };
     let h = FH.replace(null_mut());
     reset_start_wheel();
-    unsafe { close_start_letters(); close_pin_group(h, true); cancel_pin_drag(true); }
+    unsafe { close_start_letters(); closing(); close_pin_group(h, true); cancel_pin_drag(true); }
     draw::release_canvas();
+    crate::liquid::pop::clear_inner();
     match FLY.replace(None) {
+        Some(Kind::Net) => net::closed(),
         Some(Kind::Night) => winrust_common::night_light::end_drag(),
         Some(k @ (Kind::Start | Kind::Menu)) => { if k == Kind::Menu { MPICK.take(); MBACK.take(); } flyout_changed(); } // release a pin's shell context menu even on dismissal
         Some(Kind::Mixer) => unsafe { mixer::on_close(); },
@@ -61,14 +63,14 @@ pub(super) fn close_with(glass: bool, motion_enabled: bool) {
             KillTimer(h, 1); KillTimer(h, 2); KillTimer(h, 6); KillTimer(h, RECLAIM_TIMER);
             winrust_common::frames::next(h, 3);
         } else {
+            crate::liquid::pop::leave(h); // a glass flyout's picture flows back into its button
             crate::liquid::forget(h);
-            DestroyWindow(h); // glass (Oxid) and reduced-motion flyouts have no fade-out
+            DestroyWindow(h);
         }
     }
 }
 
-/// Glass (Oxid) flyouts never fade in or out, so closing destroys them immediately instead of
-/// keeping a ghost window alive until a `DwmFlush`-paced timer arrives.
+/// Glass (Oxid) flyouts never fade: closing destroys them at once.
 pub(super) fn should_fade_out(glass: bool, motion_enabled: bool) -> bool { !glass && motion_enabled }
 
 /// Detaches the current flyout for seamless replacement without destroying it yet, keeping foreground ownership on this thread.
@@ -81,8 +83,7 @@ pub(super) fn detach_for_replace() -> HWND {
         let bar_held = start_bar::forget();
         if (DRAG.replace(0) != 0 || bar_held) && GetCapture() == h { ReleaseCapture(); }
         KillTimer(h, 1); KillTimer(h, 2); KillTimer(h, 3);
-        crate::liquid::aside(h, true);
-        REPLACING.set(h);
+        crate::liquid::aside(h, true); REPLACING.set(h);
         h
     }
 }
@@ -96,7 +97,7 @@ const GHOST_MAX_AGE_MS: u64 = 500;
 
 pub(super) fn ghost_overdue(started_ms: u64, now: u64) -> bool { started_ms != 0 && now.saturating_sub(started_ms) >= GHOST_MAX_AGE_MS }
 
-/// Destroys a fading-out ghost flyout if its animation outlived `GHOST_MAX_AGE_MS` (e.g. a dropped frame tick).
+/// Destroys a ghost flyout that outlived `GHOST_MAX_AGE_MS` (a dropped frame tick).
 pub(crate) unsafe fn sweep_ghost() {
     let (g, gt0, _) = GHOST.get();
     if !g.is_null() && ghost_overdue(gt0, now_ms()) { kill_ghost(); }
@@ -191,11 +192,9 @@ pub(super) fn should_suppress_toggle_click(
 pub fn toggle_click(k: Kind) {
     let deact = DEACT.replace((None, 0));
     // the island's month closed by this click is not this button's panel: the bar's clock opens the whole calendar
-    let island_month = k == Kind::Cal && CAL_MINI.get();
+    let island_month = k == Kind::Cal && (CAL_MINI.get() || CAL_NOTES.get()); // nor are the bell's notifications
     let open_alive = !FH.get().is_null() && unsafe { IsWindow(FH.get()) } != 0;
-    if should_suppress_toggle_click(FLY.get(), open_alive, deact, k, island_month, unsafe { now_ms() }) {
-        return;
-    }
+    if should_suppress_toggle_click(FLY.get(), open_alive, deact, k, island_month, unsafe { now_ms() }) { return; }
     toggle(k);
 }
 
@@ -214,11 +213,11 @@ pub(crate) fn move_over_pill(x: i32) {
             FIN.set((x, y));
             let rise = if fly_glass(Kind::Start) || !winrust_common::motion::enabled() { 0 } else { sc(14) };
             SetWindowPos(FH.get(), null_mut(), x, y + rise, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            pop_from::moved(Kind::Start);
         });
     }
 }
 
-// Re-evaluate visibility after the flyout transition, even if the fullscreen poll is asleep.
 /// `--preview start` with OXID_PREVIEW_TYPE: Start as it is with `q` typed.
 pub(crate) unsafe fn preview_type(q: &str) {
     close_start_letters();
@@ -241,8 +240,8 @@ pub(super) unsafe fn repaint_bar() {
 }
 
 pub fn toggle(k: Kind) {
-    if k == Kind::Cal && CAL_MINI.replace(false) && FLY.get() == Some(Kind::Cal) {
-        close(); // the island's month is open: the bar's clock asks for the whole calendar instead
+    if k == Kind::Cal && (CAL_MINI.replace(false) | CAL_NOTES.replace(false)) && FLY.get() == Some(Kind::Cal) {
+        close(); // the island's month or the notifications are open: the bar's clock asks for the whole calendar instead
     }
     open_panel(k, None);
 }
@@ -256,6 +255,7 @@ pub(crate) fn toggle_month(cx: i32, top: i32) {
     if is_open(Kind::Cal) {
         close(); // the whole calendar, from the bar's clock: the month takes its place
     }
+    CAL_NOTES.set(false);
     CAL_MINI.set(true);
     open_panel(Kind::Cal, None);
     if !is_open(Kind::Cal) {
@@ -272,6 +272,7 @@ pub(crate) fn toggle_month(cx: i32, top: i32) {
             FIN_TOP.set(true);
             let rise = if crate::mac() || !winrust_common::motion::enabled() { 0 } else { sc(14) };
             SetWindowPos(FH.get(), null_mut(), x, top + rise, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            pop_from::moved(Kind::Cal);
             hover_calendar(FH.get());
         });
     }

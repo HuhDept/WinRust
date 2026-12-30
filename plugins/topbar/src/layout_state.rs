@@ -20,9 +20,7 @@ pub(crate) struct WorkFit {
 pub(crate) use app_icon::APP_ICON_SIZES;
 
 
-thread_local! {
-    pub(crate) static PRIMARY_N: Cell<usize> = const { Cell::new(usize::MAX) };
-}
+thread_local! { pub(crate) static PRIMARY_N: Cell<usize> = const { Cell::new(usize::MAX) }; }
 
 pub(crate) const META_TTL: u64 = 4000;
 
@@ -152,17 +150,22 @@ pub(crate) unsafe fn min_rect(info: usize, bar: HWND) -> bool {
     use windows_sys::Win32::System::Diagnostics::Debug::{ReadProcessMemory, WriteProcessMemory};
     let me = windows_sys::Win32::System::Threading::GetCurrentProcess();
     let mut got: ShellHookInfo = zeroed();
-    if ReadProcessMemory(me, info as *const _, &mut got as *mut _ as *mut _, size_of::<ShellHookInfo>(), null_mut()) == 0 || IsWindow(got.hwnd) == 0 {
-        return false;
-    }
-    let (w, l) = (got.hwnd, bar_layout(bar));
+    if ReadProcessMemory(me, info as *const _, &mut got as *mut _ as *mut _, size_of::<ShellHookInfo>(), null_mut()) == 0 || IsWindow(got.hwnd) == 0 { return false; }
+    let rc = hook_rect(button_rect(got.hwnd, bar));
+    let to = info.wrapping_add(std::mem::offset_of!(ShellHookInfo, rc));
+    WriteProcessMemory(me, to as *const _, &rc as *const _ as *const _, size_of_val(&rc), null_mut()) != 0
+}
+
+/// Where the button of the window `w` is on the screen.
+pub(crate) unsafe fn button_rect(w: HWND, bar: HWND) -> RECT {
+    let l = bar_layout(bar);
     let exe = exe_of(w);
     let i = BTNS.with_borrow(|b| b.iter().position(|b| b.wins.contains(&w)).or_else(|| b.iter().position(|b| !exe.is_empty() && b.wins.first().is_some_and(|&x| exe_of(x) == exe))));
     let (x, bw) = match i {
         Some(i) => (l.btn_pos(i as i32), l.btn_width(i as i32)),
         None => ((l.x0 + l.apps.0) / 2, l.bw), // no button (yet): the middle of the bar
     };
-    let rc = if let Some(rc) = i.and_then(|i| second::button_rect(w, i as i32)) {
+    if let Some(rc) = i.and_then(|i| second::button_rect(w, i as i32)) {
         rc
     } else if vert() {
         let left = bar_x() + sc(4);
@@ -171,10 +174,7 @@ pub(crate) unsafe fn min_rect(info: usize, bar: HWND) -> bool {
     } else {
         let (top, x) = (bar_top() + sc(4), x + bar_x_w().0);
         RECT { left: x, top, right: x + bw, bottom: top + bar_h() - sc(8) }
-    };
-    let rc = hook_rect(rc);
-    let to = info.wrapping_add(std::mem::offset_of!(ShellHookInfo, rc));
-    WriteProcessMemory(me, to as *const _, &rc as *const _ as *const _, size_of_val(&rc), null_mut()) != 0
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -183,20 +183,19 @@ pub(crate) enum NetRightClick {
     SettingsMenu,
 }
 
-pub(crate) fn net_right_click(has_wifi: bool) -> NetRightClick {
-    if has_wifi { NetRightClick::WifiFlyout } else { NetRightClick::SettingsMenu }
-}
+pub(crate) fn net_right_click(has_wifi: bool) -> NetRightClick { if has_wifi { NetRightClick::WifiFlyout } else { NetRightClick::SettingsMenu } }
 
 /// Screen coordinate along the bar's main axis for a client-area click `(x, y)` on the primary bar.
-pub(crate) fn bar_click_axis(vertical: bool, bar_x: i32, x: i32, y: i32) -> i32 {
-    if vertical { y } else { bar_x + x }
-}
+pub(crate) fn bar_click_axis(vertical: bool, bar_x: i32, x: i32, y: i32) -> i32 { if vertical { y } else { bar_x + x } }
 
 /// Screen x of the middle of a bar element, for its tooltip and menus.
 pub(crate) unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
     // along the bar: screen x for a bottom bar, screen y for a side bar
-    (if vert() { crate::barmon::top() } else { bar_x_w().0 }) + match h {
+    (if vert() { crate::barmon::top() } else if menubar::part() == menubar::Part::Group { crate::barmon::left() } else { bar_x_w().0 }) + match h {
+        // the volume's readout and the like, while the dock's right group is in the top bar: over the dock's middle
+        CLOCK | LANG | WIFI_I | VOL_I | BAT_I | DEV_I | BELL | CPU_METER if menubar::part() == menubar::Part::Dock => bar_x_w().1 / 2,
         GEAR => l.gear_x + sc(GEAR_X.1 / 2),
+        TRASH if mac_dock() => mac::bin::cx(l),
         TRASH => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
         TOOLS => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
         SEARCH | TASKVIEW if mac_dock() => mac::lead_cx(h),
@@ -214,7 +213,7 @@ pub(crate) unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
         }
         DEV_I => l.sys.1 - sc(tray_grid::metrics().end + dev_slot() * devbat::list().len() as i32) / 2,
         t if (TAPP..TAPP + 100).contains(&t) => tray::tip_center(l.apps.0, t),
-        i => l.btn_pos(i) + l.btn_width(i) / 2,
+        i => mac::zoom::place(l.btn_pos(i) + l.btn_width(i) / 2),
     }
 }
 
@@ -229,7 +228,7 @@ pub(crate) unsafe fn appbar_new(hwnd: HWND) {
     OWN_APPBAR.store(hwnd as isize, Relaxed); // before ABM_NEW: without Explorer the message loops back before BAR is stored
     if !placement::explorer_appbar::enabled() {
         let mut ab = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: hwnd, uCallbackMessage: CALLBACK, ..zeroed() };
-        SHAppBarMessage(ABM_NEW, &mut ab);
+        taskbar_busy::ask_appbar(ABM_NEW, &mut ab);
     }
     LAST_APPBAR.set((u32::MAX, 0, 0, 0, 0));
     taskbar::note_explorer(tray()[0]);
