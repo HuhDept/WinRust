@@ -187,6 +187,17 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u
                 }
                 glow(dc, i as i32, hot == i as i32, r, rest, bp.hover, rad);
             }
+            if crate::win7_aero() && !away && !b.wins.is_empty() {
+                let hi = if act { 0.56 } else { 0.34 };
+                let side = mix(bp.bg, rgb(255, 255, 255), if act { 0.32 } else { 0.20 });
+                fill(dc, RECT { left: r.left + 1, top: r.top, right: r.right - 1, bottom: r.top + 1 }, mix(bp.bg, rgb(255, 255, 255), hi), 0);
+                if act {
+                    fill(dc, RECT { left: r.left + 1, top: r.top + 1, right: r.right - 1, bottom: r.top + (r.bottom - r.top) / 2 }, mix(bp.bg, rgb(255, 255, 255), 0.22), 0);
+                }
+                fill(dc, RECT { left: r.left, top: r.top + 1, right: r.left + 1, bottom: r.bottom - 1 }, side, 0);
+                fill(dc, RECT { left: r.right - 1, top: r.top + 1, right: r.right, bottom: r.bottom - 1 }, side, 0);
+                fill(dc, RECT { left: r.left + 1, top: r.bottom - 1, right: r.right - 1, bottom: r.bottom }, mix(bp.bg, 0, 0.36), 0);
+            }
             if labeled {
                 let isz = icon_px().min(labeled_icon_cap()).min((bot - top - sc(8)).max(sc(12)));
                 let (pl, gl) = bar_label_pad();

@@ -175,11 +175,13 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
                 let base = if labeled { mix(bp.bg, bp.text, 0.05) } else { bp.bg };
                 fill(dc, r, mix(mix(mix(base, bp.hover, th), active_bg, ta), bp.accent, 0.5 * tp), rad);
                 if win7_aero() && !b.wins.is_empty() {
-                    let rim = mix(bp.bg, rgb(255, 255, 255), 0.34 + 0.16 * ta.max(th));
+                    let rim = mix(bp.bg, rgb(255, 255, 255), 0.36 + 0.22 * ta.max(th));
+                    let side = mix(bp.bg, rgb(255, 255, 255), 0.22 + 0.12 * ta.max(th));
                     fill(dc, RECT { left: r.left + 1, top: r.top, right: r.right - 1, bottom: r.top + 1 }, rim, 0);
-                    fill(dc, RECT { left: r.left, top: r.top + 1, right: r.left + 1, bottom: r.bottom - 1 }, mix(bp.bg, rgb(255, 255, 255), 0.22), 0);
-                    fill(dc, RECT { left: r.right - 1, top: r.top + 1, right: r.right, bottom: r.bottom - 1 }, mix(bp.bg, rgb(255, 255, 255), 0.22), 0);
-                    fill(dc, RECT { left: r.left + 1, top: r.bottom - 1, right: r.right - 1, bottom: r.bottom }, mix(bp.bg, 0, 0.32), 0);
+                    fill(dc, RECT { left: r.left + 1, top: r.top + 1, right: r.right - 1, bottom: r.top + (r.bottom - r.top) / 2 }, mix(bp.bg, rgb(255, 255, 255), 0.12 + 0.14 * ta.max(th)), 0);
+                    fill(dc, RECT { left: r.left, top: r.top + 1, right: r.left + 1, bottom: r.bottom - 1 }, side, 0);
+                    fill(dc, RECT { left: r.right - 1, top: r.top + 1, right: r.right, bottom: r.bottom - 1 }, side, 0);
+                    fill(dc, RECT { left: r.left + 1, top: r.bottom - 1, right: r.right - 1, bottom: r.bottom }, mix(bp.bg, 0, 0.38), 0);
                 }
             } else if paint_quick_launch_rest && (labeled || (win98 && !xp_luna) || (win7_aero() && !b.wins.is_empty())) {
                 // 98 buttons are always raised; 7 puts a glass tile under every running app; XP Quick Launch stays transparent over Luna

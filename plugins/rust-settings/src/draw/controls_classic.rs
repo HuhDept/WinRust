@@ -69,6 +69,7 @@ pub(crate) fn corner_diameter(r: &ResolvedTheme, class: CornerRadiusClass, dpi: 
     corner_radius_px(r, class, dpi, false) * 2
 }
 
+#[cfg(test)]
 const XP_LUNA_BORDER: Rgba8 = Rgba8::opaque(0x7F, 0x9D, 0xB9);
 
 /// Returns `true` when `r` targets a Windows XP visual style (Luna/Royale/Zune),
@@ -85,7 +86,12 @@ pub(crate) fn resolve_button_visual(r: &ResolvedTheme, rc: RECT, dpi: i32, state
     let mut vis = resolve_push_button(&lo, state, &r.extended_palette, &m, &r.motion, r.window_chrome, PaintBackend::Tier1GdiOpaque, false, accent);
     if is_xp_luna(r) {
         (vis.style, vis.bevel_light, vis.bevel_dark) = (ButtonStyle::Gloss7, None, None);
-        (vis.visual.radius_px, vis.visual.border) = (DpiSnap::dip_to_px(3.0, m.dpi), XP_LUNA_BORDER);
+        vis.visual.radius_px = DpiSnap::dip_to_px(3.0, m.dpi);
+        vis.visual.border = if matches!(state, ControlState::Hover | ControlState::Focused) {
+            Rgba8::opaque(0xE6, 0x8B, 0x2C)
+        } else {
+            r.extended_palette.stroke_default
+        };
         if !accent {
             vis.visual.bg = match state {
                 ControlState::Pressed => Rgba8::opaque(0xE3, 0xE1, 0xD4),
@@ -95,6 +101,19 @@ pub(crate) fn resolve_button_visual(r: &ResolvedTheme, rc: RECT, dpi: i32, state
             };
         }
         vis.gloss_top_band = Some(PhysRect { left: rc.left + 1, top: rc.top + 1, right: (rc.right - 1).max(rc.left + 1), bottom: rc.top + ((rc.bottom - rc.top) / 2).max(1) });
+    } else if r.window_chrome == ChromeKind::Win7Gloss && !accent {
+        vis.visual.bg = match state {
+            ControlState::Pressed => Rgba8::opaque(0xC4, 0xE5, 0xF6),
+            ControlState::Hover | ControlState::Focused => Rgba8::opaque(0xEA, 0xF6, 0xFD),
+            ControlState::Disabled => Rgba8::opaque(0xF4, 0xF4, 0xF4),
+            ControlState::Rest => Rgba8::opaque(0xF2, 0xF2, 0xF2),
+        };
+        vis.visual.border = match state {
+            ControlState::Pressed => Rgba8::opaque(0x2C, 0x62, 0x8B),
+            ControlState::Hover | ControlState::Focused => Rgba8::opaque(0x3C, 0x7F, 0xB1),
+            ControlState::Disabled => Rgba8::opaque(0xAD, 0xB2, 0xB5),
+            ControlState::Rest => Rgba8::opaque(0x70, 0x70, 0x70),
+        };
     }
     vis
 }
@@ -177,7 +196,7 @@ pub(crate) unsafe fn paint_card(g: *mut GpGraphics, r: RECT, t: &Theme, res: &Re
         let card_col = flatten_rgba(res.extended_palette.card_default, t.bg);
         glass::fill_rounded_on(g, r, card_col, 1.0, d);
         if xp {
-            glass::outline(g, r, XP_LUNA_BORDER.to_colorref().raw(), 1.0, 1.0, d);
+            glass::outline(g, r, flatten_rgba(res.extended_palette.stroke_default, t.bg), 1.0, 1.0, d);
         } else if res.window_chrome == ChromeKind::Win98Bevel {
             paint_bevel(g, r, Rgba8::opaque(255, 255, 255), res.extended_palette.stroke_default);
         } else if let Some(elev) = vis.elevation_border {
@@ -205,9 +224,14 @@ pub(crate) unsafe fn paint_button_surface(g: *mut GpGraphics, r: RECT, t: &Theme
             if let Some(gb) = vis.gloss_top_band {
                 glass::fill_rounded_on(g, RECT { left: gb.left, top: gb.top, right: gb.right, bottom: gb.bottom }, rgb(255, 255, 255), if xp { 0.55 } else { 0.36 }, d);
             }
-            if xp && !accent {
+            if !accent {
                 let bot = RECT { left: r.left + 1, top: (r.top + r.bottom) / 2, right: (r.right - 1).max(r.left + 1), bottom: (r.bottom - 1).max(r.top + 1) };
-                glass::fill_rounded_on(g, bot, rgb(0xEC, 0xE9, 0xD8), 0.45, d);
+                if xp {
+                    glass::fill_rounded_on(g, bot, rgb(0xEC, 0xE9, 0xD8), 0.45, d);
+                } else if res.window_chrome == ChromeKind::Win7Gloss {
+                    let bot_col = if matches!(state, ControlState::Hover | ControlState::Focused) { rgb(0xBE, 0xE6, 0xFD) } else { rgb(0xDD, 0xDD, 0xDD) };
+                    glass::fill_rounded_on(g, bot, bot_col, 0.72, d);
+                }
             }
             glass::outline(g, r, flatten_rgba(vis.visual.border, fill_col), 1.0, 1.0, d);
         } else if let Some(elev) = vis.visual.elevation_border {
@@ -233,16 +257,29 @@ pub(crate) unsafe fn paint_switch_or_check(g: *mut GpGraphics, right: i32, cy: i
         let sz = DpiSnap::dip_to_px(res.geometry.checkbox_dip.max(13) as f32, dpi.max(96) as u32);
         let bx = RECT { left: right - sz, top: cy - sz / 2, right, bottom: cy - sz / 2 + sz };
         let d = if xp { DpiSnap::dip_to_px(2.0, dpi.max(96) as u32) * 2 } else { corner_diameter(res, CornerRadiusClass::Control, dpi) };
+        let (box_fill, box_border, check_col) = if xp {
+            (
+                if state == ControlState::Disabled { rgb(0xF4, 0xF2, 0xE8) } else { rgb(255, 255, 255) },
+                flatten_rgba(res.extended_palette.stroke_default, t.card),
+                if state == ControlState::Disabled { rgb(0x80, 0x80, 0x80) } else { rgb(0x1A, 0x8A, 0x1A) },
+            )
+        } else if res.window_chrome == ChromeKind::Win7Gloss {
+            (
+                if state == ControlState::Disabled { rgb(0xF0, 0xF0, 0xF0) } else { rgb(255, 255, 255) },
+                if checked == CheckState::Checked { rgb(0x3C, 0x7F, 0xB1) } else { rgb(0x8E, 0x8F, 0x8F) },
+                if state == ControlState::Disabled { rgb(0x6D, 0x6D, 0x6D) } else { rgb(0x1E, 0x39, 0x5B) },
+            )
+        } else {
+            (vis.box_fill.to_colorref().raw(), vis.box_border.to_colorref().raw(), vis.glyph_color.to_colorref().raw())
+        };
         unsafe {
-            glass::fill_rounded_on(g, bx, vis.box_fill.to_colorref().raw(), 1.0, d);
-            if xp {
-                glass::outline(g, bx, XP_LUNA_BORDER.to_colorref().raw(), 1.0, 1.0, d);
-            } else if res.window_chrome == ChromeKind::Win98Bevel {
+            glass::fill_rounded_on(g, bx, box_fill, 1.0, d);
+            if res.window_chrome == ChromeKind::Win98Bevel {
                 paint_bevel(g, bx, vis.box_border, Rgba8::opaque(255, 255, 255));
             } else {
-                glass::outline(g, bx, vis.box_border.to_colorref().raw(), 1.0, 1.0, d);
+                glass::outline(g, bx, box_border, 1.0, 1.0, d);
             }
-            let col = glass::argb(vis.glyph_color.to_colorref().raw(), 1.0);
+            let col = glass::argb(check_col, 1.0);
             for prim in vis.glyph_primitives {
                 if let GlyphPrimitive::Line { x0, y0, x1, y1, stroke_px } = prim {
                     let mut pen = null_mut();
@@ -270,19 +307,20 @@ pub(crate) unsafe fn paint_slider(g: *mut GpGraphics, l: i32, r: i32, cy: i32, v
     let vis = resolve_slider_tokens(res, dpi, if v.is_none() { ControlState::Disabled } else { ControlState::Rest });
     let d = if xp { DpiSnap::dip_to_px(3.0, m.dpi) * 2 } else { corner_diameter(res, CornerRadiusClass::Control, dpi) };
     let to_r = |pr: PhysRect| RECT { left: pr.left, top: pr.top, right: pr.right, bottom: pr.bottom };
+    let track_col = if xp { rgb(0xD4, 0xD0, 0xC8) } else if res.window_chrome == ChromeKind::Win7Gloss { rgb(0xD8, 0xD8, 0xD8) } else { flatten_rgba(vis.track_bg, t.card) };
     unsafe {
-        glass::fill_rounded_on(g, to_r(lo.track_rect), vis.track_bg.to_colorref().raw(), 1.0, d);
+        glass::fill_rounded_on(g, to_r(lo.track_rect), track_col, 1.0, d);
         if v.is_some() {
             glass::fill_rounded_on(g, to_r(lo.active_track_rect), vis.active_fill.to_colorref().raw(), 1.0, d);
             let tr = to_r(lo.thumb_rect);
             let td = if !xp && (res.window_chrome == ChromeKind::Win98Bevel || res.corners == winrust_common::style::CornerMode::Square) { 0 } else { (tr.right - tr.left).max(d) };
             glass::fill_rounded_on(g, tr, vis.thumb_fill.to_colorref().raw(), 1.0, td);
             if xp {
-                glass::outline(g, tr, XP_LUNA_BORDER.to_colorref().raw(), 1.0, 1.0, td);
+                glass::outline(g, tr, flatten_rgba(res.extended_palette.stroke_default, t.card), 1.0, 1.0, td);
             } else if res.window_chrome == ChromeKind::Win98Bevel {
                 paint_bevel(g, tr, Rgba8::opaque(255, 255, 255), vis.thumb_border);
             } else {
-                glass::outline(g, tr, vis.thumb_border.to_colorref().raw(), 1.0, 1.0, td);
+                glass::outline(g, tr, flatten_rgba(vis.thumb_border, t.card), 1.0, 1.0, td);
             }
         }
     }
@@ -469,10 +507,19 @@ mod tests {
             let r = resolve(Style::Win11Classic, &empty, &ov, true);
             let t = theme_from_resolved(&r, None, true);
             let fg = ColorRef::from_raw(t.fg).to_rgba8();
+            let dim = ColorRef::from_raw(t.dim).to_rgba8();
             let card = ColorRef::from_raw(t.card).to_rgba8();
+            let bg = ColorRef::from_raw(t.bg).to_rgba8();
+            let acc = ColorRef::from_raw(t.accent).to_rgba8();
+            let on_acc = ColorRef::from_raw(t.on_accent).to_rgba8();
             assert!(contrast_ratio(fg, card) >= 4.5, "{variant:?} fg/card contrast < 4.5: {:.2}", contrast_ratio(fg, card));
+            assert!(contrast_ratio(fg, bg) >= 4.5, "{variant:?} fg/bg contrast < 4.5: {:.2}", contrast_ratio(fg, bg));
+            assert!(contrast_ratio(dim, card) >= 4.5, "{variant:?} dim/card contrast < 4.5: {:.2}", contrast_ratio(dim, card));
+            assert!(contrast_ratio(dim, bg) >= 4.5, "{variant:?} dim/bg contrast < 4.5: {:.2}", contrast_ratio(dim, bg));
+            assert!(contrast_ratio(on_acc, acc) >= 4.5, "{variant:?} on_accent/accent contrast < 4.5: {:.2}", contrast_ratio(on_acc, acc));
             if variant == EraVariant::Win11FluentDark {
                 assert_eq!(t.card, rgb(0x2B, 0x2B, 0x2B));
+                assert!(!t.light);
             }
         }
     }

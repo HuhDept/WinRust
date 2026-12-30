@@ -74,20 +74,21 @@ unsafe fn aero_layer(dc: HDC, cr: RECT) {
         return;
     }
     let half = (h / 2).max(1);
+    let white = rgb(255, 255, 255);
     for y in 0..h {
         let c = if y < half {
-            mix(p.bg, p.text, 0.30 - 0.18 * y as f32 / half as f32)
+            mix(p.bg, white, 0.30 - 0.18 * y as f32 / half as f32)
         } else {
             let t = (y - half) as f32 / (h - half).max(1) as f32;
-            mix(mix(p.bg, 0, 0.22), mix(p.bg, p.text, 0.06), t * t)
+            mix(mix(p.bg, 0, 0.22), mix(p.bg, white, 0.08), t * t)
         };
         paint_row(0, y, cr.right, 1, c);
     }
     // the hairline faces the windows
     let edge = if at_top() { h - 1 } else { 0 };
-    paint_row(0, edge, cr.right, 1, mix(p.line, p.text, 0.10));
+    paint_row(0, edge, cr.right, 1, mix(p.line, white, 0.12));
     if !at_top() {
-        paint_row(0, 1, cr.right, 1, mix(p.bg, p.text, 0.07));
+        paint_row(0, 1, cr.right, 1, mix(p.bg, white, 0.14));
     }
     if !br.is_null() { GdipDeleteBrush(br as *mut GpBrush); }
     if use_gp { GdipDeleteGraphics(g); }

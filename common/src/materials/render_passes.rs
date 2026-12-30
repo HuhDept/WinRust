@@ -29,8 +29,8 @@ impl Default for AeroPassParams {
     fn default() -> Self {
         Self {
             static_reflection_angle_deg: AERO_STATIC_REFLECTION_ANGLE_DEG,
-            bevel_outer: Rgba8::new(0, 0, 0, 140),
-            bevel_inner: Rgba8::new(255, 255, 255, 165),
+            bevel_outer: Rgba8::new(0, 0, 0, 179),
+            bevel_inner: Rgba8::new(255, 255, 255, 191),
             text_glow_radius_dip: AERO_TEXT_GLOW_RADIUS_DIP,
         }
     }

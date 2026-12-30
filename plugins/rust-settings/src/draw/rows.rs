@@ -85,7 +85,8 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
             let first = i == 0 || heads[i - 1];
             glass::with_canvas(mem, |g| {
                 if !first && ctx_dy == 0 && !matches!(row, Row::Styles(_) | Row::Walls(..) | Row::Swatches(_) | Row::Preview(1..) | Row::Arrange(1..) | Row::BarPreview(_, 1..) | Row::BarPosition(1..) | Row::BarMenuItem(_, true, _) | Row::CtxMenuItem(_, true, _, _, _) | Row::Detail(_)) {
-                    glass::fill_rounded_on(g, RECT { bottom: r.top + 1, ..inner }, t.fg, 0.09, 0);
+                    let (div_col, div_a) = if !t.glass && !t.themed { (t.sep, 1.0) } else { (t.fg, 0.09) };
+                    glass::fill_rounded_on(g, RECT { bottom: r.top + 1, ..inner }, div_col, div_a, 0);
                 }
                 if found == Some(i) {
                     // the row a search result opened, until another page opens
@@ -94,7 +95,18 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                 }
                 if hover == Some(i) {
                     let k = fx::FX.with_borrow_mut(|f| f.row_hover(hover));
-                    glass::fill_rounded_on(g, inset(r, p(4)), t.fg, 0.07 * k, rd(20));
+                    let hr = inset(r, p(4));
+                    if !t.glass && !t.themed && res.era_variant.is_some() {
+                        let d = controls_classic::corner_diameter(&res, winrust_common::ui_metrics::CornerRadiusClass::Control, a.dpi);
+                        glass::fill_rounded_on(g, hr, t.hover, 0.82 * k, d);
+                        if controls_classic::is_xp_luna(&res) {
+                            glass::outline(g, hr, rgb(0xE6, 0x8B, 0x2C), 0.78 * k, 1.0, d);
+                        } else if res.window_chrome == winrust_common::style::ChromeKind::Win7Gloss {
+                            glass::outline(g, hr, rgb(0x70, 0xC0, 0xE7), 0.72 * k, 1.0, d);
+                        }
+                    } else {
+                        glass::fill_rounded_on(g, hr, t.fg, 0.07 * k, rd(20));
+                    }
                 }
             });
             let is_new = whats_new::is_row_new(a.page, row);

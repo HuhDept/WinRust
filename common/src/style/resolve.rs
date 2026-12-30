@@ -83,7 +83,7 @@ pub fn resolve_with_ctx(
         PaletteSource::Adaptive => ctx.adaptive_light,
         PaletteSource::WallpaperDynamic => ctx.wallpaper_light,
     };
-    let light = pick_copy(default_light, saved.light, user.light);
+    let mut light = pick_copy(default_light, saved.light, user.light);
     let derive_shades = pick_copy(
         preset.palette.derive_shades_on_custom,
         saved.derive_shades_on_custom,
@@ -119,8 +119,8 @@ pub fn resolve_with_ctx(
         .or(preset.bar.align_left)
         .unwrap_or(!ctx.win11_default_center);
 
-    let on_accent = pick_copy(default_on_accent, saved.on_accent, user.on_accent);
-    let card_anchor = pick_copy(default_card_anchor, saved.card_anchor, user.card_anchor);
+    let mut on_accent = pick_copy(default_on_accent, saved.on_accent, user.on_accent);
+    let mut card_anchor = pick_copy(default_card_anchor, saved.card_anchor, user.card_anchor);
     let bar_surface = pick_copy(preset.surface.bar_surface, saved.bar_surface, user.bar_surface);
     let window_chrome = pick_copy(preset.surface.window_chrome, saved.window_chrome, user.window_chrome);
     let corners = pick_copy(preset.chrome.corners, saved.corners, user.corners);
@@ -162,6 +162,15 @@ pub fn resolve_with_ctx(
                         ext = prof.palette;
                         if explicit_variant.is_some() {
                             p = ext.to_pal();
+                            if user.light.or(saved.light).is_none() {
+                                light = relative_luminance(ext.window_client.with_alpha(255)) > 0.35;
+                                if user.card_anchor.or(saved.card_anchor).is_none() {
+                                    card_anchor = if light { CardAnchor::PureWhite } else { CardAnchor::MixBgText };
+                                }
+                                if user.on_accent.or(saved.on_accent).is_none() {
+                                    on_accent = if light { OnAccentMode::AlwaysWhite } else { OnAccentMode::Auto };
+                                }
+                            }
                         }
                     }
                     geo = prof.geometry;
