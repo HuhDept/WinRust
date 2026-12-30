@@ -1,5 +1,6 @@
 //! The UI style shared by the WinRust programs: %ProgramData%\WinRust\style.txt holds its name (the topbar settings window writes it).
 //! Programs re-read it within a second of a change and repaint at once on the broadcast `set_style` sends (`msg()`).
+use crate::tr;
 use std::{
     io,
     sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering::Relaxed},

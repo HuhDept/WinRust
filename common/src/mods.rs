@@ -10,6 +10,7 @@
 //! ```
 //!
 //! rs-launcher reads them (with the user's own rights, never elevated) each time the card opens.
+use crate::tr;
 use std::path::PathBuf;
 
 #[derive(Debug, PartialEq, Clone)]

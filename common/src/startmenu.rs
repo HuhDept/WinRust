@@ -4,6 +4,7 @@
 //! is the new source of truth; when it is absent its layout is migrated from that legacy value. `broadcast()` tells a
 //! running topbar to reload immediately, while a modified-time check on the reader side is the fallback.
 
+use crate::tr;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
