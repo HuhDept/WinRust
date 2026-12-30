@@ -212,7 +212,9 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
         *m = cell_width(dc, &label, if i == 3 { size_inset() } else { sc(HEADER_RIGHT) });
         SelectObject(dc, old);
     }
-    if drives { min[3] = 0; } // no availability column on This PC
+    // no availability column on This PC, nor where no row would have anything in it
+    let cloud = !drives && ST.with_borrow(|st| crate::availability::any(st.rows.iter().map(|r| r.avail)));
+    if !cloud { min[3] = 0; }
     let old = SelectObject(dc, f_reg as HGDIOBJ);
     let mut fit = |k: usize, s: &str| {
         let width = cell_width(dc, s, if k == 2 { size_inset() } else { sc(CELL_RIGHT) });
@@ -225,7 +227,7 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
         // from the format and the largest number, even after 2,000 subfolders.
         if !drives {
             for example in ["1024 KB", "1024.0 MB", "9999.99 GB"] { fit(2, example); }
-            for ex in [crate::availability::ONLINE, crate::availability::LOCAL, crate::availability::ALWAYS] { fit(3, crate::availability::text(ex)); }
+            if cloud { for ex in [crate::availability::ONLINE, crate::availability::LOCAL, crate::availability::ALWAYS] { fit(3, crate::availability::text(ex)); } }
             if let Some(size) = st.rows.iter().filter(|r| !r.hdr && r.size != SIZE_UNKNOWN).map(|r| r.size).max() {
                 fit(2, &size_text(size));
             }
@@ -250,7 +252,8 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
     SelectObject(dc, old);
     ReleaseDC(list, dc);
     DeleteObject(f_bold as HGDIOBJ);
-    let prev = COL_W.with(|c| c.get());
+    let mut prev = COL_W.with(|c| c.get());
+    if !cloud { prev[3] = 0; } // a width kept from before must not hold an empty column open
     COL_MIN.set(min);
     let want = [min[0].max(with_bar), min[1], min[2], min[3]];
     COL_W.set(if keep { [prev[0].max(want[0]), prev[1].max(want[1]), prev[2].max(want[2]), prev[3].max(want[3])] } else { want });
