@@ -212,7 +212,7 @@ pub(super) fn draw_button(c: &NMCUSTOMDRAW) -> Option<LRESULT> {
 /// Windows draws a light line under a menu bar, also in a dark window: this takes it away.
 pub(super) fn cover_menu_line(h: HWND) {
     unsafe {
-        if GetMenu(h).is_null() || style::style().light() {
+        if GetMenu(h).is_null() || style::resolved().light {
             return;
         }
         let (mut r, mut at): (RECT, POINT) = (std::mem::zeroed(), std::mem::zeroed());

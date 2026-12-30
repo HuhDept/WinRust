@@ -160,6 +160,37 @@ pub(super) fn active_override_count(ov: &UserOverrides, has_custom_colors: bool)
         show_favorites, show_recent, show_links, show_vpn_tile, dock_shelf, desktop_frame,
         island_dashboard, use_native_window_frame, material_tier, era_variant
     );
+    if let Some(sh) = &ov.shell {
+        n += usize::from(sh.live_tiles_anim.is_some())
+            + usize::from(sh.charms_bar_enabled.is_some())
+            + usize::from(sh.hot_corners_enabled.is_some())
+            + usize::from(sh.quick_panel_kind.is_some())
+            + usize::from(sh.aero_peek_enabled.is_some())
+            + usize::from(sh.flip3d_enabled.is_some())
+            + usize::from(sh.flip3d_backend.is_some());
+    }
+    if let Some(m) = &ov.materials {
+        n += usize::from(m.aero_reflection_parallax.is_some())
+            + usize::from(m.texture_pack_id.is_some())
+            + usize::from(m.reveal_highlight.is_some())
+            + usize::from(m.internal_shadows.is_some());
+    }
+    if let Some(e) = &ov.explorer {
+        n += usize::from(e.nav_kind.is_some())
+            + usize::from(e.toolbar_kind.is_some())
+            + usize::from(e.status_kind.is_some())
+            + usize::from(e.taskmgr_classic_graph.is_some());
+    }
+    if let Some(a) = &ov.a11y_media {
+        n += usize::from(a.hc_override_system.is_some())
+            + usize::from(a.era_sounds_enabled.is_some())
+            + usize::from(a.era_sound_pack.is_some())
+            + usize::from(a.era_cursors_enabled.is_some())
+            + usize::from(a.era_cursor_pack.is_some())
+            + usize::from(a.era_cursors_apply_system.is_some())
+            + usize::from(a.motion_instant.is_some())
+            + usize::from(a.conscious_scrollbars.is_some());
+    }
     if has_custom_colors && ov.custom_colors.is_none() { n += 1; }
     n
 }
@@ -195,6 +226,8 @@ pub(super) unsafe fn rows() -> Vec<Row> {
             &start_opts,
             ov.start_mode,
             |v| {
+                crate::set_opt(Opt::StartWin7, 0);
+                crate::set_opt(Opt::StartMetro, 0);
                 let _ = st::try_update_overrides(|o| apply_start_choice(o, v));
                 st::broadcast();
                 unsafe { relook(true) };
@@ -257,6 +290,8 @@ pub(super) unsafe fn rows() -> Vec<Row> {
             tr!("topbar.preset_reset"),
             Kind::Danger,
             |_| {
+                crate::set_opt(Opt::StartWin7, 0);
+                crate::set_opt(Opt::StartMetro, 0);
                 let _ = st::try_reset_overrides_to_preset();
                 st::broadcast();
                 unsafe { relook(true) };
@@ -308,6 +343,21 @@ mod tests {
         assert_eq!(reset.start_pill_show_text, None);
         assert_eq!(reset.taskbar_apps_style, None);
         assert_eq!(active_override_count(&reset, false), 0);
+
+        // Domain sub-structs are counted accurately and empty sub-structs contribute 0.
+        let mut dom = UserOverrides {
+            shell: Some(Default::default()),
+            materials: Some(Default::default()),
+            explorer: Some(Default::default()),
+            a11y_media: Some(Default::default()),
+            ..Default::default()
+        };
+        assert_eq!(active_override_count(&dom, false), 0);
+        dom.shell.as_mut().unwrap().charms_bar_enabled = Some(true);
+        dom.materials.as_mut().unwrap().reveal_highlight = Some(false);
+        dom.explorer.as_mut().unwrap().taskmgr_classic_graph = Some(true);
+        dom.a11y_media.as_mut().unwrap().motion_instant = Some(true);
+        assert_eq!(active_override_count(&dom, false), 4);
     }
 
     #[test]

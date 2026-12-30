@@ -1,4 +1,5 @@
 pub mod a11y_media;
+pub(crate) mod codec;
 pub mod explorer;
 pub mod materials;
 pub mod shell;

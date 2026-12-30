@@ -86,7 +86,7 @@ pub fn theme(dark: bool) -> Theme {
     let style = ALL[idx];
     let p = &PALS[idx];
     let mut t = winrust_common::ui::theme_for(p, style, None, p.bg);
-    t.square = winrust_common::style::style().square();
+    t.square = winrust_common::style::resolved().corners == winrust_common::style::CornerMode::Square;
     resolve(t)
 }
 

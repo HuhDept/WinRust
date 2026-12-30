@@ -116,6 +116,7 @@ fn save_in(dir: Option<&Path>, next: &UserOverrides) -> io::Result<()> {
 fn update_overrides_in<F: FnOnce(&mut UserOverrides)>(dir: Option<&Path>, f: F) -> io::Result<UserOverrides> {
     let mut next = load_in_with_legacy(dir);
     f(&mut next);
+    super::overrides::codec::normalize_domains(&mut next);
     save_in(dir, &next)?;
     Ok(next)
 }
@@ -129,6 +130,21 @@ pub fn try_update_overrides<F: FnOnce(&mut UserOverrides)>(f: F) -> io::Result<(
     AT.store(now_ms().max(1), Relaxed);
     bump_overrides_gen();
     Ok(())
+}
+
+/// Clears legacy `bar-opacity.txt` and removes explicit `bar_opacity`/`custom_colors` overrides.
+pub(super) fn clear_custom_color_and_opacity_overrides() -> io::Result<()> {
+    let dir = data_dir();
+    if let Some(d) = dir.as_deref() {
+        if d.join("bar-opacity.txt").exists() {
+            let _ = write_file_in(Some(d), "bar-opacity.txt", "");
+        }
+    }
+    super::invalidate_opacity();
+    try_update_overrides(|o| {
+        o.custom_colors = None;
+        o.bar_opacity = None;
+    })
 }
 
 fn clear_legacy_mirrors(dir: Option<&Path>) {
@@ -219,6 +235,11 @@ fn resolved_for(s: Style, is_own: bool, is_bar: bool) -> ResolvedTheme {
         if merged.iter().any(|&v| v != u32::MAX) { user.custom_colors = Some(merged); }
     }
     let sys_ctx = system_theme_context();
+    let allow_hc_override = user
+        .a11y_media
+        .as_ref()
+        .and_then(|a| a.hc_override_system)
+        .unwrap_or(false);
     let resolved = resolve_with_ctx(
         s,
         &saved,
@@ -228,7 +249,7 @@ fn resolved_for(s: Style, is_own: bool, is_bar: bool) -> ResolvedTheme {
             adaptive_light,
             wallpaper_light,
             sys_hc_colors: sys_ctx.sys_hc_colors,
-            allow_hc_override: false,
+            allow_hc_override,
             accent: sys_ctx.dwm_colorization,
         },
     );
@@ -254,6 +275,11 @@ fn cached_resolved(
     is_bar: bool,
     own_key: u8,
 ) -> Arc<ResolvedTheme> {
+    // Refresh overrides, custom colors, and glass config from disk when TTL expires so processes
+    // that miss HWND_BROADCAST (such as elevated windows) still observe updated files.
+    let _ = user_overrides();
+    super::palette::refresh_colors_if_stale();
+    super::glass::refresh_glass_if_stale();
     let key = CacheKey {
         style_gen: style_generation(),
         overrides_gen: OVERRIDES_GEN.load(Acquire),
