@@ -24,6 +24,7 @@ mod empty_click;
 mod list_proc;
 mod tab_bar;
 mod layout;
+mod era;
 mod paint;
 mod status;
 mod tips;
