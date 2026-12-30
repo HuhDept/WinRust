@@ -57,17 +57,12 @@ fn only_one_folder_opens_in_this_tab() {
     assert_eq!(first_here::<u8>(&mut vec![], false), None);
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn single_click_ctrl_or_shift_selects_without_opening() {
-        assert!(should_open_on_activate(false, 0, true));
-        assert!(!should_open_on_activate(false, LVKF_CONTROL, true));
-        assert!(!should_open_on_activate(false, LVKF_SHIFT, true));
-        assert!(should_open_on_activate(false, LVKF_ALT, true));
-        assert!(should_open_on_activate(true, LVKF_CONTROL, true));
-        assert!(should_open_on_activate(false, LVKF_CONTROL, false));
-    }
+#[test]
+fn single_click_ctrl_or_shift_selects_without_opening() {
+    assert!(should_open_on_activate(false, 0, true));
+    assert!(!should_open_on_activate(false, LVKF_CONTROL, true));
+    assert!(!should_open_on_activate(false, LVKF_SHIFT, true));
+    assert!(should_open_on_activate(false, LVKF_ALT, true));
+    assert!(should_open_on_activate(true, LVKF_CONTROL, true));
+    assert!(should_open_on_activate(false, LVKF_CONTROL, false));
 }

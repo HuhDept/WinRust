@@ -139,17 +139,12 @@ unsafe fn tile_lbutton_down(h: HWND, wp: WPARAM, pt: POINT, idx: usize) {
         if collapse_on_click {
             apply_selection(h, &[idx], idx, Some(idx));
         }
-        if crate::actions::single_click() && !ctrl && !shift {
-            let parent = GetParent(h);
-            if !parent.is_null() {
-                let id_from = GetDlgCtrlID(h) as u32 as usize;
-                let mut nm: NMITEMACTIVATE = std::mem::zeroed();
-                nm.hdr = NMHDR { hwndFrom: h, idFrom: id_from, code: LVN_ITEMACTIVATE };
-                nm.iItem = idx as i32;
-                nm.ptAction = pt;
-                if GetKeyState(windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_MENU as i32) < 0 { nm.uKeyFlags = LVKF_ALT; }
-                SendMessageW(parent, WM_NOTIFY, id_from, &mut nm as *mut _ as isize);
-            }
+        // DragDetect returns 0 on release OR on ESC while still held; activate only on an actual unmodified release.
+        let released = GetKeyState(VK_LBUTTON as i32) >= 0;
+        let mods_clear = !ctrl && !shift && GetKeyState(VK_CONTROL as i32) >= 0 && GetKeyState(VK_SHIFT as i32) >= 0;
+        if released && mods_clear && crate::actions::single_click() {
+            let keys = if GetKeyState(VK_MENU as i32) < 0 { LVKF_ALT } else { 0 };
+            super::hit::send_activate(h, pt, idx as isize, keys);
         }
     }
     if IsWindow(h) != 0 {
