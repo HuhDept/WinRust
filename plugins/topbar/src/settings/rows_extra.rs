@@ -202,7 +202,7 @@ pub(super) unsafe fn island_rows() -> Vec<Row> {
         choice(t!("Форма", "Shape", ar: "الشكل", ja: "形", pt: "Forma", zh: "形状", es: "Forma", tw: "形狀", uk: "Форма", fr: "Forme", de: "Form", tr: "Şekil", pl: "Kształt"), &shapes, crate::opt(Opt::IslandNotch), |v| { crate::set_opt(Opt::IslandNotch, v); island::update(); }),
         choice(t!("В покое", "When idle", ar: "عند الخمول", tw: "閒置時", zh: "空闲时", es: "En reposo", uk: "У спокої", fr: "Au repos", de: "Im Leerlauf", tr: "Boştayken", pl: "W spoczynku"), &rests, crate::opt(Opt::IslandRest), |v| { crate::set_opt(Opt::IslandRest, v); island::update(); }),
         choice(t!("Размер острова", "Island size", ar: "حجم الجزيرة", ja: "アイランドのサイズ", pt: "Tamanho da ilha", zh: "灵动岛大小", cs: "Velikost ostrova", es: "Tamaño de la isla", de: "Inselgröße", fr: "Taille de l’île", tr: "Ada boyutu", tw: "動態島大小", ko: "아일랜드 크기", uk: "Розмір острова", pl: "Rozmiar wyspy"), &sizes, crate::opt(Opt::IslandSize), |v| { crate::set_opt(Opt::IslandSize, v); island::update(); }),
-        choice(t!("Размер текста острова", "Island text size"), &island_texts, island::island_font_pct(), |v| { crate::set_opt(Opt::IslandFontPct, if v == 100 { 0 } else { v }); island::update(); }),
+        choice(t!("Размер текста острова", "Island text size", tw: "動態島文字大小"), &island_texts, island::island_font_pct(), |v| { crate::set_opt(Opt::IslandFontPct, if v == 100 { 0 } else { v }); island::update(); }),
         choice(t!("Непрозрачность острова", "Island opacity", ar: "عتامة الجزيرة", ja: "アイランドの不透明度", pt: "Opacidade da ilha", zh: "灵动岛不透明度", cs: "Krytí ostrova", es: "Opacidad de la isla", de: "Deckkraft der Insel", fr: "Opacité de l’île", tr: "Ada opaklığı", tw: "動態島不透明度", ko: "아일랜드 불투명도", uk: "Непрозорість острова", pl: "Krycie wyspy"), &opacities, cur_opacity, |v| { crate::set_opt(Opt::IslandOpacity, v); island::update(); }),
         head(t!("Уведомления и показатели", "Alerts & stats", ar: "التنبيهات والإحصاءات", zh: "提醒与状态", tw: "提醒與狀態", es: "Avisos y estadísticas", ja: "通知と統計", pt: "Alertas e estatísticas", uk: "Сповіщення й показники", fr: "Alertes et statistiques", de: "Hinweise und Statistiken", tr: "Uyarılar ve istatistikler", pl: "Alerty i statystyki")),
                 toggle(t!("Краткие уведомления о громкости, яркости, клавишах и музыке", "Show brief alerts for volume, brightness, lock keys and media", ar: "إظهار تنبيهات موجزة لمستوى الصوت والسطوع ومفاتيح القفل والوسائط", zh: "短暂显示音量、亮度、锁定键、音频输出、充电和新曲目", tw: "短暫顯示音量、亮度、鎖定鍵、音訊輸出、充電和新曲目", ja: "音量、明るさ、ロックキー、メディアの変化を通知", pt: "Mostrar avisos breves de volume, brilho, teclas de bloqueio e mídia", cs: "Krátce zobrazit změny hlasitosti, jasu, zámků kláves a médií", es: "Mostrar avisos de volumen, brillo, teclas de bloqueo y música", de: "Lautstärke, Helligkeit, Feststelltasten und Medien kurz einblenden", fr: "Afficher brièvement le volume, la luminosité, les touches de verrouillage et les médias", tr: "Ses, parlaklık, kilit tuşları ve medya için kısa uyarılar göster", ko: "음량, 밝기, 잠금 키 및 미디어 변경 알림 표시", uk: "Короткі сповіщення про гучність, яскравість, клавіші блокування та медіа", pl: "Pokazuj krótkie alerty głośności, jasności, klawiszy blokad i multimediów"), island::hud_on(), || {
@@ -221,21 +221,21 @@ pub(super) unsafe fn island_rows() -> Vec<Row> {
             flip(Opt::IslandStats);
             island::update();
         }),
-        toggle(t!("Показывать виджеты модов на панели задач", "Show mod widgets on taskbar"), crate::opt(Opt::NoBarModWidgets) == 0, || {
+        toggle(t!("Показывать виджеты модов на панели задач", "Show mod widgets on taskbar", tw: "在工作列顯示模組小工具"), crate::opt(Opt::NoBarModWidgets) == 0, || {
             flip(Opt::NoBarModWidgets);
             crate::widgets::clear_slots();
             InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0);
             second::invalidate();
         }),
-        toggle(t!("Показывать виджеты модов в свёрнутом острове", "Show mod widgets in minimized island"), crate::opt(Opt::NoIslandModCompact) == 0, || {
+        toggle(t!("Показывать виджеты модов в свёрнутом острове", "Show mod widgets in minimized island", tw: "在縮小的動態島中顯示模組小工具"), crate::opt(Opt::NoIslandModCompact) == 0, || {
             flip(Opt::NoIslandModCompact);
             island::update();
         }),
-        toggle(t!("Показывать виджеты модов в раскрытом острове", "Show mod widgets in expanded island"), crate::opt(Opt::NoIslandModExpanded) == 0, || {
+        toggle(t!("Показывать виджеты модов в раскрытом острове", "Show mod widgets in expanded island", tw: "在展開的動態島中顯示模組小工具"), crate::opt(Opt::NoIslandModExpanded) == 0, || {
             flip(Opt::NoIslandModExpanded);
             island::update();
         }),
-        choice(t!("Макс. ширина модов в острове", "Minimized island max width"), &[
+        choice(t!("Макс. ширина модов в острове", "Minimized island max width", tw: "縮小動態島的最大寬度"), &[
             (400u32, "400 px".to_string()), (0, "680 px".to_string()), (960, "960 px".to_string()), (1200, "1200 px".to_string()),
         ], crate::opt(Opt::IslandModMaxWidth), |v| {
             crate::set_opt(Opt::IslandModMaxWidth, v);
