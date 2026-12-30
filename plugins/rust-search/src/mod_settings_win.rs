@@ -408,26 +408,28 @@ unsafe fn pick_global_font(owner: HWND, current: &str) -> Option<String> {
 
 const INSTALL_TOPBAR_KEY: &str = "__install_topbar";
 const REVERT_TOPBAR_KEY: &str = "__revert_topbar";
+const RESTART_LAUNCHER_KEY: &str = "__restart_launcher";
 const DEV_TOPBAR_PATH: &str = r"D:\Projects\WinRust\target\debug\topbar.exe";
 const INSTALLED_TOPBAR_PATH: &str = r"C:\Program Files\topbar\topbar.exe";
 const INSTALL_SCRIPT_PATH: &str = r"D:\Projects\ByteOn-WinRust\scripts\install_winrust_dev.ps1";
 
-fn topbar_update_needed() -> Option<bool> {
+fn topbar_size_info() -> Option<(bool, String)> {
     let dev = fs::metadata(DEV_TOPBAR_PATH).ok()?;
     let Ok(inst) = fs::metadata(INSTALLED_TOPBAR_PATH) else {
-        return Some(true);
+        return Some((true, format!("Taskbar update available ({:.1} MB, UAC)", dev.len() as f64 / 1_048_576.0)));
     };
-    if dev.len() != inst.len() {
-        return Some(true);
-    }
-    let dm = dev.modified().ok();
-    let im = inst.modified().ok();
-    if let (Some(d), Some(i)) = (dm, im) {
+    let mut needs = dev.len() != inst.len();
+    if let (Ok(d), Ok(i)) = (dev.modified(), inst.modified()) {
         if d > i + std::time::Duration::from_secs(2) {
-            return Some(true);
+            needs = true;
         }
     }
-    Some(false)
+    let label = if needs {
+        format!("Taskbar update ({:.1} vs {:.1} MB, UAC)", dev.len() as f64 / 1_048_576.0, inst.len() as f64 / 1_048_576.0)
+    } else {
+        format!("Taskbar binary up to date ({:.1} MB)", inst.len() as f64 / 1_048_576.0)
+    };
+    Some((needs, label))
 }
 
 unsafe fn launch_install_topbar_script(owner: HWND, revert: bool) {
@@ -454,10 +456,10 @@ pub unsafe fn open(main: HWND, ctx: &script::Ctx) {
     let rhai_src = fs::read_to_string(&rhai_path).unwrap_or_default();
     let ini_src = fs::read_to_string(&ini).unwrap_or_default();
     let mut rows = Vec::new();
-    if let Some(needs_update) = topbar_update_needed() {
+    if let Some((needs_update, label)) = topbar_size_info() {
         rows.push(RowItem {
             key: INSTALL_TOPBAR_KEY.to_string(),
-            label: if needs_update { "Taskbar binary update available (UAC)" } else { "Taskbar binary up to date" }.to_string(),
+            label,
             kind: FieldKind::Action,
             value: if needs_update { "Install Update" } else { "Reinstall" }.to_string(),
         });
@@ -468,6 +470,12 @@ pub unsafe fn open(main: HWND, ctx: &script::Ctx) {
             value: "Revert to Stock".to_string(),
         });
     }
+    rows.push(RowItem {
+        key: RESTART_LAUNCHER_KEY.to_string(),
+        label: "Reload launcher process".to_string(),
+        kind: FieldKind::Action,
+        value: "Restart Launcher".to_string(),
+    });
     for (key, label, opt_file) in TOPBAR_OPT_KEYS {
         rows.push(RowItem {
             key: key.to_string(),
@@ -884,6 +892,15 @@ unsafe fn handle_click(h: HWND, hit: Option<Hit>, right: bool) {
                 launch_install_topbar_script(h, true);
                 return;
             }
+            if act_key == RESTART_LAUNCHER_KEY {
+                if let Ok(exe) = std::env::current_exe() {
+                    let s = exe.to_string_lossy().to_string();
+                    ShellExecuteW(null_mut(), wide("open").as_ptr(), wide("explorer.exe").as_ptr(), wide(&format!("\"{s}\"")).as_ptr(), null(), SW_SHOWNORMAL);
+                    let _ = DestroyWindow(h);
+                    std::process::exit(0);
+                }
+                return;
+            }
             let is_font = ms(|s| s.rows.get(k).is_some_and(|r| matches!(r.kind, FieldKind::Font)));
             if is_font {
                 if right {
@@ -994,13 +1011,12 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
     match m {
         WM_ACTIVATE => {
             if (wp & 0xFFFF) != 0 {
-                if let Some(needs_update) = topbar_update_needed() {
+                if let Some((needs_update, want_lbl)) = topbar_size_info() {
                     let changed = ms(|s| {
                         let Some(r) = s.rows.iter_mut().find(|r| r.key == INSTALL_TOPBAR_KEY) else { return false };
-                        let want_lbl = if needs_update { "Taskbar binary update available (UAC)" } else { "Taskbar binary up to date" };
                         let want_val = if needs_update { "Install Update" } else { "Reinstall" };
                         if r.label != want_lbl || r.value != want_val {
-                            r.label = want_lbl.to_string();
+                            r.label = want_lbl;
                             r.value = want_val.to_string();
                             true
                         } else {

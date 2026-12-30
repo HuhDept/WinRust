@@ -17,6 +17,8 @@
 // @setting compact_labels  | Compact short labels     | bool   |
 // @setting palette|Color palette|enum|traffic,cyber,ocean,pastel,sunset,nord,dracula,catppuccin,solarized,high_contrast,heat,colorblind,emerald,crimson,gruvbox,tokyo_night,rose_pine,monokai,one_dark,everforest,aura,synthwave,kanagawa,nightfox,ayu,horizon,material,mono,custom
 // @setting color_smooth     | Smooth gradient colors   | bool   |
+// @setting custom_palette_csv | Custom palette CSV     | text   |
+// @setting eco_on_battery   | Eco mode on low battery  | bool   |
 // @setting cpu_style        | CPU visual style         | enum   | graph,meter,ring,text
 // @setting ram_style        | RAM visual style         | enum   | ring,meter,graph,text
 // @setting gpu_style        | GPU visual style         | enum   | graph,meter,ring,text
@@ -40,6 +42,7 @@
 // @setting charge_limit_alert | Charge limit % alert   | int    | 0..100
 // @setting battery_alert    | Battery popup alerts     | bool   |
 // @setting net_high_mbps   | High network speed Mb/s  | int    | 1..10000
+// @setting net_peak_alert_mbps | Net speed alert Mb/s | int    | 0..10000
 // @setting color_low       | Custom low color         | color  |
 // @setting color_mid       | Custom mid color         | color  |
 // @setting color_high      | Custom high color        | color  |
@@ -359,6 +362,8 @@ let charge_limit = safe_int(setting("charge_limit_alert", 0), 0, 0, 100);
 let low_reset = clamp_pct(low + 2);
 let bat_alert = safe_bool(setting("battery_alert", true), true);
 let net_high = safe_int(setting("net_high_mbps", 50), 50, 1, 10000);
+let net_peak_alert = safe_int(setting("net_peak_alert_mbps", 0), 0, 0, 10000);
+let eco_on_battery = safe_bool(setting("eco_on_battery", false), false);
 
 let pal_name = safe_choice(setting("palette", "traffic"), palettes, "traffic");
 let c_low = safe_color(setting("color_low", "#30D158"), "#30D158");
@@ -367,6 +372,22 @@ let c_high = safe_color(setting("color_high", "#FF9F0A"), "#FF9F0A");
 let c_crit = safe_color(setting("color_crit", "#FF453A"), "#FF453A");
 let c_net = safe_color(setting("color_net", "#38BDF8"), "#38BDF8");
 let c_chg = safe_color(setting("color_charge", "#30D158"), "#30D158");
+let custom_csv = setting("custom_palette_csv", "");
+if type_of(custom_csv) == "string" {
+    let cs = custom_csv;
+    cs.trim();
+    if cs != "" {
+        let parts = cs.split(",");
+        if parts.len() >= 4 {
+            c_low = safe_color(parts[0], c_low);
+            c_mid = safe_color(parts[1], c_mid);
+            c_high = safe_color(parts[2], c_high);
+            c_crit = safe_color(parts[3], c_crit);
+            if parts.len() >= 5 { c_net = safe_color(parts[4], c_net); }
+            if parts.len() >= 6 { c_chg = safe_color(parts[5], c_chg); }
+        }
+    }
+}
 let pal = resolve_palette(pal_name, c_low, c_mid, c_high, c_crit, c_net, c_chg);
 
 // History buffers (12 samples, oldest first) and in-memory session peaks.
@@ -412,7 +433,8 @@ widget "ByteOn CPU" 2.sec {
             save("cpu_hot_said", false);
         }
     }
-    if cpu_style == "graph" {
+    let b_eco = eco_on_battery && battery() >= 0 && battery() <= low && !charging();
+    if cpu_style == "graph" && !b_eco {
         cpu_hist.shift();
         cpu_hist.push(c);
     }
@@ -502,6 +524,17 @@ widget "ByteOn Net" 2.sec {
     if u < 0 { u = 0; }
     if d > peak_down { peak_down = d; }
     if u > peak_up { peak_up = u; }
+    if net_peak_alert > 0 {
+        let alert_bps = net_peak_alert * 125000;
+        if d >= alert_bps {
+            if !load("net_peak_said", false) {
+                save("net_peak_said", true);
+                say("ByteOn Stats", `Fast download: ${format_speed(d, "Mb/s", "B/s")}`);
+            }
+        } else if d < (alert_bps * 9) / 10 {
+            save("net_peak_said", false);
+        }
+    }
     if net_graph {
         let hi_bps = net_high * 125000;
         let pct_n = if hi_bps > 0 { clamp_pct((d * 100) / hi_bps) } else { 0 };
@@ -582,6 +615,17 @@ command "ByteOn: stats" {
     if v >= 0 && v > peak_vram { peak_vram = clamp_pct(v); }
     if d > peak_down { peak_down = d; }
     if u > peak_up { peak_up = u; }
+    if net_peak_alert > 0 {
+        let alert_bps = net_peak_alert * 125000;
+        if d >= alert_bps {
+            if !load("net_peak_said", false) {
+                save("net_peak_said", true);
+                say("ByteOn Stats", `Fast download: ${format_speed(d, "Mb/s", "B/s")}`);
+            }
+        } else if d < (alert_bps * 9) / 10 {
+            save("net_peak_said", false);
+        }
+    }
     let avg_c = if cnt_cpu > 0 { sum_cpu / cnt_cpu } else { c };
     let avg_m = if cnt_ram > 0 { sum_ram / cnt_ram } else { m };
     let g_txt = if g < 0 {
