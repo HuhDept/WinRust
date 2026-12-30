@@ -46,6 +46,7 @@ Use it with `#[macro_use] extern crate winrust_common;` at the crate root.
 | `mods.rs` | `.txt` mods (see `mods/README.md`) |
 | `edits.rs` | Ctrl+Backspace for a plain `EDIT` field, which would type a small box instead |
 | `brightness.rs` | brightness of the built-in panel |
+| `account.rs` | `display_name()`: the full name of the signed-in user. Not `USERNAME`, which Windows shortens for Microsoft accounts |
 | `adaptive_brightness.rs` | Windows adaptive brightness (`SUB_VIDEO` / `ADAPTBRIGHT`) read, write, and per-scheme uninstall restore |
 | `ipv4_backup.rs` | Per-adapter IPv4 configuration backup (`HKLM\Software\WinRust\Ipv4Backup`), `netsh` argument building, and uninstall restore |
 | `bt/` | Bluetooth audio endpoint matching across locales, Core Audio / Kernel Streaming connect & disconnect, `IOCTL_BTH_DISCONNECT_DEVICE` ACL teardown, and CoD-guarded `bluetoothapis.dll` audio service activation/fallback (`mod.rs`, `audio.rs`, `service.rs`) |

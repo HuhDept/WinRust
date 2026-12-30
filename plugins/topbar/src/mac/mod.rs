@@ -27,7 +27,7 @@ pub(crate) use draw::paint;
 pub(crate) use icons::{canvas, draw_icon, draw_icon_temp, draw_tray_icon, forget_icons, forget_tray_icons};
 pub(crate) use labels::{app_name, clock_line, label, real_name};
 pub(crate) use shapes::{field, fill_round, hair, wash};
-pub(crate) use system::{dib, draw_avatar, power_with_update, radius, update_waits, user_name, welcome};
+pub(crate) use system::{dib, draw_avatar, power_with_update, radius, update_waits, welcome};
 
 use anim::hop;
 use labels::button_app;

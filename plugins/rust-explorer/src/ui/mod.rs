@@ -179,7 +179,7 @@ pub(crate) fn crumbs_of(dir: &Path) -> Vec<(String, PathBuf)> {
         match c {
             std::path::Component::RootDir => None, // folded into the drive part
             std::path::Component::Prefix(p) => { acc.push("\\"); Some((p.as_os_str().to_string_lossy().into_owned(), acc.clone())) }
-            _ => Some((c.as_os_str().to_string_lossy().into_owned(), acc.clone())),
+            _ => Some((crate::home_name(&acc).unwrap_or_else(|| c.as_os_str().to_string_lossy().into_owned()), acc.clone())),
         }
     }).collect()
 }
