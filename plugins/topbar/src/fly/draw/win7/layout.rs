@@ -77,6 +77,13 @@ pub(crate) fn avatar_rect(w: i32) -> RECT {
     RECT { left: cx - sz / 2, top: sc(TOP_MARGIN), right: cx + sz / 2, bottom: sc(TOP_MARGIN) + sz }
 }
 
+/// Username label rect centered in the right column directly beneath the avatar.
+pub(crate) fn user_label_rect(w: i32) -> RECT {
+    let av = avatar_rect(w);
+    let top = av.bottom + sc(USER_LABEL_GAP);
+    RECT { left: right_x(), top, right: right_edge(w), bottom: top + sc(USER_LABEL_H) }
+}
+
 /// Size of the Win7 tools dropdown strip (logical px): one cell per enabled tool.
 pub(crate) fn tools_size() -> (i32, i32) {
     let n = crate::tools_keys().len().max(1) as i32;
@@ -172,13 +179,57 @@ pub(crate) const fn is_all_programs_view(all_programs_expanded: bool, query_empt
     all_programs_expanded || !query_empty
 }
 
+/// Resolved colors for the Win7 Start menu (dark-blue Aero Glass/Opaque outer & right column + white left column).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Win7StartPalette {
+    pub(crate) frame_bg: u32,
+    pub(crate) frame_rgba: i18n::style::color::Rgba8,
+    pub(crate) left_bg: u32,
+    pub(crate) left_fg: u32,
+    pub(crate) left_dim: u32,
+    pub(crate) right_fg: u32,
+    pub(crate) right_dim: u32,
+}
+
+/// Computes the Win7 Start menu palette from `ResolvedTheme` without branching on `Style::*`.
+pub(crate) fn win7_start_palette(r: &ResolvedTheme) -> Win7StartPalette {
+    let ext = &r.extended_palette;
+    if r.bar_surface == BarSurfaceKind::Win7Aero {
+        let frame_rgba = i18n::style::color::Rgba8::new(28, 52, 78, 225);
+        return Win7StartPalette {
+            frame_bg: frame_rgba.to_colorref().raw(),
+            frame_rgba,
+            left_bg: rgb(0xFF, 0xFF, 0xFF),
+            left_fg: rgb(0x00, 0x00, 0x00),
+            left_dim: rgb(0x55, 0x55, 0x55),
+            right_fg: rgb(0xFF, 0xFF, 0xFF),
+            right_dim: rgb(0xDC, 0xEA, 0xF8),
+        };
+    }
+    let frame_rgba = if r.light {
+        i18n::style::color::Rgba8::new(28, 52, 78, 235)
+    } else {
+        ext.elevated_pane.with_alpha(240)
+    };
+    let frame_bg = frame_rgba.to_colorref().raw();
+    Win7StartPalette {
+        frame_bg,
+        frame_rgba,
+        left_bg: if r.light { rgb(0xFF, 0xFF, 0xFF) } else { ext.window_client.to_colorref().raw() },
+        left_fg: if r.light { rgb(0x00, 0x00, 0x00) } else { ext.text_primary.to_colorref().raw() },
+        left_dim: if r.light { rgb(0x55, 0x55, 0x55) } else { ext.text_secondary.to_colorref().raw() },
+        right_fg: if r.light { rgb(0xFF, 0xFF, 0xFF) } else { ext.text_primary.to_colorref().raw() },
+        right_dim: if r.light { rgb(0xDC, 0xEA, 0xF8) } else { mix(ext.text_primary.to_colorref().raw(), frame_bg, 0.25) },
+    }
+}
+
 /// Applies real OS Aero Glass (Tier 2) or Aero Opaque fallback (Tier 1/0) to the Win7 Start HWND.
 pub(crate) unsafe fn sync_backdrop(hw: HWND) {
     let r = i18n::style::resolved_bar();
     let req = win7_backdrop_request(&r);
     let ctx = system_theme_context();
     let tier = effective_tier(&ctx, r.material_tier, false, false);
-    let fallback = r.extended_palette.window_client.to_colorref();
+    let fallback = win7_start_palette(&r).frame_rgba.to_colorref();
     let build = winrust_common::reg::get_text(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber")
         .and_then(|s| s.trim().parse::<u32>().ok())
         .unwrap_or(22621);
