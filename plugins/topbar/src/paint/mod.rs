@@ -17,6 +17,7 @@ mod frosted;
 mod icons;
 mod logo;
 mod scaled;
+mod logo_classic;
 mod scope;
 mod side_clock;
 mod side_clock_rot;
@@ -25,6 +26,7 @@ mod strip;
 mod surface;
 mod vertical;
 mod win7;
+pub(crate) mod xp_bar;
 #[cfg(test)]
 mod paint_tests;
 
@@ -41,7 +43,7 @@ pub(crate) use icons::{
     CHARGING, SAVER, app_mark, app_pill, battery_color, battery_level, battery_moves, bolt, clear_exe_icons, fill, icon_of, mark_colors, set_mark_color,
     task_icon, text, tray_attention,
 };
-pub(crate) use logo::{StartLogoStyle, glyph_px, start_logo};
+pub(crate) use logo::{StartLogoStyle, glyph_px, is_win7_start_orb, is_xp_start_pill, start_button_width, start_logo};
 pub(crate) use scaled::text_scaled;
 #[cfg(test)]
 pub(crate) use logo::{ResolvedStartLogo, resolve_start_logo};

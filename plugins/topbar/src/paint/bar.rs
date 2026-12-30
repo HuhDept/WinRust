@@ -102,7 +102,9 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
     let hot = if dragging.is_some() { -1 } else if pv != NONE { pv } else { HOT.get() };
     let active_bg = mix(pal().active, pal().accent, 0.12); // the focused app's button: a hint of the accent, not plain grey
     let rad = bar_btn_rad();
-    let win98 = i18n::style::resolved_bar().bar_surface == i18n::style::BarSurfaceKind::Win98Bevel;
+    let resolved_bar = i18n::style::resolved_bar();
+    let win98 = resolved_bar.bar_surface == i18n::style::BarSurfaceKind::Win98Bevel;
+    let xp_wide = xp_wide_apps();
     let mark_gap = bar_mark_gap();
 
     paint_lead(dc, &l, hot, f_glyph, cell);
@@ -137,6 +139,31 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
             // icon hover growth on the center buttons: Start grows alone, apps grow with their neighbours
             let (iscale, th) = if lifted { (1.0, 1.0) } else if i == 0 { icon_scale(0, hot_here) } else { dock_scale(i as i32, hot, n as i32) };
             let (ta, tp) = (hv(2000 + i as i32, act), press_t(i as i32));
+            if i == 0 {
+                let start_r = if is_xp_start_pill() {
+                    RECT { left: x, top: 0, right: x + bw, bottom: h }
+                } else if is_win7_start_orb() {
+                    r
+                } else {
+                    let edge = bar_edge();
+                    grow_rect_from_edge(r, cap_scale(r, iscale, edge, cr.right, h), edge)
+                };
+                if !is_xp_start_pill() && !is_win7_start_orb() && (th > 0.01 || ta > 0.01 || tp > 0.0 || win98) {
+                    fill(dc, r, mix(mix(mix(pal().bg, pal().hover, th), active_bg, ta), pal().accent, 0.5 * tp), rad);
+                }
+                start_logo(dc, start_r, th, tp);
+                continue;
+            }
+            let ic = match b.pin {
+                Some(p) => PINS.with_borrow(|pins| pins.get(p).map_or(null_mut(), |p| p.icon)),
+                None => b.icon,
+            };
+            let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic }; // a pin whose icon failed to load (#91)
+            if xp_wide && !b.wins.is_empty() {
+                let show_lbl = bw >= sc(crate::buttons::wide_fit::LABEL_HIDE_THRESHOLD_DIP);
+                super::xp_bar::paint_xp_app_button(dc, r, &b.title, ic, act, att, th, tp, &b.wins, show_lbl);
+                continue;
+            }
             if th > 0.01 || ta > 0.01 || tp > 0.0 {
                 let base = if labeled { mix(pal().bg, pal().text, 0.05) } else { pal().bg };
                 fill(dc, r, mix(mix(mix(base, pal().hover, th), active_bg, ta), pal().accent, 0.5 * tp), rad);
@@ -148,17 +175,6 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
             if att {
                 fill(dc, r, mix(pal().bg, pal().accent, 0.4), rad);
             }
-            if i == 0 {
-                // Windows logo in four tiles, lit from the top left; grows a little on hover, squeezes on click
-                let edge = bar_edge();
-                start_logo(dc, grow_rect_from_edge(r, cap_scale(r, iscale, edge, cr.right, h), edge), th, tp);
-                continue;
-            }
-            let ic = match b.pin {
-                Some(p) => PINS.with_borrow(|pins| pins.get(p).map_or(null_mut(), |p| p.icon)),
-                None => b.icon,
-            };
-            let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic }; // a pin whose icon failed to load (#91)
             if labeled {
                 // a labeled pane keeps its icon size: the title sits right next to it
                 let base_isz = icon_px().min(labeled_icon_cap()).min((bot - top - sc(8)).max(sc(12))) as f32 * (1.0 - 0.10 * tp);
@@ -198,7 +214,9 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
         fill(dc, RECT { left: l.apps.0 - sc(5), top: mid - sc(9), right: l.apps.0 - sc(5) + 1, bottom: mid + sc(9) }, pal().line, 0);
     }
 
-    if win98 { // the notification area is one sunken field
+    if super::xp_bar::has_differentiated_systray(&resolved_bar) {
+        super::xp_bar::paint_xp_systray_bg(dc, l.apps.0 - sc(4), cr.right, h, &resolved_bar.extended_palette);
+    } else if win98 { // the notification area is one sunken field
         fill(dc, RECT { left: l.apps.0 - sc(2), top, right: l.clock.1, bottom: bot }, mix(pal().bg, 0, 0.06), rad);
     }
 

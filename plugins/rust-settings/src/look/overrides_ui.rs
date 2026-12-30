@@ -1,8 +1,8 @@
 //! Theme preset override controls, inheritance badges, and Reset-to-preset action.
 use crate::{Cmd, Op, Row, note};
 use winrust_common::style::{
-    self as st, BarLayoutMode, BarSurfaceKind, StartLogoKind, StartMenuKind, ToolsPlacement,
-    UserOverrides,
+    self as st, BarLayoutMode, BarSurfaceKind, StartLogoKind, StartMenuKind, TaskbarAppsStyle,
+    ToolsPlacement, UserOverrides,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -10,6 +10,8 @@ pub(crate) enum PresetOverride {
     ToolsPlacement,
     StartMenu,
     StartLogo,
+    StartPillText,
+    TaskbarApps,
     BarLayout,
     BarSurface,
 }
@@ -30,13 +32,21 @@ const START_OPTS: [StartMenuKind; 4] = [
     StartMenuKind::Metro,
 ];
 
-const START_LOGO_OPTS: [StartLogoKind; 6] = [
+const START_LOGO_OPTS: [StartLogoKind; 7] = [
     StartLogoKind::Win11,
     StartLogoKind::Win7Orb,
+    StartLogoKind::WinXpPill,
     StartLogoKind::Win98Flag,
     StartLogoKind::Mac,
     StartLogoKind::Terminal,
     StartLogoKind::Minimal,
+];
+
+const START_PILL_TEXT_OPTS: [bool; 2] = [true, false];
+
+const TASKBAR_APPS_OPTS: [TaskbarAppsStyle; 2] = [
+    TaskbarAppsStyle::IconOnly,
+    TaskbarAppsStyle::WideTextButtons,
 ];
 
 const LAYOUT_OPTS: [BarLayoutMode; 5] = [
@@ -107,10 +117,26 @@ fn start_logo_name(v: StartLogoKind) -> &'static str {
     match v {
         StartLogoKind::Win11 => "Windows 11",
         StartLogoKind::Win7Orb => "Windows 7 Orb",
+        StartLogoKind::WinXpPill => "Windows XP",
         StartLogoKind::Win98Flag => "Windows 98",
         StartLogoKind::Mac => "Mac",
         StartLogoKind::Terminal => "Terminal",
         StartLogoKind::Minimal => "Minimal",
+    }
+}
+
+fn start_pill_text_name(show_text: bool) -> &'static str {
+    if show_text {
+        t!("Значок и текст", "Icon & text", es: "Ícono y texto", de: "Symbol & Text", fr: "Icône et texte", zh: "图标和文字", tw: "圖示與文字", uk: "Значок і текст")
+    } else {
+        t!("Только значок", "Icon only", es: "Solo ícono", de: "Nur Symbol", fr: "Icône seule", zh: "仅图标", tw: "僅圖示", uk: "Лише значок")
+    }
+}
+
+fn taskbar_apps_name(v: TaskbarAppsStyle) -> &'static str {
+    match v {
+        TaskbarAppsStyle::IconOnly => t!("Только значки", "Icons only", es: "Solo íconos", de: "Nur Symbole", fr: "Icônes seules", zh: "仅图标", tw: "僅圖示", uk: "Лише значки"),
+        TaskbarAppsStyle::WideTextButtons => t!("Широкие кнопки с текстом (XP)", "Wide text buttons (XP)", es: "Botones anchos con texto (XP)", de: "Breite Textschaltflächen (XP)", fr: "Boutons larges avec texte (XP)", zh: "宽文本按钮（XP）", tw: "寬文字按鈕（XP）", uk: "Широкі кнопки з текстом (XP)"),
     }
 }
 
@@ -156,6 +182,18 @@ fn start_logo_value() -> String {
     let ov = st::user_overrides();
     let eff = st::resolved_bar().start_logo;
     format_with_badge(start_logo_name(eff), ov.start_logo.is_some())
+}
+
+fn start_pill_text_value() -> String {
+    let ov = st::user_overrides();
+    let eff = st::resolved_bar().start_pill_show_text;
+    format_with_badge(start_pill_text_name(eff), ov.start_pill_show_text.is_some())
+}
+
+fn taskbar_apps_value() -> String {
+    let ov = st::user_overrides();
+    let eff = st::resolved_bar().taskbar_apps_style;
+    format_with_badge(taskbar_apps_name(eff), ov.taskbar_apps_style.is_some())
 }
 
 fn layout_value() -> String {
@@ -217,6 +255,8 @@ impl PresetOverride {
             ToolsPlacement => picker_for(&TOOLS_OPTS, tools_name, ov.tools_placement),
             StartMenu => picker_for(&START_OPTS, start_name, ov.start_mode),
             StartLogo => picker_for(&START_LOGO_OPTS, start_logo_name, ov.start_logo),
+            StartPillText => picker_for(&START_PILL_TEXT_OPTS, start_pill_text_name, ov.start_pill_show_text),
+            TaskbarApps => picker_for(&TASKBAR_APPS_OPTS, taskbar_apps_name, ov.taskbar_apps_style),
             BarLayout => picker_for(&LAYOUT_OPTS, layout_name, ov.layout_mode),
             BarSurface => picker_for(&SURFACE_OPTS, surface_name, ov.bar_surface),
         }
@@ -227,6 +267,8 @@ impl PresetOverride {
             ToolsPlacement => apply_opt(&mut ov.tools_placement, &TOOLS_OPTS, index),
             StartMenu => apply_opt(&mut ov.start_mode, &START_OPTS, index),
             StartLogo => apply_opt(&mut ov.start_logo, &START_LOGO_OPTS, index),
+            StartPillText => apply_opt(&mut ov.start_pill_show_text, &START_PILL_TEXT_OPTS, index),
+            TaskbarApps => apply_opt(&mut ov.taskbar_apps_style, &TASKBAR_APPS_OPTS, index),
             BarLayout => apply_opt(&mut ov.layout_mode, &LAYOUT_OPTS, index),
             BarSurface => apply_opt(&mut ov.bar_surface, &SURFACE_OPTS, index),
         }
@@ -277,6 +319,8 @@ pub(crate) fn rows() -> Vec<Row> {
         Row::Cycle(tr!("rust_settings.look.overrides_tools_placement").into(), tools_value, Op::PresetOverride(ToolsPlacement)),
         Row::Cycle(tr!("rust_settings.look.overrides_start_menu_style").into(), start_value, Op::PresetOverride(StartMenu)),
         Row::Cycle(tr!("rust_settings.look.overrides_start_button").into(), start_logo_value, Op::PresetOverride(StartLogo)),
+        Row::Cycle(t!("Подпись кнопки «Пуск»", "Start button label", es: "Etiqueta en botón Inicio", de: "Start-Schaltflächen-Text", fr: "Libellé du bouton Démarrer", zh: "开始按钮标签", tw: "開始按鈕標籤", uk: "Підпис кнопки «Пуск»").into(), start_pill_text_value, Op::PresetOverride(StartPillText)),
+        Row::Cycle(t!("Кнопки приложений на панели", "Taskbar app buttons", es: "Botones de apps en barra", de: "Taskleisten-App-Schaltflächen", fr: "Boutons d’applications", zh: "任务栏应用按钮", tw: "工作列應用程式按鈕", uk: "Кнопки програм на панелі").into(), taskbar_apps_value, Op::PresetOverride(TaskbarApps)),
         Row::Cycle(tr!("rust_settings.look.overrides_taskbar_layout").into(), layout_value, Op::PresetOverride(BarLayout)),
         Row::Cycle(tr!("rust_settings.look.overrides_taskbar_surface").into(), surface_value, Op::PresetOverride(BarSurface)),
     ];
@@ -324,7 +368,10 @@ mod tests {
             keep_overrides_on_preset_switch: true,
             tools_placement: Some(ToolsPlacement::RightBeforeTray),
             start_mode: Some(StartMenuKind::Win7),
-            start_logo: Some(StartLogoKind::Win7Orb),
+            start_logo: Some(StartLogoKind::WinXpPill),
+            start_pill_show_text: Some(false),
+            start_orb_protrude: Some(true),
+            taskbar_apps_style: Some(TaskbarAppsStyle::WideTextButtons),
             layout_mode: Some(BarLayoutMode::FloatingDock),
             bar_surface: Some(BarSurfaceKind::Win7Aero),
             ..Default::default()
@@ -335,13 +382,16 @@ mod tests {
         assert_eq!(reset.tools_placement, None);
         assert_eq!(reset.start_mode, None);
         assert_eq!(reset.start_logo, None);
+        assert_eq!(reset.start_pill_show_text, None);
+        assert_eq!(reset.start_orb_protrude, None);
+        assert_eq!(reset.taskbar_apps_style, None);
         assert_eq!(reset.layout_mode, None);
         assert_eq!(reset.bar_surface, None);
     }
 
     #[test]
     fn preset_override_pickers_round_trip_all_options() {
-        for setting in [ToolsPlacement, StartMenu, StartLogo, BarLayout, BarSurface] {
+        for setting in [ToolsPlacement, StartMenu, StartLogo, StartPillText, TaskbarApps, BarLayout, BarSurface] {
             let mut ov = UserOverrides::default();
             let (labels, cur) = setting.choices_for(&ov);
             assert_eq!(cur, Some(0));
@@ -360,7 +410,7 @@ mod tests {
         let mut ov = UserOverrides::default();
         let (labels, cur) = StartLogo.choices_for(&ov);
         assert_eq!(cur, Some(0));
-        assert_eq!(labels, ["Из пресета", "Windows 11", "Windows 7 Orb", "Windows 98", "Mac", "Terminal", "Minimal"]);
+        assert_eq!(labels, ["Из пресета", "Windows 11", "Windows 7 Orb", "Windows XP", "Windows 98", "Mac", "Terminal", "Minimal"]);
         for (idx, &expected) in START_LOGO_OPTS.iter().enumerate() {
             assert!(StartLogo.apply_to(&mut ov, idx + 1));
             assert_eq!(ov.start_logo, Some(expected));

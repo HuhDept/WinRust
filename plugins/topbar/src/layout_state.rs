@@ -33,6 +33,7 @@ pub(crate) const META_TTL: u64 = 4000;
 pub(crate) struct Layout {
     pub(crate) gear_x: i32,  // Style/Bar settings gear: far left normally, or right of Start when start_left is on
     pub(crate) start_x: i32, // Start (Windows) button: far left corner when start_left is on, or in the main group
+    pub(crate) start_w: i32, // Start button width (may exceed `bw` for `StartLogoKind::WinXpPill`)
     pub(crate) x0: i32,      // first slot of the main group: Search, Task View, then Start (unless start_left) and apps
     pub(crate) bw: i32,
     pub(crate) gap: i32,
@@ -61,7 +62,11 @@ impl Layout {
     }
 
     pub(crate) fn btn_width(&self, i: i32) -> i32 {
-        self.btn_w.get(i as usize).copied().unwrap_or(self.bw)
+        if i == 0 {
+            self.start_w
+        } else {
+            self.btn_w.get(i as usize).copied().unwrap_or(self.bw)
+        }
     }
 
     /// Where a lead button (search, Task View) starts; None when it is hidden.
