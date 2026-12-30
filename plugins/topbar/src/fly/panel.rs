@@ -8,8 +8,8 @@ pub fn init(hi: HINSTANCE) {
         let class = wide("topbar_fly");
         let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: hi, hCursor: LoadCursorW(null_mut(), IDC_ARROW), lpszClassName: class.as_ptr(), ..zeroed() };
         RegisterClassW(&wc);
+        xp::init_cascade(hi);
     }
-    xp::init_cascade(hi);
 }
 
 /// Starts the fade-out of the open flyout (it stays as a ghost window until the fade ends).
@@ -163,7 +163,8 @@ pub(super) unsafe fn anim_step(hw: HWND) {
         let p = opening_opacity(now);
         SetLayeredWindowAttributes(hw, 0, crate::paint::atmosphere::fade(p), LWA_ALPHA);
         let (x, y) = FIN.get();
-        SetWindowPos(hw, null_mut(), x, y + ((1.0 - p) * sc(14) as f32) as i32, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        let rise = if is_open(Kind::Start) && crate::start_metro_full() { 0 } else { ((1.0 - p) * sc(14) as f32) as i32 };
+        SetWindowPos(hw, null_mut(), x, y + rise, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         if now.saturating_sub(T0.get()) >= 220 {
             if is_open(Kind::Cal) { hover_calendar(hw); }
             KillTimer(hw, 3);
@@ -207,8 +208,23 @@ pub(crate) fn typed() -> Option<String> {
     (FLY.get() == Some(Kind::Start)).then(|| QUERY.with_borrow(|q| q.clone()))
 }
 
+/// Whether fullscreen Metro Start is currently open (it must stay above every bar and overlay).
+pub(crate) fn metro_fullscreen_open() -> bool {
+    is_open(Kind::Start) && crate::start_metro_full()
+}
+
+/// Keeps an open fullscreen Metro Start window above the taskbar and any secondary bars.
+pub(crate) unsafe fn raise_metro_fullscreen() {
+    if !metro_fullscreen_open() { return; }
+    let hw = FH.get();
+    if !hw.is_null() && IsWindow(hw) != 0 {
+        SetWindowPos(hw, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+}
+
 /// Puts the just opened Start panel over the bar's search pill, its left edge at screen `x` (#228).
 pub(crate) fn move_over_pill(x: i32) {
+    if crate::start_metro_full() { return; }
     unsafe {
         at_main_bar(|mon, sys_mon| {
             let x = map_coord(x, sys_mon[0], sys_mon[2], mon[0], mon[2]);
@@ -291,7 +307,7 @@ pub fn preview_start(mut catalog: Option<std::thread::JoinHandle<()>>) {
     open_panel(Kind::Start, catalog);
 }
 
-/// Window region for the Win7 / WinXP Start panel: rounded corners on the screen side, square corners where it sits on the bar.
+/// Window region for the Win7 Start panel: rounded corners on the screen side, square corners where it sits on the bar.
 pub(super) unsafe fn start_region(w: i32, h: i32) -> HRGN {
     let rad = if crate::start_xp() { sc(8).max(2) } else { rr(12).max(2) };
     let round = CreateRoundRectRgn(0, 0, w + 1, h + 1, rad * 2, rad * 2);

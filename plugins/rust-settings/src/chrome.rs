@@ -278,10 +278,22 @@ mod tests {
     fn the_header_drags_the_window_and_its_controls_do_not() {
         let a = App { home: true, ..app(3, 96) };
         let at = |x, y| hit_at(&a, x, y, 1010, false);
+        let r = style::resolved();
+        let (_, layout) = cluster_for(1010, (HEAD * a.dpi / 96).max(64), a.dpi, false, &r);
+        let cx = |rc: PhysRect| (rc.left + rc.right) / 2;
+        let cy = |rc: PhysRect| (rc.top + rc.bottom) / 2;
         assert_eq!((at(SIDE - 38, 44), at(SIDE - 63, 44)), (HTCLIENT, HTCAPTION)); // Mini, then its left gap
-        assert_eq!((at(1000, 10), at(950, 10), at(900, 10)), (HTCLOSE, HTMAXBUTTON, HTMINBUTTON));
+        assert_eq!(
+            (
+                at(cx(layout.close_rect), cy(layout.close_rect)),
+                at(cx(layout.maximize_rect), cy(layout.maximize_rect)),
+                at(cx(layout.minimize_rect), cy(layout.minimize_rect)),
+            ),
+            (HTCLOSE, HTMAXBUTTON, HTMINBUTTON)
+        );
         assert_eq!((at(500, 2), at(500, 50), at(500, HEAD + 5)), (HTTOP, HTCAPTION, HTCLIENT));
         assert_eq!((at(40, 40), at(SIDE - 8, 40), at(60, 105)), (HTCLIENT, HTCAPTION, HTCLIENT)); // the logo, beside it, the search
-        assert_eq!(hit_at(&a, 950, 1, 1010, true), HTMAXBUTTON); // maximized: the top edge belongs to the buttons
+        let (_, zlayout) = cluster_for(1010, (HEAD * a.dpi / 96).max(64), a.dpi, true, &r);
+        assert_eq!(hit_at(&a, cx(zlayout.maximize_rect), 1, 1010, true), HTMAXBUTTON); // maximized: the top edge belongs to the buttons
     }
 }

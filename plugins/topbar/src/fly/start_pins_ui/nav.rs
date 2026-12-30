@@ -55,6 +55,9 @@ pub(in crate::fly) fn move_start_sel(w: i32, wp: usize) -> bool {
         SCROLL_Y.set(next_sy.clamp(0, max_s));
         return true;
     }
+    if crate::start_metro() {
+        return metro::metro_move_sel(w, size(Kind::Start).1, wp);
+    }
     let dir = match wp as u16 {
         VK_UP => NavDir::Up,
         VK_DOWN => NavDir::Down,
@@ -112,6 +115,9 @@ pub(in crate::fly) unsafe fn activate_start_sel(w: i32) -> bool {
             }
             return false;
         }
+    }
+    if crate::start_metro() {
+        return metro::metro_activate_sel(w);
     }
     let query_empty = QUERY.with_borrow(|q| q.is_empty());
     let pin_count = visible_pin_count(query_empty);

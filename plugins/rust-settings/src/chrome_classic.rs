@@ -45,6 +45,7 @@ pub(crate) fn cluster_style_for(r: &ResolvedTheme) -> CaptionClusterStyle {
         ChromeKind::Win7Gloss => CaptionClusterStyle::Win7Capsule,
         ChromeKind::Modern if r.corners == CornerMode::Square && r.geometry.caption_btn_std_dip.0 == 26 => CaptionClusterStyle::Win8Flat,
         ChromeKind::Modern | ChromeKind::Glass => CaptionClusterStyle::Win1011Flat,
+        ChromeKind::WinXpLuna => CaptionClusterStyle::XpJewels,
     }
 }
 
