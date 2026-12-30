@@ -11,11 +11,11 @@ use std::sync::OnceLock;
 pub const IGNORE_DOUBLE_WIN_FILE: &str = "topbar-ignore-double-win.txt";
 
 pub fn ignore_double_win_label() -> &'static str {
-    crate::crate::tr!("common_lib.ignore_double_taps_of_the_windows_key")
+    tr!("common_lib.ignore_double_taps_of_the_windows_key")
 }
 
 pub fn ignore_double_win_hint() -> &'static str {
-    crate::crate::tr!("common_lib.a_single_tap_opens_start_after_300_ms")
+    tr!("common_lib.a_single_tap_opens_start_after_300_ms")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

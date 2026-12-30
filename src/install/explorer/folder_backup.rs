@@ -59,10 +59,10 @@ pub(crate) fn resolve_target_sid(saved: Option<&str>, export_sids: &[String], se
 }
 
 pub(crate) fn retarget(data: &[u8], user: &str, verb: &str) -> Result<Vec<u8>, String> {
-    let bytes = data.strip_prefix(&[0xff, 0xfe]).ok_or(winrust_common::winrust_common::tr!("installer.expected_a_utf_16_registry_export"))?;
+    let bytes = data.strip_prefix(&[0xff, 0xfe]).ok_or(winrust_common::tr!("installer.expected_a_utf_16_registry_export"))?;
     let (pairs, extra) = bytes.as_chunks::<2>();
     if !extra.is_empty() {
-        return Err(winrust_common::winrust_common::tr!("installer.truncated_registry_export").into());
+        return Err(winrust_common::tr!("installer.truncated_registry_export").into());
     }
     let words: Vec<_> = pairs.iter().copied().map(u16::from_le_bytes).collect();
     let text = String::from_utf16(&words).map_err(|e| e.to_string())?;
@@ -71,18 +71,18 @@ pub(crate) fn retarget(data: &[u8], user: &str, verb: &str) -> Result<Vec<u8>, S
     let root = format!(r"HKEY_USERS\{user}\{verb}");
     let mut lines = text.lines();
     if lines.next() != Some(HEADER) {
-        return Err(winrust_common::winrust_common::tr!("installer.invalid_registry_export_header").into());
+        return Err(winrust_common::tr!("installer.invalid_registry_export_header").into());
     }
     let mut output = format!("{HEADER}\r\n");
     let mut found_root = false;
     for line in lines {
         if let Some(section) = line.trim_start().strip_prefix('[') {
-            let section = section.trim_end().strip_suffix(']').ok_or(winrust_common::winrust_common::tr!("installer.invalid_registry_key_section"))?;
+            let section = section.trim_end().strip_suffix(']').ok_or(winrust_common::tr!("installer.invalid_registry_key_section"))?;
             let suffix = [&root, &old_root].iter().find_map(|prefix| {
                 let head = section.get(..prefix.len())?;
                 let tail = &section[prefix.len()..];
                 (head.eq_ignore_ascii_case(prefix) && (tail.is_empty() || tail.starts_with('\\'))).then_some(tail)
-            }).ok_or(winrust_common::winrust_common::tr!("installer.registry_export_targets_a_different_acco"))?;
+            }).ok_or(winrust_common::tr!("installer.registry_export_targets_a_different_acco"))?;
             found_root |= suffix.is_empty();
             output.push_str(&format!("[{root}{suffix}]"));
         } else {
@@ -91,7 +91,7 @@ pub(crate) fn retarget(data: &[u8], user: &str, verb: &str) -> Result<Vec<u8>, S
         output.push_str("\r\n");
     }
     if !found_root {
-        return Err(winrust_common::winrust_common::tr!("installer.registry_export_is_missing_its_root_key").into());
+        return Err(winrust_common::tr!("installer.registry_export_is_missing_its_root_key").into());
     }
     Ok([0xff, 0xfe].into_iter().chain(output.encode_utf16().flat_map(u16::to_le_bytes)).collect())
 }

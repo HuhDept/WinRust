@@ -91,7 +91,7 @@ fn main() {
         "disks" => disks::run(),
         "player" => player::run(file),
         "notify" => notify::run(&rest_strings),
-        _ => gui::info(std::ptr::null_mut(), winrust_common::winrust_common::tr!("wintools.wintools_notepad_calc_regedit_events_dev")),
+        _ => gui::info(std::ptr::null_mut(), winrust_common::tr!("wintools.wintools_notepad_calc_regedit_events_dev")),
     }
 }
 

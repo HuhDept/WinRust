@@ -119,21 +119,21 @@ impl Style {
     /// The name the user sees.
     pub fn title(self) -> &'static str {
         match self {
-            Style::Normal => crate::crate::tr!("common_lib.normal"),
-            Style::Terminal => crate::crate::tr!("common_lib.terminal"),
-            Style::Dock => crate::crate::tr!("common_lib.floating_dock"),
-            Style::Tiling => crate::crate::tr!("common_lib.tiling"),
-            Style::Road => crate::crate::tr!("common_lib.white_road"),
-            Style::Ruby => crate::crate::tr!("common_lib.ruby"),
+            Style::Normal => tr!("common_lib.normal"),
+            Style::Terminal => tr!("common_lib.terminal"),
+            Style::Dock => tr!("common_lib.floating_dock"),
+            Style::Tiling => tr!("common_lib.tiling"),
+            Style::Road => tr!("common_lib.white_road"),
+            Style::Ruby => tr!("common_lib.ruby"),
             Style::Win98 => "Windows 98",
             Style::Win7 => "Windows 7",
-            Style::Win7Dark => crate::crate::tr!("common_lib.windows_7_dark"),
-            Style::Win11Light => crate::crate::tr!("common_lib.windows_11_light"),
-            Style::Win11Dark => crate::crate::tr!("common_lib.windows_11_dark"),
+            Style::Win7Dark => tr!("common_lib.windows_7_dark"),
+            Style::Win11Light => tr!("common_lib.windows_11_light"),
+            Style::Win11Dark => tr!("common_lib.windows_11_dark"),
             Style::Mac => "Oxid",
             Style::Caelestia => "Caelestia",
-            Style::Sakura => crate::crate::tr!("common_lib.sakura"),
-            Style::Lagoon => crate::crate::tr!("common_lib.lagoon"),
+            Style::Sakura => tr!("common_lib.sakura"),
+            Style::Lagoon => tr!("common_lib.lagoon"),
         }
     }
     /// Unknown or empty text (no file yet, a hand edit) is the normal style.

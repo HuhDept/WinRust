@@ -59,7 +59,7 @@ fn install_preview(args: Result<preview::PreviewArgs<'_>, preview::PreviewError>
     match writeln!(stdout, "{document}").and_then(|_| stdout.flush()) {
         Ok(()) => 0,
         Err(error) => {
-            eprintln!("{}", winrust_common::winrust_common::trf!("installer.could_not_write_the_install_preview", error = error));
+            eprintln!("{}", winrust_common::trf!("installer.could_not_write_the_install_preview", error = error));
             1
         }
     }

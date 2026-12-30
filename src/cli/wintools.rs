@@ -48,8 +48,8 @@ fn parse_value(raw: &str) -> Result<WtSelection, WtArgError> {
 
 pub(crate) fn format_wintools_error(err: &WtArgError) -> String {
     match err {
-        WtArgError::MissingValue => winrust_common::winrust_common::trf!("installer.specify_apps_after_wintools", VALID_WT_LIST),
-        WtArgError::InvalidTool(bad) => winrust_common::winrust_common::trf!("installer.unknown_wintools_app_available", VALID_WT_LIST = VALID_WT_LIST, bad = bad),
+        WtArgError::MissingValue => winrust_common::trf!("installer.specify_apps_after_wintools", VALID_WT_LIST),
+        WtArgError::InvalidTool(bad) => winrust_common::trf!("installer.unknown_wintools_app_available", VALID_WT_LIST = VALID_WT_LIST, bad = bad),
     }
 }
 

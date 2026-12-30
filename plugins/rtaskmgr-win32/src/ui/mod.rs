@@ -63,7 +63,7 @@ pub fn theme_fixed() -> bool {
 
 /// Shown in place of the light / dark choice while `theme_fixed`.
 pub fn theme_fixed_note() -> &'static str {
-    winrust_common::winrust_common::tr!("rtaskmgr.the_windows_98_style_sets_the_colors")
+    winrust_common::tr!("rtaskmgr.the_windows_98_style_sets_the_colors")
 }
 
 /// Use the active Settings palette when it matches the requested brightness.
