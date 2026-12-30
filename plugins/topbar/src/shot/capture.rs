@@ -41,6 +41,7 @@ unsafe fn copy_screen(x: i32, y: i32, w: i32, h: i32) -> Option<HBITMAP> {
     if w <= 0 || h <= 0 {
         return None;
     }
+    crate::liquid::live::pause(); // our glass is in the picture
     let scr = GetDC(null_mut());
     if scr.is_null() {
         return None;

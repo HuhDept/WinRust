@@ -67,6 +67,7 @@ pub struct Headless {
     peaks: Peaks,
     full_redraw: Option<bool>,
     half_resolution: Option<bool>,
+    staging: Option<wgpu::Buffer>,
 }
 
 impl Headless {
@@ -97,6 +98,7 @@ impl Headless {
             peaks: Peaks::default(),
             full_redraw: None,
             half_resolution: None,
+            staging: None,
         })
     }
 
@@ -115,6 +117,7 @@ impl Headless {
     ///
     /// Returns an error when no graphics adapter or device can be created.
     pub fn recover(&mut self) -> Result<(), String> {
+        self.staging = None;
         let next = self.renderer.next_image();
         let gpu = Gpu::headless()?;
         let (width, height, ppp) =
@@ -245,6 +248,41 @@ impl Headless {
     pub fn last_frame_partial(&self) -> bool {
         let (w, h) = (self.size.0.next_multiple_of(32) as u64, self.size.1.next_multiple_of(32) as u64);
         self.info.gpu.redrawn_px < w * h
+    }
+
+    /// Puts other pixels into an image without making it anew. `false`: there is none of that size. Added for WinRust.
+    pub fn put_image(&mut self, id: crate::paint::ImageId, w: u32, h: u32, rgba: &[u8]) -> bool {
+        !self.is_lost() && self.renderer.put_image(id, w, h, rgba)
+    }
+
+    /// Like [`Self::pixels`], but into `out`, and with a buffer kept from one frame to the next. Added for WinRust.
+    pub fn pixels_into(&mut self, out: &mut Vec<u8>) {
+        out.clear();
+        let (w, h) = self.size;
+        let Some((row, size, out_len)) = pixel_layout(w, h).filter(|_| !self.is_lost()) else { return };
+        if self.staging.as_ref().is_none_or(|b| b.size() != size) {
+            let usage = wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ;
+            self.staging = Some(self.gpu.device.create_buffer(&wgpu::BufferDescriptor { label: Some("pixels"), size, usage, mapped_at_creation: false }));
+        }
+        let Some(buf) = &self.staging else { return };
+        let mut enc = self.gpu.device.create_command_encoder(&Default::default());
+        let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) };
+        enc.copy_texture_to_buffer(self.target.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: buf, layout }, wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 });
+        self.gpu.queue.submit([enc.finish()]);
+        buf.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        let _ = self.gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        if self.is_lost() {
+            self.staging = None;
+            return;
+        }
+        out.reserve(out_len);
+        if let Ok(view) = buf.slice(..).get_mapped_range() {
+            for y in 0..h as usize {
+                let a = y * row as usize;
+                out.extend_from_slice(&view[a..a + w as usize * 4]);
+            }
+        }
+        buf.unmap();
     }
 
     /// Returns the pixels of the last frame, row by row, in RGBA order with 8

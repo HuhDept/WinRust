@@ -21,6 +21,11 @@ pub fn get_dword(path: &str, name: &str) -> Option<u32> {
     raw(path, Some(name)).and_then(|(ty, b)| (ty == 4 && b.len() >= 4).then(|| u32::from_le_bytes(b[..4].try_into().unwrap())))
 }
 
+/// A REG_QWORD read natively; None when missing or of another type.
+pub fn get_qword(path: &str, name: &str) -> Option<u64> {
+    raw(path, Some(name)).and_then(|(ty, b)| (ty == 11 && b.len() >= 8).then(|| u64::from_le_bytes(b[..8].try_into().unwrap())))
+}
+
 fn w(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }

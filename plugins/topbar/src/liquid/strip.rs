@@ -7,7 +7,7 @@ use super::tilt_fill::{TILT, tilted};
 /// Restore a strip of steady, opaque glass. A fade, tilt or cut corner needs the full compositor.
 pub(crate) unsafe fn repaint_strip(hwnd: HWND, bits: *mut u32, w: i32, strip: RECT, draw: impl FnOnce()) -> bool {
     let (id, h) = (hwnd as isize, strip.bottom);
-    if bits.is_null() || PICTURE.get().is_some() || tilted(hwnd) {
+    if bits.is_null() || PICTURE.get().is_some() || tilted(hwnd) || live::on() || live::taking() {
         return false;
     }
     CACHE.with_borrow_mut(|c| {

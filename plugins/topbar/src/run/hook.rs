@@ -18,6 +18,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
     if n >= 0 {
         let k = &*(l as *const KBDLLHOOKSTRUCT);
         let down0 = w == WM_KEYDOWN as usize || w == WM_SYSKEYDOWN as usize;
+        if down0 && liquid::live::veiled() && liquid::live::shot_key(k.vkCode, held_mods(k)) { liquid::live::pause(); }
         // the settings window waits for the new screenshot hotkey
         if down0 && settings::record_key(k.vkCode) {
             WIN_ALONE.store(false, Relaxed); // Win+something: letting Win go must not open Start

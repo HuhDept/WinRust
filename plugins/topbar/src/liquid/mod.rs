@@ -38,10 +38,14 @@ pub(crate) enum Mat {
     Label,
 }
 
-
+mod bake;
 mod capture;
+mod dib;
 mod fade;
 mod gpu;
+pub(crate) mod live;
+mod miss;
+mod scene;
 mod strip;
 mod surface;
 mod tilt_fill;
