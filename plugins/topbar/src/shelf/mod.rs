@@ -1,8 +1,8 @@
 //! topbar: the dock's notch. A dock that got out of an app's way (it lies flat: see liquid::tilt) leaves a miniature of
 //! itself on the bottom edge of the screen: a tab of the dock's own glass with the icons of the apps that run, a dot
 //! under the one in front, the typing language, the battery and the time. Clicks go through it, and it is gone
-//! while the dock stands or a fullscreen app runs. The pointer on it, or at the screen's bottom edge as without the
-//! notch, stands the dock up again.
+//! while the dock stands or a fullscreen app runs. What stands the dock up again is the pointer at the screen's very
+//! edge, not on the notch: the app's own buttons are under it, and could not be reached.
 //!
 //! The glass is the dock's (liquid::base, with the dock's tint, clarity and light or dark): a rounded shape whose
 //! lower corners lie under the screen's edge, so the tab grows out of the edge. Two feet widen it where it meets the
@@ -67,22 +67,6 @@ pub(crate) fn short_lang(label: &str) -> String {
 /// Where the notch's top edge is, while it is on screen.
 pub(crate) unsafe fn top() -> Option<i32> {
     st(MAIN, |s| s.shown.then(|| crate::barmon::top() + crate::barmon::height() - s.h))
-}
-
-/// The pointer is on the notch: pointing at it stands the dock up, like the screen's edge under it.
-pub(crate) unsafe fn under(pt: POINT) -> bool {
-    under_at(MAIN, crate::barmon::rect(), pt)
-}
-
-/// The same for the notch `key` on the monitor `m`.
-pub(crate) unsafe fn under_at(key: isize, m: [i32; 4], pt: POINT) -> bool {
-    st(key, |s| s.shown && s.v >= 1.0 && on_tab(m, (s.w, s.h), (pt.x, pt.y)))
-}
-
-/// The point is on a notch `w` wide and `h` high, in the middle of the bottom edge of the monitor.
-fn on_tab([l, _, r, b]: [i32; 4], (w, h): (i32, i32), (x, y): (i32, i32)) -> bool {
-    let left = l + (r - l - w) / 2;
-    x >= left && x < left + w && y >= b - h && y < b
 }
 
 /// `update` for the notch `key`, as its own dock.
@@ -257,16 +241,6 @@ mod tests {
         assert!(out(1.0, 0.05, 15.0, true) < 1.0); // the dock stands up: back in
         assert_eq!(out(1.0, 0.12, 15.0, true), 0.0); // and gone before the dock is seen
         assert_eq!(out(1.0, 0.0, 15.0, false), 0.0); // a fullscreen app, or the setting off
-    }
-
-    #[test]
-    fn a_notch_is_pointed_at_on_its_own_monitor_only() {
-        let (left, right) = ([-1920, 0, 0, 1080], [0, 0, 1920, 1080]);
-        assert!(on_tab(left, (300, 26), (-960, 1070)));
-        assert!(!on_tab(right, (300, 26), (-960, 1070)));
-        assert!(on_tab(right, (300, 26), (960, 1079)));
-        assert!(!on_tab(left, (300, 26), (-960, 1053))); // above it
-        assert!(!on_tab(left, (300, 26), (-1200, 1070))); // beside it
     }
 
     #[test]
