@@ -21,7 +21,7 @@ pub(crate) fn move_sel(delta: isize) {
 
 pub(crate) fn row_at(y: i32) -> Option<usize> {
     st(|s| {
-        let rel = y as f32 - (history_h(s)+INPUT_H + PAD) as f32 * s.scale;
+        let rel = y as f32 - (history_h(s) + INPUT_H + history::height(s) + PAD) as f32 * s.scale;
         let row = (rel / (ROW_H as f32 * s.scale)).floor();
         (s.purge.is_none() && rel >= 0.0 && (row as usize) < drives::rows(s) && s.top + (row as usize) < s.results.len()).then(|| s.top + row as usize)
     })
@@ -110,6 +110,7 @@ pub(crate) unsafe fn apply_style(main: HWND) {
 pub(crate) unsafe fn handle_pointer(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
     let res = match m {
         WM_LBUTTONDOWN => {
+            history::press(lp as i16 as i32, (lp >> 16) as i16 as i32);
             editor::press(h, lp as i16 as i32, (lp >> 16) as i16 as i32, false);
             0
         }
@@ -201,7 +202,8 @@ pub(crate) unsafe fn handle_pointer(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
                 None => {}
             }
             if st(|s| s.ta == 0.0) { return Some(0); } // fading out: a double click's second press must not open the row again
-            if drives::click(h, lp as i16 as i32, (lp >> 16) as i16 as i32) { return Some(0); }
+            let (x, y) = (lp as i16 as i32, (lp >> 16) as i16 as i32);
+            if history::click(h, x, y) || drives::click(h, x, y) { return Some(0); }
             if let Some(i) = row_at(((lp >> 16) & 0xffff) as i16 as i32) {
                 st(|s| s.sel = i);
                 open(h, false);

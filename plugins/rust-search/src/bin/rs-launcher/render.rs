@@ -34,6 +34,8 @@ pub(crate) unsafe fn paint(h: HWND) {
         purge: purge_view(s),
         run: s.run,
         recent: s.recent,
+        files: history::title(s),
+        clear: history::line(s),
     });
     let mut ps: PAINTSTRUCT = zeroed();
     let dc = BeginPaint(h, &mut ps);
@@ -100,7 +102,8 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
     fill(dc, 0, 0, w, hgt, c_bg());
 
     let top = if v.history.is_empty() { 0 } else { p(editor::HISTORY_H) };
-    let (rows_top, row_h) = (top + p(INPUT_H + PAD), ROW_H as f32 * s);
+    let head = top + p(INPUT_H) + if v.files.is_some() { p(history::ROW) } else { 0 }; // the text, and the title of the files under it
+    let (rows_top, row_h) = (head + p(PAD), ROW_H as f32 * s);
     let nrows = v.rows.len();
 
     // anti-aliased shapes first, then text on top
@@ -187,8 +190,9 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
         fill(dc, p(58), mid - p(13), p(58) + p(2), mid + p(13), c_accent());
     }
 
+    history::draw(dc, v);
     if !v.text.is_empty() || v.purge.is_some() || nrows > 0 {
-        fill(dc, p(PAD + 6), top+p(INPUT_H) - 1, w - p(PAD + 6), top+p(INPUT_H), c_border()); // separator
+        fill(dc, p(PAD + 6), head - 1, w - p(PAD + 6), head, c_border()); // separator
     }
     if let Some(pv) = &v.purge {
         return draw_purge(dc, w, v, pv);
@@ -224,17 +228,12 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
         } else if v.renaming {
             winrust_common::t!("Новое имя     ↵ переименовать     Esc отмена", "Type the new name     \u{21B5} rename     Esc cancel", ar: "اكتب الاسم الجديد     ↵ إعادة التسمية     Esc إلغاء", ja: "新しい名前     ↵ 名前の変更     Esc キャンセル", pt: "Novo nome     ↵ renomear     Esc cancelar", zh: "新名称     ↵ 重命名     Esc 取消", es: "Escribe el nombre nuevo     \u{21B5} cambiar nombre     Esc cancelar", de: "Neuen Namen eingeben     ↵ umbenennen     Esc abbrechen", fr: "Saisissez le nouveau nom     ↵ renommer     Esc annuler", tr: "Yeni adı yaz     ↵ yeniden adlandır     Esc iptal", tw: "輸入新名稱     ↵ 重新命名     Esc 取消", uk: "Введіть нову назву     \u{21B5} перейменувати     Esc скасувати", pl: "Wpisz nową nazwę     \u{21B5} zmień nazwę     Esc anuluj").to_string()
         } else {
-            let hint = search_hint(
+            search_hint(
                 winrust_common::shortcuts::get(winrust_common::shortcuts::Action::SearchUp),
                 winrust_common::shortcuts::get(winrust_common::shortcuts::Action::SearchDown),
                 winrust_common::shortcuts::get(winrust_common::shortcuts::Action::SearchMenu),
                 &more,
-            );
-            if v.recent {
-                format!("{}   \u{00B7}   {hint}", winrust_common::t!("Недавние", "Recent", ar: "الأخيرة", ja: "最近", pt: "Recentes", zh: "最近打开", es: "Recientes", de: "Zuletzt geöffnet", fr: "Récents", tr: "Son kullanılanlar", tw: "最近開啟", ko: "최근 항목", uk: "Нещодавні", pl: "Ostatnie"))
-            } else {
-                hint
-            }
+            )
         },
         DT_SINGLELINE | DT_VCENTER,
     );

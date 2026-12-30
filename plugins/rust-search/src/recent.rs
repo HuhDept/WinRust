@@ -60,6 +60,13 @@ fn forget_in(f: &Path, path: &str) {
     }
 }
 
+fn clear_in(f: &Path) {
+    // a crash before the rename leaves the paths in the temp file
+    for f in [&f.with_extension("tmp"), f] {
+        let _ = std::fs::remove_file(f);
+    }
+}
+
 fn rename_in(f: &Path, old: &str, new: &str) {
     let mut list = read_file(f);
     let mut changed = false;
@@ -110,6 +117,13 @@ pub fn remember(path: &str) {
 pub fn forget(path: &str) {
     if let Some(f) = history_file() {
         forget_in(&f, path);
+    }
+}
+
+/// Forgets all of them.
+pub fn clear() {
+    if let Some(f) = history_file() {
+        clear_in(&f);
     }
 }
 
@@ -181,6 +195,21 @@ mod tests {
         assert_eq!(after(1, &["b"]), ("c".into(), 3));
         assert_eq!(after(3, &["d"]), ("c".into(), 3));
         assert_eq!(after(0, &["a", "b", "c", "d"]), (String::new(), 0));
+    }
+
+    #[test]
+    fn a_cleared_history_leaves_nothing_on_the_disk() {
+        let d = scratch("clear");
+        let f = d.join("h.tsv");
+        write_file(&f, &[(1, r"C:\a.txt".into()), (2, r"C:\b.txt".into())]);
+        std::fs::write(f.with_extension("tmp"), "1\tC:\\a.txt\n").unwrap(); // a crash before the rename leaves it
+        std::fs::write(d.join("other.txt"), "").unwrap();
+        for _ in 0..2 {
+            clear_in(&f);
+            assert_eq!(read_file(&f), vec![]);
+            assert_eq!(std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name()).collect::<Vec<_>>(), ["other.txt"]);
+        }
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

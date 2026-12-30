@@ -75,6 +75,7 @@ use windows_sys::Win32::{
 use winrust_common::content;
 use winrust_common::style::{pal, style, ui_face};
 mod format;
+mod history;
 mod hotkeys;
 mod ime;
 mod input;
