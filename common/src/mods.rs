@@ -146,7 +146,7 @@ pub fn installed(file: &str) -> bool {
 pub mod parts;
 
 pub const WIDGETS_FILE: &str = "widgets.txt";
-pub const MAX_WIDGETS: usize = 6;
+pub const MAX_WIDGETS: usize = 10;
 pub const MAX_WIDGET_CHARS: usize = 40;
 
 /// %LOCALAPPDATA%\WinRust\widgets.txt, shared between rs-launcher (writer) and topbar (reader).
@@ -157,7 +157,7 @@ pub fn widgets_file() -> Option<PathBuf> {
 /// One widget's line kept to the limits: a text cut to `MAX_WIDGET_CHARS` characters, a drawn one (`parts`) to its own limits.
 fn capped(line: &str) -> String {
     match parts::decode_styled(line) {
-        Some(p) => parts::encode_styled(&p, MAX_WIDGET_CHARS),
+        Some(p) => parts::encode_styled_placed(&p, MAX_WIDGET_CHARS, parts::decode_placement(line)),
         None => line.chars().take(MAX_WIDGET_CHARS).collect(),
     }
 }
@@ -266,13 +266,16 @@ mod tests {
 
     #[test]
     fn widgets_format_and_parse_enforce_caps_and_skip_blanks() {
-        let items = ["", "   ", "\n  first  \nsecond", "  CPU 5%  ", "line1\nline2", "3", "4", "5", "6", "7"];
+        let items = ["", "   ", "\n  first  \nsecond", "  CPU 5%  ", "line1\nline2", "3", "4", "5", "6", "7", "8", "9", "10"];
         let formatted = format_widgets(items);
         let parsed = parse_widgets(&formatted);
-        assert_eq!(parsed, vec!["first", "CPU 5%", "line1", "3", "4", "5"]);
+        assert_eq!(parsed, vec!["first", "CPU 5%", "line1", "3", "4", "5", "6", "7", "8", "9"]);
         let long = "é".repeat(MAX_WIDGET_CHARS + 10);
         let capped = format_widgets([long.as_str()]);
         assert_eq!(parse_widgets(&capped)[0].chars().count(), MAX_WIDGET_CHARS);
+        let placed = parts::encode_styled_placed(&[parts::Styled::colored(parts::Part::Text("MB 42°".into()), Some(0x30D158))], MAX_WIDGET_CHARS, parts::Placement::BarMini);
+        let rt = parse_widgets(&format_widgets([placed.as_str()]));
+        assert_eq!(parts::decode_placement(&rt[0]), parts::Placement::BarMini);
     }
 
     #[test]

@@ -8,17 +8,32 @@
 //
 // Settings metadata for WinRust's native Mod Settings UI (also editable directly in byteon-stats.ini):
 // @setting show_cpu        | Show CPU pill            | bool   |
+// @setting show_cpu_temp   | Show CPU temperature     | bool   |
+// @setting show_cpu_power  | Show CPU power (W)       | bool   |
 // @setting show_ram        | Show RAM pill            | bool   |
 // @setting show_gpu        | Show GPU pill            | bool   |
+// @setting show_gpu_temp   | Show GPU temperature     | bool   |
+// @setting show_gpu_power  | Show GPU power (W)       | bool   |
 // @setting show_vram       | Show VRAM pill           | bool   |
+// @setting show_mobo       | Show Motherboard pill    | bool   |
+// @setting show_mobo_temp  | Show Motherboard temp    | bool   |
+// @setting show_mobo_power | Show Motherboard power   | bool   |
+// @setting show_sys        | Show Whole System pill   | bool   |
+// @setting show_sys_temp   | Show Whole System temp   | bool   |
+// @setting show_sys_power  | Show Whole System power  | bool   |
 // @setting show_net        | Show Internet Speed pill | bool   |
 // @setting show_battery    | Show Battery pill        | bool   |
 // @setting cpu_place       | CPU target surface       | enum   | all,bar,mini,open,bar+mini,bar+open,island
 // @setting ram_place       | RAM target surface       | enum   | all,bar,mini,open,bar+mini,bar+open,island
 // @setting gpu_place       | GPU target surface       | enum   | all,bar,mini,open,bar+mini,bar+open,island
 // @setting vram_place      | VRAM target surface      | enum   | all,bar,mini,open,bar+mini,bar+open,island
+// @setting mobo_place      | Motherboard surface      | enum   | all,bar,mini,open,bar+mini,bar+open,island
+// @setting sys_place       | System target surface    | enum   | all,bar,mini,open,bar+mini,bar+open,island
 // @setting net_place       | Net target surface       | enum   | all,bar,mini,open,bar+mini,bar+open,island
 // @setting battery_place   | Battery target surface   | enum   | all,bar,mini,open,bar+mini,bar+open,island
+// @setting temp_unit       | Temperature unit         | enum   | C,F
+// @setting temp_warn_c     | High temp warning (°C)   | int    | 40..115
+// @setting power_warn_w    | High power warning (W)   | int    | 5..1500
 // @setting view_mode       | Taskbar view mode        | enum   | compact,full,icons
 // @setting compact_labels  | Compact short labels     | bool   |
 // @setting palette|Color palette|enum|traffic,cyber,ocean,pastel,sunset,nord,dracula,catppuccin,solarized,high_contrast,heat,colorblind,emerald,crimson,gruvbox,tokyo_night,rose_pine,monokai,one_dark,everforest,aura,synthwave,kanagawa,nightfox,ayu,horizon,material,mono,custom
@@ -300,6 +315,30 @@ fn format_bytes(b) {
     }
 }
 
+fn format_temp(c, unit, compact) {
+    if c < 0 { return ""; }
+    let v = if unit == "F" { (c * 9 + 2) / 5 + 32 } else { c };
+    if compact { `${v}°` } else { `${v}°${unit}` }
+}
+
+fn format_watts(mw) {
+    if mw <= 0 { return ""; }
+    let t10 = (mw + 50) / 100;
+    if t10 < 1000 { `${t10 / 10}.${t10 % 10}W` } else { `${(mw + 500) / 1000}W` }
+}
+
+fn temp_pct(c, warn_c) {
+    if c < 0 { return 0; }
+    let span = if warn_c > 30 { warn_c - 30 } else { 50 };
+    clamp_pct(((c - 30) * 100) / span)
+}
+
+fn power_pct(mw, warn_w) {
+    if mw <= 0 { return 0; }
+    let max_mw = if warn_w > 0 { warn_w * 1000 } else { 65000 };
+    clamp_pct((mw * 100) / max_mw)
+}
+
 fn format_uptime(secs) {
     if secs <= 0 { return "n/a"; }
     let d = secs / 86400;
@@ -357,9 +396,19 @@ fn stat_pill(style, view_mode, val, hist, label, col, place) {
 
 // --- User settings (editable via Mod Store gear UI or byteon-stats.ini) ---
 let show_cpu = safe_bool(setting("show_cpu", true), true);
+let show_cpu_temp = safe_bool(setting("show_cpu_temp", true), true);
+let show_cpu_power = safe_bool(setting("show_cpu_power", true), true);
 let show_ram = safe_bool(setting("show_ram", true), true);
 let show_gpu = safe_bool(setting("show_gpu", true), true);
+let show_gpu_temp = safe_bool(setting("show_gpu_temp", true), true);
+let show_gpu_power = safe_bool(setting("show_gpu_power", true), true);
 let show_vram = safe_bool(setting("show_vram", true), true);
+let show_mobo = safe_bool(setting("show_mobo", true), true);
+let show_mobo_temp = safe_bool(setting("show_mobo_temp", true), true);
+let show_mobo_power = safe_bool(setting("show_mobo_power", true), true);
+let show_sys = safe_bool(setting("show_sys", true), true);
+let show_sys_temp = safe_bool(setting("show_sys_temp", true), true);
+let show_sys_power = safe_bool(setting("show_sys_power", true), true);
 let show_net = safe_bool(setting("show_net", true), true);
 let show_battery = safe_bool(setting("show_battery", true), true);
 let places = ["all", "bar", "mini", "open", "bar+mini", "bar+open", "island"];
@@ -367,8 +416,13 @@ let cpu_place = safe_choice(setting("cpu_place", "all"), places, "all");
 let ram_place = safe_choice(setting("ram_place", "all"), places, "all");
 let gpu_place = safe_choice(setting("gpu_place", "all"), places, "all");
 let vram_place = safe_choice(setting("vram_place", "all"), places, "all");
+let mobo_place = safe_choice(setting("mobo_place", "all"), places, "all");
+let sys_place = safe_choice(setting("sys_place", "all"), places, "all");
 let net_place = safe_choice(setting("net_place", "all"), places, "all");
 let bat_place = safe_choice(setting("battery_place", "all"), places, "all");
+let temp_unit = safe_choice(setting("temp_unit", "C"), ["C", "F"], "C");
+let temp_warn_c = safe_int(setting("temp_warn_c", 80), 80, 40, 115);
+let power_warn_w = safe_int(setting("power_warn_w", 65), 65, 5, 1500);
 
 let view_modes = ["compact", "full", "icons"];
 let view_mode = safe_choice(setting("view_mode", "compact"), view_modes, "compact");
@@ -495,7 +549,16 @@ widget "ByteOn CPU" 2.sec {
         cpu_hist.shift();
         cpu_hist.push(c);
     }
-    let lbl = if view_mode == "icons" { `${c}%${mark(c, warn)}` } else if compact { `C${c}%${mark(c, warn)}` } else { `CPU ${c}%${mark(c, warn)}` };
+    let ct = if show_cpu_temp { format_temp(cpu_temp(), temp_unit, compact) } else { "" };
+    let cp = if show_cpu_power { format_watts(cpu_power_mw()) } else { "" };
+    let extra = (if ct != "" { ` ${ct}` } else { "" }) + (if cp != "" { ` ${cp}` } else { "" });
+    let lbl = if view_mode == "icons" {
+        `${c}%${mark(c, warn)}${extra}`
+    } else if compact {
+        `C${c}%${mark(c, warn)}${extra}`
+    } else {
+        `CPU ${c}%${mark(c, warn)}${extra}`
+    };
     let col = if cpu_tint != "" { cpu_tint } else { usage_color(c, low_t, mid_t, warn, pal, color_smooth) };
     stat_pill(cpu_style, view_mode, c, cpu_hist, lbl, col, cpu_place)
 }
@@ -542,7 +605,16 @@ widget "ByteOn GPU" 2.sec {
         gpu_hist.shift();
         gpu_hist.push(g);
     }
-    let lbl = if view_mode == "icons" { `${g}%${mark(g, gpu_warn)}` } else if compact { `G${g}%${mark(g, gpu_warn)}` } else { `GPU ${g}%${mark(g, gpu_warn)}` };
+    let gt = if show_gpu_temp { format_temp(gpu_temp(), temp_unit, compact) } else { "" };
+    let gp_w = if show_gpu_power { format_watts(gpu_power_mw()) } else { "" };
+    let extra = (if gt != "" { ` ${gt}` } else { "" }) + (if gp_w != "" { ` ${gp_w}` } else { "" });
+    let lbl = if view_mode == "icons" {
+        `${g}%${mark(g, gpu_warn)}${extra}`
+    } else if compact {
+        `G${g}%${mark(g, gpu_warn)}${extra}`
+    } else {
+        `GPU ${g}%${mark(g, gpu_warn)}${extra}`
+    };
     let col = if gpu_tint != "" { gpu_tint } else { usage_color(g, low_t, mid_t, gpu_warn, pal, color_smooth) };
     stat_pill(gpu_style, view_mode, g, gpu_hist, lbl, col, gpu_place)
 }
@@ -656,6 +728,46 @@ widget "ByteOn Battery" 30.sec {
     draw_pill(parts, col, bat_place)
 }
 
+// Pill 7: Motherboard temp & power
+widget "ByteOn Mobo" 3.sec {
+    if !show_mobo || (!show_mobo_temp && !show_mobo_power) { return ""; }
+    let mt = if show_mobo_temp { mobo_temp() } else { -1 };
+    let mp = if show_mobo_power { mobo_power_mw() } else { -1 };
+    let ts = format_temp(mt, temp_unit, compact);
+    let ps = format_watts(mp);
+    if ts == "" && ps == "" { return ""; }
+    let hot = if mt >= temp_warn_c { "!" } else { "" };
+    let body = if ts != "" && ps != "" { `${ts}${hot} ${ps}` } else if ts != "" { `${ts}${hot}` } else { ps };
+    let lbl = if view_mode == "icons" { body } else if compact { `MB ${body}` } else { `Mobo ${body}` };
+    let score = if mt >= 0 { temp_pct(mt, temp_warn_c) } else { power_pct(mp, power_warn_w) };
+    let col = usage_color(score, low_t, mid_t, warn, pal, color_smooth);
+    draw_pill([lbl], col, mobo_place)
+}
+
+// Pill 8: Whole System temp & power
+widget "ByteOn System" 3.sec {
+    if !show_sys || (!show_sys_temp && !show_sys_power) { return ""; }
+    let st = if show_sys_temp { sys_temp() } else { -1 };
+    let sp = if show_sys_power { sys_power_mw() } else { -1 };
+    let ts = format_temp(st, temp_unit, compact);
+    let ps = format_watts(sp);
+    if ts == "" && ps == "" { return ""; }
+    let hot = if st >= temp_warn_c { "!" } else { "" };
+    let body = if ts != "" && ps != "" { `${ts}${hot} ${ps}` } else if ts != "" { `${ts}${hot}` } else { ps };
+    let lbl = if view_mode == "icons" { body } else if compact { `SYS ${body}` } else { `Sys ${body}` };
+    let score = if sp > 0 && st >= 0 {
+        let tp = temp_pct(st, temp_warn_c);
+        let pp = power_pct(sp, power_warn_w);
+        if tp > pp { tp } else { pp }
+    } else if st >= 0 {
+        temp_pct(st, temp_warn_c)
+    } else {
+        power_pct(sp, power_warn_w)
+    };
+    let col = usage_color(score, low_t, mid_t, warn, pal, color_smooth);
+    draw_pill([lbl], col, sys_place)
+}
+
 // Summary from the search card: type "ByteOn".
 command "ByteOn: stats" {
     let c = clamp_pct(cpu());
@@ -675,7 +787,14 @@ command "ByteOn: stats" {
     let tx_tot = net_total_tx();
     let up_s = format_uptime(uptime_secs());
     let dsk = disk_busy();
+    let ctmp = cpu_temp();
+    let cpwr = cpu_power_mw();
     let gtmp = gpu_temp();
+    let gpwr = gpu_power_mw();
+    let mtmp = mobo_temp();
+    let mpwr = mobo_power_mw();
+    let stmp = sys_temp();
+    let spwr = sys_power_mw();
     let eta = battery_eta_mins();
     let nic = net_adapter();
     let lnk = net_link_speed_mbps();
@@ -689,14 +808,35 @@ command "ByteOn: stats" {
     let avg_m = if cnt_ram > 0 { sum_ram / cnt_ram } else { m };
     let ram_gb = if rt > 0 { ` [${format_gb(ru)}/${format_gb(rt)} GB]` } else { "" };
     let gpu_tag = if gn != "" { ` [${gn}]` } else { "" };
-    let gtmp_s = if gtmp >= 0 { ` ${gtmp}°C` } else { "" };
+    let ctmp_s = if ctmp >= 0 { ` ${format_temp(ctmp, temp_unit, false)}` } else { "" };
+    let cpwr_s = if cpwr > 0 { ` ${format_watts(cpwr)}` } else { "" };
+    let gtmp_s = if gtmp >= 0 { ` ${format_temp(gtmp, temp_unit, false)}` } else { "" };
+    let gpwr_s = if gpwr > 0 { ` ${format_watts(gpwr)}` } else { "" };
+    let mobo_s = if mtmp >= 0 && mpwr > 0 {
+        `${format_temp(mtmp, temp_unit, false)} ${format_watts(mpwr)}`
+    } else if mtmp >= 0 {
+        format_temp(mtmp, temp_unit, false)
+    } else if mpwr > 0 {
+        format_watts(mpwr)
+    } else {
+        "n/a"
+    };
+    let sys_s = if stmp >= 0 && spwr > 0 {
+        `${format_temp(stmp, temp_unit, false)} ${format_watts(spwr)}`
+    } else if stmp >= 0 {
+        format_temp(stmp, temp_unit, false)
+    } else if spwr > 0 {
+        format_watts(spwr)
+    } else {
+        "n/a"
+    };
     let vram_gb = if vt > 0 { ` [${format_gb(vu)}/${format_gb(vt)} GB]` } else { "" };
     let g_txt = if g < 0 {
         "n/a"
     } else {
         let gp = clamp_pct(g);
         let avg_g = if cnt_gpu > 0 { sum_gpu / cnt_gpu } else { gp };
-        `${gp}%${mark(gp, gpu_warn)}${gtmp_s}${gpu_tag} (avg ${avg_g}% / peak ${peak_gpu}%)`
+        `${gp}%${mark(gp, gpu_warn)}${gtmp_s}${gpwr_s}${gpu_tag} (avg ${avg_g}% / peak ${peak_gpu}%)`
     };
     let v_txt = if v < 0 {
         "n/a"
@@ -720,13 +860,14 @@ command "ByteOn: stats" {
     let ses_s = if rx_tot + tx_tot > 0 { ` | ses ↓${format_bytes(rx_tot)} ↑${format_bytes(tx_tot)}` } else { "" };
     let dsk_s = if dsk >= 0 { ` | Disk ${clamp_pct(dsk)}%` } else { "" };
     let net_txt = `↓${d_s} ↑${u_s}${nic_s} (peak ↓${pd_s} ↑${pu_s})${ses_s}`;
-    let msg = `CPU ${c}%${mark(c, warn)} ${trend_arrow(cpu_hist, trend_win)} (avg ${avg_c}% / peak ${peak_cpu}%)\n` +
+    let msg = `CPU ${c}%${mark(c, warn)} ${trend_arrow(cpu_hist, trend_win)}${ctmp_s}${cpwr_s} (avg ${avg_c}% / peak ${peak_cpu}%)\n` +
         `RAM ${m}%${mark(m, warn)} ${trend_arrow(ram_hist, trend_win)}${ram_gb} (avg ${avg_m}% / peak ${peak_ram}%)\n` +
         `GPU ${g_txt}\n` +
         `VRAM ${v_txt}\n` +
+        `Mobo ${mobo_s} | System ${sys_s}\n` +
         `Net ${net_txt}\n` +
         `Battery ${b_txt}${dsk_s} | Uptime ${up_s}\n` +
-        `Palette: ${pal_name} | Thresholds: ${low_t}/${mid_t}/${warn}% | Bat low/crit: ${low}/${bat_crit}%`;
+        `Palette: ${pal_name} | Thresholds: ${low_t}/${mid_t}/${warn}% | Temp/Power warn: ${temp_warn_c}°C/${power_warn_w}W`;
     say("ByteOn Stats", msg);
 }
 
@@ -737,13 +878,25 @@ command "ByteOn: copy markdown" {
     let v = vram();
     let d = net_down();
     let u = net_up();
+    let ct = format_temp(cpu_temp(), temp_unit, false);
+    let cp = format_watts(cpu_power_mw());
+    let gt = format_temp(gpu_temp(), temp_unit, false);
+    let gp = format_watts(gpu_power_mw());
+    let mt = format_temp(mobo_temp(), temp_unit, false);
+    let mp = format_watts(mobo_power_mw());
+    let st = format_temp(sys_temp(), temp_unit, false);
+    let sp = format_watts(sys_power_mw());
     let gs = if g < 0 { "n/a" } else { `${clamp_pct(g)}%` };
     let vs = if v < 0 { "n/a" } else { `${clamp_pct(v)}%` };
+    let mb_s = if mt != "" && mp != "" { `${mt} ${mp}` } else if mt != "" { mt } else if mp != "" { mp } else { "n/a" };
+    let sy_s = if st != "" && sp != "" { `${st} ${sp}` } else if st != "" { st } else if sp != "" { sp } else { "n/a" };
     let md = `| Metric | Current | Peak |\n| --- | --- | --- |\n` +
-        `| CPU | ${c}% | ${peak_cpu}% |\n` +
+        `| CPU | ${c}%${if ct != "" { ` ${ct}` } else { "" }}${if cp != "" { ` ${cp}` } else { "" }} | ${peak_cpu}% |\n` +
         `| RAM | ${m}% | ${peak_ram}% |\n` +
-        `| GPU | ${gs} | ${peak_gpu}% |\n` +
+        `| GPU | ${gs}${if gt != "" { ` ${gt}` } else { "" }}${if gp != "" { ` ${gp}` } else { "" }} | ${peak_gpu}% |\n` +
         `| VRAM | ${vs} | ${peak_vram}% |\n` +
+        `| Motherboard | ${mb_s} | - |\n` +
+        `| System | ${sy_s} | - |\n` +
         `| Net ↓/↑ | ${format_speed(d, net_unit, net_min_unit)} / ${format_speed(u, net_unit, net_min_unit)} | ` +
         `${format_speed(peak_down, net_unit, net_min_unit)} / ${format_speed(peak_up, net_unit, net_min_unit)} |`;
     say("ByteOn Markdown", md);
@@ -789,7 +942,9 @@ search q {
     ql.trim();
     ql.to_lower();
     let is_byteon = ql == "byteon" || ql == "stats" || ql.sub_string(0, 7) == "byteon ";
-    let is_kw = ql == "cpu" || ql == "ram" || ql == "gpu" || ql == "vram" || ql == "net" || ql == "speed" || ql == "bat";
+    let is_kw = ql == "cpu" || ql == "ram" || ql == "gpu" || ql == "vram"
+        || ql == "net" || ql == "speed" || ql == "bat"
+        || ql == "temp" || ql == "power" || ql == "mobo" || ql == "sys";
     if !is_byteon && !is_kw { return []; }
     let c = clamp_pct(cpu());
     let m = clamp_pct(ram());
@@ -797,9 +952,14 @@ search q {
     let v = vram();
     let d = net_down();
     let u = net_up();
+    let sp = format_watts(sys_power_mw());
+    let st = format_temp(sys_temp(), temp_unit, false);
     let g_s = if g < 0 { "n/a" } else { `${clamp_pct(g)}%` };
     let v_s = if v < 0 { "n/a" } else { `${clamp_pct(v)}%` };
-    let line = `CPU ${c}% | RAM ${m}% | GPU ${g_s} | VRAM ${v_s} | ↓${format_speed(d, net_unit, net_min_unit)} ↑${format_speed(u, net_unit, net_min_unit)}`;
+    let p_tag = (if st != "" { ` | ${st}` } else { "" }) + (if sp != "" { ` | ${sp}` } else { "" });
+    let dn = format_speed(d, net_unit, net_min_unit);
+    let up = format_speed(u, net_unit, net_min_unit);
+    let line = `CPU ${c}% | RAM ${m}% | GPU ${g_s} | VRAM ${v_s}${p_tag} | ↓${dn} ↑${up}`;
     if is_kw {
         return [#{ title: line, subtitle: `ByteOn Stats (${pal_name}) — Enter to copy`, copy: line }];
     }

@@ -230,6 +230,41 @@ pub(super) fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Ar
         Ok(h.gpu_temp())
     });
     let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("cpu_temp", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.cpu_temp())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("cpu_power_mw", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.cpu_power_mw())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("gpu_power_mw", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.gpu_power_mw())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("mobo_temp", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.mobo_temp())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("mobo_power_mw", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.mobo_power_mw())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("sys_temp", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.sys_temp())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("sys_power_mw", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.sys_power_mw())
+    });
+    let (h, pp) = (host.clone(), p.clone());
     e.register_fn("battery_eta_mins", move || -> Res<i64> {
         need(pp.system, "system")?;
         Ok(h.battery_eta_mins())

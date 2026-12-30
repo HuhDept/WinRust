@@ -795,7 +795,14 @@ command "valid" {
             fn uptime_secs(&self) -> i64 { 95_040 }
             fn theme_dark(&self) -> bool { true }
             fn disk_busy(&self) -> i64 { 18 }
+            fn cpu_temp(&self) -> i64 { 58 }
+            fn cpu_power_mw(&self) -> i64 { 24_500 }
             fn gpu_temp(&self) -> i64 { 62 }
+            fn gpu_power_mw(&self) -> i64 { 95_000 }
+            fn mobo_temp(&self) -> i64 { 41 }
+            fn mobo_power_mw(&self) -> i64 { 3_200 }
+            fn sys_temp(&self) -> i64 { 62 }
+            fn sys_power_mw(&self) -> i64 { 122_700 }
             fn battery_eta_mins(&self) -> i64 { 200 }
             fn net_adapter(&self) -> String { "Wi-Fi".into() }
             fn net_link_speed_mbps(&self) -> i64 { 866 }
@@ -810,7 +817,7 @@ command "valid" {
         let d = dir().join("byteon_v2_test");
         let _ = std::fs::remove_dir_all(&d);
         let sc = load(&src, host.clone(), Ctx { name: "byteon-stats".into(), dir: d }).unwrap();
-        assert_eq!(sc.widgets.len(), 6);
+        assert_eq!(sc.widgets.len(), 8);
         assert_eq!(sc.commands.len(), 5);
         assert_eq!(sc.search.len(), 1);
         assert_eq!(sc.on.len(), 1);
@@ -828,10 +835,12 @@ command "valid" {
         assert_eq!(lines[1].1[0].color, Some(0xFFBC0A));
         assert_eq!(lines[2].1[0].color, Some(0xFF8418));
         assert_eq!(lines[3].1[0].color, Some(0xE6D514));
-        // Command and search run cleanly with v3 RAM/VRAM GB, GPU name, temp, disk, adapter, uptime & session RX/TX totals.
+        // Command and search run cleanly with v3 RAM/VRAM GB, GPU name, temp/power, mobo/sys, disk, adapter, uptime & session RX/TX totals.
         let _ = sc.call(&sc.commands[0].1, ()).unwrap();
         assert!(host.0.log().iter().any(|l| {
-            l.contains("GPU 78% 62°C [Test GPU RTX]")
+            l.contains("58°C 24.5W")
+                && l.contains("GPU 78% 62°C 95.0W [Test GPU RTX]")
+                && l.contains("Mobo 41°C 3.2W | System 62°C 123W")
                 && l.contains("3.5/8.0 GB")
                 && l.contains("7.4/12.0 GB")
                 && l.contains("[Wi-Fi 866 Mb/s]")
@@ -864,6 +873,14 @@ command "valid" {
             fn vram(&self) -> i64 { self.0.fetch_add(1, Ordering::Relaxed); 10 }
             fn net_down(&self) -> i64 { self.0.fetch_add(1, Ordering::Relaxed); 0 }
             fn net_up(&self) -> i64 { self.0.fetch_add(1, Ordering::Relaxed); 0 }
+            fn cpu_temp(&self) -> i64 { self.0.fetch_add(1, Ordering::Relaxed); 50 }
+            fn cpu_power_mw(&self) -> i64 { self.0.fetch_add(1, Ordering::Relaxed); 10_000 }
+            fn gpu_temp(&self) -> i64 { self.0.fetch_add(1, Ordering::Relaxed); 50 }
+            fn gpu_power_mw(&self) -> i64 { self.0.fetch_add(1, Ordering::Relaxed); 10_000 }
+            fn mobo_temp(&self) -> i64 { self.0.fetch_add(1, Ordering::Relaxed); 40 }
+            fn mobo_power_mw(&self) -> i64 { self.0.fetch_add(1, Ordering::Relaxed); 2_000 }
+            fn sys_temp(&self) -> i64 { self.0.fetch_add(1, Ordering::Relaxed); 50 }
+            fn sys_power_mw(&self) -> i64 { self.0.fetch_add(1, Ordering::Relaxed); 25_000 }
             fn media(&self, _: &str) {}
             fn keys(&self, _: &str) -> bool { false }
             fn type_text(&self, _: &str) {}
@@ -877,7 +894,7 @@ command "valid" {
         std::fs::create_dir_all(&settings_dir).unwrap();
         std::fs::write(
             settings_dir.join("byteon-stats.ini"),
-            "show_cpu = false\nshow_ram = false\nshow_gpu = false\nshow_vram = false\nshow_net = false\nshow_battery = false\n",
+            "show_cpu = false\nshow_ram = false\nshow_gpu = false\nshow_vram = false\nshow_mobo = false\nshow_sys = false\nshow_net = false\nshow_battery = false\n",
         )
         .unwrap();
         let host = Arc::new(CountingHost(AtomicUsize::new(0)));

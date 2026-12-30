@@ -73,6 +73,27 @@ pub trait Host: Send + Sync {
     fn gpu_temp(&self) -> i64 {
         -1
     }
+    fn cpu_temp(&self) -> i64 {
+        -1
+    }
+    fn cpu_power_mw(&self) -> i64 {
+        -1
+    }
+    fn gpu_power_mw(&self) -> i64 {
+        -1
+    }
+    fn mobo_temp(&self) -> i64 {
+        -1
+    }
+    fn mobo_power_mw(&self) -> i64 {
+        -1
+    }
+    fn sys_temp(&self) -> i64 {
+        -1
+    }
+    fn sys_power_mw(&self) -> i64 {
+        -1
+    }
     fn battery_eta_mins(&self) -> i64 {
         -1
     }
