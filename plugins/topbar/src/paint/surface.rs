@@ -233,7 +233,7 @@ pub(crate) unsafe fn present(hwnd: HWND, wdc: HDC, dc: HDC, bits: *mut u32, bg: 
     GdiFlush();
     let px = std::slice::from_raw_parts_mut(bits, bg.len());
     px.iter_mut().zip(bg).for_each(|(p, &b)| *p = composite_pixel(b, *p, alpha));
-    if let Some(mask) = gaps { super::gaps::apply(px, &mask); }
+    if let Some(mask) = gaps { super::gaps::apply(px, &mask, at_top(), edge_px() as usize); }
     if dim_amount > 0 { crate::dim::darken_pixels(px, dim_amount); }
     let (size, from) = (SIZE { cx: cr.right, cy: cr.bottom }, POINT { x: 0, y: 0 });
     let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
