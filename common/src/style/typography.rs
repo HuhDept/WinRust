@@ -60,17 +60,17 @@ impl TypeStyle {
 /// Complete role-based typography scale derived from a theme's font and chrome capabilities.
 #[derive(Clone, PartialEq, Debug)]
 pub struct TypeScale {
-    caption: TypeStyle,
-    body: TypeStyle,
-    body_strong: TypeStyle,
-    subtitle: TypeStyle,
-    title: TypeStyle,
-    title_large: TypeStyle,
-    display: TypeStyle,
-    titlebar: TypeStyle,
-    palette_title: TypeStyle,
-    mono: TypeStyle,
-    icon: TypeStyle,
+    pub(super) caption: TypeStyle,
+    pub(super) body: TypeStyle,
+    pub(super) body_strong: TypeStyle,
+    pub(super) subtitle: TypeStyle,
+    pub(super) title: TypeStyle,
+    pub(super) title_large: TypeStyle,
+    pub(super) display: TypeStyle,
+    pub(super) titlebar: TypeStyle,
+    pub(super) palette_title: TypeStyle,
+    pub(super) mono: TypeStyle,
+    pub(super) icon: TypeStyle,
 }
 
 fn fluent_opsz(size_dip: f32) -> Option<f32> {
