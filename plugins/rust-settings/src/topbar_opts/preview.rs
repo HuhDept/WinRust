@@ -202,7 +202,7 @@ unsafe fn paint_island(dc: HDC, ink: &mut Ink, b: RECT, t: &Theme, p: &dyn Fn(i3
         if on && rest == 2 {
             ink.bold(12.0, &island_time, RECT { left: pill.left + p(18), ..pill }, ink_col, DT_CENTER);
         } else if !on {
-            ink.body(11.5, t!("Выкл.", "Off", id: "Mati", ar: "إيقاف", zh: "已关闭", tw: "已關閉", es: "Off", ja: "オフ", pt: "Off", uk: "Вимк.", fr: "Désactivé", de: "Aus", tr: "Kapalı", pl: "Wył."), pill, t.fg, DT_CENTER);
+            ink.body(11.5, t!("Выкл.", "Off", id: "Nonaktif", ar: "إيقاف", zh: "已关闭", tw: "已關閉", es: "Off", ja: "オフ", pt: "Off", uk: "Вимк.", fr: "Désactivé", de: "Aus", tr: "Kapalı", pl: "Wył."), pill, t.fg, DT_CENTER);
         }
     }
 }

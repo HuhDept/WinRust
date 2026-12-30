@@ -84,7 +84,7 @@ impl Glass {
                     });
                     ui.separator();
                     SettingsRow::new(t!("Поиск", "Search", id: "Cari", ar: "البحث", zh: "搜索", es: "Buscar", tw: "搜尋", uk: "Пошук", de: "Suchen", pl: "Szukaj")).icon(Icon::Search, Color::ORANGE).show(ui, |ui| {
-                        ui.add(Segmented::new(&mut search, &[t!("Выкл", "Off", id: "Mati", ar: "إيقاف", zh: "关闭", es: "Desactivado", tw: "關閉", uk: "Вимк", de: "Aus", pl: "Wył."), t!("Значок", "Icon", id: "Ikon", ar: "الأيقونة", zh: "图标", es: "Icono", tw: "圖示", uk: "Значок", de: "Symbol", pl: "Ikona"), t!("Поле", "Pill", id: "Pill", ar: "كبسولة", zh: "搜索框", es: "Píldora", tw: "搜尋列", uk: "Поле", de: "Suchfeld", pl: "Pole")]).width(280.0));
+                        ui.add(Segmented::new(&mut search, &[t!("Выкл", "Off", id: "Nonaktif", ar: "إيقاف", zh: "关闭", es: "Desactivado", tw: "關閉", uk: "Вимк", de: "Aus", pl: "Wył."), t!("Значок", "Icon", id: "Ikon", ar: "الأيقونة", zh: "图标", es: "Icono", tw: "圖示", uk: "Значок", de: "Symbol", pl: "Ikona"), t!("Поле", "Pill", id: "Pil", ar: "كبسولة", zh: "搜索框", es: "Píldora", tw: "搜尋列", uk: "Поле", de: "Suchfeld", pl: "Pole")]).width(280.0));
                     });
                     ui.separator();
                     SettingsRow::new(t!("Развёрнутые окна", "Maximized windows", id: "Jendela yang dimaksimalkan", ar: "النوافذ المكبّرة", zh: "窗口最大化", es: "Ventanas maximizadas", tw: "最大化視窗", uk: "Розгорнуті вікна", de: "Maximierte Fenster", pl: "Zmaksymalizowane okna")).icon(Icon::Window, Color::TEAL).show(ui, |ui| {

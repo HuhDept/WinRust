@@ -54,7 +54,7 @@ fn island_pill() -> (bool, &'static str) {
             (true, t!("Остров", "Floating", id: "Melayang", ar: "عائم", zh: "悬浮", tw: "懸浮", es: "Flotante", ja: "フロート", pt: "Flutuante", uk: "Острів", fr: "Flottante", de: "Schwebend", tr: "Yüzen", pl: "Pływający"))
         }
     } else {
-        (false, t!("Выкл.", "Off", id: "Mati", ar: "إيقاف", zh: "已关闭", tw: "已關閉", es: "Desactivada", ja: "オフ", pt: "Desativada", uk: "Вимк.", fr: "Désactivé", de: "Aus", tr: "Kapalı", pl: "Wył."))
+        (false, t!("Выкл.", "Off", id: "Nonaktif", ar: "إيقاف", zh: "已关闭", tw: "已關閉", es: "Desactivada", ja: "オフ", pt: "Desativada", uk: "Вимк.", fr: "Désactivé", de: "Aus", tr: "Kapalı", pl: "Wył."))
     }
 }
 

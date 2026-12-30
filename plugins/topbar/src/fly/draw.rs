@@ -223,14 +223,14 @@ unsafe fn tile_faces() -> (i32, [bool; TILES as usize], [(&'static str, String, 
     let wsub = match (q >= 0, ssid) {
         (true, Some(s)) => s,
         (true, None) => t!("Подключено", "Connected", id: "Terhubung", ar: "متصل", ja: "接続済み", pt: "Conectado", zh: "已连接", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", uk: "Підключено", pl: "Połączono").into(),
-        _ if !won => t!("Выключен", "Off", id: "Mati", ar: "إيقاف", ja: "オフ", pt: "Desligado", zh: "关", es: "Desactivado", de: "Aus", fr: "Désactivé", tr: "Kapalı", tw: "關閉", uk: "Вимкнено", pl: "Wył.").into(),
+        _ if !won => t!("Выключен", "Off", id: "Nonaktif", ar: "إيقاف", ja: "オフ", pt: "Desligado", zh: "关", es: "Desactivado", de: "Aus", fr: "Désactivé", tr: "Kapalı", tw: "關閉", uk: "Вимкнено", pl: "Wył.").into(),
         _ => t!("Не подключено", "Not connected", id: "Tidak terhubung", ar: "غير متصل", ja: "未接続", pt: "Não conectado", zh: "未连接", es: "No conectado", de: "Nicht verbunden", fr: "Non connecté", tr: "Bağlı değil", tw: "未連線", uk: "Не підключено", pl: "Nie połączono").into(),
     };
     let QuickState { access: acc, saver: eco, night_light: night, night_k, light } = QUICK_CACHE.get();
     let (bt, air) = (crate::quick::bluetooth(), crate::quick::airplane());
     let onoff = |b: Option<bool>| match b {
         Some(true) => t!("Вкл.", "On", id: "Aktif", cs: "Zapnuto", ko: "켜짐", ar: "مفعّل", ja: "オン", pt: "Ligado", zh: "开", es: "Activado", de: "Ein", fr: "Activé", tr: "Açık", tw: "開啟", uk: "Увімк.", pl: "Wł.").to_string(),
-        Some(false) => t!("Выкл.", "Off", id: "Mati", cs: "Vypnuto", ko: "꺼짐", ar: "إيقاف", ja: "オフ", pt: "Desligado", zh: "关", es: "Desactivado", de: "Aus", fr: "Désactivé", tr: "Kapalı", tw: "關閉", uk: "Вимк.", pl: "Wył.").to_string(),
+        Some(false) => t!("Выкл.", "Off", id: "Nonaktif", cs: "Vypnuto", ko: "꺼짐", ar: "إيقاف", ja: "オフ", pt: "Desligado", zh: "关", es: "Desactivado", de: "Aus", fr: "Désactivé", tr: "Kapalı", tw: "關閉", uk: "Вимк.", pl: "Wył.").to_string(),
         None => t!("Нет", "None", id: "Tidak ada", cs: "Žádné", ko: "없음", ar: "لا شيء", ja: "なし", pt: "Nenhum", zh: "无", es: "Ninguno", de: "Keine", fr: "Aucun", tr: "Yok", tw: "無", uk: "Немає", pl: "Brak").to_string(),
     };
     let (hot, vpn) = (crate::quick::hotspot(), crate::quick::vpn());

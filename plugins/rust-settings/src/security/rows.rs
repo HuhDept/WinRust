@@ -15,7 +15,7 @@ pub(crate) fn on_label(x: bool) -> String {
     if x {
         t!("Вкл.", "On", id: "Aktif", ar: "مفعّل", ja: "オン", pt: "Ativado", zh: "开", es: "Activado", de: "Ein", fr: "Activé", tr: "Açık", tw: "開啟", ko: "켜짐", uk: "Увімк.", pl: "Wł.")
     } else {
-        t!("Выкл.", "Off", id: "Mati", ar: "إيقاف", ja: "オフ", pt: "Desativado", zh: "关", es: "Desactivado", de: "Aus", fr: "Désactivé", tr: "Kapalı", tw: "關閉", ko: "꺼짐", uk: "Вимк.", pl: "Wył.")
+        t!("Выкл.", "Off", id: "Nonaktif", ar: "إيقاف", ja: "オフ", pt: "Desativado", zh: "关", es: "Desactivado", de: "Aus", fr: "Désactivé", tr: "Kapalı", tw: "關閉", ko: "꺼짐", uk: "Вимк.", pl: "Wył.")
     }.into()
 }
 

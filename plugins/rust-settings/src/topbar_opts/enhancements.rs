@@ -57,7 +57,7 @@ fn names(id: u8, c: &Choice) -> Vec<String> {
     match id {
         80 | 82 => vec![t!("Без Everything", "Without Everything", id: "Tanpa Everything", es: "Sin Everything", ar: "دون Everything", zh: "不使用 Everything", tw: "不使用 Everything", fr: "Sans Everything", de: "Ohne Everything", tr: "Everything olmadan", pl: "Bez Everything").into(),
                         t!("С Everything", "With Everything", id: "Dengan Everything", es: "Con Everything", ar: "باستخدام Everything", zh: "使用 Everything", tw: "使用 Everything", fr: "Avec Everything", de: "Mit Everything", tr: "Everything ile", pl: "Z Everything").into()],
-        81 => vec![t!("Выключено", "Off", id: "Mati", es: "Desactivado", ar: "إيقاف", zh: "关", tw: "關閉", fr: "Désactivé", de: "Aus", tr: "Kapalı", pl: "Wył.").into(),
+        81 => vec![t!("Выключено", "Off", id: "Nonaktif", es: "Desactivado", ar: "إيقاف", zh: "关", tw: "關閉", fr: "Désactivé", de: "Aus", tr: "Kapalı", pl: "Wył.").into(),
                    t!("Только отображение", "Display only", id: "Tampilkan saja", es: "Solo mostrar", ar: "العرض فقط", zh: "仅显示", tw: "僅顯示", fr: "Affichage seul", de: "Nur anzeigen", tr: "Yalnızca göster", pl: "Tylko wyświetlanie").into(),
                    t!("Изменение даты", "Write to disk", id: "Tulis ke disk", es: "Escribir en el disco", ar: "الكتابة على القرص", zh: "写入磁盘", tw: "寫入磁碟", fr: "Écrire sur le disque", de: "Auf den Datenträger schreiben", tr: "Diske yaz", pl: "Zapis na dysku").into()],
         _ => c.values.iter().map(u32::to_string).collect(),

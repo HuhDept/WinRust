@@ -50,7 +50,7 @@ pub fn window() -> Option<(u32, u32)> {
 pub fn schedule_text() -> String {
     match window() {
         Some((from, to)) => format!("{}-{}", clock(from), clock(to)),
-        None => t!("Выкл.", "Off", id: "Mati", ar: "إيقاف", ja: "オフ", pt: "Desligado", zh: "关闭", cs: "Vypnuto", es: "Desactivado", de: "Aus", fr: "Désactivé", tr: "Kapalı", tw: "關閉", ko: "끔", uk: "Вимк.", pl: "Wył.").into(),
+        None => t!("Выкл.", "Off", id: "Nonaktif", ar: "إيقاف", ja: "オフ", pt: "Desligado", zh: "关闭", cs: "Vypnuto", es: "Desactivado", de: "Aus", fr: "Désactivé", tr: "Kapalı", tw: "關閉", ko: "끔", uk: "Вимк.", pl: "Wył.").into(),
     }
 }
 

@@ -126,7 +126,7 @@ pub(super) fn extra_choices(id: u8) -> Option<(Vec<String>, Option<usize>)> {
             Some((labels, DIM_DELAYS.iter().position(|&v| v == cur)))
         }
         28 => Some((vec![
-            t!("Выкл.", "Off", id: "Mati", ja: "オフ", pt: "Desligado", zh: "关", es: "Desactivado", tw: "關閉", ko: "끔", uk: "Вимк.", fr: "Désactivé", de: "Aus", tr: "Kapalı", pl: "Wył.").into(),
+            t!("Выкл.", "Off", id: "Nonaktif", ja: "オフ", pt: "Desligado", zh: "关", es: "Desactivado", tw: "關閉", ko: "끔", uk: "Вимк.", fr: "Désactivé", de: "Aus", tr: "Kapalı", pl: "Wył.").into(),
             t!("Авто", "Auto", id: "Otomatis", ja: "自動", pt: "Auto", zh: "自动", es: "Automático", tw: "自動", ko: "자동", uk: "Авто", fr: "Auto", de: "Auto", tr: "Otomatik", pl: "Auto").into(),
             "MB/s".into(),
             "Mb/s".into(),
