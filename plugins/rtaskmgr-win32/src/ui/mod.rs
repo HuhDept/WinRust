@@ -80,9 +80,11 @@ pub fn current_theme(dark: bool) -> Theme {
 }
 
 pub fn theme(dark: bool) -> Theme {
-    use winrust_common::style::{ALL, PALS, Style};
-    let style = if dark { Style::Win11Dark } else { Style::Win11Light };
-    let p = &PALS[ALL.iter().position(|&s| s == style).unwrap()];
+    use winrust_common::style::{ALL, PALS};
+    let want = if dark { "win11-dark" } else { "win11-light" };
+    let idx = ALL.iter().position(|s| s.name() == want).unwrap();
+    let style = ALL[idx];
+    let p = &PALS[idx];
     let mut t = winrust_common::ui::theme_for(p, style, None, p.bg);
     t.square = winrust_common::style::style().square();
     resolve(t)
