@@ -290,6 +290,7 @@ pub fn nav_pin_hot(on: bool) {
 /// Lights the item a drag is over (-1: none).
 pub fn nav_hot(i: i32) {
     if NAVHOT.replace(i) != i { nav_dirty(); }
+    nav_tree::update_hover_expand(i);
 }
 
 #[cfg(test)]

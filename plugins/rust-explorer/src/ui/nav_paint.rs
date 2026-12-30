@@ -54,8 +54,16 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
             if th.max(ta) > 0.01 || p > 0.0 { fill(dc, r, mix(mix(mix(pal().bg, pal().hover, th), pal().active, ta), pal().accent, 0.3 * p), sc(10)); }
             if ta > 0.01 { fill(dc, rc(r.left, y + sc(10), r.left + sc(3), y + hgt - sc(10)), mix(pal().active, pal().accent, ta), sc(3)); }
             let label = labels::color(&it.path);
-            let inset = if it.glyph == FAVORITE_GLYPH { sc(12) } else { 0 }; // below "Favorites"
+            let expandable = nav_tree::row_expandable(it);
+            let tree_indent = i32::from(it.depth) * sc(14) + if expandable { sc(14) } else { 0 };
+            let inset = if it.glyph == FAVORITE_GLYPH { sc(12) } else { tree_indent };
             let line = rc(r.left + inset, y, r.right, y + sc(spacing.nav_row)); // the title line (a drive has its usage bar below it)
+            if expandable {
+                SelectObject(dc, f_pin);
+                let ch = if nav_tree::is_expanded(&it.path) { "\u{E70D}" } else { "\u{E76C}" };
+                let cr_ch = nav_tree::chevron_rect(r.left, line.top, line.bottom, it.depth);
+                text(dc, ch, cr_ch, mix(pal().dim, pal().text, th), DT_CENTER);
+            }
             // a drive shows its own coloured icon, as in Explorer; other rows theirs when that is switched on, else a glyph
             let own = DRIVES.with_borrow(|d| d.iter().find(|d| Path::new(&d.root) == it.path).map(drive_icon))
                 .or_else(|| device_icon(&it.path).filter(|&i| i >= 0));
@@ -141,6 +149,8 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
         WM_DESTROY => stop_nav_anim(h),
         WM_TIMER if wp == 4 => { InvalidateRect(h, ptr::null(), 0); }
         WM_TIMER if wp == 5 => step_nav_anim(h),
+        WM_TIMER if wp == nav_tree::NAV_EXPAND_TIMER => nav_tree::on_hover_expand_timer(h),
+        WM_KEYDOWN => { if nav_tree::on_nav_keydown(h, wp as u16) { return 0; } return DefWindowProcW(h, m, wp, lp); }
         WM_SETCURSOR => {
             if (lp & 0xFFFF) as u32 == HTCLIENT {
                 let mut pt: POINT = std::mem::zeroed();
@@ -244,10 +254,17 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
             } else if nav_bar::hit(h, x) {
                 nav_bar::press(h, y);
             } else if let Some(i) = nav_row_at(y) {
-                if let Some(sec) = NAV.with_borrow(|n| n.get(i).and_then(|it| it.sec)) {
+                let (sec, toggle_path) = NAV.with_borrow(|n| match n.get(i) {
+                    Some(it) if it.sec.is_some() => (it.sec, None),
+                    Some(it) if nav_tree::chevron_hit(it, x) => (None, Some(it.path.clone())),
+                    _ => (None, None),
+                });
+                if let Some(sec) = sec {
                     set_section_folded(sec, !section_folded(sec));
                     NAVHOT.set(-1);
                     nav_refresh();
+                } else if let Some(path) = toggle_path {
+                    nav_tree::toggle_node(h, &path);
                 } else {
                     PRESS.set((5000 + i as i32, now()));
                     InvalidateRect(h, ptr::null(), 0);

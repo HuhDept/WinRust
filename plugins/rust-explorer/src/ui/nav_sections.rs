@@ -82,7 +82,12 @@ fn build_nav(h: HWND, devices: Vec<crate::sh::PortableDevice>) {
     let drives = drive_inventory();
     v.push(head(Section::Drives, drives_label()));
     if !section_folded(Section::Drives) {
-        v.extend(drives.iter().filter(|d| d.icon != SIID_DRIVENET).map(drive_item));
+        for d in drives.iter().filter(|d| d.icon != SIID_DRIVENET) {
+            let item = drive_item(d);
+            let root = item.path.clone();
+            v.push(item);
+            nav_tree::append_children(&root, 1, &mut v);
+        }
     }
     if !devices.is_empty() {
         v.push(head(Section::Devices, devices_label()));
@@ -95,9 +100,16 @@ fn build_nav(h: HWND, devices: Vec<crate::sh::PortableDevice>) {
     v.push(head(Section::Network, network_label()));
     if !section_folded(Section::Network) {
         v.push(NavItem { title: t!("Компьютеры в сети", "Network computers", ar: "أجهزة الشبكة", ja: "ネットワークのコンピューター", pt: "Computadores da rede", zh: "网络计算机", cs: "Počítače v síti", es: "Equipos de la red", de: "Netzwerkcomputer", fr: "Ordinateurs du réseau", tr: "Ağdaki bilgisayarlar", tw: "網路電腦", ko: "네트워크 컴퓨터", uk: "Комп'ютери в мережі", pl: "Komputery w sieci").into(), path: crate::NETWORK.into(), glyph: "\u{E968}", cap: None, sec: None, depth: 0 });
-        v.extend(drives.iter().filter(|d| d.icon == SIID_DRIVENET).map(drive_item));
+        for d in drives.iter().filter(|d| d.icon == SIID_DRIVENET) {
+            let item = drive_item(d);
+            let root = item.path.clone();
+            v.push(item);
+            nav_tree::append_children(&root, 1, &mut v);
+        }
         for d in wsl_distros() {
-            v.push(NavItem { path: PathBuf::from(format!(r"\\wsl.localhost\{d}\")), title: d, glyph: "\u{E756}", cap: None, sec: None, depth: 0 });
+            let root = PathBuf::from(format!(r"\\wsl.localhost\{d}\"));
+            v.push(NavItem { path: root.clone(), title: d, glyph: "\u{E756}", cap: None, sec: None, depth: 0 });
+            nav_tree::append_children(&root, 1, &mut v);
         }
         v.push(NavItem { title: t!("Подключить сетевой диск…", "Map network drive…", ar: "تعيين محرك أقراص الشبكة…", ja: "ネットワーク ドライブの割り当て…", pt: "Mapear unidade de rede…", zh: "映射网络驱动器…", es: "Conectar a unidad de red…", fr: "Connecter un lecteur réseau…", ko: "네트워크 드라이브 연결…", tw: "連線網路磁碟機…", uk: "Підключити мережевий диск…", de: "Netzlaufwerk verbinden…", pl: "Mapuj dysk sieciowy…").into(), path: PathBuf::from(MAPDRIVE), glyph: "\u{E710}", cap: None, sec: None, depth: 0 });
     }
