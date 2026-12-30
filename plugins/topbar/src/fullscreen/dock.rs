@@ -162,7 +162,7 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
     let now = now_ms();
     let over = crate::barmon::with_others(|others| {
         primary_over_edge(second::current_edge(), crate::barmon::rect(), others, bar_h(), dock_gap(), crate::edge::edge_px(), BAR_P.get() > 0.0, (pt.x, pt.y))
-    }) || shelf::under(pt);
+    });
     if mac_dock() {
         mac::fit_app(GetForegroundWindow()); // a window just maximized gets its app's height without waiting for the 1 s tick
     }

@@ -176,7 +176,7 @@ pub(crate) unsafe fn tick(main: HWND) {
             let br = [wr.left, wr.top, wr.right, wr.bottom];
             let empty = !got || br[2] <= br[0] || br[3] <= br[1];
             let hidden = base_hidden || empty;
-            let hover = !hidden && (rect_contains(br, pt.x, pt.y, 0) || (w == main && mac_dock() && shelf::under(pt)));
+            let hover = !hidden && rect_contains(br, pt.x, pt.y, 0);
             let menu_near = !hidden && menu_rects.iter().any(|&mr| rect_intersects(mr, br, 8));
             let out = map.entry(w as isize).or_default().step(now, hidden, reveal_all || hover || menu_near, cfg);
             if !hidden {
