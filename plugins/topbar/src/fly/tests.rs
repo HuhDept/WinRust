@@ -576,12 +576,30 @@ mod tile_tests {
     use super::*;
 
     #[test]
-    fn night_menu_lists_every_strength_light_to_strong() {
-        let k = crate::quick::NIGHT_STEPS;
-        assert!(k.windows(2).all(|w| w[0] > w[1]), "warmer down the list");
-        let labels: Vec<String> = k.iter().map(|&k| night_step_label(k)).collect();
-        assert!(labels.iter().zip(k).all(|(l, k)| l.ends_with(&format!("{k} K"))));
-        assert_eq!(labels.iter().collect::<std::collections::HashSet<_>>().len(), k.len(), "no two rows alike");
+    fn night_arrow_and_slider_have_separate_targets_at_each_scale() {
+        let old = QUICK_CACHE.get();
+        QUICK_CACHE.set(QuickState { night_k: Some(2500), ..old });
+        let scale = SCALE.get();
+        for dpi in [1.0, 1.25, 1.5, 2.0] {
+            SCALE.set(dpi);
+            let hit = |k, rc: RECT| act_at(k, (rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2).map(|(_, a)| a);
+            let tile = tile_rect(7).unwrap();
+            let arrow = more_rect(7).unwrap().0;
+            assert!(hit(Kind::Quick, tile) == Some(Act::Tile(7)));
+            assert!(hit(Kind::Quick, arrow) == Some(Act::NightMore));
+            assert!(!rects(Kind::Quick).iter().any(|(_, a)| *a == Act::NightSlide));
+            let compact = night_arrow(0, 0);
+            assert!(compact.left >= sc(49) && compact.right <= sc(76));
+            let (back, _, switch, slider) = night_rects(size(Kind::Night).0);
+            assert!(hit(Kind::Night, back) == Some(Act::NightBack));
+            assert!(hit(Kind::Night, switch) == Some(Act::NightSwitch));
+            assert!(hit(Kind::Night, slider) == Some(Act::NightSlide));
+            assert!(panel_keys::has(Kind::Night));
+            let mid = (slider.left + slider.right) / 2;
+            assert_eq!([slider.left, mid, slider.right - 1].map(|x| night_at(x, slider)), [0, 50, 100]);
+        }
+        SCALE.set(scale);
+        QUICK_CACHE.set(old);
     }
 
     #[test]

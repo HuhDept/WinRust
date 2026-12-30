@@ -10,6 +10,7 @@ pub(super) enum Value {
     Switch(Option<bool>),
     Level(Option<f32>),
     Names(Option<super::segment::Names>),
+    Kelvin(Option<u32>),
 }
 
 thread_local! {

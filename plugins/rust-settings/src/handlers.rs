@@ -10,7 +10,7 @@ pub(super) unsafe fn on_mousemove(hwnd: HWND, lp: LPARAM) -> LRESULT {
         GetClientRect(hwnd, &mut rc);
         if hold::drag(hwnd, x) { return 0; }
         if let Some((dial, v)) = APP.with_borrow(|a| a.drag.as_ref().map(|d| (d.dial, slider_value(x, d.l, d.r)))) {
-            dial.set(v);
+            dial.set(v, true);
             stale();
             InvalidateRect(hwnd, null(), 0);
             return 0;

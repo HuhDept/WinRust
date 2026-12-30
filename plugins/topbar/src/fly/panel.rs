@@ -23,6 +23,7 @@ fn detach_active() -> HWND {
     crate::liquid::pop::clear_inner();
     match FLY.replace(None) {
         Some(Kind::Net) => net::closed(),
+        Some(Kind::Night) => winrust_common::night_light::end_drag(),
         Some(k @ (Kind::Start | Kind::Menu)) => { if k == Kind::Menu { MPICK.take(); MBACK.take(); } flyout_changed(); } // release a pin's shell context menu even on dismissal
         Some(Kind::Mixer) => unsafe { mixer::on_close(); },
         Some(Kind::Brightness) => unsafe { displays::on_close(); },

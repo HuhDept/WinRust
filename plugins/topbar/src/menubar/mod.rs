@@ -86,7 +86,7 @@ pub(crate) fn window() -> Option<HWND> {
 
 /// The panel `k` belongs to what stands in the top bar, so it opens under it.
 pub(crate) fn holds(k: fly::Kind) -> bool {
-    on() && matches!(k, fly::Kind::Quick | fly::Kind::Volume | fly::Kind::Mixer | fly::Kind::Brightness | fly::Kind::Wifi | fly::Kind::Bt | fly::Kind::Net | fly::Kind::Cal)
+    on() && matches!(k, fly::Kind::Quick | fly::Kind::Volume | fly::Kind::Mixer | fly::Kind::Brightness | fly::Kind::Wifi | fly::Kind::Bt | fly::Kind::Night | fly::Kind::Net | fly::Kind::Cal)
 }
 
 /// The button of the panel `k` in the bar: its middle on the screen and half its width. The one under the pointer `at`,
@@ -100,7 +100,7 @@ pub(crate) unsafe fn button(k: fly::Kind, at: POINT) -> Option<(i32, i32)> {
         fly::Kind::Cal if fly::notes_only() => &[BELL],
         fly::Kind::Cal => &[CLOCK],
         fly::Kind::Net => &[SPEED],
-        fly::Kind::Quick | fly::Kind::Brightness => &[WIFI_I, BAT_I, DEV_I, VOL_I],
+        fly::Kind::Quick | fly::Kind::Night | fly::Kind::Brightness => &[WIFI_I, BAT_I, DEV_I, VOL_I],
         _ => &[VOL_I],
     };
     let under = if (0..height()).contains(&y) && (0..barmon::width()).contains(&x) { mouse::hit(w, x) } else { NONE };

@@ -5,6 +5,7 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 
 [dependencies]
+winrust-picker = { path = "../rust-explorer/picker" }
 svgtypes = "0.15" # the side bar reads the user's own SVG app logos
 winrust-common = { path = "../../common", features = ["audio", "radios", "apps", "dwrite", "caelestia"] }
 rust-glass = { path = "../../vendor/rust-glass" } # the macOS style's Liquid Glass (liquid.rs)

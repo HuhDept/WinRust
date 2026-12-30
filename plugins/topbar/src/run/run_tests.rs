@@ -973,3 +973,19 @@ fn taskmgr_hook_matches_toggle_and_ctrl_shift_esc() {
     assert!(!matches_taskmgr_hook(&disabled, MOD_CONTROL | MOD_ALT, 0x54, true));
     assert!(matches_taskmgr_hook(&disabled, MOD_CONTROL | MOD_SHIFT, ESC, true));
 }
+
+#[test]
+fn alt_tab_delegates_to_downstream_hooks_before_opening_switcher() {
+    use super::remote::{AltTabAction, alt_tab_action};
+
+    // Switcher closed: downstream grab hook consumes key-down -> pass through without opening switcher
+    assert_eq!(alt_tab_action(false, true, Some(1)), AltTabAction::PassDownstream(1));
+    // Switcher closed: key-up passes downstream result (whether 1 or 0) so key-up is never stranded
+    assert_eq!(alt_tab_action(false, false, Some(1)), AltTabAction::PassDownstream(1));
+    assert_eq!(alt_tab_action(false, false, Some(0)), AltTabAction::PassDownstream(0));
+    // Switcher closed: no downstream hook consumed key-down -> open switcher
+    assert_eq!(alt_tab_action(false, true, Some(0)), AltTabAction::StepSwitcher);
+    // Switcher already open: keep owning Tab down/up without forwarding downstream
+    assert_eq!(alt_tab_action(true, true, None), AltTabAction::StepSwitcher);
+    assert_eq!(alt_tab_action(true, false, None), AltTabAction::Swallow);
+}

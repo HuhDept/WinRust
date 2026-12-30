@@ -130,20 +130,6 @@ pub(super) fn orient_names() -> [&'static str; 4] {
     [t!("Альбомная", "Landscape", ar: "أفقي", ja: "横", pt: "Paisagem", zh: "横向", cs: "Na šířku", es: "Horizontal", de: "Querformat", fr: "Paysage", tr: "Yatay", tw: "橫向", ko: "가로", uk: "Альбомна", pl: "Pozioma"), t!("Книжная", "Portrait", ar: "عمودي", ja: "縦", pt: "Retrato", zh: "纵向", cs: "Na výšku", es: "Vertical", de: "Hochformat", fr: "Portrait", tr: "Dikey", tw: "直向", ko: "세로", uk: "Книжкова", pl: "Pionowa"), t!("Альбомная (перевёрнутая)", "Landscape (flipped)", ar: "أفقي (مقلوب)", ja: "横 (反転)", pt: "Paisagem (invertida)", zh: "横向（翻转）", cs: "Na šířku (převráceno)", es: "Horizontal (volteada)", de: "Querformat (gedreht)", fr: "Paysage (retourné)", tr: "Yatay (ters)", tw: "橫向（翻轉）", ko: "가로(대칭 이동)", uk: "Альбомна (перевернута)", pl: "Pozioma (odwrócona)"), t!("Книжная (перевёрнутая)", "Portrait (flipped)", ar: "عمودي (مقلوب)", ja: "縦 (反転)", pt: "Retrato (invertido)", zh: "纵向（翻转）", cs: "Na výšku (převráceno)", es: "Vertical (volteada)", de: "Hochformat (gedreht)", fr: "Portrait (retourné)", tr: "Dikey (ters)", tw: "直向（翻轉）", ko: "세로(대칭 이동)", uk: "Книжкова (перевернута)", pl: "Pionowa (odwrócona)")]
 }
 
-pub(super) fn night_labels() -> Vec<String> {
-    ext::NIGHT_STEPS
-        .iter()
-        .map(|&k| match k {
-            0 => t!("Выкл.", "Off", ar: "إيقاف", ja: "オフ", pt: "Desligado", zh: "关", es: "Desactivado", de: "Aus", fr: "Désactivé", tr: "Kapalı", tw: "關閉", uk: "Вимк.", pl: "Wył.").to_string(),
-            5500 => tf!("Слабый · {} K", "Low · {} K", ar: "منخفض · {} K", ja: "弱 · {} K", pt: "Fraco · {} K", zh: "弱 · {} K", es: "Baja · {} K", de: "Schwach · {} K", fr: "Faible · {} K", tr: "Düşük · {} K", tw: "低 · {} K", uk: "Слабкий · {} K", pl: "Słabe · {} K", k),
-            4800 => tf!("Средний · {} K", "Medium · {} K", ar: "متوسط · {} K", ja: "中 · {} K", pt: "Médio · {} K", zh: "中 · {} K", es: "Media · {} K", de: "Mittel · {} K", fr: "Moyen · {} K", tr: "Orta · {} K", tw: "中 · {} K", uk: "Середній · {} K", pl: "Średnie · {} K", k),
-            4200 => tf!("Сильный · {} K", "Strong · {} K", ar: "قوي · {} K", ja: "強 · {} K", pt: "Forte · {} K", zh: "强 · {} K", es: "Fuerte · {} K", de: "Stark · {} K", fr: "Fort · {} K", tr: "Güçlü · {} K", tw: "強 · {} K", uk: "Сильний · {} K", pl: "Mocne · {} K", k),
-            3600 => tf!("Очень сильный · {} K", "Very strong · {} K", ar: "قوي جدًا · {} K", ja: "とても強 · {} K", pt: "Muito forte · {} K", zh: "很强 · {} K", es: "Muy fuerte · {} K", de: "Sehr stark · {} K", fr: "Très fort · {} K", tr: "Çok güçlü · {} K", tw: "很強 · {} K", uk: "Дуже сильний · {} K", pl: "Bardzo mocne · {} K", k),
-            _ => tf!("Максимальный · {} K", "Maximum · {} K", ar: "الحد الأقصى · {} K", ja: "最大 · {} K", pt: "Máximo · {} K", zh: "最高 · {} K", es: "Máxima · {} K", de: "Maximal · {} K", fr: "Maximal · {} K", tr: "En yüksek · {} K", tw: "最高 · {} K", uk: "Максимальний · {} K", pl: "Maksymalne · {} K", k),
-        })
-        .collect()
-}
-
 /// "72%", a dash when there is no value.
 pub(super) fn percent_text(v: Option<f32>) -> String {
     v.map_or("—".into(), |v| format!("{}%", (v * 100.0).round() as u32))
