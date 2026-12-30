@@ -144,13 +144,26 @@ fn hardware(a: &IP_ADAPTER_ADDRESSES_LH) -> Option<(u64, u64)> {
     unsafe { (GetIfEntry2(&mut row) == ERROR_SUCCESS && row.InterfaceAndOperStatusFlags._bitfield & 1 != 0).then_some((row.InOctets, row.OutOctets)) }
 }
 
-/// Internet per adapter GUID, as the Network List Manager (the source of Windows' own tray icon) reports it.
-fn internet() -> Vec<(windows::core::GUID, bool)> {
+/// A tunnel or filter (Cloudflare WARP, a VPN) can leave every real card without internet while the PC is online: Windows
+/// gives it to the virtual adapter. The connected cards with a gateway are the ones carrying it then.
+fn through_tunnel(cards: &mut [Adapter], online: bool) {
+    if !online || cards.iter().any(|a| a.up && a.internet == Some(true)) {
+        return;
+    }
+    for a in cards.iter_mut().filter(|a| a.up && !a.gateway.is_empty() && a.internet == Some(false)) {
+        a.internet = Some(true);
+    }
+}
+
+/// Internet per adapter GUID and for the PC as a whole, as the Network List Manager (the source of Windows' own tray
+/// icon) reports it.
+fn internet() -> (Vec<(windows::core::GUID, bool)>, bool) {
     use windows::Win32::{Networking::NetworkListManager::*, System::Com::*};
-    let mut out = vec![];
+    let (mut out, mut online) = (vec![], false);
     unsafe {
-        let Ok(nlm) = CoCreateInstance::<_, INetworkListManager>(&NetworkListManager, None, CLSCTX_ALL) else { return out };
-        let Ok(conns) = nlm.GetNetworkConnections() else { return out };
+        let Ok(nlm) = CoCreateInstance::<_, INetworkListManager>(&NetworkListManager, None, CLSCTX_ALL) else { return (out, online) };
+        online = nlm.IsConnectedToInternet().is_ok_and(|v| v.as_bool());
+        let Ok(conns) = nlm.GetNetworkConnections() else { return (out, online) };
         loop {
             let mut one = [None];
             let mut n = 0u32;
@@ -163,7 +176,7 @@ fn internet() -> Vec<(windows::core::GUID, bool)> {
             }
         }
     }
-    out
+    (out, online)
 }
 
 /// "{GUID}" as GetAdaptersAddresses names an adapter.
@@ -195,7 +208,7 @@ fn adapters_inner(with_internet: bool) -> Vec<Adapter> {
         if rc != ERROR_SUCCESS {
             break;
         }
-        let net = if with_internet { internet() } else { vec![] };
+        let (net, online) = if with_internet { internet() } else { (vec![], false) };
         let mut out: Vec<Adapter> = walk!(buf.as_ptr() as *const IP_ADAPTER_ADDRESSES_LH)
             .into_iter()
             .filter(|a| a.IfType == IF_ETHERNET || a.IfType == IF_WIFI)
@@ -241,6 +254,7 @@ fn adapters_inner(with_internet: bool) -> Vec<Adapter> {
                 }
             })
             .collect();
+        through_tunnel(&mut out, online);
         out.sort_by_key(|a| !a.up);
         return out;
     }
@@ -258,6 +272,23 @@ mod tests {
             ipv4: vec![(Ipv4Addr::from(ip), 24)], ipv6: vec![], gateway: vec![], dns: vec![], static_dns: vec![],
             mac: String::new(), traffic: (0, 0), dhcp: true, internet,
         }
+    }
+
+    #[test]
+    fn a_tunnel_does_not_leave_the_card_without_internet() {
+        let card = |internet, gateway: &str| {
+            let mut a = eth(true, [192, 168, 1, 15], Some(internet));
+            a.gateway = gateway.split_whitespace().map(String::from).collect();
+            a
+        };
+        let seen = |mut cards: Vec<Adapter>, online| {
+            through_tunnel(&mut cards, online);
+            cards.iter().map(|a| a.internet == Some(true)).collect::<Vec<_>>()
+        };
+        assert_eq!(seen(vec![card(false, "192.168.1.1")], true), [true]);
+        assert_eq!(seen(vec![card(false, "192.168.1.1")], false), [false]); // the PC is offline too
+        assert_eq!(seen(vec![card(false, "")], true), [false]); // a local link carries nothing
+        assert_eq!(seen(vec![card(true, "10.0.0.1"), card(false, "192.168.1.1")], true), [true, false]); // another card is the one online
     }
 
     #[test]
