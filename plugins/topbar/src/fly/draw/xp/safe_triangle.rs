@@ -13,6 +13,48 @@ pub const MAX_CASCADE_DEPTH: usize = 5;
 #[cfg(test)]
 pub const DEFAULT_HOVER_DELAY_MS: u32 = 400;
 
+/// Bounds for the Windows XP "All Programs" hover-open delay (snappy yet prevents accidental triggers).
+pub const ALL_PROGRAMS_HOVER_MIN_MS: u32 = 250;
+pub const ALL_PROGRAMS_HOVER_MAX_MS: u32 = 350;
+
+/// Clamps `policy_delay_ms` into `[ALL_PROGRAMS_HOVER_MIN_MS, ALL_PROGRAMS_HOVER_MAX_MS]`.
+pub const fn all_programs_hover_delay_ms(policy_delay_ms: u32) -> u32 {
+    if policy_delay_ms < ALL_PROGRAMS_HOVER_MIN_MS {
+        ALL_PROGRAMS_HOVER_MIN_MS
+    } else if policy_delay_ms > ALL_PROGRAMS_HOVER_MAX_MS {
+        ALL_PROGRAMS_HOVER_MAX_MS
+    } else {
+        policy_delay_ms
+    }
+}
+
+/// Whether the XP "All Programs" button should be painted in its highlighted (selected) state.
+pub const fn all_programs_highlight(over_all_programs: bool, cascade_open: bool) -> bool {
+    over_all_programs || cascade_open
+}
+
+/// Action to take in response to pointer movement on the root XP Start menu.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RootHoverAction {
+    None,
+    /// Pointer entered "All Programs" while cascade is closed: arm hover-open timer.
+    ScheduleOpen,
+    /// Pointer moved off "All Programs" (while closed) or back onto it (while open): cancel pending timer.
+    CancelPending,
+    /// Pointer moved onto another root Start item outside the safe triangle: close cascade immediately.
+    CloseNow,
+    /// Pointer moved onto another root Start item inside the safe triangle: delay close by `delay_ms`.
+    ScheduleClose { delay_ms: u32 },
+}
+
+/// Action to take in response to a primary click on the root XP Start menu.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RootClickAction {
+    None,
+    Open,
+    Close,
+}
+
 /// Virtual-key codes used by the pure keyboard handler (matching Win32 `VK_*` constants).
 pub const VK_KEY_RETURN: u16 = 0x0D;
 pub const VK_KEY_ESCAPE: u16 = 0x1B;
@@ -76,6 +118,16 @@ impl SafeTriangle {
     /// the pointer is moving through the safe triangle toward submenu `k+1` within `hover_delay_ms`.
     pub const fn should_delay_sibling_switch(&self, pt: PhysPoint, now_ms: u64) -> bool {
         now_ms.saturating_sub(self.opened_at_ms) < self.hover_delay_ms as u64 && self.contains(pt)
+    }
+
+    /// Remaining milliseconds in the safe-triangle window if `pt` is still inside it, else `None`.
+    pub const fn remaining_delay_ms(&self, pt: PhysPoint, now_ms: u64) -> Option<u32> {
+        let elapsed = now_ms.saturating_sub(self.opened_at_ms);
+        if elapsed < self.hover_delay_ms as u64 && self.contains(pt) {
+            Some((self.hover_delay_ms as u64 - elapsed) as u32)
+        } else {
+            None
+        }
     }
 }
 
@@ -159,11 +211,12 @@ pub enum CascadeKeyAction {
 pub struct CascadeState {
     levels: Vec<CascadeLevelState>,
     triangle: Option<SafeTriangle>,
+    root_triangle: Option<SafeTriangle>,
 }
 
 impl CascadeState {
     pub fn new() -> Self {
-        Self { levels: Vec::new(), triangle: None }
+        Self { levels: Vec::new(), triangle: None, root_triangle: None }
     }
 
     pub fn depth(&self) -> usize {
@@ -186,8 +239,45 @@ impl CascadeState {
         self.triangle = tri;
     }
 
+    pub fn set_root_triangle(&mut self, tri: Option<SafeTriangle>) {
+        self.root_triangle = tri;
+    }
+
     pub fn should_delay_sibling(&self, pt: PhysPoint, now_ms: u64) -> bool {
         self.triangle.is_some_and(|t| t.should_delay_sibling_switch(pt, now_ms))
+    }
+
+    /// Evaluates pointer movement on the root XP Start panel against open cascade & root safe triangle.
+    pub fn on_root_move(
+        &self,
+        over_all_programs: bool,
+        entered_all_programs: bool,
+        pt: PhysPoint,
+        now_ms: u64,
+    ) -> RootHoverAction {
+        if self.is_open() {
+            if over_all_programs {
+                return RootHoverAction::CancelPending;
+            }
+            if let Some(delay_ms) = self.root_triangle.and_then(|t| t.remaining_delay_ms(pt, now_ms)) {
+                return RootHoverAction::ScheduleClose { delay_ms };
+            }
+            return RootHoverAction::CloseNow;
+        }
+        if over_all_programs {
+            if entered_all_programs { RootHoverAction::ScheduleOpen } else { RootHoverAction::None }
+        } else {
+            RootHoverAction::CancelPending
+        }
+    }
+
+    /// Evaluates a click on the root XP Start panel: clicking "All Programs" toggles, any other click closes.
+    pub fn on_root_click(&self, clicked_all_programs: bool) -> RootClickAction {
+        match (clicked_all_programs, self.is_open()) {
+            (true, false) => RootClickAction::Open,
+            (true, true) | (false, true) => RootClickAction::Close,
+            (false, false) => RootClickAction::None,
+        }
     }
 
     /// Opens or replaces `depth`, closing any deeper levels. Rejects `depth >= MAX_CASCADE_DEPTH`.
@@ -207,6 +297,7 @@ impl CascadeState {
         }
         if self.levels.is_empty() {
             self.triangle = None;
+            self.root_triangle = None;
         }
     }
 
@@ -215,6 +306,7 @@ impl CascadeState {
         let popped = self.levels.pop().is_some();
         if self.levels.is_empty() {
             self.triangle = None;
+            self.root_triangle = None;
         }
         popped
     }
@@ -222,6 +314,7 @@ impl CascadeState {
     pub fn clear(&mut self) {
         self.levels.clear();
         self.triangle = None;
+        self.root_triangle = None;
     }
 
     /// Pure keyboard transition on the deepest active cascade level.
@@ -343,5 +436,69 @@ mod tests {
         assert!(scroll3);
         assert_eq!(rc3.height(), left_mon.height() - 16);
         assert!(rc3.top >= left_mon.top + 8 && rc3.bottom <= left_mon.bottom - 8);
+    }
+
+    #[test]
+    fn root_hover_opens_with_delay_cancels_on_leave_and_closes_on_other_items() {
+        let mut st = CascadeState::new();
+        let popup_rect = PhysRect { left: 206, top: 500, right: 422, bottom: 820 };
+        let apex = PhysPoint { x: 140, y: 800 };
+
+        // Entering All Programs while closed schedules delayed open; staying on it does not re-schedule.
+        assert_eq!(st.on_root_move(true, true, apex, 1000), RootHoverAction::ScheduleOpen);
+        assert_eq!(st.on_root_move(true, false, apex, 1050), RootHoverAction::None);
+        // Leaving All Programs before delay elapses cancels the pending open.
+        assert_eq!(st.on_root_move(false, false, PhysPoint { x: 140, y: 740 }, 1100), RootHoverAction::CancelPending);
+
+        // Open level 0 with a root safe triangle from apex -> popup left edge.
+        assert!(st.open_level(0, CascadeLevelState {
+            parent_item_idx: 0, hovered: Some(0), scroll_offset: 0,
+            rect: popup_rect, needs_scroll: false, open_left: false,
+        }));
+        st.set_root_triangle(Some(SafeTriangle::from_submenu(apex, popup_rect, false, 1200, 350)));
+
+        // Moving straight up to the app list (outside triangle) closes cascade immediately.
+        assert_eq!(st.on_root_move(false, false, PhysPoint { x: 140, y: 720 }, 1250), RootHoverAction::CloseNow);
+        // Moving diagonally toward the popup (inside triangle, within delay) schedules delayed close.
+        assert_eq!(
+            st.on_root_move(false, false, PhysPoint { x: 185, y: 720 }, 1300),
+            RootHoverAction::ScheduleClose { delay_ms: 250 }
+        );
+        // Once the delay expires, even inside the triangle it closes immediately.
+        assert_eq!(st.on_root_move(false, false, PhysPoint { x: 185, y: 720 }, 1550), RootHoverAction::CloseNow);
+        // Returning to All Programs while open keeps it open and cancels any pending close.
+        assert_eq!(st.on_root_move(true, true, apex, 1320), RootHoverAction::CancelPending);
+
+        // Once the user enters the cascade popup, root_triangle is cleared; moving back to any root item closes immediately.
+        st.set_root_triangle(None);
+        assert_eq!(st.on_root_move(false, false, PhysPoint { x: 185, y: 720 }, 1330), RootHoverAction::CloseNow);
+    }
+
+    #[test]
+    fn root_click_toggles_all_programs_and_highlight_clears_after_close() {
+        let mut st = CascadeState::new();
+        assert_eq!(st.on_root_click(false), RootClickAction::None);
+        assert_eq!(st.on_root_click(true), RootClickAction::Open);
+        assert!(!all_programs_highlight(false, st.is_open()));
+        assert!(all_programs_highlight(true, st.is_open()));
+
+        assert!(st.open_level(0, CascadeLevelState {
+            parent_item_idx: 0, hovered: Some(0), scroll_offset: 0,
+            rect: PhysRect { left: 206, top: 500, right: 422, bottom: 820 },
+            needs_scroll: false, open_left: false,
+        }));
+        assert!(all_programs_highlight(false, st.is_open()));
+        // Clicking All Programs while open toggles it closed; clicking anything else also closes it.
+        assert_eq!(st.on_root_click(true), RootClickAction::Close);
+        assert_eq!(st.on_root_click(false), RootClickAction::Close);
+
+        st.clear();
+        assert!(!st.is_open());
+        assert!(!all_programs_highlight(false, st.is_open()));
+        // Staying on All Programs right after click-closing does not re-arm hover open.
+        assert_eq!(st.on_root_move(true, false, PhysPoint { x: 100, y: 800 }, 2000), RootHoverAction::None);
+        assert_eq!(all_programs_hover_delay_ms(0), ALL_PROGRAMS_HOVER_MIN_MS);
+        assert_eq!(all_programs_hover_delay_ms(300), 300);
+        assert_eq!(all_programs_hover_delay_ms(400), ALL_PROGRAMS_HOVER_MAX_MS);
     }
 }
