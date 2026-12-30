@@ -1,0 +1,7 @@
+# name: Task View
+# author: arthurs-soares
+# github: https://github.com/arthurs-soares
+# description: Win+Tab virtual desktop overview with live previews, drag-and-drop between desktops, and create/rename/close controls
+startup Task View = "%LOCALAPPDATA%\WinRust\winrust-taskview\winrust-taskview.exe"
+command Task View: open = "%LOCALAPPDATA%\WinRust\winrust-taskview\winrust-taskview.exe" --show
+command Task View: close = "%LOCALAPPDATA%\WinRust\winrust-taskview\winrust-taskview.exe" --exit
