@@ -57,6 +57,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         WM_ERASEBKGND => return 1,
         WM_SIZE => {
             clear_measurements();
+            winrust_common::chrome::lite::sync_chrome_lite_rgn(h as isize, &winrust_common::style::resolved());
             InvalidateRect(h, null(), 0);
         }
         WM_DPICHANGED => {
