@@ -19,6 +19,8 @@ fn read_opt_file(name: &str) -> Option<u32> {
 const ISLAND_REST_LINE: u32 = 0;
 const ISLAND_REST_PILL: u32 = 2;
 
+fn preview_glass_setting(stored: Option<u32>) -> u32 { stored.unwrap_or(1) }
+
 /// Maps legacy Dynamic Island files onto `Opt::IslandRest` when `topbar-island-rest.txt` is absent.
 /// `set_opt` deletes files when set to 0, so on real upgrades legacy flags are absent or non-zero:
 /// `IslandSlim` (1) folded the island into a thin line at rest, while `IslandKeepOpen` (1) without
@@ -41,7 +43,7 @@ pub(super) fn opt_vals() -> &'static [std::sync::atomic::AtomicU32; OPTS.len()] 
         let raw = OPTS.map(|(_, f)| read_opt_file(f));
         let mut vals = raw.map(|v| v.unwrap_or(0));
         // A missing setting uses the translucent Windows-style preview; retain explicit choices.
-        vals[Opt::PreviewGlass as usize] = raw[Opt::PreviewGlass as usize].unwrap_or(1);
+        vals[Opt::PreviewGlass as usize] = preview_glass_setting(raw[Opt::PreviewGlass as usize]);
         vals[Opt::IslandRest as usize] = resolve_island_rest(
             raw[Opt::IslandRest as usize],
             raw[Opt::IslandSlim as usize],
@@ -302,6 +304,11 @@ pub(super) fn wide(s: &str) -> Vec<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_glass_defaults_on_and_respects_the_saved_choice() {
+        assert_eq!([None, Some(0), Some(1)].map(preview_glass_setting), [1, 0, 1]);
+    }
 
     #[test]
     fn screenshot_region_is_opt_in_and_style_independent() {
