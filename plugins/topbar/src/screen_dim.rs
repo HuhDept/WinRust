@@ -135,7 +135,7 @@ unsafe extern "system" fn overlay_proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARA
             if !dc.is_null() {
                 FillRect(dc, &ps.rcPaint, GetStockObject(BLACK_BRUSH) as HBRUSH);
             }
-            EndPaint(hw, &mut ps);
+            EndPaint(hw, &ps);
             0
         }
         _ => DefWindowProcW(hw, msg, wp, lp),
