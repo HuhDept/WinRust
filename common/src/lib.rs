@@ -8,6 +8,7 @@
 use std::path::PathBuf;
 
 mod i18n;
+pub mod adaptive_brightness;
 #[cfg(feature = "audio")]
 pub mod audio;
 pub mod apps;
@@ -21,6 +22,9 @@ pub mod calm;
 pub mod crash;
 pub mod desktop;
 pub mod deskicons;
+pub mod dev_updates;
+pub mod dialog;
+pub mod dpi;
 #[cfg(feature = "dwrite")]
 pub mod dwrite;
 pub mod eco;
@@ -29,6 +33,7 @@ pub mod fg;
 pub mod files;
 pub mod icons;
 pub mod install;
+pub mod ipv4_backup;
 pub mod journal;
 pub mod launch;
 pub mod live_wallpaper;
@@ -43,6 +48,7 @@ pub mod frames;
 pub mod hdr;
 pub mod motion;
 pub mod msg;
+pub mod night_light;
 pub mod place;
 pub mod window_memory;
 pub mod policy;
@@ -50,6 +56,7 @@ pub mod portal;
 pub mod power;
 pub mod power_mode;
 pub mod proc;
+pub mod proxy;
 pub mod quiet;
 #[cfg(feature = "radios")]
 pub mod radios;
@@ -63,6 +70,7 @@ pub mod shell_block;
 pub mod shortcuts;
 pub mod startmenu;
 pub mod startup;
+pub mod storage;
 pub mod store;
 pub mod style;
 pub mod tables;
@@ -70,6 +78,7 @@ pub mod terminal;
 pub mod touch;
 pub mod tweaks;
 pub mod usage;
+pub mod user_fs;
 pub mod utf16;
 pub mod svc;
 pub mod vulkan;
@@ -77,6 +86,7 @@ pub mod wallpaper;
 pub mod widgets;
 pub mod window_list;
 pub mod wintools;
+pub mod zip_temp;
 
 pub use i18n::{Lang, lang, oem_to_utf8, reload_lang, set_lang};
 #[cfg(test)]
@@ -96,16 +106,19 @@ pub fn utf8_console() {
     }
 }
 
+/// Loads a Windows system DLL from System32 only, never from the current directory or PATH.
+pub fn load_system_dll(name: &str) -> windows_sys::Win32::Foundation::HMODULE {
+    use windows_sys::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
+    let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();
+    unsafe { LoadLibraryExW(wide.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32) }
+}
+
 /// wlanapi.dll exists. Windows Server without the Wireless LAN Service feature has none; topbar and rust-settings load it
 /// only on first use (/DELAYLOAD in their build.rs) so they start there anyway (#390). Ask this before any Wlan* call:
 /// a delay-loaded call into a missing DLL ends the process.
 pub fn wlan_api() -> bool {
     static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *OK.get_or_init(|| {
-        use windows_sys::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
-        let name: Vec<u16> = "wlanapi.dll".encode_utf16().chain([0]).collect();
-        !unsafe { LoadLibraryExW(name.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32) }.is_null() // stays loaded for the delay-load stubs
-    })
+    *OK.get_or_init(|| !load_system_dll("wlanapi.dll").is_null()) // stays loaded for the delay-load stubs
 }
 
 /// The installed rust-explorer.
@@ -139,6 +152,19 @@ pub fn is_this_pc_address(address: &str) -> bool {
 /// Open the supported This PC address in the active replacement; leave other addresses alone.
 pub fn open_this_pc(address: &str) -> bool {
     is_this_pc_address(address) && replacement_file_manager().is_some_and(|exe| launch::executable_args(&exe, &[THIS_PC]))
+}
+
+pub const RECYCLE_BIN: &str = "shell:RecycleBinFolder";
+
+pub fn is_recycle_bin_address(address: &str) -> bool {
+    [RECYCLE_BIN, "::{645FF040-5081-101B-9F08-00AA002F954E}", "shell:::{645FF040-5081-101B-9F08-00AA002F954E}"]
+        .iter().any(|known| address.eq_ignore_ascii_case(known))
+}
+
+/// Open the Recycle Bin in the active replacement, which has a window of its own for it. Handed to explorer.exe the
+/// address opens Windows Explorer's bin instead, and leaves an Explorer process behind on every click.
+pub fn open_recycle_bin(address: &str) -> bool {
+    is_recycle_bin_address(address) && replacement_file_manager().is_some_and(|exe| launch::executable_args(&exe, &[RECYCLE_BIN]))
 }
 
 /// The Windows build number (19045 = Windows 10 22H2, 22000 and up = Windows 11), read once. 0 if the registry will not say.
@@ -234,16 +260,17 @@ macro_rules! __lang {
     (es) => { $crate::Lang::Es };
     (uk) => { $crate::Lang::Uk };
     (ar) => { $crate::Lang::Ar };
+    (pl) => { $crate::Lang::Pl };
 }
 
 #[cfg(test)]
 mod tests {
     #[test]
     fn tests_run_in_russian() {
-        assert_eq!(t!("да", "yes", ar: "نعم"), "да");
-        assert_eq!(tf!("{} шт", "{} pcs", ar: "{} قطعة", 3), "3 шт");
-        assert_eq!(t!("да", "yes", ar: "نعم", ja: "はい", pt: "sim", zh: "是", uk: "так"), "да");
-        assert_eq!(tf!("{} шт", "{} pcs", ar: "{} قطعة", ja: "{} 個", pt: "{} un.", zh: "{} 个", uk: "{} шт", 3), "3 шт");
+        assert_eq!(t!("да", "yes", ar: "نعم", pl: "tak"), "да");
+        assert_eq!(tf!("{} шт", "{} pcs", ar: "{} قطعة", pl: "{} szt.", 3), "3 шт");
+        assert_eq!(t!("да", "yes", ar: "نعم", ja: "はい", pt: "sim", zh: "是", uk: "так", pl: "tak"), "да");
+        assert_eq!(tf!("{} шт", "{} pcs", ar: "{} قطعة", ja: "{} 個", pt: "{} un.", zh: "{} 个", uk: "{} шт", pl: "{} szt.", 3), "3 шт");
     }
 
     #[test]
@@ -261,7 +288,9 @@ mod tests {
         assert_eq!(Lang::ZhTw.next(), Lang::Ko);
         assert_eq!(Lang::Ko.next(), Lang::Uk);
         assert_eq!(Lang::Uk.next(), Lang::Ar);
-        assert_eq!(Lang::Ar.next(), Lang::En);
+        assert_eq!(Lang::Ar.next(), Lang::Pl);
+        assert_eq!(Lang::Pl.next(), Lang::En);
+        assert_eq!(Lang::parse("pl-PL"), Lang::Pl);
         assert_eq!(Lang::parse("ar-SA"), Lang::Ar);
         assert_eq!(Lang::parse("ar"), Lang::Ar);
         assert_eq!(Lang::parse("uk-UA"), Lang::Uk);
@@ -443,9 +472,27 @@ mod tests {
     }
 
     #[test]
+    fn the_recycle_bin_is_known_by_its_shell_name_and_its_clsid() {
+        for bin in [super::RECYCLE_BIN, "SHELL:recyclebinfolder", "::{645ff040-5081-101b-9f08-00aa002f954e}", "shell:::{645FF040-5081-101B-9F08-00AA002F954E}"] {
+            assert!(super::is_recycle_bin_address(bin), "{bin}");
+        }
+        for other in [super::THIS_PC, "shell:ControlPanelFolder", r"C:\$Recycle.Bin", ""] {
+            assert!(!super::is_recycle_bin_address(other), "{other}");
+        }
+    }
+
+    #[test]
     fn the_build_number_is_read() {
         // any Windows these programs run on is 10 or later; 0 would mean the registry read broke
         assert!(super::windows_build() >= 10240, "{}", super::windows_build());
         assert_eq!(super::win11(), super::windows_build() >= 22000);
+    }
+
+    #[test]
+    fn load_system_dll_loads_system32_and_rejects_missing() {
+        let h = super::load_system_dll("kernel32.dll");
+        assert!(!h.is_null(), "kernel32.dll must load from System32");
+        unsafe { windows_sys::Win32::Foundation::FreeLibrary(h) };
+        assert!(super::load_system_dll("no_such_winrust_dll_4106.dll").is_null());
     }
 }

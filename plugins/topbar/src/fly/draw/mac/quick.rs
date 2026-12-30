@@ -43,7 +43,7 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
         let p = if up { place_of(i as u8) } else { to.iter().position(|&x| x as usize == i).unwrap_or(0) };
         let ((tl, tt), (tw, th)) = (drawn[i], slot_size(p));
         let (on, over) = (states[i], hot(Act::Tile(i as u8)) && lifted.is_none());
-        let ink = if on { on_accent() } else { pal().text };
+        let ink = if on { on_accent() } else { icon_ink() };
         let icon = |rc: RECT| {
             if !crate::status::themes::tile(dc, i, q, rc, ink) {
                 if i == 0 {
@@ -75,16 +75,28 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
             if let Some((mr, ma)) = arrow {
                 wash(dc, mr, if hot(ma) { 0.14 } else { 0.0 }, sc(15));
                 SelectObject(dc, f_gs);
-                crate::status::themes::control(dc, "\u{E76C}", mr, if hot(ma) { pal().text } else { pal().dim }, DT_CENTER);
+                crate::status::themes::control(dc, "\u{E76C}", mr, if hot(ma) { icon_ink() } else { pal().dim }, DT_CENTER);
             }
         } else {
-            let cx = tl + tw / 2;
+            let cx = tl + if i == 7 { 27 } else { tw / 2 };
             let b = r(cx - 22, tt + 2, cx + 22, tt + 46);
             if up {
                 wash(dc, RECT { left: b.left - sc(3), top: b.top - sc(3), right: b.right + sc(3), bottom: b.bottom + sc(3) }, 0.14, sc(25));
             }
             badge(b, on, over);
             icon(b);
+            if i == 7 {
+                if !up {
+                    let arrow = night_arrow(tl, tt);
+                    wash(dc, arrow, if hot(Act::NightMore) { 0.18 } else { 0.08 }, sc(13));
+                    SelectObject(dc, f_gs);
+                    crate::status::themes::control(dc, "\u{E76C}", arrow, pal().text, DT_CENTER);
+                }
+                SelectObject(dc, f_tiny);
+                text(dc, label, r(tl, tt + 48, tl + tw, tt + 63), pal().text, DT_CENTER | DT_END_ELLIPSIS);
+                text(dc, sub, r(tl, tt + 63, tl + tw, tt + 79), soft, DT_CENTER);
+                continue;
+            }
             // the name in up to two lines, centred under the button
             SelectObject(dc, f_tiny);
             SetTextColor(dc, if on || over { pal().text } else { soft });
@@ -117,11 +129,22 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
         if let Some(rc) = at(Act::BrightSlide) {
             slider(y, rc, b as f32 / 100.0, "\u{E706}", soft, None);
         }
+        if let Some(br) = at(Act::BrightPanel) {
+            wash(dc, br, if hot(Act::BrightPanel) { 0.18 } else { 0.09 }, sc(16));
+            SelectObject(dc, f_glyph);
+            crate::status::themes::control(dc, "\u{E7F4}", br, pal().text, DT_CENTER);
+        }
         y += 44;
     }
     if let Some(rc) = at(Act::VolSlide) {
         let vpct = crate::slider::shown_volume((vol, muted));
-        slider(y, rc, vpct as f32 / 100.0, if muted || vol == 0 { "\u{E74F}" } else { "\u{E767}" }, if muted { BAD } else { pal().text }, Some(Act::Mute));
+        slider(y, rc, vpct as f32 / 100.0, if muted || vol == 0 { "\u{E74F}" } else { "\u{E767}" }, if muted { BAD } else { icon_ink() }, Some(Act::Mute));
+    }
+    if let Some(mr) = at(Act::Mixer) {
+        wash(dc, mr, if hot(Act::Mixer) { 0.18 } else { 0.09 }, sc(16));
+        SelectObject(dc, f_glyph);
+        let mixer = if winrust_common::style::icon_face() == "Segoe Fluent Icons" { "\u{F4C3}" } else { "\u{E9E9}" };
+        crate::status::themes::control(dc, mixer, mr, pal().text, DT_CENTER);
     }
     // where the sound goes: the device's name in a capsule, a click lists the others to switch to
     if let Some(row) = at(Act::Outputs) {
@@ -146,14 +169,14 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
         Some(m) => {
             SelectObject(dc, f_semi);
             let named = !m.artist.is_empty();
-            let title = if m.title.is_empty() { t!("Без названия", "Untitled", ar: "بلا عنوان", ja: "タイトルなし", pt: "Sem título", zh: "无标题", es: "Sin título", tw: "未命名", uk: "Без назви", fr: "Sans titre", de: "Ohne Titel", tr: "Adsız") } else { m.title.as_str() };
+            let title = if m.title.is_empty() { t!("Без названия", "Untitled", ar: "بلا عنوان", ja: "タイトルなし", pt: "Sem título", zh: "无标题", es: "Sin título", tw: "未命名", uk: "Без назви", fr: "Sans titre", de: "Ohne Titel", tr: "Adsız", pl: "Bez tytułu") } else { m.title.as_str() };
             text(dc, title, if named { tr } else { RECT { top: mc.top, bottom: mc.bottom, ..tr } }, pal().text, DT_LEFT);
             SelectObject(dc, f_small);
             text(dc, &m.artist, RECT { top: tr.bottom, bottom: tr.bottom + sc(18), ..tr }, pal().dim, DT_LEFT);
         }
         None => {
             SelectObject(dc, f_txt);
-            text(dc, t!("Ничего не воспроизводится", "Nothing playing", ar: "لا شيء قيد التشغيل", ja: "再生中のメディアはありません", pt: "Nada em reprodução", zh: "没有正在播放的内容", es: "Nada en reproducción", tw: "目前沒有播放任何內容", uk: "Нічого не відтворюється", fr: "Aucune lecture en cours", de: "Keine Wiedergabe", tr: "Çalan bir şey yok"), RECT { top: mc.top, bottom: mc.bottom, ..tr }, pal().dim, DT_LEFT);
+            text(dc, t!("Ничего не воспроизводится", "Nothing playing", ar: "لا شيء قيد التشغيل", ja: "再生中のメディアはありません", pt: "Nada em reprodução", zh: "没有正在播放的内容", es: "Nada en reproducción", tw: "目前沒有播放任何內容", uk: "Нічого не відтворюється", fr: "Aucune lecture en cours", de: "Keine Wiedergabe", tr: "Çalan bir şey yok", pl: "Nic nie jest odtwarzane"), RECT { top: mc.top, bottom: mc.bottom, ..tr }, pal().dim, DT_LEFT);
         }
     }
     SelectObject(dc, f_glyph);
@@ -163,7 +186,7 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
             wash(dc, *rc, 0.16, (rc.right - rc.left) / 2);
         }
         let glyph = match j { 0 => "\u{E892}", 2 => "\u{E893}", _ if m.as_ref().is_some_and(|m| m.playing) => "\u{E769}", _ => "\u{E768}" };
-        crate::status::themes::control(dc, glyph, *rc, if m.is_some() { pal().text } else { mix(pal().dim, pal().bg, 0.35) }, DT_CENTER);
+        crate::status::themes::control(dc, glyph, *rc, if m.is_some() { icon_ink() } else { mix(pal().dim, pal().bg, 0.35) }, DT_CENTER);
     }
 
     // the foot: the battery in a capsule, the gear in a circle
@@ -172,14 +195,14 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
         let pill = r(QM, h - QM - 36, QM + 94, h - QM);
         wash(dc, pill, 0.09, sc(18));
         SelectObject(dc, f_glyph);
-        crate::status::themes::control(dc, if ac { "\u{E83E}" } else { "\u{E83F}" }, r(QM + 10, h - QM - 36, QM + 38, h - QM), battery_color(pct, ac, SAVER.load(Relaxed), pal().text), DT_CENTER);
+        crate::status::themes::control(dc, if ac { "\u{E83E}" } else { "\u{E83F}" }, r(QM + 10, h - QM - 36, QM + 38, h - QM), battery_color(pct, ac, SAVER.load(Relaxed), icon_ink()), DT_CENTER);
         SelectObject(dc, f_semi);
         text(dc, &format!("{pct}%"), r(QM + 44, h - QM - 36, QM + 90, h - QM), pal().text, DT_LEFT);
     }
     if let Some(gear) = at(Act::Settings("ms-settings:")) {
         wash(dc, gear, if hot(Act::Settings("ms-settings:")) { 0.18 } else { 0.09 }, sc(18));
         SelectObject(dc, f_glyph);
-        crate::status::themes::control(dc, "\u{E713}", gear, pal().text, DT_CENTER);
+        crate::status::themes::control(dc, "\u{E713}", gear, icon_ink(), DT_CENTER);
     }
     SelectObject(dc, f_txt);
     DeleteObject(f_tiny);

@@ -89,6 +89,7 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
             if HOT.replace(h) != h {
+                if h == VOL_I { fly::read_mixer_ahead(); }
                 HOT_TASKVIEW.store(h == TASKVIEW, Relaxed);
                 tray::hover::leave(hwnd);
                 // the previews stay: the way up to them leaves the app's button, often across a neighbour's. They
@@ -117,7 +118,18 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
             let desktops = HOT.get() == TASKVIEW && !find_other("Shell_TrayWnd").is_null();
             // on an app's button it works the app's window (#1927), when chosen; a pin that is not running has none
             let wins = if HOT.get() > 0 && opt(Opt::WheelWindow) != 0 { BTNS.with_borrow(|b| b.get(HOT.get() as usize).map(|b| b.wins.clone())).unwrap_or_default() } else { Vec::new() };
-            let steps = wheel_notches(if desktops || !wins.is_empty() { HOT.get() } else { NONE }, wp);
+            let mut bar_rect: RECT = zeroed();
+            GetWindowRect(hwnd, &mut bar_rect);
+            let (wx, wy) = ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
+            let target = bar_wheel::wheel_target(wx, wy, bar_rect, vert(), HOT.get() != VOL_I && opt(Opt::WheelBright) != 0);
+            let key = if desktops || !wins.is_empty() {
+                HOT.get()
+            } else if target == bar_wheel::WheelTarget::Brightness {
+                bar_wheel::WHEEL_BRIGHT_KEY
+            } else {
+                NONE
+            };
+            let steps = wheel_notches(key, wp);
             if steps == 0 {
                 return;
             }
@@ -128,6 +140,11 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
                 hide_tip(hwnd);
                 thumbs::hide_preview();
                 return wheel_window(&wins, steps);
+            }
+            if target == bar_wheel::WheelTarget::Brightness {
+                KillTimer(hwnd, 2);
+                bar_wheel::add_brightness(hwnd, steps);
+                return;
             }
             if !wheel_sets_volume(HOT.get(), opt(Opt::WheelVolIcon) != 0) { return; }
             add_volume(2 * steps); // wheel anywhere else on the bar = volume
@@ -172,6 +189,9 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
             thumbs::hide_preview();
             if h != NONE {
                 press(h);
+            }
+            if h == NONE {
+                crate::menu_dismiss::dismiss_foreign_menu(hwnd);
             }
             if h == NONE && msg == WM_RBUTTONDOWN {
                 fly::context_menu(bar_click_axis(vert(), if vert() { crate::barmon::top() } else { bar_x_w().0 }, x, y)); // right click on an empty spot
@@ -233,5 +253,9 @@ mod wheel_tests {
         assert_eq!(steps(&[(NONE, 100), (NONE, -120)]), -1); // turned back
         assert_eq!(steps(&[(NONE, 100), (TASKVIEW, 100)]), 0); // over to the Task View button
         assert_eq!(steps(&[(1, 100), (2, 100), (2, 20)]), 1); // from one app's button to the next
+        // crossing between the brightness half and the volume half drops leftover touchpad remainder (#3271)
+        assert_eq!(steps(&[(super::bar_wheel::WHEEL_BRIGHT_KEY, 100), (NONE, 100)]), 0);
+        assert_eq!(steps(&[(NONE, 100), (super::bar_wheel::WHEEL_BRIGHT_KEY, 100)]), 0);
+        assert_eq!(steps(&[(NONE, 100), (super::bar_wheel::WHEEL_BRIGHT_KEY, 60), (super::bar_wheel::WHEEL_BRIGHT_KEY, 60)]), 1);
     }
 }

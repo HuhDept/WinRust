@@ -66,7 +66,8 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
             REM_PAST.set(false);
             REM_EVERY.set(match REM_EVERY.get() {
                 Every::Once => Every::Day,
-                Every::Day => Every::Week,
+                Every::Day => Every::Weekday,
+                Every::Weekday => Every::Week,
                 Every::Week => Every::Month(0), // the picked day's number, once it is added
                 Every::Month(_) => Every::Once,
             });
@@ -94,14 +95,14 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
                 with_iface(&g, |h, g| _ = WlanDisconnect(h, g, null()));
             }
             CONNECTING.set(None);
-            NOTE.set(t!("Отключено", "Disconnected", ar: "منقطع الاتصال", ja: "切断", pt: "Desconectado", zh: "已断开", es: "Desconectado", de: "Getrennt", fr: "Déconnecté", tr: "Bağlı değil", tw: "已中斷連線", uk: "Відключено").into());
+            NOTE.set(t!("Отключено", "Disconnected", ar: "منقطع الاتصال", ja: "切断", pt: "Desconectado", zh: "已断开", es: "Desconectado", de: "Getrennt", fr: "Déconnecté", tr: "Bağlı değil", tw: "已中斷連線", uk: "Відключено", pl: "Rozłączono").into());
             networks_changed();
         }
         Act::Portal => {
             if winrust_common::portal::open_current() {
                 close();
             } else {
-                NOTE.set(t!("Не удалось открыть страницу входа", "Could not open the login page", ar: "تعذّر فتح صفحة تسجيل الدخول", ja: "ログイン ページを開けませんでした", pt: "Não foi possível abrir a página de login", zh: "无法打开登录页面", cs: "Nepodařilo se otevřít přihlašovací stránku", es: "No se pudo abrir la página de inicio de sesión", de: "Anmeldeseite konnte nicht geöffnet werden", fr: "Impossible d’ouvrir la page de connexion", tr: "Giriş sayfası açılamadı", tw: "無法開啟登入頁面", ko: "로그인 페이지를 열 수 없습니다", uk: "Не вдалося відкрити сторінку входу").into());
+                NOTE.set(t!("Не удалось открыть страницу входа", "Could not open the login page", ar: "تعذّر فتح صفحة تسجيل الدخول", ja: "ログイン ページを開けませんでした", pt: "Não foi possível abrir a página de login", zh: "无法打开登录页面", cs: "Nepodařilo se otevřít přihlašovací stránku", es: "No se pudo abrir la página de inicio de sesión", de: "Anmeldeseite konnte nicht geöffnet werden", fr: "Impossible d’ouvrir la page de connexion", tr: "Giriş sayfası açılamadı", tw: "無法開啟登入頁面", ko: "로그인 페이지를 열 수 없습니다", uk: "Не вдалося відкрити сторінку входу", pl: "Nie udało się otworzyć strony logowania").into());
             }
         }
         Act::Ctx(j) => {
@@ -124,6 +125,11 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
                     }
                 }
                 Some(2) => forget(&ssid),
+                Some(4) => {
+                    if let Some(i) = row {
+                        PASS.set(Some((i, String::new(), g)));
+                    }
+                }
                 Some(3) => {
                     open(&wide("ms-settings:network-wifisettings"));
                     close();
@@ -134,16 +140,7 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
         Act::App(i) => {
             _ = launch(i);
         }
-        Act::StartLetter(i) => {
-            let layout = start_layout(size(Kind::Start).0);
-            let max_y = max_scroll_y(layout.content_h);
-            if let Some(target) = rail_jump_target(&layout.rail, i, max_y) {
-                SCROLL_Y.set(target);
-                clear_tile_glide();
-                BUSY.set(true); // next animation frame paints the new offset and refreshes the active letter
-                InvalidateRect(FH.get(), null(), 0);
-            }
-        }
+        Act::StartLetter(i) => start_bar::jump(FH.get(), &start_layout(size(Kind::Start).0), i),
         Act::LetterHeader(_) => {
             toggle_start_letters();
         }
@@ -228,10 +225,10 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
                 3 if update_at_power() && crate::mac::power_with_update(false) => {}
                 2 => {
                     let args = winrust_common::power::Action::Restart.shutdown_args().unwrap_or(&["/r", "/t", "0"]);
-                    let _ = Command::new("shutdown").args(args).creation_flags(NO_WINDOW).spawn();
+                    let _ = winrust_common::power::shutdown_exe(args);
                 }
                 4 => {
-                    let _ = Command::new("shutdown").arg("/h").creation_flags(NO_WINDOW).spawn();
+                    let _ = winrust_common::power::shutdown_exe(&["/h"]);
                 }
                 5 => {
                     let _ = winrust_common::power::Action::SignOut.run();
@@ -239,7 +236,7 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
                 6 => crate::switch_user(),
                 _ => {
                     let args = winrust_common::power::Action::ShutDown.shutdown_args().unwrap_or(&["/s", "/t", "0"]);
-                    let _ = Command::new("shutdown").args(args).creation_flags(NO_WINDOW).spawn();
+                    let _ = winrust_common::power::shutdown_exe(args);
                 }
             }
         }

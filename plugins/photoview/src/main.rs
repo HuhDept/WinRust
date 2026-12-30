@@ -4,9 +4,10 @@
 // + / -: zoom    F11: full screen    F5: slide show    Esc leaves both
 // double click, F: fit <-> 100%    1: 100%    R / Shift+R: turn right / left    Ctrl+P: print    Del: to the Recycle Bin    Esc: close
 // Moving the mouse shows buttons for previous, rotate, print and next. A right click opens a menu; Ctrl+C copies the picture.
-// Files use Rust Explorer's natural filename key. Only the shown picture is decoded (no neighbour preloading).
+// Files use Rust Explorer's natural filename key. The picture after the shown one is decoded ahead.
 // Shown smaller than it is, the picture is scaled by WIC's high-quality filter, once per picture and size.
 // An animated GIF plays, over and over.
+mod ahead;
 mod album;
 mod anim;
 mod buttons;
@@ -33,7 +34,7 @@ use windows_sys::Win32::{
 };
 
 pub const EXTS: [&str; 11] = winrust_common::assoc::PV_EXTS;
-pub(crate) const WM_IMG: u32 = WM_APP + 1; // lparam = Box<(u32, Result<(Img, bool), String>)>
+pub(crate) const WM_IMG: u32 = WM_APP + 1; // lparam = Box<ahead::Loaded>
 pub(crate) const WM_SCALED: u32 = WM_APP + 2; // lparam = Box<(u32, cache::ScaleKey, Vec<u8>)>
 pub(crate) const TIMER_HQ: usize = 1;
 pub(crate) const HQ_DELAY_MS: u32 = 80;
@@ -50,6 +51,7 @@ pub(crate) struct App {
     pub(crate) files: Vec<PathBuf>,
     pub(crate) idx: usize,
     pub(crate) img: Option<Arc<decode::Img>>,
+    pub(crate) shown_stamp: Option<ahead::Stamp>,
     pub(crate) anim_pbgra: Option<Arc<decode::Img>>, // unrotated premultiplied frame of a translucent animation, for printing
     pub(crate) has_alpha: bool, // current picture had translucent pixels composited over BG
     pub(crate) note: String,
@@ -104,6 +106,7 @@ pub(crate) fn load(hwnd: HWND) {
         a.small.clear();
         a.immediate_hq = true;
         a.note = "...".into();
+        a.shown_stamp = None;
         a.files.get(a.idx).is_some()
     });
     GEN.fetch_add(1, Relaxed); // also drops a decode still running for a picture that is gone
@@ -126,11 +129,13 @@ pub(crate) fn start_decode(hwnd: HWND) {
         return; // already on its way: a second copy would arrive later and undo a turn made meanwhile
     }
     DECODING.fetch_add(1, Relaxed);
-    let h = hwnd as isize;
+    let (h, ahead) = (hwnd as isize, ahead::take(&path));
     std::thread::spawn(move || {
         decode::com_init();
-        let r = decode::decode_with_alpha(&path.to_string_lossy(), BG).map_err(|e| e.message());
-        unsafe { PostMessageW(h as HWND, WM_IMG, 0, Box::into_raw(Box::new((g, r))) as isize) };
+        let (stamp, cached) = ahead::picture(ahead, &path);
+        let r = cached.map_or_else(|| decode::decode_with_alpha(&path.to_string_lossy(), BG, decode::MAX_PIXELS).map_err(|e| e.message()), Ok);
+        let loaded: ahead::Loaded = (g, stamp, r);
+        unsafe { PostMessageW(h as HWND, WM_IMG, 0, Box::into_raw(Box::new(loaded)) as isize) };
         anim::play(h, g, &path, BG);
     });
 }
@@ -203,9 +208,9 @@ pub(crate) fn title(hwnd: HWND) {
                 let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 let size = img.as_ref().map_or(String::new(), |i| format!("  {}x{}", i.w, i.h));
                 let zoom = view(a, rc.right as f64, rc.bottom as f64).map_or(String::new(), |(z, _, _)| format!("  {} %", (z * 100.0).round()));
-                format!("{name}  ({}/{}){size}{zoom}  - {}", a.idx + 1, a.files.len(), winrust_common::t!("Просмотр фото", "Photo viewer", ar: "عارض الصور", ja: "フォト ビューアー", pt: "Visualizador de fotos", zh: "图片查看器", es: "Visor de fotos", de: "Fotoanzeige", fr: "Visionneuse de photos", tr: "Fotoğraf görüntüleyici", tw: "相片檢視器", uk: "Перегляд фото"))
+                format!("{name}  ({}/{}){size}{zoom}  - {}", a.idx + 1, a.files.len(), winrust_common::t!("Просмотр фото", "Photo viewer", ar: "عارض الصور", ja: "フォト ビューアー", pt: "Visualizador de fotos", zh: "图片查看器", es: "Visor de fotos", de: "Fotoanzeige", fr: "Visionneuse de photos", tr: "Fotoğraf görüntüleyici", tw: "相片檢視器", uk: "Перегляд фото", pl: "Przeglądarka zdjęć"))
             }
-            _ => winrust_common::t!("Просмотр фото", "Photo viewer", ar: "عارض الصور", ja: "フォト ビューアー", pt: "Visualizador de fotos", zh: "图片查看器", es: "Visor de fotos", de: "Fotoanzeige", fr: "Visionneuse de photos", tr: "Fotoğraf görüntüleyici", tw: "相片檢視器", uk: "Перегляд фото").into(),
+            _ => winrust_common::t!("Просмотр фото", "Photo viewer", ar: "عارض الصور", ja: "フォト ビューアー", pt: "Visualizador de fotos", zh: "图片查看器", es: "Visor de fotos", de: "Fotoanzeige", fr: "Visionneuse de photos", tr: "Fotoğraf görüntüleyici", tw: "相片檢視器", uk: "Перегляд фото", pl: "Przeglądarka zdjęć").into(),
         };
         if t == a.last_title {
             None
@@ -228,7 +233,7 @@ fn main() {
         let wc = WNDCLASSW { style: CS_DBLCLKS, lpfnWndProc: Some(wndproc::proc), cbClsExtra: 0, cbWndExtra: 0, hInstance: inst, hIcon: null_mut(), hCursor: LoadCursorW(null_mut(), IDC_ARROW), hbrBackground: null_mut(), lpszMenuName: null(), lpszClassName: class.as_ptr() };
         RegisterClassW(&wc);
         let p = winrust_common::place::centered(1280, 800);
-        let hwnd = CreateWindowExW(0, class.as_ptr(), wide(winrust_common::t!("Просмотр фото", "Photo viewer", ar: "عارض الصور", ja: "フォト ビューアー", pt: "Visualizador de fotos", zh: "图片查看器", es: "Visor de fotos", de: "Fotoanzeige", fr: "Visionneuse de photos", tr: "Fotoğraf görüntüleyici", tw: "相片檢視器", uk: "Перегляд фото")).as_ptr(), WS_OVERLAPPEDWINDOW, p.x, p.y, p.w, p.h, null_mut(), null_mut(), inst, null());
+        let hwnd = CreateWindowExW(0, class.as_ptr(), wide(winrust_common::t!("Просмотр фото", "Photo viewer", ar: "عارض الصور", ja: "フォト ビューアー", pt: "Visualizador de fotos", zh: "图片查看器", es: "Visor de fotos", de: "Fotoanzeige", fr: "Visionneuse de photos", tr: "Fotoğraf görüntüleyici", tw: "相片檢視器", uk: "Перегляд фото", pl: "Przeglądarka zdjęć")).as_ptr(), WS_OVERLAPPEDWINDOW, p.x, p.y, p.w, p.h, null_mut(), null_mut(), inst, null());
         if hwnd.is_null() { return; }
         winrust_common::icons::apply(hwnd, 1);
         frame::apply(hwnd);

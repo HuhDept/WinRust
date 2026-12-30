@@ -9,7 +9,7 @@ pub(super) unsafe fn on_mousemove(hwnd: HWND, lp: LPARAM) -> LRESULT {
         let mut rc: RECT = std::mem::zeroed();
         GetClientRect(hwnd, &mut rc);
         if let Some((dial, v)) = APP.with_borrow(|a| a.drag.as_ref().map(|d| (d.dial, slider_value(x, d.l, d.r)))) {
-            dial.set(v);
+            dial.set(v, true);
             stale();
             InvalidateRect(hwnd, null(), 0);
             return 0;
@@ -141,10 +141,12 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
             Some(Act::Part(i, part, r)) => overview::press(hwnd, i, part, r, x),
             Some(Act::Nav(n)) => match n {
                 sidebar::Nav::Logo => {
+                    mini::forget_back();
                     security::close_view();
                     topbar_opts::go_cards();
                     go_home(hwnd);
                 }
+                sidebar::Nav::Mini => { mini::enter(hwnd); return 0; }
                 sidebar::Nav::Search => sidebar::focus_search(hwnd),
                 sidebar::Nav::Item(i) => sidebar::open(hwnd, i),
                 sidebar::Nav::User => goto(hwnd, PAGE_KEYS.len() - 1),

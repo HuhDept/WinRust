@@ -5,7 +5,8 @@ pub use super::wallpaper_we::defview_proc;
 use std::cell::Cell;
 use windows_sys::Win32::Graphics::Gdi::{BeginPaint, EndPaint, FillRect, HDC, PAINTSTRUCT, ScreenToClient};
 
-const WPE_FAST_POLLS: u8 = 20;
+// 120 x 150 ms = 18 s: Wallpaper Engine's startup after logon often takes longer than 3 s (#3766).
+const WPE_FAST_POLLS: u8 = 120;
 
 pub unsafe fn spawn_workerw(h: HWND) {
     ensure_wpe_pair();
@@ -13,9 +14,12 @@ pub unsafe fn spawn_workerw(h: HWND) {
     if WORKERW.get() != 0 && IsWindow(WORKERW.get() as HWND) != 0 { SetTimer(h, 9, 150, None); return; }
     let mut r: RECT = std::mem::zeroed();
     GetClientRect(h, &mut r);
-    let ww = CreateWindowExW(0, w("WorkerW").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE, 0, 0, r.right, r.bottom, h, 0 as _, GetModuleHandleW(ptr::null()), ptr::null());
-    SetWindowPos(ww, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); // under the icon list
-    WORKERW.set(ww as isize);
+    // clipped to what the icon list leaves free; created hidden and shown at HWND_BOTTOM so it never flashes above icons (#3771)
+    let ww = CreateWindowExW(0, w("WorkerW").as_ptr(), ptr::null(), WS_CHILD | WS_CLIPSIBLINGS, 0, 0, r.right, r.bottom, h, 0 as _, GetModuleHandleW(ptr::null()), ptr::null());
+    if !ww.is_null() {
+        SetWindowPos(ww, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW); // under the icon list
+        WORKERW.set(ww as isize);
+    }
     SetTimer(h, 9, 150, None);
 }
 
@@ -63,11 +67,19 @@ unsafe fn web_wallpaper(child: HWND) -> bool {
     class[..len].iter().copied().eq("WPEDesktopCEFWindow".encode_utf16())
 }
 
+/// A window of another program. Directly under the desktop window such a one is a wallpaper: as on Windows 11 24H2, where the icons'
+/// DefView is a child of Progman, frame-rust puts its own next to it and not into the WorkerW.
+unsafe fn foreign(child: HWND) -> bool {
+    let mut pid = 0;
+    windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(child, &mut pid);
+    pid != 0 && pid != std::process::id()
+}
+
 unsafe fn scan_live_host(host: HWND, h: HWND, mons: &[RECT], live: &mut bool, cutouts: &mut Vec<RECT>, screens: &mut Vec<RECT>) {
-    if host.is_null() || IsWindow(host) == 0 || GetParent(host) != h { return; }
+    if host.is_null() || IsWindow(host) == 0 || (host != h && GetParent(host) != h) { return; }
     let mut child = GetWindow(host, GW_CHILD);
     while !child.is_null() {
-        if IsWindowVisible(child) != 0 {
+        if IsWindowVisible(child) != 0 && (host != h || foreign(child)) {
             *live = true;
             let mut wr: RECT = std::mem::zeroed();
             if GetWindowRect(child, &mut wr) != 0 && wr.right > wr.left && wr.bottom > wr.top {
@@ -75,14 +87,14 @@ unsafe fn scan_live_host(host: HWND, h: HWND, mons: &[RECT], live: &mut bool, cu
                 ScreenToClient(h, &mut tl); ScreenToClient(h, &mut br);
                 let cr = RECT { left: tl.x, top: tl.y, right: br.x, bottom: br.y };
                 if !mons.iter().any(|&m| desk_alpha::covers_monitor(cr, m)) { cutouts.push(cr); }
-                else if web_wallpaper(child) { screens.push(cr); }
+                else if host == h || web_wallpaper(child) { screens.push(cr); }
             }
         }
         child = GetWindow(child, GW_HWNDNEXT);
     }
 }
 
-/// Checks for visible children inside WorkerW and updates live-alpha mode + non-fullscreen widget cutouts.
+/// Checks for visible wallpapers inside WorkerW or next to it and updates live-alpha mode + non-fullscreen widget cutouts.
 pub unsafe fn check_live(h: HWND, list: HWND) {
     let (vx, vy, ..) = virt();
     let mons = super::wall::monitors(vx, vy);
@@ -108,8 +120,8 @@ pub unsafe fn check_live(h: HWND, list: HWND) {
     let ww = WORKERW.get() as HWND;
     scan_live_host(ww, h, &mons, &mut live, &mut cutouts, &mut screens);
     scan_live_host(WPE_ADOPTED.get() as HWND, h, &mons, &mut live, &mut cutouts, &mut screens);
-    // Only keep the 150ms fast-poll timer active during the short settle window after spawn_workerw;
-    // timer 7 (2s) still catches late Wallpaper Engine startups without waking the CPU at 150ms forever.
+    scan_live_host(h, h, &mons, &mut live, &mut cutouts, &mut screens);
+    // Keep the 150ms fast poll during the logon window; timer 7 (2s) catches a much later startup.
     if WPE_ADOPTED.get() != 0 {
         WPE_POLL_LEFT.set(0);
     } else if WPE_POLL_LEFT.get() > 0 {
@@ -157,6 +169,7 @@ pub unsafe fn context_menu(h: HWND, list: HWND, lp: LPARAM) {
         let mut rc = RECT { left: LVIR_LABEL as i32, ..Default::default() };
         let mut at = POINT { x: desk_sides().0 + ui::sc(12), y: desk_top() };
         if row >= 0 && put(list, LVM_GETITEMRECT, row as usize, &mut rc as *mut _ as isize) != 0 {
+            if let Some(tile) = desk_alpha::scaled_tile(row) { rc = tile; }
             at = POINT { x: rc.left, y: rc.bottom };
             ClientToScreen(list, &mut at);
         } else {
@@ -177,7 +190,11 @@ pub unsafe fn context_menu(h: HWND, list: HWND, lp: LPARAM) {
         bg_menu(h, Some(at));
     } else if let Some(name) = ST.with_borrow(|st| st.rows.get(row as usize).map(|r| r.name.clone())).filter(|n| is_special_row(n)) {
         // the namespace rows and the home folder: the Shell's own menu on the address; the bin's "properties" answers from ShellExecuteEx (#1106)
-        if let Ok(sh::MenuChoice::Custom(MENU_PROPERTIES)) = sh::show(h, &[PathBuf::from(&name)], &[], Some(at), false) { properties(&PathBuf::from(&name)); }
+        match sh::show(h, &[PathBuf::from(&name)], &[], Some(at), false) {
+            Ok(sh::MenuChoice::Custom(MENU_PROPERTIES)) => properties(&PathBuf::from(&name)),
+            Ok(sh::MenuChoice::EmptyBin) => recycle::empty_from_menu(h),
+            _ => {}
+        }
     } else {
         if put(list, LVM_GETITEMSTATE, row as usize, LVIS_SELECTED as isize) == 0 {
             let mut item = LVITEMW { stateMask: LVIS_SELECTED | LVIS_FOCUSED, ..Default::default() };
@@ -219,6 +236,7 @@ pub unsafe extern "system" fn workerw_proc(h: HWND, m: u32, wp: WPARAM, lp: LPAR
 thread_local! {
     static LIST_OFFSET: Cell<(i32, i32)> = const { Cell::new((0, 0)) };
     static CHECK_WORK_AREA: Cell<bool> = const { Cell::new(true) };
+    static LAST_WORK_AREAS: std::cell::RefCell<Vec<RECT>> = const { std::cell::RefCell::new(Vec::new()) };
     static WPE_POLL_LEFT: Cell<u8> = const { Cell::new(0) };
 }
 
@@ -238,13 +256,27 @@ fn work_bounds(areas: &[RECT], width: i32, height: i32) -> RECT {
     b
 }
 
+fn current_areas(vx: i32, vy: i32) -> Vec<RECT> {
+    let mut monitors = super::wall::monitors(vx, vy);
+    monitors.sort_by_key(|m| (m.left, m.top) != (-vx, -vy));
+    monitors.iter().map(|m| work_area(*m, (vx, vy))).collect()
+}
+
+fn same_rect(a: RECT, b: RECT) -> bool {
+    (a.left, a.top, a.right, a.bottom) == (b.left, b.top, b.right, b.bottom)
+}
+
+fn placement_matches(last: &[RECT], now: &[RECT], actual: RECT, width: i32, height: i32) -> bool {
+    last.len() == now.len() && last.iter().zip(now).all(|(&a, &b)| same_rect(a, b))
+        && same_rect(work_bounds(now, width, height), actual)
+}
+
 // Keep the bounding window and the native ListView's individual placement areas in sync.
 // A shared top inset alone cannot represent a left bar next to a bottom bar.
 pub fn place_list(list: HWND) {
     let (vx, vy, width, height) = virt();
-    let mut monitors = super::wall::monitors(vx, vy);
-    monitors.sort_by_key(|m| (m.left, m.top) != (-vx, -vy));
-    let mut areas: Vec<_> = monitors.iter().map(|m| work_area(*m, (vx, vy))).collect();
+    let mut areas = current_areas(vx, vy);
+    LAST_WORK_AREAS.with_borrow_mut(|last| last.clone_from(&areas));
     let b = work_bounds(&areas, width, height);
     LIST_OFFSET.set((b.left, b.top));
     unsafe { MoveWindow(list, b.left, b.top, b.right - b.left, b.bottom - b.top, 1) };
@@ -262,9 +294,36 @@ pub fn place_list(list: HWND) {
 pub fn work_area_changed() { CHECK_WORK_AREA.set(true); }
 
 pub fn check_work_area(list: HWND) {
-    if !CHECK_WORK_AREA.get() || list.is_null() || DRAG_FROM.get().is_some() { return; }
+    if list.is_null() || DRAG_FROM.get().is_some() || RENAMING.load(Relaxed) { return; }
+    // The bar can finish resizing after the last display notification. The grid pitch
+    // may already be correct while the native list still clips the last row of labels.
+    if !CHECK_WORK_AREA.get() {
+        let (vx, vy, width, height) = virt();
+        let areas = current_areas(vx, vy);
+        let mut r = RECT::default();
+        if areas.is_empty() || unsafe { GetWindowRect(list, &mut r) } == 0 { return; }
+        let actual = RECT { left: r.left - vx, top: r.top - vy, right: r.right - vx, bottom: r.bottom - vy };
+        if LAST_WORK_AREAS.with_borrow(|last| placement_matches(last, &areas, actual, width, height)) { return; }
+    }
     CHECK_WORK_AREA.set(false);
     super::place_desk_list(list);
+}
+
+#[test]
+fn late_bar_resize_recovers_even_if_the_grid_pitch_or_union_is_unchanged() {
+    let old = RECT { left: 0, top: 0, right: 1920, bottom: 984 };
+    let new = RECT { bottom: 1032, ..old };
+    assert!(!placement_matches(&[old], &[new], old, 1920, 1080));
+    assert!(!placement_matches(&[new], &[new], old, 1920, 1080));
+    assert!(placement_matches(&[new], &[new], new, 1920, 1080));
+    let right = RECT { left: 1920, top: 0, right: 4480, bottom: 1440 };
+    let union = RECT { left: 0, ..right };
+    assert!(!placement_matches(&[old, right], &[new, right], union, 4480, 1440));
+    assert!(placement_matches(&[new, right], &[new, right], union, 4480, 1440));
+    for moved in [RECT { top: 48, ..new }, RECT { left: 48, ..new }, RECT { right: 1872, ..new }] {
+        assert!(!placement_matches(&[new], &[moved], new, 1920, 1080));
+        assert!(placement_matches(&[moved], &[moved], moved, 1920, 1080));
+    }
 }
 
 #[test]

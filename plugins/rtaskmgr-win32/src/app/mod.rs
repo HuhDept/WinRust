@@ -11,6 +11,8 @@ use winapi::um::winuser::*;
 mod actions;
 mod clicks;
 mod columns;
+mod hscroll;
+pub(crate) use hscroll::draw_bar;
 mod keyboard;
 mod layout;
 pub mod looks;
@@ -65,6 +67,7 @@ pub enum Hit {
     Row(usize),
     Chevron(usize),
     VBar,
+    HBar,
     PerfItem(usize),
     Setting(usize),
 }
@@ -86,6 +89,11 @@ pub struct Lay {
     /// The shown columns, left to right, as indices in `columns()`; `col_x` has their borders, one more than columns.
     pub cols: Vec<usize>,
     pub col_x: Vec<i32>,
+    /// The columns' own widths in pixels, and how far the table can be scrolled sideways (`hscroll`).
+    pub col_w: Vec<i32>,
+    pub hmax: i32,
+    /// The right edge of the first column, which stays in place.
+    pub pin: i32,
     pub vbar: R,
     pub perf_list: R,
     pub perf_items: Vec<R>,
@@ -119,6 +127,9 @@ pub struct Ui {
     pub mouse: (i32, i32),
     pub scroll: f64,
     pub drag: Option<(i32, f64)>,
+    /// Sideways position of a table, and the drag of its bar: (x of the press, the position then).
+    pub hscroll: f64,
+    pub hdrag: Option<(i32, f64)>,
     pub perf_sel: PerfKind,
     pub toast: Option<(String, Instant)>,
     pub tip: Option<(String, (i32, i32))>,
@@ -269,14 +280,14 @@ pub fn col_width(cfg: &store::Settings, page: Page, i: usize, default: f64) -> f
 
 pub(super) fn page_buttons(p: Page) -> Vec<(Btn, &'static str, char)> {
     match p {
-        Page::Processes => vec![(Btn::RunTask, t!("Запустить новую задачу", "Run new task", ar: "تشغيل مهمة جديدة", ja: "新しいタスクの実行", pt: "Executar nova tarefa", zh: "运行新任务", es: "Ejecutar nueva tarea", de: "Neuen Task ausführen", fr: "Exécuter une nouvelle tâche", tr: "Yeni görev çalıştır", tw: "執行新工作", uk: "Запустити нове завдання"), '\u{E710}'), (Btn::EndTask, t!("Снять задачу", "End task", ar: "إنهاء المهمة", ja: "タスクの終了", pt: "Finalizar tarefa", zh: "结束任务", es: "Finalizar tarea", de: "Task beenden", fr: "Terminer la tâche", tr: "Görevi sonlandır", tw: "結束工作", uk: "Зняти завдання"), '\u{E711}'), (Btn::Efficiency, t!("Режим эффективности", "Efficiency mode", ar: "وضع الكفاءة", ja: "効率モード", pt: "Modo de eficiência", zh: "能效模式", es: "Modo de eficiencia", de: "Effizienzmodus", fr: "Mode d’efficacité", tr: "Verimlilik modu", tw: "效率模式", uk: "Режим ефективності"), '\u{E945}'), (Btn::More, "", '\u{E712}')],
-        Page::Users => vec![(Btn::EndTask, t!("Снять задачу", "End task", ar: "إنهاء المهمة", ja: "タスクの終了", pt: "Finalizar tarefa", zh: "结束任务", es: "Finalizar tarea", de: "Task beenden", fr: "Terminer la tâche", tr: "Görevi sonlandır", tw: "結束工作", uk: "Зняти завдання"), '\u{E711}'), (Btn::More, "", '\u{E712}')],
-        Page::Details => vec![(Btn::RunTask, t!("Запустить новую задачу", "Run new task", ar: "تشغيل مهمة جديدة", ja: "新しいタスクの実行", pt: "Executar nova tarefa", zh: "运行新任务", es: "Ejecutar nueva tarea", de: "Neuen Task ausführen", fr: "Exécuter une nouvelle tâche", tr: "Yeni görev çalıştır", tw: "執行新工作", uk: "Запустити нове завдання"), '\u{E710}'), (Btn::EndTask, t!("Снять задачу", "End task", ar: "إنهاء المهمة", ja: "タスクの終了", pt: "Finalizar tarefa", zh: "结束任务", es: "Finalizar tarea", de: "Task beenden", fr: "Terminer la tâche", tr: "Görevi sonlandır", tw: "結束工作", uk: "Зняти завдання"), '\u{E711}'), (Btn::More, "", '\u{E712}')],
-        Page::Services => vec![(Btn::SvcStart, t!("Запустить", "Start", ar: "ابدأ", ja: "開始", pt: "Iniciar", zh: "启动", es: "Iniciar", de: "Starten", fr: "Démarrer", tr: "Başlat", tw: "啟動", uk: "Запустити"), '\u{E768}'), (Btn::SvcStop, t!("Остановить", "Stop", ar: "إيقاف", ja: "停止", pt: "Parar", zh: "停止", es: "Detener", de: "Beenden", fr: "Arrêter", tr: "Durdur", tw: "停止", uk: "Зупинити"), '\u{E71A}'), (Btn::More, "", '\u{E712}')],
-        Page::Startup => vec![(Btn::StartEnable, t!("Включить", "Enable", ar: "تمكين", ja: "有効にする", pt: "Ativar", zh: "启用", es: "Habilitar", de: "Aktivieren", fr: "Activer", tr: "Etkinleştir", tw: "啟用", uk: "Увімкнути"), '\u{E73E}'), (Btn::StartDisable, t!("Отключить", "Disable", ar: "تعطيل", ja: "無効にする", pt: "Desativar", zh: "禁用", es: "Deshabilitar", de: "Deaktivieren", fr: "Désactiver", tr: "Devre dışı bırak", tw: "停用", uk: "Вимкнути"), '\u{E711}'), (Btn::More, "", '\u{E712}')],
-        Page::Rules => vec![(Btn::RuleDelete, t!("Удалить правило", "Delete rule", ar: "حذف القاعدة", ja: "ルールを削除", pt: "Excluir regra", zh: "删除规则", es: "Eliminar regla", de: "Regel löschen", fr: "Supprimer la règle", tr: "Kuralı sil", tw: "刪除規則", uk: "Видалити правило"), '\u{E74D}'), (Btn::More, "", '\u{E712}')],
+        Page::Processes => vec![(Btn::RunTask, t!("Запустить новую задачу", "Run new task", ar: "تشغيل مهمة جديدة", ja: "新しいタスクの実行", pt: "Executar nova tarefa", zh: "运行新任务", es: "Ejecutar nueva tarea", de: "Neuen Task ausführen", fr: "Exécuter une nouvelle tâche", tr: "Yeni görev çalıştır", tw: "執行新工作", uk: "Запустити нове завдання", pl: "Uruchom nowe zadanie"), '\u{E710}'), (Btn::EndTask, t!("Снять задачу", "End task", ar: "إنهاء المهمة", ja: "タスクの終了", pt: "Finalizar tarefa", zh: "结束任务", es: "Finalizar tarea", de: "Task beenden", fr: "Terminer la tâche", tr: "Görevi sonlandır", tw: "結束工作", uk: "Зняти завдання", pl: "Zakończ zadanie"), '\u{E711}'), (Btn::Efficiency, t!("Режим эффективности", "Efficiency mode", ar: "وضع الكفاءة", ja: "効率モード", pt: "Modo de eficiência", zh: "能效模式", es: "Modo de eficiencia", de: "Effizienzmodus", fr: "Mode d’efficacité", tr: "Verimlilik modu", tw: "效率模式", uk: "Режим ефективності", pl: "Tryb wydajności"), '\u{E945}'), (Btn::More, "", '\u{E712}')],
+        Page::Users => vec![(Btn::EndTask, t!("Снять задачу", "End task", ar: "إنهاء المهمة", ja: "タスクの終了", pt: "Finalizar tarefa", zh: "结束任务", es: "Finalizar tarea", de: "Task beenden", fr: "Terminer la tâche", tr: "Görevi sonlandır", tw: "結束工作", uk: "Зняти завдання", pl: "Zakończ zadanie"), '\u{E711}'), (Btn::More, "", '\u{E712}')],
+        Page::Details => vec![(Btn::RunTask, t!("Запустить новую задачу", "Run new task", ar: "تشغيل مهمة جديدة", ja: "新しいタスクの実行", pt: "Executar nova tarefa", zh: "运行新任务", es: "Ejecutar nueva tarea", de: "Neuen Task ausführen", fr: "Exécuter une nouvelle tâche", tr: "Yeni görev çalıştır", tw: "執行新工作", uk: "Запустити нове завдання", pl: "Uruchom nowe zadanie"), '\u{E710}'), (Btn::EndTask, t!("Снять задачу", "End task", ar: "إنهاء المهمة", ja: "タスクの終了", pt: "Finalizar tarefa", zh: "结束任务", es: "Finalizar tarea", de: "Task beenden", fr: "Terminer la tâche", tr: "Görevi sonlandır", tw: "結束工作", uk: "Зняти завдання", pl: "Zakończ zadanie"), '\u{E711}'), (Btn::More, "", '\u{E712}')],
+        Page::Services => vec![(Btn::SvcStart, t!("Запустить", "Start", ar: "ابدأ", ja: "開始", pt: "Iniciar", zh: "启动", es: "Iniciar", de: "Starten", fr: "Démarrer", tr: "Başlat", tw: "啟動", uk: "Запустити", pl: "Uruchom"), '\u{E768}'), (Btn::SvcStop, t!("Остановить", "Stop", ar: "إيقاف", ja: "停止", pt: "Parar", zh: "停止", es: "Detener", de: "Beenden", fr: "Arrêter", tr: "Durdur", tw: "停止", uk: "Зупинити", pl: "Zatrzymaj"), '\u{E71A}'), (Btn::More, "", '\u{E712}')],
+        Page::Startup => vec![(Btn::StartEnable, t!("Включить", "Enable", ar: "تمكين", ja: "有効にする", pt: "Ativar", zh: "启用", es: "Habilitar", de: "Aktivieren", fr: "Activer", tr: "Etkinleştir", tw: "啟用", uk: "Увімкнути", pl: "Włącz"), '\u{E73E}'), (Btn::StartDisable, t!("Отключить", "Disable", ar: "تعطيل", ja: "無効にする", pt: "Desativar", zh: "禁用", es: "Deshabilitar", de: "Deaktivieren", fr: "Désactiver", tr: "Devre dışı bırak", tw: "停用", uk: "Вимкнути", pl: "Wyłącz"), '\u{E711}'), (Btn::More, "", '\u{E712}')],
+        Page::Rules => vec![(Btn::RuleDelete, t!("Удалить правило", "Delete rule", ar: "حذف القاعدة", ja: "ルールを削除", pt: "Excluir regra", zh: "删除规则", es: "Eliminar regla", de: "Regel löschen", fr: "Supprimer la règle", tr: "Kuralı sil", tw: "刪除規則", uk: "Видалити правило", pl: "Usuń regułę"), '\u{E74D}'), (Btn::More, "", '\u{E712}')],
         Page::History => vec![(Btn::More, "", '\u{E712}')],
-        Page::Boost => vec![(Btn::BoostOn, t!("Включить", "Enable", ar: "تمكين", ja: "有効にする", pt: "Ativar", zh: "启用", es: "Habilitar", de: "Aktivieren", fr: "Activer", tr: "Etkinleştir", tw: "啟用", uk: "Увімкнути"), '\u{E73E}'), (Btn::BoostOff, t!("Выключить", "Disable", ar: "تعطيل", ja: "無効にする", pt: "Desativar", zh: "禁用", es: "Deshabilitar", de: "Deaktivieren", fr: "Désactiver", tr: "Devre dışı bırak", tw: "停用", uk: "Вимкнути"), '\u{E711}')],
+        Page::Boost => vec![(Btn::BoostOn, t!("Включить", "Enable", ar: "تمكين", ja: "有効にする", pt: "Ativar", zh: "启用", es: "Habilitar", de: "Aktivieren", fr: "Activer", tr: "Etkinleştir", tw: "啟用", uk: "Увімкнути", pl: "Włącz"), '\u{E73E}'), (Btn::BoostOff, t!("Выключить", "Disable", ar: "تعطيل", ja: "無効にする", pt: "Desativar", zh: "禁用", es: "Deshabilitar", de: "Deaktivieren", fr: "Désactiver", tr: "Devre dışı bırak", tw: "停用", uk: "Вимкнути", pl: "Wyłącz"), '\u{E711}')],
         _ => vec![],
     }
 }

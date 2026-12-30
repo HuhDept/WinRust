@@ -132,6 +132,36 @@ pub(super) fn match_window_mgmt_hook(table: &i18n::shortcuts::Table, cur: u32, v
     None
 }
 
+/// Default Win+Q closes the foreground window, but yields to any other global action the user explicitly bound
+/// to that chord (e.g. `search.win_s = Win+Q`): the launcher skips Win global hotkeys while the bar runs, so
+/// shadowing it here would silently retarget the user's configured search. An explicit close remap wins on its chord.
+pub(super) fn matches_close_foreground(table: &sc::Table, cur: u32, vk: u32) -> bool {
+    let configured = table[Action::BarCloseWindow as usize];
+    configured.matches(cur, vk)
+        && (configured != Action::BarCloseWindow.default()
+            || !sc::ALL.iter().any(|&a| a != Action::BarCloseWindow && a.global()
+                && table[a as usize] != a.default() && table[a as usize].matches(cur, vk)))
+}
+
+/// `TaskmgrToggle` (default Ctrl+Alt+T) or the system `Ctrl+Shift+Esc` chord while `rtaskmgr-win32` is installed.
+/// Default `TaskmgrToggle` yields to any other global action explicitly bound to the same chord, and `Ctrl+Shift+Esc`
+/// yields to any global action bound to it (mirroring `ctrl_esc_start`).
+pub(super) fn matches_taskmgr_hook(table: &sc::Table, cur: u32, vk: u32, installed: bool) -> bool {
+    if !installed {
+        return false;
+    }
+    let configured = table[Action::TaskmgrToggle as usize];
+    if configured.matches(cur, vk) {
+        return configured != Action::TaskmgrToggle.default()
+            || !sc::ALL.iter().any(|&a| {
+                a != Action::TaskmgrToggle && a.global() && table[a as usize] != a.default() && table[a as usize].matches(cur, vk)
+            });
+    }
+    cur == sc::MOD_CONTROL | sc::MOD_SHIFT
+        && vk == VK_ESCAPE as u32
+        && !sc::ALL.iter().any(|&a| a.global() && table[a as usize].matches(cur, vk))
+}
+
 pub(super) fn matches_win_q_fallback(table: &i18n::shortcuts::Table, cur: u32, vk: u32) -> bool {
     use i18n::shortcuts::{self as sc, Action};
     vk == 0x51
@@ -193,7 +223,18 @@ pub(super) fn held_after(held: u32, vk: u32, down: bool) -> u32 {
 
 /// The Alt keys Windows still holds down although their release already went by.
 pub(super) fn stuck_alt(seen: u8, system: u8) -> u8 {
-    system & !seen
+    let mut stuck = system & !seen;
+    if seen != 0 { stuck &= !4; }
+    stuck
+}
+
+/// System Alt state as recovery bits: LAlt (1), RAlt (2), and generic `VK_MENU` (4) when neither L/R key reports
+/// down. Windows keeps the generic `VK_MENU` state set by injected Alt-down apart from L/R; an L/R release or
+/// L/R-only recovery never clears it, so a game that exits fullscreen mid-injection leaves every key Alt+key (#4387).
+/// Windows can set generic `VK_MENU` just before L/R for a real press, so bit 4 is only reported when L/R are up.
+pub(super) fn alt_system_bits(lmenu_down: bool, rmenu_down: bool, generic_down: bool) -> u8 {
+    let lr = lmenu_down as u8 | (rmenu_down as u8) << 1;
+    lr | ((generic_down && lr == 0) as u8) << 2
 }
 
 /// Tracks LAlt (1) and RAlt (2) from events the hook sees.
@@ -202,11 +243,86 @@ pub(super) fn alt_down_after(seen: u8, vk: u32, down: bool) -> u8 {
     if down { seen | bit } else { seen & !bit }
 }
 
+/// Stuck Win keys to release on a non-Win key-down or foreground switch, skipping remote desktop sessions.
+pub(super) fn win_recovery_mask(seen: u8, system: u8, remote_fg: bool) -> u8 {
+    if remote_fg { return 0; }
+    super::synth::stuck_win(seen, system)
+}
+
 /// Stuck Alt keys to release on a non-Alt key-down, skipping AltGr (`Ctrl+RAlt`), remote desktop, and active Alt+Tab.
+/// Generic `VK_MENU` (4) is also masked under Ctrl: Windows may set it just before RAlt for a real AltGr chord.
 pub(super) fn alt_recovery_mask(seen: u8, system: u8, ctrl_down: bool, remote_fg: bool, switching: bool) -> u8 {
     if remote_fg || switching { return 0; }
     let stuck = stuck_alt(seen, system);
-    if ctrl_down { stuck & !2 } else { stuck }
+    if ctrl_down { stuck & !(2 | 4) } else { stuck }
+}
+
+/// `(vk, extended)` releases for the bits `alt_recovery_mask` returns: LAlt (1), RAlt (2), generic Alt (4).
+pub(super) fn alt_release_targets(stuck: u8) -> impl Iterator<Item = (u16, bool)> {
+    [(1, VK_LMENU, false), (2, VK_RMENU, true), (4, VK_MENU, false)]
+        .into_iter()
+        .filter_map(move |(bit, vk, ext)| (stuck & bit != 0).then_some((vk, ext)))
+}
+
+/// The lock keys: the system toggles them on the press itself, so a key the hook eats never reaches the
+/// toggle (no Caps/Num/Scroll Lock state, LED included, #2936). The generic swallow paths must let them
+/// through; an explicit configured shortcut on one still goes through `handle_shortcuts`.
+pub(super) fn is_lock_key(vk: u32) -> bool {
+    matches!(vk as u16, VK_CAPITAL | VK_NUMLOCK | VK_SCROLL)
+}
+
+/// Only swallow a key-down during stuck-modifier recovery when a synthetic release was actually queued and the key
+/// itself is neither a modifier nor a lock key (eating a modifier desyncs its own tracked state, eating a lock
+/// key loses the toggle; eating when blocked freezes input).
+pub(super) fn should_swallow_on_recovery(queued: bool, vk: u32) -> bool {
+    queued && !sc::is_modifier_vk(vk) && !is_lock_key(vk)
+}
+
+/// Swallow a fresh `Win` down when `SendInput` is blocked and Explorer is running (so stock Start cannot be
+/// masked), unless Windows already considers that `Win` key stuck down (#3152). When Explorer is absent (#3941),
+/// never swallow `Win` so third-party `Win+` shortcuts (e.g. PowerToys `Win+Ctrl+T`) keep seeing the real key.
+pub(super) fn should_swallow_win_down(blocked: bool, sys_down: bool, explorer_up: bool) -> bool {
+    explorer_up && blocked && !sys_down
+}
+
+/// Whether a lone `Win` release opens our Start menu: when `[0xE8, Win-up]` was queued to suppress Explorer's Start,
+/// or whenever Explorer is absent (no stock Start can double-open even if `SendInput` is blocked, #3941).
+pub(super) fn should_open_start_on_win_up(queued: bool, explorer_up: bool) -> bool {
+    queued || !explorer_up
+}
+
+/// Synthetic mask events that mark `Win` as used by a chord (`0xE8` key-down used by Windows/WinRust, or `0xFF`
+/// key-up/down injected by third-party hooks such as PowerToys and AutoHotkey, #3941).
+pub(super) fn is_win_mask_vk(vk: u32, down: bool) -> bool {
+    (vk == 0xE8 && down) || vk == 0xFF
+}
+
+/// True when a `Win+<key>` chord requested `0xE8` masking during this `Win` hold and `kb-synth` has not confirmed it yet.
+pub(super) fn chord_needs_masked_release(chord_needs_e8: bool, session: u64, masked_session: u64) -> bool {
+    chord_needs_e8 && session != 0 && masked_session != session
+}
+
+/// Tracks consecutive `RecoverRelease` attempts where `SendInput` returned success yet the key stayed logically down
+/// (UIPI or kernel anti-cheat silent drop): two consecutive drops trip `SENDINPUT_BLOCKED` so recovery never loops.
+pub(super) fn drop_streak_blocks(still_stuck: bool, streak: u8) -> (u8, bool) {
+    if !still_stuck { return (0, false); }
+    let next = streak.saturating_add(1);
+    (next, next >= 2)
+}
+
+/// Windows UIPI blocks `SendInput` to higher-integrity targets and to UIAccess targets at the same integrity level.
+pub(super) fn uipi_blocks_send_input(my_il: u32, my_uiaccess: bool, fg_il: u32, fg_uiaccess: bool) -> bool {
+    fg_il > my_il || (fg_il == my_il && fg_uiaccess && !my_uiaccess)
+}
+
+#[test]
+fn lock_keys_are_the_three_toggles_only() {
+    for vk in [VK_CAPITAL, VK_NUMLOCK, VK_SCROLL] {
+        assert!(is_lock_key(vk as u32), "vk {vk:#x}");
+    }
+    for vk in [b'A' as u16, VK_F1, VK_LWIN, VK_CAPITAL + 1, VK_SCROLL + 1] {
+        assert!(!is_lock_key(vk as u32), "vk {vk:#x}");
+    }
 }
 
 #[test]

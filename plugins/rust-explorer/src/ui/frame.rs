@@ -8,7 +8,7 @@ use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAK, DwmSetWindowAttribute};
 pub fn dark_title(h: HWND) {
     unsafe {
         let set = |attr: u32, v: i32| { DwmSetWindowAttribute(h, attr, &v as *const _ as _, 4); };
-        set(20, !winrust_common::style::style().light() as i32); // immersive dark mode, except on the light style
+        winrust_common::style::set_dark_title_bar(h, !winrust_common::style::style().light()); // immersive dark mode, except on the light style
         set(33, if winrust_common::style::style().square() { 1 } else { 2 }); // round corners, square in the terminal and tiling styles
         set(35, pal().bg as i32); // caption
         set(36, pal().text as i32); // caption text
@@ -26,6 +26,24 @@ pub fn show_painted(h: HWND, show: impl FnOnce()) {
         show();
         RedrawWindow(h, ptr::null(), ptr::null_mut(), RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW);
         cloak(0);
+    }
+}
+
+/// While it lives nothing of window `h` is painted; then all of it at once. Opening a folder moves, shows and refills several
+/// child windows, and each step was seen on its own.
+pub(crate) struct Frozen(HWND);
+
+/// None for a window that is not on screen: the message that ends the freeze would show it.
+pub(crate) fn freeze(h: HWND) -> Option<Frozen> {
+    unsafe { (IsWindowVisible(h) != 0).then(|| { SendMessageW(h, WM_SETREDRAW, 0, 0); Frozen(h) }) }
+}
+
+impl Drop for Frozen {
+    fn drop(&mut self) {
+        unsafe {
+            SendMessageW(self.0, WM_SETREDRAW, 1, 0);
+            RedrawWindow(self.0, ptr::null(), ptr::null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+        }
     }
 }
 
@@ -51,6 +69,8 @@ pub unsafe fn restyle(h: HWND) {
     let (list, glist, edit) = ST.with_borrow(|s| (s.main_list, s.glist, s.edit));
     if list.is_null() { EnumChildWindows(h, Some(each), 0); } // Recycle Bin owns its controls
     else {
+        let _gm = overlays::layout_guard(list);
+        let _gg = overlays::layout_guard(glist);
         style_browser_list(list, edit);
         measure_columns(list, false);
         if ST.with_borrow(|s| s.thumbs && !s.grouped_icons) { if !viewmode::list() { thumb_spacing(list); } InvalidateRect(list, ptr::null(), 1); }
@@ -60,6 +80,7 @@ pub unsafe fn restyle(h: HWND) {
             resize_group_images();
             if ST.with_borrow(|s| s.grouped_icons) { thumb_spacing(glist); fit_group_metrics(glist); InvalidateRect(glist, ptr::null(), 0); }
         }
+        invalidate_heading_cache();
     }
     for f in [a, b].into_iter().filter(|&f| f != 0) {
         DeleteObject(f as HGDIOBJ);
@@ -95,7 +116,8 @@ pub(crate) fn style_list_with_font(list: HWND, body: isize) {
         SetWindowTheme(hdr, w(if light { "ItemsView" } else { "DarkMode_ItemsView" }).as_ptr(), ptr::null());
         for (m, c) in [(LVM_SETBKCOLOR, listbg()), (LVM_SETTEXTBKCOLOR, listbg()), (LVM_SETTEXTCOLOR, pal().text)] { SendMessageW(list, m, 0, c as isize); }
         SendMessageW(list, WM_SETFONT, body as usize, 1);
-        row_height(list, SendMessageW(list, LVM_GETVIEW, 0, 0) == LV_VIEW_DETAILS as isize);
+        let details = SendMessageW(list, LVM_GETVIEW, 0, 0) == LV_VIEW_DETAILS as isize;
+        if details { crate::navigate::repitch_details(list); } else { row_height(list, false); }
         SetWindowSubclass(list, Some(list_sub), 1, 0); // paints the column header (the theme alone leaves it dim)
     }
 }

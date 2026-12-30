@@ -1,6 +1,6 @@
 // Alt+Space opens a search card; results come from the `rs --serve` services (one pipe per drive).
-// Type to search, Up/Down (or mouse) to pick, Enter to open, Ctrl+Enter to show in Explorer,
-// Ctrl+Shift+C to copy the path, Esc to close.
+// Type to search, Up/Down or Ctrl+K/Ctrl+J (configurable) to pick, Enter to open, Shift+Enter for the
+// context menu, Ctrl+Enter to show in Explorer, Ctrl+Shift+C to copy the path, Esc to close.
 // `rs-launcher --autostart` registers it to start at logon.
 //
 // Everything is drawn by hand into one back buffer (GDI+ for the anti-aliased shapes, GDI for ClearType
@@ -10,6 +10,9 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 #[path = "../../common.rs"]
 mod common;
+#[path = "../../coverage.rs"]
+mod coverage;
+mod drives;
 #[path = "../../regsweep.rs"]
 mod regsweep;
 #[path = "../../run.rs"]
@@ -22,6 +25,10 @@ mod script;
 mod signed;
 #[path = "../../store_win.rs"]
 mod store_win;
+#[path = "../../store_scroll.rs"]
+mod store_scroll;
+#[path = "../../store_input.rs"]
+mod store_input;
 #[path = "../../issue_win.rs"]
 mod issue_win;
 #[path = "../../apps_win.rs"]
@@ -71,9 +78,11 @@ mod format;
 mod hotkeys;
 mod ime;
 mod input;
+mod keys;
 mod launch;
 mod lifecycle;
 mod menu;
+mod menu_anim;
 mod mods;
 mod purge;
 mod render;
@@ -84,6 +93,7 @@ use format::*;
 use hotkeys::*;
 use ime::*;
 use input::*;
+use keys::*;
 use launch::*;
 use lifecycle::*;
 use menu::*;
@@ -93,38 +103,6 @@ use render::*;
 use render_purge::*;
 use state::*;
 use wndproc::*;
-
-fn kill_search_host() {
-    winrust_common::proc::pids("SearchHost.exe").into_iter().for_each(winrust_common::proc::kill);
-}
-
-/// Ends SearchHost the moment it opens a window (a WinEvent, no polling: a process snapshot costs ~9 ms, every 2 s that was
-/// the launcher's whole idle CPU). A full look every 30 s catches one that never makes a window.
-fn search_host_guard() {
-    use windows_sys::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
-    unsafe extern "system" fn created(_: HWINEVENTHOOK, _: u32, w: HWND, id: i32, child: i32, _: u32, _: u32) {
-        thread_local! { static LAST: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; } // one app opens many windows in a row
-        let mut pid = 0u32;
-        if id != 0 || child != 0 || unsafe { GetWindowThreadProcessId(w, &mut pid) } == 0 || pid == 0 || LAST.replace(pid) == pid {
-            return;
-        }
-        if winrust_common::proc::exe_name(pid).is_some_and(|n| n.eq_ignore_ascii_case("SearchHost.exe")) {
-            winrust_common::proc::kill(pid);
-        }
-    }
-    kill_search_host();
-    unsafe {
-        // EVENT_OBJECT_CREATE, out of context (delivered in this thread's GetMessageW), not for our own windows
-        SetWinEventHook(0x8000, 0x8000, null_mut(), Some(created), 0, 0, 0x0002);
-        SetTimer(null_mut(), 0, 30_000, None);
-        let mut m: MSG = zeroed();
-        while winrust_common::msg::next(&mut m) {
-            if m.message == WM_TIMER {
-                kill_search_host();
-            }
-        }
-    }
-}
 
 fn main() {
     if winrust_common::extract::serve_filter() {
@@ -169,9 +147,10 @@ fn main() {
             lpszMenuName: null(),
             lpszClassName: cls.as_ptr(),
         });
+        if !FindWindowW(cls.as_ptr(), null()).is_null() { return; } // already running
         let main = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, cls.as_ptr(), wide(launcher_title()).as_ptr(), WS_POPUP, 0, 0, 10, 10, null_mut(), null_mut(), hi, null());
         if main.is_null() {
-            let msg = wide(&winrust_common::tf!("cannot create window (error {})", "cannot create window (error {})", ar: "تعذر إنشاء النافذة (الخطأ {})", zh: "无法创建搜索窗口（错误代码 {}）", es: "no se puede crear la ventana (error {})", tw: "無法建立視窗（錯誤 {}）", uk: "не вдалося створити вікно (помилка {})", fr: "impossible de créer la fenêtre (erreur {})", de: "Fenster kann nicht erstellt werden (Fehler {})", tr: "pencere oluşturulamadı (hata {})", GetLastError()));
+            let msg = wide(&winrust_common::tf!("cannot create window (error {})", "cannot create window (error {})", ar: "تعذر إنشاء النافذة (الخطأ {})", zh: "无法创建搜索窗口（错误代码 {}）", es: "no se puede crear la ventana (error {})", tw: "無法建立視窗（錯誤 {}）", uk: "не вдалося створити вікно (помилка {})", fr: "impossible de créer la fenêtre (erreur {})", de: "Fenster kann nicht erstellt werden (Fehler {})", tr: "pencere oluşturulamadı (hata {})", pl: "nie można utworzyć okna (błąd {})", GetLastError()));
             MessageBoxW(null_mut(), msg.as_ptr(), wide(launcher_title()).as_ptr(), MB_ICONERROR);
             return;
         }
@@ -183,19 +162,14 @@ fn main() {
         apply_style(main);
 
         if sync_hotkeys(main, true) == Some(false) {
-            let key = winrust_common::shortcuts::get(winrust_common::shortcuts::Action::SearchOpen).display();
-            let text = winrust_common::tf!("{} занят (запускатель уже работает?)", "{} is taken (is the launcher already running?)", ar: "{} مستخدم (هل المشغّل يعمل بالفعل؟)", ja: "{} は使用中です（ランチャーが既に実行中では？）", pt: "{} está em uso (o iniciador já está em execução?)", zh: "{} 已被占用（启动器是否已在运行？）", es: "{} está ocupado (¿el iniciador ya está en ejecución?)", tw: "{} 已被佔用（啟動器是否已在執行中？）", uk: "{} зайнято (запускач уже працює?)", fr: "{} est déjà pris (le lanceur est-il déjà ouvert ?)", de: "{} ist belegt (läuft der Starter bereits?)", tr: "{} kullanımda (başlatıcı zaten çalışıyor mu?)", key);
-            MessageBoxW(null_mut(), wide(&text).as_ptr(), wide(launcher_title()).as_ptr(), MB_ICONERROR);
-            return;
+            // the bar's search button, Win+R and the mods still need this process; the key is taken over once it is free
+            warn_key_taken();
         }
         load_mods(main);
         run_startups(&st(|s| s.mods.clone()));
-        // SearchHost is started by svchost as a packaged app, which ignores the IFEO block the installer sets: end it whenever it appears.
-        // Only when the installer's block is present (an uninstalled / unblocked setup must get its search back).
-        let blocked = winrust_common::reg::exists(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\SearchHost.exe", Some("Debugger"));
-        if blocked {
-            std::thread::spawn(search_host_guard);
-        }
+        // Unified shell/search guard: shares a named mutex with topbar so only one WinEvent hook and 30 s sweep runs.
+        // Watches IFEO changes and KeepWindowsSearch live, and targets the build-appropriate Search host process.
+        std::thread::spawn(winrust_common::shell_block::guard_loop);
         let mut msg: MSG = zeroed();
         while winrust_common::msg::next(&mut msg) {
             TranslateMessage(&msg);

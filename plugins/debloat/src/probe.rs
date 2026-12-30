@@ -4,18 +4,30 @@ use std::{
     fs,
     io,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Output},
 };
 use winrust_common::{reg, t};
 
-pub(crate) fn run(prog: &str, args: &[&str]) -> (bool, String) {
-    match Command::new(winrust_common::launch::system_program(prog)).args(args).env("PSModulePath", winrust_common::launch::system_modules()).output() {
+pub(crate) fn output(prog: &str, args: &[&str]) -> io::Result<Output> {
+    Command::new(winrust_common::launch::system_program(prog)).args(args).env("PSModulePath", winrust_common::launch::system_modules()).output()
+}
+
+pub(crate) fn summary(result: &io::Result<Output>) -> (bool, String) {
+    match result {
         Ok(o) => (o.status.success(), String::from_utf8_lossy(&o.stdout).into_owned()),
         Err(e) => (false, e.to_string()),
     }
 }
 
+pub(crate) fn run(prog: &str, args: &[&str]) -> (bool, String) {
+    summary(&output(prog, args))
+}
+
 pub(crate) fn ps(script: &str) -> (bool, String) {
+    ps_with(script, run)
+}
+
+pub(crate) fn ps_with(script: &str, run: impl FnOnce(&str, &[&str]) -> (bool, String)) -> (bool, String) {
     // -ErrorAction does not cover a missing cmdlet: without this the script goes on and exits 0
     let script = format!("$ErrorActionPreference='Stop'; {script}");
     run("powershell.exe", &["-NoProfile", "-NonInteractive", "-Command", &script])
@@ -80,6 +92,10 @@ pub(crate) fn tasks(list: &[&str]) -> Vec<String> {
 
 /// The task's own Enabled flag (inside <Settings>; triggers carry their own flags).
 pub(crate) fn task_enabled(name: &str) -> Option<bool> {
+    task_enabled_with(name, run)
+}
+
+pub(crate) fn task_enabled_with(name: &str, run: impl FnOnce(&str, &[&str]) -> (bool, String)) -> Option<bool> {
     let (ok, xml) = run("schtasks.exe", &["/query", "/tn", name, "/xml"]);
     if !ok {
         return None;
@@ -138,7 +154,7 @@ pub(crate) fn parse_vdf_paths(vdf: &str) -> Vec<String> {
 pub(crate) fn defender_exclusions() -> Result<Vec<String>, String> {
     let (ok, out) = ps("$p=Get-MpPreference -ErrorAction Stop; $p.ExclusionPath; $p.ExclusionProcess");
     if !ok {
-        return Err(t!("Microsoft Defender здесь не активен (другой антивирус?): исключать нечего", "Microsoft Defender is not active here (another antivirus?): nothing to exclude", ar: "Microsoft Defender غير نشط هنا (مضاد فيروسات آخر؟): لا شيء لاستثنائه", ja: "ここでは Microsoft Defender が動作していません (別のウイルス対策ソフト?)。除外するものはありません", pt: "O Microsoft Defender não está ativo aqui (outro antivírus?): nada a excluir", zh: "此处 Microsoft Defender 未启用（装了其他杀毒软件？）：没有可添加的排除项", es: "Microsoft Defender no está activo aquí (¿otro antivirus?): no hay nada que excluir", de: "Microsoft Defender ist hier nicht aktiv (anderes Antivirenprogramm?): nichts auszuschließen", fr: "Microsoft Defender n’est pas actif ici (un autre antivirus ?) : rien à exclure", tr: "Microsoft Defender burada etkin değil (başka antivirüs mü var?): istisna eklenecek bir şey yok", tw: "Microsoft Defender 在此未啟用（是否安裝了其他防毒軟體？）：無項目可排除", uk: "Microsoft Defender тут не активний (інший антивірус?): виключати нічого").into());
+        return Err(t!("Microsoft Defender здесь не активен (другой антивирус?): исключать нечего", "Microsoft Defender is not active here (another antivirus?): nothing to exclude", ar: "Microsoft Defender غير نشط هنا (مضاد فيروسات آخر؟): لا شيء لاستثنائه", ja: "ここでは Microsoft Defender が動作していません (別のウイルス対策ソフト?)。除外するものはありません", pt: "O Microsoft Defender não está ativo aqui (outro antivírus?): nada a excluir", zh: "此处 Microsoft Defender 未启用（装了其他杀毒软件？）：没有可添加的排除项", es: "Microsoft Defender no está activo aquí (¿otro antivirus?): no hay nada que excluir", de: "Microsoft Defender ist hier nicht aktiv (anderes Antivirenprogramm?): nichts auszuschließen", fr: "Microsoft Defender n’est pas actif ici (un autre antivirus ?) : rien à exclure", tr: "Microsoft Defender burada etkin değil (başka antivirüs mü var?): istisna eklenecek bir şey yok", tw: "Microsoft Defender 在此未啟用（是否安裝了其他防毒軟體？）：無項目可排除", uk: "Microsoft Defender тут не активний (інший антивірус?): виключати нічого", pl: "Microsoft Defender nie jest tu aktywny (inny antywirus?): nie ma czego wykluczać").into());
     }
     Ok(out.lines().map(|l| l.trim().to_lowercase()).filter(|l| !l.is_empty()).collect())
 }

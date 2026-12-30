@@ -31,6 +31,13 @@ pub(crate) fn main_icon_bounds(client: RECT, along: i32) -> RECT {
     RECT { left, top, right: left + size, bottom: top + size }
 }
 
+pub(crate) fn slot_bounds(client: RECT, start: i32, slot: usize, grid: Option<Rows>) -> RECT {
+    match grid {
+        Some(g) => g.icon(start, slot, sc(tray_px())),
+        None => main_icon_bounds(client, start + sc(24) * slot as i32),
+    }
+}
+
 pub(crate) fn overflow_icon_bounds(slot: usize, cols: usize) -> RECT {
     let size = fly_px(tray_px());
     let left = fly_px(8) + (slot % cols) as i32 * fly_px(FCELL) + fly_px(19) - size / 2;
@@ -56,10 +63,9 @@ unsafe fn drawn_icon_bounds(index: usize) -> Option<RECT> {
     let slot = bar_idx().iter().position(|&i| i == index);
     let bar = BAR.load(Relaxed) as HWND;
     let main = client_bounds(bar).and_then(|client| {
-        let axis = if vert() { client.bottom } else { client.right };
-        let tray_start = layout(axis).apps.0;
-        let along = tray_start + sc(24) * slot.map_or(0, |i| tray_slot(i, chevron_shown()) as i32);
-        screen_bounds(bar, main_icon_bounds(client, along))
+        let tray_start = client_layout(client).apps.0;
+        let grid = side_titles().then(|| Rows::side(client.right, tray_count()));
+        screen_bounds(bar, slot_bounds(client, tray_start, slot.map_or(0, |i| tray_slot(i, chevron_shown())), grid))
     });
     let fly = TRAYFLY.get();
     let overflow = if slot.is_none() && IsWindowVisible(fly) != 0 {
@@ -113,18 +119,21 @@ pub(super) fn taskband(skip: &mut Vec<HWND>, code: WPARAM, w: HWND, alive: impl 
 
 /// How SHQueryUserNotificationState asks the taskbar whether the user may be disturbed; the answer is a QUNS_ value. Left
 /// unanswered it says 0, and programs (this bar too, see `notif::welcome`) then keep their notifications to themselves.
-const NOTIFY_STATE: u32 = 0x4EF;
+pub(super) const NOTIFY_STATE: u32 = 0x4EF;
 
-fn notify_state(explorer: usize, fullscreen: bool, quiet: bool) -> LRESULT {
+fn notify_state(explorer: usize, fullscreen: bool, quiet: bool, exclusive: bool) -> LRESULT {
     match explorer {
-        0 if fullscreen => 2, // QUNS_BUSY
-        0 if quiet => 6,      // QUNS_QUIET_TIME
-        0 => 5,               // QUNS_ACCEPTS_NOTIFICATIONS
+        0 if fullscreen || exclusive => 2, // QUNS_BUSY
+        0 if quiet => 6,                   // QUNS_QUIET_TIME
+        0 => 5,                            // QUNS_ACCEPTS_NOTIFICATIONS
         said => said as LRESULT,
     }
 }
 
 pub(crate) unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if msg == super::delivery::SHARED_DELIVERY && super::delivery::release(lp) {
+        return 0;
+    }
     if msg == SET_OVERLAY {
         set_overlay(wp as HWND, lp as HICON);
         return 0;
@@ -158,7 +167,7 @@ pub(crate) unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM,
         if !other.is_null() {
             SendMessageTimeoutW(other, msg, wp, lp, SMTO_ABORTIFHUNG, 300, &mut said);
         }
-        return notify_state(said, FULLSCREEN.load(Relaxed), quiet::on());
+        return notify_state(said, FULLSCREEN.load(Relaxed), quiet::on(), cached_exclusive_ownership());
     }
     if msg == WM_COPYDATA {
         let c = &*(lp as *const Cds);
@@ -199,10 +208,23 @@ pub(crate) unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM,
 }
 
 #[cfg(test)]
-#[test]
-fn programs_may_notify_unless_explorer_or_the_bar_knows_better() {
-    assert_eq!(notify_state(0, false, false), 5);
-    assert_eq!(notify_state(0, true, true), 2);
-    assert_eq!(notify_state(0, false, true), 6);
-    assert_eq!(notify_state(4, false, false), 4); // Explorer knows of a presentation
+mod tests {
+    use super::*;
+
+    #[test]
+    fn programs_may_notify_unless_explorer_or_the_bar_knows_better() {
+        assert_eq!(notify_state(0, false, false, false), 5);
+        assert_eq!(notify_state(0, true, true, false), 2);
+        assert_eq!(notify_state(0, false, false, true), 2); // exclusive display owner: FULLSCREEN missed it
+        assert_eq!(notify_state(0, false, true, false), 6);
+        assert_eq!(notify_state(4, false, false, false), 4); // Explorer knows of a presentation
+    }
+
+    #[test]
+    fn host_uipi_allowlist_includes_notify_state_0x4ef() {
+        let msgs = host_allowed_msgs(0xC123);
+        assert!(msgs.contains(&NOTIFY_STATE));
+        assert!(msgs.contains(&WM_COPYDATA));
+        assert!(msgs.contains(&0xC123));
+    }
 }

@@ -63,7 +63,7 @@
 
 ## Why WinRust
 
-<p align="center"><b>185×</b> faster search · <b>46 MB</b> shell memory · <b>13</b> styles · <b>14</b> languages</p>
+<p align="center"><b>185×</b> faster search · <b>46 MB</b> shell memory · <b>13</b> styles · <b>15</b> languages</p>
 
 <table>
 <tr>
@@ -73,7 +73,7 @@
 </tr>
 <tr>
 <td width="33%" valign="top"><b>Reversible</b><br>Every value is saved before it changes and put back on uninstall. One button removes everything.</td>
-<td width="33%" valign="top"><b>Yours</b><br>Thirteen styles plus saved looks, including the Liquid Glass Oxid dock (BETA), any colour, the bar on any edge, 14 languages.</td>
+<td width="33%" valign="top"><b>Yours</b><br>Thirteen styles plus saved looks, including the Liquid Glass Oxid dock (BETA), any colour, the bar on any edge, 15 languages.</td>
 <td width="33%" valign="top"><b>Together</b><br>Help, ideas and setups in English and Russian on <a href="https://discord.gg/5H4r7kBsxP">Discord</a>.</td>
 </tr>
 </table>
@@ -106,13 +106,13 @@ Windows Search is optional: on a stripped Windows (for example a debloated LTSC 
 
 If UAC asks for **another administrator's** password, the per-user settings (startup entries, scheduled tasks, PowerShell profile, search permissions) still go to the user who is signed in, not to the administrator you typed. If the installer cannot tell who that is, it stops before changing anything.
 
-**Automatic updates:** after the first install, a `WinRust-update` scheduled task (runs as SYSTEM, no UAC prompt) checks the latest release at boot and hourly when online (and triggers `rs-du`’s 30-day quarantine purge in the background). It downloads the new `WinRust.exe` (and any program a release ships on its own), checks each file against a manifest signed with the project's key (a tampered or unsigned release is refused); the new `WinRust.exe` then replaces the installed programs that differ from the ones it carries. Only files that are already installed are replaced. A running program switches to the new version the next time it starts (sign-in or reboot). Log: `%ProgramData%\plugin-launcher\install.log` (`autoupdate:` lines). To turn it off, disable the `WinRust-update` task in Task Scheduler; **Remove WinRust** deletes it.
+**Automatic updates:** after the first install, a `WinRust-update` scheduled task (runs as SYSTEM, no UAC prompt) checks the latest release at boot and hourly when online (and triggers `rs-du`’s 30-day quarantine purge in the background). It downloads the new `WinRust.exe` (and any program a release ships on its own), checks each file against a manifest signed with the project's key (a tampered or unsigned release is refused); the new `WinRust.exe` then replaces the installed programs that differ from the ones it carries. Only files that are already installed are replaced. A running program switches to the new version the next time it starts (sign-in or reboot). On a metered connection (a phone's hotspot, for example) it asks before it downloads a release. Log: `%ProgramData%\plugin-launcher\install.log` (`autoupdate:` lines). To turn it off, disable the `WinRust-update` task in Task Scheduler; **Remove WinRust** deletes it.
 
-**Latest merged builds:** every push to `main` uploads **`WinRust`** (x64) and **`WinRust-arm64`** artifacts under **Actions → `build`** if you want fixes before the next release.
+**Latest merged builds:** every push to `main` uploads **`WinRust`** (x64) and **`WinRust-arm64`** artifacts under **Actions → `build`** if you want fixes before the next release. You can also turn on **Receive developer builds** (off by default) in **WinRust Settings → WinRust Updates** or **WinRust Updater**. Checks are anonymous. With Developer auto-update enabled and Notify only off, WinRust installs verified, signed builds automatically. Unsigned Actions downloads use Git Credential Manager without elevation and require confirmation for each install. You can restore Stable or wait for its next release.
 
 **Manual update:** download the new `WinRust.exe` from the releases page, run it as administrator and press **Update…** on the first page (shown when at least one installed component differs from the installer): components that differ are ticked, untick what should stay as it is and press **Update**. Your settings and the saved original Windows values stay.
 
-The installer is in English. Its corner holds a language drop-down — English, Русский, 日本語, Português (Brasil), 简体中文, Čeština, Español, Deutsch, Français, Türkçe, 繁體中文（台灣）, 한국어, Українська, العربية (a text without a translation shows in English); the same list sits behind the gear on the bar (**Bar settings → Language**), and rust-settings has it on its Personalization page (**Interface language**). The choice is stored in `%ProgramData%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`, `ar`); every running WinRust program switches within a second, no restart needed (a window that builds some texts when it opens, such as menus or column headers, shows those in the new language the next time it opens).
+The installer is in English. Its corner holds a language drop-down — English, Русский, 日本語, Português (Brasil), 简体中文, Čeština, Español, Deutsch, Français, Türkçe, 繁體中文（台灣）, 한국어, Українська, العربية, Polski (a text without a translation shows in English); the same list sits behind the gear on the bar (**Bar settings → Language**), and rust-settings has it on its Personalization page (**Interface language**). The choice is stored in `%ProgramData%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`, `ar`, `pl`); every running WinRust program switches within a second, no restart needed (a window that builds some texts when it opens, such as menus or column headers, shows those in the new language the next time it opens).
 
 </details>
 
@@ -147,7 +147,7 @@ On uninstall, `rust-explorer` restores the service startup values and the svchos
 <summary><b>rust-search</b> · File search over all NTFS drives, Alt+Space</summary>
 <br>
 
-With topbar, Win+R opens its Run mode: history, folder completion (Tab), Ctrl+Shift+Enter runs as administrator. Win+S and Win+Q open the search too. Instant rows above the files: a calculator (`2+2*2`, Enter copies), Windows tools and settings by name, `kill <name>` ends a program, the commands of your mods. The **mod store** is pinned at the top of Start (or type `mods`): community mods in the WinRust mod language (hotkeys, search commands, timers, reactions to windows / battery / clipboard, widgets on the bar, text expansions; sandboxed, with permissions shown before installing), marked **✓ Checked by a moderator** when reviewed and signed ([make your own](mods/README.md)). To keep folders out of the results, list them in `%APPDATA%\WinRust\search-exclude.txt`, one per line: `D:\Builds` (that folder and everything in it), `W:` (the whole drive) or `node_modules` (files or folders with that name anywhere); the next search uses the file. To stop indexing a drive, disable its `rs-search-<letter>` task in Task Scheduler (admin): reinstalling and updating keep it disabled. Search inside files with `text:phrase *.rs C:\folder` (extensions and folder are optional; default: your user profile): reads plain text, PDF and Office documents, recently changed files first. There is no background indexing: the first search reads the files and can take minutes (antivirus scans each one as it is opened), later ones take seconds. What it learned is kept in `%LOCALAPPDATA%\rs-search\content.bin` (a few hundred MB for hundreds of thousands of files).
+With topbar, Win+R opens its Run mode: history, folder completion (Tab), Ctrl+Shift+Enter runs as administrator. Win+S opens the search; Win+Q closes the active window (configurable). Instant rows above the files: a calculator (`2+2*2`, Enter copies), Windows tools and settings by name, `kill <name>` ends a program, the commands of your mods. The **mod store** is pinned at the top of Start (or type `mods`): community mods in the WinRust mod language (hotkeys, search commands, timers, reactions to windows / battery / clipboard, widgets on the bar, text expansions; sandboxed, with permissions shown before installing), marked **✓ Checked by a moderator** when reviewed and signed ([make your own](mods/README.md)). To keep folders out of the results, list them in `%APPDATA%\WinRust\search-exclude.txt`, one per line: `D:\Builds` (that folder and everything in it), `W:` (the whole drive) or `node_modules` (files or folders with that name anywhere); the next search uses the file. To stop indexing a drive, disable its `rs-search-<letter>` task in Task Scheduler (admin): reinstalling and updating keep it disabled. Search inside files with `text:phrase *.rs C:\folder` (extensions and folder are optional; default: your user profile): reads plain text, PDF and Office documents, recently changed files first. There is no background indexing: the first search reads the files and can take minutes (antivirus scans each one as it is opened), later ones take seconds. What it learned is kept in `%LOCALAPPDATA%\rs-search\content.bin` (a few hundred MB for hundreds of thousands of files).
 
 **What it changes in Windows:** Disables the Windows Search service, blocks SearchHost.exe, hides the taskbar search box
 
@@ -288,6 +288,8 @@ The gear at the left end of the bar opens **Bar settings**; a style picked on it
 <td width="33%" valign="top"><img src="docs/screenshots/styles/lagoon.webp" alt="Lagoon"><br><b>Lagoon</b><br><sub>Deep teal with a gradient from green to blue</sub></td>
 </tr>
 </table>
+
+**Caelestia** puts the bar on the left inside a rounded screen frame, colored from the wallpaper. While it is selected, **Settings → Personalization** offers **Dynamic Color Scheme** (Auto, Light or Dark). Every WinRust program showing the style takes these colors, with or without the bar; the bar also switches Windows to match. To replace an app's icon on this bar, put an SVG in `%LOCALAPPDATA%\caelestia-icons\` named after the app's executable (`code.exe` uses `code.svg`); only `<path>` elements are read, and they are drawn in the accent color. PNG files work too.
 
 <details>
 <summary><b>Saved looks, theme files, and preview transparency</b></summary>
@@ -448,7 +450,7 @@ src/            the installer (plugin-launcher.exe)
   main.rs         the plugin table PLUGINS: name, texts, install/uninstall pair, icon
   install/        what each plugin changes and how it is undone (one file per plugin)
   cli.rs, ui.rs   the command line and the window; both call the same install functions
-common/         winrust-common: language switch (t!/tf!: 14 languages), UI styles and palettes, reg.exe output parser, NTFS MFT reader
+common/         winrust-common: language switch (t!/tf!: 15 languages), UI styles and palettes, reg.exe output parser, NTFS MFT reader
 plugins/        sources of every plugin, each its own crate
 ReShell/        reshell (desktop hotkeys, topbar safety net), ships with topbar
 payload.txt     the exes embedded into the installer, and where the build puts them

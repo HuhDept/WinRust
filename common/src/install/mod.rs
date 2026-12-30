@@ -5,18 +5,57 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod channel;
 mod close;
+mod dev_prefs;
+mod notify;
+pub mod owned;
 mod stale;
+mod transition;
 mod updates;
 
+pub use channel::{
+    DEV_WAIT_BASELINE_VALUE, DevBuildIdentity, DevCheckState, DevUpdateDecision,
+    UPDATE_CHANNEL_VALUE, UpdateChannel, clear_dev_build_in, compare_dev_build,
+    dev_build_file_in, dev_downloads_dir, dev_update_state_file, dev_wait_baseline,
+    format_dev_build, installed_dev_build, installed_dev_build_in, installed_version_display,
+    parse_dev_build, parse_dev_update_state, plugin_build_marker, plugins_build_file_in,
+    plugins_refresh_pending, plugins_refresh_pending_for_home, plugins_refresh_pending_in,
+    read_dev_update_state, should_offer_stable_after_wait, should_refresh_plugins,
+    update_channel, write_dev_build_in, write_dev_update_state, write_dev_update_state_signed,
+};
+pub use dev_prefs::{
+    DEV_AUTO_UPDATE_VALUE, DEV_NOTIFY_ONLY_VALUE, DevProgress, DevWatchAction,
+    desktop_dev_downloads_dir, dev_autoupdate_enabled, dev_autoupdate_enabled_for, dev_dl_exe,
+    dev_notify_only_enabled, dev_notify_only_enabled_for, dev_progress_file, dev_watch_action,
+    evaluate_progress_staleness, extract_embedded_dev_identity_from_bytes,
+    extract_embedded_dev_identity_from_exe, new_dev_progress_op_id, parse_dev_progress,
+    read_dev_progress, task_enabled_for_channel, unattended_signed_allowed, write_dev_progress,
+    write_dev_progress_in, write_dev_progress_owned,
+};
+
+pub use notify::{
+    DevLaunchPlan, DevNoticeAction, UpdateNotice, filter_stable_release,
+    filter_stable_release_for, format_notice_uri, format_updater_args, parse_dev_uri,
+    parse_notify_id, resolve_dev_action, stable_release_offered,
+};
 pub use stale::{
     CompState, component_exe_paths, component_statuses, is_running_stale, matches_exe_or_old,
-    read_last_install_log_autoupdate, restart_all_stale_components, restart_stale_component,
+    read_last_install_log_autoupdate, restart_all_stale_components, restart_stale_component, restart_stale_topbar,
     running_exe_snapshot, stale_components,
 };
+pub use transition::{
+    PendingStable, PendingStableKind, clear_pending_stable_in, clear_wait_baseline_reg,
+    expected_marker_for_home, map_wait_baseline_delete, parse_pending_stable,
+    pending_stable_file_in, persist_stable_channel_reg, read_pending_stable_entry_in,
+    read_pending_stable_in, retry_installed_apply_in, run_stage2_with_dev_backup_in,
+    write_pending_stable_entry_in, write_pending_stable_in, write_plugin_markers_in,
+};
+pub use transition::write_atomic;
 pub use updates::{
     RELEASE_BASE, RELEASES_FIT_CPU, check_latest_unelevated, friendly_update_error,
-    is_fullscreen_or_busy, is_up_to_date, no_release_for_cpu, parse_apply_uri, parse_manifest_version, parse_ver, up_to_date,
+    is_fullscreen_or_busy, is_up_to_date, latest_stable_version, no_release_for_cpu,
+    parse_apply_uri, parse_manifest_version, parse_ver, up_to_date,
 };
 
 /// The "Installed apps" entry in HKLM: WinRust can be removed from Windows Settings even when the downloaded exe is gone (#178).
@@ -139,31 +178,28 @@ pub fn read_update_state() -> (Option<u64>, Option<String>, String) {
 /// Best-effort: standard users may not have write access to a SYSTEM-created folder, in which case callers keep state in memory.
 pub fn write_update_state(checked_secs: u64, latest: Option<&str>, note: &str) -> std::io::Result<()> {
     let path = update_state_file();
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
     let clean_latest = latest.filter(|v| parse_ver(v).is_some()).unwrap_or("");
     let clean_note = note.replace(['\r', '\n'], " ");
     let body = format!("checked={checked_secs}\nlatest={clean_latest}\nnote={clean_note}\n");
-    fs::write(path, body)
+    write_atomic(&path, &body)
 }
 
 /// Localized display label for a component id (`topbar`, `rust-explorer`, ...).
 pub fn component_label(id: &str) -> &'static str {
     match id {
-        "topbar" => t!("Панель задач (topbar)", "Taskbar (topbar)", ar: "شريط المهام (topbar)", ja: "タスクバー (topbar)", pt: "Barra de tarefas (topbar)", zh: "任务栏 (topbar)", es: "Barra de tareas (topbar)", de: "Taskleiste (topbar)", fr: "Barre des tâches (topbar)", tr: "Görev çubuğu (topbar)", tw: "工作列 (topbar)", ko: "작업 표시줄 (topbar)", uk: "Панель завдань (topbar)"),
-        "rust-explorer" => t!("Замена Проводника", "Explorer replacement", ar: "بديل Explorer", ja: "エクスプローラーの置き換え", pt: "Substituir o Explorer", zh: "替换资源管理器", es: "Reemplazo del Explorador", de: "Explorer-Ersatz", fr: "Remplacement de l’Explorateur", tr: "Explorer değişimi", tw: "檔案總管取代程式", ko: "탐색기 대체", uk: "Заміна Провідника"),
-        "rust-explorer-app" => t!("Файловый менеджер", "File manager", ar: "مدير الملفات", ja: "ファイル マネージャー", pt: "Gerenciador de arquivos", zh: "文件管理器", es: "Administrador de archivos", de: "Dateimanager", fr: "Gestionnaire de fichiers", tr: "Dosya yöneticisi", tw: "檔案管理員", ko: "파일 관리자", uk: "Файловий менеджер"),
-        "rust-search" => t!("Поиск файлов", "File search", ar: "بحث الملفات", ja: "ファイル検索", pt: "Pesquisa de arquivos", zh: "文件搜索", es: "Búsqueda de archivos", de: "Dateisuche", fr: "Recherche de fichiers", tr: "Dosya arama", tw: "檔案搜尋", ko: "파일 검색", uk: "Пошук файлів"),
-        "rtaskmgr-win32" => t!("Диспетчер задач", "Task Manager", ar: "إدارة المهام", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", ko: "작업 관리자", uk: "Диспетчер завдань"),
-        "rust-settings" => t!("Параметры", "Settings", ar: "الإعدادات", ja: "設定", pt: "Configurações", zh: "设置", es: "Configuración", de: "Einstellungen", fr: "Paramètres", tr: "Ayarlar", tw: "設定", ko: "설정", uk: "Параметри"),
-        "rust-shortcuts" => t!("Горячие клавиши", "Shortcuts", ar: "الاختصارات", ja: "ショートカット", pt: "Atalhos", zh: "快捷键", es: "Atajos", de: "Tastenkürzel", fr: "Raccourcis", tr: "Kısayollar", tw: "快速鍵", ko: "단축키", uk: "Гарячі клавіші"),
-        "desktop-widgets" => t!("Виджеты рабочего стола", "Desktop widgets", ar: "أدوات سطح المكتب", ja: "デスクトップ ウィジェット", pt: "Widgets da área de trabalho", zh: "桌面小组件", es: "Widgets de escritorio", de: "Desktop-Widgets", fr: "Widgets du bureau", tr: "Masaüstü araçları", tw: "桌面小工具", ko: "데스크톱 위젯", uk: "Віджети робочого стола"),
-        "photoview" => t!("Просмотр фото", "Photo viewer", ar: "عارض الصور", ja: "フォト ビューアー", pt: "Visualizador de fotos", zh: "图片查看器", es: "Visor de fotos", de: "Fotoanzeige", fr: "Visionneuse photo", tr: "Fotoğraf görüntüleyici", tw: "相片檢視器", ko: "사진 뷰어", uk: "Перегляд фото"),
-        "wiztree" => t!("Анализ диска", "Disk analysis", ar: "تحليل القرص", ja: "ディスク分析", pt: "Análise de disco", zh: "磁盘分析", es: "Análisis de disco", de: "Datenträgeranalyse", fr: "Analyse de disque", tr: "Disk analizi", tw: "磁碟分析", ko: "디스크 분석", uk: "Аналіз диска"),
-        "wintools" => t!("Блокнот, Калькулятор и др.", "Notepad, Calculator & co.", ar: "المفكرة والحاسبة وغيرها.", ja: "メモ帳、電卓など", pt: "Bloco de Notas, Calculadora e mais", zh: "记事本、计算器等", es: "Bloc de notas, Calculadora y más", de: "Editor, Rechner & Co.", fr: "Bloc-notes, Calculatrice, etc.", tr: "Not Defteri, Hesap Makinesi vb.", tw: "記事本、小算盤等", ko: "메모장, 계산기 등", uk: "Блокнот, Калькулятор та ін."),
-        "debloat" => t!("Отключить лишнее", "Debloat", ar: "إزالة الزوائد", ja: "不要な機能をオフ", pt: "Desativar o lixo", zh: "精简优化", es: "Desactivar extras", de: "Entfernen unnötiger Extras", fr: "Allègement", tr: "Gereksizleri kapat", tw: "停用多餘功能", ko: "불필요한 기능 끄기", uk: "Вимкнути зайве"),
-        "purge" => t!("Удалить приложения", "Purge", ar: "التطهير", ja: "アプリを削除", pt: "Remover apps", zh: "移除应用", es: "Eliminar apps", de: "Apps entfernen", fr: "Suppression d’apps", tr: "Uygulamaları kaldır", tw: "移除應用程式", ko: "앱 제거", uk: "Видалити програми"),
+        "topbar" => t!("Панель задач (topbar)", "Taskbar (topbar)", ar: "شريط المهام (topbar)", ja: "タスクバー (topbar)", pt: "Barra de tarefas (topbar)", zh: "任务栏 (topbar)", es: "Barra de tareas (topbar)", de: "Taskleiste (topbar)", fr: "Barre des tâches (topbar)", tr: "Görev çubuğu (topbar)", tw: "工作列 (topbar)", ko: "작업 표시줄 (topbar)", uk: "Панель завдань (topbar)", pl: "Pasek zadań (topbar)"),
+        "rust-explorer" => t!("Замена Проводника", "Explorer replacement", ar: "بديل Explorer", ja: "エクスプローラーの置き換え", pt: "Substituir o Explorer", zh: "替换资源管理器", es: "Reemplazo del Explorador", de: "Explorer-Ersatz", fr: "Remplacement de l’Explorateur", tr: "Explorer değişimi", tw: "檔案總管取代程式", ko: "탐색기 대체", uk: "Заміна Провідника", pl: "Zamiennik Eksploratora"),
+        "rust-explorer-app" => t!("Файловый менеджер", "File manager", ar: "مدير الملفات", ja: "ファイル マネージャー", pt: "Gerenciador de arquivos", zh: "文件管理器", es: "Administrador de archivos", de: "Dateimanager", fr: "Gestionnaire de fichiers", tr: "Dosya yöneticisi", tw: "檔案管理員", ko: "파일 관리자", uk: "Файловий менеджер", pl: "Menedżer plików"),
+        "rust-search" => t!("Поиск файлов", "File search", ar: "بحث الملفات", ja: "ファイル検索", pt: "Pesquisa de arquivos", zh: "文件搜索", es: "Búsqueda de archivos", de: "Dateisuche", fr: "Recherche de fichiers", tr: "Dosya arama", tw: "檔案搜尋", ko: "파일 검색", uk: "Пошук файлів", pl: "Wyszukiwanie plików"),
+        "rtaskmgr-win32" => t!("Диспетчер задач", "Task Manager", ar: "إدارة المهام", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", ko: "작업 관리자", uk: "Диспетчер завдань", pl: "Menedżer zadań"),
+        "rust-settings" => t!("Параметры", "Settings", ar: "الإعدادات", ja: "設定", pt: "Configurações", zh: "设置", es: "Configuración", de: "Einstellungen", fr: "Paramètres", tr: "Ayarlar", tw: "設定", ko: "설정", uk: "Параметри", pl: "Ustawienia"),
+        "rust-shortcuts" => t!("Горячие клавиши", "Shortcuts", ar: "الاختصارات", ja: "ショートカット", pt: "Atalhos", zh: "快捷键", es: "Atajos", de: "Tastenkürzel", fr: "Raccourcis", tr: "Kısayollar", tw: "快速鍵", ko: "단축키", uk: "Гарячі клавіші", pl: "Skróty klawiszowe"),
+        "desktop-widgets" => t!("Виджеты рабочего стола", "Desktop widgets", ar: "أدوات سطح المكتب", ja: "デスクトップ ウィジェット", pt: "Widgets da área de trabalho", zh: "桌面小组件", es: "Widgets de escritorio", de: "Desktop-Widgets", fr: "Widgets du bureau", tr: "Masaüstü araçları", tw: "桌面小工具", ko: "데스크톱 위젯", uk: "Віджети робочого стола", pl: "Widżety pulpitu"),
+        "photoview" => t!("Просмотр фото", "Photo viewer", ar: "عارض الصور", ja: "フォト ビューアー", pt: "Visualizador de fotos", zh: "图片查看器", es: "Visor de fotos", de: "Fotoanzeige", fr: "Visionneuse photo", tr: "Fotoğraf görüntüleyici", tw: "相片檢視器", ko: "사진 뷰어", uk: "Перегляд фото", pl: "Przeglądarka zdjęć"),
+        "wiztree" => t!("Анализ диска", "Disk analysis", ar: "تحليل القرص", ja: "ディスク分析", pt: "Análise de disco", zh: "磁盘分析", es: "Análisis de disco", de: "Datenträgeranalyse", fr: "Analyse de disque", tr: "Disk analizi", tw: "磁碟分析", ko: "디스크 분석", uk: "Аналіз диска", pl: "Analiza dysku"),
+        "wintools" => t!("Блокнот, Калькулятор и др.", "Notepad, Calculator & co.", ar: "المفكرة والحاسبة وغيرها.", ja: "メモ帳、電卓など", pt: "Bloco de Notas, Calculadora e mais", zh: "记事本、计算器等", es: "Bloc de notas, Calculadora y más", de: "Editor, Rechner & Co.", fr: "Bloc-notes, Calculatrice, etc.", tr: "Not Defteri, Hesap Makinesi vb.", tw: "記事本、小算盤等", ko: "메모장, 계산기 등", uk: "Блокнот, Калькулятор та ін.", pl: "Notatnik, Kalkulator i inne"),
+        "debloat" => t!("Отключить лишнее", "Debloat", ar: "إزالة الزوائد", ja: "不要な機能をオフ", pt: "Desativar o lixo", zh: "精简优化", es: "Desactivar extras", de: "Entfernen unnötiger Extras", fr: "Allègement", tr: "Gereksizleri kapat", tw: "停用多餘功能", ko: "불필요한 기능 끄기", uk: "Вимкнути зайве", pl: "Wyłączanie zbędnych funkcji"),
+        "purge" => t!("Удалить приложения", "Purge", ar: "التطهير", ja: "アプリを削除", pt: "Remover apps", zh: "移除应用", es: "Eliminar apps", de: "Apps entfernen", fr: "Suppression d’apps", tr: "Uygulamaları kaldır", tw: "移除應用程式", ko: "앱 제거", uk: "Видалити програми", pl: "Usuwanie aplikacji"),
         _ => "WinRust",
     }
 }

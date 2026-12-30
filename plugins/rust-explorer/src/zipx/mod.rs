@@ -105,6 +105,7 @@ mod huffman;
 mod inflate;
 mod made;
 pub use made::Made;
+pub(crate) mod mark;
 mod names;
 mod pick;
 pub use pick::size_of;
@@ -116,7 +117,9 @@ use deflate::{deflate, CHUNK};
 use inflate::{copy_match, inflate};
 pub use read::{list_dir, safe_path, split_zip, dos_to_filetime, extract, extract_some, extract_some_with};
 pub(crate) use write::set_mtime;
-pub use write::{Prepared, prepare, Writer, dos_time};
+pub use write::{Prepared, prepare_bytes, Writer, dos_time};
+#[cfg(test)]
+pub use write::prepare;
 #[cfg(test)]
 use names::{CP437_HIGH, decode_name};
 
@@ -137,7 +140,9 @@ fn plain_name(name: &str) -> String {
         s.pop();
         s.push('_');
     }
-    if winrust_common::files::is_device_name(&s) { s.insert(0, '_'); }
+    // Windows 10 also resolves device names followed by an extension, e.g. AUX.h.
+    let stem = s.split('.').next().unwrap_or_default().trim_end_matches(' ');
+    if winrust_common::files::is_device_name(stem) { s.insert(0, '_'); }
     s
 }
 
@@ -629,7 +634,7 @@ mod tests {
         }
         w.finish().unwrap();
         extract(&d.join("o.zip"), &d.join("out"), |_| {}, |_| true).unwrap();
-        for n in ["_NUL", "q_.txt", "q_ (2).txt", "dir_/foo_", "aux.h", "ok.txt"] {
+        for n in ["_NUL", "q_.txt", "q_ (2).txt", "dir_/foo_", "_aux.h", "ok.txt"] {
             assert_eq!(fs::read_to_string(d.join("out").join(n)).unwrap(), "x", "{n}");
         }
         fs::remove_dir_all(&d).unwrap();

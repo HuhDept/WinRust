@@ -4,7 +4,7 @@ pub(crate) const SEARCH_GLYPH: &str = "\u{E721}";
 
 /// Draws the power buttons; `cell(start, len)` is the button's rectangle along the bar.
 pub(crate) unsafe fn paint_power(dc: HDC, l: &Layout, hot: i32, f_glyph: HFONT, cell: impl Fn(i32, i32) -> RECT) {
-    let button_font = if mac_dock() { f_glyph } else { navigation_font(cell(0, sc(32)), f_glyph) };
+    let button_font = if mac_dock() { f_glyph } else if winrust_common::style::caelestia() { symbol_font(sc(16), f_glyph) } else { navigation_font(cell(0, sc(32)), f_glyph) };
     SelectObject(dc, button_font);
     for (i, &k) in power_keys().iter().enumerate() {
         let rc = cell(l.power.0 + i as i32 * sc(32), sc(32));
@@ -16,7 +16,12 @@ pub(crate) unsafe fn paint_power(dc: HDC, l: &Layout, hot: i32, f_glyph: HFONT, 
             // No resting pill: every other bar button stays clear at rest, so translucent bars never show an opaque backdrop or dark AA corners (#2637).
             glow(dc, k, hot == k, rc, pal().bg, mix(pal().hover, pal().accent, 0.35), sc(8));
         }
-        text(dc, match k { POW_R => "\u{E777}", POW_S => "\u{E7E8}", POW_H => hibernate_glyph(), _ => "\u{E765}" }, rc, pal().text, DT_CENTER);
+        if winrust_common::style::caelestia() {
+            let shape = if k == KEYB { crate::paint::symbols::KEYBOARD } else { crate::paint::symbols::POWER_SETTINGS_NEW };
+            crate::paint::symbol(dc, (rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2, crate::paint::symbol_px(), shape, if k == KEYB { crate::paint::secondary() } else { mix(BAD, pal().text, 0.25) });
+            continue;
+        }
+        text(dc, match k { POW_R => "\u{E777}", POW_S => "\u{E7E8}", POW_H => hibernate_glyph(), _ => "\u{E765}" }, rc, icon_ink(), DT_CENTER);
     }
     SelectObject(dc, f_glyph);
 }
@@ -65,12 +70,12 @@ fn lead_row(search: usize, taskview: bool, trash: bool) -> &'static [i32] {
 /// The gear, compressed buttons and power group can have three different slot sizes.
 /// Each caller restores the original font before the next lookup.
 unsafe fn navigation_font(cell: RECT, fallback: HFONT) -> HFONT {
-    let Some(px) = crate::paint::navigation_px(cell) else { return fallback };
+    let Some(px) = crate::paint::glyph_px(cell) else { return fallback };
     symbol_font(px, fallback)
 }
 
 /// The icon font at `px` device pixels, or `fallback`.
-pub(crate) unsafe fn symbol_font(px: i32, fallback: HFONT) -> HFONT {
+unsafe fn symbol_font(px: i32, fallback: HFONT) -> HFONT {
     thread_local! {
         static NAV_FONTS: Cell<[(u64, HFONT); 4]> = const { Cell::new([(0, null_mut()); 4]) };
     }
@@ -88,8 +93,20 @@ pub(crate) unsafe fn symbol_font(px: i32, fallback: HFONT) -> HFONT {
 
 /// The `glyph` of a one-slot button in `cell`, over its highlight.
 pub(crate) unsafe fn lead_icon(dc: HDC, glyph: &str, cell: RECT, hot: bool, f_glyph: HFONT) {
+    if winrust_common::style::caelestia() {
+        use crate::paint::symbols;
+        let shape = match glyph {
+            "\u{E713}" => symbols::SETTINGS,
+            SEARCH_GLYPH => symbols::SEARCH,
+            "\u{E7C4}" => symbols::SELECT_WINDOW,
+            _ => symbols::DELETE,
+        };
+        let col = if hot { pal().text } else { mix(pal().dim, pal().text, 0.5) };
+        crate::paint::symbol(dc, (cell.left + cell.right) / 2, (cell.top + cell.bottom) / 2, crate::paint::symbol_px(), shape, col);
+        return;
+    }
     SelectObject(dc, navigation_font(cell, f_glyph));
-    text(dc, glyph, cell, if hot { pal().text } else { mix(pal().dim, pal().text, 0.5) }, DT_CENTER);
+    text(dc, glyph, cell, if hot { icon_ink() } else { mix(pal().dim, icon_ink(), 0.5) }, DT_CENTER);
     SelectObject(dc, f_glyph);
 }
 
@@ -102,7 +119,7 @@ pub(crate) unsafe fn search_field(dc: HDC, rc: RECT, f_glyph: HFONT) {
     let at = RECT { left: rc.left + sc(38), right: rc.right - sc(8), ..rc };
     match fly::typed().filter(|q| !q.is_empty()) {
         Some(q) => text(dc, &pill_text(&q), at, pal().text, DT_LEFT),
-        None => text(dc, t!("Поиск", "Search", ar: "البحث", ja: "検索", pt: "Pesquisar", zh: "搜索", es: "Buscar", de: "Suche", fr: "Recherche", tr: "Ara", tw: "搜尋", ko: "검색", uk: "Пошук"), at, pal().dim, DT_LEFT),
+        None => text(dc, t!("Поиск", "Search", ar: "البحث", ja: "検索", pt: "Pesquisar", zh: "搜索", es: "Buscar", de: "Suche", fr: "Recherche", tr: "Ara", tw: "搜尋", ko: "검색", uk: "Пошук", pl: "Szukaj"), at, pal().dim, DT_LEFT),
     }
     SelectObject(dc, f_glyph);
 }
@@ -122,7 +139,7 @@ pub(crate) unsafe fn paint_lead(dc: HDC, l: &Layout, hot: i32, f_glyph: HFONT, c
         glow(dc, TOOLS, hot == TOOLS || open, rc, mix(pal().bg, pal().hover, 0.5), pal().hover, sc(8));
         let turn = hv(900_001, open);
         let deg = if at_top() { 180.0 } else { 0.0 } + 180.0 * turn;
-        let ink = mix(mix(pal().dim, pal().text, 0.6), pal().accent, turn);
+        let ink = mix(mix(pal().dim, icon_ink(), 0.6), pal().accent, turn);
         chevron(dc, (rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2, icon_sc(5), deg, ink);
         SelectObject(dc, f_glyph);
     }

@@ -4,20 +4,21 @@
 use super::*;
 
 /// The right-click menu's items for a network: (label, what it does: 0 connect, 1 disconnect, 2 forget, 3 known networks,
-/// `CTX_WAY` + k connect with adapter k of its `ways`, when there is a choice).
+/// 4 re-enter password, `CTX_WAY` + k connect with adapter k of its `ways`, when there is a choice).
 pub(super) fn ctx_items(ssid: &str, g: &windows_sys::core::GUID) -> Vec<(String, u8)> {
     NETS.with_borrow(|n| {
         let Some(n) = row_of(n, ssid, g).map(|i| &n[i]) else { return vec![] };
-        let off = t!("Отключиться", "Disconnect", ar: "قطع الاتصال", ja: "切断", pt: "Desconectar", zh: "断开连接", es: "Desconectar", de: "Trennen", fr: "Déconnecter", tr: "Bağlantıyı kes", tw: "中斷連線", uk: "Відключитися");
-        let on = t!("Подключиться", "Connect", ar: "اتصال", ja: "接続", pt: "Conectar", zh: "连接", es: "Conectar", de: "Verbinden", fr: "Connecter", tr: "Bağlan", tw: "連線", uk: "Підключитися");
+        let off = t!("Отключиться", "Disconnect", ar: "قطع الاتصال", ja: "切断", pt: "Desconectar", zh: "断开连接", es: "Desconectar", de: "Trennen", fr: "Déconnecter", tr: "Bağlantıyı kes", tw: "中斷連線", uk: "Відключитися", pl: "Rozłącz");
+        let on = t!("Подключиться", "Connect", ar: "اتصال", ja: "接続", pt: "Conectar", zh: "连接", es: "Conectar", de: "Verbinden", fr: "Connecter", tr: "Bağlan", tw: "連線", uk: "Підключитися", pl: "Połącz");
         let mut v = if n.connected { vec![(off.to_string(), 1)] } else if n.ways.len() > 1 { vec![] } else { vec![(on.to_string(), 0)] };
         if n.connected || n.ways.len() > 1 {
             v.extend(n.ways.iter().enumerate().map(|(k, w)| (format!("{on}: {}", w.name), CTX_WAY + k as u8)));
         }
         if n.profile.is_some() {
-            v.push((t!("Забыть сеть", "Forget network", ar: "نسيان الشبكة", ja: "ネットワークを削除", pt: "Esquecer rede", zh: "忘记网络", es: "Olvidar red", de: "Netzwerk entfernen", fr: "Oublier le réseau", tr: "Ağı unut", tw: "忘記網路", uk: "Забути мережу").into(), 2));
+            v.push((t!("Забыть сеть", "Forget network", ar: "نسيان الشبكة", ja: "ネットワークを削除", pt: "Esquecer rede", zh: "忘记网络", es: "Olvidar red", de: "Netzwerk entfernen", fr: "Oublier le réseau", tr: "Ağı unut", tw: "忘記網路", uk: "Забути мережу", pl: "Zapomnij sieć").into(), 2));
         }
-        v.push((t!("Известные сети…", "Known networks…", ar: "الشبكات المعروفة…", ja: "既知のネットワーク…", pt: "Redes conhecidas…", zh: "已知网络…", es: "Redes conocidas…", de: "Bekannte Netzwerke …", fr: "Réseaux connus…", tr: "Bilinen ağlar…", tw: "已知網路…", uk: "Відомі мережі…").into(), 3));
+        v.push((t!("Известные сети…", "Known networks…", ar: "الشبكات المعروفة…", ja: "既知のネットワーク…", pt: "Redes conhecidas…", zh: "已知网络…", es: "Redes conocidas…", de: "Bekannte Netzwerke …", fr: "Réseaux connus…", tr: "Bilinen ağlar…", tw: "已知網路…", uk: "Відомі мережі…", pl: "Znane sieci…").into(), 3));
+        if n.can_reenter_password(g) { v.push((t!("Ввести пароль заново…", "Re-enter password…", ar: "إعادة إدخال كلمة المرور…", ja: "パスワードを再入力…", pt: "Redigitar senha…", zh: "重新输入密码…", cs: "Zadat heslo znovu…", es: "Reintroducir contraseña…", de: "Passwort neu eingeben…", fr: "Ressaisir le mot de passe…", tr: "Parolayı yeniden gir…", tw: "重新輸入密碼…", ko: "암호 다시 입력…", uk: "Ввести пароль знову…", pl: "Wpisz hasło ponownie…").into(), 4)); }
         v
     })
 }
@@ -36,14 +37,13 @@ pub(super) fn r(l: i32, t: i32, rr: i32, b: i32) -> RECT {
     RECT { left: sc(l), top: sc(t), right: sc(rr), bottom: sc(b) }
 }
 
-/// The tile's corner button: Wi-Fi's network list, the settings pages of Bluetooth and the hotspot, the night light's
-/// strengths (WinRust Settings' own filter only: Windows' night light has one).
+/// The tile's corner button.
 pub(super) fn more(tile: u8) -> Option<Act> {
     match tile {
         0 => Some(Act::WifiMore),
         1 => Some(Act::BtMore),
         6 => Some(Act::Settings("ms-settings:network-mobilehotspot")),
-        7 if crate::quick::night_strengths() => Some(Act::NightMenu),
+        7 => Some(Act::NightMore),
         9 => Some(Act::VpnApp),
         _ => None,
     }
@@ -63,25 +63,33 @@ pub(super) fn power_order() -> Vec<u8> {
 /// A power button's icon and what it is called.
 pub(crate) fn power_face(p: u8) -> (&'static str, &'static str) {
     match p {
-        0 => ("\u{E72E}", t!("Заблокировать", "Lock", ar: "قفل", ja: "ロック", pt: "Bloquear", zh: "锁定", es: "Bloquear", tw: "鎖定", uk: "Заблокувати", fr: "Verrouiller", de: "Sperren", tr: "Kilitle")),
-        1 => ("\u{E708}", t!("Сон", "Sleep", ar: "السكون", ja: "スリープ", pt: "Suspender", zh: "睡眠", es: "Suspender", tw: "睡眠", uk: "Сон", fr: "Mettre en veille", de: "Energie sparen", tr: "Uyku")),
-        2 => ("\u{E777}", t!("Перезагрузка", "Restart", ar: "إعادة التشغيل", ja: "再起動", pt: "Reiniciar", zh: "重启", es: "Reiniciar", tw: "重新啟動", uk: "Перезавантаження", fr: "Redémarrer", de: "Neu starten", tr: "Yeniden başlat")),
-        3 => ("\u{E7E8}", t!("Завершение работы", "Shut down", ar: "إيقاف التشغيل", ja: "シャットダウン", pt: "Desligar", zh: "关机", es: "Apagar", tw: "關機", uk: "Завершити роботу", fr: "Arrêter", de: "Herunterfahren", tr: "Kapat")),
-        5 => ("\u{F3B1}", t!("Выход", "Sign out", ar: "تسجيل الخروج", ja: "サインアウト", pt: "Sair", zh: "注销", es: "Cerrar sesión", tw: "登出", uk: "Вихід", fr: "Se déconnecter", de: "Abmelden", tr: "Oturumu kapat")),
-        6 => ("\u{E748}", t!("Сменить пользователя", "Switch user", ar: "تبديل المستخدم", ja: "ユーザーの切り替え", pt: "Trocar usuário", zh: "切换用户", es: "Cambiar de usuario", de: "Benutzer wechseln", fr: "Changer d’utilisateur", tr: "Kullanıcı değiştir", tw: "切換使用者", cs: "Přepnout uživatele", ko: "사용자 전환", uk: "Змінити користувача")),
+        0 => ("\u{E72E}", t!("Заблокировать", "Lock", ar: "قفل", ja: "ロック", pt: "Bloquear", zh: "锁定", es: "Bloquear", tw: "鎖定", uk: "Заблокувати", fr: "Verrouiller", de: "Sperren", tr: "Kilitle", pl: "Zablokuj")),
+        1 => ("\u{E708}", t!("Сон", "Sleep", ar: "السكون", ja: "スリープ", pt: "Suspender", zh: "睡眠", es: "Suspender", tw: "睡眠", uk: "Сон", fr: "Mettre en veille", de: "Energie sparen", tr: "Uyku", pl: "Uśpij")),
+        2 => ("\u{E777}", t!("Перезагрузка", "Restart", ar: "إعادة التشغيل", ja: "再起動", pt: "Reiniciar", zh: "重启", es: "Reiniciar", tw: "重新啟動", uk: "Перезавантаження", fr: "Redémarrer", de: "Neu starten", tr: "Yeniden başlat", pl: "Uruchom ponownie")),
+        3 => ("\u{E7E8}", t!("Завершение работы", "Shut down", ar: "إيقاف التشغيل", ja: "シャットダウン", pt: "Desligar", zh: "关机", es: "Apagar", tw: "關機", uk: "Завершити роботу", fr: "Arrêter", de: "Herunterfahren", tr: "Kapat", pl: "Zamknij system")),
+        5 => ("\u{F3B1}", t!("Выход", "Sign out", ar: "تسجيل الخروج", ja: "サインアウト", pt: "Sair", zh: "注销", es: "Cerrar sesión", tw: "登出", uk: "Вихід", fr: "Se déconnecter", de: "Abmelden", tr: "Oturumu kapat", pl: "Wyloguj się")),
+        6 => ("\u{E748}", t!("Сменить пользователя", "Switch user", ar: "تبديل المستخدم", ja: "ユーザーの切り替え", pt: "Trocar usuário", zh: "切换用户", es: "Cambiar de usuario", de: "Benutzer wechseln", fr: "Changer d’utilisateur", tr: "Kullanıcı değiştir", tw: "切換使用者", cs: "Přepnout uživatele", ko: "사용자 전환", uk: "Змінити користувача", pl: "Przełącz użytkownika")),
         // the pill's clock glyph: Segoe Fluent's power ring is half drawn, so both places share the clock
-        _ => (crate::hibernate_glyph(), t!("Гибернация", "Hibernate", ar: "الإسبات", ja: "休止状態", pt: "Hibernar", zh: "休眠", es: "Hibernar", tw: "休眠", uk: "Гібернація", fr: "Mettre en veille prolongée", de: "Ruhezustand", tr: "Hazırda beklet")),
+        _ => (crate::hibernate_glyph(), t!("Гибернация", "Hibernate", ar: "الإسبات", ja: "休止状態", pt: "Hibernar", zh: "休眠", es: "Hibernar", tw: "休眠", uk: "Гібернація", fr: "Mettre en veille prolongée", de: "Ruhezustand", tr: "Hazırda beklet", pl: "Hibernuj")),
     }
 }
 
 /// Menu flyout above the bar, centered on screen x `cx`. `pick` gets the index of the chosen item (not called on cancel).
 /// A right click while a menu is open replaces it.
 pub fn menu(cx: i32, head: Option<(HICON, &'static str, String, String)>, items: Vec<MItem>, pick: impl FnOnce(usize) + 'static) {
+    show_menu(cx, head, items, None, pick);
+}
+
+pub(super) mod desktop;
+
+fn show_menu(cx: i32, head: Option<(HICON, &'static str, String, String)>, items: Vec<MItem>, desktop: Option<desktop::Look>, pick: impl FnOnce(usize) + 'static) {
     MENU_ADD.set((0, MENU_ADD.get().0));
     let old = detach_for_replace();
+    desktop::LOOK.set(desktop);
     MITEMS.set(items);
     MHEAD.set(head);
     MHEAD_ACT.set(None);
+    MBACK.set(MBACK_NEXT.take());
     MPICK.set(Some(Box::new(pick)));
     MCLOSE.set(None);
     MKEYS.set((String::new(), Vec::new()));
@@ -97,10 +105,11 @@ pub fn mark_menu(on: usize) {
 
 pub(super) fn pick_menu(i: usize) {
     let pick = MPICK.take();
+    PICK_BAR.set(unsafe { second_bar() });
     close();
-    MCLOSE.take();
-    MHEAD_ACT.take();
+    MCLOSE.take(); MHEAD_ACT.take(); MBACK.take();
     if let Some(pick) = pick { pick(i); }
+    PICK_BAR.set(None);
 }
 
 /// What the × of a closable row of the menu just opened does: gets that row's index. The menu closes, nothing is picked.
@@ -136,27 +145,26 @@ pub fn menu_keys(keys: Vec<&'static str>) {
 
 /// (top, bottom) of each menu item in logical px, and the panel height.
 pub(super) fn menu_rows() -> (Vec<(i32, i32)>, i32) {
-    let mut y = if MHEAD.with_borrow(|h| h.is_some()) { mhead_h() + 9 } else { 6 };
+    let (margin, sep_h) = (winrust_common::style::MENU_OUTER_MARGIN, winrust_common::style::MENU_SEP_H);
+    let mut y = if MHEAD.with_borrow(|h| h.is_some()) { mhead_h() + sep_h } else { margin };
     // a long menu on a small or scaled screen gets lower rows instead of running off it
     let row = MITEMS.with_borrow(|m| {
         let count = |f: fn(&MItem) -> bool| m.iter().filter(|i| f(i)).count() as i32;
         let (heads, seps, subs) = (count(|i| i.head), count(|i| i.sep), count(|i| !i.sub.is_empty()));
         let room = (unsafe { GetSystemMetrics(SM_CYSCREEN) } - bar_h() - sc(24)) * 100 / sc(100).max(1);
-        ((room - y - 6 - MCAPTION * heads - 9 * seps - MSUB * subs) / (m.len() as i32 - heads).max(1)).clamp(22, mrow())
+        ((room - y - margin - MCAPTION * heads - sep_h * seps - MSUB * subs) / (m.len() as i32 - heads).max(1)).clamp(22, mrow())
     });
     let rows = MITEMS.with_borrow(|m| {
         m.iter()
             .map(|it| {
-                if it.sep {
-                    y += 9;
-                }
+                if it.sep { y += sep_h; }
                 let h = if it.head { MCAPTION } else if it.sub.is_empty() { row } else { row + MSUB };
                 y += h;
                 (y - h, y)
             })
             .collect()
     });
-    (rows, y + 6)
+    (rows, y + margin)
 }
 
 /// Height of a section caption row (logical px).
@@ -190,7 +198,6 @@ fn bar_menu_hint(i: crate::barmenu::Item) -> &'static str {
     use crate::barmenu::Item as B;
     match i {
         B::QuickSettings => "Win+A",
-        B::WinSettings => "Win+I",
         B::ShowDesktop => "Win+D",
         B::TaskMgr => "Ctrl+Shift+Esc",
         _ => "",
@@ -208,9 +215,9 @@ pub fn context_menu(x: i32) {
     let mut ids: Vec<Option<B>> = Vec::new();
     if let Some(kind) = crate::arrange::undo_kind() {
         items.push(MItem::new(match kind {
-            B::Cascade => tf!("Отменить «Окна каскадом»", "Undo Cascade windows", ar: "التراجع عن ترتيب النوافذ المتتالي", ja: "「重ねて表示」を元に戻す", pt: "Desfazer Janelas em cascata", zh: "撤销层叠窗口", es: "Deshacer Mostrar ventanas en cascada", de: "Fenster überlappen rückgängig machen", fr: "Annuler Fenêtres en cascade", tr: "Pencereleri basamakla geri al", tw: "復原層疊顯示視窗", uk: "Скасувати «Вікна каскадом»"),
-            B::Stacked => tf!("Отменить «Окна стопкой»", "Undo Show windows stacked", ar: "التراجع عن إظهار النوافذ مكدّسة", ja: "「上下に並べて表示」を元に戻す", pt: "Desfazer Mostrar janelas empilhadas", zh: "撤销堆叠显示窗口", es: "Deshacer Mostrar ventanas apiladas", de: "Fenster stapeln rückgängig machen", fr: "Annuler Afficher les fenêtres empilées", tr: "Pencereleri yığın yap geri al", tw: "復原堆疊顯示視窗", uk: "Скасувати «Вікна стосом»"),
-            _ => tf!("Отменить «Окна рядом»", "Undo Show windows side by side", ar: "التراجع عن إظهار النوافذ جنبًا إلى جنب", ja: "「横に並べて表示」を元に戻す", pt: "Desfazer Mostrar janelas lado a lado", zh: "撤销并排显示窗口", es: "Deshacer Mostrar ventanas en paralelo", de: "Fenster nebeneinander anzeigen rückgängig machen", fr: "Annuler Afficher les fenêtres côte à côte", tr: "Pencereleri yan yana göster geri al", tw: "復原並排顯示視窗", uk: "Скасувати «Вікна поруч»"),
+            B::Cascade => tf!("Отменить «Окна каскадом»", "Undo Cascade windows", ar: "التراجع عن ترتيب النوافذ المتتالي", ja: "「重ねて表示」を元に戻す", pt: "Desfazer Janelas em cascata", zh: "撤销层叠窗口", es: "Deshacer Mostrar ventanas en cascada", de: "Fenster überlappen rückgängig machen", fr: "Annuler Fenêtres en cascade", tr: "Pencereleri basamakla geri al", tw: "復原層疊顯示視窗", uk: "Скасувати «Вікна каскадом»", pl: "Cofnij rozmieszczenie kaskadowe"),
+            B::Stacked => tf!("Отменить «Окна стопкой»", "Undo Show windows stacked", ar: "التراجع عن إظهار النوافذ مكدّسة", ja: "「上下に並べて表示」を元に戻す", pt: "Desfazer Mostrar janelas empilhadas", zh: "撤销堆叠显示窗口", es: "Deshacer Mostrar ventanas apiladas", de: "Fenster stapeln rückgängig machen", fr: "Annuler Afficher les fenêtres empilées", tr: "Pencereleri yığın yap geri al", tw: "復原堆疊顯示視窗", uk: "Скасувати «Вікна стосом»", pl: "Cofnij ułożenie w stos"),
+            _ => tf!("Отменить «Окна рядом»", "Undo Show windows side by side", ar: "التراجع عن إظهار النوافذ جنبًا إلى جنب", ja: "「横に並べて表示」を元に戻す", pt: "Desfazer Mostrar janelas lado a lado", zh: "撤销并排显示窗口", es: "Deshacer Mostrar ventanas en paralelo", de: "Fenster nebeneinander anzeigen rückgängig machen", fr: "Annuler Afficher les fenêtres côte à côte", tr: "Pencereleri yan yana göster geri al", tw: "復原並排顯示視窗", uk: "Скасувати «Вікна поруч»", pl: "Cofnij ułożenie obok siebie"),
         }));
         ids.push(None);
     }
@@ -224,11 +231,12 @@ pub fn context_menu(x: i32) {
         }
         if crate::opt(Opt::NoMenuHints) == 0 {
             if matches!(i, B::WinSettings) {
-                // the shortcut that opens Windows' settings is configurable (rust-shortcuts): show the user's binding,
-                // "Win+I" only while it is untouched — the fixed menu on main did the same. Bar menu's own switch
-                // (Keyboard shortcuts in the menu) can keep the whole lot off the menu
+                // this row follows the configurable shell.open_settings binding, so it always agrees with the shortcut
+                // (whether native() is set or rust-settings is installed); "none" means disabled, so show no hint
                 let k = i18n::shortcuts::get(i18n::shortcuts::Action::ShellOpenSettings);
-                it = if k.is_none() { it.hint(bar_menu_hint(i)) } else { it.hint(k.format()) };
+                if !k.is_none() {
+                    it = it.hint(k.format());
+                }
             } else if !bar_menu_hint(i).is_empty() {
                 it = it.hint(bar_menu_hint(i));
             }
@@ -239,7 +247,9 @@ pub fn context_menu(x: i32) {
         items.push(it);
         ids.push(Some(i));
     }
-    menu(x, None, items, move |i| unsafe {
+    let look = desktop::Look::load(&ids);
+    widen_next_menu(48);
+    show_menu(x, None, items, Some(look), move |i| unsafe {
         let choice = ids.get(i).copied().flatten();
         // The isolated preview can show the confirmation, but never perform a command.
         if PREVIEW.load(Relaxed) && choice != Some(B::CloseBar) { return; }
@@ -249,12 +259,12 @@ pub fn context_menu(x: i32) {
             Some(B::Stacked) => crate::arrange::arrange(B::Stacked),
             Some(B::SideBySide) => crate::arrange::arrange(B::SideBySide),
             Some(B::ShowDesktop) => winrust_common::desktop::toggle(),
-            // with rtaskmgr-win32 installed this is our task manager; a full path because explorer.exe does not search PATH
-            Some(B::TaskMgr) => open(&wide(&format!(r"{}\System32\taskmgr.exe", std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())))),
+            // prefer rtaskmgr-win32.exe directly when installed, falling back to System32\taskmgr.exe
+            Some(B::TaskMgr) => open_taskmgr(),
             Some(B::Lock) => crate::arrange::set_locked(!crate::arrange::locked()),
             Some(B::BarSettings) => crate::open_bar_settings(),
             Some(B::QuickSettings) => crate::fly::toggle(crate::fly::Kind::Quick),
-            Some(B::WinSettings) => open(&wide("ms-settings:")),
+            Some(B::WinSettings) => crate::activate::open_settings_shortcut("ms-settings:"),
             Some(B::Personalization) => open(&wide("ms-settings:personalization")),
             Some(B::DiskCleaner) => open_cleaner(),
             // Explorer's tray icon is gone with its taskbar; this is the dialog behind it (#303)
@@ -278,12 +288,12 @@ pub fn context_menu(x: i32) {
 }
 
 pub(crate) fn admin_label() -> &'static str {
-    t!("Запуск от имени администратора", "Run as administrator", ar: "تشغيل كمسؤول", ja: "管理者として実行", pt: "Executar como administrador", zh: "以管理员身份运行", es: "Ejecutar como administrador", de: "Als Administrator ausführen", fr: "Exécuter en tant qu’administrateur", tr: "Yönetici olarak çalıştır", tw: "以系統管理員身分執行", ko: "관리자 권한으로 실행", uk: "Запуск від імені адміністратора")
+    t!("Запуск от имени администратора", "Run as administrator", ar: "تشغيل كمسؤول", ja: "管理者として実行", pt: "Executar como administrador", zh: "以管理员身份运行", es: "Ejecutar como administrador", de: "Als Administrator ausführen", fr: "Exécuter en tant qu’administrateur", tr: "Yönetici olarak çalıştır", tw: "以系統管理員身分執行", ko: "관리자 권한으로 실행", uk: "Запуск від імені адміністратора", pl: "Uruchom jako administrator")
 }
 
 
 mod actions;
-pub(in crate::fly) use actions::{app_menu, app_menu_of, app_menu_path, open_mixer, output_title, safe_admin_target};
+pub(in crate::fly) use actions::{app_menu, app_menu_of, app_menu_path, menu_back_rect, output_title, run_menu_back, safe_admin_target};
 pub(crate) use actions::{output_menu, speaker_menu};
 #[cfg(test)]
-pub(in crate::fly) use actions::{output_items};
+pub(in crate::fly) use actions::{menu_back, output_items};

@@ -75,19 +75,31 @@ unsafe fn center_open_with_once(ev: u32, w: HWND) {
     }
 }
 
+/// Whether a WinEvent should take the taskbar re-hide fast path before regular button filtering or `WIN_DIRTY`.
+pub(crate) fn should_try_taskbar_rehide(has_bar: bool, ev: u32) -> bool {
+    has_bar && taskbar::is_taskbar_show_event(ev)
+}
+
 /// Window events (WINEVENT_OUTOFCONTEXT: delivered on the bar's thread inside GetMessageW). Instead of enumerating every
 /// window twice a second, the bar looks again ~30 ms after something that can change a button happened.
 pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Accessibility::HWINEVENTHOOK, ev: u32, w: HWND, id: i32, child: i32, _: u32, _: u32) {
     if id != 0 || child != 0 || w.is_null() {
         return; // only whole windows (not carets, cursors, parts of controls)
     }
+    let _win_event_guard = taskbar::WinEventGuard::enter();
+    let bar = BAR.load(Relaxed) as HWND;
+    if should_try_taskbar_rehide(!bar.is_null(), ev) && taskbar::on_taskbar_shown(w, bar) {
+        return;
+    }
+    if matches!(ev, 0x8002 | 0x8018) { notify_ui::native::on_show(w); }
     center_open_with_once(ev, w);
     if ev == 0x8001 || (ev == 0x8003 && IsWindowVisible(w) == 0) {
         snap_group::remove_window(w);
+        switcher::recent::forget(w);
+        crate::menu_dismiss::forget_foreground(w);
         sw_remove_window(w); // EVENT_OBJECT_DESTROY / HIDE (including apps that close to the tray)
         drop_target::note_window(w, false); // gone or hidden: a drag can bring it no more
     }
-    let bar = BAR.load(Relaxed) as HWND;
     if bar.is_null() {
         return;
     }
@@ -98,11 +110,13 @@ pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Access
             let mut pid = 0;
             GetWindowThreadProcessId(w, &mut pid);
             if w == GetForegroundWindow() {
+                switcher::recent::foreground(w);
                 tray_foreground_changed(w, pid);
                 update_remote_fg(w);
                 drop_target::note_window(w, true); // the activation history a drag's bring picks from
             }
             if pid == windows_sys::Win32::System::Threading::GetCurrentProcessId() { return; }
+            crate::menu_dismiss::note_foreground(w);
             if crate::run::suppressing_stock_start() && crate::run::is_stock_start(w) {
                 let launcher = crate::run::launcher_hwnd();
                 let prev = APP_FG.get();
@@ -123,12 +137,16 @@ pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Access
             second::notches();
             clear_bar_reveal();
             fs_update(bar); // EVENT_SYSTEM_FOREGROUND: the active button and fullscreen may change
+            paint::sync_opaque_maximized(bar);
             if opt(Opt::NoLang) == 0 || mac_dock() {
                 refresh_lang();
             }
             true
         }
         _ => {
+            if fullscreen::win_event_checks_fullscreen(ev, w as isize, FS_WND.get()) {
+                fs_update(bar);
+            }
             let known = known();
             let top = if known { false } else { top() };
             let visible = if top { IsWindowVisible(w) != 0 } else { false };
@@ -168,23 +186,27 @@ pub(super) unsafe fn view_sig() -> u64 {
     });
     let p = pal();
     (uncombine(), GetForegroundWindow() as usize, BAT.get(), (CHARGING.load(Relaxed), SAVER.load(Relaxed)), VOL.get(), WIFI.get(), INET.get(), EXPLORER_UP.load(Relaxed), clock_texts()).hash(&mut h);
-    (style().name(), p.bg, p.text, p.accent, i18n::style::bar_opacity(), opt(Opt::FlatBar), i18n::style::glass_cfg(), i18n::style::icon_size(), i18n::style::custom_colors()).hash(&mut h);
+    (style().name(), p.bg, p.text, p.accent, i18n::style::bar_opacity(), opt(Opt::OpaqueMaximized), opt(Opt::FlatBar), opt(Opt::NoTrayLine), i18n::style::glass_cfg(), i18n::style::icon_size(), i18n::style::custom_colors()).hash(&mut h);
     PINS.with_borrow(|pins| pins.iter().for_each(|p| (p.icon as usize, p.file_manager).hash(&mut h)));
     TAPPS.with_borrow(|t| t.iter().for_each(|x| (x.hwnd as usize, x.uid, x.icon as usize, x.hidden, &x.tip).hash(&mut h)));
     h.finish()
 }
 
-/// Presses the keys in order, releases them in reverse (e.g. Win+A).
+/// Builds one atomic press-then-reverse-release batch so a mid-chord focus change never leaves a modifier stuck down.
+pub(super) fn build_chord_inputs(vks: &[u16]) -> Vec<INPUT> {
+    let ext = |vk: u16| if matches!(vk, VK_LWIN | VK_RWIN | VK_RMENU | VK_RCONTROL | VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN) { KEYEVENTF_EXTENDEDKEY } else { 0 };
+    let mut seq = Vec::with_capacity(vks.len() * 2);
+    for &v in vks { seq.push(key_input(v, ext(v), 0)); }
+    for &v in vks.iter().rev() { seq.push(key_input(v, KEYEVENTF_KEYUP | ext(v), 0)); }
+    seq
+}
+
+/// Presses the keys in order, releases them in reverse (e.g. Win+A) in one atomic `SendInput` batch.
 pub(super) unsafe fn keys(vks: &[u16]) {
-    let send = |vk: u16, up: bool| {
-        let mut i: INPUT = zeroed();
-        i.r#type = INPUT_KEYBOARD;
-        i.Anonymous.ki.wVk = vk;
-        i.Anonymous.ki.dwFlags = if up { KEYEVENTF_KEYUP } else { 0 };
-        SendInput(1, &i, size_of::<INPUT>() as i32);
-    };
-    vks.iter().for_each(|&v| send(v, false));
-    vks.iter().rev().for_each(|&v| send(v, true));
+    let seq = build_chord_inputs(vks);
+    if !seq.is_empty() {
+        SendInput(seq.len() as u32, seq.as_ptr(), size_of::<INPUT>() as i32);
+    }
 }
 
 #[cfg(test)]
@@ -217,6 +239,21 @@ mod tests {
     }
 
     #[test]
+    fn taskbar_show_and_uncloak_short_circuit_independently_of_win_dirty() {
+        let prev_dirty = WIN_DIRTY.replace(true);
+        for ev in [0x8002, 0x8018] {
+            assert!(should_try_taskbar_rehide(true, ev));
+            assert!(WIN_DIRTY.get());
+            assert!(!should_try_taskbar_rehide(false, ev));
+            // an unlisted tool-window taskbar would be ignored by the ordinary button filter
+            assert!(!win_event_relevant(ev, false, true, true, true, false));
+        }
+        assert!(!should_try_taskbar_rehide(true, 0x8003));
+        assert!(!should_try_taskbar_rehide(true, 0x8000));
+        WIN_DIRTY.set(prev_dirty);
+    }
+
+    #[test]
     fn win_event_filter_drops_irrelevant_hidden_and_tool_events() {
         // Destroy (0x8001), Hide (0x8003), Cloaked (0x8017): only relevant for windows already on the bar
         for ev in [0x8001, 0x8003, 0x8017] {
@@ -237,5 +274,18 @@ mod tests {
         assert!(win_event_relevant(0x800C, false, true, true, false, false));
         assert!(!win_event_relevant(0x800C, false, true, false, false, false));
         assert!(!win_event_relevant(0x800C, false, true, true, true, false));
+    }
+
+    #[test]
+    fn chord_inputs_batch_downs_and_reverse_ups_with_extended_flags() {
+        let seq = build_chord_inputs(&[VK_LWIN, VK_TAB]);
+        let items: Vec<(u16, u32)> = seq.iter().map(|i| unsafe { (i.Anonymous.ki.wVk, i.Anonymous.ki.dwFlags) }).collect();
+        assert_eq!(items, [
+            (VK_LWIN, KEYEVENTF_EXTENDEDKEY),
+            (VK_TAB, 0),
+            (VK_TAB, KEYEVENTF_KEYUP),
+            (VK_LWIN, KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY),
+        ]);
+        assert!(build_chord_inputs(&[]).is_empty());
     }
 }

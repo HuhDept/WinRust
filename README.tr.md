@@ -63,13 +63,13 @@
 
 ## Neden WinRust?
 
-**185 kat** daha hızlı arama · Kabuk için **46 MB** bellek · **13** stil · **14** dil
+**185 kat** daha hızlı arama · Kabuk için **46 MB** bellek · **13** stil · **15** dil
 
 - **Hızlı.** Klasör penceresi 420 ms yerine 60 ms’de açılır. C: sürücüsünün tamamında arama 45 ms sürer. [Ölçümlere bakın](#performans-ölçümleri).
 - **Hafif.** Kabuğun tamamı 46 MB bellek kullanır. Testte explorer.exe 366 MB kullandı.
 - **Yerel uygulamalar.** Küçük Win32 programları .NET veya Electron gerektirmez.
 - **Geri alınabilir ayarlar.** Her değer değiştirilmeden önce kaydedilir ve kaldırma sırasında geri yüklenir. Tek düğmeyle tüm bileşenleri kaldırabilirsiniz.
-- **Kişiselleştirme.** Liquid Glass efektli Oxid (BETA) dâhil on üç stil arasından seçim yapın, görünümlerinizi kaydedin, dilediğiniz rengi seçin ve çubuğu ekranın istediğiniz kenarına taşıyın. 14 dil desteklenir.
+- **Kişiselleştirme.** Liquid Glass efektli Oxid (BETA) dâhil on üç stil arasından seçim yapın, görünümlerinizi kaydedin, dilediğiniz rengi seçin ve çubuğu ekranın istediğiniz kenarına taşıyın. 15 dil desteklenir.
 - **Topluluk.** [Discord’da](https://discord.gg/5H4r7kBsxP) İngilizce ve Rusça yardım alabilir, fikirlerinizi ve masaüstü düzeninizi paylaşabilirsiniz.
 
 ## Ekran görüntüleri
@@ -100,15 +100,15 @@ Windows Search isteğe bağlıdır. Bu hizmetin çıkarıldığı sadeleştirilm
 
 Kullanıcı Hesabı Denetimi (UAC) **başka bir yöneticinin** parolasını isterse kullanıcıya özel ayarlar yine oturum açmış kullanıcıya uygulanır. Bunlara başlangıç girdileri, zamanlanmış görevler, PowerShell profili ve arama izinleri dahildir. Kurulum programı oturum açan kullanıcıyı belirleyemezse hiçbir değişiklik yapmadan durur.
 
-**Otomatik güncellemeler.** İlk kurulumdan sonra `WinRust-update` adlı zamanlanmış görev, SYSTEM hesabıyla UAC istemi göstermeden sistem açılışında ve çevrimiçiyken her saat başı son sürümü denetler (`rs-du`’nun 30 günlük karantina temizliğini de arka planda başlatır). Yeni `WinRust.exe` dosyasını ve sürümle ayrıca dağıtılan programları indirir. Her dosyayı proje anahtarıyla imzalanmış dosya listesine göre doğrular. Değiştirilmiş veya imzasız sürümleri reddeder. Yeni `WinRust.exe` yalnızca önceden kurulmuş ve pakettekinden farklı olan dosyaları değiştirir. Açık programlar bir sonraki çalıştırmada, örneğin oturum açıldığında veya bilgisayar yeniden başlatıldığında yeni sürüme geçer. Günlük için `%ProgramData%\plugin-launcher\install.log` dosyasındaki `autoupdate:` satırlarına bakın. Otomatik güncellemeleri kapatmak için Görev Zamanlayıcı’da `WinRust-update` görevini devre dışı bırakın. **WinRust’ı kaldır** seçeneği bu görevi siler.
+**Otomatik güncellemeler.** İlk kurulumdan sonra `WinRust-update` adlı zamanlanmış görev, SYSTEM hesabıyla UAC istemi göstermeden sistem açılışında ve çevrimiçiyken her saat başı son sürümü denetler (`rs-du`’nun 30 günlük karantina temizliğini de arka planda başlatır). Yeni `WinRust.exe` dosyasını ve sürümle ayrıca dağıtılan programları indirir. Her dosyayı proje anahtarıyla imzalanmış dosya listesine göre doğrular. Değiştirilmiş veya imzasız sürümleri reddeder. Yeni `WinRust.exe` yalnızca önceden kurulmuş ve pakettekinden farklı olan dosyaları değiştirir. Açık programlar bir sonraki çalıştırmada, örneğin oturum açıldığında veya bilgisayar yeniden başlatıldığında yeni sürüme geçer. Tarifeli bir bağlantıda (örneğin telefonun mobil etkin noktasında) bir sürümü indirmeden önce sorar. Günlük için `%ProgramData%\plugin-launcher\install.log` dosyasındaki `autoupdate:` satırlarına bakın. Otomatik güncellemeleri kapatmak için Görev Zamanlayıcı’da `WinRust-update` görevini devre dışı bırakın. **WinRust’ı kaldır** seçeneği bu görevi siler.
 
-**Güncel `main` derlemeleri.** Bir sonraki sürümden önce birleştirilmiş düzeltmeleri denemek için her `main` gönderiminde **Actions → `build`** altında yüklenen **`WinRust`** (x64) ve **`WinRust-arm64`** paketlerini indirebilirsiniz.
+**Güncel `main` derlemeleri.** Bir sonraki sürümden önce birleştirilmiş düzeltmeleri denemek için her `main` gönderiminde **Actions → `build`** altında yüklenen **`WinRust`** (x64) ve **`WinRust-arm64`** paketlerini indirebilirsiniz. Ayrıca **WinRust Ayarları → WinRust Güncellemeleri** veya **WinRust Updater** içinde **Geliştirici derlemelerini al** seçeneğini (varsayılan olarak kapalı) açabilirsiniz. Denetimler anonimdir. Otomatik güncelleme açık ve yalnızca bildirim kapalıysa imzası doğrulanan derlemeler otomatik yüklenir. İmzasız Actions derlemeleri yönetici izni olmadan Git Credential Manager ile indirilir. Her kurulum onay gerektirir. Kapatırken imzalı kararlı sürümü geri yükleyebilir veya sonraki kararlı sürümü bekleyebilirsiniz.
 
 **Elle güncelleme.** Sürümler sayfasından yeni `WinRust.exe` dosyasını indirin, yönetici olarak çalıştırın ve ilk sayfada **Güncelle… (Update…)** düğmesine basın. Düğme, kurulu bileşenlerden en az biri pakettekinden farklıysa görünür. Farklı bileşenler işaretlidir. Değişmesini istemediklerinizin işaretini kaldırıp **Güncelle** düğmesine basın. Ayarlarınız ve Windows’un kaydedilmiş ilk değerleri korunur.
 
-**Dil seçimi.** Kurulum programı İngilizce açılır. Pencerenin köşesindeki açılır menüden **Türkçe** seçebilirsiniz. Desteklenen diller İngilizce, Rusça, Japonca, Brezilya Portekizcesi, Basitleştirilmiş Çince, Çekçe, İspanyolca, Almanca, Fransızca, Türkçe, Geleneksel Çince (Tayvan), Korece, Ukraynaca ve Arapçadır. Çevirisi eksik metinler İngilizce görünür. Aynı listeye çubuktaki dişli simgesinden **Bar settings → Language** (Çubuk ayarları → Dil) veya rust-settings uygulamasında **Kişiselleştirme → Arayüz dili** üzerinden ulaşabilirsiniz.
+**Dil seçimi.** Kurulum programı İngilizce açılır. Pencerenin köşesindeki açılır menüden **Türkçe** seçebilirsiniz. Desteklenen diller İngilizce, Rusça, Japonca, Brezilya Portekizcesi, Basitleştirilmiş Çince, Çekçe, İspanyolca, Almanca, Fransızca, Türkçe, Geleneksel Çince (Tayvan), Korece, Ukraynaca, Arapça ve Lehçedir. Çevirisi eksik metinler İngilizce görünür. Aynı listeye çubuktaki dişli simgesinden **Bar settings → Language** (Çubuk ayarları → Dil) veya rust-settings uygulamasında **Kişiselleştirme → Arayüz dili** üzerinden ulaşabilirsiniz.
 
-Seçim `%ProgramData%\WinRust\lang.txt` dosyasına kaydedilir (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`, `ar`). Çalışan tüm WinRust programları bir saniye içinde yeni dile geçer. Yeniden başlatmak gerekmez. Pencere açılırken oluşturulan menüler ve sütun başlıkları gibi metinler pencereyi yeniden açtığınızda güncellenir.
+Seçim `%ProgramData%\WinRust\lang.txt` dosyasına kaydedilir (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`, `ar`, `pl`). Çalışan tüm WinRust programları bir saniye içinde yeni dile geçer. Yeniden başlatmak gerekmez. Pencere açılırken oluşturulan menüler ve sütun başlıkları gibi metinler pencereyi yeniden açtığınızda güncellenir.
 
 </details>
 
@@ -143,7 +143,7 @@ Kaldırma sırasında `rust-explorer`, hizmetlerin başlangıç ayarlarını ve 
 
 ### rust-search
 
-Alt+Boşluk ile tüm NTFS sürücülerinde dosya arayın. topbar kuruluysa Win+R, geçmiş ve Tab ile klasör tamamlama özelliklerini içeren Çalıştır modunu açar. Ctrl+Shift+Enter komutu yönetici olarak çalıştırır. Win+S ve Win+Q da aramayı açar.
+Alt+Boşluk ile tüm NTFS sürücülerinde dosya arayın. topbar kuruluysa Win+R, geçmiş ve Tab ile klasör tamamlama özelliklerini içeren Çalıştır modunu açar. Ctrl+Shift+Enter komutu yönetici olarak çalıştırır. Win+S aramayı açar; Win+Q etkin pencereyi kapatır (yapılandırılabilir).
 
 Dosya sonuçlarının üzerinde hesap makinesi (`2+2*2` yazın, Enter ile sonucu kopyalayın), ada göre Windows araçları ve ayarları, program sonlandırma (`kill <name>`) ve mod komutları görünür.
 
@@ -301,6 +301,8 @@ Kaldırma işlemi değişikliklerden önce kaydedilen ayarları geri yükler. `p
 <td width="33%" valign="top"><img src="docs/screenshots/styles/lagoon.webp" alt="Lagün"><br><b>Lagün</b><br><sub>Yeşilden maviye geçişli koyu turkuaz</sub></td>
 </tr>
 </table>
+
+**Caelestia**, çubuğu yuvarlatılmış bir ekran çerçevesi içinde sola yerleştirir ve renklerini duvar kâğıdından alır. Stil seçiliyken **Ayarlar → Kişiselleştirme** altında **Dinamik renk düzeni** (Otomatik, Açık veya Koyu) bulunur. Stili gösteren her WinRust programı, çubuk olsun olmasın bu renkleri kullanır; çubuk Windows’u da buna göre değiştirir. Bu çubuktaki bir uygulama simgesini değiştirmek için `%LOCALAPPDATA%\caelestia-icons\` klasörüne uygulamanın çalıştırılabilir dosyasıyla aynı adlı bir SVG koyun (`code.exe` için `code.svg`); yalnızca `<path>` öğeleri okunur ve vurgu rengiyle çizilir. PNG dosyaları da olur.
 
 <details>
 <summary><b>Kayıtlı görünümler, tema dosyaları ve önizleme saydamlığı</b></summary>
@@ -462,7 +464,7 @@ src/            Kurulum programı (plugin-launcher.exe)
   main.rs         PLUGINS tablosu. Ad, metinler, kurma ve kaldırma işlevleri, simge
   install/        Her eklentinin yaptığı değişiklikler ve geri alma işlemleri (eklenti başına bir dosya)
   cli.rs, ui.rs   Komut satırı ve pencere. İkisi de aynı kurulum işlevlerini çağırır.
-common/         winrust-common. Dil seçimi (t!/tf!, 14 dil), arayüz stilleri ve paletleri,
+common/         winrust-common. Dil seçimi (t!/tf!, 15 dil), arayüz stilleri ve paletleri,
                 reg.exe çıktı ayrıştırıcısı ve NTFS MFT okuyucusu
 plugins/        Her eklentinin kaynak kodu ayrı bir Rust paketinde (crate)
 ReShell/        topbar ile gelen reshell (masaüstü kısayolları ve topbar için kurtarma işlevi)

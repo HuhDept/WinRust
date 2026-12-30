@@ -22,6 +22,10 @@ pub(super) fn is_pic(p: &std::path::Path) -> bool {
 }
 
 pub(super) fn properties(path: &PathBuf) {
+    if sh::is_portable(path) {
+        let _ = sh::portable_properties(ptr::null_mut(), path);
+        return;
+    }
     let (f, v) = (w(&path.to_string_lossy()), w("properties"));
     let mut sei: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
     sei.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
@@ -43,16 +47,16 @@ pub(super) fn properties_many(h: HWND, paths: &[PathBuf]) {
 }
 
 /// "New" as the menus show it.
-pub(super) fn new_label() -> &'static str { t!("Создать", "New", ar: "جديد", ja: "新規作成", pt: "Novo", zh: "新建", es: "Nuevo", de: "Neu", fr: "Nouveau", tr: "Yeni", tw: "新增", ko: "새로 만들기", uk: "Створити") }
+pub(super) fn new_label() -> &'static str { t!("Создать", "New", ar: "جديد", ja: "新規作成", pt: "Novo", zh: "新建", es: "Nuevo", de: "Neu", fr: "Nouveau", tr: "Yeni", tw: "新增", ko: "새로 만들기", uk: "Створити", pl: "Nowy") }
 
 /// The menu entry that makes a folder.
-pub(super) fn new_folder_label() -> &'static str { t!("Новая папка", "New folder", ar: "مجلد جديد", ja: "新しいフォルダー", pt: "Nova pasta", zh: "新建文件夹", es: "Nueva carpeta", de: "Neuer Ordner", fr: "Nouveau dossier", tr: "Yeni klasör", tw: "新增資料夾", ko: "새 폴더", uk: "Нова тека") }
+pub(super) fn new_folder_label() -> &'static str { t!("Новая папка", "New folder", ar: "مجلد جديد", ja: "新しいフォルダー", pt: "Nova pasta", zh: "新建文件夹", es: "Nueva carpeta", de: "Neuer Ordner", fr: "Nouveau dossier", tr: "Yeni klasör", tw: "新增資料夾", ko: "새 폴더", uk: "Нова тека", pl: "Nowy folder") }
 
 /// The menu entry that makes a text document.
-pub(super) fn new_text_label() -> &'static str { t!("Новый текстовый файл", "New text file", ar: "ملف نصي جديد", ja: "新しいテキスト ドキュメント", pt: "Novo arquivo de texto", zh: "新建文本文件", es: "Nuevo archivo de texto", de: "Neue Textdatei", fr: "Nouveau fichier texte", tr: "Yeni metin dosyası", tw: "新增文字檔", ko: "새 텍스트 파일", uk: "Новий текстовий файл") }
+pub(super) fn new_text_label() -> &'static str { t!("Новый текстовый файл", "New text file", ar: "ملف نصي جديد", ja: "新しいテキスト ドキュメント", pt: "Novo arquivo de texto", zh: "新建文本文件", es: "Nuevo archivo de texto", de: "Neue Textdatei", fr: "Nouveau fichier texte", tr: "Yeni metin dosyası", tw: "新增文字檔", ko: "새 텍스트 파일", uk: "Новий текстовий файл", pl: "Nowy plik tekstowy") }
 
 /// The name a new text document gets on disk.
-pub(super) fn new_text_name() -> &'static str { t!("Новый текстовый документ.txt", "New text document.txt", ar: "مستند نصي جديد.txt", ja: "新しいテキスト ドキュメント.txt", pt: "Novo documento de texto.txt", zh: "新建文本文档.txt", es: "Nuevo documento de texto.txt", de: "Neues Textdokument.txt", fr: "Nouveau document texte.txt", tr: "Yeni metin belgesi.txt", tw: "新增文字文件.txt", ko: "새 텍스트 문서.txt", uk: "Новий текстовий документ.txt") }
+pub(super) fn new_text_name() -> &'static str { t!("Новый текстовый документ.txt", "New text document.txt", ar: "مستند نصي جديد.txt", ja: "新しいテキスト ドキュメント.txt", pt: "Novo documento de texto.txt", zh: "新建文本文档.txt", es: "Nuevo documento de texto.txt", de: "Neues Textdokument.txt", fr: "Nouveau document texte.txt", tr: "Yeni metin belgesi.txt", tw: "新增文字文件.txt", ko: "새 텍스트 문서.txt", uk: "Новий текстовий документ.txt", pl: "Nowy dokument tekstowy.txt") }
 
 /// True when the current view can get new items: a real folder (not This PC, an archive, a phone or the Recycle Bin) and not search results.
 pub(super) fn can_create(dir: &Path) -> bool {
@@ -67,7 +71,7 @@ pub(super) fn new_entry_name(base: &str, folder: bool, n: u32) -> String {
 }
 
 pub(super) fn creation_error(dir: &Path, name: &str, e: &std::io::Error) -> String {
-    tf!("Не удалось создать «{}» в папке {}: {}", "Couldn't create \"{}\" in {}: {}", ar: "تعذر إنشاء \"{}\" في {}: {}", ja: "{} を {} に作成できませんでした: {}", pt: "Não foi possível criar \"{}\" em {}: {}", zh: "无法创建“{}”（{}）：{}", es: "No se pudo crear \"{}\" en {}: {}", de: "\"{}\" konnte in {} nicht erstellt werden: {}", fr: "Impossible de créer « {} » dans {} : {}", tr: "\"{}\" {} klasöründe oluşturulamadı: {}", tw: "無法建立「{}」（{}）：{}", ko: "{}을(를) {}에 만들 수 없습니다: {}", uk: "Не вдалося створити «{}» у теці {}: {}", name, dir.display(), e)
+    tf!("Не удалось создать «{}» в папке {}: {}", "Couldn't create \"{}\" in {}: {}", ar: "تعذر إنشاء \"{}\" في {}: {}", ja: "{} を {} に作成できませんでした: {}", pt: "Não foi possível criar \"{}\" em {}: {}", zh: "无法创建“{}”（{}）：{}", es: "No se pudo crear \"{}\" en {}: {}", de: "\"{}\" konnte in {} nicht erstellt werden: {}", fr: "Impossible de créer « {} » dans {} : {}", tr: "\"{}\" {} klasöründe oluşturulamadı: {}", tw: "無法建立「{}」（{}）：{}", ko: "{}을(를) {}에 만들 수 없습니다: {}", uk: "Не вдалося створити «{}» у теці {}: {}", pl: "Nie udało się utworzyć „{}” w {}: {}", name, dir.display(), e)
 }
 
 /// New folder / new empty file with a free name ("New folder", "New folder (2)", ...); returns the name it got.
@@ -80,7 +84,7 @@ pub(super) fn new_entry(dir: &PathBuf, base: &str, folder: bool) -> Result<Optio
 
 pub(super) fn new_entry_with(dir: &PathBuf, base: &str, folder: bool, mut fill: impl FnMut(&mut fs::File) -> std::io::Result<()>) -> Result<Option<String>, String> {
     if zipx::split_zip(dir).is_some() {
-        return Err(t!("Эта папка находится внутри архива: здесь нельзя создавать файлы и папки", "This folder is inside an archive: new items cannot be created here", ar: "هذا المجلد داخل أرشيف: لا يمكن إنشاء عناصر جديدة هنا", ja: "このフォルダーはアーカイブ内にあります: ここでは新しい項目を作成できません", pt: "Esta pasta está dentro de um arquivo: não é possível criar novos itens aqui", zh: "此文件夹位于压缩文件内：无法在此创建新项目", es: "Esta carpeta está dentro de un archivo: no se pueden crear elementos nuevos aquí", de: "Dieser Ordner liegt in einem Archiv: Hier können keine neuen Elemente erstellt werden", fr: "Ce dossier se trouve dans une archive : impossible d’y créer de nouveaux éléments", tr: "Bu klasör bir arşivin içinde: burada yeni öğe oluşturulamaz", tw: "此資料夾位於壓縮檔內：無法在此建立新項目", ko: "이 폴더는 압축 파일 안에 있어 새 항목을 만들 수 없습니다", uk: "Ця тека всередині архіву: тут не можна створювати файли й теки").to_string());
+        return Err(t!("Эта папка находится внутри архива: здесь нельзя создавать файлы и папки", "This folder is inside an archive: new items cannot be created here", ar: "هذا المجلد داخل أرشيف: لا يمكن إنشاء عناصر جديدة هنا", ja: "このフォルダーはアーカイブ内にあります: ここでは新しい項目を作成できません", pt: "Esta pasta está dentro de um arquivo: não é possível criar novos itens aqui", zh: "此文件夹位于压缩文件内：无法在此创建新项目", es: "Esta carpeta está dentro de un archivo: no se pueden crear elementos nuevos aquí", de: "Dieser Ordner liegt in einem Archiv: Hier können keine neuen Elemente erstellt werden", fr: "Ce dossier se trouve dans une archive : impossible d’y créer de nouveaux éléments", tr: "Bu klasör bir arşivin içinde: burada yeni öğe oluşturulamaz", tw: "此資料夾位於壓縮檔內：無法在此建立新項目", ko: "이 폴더는 압축 파일 안에 있어 새 항목을 만들 수 없습니다", uk: "Ця тека всередині архіву: тут не можна створювати файли й теки", pl: "Ten folder znajduje się w archiwum: nie można tu tworzyć nowych elementów").to_string());
     }
     let mut last = (new_entry_name(base, folder, 1), None);
     for n in 1..=9999u32 {
@@ -147,30 +151,35 @@ mod as_admin;
 mod folder;
 pub(super) use folder::{folder_program, folder_program_label, switch_folder_program};
 mod from_zip;
-pub(super) use from_zip::{copy_paths, materialize, real_paths, taken, taken_out};
+pub(super) use from_zip::{copy_paths, materialize, drag_taken_by_job, real_paths, taken, taken_out};
 use from_zip::taken_by_job;
-#[cfg(test)]
-use from_zip::changed_after;
 mod opening;
 pub(super) use opening::{MOST, open_all, open_row};
+mod admin_plan;
 mod open;
-pub(crate) use open::{is_lnk, link_runas, shell_execute_path};
+pub(crate) use admin_plan::{cmd_quote, read_link_info};
+pub(crate) use open::{ComGuard, is_lnk, link_runas, run_admin, run_admin_in, shell_execute_path};
 mod paste;
 mod pasted;
 mod shell_transfer;
 pub(super) use pasted::{arrived, paste_here, show_pasted};
 pub(super) use paste::*;
-pub(crate) use shell_transfer::{AfterTransfer, DropTransfer, ShellTransferDone, finish_shell_transfer};
+pub(crate) use shell_transfer::{AfterTransfer, DropTransfer, ShellTransferDone, finish_shell_transfer, start_fileop};
 
 pub(super) fn in_zip() -> bool { zipx::split_zip(&cur_dir()).is_some() }
 
+/// Whether the Rename key works on what the list shows. The rows of This PC, Network and Home are no files of theirs, but
+/// the hits of a search started there are.
+pub(super) fn can_rename(dir: &Path) -> bool { (ui::searching() || !no_folder(dir)) && !in_zip() }
+
 pub(super) fn warn(h: HWND, text: &str) {
+    if text.trim().is_empty() { return; }
     unsafe { MessageBoxW(h, w(text).as_ptr(), w("WinRust Explorer").as_ptr(), MB_ICONWARNING) };
 }
 
 /// What to say when `path` did not open; `why`: Windows' own words, if there are any.
 pub(super) fn not_opened_text(path: &Path, why: &str) -> String {
-    let header = tf!("Не удалось открыть «{}»", "Couldn't open \u{201C}{}\u{201D}", ja: "「{}」を開けませんでした", pt: "Não foi possível abrir \u{201C}{}\u{201D}", zh: "无法打开「{}」", es: "No se pudo abrir «{}»", de: "„{}“ konnte nicht geöffnet werden", fr: "Impossible d’ouvrir « {} »", tr: "\u{201C}{}\u{201D} açılamadı", tw: "無法開啟「{}」", uk: "Не вдалося відкрити «{}»", path.to_string_lossy());
+    let header = tf!("Не удалось открыть «{}»", "Couldn't open \u{201C}{}\u{201D}", ja: "「{}」を開けませんでした", pt: "Não foi possível abrir \u{201C}{}\u{201D}", zh: "无法打开「{}」", es: "No se pudo abrir «{}»", de: "„{}“ konnte nicht geöffnet werden", fr: "Impossible d’ouvrir « {} »", tr: "\u{201C}{}\u{201D} açılamadı", tw: "無法開啟「{}」", uk: "Не вдалося відкрити «{}»", pl: "Nie udało się otworzyć „{}”", path.to_string_lossy());
     format!("{header}\n\n{why}").trim_end().to_string()
 }
 
@@ -230,7 +239,7 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
 }
 
 /// Opens a file with the user's default program on a worker thread (a zip too, when the folder menu's option is on,
-/// #1788). Shortcuts marked "Run as administrator" (`SLDF_RUNAS_USER`) use the Shell's default context-menu verb so
+/// #1788). Shortcuts marked "Run as administrator" (`SLDF_RUNAS_USER`) use the Shell's runas verb so
 /// elevation is preserved instead of running the unelevated `"open"` verb (#3106).
 fn shell_open(h: HWND, p: PathBuf) {
     // On a worker: a handler can hold the call a long time (Media Player's "play" verb starts its COM
@@ -242,7 +251,7 @@ fn shell_open(h: HWND, p: PathBuf) {
     let path = p;
     let (on_desk, request) = (desk(), wm::NETWORK_NAV.current());
     std::thread::spawn(move || unsafe {
-        let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
+        let _com = open::ComGuard::init_sta();
         let lnk = open::is_lnk(&path);
         let run_as = lnk && open::link_runas(&path);
         // a normal shortcut to a folder is that folder: Windows would open it in its own Explorer (#2455)
@@ -307,14 +316,35 @@ mod new_entry_tests {
     }
 
     #[test]
-    fn an_edited_temp_folder_is_noticed() {
+    fn zip_cleanup_keeps_edits_moved_documents_and_unfinished_extractions() {
+        use std::time::{Duration, SystemTime};
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS;
         let d = temp_dir("edited");
-        fs::create_dir(d.join("sub")).unwrap();
-        fs::write(d.join("sub/a.txt"), "a").unwrap();
-        let now = std::time::SystemTime::now();
-        let hour = std::time::Duration::from_secs(3600);
-        assert!(!changed_after(&d, now + hour));
-        assert!(changed_after(&d, now - hour));
+        for name in ["123-0", "123-1", "123-2", "123-3"] {
+            let dir = d.join(name);
+            fs::create_dir_all(dir.join("sub")).unwrap();
+            fs::write(dir.join("sub/a.txt"), "a").unwrap();
+            if name != "123-2" { fs::write(dir.with_extension("done"), "").unwrap(); }
+        }
+        let now = SystemTime::now();
+        let day = Duration::from_secs(86_400);
+        let moved = d.join("123-0/sub/notes.txt");
+        let edited = d.join("123-1/sub/a.txt");
+        fs::write(d.join("notes.txt"), "only copy").unwrap();
+        std::fs::File::options().write(true).open(d.join("notes.txt")).unwrap().set_modified(now - day).unwrap();
+        fs::rename(d.join("notes.txt"), &moved).unwrap();
+        // Make the directory change unambiguous even on a coarse filesystem clock.
+        let later = now + Duration::from_secs(60);
+        std::fs::File::options().write(true).custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(moved.parent().unwrap()).unwrap().set_modified(later).unwrap();
+        std::fs::File::options().write(true).open(&edited).unwrap().set_modified(later).unwrap();
+        from_zip::clean_old(&d, now);
+        assert!(d.join("123-3/sub/a.txt").exists());
+        from_zip::clean_old(&d, now + day * 2);
+        assert_eq!(fs::read_to_string(moved).unwrap(), "only copy");
+        assert!(edited.exists() && d.join("123-2/sub/a.txt").exists());
+        assert!(!d.join("123-3").exists() && !d.join("123-3.done").exists());
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -325,5 +355,22 @@ mod new_entry_tests {
         let err = new_entry(&gone, "New folder", true).unwrap_err();
         assert!(err.contains("New folder") && err.contains("missing"), "{err}");
         fs::remove_dir_all(&d).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn f2_renames_the_hits_of_a_search_from_a_page_without_files() {
+        for page in [THIS_PC, HOME, NETWORK] {
+            ui::set_search(None);
+            assert!(!can_rename(Path::new(page)), "{page}");
+            ui::set_search(Some("report".into()));
+            assert!(can_rename(Path::new(page)), "{page}");
+        }
+        ui::set_search(None);
+        assert!(can_rename(Path::new(r"C:\Users")));
     }
 }

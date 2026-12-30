@@ -15,7 +15,7 @@ pub(crate) const MIN_LOGICAL_PX: i32 = 9;
 /// Absolute logical font floor used only when compact fallbacks still overflow an ultra-narrow bar.
 pub(crate) const FLOOR_LOGICAL_PX: i32 = 6;
 
-type FontKey = (i32, i32, u8, [u16; 32]); // (px, weight, italic, face)
+pub(super) type FontKey = (i32, i32, u8, [u16; 32]); // (px, weight, italic, face)
 
 #[derive(Clone, PartialEq)]
 struct FitKey { font: FontKey, avail_w: i32, min_px: i32, floor_px: i32, text: String, extra: String }
@@ -42,6 +42,12 @@ pub(crate) fn vert_clock_height(has_week: bool, font_pct: i32) -> i32 {
 pub(crate) fn vert_clock_h() -> i32 {
     let has_week = unsafe { settings::clock_format::week(&display_now()).is_some() };
     let pct = match opt(Opt::FontPct) { 0 => 100, p => p as i32 };
+    if winrust_common::style::caelestia() {
+        return sc(58); // calendar icon over hours over minutes
+    }
+    if settings::clock_format::one_line() && !side_titles() {
+        return unsafe { super::side_clock_rot::rot_clock_h() };
+    }
     sc(vert_clock_height(has_week, pct))
 }
 
@@ -180,16 +186,28 @@ pub(crate) fn fit_line(
             }
         }
     }
+    // A wide monospaced face may still clip the last letter on a 44px bar.
+    // Keep seconds and the AM/PM distinction using the one-letter designator
+    // only after the two-letter time has failed even at the font floor.
+    if text.contains(':') && extra_fallback.is_none() {
+        let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+        if compact.ends_with("AM") || compact.ends_with("PM") {
+            let short = &compact[..compact.len()-1];
+            if let Some(px) = best_fit_px(base_px, floor_px, avail_w, |px| measure(short, px)) {
+                return (short.to_string(), px);
+            }
+        }
+    }
     (fallbacks.pop().unwrap_or_else(|| text.to_string()), floor_px)
 }
 
-unsafe fn font_key(f: HFONT) -> Option<FontKey> {
+pub(super) unsafe fn font_key(f: HFONT) -> Option<FontKey> {
     let mut lf: LOGFONTW = zeroed();
     let got = GetObjectW(f, size_of::<LOGFONTW>() as i32, &mut lf as *mut _ as *mut _);
     (got >= size_of::<LOGFONTW>() as i32).then_some((lf.lfHeight.unsigned_abs() as i32, lf.lfWeight, lf.lfItalic, lf.lfFaceName))
 }
 
-unsafe fn cached_font(base_font: HFONT, base_key: FontKey, px: i32) -> HFONT {
+pub(super) unsafe fn cached_font(base_font: HFONT, base_key: FontKey, px: i32) -> HFONT {
     if px == base_key.0 { return base_font; }
     let key = (px.max(1), base_key.1, base_key.2, base_key.3);
     SIDE_FONTS.with_borrow_mut(|pool| {
@@ -227,6 +245,11 @@ pub(crate) unsafe fn fit_vert_line(dc: HDC, base_font: HFONT, s: &str, extra_fal
 
 /// Paints the stacked vertical-bar clock (time, date, optional week line) inside `cb` without clipping or ellipsis.
 pub(crate) unsafe fn paint_vert_clock(dc: HDC, cb: RECT, f_bold: HFONT, f_small: HFONT) {
+    // "One line" on a narrow side bar: turn the whole line along the bar instead of trying to fit it across.
+    if !side_titles() && settings::clock_format::one_line() {
+        super::side_clock_rot::paint_rot_clock(dc, cb, f_bold);
+        return;
+    }
     let (tm, dt) = clock_texts_on(true);
     // the bar is too narrow for the week number beside the date: a third line, and the number alone where even that is cut
     let week = settings::clock_format::week(&display_now());
@@ -269,6 +292,15 @@ mod tests {
             _ => 0.56,
         }).sum();
         (units * px as f32).ceil() as i32
+    }
+
+    #[test]
+    fn narrow_monospace_clock_keeps_seconds_and_period() {
+        let fit = |s, w| fit_line(s, None, 12, 9, 7, w, |t, px| (t.len() as i32 * px * 6 + 9) / 10).0;
+        assert_eq!(fit("12:34:56 PM", 40), "12:34:56P");
+        assert_eq!(fit("12:34:56AM", 40), "12:34:56A");
+        assert_eq!(fit("12:34:56 PM", 42), "12:34:56PM");
+        assert_eq!(fit("12:34:56 PM", 96), "12:34:56 PM");
     }
 
     #[test]

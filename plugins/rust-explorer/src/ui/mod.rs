@@ -6,6 +6,7 @@ use super::*;
 use std::{cell::{Cell, RefCell}, collections::HashMap, path::Path};
 use windows_sys::Win32::{Graphics::Gdi::*, System::SystemInformation::GetTickCount64};
 
+mod dialog_dpi;
 mod frame;
 mod thumb_rename;
 mod list_draw;
@@ -18,6 +19,7 @@ mod columns;
 mod column_drag;
 mod marquee;
 mod range_sel;
+mod empty_click;
 mod list_proc;
 mod tab_bar;
 mod layout;
@@ -25,6 +27,7 @@ mod paint;
 mod status;
 mod tips;
 mod chrome;
+mod chrome_menu;
 mod nav_pins;
 mod drives;
 mod nav_sections;
@@ -37,6 +40,8 @@ pub(crate) mod fitted;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use dialog_dpi::*;
+pub(crate) use frame::freeze;
 pub use frame::{dark_mode, dark_title, show_painted, restyle, style_browser_list, style_list};
 pub use thumb_rename::{DETAILS_ROW_H, ROW_H, begin_rename, clamp_rename_pos, end_rename, row_height};
 pub(crate) use thumb_rename::*;
@@ -50,13 +55,14 @@ pub(crate) use column_drag::*;
 pub use marquee::{forward_margin_press, over_list_area};
 pub(crate) use marquee::*;
 pub(crate) use range_sel::{finish_pending_shift, trim_pending_shift};
+pub(crate) use empty_click::*;
 pub use list_proc::{row_hot};
 pub(crate) use list_proc::*;
 pub use tab_bar::{over_tab_bar, reveal_active_tab};
 pub(crate) use tab_bar::*;
 pub use layout::{clear_remote_tab_drag, new_menu_anchor, place_edit, remote_tab_drag, tab_at, view_menu_anchor};
 pub(crate) use layout::*;
-pub use paint::{gdiplus_start};
+pub use paint::{gdiplus_start, set_drop_crumb};
 pub(crate) use paint::*;
 pub(crate) use status::margin_dirty;
 pub use status::{paint_status, status_dirty};
@@ -137,7 +143,7 @@ pub(crate) fn search_scope() -> crate::finding::SearchScope { SEARCH_SCOPE.get()
 pub(crate) fn set_search_scope(s: crate::finding::SearchScope) { SEARCH_SCOPE.set(s); }
 
 pub(crate) unsafe fn scope_chip_metrics(chrome: HWND, dir: &Path) -> Option<(String, i32)> {
-    if !(asking() || searching() && !recent()) { return None; }
+    if !crate::edits::show_search_scope() { return None; }
     let label = crate::finding::scope_chip_label(search_scope(), dir);
     let dc = GetDC(chrome);
     if dc.is_null() { return None; }
@@ -154,11 +160,19 @@ pub(crate) unsafe fn scope_chip_metrics(chrome: HWND, dir: &Path) -> Option<(Str
 /// Folder of the path part `i` of the address pill.
 pub fn crumb_path(i: usize) -> Option<PathBuf> { CRUMBS.with_borrow(|c| c.get(i).map(|x| x.1.clone())) }
 
+/// True when breadcrumb `i` represents the folder already open right now.
+pub(crate) fn crumb_is_current(i: usize) -> bool {
+    let cur = crate::cur_dir();
+    CRUMBS.with_borrow(|c| c.get(i).is_some_and(|(_, p)| p.to_string_lossy().trim_end_matches(['\\', '/']).eq_ignore_ascii_case(cur.to_string_lossy().trim_end_matches(['\\', '/']))))
+}
+
+pub fn crumb_at_client(x: i32, y: i32) -> Option<usize> { crumb_at(x, y) }
 pub(crate) fn crumb_at(x: i32, y: i32) -> Option<usize> { CRUMBS.with_borrow(|c| c.iter().position(|(r, _)| inside(r, x, y))) }
 
 /// Path parts with the folder each one opens: C:\Users\me -> [("C:", C:\), ("Users", C:\Users), ("me", C:\Users\me)].
 pub(crate) fn crumbs_of(dir: &Path) -> Vec<(String, PathBuf)> {
     if no_folder(dir) { return vec![(crate::label(dir), dir.to_path_buf())]; }
+    if let Some(out) = portable_crumbs(dir) { return out; }
     let mut acc = PathBuf::new();
     dir.components().filter_map(|c| {
         acc.push(c.as_os_str());
@@ -175,6 +189,7 @@ pub(crate) struct TabDrag { pub(crate) from: usize, pub(crate) x0: i32, pub(crat
 
 thread_local! {
     pub(crate) static SCALE: Cell<f32> = const { Cell::new(1.0) };
+    pub(crate) static DPI_GEN: Cell<u32> = const { Cell::new(0) }; // bumped whenever the DPI changes: desktop cache invalidation
     pub(crate) static HV: RefCell<HashMap<i32, (f32, u64)>> = RefCell::new(HashMap::new()); // eased hover per element: (0..1, last update)
     pub(crate) static BUSY: Cell<bool> = const { Cell::new(false) }; // something is still easing: paint another frame
     pub(crate) static HOT: Cell<i32> = const { Cell::new(NONE) };
@@ -189,6 +204,8 @@ thread_local! {
 
 }
 
+pub(crate) fn dpi_gen() -> u32 { DPI_GEN.get() }
+
 pub fn init_scale() {
     unsafe {
         let dc = GetDC(ptr::null_mut());
@@ -198,7 +215,11 @@ pub fn init_scale() {
 }
 
 pub fn set_dpi(dpi: u32) {
-    if dpi != 0 { SCALE.set(dpi as f32 / 96.0); NEW_W.set(0); }
+    if dpi != 0 {
+        if (SCALE.get() * 96.0).round() as u32 != dpi { DPI_GEN.set(DPI_GEN.get().wrapping_add(1)); } // only a real change bumps (#3837)
+        SCALE.set(dpi as f32 / 96.0);
+        NEW_W.set(0);
+    }
 }
 
 pub fn sc(v: i32) -> i32 { (v as f32 * SCALE.get()).round() as i32 }

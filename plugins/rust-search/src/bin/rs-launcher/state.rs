@@ -67,6 +67,10 @@ pub(crate) struct St {
     pub(crate) text: Vec<u16>,
     pub(crate) pending_input: Option<u16>,
     pub(crate) results: Vec<String>,
+    pub(crate) missing: Vec<char>,
+    pub(crate) needs_install: bool,
+    pub(crate) checking_drives: bool,
+    pub(crate) room: i32,
     pub(crate) recent: bool, // `results` is the search history (empty query), not an answer to a query
     pub(crate) top: usize, // first visible result
     pub(crate) sel: usize,
@@ -104,6 +108,12 @@ pub(crate) struct St {
 /// A slower answer than this does not act on the Enter: the user may have given up on it.
 const ENTER_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 impl St {
+    pub(crate) fn card_position(&mut self, work: RECT) -> (i32, i32) {
+        let y = work.top + (work.bottom - work.top) / 5;
+        self.room = work.bottom - y;
+        (work.left + (work.right - work.left - (W as f32 * self.scale) as i32) / 2, y)
+    }
+
     /// Enter on the selected row: Some = open it now, None = wait, the rows are not those of the typed text yet.
     pub(crate) fn press_enter(&mut self, ctrl: bool, now: Instant) -> Option<bool> {
         if self.ta == 0.0 {
@@ -142,6 +152,16 @@ pub(crate) fn ask(q: &str) -> Vec<String> {
     winrust_common::search::ask_all(q)
 }
 
+/// Asks every drive's service; if nothing matched, retries with the query flipped to the opposite keyboard layout.
+pub(crate) fn ask_with_layout(q: &str) -> Vec<String> {
+    let found = ask(q);
+    if !found.is_empty() {
+        return found;
+    }
+    let flipped = winrust_common::search::flip_layout(q);
+    if flipped == q { found } else { ask(&flipped) }
+}
+
 pub(crate) fn is_app(path: &str) -> bool {
     let l = path.to_lowercase();
     l.ends_with(".lnk") && l.contains("\\start menu\\programs\\")
@@ -153,7 +173,7 @@ pub(crate) fn labels(path: &str) -> (String, String) {
     if let Some((a, b, ..)) = quick::split(path) {
         return (a.into(), b.into());
     }
-    let application = || t!("Приложение", "Application", ar: "التطبيق", ja: "アプリケーション", pt: "Aplicativo", zh: "应用", es: "Aplicación", de: "Anwendung", tr: "Uygulama", tw: "應用程式", ko: "앱", uk: "Програма").to_string();
+    let application = || t!("Приложение", "Application", ar: "التطبيق", ja: "アプリケーション", pt: "Aplicativo", zh: "应用", es: "Aplicación", de: "Anwendung", tr: "Uygulama", tw: "應用程式", ko: "앱", uk: "Програма", pl: "Aplikacja").to_string();
     // an app found by its name in the Apps folder (a Store app has no file to show)
     if let Some(id) = apps::id_of(path) {
         return (apps::name_of(path).unwrap_or_else(|| id.to_string()), application());
@@ -175,27 +195,27 @@ pub(crate) fn run_labels(line: &str, src: Option<run::Src>) -> (String, String) 
     };
     let known = run::describe(line).map(desc); // a typed or recent command we know gets its description too
     match src {
-        Some(run::Src::Typed) => (line.to_string(), known.unwrap_or(t!("Выполнить", "Run", ar: "تشغيل", ja: "実行", pt: "Executar", zh: "运行", es: "Ejecutar", de: "Ausführen", fr: "Exécuter", tr: "Çalıştır", tw: "執行", ko: "실행", uk: "Виконати")).into()),
+        Some(run::Src::Typed) => (line.to_string(), known.unwrap_or(t!("Выполнить", "Run", ar: "تشغيل", ja: "実行", pt: "Executar", zh: "运行", es: "Ejecutar", de: "Ausführen", fr: "Exécuter", tr: "Çalıştır", tw: "執行", ko: "실행", uk: "Виконати", pl: "Uruchom")).into()),
         Some(run::Src::Folder) => {
             let (dir, name) = line.trim_end_matches('\\').rsplit_once('\\').unwrap_or(("", line));
             (format!("{name}{}", if line.ends_with('\\') { "\\" } else { "" }), dir.to_string())
         }
         Some(run::Src::Known(i)) => (line.to_string(), desc(i).into()),
-        Some(run::Src::Program) => (line.to_string(), t!("Программа", "Program", ar: "البرنامج", ja: "プログラム", pt: "Programa", zh: "程序", es: "Programa", de: "Programm", fr: "Programme", tw: "程式", ko: "프로그램", uk: "Програма").into()),
-        _ => (line.to_string(), known.map_or(t!("Недавнее", "Recent", ar: "الأخيرة", ja: "最近", pt: "Recentes", zh: "最近", es: "Recientes", de: "Zuletzt verwendet", fr: "Récents", tr: "Son kullanılanlar", tw: "最近", ko: "최근 항목", uk: "Нещодавнє").into(), |d| format!("{}  \u{00B7}  {d}", t!("Недавнее", "Recent", ar: "الأخيرة", ja: "最近", pt: "Recentes", zh: "最近", es: "Recientes", de: "Zuletzt verwendet", fr: "Récents", tr: "Son kullanılanlar", tw: "最近", ko: "최근 항목", uk: "Нещодавнє")))),
+        Some(run::Src::Program) => (line.to_string(), t!("Программа", "Program", ar: "البرنامج", ja: "プログラム", pt: "Programa", zh: "程序", es: "Programa", de: "Programm", fr: "Programme", tw: "程式", ko: "프로그램", uk: "Програма", pl: "Program").into()),
+        _ => (line.to_string(), known.map_or(t!("Недавнее", "Recent", ar: "الأخيرة", ja: "最近", pt: "Recentes", zh: "最近", es: "Recientes", de: "Zuletzt verwendet", fr: "Récents", tr: "Son kullanılanlar", tw: "最近", ko: "최근 항목", uk: "Нещодавнє", pl: "Ostatnie").into(), |d| format!("{}  \u{00B7}  {d}", t!("Недавнее", "Recent", ar: "الأخيرة", ja: "最近", pt: "Recentes", zh: "最近", es: "Recientes", de: "Zuletzt verwendet", fr: "Récents", tr: "Son kullanılanlar", tw: "最近", ko: "최근 항목", uk: "Нещодавнє", pl: "Ostatnie")))),
     }
 }
 
 pub(crate) fn target_height(s: &St) -> f32 {
     let p = |v: i32| v as f32 * s.scale;
-    let rows = s.results.len().clamp(1, MAX_ROWS) as i32;
+    let rows = s.results.len().clamp(1, drives::rows(s)) as i32;
     let base = p(history_h(s)) + if s.text.is_empty() && s.results.is_empty() { p(INPUT_H) } else { p(INPUT_H + PAD + rows * ROW_H + if s.results.is_empty() { PAD } else { FOOT_H }) };
     if s.purge.is_some() {
         p(history_h(s)+INPUT_H + PAD + PANEL_H)
     } else if let Some(m) = &s.menu {
         base.max(p(history_h(s)+INPUT_H + PAD + MENU_PAD * 2 + m.len as i32 * MENU_ITEM_H + 6))
     } else {
-        base
+        base + if drives::visible(s) { p(FOOT_H + PAD) } else { 0.0 }
     }
 }
 
@@ -224,6 +244,26 @@ mod tests {
         let mut s = St { results: vec![r"C:\old.txt".into(), r"C:\old2.txt".into()], ta: 1.0, ..St::default() };
         s.set_stale(true);
         s
+    }
+
+    #[test]
+    fn missing_drive_notice_has_its_own_space_even_when_a_shortcut_matches() {
+        for results in [vec![], vec![r"C:\Examples\Budget.xlsb.lnk".to_string()]] {
+            let mut s = St { scale: 1.5, results, text: "Budget xlsb".encode_utf16().collect(), ..St::default() };
+            let normal = target_height(&s);
+            s.missing = vec!['D'];
+            assert!(target_height(&s) >= normal + FOOT_H as f32 * s.scale);
+            s.run = true;
+            assert_eq!(target_height(&s), normal);
+            s.run = false;
+            s.rename = Some("Budget.xlsb.lnk".into());
+            assert_eq!(target_height(&s), normal);
+            s.rename = None;
+            s.text.clear();
+            let recent = target_height(&s);
+            s.missing.clear();
+            assert_eq!(target_height(&s), recent);
+        }
     }
 
     #[test]

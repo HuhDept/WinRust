@@ -26,7 +26,6 @@ struct Dlg {
     hot: Hot,
     tracking: bool,
     brush: HBRUSH,
-    fonts: [isize; 2], // labels, the rest
 }
 
 impl Dlg {
@@ -43,15 +42,16 @@ fn with<T>(f: impl FnOnce(&mut Dlg) -> T) -> Option<T> { DLG.with_borrow_mut(|d|
 unsafe fn lay_of(hw: HWND) -> Lay {
     let mut rc: RECT = std::mem::zeroed();
     GetClientRect(hw, &mut rc);
-    lay(rc.right, rc.bottom, with(|d| d.replace).unwrap_or(false))
+    let replace = with(|d| d.replace).unwrap_or(false);
+    ui::at_dpi_of(hw, || lay(rc.right, rc.bottom, replace))
 }
 
 fn problem_text(p: &Problem) -> String {
     match p {
-        Problem::Bad { old, new } => tf!("«{}» нельзя переименовать в «{}»", "\"{}\" can't be renamed to \"{}\"", ar: "لا يمكن إعادة تسمية \"{}\" إلى \"{}\"", ja: "「{}」を「{}」に変更することはできません", pt: "\"{}\" não pode ser renomeado para \"{}\"", zh: "无法将“{}”重命名为“{}”", es: "No se puede cambiar el nombre de \"{}\" a \"{}\"", de: "\"{}\" kann nicht in \"{}\" umbenannt werden", fr: "Impossible de renommer « {} » en « {} »", tr: "\"{}\" adı \"{}\" olarak değiştirilemez", tw: "無法將「{}」重新命名為「{}」", ko: "\"{}\"의 이름을 \"{}\"(으)로 바꿀 수 없습니다", uk: "«{}» не можна перейменувати на «{}»", old, new),
-        Problem::Twice(name) => tf!("Одинаковое имя у нескольких объектов: {}", "Several items would get the same name: {}", ar: "ستحصل عدة عناصر على الاسم نفسه: {}", ja: "複数の項目が同じ名前になります: {}", pt: "Vários itens ficariam com o mesmo nome: {}", zh: "多个项目将使用相同的名称：{}", es: "Varios elementos tendrían el mismo nombre: {}", de: "Mehrere Elemente bekämen denselben Namen: {}", fr: "Plusieurs éléments auraient le même nom : {}", tr: "Birden çok öğe aynı adı alırdı: {}", tw: "多個項目會使用相同的名稱：{}", ko: "여러 항목의 이름이 같아집니다: {}", uk: "Кілька елементів матимуть однакове ім'я: {}", name),
+        Problem::Bad { old, new } => tf!("«{}» нельзя переименовать в «{}»", "\"{}\" can't be renamed to \"{}\"", ar: "لا يمكن إعادة تسمية \"{}\" إلى \"{}\"", ja: "「{}」を「{}」に変更することはできません", pt: "\"{}\" não pode ser renomeado para \"{}\"", zh: "无法将“{}”重命名为“{}”", es: "No se puede cambiar el nombre de \"{}\" a \"{}\"", de: "\"{}\" kann nicht in \"{}\" umbenannt werden", fr: "Impossible de renommer « {} » en « {} »", tr: "\"{}\" adı \"{}\" olarak değiştirilemez", tw: "無法將「{}」重新命名為「{}」", ko: "\"{}\"의 이름을 \"{}\"(으)로 바꿀 수 없습니다", uk: "«{}» не можна перейменувати на «{}»", pl: "Nie można zmienić nazwy „{}” na „{}”", old, new),
+        Problem::Twice(name) => tf!("Одинаковое имя у нескольких объектов: {}", "Several items would get the same name: {}", ar: "ستحصل عدة عناصر على الاسم نفسه: {}", ja: "複数の項目が同じ名前になります: {}", pt: "Vários itens ficariam com o mesmo nome: {}", zh: "多个项目将使用相同的名称：{}", es: "Varios elementos tendrían el mismo nombre: {}", de: "Mehrere Elemente bekämen denselben Namen: {}", fr: "Plusieurs éléments auraient le même nom : {}", tr: "Birden çok öğe aynı adı alırdı: {}", tw: "多個項目會使用相同的名稱：{}", ko: "여러 항목의 이름이 같아집니다: {}", uk: "Кілька елементів матимуть однакове ім'я: {}", pl: "Kilka elementów miałoby tę samą nazwę: {}", name),
         Problem::Taken(name) => already_exists_text(Path::new(name)),
-        Problem::Nested(name) => tf!("Папка, в которой лежит этот объект, тоже переименовывается: {}", "The folder of this item is being renamed too: {}", ar: "يُعاد تسمية مجلد هذا العنصر أيضًا: {}", ja: "この項目のフォルダーも名前が変更されます: {}", pt: "A pasta deste item também está sendo renomeada: {}", zh: "此项目所在的文件夹也将被重命名：{}", es: "También se cambia el nombre de la carpeta de este elemento: {}", de: "Der Ordner dieses Elements wird ebenfalls umbenannt: {}", fr: "Le dossier de cet élément est aussi renommé : {}", tr: "Bu öğenin klasörü de yeniden adlandırılıyor: {}", tw: "此項目所在的資料夾也會重新命名：{}", ko: "이 항목이 있는 폴더의 이름도 바뀝니다: {}", uk: "Тека цього елемента теж перейменовується: {}", name),
+        Problem::Nested(name) => tf!("Папка, в которой лежит этот объект, тоже переименовывается: {}", "The folder of this item is being renamed too: {}", ar: "يُعاد تسمية مجلد هذا العنصر أيضًا: {}", ja: "この項目のフォルダーも名前が変更されます: {}", pt: "A pasta deste item também está sendo renomeada: {}", zh: "此项目所在的文件夹也将被重命名：{}", es: "También se cambia el nombre de la carpeta de este elemento: {}", de: "Der Ordner dieses Elements wird ebenfalls umbenannt: {}", fr: "Le dossier de cet élément est aussi renommé : {}", tr: "Bu öğenin klasörü de yeniden adlandırılıyor: {}", tw: "此項目所在的資料夾也會重新命名：{}", ko: "이 항목이 있는 폴더의 이름도 바뀝니다: {}", uk: "Тека цього елемента теж перейменовується: {}", pl: "Zmieniana jest też nazwa folderu tego elementu: {}", name),
     }
 }
 
@@ -79,10 +79,11 @@ unsafe fn draw(dc: HDC, rc: RECT, d: &Dlg, focus: bool) {
     let p = ui::pal();
     ui::fill(dc, rc, p.bg, 0);
     let l = lay(rc.right, rc.bottom, d.replace);
-    let old = SelectObject(dc, d.fonts[1] as _);
+    let [small, font] = [13, 14].map(|px| ui::kept_font(px, 400, ui::ui_face()));
+    let old = SelectObject(dc, font as _);
     let modes = [
-        t!("Имя и номер", "Name and number", ar: "الاسم والرقم", ja: "名前と番号", pt: "Nome e número", zh: "名称和编号", es: "Nombre y número", de: "Name und Nummer", fr: "Nom et numéro", tr: "Ad ve numara", tw: "名稱和編號", ko: "이름과 번호", uk: "Ім'я та номер"),
-        t!("Найти и заменить", "Find and replace", ar: "بحث واستبدال", ja: "検索と置換", pt: "Localizar e substituir", zh: "查找和替换", es: "Buscar y reemplazar", de: "Suchen und ersetzen", fr: "Rechercher et remplacer", tr: "Bul ve değiştir", tw: "尋找和取代", ko: "찾기 및 바꾸기", uk: "Знайти й замінити"),
+        t!("Имя и номер", "Name and number", ar: "الاسم والرقم", ja: "名前と番号", pt: "Nome e número", zh: "名称和编号", es: "Nombre y número", de: "Name und Nummer", fr: "Nom et numéro", tr: "Ad ve numara", tw: "名稱和編號", ko: "이름과 번호", uk: "Ім'я та номер", pl: "Nazwa i numer"),
+        t!("Найти и заменить", "Find and replace", ar: "بحث واستبدال", ja: "検索と置換", pt: "Localizar e substituir", zh: "查找和替换", es: "Buscar y reemplazar", de: "Suchen und ersetzen", fr: "Rechercher et remplacer", tr: "Bul ve değiştir", tw: "尋找和取代", ko: "찾기 및 바꾸기", uk: "Знайти й замінити", pl: "Znajdź i zamień"),
     ];
     for (i, (r, label)) in l.modes.iter().zip(modes).enumerate() {
         let on = d.replace == (i == 1);
@@ -93,12 +94,12 @@ unsafe fn draw(dc: HDC, rc: RECT, d: &Dlg, focus: bool) {
         ui::text(dc, label, *r, if on { p.text } else { p.dim }, DT_CENTER);
     }
     let labels = if d.replace {
-        [t!("Найти", "Find", ar: "بحث", ja: "検索する文字列", pt: "Localizar", zh: "查找内容", es: "Buscar", de: "Suchen nach", fr: "Rechercher", tr: "Bul", tw: "尋找", ko: "찾을 내용", uk: "Знайти"),
-            t!("Заменить на", "Replace with", ar: "استبدال بـ", ja: "置換後の文字列", pt: "Substituir por", zh: "替换为", es: "Reemplazar por", de: "Ersetzen durch", fr: "Remplacer par", tr: "Şununla değiştir", tw: "取代為", ko: "바꿀 내용", uk: "Замінити на")]
+        [t!("Найти", "Find", ar: "بحث", ja: "検索する文字列", pt: "Localizar", zh: "查找内容", es: "Buscar", de: "Suchen nach", fr: "Rechercher", tr: "Bul", tw: "尋找", ko: "찾을 내용", uk: "Знайти", pl: "Znajdź"),
+            t!("Заменить на", "Replace with", ar: "استبدال بـ", ja: "置換後の文字列", pt: "Substituir por", zh: "替换为", es: "Reemplazar por", de: "Ersetzen durch", fr: "Remplacer par", tr: "Şununla değiştir", tw: "取代為", ko: "바꿀 내용", uk: "Замінити на", pl: "Zamień na")]
     } else {
-        [t!("Новое имя", "New name", ar: "الاسم الجديد", ja: "新しい名前", pt: "Novo nome", zh: "新名称", es: "Nuevo nombre", de: "Neuer Name", fr: "Nouveau nom", tr: "Yeni ad", tw: "新名稱", ko: "새 이름", uk: "Нове ім'я"), ""]
+        [t!("Новое имя", "New name", ar: "الاسم الجديد", ja: "新しい名前", pt: "Novo nome", zh: "新名称", es: "Nuevo nombre", de: "Neuer Name", fr: "Nouveau nom", tr: "Yeni ad", tw: "新名稱", ko: "새 이름", uk: "Нове ім'я", pl: "Nowa nazwa"), ""]
     };
-    SelectObject(dc, d.fonts[0] as _);
+    SelectObject(dc, small as _);
     for (r, label) in l.pills.iter().zip(labels).filter(|(_, label)| !label.is_empty()) {
         ui::text(dc, label, RECT { top: r.top - ui::sc(22), bottom: r.top - ui::sc(2), ..*r }, p.dim, DT_LEFT);
         ui::fill(dc, *r, ui::pill(), ui::sc(8));
@@ -116,13 +117,13 @@ unsafe fn draw(dc: HDC, rc: RECT, d: &Dlg, focus: bool) {
     let below = pairs.len() - first - shown;
     if below > 0 {
         let top = l.preview.top + shown as i32 * row;
-        let more = tf!("…и ещё {}", "…and {} more", ar: "…و{} أخرى", ja: "…他 {} 件", pt: "…e mais {}", zh: "…还有 {} 个", es: "…y {} más", de: "…und {} weitere", fr: "…et {} de plus", tr: "…ve {} tane daha", tw: "…還有 {} 個", ko: "…외 {}개", uk: "…і ще {}", below);
+        let more = tf!("…и ещё {}", "…and {} more", ar: "…و{} أخرى", ja: "…他 {} 件", pt: "…e mais {}", zh: "…还有 {} 个", es: "…y {} más", de: "…und {} weitere", fr: "…et {} de plus", tr: "…ve {} tane daha", tw: "…還有 {} 個", ko: "…외 {}개", uk: "…і ще {}", pl: "…i jeszcze {}", below);
         ui::text(dc, &more, RECT { top, bottom: top + row, ..l.preview }, p.dim, DT_LEFT);
     }
     if let Some(e) = &d.plan.problem { ui::text(dc, &problem_text(e), l.problem, ui::error_red(), DT_LEFT); }
-    SelectObject(dc, d.fonts[1] as _);
+    SelectObject(dc, font as _);
     ui::fill(dc, l.cancel, mix(p.bg, p.text, if d.hot == Hot::Cancel { 0.14 } else { 0.08 }), ui::sc(16));
-    ui::text(dc, t!("Отмена", "Cancel", ar: "إلغاء الأمر", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消", ko: "취소", uk: "Скасувати"), l.cancel, p.text, DT_CENTER);
+    ui::text(dc, t!("Отмена", "Cancel", ar: "إلغاء الأمر", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消", ko: "취소", uk: "Скасувати", pl: "Anuluj"), l.cancel, p.text, DT_CENTER);
     let (bg, fg) = if !d.ready() { (mix(p.bg, p.text, 0.05), p.dim) } else { (mix(p.accent, p.text, if d.hot == Hot::Rename { 0.15 } else { 0.0 }), on_accent()) };
     ui::fill(dc, l.rename, bg, ui::sc(16));
     ui::text(dc, rename_label(), l.rename, fg, DT_CENTER);
@@ -201,8 +202,12 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: usize, lp: isize) -> LRES
         [(&l.modes[0], Hot::Number), (&l.modes[1], Hot::Replace), (&l.cancel, Hot::Cancel), (&l.rename, Hot::Rename)].into_iter().find(|(r, _)| inside(r)).map_or(Hot::None, |(_, h)| h)
     };
     match msg {
-        WM_PAINT => on_paint(hw),
+        WM_PAINT => ui::at_dpi_of(hw, || on_paint(hw)),
         WM_ERASEBKGND => return 1,
+        WM_DPICHANGED => {
+            ui::take_dpi_rect(hw, lp);
+            if let Some(edits) = with(|d| d.edits) { ui::fit_pills(hw, edits, lay_of(hw).pills); }
+        }
         WM_CTLCOLOREDIT => {
             SetTextColor(wp as HDC, ui::pal().text);
             SetBkColor(wp as HDC, ui::pill());
@@ -248,7 +253,7 @@ pub(super) unsafe fn ask(h: HWND, items: Vec<Item>, taken: HashSet<String>) -> O
     let first = items.first()?;
     let name = name_of(&first.path);
     let stem = split(&name, first.dir).0.to_string();
-    let title = tf!("Переименовать: {}", "Rename {} items", ar: "إعادة تسمية {} من العناصر", ja: "{} 個の項目の名前を変更", pt: "Renomear {} itens", zh: "重命名 {} 个项目", es: "Cambiar el nombre de {} elementos", de: "{} Elemente umbenennen", fr: "Renommer {} éléments", tr: "{} öğeyi yeniden adlandır", tw: "重新命名 {} 個項目", ko: "{}개 항목 이름 바꾸기", uk: "Перейменувати: {}", items.len());
+    let title = tf!("Переименовать: {}", "Rename {} items", ar: "إعادة تسمية {} من العناصر", ja: "{} 個の項目の名前を変更", pt: "Renomear {} itens", zh: "重命名 {} 个项目", es: "Cambiar el nombre de {} elementos", de: "{} Elemente umbenennen", fr: "Renommer {} éléments", tr: "{} öğeyi yeniden adlandır", tw: "重新命名 {} 個項目", ko: "{}개 항목 이름 바꾸기", uk: "Перейменувати: {}", pl: "Zmień nazwy ({})", items.len());
     let (inst, class) = (GetModuleHandleW(ptr::null()), w("RxBatchRename"));
     RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst, lpszClassName: class.as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), ..std::mem::zeroed() });
     let owner = if desk() { ptr::null_mut() } else { GetAncestor(h, GA_ROOT) };
@@ -259,15 +264,15 @@ pub(super) unsafe fn ask(h: HWND, items: Vec<Item>, taken: HashSet<String>) -> O
     let (x, y) = appchooser::centred(owner, ww, wh);
     let win = CreateWindowExW(ex, class.as_ptr(), w(&title).as_ptr(), style, x, y, ww, wh, owner, ptr::null_mut(), inst, ptr::null());
     if win.is_null() { return None; }
-    let (brush, fonts) = (CreateSolidBrush(ui::pill()), [ui::font(13, 400, ui::ui_face()), ui::font(14, 400, ui::ui_face())]);
-    DLG.set(Some(Dlg { win, edits: [ptr::null_mut(); 2], replace: false, items, taken, plan: Plan::default(), first: 0, ok: false, done: false, hot: Hot::None, tracking: false, brush, fonts }));
-    let edits = lay_of(win).pills.map(|r| {
-        let e = CreateWindowExW(0, w("EDIT").as_ptr(), ptr::null(), WS_CHILD | ES_AUTOHSCROLL as u32, r.left + ui::sc(10), r.top + ui::sc(5), r.right - r.left - ui::sc(20), r.bottom - r.top - ui::sc(10), win, 0 as _, inst, ptr::null());
-        SendMessageW(e, WM_SETFONT, fonts[1] as usize, 1);
+    let brush = CreateSolidBrush(ui::pill());
+    DLG.set(Some(Dlg { win, edits: [ptr::null_mut(); 2], replace: false, items, taken, plan: Plan::default(), first: 0, ok: false, done: false, hot: Hot::None, tracking: false, brush }));
+    let edits = [(); 2].map(|_| {
+        let e = CreateWindowExW(0, w("EDIT").as_ptr(), ptr::null(), WS_CHILD | ES_AUTOHSCROLL as u32, 0, 0, 0, 0, win, 0 as _, inst, ptr::null());
         SendMessageW(e, EM_LIMITTEXT, 255, 0);
         SetWindowSubclass(e, Some(edit_proc), 1, 0);
         e
     });
+    ui::fit_pills(win, edits, lay_of(win).pills);
     with(|d| d.edits = edits);
     SetWindowTextW(edits[0], w(&stem).as_ptr()); // EN_CHANGE makes the first preview
     SendMessageW(edits[0], EM_SETSEL, 0, -1);
@@ -288,6 +293,41 @@ pub(super) unsafe fn ask(h: HWND, items: Vec<Item>, taken: HashSet<String>) -> O
     if !owner.is_null() { SetForegroundWindow(owner); }
     let d = DLG.take()?;
     DeleteObject(d.brush as _);
-    for f in d.fonts { DeleteObject(f as _); }
     d.ok.then_some(d.plan.pairs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The main window has twice the dialog's scale here: anything measured with it lands in the wrong place.
+    #[test]
+    fn a_new_scale_lays_the_window_out_at_its_own_dpi() {
+        unsafe {
+            let (inst, class) = (GetModuleHandleW(ptr::null()), w("RxBatchRenameTest"));
+            RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst, lpszClassName: class.as_ptr(), ..std::mem::zeroed() });
+            let make = |class: &str, style, parent| CreateWindowExW(0, w(class).as_ptr(), ptr::null(), style, 0, 0, 300, 200, parent, ptr::null_mut(), inst, ptr::null());
+            let win = make("RxBatchRenameTest", WS_POPUP, ptr::null_mut());
+            let edits = [(); 2].map(|_| make("EDIT", WS_CHILD, win));
+            DLG.set(Some(Dlg { win, edits, replace: false, items: vec![], taken: HashSet::new(), plan: Plan::default(), first: 0, ok: false, done: false, hot: Hot::None, tracking: false, brush: ptr::null_mut() }));
+            let dpi = windows_sys::Win32::UI::HiDpi::GetDpiForWindow(win);
+            ui::set_dpi(dpi * 2);
+
+            let to = RECT { left: 10, top: 20, right: 10 + 1040, bottom: 20 + 860 };
+            SendMessageW(win, WM_DPICHANGED, (dpi | dpi << 16) as usize, &to as *const _ as isize);
+            let place = |h| { let mut r = RECT::default(); GetWindowRect(h, &mut r); (r.left - to.left, r.top - to.top, r.right - to.left, r.bottom - to.top) };
+            assert_eq!(place(win), (0, 0, 1040, 860), "it takes the place Windows suggests");
+            let (l, dx, dy) = ui::at_dpi(dpi, || (lay(1040, 860, false), ui::sc(10), ui::sc(5)));
+            for (e, p) in edits.into_iter().zip(l.pills) {
+                assert_eq!(place(e), (p.left + dx, p.top + dy, p.right - dx, p.bottom - dy), "an edit box in its field");
+            }
+            let at = (((l.cancel.top + 2) << 16) | (l.cancel.left + 2)) as isize;
+            SendMessageW(win, WM_MOUSEMOVE, 0, at);
+            assert!(with(|d| d.hot == Hot::Cancel) == Some(true), "the button is hit where it is drawn");
+            assert_eq!(ui::sc(96) as u32, dpi * 2, "the main window's scale is as it was");
+            DLG.take();
+            DestroyWindow(win);
+            ui::set_dpi(96);
+        }
+    }
 }

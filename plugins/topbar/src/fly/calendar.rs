@@ -4,18 +4,18 @@ use super::*;
 /// January..December in the UI language; Japanese and Chinese name the month by its number (see `month_title`).
 pub(super) fn month_name(m: i32) -> &'static str {
     [
-        t!("Январь", "January", ar: "يناير", ja: "1月", pt: "Janeiro", zh: "1月", es: "Enero", de: "Januar", fr: "Janvier", tr: "Ocak", tw: "1月", uk: "Січень"),
-        t!("Февраль", "February", ar: "فبراير", ja: "2月", pt: "Fevereiro", zh: "2月", es: "Febrero", de: "Februar", fr: "Février", tr: "Şubat", tw: "2月", uk: "Лютий"),
-        t!("Март", "March", ar: "مارس", ja: "3月", pt: "Março", zh: "3月", es: "Marzo", de: "März", fr: "Mars", tr: "Mart", tw: "3月", uk: "Березень"),
-        t!("Апрель", "April", ar: "أبريل", ja: "4月", pt: "Abril", zh: "4月", es: "Abril", fr: "Avril", tr: "Nisan", tw: "4月", uk: "Квітень", de: "April"),
-        t!("Май", "May", ar: "مايو", ja: "5月", pt: "Maio", zh: "5月", es: "Mayo", de: "Mai", fr: "Mai", tr: "Mayıs", tw: "5月", uk: "Травень"),
-        t!("Июнь", "June", ar: "يونيو", ja: "6月", pt: "Junho", zh: "6月", es: "Junio", de: "Juni", fr: "Juin", tr: "Haziran", tw: "6月", uk: "Червень"),
-        t!("Июль", "July", ar: "يوليو", ja: "7月", pt: "Julho", zh: "7月", es: "Julio", de: "Juli", fr: "Juillet", tr: "Temmuz", tw: "7月", uk: "Липень"),
-        t!("Август", "August", ar: "أغسطس", ja: "8月", pt: "Agosto", zh: "8月", es: "Agosto", fr: "Août", tr: "Ağustos", tw: "8月", uk: "Серпень", de: "August"),
-        t!("Сентябрь", "September", ar: "سبتمبر", ja: "9月", pt: "Setembro", zh: "9月", es: "Septiembre", fr: "Septembre", tr: "Eylül", tw: "9月", uk: "Вересень", de: "September"),
-        t!("Октябрь", "October", ar: "أكتوبر", ja: "10月", pt: "Outubro", zh: "10月", es: "Octubre", de: "Oktober", fr: "Octobre", tr: "Ekim", tw: "10月", uk: "Жовтень"),
-        t!("Ноябрь", "November", ar: "نوفمبر", ja: "11月", pt: "Novembro", zh: "11月", es: "Noviembre", fr: "Novembre", tr: "Kasım", tw: "11月", uk: "Листопад", de: "November"),
-        t!("Декабрь", "December", ar: "ديسمبر", ja: "12月", pt: "Dezembro", zh: "12月", es: "Diciembre", de: "Dezember", fr: "Décembre", tr: "Aralık", tw: "12月", uk: "Грудень"),
+        t!("Январь", "January", ar: "يناير", ja: "1月", pt: "Janeiro", zh: "1月", es: "Enero", de: "Januar", fr: "Janvier", tr: "Ocak", tw: "1月", uk: "Січень", pl: "Styczeń"),
+        t!("Февраль", "February", ar: "فبراير", ja: "2月", pt: "Fevereiro", zh: "2月", es: "Febrero", de: "Februar", fr: "Février", tr: "Şubat", tw: "2月", uk: "Лютий", pl: "Luty"),
+        t!("Март", "March", ar: "مارس", ja: "3月", pt: "Março", zh: "3月", es: "Marzo", de: "März", fr: "Mars", tr: "Mart", tw: "3月", uk: "Березень", pl: "Marzec"),
+        t!("Апрель", "April", ar: "أبريل", ja: "4月", pt: "Abril", zh: "4月", es: "Abril", fr: "Avril", tr: "Nisan", tw: "4月", uk: "Квітень", de: "April", pl: "Kwiecień"),
+        t!("Май", "May", ar: "مايو", ja: "5月", pt: "Maio", zh: "5月", es: "Mayo", de: "Mai", fr: "Mai", tr: "Mayıs", tw: "5月", uk: "Травень", pl: "Maj"),
+        t!("Июнь", "June", ar: "يونيو", ja: "6月", pt: "Junho", zh: "6月", es: "Junio", de: "Juni", fr: "Juin", tr: "Haziran", tw: "6月", uk: "Червень", pl: "Czerwiec"),
+        t!("Июль", "July", ar: "يوليو", ja: "7月", pt: "Julho", zh: "7月", es: "Julio", de: "Juli", fr: "Juillet", tr: "Temmuz", tw: "7月", uk: "Липень", pl: "Lipiec"),
+        t!("Август", "August", ar: "أغسطس", ja: "8月", pt: "Agosto", zh: "8月", es: "Agosto", fr: "Août", tr: "Ağustos", tw: "8月", uk: "Серпень", de: "August", pl: "Sierpień"),
+        t!("Сентябрь", "September", ar: "سبتمبر", ja: "9月", pt: "Setembro", zh: "9月", es: "Septiembre", fr: "Septembre", tr: "Eylül", tw: "9月", uk: "Вересень", de: "September", pl: "Wrzesień"),
+        t!("Октябрь", "October", ar: "أكتوبر", ja: "10月", pt: "Outubro", zh: "10月", es: "Octubre", de: "Oktober", fr: "Octobre", tr: "Ekim", tw: "10月", uk: "Жовтень", pl: "Październik"),
+        t!("Ноябрь", "November", ar: "نوفمبر", ja: "11月", pt: "Novembro", zh: "11月", es: "Noviembre", fr: "Novembre", tr: "Kasım", tw: "11月", uk: "Листопад", de: "November", pl: "Listopad"),
+        t!("Декабрь", "December", ar: "ديسمبر", ja: "12月", pt: "Dezembro", zh: "12月", es: "Diciembre", de: "Dezember", fr: "Décembre", tr: "Aralık", tw: "12月", uk: "Грудень", pl: "Grudzień"),
     ][(m.clamp(1, 12) - 1) as usize]
 }
 
@@ -30,29 +30,29 @@ pub(super) fn month_title(y: i32, m: i32) -> String {
 /// Weekday initials of the calendar's first row, Monday first.
 pub(super) fn weekday_initials() -> [&'static str; 7] {
     [
-        t!("Пн", "Mo", ar: "ا", ja: "月", pt: "seg", zh: "一", es: "Lu", fr: "Lu", tr: "Pt", tw: "一", uk: "Пн", de: "Mo"),
-        t!("Вт", "Tu", ar: "ث", ja: "火", pt: "ter", zh: "二", es: "Ma", de: "Di", fr: "Ma", tr: "Sa", tw: "二", uk: "Вт"),
-        t!("Ср", "We", ar: "ر", ja: "水", pt: "qua", zh: "三", es: "Mi", de: "Mi", fr: "Me", tr: "Ça", tw: "三", uk: "Ср"),
-        t!("Чт", "Th", ar: "خ", ja: "木", pt: "qui", zh: "四", es: "Ju", de: "Do", fr: "Je", tr: "Pe", tw: "四", uk: "Чт"),
-        t!("Пт", "Fr", ar: "ج", ja: "金", pt: "sex", zh: "五", es: "Vi", fr: "Ve", tr: "Cu", tw: "五", uk: "Пт", de: "Fr"),
-        t!("Сб", "Sa", ar: "س", ja: "土", pt: "sáb", zh: "六", es: "Sá", tr: "Ct", tw: "六", uk: "Сб", de: "Sa"),
-        t!("Вс", "Su", ar: "أ", ja: "日", pt: "dom", zh: "日", es: "Do", de: "So", fr: "Di", tr: "Pz", tw: "日", uk: "Нд"),
+        t!("Пн", "Mo", ar: "ن", ja: "月", pt: "seg", zh: "一", es: "Lu", fr: "Lu", tr: "Pt", tw: "一", uk: "Пн", de: "Mo", pl: "pn"),
+        t!("Вт", "Tu", ar: "ث", ja: "火", pt: "ter", zh: "二", es: "Ma", de: "Di", fr: "Ma", tr: "Sa", tw: "二", uk: "Вт", pl: "wt"),
+        t!("Ср", "We", ar: "ر", ja: "水", pt: "qua", zh: "三", es: "Mi", de: "Mi", fr: "Me", tr: "Ça", tw: "三", uk: "Ср", pl: "śr"),
+        t!("Чт", "Th", ar: "خ", ja: "木", pt: "qui", zh: "四", es: "Ju", de: "Do", fr: "Je", tr: "Pe", tw: "四", uk: "Чт", pl: "cz"),
+        t!("Пт", "Fr", ar: "ج", ja: "金", pt: "sex", zh: "五", es: "Vi", fr: "Ve", tr: "Cu", tw: "五", uk: "Пт", de: "Fr", pl: "pt"),
+        t!("Сб", "Sa", ar: "س", ja: "土", pt: "sáb", zh: "六", es: "Sá", tr: "Ct", tw: "六", uk: "Сб", de: "Sa", pl: "so"),
+        t!("Вс", "Su", ar: "ح", ja: "日", pt: "dom", zh: "日", es: "Do", de: "So", fr: "Di", tr: "Pz", tw: "日", uk: "Нд", pl: "nd"),
     ]
 }
 
 /// Drawing and hit testing share the same rows. Expand into the existing notification area.
 pub(super) fn note_cards(list: &[crate::notif::Note], w: i32) -> impl Iterator<Item = (&crate::notif::Note, RECT, RECT)> {
-    let note_y = cal_metrics().note_y;
+    let cm = cal_metrics();
     let reading = READING.get().filter(|id| list.iter().any(|n| n.id == *id));
     list.iter().filter(move |n| reading.is_none_or(|id| id == n.id))
         .take(crate::notif::ROWS).enumerate().map(move |(i, n)| {
-            let top = note_y + 40 + 56 * i as i32;
-            let bottom = if reading.is_some() { note_y + NOTES_H - 10 } else { top + 50 };
-            (n, r(14, top, w - 14, bottom), r(w - 48, top + 8, w - 20, top + 36))
+            let top = cm.note_y + 40 + 56 * i as i32;
+            let bottom = if reading.is_some() { cm.note_y + cm.note_h - 10 } else { top + 50 };
+            (n, side_r(w, 14, top, w - 14, bottom), side_r(w, w - 48, top + 8, w - 20, top + 36))
         })
 }
 /// Monday-first column of the 1st, and the days in month `m` of year `y`.
-pub(super) fn cal_grid(y: i32, m: i32) -> (i32, i32) {
+pub(crate) fn cal_grid(y: i32, m: i32) -> (i32, i32) {
     let t = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
     let yy = if m < 3 { y - 1 } else { y };
     let first = ((yy + yy / 4 - yy / 100 + yy / 400 + t[m as usize - 1] + 1) % 7 + 6) % 7;
@@ -74,11 +74,11 @@ pub(super) fn day_distance(today: (i32, i32, i32), picked: (i32, i32, i32)) -> O
         std::cmp::Ordering::Greater => Some(tf!("Дней до даты: {n}", "Days ahead: {n}", ar: "بعد أيام: {n}",
             ja: "あと{n}日", pt: "Dias restantes: {n}", zh: "距今天还有 {n} 天", tw: "距今天還有 {n} 天",
             cs: "Zbývá dní: {n}", es: "Días restantes: {n}", de: "Tage bis dahin: {n}", fr: "Jours restants : {n}",
-            tr: "Kalan gün: {n}", ko: "오늘부터 {n}일 후", uk: "Днів до дати: {n}")),
+            tr: "Kalan gün: {n}", ko: "오늘부터 {n}일 후", uk: "Днів до дати: {n}", pl: "Za dni: {n}")),
         std::cmp::Ordering::Less => Some(tf!("Дней назад: {n}", "Days ago: {n}", ar: "قبل أيام: {n}",
             ja: "{n}日前", pt: "Dias atrás: {n}", zh: "距今天已过 {n} 天", tw: "距今天已過 {n} 天",
-            cs: "Uplynulo dní: {n}", es: "Días transcurridos: {n}", de: "Tage zuvor: {n}", fr: "Jours écoulés : {n}",
-            tr: "Geçen gün: {n}", ko: "오늘부터 {n}일 전", uk: "Днів тому: {n}")),
+            cs: "Uplynulo dní: {n}", es: "Días transcurridos: {n}", de: "Vor {n} Tagen", fr: "Jours écoulés : {n}",
+            tr: "Geçen gün: {n}", ko: "오늘부터 {n}일 전", uk: "Днів тому: {n}", pl: "Dni temu: {n}")),
     }
 }
 
@@ -97,7 +97,13 @@ mod tests {
     }
 }
 
-/// The day the reminders are for: the one clicked in the month, else today.
+/// The calendar's today, for its mark, the count of days and the keys: by the bar's clock, which may have a UTC offset of its own.
+pub(super) fn cal_today() -> (i32, i32, i32) {
+    let t = unsafe { display_now() };
+    (t.wYear as i32, t.wMonth as i32, t.wDay as i32)
+}
+
+/// The day the reminders are for: the one clicked in the month, else today by the system's clock, which they go off by.
 pub(super) fn pick_day() -> (i32, i32, i32) {
     let p = SELDAY.get();
     if p.0 == 0 { let n = crate::rem::now(); (n.0, n.1, n.2) } else { p }
@@ -109,36 +115,36 @@ pub(super) fn day_heading(picked: (i32, i32, i32), day: Option<&crate::days::Day
     let month = month_title(picked.0, picked.1);
     let date = match winrust_common::lang!() {
         winrust_common::Lang::Ja | winrust_common::Lang::Zh | winrust_common::Lang::ZhTw => format!("{month}{}日", picked.2),
-        _ => format!("{} {month}", picked.2),
+        winrust_common::Lang::Pl => format!("{}.{:02}.{}", picked.2, picked.1, picked.0), _ => format!("{} {month}", picked.2),
     };
     let Some(day) = day else {
-        return format!("{} · {date}", t!("Напоминания", "Reminders", ar: "التذكيرات", ja: "リマインダー", pt: "Lembretes", zh: "提醒", es: "Recordatorios", tw: "提醒", uk: "Нагадування", fr: "Rappels", de: "Erinnerungen", tr: "Anımsatıcılar"));
+        return format!("{} · {date}", t!("Напоминания", "Reminders", ar: "التذكيرات", ja: "リマインダー", pt: "Lembretes", zh: "提醒", es: "Recordatorios", tw: "提醒", uk: "Нагадування", fr: "Rappels", de: "Erinnerungen", tr: "Anımsatıcılar", pl: "Przypomnienia"));
     };
     let kind = if day.off {
-        t!("Выходной", "Day off", ar: "يوم عطلة", ja: "休日", pt: "Dia de folga", zh: "休息日", es: "Día libre", de: "Freier Tag", fr: "Jour chômé", tr: "Tatil günü", tw: "休假日", ko: "쉬는 날", uk: "Вихідний")
+        t!("Выходной", "Day off", ar: "يوم عطلة", ja: "休日", pt: "Dia de folga", zh: "休息日", es: "Día libre", de: "Freier Tag", fr: "Jour chômé", tr: "Tatil günü", tw: "休假日", ko: "쉬는 날", uk: "Вихідний", pl: "Dzień wolny")
     } else {
-        t!("Рабочий день", "Working day", ar: "يوم عمل", ja: "出勤日", pt: "Dia útil", zh: "工作日", es: "Día laborable", de: "Arbeitstag", fr: "Jour travaillé", tr: "İş günü", tw: "上班日", ko: "근무일", uk: "Робочий день")
+        t!("Рабочий день", "Working day", ar: "يوم عمل", ja: "出勤日", pt: "Dia útil", zh: "工作日", es: "Día laborable", de: "Arbeitstag", fr: "Jour travaillé", tr: "İş günü", tw: "上班日", ko: "근무일", uk: "Робочий день", pl: "Dzień roboczy")
     };
     format!("{date} · {}", if day.label.is_empty() { kind } else { &day.label })
 }
 
 /// The input pill, its Add button, and the delete button of reminder row `i`.
-pub(super) fn rem_input(w: i32) -> RECT { let y = cal_metrics().rem_y; r(16, y + 38, w - 108, y + 68) }
+pub(super) fn rem_input(w: i32) -> RECT { let y = cal_metrics().rem_y; side_r(w, 16, y + 38, w - 108, y + 68) }
 
-pub(super) fn rem_add(w: i32) -> RECT { let y = cal_metrics().rem_y; r(w - 66, y + 38, w - 16, y + 68) }
+pub(super) fn rem_add(w: i32) -> RECT { let y = cal_metrics().rem_y; side_r(w, w - 66, y + 38, w - 16, y + 68) }
 
-pub(super) fn rem_del(w: i32, i: i32) -> RECT { let y = cal_metrics().rem_y; r(w - 44, y + 74 + 30 * i, w - 18, y + 100 + 30 * i) }
+pub(super) fn rem_del(w: i32, i: i32) -> RECT { let y = cal_metrics().rem_y; side_r(w, w - 44, y + 74 + 30 * i, w - 18, y + 100 + 30 * i) }
 
 /// The repeat button at the right of the title: its glyph alone, or how the reminder being typed repeats.
-pub(super) fn rem_every(w: i32) -> RECT { let y = cal_metrics().rem_y; r(if every_label(REM_EVERY.get()).is_empty() { w - 44 } else { w - 122 }, y + 6, w - 16, y + 34) }
+pub(super) fn rem_every(w: i32) -> RECT { let y = cal_metrics().rem_y; side_r(w, if every_label(REM_EVERY.get()).is_empty() { w - 44 } else { w - 122 }, y + 6, w - 16, y + 34) }
 
 pub(super) fn every_label(e: crate::rem::Every) -> &'static str {
-    use crate::rem::Every;
     match e {
-        Every::Once => "",
-        Every::Day => t!("Ежедневно", "Daily", ar: "يوميًا", ja: "毎日", pt: "Diário", zh: "每天", es: "Diario", de: "Täglich", fr: "Chaque jour", tr: "Her gün", tw: "每天", ko: "매일", uk: "Щодня"),
-        Every::Week => t!("Еженедельно", "Weekly", ar: "أسبوعيًا", ja: "毎週", pt: "Semanal", zh: "每周", es: "Semanal", de: "Wöchentlich", fr: "Chaque semaine", tr: "Her hafta", tw: "每週", ko: "매주", uk: "Щотижня"),
-        Every::Month(_) => t!("Ежемесячно", "Monthly", ar: "شهريًا", ja: "毎月", pt: "Mensal", zh: "每月", es: "Mensual", de: "Monatlich", fr: "Chaque mois", tr: "Her ay", tw: "每月", ko: "매월", uk: "Щомісяця"),
+        crate::rem::Every::Once => "",
+        crate::rem::Every::Day => t!("Ежедневно", "Daily", ar: "يوميًا", ja: "毎日", pt: "Diário", zh: "每天", es: "Diario", de: "Täglich", fr: "Chaque jour", tr: "Her gün", tw: "每天", ko: "매일", uk: "Щодня", pl: "Codziennie"),
+        crate::rem::Every::Weekday => t!("По будням", "Weekdays", ar: "أيام العمل", ja: "平日", pt: "Dias úteis", zh: "工作日", cs: "Všední dny", es: "Entre semana", de: "Werktags", fr: "En semaine", tr: "Hafta içi", tw: "平日", ko: "평일", uk: "У будні", pl: "Dni robocze"),
+        crate::rem::Every::Week => t!("Еженедельно", "Weekly", ar: "أسبوعيًا", ja: "毎週", pt: "Semanal", zh: "每周", es: "Semanal", de: "Wöchentlich", fr: "Chaque semaine", tr: "Her hafta", tw: "每週", ko: "매주", uk: "Щотижня", pl: "Co tydzień"),
+        crate::rem::Every::Month(_) => t!("Ежемесячно", "Monthly", ar: "شهريًا", ja: "毎月", pt: "Mensal", zh: "每月", es: "Mensual", de: "Monatlich", fr: "Chaque mois", tr: "Her ay", tw: "每月", ko: "매월", uk: "Щомісяця", pl: "Co miesiąc"),
     }
 }
 
@@ -181,7 +187,7 @@ pub(super) fn lunar_day(y: i32, m: i32, d: i32, traditional: bool) -> Option<Str
 
 /// Today's full lunar date, shown in the header while the current month is open.
 pub(super) fn lunar_today(y: i32, m: i32, traditional: bool) -> Option<String> {
-    let n = crate::rem::now();
+    let n = cal_today();
     if (n.0, n.1) != (y, m) { return None; }
     let l = crate::lunar::from_solar(n.0, n.1 as u32, n.2 as u32)?;
     Some(crate::lunar::full_label(&l, traditional))
@@ -195,7 +201,7 @@ pub(super) struct CalendarPage {
     today: (i32, i32, i32),
     picked: (i32, i32, i32),
     mini: bool,
-    layout: (i32, bool, bool),
+    layout: (i32, bool, bool, i32),
     scale: i32,
     every: crate::rem::Every,
     pub(super) marks: u32,
@@ -236,7 +242,7 @@ fn note_start(first: usize, total: usize, steps: i32) -> usize {
 pub(super) unsafe fn wheel_notes(hw: HWND, mut pt: POINT, delta: i16) {
     let cm = cal_metrics();
     if rem_rows::wheel(hw, pt, delta) || !cm.show_notifs || ScreenToClient(hw, &mut pt) == 0 || pt.x < 0 || pt.x >= sc(CAL_W)
-        || pt.y < sc(cm.note_y + 40) || pt.y >= sc(cm.note_y + NOTES_H - 8) {
+        || pt.y < sc(cm.note_y + 40) || pt.y >= sc(cm.note_y + cm.note_h - 8) {
         return;
     }
     let (mut acc, mut rem) = WHEEL.get();
@@ -259,7 +265,6 @@ pub(super) unsafe fn wheel_notes(hw: HWND, mut pt: POINT, delta: i16) {
 }
 
 pub(super) fn refresh_calendar() -> bool {
-    let n = crate::rem::now();
     let picked = pick_day();
     let month = CAL.get();
     let mini = CAL_MINI.get();
@@ -280,7 +285,7 @@ pub(super) fn refresh_calendar() -> bool {
         })
     };
     let next = CalendarPage {
-        month, today: (n.0, n.1, n.2), picked, mini, layout: (cm.clock_h, cm.show_rem, cm.show_notifs), scale: sc(96),
+        month, today: cal_today(), picked, mini, layout: (cm.clock_h, cm.show_rem, cm.show_notifs, cm.total_h), scale: sc(96),
         every: REM_EVERY.get(),
         marks: if !cm.show_rem && !mini { 0 } else { crate::rem::marked_days(month) },
         days: crate::days::of_month(month),
@@ -290,7 +295,7 @@ pub(super) fn refresh_calendar() -> bool {
     };
     if *calendar_page() == next { return false; }
     PAGE.set(std::rc::Rc::new(next));
-    HITS.set(rects(Kind::Cal));
+    HITS.set(rects(Kind::Cal)); if FLY.get() == Some(Kind::Cal) && !FH.get().is_null() { unsafe { resize_state_panel(FH.get(), Kind::Cal); } }
     true
 }
 

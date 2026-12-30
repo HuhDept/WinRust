@@ -10,7 +10,7 @@ documented Win32 or WinRT calls only: no `reg.exe`, no shell, no strings run as 
 | File or directory under `src/` | What |
 |---|---|
 | `main.rs`, `types.rs`, `state.rs`, `wndproc.rs`, `events.rs` | entry point and CLI helpers; shared UI/command types; `App` state and constants; main window procedure and its longer arms |
-| `rows/` (`mod`, `app_meta`, `devices`, `system`, `pages`, `winrust_updates`, `winrust_apply`) | row builders for every page and WinRust updater status/apply rows |
+| `rows/` (`mod`, `app_meta`, `devices`, `system`, `pages`, `winrust_updates`, `winrust_apply`, `winrust_channel`, `winrust_channel_io`) | row builders for every page and WinRust updater/developer-channel status, dialogs, and apply rows |
 | `overview/` (`mod`, `layout`, `state`, `paint`) | the first view: cards with the most used controls, on live data read in a thread |
 | `sidebar.rs`, `chrome.rs` | the sidebar with its search and badges; the window's own caption buttons and scroll thumb |
 | `glass/` (`mod`, `back`), `fx.rs`, `frame.rs` | cards, sliders and switches, the backdrop behind them; animations and their pacing |
@@ -20,11 +20,13 @@ documented Win32 or WinRT calls only: no `reg.exe`, no shell, no strings run as 
 | `labels/` (`mod`, `picker`), `pick_keys.rs`, `prompts.rs`, `fields.rs` | formatted values, `ms-settings:` routing, and dropdown picker; its keys; text prompt and Wi-Fi dialogs; the text fields' key handling |
 | `find.rs` | what the sidebar's search finds: rows by the labels the pages have in memory; opens a result's page with the row in view and marked |
 | `sys.rs`, `look.rs`, `default_apps.rs` | registry reads/writes; WinRust style/appearance choices; default apps status |
+| `look/caelestia.rs` | the Personalization row shown under the Caelestia style. |
 | `startmenu_rows.rs` | Start menu switches (list/grid, first-letter grouping) on Personalization |
-| `display/` (`mod`, `config`, `refresh`, `arrange`) | resolution, refresh rate (with DisplayConfig VRR reconciliation), orientation, DisplayConfig topology/DPI/HDR, and monitor arrangement |
+| `display/` (`mod`, `config`, `refresh`, `arrange`, `dpi`) | resolution, refresh rate (with DisplayConfig VRR reconciliation), orientation, DisplayConfig topology/DPI/HDR, monitor arrangement, and runtime display-scale changes (`WM_DPICHANGED`) |
+| `com.rs` | `hold_mta()`: call it on a worker thread before COM or WinRT. Never `CoInitializeEx` / `RoInitialize` there: when the last apartment ends, COM unloads DLLs that cached WinRT factories and other threads still use |
 | `audio.rs` | volume, mute, device lists (uses `winrust-common` feature `audio`) |
 | `netdata.rs` | the Network page's data, read in a thread (`WM_NET`) |
-| `net/` (`mod`, `dns`, `dns_apply`), `wifi/` (`mod`, `profile`), `hotspot.rs`, `bt/` (`mod`, `device`) | adapters and DNS presets/custom config, WLAN API and XML profiles, mobile hotspot, Bluetooth radios/pairing/audio |
+| `net/` (`mod`, `dns`, `dns_apply`, `ip`, `ip_apply`, `status`), `wifi/` (`mod`, `profile`), `hotspot.rs`, `bt/` (`mod`, `device`, `list`, `scan`) | adapters, manual IPv4 assignment, DNS presets/custom config, and native adapter status/properties dialog, WLAN API and XML profiles, mobile hotspot, Bluetooth radios/pairing/audio and the live search for devices |
 | `power.rs`, `power_mode.rs`, `disk.rs` | battery, power plan, lid/timeout actions; power mode row; drive info and free space |
 | `security/` (`mod`, `ops`, `wmi`, `defender`, `status`, `cards`, `icons`, `paint`, `rows`), `wu.rs` | Security Center, WMI/Defender CLI, security page cards/painting/rows; Windows Update Agent |
 | `wall/` (`mod`, `link`, `address`, `download`, `image`) | a solid color as the wallpaper and keeping a picture as the wallpaper; the rows for wallpaper sites and a copied link; which addresses may be opened; the download (WinINet); whether the picture is complete |

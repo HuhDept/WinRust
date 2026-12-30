@@ -1,4 +1,5 @@
-//! Share submenu: Windows 11 ModernSharing, auto-detected apps (Telegram, LocalSend), and `share.txt` targets.
+//! Share submenu: Windows 11 ModernSharing, the program that syncs the files (OneDrive), auto-detected apps (Telegram, LocalSend), and `share.txt` targets.
+mod cloud;
 mod config;
 mod system;
 
@@ -21,6 +22,7 @@ const MENU_SHARE_MAX: u32 = 0x91FF;
 #[derive(Clone, Debug)]
 pub enum ShareKind {
     SystemShare,
+    Cloud(cloud::Cloud),
     Telegram(PathBuf),
     LocalSend(PathBuf),
     Custom(CustomTarget),
@@ -49,12 +51,13 @@ pub fn build_entries(paths: &[PathBuf]) -> Vec<ShareEntry> {
 
     push(
         "\u{E72D}",
-        t!("Системный обмен", "Windows Share", ar: "Windows Share", ja: "Windows 共有", pt: "Compartilhar do Windows", zh: "系统分享", es: "Compartir de Windows", de: "Windows-Freigabe", fr: "Partage Windows", tr: "Windows Paylaşımı", tw: "系統分享", ko: "Windows 공유", uk: "Системний обмін").into(),
+        t!("Системный обмен", "Windows Share", ar: "Windows Share", ja: "Windows 共有", pt: "Compartilhar do Windows", zh: "系统分享", es: "Compartir de Windows", de: "Windows-Freigabe", fr: "Partage Windows", tr: "Windows Paylaşımı", tw: "系統分享", ko: "Windows 공유", uk: "Системний обмін", pl: "Udostępnianie Windows").into(),
         ShareKind::SystemShare,
         false,
     );
 
     if !paths.is_empty() && paths.iter().all(|p| p.is_file()) {
+        if let Some(c) = cloud::detect(paths) { push("\u{E753}", c.name.clone(), ShareKind::Cloud(c), false); }
         if let Some(tg) = detect_telegram() { push("\u{E724}", "Telegram".into(), ShareKind::Telegram(tg), false); }
     }
     if let Some(ls) = detect_localsend() { push("\u{E701}", "LocalSend".into(), ShareKind::LocalSend(ls), false); }
@@ -67,7 +70,7 @@ pub fn build_entries(paths: &[PathBuf]) -> Vec<ShareEntry> {
     }
     push(
         "\u{E713}",
-        t!("Изменить…", "Edit…", ar: "تحرير…", ja: "編集…", pt: "Editar…", zh: "编辑…", es: "Editar…", de: "Bearbeiten…", fr: "Modifier…", tr: "Düzenle…", tw: "編輯…", ko: "편집…", uk: "Змінити…").into(),
+        t!("Изменить…", "Edit…", ar: "تحرير…", ja: "編集…", pt: "Editar…", zh: "编辑…", es: "Editar…", de: "Bearbeiten…", fr: "Modifier…", tr: "Düzenle…", tw: "編輯…", ko: "편집…", uk: "Змінити…", pl: "Edytuj…").into(),
         ShareKind::OpenConfig,
         true,
     );
@@ -82,7 +85,7 @@ pub unsafe fn append_submenu(parent_menu: HMENU, paths: &[PathBuf]) -> Vec<Share
         if e.sep_before { unsafe { menu::sep(sub) }; }
         unsafe { menu::item(sub, e.id as usize, e.glyph, &e.label, false) };
     }
-    let lbl = t!("Поделиться", "Share", ar: "مشاركة", ja: "共有", pt: "Compartilhar", zh: "分享", es: "Compartir", de: "Teilen", fr: "Partager", tr: "Paylaş", tw: "分享", ko: "공유", uk: "Поділитися");
+    let lbl = t!("Поделиться", "Share", ar: "مشاركة", ja: "共有", pt: "Compartilhar", zh: "分享", es: "Compartir", de: "Teilen", fr: "Partager", tr: "Paylaş", tw: "分享", ko: "공유", uk: "Поділитися", pl: "Udostępnij");
     unsafe { menu::submenu(parent_menu, "\u{E72D}", lbl, sub) };
     entries
 }
@@ -94,9 +97,12 @@ pub fn execute(h: HWND, id: u32, entries: &[ShareEntry], paths: &[PathBuf]) -> b
     match &entry.kind {
         ShareKind::SystemShare => {
             if let Err(e) = show_system_share(h, paths) {
-                let msg = tf!("Не удалось открыть системный обмен: {}", "Couldn't open Windows Share: {}", ar: "تعذر فتح Windows Share: {}", ja: "Windows 共有を開けませんでした: {}", pt: "Não foi possível abrir o Compartilhamento do Windows: {}", zh: "无法打开系统分享面板：{}", es: "No se pudo abrir Compartir de Windows: {}", de: "Windows-Freigabe konnte nicht geöffnet werden: {}", fr: "Impossible d’ouvrir le partage Windows : {}", tr: "Windows Paylaşımı açılamadı: {}", tw: "無法開啟系統分享面板：{}", ko: "Windows 공유를 열 수 없습니다: {}", uk: "Не вдалося відкрити системний обмін: {}", e);
+                let msg = tf!("Не удалось открыть системный обмен: {}", "Couldn't open Windows Share: {}", ar: "تعذر فتح Windows Share: {}", ja: "Windows 共有を開けませんでした: {}", pt: "Não foi possível abrir o Compartilhamento do Windows: {}", zh: "无法打开系统分享面板：{}", es: "No se pudo abrir Compartir de Windows: {}", de: "Windows-Freigabe konnte nicht geöffnet werden: {}", fr: "Impossible d’ouvrir le partage Windows : {}", tr: "Windows Paylaşımı açılamadı: {}", tw: "無法開啟系統分享面板：{}", ko: "Windows 공유를 열 수 없습니다: {}", uk: "Не вдалося відкрити системний обмін: {}", pl: "Nie udało się otworzyć Udostępniania Windows: {}", e);
                 warn(h, &msg);
             }
+        }
+        ShareKind::Cloud(c) => {
+            if let Err(e) = cloud::show(h, c, paths) { warn(h, &format!("{}: {e}", c.name)); }
         }
         ShareKind::Telegram(exe) => {
             let mut cmd = Command::new(exe);

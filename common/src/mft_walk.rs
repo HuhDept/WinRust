@@ -1,7 +1,7 @@
 // Directory-walk fallback for ReFS, FAT, exFAT and other file systems without an MFT.
-use std::{collections::HashMap, mem::size_of, ptr, sync::{Condvar, Mutex, atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering}}, thread};
-use crate::{mft::{fits_extended_path, path_string, IssueKind, Rec, ScanIssue, ScanResult, Volume, ROOT}, tf};
-use windows_sys::Win32::{Foundation::*, Storage::FileSystem::*, System::{IO::DeviceIoControl, Ioctl::*}};
+use std::{collections::HashMap, ptr, sync::{Condvar, Mutex, atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering}}, thread};
+use crate::{mft::{fits_extended_path, path_string, IssueKind, Rec, ScanIssue, ScanResult, Volume, ROOT}, storage::{self, MediaKind}, tf};
+use windows_sys::Win32::{Foundation::*, Storage::FileSystem::*};
 
 // 64 KiB is 16 pages: enough for ordinary directories to come back in one call, yet small enough to stay in L2 with the
 // parsed records (256 KiB+ loses time in copies and cache pressure). Every worker owns one buffer, so memory is N * 64 KiB.
@@ -9,32 +9,12 @@ use windows_sys::Win32::{Foundation::*, Storage::FileSystem::*, System::{IO::Dev
 pub(crate) const WALK_BUF: usize = 64 << 10;
 pub(crate) const WALK_ID_BLOCK: u32 = 4096;
 
-/// Asks Windows whether the volume's device reports a seek penalty (spinning disk).
-pub(crate) fn drive_seeks(drive: char) -> Result<bool, u32> {
-    let path: Vec<u16> = format!("\\\\.\\{drive}:").encode_utf16().chain([0]).collect();
-    let h = unsafe { CreateFileW(path.as_ptr(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, ptr::null(), OPEN_EXISTING, 0, ptr::null_mut()) };
-    if h == INVALID_HANDLE_VALUE { return Err(unsafe { GetLastError() }); }
-    let h = Volume(h);
-    let query = STORAGE_PROPERTY_QUERY { PropertyId: StorageDeviceSeekPenaltyProperty, QueryType: PropertyStandardQuery, AdditionalParameters: [0] };
-    let mut out: DEVICE_SEEK_PENALTY_DESCRIPTOR = unsafe { std::mem::zeroed() };
-    let mut n = 0u32;
-    let ok = unsafe { DeviceIoControl(h.0, IOCTL_STORAGE_QUERY_PROPERTY, &query as *const _ as _, size_of::<STORAGE_PROPERTY_QUERY>() as u32, &mut out as *mut _ as _, size_of::<DEVICE_SEEK_PENALTY_DESCRIPTOR>() as u32, &mut n, ptr::null_mut()) };
-    if ok == 0 { return Err(unsafe { GetLastError() }); }
-    if (n as usize) < size_of::<DEVICE_SEEK_PENALTY_DESCRIPTOR>() { return Err(ERROR_INVALID_DATA); }
-    Ok(out.IncursSeekPenalty)
-}
-
-// Directory enumeration is synchronous kernel I/O plus light user-mode parsing: one worker per logical CPU overlaps
-// the waits, while the cap leaves cores for the window and flattens out on larger machines. A seek-penalty disk has
-// one physical head; concurrent directory walks interleave reads and add seeks, so keep a single worker there.
+// Directory enumeration is synchronous kernel I/O plus light user-mode parsing: worker count follows the unified
+// storage topology policy (1 HDD, 2 unknown, 4 SATA SSD, 8 NVMe, clamped to logical CPUs).
 // Unsupported property queries (ERROR_INVALID_FUNCTION / ERROR_NOT_SUPPORTED) use a conservative two-worker default
 // without a warning; other query failures (for example ERROR_GEN_FAILURE on some virtual disks) are reported.
-pub(crate) fn walk_threads(available: usize, seeks: Option<bool>) -> usize {
-    match seeks {
-        Some(true) => 1,
-        Some(false) => available.clamp(1, 8),
-        None => available.clamp(1, 2),
-    }
+pub(crate) fn walk_threads(available: usize, media: MediaKind) -> usize {
+    media.recommended_workers(available)
 }
 
 pub(crate) fn device_query_warning(drive: char, code: u32) -> Option<ScanIssue> {
@@ -44,9 +24,9 @@ pub(crate) fn device_query_warning(drive: char, code: u32) -> Option<ScanIssue> 
 
 fn scan_threads(drive: char) -> (usize, Option<ScanIssue>) {
     let available = thread::available_parallelism().map_or(4, |n| n.get());
-    match drive_seeks(drive) {
-        Ok(seeks) => (walk_threads(available, Some(seeks)), None),
-        Err(code) => (walk_threads(available, None), device_query_warning(drive, code)),
+    match storage::probe_volume(drive) {
+        Ok(profile) => (walk_threads(available, profile.media), None),
+        Err(code) => (walk_threads(available, MediaKind::UnknownConservative), device_query_warning(drive, code)),
     }
 }
 
@@ -178,7 +158,7 @@ fn walk_worker(jobs: &Jobs, label: &str, buf_size: usize) -> (Vec<(u32, Rec)>, V
         if h == INVALID_HANDLE_VALUE {
             let err = unsafe { GetLastError() };
             if dir == ROOT {
-                stop_with(jobs, tf!("не удалось открыть папку {0} (нужны права администратора), код {1}", "cannot open folder {0} (run as administrator), error {1}", ar: "تعذر فتح المجلد {0} (شغّل كمسؤول)، الخطأ {1}", ja: "フォルダー {0} を開けません (管理者として実行してください)、エラー {1}", pt: "não foi possível abrir a pasta {0} (execute como administrador), erro {1}", zh: "无法打开文件夹 {0}（请以管理员身份运行），错误 {1}", cs: "nelze otevřít složku {0} (spusťte jako správce), chyba {1}", es: "no se puede abrir la carpeta {0} (ejecuta como administrador), error {1}", de: "Ordner {0} kann nicht geöffnet werden (als Administrator ausführen), Fehler {1}", fr: "Impossible d’ouvrir le dossier {0} (exécutez en tant qu’administrateur), erreur {1}", tr: "{0} klasörü açılamadı (yönetici olarak aç), hata {1}", tw: "無法開啟資料夾 {0}（請以系統管理員身分執行），錯誤 {1}", ko: "폴더 {0}을(를) 열 수 없습니다(관리자 권한으로 실행하세요). 오류 {1}", uk: "не вдалося відкрити папку {0} (потрібні права адміністратора), код {1}", label, err));
+                stop_with(jobs, tf!("не удалось открыть папку {0} (нужны права администратора), код {1}", "cannot open folder {0} (run as administrator), error {1}", ar: "تعذر فتح المجلد {0} (شغّل كمسؤول)، الخطأ {1}", ja: "フォルダー {0} を開けません (管理者として実行してください)、エラー {1}", pt: "não foi possível abrir a pasta {0} (execute como administrador), erro {1}", zh: "无法打开文件夹 {0}（请以管理员身份运行），错误 {1}", cs: "nelze otevřít složku {0} (spusťte jako správce), chyba {1}", es: "no se puede abrir la carpeta {0} (ejecuta como administrador), error {1}", de: "Ordner {0} kann nicht geöffnet werden (als Administrator ausführen), Fehler {1}", fr: "Impossible d’ouvrir le dossier {0} (exécutez en tant qu’administrateur), erreur {1}", tr: "{0} klasörü açılamadı (yönetici olarak aç), hata {1}", tw: "無法開啟資料夾 {0}（請以系統管理員身分執行），錯誤 {1}", ko: "폴더 {0}을(를) 열 수 없습니다(관리자 권한으로 실행하세요). 오류 {1}", uk: "не вдалося відкрити папку {0} (потрібні права адміністратора), код {1}", pl: "nie można otworzyć folderu {0} (uruchom jako administrator), błąd {1}", label, err));
             } else {
                 issues.push(ScanIssue { path: path_string(&path), kind: IssueKind::Open, code: err });
             }
@@ -188,12 +168,12 @@ fn walk_worker(jobs: &Jobs, label: &str, buf_size: usize) -> (Vec<(u32, Rec)>, V
                 Ok(()) => {}
                 Err(ReadError::Os(err)) => {
                     if dir == ROOT {
-                        stop_with(jobs, tf!("не удалось прочитать папку {0} (код {1})", "cannot list folder {0} (error {1})", ar: "تعذر سرد المجلد {0} (الخطأ {1})", ja: "フォルダー {0} を列挙できません (エラー {1})", pt: "não foi possível listar a pasta {0} (erro {1})", zh: "无法列出文件夹 {0}（错误 {1}）", cs: "nelze vypsat složku {0} (chyba {1})", es: "no se puede listar la carpeta {0} (error {1})", de: "Ordner {0} kann nicht aufgelistet werden (Fehler {1})", fr: "Impossible de lister le dossier {0} (erreur {1})", tr: "{0} klasörü listelenemedi (hata {1})", tw: "無法列出資料夾 {0}（錯誤 {1}）", ko: "폴더 {0}의 내용을 나열할 수 없습니다(오류 {1})", uk: "не вдалося прочитати папку {0} (код {1})", label, err));
+                        stop_with(jobs, tf!("не удалось прочитать папку {0} (код {1})", "cannot list folder {0} (error {1})", ar: "تعذر سرد المجلد {0} (الخطأ {1})", ja: "フォルダー {0} を列挙できません (エラー {1})", pt: "não foi possível listar a pasta {0} (erro {1})", zh: "无法列出文件夹 {0}（错误 {1}）", cs: "nelze vypsat složku {0} (chyba {1})", es: "no se puede listar la carpeta {0} (error {1})", de: "Ordner {0} kann nicht aufgelistet werden (Fehler {1})", fr: "Impossible de lister le dossier {0} (erreur {1})", tr: "{0} klasörü listelenemedi (hata {1})", tw: "無法列出資料夾 {0}（錯誤 {1}）", ko: "폴더 {0}의 내용을 나열할 수 없습니다(오류 {1})", uk: "не вдалося прочитати папку {0} (код {1})", pl: "nie można wyświetlić zawartości folderu {0} (błąd {1})", label, err));
                     } else {
                         issues.push(ScanIssue { path: path_string(&path), kind: IssueKind::List, code: err });
                     }
                 }
-                Err(ReadError::TooMany) => stop_with(jobs, tf!("слишком много файлов или папок для сканирования (предел {0} записей)", "too many files or folders to scan (limit {0} records)", ar: "عدد كبير جدًا من الملفات أو المجلدات للفحص (الحد {0} سجلًا)", ja: "ファイルまたはフォルダーが多すぎます (上限 {0} レコード)", pt: "Arquivos ou pastas demais para examinar (limite de {0} registros)", zh: "文件和文件夹过多，无法扫描（上限 {0} 条记录）", cs: "příliš mnoho souborů nebo složek ke skenování (limit {0} záznamů)", es: "Demasiados archivos o carpetas para analizar (límite de {0} registros)", de: "Zu viele Dateien oder Ordner zum Durchsuchen (Grenze {0} Einträge)", fr: "Trop de fichiers ou de dossiers à analyser (limite de {0} entrées)", tr: "Taranamayacak kadar çok dosya veya klasör (sınır {0} kayıt)", tw: "檔案或資料夾過多，無法掃描（上限 {0} 筆記錄）", ko: "스캔할 파일이나 폴더가 너무 많습니다(최대 {0}개 레코드)", uk: "занадто багато файлів або папок для сканування (межа {0} записів)", u32::MAX)),
+                Err(ReadError::TooMany) => stop_with(jobs, tf!("слишком много файлов или папок для сканирования (предел {0} записей)", "too many files or folders to scan (limit {0} records)", ar: "عدد كبير جدًا من الملفات أو المجلدات للفحص (الحد {0} سجلًا)", ja: "ファイルまたはフォルダーが多すぎます (上限 {0} レコード)", pt: "Arquivos ou pastas demais para examinar (limite de {0} registros)", zh: "文件和文件夹过多，无法扫描（上限 {0} 条记录）", cs: "příliš mnoho souborů nebo složek ke skenování (limit {0} záznamů)", es: "Demasiados archivos o carpetas para analizar (límite de {0} registros)", de: "Zu viele Dateien oder Ordner zum Durchsuchen (Grenze {0} Einträge)", fr: "Trop de fichiers ou de dossiers à analyser (limite de {0} entrées)", tr: "Taranamayacak kadar çok dosya veya klasör (sınır {0} kayıt)", tw: "檔案或資料夾過多，無法掃描（上限 {0} 筆記錄）", ko: "스캔할 파일이나 폴더가 너무 많습니다(최대 {0}개 레코드)", uk: "занадто багато файлів або папок для сканування (межа {0} записів)", pl: "zbyt wiele plików lub folderów do przeskanowania (limit: {0} rekordów)", u32::MAX)),
                 Err(ReadError::Stopped) => {}
             }
         }
@@ -250,7 +230,7 @@ pub(crate) fn walk_dir(root_path: Vec<u16>, label: &str, buf_size: usize, thread
     });
     if let Some(e) = jobs.error.lock().unwrap_or_else(|e| e.into_inner()).take() { return Err(e); }
     if let Some(code) = spawn_error { issues.push(ScanIssue { path: String::new(), kind: IssueKind::WorkerStart, code }); }
-    if worker_failed { return Err(tf!("поток сканирования неожиданно остановился", "scan worker stopped unexpectedly", ar: "توقف عامل الفحص بشكل غير متوقع", ja: "スキャン ワーカーが予期せず停止しました", pt: "um worker de verificação parou inesperadamente", zh: "扫描工作线程意外停止", cs: "pracovní vlákno skenování se neočekávaně zastavilo", es: "un trabajador de análisis se detuvo inesperadamente", de: "Ein Scan-Worker wurde unerwartet beendet", fr: "un worker d’analyse s’est arrêté de façon inattendue", tr: "bir tarama işçisi beklenmedik şekilde durdu", tw: "掃描工作執行緒意外停止", ko: "스캔 작업 스레드가 예기치 않게 중지되었습니다", uk: "потік сканування несподівано зупинився").to_string()); }
+    if worker_failed { return Err(tf!("поток сканирования неожиданно остановился", "scan worker stopped unexpectedly", ar: "توقف عامل الفحص بشكل غير متوقع", ja: "スキャン ワーカーが予期せず停止しました", pt: "um worker de verificação parou inesperadamente", zh: "扫描工作线程意外停止", cs: "pracovní vlákno skenování se neočekávaně zastavilo", es: "un trabajador de análisis se detuvo inesperadamente", de: "Ein Scan-Worker wurde unerwartet beendet", fr: "un worker d’analyse s’est arrêté de façon inattendue", tr: "bir tarama işçisi beklenmedik şekilde durdu", tw: "掃描工作執行緒意外停止", ko: "스캔 작업 스레드가 예기치 않게 중지되었습니다", uk: "потік сканування несподівано зупинився", pl: "wątek skanowania nieoczekiwanie zakończył działanie").to_string()); }
     let mut recs = HashMap::with_capacity(all.len() + 1);
     recs.insert(ROOT, Rec { parent: 0, name: String::new(), dir: true, alloc: 0, logical: 0 });
     recs.extend(all);

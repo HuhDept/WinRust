@@ -1,6 +1,6 @@
 //! Reminders of the calendar flyout: added for a day with "HH:MM text", kept in `%APPDATA%\topbar-reminders.txt`
 //! (one `yyyy-mm-dd hh:mm|text` per line). One that fell due is asked about: done, or remind again later. One that repeats says
-//! so after the time: `hh:mm:daily`, `hh:mm:weekly`, `hh:mm:monthly31`; a bar that does not know this yet reads it as a single one.
+//! so after the time: `hh:mm:daily`, `hh:mm:weekdays`, `hh:mm:weekly`, `hh:mm:monthly31`; a bar that does not know this yet reads it as a single one.
 //! One that fell due hours ago, while the PC was off or asleep, was missed: it stays in the calendar until it is deleted,
 //! or moves on to its next time if it repeats.
 
@@ -75,11 +75,11 @@ fn change(f: impl FnOnce(&mut Vec<Rem>)) {
 
 fn save(v: &[Rem]) -> std::io::Result<()> {
     let s: String = v.iter().map(to_line).collect();
-    winrust_common::style::write_atomic_bytes(&file(), s.as_bytes()) // never half a list
+    winrust_common::user_fs::write_atomic(file(), s.as_bytes()) // never half a list
 }
 
 fn word() -> &'static str {
-    t!("Напоминание", "Reminder", ar: "تذكير", ja: "リマインダー", pt: "Lembrete", zh: "提醒", es: "Recordatorio", de: "Erinnerung", fr: "Rappel", tr: "Anımsatıcı", tw: "提醒", ko: "알림", uk: "Нагадування")
+    t!("Напоминание", "Reminder", ar: "تذكير", ja: "リマインダー", pt: "Lembrete", zh: "提醒", es: "Recordatorio", de: "Erinnerung", fr: "Rappel", tr: "Anımsatıcı", tw: "提醒", ko: "알림", uk: "Нагадування", pl: "Przypomnienie")
 }
 
 /// "15:30 call mum" → 15:30 on `day`; without a time: 09:00, or an hour from now when the day is today. None: nothing, or a `bad_time`.
@@ -170,10 +170,10 @@ fn ask(due: &[Rem]) -> Option<Snooze> {
         lines.push(format!("+{}", due.len() - SHOWN));
     }
     let buttons = [
-        Button { id: 101, label: t!("Через 5 мин", "In 5 min", ar: "بعد 5 دقائق", ja: "5分後", pt: "Em 5 min", zh: "5 分钟后", es: "En 5 min", de: "In 5 Min.", fr: "Dans 5 min", tr: "5 dk sonra", tw: "5 分鐘後", ko: "5분 후", uk: "Через 5 хв"), color: None },
-        Button { id: 102, label: t!("Через 1 час", "In 1 hour", ar: "بعد ساعة واحدة", ja: "1時間後", pt: "Em 1 hora", zh: "1 小时后", es: "En 1 hora", de: "In 1 Std.", fr: "Dans 1 h", tr: "1 saat sonra", tw: "1 小時後", ko: "1시간 후", uk: "Через 1 годину"), color: None },
-        Button { id: 103, label: t!("Завтра", "Tomorrow", ar: "غدًا", ja: "明日", pt: "Amanhã", zh: "明天", es: "Mañana", de: "Morgen", fr: "Demain", tr: "Yarın", tw: "明天", ko: "내일", uk: "Завтра"), color: None },
-        Button { id: 104, label: t!("Готово", "Done", ar: "تم", ja: "完了", pt: "Concluído", zh: "完成", es: "Listo", de: "Erledigt", fr: "Terminé", tr: "Tamam", tw: "完成", ko: "완료", uk: "Готово"), color: Some((pal().accent, on_accent())) },
+        Button { id: 101, label: t!("Через 5 мин", "In 5 min", ar: "بعد 5 دقائق", ja: "5分後", pt: "Em 5 min", zh: "5 分钟后", es: "En 5 min", de: "In 5 Min.", fr: "Dans 5 min", tr: "5 dk sonra", tw: "5 分鐘後", ko: "5분 후", uk: "Через 5 хв", pl: "Za 5 min"), color: None },
+        Button { id: 102, label: t!("Через 1 час", "In 1 hour", ar: "بعد ساعة واحدة", ja: "1時間後", pt: "Em 1 hora", zh: "1 小时后", es: "En 1 hora", de: "In 1 Std.", fr: "Dans 1 h", tr: "1 saat sonra", tw: "1 小時後", ko: "1시간 후", uk: "Через 1 годину", pl: "Za godzinę"), color: None },
+        Button { id: 103, label: t!("Завтра", "Tomorrow", ar: "غدًا", ja: "明日", pt: "Amanhã", zh: "明天", es: "Mañana", de: "Morgen", fr: "Demain", tr: "Yarın", tw: "明天", ko: "내일", uk: "Завтра", pl: "Jutro"), color: None },
+        Button { id: 104, label: t!("Готово", "Done", ar: "تم", ja: "完了", pt: "Concluído", zh: "完成", es: "Listo", de: "Erledigt", fr: "Terminé", tr: "Tamam", tw: "完成", ko: "완료", uk: "Готово", pl: "Gotowe"), color: Some((pal().accent, on_accent())) },
     ];
     let title = word();
     match unsafe { crate::ask_choice(std::ptr::null_mut(), ("\u{EA8F}", pal().accent), title, &lines.join("\n"), &buttons) } {
@@ -208,8 +208,8 @@ fn tell_missed(n: When) -> When {
     let mut lines = missed_since(&LIST.lock().unwrap(), TOLD.get(), n);
     if !lines.is_empty() {
         // not while nobody would see it: the bar is starting, a panel is open, the screen is locked or a program fills it
-        let mut quns = 0;
-        let away = unsafe { windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut quns) } >= 0 && matches!(quns, 1..=4); // QUNS_NOT_PRESENT..=QUNS_PRESENTATION_MODE
+        // Effective QUNS (#4136): QUNS_NOT_PRESENT..=QUNS_PRESENTATION_MODE, with a framed app window's busy/D3D report read as accepting
+        let away = unsafe { crate::effective_quns() }.is_some_and(|q| matches!(q, 1..=4));
         if away || crate::BAR.load(Relaxed) == 0 || crate::FULLSCREEN.load(Relaxed) || crate::fly::any_open() {
             return TOLD.get(); // asked again the next second
         }
@@ -223,8 +223,9 @@ fn tell_missed(n: When) -> When {
         lines.drain(..more); // the latest ones
         lines.push(format!("+{more}"));
     }
-    let title = t!("Пропущенные напоминания", "Missed reminders", ar: "التذكيرات الفائتة", ja: "見逃したリマインダー", pt: "Lembretes perdidos", zh: "错过的提醒", es: "Recordatorios perdidos", de: "Verpasste Erinnerungen", fr: "Rappels manqués", tr: "Kaçırılan anımsatıcılar", tw: "錯過的提醒", ko: "놓친 알림", uk: "Пропущені нагадування");
-    crate::notif::FRESH.lock().unwrap().push(crate::notif::Note { id: 0, aumid: String::new(), app: title.into(), text: lines.join("\n") });
+    let title = t!("Пропущенные напоминания", "Missed reminders", ar: "التذكيرات الفائتة", ja: "見逃したリマインダー", pt: "Lembretes perdidos", zh: "错过的提醒", es: "Recordatorios perdidos", de: "Verpasste Erinnerungen", fr: "Rappels manqués", tr: "Kaçırılan anımsatıcılar", tw: "錯過的提醒", ko: "놓친 알림", uk: "Пропущені нагадування", pl: "Pominięte przypomnienia");
+    let time = crate::clock::short_time_now();
+    crate::notify_ui::enqueue(crate::notify_ui::ToastCard::new(crate::notify_ui::ToastSource::Reminder, word().into(), title.into(), lines.join("\n"), time, crate::notify_ui::model::DEFAULT_TIMEOUT_MS));
     unsafe { windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(crate::BAR.load(Relaxed) as _, crate::TOAST, 0, 0) };
     n
 }
@@ -294,7 +295,7 @@ mod tests {
         let r = Rem { at: (2026, 1, 2, 3, 4), text: "x y".into(), every: Every::Once };
         assert_eq!(line("2026-01-02 03:04|x y"), Some(r.clone()));
         assert_eq!(to_line(&r), "2026-01-02 03:04|x y\n"); // a single one is written as before
-        for (every, l) in [(Every::Day, "2026-01-02 03:04:daily|x y"), (Every::Week, "2026-01-02 03:04:weekly|x y"), (Every::Month(31), "2026-01-02 03:04:monthly31|x y")] {
+        for (every, l) in [(Every::Day, "2026-01-02 03:04:daily|x y"), (Every::Weekday, "2026-01-02 03:04:weekdays|x y"), (Every::Week, "2026-01-02 03:04:weekly|x y"), (Every::Month(31), "2026-01-02 03:04:monthly31|x y")] {
             let r = Rem { every, ..r.clone() };
             assert_eq!(to_line(&r), format!("{l}\n"));
             assert_eq!(line(l), Some(r));
@@ -324,6 +325,21 @@ mod tests {
         assert_eq!(next_after(&rem((2026, 12, 2, 14, 30), Every::Week), NOW), (2026, 12, 16, 14, 30)); // Wednesday stays Wednesday
         assert_eq!(next_after(&rem((2026, 12, 28, 9, 0), Every::Week), (2026, 12, 28, 9, 0)), (2027, 1, 4, 9, 0));
         assert_eq!(next_after(&rem((2026, 12, 9, 9, 0), Every::Once), NOW), (2026, 12, 9, 9, 0));
+    }
+
+    #[test]
+    fn weekday_repeats_skip_weekends() {
+        assert_eq!(next_after(&rem((2026, 12, 10, 9, 0), Every::Weekday), (2026, 12, 10, 9, 0)), (2026, 12, 11, 9, 0)); // Thu -> Fri
+        assert_eq!(next_after(&rem((2026, 12, 11, 9, 0), Every::Weekday), (2026, 12, 11, 9, 0)), (2026, 12, 14, 9, 0)); // Fri -> Mon
+        assert_eq!(next_after(&rem((2026, 12, 4, 9, 0), Every::Weekday), (2026, 12, 12, 14, 0)), (2026, 12, 14, 9, 0)); // missed -> next Mon
+        assert_eq!(next_after(&rem((2027, 12, 31, 9, 0), Every::Weekday), (2027, 12, 31, 9, 0)), (2028, 1, 3, 9, 0)); // Fri across year end
+        assert_eq!(repeating(rem((2026, 12, 12, 9, 0), Every::Once), Every::Weekday, (2026, 12, 11, 8, 0)).at, (2026, 12, 14, 9, 0)); // picked Sat -> Mon
+        assert_eq!(repeating(rem((2026, 12, 13, 9, 0), Every::Once), Every::Weekday, (2026, 12, 13, 8, 0)).at, (2026, 12, 14, 9, 0)); // picked Sun -> Mon
+        assert_eq!(day_mask(&[rem((2026, 12, 10, 9, 0), Every::Weekday)], (2026, 12)) & ((1 << 16) - 1), 1 << 10 | 1 << 11 | 1 << 14 | 1 << 15);
+        let fri = rem((2026, 12, 11, 9, 0), Every::Weekday);
+        let mut rows = vec![fri.clone()];
+        settle(&mut rows, std::slice::from_ref(&fri), Some(Snooze::Tomorrow), (2026, 12, 11, 9, 1));
+        assert_eq!(rows, [rem((2026, 12, 12, 9, 0), Every::Once), rem((2026, 12, 14, 9, 0), Every::Weekday)]);
     }
 
     #[test]

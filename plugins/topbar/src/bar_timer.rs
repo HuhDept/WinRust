@@ -44,13 +44,18 @@ pub(crate) unsafe fn cleanup_inactive_style() {
 pub(crate) unsafe fn apply_style_change(hwnd: HWND) {
     let cur = (style(), i18n::style::glass_cfg().liquid);
     LAST_STYLE.set(Some(cur));
+    winrust_common::dwrite::invalidate_formats();
+    icon_contrast::clear_cache();
+    tray_grid::invalidate();
     cleanup_inactive_style();
     clear_clock_prefs();
     reload_icons();
     relook(true);
+    crate::frame::sync(); // start the Caelestia frame as soon as the style changes
     second::invalidate();
-    fly::invalidate();
+    crate::paint::atmosphere::refresh_popups();
     island::update();
+    notify_ui::on_theme_changed();
     if !hwnd.is_null() {
         InvalidateRect(hwnd, null(), 0);
     }
@@ -142,8 +147,19 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             }
         }
         _ if wp == 3 => {
+            crate::frame::sync(); // the style may have just become Caelestia
+            // the side bar's label follows the focused window and its title
+            thread_local! { static TITLE: RefCell<String> = const { RefCell::new(String::new()) }; }
+            if winrust_common::style::caelestia() {
+                let now = paint::window_label();
+                if TITLE.with_borrow(|t| *t != now) {
+                    TITLE.set(now);
+                    InvalidateRect(hwnd, null(), 0);
+                }
+            }
             tiler::watch();
             fs_update(hwnd);
+            paint::sync_opaque_maximized(hwnd);
         }
         _ if wp == tray::hover::TIMER => tray::hover::show(hwnd),
         _ if wp == 44 => edge_watch(hwnd),
@@ -230,21 +246,27 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             repaint_if_changed(hwnd, false);
         }
         _ => {
+            // Settings may have lower integrity than this bar. Reuse the main
+            // bar's one-second tick when its style broadcast cannot reach us.
+            if wp == 1 && BAR.load(Relaxed) == hwnd as isize && i18n::style::atmos::changed() {
+                PostMessageW(hwnd, i18n::style::msg(), 0, 0);
+            }
             poll_style_change(hwnd); // catches direct style.txt / glass.txt edits without broadcast
             second::follow_hidden(); // a display taken off or put back on the list in rust-settings
             outside_click::sweep(); // expire a swallowed outside-click whose button-up was lost
             fly::sweep_ghost(); // destroy any closing flyout whose fade timer stalled
+            if wp == 1 { taskbar::sweep_taskbar_if_shown(); } else { hide_taskbar_if_shown(); }
             if bar_sliding() {
                 if should_defer_for_slide(true, bar_slide_overdue()) {
                     return;
                 }
                 bar_step(hwnd);
             }
-            hide_taskbar_if_shown();
             desk_icons::ensure();
             tray::appbar::prune_dead();
             if work_area_drifted() { if may_fix_drift() { fix_work_area_drift(hwnd); } } else { note_work_area_healthy(); }
             if wp == 1 { keep_maximized_clear_of_bar(GetForegroundWindow()); }
+            if !fly::any_open() { notify_ui::flush_pending(); }
             refresh_status();
             note_front();
             argus::poll(hwnd); // an Argus readings strip is taken over, followed, or given back here

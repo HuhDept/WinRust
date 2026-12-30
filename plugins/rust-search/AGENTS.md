@@ -17,7 +17,8 @@ service, or the journal is not read up to its end), it walks the folder after th
 
 | File / folder under `src/` | What |
 |---|---|
-| `main.rs`, `index.rs` (`index/snapshot.rs`), `ntfs.rs`, `search.rs`, `install.rs` | `rs.exe` named-pipe server, compact MFT index, USN journal tailing, query engine, and scheduled-task install |
+| `main.rs`, `index.rs` (`index/snapshot.rs`), `ntfs.rs`, `search.rs` (`search/folders.rs`: which folders a request may show), `install.rs` | `rs.exe` named-pipe server, compact MFT index, USN journal tailing, query engine, and scheduled-task install |
+| `io_prio.rs` | best-effort `IoPriorityHintVeryLow` (`SetFileInformationByHandle` with 8-byte-aligned `FILE_IO_PRIORITY_HINT_INFO`) for background scan/tail/snapshot-write handles, and `FILE_FLAG_SEQUENTIAL_SCAN` snapshot read/atomic-write helpers; interactive CLI scans stay at normal priority |
 | `bin/rs-launcher/` | `rs-launcher.exe` UI, window procedure, input/IME, launch/mods/hotkeys, context menu, purge flow, and GDI/GDI+ rendering |
 | `links.rs` | further names of hard linked files: read from the file table on the first scan (`common/src/mft_read.rs`), asked for again when the journal reports a change |
 | `watch.rs` | breaks off a pipe client that sends no request or does not read its answer |
@@ -26,11 +27,12 @@ service, or the journal is not read up to its end), it walks the folder after th
 | `recent.rs` | search history |
 | `run.rs`, `run/suggest.rs` | Run mode (Win+R through topbar), history, and suggestion ranking |
 | `regsweep.rs` | registry traces of a deleted file: scan, back up to a `.reg`, then delete |
-| `mods_rt.rs`, `mods_rt/{dispatch,pace}.rs` | the runtime: `every` / `at` timers, `on` events, hooks, search rows, and text expansion |
+| `mods_rt.rs`, `mods_rt/{dispatch,kb,pace}.rs` | the runtime: `every` / `at` timers, `on` events, hooks, search rows, and text expansion (non-blocking `WH_KEYBOARD_LL` queue + pure `kb.rs` matcher on a worker thread) |
 | `script.rs`, `script/{host,syntax,engine}.rs`, `script_host.rs` | the Rhai mod language, syntax preprocessor, sandboxed engine, and Win32 host bindings |
 | `signed.rs` | checks `mods/verified.txt` against `mods/verified.sig` ("checked by a moderator") |
 | `store_win.rs`, `store_win/{wnd,paint}.rs` | the mod store window, drawn by hand |
-| `apps_win.rs`, `apps_win/paint.rs` | the WinRust app store window |
+| `apps_win.rs`, `apps_win/paint.rs`, `apps_win/actions.rs` | the WinRust app store window; `actions.rs`: install and remove with their confirmations |
+| `store_scroll.rs` | the wheel, keys and scroll bar of both store windows |
 | `issue_win.rs` | in-app issue reporting dialog |
 
 ## Mods

@@ -28,11 +28,14 @@ fn look_due(last: Option<Instant>, now: Instant, took_ms: u32) -> bool {
     last.is_none_or(|last| now.duration_since(last) >= Duration::from_millis(took_ms as u64 * 100))
 }
 
-/// Tells one state of the files from another. Folders are left out: their sizes are counted apart, by their time.
+/// Tells one state of the files from another. Folders carry (name, time, availability): their sizes are counted apart.
 fn print_of(rows: &[Row]) -> u64 {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let mut h = DefaultHasher::new();
-    for r in rows.iter().filter(|r| !r.dir) { (&r.name, r.size, r.time).hash(&mut h); }
+    for r in rows {
+        if r.dir { (&r.name, true, r.time, r.avail).hash(&mut h); }
+        else { (&r.name, false, r.size, r.time, r.avail).hash(&mut h); }
+    }
     h.finish()
 }
 
@@ -139,39 +142,57 @@ fn same_names(fresh: &[Row]) -> bool {
 
 fn sorted_by() -> (usize, bool) { (SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed)) }
 
-/// The rows (by number) and folded rows whose file has another size or time in `fresh` take them; returns the numbers of the
-/// former. The order stays: a file being written must not jump about in a list sorted by date.
-fn update(st: &mut State, fresh: &[Row]) -> Vec<usize> {
-    let fresh: std::collections::HashMap<&str, &Row> = fresh.iter().filter(|r| !r.dir).map(|r| (r.name.as_str(), r)).collect();
+/// The rows (by number) and folded rows whose file has another size, time or availability in `fresh` take them; folders
+/// take an availability-only change too. Returns those numbers and whether any availability changed. The order stays:
+/// a file being written must not jump about in a list sorted by date.
+fn update(st: &mut State, fresh: &[Row]) -> (Vec<usize>, bool) {
+    let fresh: std::collections::HashMap<&str, &Row> = fresh.iter().filter(|r| !r.hdr).map(|r| (r.name.as_str(), r)).collect();
     let mut free = Vec::new();
+    let mut dirty_paths = Vec::new();
+    let mut avail_changed = false;
+    let dir = st.dir.clone();
     let mut take = |r: &mut Row| {
-        let Some(f) = fresh.get(r.name.as_str()).filter(|f| !r.hdr && !r.dir && (f.size, f.time) != (r.size, r.time)) else { return false };
+        let Some(f) = fresh.get(r.name.as_str()).filter(|f| !r.hdr && f.dir == r.dir) else { return false };
+        if r.dir {
+            if f.avail == r.avail { return false; }
+            r.avail = f.avail;
+            avail_changed = true;
+            return true;
+        }
+        if (f.size, f.time, f.avail) == (r.size, r.time, r.avail) { return false; }
+        let media = (f.size, f.time) != (r.size, r.time);
+        if f.avail != r.avail { avail_changed = true; r.avail = f.avail; }
+        if !media { return true; }
         (r.size, r.time, r.display_date) = (f.size, f.time, f.display_date);
         if r.thumb >= 0 { free.push(r.thumb); }
         r.thumb = -2; // another picture
+        dirty_paths.push(crate::exact::row_path(&dir, &r.name));
         true
     };
     st.hidden.iter_mut().flatten().for_each(|r| _ = take(r));
     let rows = st.rows.iter_mut().enumerate().filter_map(|(i, r)| take(r).then_some(i)).collect();
+    pictures::forget_paths(&dirty_paths);
     pictures::release(free);
-    rows
+    (rows, avail_changed)
 }
 
 unsafe fn take_in_place(h: HWND, fresh: &[Row]) { unsafe {
-    let (list, main, rows, biggest) = ST.with_borrow_mut(|st| {
-        let rows = update(st, fresh);
-        let biggest = rows.iter().map(|&i| st.rows[i].size).max();
-        (st.list, st.main_list, rows, biggest)
+    let (list, main, rows, biggest, avail_changed) = ST.with_borrow_mut(|st| {
+        let (rows, avail_changed) = update(st, fresh);
+        let biggest = rows.iter().map(|&i| &st.rows[i]).filter(|r| !r.dir && r.size != SIZE_UNKNOWN).map(|r| r.size).max();
+        (st.list, st.main_list, rows, biggest, avail_changed)
     });
-    let Some(biggest) = biggest else { return };
-    for i in rows { put(list, LVM_REDRAWITEMS, i, i as isize); }
-    ui::folder_size_fits(main, biggest); // the Size column may need more room
+    // A sync state or file contents can change without the folder itself changing.
+    if !rows.is_empty() { crate::shell_badges::forget_answers(); }
+    for &i in &rows { put(list, LVM_REDRAWITEMS, i, i as isize); }
+    if let Some(biggest) = biggest { ui::folder_size_fits(main, biggest); } // the Size column may need more room
+    if avail_changed && SORT_COL.load(Relaxed) == 4 && !desk() && !ui::searching() { SetTimer(h, RESORT_TIMER, 120, None); }
     ui::status_dirty(h);
     details::refresh();
 }}
 
 /// Not the moment to change the rows: under a drag, an open menu or a name box.
-unsafe fn in_use(list: HWND) -> bool { unsafe {
+pub(crate) unsafe fn in_use(list: HWND) -> bool { unsafe {
     !windows_sys::Win32::UI::Input::KeyboardAndMouse::GetCapture().is_null()
         || IsWindowVisible(FindWindowW(w("#32768").as_ptr(), ptr::null())) != 0
         || put(list, LVM_GETEDITCONTROL, 0, 0) != 0
@@ -207,33 +228,32 @@ pub(super) unsafe fn changed(h: HWND, mut c: Changed) { unsafe {
     }
     // Only enumerate selected items when we actually need to replace the rows.
     let paths = selected().2;
-    let focused = ST.with_borrow(|st| {
-        let i = put(st.list, LVM_GETNEXTITEM, usize::MAX, LVNI_FOCUSED as isize);
-        usize::try_from(i).ok().and_then(|i| st.rows.get(i)).filter(|r| !r.hdr).map(|r| r.name.clone())
-    });
+    let range = ST.with_borrow(super::rows::RangeAnchor::capture);
     let seen = if c.network { SEEN_CHANGE.get() } else { c.now };
     load_rows(h, c.view.dir, seen, c.rows, c.network);
     let (list, again) = ST.with_borrow(|st| (st.list, selection_indices(&st.dir, &st.rows, &paths)));
+    let first = again.first().copied();
     for i in again {
         let mut item: LVITEMW = std::mem::zeroed();
         (item.stateMask, item.state) = (LVIS_SELECTED, LVIS_SELECTED);
         put(list, LVM_SETITEMSTATE, i, &item as *const _ as isize);
     }
     // the arrow keys and Shift+click go on from where they were, not from the top
-    let at = focused.and_then(|name| ST.with_borrow(|st| st.rows.iter().position(|r| !r.hdr && r.name == name)));
+    let (at, mark) = ST.with_borrow(|st| range.indices(&st.rows));
     if let Some(i) = at {
         let mut item: LVITEMW = std::mem::zeroed();
         (item.stateMask, item.state) = (LVIS_FOCUSED, LVIS_FOCUSED);
         put(list, LVM_SETITEMSTATE, i, &item as *const _ as isize);
-        put(list, LVM_SETSELECTIONMARK, 0, i as isize);
     }
+    put(list, LVM_SETSELECTIONMARK, 0, mark.or(first).map_or(-1, |i| i as isize));
 }}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn row(name: &str, size: u64, thumb: i32) -> Row { Row { display_date: None, name: name.into(), dir: false, size, time: size, icon: -1, thumb, hdr: false, grp: -1 } }
+    fn row(name: &str, size: u64, thumb: i32) -> Row { Row { avail: 0, display_date: None, name: name.into(), dir: false, size, time: size, icon: -1, thumb, hdr: false, grp: -1 } }
+    fn folder(name: &str, time: u64, avail: u8) -> Row { Row { avail, display_date: None, name: name.into(), dir: true, size: SIZE_UNKNOWN, time, icon: -1, thumb: -2, hdr: false, grp: -1 } }
 
     #[test]
     fn a_file_written_in_place_changes_where_it_stands() {
@@ -243,10 +263,32 @@ mod tests {
         st.hidden = vec![vec![row("folded", 1, -2)]];
         let fresh = [row("a", 9, -2), row("b", 1, -2), row("folded", 7, -2)];
         assert_ne!(print_of(&[row("a", 1, -2)]), print_of(&fresh[..1]));
-        assert_eq!(update(st, &fresh), [1]);
+        let (rows, avail) = update(st, &fresh);
+        assert_eq!(rows, [1]);
+        assert!(!avail);
         assert_eq!(st.rows.iter().map(|r| (r.name.as_str(), r.size, r.thumb)).collect::<Vec<_>>(), [("b", 1, 4), ("a", 9, -2)]);
         assert_eq!(st.hidden[0][0].size, 7);
-        assert!(update(st, &fresh).is_empty());
+        assert!(update(st, &fresh).0.is_empty());
+    }
+
+    #[test]
+    fn availability_only_changes_refresh_files_and_folders_in_place() {
+        let cell = sample_state(r"C:\D", &[]);
+        let st = &mut *cell.borrow_mut();
+        let mut file = row("cloud.txt", 5, 4);
+        file.avail = crate::availability::ONLINE;
+        st.rows = vec![file, folder("Cloud", 10, crate::availability::ONLINE)];
+        let mut fresh_file = row("cloud.txt", 5, -2);
+        fresh_file.avail = crate::availability::LOCAL;
+        let fresh = [fresh_file, folder("Cloud", 10, crate::availability::ALWAYS)];
+        assert_ne!(print_of(&st.rows), print_of(&fresh), "availability is part of a folder's state too");
+        let (rows, avail) = update(st, &fresh);
+        assert_eq!(rows, [0, 1]);
+        assert!(avail);
+        assert_eq!((st.rows[0].avail, st.rows[1].avail), (crate::availability::LOCAL, crate::availability::ALWAYS));
+        assert_eq!(st.rows[0].thumb, 4, "pinning or hydrating a file does not drop its picture");
+        let (rows, avail) = update(st, &fresh);
+        assert!(rows.is_empty() && !avail, "same state again changes nothing");
     }
 
     #[test]

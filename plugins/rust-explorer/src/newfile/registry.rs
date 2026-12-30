@@ -95,7 +95,7 @@ fn type_label(ext: &str, progid: Option<&str>) -> Option<String> {
 }
 
 fn fallback_label(ext: &str) -> String {
-    tf!("Файл {}", "{} file", ar: "ملف {}", ja: "{} ファイル", pt: "Arquivo {}", zh: "{} 文件", es: "Archivo {}", de: "{}-Datei", fr: "{} fichier", tr: "{} dosyası", tw: "{} 檔案", uk: "Файл {}", ext.trim_start_matches('.').to_uppercase())
+    tf!("Файл {}", "{} file", ar: "ملف {}", ja: "{} ファイル", pt: "Arquivo {}", zh: "{} 文件", es: "Archivo {}", de: "{}-Datei", fr: "{} fichier", tr: "{} dosyası", tw: "{} 檔案", uk: "Файл {}", pl: "Plik {}", ext.trim_start_matches('.').to_uppercase())
 }
 
 /// `@dll,-id` resource strings (and `%VARS%`) as the text Windows shows; plain strings pass through.
@@ -119,7 +119,7 @@ fn clean(s: &str) -> String {
     s.trim().to_string()
 }
 
-pub(super) fn expand_env(s: &str) -> String {
+pub(crate) fn expand_env(s: &str) -> String {
     let mut out = String::new();
     let mut rest = s;
     while let Some(i) = rest.find('%') {

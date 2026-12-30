@@ -109,9 +109,16 @@ fn unpacks_what_windows_tar_packs() {
         let mut c = Command::new(PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join(r"System32\tar.exe"));
         c.creation_flags(0x0800_0000).current_dir(&d).arg(how);
         if how == "--zstd" { c.arg("-cf"); }
-        if !c.args([&name, "src"]).output().unwrap().status.success() {
-            assert!(!ending.contains('z') || ending.len() > 6, "tar.exe could not make {name}");
-            continue; // an older Windows packs fewer kinds
+        let result = c.args([&name, "src"]).output().unwrap();
+        if !result.status.success() {
+            let error = String::from_utf8_lossy(&result.stderr);
+            // Windows ships builds of bsdtar without an XZ encoder, even on updated systems.
+            let optional = matches!(ending, "tar.bz2" | "tar.xz" | "tar.zst");
+            let unsupported = error.contains("Unsupported compression option") || error.contains("Option --zstd is not supported")
+                || error.contains("Can't launch external program:");
+            assert!(optional && unsupported,
+                "tar.exe could not make {name}: {error}");
+            continue;
         }
         let out = d.join(format!("out-{ending}"));
         run(&d.join(&name), &out).unwrap();
@@ -150,6 +157,26 @@ fn names_times_and_hard_links() {
     run(&d.join("l.tar"), &d.join("l")).unwrap();
     let got = files(&d.join("l"));
     assert!(got.len() == 2 && got.contains(&"first.txt".to_string()) && got.iter().any(|n| n.starts_with("caf")), "{got:?}");
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn files_from_a_downloaded_archive_are_marked_too() {
+    let d = dir("mark");
+    fs::write(d.join("a.tar"), tar(&[(b"setup.exe", b'0', b"", b"x"), (b"twin.exe", b'1', b"setup.exe", b"")])).unwrap();
+    fs::write(d.join("a.rar"), rar5(&[("setup.exe", b"x")])).unwrap();
+    let mark = |f: &str| fs::read_to_string(d.join(format!("{f}:Zone.Identifier"))).ok();
+    for (a, names) in [("a.tar", &["setup.exe", "twin.exe"][..]), ("a.rar", &["setup.exe"][..])] {
+        run(&d.join(a), &d.join(format!("{a}-local"))).unwrap();
+        fs::write(d.join(format!("{a}:Zone.Identifier")), "[ZoneTransfer]\r\nZoneId=3\r\n").unwrap();
+        run(&d.join(a), &d.join(format!("{a}-web"))).unwrap();
+        for n in names {
+            assert_eq!(mark(&format!("{a}-local/{n}")), None);
+            assert!(mark(&format!("{a}-web/{n}")).unwrap().contains("ZoneId=3"), "{a}: {n}");
+        }
+    }
+    let time = fs::metadata(d.join("a.tar-web/setup.exe")).unwrap().modified().unwrap();
+    assert_eq!(time.duration_since(UNIX_EPOCH).unwrap().as_secs(), 1_000_000_000);
     let _ = fs::remove_dir_all(&d);
 }
 

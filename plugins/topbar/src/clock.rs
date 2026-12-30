@@ -25,6 +25,43 @@ pub(super) unsafe fn clock_texts_on(side: bool) -> (String, String) {
     settings::clock_format::render(&t, original, side)
 }
 
+/// Stable inputs for the horizontal clock's natural-width reservation.
+/// The date is intentionally remeasured at midnight, not reserved for every
+/// possible localized date in the year.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct WidthContext {
+    pub(crate) day: [u16; 4],
+    pub(crate) h24: bool,
+    pub(crate) seconds: bool,
+    pub(crate) format: [u8; 3],
+}
+
+impl WidthContext {
+    pub(crate) fn time_first(self) -> bool { self.format[2] & 4 != 0 || self.format[2] & 8 == 0 }
+}
+
+pub(crate) unsafe fn width_context() -> WidthContext {
+    let (off, h24) = clock_prefs();
+    let t = display_now();
+    WidthContext {
+        day: [t.wYear, t.wMonth, t.wDay, t.wDayOfWeek],
+        h24: h24.unwrap_or(off.is_some()),
+        seconds: if mac() { i18n::style::glass_cfg().seconds } else { SHOW_SECONDS.get() },
+        format: settings::clock_format::width_key(),
+    }
+}
+
+/// One actual formatted label per hour, using the displayed date. This
+/// includes the locale's one/two-digit hour and morning/evening forms.
+/// Minute and second digits are reserved by the measured digit widths.
+pub(crate) unsafe fn width_samples(c: WidthContext) -> Vec<(String, String)> {
+    let mut t: SYSTEMTIME = zeroed();
+    [t.wYear, t.wMonth, t.wDay, t.wDayOfWeek] = c.day;
+    (0..24).map(|hour| {
+        t.wHour = hour;
+        settings::clock_format::render(&t, clock_texts_for(&t, 0x0400, c.h24, c.seconds), false)
+    }).collect()
+}
 /// How the user's region counts weeks (Windows' regional format). Monday and four days, as in ISO 8601, when Windows does not say.
 pub(super) fn week_rule() -> week::Rule {
     let read = |what: u32, max: i32| {
@@ -58,16 +95,18 @@ thread_local! {
     static CLOCK_DATE: RefCell<Option<((u32, u16, u16, u16), String)>> = const { RefCell::new(None) };
 }
 
-pub(super) fn clear_clock_date() { CLOCK_DATE.with_borrow_mut(|last| *last = None); }
+pub(super) fn clear_clock_date() { CLOCK_DATE.with_borrow_mut(|last| *last = None); second::clock_width::forget(); }
 
 /// Time and date of a SYSTEMTIME; `h24` formats the time as HH:mm, whatever the locale's short time looks like.
 /// `secs` adds the seconds for either bar style.
 pub(super) unsafe fn clock_texts_for(t: &SYSTEMTIME, locale: u32, h24: bool, secs: bool) -> (String, String) {
-    let time = if h24 {
-        if secs { format!("{:02}:{:02}:{:02}", t.wHour, t.wMinute, t.wSecond) } else { format!("{:02}:{:02}", t.wHour, t.wMinute) }
+    let time = if !secs {
+        short_time_for(t, locale, h24)
+    } else if h24 {
+        format!("{:02}:{:02}:{:02}", t.wHour, t.wMinute, t.wSecond)
     } else {
         let mut a = [0u16; 40];
-        let n = GetTimeFormatW(locale, if secs { 0 } else { 2 }, t, null(), a.as_mut_ptr(), 40).max(1) as usize - 1; // TIME_NOSECONDS
+        let n = GetTimeFormatW(locale, 0, t, null(), a.as_mut_ptr(), 40).max(1) as usize - 1;
         String::from_utf16_lossy(&a[..n])
     };
     let date = CLOCK_DATE.with_borrow_mut(|last| {
@@ -128,6 +167,7 @@ pub(super) fn clock_offset_of(s: &str) -> Option<i32> {
 /// Invalidates the cached clock preferences so `clock_prefs()` re-reads immediately on settings/style changes.
 pub(super) fn clear_clock_prefs() {
     CLOCK_CFG.with(|c| c.set((u64::MAX, c.get().1)));
+    second::clock_width::forget();
 }
 
 /// (fixed UTC offset in hours, forced 24-hour setting), re-read at most every 10 s (or on WM_SETTINGCHANGE/style reload).
@@ -150,6 +190,30 @@ pub(super) fn clock_prefs() -> (Option<i32>, Option<bool>) {
         c.set((slot, v));
         v
     })
+}
+
+/// Formats a time without seconds using either 24-hour `HH:mm` or `locale`'s short time format.
+pub(crate) unsafe fn short_time_for(t: &SYSTEMTIME, locale: u32, h24: bool) -> String {
+    if h24 {
+        format!("{:02}:{:02}", t.wHour, t.wMinute)
+    } else {
+        let mut a = [0u16; 40];
+        let n = GetTimeFormatW(locale, 2, t, null(), a.as_mut_ptr(), 40).max(1) as usize - 1; // TIME_NOSECONDS
+        String::from_utf16_lossy(&a[..n])
+    }
+}
+
+/// Formats `t` as a localized short time honoring the user's taskbar 24-hour preference.
+pub(crate) fn short_time(t: &SYSTEMTIME) -> String {
+    let (off, h24) = clock_prefs();
+    unsafe { short_time_for(t, 0x0400, h24.unwrap_or(off.is_some())) }
+}
+
+/// Returns the current local time formatted as localized short time (no seconds).
+pub(crate) fn short_time_now() -> String {
+    let mut t: SYSTEMTIME = unsafe { zeroed() };
+    unsafe { GetLocalTime(&mut t) };
+    short_time(&t)
 }
 
 /// The time the bar shows: the system's local time, or UTC shifted by clock-offset.txt when that file sets one.

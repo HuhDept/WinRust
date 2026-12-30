@@ -5,7 +5,7 @@ use windows_sys::Win32::{
     UI::{
         Input::KeyboardAndMouse::keybd_event,
         WindowsAndMessaging::{
-            EnumChildWindows, EnumWindows, FindWindowExW, GA_ROOT, GetAncestor, GetClassNameW,
+            EnumChildWindows, EnumWindows, GA_ROOT, GetAncestor, GetClassNameW,
             GetDesktopWindow, GetShellWindow, GetWindow, GetWindowThreadProcessId, IsHungAppWindow,
             IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow,
         },
@@ -19,13 +19,13 @@ pub(super) fn w(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
 
-fn pid_of(h: HWND) -> u32 {
+pub(super) fn pid_of(h: HWND) -> u32 {
     let mut p = 0;
     unsafe { GetWindowThreadProcessId(h, &mut p) };
     p
 }
 
-fn shell_pid() -> Option<u32> {
+pub(super) fn shell_pid() -> Option<u32> {
     let h = unsafe { GetShellWindow() };
     (!h.is_null()).then(|| pid_of(h))
 }
@@ -45,20 +45,9 @@ pub(super) fn settings_shell() -> bool {
     explorer_shell() || shell_is("ShellAppRuntime.exe")
 }
 
-/// The shell's own taskbar comes last (the topbar has a Shell_TrayWnd of its own, so only one that belongs to the shell process counts).
+/// The shell's own taskbar (the topbar has a Shell_TrayWnd of its own, so only one owned by the real explorer.exe counts).
 pub(super) fn explorer_tray() -> bool {
-    let Some(sp) = shell_pid() else { return false };
-    let cls = w("Shell_TrayWnd");
-    let mut t = std::ptr::null_mut();
-    loop {
-        t = unsafe { FindWindowExW(std::ptr::null_mut(), t, cls.as_ptr(), std::ptr::null()) };
-        if t.is_null() {
-            return false;
-        }
-        if pid_of(t) == sp {
-            return true;
-        }
-    }
+    matches!(super::tray::find_shell_tray_wnd(), super::tray::ShellTray::Valid(_))
 }
 
 /// A Settings process's CoreWindow and the top-level frame that shows it. Older builds make the CoreWindow a top-level
@@ -168,13 +157,27 @@ pub(super) fn wait(n: u32, mut done: impl FnMut() -> bool) {
 /// runs the Run keys and the Startup folder again otherwise (a second Chrome window each time Settings opened). The keys
 /// are volatile: they go with the session.
 pub fn mark_autostart_done() {
+    suppress_passes(&["RunStuffHasBeenRun", "StartupHasBeenRun"]);
+}
+
+/// ShellAppRuntime needs only the Run marker, even if the overlay has not yet handled startup.
+pub fn suppress_runtime_run() {
+    suppress_passes(&["RunStuffHasBeenRun"]);
+}
+
+fn suppress_passes(names: &[&str]) {
     use windows_sys::Win32::System::{Registry::*, RemoteDesktop::ProcessIdToSessionId};
     let mut sid = 0u32;
-    unsafe { ProcessIdToSessionId(std::process::id(), &mut sid) };
-    for name in ["RunStuffHasBeenRun", "StartupHasBeenRun"] {
+    if unsafe { ProcessIdToSessionId(std::process::id(), &mut sid) } == 0 { return; }
+    for name in names {
         let key = w(&format!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\SessionInfo\{sid}\{name}"));
         let mut h: HKEY = std::ptr::null_mut();
-        if unsafe { RegCreateKeyExW(HKEY_CURRENT_USER, key.as_ptr(), 0, std::ptr::null(), REG_OPTION_VOLATILE, KEY_WRITE, std::ptr::null(), &mut h, std::ptr::null_mut()) } == 0 {
+        let mut disposition = 0;
+        if unsafe { RegCreateKeyExW(HKEY_CURRENT_USER, key.as_ptr(), 0, std::ptr::null(), REG_OPTION_VOLATILE, KEY_WRITE, std::ptr::null(), &mut h, &mut disposition) } == 0 {
+            // Keep any marker Explorer already made intact.
+            if disposition == REG_CREATED_NEW_KEY {
+                unsafe { RegSetValueExW(h, w(super::AUTOSTART_SUPPRESSED).as_ptr(), 0, REG_DWORD, 1u32.to_le_bytes().as_ptr(), 4) };
+            }
             unsafe { RegCloseKey(h) };
         }
     }

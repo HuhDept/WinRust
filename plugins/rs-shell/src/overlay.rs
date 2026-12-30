@@ -1,12 +1,11 @@
 use crate::autostart::{
-    autostart, autostart_handled, expected_autostart, fallback_commands, same_session, store,
-    mark_autostart_done, mark_session_value, missing_autostart, record_running, start_night_light,
-    startup_folder_ran, startup_run,
+    AUTOSTART_DONE, autostart, claim_autostart, expected_autostart, fallback_commands, same_session, store,
+    missing_autostart, record_running, session_value, start_night_light,
 };
 use crate::overlay_boot::{Handoff, claim_supervisor, desktop_window, start_topbar_fast};
-use crate::restarts::{PAUSE, Restarts};
+use crate::restarts::{PAUSE, Restarts, still_starting};
 use crate::schedule;
-use crate::shell::{bar_up, dir, find_exe, find_explorer_exe, hotkey_loop, log, watch_stray_windows};
+use crate::shell::{bar_running, bar_up, dir, find_exe, find_explorer_exe, hotkey_loop, log, watch_stray_windows};
 use crate::{NO_WINDOW, quiet};
 use std::{
     os::windows::process::CommandExt,
@@ -47,16 +46,15 @@ fn kill_shell_explorer() {
     log(&format!("explorer shell stopped: {n}"));
 }
 
-
-/// Store apps (Calculator) need the immersive shell services Explorer hosted: without them activation fails with "Class not
-/// registered" or a hidden window (#242). ShellAppRuntime provides them without an Explorer shell.
+/// Store apps (Settings, Calculator) need the immersive shell services Explorer hosted (#242). ShellAppRuntime provides them
+/// without an Explorer shell and must run with the desktop user's normal token: an elevated copy breaks UWP COM activation.
 pub(crate) fn start_app_runtime() {
     if winrust_common::settings::explorer_shell() { return; } // any other shell window (the topbar's, our desktop's) hosts no Store apps
     let Some(root) = std::env::var_os("SystemRoot") else { return };
     let runtime = PathBuf::from(root).join(r"System32\ShellAppRuntime.exe");
     if !runtime.exists() || winrust_common::proc::pids("ShellAppRuntime.exe").into_iter().any(same_session) { return; }
-    mark_autostart_done(); // whoever calls this has run the autostart
-    log(&format!("ShellAppRuntime spawn -> {:?}", quiet(runtime).spawn().map(|p| p.id())));
+    winrust_common::settings::suppress_runtime_run();
+    log(&format!("ShellAppRuntime spawn (user token) -> {}", winrust_common::launch::executable_args(&runtime, &[])));
 }
 
 /// Gives the user Explorer back (with a normal, not elevated, token: the shell must never run elevated).
@@ -73,7 +71,7 @@ fn start_native_explorer() {
 }
 
 pub(crate) fn overlay() {
-    unsafe { windows_sys::Win32::System::Console::FreeConsole() };
+    winrust_common::launch::detach_console();
     if !claim_supervisor() {
         log("overlay already running: duplicate start skipped");
         return;
@@ -122,11 +120,12 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
     let replace = policy.replace;
     let mut native_retry = Instant::now();
     let (mut misses, mut dmiss, mut killed) = (0, 0, false);
+    let mut missing = None; // since when the bar has no window
     let mut handoff = Handoff::default();
     let mut runtime_check: Option<Instant> = None;
     let began = Instant::now();
     let (mut bar, mut desk, mut desk_rest) = (Restarts::new(began), Restarts::new(began), began); // desk_rest: no desktop is started before
-    let (list, expected) = if replace {
+    let (mut list, expected) = if replace {
         let list = autostart();
         let (expected, untracked) = expected_autostart(&list);
         log(&format!("autostart to watch: {} exe(s) {:?}, {} other entr(ies)", expected.len(), expected, untracked));
@@ -134,8 +133,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
     } else {
         (Vec::new(), Vec::new())
     };
-    let relaunch = replace && !autostart_handled();
-    let mut pending = if relaunch { store::enabled() } else { vec![] };
+    let mut pending = if replace && !session_value(AUTOSTART_DONE) { store::enabled() } else { vec![] };
     let mut seen_procs = std::collections::HashSet::new();
     loop {
         // Poll every second until the handoff so the bar and the desktop only need ~3 s of stable checks before
@@ -156,7 +154,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
             // every missing entry itself right after the handover.
             if handoff.ready() {
                 let missing = missing_autostart(&expected, &seen_procs);
-                log(&format!("handoff to WinRust desktop (markers: {}, after {} s, not running: {:?})", startup_run(), began.elapsed().as_secs(), missing));
+                log(&format!("handoff to WinRust desktop (after {} s, not running: {:?})", began.elapsed().as_secs(), missing));
                 kill_shell_explorer();
                 killed = true;
                 // Also with no Explorer to end: one that never became the shell ran no Run entry (#2954).
@@ -169,14 +167,12 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
                     let mut res: usize = 0;
                     unsafe { SendMessageTimeoutW(progman, 0x052C, 0xD, 1, SMTO_ABORTIFHUNG, 1000, &mut res) };
                 }
-                let include_untracked_startup = !startup_folder_ran();
+                let markers = claim_autostart();
+                log(&format!("autostart markers: {markers:?}"));
                 let processes = winrust_common::proc::list();
                 record_running(&mut seen_procs, &processes);
                 store::observe(&mut pending, &processes);
-                let missing_cmds = fallback_commands(&list, &seen_procs, relaunch, include_untracked_startup);
-                mark_autostart_done();
-                mark_session_value("StartupHasBeenRun");
-                mark_session_value("WinRustAutostartDone");
+                let missing_cmds = fallback_commands(std::mem::take(&mut list), &seen_procs, markers);
                 if !pending.is_empty() {
                     start_app_runtime();
                     runtime_check = Some(Instant::now());
@@ -218,9 +214,9 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
                 kill_shell_explorer();
             }
         }
-        if bar_up() { misses = 0; continue; }
+        if bar_up() { (misses, missing) = (0, None); continue; }
         misses += 1;
-        if misses < 2 { continue; }
+        if misses < 2 || still_starting(*missing.get_or_insert_with(Instant::now), Instant::now(), bar_running) { continue; }
         if !bar.allow(Instant::now()) {
             // the bar will not stay up: give the system's taskbar (and, if we ended it, Explorer) back and stop
             restore_and_exit(

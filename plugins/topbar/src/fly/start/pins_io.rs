@@ -30,7 +30,7 @@ pub(in crate::fly) fn pinned_load() {
 
 pub(in crate::fly) fn save_pins(layout: &crate::start_pins::PinLayout) {
     PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
-    let _ = winrust_common::style::write_atomic_bytes(&pin_file(), layout.serialize().as_bytes()); // never half a list
+    let _ = winrust_common::user_fs::write_atomic(pin_file(), layout.serialize().as_bytes()); // never half a list
 }
 
 fn resolved_pin_target(path: &str) -> String {
@@ -51,7 +51,7 @@ fn pin_exe_name(target: &str) -> Option<String> {
 
 /// Collapsed name of a pinned shortcut or exe, ignoring separators and a trailing "app" ("Simple Live.lnk",
 /// "simple_live.lnk" and "simple_live_app.exe" all become "simplelive").
-fn pin_name_key(path: &str) -> String {
+pub(super) fn pin_name_key(path: &str) -> String {
     let stem = std::path::Path::new(path).file_stem().and_then(|s| s.to_str()).unwrap_or_default();
     let key: String = stem.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect();
     match key.strip_suffix("app") {
@@ -63,7 +63,7 @@ fn pin_name_key(path: &str) -> String {
 /// Whether two Start paths show the same app. Windows' Start catalog keeps one row per name, so two shortcuts of the
 /// same app (for example an all-users shortcut and a per-user shortcut pointing at two install folders) collapse to
 /// one visible tile; pinning and unpinning must treat them as that one app or the remaining copy looks like a no-op.
-fn same_start_app(a: &str, b: &str) -> bool {
+pub(super) fn same_start_app(a: &str, b: &str) -> bool {
     let (a, b) = (a.trim(), b.trim());
     if a.is_empty() || b.is_empty() {
         return false;
@@ -104,9 +104,9 @@ pub(in crate::fly) unsafe fn on_files(hw: HWND, hd: HDROP) {
     }
     DragFinish(hd);
     note(&match added.len() {
-        0 => t!("Уже в Пуске", "Already in Start", ar: "موجود في قائمة ابدأ بالفعل", ja: "すでにスタートにあります", pt: "Já está no Iniciar", zh: "已在开始菜单中", es: "Ya está en Inicio", de: "Bereits im Start", fr: "Déjà dans Démarrer", tr: "Zaten Başlat'ta", tw: "已在開始功能表中", uk: "Уже в «Пуску»").to_string(),
-        1 => winrust_common::tf!("Добавлено в «Пуск»: {}", "Added to Start: {}", ar: "أُضيف إلى قائمة ابدأ: {}", zh: "已添加到开始菜单：{}", es: "Agregado a Inicio: {}", tw: "已將「{}」釘選到「開始」", uk: "Додано до Пуску: {}", fr: "Ajouté à Démarrer : {}", de: "Zu Start hinzugefügt: {}", tr: "Başlat'a eklendi: {}", added[0]),
-        n => winrust_common::tf!("Добавлено в «Пуск» элементов: {n}", "Added {n} items to Start", ar: "أُضيفت {n} عناصر إلى قائمة ابدأ", zh: "已将 {n} 项添加到开始菜单", es: "Se agregaron {n} elementos a Inicio", tw: "已將 {n} 個項目釘選到「開始」", uk: "Додано елементів до Пуску: {n}", fr: "{n} éléments ajoutés à Démarrer", de: "{n} Elemente zu Start hinzugefügt", tr: "Başlat'a {n} öğe eklendi"),
+        0 => t!("Уже в Пуске", "Already in Start", ar: "موجود في قائمة ابدأ بالفعل", ja: "すでにスタートにあります", pt: "Já está no Iniciar", zh: "已在开始菜单中", es: "Ya está en Inicio", de: "Bereits im Startmenü", fr: "Déjà dans Démarrer", tr: "Zaten Başlat'ta", tw: "已在開始功能表中", uk: "Уже в «Пуску»", pl: "Już w menu Start").to_string(),
+        1 => winrust_common::tf!("Добавлено в «Пуск»: {}", "Added to Start: {}", ar: "أُضيف إلى قائمة ابدأ: {}", zh: "已添加到开始菜单：{}", es: "Agregado a Inicio: {}", tw: "已將「{}」釘選到「開始」", uk: "Додано до Пуску: {}", fr: "Ajouté à Démarrer : {}", de: "Zu Start hinzugefügt: {}", tr: "Başlat'a eklendi: {}", pl: "Dodano do menu Start: {}", added[0]),
+        n => winrust_common::tf!("Добавлено в «Пуск» элементов: {n}", "Added {n} items to Start", ar: "أُضيفت {n} عناصر إلى قائمة ابدأ", zh: "已将 {n} 项添加到开始菜单", es: "Se agregaron {n} elementos a Inicio", tw: "已將 {n} 個項目釘選到「開始」", uk: "Додано елементів до Пуску: {n}", fr: "{n} éléments ajoutés à Démarrer", de: "{n} Elemente zu Start hinzugefügt", tr: "Başlat'a {n} öğe eklendi", pl: "Elementy dodane do menu Start: {n}"),
     });
     KillTimer(hw, 6);
     InvalidateRect(hw, null(), 0);
@@ -154,6 +154,13 @@ pub fn start_toggle(path: &str) {
     sync_start_after_pin_change(empty_now);
 }
 
+/// Keep the search-only pins when the asynchronous loose file results are replaced.
+pub(super) fn discard_loose_results(apps: &mut Vec<AppEntry>) -> bool {
+    let before = apps.len();
+    apps.retain(|a| !a.loose || a.pin_search);
+    apps.len() != before
+}
+
 fn loose_worker() -> &'static (Mutex<Option<(u64, String, isize)>>, Condvar) {
     LOOSE_WORK.get_or_init(|| {
         let pair = (Mutex::new(None), Condvar::new());
@@ -198,7 +205,7 @@ fn loose_worker() -> &'static (Mutex<Option<(u64, String, isize)>>, Condvar) {
                 let windir = std::env::var("SystemRoot").unwrap_or_default();
                 let app_dirs = APP_NAMES.lock().unwrap().as_ref().map(|(exes, _)| crate::loose::app_dirs(exes.keys().map(String::as_str), &windir)).unwrap_or_default();
                 let mut apps = APPS.lock().unwrap();
-                apps.retain(|a| !a.loose);
+                let removed = discard_loose_results(&mut apps);
                 // one row per name, no build output or temp copies, no app's helpers, nothing Start already lists under that name
                 let listed: Vec<&str> = apps.iter().map(|a| a.lower.as_str()).collect();
                 let picked: Vec<(String, Vec<u16>)> = crate::loose::pick(&found, &listed, &app_dirs, 12).into_iter().map(|(n, p)| (n, wide(p))).collect();
@@ -207,7 +214,7 @@ fn loose_worker() -> &'static (Mutex<Option<(u64, String, isize)>>, Condvar) {
                     apps.push(AppEntry::new(name, w, true));
                 }
                 drop(apps);
-                if added {
+                if added || removed {
                     APPS_GEN.fetch_add(1, Release);
                     if START_HW.load(Relaxed) == hw {
                         unsafe { PostMessageW(hw as HWND, WM_APP_APPS, 0, 0) };
@@ -232,19 +239,61 @@ pub(in crate::fly) fn find_loose_exes(hw: HWND) {
     cvar.notify_one();
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+const SHELL_PREFIX: &str = "shell:";
 
-    #[test]
-    fn duplicate_shortcut_names_collapse_to_one_app() {
-        let a = r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Simple Live.lnk";
-        let b = r"C:\Users\June\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\simple_live.lnk";
-        let c = r"C:\softwares\SimpleLive\simple_live_app.exe";
-        assert_eq!(pin_name_key(a), "simplelive");
-        assert_eq!(pin_name_key(a), pin_name_key(b));
-        assert_eq!(pin_name_key(a), pin_name_key(c));
-        assert_ne!(pin_name_key(r"C:\x\Chrome.lnk"), pin_name_key(r"C:\x\Chrome Beta.lnk"));
+/// Pure liveness rule for a Start pin: true only when the pinned file, shortcut target, or packaged app is
+/// confirmed uninstalled/deleted (preserving removable/network/UNC/device paths and built-in shell items).
+pub(super) fn is_pin_gone_by(
+    path: &str,
+    folder_ids: &HashSet<String>,
+    gone: impl Fn(&str) -> bool,
+    lnk_target: impl Fn(&str) -> String,
+    app_path: impl Fn(&str) -> Option<String>,
+    package_present: impl Fn(&str) -> bool,
+) -> bool {
+    let p = path.trim();
+    if p.is_empty() || p.starts_with(r"\\") { return false; }
+    if let Some(rest) = uninstall::strip_apps_folder(p) {
+        if app_path(rest).is_some_and(|f| gone(&f)) { return true; }
+        if let Some(family) = uninstall::family_of(p) {
+            return !folder_ids.is_empty() && !folder_ids.contains(&rest.to_lowercase()) && !package_present(&family);
+        }
+        return false;
     }
+    if p.get(..SHELL_PREFIX.len()).is_some_and(|s| s.eq_ignore_ascii_case(SHELL_PREFIX)) { return false; }
+    if gone(p) { return true; }
+    if std::path::Path::new(p).extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) {
+        let target = lnk_target(p);
+        return !target.is_empty() && !target.starts_with(r"\\") && gone(&target);
+    }
+    false
+}
+
+/// Worker-only: removes pins whose app or shortcut is confirmed gone, persisting outside the layout lock.
+pub(super) fn prune_gone_pins(folder_ids: &HashSet<String>) -> bool {
+    pinned_load();
+    let paths: Vec<String> = lock_pins().all_paths().into_iter().map(str::to_string).collect();
+    if paths.is_empty() { return false; }
+    let _com = super::loader::Apartment::new();
+    let dead: Vec<String> = paths.into_iter().filter(|p| is_pin_gone_by(
+        p, folder_ids, winrust_common::apps::is_gone,
+        |lnk| unsafe { crate::lnk_path(&wide(lnk)) },
+        winrust_common::apps::program_path,
+        |family| unsafe { crate::package_dir(family) }.is_some(),
+    )).collect();
+    if dead.is_empty() { return false; }
+    pinned_load(); // pick up pins added by rs-launcher or the UI while scanning
+    let serialized = {
+        let mut layout = lock_pins();
+        let mut changed = false;
+        for p in &dead { changed |= layout.unpin(p); }
+        changed.then(|| {
+            PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
+            layout.serialize()
+        })
+    };
+    let Some(text) = serialized else { return false };
+    let _ = winrust_common::user_fs::write_atomic(pin_file(), text.as_bytes());
+    true
 }
 

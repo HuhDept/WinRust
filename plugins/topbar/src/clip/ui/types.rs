@@ -60,6 +60,7 @@ pub(crate) enum SelAction {
     Pin,
     Edit,
     Save,
+    Upload,
     Ocr,
     Copy,
     Clear,
@@ -79,15 +80,6 @@ pub(crate) enum Handle {
     S,
     SW,
     W,
-}
-
-/// Active mouse drag state on the overlay.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum DragKind {
-    PendingNew(i32, i32),
-    New(i32, i32),
-    Move { start: (i32, i32), orig: Rect },
-    Resize { handle: Handle, orig: Rect },
 }
 
 /// Axis-aligned pixel rectangle (right/bottom exclusive), in overlay-local coordinates.

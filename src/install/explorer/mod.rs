@@ -46,7 +46,7 @@ mod folder_bindings;
 mod service_trim;
 
 pub(crate) use folder_bindings::rx_folders_bak;
-use folder_bindings::{clear_remaining_our_bindings, clear_user_switches, ensure_user_hive_loaded, export_folder_binding, export_sids, folder_verb_exists, our_folder_binding, restore_folder_bindings};
+use folder_bindings::{any_our_winlogon_shell, clear_all_our_winlogon_shells, clear_remaining_our_bindings, clear_user_switches, ensure_user_hive_loaded, export_folder_binding, export_sids, folder_verb_exists, our_folder_binding, restore_folder_bindings};
 use service_trim::{
     apply_service_trim, give_back_services, restore_service_trim, trim_read, trim_registry_error, trim_subkey,
     trim_write,
@@ -72,7 +72,7 @@ fn remove_dword((key, name): Dword<'_>) -> Result<(), String> {
         return Err(trim_registry_error(key, name, code));
     }
     if trim_read((key, name))?.is_some() {
-        return Err(tf!("{key}: не удалось подтвердить удаление {name}", "{key}: could not verify the deletion of {name}", ar: "{key}: تعذر التحقق من حذف {name}", es: "{key}: no se pudo comprobar la eliminación de {name}", de: "{key}: Löschen von {name} konnte nicht überprüft werden", fr: "{key} : impossible de vérifier la suppression de {name}", tr: "{key}: silme işlemi doğrulanamadı {name}", tw: "{key}：無法驗證 {name} 的刪除結果", uk: "{key}: не вдалося підтвердити видалення {name}"));
+        return Err(tf!("{key}: не удалось подтвердить удаление {name}", "{key}: could not verify the deletion of {name}", ar: "{key}: تعذر التحقق من حذف {name}", es: "{key}: no se pudo comprobar la eliminación de {name}", de: "{key}: Löschen von {name} konnte nicht überprüft werden", fr: "{key} : impossible de vérifier la suppression de {name}", tr: "{key}: silme işlemi doğrulanamadı {name}", tw: "{key}：無法驗證 {name} 的刪除結果", uk: "{key}: не вдалося підтвердити видалення {name}", pl: "{key}: nie udało się potwierdzić usunięcia {name}"));
     }
     Ok(())
 }
@@ -81,6 +81,16 @@ pub(crate) fn rx_installed() -> bool {
     // An interrupted or damaged installation can still have registry changes to undo.
     rx_dir().join("rust-explorer.exe").is_file()
         || !matches!(AUTO_RESTART_SHELL.load(trim_read), Ok(None))
+}
+
+pub(crate) fn rx_leftovers() -> bool {
+    tool_files("rust-explorer").is_ok_and(|f| !f.is_empty())
+        || rx_lnk().is_file()
+        || start_lnk("Rust Explorer").is_file()
+        || crate::task::launches("rs-overlay", &rx_dir().join("rs-shell.exe"))
+        || i18n::reg::exists(RX_STATE, None)
+        || any_our_winlogon_shell()
+        || (0..RX_FOLDERS.len()).any(|i| rx_folders_bak(i).is_file())
 }
 
 /// Installed programs that stop working once Explorer is replaced, as a note for the question before the install.
@@ -94,7 +104,7 @@ pub(crate) fn rx_guests_note() -> Option<String> {
 }
 
 fn mismatched_exports_msg() -> String {
-    t!("копии привязок папок относятся к разным учётным записям", "folder backup exports belong to different user accounts", ar: "تنتمي ملفات تصدير النسخ الاحتياطية للمجلدات إلى حسابات مستخدمين مختلفة", ja: "フォルダー関連付けのバックアップが異なるアカウントに属しています", pt: "os backups de associação de pastas pertencem a contas diferentes", zh: "文件夹关联备份属于不同的用户帐户", es: "las copias de asociaciones de carpetas pertenecen a distintas cuentas de usuario", de: "Ordnerzuordnungs-Sicherungen gehören zu verschiedenen Benutzerkonten", fr: "les sauvegardes d’associations de dossiers appartiennent à des comptes différents", tr: "klasör bağlama yedekleri farklı kullanıcı hesaplarına ait", tw: "資料夾關聯備份屬於不同的使用者帳戶", uk: "резервні копії прив’язок тек належать різним обліковим записам", cs: "zálohy přiřazení složek patří různým uživatelským účtům", ko: "폴더 연결 백업이 서로 다른 사용자 계정에 속해 있습니다").into()
+    t!("копии привязок папок относятся к разным учётным записям", "folder backup exports belong to different user accounts", ar: "تنتمي ملفات تصدير النسخ الاحتياطية للمجلدات إلى حسابات مستخدمين مختلفة", ja: "フォルダー関連付けのバックアップが異なるアカウントに属しています", pt: "os backups de associação de pastas pertencem a contas diferentes", zh: "文件夹关联备份属于不同的用户帐户", es: "las copias de asociaciones de carpetas pertenecen a distintas cuentas de usuario", de: "Ordnerzuordnungs-Sicherungen gehören zu verschiedenen Benutzerkonten", fr: "les sauvegardes d’associations de dossiers appartiennent à des comptes différents", tr: "klasör bağlama yedekleri farklı kullanıcı hesaplarına ait", tw: "資料夾關聯備份屬於不同的使用者帳戶", uk: "резервні копії прив’язок тек належать різним обліковим записам", cs: "zálohy přiřazení složek patří různým uživatelským účtům", ko: "폴더 연결 백업이 서로 다른 사용자 계정에 속해 있습니다", pl: "kopie zapasowe folderów należą do różnych kont użytkowników").into()
 }
 
 pub(crate) fn rx_install() -> Result<(), String> {
@@ -102,12 +112,12 @@ pub(crate) fn rx_install() -> Result<(), String> {
     if winrust_common::policy::shell_is_gpo_managed(&winrust_common::policy::read_shell_policy()) {
         WARN.lock().unwrap().push(t!(
             "оболочка задана политикой (GPO): замена Explorer пропущена",
-            "the shell is set by policy (GPO): replacing Explorer was skipped", ar: "الصدفة مضبوطة بالنهج (GPO): تم تخطي استبدال مستكشف الملفات", ja: "シェルはポリシー (GPO) で設定されています: Explorer の置き換えをスキップしました", pt: "o shell é definido por política (GPO): a substituição do Explorer foi ignorada", zh: "shell 由策略 (GPO) 设置：已跳过替换 Explorer", es: "el shell está definido por una política (GPO): se omitió la sustitución del Explorador", de: "die Shell ist durch eine Richtlinie (GPO) festgelegt: das Ersetzen des Explorers wurde übersprungen", fr: "l’interpréteur est défini par une stratégie (GPO) : le remplacement de l’Explorateur a été ignoré", tr: "kabuk bir ilke (GPO) tarafından ayarlanmış: Explorer'ın değiştirilmesi atlandı", tw: "殼層由原則 (GPO) 設定：已跳過取代檔案總管", uk: "оболонку задано політикою (GPO): заміну Провідника пропущено"
+            "the shell is set by policy (GPO): replacing Explorer was skipped", ar: "الصدفة مضبوطة بالنهج (GPO): تم تخطي استبدال مستكشف الملفات", ja: "シェルはポリシー (GPO) で設定されています: Explorer の置き換えをスキップしました", pt: "o shell é definido por política (GPO): a substituição do Explorer foi ignorada", zh: "shell 由策略 (GPO) 设置：已跳过替换 Explorer", es: "el shell está definido por una política (GPO): se omitió la sustitución del Explorador", de: "die Shell ist durch eine Richtlinie (GPO) festgelegt: das Ersetzen des Explorers wurde übersprungen", fr: "l’interpréteur est défini par une stratégie (GPO) : le remplacement de l’Explorateur a été ignoré", tr: "kabuk bir ilke (GPO) tarafından ayarlanmış: Explorer'ın değiştirilmesi atlandı", tw: "殼層由原則 (GPO) 設定：已跳過取代檔案總管", uk: "оболонку задано політикою (GPO): заміну Провідника пропущено", pl: "powłokę określają zasady (GPO): pominięto zastąpienie Eksploratora"
         ).into());
         return Ok(());
     }
     if !bar_dir().join("topbar.exe").is_file() {
-        return Err(t!("сначала установите topbar: без него после отключения Explorer не будет панели", "install topbar first: without it there will be no bar after Explorer is disabled", ar: "ثبّت topbar أولًا: فبدونه لن يكون هناك شريط بعد تعطيل مستكشف الملفات", ja: "先に topbar をインストールしてください。ないとエクスプローラーを無効にした後にバーがなくなります", pt: "instale a topbar primeiro: sem ela não haverá barra depois que o Explorer for desativado", zh: "请先安装 topbar：否则禁用 Explorer 后将没有任务栏", es: "instala primero la topbar: sin ella no habrá barra cuando se desactive el Explorador", de: "Installieren Sie zuerst topbar: Ohne topbar gibt es nach dem Deaktivieren des Explorers keine Leiste", fr: "installez d’abord topbar : sans lui, aucune barre ne sera disponible après la désactivation de l’Explorateur", tr: "önce üst çubuğu yükleyin: Bu yükleme olmazsa, Explorer devre dışı bırakıldıktan sonra çubuğa veda etmeniz gerekecek", tw: "請先安裝 topbar：否則停用檔案總管後將沒有工作列", uk: "спочатку встановіть topbar: без неї після вимкнення Провідника не буде панелі").into());
+        return Err(t!("сначала установите topbar: без него после отключения Explorer не будет панели", "install topbar first: without it there will be no bar after Explorer is disabled", ar: "ثبّت topbar أولًا: فبدونه لن يكون هناك شريط بعد تعطيل مستكشف الملفات", ja: "先に topbar をインストールしてください。ないとエクスプローラーを無効にした後にバーがなくなります", pt: "instale a topbar primeiro: sem ela não haverá barra depois que o Explorer for desativado", zh: "请先安装 topbar：否则禁用 Explorer 后将没有任务栏", es: "instala primero la topbar: sin ella no habrá barra cuando se desactive el Explorador", de: "Installieren Sie zuerst topbar: Ohne topbar gibt es nach dem Deaktivieren des Explorers keine Leiste", fr: "installez d’abord topbar : sans lui, aucune barre ne sera disponible après la désactivation de l’Explorateur", tr: "önce üst çubuğu yükleyin: Bu yükleme olmazsa, Explorer devre dışı bırakıldıktan sonra çubuğa veda etmeniz gerekecek", tw: "請先安裝 topbar：否則停用檔案總管後將沒有工作列", uk: "спочатку встановіть topbar: без неї після вимкнення Провідника не буде панелі", pl: "najpierw zainstaluj topbar: bez niego po wyłączeniu Eksploratora nie będzie paska").into());
     }
     // An older installation may already have applied the tweaks without saving the originals.
     let has_snapshot = AUTO_RESTART_SHELL.load(trim_read)?.is_some();
@@ -158,7 +168,7 @@ pub(crate) fn rx_install() -> Result<(), String> {
             AUTO_RESTART_SHELL.capture(trim_read, trim_write)?;
         }
         if !winrust_common::reg::set_text(RX_STATE, RX_USER_SID, sid) {
-            return Err(tf!(r"{RX_STATE}\{RX_USER_SID}: не удалось сохранить SID пользователя", r"{RX_STATE}\{RX_USER_SID}: could not save the user SID", ar: "{RX_STATE}\\{RX_USER_SID}: تعذر حفظ SID للمستخدم", ja: r"{RX_STATE}\{RX_USER_SID}: ユーザー SID を保存できませんでした", pt: r"{RX_STATE}\{RX_USER_SID}: não foi possível salvar o SID do usuário", zh: r"{RX_STATE}\{RX_USER_SID}：无法保存用户 SID", es: r"{RX_STATE}\{RX_USER_SID}: no se pudo guardar el SID del usuario", de: r"{RX_STATE}\{RX_USER_SID}: Benutzer-SID konnte nicht gespeichert werden", fr: "{RX_STATE}\\{RX_USER_SID}\u{00a0}: impossible d’enregistrer le SID utilisateur", tr: r"{RX_STATE}\{RX_USER_SID}: kullanıcı SID değeri kaydedilemedi", tw: r"{RX_STATE}\{RX_USER_SID}：無法儲存使用者 SID", uk: r"{RX_STATE}\{RX_USER_SID}: не вдалося зберегти SID користувача", cs: r"{RX_STATE}\{RX_USER_SID}: nepodařilo se uložit SID uživatele", ko: r"{RX_STATE}\{RX_USER_SID}: 사용자 SID를 저장하지 못했습니다"));
+            return Err(tf!(r"{RX_STATE}\{RX_USER_SID}: не удалось сохранить SID пользователя", r"{RX_STATE}\{RX_USER_SID}: could not save the user SID", ar: "{RX_STATE}\\{RX_USER_SID}: تعذر حفظ SID للمستخدم", ja: r"{RX_STATE}\{RX_USER_SID}: ユーザー SID を保存できませんでした", pt: r"{RX_STATE}\{RX_USER_SID}: não foi possível salvar o SID do usuário", zh: r"{RX_STATE}\{RX_USER_SID}：无法保存用户 SID", es: r"{RX_STATE}\{RX_USER_SID}: no se pudo guardar el SID del usuario", de: r"{RX_STATE}\{RX_USER_SID}: Benutzer-SID konnte nicht gespeichert werden", fr: "{RX_STATE}\\{RX_USER_SID}\u{00a0}: impossible d’enregistrer le SID utilisateur", tr: r"{RX_STATE}\{RX_USER_SID}: kullanıcı SID değeri kaydedilemedi", tw: r"{RX_STATE}\{RX_USER_SID}：無法儲存使用者 SID", uk: r"{RX_STATE}\{RX_USER_SID}: не вдалося зберегти SID користувача", cs: r"{RX_STATE}\{RX_USER_SID}: nepodařilo se uložit SID uživatele", ko: r"{RX_STATE}\{RX_USER_SID}: 사용자 SID를 저장하지 못했습니다", pl: r"{RX_STATE}\{RX_USER_SID}: nie udało się zapisać SID użytkownika"));
         }
         for k in RX_FOLDERS {
             let key = i18n::reg::for_user(k, sid);
@@ -174,7 +184,7 @@ pub(crate) fn rx_install() -> Result<(), String> {
         if task_ok {
             let _ = reg_del_val(&run_key, "rs-overlay");
         } else {
-            WARN.lock().unwrap().push(t!("задача rs-overlay не создана: запуск через Run, с задержкой Windows", "rs-overlay task was not created: it starts via Run, with a Windows startup delay", ar: "لم تُنشأ مهمة rs-overlay: فهي تبدأ عبر Run، مع تأخير بدء تشغيل Windows", ja: "rs-overlay タスクを作成できませんでした: Windows の起動遅延付きで Run 経由で起動します", pt: "a tarefa rs-overlay não foi criada: ela inicia pelo Run, com o atraso de inicialização do Windows", zh: "rs-overlay 计划任务未创建：它将通过 Run 启动，会有 Windows 启动延迟", es: "no se creó la tarea rs-overlay: se inicia mediante Run, con el retraso de inicio de Windows", de: "Aufgabe rs-overlay wurde nicht erstellt: Sie startet über Run, mit Windows-Startverzögerung", fr: "la tâche rs-overlay n’a pas été créée : elle démarre via Run, avec un délai au démarrage de Windows", tr: "rs-overlay görevi oluşturulmadı: Bu görev, “Çalıştır” üzerinden başlatılıyor ve Windows’un açılışında bir gecikme yaşanıyor", tw: "未建立 rs-overlay 排程工作：它將透過 Run 機碼啟動，並會有 Windows 啟動延遲", uk: "завдання rs-overlay не створено: запуск через Run, із затримкою Windows").into());
+            WARN.lock().unwrap().push(t!("задача rs-overlay не создана: запуск через Run, с задержкой Windows", "rs-overlay task was not created: it starts via Run, with a Windows startup delay", ar: "لم تُنشأ مهمة rs-overlay: فهي تبدأ عبر Run، مع تأخير بدء تشغيل Windows", ja: "rs-overlay タスクを作成できませんでした: Windows の起動遅延付きで Run 経由で起動します", pt: "a tarefa rs-overlay não foi criada: ela inicia pelo Run, com o atraso de inicialização do Windows", zh: "rs-overlay 计划任务未创建：它将通过 Run 启动，会有 Windows 启动延迟", es: "no se creó la tarea rs-overlay: se inicia mediante Run, con el retraso de inicio de Windows", de: "Aufgabe rs-overlay wurde nicht erstellt: Sie startet über Run, mit Windows-Startverzögerung", fr: "la tâche rs-overlay n’a pas été créée : elle démarre via Run, avec un délai au démarrage de Windows", tr: "rs-overlay görevi oluşturulmadı: Bu görev, “Çalıştır” üzerinden başlatılıyor ve Windows’un açılışında bir gecikme yaşanıyor", tw: "未建立 rs-overlay 排程工作：它將透過 Run 機碼啟動，並會有 Windows 啟動延遲", uk: "завдання rs-overlay не створено: запуск через Run, із затримкою Windows", pl: "nie utworzono zadania rs-overlay: uruchamia się przez Run, z opóźnieniem startowym Windows").into());
             reg_add_str(&run_key, "rs-overlay", &format!("\"{}\" --overlay", sh.display()))?;
         }
         // on by default, but an update keeps the user's choice: turning it off in the gear menu must survive a reinstall
@@ -192,13 +202,13 @@ pub(crate) fn rx_install() -> Result<(), String> {
             remove_dword(RX_SETUP_PENDING)?;
         }
         // the bar's Start panel and the search list Start Menu shortcuts only: without one rust-explorer has no entry (and no icon) there
-        soft(t!("ярлык «Rust Explorer» в меню Пуск не создан", "Start menu shortcut 'Rust Explorer' was not created", ar: "لم يُنشأ اختصار قائمة ابدأ 'Rust Explorer'", ja: "スタート メニューのショートカット「Rust Explorer」を作成できませんでした", pt: "O atalho 'Rust Explorer' do menu Iniciar não foi criado", zh: "开始菜单快捷方式「Rust Explorer」未创建", es: "no se creó el acceso directo «Rust Explorer» del menú Inicio", de: "Die Startmenü-Verknüpfung „Rust Explorer“ wurde nicht erstellt", fr: "le raccourci « Rust Explorer » du menu Démarrer n’a pas été créé", tr: "Başlat menüsünde 'Rust Explorer' oluşturamadım", tw: "未建立「開始」功能表捷徑「Rust Explorer」", uk: "ярлик «Rust Explorer» у меню «Пуск» не створено"), shortcut(&start_lnk("Rust Explorer"), &fm, ""));
+        soft(t!("ярлык «Rust Explorer» в меню Пуск не создан", "Start menu shortcut 'Rust Explorer' was not created", ar: "لم يُنشأ اختصار قائمة ابدأ 'Rust Explorer'", ja: "スタート メニューのショートカット「Rust Explorer」を作成できませんでした", pt: "O atalho 'Rust Explorer' do menu Iniciar não foi criado", zh: "开始菜单快捷方式「Rust Explorer」未创建", es: "no se creó el acceso directo «Rust Explorer» del menú Inicio", de: "Die Startmenü-Verknüpfung „Rust Explorer“ wurde nicht erstellt", fr: "le raccourci « Rust Explorer » du menu Démarrer n’a pas été créé", tr: "Başlat menüsünde 'Rust Explorer' oluşturamadım", tw: "未建立「開始」功能表捷徑「Rust Explorer」", uk: "ярлик «Rust Explorer» у меню «Пуск» не створено", pl: "nie utworzono skrótu „Rust Explorer” w menu Start"), shortcut(&start_lnk("Rust Explorer"), &fm, ""));
         // Start it now, with the user's normal token. The logon task does exactly that (the user's limited token, --overlay);
         // `explorer.exe <shortcut>` is only the fallback: with Explorer not the shell it shows "File system error
         // (-2147219195)" instead of opening the shortcut.
         let lnk = rx_lnk();
         let _ = fs::create_dir_all(lnk.parent().unwrap());
-        soft(t!("overlay не запущен сейчас: он стартует при следующем входе", "overlay is not running now: it starts at the next logon", ar: "التراكب لا يعمل الآن: سيبدأ عند تسجيل الدخول التالي", ja: "オーバーレイは現在動作していません: 次回のログオン時に起動します", pt: "o overlay não está em execução agora: ele inicia no próximo logon", zh: "rs-overlay 当前未运行：它会在下次登录时启动", es: "el overlay no está en marcha ahora: se iniciará en el próximo inicio de sesión", de: "overlay läuft derzeit nicht: Es startet bei der nächsten Anmeldung", fr: "la surcouche n’est pas active pour le moment : elle démarrera à la prochaine ouverture de session", tr: "Arayüz şuan çalışmıyor:bir sonraki açışında belki gözükür", tw: "overlay 目前未執行：它將在下次登入時啟動", uk: "overlay зараз не запущено: він стартує під час наступного входу"), shortcut(&lnk, &sh, "--overlay"));
+        soft(t!("overlay не запущен сейчас: он стартует при следующем входе", "overlay is not running now: it starts at the next logon", ar: "التراكب لا يعمل الآن: سيبدأ عند تسجيل الدخول التالي", ja: "オーバーレイは現在動作していません: 次回のログオン時に起動します", pt: "o overlay não está em execução agora: ele inicia no próximo logon", zh: "rs-overlay 当前未运行：它会在下次登录时启动", es: "el overlay no está en marcha ahora: se iniciará en el próximo inicio de sesión", de: "overlay läuft derzeit nicht: Es startet bei der nächsten Anmeldung", fr: "la surcouche n’est pas active pour le moment : elle démarrera à la prochaine ouverture de session", tr: "Arayüz şuan çalışmıyor:bir sonraki açışında belki gözükür", tw: "overlay 目前未執行：它將在下次登入時啟動", uk: "overlay зараз не запущено: він стартує під час наступного входу", pl: "nakładka teraz nie działa: uruchomi się przy następnym logowaniu"), shortcut(&lnk, &sh, "--overlay"));
         if !(task_ok && crate::task::run("rs-overlay").is_ok()) {
             let _ = Command::new(winrust_common::launch::system_program("explorer.exe")).arg(&lnk).spawn();
         }
@@ -216,71 +226,80 @@ pub(crate) fn rx_uninstall() -> Result<(), String> {
     let has_snapshot = AUTO_RESTART_SHELL.load(trim_read)?.is_some();
     if !has_snapshot && trim_read(RX_SETUP_PENDING)? == Some(1) {
         // The installer writes the shell associations only after it captures the baseline.
-        let dir = rx_dir();
-        match fs::remove_dir_all(&dir) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(format!("{}: {e}", dir.display())),
-        }
+        super::owned::remove(&rx_dir(), &tool_files("rust-explorer")?)?;
         return remove_dword(RX_SETUP_PENDING);
     }
-    if !has_snapshot && !rx_dir().join("rust-explorer.exe").is_file() {
+    if !has_snapshot && !rx_dir().join("rust-explorer.exe").is_file() && !rx_leftovers() {
         return Ok(());
     }
     let service_restore = restore_service_trim();
-    // Windows may restart its shell again; our hooks off; then the shell back, unelevated, only if none is running
-    if !AUTO_RESTART_SHELL.restore(trim_read, trim_write, remove_dword)? && rx_dir().join("rust-explorer.exe").is_file() {
+    // Windows may restart its shell again; our hooks off; then the shell back, unelevated, only if none is running.
+    // Defer errors until after stopping rs-shell and calling ensure_explorer_shell() so a failure never leaves the user without Explorer.
+    let auto_restart_restore = AUTO_RESTART_SHELL.restore(trim_read, trim_write, remove_dword);
+    if matches!(auto_restart_restore, Ok(false)) && rx_dir().join("rust-explorer.exe").is_file() {
         WARN.lock().unwrap().push(MISSING_AUTO_RESTART_BACKUP.get().into());
     }
     let saved_sid = winrust_common::reg::get_text(RX_STATE, RX_USER_SID);
     let exports = export_sids();
-    let mut has_backup = false;
-    for i in 0..RX_FOLDERS.len() {
+    let backup_probe: Result<bool, String> = (0..RX_FOLDERS.len()).try_fold(false, |acc, i| {
         let bak = rx_folders_bak(i);
-        has_backup |= bak.try_exists().map_err(|e| format!("{}: {e}", bak.display()))?;
-    }
+        bak.try_exists().map(|e| acc | e).map_err(|e| format!("{}: {e}", bak.display()))
+    });
     let session_sid = init().ok().map(|s| s.sid.as_str());
     let target_sid = folder_backup::resolve_target_sid(saved_sid.as_deref(), &exports, session_sid);
     if let Some(ref sid) = target_sid {
         clear_user_switches(sid);
     }
+    let _ = crate::task::stop("rs-overlay");
     let _ = crate::task::delete("rs-overlay");
+    let shell_restore = clear_all_our_winlogon_shells();
     let mut skip_sids = exports;
-    let folder_restore = if target_sid.is_none() && skip_sids.is_empty() && has_backup {
-        // Unparseable or legacy HKCU backups exist without a known user SID; keep bindings and backups intact.
-        Err(init().err().unwrap_or_else(mismatched_exports_msg))
-    } else {
-        let mut errs = Vec::new();
-        if let Some(sid) = target_sid.as_deref() {
-            skip_sids.push(sid.to_string());
-            if let Err(e) = restore_folder_bindings(sid) {
+    let folder_restore = match backup_probe {
+        Err(e) => Err(e),
+        Ok(has_backup) if target_sid.is_none() && skip_sids.is_empty() && has_backup => {
+            // Unparseable or legacy HKCU backups exist without a known user SID; keep bindings and backups intact.
+            Err(init().err().unwrap_or_else(mismatched_exports_msg))
+        }
+        Ok(_) => {
+            let mut errs = Vec::new();
+            if let Some(sid) = target_sid.as_deref() {
+                skip_sids.push(sid.to_string());
+                if let Err(e) = restore_folder_bindings(sid) {
+                    errs.push(e);
+                }
+            } else if !skip_sids.is_empty() {
+                errs.push(mismatched_exports_msg());
+            }
+            if let Err(e) = clear_remaining_our_bindings(&skip_sids) {
                 errs.push(e);
             }
-        } else if !skip_sids.is_empty() {
-            errs.push(mismatched_exports_msg());
+            if errs.is_empty() { Ok(()) } else { Err(errs.join("; ")) }
         }
-        if let Err(e) = clear_remaining_our_bindings(&skip_sids) {
-            errs.push(e);
-        }
-        if errs.is_empty() { Ok(()) } else { Err(errs.join("; ")) }
     };
     for n in ["rs-shell.exe", "rust-explorer.exe"] {
         let _ = run("taskkill", &["/f", "/im", n]);
     }
     winrust_common::settings::ensure_explorer_shell();
-    // Hand back the shell even on a failed import. Keep the executable and every export for retry.
-    folder_restore?;
+    // Hand back the shell even on failure. Keep the executables and snapshots for retry if any restore step failed.
+    let mut restore_errs = Vec::new();
+    for r in [auto_restart_restore.map(|_| ()), shell_restore, folder_restore, service_restore] {
+        if let Err(e) = r {
+            restore_errs.push(e);
+        }
+    }
+    if !restore_errs.is_empty() {
+        return Err(restore_errs.join("; "));
+    }
     if let Some(sid) = session_sid.filter(|s| target_sid.as_deref() != Some(*s)) {
         clear_user_switches(sid);
     }
     let _ = fs::remove_file(rx_lnk());
-    // Complete the shell hand-off even if a service failed to return to its saved state.
-    service_restore?;
     let _ = fs::remove_file(start_lnk("Rust Explorer"));
+    // The directory can predate setup. Keep the snapshot for retry if an owned file is busy.
+    super::owned::remove(&rx_dir(), &tool_files("rust-explorer")?)?;
     let remove_snapshot = reg_del_tree(RX_STATE);
     if has_snapshot || saved_sid.is_some() {
         remove_snapshot?;
     }
-    let _ = fs::remove_dir_all(rx_dir());
     Ok(())
 }

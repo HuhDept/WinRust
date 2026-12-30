@@ -3,9 +3,15 @@ use super::*;
 pub(crate) const MAX_ICON_LABEL_LINES: usize = 2;
 
 thread_local! {
-    static FENCE_TEXT_FONT: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
-    static FENCE_LINE_H: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
-    static WRAPPED_ICON_LABELS: std::cell::RefCell<std::collections::HashMap<(String, i32, usize), Vec<String>>> = std::cell::RefCell::new(std::collections::HashMap::new());
+    // fences on monitors with different scales paint in turn: one font per scale/weight, and what was measured with it
+    static FENCE_TEXT_FONT: std::cell::RefCell<std::collections::HashMap<(u32, u32, i32, i32, String), isize>> = std::cell::RefCell::new(std::collections::HashMap::new());
+    static FENCE_LINE_H: std::cell::RefCell<std::collections::HashMap<isize, i32>> = std::cell::RefCell::new(std::collections::HashMap::new());
+    static WRAPPED_ICON_LABELS: std::cell::RefCell<std::collections::HashMap<(String, i32, usize, isize), Vec<String>>> = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// The label height in pixels at the scale in force: the desktop's is measured on the primary monitor.
+pub(crate) unsafe fn label_px() -> f32 {
+    unsafe { desk_alpha::label_font_px() * ui::scale() * 96.0 / ui::dpi_default().max(96) as f32 }
 }
 
 /// Measures with the very DirectWrite font used to paint fence labels, not GDI metrics that could wrap at a slightly
@@ -21,10 +27,10 @@ pub(crate) unsafe fn measure_fence_text(dc: HDC, s: &str) -> (i32, i32) {
 }
 
 pub(crate) unsafe fn fence_line_height(dc: HDC) -> i32 {
-    let hit = FENCE_LINE_H.with(|h| h.get());
-    if hit > 0 { return hit; }
+    let font = unsafe { fence_text_font() } as isize;
+    if let Some(h) = FENCE_LINE_H.with_borrow(|m| m.get(&font).copied()) { return h; }
     let h = unsafe { measure_fence_text(dc, "Ag国").1 }.max(1);
-    FENCE_LINE_H.with(|slot| slot.set(h));
+    FENCE_LINE_H.with_borrow_mut(|m| m.insert(font, h));
     h
 }
 
@@ -32,7 +38,7 @@ pub(crate) unsafe fn fence_line_height(dc: HDC) -> i32 {
 /// until a word must be split, and a caption that still overflows ends its last allowed line with a single ellipsis.
 /// `max_lines == usize::MAX` keeps every line without ellipsis for a selected icon's expanded label.
 pub(crate) unsafe fn wrapped_icon_label(dc: HDC, label: &str, max_w: i32, max_lines: usize) -> Vec<String> {
-    let key = (label.to_string(), max_w, max_lines);
+    let key = (label.to_string(), max_w, max_lines, unsafe { fence_text_font() } as isize);
     if let Some(hit) = WRAPPED_ICON_LABELS.with_borrow(|m| m.get(&key).cloned()) { return hit; }
     let lines = desk_alpha::wrap_label(label, max_w, max_lines, &|part| unsafe { measure_fence_text(dc, part).0 });
     WRAPPED_ICON_LABELS.with_borrow_mut(|m| {
@@ -45,13 +51,25 @@ pub(crate) unsafe fn wrapped_icon_label(dc: HDC, label: &str, max_w: i32, max_li
 /// GDI HFONT only supplies family/size/weight to the shared DirectWrite renderer. Regular 400 matches the clock's
 /// date line and the fence's previous GDI+ FontStyleRegular; weight is not synthesized by a dark halo.
 pub(crate) unsafe fn fence_text_font() -> HFONT {
-    FENCE_TEXT_FONT.with(|slot| {
-        let mut font = slot.get();
-        if font == 0 {
-            let px = (unsafe { desk_alpha::label_font_px() } / ui::scale()).round().max(9.0) as i32;
-            font = ui::font(px, 400, ui_face());
-            slot.set(font);
-        }
+    unsafe { fence_text_font_weighted(false) }
+}
+
+pub(crate) unsafe fn fence_text_font_weighted(bold: bool) -> HFONT {
+    // desktop label_font_px() is a physical height at the primary monitor's DPI; convert it back to
+    // DIP before ui::font() scales it for this window, so fences match the desktop labels at 100/200/250%.
+    let dpi = ui::dpi_default().max(96);
+    let dip = (unsafe { desk_alpha::label_font_px() } * 96.0 / dpi as f32).round().max(9.0) as i32;
+    let face = winrust_common::style::custom_ui_font().unwrap_or_else(|| ui_face().to_string());
+    let weight = if bold { 700 } else { 400 };
+    let dpi_gen = ui::dpi_gen();
+    let key = (dpi_gen, ui::scale().to_bits(), dip, weight, face);
+    FENCE_TEXT_FONT.with_borrow_mut(|fonts| {
+        if let Some(&font) = fonts.get(&key) { return font as HFONT; }
+        fonts.retain(|k, &mut h| {
+            if k.0 == dpi_gen { true } else { unsafe { DeleteObject(h as HGDIOBJ); } false }
+        });
+        let font = ui::font(dip, weight, &key.4);
+        fonts.insert(key, font);
         font as HFONT
     })
 }
@@ -59,9 +77,13 @@ pub(crate) unsafe fn fence_text_font() -> HFONT {
 /// Draws fence text with DirectWrite through the shared `winrust_common::dwrite` renderer, on a premultiplied-alpha
 /// grayscale scratch target. Returns false when Direct2D/DirectWrite could not render (the caller then uses GDI+).
 pub(crate) unsafe fn draw_text_native(dc: HDC, s: &str, r: RECT, colorref: u32, left: bool) -> bool {
+    unsafe { draw_text_native_styled(dc, s, r, colorref, left, false) }
+}
+
+pub(crate) unsafe fn draw_text_native_styled(dc: HDC, s: &str, r: RECT, colorref: u32, left: bool, bold: bool) -> bool {
     unsafe {
         let _pm = winrust_common::dwrite::premultiplied_scope(true);
-        let font = fence_text_font();
+        let font = fence_text_font_weighted(bold);
         let old = SelectObject(dc, font as HGDIOBJ);
         let flags = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS | if left { DT_LEFT } else { DT_CENTER };
         let ok = winrust_common::dwrite::draw_text(dc, s, r, colorref, flags);
@@ -108,13 +130,13 @@ pub(crate) unsafe fn draw_cached_icon_gp(dc: HDC, bitmap: *mut windows_sys::Win3
 /// format (centred, one line, no wrap, ellipsis on overflow). Text is drawn opaque through GDI+ so it never
 /// fades with the body's alpha; GDI text on a 32-bit DIB leaves the alpha byte at 0 and would vanish.
 pub(crate) struct GpText { fam: *mut windows_sys::Win32::Graphics::GdiPlus::GpFontFamily, font: *mut windows_sys::Win32::Graphics::GdiPlus::GpFont, fmt: *mut windows_sys::Win32::Graphics::GdiPlus::GpStringFormat }
-thread_local! { static GP_TEXT: std::cell::RefCell<Option<GpText>> = const { std::cell::RefCell::new(None) }; } // GDI+ handles are not Send
+thread_local! { static GP_TEXT: std::cell::RefCell<Vec<(u32, GpText)>> = const { std::cell::RefCell::new(Vec::new()) }; } // GDI+ handles are not Send
 
 pub(crate) unsafe fn gp_text() -> Option<GpText> {
     use windows_sys::Win32::Graphics::GdiPlus::*;
     unsafe {
-    if let Some(t) = GP_TEXT.with_borrow(|s| s.as_ref().map(|t| GpText { fam: t.fam, font: t.font, fmt: t.fmt })) { return Some(t); }
-    let px = desk_alpha::label_font_px().max(9.0);
+    let px = label_px().max(9.0);
+    if let Some(t) = GP_TEXT.with_borrow(|s| s.iter().find(|(k, _)| *k == px.to_bits()).map(|(_, t)| GpText { fam: t.fam, font: t.font, fmt: t.fmt })) { return Some(t); }
     let face = ui_face();
     let mut fam: *mut GpFontFamily = ptr::null_mut();
     let mut font: *mut GpFont = ptr::null_mut();
@@ -135,7 +157,7 @@ pub(crate) unsafe fn gp_text() -> Option<GpText> {
         GdipSetStringFormatFlags(fmt, StringFormatFlagsNoWrap);
     }
     let t = GpText { fam, font, fmt };
-    GP_TEXT.with_borrow_mut(|s| *s = Some(GpText { fam: t.fam, font: t.font, fmt: t.fmt }));
+    GP_TEXT.with_borrow_mut(|s| s.push((px.to_bits(), GpText { fam: t.fam, font: t.font, fmt: t.fmt })));
     Some(t)
     }
 }

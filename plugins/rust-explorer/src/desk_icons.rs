@@ -9,14 +9,16 @@ use crate::w;
 pub(crate) const PX_ARGB: i32 = 0x0026_200A;
 pub(crate) const PX_PARGB: i32 = 0x000E_200B;
 
-struct CachedIcon { px: i32, gp: *mut GpBitmap, _buf: Box<[u32]> }
+struct CachedIcon { gp: *mut GpBitmap, _buf: Box<[u32]> }
 impl Drop for CachedIcon {
     fn drop(&mut self) { if !self.gp.is_null() { unsafe { GdipDisposeImage(self.gp as *mut GpImage); } } }
 }
 
 thread_local! {
-    static CACHE: RefCell<HashMap<i32, CachedIcon>> = RefCell::new(HashMap::new());
+    // by image index and size: the same icon can be on two monitors with different scales
+    static CACHE: RefCell<HashMap<(i32, i32), CachedIcon>> = RefCell::new(HashMap::new());
     static PX: Cell<i32> = const { Cell::new(32) };
+    static DRAWN: RefCell<Vec<i32>> = const { RefCell::new(Vec::new()) }; // the sizes keep_sizes was last told of
 }
 
 /// Smallest shell image list whose native size is >= `px`.
@@ -76,13 +78,20 @@ unsafe fn extract_hicon(hicon: HICON) -> Option<(i32, i32, Vec<u32>)> {
     res
 }
 
-unsafe fn shil_icon(shil: i32, idx: i32) -> HICON {
+pub(crate) unsafe fn shil_icon(shil: i32, idx: i32) -> HICON {
     let Ok(il) = SHGetImageList::<IImageList>(shil) else { return ptr::null_mut() };
     il.GetIcon(idx, ILD_TRANSPARENT).map_or(ptr::null_mut(), |h| h.0 as HICON)
 }
 
+/// A shell image-list icon with a registered overlay composited into it by the shell.
+pub(crate) unsafe fn shil_icon_overlay(shil: i32, idx: i32, overlay: u8) -> HICON {
+    let Ok(il) = SHGetImageList::<IImageList>(shil) else { return ptr::null_mut() };
+    let flags = ILD_TRANSPARENT | ((overlay as u32 & 0xF) << 8); // INDEXTOOVERLAYMASK
+    il.GetIcon(idx, flags).map_or(ptr::null_mut(), |h| h.0 as HICON)
+}
+
 /// The native icon size of a shell image list (it follows the system DPI).
-unsafe fn shil_px(shil: i32) -> i32 {
+pub(crate) unsafe fn shil_px(shil: i32) -> i32 {
     let (mut cx, mut cy) = (0, 0);
     SHGetImageList::<IImageList>(shil).and_then(|il| il.GetIconSize(&mut cx, &mut cy)).map_or(48, |_| cx)
 }
@@ -164,17 +173,29 @@ pub unsafe fn clear_cache(new_px: i32) {
     CACHE.with_borrow_mut(|m| m.clear());
 }
 
+/// Drops extracted icon pixels when the shell's image lists or file associations change, keeping the current DPI.
+pub(crate) fn invalidate_cache() {
+    CACHE.with_borrow_mut(|m| m.clear());
+}
+
+/// The sizes the desktop draws now: drops the icons in those it drew before and no longer does (a monitor's scale changed).
+/// Other sizes stay: the fences keep theirs here too.
+pub(crate) fn keep_sizes(used: &[i32]) {
+    let before = DRAWN.replace(used.to_vec());
+    CACHE.with_borrow_mut(|m| m.retain(|(_, px), _| used.contains(px) || !before.contains(px)));
+}
+
 /// Cache-only icon lookup (never invokes Shell COM); callers holding a `RefCell` across paint call `ensure_cached` first (#722).
 pub(crate) fn get_cached(idx: i32, px: i32) -> *mut GpBitmap {
     if idx < 0 { return ptr::null_mut(); }
-    CACHE.with_borrow(|m| m.get(&idx).filter(|c| c.px == px).map_or(ptr::null_mut(), |c| c.gp))
+    CACHE.with_borrow(|m| m.get(&(idx, px)).map_or(ptr::null_mut(), |c| c.gp))
 }
 
 pub(crate) unsafe fn ensure_cached(idx: i32, px: i32) -> *mut GpBitmap {
     let hit = get_cached(idx, px);
     if !hit.is_null() || idx < 0 { return hit; }
     let Some((_buf, gp)) = build_scaled(idx, px) else { return ptr::null_mut() };
-    CACHE.with_borrow_mut(|m| { m.insert(idx, CachedIcon { px, gp, _buf }); });
+    CACHE.with_borrow_mut(|m| { m.insert((idx, px), CachedIcon { gp, _buf }); });
     gp
 }
 
@@ -241,6 +262,31 @@ mod tests {
         assert!(!is_jumbo_corner_icon(256, 256, &buf, 48));
         buf[200 * 256 + 200] = 0xFF33_6699;
         assert!(!is_jumbo_corner_icon(256, 256, &buf, 72));
+    }
+
+    #[test]
+    fn one_icon_is_cached_per_size_and_old_sizes_go() {
+        let icon = || CachedIcon { gp: ptr::null_mut(), _buf: Box::new([]) };
+        CACHE.with_borrow_mut(|m| for px in [72, 48, 60, 32] { m.insert((3, px), icon()); });
+        keep_sizes(&[72, 48, 60]);
+        keep_sizes(&[72, 48]); // 32: a fence's
+        let mut left: Vec<_> = CACHE.with_borrow(|m| m.keys().copied().collect());
+        left.sort_unstable();
+        assert_eq!(left, [(3, 32), (3, 48), (3, 72)]);
+        CACHE.with_borrow_mut(|m| m.clear());
+    }
+
+    #[test]
+    fn invalidation_clears_icon_pixels_without_changing_the_active_dpi() {
+        let icon = || CachedIcon { gp: ptr::null_mut(), _buf: Box::new([]) };
+        PX.set(32);
+        CACHE.with_borrow_mut(|m| for px in [32, 48, 64] { m.insert((7, px), icon()); });
+        invalidate_cache();
+        assert!(CACHE.with_borrow(|m| m.is_empty()), "image-list changes must not leave old pixels cached");
+        assert_eq!(PX.get(), 32, "the next lookup still uses the active icon size");
+        unsafe { clear_cache(48); }
+        assert_eq!(PX.get(), 48);
+        CACHE.with_borrow_mut(|m| m.clear());
     }
 
     #[test]

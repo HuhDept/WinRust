@@ -43,8 +43,17 @@ unsafe fn calc_size(hwnd: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
         let r = &mut (*(lp as *mut NCCALCSIZE_PARAMS)).rgrc[0];
         let top = r.top;
         let res = DefWindowProcW(hwnd, WM_NCCALCSIZE, wp, lp);
-        // a maximized window hangs over the screen's edges by its border
-        r.top = top + if IsZoomed(hwnd) != 0 { GetSystemMetrics(SM_CYSIZEFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER) } else { 0 };
+        // a maximized window hangs over the screen's edges by its border, measured at the window's DPI
+        let dpi = match windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd) {
+            0 => 96,
+            d => d,
+        };
+        r.top = top + if IsZoomed(hwnd) != 0 {
+            windows_sys::Win32::UI::HiDpi::GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi)
+                + windows_sys::Win32::UI::HiDpi::GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi)
+        } else {
+            0
+        };
         res
     }
 }
@@ -74,7 +83,7 @@ fn hit_at(a: &App, x: i32, y: i32, cw: i32, zoomed: bool) -> u32 {
         return HTTOP;
     }
     let free = if x < p(SIDE) {
-        y < p(sidebar::SEARCH.0 - 6) && !within(&sidebar::logo(a.dpi), x, y)
+        y < p(sidebar::SEARCH.0 - 6) && sidebar::header_at(a.dpi, mini::button_visible(), x, y).is_none()
     } else {
         y < p(HEAD) && !(show_back(a) && within(&back_rect(cw, a.dpi), x, y)) && !(!a.home && a.page == APPS_PAGE && within(&search_rect(cw, a.dpi).0, x, y))
     };
@@ -253,6 +262,7 @@ mod tests {
     fn the_header_drags_the_window_and_its_controls_do_not() {
         let a = App { home: true, ..app(3, 96) };
         let at = |x, y| hit_at(&a, x, y, 1010, false);
+        assert_eq!((at(SIDE - 38, 44), at(SIDE - 63, 44)), (HTCLIENT, HTCAPTION)); // Mini, then its left gap
         assert_eq!((at(1000, 10), at(950, 10), at(900, 10)), (HTCLOSE, HTMAXBUTTON, HTMINBUTTON));
         assert_eq!((at(500, 2), at(500, 50), at(500, HEAD + 5)), (HTTOP, HTCAPTION, HTCLIENT));
         assert_eq!((at(40, 40), at(SIDE - 8, 40), at(60, 105)), (HTCLIENT, HTCAPTION, HTCLIENT)); // the logo, beside it, the search

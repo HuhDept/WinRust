@@ -62,22 +62,22 @@ pub(crate) fn special_desktop_rows() -> Vec<Row> {
     let mut rows = vec![];
     if !deskicons::hidden(deskicons::USERS_FILES) {
         if let Some(home) = home_row().filter(|p| Path::new(p).is_dir()) {
-            rows.push(Row { display_date: None, name: home, dir: true, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 });
+            rows.push(Row { avail: 0, display_date: None, name: home, dir: true, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 });
         }
     }
     for (name, clsid) in [(THIS_PC_NS, deskicons::THIS_PC), (NETWORK, deskicons::NETWORK)] {
-        if !deskicons::hidden(clsid) { rows.push(Row { display_date: None, name: name.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }); }
+        if !deskicons::hidden(clsid) { rows.push(Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }); }
     }
-    if bin_shown() { rows.push(Row { display_date: None, name: BIN.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }); }
-    if !deskicons::hidden(deskicons::CONTROL_PANEL) { rows.push(Row { display_date: None, name: CONTROL_PANEL.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }); }
+    if bin_shown() { rows.push(Row { avail: 0, display_date: None, name: BIN.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }); }
+    if !deskicons::hidden(deskicons::CONTROL_PANEL) { rows.push(Row { avail: 0, display_date: None, name: CONTROL_PANEL.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }); }
     rows
 }
 
 /// Display text of a namespace row (`None`: the caller's own rules apply, e.g. the file name of the home folder).
 pub(crate) fn display_name(name: &str) -> Option<String> {
     if is_this_pc_address(name) { return Some(pc_label().into()); }
-    if name == CONTROL_PANEL { return Some(t!("Панель управления", "Control Panel", ja: "コントロール パネル", pt: "Painel de Controle", zh: "控制面板", es: "Panel de control", de: "Systemsteuerung", fr: "Panneau de configuration", tr: "Denetim Masası", tw: "控制台", ko: "제어판", uk: "Панель керування").into()); }
-    if name == NETWORK { return Some(t!("Сеть", "Network", ja: "ネットワーク", pt: "Rede", zh: "网络", es: "Red", de: "Netzwerk", fr: "Réseau", tr: "Ağ", tw: "網路", ko: "네트워크", uk: "Мережа").into()); }
+    if name == CONTROL_PANEL { return Some(t!("Панель управления", "Control Panel", ja: "コントロール パネル", pt: "Painel de Controle", zh: "控制面板", es: "Panel de control", de: "Systemsteuerung", fr: "Panneau de configuration", tr: "Denetim Masası", tw: "控制台", ko: "제어판", uk: "Панель керування", pl: "Panel sterowania").into()); }
+    if name == NETWORK { return Some(t!("Сеть", "Network", ja: "ネットワーク", pt: "Rede", zh: "网络", es: "Red", de: "Netzwerk", fr: "Réseau", tr: "Ağ", tw: "網路", ko: "네트워크", uk: "Мережа", pl: "Sieć").into()); }
     None
 }
 

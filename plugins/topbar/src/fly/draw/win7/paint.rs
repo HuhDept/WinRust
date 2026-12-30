@@ -12,11 +12,16 @@ pub(crate) unsafe fn paint_start_win7(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: 
     // window region clips the screen-side corners.
     let (pw, ph) = (sc(w), sc(h));
     let t = sc(1).max(1);
-    fill(dc, RECT { left: 0, top: 0, right: pw, bottom: ph }, p.bg, 0);
-    let lift = mix(p.bg, p.text, 0.05);
-    let gh = sc(140).min(ph).max(1);
-    for y in 0..gh {
-        fill(dc, RECT { left: 0, top: y, right: pw, bottom: y + 1 }, mix(lift, p.bg, y as f32 / gh as f32), 0);
+    if i18n::style::atmos::current().is_some() {
+        // The two-column layout can be enabled independently of the Windows 7 style.
+        i18n::style::atmos::fill(dc, 0, 0, pw, ph, p.bg);
+    } else {
+        fill(dc, RECT { left: 0, top: 0, right: pw, bottom: ph }, p.bg, 0);
+        let lift = mix(p.bg, p.text, 0.05);
+        let gh = sc(140).min(ph).max(1);
+        for y in 0..gh {
+            fill(dc, RECT { left: 0, top: y, right: pw, bottom: y + 1 }, mix(lift, p.bg, y as f32 / gh as f32), 0);
+        }
     }
     // a quiet border all round, a little lighter than the surface so the edge reads on dark desktops
     let line = mix(p.bg, p.text, 0.12);
@@ -73,12 +78,12 @@ pub(crate) unsafe fn paint_start_win7(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: 
         SelectObject(dc, f_txt);
         let field = RECT { left: sr.left + sc(52), top: sr.top, right: sr.right - sc(KEYBOARD_W), bottom: sr.bottom };
         if !ime::paint(dc, &q, field) {
-            text(dc, t!("Введите для поиска", "Type to search apps", ja: "アプリを検索", pt: "Digite para pesquisar apps", zh: "输入以搜索应用", cs: "Vyhledejte aplikace", es: "Escribe para buscar aplicaciones", de: "Zum Suchen nach Apps tippen", fr: "Saisissez du texte pour rechercher des applications", tr: "Uygulama aramak için yazın", tw: "輸入以搜尋應用程式", ko: "앱 검색", uk: "Введіть для пошуку програм", ar: "اكتب للبحث في التطبيقات"), field, p.dim, DT_LEFT | DT_VCENTER);
+            text(dc, t!("Введите для поиска", "Type to search apps", ja: "アプリを検索", pt: "Digite para pesquisar apps", zh: "输入以搜索应用", cs: "Vyhledejte aplikace", es: "Escribe para buscar aplicaciones", de: "Tippen, um Apps zu suchen", fr: "Saisissez du texte pour rechercher des applications", tr: "Uygulama aramak için yazın", tw: "輸入以搜尋應用程式", ko: "앱 검색", uk: "Введіть для пошуку програм", ar: "اكتب للبحث في التطبيقات", pl: "Pisz, aby wyszukać aplikacje"), field, p.dim, DT_LEFT | DT_VCENTER);
         }
         let kr = keyboard_rect(h);
         glow(dc, 1_009_900, search_hot, sr, field_base, p.hover, sc(8));
         SelectObject(dc, f_glyph);
-        text(dc, "\u{E765}", kr, if search_hot { p.text } else { p.dim }, DT_CENTER | DT_VCENTER);
+        text(dc, "\u{E765}", kr, if search_hot { icon_ink() } else { p.dim }, DT_CENTER | DT_VCENTER);
     }
     // ---- Right column: system links ----
     for (j, &li) in crate::fly::win7_links(h).iter().enumerate() {
@@ -121,7 +126,7 @@ pub(crate) unsafe fn paint_start_win7(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: 
                     fill(dc, rc, mix(p.bg, p.accent, 0.24), sc(6));
                 }
                 SelectObject(dc, f_glyph);
-                text(dc, power_face(pwr).0, RECT { left: rc.left + sc(8), right: rc.left + sc(38), ..rc }, if hot { p.text } else { p.dim }, DT_CENTER | DT_VCENTER);
+                text(dc, power_face(pwr).0, RECT { left: rc.left + sc(8), right: rc.left + sc(38), ..rc }, if hot { icon_ink() } else { p.dim }, DT_CENTER | DT_VCENTER);
                 SelectObject(dc, f_txt);
                 text(dc, crate::power_verb(pwr), RECT { left: rc.left + sc(44), right: rc.right - sc(8), ..rc }, p.text, DT_LEFT | DT_VCENTER);
             }
@@ -151,11 +156,11 @@ unsafe fn paint_shutdown_button(dc: HDC, w: i32, h: i32, over: Option<Act>, p: &
     let gap = sc(8);
     fill(dc, RECT { left: arrow.left, top: full.top + gap, right: arrow.left + sc(1).max(1), bottom: full.bottom - gap }, mix(p.bg, p.text, 0.16), 0);
     SelectObject(dc, f_glyph);
-    text(dc, "\u{F04D}", RECT { left: main.left + sc(10), top: main.top, right: main.left + sc(40), bottom: main.bottom }, p.text, DT_CENTER | DT_VCENTER);
+    text(dc, "\u{F04D}", RECT { left: main.left + sc(10), top: main.top, right: main.left + sc(40), bottom: main.bottom }, icon_ink(), DT_CENTER | DT_VCENTER);
     SelectObject(dc, f_txt);
     text(dc, crate::power_verb(3), RECT { left: main.left + sc(46), top: main.top, right: main.right - sc(4), bottom: main.bottom }, p.text, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
     SelectObject(dc, f_glyph);
-    text(dc, "\u{E70E}", arrow, p.text, DT_CENTER | DT_VCENTER);
+    text(dc, "\u{E70E}", arrow, icon_ink(), DT_CENTER | DT_VCENTER);
 }
 
 /// Draw one row of the left column: highlight when selected or hovered.
@@ -183,7 +188,7 @@ unsafe fn draw_pinned_item(dc: HDC, rc: RECT, item: &crate::start_pins::StartIte
         }
         crate::start_pins::StartItem::Group { name, apps: members } => {
             draw_row_icon(dc, rc, members.first().map_or(null_mut(), |p| icon_of(p)), px);
-            let title = if name.trim().is_empty() { t!("Группа", "Group", ar: "مجموعة", ja: "グループ", pt: "Grupo", zh: "组", cs: "Skupina", es: "Grupo", de: "Gruppe", fr: "Groupe", tr: "Grup", tw: "群組", ko: "그룹", uk: "Група") } else { name.as_str() };
+            let title = if name.trim().is_empty() { t!("Группа", "Group", ar: "مجموعة", ja: "グループ", pt: "Grupo", zh: "组", cs: "Skupina", es: "Grupo", de: "Gruppe", fr: "Groupe", tr: "Grup", tw: "群組", ko: "그룹", uk: "Група", pl: "Grupa") } else { name.as_str() };
             text(dc, title, label(30), pal().text, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
             SelectObject(dc, f_glyph);
             text(dc, "\u{E76C}", RECT { left: rc.right - sc(30), top: rc.top, right: rc.right - sc(10), bottom: rc.bottom }, pal().dim, DT_CENTER | DT_VCENTER);
@@ -218,7 +223,7 @@ unsafe fn draw_link_row(dc: HDC, rc: RECT, li: usize, hot: bool, p: &Pal, f_txt:
         fill(dc, rc, mix(p.bg, p.text, 0.08), sc(6));
     }
     SelectObject(dc, f_glyph);
-    text(dc, glyph, RECT { left: rc.left + sc(8), top: rc.top, right: rc.left + sc(34), bottom: rc.bottom }, ink, DT_CENTER | DT_VCENTER);
+    text(dc, glyph, RECT { left: rc.left + sc(8), top: rc.top, right: rc.left + sc(34), bottom: rc.bottom }, if hot { icon_ink() } else { ink }, DT_CENTER | DT_VCENTER);
     SelectObject(dc, f_txt);
     text(dc, label, RECT { left: rc.left + sc(44), top: rc.top, right: rc.right - sc(8), bottom: rc.bottom }, ink, DT_LEFT | DT_VCENTER);
 }
@@ -238,7 +243,7 @@ unsafe fn draw_footer(dc: HDC, w: i32, h: i32, f_small: HFONT, over: Option<Act>
         } else {
             let user = std::env::var("USERNAME").unwrap_or_default();
             if user.is_empty() {
-                t!("Войдите как", "Log on as", ar: "تسجيل الدخول باسم", ja: "ユーザーとしてログオン", pt: "Logar como", zh: "以此用户身份登录", cs: "Přihlásit se jako", es: "Iniciar sesión como", de: "Anmelden als", fr: "Ouvrir une session en tant que", tr: "Oturum aç", tw: "以此使用者身分登入", ko: "다음으로 로그인", uk: "Увійдіть як").to_string()
+                t!("Войдите как", "Log on as", ar: "تسجيل الدخول باسم", ja: "ユーザーとしてログオン", pt: "Logar como", zh: "以此用户身份登录", cs: "Přihlásit se jako", es: "Iniciar sesión como", de: "Anmelden als", fr: "Ouvrir une session en tant que", tr: "Oturum aç", tw: "以此使用者身分登入", ko: "다음으로 로그인", uk: "Увійдіть як", pl: "Zaloguj jako").to_string()
             } else {
                 user
             }
@@ -271,6 +276,6 @@ pub(crate) unsafe fn paint_tools(dc: HDC, w: i32, h: i32, f_glyph: HFONT) {
             TRASH => "\u{E74D}",
             _ => continue,
         };
-        text(dc, glyph, rc, if hot { p.text } else { mix(p.dim, p.text, 0.45) }, DT_CENTER | DT_VCENTER);
+        text(dc, glyph, rc, if hot { icon_ink() } else { mix(p.dim, icon_ink(), 0.45) }, DT_CENTER | DT_VCENTER);
     }
 }

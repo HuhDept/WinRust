@@ -54,6 +54,8 @@ pub struct GlassCfg {
     pub look: u8,
     /// The apps opened most fill the places the pinned ones leave in Start's grid (off: only what is pinned).
     pub mostused: bool,
+    /// Start's on-screen keyboard button: 0 = Auto (hide when a physical keyboard is present), 1 = Always, 2 = Never.
+    pub kbd: u8,
 }
 
 /// What Start can list at its right, in the order shown: (symbol of the icon font, label in ru/en/ja/pt/zh, target).
@@ -92,7 +94,7 @@ pub fn start_links(mask: u32) -> Vec<usize> {
     (0..START_LINKS.len()).filter(|i| mask & (1 << i) != 0).collect()
 }
 
-pub const GLASS_DEFAULT: GlassCfg = GlassCfg { liquid: true, tint: 35, clarity: 35, appearance: 2, search: 1, taskview: true, bell: true, fill: false, float: false, shelf: true, icon: 0, dock: 0, favorites: true, rows: 2, dots: true, seconds: false, font: 0, round: 60, recent: 6, links: START_LINKS_DEFAULT, store: false, look: 2, mostused: true };
+pub const GLASS_DEFAULT: GlassCfg = GlassCfg { liquid: true, tint: 35, clarity: 35, appearance: 2, search: 1, taskview: true, bell: true, fill: false, float: false, shelf: true, icon: 0, dock: 0, favorites: true, rows: 2, dots: true, seconds: false, font: 0, round: 60, recent: 6, links: START_LINKS_DEFAULT, store: false, look: 2, mostused: true, kbd: 0 };
 
 /// The sizes the settings offer for the dock's app icons and for its height, logical px: XS to XL.
 pub const DOCK_ICONS: [u8; 5] = [24, 28, 32, 35, 38];
@@ -179,6 +181,7 @@ pub(super) fn parse_glass_over(mut c: GlassCfg, text: &str) -> GlassCfg {
             "store" => c.store = n != 0,
             "look" => c.look = n.min(10) as u8,
             "mostused" => c.mostused = n != 0,
+            "kbd" => c.kbd = n.min(2) as u8,
             _ => {}
         }
     }
@@ -187,8 +190,8 @@ pub(super) fn parse_glass_over(mut c: GlassCfg, text: &str) -> GlassCfg {
 
 pub fn glass_text(c: &GlassCfg) -> String {
     format!(
-        "liquid={}\ntint={}\nclarity={}\nappearance={}\nsearch={}\ntaskview={}\nbell={}\nfill={}\nfloat={}\nshelf={}\nicon={}\ndock={}\nfavorites={}\nrows={}\ndots={}\nseconds={}\nfont={}\nround={}\nrecent={}\nlinks={}\nstore={}\nlook={}\nmostused={}\n",
-        c.liquid as u8, c.tint, c.clarity, c.appearance, c.search, c.taskview as u8, c.bell as u8, c.fill as u8, c.float as u8, c.shelf as u8, c.icon, c.dock, c.favorites as u8, c.rows, c.dots as u8, c.seconds as u8, c.font, c.round, c.recent, c.links, c.store as u8, c.look, c.mostused as u8
+        "liquid={}\ntint={}\nclarity={}\nappearance={}\nsearch={}\ntaskview={}\nbell={}\nfill={}\nfloat={}\nshelf={}\nicon={}\ndock={}\nfavorites={}\nrows={}\ndots={}\nseconds={}\nfont={}\nround={}\nrecent={}\nlinks={}\nstore={}\nlook={}\nmostused={}\nkbd={}\n",
+        c.liquid as u8, c.tint, c.clarity, c.appearance, c.search, c.taskview as u8, c.bell as u8, c.fill as u8, c.float as u8, c.shelf as u8, c.icon, c.dock, c.favorites as u8, c.rows, c.dots as u8, c.seconds as u8, c.font, c.round, c.recent, c.links, c.store as u8, c.look, c.mostused as u8, c.kbd
     )
 }
 
@@ -218,25 +221,28 @@ pub fn set_dock_seen(apps: &[(String, String)]) {
 
 pub(super) static GLASS: Cached<GlassCfg> = Cached::new("glass.txt", GLASS_DEFAULT);
 
+/// Whether Windows' app theme is currently light (`AppsUseLightTheme != 0`), cached for 2 seconds.
+pub fn windows_apps_light() -> bool {
+    static V: AtomicU8 = AtomicU8::new(0);
+    static AT: AtomicU64 = AtomicU64::new(0);
+    if now_ms().saturating_sub(AT.load(Relaxed)) > 2000 {
+        use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+        let w = |t: &str| t.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let (mut v, mut n) = (0u32, 4u32);
+        let ok = unsafe { RegGetValueW(HKEY_CURRENT_USER, w(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize").as_ptr(), w("AppsUseLightTheme").as_ptr(), RRF_RT_REG_DWORD, std::ptr::null_mut(), &mut v as *mut u32 as _, &mut n) } == 0;
+        let light = ok && v != 0;
+        V.store(light as u8, Relaxed);
+        AT.store(now_ms(), Relaxed);
+    }
+    V.load(Relaxed) != 0
+}
+
 /// The macOS style's glass is light (dark text on it): the appearance setting, or Windows' app theme when it follows it.
 pub fn mac_light() -> bool {
     match glass_cfg().appearance {
         0 => true,
         1 => false,
-        _ => {
-            static V: AtomicU8 = AtomicU8::new(0);
-            static AT: AtomicU64 = AtomicU64::new(0);
-            if now_ms().saturating_sub(AT.load(Relaxed)) > 2000 {
-                use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
-                let w = |t: &str| t.encode_utf16().chain([0]).collect::<Vec<u16>>();
-                let (mut v, mut n) = (0u32, 4u32);
-                let ok = unsafe { RegGetValueW(HKEY_CURRENT_USER, w(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize").as_ptr(), w("AppsUseLightTheme").as_ptr(), RRF_RT_REG_DWORD, std::ptr::null_mut(), &mut v as *mut u32 as _, &mut n) } == 0;
-                let light = ok && v != 0;
-                V.store(light as u8, Relaxed);
-                AT.store(now_ms(), Relaxed);
-            }
-            V.load(Relaxed) != 0
-        }
+        _ => windows_apps_light(),
     }
 }
 

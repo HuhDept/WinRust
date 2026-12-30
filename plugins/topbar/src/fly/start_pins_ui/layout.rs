@@ -1,6 +1,7 @@
 //! Start menu viewport geometry, pin grid layout, and scroll clamping.
 
 use super::*;
+use crate::start_index;
 
 pub(in crate::fly) fn start_vp_bottom() -> i32 {
     start_h() - foot()
@@ -12,10 +13,6 @@ pub(super) fn start_vp_h() -> i32 {
 
 pub(in crate::fly) fn max_scroll_y(content_h: i32) -> i32 {
     (content_h - start_vp_h()).max(0)
-}
-
-pub(super) fn all_grid() -> bool {
-    crate::start_prefs::current().layout == winrust_common::startmenu::StartLayout::Grid && QUERY.with_borrow(|q| q.is_empty())
 }
 
 pub(in crate::fly) fn visible_pin_count(query_empty: bool) -> usize {
@@ -40,11 +37,16 @@ pub(super) fn recent_horizontal(cur: usize, first: usize, size: usize, right: bo
     if right { (cur + 1).min(first + size - 1) } else { cur.saturating_sub(1).max(first) }
 }
 
+#[cfg(test)]
+thread_local!(pub(super) static LAYOUTS: Cell<usize> = const { Cell::new(0) }); // how often this thread worked the page out
+
 /// Unified vertical layout for Start's single scrollable page in logical px relative to `list_y()`.
 pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
+    #[cfg(test)]
+    LAYOUTS.set(LAYOUTS.get() + 1);
     let prefs = crate::start_prefs::current();
     let query_empty = QUERY.with_borrow(|q| q.is_empty());
-    let grid_all = all_grid();
+    let grid_all = query_empty && prefs.layout == winrust_common::startmenu::StartLayout::Grid;
     let grouped_list = query_empty && !grid_all && prefs.group_by_initial;
     let grouped_grid = grid_all && prefs.group_by_initial;
     // Grouping owns a fixed rail slot for the whole initial page, including Pinned and Recent above the All list, so
@@ -52,8 +54,9 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
     let reserve_rail = query_empty && prefs.group_by_initial;
     let content_w = w - if reserve_rail { RAIL_RESERVED } else { 0 };
     let pin_count = visible_pin_count(query_empty);
-    let f = filtered();
+    let f = filtered(); // already in display order: never reorder it here, the row numbers are what gets launched
     let recent_count = SEG.get().n;
+    let profile = start_index::profile_for(start_index::system_locale());
     let horizontal_recent = crate::start_recent_layout() == crate::StartRecentLayout::Horizontal;
     let app_count = f.len();
     let mut nodes = Vec::with_capacity(pin_count + app_count + 32);
@@ -74,7 +77,7 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
                 fr: "Épinglés",
                 tr: "Sabitlenenler",
                 tw: "已釘選",
-                ko: "고정됨", uk: "Закріплені"
+                ko: "고정됨", uk: "Закріплені", pl: "Przypięte"
             ),
             top: y,
             bottom: y + START_HEADER_H,
@@ -98,7 +101,7 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
 
     if recent_count > 0 {
         nodes.push(StartNode::SectionHeader {
-            text: t!("Недавние", "Recent", ar: "الأخيرة", zh: "最近使用", es: "Recientes", tw: "最近使用", uk: "Нещодавні", fr: "Récentes", de: "Zuletzt verwendet", tr: "Son kullanılanlar"),
+            text: t!("Недавние", "Recent", ar: "الأخيرة", zh: "最近使用", es: "Recientes", tw: "最近使用", uk: "Нещодавні", fr: "Récentes", de: "Zuletzt verwendet", tr: "Son kullanılanlar", pl: "Ostatnie"),
             top: y,
             bottom: y + START_HEADER_H,
         });
@@ -135,7 +138,7 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
                 fr: "Tout",
                 tr: "Tümü",
                 tw: "全部",
-                ko: "모두", uk: "Усі"
+                ko: "모두", uk: "Усі", pl: "Wszystkie"
             ),
             top: y,
             bottom: y + START_HEADER_H,
@@ -146,15 +149,20 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
     let all_cols = if grouped_grid {
         let apps = lock_apps();
         let open_folder = lock_open_group().clone();
-        let mut current = String::new();
-        let mut entries = Vec::with_capacity(app_count.saturating_sub(recent_count));
-        for (idx, &ai) in f.iter().enumerate().skip(recent_count) {
-            let Some(app) = apps.get(ai) else { continue };
-            if !is_open_folder_child(app, &open_folder) { current = all_list::letter_bucket(&app.name); }
-            if current.is_empty() { current = "#".to_string(); }
-            entries.push((idx, current.clone()));
-        }
-        let (mut grid_nodes, mut grid_sections, end_y) = grouped_grid_nodes(w, y, &entries);
+        let entries: Vec<all_list::AllListEntry<'_>> = f
+            .iter()
+            .enumerate()
+            .skip(recent_count)
+            .filter_map(|(idx, &ai)| {
+                let app = apps.get(ai)?;
+                Some(all_list::AllListEntry {
+                    idx,
+                    name: app.name.as_str(),
+                    is_open_folder_child: is_open_folder_child(app, &open_folder),
+                })
+            })
+            .collect();
+        let (mut grid_nodes, mut grid_sections, end_y) = grouped_grid_for_entries(&entries, profile, w, y);
         nodes.append(&mut grid_nodes);
         sections.append(&mut grid_sections);
         y = end_y;
@@ -179,25 +187,23 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
         let apps = lock_apps();
         let open_folder = lock_open_group().clone();
         let indent = folder_indent();
-        let mut last_bucket: Option<String> = None;
-        for (idx, &ai) in f.iter().enumerate().skip(recent_count) {
-            let mut left = 12;
-            if let Some(app) = apps.get(ai) {
-                if is_open_folder_child(app, &open_folder) {
-                    left = list_row_left(left, indent, true);
-                } else {
-                    let bucket = all_list::letter_bucket(&app.name);
-                    if last_bucket.as_deref() != Some(bucket.as_str()) {
-                        nodes.push(StartNode::LetterHeader { label: bucket.clone(), top: y, bottom: y + LETTER_H });
-                        sections.push((bucket.clone(), y));
-                        y += LETTER_H;
-                        last_bucket = Some(bucket);
-                    }
-                }
-            }
-            nodes.push(StartNode::AppRow { idx, left, top: y, right: content_w - 12, bottom: y + LIST_H, tile: false });
-            y += LIST_H;
-        }
+        let entries: Vec<all_list::AllListEntry<'_>> = f
+            .iter()
+            .enumerate()
+            .skip(recent_count)
+            .filter_map(|(idx, &ai)| {
+                let app = apps.get(ai)?;
+                Some(all_list::AllListEntry {
+                    idx,
+                    name: app.name.as_str(),
+                    is_open_folder_child: is_open_folder_child(app, &open_folder),
+                })
+            })
+            .collect();
+        let (mut list_nodes, mut list_sections, end_y) = grouped_list_nodes(&entries, profile, content_w, y, indent);
+        nodes.append(&mut list_nodes);
+        sections.append(&mut list_sections);
+        y = end_y;
         1
     } else if query_empty {
         let apps = lock_apps();
@@ -214,7 +220,7 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
                 all_list::AllListEntry { idx, name, is_open_folder_child: child }
             })
             .collect();
-        let (next_y, cols) = all_list::layout_all_list(&entries, w, y, indent, &mut nodes);
+        let (next_y, cols) = all_list::layout_all_list(&entries, profile, w, y, indent, &mut nodes);
         y = next_y;
         cols
     } else {
@@ -231,7 +237,7 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
         1
     };
 
-    let rail = if reserve_rail { rail_geometry(w, &sections, list_y(), start_vp_h()) } else { Vec::new() };
+    let rail = if reserve_rail { rail_geometry_at_scroll(w, &sections, list_y(), start_vp_h()) } else { Vec::new() };
     StartLayout { nodes, filtered: f, content_h: y, pin_count, recent_count, horizontal_recent, app_count, all_grid: grid_all, grouped_grid, rail, all_cols }
 }
 
@@ -240,9 +246,13 @@ pub(in crate::fly) fn start_node_rect(left: i32, top: i32, right: i32, bottom: i
     r(left, top + dy, right, bottom + dy)
 }
 
-pub(in crate::fly) fn clip_to_vp(rc: RECT) -> Option<RECT> {
-    let top = rc.top.max(sc(list_y()));
-    let bottom = rc.bottom.min(sc(start_vp_bottom()));
+pub(in crate::fly) fn clip_to_vp(rc: RECT) -> Option<RECT> { clip_to(rc, viewport()) }
+
+/// The physical top and bottom of the part of Start that scrolls.
+pub(super) fn viewport() -> (i32, i32) { (sc(list_y()), sc(start_vp_bottom())) }
+
+pub(super) fn clip_to(rc: RECT, vp: (i32, i32)) -> Option<RECT> {
+    let (top, bottom) = (rc.top.max(vp.0), rc.bottom.min(vp.1));
     if bottom > top { Some(RECT { top, bottom, ..rc }) } else { None }
 }
 
@@ -330,11 +340,43 @@ mod rail_and_group_layout_tests {
         let rail = rail_geometry(560, &sections, 66, 378);
         let h = rail[0].bottom - rail[0].top;
         assert_eq!(h, 14);
+        assert_eq!(rail.len(), 27);
         assert!(rail.last().unwrap().bottom <= 66 + 378);
         assert!(rail.iter().all(|r| r.bottom > r.top));
         let short = rail_geometry(560, &sections, 66, 120);
-        assert!(short.iter().all(|r| r.top >= 66 && r.bottom <= 66 + 120), "even a minimum-height viewport keeps every letter visible");
-        assert!(short.iter().all(|r| r.bottom > r.top));
+        assert_eq!(short.len(), 27, "a short viewport still keeps every label; the rail scrolls instead of dropping some");
+        assert_eq!(short[0].top, 66);
+        let max = rail_scroll_limit(120, 27);
+        assert!(max > 0);
+        set_rail_scroll(max);
+        let bottom = rail_geometry_at_scroll(560, &sections, 66, 120);
+        assert_eq!(bottom.len(), 27);
+        assert!(bottom.windows(2).all(|w| w[1].top - w[0].top >= 14));
+        assert!(bottom.iter().any(|r| r.top >= 66 && r.bottom <= 66 + 120), "a scrolled viewport still shows labels");
+        assert_eq!(bottom.last().unwrap().label, "26");
+        assert_eq!(bottom.last().unwrap().bottom, 66 + 120);
+    }
+
+    #[test]
+    fn crowded_rail_keeps_every_label_at_readable_spacing_and_scrolls_independently() {
+        let sections: Vec<(String, i32)> = (0..70).map(|i| (format!("L{i}"), i * 20)).collect();
+        let top = rail_geometry(560, &sections, 66, 378);
+        assert_eq!(top.len(), 70);
+        assert!(top.windows(2).all(|w| w[1].top - w[0].top >= 14));
+        assert_eq!(top.first().unwrap().label, "L0");
+        assert_eq!(top.last().unwrap().label, "L69");
+        let max = rail_scroll_limit(378, 70);
+        assert!(max > 0);
+        set_rail_scroll(max);
+        let bottom = rail_geometry_at_scroll(560, &sections, 66, 378);
+        assert_eq!(bottom.len(), 70);
+        assert!(bottom.windows(2).all(|w| w[1].top - w[0].top >= 14));
+        assert_eq!(bottom.first().unwrap().label, "L0");
+        assert_eq!(bottom.last().unwrap().label, "L69");
+        assert!(bottom.iter().any(|r| r.top >= 66 && r.bottom <= 66 + 378), "scrolling keeps visible labels in the viewport");
+        assert_eq!(bottom.last().unwrap().bottom, 66 + 378);
+        assert!(bottom.iter().filter(|r| r.bottom > 66 && r.top < 66 + 378).count() >= 20);
+        reset_rail_scroll();
     }
 
     #[test]

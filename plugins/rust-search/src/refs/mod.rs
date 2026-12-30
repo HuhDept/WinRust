@@ -31,7 +31,7 @@ pub(crate) fn unsupported_fs_error(drive: char) -> String {
         ko: "{drive}: 볼륨은 지원되지 않습니다(NTFS 또는 ReFS 필요)",
         tw: "不支援磁碟區 {drive}:（需要 NTFS 或 ReFS）",
         uk: "том {drive}: не підтримується (потрібен NTFS або ReFS)",
-        es: "el volumen {drive}: no es compatible (se requiere NTFS o ReFS)"
+        es: "el volumen {drive}: no es compatible (se requiere NTFS o ReFS)", pl: "wolumin {drive}: nie jest obsługiwany (wymaga NTFS lub ReFS)"
     )
 }
 
@@ -42,7 +42,7 @@ pub(crate) fn load_saved_from_bytes(bytes: &[u8]) -> Option<(Index, i64)> {
 }
 
 pub(crate) fn load_saved(drive: char) -> Option<(Index, i64)> {
-    load_saved_from_bytes(&fs::read(index_path(drive)?).ok()?)
+    load_saved_from_bytes(&io_prio::read_snapshot(&index_path(drive)?).ok()?)
 }
 
 pub(crate) fn save(drive: char, sh: &Mutex<Shared>) {
@@ -57,7 +57,7 @@ pub(crate) fn start_service(drive: char) -> Result<(Arc<Mutex<Shared>>, bool, us
         None => {
             // Arm the directory watcher BEFORE scanning so changes during the walk are buffered.
             let watch = DirWatch::open_drive(drive).map_err(|e| format!("cannot watch {drive}:\\ (error {e})"))?;
-            let mut idx = scan_drive(drive)?;
+            let mut idx = walk::scan_drive_bg(drive)?;
             idx.current = true;
             (idx, 0, false, Some(watch))
         }
@@ -76,7 +76,7 @@ pub(crate) fn start_service(drive: char) -> Result<(Arc<Mutex<Shared>>, bool, us
 
 fn rescan_drive(drive: char, sh: &Mutex<Shared>) -> Result<(DirWatch, RefsTracker), String> {
     let watch = DirWatch::open_drive(drive).map_err(|e| format!("cannot watch {drive}:\\ (error {e})"))?;
-    let mut idx = scan_drive(drive)?;
+    let mut idx = walk::scan_drive_bg(drive)?;
     idx.current = true;
     let tracker = RefsTracker::from_index(&idx);
     {

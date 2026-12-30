@@ -3,6 +3,10 @@
 use super::*;
 use windows_sys::core::GUID;
 
+pub(super) const DRAG_DISPLAY: u8 = 4;
+pub(super) const DRAG_NIGHT: u8 = 5;
+const _: () = assert!(DRAG_DISPLAY > 3 && DRAG_NIGHT > 3 && DRAG_DISPLAY != DRAG_NIGHT);
+
 thread_local! {
     pub(super) static READING: Cell<Option<u32>> = const { Cell::new(None) };
     pub(super) static NOTE_SCROLL: Cell<i32> = const { Cell::new(0) };
@@ -38,7 +42,7 @@ thread_local! {
     pub(super) static SEL: Cell<usize> = const { Cell::new(0) }; // Start: the row Enter opens (arrow keys move it)
     pub(super) static CHOSEN: Cell<bool> = const { Cell::new(false) }; // Start: an arrow explicitly chose SEL; otherwise favourites lead
     pub(super) static OVER: Cell<Option<Act>> = const { Cell::new(None) };
-    pub(super) static DRAG: Cell<u8> = const { Cell::new(0) }; // 0 none, 1 volume slider, 2 brightness slider
+    pub(super) static DRAG: Cell<u8> = const { Cell::new(0) }; // 0 none, 1 volume slider, 2 brightness slider, 3 app volume slider, see DRAG_* above
     pub(super) static MENU_X: Cell<i32> = const { Cell::new(0) };
     pub(super) static CAL_MINI: Cell<bool> = const { Cell::new(false) }; // the calendar shows the month alone (opened from the island's date)
     pub(super) static CONFIRM: Cell<i32> = const { Cell::new(-1) }; // 0..5 (the power index) while Start asks "really?", else -1
@@ -55,8 +59,7 @@ thread_local! {
     pub(super) static SCAN_SPIN: Cell<u64> = const { Cell::new(0) }; // when the refresh button was pressed
     pub(super) static NET_READ: RefCell<ReadSlot<NetworkSnapshot>> = const { RefCell::new(ReadSlot::new()) };
     pub(super) static QUICK_READ: RefCell<ReadSlot<QuickState>> = const { RefCell::new(ReadSlot::new()) };
-    pub(super) static BRIGHT_READ: RefCell<ReadSlot<i32>> = const { RefCell::new(ReadSlot::new()) };
-    pub(super) static QUICK_CACHE: Cell<QuickState> = const { Cell::new(QuickState { access: false, saver: false, night_light: None, night_k: 0, light: [true; 2] }) };
+    pub(super) static QUICK_CACHE: Cell<QuickState> = const { Cell::new(QuickState { access: false, saver: false, night_light: None, night_k: None, light: [true; 2] }) };
     pub(super) static BT_DEVS: RefCell<Vec<BtDev>> = const { RefCell::new(Vec::new()) };
     pub(super) static BT_ON: Cell<Option<bool>> = const { Cell::new(None) };
     pub(super) static BT_READY: Cell<bool> = const { Cell::new(false) };
@@ -74,6 +77,36 @@ pub(crate) fn active_hwnd() -> HWND {
     FLY_HW.load(Acquire) as HWND
 }
 pub(super) static LOOSE_WORK: OnceLock<(Mutex<Option<(u64, String, isize)>>, Condvar)> = OnceLock::new();
+
+pub(super) struct Net {
+    pub(super) ssid: String, // the label shown: unique per SSID, see ssid_label
+    pub(super) raw: Vec<u8>, // the SSID bytes themselves: identity, and what a new profile's SSID block needs
+    pub(super) q: i32,
+    pub(super) secure: bool,
+    pub(super) profile: Option<String>,
+    pub(super) connected: bool,
+    pub(super) auth: i32,
+    pub(super) g: windows_sys::core::GUID, // the adapter that sees it
+    pub(super) adapter: String, // connected and several adapters: the name of the one in use (#1572)
+    pub(super) ways: Vec<Way>, // the adapters that see it and are not connected to it
+    pub(super) conn: Option<Conn>,
+}
+
+/// The adapter to disconnect for the Disconnect action on network `i`: only that network's adapter,
+/// never every Wi-Fi adapter (a second adapter may carry another connection, #1335).
+pub(super) fn disconnect_target(nets: &[Net], i: usize) -> Option<windows_sys::core::GUID> {
+    nets.get(i).map(|n| n.g)
+}
+
+pub(super) struct Conn {
+    pub(super) ssid: String,
+    pub(super) raw: Vec<u8>,
+    pub(super) auth: i32,
+    pub(super) q: i32,
+    pub(super) rx: u32, // Mbps
+    pub(super) tx: u32,
+    pub(super) phy: &'static str,
+}
 
 pub(super) struct NetworkSnapshot {
     pub(super) nets: Vec<Net>,
@@ -139,12 +172,15 @@ thread_local! {
     pub(super) static MITEMS: RefCell<Vec<MItem>> = const { RefCell::new(Vec::new()) };
     pub(super) static MHEAD: RefCell<Option<(HICON, &'static str, String, String)>> = const { RefCell::new(None) }; // icon (or a glyph when null), title, subtitle
     pub(super) static MHEAD_ACT: RefCell<Option<Action>> = const { RefCell::new(None) }; // runs when the menu's header is clicked (#713)
+    pub(super) static MBACK: RefCell<Option<Action>> = const { RefCell::new(None) }; // runs when the menu's back button is clicked
+    pub(super) static MBACK_NEXT: RefCell<Option<Action>> = const { RefCell::new(None) }; // queued for the next menu() before its first paint
+    pub(super) static PICK_BAR: Cell<Option<HWND>> = const { Cell::new(None) }; // secondary bar hosting the menu being picked from
     pub(super) static MPICK: RefCell<Option<Pick>> = const { RefCell::new(None) };
     pub(super) static MCLOSE: RefCell<Option<Pick>> = const { RefCell::new(None) }; // gets the index of a closable row whose × was clicked
     pub(super) static MKEYS: RefCell<(String, Vec<&'static str>)> = const { RefCell::new((String::new(), Vec::new())) };
 }
 const MW: i32 = 272; // menu width
-const MROW: i32 = 38;
+const MROW: i32 = winrust_common::style::MENU_ROW_H;
 pub(super) const MSUB: i32 = 14; // how much taller a row of two lines is
 pub(super) const MHEAD_H: i32 = 58;
 
@@ -176,18 +212,24 @@ pub(super) struct QuickState {
     pub(super) access: bool,
     pub(super) saver: bool,
     pub(super) night_light: Option<bool>,
-    pub(super) night_k: u32, // the own filter's strength, 0 when off
+    pub(super) night_k: Option<u32>,
     pub(super) light: [bool; 2],
 }
 
 impl QuickState {
     pub(super) fn read() -> Self {
         use crate::quick;
+        use winrust_common::night_light;
+        let (night, night_k) = if night_light::native() || crate::winrust_settings().is_some() {
+            (night_light::on(), night_light::temperature())
+        } else {
+            (None, None)
+        };
         Self {
             access: quick::accessibility_on(),
             saver: quick::energy_saver(),
-            night_light: quick::night_light(),
-            night_k: quick::night_kelvin(),
+            night_light: night,
+            night_k,
             light: quick::windows_light(),
         }
     }
@@ -203,20 +245,10 @@ pub(super) unsafe fn query_changed(hw: HWND) {
     QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));
     SCROLL.set(0);
     SCROLL_Y.set(0);
+    reset_rail_scroll();
     reset_start_wheel();
     SEL.set(0);
     find_loose_exes(hw);
-}
-
-/// A row of the night light tile's menu, named as on WinRust Settings' Display page.
-pub(super) fn night_step_label(k: u32) -> String {
-    match k {
-        5500 => tf!("Слабый · {} K", "Low · {} K", ar: "منخفض · {} K", ja: "弱 · {} K", pt: "Fraco · {} K", zh: "弱 · {} K", es: "Baja · {} K", de: "Schwach · {} K", fr: "Faible · {} K", tr: "Düşük · {} K", tw: "低 · {} K", uk: "Слабкий · {} K", k),
-        4800 => tf!("Средний · {} K", "Medium · {} K", ar: "متوسط · {} K", ja: "中 · {} K", pt: "Médio · {} K", zh: "中 · {} K", es: "Media · {} K", de: "Mittel · {} K", fr: "Moyen · {} K", tr: "Orta · {} K", tw: "中 · {} K", uk: "Середній · {} K", k),
-        4200 => tf!("Сильный · {} K", "Strong · {} K", ar: "قوي · {} K", ja: "強 · {} K", pt: "Forte · {} K", zh: "强 · {} K", es: "Fuerte · {} K", de: "Stark · {} K", fr: "Fort · {} K", tr: "Güçlü · {} K", tw: "強 · {} K", uk: "Сильний · {} K", k),
-        3600 => tf!("Очень сильный · {} K", "Very strong · {} K", ar: "قوي جدًا · {} K", ja: "とても強 · {} K", pt: "Muito forte · {} K", zh: "很强 · {} K", es: "Muy fuerte · {} K", de: "Sehr stark · {} K", fr: "Très fort · {} K", tr: "Çok güçlü · {} K", tw: "很強 · {} K", uk: "Дуже сильний · {} K", k),
-        _ => tf!("Максимальный · {} K", "Maximum · {} K", ar: "الحد الأقصى · {} K", ja: "最大 · {} K", pt: "Máximo · {} K", zh: "最高 · {} K", es: "Máxima · {} K", de: "Maximal · {} K", fr: "Maximal · {} K", tr: "En yüksek · {} K", tw: "最高 · {} K", uk: "Максимальний · {} K", k),
-    }
 }
 
 /// Mullvad's window hides itself when it loses the focus, and it has no taskbar button. Started from the tile it came up

@@ -1,10 +1,12 @@
 use super::*;
 
-use super::dwell::{open_as, raise_drag_picture};
+use super::dwell::{cancel_held, raise_drag_picture};
 pub(super) unsafe fn rest_bring(bar: HWND, h: i32) {
     if DRAG_HIT.replace(h) != h {
         if h >= 1 {
             SetTimer(bar.0, 45, BRING_REST_MS, None); // SetTimer resets a pending rest: the count starts at the newest button
+        } else if h == SHOWDESK {
+            SetTimer(bar.0, 45, DESK_REST_MS, None);
         } else {
             KillTimer(bar.0, 45); // empty space, Start, the tray: no window of theirs to bring up
         }
@@ -51,11 +53,10 @@ unsafe fn light(bar: HWND, h: i32) {
     }
 }
 
-/// The effect at `h` while the drag carries files: a file opens with the app under the button, a program or a
-/// shortcut pins itself, the Start button adds to Start. The empty space in between takes none of that (Windows
-/// 10's taskbar answers with the crossed cursor there, and so does this).
+/// The effect at `h` while the drag carries files: a file opens with the app under the button, empty bar space pins
+/// it, the Start button adds to Start, and tray slots refuse drops.
 fn effect_of(has: bool, h: i32) -> DROPEFFECT {
-    if has && h != NONE {
+    if has && (h == NONE || h >= 0) {
         DROPEFFECT_COPY
     } else {
         DROPEFFECT_NONE
@@ -85,9 +86,11 @@ impl BarDropT {
         if files.is_empty() {
             return;
         }
-        let quoted: Vec<String> = files.iter().map(|f| format!(r#""{f}""#)).collect();
         match h {
-            NONE => {} // empty space: nothing of a file's is to happen there
+            NONE => {
+                files.iter().for_each(|f| pin_exe(f, ""));
+                refresh_buttons();
+            }
             0 => {
                 for f in &files {
                     fly::start_pin(f);
@@ -96,7 +99,7 @@ impl BarDropT {
                     fly::toggle(fly::Kind::Start);
                 }
             }
-            _ => {
+            1.. => {
                 let (wins, pin) = BTNS.with_borrow(|b| b.get(h as usize).map(|b| (b.wins.clone(), b.pin))).unwrap_or_default();
                 // the pin's shortcut is the app to open with (its target and its own arguments), else the running
                 // app's exe
@@ -107,10 +110,9 @@ impl BarDropT {
                 if target.is_empty() {
                     return;
                 }
-                let joined = quoted.join(" ");
-                let params = if args.is_empty() { joined } else { format!("{args} {joined}") };
-                open_as(&wide(&target), &wide(&params));
+                winrust_common::launch::open_files_with(&target, &args, &files); // never with the bar's rights
             }
+            _ => {}
         }
         press(if h == NONE { 0 } else { h });
         InvalidateRect(bar.0, null(), 0);
@@ -122,7 +124,7 @@ impl IDropTarget_Impl for BarDropT_Impl {
         let bar = HWND(self.bar as *mut _);
         unsafe { KillTimer(bar.0, 45) }; // a new drag: whatever rest the last one left pending says nothing about it
         DRAG_HIT.set(NONE);
-        CANCEL_FRESH.set(true); // a new drag: its first press of the cancel button is a real one
+        CANCEL_FRESH.set(!unsafe { cancel_held() }); // held already: the drag itself is made with the cancel button (#4228)
         let has = unsafe { !hdrop_paths(o.ok().ok()).is_empty() };
         DRAG_HAS_FILES.set(has);
         unsafe {

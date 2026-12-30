@@ -276,7 +276,7 @@ mod bar_tests {
             SendMessageW(sw, WM_TIMER, switcher_hover::SW_HOVER_TIMER, 0);
             assert_eq!(SW.with_borrow(|(_, i)| *i), 0, "hover picks a card after the 0.2 s dwell");
             opt.store(1, Relaxed);
-            alt_tab(false);
+            alt_tab(false, false);
 
             let close = SW_CARDS.with_borrow(|(cards, _)| thumbs::close_rect(&cards[0]));
             let at_close = ((close.top + 2) << 16 | (close.left + 2)) as isize;
@@ -501,9 +501,9 @@ mod bar_tests {
         use crate::*;
         set_opt(Opt::NoLang, 0); // these tests are about the label being there
         let saved = LANG_LABEL.replace("ENG".to_string());
-        assert_eq!(lang_slot(), SYS_LANG);
+        assert_eq!(lang_slot(), tray_grid::SYS_LANG_FULL);
         LANG_LABEL.set("中".to_string());
-        if !vert() { assert_eq!(lang_slot(), 28); }
+        if !vert() { assert_eq!(lang_slot(), tray_grid::metrics().slot); }
         LANG_LABEL.set(saved);
     }
 
@@ -517,13 +517,15 @@ mod bar_tests {
         }
         set_opt(Opt::NoLang, 0);
         set_opt(Opt::NoNet, 0);
+        set_opt(Opt::NoSound, 0);
+        let g = tray_grid::metrics();
         BAT.set((-1, false)); // a desktop: no battery in the group
-        assert_eq!(sys_w(), SYS_LANG + SYS_WIFI + SYS_VOL + SYS_END);
+        assert_eq!(sys_w(), sc(g.lang + g.wifi + g.vol + g.end));
         BAT.set((80, false));
-        assert_eq!(sys_w(), SYS_LANG + SYS_WIFI + SYS_VOL + SYS_BAT + SYS_END);
+        assert_eq!(sys_w(), sc(g.lang + g.wifi + g.vol + g.bat + g.end));
         BAT.set((-1, false));
         set_opt(Opt::NoNet, 1);
-        assert_eq!(sys_w(), SYS_LANG + SYS_VOL + SYS_END);
+        assert_eq!(sys_w(), sc(g.lang + g.vol + g.end));
         set_opt(Opt::NoNet, 0);
     }
 
@@ -648,7 +650,8 @@ mod bar_tests {
     #[test]
     fn stale_claude_pin_resolves_to_installed_version() {
         // real system check: skipped where the Claude package is not installed (CI)
-        let old = r"c:\program files\windowsapps\claude_5.11492.5.0_x64__pzs8sxrjxfjjc\app\claude.exe";
+        // A real release number can match the installed version, leaving no stale path to repair.
+        let old = r"c:\program files\windowsapps\claude_0.0.0.0_x64__pzs8sxrjxfjjc\app\claude.exe";
         let Some((fam, _)) = super::msix_family(old) else { panic!() };
         let mut n = 0u32;
         let mut len = 0u32;
@@ -957,6 +960,48 @@ mod fullscreen_hold_tests {
 }
 
 #[cfg(test)]
+mod vcl_owner_tests {
+    use crate::*;
+
+    #[test]
+    fn untitled_owned_window_uses_owner_title_and_icon() {
+        unsafe {
+            let class = wide("STATIC");
+            let title = wide("Foxmail");
+            let owner = CreateWindowExW(0x0000_0100, class.as_ptr(), title.as_ptr(), WS_POPUP, 100, 100, 0, 0, null_mut(), null_mut(), null_mut(), null());
+            assert!(!owner.is_null());
+            let form = CreateWindowExW(0x0001_0100, class.as_ptr(), null(), WS_OVERLAPPEDWINDOW, 120, 120, 400, 300, owner, null_mut(), null_mut(), null());
+            assert!(!form.is_null());
+            ShowWindow(owner, SW_SHOWNOACTIVATE);
+            ShowWindow(form, SW_SHOWNOACTIVATE);
+
+            let mut listed = Vec::new();
+            EnumWindows(Some(apps::collect), &mut listed as *mut _ as LPARAM);
+            assert!(listed.contains(&form), "real VCL form owned by 0x0 placeholder must be listed (#4178)");
+            assert!(!listed.contains(&owner), "non-iconic 0x0 placeholder must not duplicate the form");
+            assert_eq!(win_title(form), "Foxmail", "untitled owned form falls back to its owner's title");
+
+            let ic = LoadIconW(null_mut(), IDI_APPLICATION);
+            assert!(!ic.is_null());
+            SendMessageW(owner, windows_sys::Win32::UI::WindowsAndMessaging::WM_SETICON, 1, ic as isize);
+            assert_eq!(icon_of(form), ic, "owned form without an icon falls back to its owner's icon");
+
+            let tool_title = wide("HiddenTool");
+            let tool_owner = CreateWindowExW(WS_EX_TOOLWINDOW, class.as_ptr(), tool_title.as_ptr(), WS_POPUP, 0, 0, 0, 0, null_mut(), null_mut(), null_mut(), null());
+            assert!(!tool_owner.is_null());
+            let tool_child = CreateWindowExW(WS_EX_APPWINDOW, class.as_ptr(), null(), WS_OVERLAPPEDWINDOW, 120, 120, 200, 150, tool_owner, null_mut(), null_mut(), null());
+            assert!(!tool_child.is_null());
+            assert_ne!(win_title(tool_child), "HiddenTool", "toolwindow owner title must not leak to an owned window");
+
+            DestroyWindow(tool_child);
+            DestroyWindow(tool_owner);
+            DestroyWindow(form);
+            DestroyWindow(owner);
+        }
+    }
+}
+
+#[cfg(test)]
 mod announce_tests {
     use crate::announce_due;
 
@@ -989,6 +1034,13 @@ mod announce_tests {
         assert!(!back_to_own_window(true, true, false, false, false)); // the window in front is not shown
         assert!(!back_to_own_window(true, true, true, true, false)); // minimized
         assert!(!back_to_own_window(true, true, true, false, true)); // the window in front is fullscreen itself
+    }
+
+    #[test]
+    fn a_minimizing_window_is_told_its_button_in_eight_bytes() {
+        let rc = super::RECT { left: -1920, top: 4, right: -1880, bottom: 44 }; // on a monitor left of the primary
+        assert_eq!(super::hook_rect(rc), [-1920, 4, -1880, 44]);
+        assert_eq!(super::hook_rect(super::RECT { left: 40_000, ..rc })[0], i16::MAX);
     }
 
     #[test]

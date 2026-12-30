@@ -1,39 +1,57 @@
 //! topbar: lang (split out of main.rs; shares its items through `super::*`).
 use super::*;
 mod profile;
-pub(crate) use profile::{current_name, has_icon, paint_language};
+pub(crate) use profile::{current_name, paint_language};
 
 
 mod layouts;
 mod menu;
 mod worker;
 
-pub(crate) use layouts::{layouts, layout_names, CAN_SWITCH, LANG_TRY, OWN_SWITCH, takes_win_space};
+pub(crate) use layouts::{layouts, layout_names, CAN_SWITCH, OWN_SWITCH, LANG_TRY, takes_win_space};
 #[cfg(test)]
-use layouts::{KlidHint, keyboard_tag, klid_hint, layout_short, one_service_each};
+use layouts::{KlidHint, keyboard_tag, klid_hint, layout_short, splits_services};
 pub(crate) use menu::{lang_menu, own_foreground, next_lang, preview_picker};
 #[cfg(test)]
-use menu::row_to_mark;
+use menu::{row_to_mark, switch_label};
 pub(crate) use worker::{lang_target, LangRetry, lang_retry, set_lang, init, stop, refresh_lang, lang_ready, sync_poll_rate, LANG_LABEL, SIG, LANG_IDLE_MS};
 #[cfg(test)]
 use worker::LANG_FAST_MS;
 #[cfg(test)]
-use worker::{is_chinese, poll_ms};
+use worker::{fast_poll_ime, is_ime_layout, poll_ms};
 #[cfg(test)]
-use worker::{IMC_GETCONVERSIONMODE, IMC_GETOPENSTATUS, LANG_MISS_LIMIT, LANG_SOURCE, chinese_mode, update_language_label};
+use worker::{IMC_GETCONVERSIONMODE, IMC_GETOPENSTATUS, LANG_MISS_LIMIT, LANG_SOURCE, ime_mode_label, update_language_label};
 
 #[cfg(test)]
 mod tests {
     use super::{KlidHint, keyboard_tag, klid_hint, layout_short};
 
     #[test]
-    fn only_a_chinese_ime_or_a_polled_drag_needs_the_fast_tick() {
-        let hkl = |id: usize| super::is_chinese(id as _);
-        assert!(hkl(0x0804_0804) && hkl(0x0404_0404) && !hkl(0x0409_0409) && !hkl(0x0411_0411));
+    fn ime_layouts_or_a_polled_drag_need_the_fast_tick() {
+        let hkl = |id: usize| super::is_ime_layout(id as _);
+        assert!(hkl(0x0804_0804) && hkl(0x0404_0404) && hkl(0x0000_0411) && !hkl(0x0409_0409));
         assert_eq!(super::poll_ms(true, false), super::LANG_FAST_MS);
         assert_eq!(super::poll_ms(false, true), super::LANG_FAST_MS);
         assert_eq!(super::poll_ms(false, false), super::LANG_IDLE_MS);
         assert!(super::poll_ms(false, false) > super::LANG_FAST_MS);
+    }
+
+    #[test]
+    fn a_hidden_language_label_does_not_speed_up_the_ime_tick() {
+        let jp = 0x0000_0411 as _;
+        assert!(super::fast_poll_ime(jp, true));
+        assert!(!super::fast_poll_ime(jp, false));
+        assert!(!super::fast_poll_ime(0x0409_0409 as _, true));
+        assert_eq!(super::poll_ms(super::fast_poll_ime(jp, true), false), super::LANG_FAST_MS);
+        assert_eq!(super::poll_ms(super::fast_poll_ime(jp, false), false), super::LANG_IDLE_MS);
+    }
+
+    #[test]
+    fn the_hidden_bars_notice_names_the_keyboard_only_when_the_language_has_several() {
+        let label = |several, method: &str| super::switch_label(several, "English".into(), || method.into());
+        assert_eq!(label(false, "US"), "English");
+        assert_eq!(label(true, "United Kingdom"), "United Kingdom");
+        assert_eq!(label(true, ""), "English"); // a method without a name
     }
 
     #[test]
@@ -65,17 +83,46 @@ mod tests {
 }
 
 #[test]
-fn chinese_ime_mode_follows_conversion() {
-    let label = |open, conversion| chinese_mode(|command| match command {
-        IMC_GETOPENSTATUS => Some(open),
+fn ime_mode_follows_conversion() {
+    use windows_sys::Win32::{System::SystemServices::{LANG_CHINESE, LANG_ENGLISH, LANG_JAPANESE},
+        UI::Input::Ime::{IME_CMODE_FULLSHAPE, IME_CMODE_KATAKANA, IME_CMODE_NATIVE, IME_CMODE_ROMAN}};
+    let label = |primary, open: Option<usize>, conversion| ime_mode_label(primary, |command| match command {
+        IMC_GETOPENSTATUS => open,
         IMC_GETCONVERSIONMODE => conversion,
         _ => unreachable!(),
     });
-    assert_eq!(label(1, Some(0x401)), Some("中"));
-    assert_eq!(label(1, Some(0x400)), Some("英"));
-    assert_eq!(label(1, Some(0)), Some("英"));
-    assert_eq!(label(0, None), Some("英"));
-    assert_eq!(label(1, None), None);
+    // Chinese: 中 for native, 英 for alphanumeric or IME off.
+    assert_eq!(label(LANG_CHINESE as u16, Some(1), Some(0x401)), Some("中"));
+    assert_eq!(label(LANG_CHINESE as u16, Some(1), Some(0x400)), Some("英"));
+    assert_eq!(label(LANG_CHINESE as u16, Some(1), Some(0)), Some("英"));
+    assert_eq!(label(LANG_CHINESE as u16, Some(0), None), Some("英"));
+    assert_eq!(label(LANG_CHINESE as u16, Some(1), None), None);
+    // Japanese: A for alphanumeric (0x00 / 0x08) or off, あ for hiragana (0x09),
+    // ｱ for half-width katakana (0x03), ア for full-width katakana (0x0B / 0x1B).
+    let jp = |conversion: usize| label(LANG_JAPANESE as u16, Some(1), Some(conversion));
+    assert_eq!(jp(0), Some("A"));
+    assert_eq!(jp(IME_CMODE_FULLSHAPE as usize), Some("A"));
+    assert_eq!(jp((IME_CMODE_NATIVE | IME_CMODE_FULLSHAPE | IME_CMODE_ROMAN) as usize), Some("あ"));
+    assert_eq!(jp((IME_CMODE_NATIVE | IME_CMODE_KATAKANA) as usize), Some("ｱ"));
+    assert_eq!(jp((IME_CMODE_NATIVE | IME_CMODE_KATAKANA | IME_CMODE_FULLSHAPE) as usize), Some("ア"));
+    assert_eq!(jp((IME_CMODE_NATIVE | IME_CMODE_KATAKANA | IME_CMODE_FULLSHAPE | IME_CMODE_ROMAN) as usize), Some("ア"));
+    assert_eq!(label(LANG_JAPANESE as u16, Some(0), Some((IME_CMODE_NATIVE | IME_CMODE_FULLSHAPE) as usize)), Some("A"));
+    assert_eq!(label(LANG_JAPANESE as u16, Some(1), None), None);
+    assert_eq!(label(LANG_ENGLISH as u16, Some(1), Some(IME_CMODE_NATIVE as usize)), None);
+}
+
+#[test]
+fn a_failed_japanese_ime_query_holds_the_mode_until_it_expires() {
+    use windows_sys::Win32::System::SystemServices::LANG_JAPANESE;
+    assert_eq!(ime_mode_label(LANG_JAPANESE as u16, |_| None), None, "a timed-out query yields no label");
+    let (target, layout) = (7, 0x0000_0411);
+    assert!(update_language_label(&(target, layout, Some("あ".into()))));
+    for _ in 1..LANG_MISS_LIMIT {
+        assert!(!update_language_label(&(target, layout, None)));
+        assert_eq!(LANG_LABEL.with_borrow(|s| s.clone()), "あ", "a transient miss keeps the last mode");
+    }
+    assert!(update_language_label(&(target, layout, None)));
+    assert_eq!(LANG_LABEL.with_borrow(|s| s.clone()), "—", "repeated misses expire it instead of showing JPN");
 }
 
 #[test]
@@ -107,11 +154,12 @@ fn language_label_keeps_only_its_source_on_timeout() {
 }
 
 #[test]
-fn win_space_is_ours_only_without_services_sharing_a_layout() {
-    let services = |lang| match lang { 0x411 => 1, 0x804 => 2, _ => 0 };
-    assert!(one_service_each(&[0x409, 0x809, 0x411], services), "plain keyboards and one Japanese IME");
-    assert!(!one_service_each(&[0x409, 0x804], services), "two Chinese IMEs share a layout: Explorer's switcher");
-    assert!(one_service_each(&[], services));
+fn win_space_is_left_to_explorer_for_services_choices_cannot_split() {
+    let services = |lang: u16| match lang { 0x411 => 2, 0x804 => 2, _ => 0 };
+    assert!(splits_services(&[0x409, 0x411], |lang| if lang == 0x411 { 1 } else { 0 }), "plain keyboards and one Japanese IME");
+    assert!(splits_services(&[0x409, 0x804], services), "two Chinese IMEs share a layout: the bar switches them");
+    assert!(!splits_services(&[0x409, 0x411], services), "two Japanese IMEs: Explorer's switcher");
+    assert!(splits_services(&[], services));
 }
 
 #[test]

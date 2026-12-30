@@ -22,6 +22,7 @@ pub(super) enum Part {
     Seek,
     Volume,
     Speaker,
+    Trash,
     Row(usize),
 }
 
@@ -41,6 +42,7 @@ pub(super) struct Geom {
     pub(super) prev_btn: RECT,
     pub(super) play_btn: RECT,
     pub(super) next_btn: RECT,
+    pub(super) trash_btn: RECT,
     pub(super) vol_icon: RECT,
     pub(super) vol: RECT,
     pub(super) time: RECT,
@@ -60,6 +62,7 @@ pub(super) const EMPTY_GEOM: Geom = Geom {
     prev_btn: r(0, 0, 0, 0),
     play_btn: r(0, 0, 0, 0),
     next_btn: r(0, 0, 0, 0),
+    trash_btn: r(0, 0, 0, 0),
     vol_icon: r(0, 0, 0, 0),
     vol: r(0, 0, 0, 0),
     time: r(0, 0, 0, 0),
@@ -89,7 +92,7 @@ pub(super) enum ScreenKind {
 thread_local! {
     pub(super) static PLAYER: RefCell<Option<IMFPMediaPlayer>> = const { RefCell::new(None) };
     pub(super) static CURRENT: Cell<Option<usize>> = const { Cell::new(None) };
-    static FILE: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    static FILE: RefCell<Option<Track>> = const { RefCell::new(None) };
     pub(super) static SCREEN: RefCell<ScreenKind> = const { RefCell::new(ScreenKind::Empty) };
     pub(super) static GEOM: RefCell<Geom> = const { RefCell::new(EMPTY_GEOM) };
     pub(super) static UI: RefCell<UiState> = const { RefCell::new(UiState { hot: Part::None, open: None, pressed: None, drag: None, tracking: false, scroll: 0 }) };
@@ -117,14 +120,50 @@ thread_local! {
     pub(super) static TITLES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) }; // their labels
 }
 
+// Metadata only, with no handle held during playback. A new file can have the same name,
+// size and write time as the track the user opened.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Stamp {
+    volume: u64,
+    id: [u8; 16],
+    size: u64,
+    written: i64,
+    changed: i64,
+}
+
+fn stamp(path: &std::path::Path) -> Option<Stamp> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use windows_sys::Win32::Storage::FileSystem::*;
+    let file = std::fs::File::options().access_mode(FILE_READ_ATTRIBUTES).custom_flags(FILE_FLAG_OPEN_NO_RECALL).open(path).ok()?;
+    let m = file.metadata().ok()?;
+    if !m.is_file() { return None; }
+    let mut id = FILE_ID_INFO::default();
+    let mut basic = FILE_BASIC_INFO::default();
+    let h = file.as_raw_handle() as _;
+    unsafe {
+        if GetFileInformationByHandleEx(h, FileIdInfo, (&raw mut id).cast(), size_of::<FILE_ID_INFO>() as u32) == 0
+            || GetFileInformationByHandleEx(h, FileBasicInfo, (&raw mut basic).cast(), size_of::<FILE_BASIC_INFO>() as u32) == 0
+            || id.FileId.Identifier == [0; 16] { return None; }
+    }
+    Some(Stamp { volume: id.VolumeSerialNumber, id: id.FileId.Identifier, size: m.len(),
+        written: basic.LastWriteTime, changed: basic.ChangeTime })
+}
+
+#[derive(Clone, PartialEq, Eq)]
 pub(super) struct Track {
+    opened: Option<Stamp>,
     pub(super) path: PathBuf,
     row: Option<usize>,
 }
 
 impl Track {
     fn new(path: PathBuf, row: Option<usize>) -> Option<Self> {
-        Some(Self { path: std::path::absolute(path).ok()?, row })
+        let path = std::path::absolute(path).ok()?;
+        Some(Self { opened: stamp(&path), path, row })
+    }
+
+    pub(super) fn unchanged(&self) -> bool {
+        self.opened.is_some() && self.opened == stamp(&self.path)
     }
 
     pub(super) fn file(path: PathBuf) -> Option<Self> {
@@ -140,14 +179,27 @@ impl Track {
 // An explicit row matters for repeated tracks. Opening by path or replacing the list uses the first match.
 fn refresh_current(row: Option<usize>) {
     CURRENT.set(FILE.with_borrow(|file| {
-        file.as_ref().and_then(|p| LIST.with_borrow(|files| {
+        file.as_ref().map(|t| &t.path).and_then(|p| LIST.with_borrow(|files| {
             row.filter(|&i| files.get(i) == Some(p)).or_else(|| files.iter().position(|f| f == p))
         }))
     }));
 }
 
+pub(super) fn current_file() -> Option<PathBuf> {
+    FILE.with_borrow(|file| file.as_ref().map(|t| t.path.clone()))
+}
+
+pub(super) fn current_track() -> Option<Track> {
+    FILE.with_borrow(Clone::clone)
+}
+
+pub(super) fn clear_file() {
+    FILE.set(None);
+    CURRENT.set(None);
+}
+
 pub(super) fn set_current(track: &Track) {
-    FILE.set(Some(track.path.clone()));
+    FILE.set(Some(track.clone()));
     refresh_current(track.row);
 }
 

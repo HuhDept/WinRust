@@ -35,6 +35,7 @@ pub(crate) fn preview_start_settings() {
 }
 
 pub(super) const START_PREVIEW_TIMER: usize = 0x538;
+const APPS_REFRESH_MS: u64 = 15_000;
 
 fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: bool, old: HWND) {
     let _old = ReplaceGuard(old);
@@ -57,6 +58,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         SELALL.set(false);
         SCROLL.set(0);
         SCROLL_Y.set(0);
+        reset_rail_scroll();
         reset_start_wheel();
         SEL.set(0);
         CHOSEN.set(false);
@@ -78,6 +80,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         REM_PAST.set(false);
         match k {
             Kind::Wifi => {
+                detail_header::on_open_wifi();
                 // Until the first reply, do not offer an adapter/network from a previous opening.
                 NETS.set(Vec::new());
                 NO_ACCESS.set(false);
@@ -87,6 +90,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                 crate::quick::refresh();
             }
             Kind::Bt => {
+                detail_header::on_open_bt();
                 BT_DEVS.set(Vec::new());
                 BT_READY.set(false);
                 BT_BUSY.set(None);
@@ -95,6 +99,8 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                     *n = None;
                 }
             }
+            Kind::Mixer => mixer::on_open(),
+            Kind::Brightness => displays::on_open(),
             Kind::Quick => {
                 read_volume();
                 // a refusal that came back after the last panel closed is old news: do not open Settings for it now
@@ -108,13 +114,14 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                 crate::days::refresh();
             }
             Kind::Start => {
+                refresh_phys_kbd();
                 pinned_load(); // the search card (rs-launcher) can add to this list from another process
                 close_pin_group(null_mut(), false);
                 cancel_pin_drag(false);
                 let empty = lock_apps().is_empty();
-                let stale = now_ms().saturating_sub(LAST_APPS_LOAD.load(Relaxed)) >= 60_000;
-                if catalog.is_none() && (empty || stale) {
-                    // refresh at most once a minute, never blocking Start open and not while it slides in
+                let stale = start_dirs_changed() || now_ms().saturating_sub(LAST_APPS_LOAD.load(Relaxed)) >= APPS_REFRESH_MS;
+                if catalog.is_none() && (empty || stale) && !APPS_LOADING.load(Acquire) {
+                    // refresh when Start folders changed or after a short cooldown, never blocking Start open or its slide-in
                     crate::shared::spawn(move || {
                         if !empty {
                             std::thread::sleep(std::time::Duration::from_millis(400));
@@ -181,7 +188,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             if glass {
                 crate::mac_glass(hw); // also tells Windows not to round the window: the glass has its own corners
             } else {
-                SetLayeredWindowAttributes(hw, 0, if animate { 0 } else { 255 }, LWA_ALPHA); // starts invisible, anim_step fades it in
+                SetLayeredWindowAttributes(hw, 0, if animate { 0 } else { crate::paint::atmosphere::fade(1.0) }, LWA_ALPHA); // starts invisible, anim_step fades it in
             }
             if k == Kind::Start {
                 // accept file drops (an app dragged onto the panel is added to Start); the bar may be elevated, so lift UIPI for them
@@ -200,15 +207,16 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             T0.set(now_ms());
             ICON_WAIT.set(false);
             if !glass {
-                let rgn = if w7 { start_region(w, h) } else { CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(16), rr(16)) };
+                let d = menus::desktop::current(k).map_or_else(|| rr(winrust_common::style::MENU_CORNER_D), |look| look.diameter(16));
+                let rgn = if w7 { start_region(w, h) } else { CreateRoundRectRgn(0, 0, w + 1, h + 1, d, d) };
                 SetWindowRgn(hw, rgn, 1);
             }
             FH.set(hw);
             FLY.set(Some(k));
             FLY_HW.store(hw as isize, Release);
             if k == Kind::Cal { refresh_calendar(); }
-            if k == Kind::Start {
-                start_changed();
+            if matches!(k, Kind::Start | Kind::Menu) {
+                flyout_changed();
             }
             begin_state_reads(hw, k);
             hw
@@ -242,9 +250,10 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             unfocused_watch();
         }
         crate::liquid::note("open: focused");
-        if matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Cal) {
+        if matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Night | Kind::Mixer | Kind::Brightness | Kind::Cal) {
             SetTimer(hw, 1, 1000, None);
         }
+        if k == Kind::Cal && cal_reminders_on() { reset_caret_timer(hw); }
         if animate {
             winrust_common::frames::next(hw, 3);
         }

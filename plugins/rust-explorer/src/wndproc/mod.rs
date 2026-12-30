@@ -5,6 +5,7 @@ pub(crate) use events::dispatch_loop_key;
 
 pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
+        winrust_common::launch::refresh_env(m, lp);
         if !desk() && m != WM_NULL && m == pins::changed_msg() { if wp != h as usize { ui::nav_refresh_pins(); } return 0; }
         if !desk() && m != WM_NULL && m == folders::changed_msg() { if wp != h as usize && !ui::searching() && folders::changed_is(lp, &cur_dir()) { reload_kept(h); } return 0; }
         if !desk() && m == WM_ACTIVATE {
@@ -17,8 +18,13 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
         if desk() && m == WM_SETTINGCHANGE {
             desktop::shadow::sync_desktop(h, ST.with_borrow(|st| st.list), false);
         }
+        if !desk() && date_format::changed(m) { date_format::repaint(); return 0; }
         if m != WM_NULL && m == icons_only::msg() {
             if icons_only::reload() { icons_only::apply(h); }
+            return 0;
+        }
+        if m != WM_NULL && m == desk_arrow::msg() {
+            if wp != h as usize && desk_arrow::reload() { desk_arrow::apply(h); }
             return 0;
         }
         if m == WM_SETTINGCHANGE && icons_only::reload() { icons_only::apply(h); }
@@ -30,20 +36,21 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
         if style_changed || windows_changed {
             // the topbar switched the WinRust style or UI font: take it now (the desktop's list keeps its see-through colours)
             if style_changed { ownstyle::load(); winrust_common::style::reload(); }
+            menu::invalidate();
             if desk() {
                 ui::dark_mode();
-                desk_alpha::clear_label_cache(); fences::refresh_look();
+                desk_alpha::clear_label_cache(); fences::refresh_look(h);
                 let list = ST.with_borrow(|st| st.list);
                 if !list.is_null() {
                     if style_changed {
                         set_desktop_spacing(list);
                         place_desk_list(list);
                     }
-                    InvalidateRect(list, ptr::null(), 1);
                 }
-                InvalidateRect(h, ptr::null(), 1);
+                redraw_desktop(h);
             } else {
-                rowicons::refresh_types(); thumbicons::clear_cache();
+                rowicons::refresh_types();
+                thumbicons::clear_cache(); listing::pictures::clear_caches();
                 ui::restyle(h);
                 winrust_common::icons::apply_explorer(h);
             }
@@ -65,12 +72,14 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                     // The desktop spans the virtual screen, independently of the suggested window rectangle.
                     apply_icon_size(list);
                     place_desk_list(list);
-                    InvalidateRect(list, ptr::null(), 1);
+                    redraw_desktop(h);
                 } else {
                     rescale_thumbs();
                     ui::restyle(h); // re-measures the columns at the new DPI
-                    let r = &*(lp as *const RECT);
-                    SetWindowPos(h, ptr::null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+                    if !restoring_place() && lp != 0 {
+                        let r = &*(lp as *const RECT);
+                        SetWindowPos(h, ptr::null_mut(), r.left, r.top, r.right.saturating_sub(r.left), r.bottom.saturating_sub(r.top), SWP_NOZORDER | SWP_NOACTIVATE);
+                    }
                     let mut client = RECT::default();
                     GetClientRect(h, &mut client);
                     ui::layout_children(client.right, client.bottom);
@@ -81,11 +90,14 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             WM_SETTINGCHANGE | WM_DISPLAYCHANGE if desk() => {
                 desk::work_area_changed();
                 if m == WM_DISPLAYCHANGE {
+                    ui::set_dpi(ui::dpi_default());
+                    desk_alpha::clear_label_cache(); // resolution or monitor DPI changed: refresh the font and cached labels
+                    apply_icon_size(ST.with_borrow(|st| st.list));
                     reload_wall(); // monitors came, went or changed resolution: each one gets its picture again
                     let (vx, vy, vw, vh) = virt();
                     SetWindowPos(h, HWND_BOTTOM, vx, vy, vw, vh, SWP_NOACTIVATE); // WM_SIZE lays out
                     desk_alpha::invalidate_wallpaper(ST.with_borrow(|st| st.list));
-                    InvalidateRect(h, ptr::null(), 1);
+                    redraw_desktop(h);
                 } else if wp == SPI_SETDESKWALLPAPER as usize {
                     follow_wallpaper(h);
                 } else if wp == SPI_SETWORKAREA as usize {
@@ -126,6 +138,9 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                     static WAS_MINIMIZED: AtomicBool = AtomicBool::new(false);
                     ui::layout_children(cw, ch);
                     InvalidateRect(h, ptr::null(), 0);
+                    if cw > 0 && ch > 0 && wp != SIZE_MINIMIZED as usize {
+                        startup::drain_pending_select(h);
+                    }
                     if wp == SIZE_MINIMIZED as usize {
                         WAS_MINIMIZED.store(true, Relaxed);
                     } else if WAS_MINIMIZED.swap(false, Relaxed) && ST.with_borrow(|st| !st.dir.as_os_str().is_empty()) {
@@ -165,18 +180,10 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 winrust_common::fg::force(h);
                 0
             }
-            WM_TAB => {
-                let s = wm::TAB.take(wp);
-                if let Some((dir, name)) = parse_tab(s.strip_suffix('\0').unwrap_or(&s)) {
-                    tab_open_front(h, dir, move || if let Some(n) = name { select_row(&n) });
-                    if IsIconic(h) != 0 { ShowWindow(h, SW_RESTORE); }
-                    winrust_common::fg::force(h); // a plain SetForegroundWindow is refused when the asking app is not in front (#272)
-                }
-                0
-            }
+            WM_TAB => { startup::on_tab_select(h, &wm::TAB.take(wp)); 0 }
             wm::WM_UI => on_ui(h, wp, lp),
             // WM_DEVICECHANGE: a drive came or went (device tree changed, arrival, removal): debounce so bus resets don't stall (#186)
-            0x0219 if !desk() && matches!(wp, 0x0007 | 0x8000 | 0x8004) => { SetTimer(h, 9, 400, None); 1 }
+            0x0219 if !desk() && matches!(wp, 0x0007 | 0x8000 | 0x8004) => { navigate::ejected::device_event(h, wp, lp); SetTimer(h, 9, 400, None); 1 }
             WM_ERASEBKGND if desk() && desk::erase(wp as _, h) => 1,
             WM_WINDOWPOSCHANGING if desk() => { // the desktop never rises above other windows
                 let wp = &mut *(lp as *mut WINDOWPOS);
@@ -187,22 +194,21 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             WM_DRAWITEM | WM_MEASUREITEM if menu::message(h, m, lp) => 1,
             WM_INITMENUPOPUP => {
                 let result = sh::menu_msg(m, wp, lp);
-                sh::strip_system_zip(windows::Win32::UI::WindowsAndMessaging::HMENU(wp as _));
                 if menu::themed_shell_active() { menu::init_shell_popup(wp as HMENU); }
                 result.unwrap_or_else(|| DefWindowProcW(h, m, wp, lp))
             }
-            WM_MENUCHAR if menu::themed_shell_active() => sh::menu_msg(m, wp, lp).filter(|&r| r != 0)
+            WM_MENUCHAR => sh::menu_msg(m, wp, lp).filter(|&r| r != 0) // our own popups need it as much as themed Shell rows
                 .or_else(|| menu::menu_char(lp as HMENU, wp as u16))
                 .unwrap_or_else(|| DefWindowProcW(h, m, wp, lp)),
             WM_DRAWITEM | WM_MEASUREITEM => sh::menu_msg(m, wp, lp)
                 .unwrap_or_else(|| DefWindowProcW(h, m, wp, lp)),
             WM_NOTIFY => on_notify(h, lp),
-            WM_SETFOCUS => { SetFocus(ST.with_borrow(|st| st.list)); 0 }
+            WM_SETFOCUS => { edits::restore_focus(); 0 }
             WM_APP => { reload(h); 0 }
             WM_RETRY => { retry_rename(h); 0 }
             WM_RENAMED => { show_renamed(wm::RENAMED.take(wp)); 0 }
             wm::WM_ROWS => { listing::answered(h, wm::ROWS.take(wp)); 0 }
-            WM_SELECT => { select_row(&wm::SELECT.take(wp)); 0 }
+            WM_SELECT => { startup::on_select_msg(h, &wm::SELECT.take(wp)); 0 }
             WM_NET => {
                 let (request, p, result) = wm::NET.take(wp);
                 if !wm::NETWORK_NAV.is_live(request) { return 0; }
@@ -236,10 +242,12 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             WM_NAV => events::on_nav(h, wp),
             wm::WM_SIZE_WATCH => { listing::size_watch::ready(h, wp as u32); 0 }
             WM_DIRSIZE => events::on_dirsize(h, wp),
-            WM_ICON => { on_found(wp); 0 }
+            wm::WM_SIZE_OPTIONS if !desk() => { smart::changed(h, wp != 0); 0 }
+            wm::WM_SIZE_RESULTS if !desk() => { smart::deliver(h, wp as u32); 0 }
+            WM_ICON => { rowicons::drain(h); 0 }
             WM_SEARCH => { on_search_step(h, wm::SEARCH.take(wp)); 0 }
             wm::WM_GONE => { drop_hits(h, wm::GONE.take(wp)); 0 }
-            WM_LOOK => { look(); 0 }
+            WM_LOOK => { look(h); 0 }
             WM_PICTURE => { listing::pictures::made_later(wp, lp); 0 }
             WM_THUMB => { listing::pictures::drain(h); 0 }
             WM_THUMB_ICON => { thumbicons::drain(h); 0 }
@@ -275,13 +283,14 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             WM_DESKCHANGED => { SetTimer(h, 8, 300, None); 0 } wm::WM_FENCE_PROBE => { fences::PROBE_DONE.store(true, Relaxed); 0 } // debounce; fence hang probe
             WM_CLIPBOARDUPDATE => { PostMessageW(h, wm::WM_CLIPCUE, 0, 0); 0 }
             wm::WM_CLIPCUE => { clipcue::refresh(); 0 }
+            wm::WM_SHELL_BADGES => { crate::shell_badges::changed(h, wp, lp); 0 }
             desk::SPAWN_WORKERW if desk() => { desk::spawn_workerw(h); 0 }
             WM_TIMER => events::on_timer(h, wp).unwrap_or_else(|| DefWindowProcW(h, m, wp, lp)),
             // Alt+F4 on the desktop or its icon list (Windows passes it up to us) ends up here. Like Explorer's desktop it
             // offers to shut down; DefWindowProcW would destroy the desktop, wallpaper and icons included (#189)
             WM_CLOSE if desk() => { power::ask(); 0 }
             WM_CLOSE if defer_job_close(h) => 0,
-            WM_DESTROY => { fences::trace("chrome WM_DESTROY (main window destroyed -> quit)"); wm::NETWORK_NAV.bump(); wm::LISTING.bump(); cancel_dir_sizes(); listing::pictures::clear_inbox(); thumbicons::clear_cache(); if !desk() && GetWindowLongW(h, GWL_STYLE) as u32 & WS_OVERLAPPEDWINDOW != 0 { save_place(h); } clipcue::leave(h); shellwin::revoke(); PostQuitMessage(0); 0 }
+            WM_DESTROY => { fences::trace("chrome WM_DESTROY (main window destroyed -> quit)"); navigate::zoom::flush_zoom_save(h); ui::smooth_scroll::cancel_all(); wm::NETWORK_NAV.bump(); wm::LISTING.bump(); cancel_dir_sizes(); rowicons::clear_inbox(); listing::pictures::clear_inbox(); listing::pictures::clear_caches(); thumbicons::clear_cache(); if !desk() && GetWindowLongW(h, GWL_STYLE) as u32 & WS_OVERLAPPEDWINDOW != 0 { save_place(h); } clipcue::leave(h); crate::shell_badges::stop(h); shellwin::revoke(); PostQuitMessage(0); 0 }
             _ => DefWindowProcW(h, m, wp, lp),
         }
     }

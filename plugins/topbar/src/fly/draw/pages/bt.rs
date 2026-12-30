@@ -16,21 +16,25 @@ pub(in crate::fly::draw) unsafe fn paint_bt(dc: HDC, k: Kind, w: i32, f_txt: HFO
     } else if !ready {
         None
     } else if !on {
-        Some((t!("Выключен", "Turned off", ar: "متوقف", ja: "オフ", pt: "Desligado", zh: "已关闭", es: "Apagado", de: "Ausgeschaltet", fr: "Désactivé", tr: "Kapatıldı", tw: "已關閉", uk: "Вимкнено").into(), pal().dim))
+        Some((t!("Выключен", "Turned off", ar: "متوقف", ja: "オフ", pt: "Desligado", zh: "已关闭", es: "Apagado", de: "Ausgeschaltet", fr: "Désactivé", tr: "Kapatıldı", tw: "已關閉", uk: "Вимкнено", pl: "Wyłączony").into(), pal().dim))
     } else {
         None
     };
-    SelectObject(dc, f_title);
-    match &sub {
-        Some((s, c)) => {
-            text(dc, "Bluetooth", r(18, 13, w - 100, 33), pal().text, DT_LEFT);
-            SelectObject(dc, f_small);
-            text(dc, s, r(18, 33, w - 100, 51), *c, DT_LEFT);
-        }
-        None => text(dc, "Bluetooth", r(18, 18, w - 100, 42), pal().text, DT_LEFT),
+    let hdr = detail_header::detail_header_rects(w, detail_header::bt_back(), sub.is_some(), on);
+    if let Some([l, t, ri, b]) = hdr.back {
+        let br = r(l, t, ri, b);
+        g(Act::BtBack, br, card, mix(card, pal().text, 0.1), sc(32));
+        SelectObject(dc, f_glyph);
+        text(dc, "\u{E72B}", br, icon_ink(), DT_CENTER);
     }
-    if on {
-        let b = r(w - 96, 14, w - 64, 46);
+    SelectObject(dc, f_title);
+    text(dc, "Bluetooth", r(hdr.title[0], hdr.title[1], hdr.title[2], hdr.title[3]), pal().text, DT_LEFT);
+    if let (Some((s, c)), Some([l, t, ri, b])) = (&sub, hdr.sub) {
+        SelectObject(dc, f_small);
+        text(dc, s, r(l, t, ri, b), *c, DT_LEFT);
+    }
+    if let Some([l, t, ri, b]) = hdr.scan {
+        let b = r(l, t, ri, b);
         g(Act::BtScan, b, card, mix(card, pal().text, 0.1), sc(32));
         let since = now_ms().saturating_sub(BT_SCAN_SPIN.get());
         if since < 1500 {
@@ -38,17 +42,11 @@ pub(in crate::fly::draw) unsafe fn paint_bt(dc: HDC, k: Kind, w: i32, f_txt: HFO
             BUSY.set(true);
         } else {
             SelectObject(dc, f_glyph);
-            text(dc, "\u{E72C}", b, pal().text, DT_CENTER);
+            text(dc, "\u{E72C}", b, icon_ink(), DT_CENTER);
         }
     }
-    let sw = r(w - 58, 18, w - 16, 42);
-    let ts = ease(hv(1_500_001, on));
-    let swh = sw.bottom - sw.top;
-    fill(dc, sw, mix(mix(card, pal().text, 0.18), pal().accent, ts), swh);
-    let kr = swh / 2 - sc(2);
-    let kx = sw.left + swh / 2 + ((sw.right - sw.left - swh) as f32 * ts) as i32;
-    let ky = (sw.top + sw.bottom) / 2;
-    fill(dc, RECT { left: kx - kr, top: ky - kr, right: kx + kr, bottom: ky + kr }, rgb(255, 255, 255), 2 * kr);
+    let sw = r(hdr.switch[0], hdr.switch[1], hdr.switch[2], hdr.switch[3]);
+    detail_switch(dc, sw, card, on, 1_500_001);
 
     let rs = rects(k);
     let (rows, label, _) = bt_rows();
@@ -59,17 +57,17 @@ pub(in crate::fly::draw) unsafe fn paint_bt(dc: HDC, k: Kind, w: i32, f_txt: HFO
         if devs.is_empty() {
             SelectObject(dc, f_txt);
             let msg = if !ready {
-                t!("Поиск устройств…", "Looking for devices…", ar: "جارٍ البحث عن الأجهزة…", ja: "デバイスを検索中…", pt: "Procurando dispositivos…", zh: "正在查找设备…", es: "Buscando dispositivos…", de: "Suche nach Geräten…", fr: "Recherche d’appareils…", tr: "Cihazlar aranıyor…", tw: "正在尋找裝置…", uk: "Пошук пристроїв…")
+                t!("Поиск устройств…", "Looking for devices…", ar: "جارٍ البحث عن الأجهزة…", ja: "デバイスを検索中…", pt: "Procurando dispositivos…", zh: "正在查找设备…", es: "Buscando dispositivos…", de: "Suche nach Geräten…", fr: "Recherche d’appareils…", tr: "Cihazlar aranıyor…", tw: "正在尋找裝置…", uk: "Пошук пристроїв…", pl: "Wyszukiwanie urządzeń…")
             } else if on {
-                t!("Нет сопряжённых устройств", "No paired devices", ar: "لا توجد أجهزة مقترنة", ja: "ペアリング済みデバイスはありません", pt: "Nenhum dispositivo pareado", zh: "没有已配对的设备", es: "No hay dispositivos emparejados", de: "Keine gekoppelten Geräte", fr: "Aucun appareil associé", tr: "Eşleştirilmiş cihaz yok", tw: "沒有已配對的裝置", uk: "Немає з'єднаних пристроїв")
+                t!("Нет сопряжённых устройств", "No paired devices", ar: "لا توجد أجهزة مقترنة", ja: "ペアリング済みデバイスはありません", pt: "Nenhum dispositivo pareado", zh: "没有已配对的设备", es: "No hay dispositivos emparejados", de: "Keine gekoppelten Geräte", fr: "Aucun appareil associé", tr: "Eşleştirilmiş cihaz yok", tw: "沒有已配對的裝置", uk: "Немає з'єднаних пристроїв", pl: "Brak sparowanych urządzeń")
             } else {
-                t!("Включите Bluetooth, чтобы увидеть устройства", "Turn Bluetooth on to see devices", ar: "شغّل Bluetooth لرؤية الأجهزة", ja: "デバイスを表示するには Bluetooth をオンにしてください", pt: "Ative o Bluetooth para ver os dispositivos", zh: "开启 Bluetooth 以查看设备", es: "Activa el Bluetooth para ver los dispositivos", de: "Bluetooth einschalten, um Geräte zu sehen", fr: "Activez le Bluetooth pour voir les appareils", tr: "Cihazları görmek için Bluetooth'u aç", tw: "開啟藍牙以檢視裝置", uk: "Увімкніть Bluetooth, щоб побачити пристрої")
+                t!("Включите Bluetooth, чтобы увидеть устройства", "Turn Bluetooth on to see devices", ar: "شغّل Bluetooth لرؤية الأجهزة", ja: "デバイスを表示するには Bluetooth をオンにしてください", pt: "Ative o Bluetooth para ver os dispositivos", zh: "开启 Bluetooth 以查看设备", es: "Activa el Bluetooth para ver los dispositivos", de: "Bluetooth einschalten, um Geräte zu sehen", fr: "Activez le Bluetooth pour voir les appareils", tr: "Cihazları görmek için Bluetooth'u aç", tw: "開啟藍牙以檢視裝置", uk: "Увімкніть Bluetooth, щоб побачити пристрої", pl: "Włącz Bluetooth, aby zobaczyć urządzenia")
             };
             text(dc, msg, r(18, 70, w - 18, 110), pal().dim, DT_LEFT);
         }
         if let Some(ly) = label {
             SelectObject(dc, f_small);
-            text(dc, t!("Сопряжённые устройства", "Paired devices", ar: "الأجهزة المقترنة", ja: "ペアリング済みデバイス", pt: "Dispositivos pareados", zh: "已配对设备", es: "Dispositivos emparejados", de: "Gekoppelte Geräte", fr: "Appareils associés", tr: "Eşleştirilmiş cihazlar", tw: "已配對裝置", uk: "Сполучені пристрої"), r(20, ly + 2, w - 16, ly + 22), pal().dim, DT_LEFT);
+            text(dc, t!("Сопряжённые устройства", "Paired devices", ar: "الأجهزة المقترنة", ja: "ペアリング済みデバイス", pt: "Dispositivos pareados", zh: "已配对设备", es: "Dispositivos emparejados", de: "Gekoppelte Geräte", fr: "Appareils associés", tr: "Eşleştirilmiş cihazlar", tw: "已配對裝置", uk: "Сполучені пристрої", pl: "Sparowane urządzenia"), r(20, ly + 2, w - 16, ly + 22), pal().dim, DT_LEFT);
         }
         let others: Vec<usize> = (0..devs.len()).filter(|&i| !devs[i].connected).collect();
         if let (Some(&a), Some(&b)) = (others.first(), others.last()) {
@@ -97,14 +95,14 @@ pub(in crate::fly::draw) unsafe fn paint_bt(dc: HDC, k: Kind, w: i32, f_txt: HFO
             let (st_text, st_col) = match dev_busy {
                 Some(true) => {
                     BUSY.set(true);
-                    (format!("{}{}", t!("Подключение", "Connecting", ar: "جارٍ الاتصال", ja: "接続中", pt: "Conectando", zh: "正在连接", es: "Conectando", de: "Verbindung wird hergestellt", fr: "Connexion en cours", tr: "Bağlanıyor", tw: "正在連線", uk: "Підключення"), &"...."[..(now / 400 % 4) as usize]), pal().accent)
+                    (format!("{}{}", t!("Подключение", "Connecting", ar: "جارٍ الاتصال", ja: "接続中", pt: "Conectando", zh: "正在连接", es: "Conectando", de: "Verbindung wird hergestellt", fr: "Connexion en cours", tr: "Bağlanıyor", tw: "正在連線", uk: "Підключення", pl: "Łączenie"), &"...."[..(now / 400 % 4) as usize]), pal().accent)
                 }
                 Some(false) => {
                     BUSY.set(true);
-                    (format!("{}{}", t!("Отключение", "Disconnecting", ar: "جارٍ قطع الاتصال", ja: "切断中", pt: "Desconectando", zh: "正在断开", es: "Desconectando", de: "Wird getrennt", fr: "Déconnexion en cours", tr: "Bağlantı kesiliyor", tw: "正在中斷連線", uk: "Відключення"), &"...."[..(now / 400 % 4) as usize]), pal().dim)
+                    (format!("{}{}", t!("Отключение", "Disconnecting", ar: "جارٍ قطع الاتصال", ja: "切断中", pt: "Desconectando", zh: "正在断开", es: "Desconectando", de: "Wird getrennt", fr: "Déconnexion en cours", tr: "Bağlantı kesiliyor", tw: "正在中斷連線", uk: "Відключення", pl: "Rozłączanie"), &"...."[..(now / 400 % 4) as usize]), pal().dim)
                 }
-                None if d.connected => (t!("Подключено", "Connected", ar: "متصل", ja: "接続済み", pt: "Conectado", zh: "已连接", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", uk: "Підключено").into(), pal().dim),
-                None => (t!("Сопряжено", "Paired", ar: "مقترن", ja: "ペアリング済み", pt: "Pareado", zh: "已配对", es: "Emparejado", de: "Gekoppelt", fr: "Associé", tr: "Eşleştirildi", tw: "已配對", uk: "Сполучено").into(), pal().dim),
+                None if d.connected => (t!("Подключено", "Connected", ar: "متصل", ja: "接続済み", pt: "Conectado", zh: "已连接", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", uk: "Підключено", pl: "Połączono").into(), pal().dim),
+                None => (t!("Сопряжено", "Paired", ar: "مقترن", ja: "ペアリング済み", pt: "Pareado", zh: "已配对", es: "Emparejado", de: "Gekoppelt", fr: "Associé", tr: "Eşleştirildi", tw: "已配對", uk: "Сполучено", pl: "Sparowano").into(), pal().dim),
             };
             let right = rc.right - sc(118);
             SelectObject(dc, if d.connected { f_semi } else { f_txt });
@@ -125,7 +123,7 @@ pub(in crate::fly::draw) unsafe fn paint_bt(dc: HDC, k: Kind, w: i32, f_txt: HFO
                     if let Some(&(ob, _)) = rs.iter().find(|(_, a)| *a == Act::BtOff(i)) {
                         g(Act::BtOff(i), ob, card, mix(card, BAD, 0.14), ob.bottom - ob.top);
                         SelectObject(dc, f_semi);
-                        text(dc, t!("Отключиться", "Disconnect", ar: "قطع الاتصال", ja: "切断", pt: "Desconectar", zh: "断开连接", es: "Desconectar", de: "Trennen", fr: "Déconnecter", tr: "Bağlantıyı kes", tw: "中斷連線", uk: "Відключитися"), ob, if hot(Act::BtOff(i)) { BAD } else { pal().dim }, DT_CENTER);
+                        text(dc, t!("Отключиться", "Disconnect", ar: "قطع الاتصال", ja: "切断", pt: "Desconectar", zh: "断开连接", es: "Desconectar", de: "Trennen", fr: "Déconnecter", tr: "Bağlantıyı kes", tw: "中斷連線", uk: "Відключитися", pl: "Rozłącz"), ob, if hot(Act::BtOff(i)) { BAD } else { pal().dim }, DT_CENTER);
                     }
                 } else if dev_busy.is_none() {
                     SelectObject(dc, f_glyph);
@@ -133,14 +131,14 @@ pub(in crate::fly::draw) unsafe fn paint_bt(dc: HDC, k: Kind, w: i32, f_txt: HFO
                 }
             } else if open && dev_busy.is_none() {
                 SelectObject(dc, f_semi);
-                text(dc, t!("Подключить", "Connect", ar: "اتصال", ja: "接続", pt: "Conectar", zh: "连接", es: "Conectar", de: "Verbinden", fr: "Connecter", tr: "Bağlan", tw: "連線", uk: "Підключити"), RECT { left: rc.right - sc(130), right: rc.right - sc(16), ..rc }, pal().accent, DT_RIGHT);
+                text(dc, t!("Подключить", "Connect", ar: "اتصال", ja: "接続", pt: "Conectar", zh: "连接", es: "Conectar", de: "Verbinden", fr: "Connecter", tr: "Bağlan", tw: "連線", uk: "Підключити", pl: "Połącz"), RECT { left: rc.right - sc(130), right: rc.right - sc(16), ..rc }, pal().accent, DT_RIGHT);
             }
         }
     });
     if let Some(&(lr, la)) = rs.iter().find(|(_, a)| matches!(a, Act::Settings(_))) {
         g(la, lr, pal().bg, mix(pal().bg, pal().text, 0.05), sc(10));
         SelectObject(dc, f_txt);
-        text(dc, t!("Параметры Bluetooth", "Bluetooth settings", ar: "إعدادات Bluetooth", ja: "Bluetooth 設定", pt: "Configurações de Bluetooth", zh: "蓝牙设置", es: "Configuración de Bluetooth", de: "Bluetooth-Einstellungen", fr: "Paramètres Bluetooth", tr: "Bluetooth ayarları", tw: "藍牙設定", uk: "Параметри Bluetooth"), RECT { left: lr.left + sc(8), ..lr }, pal().accent, DT_LEFT);
+        text(dc, t!("Параметры Bluetooth", "Bluetooth settings", ar: "إعدادات Bluetooth", ja: "Bluetooth 設定", pt: "Configurações de Bluetooth", zh: "蓝牙设置", es: "Configuración de Bluetooth", de: "Bluetooth-Einstellungen", fr: "Paramètres Bluetooth", tr: "Bluetooth ayarları", tw: "藍牙設定", uk: "Параметри Bluetooth", pl: "Ustawienia Bluetooth"), RECT { left: lr.left + sc(8), ..lr }, pal().accent, DT_LEFT);
         SelectObject(dc, f_gs);
         text(dc, "\u{E76C}", RECT { left: lr.right - sc(34), ..lr }, pal().dim, DT_CENTER);
     }

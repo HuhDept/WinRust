@@ -12,7 +12,7 @@ pub(crate) fn refresh_buttons() {
         false
     }));
     progress::forget_closed();
-    unsafe { crate::tiler::sync(&wins); }
+    unsafe { crate::tiler::sync(&wins); crate::always_on_top::prune(); }
     BTNS.set(build_buttons(wins));
     unsafe { snap_group::refresh(); }
 }
@@ -26,14 +26,16 @@ thread_local! {
 /// button carries its name even before it runs.
 unsafe fn win7_label(pin: Option<usize>, w: HWND) -> String {
     if let Some(p) = pin {
-        let (target, aumid) = PINS.with_borrow(|pins| pins.get(p).map(|p| (p.target.clone(), p.aumid.clone())).unwrap_or_default());
-        if !target.is_empty() {
-            return mac::app_name(&target);
-        }
+        let (target, aumid, doc_stem) = PINS.with_borrow(|pins| pins.get(p).map(|p| {
+            let stem = if !p.file_manager && pinmatch::pin_document(&p.target, &p.args).is_some() {
+                std::path::Path::new(&wstr_of(&p.lnk)).file_stem().unwrap_or_default().to_string_lossy().into_owned()
+            } else { String::new() };
+            (p.target.clone(), p.aumid.clone(), stem)
+        }).unwrap_or_default());
+        if !doc_stem.is_empty() { return doc_stem; }
+        if !target.is_empty() { return mac::app_name(&target); }
         let name = mac::real_name("", null_mut(), &aumid);
-        if !name.is_empty() {
-            return name;
-        }
+        if !name.is_empty() { return name; }
     }
     if w.is_null() {
         return String::new();
@@ -57,17 +59,29 @@ pub(crate) fn in_seen_order(wins: &mut [HWND]) {
     SEEN.with_borrow(|s| wins.sort_by_key(|&w| s.iter().position(|&x| x == w as isize)));
 }
 
+/// The same seen order for (window, extra) pairs, so preview cards stay mapped to their buttons.
+pub(crate) fn in_seen_order_pairs<T>(pairs: &mut [(HWND, T)]) {
+    SEEN.with_borrow(|s| pairs.sort_by_key(|(w, _)| s.iter().position(|&x| x == *w as isize)));
+}
+
+/// In never-combine mode, a pin keeps its first window; later windows appear individually beside it.
+fn split_pin_button(btns: &mut Vec<Btn>, anchors: &mut Vec<(DragButton, DragButton)>, i: usize, w: HWND) {
+    let meta_icon = unsafe { win_meta(w).1 };
+    let pin_icon = PINS.with_borrow(|p| p.get(i).map_or(null_mut(), |x| x.icon));
+    let icon = if meta_icon.is_null() { pin_icon } else { meta_icon };
+    btns.push(Btn { pin: None, wins: vec![w], icon, mon: 0, title: unsafe { win_title(w) } });
+    PINS.with_borrow(|p| {
+        if let Some(p) = p.get(i) {
+            anchors.push((DragButton::Window(w as isize), DragButton::Pin(p.lnk.clone())));
+        }
+    });
+}
+
 pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
     SEEN.with_borrow_mut(|s| note_seen(s, &wins.iter().map(|&w| w as isize).collect::<Vec<_>>()));
     let split = uncombine();
-    let ordered = if split {
-        ORDER.with_borrow_mut(|o| {
-            super::order::refresh(o, &wins, wins.iter());
-            o.clone()
-        })
-    } else {
-        wins
-    };
+    // the windows of one program sit together in the split modes
+    let (ordered, groups) = if split { unsafe { split_order(&wins) } } else { (wins, HashMap::new()) };
     let mut btns = vec![Btn { pin: None, wins: vec![], icon: null_mut(), mon: 0, title: String::new() }];
     PINS.with_borrow(|pins| btns.extend((0..pins.len()).map(|i| Btn { pin: Some(i), wins: vec![], icon: null_mut(), mon: 0, title: String::new() })));
     let active = file_manager::replacement().is_some();
@@ -79,26 +93,33 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
     let mut claimed: Vec<(usize, String)> = Vec::new();
     let explorer = file_explorer_exe();
     let explorer_pinned = !active && PINS.with_borrow(|p| p.iter().any(|p| p.target == explorer));
+    let has_doc_pins = PINS.with_borrow(|p| p.iter().any(|p| !p.file_manager && pinmatch::pin_document(&p.target, &p.args).is_some()));
     for w in ordered {
         let exe = unsafe { exe_of(w) };
         if active && unsafe { file_manager::window(w, &exe) } {
             if let Some(i) = manager {
-                btns[1 + i].wins.push(w);
-                // labels mode: the file manager's folder path (#1037), or under Win7 the app's own name
-                if split || win7() { btns[1 + i].title = unsafe { win7_label(btns[1 + i].pin, w) }; }
+                if split && !btns[1 + i].wins.is_empty() {
+                    split_pin_button(&mut btns, &mut anchors, i, w);
+                } else {
+                    btns[1 + i].wins.push(w);
+                    if split { btns[1 + i].title = unsafe { win_title(w) }; }
+                    else if win7() { btns[1 + i].title = unsafe { win7_label(btns[1 + i].pin, w) }; }
+                }
             } else { loose.push(w); }
             continue;
         }
         let exe = as_pinned_exe(&exe, &explorer, explorer_pinned);
-        // pins of one exe (two browser profiles, #132) tell their windows apart by AppUserModelID; a pin without one
-        // stands for a single web app, never for all of them (#508)
+        // pins of one exe (#132, #508) tell windows apart by AppUserModelID; document pins match by target document title (#3711)
         let pin = PINS.with_borrow(|p| {
             let id = unsafe { win_meta(w).0 };
-            let keys = pinmatch::candidates(p.iter().enumerate().filter(|(_, p)| !p.file_manager).map(|(i, p)| (p.target.as_str(), (i, p.aumid.as_str()))), &exe, &id);
-            if keys.is_empty() {
-                return pin_for_other_exe(p, &exe, &id);
+            if has_doc_pins {
+                let title = unsafe { win_title(w) };
+                let docs = p.iter().enumerate().filter(|(_, p)| !p.file_manager).map(|(i, p)| (i, p.target.as_str(), p.args.as_str(), p.aumid.as_str()));
+                if let Some(i) = pinmatch::pick_doc_pin(docs, &exe, &id, &title) { return Some(i); }
             }
-            pinmatch::pick_pin(&keys, &mut claimed, &id)
+            let app_pins = p.iter().enumerate().filter(|(_, p)| !p.file_manager && (!has_doc_pins || pinmatch::pin_document(&p.target, &p.args).is_none()));
+            let keys = pinmatch::candidates(app_pins.map(|(i, p)| (p.target.as_str(), (i, p.aumid.as_str()))), &exe, &id);
+            if keys.is_empty() { pin_for_other_exe(p, &exe, &id) } else { pinmatch::pick_pin(&keys, &mut claimed, &id) }
         });
         match pin {
             Some(i) if !split || btns[1 + i].wins.is_empty() => {
@@ -109,17 +130,7 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
                     btns[1 + i].title = unsafe { win_title(w) };
                 }
             }
-            Some(i) => {
-                let meta_icon = unsafe { win_meta(w).1 };
-                let pin_icon = PINS.with_borrow(|p| p.get(i).map_or(null_mut(), |x| x.icon));
-                let icon = if meta_icon.is_null() { pin_icon } else { meta_icon };
-                btns.push(Btn { pin: None, wins: vec![w], icon, mon: 0, title: unsafe { win_title(w) } });
-                PINS.with_borrow(|p| {
-                    if let Some(p) = p.get(i) {
-                        anchors.push((DragButton::Window(w as isize), DragButton::Pin(p.lnk.clone())));
-                    }
-                });
-            }
+            Some(i) => split_pin_button(&mut btns, &mut anchors, i, w),
             None => loose.push(w),
         }
     }
@@ -169,10 +180,14 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
                         continue;
                     }
                 }
+                // a later window's button joins its program's other buttons (split modes)
+                if split && super::drag::insert_after_sibling(order, key, &groups) {
+                    continue;
+                }
                 order.push(key.clone());
             }
         }
-        let rest = in_order(btns.split_off(1), &slots, order);
+        let rest = super::order::in_order(btns.split_off(1), &slots, order);
         btns.extend(rest);
     });
     let mut primary = btns.len();
@@ -191,13 +206,21 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
     btns
 }
 
-/// `items` stably sorted by where their keys stand in `order`, each key looked up once; a missing or unknown key goes last.
-fn in_order<T, K: PartialEq>(items: Vec<T>, keys: &[Option<K>], order: &[K]) -> Vec<T> {
-    let rank = |k: &Option<K>| k.as_ref().and_then(|k| order.iter().position(|x| x == k)).unwrap_or(usize::MAX);
-    let mut ranked: Vec<(usize, T)> = keys.iter().map(rank).zip(items).collect();
-    ranked.sort_by_key(|r| r.0);
-    ranked.into_iter().map(|r| r.1).collect()
+/// The order of per-window buttons in the split modes: the windows of one program sit together, and every
+/// group keeps the row place its first button already has (pure grouping in `order.rs`) — a window closing
+/// never shuffles the buttons under the pointer. Also maps each window to its group.
+unsafe fn split_order(wins: &[HWND]) -> (Vec<HWND>, HashMap<isize, Option<String>>) {
+    let seq = ORDER.with_borrow_mut(|o| {
+        super::order::refresh(o, wins, wins.iter());
+        o.clone()
+    });
+    let keys: Vec<Option<String>> = seq.iter().map(|&w| group_key(&exe_of(w), &win_meta(w).0)).collect();
+    let groups: HashMap<isize, Option<String>> = seq.iter().zip(keys.iter().cloned()).map(|(&w, k)| (w as isize, k)).collect();
+    let row: Vec<Option<String>> = BTNS.with_borrow(|b| b.iter().skip(1).filter_map(|bt| bt.wins.first().and_then(|w| groups.get(&(*w as isize))).cloned()).collect());
+    let order = super::order::group_keep_row(&keys, &row).into_iter().map(|i| seq[i]).collect();
+    (order, groups)
 }
+
 
 /// A monitor's identity that survives display changes and bar moves: the origin of its rectangle in virtual-screen
 /// coordinates (unlike HMONITOR, which Windows may re-create). 0 marks the main bar's entries in `by_monitor`, so a
@@ -277,7 +300,7 @@ fn button_order_looks_each_key_up_once_and_keeps_ties_in_place() {
     let mut keys: Vec<Option<Key>> = (0..40).map(|i| Some(Key(i, &eqs))).collect();
     keys[5] = None;
     keys[9] = Some(Key(99, &eqs)); // not in the order
-    let out = in_order((0..40).collect::<Vec<u32>>(), &keys, &order);
+    let out = super::order::in_order((0..40).collect::<Vec<u32>>(), &keys, &order);
     let mut want: Vec<u32> = ids.iter().copied().filter(|&i| i != 5 && i != 9).collect();
     want.extend([5, 9]); // the keyless ones last, in their old order
     assert_eq!(out, want);
@@ -285,3 +308,7 @@ fn button_order_looks_each_key_up_once_and_keeps_ties_in_place() {
     let scans: usize = ids.iter().enumerate().filter(|&(_, &i)| i != 5 && i != 9).map(|(at, _)| at + 1).sum();
     assert_eq!(eqs.get(), scans + order.len());
 }
+
+#[cfg(test)]
+#[path = "build_tests.rs"]
+mod build_tests;

@@ -10,9 +10,38 @@ use super::*;
 use std::sync::Mutex;
 
 mod draw;
+mod gpu;
 mod net;
 mod parts;
+use gpu::{gpu_load, vram_load};
 pub(crate) use net::island_stats;
+
+/// Whether the mods have widget lines to show (the Dynamic Island's row only draws while they do).
+pub(crate) fn has_mod_lines() -> bool {
+    !TEXTS.lock().unwrap().is_empty()
+}
+
+/// The mods' widget lines (`widgets.txt`), as the open Dynamic Island shows them; the bar's built-in pills stay on the bar.
+pub(crate) fn mod_lines() -> Vec<String> {
+    TEXTS.lock().unwrap().clone()
+}
+
+/// The width one mod widget line takes in the island: its parts' content or its text, in px.
+pub(crate) unsafe fn island_line_width(dc: HDC, f: HFONT, line: &str) -> i32 {
+    match winrust_common::mods::parts::decode(line) {
+        Some(p) => draw::content_width(dc, f, &p),
+        None => text_size(dc, f, line).0,
+    }
+}
+
+/// Paints one mod widget line in the island's colours (`pill`: the badge under it, `ink`: its texts and shapes).
+pub(crate) unsafe fn island_paint(dc: HDC, f: HFONT, line: &str, r: RECT, pill: u32, ink: u32) {
+    SelectObject(dc, f);
+    match winrust_common::mods::parts::decode(line) {
+        Some(p) => draw::pill_colors(dc, f, &p, r, pill, ink),
+        None => text(dc, line, r, ink, DT_LEFT),
+    }
+}
 use net::{NetUnit, Rates, format_rate, net_octets, rates};
 use parts::sample;
 
@@ -30,92 +59,6 @@ static TIMES: Mutex<(u64, u64)> = Mutex::new((0, 0)); // (idle, total) processor
 fn busy(was: (u64, u64), now: (u64, u64)) -> u64 {
     let (idle, total) = (now.0.saturating_sub(was.0), now.1.saturating_sub(was.1));
     if total == 0 { 0 } else { (total.saturating_sub(idle) * 100 + total / 2) / total }
-}
-
-/// Busy percent of the graphics card as Task Manager counts it: the processes of one engine add up, the busiest engine wins.
-fn gpu_sample() -> u32 {
-    use windows_sys::Win32::System::Performance::*;
-    static QUERY: std::sync::OnceLock<Option<(usize, usize)>> = std::sync::OnceLock::new();
-    let &Some((query, counter)) = QUERY.get_or_init(|| unsafe {
-        let (mut q, mut c) = (std::ptr::null_mut(), std::ptr::null_mut());
-        let path = wide(r"\GPU Engine(*)\Utilization Percentage");
-        (PdhOpenQueryW(null(), 0, &mut q) == 0 && PdhAddEnglishCounterW(q, path.as_ptr(), 0, &mut c) == 0).then_some((q as usize, c as usize))
-    }) else { return 0 };
-    unsafe {
-        if PdhCollectQueryData(query as _) != 0 {
-            return 0;
-        }
-        let (mut size, mut count) = (0u32, 0u32);
-        if PdhGetFormattedCounterArrayW(counter as _, PDH_FMT_DOUBLE, &mut size, &mut count, std::ptr::null_mut()) != PDH_MORE_DATA || size == 0 {
-            return 0;
-        }
-        let mut buf = vec![0u64; size as usize / 8 + 8]; // u64: the alignment the items need
-        let items = buf.as_mut_ptr() as *mut PDH_FMT_COUNTERVALUE_ITEM_W;
-        if PdhGetFormattedCounterArrayW(counter as _, PDH_FMT_DOUBLE, &mut size, &mut count, items) != 0 {
-            return 0;
-        }
-        busiest_engine((0..count as usize).filter_map(|i| {
-            let it = &*items.add(i);
-            if it.szName.is_null() || it.FmtValue.CStatus != 0 {
-                return None;
-            }
-            let n = (0..).take_while(|&n| *it.szName.add(n) != 0).count();
-            Some((String::from_utf16_lossy(std::slice::from_raw_parts(it.szName, n)), it.FmtValue.Anonymous.doubleValue))
-        }))
-    }
-}
-
-/// The GPU percent as the bar shows it: `gpu_sample` runs on a worker, this hands back the last answer. PDH costs
-/// about a millisecond and grows with the number of GPU processes, so the bar's thread must not pay it every second.
-fn gpu_load() -> u32 {
-    static LAST: Mutex<Option<u32>> = Mutex::new(None);
-    static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    cached_sample(&LAST, &BUSY, gpu_sample)
-}
-
-/// Hand back `last`'s cached value while a worker runs `sample` to refresh it; `busy` keeps the refreshes from
-/// overlapping. The same shape as the network widget's `net_octets`: a slow system read stays off the caller's thread.
-fn cached_sample(last: &'static Mutex<Option<u32>>, busy: &'static std::sync::atomic::AtomicBool, sample: impl Fn() -> u32 + Send + 'static) -> u32 {
-    crate::shared::spawn_one(busy, move || {
-        let v = sample();
-        *last.lock().unwrap() = Some(v);
-    });
-    last.lock().unwrap().unwrap_or(0)
-}
-
-/// Instances are "pid_1_luid_A_B_phys_0_eng_3_engtype_3D": one engine is everything after the process id.
-fn busiest_engine(items: impl Iterator<Item = (String, f64)>) -> u32 {
-    let mut sum = std::collections::HashMap::new();
-    for (name, v) in items {
-        let engine = name.find("luid_").map_or(name.as_str(), |i| &name[i..]).to_string();
-        *sum.entry(engine).or_insert(0.0) += v;
-    }
-    sum.into_values().fold(0.0, f64::max).clamp(0.0, 100.0).round() as u32
-}
-
-#[cfg(test)]
-mod gpu_tests {
-    #[test]
-    fn processes_of_one_engine_add_up() {
-        let v = [("pid_1_luid_A_eng_0_engtype_3D", 20.0), ("pid_2_luid_A_eng_0_engtype_3D", 30.0), ("pid_1_luid_A_eng_1_engtype_Copy", 40.0)];
-        assert_eq!(super::busiest_engine(v.iter().map(|&(n, x)| (n.to_string(), x))), 50);
-    }
-
-    #[test]
-    fn a_slow_read_is_handed_back_from_the_cache_while_a_worker_fills_it() {
-        static LAST: std::sync::Mutex<Option<u32>> = std::sync::Mutex::new(None);
-        static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-        *LAST.lock().unwrap() = Some(7); // as if an earlier sample had landed
-        let start = std::time::Instant::now();
-        let v = super::cached_sample(&LAST, &BUSY, || { std::thread::sleep(std::time::Duration::from_millis(60)); 9 });
-        assert_eq!(v, 7, "the cached answer, not the slow sample");
-        assert!(start.elapsed() < std::time::Duration::from_millis(60), "the read did not wait for the slow sampler");
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-        while *LAST.lock().unwrap() != Some(9) && std::time::Instant::now() < deadline {
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        assert_eq!(*LAST.lock().unwrap(), Some(9), "the worker landed the slow sample in the background");
-    }
 }
 
 fn net_text(mode: u32) -> String {
@@ -206,6 +149,9 @@ fn own() -> (Vec<String>, bool) {
     }
     if crate::opt(Opt::GpuWidget) != 0 {
         v.push(format!("GPU {}%", gpu_load()));
+    }
+    if crate::opt(Opt::VramWidget) != 0 {
+        v.push(format!("VRAM {}%", vram_load()));
     }
     let net_mode = crate::opt(Opt::NetWidget);
     static LAST_NET: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -307,8 +253,8 @@ pub(crate) fn width() -> i32 {
     }
 }
 
-pub(crate) unsafe fn paint(dc: HDC, x0: i32, top: i32, bot: i32) {
-    if !vert() { paint_for(dc, x0, top, bot, style().glass(), bar_alpha()); }
+pub(crate) unsafe fn paint(dc: HDC, x0: i32, top: i32, bot: i32, alpha: u8) {
+    if !vert() { paint_for(dc, x0, top, bot, style().glass(), alpha); }
 }
 
 pub(crate) unsafe fn paint_for(dc: HDC, x0: i32, top: i32, bot: i32, glass: bool, alpha: u8) {

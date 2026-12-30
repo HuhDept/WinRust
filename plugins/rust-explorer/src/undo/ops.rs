@@ -43,8 +43,18 @@ pub(crate) fn classify_shell_outcome(outcome: &sh::Outcome, cut: bool, count: us
 /// true = all of it was deleted; false = the shell failed or the user cancelled. Blocks: only for a drop, which has to
 /// tell its source what happened; everything else uses `delete_in_background`.
 pub(crate) fn delete_to_bin(h: HWND, paths: &[PathBuf], _dir: &Path) -> bool {
-    let Some(asked) = ask_delete::confirm(h, paths) else { return false };
-    let (done, history) = recycle_paths(h, paths, asked);
+    let (done, history) = if paths.iter().any(sh::is_portable) || ask_delete::permanently_deletes(paths) {
+        if paths.iter().any(|p| sh::is_portable(p) && p.components().count() <= 2) { return false; }
+        if !ask_delete::confirm_permanent(h, paths) { return false; }
+        let r = jobs::delete_permanent_modal(h as isize, paths);
+        if let sh::Outcome::Failed(e) = &r.outcome { warn(h, e); }
+        let history = (!r.deleted.is_empty() || matches!(r.outcome, sh::Outcome::Done))
+            .then_some(HistoryEvent::Unsupported);
+        (matches!(r.outcome, sh::Outcome::Done), history)
+    } else {
+        let Some(asked) = ask_delete::confirm(h, paths) else { return false };
+        recycle_paths(h, paths, asked)
+    };
     match history {
         Some(HistoryEvent::Action(action)) => record(action),
         Some(HistoryEvent::Unsupported) => record_unsupported(),
@@ -69,9 +79,28 @@ fn recycle_paths(h: HWND, paths: &[PathBuf], asked: bool) -> (bool, Option<Histo
 
 /// Delete to the Recycle Bin on a background thread with the progress dialog: pause, resume and cancel reach the
 /// shell through the operation's progress sink; WM_JOB records the undo and reloads.
+/// Items without a Recycle Bin (portable/MTP, UNC/network, removable drives, or NukeOnDelete volumes) confirm once and delete permanently.
 pub(crate) fn delete_in_background(h: HWND, paths: &[PathBuf]) {
+    if paths.iter().any(sh::is_portable) || ask_delete::permanently_deletes(paths) {
+        delete_permanently(h, paths);
+        return;
+    }
     let Some(asked) = ask_delete::confirm(h, paths) else { return };
     if !jobs::recycle_delete(h as isize, paths.to_vec(), asked) { super::run::warn_busy(h); }
+}
+
+/// Permanently deletes `paths` after confirming with the user: uses multi-threaded filesystem removal for local items
+/// and falls back to shell permanent delete for portable/MTP items.
+pub(crate) fn delete_permanently(h: HWND, paths: &[PathBuf]) {
+    if paths.iter().any(|p| sh::is_portable(p) && p.components().count() <= 2) { return; }
+    if ask_delete::confirm_permanent(h, paths) {
+        let started = if paths.iter().all(|p| p.has_root() && exact::symlink_metadata(p).is_ok()) {
+            jobs::delete(h as isize, paths.to_vec())
+        } else {
+            jobs::delete_permanent(h as isize, paths.to_vec())
+        };
+        if started { after_job(h); } else { super::run::warn_busy(h); }
+    }
 }
 
 /// The last window closed while files are still being deleted: the process stays until they are done.

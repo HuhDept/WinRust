@@ -23,6 +23,28 @@ pub(super) unsafe fn open_cleaner() {
     }
 }
 
+/// Installed `rtaskmgr-win32.exe` path when present under Program Files.
+pub(crate) fn taskmgr_exe() -> Option<PathBuf> {
+    let exe = PathBuf::from(winrust_common::launch::program_files_dir()).join(r"rtaskmgr\rtaskmgr-win32.exe");
+    exe.is_file().then_some(exe)
+}
+
+/// Refreshes the cached `rtaskmgr-win32` presence flag off the keyboard hook thread.
+pub(crate) fn refresh_rtaskmgr_installed() {
+    RTASKMGR_INSTALLED.store(taskmgr_exe().is_some(), Relaxed);
+}
+
+/// Opens `rtaskmgr-win32.exe` directly when installed (even if IFEO was stripped), falling back to stock Task Manager.
+pub(crate) unsafe fn open_taskmgr() {
+    if let Some(exe) = taskmgr_exe() {
+        RTASKMGR_INSTALLED.store(true, Relaxed);
+        open(&wide(&exe.to_string_lossy()));
+    } else {
+        RTASKMGR_INSTALLED.store(false, Relaxed);
+        open(&wide(&winrust_common::launch::system_program("taskmgr.exe")));
+    }
+}
+
 pub(super) unsafe extern "system" fn find_launcher(h: HWND, lp: LPARAM) -> i32 {
     let mut cls = [0u16; 32];
     let n = GetClassNameW(h, cls.as_mut_ptr(), 32).max(0) as usize;
@@ -65,8 +87,7 @@ pub(crate) unsafe fn open_terminal() {
 
 /// Opens Windows Terminal (or PowerShell) elevated via `runas`.
 pub(crate) unsafe fn open_terminal_admin() {
-    AllowSetForegroundWindow(u32::MAX);
-    ShellExecuteW(null_mut(), wide("runas").as_ptr(), wide(&terminal_target()).as_ptr(), null(), null(), SW_SHOWNORMAL);
+    crate::elevate::runas(&terminal_target(), ""); // wt.exe lies in a folder the user can write
 }
 
 /// rs-launcher's card modes: the WM_HOTKEY ids of its own hotkeys.
@@ -91,15 +112,15 @@ pub(super) unsafe fn start_menu(cx: i32) {
             continue; // switched off in Windows: the item would do nothing (#458)
         }
         let it = match *to {
-            "!restart" if update => fly::MItem::new(t!("Обновить и перезагрузить", "Update and restart", ar: "التحديث وإعادة التشغيل", tw: "更新並重新啟動", zh: "更新并重启", es: "Actualizar y reiniciar", uk: "Оновити та перезавантажити", fr: "Mettre à jour et redémarrer", de: "Aktualisieren und neu starten", tr: "Güncelle ve yeniden başlat")),
-            "!shutdown" if update => fly::MItem::new(t!("Обновить и выключить", "Update and shut down", ar: "التحديث وإيقاف التشغيل", tw: "更新並關機", zh: "更新并关机", es: "Actualizar y apagar", uk: "Оновити та завершити роботу", fr: "Mettre à jour et arrêter", de: "Aktualisieren und herunterfahren", tr: "Güncelle ve kapat")),
+            "!restart" if update => fly::MItem::new(t!("Обновить и перезагрузить", "Update and restart", ar: "التحديث وإعادة التشغيل", tw: "更新並重新啟動", zh: "更新并重启", es: "Actualizar y reiniciar", uk: "Оновити та перезавантажити", fr: "Mettre à jour et redémarrer", de: "Aktualisieren und neu starten", tr: "Güncelle ve yeniden başlat", pl: "Zaktualizuj i uruchom ponownie")),
+            "!shutdown" if update => fly::MItem::new(t!("Обновить и выключить", "Update and shut down", ar: "التحديث وإيقاف التشغيل", tw: "更新並關機", zh: "更新并关机", es: "Actualizar y apagar", uk: "Оновити та завершити роботу", fr: "Mettre à jour et arrêter", de: "Aktualisieren und herunterfahren", tr: "Güncelle ve kapat", pl: "Zaktualizuj i zamknij system")),
             _ => fly::MItem::new(winrust_common::tables::extra(en, t!(*ru, *en, ja: *ja, pt: *pt, zh: *zh))),
         };
         items.push(if i == WINX_TOOLS.len() { it.sep() } else { it });
         targets.push(*to);
         letters.push(k);
     }
-    let head = (null_mut(), "\u{E700}", t!("Пуск", "Start", ar: "ابدأ", ja: "開始", pt: "Iniciar", zh: "启动", es: "Iniciar", fr: "Démarrer", tr: "Başlat", tw: "開始", uk: "Пуск", de: "Start").to_string(), String::new());
+    let head = (null_mut(), "\u{E700}", t!("Пуск", "Start", ar: "ابدأ", ja: "開始", pt: "Iniciar", zh: "启动", es: "Iniciar", fr: "Démarrer", tr: "Başlat", tw: "開始", uk: "Пуск", de: "Start", pl: "Start").to_string(), String::new());
     fly::menu(cx, Some(head), items, move |i| {
         let Some(&to) = targets.get(i) else { return };
         let quiet = |c: &mut Command| { let _ = c.creation_flags(NO_WINDOW).spawn(); };
@@ -111,9 +132,9 @@ pub(super) unsafe fn start_menu(cx: i32) {
             "!taskview" => keys(&[VK_LWIN, VK_TAB]), // virtual desktops (#83)
             "!lock" => if ask_power(0) { quiet(Command::new("rundll32.exe").args(["user32.dll,LockWorkStation"])) },
             "!sleep" => if ask_power(1) { fly::sleep_now() },
-            "!hibernate" => if ask_power(4) { quiet(Command::new("shutdown").arg("/h")) },
-            "!restart" => if ask_power(2) && !(update && crate::mac::power_with_update(true)) { quiet(Command::new("shutdown").args(winrust_common::power::Action::Restart.shutdown_args().unwrap_or(&["/r", "/t", "0"]))) },
-            "!shutdown" => if ask_power(3) && !(update && crate::mac::power_with_update(false)) { quiet(Command::new("shutdown").args(winrust_common::power::Action::ShutDown.shutdown_args().unwrap_or(&["/s", "/t", "0"]))) },
+            "!hibernate" => if ask_power(4) { let _ = winrust_common::power::shutdown_exe(&["/h"]); },
+            "!restart" => if ask_power(2) && !(update && crate::mac::power_with_update(true)) { let _ = winrust_common::power::Action::Restart.run(); },
+            "!shutdown" => if ask_power(3) && !(update && crate::mac::power_with_update(false)) { let _ = winrust_common::power::Action::ShutDown.run(); },
             _ => open(&wide(to)),
         }
     });

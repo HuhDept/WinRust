@@ -122,6 +122,7 @@ impl App {
             }
             ui.page = p;
             ui.scroll = 0.0;
+            ui.hscroll = 0.0;
             ui.sel = None;
             ui.search.clear();
             ui.rows.clear();
@@ -201,7 +202,9 @@ impl App {
     pub fn tick(&self) {
         {
             let ui = self.ui.borrow();
-            self.data.borrow_mut().want_gpu_temp = ui.page == Page::Performance && matches!(ui.perf_sel, PerfKind::Gpu(_));
+            let mut d = self.data.borrow_mut();
+            d.want_gpu_temp = ui.page == Page::Performance && matches!(ui.perf_sel, PerfKind::Gpu(_));
+            d.want_disk_temps = ui.page == Page::Performance && !self.hidden();
         }
         self.on_gathered(); // a result whose message got lost must not stop the ticks
         if !self.gathering.replace(true) {
@@ -253,7 +256,7 @@ impl App {
             let msg = notes.join("; ");
             self.toast(&msg);
             if let Ok(mut meter) = self.tray_meter.try_borrow_mut() {
-                meter.notify(&self.tray, t!("Диспетчер задач", "Task Manager", ar: "إدارة المهام", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", uk: "Диспетчер завдань"), &msg);
+                meter.notify(&self.tray, t!("Диспетчер задач", "Task Manager", ar: "إدارة المهام", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", uk: "Диспетчер завдань", pl: "Menedżer zadań"), &msg);
             }
         }
         if self.hidden() {

@@ -127,6 +127,8 @@ pub(super) unsafe fn on_go(h: HWND, wp: WPARAM) -> LRESULT {
             if !q.trim().is_empty() { search(h, q.trim()); SetFocus(list); return 0; } // keep the query in the bar
         } else if is_this_pc_address(text) || text.eq_ignore_ascii_case(pc_label()) {
             load(h, THIS_PC.into());
+        } else if is_home_address(text) || text.eq_ignore_ascii_case(home_label()) {
+            go(h, HOME.into());
         } else {
             open_path(h, typed_path(text, &cur_dir()));
         }
@@ -159,16 +161,32 @@ pub(super) unsafe fn on_timer(h: HWND, wp: WPARAM) -> Option<LRESULT> {
                 KillTimer(h, 9);
                 jobs::clear_seek_cache();
                 ui::nav_refresh();
-                if showing_drives() { reload_kept(h); }
+                let dir = cur_dir();
+                if showing_drives() {
+                    reload_kept(h);
+                } else if sh::is_portable(&dir) {
+                    if ui::has_device(&dir) { reload_kept(h); } else { load(h, THIS_PC.into()); }
+                }
                 return Some(0);
             }
-            11 => { refresh_if_changed(h); return Some(0); }
+            11 => {
+                if listing::pictures::has_pending() { listing::pictures::drain(h); }
+                if thumbicons::has_pending() { thumbicons::drain(h); }
+                if rowicons::has_pending() { rowicons::drain(h); }
+                refresh_if_changed(h);
+                return Some(0);
+            }
             w if w == listing::pictures::DRAIN_TIMER => { listing::pictures::drain(h); return Some(0); }
             w if w == thumbicons::DRAIN_TIMER => { thumbicons::drain(h); return Some(0); }
+            w if w == rowicons::DRAIN_TIMER => { rowicons::drain(h); return Some(0); }
+            w if w == navigate::ejected::EJECT_TIMER => { navigate::ejected::close(h); return Some(0); }
+            w if w == navigate::zoom::ZOOM_TIMER => { navigate::zoom::commit_zoom(h); return Some(0); }
+            w if w == navigate::zoom::ZOOM_SAVE_TIMER => { navigate::zoom::flush_zoom_save(h); return Some(0); }
             w if w == RESORT_TIMER => {
                 KillTimer(h, RESORT_TIMER);
+                let col = SORT_COL.load(Relaxed);
                 // a name box was open: try again shortly
-                if SORT_COL.load(Relaxed) == 3 && !resort_by_size(ST.with_borrow(|st| st.list)) { SetTimer(h, RESORT_TIMER, 300, None); }
+                if matches!(col, 3 | 4) && !resort_by_column(ST.with_borrow(|st| st.list), col) { SetTimer(h, RESORT_TIMER, 300, None); }
                 return Some(0);
             }
             _ => {}
@@ -191,7 +209,7 @@ pub(super) unsafe fn on_timer(h: HWND, wp: WPARAM) -> Option<LRESULT> {
                 if set_desktop_spacing(list) { reload(h); }
                 desk::check_work_area(list);
                 desk::check_live(h, list);
-                follow_bin(list); fences::refresh_look();
+                follow_bin(list); fences::refresh_look(h);
                 follow_sysicons(h); // the desktop icon checkboxes of Personalization -> Themes drive our rows
                 return Some(0);
             }

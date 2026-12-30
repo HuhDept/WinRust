@@ -79,6 +79,11 @@ unsafe fn client(win: HWND) -> RECT {
     rc
 }
 
+unsafe fn lay_of(win: HWND) -> Lay {
+    let rc = client(win);
+    ui::at_dpi_of(win, || lay(rc.right, rc.bottom))
+}
+
 unsafe fn paint(win: HWND) {
     let mut ps: PAINTSTRUCT = std::mem::zeroed();
     let dc = BeginPaint(win, &mut ps);
@@ -89,9 +94,9 @@ unsafe fn paint(win: HWND) {
     let old = SelectObject(dc, f_lbl);
     SetBkMode(dc, TRANSPARENT as i32);
     let labels = [
-        t!("Расположение файла или папки", "Location of the file or folder", ar: "موقع الملف أو المجلد", ja: "ファイルまたはフォルダーの場所", pt: "Local do arquivo ou da pasta", zh: "文件或文件夹的位置", es: "Ubicación del archivo o la carpeta", de: "Speicherort der Datei oder des Ordners", fr: "Emplacement du fichier ou du dossier", tr: "Dosyanın veya klasörün konumu", tw: "檔案或資料夾的位置", ko: "파일 또는 폴더의 위치", uk: "Розташування файлу або папки"),
-        t!("Аргументы (необязательно)", "Arguments (optional)", ar: "الوسائط (اختياري)", ja: "引数 (省略可)", pt: "Argumentos (opcional)", zh: "参数（可选）", es: "Argumentos (opcional)", de: "Argumente (optional)", fr: "Arguments (facultatif)", tr: "Bağımsız değişkenler (isteğe bağlı)", tw: "引數（選填）", ko: "인수(선택 사항)", uk: "Аргументи (необов'язково)"),
-        t!("Имя ярлыка (необязательно)", "Name of the shortcut (optional)", ar: "اسم الاختصار (اختياري)", ja: "ショートカットの名前 (省略可)", pt: "Nome do atalho (opcional)", zh: "快捷方式名称（可选）", es: "Nombre del acceso directo (opcional)", de: "Name der Verknüpfung (optional)", fr: "Nom du raccourci (facultatif)", tr: "Kısayolun adı (isteğe bağlı)", tw: "捷徑名稱（選填）", ko: "바로 가기 이름(선택 사항)", uk: "Назва ярлика (необов'язково)"),
+        t!("Расположение файла или папки", "Location of the file or folder", ar: "موقع الملف أو المجلد", ja: "ファイルまたはフォルダーの場所", pt: "Local do arquivo ou da pasta", zh: "文件或文件夹的位置", es: "Ubicación del archivo o la carpeta", de: "Speicherort der Datei oder des Ordners", fr: "Emplacement du fichier ou du dossier", tr: "Dosyanın veya klasörün konumu", tw: "檔案或資料夾的位置", ko: "파일 또는 폴더의 위치", uk: "Розташування файлу або папки", pl: "Lokalizacja pliku lub folderu"),
+        t!("Аргументы (необязательно)", "Arguments (optional)", ar: "الوسائط (اختياري)", ja: "引数 (省略可)", pt: "Argumentos (opcional)", zh: "参数（可选）", es: "Argumentos (opcional)", de: "Argumente (optional)", fr: "Arguments (facultatif)", tr: "Bağımsız değişkenler (isteğe bağlı)", tw: "引數（選填）", ko: "인수(선택 사항)", uk: "Аргументи (необов'язково)", pl: "Argumenty (opcjonalnie)"),
+        t!("Имя ярлыка (необязательно)", "Name of the shortcut (optional)", ar: "اسم الاختصار (اختياري)", ja: "ショートカットの名前 (省略可)", pt: "Nome do atalho (opcional)", zh: "快捷方式名称（可选）", es: "Nombre del acceso directo (opcional)", de: "Name der Verknüpfung (optional)", fr: "Nom du raccourci (facultatif)", tr: "Kısayolun adı (isteğe bağlı)", tw: "捷徑名稱（選填）", ko: "바로 가기 이름(선택 사항)", uk: "Назва ярлика (необов'язково)", pl: "Nazwa skrótu (opcjonalnie)"),
     ];
     let line = |top: i32| RECT { left: ui::sc(24), top, right: rc.right - ui::sc(24), bottom: top + ui::sc(20) };
     for (pill, label) in l.pills.iter().zip(labels) {
@@ -101,9 +106,9 @@ unsafe fn paint(win: HWND) {
     let (error, hot) = DLG.with_borrow(|d| d.as_ref().map_or((String::new(), 0), |d| (d.error.clone(), d.hot)));
     if !error.is_empty() { ui::text(dc, &error, line(l.pills[2].bottom + ui::sc(6)), ui::error_red(), DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS); }
     SelectObject(dc, f_btn);
-    button(dc, l.browse, t!("Обзор…", "Browse…", ar: "استعراض…", ja: "参照…", pt: "Procurar…", zh: "浏览…", es: "Examinar…", de: "Durchsuchen…", fr: "Parcourir…", tr: "Gözat…", tw: "瀏覽…", ko: "찾아보기…", uk: "Огляд…"), false, hot == BROWSE);
+    button(dc, l.browse, t!("Обзор…", "Browse…", ar: "استعراض…", ja: "参照…", pt: "Procurar…", zh: "浏览…", es: "Examinar…", de: "Durchsuchen…", fr: "Parcourir…", tr: "Gözat…", tw: "瀏覽…", ko: "찾아보기…", uk: "Огляд…", pl: "Przeglądaj…"), false, hot == BROWSE);
     button(dc, l.cancel, cancel_label(), false, hot == CANCEL);
-    button(dc, l.create, t!("Создать", "Create", ar: "إنشاء", ja: "作成", pt: "Criar", zh: "创建", es: "Crear", de: "Erstellen", fr: "Créer", tr: "Oluştur", tw: "建立", ko: "만들기", uk: "Створити"), true, hot == CREATE);
+    button(dc, l.create, t!("Создать", "Create", ar: "إنشاء", ja: "作成", pt: "Criar", zh: "创建", es: "Crear", de: "Erstellen", fr: "Créer", tr: "Oluştur", tw: "建立", ko: "만들기", uk: "Створити", pl: "Utwórz"), true, hot == CREATE);
     SelectObject(dc, old);
     DeleteObject(f_lbl as _);
     DeleteObject(f_btn as _);
@@ -125,7 +130,7 @@ unsafe fn submit() {
     let Some((win, edits, dir)) = DLG.with_borrow(|d| d.as_ref().filter(|d| !d.busy).map(|d| (d.win, d.edits, d.dir.clone()))) else { return };
     let [target, args, name] = edits.map(|e| text_of(e));
     let Some((target, more)) = parse_target(&target) else {
-        return fail(win, t!("Введите полный путь к файлу или папке", "Enter the full path of a file or folder", ar: "أدخل المسار الكامل لملف أو مجلد", ja: "ファイルまたはフォルダーの完全なパスを入力してください", pt: "Insira o caminho completo de um arquivo ou pasta", zh: "请输入文件或文件夹的完整路径", es: "Escribe la ruta completa de un archivo o una carpeta", de: "Geben Sie den vollständigen Pfad einer Datei oder eines Ordners ein", fr: "Entrez le chemin complet d’un fichier ou d’un dossier", tr: "Bir dosyanın veya klasörün tam yolunu girin", tw: "請輸入檔案或資料夾的完整路徑", ko: "파일 또는 폴더의 전체 경로를 입력하세요", uk: "Введіть повний шлях до файлу або папки").into());
+        return fail(win, t!("Введите полный путь к файлу или папке", "Enter the full path of a file or folder", ar: "أدخل المسار الكامل لملف أو مجلد", ja: "ファイルまたはフォルダーの完全なパスを入力してください", pt: "Insira o caminho completo de um arquivo ou pasta", zh: "请输入文件或文件夹的完整路径", es: "Escribe la ruta completa de un archivo o una carpeta", de: "Geben Sie den vollständigen Pfad einer Datei oder eines Ordners ein", fr: "Entrez le chemin complet d’un fichier ou d’un dossier", tr: "Bir dosyanın veya klasörün tam yolunu girin", tw: "請輸入檔案或資料夾的完整路徑", ko: "파일 또는 폴더의 전체 경로를 입력하세요", uk: "Введіть повний шлях до файлу або папки", pl: "Podaj pełną ścieżkę pliku lub folderu").into());
     };
     let Some(name) = clean_name(&name).map(str::to_string) else { return warn(win, bad_name_text()) };
     let args = format!("{more} {}", args.trim()).trim().to_string();
@@ -139,7 +144,7 @@ unsafe fn submit() {
 
 /// "Browse…": a file. The name follows it while it is empty.
 unsafe fn browse(win: HWND) {
-    let label = t!("Все файлы", "All files", ar: "كل الملفات", ja: "すべてのファイル", pt: "Todos os arquivos", zh: "所有文件", es: "Todos los archivos", de: "Alle Dateien", fr: "Tous les fichiers", tr: "Tüm dosyalar", tw: "所有檔案", ko: "모든 파일", uk: "Усі файли");
+    let label = t!("Все файлы", "All files", ar: "كل الملفات", ja: "すべてのファイル", pt: "Todos os arquivos", zh: "所有文件", es: "Todos los archivos", de: "Alle Dateien", fr: "Tous les fichiers", tr: "Tüm dosyalar", tw: "所有檔案", ko: "모든 파일", uk: "Усі файли", pl: "Wszystkie pliki");
     let Some(path) = winrust_picker::choose(win, &format!("{label}|*.*|"), || openwith::native_file(win, label, "*.*", title())) else { return };
     let Some([target, _, name]) = DLG.with_borrow(|d| d.as_ref().map(|d| d.edits)) else { return };
     SetWindowTextW(target, w(&path.to_string_lossy()).as_ptr());
@@ -152,8 +157,7 @@ fn close() { DLG.with_borrow_mut(|d| if let Some(d) = d { d.done = true; }); }
 unsafe extern "system" fn proc(win: HWND, msg: u32, wp: usize, lp: isize) -> LRESULT {
     let hit = || {
         let (x, y) = (lp as i16 as i32, (lp >> 16) as i16 as i32);
-        let (rc, inside) = (client(win), |r: &RECT| x >= r.left && x < r.right && y >= r.top && y < r.bottom);
-        let l = lay(rc.right, rc.bottom);
+        let (l, inside) = (lay_of(win), |r: &RECT| x >= r.left && x < r.right && y >= r.top && y < r.bottom);
         [(l.cancel, CANCEL), (l.create, CREATE), (l.browse, BROWSE)].iter().find(|(r, _)| inside(r)).map_or(0, |b| b.1)
     };
     let hover = |now: usize, tracking: bool| {
@@ -162,8 +166,13 @@ unsafe extern "system" fn proc(win: HWND, msg: u32, wp: usize, lp: isize) -> LRE
         was.is_some_and(|w| w.1)
     };
     match msg {
-        WM_PAINT => { paint(win); 0 }
+        WM_PAINT => { ui::at_dpi_of(win, || paint(win)); 0 }
         WM_ERASEBKGND => 1,
+        WM_DPICHANGED => {
+            ui::take_dpi_rect(win, lp);
+            if let Some(edits) = DLG.with_borrow(|d| d.as_ref().map(|d| d.edits)) { ui::fit_pills(win, edits, lay_of(win).pills); }
+            0
+        }
         WM_CTLCOLOREDIT => {
             SetTextColor(wp as HDC, ui::pal().text);
             SetBkColor(wp as HDC, ui::pill());
@@ -206,7 +215,7 @@ unsafe extern "system" fn proc(win: HWND, msg: u32, wp: usize, lp: isize) -> LRE
     }
 }
 
-fn title() -> &'static str { t!("Новый ярлык", "New shortcut", ar: "اختصار جديد", ja: "新しいショートカット", pt: "Novo atalho", zh: "新建快捷方式", es: "Nuevo acceso directo", de: "Neue Verknüpfung", fr: "Nouveau raccourci", tr: "Yeni kısayol", tw: "新增捷徑", ko: "새 바로 가기", uk: "Новий ярлик") }
+fn title() -> &'static str { t!("Новый ярлык", "New shortcut", ar: "اختصار جديد", ja: "新しいショートカット", pt: "Novo atalho", zh: "新建快捷方式", es: "Nuevo acceso directo", de: "Neue Verknüpfung", fr: "Nouveau raccourci", tr: "Yeni kısayol", tw: "新增捷徑", ko: "새 바로 가기", uk: "Новий ярлик", pl: "Nowy skrót") }
 
 /// Asks for a new shortcut in `dir` and makes it. Modal: `h` is disabled meanwhile. Returns the file made, None when cancelled.
 pub(super) unsafe fn ask(h: HWND, dir: &Path) -> Option<PathBuf> {
@@ -221,16 +230,12 @@ pub(super) unsafe fn ask(h: HWND, dir: &Path) -> Option<PathBuf> {
     let (x, y) = appchooser::centred(owner, ww, wh);
     let win = CreateWindowExW(ex, class.as_ptr(), w(title()).as_ptr(), style, x, y, ww, wh, owner, ptr::null_mut(), inst, ptr::null());
     if win.is_null() { return None; }
-    let (font, rc) = (ui::font(14, 400, ui::ui_face()), client(win));
-    let mut id = ID_EDIT;
-    let edits = lay(rc.right, rc.bottom).pills.map(|p| {
-        let (dx, dy) = (ui::sc(10), ui::sc(5));
-        let e = CreateWindowExW(0, w("EDIT").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL as u32, p.left + dx, p.top + dy, p.right - p.left - 2 * dx, p.bottom - p.top - 2 * dy, win, id as _, inst, ptr::null());
-        SendMessageW(e, WM_SETFONT, font as usize, 1);
+    let edits = [ID_EDIT, ID_EDIT + 1, ID_EDIT + 2].map(|id| {
+        let e = CreateWindowExW(0, w("EDIT").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL as u32, 0, 0, 0, 0, win, id as _, inst, ptr::null());
         SetWindowSubclass(e, Some(dlg_edit_proc), id, 0);
-        id += 1;
         e
     });
+    ui::fit_pills(win, edits, lay_of(win).pills);
     DLG.set(Some(Dlg { win, edits, dir: dir.to_path_buf(), error: String::new(), busy: false, done: false, made: None, hot: 0, tracking: false, brush: CreateSolidBrush(ui::pill()) }));
     ui::dark_title(win);
     if !owner.is_null() { EnableWindow(owner, 0); }
@@ -246,7 +251,6 @@ pub(super) unsafe fn ask(h: HWND, dir: &Path) -> Option<PathBuf> {
     if !owner.is_null() { EnableWindow(owner, 1); }
     DestroyWindow(win);
     if !owner.is_null() { SetForegroundWindow(owner); }
-    DeleteObject(font as _);
     let d = DLG.take()?;
     DeleteObject(d.brush as _);
     d.made

@@ -11,7 +11,7 @@ pub(super) unsafe fn pointer_in(hwnd: HWND, open: bool) -> Option<(i32, i32)> {
     let mut p: POINT = zeroed();
     GetCursorPos(&mut p);
     let offset = edge_y() - crate::barmon::top();
-    let (shown, tall) = ST.with_borrow(|s| (s.shown, s.h >= 16.0));
+    let (shown, tall) = ST.with_borrow(|s| (s.shown, s.h >= 12.0));
     let mut result = None;
     screens::each(hwnd, |surface, area| {
         let edge = area[1] + offset;
@@ -24,7 +24,7 @@ pub(super) unsafe fn pointer_in(hwnd: HWND, open: bool) -> Option<(i32, i32)> {
             }
         } else {
             let cx = area[0] + (area[2] - area[0]) / 2;
-            if (p.x - cx).abs() <= sc(28) && p.y >= edge && p.y < edge + sc(3).max(2) {
+            if (p.x - cx).abs() <= sc(70) && p.y >= edge && p.y < edge + sc(6).max(4) {
                 result = Some((-1, -1));
             }
         }
@@ -32,35 +32,19 @@ pub(super) unsafe fn pointer_in(hwnd: HWND, open: bool) -> Option<(i32, i32)> {
     result
 }
 
-/// Clicks go through the island (on) or reach it (off).
-pub(super) unsafe fn set_through(h: HWND, on: bool) {
-    if ST.with_borrow_mut(|s| std::mem::replace(&mut s.through, on)) != on {
-        screens::each(h, |h, _| {
-            let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
-            SetWindowLongW(h, GWL_EXSTYLE, (if on { ex | WS_EX_TRANSPARENT } else { ex & !WS_EX_TRANSPARENT }) as i32);
-        });
-    }
-}
-
-/// The sound goes to the next output in the list (with two of them: to the other one).
-pub(super) fn next_output() {
-    let d = winrust_common::audio::devices(false);
-    if d.len() > 1 {
-        let cur = d.iter().position(|x| x.default).unwrap_or(0);
-        winrust_common::audio::set_default(&d[(cur + 1) % d.len()].id);
-    }
-}
-
 /// The button of the open island at this window point.
 pub(super) unsafe fn button_at(x: i32, y: i32) -> Option<(RECT, Btn)> {
     if let Some(found) = card::button_at(x, y) {
         return found;
     }
-    let (w, hh, timer) = ST.with_borrow(|s| (sc(s.w as i32), sc(s.h as i32), s.timer_end != 0));
-    if !has_controls(hh) {
+    let (w, hh, timer) = ST.with_borrow(|s| (sc(s.w.round() as i32), sc(s.h.round() as i32), s.timer_end != 0));
+    let zoom = if winrust_common::style::caelestia() { 1.0 } else { island_scale() };
+    if !has_controls(hh, zoom) {
         return None;
     }
-    buttons(w, hh, media().is_some(), timer, DATE_W.get()).into_iter().find(|(r, _)| hit(r, x, y))
+    let has_media = media().is_some();
+    let mods = !has_media && crate::widgets::has_mod_lines();
+    buttons(w, hh, has_media, timer, DATE_W.get(), mods, zoom).into_iter().find(|(r, _)| hit(r, x, y))
 }
 
 pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -127,12 +111,23 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 } else {
                     over.is_some() && !s.block && !pressed && t.saturating_sub(s.enter) >= dwell_ms()
                 };
-                let c = s.hover != hover || s.hot != hot;
+                let mut c = s.hover != hover || s.hot != hot;
                 (s.hover, s.hot) = (hover, hot);
                 if asking {
-                    (s.hover, s.pinned) = (false, false); // the card is all there is until it is answered
+                    (s.hover, s.pinned, s.hot, s.fg, s.fg_set) = (false, false, None, null_mut(), false); // the card is all there is until it is answered
+                } else if s.hover || s.pinned {
+                    let fg = GetForegroundWindow();
+                    if !s.fg_set {
+                        (s.fg, s.fg_set) = (fg, true); // remember which app the open island belongs to
+                    } else if foreground_switched(s.fg as isize, fg as isize) {
+                        // the user went to another window or app: fold back and wait for the pointer to leave the strip
+                        (s.hover, s.pinned, s.hot, s.block, s.fg, s.fg_set) = (false, false, None, true, null_mut(), false);
+                        c = true;
+                    }
+                } else {
+                    (s.fg, s.fg_set) = (null_mut(), false);
                 }
-                (c, over.is_some() && !hover && !s.block, s.hover || s.pinned || asking)
+                (c, over.is_some() && !s.hover && !s.block, s.hover || s.pinned || asking)
             });
             set_through(h, !open);
             if ST.with_borrow(|s| t.saturating_sub(s.last_watch) >= 80) {
@@ -226,6 +221,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 Some((_, Btn::Play)) => crate::quick::media(1),
                 Some((_, Btn::Next)) => crate::quick::media(2),
                 Some((r, Btn::Seek)) => crate::quick::seek(((x - r.left) as f32 / (r.right - r.left).max(1) as f32).clamp(0.0, 1.0)),
+                Some((r, Btn::Level)) => crate::status::set_volume(super::dashboard::level_at(&r, y)),
                 Some((_, Btn::Mute)) => {
                     toggle_mute();
                     ST.with_borrow_mut(|s| s.vol = None); // its own doing: nothing to announce

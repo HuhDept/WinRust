@@ -10,6 +10,7 @@ pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
         InvalidateRect(hw, null(), 0);
     }
     let pt = ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
+    if super::wnd::click_upload_menu(hw, pt) { return 0; }
     let (in_top, top_hit) = ST.with_borrow(|slot| {
         slot.as_ref().map_or((false, None), |s| {
             let tb = current_top_bar(s);
@@ -137,12 +138,12 @@ pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
             }
             return;
         }
-        if s.sel.is_some() && !s.strokes.is_empty() {
+        if s.sel.is_some() && (!s.strokes.is_empty() || !s.undone.is_empty()) {
             s.drag = Some(DragKind::PendingNew(pt.0, pt.1));
             need_capture = true;
             return;
         }
-        s.drag = Some(DragKind::New(pt.0, pt.1));
+        s.drag = Some(DragKind::New(pt.0, pt.1, None));
         s.sel = Some(Rect::from_corners(pt, pt));
         s.sel_bar_at = None;
         s.strokes.clear();
@@ -173,21 +174,19 @@ pub(super) unsafe fn on_mouse_move(hw: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT 
             changed = true;
             return;
         }
-        if let Some(drag) = s.drag {
+        if let Some(drag) = &s.drag {
             if wp & 1 != 0 {
-                match drag {
+                match *drag {
                     DragKind::PendingNew(ax, ay) => {
-                        if (clamped.0 - ax).abs().max((clamped.1 - ay).abs()) < (DRAG_THRESHOLD_PX as f32 * s.scale).round() as i32 {
-                            return;
-                        }
-                        s.drag = Some(DragKind::New(ax, ay));
-                        s.sel = Some(Rect::from_corners((ax, ay), clamped));
+                        let r = Rect::from_corners((ax, ay), clamped);
+                        if !drag::replaces(r, s.scale) { return; }
+                        let previous = drag::Previous { sel: s.sel, tool: s.tool.take(),
+                            strokes: std::mem::take(&mut s.strokes), undone: std::mem::take(&mut s.undone) };
+                        s.drag = Some(DragKind::New(ax, ay, Some(previous)));
+                        s.sel = Some(r);
                         s.sel_bar_at = None;
-                        s.strokes.clear();
-                        s.undone.clear();
-                        s.tool = None;
                     }
-                    DragKind::New(ax, ay) => s.sel = Some(Rect::from_corners((ax, ay), clamped)),
+                    DragKind::New(ax, ay, _) => s.sel = Some(Rect::from_corners((ax, ay), clamped)),
                     DragKind::Resize { handle, orig } => {
                         s.sel = Some(ui::apply_resize(orig, handle, clamped, bounds));
                         cursor = handle_cursor(handle);
@@ -204,15 +203,18 @@ pub(super) unsafe fn on_mouse_move(hw: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT 
         }
         let tb = current_top_bar(s);
         let in_top = tb.bar.contains(pt);
-        let ht = if in_top { ui::hit_top_bar(&tb, pt) } else { None };
+        let up_menu = current_upload_menu(s);
+        let in_up_menu = up_menu.as_ref().is_some_and(|m| m.menu.contains(pt));
+        let ht = if in_top && !in_up_menu { ui::hit_top_bar(&tb, pt) } else { None };
         let (in_sel, hs) = current_sel_bar(s).map_or((false, None), |sb| {
-            let inside = sb.bar.contains(pt);
+            let inside = sb.bar.contains(pt) && !in_up_menu;
             (inside, if inside { ui::hit_sel_bar(&sb, pt) } else { None })
         });
-        let (in_menu, hm) = menu::current(s).map_or((false, None), |m| (m.rect.contains(pt), m.hit(pt)));
-        let hi = ink::palette(s).and_then(|p| p.hit(pt));
-        let over_ui = in_top || in_sel || in_menu || hi.is_some();
-        if ht.is_some() || hs.is_some() || hm.is_some() || hi.is_some() {
+        let (in_menu, hm) = menu::current(s).filter(|_| !in_up_menu).map_or((false, None), |m| (m.rect.contains(pt), m.hit(pt)));
+        let hi = if in_up_menu { None } else { ink::palette(s).and_then(|p| p.hit(pt)) };
+        let he = if in_up_menu { up_menu.as_ref().and_then(|m| ui::hit_upload_menu(m, pt)) } else { None };
+        let over_ui = in_top || in_sel || in_menu || in_up_menu || hi.is_some();
+        if ht.is_some() || hs.is_some() || hm.is_some() || hi.is_some() || he.is_some() {
             cursor = IDC_HAND;
         } else if over_ui {
             cursor = IDC_ARROW;
@@ -227,11 +229,12 @@ pub(super) unsafe fn on_mouse_move(hw: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT 
             }
         }
         s.cursor = cursor;
-        if ht != s.hover_top || hs != s.hover_sel || hm != s.hover_menu || hi != s.hover_ink {
+        if ht != s.hover_top || hs != s.hover_sel || hm != s.hover_menu || hi != s.hover_ink || he != s.hover_expiry {
             s.hover_top = ht;
             s.hover_sel = hs;
             s.hover_menu = hm;
             s.hover_ink = hi;
+            s.hover_expiry = he;
             changed = true;
         }
         if s.mode == Mode::Window && s.sel.is_none() {
@@ -273,8 +276,10 @@ pub(super) unsafe fn on_lbutton_up(hw: HWND) -> LRESULT {
         }
         if let Some(drag) = s.drag.take() {
             if matches!(drag, DragKind::PendingNew(..)) { return; }
-            if s.sel.is_some_and(|r| r.w() < 12 || r.h() < 12) {
-                s.sel = None;
+            if s.sel.is_some_and(|r| !drag::valid(r)) {
+                if let DragKind::New(_, _, Some(prev)) = drag {
+                    (s.sel, s.tool, s.strokes, s.undone) = (prev.sel, prev.tool, prev.strokes, prev.undone);
+                } else { s.sel = None; }
                 s.sel_bar_at = None;
             } else if s.sel.is_some() {
                 if matches!(drag, DragKind::New(..)) && auto_copy_on(s.video) {

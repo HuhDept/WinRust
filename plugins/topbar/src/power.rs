@@ -12,7 +12,7 @@ mod paint;
 pub(crate) use actions::{power_keys, power_name, hibernate_glyph, power_shown, set_power_shown, power_confirm, power_question, power_verb, power_cancel, ask_power, power_click, restart_menu, sleep_menu, start_power, start_power_shown, visible_start_power, toggle_power_bit, has_other_accounts, switch_user};
 pub(crate) use close::{close_bar};
 pub(crate) use dialog::{Button, ask_choice, confirm};
-pub(crate) use paint::{paint_power, symbol_font, tools_keys, lead_icon, lead_keys, paint_lead, search_field, search_slots, SEARCH_GLYPH};
+pub(crate) use paint::{paint_power, tools_keys, lead_icon, lead_keys, paint_lead, search_field, search_slots, SEARCH_GLYPH};
 #[cfg(test)]
 use actions::{pill_keys};
 #[cfg(test)]
@@ -40,6 +40,7 @@ mod tests {
         }
         let set = |k: Opt, v| opt_vals()[k as usize].store(v, Relaxed);
         set(Opt::RecycleBin, 1);
+        set(Opt::AppIconPx, 24); // the "Use Icons" size below starts from it; Auto would take this PC's bar size
         set(Opt::NavigationIconPx, 24);
         set(Opt::TrayIconPx, 22);
         let client = RECT { left: 0, top: 0, right: 512, bottom: 56 };
@@ -77,21 +78,26 @@ mod tests {
                     span(cell(l.power.0 + 3, 26))]
             };
             let auto = draw(0);
-            let fixed = draw(24);
+            let small = draw(16);
+            let large = draw(32);
             let reset = draw(0);
             SelectObject(dc, prev);
             SelectObject(dc, old);
             DeleteObject(bitmap);
             DeleteDC(dc);
-            eprintln!("gear/search/task view/recycle bin/power: {auto:?} -> {fixed:?}, tray: {tray:?}");
+            eprintln!("gear/search/task view/recycle bin/power: {small:?} <= {auto:?} < {large:?}, tray: {tray:?}");
             assert_eq!(auto, reset);
-            assert!(fixed.into_iter().zip(auto).all(|(new, old)| new > old));
+            // "Use Icons" is proportional to the Icons percentage (16..24 logical px), so it stays
+            // between the smallest and largest fixed choices whatever the machine's Icons setting is.
+            assert!(auto.into_iter().zip(small).all(|(a, s)| a >= s));
+            assert!(large.into_iter().zip(auto).all(|(l, a)| l >= a));
+            assert!(large[1] > auto[1] && large[2] > auto[2]); // Search and Task View cells fit a 32 px glyph; the power cell clamps
             assert_eq!(tray, [22, 22]);
 
             // Network, volume and battery stand next to the tray icons and have their size, whatever "Icons" says.
-            assert_eq!(status_sc(16), 22);
+            assert_eq!(tray_grid::glyph_px_for_dpi(display_scale(), tray_grid::metrics().icon), 22);
             set(Opt::TrayIconPx, 0);
-            assert_eq!(status_sc(16), 16);
+            assert_eq!(tray_grid::glyph_px_for_dpi(display_scale(), tray_grid::metrics().icon), 16);
             set(Opt::TrayIconPx, 22);
 
             // The flyout has its own scale (1 here), independently of a 150% bar.

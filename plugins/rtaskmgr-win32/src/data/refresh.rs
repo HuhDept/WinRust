@@ -52,6 +52,7 @@ impl Data {
         for g in self.gpus.iter_mut() {
             g.temp = slow.temps.get(&g.adapter.luid).copied();
         }
+        self.disk_temps = slow.disk_temps.unwrap_or_else(|| std::mem::take(&mut self.disk_temps));
         if let Some(topo) = slow.storage {
             self.disk_formatted = topo.formatted_by_disk;
             for d in &mut self.disks {
@@ -255,7 +256,7 @@ impl Data {
 }
 
 fn system_user() -> &'static str {
-    t!("СИСТЕМА", "SYSTEM", ar: "SYSTEM", ja: "SYSTEM", pt: "SYSTEM", zh: "SYSTEM", es: "SYSTEM", tw: "SYSTEM", uk: "СИСТЕМА", de: "SYSTEM")
+    t!("СИСТЕМА", "SYSTEM", ar: "SYSTEM", ja: "SYSTEM", pt: "SYSTEM", zh: "SYSTEM", es: "SYSTEM", tw: "SYSTEM", uk: "СИСТЕМА", de: "SYSTEM", pl: "SYSTEM")
 }
 
 fn process_titles(fresh: Option<HashMap<u32, String>>, old: impl Iterator<Item = (u32, Option<String>)>) -> HashMap<u32, String> {
@@ -372,7 +373,7 @@ mod tests {
         let topo = hw::StorageTopology {
             formatted_by_disk: HashMap::from([(0, 4000u64 << 30), (1, 2000u64 << 30)]),
             pools: vec![hw::PoolTopology {
-                disk_number: Some(3),
+                layout: None, disk_number: Some(3),
                 model: "StableBit DrivePool".into(),
                 letters: "H:".into(),
                 capacity: 6000u64 << 30,

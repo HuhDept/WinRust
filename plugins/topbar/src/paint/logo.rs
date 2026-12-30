@@ -9,6 +9,7 @@ pub(crate) enum StartLogoStyle {
     FollowTheme = 0,
     Win10 = 1,
     Win11 = 2,
+    Custom = 3,
 }
 
 impl StartLogoStyle {
@@ -16,6 +17,7 @@ impl StartLogoStyle {
         match v {
             1 => Self::Win10,
             2 => Self::Win11,
+            3 => Self::Custom,
             _ => Self::FollowTheme,
         }
     }
@@ -25,7 +27,8 @@ impl StartLogoStyle {
         match self {
             Self::FollowTheme => Self::Win10,
             Self::Win10 => Self::Win11,
-            Self::Win11 => Self::FollowTheme,
+            Self::Win11 => Self::Custom,
+            Self::Custom => Self::FollowTheme,
         }
     }
 }
@@ -36,6 +39,7 @@ pub(crate) enum ResolvedStartLogo {
     Win7Orb,
     Win10,
     Win11,
+    Custom,
 }
 
 pub(crate) fn resolve_start_logo(opt_val: u32, is_win7: bool) -> ResolvedStartLogo {
@@ -43,6 +47,7 @@ pub(crate) fn resolve_start_logo(opt_val: u32, is_win7: bool) -> ResolvedStartLo
         StartLogoStyle::FollowTheme => if is_win7 { ResolvedStartLogo::Win7Orb } else { ResolvedStartLogo::Win11 },
         StartLogoStyle::Win10 => ResolvedStartLogo::Win10,
         StartLogoStyle::Win11 => ResolvedStartLogo::Win11,
+        StartLogoStyle::Custom => ResolvedStartLogo::Custom,
     }
 }
 
@@ -77,25 +82,37 @@ pub(crate) fn win10_side(slot: i32, nav_px: Option<i32>, scale: f32, hover: f32,
     (base * (1.0 + 0.08 * hover) * (1.0 - 0.10 * press)).clamp(min_side, max_side)
 }
 
+/// The Start logo follows only a fixed button size; "Use Icons" keeps its own scale.
 /// Use the same scaled size on each bar without changing hit targets.
 pub(crate) fn navigation_px(r: RECT) -> Option<i32> {
     app_icon::navigation_px(opt(Opt::NavigationIconPx), display_scale(), (r.right - r.left).min(r.bottom - r.top))
 }
 
+/// The size of glyph buttons on this bar: "Use Icons" follows the Icons percentage of the app icon size (#3763).
+pub(crate) fn glyph_px(r: RECT) -> Option<i32> {
+    let icons = i18n::style::icon_size();
+    let app = app_icon::logical(i18n::style::bar_size(), icons, opt(Opt::AppIconPx));
+    app_icon::glyph_px(opt(Opt::NavigationIconPx), app, icons, display_scale(), (r.right - r.left).min(r.bottom - r.top))
+}
+
+unsafe fn win7_orb_logo(dc: HDC, r: RECT, hover: f32, press: f32) {
+    if win7_aero() {
+        // the round glass orb under the logo, brighter on hover
+        let d = (r.bottom - r.top).min(r.right - r.left) as f32 * 0.94;
+        let (x, y) = ((r.left + r.right) as f32 / 2.0 - d / 2.0, (r.top + r.bottom) as f32 / 2.0 - d / 2.0);
+        crate::mac::fill_round(dc, x, y, d, d, d / 2.0, mix(rgb(24, 92, 168), pal().accent, 0.5 * hover), 1.0);
+        crate::mac::fill_round(dc, x + d * 0.15, y + d * 0.05, d * 0.7, d * 0.42, d * 0.21, rgb(255, 255, 255), 0.25 + 0.15 * hover);
+    }
+    win10_logo(dc, r, hover, press, true);
+}
+
 pub(crate) unsafe fn start_logo(dc: HDC, r: RECT, hover: f32, press: f32) {
     match resolve_start_logo(opt(Opt::StartLogo), win7()) {
-        ResolvedStartLogo::Win7Orb => {
-            if win7_aero() {
-                // the round glass orb under the logo, brighter on hover
-                let d = (r.bottom - r.top).min(r.right - r.left) as f32 * 0.94;
-                let (x, y) = ((r.left + r.right) as f32 / 2.0 - d / 2.0, (r.top + r.bottom) as f32 / 2.0 - d / 2.0);
-                crate::mac::fill_round(dc, x, y, d, d, d / 2.0, mix(rgb(24, 92, 168), pal().accent, 0.5 * hover), 1.0);
-                crate::mac::fill_round(dc, x + d * 0.15, y + d * 0.05, d * 0.7, d * 0.42, d * 0.21, rgb(255, 255, 255), 0.25 + 0.15 * hover);
-            }
-            win10_logo(dc, r, hover, press, true);
-        }
+        ResolvedStartLogo::Custom if start_icon::draw(dc, r, hover, press) => {}
+        ResolvedStartLogo::Custom if win7() => win7_orb_logo(dc, r, hover, press),
+        ResolvedStartLogo::Custom | ResolvedStartLogo::Win11 => win11_logo(dc, r, hover, press),
+        ResolvedStartLogo::Win7Orb => win7_orb_logo(dc, r, hover, press),
         ResolvedStartLogo::Win10 => win10_logo(dc, r, hover, press, false),
-        ResolvedStartLogo::Win11 => win11_logo(dc, r, hover, press),
     }
 }
 
@@ -122,7 +139,7 @@ unsafe fn win10_logo(dc: HDC, r: RECT, hover: f32, press: f32, in_orb: bool) {
     let slot = (r.right - r.left).min(r.bottom - r.top);
     let (cx, cy) = ((r.left + r.right) as f32 / 2.0, (r.top + r.bottom) as f32 / 2.0);
     let side = win10_side(slot, navigation_px(r), display_scale(), hover, press, in_orb);
-    let col = mix(p.text, p.accent, (0.55 * hover).min(1.0));
+    let col = mix(icon_ink(), p.accent, (0.55 * hover).min(1.0));
     let (x0, x1) = (cx - side / 2.0, cx + side / 2.0);
     let (tl, bl) = (cy - side * 0.42, cy + side * 0.42);
     let (tr, br) = (cy - side * 0.50, cy + side * 0.50);
@@ -182,7 +199,9 @@ mod tests {
         assert_eq!(resolve_start_logo(1, false), ResolvedStartLogo::Win10);
         assert_eq!(resolve_start_logo(2, true), ResolvedStartLogo::Win11);
         assert_eq!(resolve_start_logo(2, false), ResolvedStartLogo::Win11);
-        for bad in [3, 99, u32::MAX] {
+        assert_eq!(resolve_start_logo(3, true), ResolvedStartLogo::Custom);
+        assert_eq!(resolve_start_logo(3, false), ResolvedStartLogo::Custom);
+        for bad in [4, 99, u32::MAX] {
             assert_eq!(resolve_start_logo(bad, true), ResolvedStartLogo::Win7Orb);
             assert_eq!(resolve_start_logo(bad, false), ResolvedStartLogo::Win11);
         }
@@ -198,7 +217,10 @@ mod tests {
         let s2 = s1.next();
         assert_eq!(s2, StartLogoStyle::Win11);
         assert_eq!(s2 as u32, 2);
-        assert_eq!(s2.next(), StartLogoStyle::FollowTheme);
+        let s3 = s2.next();
+        assert_eq!(s3, StartLogoStyle::Custom);
+        assert_eq!(s3 as u32, 3);
+        assert_eq!(s3.next(), StartLogoStyle::FollowTheme);
         assert_eq!(StartLogoStyle::from_opt(42), StartLogoStyle::FollowTheme);
     }
 
@@ -229,6 +251,18 @@ mod tests {
         }
         let (tmin, gmin) = win11_metrics(2, None, 1.0, 0.0, 0.0);
         assert_eq!((tmin, gmin), (1, 1));
+    }
+
+    #[test]
+    fn start_logo_keeps_its_own_auto_size_when_button_icons_use_icons() {
+        // "Use Icons" (0) keeps None on the Start path, without reading the user's AppData setting.
+        let auto = app_icon::navigation_px(0, 1.0, 48);
+        assert_eq!(auto, None);
+        let (t, gap) = win11_metrics(40, auto, 1.0, 0.0, 0.0);
+        assert_eq!((2 * t + gap, gap), (21, 1));
+        let (t150, gap150) = win11_metrics(60, app_icon::navigation_px(0, 1.5, 72), 1.5, 0.0, 0.0);
+        assert_eq!((2 * t150 + gap150, gap150), (31, 1)); // 150% scale with 60% Icons stays 31 px
+        assert!((win10_side(40, auto, 1.0, 0.0, 0.0, false) - 19.2).abs() < 0.01);
     }
 
     #[test]

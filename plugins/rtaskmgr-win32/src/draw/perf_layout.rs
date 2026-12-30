@@ -92,6 +92,7 @@ pub(super) fn mem_dimm_facts(mh: &crate::hw::MemHw) -> Option<(&'static str, Opt
 pub fn perf_metrics(d: &Data, kind: PerfKind) -> PerfMetrics {
     let kinds = perf_kinds(d);
     let active = if kinds.contains(&kind) { kind } else { PerfKind::Cpu };
+    let disk_stats = |i: usize| 4 + usize::from(d.disk_temps.contains_key(&d.disks[i].number)); // the temperature, if it has one
     match active {
         PerfKind::Cpu => {
             let layout = if d.cfg.cpu_graph == 1 && !d.series.cores.is_empty() { GLayout::Tiles } else { GLayout::Single };
@@ -103,9 +104,9 @@ pub fn perf_metrics(d: &Data, kind: PerfKind) -> PerfMetrics {
             });
             PerfMetrics { layout: GLayout::Single, has_composition: true, stats_count: 6, stat_cols: 2, facts_count }
         }
-        PerfKind::Disk(_) => PerfMetrics { layout: GLayout::Stack, has_composition: false, stats_count: 4, stat_cols: 2, facts_count: 5 },
-        PerfKind::Pool(p) => PerfMetrics { layout: GLayout::Stack, has_composition: false, stats_count: 4, stat_cols: 2, facts_count: 5 + super::perf_disk::pool_member_count(d, p) },
-        PerfKind::PoolMember(_, _) => PerfMetrics { layout: GLayout::Stack, has_composition: false, stats_count: 4, stat_cols: 2, facts_count: 6 },
+        PerfKind::Disk(i) => PerfMetrics { layout: GLayout::Stack, has_composition: false, stats_count: disk_stats(i), stat_cols: 2, facts_count: 5 },
+        PerfKind::Pool(p) => PerfMetrics { layout: GLayout::Stack, has_composition: false, stats_count: 4, stat_cols: 2, facts_count: 4 + usize::from(d.pools.get(p).is_none_or(|pool| pool.layout.is_none())) + super::perf_disk::pool_member_count(d, p) },
+        PerfKind::PoolMember(_, i) => PerfMetrics { layout: GLayout::Stack, has_composition: false, stats_count: disk_stats(i), stat_cols: 2, facts_count: 6 },
         PerfKind::Nic(_) => PerfMetrics { layout: GLayout::Single, has_composition: false, stats_count: 2, stat_cols: 2, facts_count: 3 },
         PerfKind::Gpu(i) if d.gpus[i].adapter.npu => PerfMetrics { layout: GLayout::Stack, has_composition: false, stats_count: 2, stat_cols: 2, facts_count: 3 },
         PerfKind::Gpu(_) => PerfMetrics { layout: GLayout::Grid, has_composition: false, stats_count: 4, stat_cols: 2, facts_count: 5 },
@@ -117,9 +118,9 @@ pub fn perf_metrics(d: &Data, kind: PerfKind) -> PerfMetrics {
 pub fn graph_span(tick_ms: u32) -> String {
     let secs = (CAP as u64 * tick_ms as u64 / 1000) as u32;
     if secs >= 120 && secs.is_multiple_of(60) {
-        tf!("{} минуты", "{} minutes", ar: "{} دقيقة", ja: "{} 分", pt: "{} minutos", zh: "{} 分钟", es: "{} minutos", de: "{} Minuten", fr: "{} minutes", tr: "{} dakika", tw: "{} 分鐘", uk: "{} хвилин", secs / 60)
+        tf!("{} минуты", "{} minutes", ar: "{} دقيقة", ja: "{} 分", pt: "{} minutos", zh: "{} 分钟", es: "{} minutos", de: "{} Minuten", fr: "{} minutes", tr: "{} dakika", tw: "{} 分鐘", uk: "{} хвилин", pl: "{} min", secs / 60)
     } else {
-        tf!("{} секунд", "{} seconds", ar: "{} ثانية", ja: "{} 秒", pt: "{} segundos", zh: "{} 秒", es: "{} segundos", de: "{} Sekunden", fr: "{} secondes", tr: "{} saniye", tw: "{} 秒", uk: "{} секунд", secs)
+        tf!("{} секунд", "{} seconds", ar: "{} ثانية", ja: "{} 秒", pt: "{} segundos", zh: "{} 秒", es: "{} segundos", de: "{} Sekunden", fr: "{} secondes", tr: "{} saniye", tw: "{} 秒", uk: "{} секунд", pl: "{} s", secs)
     }
 }
 

@@ -19,7 +19,7 @@ pub const fn rgb(r: u8, g: u8, b: u8) -> u32 {
 }
 
 /// In the order of `ALL`. Neutral, low-contrast surfaces and one restrained accent (the look of macOS / modern fintech apps).
-pub const PALS: [Pal; 14] = [
+pub const PALS: [Pal; 15] = [
     // normal: graphite with the Apple system blue
     Pal { bg: rgb(22, 22, 24), line: rgb(46, 46, 50), hover: rgb(36, 36, 40), active: rgb(44, 44, 49), accent: rgb(10, 132, 255), text: rgb(245, 245, 247), dim: rgb(142, 142, 147) },
     // terminal: green on black
@@ -48,6 +48,8 @@ pub const PALS: [Pal; 14] = [
     Pal { bg: rgb(253, 240, 245), line: rgb(243, 205, 220), hover: rgb(249, 226, 236), active: rgb(244, 212, 226), accent: rgb(214, 51, 121), text: rgb(58, 24, 40), dim: rgb(142, 92, 112) },
     // lagoon: deep sea green, a bright turquoise accent, foam-white text
     Pal { bg: rgb(6, 30, 34), line: rgb(24, 74, 80), hover: rgb(12, 48, 54), active: rgb(18, 62, 69), accent: rgb(45, 212, 191), text: rgb(226, 250, 247), dim: rgb(128, 176, 178) },
+    // caelestia: used until the wallpaper's colours are ready
+    Pal { bg: rgb(19, 19, 24), line: rgb(70, 70, 80), hover: rgb(31, 31, 37), active: rgb(42, 41, 48), accent: rgb(190, 194, 255), text: rgb(229, 225, 233), dim: rgb(199, 197, 208) },
 ];
 
 /// Status colours shared by every style (Apple's dark-mode system green, yellow, red).
@@ -56,10 +58,11 @@ pub const WARN: u32 = rgb(255, 214, 10);
 pub const BAD: u32 = rgb(255, 69, 58);
 
 pub fn pal() -> &'static Pal {
+    if let Some(t) = super::atmos::current() { return &t.pal; }
     let base = if style() == Style::Mac && mac_light() { &MAC_LIGHT } else { &PALS[ALL.iter().position(|&s| s == style()).unwrap_or(0)] };
     let Some(o) = custom_colors() else { return base };
     // one leaked copy per (style, overrides): a handful at most, and pal() has to hand out a reference
-    static CACHE: std::sync::Mutex<Vec<(usize, [u32; 7], &'static Pal)>> = std::sync::Mutex::new(Vec::new());
+    static CACHE: std::sync::Mutex<Vec<(usize, [u32; 8], &'static Pal)>> = std::sync::Mutex::new(Vec::new());
     let key = base as *const Pal as usize;
     let mut v = CACHE.lock().unwrap();
     if let Some(e) = v.iter().find(|e| e.0 == key && e.1 == o) {
@@ -72,7 +75,7 @@ pub fn pal() -> &'static Pal {
 
 /// The style's palette with the user's colours on top. Lines, hover and pressed colours that were not set follow the
 /// background and text colours, so changing just the background still gives a consistent bar.
-pub(super) fn custom_pal(base: &Pal, o: [u32; 7]) -> Pal {
+pub(super) fn custom_pal(base: &Pal, o: [u32; 8]) -> Pal {
     let get = |i: usize, d: u32| if o[i] == u32::MAX { d } else { o[i] };
     let bg = get(0, base.bg);
     let text = get(5, base.text);
@@ -93,17 +96,17 @@ pub(super) fn custom_pal(base: &Pal, o: [u32; 7]) -> Pal {
 /// The macOS style's light colours (light glass, dark text).
 pub const MAC_LIGHT: Pal = Pal { bg: rgb(236, 238, 242), line: rgb(204, 206, 212), hover: rgb(224, 226, 231), active: rgb(212, 215, 221), accent: rgb(0, 122, 255), text: rgb(28, 28, 30), dim: rgb(98, 100, 108) };
 
-pub const COLOR_NAMES: [&str; 7] = ["bg", "line", "hover", "active", "accent", "text", "dim"];
+pub const COLOR_NAMES: [&str; 8] = ["bg", "line", "hover", "active", "accent", "text", "dim", "icon"];
 
-static COLORS: Cached<[u32; 7]> = Cached::new("colors.txt", [u32::MAX; 7]); // COLORREF, u32::MAX = the style's own
+static COLORS: Cached<[u32; 8]> = Cached::new("colors.txt", [u32::MAX; 8]); // COLORREF, u32::MAX = the style's own
 
-pub(super) fn read_colors() -> [u32; 7] {
+pub(super) fn read_colors() -> [u32; 8] {
     parse_colors(&read_file("colors.txt").unwrap_or_default())
 }
 
 /// `bg=RRGGBB` pairs, one per line or separated by `;` (colors.txt and the templates); unknown names and junk are skipped.
-pub(super) fn parse_colors(text: &str) -> [u32; 7] {
-    let mut o = [u32::MAX; 7];
+pub(super) fn parse_colors(text: &str) -> [u32; 8] {
+    let mut o = [u32::MAX; 8];
     for l in text.split(['\n', ';']) {
         if let Some((k, v)) = l.split_once('=') {
             if let (Some(i), Ok(v)) = (COLOR_NAMES.iter().position(|n| *n == k.trim()), u32::from_str_radix(v.trim(), 16)) {
@@ -114,17 +117,26 @@ pub(super) fn parse_colors(text: &str) -> [u32; 7] {
     o
 }
 
-pub(super) fn colors_text(c: &[u32; 7], sep: &str) -> String {
+pub(super) fn colors_text(c: &[u32; 8], sep: &str) -> String {
     c.iter().enumerate().filter(|(_, v)| **v != u32::MAX).map(|(i, v)| format!("{}={:02X}{:02X}{:02X}{sep}", COLOR_NAMES[i], v & 255, (v >> 8) & 255, (v >> 16) & 255)).collect()
 }
 
 /// The user's colours (one per `COLOR_NAMES`, u32::MAX = not set), None when none is set. Re-read once a second.
-pub fn custom_colors() -> Option<[u32; 7]> {
-    if own::active().is_some() { return None; } // they were picked for the shared style
+pub fn custom_colors() -> Option<[u32; 8]> {
+    if let Some(own) = own::active() {
+        // colours chosen in Settings were picked for the shared style; the wallpaper's go with Caelestia wherever it is
+        return (own == Style::Caelestia).then(super::scheme::colors).filter(|c| c[0] != u32::MAX);
+    }
     if let Some(look) = windows_looks::active() {
         return look.colors.iter().any(|&v| v != u32::MAX).then_some(look.colors);
     }
-    let c = COLORS.get(|t| parse_colors(t.unwrap_or_default()));
+    let mut c = COLORS.get(|t| parse_colors(t.unwrap_or_default()));
+    if super::caelestia() {
+        // colours chosen in Settings win over the wallpaper's
+        for (mine, wall) in c.iter_mut().zip(super::scheme::colors()) {
+            if *mine == u32::MAX { *mine = wall; }
+        }
+    }
     c.iter().any(|v| *v != u32::MAX).then_some(c)
 }
 
@@ -141,7 +153,7 @@ pub fn set_custom_color(i: usize, c: Option<u32>) {
 
 /// Back to the style's own colours and opacity.
 pub fn try_reset_custom() -> io::Result<()> {
-    save_colors([u32::MAX; 7])?;
+    save_colors([u32::MAX; 8])?;
     try_set_bar_opacity(100)
 }
 
@@ -149,7 +161,7 @@ pub fn reset_custom() {
     let _ = try_reset_custom();
 }
 
-pub(super) fn save_colors(c: [u32; 7]) -> io::Result<()> {
+pub(super) fn save_colors(c: [u32; 8]) -> io::Result<()> {
     let text = colors_text(&c, "\n");
     let f = data_file("colors.txt").ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "ProgramData"))?;
     if !text.is_empty() || f.exists() {
@@ -162,8 +174,14 @@ pub(super) fn save_colors(c: [u32; 7]) -> io::Result<()> {
 }
 
 
+/// The bar's own icons: the text colour unless the user gave them one. A preset has its own colours, as in `pal`.
+pub fn icon_ink() -> u32 {
+    custom_colors().filter(|_| super::atmos::current().is_none()).map(|c| c[7]).filter(|&c| c != u32::MAX).unwrap_or(pal().text)
+}
+
 /// A raised surface (a card, a tile): pure white on the light style, a step up from the background on the dark ones.
 pub fn card() -> u32 {
+    if let Some(t) = super::atmos::current() { return t.surface; }
     if style().light() { rgb(255, 255, 255) } else { mix(pal().bg, pal().text, 0.06) }
 }
 
@@ -191,6 +209,7 @@ pub fn mix(a: u32, b: u32, t: f32) -> u32 {
 /// Does nothing in the other styles. Needs GDI+ started (GdiplusStartup) by the program.
 pub(super) fn invalidate_colors() {
     COLORS.invalidate();
+    super::scheme::invalidate();
 }
 
 #[cfg(test)]

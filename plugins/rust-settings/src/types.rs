@@ -1,6 +1,6 @@
-//! Shared UI row, command, action, prompt, theme, and geometry types for rust-settings.
+//! Shared UI row, command, action, prompt, and geometry types for rust-settings.
 
-use crate::{audio, bright, ext, live, menu, net, overview, power, sidebar, wifi};
+use crate::{audio, bright, ext, live, menu, net, overview, power, sidebar, wifi, wu};
 use windows_sys::Win32::Foundation::RECT;
 
 pub(crate) enum Row {
@@ -32,8 +32,8 @@ pub(crate) enum Row {
     Menu(menu::Entry),
     /// A compact, indented detail line under an expanded right-click menu entry.
     Detail(menu::Detail),
-    /// An optional Windows update (id, title, picked): its switch picks it for "Install selected".
-    Optional(String, String, bool),
+    /// An optional Windows update, or all of them (command, title, picked): its switch picks it for "Install selected".
+    Optional(Cmd, String, bool),
     /// One row of the style gallery; like `Arrange`, every row draws its part of a two-row line of cards.
     Styles(u8), Walls(Vec<live::Video>, u8), // Walls: a line of wallpaper thumbnails, in two rows like Styles
     /// The colour circles, over two rows.
@@ -50,6 +50,7 @@ pub(crate) enum Row {
 pub(crate) enum Dial {
     Sound(audio::Src),
     Bright,
+    Night,
 }
 
 impl Dial {
@@ -57,12 +58,14 @@ impl Dial {
         match self {
             Dial::Sound(src) => audio::volume(src),
             Dial::Bright => bright::level(),
+            Dial::Night => winrust_common::night_light::level(),
         }
     }
-    pub(crate) fn set(self, v: f32) {
+    pub(crate) fn set(self, v: f32, dragging: bool) {
         match self {
             Dial::Sound(src) => audio::set_volume(src, v),
             Dial::Bright => bright::set(v),
+            Dial::Night => { winrust_common::night_light::set_level((v * 100.0).round() as u32, dragging); }
         }
         if self == Dial::Sound(audio::Src::Out) {
             overview::set_volume(v);
@@ -93,12 +96,12 @@ pub(crate) enum Op {
     Orient,
     Scale,
     Hdr,
+    AdaptiveBrightness,
     Monitor,  // which display the rows below act on
     Topology, // extend / duplicate / one screen only
     Primary,  // make the selected display the main one
     BarHere,  // the topbar's taskbar on the selected display (not the main one)
-    Screen,
-    Sleep,
+    Screen, Sleep,
     Lid { battery: bool, actions: power::LidActions },
     SaverAt, // the battery level at which Windows turns energy saver on
     Plan,
@@ -109,22 +112,29 @@ pub(crate) enum Op {
     OutDev, // playback device
     InDev,  // recording device
     AppOut(u32), // the playback device of one app (its process)
-    Night,  // night-light strength
+    Night,  // night-light switch
     NightSchedule, // the times Night Light turns on and off
     Proxy,  // asks for the proxy address
     Pac,    // asks for the proxy script address
-    DnsAdapter, DnsPreset, DnsCustom, // adapter DNS configuration on the Network page
+    DnsAdapter, DnsPreset, DnsCustom, IpMode, IpCustom, // adapter IPv4 and DNS configuration on the Network page
     Bt,     // Bluetooth radio
     Air,    // airplane mode
     Hot,    // mobile hotspot on/off
     HotName, // asks for the hotspot's network name
     HotPass, // asks for the hotspot's password
     UiLang, // the language of every WinRust program
+    MiniButton,
     Look(u8), Aurora, Terminal, // WinRust look settings (look.rs), the Aurora backdrop toggle (glass/back.rs), the WinRust look in Windows Terminal
+    Appearance(crate::look::Appearance),
+    CaelestiaMode, // light, dark or auto, only under the Caelestia style
+    Gallery, // show or hide the standard WinRust styles below this row
     BarOpt(u8), // a %APPDATA% choice of topbar, see topbar_opts
     BarFlag(u8), StartList, StartGroups, // topbar flag; Start list and letter groups
     WinRustAutoUpdate, // turns WinRust's scheduled auto-update on/off
     WinRustNotifyOnly, // switch between silent auto-install and notify-before-install
+    WinRustDevChannel, // opt-in Developer update channel toggle
+    WinRustDevAuto, // Developer auto-update toggle (independent from Stable)
+    WinRustDevNotify, // Developer notify-before-install toggle
     PictureScreen, PictureFit, LiveScreen, // which display "Choose a picture…", its fit mode, and the video rows act on
     LiveVolume,
     LiveSpeed,
@@ -137,32 +147,38 @@ pub(crate) enum Op {
 }
 
 /// The languages the drop-down offers, in the order it shows them.
-pub(crate) const LANGS: [winrust_common::Lang; 14] = [winrust_common::Lang::En, winrust_common::Lang::Ru, winrust_common::Lang::Ja, winrust_common::Lang::Pt, winrust_common::Lang::Zh, winrust_common::Lang::Cs, winrust_common::Lang::Es, winrust_common::Lang::De, winrust_common::Lang::Fr, winrust_common::Lang::Tr, winrust_common::Lang::ZhTw, winrust_common::Lang::Ko, winrust_common::Lang::Uk, winrust_common::Lang::Ar];
+pub(crate) const LANGS: [winrust_common::Lang; 15] = [winrust_common::Lang::En, winrust_common::Lang::Ru, winrust_common::Lang::Ja, winrust_common::Lang::Pt, winrust_common::Lang::Zh, winrust_common::Lang::Cs, winrust_common::Lang::Es, winrust_common::Lang::De, winrust_common::Lang::Fr, winrust_common::Lang::Tr, winrust_common::Lang::ZhTw, winrust_common::Lang::Ko, winrust_common::Lang::Uk, winrust_common::Lang::Ar, winrust_common::Lang::Pl];
 
 #[derive(Clone)]
 pub(crate) enum Cmd {
     Vpn(ext::Vpn),
     CleanTemp,
     EmptyBin,
-    /// Check for a newer WinRust without admin rights (read-only).
-    WinRustUpdate,
-    /// Apply a detected WinRust update in-place inside Settings (asks UAC when clicked).
-    WinRustApply(String),
-    /// Restart one stale updated component in-place from Settings.
-    WinRustRestart(&'static str),
-    /// Restart all stale updated components in-place from Settings.
-    WinRustRestartAll,
+    WinRustUpdate, // check for a newer WinRust without admin rights
+    WinRustApply(String), // apply a detected WinRust update in-place inside Settings (asks UAC)
+    WinRustRestart(&'static str), // restart one stale updated component in-place
+    WinRustRestartAll, // restart all stale updated components in-place
+    WinRustDevRetry, // retry local plugin refresh without downloading
+    WinRustDevDownload, // interactive unelevated GCM download + verification
+    WinRustDevOpenUrl(String), // open allowlisted GitHub commit or Git download URL
+    WinRustDevOpenFolder(String), // open verified dev download directory
+    WinRustDevInstallSigned(String, u64), // install verified signed rolling dev build
+    WinRustDevInstallUnsigned, // explicit per-build confirmed install of downloaded unsigned artifact
+    WinRustDevReturnStable, // switch back to Stable from Developer section
     /// The uninstall command and the program's icon (file, index).
     Uninstall(String, Option<(String, i32)>),
     BtPair(String),
-    BtDevice(String), // a paired device: click connects, right click offers to remove it
-    BtScan, Portal,
+    BtDevice(String), // a paired device: click connects or disconnects, right click offers both and to remove it
+    BtRemove(String), // its trash button: removes after a second click
+    BtScan(bool), // whether the list of nearby devices is unfolded
+    Portal,
+    DisconnectWifi(wifi::Net), // drops the active WLAN connection of the network's adapter
     AppsSort,
     BtFiles(&'static str), // fsquirt.exe -send / -receive
     Check,
-    Install,
-    InstallPicked,
+    Install(wu::Which),
     PickUpdate(String),
+    PickAllUpdates, // every optional update
     Wallpaper, LockWallpaper, LockFromDesktop,
     /// Opens a site with free wallpapers in the browser.
     WallpaperSite(&'static str),
@@ -198,6 +214,12 @@ pub(crate) enum Cmd {
     /// Removes a Defender path exclusion after a second click.
     RemoveExclusion(String),
     Reveal(String),
+    /// Opens a Windows Control Panel applet (e.g. `mmsys.cpl`) via `winrust_common::launch::program`.
+    ControlApplet(&'static str),
+    /// Opens Windows' own Settings at `uri`, bypassing the `rust-settings` redirect.
+    NativeSettings(&'static str),
+    /// Opens the Windows Network Connection Status (when `up`) or Properties dialog for an adapter GUID.
+    AdapterStatus(String, bool),
 }
 pub(crate) struct Page {
     pub(crate) title: String,
@@ -239,22 +261,12 @@ pub(crate) enum Prompt {
     /// The Night Light schedule: "HH:MM-HH:MM", empty turns it off.
     NightSchedule,
     /// Custom DNS servers for the selected adapter (prefill text).
-    Dns(String), WidgetLoc, GithubUser, PrayerCoords,
-}
-/// The colours of the shared WinRust style, derived once per paint.
-#[derive(Clone, Copy)]
-pub(crate) struct Theme {
-    pub(crate) bg: u32,
-    pub(crate) card: u32,
-    pub(crate) sep: u32,
-    pub(crate) hover: u32,
-    pub(crate) accent: u32,
-    pub(crate) fg: u32,
-    pub(crate) dim: u32,
-    pub(crate) off: u32,
-    pub(crate) square: bool,
-    pub(crate) glass: bool, // translucent cards over the aurora, see glass.rs
-    pub(crate) light: bool,
+    Dns(String),
+    /// Manual IPv4 address, prefix length, and optional gateway for the selected adapter (prefill text).
+    Ipv4(String),
+    WidgetLoc,
+    GithubUser,
+    PrayerCoords,
 }
 
 /// Desktop pixels <-> device pixels of the arrangement picture.

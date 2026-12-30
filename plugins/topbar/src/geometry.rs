@@ -157,11 +157,6 @@ pub(super) fn icon_sc(v: i32) -> i32 {
     sc((v as f32 * i18n::style::icon_size() as f32 / 100.0).round() as i32).max(1)
 }
 
-/// Network, volume, battery and the tray arrow: the size of the tray icons they stand next to (`v` is for 16 px).
-pub(super) fn status_sc(v: i32) -> i32 {
-    sc((v as f32 * tray::tray_px() as f32 / 16.0).round() as i32).max(1)
-}
-
 pub(super) fn bar_h() -> i32 {
     if mac_dock() {
         return mac::bar_height();
@@ -175,29 +170,50 @@ pub(super) fn lang_slot() -> i32 {
     if opt(Opt::NoLang) != 0 {
         return 0;
     }
-    // A single CJK layout indicator needs less room than a three-letter tag.
-    if !vert() && !has_icon() && LANG_LABEL.with_borrow(|s| s.chars().count() == 1) { 28 } else { SYS_LANG }
+    tray_grid::metrics().lang
 }
 
 /// The network icon's slot, 0 when it is hidden (topbar-no-network.txt).
 pub(super) fn net_slot() -> i32 {
-    if opt(Opt::NoNet) != 0 { 0 } else { SYS_WIFI }
+    if opt(Opt::NoNet) != 0 { 0 } else if winrust_common::style::caelestia() { paint::STATUS_SLOT } else { tray_grid::metrics().wifi }
 }
 
 /// The sound icon's slot, 0 when it is hidden (topbar-no-sound.txt).
 pub(super) fn vol_slot() -> i32 {
-    if opt(Opt::NoSound) != 0 { 0 } else { SYS_VOL }
+    if opt(Opt::NoSound) != 0 { 0 } else if winrust_common::style::caelestia() { paint::STATUS_SLOT } else { tray_grid::metrics().vol }
+}
+
+/// The PC battery slot (icon + percentage), 0 when no battery is present.
+pub(super) fn bat_slot() -> i32 {
+    if BAT.get().0 < 0 { 0 } else if winrust_common::style::caelestia() { paint::STATUS_SLOT } else { tray_grid::metrics().bat }
+}
+
+/// One connected device's battery slot (icon + percentage).
+pub(super) fn dev_slot() -> i32 {
+    tray_grid::metrics().dev
 }
 
 /// The width of the right group: exactly what paint() draws at those offsets. A wider slot was a hole between the
 /// volume icon and the clock (and a click on empty space opened the battery panel).
 pub(super) fn sys_w() -> i32 {
-    if mac_dock() {
+    if !tray_grid::active() {
         return unsafe { mac::status().0.w }; // the Oxid dock lays the group out by its symbols' ink
     }
-    let devs = if vert() { 0 } else { SYS_DEV * devbat::list().len() as i32 }; // the side bar is too narrow for them
-    let pill = net_slot() + vol_slot() + devs + if BAT.get().0 >= 0 { SYS_BAT } else { 0 };
-    sc(lang_slot() + if pill > 0 { pill + SYS_END } else { 0 })
+    let g = tray_grid::metrics();
+    if winrust_common::style::caelestia() {
+        // the side bar's own equal slots
+        let pill = net_slot() + vol_slot() + bat_slot();
+        return sc(lang_slot() + if pill > 0 { pill + g.end } else { 0 });
+    }
+    let total = g.sys_logical_width(
+        opt(Opt::NoLang) == 0,
+        opt(Opt::NoNet) == 0,
+        opt(Opt::NoSound) == 0,
+        BAT.get().0 >= 0,
+        devbat::list().len(),
+        vert(),
+    );
+    sc(total)
 }
 
 /// Width and height of `s` in the font `f` of `dc`.
@@ -221,15 +237,10 @@ pub(super) fn clock_w() -> i32 {
 // Secondary bars always paint the two-line clock, even if the primary uses the dock.
 pub(super) fn clock_width_for(dock: bool) -> i32 {
     unsafe {
-        let [f_txt, f_small, _, f_bold] = bar_fonts();
+        if !dock { return second::clock_width::clock_cell(); }
+        let [f_txt, _, _, _] = bar_fonts();
         let dc = CreateCompatibleDC(null_mut());
-        if dock {
-            let w = text_size(dc, f_txt, &mac::clock_line()).0 + 2 * sc(10);
-            DeleteDC(dc);
-            return w;
-        }
-        let (tm, dt) = clock_texts();
-        let w = clock_cell_w(text_size(dc, f_bold, &tm).0, text_size(dc, f_small, &dt).0);
+        let w = text_size(dc, f_txt, &mac::clock_line()).0 + 2 * sc(10);
         DeleteDC(dc);
         w
     }

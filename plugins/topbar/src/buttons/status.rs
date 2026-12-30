@@ -107,6 +107,11 @@ pub(crate) unsafe fn refresh_battery(poll_overlay: bool) {
 pub(crate) fn refresh_status() {
     let n = TICK.get();
     TICK.set(n + 1);
+    // The TaskBar folder can change outside the bar (Explorer pinning, scripts, installers): reload the
+    // pins when it does, instead of leaving the buttons stale until the next start of the bar.
+    if n.is_multiple_of(5) {
+        pins::rescan_if_changed();
+    }
     if !quiet::on() {
         rem::check(); // a reminder that fell due pops up; with "Do not disturb" on it waits
     }
@@ -120,26 +125,43 @@ pub(crate) fn refresh_status() {
         if should_poll_volume(n, opt(Opt::NoSound) != 0, fly_open, island::alerting()) {
             poll_volume();
         }
-        let up = !find_other("Shell_TrayWnd").is_null();
+        let other_tray = find_other("Shell_TrayWnd");
+        let up = !other_tray.is_null();
+        let tray_vis = up && IsWindowVisible(other_tray) != 0;
         // asked again only for a new shell window: it walks the process list
         thread_local!(static SHELL: Cell<usize> = const { Cell::new(usize::MAX) });
         let shell = GetShellWindow() as usize;
-        if SHELL.replace(shell) != shell {
+        let shell_changed = SHELL.replace(shell) != shell;
+        if shell_changed {
             SHELL_EXPLORER.store(winrust_common::settings::explorer_shell(), Relaxed);
         }
-        if EXPLORER_UP.swap(up, Relaxed) && !up {
+        if should_poll_native_toast_host(n, shell_changed) {
+            NATIVE_TOAST_HOST.store(detect_native_toast_host(), Relaxed);
+        }
+        if n.is_multiple_of(10) {
+            refresh_rtaskmgr_installed();
+        }
+        let shell_exp = SHELL_EXPLORER.load(Relaxed);
+        let native_host = NATIVE_TOAST_HOST.load(Relaxed);
+        let was_up = EXPLORER_UP.swap(up, Relaxed);
+        if was_up && !up {
             place(BAR.load(Relaxed) as HWND); // Explorer (started for Settings) is gone and took the reserved strip with it
             // icons that apps put into Explorer's (hidden) tray went with it: ask every app to register again, now with us.
             // The empty-tray check below misses this when some icons already reached the bar.
             announce();
+        } else if !was_up && up {
+            hide_taskbar_if_shown();
         }
-        if n % 4 == 1 {
-            let pop = !up && opt(Opt::NoToasts) == 0; // Explorer shows the pop-ups itself when it is there (#223)
-            if pop || mac_dock() && i18n::style::glass_cfg().bell {
-                notif::poll(pop); // the dock's bell counts the list either way
+        let pop = should_pop_toasts(up, tray_vis, shell_exp, native_host, toast_mode_from_opt(opt(Opt::NoToasts)));
+        let mac_bell = mac_dock() && i18n::style::glass_cfg().bell;
+        notif::set_pop_allowed(pop);
+        if should_poll_notifs(pop, mac_bell) {
+            notif_watch::ensure_started();
+            if n % 4 == 1 {
+                notif::poll(pop);
             }
         }
-        lowbat::check(up);
+        lowbat::check(tray_vis || (up && shell_exp));
         // Back off during startup, then retry once a minute only if the tray is empty.
         if announce_due(n, TAPPS.with_borrow(|t| t.len())) {
             announce();
@@ -325,4 +347,5 @@ mod tests {
         assert_eq!(power_broadcast_action(0x0004), PowerAction::None); // PBT_APMSUSPEND
         assert_eq!(power_broadcast_action(0x8013), PowerAction::None); // PBT_POWERSETTINGCHANGE
     }
+
 }

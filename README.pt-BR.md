@@ -59,7 +59,7 @@
 
 ## Por que WinRust
 
-<p align="center"><b>185×</b> busca mais rápida · <b>46 MB</b> de shell · <b>13</b> estilos · <b>14</b> idiomas</p>
+<p align="center"><b>185×</b> busca mais rápida · <b>46 MB</b> de shell · <b>13</b> estilos · <b>15</b> idiomas</p>
 
 <table>
 <tr>
@@ -69,7 +69,7 @@
 </tr>
 <tr>
 <td width="33%" valign="top"><b>Reversível</b><br>Cada valor é salvo antes de ser alterado e restaurado na desinstalação. Um botão remove tudo.</td>
-<td width="33%" valign="top"><b>Do seu jeito</b><br>Treze estilos e visuais salvos, incluindo o dock Liquid Glass Oxid (BETA), qualquer cor, barra em qualquer borda, 14 idiomas.</td>
+<td width="33%" valign="top"><b>Do seu jeito</b><br>Treze estilos e visuais salvos, incluindo o dock Liquid Glass Oxid (BETA), qualquer cor, barra em qualquer borda, 15 idiomas.</td>
 <td width="33%" valign="top"><b>Juntos</b><br>Ajuda, ideias e configurações em inglês e russo no <a href="https://discord.gg/5H4r7kBsxP">Discord</a>.</td>
 </tr>
 </table>
@@ -102,13 +102,13 @@ A Pesquisa do Windows é opcional: em um Windows enxugado (por exemplo, uma imag
 
 Se o UAC pedir a senha de **outro administrador**, as configurações por usuário (itens de inicialização, tarefas agendadas, perfil do PowerShell, permissões de pesquisa) ainda vão para o usuário que está conectado, não para o administrador que você digitou. Se o instalador não conseguir identificar quem é, ele para antes de alterar qualquer coisa.
 
-**Atualizações automáticas:** após a primeira instalação, uma tarefa agendada `WinRust-update` (executa como SYSTEM, sem pedido do UAC) verifica a última versão na inicialização e a cada hora quando online (e dispara em segundo plano a limpeza de 30 dias da quarentena do `rs-du`). Ela baixa o novo `WinRust.exe` (e qualquer programa que a versão traga separado) e confere cada arquivo com um manifesto assinado com a chave do projeto (uma versão adulterada ou sem assinatura é recusada); depois o novo `WinRust.exe` substitui os programas instalados que diferem dos que ele traz embutidos. Só arquivos que já estão instalados são substituídos. Um programa em execução passa para a nova versão na próxima vez que iniciar (logon ou reinicialização). Log: `%ProgramData%\plugin-launcher\install.log` (linhas `autoupdate:`). Para desativar, desative a tarefa `WinRust-update` no Agendador de Tarefas; **Remover tudo** a exclui.
+**Atualizações automáticas:** após a primeira instalação, uma tarefa agendada `WinRust-update` (executa como SYSTEM, sem pedido do UAC) verifica a última versão na inicialização e a cada hora quando online (e dispara em segundo plano a limpeza de 30 dias da quarentena do `rs-du`). Ela baixa o novo `WinRust.exe` (e qualquer programa que a versão traga separado) e confere cada arquivo com um manifesto assinado com a chave do projeto (uma versão adulterada ou sem assinatura é recusada); depois o novo `WinRust.exe` substitui os programas instalados que diferem dos que ele traz embutidos. Só arquivos que já estão instalados são substituídos. Um programa em execução passa para a nova versão na próxima vez que iniciar (logon ou reinicialização). Em uma conexão limitada (o ponto de acesso de um celular, por exemplo), ela pergunta antes de baixar uma versão. Log: `%ProgramData%\plugin-launcher\install.log` (linhas `autoupdate:`). Para desativar, desative a tarefa `WinRust-update` no Agendador de Tarefas; **Remover tudo** a exclui.
 
-**Compilações recentes da `main`:** cada push na `main` publica os artefatos **`WinRust`** (x64) e **`WinRust-arm64`** em **Actions → `build`** para testar correções antes do próximo lançamento.
+**Compilações recentes da `main`:** cada push na `main` publica os artefatos **`WinRust`** (x64) e **`WinRust-arm64`** em **Actions → `build`** para testar correções antes do próximo lançamento. Você também pode ativar **Receber builds de desenvolvedor** (desativado por padrão) em **Configurações do WinRust → Atualizações do WinRust** ou no **WinRust Updater**. As verificações são anônimas. Com as atualizações automáticas ativadas e “Apenas notificar” desativado, o WinRust instala automaticamente as versões assinadas e verificadas. Downloads sem assinatura do Actions usam o Git Credential Manager sem elevação e exigem confirmação a cada instalação. Ao desativar, você pode restaurar a versão Estável assinada ou aguardar a próxima versão Estável.
 
 **Atualização manual:** baixe o novo `WinRust.exe` na página de versões, execute-o como administrador e selecione os componentes que quer atualizar ou instalar. Um `rust-explorer` existente continua selecionado por padrão nas atualizações. Suas configurações e os valores originais do Windows salvos permanecem.
 
-O instalador abre em inglês. A lista de idiomas fica no canto dele — English, Русский, 日本語, Português (Brasil), 简体中文, Čeština, Español, Deutsch, Français, Türkçe, 繁體中文（台灣）, 한국어, Українська, العربية (textos sem tradução aparecem em inglês) —, na engrenagem da barra (**Configurações da barra → Idioma**) e na página Personalização do rust-settings (**Idioma da interface**). A escolha fica em `%ProgramData%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`, `ar`); todos os programas da WinRust em execução trocam em até um segundo, sem reiniciar (uma janela que monta alguns textos ao abrir, como menus ou cabeçalhos de coluna, os mostra no novo idioma na próxima vez que abrir).
+O instalador abre em inglês. A lista de idiomas fica no canto dele — English, Русский, 日本語, Português (Brasil), 简体中文, Čeština, Español, Deutsch, Français, Türkçe, 繁體中文（台灣）, 한국어, Українська, العربية, Polski (textos sem tradução aparecem em inglês) —, na engrenagem da barra (**Configurações da barra → Idioma**) e na página Personalização do rust-settings (**Idioma da interface**). A escolha fica em `%ProgramData%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`, `ar`, `pl`); todos os programas da WinRust em execução trocam em até um segundo, sem reiniciar (uma janela que monta alguns textos ao abrir, como menus ou cabeçalhos de coluna, os mostra no novo idioma na próxima vez que abrir).
 
 </details>
 
@@ -143,7 +143,7 @@ Na desinstalação, o `rust-explorer` restaura os valores de inicialização dos
 <summary><b>rust-search</b> · Pesquisa de arquivos em todas as unidades NTFS, Alt+Espaço</summary>
 <br>
 
-Com a topbar, Win+R abre o modo Executar dele: histórico, preenchimento de pastas (Tab), Ctrl+Shift+Enter executa como administrador. Win+S e Win+Q também abrem a pesquisa. Linhas instantâneas acima dos arquivos: uma calculadora (`2+2*2`, Enter copia), ferramentas e configurações do Windows pelo nome, `kill <nome>` encerra um programa, os comandos dos seus mods. A **loja de mods** fica fixada no topo do Iniciar (ou digite `mods`): mods da comunidade na linguagem de mods da WinRust (atalhos, comandos de pesquisa, temporizadores, reações a janelas / bateria / área de transferência, widgets na barra, expansões de texto; em sandbox, com as permissões mostradas antes de instalar), marcados **✓ Verificado por moderador** quando revisados e assinados ([crie o seu](mods/README.md)). Para manter pastas fora dos resultados, liste-as em `%APPDATA%\WinRust\search-exclude.txt`, uma por linha: `D:\Builds`, `W:` (unidade inteira) ou `node_modules` (em qualquer lugar); a próxima busca usa o arquivo. Para parar a indexação de uma unidade, desative a tarefa `rs-search-<letra>` no Agendador de Tarefas (admin): reinstalar e atualizar mantêm desativada. Busca no texto dos arquivos: `text:phrase *.rs C:\folder` (extensões e pasta são opcionais; padrão: seu perfil de usuário). Lê texto puro, PDF e documentos do Office, começando pelos arquivos alterados recentemente. Não há indexação em segundo plano: a primeira busca lê os arquivos e pode levar minutos (o antivírus verifica cada um ao ser aberto); as seguintes levam segundos. O que foi aprendido fica em `%LOCALAPPDATA%\rs-search\content.bin` (centenas de MB para centenas de milhares de arquivos).
+Com a topbar, Win+R abre o modo Executar dele: histórico, preenchimento de pastas (Tab), Ctrl+Shift+Enter executa como administrador. Win+S abre a pesquisa; Win+Q fecha a janela ativa (configurável). Linhas instantâneas acima dos arquivos: uma calculadora (`2+2*2`, Enter copia), ferramentas e configurações do Windows pelo nome, `kill <nome>` encerra um programa, os comandos dos seus mods. A **loja de mods** fica fixada no topo do Iniciar (ou digite `mods`): mods da comunidade na linguagem de mods da WinRust (atalhos, comandos de pesquisa, temporizadores, reações a janelas / bateria / área de transferência, widgets na barra, expansões de texto; em sandbox, com as permissões mostradas antes de instalar), marcados **✓ Verificado por moderador** quando revisados e assinados ([crie o seu](mods/README.md)). Para manter pastas fora dos resultados, liste-as em `%APPDATA%\WinRust\search-exclude.txt`, uma por linha: `D:\Builds`, `W:` (unidade inteira) ou `node_modules` (em qualquer lugar); a próxima busca usa o arquivo. Para parar a indexação de uma unidade, desative a tarefa `rs-search-<letra>` no Agendador de Tarefas (admin): reinstalar e atualizar mantêm desativada. Busca no texto dos arquivos: `text:phrase *.rs C:\folder` (extensões e pasta são opcionais; padrão: seu perfil de usuário). Lê texto puro, PDF e documentos do Office, começando pelos arquivos alterados recentemente. Não há indexação em segundo plano: a primeira busca lê os arquivos e pode levar minutos (o antivírus verifica cada um ao ser aberto); as seguintes levam segundos. O que foi aprendido fica em `%LOCALAPPDATA%\rs-search\content.bin` (centenas de MB para centenas de milhares de arquivos).
 
 **O que muda no Windows:** Desativa o serviço Pesquisa do Windows, bloqueia o SearchHost.exe, oculta a caixa de pesquisa da barra de tarefas
 
@@ -284,6 +284,8 @@ A engrenagem na ponta esquerda da barra abre as **Configurações da barra**; um
 <td width="33%" valign="top"><img src="docs/screenshots/styles/lagoon.webp" alt="Lagoa"><br><b>Lagoa</b><br><sub>Verde-azulado profundo com um degradê do verde ao azul</sub></td>
 </tr>
 </table>
+
+**Caelestia** coloca a barra à esquerda, dentro de uma moldura de tela arredondada, com cores tiradas do papel de parede. Enquanto ele está selecionado, **Configurações → Personalização** oferece o **Esquema de cores dinâmico** (Automático, Claro ou Escuro). Todo programa do WinRust que mostra o estilo usa essas cores, com ou sem a barra; a barra também muda o Windows para combinar. Para trocar o ícone de um app nesta barra, coloque em `%LOCALAPPDATA%\caelestia-icons\` um SVG com o nome do executável (`code.exe` usa `code.svg`); só os elementos `<path>` são lidos e desenhados na cor de destaque. Arquivos PNG também funcionam.
 
 <details>
 <summary><b>Visuais salvos, arquivos de tema e transparência das prévias</b></summary>
@@ -440,7 +442,7 @@ src/            o instalador (plugin-launcher.exe)
   main.rs         a tabela de plugins PLUGINS: nome, textos, par instalar/desinstalar, ícone
   install/        o que cada plugin altera e como é desfeito (um arquivo por plugin)
   cli.rs, ui.rs   a linha de comando e a janela; ambos chamam as mesmas funções de instalação
-common/         winrust-common: troca de idioma (t!/tf!: 14 idiomas), estilos e paletas da interface, analisador da saída do reg.exe, leitor da MFT do NTFS
+common/         winrust-common: troca de idioma (t!/tf!: 15 idiomas), estilos e paletas da interface, analisador da saída do reg.exe, leitor da MFT do NTFS
 plugins/        fontes de cada plugin, cada um em seu próprio crate
 ReShell/        reshell (atalhos da área de trabalho, rede de segurança da topbar), vem com a topbar
 payload.txt     os exes embutidos no instalador e onde a compilação os coloca

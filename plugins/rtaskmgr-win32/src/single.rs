@@ -56,8 +56,19 @@ fn claim_named(name: &str) -> bool {
 }
 
 /// true — мы единственный экземпляр; false — диспетчер задач уже запущен (в этом же сеансе).
-pub fn claim() -> bool {
-    claim_named(MUTEX)
+pub fn claim(restarting: bool) -> bool {
+    claim_with_retry(restarting, || claim_named(MUTEX))
+}
+
+fn claim_with_retry(restarting: bool, mut attempt: impl FnMut() -> bool) -> bool {
+    // ShellExecute may return after the elevated child has already reached this point.
+    // Only an explicit UAC restart waits for the previous instance to finish saving and quit.
+    let start = Instant::now();
+    loop {
+        if attempt() { return true; }
+        if !restarting || start.elapsed() >= Duration::from_secs(5) { return false; }
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 fn appeared_named(name: &str, wait: Duration) -> bool {
@@ -248,6 +259,15 @@ mod tests {
             ensure_on_screen(hwnd);
             assert!(!MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL).is_null());
         }
+    }
+
+    #[test]
+    fn only_admin_restart_waits_for_the_previous_instance() {
+        let mut tries = 0;
+        assert!(!claim_with_retry(false, || { tries += 1; false }));
+        assert_eq!(tries, 1);
+        assert!(claim_with_retry(true, || { tries += 1; tries == 3 }));
+        assert_eq!(tries, 3);
     }
 
     #[test]

@@ -26,7 +26,7 @@ pub(in crate::fly) enum Shown {
 
 /// The folder row Windows 11 has in place of Administrative Tools, Accessories, System Tools and Windows PowerShell.
 pub(super) fn windows_tools() -> &'static str {
-    t!("Инструменты Windows", "Windows Tools", ar: "أدوات Windows", ja: "Windows ツール", pt: "Ferramentas do Windows", zh: "Windows 工具", es: "Herramientas de Windows", de: "Windows-Tools", fr: "Outils Windows", tr: "Windows Araçları", tw: "Windows 工具", ko: "Windows 도구", uk: "Інструменти Windows")
+    t!("Инструменты Windows", "Windows Tools", ar: "أدوات Windows", ja: "Windows ツール", pt: "Ferramentas do Windows", zh: "Windows 工具", es: "Herramientas de Windows", de: "Windows-Tools", fr: "Outils Windows", tr: "Windows Araçları", tw: "Windows 工具", ko: "Windows 도구", uk: "Інструменти Windows", pl: "Narzędzia Windows")
 }
 
 /// How Windows' own Start shows an entry. `folder`: its Start menu folder (None at the top), `target`: what it opens, in lower
@@ -60,6 +60,19 @@ pub(in crate::fly) fn shown_like_windows(folder: Option<&str>, name: &str, targe
         return Shown::Tool;
     }
     Shown::App
+}
+
+/// Does the text of a `.url` file start a program, as the shortcuts of game launchers do (`steam://rungameid/…`)? A web
+/// link, a mail address or a file is no app.
+pub(in crate::fly) fn url_starts_app(text: &str) -> bool {
+    let url = text.lines().map(str::trim)
+        .skip_while(|l| !l.eq_ignore_ascii_case("[InternetShortcut]")).skip(1)
+        .take_while(|l| !l.starts_with('['))
+        .find_map(|l| l.split_once('=').filter(|(k, _)| k.trim().eq_ignore_ascii_case("URL")).map(|(_, v)| v.trim()));
+    let Some((scheme, _)) = url.and_then(|u| u.split_once(':')) else { return false };
+    scheme.len() > 1 // "C:\…" is a path
+        && scheme.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+        && !["http", "https", "ftp", "file", "mailto"].iter().any(|s| scheme.eq_ignore_ascii_case(s))
 }
 
 /// The file an Apps folder item of a desktop app opens, in lower case: its id is that path, often below a known folder
@@ -108,6 +121,36 @@ pub(in crate::fly) fn grouped(keys: &[(Option<&str>, Option<&str>)], first: Vec<
         }
     }
     v
+}
+
+/// Orders the list by the letter each row is shown under (stable). The open folder's apps stay under their folder: they
+/// take its letter, not their own. `open_row`: the open folder's row; `in_open`: an app listed in that folder.
+pub(super) fn by_section(v: &mut [usize], open_row: impl Fn(usize) -> bool, in_open: impl Fn(usize) -> bool, bucket: impl Fn(usize) -> String) {
+    let (mut inside, mut current) = (false, String::new());
+    let mut keyed: Vec<(String, usize)> = v
+        .iter()
+        .map(|&i| {
+            if !(inside && in_open(i)) {
+                current = bucket(i);
+                inside = open_row(i);
+            }
+            (current.clone(), i)
+        })
+        .collect();
+    keyed.sort_by(|a, b| a.0.cmp(&b.0));
+    v.iter_mut().zip(keyed).for_each(|(slot, (_, i))| *slot = i);
+}
+
+/// The .exe an entry starts, for the search by a program's file name: the Apps folder id of a desktop program, or what a
+/// shortcut without arguments opens. With arguments it is something else (a Visual Studio prompt is cmd.exe too), and so
+/// is most of what Windows' own hosts open.
+pub(super) fn program(path: &str, link: Option<&(String, bool)>) -> String {
+    let target = match path.strip_prefix(r"shell:AppsFolder\") {
+        Some(id) => winrust_common::apps::program_path(id).unwrap_or_default().to_lowercase(),
+        None => link.filter(|l| !l.1).map(|l| l.0.clone()).unwrap_or_default(),
+    };
+    let file = target.rsplit('\\').next().unwrap_or_default();
+    if file.ends_with(".exe") && !["explorer.exe", "rundll32.exe", "mmc.exe", "control.exe"].contains(&file) { target } else { String::new() }
 }
 
 // Resolve package dates and shortcut aliases while the Start Menu folders are still being read.

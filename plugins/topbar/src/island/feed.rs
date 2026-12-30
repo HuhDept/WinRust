@@ -26,7 +26,7 @@ pub(crate) unsafe fn update() {
         let start = if winrust_common::motion::enabled() {
             (NUB.0 * 0.5, 2.0) // grows in from a dot
         } else {
-            dims(target(false, false, rest_mode(), false, covered(), false), false, false)
+            dims(target(false, false, rest_mode(), false, covered(), false), false, false, crate::widgets::has_mod_lines())
         };
         ST.with_borrow_mut(|s| {
             s.hwnd = h;
@@ -75,32 +75,44 @@ pub(super) fn watch_media() {
                 unsafe { PostMessageW(h, WM_MEDIA, 0, 0) };
             }
         }
-        // the session whose events we hear, with its two tokens; swapped when another player becomes current
-        static CUR: std::sync::Mutex<Option<(Session, i64, i64)>> = std::sync::Mutex::new(None);
+        // every session we hear, with its two tokens; refreshed when the list of players changes
+        static CUR: std::sync::Mutex<Vec<(Session, i64, i64)>> = std::sync::Mutex::new(Vec::new());
         fn hook(m: &Manager) {
             let mut cur = CUR.lock().unwrap();
-            if let Some((old, a, b)) = cur.take() {
+            for (old, a, b) in cur.drain(..) {
                 let _ = old.RemoveMediaPropertiesChanged(a);
                 let _ = old.RemovePlaybackInfoChanged(b);
             }
-            if let Some(s) = crate::quick::preferred_session(m) {
-                let a = s.MediaPropertiesChanged(&TypedEventHandler::new(|_, _| {
-                    refresh();
-                    Ok(())
-                }));
-                let b = s.PlaybackInfoChanged(&TypedEventHandler::new(|_, _| {
-                    refresh();
-                    Ok(())
-                }));
-                *cur = Some((s, a.unwrap_or(0), b.unwrap_or(0)));
+            // all sessions, not only the preferred one: a paused or stale fallback must not hide events from the
+            // player that starts playing
+            if let Ok(list) = m.GetSessions() {
+                for i in 0..list.Size().unwrap_or(0) {
+                    let Ok(s) = list.GetAt(i) else { continue };
+                    let a = s.MediaPropertiesChanged(&TypedEventHandler::new(|_, _| {
+                        refresh();
+                        Ok(())
+                    }));
+                    let b = s.PlaybackInfoChanged(&TypedEventHandler::new(|_, _| {
+                        refresh();
+                        Ok(())
+                    }));
+                    cur.push((s, a.unwrap_or(0), b.unwrap_or(0)));
+                }
             }
         }
-        hook(&mgr);
-        let _ = mgr.CurrentSessionChanged(&TypedEventHandler::new(|m: windows::core::Ref<Manager>, _| {
+        fn on_change(m: windows::core::Ref<Manager>) {
             if let Some(m) = m.as_ref() {
                 hook(m);
             }
             refresh();
+        }
+        hook(&mgr);
+        let _ = mgr.CurrentSessionChanged(&TypedEventHandler::new(|m, _| {
+            on_change(m);
+            Ok(())
+        }));
+        let _ = mgr.SessionsChanged(&TypedEventHandler::new(|m, _| {
+            on_change(m);
             Ok(())
         }));
         loop {
@@ -114,20 +126,33 @@ pub(super) fn watch_media() {
 }
 
 /// A maximized window is under the island (on this screen, in front). Our own menus and the bar do not count:
-/// the answer stays what it was while one of them has the focus.
-pub(super) unsafe fn covered() -> bool {
-    thread_local! { static LAST: Cell<bool> = const { Cell::new(false) }; }
-    let fg = GetForegroundWindow();
-    let mut pid = 0;
-    GetWindowThreadProcessId(fg, &mut pid);
-    if fg.is_null() || pid == std::process::id() {
-        return LAST.get();
+/// while one of them has focus, keep checking the last covering window so a closed or restored app does not leave a stale lock.
+unsafe fn window_covers(w: HWND) -> bool {
+    if w.is_null() || IsWindowVisible(w) == 0 || IsZoomed(w) == 0 {
+        return false;
     }
     let mut r: RECT = zeroed();
-    GetWindowRect(fg, &mut r);
+    GetWindowRect(w, &mut r);
     let cx = crate::barmon::left() + crate::barmon::width() / 2;
-    let v = IsZoomed(fg) != 0 && r.left <= cx && r.right > cx && r.top <= top_y() && r.bottom > top_y() + sc(16);
-    LAST.set(v);
+    r.left <= cx && r.right > cx && r.top <= top_y() && r.bottom > top_y() + sc(16)
+}
+
+pub(super) unsafe fn covered() -> bool {
+    thread_local! { static LAST: Cell<isize> = const { Cell::new(0) }; }
+    let fg = GetForegroundWindow();
+    if fg.is_null() {
+        LAST.set(0);
+        return false;
+    }
+    let mut pid = 0;
+    GetWindowThreadProcessId(fg, &mut pid);
+    if pid == std::process::id() {
+        let v = window_covers(LAST.get() as HWND);
+        if !v { LAST.set(0); }
+        return v;
+    }
+    let v = window_covers(fg);
+    LAST.set(if v { fg as isize } else { 0 });
     v
 }
 
@@ -153,9 +178,39 @@ pub(crate) fn remind(text: &str) {
 }
 
 /// A notification came in (the bar shows them itself when Explorer is not there to).
+// Kept only as internal helper if needed; TOAST cards now render directly via `notify_ui`.
+#[allow(dead_code)]
 pub(crate) fn note(app: &str, text: &str) {
     let line = if text.is_empty() { app.to_string() } else { format!("{app}: {}", text.lines().next().unwrap_or("")) };
     announce(G_BELL, &line, 4000);
+}
+
+/// Shows a brightness level in the Dynamic Island HUD when alerts are enabled.
+pub(crate) fn brightness(level: i32) {
+    if !alerting() {
+        return;
+    }
+    let level = level.clamp(0, 100);
+    let h = ST.with_borrow_mut(|s| {
+        if !(s.hwnd.is_null() || s.hover || s.pinned) {
+            s.bright = Some(level);
+            s.answer(G_SUN, String::new(), level, 1600);
+        }
+        s.hwnd
+    });
+    if !h.is_null() {
+        unsafe { SetTimer(h, TIMER, FRAME_MS, None) };
+    }
+}
+
+/// Win+Space picked an input language while the bar that names it is hidden. Shown unless the short notices were
+/// switched off: by default they are off without the island, and then nothing else would tell which language is on.
+pub(crate) unsafe fn language(name: String) {
+    if crate::opt(Opt::IslandQuiet) == 1 {
+        return;
+    }
+    ST.with_borrow_mut(|s| s.answer(G_KEYS, name, -1, 1500));
+    update();
 }
 
 /// From the keyboard hook's thread: a volume key (0) or a lock key went down.
@@ -179,12 +234,12 @@ pub(super) fn vol_glyph(pct: i32) -> &'static str {
 pub(super) unsafe fn lock_state(h: HWND, wp: WPARAM, lp: LPARAM) {
     if hud_on() {
         let msg = match (wp as u16, lp != 0) {
-            (VK_SCROLL, true) => t!("Scroll Lock включён", "Scroll Lock on", ar: "Scroll Lock يعمل", zh: "滚动锁定已开", tw: "捲動鎖定已開啟", ja: "Scroll Lock オン", pt: "Scroll Lock ativado", cs: "Scroll Lock zapnutý", es: "Bloq Despl activado", de: "Rollen ein", fr: "Arrêt défil. activé", tr: "Scroll Lock açık", ko: "Scroll Lock 켜짐", uk: "Scroll Lock увімкнено"),
-            (VK_SCROLL, false) => t!("Scroll Lock выключен", "Scroll Lock off", ar: "Scroll Lock متوقف", zh: "滚动锁定已关", tw: "捲動鎖定已關閉", ja: "Scroll Lock オフ", pt: "Scroll Lock desativado", cs: "Scroll Lock vypnutý", es: "Bloq Despl desactivado", de: "Rollen aus", fr: "Arrêt défil. désactivé", tr: "Scroll Lock kapalı", ko: "Scroll Lock 꺼짐", uk: "Scroll Lock вимкнено"),
-            (VK_NUMLOCK, true) => t!("Num Lock включён", "Num Lock on", ar: "Num Lock يعمل", zh: "数字锁定已开", es: "Bloq Num activado", tw: "Num Lock 已開啟", uk: "Num Lock увімкнено", fr: "Verr. num. activé", de: "Num-Taste ein", tr: "Num Lock açık"),
-            (VK_NUMLOCK, false) => t!("Num Lock выключен", "Num Lock off", ar: "Num Lock متوقف", zh: "数字锁定已关", es: "Bloq Num desactivado", tw: "Num Lock 已關閉", uk: "Num Lock вимкнено", fr: "Verr. num. désactivé", de: "Num-Taste aus", tr: "Num Lock kapalı"),
-            (_, true) => t!("Caps Lock включён", "Caps Lock on", ar: "Caps Lock يعمل", zh: "大写锁定已开启", es: "Bloq Mayús activado", tw: "Caps Lock 已開啟", uk: "Caps Lock увімкнено", fr: "Verr. maj. activé", de: "Feststelltaste ein", tr: "Caps Lock açık"),
-            (_, false) => t!("Caps Lock выключен", "Caps Lock off", ar: "Caps Lock متوقف", zh: "大写锁定已关闭", es: "Bloq Mayús desactivado", tw: "Caps Lock 已關閉", uk: "Caps Lock вимкнено", fr: "Verr. maj. désactivé", de: "Feststelltaste aus", tr: "Caps Lock kapalı"),
+            (VK_SCROLL, true) => t!("Scroll Lock включён", "Scroll Lock on", ar: "Scroll Lock يعمل", zh: "滚动锁定已开", tw: "捲動鎖定已開啟", ja: "Scroll Lock オン", pt: "Scroll Lock ativado", cs: "Scroll Lock zapnutý", es: "Bloq Despl activado", de: "Rollen ein", fr: "Arrêt défil. activé", tr: "Scroll Lock açık", ko: "Scroll Lock 켜짐", uk: "Scroll Lock увімкнено", pl: "Scroll Lock włączony"),
+            (VK_SCROLL, false) => t!("Scroll Lock выключен", "Scroll Lock off", ar: "Scroll Lock متوقف", zh: "滚动锁定已关", tw: "捲動鎖定已關閉", ja: "Scroll Lock オフ", pt: "Scroll Lock desativado", cs: "Scroll Lock vypnutý", es: "Bloq Despl desactivado", de: "Rollen aus", fr: "Arrêt défil. désactivé", tr: "Scroll Lock kapalı", ko: "Scroll Lock 꺼짐", uk: "Scroll Lock вимкнено", pl: "Scroll Lock wyłączony"),
+            (VK_NUMLOCK, true) => t!("Num Lock включён", "Num Lock on", ar: "Num Lock يعمل", zh: "数字锁定已开", es: "Bloq Num activado", tw: "Num Lock 已開啟", uk: "Num Lock увімкнено", fr: "Verr. num. activé", de: "Num-Taste ein", tr: "Num Lock açık", pl: "Num Lock włączony"),
+            (VK_NUMLOCK, false) => t!("Num Lock выключен", "Num Lock off", ar: "Num Lock متوقف", zh: "数字锁定已关", es: "Bloq Num desactivado", tw: "Num Lock 已關閉", uk: "Num Lock вимкнено", fr: "Verr. num. désactivé", de: "Num-Taste aus", tr: "Num Lock kapalı", pl: "Num Lock wyłączony"),
+            (_, true) => t!("Caps Lock включён", "Caps Lock on", ar: "Caps Lock يعمل", zh: "大写锁定已开启", es: "Bloq Mayús activado", tw: "Caps Lock 已開啟", uk: "Caps Lock увімкнено", fr: "Verr. maj. activé", de: "Feststelltaste ein", tr: "Caps Lock açık", pl: "Caps Lock włączony"),
+            (_, false) => t!("Caps Lock выключен", "Caps Lock off", ar: "Caps Lock متوقف", zh: "大写锁定已关闭", es: "Bloq Mayús desactivado", tw: "Caps Lock 已關閉", uk: "Caps Lock вимкнено", fr: "Verr. maj. désactivé", de: "Feststelltaste aus", tr: "Caps Lock kapalı", pl: "Caps Lock wyłączony"),
         };
         ST.with_borrow_mut(|s| s.answer(G_KEYS, msg.to_string(), -1, 1500));
         SetTimer(h, TIMER, FRAME_MS, None);

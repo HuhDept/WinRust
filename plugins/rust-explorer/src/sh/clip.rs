@@ -1,84 +1,83 @@
 use std::{ffi::c_void, path::PathBuf};
 use windows::{core::*, Win32::{Foundation::*, System::{Com::*, DataExchange::{IsClipboardFormatAvailable, RegisterClipboardFormatW}, Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock}, Ole::*}, UI::Shell::{Common::ITEMIDLIST, *}}};
-use super::{fileop::{wide, item}, drop_util::hdrop_paths};
+use super::{decode::{DecodeSlot, stale_gate}, fileop::{wide, item}, drop_util::hdrop_paths};
 
-/// Background thumbnail loaders: GetImage for each (era, row, path) asked for, result posted to the main window.
-/// Several threads: a folder seen for the first time has its pictures made one by one by their handlers (3D models,
-/// videos, folders made of their contents), and with one thread the last one waited for all the others.
+/// Background thumbnail loaders: GetImage for each (era, row, path) asked for, result handed to `pictures`.
+/// Bounded concurrency (2..=4 workers) keeps thumbnails responsive without thrashing Shell COM caches against icon workers.
 pub fn start_thumbs(main: isize) {
     use crate::thumbq::{Ask, THUMBS};
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get().clamp(4, 8));
+    let threads = std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).clamp(2, 4));
     for _ in 0..threads {
         std::thread::spawn(move || unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             loop {
-                let Ask { era, row, path, make } = THUMBS.next(|| crate::wm::LISTING.current());
+                // The decode slot comes FIRST (#4267): a worker waiting for it holds no ask, so when it
+                // wakes `next` still picks nearest-first among everything queued by then — popping first
+                // would strand a high-priority ask in this worker's hands behind later prefetch work.
+                // `next` counts the popped ask in flight; every path below either releases that slot or
+                // transfers it to the follow-up ask, so queued + in flight never exceeds the queue cap.
                 let t = crate::thumb();
-                let Some(bmp) = picture(&path, t, make.then_some((main, era))) else {
-                    // not in Windows' cache: its turn comes after those on screen that are
-                    if !make { THUMBS.push(Ask { era, row, path, make: true }); }
+                let _slot = DecodeSlot::take(t); // bounded concurrent decodes; dropped at iteration end
+                let Ask { era, cgen, row, path, make, time, size } = THUMBS.next(|| crate::wm::LISTING.current());
+                if cgen != crate::listing::pictures::cache_gen() {
+                    // No completion is enqueued on this path, so wake the drain explicitly: its retry
+                    // admits rows this release just made room for (#4267).
+                    THUMBS.release();
+                    crate::listing::pictures::wake_drain(main);
                     continue;
-                };
-                let padded = pad(bmp.0, t, 0);
-                windows_sys::Win32::Graphics::Gdi::DeleteObject(bmp.0 as _);
-                if padded.is_null() { continue; }
-                crate::listing::pictures::enqueue(main, era, row, padded as isize);
+                }
+                if stale_gate(t) {
+                    // The size flipped while this worker waited: hand the ask's slot back counted and
+                    // let the next iteration decode at the current size (#4267).
+                    transfer_or_retry(main, era, cgen, row, path, make, time, size);
+                    continue;
+                }
+                match super::later::picture(&path, t, make.then_some((main, era))) {
+                    super::later::ThumbFetch::Image(bmp) => {
+                        let padded = super::pad::pad(bmp.0, t, 0, path.is_dir());
+                        windows_sys::Win32::Graphics::Gdi::DeleteObject(bmp.0 as _);
+                        if padded.is_null() {
+                            crate::listing::pictures::enqueue_retry(main, era, cgen, row, path, time, size);
+                        } else {
+                            crate::listing::pictures::enqueue(main, era, cgen, row, path, time, size, t, padded as isize);
+                        }
+                        THUMBS.release();
+                    }
+                    super::later::ThumbFetch::Pending => {
+                        // As above: nothing is enqueued for a pending thumbnail, so free-with-wake here
+                        // or refused visible rows wait for an incidental repaint (#4267).
+                        THUMBS.release();
+                        crate::listing::pictures::wake_drain(main);
+                    }
+                    super::later::ThumbFetch::NoThumb => {
+                        if !make {
+                            // cache miss: the real decode follows in this ask's slot, still under the cap
+                            transfer_or_retry(main, era, cgen, row, path, true, time, size);
+                        } else {
+                            crate::listing::pictures::enqueue_no_thumb(main, era, cgen, row, path, time, size, t);
+                            THUMBS.release();
+                        }
+                    }
+                    super::later::ThumbFetch::Transient => {
+                        if !make {
+                            transfer_or_retry(main, era, cgen, row, path, true, time, size);
+                        } else {
+                            crate::listing::pictures::enqueue_retry(main, era, cgen, row, path, time, size);
+                            THUMBS.release();
+                        }
+                    }
+                }
             }
         });
     }
 }
 
-/// The picture of `path`, at most `t` pixels on a side. `make`: None only looks into Windows' thumbnail cache, else the file is
-/// read when it is not there, for this window and listing.
-unsafe fn picture(path: &std::path::Path, t: i32, make: Option<(isize, u32)>) -> Option<windows::Win32::Graphics::Gdi::HBITMAP> {
-    unsafe {
-        let norm = PathBuf::from(path.to_string_lossy().replace('/', "\\"));
-        let f = SHCreateItemFromParsingName::<_, _, IShellItemImageFactory>(PCWSTR(wide(&norm).as_ptr()), None).ok()?;
-        // never bigger than the cell: a folder asked at 144 px came back 256 px and pad() cut it off (#988)
-        if let Some((main, era)) = make { return super::later::make(&f, t, main, era, path); }
-        let bmp = f.GetImage(SIZE { cx: t, cy: t }, SIIGBF_RESIZETOFIT | SIIGBF_THUMBNAILONLY | SIIGBF_INCACHEONLY).ok()?;
-        let mut bm: windows_sys::Win32::Graphics::Gdi::BITMAP = std::mem::zeroed();
-        windows_sys::Win32::Graphics::Gdi::GetObjectW(bmp.0 as _, size_of_val(&bm) as i32, &mut bm as *mut _ as _);
-        if bm.bmWidth >= t || bm.bmHeight >= t { return Some(bmp); }
-        windows_sys::Win32::Graphics::Gdi::DeleteObject(bmp.0 as _); // smaller than asked: kept from a smaller view, or a small picture
-        None
+/// Hands a finished ask's slot to its follow-up, or answers the UI with a retry if turned away (#4267).
+fn transfer_or_retry(main: isize, era: u32, cgen: u32, row: usize, path: PathBuf, make: bool, time: u64, size: u64) {
+    use crate::thumbq::{Ask, THUMBS};
+    if !THUMBS.transfer(Ask { era, cgen, row, path: path.clone(), make, time, size }, || crate::wm::LISTING.current()) {
+        crate::listing::pictures::enqueue_retry(main, era, cgen, row, path, time, size);
     }
-}
-
-/// The item's picture, at most `size` on a side, as an HBITMAP the caller deletes. Blocks: for worker threads.
-pub fn image(path: &PathBuf, size: i32) -> Option<isize> {
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        let bmp = SHCreateItemFromParsingName::<_, _, IShellItemImageFactory>(PCWSTR(wide(path).as_ptr()), None)
-            .and_then(|f| f.GetImage(SIZE { cx: size, cy: size }, SIIGBF_RESIZETOFIT));
-        CoUninitialize();
-        bmp.ok().map(|b| b.0 as isize)
-    }
-}
-
-/// Centers `src` (any size up to `t`, 32-bit with alpha) on a transparent t x (t + top) bitmap: ImageList_Add needs exact sizes.
-unsafe fn pad(src: *mut c_void, t: i32, top: i32) -> *mut c_void {
-    use windows_sys::Win32::Graphics::Gdi::*;
-    unsafe {
-        let mut bm: BITMAP = std::mem::zeroed();
-        GetObjectW(src as _, size_of::<BITMAP>() as i32, &mut bm as *mut _ as _);
-        let mut bi: BITMAPINFO = std::mem::zeroed();
-        bi.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: t, biHeight: -(t + top), biPlanes: 1, biBitCount: 32, biCompression: BI_RGB, ..std::mem::zeroed() };
-        let mut bits = std::ptr::null_mut();
-        let dst = CreateDIBSection(std::ptr::null_mut(), &bi, DIB_RGB_COLORS, &mut bits, std::ptr::null_mut(), 0);
-        if dst.is_null() { return std::ptr::null_mut(); }
-        let (dc, sdc) = (CreateCompatibleDC(std::ptr::null_mut()), CreateCompatibleDC(std::ptr::null_mut()));
-        let (o1, o2) = (SelectObject(dc, dst), SelectObject(sdc, src as _));
-        BitBlt(dc, (t - bm.bmWidth) / 2, top + (t - bm.bmHeight) / 2, bm.bmWidth, bm.bmHeight, sdc, 0, 0, SRCCOPY);
-        SelectObject(dc, o1); SelectObject(sdc, o2);
-        DeleteDC(dc); DeleteDC(sdc);
-        dst
-    }
-}
-
-/// Like `pad`, but for the grouped icon view: leaves `top` transparent pixels above `src` for the date heading.
-pub unsafe fn pad_group(src: *mut c_void) -> *mut c_void {
-    unsafe { pad(src, crate::thumb(), crate::ui::sc(crate::GROUP_HEAD_PAD)) }
 }
 
 /// Puts `paths` on the system clipboard like Explorer: the shell's own data object plus the "Preferred DropEffect"
@@ -178,9 +177,17 @@ pub fn clip_text(h: *mut c_void, text: &str) -> Result<()> {
         let put = (|| {
             EmptyClipboard()?;
             let hg = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2)?;
-            std::ptr::copy_nonoverlapping(wide.as_ptr(), GlobalLock(hg) as *mut u16, wide.len());
+            let p = GlobalLock(hg) as *mut u16;
+            if p.is_null() {
+                let _ = GlobalFree(Some(hg));
+                return Err(E_OUTOFMEMORY.into());
+            }
+            std::ptr::copy_nonoverlapping(wide.as_ptr(), p, wide.len());
             let _ = GlobalUnlock(hg);
-            SetClipboardData(CF_UNICODETEXT.0 as u32, Some(HANDLE(hg.0)))?; // the clipboard owns the memory from here
+            if let Err(e) = SetClipboardData(CF_UNICODETEXT.0 as u32, Some(HANDLE(hg.0))) {
+                let _ = GlobalFree(Some(hg));
+                return Err(e);
+            } // the clipboard owns the memory from here
             Ok(())
         })();
         let _ = CloseClipboard();
@@ -416,5 +423,54 @@ mod tests {
         check_mixed(&[a.clone(), sub.clone()]);
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn size_flip_while_gated_requeues_the_ask_at_the_new_size() {
+        use crate::thumbq::{Ask, THUMBS};
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, AtomicI32, Ordering as AO};
+        // Mirrors the worker loop's steps with the real gate and queue: slot first (stale category),
+        // pop, stale re-read, counted hand-back (#4267).
+        let _lock = crate::wm::LISTING_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let old_raw = crate::THUMB_PX.swap(256, AO::Relaxed);
+        let era = crate::wm::LISTING.bump();
+        let cg = crate::listing::pictures::cache_gen();
+        THUMBS.prune_era(era);
+        THUMBS.look_anywhere();
+        assert!(THUMBS.push_admitted(Ask { era, cgen: cg, row: 5, path: PathBuf::new(), make: false, time: 0, size: 0 }, || crate::wm::LISTING.current()));
+        let holder = DecodeSlot::take_with(1); // the one large-size slot on a 4-core box
+        let at_gate = Arc::new(AtomicBool::new(false));
+        let requeued = Arc::new(AtomicBool::new(false));
+        let gate_px_seen = Arc::new(AtomicI32::new(0));
+        let worker = {
+            let (at_gate, requeued, gate_px_seen) = (at_gate.clone(), requeued.clone(), gate_px_seen.clone());
+            std::thread::spawn(move || {
+                let gate_px = crate::thumb();
+                gate_px_seen.store(gate_px, AO::Release);
+                at_gate.store(true, AO::Release);
+                let _slot = DecodeSlot::take_with(super::super::decode::decode_limit(gate_px, 4));
+                let Ask { era, cgen, row, path, make, time, size } = THUMBS.next(|| crate::wm::LISTING.current());
+                if cgen != crate::listing::pictures::cache_gen() { THUMBS.release(); return; }
+                if stale_gate(gate_px) {
+                    let ok = THUMBS.transfer(Ask { era, cgen, row, path, make, time, size }, || crate::wm::LISTING.current());
+                    requeued.store(ok, AO::Release);
+                }
+            })
+        };
+        while !at_gate.load(AO::Acquire) { std::thread::yield_now(); }
+        std::thread::sleep(std::time::Duration::from_millis(50)); // the worker is spinning in the gate, holding no ask
+        assert!(!stale_gate(crate::thumb()), "before the flip the gate category matches");
+        crate::THUMB_PX.store(96, AO::Relaxed); // the view size flips while the worker waits
+        let flipped = crate::thumb();
+        drop(holder);
+        worker.join().unwrap();
+        assert_ne!(gate_px_seen.load(AO::Acquire), flipped, "the flip really changed the size mid-wait");
+        assert!(requeued.load(AO::Acquire), "a stale-category slot hands the ask back counted instead of decoding it stale (#4267)");
+        let again = THUMBS.next(|| crate::wm::LISTING.current());
+        assert_eq!(again.row, 5, "the ask is queued again, to be taken at the new size");
+        THUMBS.release();
+        crate::THUMB_PX.store(old_raw, AO::Relaxed);
+        THUMBS.prune_era(crate::wm::LISTING.bump());
     }
 }

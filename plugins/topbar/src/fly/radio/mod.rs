@@ -5,7 +5,7 @@ use super::*;
 
 pub(super) fn auth_name(a: i32) -> &'static str {
     match a {
-        1 => t!("Открытая", "Open", ar: "فتح", ja: "オープン", pt: "Aberta", zh: "开放", es: "Abierta", de: "Offen", fr: "Ouvert", tr: "Açık", tw: "開放", uk: "Відкрита"),
+        1 => t!("Открытая", "Open", ar: "فتح", ja: "オープン", pt: "Aberta", zh: "开放", es: "Abierta", de: "Offen", fr: "Ouvert", tr: "Açık", tw: "開放", uk: "Відкрита", pl: "Otwarta"),
         2 => "WEP",
         3 => "WPA",
         4 => "WPA‑Personal",
@@ -13,7 +13,7 @@ pub(super) fn auth_name(a: i32) -> &'static str {
         7 => "WPA2‑Personal",
         8 => "WPA3",
         9 => "WPA3‑Personal",
-        _ => t!("Защищено", "Secured", ar: "مؤمّنة", ja: "保護あり", pt: "Protegida", zh: "已加密", es: "Protegida", de: "Gesichert", fr: "Sécurisé", tr: "Güvenli", tw: "已加密", uk: "Захищено"),
+        _ => t!("Защищено", "Secured", ar: "مؤمّنة", ja: "保護あり", pt: "Protegida", zh: "已加密", es: "Protegida", de: "Gesichert", fr: "Sécurisé", tr: "Güvenli", tw: "已加密", uk: "Захищено", pl: "Zabezpieczona"),
     }
 }
 
@@ -33,6 +33,11 @@ fn ssid_hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02X}")).collect()
 }
 
+// Windows can encode <name> with the system code page even for a UTF-8 SSID (#3694).
+fn profile_ssid(raw: &[u8]) -> String {
+    format!("<hex>{}</hex>", ssid_hex(raw))
+}
+
 /// The row label and profile key of an SSID. Plain UTF-8 normally; an SSID that is not valid UTF-8 carries its bytes
 /// in brackets, so two different networks that both decode to the same replacement character never share one row or
 /// one profile name (#1338).
@@ -50,7 +55,7 @@ mod wlan;
 
 pub(crate) use brightness::brightness_fast;
 pub(in crate::fly) use adapters::{CTX_WAY, Way, ctx_w, join_with, open_ctx, row_of, same_adapter};
-pub(in crate::fly) use brightness::{read_brightness, set_brightness};
+pub(in crate::fly) use brightness::{read_internal, set_internal};
 pub(in crate::fly) use wlan::{with_iface, read_nets, apply_networks, start_connecting, forget, wifi_connect, wifi_join, wifi_portal_shown, wifi_rows, wifi_radio, wifi_on};
 #[cfg(test)]
 pub(in crate::fly) use wlan::{wifi_is_on, wifi_rows_for};
@@ -71,6 +76,13 @@ mod tests {
         assert!(a.contains("41FE") && b.contains("41FF"), "{a} {b}");
         assert_eq!(ssid_hex(&[0x41, 0xFE]), "41FE");
         assert_eq!(ssid_label(b""), "");
+    }
+
+    #[test]
+    fn profile_preserves_ssid_bytes_across_code_pages() {
+        assert_eq!(profile_ssid("中文".as_bytes()), "<hex>E4B8ADE69687</hex>");
+        assert_eq!(profile_ssid(b"Home"), "<hex>486F6D65</hex>");
+        assert_eq!(profile_ssid(&[0x41, 0xFE]), "<hex>41FE</hex>");
     }
 
     #[test]
