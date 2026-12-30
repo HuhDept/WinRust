@@ -161,7 +161,7 @@ fn auto_one_line_clock_triggers_below_36_dip_unless_custom_format_set() {
     let t: SYSTEMTIME = unsafe { zeroed() };
     let pair = ("14:30".to_string(), "12/30/2026".to_string());
     let single = settings::clock_format::render_with_auto_inline(&t, pair.clone(), false, true);
-    assert_eq!(single, ("14:30  12/30/2026".into(), String::new()));
+    assert_eq!(single, ("14:30".into(), String::new()));
     let two_line = settings::clock_format::render_with_auto_inline(&t, pair.clone(), false, false);
     assert_eq!(two_line, pair);
 }

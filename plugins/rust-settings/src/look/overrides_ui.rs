@@ -11,6 +11,7 @@ pub(crate) enum PresetOverride {
     StartMenu,
     StartLogo,
     StartPillText,
+    StartHotCorner,
     TaskbarApps,
     BarLayout,
     BarSurface,
@@ -32,8 +33,9 @@ const START_OPTS: [StartMenuKind; 4] = [
     StartMenuKind::Metro,
 ];
 
-const START_LOGO_OPTS: [StartLogoKind; 7] = [
+const START_LOGO_OPTS: [StartLogoKind; 8] = [
     StartLogoKind::Win11,
+    StartLogoKind::Win8Perspective,
     StartLogoKind::Win7Orb,
     StartLogoKind::WinXpPill,
     StartLogoKind::Win98Flag,
@@ -43,6 +45,7 @@ const START_LOGO_OPTS: [StartLogoKind; 7] = [
 ];
 
 const START_PILL_TEXT_OPTS: [bool; 2] = [true, false];
+const START_HOT_CORNER_OPTS: [bool; 2] = [false, true];
 
 const TASKBAR_APPS_OPTS: [TaskbarAppsStyle; 2] = [
     TaskbarAppsStyle::IconOnly,
@@ -116,12 +119,21 @@ fn start_name(v: StartMenuKind) -> &'static str {
 fn start_logo_name(v: StartLogoKind) -> &'static str {
     match v {
         StartLogoKind::Win11 => "Windows 11",
+        StartLogoKind::Win8Perspective => "Windows 8 / 10",
         StartLogoKind::Win7Orb => "Windows 7 Orb",
         StartLogoKind::WinXpPill => "Windows XP",
         StartLogoKind::Win98Flag => "Windows 98",
         StartLogoKind::Mac => "Mac",
         StartLogoKind::Terminal => "Terminal",
         StartLogoKind::Minimal => "Minimal",
+    }
+}
+
+fn start_hot_corner_name(hot_corner: bool) -> &'static str {
+    if hot_corner {
+        t!("Скрыта (горячий угол Win8)", "Hidden (Win8 hot corner)", es: "Oculto (esquina activa Win8)", de: "Ausgeblendet (Win8-Ecke)", fr: "Masqué (coin actif Win8)", zh: "隐藏（Win8 热角）", tw: "隱藏（Win8 熱角）", uk: "Прихована (гарячий кут Win8)")
+    } else {
+        t!("Всегда видна", "Always visible", es: "Siempre visible", de: "Immer sichtbar", fr: "Toujours visible", zh: "始终显示", tw: "永遠顯示", uk: "Завжди видима")
     }
 }
 
@@ -190,6 +202,12 @@ fn start_pill_text_value() -> String {
     format_with_badge(start_pill_text_name(eff), ov.start_pill_show_text.is_some())
 }
 
+fn start_hot_corner_value() -> String {
+    let ov = st::user_overrides();
+    let eff = st::resolved_bar().start_button_hot_corner;
+    format_with_badge(start_hot_corner_name(eff), ov.start_button_hot_corner.is_some())
+}
+
 fn taskbar_apps_value() -> String {
     let ov = st::user_overrides();
     let eff = st::resolved_bar().taskbar_apps_style;
@@ -256,6 +274,7 @@ impl PresetOverride {
             StartMenu => picker_for(&START_OPTS, start_name, ov.start_mode),
             StartLogo => picker_for(&START_LOGO_OPTS, start_logo_name, ov.start_logo),
             StartPillText => picker_for(&START_PILL_TEXT_OPTS, start_pill_text_name, ov.start_pill_show_text),
+            StartHotCorner => picker_for(&START_HOT_CORNER_OPTS, start_hot_corner_name, ov.start_button_hot_corner),
             TaskbarApps => picker_for(&TASKBAR_APPS_OPTS, taskbar_apps_name, ov.taskbar_apps_style),
             BarLayout => picker_for(&LAYOUT_OPTS, layout_name, ov.layout_mode),
             BarSurface => picker_for(&SURFACE_OPTS, surface_name, ov.bar_surface),
@@ -268,6 +287,7 @@ impl PresetOverride {
             StartMenu => apply_opt(&mut ov.start_mode, &START_OPTS, index),
             StartLogo => apply_opt(&mut ov.start_logo, &START_LOGO_OPTS, index),
             StartPillText => apply_opt(&mut ov.start_pill_show_text, &START_PILL_TEXT_OPTS, index),
+            StartHotCorner => apply_opt(&mut ov.start_button_hot_corner, &START_HOT_CORNER_OPTS, index),
             TaskbarApps => apply_opt(&mut ov.taskbar_apps_style, &TASKBAR_APPS_OPTS, index),
             BarLayout => apply_opt(&mut ov.layout_mode, &LAYOUT_OPTS, index),
             BarSurface => apply_opt(&mut ov.bar_surface, &SURFACE_OPTS, index),
@@ -321,6 +341,7 @@ pub(crate) fn rows() -> Vec<Row> {
         Row::Cycle(tr!("rust_settings.look.overrides_start_menu_style").into(), start_value, Op::PresetOverride(StartMenu)),
         Row::Cycle(tr!("rust_settings.look.overrides_start_button").into(), start_logo_value, Op::PresetOverride(StartLogo)),
         Row::Cycle(t!("Подпись кнопки «Пуск»", "Start button label", es: "Etiqueta en botón Inicio", de: "Start-Schaltflächen-Text", fr: "Libellé du bouton Démarrer", zh: "开始按钮标签", tw: "開始按鈕標籤", uk: "Підпис кнопки «Пуск»").into(), start_pill_text_value, Op::PresetOverride(StartPillText)),
+        Row::Cycle(t!("Видимость кнопки «Пуск»", "Start button visibility", es: "Visibilidad del botón Inicio", de: "Sichtbarkeit der Start-Schaltfläche", fr: "Visibilité du bouton Démarrer", zh: "开始按钮可见性", tw: "開始按鈕顯示方式", uk: "Видимість кнопки «Пуск»").into(), start_hot_corner_value, Op::PresetOverride(StartHotCorner)),
         Row::Cycle(t!("Кнопки приложений на панели", "Taskbar app buttons", es: "Botones de apps en barra", de: "Taskleisten-App-Schaltflächen", fr: "Boutons d’applications", zh: "任务栏应用按钮", tw: "工作列應用程式按鈕", uk: "Кнопки програм на панелі").into(), taskbar_apps_value, Op::PresetOverride(TaskbarApps)),
         Row::Cycle(tr!("rust_settings.look.overrides_taskbar_layout").into(), layout_value, Op::PresetOverride(BarLayout)),
         Row::Cycle(tr!("rust_settings.look.overrides_taskbar_surface").into(), surface_value, Op::PresetOverride(BarSurface)),
@@ -392,7 +413,7 @@ mod tests {
 
     #[test]
     fn preset_override_pickers_round_trip_all_options() {
-        for setting in [ToolsPlacement, StartMenu, StartLogo, StartPillText, TaskbarApps, BarLayout, BarSurface] {
+        for setting in [ToolsPlacement, StartMenu, StartLogo, StartPillText, StartHotCorner, TaskbarApps, BarLayout, BarSurface] {
             let mut ov = UserOverrides::default();
             let (labels, cur) = setting.choices_for(&ov);
             assert_eq!(cur, Some(0));
@@ -411,7 +432,7 @@ mod tests {
         let mut ov = UserOverrides::default();
         let (labels, cur) = StartLogo.choices_for(&ov);
         assert_eq!(cur, Some(0));
-        assert_eq!(labels, ["Из пресета", "Windows 11", "Windows 7 Orb", "Windows XP", "Windows 98", "Mac", "Terminal", "Minimal"]);
+        assert_eq!(labels, ["Из пресета", "Windows 11", "Windows 8 / 10", "Windows 7 Orb", "Windows XP", "Windows 98", "Mac", "Terminal", "Minimal"]);
         for (idx, &expected) in START_LOGO_OPTS.iter().enumerate() {
             assert!(StartLogo.apply_to(&mut ov, idx + 1));
             assert_eq!(ov.start_logo, Some(expected));

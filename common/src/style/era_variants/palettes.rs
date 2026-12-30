@@ -91,9 +91,11 @@ fn win7_palette(variant: EraVariant) -> ExtendedPalette {
             ext.titlebar_active_bg = Rgba8::new(0x74, 0xB8, 0xFC, 107); // 0.42
             ext.titlebar_inactive_bg = Rgba8::new(0xB9, 0xD1, 0xEA, 107);
             ext.titlebar_inactive_fg = rgb8(0x43, 0x4E, 0x54);
-            ext.taskbar_bg = Rgba8::new(0x45, 0x80, 0xC4, 184); // 0.72
-            ext.taskbar_systray_bg = Rgba8::new(0x45, 0x80, 0xC4, 196);
-            ext.taskbar_btn_border = Rgba8::new(255, 255, 255, 170);
+            // Translucent dark-blue Aero Glass Superbar with white text/icons.
+            ext.taskbar_bg = Rgba8::new(28, 52, 78, 205);
+            ext.taskbar_fg = WHITE;
+            ext.taskbar_systray_bg = Rgba8::new(24, 46, 70, 215);
+            ext.taskbar_btn_border = Rgba8::new(255, 255, 255, 110);
         }
         EraVariant::Win7AeroOpaque => {
             ext.titlebar_active_bg = rgb8(0xC4, 0xD9, 0xEE);
