@@ -35,6 +35,7 @@ pub(crate) enum FieldKind {
     Int(i64, i64),
     Color,
     Font,
+    Action,
     Text,
 }
 
@@ -225,6 +226,11 @@ fn palette_dots(name: &str) -> Option<[Rgb; 4]> {
         "gruvbox" => ["#B8BB26", "#FABD2F", "#FE8019", "#FB4934"],
         "tokyo_night" => ["#9ECE6A", "#E0AF68", "#FF9E64", "#F7768E"],
         "rose_pine" => ["#9CCFD8", "#F6C177", "#EA9A97", "#EB6F92"],
+        "monokai" => ["#A6E22E", "#E6DB74", "#FD971F", "#F92672"],
+        "one_dark" => ["#98C379", "#E5C07B", "#D19A66", "#E06C75"],
+        "everforest" => ["#A7C080", "#DBBC7F", "#E69875", "#E67E80"],
+        "aura" => ["#61FFCA", "#FFCA85", "#FF8F40", "#FF6767"],
+        "synthwave" => ["#36F9F6", "#FEDE5D", "#FF8B39", "#FE4450"],
         _ => return None,
     };
     Some([hex_to_rgb(hexes[0])?, hex_to_rgb(hexes[1])?, hex_to_rgb(hexes[2])?, hex_to_rgb(hexes[3])?])
@@ -264,6 +270,7 @@ fn hits() -> Vec<((i32, i32, i32, i32), Hit)> {
                 v.push(((r.2 - 116, r.1 + 7, r.2 - 12, r.3 - 7), Hit::RowControl(k)));
             }
             FieldKind::Font => v.push(((r.2 - 196, r.1 + 7, r.2 - 12, r.3 - 7), Hit::RowControl(k))),
+            FieldKind::Action => v.push(((r.2 - 146, r.1 + 7, r.2 - 12, r.3 - 7), Hit::RowControl(k))),
             FieldKind::Text => v.push(((r.2 - 168, r.1 + 7, r.2 - 12, r.3 - 7), Hit::RowControl(k))),
         }
     }
@@ -394,6 +401,34 @@ unsafe fn pick_global_font(owner: HWND, current: &str) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
+const INSTALL_TOPBAR_KEY: &str = "__install_topbar";
+const DEV_TOPBAR_PATH: &str = r"D:\Projects\WinRust\target\debug\topbar.exe";
+const INSTALLED_TOPBAR_PATH: &str = r"C:\Program Files\topbar\topbar.exe";
+const INSTALL_SCRIPT_PATH: &str = r"D:\Projects\ByteOn-WinRust\scripts\install_winrust_dev.ps1";
+
+fn topbar_update_needed() -> Option<bool> {
+    let dev = fs::metadata(DEV_TOPBAR_PATH).ok()?;
+    let Ok(inst) = fs::metadata(INSTALLED_TOPBAR_PATH) else {
+        return Some(true);
+    };
+    if dev.len() != inst.len() {
+        return Some(true);
+    }
+    let dm = dev.modified().ok();
+    let im = inst.modified().ok();
+    if let (Some(d), Some(i)) = (dm, im) {
+        if d > i + std::time::Duration::from_secs(2) {
+            return Some(true);
+        }
+    }
+    Some(false)
+}
+
+unsafe fn launch_install_topbar_script(owner: HWND) {
+    let args = format!("-ExecutionPolicy Bypass -File \"{INSTALL_SCRIPT_PATH}\"");
+    ShellExecuteW(owner, wide("runas").as_ptr(), wide("powershell.exe").as_ptr(), wide(&args).as_ptr(), null(), SW_SHOWNORMAL);
+}
+
 unsafe fn notify_topbar_reload(hint: usize) {
     let hw = FindWindowW(wide("topbar").as_ptr(), null());
     if hw.is_null() {
@@ -412,6 +447,14 @@ pub unsafe fn open(main: HWND, ctx: &script::Ctx) {
     let rhai_src = fs::read_to_string(&rhai_path).unwrap_or_default();
     let ini_src = fs::read_to_string(&ini).unwrap_or_default();
     let mut rows = Vec::new();
+    if let Some(needs_update) = topbar_update_needed() {
+        rows.push(RowItem {
+            key: INSTALL_TOPBAR_KEY.to_string(),
+            label: if needs_update { "Taskbar binary update available (UAC)" } else { "Taskbar binary up to date" }.to_string(),
+            kind: FieldKind::Action,
+            value: if needs_update { "Install Update" } else { "Reinstall" }.to_string(),
+        });
+    }
     for (key, label, opt_file) in TOPBAR_OPT_KEYS {
         rows.push(RowItem {
             key: key.to_string(),
@@ -673,6 +716,19 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
                 let hot = hover == Some(Hit::RowControl(k));
                 rr(g, br, 8, if hot { mix(card_bg, acc, 0.28) } else { mix(card_bg, txt, 0.1) });
             }
+            FieldKind::Action => {
+                let br = (r.2 - 146, r.1 + 7, r.2 - 12, r.3 - 7);
+                let hot = hover == Some(Hit::RowControl(k));
+                let urgent = row.value.starts_with("Install");
+                let c = if urgent {
+                    if hot { mix(acc, txt, 0.18) } else { acc }
+                } else if hot {
+                    mix(card_bg, acc, 0.28)
+                } else {
+                    mix(card_bg, txt, 0.1)
+                };
+                rr(g, br, 8, c);
+            }
             FieldKind::Text => {
                 let tr = (r.2 - 168, r.1 + 7, r.2 - 12, r.3 - 7);
                 rr(g, tr, 8, if editing == Some(k) { mix(bg, acc, 0.22) } else { mix(bg, line, 0.4) });
@@ -716,6 +772,12 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
                 let br = (r.2 - 196, r.1 + 7, r.2 - 12, r.3 - 7);
                 let disp = if row.value.trim().is_empty() { "Default".to_string() } else { row.value.clone() };
                 text(dc, fonts[F_BOLD], txt, rect((br.0 + 8, br.1, br.2 - 8, br.3)), &disp, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_END_ELLIPSIS);
+            }
+            FieldKind::Action => {
+                let br = (r.2 - 146, r.1 + 7, r.2 - 12, r.3 - 7);
+                let urgent = row.value.starts_with("Install");
+                let fg = if urgent && !style().light() { (255, 255, 255) } else { txt };
+                text(dc, fonts[F_BOLD], fg, rect(br), &row.value, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
             }
             FieldKind::Text => {
                 let tr = (r.2 - 168, r.1 + 7, r.2 - 12, r.3 - 7);
@@ -800,6 +862,11 @@ unsafe fn handle_click(h: HWND, hit: Option<Hit>, right: bool) {
             InvalidateRect(h, null(), 0);
         }
         Some(Hit::RowControl(k)) => {
+            let is_action = ms(|s| s.rows.get(k).is_some_and(|r| r.key == INSTALL_TOPBAR_KEY));
+            if is_action {
+                launch_install_topbar_script(h);
+                return;
+            }
             let is_font = ms(|s| s.rows.get(k).is_some_and(|r| matches!(r.kind, FieldKind::Font)));
             if is_font {
                 if right {
@@ -844,7 +911,7 @@ unsafe fn handle_click(h: HWND, hit: Option<Hit>, right: bool) {
                     FieldKind::Int(_, _) | FieldKind::Color | FieldKind::Text => {
                         s.editing = Some(k);
                     }
-                    FieldKind::Font => {}
+                    FieldKind::Font | FieldKind::Action => {}
                 }
             });
             InvalidateRect(h, null(), 0);

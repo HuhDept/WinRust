@@ -15,7 +15,7 @@
 // @setting show_battery    | Show Battery pill        | bool   |
 // @setting view_mode       | Taskbar view mode        | enum   | compact,full,icons
 // @setting compact_labels  | Compact short labels     | bool   |
-// @setting palette|Color palette|enum|traffic,cyber,ocean,pastel,sunset,nord,dracula,catppuccin,solarized,high_contrast,heat,colorblind,emerald,crimson,gruvbox,tokyo_night,rose_pine,mono,custom
+// @setting palette|Color palette|enum|traffic,cyber,ocean,pastel,sunset,nord,dracula,catppuccin,solarized,high_contrast,heat,colorblind,emerald,crimson,gruvbox,tokyo_night,rose_pine,monokai,one_dark,everforest,aura,synthwave,mono,custom
 // @setting color_smooth     | Smooth gradient colors   | bool   |
 // @setting cpu_style        | CPU visual style         | enum   | graph,meter,ring,text
 // @setting ram_style        | RAM visual style         | enum   | ring,meter,graph,text
@@ -31,6 +31,7 @@
 // @setting mid_threshold    | Mid-to-high % threshold  | int    | 0..100
 // @setting warning_percent  | High warning % (!)       | int    | 0..100
 // @setting gpu_warn_percent | GPU warning % (!)        | int    | 0..100
+// @setting vram_warn_percent| VRAM warning % (!)       | int    | 0..100
 // @setting sustained_warn_sec | Sustained alert (sec)  | int    | 0..300
 // @setting battery_low      | Low battery % threshold  | int    | 0..100
 // @setting battery_critical | Critical battery % alert | int    | 0..50
@@ -85,6 +86,13 @@ fn safe_color(v, fallback) {
     s.trim();
     if s == "" { return ""; }
     if s.len() == 7 && s.sub_string(0, 1) == "#" { s } else { fallback }
+}
+
+fn trend_arrow(hist) {
+    if hist.len() < 4 { return "→"; }
+    let prev = (hist[hist.len() - 4] + hist[hist.len() - 3]) / 2;
+    let curr = (hist[hist.len() - 2] + hist[hist.len() - 1]) / 2;
+    if curr - prev >= 5 { "↗" } else if prev - curr >= 5 { "↘" } else { "→" }
 }
 
 fn mark(v, warn) {
@@ -160,6 +168,16 @@ fn resolve_palette(name, c_low, c_mid, c_high, c_crit, c_net, c_chg) {
         ["#9ECE6A", "#E0AF68", "#FF9E64", "#F7768E", "#7DCFFF", "#9ECE6A"]
     } else if name == "rose_pine" {
         ["#9CCFD8", "#F6C177", "#EA9A97", "#EB6F92", "#C4A7E7", "#9CCFD8"]
+    } else if name == "monokai" {
+        ["#A6E22E", "#E6DB74", "#FD971F", "#F92672", "#66D9EF", "#A6E22E"]
+    } else if name == "one_dark" {
+        ["#98C379", "#E5C07B", "#D19A66", "#E06C75", "#61AFEF", "#98C379"]
+    } else if name == "everforest" {
+        ["#A7C080", "#DBBC7F", "#E69875", "#E67E80", "#7FBBB3", "#A7C080"]
+    } else if name == "aura" {
+        ["#61FFCA", "#FFCA85", "#FF8F40", "#FF6767", "#A277FF", "#61FFCA"]
+    } else if name == "synthwave" {
+        ["#36F9F6", "#FEDE5D", "#FF8B39", "#FE4450", "#FF7EDB", "#36F9F6"]
     } else if name == "mono" {
         ["", "", "", "", "", ""]
     } else if name == "custom" {
@@ -316,7 +334,8 @@ let min_units = ["B/s", "KB/s"];
 let palettes = [
     "traffic", "cyber", "ocean", "pastel", "sunset", "nord",
     "dracula", "catppuccin", "solarized", "high_contrast", "heat", "colorblind",
-    "emerald", "crimson", "gruvbox", "tokyo_night", "rose_pine", "mono", "custom",
+    "emerald", "crimson", "gruvbox", "tokyo_night", "rose_pine",
+    "monokai", "one_dark", "everforest", "aura", "synthwave", "mono", "custom",
 ];
 let color_smooth = safe_bool(setting("color_smooth", true), true);
 
@@ -335,6 +354,7 @@ let net_show_zero = safe_bool(setting("net_show_zero", true), true);
 
 let warn = safe_int(setting("warning_percent", 85), 85, 0, 100);
 let gpu_warn = safe_int(setting("gpu_warn_percent", warn), warn, 0, 100);
+let vram_warn = safe_int(setting("vram_warn_percent", gpu_warn), gpu_warn, 0, 100);
 let sustained_sec = safe_int(setting("sustained_warn_sec", 0), 0, 0, 300);
 let mid_t = safe_int(setting("mid_threshold", 75), 75, 0, warn);
 let low_t = safe_int(setting("low_threshold", 50), 50, 0, mid_t);
@@ -467,13 +487,13 @@ widget "ByteOn VRAM" 3.sec {
         vram_hist.push(v);
     }
     let lbl = if view_mode == "icons" {
-        `${v}%${mark(v, gpu_warn)}`
+        `${v}%${mark(v, vram_warn)}`
     } else if compact {
-        `V${v}%${mark(v, gpu_warn)}`
+        `V${v}%${mark(v, vram_warn)}`
     } else {
-        `VRAM ${v}%${mark(v, gpu_warn)}`
+        `VRAM ${v}%${mark(v, vram_warn)}`
     };
-    let col = usage_color(v, low_t, mid_t, gpu_warn, pal, color_smooth);
+    let col = usage_color(v, low_t, mid_t, vram_warn, pal, color_smooth);
     stat_pill(vram_style, view_mode, v, vram_hist, lbl, col)
 }
 
@@ -585,14 +605,33 @@ command "ByteOn: stats" {
     let pd_s = format_speed(peak_down, net_unit, net_min_unit);
     let pu_s = format_speed(peak_up, net_unit, net_min_unit);
     let net_txt = `↓${d_s} ↑${u_s} (peak ↓${pd_s} ↑${pu_s})`;
-    let msg = `CPU ${c}%${mark(c, warn)} (avg ${avg_c}% / peak ${peak_cpu}%)\n` +
-        `RAM ${m}%${mark(m, warn)} (avg ${avg_m}% / peak ${peak_ram}%)\n` +
+    let msg = `CPU ${c}%${mark(c, warn)} ${trend_arrow(cpu_hist)} (avg ${avg_c}% / peak ${peak_cpu}%)\n` +
+        `RAM ${m}%${mark(m, warn)} ${trend_arrow(ram_hist)} (avg ${avg_m}% / peak ${peak_ram}%)\n` +
         `GPU ${g_txt}\n` +
         `VRAM ${v_txt}\n` +
         `Net ${net_txt}\n` +
         `Battery ${b_txt}\n` +
         `Palette: ${pal_name} | Thresholds: ${low_t}/${mid_t}/${warn}% | Bat low/crit: ${low}/${bat_crit}%`;
     say("ByteOn Stats", msg);
+}
+
+command "ByteOn: copy markdown" {
+    let c = clamp_pct(cpu());
+    let m = clamp_pct(ram());
+    let g = gpu();
+    let v = vram();
+    let d = net_down();
+    let u = net_up();
+    let gs = if g < 0 { "n/a" } else { `${clamp_pct(g)}%` };
+    let vs = if v < 0 { "n/a" } else { `${clamp_pct(v)}%` };
+    let md = `| Metric | Current | Peak |\n| --- | --- | --- |\n` +
+        `| CPU | ${c}% | ${peak_cpu}% |\n` +
+        `| RAM | ${m}% | ${peak_ram}% |\n` +
+        `| GPU | ${gs} | ${peak_gpu}% |\n` +
+        `| VRAM | ${vs} | ${peak_vram}% |\n` +
+        `| Net ↓/↑ | ${format_speed(d, net_unit, net_min_unit)} / ${format_speed(u, net_unit, net_min_unit)} | ` +
+        `${format_speed(peak_down, net_unit, net_min_unit)} / ${format_speed(peak_up, net_unit, net_min_unit)} |`;
+    say("ByteOn Markdown", md);
 }
 
 command "ByteOn: reset peaks" {
