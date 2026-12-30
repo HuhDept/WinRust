@@ -117,8 +117,10 @@ impl Lay {
     pub(super) fn speed_hit(&self, x: i32, y: i32) -> Hit {
         if !self.body.contains(x, y) { return Hit::None; }
         for (i, c) in self.speed.iter().enumerate() {
+            if !c.rect.contains(x, y) { continue; }
             if c.head.contains(x, y) { return Hit::Speed(i); }
             if c.action.is_some_and(|(r, ..)| r.contains(x, y)) { return Hit::SpeedAction(i); }
+            return Hit::SpeedDetail(i);
         }
         Hit::None
     }

@@ -226,6 +226,7 @@ fn main() {
         icon_big,
         data: RefCell::new(Data::new(cfg.clone())),
         ui: RefCell::new(ui),
+        gdiplus: GdiPlus::start(),
         fonts: RefCell::new(fonts),
         scale,
         edit_brush: Cell::new(0),

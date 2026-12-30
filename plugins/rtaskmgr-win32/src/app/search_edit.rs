@@ -139,7 +139,7 @@ mod tests {
                 let dc = CreateCompatibleDC(null_mut());
                 let bmp = CreateBitmap(16, 16, 1, 32, null_mut());
                 let old = SelectObject(dc, bmp as _);
-                let g = G { dc, seen: std::ptr::null_mut(), s: scale, th: theme(true), fonts: &fonts };
+                let g = G { dc, seen: std::ptr::null_mut(), s: scale, th: theme(true), gdiplus: &crate::ui::GdiPlus::start(), fonts: &fonts };
                 let pad = (SEARCH_PAD_LOGICAL * scale).round() as i32;
                 for l in ALL_LANGS {
                     let full = search_placeholder_for(l);

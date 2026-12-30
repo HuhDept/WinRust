@@ -4,6 +4,7 @@ use winapi::um::wingdi::*;
 
 mod canvas;
 mod smooth;
+pub use smooth::GdiPlus;
 pub use winrust_common::ui::tokens as tok;
 mod contrast;
 mod run;
@@ -148,7 +149,6 @@ pub enum Font {
 
 pub struct Fonts {
     pub face: &'static str,
-    session: smooth::Session,
     f: [HFONT; 11],
     runs: [std::cell::RefCell<run::Runs>; 11],
 }
@@ -171,7 +171,7 @@ impl Fonts {
         let text = |size: ty::Size, weight| mk(face, (size.px() as f64 * s).round() as i32, weight);
         let glyph = |size: gl::Size| mk(icon_face(), (size.px() as f64 * s).round() as i32, ty::REGULAR);
         Fonts {
-            face, session: smooth::Session::start(),
+            face,
             f: [
                 text(ty::BODY, ty::REGULAR),
                 text(ty::HELPER, ty::REGULAR),
@@ -264,7 +264,7 @@ mod tests {
             let dc = CreateCompatibleDC(null_mut());
             let bmp = CreateBitmap(200, 200, 1, 32, null_mut());
             let old = SelectObject(dc, bmp as HGDIOBJ);
-            let g = G { dc, seen: null_mut(), s: 1.0, th: theme(true), fonts: &fonts };
+            let g = G { dc, seen: null_mut(), s: 1.0, th: theme(true), gdiplus: &GdiPlus::start(), fonts: &fonts };
             let clip_box = || {
                 let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
                 GetClipBox(dc, &mut rc);

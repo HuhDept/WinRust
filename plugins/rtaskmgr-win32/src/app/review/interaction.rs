@@ -70,7 +70,62 @@ fn speed_cards_expand_without_running_an_action_and_scroll_into_view() {
         ui.lay = Some(lay);
         assert_eq!(a.hit_test(&ui, r.l+1, r.t+1), Hit::Speed(i));
         assert_eq!(a.hit_test(&ui, r.l+1, r.t-1), Hit::None);
+        let pad = g.dp(tok::FORM_PAD);
+        assert_eq!(a.hit_test(&ui, r.l + pad + g.dp(tok::nav::ICON_SLOT), r.t + g.dp(tok::ROW_H) + 1), Hit::SpeedDetail(i));
+        assert_eq!(a.hit_test(&ui, r.r - pad - 1, r.b - pad - 1), Hit::SpeedAction(i));
     });
     a.speed_key(VK_LEFT, false);
     assert!(a.ui.borrow().expanded.is_empty());
+}
+
+#[test]
+fn opening_and_closing_search_places_the_edit_and_clears_the_filter() {
+    let mut a = fixture(1.0);
+    unsafe {
+        let parent = CreateWindowExW(0, wide("STATIC").as_ptr(), std::ptr::null(), 0,
+            0, 0, 1200, 800, HWND_MESSAGE, null_mut(), null_mut(), null_mut());
+        assert!(!parent.is_null());
+        a.search = new_search_edit(parent, "", None);
+        let edit = a.search.handle.hwnd().unwrap();
+        let layout = || {
+            render(&a, 8, 8, |g| {
+                let mut ui = a.ui.borrow_mut();
+                ui.lay = Some(a.compute_layout(g, &ui, &a.data.borrow(), 1200, 800));
+            });
+            a.place_search();
+            GetWindowLongW(edit, GWL_STYLE) as u32 & WS_VISIBLE != 0
+        };
+        a.open_search();
+        assert!(a.ui.borrow().search_open);
+        assert!(layout());
+        let r = a.search_rect.get();
+        let mut rc = std::mem::zeroed();
+        assert_ne!(GetWindowRect(edit, &mut rc), 0);
+        MapWindowPoints(null_mut(), parent, (&raw mut rc).cast(), 2);
+        assert_eq!((rc.left, rc.right), (r.l + tok::control::TEXT_PAD, r.r - tok::control::ICON_SLOT));
+        assert!(rc.top > r.t && rc.bottom < r.b);
+        a.search.set_text("winrust");
+        a.on_search_changed();
+        assert_eq!(a.ui.borrow().search, "winrust");
+        a.close_search();
+        assert!(!a.ui.borrow().search_open);
+        assert!(!layout());
+        assert!(a.search.text().is_empty() && a.ui.borrow().search.is_empty());
+        drop(a);
+        DestroyWindow(parent);
+    }
+}
+
+#[test]
+fn complex_clips_fall_back_to_gdi_and_preserve_the_excluded_pixels() {
+    let a = fixture(1.0);
+    render(&a, 40, 40, |g| unsafe {
+        let bg = GetPixel(g.dc, 20, 20);
+        assert_eq!(ExcludeClipRect(g.dc, 16, 16, 24, 24), COMPLEXREGION);
+        assert!(!g.smooth(|_| panic!("GDI+ cannot represent this clip")));
+        g.round(R::new(0, 0, 40, 40), 8, g.th.text, None);
+        SelectClipRgn(g.dc, null_mut());
+        assert_eq!(GetPixel(g.dc, 20, 20), bg);
+        assert_ne!(GetPixel(g.dc, 10, 20), bg);
+    });
 }

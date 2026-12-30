@@ -18,6 +18,7 @@ fn fixture(scale: f64) -> App {
         icon_big: Default::default(),
         data: RefCell::new(Data::new(cfg)),
         ui: RefCell::new(ui),
+        gdiplus: GdiPlus::start(),
         fonts: RefCell::new(Fonts::new(scale)),
         scale,
         edit_brush: Cell::new(0),
@@ -41,7 +42,7 @@ fn render(app: &App, w: i32, h: i32, draw: impl FnOnce(&G)) -> Vec<u32> {
         let dc = CreateCompatibleDC(screen);
         let bmp = CreateCompatibleBitmap(screen, w, h);
         let old = SelectObject(dc, bmp.cast());
-        let g = G { dc, seen: null_mut(), s: app.scale, th: app.ui.borrow().th, fonts: &app.fonts.borrow() };
+        let g = G { dc, seen: null_mut(), s: app.scale, th: app.ui.borrow().th, gdiplus: &app.gdiplus, fonts: &app.fonts.borrow() };
         g.fill(R::new(0, 0, w, h), g.th.bg);
         draw(&g);
         let mut info: BITMAPINFO = std::mem::zeroed();

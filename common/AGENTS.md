@@ -51,6 +51,7 @@ Use it with `#[macro_use] extern crate winrust_common;` at the crate root.
 | `bt/` | Bluetooth audio endpoint matching across locales, Core Audio / Kernel Streaming connect & disconnect, `IOCTL_BTH_DISCONNECT_DEVICE` ACL teardown, and CoD-guarded `bluetoothapis.dll` audio service activation/fallback (`mod.rs`, `audio.rs`, `service.rs`) |
 | `hdr.rs` | HDR of one display (`state`, `set`) or of all of them at once (`toggle`) |
 | `mem.rs`, `eco.rs`, `calm.rs`, `shell_block/`, `audio.rs`, `utf16.rs` | memory lists, efficiency mode (busy programs during a game; minimized programs), unified shell/search process guard with build mapping, named-mutex deduplication, and exponential backoff (`shell_block/{mod,guard,backoff}.rs`, shared by topbar, rs-launcher, rtaskmgr), Core Audio (feature `audio`), UTF-16 rules |
+| `ui/` | Custom window frames and caption input (`chrome`), contrast, theme and design tokens (feature `ui`). |
 | `dwrite/` | shared DirectWrite + Direct2D text rendering and measurement onto GDI DCs (`mod.rs`, `engine.rs`, `render.rs`, `glyphs.rs`: which characters a font lacks, feature `dwrite`), with GDI fallback; `draw_runs` for many texts in one pass |
 
 ## Rules

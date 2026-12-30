@@ -6,10 +6,10 @@ use std::ptr::null_mut;
 use windows_sys::Win32::Graphics::GdiPlus::*;
 use winrust_common::style::argb_u8;
 
-pub(super) struct Session(usize);
+pub struct GdiPlus(usize);
 
-impl Session {
-    pub(super) fn start() -> Self {
+impl GdiPlus {
+    pub fn start() -> Self {
         let mut token = 0;
         let input = GdiplusStartupInput { GdiplusVersion: 1, ..Default::default() };
         let status = unsafe { GdiplusStartup(&mut token, &input, null_mut()) };
@@ -17,7 +17,7 @@ impl Session {
     }
 }
 
-impl Drop for Session {
+impl Drop for GdiPlus {
     fn drop(&mut self) {
         if self.0 != 0 {
             unsafe { GdiplusShutdown(self.0) };
@@ -35,7 +35,7 @@ impl Drop for Smooth {
 
 impl G<'_> {
     pub(crate) fn smooth(&self, paint: impl FnOnce(&Smooth) -> bool) -> bool {
-        if self.fonts.session.0 == 0 { return false; }
+        if self.gdiplus.0 == 0 { return false; }
         unsafe {
             // GDI+ does not reliably inherit the DC's clip. Include the scrolled
             // viewport as well as the plot inset before touching the back buffer.

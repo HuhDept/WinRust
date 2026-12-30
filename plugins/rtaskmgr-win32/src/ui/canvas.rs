@@ -10,6 +10,7 @@ pub struct G<'a> {
     pub seen: HDC,
     pub s: f64,
     pub th: Theme,
+    pub gdiplus: &'a super::GdiPlus,
     pub fonts: &'a Fonts,
 }
 

@@ -94,7 +94,7 @@ impl App {
         let text = row.cells.get(c).filter(|t| !t.is_empty())?;
         let need = unsafe {
             let dc = GetDC(hwnd);
-            let g = G { dc, seen: std::ptr::null_mut(), s: self.scale, th: ui.th, fonts: &self.fonts.borrow() };
+            let g = G { dc, seen: std::ptr::null_mut(), s: self.scale, th: ui.th, gdiplus: &self.gdiplus, fonts: &self.fonts.borrow() };
             let left = if c == 0 { name_x(&g, ui.page, row) } else { g.px(8.0) };
             let w = left + g.text_w(text, Font::Compact) + g.px(8.0);
             ReleaseDC(hwnd, dc);

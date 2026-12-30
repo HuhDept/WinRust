@@ -21,6 +21,7 @@ impl App {
             Hit::CloseSearch => self.close_search(),
             Hit::Speed(i) => self.speed_toggle(i, None),
             Hit::SpeedAction(i) => self.speed_action(i),
+            Hit::SpeedDetail(_) => {} // Only the context menu acts on the description.
             Hit::RunOk => self.run_command(),
             Hit::RunCancel => self.close_run_dialog(),
             Hit::RunBrowse => self.browse_file(),
@@ -187,7 +188,7 @@ impl App {
             }
             return;
         }
-        if let Hit::Row(i) | Hit::Chevron(i) | Hit::Speed(i) | Hit::SpeedAction(i) = hit {
+        if let Hit::Row(i) | Hit::Chevron(i) | Hit::Speed(i) | Hit::SpeedAction(i) | Hit::SpeedDetail(i) = hit {
             {
                 let mut ui = self.ui.borrow_mut();
                 if let Some(r) = ui.rows.get(i) {

@@ -1,4 +1,4 @@
-//! Contrast for opaque Settings surfaces. Win32 COLORREF stores red in the low byte.
+//! Contrast for opaque surfaces. Win32 COLORREF stores red in the low byte.
 use super::*;
 
 fn luminance(c: u32) -> f32 {
@@ -43,10 +43,6 @@ impl Theme {
         mix(self.group(), self.fg, surface::BANNER_DARK)
     }
 
-    pub fn banner_field(&self) -> u32 {
-        if self.light || self.contrast { self.field() } else { self.group() }
-    }
-
     pub fn track(&self) -> u32 {
         legible(mix(self.group(), self.fg, 0.37), mix(self.group(), self.fg, 0.06), surface::CONTROL_TARGET)
     }
@@ -85,10 +81,8 @@ mod tests {
             let mut t = theme_for(pal,style,None,pal.bg);
             if t.light {
                 assert_eq!(t.banner(),t.group());
-                assert_eq!(t.banner_field(),t.field());
             } else {
                 assert!(luminance(t.banner()) > luminance(t.group()));
-                assert!(luminance(t.banner_field()) < luminance(t.banner()));
             }
             for fg in [t.fg,t.bad] {
                 let adjusted = legible(fg,t.banner(),surface::TEXT_TARGET);
@@ -96,7 +90,6 @@ mod tests {
             }
             t.contrast = true;
             assert_eq!(t.banner(),t.bg);
-            assert_eq!(t.banner_field(),t.field());
         }
     }
 

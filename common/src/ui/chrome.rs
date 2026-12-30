@@ -1,5 +1,6 @@
 //! Non-client handling for windows with an integrated title bar.
 use super::*;
+use windows_sys::Win32::UI::Shell::{ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETAUTOHIDEBAREX, APPBARDATA, SHAppBarMessage};
 use std::{cell::RefCell, collections::BTreeMap, ptr::null};
 use windows_sys::Win32::{Foundation::*, UI::{HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::*}};
 
@@ -48,22 +49,37 @@ unsafe fn calc_size(hwnd: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
         if wp == 0 {
             return DefWindowProcW(hwnd, WM_NCCALCSIZE, wp, lp);
         }
-        let r = &mut (*(lp as *mut NCCALCSIZE_PARAMS)).rgrc[0];
-        let top = r.top;
+        let params = lp as *mut NCCALCSIZE_PARAMS;
+        let proposed = (*params).rgrc[0];
         let res = DefWindowProcW(hwnd, WM_NCCALCSIZE, wp, lp);
-        // a maximized window hangs over the screen's edges by its border, measured at the window's DPI
-        let dpi = match windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd) {
-            0 => 96,
-            d => d,
-        };
-        r.top = top + if IsZoomed(hwnd) != 0 {
-            windows_sys::Win32::UI::HiDpi::GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi)
-                + windows_sys::Win32::UI::HiDpi::GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi)
-        } else {
-            0
-        };
+        let mut r = (*params).rgrc[0];
+        r.top = proposed.top;
+        if IsZoomed(hwnd) != 0 {
+            use windows_sys::Win32::UI::HiDpi::GetSystemMetricsForDpi;
+            let dpi = GetDpiForWindow(hwnd);
+            let dpi = if dpi == 0 { 96 } else { dpi };
+            r.top += GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+            // The proposed bounds can already be on another monitor during a move.
+            let monitor = MonitorFromRect(&proposed, MONITOR_DEFAULTTONEAREST);
+            let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+            if GetMonitorInfoW(monitor, &mut info) != 0 {
+                reserve_appbars(&mut r, info.rcMonitor, |edge| {
+                    let mut data = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, uEdge: edge, rc: info.rcMonitor, ..Default::default() };
+                    SHAppBarMessage(ABM_GETAUTOHIDEBAREX, &mut data) != 0
+                });
+            }
+        }
+        (*params).rgrc[0] = r;
         res
     }
+}
+
+/// Leave two physical pixels for reveal, counting any inset Windows already applied.
+fn reserve_appbars(r: &mut RECT, screen: RECT, auto_hide: impl Fn(u32) -> bool) {
+    if r.left < screen.left + 2 && auto_hide(ABE_LEFT) { r.left = screen.left + 2; }
+    if r.top < screen.top + 2 && auto_hide(ABE_TOP) { r.top = screen.top + 2; }
+    if r.right > screen.right - 2 && auto_hide(ABE_RIGHT) { r.right = screen.right - 2; }
+    if r.bottom > screen.bottom - 2 && auto_hide(ABE_BOTTOM) { r.bottom = screen.bottom - 2; }
 }
 
 unsafe fn hit(hwnd: HWND, wp: WPARAM, lp: LPARAM, at: fn(i32, i32, i32, bool) -> u32) -> LRESULT {
@@ -103,6 +119,9 @@ fn update_buttons(hwnd: HWND, state: (u32, u32)) -> bool {
         old.unwrap_or_default() != state
     })
 }
+
+#[cfg(test)]
+mod tests;
 
 #[test]
 fn caption_press_belongs_to_one_window() {
@@ -150,14 +169,25 @@ pub unsafe fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, min: (i32, i
                 None
             }
             WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK => {
-                // Windows' own handling would draw its old buttons over the page
-                is_btn(wp).then(|| {
-                    set((wp as u32, wp as u32));
-                    0
-                })
+                // A new caption drag also cancels any earlier press.
+                let button = if is_btn(wp) { wp as u32 } else { 0 };
+                set((button, button));
+                is_btn(wp).then_some(0)
             }
-            WM_NCLBUTTONUP if is_btn(wp) => {
+            WM_CAPTURECHANGED | WM_CANCELMODE => {
+                set((button_state(hwnd).0, 0));
+                None
+            }
+            WM_LBUTTONUP => {
+                set((0, 0));
+                None
+            }
+            WM_NCLBUTTONUP => {
                 let held = button_state(hwnd).1;
+                if !is_btn(wp) {
+                    set((0, 0));
+                    return None;
+                }
                 set((wp as u32, 0));
                 if held == wp as u32 {
                     let cmd = match held {
@@ -175,26 +205,8 @@ pub unsafe fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, min: (i32, i
     }
 }
 
-/// The client height in logical px: one step of Page Up / Page Down.
-pub fn page_height(ch: i32, dpi: i32) -> i32 {
-    (ch * 96 / dpi.max(1) - HEAD).max(1)
-}
-
 /// Right edge of the pane, top and bottom are already in device pixels.
 pub fn scroll_indicator(edge: i32, top: i32, bottom: i32, dpi: i32) -> RECT {
     let right = edge - scrollbar::INSET * dpi / 96;
     RECT { left: right - (scrollbar::WIDTH * dpi / 96).max(1), top, right, bottom }
-}
-
-/// The thumb (device px) for a view scrolled by `scroll` of `max` (logical px); None when everything fits.
-pub fn thumb(scroll: i32, max: i32, cw: i32, ch: i32, dpi: i32) -> Option<RECT> {
-    let p = |v: i32| v * dpi / 96;
-    let (top, len) = (p(HEAD + 6), ch - p(HEAD + 12));
-    if max <= 0 || len <= p(40) {
-        return None;
-    }
-    let page = page_height(ch, dpi);
-    let h = ((len as i64 * page as i64 / (page + max) as i64) as i32).max(p(36));
-    let y = top + ((len - h) as i64 * scroll.clamp(0, max) as i64 / max as i64) as i32;
-    Some(scroll_indicator(cw, y, y + h, dpi))
 }
