@@ -7,6 +7,7 @@ pub mod device;
 pub mod loader;
 pub mod mica_cache;
 pub mod render_passes;
+pub mod parallax;
 
 pub use aero_colorization::{AeroColorizationParams, RawDwmColorizationParams};
 pub use backdrop_os::{BackdropRequest, OsBackdropAction, apply_os_backdrop, select_os_backdrop};
@@ -26,4 +27,8 @@ pub use mica_cache::{
 pub use render_passes::{
     AcrylicOverlayParams, AeroPassParams, ElevationBorderParams, GradientStop, LunaGradientParams,
     LunaVariant, PaintBackend, generate_noise_tile_64, sample_vertical_srgb,
+};
+pub use parallax::{
+    compute_phase_px, parallax_allowed, DEFAULT_PATTERN_PERIOD_PX, FRAME_BUDGET_MS,
+    OVER_BUDGET_STREAK_LIMIT, ParallaxBudget, ParallaxContext, REFRACTION_FACTOR,
 };
