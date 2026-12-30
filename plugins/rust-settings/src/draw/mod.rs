@@ -263,8 +263,11 @@ pub(super) fn refresh_fonts() {
     thread_local! {
         static LAST_FACE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
     }
+    let r = winrust_common::style::resolved();
     let mono = winrust_common::style::style().mono() || winrust_common::style::atmos::current().is_some();
-    let face = winrust_common::style::ui_face();
+    let body_f = controls_classic::resolve_role_font(&r, winrust_common::style::TypographyRole::Body, false);
+    let title_f = controls_classic::resolve_role_font(&r, winrust_common::style::TypographyRole::Title, false);
+    let face = body_f.family.as_str();
     APP.with_borrow_mut(|a| {
         let same_face = LAST_FACE.with_borrow(|f| f.as_str() == face);
         if a.fonts[0] != 0 && a.mono == mono && same_face && a.fonts_dpi == a.dpi {
@@ -272,7 +275,7 @@ pub(super) fn refresh_fonts() {
         }
         let font = |h: f32, w: i32, face: &str| unsafe { CreateFontW(-((h * a.dpi as f32 / 96.0).round() as i32), 0, 0, 0, w, 0, 0, 0, 1, 0, 0, 5, 0, wide(face).as_ptr()) as isize };
         let icons = winrust_common::style::icon_face();
-        let new = [font(14.5, 400, face), font(25.0, 600, face), font(16.0, 400, icons), font(12.0, 400, face), font(14.5, 600, face), font(13.0, 400, icons), font(10.0, 400, icons)];
+        let new = [font(14.5, body_f.weight as i32, face), font(25.0, title_f.weight as i32, &title_f.family), font(16.0, 400, icons), font(12.0, 400, face), font(14.5, 600, face), font(13.0, 400, icons), font(10.0, 400, icons)];
         for f in a.fonts.into_iter().filter(|&f| f != 0) {
             unsafe { DeleteObject(f as _) };
         }
@@ -296,6 +299,7 @@ pub(super) fn bar(cw: i32, ch: i32, dpi: i32) -> (RECT, RECT) {
     (r, e)
 }
 mod cache;
+pub(crate) mod controls_classic;
 mod ink;
 mod menu_ui;
 mod paint;
