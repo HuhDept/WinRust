@@ -6,7 +6,7 @@ use super::Script;
 use rhai::{Array, Dynamic, Map};
 use winrust_common::mods::{
     MAX_WIDGET_CHARS,
-    parts::{Icon, Part, Styled, encode_styled, parse_color},
+    parts::{Icon, Part, Placement, Styled, encode_styled_placed, parse_color},
 };
 
 fn num(d: &Dynamic) -> Option<f64> {
@@ -46,8 +46,9 @@ pub fn widget_line(v: Dynamic) -> String {
     if let Some(map) = v.clone().try_cast::<Map>() {
         if let Some(draw) = map.get("draw").and_then(|d| d.clone().try_cast::<Array>()) {
             let default_color = color_of(&map);
+            let place = map.get("show").map(|s| Placement::parse(&s.to_string())).unwrap_or(Placement::All);
             let parts: Vec<Styled> = draw.into_iter().filter_map(|item| part(item, default_color)).collect();
-            return encode_styled(&parts, MAX_WIDGET_CHARS);
+            return encode_styled_placed(&parts, MAX_WIDGET_CHARS, place);
         }
     }
     Script::rows(v).into_iter().next().map(|r| r.0).unwrap_or_default()
@@ -87,5 +88,12 @@ mod tests {
         assert_eq!(decode(&line), Some(vec![Part::Text("ok".into())]));
         assert_eq!(widget_line(eval(r#""CPU 5%""#)), "CPU 5%");
         assert_eq!(widget_line(eval(r#"#{ draw: [] }"#)), "");
+    }
+
+    #[test]
+    fn placement_field_encodes_target_surface() {
+        let line = widget_line(eval(r##"#{ draw: [ "GPU 10%" ], color: "#30D158", show: "bar+mini" }"##));
+        assert_eq!(winrust_common::mods::parts::decode_placement(&line), Placement::BarMini);
+        assert_eq!(decode_styled(&line), Some(vec![Styled::colored(Part::Text("GPU 10%".into()), Some(0x30D158))]));
     }
 }

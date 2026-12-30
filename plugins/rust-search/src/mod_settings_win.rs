@@ -12,7 +12,8 @@ const WW: i32 = 580;
 const WH: i32 = 640;
 const TITLE_H: i32 = 46;
 const SIDE: i32 = 24;
-const LIST_TOP: i32 = 58;
+const SEARCH_R: (i32, i32, i32, i32) = (SIDE, 54, WW - SIDE - 12, 84);
+const LIST_TOP: i32 = 94;
 const FOOT_H: i32 = 58;
 const ROW_H: i32 = 44;
 const ROW_GAP: i32 = 6;
@@ -50,6 +51,7 @@ pub(crate) struct RowItem {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Hit {
     Close,
+    Search,
     RowControl(usize),
     Minus(usize),
     Plus(usize),
@@ -69,6 +71,9 @@ struct WinState {
     title: String,
     ini_path: PathBuf,
     rows: Vec<RowItem>,
+    undo: Vec<Vec<RowItem>>,
+    filter: String,
+    searching: bool,
     scroll: i32,
     bar: store_scroll::Bar,
     hover: Option<Hit>,
@@ -256,11 +261,31 @@ fn view(n: usize) -> store_scroll::View {
     store_scroll::View { width: WW, side: 12, top: LIST_TOP, bottom: WH - FOOT_H - 6, max: max_scroll(n), step: 56, pos: ms(|s| s.scroll) }
 }
 
+fn visible_indices(rows: &[RowItem], filter: &str) -> Vec<usize> {
+    let q = filter.trim().to_ascii_lowercase();
+    if q.is_empty() {
+        return (0..rows.len()).collect();
+    }
+    rows.iter()
+        .enumerate()
+        .filter(|(_, r)| r.label.to_ascii_lowercase().contains(&q) || r.key.to_ascii_lowercase().contains(&q))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+fn push_undo(s: &mut WinState) {
+    if s.undo.len() >= 32 {
+        s.undo.remove(0);
+    }
+    s.undo.push(s.rows.clone());
+}
+
 fn hits() -> Vec<((i32, i32, i32, i32), Hit)> {
-    let mut v = vec![((WW - 44, 0, WW, TITLE_H), Hit::Close)];
-    let (scroll, rows) = ms(|s| (s.scroll, s.rows.clone()));
-    for (k, row) in rows.iter().enumerate() {
-        let r = row_rect(k, scroll);
+    let mut v = vec![((WW - 44, 0, WW, TITLE_H), Hit::Close), (SEARCH_R, Hit::Search)];
+    let (scroll, rows, vis) = ms(|s| (s.scroll, s.rows.clone(), visible_indices(&s.rows, &s.filter)));
+    for (slot, k) in vis.into_iter().enumerate() {
+        let row = &rows[k];
+        let r = row_rect(slot, scroll);
         if r.3 < LIST_TOP || r.1 > WH - FOOT_H {
             continue;
         }
@@ -300,7 +325,7 @@ fn hit_at(x: i32, y: i32) -> Option<Hit> {
                 && x < *r
                 && y >= *t
                 && y < *b
-                && (in_list || matches!(h, Hit::Close | Hit::Save | Hit::OpenIni | Hit::Reset | Hit::GitHub))
+                && (in_list || matches!(h, Hit::Close | Hit::Search | Hit::Save | Hit::OpenIni | Hit::Reset | Hit::GitHub))
         })
         .map(|(_, h)| h)
 }
@@ -341,6 +366,8 @@ const TOPBAR_OPT_KEYS: [(&str, &str, &str); 3] = [
 const GLOBAL_FONT_KEY: &str = "__global_ui_font";
 const AUTO_APPLY_KEY: &str = "__auto_apply";
 const PRESET_KEY: &str = "__preset";
+const ISLAND_MAX_W_KEY: &str = "__island_max_w";
+const ISLAND_MAX_W_FILE: &str = "topbar-island-mod-max-width.txt";
 const TOPBAR_FONT_PCT_KEYS: [(&str, &str, &str); 2] = [
     ("__topbar_font_pct", "Taskbar font size (%)", "topbar-font-percent.txt"),
     ("__island_font_pct", "Dynamic Island font size (%)", "topbar-island-font-percent.txt"),
@@ -562,6 +589,16 @@ pub unsafe fn open(main: HWND, ctx: &script::Ctx) {
             value: read_topbar_pct_opt(opt_file).to_string(),
         });
     }
+    let cur_max_w = appdata_opt_path(ISLAND_MAX_W_FILE)
+        .and_then(|p| fs::read_to_string(p).ok())
+        .and_then(|s| s.trim().parse::<u32>().ok())
+        .unwrap_or(0);
+    rows.push(RowItem {
+        key: ISLAND_MAX_W_KEY.to_string(),
+        label: "Minimized island max width (px)".to_string(),
+        kind: FieldKind::Enum(vec!["400".into(), "680".into(), "960".into(), "1200".into()]),
+        value: if cur_max_w == 0 { "680".into() } else { cur_max_w.to_string() },
+    });
     let mod_rows = load_rows(&rhai_src, &ini_src);
     if mod_rows.is_empty() {
         ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(&crate::run::past_alias("notepad.exe")).as_ptr(), wide(&format!("\"{}\"", ini.display())).as_ptr(), null(), SW_SHOWNORMAL);
@@ -682,6 +719,16 @@ unsafe fn save_and_reload() {
                 font_changed = true;
                 topbar_changed = true;
             }
+        } else if r.key == ISLAND_MAX_W_KEY {
+            let v = r.value.trim().parse::<u32>().unwrap_or(680);
+            if let Some(p) = appdata_opt_path(ISLAND_MAX_W_FILE) {
+                if v == 680 {
+                    let _ = fs::remove_file(p);
+                } else {
+                    let _ = fs::write(p, v.to_string());
+                }
+            }
+            topbar_changed = true;
         } else if let Some((_, _, opt_file)) = TOPBAR_FONT_PCT_KEYS.iter().find(|(k, _, _)| *k == r.key) {
             let pct = r.value.trim().parse::<u32>().unwrap_or(100).clamp(70, 180);
             write_topbar_pct_opt(opt_file, pct);
@@ -732,9 +779,11 @@ unsafe fn paint(h: HWND) {
 }
 
 unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
-    let (sc, fonts, title, rows, scroll, hover, editing, selected, dirty) = ms(|s| {
-        (s.scale, s.fonts.clone(), s.title.clone(), s.rows.clone(), s.scroll, s.hover, s.editing, s.selected, s.dirty)
+    let (sc, fonts, title, rows, filter, searching, scroll, hover, editing, selected, dirty) = ms(|s| {
+        (s.scale, s.fonts.clone(), s.title.clone(), s.rows.clone(), s.filter.clone(), s.searching, s.scroll, s.hover, s.editing, s.selected, s.dirty)
     });
+    let vis = visible_indices(&rows, &filter);
+    let smooth_on = rows.iter().find(|r| r.key == "color_smooth").is_none_or(|r| r.value.trim().eq_ignore_ascii_case("true"));
     if fonts.len() < 4 {
         return;
     }
@@ -756,8 +805,9 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
         round_rect(g, p(l) as f32, p(t) as f32, (p(r) - p(l)) as f32, (p(b) - p(t)) as f32, p(rad) as f32, c)
     };
 
-    for (k, row) in rows.iter().enumerate() {
-        let r = row_rect(k, scroll);
+    for (slot, &k) in vis.iter().enumerate() {
+        let row = &rows[k];
+        let r = row_rect(slot, scroll);
         if r.3 < LIST_TOP - 2 || r.1 > WH - FOOT_H {
             continue;
         }
@@ -778,9 +828,19 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
                 let hot = hover == Some(Hit::RowControl(k));
                 rr(g, br, 8, if hot { mix(card_bg, acc, 0.28) } else { mix(card_bg, txt, 0.1) });
                 if let Some(dots) = (row.key == "palette").then(|| palette_dots(&row.value)).flatten() {
-                    for (di, c) in dots.iter().enumerate() {
-                        let dx = br.0 - 58 + di as i32 * 13;
-                        rr(g, (dx, r.1 + 17, dx + 10, r.1 + 27), 5, *c);
+                    if smooth_on {
+                        let gx0 = br.0 - 62;
+                        for seg in 0..18 {
+                            let u = seg as f32 / 17.0 * 3.0;
+                            let idx = (u.floor() as usize).min(2);
+                            let c = mix(dots[idx], dots[idx + 1], u - idx as f32);
+                            rr(g, (gx0 + seg * 3, r.1 + 18, gx0 + seg * 3 + 4, r.1 + 26), 2, c);
+                        }
+                    } else {
+                        for (di, c) in dots.iter().enumerate() {
+                            let dx = br.0 - 58 + di as i32 * 13;
+                            rr(g, (dx, r.1 + 17, dx + 10, r.1 + 27), 5, *c);
+                        }
                     }
                 }
             }
@@ -827,14 +887,15 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
             }
         }
     }
-    if let Some((ty, tb)) = view(rows.len()).thumb() {
+    if let Some((ty, tb)) = view(vis.len()).thumb() {
         round_rect(g, p(WW - 9) as f32, p(ty) as f32, p(5) as f32, (p(tb) - p(ty)) as f32, p(3) as f32, mix(dim, txt, 0.3));
     }
     GdipDeleteGraphics(g);
 
     // 2. Scrollable row labels & values (GDI text after GdipDeleteGraphics)
-    for (k, row) in rows.iter().enumerate() {
-        let r = row_rect(k, scroll);
+    for (slot, &k) in vis.iter().enumerate() {
+        let row = &rows[k];
+        let r = row_rect(slot, scroll);
         if r.3 < LIST_TOP - 2 || r.1 > WH - FOOT_H {
             continue;
         }
@@ -880,7 +941,7 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
     }
     RestoreDC(dc, saved);
 
-    // 3. Header (painted cleanly over the clip boundary)
+    // 3. Header + live Ctrl+F search bar (painted cleanly over the clip boundary)
     fill(dc, 0, 0, w, p(LIST_TOP - 2), bg);
     let close_r = (WW - 44, 0, WW, TITLE_H);
     if hover == Some(Hit::Close) {
@@ -890,6 +951,21 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
     text(dc, fonts[F_TITLE], txt, rect((SIDE, 0, WW - 52, TITLE_H)), &header_title, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     text(dc, fonts[F_BODY], if hover == Some(Hit::Close) { (255, 255, 255) } else { dim }, rect(close_r), "✕", DT_SINGLELINE | DT_VCENTER | DT_CENTER);
     fill(dc, 0, p(TITLE_H), w, p(TITLE_H) + 1, line);
+    let mut gs: *mut GpGraphics = null_mut();
+    GdipCreateFromHDC(dc, &mut gs);
+    GdipSetSmoothingMode(gs, SmoothingModeAntiAlias);
+    let sbg = if searching { mix(bg, acc, 0.22) } else { card_bg };
+    rr(gs, SEARCH_R, 8, sbg);
+    GdipDeleteGraphics(gs);
+    let search_disp = if filter.is_empty() && !searching {
+        "Search settings… (Ctrl+F · Ctrl+Z Undo · Ctrl+S Save)".to_string()
+    } else if searching {
+        format!("{filter}|")
+    } else {
+        filter.clone()
+    };
+    let search_col = if filter.is_empty() && !searching { dim } else { txt };
+    text(dc, fonts[F_SMALL], search_col, rect((SEARCH_R.0 + 12, SEARCH_R.1, SEARCH_R.2 - 12, SEARCH_R.3)), &search_disp, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
 
     // 4. Footer
     fill(dc, 0, p(WH - FOOT_H), w, hgt, bg);
@@ -919,6 +995,13 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
 unsafe fn handle_click(h: HWND, hit: Option<Hit>, right: bool) {
     match hit {
         Some(Hit::Close) => _ = DestroyWindow(h),
+        Some(Hit::Search) => {
+            ms(|s| {
+                s.searching = true;
+                s.editing = None;
+            });
+            InvalidateRect(h, null(), 0);
+        }
         Some(Hit::OpenIni) => {
             let ini = ms(|s| s.ini_path.clone());
             ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(&crate::run::past_alias("notepad.exe")).as_ptr(), wide(&format!("\"{}\"", ini.display())).as_ptr(), null(), SW_SHOWNORMAL);
@@ -1002,10 +1085,15 @@ unsafe fn handle_click(h: HWND, hit: Option<Hit>, right: bool) {
             }
             let mut should_auto = false;
             ms(|s| {
+                s.searching = false;
                 s.selected = Some(k);
-                let Some(row) = s.rows.get_mut(k) else { return };
-                match &row.kind {
+                let Some(row_kind) = s.rows.get(k).map(|r| (r.key.clone(), r.kind.clone())) else { return };
+                match &row_kind.1 {
                     FieldKind::Bool => {
+                        if row_kind.0 != AUTO_APPLY_KEY {
+                            push_undo(s);
+                        }
+                        let row = &mut s.rows[k];
                         let on = row.value.trim().eq_ignore_ascii_case("true");
                         let next_on = !on;
                         row.value = if next_on { "true" } else { "false" }.into();
@@ -1018,6 +1106,8 @@ unsafe fn handle_click(h: HWND, hit: Option<Hit>, right: bool) {
                         s.editing = None;
                     }
                     FieldKind::Enum(opts) => {
+                        push_undo(s);
+                        let row = &mut s.rows[k];
                         let idx = opts.iter().position(|o| o == &row.value).unwrap_or(0);
                         let next = if right { (idx + opts.len() - 1) % opts.len() } else { (idx + 1) % opts.len() };
                         let chosen = opts[next].clone();
@@ -1111,7 +1201,10 @@ unsafe fn handle_click(h: HWND, hit: Option<Hit>, right: bool) {
             InvalidateRect(h, null(), 0);
         }
         None => {
-            ms(|s| s.editing = None);
+            ms(|s| {
+                s.editing = None;
+                s.searching = false;
+            });
             InvalidateRect(h, null(), 0);
         }
     }
@@ -1124,10 +1217,10 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
         InvalidateRect(h, null(), 0);
         return 0;
     }
-    let is_nav = m == WM_KEYDOWN && ms(|s| s.editing.is_none()) && matches!(wp as u16, VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT | VK_SPACE);
+    let is_nav = m == WM_KEYDOWN && ms(|s| s.editing.is_none() && !s.searching) && matches!(wp as u16, VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT | VK_SPACE);
     if !is_nav {
         let bar = matches!(m, WM_MOUSEWHEEL | WM_KEYDOWN | WM_LBUTTONDOWN | WM_MOUSEMOVE | WM_LBUTTONUP | WM_CAPTURECHANGED)
-            .then(|| ms(|s| (s.bar, s.scale, s.rows.len())));
+            .then(|| ms(|s| (s.bar, s.scale, visible_indices(&s.rows, &s.filter).len())));
         if let Some((bar, sc, n)) = bar && bar.message(h, &view(n), sc, m, wp, lp, |b, pos| ms(|s| (s.bar, s.scroll) = (b, pos))) {
             return 0;
         }
@@ -1222,6 +1315,31 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
         }
         WM_CHAR => {
             let ch = wp as u32;
+            if ch == 6 {
+                // Ctrl+F: focus live search bar
+                ms(|s| {
+                    s.searching = true;
+                    s.editing = None;
+                });
+                InvalidateRect(h, null(), 0);
+                return 0;
+            }
+            if ch == 26 {
+                // Ctrl+Z: Undo last row change
+                let undone = ms(|s| {
+                    let Some(prev) = s.undo.pop() else { return None };
+                    s.rows = prev;
+                    s.dirty = true;
+                    Some(s.auto_apply)
+                });
+                if let Some(auto) = undone {
+                    if auto {
+                        save_and_reload();
+                    }
+                    InvalidateRect(h, null(), 0);
+                }
+                return 0;
+            }
             if ch == 19 {
                 // Ctrl+S: Save & Apply immediately
                 save_and_reload();
@@ -1229,8 +1347,18 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 return 0;
             }
             if ch == 27 {
-                // Esc: stop editing or close
-                if ms(|s| s.editing.take().is_some()) {
+                // Esc: clear search, stop editing, or close
+                let handled = ms(|s| {
+                    if s.searching || !s.filter.is_empty() {
+                        s.searching = false;
+                        s.filter.clear();
+                        s.scroll = 0;
+                        true
+                    } else {
+                        s.editing.take().is_some()
+                    }
+                });
+                if handled {
                     InvalidateRect(h, null(), 0);
                 } else {
                     let _ = DestroyWindow(h);
@@ -1238,8 +1366,9 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 return 0;
             }
             if ch == 13 {
-                // Enter: finish field edit or Save & Apply
-                if ms(|s| s.editing.take().is_some()) {
+                // Enter: finish field/search edit or Save & Apply
+                if ms(|s| s.searching || s.editing.take().is_some()) {
+                    ms(|s| s.searching = false);
                     InvalidateRect(h, null(), 0);
                 } else {
                     save_and_reload();
@@ -1248,6 +1377,11 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 return 0;
             }
             let edited = ms(|s| {
+                if s.searching {
+                    let _ = store_input::edit(&mut s.filter, &mut s.pending_high, ch);
+                    s.scroll = 0;
+                    return true;
+                }
                 let Some(idx) = s.editing else { return false };
                 let Some(row) = s.rows.get_mut(idx) else { return false };
                 let _ = store_input::edit(&mut row.value, &mut s.pending_high, ch);

@@ -43,7 +43,7 @@ pub(super) unsafe fn button_at(x: i32, y: i32) -> Option<(RECT, Btn)> {
         return None;
     }
     let has_media = media().is_some();
-    let mods = !has_media && crate::widgets::has_mod_lines();
+    let mods = !has_media && mod_expanded();
     buttons(w, hh, has_media, timer, DATE_W.get(), mods, zoom).into_iter().find(|(r, _)| hit(r, x, y))
 }
 

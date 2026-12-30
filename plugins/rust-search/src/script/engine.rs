@@ -220,6 +220,31 @@ pub(super) fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Ar
     let h = host.clone();
     e.register_fn("theme_dark", move || -> bool { h.theme_dark() });
     let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("disk_busy", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.disk_busy())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("gpu_temp", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.gpu_temp())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("battery_eta_mins", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.battery_eta_mins())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("net_adapter", move || -> Res<String> {
+        need(pp.system, "system")?;
+        Ok(h.net_adapter())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("net_link_speed_mbps", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.net_link_speed_mbps())
+    });
+    let (h, pp) = (host.clone(), p.clone());
     e.register_fn("charging", move || -> Res<bool> {
         need(pp.system, "system")?;
         Ok(h.charging())

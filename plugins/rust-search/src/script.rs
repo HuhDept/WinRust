@@ -794,6 +794,11 @@ command "valid" {
             fn net_total_tx(&self) -> i64 { 14_680_064 }
             fn uptime_secs(&self) -> i64 { 95_040 }
             fn theme_dark(&self) -> bool { true }
+            fn disk_busy(&self) -> i64 { 18 }
+            fn gpu_temp(&self) -> i64 { 62 }
+            fn battery_eta_mins(&self) -> i64 { 200 }
+            fn net_adapter(&self) -> String { "Wi-Fi".into() }
+            fn net_link_speed_mbps(&self) -> i64 { 866 }
             fn media(&self, op: &str) { self.0.media(op) }
             fn keys(&self, c: &str) -> bool { self.0.keys(c) }
             fn type_text(&self, t: &str) { self.0.type_text(t) }
@@ -823,10 +828,15 @@ command "valid" {
         assert_eq!(lines[1].1[0].color, Some(0xFFBC0A));
         assert_eq!(lines[2].1[0].color, Some(0xFF8418));
         assert_eq!(lines[3].1[0].color, Some(0xE6D514));
-        // Command and search run cleanly with v3 RAM/VRAM GB, GPU name, uptime & session RX/TX totals.
+        // Command and search run cleanly with v3 RAM/VRAM GB, GPU name, temp, disk, adapter, uptime & session RX/TX totals.
         let _ = sc.call(&sc.commands[0].1, ()).unwrap();
         assert!(host.0.log().iter().any(|l| {
-            l.contains("GPU 78%") && l.contains("Test GPU RTX") && l.contains("3.5/8.0 GB") && l.contains("7.4/12.0 GB") && l.contains("Uptime 1d 2h 24m")
+            l.contains("GPU 78% 62°C [Test GPU RTX]")
+                && l.contains("3.5/8.0 GB")
+                && l.contains("7.4/12.0 GB")
+                && l.contains("[Wi-Fi 866 Mb/s]")
+                && l.contains("Disk 18%")
+                && l.contains("Uptime 1d 2h 24m")
         }));
         let rows = Script::rows(sc.call(&sc.search[0], ("byteon".to_string(),)).unwrap());
         assert_eq!(rows.len(), 4);

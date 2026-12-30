@@ -67,6 +67,21 @@ pub trait Host: Send + Sync {
     fn theme_dark(&self) -> bool {
         true
     }
+    fn disk_busy(&self) -> i64 {
+        -1
+    }
+    fn gpu_temp(&self) -> i64 {
+        -1
+    }
+    fn battery_eta_mins(&self) -> i64 {
+        -1
+    }
+    fn net_adapter(&self) -> String {
+        String::new()
+    }
+    fn net_link_speed_mbps(&self) -> i64 {
+        0
+    }
     /// play_pause, next, previous, volume_up, volume_down, mute
     fn media(&self, op: &str);
     fn keys(&self, combo: &str) -> bool;

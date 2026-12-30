@@ -254,6 +254,26 @@ impl Host for WinHost {
     fn theme_dark(&self) -> bool {
         !winrust_common::style::style().light()
     }
+    fn disk_busy(&self) -> i64 {
+        sys_metrics::disk_load()
+    }
+    fn gpu_temp(&self) -> i64 {
+        sys_metrics::gpu_temp_c()
+    }
+    fn battery_eta_mins(&self) -> i64 {
+        let mut p: SYSTEM_POWER_STATUS = unsafe { zeroed() };
+        if unsafe { GetSystemPowerStatus(&mut p) } == 0 || p.BatteryLifePercent == 255 || p.ACLineStatus == 1 || p.BatteryLifeTime == u32::MAX {
+            -1
+        } else {
+            (p.BatteryLifeTime / 60) as i64
+        }
+    }
+    fn net_adapter(&self) -> String {
+        sys_metrics::net_meta().0
+    }
+    fn net_link_speed_mbps(&self) -> i64 {
+        sys_metrics::net_meta().1
+    }
     fn media(&self, op: &str) {
         let vk = match op {
             "play_pause" => VK_MEDIA_PLAY_PAUSE,
@@ -546,22 +566,33 @@ mod sys_metrics {
             .unwrap_or_default()
     }
 
-    fn read_octets() -> (u64, u64) {
+    fn read_octets() -> (u64, u64, String, i64) {
         use windows_sys::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2};
         let mut t: *mut MIB_IF_TABLE2 = null_mut();
         let (mut rx, mut tx) = (0u64, 0u64);
+        let mut best_name = String::new();
+        let mut best_link = 0u64;
+        let mut best_traffic = 0u64;
         unsafe {
             if GetIfTable2(&mut t) != 0 || t.is_null() {
-                return (0, 0);
+                return (0, 0, String::new(), 0);
             }
             let rows = std::slice::from_raw_parts((*t).Table.as_ptr(), (*t).NumEntries as usize);
             for r in rows.iter().filter(|r| r.OperStatus == 1 && r.InterfaceAndOperStatusFlags._bitfield & 1 != 0) {
                 rx += r.InOctets;
                 tx += r.OutOctets;
+                let tot = r.InOctets.saturating_add(r.OutOctets);
+                let link = r.ReceiveLinkSpeed.max(r.TransmitLinkSpeed);
+                if tot > best_traffic || (best_name.is_empty() && link > 0) {
+                    best_traffic = tot;
+                    best_link = link;
+                    let end = r.Alias.iter().position(|&c| c == 0).unwrap_or(r.Alias.len());
+                    best_name = String::from_utf16_lossy(&r.Alias[..end]).trim().to_string();
+                }
             }
             FreeMibTable(t as _);
         }
-        (rx, tx)
+        (rx, tx, best_name, (best_link / 1_000_000) as i64)
     }
 
     struct NetCache {
@@ -572,6 +603,8 @@ mod sys_metrics {
         tx: u64,
         down: i64,
         up: i64,
+        adapter: String,
+        link_mbps: i64,
     }
 
     static NET_CACHE: Mutex<Option<NetCache>> = Mutex::new(None);
@@ -587,7 +620,7 @@ mod sys_metrics {
         };
         if stale {
             spawn_refresh(&BUSY, || {
-                let (rx, tx) = read_octets();
+                let (rx, tx, adapter, link_mbps) = read_octets();
                 let now = Instant::now();
                 let mut g = NET_CACHE.lock().unwrap_or_else(|e| e.into_inner());
                 let (start_rx, start_tx, down, up) = match g.as_ref() {
@@ -599,7 +632,7 @@ mod sys_metrics {
                     Some(prev) => (prev.start_rx, prev.start_tx, prev.down, prev.up),
                     None => (rx, tx, 0, 0),
                 };
-                *g = Some(NetCache { at: now, start_rx, start_tx, rx, tx, down, up });
+                *g = Some(NetCache { at: now, start_rx, start_tx, rx, tx, down, up, adapter, link_mbps });
             });
         }
         cur
@@ -612,6 +645,112 @@ mod sys_metrics {
             Some(c) => (c.rx.saturating_sub(c.start_rx) as i64, c.tx.saturating_sub(c.start_tx) as i64),
             None => (0, 0),
         }
+    }
+
+    pub(super) fn net_meta() -> (String, i64) {
+        let _ = net_rates();
+        let g = NET_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        match g.as_ref() {
+            Some(c) => (c.adapter.clone(), c.link_mbps),
+            None => (String::new(), 0),
+        }
+    }
+
+    fn disk_sample() -> i64 {
+        use windows_sys::Win32::System::Performance::*;
+        static QUERY: OnceLock<Option<(usize, usize)>> = OnceLock::new();
+        let &Some((query, counter)) = QUERY.get_or_init(|| unsafe {
+            let (mut q, mut c) = (null_mut(), null_mut());
+            let path = wide(r"\PhysicalDisk(_Total)\% Disk Time");
+            if PdhOpenQueryW(null(), 0, &mut q) != 0 {
+                return None;
+            }
+            if PdhAddEnglishCounterW(q, path.as_ptr(), 0, &mut c) != 0 {
+                PdhCloseQuery(q);
+                return None;
+            }
+            let _ = PdhCollectQueryData(q);
+            Some((q as usize, c as usize))
+        }) else {
+            return -1;
+        };
+        unsafe {
+            if PdhCollectQueryData(query as _) != 0 {
+                return -1;
+            }
+            let mut val: PDH_FMT_COUNTERVALUE = std::mem::zeroed();
+            if PdhGetFormattedCounterValue(counter as _, PDH_FMT_DOUBLE, null_mut(), &mut val) != 0 {
+                return -1;
+            }
+            let v = val.Anonymous.doubleValue;
+            if !v.is_finite() { -1 } else { v.clamp(0.0, 100.0).round() as i64 }
+        }
+    }
+
+    pub(super) fn disk_load() -> i64 {
+        static CACHE: Mutex<Option<(Instant, i64)>> = Mutex::new(None);
+        static BUSY: AtomicBool = AtomicBool::new(false);
+        let cur = *CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        let stale = cur.is_none_or(|(at, _)| at.elapsed() >= Duration::from_millis(REFRESH_MS));
+        if stale {
+            spawn_refresh(&BUSY, || {
+                let v = disk_sample();
+                *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), v));
+            });
+        }
+        cur.map_or(0, |(_, v)| v)
+    }
+
+    /// Reads primary NVIDIA GPU temperature (°C) via dynamic `nvml.dll` load (zero hard dependency; `-1` if unavailable).
+    fn nvml_temp_sample() -> i64 {
+        use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+        type InitFn = unsafe extern "C" fn() -> i32;
+        type DevFn = unsafe extern "C" fn(u32, *mut *mut std::ffi::c_void) -> i32;
+        type TempFn = unsafe extern "C" fn(*mut std::ffi::c_void, u32, *mut u32) -> i32;
+        struct Nvml {
+            dev: usize,
+            get_temp: TempFn,
+        }
+        static NVML: OnceLock<Option<Nvml>> = OnceLock::new();
+        let Some(n) = NVML.get_or_init(|| unsafe {
+            let h = LoadLibraryW(wide("nvml.dll").as_ptr());
+            if h.is_null() {
+                return None;
+            }
+            let p_init = GetProcAddress(h, b"nvmlInit_v2\0".as_ptr())?;
+            let p_dev = GetProcAddress(h, b"nvmlDeviceGetHandleByIndex_v2\0".as_ptr())?;
+            let p_temp = GetProcAddress(h, b"nvmlDeviceGetTemperature\0".as_ptr())?;
+            let init: InitFn = std::mem::transmute(p_init);
+            let get_dev: DevFn = std::mem::transmute(p_dev);
+            let get_temp: TempFn = std::mem::transmute(p_temp);
+            if init() != 0 {
+                return None;
+            }
+            let mut dev = null_mut();
+            if get_dev(0, &mut dev) != 0 || dev.is_null() {
+                return None;
+            }
+            Some(Nvml { dev: dev as usize, get_temp })
+        }) else {
+            return -1;
+        };
+        let mut temp = 0u32;
+        let rc = unsafe { (n.get_temp)(n.dev as *mut std::ffi::c_void, 0, &mut temp) };
+        if rc == 0 { temp as i64 } else { -1 }
+    }
+
+    pub(super) fn gpu_temp_c() -> i64 {
+        static CACHE: Mutex<Option<(Instant, i64)>> = Mutex::new(None);
+        static BUSY: AtomicBool = AtomicBool::new(false);
+        let cur = *CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        let stale = cur.is_none_or(|(at, _)| at.elapsed() >= Duration::from_millis(2000));
+        if stale {
+            spawn_refresh(&BUSY, || {
+                let v = nvml_temp_sample();
+                *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), v));
+            });
+        }
+        cur.map_or(-1, |(_, v)| v)
     }
 
     #[cfg(test)]

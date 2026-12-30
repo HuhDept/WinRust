@@ -13,6 +13,12 @@
 // @setting show_vram       | Show VRAM pill           | bool   |
 // @setting show_net        | Show Internet Speed pill | bool   |
 // @setting show_battery    | Show Battery pill        | bool   |
+// @setting cpu_place       | CPU target surface       | enum   | all,bar,mini,open,bar+mini,bar+open,island
+// @setting ram_place       | RAM target surface       | enum   | all,bar,mini,open,bar+mini,bar+open,island
+// @setting gpu_place       | GPU target surface       | enum   | all,bar,mini,open,bar+mini,bar+open,island
+// @setting vram_place      | VRAM target surface      | enum   | all,bar,mini,open,bar+mini,bar+open,island
+// @setting net_place       | Net target surface       | enum   | all,bar,mini,open,bar+mini,bar+open,island
+// @setting battery_place   | Battery target surface   | enum   | all,bar,mini,open,bar+mini,bar+open,island
 // @setting view_mode       | Taskbar view mode        | enum   | compact,full,icons
 // @setting compact_labels  | Compact short labels     | bool   |
 // @setting palette|Color palette|enum|traffic,cyber,ocean,pastel,sunset,nord,dracula,catppuccin,solarized,high_contrast,heat,colorblind,emerald,crimson,gruvbox,tokyo_night,rose_pine,monokai,one_dark,everforest,aura,synthwave,kanagawa,nightfox,ayu,horizon,material,mono,custom
@@ -307,15 +313,17 @@ fn adapt_light(col) {
     lerp_hex(col, "#18181B", 24)
 }
 
-fn draw_pill(parts, col) {
-    if col == "" {
+fn draw_pill(parts, col, place) {
+    let m = if col == "" {
         #{ draw: parts }
     } else {
         #{ draw: parts, color: adapt_light(col) }
-    }
+    };
+    if place != "all" { m.show = place; }
+    m
 }
 
-fn stat_pill(style, view_mode, val, hist, label, col) {
+fn stat_pill(style, view_mode, val, hist, label, col, place) {
     let parts = [];
     if view_mode == "icons" {
         if style == "graph" || style == "meter" {
@@ -324,7 +332,7 @@ fn stat_pill(style, view_mode, val, hist, label, col) {
             parts.push(#{ ring: val });
         }
         parts.push(label);
-        return draw_pill(parts, col);
+        return draw_pill(parts, col, place);
     }
     if style == "graph" {
         if view_mode == "compact" && hist.len() > 6 {
@@ -344,7 +352,7 @@ fn stat_pill(style, view_mode, val, hist, label, col) {
         parts.push(#{ ring: val });
     }
     parts.push(label);
-    draw_pill(parts, col)
+    draw_pill(parts, col, place)
 }
 
 // --- User settings (editable via Mod Store gear UI or byteon-stats.ini) ---
@@ -354,6 +362,13 @@ let show_gpu = safe_bool(setting("show_gpu", true), true);
 let show_vram = safe_bool(setting("show_vram", true), true);
 let show_net = safe_bool(setting("show_net", true), true);
 let show_battery = safe_bool(setting("show_battery", true), true);
+let places = ["all", "bar", "mini", "open", "bar+mini", "bar+open", "island"];
+let cpu_place = safe_choice(setting("cpu_place", "all"), places, "all");
+let ram_place = safe_choice(setting("ram_place", "all"), places, "all");
+let gpu_place = safe_choice(setting("gpu_place", "all"), places, "all");
+let vram_place = safe_choice(setting("vram_place", "all"), places, "all");
+let net_place = safe_choice(setting("net_place", "all"), places, "all");
+let bat_place = safe_choice(setting("battery_place", "all"), places, "all");
 
 let view_modes = ["compact", "full", "icons"];
 let view_mode = safe_choice(setting("view_mode", "compact"), view_modes, "compact");
@@ -482,7 +497,7 @@ widget "ByteOn CPU" 2.sec {
     }
     let lbl = if view_mode == "icons" { `${c}%${mark(c, warn)}` } else if compact { `C${c}%${mark(c, warn)}` } else { `CPU ${c}%${mark(c, warn)}` };
     let col = if cpu_tint != "" { cpu_tint } else { usage_color(c, low_t, mid_t, warn, pal, color_smooth) };
-    stat_pill(cpu_style, view_mode, c, cpu_hist, lbl, col)
+    stat_pill(cpu_style, view_mode, c, cpu_hist, lbl, col, cpu_place)
 }
 
 // Pill 2: RAM
@@ -498,7 +513,7 @@ widget "ByteOn RAM" 5.sec {
     }
     let lbl = if view_mode == "icons" { `${m}%${mark(m, warn)}` } else if compact { `R${m}%${mark(m, warn)}` } else { `RAM ${m}%${mark(m, warn)}` };
     let col = if ram_tint != "" { ram_tint } else { usage_color(m, low_t, mid_t, warn, pal, color_smooth) };
-    stat_pill(ram_style, view_mode, m, ram_hist, lbl, col)
+    stat_pill(ram_style, view_mode, m, ram_hist, lbl, col, ram_place)
 }
 
 // Pill 3: GPU
@@ -529,7 +544,7 @@ widget "ByteOn GPU" 2.sec {
     }
     let lbl = if view_mode == "icons" { `${g}%${mark(g, gpu_warn)}` } else if compact { `G${g}%${mark(g, gpu_warn)}` } else { `GPU ${g}%${mark(g, gpu_warn)}` };
     let col = if gpu_tint != "" { gpu_tint } else { usage_color(g, low_t, mid_t, gpu_warn, pal, color_smooth) };
-    stat_pill(gpu_style, view_mode, g, gpu_hist, lbl, col)
+    stat_pill(gpu_style, view_mode, g, gpu_hist, lbl, col, gpu_place)
 }
 
 // Pill 4: VRAM
@@ -554,7 +569,7 @@ widget "ByteOn VRAM" 3.sec {
         `VRAM ${v}%${mark(v, vram_warn)}`
     };
     let col = if vram_tint != "" { vram_tint } else { usage_color(v, low_t, mid_t, vram_warn, pal, color_smooth) };
-    stat_pill(vram_style, view_mode, v, vram_hist, lbl, col)
+    stat_pill(vram_style, view_mode, v, vram_hist, lbl, col, vram_place)
 }
 
 // Pill 5: Internet speed (down / up)
@@ -617,7 +632,7 @@ widget "ByteOn Net" 2.sec {
             [#{ icon: "down", color: d_col }, ds, #{ icon: "up", color: u_col }, us]
         }
     };
-    draw_pill(parts, col)
+    draw_pill(parts, col, net_place)
 }
 
 // Pill 6: Battery (hidden when no battery is present)
@@ -638,7 +653,7 @@ widget "ByteOn Battery" 30.sec {
         parts.push(#{ meter: b });
     }
     parts.push(text);
-    draw_pill(parts, col)
+    draw_pill(parts, col, bat_place)
 }
 
 // Summary from the search card: type "ByteOn".
@@ -659,6 +674,11 @@ command "ByteOn: stats" {
     let rx_tot = net_total_rx();
     let tx_tot = net_total_tx();
     let up_s = format_uptime(uptime_secs());
+    let dsk = disk_busy();
+    let gtmp = gpu_temp();
+    let eta = battery_eta_mins();
+    let nic = net_adapter();
+    let lnk = net_link_speed_mbps();
     if c > peak_cpu { peak_cpu = c; }
     if m > peak_ram { peak_ram = m; }
     if g >= 0 && g > peak_gpu { peak_gpu = clamp_pct(g); }
@@ -669,13 +689,14 @@ command "ByteOn: stats" {
     let avg_m = if cnt_ram > 0 { sum_ram / cnt_ram } else { m };
     let ram_gb = if rt > 0 { ` [${format_gb(ru)}/${format_gb(rt)} GB]` } else { "" };
     let gpu_tag = if gn != "" { ` [${gn}]` } else { "" };
+    let gtmp_s = if gtmp >= 0 { ` ${gtmp}°C` } else { "" };
     let vram_gb = if vt > 0 { ` [${format_gb(vu)}/${format_gb(vt)} GB]` } else { "" };
     let g_txt = if g < 0 {
         "n/a"
     } else {
         let gp = clamp_pct(g);
         let avg_g = if cnt_gpu > 0 { sum_gpu / cnt_gpu } else { gp };
-        `${gp}%${mark(gp, gpu_warn)}${gpu_tag} (avg ${avg_g}% / peak ${peak_gpu}%)`
+        `${gp}%${mark(gp, gpu_warn)}${gtmp_s}${gpu_tag} (avg ${avg_g}% / peak ${peak_gpu}%)`
     };
     let v_txt = if v < 0 {
         "n/a"
@@ -684,24 +705,27 @@ command "ByteOn: stats" {
         let avg_v = if cnt_vram > 0 { sum_vram / cnt_vram } else { vp };
         `${vp}%${mark(vp, vram_warn)}${vram_gb} (avg ${avg_v}% / peak ${peak_vram}%)`
     };
+    let eta_s = if eta > 0 { ` ETA ${eta / 60}h ${eta % 60}m` } else { "" };
     let b_txt = if b < 0 {
         "no battery"
     } else {
         let bp = clamp_pct(b);
-        if chg { `${bp}% (charging)` } else if bp <= bat_crit { `${bp}% CRIT` } else if bp <= low { `${bp}% LOW` } else { `${bp}%` }
+        if chg { `${bp}% (charging)` } else if bp <= bat_crit { `${bp}% CRIT${eta_s}` } else if bp <= low { `${bp}% LOW${eta_s}` } else { `${bp}%${eta_s}` }
     };
     let d_s = format_speed(d, net_unit, net_min_unit);
     let u_s = format_speed(u, net_unit, net_min_unit);
     let pd_s = format_speed(peak_down, net_unit, net_min_unit);
     let pu_s = format_speed(peak_up, net_unit, net_min_unit);
+    let nic_s = if nic != "" && lnk > 0 { ` [${nic} ${lnk} Mb/s]` } else if nic != "" { ` [${nic}]` } else { "" };
     let ses_s = if rx_tot + tx_tot > 0 { ` | ses ↓${format_bytes(rx_tot)} ↑${format_bytes(tx_tot)}` } else { "" };
-    let net_txt = `↓${d_s} ↑${u_s} (peak ↓${pd_s} ↑${pu_s})${ses_s}`;
+    let dsk_s = if dsk >= 0 { ` | Disk ${clamp_pct(dsk)}%` } else { "" };
+    let net_txt = `↓${d_s} ↑${u_s}${nic_s} (peak ↓${pd_s} ↑${pu_s})${ses_s}`;
     let msg = `CPU ${c}%${mark(c, warn)} ${trend_arrow(cpu_hist, trend_win)} (avg ${avg_c}% / peak ${peak_cpu}%)\n` +
         `RAM ${m}%${mark(m, warn)} ${trend_arrow(ram_hist, trend_win)}${ram_gb} (avg ${avg_m}% / peak ${peak_ram}%)\n` +
         `GPU ${g_txt}\n` +
         `VRAM ${v_txt}\n` +
         `Net ${net_txt}\n` +
-        `Battery ${b_txt} | Uptime ${up_s}\n` +
+        `Battery ${b_txt}${dsk_s} | Uptime ${up_s}\n` +
         `Palette: ${pal_name} | Thresholds: ${low_t}/${mid_t}/${warn}% | Bat low/crit: ${low}/${bat_crit}%`;
     say("ByteOn Stats", msg);
 }

@@ -16,14 +16,24 @@ mod parts;
 use gpu::{gpu_load, vram_load};
 pub(crate) use net::island_stats;
 
-/// Whether the mods have widget lines to show (the Dynamic Island's row only draws while they do).
-pub(crate) fn has_mod_lines() -> bool {
-    !TEXTS.lock().unwrap().is_empty()
+/// Whether any mod widgets are targeted at the minimized Dynamic Island.
+pub(crate) fn has_mod_lines_mini() -> bool {
+    TEXTS.lock().unwrap().iter().any(|l| winrust_common::mods::parts::decode_placement(l).on_mini())
 }
 
-/// The mods' widget lines (`widgets.txt`), as the open Dynamic Island shows them; the bar's built-in pills stay on the bar.
-pub(crate) fn mod_lines() -> Vec<String> {
-    TEXTS.lock().unwrap().clone()
+/// Whether any mod widgets are targeted at the expanded Dynamic Island.
+pub(crate) fn has_mod_lines_open() -> bool {
+    TEXTS.lock().unwrap().iter().any(|l| winrust_common::mods::parts::decode_placement(l).on_open())
+}
+
+/// Mod widget lines filtered for the minimized Dynamic Island.
+pub(crate) fn mod_lines_mini() -> Vec<String> {
+    TEXTS.lock().unwrap().iter().filter(|l| winrust_common::mods::parts::decode_placement(l).on_mini()).cloned().collect()
+}
+
+/// Mod widget lines filtered for the expanded Dynamic Island.
+pub(crate) fn mod_lines_open() -> Vec<String> {
+    TEXTS.lock().unwrap().iter().filter(|l| winrust_common::mods::parts::decode_placement(l).on_open()).cloned().collect()
 }
 
 /// The width one mod widget line takes in the island: its parts' content or its text, in px.
@@ -47,13 +57,17 @@ pub(crate) unsafe fn island_paint(dc: HDC, f: HFONT, line: &str, r: RECT, pill: 
 /// Cached by `(MOD_GEN, scale, font_face, island_font_pct)` so animation frames avoid creating a GDI DC.
 pub(crate) fn island_compact_logical_width() -> f32 {
     static CACHE: Mutex<Option<(u64, f32)>> = Mutex::new(None);
-    let lines = mod_lines();
+    let lines = mod_lines_mini();
     if lines.is_empty() {
         return 0.0;
     }
     let scale = display_scale().max(0.5);
+    let max_w = match crate::opt(Opt::IslandModMaxWidth) {
+        0 => 680.0,
+        v => v.clamp(360, 1400) as f32,
+    };
     let rev = MOD_GEN.load(std::sync::atomic::Ordering::Relaxed);
-    let key = key_of((rev, scale.to_bits(), winrust_common::style::sans_face(), crate::island::island_font_pct()));
+    let key = key_of((rev, scale.to_bits(), winrust_common::style::sans_face(), crate::island::island_font_pct(), max_w.to_bits()));
     if let Some((k, w)) = *CACHE.lock().unwrap() {
         if k == key {
             return w;
@@ -71,7 +85,7 @@ pub(crate) fn island_compact_logical_width() -> f32 {
         }
         DeleteDC(dc);
         // 68 logical px for clock + left/right padding + measured mod pills
-        (68.0 + w_px as f32 / scale + 14.0).clamp(220.0, 680.0)
+        (68.0 + w_px as f32 / scale + 14.0).clamp(220.0, max_w)
     };
     *CACHE.lock().unwrap() = Some((key, measured));
     measured
@@ -211,7 +225,7 @@ fn texts() -> Vec<String> {
     }
     let mut v = OWN.lock().unwrap().clone();
     if crate::opt(Opt::NoBarModWidgets) == 0 {
-        v.extend(TEXTS.lock().unwrap().iter().cloned());
+        v.extend(TEXTS.lock().unwrap().iter().filter(|l| winrust_common::mods::parts::decode_placement(l).on_bar()).cloned());
     }
     v
 }

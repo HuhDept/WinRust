@@ -117,7 +117,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             super::dashboard::draw(dc, w, m, hot, &fonts);
         } else {
         let y = |v: i32| top_pad + scaled(v);
-        let mod_lines = if mod_expanded() { crate::widgets::mod_lines() } else { Vec::new() };
+        let mod_lines = if mod_expanded() { crate::widgets::mod_lines_open() } else { Vec::new() };
         let btns = buttons(w, h, m.is_some(), timer, DATE_W.get(), m.is_none() && !mod_lines.is_empty(), zoom);
         let muted = VOL.get().1;
         // what the button under the pointer does, in the place of the second line
@@ -290,7 +290,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             // minimized island with selected mod widgets (coloured shapes & labels) right beside the clock
             SelectObject(dc, fonts.semi);
             text(dc, &time, RECT { left: scaled(12), top: top_pad, right: scaled(62), bottom: h }, white, DT_LEFT);
-            let lines = crate::widgets::mod_lines();
+            let lines = crate::widgets::mod_lines_mini();
             let badge = wash(0.11);
             let row = RECT { left: scaled(66), top: top_pad + scaled(4), right: w - scaled(10), bottom: h - scaled(4) };
             let mut x = row.left;

@@ -62,10 +62,10 @@ fn stats() -> bool {
     crate::opt(Opt::IslandStats) != 0
 }
 fn mod_compact() -> bool {
-    crate::opt(Opt::NoIslandModCompact) == 0 && crate::widgets::has_mod_lines()
+    crate::opt(Opt::NoIslandModCompact) == 0 && crate::widgets::has_mod_lines_mini()
 }
 fn mod_expanded() -> bool {
-    crate::opt(Opt::NoIslandModExpanded) == 0 && crate::widgets::has_mod_lines()
+    crate::opt(Opt::NoIslandModExpanded) == 0 && crate::widgets::has_mod_lines_open()
 }
 const GRACE_MS: u64 = 220; // and may leave an open island this long without closing it
 const IDLE_MS: u64 = 5000; // a pointer that lies still on the open island this long closes it: a player hides the pointer where it was left

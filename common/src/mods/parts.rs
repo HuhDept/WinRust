@@ -48,6 +48,53 @@ pub enum Part {
     Icon(Icon),
 }
 
+/// Target surfaces where a mod widget should appear.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Placement {
+    #[default]
+    All,
+    Bar,
+    Mini,
+    Open,
+    BarMini,
+    BarOpen,
+    Island,
+}
+
+impl Placement {
+    pub fn parse(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "bar" | "taskbar" => Self::Bar,
+            "mini" | "idle" => Self::Mini,
+            "open" | "expanded" => Self::Open,
+            "bar+mini" | "bar_mini" | "bmini" => Self::BarMini,
+            "bar+open" | "bar_open" | "bopen" => Self::BarOpen,
+            "island" => Self::Island,
+            _ => Self::All,
+        }
+    }
+    pub fn token(self) -> Option<&'static str> {
+        match self {
+            Self::All => None,
+            Self::Bar => Some("pbar"),
+            Self::Mini => Some("pmini"),
+            Self::Open => Some("popen"),
+            Self::BarMini => Some("pbmini"),
+            Self::BarOpen => Some("pbopen"),
+            Self::Island => Some("pisland"),
+        }
+    }
+    pub fn on_bar(self) -> bool {
+        matches!(self, Self::All | Self::Bar | Self::BarMini | Self::BarOpen)
+    }
+    pub fn on_mini(self) -> bool {
+        matches!(self, Self::All | Self::Mini | Self::BarMini | Self::Island)
+    }
+    pub fn on_open(self) -> bool {
+        matches!(self, Self::All | Self::Open | Self::BarOpen | Self::Island)
+    }
+}
+
 /// A part paired with an optional RGB colour (`0x00RRGGBB`). `None` uses the bar's theme ink.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Styled {
@@ -117,10 +164,18 @@ fn clean(s: &str) -> String {
 /// Colour changes are emitted as standalone `cRRGGBB` / `c-` tokens so older decoders ignore them and still draw
 /// every part in theme ink.
 pub fn encode_styled(parts: &[Styled], max_text: usize) -> String {
+    encode_styled_placed(parts, max_text, Placement::All)
+}
+
+/// Like [`encode_styled`], also emitting an optional `p<target>` placement token (ignored by older readers).
+pub fn encode_styled_placed(parts: &[Styled], max_text: usize, place: Placement) -> String {
     let mut left = max_text;
     let mut count = 0usize;
     let mut cur_color: Option<u32> = None;
     let mut out: Vec<String> = Vec::new();
+    if let Some(tok) = place.token() {
+        out.push(tok.to_string());
+    }
     for item in parts {
         if count == MAX_PARTS {
             break;
@@ -160,6 +215,17 @@ pub fn encode(parts: &[Part], max_text: usize) -> String {
     encode_styled(&styled, max_text)
 }
 
+/// Reads the optional target placement token (`pbar`, `pmini`, `popen`, ...) from a widgets.txt line.
+pub fn decode_placement(line: &str) -> Placement {
+    let Some(body) = line.strip_prefix(MARK) else { return Placement::All };
+    for raw in body.split(SEP) {
+        if let Some(rest) = raw.strip_prefix('p') {
+            return Placement::parse(rest);
+        }
+    }
+    Placement::All
+}
+
 /// Decodes a drawn widget's line into styled parts; `None` for a plain text line. Unknown or broken parts are skipped.
 pub fn decode_styled(line: &str) -> Option<Vec<Styled>> {
     let body = line.strip_prefix(MARK)?;
@@ -169,6 +235,9 @@ pub fn decode_styled(line: &str) -> Option<Vec<Styled>> {
     for raw in body.split(SEP) {
         if out.len() == MAX_PARTS {
             break;
+        }
+        if raw.starts_with('p') {
+            continue;
         }
         if let Some(rest) = raw.strip_prefix('c') {
             if rest == "-" {
@@ -296,6 +365,25 @@ mod tests {
             let clean = decode_styled(&re).expect("re-encoded line decodes");
             assert_eq!(clean.len(), decoded.len());
             assert_eq!(encode_styled(&clean, 40), re, "re-encoding must be idempotent and strip control chars");
+        }
+    }
+
+    #[test]
+    fn placement_tokens_round_trip_and_filter_cleanly() {
+        let styled = vec![Styled::colored(Part::Text("GPU 40%".into()), Some(0x30D158))];
+        for (p, b, m, o) in [
+            (Placement::All, true, true, true),
+            (Placement::Bar, true, false, false),
+            (Placement::Mini, false, true, false),
+            (Placement::Open, false, false, true),
+            (Placement::BarMini, true, true, false),
+            (Placement::BarOpen, true, false, true),
+            (Placement::Island, false, true, true),
+        ] {
+            let line = encode_styled_placed(&styled, 40, p);
+            assert_eq!(decode_placement(&line), p);
+            assert_eq!((p.on_bar(), p.on_mini(), p.on_open()), (b, m, o));
+            assert_eq!(decode_styled(&line), Some(styled.clone()));
         }
     }
 }
