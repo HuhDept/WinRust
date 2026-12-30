@@ -17,6 +17,7 @@ pub mod color;
 mod corners;
 mod dwm;
 pub mod era_variants;
+mod hc_map;
 mod font_probe;
 mod fonts;
 mod glass;
@@ -63,9 +64,14 @@ pub use color::{
     premul_channel, relative_luminance, srgb_u8_to_linear, worst_case_on_material,
 };
 pub use notify::{bar_settings_msg, broadcast, msg, reload};
+pub use hc_map::{
+    hc_render_policy, high_contrast_render_policy, is_hc_change_message,
+    resolve_hc_source, SystemHighContrastColors, HighContrastSource,
+    HighContrastRenderPolicy,
+};
 pub use corners::{CORNERS, Corners, corners, try_set_corners};
 pub use dwm::{claim_caption, dark_title_bar_attr, recompute_frame, release_caption, set_dark_title_bar};
-pub use era_variants::{ClassicEra, ClassicEraProfile, EraVariant, profile_for_variant};
+pub use era_variants::{ClassicEra, ClassicEraProfile, EraVariant, HighContrastPreset, HcPalette, hc_palette, profile_for_variant};
 pub use font_probe::{font_family_installed, icon_face_for};
 pub use fonts::{
     custom_ui_font, icon_face, load_private_fonts, mac_face, sans_face,
