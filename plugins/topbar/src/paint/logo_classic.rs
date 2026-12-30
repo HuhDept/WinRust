@@ -260,6 +260,6 @@ mod tests {
         assert_eq!(win7_orb_diameter(36, 30, 30, 1.0), 30);
         // 150% DPI on 60 px bar: targets 59 px, inscribed <= 60 px
         let d150 = win7_orb_diameter(66, 60, 60, 1.5);
-        assert!(d150 <= 60 && d150 >= 57, "d150={d150}");
+        assert!((57..=60).contains(&d150), "d150={d150}");
     }
 }

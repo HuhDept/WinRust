@@ -14,6 +14,7 @@ pub const LABEL_HIDE_THRESHOLD_DIP: i32 = 52;
 /// Fixed logical height (DIP) for wide buttons in a vertical rail (`28..=30 DIP`).
 pub const VERTICAL_WIDE_H_DIP: i32 = 28;
 /// Minimum interval (ms) between accepted title-change repaints for the same window.
+#[allow(dead_code)]
 pub const TITLE_DEBOUNCE_MS: u64 = 200;
 
 /// Computed dimensions and label visibility for wide taskbar buttons.
@@ -63,6 +64,7 @@ pub fn fit_wide_buttons(
     }
 }
 
+#[allow(dead_code)]
 fn title_hash(title: &str) -> u64 {
     let mut h = DefaultHasher::new();
     title.hash(&mut h);
@@ -71,11 +73,13 @@ fn title_hash(title: &str) -> u64 {
 
 /// Per-HWND title debounce cache (200 ms window) to prevent continuous taskbar repaints
 /// when an application mutates its window title every frame (e.g. timers, media tickers).
+#[allow(dead_code)]
 #[derive(Default)]
 pub struct TitleDebounceCache {
     entries: HashMap<isize, (u64, u64)>,
 }
 
+#[allow(dead_code)]
 impl TitleDebounceCache {
     pub fn new() -> Self {
         Self::default()
