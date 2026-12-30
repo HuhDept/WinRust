@@ -51,7 +51,7 @@ pub enum FlowAxis {
 }
 
 /// One tile to be placed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TileItem {
     pub id: String,
     pub label: String,

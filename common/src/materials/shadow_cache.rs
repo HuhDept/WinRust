@@ -101,6 +101,10 @@ impl<V> ShadowLruCache<V> {
         self.index.len()
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.index.is_empty()
+    }
+
     pub fn get(&mut self, k: &ShadowKey) -> Option<&V> {
         let &pos = self.index.get(k)?;
         self.promote(pos);
@@ -127,17 +131,27 @@ impl<V> ShadowLruCache<V> {
             }
         }
 
-        let pos = self
-            .nodes
-            .iter()
-            .position(|n| n.is_none())
-            .unwrap_or(self.nodes.len());
-        self.nodes.push(Some(LruNode {
-            key: k,
-            value: v,
-            prev: None,
-            next: self.head,
-        }));
+        let pos = match self.nodes.iter().position(|n| n.is_none()) {
+            Some(free) => {
+                self.nodes[free] = Some(LruNode {
+                    key: k,
+                    value: v,
+                    prev: None,
+                    next: self.head,
+                });
+                free
+            }
+            None => {
+                let idx = self.nodes.len();
+                self.nodes.push(Some(LruNode {
+                    key: k,
+                    value: v,
+                    prev: None,
+                    next: self.head,
+                }));
+                idx
+            }
+        };
         if let Some(head_pos) = self.head {
             if let Some(node) = self.nodes[head_pos].as_mut() {
                 node.prev = Some(pos);

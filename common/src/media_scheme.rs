@@ -37,19 +37,20 @@ fn wide(s: &str) -> Vec<u16> {
 /// `GetCurrentPackageFullName` from kernel32.dll, loaded from System32 only; a missing export
 /// or an error other than success means "not packaged".
 pub fn is_packaged_msix() -> bool {
-    use windows_sys::Win32::System::LibraryLoader::{FreeLibrary, GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
+    use windows_sys::Win32::Foundation::FreeLibrary;
+    use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
     let handle = unsafe { LoadLibraryExW(wide("kernel32.dll").as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32) };
     if handle.is_null() {
         return false;
     }
-    let symbol = wide("GetCurrentPackageFullName");
+    let symbol = b"GetCurrentPackageFullName\0";
     let proc = unsafe { GetProcAddress(handle, symbol.as_ptr()) };
-    if proc == 0 {
+    if proc.is_none() {
         unsafe { FreeLibrary(handle) };
         return false;
     }
     let r = unsafe {
-        let f: unsafe extern "system" fn(*mut u16, *mut u32) -> i32 = std::mem::transmute(proc as usize);
+        let f: unsafe extern "system" fn(*mut u16, *mut u32) -> i32 = std::mem::transmute(proc.unwrap());
         let mut buf = [0u16; 256];
         let mut len = buf.len() as u32;
         f(buf.as_mut_ptr(), &mut len) == 0 // 0 = a package name was written: we are inside MSIX
@@ -64,7 +65,7 @@ pub fn broadcast_media_change() -> isize {
     use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageTimeoutW, HWND_BROADCAST, SMTO_ABORTIFHUNG, WM_SETTINGCHANGE};
     let mut result: usize = 0;
     unsafe {
-        SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, std::ptr::null(), SMTO_ABORTIFHUNG, 200, &mut result);
+        SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, 0, SMTO_ABORTIFHUNG, 200, &mut result);
     }
     result as isize
 }

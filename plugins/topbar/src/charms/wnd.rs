@@ -4,7 +4,11 @@
 //! toolwindows hit the Windows 11 `WM_DPICHANGED` bug. Timers are `SetCoalescableTimer` so the corner poll
 //! batches with other wake-ups instead of waking the thread on its own.
 
+#![allow(unsafe_op_in_unsafe_fn)]
+
 use super::*;
+use std::sync::atomic::AtomicUsize;
+use windows_sys::core::BOOL;
 
 const CHARMS_TIMER: usize = 4;
 const TOAST_TIMER: usize = 5;
@@ -19,7 +23,7 @@ static GESTURE: Mutex<gesture::HotCornerState> = Mutex::new(gesture::HotCornerSt
 /// The bar's height in px for the current monitor scale.
 fn bar_h_px(monitor: (i32, i32, i32, i32), scale: f32) -> i32 {
     let (_, t, _, b) = monitor;
-    (b - t).max((gesture::BAR_W_DIP * 3) as i32 * scale.round() as i32)
+    (b - t).max((actions::BAR_W_DIP * 3) * scale.round() as i32)
 }
 
 /// A hidden owner window: the visible panes hang off it, so they keep the DPI path working.
@@ -65,7 +69,7 @@ unsafe extern "system" fn owner_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
 /// Creates (or moves) the Charms bar window on `monitor`.
 unsafe fn place_bar(monitor: (i32, i32, i32, i32)) -> HWND {
     let scale = crate::startup::main_bar_scale();
-    let w = (gesture::BAR_W_DIP as f32 * scale).round() as i32;
+    let w = (actions::BAR_W_DIP as f32 * scale).round() as i32;
     let h = bar_h_px(monitor, scale);
     let (_, t, r, _) = monitor;
     let owner = ensure_owner();
@@ -115,14 +119,14 @@ unsafe extern "system" fn bar_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
             let old = hot_action();
             if new != old {
                 set_hot(new);
-                InvalidateRect(h, null(), false);
+                InvalidateRect(h, null(), 0);
             }
             0
         }
         WM_MOUSELEAVE => {
             if hot_action().is_some() {
                 set_hot(None);
-                InvalidateRect(h, null(), false);
+                InvalidateRect(h, null(), 0);
             }
             0
         }
@@ -171,7 +175,7 @@ fn client_height(h: HWND) -> i32 {
     unsafe {
         let mut r: RECT = zeroed();
         GetClientRect(h, &mut r);
-        r.3
+        r.bottom
     }
 }
 
@@ -212,7 +216,7 @@ fn run(a: CharmAction) {
                     PostMessageW(bar, bar_state::WIN_PANEL, b'N' as usize, 0);
                 }
             }
-            CharmAction::Settings => crate::shared::spawn(|| winrust_common::settings::open_shortcut("ms-settings:")),
+            CharmAction::Settings => { crate::shared::spawn(|| { let _ = winrust_common::settings::open_shortcut("ms-settings:"); }); }
         }
     }
 }
@@ -298,12 +302,9 @@ unsafe extern "system" fn enum_cb(_: HDC, _: HDC, rect: *mut RECT, lp: LPARAM) -
 
 fn remote_or_locked() -> bool {
     unsafe {
-        let mut session: WTS_SESSION_INFO = zeroed();
-        let _ = &mut session;
         // WTSQuerySessionInformationW needs the WTS API; the remote flag alone covers the common case
         // (a remote desktop session). The lock screen is covered by the idle rule instead.
-        let remote = GetSystemMetrics(SM_REMOTESESSION) != 0;
-        remote
+        GetSystemMetrics(SM_REMOTESESSION) != 0
     }
 }
 

@@ -65,7 +65,7 @@ pub use color::{
 };
 pub use notify::{bar_settings_msg, broadcast, msg, reload};
 pub use hc_map::{
-    hc_render_policy, high_contrast_render_policy, is_hc_change_message,
+    hc_render_policy, is_hc_change_message,
     resolve_hc_source, SystemHighContrastColors, HighContrastSource,
     HighContrastRenderPolicy,
 };

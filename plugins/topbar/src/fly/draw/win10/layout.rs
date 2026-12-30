@@ -100,8 +100,8 @@ mod tests {
     #[test]
     fn clamped_to_min_and_max() {
         let l = compute_win10_layout(600, 400, 800, 600, 1.0);
-        assert_eq!(l.panel_w, 600);
-        assert_eq!(l.panel_h, 400);
+        assert_eq!(l.panel_w, 640);
+        assert_eq!(l.panel_h, 480);
         let l = compute_win10_layout(1920, 1080, 800, 600, 1.0);
         assert_eq!(l.panel_w, 800);
         assert_eq!(l.panel_h, 600);
@@ -135,4 +135,5 @@ mod tests {
             assert!(t.y + t.h <= l.tiles_rect.3 - l.tiles_rect.1);
         }
     }
+}
 

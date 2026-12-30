@@ -3,6 +3,7 @@
 //! Win7 Aero, and Win8 flat finishes. Pure, host-testable.
 
 use super::*;
+use winrust_common::style::Pal;
 
 /// Classic compact quick panel styles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,7 +62,7 @@ mod tests {
     use winrust_common::style::Pal;
 
     fn pal() -> Pal {
-        Pal { bg: 0xFF_1F_1F_1F, text: 0xFF_FF_FF_FF, dim: 0xFF_88_88_88, accent: 0xFF_00_78_D7, line: 0xFF_33_33_33 }
+        Pal { bg: 0xFF_1F_1F_1F, line: 0xFF_33_33_33, hover: 0xFF_2A_2A_2A, active: 0xFF_3A_3A_3A, accent: 0xFF_00_78_D7, text: 0xFF_FF_FF_FF, dim: 0xFF_88_88_88 }
     }
 
     #[test]

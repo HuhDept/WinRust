@@ -9,8 +9,9 @@
 use super::caption_btns::CaptionButtonKind;
 use crate::chrome::parallax::ParallaxBudget;
 use crate::ui_metrics::{GeometrySpec, PhysRect, WindowThemeState};
+use windows_sys::core::BOOL;
 use windows_sys::Win32::{
-    Foundation::{BOOL, HWND, LPARAM, LRESULT, RECT, WPARAM},
+    Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
     Graphics::Gdi::{
         CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, GetMonitorInfoW,
         MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, RGN_OR, SetWindowRgn,
@@ -21,8 +22,8 @@ use windows_sys::Win32::{
         Shell::{ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETAUTOHIDEBAREX, APPBARDATA, SHAppBarMessage},
         WindowsAndMessaging::{
             DefWindowProcW, IsZoomed, NCCALCSIZE_PARAMS, SM_CXPADDEDBORDER, SM_CXSIZEFRAME,
-            SM_CYSIZEFRAME, SPI_GETDRAGFULLWINDOWS, SystemParametersInfoW, WM_ENTERSIZEMOVE,
-            WM_EXITSIZEMOVE, WM_MOVE, WM_NCACTIVATE, WM_NCCALCSIZE,
+            SM_CYSIZEFRAME, SPI_GETDRAGFULLWINDOWS, SystemParametersInfoW, WM_NCACTIVATE,
+            WM_NCCALCSIZE,
         },
     },
 };

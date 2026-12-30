@@ -197,7 +197,7 @@ mod tests {
         // RIFF + WAVE + fmt (PCM 1ch 22050Hz 16bit) + data (2 bytes)
         let mut v = Vec::new();
         v.extend_from_slice(b"RIFF");
-        v.extend_from_slice(&(4 + 4 + 8 + 16 + 8 + 2u32).to_le_bytes());
+        v.extend_from_slice(&(4 + 8 + 16 + 8 + 2u32).to_le_bytes());
         v.extend_from_slice(b"WAVE");
         v.extend_from_slice(b"fmt ");
         v.extend_from_slice(&16u32.to_le_bytes());
@@ -278,7 +278,7 @@ mod tests {
     #[test]
     fn ani_too_many_frames_fails() {
         let mut d = valid_ani();
-        d[16..20].copy_from_slice(&(MAX_ANI_FRAMES + 1).to_le_bytes());
+        d[24..28].copy_from_slice(&(MAX_ANI_FRAMES + 1).to_le_bytes());
         assert_eq!(
             validate_ani_bytes(&d),
             Err(MediaValidationError::TooManyFrames)

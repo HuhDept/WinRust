@@ -25,7 +25,7 @@ pub fn charm_rects(bar_h: i32, scale: f32) -> [(CharmAction, (i32, i32, i32, i32
     let stack = btn * 5 + gap * 4;
     let top = ((bar_h - stack) / 2).max(0);
     CHARMS.map(|a| {
-        let i = a as usize;
+        let i = a as i32;
         let x = (w - btn) / 2;
         (a, (x, top + i * (btn + gap), x + btn, top + i * (btn + gap) + btn))
     })

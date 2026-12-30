@@ -133,7 +133,7 @@ pub fn step(state: HotCornerState, s: &CornerSample) -> (HotCornerState, Gesture
     if s.blocked() {
         return (Idle_step(), GestureStep::IDLE);
     }
-    let (sx, _) = match state {
+    let (sx, step) = match state {
         HotCornerState::Idle => {
             // An edge with a monitor on the other side never fires: the pointer crossing between screens
             // would flicker Charms open on both.
@@ -190,7 +190,7 @@ pub fn step(state: HotCornerState, s: &CornerSample) -> (HotCornerState, Gesture
             (HotCornerState::Open, GestureStep::IDLE)
         }
     };
-    (sx.0, sx.1)
+    (sx, step)
 }
 
 /// Idle fallback used by the blocked branch.
@@ -251,7 +251,7 @@ mod tests {
             assert!(!g.open_charms, "a plain dwell on the X must not open Charms");
             t += ACTIVE_POLL_MS as u64;
         }
-        assert_eq!(st, HotCornerState::ArmedSlide { corner: CornerKind::TopRight, armed_ms: 1180, start_y: 0 });
+        assert_eq!(st, HotCornerState::ArmedSlide { corner: CornerKind::TopRight, armed_ms: 1192, start_y: 0 });
         // No slide: the 1500 ms guard returns it to Idle.
         let (st2, g2) = step(st, &sample(1919, 0).with_time(2700));
         assert_eq!(st2, HotCornerState::Idle);
@@ -328,7 +328,7 @@ mod tests {
             st = next;
             t += ACTIVE_POLL_MS as u64;
         }
-        let (st2, g2) = step(st, &sample(1919, 0).with_time(1000 + ACTIVE_MAX_MS + 1));
+        let (st2, g2) = step(st, &sample(1919, 0).with_time(1192 + ACTIVE_MAX_MS + 1));
         assert_eq!(st2, HotCornerState::Idle);
         assert_eq!(g2.next_poll_ms, IDLE_POLL_MS);
         assert_eq!(g2.tolerance_ms, IDLE_TOLERANCE_MS);

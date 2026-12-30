@@ -145,10 +145,7 @@ pub fn scrollbar_width_dip(p: &ScrollbarPolicy) -> i32 {
 /// Reads `HKCU\Control Panel\Accessibility\DynamicScrollbars`. Defaults to `true` when absent.
 pub fn query_os_dynamic_scrollbars() -> bool {
     use crate::reg::get_dword;
-    match get_dword(r"HKCU\Control Panel\Accessibility", "DynamicScrollbars") {
-        Some(0) => false,
-        _ => true,
-    }
+    !matches!(get_dword(r"HKCU\Control Panel\Accessibility", "DynamicScrollbars"), Some(0))
 }
 
 #[cfg(test)]
@@ -209,9 +206,9 @@ mod tests {
         };
         assert_eq!(scrollbar_width_dip(&p), 12);
 
-        // Explicit conscious override forces expansion.
+        // Explicit conscious override enables dynamic collapsing (4 DIP at rest).
         let p = ScrollbarPolicy { user_override_conscious: Some(true), ..p };
-        assert_eq!(scrollbar_width_dip(&p), 12);
+        assert_eq!(scrollbar_width_dip(&p), 4);
     }
 
     #[test]

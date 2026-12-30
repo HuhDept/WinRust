@@ -114,13 +114,13 @@ pub fn read_image_safe_windows(
     path: &std::path::Path,
     ram_budget: &mut usize,
 ) -> Result<Vec<u8>, ImageHeaderError> {
-    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::{CloseHandle, GENERIC_READ, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{
-        CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ,
-        FILE_SHARE_WRITE, GENERIC_READ, OPEN_EXISTING, ReadFile,
+        CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_REPARSE_POINT,
+        FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ, FILE_SHARE_WRITE, GetFileSizeEx,
+        OPEN_EXISTING, ReadFile,
     };
-    use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
-    use windows_sys::Win32::System::SystemInformation::GetFileSizeEx;
 
     let wide: Vec<u16> = path
         .as_os_str()
@@ -143,12 +143,8 @@ pub fn read_image_safe_windows(
         }
 
         // Validar que NO sea un punto de reparse (mismo handle, anti-TOCTOU).
-        let mut attrs: u32 = 0;
-        let _ok_attrs: u32 = 0;
-        let _ = _ok_attrs;
-        let attrs_ok =
-            windows_sys::Win32::Storage::FileSystem::GetFileAttributesW(wide.as_ptr(), &mut attrs);
-        if attrs_ok != 0 && attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        let attrs = windows_sys::Win32::Storage::FileSystem::GetFileAttributesW(wide.as_ptr());
+        if attrs != u32::MAX && attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
             CloseHandle(handle);
             return Err(ImageHeaderError::ReparsePoint);
         }
@@ -218,7 +214,7 @@ pub fn read_image_safe_windows(
 /// Inspecciona los encabezados de los bytes de una imagen (PNG o BMP) sin alocar
 /// el buffer de píxeles aún, devolviendo sus dimensiones.
 pub fn inspect_image_dimensions(data: &[u8]) -> Result<ImageDimensions, ImageHeaderError> {
-    if data.len() >= 8 && &data[..8] == [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A] {
+    if data.len() >= 8 && data[..8] == [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A] {
         inspect_png_ihdr(data)
     } else if data.len() >= 2 && &data[..2] == b"BM" {
         inspect_bmp_header(data)
@@ -334,7 +330,7 @@ mod tests {
 
     #[test]
     fn parse_pack_manifest_ruta_insegura_rechazada() {
-        let mut json = valid_manifest_json();
+        let json = valid_manifest_json();
         let s = String::from_utf8_lossy(&json);
         let s = s.replace("slices/caption_active.png", "../secret.png");
         assert_eq!(
@@ -345,7 +341,7 @@ mod tests {
 
     #[test]
     fn parse_pack_manifest_schema_version_invalido() {
-        let mut json = valid_manifest_json();
+        let json = valid_manifest_json();
         let s = String::from_utf8_lossy(&json);
         let s = s.replace("\"schema_version\": 1", "\"schema_version\": 2");
         assert_eq!(
