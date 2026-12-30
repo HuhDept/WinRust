@@ -8,6 +8,8 @@ pub struct GlassCfg {
     pub liquid: bool,
     /// 0 = clear glass .. 100 = fully tinted.
     pub tint: u8,
+    /// The glass's own colour, 0xRRGGBB (`NO_COLOR`: only what is behind it); `tint` is how strong it is.
+    pub color: u32,
     /// 0 = frosted .. 100 = clear (less blur, more bend).
     pub clarity: u8,
     /// 0 = light glass with dark text, 1 = dark glass with light text, 2 = as Windows' app theme.
@@ -94,7 +96,20 @@ pub fn start_links(mask: u32) -> Vec<usize> {
     (0..START_LINKS.len()).filter(|i| mask & (1 << i) != 0).collect()
 }
 
-pub const GLASS_DEFAULT: GlassCfg = GlassCfg { liquid: true, tint: 35, clarity: 35, appearance: 2, search: 1, taskview: true, bell: true, fill: false, float: false, shelf: true, icon: 0, dock: 0, favorites: true, rows: 2, dots: true, seconds: false, font: 0, round: 60, recent: 6, links: START_LINKS_DEFAULT, store: false, look: 2, mostused: true, kbd: 0 };
+pub const GLASS_DEFAULT: GlassCfg = GlassCfg { liquid: true, tint: 35, color: NO_COLOR, clarity: 35, appearance: 2, search: 1, taskview: true, bell: true, fill: false, float: false, shelf: true, icon: 0, dock: 0, favorites: true, rows: 2, dots: true, seconds: false, font: 0, round: 60, recent: 6, links: START_LINKS_DEFAULT, store: false, look: 2, mostused: true, kbd: 0 };
+
+pub const NO_COLOR: u32 = u32::MAX;
+
+/// The colour laid over glass (0xRRGGBB) and how strongly, 0 to 1, for the settings `color` and `tint`. On dark glass a
+/// bright colour gets darker, on light glass a dark one lighter: the text on it stays readable.
+pub fn glass_shade(color: u32, tint: u8, light: bool) -> Option<(u32, f32)> {
+    if color > 0xFF_FFFF { return None; }
+    let c = [16, 8, 0].map(|s| (color >> s & 255) as f32 / 255.0);
+    let y = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+    let c = if light { let t = ((0.75 - y) / (1.0 - y).max(0.01)).max(0.0); c.map(|v| v + (1.0 - v) * t) } else { c.map(|v| v * (0.4 / y.max(0.01)).min(1.0)) };
+    let c = c.map(|v| (v * 255.0).round() as u32);
+    Some((c[0] << 16 | c[1] << 8 | c[2], 0.3 + 0.45 * tint.min(100) as f32 / 100.0))
+}
 
 /// The sizes the settings offer for the dock's app icons and for its height, logical px: XS to XL.
 pub const DOCK_ICONS: [u8; 5] = [24, 28, 32, 35, 38];
@@ -160,6 +175,7 @@ pub(super) fn parse_glass_over(mut c: GlassCfg, text: &str) -> GlassCfg {
         match k.trim() {
             "liquid" => c.liquid = n != 0,
             "tint" => c.tint = pct,
+            "color" => c.color = if n <= 0xFF_FFFF { n } else { NO_COLOR },
             "clarity" => c.clarity = pct,
             "appearance" => c.appearance = n.min(2) as u8,
             "search" => c.search = n.min(2) as u8,
@@ -190,8 +206,8 @@ pub(super) fn parse_glass_over(mut c: GlassCfg, text: &str) -> GlassCfg {
 
 pub fn glass_text(c: &GlassCfg) -> String {
     format!(
-        "liquid={}\ntint={}\nclarity={}\nappearance={}\nsearch={}\ntaskview={}\nbell={}\nfill={}\nfloat={}\nshelf={}\nicon={}\ndock={}\nfavorites={}\nrows={}\ndots={}\nseconds={}\nfont={}\nround={}\nrecent={}\nlinks={}\nstore={}\nlook={}\nmostused={}\nkbd={}\n",
-        c.liquid as u8, c.tint, c.clarity, c.appearance, c.search, c.taskview as u8, c.bell as u8, c.fill as u8, c.float as u8, c.shelf as u8, c.icon, c.dock, c.favorites as u8, c.rows, c.dots as u8, c.seconds as u8, c.font, c.round, c.recent, c.links, c.store as u8, c.look, c.mostused as u8, c.kbd
+        "liquid={}\ntint={}\ncolor={}\nclarity={}\nappearance={}\nsearch={}\ntaskview={}\nbell={}\nfill={}\nfloat={}\nshelf={}\nicon={}\ndock={}\nfavorites={}\nrows={}\ndots={}\nseconds={}\nfont={}\nround={}\nrecent={}\nlinks={}\nstore={}\nlook={}\nmostused={}\nkbd={}\n",
+        c.liquid as u8, c.tint, c.color, c.clarity, c.appearance, c.search, c.taskview as u8, c.bell as u8, c.fill as u8, c.float as u8, c.shelf as u8, c.icon, c.dock, c.favorites as u8, c.rows, c.dots as u8, c.seconds as u8, c.font, c.round, c.recent, c.links, c.store as u8, c.look, c.mostused as u8, c.kbd
     )
 }
 
@@ -262,4 +278,23 @@ pub fn save_glass(cfg: &GlassCfg) -> io::Result<()> {
 pub(super) fn invalidate_glass() {
     GLASS.invalidate();
     DOCK_APPS.invalidate();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_glass_colour_is_kept_and_stays_readable() {
+        let c = GlassCfg { color: 0xFFD60A, ..GLASS_DEFAULT };
+        assert_eq!(parse_glass(&glass_text(&c)), c);
+        assert_eq!(parse_glass(&glass_text(&GLASS_DEFAULT)).color, NO_COLOR);
+        assert_eq!(parse_glass("tint=20").color, NO_COLOR); // written before there was one
+        assert_eq!(glass_shade(NO_COLOR, 50, false), None);
+        let y = |c: u32| (299 * (c >> 16 & 255) + 587 * (c >> 8 & 255) + 114 * (c & 255)) / 1000;
+        for c in [0, 0xFFFFFF, 0xFFD60A, 0x0A84FF, 0x30D158] {
+            assert!(y(glass_shade(c, 0, false).unwrap().0) <= 103 && y(glass_shade(c, 0, true).unwrap().0) >= 190, "{c:06X}");
+        }
+        assert!(glass_shade(0, 100, true).unwrap().1 > glass_shade(0, 0, true).unwrap().1);
+    }
 }
