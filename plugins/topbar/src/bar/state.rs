@@ -165,7 +165,7 @@ pub(crate) const OPTS: [(Opt, &str); 140] = [
     (Opt::StartGrid, "topbar-start-grid.txt"), // 1: Start shows its apps as a grid of tiles
     (Opt::StartWin7, "topbar-start-win7.txt"), // 1: Start uses the two-column Windows 7 layout in any style
     (Opt::StartMetro, "topbar-start-metro.txt"), // 1: Start uses the Windows 8.1 Metro tile layout in any style
-    (Opt::StartMetroFull, "topbar-start-metro-full.txt"), // 1: Metro Start opens full-screen across the active monitor
+    (Opt::StartMetroFull, "topbar-start-metro-full.txt"), // 0|1: full-screen across the active monitor (default), 2: compact panel
     (Opt::NoDiscordCount, "topbar-no-discord-count.txt"), // 1: no unread count on Discord's button
     (Opt::IslandRest, "topbar-island-rest.txt"), // what is left of the island at rest: 0 a tiny line, 1 nothing, 2 a pill with the clock
     (Opt::IslandQuiet, "topbar-island-quiet.txt"), // 0 follows the island as before, 1 off, 2 on even without the resting pill
