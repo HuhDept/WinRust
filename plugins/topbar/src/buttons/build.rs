@@ -102,7 +102,7 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
                 } else {
                     btns[1 + i].wins.push(w);
                     if split { btns[1 + i].title = unsafe { win_title(w) }; }
-                    else if labeled_combined() { btns[1 + i].title = unsafe { win7_label(btns[1 + i].pin, w) }; }
+                    else if !active && labeled_combined() { btns[1 + i].title = unsafe { win7_label(btns[1 + i].pin, w) }; }
                 }
             } else { loose.push(w); }
             continue;
