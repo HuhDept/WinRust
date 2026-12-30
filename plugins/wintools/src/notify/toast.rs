@@ -3,7 +3,7 @@ use crate::{anim, draw::{self, Font}, gui::*, theme};
 use std::cell::RefCell;
 use std::ptr::{null, null_mut};
 use std::time::Instant;
-use windows_sys::Win32::Graphics::{Dwm::DwmSetWindowAttribute, Gdi::*};
+use windows_sys::Win32::Graphics::Gdi::*;
 use winrust_common::{style::{TypographyRole, pal}, tr};
 
 pub(super) const WIDTH: i32 = 364;
@@ -263,12 +263,11 @@ pub(super) fn toast(title: &str, body: &str, open: Option<String>) {
     }
     let geo = geometry(body, open.is_some());
     let h = window("wintools-toast", title, WIDTH, 100, toast_proc, WS_POPUP, WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED);
-    let p = pal();
-    let rounded = unsafe {
-        let (round, border) = (2u32, p.line);
-        DwmSetWindowAttribute(h, 34, (&border as *const u32).cast(), 4);
-        DwmSetWindowAttribute(h, 33, (&round as *const u32).cast(), 4) == 0
-    };
+    let r = winrust_common::style::resolved();
+    let mut attrs = winrust_common::chrome::lite::chrome_lite_attrs(&r);
+    attrs.border_color = winrust_common::style::ColorRef::from_raw(pal().line);
+    winrust_common::chrome::lite::apply_chrome_lite_attrs(h as isize, &attrs);
+    let rounded = attrs.corner_preference == winrust_common::chrome::lite::DWMWCP_ROUND && winrust_common::windows_build() >= 22000;
     let mut area: RECT = unsafe { std::mem::zeroed() };
     unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, (&mut area as *mut RECT).cast(), 0) };
     let gap = px(12);

@@ -7,10 +7,13 @@
 //! - Unconditionally bypasses Custom Chrome when `use_native_window_frame == true`.
 
 use super::caption_btns::CaptionButtonKind;
-use crate::ui_metrics::{PhysRect, WindowThemeState};
+use crate::ui_metrics::{GeometrySpec, PhysRect, WindowThemeState};
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
-    Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow},
+    Graphics::Gdi::{
+        CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, GetMonitorInfoW,
+        MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, RGN_OR, SetWindowRgn,
+    },
     UI::{
         HiDpi::GetSystemMetricsForDpi,
         Input::KeyboardAndMouse::{TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, TrackMouseEvent},
@@ -255,6 +258,43 @@ pub fn handle_nc_activate(
     Some(unsafe { DefWindowProcW(hwnd, WM_NCACTIVATE, wparam, -1) })
 }
 
+/// Returns `true` when `geom` defines asymmetric top-only rounded corners (e.g. Windows XP Luna
+/// 8 px top / 0 px bottom) and the window is not maximized.
+pub const fn needs_top_rounded_rgn(geom: &GeometrySpec, maximized: bool) -> bool {
+    !maximized && geom.window_radius_top_dip > 0 && geom.window_radius_bottom_dip == 0
+}
+
+/// Applies a Win32 region that rounds **only the top two corners** by `top_radius_px`
+/// (Windows XP Luna style), or clears the window region when `maximized` or `top_radius_px <= 0`.
+pub fn apply_top_rounded_rgn(hwnd: isize, w: i32, h: i32, top_radius_px: i32, maximized: bool) {
+    let hwnd = hwnd as HWND;
+    if hwnd.is_null() {
+        return;
+    }
+    if maximized || top_radius_px <= 0 {
+        unsafe { let _ = SetWindowRgn(hwnd, std::ptr::null_mut(), 1); }
+        return;
+    }
+    if w <= 0 || h <= 0 {
+        return;
+    }
+    let r = top_radius_px.min(w / 2).min(h / 2).max(1);
+    unsafe {
+        let top_rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, r * 2, r * 2);
+        if top_rgn.is_null() {
+            return;
+        }
+        let bot_rgn = CreateRectRgn(0, r, w + 1, h + 1);
+        if !bot_rgn.is_null() {
+            let _ = CombineRgn(top_rgn, top_rgn, bot_rgn, RGN_OR);
+            let _ = DeleteObject(bot_rgn as _);
+        }
+        if SetWindowRgn(hwnd, top_rgn, 1) == 0 {
+            let _ = DeleteObject(top_rgn as _);
+        }
+    }
+}
+
 const fn rect_to_phys(r: RECT) -> PhysRect {
     PhysRect { left: r.left, top: r.top, right: r.right, bottom: r.bottom }
 }
@@ -312,5 +352,31 @@ mod tests {
         assert!(handle_nc_mouse_move(HTMINBUTTON, &mut tr, false));
         assert!(handle_nc_mouse_leave(&mut tr));
         assert_eq!(tr.hovered, None);
+    }
+
+    #[test]
+    fn asymmetric_top_rounded_rgn_triggers_only_for_unmaximized_top_only_radii() {
+        let mut geom = GeometrySpec::derive_from(
+            crate::style::CornerMode::Round,
+            crate::style::ChromeKind::Modern,
+            crate::style::BarSurfaceKind::Solid,
+        );
+        // Symmetric Win11 (8/8) does not need SetWindowRgn.
+        assert!(!needs_top_rounded_rgn(&geom, false));
+        assert!(!needs_top_rounded_rgn(&geom, true));
+
+        // XP Luna asymmetric top-only (8/0) needs SetWindowRgn when restored, cleared when maximized.
+        geom.window_radius_top_dip = 8;
+        geom.window_radius_bottom_dip = 0;
+        assert!(needs_top_rounded_rgn(&geom, false));
+        assert!(!needs_top_rounded_rgn(&geom, true));
+
+        // Square (0/0) never needs top-rounded region.
+        geom.window_radius_top_dip = 0;
+        assert!(!needs_top_rounded_rgn(&geom, false));
+
+        // Null HWND is a safe no-op.
+        apply_top_rounded_rgn(0, 800, 600, 8, false);
+        apply_top_rounded_rgn(0, 800, 600, 0, true);
     }
 }

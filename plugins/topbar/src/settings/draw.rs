@@ -2,6 +2,79 @@
 
 use super::*;
 
+pub(super) fn is_xp_luna(r: &winrust_common::style::ResolvedTheme) -> bool {
+    use winrust_common::style::era_variants::EraVariant::*;
+    matches!(r.era_variant, Some(XpLunaBlue | XpLunaOlive | XpLunaSilver | XpRoyale | XpZune))
+}
+
+/// Dialog canvas colour from `ResolvedTheme`: uses `dialog_surface` (e.g. `#ECE9D8` in XP Luna)
+/// when an era variant defines a distinct dialog surface, otherwise `r.pal.bg`.
+pub(super) fn dialog_bg(r: &winrust_common::style::ResolvedTheme) -> u32 {
+    let ext = &r.extended_palette;
+    if r.era_variant.is_some() && ext.dialog_surface != ext.window_client {
+        ext.dialog_surface.to_colorref().raw()
+    } else {
+        r.pal.bg
+    }
+}
+
+pub(super) fn dialog_card(r: &winrust_common::style::ResolvedTheme, bg: u32) -> u32 {
+    let ext = &r.extended_palette;
+    if r.era_variant.is_some() && ext.dialog_surface != ext.window_client {
+        let c = ext.card_default;
+        if c.a == 255 {
+            c.to_colorref().raw()
+        } else {
+            winrust_common::style::SrgbPremul8::from_rgba(c).flatten_on(winrust_common::style::ColorRef::from_raw(bg)).raw()
+        }
+    } else {
+        card()
+    }
+}
+
+/// Settings-aware fill: skips Win98 `classic::finish` bevels in XP Luna and draws 3 DIP rounded `#7F9DB9` outlines instead.
+pub(super) unsafe fn sfill(dc: HDC, r: RECT, c: u32, rad: i32, xp_luna: bool) {
+    if !xp_luna {
+        fill(dc, r, c, rad);
+        return;
+    }
+    let (w, h) = (r.right - r.left, r.bottom - r.top);
+    if w <= 0 || h <= 0 {
+        return;
+    }
+    let d = if rad <= 0 { 0 } else { rad.min(sc(6)).min(w).min(h) };
+    let mut g: *mut GpGraphics = null_mut();
+    if d <= 0 || GdipCreateFromHDC(dc, &mut g) != 0 || g.is_null() {
+        let b = CreateSolidBrush(c);
+        FillRect(dc, &r, b);
+        DeleteObject(b);
+        return;
+    }
+    GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
+    GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
+    let (x, y, wf, hf, df) = (r.left as f32, r.top as f32, w as f32, h as f32, d as f32);
+    let mut path: *mut GpPath = null_mut();
+    GdipCreatePath(FillModeAlternate, &mut path);
+    GdipAddPathArc(path, x, y, df, df, 180.0, 90.0);
+    GdipAddPathArc(path, x + wf - df, y, df, df, 270.0, 90.0);
+    GdipAddPathArc(path, x + wf - df, y + hf - df, df, df, 0.0, 90.0);
+    GdipAddPathArc(path, x, y + hf - df, df, df, 90.0, 90.0);
+    GdipClosePathFigure(path);
+    let mut br: *mut GpSolidFill = null_mut();
+    GdipCreateSolidFill(0xFF00_0000 | (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255), &mut br);
+    GdipFillPath(g, br as *mut GpBrush, path);
+    if rad > 0 && w >= sc(12) && h >= sc(12) && rad < w.min(h) {
+        let mut pen: *mut GpPen = null_mut();
+        if GdipCreatePen1(0xFF7F_9DB9, 1.0, UnitPixel, &mut pen) == 0 && !pen.is_null() {
+            windows_sys::Win32::Graphics::GdiPlus::GdipDrawPath(g, pen, path);
+            GdipDeletePen(pen);
+        }
+    }
+    GdipDeleteBrush(br as *mut GpBrush);
+    GdipDeletePath(path);
+    GdipDeleteGraphics(g);
+}
+
 thread_local! { pub(super) static CANVAS: RefCell<crate::surface::Surface> = RefCell::default(); }
 pub(super) unsafe fn paint(h: HWND) {
     let mut ps: PAINTSTRUCT = zeroed();
@@ -17,8 +90,11 @@ pub(super) unsafe fn paint(h: HWND) {
     let dc = canvas.dc;
     winrust_common::dwrite::begin_text_frame(dc, cw, ch);
     SetBkMode(dc, TRANSPARENT as i32);
-    let p = pal();
-    let (card, side, line) = (card(), mix(p.bg, p.text, 0.03), mix(p.bg, p.text, 0.1));
+    let res = winrust_common::style::resolved();
+    let xp_luna = is_xp_luna(&res);
+    let mut p = res.pal;
+    p.bg = dialog_bg(&res);
+    let (card, side, line) = (dialog_card(&res, p.bg), mix(p.bg, p.text, 0.03), mix(p.bg, p.text, 0.1));
     let hover_c = mix(card, p.text, 0.06);
     let (face, gface) = (ui_face(), winrust_common::style::icon_face());
     let mut font = |f, px, wt| canvas.font(f, sc(px), wt);
@@ -29,10 +105,10 @@ pub(super) unsafe fn paint(h: HWND) {
     let keys = KEYS.get();
     let mut hits = Vec::new();
     ANIM.set(false);
-    fill(dc, cr, p.bg, 0);
+    sfill(dc, cr, p.bg, 0, xp_luna);
     winrust_common::style::backdrop(dc, RECT { left: sc(SIDE_W), ..cr }, SCALE.get());
-    fill(dc, RECT { right: sc(SIDE_W), ..cr }, side, 0);
-    fill(dc, RECT { left: sc(SIDE_W), right: sc(SIDE_W) + 1, ..cr }, line, 0);
+    sfill(dc, RECT { right: sc(SIDE_W), ..cr }, side, 0, xp_luna);
+    sfill(dc, RECT { left: sc(SIDE_W), right: sc(SIDE_W) + 1, ..cr }, line, 0, xp_luna);
 
     // the section list
     let secs = sections();
@@ -41,13 +117,13 @@ pub(super) unsafe fn paint(h: HWND) {
         let r = RECT { left: sc(10), top: sc(NAV_TOP + nav_h * i as i32), right: sc(SIDE_W - 10), bottom: sc(NAV_TOP + nav_h * (i as i32 + 1) - 2) };
         let sel = i == SEC.get();
         if sel || over(&r, hov) {
-            fill(dc, r, if sel { line } else { mix(side, p.text, 0.05) }, sc(16));
+            sfill(dc, r, if sel { line } else { mix(side, p.text, 0.05) }, sc(16), xp_luna);
         }
         if sel {
-            fill(dc, RECT { left: r.left, top: r.top + sc(10), right: r.left + sc(3), bottom: r.bottom - sc(10) }, p.accent, sc(3));
+            sfill(dc, RECT { left: r.left, top: r.top + sc(10), right: r.left + sc(3), bottom: r.bottom - sc(10) }, p.accent, sc(3), xp_luna);
         }
         if sel && keys && IN_SIDE.get() {
-            fill(dc, RECT { top: r.bottom - sc(2), ..r }, p.accent, 0);
+            sfill(dc, RECT { top: r.bottom - sc(2), ..r }, p.accent, 0, xp_luna);
         }
         SelectObject(dc, f_glyph);
         text(dc, glyph, RECT { left: r.left + sc(12), right: r.left + sc(36), ..r }, if sel { p.accent } else { p.dim }, DT_CENTER);
@@ -73,7 +149,7 @@ pub(super) unsafe fn paint(h: HWND) {
     // the settings search, at the foot of the section list: what is typed finds a setting in every section at once
     let q = Q.with_borrow(|q| q.text.clone());
     let sb = RECT { left: sc(10), top: ch - sc(46), right: sc(SIDE_W - 10), bottom: ch - sc(10) };
-    fill(dc, sb, if SEARCH_F.get() { mix(side, p.text, 0.10) } else if over(&sb, hov) { mix(side, p.text, 0.06) } else { mix(side, p.text, 0.045) }, sc(18));
+    sfill(dc, sb, if SEARCH_F.get() { mix(side, p.text, 0.10) } else if over(&sb, hov) { mix(side, p.text, 0.06) } else { mix(side, p.text, 0.045) }, sc(18), xp_luna);
     SelectObject(dc, f_glyph);
     text(dc, "\u{E721}", RECT { left: sb.left + sc(8), right: sb.left + sc(34), ..sb }, if SEARCH_F.get() { p.accent } else { p.dim }, DT_CENTER);
     SelectObject(dc, f_body);
@@ -110,7 +186,7 @@ pub(super) unsafe fn paint(h: HWND) {
         let armed = RESET_ARMED.get();
         let reset_rc = RECT { left: crt - reset_pill, top: sc(15), right: crt, bottom: sc(45) };
         let pill_c = if armed { mix(card, i18n::style::BAD, 0.18) } else if over(&reset_rc, hov) { mix(card, p.text, 0.09) } else { mix(side, p.text, 0.03) };
-        fill(dc, reset_rc, pill_c, sc(15));
+        sfill(dc, reset_rc, pill_c, sc(15), xp_luna);
         SelectObject(dc, f_glyph);
         text(dc, "\u{E777}", RECT { left: reset_rc.left + sc(6), right: reset_rc.left + sc(30), ..reset_rc }, if armed { i18n::style::BAD } else { p.dim }, DT_CENTER);
         SelectObject(dc, f_small);
@@ -153,7 +229,7 @@ pub(super) unsafe fn paint(h: HWND) {
         while i < rs.len() && rs[i].live() {
             i += 1;
         }
-        fill(dc, RECT { left: cl, top: y_of(s), right: crt, bottom: y_of(i) }, card, sc(16));
+        sfill(dc, RECT { left: cl, top: y_of(s), right: crt, bottom: y_of(i) }, card, sc(16), xp_luna);
     }
     let row_fonts = draw_rows::RowFonts { body: f_body, small: f_small, head: f_head, glyph: f_glyph, menu: f_menu, gs: f_gs };
     draw_rows::paint_rows(dc, &rs, &tops, &widths, scroll, cl, crt, ch, card, line, hover_c, hov, keys, &row_fonts, &mut hits);
@@ -170,8 +246,8 @@ pub(super) unsafe fn paint(h: HWND) {
         let (ax, ay) = MIDS.get();
         let d = sc(16);
         let ar = RECT { left: ax - d, top: ay - d, right: ax + d, bottom: ay + d };
-        fill(dc, ar, line, d);
-        fill(dc, RECT { left: ar.left + 1, top: ar.top + 1, right: ar.right - 1, bottom: ar.bottom - 1 }, card, d - 1);
+        sfill(dc, ar, line, d, xp_luna);
+        sfill(dc, RECT { left: ar.left + 1, top: ar.top + 1, right: ar.right - 1, bottom: ar.bottom - 1 }, card, d - 1, xp_luna);
         let cy = (ar.top + ar.bottom) / 2;
         SelectObject(dc, f_glyph);
         text(dc, "\u{E70E}", RECT { left: ar.left, top: ar.top - sc(3), right: ar.right, bottom: cy }, if MID_V.get() < 0 { p.accent } else { p.dim }, DT_CENTER);
@@ -208,4 +284,23 @@ pub(super) unsafe fn paint(h: HWND) {
 pub(super) fn choice_wraps(row_w: i32, label_w: i32, natural: &[i32]) -> bool {
     let min_chips: i32 = natural.iter().map(|&w| w.min(sc(56))).sum();
     !natural.is_empty() && label_w + min_chips + sc(4) * natural.len() as i32 + sc(12) > row_w
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use winrust_common::style::{Style, UserOverrides, resolve};
+
+    #[test]
+    fn bar_settings_uses_xp_dialog_surface_cream_and_skips_win98_bevels() {
+        let empty = UserOverrides::default();
+        let xp = resolve(Style::WinXpClassic, &empty, &empty, true);
+        assert!(is_xp_luna(&xp));
+        assert_eq!(dialog_bg(&xp), rgb(0xEC, 0xE9, 0xD8));
+        assert_eq!(dialog_card(&xp, dialog_bg(&xp)), rgb(255, 255, 255));
+
+        let w98 = resolve(Style::Win98, &empty, &empty, true);
+        assert!(!is_xp_luna(&w98));
+        assert_eq!(dialog_bg(&w98), w98.pal.bg);
+    }
 }

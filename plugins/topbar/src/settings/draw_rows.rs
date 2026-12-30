@@ -28,11 +28,14 @@ pub(super) unsafe fn paint_rows(
     f: &RowFonts,
     hits: &mut Vec<(RECT, Hit)>,
 ) {
-    let p = pal();
+    let res = winrust_common::style::resolved();
+    let xp_luna = draw::is_xp_luna(&res);
+    let mut p = res.pal;
+    p.bg = draw::dialog_bg(&res);
     let (f_body, f_small, f_head, f_glyph, f_menu, f_gs) = (f.body, f.small, f.head, f.glyph, f.menu, f.gs);
     let ring = |r: RECT, rad: i32| {
-        fill(dc, r, p.accent, rad);
-        fill(dc, RECT { left: r.left + sc(2), top: r.top + sc(2), right: r.right - sc(2), bottom: r.bottom - sc(2) }, card, rad - sc(4));
+        draw::sfill(dc, r, p.accent, rad, xp_luna);
+        draw::sfill(dc, RECT { left: r.left + sc(2), top: r.top + sc(2), right: r.right - sc(2), bottom: r.bottom - sc(2) }, card, rad - sc(4), xp_luna);
     };
     let note = |rc: RECT| RECT { left: cl + sc(4), top: rc.top + sc(10), right: crt - sc(4), bottom: rc.bottom };
     let hov = hov.filter(|&(_, y)| y >= sc(TOP - 8) && y < ch); // same clip as the content
@@ -68,9 +71,9 @@ pub(super) unsafe fn paint_rows(
         if let Kind::Field = r.kind {
             // an inline text box: accent border, the text (or the selected text), a caret and a hint or the error
             let inner = RECT { left: rc.left + sc(8), top: rc.top + sc(5), right: rc.right - sc(8), bottom: rc.bottom - sc(5) };
-            fill(dc, inner, p.accent, sc(10));
+            draw::sfill(dc, inner, p.accent, sc(10), xp_luna);
             let b = RECT { left: inner.left + sc(1), top: inner.top + sc(1), right: inner.right - sc(1), bottom: inner.bottom - sc(1) };
-            fill(dc, b, mix(card, p.bg, 0.4), sc(9));
+            draw::sfill(dc, b, mix(card, p.bg, 0.4), sc(9), xp_luna);
             let mut hint_w = 0;
             if !r.hint.is_empty() {
                 SelectObject(dc, f_small);
@@ -89,7 +92,7 @@ pub(super) unsafe fn paint_rows(
         }
         // Reverse hit testing gives the choice chips priority over their enclosing row.
         if i > 0 && rs[i - 1].live() {
-            fill(dc, RECT { left: cl + sc(16), top: rc.top, right: crt - sc(16), bottom: rc.top + 1 }, line, 0);
+            draw::sfill(dc, RECT { left: cl + sc(16), top: rc.top, right: crt - sc(16), bottom: rc.top + 1 }, line, 0, xp_luna);
         }
         let focused = keys && !IN_SIDE.get() && FOCUS.get() == Some(i);
         let inner = RECT { left: rc.left + sc(4), top: rc.top + sc(3), right: rc.right - sc(4), bottom: rc.bottom - sc(3) };
@@ -97,25 +100,25 @@ pub(super) unsafe fn paint_rows(
             ring(inner, rr(12));
         }
         if over(&rc, hov) && !matches!(r.kind, Kind::Choice(..) | Kind::Field) {
-            fill(dc, if focused { RECT { left: inner.left + sc(2), top: inner.top + sc(2), right: inner.right - sc(2), bottom: inner.bottom - sc(2) } } else { inner }, hover_c, sc(10));
+            draw::sfill(dc, if focused { RECT { left: inner.left + sc(2), top: inner.top + sc(2), right: inner.right - sc(2), bottom: inner.bottom - sc(2) } } else { inner }, hover_c, sc(10), xp_luna);
         }
         let (mut lx, mut rx) = (rc.left + sc(16), rc.right - sc(16));
         let cy = (rc.top + rc.bottom) / 2;
         hits.push((rc, Hit::Row(i))); // first: hit() takes the last match, so the chips below win over their row
         if let Some(c) = r.swatch {
             let d = sc(9);
-            fill(dc, RECT { left: lx, top: cy - d, right: lx + 2 * d, bottom: cy + d }, line, 2 * d); // ring: the dot shows on any background
-            fill(dc, RECT { left: lx + 1, top: cy - d + 1, right: lx + 2 * d - 1, bottom: cy + d - 1 }, c, 2 * d);
+            draw::sfill(dc, RECT { left: lx, top: cy - d, right: lx + 2 * d, bottom: cy + d }, line, 2 * d, xp_luna); // ring: the dot shows on any background
+            draw::sfill(dc, RECT { left: lx + 1, top: cy - d + 1, right: lx + 2 * d - 1, bottom: cy + d - 1 }, c, 2 * d, xp_luna);
             lx += sc(30);
         }
         let (mut label_c, mut label_rc) = (p.text, rc);
         match &r.kind {
             Kind::Radio(on) => {
                 let d = sc(9);
-                fill(dc, RECT { left: rx - 2 * d, top: cy - d, right: rx, bottom: cy + d }, if *on { p.accent } else { mix(card, p.text, 0.35) }, 2 * d);
-                fill(dc, RECT { left: rx - 2 * d + sc(2), top: cy - d + sc(2), right: rx - sc(2), bottom: cy + d - sc(2) }, card, 2 * d);
+                draw::sfill(dc, RECT { left: rx - 2 * d, top: cy - d, right: rx, bottom: cy + d }, if *on { p.accent } else { mix(card, p.text, 0.35) }, 2 * d, xp_luna);
+                draw::sfill(dc, RECT { left: rx - 2 * d + sc(2), top: cy - d + sc(2), right: rx - sc(2), bottom: cy + d - sc(2) }, card, 2 * d, xp_luna);
                 if *on {
-                    fill(dc, RECT { left: rx - d - sc(4), top: cy - sc(4), right: rx - d + sc(4), bottom: cy + sc(4) }, p.accent, sc(8));
+                    draw::sfill(dc, RECT { left: rx - d - sc(4), top: cy - sc(4), right: rx - d + sc(4), bottom: cy + sc(4) }, p.accent, sc(8), xp_luna);
                     label_c = p.accent;
                 }
                 rx -= sc(30);
@@ -123,10 +126,10 @@ pub(super) unsafe fn paint_rows(
             Kind::Toggle(on) => {
                 let (w, th) = (sc(40), sc(22));
                 let tr = RECT { left: rx - w, top: cy - th / 2, right: rx, bottom: cy - th / 2 + th };
-                fill(dc, tr, if *on { p.accent } else { mix(card, p.text, 0.2) }, th);
+                draw::sfill(dc, tr, if *on { p.accent } else { mix(card, p.text, 0.2) }, th, xp_luna);
                 let k = th - sc(6);
                 let kx = if *on { tr.right - k - sc(3) } else { tr.left + sc(3) };
-                fill(dc, RECT { left: kx, top: tr.top + sc(3), right: kx + k, bottom: tr.top + sc(3) + k }, if *on { on_accent() } else { p.text }, k);
+                draw::sfill(dc, RECT { left: kx, top: tr.top + sc(3), right: kx + k, bottom: tr.top + sc(3) + k }, if *on { on_accent() } else { p.text }, k, xp_luna);
                 rx -= w + sc(14);
             }
             Kind::Choice(opts, cur) => {
@@ -147,7 +150,7 @@ pub(super) unsafe fn paint_rows(
                     let pr = RECT { left: x, top, right: x + ws[k], bottom: top + pill };
                     let on = *cur == Some(k);
                     let bg = if on { p.accent } else if over(&pr, hov) { mix(card, p.text, 0.12) } else { mix(card, p.text, 0.06) };
-                    fill(dc, pr, bg, sc(14));
+                    draw::sfill(dc, pr, bg, sc(14), xp_luna);
                     text(dc, o, pr, if on { on_accent() } else { p.text }, DT_CENTER);
                     hits.push((pr, Hit::Chip(i, k)));
                     x += ws[k] + sc(4);
@@ -183,7 +186,10 @@ pub(super) unsafe fn paint_rows(
 /// now (Oxid without the glass style, the junk row without the cleaner installed) stands dimmed and says so,
 /// but keeps its place: it is the user's to arrange all the same.
 unsafe fn paint_menu_list(dc: HDC, rc: RECT, cl: i32, crt: i32, ml_i: usize, f_menu: HFONT, f_small: HFONT, f_gs: HFONT, hits: &mut Vec<(RECT, Hit)>, hov: Option<(i32, i32)>) {
-    let p = pal();
+    let res = winrust_common::style::resolved();
+    let xp_luna = draw::is_xp_luna(&res);
+    let mut p = res.pal;
+    p.bg = draw::dialog_bg(&res);
     let entries = MENU_ROWS.with_borrow(Rc::clone);
     let preview = crate::barmenu::shown(&entries, |_| true);
     let op = i18n::style::bar_opacity();
@@ -191,14 +197,14 @@ unsafe fn paint_menu_list(dc: HDC, rc: RECT, cl: i32, crt: i32, ml_i: usize, f_m
     let (x0, w) = (cl + sc(8), sc(crate::fly::menu_width() + 84).min(crt - cl - sc(16)));
     // the menu's own surface: the raised panel the flyout draws, its corners and hairline edge as well
     let panel = RECT { left: x0, top: rc.top, right: x0 + w, bottom: rc.top + sc(menu_preview_h()) };
-    fill(dc, panel, if style().light() { mix(p.bg, p.dim, 0.3) } else { mix(p.bg, p.text, 0.12) }, sc(16));
-    fill(dc, RECT { left: panel.left + 1, top: panel.top + 1, right: panel.right - 1, bottom: panel.bottom - 1 }, p.bg, sc(16));
+    draw::sfill(dc, panel, if res.light { mix(p.bg, p.dim, 0.3) } else { mix(p.bg, p.text, 0.12) }, sc(16), xp_luna);
+    draw::sfill(dc, RECT { left: panel.left + 1, top: panel.top + 1, right: panel.right - 1, bottom: panel.bottom - 1 }, p.bg, sc(16), xp_luna);
     let (cw, gap) = (sc(24), sc(2));
     let mut y = panel.top + sc(6);
     for (e, (item, sep)) in preview.iter().enumerate() {
         if *sep {
             y += sc(9); // the room the divider takes above the row it breaks (the menu draws it 5 up)
-            fill(dc, RECT { left: panel.left + sc(6), top: y - sc(5), right: panel.right - sc(6), bottom: y - sc(5) + 1 }, p.line, 0);
+            draw::sfill(dc, RECT { left: panel.left + sc(6), top: y - sc(5), right: panel.right - sc(6), bottom: y - sc(5) + 1 }, p.line, 0, xp_luna);
         }
         let row = RECT { left: panel.left + sc(6), top: y, right: panel.right - sc(6), bottom: y + rh };
         y += rh;
@@ -206,7 +212,7 @@ unsafe fn paint_menu_list(dc: HDC, rc: RECT, cl: i32, crt: i32, ml_i: usize, f_m
         let shown_now = crate::fly::menus::available(*item);
         let hot_row = over(&row, hov);
         if hot_row {
-            fill(dc, row, if danger { mix(p.bg, i18n::style::BAD, 0.22) } else { p.hover }, sc(8));
+            draw::sfill(dc, row, if danger { mix(p.bg, i18n::style::BAD, 0.22) } else { p.hover }, sc(8), xp_luna);
         }
         hits.push((row, Hit::MenuRow(e)));
         let cy = (row.top + row.bottom) / 2;
@@ -217,9 +223,9 @@ unsafe fn paint_menu_list(dc: HDC, rc: RECT, cl: i32, crt: i32, ml_i: usize, f_m
             let hot_chip = over(&chip, hov);
             let on = a == 3 && crate::barmenu::has_divider_above(&entries, *item);
             if hot_chip {
-                fill(dc, chip, if danger { mix(p.bg, i18n::style::BAD, 0.22) } else { mix(p.bg, p.text, 0.12) }, sc(7));
+                draw::sfill(dc, chip, if danger { mix(p.bg, i18n::style::BAD, 0.22) } else { mix(p.bg, p.text, 0.12) }, sc(7), xp_luna);
             } else if on {
-                fill(dc, chip, mix(p.bg, p.accent, 0.14), sc(7));
+                draw::sfill(dc, chip, mix(p.bg, p.accent, 0.14), sc(7), xp_luna);
             }
             SelectObject(dc, f_gs);
             text(dc, glyph, chip, if hot_chip { p.text } else if on { p.accent } else { mix(p.dim, p.bg, 0.2) }, DT_CENTER);
@@ -229,7 +235,7 @@ unsafe fn paint_menu_list(dc: HDC, rc: RECT, cl: i32, crt: i32, ml_i: usize, f_m
         // the check of Lock the taskbar, where the menu draws its own
         if matches!(item, crate::barmenu::Item::Lock) && crate::arrange::locked() {
             let d = sc(4);
-            fill(dc, RECT { left: chip_x0 - sc(8) - 2 * d, top: cy - d, right: chip_x0 - sc(8), bottom: cy + d }, p.accent, 2 * d);
+            draw::sfill(dc, RECT { left: chip_x0 - sc(8) - 2 * d, top: cy - d, right: chip_x0 - sc(8), bottom: cy + d }, p.accent, 2 * d, xp_luna);
         }
         // the row's words: why the row is dimmed, at the right end, left of the chips. The menu's shortcut hints
         // (Win+D and friends) stay on the menu itself — beside these arrows they only stood in their way.
@@ -247,12 +253,15 @@ unsafe fn paint_menu_list(dc: HDC, rc: RECT, cl: i32, crt: i32, ml_i: usize, f_m
 
 unsafe fn paint_pos_picker(dc: HDC, rc: RECT, cl: i32, crt: i32, row_i: usize, f_small: HFONT, hits: &mut Vec<(RECT, Hit)>) {
     use i18n::style::{self as st, Side};
-    let p = pal();
+    let res = st::resolved();
+    let xp_luna = draw::is_xp_luna(&res);
+    let mut p = res.pal;
+    p.bg = draw::dialog_bg(&res);
     let cur = if crate::at_top() { Side::Top } else { st::side() };
     let sides = [Side::Bottom, Side::Top, Side::Left, Side::Right];
     let gap = sc(14);
     let cw = ((crt - cl - sc(32) - gap * 3) / 4).clamp(sc(64), sc(132));
-    let (scr_bg, strip_c, dot_c) = if style().light() { (mix(p.bg, rgb(255, 255, 255), 0.7), mix(p.bg, p.text, 0.14), mix(p.text, p.bg, 0.35)) } else { (rgb(8, 10, 14), rgb(36, 40, 48), rgb(175, 182, 196)) };
+    let (scr_bg, strip_c, dot_c) = if res.light { (mix(p.bg, rgb(255, 255, 255), 0.7), mix(p.bg, p.text, 0.14), mix(p.text, p.bg, 0.35)) } else { (rgb(8, 10, 14), rgb(36, 40, 48), rgb(175, 182, 196)) };
     SelectObject(dc, f_small);
     for (k, &s) in sides.iter().enumerate() {
         let x0 = cl + sc(16) + k as i32 * (cw + gap);
@@ -266,15 +275,15 @@ unsafe fn paint_pos_picker(dc: HDC, rc: RECT, cl: i32, crt: i32, row_i: usize, f
             Side::Left => (RECT { right: inn.left + sc(13), ..inn }, false),
             Side::Right => (RECT { left: inn.right - sc(13), ..inn }, false),
         };
-        fill(dc, mon, if sel { p.accent } else { mix(p.text, p.bg, 0.72) }, rr(14));
-        fill(dc, inn, scr_bg, rr(11));
-        fill(dc, bar, strip_c, rr(6));
+        draw::sfill(dc, mon, if sel { p.accent } else { mix(p.text, p.bg, 0.72) }, rr(14), xp_luna);
+        draw::sfill(dc, inn, scr_bg, rr(11), xp_luna);
+        draw::sfill(dc, bar, strip_c, rr(6), xp_luna);
         let (d, dg) = (sc(4), sc(3));
         let span = d * 5 + dg * 4;
         for m in 0..5 {
             let (dx, dy) = if horiz { ((bar.left + bar.right - span) / 2 + m * (d + dg), (bar.top + bar.bottom - d) / 2) }
                 else { ((bar.left + bar.right - d) / 2, (bar.top + bar.bottom - span) / 2 + m * (d + dg)) };
-            fill(dc, RECT { left: dx, top: dy, right: dx + d, bottom: dy + d }, dot_c, d);
+            draw::sfill(dc, RECT { left: dx, top: dy, right: dx + d, bottom: dy + d }, dot_c, d, xp_luna);
         }
         text(dc, side_name(s), RECT { left: x0, top: mon.bottom + sc(4), right: x0 + cw, bottom: rc.bottom - sc(4) }, if sel { p.text } else { p.dim }, DT_CENTER);
         hits.push((RECT { left: x0, top: rc.top, right: x0 + cw, bottom: rc.bottom }, Hit::Chip(row_i, k)));
