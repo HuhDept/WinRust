@@ -8,7 +8,7 @@ use super::favorites::pin_alive;
 use super::layout::pick_recent;
 use super::favorites::pin_name;
 use super::layout::BORN;
-use super::pins_io::same_start_app;
+use super::search_pins::sync_search_pins;
 
 const WINDOWS_RECENT_MAX: usize = 6;
 
@@ -112,25 +112,6 @@ pub(in crate::fly) fn filtered() -> Vec<usize> {
     let kept = |from: usize, to: usize| keep[from.min(keep.len())..to.min(keep.len())].iter().filter(|k| **k).count();
     SEG.set(Seg { at: kept(0, seg.at), n: kept(seg.at, seg.at + seg.n), new: kept(seg.at, seg.at + seg.new) });
     all.into_iter().zip(keep).filter(|k| k.1).map(|k| k.0).collect()
-}
-
-/// Pins from outside the catalog must still be searchable by the label shown on their tile.
-fn sync_search_pins(apps: &mut Vec<AppEntry>, pins: &[String]) -> bool {
-    let folded: Vec<String> = pins.iter().map(|p| p.to_lowercase()).collect();
-    let before = apps.len();
-    let catalog: Vec<String> = apps.iter().filter(|a| !a.pin_search && !a.is_group).map(|a| a.path_str.clone()).collect();
-    apps.retain(|a| !a.pin_search || (folded.iter().any(|p| a.path_is(p))
-        && !catalog.iter().any(|p| same_start_app(p, &a.path_str))));
-    let mut changed = apps.len() != before;
-    for (path, key) in pins.iter().zip(&folded) {
-        if apps.iter().any(|a| !a.is_group && (a.path_is(key) || same_start_app(&a.path_str, path))) { continue; }
-        let name = crate::fly::app_name_for_path(apps, path);
-        let mut app = AppEntry::new(name, wide(path), true); // not a new entry in All
-        app.pin_search = true;
-        apps.push(app);
-        changed = true;
-    }
-    changed
 }
 
 /// The list as WinRust shows it: what matches the typed text, or the pinned apps and then the rest.
@@ -312,6 +293,7 @@ pub(in crate::fly) fn enter_choice(pointer_inside: bool, hover: Option<EnterHove
 #[cfg(test)]
 mod pinned_search_tests {
     use super::*;
+    use super::super::search_pins::sync_search_pins_by;
 
     #[test]
     fn search_pins_dedup_app_identity_not_just_display_name() {
@@ -328,6 +310,26 @@ mod pinned_search_tests {
         apps.push(AppEntry::new("Another name".into(), wide(r"C:\Apps\Other.exe"), false));
         assert!(sync_search_pins(&mut apps, &[distinct]));
         assert!(apps.iter().all(|a| !a.pin_search));
+    }
+
+    #[test]
+    fn search_pins_read_each_shortcut_once_at_most() {
+        let catalog = || (0..50).map(|i| AppEntry::new(format!("App {i}"), wide(&format!(r"C:\Menu\App {i}.lnk")), false)).collect::<Vec<_>>();
+        let reads = std::cell::RefCell::new(Vec::<String>::new());
+        let resolve = |p: &str| { reads.borrow_mut().push(p.to_string()); p.to_lowercase() };
+        // pins that are entries of the list, the last one included: nothing to read
+        let listed: Vec<String> = (40..50).map(|i| format!(r"C:\Menu\App {i}.lnk")).collect();
+        assert!(!sync_search_pins_by(&mut catalog(), &listed, resolve));
+        assert!(reads.borrow().is_empty());
+        // pins from elsewhere: every path once, however many pins are compared with it
+        let outside: Vec<String> = (0..10).map(|i| format!(r"D:\Pins\Tool {i}.lnk")).collect();
+        let mut apps = catalog();
+        assert!(sync_search_pins_by(&mut apps, &outside, resolve));
+        assert_eq!(apps.len(), 60);
+        let mut seen = reads.borrow().clone();
+        seen.sort();
+        seen.dedup();
+        assert_eq!(seen.len(), reads.borrow().len());
     }
 
     #[test]

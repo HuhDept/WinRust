@@ -135,6 +135,7 @@ mod filter;
 mod layout;
 mod loader;
 mod pins_io;
+mod search_pins;
 #[cfg(test)]
 mod start_tests;
 
