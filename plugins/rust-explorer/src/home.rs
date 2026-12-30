@@ -37,7 +37,6 @@ fn folder_row(path: &Path, grp: i32) -> Row {
         0
     };
     Row { avail: 0, display_date: None, name: path.to_string_lossy().into_owned(), dir: true, size: SIZE_UNKNOWN, time, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp }
- avail: 0, display_date: None, name: path.to_string_lossy().into_owned(), dir: true, size: SIZE_UNKNOWN, time, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp }
 }
 
 /// Builds the Home page rows on a worker thread: Quick access pins, Favorites, and local Recent files.
