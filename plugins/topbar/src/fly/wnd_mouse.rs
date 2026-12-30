@@ -68,7 +68,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                     InvalidateRect(hw, null(), 0);
                 }
             } else if !PIN_DRAG.get().is_some_and(|d| d.active) && (k == Kind::Cal || now_ms().saturating_sub(T0.get()) >= 220) {
-                if k == Kind::Cal {
+                if matches!(k, Kind::Cal | Kind::Start) {
                     let mut track = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hw, dwHoverTime: 0 };
                     TrackMouseEvent(&mut track);
                 }
@@ -88,7 +88,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                 }
             }
         }
-        WM_MOUSELEAVE if k == Kind::Cal => {
+        WM_MOUSELEAVE if matches!(k, Kind::Cal | Kind::Start) => {
             if OVER.take().is_some() { InvalidateRect(hw, null(), 0); }
         }
         WM_LBUTTONDOWN => {

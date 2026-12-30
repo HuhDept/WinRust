@@ -3,11 +3,11 @@
 
 use super::*;
 use super::layout::{
-    all_programs_rect, avatar_rect, content_bottom, divider_x, footer_rect, rows_bottom,
-    search_rect, shutdown_rect, user_label_rect, win7_start_palette,
+    WIN7_SCRIM, all_programs_rect, avatar_rect, content_bottom, divider_x, fill_rgba, footer_rect,
+    rows_bottom, search_rect, shutdown_rect, user_label_rect, win7_start_palette,
 };
 use i18n::materials::AeroPassParams;
-use i18n::style::{BarSurfaceKind, color::SrgbPremul8};
+use i18n::style::{BarSurfaceKind, color::{Rgba8, SrgbPremul8}};
 
 /// Draw the Win7-style Start menu using dark-blue Aero Glass/Opaque right column and crisp white left column.
 #[allow(clippy::too_many_arguments)]
@@ -26,16 +26,14 @@ pub(crate) unsafe fn paint_start_win7(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: 
     let t = sc(1).max(1);
     if !aero && i18n::style::atmos::current().is_some() {
         i18n::style::atmos::fill(dc, 0, 0, pw, ph, frame_bg);
+    } else if aero {
+        fill_rgba(dc, 0, 0, pw, ph, WIN7_SCRIM, true);
+        paint_aero_bevel_and_reflection(dc, pw, ph, WIN7_SCRIM);
     } else {
         fill(dc, RECT { left: 0, top: 0, right: pw, bottom: ph }, frame_bg, 0);
-        let lift = mix(frame_bg, rgb(255, 255, 255), if aero { 0.14 } else { 0.06 });
+        let lift = mix(frame_bg, rgb(255, 255, 255), 0.06);
         let gh = sc(140).min(ph).max(1);
-        for y in 0..gh {
-            fill(dc, RECT { left: 0, top: y, right: pw, bottom: y + 1 }, mix(lift, frame_bg, y as f32 / gh as f32), 0);
-        }
-        if aero {
-            paint_aero_bevel_and_reflection(dc, pw, ph, wp.frame_rgba);
-        }
+        for y in 0..gh { fill(dc, RECT { left: 0, top: y, right: pw, bottom: y + 1 }, mix(lift, frame_bg, y as f32 / gh as f32), 0); }
     }
     if !aero {
         let line = mix(frame_bg, right_fg, 0.14);
@@ -124,7 +122,7 @@ pub(crate) unsafe fn paint_start_win7(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: 
     let user = std::env::var("USERNAME").unwrap_or_default();
     if !user.is_empty() {
         SelectObject(dc, f_semi);
-        text(dc, &user, user_label_rect(w), right_fg, DT_CENTER | DT_VCENTER | DT_END_ELLIPSIS);
+        text_shadowed(dc, &user, user_label_rect(w), right_fg, DT_CENTER | DT_VCENTER | DT_END_ELLIPSIS);
     }
 
     for (j, &li) in crate::fly::win7_links(h).iter().enumerate() {
@@ -173,27 +171,26 @@ pub(crate) unsafe fn paint_start_win7(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: 
     }
 }
 
-unsafe fn paint_aero_bevel_and_reflection(dc: HDC, pw: i32, ph: i32, base: i18n::style::color::Rgba8) {
+unsafe fn text_shadowed(dc: HDC, s: &str, rc: RECT, fg: u32, flags: u32) {
+    let sh = RECT { left: rc.left + 1, top: rc.top + 1, right: rc.right + 1, bottom: rc.bottom + 1 };
+    let shadow = SrgbPremul8::from_rgba(Rgba8::new(0, 0, 0, 204)).over_opaque(WIN7_SCRIM).to_colorref().raw();
+    text(dc, s, sh, shadow, flags);
+    text(dc, s, rc, fg, flags);
+}
+
+unsafe fn paint_aero_bevel_and_reflection(dc: HDC, pw: i32, ph: i32, base: Rgba8) {
     let params = AeroPassParams::default();
-    let outer = SrgbPremul8::from_rgba(params.bevel_outer).over_opaque(base).to_colorref().raw();
-    let inner = SrgbPremul8::from_rgba(params.bevel_inner).over_opaque(base).to_colorref().raw();
-    // 1 px outer + 1 px inner double bevel.
-    for (o, c) in [(0, outer), (1, inner)] {
-        fill(dc, RECT { left: o, top: o, right: pw - o, bottom: o + 1 }, c, 0);
-        fill(dc, RECT { left: o, top: ph - 1 - o, right: pw - o, bottom: ph - o }, c, 0);
-        fill(dc, RECT { left: o, top: o, right: o + 1, bottom: ph - o }, c, 0);
-        fill(dc, RECT { left: pw - 1 - o, top: o, right: pw - o, bottom: ph - o }, c, 0);
+    for (o, c) in [(0, params.bevel_outer), (1, params.bevel_inner)] {
+        fill_rgba(dc, o, o, pw - 2 * o, 1, c, false);
+        fill_rgba(dc, o, ph - 1 - o, pw - 2 * o, 1, c, false);
+        fill_rgba(dc, o, o, 1, ph - 2 * o, c, false);
+        fill_rgba(dc, pw - 1 - o, o, 1, ph - 2 * o, c, false);
     }
-    // Static 54-degree diagonal glass reflection streak across the frame.
     let dx_per_y = 1.0 / params.static_reflection_angle_deg.to_radians().tan().max(0.2);
-    let streak_w = sc(64).max(16);
-    let base_x = (pw / 2).max(sc(96));
-    let glint = mix(base.to_colorref().raw(), rgb(255, 255, 255), 0.12);
+    let (streak_w, base_x, glint) = (sc(64).max(16), (pw / 2).max(sc(96)), Rgba8::new(255, 255, 255, (base.a / 9).max(18)));
     for y in 2..(ph - 2).max(2) {
         let sx = base_x - (y as f32 * dx_per_y).round() as i32;
-        if sx + streak_w > 2 && sx < pw - 2 {
-            fill(dc, RECT { left: sx.max(2), top: y, right: (sx + streak_w).min(pw - 2), bottom: y + 1 }, glint, 0);
-        }
+        if sx + streak_w > 2 && sx < pw - 2 { let lx = sx.max(2); fill_rgba(dc, lx, y, (sx + streak_w).min(pw - 2) - lx, 1, glint, false); }
     }
 }
 
@@ -265,7 +262,7 @@ unsafe fn draw_link_row(dc: HDC, rc: RECT, li: usize, hot: bool, bg: u32, fg: u3
     if hot { fill(dc, rc, mix(bg, rgb(255, 255, 255), 0.16), sc(4)); }
     crate::fly::draw::classic_links::paint_link_icon(dc, RECT { left: rc.left + sc(8), top: rc.top, right: rc.left + sc(32), bottom: rc.bottom }, li, ink);
     SelectObject(dc, f_txt);
-    text(dc, label, RECT { left: rc.left + sc(38), top: rc.top, right: rc.right - sc(8), bottom: rc.bottom }, ink, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
+    text_shadowed(dc, label, RECT { left: rc.left + sc(38), top: rc.top, right: rc.right - sc(8), bottom: rc.bottom }, ink, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
 }
 
 unsafe fn draw_footer(dc: HDC, w: i32, h: i32, f_small: HFONT, over: Option<Act>, bg: u32, dim: u32) {
