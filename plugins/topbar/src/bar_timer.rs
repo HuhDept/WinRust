@@ -282,6 +282,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
                 i18n::shortcuts::reload(); // a safety net for a missed broadcast, kept off the hook thread
                 quiet::reload(); // the same
             }
+            follow_moved_windows(hwnd);
             fs_update(hwnd); // style switches (auto-hide, dock) take effect without a window event
             keep_in_place(hwnd);
             repaint_if_changed(hwnd, true);
