@@ -64,6 +64,15 @@ pub(crate) fn short_lang(label: &str) -> String {
     }
 }
 
+/// The language tag shown on the resting dock notch, or `None` when `Opt::NoLang` hides it or the label is empty.
+fn notch_lang(label: &str, no_lang: bool) -> Option<String> {
+    if no_lang {
+        return None;
+    }
+    let lang = short_lang(label);
+    (!lang.is_empty()).then_some(lang)
+}
+
 /// Where the notch's top edge is, while it is on screen.
 pub(crate) unsafe fn top() -> Option<i32> {
     st(MAIN, |s| s.shown.then(|| crate::barmon::top() + crate::barmon::height() - s.h))
@@ -166,8 +175,10 @@ pub(crate) unsafe fn update_at(key: isize, m: [i32; 4], p: f32, active: bool) {
     // after the apps: the typing language, the battery, the time (the first two a little dimmer: the time leads)
     let quiet = mix(p_.text, p_.dim, 0.45);
     let mut words: Vec<(String, u32)> = Vec::new();
-    let lang = LANG_LABEL.with_borrow(|l| short_lang(l));
-    if !lang.is_empty() {
+    if let Some(lang) = (opt(Opt::NoLang) == 0)
+        .then(|| LANG_LABEL.with_borrow(|l| notch_lang(l, false)))
+        .flatten()
+    {
         words.push((lang, quiet));
     }
     let (pct, ac) = BAT.get();
@@ -282,6 +293,16 @@ mod tests {
     fn the_typing_language_in_two_letters() {
         assert_eq!((short_lang("ENG"), short_lang("ARA"), short_lang("en")), ("EN".into(), "AR".into(), "EN".into()));
         assert_eq!((short_lang("中"), short_lang("—"), short_lang("")), ("中".into(), String::new(), String::new()));
+    }
+
+    #[test]
+    fn the_notch_omits_the_language_tag_when_no_lang_is_set() {
+        assert_eq!(notch_lang("ENG", false).as_deref(), Some("EN"));
+        assert_eq!(notch_lang("中", false).as_deref(), Some("中"));
+        assert_eq!(notch_lang("—", false), None);
+        assert_eq!(notch_lang("", false), None);
+        assert_eq!(notch_lang("ENG", true), None);
+        assert_eq!(notch_lang("中", true), None);
     }
 
     #[test]
