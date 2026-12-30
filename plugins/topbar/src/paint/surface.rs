@@ -237,6 +237,7 @@ pub(crate) unsafe fn present(hwnd: HWND, wdc: HDC, dc: HDC, bits: *mut u32, bg: 
     if ulw() { return true; }
     if !should_reset_layered_on_ulw_err(GetLastError()) { return false; }
     reset_layered(hwnd); // silent opacity refresh or dropped style broadcast left hwnd in LWA mode (err 87)
+    super::xp_bar::sync_bar_os_backdrop(hwnd);
     ulw()
 }
 

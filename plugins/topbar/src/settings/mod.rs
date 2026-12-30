@@ -285,6 +285,8 @@ pub(crate) unsafe fn apply_opacity(hwnd: HWND) {
         return;
     }
     layer(hwnd, crate::paint::bar_alpha_for(hwnd) < 255);
+    // Sync OS backdrop AFTER `layer()` so any `reset_layered` toggle never wipes `ACCENT_ENABLE_BLURBEHIND`.
+    crate::paint::xp_bar::sync_bar_os_backdrop(hwnd);
 }
 
 fn pct(v: impl std::fmt::Display) -> String {

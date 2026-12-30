@@ -17,9 +17,8 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         return;
     }
     let r = i18n::style::resolved_bar();
-    let aero_glass = crate::paint::xp_bar::aero_glass_per_pixel_active(&r);
     let alpha = bar_alpha_for(hwnd);
-    let per_pixel = alpha < 255 || aero_glass;
+    let per_pixel = alpha < 255;
     let dib = per_pixel || crate::dim::enabled();
     let (dc, bits) = FRAMES.with_borrow_mut(|frames| {
         let slot = frames.entry(hwnd).or_insert_with(|| Cell::new(FrameBuf::EMPTY));

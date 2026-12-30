@@ -18,7 +18,12 @@ fn alpha(opacity: u8, through: u8) -> u8 {
 }
 
 pub(super) fn bar_alpha() -> u8 {
-    alpha(i18n::style::bar_opacity(), transparency())
+    let base = alpha(i18n::style::bar_opacity(), transparency());
+    let r = i18n::style::resolved_bar();
+    let ctx = i18n::style::sys_ctx::system_theme_context();
+    let tier = i18n::style::sys_ctx::effective_tier(&ctx, r.material_tier, false, false);
+    let has_ov = i18n::style::user_overrides().bar_opacity.is_some();
+    super::xp_bar::effective_aero_bar_alpha(&r, tier, base, has_ov)
 }
 
 fn effective_bar_alpha(base_alpha: u8, opaque_when_maximized: bool, has_maximized: bool) -> u8 {
@@ -120,6 +125,7 @@ pub(crate) unsafe fn sync_opaque_maximized(hwnd: HWND) {
         changed
     });
     if primary_changed && !hwnd.is_null() {
+        super::xp_bar::sync_bar_os_backdrop(hwnd);
         InvalidateRect(hwnd, null(), 0);
     }
     let bars = second::bars();
@@ -134,6 +140,7 @@ pub(crate) unsafe fn sync_opaque_maximized(hwnd: HWND) {
         }
     });
     for sh in dirty_secs {
+        super::xp_bar::sync_bar_os_backdrop(sh);
         InvalidateRect(sh, null(), 0);
     }
 }

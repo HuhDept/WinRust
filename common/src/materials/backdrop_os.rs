@@ -181,7 +181,12 @@ pub fn apply_os_backdrop(hwnd: isize, action: OsBackdropAction) -> bool {
             dwm_ok || accent_ok
         }
         OsBackdropAction::DwmSystemBackdrop(kind) => set_dwm_system_backdrop(hwnd, kind),
-        OsBackdropAction::Win10AccentBlurBehind => set_accent_policy(hwnd, ACCENT_ENABLE_BLURBEHIND, 0, 0),
+        OsBackdropAction::Win10AccentBlurBehind => {
+            // Clear any residual Win11 DWMSBT_* attribute so WCA_ACCENT_POLICY owns the blur behind
+            // WS_EX_LAYERED / UpdateLayeredWindow surfaces across both Windows 10 and Windows 11.
+            let _ = set_dwm_system_backdrop(hwnd, DWMSBT_NONE);
+            set_accent_policy(hwnd, ACCENT_ENABLE_BLURBEHIND, 0, 0)
+        }
         OsBackdropAction::Win10AccentAcrylic { abgr_tint } => {
             set_accent_policy(hwnd, ACCENT_ENABLE_ACRYLICBLURBEHIND, 2, abgr_tint)
         }

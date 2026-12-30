@@ -6,13 +6,13 @@ use windows_sys::Win32::Graphics::GdiPlus::{
     GdipDrawRectangleI, GdipFillPolygon, GdipFillRectangleI, GdipSetSolidFillColor, PointF,
 };
 use i18n::materials::{
-    AeroPassParams, BackdropRequest, LunaGradientParams, LunaVariant, apply_os_backdrop,
-    sample_vertical_srgb, select_os_backdrop,
+    AeroPassParams, BackdropRequest, LunaGradientParams, LunaVariant, OsBackdropAction,
+    apply_os_backdrop, sample_vertical_srgb,
 };
 use i18n::style::{
     BarSurfaceKind, EraVariant, ExtendedPalette, ResolvedTheme, StartLogoKind, TaskbarAppsStyle,
     color::SrgbPremul8,
-    sys_ctx::{effective_tier, system_theme_context},
+    sys_ctx::{MaterialTier, effective_tier, system_theme_context},
 };
 
 /// Maps an active classic `EraVariant` to its `LunaVariant` gradient stops when XP-family.
@@ -66,15 +66,42 @@ pub(crate) unsafe fn paint_xp_hover_border(dc: HDC, r: RECT) {
     GdipDeleteGraphics(g);
 }
 
-/// Returns `true` when Win7 Aero Glass should force `per_pixel` / `UpdateLayeredWindow` compositing.
-pub(crate) fn aero_glass_per_pixel_active(r: &ResolvedTheme) -> bool {
-    if r.bar_surface != BarSurfaceKind::Win7Aero
-        || matches!(r.era_variant, Some(EraVariant::Win7AeroOpaque | EraVariant::Win7AeroBasic))
-    {
-        return false;
+/// Returns `true` when `r` requests translucent Win7 Aero Glass (excluding opaque/basic variants).
+pub(crate) fn is_win7_aero_glass_surface(r: &ResolvedTheme) -> bool {
+    r.bar_surface == BarSurfaceKind::Win7Aero
+        && !matches!(r.era_variant, Some(EraVariant::Win7AeroOpaque | EraVariant::Win7AeroBasic))
+}
+
+/// Pure opaque fallback rule for Win7 Aero Glass when OS transparency is disabled or degraded
+/// (`Tier0HighContrast` / `Tier1OpaqueGdi`), while still honouring an explicit `UserOverrides.bar_opacity`.
+pub(crate) fn effective_aero_bar_alpha(
+    r: &ResolvedTheme,
+    tier: MaterialTier,
+    base_alpha: u8,
+    has_opacity_override: bool,
+) -> u8 {
+    if is_win7_aero_glass_surface(r) && tier != MaterialTier::Tier2GpuHw && !has_opacity_override {
+        255
+    } else {
+        base_alpha
     }
-    let ctx = system_theme_context();
-    effective_tier(&ctx, r.material_tier, false, false) == i18n::style::sys_ctx::MaterialTier::Tier2GpuHw
+}
+
+/// Selects the OS compositor backdrop for `topbar`'s `WS_EX_LAYERED` + `UpdateLayeredWindow` bar windows.
+///
+/// DWM ignores `DWMWA_SYSTEMBACKDROP_TYPE` on `UpdateLayeredWindow` surfaces, whereas
+/// `WCA_ACCENT_POLICY` (`ACCENT_ENABLE_BLURBEHIND`) delivers real Gaussian blur behind translucent
+/// `ULW_ALPHA` bars on both Windows 10 and Windows 11 (21H2–25H2) without double-tinting or drag lag.
+pub(crate) fn select_layered_bar_backdrop(
+    r: &ResolvedTheme,
+    tier: MaterialTier,
+    alpha: u8,
+) -> OsBackdropAction {
+    if backdrop_request_for(r) == BackdropRequest::AeroGlass && tier == MaterialTier::Tier2GpuHw && alpha < 255 {
+        OsBackdropAction::Win10AccentBlurBehind
+    } else {
+        OsBackdropAction::Clear
+    }
 }
 
 /// Paints the Win7 Aero Glass double 1 px bevel and static 54-degree diagonal reflection streak
@@ -258,26 +285,17 @@ pub(crate) fn backdrop_request_for(r: &ResolvedTheme) -> BackdropRequest {
     }
 }
 
-/// Synchronizes the OS-level backdrop (DWMWA_SYSTEMBACKDROP_TYPE / WCA_ACCENT_POLICY) for the
-/// taskbar window according to `resolved_bar()` and `effective_tier()`.
+/// Synchronizes the OS-level compositor backdrop for a `WS_EX_LAYERED` taskbar window (primary or secondary).
 pub(crate) unsafe fn sync_bar_os_backdrop(hwnd: HWND) {
+    if hwnd.is_null() {
+        return;
+    }
     let r = i18n::style::resolved_bar();
-    let req = backdrop_request_for(&r);
     let ctx = system_theme_context();
     let tier = effective_tier(&ctx, r.material_tier, false, false);
-    let fallback = r.extended_palette.taskbar_bg.to_colorref();
-    let build = win_build_number();
-    let action = select_os_backdrop(build, req, tier, false, false, fallback);
+    let alpha = bar_alpha_for(hwnd);
+    let action = select_layered_bar_backdrop(&r, tier, alpha);
     let _ = apply_os_backdrop(hwnd as isize, action);
-}
-
-fn win_build_number() -> u32 {
-    static BUILD: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-    *BUILD.get_or_init(|| {
-        winrust_common::reg::get_text(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber")
-            .and_then(|s| s.trim().parse::<u32>().ok())
-            .unwrap_or(22621)
-    })
 }
 
 #[cfg(test)]
@@ -324,5 +342,35 @@ mod tests {
         assert_eq!(backdrop_request_for(&resolve(Style::Win10Classic, &empty, &empty, true)), BackdropRequest::Acrylic);
         assert_eq!(backdrop_request_for(&resolve(Style::Win11Classic, &empty, &empty, true)), BackdropRequest::Mica);
         assert_eq!(backdrop_request_for(&resolve(Style::WinXpClassic, &empty, &empty, true)), BackdropRequest::None);
+    }
+
+    #[test]
+    fn layered_bar_backdrop_enables_real_blur_for_win7_aero_and_respects_fallbacks() {
+        let empty = UserOverrides::default();
+        let w7c = resolve(Style::Win7Classic, &empty, &empty, true);
+        let w7 = resolve(Style::Win7, &empty, &empty, true);
+        // Translucent Win7Classic & Win7 on Tier2 enable WCA ACCENT_ENABLE_BLURBEHIND (works with ULW on Win10 & Win11).
+        assert_eq!(select_layered_bar_backdrop(&w7c, MaterialTier::Tier2GpuHw, 193), OsBackdropAction::Win10AccentBlurBehind);
+        assert_eq!(select_layered_bar_backdrop(&w7, MaterialTier::Tier2GpuHw, 193), OsBackdropAction::Win10AccentBlurBehind);
+        // Fully opaque (OpaqueMaximized or bar_opacity=100) clears OS blur.
+        assert_eq!(select_layered_bar_backdrop(&w7c, MaterialTier::Tier2GpuHw, 255), OsBackdropAction::Clear);
+        // Degraded tiers (transparency off / RDP / battery saver / High Contrast) clear OS blur and fall back opaque.
+        for tier in [MaterialTier::Tier1OpaqueGdi, MaterialTier::Tier0HighContrast] {
+            assert_eq!(select_layered_bar_backdrop(&w7c, tier, 193), OsBackdropAction::Clear);
+            assert_eq!(effective_aero_bar_alpha(&w7c, tier, 193, false), 255);
+            // Explicit UserOverrides.bar_opacity is preserved even on Tier1.
+            assert_eq!(effective_aero_bar_alpha(&w7c, tier, 180, true), 180);
+        }
+        assert_eq!(effective_aero_bar_alpha(&w7c, MaterialTier::Tier2GpuHw, 193, false), 193);
+        // Win7AeroOpaque / Win7AeroBasic and non-Aero styles clear blur.
+        for variant in [EraVariant::Win7AeroOpaque, EraVariant::Win7AeroBasic] {
+            let ov = UserOverrides { era_variant: Some(variant), ..Default::default() };
+            let r = resolve(Style::Win7Classic, &empty, &ov, true);
+            assert_eq!(select_layered_bar_backdrop(&r, MaterialTier::Tier2GpuHw, 193), OsBackdropAction::Clear);
+        }
+        assert_eq!(
+            select_layered_bar_backdrop(&resolve(Style::WinXpClassic, &empty, &empty, true), MaterialTier::Tier2GpuHw, 193),
+            OsBackdropAction::Clear
+        );
     }
 }

@@ -13,9 +13,8 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let h = cr.bottom;
     if cr.right <= 0 || h <= 0 { EndPaint(hwnd, &ps); return; }
     let resolved_bar = i18n::style::resolved_bar();
-    let aero_glass = super::xp_bar::aero_glass_per_pixel_active(&resolved_bar);
     let alpha = bar_alpha_for(hwnd);
-    let per_pixel = alpha < 255 || aero_glass;
+    let per_pixel = alpha < 255;
     let glass = liquid_bar();
     let dib = glass || per_pixel || crate::dim::enabled();
     let previous = FRAME.get().bmp;
