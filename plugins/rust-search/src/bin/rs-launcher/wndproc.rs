@@ -32,6 +32,10 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             store_win::open(h); // id 3: the topbar's Start banner opens the mod store window
             0
         }
+        WM_HOTKEY if wp == 5 => {
+            mod_settings_win::open_default(h); // id 5: topbar right-click menu opens Mod Settings
+            0
+        }
         WM_HOTKEY => {
             // id 1 / 4: our search (Alt+Space, Win+S); 2: the topbar asks for Run mode (Win+R). The same key again closes, the other switches.
             let run = wp == 2;

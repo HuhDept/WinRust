@@ -94,12 +94,25 @@ pub(crate) unsafe fn open_terminal_admin() {
 pub(crate) const LAUNCHER_SEARCH: usize = 1;
 pub(crate) const LAUNCHER_RUN: usize = 2;
 pub(crate) const LAUNCHER_STORE: usize = 3;
+pub(crate) const LAUNCHER_MOD_SETTINGS: usize = 5;
 
 /// Opens rs-launcher's card (`launcher_hwnd`) in a mode. The card must take the keyboard, or the typing goes to the window
 /// below: its process may come to the front.
 pub(crate) unsafe fn show_launcher(h: HWND, mode: usize) {
     crate::run::allow_fg(h);
     PostMessageW(h, WM_HOTKEY, mode, 0);
+}
+
+/// Opens the native Mod Settings GUI in the running rs-launcher (bringing it to the foreground).
+pub(crate) unsafe fn open_mod_settings() -> bool {
+    let mut h: HWND = null_mut();
+    EnumWindows(Some(find_launcher), &mut h as *mut _ as LPARAM);
+    if h.is_null() {
+        return false;
+    }
+    AllowSetForegroundWindow(u32::MAX);
+    show_launcher(h, LAUNCHER_MOD_SETTINGS);
+    true
 }
 
 /// Right-click menu of the Start button (Win+X): opens at screen x `cx`.
