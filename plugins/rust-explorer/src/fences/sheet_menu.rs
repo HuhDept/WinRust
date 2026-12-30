@@ -10,6 +10,7 @@ pub(crate) const M_ICONS: usize = 5;
 pub(crate) const M_LIST: usize = 6;
 pub(crate) const M_DELETE: usize = 11;
 pub(crate) const M_RENAME: usize = 22;
+pub(crate) const M_RENAME_GROUP: usize = 33;
 pub(crate) const M_SORT_NAME: usize = 30;
 pub(crate) const M_SORT_DATE: usize = 31;
 pub(crate) const M_SORT_SIZE: usize = 32;
@@ -99,6 +100,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, i: usize, at: POINT) {
     menu::item(sort, M_SORT_SIZE, "\u{E9D9}", t!("Упорядочить значки по размеру", "Sort icons by size", ja: "サイズ順にアイコンを並べ替え", pt: "Classificar ícones por tamanho", zh: "按大小排列图标", es: "Ordenar íconos por tamaño", de: "Symbole nach Größe sortieren", fr: "Trier les icônes par taille", tr: "Simgeleri boyuta göre sırala", tw: "依大小排列圖示", pl: "Sortuj ikony według rozmiaru"), false);
     menu::submenu(m, "\u{E8CB}", t!("Сортировка", "Sort by", ja: "並べ替え", pt: "Classificar por", zh: "排序方式", es: "Ordenar por", de: "Sortieren nach", fr: "Trier par", tr: "Sırala", tw: "排序方式", pl: "Sortuj według"), sort);
     menu::sep(m);
+    menu::item(m, M_RENAME_GROUP, "\u{E8AC}", t!("Переименовать группу…", "Rename this fence…", ja: "収納の名前を変更…", pt: "Renomear esta cerca…", zh: "重命名此收纳格…", es: "Renombrar esta valla…", de: "Diesen Fence umbenennen …", fr: "Renommer cette fence…", tr: "Bu çiti yeniden adlandır…", tw: "重新命名此收納格…", ko: "이 펜스 이름 바꾸기…", pl: "Zmień nazwę tej zagrody…"), false);
     let dissolve = t!("Расформировать группу", "Dissolve fence", ja: "フェンスを解散", pt: "Dissolver cerca", zh: "解散格子", es: "Disolver valla", de: "Fence auflösen", fr: "Dissoudre la fence", tr: "Çiti dağıt", tw: "解散收納格", ko: "펜스 해산", pl: "Rozwiąż zagrodę");
     menu::item(m, M_DELETE, "\u{E74D}", dissolve, false);
     let id = menu::track_at(h, m, Some(at)) as usize;
@@ -106,6 +108,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, i: usize, at: POINT) {
     let mut want_delete = false;
     let mut want_map = false;
     let mut want_rename = false;
+    let mut want_rename_group = false;
     // the lock never spans a dialog: the modal folder box pumps messages, and paint would re-enter the lock
     if let Ok(mut f) = FENCES.lock() {
         if let Some(f) = f.get_mut(i) {
@@ -135,6 +138,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, i: usize, at: POINT) {
                 id if SIZES.iter().any(|(sid, _)| *sid == id) => { if let Some((_, preset)) = SIZES.iter().find(|(sid, _)| *sid == id) { if let Some(s) = f.sheets.get_mut(f.active) { s.scale = *preset; changed = true; } } }
                 M_DELETE => want_delete = true,
                 M_RENAME => want_rename = true,
+                M_RENAME_GROUP => want_rename_group = true,
                 _ => {}
             }
         }
@@ -161,6 +165,11 @@ pub(crate) unsafe fn bg_menu(h: HWND, i: usize, at: POINT) {
     if want_rename {
         // the rename box opens after the menu is gone: the menu's own teardown must not race it
         let _ = PostMessageW(h, WM_RENAME_TAB, i, 0);
+        return;
+    }
+    if want_rename_group {
+        // the panel's own name is edited in its title row, not over a tab
+        let _ = PostMessageW(h, WM_RENAME_GROUP, i, 0);
         return;
     }
     if want_delete { delete(h, i); save(); return; } // delete() re-indexes the rest and tells the desktop

@@ -47,7 +47,11 @@ pub(crate) fn move_to_fence(i: usize, drop: POINT) -> bool {
     let Some((to, at)) = crate::ui::at_dpi_of(hw, || {
         let fences = FENCES.lock().ok()?;
         let f = fences.get(k)?;
-        if pt.y < title_h() { return tab_under(pt.x, f.sheets.len()).map(|t| (t, None)); }
+        if pt.y < title_h() {
+            // the group title row names no tab: items dropped there join the sheet the panel is showing
+            if pt.y < tabs_top() { return Some((f.active, None)); }
+            return tab_under(pt.x, f.sheets.len()).map(|t| (t, None));
+        }
         let sh = f.sheets.get(f.active)?;
         Some((f.active, item_at(pt, sh, rc.right, sh.items.len())))
     }) else { return false };

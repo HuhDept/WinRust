@@ -10,8 +10,15 @@ use std::sync::Mutex;
 use winrust_common::{style, t};
 use windows_sys::Win32::Graphics::Gdi::*;
 
-/// The title bar height: the label font plus its padding, so the tab text never clips (a fixed 30 DIP cut taller UI fonts).
-fn title_h() -> i32 { unsafe { label_px() }.round() as i32 + sc(16) }
+/// The tab strip's height: the label font plus its padding, so the tab text never clips (a fixed 30 DIP cut taller UI fonts).
+fn tabs_h() -> i32 { unsafe { label_px() }.round() as i32 + sc(16) }
+/// The group title row above the tabs: the same line of text with a tighter padding, so the chrome stays compact.
+fn group_h() -> i32 { unsafe { label_px() }.round() as i32 + sc(12) }
+/// Where the tab strip starts in fence-client pixels (everything above it is the group title row).
+fn tabs_top() -> i32 { group_h() }
+/// All of the chrome above the items: the group title row and the tab strip. Every item layout and hit test measures
+/// the body from here, so a taller header only moves the items down.
+fn title_h() -> i32 { group_h() + tabs_h() }
 const EDGE: i32 = 6; // the resize grip along each edge, DIP
 const PAD: i32 = 8; // the gap around the items, DIP
 const ROW: i32 = 22; // a list row, DIP
@@ -27,10 +34,13 @@ const MAX_SHEETS: usize = 32; // a sane cap per fence, like the pins'
 const MAX_ITEMS: usize = 512; // per sheet
 const FILE: &str = "fences.txt";
 const WM_RENAME_TAB: u32 = crate::wm::WM_FENCE_RENAME; // the menu's "Rename this sheet": open the inline name box
+const WM_RENAME_GROUP: u32 = crate::wm::WM_FENCE_RENAME_GROUP; // the menu's "Rename this group": open the inline name box
 const WM_EDIT_KILL: u32 = crate::wm::WM_FENCE_EDIT_KILL; // the name box lost the focus: commit on the next message-loop turn
 const PROP_OLD_PROC: &str = "WinRustFenceEditOldProc";
-// the inline sheet-name box: the EDIT popup and the window procedure it replaced (the window procedure of the control)
-static TAB_EDIT: Mutex<(isize, isize, isize)> = Mutex::new((0, 0, 0)); // (edit hwnd, old wndproc, fence index)
+// the inline name box: the EDIT popup, the window procedure it replaced, the fence it belongs to and what it names
+static TAB_EDIT: Mutex<(isize, isize, isize, isize)> = Mutex::new((0, 0, 0, 0)); // (edit hwnd, old wndproc, fence index, EDIT_GROUP = the panel's own name)
+/// The fourth `TAB_EDIT` field: the box names the fence (its title row) rather than the active sheet's tab.
+const EDIT_GROUP: isize = 1;
 thread_local! { static EDIT_BRUSH: std::cell::Cell<HBRUSH> = const { std::cell::Cell::new(ptr::null_mut()) }; } // the name box's background, deleted with the box
 thread_local! { static EDIT_FONT: std::cell::Cell<isize> = const { std::cell::Cell::new(0) }; } // the name box's HFONT, deleted with the box
 
@@ -83,6 +93,9 @@ impl Selection {
 }
 
 pub(crate) struct Fence {
+    /// The panel's own name, shown in the title row above its tabs. It used to be the first tab's title, which made
+    /// "Group 1" read as a tab beside "Tab 2"; the tabs are all `default_sheet_title` now.
+    name: String,
     sheets: Vec<Sheet>,
     active: usize,
     x: i32, y: i32, w: i32, h: i32, // the place in virtual-screen coordinates

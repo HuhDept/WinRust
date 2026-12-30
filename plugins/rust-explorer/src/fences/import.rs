@@ -9,6 +9,8 @@ const IMPORT_ITEMS_MAX: usize = 512;
 pub(crate) struct ImportFence {
     x: i32, y: i32, w: i32, h: i32,
     line: usize,
+    /// The panel's own title from an optional `name` line; empty = the file predates it, so the first sheet names it.
+    name: String,
     sheets: Vec<ImportSheet>,
 }
 
@@ -50,7 +52,13 @@ pub(crate) fn parse_import(text: &str) -> Result<Vec<ImportFence>, String> {
                 let num = |k: usize, default: i32| f.get(k).map_or(Ok(default), |s| s.trim().parse::<i32>().map_err(|_| format!("line {ln}: not a whole number: {s}")));
                 let (x, y, w, h) = (num(1, 0)?, num(2, 0)?, num(3, 320)?, num(4, 260)?);
                 if w <= 0 || h <= 0 { return Err(format!("line {ln}: fence size must be positive")); }
-                out.push(ImportFence { x, y, w, h, line: ln, sheets: Vec::new() });
+                out.push(ImportFence { x, y, w, h, line: ln, name: String::new(), sheets: Vec::new() });
+            }
+            "name" => {
+                if f.len() != 2 || f[1].trim().is_empty() { return Err(format!("line {ln}: name needs the panel title")); }
+                let Some(fence) = out.last_mut() else { return Err(format!("line {ln}: name before fence")); };
+                if !fence.sheets.is_empty() { return Err(format!("line {ln}: name must come before the sheets")); }
+                fence.name = f[1].to_string();
             }
             "sheet" => {
                 if f.len() != 2 || f[1].trim().is_empty() { return Err(format!("line {ln}: sheet needs a title")); }
@@ -91,7 +99,10 @@ pub(crate) fn preview_import(text: &str, desktop: &[String]) -> Result<Preview, 
     let (mut fences, mut unmatched) = (Vec::new(), Vec::new());
     let (mut tabs, mut items, mut matched) = (0usize, 0usize, 0usize);
     for imp in parse_import(text)? {
-        let group = imp.sheets.first().map(|s| s.title.clone()).unwrap_or_default();
+        // The `name` line is the panel's title. Without it the file comes from the time when the first sheet carried
+        // it, so that sheet's title becomes the panel's name and the sheet keeps it too: an import never renames.
+        let group = if imp.name.is_empty() { imp.sheets.first().map(|s| s.title.clone()).unwrap_or_default() } else { imp.name.clone() };
+        let group = if group.is_empty() { default_group_title(1) } else { group };
         let mut sheets = Vec::with_capacity(imp.sheets.len());
         for sh in imp.sheets {
             let mut found: Vec<String> = Vec::new();
@@ -109,7 +120,7 @@ pub(crate) fn preview_import(text: &str, desktop: &[String]) -> Result<Preview, 
         tabs += sheets.len();
         let w = imp.w.max(min_fence_width(sheets.len()));
         fences.push(Fence {
-            sheets, active: 0, x: imp.x, y: imp.y, w, h: imp.h.max(sc(80)),
+            name: group, sheets, active: 0, x: imp.x, y: imp.y, w, h: imp.h.max(sc(80)),
             hwnd: std::cell::Cell::new(0), sel: std::cell::RefCell::new(Selection::default()),
         });
     }
@@ -117,7 +128,7 @@ pub(crate) fn preview_import(text: &str, desktop: &[String]) -> Result<Preview, 
 }
 
 fn same_fence(a: &Fence, b: &Fence) -> bool {
-    a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h && a.sheets.len() == b.sheets.len()
+    a.name == b.name && a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h && a.sheets.len() == b.sheets.len()
         && a.sheets.iter().zip(&b.sheets).all(|(x, y)| x.title == y.title && x.folder == y.folder && x.items == y.items)
 }
 

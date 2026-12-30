@@ -1,25 +1,39 @@
 use super::*;
 
-// ---------- the inline sheet-name box ----------
+// ---------- the inline name box (a sheet tab or the panel's title row) ----------
 
-/// Opens the name box over the active sheet's tab with the current name selected.
-pub(crate) unsafe fn open_tab_edit(h: HWND, i: usize) {
+/// The name box over the active sheet's tab.
+pub(crate) unsafe fn open_tab_edit(h: HWND, i: usize) { unsafe { open_name_edit(h, i, 0) } }
+
+/// The name box over the panel's own title row.
+pub(crate) unsafe fn open_group_edit(h: HWND, i: usize) { unsafe { open_name_edit(h, i, EDIT_GROUP) } }
+
+/// Opens the name box over what it renames: the active sheet's tab, or — with `target` = `EDIT_GROUP` — the panel's
+/// title row, with the current name selected.
+unsafe fn open_name_edit(h: HWND, i: usize, target: isize) {
     unsafe {
     close_tab_edit(true); // one box at a time: confirm whatever is open
+    let group = target == EDIT_GROUP;
     let Some((active, name)) = FENCES.lock().ok().and_then(|f| {
         let f = f.get(i)?;
-        let s = f.sheets.get(f.active)?;
-        Some((f.active, s.title.clone()))
+        if group { Some((f.active, f.name.clone())) } else { f.sheets.get(f.active).map(|s| (f.active, s.title.clone())) }
     }) else { return };
-    let left = plus_left(active);
-    let (wd, ht) = (tab_width(active), title_h() - sc(4) * 2);
-    // a popup, not a child: a layered window never shows its children (UpdateLayeredWindow owns every pixel), so a
-    // child edit would take the keyboard and stay invisible. The box replaces the active tab in screen coordinates,
-    // with the same height, rounded corners and an accent focus ring; its native EDIT still owns typing and the IME.
-    let mut origin = POINT { x: left, y: sc(4) };
+    // the box stands exactly where the row it names is painted: the whole title row for the panel's name, the active
+    // tab for a sheet's
+    let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    GetClientRect(h, &mut rc);
+    let (left, top, wd, ht) = if group {
+        (sc(TITLE_INSET), sc(2), (rc.right - rc.left - sc(TITLE_INSET) * 2).max(sc(40)), group_h() - sc(4))
+    } else {
+        (plus_left(active), tabs_top() + sc(4), tab_width(active), tabs_h() - sc(4) * 2)
+    };
+    // a layered window never shows its children (UpdateLayeredWindow owns every pixel), so a child edit would take the
+    // keyboard and stay invisible. The box is a popup in screen coordinates, with the same height, rounded corners and
+    // an accent focus ring; its native EDIT still owns typing and the IME.
+    let mut origin = POINT { x: left, y: top };
     ClientToScreen(h, &mut origin);
     let c = colors();
-    let style = WS_POPUP | ES_AUTOHSCROLL as u32 | ES_CENTER as u32;
+    let style = WS_POPUP | ES_AUTOHSCROLL as u32 | ES_CENTER as u32; // the row it stands in is centred too
     let edit = CreateWindowExW(WS_EX_TOOLWINDOW, w("EDIT").as_ptr(), w(&name).as_ptr(), style,
         origin.x, origin.y, wd, ht, h, ptr::null_mut(), GetModuleHandleW(ptr::null()), ptr::null());
     if edit.is_null() { trace(&format!("rename: EDIT create FAILED err={}", GetLastError())); return; }
@@ -42,7 +56,7 @@ pub(crate) unsafe fn open_tab_edit(h: HWND, i: usize) {
     SetWindowLongPtrW(edit, GWLP_USERDATA, c.dark as isize);
     let old = SetWindowLongPtrW(edit, GWLP_WNDPROC, tab_edit_proc as *const () as isize);
     SetPropW(edit, w(PROP_OLD_PROC).as_ptr(), old as *mut _);
-    *TAB_EDIT.lock().unwrap_or_else(|e| e.into_inner()) = (edit as isize, old, i as isize);
+    *TAB_EDIT.lock().unwrap_or_else(|e| e.into_inner()) = (edit as isize, old, i as isize, target);
     put(edit, EM_SETSEL, 0, -1);
     ShowWindow(edit, SW_SHOW);
     let focused = SetFocus(edit);
@@ -53,7 +67,7 @@ pub(crate) unsafe fn open_tab_edit(h: HWND, i: usize) {
 /// Closes the name box; `commit` keeps the typed name (tabs stripped, blank keeps the old one).
 pub(crate) unsafe fn close_tab_edit(commit: bool) {
     unsafe {
-    let (edit, old, i) = {
+    let (edit, old, i, target) = {
         let mut t = TAB_EDIT.lock().unwrap_or_else(|e| e.into_inner());
         std::mem::take(&mut *t)
     };
@@ -74,9 +88,14 @@ pub(crate) unsafe fn close_tab_edit(commit: bool) {
     if name.is_empty() { trace("rename: empty name, kept the old one"); return; }
     let parent = FENCES.lock().ok().and_then(|mut f| {
         let f = f.get_mut(i as usize)?;
-        let s = f.sheets.get_mut(f.active)?;
-        if s.title == name { return None; }
-        s.title = name;
+        if target == EDIT_GROUP {
+            if f.name == name { return None; }
+            f.name = name;
+        } else {
+            let s = f.sheets.get_mut(f.active)?;
+            if s.title == name { return None; }
+            s.title = name;
+        }
         Some(f.hwnd.get())
     });
     trace(&format!("rename: committed repaint={}", parent.is_some()));

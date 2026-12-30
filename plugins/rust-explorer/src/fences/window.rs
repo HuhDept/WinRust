@@ -78,10 +78,13 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 clear_selections(); // pressing a tab, "+" or blank title-bar space cancels item highlights
                 // a tab: switch the active sheet; the "+" at its right adds one. The lock is taken and dropped
                 // before any repaint: paint re-enters and takes the same lock (a let-chain held it across the call)
+                // Only the lower band is a tab strip: a press on the group title row must not hit the tab above which
+                // it lies, it belongs to the fence and drags the panel.
+                let in_tabs = pt.y >= tabs_top();
                 let mut left = sc(TITLE_INSET);
                 let nsheets = FENCES.lock().map(|f| f.get(i).map(|f| f.sheets.len()).unwrap_or(0)).unwrap_or(0);
                 let mut hit: Option<(usize, i32)> = None;
-                for k in 0..nsheets { let start = left; let right = left + tab_width(k); if pt.x >= start && pt.x < right { hit = Some((k, start)); } left = right + sc(TAB_GAP); }
+                if in_tabs { for k in 0..nsheets { let start = left; let right = left + tab_width(k); if pt.x >= start && pt.x < right { hit = Some((k, start)); } left = right + sc(TAB_GAP); } }
                 if let Some((k, tab_left)) = hit {
                     trace(&format!("fence{i} down tab{k}"));
                     // commit an open rename before the active tab changes, else its deferred focus-loss commit would land on tab k
@@ -98,12 +101,12 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     let mut sp = pt; ClientToScreen(h, &mut sp);
                     *SHEET_DRAG.lock().unwrap_or_else(|e| e.into_inner()) = Some(SheetDrag {
                         fence: i, from: k, start_x: sp.x, start_y: sp.y,
-                        grab_x: pt.x - tab_left, grab_y: pt.y - sc(4), dragging: false, target: None,
+                        grab_x: pt.x - tab_left, grab_y: pt.y - (tabs_top() + sc(4)), dragging: false, target: None,
                     });
                     SetCapture(h);
                     return 0;
                 }
-                if pt.x >= left && pt.x < left + sc(PLUS_W) {
+                if in_tabs && pt.x >= left && pt.x < left + sc(PLUS_W) {
                     trace("down plus");
                     let added = FENCES.lock().ok().and_then(|mut f| {
                         let f = f.get_mut(i)?;
@@ -149,8 +152,12 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         }
         WM_LBUTTONDBLCLK => {
             let pt = POINT { x: lp as i16 as i32, y: (lp >> 16) as i16 as i32 };
-            // a double click on a tab renames it (the press that made it a double click switched to that tab)
-            if pt.y < title_h() { open_tab_edit(h, i); return 0; }
+            // a double click renames what it is on: the panel's name on its title row, the sheet on its tab (the press
+            // that made it a double click switched to that tab)
+            if pt.y < title_h() {
+                if pt.y < tabs_top() { open_group_edit(h, i); } else { open_tab_edit(h, i); }
+                return 0;
+            }
             // the live client size, exactly like the press and the paint: a saved width left behind by a resize
             // maps the same cell to another index, so the tail icon opened a different file
             let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
@@ -180,6 +187,8 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             context_menu(h, i, pt);
             0
         }
+        // the menu's "Rename this fence", posted after the menu is gone
+        WM_RENAME_GROUP => { open_group_edit(h, wp); 0 }
         WM_SETCURSOR => {
             let sheet_dragging = SHEET_DRAG.lock().map(|d| d.as_ref().is_some_and(|d| d.dragging)).unwrap_or(false);
             let item_dragging = ITEM_DRAG.lock().map(|d| d.as_ref().is_some_and(|d| d.dragging)).unwrap_or(false);

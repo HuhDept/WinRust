@@ -21,12 +21,14 @@ over WinRust's desktop; desktop icons show up on their own. Choose one of:
 ## Text format
 
 Tab-separated lines, UTF-8 (`\t` is a tab; comments starting with `#` and blank lines are
-ignored). One `fence` line starts a group, followed by one or more `sheet` lines (tabs),
-each followed by any number of `item` lines:
+ignored). One `fence` line starts a group, an optional `name` line gives that group its own
+title, followed by one or more `sheet` lines (tabs), each followed by any number of `item`
+lines:
 
 ```text
 # fence <x> <y> [<width> <height>]
 fence	40	60	360	280
+name	Work
 sheet	Work
 item	Report.docx
 item	Budget.xlsx
@@ -40,12 +42,16 @@ item	C:\Users\me\Desktop\Plan.txt
 - `fence`: position in virtual-screen pixels (negative coordinates are allowed, as on a
   secondary monitor left of the primary). Width and height are optional; the defaults are
   320 × 260. Narrower fences are widened to fit their tabs.
-- `sheet`: tab title. The first sheet is also the group's name in reports.
+- `name`: the group's title, written on the panel's own title row above its tabs. Optional;
+  it must come between the `fence` line and the first `sheet` line.
+- `sheet`: tab title. Every tab is named the same way; a file without a `name` line uses its
+  first sheet's title as the group's name in reports.
 - `item`: a file name on the user's or public desktop, in display order. A full path is
   accepted and only its file name is matched. Matching is case-insensitive, and a bare name
   also matches `<name>.lnk` and `<name>.url` shortcuts (so `Editor` finds `Editor.lnk`).
 
-Limits match the fence store: up to 32 tabs per fence and 512 items per tab.
+Limits match the fence store: up to 32 tabs per fence and 512 items per tab. A `fences.txt`
+written by WinRust itself has the same shape, so a backup of it can be imported back.
 
 ## Preview and import
 
