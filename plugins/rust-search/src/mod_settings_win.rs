@@ -732,7 +732,7 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
     GdipDeleteGraphics(g2);
 
     text(dc, fonts[F_BOLD], txt, rect(ini_btn), "Open INI", DT_SINGLELINE | DT_VCENTER | DT_CENTER);
-    text(dc, fonts[F_BOLD], acc, rect(gh_btn), "GitHub ↗", DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+    text(dc, fonts[F_BOLD], txt, rect(gh_btn), "GitHub ↗", DT_SINGLELINE | DT_VCENTER | DT_CENTER);
     let save_txt = if style().light() { bg } else { (255, 255, 255) };
     text(dc, fonts[F_BOLD], save_txt, rect(save_btn), if dirty { "Save & Apply *" } else { "Save & Apply" }, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
 }
