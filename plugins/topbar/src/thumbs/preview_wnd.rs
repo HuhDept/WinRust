@@ -46,8 +46,14 @@ pub(crate) unsafe fn show_preview_pinned(btn: i32, cx: i32) -> bool {
     show_preview_inner(btn, cx, true, wins, per)
 }
 
+/// Each window's button: the split group's own button, or the hovered button in the classic combined preview.
+fn card_buttons(count: usize, per: &[i32], btn: i32) -> Vec<i32> {
+    (0..count).map(|i| per.get(i).copied().unwrap_or(btn)).collect()
+}
+
 unsafe fn show_preview_inner(btn: i32, cx: i32, pinned: bool, wins: Vec<HWND>, per: Vec<i32>) -> bool {
     // every card must stay mapped to its own button while dead windows drop and the seen order re-sorts them
+    let per = card_buttons(wins.len(), &per, btn);
     let mut pairs: Vec<(HWND, i32)> = wins.into_iter().zip(per).collect();
     pairs.retain(|(w, _)| IsWindow(*w) != 0);
     crate::buttons::in_seen_order_pairs(&mut pairs);
@@ -287,4 +293,16 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
         _ => return DefWindowProcW(hwnd, msg, wp, lp),
     }
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::card_buttons;
+
+    #[test]
+    fn combined_preview_maps_every_window_to_the_hovered_button() {
+        assert_eq!(card_buttons(2, &[], 7), [7, 7]);
+        assert_eq!(card_buttons(2, &[3, 5], 7), [3, 5]);
+        assert_eq!(card_buttons(2, &[3], 7), [3, 7]);
+    }
 }
