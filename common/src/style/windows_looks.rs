@@ -117,7 +117,9 @@ fn refresh_shared() -> bool {
     let before = state.active();
     if before.is_none() { return false; }
     state.light = windows_is_light();
-    state.active() != before
+    let changed = state.active() != before;
+    if changed { super::overrides_io::bump_overrides_gen(); }
+    changed
 }
 
 fn save(names: &WindowsLooks) -> io::Result<()> {
@@ -127,6 +129,7 @@ fn save(names: &WindowsLooks) -> io::Result<()> {
 pub fn set_windows_looks(names: &WindowsLooks) -> io::Result<()> {
     save(names)?;
     reload();
+    super::overrides_io::bump_overrides_gen();
     super::broadcast();
     Ok(())
 }
@@ -135,7 +138,9 @@ pub(super) fn clear() {
     if windows_looks() != WindowsLooks::default() {
         let _ = save(&WindowsLooks::default());
     }
+    let had = STATE.lock().unwrap().pair.is_some();
     *STATE.lock().unwrap() = Selection::default();
+    if had { super::overrides_io::bump_overrides_gen(); }
 }
 
 #[cfg(test)]

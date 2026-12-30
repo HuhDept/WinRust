@@ -71,6 +71,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 InvalidateRect(hwnd, null(), 0);
             }
             sync_ui_font_row(hwnd);
+            InvalidateRect(hwnd, null(), 0);
             return 0;
         }
         if msg == winrust_common::shortcuts::msg() {
