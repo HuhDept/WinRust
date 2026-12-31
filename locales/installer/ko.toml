@@ -243,3 +243,8 @@
 "installer.invalid_registry_key_section" = "잘못된 레지스트리 키 섹션입니다"
 "installer.registry_export_targets_a_different_acco" = "레지스트리 내보내기 대상이 다른 계정 또는 폴더 동사입니다"
 "installer.registry_export_is_missing_its_root_key" = "레지스트리 내보내기에 루트 키가 없습니다"
+"installer.could_not_remove_the_current_binding" = "{key}: 현재 바인딩을 제거할 수 없습니다"
+"installer.binding_missing_after_import" = "{verb}: 가져오기 후 바인딩이 없습니다"
+"installer.could_not_verify_the_deletion_of" = "{key}: {name} 삭제를 확인할 수 없습니다"
+"installer.could_not_verify_the_write_to" = "{key}: {name} 쓰기를 확인할 수 없습니다"
+"installer.already_replaced_by_another_program_left" = "다른 프로그램으로 이미 교체되어 그대로 두었습니다"
