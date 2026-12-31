@@ -269,76 +269,86 @@ fn emit_rust(en: &BTreeMap<String, String>, catalogs: &[(&str, BTreeMap<String, 
     for (_, v) in &variants {
         let _ = writeln!(out, "    {v},");
     }
-    out.push_str("}\n\nimpl Key {\n    pub const ALL: &'static [Key] = &[\n");
+    out.push_str("}\n\nconst KEYS: &[&str] = &[\n");
+    for (k, _) in &variants {
+        let _ = writeln!(out, "    {k:?},");
+    }
+    out.push_str("];\n\nimpl Key {\n    pub const ALL: &'static [Key] = &[\n");
     for (_, v) in &variants {
         let _ = writeln!(out, "        Key::{v},");
     }
-    out.push_str("    ];\n\n    pub const fn id(self) -> &'static str {\n        match self {\n");
-    for (k, v) in &variants {
-        let _ = writeln!(out, "            Key::{v} => {k:?},");
-    }
-    out.push_str("        }\n    }\n}\n\n");
+    out.push_str("    ];\n\n    pub const fn id(self) -> &'static str {\n        KEYS[self as usize]\n    }\n}\n\n");
 
-    out.push_str("pub fn lookup(lang: crate::Lang, key: Key) -> &'static str {\n    match key {\n");
-    for (k, v) in &variants {
+    out.push_str("const _: () = {\n");
+    for (idx, &(_, variant)) in LANGS.iter().enumerate() {
+        let _ = writeln!(out, "    assert!(crate::Lang::{variant} as usize == {idx});");
+    }
+    out.push_str("};\n\nstatic TEXTS: &[[&str; 15]] = &[\n");
+    for (k, _) in &variants {
         let en_val = &en[*k];
-        let mut by_text: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-        for (lang_var, map) in catalogs {
-            if let Some(t) = map.get(*k)
-                && t != en_val
-            {
-                by_text.entry(t.as_str()).or_default().push(*lang_var);
-            }
+        let _ = write!(out, "    [{en_val:?}");
+        for (_, map) in catalogs {
+            let text = map.get(*k).map(String::as_str).unwrap_or(en_val.as_str());
+            let _ = write!(out, ", {text:?}");
         }
-        if by_text.is_empty() {
-            let _ = writeln!(out, "        Key::{v} => {en_val:?},");
-        } else {
-            let _ = writeln!(out, "        Key::{v} => match lang {{");
-            for (text, langs) in by_text {
-                let pat = langs
-                    .iter()
-                    .map(|l| format!("crate::Lang::{l}"))
-                    .collect::<Vec<_>>()
-                    .join(" | ");
-                let _ = writeln!(out, "            {pat} => {text:?},");
-            }
-            let _ = writeln!(out, "            _ => {en_val:?},\n        }},");
-        }
+        out.push_str("],\n");
     }
-    out.push_str("    }\n}\n\n");
+    out.push_str("];\n\n#[inline(never)]\npub fn lookup(lang: crate::Lang, key: Key) -> &'static str {\n    TEXTS[key as usize][lang as usize]\n}\n\n");
 
-    out.push_str("const fn str_eq(a: &str, b: &str) -> bool {\n");
+    out.push_str("const fn cmp_str(a: &str, b: &str) -> i8 {\n");
     out.push_str("    let (ab, bb) = (a.as_bytes(), b.as_bytes());\n");
-    out.push_str("    if ab.len() != bb.len() { return false; }\n");
+    out.push_str("    let min = if ab.len() < bb.len() { ab.len() } else { bb.len() };\n");
     out.push_str("    let mut i = 0;\n");
-    out.push_str("    while i < ab.len() { if ab[i] != bb[i] { return false; } i += 1; }\n");
-    out.push_str("    true\n}\n\n");
+    out.push_str("    while i < min {\n");
+    out.push_str("        if ab[i] < bb[i] { return -1; }\n");
+    out.push_str("        if ab[i] > bb[i] { return 1; }\n");
+    out.push_str("        i += 1;\n");
+    out.push_str("    }\n");
+    out.push_str("    if ab.len() < bb.len() { -1 } else if ab.len() > bb.len() { 1 } else { 0 }\n}\n\n");
     out.push_str("pub const fn key_or_panic(id: &str) -> Key {\n");
-    for (k, v) in &variants {
-        let _ = writeln!(out, "    if str_eq(id, {k:?}) {{ return Key::{v}; }}");
-    }
+    out.push_str("    let mut lo = 0usize;\n");
+    out.push_str("    let mut hi = KEYS.len();\n");
+    out.push_str("    while lo < hi {\n");
+    out.push_str("        let mid = lo + (hi - lo) / 2;\n");
+    out.push_str("        let c = cmp_str(id, KEYS[mid]);\n");
+    out.push_str("        if c == 0 {\n            return Key::ALL[mid];\n        } else if c < 0 {\n            hi = mid;\n        } else {\n            lo = mid + 1;\n        }\n    }\n");
     out.push_str("    panic!(\"unknown locale key (not found in locales/en.toml)\");\n}\n\n");
 
-    out.push_str("pub fn lookup_table(lang: crate::Lang, en: &str) -> Option<&'static str> {\n    match lang {\n");
-    for (lang_var, map) in catalogs {
-        let mut rows: Vec<(&str, &str)> = Vec::new();
+    let mut table_rows: BTreeMap<&str, [Option<&str>; 15]> = BTreeMap::new();
+    for (ci, (_, map)) in catalogs.iter().enumerate() {
+        let lang_idx = ci + 1;
         for (k, v) in map {
-            if k.starts_with("tables.") {
-                if let Some(en_val) = en.get(k) {
-                    rows.push((en_val.as_str(), v.as_str()));
+            if k.starts_with("tables.")
+                && let Some(en_val) = en.get(k)
+            {
+                let row = table_rows.entry(en_val.as_str()).or_insert([None; 15]);
+                if row[lang_idx].is_none() {
+                    row[lang_idx] = Some(v.as_str());
                 }
             }
         }
-        if rows.is_empty() {
-            continue;
-        }
-        let _ = writeln!(out, "        crate::Lang::{lang_var} => match en {{");
-        for (en_val, val) in rows {
-            let _ = writeln!(out, "            {en_val:?} => Some({val:?}),");
-        }
-        out.push_str("            _ => None,\n        },\n");
     }
-    out.push_str("        _ => None,\n    }\n}\n\n");
+    out.push_str("static TABLE_EN: &[&str] = &[\n");
+    for en_val in table_rows.keys() {
+        let _ = writeln!(out, "    {en_val:?},");
+    }
+    out.push_str("];\n\nstatic TABLE_TEXTS: &[[Option<&str>; 15]] = &[\n");
+    for row in table_rows.values() {
+        out.push_str("    [");
+        for (i, cell) in row.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            match cell {
+                Some(s) => {
+                    let _ = write!(out, "Some({s:?})");
+                }
+                None => out.push_str("None"),
+            }
+        }
+        out.push_str("],\n");
+    }
+    out.push_str("];\n\n#[inline(never)]\npub fn lookup_table(lang: crate::Lang, en: &str) -> Option<&'static str> {\n    let idx = TABLE_EN.binary_search(&en).ok()?;\n    TABLE_TEXTS[idx][lang as usize]\n}\n\n");
 
     out.push_str("/// `trf!(\"common.input_language\", lang_name)`: compile-time checked `format!` from `locales/*.toml` (ADR-0002).\n");
     out.push_str("#[macro_export]\nmacro_rules! trf {\n");
