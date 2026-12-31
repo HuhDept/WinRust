@@ -229,6 +229,7 @@ fn resolved_for(s: Style, is_own: bool) -> ResolvedTheme {
             wallpaper_light,
             sys_hc_colors: sys_ctx.sys_hc_colors,
             allow_hc_override: false,
+            accent: sys_ctx.dwm_colorization,
         },
     )
 }

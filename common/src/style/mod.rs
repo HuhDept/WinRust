@@ -3,9 +3,8 @@
 use crate::tr;
 use std::{
     io,
-    sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering::Relaxed},
+    sync::atomic::{AtomicU8, AtomicU64, Ordering::Relaxed},
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{HWND_BROADCAST, PostMessageW, RegisterWindowMessageW};
 
 mod aurora;
 mod backdrop;
@@ -22,6 +21,7 @@ mod font_probe;
 mod fonts;
 mod glass;
 mod menus;
+mod notify;
 mod overrides_codec;
 mod overrides_io;
 mod own;
@@ -61,6 +61,7 @@ pub use color::{
     SeedPaletteInput, SrgbPremul8, check_pair, contrast_ratio, linear_to_srgb_u8, mix_rgba,
     premul_channel, relative_luminance, srgb_u8_to_linear, worst_case_on_material,
 };
+pub use notify::{bar_settings_msg, broadcast, msg, reload};
 pub use corners::{CORNERS, Corners, corners, try_set_corners};
 pub use dwm::{dark_title_bar_attr, set_dark_title_bar};
 pub use era_variants::{ClassicEra, ClassicEraProfile, EraVariant, profile_for_variant};
@@ -95,7 +96,7 @@ pub use presets::preset_for;
 pub use resolve::{ResolveContext, is_overridden, resolve, resolve_with_ctx, switch_preset_overrides};
 pub use screens::{Parts, ScreenDock, bar_screens, lend, save_screen_dock, screen_dock, screen_docks, shared_cfg, shared_parts};
 pub use spec::{
-    BackdropKind, BarLayoutMode, BarLayoutSpec, BarSurfaceKind, CardAnchor, ChromeKind, ChromeSpec,
+    AccentSource, BackdropKind, BarLayoutMode, BarLayoutSpec, BarSurfaceKind, CardAnchor, ChromeKind, ChromeSpec,
     CornerMode, FontSpec, IconLook, LabelCombineMode, OnAccentMode, PaletteSource, PaletteSpec,
     ResolvedTheme, SearchMode, ShellExtras, StartLogoKind, StartMenuKind, StartMenuSpec,
     SurfaceSpec, ThemePreset, ToolsPlacement, UserOverrides,
@@ -237,26 +238,8 @@ fn store(s: Style) {
     STYLE_GEN.fetch_add(1, std::sync::atomic::Ordering::Release);
 }
 
-/// Re-read every cached value on the next call (invoked when another program broadcasts a look change).
-pub fn reload() {
-    atmos::reload();
-    transparency::reload();
-    invalidate_bar();
-    invalidate_glass();
-    screens::invalidate();
-    invalidate_colors();
-    invalidate_fonts();
-    invalidate_corners();
-    overrides_io::invalidate_overrides();
-    sys_ctx::refresh_system_theme_context();
-    reload_manual_style();
-    if windows_looks::reload() {
-        invalidate_colors();
-        invalidate_opacity();
-    }
-}
-
-fn reload_manual_style() {
+/// Re-reads the shared style name: `WINRUST_STYLE`, else `style.txt`, else the normal style.
+pub(super) fn reload_manual_style() {
     crate::reload_lang(); // the same broadcast also announces a language switch
     // WINRUST_STYLE overrides the file for this process only (to look at a style without switching every window)
     let name = std::env::var("WINRUST_STYLE").ok().or_else(|| read_file("style.txt"));
@@ -307,32 +290,6 @@ pub fn try_set_style(s: Style) -> io::Result<()> {
 
 pub fn set_style(s: Style) {
     let _ = try_set_style(s);
-}
-
-/// Notify windows after the effective look changes.
-pub fn broadcast() {
-    crate::terminal::sync();
-    unsafe { PostMessageW(HWND_BROADCAST, msg(), 0, 0) };
-}
-
-/// The broadcast message a window gets when the style changed: call `reload()` and repaint.
-pub fn msg() -> u32 {
-    static M: AtomicU32 = AtomicU32::new(0);
-    match M.load(Relaxed) {
-        0 => {
-            let n: Vec<u16> = "WinRustStyleChanged\0".encode_utf16().collect();
-            let m = unsafe { RegisterWindowMessageW(n.as_ptr()) };
-            M.store(m, Relaxed);
-            m
-        }
-        m => m,
-    }
-}
-
-/// The message that opens the bar's settings window, for WinRust Settings (#2177). 0 when Windows gave none.
-pub fn bar_settings_msg() -> u32 {
-    static M: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-    *M.get_or_init(|| unsafe { RegisterWindowMessageW("WinRustBarSettings\0".encode_utf16().collect::<Vec<u16>>().as_ptr()) })
 }
 
 #[cfg(test)]

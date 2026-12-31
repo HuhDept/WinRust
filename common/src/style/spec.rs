@@ -15,6 +15,13 @@ use crate::{motion::MotionPolicy, ui_metrics::GeometrySpec};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PaletteSource { Static, Adaptive, WallpaperDynamic }
 
+/// Where the accent colour may come from. `Preset` is the default: the preset's own accent, unless the
+/// user painted slot 4 of `custom_colors` (`colors.txt`) — a custom accent always wins.
+/// `System` takes the Windows accent (the DWM colourisation) when there is no custom accent.
+/// `Custom` means the custom colours are the source; without one the preset's accent stands.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum AccentSource { Preset, System, Custom }
+
 /// How foreground text/glyphs drawn over an accent fill are chosen.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum OnAccentMode { Auto, AlwaysWhite, AlwaysBg }
@@ -175,6 +182,7 @@ pub struct UserOverrides {
     pub keep_overrides_on_preset_switch: bool,
     pub light: Option<bool>,
     pub palette_source: Option<PaletteSource>,
+    pub accent_source: Option<AccentSource>,
     pub custom_colors: Option<[u32; 8]>,
     pub on_accent: Option<OnAccentMode>,
     pub card_anchor: Option<CardAnchor>,

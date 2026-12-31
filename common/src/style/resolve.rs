@@ -4,10 +4,10 @@
 
 use super::{
     MAC_LIGHT, Pal, Style,
-    color::ExtendedPalette,
+    color::{ColorRef, ExtendedPalette},
     palette::custom_pal,
     presets::preset_for,
-    spec::{CardAnchor, OnAccentMode, PaletteSource, ResolvedTheme, UserOverrides},
+    spec::{AccentSource, CardAnchor, OnAccentMode, PaletteSource, ResolvedTheme, UserOverrides},
     sys_ctx::SystemHighContrastPalette,
     typography::TypeScale,
 };
@@ -21,6 +21,8 @@ pub struct ResolveContext {
     pub wallpaper_light: bool,
     pub sys_hc_colors: Option<SystemHighContrastPalette>,
     pub allow_hc_override: bool,
+    /// Windows accent colour (the DWM colourisation), used when `accent_source == System`.
+    pub accent: Option<ColorRef>,
 }
 
 fn pick_copy<T: Copy>(preset: T, saved: Option<T>, user: Option<T>) -> T {
@@ -87,10 +89,19 @@ pub fn resolve_with_ctx(
         user.derive_shades_on_custom,
     );
     let base = if style == Style::Mac && light { MAC_LIGHT } else { preset.palette.base };
-    let pal = match user.custom_colors.or(saved.custom_colors) {
+    let custom = user.custom_colors.or(saved.custom_colors);
+    let mut pal = match custom {
         Some(c) => apply_custom_colors(&base, c, derive_shades),
         None => base,
     };
+    // Accent precedence: the custom accent (slot 4) already won above; next the Windows accent when the
+    // user chose `System`; otherwise the preset accent stays. No accent ramp yet (deferred to M2).
+    let accent_source = pick_copy(AccentSource::Preset, saved.accent_source, user.accent_source);
+    if !custom.is_some_and(|c| c[4] != u32::MAX) && accent_source == AccentSource::System {
+        if let Some(accent) = ctx.accent {
+            pal.accent = accent.raw();
+        }
+    }
     let default_on_accent = if light != preset.palette.light {
         if light { OnAccentMode::AlwaysWhite } else { OnAccentMode::Auto }
     } else {
@@ -387,5 +398,39 @@ mod tests {
         assert!(empty.is_empty());
         assert!(UserOverrides { keep_overrides_on_preset_switch: true, ..Default::default() }.is_empty());
         assert!(!wall.is_empty());
+    }
+
+    #[test]
+    fn accent_precedence_is_custom_then_system_then_preset() {
+        let empty = UserOverrides::default();
+        let ctx = ResolveContext { win11_default_center: true, accent: Some(ColorRef::from_rgb(10, 20, 30)), ..Default::default() };
+        let preset_accent = preset_for(Style::Normal).palette.base.accent;
+        // Default (no accent_source, no custom colours): the preset accent, so existing users see no change.
+        assert_eq!(resolve_with_ctx(Style::Normal, &empty, &empty, ctx).pal.accent, preset_accent);
+        // System: the Windows accent wins over the preset accent.
+        let sys = UserOverrides { accent_source: Some(AccentSource::System), ..Default::default() };
+        assert_eq!(resolve_with_ctx(Style::Normal, &empty, &sys, ctx).pal.accent, rgb(10, 20, 30));
+        // System without a colourisation value, or an explicit Preset choice, keeps the preset accent.
+        let no_color = ResolveContext { accent: None, ..ctx };
+        assert_eq!(resolve_with_ctx(Style::Normal, &empty, &sys, no_color).pal.accent, preset_accent);
+        let forced = UserOverrides { accent_source: Some(AccentSource::Preset), ..Default::default() };
+        assert_eq!(resolve_with_ctx(Style::Normal, &empty, &forced, ctx).pal.accent, preset_accent);
+        // Custom mode with no custom colour leaves the preset accent alone.
+        let custom = UserOverrides { accent_source: Some(AccentSource::Custom), ..Default::default() };
+        assert_eq!(resolve_with_ctx(Style::Normal, &empty, &custom, ctx).pal.accent, preset_accent);
+        // A custom accent (slot 4) beats the Windows accent even when System is asked for.
+        let mut c = [u32::MAX; 8];
+        c[4] = rgb(1, 2, 3);
+        let painted = UserOverrides { accent_source: Some(AccentSource::System), custom_colors: Some(c), ..sys.clone() };
+        assert_eq!(resolve_with_ctx(Style::Normal, &empty, &painted, ctx).pal.accent, rgb(1, 2, 3));
+        // Custom colours that leave slot 4 unset still let the Windows accent through.
+        let mut bg_only = [u32::MAX; 8];
+        bg_only[0] = rgb(9, 9, 9);
+        let bg_user = UserOverrides { accent_source: Some(AccentSource::System), custom_colors: Some(bg_only), ..Default::default() };
+        assert_eq!(resolve_with_ctx(Style::Normal, &empty, &bg_user, ctx).pal.accent, rgb(10, 20, 30));
+        // The saved layer is beaten by the user layer for accent_source.
+        let saved_sys = UserOverrides { accent_source: Some(AccentSource::System), ..Default::default() };
+        assert_eq!(resolve_with_ctx(Style::Normal, &saved_sys, &forced, ctx).pal.accent, preset_accent);
+        assert_eq!(resolve_with_ctx(Style::Normal, &saved_sys, &empty, ctx).pal.accent, rgb(10, 20, 30));
     }
 }
