@@ -2,6 +2,11 @@
 //!
 //! Every built-in `Style` is described as a pure `ThemePreset` over one shared set of properties.
 //! `UserOverrides` lets the user override any property on any preset: no preset may veto `Some(v)`.
+//!
+//! Precedence at resolution: `windows_looks` (Follow Windows) > `overrides.custom_colors` > `colors.txt` >
+//! the preset or era default. The legacy `.txt` mirrors (corners, side, align-left, start-left, floating,
+//! bar-opacity, ui-font) are folded into the first `overrides.txt` write; once that file exists they are
+//! ignored.
 
 use super::{Pal, Side, Style};
 
