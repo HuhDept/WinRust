@@ -233,8 +233,8 @@ unsafe fn render(hwnd: HWND, dc: HDC, rc: RECT, zoomed: bool, present: bool, ban
                 let k = if a.thumb.is_some() { 0.5 } else { 0.25 };
                 glass::with_canvas(mem, |g| glass::fill_rounded_on(g, r, t.fg, k, if t.square { 0 } else { r.right - r.left }));
             }
-            // BindDC copies its entire bounds. Only the content column contains moving text.
             if cached { return; }
+            // BindDC copies its entire bounds. Only the content column contains moving text.
             if let Some(b) = band { return ink.flush(mem, b.rows, a); }
             chrome::paint_buttons(mem, a, &t, cw, zoomed, &mut ink);
             ink.flush(mem, rc, a);
@@ -421,4 +421,4 @@ mod tests {
 }
 
 #[cfg(test)]
-include!("compare_background.rs");
+mod compare_background;

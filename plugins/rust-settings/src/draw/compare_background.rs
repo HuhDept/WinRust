@@ -1,11 +1,13 @@
-#[cfg(test)]
+use super::*;
+
 #[test]
 #[ignore = "offscreen timing harness, no system settings changed"]
 fn profile_wheel() {
+    use windows_sys::Win32::Graphics::GdiPlus::{GdiplusShutdown, GdiplusStartup, GdiplusStartupInput};
     unsafe {
-        let (mut token, mut input): (usize, windows_sys::Win32::Graphics::GdiPlus::GdiplusStartupInput) = std::mem::zeroed();
+        let (mut token, mut input): (usize, GdiplusStartupInput) = std::mem::zeroed();
         input.GdiplusVersion = 1;
-        assert_eq!(windows_sys::Win32::Graphics::GdiPlus::GdiplusStartup(&mut token, &input, null_mut()), 0);
+        assert_eq!(GdiplusStartup(&mut token, &input, null_mut()), 0);
         let rc = RECT { right: 2560, bottom: 1528, ..RECT::default() };
         let dc = CreateCompatibleDC(null_mut());
         let (bmp, bits) = glass::dib(dc, rc.right, rc.bottom).unwrap();
@@ -63,5 +65,6 @@ fn profile_wheel() {
         SelectObject(dc, old);
         DeleteObject(bmp as _);
         DeleteDC(dc);
+        GdiplusShutdown(token);
     }
 }

@@ -47,7 +47,7 @@ pub unsafe fn draw_runs(dc: HDC, bounds: RECT, runs: &[Run]) -> bool {
 /// Draws a batch onto either an opaque or a premultiplied BGRA surface.
 ///
 /// # Safety
-/// `dc` must be a valid Win32 device context whose pixel format matches `alpha`.
+/// `dc` must be a valid Win32 device context for the duration of the call, and its pixel format must match `alpha`.
 pub unsafe fn draw_layer(dc: HDC, bounds: RECT, runs: &[Run], alpha: bool) -> bool {
     if runs.is_empty() {
         return true;

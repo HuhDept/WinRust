@@ -22,7 +22,7 @@ pub(super) unsafe fn with_canvas(dc: HDC, f: impl FnOnce(*mut GpGraphics)) {
         let mut d: DIBSECTION = std::mem::zeroed();
         let n = GetObjectW(GetCurrentObject(dc, OBJ_BITMAP as u32), size_of::<DIBSECTION>() as i32, &mut d as *mut _ as _);
         let layer = draw::wheel::transparent(dc);
-        if n == size_of::<DIBSECTION>() as i32 && !d.dsBm.bmBits.is_null() && d.dsBm.bmBitsPixel == 32 && (layer || d.dsBmih.biHeight < 0) {
+        if n == size_of::<DIBSECTION>() as i32 && !d.dsBm.bmBits.is_null() && d.dsBm.bmBitsPixel == 32 && d.dsBmih.biHeight < 0 {
             GdiFlush();
             let format = if layer { PARGB32 } else { RGB32 };
             if GdipCreateBitmapFromScan0(d.dsBm.bmWidth, d.dsBm.bmHeight, d.dsBm.bmWidthBytes, format, d.dsBm.bmBits as _, &mut img) == Ok && GdipGetImageGraphicsContext(img as _, &mut g) == Ok {

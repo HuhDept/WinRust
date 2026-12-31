@@ -5,7 +5,7 @@ use std::cell::Cell;
 
 const HEIGHT: i32 = 256;
 
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 struct ThemeKey {
     colors: [u32; 12],
     online: Option<u32>,
@@ -104,6 +104,10 @@ fn tile_range(pos: i32, top: i32, bottom: i32) -> (i32, i32) {
 unsafe fn raster(mem: HDC, area: ScrollArea, a: &App, y: i32, t: Theme) -> Option<Tile> {
     unsafe {
         let w = area.client.0;
+        if w <= 0 {
+            return None;
+        }
+        let len = usize::try_from(w).ok()?.checked_mul(HEIGHT as usize)?;
         let (bitmap, bits) = glass::dib(mem, w, HEIGHT)?;
         let dc = CreateCompatibleDC(mem);
         if dc.is_null() {
@@ -120,7 +124,7 @@ unsafe fn raster(mem: HDC, area: ScrollArea, a: &App, y: i32, t: Theme) -> Optio
         if bits.is_null() {
             return None;
         }
-        bits.write_bytes(0, w as usize * HEIGHT as usize);
+        bits.write_bytes(0, len);
         let rect = RECT { top: 0, bottom: HEIGHT, ..area.rows };
         let mut ink = Ink::new(rect, 1.0);
         let view = RECT { right: w, ..rect };
@@ -147,6 +151,10 @@ pub(super) unsafe fn composite(mem: HDC, area: ScrollArea, a: &App, pos: i32, t:
         theme: ThemeKey::from_theme(t),
     };
     let r = area.rows;
+    let w = r.right - r.left;
+    if w <= 0 || r.left < 0 || r.right > area.client.0 || r.top < 0 || r.bottom > area.client.1 {
+        return false;
+    }
     let (first, last) = tile_range(pos, r.top, r.bottom);
     if cache.key != key || cache.tiles.is_empty() {
         let Some(page) = a.pages.get(a.page) else { return false; };
@@ -174,10 +182,6 @@ pub(super) unsafe fn composite(mem: HDC, area: ScrollArea, a: &App, pos: i32, t:
         SourceConstantAlpha: 255,
         AlphaFormat: AC_SRC_ALPHA as u8,
     };
-    let w = r.right - r.left;
-    if w <= 0 || r.left < 0 || r.right > area.client.0 || r.top < 0 || r.bottom > area.client.1 {
-        return false;
-    }
     for tile in &cache.tiles {
         let top = (tile.y - pos).max(r.top);
         let bottom = (tile.y - pos + HEIGHT).min(r.bottom);
@@ -209,6 +213,7 @@ mod tests {
         assert!(!supported(&Row::Arrange(0)));
         assert!(!supported(&Row::BarPreview(0, 0)));
         assert!(!supported(&Row::BarPosition(0)));
+        assert!(!supported(&Row::Item("App".into(), String::new(), Cmd::Uninstall("rm".into(), None))));
         assert!(!supported(&Row::Hint(Box::new(Row::Preview(0)), "tip".into())));
     }
 
@@ -228,7 +233,10 @@ mod tests {
             good: 9, online: None, warn: 10, bad: 11, on_accent: 12,
         };
         let a = ThemeKey::from_theme(base);
+        assert_ne!(a, ThemeKey::from_theme(Theme { square: true, ..base }));
         assert_ne!(a, ThemeKey::from_theme(Theme { glass: true, ..base }));
+        assert_ne!(a, ThemeKey::from_theme(Theme { light: true, ..base }));
+        assert_ne!(a, ThemeKey::from_theme(Theme { themed: true, ..base }));
         assert_ne!(a, ThemeKey::from_theme(Theme { bg: 99, ..base }));
         assert_ne!(a, ThemeKey::from_theme(Theme { online: Some(42), ..base }));
     }
