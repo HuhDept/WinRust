@@ -318,8 +318,8 @@ mod tests {
 
         let xp = resolve(Style::WinXpClassic, &empty, &empty, true);
         let xp_btn = resolve_button_visual(&xp, rc, 96, ControlState::Rest, false);
-        assert_eq!(xp_btn.style, ButtonStyle::Bevel98);
-        assert!(xp_btn.bevel_light.is_some());
+        assert_eq!(xp_btn.style, ButtonStyle::Gloss7);
+        assert!(xp_btn.gloss_top_band.is_some());
 
         let w7 = resolve(Style::Win7Classic, &empty, &empty, true);
         let w7_btn = resolve_button_visual(&w7, rc, 96, ControlState::Hover, false);
