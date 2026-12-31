@@ -95,7 +95,7 @@ fn wt_sync_redirect(selected: WtSelection) -> Result<(), String> {
         }
         let key = ifeo(name);
         if reg_str(&key, "Debugger").is_some() && !wt_redirected(&key) {
-            soft(name, Err(tr!("installer.id_already_replaced_by_another_program_left_alone")));
+            soft(name, Err(tr!("installer.id_already_replaced_by_another_program_left_alone").to_string()));
             continue;
         }
         // Windows 11 filters notepad.exe to its Store app, which skips the Debugger above
