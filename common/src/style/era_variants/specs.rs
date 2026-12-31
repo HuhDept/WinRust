@@ -5,7 +5,6 @@ use crate::{
     motion::{Easing, MotionPolicy, MotionSpec},
     style::{
         BarSurfaceKind, ChromeKind, FontSpec,
-        color::AeroBalances,
         typography::TypeScale,
     },
     ui_metrics::{GeometrySpec, TitleAlignment},
@@ -171,15 +170,4 @@ pub(super) fn motion_for(variant: EraVariant) -> MotionPolicy {
         },
         ClassicEra::Win10 | ClassicEra::Win11 => MotionPolicy::derive_from(ChromeKind::Modern, BarSurfaceKind::Frosted),
     }
-}
-
-pub(super) fn aero_balances_for(variant: EraVariant) -> Option<AeroBalances> {
-    (variant == EraVariant::Win7AeroGlass).then_some(AeroBalances {
-        color: 0.10,
-        afterglow: 0.43,
-        blur: 0.49,
-        inactive_color_factor: 0.40,
-        inactive_afterglow: 0.60,
-        inactive_blur: 0.65,
-    })
 }

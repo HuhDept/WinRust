@@ -11,6 +11,7 @@ mod backdrop;
 pub mod atmos;
 pub mod transparency;
 mod bar;
+mod bar_alpha;
 mod cache;
 pub mod chrome_glyphs;
 pub mod color;
@@ -58,6 +59,7 @@ pub use bar::{
     tiling_top, tray_all, try_set_align_left, try_set_autohide_mode, try_set_bar_opacity, try_set_bar_size,
     try_set_icon_size, try_set_side, try_set_start_left,
 };
+pub use bar_alpha::{bar_alpha, bar_alpha_with_transparency, bar_token_alpha, is_aero_glass};
 pub use chrome_glyphs::{ChromeGlyph, GlyphPrimitive, align_stroke_coord, build_chrome_glyph, snap_stroke_px};
 pub use color::{AccentRamp, AeroBalances, ArgbU32, ColorRef, CompositeAlphaSpace, ContrastClass, ExtendedPalette, InterpolationSpace, LeafPaletteOverrides, LinearPremulF32, Rgba8, SeedPaletteInput, SrgbPremul8, check_pair, contrast_ratio, linear_to_srgb_u8, mix_rgba, premul_channel, relative_luminance, remap_accent_for_contrast, remap_accent_on_translucent, srgb_u8_to_linear, worst_case_on_material};
 pub use notify::{allow_theme_reload_uipi, bar_settings_msg, broadcast, broadcast_theme_reload, is_theme_change_msg, msg, pack_generation, reload, theme_reload_msg, unpack_generation};
@@ -749,7 +751,6 @@ mod tests {
         assert_eq!(w7.geometry.caption_btn_std_dip, (29, 20));
         assert_eq!(w7.geometry.caption_btn_close_dip, (48, 20));
         assert_eq!(w7.geometry.taskbar_normal_dip, 40);
-        assert!(w7.aero_balances.is_some());
         assert_eq!(w7.aero_text_glow_dip, 15);
         let w7_t1 = resolve(
             Style::Win7Classic,
@@ -758,7 +759,6 @@ mod tests {
             true,
         );
         assert_eq!(w7_t1.era_variant, Some(EraVariant::Win7AeroOpaque));
-        assert!(w7_t1.aero_balances.is_none());
         assert_eq!(w7_t1.aero_text_glow_dip, 0);
 
         // 7. Explicit UserOverrides always beat era_variant defaults.

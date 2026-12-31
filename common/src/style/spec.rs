@@ -10,7 +10,7 @@
 
 use super::{
     Pal, Side, Style,
-    color::{AeroBalances, ExtendedPalette},
+    color::ExtendedPalette,
     era_variants::EraVariant,
     overrides::{A11yMediaOverrides, ExplorerOverrides, MaterialsOverrides, ShellOverrides},
     sys_ctx::MaterialTier,
@@ -321,6 +321,5 @@ pub struct ResolvedTheme {
     pub use_native_window_frame: bool,
     pub material_tier: Option<MaterialTier>,
     pub era_variant: Option<EraVariant>,
-    pub aero_balances: Option<AeroBalances>,
     pub aero_text_glow_dip: u16,
 }

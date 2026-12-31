@@ -121,7 +121,7 @@ pub fn resolve_with_ctx(
 
     let mut on_accent = pick_copy(default_on_accent, saved.on_accent, user.on_accent);
     let mut card_anchor = pick_copy(default_card_anchor, saved.card_anchor, user.card_anchor);
-    let bar_surface = pick_copy(preset.surface.bar_surface, saved.bar_surface, user.bar_surface);
+    let mut bar_surface = pick_copy(preset.surface.bar_surface, saved.bar_surface, user.bar_surface);
     let window_chrome = pick_copy(preset.surface.window_chrome, saved.window_chrome, user.window_chrome);
     let corners = pick_copy(preset.chrome.corners, saved.corners, user.corners);
     let font = pick_clone(preset.chrome.font, &saved.font, &user.font);
@@ -135,9 +135,13 @@ pub fn resolve_with_ctx(
     {
         era_variant = Some(EraVariant::Win7AeroOpaque);
     }
+    // Era expansion projects the taskbar surface; an explicit bar_surface override still wins.
+    if let Some(variant) = era_variant.filter(|_| user.bar_surface.is_none() && saved.bar_surface.is_none()) {
+        bar_surface = variant.bar_surface();
+    }
 
     let has_custom_colors = user.custom_colors.or(saved.custom_colors).is_some();
-    let (mut pal, mut extended_palette, mut type_scale, mut geometry, mut motion, mut aero_balances, mut aero_text_glow_dip) =
+    let (mut pal, mut extended_palette, mut type_scale, mut geometry, mut motion, mut aero_text_glow_dip) =
         match (ctx.sys_hc_colors, ctx.allow_hc_override) {
             (Some(hc), false) => {
                 let ext = ExtendedPalette::from_system_high_contrast(hc);
@@ -147,7 +151,6 @@ pub fn resolve_with_ctx(
                     TypeScale::derive_from(&font, window_chrome, bar_surface),
                     GeometrySpec::derive_from(corners, window_chrome, bar_surface),
                     MotionPolicy::derive_from(window_chrome, bar_surface),
-                    None,
                     0,
                 )
             }
@@ -157,7 +160,6 @@ pub fn resolve_with_ctx(
                 let mut ts = TypeScale::derive_from(&font, window_chrome, bar_surface);
                 let mut geo = GeometrySpec::derive_from(corners, window_chrome, bar_surface);
                 let mut mot = MotionPolicy::derive_from(window_chrome, bar_surface);
-                let mut aero = None;
                 let mut glow = 0u16;
                 if let Some(variant) = era_variant {
                     let prof = profile_for_variant(variant);
@@ -201,7 +203,6 @@ pub fn resolve_with_ctx(
                     } else {
                         prof.motion
                     };
-                    aero = prof.aero_balances;
                     glow = if variant == EraVariant::Win7AeroGlass { 15 } else { 0 };
                 }
                 if user.a11y_media.as_ref().and_then(|a| a.motion_instant)
@@ -210,11 +211,11 @@ pub fn resolve_with_ctx(
                 {
                     mot = MotionPolicy::classic_instant();
                 }
-                (p, ext, ts, geo, mot, aero, glow)
+                (p, ext, ts, geo, mot, glow)
             }
         };
     // Keep bindings mutable-free after initialization.
-    let _ = (&mut pal, &mut extended_palette, &mut type_scale, &mut geometry, &mut motion, &mut aero_balances, &mut aero_text_glow_dip);
+    let _ = (&mut pal, &mut extended_palette, &mut type_scale, &mut geometry, &mut motion, &mut aero_text_glow_dip);
 
     ResolvedTheme {
         style,
@@ -286,7 +287,6 @@ pub fn resolve_with_ctx(
         use_native_window_frame: pick_copy(false, saved.use_native_window_frame, user.use_native_window_frame),
         material_tier,
         era_variant,
-        aero_balances,
         aero_text_glow_dip,
     }
 }

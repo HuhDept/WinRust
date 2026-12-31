@@ -10,7 +10,8 @@ mod specs;
 use crate::{
     motion::MotionPolicy,
     style::{
-        color::{AeroBalances, ExtendedPalette},
+        BarSurfaceKind,
+        color::ExtendedPalette,
         typography::TypeScale,
     },
     ui_metrics::GeometrySpec,
@@ -131,6 +132,17 @@ impl EraVariant {
         }
     }
 
+    /// The taskbar surface this era variant renders on.
+    pub const fn bar_surface(self) -> BarSurfaceKind {
+        match self {
+            Self::XpLunaBlue | Self::XpLunaOlive | Self::XpLunaSilver | Self::XpRoyale | Self::XpZune => BarSurfaceKind::WinXpLuna,
+            Self::Win7AeroGlass | Self::Win7AeroOpaque | Self::Win7AeroBasic => BarSurfaceKind::Win7Aero,
+            Self::Win8Metro | Self::Win81Modern => BarSurfaceKind::Solid,
+            Self::Win10FluentDark | Self::Win10FluentLight | Self::Win11FluentLight | Self::Win11FluentDark => BarSurfaceKind::Frosted,
+            Self::Win11HcAquatic | Self::Win11HcDesert | Self::Win11HcDusk | Self::Win11HcNightSky => BarSurfaceKind::Solid,
+        }
+    }
+
     /// Returns all supported sub-variants belonging to `era`.
     pub const fn variants_for(era: ClassicEra) -> &'static [Self] {
         match era {
@@ -191,7 +203,6 @@ pub struct ClassicEraProfile {
     pub geometry: GeometrySpec,
     pub type_scale: TypeScale,
     pub motion: MotionPolicy,
-    pub aero_balances: Option<AeroBalances>,
 }
 
 /// Builds the complete verified `ClassicEraProfile` for `variant`.
@@ -204,7 +215,6 @@ pub fn profile_for_variant(variant: EraVariant) -> ClassicEraProfile {
         geometry: specs::geometry_for(variant),
         type_scale: specs::type_scale_for(variant),
         motion: specs::motion_for(variant),
-        aero_balances: specs::aero_balances_for(variant),
     }
 }
 
