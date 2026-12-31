@@ -66,8 +66,8 @@ pub fn set_section_folded(s: Section, folded: bool) {
     if let Some(dir) = fold_dir() { let _ = write_saved_fold(&dir, s, folded); }
 }
 
-fn drives_label() -> &'static str { t!("Диски", "Drives", id: "Drive", ar: "محركات الأقراص", ja: "ドライブ", pt: "Unidades", zh: "磁盘分区", cs: "Disky", es: "Unidades", de: "Laufwerke", fr: "Lecteurs", tr: "Sürücüler", tw: "磁碟分區", ko: "드라이브", uk: "Диски", pl: "Dyski") }
-pub(crate) fn network_label() -> &'static str { t!("Сеть", "Network", id: "Jaringan", ar: "الشبكة", ja: "ネットワーク", pt: "Rede", zh: "网络", cs: "Síť", es: "Red", de: "Netzwerk", fr: "Réseau", tr: "Ağ", tw: "網路", ko: "네트워크", uk: "Мережа", pl: "Sieć") }
+fn drives_label() -> &'static str { tr!("rust_explorer.drives_2") }
+pub(crate) fn network_label() -> &'static str { tr!("rust_explorer.network_2") }
 
 fn head(sec: Section, title: &str) -> NavItem {
     NavItem { title: title.into(), path: PathBuf::new(), glyph: "", cap: None, sec: Some(sec), depth: 0 }
@@ -112,7 +112,7 @@ fn build_nav(h: HWND, devices: Vec<crate::sh::PortableDevice>) {
             v.push(NavItem { title: labels::favorites_label().into(), path: FAVORITES.into(), glyph: if folded { "\u{E76C}" } else { "\u{E70D}" }, cap: None, sec: None, depth: 0 });
             if !folded { v.extend(favorites.into_iter().map(|p| NavItem { title: label(&p), path: p, glyph: FAVORITE_GLYPH, cap: None, sec: None, depth: 0 })); }
         }
-        v.push(NavItem { title: t!("Корзина", "Recycle Bin", id: "Recycle Bin", ar: "سلة المحذوفات", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera de reciclaje", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통", uk: "Кошик", pl: "Kosz").into(), path: PathBuf::from(crate::BIN), glyph: "\u{E74D}", cap: None, sec: None, depth: 0 });
+        v.push(NavItem { title: tr!("rust_explorer.recycle_bin").into(), path: PathBuf::from(crate::BIN), glyph: "\u{E74D}", cap: None, sec: None, depth: 0 });
         v.push(NavItem { title: pc_label().into(), path: THIS_PC.into(), glyph: "\u{E7F4}", cap: None, sec: None, depth: 0 });
     }
     let drives = drive_inventory();
@@ -135,7 +135,7 @@ fn build_nav(h: HWND, devices: Vec<crate::sh::PortableDevice>) {
     }
     v.push(head(Section::Network, network_label()));
     if !section_folded(Section::Network) {
-        v.push(NavItem { title: t!("Компьютеры в сети", "Network computers", id: "Komputer jaringan", ar: "أجهزة الشبكة", ja: "ネットワークのコンピューター", pt: "Computadores da rede", zh: "网络计算机", cs: "Počítače v síti", es: "Equipos de la red", de: "Netzwerkcomputer", fr: "Ordinateurs du réseau", tr: "Ağdaki bilgisayarlar", tw: "網路電腦", ko: "네트워크 컴퓨터", uk: "Комп'ютери в мережі", pl: "Komputery w sieci").into(), path: crate::NETWORK.into(), glyph: "\u{E968}", cap: None, sec: None, depth: 0 });
+        v.push(NavItem { title: tr!("rust_explorer.network_computers").into(), path: crate::NETWORK.into(), glyph: "\u{E968}", cap: None, sec: None, depth: 0 });
         for d in drives.iter().filter(|d| d.icon == SIID_DRIVENET) {
             let item = drive_item(d);
             let root = item.path.clone();
@@ -147,7 +147,7 @@ fn build_nav(h: HWND, devices: Vec<crate::sh::PortableDevice>) {
             v.push(NavItem { path: root.clone(), title: d, glyph: "\u{E756}", cap: None, sec: None, depth: 0 });
             nav_tree::append_children(&root, 1, &mut v);
         }
-        v.push(NavItem { title: t!("Подключить сетевой диск…", "Map network drive…", id: "Petakan drive jaringan…", ar: "تعيين محرك أقراص الشبكة…", ja: "ネットワーク ドライブの割り当て…", pt: "Mapear unidade de rede…", zh: "映射网络驱动器…", es: "Conectar a unidad de red…", fr: "Connecter un lecteur réseau…", ko: "네트워크 드라이브 연결…", tw: "連線網路磁碟機…", uk: "Підключити мережевий диск…", de: "Netzlaufwerk verbinden…", pl: "Mapuj dysk sieciowy…").into(), path: PathBuf::from(MAPDRIVE), glyph: "\u{E710}", cap: None, sec: None, depth: 0 });
+        v.push(NavItem { title: tr!("rust_explorer.map_network_drive").into(), path: PathBuf::from(MAPDRIVE), glyph: "\u{E710}", cap: None, sec: None, depth: 0 });
     }
     set_save_row(&mut v, place_to_save().is_some());
     DRIVES.set(drives);

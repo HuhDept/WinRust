@@ -87,7 +87,7 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
     if recent_count > 0 {
         nodes.push(StartNode::SectionHeader {
             hint: None,
-            text: t!("Недавние", "Recent", id: "Terakhir", ar: "الأخيرة", zh: "最近使用", es: "Recientes", tw: "最近使用", uk: "Нещодавні", fr: "Récentes", de: "Zuletzt verwendet", tr: "Son kullanılanlar", pl: "Ostatnie"),
+            text: tr!("topbar.recent"),
             top: y,
             bottom: y + START_HEADER_H,
         });
@@ -113,20 +113,7 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
     if query_empty {
         nodes.push(StartNode::SectionHeader {
             hint: None,
-            text: t!(
-                "Все",
-                "All", id: "Semua", ar: "الكل",
-                ja: "すべて",
-                pt: "Todos",
-                zh: "全部",
-                cs: "Vše",
-                es: "Todo",
-                de: "Alle",
-                fr: "Tout",
-                tr: "Tümü",
-                tw: "全部",
-                ko: "모두", uk: "Усі", pl: "Wszystkie"
-            ),
+            text: tr!("topbar.all"),
             top: y,
             bottom: y + START_HEADER_H,
         });
@@ -234,12 +221,12 @@ fn pin_header(setting: u32, query_empty: bool, pins: usize, apps: usize, content
         return None;
     }
     let text = t!(
-        "Закреплённые", "Pinned", id: "Disematkan", ar: "المثبتة", ja: "ピン留め済み", pt: "Fixados", zh: "已固定", cs: "Připnuto",
+        "Закреплённые", "Pinned", ar: "المثبتة", ja: "ピン留め済み", pt: "Fixados", zh: "已固定", cs: "Připnuto",
         es: "Anclados", de: "Angeheftet", fr: "Épinglés", tr: "Sabitlenenler", tw: "已釘選",
         ko: "고정됨", uk: "Закріплені", pl: "Przypięte"
     );
     let hint = (pins == 0).then(|| (t!(
-        "Правый клик по приложению → Добавить в Пуск", "Right-click an app → Add to Start", id: "Klik kanan aplikasi → Tambahkan ke Mulai",
+        "Правый клик по приложению → Добавить в Пуск", "Right-click an app → Add to Start",
         ar: "انقر بزر الماوس الأيمن على تطبيق ← الإضافة إلى ابدأ", ja: "アプリを右クリック → スタートに追加",
         pt: "Clique com o botão direito no app → Adicionar ao Iniciar", zh: "右键单击应用 → 添加到开始菜单",
         cs: "Klikněte pravým tlačítkem na aplikaci → Přidat na Start", es: "Clic derecho en una aplicación → Agregar a Inicio",

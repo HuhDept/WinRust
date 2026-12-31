@@ -61,7 +61,7 @@ unsafe fn read_one(h: HANDLE, g: &windows_sys::core::GUID) -> (Vec<Net>, bool) {
                 if ssid.is_empty() {
                     continue;
                 }
-                let pn = String::from_utf16_lossy(&n.strProfileName[..n.strProfileName.iter().position(|&c| c == 0).unwrap_or(0)]);
+                let pn = winrust_common::wifi::utf16_z(&n.strProfileName);
                 let mut net = Net { ssid, raw, q: n.wlanSignalQuality as i32, secure: n.bSecurityEnabled != 0, profile: (n.dwFlags & 2 != 0 && !pn.is_empty()).then_some(pn), connected: n.dwFlags & 1 != 0, auth: n.dot11DefaultAuthAlgorithm as i32, g: *g, adapter: String::new(), ways: vec![], conn: None };
                 match out.iter_mut().find(|o| o.ssid == net.ssid) {
                     // a stronger entry of the same name may come without the saved profile: it still belongs to the network
@@ -105,111 +105,34 @@ unsafe fn read_one(h: HANDLE, g: &windows_sys::core::GUID) -> (Vec<Net>, bool) {
         }
         let denied = err == ERROR_ACCESS_DENIED;
         if denied {
-            // No scan list without location permission (Windows 11 24H2): fall back to the connected
+            // No scan list without location permission (Windows 11 24H2/25H2): fall back to the connected
             // network's name (NLM) and the saved profiles, which need no permission.
-            out = saved_profiles(h, g, current_profile_name(g));
+            out = saved_profiles(h, g, winrust_common::wifi::current_profile_name(g));
         }
         (out, denied)
     }
-}
-
-/// The connected network's profile name for adapter `g`, from the Network List Manager (the source of
-/// `Get-NetConnectionProfile`): `WlanQueryInterface` answers ACCESS_DENIED for the current connection
-/// without location permission.
-fn current_profile_name(g: &windows_sys::core::GUID) -> Option<String> {
-    use windows::Win32::Networking::NetworkListManager::*;
-    use windows::Win32::System::Com::*;
-    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-    unsafe {
-        let nlm: INetworkListManager = CoCreateInstance::<_, INetworkListManager>(&NetworkListManager, None, CLSCTX_ALL).ok()?;
-        let conns = nlm.GetNetworkConnections().ok()?;
-        loop {
-            let mut one = [None];
-            let mut n = 0u32;
-            if conns.Next(&mut one, Some(&mut n)).is_err() || n == 0 {
-                break;
-            }
-            let Some(c) = one[0].take() else { break };
-            let Ok(id) = c.GetAdapterId() else { continue };
-            let gid = windows_sys::core::GUID { data1: id.data1, data2: id.data2, data3: id.data3, data4: id.data4 };
-            if same_adapter(g, &gid) {
-                if let Ok(cn) = c.GetConnectivity() {
-                    if cn.0 != 0 {
-                        return c.GetNetwork().ok().and_then(|net| net.GetName().ok()).map(|b| b.to_string());
-                    }
-                }
-            }
-        }
-        None
-    }
-}
-
-/// A profile XML tag's text (first occurrence), or "".
-fn xml_tag<'a>(xml: &'a str, tag: &str) -> &'a str {
-    let open = format!("<{tag}>");
-    let close = format!("</{tag}>");
-    xml.find(&open).map_or("", |i| {
-        let rest = &xml[i + open.len()..];
-        &rest[..rest.find(&close).unwrap_or(rest.len())]
-    })
-}
-
-/// `(auth algorithm, secured)` from a profile XML; unknowns read as WPA2-Personal.
-fn auth_from_xml(xml: &str) -> (i32, bool) {
-    match xml_tag(xml, "authentication") {
-        "open" => (1, false),
-        "WPAPSK" => (4, true),
-        "WPA2PSK" => (7, true),
-        "WPA3SAE" => (9, true),
-        _ if xml_tag(xml, "encryption") == "none" => (1, false),
-        _ => (7, true),
-    }
-}
-
-/// `(auth algorithm, secured)` of a saved profile, from its XML; unknowns read as WPA2-Personal.
-unsafe fn profile_auth(h: HANDLE, g: &windows_sys::core::GUID, name: &str) -> (i32, bool) {
-    let w = wide(name);
-    let mut xml: windows_sys::core::PWSTR = null_mut();
-    if WlanGetProfile(h, g, w.as_ptr(), null(), &mut xml, null_mut(), null_mut()) != 0 || xml.is_null() {
-        return (7, true);
-    }
-    let mut len = 0usize;
-    while *xml.add(len) != 0 {
-        len += 1;
-    }
-    let s = String::from_utf16_lossy(core::slice::from_raw_parts(xml, len)).to_owned();
-    WlanFreeMemory(xml as *const _);
-    auth_from_xml(&s)
 }
 
 /// Saved profiles of one adapter as panel rows (the no-location fallback of `read_one`): the connected
 /// network first. Signal quality is unknown without a scan: 100 on the connected row (as `status::wifi`
 /// fakes it), -1 (unknown) elsewhere.
 unsafe fn saved_profiles(h: HANDLE, g: &windows_sys::core::GUID, current: Option<String>) -> Vec<Net> {
-    let mut out: Vec<Net> = vec![];
-    let mut list: *mut WLAN_PROFILE_INFO_LIST = null_mut();
-    if WlanGetProfileList(h, g, null(), &mut list) == 0 {
-        let l = &*list;
-        for i in 0..l.dwNumberOfItems as usize {
-            let p = &*l.ProfileInfo.as_ptr().add(i);
-            let end = p.strProfileName.iter().position(|&c| c == 0).unwrap_or(p.strProfileName.len());
-            let name = String::from_utf16_lossy(&p.strProfileName[..end]).to_owned();
-            if name.is_empty() {
-                continue;
-            }
-            let (auth, secure) = profile_auth(h, g, &name);
-            let connected = current.as_deref() == Some(name.as_str());
-            out.push(Net { ssid: name.clone(), raw: name.as_bytes().to_vec(), q: if connected { 100 } else { -1 }, secure, profile: Some(name), connected, auth, g: *g, adapter: String::new(), ways: vec![], conn: None });
-        }
-        WlanFreeMemory(list as *const _);
-    }
-    if let Some(name) = current {
-        if !out.iter().any(|n| n.ssid == name) {
-            out.insert(0, Net { ssid: name.clone(), raw: name.as_bytes().to_vec(), q: 100, secure: true, profile: Some(name), connected: true, auth: 7, g: *g, adapter: String::new(), ways: vec![], conn: None });
-        }
-    }
-    out.sort_by_key(|n| !n.connected);
-    out
+    winrust_common::wifi::saved_profiles(h, g, current)
+        .into_iter()
+        .map(|p| Net {
+            ssid: p.name.clone(),
+            raw: p.name.as_bytes().to_vec(),
+            q: if p.connected { 100 } else { -1 },
+            secure: p.secure,
+            profile: Some(p.name),
+            connected: p.connected,
+            auth: p.auth,
+            g: *g,
+            adapter: String::new(),
+            ways: vec![],
+            conn: None,
+        })
+        .collect()
 }
 
 pub(in crate::fly) unsafe fn read_nets(scan: bool) -> NetworkSnapshot {
@@ -243,7 +166,7 @@ pub(in crate::fly) unsafe fn apply_networks(n: NetworkSnapshot) {
             NOTE.set(String::new());
         } else if now_ms().saturating_sub(t0) > 25_000 {
             CONNECTING.set(None);
-            NOTE.set(tf!("Не удалось подключиться к «{ssid}»", "Could not connect to “{ssid}”", id: "Tidak dapat menyambung ke “{ssid}”", ar: "تعذّر الاتصال بـ“{ssid}”", ja: "「{ssid}」に接続できませんでした", pt: "Não foi possível conectar a “{ssid}”", zh: "无法连接到“{ssid}”", es: "No se pudo conectar a «{ssid}»", de: "Verbindung mit „{ssid}“ nicht möglich", fr: "Impossible de se connecter à « {ssid} »", tr: "\"{ssid}\" ağına bağlanılamadı", tw: "無法連線至「{ssid}」", uk: "Не вдалося підключитися до «{ssid}»", pl: "Nie udało się połączyć z „{ssid}”"));
+            NOTE.set(trf!("topbar.could_not_connect_to", ssid = ssid));
         }
     }
 }
@@ -260,7 +183,7 @@ pub(in crate::fly) unsafe fn forget(ssid: &str) {
     let w = wide(&p);
     let mut ok = false;
     for_each_wlan(|h, g| ok |= WlanDeleteProfile(h, g, w.as_ptr(), null()) == 0);
-    NOTE.set(if ok { tf!("Сеть «{ssid}» забыта", "Forgot “{ssid}”", id: "Melupakan “{ssid}”", ar: "تم نسيان “{ssid}”", ja: "「{ssid}」を削除しました", pt: "“{ssid}” esquecida", zh: "已忘记“{ssid}”", es: "Se olvidó «{ssid}»", de: "„{ssid}“ vergessen", fr: "Réseau « {ssid} » oublié", tr: "\"{ssid}\" unutuldu", tw: "已忘記「{ssid}」", uk: "Мережу «{ssid}» забуто", pl: "Zapomniano sieć „{ssid}”") } else { tf!("Не удалось забыть «{ssid}»", "Could not forget “{ssid}”", id: "Tidak dapat melupakan “{ssid}”", ar: "تعذّر نسيان “{ssid}”", ja: "「{ssid}」を削除できませんでした", pt: "Não foi possível esquecer “{ssid}”", zh: "无法忘记“{ssid}”", es: "No se pudo olvidar «{ssid}»", de: "„{ssid}“ konnte nicht vergessen werden", fr: "Impossible d’oublier le réseau « {ssid} »", tr: "\"{ssid}\" unutulamadı", tw: "無法忘記「{ssid}」", uk: "Не вдалося забути «{ssid}»", pl: "Nie udało się zapomnieć sieci „{ssid}”") });
+    NOTE.set(if ok { trf!("topbar.forgot", ssid = ssid) } else { trf!("topbar.could_not_forget", ssid = ssid) });
     networks_changed();
 }
 
@@ -310,7 +233,7 @@ pub(in crate::fly) unsafe fn wifi_join(n: &Net, pass: &str, g: &windows_sys::cor
         wifi_connect(&n.ssid, g);
         start_connecting(&n.ssid, g);
     } else {
-        NOTE.set(t!("Не удалось сохранить сеть (неверный формат пароля?)", "Could not save the network (wrong password format?)", id: "Tidak dapat menyimpan jaringan (format kata sandi salah?)", ar: "تعذّر حفظ الشبكة (تنسيق كلمة المرور غير صحيح؟)", ja: "ネットワークを保存できませんでした (パスワードの形式が違いませんか?)", pt: "Não foi possível salvar a rede (formato de senha errado?)", zh: "无法保存网络（密码格式有误？）", es: "No se pudo guardar la red (¿formato de contraseña incorrecto?)", de: "Das Netzwerk konnte nicht gespeichert werden (falsches Kennwortformat?)", fr: "Impossible d’enregistrer le réseau (format de mot de passe incorrect ?)", tr: "Ağ kaydedilemedi (parola biçimi yanlış olabilir mi?)", tw: "無法儲存網路（密碼格式錯誤？）", uk: "Не вдалося зберегти мережу (неправильний формат пароля?)", pl: "Nie udało się zapisać sieci (nieprawidłowy format hasła?)").into());
+        NOTE.set(tr!("topbar.could_not_save_the_network_wrong_passwor").into());
     }
 }
 
@@ -399,17 +322,6 @@ mod auth_tests {
         assert!(wifi_is_on(false, 75, Some(false)));
         assert!(wifi_is_on(true, 80, Some(true)));
         assert!(wifi_is_on(false, 80, None));
-    }
-
-    #[test]
-    fn profile_xml_auth_is_read_from_the_first_tags() {
-        use super::auth_from_xml;
-        assert_eq!(auth_from_xml("<x><authentication>WPA2PSK</authentication><encryption>AES</encryption></x>"), (7, true));
-        assert_eq!(auth_from_xml("<authentication>open</authentication><encryption>none</encryption>"), (1, false));
-        assert_eq!(auth_from_xml("<authentication>WPA3SAE</authentication>"), (9, true));
-        assert_eq!(auth_from_xml("<authentication>WPAPSK</authentication>"), (4, true));
-        assert_eq!(auth_from_xml("<encryption>none</encryption>"), (1, false));
-        assert_eq!(auth_from_xml(""), (7, true));
     }
 
     #[test]

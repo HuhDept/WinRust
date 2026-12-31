@@ -6,7 +6,7 @@ use super::{desktop_scale, icons_hidden, set_desktop_scale, set_icons_hidden};
 pub(super) fn should_reload_after_shell(desktop: bool, mutates: bool) -> bool { !desktop || mutates }
 
 pub(super) fn new_fence_label() -> &'static str {
-    t!("Новый фенс", "New fence", id: "Fence baru", ja: "フェンスを新規作成", pt: "Nova cerca", zh: "新建收纳格", es: "Nueva valla", de: "Neuer Fence", fr: "Nouvelle fence", tr: "Yeni çit", tw: "新建收納格", ko: "새 펜스", uk: "Новий фенс", pl: "Nowa zagroda")
+    tr!("rust_explorer.new_fence")
 }
 
 /// Builds the desktop View / Sort by / Refresh / Paste items prepended to the native Windows desktop menu.
@@ -18,24 +18,24 @@ fn desktop_top_entries() -> Vec<sh::ShellEntry> {
         Item { id: MENU_DESK_ICON_MED, text: viewmode::medium_label().into(), checked: scale == 100 },
         Item { id: MENU_DESK_ICON_SMALL, text: viewmode::small_label().into(), checked: scale == 75 },
         Sep,
-        Item { id: MENU_DESK_ARRANGE, text: t!("Выровнять значки", "Arrange icons", id: "Susun ikon", ar: "ترتيب الرموز", ja: "アイコンの整列", pt: "Alinhar ícones", zh: "排列图标", es: "Organizar íconos", de: "Symbole anordnen", fr: "Organiser les icônes", tr: "Simgeleri düzenle", tw: "排列圖示", uk: "Упорядкувати значки", pl: "Rozmieść ikony").into(), checked: false },
-        Item { id: MENU_DESK_AUTOSORT, text: t!("Динамическая автосортировка", "Dynamic auto-sort", id: "Urut otomatis dinamis", de: "Dynamische automatische Sortierung", es: "Orden automático dinámico", zh: "动态自动排序", tw: "動態自動排序", pl: "Dynamiczne sortowanie automatyczne").into(), checked: desk::autosort::enabled() },
-        Item { id: MENU_DESK_TOGGLE_ICONS, text: t!("Показать значки рабочего стола", "Show desktop icons", id: "Tampilkan ikon desktop", ar: "إظهار رموز سطح المكتب", ja: "デスクトップ アイコンを表示", pt: "Mostrar ícones da área de trabalho", zh: "显示桌面图标", es: "Mostrar íconos del escritorio", de: "Desktopsymbole anzeigen", fr: "Afficher les icônes du bureau", tr: "Masaüstü simgelerini göster", tw: "顯示桌面圖示", uk: "Показувати значки робочого стола", pl: "Pokaż ikony pulpitu").into(), checked: !icons_hidden() },
+        Item { id: MENU_DESK_ARRANGE, text: tr!("rust_explorer.arrange_icons").into(), checked: false },
+        Item { id: MENU_DESK_AUTOSORT, text: tr!("rust_explorer.dynamic_auto_sort").into(), checked: desk::autosort::enabled() },
+        Item { id: MENU_DESK_TOGGLE_ICONS, text: tr!("rust_explorer.show_desktop_icons").into(), checked: !icons_hidden() },
     ];
     let sort_items = vec![
-        Item { id: MENU_DESK_SORT_NAME, text: t!("Имя", "Name", id: "Nama", ar: "الاسم", ja: "名前", pt: "Nome", zh: "名称", es: "Nombre", de: "Name", fr: "Nom", tr: "Ad", tw: "名稱", uk: "Ім’я", pl: "Nazwa").into(), checked: false },
-        Item { id: MENU_DESK_SORT_SIZE, text: t!("Размер", "Size", id: "Ukuran", ar: "الحجم", ja: "サイズ", pt: "Tamanho", zh: "大小", es: "Tamaño", de: "Größe", fr: "Taille", tr: "Boyut", tw: "大小", uk: "Розмір", pl: "Rozmiar").into(), checked: false },
-        Item { id: MENU_DESK_SORT_TYPE, text: t!("Тип элемента", "Item type", id: "Jenis item", ar: "نوع العنصر", ja: "項目の種類", pt: "Tipo de item", zh: "项目类型", es: "Tipo de elemento", de: "Elementtyp", fr: "Type d’élément", tr: "Öğe türü", tw: "項目類型", uk: "Тип елемента", pl: "Typ elementu").into(), checked: false },
-        Item { id: MENU_DESK_SORT_DATE, text: t!("Дата изменения", "Date modified", id: "Tanggal diubah", ar: "تاريخ التعديل", ja: "更新日時", pt: "Data de modificação", zh: "修改日期", es: "Fecha de modificación", de: "Änderungsdatum", fr: "Date de modification", tr: "Değiştirilme tarihi", tw: "修改日期", uk: "Дата зміни", pl: "Data modyfikacji").into(), checked: false },
+        Item { id: MENU_DESK_SORT_NAME, text: tr!("rust_explorer.name_2").into(), checked: false },
+        Item { id: MENU_DESK_SORT_SIZE, text: tr!("rust_explorer.size_2").into(), checked: false },
+        Item { id: MENU_DESK_SORT_TYPE, text: tr!("rust_explorer.item_type").into(), checked: false },
+        Item { id: MENU_DESK_SORT_DATE, text: tr!("rust_explorer.date_modified_2").into(), checked: false },
     ];
     let mut entries = vec![
-        Submenu { text: t!("Вид", "View", id: "Tampilan", ar: "عرض", ja: "表示", pt: "Exibir", zh: "查看", es: "Ver", de: "Ansicht", fr: "Affichage", tr: "Görünüm", tw: "檢視", uk: "Вигляд", pl: "Widok").into(), items: view_items },
-        Submenu { text: t!("Сортировка", "Sort by", id: "Urutkan menurut", ar: "فرز حسب", ja: "並べ替え", pt: "Classificar por", zh: "排序方式", es: "Ordenar por", de: "Sortieren nach", fr: "Trier par", tr: "Sırala", tw: "排序方式", uk: "Сортування", pl: "Sortuj według").into(), items: sort_items },
-        Item { id: MENU_DESK_REFRESH, text: t!("Обновить", "Refresh", id: "Penyegaran", ar: "التحديث", ja: "最新の情報に更新", pt: "Atualizar", zh: "刷新", es: "Actualizar", de: "Aktualisieren", fr: "Actualiser", tr: "Yenile", tw: "重新整理", uk: "Оновити", pl: "Odśwież").into(), checked: false },
+        Submenu { text: tr!("rust_explorer.view_2").into(), items: view_items },
+        Submenu { text: tr!("rust_explorer.sort_by").into(), items: sort_items },
+        Item { id: MENU_DESK_REFRESH, text: tr!("rust_explorer.refresh").into(), checked: false },
     ];
     if sh::can_paste() {
         entries.push(Sep);
-        entries.push(Item { id: MENU_DESK_PASTE, text: t!("Вставить", "Paste", id: "Tempel", ar: "لصق", ja: "貼り付け", pt: "Colar", zh: "粘贴", es: "Pegar", de: "Einfügen", fr: "Coller", tr: "Yapıştır", tw: "貼上", uk: "Вставити", pl: "Wklej").into(), checked: false });
+        entries.push(Item { id: MENU_DESK_PASTE, text: tr!("rust_explorer.paste").into(), checked: false });
     }
     entries
 }

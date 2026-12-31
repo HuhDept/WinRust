@@ -9,7 +9,7 @@ use std::{
     },
     time::Instant,
 };
-use winrust_common::{t, tf};
+use winrust_common::{tf, tr, trf};
 use super::in_use::{self, Choice, Conflicts};
 #[cfg(test)]
 use std::{fs, path::PathBuf};
@@ -115,14 +115,14 @@ pub fn status_text() -> Option<String> {
     let (b, tb, f, tf) = (p.bytes.load(Relaxed), p.total_bytes.load(Relaxed), p.files.load(Relaxed), p.total_files.load(Relaxed));
     let mut s = p.title();
     if tf > 0 {
-        let count = tf!("файлов: {} из {}", "{} of {} files", id: "{} dari {} file", ar: "{} من {} من الملفات", ja: "{1} 個中 {0}", pt: "{} de {} arquivos", zh: "第 {} 个文件，共 {} 个", es: "{} de {} archivos", de: "{} von {} Dateien", fr: "{} sur {} fichiers", tr: "{} / {} dosya", tw: "第 {} 個檔案，共 {} 個", uk: "{} з {} файлів", pl: "Pliki: {} z {}", shown_files(f, tf), tf);
+        let count = tf!("файлов: {} из {}", "{} of {} files", ar: "{} من {} من الملفات", ja: "{1} 個中 {0}", pt: "{} de {} arquivos", zh: "第 {} 个文件，共 {} 个", es: "{} de {} archivos", de: "{} von {} Dateien", fr: "{} sur {} fichiers", tr: "{} / {} dosya", tw: "第 {} 個檔案，共 {} 個", uk: "{} з {} файлів", pl: "Pliki: {} z {}", shown_files(f, tf), tf);
         s += &format!("  \u{00B7}  {count}");
     }
     if tb > 0 {
-        s += &format!("  \u{00B7}  {}", tf!("{} из {} ({}%)  \u{00B7}  {}/с", "{} of {} ({}%)  \u{00B7}  {}/s", id: "{} dari {} ({}%)  ·  {}/dtk", ar: "{} من {} ({}%)  ·  {}/s", ja: "{}/{} ({}%)  \u{00B7}  {}/秒", pt: "{} de {} ({}%)  \u{00B7}  {}/s", zh: "{} / {}（{}%）  \u{00B7}  {}/秒", es: "{} de {} ({}%)  \u{00B7}  {}/s", de: "{} von {} ({}%)  ·  {}/s", fr: "{} sur {} ({} %)  ·  {}/s", tr: "{} / {} (%{})  ·  {}/sn", tw: "{} / {}（{}%）  \u{00B7}  {}/秒", uk: "{} із {} ({}%)  \u{00B7}  {}/с", pl: "{} z {} ({}%)  \u{00B7}  {}/s", super::size_text(b), super::size_text(tb), b * 100 / tb.max(1), super::size_text(p.speed(b))));
+        s += &format!("  \u{00B7}  {}", trf!("rust_explorer.of_s", super::size_text(b), super::size_text(tb), b * 100 / tb.max(1), super::size_text(p.speed(b))));
     }
     if p.is_paused() {
-        s += &format!("  \u{00B7}  {}", t!("пауза", "Paused", id: "Dijeda", ar: "متوقف مؤقتًا", ja: "一時停止中", pt: "Pausado", zh: "已暂停", es: "En pausa", de: "Angehalten", fr: "En pause", tr: "Duraklatıldı", tw: "已暫停", uk: "пауза", pl: "Wstrzymane"));
+        s += &format!("  \u{00B7}  {}", tr!("rust_explorer.paused"));
     }
     Some(s + "\u{2026}")
 }
@@ -166,7 +166,7 @@ pub struct Snapshot {
 fn snapshot_of(p: &Progress, live: bool) -> Snapshot {
     let (b, tb) = (p.bytes.load(Relaxed), p.total_bytes.load(Relaxed));
     let (f, tf) = (p.files.load(Relaxed), p.total_files.load(Relaxed));
-    let pct = if tb > 0 { (b * 100 / tb) as u32 } else if tf > 0 { (f * 100 / tf) as u32 } else { 0 };
+    let pct = if let Some(p) = (b * 100).checked_div(tb) { p as u32 } else { (f * 100).checked_div(tf).unwrap_or(0) as u32 };
     let active = p.active_secs();
     let (mut speed, mut eta) = (0u64, None);
     if active >= 0.15 {

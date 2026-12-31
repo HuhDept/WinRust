@@ -234,9 +234,9 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
     }
     if n == 0 {
         let hint = if sh.dir().is_some() {
-            t!("Папка пуста или недоступна", "Folder is empty or unavailable", id: "Folder kosong atau tidak tersedia", ja: "フォルダーが空か利用できません", pt: "A pasta está vazia ou indisponível", zh: "文件夹为空或无法访问", es: "La carpeta está vacía o no está disponible", de: "Ordner ist leer oder nicht verfügbar", fr: "Dossier vide ou indisponible", tr: "Klasör boş veya kullanılamıyor", tw: "資料夾是空的或無法存取", ko: "폴더가 비어 있거나 사용할 수 없음", pl: "Folder jest pusty lub niedostępny")
+            tr!("rust_explorer.folder_is_empty_or_unavailable")
         } else {
-            t!("Перетащите сюда значки с рабочего стола", "Drop desktop icons here", id: "Letakkan ikon desktop di sini", ja: "デスクトップのアイコンをここへ", pt: "Solte ícones aqui", zh: "把桌面图标拖进来", es: "Arrastra iconos aquí", de: "Symbole hier ablegen", fr: "Déposez des icônes ici", tr: "Simgeleri buraya bırak", tw: "把桌面圖示拖進來", ko: "아이콘을 여기에 끌어놓기", pl: "Upuść tu ikony z pulpitu")
+            tr!("rust_explorer.drop_desktop_icons_here")
         };
         let tr = RECT { left: PAD, top: title_h + PAD, right: rc.right - PAD, bottom: rc.bottom - PAD };
         text_at(&mut surf, hint, tr, c.dim, false);

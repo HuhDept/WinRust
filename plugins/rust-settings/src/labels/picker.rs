@@ -132,13 +132,37 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
         (Op::AppOut(pid), _) if !audio::app_out::choose(pid, i) => note(tr!("rust_settings.could_not_change_the_app_s_output_device").to_string()),
         (Op::Plan, _) => {
             power::set_plan(i);
-            unsafe { refresh_page(hwnd) }; // the plan decides whether a power mode can be chosen
+            power_cache::changed(ping_page);
         }
-        (Op::PowerMode, _) if !power_mode::choose(i) => note(tr!("rust_settings.could_not_change_the_power_mode").into()),
-        (Op::Lid { battery, actions }, _) if !actions.apply(battery, i) => note(tr!("rust_settings.could_not_apply_the_lid_close_action").into()),
-        (Op::SaverAt, _) if !power::set_saver_at(i) => note(tr!("rust_settings.could_not_change_the_energy_saver_level").into()),
-        (Op::Screen, _) => power::set_timeout(power::Timeout::Screen, i),
-        (Op::Sleep, _) => power::set_timeout(power::Timeout::Sleep, i),
+        (Op::PowerMode, _) => {
+            if power_mode::choose(i) {
+                power_cache::changed(ping_page);
+            } else {
+                note(tr!("rust_settings.could_not_change_the_power_mode").into());
+            }
+        }
+        (Op::Lid { battery, actions }, _) => {
+            if actions.apply(battery, i) {
+                power_cache::changed(ping_page);
+            } else {
+                note(tr!("rust_settings.could_not_apply_the_lid_close_action").into());
+            }
+        }
+        (Op::SaverAt, _) => {
+            if power::set_saver_at(i) {
+                power_cache::changed(ping_page);
+            } else {
+                note(tr!("rust_settings.could_not_change_the_energy_saver_level").into());
+            }
+        }
+        (Op::Screen, _) => {
+            power::set_timeout(power::Timeout::Screen, i);
+            power_cache::changed(ping_page);
+        }
+        (Op::Sleep, _) => {
+            power::set_timeout(power::Timeout::Sleep, i);
+            power_cache::changed(ping_page);
+        }
         (Op::DnsAdapter, _) => {
             net::dns::select_adapter(i);
             unsafe { refresh_page(hwnd) };

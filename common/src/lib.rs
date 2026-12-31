@@ -44,11 +44,7 @@ pub mod launch;
 pub mod live_wallpaper;
 pub mod mem;
 pub mod mft;
-pub(crate) mod mft_io;
-pub(crate) mod mft_plan;
-pub(crate) mod mft_walk;
-pub mod mft_read;
-pub mod mft_runs;
+pub use mft::{read as mft_read, runs as mft_runs};
 pub mod mods;
 pub mod numbers;
 pub mod frames;
@@ -69,6 +65,8 @@ pub mod proxy;
 pub mod quiet;
 #[cfg(feature = "radios")]
 pub mod radios;
+#[cfg(feature = "radios")]
+pub mod wifi;
 pub mod reg;
 pub mod content;
 pub mod extract;
@@ -277,8 +275,8 @@ mod tests {
     fn tests_run_in_russian() {
         assert_eq!(t!("да", "yes", id: "ya", ar: "نعم", pl: "tak"), "да");
         assert_eq!(tf!("{} шт", "{} pcs", id: "{} pcs", ar: "{} قطعة", pl: "{} szt.", 3), "3 шт");
-        assert_eq!(t!("да", "yes", ar: "نعم", ja: "はい", pt: "sim", zh: "是", uk: "так", pl: "tak"), "да");
-        assert_eq!(tf!("{} шт", "{} pcs", ar: "{} قطعة", ja: "{} 個", pt: "{} un.", zh: "{} 个", uk: "{} шт", pl: "{} szt.", 3), "3 шт");
+        assert_eq!(t!("да", "yes", id: "ya", ar: "نعم", ja: "はい", pt: "sim", zh: "是", uk: "так", pl: "tak"), "да");
+        assert_eq!(tf!("{} шт", "{} pcs", id: "{} pcs", ar: "{} قطعة", ja: "{} 個", pt: "{} un.", zh: "{} 个", uk: "{} шт", pl: "{} szt.", 3), "3 шт");
     }
 
     #[test]

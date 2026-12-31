@@ -75,3 +75,9 @@ fn strip_intact_detects_lost_edge_and_allows_third_party_appbars() {
     // Autohide / floating bar reserves no strip.
     assert!(strip_intact(mon, mon, mon));
 }
+
+#[test]
+fn shared_appbar_rejects_zero_target_pid() {
+    let buf = [0u8; APPBAR_DATA_V2_SIZE as usize];
+    assert!(unsafe { SharedAppBar::new(&buf, 0) }.is_none());
+}
