@@ -83,6 +83,12 @@ mod tests {
     use winrust_common::tweaks::{bg_regs, ntfs_regs, vbs_regs};
 
     #[test]
+    fn base_does_not_touch_windows_error_reporting() {
+        // Disabling WerSvc exposes Fail Fast dialogs on ctfmon / CoreUIComponents failures (issue #5148).
+        assert!(!services().iter().any(|(svc, _)| svc.eq_ignore_ascii_case("WerSvc")));
+    }
+
+    #[test]
     fn undo_treats_only_a_missing_journal_as_success() {
         let path = Path::new("undo.txt");
         let absent = Err(io::ErrorKind::NotFound.into());
