@@ -5,7 +5,7 @@ mod palette_ext;
 mod types;
 mod wcag;
 
-pub use blend::{AccentRamp, AeroBalances, LeafPaletteOverrides, SeedPaletteInput, mix_rgba};
+pub use blend::{AccentRamp, LeafPaletteOverrides, SeedPaletteInput, mix_rgba};
 pub use palette_ext::ExtendedPalette;
 pub use types::{
     ArgbU32, ColorRef, CompositeAlphaSpace, InterpolationSpace, LinearPremulF32, Rgba8,

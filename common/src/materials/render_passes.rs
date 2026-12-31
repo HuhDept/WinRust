@@ -3,13 +3,8 @@
 //! Pure definitions shared by Tier 2 GPU pipelines and Tier 1 GDI fallback painters.
 
 use super::device::SurfaceComposition;
-use crate::style::color::{AeroBalances, InterpolationSpace, Rgba8, mix_rgba};
+use crate::style::color::{InterpolationSpace, Rgba8, mix_rgba};
 use crate::style::sys_ctx::{MaterialTier, SystemThemeContext, effective_tier};
-
-/// Inactive Aero Glass attenuation factors (color 40%, afterglow 60%, blur 65%).
-pub const AERO_INACTIVE_COLOR_SCALE: f32 = 0.40;
-pub const AERO_INACTIVE_AFTERGLOW_SCALE: f32 = 0.60;
-pub const AERO_INACTIVE_BLUR_SCALE: f32 = 0.65;
 
 /// Static diagonal reflection angle in degrees (no parallax on `WM_MOVE` in v1).
 pub const AERO_STATIC_REFLECTION_ANGLE_DEG: f32 = 54.0;
@@ -33,43 +28,6 @@ impl Default for AeroPassParams {
             bevel_inner: Rgba8::new(255, 255, 255, 191),
             text_glow_radius_dip: AERO_TEXT_GLOW_RADIUS_DIP,
         }
-    }
-}
-
-impl AeroPassParams {
-    /// Builds a 5×4 row-major Direct2D color matrix for active or inactive Aero Glass.
-    ///
-    /// When `active` is `false`, applies the 40% color / 60% afterglow / 65% blur attenuation.
-    pub fn color_matrix_for(active: bool, tint: Rgba8, balances: AeroBalances) -> [f32; 20] {
-        let color_w = if active {
-            balances.color.clamp(0.0, 1.0)
-        } else {
-            (balances.color * AERO_INACTIVE_COLOR_SCALE).clamp(0.0, 1.0)
-        };
-        let afterglow_w = if active {
-            balances.afterglow.clamp(0.0, 1.0)
-        } else {
-            (balances.afterglow * AERO_INACTIVE_AFTERGLOW_SCALE).clamp(0.0, 1.0)
-        };
-        let blur_w = if active {
-            balances.blur.clamp(0.0, 1.0)
-        } else {
-            (balances.blur * AERO_INACTIVE_BLUR_SCALE).clamp(0.0, 1.0)
-        };
-
-        let gain = (blur_w + afterglow_w * 0.5).clamp(0.0, 1.0);
-        let tr = (tint.r as f32 / 255.0) * color_w;
-        let tg = (tint.g as f32 / 255.0) * color_w;
-        let tb = (tint.b as f32 / 255.0) * color_w;
-        let alpha = (1.0 - blur_w * 0.5).clamp(0.25, 1.0);
-
-        [
-            gain, 0.0, 0.0, 0.0,
-            0.0, gain, 0.0, 0.0,
-            0.0, 0.0, gain, 0.0,
-            0.0, 0.0, 0.0, alpha,
-            tr, tg, tb, 0.0,
-        ]
     }
 }
 
@@ -249,23 +207,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn aero_color_matrix_attenuates_inactive_by_40_60_65_percent() {
-        let balances = AeroBalances {
-            color: 0.50,
-            afterglow: 0.40,
-            blur: 0.20,
-            ..AeroBalances::default()
-        };
-        let tint = Rgba8::opaque(255, 128, 0);
-        let active = AeroPassParams::color_matrix_for(true, tint, balances);
-        let inactive = AeroPassParams::color_matrix_for(false, tint, balances);
-
-        // Red offset scales with color balance: active = 0.50, inactive = 0.50 * 0.40 = 0.20
-        assert!((active[16] - 0.50).abs() < 1e-5);
-        assert!((inactive[16] - 0.20).abs() < 1e-5);
-        // Gain = blur + afterglow * 0.5: active = 0.20 + 0.20 = 0.40, inactive = 0.13 + 0.12 = 0.25
-        assert!((active[0] - 0.40).abs() < 1e-5);
-        assert!((inactive[0] - 0.25).abs() < 1e-5);
+    fn aero_pass_defaults_reflect_at_54_degrees_without_parallax() {
         assert!((AeroPassParams::default().static_reflection_angle_deg - 54.0).abs() < 1e-5);
     }
 
