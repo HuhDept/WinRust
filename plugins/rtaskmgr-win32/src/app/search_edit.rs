@@ -29,6 +29,7 @@ pub(crate) fn search_placeholder_for(l: Lang) -> &'static str {
         Lang::Id => "Ketik nama, penerbit, atau PID untuk mencari",
         Lang::Nl => "Typ een naam, uitgever of PID om te zoeken",
         Lang::It => "Digita un nome, un editore o un PID per cercare",
+        Lang::Ca => "Escriu un nom, editor o PID per cercar",
     }
 }
 
@@ -53,6 +54,7 @@ pub(crate) fn search_short_placeholder_for(l: Lang) -> &'static str {
         Lang::Id => "Cari…",
         Lang::Nl => "Zoeken…",
         Lang::It => "Cerca…",
+        Lang::Ca => "Cerca…",
     }
 }
 
@@ -100,10 +102,10 @@ mod tests {
     use winapi::shared::windef::RECT;
     use winapi::um::wingdi::{CreateBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, SelectObject};
 
-    const ALL_LANGS: [Lang; 19] = [
+    const ALL_LANGS: &[Lang] = &[
         Lang::En, Lang::Ru, Lang::Ja, Lang::Pt, Lang::Zh, Lang::Cs, Lang::Es,
         Lang::De, Lang::Fr, Lang::Tr, Lang::ZhTw, Lang::Ko, Lang::Uk, Lang::Ar,
-        Lang::Pl, Lang::Id, Lang::Nl, Lang::It, Lang::Lo,
+        Lang::Pl, Lang::Id, Lang::Nl, Lang::It, Lang::Lo, Lang::Ca,
     ];
 
     #[test]
@@ -150,7 +152,7 @@ mod tests {
                 let old = SelectObject(dc, bmp as _);
                 let g = G { dc, seen: std::ptr::null_mut(), s: scale, th: theme(true), gdiplus: &crate::ui::GdiPlus::start(), fonts: &fonts };
                 let pad = (SEARCH_PAD_LOGICAL * scale).round() as i32;
-                for l in ALL_LANGS {
+                for &l in ALL_LANGS {
                     let full = search_placeholder_for(l);
                     let short = search_short_placeholder_for(l);
                     let fw = g.text_w(full, Font::Ui);

@@ -22,6 +22,7 @@ pub(crate) fn windows_ru(n: usize) -> String {
         Lang::Fr => if n == 1 { "fenêtre" } else { "fenêtres" },
         Lang::De => "Fenster",
         Lang::Es => if n == 1 { "ventana" } else { "ventanas" },
+        Lang::Ca => if n == 1 { "finestra" } else { "finestres" },
         Lang::Ru => match form {
             PluralForm::One => "окно",
             PluralForm::Few => "окна",

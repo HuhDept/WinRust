@@ -33,6 +33,8 @@ pub enum Lang {
     It,
     /// Lao: a text without a Lao catalog entry shows the English one.
     Lo,
+    /// Catalan: texts without a Catalan catalog entry show the English one.
+    Ca,
 }
 
 impl Lang {
@@ -58,6 +60,7 @@ impl Lang {
             Lang::Nl => "Nederlands",
             Lang::It => "Italiano",
             Lang::Lo => "ພາສາລາວ",
+            Lang::Ca => "Català",
         }
     }
     /// The language after this one: the switch button goes round them.
@@ -81,13 +84,14 @@ impl Lang {
             Lang::Id => Lang::Nl,
             Lang::Nl => Lang::It,
             Lang::It => Lang::Lo,
-            Lang::Lo => Lang::En,
+            Lang::Lo => Lang::Ca,
+            Lang::Ca => Lang::En,
         }
     }
     pub(crate) fn code(self) -> &'static str {
-        ["en", "ru", "ja", "pt", "zh", "cs", "es", "de", "fr", "tr", "zh-TW", "ko", "uk", "ar", "pl", "id", "nl", "it", "lo"][self as usize]
+        ["en", "ru", "ja", "pt", "zh", "cs", "es", "de", "fr", "tr", "zh-TW", "ko", "uk", "ar", "pl", "id", "nl", "it", "lo", "ca"][self as usize]
     }
-    /// The language of a code or a lang.txt line (`en`, `ru`, `ja`, `pt`, `zh`, `uk`, `ar`, `pl`, `id`, `nl`, `it`, `lo`; `zh-CN`, `zh_CN`, `ar-SA`, `ar_SA`, `lo-LA`, and `lo_LA` work too).
+    /// The language of a code or a lang.txt line (`en`, `ru`, `ja`, `pt`, `zh`, `uk`, `ar`, `pl`, `id`, `nl`, `it`, `lo`, `ca`; `zh-CN`, `zh_CN`, `ar-SA`, `ar_SA`, `lo-LA`, `lo_LA`, and `ca-ES` work too).
     pub fn parse(s: &str) -> Lang {
         let s = s.strip_prefix('\u{feff}').unwrap_or(s).trim().to_ascii_lowercase().replace('_', "-");
         if ["zh-tw", "zh-hk", "zh-mo", "zh-hant"].iter().any(|p| s.starts_with(p)) {
@@ -111,6 +115,7 @@ impl Lang {
             Some("nl") => Lang::Nl,
             Some("it") => Lang::It,
             Some("lo") => Lang::Lo,
+            Some("ca") => Lang::Ca,
             _ => Lang::En,
         }
     }
@@ -153,6 +158,7 @@ pub fn lang() -> Lang {
         16 => Lang::Nl,
         17 => Lang::It,
         18 => Lang::Lo,
+        19 => Lang::Ca,
         _ => {
             let l = file().and_then(|f| std::fs::read_to_string(f).ok()).map_or_else(system_lang, |s| Lang::parse(&s));
             LANG.store(l as u8, Relaxed);
@@ -189,6 +195,7 @@ fn lang_of_langid(id: u16) -> Lang {
         0x13 => Lang::Nl,
         0x10 => Lang::It,
         0x54 => Lang::Lo,
+        0x03 => Lang::Ca,
         _ => Lang::En,
     }
 }
@@ -273,6 +280,7 @@ mod tests {
         assert_eq!(lang_of_langid(0x0413), Lang::Nl); // nl-NL
         assert_eq!(lang_of_langid(0x0813), Lang::Nl); // nl-BE
         assert_eq!(lang_of_langid(0x0410), Lang::It); // it-IT
+        assert_eq!(lang_of_langid(0x0403), Lang::Ca); // ca-ES
     }
 
     #[test]

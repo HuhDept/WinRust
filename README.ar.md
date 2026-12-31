@@ -4,7 +4,7 @@
 
 <p align="center"><b>أدوات ويندوز خفيفة وسريعة، مكتوبة بلغة Rust.</b></p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a> · <a href="README.lo.md">ພາສາລາວ</a> · <b>العربية</b></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a> · <a href="README.lo.md">ພາສາລາວ</a> · <b>العربية</b> · <a href="README.ca.md">Català</a></p>
 
 <p align="center"><a href="https://github.com/HuhDept/WinRust/releases/latest">التنزيل (الإصدار الرسمي)</a> · <a href="https://github.com/HuhDept/WinRust/issues">الإبلاغ عن مشكلة</a> · <a href="https://github.com/HuhDept/WinRust/discussions">المناقشات</a></p>
 
@@ -63,7 +63,7 @@ Get-FileHash .\WinRust.exe -Algorithm SHA256
 
 ## اللغة العربية
 
-يدعم المشروع 19 خيارًا للغة، ومنها العربية. اختر **العربية** من قائمة اللغات في زاوية المثبّت، أو **إعدادات الشريط ← اللغة**، أو **إعدادات WinRust ← التخصيص ← لغة الواجهة**. يُحفظ اختيار اللغة في `%ProgramData%\WinRust\lang.txt`، ورمز العربية هو `ar`. تتغير لغة البرامج المفتوحة دون إعادة تشغيل، وقد تحتاج القوائم أو عناوين الأعمدة إلى إعادة فتح النافذة. النصوص التي لا تتوفر لها ترجمة تظهر بالإنجليزية. لا يعني دعم اللغة اكتمال عكس اتجاه تخطيط كل الواجهات.
+يدعم المشروع 20 خيارًا للغة، ومنها العربية. اختر **العربية** من قائمة اللغات في زاوية المثبّت، أو **إعدادات الشريط ← اللغة**، أو **إعدادات WinRust ← التخصيص ← لغة الواجهة**. يُحفظ اختيار اللغة في `%ProgramData%\WinRust\lang.txt`، ورمز العربية هو `ar`. تتغير لغة البرامج المفتوحة دون إعادة تشغيل، وقد تحتاج القوائم أو عناوين الأعمدة إلى إعادة فتح النافذة. النصوص التي لا تتوفر لها ترجمة تظهر بالإنجليزية. لا يعني دعم اللغة اكتمال عكس اتجاه تخطيط كل الواجهات.
 
 تشمل الترجمة المثبّت، ورسائل التحذير، وأدوات البحث وإدارة العمليات، وشريط المهام، والمستكشف، والإعدادات، وأدوات النظام، ومتجر التطبيقات. بعض النصوص القادمة مباشرة من ويندوز أو من تطبيقات خارجية تظهر بلغتها الأصلية. إذا ظهر نص غير مترجم أو خطأ في اتجاه الكتابة، يُرجى ذكر المكوّن والإصدار وإرفاق لقطة شاشة عند فتح بلاغ.
 
