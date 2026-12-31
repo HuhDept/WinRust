@@ -187,7 +187,10 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             resize_state_panel(hw, k);
             InvalidateRect(hw, null(), 0);
         }
-        WM_PAINT => paint(hw, k),
+        WM_PAINT => {
+            if k == Kind::Start { start_size::refresh(hw); }
+            paint(hw, k)
+        }
         WM_ERASEBKGND => return 1,
         WM_APP_ICON => {
             if !ICON_WAIT.replace(true) {

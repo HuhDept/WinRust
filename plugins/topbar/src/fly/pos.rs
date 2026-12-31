@@ -201,6 +201,9 @@ pub(super) unsafe fn place_at_bar(k: Kind, bar_hwnd: HWND, bar: RECT, top: bool)
     let br = [bar.left, bar.top, bar.right, bar.bottom];
     // Start's height comes from the room on this monitor, not on the main one (a taller monitor showed fewer rows)
     BAR_ROOM.set(mon.map_or(0, |m| crate::second::panel_room(m, br, sc(16), edge)));
+    if k == Kind::Start {
+        start_size::place(mon.map_or(0, |m| m[2] - m[0] - sc(16) - if edge.is_vert() { bar.right - bar.left } else { 0 }));
+    }
     let (w, h) = (sc(size(k).0), sc(size(k).1));
     // not `opens_at_left`: these bars keep Start with the other buttons when the main one has it alone in the corner
     let start_left = crate::mac_dock() || i18n::style::align_left();

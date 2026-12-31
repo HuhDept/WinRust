@@ -40,9 +40,9 @@ pub(in crate::fly) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i3
         PinDragSrc::Top(from) => {
             let mut layout = lock_pins();
             let sy = SCROLL_Y.get();
-            let cw = (w - 24) / GRID_COLS as i32;
+            let (cols, cw) = drag_geometry(w);
             let slot_rect = |idx: usize| -> RECT {
-                let (c, row) = ((idx % GRID_COLS) as i32, (idx / GRID_COLS) as i32);
+                let (c, row) = ((idx % cols) as i32, (idx / cols) as i32);
                 start_node_rect(12 + c * cw, START_HEADER_H + row * PIN_H, 12 + (c + 1) * cw, START_HEADER_H + (row + 1) * PIN_H, sy)
             };
             let old_pos: Vec<(String, f32, f32)> = layout.items.iter().enumerate().map(|(i, item)| {
@@ -63,7 +63,7 @@ pub(in crate::fly) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i3
                 Some(crate::start_pins::DropAction::Reorder(target)) => layout.reorder_top(from, target),
                 None if y >= sc(list_y()) && y < sc(start_vp_bottom()) && !layout.items.is_empty() => {
                     let pin_top = sc(list_y() + START_HEADER_H - sy);
-                    let pin_bot = sc(list_y() + START_HEADER_H + layout.items.len().div_ceil(GRID_COLS) as i32 * PIN_H - sy);
+                    let pin_bot = sc(list_y() + START_HEADER_H + layout.items.len().div_ceil(cols) as i32 * PIN_H - sy);
                     if y >= pin_top && y < pin_bot {
                         let last = layout.items.len() - 1;
                         layout.reorder_top(from, last)

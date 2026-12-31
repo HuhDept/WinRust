@@ -129,7 +129,7 @@ pub(crate) enum Op {
     CaelestiaMode, // light, dark or auto, only under the Caelestia style
     Gallery, // show or hide the standard WinRust styles below this row
     BarOpt(u8), // a %APPDATA% choice of topbar, see topbar_opts
-    BarFlag(u8), StartList, StartGroups, // topbar flag; Start list and letter groups
+    BarFlag(u8), StartList, StartGroups, StartSize, // topbar flag; Start list and letter groups
     ExplorerOpt(u8), ExplorerFlag(u8), // rust-explorer options, see explorer_opts
     WinRustAutoUpdate, // turns WinRust's scheduled auto-update on/off
     WinRustNotifyOnly, // switch between silent auto-install and notify-before-install

@@ -68,9 +68,9 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
         y += START_HEADER_H;
     }
     if pin_count > 0 {
-        let cw = (content_w - 24) / GRID_COLS as i32;
+        let (cols, cw) = pin_geometry(w, reserve_rail);
         for idx in 0..pin_count {
-            let (c, row) = ((idx % GRID_COLS) as i32, (idx / GRID_COLS) as i32);
+            let (c, row) = ((idx % cols) as i32, (idx / cols) as i32);
             nodes.push(StartNode::PinTile {
                 idx,
                 left: 12 + c * cw,
@@ -79,7 +79,7 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
                 bottom: y + (row + 1) * PIN_H,
             });
         }
-        let pin_rows = pin_count.div_ceil(GRID_COLS) as i32;
+        let pin_rows = pin_count.div_ceil(cols) as i32;
         y += pin_rows * PIN_H;
         y += SECTION_GAP;
     }

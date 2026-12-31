@@ -3,6 +3,7 @@
 mod appicons;
 mod start;
 mod start_pins_ui;
+mod start_size;
 mod radio;
 mod bt;
 mod detail_header;

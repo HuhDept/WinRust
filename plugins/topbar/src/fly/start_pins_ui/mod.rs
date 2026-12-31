@@ -126,6 +126,17 @@ pub(super) struct StartLayout {
 }
 
 
+// Use the same column count and rail allowance for painting, drag targets and the reorder animation.
+fn pin_geometry(w: i32, grouped: bool) -> (usize, i32) {
+    let cols = start_size::columns();
+    let available = w - 24 - if grouped { RAIL_RESERVED } else { 0 };
+    (cols, available / cols as i32)
+}
+
+fn drag_geometry(w: i32) -> (usize, i32) {
+    pin_geometry(w, crate::start_prefs::current().group_by_initial)
+}
+
 mod all_list;
 mod drag;
 mod drag_drop;

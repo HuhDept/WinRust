@@ -26,17 +26,32 @@ pub enum StartLayout {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartSize {
+    Default,
+    FitPins,
+    WidePins,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StartPrefs {
+    pub size: StartSize,
     pub layout: StartLayout,
     pub group_by_initial: bool,
 }
 
 impl Default for StartPrefs {
-    fn default() -> Self { Self { layout: StartLayout::List, group_by_initial: true } }
+    fn default() -> Self { Self { layout: StartLayout::List, group_by_initial: true, size: StartSize::Default } }
 }
 
 impl StartPrefs {
     pub fn toggle_list(&mut self) { self.layout = if self.layout == StartLayout::List { StartLayout::Grid } else { StartLayout::List }; }
+    pub fn cycle_size(&mut self) {
+        self.size = match self.size {
+            StartSize::Default => StartSize::FitPins,
+            StartSize::FitPins => StartSize::WidePins,
+            StartSize::WidePins => StartSize::Default,
+        };
+    }
     pub fn toggle_group(&mut self) { self.group_by_initial = !self.group_by_initial; }
 }
 
@@ -48,6 +63,9 @@ pub fn parse(text: &str) -> StartPrefs {
         let Some((key, value)) = line.trim().split_once('=') else { continue };
         let value = value.trim();
         match (key.trim(), value) {
+            ("size", "fit") => p.size = StartSize::FitPins,
+            ("size", "wide") => p.size = StartSize::WidePins,
+            ("size", "default") => p.size = StartSize::Default,
             ("layout", "grid") => p.layout = StartLayout::Grid,
             ("layout", "list") => p.layout = StartLayout::List,
             ("group_by_initial", "0" | "false") => p.group_by_initial = false,
@@ -59,7 +77,13 @@ pub fn parse(text: &str) -> StartPrefs {
 }
 
 pub fn encode(p: StartPrefs) -> String {
-    format!("version=1\nlayout={}\ngroup_by_initial={}\n", if p.layout == StartLayout::Grid { "grid" } else { "list" }, u8::from(p.group_by_initial))
+    let mut text = format!("version=1\nlayout={}\ngroup_by_initial={}\n", if p.layout == StartLayout::Grid { "grid" } else { "list" }, u8::from(p.group_by_initial));
+    match p.size {
+        StartSize::FitPins => text.push_str("size=fit\n"),
+        StartSize::WidePins => text.push_str("size=wide\n"),
+        StartSize::Default => {}
+    }
+    text
 }
 
 fn roaming() -> Option<PathBuf> { std::env::var_os("APPDATA").map(PathBuf::from) }
@@ -125,6 +149,8 @@ mod tests {
         let p = StartPrefs::default();
         assert_eq!(p.layout, StartLayout::List);
         assert!(p.group_by_initial);
+        assert_eq!(parse("size=unknown"), p);
+        assert!(!encode(p).contains("size="));
         assert_eq!(parse(""), p);
         assert_eq!(parse("version=1\ngarbage\nlayout=sideways\n"), p);
     }
@@ -133,21 +159,26 @@ mod tests {
     fn encode_parse_round_trip_all_combinations_and_aliases() {
         for layout in [StartLayout::List, StartLayout::Grid] {
             for group in [false, true] {
-                let p = StartPrefs { layout, group_by_initial: group };
-                assert_eq!(parse(&encode(p)), p);
+                let mut p = StartPrefs { layout, group_by_initial: group, ..Default::default() };
+                for size in [StartSize::Default, StartSize::FitPins, StartSize::WidePins] {
+                    assert_eq!(p.size, size);
+                    assert_eq!(parse(&encode(p)), p);
+                    p.cycle_size();
+                }
+                assert_eq!(p.size, StartSize::Default);
             }
         }
-        assert_eq!(parse("layout=grid\ngroup_by_initial=false\n"), StartPrefs { layout: StartLayout::Grid, group_by_initial: false });
-        assert_eq!(parse("layout=list\ngroup_by_initial=true\nfuture=value\n"), StartPrefs { layout: StartLayout::List, group_by_initial: true });
+        assert_eq!(parse("layout=grid\ngroup_by_initial=false\n"), StartPrefs { layout: StartLayout::Grid, group_by_initial: false, ..Default::default() });
+        assert_eq!(parse("layout=list\ngroup_by_initial=true\nfuture=value\n"), StartPrefs { layout: StartLayout::List, group_by_initial: true, ..Default::default() });
     }
 
     #[test]
     fn toggles_are_independent() {
         let mut p = StartPrefs::default();
         p.toggle_group();
-        assert_eq!(p, StartPrefs { layout: StartLayout::List, group_by_initial: false });
+        assert_eq!(p, StartPrefs { layout: StartLayout::List, group_by_initial: false, ..Default::default() });
         p.toggle_list();
-        assert_eq!(p, StartPrefs { layout: StartLayout::Grid, group_by_initial: false });
+        assert_eq!(p, StartPrefs { layout: StartLayout::Grid, group_by_initial: false, ..Default::default() });
         p.toggle_list();
         assert_eq!(p.layout, StartLayout::List);
     }
