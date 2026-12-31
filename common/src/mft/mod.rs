@@ -222,7 +222,7 @@ pub fn path_of(recs: &HashMap<u32, Rec>, mut id: u32, drive: char) -> (String, u
 pub fn human(b: u64) -> String {
     let units = ["B", "KB", "MB", "GB", "TB", "PB", "EB"];
     let (mut v, mut i) = (b as f64, 0);
-    while v >= 1024.0 && i + 1 < units.len() { v /= 1024.0; i += 1; }
+    while v >= if i == 0 { 1024.0 } else { 1023.95 } && i + 1 < units.len() { v /= 1024.0; i += 1; } // no "1024.0 MB"
     format!("{v:.1} {}", units[i])
 }
 
@@ -520,6 +520,7 @@ mod tests {
         recs.insert(9, Rec { parent: ROOT, name: "c.bin".into(), dir: false, alloc: u64::MAX, logical: u64::MAX });
         assert_eq!(totals(&recs, false).get(&ROOT), Some(&u64::MAX));
         assert_eq!(human(1 << 40), "1.0 TB");
+        assert_eq!((human((1 << 30) - 1), human(1023)), ("1.0 GB".into(), "1023.0 B".into()));
         assert_eq!(human(1 << 50), "1.0 PB");
         assert_eq!(human(u64::MAX), "16.0 EB");
     }

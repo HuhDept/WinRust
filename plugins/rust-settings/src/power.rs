@@ -15,9 +15,10 @@ pub fn size(bytes: u64) -> String {
     const MB: f64 = (1u64 << 20) as f64;
     const GB: f64 = 1024.0 * MB;
     let b = bytes as f64;
-    if b >= 1024.0 * GB { format!("{:.2} TB", b / (1024.0 * GB)) }
-    else if b >= GB { format!("{:.1} GB", b / GB) }
-    else if b >= MB { format!("{:.1} MB", b / MB) }
+    // a value that would be shown as 1024 goes to the next unit
+    if b >= 1023.95 * GB { format!("{:.2} TB", b / (1024.0 * GB)) }
+    else if b >= 1023.95 * MB { format!("{:.1} GB", b / GB) }
+    else if bytes.div_ceil(1024) >= 1024 { format!("{:.1} MB", b / MB) }
     else { format!("{} KB", bytes.div_ceil(1024)) }
 }
 
@@ -301,6 +302,7 @@ mod tests {
         assert_eq!(size(500 << 30), "500.0 GB");
         assert_eq!(size(2 << 40), "2.00 TB");
         assert_eq!((size(1 << 30), size(12 << 20)), ("1.0 GB".into(), "12.0 MB".into()));
+        assert_eq!((size((1 << 20) - 1), size((1 << 30) - 1), size((1 << 40) - 1)), ("1.0 MB".into(), "1.0 GB".into(), "1.00 TB".into()));
         assert_eq!((size(1500), size(1), size(0)), ("2 KB".into(), "1 KB".into(), "0 KB".into()));
     }
 

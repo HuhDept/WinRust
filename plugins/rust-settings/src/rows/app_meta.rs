@@ -4,7 +4,8 @@
 pub(super) fn size_text(kb: u32) -> String {
     const MB: u32 = 1024;
     const GB: u32 = MB * 1024;
-    if kb == 0 { String::new() } else if kb < MB { format!("{kb} KB") } else if kb < GB { format!("{:.1} MB", kb as f64 / MB as f64) } else { format!("{:.2} GB", kb as f64 / GB as f64) }
+    const GB_SHOWN: u32 = GB - 51; // from 1023.95 MB on, which would read "1024.0 MB"
+    if kb == 0 { String::new() } else if kb < MB { format!("{kb} KB") } else if kb < GB_SHOWN { format!("{:.1} MB", kb as f64 / MB as f64) } else { format!("{:.2} GB", kb as f64 / GB as f64) }
 }
 
 /// The registered date as `YYYY-MM-DD`, for the row and for sorting. Windows asks for `YYYYMMDD`, some installers write the
@@ -38,6 +39,7 @@ mod tests {
         assert_eq!(size_text(1024), "1.0 MB");
         assert_eq!(size_text(5734), "5.6 MB");
         assert_eq!(size_text(1_048_576), "1.00 GB");
+        assert_eq!(size_text(1_048_575), "1.00 GB");
         assert_eq!(size_text(3_000_000), "2.86 GB");
     }
 
