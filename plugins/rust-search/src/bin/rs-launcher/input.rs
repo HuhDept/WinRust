@@ -78,6 +78,7 @@ pub(crate) unsafe fn text_changed(h: HWND) {
         start_anim(h);
         SetTimer(h, T_DEBOUNCE, 70, None); // wait for a pause in typing before asking
     }
+    filter::follow_text(h);
     ime_follow(h); // the caret moved with the text: keep the candidate list under it
     InvalidateRect(h, null(), 0);
 }

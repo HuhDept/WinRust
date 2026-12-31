@@ -64,6 +64,39 @@ fn the_row_belongs_to_a_typed_search() {
 }
 
 #[test]
+fn a_type_in_the_text_stands_for_the_row() {
+    for text in ["offer ext:dwg", "EXT:pdf", "ext:xls,xlsx offer"] {
+        st(|s| *s = St { filter: 1, ..typed(text) });
+        assert_eq!(request(text, types()), text, "no name ends in two types");
+        assert!(st(|s| row(s).is_empty()), "{text:?}");
+    }
+    st(|s| *s = St { filter: 1, ..typed("next:a extra") });
+    assert_ne!(types(), "", "these are words");
+    st(|s| *s = St::default());
+}
+
+#[test]
+fn the_title_names_only_a_type_that_is_listed() {
+    let h = unsafe { CreateWindowExW(0, wide("STATIC").as_ptr(), null(), 0, 0, 0, 0, 0, HWND_MESSAGE, null_mut(), null_mut(), null()) };
+    assert!(!h.is_null());
+    let title_for = |text: &str| unsafe {
+        st(|s| s.text = text.encode_utf16().collect());
+        text_changed(h);
+        let mut name = [0u16; 200];
+        let len = GetWindowTextW(h, name.as_mut_ptr(), name.len() as i32);
+        String::from_utf16_lossy(&name[..len as usize])
+    };
+    st(|s| *s = typed("offer"));
+    unsafe { choose(h, 1) };
+    for text in ["", "text:offer", "offer ext:dwg"] {
+        assert_eq!(title_for("offer"), title(1), "the type is still chosen");
+        assert_eq!(title_for(text), title(0), "{text:?}");
+    }
+    unsafe { DestroyWindow(h) };
+    st(|s| *s = St::default());
+}
+
+#[test]
 fn a_name_being_edited_keeps_the_type() {
     st(|s| *s = St { rename: Some(r"C:\a.txt".into()), saved: vec![97], ..typed("b.txt") });
     let r = st(|s| chips(s, winrust_common::lang!())[1].0);
@@ -75,7 +108,7 @@ fn a_name_being_edited_keeps_the_type() {
 
 #[test]
 fn every_opening_starts_with_all_files() {
-    st(|s| s.filter = 3);
+    st(|s| *s = St { filter: 3, ..typed("a") });
     assert_eq!(types(), "pdf");
     unsafe { reset(null_mut()) };
     assert_eq!(types(), "");

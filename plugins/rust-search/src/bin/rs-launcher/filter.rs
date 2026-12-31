@@ -1,7 +1,7 @@
 //! The types of files under the search box: one click or Tab, and the card lists only the files of that type. The services are
 //! asked again with `ext:`, so all of them are found and not only those among the rows on the card.
 use crate::*;
-use winrust_common::{Lang, locales::{Key, lookup}};
+use winrust_common::{Lang, locales::{Key, lookup}, search::types_of};
 
 /// The names of the row and the types behind them. The first shows everything. `document` in place.rs has a list of types as
 /// well, by how soon somebody looks for one and not by what opens it: a type that is added here has to be there, too.
@@ -25,11 +25,17 @@ fn names(lang: Lang) -> [&'static str; TYPES.len()] {
     TYPES.map(|(key, _)| lookup(lang, key))
 }
 
-/// Shown for a typed text that asks for names of files. While one of them is renamed the text is its name: the row stays, or the
-/// files would move under the hand.
+/// Shown for a typed text that asks for names of files, unless it has an `ext:` of its own: no name ends in two types. While one
+/// of the files is renamed the text is its name: the row stays, or the files would move under the hand.
 pub(crate) fn visible(s: &St) -> bool {
     let text = String::from_utf16_lossy(if s.rename.is_some() { &s.saved } else { &s.text });
-    !s.run && s.purge.is_none() && !text.trim().is_empty() && !text.trim_start().starts_with(content::PREFIX)
+    let typed = |term: &str| types_of(&term.to_lowercase()).is_some();
+    !s.run && s.purge.is_none() && !text.trim().is_empty() && !text.trim_start().starts_with(content::PREFIX) && !text.split_whitespace().any(typed)
+}
+
+/// The type of the files on the card, as a place in the row. The chosen one counts only while the row is there to show it.
+fn listed(s: &St) -> usize {
+    if visible(s) { s.filter } else { 0 }
 }
 
 /// The room the row takes, in logical pixels.
@@ -83,13 +89,13 @@ pub(crate) unsafe fn tab(h: HWND, back: bool) {
 
 unsafe fn choose(h: HWND, i: usize) {
     if st(|s| s.rename.is_some() || std::mem::replace(&mut s.filter, i) == i) { return; }
-    name_window(h);
     text_changed(h); // the files on the card are the answer to another question now, as after typing
 }
 
 /// A type left over from the last time would look like files that are missing.
 pub(crate) unsafe fn reset(h: HWND) {
-    if st(|s| std::mem::take(&mut s.filter)) != 0 { name_window(h); }
+    st(|s| s.filter = 0);
+    follow_text(h);
 }
 
 fn title(filter: usize) -> String {
@@ -99,12 +105,18 @@ fn title(filter: usize) -> String {
 
 /// The card is drawn by hand: its name is how a screen reader learns which files are listed.
 pub(crate) unsafe fn name_window(h: HWND) {
-    SetWindowTextW(h, wide(&title(st(|s| s.filter))).as_ptr());
+    let i = st(|s| { s.named = listed(s); s.named });
+    SetWindowTextW(h, wide(&title(i)).as_ptr());
 }
 
-/// The chosen types, "" for all files.
+/// The row comes and goes with the text, and the type in the name with it. Not set again at every letter: it would be read out.
+pub(crate) unsafe fn follow_text(h: HWND) {
+    if st(|s| s.named != listed(s)) { name_window(h); }
+}
+
+/// The types to ask for, "" for all files.
 pub(crate) fn types() -> &'static str {
-    TYPES[st(|s| s.filter)].1
+    TYPES[st(|s| listed(s))].1
 }
 
 /// What the services are asked: the typed words, then the types.

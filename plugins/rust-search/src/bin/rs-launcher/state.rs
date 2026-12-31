@@ -72,7 +72,8 @@ pub(crate) struct St {
     pub(crate) checking_drives: bool,
     pub(crate) room: i32,
     pub(crate) recent: bool, // `results` is the search history (empty query), not an answer to a query
-    pub(crate) filter: usize, // the type of files listed, as a place in the row under the text; 0 = all
+    pub(crate) filter: usize, // the chosen type of files, as a place in the row under the text; 0 = all
+    pub(crate) named: usize,  // the one in the window's title: 0 as well while the row is not there
     pub(crate) top: usize, // first visible result
     pub(crate) sel: usize,
     pub(crate) stale: bool, // the text changed, `results` still belong to the old one
