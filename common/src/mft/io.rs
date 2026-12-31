@@ -1,5 +1,5 @@
 //! Double-buffered OVERLAPPED + FILE_FLAG_NO_BUFFERING reader for NTFS $MFT plans on seek-penalty volumes.
-use crate::{mft::Volume, mft_plan::{ALIGN, ReadPlan}};
+use super::{Volume, plan::{ALIGN, ReadPlan}};
 use std::{alloc::{Layout, alloc_zeroed, dealloc}, mem::size_of, ptr};
 use windows_sys::Win32::{Foundation::*, Storage::FileSystem::*, System::{IO::{CancelIo, CancelIoEx, GetOverlappedResult, OVERLAPPED}, Threading::{CreateEventW, ResetEvent}}};
 
@@ -267,7 +267,7 @@ pub(crate) fn read_plan_overlapped(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mft_plan::{MAX_COALESCE_GAP, build_plan};
+    use super::plan::{MAX_COALESCE_GAP, build_plan};
     use std::collections::BTreeMap;
     use std::os::windows::ffi::OsStrExt;
 
@@ -358,10 +358,10 @@ mod tests {
 
         assert_eq!(called, 0);
         assert!(!err.emitted);
-        assert!(crate::mft_plan::sector_compatible(512));
-        assert!(crate::mft_plan::sector_compatible(4096));
-        assert!(!crate::mft_plan::sector_compatible(0));
-        assert!(!crate::mft_plan::sector_compatible(3000));
+        assert!(super::plan::sector_compatible(512));
+        assert!(super::plan::sector_compatible(4096));
+        assert!(!super::plan::sector_compatible(0));
+        assert!(!super::plan::sector_compatible(3000));
     }
 
     #[test]
