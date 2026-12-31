@@ -95,7 +95,7 @@ fn wt_sync_redirect(selected: WtSelection) -> Result<(), String> {
         }
         let key = ifeo(name);
         if reg_str(&key, "Debugger").is_some() && !wt_redirected(&key) {
-            soft(name, Err(tf!("уже заменён другой программой, не трогаю", "already replaced by another program, left alone", ar: "استُبدل بالفعل ببرنامج آخر، فتُرك كما هو", es: "ya reemplazado por otro programa, se deja como está", tw: "已由其他程式取代，保持不變", uk: "уже замінено іншою програмою, не чіпаю", de: "bereits durch ein anderes Programm ersetzt, bleibt unverändert", pl: "już zastąpione przez inny program, pozostawiono bez zmian")));
+            soft(name, Err(tr!("installer.already_replaced_by_another_program_left").to_string()));
             continue;
         }
         // Windows 11 filters notepad.exe to its Store app, which skips the Debugger above
@@ -132,7 +132,7 @@ fn wt_sync_links(selected: WtSelection) {
         if remove && !candidates.iter().any(|p| p.exists()) {
             continue;
         }
-        let preferred = start_lnk(i18n::tables::extra(en, t!(ru, en)));
+        let preferred = start_lnk(i18n::tables::pick_ru(ru, en));
         let names = candidates.iter().map(|p| quote(p)).collect::<Vec<_>>().join(",");
         let script = format!("& {{\n{}\n}} {} '{tool}' {i} {} @({names}) ${remove}",
             include_str!("../wintools-link.ps1"), quote(&exe), quote(&preferred));

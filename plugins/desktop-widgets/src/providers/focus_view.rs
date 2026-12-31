@@ -3,7 +3,7 @@
 use windows_sys::Win32::Graphics::GdiPlus::GpGraphics;
 use winrust_common::style;
 use winrust_common::widgets::{FocusMode, Size, FOCUS_MODES};
-use winrust_common::t;
+use winrust_common::tr;
 use super::focus;
 use crate::chrome;
 use crate::gfx;
@@ -57,27 +57,27 @@ pub fn hit(ui: &Ui, x: f32, y: f32) -> Option<Hit> {
 
 fn mode_labels() -> [&'static str; 4] {
     [
-        t!("Фокус", "Focus", ja: "集中", pt: "Foco", zh: "专注", es: "Enfoque", de: "Fokus", fr: "Focus", tr: "Odak", tw: "專注", ko: "집중", uk: "Фокус"),
-        t!("Короткий", "Short", ja: "短休憩", pt: "Curto", zh: "短休", es: "Corto", de: "Kurz", fr: "Court", tr: "Kısa", tw: "短休", ko: "짧게", uk: "Короткий"),
-        t!("Длинный", "Long", ja: "長休憩", pt: "Longo", zh: "长休", es: "Largo", de: "Lang", fr: "Long", tr: "Uzun", tw: "長休", ko: "길게", uk: "Довгий"),
-        t!("Секундомер", "Stop", ja: "計測", pt: "Cronômetro", zh: "秒表", es: "Crono", de: "Stopp", fr: "Chrono", tr: "Kronometre", tw: "碼錶", ko: "스톱워치", uk: "Секундомір"),
+        tr!("desktop_widgets.focus"),
+        tr!("desktop_widgets.short"),
+        tr!("desktop_widgets.long"),
+        tr!("desktop_widgets.stop"),
     ]
 }
 
 fn mode_labels_short() -> [&'static str; 4] {
     [
-        t!("Фокус", "Focus", ar: "تركيز", cs: "Fokus", ja: "集中", pt: "Foco", zh: "专注", es: "Enfoque", de: "Fokus", fr: "Focus", tr: "Odak", tw: "專注", ko: "집중", uk: "Фокус"),
-        t!("Кор.", "Short", ar: "قصير", cs: "Krátká", ja: "短", pt: "Curto", zh: "短", es: "Corto", de: "Kurz", fr: "Court", tr: "Kısa", tw: "短", ko: "짧게", uk: "Кор."),
-        t!("Длин.", "Long", ar: "طويل", cs: "Dlouhá", ja: "長", pt: "Longo", zh: "长", es: "Largo", de: "Lang", fr: "Long", tr: "Uzun", tw: "長", ko: "길게", uk: "Довг."),
-        t!("Сек.", "Stop", ar: "إيقاف", cs: "Stopky", ja: "計測", pt: "Cronô.", zh: "秒表", es: "Crono", de: "Stopp", fr: "Chrono", tr: "Kron.", tw: "碼錶", ko: "스톱", uk: "Сек."),
+        tr!("desktop_widgets.focus_2"),
+        tr!("desktop_widgets.short_2"),
+        tr!("desktop_widgets.long_2"),
+        tr!("desktop_widgets.stop_2"),
     ]
 }
 
 fn status_word(running: bool) -> &'static str {
     if running {
-        t!("Идёт", "Running", ja: "実行中", pt: "Em andamento", zh: "进行中", es: "En curso", de: "Läuft", fr: "En cours", tr: "Çalışıyor", tw: "進行中", ko: "진행 중", uk: "Триває")
+        tr!("desktop_widgets.running")
     } else {
-        t!("Пауза", "Paused", ja: "一時停止", pt: "Pausado", zh: "已暂停", es: "En pausa", de: "Pausiert", fr: "En pause", tr: "Duraklatıldı", tw: "已暫停", ko: "일시 중지", uk: "Пауза")
+        tr!("desktop_widgets.paused")
     }
 }
 

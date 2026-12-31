@@ -515,3 +515,8 @@
 "rust_explorer.broken_local_header" = "uszkodzony nagłówek lokalny"
 "rust_explorer.compression_method_is_not_supported" = "metoda kompresji {m} nie jest obsługiwana"
 "rust_explorer.the_data_is_damaged_checksum_or_size_dif" = "dane są uszkodzone (inna suma kontrolna lub rozmiar)"
+"rust_explorer.date_created" = "Data utworzenia"
+"rust_explorer.length" = "Długość"
+"rust_explorer.of_files_2" = "Pliki: {} z {}"
+"rust_explorer.parent_folders" = "Foldery nadrzędne"
+"rust_explorer.verifying_the_copy_before_removing_the_o" = "Sprawdzanie kopii przed usunięciem oryginału"

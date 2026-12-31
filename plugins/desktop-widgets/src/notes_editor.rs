@@ -6,7 +6,7 @@ use windows_sys::Win32::Graphics::Gdi::{COLOR_WINDOW, DEFAULT_GUI_FONT, GetStock
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
-use winrust_common::t;
+use winrust_common::tr;
 use crate::providers::notes;
 
 const ID_SAVE: usize = 101;
@@ -72,7 +72,7 @@ unsafe extern "system" fn editor_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
                     SetWindowLongPtrW(hwnd, GWLP_USERDATA, edit as isize);
                     SetFocus(edit);
                 }
-                let save_label = wide(t!("Сохранить", "Save", ja: "保存", pt: "Salvar", zh: "保存", es: "Guardar", de: "Speichern", fr: "Enregistrer", tr: "Kaydet", tw: "儲存", ko: "저장", uk: "Зберегти"));
+                let save_label = wide(tr!("desktop_widgets.save_2"));
                 let btn = CreateWindowExW(0, wide("BUTTON").as_ptr(), save_label.as_ptr(), WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON as u32, 0, 0, 100, 30, hwnd, ID_SAVE as HMENU, GetModuleHandleW(null()), null());
                 if !btn.is_null() {
                     SendMessageW(btn, WM_SETFONT, font as usize, 1);
@@ -119,7 +119,7 @@ pub fn open(owner: HWND) {
             ..std::mem::zeroed()
         };
         RegisterClassExW(&wc);
-        let title = wide(t!("Заметки", "Notes", ja: "メモ", pt: "Notas", zh: "笔记", es: "Notas", de: "Notizen", fr: "Notes", tr: "Notlar", tw: "筆記", ko: "메모", uk: "Нотатки"));
+        let title = wide(tr!("desktop_widgets.notes"));
         let p = winrust_common::place::centered(560, 430);
         let hwnd = CreateWindowExW(0, class.as_ptr(), title.as_ptr(), WS_OVERLAPPEDWINDOW | WS_VISIBLE, p.x, p.y, p.w, p.h, owner, null_mut(), hinst, null());
         if !hwnd.is_null() {

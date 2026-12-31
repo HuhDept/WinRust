@@ -1,6 +1,6 @@
 //! Pure Prayer Times texts and geometry: names, short codes, countdowns, times, progress and solar-arc math.
 
-use winrust_common::{t, tf};
+use winrust_common::{tr, trf};
 use super::hijri;
 
 /// Fajr, Dhuhr, Asr, Maghrib, Isha — the five prayers shown in compact bars and on the solar-axis labels.
@@ -8,12 +8,12 @@ pub const FIVE_IDX: [usize; 5] = [0, 2, 3, 4, 5];
 
 fn names_inner() -> [&'static str; 6] {
     [
-        t!("Фаджр", "Fajr", ja: "ファジュル", pt: "Fajr", zh: "晨礼", es: "Fajr", de: "Fadschr", fr: "Fajr", tr: "Sabah", tw: "晨禮", ko: "파즈르", uk: "Фаджр"),
-        t!("Восход", "Sunrise", ja: "日の出", pt: "Nascer do sol", zh: "日出", es: "Amanecer", de: "Sonnenaufgang", fr: "Lever du soleil", tr: "Güneş", tw: "日出", ko: "일출", uk: "Схід"),
-        t!("Зухр", "Dhuhr", ja: "ズフル", pt: "Dhuhr", zh: "晌礼", es: "Dhuhr", de: "Dhuhr", fr: "Dhuhr", tr: "Öğle", tw: "晌禮", ko: "주흐르", uk: "Зухр"),
-        t!("Аср", "Asr", ja: "アスル", pt: "Asr", zh: "晡礼", es: "Asr", de: "Asr", fr: "Asr", tr: "İkindi", tw: "晡禮", ko: "아스르", uk: "Аср"),
-        t!("Магриб", "Maghrib", ja: "マグリブ", pt: "Maghrib", zh: "昏礼", es: "Maghrib", de: "Maghrib", fr: "Maghrib", tr: "Akşam", tw: "昏禮", ko: "마그리브", uk: "Магриб"),
-        t!("Иша", "Isha", ja: "イシャー", pt: "Isha", zh: "宵礼", es: "Isha", de: "Ischa", fr: "Isha", tr: "Yatsı", tw: "宵禮", ko: "이샤", uk: "Іша"),
+        tr!("desktop_widgets.fajr"),
+        tr!("desktop_widgets.sunrise"),
+        tr!("desktop_widgets.dhuhr"),
+        tr!("desktop_widgets.asr"),
+        tr!("desktop_widgets.maghrib"),
+        tr!("desktop_widgets.isha"),
     ]
 }
 
@@ -23,12 +23,12 @@ pub fn names() -> [&'static str; 6] {
 
 pub fn codes() -> [&'static str; 6] {
     [
-        t!("ФАЖ", "FJR", ja: "ファ", pt: "FAJ", zh: "晨礼", es: "FAJ", de: "FAJ", fr: "FAJ", tr: "SAH", tw: "晨禮", ko: "파즈", uk: "ФАЖ"),
-        t!("ВОС", "SHK", ja: "日の出", pt: "NAS", zh: "日出", es: "AMA", de: "AUF", fr: "LEV", tr: "GÜN", tw: "日出", ko: "일출", uk: "СХІД"),
-        t!("ЗУХ", "DHR", ja: "ズフ", pt: "DHU", zh: "晌礼", es: "DHU", de: "DHU", fr: "DHU", tr: "ÖĞL", tw: "晌禮", ko: "주흐", uk: "ЗУХ"),
-        t!("АСР", "ASR", ja: "アス", pt: "ASR", zh: "晡礼", es: "ASR", de: "ASR", fr: "ASR", tr: "İKİ", tw: "晡禮", ko: "아스", uk: "АСР"),
-        t!("МАГ", "MGB", ja: "マグ", pt: "MAG", zh: "昏礼", es: "MAG", de: "MAG", fr: "MAG", tr: "AKŞ", tw: "昏禮", ko: "마그", uk: "МАГ"),
-        t!("ИША", "ISH", ja: "イシ", pt: "ISH", zh: "宵礼", es: "ISH", de: "ISH", fr: "ISH", tr: "YAT", tw: "宵禮", ko: "이샤", uk: "ІША"),
+        tr!("desktop_widgets.fjr"),
+        tr!("desktop_widgets.shk"),
+        tr!("desktop_widgets.dhr"),
+        tr!("desktop_widgets.asr_2"),
+        tr!("desktop_widgets.mgb"),
+        tr!("desktop_widgets.ish"),
     ]
 }
 
@@ -36,34 +36,16 @@ pub fn countdown(secs: u32) -> String {
     let total = secs / 60;
     let (h, m) = (total / 60, total % 60);
     if h > 0 && m > 0 {
-        tf!(
-            "{} ч, {} мин", "{} hr, {} min",
-            ja: "{} 時間 {} 分", pt: "{} h, {} min", zh: "{} 小时 {} 分钟", es: "{} h, {} min",
-            de: "{} Std., {} Min.", fr: "{} h, {} min", tr: "{} sa, {} dk", tw: "{} 小時 {} 分鐘",
-            ko: "{}시간 {}분", uk: "{} год, {} хв", h, m
-        )
+        trf!("desktop_widgets.hr_min", h, m)
     } else if h > 0 {
-        tf!(
-            "{} ч", "{} hr",
-            ja: "{} 時間", pt: "{} h", zh: "{} 小时", es: "{} h", de: "{} Std.",
-            fr: "{} h", tr: "{} sa", tw: "{} 小時", ko: "{}시간", uk: "{} год", h
-        )
+        trf!("desktop_widgets.hr", h)
     } else {
-        tf!(
-            "{} мин", "{} min",
-            ja: "{} 分", pt: "{} min", zh: "{} 分钟", es: "{} min", de: "{} Min.",
-            fr: "{} min", tr: "{} dk", tw: "{} 分鐘", ko: "{}분", uk: "{} хв", m
-        )
+        trf!("desktop_widgets.min_2", m)
     }
 }
 
 pub fn left_until(cd: &str, name: &str) -> String {
-    tf!(
-        "{0} до {1}", "{0} left until {1}",
-        ja: "{1} まであと {0}", pt: "faltam {0} para {1}", zh: "距离{1}还有 {0}", es: "faltan {0} para {1}",
-        de: "{0} bis {1}", fr: "{0} avant {1}", tr: "{1} için {0} kaldı", tw: "距離{1}還有 {0}",
-        ko: "{1}까지 {0} 남음", uk: "залишилось {0} до {1}", cd, name
-    )
+    trf!("desktop_widgets.k_0_left_until_1", cd, name)
 }
 
 pub fn fmt_short(h: f64, h24: bool) -> String {

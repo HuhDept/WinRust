@@ -193,9 +193,9 @@ fn cached_work((left, top, right, bottom): (i32, i32, i32, i32)) -> Option<RECT>
     (left < right && top < bottom).then_some(RECT { left, top, right, bottom })
 }
 
-/// Restores the main bar's work area after Explorer overwrites it. If the bar's monitor changed, re-places the bar;
-/// otherwise only re-asserts SPI_SETWORKAREA without re-sending ABM_SETPOS to Explorer (which can make Explorer
-/// carve out its hidden taskbar edge again).
+/// Restores drifted work areas on the main and secondary monitors. If the main bar's monitor changed, re-places it;
+/// when Explorer manages the main bar and its strip was lost, invalidates cached position and re-places it; otherwise
+/// re-asserts SPI_SETWORKAREA and repairs any drifted secondary monitor strips.
 pub(super) unsafe fn fix_work_area_drift(hwnd: HWND) {
     if BAR_SCREEN.get() != barmon::rect() {
         place(hwnd);

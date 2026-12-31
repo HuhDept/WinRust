@@ -4,7 +4,7 @@
 use windows_sys::Win32::Foundation::SYSTEMTIME;
 use windows_sys::Win32::Graphics::GdiPlus::GpGraphics;
 use winrust_common::widgets::Size;
-use winrust_common::t;
+use winrust_common::tr;
 use super::{prayer, prayer_art, prayer_fmt, prayer_solar, timefmt};
 use crate::chrome;
 use crate::gfx;
@@ -13,20 +13,7 @@ use crate::text::{Texts, CENTER, LEFT, TAB};
 use crate::theme::{to_argb, Ui, DISPLAY, PRI, SEC, TEXT};
 
 fn empty_sub() -> &'static str {
-    t!(
-        "Проверьте координаты и метод расчёта",
-        "Check coordinates and calculation method",
-        ja: "座標と計算方法を確認してください",
-        pt: "Verifique as coordenadas e o método",
-        zh: "请检查坐标和计算方法",
-        es: "Comprueba las coordenadas y el método",
-        de: "Koordinaten und Methode prüfen",
-        fr: "Vérifiez les coordonnées et la méthode",
-        tr: "Koordinaten ve yöntemi kontrol edin",
-        tw: "請檢查座標與計算方式",
-        ko: "좌표와 계산 방법을 확인하세요",
-        uk: "Перевірте координати та метод розрахунку"
-    )
+    tr!("desktop_widgets.check_coordinates_and_calculation_method")
 }
 
 /// Locale-correct clock time for a decimal hour, with the 12-hour marker when the user chose it.

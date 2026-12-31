@@ -2,7 +2,7 @@
 
 use windows_sys::Win32::Graphics::GdiPlus::GpGraphics;
 use winrust_common::widgets::{Size, Units};
-use winrust_common::t;
+use winrust_common::tr;
 use super::weather::{self, Now, Snap};
 use super::weather_art;
 use super::weather_fmt;
@@ -14,17 +14,9 @@ use crate::theme::{Ui, DISPLAY, MUT, PRI, SEC, TEXT};
 
 fn loading_text(snap: &Snap) -> &'static str {
     if snap.error {
-        t!(
-            "Нет данных", "No data",
-            ja: "データなし", pt: "Sem dados", zh: "暂无数据", es: "Sin datos", de: "Keine Daten",
-            fr: "Aucune donnée", tr: "Veri yok", tw: "沒有資料", ko: "데이터 없음", uk: "Немає даних"
-        )
+        tr!("desktop_widgets.no_data")
     } else {
-        t!(
-            "Загрузка…", "Loading…",
-            ja: "読み込み中…", pt: "Carregando…", zh: "正在加载…", es: "Cargando…", de: "Wird geladen …",
-            fr: "Chargement…", tr: "Yükleniyor…", tw: "載入中…", ko: "불러오는 중…", uk: "Завантаження…"
-        )
+        tr!("desktop_widgets.loading_3")
     }
 }
 

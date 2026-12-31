@@ -39,7 +39,7 @@ fn slots_track_bars_and_reset_when_explorer_restarts() {
     assert!(s.manages_hwnd(1));
     assert!(s.manages_monitor(m2));
 
-    // Invalidation clears cached position so ABN_POSCHANGED or drift repair re-sends ABM_SETPOS.
+    // Invalidation clears cached position so drift repair re-sends ABM_SETPOS when a strip is actually lost.
     s.invalidate_pos(1);
     assert!(s.has(1));
     assert_eq!(s.last_pos(1), None);

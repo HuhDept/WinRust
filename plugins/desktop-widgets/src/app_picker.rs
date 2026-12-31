@@ -8,7 +8,7 @@ use windows_sys::Win32::Graphics::Gdi::{COLOR_WINDOW, DEFAULT_GUI_FONT, GetStock
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
-use winrust_common::t;
+use winrust_common::tr;
 use crate::providers::{apps, apps_view, lock};
 
 const ID_ADD: i32 = 1;
@@ -131,38 +131,8 @@ unsafe extern "system" fn picker_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
                 let s_static = 0u32;
                 let s_edit = WS_CHILD | WS_VISIBLE | WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32;
                 let s_list = WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | WS_TABSTOP | LBS_NOTIFY as u32 | LBS_NOINTEGRALHEIGHT as u32;
-                let search_label = t!(
-                    "Поиск:",
-                    "Search:",
-                    ar: "بحث:",
-                    cs: "Hledat:",
-                    ja: "検索:",
-                    pt: "Pesquisar:",
-                    zh: "搜索：",
-                    es: "Buscar:",
-                    de: "Suchen:",
-                    fr: "Rechercher :",
-                    tr: "Ara:",
-                    tw: "搜尋：",
-                    ko: "검색:",
-                    uk: "Пошук:"
-                );
-                let cancel_text = t!(
-                    "Отмена",
-                    "Cancel",
-                    ar: "إلغاء",
-                    cs: "Zrušit",
-                    ja: "キャンセル",
-                    pt: "Cancelar",
-                    zh: "取消",
-                    es: "Cancelar",
-                    de: "Abbrechen",
-                    fr: "Annuler",
-                    tr: "İptal",
-                    tw: "取消",
-                    ko: "취소",
-                    uk: "Скасувати"
-                );
+                let search_label = tr!("desktop_widgets.search");
+                let cancel_text = tr!("desktop_widgets.cancel");
                 add_control(hwnd, "STATIC", search_label, s_static, ID_SEARCH_LABEL, font);
                 let search = add_control(hwnd, "EDIT", "", s_edit, ID_SEARCH, font);
                 add_control(hwnd, "LISTBOX", "", s_list, ID_LIST, font);
@@ -236,22 +206,7 @@ pub fn open(owner: HWND) {
             ..std::mem::zeroed()
         };
         RegisterClassExW(&wc);
-        let title = wide(t!(
-            "Добавить приложение",
-            "Add app",
-            ar: "إضافة تطبيق",
-            cs: "Přidat aplikaci",
-            ja: "アプリを追加",
-            pt: "Adicionar app",
-            zh: "添加应用",
-            es: "Añadir app",
-            de: "App hinzufügen",
-            fr: "Ajouter une app",
-            tr: "Uygulama ekle",
-            tw: "新增應用程式",
-            ko: "앱 추가",
-            uk: "Додати програму"
-        ));
+        let title = wide(tr!("desktop_widgets.add_app"));
         let p = winrust_common::place::centered(380, 480);
         let hwnd = CreateWindowExW(0, class.as_ptr(), title.as_ptr(), WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, p.x, p.y, p.w, p.h, owner, null_mut(), hinst, null());
         if !hwnd.is_null() {

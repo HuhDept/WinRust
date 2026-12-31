@@ -109,41 +109,41 @@ pub(crate) fn rows() -> Vec<Row> {
     if cfg.widgets.iter().any(|w| w.on) {
         ensure_running();
     }
-    let mut rows = vec![Row::Header(t!("Виджеты рабочего стола", "Desktop widgets", ja: "デスクトップ ウィジェット", pt: "Widgets da área de trabalho", zh: "桌面小组件", es: "Widgets de escritorio", de: "Desktop-Widgets", fr: "Widgets du bureau", tr: "Masaüstü araçları", tw: "桌面小工具", ko: "데스크톱 위젯", uk: "Віджети робочого стола").into())];
+    let mut rows = vec![Row::Header(tr!("rust_settings.widget_desktop_widgets").into())];
     if exe().is_none() {
-        rows.push(Row::Info(t!("Компонент", "Component", ja: "コンポーネント", pt: "Componente", zh: "组件", es: "Componente", de: "Komponente", fr: "Composant", tr: "Bileşen", tw: "元件", ko: "구성 요소", uk: "Компонент").into(), t!("не установлен", "not installed", ja: "未インストール", pt: "não instalado", zh: "未安装", es: "no instalado", de: "nicht installiert", fr: "non installé", tr: "yüklü değil", tw: "未安裝", ko: "설치되지 않음", uk: "не встановлено").into()));
+        rows.push(Row::Info(tr!("rust_settings.widget_component").into(), tr!("rust_settings.widget_not_installed").into()));
     }
     let (ons, sizes) = (on_fns(), size_fns());
     for (i, kind) in ALL.into_iter().enumerate() {
         rows.push(Row::Header(kind.title().into()));
-        rows.push(Row::Switch(t!("Показывать", "Show", ja: "表示", pt: "Mostrar", zh: "显示", es: "Mostrar", de: "Anzeigen", fr: "Afficher", tr: "Göster", tw: "顯示", ko: "표시", uk: "Показувати").into(), ons[i], Op::WidgetOn(kind)));
-        rows.push(Row::Cycle(t!("Размер", "Size", ja: "サイズ", pt: "Tamanho", zh: "大小", es: "Tamaño", de: "Größe", fr: "Taille", tr: "Boyut", tw: "大小", ko: "크기", uk: "Розмір").into(), sizes[i], Op::WidgetSize(kind)));
+        rows.push(Row::Switch(tr!("rust_settings.widget_show").into(), ons[i], Op::WidgetOn(kind)));
+        rows.push(Row::Cycle(tr!("rust_settings.widget_size").into(), sizes[i], Op::WidgetSize(kind)));
         match kind {
             Kind::Weather => {
-                rows.push(Row::Cycle(t!("Местоположение", "Location", ja: "場所", pt: "Localização", zh: "位置", es: "Ubicación", de: "Ort", fr: "Lieu", tr: "Konum", tw: "地點", ko: "위치", uk: "Розташування").into(), location_text, Op::WidgetLoc));
-                rows.push(Row::Cycle(t!("Температура", "Temperature", ja: "温度", pt: "Temperatura", zh: "温度", es: "Temperatura", de: "Temperatur", fr: "Température", tr: "Sıcaklık", tw: "溫度", ko: "온도", uk: "Температура").into(), units_text, Op::WidgetUnits));
+                rows.push(Row::Cycle(tr!("rust_settings.widget_location").into(), location_text, Op::WidgetLoc));
+                rows.push(Row::Cycle(tr!("rust_settings.widget_temperature").into(), units_text, Op::WidgetUnits));
             }
-            Kind::Clock => rows.push(Row::Switch(t!("24-часовой формат", "24-hour clock", ja: "24 時間制", pt: "Relógio de 24 horas", zh: "24 小时制", es: "Reloj de 24 horas", de: "24-Stunden-Uhr", fr: "Horloge 24 h", tr: "24 saatlik saat", tw: "24 小時制", ko: "24시간제", uk: "24-годинний формат").into(), crate::widgets_extra::clock_24h_on, Op::WidgetClock24)),
-            Kind::Focus => rows.push(Row::Cycle(t!("Режим таймера", "Timer mode", ja: "タイマー モード", pt: "Modo do temporizador", zh: "计时器模式", es: "Modo del temporizador", de: "Timer-Modus", fr: "Mode du minuteur", tr: "Zamanlayıcı modu", tw: "計時器模式", ko: "타이머 모드", uk: "Режим таймера").into(), focus_mode_text, Op::WidgetFocusMode)),
+            Kind::Clock => rows.push(Row::Switch(tr!("rust_settings.widget_k_24_hour_clock").into(), crate::widgets_extra::clock_24h_on, Op::WidgetClock24)),
+            Kind::Focus => rows.push(Row::Cycle(tr!("rust_settings.widget_timer_mode").into(), focus_mode_text, Op::WidgetFocusMode)),
             Kind::Calendar => {
-                rows.push(Row::Switch(t!("Дата хиджры", "Hijri date", ar: "تاريخ هجري", cs: "Hidžra datum", ja: "ヒジュラ暦の日付", pt: "Data hijri", zh: "伊斯兰历日期", es: "Fecha hijri", de: "Hidschra-Datum", fr: "Date hégirienne", tr: "Hicri tarih", tw: "伊斯蘭曆日期", ko: "히즈리 날짜", uk: "Дата хіджри").into(), crate::widgets_extra::calendar_hijri_on, Op::WidgetHijri));
-                rows.push(Row::Switch(t!("Показывать номера недель", "Show week numbers", ar: "إظهار أرقام الأسابيع", cs: "Zobrazit čísla týdnů", ja: "週番号を表示", pt: "Mostrar números da semana", zh: "显示周数", es: "Mostrar números de semana", de: "Kalenderwochen anzeigen", fr: "Afficher les numéros de semaine", tr: "Hafta numaralarını göster", tw: "顯示週數", ko: "주 번호 표시", uk: "Показувати номери тижнів").into(), crate::widgets_extra::calendar_week_numbers_on, Op::WidgetWeekNumbers));
+                rows.push(Row::Switch(tr!("rust_settings.widget_hijri_date").into(), crate::widgets_extra::calendar_hijri_on, Op::WidgetHijri));
+                rows.push(Row::Switch(tr!("rust_settings.widget_show_week_numbers").into(), crate::widgets_extra::calendar_week_numbers_on, Op::WidgetWeekNumbers));
             }
-            Kind::ScreenTime => rows.push(Row::Switch(t!("Учёт экранного времени (необязательно, только локально)", "Track screen time (opt-in, local only)", ja: "スクリーン タイムを記録 (任意・ローカルのみ)", pt: "Registrar tempo de tela (opcional, só local)", zh: "记录屏幕使用时间（可选，仅本地）", es: "Registrar tiempo de pantalla (opcional, solo local)", de: "Bildschirmzeit erfassen (optional, nur lokal)", fr: "Suivre le temps d’écran (optionnel, local uniquement)", tr: "Ekran süresini izle (isteğe bağlı, yalnızca yerel)", tw: "記錄螢幕使用時間（選用，僅本機）", ko: "화면 사용 시간 기록(선택, 로컬 전용)", uk: "Облік екранного часу (необов’язково, лише локально)").into(), screen_time_on, Op::WidgetScreenTime)),
+            Kind::ScreenTime => rows.push(Row::Switch(tr!("rust_settings.widget_track_screen_time_opt_in_local_only").into(), screen_time_on, Op::WidgetScreenTime)),
             Kind::GitHub => {
-                rows.push(Row::Switch(t!("Показывать активность GitHub (необязательно)", "Show GitHub activity (opt-in)", ja: "GitHub のアクティビティを表示 (任意)", pt: "Mostrar atividade do GitHub (opcional)", zh: "显示 GitHub 动态（可选）", es: "Mostrar actividad de GitHub (opcional)", de: "GitHub-Aktivität anzeigen (optional)", fr: "Afficher l’activité GitHub (optionnel)", tr: "GitHub etkinliğini göster (isteğe bağlı)", tw: "顯示 GitHub 活動（選用）", ko: "GitHub 활동 표시(선택)", uk: "Показувати активність GitHub (необов’язково)").into(), github_on, Op::WidgetGithub));
-                rows.push(Row::Cycle(t!("Пользователь GitHub", "GitHub username", ja: "GitHub ユーザー名", pt: "Usuário do GitHub", zh: "GitHub 用户名", es: "Usuario de GitHub", de: "GitHub-Benutzername", fr: "Nom d’utilisateur GitHub", tr: "GitHub kullanıcı adı", tw: "GitHub 使用者名稱", ko: "GitHub 사용자 이름", uk: "Користувач GitHub").into(), github_user_text, Op::WidgetGithubUser));
+                rows.push(Row::Switch(tr!("rust_settings.widget_show_github_activity_opt_in").into(), github_on, Op::WidgetGithub));
+                rows.push(Row::Cycle(tr!("rust_settings.widget_github_username").into(), github_user_text, Op::WidgetGithubUser));
             }
             Kind::Prayer => {
-                rows.push(Row::Cycle(t!("Координаты (широта, долгота)", "Coordinates (latitude, longitude)", ja: "座標 (緯度, 経度)", pt: "Coordenadas (latitude, longitude)", zh: "坐标（纬度，经度）", es: "Coordenadas (latitud, longitud)", de: "Koordinaten (Breite, Länge)", fr: "Coordonnées (latitude, longitude)", tr: "Koordinatlar (enlem, boylam)", tw: "座標（緯度，經度）", ko: "좌표(위도, 경도)", uk: "Координати (широта, довгота)").into(), prayer_coords_text, Op::WidgetPrayerCoords));
-                rows.push(Row::Cycle(t!("Метод расчёта", "Calculation method", ja: "計算方法", pt: "Método de cálculo", zh: "计算方法", es: "Método de cálculo", de: "Berechnungsmethode", fr: "Méthode de calcul", tr: "Hesaplama yöntemi", tw: "計算方法", ko: "계산 방법", uk: "Метод розрахунку").into(), crate::widgets_extra::prayer_method_text, Op::WidgetPrayerMethod));
+                rows.push(Row::Cycle(tr!("rust_settings.widget_coordinates_latitude_longitude").into(), prayer_coords_text, Op::WidgetPrayerCoords));
+                rows.push(Row::Cycle(tr!("rust_settings.widget_calculation_method").into(), crate::widgets_extra::prayer_method_text, Op::WidgetPrayerMethod));
             }
             _ => {}
         }
     }
-    rows.push(Row::Header(t!("Расположение", "Layout", ja: "配置", pt: "Layout", zh: "布局", es: "Diseño", de: "Anordnung", fr: "Disposition", tr: "Yerleşim", tw: "版面配置", ko: "배치", uk: "Розташування").into()));
-    rows.push(Row::Switch(t!("Подписи виджетов", "Widget labels", ja: "ウィジェットのラベル", pt: "Rótulos dos widgets", zh: "小组件标签", es: "Etiquetas de widgets", de: "Widget-Beschriftungen", fr: "Étiquettes des widgets", tr: "Araç etiketleri", tw: "小工具標籤", ko: "위젯 라벨", uk: "Підписи віджетів").into(), crate::widgets_extra::labels_on, Op::WidgetLabels));
-    rows.push(Row::Item(t!("Сбросить раскладку виджетов", "Reset widget layout", ja: "ウィジェットの配置をリセット", pt: "Redefinir layout dos widgets", zh: "重置小组件布局", es: "Restablecer diseño de widgets", de: "Widget-Anordnung zurücksetzen", fr: "Réinitialiser la disposition des widgets", tr: "Araç yerleşimini sıfırla", tw: "重設小工具版面配置", ko: "위젯 배치 초기화", uk: "Скинути розташування віджетів").into(), t!("по умолчанию", "default", ja: "既定", pt: "padrão", zh: "默认", es: "predeterminado", de: "Standard", fr: "par défaut", tr: "varsayılan", tw: "預設", ko: "기본값", uk: "за замовчуванням").into(), Cmd::WidgetsReset));
+    rows.push(Row::Header(tr!("rust_settings.widget_layout").into()));
+    rows.push(Row::Switch(tr!("rust_settings.widget_widget_labels").into(), crate::widgets_extra::labels_on, Op::WidgetLabels));
+    rows.push(Row::Item(tr!("rust_settings.widget_reset_widget_layout").into(), tr!("rust_settings.widget_default").into(), Cmd::WidgetsReset));
     rows
 }
 
@@ -185,7 +185,7 @@ pub(crate) fn set_location(text: &str) -> Result<(), String> {
     let v: String = text.chars().filter(|c| !c.is_control()).collect();
     let v = v.trim();
     if v.is_empty() || v.chars().count() > 80 {
-        return Err(t!("Местоположение: от 1 до 80 символов", "Location: 1 to 80 characters", ja: "場所: 1 ～ 80 文字", pt: "Localização: de 1 a 80 caracteres", zh: "位置：1 到 80 个字符", es: "Ubicación: de 1 a 80 caracteres", de: "Ort: 1 bis 80 Zeichen", fr: "Lieu : 1 à 80 caractères", tr: "Konum: 1-80 karakter", tw: "地點：1 至 80 個字元", ko: "위치: 1~80자", uk: "Місце: від 1 до 80 символів").into());
+        return Err(tr!("rust_settings.widget_location_1_to_80_characters").into());
     }
     let mut c = widgets::load();
     if c.weather_location != v {
@@ -220,7 +220,7 @@ fn github_on() -> Option<bool> { Some(cached().github_enabled) }
 
 fn github_user_text() -> String {
     let u = cached().github_user;
-    if u.is_empty() { t!("не задан", "not set", ja: "未設定", pt: "não definido", zh: "未设置", es: "no definido", de: "nicht festgelegt", fr: "non défini", tr: "ayarlanmadı", tw: "未設定", ko: "설정 안 됨", uk: "не задано").to_string() } else { u }
+    if u.is_empty() { tr!("rust_settings.widget_not_set").to_string() } else { u }
 }
 
 fn prayer_coords_text() -> String { let c = cached(); format!("{:.4}, {:.4}", c.prayer_lat_e4 as f64 / 10_000.0, c.prayer_lon_e4 as f64 / 10_000.0) }
@@ -241,7 +241,7 @@ pub(crate) fn toggle_github() -> Result<(), String> {
 pub(crate) fn set_github_user(text: &str) -> Result<(), String> {
     let v = text.trim();
     if !v.is_empty() && (v.len() > 39 || !v.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')) {
-        return Err(t!("Имя пользователя GitHub: латиница, цифры и дефис (до 39)", "GitHub username: letters, digits and hyphen (up to 39)", ja: "GitHub ユーザー名: 英数字とハイフン (39 文字まで)", pt: "Usuário do GitHub: letras, dígitos e hífen (até 39)", zh: "GitHub 用户名：字母、数字和连字符（最多 39 个）", es: "Usuario de GitHub: letras, dígitos y guion (hasta 39)", de: "GitHub-Benutzername: Buchstaben, Ziffern und Bindestrich (bis 39)", fr: "Nom d’utilisateur GitHub : lettres, chiffres et tiret (39 max.)", tr: "GitHub kullanıcı adı: harf, rakam ve tire (en fazla 39)", tw: "GitHub 使用者名稱：字母、數字與連字號（最多 39 個）", ko: "GitHub 사용자 이름: 영문, 숫자, 하이픈(최대 39자)", uk: "Користувач GitHub: латиниця, цифри та дефіс (до 39)").into());
+        return Err(tr!("rust_settings.widget_github_username_letters_digits_and_hyphen_up_to_39").into());
     }
     let mut c = widgets::load();
     if c.github_user != v {
@@ -257,7 +257,7 @@ pub(crate) fn set_prayer_coords(text: &str) -> Result<(), String> {
     let parsed = if parts.len() == 2 { Some((parts[0].parse::<f64>(), parts[1].parse::<f64>())) } else { None };
     let (lat, lon) = match parsed {
         Some((Ok(a), Ok(b))) if (-90.0..=90.0).contains(&a) && (-180.0..=180.0).contains(&b) => (a, b),
-        _ => return Err(t!("Координаты: широта −90…90, долгота −180…180 через запятую", "Coordinates: latitude −90…90, longitude −180…180, comma separated", ja: "座標: 緯度 −90…90、経度 −180…180 をカンマ区切りで", pt: "Coordenadas: latitude −90…90, longitude −180…180 separadas por vírgula", zh: "坐标：纬度 −90…90，经度 −180…180，用逗号分隔", es: "Coordenadas: latitud −90…90, longitud −180…180 separadas por coma", de: "Koordinaten: Breite −90…90, Länge −180…180 mit Komma", fr: "Coordonnées : latitude −90…90, longitude −180…180 séparées par une virgule", tr: "Koordinatlar: enlem −90…90, boylam −180…180 virgülle", tw: "座標：緯度 −90…90，經度 −180…180，以逗號分隔", ko: "좌표: 위도 −90…90, 경도 −180…180을 쉼표로 구분", uk: "Координати: широта −90…90, довгота −180…180 через кому").into()),
+        _ => return Err(tr!("rust_settings.widget_coordinates_latitude_90_90_longitude_180_180").into()),
     };
     let (la, lo) = ((lat * 10_000.0).round() as i32, (lon * 10_000.0).round() as i32);
     let mut c = widgets::load();

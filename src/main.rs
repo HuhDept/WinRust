@@ -66,7 +66,7 @@ const fn rgb(r: u8, g: u8, b: u8) -> u32 {
 struct Tr(&'static str, &'static str, &'static str, &'static str, &'static str);
 impl Tr {
     fn get(&self) -> &'static str {
-        i18n::tables::extra(self.1, t!(self.0, self.1, ja: self.2, pt: self.3, zh: self.4))
+        i18n::tables::pick(self.0, self.1, self.2, self.3, self.4)
     }
 }
 
@@ -189,7 +189,7 @@ const PLUGINS: &[Plugin] = &[
         title: Tr("Виджеты рабочего стола", "Desktop widgets", "デスクトップ ウィジェット", "Widgets da área de trabalho", "桌面小组件"),
         group: APPS,
         desc: Tr("Лёгкие виджеты на рабочем столе: часы, погода, система, диск, батарея, медиа и календарь. Настраиваются в «Параметрах».", "Light desktop widgets: clock, weather, system, storage, battery, media and calendar. Configured in Settings.", "軽量なデスクトップ ウィジェット: 時計、天気、システム、ストレージ、バッテリー、メディア、カレンダー。「設定」で調整できます。", "Widgets leves na área de trabalho: relógio, clima, sistema, armazenamento, bateria, mídia e calendário. Configurados nas Configurações.", "轻量桌面小组件：时钟、天气、系统、磁盘、电池、媒体和日历。在“设置”中配置。"),
-        warn: Tr("Ничего системного не меняется: файл в Program Files, ярлык в меню Пуск и автозапуск виджетов при входе в систему. Настройки хранятся в %ProgramData%\\WinRust\\widgets.txt.", "Nothing in the system changes: a file in Program Files, a Start menu shortcut and widgets starting at sign-in. Settings live in %ProgramData%\\WinRust\\widgets.txt.", "システムは何も変更されません: Program Files 内のファイル、スタート メニューのショートカット、サインイン時のウィジェット自動起動のみです。設定は %ProgramData%\\WinRust\\widgets.txt に保存されます。", "Nada no sistema muda: um arquivo em Arquivos de Programas, um atalho no menu Iniciar e os widgets iniciando ao entrar. As configurações ficam em %ProgramData%\\WinRust\\widgets.txt.", "不更改系统设置：仅在 Program Files 中放置文件、在开始菜单添加快捷方式，并在登录时启动小组件。设置保存在 %ProgramData%\\WinRust\\widgets.txt。"),
+        warn: Tr(r"Ничего системного не меняется: файл в Program Files, ярлык в меню Пуск и автозапуск виджетов при входе в систему. Настройки хранятся в %ProgramData%\WinRust\widgets.txt.", r"Nothing in the system changes: a file in Program Files, a Start menu shortcut and widgets starting at sign-in. Settings live in %ProgramData%\WinRust\widgets.txt.", r"システムは何も変更されません: Program Files 内のファイル、スタート メニューのショートカット、サインイン時のウィジェット自動起動のみです。設定は %ProgramData%\WinRust\widgets.txt に保存されます。", r"Nada no sistema muda: um arquivo em Arquivos de Programas, um atalho no menu Iniciar e os widgets iniciando ao entrar. As configurações ficam em %ProgramData%\WinRust\widgets.txt.", r"不更改系统设置：仅在 Program Files 中放置文件、在开始菜单添加快捷方式，并在登录时启动小组件。设置保存在 %ProgramData%\WinRust\widgets.txt。"),
         installed: || wd_dir().join("desktop-widgets.exe").is_file(),
         actions: Some((wd_install, wd_uninstall)),
         settings: false,

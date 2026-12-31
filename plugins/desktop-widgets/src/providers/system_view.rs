@@ -2,7 +2,7 @@
 
 use windows_sys::Win32::Graphics::GdiPlus::GpGraphics;
 use winrust_common::widgets::Size;
-use winrust_common::t;
+use winrust_common::tr;
 use super::sysinfo::{self, fmt_size, pct, Sys};
 use crate::chrome;
 use crate::gfx;
@@ -39,11 +39,11 @@ fn fmt_bps(v: f32) -> String {
 }
 
 fn net_word() -> &'static str {
-    t!("Сеть", "Net", ja: "ネット", pt: "Rede", zh: "网络", es: "Red", de: "Netz", fr: "Réseau", tr: "Ağ", tw: "網路", ko: "네트워크", uk: "Мережа")
+    tr!("desktop_widgets.net")
 }
 
 fn disk_word() -> &'static str {
-    t!("Диск", "Disk", ja: "ディスク", pt: "Disco", zh: "磁盘", es: "Disco", de: "Disk", fr: "Disque", tr: "Disk", tw: "磁碟", ko: "디스크", uk: "Диск")
+    tr!("desktop_widgets.disk")
 }
 
 fn sparkline(g: *mut GpGraphics, ui: &Ui, hist: &[f32], x: f32, y: f32, w: f32, h: f32) {
@@ -144,7 +144,7 @@ fn draw_tall(g: *mut GpGraphics, ui: &Ui, s: &Sys, t: &mut Texts) {
 
 pub fn draw(g: *mut GpGraphics, ui: &Ui, t: &mut Texts) {
     let Some(s) = sysinfo::snapshot() else {
-        let sub = t!("Загрузка…", "Loading…", ja: "読み込み中…", pt: "Carregando…", zh: "正在加载…", es: "Cargando…", de: "Wird geladen …", fr: "Chargement…", tr: "Yükleniyor…", tw: "載入中…", ko: "불러오는 중…", uk: "Завантаження…");
+        let sub = tr!("desktop_widgets.loading_2");
         let cy = if ui.size == Size::Tall { 138.0 } else { 66.0 };
         unsafe { chrome::draw_empty_state(g, ui, t, cy, icons::code, ui.kind.title(), sub, None) };
         return;

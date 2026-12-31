@@ -71,20 +71,20 @@ impl Kind {
     /// Name shown in the settings list and window captions.
     pub fn title(self) -> &'static str {
         match self {
-            Kind::Clock => crate::t!("Часы", "Clock", ja: "時計", pt: "Relógio", zh: "时钟", es: "Reloj", de: "Uhr", fr: "Horloge", tr: "Saat", tw: "時鐘", ko: "시계", uk: "Годинник"),
-            Kind::Weather => crate::t!("Погода", "Weather", ja: "天気", pt: "Clima", zh: "天气", es: "Tiempo", de: "Wetter", fr: "Météo", tr: "Hava durumu", tw: "天氣", ko: "날씨", uk: "Погода"),
-            Kind::System => crate::t!("Система", "System", ja: "システム", pt: "Sistema", zh: "系统", es: "Sistema", de: "System", fr: "Système", tr: "Sistem", tw: "系統", ko: "시스템", uk: "Система"),
-            Kind::Storage => crate::t!("Диск", "Storage", ja: "ストレージ", pt: "Armazenamento", zh: "存储", es: "Almacenamiento", de: "Speicher", fr: "Stockage", tr: "Depolama", tw: "儲存空間", ko: "저장소", uk: "Диск"),
-            Kind::Battery => crate::t!("Батарея", "Battery", ja: "バッテリー", pt: "Bateria", zh: "电池", es: "Batería", de: "Akku", fr: "Batterie", tr: "Pil", tw: "電池", ko: "배터리", uk: "Батарея"),
-            Kind::Media => crate::t!("Медиа", "Media", ja: "メディア", pt: "Mídia", zh: "媒体", es: "Multimedia", de: "Medien", fr: "Médias", tr: "Medya", tw: "媒體", ko: "미디어", uk: "Медіа"),
-            Kind::Calendar => crate::t!("Календарь", "Calendar", ja: "カレンダー", pt: "Calendário", zh: "日历", es: "Calendario", de: "Kalender", fr: "Calendrier", tr: "Takvim", tw: "行事曆", ko: "달력", uk: "Календар"),
-            Kind::Focus => crate::t!("Фокус", "Focus", ja: "フォーカス", pt: "Foco", zh: "专注", es: "Enfoque", de: "Fokus", fr: "Concentration", tr: "Odak", tw: "專注", ko: "집중", uk: "Фокус"),
-            Kind::Notes => crate::t!("Заметки", "Notes", ja: "メモ", pt: "Notas", zh: "笔记", es: "Notas", de: "Notizen", fr: "Notes", tr: "Notlar", tw: "筆記", ko: "메모", uk: "Нотатки"),
-            Kind::Apps => crate::t!("Приложения", "Apps", ja: "アプリ", pt: "Apps", zh: "应用", es: "Apps", de: "Apps", fr: "Applications", tr: "Uygulamalar", tw: "應用程式", ko: "앱", uk: "Програми"),
-            Kind::ScreenTime => crate::t!("Экранное время", "Screen time", ja: "スクリーン タイム", pt: "Tempo de tela", zh: "屏幕使用时间", es: "Tiempo de pantalla", de: "Bildschirmzeit", fr: "Temps d’écran", tr: "Ekran süresi", tw: "螢幕使用時間", ko: "화면 사용 시간", uk: "Екранний час"),
-            Kind::Cleanup => crate::t!("Очистка", "Cleanup", ja: "クリーンアップ", pt: "Limpeza", zh: "清理", es: "Limpieza", de: "Bereinigung", fr: "Nettoyage", tr: "Temizlik", tw: "清理", ko: "정리", uk: "Очищення"),
+            Kind::Clock => crate::tr!("common_lib.widget_clock"),
+            Kind::Weather => crate::tr!("common_lib.widget_weather"),
+            Kind::System => crate::tr!("common_lib.widget_system"),
+            Kind::Storage => crate::tr!("common_lib.widget_storage"),
+            Kind::Battery => crate::tr!("common_lib.widget_battery"),
+            Kind::Media => crate::tr!("common_lib.widget_media"),
+            Kind::Calendar => crate::tr!("common_lib.widget_calendar"),
+            Kind::Focus => crate::tr!("common_lib.widget_focus"),
+            Kind::Notes => crate::tr!("common_lib.widget_notes"),
+            Kind::Apps => crate::tr!("common_lib.widget_apps"),
+            Kind::ScreenTime => crate::tr!("common_lib.widget_screen_time"),
+            Kind::Cleanup => crate::tr!("common_lib.widget_cleanup"),
             Kind::GitHub => "GitHub",
-            Kind::Prayer => crate::t!("Намаз", "Prayer times", ja: "礼拝時刻", pt: "Horários de oração", zh: "礼拜时间", es: "Horarios de oración", de: "Gebetszeiten", fr: "Heures de prière", tr: "Namaz vakitleri", tw: "禮拜時間", ko: "예배 시간", uk: "Час намазу"),
+            Kind::Prayer => crate::tr!("common_lib.widget_prayer_times"),
         }
     }
 }

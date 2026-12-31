@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::ptr::null;
 use windows_sys::Win32::Foundation::{HWND, POINT};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
-use winrust_common::t;
+use winrust_common::tr;
 use winrust_common::widgets::{Cfg, Kind, State, SIZES};
 use crate::providers::{apps, cleanup, focus, github, media, notes, screentime, weather};
 use crate::window;
@@ -22,17 +22,17 @@ unsafe fn kind_items(menu: HMENU, kind: Kind) {
     unsafe {
         match kind {
             Kind::Focus => {
-                item(menu, t!("Сбросить таймер", "Reset timer", tw: "重設計時器"), 110);
-                item(menu, t!("Сменить режим", "Switch mode", tw: "切換模式"), 111);
+                item(menu, tr!("desktop_widgets.reset_timer"), 110);
+                item(menu, tr!("desktop_widgets.switch_mode"), 111);
                 AppendMenuW(menu, MF_SEPARATOR, 0, null());
             }
             Kind::Notes => {
-                item(menu, t!("Редактировать заметки…", "Edit notes…", tw: "編輯筆記…"), 120);
-                item(menu, t!("Убрать выполненные", "Clear completed", tw: "清除已完成"), 121);
+                item(menu, tr!("desktop_widgets.edit_notes"), 120);
+                item(menu, tr!("desktop_widgets.clear_completed"), 121);
                 AppendMenuW(menu, MF_SEPARATOR, 0, null());
             }
             Kind::Apps => {
-                item(menu, t!("Добавить приложение…", "Add app…", tw: "新增應用程式…"), 130);
+                item(menu, tr!("desktop_widgets.add_app_2"), 130);
                 let snap = apps::snapshot();
                 if !snap.entries.is_empty() {
                     let sub = CreatePopupMenu();
@@ -40,18 +40,18 @@ unsafe fn kind_items(menu: HMENU, kind: Kind) {
                         let w = wide(&e.name);
                         AppendMenuW(sub, MF_STRING, 300 + i, w.as_ptr());
                     }
-                    let label = wide(t!("Удалить приложение", "Remove app", tw: "移除應用程式"));
+                    let label = wide(tr!("desktop_widgets.remove_app"));
                     AppendMenuW(menu, MF_POPUP, sub as usize, label.as_ptr());
                 }
                 AppendMenuW(menu, MF_SEPARATOR, 0, null());
             }
             Kind::ScreenTime => {
-                item(menu, t!("Сбросить сегодня", "Reset today", tw: "重設今日"), 140);
+                item(menu, tr!("desktop_widgets.reset_today"), 140);
                 AppendMenuW(menu, MF_SEPARATOR, 0, null());
             }
             Kind::Cleanup => {
-                item(menu, t!("Проверить временные файлы", "Scan temp files", tw: "掃描暫存檔"), 150);
-                item(menu, t!("Очистить временные файлы…", "Clean temp files…", tw: "清理暫存檔…"), 151);
+                item(menu, tr!("desktop_widgets.scan_temp_files"), 150);
+                item(menu, tr!("desktop_widgets.clean_temp_files"), 151);
                 AppendMenuW(menu, MF_SEPARATOR, 0, null());
             }
             _ => {}
@@ -72,10 +72,10 @@ pub fn show(hwnd: HWND, kind: Kind) {
         if kind == Kind::Media {
             let snap = media::snapshot();
             if snap.active {
-                let play = if snap.playing { t!("Пауза", "Pause", tw: "暫停") } else { t!("Воспроизвести", "Play", tw: "播放") };
+                let play = if snap.playing { tr!("desktop_widgets.pause") } else { tr!("desktop_widgets.play") };
                 item(menu, play, 101);
-                item(menu, t!("Предыдущий", "Previous", tw: "上一首"), 102);
-                item(menu, t!("Следующий", "Next", tw: "下一首"), 103);
+                item(menu, tr!("desktop_widgets.previous"), 102);
+                item(menu, tr!("desktop_widgets.next"), 103);
                 AppendMenuW(menu, MF_SEPARATOR, 0, null());
             }
         }
@@ -85,12 +85,12 @@ pub fn show(hwnd: HWND, kind: Kind) {
             let flags = MF_STRING | if *sz == st.size { MF_CHECKED } else { 0 };
             AppendMenuW(sizes, flags, 200 + i, w.as_ptr());
         }
-        let size_label = wide(t!("Размер", "Size", tw: "大小"));
+        let size_label = wide(tr!("desktop_widgets.size"));
         AppendMenuW(menu, MF_POPUP, sizes as usize, size_label.as_ptr());
-        item(menu, t!("Обновить", "Refresh", tw: "重新整理"), 1);
-        item(menu, t!("Скрыть", "Hide", tw: "隱藏"), 2);
+        item(menu, tr!("desktop_widgets.refresh"), 1);
+        item(menu, tr!("desktop_widgets.hide"), 2);
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
-        item(menu, t!("Настроить виджеты…", "Edit Widgets…", tw: "編輯小工具…"), 3);
+        item(menu, tr!("desktop_widgets.edit_widgets"), 3);
         let prev = GetForegroundWindow();
         SetForegroundWindow(hwnd);
         let mut pt: POINT = std::mem::zeroed();

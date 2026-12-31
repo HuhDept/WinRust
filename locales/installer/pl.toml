@@ -378,3 +378,4 @@
 "installer.updating_2" = "Aktualizowanie: {label}  ({} / {total})"
 "installer.demo_complete_nothing_changed_on_disk" = "Demo ukończone ({version}) — nic nie zmieniono na dysku"
 "installer.update_complete" = "Aktualizacja ukończona"
+"installer.already_replaced_by_another_program_left" = "już zastąpione przez inny program, pozostawiono bez zmian"

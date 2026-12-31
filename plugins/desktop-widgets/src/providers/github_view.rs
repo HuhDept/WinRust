@@ -2,7 +2,7 @@
 
 use windows_sys::Win32::Graphics::GdiPlus::GpGraphics;
 use winrust_common::widgets::Size;
-use winrust_common::t;
+use winrust_common::tr;
 use super::github;
 use crate::chrome;
 use crate::gfx;
@@ -15,83 +15,38 @@ fn empty_cy(ui: &Ui) -> f32 {
 }
 
 fn open_settings_label() -> &'static str {
-    t!(
-        "Открыть параметры",
-        "Open Settings",
-        ja: "設定を開く", pt: "Abrir Configurações", zh: "打开设置", es: "Abrir Configuración",
-        de: "Einstellungen öffnen", fr: "Ouvrir les paramètres", tr: "Ayarları aç", tw: "開啟設定", ko: "설정 열기", uk: "Відкрити параметри"
-    )
+    tr!("desktop_widgets.open_settings")
 }
 
 fn disabled_texts() -> (&'static str, &'static str) {
-    let title = t!(
-        "GitHub выключен",
-        "GitHub is off",
-        ja: "GitHub はオフです", pt: "O GitHub está desativado", zh: "GitHub 已关闭", es: "GitHub está desactivado",
-        de: "GitHub ist aus", fr: "GitHub est désactivé", tr: "GitHub kapalı", tw: "GitHub 已關閉", ko: "GitHub가 꺼져 있습니다", uk: "GitHub вимкнено"
-    );
-    let sub = t!(
-        "Включите в «Параметрах» → «Виджеты»",
-        "Turn it on in Settings → Widgets",
-        ja: "「設定」→「ウィジェット」でオンにします", pt: "Ative em Configurações → Widgets", zh: "在“设置”→“小组件”中开启", es: "Actívalo en Configuración → Widgets",
-        de: "In Einstellungen → Widgets einschalten", fr: "Activez-le dans Paramètres → Widgets", tr: "Ayarlar → Araçlar'dan açın", tw: "在「設定」→「小工具」中開啟", ko: "설정 → 위젯에서 켜세요", uk: "Увімкніть у «Параметри» → «Віджети»"
-    );
+    let title = tr!("desktop_widgets.github_is_off");
+    let sub = tr!("desktop_widgets.turn_it_on_in_settings_widgets");
     (title, sub)
 }
 
 fn username_texts() -> (&'static str, &'static str) {
-    let title = t!(
-        "Не указан пользователь",
-        "No username set",
-        ja: "ユーザー名が未設定", pt: "Nome de usuário não definido", zh: "未设置用户名", es: "Sin nombre de usuario",
-        de: "Kein Benutzername", fr: "Aucun nom d’utilisateur", tr: "Kullanıcı adı yok", tw: "尚未設定使用者名稱", ko: "사용자 이름 없음", uk: "Ім’я користувача не вказано"
-    );
-    let sub = t!(
-        "Укажите имя в «Параметрах» → «Виджеты»",
-        "Add your GitHub handle in Settings → Widgets",
-        ja: "「設定」→「ウィジェット」でユーザー名を設定", pt: "Adicione seu usuário em Configurações → Widgets", zh: "请在“设置”→“小组件”中添加用户名", es: "Añade tu usuario en Configuración → Widgets",
-        de: "GitHub-Namen in Einstellungen → Widgets eintragen", fr: "Ajoutez votre identifiant dans Paramètres → Widgets", tr: "GitHub kullanıcı adınızı Ayarlar → Araçlar'a ekleyin", tw: "請在「設定」→「小工具」新增使用者名稱", ko: "설정 → 위젯에서 GitHub 아이디를 추가하세요", uk: "Додайте ім’я користувача у «Параметри» → «Віджети»"
-    );
+    let title = tr!("desktop_widgets.no_username_set");
+    let sub = tr!("desktop_widgets.add_your_github_handle_in_settings_widgets");
     (title, sub)
 }
 
 fn loading_texts() -> (&'static str, &'static str) {
-    let title = t!(
-        "Загрузка…",
-        "Loading…",
-        ja: "読み込み中…", pt: "Carregando…", zh: "正在加载…", es: "Cargando…",
-        de: "Wird geladen …", fr: "Chargement…", tr: "Yükleniyor…", tw: "載入中…", ko: "불러오는 중…", uk: "Завантаження…"
-    );
-    let sub = t!(
-        "Загружаем активность GitHub",
-        "Fetching GitHub activity",
-        ja: "GitHub のアクティビティを取得中", pt: "Buscando atividade do GitHub", zh: "正在获取 GitHub 动态", es: "Cargando actividad de GitHub",
-        de: "GitHub-Aktivität wird geladen", fr: "Chargement de l’activité GitHub", tr: "GitHub etkinliği alınıyor", tw: "正在取得 GitHub 動態", ko: "GitHub 활동을 불러오는 중", uk: "Завантажуємо активність GitHub"
-    );
+    let title = tr!("desktop_widgets.loading");
+    let sub = tr!("desktop_widgets.fetching_github_activity");
     (title, sub)
 }
 
 fn error_texts() -> (&'static str, &'static str) {
-    let title = t!(
-        "Нет данных GitHub",
-        "No GitHub data",
-        ja: "GitHub データがありません", pt: "Sem dados do GitHub", zh: "无 GitHub 数据", es: "Sin datos de GitHub",
-        de: "Keine GitHub-Daten", fr: "Aucune donnée GitHub", tr: "GitHub verisi yok", tw: "沒有 GitHub 資料", ko: "GitHub 데이터 없음", uk: "Немає даних GitHub"
-    );
-    let sub = t!(
-        "Проверьте подключение или имя в «Параметрах»",
-        "Check your connection or username in Settings",
-        ja: "接続とユーザー名を「設定」で確認してください", pt: "Verifique a conexão ou o usuário em Configurações", zh: "请在设置中检查网络连接或用户名", es: "Comprueba la conexión o el usuario en Configuración",
-        de: "Verbindung oder Benutzernamen in Einstellungen prüfen", fr: "Vérifiez la connexion ou l’identifiant dans Paramètres", tr: "Bağlantıyı veya kullanıcı adını Ayarlar'dan kontrol edin", tw: "請在設定中檢查連線或使用者名稱", ko: "설정에서 연결 또는 사용자 이름을 확인하세요", uk: "Перевірте з’єднання або ім’я у «Параметрах»"
-    );
+    let title = tr!("desktop_widgets.no_github_data");
+    let sub = tr!("desktop_widgets.check_your_connection_or_username_in_settings");
     (title, sub)
 }
 
 fn stat_labels() -> [&'static str; 3] {
     [
-        t!("репозитории", "repos", ja: "リポジトリ", pt: "repos", zh: "仓库", es: "repos", de: "Repos", fr: "dépôts", tr: "depo", tw: "儲存庫", ko: "저장소", uk: "репозиторії"),
-        t!("подписчики", "followers", ja: "フォロワー", pt: "seguidores", zh: "粉丝", es: "seguidores", de: "Follower", fr: "abonnés", tr: "takipçi", tw: "追蹤者", ko: "팔로워", uk: "підписники"),
-        t!("подписки", "following", ja: "フォロー中", pt: "seguindo", zh: "关注", es: "siguiendo", de: "Gefolgt", fr: "suivis", tr: "takip", tw: "追蹤中", ko: "팔로잉", uk: "підписки"),
+        tr!("desktop_widgets.repos"),
+        tr!("desktop_widgets.followers"),
+        tr!("desktop_widgets.following"),
     ]
 }
 

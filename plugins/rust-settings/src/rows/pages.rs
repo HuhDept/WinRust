@@ -66,7 +66,7 @@ pub(crate) fn drive_used(free: u64, total: u64) -> String {
 }
 
 pub(crate) fn drive_used_text(used: &str, total: &str) -> String {
-    tf!("{} из {} занято", "{} of {} used", ar: "{} من {} مستخدم", ja: "{1} 中 {0} を使用", pt: "{} de {} usado", zh: "已用 {} / 共 {}", es: "{} de {} en uso", de: "{} von {} belegt", fr: "{} sur {} utilisés", tr: "{} dolu / {} toplam", tw: "已用 {} / 共 {}", uk: "{} із {} зайнято", pl: "zajęte {} z {}", used, total)
+    trf!("rust_settings.of_used", used, total)
 }
 
 /// The Storage section of About: one row per fixed drive with how much of it is used.

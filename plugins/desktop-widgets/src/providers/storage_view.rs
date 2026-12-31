@@ -2,7 +2,7 @@
 
 use windows_sys::Win32::Graphics::GdiPlus::GpGraphics;
 use winrust_common::widgets::Size;
-use winrust_common::{t, tf};
+use winrust_common::{tr, trf};
 use super::sysinfo::{self, fmt_size, pct, Drive};
 use crate::chrome;
 use crate::icons;
@@ -28,38 +28,11 @@ fn used_total(d: &Drive) -> String {
 }
 
 fn free_label(d: &Drive) -> String {
-    tf!(
-        "{} свободно",
-        "{} free",
-        ja: "{} 空き",
-        pt: "{} livre",
-        zh: "{} 可用",
-        es: "{} libre",
-        de: "{} frei",
-        fr: "{} libre",
-        tr: "{} boş",
-        tw: "{} 可用",
-        ko: "{} 여유",
-        uk: "{} вільно",
-        fmt_size(d.free)
-    )
+    trf!("desktop_widgets.free", fmt_size(d.free))
 }
 
 fn no_disks_sub() -> &'static str {
-    t!(
-        "Нет дисков",
-        "No disks",
-        ja: "ディスクがありません",
-        pt: "Sem discos",
-        zh: "没有磁盘",
-        es: "Sin discos",
-        de: "Keine Laufwerke",
-        fr: "Aucun disque",
-        tr: "Disk yok",
-        tw: "沒有磁碟",
-        ko: "디스크 없음",
-        uk: "Немає дисків"
-    )
+    tr!("desktop_widgets.no_disks")
 }
 
 fn free_pill(g: *mut GpGraphics, ui: &Ui, d: &Drive, x: f32, y: f32, w: f32, h: f32, dip: f32, t: &mut Texts) {

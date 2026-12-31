@@ -1,0 +1,12 @@
+# Static table translations (pt)
+"tables.winrust_calculator" = "WinRust Calculadora"
+"tables.winrust_device_manager" = "WinRust Gerenciador de Dispositivos"
+"tables.winrust_disk_management" = "WinRust Gerenciamento de Disco"
+"tables.winrust_event_viewer" = "WinRust Visualizador de Eventos"
+"tables.winrust_notepad" = "WinRust Bloco de Notas"
+"tables.winrust_notifications" = "WinRust Notificações"
+"tables.winrust_player" = "WinRust Reprodutor de Mídia"
+"tables.winrust_registry_editor" = "WinRust Editor do Registro"
+"tables.desktop_widgets" = "Widgets da ?rea de trabalho"
+"tables.light_desktop_widgets_clock_weather_system" = "Widgets leves na ?rea de trabalho: rel?gio, clima, sistema, armazenamento, bateria, m?dia e calend?rio. Configurados nas Configura??es."
+"tables.desktop_widgets_install_note" = "Nada no sistema muda: um arquivo em Arquivos de Programas, um atalho no menu Iniciar e os widgets iniciando ao entrar. As configura??es ficam em %ProgramData%\\WinRust\\widgets.txt."

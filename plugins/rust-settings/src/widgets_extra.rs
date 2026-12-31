@@ -16,9 +16,9 @@ pub(crate) fn units_choices() -> (Vec<String>, Option<usize>) {
 
 fn units_text_other(u: Units) -> String {
     if u == Units::Celsius {
-        t!("°C (Цельсий)", "°C (Celsius)", ja: "°C (摂氏)", pt: "°C (Celsius)", zh: "°C（摄氏）", es: "°C (Celsius)", de: "°C (Celsius)", fr: "°C (Celsius)", tr: "°C (Santigrat)", tw: "°C（攝氏）", ko: "°C(섭씨)", uk: "°C (Цельсій)").to_string()
+        tr!("rust_settings.widget_c_celsius").to_string()
     } else {
-        t!("°F (Фаренгейт)", "°F (Fahrenheit)", ja: "°F (華氏)", pt: "°F (Fahrenheit)", zh: "°F（华氏）", es: "°F (Fahrenheit)", de: "°F (Fahrenheit)", fr: "°F (Fahrenheit)", tr: "°F (Fahrenhayt)", tw: "°F（華氏）", ko: "°F(화씨)", uk: "°F (Фаренгейт)").to_string()
+        tr!("rust_settings.widget_f_fahrenheit").to_string()
     }
 }
 

@@ -4,7 +4,7 @@
 use windows_sys::Win32::Graphics::GdiPlus::GpGraphics;
 use winrust_common::style;
 use winrust_common::widgets::Units;
-use winrust_common::t;
+use winrust_common::tr;
 use super::timefmt;
 use super::weather_art;
 use super::weather_fmt;
@@ -25,7 +25,7 @@ pub fn refresh_hit(x: f32, y: f32) -> bool {
 
 fn day_label(i: usize, weekday: u32, names: &[String; 7]) -> String {
     if i == 0 {
-        return t!("Сегодня", "Today", ja: "今日", pt: "Hoje", zh: "今天", es: "Hoy", de: "Heute", fr: "Aujourd’hui", tr: "Bugün", tw: "今天", ko: "오늘", uk: "Сьогодні").to_string();
+        return tr!("desktop_widgets.today_2").to_string();
     }
     let idx = weekday as usize % 7;
     if names[idx].is_empty() {

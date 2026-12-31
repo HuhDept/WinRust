@@ -19,7 +19,7 @@ function Build([string]$dir, [string[]]$a) {
         if ($LASTEXITCODE) { throw "cargo build failed in $dir" }
     } finally { Pop-Location }
 }
-$built = @(Build $root '--workspace', '--exclude', 'plugin-launcher' # plugins before the launcher
+$built = @(Build $root '--workspace', '--exclude', 'plugin-launcher', '--features', 'winrust-common/ed25519-dalek' # plugins before the launcher; unify ed25519-dalek so plugin-launcher reuses winrust-common
     Build "$root\plugins\rust-search" @()) # separate workspace (panic = unwind)
 # Validate every expected executable against this build before changing the payload.
 $payload = foreach ($l in Get-Content "$root\payload.txt") {

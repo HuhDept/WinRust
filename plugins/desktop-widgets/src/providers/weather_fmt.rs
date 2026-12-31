@@ -2,7 +2,7 @@
 
 use windows_sys::Win32::Foundation::SYSTEMTIME;
 use winrust_common::widgets::Units;
-use winrust_common::t;
+use winrust_common::tr;
 use super::timefmt;
 use super::weather_parse::{convert, ClockTime, DayForecast, Now};
 
@@ -39,18 +39,18 @@ pub fn city_name(place: &str) -> String {
 
 pub fn desc(code: u8) -> &'static str {
     match code {
-        0 => t!("Ясно", "Clear", tw: "晴朗"),
-        1 => t!("Почти ясно", "Mostly clear", tw: "大致晴朗"),
-        2 => t!("Переменная облачность", "Partly cloudy", tw: "局部多雲"),
-        3 => t!("Пасмурно", "Overcast", tw: "陰天"),
-        45 | 48 => t!("Туман", "Fog", tw: "有霧"),
-        51..=57 => t!("Морось", "Drizzle", tw: "毛毛雨"),
-        61..=67 => t!("Дождь", "Rain", tw: "雨"),
-        71..=77 => t!("Снег", "Snow", tw: "雪"),
-        80..=82 => t!("Ливни", "Showers", tw: "陣雨"),
-        85 | 86 => t!("Снегопад", "Snow showers", tw: "陣雪"),
-        95..=99 => t!("Гроза", "Thunderstorm", tw: "雷雨"),
-        _ => t!("Облачно", "Cloudy", tw: "多雲"),
+        0 => tr!("desktop_widgets.clear"),
+        1 => tr!("desktop_widgets.mostly_clear"),
+        2 => tr!("desktop_widgets.partly_cloudy"),
+        3 => tr!("desktop_widgets.overcast"),
+        45 | 48 => tr!("desktop_widgets.fog"),
+        51..=57 => tr!("desktop_widgets.drizzle"),
+        61..=67 => tr!("desktop_widgets.rain"),
+        71..=77 => tr!("desktop_widgets.snow"),
+        80..=82 => tr!("desktop_widgets.showers"),
+        85 | 86 => tr!("desktop_widgets.snow_showers"),
+        95..=99 => tr!("desktop_widgets.thunderstorm"),
+        _ => tr!("desktop_widgets.cloudy"),
     }
 }
 
@@ -65,35 +65,35 @@ pub fn temp_unit(c: f64, units: Units) -> String {
 }
 
 pub fn feels_word() -> &'static str {
-    t!("Ощущается", "Feels", ja: "体感", pt: "Sensação", zh: "体感", es: "Sensación", de: "Gefühlt", fr: "Ressenti", tr: "Hissedilen", tw: "體感", ko: "체감", uk: "Відчувається")
+    tr!("desktop_widgets.feels")
 }
 
 fn updated_word() -> &'static str {
-    t!("Обновлено", "Updated", ja: "更新", pt: "Atualizado", zh: "已更新", es: "Actualizado", de: "Aktualisiert", fr: "Mis à jour", tr: "Güncellendi", tw: "已更新", ko: "업데이트됨", uk: "Оновлено")
+    tr!("desktop_widgets.updated")
 }
 
 fn offline_word() -> &'static str {
-    t!("Офлайн", "Offline", ja: "オフライン", pt: "Offline", zh: "离线", es: "Sin conexión", de: "Offline", fr: "Hors ligne", tr: "Çevrimdışı", tw: "離線", ko: "오프라인", uk: "Офлайн")
+    tr!("desktop_widgets.offline")
 }
 
 fn hum_word() -> &'static str {
-    t!("Влажн.", "Hum", ja: "湿度", pt: "Umid.", zh: "湿度", es: "Humed.", de: "Feuchte", fr: "Hum.", tr: "Nem", tw: "濕度", ko: "습도", uk: "Волог.")
+    tr!("desktop_widgets.hum")
 }
 
 fn wind_word() -> &'static str {
-    t!("Ветер", "Wind", ja: "風", pt: "Vento", zh: "风", es: "Viento", de: "Wind", fr: "Vent", tr: "Rüzgar", tw: "風", ko: "바람", uk: "Вітер")
+    tr!("desktop_widgets.wind")
 }
 
 fn uv_word() -> &'static str {
-    t!("УФ", "UV", ja: "UV", pt: "UV", zh: "UV", es: "UV", de: "UV", fr: "UV", tr: "UV", tw: "UV", ko: "UV", uk: "УФ")
+    tr!("desktop_widgets.uv")
 }
 
 fn rain_word() -> &'static str {
-    t!("Дождь", "Rain", ja: "雨", pt: "Chuva", zh: "降雨", es: "Lluvia", de: "Regen", fr: "Pluie", tr: "Yağmur", tw: "雨", ko: "비", uk: "Дощ")
+    tr!("desktop_widgets.rain_2")
 }
 
 fn sun_word() -> &'static str {
-    t!("Солнце", "Sun", ja: "太陽", pt: "Sol", zh: "太阳", es: "Sol", de: "Sonne", fr: "Soleil", tr: "Güneş", tw: "太陽", ko: "해", uk: "Сонце")
+    tr!("desktop_widgets.sun")
 }
 
 /// A SYSTEMTIME with just enough date for Windows' time formatter.

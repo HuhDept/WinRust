@@ -4,7 +4,7 @@ use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_MENU};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
-use winrust_common::tf;
+use winrust_common::trf;
 use winrust_common::widgets::Kind;
 use crate::geom;
 use crate::monitors;
@@ -59,40 +59,12 @@ pub fn confirm_clean(hwnd: HWND) {
         return;
     }
     if snap.files == 0 {
-        let msg = wide(winrust_common::t!(
-            "В папке Temp нет подходящих файлов старше часа.",
-            "There are no eligible temp files older than an hour.",
-            ja: "1 時間以上前の一時ファイルはありません。",
-            pt: "Não há arquivos temporários com mais de uma hora.",
-            zh: "没有超过一小时的临时文件。",
-            es: "No hay archivos temporales de más de una hora.",
-            de: "Keine Temp-Dateien älter als eine Stunde.",
-            fr: "Aucun fichier temporaire de plus d’une heure.",
-            tr: "Bir saatten eski geçici dosya yok.",
-            tw: "沒有超過一小時的暫存檔案。",
-            ko: "1시간 이상 된 임시 파일이 없습니다.",
-            uk: "Немає тимчасових файлів старше години."
-        ));
+        let msg = wide(winrust_common::tr!("desktop_widgets.there_are_no_eligible_temp_files_older_than_an"));
         let title = wide("WinRust Cleanup");
         unsafe { MessageBoxW(hwnd, msg.as_ptr(), title.as_ptr(), MB_OK | MB_ICONINFORMATION) };
         return;
     }
-    let msg = tf!(
-        "Удалить {0} временных файлов ({1}) из папки Temp? Используемые файлы останутся.",
-        "Delete {0} temp files ({1}) from the Temp folder? Files in use will stay.",
-        ja: "一時フォルダーから {0} 件の一時ファイル（{1}）を削除しますか？ 使用中のファイルは残ります。",
-        pt: "Excluir {0} arquivos temporários ({1}) da pasta Temp? Arquivos em uso permanecerão.",
-        zh: "要从 Temp 文件夹删除 {0} 个临时文件（{1}）吗？正在使用的文件会保留。",
-        es: "¿Eliminar {0} archivos temporales ({1}) de la carpeta Temp? Los archivos en uso se conservarán.",
-        de: "{0} Temp-Dateien ({1}) aus dem Temp-Ordner löschen? Verwendete Dateien bleiben erhalten.",
-        fr: "Supprimer {0} fichiers temporaires ({1}) du dossier Temp ? Les fichiers utilisés seront conservés.",
-        tr: "Temp klasöründen {0} geçici dosya ({1}) silinsin mi? Kullanımdaki dosyalar korunur.",
-        tw: "要從 Temp 資料夾刪除 {0} 個暫存檔案（{1}）嗎？使用中的檔案會保留。",
-        ko: "Temp 폴더에서 임시 파일 {0}개({1})를 삭제할까요? 사용 중인 파일은 남습니다.",
-        uk: "Видалити {0} тимчасових файлів ({1}) із папки Temp? Файли, що використовуються, залишаться.",
-        cleanup::fmt_count(snap.files),
-        cleanup::fmt_bytes(snap.size)
-    );
+    let msg = trf!("desktop_widgets.delete_0_temp_files_1_from_the_temp_folder_files", cleanup::fmt_count(snap.files), cleanup::fmt_bytes(snap.size));
     let (m, title) = (wide(&msg), wide("WinRust Cleanup"));
     let answer = unsafe { MessageBoxW(hwnd, m.as_ptr(), title.as_ptr(), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) };
     if answer == IDYES {

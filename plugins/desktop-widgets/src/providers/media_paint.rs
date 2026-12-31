@@ -2,7 +2,7 @@
 
 use windows_sys::Win32::Graphics::GdiPlus::*;
 use winrust_common::widgets::Size;
-use winrust_common::{style, t};
+use winrust_common::{style, tr};
 use super::media;
 use super::media_art;
 use super::media_view::fmt_ms;
@@ -13,28 +13,13 @@ use crate::text::{Texts, CENTER, LEFT, RIGHT, TAB};
 use crate::theme::{to_argb, Ui, MUT, PRI, SEC, TEXT};
 
 fn idle_texts() -> (&'static str, &'static str) {
-    let title = t!(
-        "Ничего не играет",
-        "Nothing playing",
-        ja: "再生中のメディアなし", pt: "Nada em reprodução", zh: "未在播放", es: "Nada en reproducción",
-        de: "Nichts wird abgespielt", fr: "Aucune lecture en cours", tr: "Şu an bir şey çalmıyor", tw: "目前沒有播放內容", ko: "재생 중인 미디어 없음", uk: "Нічого не відтворюється"
-    );
-    let sub = t!(
-        "Запустите воспроизведение",
-        "Play something to see it here",
-        ja: "再生するとここに表示されます", pt: "Reproduza algo para ver aqui", zh: "播放媒体后将在此显示", es: "Reproduce algo para verlo aquí",
-        de: "Starte etwas, um es hier zu sehen", fr: "Lancez une lecture pour la voir ici", tr: "Görmek için bir şey oynatın", tw: "播放媒體後會顯示於此", ko: "재생하면 여기에 표시됩니다", uk: "Запустіть відтворення"
-    );
+    let title = tr!("desktop_widgets.nothing_playing");
+    let sub = tr!("desktop_widgets.play_something_to_see_it_here");
     (title, sub)
 }
 
 fn unknown_track() -> &'static str {
-    t!(
-        "Неизвестный трек",
-        "Unknown track",
-        ja: "不明なトラック", pt: "Faixa desconhecida", zh: "未知曲目", es: "Pista desconocida",
-        de: "Unbekannter Titel", fr: "Piste inconnue", tr: "Bilinmeyen parça", tw: "未知曲目", ko: "알 수 없는 트랙", uk: "Невідомий трек"
-    )
+    tr!("desktop_widgets.unknown_track")
 }
 
 /// Averages a sparse sample of the album art into a theme-friendly colour wash.

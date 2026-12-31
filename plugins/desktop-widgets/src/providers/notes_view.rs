@@ -3,7 +3,7 @@
 use windows_sys::Win32::Graphics::GdiPlus::GpGraphics;
 use winrust_common::style;
 use winrust_common::widgets::Size;
-use winrust_common::t;
+use winrust_common::tr;
 use super::notes;
 use crate::chrome;
 use crate::gfx;
@@ -12,65 +12,13 @@ use crate::text::{Texts, CENTER, LEFT, TAB};
 use crate::theme::{to_argb, Ui, PRI, SEC, TEXT};
 
 fn notes_title() -> &'static str {
-    t!(
-        "Заметки",
-        "Notes",
-        ja: "メモ",
-        pt: "Notas",
-        zh: "笔记",
-        es: "Notas",
-        de: "Notizen",
-        fr: "Notes",
-        tr: "Notlar",
-        tw: "筆記",
-        ko: "메모",
-        uk: "Нотатки"
-    )
+    tr!("desktop_widgets.notes_2")
 }
 
 fn empty_texts() -> (&'static str, &'static str, &'static str) {
-    let title = t!(
-        "Пока нет заметок",
-        "No notes yet",
-        ja: "メモはまだありません",
-        pt: "Ainda não há notas",
-        zh: "还没有笔记",
-        es: "Aún no hay notas",
-        de: "Noch keine Notizen",
-        fr: "Aucune note pour l’instant",
-        tr: "Henüz not yok",
-        tw: "尚無筆記",
-        ko: "아직 메모가 없습니다",
-        uk: "Ще немає нотаток"
-    );
-    let sub = t!(
-        "Добавьте заметку",
-        "Add a note or to-do",
-        ja: "メモやタスクを追加",
-        pt: "Adicione uma nota ou tarefa",
-        zh: "添加笔记或待办",
-        es: "Añade una nota o tarea",
-        de: "Notiz oder Aufgabe hinzufügen",
-        fr: "Ajoutez une note ou une tâche",
-        tr: "Not veya görev ekleyin",
-        tw: "新增筆記或待辦",
-        ko: "메모나 할 일 추가",
-        uk: "Додайте нотатку"
-    );
-    let cta = t!(
-        "+ Новая заметка",
-        "+ New note",
-        ja: "+ 新しいメモ",
-        pt: "+ Nova nota",
-        zh: "+ 新建笔记",
-        es: "+ Nueva nota",
-        de: "+ Neue Notiz",
-        fr: "+ Nouvelle note",
-        tr: "+ Yeni not",
-        tw: "+ 新增筆記",
-        ko: "+ 새 메모",
-        uk: "+ Нова нотатка"
-    );
+    let title = tr!("desktop_widgets.no_notes_yet");
+    let sub = tr!("desktop_widgets.add_a_note_or_to_do");
+    let cta = tr!("desktop_widgets.new_note");
     (title, sub, cta)
 }
 

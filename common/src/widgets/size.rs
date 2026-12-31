@@ -37,9 +37,9 @@ impl Size {
     /// Localized size label for menus and settings rows.
     pub fn title(self) -> &'static str {
         match self {
-            Size::One => crate::t!("1×1 — компактный", "1×1 — compact", ja: "1×1 — コンパクト", pt: "1×1 — compacto", zh: "1×1 — 紧凑", es: "1×1 — compacto", de: "1×1 — kompakt", fr: "1×1 — compact", tr: "1×1 — kompakt", tw: "1×1 — 精簡", ko: "1×1 — 컴팩트", uk: "1×1 — компактний"),
-            Size::Wide => crate::t!("2×1 — широкий", "2×1 — wide", ja: "2×1 — ワイド", pt: "2×1 — largo", zh: "2×1 — 宽", es: "2×1 — ancho", de: "2×1 — breit", fr: "2×1 — large", tr: "2×1 — geniş", tw: "2×1 — 寬版", ko: "2×1 — 와이드", uk: "2×1 — широкий"),
-            Size::Tall => crate::t!("2×2 — большой", "2×2 — large", ja: "2×2 — ラージ", pt: "2×2 — grande", zh: "2×2 — 大", es: "2×2 — grande", de: "2×2 — groß", fr: "2×2 — grand", tr: "2×2 — büyük", tw: "2×2 — 大型", ko: "2×2 — 라지", uk: "2×2 — великий"),
+            Size::One => crate::tr!("common_lib.widget_k_1_1_compact"),
+            Size::Wide => crate::tr!("common_lib.widget_k_2_1_wide"),
+            Size::Tall => crate::tr!("common_lib.widget_k_2_2_large"),
         }
     }
 
@@ -95,10 +95,10 @@ impl FocusMode {
 
     pub fn title(self) -> &'static str {
         match self {
-            FocusMode::Work => crate::t!("Фокус 25 мин", "Focus 25 min", ja: "フォーカス 25 分", pt: "Foco 25 min", zh: "专注 25 分钟", es: "Enfoque 25 min", de: "Fokus 25 Min.", fr: "Concentration 25 min", tr: "Odak 25 dk", tw: "專注 25 分鐘", ko: "집중 25분", uk: "Фокус 25 хв"),
-            FocusMode::ShortBreak => crate::t!("Перерыв 5 мин", "Break 5 min", ja: "休憩 5 分", pt: "Pausa 5 min", zh: "休息 5 分钟", es: "Descanso 5 min", de: "Pause 5 Min.", fr: "Pause 5 min", tr: "Mola 5 dk", tw: "休息 5 分鐘", ko: "휴식 5분", uk: "Перерва 5 хв"),
-            FocusMode::LongBreak => crate::t!("Долгий перерыв 15 мин", "Long break 15 min", ja: "長い休憩 15 分", pt: "Pausa longa 15 min", zh: "长休息 15 分钟", es: "Descanso largo 15 min", de: "Lange Pause 15 Min.", fr: "Longue pause 15 min", tr: "Uzun mola 15 dk", tw: "長休息 15 分鐘", ko: "긴 휴식 15분", uk: "Довга перерва 15 хв"),
-            FocusMode::Stopwatch => crate::t!("Секундомер", "Stopwatch", ja: "ストップウォッチ", pt: "Cronômetro", zh: "秒表", es: "Cronómetro", de: "Stoppuhr", fr: "Chronomètre", tr: "Kronometre", tw: "碼錶", ko: "스톱워치", uk: "Секундомір"),
+            FocusMode::Work => crate::tr!("common_lib.widget_focus_25_min"),
+            FocusMode::ShortBreak => crate::tr!("common_lib.widget_break_5_min"),
+            FocusMode::LongBreak => crate::tr!("common_lib.widget_long_break_15_min"),
+            FocusMode::Stopwatch => crate::tr!("common_lib.widget_stopwatch"),
         }
     }
 }
@@ -139,10 +139,10 @@ impl PrayerMethod {
     pub fn title(self) -> &'static str {
         match self {
             PrayerMethod::Mwl => "Muslim World League (18°/17°)",
-            PrayerMethod::UmmAlQura => crate::t!("Умм аль-Кура (18,5°, Иша +90 мин)", "Umm al-Qura (18.5°, Isha +90 min)", ja: "ウム・アル＝クラ (18.5°、イシャー +90 分)", pt: "Umm al-Qura (18,5°, Isha +90 min)", zh: "乌姆古拉（18.5°，宵礼 +90 分钟）", es: "Umm al-Qura (18,5°, Isha +90 min)", de: "Umm al-Qura (18,5°, Ischa +90 Min.)", fr: "Umm al-Qura (18,5°, Isha +90 min)", tr: "Ümmü'l-Kura (18,5°, Yatsı +90 dk)", tw: "烏姆古拉（18.5°，宵禮 +90 分鐘）", ko: "움 알쿠라(18.5°, 이샤 +90분)", uk: "Умм аль-Кура (18,5°, Іша +90 хв)"),
-            PrayerMethod::Egyptian => crate::t!("Египет (19,5°/17,5°)", "Egyptian (19.5°/17.5°)", ja: "エジプト (19.5°/17.5°)", pt: "Egito (19,5°/17,5°)", zh: "埃及（19.5°/17.5°）", es: "Egipto (19,5°/17,5°)", de: "Ägypten (19,5°/17,5°)", fr: "Égypte (19,5°/17,5°)", tr: "Mısır (19,5°/17,5°)", tw: "埃及（19.5°/17.5°）", ko: "이집트(19.5°/17.5°)", uk: "Єгипет (19,5°/17,5°)"),
+            PrayerMethod::UmmAlQura => crate::tr!("common_lib.widget_umm_al_qura_18_5_isha_90_min"),
+            PrayerMethod::Egyptian => crate::tr!("common_lib.widget_egyptian_19_5_17_5"),
             PrayerMethod::Isna => "ISNA (15°/15°)",
-            PrayerMethod::Karachi => crate::t!("Карачи (18°/18°, ханафитский аср)", "Karachi (18°/18°, Hanafi Asr)", ja: "カラチ (18°/18°、ハナフィー法学のアスル)", pt: "Karachi (18°/18°, Asr hanafita)", zh: "卡拉奇（18°/18°，哈乃斐晡礼）", es: "Karachi (18°/18°, Asr hanafí)", de: "Karatschi (18°/18°, hanafitisches Asr)", fr: "Karachi (18°/18°, Asr hanafite)", tr: "Karaçi (18°/18°, Hanefi ikindi)", tw: "喀拉蚩（18°/18°，哈乃斐晡禮）", ko: "카라치(18°/18°, 하나피 아스르)", uk: "Карачі (18°/18°, ханафітський аср)"),
+            PrayerMethod::Karachi => crate::tr!("common_lib.widget_karachi_18_18_hanafi_asr"),
         }
     }
 }

@@ -40,8 +40,8 @@ pub(super) fn zip_menu(h: HWND, paths: &[PathBuf], at: Option<POINT>) {
         2 => copy_paths(h, paths, false),
         3 => {
             // next to the archive, in a new folder named after it
-            let (Some(parent), Some(stem)) = (arc.parent(), arc.file_stem()) else { return };
-            let out = jobs::free_name(parent, &stem.to_string_lossy(), true);
+            let Some(parent) = arc.parent() else { return };
+            let out = jobs::free_name(parent, &jobs::archive_stem(&arc), true);
             jobs::extract_names(h as isize, arc, names, out);
         }
         _ => {}

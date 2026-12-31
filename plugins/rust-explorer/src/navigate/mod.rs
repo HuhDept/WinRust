@@ -125,9 +125,13 @@ pub(crate) fn own_icon_type(ext: &str) -> bool {
 
 /// The icon of a type of file, or of a plain folder: only the name is looked at.
 pub(super) fn general_icon(name: &str, dir: bool) -> i32 {
+    use windows_sys::Win32::UI::Shell::{SIID_DOCASSOC, SIID_DOCNOASSOC, SIID_ZIPFILE};
     let mut fi: SHFILEINFOW = unsafe { std::mem::zeroed() };
     let attr = if dir { 0x10 } else { 0x80 }; // DIRECTORY / NORMAL
-    unsafe { SHGetFileInfoW(w(name).as_ptr(), attr, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_SYSICONINDEX | SHGFI_SMALLICON | SHGFI_USEFILEATTRIBUTES) };
+    let ok = unsafe { SHGetFileInfoW(w(name).as_ptr(), attr, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_SYSICONINDEX | SHGFI_SMALLICON | SHGFI_USEFILEATTRIBUTES) } != 0;
+    if !dir && zipx::is_archive_icon_ext(name) {
+        return zipx::resolve_archive_icon(ok, fi.iIcon, ui::stock_icon(SIID_DOCNOASSOC), ui::stock_icon(SIID_DOCASSOC), ui::stock_icon(SIID_ZIPFILE));
+    }
     fi.iIcon
 }
 /// System image-list index. Extension-based (no disk access) except for files that carry their own icon.
@@ -428,5 +432,38 @@ mod name_tests {
         assert_eq!(display_label("version.1.2", false, false, true), "version.1.2");
         assert_eq!(display_label(".gitignore", false, false, false), ".gitignore");
         assert_eq!(display_label(super::super::BIN, true, false, false), "Корзина");
+    }
+
+    #[test]
+    fn archive_icon_fallback_replaces_blank_doc_and_preserves_custom_app_icons() {
+        use crate::zipx::{is_archive_icon_ext, resolve_archive_icon};
+        for name in ["a.zip", "B.RAR", "c.7z", "d.tar.gz", "e.tgz", "f.txz", "g.tzst", r"C:\x\h.cab"] {
+            assert!(is_archive_icon_ext(name), "{name}");
+        }
+        for name in ["a.txt", "zip", "folder.zip\\", "photo.png", ".gitignore"] {
+            assert!(!is_archive_icon_ext(name), "{name}");
+        }
+        // Blank / unassociated / failed lookups fall back to SIID_ZIPFILE (105).
+        assert_eq!(resolve_archive_icon(false, 0, 0, 1, 105), 105);
+        assert_eq!(resolve_archive_icon(true, -1, 0, 1, 105), 105);
+        assert_eq!(resolve_archive_icon(true, 0, 0, 1, 105), 105);
+        assert_eq!(resolve_archive_icon(true, 1, 0, 1, 105), 105);
+        // Custom archiver icon (e.g. WinRAR / 7-Zip) is kept intact.
+        assert_eq!(resolve_archive_icon(true, 42, 0, 1, 105), 42);
+        // If SIID_ZIPFILE itself is unavailable, keep original index.
+        assert_eq!(resolve_archive_icon(true, 0, 0, 1, -1), 0);
+    }
+
+    #[test]
+    fn archive_general_icons_never_return_blank_doc_icon() {
+        use windows_sys::Win32::UI::Shell::SIID_DOCNOASSOC;
+        let no_assoc = crate::ui::stock_icon(SIID_DOCNOASSOC);
+        for name in ["x.zip", "x.rar", "x.7z", "x.tar"] {
+            let icon = super::general_icon(name, false);
+            assert!(icon >= 0, "{name} should have a valid icon index");
+            if no_assoc >= 0 {
+                assert_ne!(icon, no_assoc, "{name} must not fall back to SIID_DOCNOASSOC");
+            }
+        }
     }
 }

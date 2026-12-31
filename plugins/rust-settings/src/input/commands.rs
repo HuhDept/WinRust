@@ -297,7 +297,7 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                         }
                     }
                     Cmd::WidgetsReset => match widgets::reset_layout() {
-                        Ok(()) => say(t!("Раскладка виджетов сброшена", "Widget layout reset", ar: "تمت إعادة تعيين تخطيط الأدوات", ja: "ウィジェットの配置をリセットしました", pt: "Layout dos widgets redefinido", zh: "小组件布局已重置", es: "Diseño de widgets restablecido", de: "Widget-Anordnung zurückgesetzt", fr: "Disposition des widgets réinitialisée", tr: "Araç yerleşimi sıfırlandı", tw: "小工具版面配置已重設", ko: "위젯 배치를 초기화했습니다", uk: "Розташування віджетів скинуто").into()),
+                        Ok(()) => say(tr!("rust_settings.widget_layout_reset").into()),
                         Err(e) => say(e),
                     },
                     Cmd::Uninstall(..) | Cmd::BtDevice(_) | Cmd::BtRemove(_) | Cmd::Restore(_) | Cmd::RemoveExclusion(_) | Cmd::RemoveVideo(_) => {}

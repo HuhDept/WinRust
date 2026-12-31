@@ -7,7 +7,7 @@ use windows_sys::Win32::Graphics::Gdi::{COLOR_WINDOW, DEFAULT_GUI_FONT, GetStock
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
-use winrust_common::t;
+use winrust_common::tr;
 
 const ID_SAVE: i32 = 1;
 const ID_CANCEL: i32 = 2;
@@ -98,7 +98,7 @@ unsafe fn save(hwnd: HWND) {
             c.boost_confirm = confirm;
             if let Err(e) = c.save() {
                 let msg = wide(&e.to_string());
-                let title = wide(t!("Smart boost", "Smart boost", ar: "Smart boost", cs: "Smart boost", ja: "スマート ブースト", pt: "Smart boost", zh: "智能加速", es: "Smart boost", de: "Smart boost", fr: "Smart boost", tr: "Smart boost", tw: "智慧加速", ko: "스마트 부스트", uk: "Розумне прискорення"));
+                let title = wide(tr!("desktop_widgets.smart_boost"));
                 MessageBoxW(hwnd, msg.as_ptr(), title.as_ptr(), MB_OK | MB_ICONERROR);
                 return;
             }
@@ -117,20 +117,20 @@ unsafe extern "system" fn dialog_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
                 let s_static = 0u32;
                 let s_edit = WS_CHILD | WS_VISIBLE | WS_BORDER | WS_TABSTOP | ES_NUMBER as u32 | ES_AUTOHSCROLL as u32;
                 let s_check = WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX as u32;
-                add_control(hwnd, "STATIC", t!("Порог очистки (МБ)", "Cleanup threshold (MB)", ar: "حد التنظيف (ميغابايت)", cs: "Prah čištění (MB)", ja: "クリーンアップのしきい値 (MB)", pt: "Limite de limpeza (MB)", zh: "清理阈值（MB）", es: "Umbral de limpieza (MB)", de: "Bereinigungsschwelle (MB)", fr: "Seuil de nettoyage (Mo)", tr: "Temizleme eşiği (MB)", tw: "清理閾值（MB）", ko: "정리 임계값(MB)", uk: "Поріг очищення (МБ)"), s_static, ID_THRESHOLD_LABEL, font);
-                add_control(hwnd, "STATIC", t!("Автосканирование (мин)", "Auto-scan interval (min)", ar: "فترة الفحص التلقائي (دقيقة)", cs: "Interval automatické kontroly (min)", ja: "自動スキャン間隔 (分)", pt: "Intervalo de verificação automática (min)", zh: "自动扫描间隔（分钟）", es: "Intervalo de análisis automático (min)", de: "Automatischer Scan-Intervall (Min.)", fr: "Intervalle d’analyse auto (min)", tr: "Otomatik tarama aralığı (dk)", tw: "自動掃描間隔（分鐘）", ko: "자동 검사 간격(분)", uk: "Інтервал автосканування (хв)"), s_static, ID_INTERVAL_LABEL, font);
+                add_control(hwnd, "STATIC", tr!("desktop_widgets.cleanup_threshold_mb"), s_static, ID_THRESHOLD_LABEL, font);
+                add_control(hwnd, "STATIC", tr!("desktop_widgets.auto_scan_interval_min"), s_static, ID_INTERVAL_LABEL, font);
                 let th = add_control(hwnd, "EDIT", &d.0.to_string(), s_edit, ID_THRESHOLD, font);
                 add_control(hwnd, "EDIT", &d.1.to_string(), s_edit, ID_INTERVAL, font);
-                let notif = add_control(hwnd, "BUTTON", t!("Уведомлять, когда ПК можно ускорить", "Notify when PC can be boosted", ar: "إشعارني عندما يمكن تسريع الكمبيوتر", cs: "Upozornit, když lze PC zrychlit", ja: "PC を高速化できるときに通知", pt: "Notificar quando o PC puder ser acelerado", zh: "电脑可加速时通知", es: "Avisar cuando se pueda acelerar el PC", de: "Benachrichtigen, wenn der PC beschleunigt werden kann", fr: "Notifier quand le PC peut être accéléré", tr: "PC hızlandırılabildiğinde bildir", tw: "電腦可加速時通知", ko: "PC를 최적화할 수 있을 때 알림", uk: "Сповіщати, коли ПК можна прискорити"), s_check, ID_NOTIFY, font);
-                let conf = add_control(hwnd, "BUTTON", t!("Спрашивать подтверждение перед очисткой", "Confirm before cleaning", ar: "تأكيد قبل التنظيف", cs: "Potvrdit před čištěním", ja: "クリーンアップ前に確認", pt: "Confirmar antes de limpar", zh: "清理前确认", es: "Confirmar antes de limpiar", de: "Vor dem Bereinigen bestätigen", fr: "Confirmer avant le nettoyage", tr: "Temizlemeden önce onayla", tw: "清理前確認", ko: "정리 전에 확인", uk: "Підтверджувати перед очищенням"), s_check, ID_CONFIRM, font);
+                let notif = add_control(hwnd, "BUTTON", tr!("desktop_widgets.notify_when_pc_can_be_boosted"), s_check, ID_NOTIFY, font);
+                let conf = add_control(hwnd, "BUTTON", tr!("desktop_widgets.confirm_before_cleaning"), s_check, ID_CONFIRM, font);
                 if !notif.is_null() {
                     SendMessageW(notif, BM_SETCHECK, usize::from(d.2), 0);
                 }
                 if !conf.is_null() {
                     SendMessageW(conf, BM_SETCHECK, usize::from(d.3), 0);
                 }
-                let save_txt = t!("Сохранить", "Save", ar: "حفظ", cs: "Uložit", ja: "保存", pt: "Salvar", zh: "保存", es: "Guardar", de: "Speichern", fr: "Enregistrer", tr: "Kaydet", tw: "儲存", ko: "저장", uk: "Зберегти");
-                let cancel_txt = t!("Отмена", "Cancel", ar: "إلغاء", cs: "Zrušit", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消", ko: "취소", uk: "Скасувати");
+                let save_txt = tr!("desktop_widgets.save");
+                let cancel_txt = tr!("desktop_widgets.cancel_2");
                 add_control(hwnd, "BUTTON", save_txt, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON as u32, ID_SAVE, font);
                 add_control(hwnd, "BUTTON", cancel_txt, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON as u32, ID_CANCEL, font);
                 layout(hwnd);
@@ -177,7 +177,7 @@ pub fn open(owner: HWND) {
                 ..std::mem::zeroed()
             };
             RegisterClassExW(&wc);
-            let title = wide(t!("Smart boost", "Smart boost", ar: "Smart boost", cs: "Smart boost", ja: "スマート ブースト", pt: "Smart boost", zh: "智能加速", es: "Smart boost", de: "Smart boost", fr: "Smart boost", tr: "Smart boost", tw: "智慧加速", ko: "스마트 부스트", uk: "Розумне прискорення"));
+            let title = wide(tr!("desktop_widgets.smart_boost_2"));
             let p = winrust_common::place::centered(400, 250);
             let hwnd = CreateWindowExW(0, class.as_ptr(), title.as_ptr(), WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, p.x, p.y, p.w, p.h, owner, null_mut(), hinst, null());
             if !hwnd.is_null() {

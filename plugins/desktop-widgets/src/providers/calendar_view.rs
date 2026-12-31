@@ -5,7 +5,7 @@ use windows_sys::Win32::Foundation::SYSTEMTIME;
 use windows_sys::Win32::Graphics::GdiPlus::GpGraphics;
 use winrust_common::style;
 use winrust_common::widgets::Size;
-use winrust_common::{t, tf};
+use winrust_common::{tr, trf};
 use super::calendar_model::{self, Date};
 use super::{hijri, timefmt};
 use crate::chrome;
@@ -90,32 +90,14 @@ fn weekday_name(d: Date) -> String {
 }
 
 fn today_word() -> &'static str {
-    t!("Сегодня", "Today", ar: "اليوم", cs: "Dnes", ja: "今日", pt: "Hoje", zh: "今天", es: "Hoy", de: "Heute", fr: "Aujourd’hui", tr: "Bugün", tw: "今天", ko: "오늘", uk: "Сьогодні")
+    tr!("desktop_widgets.today")
 }
 
 fn week_line(d: Date) -> String {
     let (_, week) = calendar_model::iso_week(d.year, d.month, d.day);
     let doy = calendar_model::day_of_year(d.year, d.month, d.day);
     let days = calendar_model::days_in_year(d.year);
-    tf!(
-        "Неделя {0} · День {1} из {2}",
-        "Week {0} · Day {1} of {2}",
-        ar: "الأسبوع {0} · اليوم {1} من {2}",
-        cs: "Týden {0} · Den {1} z {2}",
-        ja: "第{0}週 · {1}日目 / {2}",
-        pt: "Semana {0} · Dia {1} de {2}",
-        zh: "第 {0} 周 · 第 {1} 天，共 {2} 天",
-        es: "Semana {0} · Día {1} de {2}",
-        de: "Woche {0} · Tag {1} von {2}",
-        fr: "Semaine {0} · Jour {1} sur {2}",
-        tr: "Hafta {0} · {1}/{2}. gün",
-        tw: "第 {0} 週 · 第 {1} 天，共 {2} 天",
-        ko: "{0}주차 · {1}일째 / {2}일",
-        uk: "Тиждень {0} · День {1} з {2}",
-        week,
-        doy,
-        days
-    )
+    trf!("desktop_widgets.week_0_day_1_of_2", week, doy, days)
 }
 
 fn chevron(g: *mut GpGraphics, ui: &Ui, r: Rect, left: bool) {
@@ -151,7 +133,7 @@ fn weekday_header(ui: &Ui, t: &mut Texts, week_numbers: bool) {
     let names = timefmt::weekday_order(first);
     let (x0, colw) = grid_cols(ui, week_numbers);
     if week_numbers {
-        t.add(ui, t!("Нед", "Wk", ar: "أسب", cs: "Týd", ja: "週", pt: "Sem", zh: "周", es: "Sem", de: "KW", fr: "Sem", tr: "Hf", tw: "週", ko: "주", uk: "Тиж"), TEXT, 600, 10.5, (PAD, 50.5, 20.0, 14.0), th.text, CENTER, MUT);
+        t.add(ui, tr!("desktop_widgets.wk"), TEXT, 600, 10.5, (PAD, 50.5, 20.0, 14.0), th.text, CENTER, MUT);
     }
     for (i, name) in names.iter().enumerate() {
         let wd = (first as usize + i) % 7;

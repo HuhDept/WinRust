@@ -2,7 +2,7 @@
 
 use windows_sys::Win32::Graphics::GdiPlus::GpGraphics;
 use winrust_common::widgets::Size;
-use winrust_common::t;
+use winrust_common::tr;
 use super::timefmt;
 use crate::chrome;
 use crate::gfx;
@@ -12,20 +12,20 @@ use crate::theme::{moon_color, to_argb, Ui, DISPLAY, PRI, SEC, TEXT};
 
 fn greeting(hour: u16) -> &'static str {
     if (5..12).contains(&hour) {
-        t!("Доброе утро", "Good morning", ja: "おはようございます", pt: "Bom dia", zh: "早上好", es: "Buenos días", de: "Guten Morgen", fr: "Bonjour", tr: "Günaydın", tw: "早安", ko: "좋은 아침입니다", uk: "Доброго ранку")
+        tr!("desktop_widgets.good_morning")
     } else if (12..18).contains(&hour) {
-        t!("Добрый день", "Good afternoon", ja: "こんにちは", pt: "Boa tarde", zh: "下午好", es: "Buenas tardes", de: "Guten Tag", fr: "Bon après-midi", tr: "İyi günler", tw: "午安", ko: "좋은 오후입니다", uk: "Доброго дня")
+        tr!("desktop_widgets.good_afternoon")
     } else {
-        t!("Добрый вечер", "Good evening", ja: "こんばんは", pt: "Boa noite", zh: "晚上好", es: "Buenas noches", de: "Guten Abend", fr: "Bonsoir", tr: "İyi akşamlar", tw: "晚安", ko: "좋은 저녁입니다", uk: "Доброго вечора")
+        tr!("desktop_widgets.good_evening")
     }
 }
 
 fn cities() -> [(&'static str, i32); 4] {
     [
-        (t!("Лос-Анджелес", "Los Angeles", ja: "ロサンゼルス", pt: "Los Angeles", zh: "洛杉矶", es: "Los Ángeles", de: "Los Angeles", fr: "Los Angeles", tr: "Los Angeles", tw: "洛杉磯", ko: "로스앤젤레스", uk: "Лос-Анджелес"), -8),
-        (t!("Лондон", "London", ja: "ロンドン", pt: "Londres", zh: "伦敦", es: "Londres", de: "London", fr: "Londres", tr: "Londra", tw: "倫敦", ko: "런던", uk: "Лондон"), 0),
-        (t!("Париж", "Paris", ja: "パリ", pt: "Paris", zh: "巴黎", es: "París", de: "Paris", fr: "Paris", tr: "Paris", tw: "巴黎", ko: "파리", uk: "Париж"), 1),
-        (t!("Токио", "Tokyo", ja: "東京", pt: "Tóquio", zh: "东京", es: "Tokio", de: "Tokio", fr: "Tokyo", tr: "Tokyo", tw: "東京", ko: "도쿄", uk: "Токіо"), 9),
+        (tr!("desktop_widgets.los_angeles"), -8),
+        (tr!("desktop_widgets.london"), 0),
+        (tr!("desktop_widgets.paris"), 1),
+        (tr!("desktop_widgets.tokyo"), 9),
     ]
 }
 

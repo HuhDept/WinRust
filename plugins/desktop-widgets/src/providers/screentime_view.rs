@@ -2,7 +2,7 @@
 
 use windows_sys::Win32::Graphics::GdiPlus::GpGraphics;
 use winrust_common::widgets::Size;
-use winrust_common::t;
+use winrust_common::tr;
 use super::screentime;
 use crate::chrome;
 use crate::gfx;
@@ -15,52 +15,22 @@ fn empty_cy(ui: &Ui) -> f32 {
 }
 
 fn screen_title() -> &'static str {
-    t!(
-        "Экранное время",
-        "Screen time",
-        ja: "スクリーン タイム", pt: "Tempo de tela", zh: "屏幕使用时间", es: "Tiempo de pantalla",
-        de: "Bildschirmzeit", fr: "Temps d’écran", tr: "Ekran süresi", tw: "螢幕使用時間", ko: "화면 사용 시간", uk: "Екранний час"
-    )
+    tr!("desktop_widgets.screen_time")
 }
 
 fn open_settings_label() -> &'static str {
-    t!(
-        "Открыть параметры",
-        "Open Settings",
-        ja: "設定を開く", pt: "Abrir Configurações", zh: "打开设置", es: "Abrir Configuración",
-        de: "Einstellungen öffnen", fr: "Ouvrir les paramètres", tr: "Ayarları aç", tw: "開啟設定", ko: "설정 열기", uk: "Відкрити параметри"
-    )
+    tr!("desktop_widgets.open_settings_2")
 }
 
 fn disabled_texts() -> (&'static str, &'static str) {
-    let title = t!(
-        "Экранное время выключено",
-        "Screen time is off",
-        ja: "スクリーン タイムはオフです", pt: "O tempo de tela está desativado", zh: "屏幕使用时间已关闭", es: "El tiempo de pantalla está desactivado",
-        de: "Bildschirmzeit ist aus", fr: "Le temps d’écran est désactivé", tr: "Ekran süresi kapalı", tw: "螢幕使用時間已關閉", ko: "화면 사용 시간이 꺼져 있습니다", uk: "Екранний час вимкнено"
-    );
-    let sub = t!(
-        "Включите в «Параметрах» → «Виджеты»",
-        "Turn it on in Settings → Widgets",
-        ja: "「設定」→「ウィジェット」でオンにします", pt: "Ative em Configurações → Widgets", zh: "在“设置”→“小组件”中开启", es: "Actívalo en Configuración → Widgets",
-        de: "In Einstellungen → Widgets einschalten", fr: "Activez-le dans Paramètres → Widgets", tr: "Ayarlar → Araçlar'dan açın", tw: "在「設定」→「小工具」中開啟", ko: "설정 → 위젯에서 켜세요", uk: "Увімкніть у «Параметри» → «Віджети»"
-    );
+    let title = tr!("desktop_widgets.screen_time_is_off");
+    let sub = tr!("desktop_widgets.turn_it_on_in_settings_widgets_2");
     (title, sub)
 }
 
 fn empty_day_texts() -> (&'static str, &'static str) {
-    let title = t!(
-        "Пока нет данных за сегодня",
-        "No data for today yet",
-        ja: "今日のデータはまだありません", pt: "Ainda não há dados de hoje", zh: "今天暂无数据", es: "Aún no hay datos de hoy",
-        de: "Noch keine Daten für heute", fr: "Pas encore de données aujourd’hui", tr: "Bugün için henüz veri yok", tw: "今天尚無資料", ko: "오늘 데이터가 아직 없습니다", uk: "Даних за сьогодні ще немає"
-    );
-    let sub = t!(
-        "Поработайте за компьютером и загляните позже",
-        "Use your PC and check back later",
-        ja: "PC を使うとここに表示されます", pt: "Use o PC e volte mais tarde", zh: "使用电脑后再回来查看", es: "Usa el PC y vuelve más tarde",
-        de: "Nutze den PC und schau später wieder vorbei", fr: "Utilisez votre PC puis revenez plus tard", tr: "Bilgisayarı kullanın ve sonra tekrar bakın", tw: "使用電腦後再回來查看", ko: "PC를 사용한 뒤 다시 확인하세요", uk: "Попрацюйте за комп’ютером і зазирніть пізніше"
-    );
+    let title = tr!("desktop_widgets.no_data_for_today_yet");
+    let sub = tr!("desktop_widgets.use_your_pc_and_check_back_later");
     (title, sub)
 }
 

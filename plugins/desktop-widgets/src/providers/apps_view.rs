@@ -2,7 +2,7 @@
 
 use windows_sys::Win32::Graphics::GdiPlus::GpGraphics;
 use winrust_common::widgets::Size;
-use winrust_common::t;
+use winrust_common::tr;
 use super::apps::{self, AppEntry};
 use crate::chrome;
 use crate::gfx;
@@ -69,51 +69,12 @@ pub fn hit(ui: &Ui, x: f32, y: f32, count: usize) -> Option<Hit> {
 }
 
 pub(crate) fn add_label() -> &'static str {
-    t!(
-        "Добавить",
-        "Add",
-        ja: "追加",
-        pt: "Adicionar",
-        zh: "添加",
-        es: "Añadir",
-        de: "Hinzufügen",
-        fr: "Ajouter",
-        tr: "Ekle",
-        tw: "新增",
-        ko: "추가",
-        uk: "Додати"
-    )
+    tr!("desktop_widgets.add")
 }
 
 fn empty_texts() -> (&'static str, &'static str) {
-    let title = t!(
-        "Пока нет приложений",
-        "No apps yet",
-        ja: "アプリはまだありません",
-        pt: "Ainda não há apps",
-        zh: "还没有应用",
-        es: "Aún no hay apps",
-        de: "Noch keine Apps",
-        fr: "Aucune app pour l’instant",
-        tr: "Henüz uygulama yok",
-        tw: "尚無應用程式",
-        ko: "아직 앱이 없습니다",
-        uk: "Ще немає програм"
-    );
-    let sub = t!(
-        "Закрепите приложения",
-        "Pin your favorite apps",
-        ja: "お気に入りを追加",
-        pt: "Fixe seus apps favoritos",
-        zh: "固定常用应用",
-        es: "Fija tus apps favoritas",
-        de: "Lieblings-Apps anheften",
-        fr: "Épinglez vos apps",
-        tr: "Uygulamalarınızı sabitleyin",
-        tw: "釘選常用應用程式",
-        ko: "자주 쓰는 앱 고정",
-        uk: "Закріпіть програми"
-    );
+    let title = tr!("desktop_widgets.no_apps_yet");
+    let sub = tr!("desktop_widgets.pin_your_favorite_apps");
     (title, sub)
 }
 

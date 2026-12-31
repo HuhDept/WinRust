@@ -2,7 +2,7 @@
 
 use windows_sys::Win32::Graphics::GdiPlus::GpGraphics;
 use winrust_common::widgets::Size;
-use winrust_common::{t, tf};
+use winrust_common::{tr, trf};
 use super::sysinfo::{self, hm, Batt};
 use crate::chrome;
 use crate::gfx;
@@ -24,11 +24,11 @@ fn batt_color(th: &Theme, b: &Batt) -> u32 {
 
 fn batt_status(b: &Batt) -> &'static str {
     if b.charging {
-        t!("Зарядка", "Charging", ja: "充電中", pt: "Carregando", zh: "正在充电", es: "Cargando", de: "Lädt", fr: "En charge", tr: "Şarj oluyor", tw: "充電中", ko: "충전 중", uk: "Зарядка")
+        tr!("desktop_widgets.charging")
     } else if b.ac {
-        t!("От сети", "Plugged in", ja: "電源接続", pt: "Na tomada", zh: "已接通电源", es: "Enchufado", de: "Angeschlossen", fr: "Branché", tr: "Prizde", tw: "已插電", ko: "전원 연결", uk: "Від мережі")
+        tr!("desktop_widgets.plugged_in")
     } else {
-        t!("От батареи", "On battery", ja: "バッテリー駆動", pt: "Na bateria", zh: "使用电池", es: "Con batería", de: "Akku", fr: "Sur batterie", tr: "Pil", tw: "使用電池", ko: "배터리 사용", uk: "Від батареї")
+        tr!("desktop_widgets.on_battery")
     }
 }
 
@@ -37,9 +37,9 @@ fn remaining(b: &Batt) -> String {
         Some(secs) if !b.ac && secs >= 60 => {
             let (h, m) = hm(secs);
             if h > 0 {
-                tf!("{} ч {} мин", "{} h {} min", ja: "{} 時間 {} 分", pt: "{} h {} min", zh: "{} 小时 {} 分钟", es: "{} h {} min", de: "{} Std. {} Min.", fr: "{} h {} min", tr: "{} sa {} dk", tw: "{} 小時 {} 分鐘", ko: "{}시간 {}분", uk: "{} год {} хв", h, m)
+                trf!("desktop_widgets.h_min", h, m)
             } else {
-                tf!("{} мин", "{} min", ja: "{} 分", pt: "{} min", zh: "{} 分钟", es: "{} min", de: "{} Min.", fr: "{} min", tr: "{} dk", tw: "{} 分鐘", ko: "{}분", uk: "{} хв", m)
+                trf!("desktop_widgets.min", m)
             }
         }
         _ => String::new(),
@@ -75,8 +75,8 @@ fn status_pill(g: *mut GpGraphics, ui: &Ui, b: &Batt, x: f32, y: f32, w: f32, h:
 
 pub fn draw(g: *mut GpGraphics, ui: &Ui, t: &mut Texts) {
     let Some(b) = sysinfo::snapshot().and_then(|s| s.battery) else {
-        let title = t!("Нет батареи", "No battery", ja: "バッテリーなし", pt: "Sem bateria", zh: "没有电池", es: "Sin batería", de: "Kein Akku", fr: "Pas de batterie", tr: "Pil yok", tw: "沒有電池", ko: "배터리 없음", uk: "Немає батареї");
-        let sub = t!("Питание от сети", "Running on AC power", ja: "AC 電源で動作中", pt: "Alimentado pela rede", zh: "正在使用交流电源", es: "Funcionando con corriente", de: "Netzbetrieb", fr: "Alimenté sur secteur", tr: "AC güçle çalışıyor", tw: "使用交流電源", ko: "AC 전원 사용 중", uk: "Живлення від мережі");
+        let title = tr!("desktop_widgets.no_battery");
+        let sub = tr!("desktop_widgets.running_on_ac_power");
         let cy = if ui.size == Size::Tall { 138.0 } else { 66.0 };
         unsafe { chrome::draw_empty_state(g, ui, t, cy, icons::bolt, title, sub, None) };
         return;
