@@ -109,13 +109,13 @@ pub(crate) fn count_text(n: usize, ru: (&str, &str, &str), en: &str, ja: &str, p
         winrust_common::Lang::Ja => format!("{n} {ja}"),
         winrust_common::Lang::Pt => format!("{n} {pt}"),
         winrust_common::Lang::Zh => format!("{n} {zh}"),
-        winrust_common::Lang::Ar => count_ar(n, en, form),
+        winrust_common::Lang::Ar => count_ar(n, en),
         winrust_common::Lang::En | winrust_common::Lang::Cs => format!("{n} {en}{}", if n == 1 { "" } else { "s" }),
     }
 }
 
-fn count_ar(n: usize, en: &str, form: winrust_common::plural::PluralForm) -> String {
-    use winrust_common::plural::PluralForm;
+fn count_ar(n: usize, en: &str) -> String {
+    use winrust_common::{Lang, plural::{PluralForm, category}};
     // one, two, 3..=10, 11..=99, the rest; one and two are said by the noun itself, so they take no digit
     let (one, two, few, many, bare) = match en {
         "file" => ("ملف واحد", "ملفان", "ملفات", "ملفًا", "ملف"),
@@ -123,7 +123,7 @@ fn count_ar(n: usize, en: &str, form: winrust_common::plural::PluralForm) -> Str
         "registry entry" => ("إدخال واحد في السجل", "إدخالان في السجل", "إدخالات في السجل", "إدخالًا في السجل", "إدخال في السجل"),
         _ => ("نتيجة واحدة", "نتيجتان", "نتائج", "نتيجةً", "نتيجة"),
     };
-    match form {
+    match category(Lang::Ar, n as u64) {
         PluralForm::One => one.into(),
         PluralForm::Two => two.into(),
         PluralForm::Few => format!("{n} {few}"),

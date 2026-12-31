@@ -37,15 +37,15 @@ pub(crate) fn windows_ru(n: usize) -> String {
             PluralForm::Few => "okna",
             _ => "okien",
         },
-        Lang::Ar => return windows_ar(n, form),
+        Lang::Ar => return windows_ar(n),
     };
     format!("{n} {w}")
 }
 
 /// One and two are said by the noun itself, so Arabic drops the digit for them.
-fn windows_ar(n: usize, form: i18n::plural::PluralForm) -> String {
-    use i18n::plural::PluralForm;
-    let w = match form {
+fn windows_ar(n: usize) -> String {
+    use i18n::{Lang, plural::{PluralForm, category}};
+    let w = match category(Lang::Ar, n as u64) {
         PluralForm::One => return "نافذة واحدة".into(),
         PluralForm::Two => return "نافذتان".into(),
         PluralForm::Few => "نوافذ",
