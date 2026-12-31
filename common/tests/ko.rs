@@ -31,7 +31,12 @@ fn isolated_switch() {
         reload_lang();
         assert_eq!(lang(), want);
         assert_eq!(Action::SearchOpen.label(), label);
-        assert_eq!(winrust_common::tr!("rust_explorer.item_type"), if want == Lang::Ko { "항목 유형" } else { "Item type" });
+        // tr! deliberately pins the language to Russian in test callers. Exercise the
+        // same generated catalog using the actual language chosen by this integration test.
+        let item_type = winrust_common::locales::lookup(lang(), const {
+            winrust_common::locales::key_or_panic("rust_explorer.item_type")
+        });
+        assert_eq!(item_type, if want == Lang::Ko { "항목 유형" } else { "Item type" });
         assert_eq!(Action::SearchOpen.id(), "search.open");
         assert_eq!(tables::start_name("WinRust Notepad"), start);
         assert_eq!(tables::start_name("My Notepad"), "My Notepad");

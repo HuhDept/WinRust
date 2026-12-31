@@ -1,11 +1,15 @@
 //! Notifications under the calendar (#126): Windows keeps them; `UserNotificationListener` reads and dismisses them.
 //! Uses incremental `(Id, CreationTime)` parsing, lock-free WinRT reads, pre-read WAL stamps, and coalesced retries.
 
-use crate::notif_state::{
+pub(crate) mod activate; // documented app-notification activation and fallbacks
+pub(crate) mod state; // pure deduplication, backoff, batch sizing, and QUNS gating
+pub(crate) mod watch; // event-driven wpndatabase watcher + metadata-only timing log
+
+use state::{
     CachedNote, PollOutcome, ReadStats, RetryState, Seen, Snapshot, cache_matches, fresh,
     mark_seen_in, one_line, prune_note_cache, record_seen, remember_listed, stamp,
 };
-pub(crate) use crate::notif_state::{quns_allows_toast, take_fresh_batch};
+pub(crate) use state::{quns_allows_toast, take_fresh_batch};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, atomic::{AtomicBool, AtomicUsize, Ordering::{Acquire, Relaxed, Release}}};
 use std::time::Instant;
@@ -53,7 +57,7 @@ impl Busy {
 impl Drop for BusyGuard {
     fn drop(&mut self) {
         if self.0.fetch_sub(1, Release) == 1 && watcher_dirty() {
-            crate::notif_watch::wake();
+            watch::wake();
         }
     }
 }
@@ -127,12 +131,12 @@ fn check_due(from_event: bool) -> (bool, bool, u32) {
         Some(s) if from_event => {
             let age = s.at.elapsed();
             let due = s.due_for_event(age);
-            let rem = crate::notif_state::EVENT_MIN_GAP.saturating_sub(age).as_millis() as u32;
-            (due, age >= crate::notif_state::RECONCILE_FLOOR, rem.max(1))
+            let rem = state::EVENT_MIN_GAP.saturating_sub(age).as_millis() as u32;
+            (due, age >= state::RECONCILE_FLOOR, rem.max(1))
         }
         Some(s) => {
             let age = s.at.elapsed();
-            (s.due(stamp(), age), age >= crate::notif_state::RECONCILE_FLOOR, 0)
+            (s.due(stamp(), age), age >= state::RECONCILE_FLOOR, 0)
         }
     }
 }
@@ -164,7 +168,7 @@ fn run(f: Option<Box<dyn FnOnce(&UserNotificationListener) + Send>>, force: bool
     let Some(guard) = (if force { Some(BUSY.enter()) } else { BUSY.try_enter() }) else { return };
     crate::shared::spawn(move || {
         let _busy = guard;
-        let _com = crate::notif_activate::com_guard(windows::Win32::System::Com::COINIT_MULTITHREADED);
+        let _com = activate::com_guard(windows::Win32::System::Com::COINIT_MULTITHREADED);
         if let Some(f) = f && let Ok(l) = UserNotificationListener::Current() { f(&l); }
         let _ = refresh_list_inner(force, false);
         remember_list();
@@ -206,7 +210,7 @@ fn poll_inner(pop: bool, from_event: bool, src: &'static str, origin: Instant) -
     let origin = retry_origin.map_or(origin, |r| r.min(origin));
     let spawned = crate::shared::spawn(move || {
         let _busy = guard;
-        let _com = crate::notif_activate::com_guard(windows::Win32::System::Com::COINIT_MULTITHREADED);
+        let _com = activate::com_guard(windows::Win32::System::Com::COINIT_MULTITHREADED);
         let Some(stats) = refresh_list_inner(false, from_event) else { return };
         let new = LIST.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|v| fresh(&mut SEEN.lock().unwrap_or_else(|e| e.into_inner()), v));
         let fresh_count = new.as_ref().map_or(0, Vec::len);
@@ -221,7 +225,7 @@ fn poll_inner(pop: bool, from_event: bool, src: &'static str, origin: Instant) -
             let tray = unsafe { super::tray::find_other("Shell_TrayWnd") };
             let tray_present = !tray.is_null();
             let tray_visible = tray_present && unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible(tray) != 0 };
-            crate::notif_watch::write_timing_log(&crate::notif_watch::TimingMeta {
+            watch::write_timing_log(&watch::TimingMeta {
                 src, delta_ms: origin.elapsed().as_millis() as u64, stats, fresh: fresh_count,
                 access_ok: LAST_ACCESS_OK.load(Relaxed), tray_present, tray_visible,
                 shell_explorer: super::SHELL_EXPLORER.load(Relaxed), native_toast_host: super::NATIVE_TOAST_HOST.load(Relaxed), quns: quns_opt.unwrap_or(-1),
@@ -245,7 +249,7 @@ pub fn poll(pop: bool) {
 }
 
 pub fn activate(id: u32) -> bool {
-    crate::notif_activate::activate_sync(id)
+    activate::activate_sync(id)
 }
 
 pub fn dismiss(id: u32) {
