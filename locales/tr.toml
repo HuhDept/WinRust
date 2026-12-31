@@ -499,3 +499,6 @@
 "rust_search.mods_installed" = "{} mod · {} yüklü"
 "rust_search.winrust_mod_store" = "WinRust mod mağazası"
 "rust_search.issue_from_winrust_store" = "WinRust mod mağazasından sorun"
+"reshell.saver.hz60_unsupported" = "Bu ekran 60 Hz desteklemiyor"
+"reshell.saver.scheme_create_failed" = "güç planı oluşturulamadı"
+"reshell.usage" = "kullanım: reshell saver on|off | hotkeys (varsayılan)"
