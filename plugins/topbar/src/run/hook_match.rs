@@ -24,7 +24,7 @@ pub(super) fn is_lower_il_injected(flags: u32, extra_info: usize) -> bool {
 
 /// True when `kb_hook` should run its Win-key, Alt+Tab, and capture/record tracking pipeline:
 /// physical keys and external injected keys (Sunshine / Apollo), never `topbar`'s own synthetic input (#3816).
-/// Elevated launchers and other non-capture shortcuts remain gated to physical input in `hook.rs` / `hook_shortcuts.rs`.
+/// Elevated launchers stay gated away from lower-IL injected input in `hook.rs` / `hook_shortcuts.rs`.
 pub(super) fn should_handle_hook_event(flags: u32, extra_info: usize) -> bool {
     !is_own_injected(flags, extra_info)
 }
