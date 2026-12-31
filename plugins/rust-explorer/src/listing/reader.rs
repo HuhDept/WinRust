@@ -347,7 +347,7 @@ mod tests {
     fn failed_refresh_after_cache_clear_unstrands_pending_thumbnails_and_icons() {
         let _list_lock = wm::LISTING_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = PathBuf::from(r"C:\FailedRefresh");
-        let row = |name: &str, thumb: i32, icon: i32| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 1, created: 0, duration: None, icon, thumb, hdr: false, grp: -1 };
+        let row = |name: &str, thumb: i32, icon: i32| Row { avail: 0, ntfs: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 1, created: 0, duration: None, icon, thumb, hdr: false, grp: -1 };
         let prev = ST.with_borrow_mut(|st| {
             let old = (st.dir.clone(), std::mem::take(&mut st.rows), st.list);
             st.dir = dir.clone();

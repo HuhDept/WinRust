@@ -25,7 +25,7 @@ impl RangeAnchor {
 
 #[test]
 fn shift_anchor_stays_on_the_plain_click_even_when_focus_moves_and_a_header_has_the_same_name() {
-    let row = |name: &str, hdr| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -1, hdr, grp: -1 };
+    let row = |name: &str, hdr| Row { avail: 0, ntfs: 0, display_date: None, name: name.into(), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -1, hdr, grp: -1 };
     let anchor = RangeAnchor { focus: Some("last".into()), mark: Some("first".into()) };
     let rows = [row("first", true), row("last", false), row("middle", false), row("first", false)];
     assert_eq!(anchor.indices(&rows), (Some(1), Some(3)));
@@ -147,7 +147,7 @@ pub(super) fn rows_sorted_complete(dir: &PathBuf, order: (usize, bool)) -> Optio
 /// Converts portable (MTP) folder entries into sorted list rows.
 pub(super) fn rows_from_portable(items: Vec<(String, bool, Option<u64>)>, (col, asc): (usize, bool)) -> Vec<Row> {
     let mut rows: Vec<Row> = items.into_iter().map(|(name, folder, size)| Row {
-        avail: 0, display_date: None, name, dir: folder, size: size.unwrap_or(SIZE_UNKNOWN),
+        avail: 0, ntfs: 0, display_date: None, name, dir: folder, size: size.unwrap_or(SIZE_UNKNOWN),
         time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1,
     }).collect();
     sort_rows(&mut rows, col, asc, None);
@@ -158,12 +158,12 @@ fn read_sorted(dir: &PathBuf, (col, asc): (usize, bool), complete: bool) -> Resu
     if this_pc(dir) { return Ok(ui::drive_rows()); }
     if is_home(dir) { return Ok(home::rows()); }
     if is_network(dir) {
-        let mut rows: Vec<Row> = computers().ok_or(None)?.into_iter().map(|name| Row { avail: 0, display_date: None, name, dir: true, size: SIZE_UNKNOWN, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+        let mut rows: Vec<Row> = computers().ok_or(None)?.into_iter().map(|name| Row { avail: 0, ntfs: 0, display_date: None, name, dir: true, size: SIZE_UNKNOWN, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
         sort_rows(&mut rows, col, asc, None);
         return Ok(rows);
     }
     if let Some(server) = unc_server(dir) { // bare \\server: its shares, like Explorer's network computer
-        let mut rows: Vec<Row> = shares_of_cached(&server).ok_or(None)?.into_iter().map(|name| Row { avail: 0, display_date: None, name, dir: true, size: SIZE_UNKNOWN, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+        let mut rows: Vec<Row> = shares_of_cached(&server).ok_or(None)?.into_iter().map(|name| Row { avail: 0, ntfs: 0, display_date: None, name, dir: true, size: SIZE_UNKNOWN, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
         sort_rows(&mut rows, col, asc, None);
         return Ok(rows);
     }
@@ -173,7 +173,7 @@ fn read_sorted(dir: &PathBuf, (col, asc): (usize, bool), complete: bool) -> Resu
     }
     if !desk() && !complete {
         if let Some((arc, inner)) = zipx::split_zip(dir) { // inside a .zip: its entries are the rows
-            let mut rows: Vec<Row> = zipx::list_dir(&arc, &inner).map_err(|_| None)?.into_iter().map(|i| Row { avail: 0, display_date: None, name: i.name, dir: i.dir, size: if i.dir { SIZE_UNKNOWN } else { i.size }, time: i.time, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+            let mut rows: Vec<Row> = zipx::list_dir(&arc, &inner).map_err(|_| None)?.into_iter().map(|i| Row { avail: 0, ntfs: 0, display_date: None, name: i.name, dir: i.dir, size: if i.dir { SIZE_UNKNOWN } else { i.size }, time: i.time, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
             sort_rows(&mut rows, col, asc, by);
             return Ok(rows);
         }
