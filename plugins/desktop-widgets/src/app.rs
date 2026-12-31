@@ -79,6 +79,19 @@ pub fn calendar_hijri() -> bool {
     cfg_lock().as_ref().is_some_and(|c| c.calendar_hijri)
 }
 
+pub fn calendar_week_numbers() -> bool {
+    cfg_lock().as_ref().is_some_and(|c| c.calendar_week_numbers)
+}
+
+/// Smart Boost settings: threshold MB, auto-scan interval in minutes, notifications opt-in, confirm before cleaning.
+pub fn boost_config() -> (u32, u32, bool, bool) {
+    let d = Cfg::default();
+    cfg_lock().as_ref().map_or(
+        (d.boost_threshold_mb, d.boost_interval_min, d.boost_notify, d.boost_confirm),
+        |c| (c.boost_threshold_mb, c.boost_interval_min, c.boost_notify, c.boost_confirm),
+    )
+}
+
 pub fn show_labels() -> bool {
     cfg_lock().as_ref().is_none_or(|c| c.show_labels)
 }

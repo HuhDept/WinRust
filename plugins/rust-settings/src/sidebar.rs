@@ -15,6 +15,7 @@ pub(super) use header::header_at;
 pub(super) const NAV_TOP: i32 = 138;
 pub(super) const NAV_H: i32 = 32;
 const FOOT: i32 = 62; // the user's strip at the bottom
+const NAV_PAD: i32 = 12; // space under the last line, above the footer
 /// Top and bottom of the search pill.
 pub(super) const SEARCH: (i32, i32) = (92, 122);
 pub(super) const NAV_SEARCH: i32 = 102;
@@ -376,7 +377,7 @@ mod tests {
             let a = App { pages: pages(), dpi, ..App::default() };
             let list = entries(&a.pages, &a.nav_query);
             let tops = entry_tops(&list);
-            let tall = NAV_TOP + total_height(&list) + 6 + FOOT;
+            let tall = NAV_TOP + total_height(&list) + NAV_PAD + FOOT;
             let ch = p(tall);
             let hit = |y: i32| at(&a, p(SIDE / 2), y, ch);
             assert_eq!(at(&a, p(SIDE - 38), p(44), ch), Some(Nav::Mini));
@@ -394,7 +395,28 @@ mod tests {
             // a short window: the last line comes into view at the end of the scroll
             let a = App { nav_scroll: max_scroll(&list, 440), ..a };
             assert!(a.nav_scroll > 0);
-            assert_eq!(at(&a, p(SIDE / 2), p(440 - FOOT - 10), p(440)), Some(Nav::Item(list.len() - 1)));
+            assert_eq!(at(&a, p(SIDE / 2), p(440 - FOOT - NAV_PAD - 10), p(440)), Some(Nav::Item(list.len() - 1)));
+        }
+    }
+
+    #[test]
+    fn the_last_line_scrolls_clear_of_the_user_card_at_every_scale() {
+        for dpi in [96, 108, 120, 144, 168, 192, 240, 288] {
+            let p = |v: i32| v * dpi / 96;
+            for logical_ch in [440, 480, 560, 640, 732, 820, 1200] {
+                let ch = p(logical_ch);
+                let a = App { pages: pages(), dpi, ..App::default() };
+                let list = entries(&a.pages, "");
+                let tops = entry_tops(&list);
+                let last = list.len() - 1;
+                let max = max_scroll(&list, ch * 96 / dpi);
+                let a = App { nav_scroll: max, ..a };
+                let (scroll, foot, pill) = (p(max), ch - p(FOOT), user_pill(ch, dpi));
+                let top = p(NAV_TOP + tops[last]) - scroll;
+                let bottom = p(NAV_TOP + tops[last + 1] - 3) - scroll;
+                assert!(bottom <= foot && bottom < pill.top, "dpi={dpi} ch={logical_ch}: last line overlaps footer");
+                assert_eq!(at(&a, p(SIDE / 2), (top + bottom) / 2, ch), Some(Nav::Item(last)));
+            }
         }
     }
 

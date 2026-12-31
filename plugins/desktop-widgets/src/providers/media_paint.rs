@@ -175,15 +175,15 @@ fn draw_idle(g: *mut GpGraphics, ui: &Ui, t: &mut Texts) {
         Size::One => {
             draw_panel(g, ui, 10.0, 10.0, 112.0, 112.0, 22.0, None);
             idle_art(g, ui, 44.0, 24.0, 44.0);
-            t.add(ui, title, TEXT, 600, 9.8, (6.0, 76.0, 120.0, 16.0), th.text, CENTER, PRI);
-            t.add(ui, sub, TEXT, 500, 7.8, (6.0, 92.0, 120.0, 14.0), th.text, CENTER, SEC);
+            t.add(ui, title, TEXT, 600, 11.5, (6.0, 74.0, 120.0, 17.0), th.text, CENTER, PRI);
+            t.add(ui, sub, TEXT, 500, 11.0, (6.0, 92.0, 120.0, 15.0), th.text, CENTER, SEC);
             seek(g, ui, 22.0, 111.0, 88.0, 0.0, false);
         }
         Size::Wide => {
             draw_panel(g, ui, 12.0, 12.0, 252.0, 108.0, 26.0, None);
             idle_art(g, ui, 24.0, 28.0, 44.0);
-            t.add(ui, title, TEXT, 600, 12.5, (78.0, 28.0, 170.0, 22.0), th.text, LEFT, PRI);
-            t.add(ui, sub, TEXT, 500, 10.0, (78.0, 50.0, 170.0, 18.0), th.text, LEFT, SEC);
+            t.add(ui, title, TEXT, 600, 13.0, (78.0, 28.0, 170.0, 22.0), th.text, LEFT, PRI);
+            t.add(ui, sub, TEXT, 500, 11.0, (78.0, 50.0, 170.0, 18.0), th.text, LEFT, SEC);
             seek(g, ui, 16.0, 82.0, 244.0, 0.0, false);
             controls(g, ui, false, false);
         }
@@ -215,28 +215,28 @@ pub fn draw(g: *mut GpGraphics, ui: &Ui, t: &mut Texts) {
         Size::One => {
             draw_panel(g, ui, 10.0, 10.0, 112.0, 112.0, 22.0, Some(wash));
             art_active(g, ui, &snap, 44.0, 26.0, 44.0);
-            t.add(ui, title, TEXT, 600, 10.2, (8.0, 74.0, 116.0, 17.0), th.text, CENTER, PRI);
-            t.add(ui, artist, TEXT, 500, 8.8, (8.0, 91.0, 116.0, 15.0), th.text, CENTER, SEC);
+            t.add(ui, title, TEXT, 600, 11.5, (8.0, 74.0, 116.0, 17.0), th.text, CENTER, PRI);
+            t.add(ui, artist, TEXT, 500, 11.0, (8.0, 92.0, 116.0, 15.0), th.text, CENTER, SEC);
             seek(g, ui, 22.0, 108.0, 88.0, frac, true);
         }
         Size::Wide => {
             draw_panel(g, ui, 12.0, 12.0, 252.0, 108.0, 26.0, Some(wash));
             art_active(g, ui, &snap, 24.0, 28.0, 44.0);
-            t.add(ui, title, TEXT, 600, 12.5, (78.0, 26.0, 170.0, 20.0), th.text, LEFT, PRI);
-            t.add(ui, artist, TEXT, 500, 10.5, (78.0, 46.0, 170.0, 17.0), th.text, LEFT, SEC);
+            t.add(ui, title, TEXT, 600, 13.0, (78.0, 26.0, 170.0, 20.0), th.text, LEFT, PRI);
+            t.add(ui, artist, TEXT, 500, 11.0, (78.0, 46.0, 170.0, 17.0), th.text, LEFT, SEC);
             seek(g, ui, 16.0, 82.0, 244.0, frac, seekable);
-            t.add(ui, fmt_ms(pos), TEXT, 500, 9.0, (24.0, 89.0, 44.0, 14.0), th.text, LEFT | TAB, SEC);
-            t.add(ui, fmt_ms(snap.len), TEXT, 500, 9.0, (70.0, 89.0, 54.0, 14.0), th.text, LEFT | TAB, MUT);
+            t.add(ui, fmt_ms(pos), TEXT, 500, 12.0, (24.0, 87.0, 44.0, 16.0), th.text, LEFT | TAB, SEC);
+            t.add(ui, fmt_ms(snap.len), TEXT, 500, 12.0, (70.0, 87.0, 54.0, 16.0), th.text, LEFT | TAB, MUT);
             controls(g, ui, snap.playing, true);
         }
         Size::Tall => {
             draw_panel(g, ui, 14.0, 14.0, 248.0, 248.0, 28.0, Some(wash));
             art_active(g, ui, &snap, 88.0, 34.0, 100.0);
             t.add(ui, title, TEXT, 600, 15.0, (24.0, 144.0, 228.0, 24.0), th.text, CENTER, PRI);
-            t.add(ui, artist, TEXT, 500, 11.0, (24.0, 168.0, 228.0, 18.0), th.text, CENTER, SEC);
+            t.add(ui, artist, TEXT, 500, 11.5, (24.0, 168.0, 228.0, 18.0), th.text, CENTER, SEC);
             seek(g, ui, 28.0, 194.0, 220.0, frac, seekable);
-            t.add(ui, fmt_ms(pos), TEXT, 500, 10.0, (32.0, 200.0, 76.0, 16.0), th.text, LEFT | TAB, SEC);
-            t.add(ui, fmt_ms(snap.len), TEXT, 500, 10.0, (168.0, 200.0, 76.0, 16.0), th.text, RIGHT | TAB, MUT);
+            t.add(ui, fmt_ms(pos), TEXT, 500, 12.0, (32.0, 199.0, 76.0, 17.0), th.text, LEFT | TAB, SEC);
+            t.add(ui, fmt_ms(snap.len), TEXT, 500, 12.0, (168.0, 199.0, 76.0, 17.0), th.text, RIGHT | TAB, MUT);
             controls(g, ui, snap.playing, true);
         }
     }

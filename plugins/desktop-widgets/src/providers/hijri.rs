@@ -52,10 +52,40 @@ pub fn month_name(month: u32) -> &'static str {
     }
 }
 
+/// Full calendar footer month name, such as "Jumada al-Thani".
+pub fn month_name_long(month: u32) -> &'static str {
+    match month {
+        1 => "Muharram",
+        2 => "Safar",
+        3 => "Rabi al-Awwal",
+        4 => "Rabi al-Thani",
+        5 => "Jumada al-Ula",
+        6 => "Jumada al-Thani",
+        7 => "Rajab",
+        8 => "Sha'ban",
+        9 => "Ramadan",
+        10 => "Shawwal",
+        11 => "Dhu al-Qi'dah",
+        _ => "Dhu al-Hijjah",
+    }
+}
+
 /// Short readout such as "15 Rajab 1448 AH".
 pub fn format(year: i32, month: i32, day: i32) -> String {
     let h = from_gregorian(year, month, day);
     format!("{} {} {} AH", h.day, month_name(h.month), h.year)
+}
+
+/// Compact readout for small cards: "15 Rajab".
+pub fn format_compact(year: i32, month: i32, day: i32) -> String {
+    let h = from_gregorian(year, month, day);
+    format!("{} {}", h.day, month_name(h.month))
+}
+
+/// Full footer readout such as "4 Jumada al-Thani 1448 AH".
+pub fn format_long(year: i32, month: i32, day: i32) -> String {
+    let h = from_gregorian(year, month, day);
+    format!("{} {} {} AH", h.day, month_name_long(h.month), h.year)
 }
 
 #[cfg(test)]
@@ -68,6 +98,7 @@ mod tests {
         assert_eq!(from_gregorian(2026, 12, 25), Hijri { year: 1448, month: 7, day: 15 });
         assert_eq!(from_gregorian(2024, 3, 11), Hijri { year: 1445, month: 9, day: 1 });
         assert_eq!(format(2026, 12, 25), "15 Rajab 1448 AH");
+        assert_eq!(format_long(2026, 11, 15), "4 Jumada al-Thani 1448 AH");
         assert_eq!(month_name(12), "Dhu al-Hijjah");
     }
 }

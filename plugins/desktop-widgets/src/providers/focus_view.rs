@@ -29,8 +29,8 @@ fn controls(size: Size) -> (f32, f32, f32, f32, f32) {
 
 fn mode_bar(size: Size) -> (f32, f32, f32, f32) {
     match size {
-        Size::One => (8.0, 10.0, 116.0, 18.0),
-        Size::Wide => (140.0, 18.0, 122.0, 24.0),
+        Size::One => (4.0, 10.0, 124.0, 18.0),
+        Size::Wide => (136.0, 18.0, 126.0, 24.0),
         Size::Tall => (18.0, 18.0, 240.0, 30.0),
     }
 }
@@ -64,6 +64,15 @@ fn mode_labels() -> [&'static str; 4] {
     ]
 }
 
+fn mode_labels_short() -> [&'static str; 4] {
+    [
+        t!("Фокус", "Focus", ar: "تركيز", cs: "Fokus", ja: "集中", pt: "Foco", zh: "专注", es: "Enfoque", de: "Fokus", fr: "Focus", tr: "Odak", tw: "專注", ko: "집중", uk: "Фокус"),
+        t!("Кор.", "Short", ar: "قصير", cs: "Krátká", ja: "短", pt: "Curto", zh: "短", es: "Corto", de: "Kurz", fr: "Court", tr: "Kısa", tw: "短", ko: "짧게", uk: "Кор."),
+        t!("Длин.", "Long", ar: "طويل", cs: "Dlouhá", ja: "長", pt: "Longo", zh: "长", es: "Largo", de: "Lang", fr: "Long", tr: "Uzun", tw: "長", ko: "길게", uk: "Довг."),
+        t!("Сек.", "Stop", ar: "إيقاف", cs: "Stopky", ja: "計測", pt: "Cronô.", zh: "秒表", es: "Crono", de: "Stopp", fr: "Chrono", tr: "Kron.", tw: "碼錶", ko: "스톱", uk: "Сек."),
+    ]
+}
+
 fn status_word(running: bool) -> &'static str {
     if running {
         t!("Идёт", "Running", ja: "実行中", pt: "Em andamento", zh: "进行中", es: "En curso", de: "Läuft", fr: "En cours", tr: "Çalışıyor", tw: "進行中", ko: "진행 중", uk: "Триває")
@@ -75,14 +84,14 @@ fn status_word(running: bool) -> &'static str {
 fn segmented(g: *mut GpGraphics, ui: &Ui, t: &mut Texts, active: usize) {
     let th = &ui.theme;
     let (x, y, w, h) = mode_bar(ui.size);
-    let labels = mode_labels();
+    let labels = if ui.size == Size::Tall { mode_labels() } else { mode_labels_short() };
     unsafe { chrome::tonal_panel(g, ui, x, y, w, h, h * 0.5) };
     let pad = if ui.size == Size::One { 2.0 } else { 3.0 };
     let seg = (w - pad * 2.0) / 4.0;
     let dip = match ui.size {
-        Size::One => 6.8,
-        Size::Wide => 8.0,
-        Size::Tall => 11.0,
+        Size::One => 10.5,
+        Size::Wide => 11.0,
+        Size::Tall => 11.5,
     };
     for (i, label) in labels.iter().enumerate() {
         let sx = x + pad + seg * i as f32;
@@ -141,13 +150,13 @@ pub fn draw(g: *mut GpGraphics, ui: &Ui, t: &mut Texts) {
             unsafe { chrome::progress_ring(g, ui, 68.0, 66.0, 46.0, 6.8, frac, to_argb(th.accent, ring_a)) };
             t.add(ui, time, DISPLAY, 600, 24.5, (30.0, 50.0, 76.0, 32.0), th.text, CENTER | TAB, 1.0);
             let st = status_word(s.running);
-            t.add(ui, st, TEXT, 600, 9.2, (140.0, 48.0, 122.0, 16.0), th.text, CENTER, SEC);
+            t.add(ui, st, TEXT, 600, 11.0, (140.0, 46.0, 122.0, 18.0), th.text, CENTER, SEC);
         }
         Size::Tall => {
             unsafe { chrome::progress_ring(g, ui, 138.0, 128.0, 72.0, 9.5, frac, to_argb(th.accent, ring_a)) };
             t.add(ui, time, DISPLAY, 600, 40.0, (64.0, 100.0, 148.0, 56.0), th.text, CENTER | TAB, 1.0);
             let st = status_word(s.running);
-            t.add(ui, st, TEXT, 500, 10.5, (78.0, 158.0, 120.0, 18.0), th.text, CENTER, SEC);
+            t.add(ui, st, TEXT, 600, 11.5, (78.0, 158.0, 120.0, 18.0), th.text, CENTER, SEC);
         }
     }
     transport(g, ui, &s);

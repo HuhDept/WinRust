@@ -10,6 +10,7 @@ use crate::geom;
 use crate::monitors;
 use crate::providers::{
     apps, apps_view, calendar, cleanup, cleanup_view, focus, focus_view, github_view, media, media_view, notes, notes_view, screentime_view,
+    weather, weather_view,
 };
 use crate::theme::Ui;
 use crate::window::{self, Drag, WidgetWin};
@@ -89,7 +90,7 @@ pub fn confirm_clean(hwnd: HWND) {
         tw: "要從 Temp 資料夾刪除 {0} 個暫存檔案（{1}）嗎？使用中的檔案會保留。",
         ko: "Temp 폴더에서 임시 파일 {0}개({1})를 삭제할까요? 사용 중인 파일은 남습니다.",
         uk: "Видалити {0} тимчасових файлів ({1}) із папки Temp? Файли, що використовуються, залишаться.",
-        snap.files,
+        cleanup::fmt_count(snap.files),
         cleanup::fmt_bytes(snap.size)
     );
     let (m, title) = (wide(&msg), wide("WinRust Cleanup"));
@@ -153,13 +154,25 @@ pub unsafe fn click(hwnd: HWND, win: &WidgetWin) {
                 if let Some(hit) = cleanup_view::hit(&ui, x, y) {
                     match hit {
                         cleanup_view::Hit::Scan => cleanup::scan(),
-                        cleanup_view::Hit::Clean => confirm_clean(hwnd),
+                        cleanup_view::Hit::Clean => {
+                            if crate::app::boost_config().3 {
+                                confirm_clean(hwnd);
+                            } else {
+                                cleanup::clean();
+                            }
+                        }
+                        cleanup_view::Hit::Settings => crate::boost_dialog::open(hwnd),
                     }
                 }
             }
             Kind::Calendar => {
-                if let Some(day) = calendar::hit(&ui, x, y) {
-                    calendar::select(day);
+                if let Some(hit) = calendar::hit(&ui, x, y) {
+                    calendar::apply(hit);
+                }
+            }
+            Kind::Weather => {
+                if weather_view::hit(&ui, x, y) {
+                    weather::refresh();
                 }
             }
             _ => {}

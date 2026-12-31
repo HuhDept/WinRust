@@ -236,6 +236,16 @@ Windows 搜尋是可選項：在精簡過的 Windows 上（例如已移除 Windo
 </details>
 
 <details>
+<summary><b>desktop-widgets</b> · 輕量桌面小工具（時鐘、天氣、系統、儲存空間、電池、媒體、行事曆、筆記、專注、應用程式、螢幕使用時間、清理、GitHub、禮拜時間）</summary>
+<br>
+
+在桌面網格上的輕量小工具：時鐘、天氣、系統、儲存空間、電池、媒體、行事曆、筆記、專注計時器、應用程式啟動器、螢幕使用時間、暫存檔清理、GitHub 與禮拜時間。每個小工具都能調整大小、自由擺放或隱藏，並可在 **WinRust Settings → 小工具** 或右鍵選單中設定。工作階段鎖定、顯示器關閉或全螢幕應用程式啟用時，會自動暫停。
+
+**對 Windows 的變更：** 除了一個檔案、開始功能表中的「WinRust Widgets」捷徑、登入時啟動及 `%ProgramData%\WinRust\widgets.txt`（與設定共用）之外，什麼都不改。解除安裝會移除檔案、捷徑和啟動項目；`widgets.txt` 會保留。
+
+</details>
+
+<details>
 <summary><b>debloat</b> · 關閉遙測、診斷、Copilot、Recall、開始功能表廣告及背景執行的 Edge</summary>
 <br>
 
@@ -413,6 +423,7 @@ flowchart LR
     settings["rust-settings"]
     wallpaper["rs-wallpaper"]
     shortcuts["rust-shortcuts"]
+    widgets["desktop-widgets"]
   end
 
   installer --> topbar
@@ -422,6 +433,7 @@ flowchart LR
   installer --> wintools
   installer --> settings
   installer --> shortcuts
+  installer --> widgets
   installer --> wiztree
   installer --> photoview
 

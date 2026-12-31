@@ -1,111 +1,22 @@
-//! Paints the Cleanup widget as a compact Microsoft PC Manager style "PC Boost" card:
-//! header badge/title/status pill, side-by-side Memory and Temporary files metric cards, a status line
-//! with circular rescan button, and a full-width Boost button.
+//! Paints the PC Boost (Cleanup) card in all sizes: Smart Boost banner, header with rescan/settings,
+//! side-by-side Memory and Temporary files columns with vertical bars, feedback line and Boost button.
 
 use windows_sys::Win32::Graphics::GdiPlus::GpGraphics;
+use winrust_common::style;
 use winrust_common::widgets::Size;
 use super::cleanup;
-use super::cleanup_text::{boost_word, fit_dip, mem_summary, memory_word, pill_status, status_line, temp_sub, temp_word};
+pub use super::cleanup_layout::Hit;
+use super::cleanup_layout::{self, Layout, Rect};
+use super::cleanup_text as txt;
 use super::sysinfo::{self, pct};
 use crate::chrome;
+use crate::gfx;
 use crate::icons;
-use crate::text::{Texts, CENTER, LEFT, TAB};
-use crate::theme::{to_argb, Theme, Ui, DISPLAY, PRI, SEC, TEXT};
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Hit {
-    Scan,
-    Clean,
-}
-
-#[derive(Clone, Copy)]
-struct Card {
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-}
-
-struct Layout {
-    badge: (f32, f32, f32),
-    title: (f32, f32, f32, f32),
-    title_dip: f32,
-    pill: (f32, f32, f32, f32),
-    pill_dip: f32,
-    mem: Card,
-    tmp: Card,
-    pad: f32,
-    status: (f32, f32, f32, f32),
-    status_dip: f32,
-    scan: (f32, f32, f32),
-    boost: (f32, f32, f32, f32),
-    boost_dip: f32,
-}
-
-fn layout(size: Size) -> Layout {
-    match size {
-        Size::One => Layout {
-            badge: (18.0, 18.0, 7.5),
-            title: (29.0, 10.0, 42.0, 16.0),
-            title_dip: 9.2,
-            pill: (72.0, 11.0, 50.0, 15.0),
-            pill_dip: 6.2,
-            mem: Card { x: 10.0, y: 30.0, w: 53.0, h: 50.0 },
-            tmp: Card { x: 69.0, y: 30.0, w: 53.0, h: 50.0 },
-            pad: 7.0,
-            status: (11.0, 84.0, 96.0, 14.0),
-            status_dip: 6.6,
-            scan: (118.0, 91.0, 7.0),
-            boost: (10.0, 102.0, 112.0, 22.0),
-            boost_dip: 8.8,
-        },
-        Size::Wide => Layout {
-            badge: (22.0, 18.0, 8.5),
-            title: (36.0, 8.0, 120.0, 20.0),
-            title_dip: 11.6,
-            pill: (182.0, 9.0, 78.0, 18.0),
-            pill_dip: 7.6,
-            mem: Card { x: 16.0, y: 30.0, w: 118.0, h: 50.0 },
-            tmp: Card { x: 142.0, y: 30.0, w: 118.0, h: 50.0 },
-            pad: 9.0,
-            status: (18.0, 86.0, 210.0, 16.0),
-            status_dip: 7.8,
-            scan: (248.0, 94.0, 8.5),
-            boost: (16.0, 104.0, 244.0, 20.0),
-            boost_dip: 9.4,
-        },
-        Size::Tall => Layout {
-            badge: (32.0, 27.0, 11.5),
-            title: (50.0, 14.0, 104.0, 24.0),
-            title_dip: 13.5,
-            pill: (160.0, 16.0, 100.0, 20.0),
-            pill_dip: 8.2,
-            mem: Card { x: 16.0, y: 50.0, w: 118.0, h: 112.0 },
-            tmp: Card { x: 142.0, y: 50.0, w: 118.0, h: 112.0 },
-            pad: 10.0,
-            status: (18.0, 171.0, 208.0, 20.0),
-            status_dip: 9.2,
-            scan: (244.0, 181.0, 11.0),
-            boost: (16.0, 218.0, 244.0, 40.0),
-            boost_dip: 12.5,
-        },
-    }
-}
+use crate::text::{Texts, CENTER, LEFT, RIGHT, TAB};
+use crate::theme::{to_argb, Theme, Ui, DISPLAY, MUT, PRI, SEC, TEXT};
 
 pub fn hit(ui: &Ui, x: f32, y: f32) -> Option<Hit> {
-    let l = layout(ui.size);
-    let in_scan = {
-        let (dx, dy) = (x - l.scan.0, y - l.scan.1);
-        dx * dx + dy * dy <= (l.scan.2 + 1.5) * (l.scan.2 + 1.5)
-    };
-    let in_clean = x >= l.boost.0 && x < l.boost.0 + l.boost.2 && y >= l.boost.1 && y < l.boost.1 + l.boost.3;
-    if in_scan {
-        Some(Hit::Scan)
-    } else if in_clean {
-        Some(Hit::Clean)
-    } else {
-        None
-    }
+    cleanup_layout::hit(ui, x, y)
 }
 
 fn mem_color(th: &Theme, pct: f32) -> u32 {
@@ -114,123 +25,184 @@ fn mem_color(th: &Theme, pct: f32) -> u32 {
     } else if pct >= 85.0 {
         th.warn
     } else {
-        th.accent
+        th.good
     }
 }
 
-fn temp_color(th: &Theme, bytes: u64) -> u32 {
-    if bytes >= 1536 * 1024 * 1024 {
+fn temp_color(th: &Theme, bytes: u64, threshold_mb: u32) -> u32 {
+    let mb = bytes as f64 / 1_048_576.0;
+    let threshold = threshold_mb.max(1) as f64;
+    if mb >= threshold * 3.0 {
         th.bad
-    } else if bytes >= 256 * 1024 * 1024 {
+    } else if mb >= threshold {
         th.warn
     } else {
-        th.accent
+        th.good
     }
 }
 
-fn metric_card(g: *mut GpGraphics, ui: &Ui, t: &mut Texts, card: Card, pad: f32, caption: &str, value: &str, sub: &str, frac: f32, color: u32) {
+struct Values {
+    mem_pct: f32,
+    mem_value: String,
+    mem_sub: String,
+    temp_value: String,
+    temp_sub: String,
+    smart: String,
+    feedback: String,
+}
+
+fn values(snap: &cleanup::Snap, size: Size, threshold_mb: u32) -> Values {
+    let (used, total) = sysinfo::mem_now();
+    let mem_pct = pct(used, total);
+    let smart = if size == Size::One {
+        txt::smart_title_short(mem_pct, snap.size, threshold_mb)
+    } else {
+        txt::smart_title(mem_pct, snap.size, threshold_mb)
+    };
+    let feedback = if size == Size::One { txt::compact_feedback_line(snap) } else { txt::feedback_line(snap) };
+    Values {
+        mem_pct,
+        mem_value: format!("{mem_pct:.0}%"),
+        mem_sub: txt::mem_summary_values(used, total, size == Size::One),
+        temp_value: cleanup::fmt_bytes(snap.size),
+        temp_sub: if size == Size::One { txt::temp_sub_compact(snap) } else { txt::temp_sub(snap) },
+        smart: smart.to_string(),
+        feedback,
+    }
+}
+
+fn draw_banner(g: *mut GpGraphics, ui: &Ui, t: &mut Texts, l: &Layout, title: &str) {
     let th = &ui.theme;
-    let (x, y, w, h) = (card.x, card.y, card.w, card.h);
-    let r = match ui.size {
-        Size::Tall => 18.0,
-        Size::Wide => 13.0,
+    let r = l.banner;
+    unsafe {
+        chrome::tonal_pill(g, ui, r.x, r.y, r.w, r.h, Some(th.accent));
+        chrome::icon_badge(g, l.gauge.0, l.gauge.1, l.gauge.2, icons::gauge, th.accent);
+    }
+    let dip = txt::fit_dip(title, l.banner_title.w, if ui.size == Size::Tall { 11.5 } else if ui.size == Size::Wide { 11.0 } else { 10.5 });
+    t.add(ui, title, TEXT, 600, dip, (l.banner_title.x, l.banner_title.y, l.banner_title.w, l.banner_title.h), th.text, LEFT, PRI);
+    if let Some(sr) = l.banner_sub {
+        let sub = txt::smart_subtitle();
+        let sdip = txt::fit_dip(sub, sr.w, 10.5);
+        t.add(ui, sub, TEXT, 500, sdip, (sr.x, sr.y, sr.w, sr.h), th.text, LEFT, SEC);
+    }
+}
+
+fn draw_header(g: *mut GpGraphics, ui: &Ui, t: &mut Texts, l: &Layout, scanning: bool) {
+    let th = &ui.theme;
+    unsafe { chrome::icon_badge(g, l.badge.0, l.badge.1, l.badge.2, icons::shield, th.accent) };
+    let title = txt::boost_title();
+    let tdip = txt::fit_dip(title, l.title.w, if ui.size == Size::Tall { 13.5 } else if ui.size == Size::Wide { 12.0 } else { 10.5 });
+    t.add(ui, title, TEXT, 700, tdip, (l.title.x, l.title.y, l.title.w, l.title.h), th.text, LEFT, PRI);
+    let (sx, sy, sr) = l.rescan;
+    unsafe {
+        chrome::circle_button_bg(g, ui, sx, sy, sr, false, !scanning);
+        let sc = if scanning { to_argb(th.text, MUT) } else { to_argb(th.accent, 0.94) };
+        icons::reset(g, sx, sy, sr * 0.58, sc);
+    }
+    let link = if ui.size == Size::One { txt::set_smart_boost_tiny() } else { txt::set_smart_boost() };
+    let ldip = txt::fit_dip(link, l.set_link.w, if ui.size == Size::Tall { 11.0 } else if ui.size == Size::Wide { 11.0 } else { 10.5 });
+    t.add(ui, link, TEXT, 600, ldip, (l.set_link.x, l.set_link.y, l.set_link.w, l.set_link.h), th.accent_text, RIGHT, PRI);
+}
+
+fn metric_column(
+    g: *mut GpGraphics,
+    ui: &Ui,
+    t: &mut Texts,
+    card: Rect,
+    label: &str,
+    value: &str,
+    sub: &str,
+    frac: f32,
+    color: u32,
+) {
+    let th = &ui.theme;
+    let radius = match ui.size {
+        Size::Tall => 16.0,
+        Size::Wide => 12.0,
         Size::One => 10.0,
     };
-    unsafe { chrome::tonal_panel(g, ui, x, y, w, h, r) };
-    let inner = w - pad * 2.0;
+    unsafe { chrome::tonal_panel(g, ui, card.x, card.y, card.w, card.h, radius) };
+    let (bar_x, bar_y, bar_h, bar_w, text_x, text_w) = match ui.size {
+        Size::Tall => (card.x + 12.0, card.y + 15.0, card.h - 30.0, 3.0, card.x + 20.0, card.w - 26.0),
+        Size::Wide => (card.x + 9.0, card.y + 7.0, card.h - 14.0, 3.0, card.x + 19.0, card.w - 25.0),
+        Size::One => (card.x + 5.5, card.y + 7.0, card.h - 14.0, 3.0, card.x + 10.5, card.w - 12.0),
+    };
+    unsafe {
+        gfx_bar(g, ui, bar_x, bar_y, bar_w, bar_h, frac, color);
+    }
     match ui.size {
         Size::Tall => {
-            t.add(ui, caption, TEXT, 600, fit_dip(caption, inner, 9.0), (x + pad, y + 10.0, inner, 14.0), th.text, LEFT, SEC);
-            t.add(ui, value, DISPLAY, 700, fit_dip(value, inner, 23.5), (x + pad, y + 26.0, inner, 42.0), th.text, LEFT | TAB, PRI);
-            t.add(ui, sub, TEXT, 500, fit_dip(sub, inner, 8.2), (x + pad, y + 68.0, inner, 16.0), th.text, LEFT | TAB, SEC);
-            unsafe { chrome::progress_bar(g, ui, x + pad, y + h - 16.0, inner, 5.0, frac, to_argb(color, 0.94)) };
+            t.add(ui, value, DISPLAY, 700, txt::fit_dip(value, text_w, 24.0), (text_x, card.y + 11.0, text_w, 34.0), th.text, LEFT | TAB, PRI);
+            t.add(ui, label, TEXT, 600, txt::fit_dip(label, text_w, 11.5), (text_x, card.y + 47.0, text_w, 14.0), th.text, LEFT, SEC);
+            t.add(ui, sub, TEXT, 500, txt::fit_dip(sub, text_w, 11.0), (text_x, card.y + 62.0, text_w, 14.0), th.text, LEFT | TAB, SEC);
         }
         Size::Wide => {
-            t.add(ui, caption, TEXT, 500, fit_dip(caption, inner, 7.2), (x + pad, y + 4.0, inner, 12.0), th.text, LEFT, SEC);
-            t.add(ui, value, DISPLAY, 700, fit_dip(value, inner, 14.5), (x + pad, y + 14.0, inner, 20.0), th.text, LEFT | TAB, PRI);
-            t.add(ui, sub, TEXT, 500, fit_dip(sub, inner, 7.2), (x + pad, y + 32.0, inner, 11.0), th.text, LEFT | TAB, SEC);
-            unsafe { chrome::progress_bar(g, ui, x + pad, y + 43.5, inner, 3.6, frac, to_argb(color, 0.94)) };
+            t.add(ui, value, DISPLAY, 700, txt::fit_dip(value, text_w, 13.0), (text_x, card.y + 1.0, text_w, 18.0), th.text, LEFT | TAB, PRI);
+            t.add(ui, label, TEXT, 600, txt::fit_dip(label, text_w, 10.5), (text_x, card.y + 15.0, text_w, 13.0), th.text, LEFT, SEC);
+            t.add(ui, sub, TEXT, 500, txt::fit_dip(sub, text_w, 10.5), (text_x, card.y + 27.0, text_w, 13.0), th.text, LEFT | TAB, SEC);
         }
         Size::One => {
-            t.add(ui, caption, TEXT, 500, fit_dip(caption, inner, 6.8), (x + pad, y + 4.5, inner, 10.5), th.text, LEFT, SEC);
-            t.add(ui, value, DISPLAY, 700, fit_dip(value, inner, 12.0), (x + pad, y + 15.0, inner, 17.0), th.text, LEFT | TAB, PRI);
-            t.add(ui, sub, TEXT, 500, fit_dip(sub, inner, 6.2), (x + pad, y + 32.0, inner, 10.5), th.text, LEFT | TAB, SEC);
-            unsafe { chrome::progress_bar(g, ui, x + pad, y + 44.0, inner, 3.0, frac, to_argb(color, 0.94)) };
+            t.add(ui, value, DISPLAY, 700, txt::fit_dip(value, text_w, 13.0), (text_x, card.y + 1.0, text_w, 16.0), th.text, LEFT | TAB, PRI);
+            t.add(ui, label, TEXT, 600, txt::fit_dip(label, text_w, 10.5), (text_x, card.y + 15.0, text_w, 13.0), th.text, LEFT, SEC);
+            t.add(ui, sub, TEXT, 500, txt::fit_dip(sub, text_w, 10.5), (text_x, card.y + 27.0, text_w, 13.0), th.text, LEFT | TAB, SEC);
         }
+    }
+}
+
+unsafe fn gfx_bar(g: *mut GpGraphics, ui: &Ui, x: f32, y: f32, w: f32, h: f32, frac: f32, color: u32) {
+    unsafe {
+        let th = &ui.theme;
+        let r = w * 0.5;
+        gfx::fill_round(g, x, y, w, h, r, th.track);
+        let fh = (h * frac.clamp(0.0, 1.0)).max(if frac > 0.0 { 1.2 } else { 0.0 });
+        if fh > 0.0 {
+            gfx::fill_round(g, x, y + h - fh, w, fh, r, to_argb(color, 0.96));
+        }
+    }
+}
+
+unsafe fn boost_button(g: *mut GpGraphics, ui: &Ui, t: &mut Texts, r: Rect, dip: f32, enabled: bool) {
+    unsafe {
+        let th = &ui.theme;
+        let radius = if th.square { 3.0f32.min(r.h * 0.5) } else { r.h * 0.5 };
+        if enabled {
+            let top = to_argb(style::mix(th.accent, 0xFFFFFF, 0.18), 0.98);
+            gfx::fill_round_grad(g, r.x, r.y, r.w, r.h, radius, top, to_argb(th.accent, 0.94));
+        } else {
+            chrome::tonal_pill(g, ui, r.x, r.y, r.w, r.h, Some(th.accent));
+        }
+        let fg = if enabled { style::on_accent() } else { th.text };
+        t.add(ui, txt::boost_word(), TEXT, 700, dip, (r.x, r.y, r.w, r.h), fg, CENTER, if enabled { 1.0 } else { MUT });
     }
 }
 
 pub fn draw(g: *mut GpGraphics, ui: &Ui, t: &mut Texts) {
     let snap = cleanup::snapshot();
     let th = &ui.theme;
-    let l = layout(ui.size);
-    let compact = ui.size == Size::One;
-    let (status, status_color) = pill_status(&snap, th);
-    unsafe { chrome::icon_badge(g, l.badge.0, l.badge.1, l.badge.2, icons::shield, th.accent) };
-    t.add(ui, "PC Boost", TEXT, 600, l.title_dip, l.title, th.text, LEFT, PRI);
-    unsafe { chrome::tonal_pill(g, ui, l.pill.0, l.pill.1, l.pill.2, l.pill.3, Some(status_color)) };
-    t.add(ui, status.as_str(), TEXT, 600, fit_dip(&status, l.pill.2 - 8.0, l.pill_dip), (l.pill.0 + 4.0, l.pill.1, l.pill.2 - 8.0, l.pill.3), th.text, CENTER, PRI);
-
-    let (mem_pct, mem_frac, mem_value, mem_sub) = match sysinfo::snapshot() {
-        Some(s) if s.mem_total > 0 => {
-            let p = pct(s.mem_used, s.mem_total);
-            let v = format!("{p:.0}%");
-            let sub = mem_summary(&s, compact);
-            (p, (p / 100.0).clamp(0.0, 1.0), v, sub)
-        }
-        _ => (0.0, 0.0, "—".to_string(), "—".to_string()),
-    };
-    let mem_col = mem_color(th, mem_pct);
-    let temp_value = cleanup::fmt_bytes(snap.size);
-    let temp_sub = temp_sub(&snap, compact);
-    let temp_frac = (snap.size as f64 / (2.0 * 1024.0 * 1024.0 * 1024.0)).clamp(0.0, 1.0) as f32;
-    let temp_col = temp_color(th, snap.size);
-    metric_card(g, ui, t, l.mem, l.pad, memory_word(ui.size), &mem_value, &mem_sub, mem_frac, mem_col);
-    metric_card(g, ui, t, l.tmp, l.pad, temp_word(ui.size), &temp_value, &temp_sub, temp_frac, temp_col);
-
-    let line = status_line(&snap, compact);
-    t.add(ui, line.as_str(), TEXT, 500, fit_dip(&line, l.status.2, l.status_dip), l.status, th.text, LEFT | TAB, SEC);
-    let (scx, scy, sr) = l.scan;
-    unsafe {
-        chrome::circle_button_bg(g, ui, scx, scy, sr, false, !snap.scanning);
-        let sc = if snap.scanning { to_argb(th.text, 0.48) } else { to_argb(th.accent, 0.92) };
-        icons::reset(g, scx, scy, sr * 0.54, sc);
-        chrome::pill_button(g, ui, l.boost.0, l.boost.1, l.boost.2, l.boost.3, boost_word(), true, !snap.scanning, l.boost_dip, t);
+    let l = cleanup_layout::layout(ui.size);
+    let (threshold_mb, _, _, _) = crate::app::boost_config();
+    let v = values(&snap, ui.size, threshold_mb);
+    draw_banner(g, ui, t, &l, &v.smart);
+    draw_header(g, ui, t, &l, snap.scanning);
+    if let Some(hr) = l.helper {
+        let wide_line = ui.size == Size::Wide && !v.feedback.is_empty();
+        let text = if wide_line { v.feedback.as_str() } else { txt::boost_helper() };
+        let dip = txt::fit_dip(text, hr.w, 11.0);
+        let (ink, alpha) = if wide_line { (th.text, SEC) } else { (th.muted, PRI) };
+        t.add(ui, text, TEXT, 500, dip, (hr.x, hr.y, hr.w, hr.h), ink, LEFT, alpha);
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn ui(size: Size) -> Ui {
-        let (w, h) = crate::geom::window_px(size, 96);
-        Ui::new(winrust_common::widgets::Kind::Cleanup, size, 96, w, h)
-    }
-
-    #[test]
-    fn boost_and_scan_buttons_are_hit_testable() {
-        for size in [Size::One, Size::Wide, Size::Tall] {
-            let u = ui(size);
-            let l = layout(size);
-            assert_eq!(hit(&u, l.boost.0 + l.boost.2 * 0.5, l.boost.1 + l.boost.3 * 0.5), Some(Hit::Clean));
-            assert_eq!(hit(&u, l.scan.0, l.scan.1), Some(Hit::Scan));
-            assert_eq!(hit(&u, 0.0, 0.0), None);
+    let mem_col = mem_color(th, v.mem_pct);
+    let tmp_col = temp_color(th, snap.size, threshold_mb);
+    let mem_frac = (v.mem_pct / 100.0).clamp(0.0, 1.0);
+    let tmp_frac = (snap.size as f64 / (2.0 * 1024.0 * 1024.0 * 1024.0)).clamp(0.0, 1.0) as f32;
+    metric_column(g, ui, t, l.mem, txt::memory_word(ui.size), &v.mem_value, &v.mem_sub, mem_frac, mem_col);
+    metric_column(g, ui, t, l.tmp, txt::temp_word(ui.size), &v.temp_value, &v.temp_sub, tmp_frac, tmp_col);
+    if let Some(sr) = l.status {
+        if !v.feedback.is_empty() {
+            let dip = txt::fit_dip(&v.feedback, sr.w, if ui.size == Size::Tall { 11.0 } else { 10.5 });
+            t.add(ui, &v.feedback, TEXT, 500, dip, (sr.x, sr.y, sr.w, sr.h), th.text, LEFT | TAB, SEC);
         }
     }
-
-    #[test]
-    fn card_parts_stay_inside_each_size() {
-        for size in [Size::One, Size::Wide, Size::Tall] {
-            let (w, h) = crate::geom::window_px(size, 96);
-            let u = Ui::new(winrust_common::widgets::Kind::Cleanup, size, 96, w, h);
-            let l = layout(size);
-            for card in [l.mem, l.tmp] {
-                assert!(card.x >= 0.0 && card.y >= 0.0 && card.x + card.w <= u.cw && card.y + card.h <= u.ch);
-            }
-            assert!(l.boost.0 + l.boost.2 <= u.cw && l.boost.1 + l.boost.3 <= u.ch);
-            assert!(l.pill.0 + l.pill.2 <= u.cw);
-            assert!(l.status.0 + l.status.2 <= l.scan.0 - l.scan.2);
-        }
-    }
+    let dip = if ui.size == Size::Tall { 13.0 } else if ui.size == Size::Wide { 12.0 } else { 11.5 };
+    unsafe { boost_button(g, ui, t, l.boost, dip, !snap.scanning) };
 }

@@ -334,8 +334,13 @@ mod tests {
 
     #[test]
     fn every_page_has_its_keys() {
-        assert_eq!(pages().len(), PAGE_KEYS.len());
+        let p = pages();
+        assert_eq!(p.len(), PAGE_KEYS.len());
         assert_eq!(page_for("ms-settings:network-status"), 3);
+        assert_eq!(page_for("widgets"), WIDGETS_PAGE);
+        assert_eq!(page_for("winrust-updates"), WINRUST_UPDATE_PAGE);
+        assert_eq!(page_for("about"), ABOUT_PAGE);
+        assert_eq!((p[WIDGETS_PAGE].title.as_str(), p[WINRUST_UPDATE_PAGE].title.as_str(), p[ABOUT_PAGE].title.as_str()), ("Виджеты", "Обновления WinRust", "О системе"));
     }
 
     #[test]

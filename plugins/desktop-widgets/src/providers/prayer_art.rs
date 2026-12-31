@@ -6,30 +6,30 @@ use winrust_common::style;
 use crate::chrome;
 use crate::gfx;
 use crate::icons;
-use crate::theme::{to_argb, Theme, Ui};
+use crate::theme::{ensure_contrast, readable_on, to_argb, Theme, Ui};
 
 /// Warm gold `#F5B942`, fresh emerald `#34D399` and soft coral `#FF9A76` as COLORREF.
 const AMBER: u32 = 0x0042_B9F5;
 const EMERALD: u32 = 0x0099_D334;
 const CORAL: u32 = 0x0076_9AFF;
 
-/// Readable amber on the active theme: darkened on light cards for >= 4.5:1 text contrast.
+/// Readable amber on the active card: lightened or darkened automatically to >= 4.5:1.
 pub fn amber(th: &Theme) -> u32 {
-    style::mix(AMBER, 0, if th.light { 0.48 } else { 0.0 })
+    readable_on(th, AMBER)
 }
 
-/// Readable emerald on the active theme: darkened on light cards for >= 4.5:1 contrast.
+/// Readable emerald on the active card: lightened or darkened automatically to >= 4.5:1.
 pub fn emerald(th: &Theme) -> u32 {
-    style::mix(EMERALD, 0, if th.light { 0.47 } else { 0.0 })
+    readable_on(th, EMERALD)
 }
 
 pub fn coral(th: &Theme) -> u32 {
     style::mix(CORAL, 0, if th.light { 0.22 } else { 0.0 })
 }
 
-/// Ink placed on a solid emerald fill.
+/// Ink placed on a solid emerald fill, guaranteed >= 4.5:1 against the fill.
 pub fn emerald_ink(th: &Theme) -> u32 {
-    if th.light { style::rgb(255, 255, 255) } else { style::rgb(11, 20, 15) }
+    ensure_contrast(if th.light { style::rgb(255, 255, 255) } else { style::rgb(11, 20, 15) }, emerald(th), 4.5)
 }
 
 /// Compact emerald horizon icon: rising sun (Fajr/Sunrise), high sun (Dhuhr/Asr), setting sun with a down arrow

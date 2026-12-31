@@ -216,6 +216,7 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
         Op::WidgetPrayerCoords => unsafe { open_prompt(_hwnd, Prompt::PrayerCoords) },
         Op::WidgetClock24 => if let Err(e) = widgets_extra::toggle_clock_24h() { note(e); },
         Op::WidgetHijri => if let Err(e) = widgets_extra::toggle_calendar_hijri() { note(e); },
+        Op::WidgetWeekNumbers => if let Err(e) = widgets_extra::toggle_calendar_week_numbers() { note(e); },
         Op::WidgetLabels => if let Err(e) = widgets_extra::toggle_labels() { note(e); },
         _ => {}
     }

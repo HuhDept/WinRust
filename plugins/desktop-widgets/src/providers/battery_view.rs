@@ -89,9 +89,9 @@ pub fn draw(g: *mut GpGraphics, ui: &Ui, t: &mut Texts) {
         Size::One => {
             unsafe { chrome::progress_ring(g, ui, 66.0, 44.0, 25.0, 6.5, b.pct as f32 / 100.0, to_argb(color, 0.96)) };
             t.add(ui, pct_txt, DISPLAY, 600, 17.0, (40.0, 31.0, 52.0, 26.0), th.text, CENTER | TAB, PRI);
-            status_pill(g, ui, &b, 16.0, 78.0, 100.0, 22.0, 8.5, t);
+            status_pill(g, ui, &b, 12.0, 78.0, 108.0, 22.0, 11.0, t);
             if !rest.is_empty() {
-                t.add(ui, rest, TEXT, 500, 9.0, (8.0, 104.0, ui.cw - 16.0, 16.0), th.text, CENTER | TAB, SEC);
+                t.add(ui, rest, TEXT, 500, 11.0, (8.0, 103.0, ui.cw - 16.0, 17.0), th.text, CENTER | TAB, SEC);
             }
         }
         Size::Wide => {
@@ -106,9 +106,9 @@ pub fn draw(g: *mut GpGraphics, ui: &Ui, t: &mut Texts) {
         Size::Tall => {
             unsafe { chrome::progress_ring(g, ui, 138.0, 90.0, 52.0, 10.5, b.pct as f32 / 100.0, to_argb(color, 0.96)) };
             t.add(ui, pct_txt, DISPLAY, 600, 30.0, (90.0, 66.0, 96.0, 46.0), th.text, CENTER | TAB, PRI);
-            status_pill(g, ui, &b, 84.0, 158.0, 108.0, 28.0, 11.5, t);
+            status_pill(g, ui, &b, 78.0, 158.0, 120.0, 28.0, 11.5, t);
             if !rest.is_empty() {
-                t.add(ui, rest, TEXT, 500, 11.5, (18.0, 192.0, 240.0, 20.0), th.text, CENTER | TAB, SEC);
+                t.add(ui, rest, TEXT, 500, 12.0, (18.0, 192.0, 240.0, 20.0), th.text, CENTER | TAB, SEC);
             }
             battery_glyph(g, th, 88.0, 224.0, 90.0, 28.0, &b);
         }

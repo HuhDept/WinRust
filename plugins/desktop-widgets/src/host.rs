@@ -133,6 +133,7 @@ unsafe extern "system" fn ctrl_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
                         if !app::paused() {
                             weather::tick();
                             github::tick();
+                            cleanup::tick();
                         }
                     }
                     TID_SEC => {

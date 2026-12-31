@@ -1,4 +1,4 @@
-//! Batch 3 Widgets settings: clock format, Hijri readout and prayer calculation method.
+//! More Widgets settings: clock format, week numbers, Hijri readout, labels, temperature units and prayer calculation method.
 
 use super::*;
 use super::widgets::{cached, save};
@@ -30,6 +30,10 @@ pub(crate) fn calendar_hijri_on() -> Option<bool> {
     Some(cached().calendar_hijri)
 }
 
+pub(crate) fn calendar_week_numbers_on() -> Option<bool> {
+    Some(cached().calendar_week_numbers)
+}
+
 pub(crate) fn labels_on() -> Option<bool> {
     Some(cached().show_labels)
 }
@@ -49,6 +53,12 @@ pub(crate) fn toggle_clock_24h() -> Result<(), String> {
 pub(crate) fn toggle_calendar_hijri() -> Result<(), String> {
     let mut c = widgets::load();
     c.calendar_hijri = !c.calendar_hijri;
+    save(&c)
+}
+
+pub(crate) fn toggle_calendar_week_numbers() -> Result<(), String> {
+    let mut c = widgets::load();
+    c.calendar_week_numbers = !c.calendar_week_numbers;
     save(&c)
 }
 

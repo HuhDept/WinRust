@@ -45,6 +45,13 @@ pub struct Cfg {
     pub prayer_method: PrayerMethod,
     pub clock_24h: bool,
     pub calendar_hijri: bool,
+    pub calendar_week_numbers: bool,
+    /// Smart Boost alert threshold for eligible temp files in MB.
+    pub boost_threshold_mb: u32,
+    /// Minutes between automatic temp-folder rescans.
+    pub boost_interval_min: u32,
+    pub boost_notify: bool,
+    pub boost_confirm: bool,
     /// Shows the localized widget name under each card.
     pub show_labels: bool,
     /// Stable display key per widget (empty = primary display); restores free/grid cards after a monitor reconnects.
@@ -81,6 +88,11 @@ impl Default for Cfg {
             prayer_method: PrayerMethod::Mwl,
             clock_24h: true,
             calendar_hijri: false,
+            calendar_week_numbers: false,
+            boost_threshold_mb: 512,
+            boost_interval_min: 30,
+            boost_notify: false,
+            boost_confirm: true,
             show_labels: true,
             monitor_keys: std::array::from_fn(|_| String::new()),
         }
@@ -188,6 +200,11 @@ mod tests {
         cfg.prayer_method = PrayerMethod::Karachi;
         cfg.clock_24h = false;
         cfg.calendar_hijri = true;
+        cfg.calendar_week_numbers = true;
+        cfg.boost_threshold_mb = 1024;
+        cfg.boost_interval_min = 45;
+        cfg.boost_notify = true;
+        cfg.boost_confirm = false;
         cfg.show_labels = false;
         cfg.monitor_keys[Kind::Clock.index()] = r"\\?\DISPLAY#SAM0F9E#5&2a7c&0&UID4353#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}".into();
         let back = Cfg::parse(&cfg.text());
@@ -197,11 +214,12 @@ mod tests {
 
     #[test]
     fn junk_and_out_of_range_values_are_ignored_or_clamped() {
-        let cfg = Cfg::parse("junk\nclock.size=99\nclock.pos=999,-4\nclock.fx=oops\nclock.on=maybe\nweather.location=\nweather.units=F\n");
+        let cfg = Cfg::parse("junk\nclock.size=99\nclock.pos=999,-4\nclock.fx=oops\nclock.on=maybe\nweather.location=\nweather.units=F\nboost.threshold_mb=1\nboost.interval_min=99999\n");
         let c = cfg.get(Kind::Clock);
         assert_eq!((c.size, c.col, c.row, c.fx, c.on, c.free), (Size::Wide, 64, 0, 0, true, false));
         assert_eq!(cfg.weather_location, "Moscow");
         assert_eq!(cfg.weather_units, Units::Fahrenheit);
+        assert_eq!((cfg.boost_threshold_mb, cfg.boost_interval_min), (64, 1440));
         assert_eq!(Size::parse("2X2"), Some(Size::Tall));
         assert_eq!(Size::parse("weird"), None);
         assert_eq!(FocusMode::parse("long"), FocusMode::LongBreak);

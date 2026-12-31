@@ -8,7 +8,7 @@ use crate::chrome;
 use crate::gfx;
 use crate::icons;
 use crate::text::{Texts, CENTER, LEFT, RIGHT, TAB};
-use crate::theme::{moon_color, to_argb, Ui, DISPLAY, MUT, PRI, SEC, TEXT};
+use crate::theme::{moon_color, to_argb, Ui, DISPLAY, PRI, SEC, TEXT};
 
 fn greeting(hour: u16) -> &'static str {
     if (5..12).contains(&hour) {
@@ -45,13 +45,13 @@ fn marker_pill(g: *mut GpGraphics, ui: &Ui, t: &mut Texts, x: f32, y: f32, w: f3
     }
     let th = &ui.theme;
     unsafe { chrome::tonal_pill(g, ui, x, y, w, h, None) };
-    t.add(ui, marker, TEXT, 600, h * 0.48, (x, y, w, h), th.text, CENTER, MUT);
+    t.add(ui, marker, TEXT, 600, 12.0, (x, y, w, h), th.text, CENTER, SEC);
 }
 
 fn text_pill(g: *mut GpGraphics, ui: &Ui, t: &mut Texts, x: f32, y: f32, w: f32, h: f32, text: &str, dip: f32, alpha: f32) {
     let th = &ui.theme;
     unsafe { chrome::tonal_pill(g, ui, x, y, w, h, None) };
-    t.add(ui, text, TEXT, 500, dip, (x + 4.0, y, w - 8.0, h), th.text, CENTER, alpha);
+    t.add(ui, text, TEXT, 600, dip, (x + 4.0, y, w - 8.0, h), th.text, CENTER, alpha);
 }
 
 fn city_grid(g: *mut GpGraphics, ui: &Ui, t: &mut Texts, h24: bool) {
@@ -67,7 +67,7 @@ fn city_grid(g: *mut GpGraphics, ui: &Ui, t: &mut Texts, h24: bool) {
         unsafe { chrome::tonal_panel(g, ui, x, y, cw, ch, 16.0) };
         let st = timefmt::shift_hours(&utc, *off);
         let day = (6..18).contains(&st.wHour);
-        t.add(ui, *name, TEXT, 500, 8.8, (x + 12.0, y + 7.0, 74.0, 14.0), th.text, LEFT, SEC);
+        t.add(ui, *name, TEXT, 500, 11.0, (x + 12.0, y + 5.0, 74.0, 16.0), th.text, LEFT, SEC);
         t.add(ui, timefmt::fmt_time_in(&st, h24), DISPLAY, 600, 14.0, (x + 12.0, y + 23.0, 94.0, 24.0), th.text, LEFT | TAB, PRI);
         let (ix, iy, ir) = (x + cw - 19.0, y + 15.0, 8.0);
         unsafe {
@@ -97,8 +97,8 @@ pub fn draw(g: *mut GpGraphics, ui: &Ui, t: &mut Texts) {
                 t.add(ui, time.as_str(), DISPLAY, 600, 31.0, (8.0, 20.0, 84.0, 44.0), th.text, RIGHT | TAB, PRI);
                 marker_pill(g, ui, t, 96.0, 34.0, 24.0, 17.0, marker.as_str());
             }
-            text_pill(g, ui, t, 10.0, 66.0, 112.0, 20.0, hello, 9.0, SEC);
-            text_pill(g, ui, t, 16.0, 90.0, 100.0, 20.0, date_line.as_str(), 9.2, PRI);
+            text_pill(g, ui, t, 10.0, 66.0, 112.0, 20.0, hello, 11.0, SEC);
+            text_pill(g, ui, t, 16.0, 90.0, 100.0, 20.0, date_line.as_str(), 11.0, PRI);
             seconds_rail(g, ui, 10.0, 120.0, 112.0, &now);
         }
         Size::Wide => {
@@ -108,8 +108,8 @@ pub fn draw(g: *mut GpGraphics, ui: &Ui, t: &mut Texts) {
                 t.add(ui, time.as_str(), DISPLAY, 600, 38.0, (14.0, 16.0, 118.0, 72.0), th.text, RIGHT | TAB, PRI);
                 marker_pill(g, ui, t, 136.0, 44.0, 28.0, 20.0, marker.as_str());
             }
-            text_pill(g, ui, t, 172.0, 30.0, 90.0, 26.0, hello, 9.4, SEC);
-            text_pill(g, ui, t, 172.0, 60.0, 90.0, 26.0, date_line.as_str(), 9.0, PRI);
+            text_pill(g, ui, t, 168.0, 30.0, 94.0, 26.0, hello, 11.0, SEC);
+            text_pill(g, ui, t, 168.0, 60.0, 94.0, 26.0, date_line.as_str(), 11.0, PRI);
             seconds_rail(g, ui, 14.0, 120.0, ui.cw - 28.0, &now);
         }
         Size::Tall => {
@@ -119,8 +119,8 @@ pub fn draw(g: *mut GpGraphics, ui: &Ui, t: &mut Texts) {
                 t.add(ui, time.as_str(), DISPLAY, 600, 46.0, (18.0, 16.0, 160.0, 78.0), th.text, RIGHT | TAB, PRI);
                 marker_pill(g, ui, t, 184.0, 46.0, 32.0, 22.0, marker.as_str());
             }
-            text_pill(g, ui, t, 18.0, 98.0, 114.0, 24.0, hello, 10.0, SEC);
-            text_pill(g, ui, t, 138.0, 98.0, 120.0, 24.0, date_line.as_str(), 9.5, PRI);
+            text_pill(g, ui, t, 18.0, 98.0, 114.0, 24.0, hello, 11.0, SEC);
+            text_pill(g, ui, t, 138.0, 98.0, 120.0, 24.0, date_line.as_str(), 11.0, PRI);
             seconds_rail(g, ui, 18.0, 131.0, 240.0, &now);
             city_grid(g, ui, t, h24);
         }

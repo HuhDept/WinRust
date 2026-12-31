@@ -85,7 +85,7 @@ pub fn hijri_short(year: i32, month: i32, day: i32) -> String {
 /// Font size that keeps `text` on one line inside `width` DIP, capped at `max_dip`.
 pub fn fit_dip(text: &str, width: f32, max_dip: f32) -> f32 {
     let n = text.chars().count().max(1) as f32;
-    (width / (n * 0.52)).clamp(9.5, max_dip)
+    (width / (n * 0.52)).clamp(10.5, max_dip)
 }
 
 fn capitalize_place(place: &str) -> String {

@@ -24,24 +24,6 @@ pub unsafe fn cloud(g: *mut GpGraphics, cx: f32, cy: f32, r: f32, color: u32) {
     }
 }
 
-pub unsafe fn partly(g: *mut GpGraphics, cx: f32, cy: f32, r: f32, sun_color: u32, cloud_color: u32) {
-    unsafe {
-        sun(g, cx + r * 0.32, cy - r * 0.34, r * 0.62, sun_color);
-        cloud(g, cx - r * 0.08, cy + r * 0.22, r * 0.86, cloud_color);
-    }
-}
-
-pub unsafe fn fog(g: *mut GpGraphics, cx: f32, cy: f32, r: f32, cloud_color: u32, line_color: u32) {
-    unsafe {
-        cloud(g, cx, cy - r * 0.26, r * 0.8, cloud_color);
-        for i in 0..3 {
-            let y = cy + r * (0.3 + i as f32 * 0.22);
-            let w = r * if i == 1 { 1.3 } else { 1.7 };
-            gfx::line(g, cx - w * 0.5, y, cx + w * 0.5, y, line_color, (r * 0.12).max(1.4));
-        }
-    }
-}
-
 pub unsafe fn bolt(g: *mut GpGraphics, cx: f32, cy: f32, s: f32, color: u32) {
     unsafe {
         let p = [(0.18, -1.0), (-0.56, 0.12), (-0.06, 0.12), (-0.22, 1.0), (0.58, -0.18), (0.06, -0.18)];
@@ -96,24 +78,11 @@ pub unsafe fn moon(g: *mut GpGraphics, cx: f32, cy: f32, r: f32, color: u32) {
     }
 }
 
-/// Weather condition glyph chosen from a WMO weather code.
-fn fade(c: u32, a: f32) -> u32 {
-    let al = (((c >> 24) & 0xFF) as f32 * a.clamp(0.0, 1.0)).round() as u32;
-    al << 24 | (c & 0x00FF_FFFF)
-}
-
 /// A layered cloud: a dimmer back bank and a brighter front bank.
 pub unsafe fn cloud_pair(g: *mut GpGraphics, cx: f32, cy: f32, r: f32, front: u32, back: u32) {
     unsafe {
         cloud(g, cx + r * 0.20, cy - r * 0.14, r * 0.78, back);
         cloud(g, cx - r * 0.06, cy + r * 0.10, r * 0.86, front);
-    }
-}
-
-pub unsafe fn partly_moon(g: *mut GpGraphics, cx: f32, cy: f32, r: f32, moon_color: u32, cloud_color: u32) {
-    unsafe {
-        moon(g, cx + r * 0.42, cy - r * 0.40, r * 0.62, moon_color);
-        cloud(g, cx - r * 0.10, cy + r * 0.28, r * 0.82, cloud_color);
     }
 }
 
@@ -133,44 +102,6 @@ pub unsafe fn shield(g: *mut GpGraphics, cx: f32, cy: f32, r: f32, color: u32) {
         gfx::polyline(g, &pts, color, w);
         let check = [(cx - r * 0.30, cy + r * 0.02), (cx - r * 0.04, cy + r * 0.30), (cx + r * 0.38, cy - r * 0.22)];
         gfx::polyline(g, &check, color, w);
-    }
-}
-
-pub unsafe fn weather(g: *mut GpGraphics, code: u8, cx: f32, cy: f32, r: f32, main: u32, sun_color: u32, accent: u32, warn: u32) {
-    unsafe {
-        let back = fade(main, 0.55);
-        match code {
-            0 => sun(g, cx, cy, r, sun_color),
-            1 | 2 => partly(g, cx, cy, r, sun_color, main),
-            3 => cloud_pair(g, cx, cy, r, main, back),
-            45 | 48 => fog(g, cx, cy, r, main, accent),
-            51..=57 => {
-                cloud_pair(g, cx, cy - r * 0.14, r * 0.86, main, back);
-                for i in 0..3 {
-                    let x = cx + (i as f32 - 1.0) * r * 0.42;
-                    gfx::line(g, x + r * 0.05, cy + r * 0.50, x - r * 0.08, cy + r * 0.78, accent, (r * 0.12).max(1.4));
-                }
-            }
-            61..=67 | 80..=82 => {
-                cloud_pair(g, cx, cy - r * 0.14, r * 0.86, main, back);
-                for i in 0..3 {
-                    let x = cx + (i as f32 - 1.0) * r * 0.42;
-                    gfx::line(g, x + r * 0.05, cy + r * 0.50, x - r * 0.08, cy + r * 0.82, accent, (r * 0.13).max(1.5));
-                }
-            }
-            71..=77 | 85 | 86 => {
-                cloud_pair(g, cx, cy - r * 0.14, r * 0.86, main, back);
-                for i in 0..3 {
-                    let x = cx + (i as f32 - 1.0) * r * 0.42;
-                    gfx::fill_circle(g, x, cy + r * 0.66, (r * 0.10).max(1.2), accent);
-                }
-            }
-            95..=99 => {
-                cloud_pair(g, cx, cy - r * 0.22, r * 0.88, main, back);
-                bolt(g, cx + r * 0.05, cy + r * 0.44, r * 0.48, warn);
-            }
-            _ => cloud_pair(g, cx, cy, r, main, back),
-        }
     }
 }
 
@@ -230,6 +161,16 @@ pub unsafe fn reset(g: *mut GpGraphics, cx: f32, cy: f32, r: f32, color: u32) {
     }
 }
 
+/// Speedometer glyph for the Smart Boost banner badge.
+pub unsafe fn gauge(g: *mut GpGraphics, cx: f32, cy: f32, r: f32, color: u32) {
+    unsafe {
+        let w = (r * 0.18).max(1.2);
+        gfx::arc(g, cx, cy, r * 0.76, w, color, 155.0, 230.0);
+        gfx::line(g, cx, cy, cx + r * 0.38, cy - r * 0.36, color, w);
+        gfx::fill_circle(g, cx, cy, (r * 0.16).max(1.0), color);
+    }
+}
+
 pub unsafe fn plus(g: *mut GpGraphics, cx: f32, cy: f32, r: f32, color: u32) {
     unsafe {
         let w = (r * 0.30).max(1.5);
@@ -271,5 +212,3 @@ pub unsafe fn lock(g: *mut GpGraphics, cx: f32, cy: f32, r: f32, color: u32) {
         gfx::fill_round(g, cx - r * 0.66, cy - r * 0.10, r * 1.32, r * 0.92, r * 0.24, color);
     }
 }
-
-

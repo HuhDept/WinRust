@@ -145,6 +145,7 @@ pub fn weekday(year: i32, month: i32, day: i32) -> u32 {
 }
 
 /// Day numbers of a month laid out in weeks of 7 starting at `first_day` (0 = Monday); `None` pads empty cells.
+#[cfg(test)]
 pub fn month_cells(year: i32, month: i32, first_day: u32) -> Vec<Option<u32>> {
     let offset = (weekday(year, month, 1) as i32 - first_day as i32).rem_euclid(7) as usize;
     let days = days_in_month(year, month) as usize;

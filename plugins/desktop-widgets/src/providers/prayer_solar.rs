@@ -88,6 +88,6 @@ fn write_labels(ui: &Ui, t: &mut Texts, x: f32, w: f32, y: f32) {
     let xs = prayer_fmt::axis_label_xs(x, w);
     let col_w = w / 5.0;
     for (k, &idx) in prayer_fmt::FIVE_IDX.iter().enumerate() {
-        t.add(ui, codes[idx], TEXT, 600, 7.2, (xs[k] - col_w * 0.5, y, col_w, 12.0), th.text, CENTER, SEC);
+        t.add(ui, codes[idx], TEXT, 600, 10.5, (xs[k] - col_w * 0.5, y, col_w, 14.0), th.text, CENTER, SEC);
     }
 }

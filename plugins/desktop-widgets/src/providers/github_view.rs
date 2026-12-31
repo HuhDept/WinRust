@@ -120,11 +120,12 @@ fn stat_panel(g: *mut GpGraphics, ui: &Ui, t: &mut Texts, label: &str, value: u3
     let th = &ui.theme;
     let r = if h > 70.0 { 22.0 } else { 15.0 };
     unsafe { chrome::tonal_panel(g, ui, x, y, w, h, r) };
-    let vh = value_dip + 10.0;
+    let vh = value_dip + 8.0;
     let vy = y + (h * 0.16).max(6.0);
-    let ly = y + h - label_dip - 12.0;
+    let lh = label_dip + 4.0;
+    let ly = y + h - lh - if h > 70.0 { 10.0 } else { 6.0 };
     t.add(ui, value.to_string(), DISPLAY, 600, value_dip, (x, vy, w, vh), th.text, CENTER | TAB, PRI);
-    t.add(ui, label, TEXT, 500, label_dip, (x + 3.0, ly, w - 6.0, label_dip + 5.0), th.text, CENTER, SEC);
+    t.add(ui, label, TEXT, 500, label_dip, (x + 2.0, ly, w - 4.0, lh), th.text, CENTER, SEC);
 }
 
 fn draw_profile(g: *mut GpGraphics, ui: &Ui, t: &mut Texts, d: &github::Stats) {
@@ -136,22 +137,22 @@ fn draw_profile(g: *mut GpGraphics, ui: &Ui, t: &mut Texts, d: &github::Stats) {
     match ui.size {
         Size::One => {
             avatar(g, ui, t, 66.0, 34.0, 19.0, &d.login, 20.0);
-            t.add(ui, handle.as_str(), TEXT, 600, 10.5, (6.0, 58.0, ui.cw - 12.0, 16.0), th.text, CENTER | TAB, PRI);
+            t.add(ui, handle.as_str(), TEXT, 600, 11.0, (6.0, 57.0, ui.cw - 12.0, 17.0), th.text, CENTER | TAB, PRI);
             for (i, (label, value)) in labels.iter().zip(values.iter()).take(2).enumerate() {
                 let y = 78.0 + i as f32 * 24.0;
-                unsafe { chrome::tonal_pill(g, ui, 14.0, y, ui.cw - 28.0, 20.0, None) };
+                unsafe { chrome::tonal_pill(g, ui, 12.0, y, ui.cw - 24.0, 21.0, None) };
                 let text = format!("{value}  {label}");
-                t.add(ui, text, TEXT, 500, 8.8, (16.0, y, ui.cw - 32.0, 20.0), th.text, CENTER | TAB, PRI);
+                t.add(ui, text, TEXT, 500, 11.0, (14.0, y, ui.cw - 28.0, 21.0), th.text, CENTER | TAB, PRI);
             }
         }
         Size::Wide => {
             avatar(g, ui, t, 32.0, 36.0, 17.0, &d.login, 18.0);
             t.add(ui, title, TEXT, 600, 14.0, (58.0, 18.0, ui.cw - 72.0, 22.0), th.text, LEFT, PRI);
-            t.add(ui, handle.as_str(), TEXT, 500, 10.5, (58.0, 40.0, ui.cw - 72.0, 17.0), th.text, LEFT | TAB, SEC);
+            t.add(ui, handle.as_str(), TEXT, 500, 11.0, (58.0, 39.5, ui.cw - 72.0, 17.0), th.text, LEFT | TAB, SEC);
             let w = (ui.cw - 24.0 - 12.0) / 3.0;
             for i in 0..3 {
                 let x = 12.0 + i as f32 * (w + 6.0);
-                stat_panel(g, ui, t, labels[i], values[i], x, 68.0, w, 50.0, 19.0, 8.8);
+                stat_panel(g, ui, t, labels[i], values[i], x, 68.0, w, 50.0, 19.0, 11.0);
             }
         }
         Size::Tall => {
@@ -161,7 +162,7 @@ fn draw_profile(g: *mut GpGraphics, ui: &Ui, t: &mut Texts, d: &github::Stats) {
             let w = (ui.cw - 36.0 - 12.0) / 3.0;
             for i in 0..3 {
                 let x = 18.0 + i as f32 * (w + 6.0);
-                stat_panel(g, ui, t, labels[i], values[i], x, 164.0, w, 88.0, 24.0, 8.8);
+                stat_panel(g, ui, t, labels[i], values[i], x, 164.0, w, 88.0, 24.0, 11.0);
             }
         }
     }

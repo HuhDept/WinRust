@@ -1,5 +1,8 @@
-// WinRust installer (plugin-launcher.exe): a small dark Win32 window and a command line that install / remove the plugins (needs admin;
-// see app.manifest). The plugin exes are embedded (payload.txt, build.rs): main.rs the PLUGINS table, install/ what each changes, cli.rs/ui.rs.
+// WinRust installer (plugin-launcher.exe): a small dark Win32 window and a command line that install / remove the plugins.
+// The plugin exes are embedded (payload.txt, build.rs); a cargo target\release build reads payload\ two levels up in the repository. Needs admin (see app.manifest).
+//   main.rs     the plugin table (PLUGINS) and shared state
+//   install/    what each plugin changes in the system and how it is undone
+//   cli.rs      the command line;  ui.rs  the window
 #![windows_subsystem = "windows"]
 #![allow(unsafe_op_in_unsafe_fn)]
 #[macro_use]
@@ -14,7 +17,21 @@ mod ui;
 mod update;
 mod updater_ui;
 use {cli::*, install::*, selection::*, ui::*, update::*};
-use std::{cell::Cell, env, fs, io::Write, mem::{size_of, zeroed}, os::windows::process::CommandExt, path::{Path, PathBuf}, process::Command, ptr::{null, null_mut}, sync::{Mutex, atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed}}, thread};
+use std::{
+    cell::Cell,
+    env, fs,
+    io::Write,
+    mem::{size_of, zeroed},
+    os::windows::process::CommandExt,
+    path::{Path, PathBuf},
+    process::Command,
+    ptr::{null, null_mut},
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
+    },
+    thread,
+};
 use windows_sys::Win32::{
     Foundation::*,
     Graphics::{
@@ -177,7 +194,7 @@ const PLUGINS: &[Plugin] = &[
         actions: Some((wd_install, wd_uninstall)),
         settings: false,
         bulk: true,
-        glyph: "\u{E8A9}", // widgets
+        glyph: "\u{E7C4}", // widgets
     },
     Plugin {
         name: "rust-explorer-app",

@@ -30,6 +30,11 @@ impl Cfg {
         s.push_str(&format!("prayer.method={}\n", self.prayer_method.name()));
         s.push_str(&format!("clock.h24={}\n", u8::from(self.clock_24h)));
         s.push_str(&format!("calendar.hijri={}\n", u8::from(self.calendar_hijri)));
+        s.push_str(&format!("calendar.week_numbers={}\n", u8::from(self.calendar_week_numbers)));
+        s.push_str(&format!("boost.threshold_mb={}\n", self.boost_threshold_mb));
+        s.push_str(&format!("boost.interval_min={}\n", self.boost_interval_min));
+        s.push_str(&format!("boost.notify={}\n", u8::from(self.boost_notify)));
+        s.push_str(&format!("boost.confirm={}\n", u8::from(self.boost_confirm)));
         s
     }
 
@@ -92,6 +97,36 @@ impl Cfg {
                 ("calendar", "hijri") => {
                     if let Some(b) = bool_val(val) {
                         cfg.calendar_hijri = b;
+                    }
+                    true
+                }
+                ("calendar", "week_numbers") => {
+                    if let Some(b) = bool_val(val) {
+                        cfg.calendar_week_numbers = b;
+                    }
+                    true
+                }
+                ("boost", "threshold_mb") => {
+                    if let Ok(v) = val.parse::<u32>() {
+                        cfg.boost_threshold_mb = v.clamp(64, 65_536);
+                    }
+                    true
+                }
+                ("boost", "interval_min") => {
+                    if let Ok(v) = val.parse::<u32>() {
+                        cfg.boost_interval_min = v.clamp(1, 1440);
+                    }
+                    true
+                }
+                ("boost", "notify") => {
+                    if let Some(b) = bool_val(val) {
+                        cfg.boost_notify = b;
+                    }
+                    true
+                }
+                ("boost", "confirm") => {
+                    if let Some(b) = bool_val(val) {
+                        cfg.boost_confirm = b;
                     }
                     true
                 }

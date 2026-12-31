@@ -94,6 +94,11 @@ fn mem() -> (u64, u64) {
     (m.ullTotalPhys.saturating_sub(m.ullAvailPhys), m.ullTotalPhys)
 }
 
+/// A fresh memory reading for the Boost card and post-clean feedback.
+pub fn mem_now() -> (u64, u64) {
+    mem()
+}
+
 fn drives() -> Vec<Drive> {
     const DRIVE_FIXED: u32 = 3;
     let mut out = Vec::new();

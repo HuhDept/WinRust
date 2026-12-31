@@ -71,8 +71,7 @@ pub(crate) fn wd_install() -> Result<(), String> {
 
 pub(crate) fn wd_uninstall() -> Result<(), String> {
     let _ = reg_del_val(RUN_KEY, WD_RUN);
-    tool_remove("desktop-widgets");
-    Ok(())
+    tool_remove("desktop-widgets")
 }
 
 /// rust-explorer as a plain file manager next to the Windows taskbar (#196): nothing replaced, no topbar needed.

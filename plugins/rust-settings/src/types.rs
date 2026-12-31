@@ -143,7 +143,7 @@ pub(crate) enum Op {
     DeskColor, // a solid color as the desktop background
     WallpaperLink, // the picture behind the link on the clipboard
     FwDomain, FwPrivate, FwPublic, SmartScreen, Pua,
-    EdgeSmartScreen, EdgePua, Cfa, MemoryIntegrity, WidgetOn(winrust_common::widgets::Kind), WidgetSize(winrust_common::widgets::Kind), WidgetLoc, WidgetUnits, WidgetFocusMode, WidgetScreenTime, WidgetGithub, WidgetGithubUser, WidgetPrayerCoords, WidgetClock24, WidgetHijri, WidgetPrayerMethod, WidgetLabels,
+    EdgeSmartScreen, EdgePua, Cfa, MemoryIntegrity, WidgetOn(winrust_common::widgets::Kind), WidgetSize(winrust_common::widgets::Kind), WidgetLoc, WidgetUnits, WidgetFocusMode, WidgetScreenTime, WidgetGithub, WidgetGithubUser, WidgetPrayerCoords, WidgetClock24, WidgetHijri, WidgetWeekNumbers, WidgetPrayerMethod, WidgetLabels,
 }
 
 /// The languages the drop-down offers, in the order it shows them.

@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::Graphics::Gdi::{BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDIBits};
-use windows_sys::Win32::UI::Controls::Dialogs::{GetOpenFileNameW, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST, OPENFILENAMEW};
-use windows_sys::Win32::UI::Shell::{SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGetFileInfoW};
+use windows_sys::Win32::System::Com::CoTaskMemFree;
+use windows_sys::Win32::UI::Shell::{SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_PIDL, SHGetFileInfoW, SHParseDisplayName};
 use windows_sys::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, ICONINFO};
 use winrust_common::widgets::Kind;
 use super::{lock, notify};
@@ -72,18 +72,33 @@ fn name_of(path: &str) -> String {
     Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string())
 }
 
+fn display_name(path: &str) -> String {
+    if let Some(name) = winrust_common::apps::name_of(path) {
+        return name;
+    }
+    if let Some(id) = winrust_common::apps::id_of(path) {
+        let tail = id.rsplit(['\\', '/']).next().unwrap_or(id);
+        return name_of(tail.split('!').next().unwrap_or(tail));
+    }
+    name_of(path)
+}
+
 /// Reads the path list and extracts shell icons on a worker thread.
 pub fn reload() {
     let token = GEN.fetch_add(1, Relaxed) + 1;
     let _ = std::thread::Builder::new().name("widgets-apps".into()).spawn(move || {
         let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED) };
+        let paths = read_paths();
+        if paths.iter().any(|p| winrust_common::apps::id_of(p).is_some()) {
+            let _ = winrust_common::apps::catalog();
+        }
         let mut entries = Vec::new();
-        for path in read_paths() {
-            if !Path::new(&path).is_file() {
+        for path in paths {
+            if !valid_target(&path) {
                 continue;
             }
             let icon = unsafe { extract_icon(&path) }.map(Arc::new);
-            entries.push(AppEntry { name: name_of(&path), path, icon });
+            entries.push(AppEntry { name: display_name(&path), path, icon });
         }
         if GEN.load(Relaxed) == token {
             *lock(&SNAP) = Snap { entries };
@@ -94,9 +109,20 @@ pub fn reload() {
 
 unsafe fn extract_icon(path: &str) -> Option<IconBits> {
     unsafe {
-        let wp = wide(path);
         let mut sfi: SHFILEINFOW = std::mem::zeroed();
-        if SHGetFileInfoW(wp.as_ptr(), 0, &mut sfi, std::mem::size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON) == 0 || sfi.hIcon.is_null() {
+        if winrust_common::apps::id_of(path).is_some() {
+            let wp = wide(path);
+            let mut pidl = null_mut();
+            if SHParseDisplayName(wp.as_ptr(), null_mut(), &mut pidl, 0, null_mut()) != 0 || pidl.is_null() {
+                return None;
+            }
+            SHGetFileInfoW(pidl as *const u16, 0, &mut sfi, std::mem::size_of::<SHFILEINFOW>() as u32, SHGFI_PIDL | SHGFI_ICON | SHGFI_LARGEICON);
+            CoTaskMemFree(pidl as *const _);
+        } else {
+            let wp = wide(path);
+            SHGetFileInfoW(wp.as_ptr(), 0, &mut sfi, std::mem::size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON);
+        }
+        if sfi.hIcon.is_null() {
             return None;
         }
         let mut ii: ICONINFO = std::mem::zeroed();
@@ -148,11 +174,28 @@ unsafe fn extract_icon(path: &str) -> Option<IconBits> {
 }
 
 fn valid_target(path: &str) -> bool {
+    if let Some(id) = winrust_common::apps::id_of(path) {
+        return winrust_common::apps::is_app_id(id);
+    }
     let p = Path::new(path);
     p.is_file() && p.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "exe" | "lnk" | "bat" | "cmd"))
 }
 
-/// Adds dropped or picked paths to the list (deduplicated, capped).
+/// Installed apps not already in the favorite list: (display name, launch row), sorted by name.
+pub fn installed() -> Vec<(String, String)> {
+    let current = read_paths();
+    let mut list: Vec<(String, String)> = winrust_common::apps::load()
+        .into_iter()
+        .filter(|a| valid_target(&a.row))
+        .filter(|a| !current.iter().any(|x| x.eq_ignore_ascii_case(&a.row)))
+        .map(|a| (a.name, a.row))
+        .collect();
+    list.sort_by_cached_key(|(name, _)| name.to_lowercase());
+    list.dedup_by(|a, b| a.0.eq_ignore_ascii_case(&b.0) && a.1.eq_ignore_ascii_case(&b.1));
+    list
+}
+
+/// Adds dropped or picked apps to the list (deduplicated, capped).
 pub fn add_paths(paths: Vec<String>) {
     let mut list = read_paths();
     let mut changed = false;
@@ -185,33 +228,26 @@ pub fn remove(index: usize) {
 pub fn launch(index: usize) {
     let Some(entry) = lock(&SNAP).entries.get(index).cloned() else { return };
     let _ = std::thread::Builder::new().name("widgets-app-launch".into()).spawn(move || {
-        let p = Path::new(&entry.path);
+        let target = if let Some(id) = winrust_common::apps::id_of(&entry.path) {
+            if winrust_common::apps::activate(id) {
+                return;
+            }
+            winrust_common::apps::program_path(id).unwrap_or_else(|| entry.path.clone())
+        } else {
+            entry.path.clone()
+        };
+        let p = Path::new(&target);
         if p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("exe")) {
             let _ = winrust_common::launch::executable_args(p, &[]);
         } else {
-            let _ = winrust_common::launch::program(&entry.path);
+            let _ = winrust_common::launch::program(&target);
         }
     });
 }
 
-/// Native Open dialog for adding one program or shortcut (runs on the UI thread; the dialog is modal by design).
+/// Opens the installed-apps picker for adding one program or shortcut (runs on the UI thread).
 pub fn pick_and_add(owner: HWND) {
-    unsafe {
-        let mut file = [0u16; 1024];
-        let filter: Vec<u16> = "Programs\0*.exe;*.lnk;*.bat;*.cmd\0All files\0*.*\0\0".encode_utf16().collect();
-        let mut ofn: OPENFILENAMEW = std::mem::zeroed();
-        ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
-        ofn.hwndOwner = owner;
-        ofn.lpstrFilter = filter.as_ptr();
-        ofn.lpstrFile = file.as_mut_ptr();
-        ofn.nMaxFile = file.len() as u32;
-        ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-        if GetOpenFileNameW(&mut ofn) != 0 {
-            let end = file.iter().position(|&c| c == 0).unwrap_or(0);
-            let path = String::from_utf16_lossy(&file[..end]);
-            add_paths(vec![path]);
-        }
-    }
+    crate::app_picker::open(owner);
 }
 
 #[cfg(test)]
@@ -223,5 +259,8 @@ mod tests {
         assert_eq!(name_of(r"C:\Tools\Notepad.exe"), "Notepad");
         assert!(!valid_target(r"C:\does-not-exist.exe"));
         assert!(!valid_target(""));
+        assert!(valid_target(r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"));
+        assert!(!valid_target(r"shell:AppsFolder\"));
+        assert!(!valid_target(r"shell:AppsFolder\not an app"));
     }
 }

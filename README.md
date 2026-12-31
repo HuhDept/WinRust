@@ -238,6 +238,16 @@ Shortcut settings (`WinRust Shortcuts` in the Start menu): view and customize gl
 </details>
 
 <details>
+<summary><b>desktop-widgets</b> · Light desktop widgets (clock, weather, system, storage, battery, media, calendar, notes, focus, apps, screen time, cleanup, GitHub, prayer times)</summary>
+<br>
+
+Lightweight widgets on a grid over the desktop: clock, weather, system, storage, battery, media, calendar, notes, focus timer, app launcher, screen time, temp-file cleanup, GitHub and prayer times. Each can be resized, placed freely or hidden, and configured in **WinRust Settings → Widgets** or from its right-click menu. They pause on their own when the session is locked, the display is off or a fullscreen app is active.
+
+**What it changes in Windows:** Nothing, apart from the file, a `WinRust Widgets` Start menu shortcut, starting at sign-in and `%ProgramData%\WinRust\widgets.txt` (shared with Settings). Uninstall removes the file, shortcut and startup entry; `widgets.txt` is kept.
+
+</details>
+
+<details>
 <summary><b>debloat</b> · Off: telemetry (its scheduled tasks too), diagnostics, Copilot, Recall, Start ads, Edge in the background</summary>
 <br>
 
@@ -419,6 +429,7 @@ flowchart LR
     settings["rust-settings"]
     wallpaper["rs-wallpaper"]
     shortcuts["rust-shortcuts"]
+    widgets["desktop-widgets"]
   end
 
   installer --> topbar
@@ -428,6 +439,7 @@ flowchart LR
   installer --> wintools
   installer --> settings
   installer --> shortcuts
+  installer --> widgets
   installer --> wiztree
   installer --> photoview
 

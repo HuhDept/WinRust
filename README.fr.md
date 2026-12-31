@@ -234,6 +234,16 @@ Paramètres des raccourcis (`WinRust Shortcuts` dans le menu Démarrer) : affich
 </details>
 
 <details>
+<summary><b>desktop-widgets</b> · Widgets de bureau légers (horloge, météo, système, stockage, batterie, médias, calendrier, notes, concentration, applications, temps d’écran, nettoyage, GitHub, heures de prière)</summary>
+<br>
+
+Widgets légers sur une grille posée sur le bureau : horloge, météo, système, stockage, batterie, médias, calendrier, notes, minuteur de concentration, lanceur d’applications, temps d’écran, nettoyage des fichiers temporaires, GitHub et heures de prière. Chacun peut être redimensionné, placé librement ou masqué, et configuré dans **WinRust Settings → Widgets** ou via son menu contextuel. Ils se mettent en pause d’eux-mêmes quand la session est verrouillée, l’écran éteint ou une application en plein écran active.
+
+**Ce qui change dans Windows :** Rien, hormis le fichier, un raccourci `WinRust Widgets` dans le menu Démarrer, le démarrage à l’ouverture de session et `%ProgramData%\WinRust\widgets.txt` (partagé avec les paramètres). La désinstallation retire le fichier, le raccourci et l’entrée de démarrage ; `widgets.txt` est conservé.
+
+</details>
+
+<details>
 <summary><b>debloat</b> · Désactive télémétrie (y compris ses tâches planifiées), diagnostics, Copilot, Recall, publicités de Démarrer et exécution d’Edge en arrière-plan</summary>
 <br>
 
@@ -415,6 +425,7 @@ flowchart LR
     settings["rust-settings"]
     wallpaper["rs-wallpaper"]
     shortcuts["rust-shortcuts"]
+    widgets["desktop-widgets"]
   end
 
   installer --> topbar
@@ -424,6 +435,7 @@ flowchart LR
   installer --> wintools
   installer --> settings
   installer --> shortcuts
+  installer --> widgets
   installer --> wiztree
   installer --> photoview
 

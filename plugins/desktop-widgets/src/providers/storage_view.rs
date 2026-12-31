@@ -72,7 +72,7 @@ fn partition_row(g: *mut GpGraphics, ui: &Ui, d: &Drive, x: f32, y: f32, w: f32,
     let th = &ui.theme;
     let u = drive_used(d);
     let color = load_color(th, u);
-    const LABEL_W: f32 = 80.0;
+    const LABEL_W: f32 = 86.0;
     let bar_x = x + 40.0;
     let bar_w = w - 40.0 - 10.0 - LABEL_W - 6.0;
     let label_x = x + w - 10.0 - LABEL_W;
@@ -80,8 +80,8 @@ fn partition_row(g: *mut GpGraphics, ui: &Ui, d: &Drive, x: f32, y: f32, w: f32,
         chrome::tonal_panel(g, ui, x, y, w, h, 12.0);
         chrome::progress_bar(g, ui, bar_x, y + h * 0.5 - 3.0, bar_w, 6.0, u / 100.0, to_argb(color, 0.95));
     }
-    t.add(ui, d.letter.as_str(), TEXT, 600, 10.5, (x + 10.0, y, 26.0, h), th.text, LEFT | TAB, PRI);
-    t.add(ui, free_label(d), TEXT, 500, 8.6, (label_x, y, LABEL_W, h), th.text, RIGHT | TAB, SEC);
+    t.add(ui, d.letter.as_str(), TEXT, 600, 11.0, (x + 10.0, y, 26.0, h), th.text, LEFT | TAB, PRI);
+    t.add(ui, free_label(d), TEXT, 500, 11.0, (label_x, y, LABEL_W, h), th.text, RIGHT | TAB, SEC);
 }
 
 pub fn draw(g: *mut GpGraphics, ui: &Ui, t: &mut Texts) {
@@ -101,22 +101,22 @@ pub fn draw(g: *mut GpGraphics, ui: &Ui, t: &mut Texts) {
         Size::One => {
             unsafe { chrome::progress_ring(g, ui, 66.0, 43.0, 25.0, 6.5, used / 100.0, to_argb(color, 0.96)) };
             t.add(ui, pct_txt, DISPLAY, 600, 17.0, (40.0, 30.0, 52.0, 26.0), th.text, CENTER | TAB, PRI);
-            t.add(ui, used_total(first), TEXT, 600, 8.8, (6.0, 72.0, ui.cw - 12.0, 15.0), th.text, CENTER | TAB, PRI);
-            free_pill(g, ui, first, 14.0, 92.0, ui.cw - 28.0, 22.0, 8.5, t);
+            t.add(ui, used_total(first), TEXT, 600, 11.0, (6.0, 70.0, ui.cw - 12.0, 16.0), th.text, CENTER | TAB, PRI);
+            free_pill(g, ui, first, 14.0, 92.0, ui.cw - 28.0, 22.0, 10.5, t);
         }
         Size::Wide => {
             unsafe { chrome::progress_ring(g, ui, 60.0, 64.0, 40.0, 8.5, used / 100.0, to_argb(color, 0.96)) };
             t.add(ui, pct_txt, DISPLAY, 600, 22.0, (28.0, 46.0, 64.0, 36.0), th.text, CENTER | TAB, PRI);
             t.add(ui, first.letter.as_str(), TEXT, 600, 12.0, (116.0, 18.0, 146.0, 18.0), th.text, LEFT | TAB, SEC);
             t.add(ui, used_total(first), DISPLAY, 600, 16.0, (116.0, 37.0, 146.0, 26.0), th.text, LEFT | TAB, PRI);
-            free_pill(g, ui, first, 116.0, 68.0, 112.0, 22.0, 9.5, t);
+            free_pill(g, ui, first, 116.0, 68.0, 118.0, 22.0, 11.0, t);
             unsafe { chrome::progress_bar(g, ui, 116.0, 102.0, 146.0, 6.0, used / 100.0, to_argb(color, 0.95)) };
         }
         Size::Tall => {
             unsafe { chrome::progress_ring(g, ui, 138.0, 72.0, 42.0, 9.0, used / 100.0, to_argb(color, 0.96)) };
             t.add(ui, pct_txt, DISPLAY, 600, 25.0, (94.0, 52.0, 88.0, 40.0), th.text, CENTER | TAB, PRI);
             t.add(ui, used_total(first), DISPLAY, 600, 16.0, (18.0, 128.0, 130.0, 28.0), th.text, LEFT | TAB, PRI);
-            free_pill(g, ui, first, 168.0, 129.0, 90.0, 26.0, 10.0, t);
+            free_pill(g, ui, first, 158.0, 129.0, 100.0, 26.0, 11.5, t);
             for (i, d) in s.drives.iter().take(3).enumerate() {
                 partition_row(g, ui, d, 18.0, 168.0 + i as f32 * 33.0, 240.0, 28.0, t);
             }

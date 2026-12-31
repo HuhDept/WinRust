@@ -76,9 +76,9 @@ fn ring(g: *mut GpGraphics, ui: &Ui, cx: f32, cy: f32, r: f32, w: f32, frac: f32
     let th = &ui.theme;
     unsafe { chrome::progress_ring(g, ui, cx, cy, r, w, frac, to_argb(color, 0.96)) };
     let (pct_off, lbl_off, ld) = match ui.size {
-        Size::Tall => (7.0, 12.0, 9.8),
-        Size::Wide => (4.5, 6.5, 7.6),
-        _ => (3.5, 5.0, 6.8),
+        Size::Tall => (10.0, 13.0, 11.5),
+        Size::Wide => (7.0, 8.0, 11.0),
+        _ => (5.5, 7.0, 11.0),
     };
     let (pc, lc) = (cy - pct_off, cy + lbl_off);
     let bh = hero * 1.24;
@@ -97,7 +97,7 @@ fn io_pill(g: *mut GpGraphics, ui: &Ui, s: &Sys, x: f32, y: f32, w: f32, h: f32,
         format!("{net} ↓{} ↑{}", fmt_bps(s.net_in), fmt_bps(s.net_out))
     };
     let disk_txt = format!("{disk} R {} W {}", fmt_bps(s.disk_read), fmt_bps(s.disk_write));
-    let dip = if ui.size == Size::Tall { 9.5 } else if ui.size == Size::Wide { 8.8 } else { 7.8 };
+    let dip = if ui.size == Size::Tall { 12.5 } else { 12.0 };
     let pad = if ui.size == Size::Tall { 14.0 } else if ui.size == Size::Wide { 12.0 } else { 8.0 };
     if ui.size == Size::One {
         t.add(ui, net_txt, TEXT, 500, dip, (x + 4.0, y, w - 8.0, h), th.text, CENTER | TAB, PRI);
@@ -123,9 +123,9 @@ fn draw_wide(g: *mut GpGraphics, ui: &Ui, s: &Sys, t: &mut Texts) {
     ring(g, ui, 48.0, 44.0, 25.0, 6.0, cpu / 100.0, load_color(th, cpu), t, "CPU", 13.5);
     ring(g, ui, 116.0, 44.0, 25.0, 6.0, mem / 100.0, load_color(th, mem), t, "RAM", 13.5);
     unsafe { chrome::tonal_panel(g, ui, 154.0, 20.0, 106.0, 60.0, 14.0) };
-    t.add(ui, "CPU · 60s", TEXT, 500, 8.0, (164.0, 24.0, 86.0, 12.0), th.text, LEFT, SEC);
+    t.add(ui, "CPU · 60s", TEXT, 500, 11.0, (164.0, 23.0, 86.0, 14.0), th.text, LEFT, SEC);
     sparkline(g, ui, &s.cpu_hist, 162.0, 38.0, 90.0, 34.0);
-    t.add(ui, mem_summary(s), TEXT, 500, 8.6, (72.0, 74.0, 88.0, 14.0), th.text, CENTER | TAB, SEC);
+    t.add(ui, mem_summary(s), TEXT, 500, 11.0, (72.0, 73.0, 88.0, 16.0), th.text, CENTER | TAB, SEC);
     io_pill(g, ui, s, 16.0, 96.0, 244.0, 26.0, t);
 }
 
@@ -135,9 +135,9 @@ fn draw_tall(g: *mut GpGraphics, ui: &Ui, s: &Sys, t: &mut Texts) {
     let mem = pct(s.mem_used, s.mem_total);
     ring(g, ui, 82.0, 76.0, 46.0, 10.0, cpu / 100.0, load_color(th, cpu), t, "CPU", 24.0);
     ring(g, ui, 194.0, 76.0, 46.0, 10.0, mem / 100.0, load_color(th, mem), t, "RAM", 24.0);
-    t.add(ui, mem_summary(s), TEXT, 500, 9.4, (124.0, 132.0, 140.0, 15.0), th.text, CENTER | TAB, SEC);
+    t.add(ui, mem_summary(s), TEXT, 500, 11.5, (124.0, 131.0, 140.0, 17.0), th.text, CENTER | TAB, SEC);
     unsafe { chrome::tonal_panel(g, ui, 18.0, 168.0, 240.0, 54.0, 16.0) };
-    t.add(ui, "CPU · 60s", TEXT, 500, 8.5, (30.0, 172.0, 120.0, 12.0), th.text, LEFT, SEC);
+    t.add(ui, "CPU · 60s", TEXT, 500, 11.0, (30.0, 171.0, 120.0, 14.0), th.text, LEFT, SEC);
     sparkline(g, ui, &s.cpu_hist, 30.0, 188.0, 216.0, 26.0);
     io_pill(g, ui, s, 18.0, 230.0, 240.0, 32.0, t);
 }
@@ -154,8 +154,8 @@ pub fn draw(g: *mut GpGraphics, ui: &Ui, t: &mut Texts) {
     let mem = pct(s.mem_used, s.mem_total);
     match ui.size {
         Size::One => {
-            ring(g, ui, 40.0, 42.0, 22.0, 5.5, cpu / 100.0, load_color(th, cpu), t, "CPU", 11.5);
-            ring(g, ui, 92.0, 42.0, 22.0, 5.5, mem / 100.0, load_color(th, mem), t, "RAM", 11.5);
+            ring(g, ui, 40.0, 42.0, 22.0, 5.5, cpu / 100.0, load_color(th, cpu), t, "CPU", 12.0);
+            ring(g, ui, 92.0, 42.0, 22.0, 5.5, mem / 100.0, load_color(th, mem), t, "RAM", 12.0);
             unsafe { chrome::tonal_panel(g, ui, 12.0, 84.0, 108.0, 18.0, 9.0) };
             sparkline(g, ui, &s.cpu_hist, 18.0, 88.0, 96.0, 10.0);
             io_pill(g, ui, &s, 10.0, 106.0, 112.0, 20.0, t);

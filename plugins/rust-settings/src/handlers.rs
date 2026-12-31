@@ -149,7 +149,7 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
                 sidebar::Nav::Mini => { mini::enter(hwnd); return 0; }
                 sidebar::Nav::Search => sidebar::focus_search(hwnd),
                 sidebar::Nav::Item(i) => sidebar::open(hwnd, i),
-                sidebar::Nav::User => goto(hwnd, PAGE_KEYS.len() - 1),
+                sidebar::Nav::User => goto(hwnd, ABOUT_PAGE),
             },
             Some(Act::Cmd(cmd)) => {
                 let label = APP.with_borrow(|a| row_at_scrolled(a, rc.right, (lp & 0xFFFF) as i16 as i32, (lp >> 16) as i16 as i32).and_then(|i| match a.pages.get(a.page)?.rows.get(i)? {
@@ -288,4 +288,8 @@ fn arrow_keys_skip_hidden_topbar_page() {
     assert_eq!(step_page(MENU_PAGE, PAGE_KEYS.len(), true, vis), WALL_PAGE);
     assert_eq!(step_page(0, PAGE_KEYS.len(), true, vis), 0);
     assert_eq!(step_page(PAGE_KEYS.len() - 1, PAGE_KEYS.len(), false, vis), PAGE_KEYS.len() - 1);
+    let all = |_| true;
+    assert_eq!((step_page(SHORTCUTS_PAGE, PAGE_KEYS.len(), false, all), step_page(ABOUT_PAGE, PAGE_KEYS.len(), true, all)), (WINRUST_UPDATE_PAGE, WINRUST_UPDATE_PAGE));
+    assert_eq!((step_page(WIDGETS_PAGE, PAGE_KEYS.len(), false, all), step_page(WINRUST_UPDATE_PAGE, PAGE_KEYS.len(), true, all)), (SECURITY_PAGE, SHORTCUTS_PAGE));
+    assert_eq!((step_page(MENU_PAGE, PAGE_KEYS.len(), false, all), step_page(WIDGETS_PAGE, PAGE_KEYS.len(), true, all)), (WIDGETS_PAGE, MENU_PAGE));
 }

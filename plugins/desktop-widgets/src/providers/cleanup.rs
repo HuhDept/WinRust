@@ -1,13 +1,14 @@
 //! Safe temp-folder scan and cleanup. Only files under the user's %TEMP% older than one hour are counted or removed;
-//! reparse points are never followed, and the worker thread does all the walking.
+//! reparse points are never followed, and all heavy walking happens on worker threads.
 
 use std::fs;
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::*};
 use std::sync::Mutex;
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 use winrust_common::widgets::Kind;
+use super::sysinfo;
 use super::{lock, notify};
 
 const MIN_AGE_SECS: u64 = 3600;
@@ -21,13 +22,34 @@ pub struct Snap {
     pub scanning: bool,
     /// Bytes freed by the last Clean (kept until the next scan starts).
     pub freed: Option<u64>,
+    pub freed_files: u32,
+    /// Whole-percent memory usage sampled around the last Clean, for the feedback line.
+    pub mem_before: Option<u32>,
+    pub mem_after: Option<u32>,
 }
 
-static SNAP: Mutex<Snap> = Mutex::new(Snap { size: 0, files: 0, scanning: false, freed: None });
+static SNAP: Mutex<Snap> = Mutex::new(Snap {
+    size: 0,
+    files: 0,
+    scanning: false,
+    freed: None,
+    freed_files: 0,
+    mem_before: None,
+    mem_after: None,
+});
 static BUSY: AtomicBool = AtomicBool::new(false);
+static LAST_SCAN: Mutex<Option<Instant>> = Mutex::new(None);
+static NOTIFIED: AtomicBool = AtomicBool::new(false);
 
 pub fn snapshot() -> Snap {
     lock(&SNAP).clone()
+}
+
+fn clear_feedback(s: &mut Snap) {
+    s.freed = None;
+    s.freed_files = 0;
+    s.mem_before = None;
+    s.mem_after = None;
 }
 
 fn is_reparse(md: &fs::Metadata) -> bool {
@@ -81,48 +103,121 @@ fn root() -> Option<PathBuf> {
     p.is_dir().then_some(p)
 }
 
+fn mem_pct() -> Option<u32> {
+    let (used, total) = sysinfo::mem_now();
+    (total > 0).then(|| (used as f64 * 100.0 / total as f64).round().clamp(0.0, 100.0) as u32)
+}
+
+fn maybe_notify(bytes: u64, files: u32) {
+    let (threshold_mb, _, opt_in, _) = crate::app::boost_config();
+    let limit = threshold_mb as u64 * 1024 * 1024;
+    if bytes < limit {
+        NOTIFIED.store(false, Release);
+        return;
+    }
+    if !opt_in || NOTIFIED.swap(true, AcqRel) {
+        return;
+    }
+    let body = super::cleanup_text::notify_text(bytes, files);
+    let title = super::cleanup_text::boost_title().to_string();
+    let _ = std::thread::Builder::new().name("widgets-boost-notify".into()).spawn(move || {
+        let (m, t) = (wide(&body), wide(&title));
+        unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(
+                std::ptr::null_mut(),
+                m.as_ptr(),
+                t.as_ptr(),
+                windows_sys::Win32::UI::WindowsAndMessaging::MB_OK
+                    | windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONINFORMATION
+                    | windows_sys::Win32::UI::WindowsAndMessaging::MB_SETFOREGROUND,
+            );
+        }
+    });
+}
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain([0]).collect()
+}
+
 fn run(remove: bool) {
     let Some(root) = root() else {
-        *lock(&SNAP) = Snap { scanning: false, ..Default::default() };
+        let mut s = lock(&SNAP);
+        *s = Snap::default();
+        drop(s);
         BUSY.store(false, Release);
         notify(Kind::Cleanup);
         return;
     };
+    let mem_before = mem_pct();
     let mut acc = (0u64, 0u32);
     walk(&root, 0, SystemTime::now(), remove, &mut acc);
+    let mut remaining = (0u64, 0u32);
+    if remove {
+        walk(&root, 0, SystemTime::now(), false, &mut remaining);
+    }
+    let mem_after = if remove { mem_pct() } else { None };
     {
         let mut s = lock(&SNAP);
         s.scanning = false;
         if remove {
-            // Everything eligible was removed or failed; the Boost card should not keep showing the freed size
-            // as if the files were still waiting. A later scan will find anything that could not be deleted.
-            s.size = 0;
-            s.files = 0;
-            s.freed = Some(acc.0);
+            s.size = remaining.0;
+            s.files = remaining.1;
+            if acc.0 == 0 && acc.1 == 0 {
+                clear_feedback(&mut s);
+            } else {
+                s.freed = Some(acc.0);
+                s.freed_files = acc.1;
+                s.mem_before = mem_before;
+                s.mem_after = mem_after;
+            }
         } else {
             s.size = acc.0;
             s.files = acc.1;
         }
     }
     BUSY.store(false, Release);
+    if !remove {
+        maybe_notify(acc.0, acc.1);
+    }
     notify(Kind::Cleanup);
 }
 
-/// Starts a read-only scan of the user's temp folder.
-pub fn scan() {
+fn start(remove: bool) {
     if BUSY.swap(true, AcqRel) {
         return;
     }
     {
         let mut s = lock(&SNAP);
         s.scanning = true;
-        s.freed = None;
+        clear_feedback(&mut s);
     }
+    *lock(&LAST_SCAN) = Some(Instant::now());
     notify(Kind::Cleanup);
-    if std::thread::Builder::new().name("widgets-cleanup-scan".into()).spawn(|| run(false)).is_err() {
+    let name = if remove { "widgets-cleanup-clean" } else { "widgets-cleanup-scan" };
+    if std::thread::Builder::new().name(name.into()).spawn(move || run(remove)).is_err() {
         BUSY.store(false, Release);
-        lock(&SNAP).scanning = false;
+        let mut s = lock(&SNAP);
+        s.scanning = false;
+        drop(s);
         notify(Kind::Cleanup);
+    }
+}
+
+/// Starts a read-only scan of the user's temp folder (also clears any previous Freed feedback).
+pub fn scan() {
+    start(false);
+}
+
+/// Periodic Smart Boost rescan: idle work stays off the UI thread and obeys the configured interval.
+pub fn tick() {
+    if crate::app::paused() || !crate::app::widget_state(Kind::Cleanup).on {
+        return;
+    }
+    let (_, interval_min, _, _) = crate::app::boost_config();
+    let interval = Duration::from_secs(interval_min.max(1) as u64 * 60);
+    let due = lock(&LAST_SCAN).is_none_or(|t| t.elapsed() >= interval);
+    if due && !BUSY.load(Acquire) {
+        scan();
     }
 }
 
@@ -132,7 +227,8 @@ pub fn fmt_bytes(bytes: u64) -> String {
         let gb = bytes as f64 / (1024.0 * 1024.0 * 1024.0);
         if gb >= 100.0 { format!("{gb:.0} GB") } else { format!("{gb:.1} GB") }
     } else if bytes >= 1 << 20 {
-        format!("{:.1} MB", bytes as f64 / 1_048_576.0)
+        let mb = bytes as f64 / 1_048_576.0;
+        if mb >= 100.0 { format!("{mb:.0} MB") } else { format!("{mb:.1} MB") }
     } else if bytes >= 1 << 10 {
         format!("{:.0} KB", bytes as f64 / 1024.0)
     } else {
@@ -140,22 +236,23 @@ pub fn fmt_bytes(bytes: u64) -> String {
     }
 }
 
-/// Deletes eligible temp files (the caller already showed a confirmation).
+/// Groups digits with commas, such as `15,405`.
+pub fn fmt_count(n: u32) -> String {
+    let raw = n.to_string();
+    let len = raw.len();
+    let mut out = String::with_capacity(len + len / 3);
+    for (i, ch) in raw.chars().enumerate() {
+        if i > 0 && (len - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// Deletes eligible temp files (the caller already showed a confirmation when enabled).
 pub fn clean() {
-    if BUSY.swap(true, AcqRel) {
-        return;
-    }
-    {
-        let mut s = lock(&SNAP);
-        s.scanning = true;
-        s.freed = None;
-    }
-    notify(Kind::Cleanup);
-    if std::thread::Builder::new().name("widgets-cleanup-clean".into()).spawn(|| run(true)).is_err() {
-        BUSY.store(false, Release);
-        lock(&SNAP).scanning = false;
-        notify(Kind::Cleanup);
-    }
+    start(true);
 }
 
 #[cfg(test)]
@@ -188,5 +285,6 @@ mod tests {
         assert!(!old.exists() && fresh.exists());
         let _ = fs::remove_dir_all(&dir);
         assert_eq!((fmt_bytes(512), fmt_bytes(50 * 1024 * 1024)), ("512 B".into(), "50.0 MB".into()));
+        assert_eq!((fmt_bytes(913 * 1024 * 1024), fmt_count(15_405), fmt_count(999)), ("913 MB".into(), "15,405".into(), "999".into()));
     }
 }

@@ -118,15 +118,15 @@ pub fn hit(ui: &Ui, x: f32, y: f32, lines: &[notes::Line]) -> Option<usize> {
 fn header(g: *mut GpGraphics, ui: &Ui, t: &mut Texts) {
     let th = &ui.theme;
     let (bx, by, br, tx, ty, tdip, px, py, pr) = match ui.size {
-        Size::One => (19.0, 20.0, 9.5, 34.0, 10.0, 10.5, 112.0, 20.0, 9.0),
+        Size::One => (19.0, 20.0, 9.5, 34.0, 8.0, 11.0, 112.0, 20.0, 9.0),
         Size::Wide => (21.0, 20.0, 10.0, 38.0, 10.0, 11.8, 254.0, 20.0, 10.0),
         Size::Tall => (28.0, 28.0, 13.5, 49.0, 13.0, 14.0, 246.0, 28.0, 13.0),
     };
     unsafe { chrome::icon_badge(g, bx, by, br, icons::doc, th.accent) };
     let tw = match ui.size {
         Size::One => 66.0,
-        Size::Wide => 150.0,
-        Size::Tall => 170.0,
+        Size::Wide => 118.0,
+        Size::Tall => 105.0,
     };
     t.add(ui, notes_title(), TEXT, 600, tdip, (tx, ty, tw, tdip + 10.0), th.text, LEFT, PRI);
     unsafe {
@@ -139,12 +139,12 @@ fn header(g: *mut GpGraphics, ui: &Ui, t: &mut Texts) {
 fn more_pill(g: *mut GpGraphics, ui: &Ui, t: &mut Texts, label: &str) {
     let th = &ui.theme;
     let (x, y, w, h) = match ui.size {
-        Size::One => (ui.cw - 44.0, ui.ch - 22.0, 32.0, 16.0),
-        Size::Wide => (ui.cw - 114.0, 11.0, 34.0, 18.0),
-        Size::Tall => (ui.cw - 116.0, 16.0, 40.0, 22.0),
+        Size::One => (ui.cw - 46.0, ui.ch - 24.0, 34.0, 18.0),
+        Size::Wide => (ui.cw - 116.0, 10.0, 36.0, 20.0),
+        Size::Tall => (ui.cw - 118.0, 14.0, 42.0, 24.0),
     };
     unsafe { chrome::tonal_pill(g, ui, x, y, w, h, None) };
-    let dip = if ui.size == Size::Tall { 10.0 } else { 8.8 };
+    let dip = if ui.size == Size::Tall { 11.0 } else { 10.5 };
     t.add(ui, label, TEXT, 600, dip, (x, y, w, h), th.text, CENTER | TAB, SEC);
 }
 
@@ -167,7 +167,7 @@ pub fn draw(g: *mut GpGraphics, ui: &Ui, t: &mut Texts) {
     let right = ui.cw - left;
     let rh = row_h(ui);
     let sz = if ui.size == Size::Tall { 14.0 } else { 13.0 };
-    let dip = if ui.size == Size::One { 10.2 } else { 11.2 };
+    let dip = if ui.size == Size::One { 11.0 } else { 12.0 };
     for (i, line) in lines.iter().take(max).enumerate() {
         let y = row_y(ui, i);
         let mut tx = left;
@@ -193,9 +193,9 @@ pub fn draw(g: *mut GpGraphics, ui: &Ui, t: &mut Texts) {
             tx = left + sz + 8.0;
         }
         let (color, alpha, weight) = match line.todo {
-            Some(true) => (th.text, SEC, 500),
+            Some(true) => (th.secondary, PRI, 500),
             Some(false) => (th.text, PRI, 600),
-            None => (th.text, 0.88, 500),
+            None => (th.text, PRI, 500),
         };
         t.add(ui, line.text.as_str(), TEXT, weight, dip, (tx, y, (right - tx).max(10.0), rh), color, LEFT, alpha);
     }

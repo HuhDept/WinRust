@@ -5,7 +5,7 @@ use winrust_common::style;
 use winrust_common::widgets::Size;
 use crate::gfx;
 use crate::text::{Texts, CENTER};
-use crate::theme::{to_argb, Ui, PRI, SEC, TEXT};
+use crate::theme::{to_argb, Ui, MUT, PRI, TEXT};
 
 fn round_r(ui: &Ui, h: f32) -> f32 {
     if ui.theme.square { 3.0f32.min(h * 0.5) } else { h * 0.5 }
@@ -148,7 +148,7 @@ pub unsafe fn pill_button(g: *mut GpGraphics, ui: &Ui, x: f32, y: f32, w: f32, h
     }
     let th = &ui.theme;
     let fg = if accent && enabled { style::on_accent() } else { th.text };
-    let alpha = if enabled { 0.98 } else { 0.45 };
+    let alpha = if enabled { 1.0 } else { MUT };
     t.add(ui, label, TEXT, 600, dip, (x, y, w, h), fg, CENTER, alpha);
 }
 
@@ -177,14 +177,22 @@ pub unsafe fn icon_badge(g: *mut GpGraphics, cx: f32, cy: f32, r: f32, icon: uns
     }
 }
 
+fn empty_title_dip(size: Size) -> f32 {
+    if size == Size::Tall { 15.0 } else if size == Size::Wide { 13.0 } else { 12.0 }
+}
+
+fn empty_sub_dip(size: Size) -> f32 {
+    if size == Size::Tall { 11.5 } else { 11.0 }
+}
+
 /// The CTA rectangle of an empty state drawn at `cy`, so views can hit-test their button.
 pub fn empty_cta_rect(ui: &Ui, cy: f32) -> (f32, f32, f32, f32) {
     let big = ui.size == Size::Tall;
     let (br, top) = if big { (24.0, cy - 66.0) } else if ui.size == Size::Wide { (17.0, cy - 40.0) } else { (15.0, cy - 42.0) };
     let ty = top + br * 2.0 + if big { 14.0 } else { 8.0 };
-    let title_d = if big { 15.0 } else if ui.size == Size::Wide { 12.5 } else { 11.5 };
+    let title_d = empty_title_dip(ui.size);
     let sy = ty + title_d + 5.0;
-    let sub_d = if big { 11.0 } else { 9.0 };
+    let sub_d = empty_sub_dip(ui.size);
     let (bw, bh, by) = if big {
         (132.0, 32.0, sy + sub_d + 16.0)
     } else if ui.size == Size::Wide {
@@ -213,14 +221,14 @@ pub unsafe fn draw_empty_state(
     let cx = ui.cw * 0.5;
     unsafe { icon_badge(g, cx, top + br, br, icon, th.accent) };
     let ty = top + br * 2.0 + if big { 14.0 } else { 8.0 };
-    let title_d = if big { 15.0 } else if ui.size == Size::Wide { 12.5 } else { 11.5 };
-    t.add(ui, title, TEXT, 600, title_d, (8.0, ty, ui.cw - 16.0, title_d + 6.0), th.text, CENTER, PRI);
+    let title_d = empty_title_dip(ui.size);
+    t.add(ui, title, TEXT, 600, title_d, (4.0, ty, ui.cw - 8.0, title_d + 6.0), th.text, CENTER, PRI);
     let sy = ty + title_d + 5.0;
-    let sub_d = if big { 11.0 } else { 9.0 };
-    t.add(ui, sub, TEXT, 500, sub_d, (6.0, sy, ui.cw - 12.0, sub_d + 5.0), th.text, CENTER, SEC);
+    let sub_d = empty_sub_dip(ui.size);
+    t.add(ui, sub, TEXT, 500, sub_d, (2.0, sy, ui.cw - 4.0, sub_d + 6.0), th.secondary, CENTER, PRI);
     let label = cta?;
     let (bx, by, bw, bh) = empty_cta_rect(ui, cy);
-    let dip = if big { 12.0 } else { 10.0 };
+    let dip = if big { 12.0 } else { 11.0 };
     unsafe { pill_button(g, ui, bx, by, bw, bh, label, true, true, dip, t) };
     Some((bx, by, bw, bh))
 }
@@ -259,18 +267,18 @@ pub unsafe fn card_label(g: *mut GpGraphics, ui: &Ui, t: &mut Texts) {
     let th = &ui.theme;
     let title = ui.kind.title();
     let chars = title.chars().count() as f32;
-    let dip = if chars > 14.0 { 10.5 } else { 11.6 };
-    let h = 16.0;
-    let w = (chars * dip * 0.62 + 18.0).clamp(38.0, (ui.cw - 20.0).max(38.0));
+    let dip = if chars > 14.0 { 11.0 } else { 11.6 };
+    let h = 17.0;
+    let w = (chars * dip * 0.62 + 20.0).clamp(40.0, (ui.cw - 16.0).max(40.0));
     let x = (ui.cw - w) * 0.5;
-    let y = ui.ch + 3.5;
+    let y = ui.ch + 3.0;
     let r = if th.square { 3.0 } else { h * 0.5 };
-    let fill = gfx::argb(0x000000, if th.light { 0.42 } else { 0.34 });
+    let fill = gfx::argb(0x000000, if th.light { 0.66 } else { 0.62 });
     unsafe {
         gfx::fill_round(g, x, y, w, h, r, fill);
-        gfx::stroke_round(g, x + 0.5, y + 0.5, w - 1.0, h - 1.0, (r - 0.5).max(0.0), gfx::argb(0xFFFFFF, 0.14), 1.0);
+        gfx::stroke_round(g, x + 0.5, y + 0.5, w - 1.0, h - 1.0, (r - 0.5).max(0.0), gfx::argb(0xFFFFFF, 0.18), 1.0);
     }
-    t.add(ui, title, TEXT, 500, dip, (x + 5.0, y, w - 10.0, h), 0xFFFFFF, CENTER, 0.90);
+    t.add(ui, title, TEXT, 600, dip, (x + 5.0, y, w - 10.0, h), 0xFFFFFF, CENTER, 1.0);
 }
 
 /// A tiny coloured status dot used at the start of pills.

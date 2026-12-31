@@ -32,7 +32,7 @@ pub(super) fn page_group(page: usize) -> Option<Group> {
     match page {
         0..=BT_PAGE => Some(Group::System),
         APPS_PAGE..=WU_PAGE => Some(Group::AppsUpdates),
-        PERSONAL_PAGE..=MENU_PAGE => Some(Group::WinRust),
+        PERSONAL_PAGE..=WIDGETS_PAGE => Some(Group::WinRust),
         SECURITY_PAGE..=SHORTCUTS_PAGE => Some(Group::SecurityShortcuts),
         WINRUST_UPDATE_PAGE..=ABOUT_PAGE => Some(Group::UpdatesAbout),
         _ => None,
@@ -120,7 +120,7 @@ pub(crate) fn entries(pages: &[Page], query: &str) -> Vec<Entry> {
 
 /// How far the list can be scrolled (logical px) for `list` in a client area `ch` (logical px) high.
 pub(crate) fn max_scroll(list: &[Entry], ch: i32) -> i32 {
-    (NAV_TOP + total_height(list) + 6 + FOOT - ch).max(0)
+    (NAV_TOP + total_height(list) + NAV_PAD + FOOT - ch).max(0)
 }
 
 /// The scroll position (logical px) nearest to `scroll` that shows line `i` whole in a client area `ch` high.
@@ -130,5 +130,5 @@ pub(super) fn scroll_to(list: &[Entry], i: usize, scroll: i32, ch: i32) -> i32 {
         return scroll.clamp(0, max_scroll(list, ch));
     }
     let top = if i > 0 && matches!(list[i - 1], Entry::Group(_)) { tops[i - 1] } else { tops[i] };
-    scroll.max(NAV_TOP + tops[i + 1] + 6 + FOOT - ch).min(top).clamp(0, max_scroll(list, ch))
+    scroll.max(NAV_TOP + tops[i + 1] + NAV_PAD + FOOT - ch).min(top).clamp(0, max_scroll(list, ch))
 }

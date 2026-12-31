@@ -254,6 +254,12 @@ Başlat menüsündeki **WinRust Shortcuts** ile kayıtlı altı aracın (`rust-s
 
 Program dosyası, kısayol ve `%APPDATA%\WinRust\shortcuts.txt` eklenir. Standart Windows, iletişim kutusu ve kabuk kısayolları (`Ctrl+C`, `Ctrl+X`, `Ctrl+V`, `Ctrl+A`, `Esc`, `Shift+Delete`, `Alt+Tab`, `Win+1..9` vb.), `wintools`, `rust-settings` ve `rust-search` mod kısayolları bilinçli olarak bu dosyanın dışında tutulur.
 
+### desktop-widgets
+
+Masaüstünde bir ızgara üzerinde duran hafif pencere öğeleri: saat, hava durumu, sistem, depolama, pil, medya, takvim, notlar, odak zamanlayıcısı, uygulama başlatıcı, ekran süresi, geçici dosya temizliği, GitHub ve namaz vakitleri. Her biri yeniden boyutlandırılabilir, serbestçe taşınabilir veya gizlenebilir; **WinRust Settings → Araçlar** veya sağ tıklama menüsünden ayarlanır. Oturum kilitliyken, ekran kapalıyken veya tam ekran bir uygulama etkinken kendiliğinden duraklarlar.
+
+Dosya, Başlat menüsündeki `WinRust Widgets` kısayolu, oturum açılışında başlatma ve `%ProgramData%\WinRust\widgets.txt` (ayarlarla paylaşılır) dışında Windows’ta hiçbir şey değişmez. Kaldırma dosyayı, kısayolu ve başlangıç girdisini siler; `widgets.txt` kalır.
+
 ### debloat
 
 Telemetriyi ve ilgili zamanlanmış görevleri, tanılamayı, Copilot’u, Recall’u, Başlat reklamlarını ve Edge’in arka planda çalışmasını kapatır. Hizmetler, zamanlanmış görevler ve kayıt defteri ilkeleri değişir. Önceki değerler kaydedilir ve kaldırma sırasında geri yüklenir. Yalnızca komut satırından `install debloat --yes` ile kullanılabilir.
@@ -433,6 +439,7 @@ flowchart LR
     settings["rust-settings"]
     wallpaper["rs-wallpaper"]
     shortcuts["rust-shortcuts"]
+    widgets["desktop-widgets"]
   end
 
   installer --> topbar
@@ -442,6 +449,7 @@ flowchart LR
   installer --> wintools
   installer --> settings
   installer --> shortcuts
+  installer --> widgets
   installer --> wiztree
   installer --> photoview
 

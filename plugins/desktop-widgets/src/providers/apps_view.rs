@@ -68,7 +68,7 @@ pub fn hit(ui: &Ui, x: f32, y: f32, count: usize) -> Option<Hit> {
     None
 }
 
-fn add_label() -> &'static str {
+pub(crate) fn add_label() -> &'static str {
     t!(
         "Добавить",
         "Add",
@@ -119,7 +119,7 @@ fn empty_texts() -> (&'static str, &'static str) {
 
 fn tile_metrics(w: f32, h: f32) -> (f32, f32, f32, f32, f32) {
     let icon = (w.min(h) * 0.62).clamp(32.0, 42.0);
-    let label_h = 13.0;
+    let label_h = 16.0;
     let top = (h - icon - 4.0 - label_h) * 0.5;
     let ix = (w - icon) * 0.5;
     let radius = (icon * 0.38).clamp(13.0, 16.0);
@@ -142,7 +142,7 @@ fn draw_entry(g: *mut GpGraphics, ui: &Ui, t: &mut Texts, e: &AppEntry, x: f32, 
         let ch = e.name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
         t.add(ui, ch, DISPLAY, 700, icon * 0.40, (ix, iy, icon, icon), th.text, CENTER, PRI);
     }
-    t.add(ui, e.name.as_str(), TEXT, 500, 9.3, (x + 2.0, iy + icon + 4.0, w - 4.0, label_h), th.text, CENTER, PRI);
+    t.add(ui, e.name.as_str(), TEXT, 600, 11.5, (x + 2.0, iy + icon + 4.0, w - 4.0, label_h), th.text, CENTER, PRI);
 }
 
 fn draw_add(g: *mut GpGraphics, ui: &Ui, t: &mut Texts, x: f32, y: f32, w: f32, h: f32) {
@@ -155,7 +155,7 @@ fn draw_add(g: *mut GpGraphics, ui: &Ui, t: &mut Texts, x: f32, y: f32, w: f32, 
         gfx::stroke_round(g, ix + 0.7, iy + 0.7, icon - 1.4, icon - 1.4, r, to_argb(th.accent, 0.46), 1.2);
         icons::plus(g, ix + icon * 0.5, iy + icon * 0.5, icon * 0.25, to_argb(th.accent, 0.95));
     }
-    t.add(ui, add_label(), TEXT, 500, 9.3, (x + 2.0, iy + icon + 4.0, w - 4.0, label_h), th.text, CENTER, SEC);
+    t.add(ui, add_label(), TEXT, 500, 11.0, (x + 2.0, iy + icon + 4.0, w - 4.0, label_h), th.text, CENTER, SEC);
 }
 
 fn draw_slot(g: *mut GpGraphics, ui: &Ui, x: f32, y: f32, w: f32, h: f32) {
