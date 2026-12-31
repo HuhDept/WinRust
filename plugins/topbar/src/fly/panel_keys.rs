@@ -76,6 +76,10 @@ pub(super) unsafe fn key(k: Kind, vk: VIRTUAL_KEY) -> bool {
             displays::set_all((BRIGHT.get() + turn).clamp(1, 100)); // never 0: a black screen
             return true;
         }
+        Some(Act::DimSlide) if turn != 0 => {
+            crate::screen_dim::set(crate::screen_dim::level() + turn, true);
+            return true;
+        }
         Some(Act::DisplaySlide(id)) if turn != 0 => {
             displays::step(id, turn);
             return true;
@@ -99,7 +103,7 @@ pub(super) unsafe fn key(k: Kind, vk: VIRTUAL_KEY) -> bool {
 
 /// Enter or Space, as WM_CHAR: a network that asks for its password would get the character of a WM_KEYDOWN.
 pub(super) unsafe fn click(k: Kind) {
-    let over = OVER.get().filter(|a| !matches!(a, Act::VolSlide | Act::BrightSlide | Act::DisplaySlide(_) | Act::NightSlide | Act::AppSlide(_)));
+    let over = OVER.get().filter(|a| !matches!(a, Act::VolSlide | Act::BrightSlide | Act::DimSlide | Act::DisplaySlide(_) | Act::NightSlide | Act::AppSlide(_)));
     if let Some((rc, a)) = targets(k).into_iter().find(|t| Some(t.1) == over) {
         run_act(a, rc, (rc.left + rc.right) / 2);
     }

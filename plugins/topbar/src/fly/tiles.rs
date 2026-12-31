@@ -301,5 +301,5 @@ pub(super) fn media_card(w: i32) -> RECT {
 }
 
 pub(super) fn sliders() -> i32 {
-    1 + i32::from(BRIGHT.get() >= 0)
+    2 + i32::from(BRIGHT.get() >= 0)
 }

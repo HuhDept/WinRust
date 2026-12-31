@@ -71,7 +71,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                 } else if DRAG.get() == DRAG_DISPLAY {
                     displays::drag_move(x)
                 } else {
-                    let want = match DRAG.get() { 1 => Act::VolSlide, DRAG_NIGHT => Act::NightSlide, _ => Act::BrightSlide };
+                    let want = match DRAG.get() { 1 => Act::VolSlide, DRAG_NIGHT => Act::NightSlide, DRAG_DIM => Act::DimSlide, _ => Act::BrightSlide };
                     rects(k).into_iter().find(|(_, a)| *a == want).is_some_and(|(rc, a)| slide(k, a, x, rc))
                 };
                 if changed {
@@ -240,6 +240,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                     3 => mixer::drag_end(),
                     DRAG_DISPLAY => displays::drag_end(),
                     DRAG_NIGHT => winrust_common::night_light::end_drag(),
+                    DRAG_DIM => crate::screen_dim::save(),
                     _ => {}
                 }
                 ReleaseCapture();
@@ -261,6 +262,16 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
             let delta = (wp >> 16) as i16;
             if k == Kind::Cal {
                 if !cal_wheel::month_wheel(hw, POINT { x, y }, wp) { wheel_notes(hw, POINT { x, y }, delta); }
+            } else if k == Kind::Quick {
+                let mut pt = POINT { x, y };
+                if ScreenToClient(hw, &mut pt) != 0
+                    && matches!(act_at(k, pt.x, pt.y).map(|(_, a)| a), Some(Act::DimSlide | Act::DimToggle))
+                {
+                    let steps = crate::bar_input::wheel_notches(i32::MIN, wp);
+                    if steps != 0 && crate::screen_dim::set(crate::screen_dim::level() + 5 * steps, true) {
+                        InvalidateRect(hw, null(), 0);
+                    }
+                }
             } else if k == Kind::Volume {
                 let steps = crate::bar_input::wheel_notches(i32::MIN, wp);
                 if steps != 0 { add_volume(2 * steps); InvalidateRect(hw, null(), 0); repaint_bar(); }

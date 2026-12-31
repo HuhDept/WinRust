@@ -5,7 +5,8 @@ use windows_sys::core::GUID;
 
 pub(super) const DRAG_DISPLAY: u8 = 4;
 pub(super) const DRAG_NIGHT: u8 = 5;
-const _: () = assert!(DRAG_DISPLAY > 3 && DRAG_NIGHT > 3 && DRAG_DISPLAY != DRAG_NIGHT);
+pub(super) const DRAG_DIM: u8 = 6;
+const _: () = assert!(DRAG_DISPLAY > 3 && DRAG_NIGHT > 3 && DRAG_DIM > 3 && DRAG_DISPLAY != DRAG_NIGHT && DRAG_DIM != DRAG_DISPLAY && DRAG_DIM != DRAG_NIGHT);
 
 thread_local! {
     pub(super) static READING: Cell<Option<u32>> = const { Cell::new(None) };

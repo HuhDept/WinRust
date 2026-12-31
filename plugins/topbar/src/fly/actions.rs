@@ -4,7 +4,11 @@ use super::*;
 
 pub(super) fn slide_pick(k: Kind, mac: bool, a: Act, last: i32, x: i32, rect: RECT) -> (i32, Option<i32>) {
     let span = slider_span(k, mac, rect);
-    if a == Act::VolSlide { crate::slider::volume_at(last, x, span) } else { crate::slider::brightness_at(last, x, span) }
+    match a {
+        Act::VolSlide => crate::slider::volume_at(last, x, span),
+        Act::DimSlide => crate::slider::dim_at(last, x, span, crate::screen_dim::MAX_LEVEL),
+        _ => crate::slider::brightness_at(last, x, span),
+    }
 }
 
 pub(super) fn set_strength(v: i32, dragging: bool) -> bool {
@@ -34,10 +38,18 @@ pub(super) unsafe fn slide(k: Kind, a: Act, x: i32, rect: RECT) -> bool {
     if a == Act::NightSlide {
         return set_strength(night_at(x, rect), true);
     }
-    let last = if a == Act::VolSlide { crate::slider::shown_volume(VOL.get()) } else { BRIGHT.get() };
+    let last = match a {
+        Act::VolSlide => crate::slider::shown_volume(VOL.get()),
+        Act::DimSlide => crate::screen_dim::level(),
+        _ => BRIGHT.get(),
+    };
     let (v, write) = slide_pick(k, crate::mac(), a, last, x, rect);
     if a == Act::VolSlide {
         if let Some(v) = write { set_volume(v); return true; }
+        return false;
+    }
+    if a == Act::DimSlide {
+        if let Some(v) = write { return crate::screen_dim::set(v, false); }
         return false;
     }
     BRIGHT.set(v);
@@ -113,9 +125,9 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
             SetCapture(FH.get());
             slide(Kind::Night, a, x, rect);
         }
-        Act::VolSlide | Act::BrightSlide => {
-            if a == Act::VolSlide { read_volume(); } else { displays::invalidate_read(); }
-            DRAG.set(if a == Act::VolSlide { 1 } else { 2 });
+        Act::VolSlide | Act::BrightSlide | Act::DimSlide => {
+            if a == Act::VolSlide { read_volume(); } else if a == Act::BrightSlide { displays::invalidate_read(); }
+            DRAG.set(match a { Act::VolSlide => 1, Act::DimSlide => DRAG_DIM, _ => 2 });
             SetCapture(FH.get());
             slide(FLY.get().unwrap_or(Kind::Quick), a, x, rect);
         }
@@ -273,6 +285,7 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
             }
         }
         Act::Mute => toggle_mute(),
+        Act::DimToggle => crate::screen_dim::toggle(),
         Act::Mixer => mixer::open(true, second_bar()),
         Act::BrightPanel => displays::open(true, second_bar()),
         Act::Outputs => output_menu(true),
