@@ -71,6 +71,7 @@ impl CardCacheKey {
             && self.on_accent == theme.on_accent && self.text == theme.text && self.dim == theme.dim
             && self.square == theme.square && self.light == theme.light && self.opacity == theme.opacity && self.glows == theme.glows
             && self.title == c.title && self.body == c.body && self.app == c.app && self.time == c.time
+            && self.feedback == c.feedback
     }
 }
 
@@ -127,3 +128,24 @@ thread_local! {
 }
 
 pub(super) fn clear_scratch() { SCRATCH.with_borrow_mut(|s| *s = RenderScratch::default()); }
+
+#[cfg(test)]
+mod tests {
+    use super::super::{anim::{CardShape, ShapeFrame}, measure::CardMeasure, model::ToastCard};
+    use super::*;
+
+    #[test]
+    fn a_card_with_an_error_is_drawn_again() {
+        let theme = CardTheme { bg: 0, line: 0, hover: 0, accent: 0, on_accent: 0, text: 0, dim: 0, good: 0, warn: 0, bad: 0, square: false, glass: false, light: false, opacity: 100, glows: None };
+        let measure = CardMeasure { width: 300, height: 90, meta_h: 0, title_h: 0, body_h: 0, time_w: 0, btn_x: 0, btn_rows: 0, btn_widths: vec![] };
+        fn item<'a>(card: &'a ToastCard, measure: &'a CardMeasure) -> RenderCard<'a> {
+            let frame = ShapeFrame { shape: CardShape { x: 0.0, y: 0.0, w: 300.0, h: 90.0, r: 8.0 }, opacity: 1.0, content_alpha: 1.0 };
+            RenderCard { card, frame, anchor: (0.0, 0.0), target: [0, 0, 300, 90], bridge: None, cap: None, thumb: None, app_icon: None, measure, hot: None, pressed: None, focused: false }
+        }
+        let mut card = ToastCard::new(ToastSource::Reminder, "App".into(), "Title".into(), "Text".into(), "12:00".into(), 5000);
+        let key = CardCacheKey::from_item(&item(&card, &measure), &theme, 1.0, 300, 90);
+        assert!(key.matches(&item(&card, &measure), &theme, 1.0, 300, 90));
+        card.feedback = Some("The app cannot be opened".into());
+        assert!(!key.matches(&item(&card, &measure), &theme, 1.0, 300, 90));
+    }
+}
