@@ -3,8 +3,15 @@ use std::cell::Cell;
 
 thread_local! { pub(super) static RADIANS: Cell<bool> = const { Cell::new(false) }; }
 
-/// `x` as typed, in radians.
-pub(super) fn angle(x: f64) -> f64 { if RADIANS.get() { x } else { x.to_radians() } }
+/// `x` as typed, in radians. Whole turns of 360 go first: that is exact, and the error of π would grow with them.
+fn angle(x: f64) -> f64 { if RADIANS.get() { x } else { (x % 360.0).to_radians() } }
+/// `f` (sine, cosine, tangent) of `x` as typed. A result within the rounding of the angle is 0 (not of an angle so large that
+/// this would hide real results); 14 decimals, and 15 digits below 0.1, make cos(60) exactly 0.5.
+pub(super) fn trig(x: f64, f: fn(f64) -> f64) -> f64 {
+    let a = angle(x);
+    let v = f(a);
+    if v.abs() <= (a.abs() * f64::EPSILON).min(1e-10) { 0.0 } else if v.abs() < 0.1 { digits(v) } else { (v * 1e14).round() / 1e14 }
+}
 /// An angle in radians as it is shown.
 pub(super) fn shown(x: f64) -> f64 { if RADIANS.get() { x } else { x.to_degrees() } }
 
@@ -87,6 +94,9 @@ fn int(v: f64) -> Option<i64> {
     (v.fract() == 0.0 && v.abs() < 9e15).then_some(v as i64)
 }
 
+/// `v` with 15 significant digits.
+fn digits(v: f64) -> f64 { format!("{v:.14e}").parse().ok().filter(|x: &f64| x.is_finite()).unwrap_or(v) }
+
 /// Whole numbers that `int` counts as exact keep every digit. Anything else gets 15 significant digits, so 0.1+0.2 reads as 0.3.
 /// The output parses back in the calculator. Non-finite values return an empty string.
 pub(super) fn show(v: f64) -> String {
@@ -96,7 +106,7 @@ pub(super) fn show(v: f64) -> String {
     if let Some(n) = int(v) {
         return n.to_string();
     }
-    let r: f64 = format!("{v:.14e}").parse().ok().filter(|x: &f64| x.is_finite()).unwrap_or(v);
+    let r = digits(v);
     if r != 0.0 && !(1e-9..1e15).contains(&r.abs()) {
         let s = format!("{r:e}");
         if let Some((m, e)) = s.split_once('e') {

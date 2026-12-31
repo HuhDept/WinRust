@@ -1,4 +1,4 @@
-use super::{num::{Num, exponent, literal}, ui::Mode, units::Units};
+use super::{num::{Num, exponent, literal, trig}, ui::Mode, units::Units};
 use winrust_common::tr;
 
 pub(super) const FUNCS: [&str; 10] = ["sqrt", "asin", "acos", "atan", "sin", "cos", "tan", "abs", "log", "ln"];
@@ -160,10 +160,10 @@ impl Parser {
                 return Some(match f {
                     "sqrt" => x.sqrt(),
                     // whole multiples of 180, or of π, come out as exactly zero
-                    "sin" => round(super::num::angle(x).sin()),
-                    "cos" => round(super::num::angle(x).cos()),
-                    "tan" if round(super::num::angle(x).cos()) == 0.0 => return None,
-                    "tan" => round(super::num::angle(x).tan()),
+                    "sin" => trig(x, f64::sin),
+                    "cos" => trig(x, f64::cos),
+                    "tan" if trig(x, f64::cos) == 0.0 => return None,
+                    "tan" => trig(x, f64::tan),
                     "asin" => super::num::shown(x.asin()),
                     "acos" => super::num::shown(x.acos()),
                     "atan" => super::num::shown(x.atan()),
@@ -202,10 +202,6 @@ impl Parser {
         self.i += n;
         Some(v)
     }
-}
-
-pub(super) fn round(v: f64) -> f64 {
-    (v * 1e14).round() / 1e14
 }
 
 /// Fullwidth digits and mathematical punctuation, as typed by East Asian IMEs or pasted from text.
