@@ -579,3 +579,5 @@
 "photoview.menu.fullscreen" = "ملء الشاشة\tF11"
 "rs_shell.dry_run.runonce" = "runonce: {} = {}"
 "rs_shell.dry_run.topbar" = "topbar: {} ({})"
+"purge.onedrive" = "  OneDrive           {}"
+"purge.edge" = "  Edge               {}"
