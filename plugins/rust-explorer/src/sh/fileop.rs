@@ -229,8 +229,8 @@ pub fn delete_recycle(h: *mut c_void, from: &[PathBuf], asked: bool, job: std::s
     let quiet = if asked { FOF_NOCONFIRMATION.0 | FOF_WANTNUKEWARNING.0 } else { 0 };
     delete_shell_items(h, from, FILEOPERATION_FLAGS(FOF_ALLOWUNDO.0 | DELETE_BASE_FLAGS | quiet), job)
 }
-/// Permanently delete a shell item (e.g. portable/MTP) after the caller has confirmed with the user.
-pub fn delete_permanent(h: *mut c_void, from: &PathBuf, job: std::sync::Arc<crate::jobs::Progress>) -> DeleteResult { delete_shell_items(h, std::slice::from_ref(from), DELETE_PERMANENT_FLAGS, job) }
+/// Permanently delete shell items (e.g. portable/MTP) after the caller has confirmed with the user.
+pub fn delete_permanent(h: *mut c_void, from: &[PathBuf], job: std::sync::Arc<crate::jobs::Progress>) -> DeleteResult { delete_shell_items(h, from, DELETE_PERMANENT_FLAGS, job) }
 fn delete_shell_items(h: *mut c_void, from: &[PathBuf], flags: FILEOPERATION_FLAGS, job: std::sync::Arc<crate::jobs::Progress>) -> DeleteResult {
     if from.is_empty() { return DeleteResult { outcome: Outcome::Done, new_paths: Vec::new(), deleted: Vec::new(), locked: None }; }
     let items = std::sync::Arc::new(std::sync::Mutex::new(Deleted::default()));
