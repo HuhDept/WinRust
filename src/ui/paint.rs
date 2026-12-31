@@ -45,11 +45,10 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     }
     footer(&ui, &st, hover);
 
-    if VIEW_MODE.get() == ViewMode::Desktop {
-        if let Some(i) = INFO_OPEN.get() {
+    if VIEW_MODE.get() == ViewMode::Desktop
+        && let Some(i) = INFO_OPEN.get() {
             paint_popover(&ui, i, hover);
         }
-    }
 
     // confirmation dialog over the dimmed window
     let dialog = DIALOG.with_borrow(|d| d.as_ref().map(|d| (d.title.clone(), d.text.clone(), d.ok.clone(), d.danger)));
