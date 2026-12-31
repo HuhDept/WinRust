@@ -39,8 +39,8 @@ pub(crate) fn err_open_folder() -> String {
 
 fn activation_err_text(code: isize) -> String {
     match code {
-        crate::notif_activate::ACT_BLOCKED => tr!("topbar.app_stayed_in_background").to_string(),
-        crate::notif_activate::ACT_LAUNCH_FAILED => tr!("topbar.couldn_t_open_app").to_string(),
+        crate::notif::activate::ACT_BLOCKED => tr!("topbar.app_stayed_in_background").to_string(),
+        crate::notif::activate::ACT_LAUNCH_FAILED => tr!("topbar.couldn_t_open_app").to_string(),
         _ => tr!("topbar.app_window_not_found").to_string(),
     }
 }
@@ -58,7 +58,7 @@ pub(super) unsafe fn set_card_feedback(hwnd: HWND, uid: u64, msg: String) {
 }
 
 pub(crate) unsafe fn apply_activate_result(uid: u64, code: isize) {
-    let ok = code == crate::notif_activate::ACT_OK;
+    let ok = code == crate::notif::activate::ACT_OK;
     let hwnd = HOST.with_borrow_mut(|h| {
         let Some(c) = h.queue.visible.iter_mut().find(|c| c.uid == uid && !c.leaving) else { return null_mut() };
         match super::input::app_activation_outcome(ok, c.can_expand(), c.expanded) {
@@ -212,7 +212,7 @@ pub(crate) unsafe fn on_theme_changed() {
 
 pub(crate) unsafe fn on_destroy() {
     super::native::restore();
-    crate::notif_watch::stop();
+    crate::notif::watch::stop();
     let (hwnd, thumbs, deferred, vis, pend) = HOST.with_borrow_mut(|h| {
         let hwnd = std::mem::replace(&mut h.hwnd, null_mut());
         h.shown = false;

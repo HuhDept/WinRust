@@ -1,7 +1,13 @@
 // NTFS MFT reader shared by rs-du (console) and wiztree (GUI), with a directory-walk fallback for ReFS and other file systems.
 use std::{collections::{HashMap, HashSet}, ptr};
-use crate::mft_walk::scan_tree;
-use crate::{mft_read::{Table, file_name, text}, mft_runs};
+pub(crate) mod io;
+pub(crate) mod plan;
+pub mod read;
+pub mod runs;
+pub(crate) mod walk;
+
+use read::{Table, file_name, text};
+use walk::scan_tree;
 use windows_sys::Win32::{Foundation::*, Storage::FileSystem::*};
 
 pub const MASK: u64 = 0xFFFF_FFFF_FFFF;
@@ -85,7 +91,7 @@ pub fn data_runs(b: &[u8]) -> Option<Vec<(u64, u64)>> {
     if o.checked_add(0x22)? > attr_end { return None; }
     let p = o.checked_add(rd(b, o.checked_add(0x20)?, 2)? as usize)?;
     if p >= attr_end { return None; }
-    mft_runs::decode(b.get(p..attr_end)?)
+    runs::decode(b.get(p..attr_end)?)
 }
 
 /// Parses one raw MFT record into (base record ref, what it holds). Extension records (base != 0) carry attributes
@@ -259,7 +265,7 @@ pub fn totals(recs: &HashMap<u32, Rec>, logical: bool) -> HashMap<u32, u64> {
 #[cfg(test)]
 mod tests {
     use super::{data_runs, fits_extended_path, human, parse, path_of, path_string, totals, IssueKind, Rec, ScanIssue, ROOT};
-    use crate::mft_walk::{device_query_warning, next_walk_id, walk_dir, walk_threads, WALK_BUF, WALK_ID_BLOCK};
+    use super::walk::{device_query_warning, next_walk_id, walk_dir, walk_threads, WALK_BUF, WALK_ID_BLOCK};
     use std::sync::atomic::AtomicU32;
     use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED};
     use std::os::windows::ffi::OsStrExt;
@@ -609,7 +615,7 @@ mod tests {
         use super::*;
         use std::mem::size_of;
         use windows_sys::Win32::System::Ioctl::*;
-        use crate::mft_walk::{walk_dir, WALK_BUF};
+        use super::walk::{walk_dir, WALK_BUF};
         use std::os::windows::io::AsRawHandle;
         let Some(base) = std::env::var_os("WINRUST_REFS_CHECK_DIR") else {
             println!("set WINRUST_REFS_CHECK_DIR to a folder on a ReFS volume");
@@ -658,7 +664,7 @@ mod tests {
     #[ignore = "manual benchmark on a real volume"]
     fn bench_walk_dir() {
         use super::*;
-        use crate::mft_walk::walk_dir;
+        use super::walk::walk_dir;
         use crate::storage::probe_volume;
         use std::thread;
         let kind = std::env::var("WINRUST_BENCH_KIND").unwrap_or_else(|_| "all".into());

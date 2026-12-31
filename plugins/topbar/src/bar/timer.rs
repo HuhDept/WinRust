@@ -1,7 +1,7 @@
 //! topbar: WM_TIMER dispatch for the main bar window.
 //! (split out of main.rs; shares its items through `super::*`).
 
-use super::*;
+use crate::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct StyleTransition {
@@ -118,7 +118,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
                 let cx = tip_cx(&bar_layout(hwnd), h);
                 show_tip(if h >= 0 { mac::label(h) } else { tip_text(h) }, cx, false);
                 if h >= 1 {
-                    SetTimer(hwnd, 42, bar_input::hover_ms(opt(Opt::PreviewDelay), true).1, None);
+                    SetTimer(hwnd, 42, super::input::hover_ms(opt(Opt::PreviewDelay), true).1, None);
                 }
             }
         }

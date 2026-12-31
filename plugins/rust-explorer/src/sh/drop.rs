@@ -189,7 +189,7 @@ impl IDropTarget_Impl for DropT_Impl {
             let paths = hdrop_paths(o.ok()?)?;
             let hwnd = self.main as *mut c_void;
             for p in paths.iter().filter(|p| p.is_dir()) {
-                crate::menus::edit_pin(hwnd, p, crate::pins::Action::Pin);
+                crate::context_menus::edit_pin(hwnd, p, crate::pins::Action::Pin);
             }
             unsafe { *e = DROPEFFECT_LINK };
             self.notify_drop(&o, pt, DROPEFFECT_LINK);

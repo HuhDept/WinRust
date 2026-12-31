@@ -34,8 +34,8 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `main.rs` | module declarations, re-exports and `fn main()`. |
 | `main_helpers.rs` | `namespace_target`, `bin_wanted`, `focus_is_text_input`, `toggle_fullscreen`. |
 | `main_tests.rs` | unit tests moved out of `main.rs`. |
-| `menu/` | WinRust menu drawing on top of native, keyboard-accessible popup menus. |
-| `menus/` | the context menus and "open terminal here". |
+| `context_menus/` | context menu builders, nav-pane Quick access pin helpers, and terminal/console launchers (`mod.rs`, `launch.rs`, `nav.rs`, `terminals.rs`). Kept separate from `menu/`, which only handles popup rendering. |
+| `menu/` | owner-draw native popup menu rendering, PNG mask assets, and `#32768` frame trim (`mod.rs`, `assets.rs`, `chrome.rs`, `draw.rs`). Kept separate from `context_menus/`, which builds commands and menus. |
 | `navigate/` | going to folders, the address bar, tabs, views and drive names (`mod.rs`, `view.rs`, `zoom.rs` = frame-paced Ctrl+wheel zoom, `tabs.rs`, `scrolls.rs`, `targets.rs` = names of the places and what is above each, `typed.rs` makes a full path of what is typed there (`..`, `Sub`, `shell:startup`), `ejected.rs` closes the tabs of an ejected drive). |
 | `newfile/` | "New" submenu: registry ShellNew file types with their icons, plus "Shortcut…" (`shortcut.rs`, #1888) and "New file type…". |
 | `openwith.rs` | "Open with…" (#667): Windows' picker when Explorer is the shell, else our own list of the file type's programs (`IAssocHandler`) and "Choose another app…". |
