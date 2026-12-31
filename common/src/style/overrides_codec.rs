@@ -173,9 +173,8 @@ pub fn serialize_overrides(o: &UserOverrides) -> String {
     if let Some(v) = o.on_accent { kv(&mut s, "on_accent", match v { OnAccentMode::Auto => "auto", OnAccentMode::AlwaysWhite => "white", OnAccentMode::AlwaysBg => "bg" }); }
     if let Some(v) = o.card_anchor { kv(&mut s, "card_anchor", match v { CardAnchor::PureWhite => "white", CardAnchor::MixBgText => "mix" }); }
     kb(&mut s, "derive_shades_on_custom", o.derive_shades_on_custom);
-    if let Some(c) = &o.custom_colors {
-        if c.iter().any(|&v| v != u32::MAX) { kv(&mut s, "custom_colors", &custom_colors_text(c)); }
-    }
+    if let Some(c) = &o.custom_colors
+        && c.iter().any(|&v| v != u32::MAX) { kv(&mut s, "custom_colors", &custom_colors_text(c)); }
     if let Some(v) = o.bar_surface { kv(&mut s, "bar_surface", match v { BarSurfaceKind::Frosted => "frosted", BarSurfaceKind::Solid => "solid", BarSurfaceKind::Win98Bevel => "win98", BarSurfaceKind::Win7Aero => "win7_aero", BarSurfaceKind::Win7Dark => "win7_dark", BarSurfaceKind::LiquidGlass => "liquid_glass", BarSurfaceKind::CaelestiaBar => "caelestia" }); }
     if let Some(v) = o.window_chrome { kv(&mut s, "window_chrome", match v { ChromeKind::Modern => "modern", ChromeKind::Win98Bevel => "win98", ChromeKind::Win7Gloss => "win7", ChromeKind::Glass => "glass" }); }
     if let Some(v) = o.backdrop {
