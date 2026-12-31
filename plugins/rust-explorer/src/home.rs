@@ -31,12 +31,9 @@ pub(crate) fn group_titles() -> Vec<String> {
 
 fn folder_row(path: &Path, grp: i32) -> Row {
     // Never probe offline network shares synchronously while opening a new tab.
-    let time = if !finding::remote(path) {
-        fs::metadata(path).ok().map_or(0, |m| m.last_write_time())
-    } else {
-        0
-    };
-    Row { avail: 0, ntfs: 0, display_date: None, name: path.to_string_lossy().into_owned(), dir: true, size: SIZE_UNKNOWN, time, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp }
+    let m = if !finding::remote(path) { fs::metadata(path).ok() } else { None };
+    let (time, attrs) = m.map_or((0, 0), |m| (m.last_write_time(), m.file_attributes()));
+    Row { avail: 0, ntfs: ntfs_marks::state(attrs), display_date: None, name: path.to_string_lossy().into_owned(), dir: true, size: SIZE_UNKNOWN, time, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp }
 }
 
 /// Builds the Home page rows on a worker thread: Quick access pins, Favorites, and local Recent files.

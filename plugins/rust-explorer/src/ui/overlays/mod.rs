@@ -216,6 +216,19 @@ pub(crate) unsafe fn opaque_selected_backing(list: HWND, cd: &NMLVCUSTOMDRAW) {
     }
 }
 
+/// The name colour of item `i` in the icon views: the NTFS mark's colour — compressed blue, encrypted green —
+/// and `None` when the row keeps the usual text: no mark, a heading, or selected, as Explorer leaves a
+/// selected label alone. Callers set it as `clrText` before the native paint draws the label.
+pub(crate) unsafe fn ntfs_row_ink(list: HWND, i: usize) -> Option<u32> {
+    let sel = (SendMessageW(list, LVM_GETITEMSTATE, i, (LVIS_SELECTED | LVIS_DROPHILITED) as isize) as u32) & (LVIS_SELECTED | LVIS_DROPHILITED) != 0; // or a drag is over it
+    if sel { return None; }
+    let mark = ST.with(|c| {
+        let Ok(s) = c.try_borrow() else { return ntfs_marks::NONE };
+        s.rows.get(i).filter(|r| !r.hdr).map_or(ntfs_marks::NONE, |r| r.ntfs)
+    });
+    ntfs_marks::ink(mark, winrust_common::style::style().light())
+}
+
 /// The dominant colour of `r`'s painted label area. A grid strictly inside `r` (which is already inset from
 /// `LVIR_LABEL`) stays within the selection fill, and the majority keeps glyphs or stray edge pixels from
 /// hijacking the wash colour, whatever the theme picked for selected text.
@@ -273,7 +286,7 @@ pub(crate) unsafe fn fade_cut_labels(list: HWND, dc: HDC, clip: RECT, items: &[u
 
 /// Custom-draw handler for the ungrouped icon/thumbnail/list view: ignores layout/measurement notifications and
 /// active transitions, collects genuinely painted items, and paints overlays once on completed surface POSTPAINT.
-pub(crate) unsafe fn icon_list_draw(cd: &NMLVCUSTOMDRAW) -> LRESULT {
+pub(crate) unsafe fn icon_list_draw(cd: &mut NMLVCUSTOMDRAW) -> LRESULT {
     let list = cd.nmcd.hdr.hwndFrom;
     if in_layout(list) { return CDRF_DODEFAULT as isize; }
     match cd.nmcd.dwDrawStage {
@@ -286,6 +299,8 @@ pub(crate) unsafe fn icon_list_draw(cd: &NMLVCUSTOMDRAW) -> LRESULT {
             if cd.dwItemType == LVCDI_ITEM {
                 record_painted_item(list, cd.nmcd.hdc, cd.nmcd.dwItemSpec);
                 opaque_selected_backing(list, cd);
+                // compressed and encrypted names take Explorer's colours in the icon views too
+                if let Some(ink) = ntfs_row_ink(list, cd.nmcd.dwItemSpec) { cd.clrText = ink; }
             }
             CDRF_DODEFAULT as isize
         }

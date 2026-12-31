@@ -126,7 +126,7 @@ pub(crate) fn card_bg(sel: bool, hot: bool, focus: bool) -> u32 {
 /// The details rows, painted by hand (NM_CUSTOMDRAW of the list): a rounded accent pill with a marker for the selection,
 /// a soft one under the pointer, the name bright and the rest dimmed. The thumbnail view keeps the list's own drawing.
 pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
-    let cd = &*(lp as *const NMLVCUSTOMDRAW);
+    let cd = &mut *(lp as *mut NMLVCUSTOMDRAW);
     let list = cd.nmcd.hdr.hwndFrom;
     if overlays::in_layout(list) { return CDRF_DODEFAULT as isize; }
     let (drives, thumbs, grouped_icons) = ST.with(|c| c.try_borrow().map_or((false, true, false), |s| (this_pc(&s.dir) && !searching(), s.thumbs, s.grouped_icons && s.glist == list)));

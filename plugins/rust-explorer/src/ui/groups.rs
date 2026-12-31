@@ -258,7 +258,7 @@ unsafe fn draw_bounded_label(list: HWND, cd: &NMLVCUSTOMDRAW) {
     // The draw flags can still say selected after Ctrl+Space leaves only keyboard focus.
     let selected = SendMessageW(list, LVM_GETITEMSTATE, i, LVIS_SELECTED as isize) as u32 & LVIS_SELECTED != 0;
     fill_rect_solid(dc, &label, card_bg(selected, false, GetFocus() == list));
-    SetTextColor(dc, pal().text);
+    SetTextColor(dc, overlays::ntfs_row_ink(list, i).unwrap_or_else(|| pal().text));
     SetBkMode(dc, TRANSPARENT as i32);
     DrawTextW(dc, name.as_ptr(), len as i32, &mut label, DT_NOPREFIX | DT_CENTER | DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS);
     RestoreDC(dc, saved);
@@ -268,7 +268,7 @@ unsafe fn draw_bounded_label(list: HWND, cd: &NMLVCUSTOMDRAW) {
 /// or empty rects) and active view transitions, records actually painted items during `CDDS_ITEMPREPAINT`, and draws
 /// full-width custom headings + visible overlays once on the completed `CDDS_POSTPAINT`.
 pub(crate) unsafe fn grouped_icons_draw(lp: LPARAM) -> LRESULT {
-    let cd = &*(lp as *const NMLVCUSTOMDRAW);
+    let cd = &mut *(lp as *mut NMLVCUSTOMDRAW);
     let list = cd.nmcd.hdr.hwndFrom;
     if overlays::in_layout(list) { return CDRF_DODEFAULT as isize; }
     match cd.nmcd.dwDrawStage {
@@ -280,6 +280,8 @@ pub(crate) unsafe fn grouped_icons_draw(lp: LPARAM) -> LRESULT {
         CDDS_ITEMPREPAINT => {
             if cd.dwItemType == overlays::LVCDI_ITEM {
                 overlays::record_painted_item(list, cd.nmcd.hdc, cd.nmcd.dwItemSpec);
+                // compressed and encrypted names take Explorer's colours in the icon views too
+                if let Some(ink) = overlays::ntfs_row_ink(list, cd.nmcd.dwItemSpec) { cd.clrText = ink; }
                 if cd.nmcd.uItemState & CDIS_FOCUS != 0 && SendMessageW(list, LVM_GETVIEW, 0, 0) as u32 == LV_VIEW_ICON {
                     // A focused label can grow past the next heading. Limit both the backing and the native
                     // paint to this group, keeping the usual wrapped text and the full item name (#4359).
