@@ -29,7 +29,7 @@
   <a href="CODE_SIGNING.md">Code-Signier-Richtlinie</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <b>Deutsch</b></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <b>Deutsch</b> · <a href="README.lo.md">ພາສາລາວ</a></p>
 
 <p align="center"><img src="docs/screenshots/taskbar.webp" alt="WinRust-Desktop im Stil Normal: Rust Explorer und Einstellungen über einem blau-orangen Hintergrundbild, unten die Leiste mit App-Symbolen, CPU und Speicher" width="100%"></p>
 
@@ -112,7 +112,7 @@ Wenn die UAC-Abfrage nach dem Passwort **eines anderen Administrators** fragt, l
 
 **Manuelles Update:** Laden Sie die neue `WinRust.exe` von der Releases-Seite herunter, führen Sie sie als Administrator aus und drücken Sie auf der ersten Seite **Aktualisieren…** (erscheint, wenn sich mindestens eine installierte Komponente vom Installationsprogramm unterscheidet): Abweichende Komponenten sind angehakt, wählen Sie ab, was bleiben soll, und drücken Sie **Aktualisieren**. Ihre Einstellungen und die gespeicherten ursprünglichen Windows-Werte bleiben erhalten.
 
-Das Installationsprogramm ist auf Englisch. In seiner Ecke gibt es ein Sprach-Auswahlmenü – English, Русский, 日本語, Português (Brasil), 简体中文, Čeština, Español, Deutsch, Français, Türkçe, 繁體中文（台灣）, 한국어, Українська, العربية, Polski (ein Text ohne Übersetzung erscheint auf Englisch); dieselbe Liste steckt hinter dem Zahnrad der Leiste (**Leisteneinstellungen → Sprache**), und rust-settings hat sie auf der Seite Personalisierung (**Sprache der Oberfläche**). Die Wahl wird in `%ProgramData%\WinRust\lang.txt` gespeichert (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`, `ar`, `pl`); jedes laufende WinRust-Programm wechselt innerhalb einer Sekunde, ohne Neustart (ein Fenster, das manche Texte beim Öffnen erzeugt, etwa Menüs oder Spaltenköpfe, zeigt sie beim nächsten Öffnen in der neuen Sprache).
+Das Installationsprogramm ist auf Englisch. In seiner Ecke gibt es ein Sprach-Auswahlmenü – English, Русский, 日本語, Português (Brasil), 简体中文, Čeština, Español, Deutsch, Français, Türkçe, 繁體中文（台灣）, 한국어, Українська, العربية, Polski, ພາສາລາວ (ein Text ohne Übersetzung erscheint auf Englisch); dieselbe Liste steckt hinter dem Zahnrad der Leiste (**Leisteneinstellungen → Sprache**), und rust-settings hat sie auf der Seite Personalisierung (**Sprache der Oberfläche**). Die Wahl wird in `%ProgramData%\WinRust\lang.txt` gespeichert (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`, `ar`, `pl`, `lo`); jedes laufende WinRust-Programm wechselt innerhalb einer Sekunde, ohne Neustart (ein Fenster, das manche Texte beim Öffnen erzeugt, etwa Menüs oder Spaltenköpfe, zeigt sie beim nächsten Öffnen in der neuen Sprache).
 
 </details>
 
