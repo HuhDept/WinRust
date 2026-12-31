@@ -261,6 +261,10 @@ pub(super) unsafe fn wifi_menu(hwnd: HWND, x: i32, y: i32) {
         let (on, off, forget) = (wide(tr!("rust_settings.connect")), wide(tr!("rust_settings.disconnect")), wide(tr!("rust_settings.forget_network")));
         let m = CreatePopupMenu();
         AppendMenuW(m, MF_STRING, 1, if n.connected { off.as_ptr() } else { on.as_ptr() });
+        let auto = wifi::auto_connect(&profile, &n.iface);
+        if let Some(on) = auto {
+            AppendMenuW(m, MF_STRING | if on { MF_CHECKED } else { 0 }, 3, wide(tr!("rust_settings.connect_automatically")).as_ptr());
+        }
         AppendMenuW(m, MF_STRING, 2, forget.as_ptr());
         let mut pt = POINT { x, y };
         ClientToScreen(hwnd, &mut pt);
@@ -271,6 +275,7 @@ pub(super) unsafe fn wifi_menu(hwnd: HWND, x: i32, y: i32) {
             1 if n.connected => { winrust_common::portal::clear(); let _ = wifi::disconnect(&n.iface); }
             1 => wifi_click(hwnd, n),
             2 => { winrust_common::portal::clear(); let _ = wifi::forget(&profile); }
+            3 => if let Err(e) = wifi::set_auto_connect(&profile, &n.iface, auto != Some(true)) { note(e); },
             _ => return,
         }
         SetTimer(hwnd, 2, 1500, None);

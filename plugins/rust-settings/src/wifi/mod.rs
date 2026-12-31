@@ -15,7 +15,7 @@ use windows_sys::{
 /// For `wlan_notification_acm_connection_complete` lParam is a `Box<(u32 reason, String profile)>` the window takes back.
 mod profile;
 mod watch;
-pub use profile::{add_and_connect, add_eap_and_connect, saved};
+pub use profile::{add_and_connect, add_eap_and_connect, auto_connect, saved, set_auto_connect};
 pub use watch::watch;
 
 pub const WM_WIFI: u32 = 0x8000 + 1; // WM_APP + 1
@@ -292,6 +292,22 @@ mod tests {
 
     fn n(s: &str, q: u32, c: bool, p: Option<&str>) -> Net {
         Net { ssid: s.into(), raw: s.as_bytes().to_vec(), quality: q, connected: c, profile: p.map(Into::into), sec: Some(Sec::Wpa2 { tkip: false }), eap: None, iface: unsafe { std::mem::zeroed() } }
+    }
+
+    #[test]
+    fn only_the_connection_mode_of_a_profile_changes() {
+        use super::profile::{is_auto, with_auto};
+        let xml = profile_xml("<connectionMode>auto</connectionMode>", b"n", Sec::Wpa2 { tkip: false }, "p<a&ss word", "passPhrase", false);
+        assert_eq!(is_auto(&xml), Some(true));
+        let manual = with_auto(&xml, false).unwrap();
+        assert_eq!(is_auto(&manual), Some(false));
+        assert_eq!(manual, xml.replace("<connectionMode>auto<", "<connectionMode>manual<"));
+        assert_eq!(with_auto(&manual, true).as_deref(), Some(xml.as_str()));
+        // switching to a better network is only for profiles that connect by themselves
+        let switching = xml.replace("</connectionMode>", "</connectionMode><autoSwitch>true</autoSwitch>");
+        assert_eq!(with_auto(&switching, false).as_deref(), Some(manual.replace("</connectionMode>", "</connectionMode><autoSwitch>false</autoSwitch>").as_str()));
+        assert_eq!(is_auto(&xml.replace("<connectionMode>auto</connectionMode>", "")), Some(true)); // Windows' default
+        assert_eq!((is_auto("<WLANProfile/>"), with_auto("<WLANProfile/>", true)), (None, None));
     }
 
     #[test]

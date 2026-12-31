@@ -411,6 +411,7 @@
 "rust_settings.more_sound_settings" = "Mais configurações de som…"
 "rust_settings.classic_sound_panel_device_properties_fo" = "Painel clássico de Som: propriedades, formatos e aprimoramentos"
 "rust_settings.windows_sound_settings" = "Configurações de som do Windows…"
+"rust_settings.connect_automatically" = "Conectar automaticamente"
 "rust_settings.system_sound_page_spatial_sound_troubles" = "Página de Som do sistema: áudio espacial, solução de problemas e mixer"
 "rust_settings.power" = "Energia"
 "rust_settings.battery" = "Bateria"

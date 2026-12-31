@@ -402,6 +402,7 @@
 "rust_settings.more_sound_settings" = "المزيد من إعدادات الصوت…"
 "rust_settings.classic_sound_panel_device_properties_fo" = "لوحة الصوت الكلاسيكية: خصائص الأجهزة والتنسيقات والتحسينات"
 "rust_settings.windows_sound_settings" = "إعدادات الصوت في Windows…"
+"rust_settings.connect_automatically" = "الاتصال تلقائيًا"
 "rust_settings.system_sound_page_spatial_sound_troubles" = "صفحة صوت النظام: الصوت المكاني واستكشاف الأخطاء والمازج"
 "rust_settings.power" = "الطاقة"
 "rust_settings.battery" = "البطارية"
