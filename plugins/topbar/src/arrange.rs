@@ -86,10 +86,10 @@ unsafe extern "system" fn keep(w: HWND, lp: isize) -> i32 {
 /// height further down and right, so each title bar stays visible; the offset shrinks when there are too many
 /// windows to keep the last one's frame at least a quarter of the work area.
 pub(crate) fn cascade_rect(work: [i32; 4], i: i32, n: i32, dx: i32, dy: i32) -> [i32; 2] {
-    let w = work[2] - work[0];
+    let (w, h) = (work[2] - work[0], work[3] - work[1]);
     let steps = (n - 1).max(1);
     // one step for both axes: the cascade stays a diagonal, x and y shrink together
-    let step = dx.max(0).min(dy.max(0)).min(w.max(1) / 2 / steps);
+    let step = dx.max(0).min(dy.max(0)).min(w.max(1) / 2 / steps).min((h - dy).max(0) / steps);
     [work[0] + i * step, work[1] + i * step]
 }
 
@@ -204,6 +204,10 @@ mod tests {
         // 65 windows of 1920: the offset shrinks to 15 so the last title bar still shows
         assert_eq!(cascade_rect(W, 64, 65, 30, 30), [960, 960]);
         assert_eq!(cascade_rect(W, 64, 65, 30, 30)[0], (W[2] / 2 / 64).min(30) * 64);
+        // wide and low: the last title bar is above the bottom edge
+        for (work, n) in [([0, 0, 2560, 1040], 40), ([0, 0, 1920, 440], 18)] {
+            assert!(cascade_rect(work, n - 1, n, 30, 30)[1] + 30 <= work[3], "{work:?}");
+        }
     }
 
     #[test]
