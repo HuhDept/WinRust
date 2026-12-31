@@ -44,6 +44,7 @@ mod glass;
 mod hotspot;
 mod menu;
 mod mini;
+mod native;
 mod net;
 mod netdata;
 mod overview;

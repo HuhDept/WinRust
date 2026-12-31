@@ -44,7 +44,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
             let r = RECT { left: cl, top: y, right: cr, bottom: y + p(row_height(row)) };
             let inner = RECT { left: r.left + p(18), right: r.right - p(18), ..r };
             if let Row::Header(s) = row {
-                ink.bold(14.5, s, RECT { top: r.top + p(HEAD_GAP + 4), ..inner }, t.fg, DT_LEFT);
+                ink.bold(14.0, s, RECT { top: r.top + p(HEAD_GAP + 4), ..inner }, t.fg, DT_LEFT);
                 continue;
             }
             let first = i == 0 || heads[i - 1];
@@ -72,7 +72,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                 }
                 Row::Detail(d) => paint_detail(ink, mem, a, &t, d, r, inner, &p),
                 Row::Optional(_, title, on) => {
-                    ink.body(14.5, title, RECT { right: inner.right - p(60), ..inner }, t.fg, DT_LEFT);
+                    ink.body(14.0, title, RECT { right: inner.right - p(60), ..inner }, t.fg, DT_LEFT);
                     switch(i, inner, r, Some(*on));
                 }
                 Row::Toggle { label, .. } => {
@@ -92,8 +92,8 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                 Row::Info(label, value) => {
                     // the label keeps what it needs (up to half the row), the value gets the rest
                     let lw = text_width(mem, body, label).min((inner.right - inner.left) / 2);
-                    ink.body(14.5, label, RECT { right: inner.left + lw, ..inner }, t.fg, DT_LEFT);
-                    ink.body(14.5, value, RECT { left: inner.left + lw + p(16), ..inner }, t.dim, DT_RIGHT);
+                    ink.body(14.0, label, RECT { right: inner.left + lw, ..inner }, t.fg, DT_LEFT);
+                    ink.body(14.0, value, RECT { left: inner.left + lw + p(16), ..inner }, t.dim, DT_RIGHT);
                 }
                 Row::State(label, value, tone) => {
                     let (color, check) = match tone {
@@ -108,7 +108,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                         None => inner.left + text_width(mem, body, label).min((inner.right - inner.left) / 2),
                     };
                     row_label(ink, label, hint, r, RECT { right: lr, ..inner }, t.fg, t.dim, &p);
-                    ink.body(14.5, value, RECT { left: lr + p(16), right: vr, ..inner }, color, DT_RIGHT);
+                    ink.body(14.0, value, RECT { left: lr + p(16), right: vr, ..inner }, color, DT_RIGHT);
                     if check {
                         ink.icon(13.0, "\u{E73E}", inner, color, DT_RIGHT);
                     }
@@ -117,8 +117,8 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     let pct_s = format!("{pct}%");
                     let pw = text_width(mem, body, &pct_s);
                     let top_r = RECT { top: r.top + p(6), bottom: r.top + p(28), ..inner };
-                    ink.body(14.5, label, RECT { right: top_r.right - pw - p(12), ..top_r }, t.fg, DT_LEFT);
-                    ink.body(14.5, &pct_s, top_r, t.accent, DT_RIGHT);
+                    ink.body(14.0, label, RECT { right: top_r.right - pw - p(12), ..top_r }, t.fg, DT_LEFT);
+                    ink.body(14.0, &pct_s, top_r, t.accent, DT_RIGHT);
                     let bar = RECT { left: inner.left, top: r.bottom - p(14), right: inner.right, bottom: r.bottom - p(8) };
                     let w = (bar.right - bar.left) * i32::from((*pct).min(100)) / 100;
                     glass::with_canvas(mem, |g| {
@@ -146,7 +146,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                         glass::with_canvas(mem, |g| glass::field(g, f, &t, rd(16), if open { 1.0 } else { 0.0 }));
                     }
                     let vr = RECT { left: inner.right - (inner.right - inner.left) * 3 / 5 + p(12), right: vr.right - if list { p(4) } else { 0 }, ..vr };
-                    ink.body(14.5, &value, vr, if open { t.accent } else if list { t.fg } else { t.dim }, DT_RIGHT);
+                    ink.body(14.0, &value, vr, if open { t.accent } else if list { t.fg } else { t.dim }, DT_RIGHT);
                     if chev {
                         // a list opens (chevron down, up while open); other rows act on a click
                         let g = if !list { "\u{E76C}" } else if open { "\u{E70E}" } else { "\u{E70D}" };
@@ -189,7 +189,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                         shape(mem, RECT { left: x, top: by - h, right: x + bw, bottom: by }, c, rd(2));
                     }
                     let tl = inner.left + p(34);
-                    ink.body(14.5, &nw.ssid, RECT { left: tl, top: r.top + p(7), right: inner.right - p(52), bottom: r.top + p(29) }, t.fg, DT_LEFT);
+                    ink.body(14.0, &nw.ssid, RECT { left: tl, top: r.top + p(7), right: inner.right - p(52), bottom: r.top + p(29) }, t.fg, DT_LEFT);
                     let sub = if busy { tr!("rust_settings.connecting").into() } else { note.clone() };
                     ink.body(12.0, &sub, RECT { left: tl, top: r.top + p(27), right: inner.right - p(52), bottom: r.bottom - p(7) }, if busy { t.accent } else if nw.connected { connected } else { t.dim }, DT_LEFT);
                     if nw.connected {
@@ -279,7 +279,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                         DrawIconEx(mem, lab.left, (r.top + r.bottom - sz) / 2, program_icon(icon, sz), sz, sz, 0, null_mut(), DI_NORMAL);
                         lab.left += sz + p(12);
                     }
-                    ink.body(14.5, label, lab, t.fg, DT_LEFT);
+                    ink.body(14.0, label, lab, t.fg, DT_LEFT);
                     let (v, measured) = match value(i, row) {
                         Some(Value::Kelvin(Some(k))) => (Some(winrust_common::night_light::fraction(k)), format!("{k} K")),
                         Some(Value::Level(v)) => (v, percent_text(v)),
@@ -287,7 +287,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     };
                     let colors = if matches!(dial, Dial::Bright) { glass::blue(&t) } else { glass::sound(&t) };
                     glass::with_canvas(mem, |g| glass::slider(g, l, rt, (r.top + r.bottom) / 2, v, colors, &t, a.dpi));
-                    ink.body(if matches!(dial, Dial::Night) { 13.0 } else { 14.5 }, &measured, RECT { left: l - p(64), right: l - p(16), ..inner }, t.dim, DT_RIGHT);
+                    ink.body(if matches!(dial, Dial::Night) { 13.0 } else { 14.0 }, &measured, RECT { left: l - p(64), right: l - p(16), ..inner }, t.dim, DT_RIGHT);
                 }
             }
         }

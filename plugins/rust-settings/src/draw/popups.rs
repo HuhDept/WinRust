@@ -102,7 +102,7 @@ pub(super) unsafe fn paint_pick(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32) 
                     shape(mem, ir, tone(t.hover), rd(8) * 2);
                 }
                 let sel = pk.cur == Some(idx);
-                ink.body(14.5, &pk.items[idx], RECT { left: ir.left + p(12), right: ir.right - p(36), ..ir }, tone(if sel { t.accent } else { t.fg }), DT_LEFT);
+                ink.body(14.0, &pk.items[idx], RECT { left: ir.left + p(12), right: ir.right - p(36), ..ir }, tone(if sel { t.accent } else { t.fg }), DT_LEFT);
                 if sel {
                     ink.icon(13.0, "\u{E73E}", RECT { right: ir.right - p(12), ..ir }, tone(t.accent), DT_RIGHT);
                 }

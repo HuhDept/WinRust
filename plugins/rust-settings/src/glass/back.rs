@@ -78,6 +78,7 @@ pub(crate) fn use_aurora(style: Style, aurora_on: bool) -> bool {
 }
 
 /// Solid backdrop colour when Aurora is off: the user's custom background swatch if set, else the active style's base.
+#[cfg(test)]
 pub(crate) fn solid_base_color(style_bg: u32, custom_bg: Option<u32>) -> u32 {
     custom_bg.filter(|&c| c != u32::MAX).unwrap_or(style_bg)
 }

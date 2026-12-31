@@ -245,7 +245,7 @@ unsafe fn paint_header(mem: HDC, a: &App, t: &Theme, cw: i32, app_search: bool, 
     unsafe {
         if show_back(a) {
             let (b, lit) = (back_rect(cw, a.dpi), fx::FX.with_borrow_mut(|f| f.back()));
-            glass::with_canvas(mem, |g| glass::field(g, b, t, rd(36), lit));
+            glass::with_canvas(mem, |g| glass::field(g, b, t, rd(8), lit));
             ink.icon(13.0, "\u{E72B}", b, t.fg, DT_CENTER);
             l = b.right + p(12);
         }
@@ -280,9 +280,10 @@ unsafe fn paint_header(mem: HDC, a: &App, t: &Theme, cw: i32, app_search: bool, 
                 right = right.min(art.left - p(12));
             }
         }
-        // the title ends before the caption buttons, the line under it runs below them
-        ink.bold(25.0, &name, RECT { left: l, top: p(18), right: right.min(chrome::title_right(cw, a.dpi)), bottom: p(56) }, t.fg, DT_LEFT);
-        ink.body(13.5, &sub, RECT { left: l, top: p(56), right, bottom: p(78) }, t.dim, DT_LEFT);
+        // Windows 11 Settings title role: Segoe UI Variable Display 28 px Semibold, with a 12 px secondary subtitle;
+        // the title ends before the caption buttons, the line under it runs below them.
+        ink.bold(28.0, &name, RECT { left: l, top: p(14), right: right.min(chrome::title_right(cw, a.dpi)), bottom: p(58) }, t.fg, DT_LEFT);
+        ink.body(12.5, &sub, RECT { left: l, top: p(58), right, bottom: p(80) }, t.dim, DT_LEFT);
     }
 }
 

@@ -6,7 +6,9 @@ use windows_sys::Win32::Graphics::GdiPlus::*;
 use winrust_common::style::{self, Style};
 
 mod back;
-pub(super) use back::{aurora_enabled, backdrop, dib, fade, reload_aurora, set_aurora_enabled, solid_base_color, use_aurora, write_backdrop_pixels};
+pub(super) use back::{aurora_enabled, backdrop, dib, fade, reload_aurora, set_aurora_enabled, write_backdrop_pixels};
+#[cfg(test)]
+pub(super) use back::{solid_base_color, use_aurora};
 
 const WHITE: u32 = 0xFF_FFFF;
 
@@ -115,7 +117,8 @@ pub(super) unsafe fn outline(g: *mut GpGraphics, r: RECT, color: u32, a: f32, wi
     }
 }
 
-/// A card on the picture. Glass: a white film, denser at the top, with a hairline edge; other styles get their own surface.
+/// A card on the picture. Windows 11: a flat Fluent surface (#2B2B2B dark / white light) with a hairline edge and a
+/// small corner. Glass: a white film, denser at the top, with a hairline edge.
 pub(super) unsafe fn card(g: *mut GpGraphics, r: RECT, t: &Theme, d: i32) {
     unsafe {
         if t.themed {
@@ -123,6 +126,7 @@ pub(super) unsafe fn card(g: *mut GpGraphics, r: RECT, t: &Theme, d: i32) {
             fill_rounded_on(g, r, t.card, 0.18, d);
             outline(g, r, t.fg, 0.10, 1.0, d);
         } else if !t.glass {
+            let d = native::card_d(d);
             fill_rounded_on(g, r, t.card, 1.0, d);
             outline(g, r, t.sep, 1.0, 1.0, d);
         } else if t.light {
@@ -136,6 +140,7 @@ pub(super) unsafe fn card(g: *mut GpGraphics, r: RECT, t: &Theme, d: i32) {
 }
 
 /// A field, a button or a tile inside a card; `lit` 0..1 brightens it under the pointer.
+/// Windows 11: a 4 DIP corner, a fill slightly lifted off the card and a quiet 1 px stroke that strengthens on hover.
 pub(super) unsafe fn field(g: *mut GpGraphics, r: RECT, t: &Theme, d: i32, lit: f32) {
     unsafe {
         if t.themed {
@@ -143,18 +148,28 @@ pub(super) unsafe fn field(g: *mut GpGraphics, r: RECT, t: &Theme, d: i32, lit: 
             fill_rounded_on(g, r, t.accent, 0.13 * lit, d);
             return outline(g, r, t.fg, 0.14 + 0.13 * lit, 1.0, d);
         }
+        if !t.glass {
+            let d = native::field_d(d);
+            let fill = mix(t.card, t.fg, if t.light { 0.035 + 0.04 * lit } else { 0.065 + 0.05 * lit });
+            fill_rounded_on(g, r, fill, 1.0, d);
+            return outline(g, r, t.fg, 0.10 + 0.08 * lit, 1.0, d);
+        }
         fill_rounded_on(g, r, t.fg, if t.light { 0.045 } else { 0.085 } + 0.06 * lit, d);
         outline(g, r, t.fg, 0.12 + 0.14 * lit, 1.0, d);
     }
 }
 
-/// The chosen thing (a page in the sidebar, a segment, a status that is fine): a tinted film with a glowing edge.
+/// The chosen thing (a segment, a refresh-rate cell, a highlighted card): Windows 11 uses a flat selected pill in the
+/// theme's hover surface, without the glow of the glass styles.
 pub(super) unsafe fn chosen(g: *mut GpGraphics, r: RECT, t: &Theme, d: i32) {
     let glow = if t.light { t.accent } else { mix(t.accent, WHITE, 0.35) };
     unsafe {
         if t.themed {
             fill_rounded_on(g, r, t.accent, 0.15, d);
             return outline(g, r, t.accent, 0.55, 1.0, d);
+        }
+        if !t.glass {
+            return fill_rounded_on(g, r, t.hover, 1.0, native::field_d(d));
         }
         if !t.square {
             // the edge glows outwards
@@ -183,8 +198,24 @@ pub(super) unsafe fn menu_edge(g:*mut GpGraphics, r:RECT, t:&Theme, d:i32, dpi:i
 }
 
 /// A slider from `l` to `r` (device px) at height `cy`, filled to `v` in the two colours; without a value only its track.
+/// Windows 11: a 4 DIP track (accent left, grey right) and a round accent thumb with a contrast dot in the middle.
 pub(super) unsafe fn slider(g: *mut GpGraphics, l: i32, r: i32, cy: i32, v: Option<f32>, colors: (u32, u32), t: &Theme, dpi: i32) {
     let p = |v: i32| v * dpi / 96;
+    if !t.themed && !t.glass {
+        let rd = |v: i32| if t.square { 0 } else { v };
+        let (h, th) = (p(4), p(10));
+        let bar = RECT { left: l, top: cy - h / 2, right: r, bottom: cy - h / 2 + h };
+        unsafe {
+            fill_rounded_on(g, bar, t.off, 1.0, rd(h));
+            let Some(v) = v else { return };
+            let x = l + ((r - l) as f32 * v.clamp(0.0, 1.0)) as i32;
+            fill_rounded_on(g, RECT { right: x, ..bar }, t.accent, 1.0, rd(h));
+            let disc = |rad: i32, color: u32| fill_rounded_on(g, RECT { left: x - rad, top: cy - rad, right: x + rad, bottom: cy + rad }, color, 1.0, rd(rad * 2));
+            disc(th, t.accent);
+            disc(p(4), t.bg);
+        }
+        return;
+    }
     let (h, rd) = (p(6), |v: i32| if t.square { 0 } else { v });
     let bar = RECT { left: l, top: cy - h / 2, right: r, bottom: cy - h / 2 + h };
     unsafe {
@@ -205,8 +236,30 @@ pub(super) unsafe fn slider(g: *mut GpGraphics, l: i32, r: i32, cy: i32, v: Opti
 }
 
 /// A switch that ends at `right`; `at` 0 (off) .. 1 (on), None: disabled. `warm`: the night light's amber knob.
+/// Windows 11 ToggleSwitch: a 40 × 20 track with a 12 px knob — off is an outline track with a grey knob, on is filled
+/// with the accent and the knob takes the contrast colour (dark on the light dark-mode accent, white on the light one).
 pub(super) unsafe fn switch(g: *mut GpGraphics, right: i32, cy: i32, at: Option<f32>, t: &Theme, dpi: i32, warm: bool) {
     let p = |v: i32| v * dpi / 96;
+    if !t.themed && !t.glass {
+        let (w, h, k) = (p(40), p(20), p(12));
+        let rd = |v: i32| if t.square { 0 } else { v };
+        let r = RECT { left: right - w, top: cy - h / 2, right, bottom: cy - h / 2 + h };
+        unsafe {
+            let Some(at) = at else {
+                outline(g, r, t.fg, 0.30, 1.0, rd(h));
+                let x = r.left + p(4);
+                return fill_rounded_on(g, RECT { left: x, top: cy - k / 2, right: x + k, bottom: cy + k / 2 }, t.fg, 0.30, rd(k));
+            };
+            let at = at.clamp(0.0, 1.0);
+            let x = r.left + p(4) + ((w - h) as f32 * at) as i32;
+            if at > 0.0 {
+                fill_rounded_on(g, r, t.accent, at, rd(h));
+            }
+            outline(g, r, mix(t.dim, t.accent, at), 1.0, 1.0, rd(h));
+            fill_rounded_on(g, RECT { left: x, top: cy - k / 2, right: x + k, bottom: cy + k / 2 }, mix(t.dim, t.on_accent, at), 1.0, rd(k));
+        }
+        return;
+    }
     let (w, h, rd) = (p(42), p(24), |v: i32| if t.square { 0 } else { v });
     let r = RECT { left: right - w, top: cy - h / 2, right, bottom: cy - h / 2 + h };
     unsafe {
