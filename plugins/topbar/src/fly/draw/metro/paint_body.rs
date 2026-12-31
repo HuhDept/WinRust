@@ -27,7 +27,7 @@ pub(super) unsafe fn paint_tiles_body(
     if count == 0 {
         let m = side_margin(w);
         SelectObject(dc, f_txt);
-        text(dc, t!("Здесь пока пусто", "Nothing here yet", ar: "لا شيء هنا بعد", ja: "まだ何もありません", pt: "Nada aqui ainda", zh: "这里还什么都没有", cs: "Zatím tu nic není", es: "Todavía no hay nada aquí", de: "Hier ist noch nichts", fr: "Rien ici pour l’instant", tr: "Burada henüz bir şey yok", tw: "這裡目前沒有任何項目", ko: "아직 아무것도 없습니다", uk: "Тут поки порожньо", pl: "Na razie nic tu nie ma"), r(m, vp_top + 12, w - m, vp_top + 48), mp.dim, DT_LEFT);
+        text(dc, tr!("topbar.nothing_here_yet_4"), r(m, vp_top + 12, w - m, vp_top + 48), mp.dim, DT_LEFT);
         return;
     }
     let (tiles, _) = layout_tiles(w, count, is_pin);
@@ -59,7 +59,7 @@ pub(super) unsafe fn paint_tiles_body(
                 crate::start_pins::StartItem::Group { name, apps: members } => {
                     draw_group_mini_icons(dc, rc, members, px);
                     let title = if name.trim().is_empty() {
-                        t!("Группа", "Group", ar: "مجموعة", ja: "グループ", pt: "Grupo", zh: "组", cs: "Skupina", es: "Grupo", de: "Gruppe", fr: "Groupe", tr: "Grup", tw: "群組", ko: "그룹", uk: "Група", pl: "Grupa")
+                        tr!("topbar.group_4")
                     } else {
                         name.as_str()
                     };
@@ -170,7 +170,7 @@ pub(super) unsafe fn paint_all_apps_body(
     if entries.is_empty() {
         let m = side_margin(w);
         SelectObject(dc, f_txt);
-        text(dc, t!("Приложения не найдены", "No apps found", ar: "لم يتم العثور على تطبيقات", ja: "アプリが見つかりません", pt: "Nenhum app encontrado", zh: "未找到应用", cs: "Nebyly nalezeny žádné aplikace", es: "No se encontraron aplicaciones", de: "Keine Apps gefunden", fr: "Aucune application trouvée", tr: "Uygulama bulunamadı", tw: "找不到應用程式", ko: "앱을 찾을 수 없습니다", uk: "Програми не знайдено", pl: "Nie znaleziono aplikacji"), r(m, vp_top + 12, w - m, vp_top + 48), mp.dim, DT_LEFT);
+        text(dc, tr!("topbar.no_apps_found_2"), r(m, vp_top + 12, w - m, vp_top + 48), mp.dim, DT_LEFT);
         return;
     }
     let (nodes, _) = layout_all_apps(w, entries, search_mode);

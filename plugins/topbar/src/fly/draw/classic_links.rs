@@ -1,4 +1,4 @@
-//! Shared localized labels (`t!()`) and crisp GDI+ vector icons for classic XP and Win7 Start menus.
+//! Shared localized labels (`tr!()`) and crisp GDI+ vector icons for classic XP and Win7 Start menus.
 
 use super::*;
 use windows_sys::Win32::Graphics::GdiPlus::{GdipDrawArc, GdipDrawEllipse, GdipDrawLine, GdipDrawRectangle};
@@ -6,28 +6,28 @@ use windows_sys::Win32::Graphics::GdiPlus::{GdipDrawArc, GdipDrawEllipse, GdipDr
 /// Localized label for a `START_LINKS` entry index across all supported languages.
 pub(crate) fn link_label(idx: usize) -> &'static str {
     match idx {
-        0 => t!("Проводник", "File Explorer", es: "Explorador de archivos", de: "Datei-Explorer", fr: "Explorateur de fichiers", ja: "エクスプローラー", pt: "Explorador de Arquivos", zh: "文件资源管理器", tw: "檔案總管", uk: "Провідник"),
-        1 => t!("Загрузки", "Downloads", es: "Descargas", de: "Downloads", fr: "Téléchargements", ja: "ダウンロード", pt: "Downloads", zh: "下载", tw: "下載", uk: "Завантаження"),
-        2 => t!("Документы", "Documents", es: "Documentos", de: "Dokumente", fr: "Documents", ja: "ドキュメント", pt: "Documentos", zh: "文档", tw: "文件", uk: "Документи"),
-        3 => t!("Изображения", "Pictures", es: "Imágenes", de: "Bilder", fr: "Images", ja: "ピクチャ", pt: "Imagens", zh: "图片", tw: "圖片", uk: "Зображення"),
-        4 => t!("Музыка", "Music", es: "Música", de: "Musik", fr: "Musique", ja: "ミュージック", pt: "Música", zh: "音乐", tw: "音樂", uk: "Музика"),
-        5 => t!("Видео", "Videos", es: "Videos", de: "Videos", fr: "Vidéos", ja: "ビデオ", pt: "Vídeos", zh: "视频", tw: "影片", uk: "Відео"),
-        6 => t!("Параметры", "Settings", es: "Configuración", de: "Einstellungen", fr: "Paramètres", ja: "設定", pt: "Configurações", zh: "设置", tw: "設定", uk: "Параметри"),
-        7 => t!("Microsoft Store", "Microsoft Store", es: "Microsoft Store", de: "Microsoft Store", fr: "Microsoft Store", ja: "Microsoft Store", pt: "Microsoft Store", zh: "Microsoft Store", tw: "Microsoft Store", uk: "Microsoft Store"),
-        8 => t!("Установленные приложения", "Installed apps", es: "Aplicaciones instaladas", de: "Installierte Apps", fr: "Applications installées", ja: "インストールされているアプリ", pt: "Aplicativos instalados", zh: "已安装的应用", tw: "已安裝的應用程式", uk: "Установлені програми"),
-        9 => t!("Терминал", "Terminal", es: "Terminal", de: "Terminal", fr: "Terminal", ja: "ターミナル", pt: "Terminal", zh: "终端", tw: "終端機", uk: "Термінал"),
-        10 => t!("Диспетчер задач", "Task Manager", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", tw: "工作管理員", uk: "Диспетчер завдань"),
-        11 => t!("Панель управления", "Control Panel", es: "Panel de control", de: "Systemsteuerung", fr: "Panneau de configuration", ja: "コントロール パネル", pt: "Painel de Controle", zh: "控制面板", tw: "控制台", uk: "Панель керування"),
-        12 => t!("Диспетчер устройств", "Device Manager", es: "Administrador de dispositivos", de: "Geräte-Manager", fr: "Gestionnaire de périphériques", ja: "デバイス マネージャー", pt: "Gerenciador de Dispositivos", zh: "设备管理器", tw: "裝置管理員", uk: "Диспетчер пристроїв"),
-        13 => t!("Сеть", "Network", es: "Red", de: "Netzwerk", fr: "Réseau", ja: "ネットワーク", pt: "Rede", zh: "网络", tw: "網路", uk: "Мережа"),
-        14 => t!("Электропитание", "Power options", es: "Opciones de energía", de: "Energieoptionen", fr: "Options d’alimentation", ja: "電源オプション", pt: "Opções de Energia", zh: "电源选项", tw: "電源選項", uk: "Електроживлення"),
-        15 => t!("Управление дисками", "Disk Management", es: "Administración de discos", de: "Datenträgerverwaltung", fr: "Gestion des disques", ja: "ディスクの管理", pt: "Gerenciamento de Disco", zh: "磁盘管理", tw: "磁碟管理", uk: "Керування дисками"),
-        16 => t!("Управление компьютером", "Computer Management", es: "Administración de equipos", de: "Computerverwaltung", fr: "Gestion de l’ordinateur", ja: "コンピューターの管理", pt: "Gerenciamento do Computador", zh: "计算机管理", tw: "電腦管理", uk: "Керування комп’ютером"),
-        17 => t!("Просмотр событий", "Event Viewer", es: "Visor de eventos", de: "Ereignisanzeige", fr: "Observateur d’événements", ja: "イベント ビューアー", pt: "Visualizador de Eventos", zh: "事件查看器", tw: "事件檢視器", uk: "Перегляд подій"),
-        18 => t!("О системе", "About this PC", es: "Acerca de este equipo", de: "Info zu diesem PC", fr: "À propos de ce PC", ja: "この PC について", pt: "Sobre este PC", zh: "关于本机", tw: "關於本機", uk: "Про систему"),
-        19 => t!("Центр мобильности", "Mobility Center", es: "Centro de movilidad", de: "Mobilitätscenter", fr: "Centre de mobilité", ja: "モビリティ センター", pt: "Central de Mobilidade", zh: "移动中心", tw: "行動中心", uk: "Центр мобільності"),
-        20 => t!("Выполнить", "Run", es: "Ejecutar", de: "Ausführen", fr: "Exécuter", ja: "ファイル名を指定して実行", pt: "Executar", zh: "运行", tw: "執行", uk: "Виконати"),
-        21 => t!("Корзина", "Recycle Bin", es: "Papelera de reciclaje", de: "Papierkorb", fr: "Corbeille", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", tw: "資源回收筒", uk: "Кошик"),
+        0 => tr!("topbar.file_explorer_2"),
+        1 => tr!("topbar.downloads"),
+        2 => tr!("topbar.documents"),
+        3 => tr!("topbar.pictures"),
+        4 => tr!("topbar.music"),
+        5 => tr!("topbar.videos"),
+        6 => tr!("topbar.settings_2"),
+        7 => tr!("topbar.microsoft_store"),
+        8 => tr!("topbar.installed_apps"),
+        9 => tr!("topbar.terminal"),
+        10 => tr!("topbar.task_manager"),
+        11 => tr!("topbar.control_panel"),
+        12 => tr!("topbar.device_manager_2"),
+        13 => tr!("topbar.network"),
+        14 => tr!("topbar.power_options"),
+        15 => tr!("topbar.disk_management_2"),
+        16 => tr!("topbar.computer_management"),
+        17 => tr!("topbar.event_viewer"),
+        18 => tr!("topbar.about_this_pc"),
+        19 => tr!("topbar.mobility_center"),
+        20 => tr!("topbar.run"),
+        21 => tr!("topbar.recycle_bin_2"),
         _ => i18n::style::START_LINKS.get(idx).map_or("", |e| e.2),
     }
 }

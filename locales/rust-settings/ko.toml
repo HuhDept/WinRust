@@ -695,3 +695,5 @@
 "rust_settings.look.overrides_keep_customizations" = "Keep customizations when switching themes"
 "rust_settings.look.overrides_keep_customizations_hint" = "Off by default: switching themes applies the new preset cleanly"
 "rust_settings.look.overrides_reset_to_preset" = "Reset to preset"
+"rust_settings.preset_custom" = "사용자 지정"
+"rust_settings.preset_from_preset" = "프리셋 기본값"

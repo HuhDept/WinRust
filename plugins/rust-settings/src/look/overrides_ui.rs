@@ -135,24 +135,24 @@ fn start_logo_name(v: StartLogoKind) -> &'static str {
 
 fn start_hot_corner_name(hot_corner: bool) -> &'static str {
     if hot_corner {
-        t!("Скрыта (горячий угол Win8)", "Hidden (Win8 hot corner)", es: "Oculto (esquina activa Win8)", de: "Ausgeblendet (Win8-Ecke)", fr: "Masqué (coin actif Win8)", zh: "隐藏（Win8 热角）", tw: "隱藏（Win8 熱角）", uk: "Прихована (гарячий кут Win8)")
+        tr!("rust_settings.hidden_win8_hot_corner")
     } else {
-        t!("Всегда видна", "Always visible", es: "Siempre visible", de: "Immer sichtbar", fr: "Toujours visible", zh: "始终显示", tw: "永遠顯示", uk: "Завжди видима")
+        tr!("rust_settings.always_visible")
     }
 }
 
 fn start_pill_text_name(show_text: bool) -> &'static str {
     if show_text {
-        t!("Значок и текст", "Icon & text", es: "Ícono y texto", de: "Symbol & Text", fr: "Icône et texte", zh: "图标和文字", tw: "圖示與文字", uk: "Значок і текст")
+        tr!("rust_settings.icon_text")
     } else {
-        t!("Только значок", "Icon only", es: "Solo ícono", de: "Nur Symbol", fr: "Icône seule", zh: "仅图标", tw: "僅圖示", uk: "Лише значок")
+        tr!("rust_settings.icon_only")
     }
 }
 
 fn taskbar_apps_name(v: TaskbarAppsStyle) -> &'static str {
     match v {
-        TaskbarAppsStyle::IconOnly => t!("Только значки", "Icons only", es: "Solo íconos", de: "Nur Symbole", fr: "Icônes seules", zh: "仅图标", tw: "僅圖示", uk: "Лише значки"),
-        TaskbarAppsStyle::WideTextButtons => t!("Широкие кнопки с текстом (XP)", "Wide text buttons (XP)", es: "Botones anchos con texto (XP)", de: "Breite Textschaltflächen (XP)", fr: "Boutons larges avec texte (XP)", zh: "宽文本按钮（XP）", tw: "寬文字按鈕（XP）", uk: "Широкі кнопки з текстом (XP)"),
+        TaskbarAppsStyle::IconOnly => tr!("rust_settings.icons_only"),
+        TaskbarAppsStyle::WideTextButtons => tr!("rust_settings.wide_text_buttons_xp"),
     }
 }
 
@@ -357,9 +357,9 @@ pub(crate) fn rows() -> Vec<Row> {
         Row::Cycle(tr!("rust_settings.look.overrides_tools_placement").into(), tools_value, Op::PresetOverride(ToolsPlacement)),
         Row::Cycle(tr!("rust_settings.look.overrides_start_menu_style").into(), start_value, Op::PresetOverride(StartMenu)),
         Row::Cycle(tr!("rust_settings.look.overrides_start_button").into(), start_logo_value, Op::PresetOverride(StartLogo)),
-        Row::Cycle(t!("Подпись кнопки «Пуск»", "Start button label", es: "Etiqueta en botón Inicio", de: "Start-Schaltflächen-Text", fr: "Libellé du bouton Démarrer", zh: "开始按钮标签", tw: "開始按鈕標籤", uk: "Підпис кнопки «Пуск»").into(), start_pill_text_value, Op::PresetOverride(StartPillText)),
-        Row::Cycle(t!("Видимость кнопки «Пуск»", "Start button visibility", es: "Visibilidad del botón Inicio", de: "Sichtbarkeit der Start-Schaltfläche", fr: "Visibilité du bouton Démarrer", zh: "开始按钮可见性", tw: "開始按鈕顯示方式", uk: "Видимість кнопки «Пуск»").into(), start_hot_corner_value, Op::PresetOverride(StartHotCorner)),
-        Row::Cycle(t!("Кнопки приложений на панели", "Taskbar app buttons", es: "Botones de apps en barra", de: "Taskleisten-App-Schaltflächen", fr: "Boutons d’applications", zh: "任务栏应用按钮", tw: "工作列應用程式按鈕", uk: "Кнопки програм на панелі").into(), taskbar_apps_value, Op::PresetOverride(TaskbarApps)),
+        Row::Cycle(tr!("rust_settings.start_button_label").into(), start_pill_text_value, Op::PresetOverride(StartPillText)),
+        Row::Cycle(tr!("rust_settings.start_button_visibility").into(), start_hot_corner_value, Op::PresetOverride(StartHotCorner)),
+        Row::Cycle(tr!("rust_settings.taskbar_app_buttons").into(), taskbar_apps_value, Op::PresetOverride(TaskbarApps)),
         Row::Cycle(tr!("rust_settings.look.overrides_taskbar_layout").into(), layout_value, Op::PresetOverride(BarLayout)),
         Row::Cycle(tr!("rust_settings.look.overrides_taskbar_surface").into(), surface_value, Op::PresetOverride(BarSurface)),
     ];

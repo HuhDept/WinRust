@@ -83,9 +83,9 @@ pub(crate) unsafe fn paint_start_win7(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: 
     if ap_hot { fill(dc, ap, mix(left_bg, p.accent, 0.22), sc(4)); }
     SelectObject(dc, f_txt);
     let ap_lbl = if WIN7_ALL_PROGRAMS.get() {
-        t!("◂ Назад", "◂ Back", es: "◂ Atrás", de: "◂ Zurück", fr: "◂ Retour", zh: "◂ 返回", tw: "◂ 返回", uk: "◂ Назад")
+        tr!("topbar.back")
     } else {
-        t!("Все программы ▸", "All Programs ▸", es: "Todos los programas ▸", de: "Alle Programme ▸", fr: "Tous les programmes ▸", zh: "所有程序 ▸", tw: "所有程式 ▸", uk: "Усі програми ▸")
+        tr!("topbar.all_programs_2")
     };
     text(dc, ap_lbl, RECT { left: ap.left + sc(10), top: ap.top, right: ap.right - sc(10), bottom: ap.bottom }, left_fg, DT_LEFT | DT_VCENTER);
 

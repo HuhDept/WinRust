@@ -90,24 +90,24 @@ fn start_logo_label(v: Option<StartLogoKind>) -> String {
 fn start_hot_corner_label(v: Option<bool>) -> String {
     match v {
         None => status_label(false).into(),
-        Some(false) => t!("Всегда видна", "Always visible", es: "Siempre visible", de: "Immer sichtbar", fr: "Toujours visible", zh: "始终显示", tw: "永遠顯示", uk: "Завжди видима").into(),
-        Some(true) => t!("Скрыта (горячий угол Win8)", "Hidden (Win8 hot corner)", es: "Oculto (esquina activa Win8)", de: "Ausgeblendet (Win8-Ecke)", fr: "Masqué (coin actif Win8)", zh: "隐藏（Win8 热角）", tw: "隱藏（Win8 熱角）", uk: "Прихована (гарячий кут Win8)").into(),
+        Some(false) => tr!("topbar.always_visible").into(),
+        Some(true) => tr!("topbar.hidden_win8_hot_corner").into(),
     }
 }
 
 fn start_pill_text_label(v: Option<bool>) -> String {
     match v {
         None => status_label(false).into(),
-        Some(true) => t!("Значок и текст", "Icon & text", es: "Ícono y texto", de: "Symbol & Text", fr: "Icône et texte", zh: "图标和文字", tw: "圖示與文字", uk: "Значок і текст").into(),
-        Some(false) => t!("Только значок", "Icon only", es: "Solo ícono", de: "Nur Symbol", fr: "Icône seule", zh: "仅图标", tw: "僅圖示", uk: "Лише значок").into(),
+        Some(true) => tr!("topbar.icon_text").into(),
+        Some(false) => tr!("topbar.icon_only").into(),
     }
 }
 
 fn taskbar_apps_label(v: Option<TaskbarAppsStyle>) -> String {
     match v {
         None => status_label(false).into(),
-        Some(TaskbarAppsStyle::IconOnly) => t!("Только значки", "Icons only", es: "Solo íconos", de: "Nur Symbole", fr: "Icônes seules", zh: "仅图标", tw: "僅圖示", uk: "Лише значки").into(),
-        Some(TaskbarAppsStyle::WideTextButtons) => t!("Широкие кнопки с текстом (XP)", "Wide text buttons (XP)", es: "Botones anchos con texto (XP)", de: "Breite Textschaltflächen (XP)", fr: "Boutons larges avec texte (XP)", zh: "宽文本按钮（XP）", tw: "寬文字按鈕（XP）", uk: "Широкі кнопки з текстом (XP)").into(),
+        Some(TaskbarAppsStyle::IconOnly) => tr!("topbar.icons_only").into(),
+        Some(TaskbarAppsStyle::WideTextButtons) => tr!("topbar.wide_text_buttons_xp").into(),
     }
 }
 
@@ -245,7 +245,7 @@ pub(super) unsafe fn rows() -> Vec<Row> {
             },
         ).hint(status_label(ov.start_logo.is_some())),
         choice(
-            t!("Подпись кнопки «Пуск»", "Start button label", es: "Etiqueta en botón Inicio", de: "Start-Schaltflächen-Text", fr: "Libellé du bouton Démarrer", zh: "开始按钮标签", tw: "開始按鈕標籤", uk: "Підпис кнопки «Пуск»"),
+            tr!("topbar.start_button_label"),
             &start_pill_text_opts,
             ov.start_pill_show_text,
             |v| {
@@ -256,7 +256,7 @@ pub(super) unsafe fn rows() -> Vec<Row> {
             },
         ).hint(status_label(ov.start_pill_show_text.is_some())),
         choice(
-            t!("Видимость кнопки «Пуск»", "Start button visibility", es: "Visibilidad del botón Inicio", de: "Sichtbarkeit der Start-Schaltfläche", fr: "Visibilité du bouton Démarrer", zh: "开始按钮可见性", tw: "開始按鈕顯示方式", uk: "Видимість кнопки «Пуск»"),
+            tr!("topbar.start_button_visibility"),
             &start_hot_corner_opts,
             ov.start_button_hot_corner,
             |v| {
@@ -267,7 +267,7 @@ pub(super) unsafe fn rows() -> Vec<Row> {
             },
         ).hint(status_label(ov.start_button_hot_corner.is_some())),
         choice(
-            t!("Кнопки приложений на панели", "Taskbar app buttons", es: "Botones de apps en barra", de: "Taskleisten-App-Schaltflächen", fr: "Boutons d’applications", zh: "任务栏应用按钮", tw: "工作列應用程式按鈕", uk: "Кнопки програм на панелі"),
+            tr!("topbar.taskbar_app_buttons"),
             &taskbar_apps_opts,
             ov.taskbar_apps_style,
             |v| {
