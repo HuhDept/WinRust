@@ -109,11 +109,11 @@ unsafe fn glyph(hdc: HDC, a: CharmAction, r: &(i32, i32, i32, i32), ink: u32) {
 /// The localized label under the glyph.
 unsafe fn label(hdc: HDC, a: CharmAction, r: &(i32, i32, i32, i32)) {
     let txt = match a {
-        CharmAction::Search => t!("Поиск", "Search", ja: "検索", pt: "Pesquisa", zh: "搜索", es: "Buscar", tw: "搜尋", uk: "Пошук", fr: "Rechercher", de: "Suchen", tr: "Ara", ar: "بحث", pl: "Szukaj"),
-        CharmAction::Share => t!("Общий доступ", "Share", ja: "共有", pt: "Compartilhar", zh: "共享", es: "Compartir", tw: "共用", uk: "Спільний доступ", fr: "Partager", de: "Freigeben", tr: "Paylaş", ar: "مشاركة", pl: "Udostępnij"),
-        CharmAction::Start => t!("Пуск", "Start", ja: "スタート", pt: "Iniciar", zh: "开始", es: "Inicio", tw: "開始", uk: "Пуск", fr: "Démarrer", de: "Start", tr: "Başlat", ar: "ابدأ", pl: "Start"),
-        CharmAction::Devices => t!("Устройства", "Devices", ja: "デバイス", pt: "Dispositivos", zh: "设备", es: "Dispositivos", tw: "裝置", uk: "Пристрої", fr: "Appareils", de: "Geräte", tr: "Aygıtlar", ar: "أجهزة", pl: "Urządzenia"),
-        CharmAction::Settings => t!("Параметры", "Settings", ja: "設定", pt: "Configurações", zh: "设置", es: "Configuración", tw: "設定", uk: "Параметри", fr: "Paramètres", de: "Einstellungen", tr: "Ayarlar", ar: "إعدادات", pl: "Ustawienia"),
+        CharmAction::Search => tr!("topbar.search_7"),
+        CharmAction::Share => tr!("topbar.share_2"),
+        CharmAction::Start => tr!("topbar.start_5"),
+        CharmAction::Devices => tr!("topbar.devices"),
+        CharmAction::Settings => tr!("topbar.settings_3"),
     };
     let lr = (r.0, r.3 - 18, r.2, r.3);
     set_bk_transparent(hdc);

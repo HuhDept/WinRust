@@ -131,9 +131,7 @@ pub fn scrollbar_width_dip(p: &ScrollbarPolicy) -> i32 {
     match p.style {
         ScrollbarStyle::ClassicFixed17 => 17,
         ScrollbarStyle::ConsciousDynamic => {
-            if !p.os_dynamic_scrollbars && p.user_override_conscious != Some(true) {
-                12
-            } else if p.hovered_or_dragging {
+            if (!p.os_dynamic_scrollbars && p.user_override_conscious != Some(true)) || p.hovered_or_dragging {
                 12
             } else {
                 4
