@@ -365,3 +365,8 @@
 "installer.usage_plugin_launcher_install_plugin_all" = "الاستخدام: plugin-launcher install <plugin>...|all [--wintools <list>] --dry-run --json"
 "installer.specify_apps_after_wintools" = "حدد التطبيقات بعد --wintools ({})"
 "installer.unknown_wintools_app_available" = "تطبيق wintools غير معروف: {bad} (المتاح: {VALID_WT_LIST})"
+"installer.nothing_in_windows_is_replaced_only_winr" = "لن يُستبدل شيء في Windows: يُضاف إشعارات WinRust فقط (اختصار في قائمة ابدأ)."
+"installer.selected_apps_will_replace_windows_versi" = "ستستبدل التطبيقات المحددة إصدارات Windows (عبر السجل، مع بقاء ملفات النظام): {list}. إلغاء تثبيت wintools يعيدها."
+"installer.will_be_updated_2" = "سيتم التحديث"
+"installer.apply_2" = "تطبيق"
+"installer.error_7" = "خطأ: {e}"
