@@ -191,6 +191,35 @@ pub fn refresh_system_theme_context() {
     SYS_CTX_GEN.fetch_add(1, Ordering::Release);
 }
 
+/// Pure: whether a fresh snapshot changes a field the shell's look depends on — DWM colourisation, high
+/// contrast and its colours, the tier inputs, the app light/dark theme and reduced motion.
+pub fn affects_theme(old: &SystemThemeContext, new: &SystemThemeContext) -> bool {
+    old.dwm_colorization != new.dwm_colorization
+        || old.high_contrast != new.high_contrast
+        || old.sys_hc_colors != new.sys_hc_colors
+        || old.enable_transparency != new.enable_transparency
+        || old.battery_saver != new.battery_saver
+        || old.remote_session != new.remote_session
+        || old.reduced_motion != new.reduced_motion
+        || old.apps_use_light_theme != new.apps_use_light_theme
+}
+
+/// Re-reads the live snapshot and stores it only when a theme-relevant field changed; then bumps the
+/// generation counter and broadcasts the style-change message to the other WinRust windows.
+/// Returns whether anything changed. Never called with a lock held (the read happens first).
+pub fn refresh_if_theme_changed() -> bool {
+    let fresh = SystemThemeContext::read_live();
+    let mut guard = slot().lock().unwrap_or_else(|e| e.into_inner());
+    if !affects_theme(&guard, &fresh) {
+        return false;
+    }
+    *guard = fresh;
+    drop(guard);
+    SYS_CTX_GEN.fetch_add(1, Ordering::Release);
+    super::broadcast();
+    true
+}
+
 unsafe extern "system" fn listener_wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_SETTINGCHANGE
@@ -198,7 +227,7 @@ unsafe extern "system" fn listener_wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp:
         | WM_THEMECHANGED
         | WM_POWERBROADCAST
         | WM_WTSSESSION_CHANGE => {
-            refresh_system_theme_context();
+            refresh_if_theme_changed();
         }
         _ => {}
     }
@@ -297,6 +326,36 @@ mod tests {
         // GPU fault always prevents Tier2GpuHw
         assert_eq!(effective_tier(&base, None, true, false), MaterialTier::Tier1OpaqueGdi);
         assert_eq!(effective_tier(&base, Some(MaterialTier::Tier2GpuHw), true, false), MaterialTier::Tier1OpaqueGdi);
+    }
+
+    #[test]
+    fn only_a_changed_snapshot_broadcasts() {
+        let base = normal_ctx();
+        assert!(!affects_theme(&base, &base));
+        let hc = SystemHighContrastPalette {
+            window: ColorRef::from_rgb(1, 1, 1),
+            window_text: ColorRef::from_rgb(2, 2, 2),
+            highlight: ColorRef::from_rgb(3, 3, 3),
+            highlight_text: ColorRef::from_rgb(4, 4, 4),
+            gray_text: ColorRef::from_rgb(5, 5, 5),
+            btn_face: ColorRef::from_rgb(6, 6, 6),
+            btn_text: ColorRef::from_rgb(7, 7, 7),
+            hotlight: ColorRef::from_rgb(8, 8, 8),
+        };
+        for changed in [
+            SystemThemeContext { dwm_colorization: Some(ColorRef::from_rgb(1, 2, 3)), ..base },
+            SystemThemeContext { dwm_colorization: None, ..base },
+            SystemThemeContext { high_contrast: true, ..base },
+            SystemThemeContext { sys_hc_colors: Some(hc), ..base },
+            SystemThemeContext { enable_transparency: false, ..base },
+            SystemThemeContext { battery_saver: true, ..base },
+            SystemThemeContext { remote_session: true, ..base },
+            SystemThemeContext { reduced_motion: true, ..base },
+            SystemThemeContext { apps_use_light_theme: true, ..base },
+        ] {
+            assert!(affects_theme(&base, &changed), "{changed:?}");
+            assert!(affects_theme(&changed, &base), "{changed:?}");
+        }
     }
 
     #[test]

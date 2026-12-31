@@ -1,8 +1,9 @@
 //! Pure `overrides.txt` key=value parser and serializer (UTF-8, forward-compatible).
 use super::{
-    BackdropKind, BarLayoutMode, BarSurfaceKind, CardAnchor, ChromeKind, CornerMode, FontSpec,
-    IconLook, LabelCombineMode, MaterialTier, OnAccentMode, PaletteSource, SearchMode, Side,
-    StartLogoKind, StartMenuKind, ToolsPlacement, UserOverrides, era_variants::EraVariant, rgb,
+    AccentSource, BackdropKind, BarLayoutMode, BarSurfaceKind, CardAnchor, ChromeKind, CornerMode,
+    FontSpec, IconLook, LabelCombineMode, MaterialTier, OnAccentMode, PaletteSource, SearchMode,
+    Side, StartLogoKind, StartMenuKind, ToolsPlacement, UserOverrides, era_variants::EraVariant,
+    rgb,
 };
 use std::fmt::Write as _;
 
@@ -121,6 +122,7 @@ pub fn parse_overrides(text: &str) -> UserOverrides {
             "keep_overrides_on_preset_switch" => if let Some(b) = parse_bool(v) { o.keep_overrides_on_preset_switch = b; },
             "light" => o.light = parse_bool(v).or(o.light),
             "palette_source" => o.palette_source = match v { "static" => Some(PaletteSource::Static), "adaptive" => Some(PaletteSource::Adaptive), "wallpaper" => Some(PaletteSource::WallpaperDynamic), _ => o.palette_source },
+            "accent_source" => o.accent_source = match v { "preset" => Some(AccentSource::Preset), "system" => Some(AccentSource::System), "custom" => Some(AccentSource::Custom), _ => o.accent_source },
             "on_accent" => o.on_accent = match v { "auto" => Some(OnAccentMode::Auto), "white" => Some(OnAccentMode::AlwaysWhite), "bg" => Some(OnAccentMode::AlwaysBg), _ => o.on_accent },
             "card_anchor" => o.card_anchor = match v { "white" => Some(CardAnchor::PureWhite), "mix" => Some(CardAnchor::MixBgText), _ => o.card_anchor },
             "derive_shades_on_custom" => o.derive_shades_on_custom = parse_bool(v).or(o.derive_shades_on_custom),
@@ -178,6 +180,7 @@ pub fn serialize_overrides(o: &UserOverrides) -> String {
     if o.keep_overrides_on_preset_switch { kv(&mut s, "keep_overrides_on_preset_switch", "1"); }
     kb(&mut s, "light", o.light);
     if let Some(v) = o.palette_source { kv(&mut s, "palette_source", match v { PaletteSource::Static => "static", PaletteSource::Adaptive => "adaptive", PaletteSource::WallpaperDynamic => "wallpaper" }); }
+    if let Some(v) = o.accent_source { kv(&mut s, "accent_source", match v { AccentSource::Preset => "preset", AccentSource::System => "system", AccentSource::Custom => "custom" }); }
     if let Some(v) = o.on_accent { kv(&mut s, "on_accent", match v { OnAccentMode::Auto => "auto", OnAccentMode::AlwaysWhite => "white", OnAccentMode::AlwaysBg => "bg" }); }
     if let Some(v) = o.card_anchor { kv(&mut s, "card_anchor", match v { CardAnchor::PureWhite => "white", CardAnchor::MixBgText => "mix" }); }
     kb(&mut s, "derive_shades_on_custom", o.derive_shades_on_custom);
@@ -253,6 +256,7 @@ mod tests {
             keep_overrides_on_preset_switch: true,
             light: Some(true),
             palette_source: Some(PaletteSource::WallpaperDynamic),
+            accent_source: Some(AccentSource::System),
             custom_colors: Some({
                 let mut c = [u32::MAX; 8];
                 c[0] = rgb(16, 32, 48);
