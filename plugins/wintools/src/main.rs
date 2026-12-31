@@ -77,6 +77,9 @@ fn main() {
     } else {
         tool
     };
+    if elevate::maybe_elevate(&tool, &rest_strings) {
+        return;
+    }
     if let Some(i) = TOOLS.iter().position(|&t| t == tool) {
         gui::ICON.store(i + 1, std::sync::atomic::Ordering::Relaxed);
         // separate taskbar buttons, each with its own icon
