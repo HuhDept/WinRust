@@ -15,6 +15,8 @@
 
 use super::*;
 
+mod slot;
+
 const MONITOR_CLASS: &str = "ArgusTaskbarMonitor";
 const TRAY_CLASS: &str = "TrayNotifyWnd";
 
@@ -55,7 +57,7 @@ pub(super) unsafe fn keep_control(recipient: HWND) -> bool {
     if m.is_null() { return false; }
     let pid = tray::window_pid(m);
     pid != 0 && pid == tray::window_pid(recipient) && class_of(recipient) == "ArgusTaskbarMonitorControl"
-        && GetParent(m) == BAR.load(Relaxed) as HWND
+        && GetParent(m) == slot::parent(BAR.load(Relaxed) as HWND)
 }
 
 /// Once a second (the status tick): take an Argus monitor that is invisible because its taskbar is, follow its
@@ -70,7 +72,7 @@ pub(crate) unsafe fn poll(hwnd: HWND) {
     }
     let m = ARGUS.get() as HWND;
     if !m.is_null() {
-        if GetParent(m) != hwnd || class_of(m) != MONITOR_CLASS {
+        if GetParent(m) != slot::parent(hwnd) || class_of(m) != MONITOR_CLASS {
             release(hwnd); // Argus closed its monitor, took it back, or moved it: the room goes free
         } else {
             follow(hwnd, m);
@@ -143,23 +145,34 @@ fn tray_in_gap(sys: i32, gap: i32, span: i32, pad: i32) -> Option<(i32, i32)> {
 
 pub(crate) fn compact_tray(sys: i32, span: i32) -> Option<(i32, i32)> {
     if width() == 0 || TRAY_KEY.get().0 != sys || HOME.get() == HOST.get() as isize { return None; }
-    tray_in_gap(sys, SPAN.get() - SLOT_W.get(), span, sc(4))
+    let space = SPAN.get() - SLOT_W.get();
+    if slot::aligned() && space >= span { return Some((sys - span, sys)); }
+    tray_in_gap(sys, space, span, sc(4))
 }
 
+/// Argus places its strip either at the left end or next to the tray (#5489). Check the position
+/// it chose in its parent, before our offset: on a narrow bar the offset can take it past the middle.
 unsafe fn follow(hwnd: HWND, m: HWND) {
     let mut r: RECT = zeroed();
     if GetWindowRect(m, &mut r) == 0 || r.right <= r.left { return; }
-    let widest = SLOT_W.get().max(r.right - r.left);
+    let width = r.right - r.left;
+    let widest = SLOT_W.get().max(width);
     SLOT_W.set(widest);
     let mut origin = POINT { x: r.left, y: r.top };
     let mut bar: RECT = zeroed();
-    if ScreenToClient(hwnd, &mut origin) == 0 || GetClientRect(hwnd, &mut bar) == 0 { return; }
-    // Argus's Left side strip needs no room beside the tray (#5489).
+    if ScreenToClient(slot::parent(hwnd), &mut origin) == 0 || GetClientRect(hwnd, &mut bar) == 0 { return; }
+    let sys = TRAY_KEY.get().0;
     let at_tray = bar.right > 0 && origin.x >= bar.right / 2;
     let moved = AT_TRAY.replace(at_tray) != at_tray;
-    let span = if at_tray {
-        occupied_span(widest, origin.x, origin.x + (r.right - r.left), TRAY_KEY.get().0)
-    } else { widest };
+    let translate = at_tray && HOME.get() != HOST.get() as isize && !mac_dock() && !second::lent()
+        && !winrust_common::style::caelestia() && sys > 0;
+    let offset = if translate { slot::align(hwnd, m, origin, width, r.bottom - r.top, sys) } else { None };
+    let span = if let Some(gap) = offset {
+        widest + gap
+    } else {
+        slot::detach(m, hwnd);
+        if translate { occupied_span(widest, origin.x, origin.x + width, sys) } else { widest }
+    };
     if SPAN.replace(span) != span || moved {
         InvalidateRect(hwnd, null(), 0);
     }
@@ -173,6 +186,7 @@ pub(crate) unsafe fn release(hwnd: HWND) {
     SLOT_W.set(0);
     AT_TRAY.set(false);
     SPAN.set(0);
+    slot::detach(m, hwnd);
     // Argus may already have reattached to a new taskbar. Leave its new parent alone.
     if GetParent(m) == hwnd && class_of(m) == MONITOR_CLASS && class_of(home) == "Shell_TrayWnd" {
         SetParent(m, home);
