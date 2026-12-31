@@ -25,7 +25,6 @@ pub(crate) fn card_outline_color() -> Rgb {
 pub(crate) fn use_region_fallback(dwm_hr: i32, square: bool) -> bool {
     dwm_hr != 0 && !square
 }
-}
 pub(crate) fn c_sel() -> Rgb {
     cr(pal().active)
 }
