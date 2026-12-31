@@ -206,6 +206,7 @@ mod tests {
         assert_eq!(rate(300_668.0), "301 Мбит/с"); // the numbers from #457, on a gigabit link
         assert_eq!(rate(530_544.0), "531 Мбит/с");
         assert_eq!(rate(2_500_000.0), "2,5 Гбит/с");
+        assert_eq!((rate(999.7), rate(999_700.0)), ("1,0 Мбит/с".into(), "1,0 Гбит/с".into())); // 1000 as shown
     }
 
     fn nic(name: &str) -> NicState {

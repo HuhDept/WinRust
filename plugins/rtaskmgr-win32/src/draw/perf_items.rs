@@ -9,7 +9,7 @@ pub(super) fn gb(b: u64) -> String {
 /// A network rate as Windows' Task Manager writes it: Kbps below 1000, then Mbps, then Gbps. "530544 Kbps" on a gigabit
 /// link was hard to hold against its speed (#457).
 pub(super) fn rate(kbps: f32) -> String {
-    let (v, k) = if kbps >= 1e6 { (kbps / 1e6, 2) } else if kbps >= 1e3 { (kbps / 1e3, 1) } else { (kbps, 0) };
+    let (v, k) = if kbps >= 999_500.0 { (kbps / 1e6, 2) } else if kbps >= 999.5 { (kbps / 1e3, 1) } else { (kbps, 0) };
     let n = if k == 0 && v < 1.0 { "0".to_string() } else { dec(v as f64, if v < 100.0 { 1 } else { 0 }) };
     match k {
         0 => trf!("rtaskmgr.kbps", n),
