@@ -630,3 +630,8 @@
 "debloat.mmagent" = "  MMAgent {0:<34} {1}   ({2})"
 "debloat.label_4" = "{0}  {value} = {data}"
 "debloat.label_5" = "{0}  {1}"
+"rust_search.no_fixed_ntfs_or_refs" = "لم يتم العثور على أقراص NTFS أو ReFS ثابتة"
+"rust_search.loaded_entries_in_serving" = "تم تحميل {} عنصر خلال {:?}، قيد العرض {}"
+"rust_search.scanned_entries_in_serving" = "تم فحص {} عنصر خلال {:?}، قيد العرض {}"
+"rust_search.volume_is_not_supported_requires" = "وحدة التخزين {drive}: غير مدعومة (يتطلب NTFS أو ReFS)"
+"rust_search.label" = "{kind}  ·  {}"
