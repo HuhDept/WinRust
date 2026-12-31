@@ -139,22 +139,128 @@ fn spawn_update_check(hw: isize, current_ver: String) {
 }
 
 fn launch_byteon_updater() {
+    launch_byteon_updater_mode(false);
+}
+
+fn launch_byteon_updater_mode(silent: bool) {
     let candidates = [
         std::env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("ByteOn-WinRust").join("Update.ps1")),
         Some(PathBuf::from(r"D:\Projects\ByteOn-WinRust\scripts\update.ps1")),
     ];
     for c in candidates.into_iter().flatten() {
         if c.is_file() {
-            let args = format!("-NoProfile -ExecutionPolicy Bypass -File \"{}\"", c.display());
+            let extra = if silent { " -Silent" } else { "" };
+            let args = format!("-NoProfile -ExecutionPolicy Bypass -File \"{}\"{}", c.display(), extra);
+            let show = if silent { SW_SHOWMINNOACTIVE } else { SW_SHOWNORMAL };
             unsafe {
-                ShellExecuteW(null_mut(), wide("open").as_ptr(), wide("powershell.exe").as_ptr(), wide(&args).as_ptr(), null(), SW_SHOWNORMAL);
+                ShellExecuteW(null_mut(), wide("open").as_ptr(), wide("powershell.exe").as_ptr(), wide(&args).as_ptr(), null(), show);
             }
             return;
         }
     }
-    unsafe {
-        ShellExecuteW(null_mut(), wide("open").as_ptr(), wide("https://github.com/alimul-avro/ByteOn-WinRust/releases/latest").as_ptr(), null(), null(), SW_SHOWNORMAL);
+    if !silent {
+        unsafe {
+            ShellExecuteW(null_mut(), wide("open").as_ptr(), wide("https://github.com/alimul-avro/ByteOn-WinRust/releases/latest").as_ptr(), null(), null(), SW_SHOWNORMAL);
+        }
     }
+}
+
+fn island_flash_update(icon: &str, accent_rgb: u32, text: &str) {
+    let seq = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |d| d.as_millis() as u64);
+    let _ = winrust_common::mods::write_island_alert(&winrust_common::mods::IslandAlert {
+        seq,
+        icon: icon.to_string(),
+        accent_rgb,
+        level: -1,
+        ms: 3600,
+        text: text.to_string(),
+    });
+}
+
+fn read_auto_update_enabled() -> bool {
+    let Some(dir) = winrust_common::mods::dir() else { return true };
+    let ini = dir.join("settings").join("byteon-stats.ini");
+    let Ok(txt) = fs::read_to_string(&ini) else { return true };
+    for line in txt.lines() {
+        let t = line.trim();
+        if let Some(rest) = t.strip_prefix("auto_update") {
+            let rest = rest.trim_start();
+            if let Some(val) = rest.strip_prefix('=') {
+                let v = val.trim().to_ascii_lowercase();
+                if matches!(v.as_str(), "false" | "0" | "no" | "off") {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
+fn is_standalone_per_user_install() -> bool {
+    let Some(local) = std::env::var_os("LOCALAPPDATA") else { return false };
+    let Ok(exe) = std::env::current_exe() else { return false };
+    let base = PathBuf::from(local).join("ByteOn-WinRust");
+    exe.starts_with(&base) && base.join("Update.ps1").is_file()
+}
+
+/// Starts a single lightweight background thread that checks for ByteOn-WinRust updates on startup
+/// (after 15s) and every 4 hours, notifying via the Dynamic Island and auto-updating when enabled.
+pub fn start_background_updater() {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_secs(15));
+            let mut last_handled = String::new();
+            loop {
+                if let Some(mods_dir) = winrust_common::mods::dir() {
+                    let mod_path = mods_dir.join("byteon-stats.rhai");
+                    if let Ok(local_src) = fs::read_to_string(&mod_path) {
+                        let current_ver = script::header(&local_src, "version")
+                            .map(|v| v.trim().trim_start_matches('v').trim_start_matches('V').to_string())
+                            .filter(|v| !v.is_empty())
+                            .unwrap_or_else(|| "2.4.0".to_string());
+                        if let Some(remote_src) = winrust_common::mods::fetch(
+                            "https://raw.githubusercontent.com/alimul-avro/ByteOn-WinRust/main/mods/byteon-stats.rhai",
+                        ) {
+                            if let Some(latest_ver) = parse_latest_version(&remote_src) {
+                                let is_newer = is_newer_version(&latest_ver, &current_ver);
+                                if let Ok(mut st) = UPDATE_STATUS.lock() {
+                                    *st = (
+                                        current_ver.clone(),
+                                        if is_newer { UpdateStatus::Available(latest_ver.clone()) } else { UpdateStatus::UpToDate },
+                                    );
+                                }
+                                if is_newer && last_handled != latest_ver {
+                                    last_handled = latest_ver.clone();
+                                    if read_auto_update_enabled() {
+                                        if is_standalone_per_user_install() {
+                                            // Per-user standalone install: zero UAC, full verified bundle auto-update
+                                            island_flash_update("net", 0x0A84FF, &format!("Updating ByteOn to v{latest_ver}…"));
+                                            launch_byteon_updater_mode(true);
+                                        } else {
+                                            // System-wide install: auto-update the .rhai mod silently without UAC popup
+                                            if script::header(&remote_src, "name").is_some()
+                                                && winrust_common::mods::install("byteon-stats.rhai", &remote_src).is_ok()
+                                            {
+                                                island_flash_update("charging", 0x34C759, &format!("Updated ByteOn to v{latest_ver}"));
+                                            } else {
+                                                island_flash_update("net", 0x0A84FF, &format!("Update available: v{latest_ver}"));
+                                            }
+                                        }
+                                    } else {
+                                        island_flash_update("net", 0x0A84FF, &format!("Update available: v{latest_ver}"));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_secs(4 * 3600));
+            }
+        });
+    });
 }
 
 #[derive(Default)]
