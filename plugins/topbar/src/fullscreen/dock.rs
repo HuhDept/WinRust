@@ -1,7 +1,7 @@
 use super::*;
 
 use super::detect::{fullscreen_now, fs_settled};
-use super::visibility::{BarVisibility, MonitorSnapshot, apply_hide_method, reconcile_monitor};
+use super::visibility::{BarVisibility, MonitorSnapshot, reconcile_monitor};
 
 /// A window in the way of a bar at `bar` ([left, top, right, bottom]). Our file manager and the desktop share a class
 /// and the desktop is as big as the screen, so those count only maximized.
