@@ -1,7 +1,7 @@
 //! topbar: mouse, wheel, button drag, and capture handlers for the main bar window.
 //! (split out of main.rs; shares its items through `super::*`).
 
-use super::*;
+use crate::*;
 
 thread_local! {
     static WHEEL_REST: Cell<(i32, i32)> = const { Cell::new((NONE, 0)) }; // see wheel_steps
@@ -121,11 +121,11 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
             let mut bar_rect: RECT = zeroed();
             GetWindowRect(hwnd, &mut bar_rect);
             let (wx, wy) = ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
-            let target = bar_wheel::wheel_target(wx, wy, bar_rect, vert(), HOT.get() != VOL_I && opt(Opt::WheelBright) != 0);
+            let target = super::wheel::wheel_target(wx, wy, bar_rect, vert(), HOT.get() != VOL_I && opt(Opt::WheelBright) != 0);
             let key = if desktops || !wins.is_empty() {
                 HOT.get()
-            } else if target == bar_wheel::WheelTarget::Brightness {
-                bar_wheel::WHEEL_BRIGHT_KEY
+            } else if target == super::wheel::WheelTarget::Brightness {
+                super::wheel::WHEEL_BRIGHT_KEY
             } else {
                 NONE
             };
@@ -141,9 +141,9 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
                 thumbs::hide_preview();
                 return wheel_window(&wins, steps);
             }
-            if target == bar_wheel::WheelTarget::Brightness {
+            if target == super::wheel::WheelTarget::Brightness {
                 KillTimer(hwnd, 2);
-                bar_wheel::add_brightness(hwnd, steps);
+                super::wheel::add_brightness(hwnd, steps);
                 return;
             }
             if !wheel_sets_volume(HOT.get(), opt(Opt::WheelVolIcon) != 0) { return; }
@@ -254,8 +254,8 @@ mod wheel_tests {
         assert_eq!(steps(&[(NONE, 100), (TASKVIEW, 100)]), 0); // over to the Task View button
         assert_eq!(steps(&[(1, 100), (2, 100), (2, 20)]), 1); // from one app's button to the next
         // crossing between the brightness half and the volume half drops leftover touchpad remainder (#3271)
-        assert_eq!(steps(&[(super::bar_wheel::WHEEL_BRIGHT_KEY, 100), (NONE, 100)]), 0);
-        assert_eq!(steps(&[(NONE, 100), (super::bar_wheel::WHEEL_BRIGHT_KEY, 100)]), 0);
-        assert_eq!(steps(&[(NONE, 100), (super::bar_wheel::WHEEL_BRIGHT_KEY, 60), (super::bar_wheel::WHEEL_BRIGHT_KEY, 60)]), 1);
+        assert_eq!(steps(&[(crate::bar::wheel::WHEEL_BRIGHT_KEY, 100), (NONE, 100)]), 0);
+        assert_eq!(steps(&[(NONE, 100), (crate::bar::wheel::WHEEL_BRIGHT_KEY, 100)]), 0);
+        assert_eq!(steps(&[(NONE, 100), (crate::bar::wheel::WHEEL_BRIGHT_KEY, 60), (crate::bar::wheel::WHEEL_BRIGHT_KEY, 60)]), 1);
     }
 }

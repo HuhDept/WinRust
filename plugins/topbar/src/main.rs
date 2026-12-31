@@ -130,14 +130,9 @@ mod gesture; // three-finger touchpad swipes: the rule, pure (host-tested)
 mod ptp; // a precision touchpad's reports put together into frames in mm, pure (host-tested)
 mod swipes; // Windows' own swipe setting and the part the bar takes over, pure (host-tested)
 mod touchpad; // the touchpad swipes taken over from Explorer: its setting, Raw Input, acting on a swipe
-mod bar_state;
+mod bar;
 mod layout_state;
-mod bar_click;
-mod bar_proc;
-mod bar_timer;
-mod bar_input;
 mod menu_dismiss; // dismissing foreign tray menus on empty bar clicks (#4209)
-mod bar_wheel;
 mod startup;
 mod start_program; // the program Start opens instead of ours
 #[cfg(test)]
@@ -162,10 +157,10 @@ pub(crate) use clock::*;
 use appmenu::*;
 pub(crate) use launch::*;
 pub(crate) use snap::*;
-pub(crate) use bar_state::*;
+pub(crate) use bar::state::*;
 use layout_state::*;
-use bar_click::*;
-use bar_proc::*;
+use bar::click::*;
+use bar::proc::*;
 pub(crate) use startup::{apply_main_scale, main_bar_scale};
 use {tray::*, link::*, status::*, run::*, shot::*, lang::*, settings::*};
 use grouping::{group_key, is_host};

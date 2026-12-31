@@ -1,6 +1,6 @@
 //! topbar: split taskbar mouse-wheel target classification and non-blocking brightness adjustment (#3271).
 
-use super::*;
+use crate::*;
 
 /// Distinct wheel accumulator key for brightness so crossing between halves resets leftover fractional deltas.
 pub(crate) const WHEEL_BRIGHT_KEY: i32 = i32::MIN;
@@ -168,7 +168,7 @@ pub(crate) unsafe fn on_brightness_set(bar: HWND, level: i32) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::*;
 
     fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
         RECT { left, top, right, bottom }
