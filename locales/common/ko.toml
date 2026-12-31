@@ -253,3 +253,7 @@
 "common_lib.shortcut_topbar_screenshot" = "스크린샷"
 "common_lib.shortcut_topbar_snip" = "화면 영역 캡처"
 "common_lib.shortcut_topbar_toggle" = "작업 표시줄 표시 또는 숨기기"
+"common_lib.shortcut_wiztree_next_drive" = "다음 드라이브"
+"common_lib.shortcut_wiztree_refresh" = "다시 검사"
+"common_lib.shortcut_wiztree_up" = "한 단계 위로"
+"common_lib.remove_windows_junk_irreversible" = "Windows 불필요 항목 제거 (되돌릴 수 없음)"
