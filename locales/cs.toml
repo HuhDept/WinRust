@@ -159,4 +159,7 @@
 "rust_search.default" = "(Výchozí)"
 "rust_search.whole_entry" = "(celý klíč)"
 "rust_search.retry" = "Zkusit znovu"
+"rust_search.all" = "Vše"
+"rust_search.email" = "E-mail"
+"rust_search.images" = "Obrázky"
 "rust_search.issue_from_winrust_store" = "Problém z obchodu s mody WinRust"

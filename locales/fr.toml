@@ -491,6 +491,8 @@
 "rust_search.features_made_by_the_winrust" = "Fonctionnalités créées par la communauté WinRust. ✓ indique qu’elles ont été vérifiées et signées par un modérateur"
 "rust_search.search_mods" = "Rechercher des mods"
 "rust_search.all" = "Tout"
+"rust_search.email" = "E-mail"
+"rust_search.images" = "Images"
 "rust_search.checked_2" = "✓ Vérifié"
 "rust_search.installed_2" = "Installé"
 "rust_search.how_to_write_mods" = "Comment créer des mods"

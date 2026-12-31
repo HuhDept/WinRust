@@ -568,6 +568,8 @@
 "rust_search.features_made_by_the_winrust" = "ميزات من مجتمع WinRust. تعني ✓ أنها فُحصت ووُقّعت من مشرف"
 "rust_search.search_mods" = "البحث في الإضافات"
 "rust_search.all" = "الكل"
+"rust_search.email" = "البريد"
+"rust_search.images" = "الصور"
 "rust_search.checked_2" = "✓ فُحصت"
 "rust_search.installed_2" = "المثبتة"
 "rust_search.how_to_write_mods" = "كيفية كتابة الإضافات"

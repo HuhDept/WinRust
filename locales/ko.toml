@@ -187,4 +187,7 @@
 "rust_search.nothing_found_2" = "검색 결과가 없습니다"
 "rust_search.retry" = "다시 시도"
 "rust_search.install_2" = "설치"
+"rust_search.all" = "전체"
+"rust_search.email" = "메일"
+"rust_search.images" = "이미지"
 "rust_search.issue_from_winrust_store" = "WinRust 모드 스토어에서 보낸 문제"

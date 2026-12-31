@@ -22,23 +22,8 @@ const GAP: i32 = 4;
 
 /// "All", "Email" and "Images"; the names of the programs are the same everywhere.
 fn words(lang: Lang) -> [&'static str; 3] {
-    match lang {
-        Lang::Ru => ["Все", "Почта", "Изображения"],
-        Lang::Ja => ["すべて", "メール", "画像"],
-        Lang::Pt => ["Todos", "E-mail", "Imagens"],
-        Lang::Zh => ["全部", "邮件", "图片"],
-        Lang::Cs => ["Vše", "E-mail", "Obrázky"],
-        Lang::Es => ["Todos", "Correo", "Imágenes"],
-        Lang::De => ["Alle", "E-Mail", "Bilder"],
-        Lang::Fr => ["Tout", "E-mail", "Images"],
-        Lang::Tr => ["Tümü", "E-posta", "Resimler"],
-        Lang::ZhTw => ["全部", "郵件", "圖片"],
-        Lang::Ko => ["전체", "메일", "이미지"],
-        Lang::Uk => ["Усі", "Пошта", "Зображення"],
-        Lang::Ar => ["الكل", "البريد", "الصور"],
-        Lang::Pl => ["Wszystkie", "E-mail", "Obrazy"],
-        _ => ["All", "Email", "Images"],
-    }
+    use winrust_common::locales::{Key, lookup};
+    [Key::RustSearchAll, Key::RustSearchEmail, Key::RustSearchImages].map(|key| lookup(lang, key))
 }
 
 fn names(lang: Lang) -> [&'static str; TYPES.len()] {
