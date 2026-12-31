@@ -7,10 +7,7 @@
 //! "style changed" message (`style::msg()`, which makes windows repaint and re-read it at once).
 use std::path::PathBuf;
 
-#[macro_use]
-pub mod locales;
 mod i18n;
-pub mod account;
 pub mod adaptive_brightness;
 #[cfg(feature = "audio")]
 pub mod audio;
@@ -42,9 +39,14 @@ pub mod ipv4_backup;
 pub mod journal;
 pub mod launch;
 pub mod live_wallpaper;
+pub mod locales;
 pub mod mem;
 pub mod mft;
-pub use mft::{read as mft_read, runs as mft_runs};
+pub(crate) mod mft_io;
+pub(crate) mod mft_plan;
+pub(crate) mod mft_walk;
+pub mod mft_read;
+pub mod mft_runs;
 pub mod mods;
 pub mod numbers;
 pub mod frames;
@@ -65,8 +67,6 @@ pub mod proxy;
 pub mod quiet;
 #[cfg(feature = "radios")]
 pub mod radios;
-#[cfg(feature = "radios")]
-pub mod wifi;
 pub mod reg;
 pub mod content;
 pub mod extract;
@@ -258,6 +258,7 @@ macro_rules! __lang {
     (uk) => { $crate::Lang::Uk };
     (ar) => { $crate::Lang::Ar };
     (pl) => { $crate::Lang::Pl };
+    (it) => { $crate::Lang::It };
 }
 
 /// `tr!("common.ok")`: compile-time checked lookup from `locales/*.toml` in the current language (ADR-0002).
@@ -294,7 +295,10 @@ mod tests {
         assert_eq!(Lang::Ko.next(), Lang::Uk);
         assert_eq!(Lang::Uk.next(), Lang::Ar);
         assert_eq!(Lang::Ar.next(), Lang::Pl);
-        assert_eq!(Lang::Pl.next(), Lang::En);
+        assert_eq!(Lang::Pl.next(), Lang::It);
+        assert_eq!(Lang::It.next(), Lang::En);
+        assert_eq!(Lang::parse("it-IT"), Lang::It);
+        assert_eq!(Lang::parse("it"), Lang::It);
         assert_eq!(Lang::parse("pl-PL"), Lang::Pl);
         assert_eq!(Lang::parse("ar-SA"), Lang::Ar);
         assert_eq!(Lang::parse("ar"), Lang::Ar);

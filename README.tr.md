@@ -29,7 +29,7 @@
   <a href="CODE_SIGNING.md">Kod imzalama politikası</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <b>Türkçe</b> · <a href="README.de.md">Deutsch</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <b>Türkçe</b> · <a href="README.de.md">Deutsch</a> · <a href="README.it.md">Italiano</a></p>
 
 <p align="center"><img src="docs/screenshots/taskbar.webp" alt="Normal stilinde WinRust masaüstü. Mavi ve turuncu duvar kâğıdının üzerinde Rust Explorer ve Ayarlar, altta uygulama simgelerini, işlemciyi ve belleği gösteren çubuk" width="100%"></p>
 
@@ -213,7 +213,6 @@ Sekmeli dosya yöneticisini ve masaüstünü sağlar. Sol bölmede Geri Dönüş
 - Sağ tıklama menüsünden **ZIP olarak sıkıştır** (tüm çekirdekler) veya **Buraya çıkar** (ZIP ve 7z) seçilebilir. WinRust kendi ZIP motorunu kullanır. `.zip` dosyalarını klasör gibi gezebilir, içlerinden dosya kopyalayabilir veya açabilirsiniz.
 - Diğer programlardaki **Klasörde göster** komutu dosyayı seçer. İndirilenler, Belgeler, Masaüstü, Resimler, Müzik, Videolar ve sabitlenmiş klasörlerde açık pencere yokken de çalışır. Farenin geri ve ileri düğmeleri desteklenir.
 - Masaüstüne sağ tıklayarak simge ve metinleri gizleyebilir veya boyutlandırabilir, Görüntü ayarları ve Kişiselleştir seçeneklerine ulaşabilirsiniz. Masaüstü ve klasör menülerinden o konumda cmd veya PowerShell’i yönetici olarak açabilirsiniz.
-- Masaüstü çitleri simgeleri sekmeli panellerde toplar. Masaüstünde boş bir yere sağ tıklayıp **Yeni çit**'i seçin, simgeleri üzerine bırakın (bir klasörse kopyalama mı taşıma mı diye sorar) ya da geri alın; bir sekmeyi bir klasöre yöneltirseniz içeriğini canlı gösterir. Çitin kendi menüsünden simge / liste görünümü, simge boyutu ve sıralama değiştirilir; **Çiti dağıt** simgeleri masaüstüne geri verir. Yerleşim `%APPDATA%\WinRust\fences.txt` dosyasında tutulur ve çubuğun temasıyla saydamlığına uyar. `rust-explorer --import-fences <dosya> --preview` hazır bir yerleşimi içe aktarır ([biçim](docs/fences-import.md)).
 - Telefonlar ve kameralar Taşınabilir cihazlar altında görünür. İçeriklerine göz atabilir ve dosyaları açabilirsiniz.
 
 ### rust-explorer-app

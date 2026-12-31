@@ -29,7 +29,7 @@
   <a href="CODE_SIGNING.md">Code signing policy</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <b>Українська</b> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <b>Українська</b> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a> · <a href="README.it.md">Italiano</a></p>
 
 <p align="center"><img src="docs/screenshots/taskbar.webp" alt="Робочий стіл WinRust у стилі «Звичайний»: Rust Explorer і Параметри на синьо-помаранчевих шпалерах, унизу панель зі значками програм, завантаженням ЦП і пам'яті" width="100%"></p>
 
@@ -174,7 +174,7 @@
 <summary><b>rust-explorer</b> · Файловий менеджер із вкладками та робочий стіл</summary>
 <br>
 
-Кошик, WSL і OneDrive на лівій панелі; відкриття в Терміналі / VS Code; власний копіювальник та архіватор ZIP / 7z; перегляд телефонів і камер, перетягування правою кнопкою з меню (із підтвердженням для Кошика та програм) і запит розблокування BitLocker. Фенси робочого столу збирають його піктограми в панелі з вкладками: наведіть праву кнопку на порожнє місце робочого столу й оберіть **«Новий фенс»**, перетягніть піктограми на нього (для теки спитає, копіювати чи перемістити) або поверніть їх назад, а вкладці можна вказати теку, щоб вона показувала її вміст. Меню фенса перемикє піктограми / список, розмір піктограм і сортування; видалення фенса повертає його піктограми на робочий стіл. Розкладка зберігається в `%APPDATA%\WinRust\fences.txt` і слідує темі та прозорості панелі; `rust-explorer --import-fences <файл> --preview` імпортує вже готову розкладку ([формат](docs/fences-import.md)).
+Кошик, WSL і OneDrive на лівій панелі; відкриття в Терміналі / VS Code; власний копіювальник та архіватор ZIP / 7z; перегляд телефонів і камер, перетягування правою кнопкою з меню (із підтвердженням для Кошика та програм) і запит розблокування BitLocker.
 
 **Що змінюється у Windows:** Теки та диски відкриваються в ньому; **Провідник перестає бути оболонкою** (повертається сам, якщо topbar не працює). Налаштовує InventorySvc, DoSvc і поріг групування `svchost`. Потребує topbar
 
