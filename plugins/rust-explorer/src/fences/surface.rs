@@ -285,5 +285,5 @@ pub(crate) unsafe fn clamp_fence_zorder(h: HWND, lp: LPARAM) {
 /// Repaints a layered fence immediately on `WM_SIZE` only when its dimensions actually changed, then validates the
 /// region so no redundant follow-up `WM_PAINT` fires.
 pub(crate) unsafe fn sync_fence_size(h: HWND, i: usize, wp: WPARAM, lp: LPARAM) {
-    if note_size(h, i, wp, lp) { unsafe { paint(h, i); ValidateRect(h, ptr::null()); } }
+    if note_size(h, i, wp, lp) && !PRESENTING.get() { unsafe { paint(h, i); ValidateRect(h, ptr::null()); } }
 }

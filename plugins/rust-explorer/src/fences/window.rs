@@ -44,7 +44,7 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
             0
         }
-        WM_SIZING => handle_fence_sizing(i, wp, lp),
+        WM_SIZING => handle_fence_sizing(h, i, wp, lp),
         // the bar's colour or opacity changed: repaint at once (the broadcast reaches owned popups too)
         m if m == winrust_common::style::msg() => { winrust_common::style::reload(); menu::invalidate(); InvalidateRect(h, ptr::null(), 0); 0 }
         // the system move/resize ended, and every size change in between: keep the stored geometry in step
