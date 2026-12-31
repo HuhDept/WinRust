@@ -311,7 +311,7 @@ unsafe fn paint_era_bar(g: *mut GpGraphics, cw: i32, ch: i32, spec: &ChromeVisua
 pub(crate) unsafe fn paint_classic_chrome(mem: HDC, cw: i32, ch: i32, state: WindowThemeState, r: &ResolvedTheme, layout: &CaptionClusterLayout, tr: NcButtonTracking, ink: &mut Ink) {
     let spec = resolve_chrome_visual(r, state);
     if spec.use_native_frame { return; }
-    let title = t!("Параметры", "Settings", ar: "الإعدادات", ja: "設定", pt: "Configurações", zh: "设置", es: "Configuración", de: "Einstellungen", fr: "Paramètres", tr: "Ayarlar", tw: "設定", uk: "Параметри", pl: "Ustawienia");
+    let title = tr!("rust_settings.settings_3");
     let white = Rgba8::opaque(255, 255, 255);
     let xp_std_fg = if contrast_ratio(white, spec.titlebar_bg) >= 4.0 { white } else { spec.titlebar_fg };
     unsafe {

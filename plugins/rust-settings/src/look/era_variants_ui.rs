@@ -23,26 +23,26 @@ const TIER_OPTS: [MaterialTier; 3] = [
 ];
 
 fn from_preset_label() -> &'static str {
-    t!("Из пресета", "From preset", es: "Del preset", zh: "跟随预设", tw: "跟隨預設")
+    tr!("rust_settings.preset_from_preset_2")
 }
 
 fn auto_label() -> &'static str {
-    t!("Автоматически", "Automatic", es: "Automático", zh: "自动", tw: "自動")
+    tr!("rust_settings.automatic")
 }
 
 fn native_frame_label() -> &'static str {
-    t!("Нативная", "Native", es: "Nativo", zh: "原生", tw: "原生")
+    tr!("rust_settings.native")
 }
 
 fn custom_frame_label() -> &'static str {
-    t!("Своя (WinRust)", "Custom", es: "Personalizado", zh: "自定义", tw: "自訂")
+    tr!("rust_settings.preset_custom_2")
 }
 
 fn tier_label(tier: MaterialTier) -> &'static str {
     match tier {
-        MaterialTier::Tier2GpuHw => t!("GPU (Tier 2)", "GPU (Tier 2)", es: "GPU (Tier 2)", zh: "GPU（层级 2）", tw: "GPU（層級 2）"),
-        MaterialTier::Tier1OpaqueGdi => t!("Классический непрозрачный (Tier 1)", "Classic opaque (Tier 1)", es: "Clásico opaco (Tier 1)", zh: "经典不透明（层级 1）", tw: "經典不透明（層級 1）"),
-        MaterialTier::Tier0HighContrast => t!("Высокая контрастность (Tier 0)", "High contrast (Tier 0)", es: "Alto contraste (Tier 0)", zh: "高对比度（层级 0）", tw: "高對比（層級 0）"),
+        MaterialTier::Tier2GpuHw => tr!("rust_settings.gpu_tier_2"),
+        MaterialTier::Tier1OpaqueGdi => tr!("rust_settings.classic_opaque_tier_1"),
+        MaterialTier::Tier0HighContrast => tr!("rust_settings.high_contrast_tier_0"),
     }
 }
 
@@ -183,17 +183,17 @@ impl AdvancedEngineOpt {
 pub(crate) fn rows() -> Vec<Row> {
     vec![
         Row::Cycle(
-            t!("Вариант эпохи", "Era variant", es: "Variante de la era", zh: "时代变体", tw: "時代變體").into(),
+            tr!("rust_settings.era_variant").into(),
             era_variant_value,
             Op::AdvancedEngine(EraVariant),
         ),
         Row::Cycle(
-            t!("Рамка окна", "Window frame", es: "Marco de ventana", zh: "窗口边框", tw: "視窗邊框").into(),
+            tr!("rust_settings.window_frame").into(),
             window_frame_value,
             Op::AdvancedEngine(WindowFrame),
         ),
         Row::Cycle(
-            t!("Уровень материалов", "Material tier", es: "Nivel de materiales", zh: "材质层级", tw: "材質層級").into(),
+            tr!("rust_settings.material_tier").into(),
             material_tier_value,
             Op::AdvancedEngine(MaterialTier),
         ),

@@ -52,11 +52,11 @@ pub(crate) unsafe fn paint_start_metro(
     // Header: large Segoe UI Light title on the left, Search & Power square buttons on the right.
     SelectObject(dc, f_metro_title);
     let heading = if !q_empty {
-        t!("Поиск", "Search", ar: "بحث", ja: "検索", pt: "Pesquisar", zh: "搜索", cs: "Hledat", es: "Buscar", de: "Suchen", fr: "Rechercher", tr: "Ara", tw: "搜尋", ko: "검색", uk: "Пошук", pl: "Szukaj")
+        tr!("topbar.search_6")
     } else if list_mode {
-        t!("Приложения", "Apps", ar: "التطبيقات", ja: "アプリ", pt: "Apps", zh: "应用", cs: "Aplikace", es: "Aplicaciones", de: "Apps", fr: "Applications", tr: "Uygulamalar", tw: "應用程式", ko: "앱", uk: "Програми", pl: "Aplikacje")
+        tr!("topbar.apps_2")
     } else {
-        t!("Пуск", "Start", ar: "ابدأ", ja: "スタート", pt: "Iniciar", zh: "开始", cs: "Start", es: "Inicio", de: "Start", fr: "Démarrer", tr: "Başlat", tw: "開始", ko: "시작", uk: "Пуск", pl: "Start")
+        tr!("topbar.start_4")
     };
     text(dc, heading, hdr.title.to_phys(), mp.text, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
     SelectObject(dc, f_txt);
@@ -84,7 +84,7 @@ pub(crate) unsafe fn paint_start_metro(
         SelectObject(dc, f_txt);
         let field = RECT { left: src.left + sc(40), top: src.top, right: src.right - sc(10), bottom: src.bottom };
         if !ime::paint(dc, &q, field) {
-            text(dc, t!("Введите для поиска", "Type to search apps", ja: "アプリを検索", pt: "Digite para pesquisar apps", zh: "输入以搜索应用", cs: "Vyhledejte aplikace", es: "Escribe para buscar aplicaciones", de: "Tippen, um Apps zu suchen", fr: "Saisissez du texte pour rechercher des applications", tr: "Uygulama aramak için yazın", tw: "輸入以搜尋應用程式", ko: "앱 검색", uk: "Введіть для пошуку програм", ar: "اكتب للبحث في التطبيقات", pl: "Pisz, aby wyszukać aplikacje"), field, hint_col, DT_LEFT | DT_VCENTER);
+            text(dc, tr!("topbar.type_to_search_apps_3"), field, hint_col, DT_LEFT | DT_VCENTER);
         }
     }
 
@@ -169,9 +169,9 @@ unsafe fn paint_footer(dc: HDC, w: i32, h: i32, q_empty: bool, list_mode: bool, 
             note
         } else if over == Some(Act::MetroToggleView) {
             if list_mode {
-                t!("Плитки", "Start tiles", ar: "مربعات ابدأ", ja: "スタート タイル", pt: "Blocos do Iniciar", zh: "开始磁贴", cs: "Dlaždice Start", es: "Mosaicos de Inicio", de: "Start-Kacheln", fr: "Vignettes Démarrer", tr: "Başlat kutucukları", tw: "開始磚", ko: "시작 타일", uk: "Плитки Пуску", pl: "Kafelki Start").to_string()
+                tr!("topbar.start_tiles").to_string()
             } else {
-                t!("Все приложения", "All apps", ar: "جميع التطبيقات", ja: "すべてのアプリ", pt: "Todos os apps", zh: "所有应用", cs: "Všechny aplikace", es: "Todas las aplicaciones", de: "Alle Apps", fr: "Toutes les applications", tr: "Tüm uygulamalar", tw: "所有應用程式", ko: "모든 앱", uk: "Усі програми", pl: "Wszystkie aplikacje").to_string()
+                tr!("topbar.all_apps_2").to_string()
             }
         } else {
             String::new()
