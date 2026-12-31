@@ -170,6 +170,15 @@ pub(crate) fn fit_line(
     if let Some(px) = best_fit_px(base_px, min_px, avail_w, |px| measure(text, px)) {
         return (text.to_string(), px);
     }
+    // A normal side bar has room for six em at the preferred minimum. A wide
+    // date face may still need a smaller size to keep all four year digits.
+    // Leave narrow bars, times and week labels on the compact-first path.
+    if floor_px < min_px && avail_w >= min_px.saturating_mul(6) && extra_fallback.is_none()
+        && strip_year_segment(text).is_some()
+        && let Some(px) = best_fit_px(min_px - 1, floor_px, avail_w, |px| measure(text, px))
+    {
+        return (text.to_string(), px);
+    }
     let mut fallbacks = match extra_fallback {
         Some(extra) if !extra.is_empty() && extra != text => vec![extra.to_string()],
         _ => compact_fallbacks(text),
@@ -370,6 +379,23 @@ mod tests {
         let fit = |w| fit_line("12:34:56 PM", None, 13, MIN_LOGICAL_PX, FLOOR_LOGICAL_PX, w, measure);
         assert_eq!(fit(40), ("12:34:56PM".into(), 6));
         assert_eq!(fit(42), ("12:34:56PM".into(), 7));
+    }
+
+    #[test]
+    fn a_wide_date_font_keeps_the_full_year_before_shortening_it() {
+        // At 100%, ten characters need 59 px at 9 but only 52 px at 8.
+        let measure = |s: &str, px| (s.len() as i32 * px * 65 + 99) / 100;
+        for scale in [1.0f32, 1.25, 1.5, 2.0] {
+            let s = |v| (v as f32 * scale) as i32;
+            let fit = |date, w| fit_line(date, None, s(12), s(MIN_LOGICAL_PX), s(FLOOR_LOGICAL_PX), s(w) - 2 * s(NARROW_PAD_X), measure);
+            for date in ["12/26/2026", "2026-12-26", "26.12.2026"] {
+                let (drawn, px) = fit(date, 60);
+                assert_eq!(drawn, date);
+                assert!(px >= s(FLOOR_LOGICAL_PX) && measure(&drawn, px) <= s(60) - 2 * s(NARROW_PAD_X));
+                assert_eq!(fit(date, 96), (date.into(), s(12)));
+            }
+            assert_eq!(fit("12/26/2026", 44), ("12/26".into(), s(12)));
+        }
     }
 
     #[test]
