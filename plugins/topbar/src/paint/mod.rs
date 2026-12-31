@@ -27,6 +27,7 @@ mod strip;
 mod surface;
 mod vertical;
 mod win7;
+mod win7_orb_sprite;
 pub(crate) mod win10;
 pub(crate) mod xp_bar;
 #[cfg(test)]
