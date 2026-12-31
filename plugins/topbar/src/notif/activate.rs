@@ -248,7 +248,7 @@ fn run_activation(trays: &[TraySnap], aumid: &str, app: &str) -> isize {
 
 #[cfg(test)]
 mod tests {
-    use crate::*;
+    use super::*;
     fn cand(hwnd: isize, aumid: &str, exe: &str, cls: &str, vis: bool, iconic: bool, z: usize) -> WinCand {
         WinCand { hwnd, pid: hwnd as u32, aumid: aumid.into(), exe: exe.into(), cls: cls.into(), visible: vis, iconic, app_style: true, w: 1200, h: 800, z_order: z }
     }

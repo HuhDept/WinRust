@@ -312,7 +312,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
 
 #[cfg(test)]
 mod tests {
-    use crate::*;
+    use super::*;
     use i18n::style::Style;
 
     #[test]

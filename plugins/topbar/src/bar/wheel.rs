@@ -168,7 +168,7 @@ pub(crate) unsafe fn on_brightness_set(bar: HWND, level: i32) {
 
 #[cfg(test)]
 mod tests {
-    use crate::*;
+    use super::*;
 
     fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
         RECT { left, top, right, bottom }
