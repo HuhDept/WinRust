@@ -496,3 +496,8 @@
 "rust_explorer.broken_local_header" = "En-tête local endommagé"
 "rust_explorer.compression_method_is_not_supported" = "Méthode de compression {m} non prise en charge"
 "rust_explorer.the_data_is_damaged_checksum_or_size_dif" = "Données endommagées (somme de contrôle ou taille incorrecte)"
+"rust_explorer.date_created" = "Date de création"
+"rust_explorer.length" = "Durée"
+"rust_explorer.of_files_2" = "{} sur {} fichiers"
+"rust_explorer.parent_folders" = "Dossiers parents"
+"rust_explorer.verifying_the_copy_before_removing_the_o" = "Vérification de la copie avant suppression de l’original"

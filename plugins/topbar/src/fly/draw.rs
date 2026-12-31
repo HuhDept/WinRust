@@ -276,7 +276,7 @@ unsafe fn tile_faces() -> (i32, [bool; TILES as usize], [(&'static str, String, 
         ("\u{E705}", "VPN".to_string(), vpn_sub),
         ("\u{E793}", tr!("topbar.windows_mode").to_string(), mode.to_string()),
         ("\u{E7ED}", tr!("topbar.do_not_disturb").to_string(), onoff(Some(crate::quiet::on()))),
-        ("\u{E755}", t!("Блокировка поворота", "Rotation lock", ar: "قفل التدوير", ja: "回転ロック", pt: "Bloqueio de rotação", zh: "旋转锁定", cs: "Uzamčení otáčení", es: "Bloqueo de rotación", de: "Drehsperre", fr: "Verrouillage de la rotation", tr: "Döndürme kilidi", tw: "旋轉鎖定", ko: "회전 잠금", uk: "Блокування повороту", pl: "Blokada obrotu").to_string(), onoff(Some(rotation_lock))),
+        ("\u{E755}", tr!("topbar.rotation_lock").to_string(), onoff(Some(rotation_lock))),
     ];
     (q, states, tiles)
 }

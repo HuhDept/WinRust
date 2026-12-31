@@ -112,7 +112,7 @@ pub(super) unsafe fn start_menu(cx: i32) {
         let it = match *to {
             "!restart" if update => fly::MItem::new(tr!("topbar.update_and_restart")),
             "!shutdown" if update => fly::MItem::new(tr!("topbar.update_and_shut_down")),
-            _ => fly::MItem::new(winrust_common::tables::extra(en, t!(*ru, *en, ja: *ja, pt: *pt, zh: *zh))),
+            _ => fly::MItem::new(winrust_common::tables::pick(ru, en, ja, pt, zh)),
         };
         items.push(if i == WINX_TOOLS.len() { it.sep() } else { it });
         targets.push(*to);

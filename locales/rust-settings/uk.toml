@@ -1129,3 +1129,4 @@
 "rust_settings.the_update_s_own_installer_failed" = "Збій інсталятора самого оновлення"
 "rust_settings.no_internet_connection" = "Немає підключення до інтернету"
 "rust_settings.windows_gave_no_reason" = "Windows не повідомила причину"
+"rust_settings.of_used" = "{} із {} зайнято"

@@ -27,7 +27,7 @@ use windows::{
     },
     core::{GUID, PCWSTR},
 };
-use winrust_common::t;
+use winrust_common::tr;
 
 use crate::{RESORT_TIMER, SORT_COL, ST, availability, exact, listing, wm};
 
@@ -111,20 +111,12 @@ fn worker_loop(shared: Arc<(Mutex<Option<ScanJob>>, Condvar)>) {
 
 /// Localized label for the "Date created" sort option.
 pub(crate) fn created_label() -> &'static str {
-    t!("Дата создания", "Date created",
-        ar: "تاريخ الإنشاء", ja: "作成日時", pt: "Data de criação", zh: "创建日期",
-        cs: "Datum vytvoření", es: "Fecha de creación", de: "Erstellungsdatum",
-        fr: "Date de création", tr: "Oluşturma tarihi", tw: "建立日期",
-        ko: "만든 날짜", uk: "Дата створення", pl: "Data utworzenia")
+    tr!("rust_explorer.date_created")
 }
 
 /// Localized label for the "Length" (video/audio duration) sort option.
 pub(crate) fn duration_label() -> &'static str {
-    t!("Продолжительность", "Length",
-        ar: "المدة", ja: "長さ", pt: "Duração", zh: "时长",
-        cs: "Délka", es: "Duración", de: "Länge",
-        fr: "Durée", tr: "Uzunluk", tw: "長度",
-        ko: "길이", uk: "Тривалість", pl: "Długość")
+    tr!("rust_explorer.length")
 }
 
 /// True for common video and audio extensions whose Windows Shell property store can expose duration.

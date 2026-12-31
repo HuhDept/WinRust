@@ -137,7 +137,7 @@ unsafe extern "system" fn pin_proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             1
         }
         WM_MOUSEWHEEL => {
-            let dir = crate::bar_input::wheel_notches(i32::MAX, wp).signum(); // a touchpad sends many small parts of a notch
+            let dir = crate::bar::input::wheel_notches(i32::MAX, wp).signum(); // a touchpad sends many small parts of a notch
             if dir == 0 {
                 return 0;
             }

@@ -2,7 +2,7 @@
 //! (Pen, Box, Arrow, Blur, conditional Undo), resizable floating Pin preview, external Edit, Save, Upload, and Copy.
 //! Switched to Video (or opened so by Win+Shift+R) the selection is recorded instead: `rec.rs` takes over from there.
 //! Runs on its own thread and message loop so a busy bar cannot stall it.
-mod text;
+mod ocr_ui; mod ocr_view; mod text;
 mod text_tool;
 pub(crate) mod toolbar;
 mod ui;
@@ -102,6 +102,7 @@ pub(in crate::clip) struct St {
     pub(in crate::clip) film: Option<(Rect, isize)>, // record this once the overlay is gone, with this window (0: none) brought forward
     pub(in crate::clip) scroll_hint: Option<&'static str>,
     pub(in crate::clip) sel: Option<Rect>,
+    pub(in crate::clip) ocr: Option<ocr_ui::OcrState>,
     pub(in crate::clip) drag: Option<DragKind>,
     pub(in crate::clip) tool: Option<Tool>,
     ink: ink::Ink,
@@ -198,7 +199,7 @@ pub(in crate::clip) fn sel_item_meta(act: SelAction) -> (&'static str, &'static 
         SelAction::Tool(Tool::Rect) => ("\u{E739}", tr!("topbar.box")),
         SelAction::Tool(Tool::Ellipse) => ("\u{EA3A}", tr!("topbar.ellipse")),
         SelAction::Tool(Tool::Arrow) => ("\u{E72A}", tr!("topbar.arrow")),
-        SelAction::Tool(Tool::Line) => ("\u{E921}", t!("Линия", "Line", ar: "خط", tw: "直線", zh: "直线", es: "Línea", uk: "Лінія", ja: "直線", pt: "Linha", cs: "Čára", de: "Linie", fr: "Ligne", tr: "Çizgi", ko: "직선", pl: "Linia")),
+        SelAction::Tool(Tool::Line) => ("\u{E921}", tr!("topbar.line")),
         SelAction::Tool(Tool::Text) => ("\u{E8D2}", tr!("topbar.text")),
         SelAction::Tool(Tool::Blur) => ("\u{E80A}", tr!("topbar.blur")),
         SelAction::Tool(Tool::Redact) => ("\u{E72E}", tr!("topbar.redact")),
@@ -287,7 +288,6 @@ pub(in crate::clip) fn handle_cursor(h: Handle) -> *const u16 {
         Handle::E | Handle::W => IDC_SIZEWE,
     }
 }
-
 
 #[test]
 fn pin_only_accepts_a_finished_photo_selection() {

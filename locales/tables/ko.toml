@@ -1,0 +1,9 @@
+# Static table translations (ko)
+"tables.winrust_calculator" = "WinRust 계산기"
+"tables.winrust_device_manager" = "WinRust 장치 관리자"
+"tables.winrust_disk_management" = "WinRust 디스크 관리"
+"tables.winrust_event_viewer" = "WinRust 이벤트 뷰어"
+"tables.winrust_notepad" = "WinRust 메모장"
+"tables.winrust_notifications" = "WinRust 알림"
+"tables.winrust_player" = "WinRust 미디어 플레이어"
+"tables.winrust_registry_editor" = "WinRust 레지스트리 편집기"
