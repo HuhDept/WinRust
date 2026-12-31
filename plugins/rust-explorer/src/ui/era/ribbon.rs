@@ -80,7 +80,7 @@ impl ExplorerRibbon {
         let tab_h = sc(RIBBON_COLLAPSED_DIP);
         let pad = sc(8);
         let mut x = area.left + pad;
-        self.tabs = RIBBON_TABS.iter().enumerate().map(|(i, t)| {
+        self.tabs = RIBBON_TABS.iter().map(|t| {
             let w = sc(10) * t.chars().count() as i32 + sc(28);
             let r = rc(x, area.top, x + w, area.top + tab_h);
             x += w + sc(4);
@@ -148,7 +148,7 @@ impl ExplorerRibbon {
 
     /// Which command sits under `(x, y)`; only meaningful when expanded.
     pub(crate) fn command_at(&self, x: i32, y: i32) -> Option<RibbonCommand> {
-        self.buttons.iter().find(|(c, r)| r.right > r.left && x >= r.left && x < r.right && y >= r.top && y < r.bottom).map(|(c, _)| *c)
+        self.buttons.iter().find(|(_c, r)| r.right > r.left && x >= r.left && x < r.right && y >= r.top && y < r.bottom).map(|(c, _)| *c)
     }
 
     /// The chevron toggle rect, for the hit test.

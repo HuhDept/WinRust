@@ -5,7 +5,6 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use super::*;
-use windows_sys::Win32::{Foundation::{HWND, RECT}, Graphics::Gdi::*, UI::WindowsAndMessaging::*};
 
 mod xp_tasks;
 mod win7_cmd;
@@ -63,7 +62,7 @@ pub struct ExplorerEraLayout {
 }
 
 /// Resolves the chrome dimensions for an era layout at the window's current DPI.
-pub fn compute_era_layout(cw: i32, nav: ExplorerEraNav, toolbar: ExplorerEraToolbar, status: ExplorerEraStatus, scale: f32) -> ExplorerEraLayout {
+pub fn compute_era_layout(cw: i32, nav: ExplorerEraNav, toolbar: ExplorerEraToolbar, status: ExplorerEraStatus, _scale: f32) -> ExplorerEraLayout {
     let chrome_h = match toolbar {
         ExplorerEraToolbar::Win810Ribbon => sc(RIBBON_EXPANDED_DIP) + sc(CHROME_H),
         _ => sc(CHROME_H),

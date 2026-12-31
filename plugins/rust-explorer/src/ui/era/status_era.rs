@@ -5,7 +5,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use super::*;
-use super::{era_fill_round, era_text};
+use super::era_text;
 
 /// Which look the status bar wears.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]

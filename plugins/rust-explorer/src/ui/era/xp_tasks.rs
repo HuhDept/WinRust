@@ -42,7 +42,7 @@ pub struct CachedRowDetails {
     pub count: usize,
 }
 
-/// A thread-local cache the details pane fills at paint or reload time only.
+// A thread-local cache the details pane fills at paint or reload time only.
 thread_local! {
     static ROW_CACHE: RefCell<Vec<CachedRowDetails>> = const { RefCell::new(Vec::new()) };
 }
@@ -112,7 +112,7 @@ pub(crate) fn xp_tasks_hits(area: RECT, tasks: &[XpTaskCard], scale: f32) -> Vec
         let row_h = sc(22);
         let card_h = sc(8) + row_h * card.rows.len() as i32 + sc(8);
         let mut ry = y + sc(8);
-        for (label, id) in &card.rows {
+        for (_label, id) in &card.rows {
             hits.push((rc(area.left + pad + sc(4), ry, area.left + pad + sc(4) + inner_w(area, pad, 0), ry + row_h), *id));
             ry += row_h;
         }
