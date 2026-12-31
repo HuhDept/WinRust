@@ -146,7 +146,7 @@ pub(super) fn clear_user_switches(sid: &str) {
 
 const USER_WINLOGON_KEY: &str = r"HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon";
 
-fn our_winlogon_shell(sid: &str) -> bool {
+pub(super) fn our_winlogon_shell(sid: &str) -> bool {
     let key = i18n::reg::for_user(USER_WINLOGON_KEY, sid);
     let exe = rx_dir().join("rs-shell.exe").to_string_lossy().into_owned();
     i18n::reg::get_text(&key, "Shell").is_some_and(|v| folder_backup::is_our_shell_value(&v, &exe))

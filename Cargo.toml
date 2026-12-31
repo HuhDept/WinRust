@@ -180,6 +180,10 @@ path = "src/install/explorer/guests.rs"
 name = "explorer-shell-opt-in"
 path = "src/install/explorer/shell_opt_in.rs"
 
+[[test]]
+name = "explorer-shell-verify"
+path = "src/install/explorer/shell_verify.rs"
+
 [workspace.lints.clippy]
 # Handles are raw pointers everywhere in this WinAPI code; the rest are layout/style taste, not bugs.
 # Bug-finding lints (if_same_then_else, manual_checked_ops) and collapsible_if are enabled with targeted #[allow] where intentional.

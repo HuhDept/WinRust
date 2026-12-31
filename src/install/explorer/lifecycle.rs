@@ -20,6 +20,7 @@ pub(crate) fn rx_install() -> Result<(), String> {
     ensure_user_hive_loaded(sid)?;
     let need: &[&str] = if replace_shell { &["rust-explorer.exe", "rs-shell.exe"] } else { &["rust-explorer.exe"] };
     let mut stopped = false;
+    let (mut touched_shell, mut auto_restart_written, mut service_trimmed, mut rolled_back) = (false, false, false, false);
     let r = with_payload(need, |d| {
         // an antivirus may delete a freshly unpacked exe: find out before the running copies are stopped
         for &n in need {
@@ -39,6 +40,7 @@ pub(crate) fn rx_install() -> Result<(), String> {
         put(&d.join("rust-explorer.exe"), &fm)?;
         if replace_shell {
             put(&d.join("rs-shell.exe"), &sh)?;
+            verify_active_exe(&sh)?;
         }
         backup_folder_bindings(sid)?;
         // Save the baseline after staging the files, immediately before the first shell change.
@@ -47,6 +49,9 @@ pub(crate) fn rx_install() -> Result<(), String> {
         }
         if !winrust_common::reg::set_text(RX_STATE, RX_USER_SID, sid) {
             return Err(trf!("installer.could_not_save_the_user_sid", RX_STATE = RX_STATE, RX_USER_SID = RX_USER_SID));
+        }
+        if replace_shell {
+            touched_shell = true;
         }
         for k in RX_FOLDERS {
             let key = i18n::reg::for_user(k, sid);
@@ -57,24 +62,42 @@ pub(crate) fn rx_install() -> Result<(), String> {
         // the bar's Start panel and the search list Start Menu shortcuts only: without one rust-explorer has no entry (and no icon) there
         soft(tr!("installer.start_menu_shortcut_rust_explorer_was_no"), shortcut(&start_lnk("Rust Explorer"), &fm, ""));
         if replace_shell {
-            let task_ok = register_shell_launch(sid, &sh, first_shell_setup)?;
+            let mode = register_shell_launch(sid, &sh, first_shell_setup)?;
+            verify_active_shell(sid, &sh, mode)?;
             if first_shell_setup || has_snapshot {
                 trim_write(AUTO_RESTART_SHELL.target, 0)?;
+                auto_restart_written = true;
             } else {
                 WARN.lock().unwrap().push(MISSING_AUTO_RESTART_BACKUP.get().into());
             }
             give_back_services();
             if first_shell_setup {
                 apply_service_trim();
+                service_trimmed = true;
+            }
+            launch_installed_overlay(&sh, mode == LaunchMode::OverlayTask);
+            // Defender may quarantine rs-shell.exe or rs-overlay as the overlay starts (#4999, #4996).
+            verify_active_shell(sid, &sh, mode)?;
+            if first_shell_setup {
                 remove_dword(RX_SETUP_PENDING)?;
             }
-            launch_installed_overlay(&sh, task_ok);
         }
         Ok(())
     });
-    // An update that failed after the overlay was stopped (the antivirus took the new rs-shell.exe, a registry write was
-    // denied): start the installed one again instead of leaving the session without its desktop until the next sign-in.
-    if r.is_err() && stopped && replace_shell && !first_shell_setup && rx_dir().join("rs-shell.exe").is_file()
+    let r = match r {
+        Ok(()) => Ok(()),
+        Err(err) if replace_shell && (touched_shell || (!rx_dir().join("rs-shell.exe").is_file() && (has_snapshot || !first_shell_setup))) => {
+            rolled_back = true;
+            let rb = rollback_failed_install(sid, first_shell_setup, auto_restart_written, service_trimmed, has_snapshot);
+            Err(match rb {
+                Ok(()) => format!("{err} {}", tr!("installer.shell_config_restored")),
+                Err(re) => format!("{err} {}", trf!("installer.shell_config_restore_failed", error = re)),
+            })
+        }
+        Err(err) => Err(err),
+    };
+    // An update that failed before touching shell settings (old rs-shell.exe still intact): restart it.
+    if r.is_err() && stopped && replace_shell && !rolled_back && !first_shell_setup && rx_dir().join("rs-shell.exe").is_file()
         && crate::task::run("rs-overlay").is_err()
         && !winrust_common::launch::session_user_args(&rx_dir().join("rs-shell.exe"), &["--overlay"])
     {
@@ -103,10 +126,9 @@ fn backup_folder_bindings(sid: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn register_shell_launch(sid: &str, sh: &Path, first_setup: bool) -> Result<bool, String> {
+fn register_shell_launch(sid: &str, sh: &Path, first_setup: bool) -> Result<LaunchMode, String> {
     let run_key = i18n::reg::for_user(RUN_KEY, sid);
     let switch_key = i18n::reg::for_user(RX_SWITCH, sid);
-    // on by default, but an update keeps the user's choice: turning it off in the gear menu must survive a reinstall
     if first_setup || winrust_common::reg::get_dword(&switch_key, "ReplaceExplorer").is_none() {
         reg_add_dword(&switch_key, "ReplaceExplorer", 1)?;
     }
@@ -114,29 +136,19 @@ fn register_shell_launch(sid: &str, sh: &Path, first_setup: bool) -> Result<bool
     let want_shell = !gpo_managed
         && winrust_common::reg::get_dword(&switch_key, "ReplaceExplorer") == Some(1)
         && winrust_common::reg::get_dword(&switch_key, "NativeDesktop") != Some(1);
-    // Register per-user HKCU\...\Winlogon\Shell so Winlogon starts rs-shell directly without Explorer flashing on logon.
-    // Never touch HKLM\...\Winlogon\Shell; use --overlay if GPO pins the shell, ReplaceExplorer is off, NativeDesktop is on, or another custom shell is set.
-    let shell_set = if want_shell {
-        set_user_winlogon_shell(sid, sh)?
-    } else {
-        let _ = clear_user_our_winlogon_shell(sid);
-        false
-    };
-    let task_ok = if shell_set {
+    let shell_set = if want_shell { set_user_winlogon_shell(sid, sh)? } else { let _ = clear_user_our_winlogon_shell(sid); false };
+    let mode = if shell_set {
         let _ = crate::task::delete("rs-overlay");
         let _ = reg_del_val(&run_key, "rs-overlay");
-        false
+        LaunchMode::DirectShell
+    } else if (crate::task::Task { name: "rs-overlay", exe: sh, args: "--overlay", user: Some(sid), highest: false, when: crate::task::When::Logon }).register().is_ok() {
+        let _ = reg_del_val(&run_key, "rs-overlay");
+        LaunchMode::OverlayTask
     } else {
-        let ok = crate::task::Task { name: "rs-overlay", exe: sh, args: "--overlay", user: Some(sid), highest: false, when: crate::task::When::Logon }.register().is_ok();
-        if ok {
-            let _ = reg_del_val(&run_key, "rs-overlay");
-        } else {
-            WARN.lock().unwrap().push(tr!("installer.rs_overlay_task_was_not_created_it_start").into());
-            reg_add_str(&run_key, "rs-overlay", &format!("\"{}\" --overlay", sh.display()))?;
-        }
-        ok
+        WARN.lock().unwrap().push(tr!("installer.rs_overlay_task_was_not_created_it_start").into());
+        reg_add_str(&run_key, "rs-overlay", &format!("\"{}\" --overlay", sh.display()))?;
+        LaunchMode::OverlayRun
     };
-    // Record per-user HKCU\...\Winlogon\Shell in Journal so uninstall restores the exact prior state.
     let j = rx_journal()?;
     if shell_set {
         let wl_key = i18n::reg::for_user(HKCU_WINLOGON, sid);
@@ -145,7 +157,7 @@ fn register_shell_launch(sid: &str, sh: &Path, first_setup: bool) -> Result<bool
     } else if !want_shell {
         j.give_back()?;
     }
-    Ok(task_ok)
+    Ok(mode)
 }
 
 fn launch_installed_overlay(sh: &Path, task_ok: bool) {
