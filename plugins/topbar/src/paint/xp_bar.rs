@@ -264,7 +264,9 @@ pub(crate) unsafe fn sync_bar_os_backdrop(hwnd: HWND) {
     let r = i18n::style::resolved_bar();
     let req = backdrop_request_for(&r);
     let ctx = system_theme_context();
-    let tier = effective_tier(&ctx, r.material_tier, false, false);
+    let allow_hc_override = i18n::style::user_overrides()
+        .a11y_media.as_ref().and_then(|a| a.hc_override_system).unwrap_or(false);
+    let tier = effective_tier(&ctx, r.material_tier, false, allow_hc_override);
     let fallback = r.extended_palette.taskbar_bg.to_colorref();
     let build = win_build_number();
     let action = select_os_backdrop(build, req, tier, false, false, fallback);

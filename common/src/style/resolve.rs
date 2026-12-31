@@ -130,7 +130,10 @@ pub fn resolve_with_ctx(
 
     let explicit_variant = user.era_variant.or(saved.era_variant);
     let mut era_variant = explicit_variant.or_else(|| style.classic_era().map(EraVariant::default_for));
-    if material_tier == Some(MaterialTier::Tier1OpaqueGdi) && era_variant == Some(EraVariant::Win7AeroGlass) {
+    if material_tier == Some(MaterialTier::Tier1OpaqueGdi)
+        && era_variant == Some(EraVariant::Win7AeroGlass)
+        && explicit_variant.is_none()
+    {
         era_variant = Some(EraVariant::Win7AeroOpaque);
     }
 
