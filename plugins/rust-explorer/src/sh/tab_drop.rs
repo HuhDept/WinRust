@@ -149,8 +149,9 @@ impl IDropTarget_Impl for TabDrop_Impl {
             let late_paths = o.ok().and_then(hdrop_paths).unwrap_or_default();
             if late_paths.is_empty() {
                 preview.finish(virtual_drop_effect(allowed));
-                let eff = drop_virtual_folder(self.main, o.ok()?, &to, *pt, k, allowed)
-                    .inspect_err(|error| warn_virtual_drop(self.main, error))?;
+                let data = o.ok()?;
+                let eff = drop_virtual_folder(self.main, data, &to, *pt, k, allowed)
+                    .inspect_err(|error| warn_virtual_drop(self.main, data, error))?;
                 unsafe { *e = eff };
                 return Ok(());
             }

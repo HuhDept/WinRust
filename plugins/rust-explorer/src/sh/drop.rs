@@ -49,10 +49,12 @@ impl Drop for DropPreview<'_> {
     fn drop(&mut self) { self.finish(DROPEFFECT_NONE); }
 }
 
-pub(super) fn warn_virtual_drop(main: isize, error: &Error) {
+pub(super) fn warn_virtual_drop(main: isize, data: &IDataObject, error: &Error) {
     use crate::actions::{AfterTransfer, cancel_external, external_done, register_external};
     if main == 0 { return; }
     let super::Outcome::Failed(text) = super::failed(error.clone()) else { return; };
+    // The Shell shows its own error dialog for sources that offer virtual files.
+    if has_virtual_files(data) { return; }
     // Let OLE return to the drag source before showing a modal warning.
     let id = register_external(AfterTransfer::Refresh, None);
     let done = external_done(id, false, false, Some(text));
@@ -253,8 +255,9 @@ impl IDropTarget_Impl for DropT_Impl {
             if late_paths.is_empty() {
                 if let DropAt::Folder(dir) = &to {
                     preview.finish(virtual_drop_effect(allowed));
-                    let eff = drop_virtual_folder(self.main, o.ok()?, dir, *pt, k, allowed)
-                        .inspect_err(|error| warn_virtual_drop(self.main, error))?;
+                    let data = o.ok()?;
+                    let eff = drop_virtual_folder(self.main, data, dir, *pt, k, allowed)
+                        .inspect_err(|error| warn_virtual_drop(self.main, data, error))?;
                     unsafe { *e = eff };
                     return Ok(());
                 }
