@@ -83,7 +83,8 @@ use shell_verify::{
 };
 use upgrade_backup::PriorShell;
 use shell_verify::upgrade_state::{
-    BackupAction, PersistedUpgrade, UPGRADE_STATE_FILE, backup_action, complete_partial_backup,
+    BackupAction, PendingState, PersistedUpgrade, UPGRADE_PENDING_ACTIVE, UPGRADE_PENDING_RETIRED,
+    UPGRADE_STATE_FILE, backup_action, clear_retry_state_with, complete_partial_backup,
     load_upgrade_backup, remove_upgrade_backup, save_upgrade_backup,
     should_cleanup_after_install, should_cleanup_on_unrecovered_error, upgrade_backup_dir,
 };

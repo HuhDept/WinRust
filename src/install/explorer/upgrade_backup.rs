@@ -24,12 +24,12 @@ fn restore_if_changed<T: PartialEq>(
 impl PriorShell {
     /// Captures the prior working shell into `upgrade-prev` before replacing files, or reuses an existing
     /// persisted backup across installer restarts without overwriting it.
-    pub(super) fn capture_or_reuse(sid: &str, kind: InstallKind, upgrade_pending: bool) -> Result<Self, String> {
+    pub(super) fn capture_or_reuse(sid: &str, kind: InstallKind, pending: PendingState) -> Result<Self, String> {
         let rx = rx_dir();
         let bdir = upgrade_backup_dir(&rx);
         let state_exists = bdir.join(UPGRADE_STATE_FILE).is_file();
         let any_bak_exists = bdir.join("rust-explorer.exe").is_file() || bdir.join("rs-shell.exe").is_file();
-        match backup_action(kind, upgrade_pending, state_exists, any_bak_exists) {
+        match backup_action(kind, pending, state_exists, any_bak_exists) {
             BackupAction::SkipFresh => Ok(Self {
                 kind,
                 reused: false,
@@ -54,8 +54,13 @@ impl PriorShell {
                 "{}: UpgradePending is set but upgrade backup state.txt is missing; existing backup files were preserved",
                 bdir.display()
             )),
-            BackupAction::CaptureNew | BackupAction::CompletePartial => {
-                let complete = !state_exists && any_bak_exists;
+            BackupAction::CaptureNew | BackupAction::CompletePartial | BackupAction::PurgeStaleThenCapture => {
+                let purging = pending == PendingState::Retired;
+                if purging {
+                    remove_upgrade_backup(&rx)?;
+                    remove_dword(RX_UPGRADE_PENDING)?;
+                }
+                let complete = !purging && !state_exists && any_bak_exists;
                 let wl_key = i18n::reg::for_user(HKCU_WINLOGON, sid);
                 let run_key = i18n::reg::for_user(RUN_KEY, sid);
                 let switch_key = i18n::reg::for_user(RX_SWITCH, sid);
@@ -168,15 +173,21 @@ impl PriorShell {
         confirm_overlay_started(sid, &sh, mode, true, dispatched, 15)
     }
 
-    /// Removes the persisted upgrade backup directory and clears `RX_UPGRADE_PENDING`.
+    /// Retires the persisted upgrade backup safely: marks `RX_UPGRADE_PENDING = 2` before deleting files,
+    /// and clears `RX_UPGRADE_PENDING` only after `remove_upgrade_backup()` succeeds.
     pub(super) fn clear_retry_state(&self) -> Result<(), String> {
-        let mut errs = Vec::new();
-        if let Err(e) = remove_upgrade_backup(&rx_dir()) {
-            errs.push(e);
-        }
-        if let Err(e) = remove_dword(RX_UPGRADE_PENDING) {
-            errs.push(e);
-        }
-        join_errors(errs)
+        let rx = rx_dir();
+        let has_backup = upgrade_backup_dir(&rx).exists();
+        let pending = PendingState::from_dword(trim_read(RX_UPGRADE_PENDING)?);
+        clear_retry_state_with(
+            has_backup,
+            pending,
+            || {
+                reg_create_key(RX_STATE)?;
+                trim_write(RX_UPGRADE_PENDING, UPGRADE_PENDING_RETIRED)
+            },
+            || remove_upgrade_backup(&rx),
+            || remove_dword(RX_UPGRADE_PENDING),
+        )
     }
 }

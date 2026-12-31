@@ -12,7 +12,8 @@ pub(crate) fn rx_install() -> Result<(), String> {
     // An older installation may already have applied the tweaks without saving the originals.
     let has_snapshot = AUTO_RESTART_SHELL.load(trim_read)?.is_some();
     let setup_pending = trim_read(RX_SETUP_PENDING)? == Some(1);
-    let upgrade_pending = replace_shell && trim_read(RX_UPGRADE_PENDING)? == Some(1);
+    let upgrade_pending_state = PendingState::from_dword(trim_read(RX_UPGRADE_PENDING)?);
+    let upgrade_pending = replace_shell && upgrade_pending_state == PendingState::Active;
     let first_shell_setup = replace_shell && (setup_pending || (!upgrade_pending && !rx_dir().join("rs-shell.exe").is_file() && !has_snapshot));
     let kind = if first_shell_setup { InstallKind::Fresh } else { InstallKind::Upgrade };
     let session_sid = init()?.sid.as_str();
@@ -22,7 +23,7 @@ pub(crate) fn rx_install() -> Result<(), String> {
     let sid = sid.as_str();
     ensure_user_hive_loaded(sid)?;
     let need: &[&str] = if replace_shell { &["rust-explorer.exe", "rs-shell.exe"] } else { &["rust-explorer.exe"] };
-    let prior = if replace_shell { Some(PriorShell::capture_or_reuse(sid, kind, upgrade_pending)?) } else { None };
+    let prior = if replace_shell { Some(PriorShell::capture_or_reuse(sid, kind, upgrade_pending_state)?) } else { None };
     let mut stopped = false;
     let (mut touched_shell, mut auto_restart_written, mut service_trimmed) = (false, false, false);
     let r = with_payload(need, |d| {
@@ -32,7 +33,7 @@ pub(crate) fn rx_install() -> Result<(), String> {
         }
         if replace_shell && kind == InstallKind::Upgrade && !upgrade_pending {
             reg_create_key(RX_STATE)?;
-            trim_write(RX_UPGRADE_PENDING, 1)?;
+            trim_write(RX_UPGRADE_PENDING, UPGRADE_PENDING_ACTIVE)?;
         }
         if replace_shell {
             let _ = run("taskkill", &["/f", "/im", "rs-shell.exe"]);

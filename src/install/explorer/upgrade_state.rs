@@ -4,6 +4,25 @@ use super::{InstallKind, LaunchMode, StartupOutcome};
 
 pub(crate) const UPGRADE_BACKUP_DIR: &str = "upgrade-prev";
 pub(crate) const UPGRADE_STATE_FILE: &str = "state.txt";
+pub(crate) const UPGRADE_PENDING_ACTIVE: u32 = 1;
+pub(crate) const UPGRADE_PENDING_RETIRED: u32 = 2;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PendingState {
+    None,
+    Active,
+    Retired,
+}
+
+impl PendingState {
+    pub(crate) fn from_dword(val: Option<u32>) -> Self {
+        match val {
+            Some(UPGRADE_PENDING_ACTIVE) => Self::Active,
+            Some(UPGRADE_PENDING_RETIRED) => Self::Retired,
+            _ => Self::None,
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct PersistedUpgrade {
@@ -23,6 +42,7 @@ pub(crate) enum BackupAction {
     SkipFresh,
     CaptureNew,
     CompletePartial,
+    PurgeStaleThenCapture,
     ReuseExisting,
     CorruptPending,
 }
@@ -32,26 +52,54 @@ pub(crate) fn upgrade_backup_dir(rx_dir: &Path) -> PathBuf {
 }
 
 /// Selects how to handle `upgrade-prev` before modifying files:
-/// - `state.txt` present -> always reuse without overwriting.
-/// - Backup exe(s) exist without `state.txt` and `upgrade_pending == false` -> complete missing files/state without overwriting existing backups.
-/// - Backup exe(s) exist without `state.txt` and `upgrade_pending == true` -> refuse to overwrite or synthesize state from possibly upgraded files.
+/// - `PendingState::Retired` -> previous install already succeeded; purge stale backup before capturing a fresh one.
+/// - `state.txt` present (not retired) -> always reuse without overwriting.
+/// - Backup exe(s) exist without `state.txt` and not active -> complete missing files/state without overwriting existing backups.
+/// - `PendingState::Active` without `state.txt` -> refuse to overwrite or synthesize state from possibly upgraded files.
 pub(crate) fn backup_action(
     kind: InstallKind,
-    upgrade_pending: bool,
+    pending: PendingState,
     state_exists: bool,
     any_bak_exists: bool,
 ) -> BackupAction {
     if kind == InstallKind::Fresh {
         BackupAction::SkipFresh
+    } else if pending == PendingState::Retired {
+        BackupAction::PurgeStaleThenCapture
     } else if state_exists {
         BackupAction::ReuseExisting
     } else if any_bak_exists {
-        if upgrade_pending { BackupAction::CorruptPending } else { BackupAction::CompletePartial }
-    } else if upgrade_pending {
+        if pending == PendingState::Active { BackupAction::CorruptPending } else { BackupAction::CompletePartial }
+    } else if pending == PendingState::Active {
         BackupAction::CorruptPending
     } else {
         BackupAction::CaptureNew
     }
+}
+
+/// Retires upgrade retry state safely:
+/// 1. When backup files exist, marks `RX_UPGRADE_PENDING = 2` (retired) BEFORE attempting deletion.
+/// 2. Removes `upgrade-prev`. If deletion fails, returns `Err` and leaves `RX_UPGRADE_PENDING = 2`
+///    so future upgrades purge the stale backup instead of reusing it or being blocked.
+/// 3. Deletes `RX_UPGRADE_PENDING` ONLY after `remove_backup()` succeeds.
+pub(crate) fn clear_retry_state_with(
+    has_backup: bool,
+    pending: PendingState,
+    mark_retired: impl FnOnce() -> Result<(), String>,
+    remove_backup: impl FnOnce() -> Result<(), String>,
+    clear_pending: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    if !has_backup && pending == PendingState::None {
+        return Ok(());
+    }
+    if has_backup && pending != PendingState::Retired {
+        mark_retired()?;
+    }
+    remove_backup()?;
+    if pending != PendingState::None || has_backup {
+        clear_pending()?;
+    }
+    Ok(())
 }
 
 /// Only confirmed startup clears pending markers and retained upgrade backups.
@@ -360,17 +408,99 @@ mod tests {
 
     #[test]
     fn backup_action_and_cleanup_rules_preserve_pending_upgrade_backups() {
-        assert_eq!(backup_action(InstallKind::Fresh, true, true, true), BackupAction::SkipFresh);
-        assert_eq!(backup_action(InstallKind::Upgrade, false, false, false), BackupAction::CaptureNew);
-        assert_eq!(backup_action(InstallKind::Upgrade, true, true, true), BackupAction::ReuseExisting);
-        assert_eq!(backup_action(InstallKind::Upgrade, false, true, false), BackupAction::ReuseExisting);
-        assert_eq!(backup_action(InstallKind::Upgrade, false, false, true), BackupAction::CompletePartial);
-        assert_eq!(backup_action(InstallKind::Upgrade, true, false, true), BackupAction::CorruptPending);
-        assert_eq!(backup_action(InstallKind::Upgrade, true, false, false), BackupAction::CorruptPending);
+        assert_eq!(backup_action(InstallKind::Fresh, PendingState::Active, true, true), BackupAction::SkipFresh);
+        assert_eq!(backup_action(InstallKind::Upgrade, PendingState::None, false, false), BackupAction::CaptureNew);
+        assert_eq!(backup_action(InstallKind::Upgrade, PendingState::Active, true, true), BackupAction::ReuseExisting);
+        assert_eq!(backup_action(InstallKind::Upgrade, PendingState::None, true, false), BackupAction::ReuseExisting);
+        assert_eq!(backup_action(InstallKind::Upgrade, PendingState::None, false, true), BackupAction::CompletePartial);
+        assert_eq!(backup_action(InstallKind::Upgrade, PendingState::Active, false, true), BackupAction::CorruptPending);
+        assert_eq!(backup_action(InstallKind::Upgrade, PendingState::Active, false, false), BackupAction::CorruptPending);
+        assert_eq!(backup_action(InstallKind::Upgrade, PendingState::Retired, true, true), BackupAction::PurgeStaleThenCapture);
+        assert_eq!(backup_action(InstallKind::Upgrade, PendingState::Retired, false, true), BackupAction::PurgeStaleThenCapture);
+        assert_eq!(backup_action(InstallKind::Upgrade, PendingState::Retired, false, false), BackupAction::PurgeStaleThenCapture);
+        assert_eq!(PendingState::from_dword(None), PendingState::None);
+        assert_eq!(PendingState::from_dword(Some(UPGRADE_PENDING_ACTIVE)), PendingState::Active);
+        assert_eq!(PendingState::from_dword(Some(UPGRADE_PENDING_RETIRED)), PendingState::Retired);
         assert!(should_cleanup_after_install(StartupOutcome::Running));
         assert!(!should_cleanup_after_install(StartupOutcome::DelayedPending));
         assert!(should_cleanup_on_unrecovered_error(false));
         assert!(!should_cleanup_on_unrecovered_error(true));
+    }
+
+    #[test]
+    fn partial_cleanup_failure_marks_retired_keeps_flag_and_allows_subsequent_upgrade() {
+        use std::cell::{Cell, RefCell};
+        // Case 1: Nothing on disk or in registry -> no-op.
+        clear_retry_state_with(false, PendingState::None, || panic!("no mark"), || panic!("no rm"), || panic!("no clear")).unwrap();
+
+        // Case 2: mark_retired() fails -> neither remove_backup nor clear_pending runs.
+        let err = clear_retry_state_with(
+            true,
+            PendingState::Active,
+            || Err("registry denied".into()),
+            || panic!("must not remove before retiring"),
+            || panic!("must not clear before retiring"),
+        );
+        assert_eq!(err, Err("registry denied".into()));
+
+        // Case 3: remove_upgrade_backup() fails -> marks Retired BEFORE delete, NEVER clears RX_UPGRADE_PENDING.
+        let pending = Cell::new(PendingState::Active);
+        let steps = RefCell::new(Vec::new());
+        let err = clear_retry_state_with(
+            true,
+            pending.get(),
+            || { steps.borrow_mut().push("mark_retired"); pending.set(PendingState::Retired); Ok(()) },
+            || { steps.borrow_mut().push("remove_backup"); Err("rs-shell.exe locked".into()) },
+            || { steps.borrow_mut().push("clear_pending"); pending.set(PendingState::None); Ok(()) },
+        );
+        assert_eq!(err, Err("rs-shell.exe locked".into()));
+        assert_eq!(*steps.borrow(), vec!["mark_retired", "remove_backup"]);
+        assert_eq!(pending.get(), PendingState::Retired, "pending flag must remain Retired when backup delete fails");
+
+        // Next upgrade sees Retired (even with stale state.txt OR missing state.txt + leftover exe) -> PurgeStaleThenCapture.
+        assert_eq!(backup_action(InstallKind::Upgrade, pending.get(), true, true), BackupAction::PurgeStaleThenCapture);
+        assert_eq!(backup_action(InstallKind::Upgrade, pending.get(), false, true), BackupAction::PurgeStaleThenCapture);
+
+        // Case 4: Subsequent cleanup after lock releases clears backup FIRST, then removes RX_UPGRADE_PENDING.
+        steps.borrow_mut().clear();
+        clear_retry_state_with(
+            true,
+            pending.get(),
+            || { steps.borrow_mut().push("mark_retired"); Ok(()) },
+            || { steps.borrow_mut().push("remove_backup"); Ok(()) },
+            || { steps.borrow_mut().push("clear_pending"); pending.set(PendingState::None); Ok(()) },
+        ).unwrap();
+        assert_eq!(*steps.borrow(), vec!["remove_backup", "clear_pending"]);
+        assert_eq!(pending.get(), PendingState::None);
+
+        // Case 5: Even if backup dir was already gone while Retired flag lingered, next upgrade purges flag cleanly.
+        assert_eq!(backup_action(InstallKind::Upgrade, PendingState::Retired, false, false), BackupAction::PurgeStaleThenCapture);
+        let mut cleared = false;
+        clear_retry_state_with(false, PendingState::Retired, || panic!("no mark"), || Ok(()), || { cleared = true; Ok(()) }).unwrap();
+        assert!(cleared);
+    }
+
+    #[test]
+    fn retired_stale_backup_is_purged_and_replaced_by_fresh_v2_backup() {
+        let rx = temp_dir("purge-stale");
+        let sid = "S-1-5-21-1001";
+        fs::write(rx.join("rust-explorer.exe"), b"v1-explorer").unwrap();
+        fs::write(rx.join("rs-shell.exe"), b"v1-shell").unwrap();
+        save_upgrade_backup(&rx, &sample_state(sid)).unwrap();
+        // v2 is now installed and confirmed; stale v1 backup lingered under PendingState::Retired.
+        fs::write(rx.join("rust-explorer.exe"), b"v2-explorer").unwrap();
+        fs::write(rx.join("rs-shell.exe"), b"v2-shell").unwrap();
+
+        let bdir = upgrade_backup_dir(&rx);
+        assert_eq!(
+            backup_action(InstallKind::Upgrade, PendingState::Retired, bdir.join(UPGRADE_STATE_FILE).is_file(), true),
+            BackupAction::PurgeStaleThenCapture
+        );
+        remove_upgrade_backup(&rx).unwrap();
+        save_upgrade_backup(&rx, &sample_state(sid)).unwrap();
+        assert_eq!(fs::read(bdir.join("rust-explorer.exe")).unwrap(), b"v2-explorer");
+        assert_eq!(fs::read(bdir.join("rs-shell.exe")).unwrap(), b"v2-shell");
+        let _ = fs::remove_dir_all(&rx);
     }
 
     #[test]
@@ -408,7 +538,7 @@ mod tests {
         let v1_state = sample_state(sid);
 
         // Run 1: first upgrade captures v1 backup before replacing executables.
-        assert_eq!(backup_action(InstallKind::Upgrade, false, false, false), BackupAction::CaptureNew);
+        assert_eq!(backup_action(InstallKind::Upgrade, PendingState::None, false, false), BackupAction::CaptureNew);
         save_upgrade_backup(&rx, &v1_state).unwrap();
         // Attempting to capture again over existing backup is refused.
         assert!(save_upgrade_backup(&rx, &v1_state).is_err());
@@ -420,7 +550,7 @@ mod tests {
         // Run 2 (simulated installer restart): pending state selects ReuseExisting and preserves v1 bytes.
         let bdir = upgrade_backup_dir(&rx);
         assert_eq!(
-            backup_action(InstallKind::Upgrade, true, bdir.join(UPGRADE_STATE_FILE).is_file(), bdir.join("rs-shell.exe").is_file()),
+            backup_action(InstallKind::Upgrade, PendingState::Active, bdir.join(UPGRADE_STATE_FILE).is_file(), bdir.join("rs-shell.exe").is_file()),
             BackupAction::ReuseExisting
         );
         let (loaded, pairs) = load_upgrade_backup(&rx, sid).unwrap();
@@ -469,7 +599,7 @@ mod tests {
         // Simulate interrupted backup after rs-shell.exe was copied, before rust-explorer.exe or state.txt.
         fs::write(bdir.join("rs-shell.exe"), b"v1-original-shell").unwrap();
 
-        assert_eq!(backup_action(InstallKind::Upgrade, false, false, true), BackupAction::CompletePartial);
+        assert_eq!(backup_action(InstallKind::Upgrade, PendingState::None, false, true), BackupAction::CompletePartial);
         let (completed, pairs) = complete_partial_backup(&rx, PersistedUpgrade {
             has_rust_explorer_bak: true,
             has_rs_shell_bak: false,
@@ -490,7 +620,7 @@ mod tests {
 
         // Pending upgrade missing state.txt must report CorruptPending rather than synthesizing from live files.
         fs::remove_file(bdir.join(UPGRADE_STATE_FILE)).unwrap();
-        assert_eq!(backup_action(InstallKind::Upgrade, true, false, true), BackupAction::CorruptPending);
+        assert_eq!(backup_action(InstallKind::Upgrade, PendingState::Active, false, true), BackupAction::CorruptPending);
         let _ = fs::remove_dir_all(&rx);
     }
 }
