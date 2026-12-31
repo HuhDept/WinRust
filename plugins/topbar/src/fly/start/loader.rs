@@ -245,6 +245,7 @@ pub fn load_apps() {
         });
     }
     v.iter_mut().for_each(|a| a.program = program(&a.path_str, links.get(&a.path)));
+    let pin_targets = super::search_pins::target_cache_from_links(&links);
     *LNK_SEEN.lock().unwrap() = Some(links);
     v.sort_unstable_by(|a, b| crate::start_index::compare_names(&a.name, &b.name));
     v.dedup_by(|a, b| a.lower == b.lower);
@@ -259,6 +260,8 @@ pub fn load_apps() {
     let px = icon_px().max(sc(48)).max(16);
     *BORN.lock().unwrap() = Some(born);
     uninstall::refresh(&v);
+    let search_pins = super::search_pins::alive_search_pins();
+    super::search_pins::sync_search_pins_with_cache(&mut v, &search_pins, &pin_targets);
     // Only what was not there before: queueing the whole list again made the first Start after a minute reload every icon
     // and repaint itself whole for each of them, in the middle of its own animation.
     let mut apps = APPS.lock().unwrap();

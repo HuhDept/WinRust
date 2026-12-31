@@ -1,16 +1,108 @@
-//! The pins that the app list does not hold, added to it while the user searches.
+//! The pins that the app list does not hold, added to it off the UI thread so typing never stalls.
 
+use std::collections::HashMap;
 use super::*;
+use super::favorites::pin_alive;
 use super::pins_io::{resolved_pin_target, same_start_app_by};
 
+static SYNC_BUSY: AtomicBool = AtomicBool::new(false);
+static SYNC_DIRTY: AtomicBool = AtomicBool::new(false);
+
+/// Lower-cased path -> lower-cased shortcut target extracted from `LNK_SEEN`.
+pub(super) fn target_cache_from_links(links: &HashMap<Vec<u16>, (String, bool)>) -> HashMap<String, String> {
+    links
+        .iter()
+        .filter(|(_, (target, _))| !target.is_empty())
+        .map(|(path, (target, _))| {
+            let end = path.iter().position(|&c| c == 0).unwrap_or(path.len());
+            (String::from_utf16_lossy(&path[..end]).trim().to_lowercase(), target.clone())
+        })
+        .collect()
+}
+
+/// Snapshot pinned paths and keep only those that currently exist. Never call while holding `APPS` or on the UI thread.
+pub(super) fn alive_search_pins() -> Vec<String> {
+    let paths: Vec<String> = lock_pins().all_paths().into_iter().map(str::to_string).collect();
+    paths.into_iter().filter(|p| pin_alive(p)).collect()
+}
+
+/// Coalesced background sync for search-only pins when pins change outside `load_apps()`.
+pub(super) fn request_search_pin_sync() {
+    if START_HW.load(Relaxed) == 0 && APPS_GEN.load(Acquire) == 0 {
+        return;
+    }
+    SYNC_DIRTY.store(true, Release);
+    if SYNC_BUSY.swap(true, Acquire) {
+        return;
+    }
+    crate::shared::spawn(|| {
+        loop {
+            while SYNC_DIRTY.swap(false, std::sync::atomic::Ordering::AcqRel) {
+                sync_search_pins_now();
+            }
+            SYNC_BUSY.store(false, Release);
+            if !SYNC_DIRTY.load(Acquire) || SYNC_BUSY.swap(true, Acquire) {
+                break;
+            }
+        }
+    });
+}
+
+/// Runs one search-pin sync pass using `LNK_SEEN` targets and pre-resolving uncached pin shortcuts outside `APPS`.
+pub(super) fn sync_search_pins_now() {
+    let _com = super::loader::Apartment::new();
+    let search_pins = alive_search_pins();
+    let mut cached_targets = LNK_SEEN
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .map(target_cache_from_links)
+        .unwrap_or_default();
+    for p in &search_pins {
+        let key = p.trim().to_lowercase();
+        if key.ends_with(".lnk") && !cached_targets.contains_key(&key) {
+            let target = resolved_pin_target(p);
+            if !target.is_empty() {
+                cached_targets.insert(key, target);
+            }
+        }
+    }
+    let mut apps = lock_apps();
+    let changed = sync_search_pins_with_cache(&mut apps, &search_pins, &cached_targets);
+    drop(apps);
+    if changed {
+        APPS_GEN.fetch_add(1, Release);
+        let hw = START_HW.load(Relaxed);
+        if hw != 0 {
+            unsafe { PostMessageW(hw as HWND, WM_APP_APPS, 0, 0) };
+        }
+    }
+}
+
 /// Pins from outside the catalog must still be searchable by the label shown on their tile.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn sync_search_pins(apps: &mut Vec<AppEntry>, pins: &[String]) -> bool {
     sync_search_pins_by(apps, pins, resolved_pin_target)
 }
 
+/// Same as `sync_search_pins`, reusing already-resolved shortcut targets before touching COM/disk.
+pub(super) fn sync_search_pins_with_cache(
+    apps: &mut Vec<AppEntry>,
+    pins: &[String],
+    cached_targets: &HashMap<String, String>,
+) -> bool {
+    sync_search_pins_by(apps, pins, |p| {
+        let key = p.trim().to_lowercase();
+        if let Some(target) = cached_targets.get(&key).filter(|t| !t.is_empty()) {
+            return target.clone();
+        }
+        resolved_pin_target(p)
+    })
+}
+
 pub(super) fn sync_search_pins_by(apps: &mut Vec<AppEntry>, pins: &[String], resolve: impl Fn(&str) -> String) -> bool {
-    // This runs while the user types, over every pin and every app: each shortcut is read once at most.
-    let mut targets = std::collections::HashMap::<String, String>::new();
+    // Cache each resolved target for the duration of this sync pass so every path is resolved once at most.
+    let mut targets = HashMap::<String, String>::new();
     let mut target = |p: &str| targets.entry(p.to_string()).or_insert_with(|| resolve(p)).clone();
     let folded: Vec<String> = pins.iter().map(|p| p.to_lowercase()).collect();
     let before = apps.len();

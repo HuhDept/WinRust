@@ -21,16 +21,25 @@ pub(in crate::fly) fn pinned_load() {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
         Err(_) => return, // unreadable: keep what we have rather than save an empty list over it
     };
-    let mut g = lock_pins();
-    if *g != next {
-        *g = next;
-        PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
+    let changed = {
+        let mut g = lock_pins();
+        if *g != next {
+            *g = next;
+            PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
+            true
+        } else {
+            false
+        }
+    };
+    if changed {
+        super::search_pins::request_search_pin_sync();
     }
 }
 
 pub(in crate::fly) fn save_pins(layout: &crate::start_pins::PinLayout) {
     PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
     let _ = winrust_common::user_fs::write_atomic(pin_file(), layout.serialize().as_bytes()); // never half a list
+    super::search_pins::request_search_pin_sync();
 }
 
 pub(super) fn resolved_pin_target(path: &str) -> String {
