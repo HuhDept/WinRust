@@ -208,7 +208,7 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
         }
     }
     SelectObject(dc, if named { f_txt } else { f_small });
-    let who = if named { crate::mac::user_name() } else { hint };
+    let who = if named { i18n::account::display_name().to_string() } else { hint };
     // Hide the avatar while a power hint or confirmation is shown so long translations fit without truncation.
     text(dc, &who, r(if named { 58 } else { 20 }, h - 52, w - 16 - 44 * power_order().len() as i32 - 8, h - 12), if named { pal().text } else { pal().dim }, DT_LEFT | DT_END_ELLIPSIS);
 }

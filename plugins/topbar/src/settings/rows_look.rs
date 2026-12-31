@@ -62,6 +62,10 @@ pub(super) unsafe fn theme_rows() -> Vec<Row> {
         st::set_bar_opacity(v);
         relook(false);
     }));
+    v.push(toggle(st::click_through_label(), opt(Opt::ClickThroughGaps) != 0, || {
+        flip(Opt::ClickThroughGaps);
+        relook(false);
+    }));
     v.push(toggle(t!("Непрозрачная панель при развёрнутом окне", "Opaque when a window is maximized", id: "Buram saat jendela dimaksimalkan", ar: "معتمة عند تكبير نافذة", ja: "ウィンドウ最大化時は不透明にする", pt: "Opaca com janela maximizada", zh: "窗口最大化时不透明", cs: "Neprůhledná při maximalizovaném okně", es: "Opaca al maximizar una ventana", de: "Deckend bei maximiertem Fenster", fr: "Opaque lorsqu’une fenêtre est agrandie", tr: "Pencere ekranı kapladığında opak", tw: "視窗最大化時不透明", ko: "창이 최대화되면 불투명하게", uk: "Непрозора панель при розгорнутому вікні", pl: "Nieprzezroczysty przy zmaksymalizowanym oknie"), opt(Opt::OpaqueMaximized) != 0, || {
         flip(Opt::OpaqueMaximized);
         relook(false);

@@ -26,7 +26,7 @@ pub(super) const NOTES_H: i32 = 40 + 56 * crate::notif::ROWS as i32 + 8; // the 
 pub(super) const SCAN_MS: u64 = 4000;
 
 /// Quick settings: how many slider rows (volume, plus brightness on a laptop).
-pub(super) const TILES: u8 = 12; // a grid 3 wide
+pub(super) const TILES: u8 = 13; // a grid 3 wide
 
 // the tiles can be dragged into another order (#166)
 thread_local! {
@@ -98,7 +98,7 @@ pub(super) unsafe fn second_bar() -> Option<HWND> {
     if hw.is_null() { return None; }
     let monitor = |w| MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
     let here = monitor(hw);
-    crate::second::bars().into_iter().map(|(bar, _)| bar).find(|&bar| monitor(bar) == here)
+    crate::second::bars().into_iter().map(|(bar, _)| bar).find(|&bar| !crate::second::is_extra(bar) && monitor(bar) == here)
 }
 
 /// `toggle` for a panel that another one leads to: it opens over the `bar` that one was on.
@@ -197,7 +197,7 @@ pub(super) unsafe fn place_at_bar(k: Kind, bar_hwnd: HWND, bar: RECT, top: bool)
     mi.cbSize = size_of::<MONITORINFO>() as u32;
     let mon = (GetMonitorInfoW(MonitorFromRect(&bar, MONITOR_DEFAULTTONEAREST), &mut mi) != 0)
         .then_some([mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.bottom]);
-    let edge = crate::second::current_edge();
+    let edge = crate::second::edge_of(bar_hwnd);
     let br = [bar.left, bar.top, bar.right, bar.bottom];
     // Start's height comes from the room on this monitor, not on the main one (a taller monitor showed fewer rows)
     BAR_ROOM.set(mon.map_or(0, |m| crate::second::panel_room(m, br, sc(16), edge)));
@@ -228,20 +228,43 @@ pub(super) unsafe fn settle(k: Kind, x: i32, y: i32, w: i32, h: i32) {
 /// pixels): a right click on that bar opens its menu over the click, the way a right click on the primary bar does.
 pub(crate) fn move_menu(cx: i32, bar: HWND, top: bool) {
     if is_open(Kind::Menu) {
-        unsafe { at_bar(bar, |b| place_menu(cx, b, top)) };
+        unsafe { at_bar(bar, |b| place_menu(cx, bar, b, top)) };
     }
 }
 
-unsafe fn place_menu(cx: i32, bar: RECT, top: bool) {
+unsafe fn place_menu(cx: i32, bar_hwnd: HWND, bar: RECT, top: bool) {
     let (w, h) = (sc(size(Kind::Menu).0), sc(size(Kind::Menu).1));
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
     let mon = (GetMonitorInfoW(MonitorFromRect(&bar, MONITOR_DEFAULTTONEAREST), &mut mi) != 0)
         .then_some([mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.bottom]);
-    let (x, y) = crate::second::menu_pos(cx, mon, [bar.left, bar.top, bar.right, bar.bottom], w, h, sc(8), crate::second::current_edge());
+    let (x, y) = crate::second::menu_pos(cx, mon, [bar.left, bar.top, bar.right, bar.bottom], w, h, sc(8), crate::second::edge_of(bar_hwnd));
     FIN.set((x, y));
     FIN_TOP.set(top);
     settle(Kind::Menu, x, y, w, h);
+}
+
+/// How long the Wi-Fi panel keeps its size after a switch press: a live refresh landing between
+/// two rapid presses would move the switch (the panel is bottom-anchored), so the second press
+/// would hit whatever now sits at the old point, or miss the panel altogether on a shrink (#4473).
+/// At least 800 ms and at least the system double-click time, so a refresh arriving 600-800 ms
+/// after the press is still covered; every actual switch press restarts the interval.
+pub(super) fn wifi_resize_quiet_ms(dblclk_ms: u64) -> u64 {
+    dblclk_ms.max(800)
+}
+
+pub(super) fn defer_wifi_resize(now: u64, dblclk_ms: u64) {
+    WIFI_RESIZE_UNTIL.set(now.saturating_add(wifi_resize_quiet_ms(dblclk_ms)));
+}
+
+/// Called by the switch action itself (`wifi_radio`), never by a press that only aims at
+/// it, so a menu dismiss or any other gesture cannot hold the panel size.
+pub(super) fn note_wifi_switch() {
+    defer_wifi_resize(unsafe { now_ms() }, unsafe { GetDoubleClickTime() } as u64);
+}
+
+pub(super) fn wifi_resize_deferred(now: u64, until: u64) -> bool {
+    until != 0 && now < until
 }
 
 /// Preserve the monitor and the edge the flyout was attached to, including during its slide-in.
@@ -249,6 +272,21 @@ pub(super) unsafe fn resize_state_panel(hw: HWND, k: Kind) {
     let (w, h) = (sc(size(k).0), sc(size(k).1));
     let mut r: RECT = zeroed();
     if GetClientRect(hw, &mut r) == 0 || (r.right, r.bottom) == (w, h) { return; }
+    if k == Kind::Wifi {
+        let now = now_ms();
+        let until = WIFI_RESIZE_UNTIL.get();
+        if wifi_resize_deferred(now, until) {
+            // paint and hit tests already use the new size's rects, so both stay consistent in the
+            // old-sized window (clipped when grown, blank below when shrunk); the one-shot timer
+            // applies the geometry when the quiet interval expires, no new refresh needed (#4473)
+            SetTimer(hw, WIFI_RESIZE_TIMER, (until - now) as u32, None);
+            return;
+        }
+        if until != 0 {
+            WIFI_RESIZE_UNTIL.set(0);
+            KillTimer(hw, WIFI_RESIZE_TIMER);
+        }
+    }
     let (x, y) = FIN.get();
     let y = if FIN_TOP.get() { y } else { y + r.bottom - h };
     FIN.set((x, y));

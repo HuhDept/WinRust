@@ -7,7 +7,7 @@ mod look;
 mod notify;
 
 use super::*;
-pub(super) use keys::{allow_close_tab_globally, allow_fullscreen_key, handle_list_key};
+pub(super) use keys::{allow_close_tab_globally, allow_fullscreen_key, handle_list_key, swallow_new_window_repeat};
 pub(crate) use look::{look, look_at_row, look_soon, retry_look};
 pub(super) use look::ask_picture;
 pub(super) use notify::{keyboard_menu, on_notify, under_selected};
@@ -17,12 +17,13 @@ thread_local! { static TYPED: std::cell::Cell<Option<std::time::Instant>> = cons
 thread_local! { static RETRY: std::cell::RefCell<Option<(usize, String, String)>> = const { std::cell::RefCell::new(None) }; } // a rename refused for bad characters: (row, name it was for, typed text) to reopen the editor on (#683)
 
 pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
-        ui::set_dpi(GetDpiForWindow(h));
+        ui::set_dpi(ui::window_dpi(desk(), GetDpiForWindow(h), ui::dpi_default()));
         let inst = GetModuleHandleW(ptr::null());
         labels::reload(); desk_arrow::allow_broadcast(h); // before the pane and the tabs are painted
         // desktop mode has no tab bar / address bar: the null handles are harmless to every SendMessage below
         let (mut tab, mut edit) = (0 as HWND, 0 as HWND);
         if !desk() {
+            text_size::reload();
             ui::dark_title(h);
             // the chrome (tabs, toolbar, address pill) is one painted window; the address box is a real edit inside its pill
             tab = CreateWindowExW(0, w("RxChrome").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN, 0, 0, 0, 0, h, 0 as _, inst, ptr::null());
@@ -44,6 +45,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             desktop::shadow::init();
             // transparent background (the desktop paints it) and optional shadowed labels (ListviewShadow)
             put(list, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_TRANSPARENTBKGND as usize, LVS_EX_TRANSPARENTBKGND as isize);
+            if single_click() { put(list, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_ONECLICKACTIVATE as usize, LVS_EX_ONECLICKACTIVATE as isize); }
             desktop::shadow::apply_desktop_shadow_style(list);
             for msg in [LVM_SETBKCOLOR, LVM_SETTEXTBKCOLOR] { put(list, msg, 0, CLR_NONE); }
             put(list, LVM_SETTEXTCOLOR, 0, 0x00FF_FFFF);
@@ -134,7 +136,7 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     10 | 11 if !paths.is_empty() => copy_paths(h, &paths, wp == 10),
                     12 if !no_folder(&dir) => paste_here(h, &dir),
                     13 if can_rename(&dir) => batch_rename::start(h),
-                    14 if !paths.is_empty() && !in_zip() => if lp != 0 { delete_permanently(h, &paths); } else { delete_in_background(h, &paths); }
+                    14 if !paths.is_empty() && !in_zip() => if lp != 0 { delete_permanently(h, &paths, true); } else { delete_key(h, &paths); }
                     _ => {}
                 }
             }
@@ -231,7 +233,8 @@ pub(super) unsafe fn show_renamed((i, name): (usize, String)) {
     let (list, grouped) = ST.with_borrow(|st| (st.list, st.grouped_icons));
     if !ST.with_borrow(|st| st.rows.get(i).is_some_and(|r| r.name == name)) { return; }
     if grouped {
-        let name = shown_name(&name, false);
+        let is_dir = ST.with_borrow(|st| st.rows.get(i).is_some_and(|r| r.dir));
+        let name = shown_name(&name, false, is_dir);
         let mut text = w(&name);
         icon_group_label(i, name);
         let mut it: LVITEMW = std::mem::zeroed();

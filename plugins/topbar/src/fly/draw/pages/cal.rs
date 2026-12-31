@@ -69,7 +69,7 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
                 let why = if crate::rem::bad_time(&REM_TEXT.with_borrow(|t| t.clone())) {
                     t!("Такого времени нет: часы от 0 до 23, минуты от 0 до 59", "No such time: hours are 0 to 23, minutes 0 to 59", id: "Waktu tidak valid: jam 0 sampai 23, menit 0 sampai 59", ar: "وقت غير صحيح: الساعات من 0 إلى 23، والدقائق من 0 إلى 59", ja: "その時刻はありません: 時は 0～23、分は 0～59 です", pt: "Esse horário não existe: horas de 0 a 23, minutos de 0 a 59", zh: "没有这个时间：小时为 0 至 23，分钟为 0 至 59", es: "Esa hora no existe: horas de 0 a 23, minutos de 0 a 59", de: "Diese Uhrzeit gibt es nicht: Stunden 0 bis 23, Minuten 0 bis 59", fr: "Cette heure n’existe pas : heures de 0 à 23, minutes de 0 à 59", tr: "Böyle bir saat yok: saat 0-23, dakika 0-59", tw: "沒有這個時間：小時為 0 至 23，分鐘為 0 至 59", uk: "Такого часу немає: години від 0 до 23, хвилини від 0 до 59", pl: "Nie ma takiej godziny: godziny od 0 do 23, minuty od 0 do 59")
                 } else {
-                    t!("Это время уже прошло: выберите другое", "That time has already passed: pick a later one", id: "Waktu itu sudah lewat: pilih yang lebih lambat", ja: "その時刻は過ぎています: 後の時刻を指定してください", pt: "Esse horário já passou: escolha um mais tarde", zh: "该时间已过：请选择之后的时间", es: "Esa hora ya pasó: elige una más tarde", tw: "該時間已過：請選擇較晚的時間", uk: "Цей час уже минув: виберіть інший", fr: "Cette heure est déjà passée : choisissez-en une plus tard", de: "Diese Zeit ist schon vorbei: Wählen Sie eine spätere", tr: "Bu saat geçti: daha geç bir saat seçin", pl: "Ta godzina już minęła: wybierz późniejszą")
+                    t!("Это время уже прошло: выберите другое", "That time has already passed: pick a later one", id: "Waktu itu sudah lewat: pilih yang lebih lambat", ar: "هذا الوقت مضى: اختر وقتًا لاحقًا", ja: "その時刻は過ぎています: 後の時刻を指定してください", pt: "Esse horário já passou: escolha um mais tarde", zh: "该时间已过：请选择之后的时间", es: "Esa hora ya pasó: elige una más tarde", tw: "該時間已過：請選擇較晚的時間", uk: "Цей час уже минув: виберіть інший", fr: "Cette heure est déjà passée : choisissez-en une plus tard", de: "Diese Zeit ist schon vorbei: Wählen Sie eine spätere", tr: "Bu saat geçti: daha geç bir saat seçin", pl: "Ta godzina już minęła: wybierz późniejszą")
                 };
                 text(dc, why, r(20, ry + 6, w - 20, ry + 34), WARN, start);
             } else {
@@ -94,12 +94,12 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
             let typed = REM_TEXT.with_borrow(|t| t.clone());
             let inner = RECT { left: inp.left + sc(10), right: inp.right - sc(8), ..inp };
             if !ime::paint(dc, &typed, inner) {
-                text(dc, t!("Напр. 15:30 позвонить — Enter", "e.g. 15:30 call mum, then Enter", id: "mis. 15:30 telepon ibu, lalu Enter", ja: "例: 15:30 電話 — Enter", pt: "ex.: 15:30 ligar — Enter", zh: "例如 15:30 打电话，回车", es: "p. ej., 15:30 llamar a mamá, luego Enter", tw: "例如：15:30 打電話，按 Enter", uk: "Напр. 15:30 зателефонувати — Enter", fr: "15:30 appeler maman, Entrée", de: "z. B. 15:30 Mama anrufen, dann Enter", tr: "15:30 annemi ara, Enter", pl: "np. 15:30 zadzwonić do mamy, potem Enter"), inner, pal().dim, DT_LEFT);
+                text(dc, t!("Напр. 15:30 позвонить — Enter", "e.g. 15:30 call mum, then Enter", id: "mis. 15:30 telepon ibu, lalu Enter", ar: "مثال: 15:30 اتصل بأمي، ثم Enter", ja: "例: 15:30 電話 — Enter", pt: "ex.: 15:30 ligar — Enter", zh: "例如 15:30 打电话，回车", es: "p. ej., 15:30 llamar a mamá, luego Enter", tw: "例如：15:30 打電話，按 Enter", uk: "Напр. 15:30 зателефонувати — Enter", fr: "15:30 appeler maman, Entrée", de: "z. B. 15:30 Mama anrufen, dann Enter", tr: "15:30 annemi ara, Enter", pl: "np. 15:30 zadzwonić do mamy, potem Enter"), inner, pal().dim, start);
             }
             let add_bg = mix(card, pal().text, 0.08);
             fill(dc, add, add_bg, sc(10)); // g() only paints while hovered, so the button itself is drawn first
             g(Act::RemAdd, add, add_bg, mix(card, pal().text, 0.16), sc(10));
-            text(dc, t!("Добавить", "Add", id: "Tambah", ja: "追加", pt: "Add", zh: "添加", es: "Agregar", tw: "新增", uk: "Додати", fr: "Ajouter", de: "Hinzufügen", tr: "Ekle", pl: "Dodaj"), add, pal().accent, DT_CENTER);
+            text(dc, t!("Добавить", "Add", id: "Tambah", ar: "إضافة", ja: "追加", pt: "Add", zh: "添加", es: "Agregar", tw: "新增", uk: "Додати", fr: "Ajouter", de: "Hinzufügen", tr: "Ekle", pl: "Dodaj"), add, pal().accent, DT_CENTER);
             for (i, rm) in rems.iter().enumerate() {
                 let top = ry + 74 + 30 * i as i32;
                 fill(dc, rem_del(w, i as i32), mix(card, pal().text, 0.08), sc(13)); // the delete button, visible without hover

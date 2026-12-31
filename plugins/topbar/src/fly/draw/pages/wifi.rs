@@ -35,8 +35,6 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
             Some((note, pal().dim))
         } else if !NET_READY.get() {
             None
-        } else if NO_ACCESS.get() {
-            Some((t!("Включите геолокацию для приложений", "Turn on location for desktop apps", id: "Nyalakan lokasi untuk aplikasi desktop", ar: "تشغيل الموقع لتطبيقات سطح المكتب", ja: "デスクトップ アプリの位置情報をオンにしてください", pt: "Ative a localização para apps de área de trabalho", zh: "请为桌面应用开启定位", cs: "Zapněte polohu pro desktopové aplikace", es: "Activa la ubicación para apps de escritorio", de: "Standort für Desktop-Apps aktivieren", fr: "Activez la localisation pour les applications de bureau", tr: "Masaüstü uygulamaları için konumu açın", tw: "請為桌面應用程式開啟位置權限", ko: "데스크톱 앱의 위치 권한을 켜세요", uk: "Увімкніть геолокацію для програм", pl: "Włącz lokalizację dla aplikacji klasycznych").into(), pal().dim))
         } else {
             match state {
                 Link::Wifi(_) => None,
@@ -87,10 +85,7 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
             text(dc, &dots, r(30, 90, w - 30, 128), pal().text, DT_LEFT);
             // a blinking caret after the dots
             if (now_ms() / 530).is_multiple_of(2) {
-                let mut tr = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-                let wd = wide(&dots);
-                DrawTextW(dc, wd.as_ptr(), -1, &mut tr, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
-                let cx = sc(30) + tr.right - tr.left + sc(2);
+                let cx = (sc(30) + winrust_common::dwrite::caret_x(dc, &dots, dots.chars().count(), DT_SINGLELINE | DT_NOPREFIX) + sc(2)).min(sc(w - 30));
                 fill(dc, RECT { left: cx, top: sc(100), right: cx + sc(2), bottom: sc(118) }, pal().accent, 0);
             }
             BUSY.set(true);

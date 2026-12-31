@@ -174,10 +174,15 @@ pub(crate) fn shortcuts_on_desktop(h: HWND, paths: &[PathBuf]) {
     }
 }
 
-/// Whether "Create shortcut" can work on `paths`, shown in `dir`: a drive, This PC and the Recycle Bin have no file to
-/// point a `.lnk` at, and This PC is no folder to put one in.
+/// Whether a desktop shortcut can point at each of `paths`: a drive, This PC and the Recycle Bin have no file to point
+/// a `.lnk` at.
+pub(crate) fn can_shortcut_to_desktop(paths: &[PathBuf]) -> bool {
+    !paths.is_empty() && paths.iter().all(|p| p.is_absolute() && p.file_name().is_some() && !is_bin(p))
+}
+
+/// Whether "Create shortcut" can work on `paths`, shown in `dir`: This PC is no folder to put one in.
 pub(crate) fn can_make_shortcuts(paths: &[PathBuf], dir: &Path) -> bool {
-    !no_folder(dir) && !paths.is_empty() && paths.iter().all(|p| p.is_absolute() && p.file_name().is_some() && !is_bin(p))
+    !no_folder(dir) && can_shortcut_to_desktop(paths)
 }
 
 pub(crate) fn create_shortcut_label() -> &'static str {
@@ -232,11 +237,17 @@ mod tests {
     fn shortcuts_are_offered_for_files_and_folders_only() {
         let dir = Path::new(r"C:\work");
         let (file, folder) = (dir.join("a.txt"), dir.join("sub"));
-        assert!(can_make_shortcuts(&[file.clone(), folder], dir));
+        assert!(can_make_shortcuts(&[file.clone(), folder.clone()], dir));
         assert!(!can_make_shortcuts(&[], dir));
         assert!(!can_make_shortcuts(&[PathBuf::from(r"D:\")], dir), "a drive has no name to give the shortcut");
         assert!(!can_make_shortcuts(&[file.clone(), PathBuf::from(BIN)], dir));
-        assert!(!can_make_shortcuts(&[file], Path::new(THIS_PC)));
+        assert!(!can_make_shortcuts(std::slice::from_ref(&file), Path::new(THIS_PC)));
+        assert!(can_shortcut_to_desktop(&[file.clone(), folder.clone()]));
+        assert!(!can_shortcut_to_desktop(&[]));
+        assert!(!can_shortcut_to_desktop(&[PathBuf::from(r"D:\")]));
+        assert!(!can_shortcut_to_desktop(&[file.clone(), PathBuf::from(BIN)]));
+        assert!(!can_shortcut_to_desktop(&[PathBuf::from(r"a.txt")]), "a relative path has no place on the desktop");
+        assert!(!can_shortcut_to_desktop(&[PathBuf::from(THIS_PC)]));
     }
 
     #[test]

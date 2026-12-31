@@ -185,7 +185,7 @@ Windows 11 tarzı çubukta pencereler, saat, ses düzeyi ve menüler bulunur. Ex
 | Kısayol | İşlev |
 |---|---|
 | Win+Ctrl+1/2/3 veya Win+&#96; | Masaüstleri arasında geçiş |
-| Win+1…9 | Çubuktaki ilgili uygulamayı açma |
+| Win+1…9,0 / Win+Shift+1…9,0 | Çubuktaki ilgili uygulamayı açma |
 | Win+D | Masaüstünü gösterme |
 | Win+I | Ayarlar’ı açma |
 | Win+E | Dosya yöneticisini açma |
@@ -213,6 +213,7 @@ Sekmeli dosya yöneticisini ve masaüstünü sağlar. Sol bölmede Geri Dönüş
 - Sağ tıklama menüsünden **ZIP olarak sıkıştır** (tüm çekirdekler) veya **Buraya çıkar** (ZIP ve 7z) seçilebilir. WinRust kendi ZIP motorunu kullanır. `.zip` dosyalarını klasör gibi gezebilir, içlerinden dosya kopyalayabilir veya açabilirsiniz.
 - Diğer programlardaki **Klasörde göster** komutu dosyayı seçer. İndirilenler, Belgeler, Masaüstü, Resimler, Müzik, Videolar ve sabitlenmiş klasörlerde açık pencere yokken de çalışır. Farenin geri ve ileri düğmeleri desteklenir.
 - Masaüstüne sağ tıklayarak simge ve metinleri gizleyebilir veya boyutlandırabilir, Görüntü ayarları ve Kişiselleştir seçeneklerine ulaşabilirsiniz. Masaüstü ve klasör menülerinden o konumda cmd veya PowerShell’i yönetici olarak açabilirsiniz.
+- Masaüstü çitleri simgeleri sekmeli panellerde toplar. Masaüstünde boş bir yere sağ tıklayıp **Yeni çit**'i seçin, simgeleri üzerine bırakın (bir klasörse kopyalama mı taşıma mı diye sorar) ya da geri alın; bir sekmeyi bir klasöre yöneltirseniz içeriğini canlı gösterir. Çitin kendi menüsünden simge / liste görünümü, simge boyutu ve sıralama değiştirilir; **Çiti dağıt** simgeleri masaüstüne geri verir. Yerleşim `%APPDATA%\WinRust\fences.txt` dosyasında tutulur ve çubuğun temasıyla saydamlığına uyar. `rust-explorer --import-fences <dosya> --preview` hazır bir yerleşimi içe aktarır ([biçim](docs/fences-import.md)).
 - Telefonlar ve kameralar Taşınabilir cihazlar altında görünür. İçeriklerine göz atabilir ve dosyaları açabilirsiniz.
 
 ### rust-explorer-app
@@ -252,7 +253,7 @@ Yalnızca dosya ve kısayol eklenir. Win+I ve çubuk menüleri WinRust Ayarları
 
 Başlat menüsündeki **WinRust Shortcuts** ile kayıtlı altı aracın (`rust-search`, `topbar`, `rust-explorer`, `rtaskmgr-win32`, `photoview`, `wiztree`) genel ve pencere içi kısayollarını görüntüleyip değiştirebilirsiniz. Tuş birleşimlerini kaydetme, çakışma denetimi, değişiklikleri anında uygulama ve varsayılanlara dönme desteklenir.
 
-Program dosyası, kısayol ve `%APPDATA%\WinRust\shortcuts.txt` eklenir. Standart Windows, iletişim kutusu ve kabuk kısayolları (`Ctrl+C`, `Ctrl+X`, `Ctrl+V`, `Ctrl+A`, `Esc`, `Shift+Delete`, `Alt+Tab`, `Win+1..9` vb.), `wintools`, `rust-settings` ve `rust-search` mod kısayolları bilinçli olarak bu dosyanın dışında tutulur.
+Program dosyası, kısayol ve `%APPDATA%\WinRust\shortcuts.txt` eklenir. Standart Windows, iletişim kutusu ve kabuk kısayolları (`Ctrl+C`, `Ctrl+X`, `Ctrl+V`, `Ctrl+A`, `Esc`, `Shift+Delete`, `Alt+Tab`, `Win+1..9,0 / Win+Shift+1..9,0` vb.), `wintools`, `rust-settings` ve `rust-search` mod kısayolları bilinçli olarak bu dosyanın dışında tutulur.
 
 ### debloat
 
@@ -380,7 +381,7 @@ Aynı bilgisayarda sürekli çalışan programlar, v0.5.7’de olay tabanlı iş
 
 [Discord topluluğunda](https://discord.gg/5H4r7kBsxP) diğer kullanıcılarla ve geliştiriciyle İngilizce veya Rusça sohbet edebilir, yardım alabilir, fikirlerinizi ve masaüstü düzeninizi paylaşabilirsiniz.
 
-- **Hata mı buldunuz veya bir özellik mi istiyorsunuz?** [Yeni bir kayıt açın](https://github.com/HuhDept/WinRust/issues/new). Windows sürümünüzü ve kurulu eklentileri belirtin. Sorun kurulumla ilgiliyse `%ProgramData%\plugin-launcher\install.log` dosyasının son kısmını ekleyin. İngilizce veya Rusça yazabilirsiniz.
+- **Hata mı buldunuz veya bir özellik mi istiyorsunuz?** [Yeni bir kayıt açın](https://github.com/HuhDept/WinRust/issues/new). Windows sürümünüzü ve kurulu eklentileri belirtin. Sorun kurulumla ilgiliyse `%ProgramData%\plugin-launcher\install.log`, `rs-shell` ile ilgiliyse `%LOCALAPPDATA%\rs-shell\log.txt` dosyasının son kısmını ekleyin. İngilizce veya Rusça yazabilirsiniz.
 - **Çekme isteklerinizi bekliyoruz.** Her çekme isteği (PR) tek bir düzeltme veya özellik içermelidir. Kodu derleyip test edin (`cargo test --workspace`). Çok sayıda farklı değişikliği birleştiren büyük PR’lar incelemesi zor olduğundan kapatılır.
 - **Çeviriler** kaynak kodda, `common/` içindeki `t!` ve `tf!` makrolarında yer alır. Yeni bir dili hem burada hem de her metinde tanımlamanız gerekir.
 

@@ -65,13 +65,15 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 // HSHELL_WINDOWACTIVATED / RUDEAPPACTIVATED: clear the flash of this window AND of hidden windows
                 // of the same process (WeChat flashes a hidden window, so opening the chat window never cleared it, #632).
                 let pid = pid_of(w);
-                FLASH.with_borrow_mut(|f| attention::remaining_flash(f, w, pid, |x| pid_of(x)));
+                FLASH.with_borrow_mut(|f| attention::remaining_flash(f, w, pid, |x| pid_of(x), |x| IsWindowVisible(x) == 0));
             }
             2 => FLASH.with_borrow_mut(|f| f.retain(|&x| x != w)), // destroyed
             _ => return 0,
         }
         sync_attention(hwnd);
-        if shell_hook_checks_fullscreen(wp, lp, FS_WND.get()) { fs_update(hwnd); }
+        // A flash reveals an auto-hidden bar at once, not on the 250 ms poll: the popup that asked for
+        // attention can take the foreground and clear its flash before the poll ever sees it (#4962).
+        if wp == 0x8006 || shell_hook_checks_fullscreen(wp, lp, FS_WND.get()) { fs_update(hwnd); }
         return 0;
     }
     if msg != 0 && msg == TB_MSG.get() {
@@ -121,9 +123,12 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             dim::wake(hwnd);
         }
         BAR_TOGGLE => toggle_bar_reveal(hwnd),
-        HIDE_FLYOUTS => fly::close_now(),
+        SHOW_DESKTOP_SHORTCUT => {
+            fly::close_now();
+            switcher::recent::show_desktop();
+        }
         taskbar::DEFER_PLACE => taskbar::run_deferred_place(hwnd),
-        WIN_NUM => win_num(wp),
+        WIN_NUM => win_num(wp, lp != 0),
         WIN_ARROW => win_arrow(wp, lp == 1),
         WIN_MIN => min_windows(wp),
         WIN_X => start_menu(tip_cx(&bar_layout(hwnd), 0)),
@@ -181,7 +186,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             clip::start(wp == 6, lp as u32);
         }
         VOLKEY => {
-            if wp == 2 { toggle_mute() } else { add_volume(if wp == 0 { 4 } else { -4 }) }
+            if wp == 2 { toggle_mute() } else if let Some(d) = volkey_delta(wp) { add_volume(d) }
             popups::show_vol_osd(hwnd);
             island::volume_changed();
             InvalidateRect(hwnd, null(), 0);
@@ -240,6 +245,10 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         WM_SETTINGCHANGE if wp == SPI_SETWORKAREA as usize => {
             hide_taskbar_if_shown();
             if work_area_drifted() && may_fix_drift() { fix_work_area_drift(hwnd); }
+        }
+        // ensure_hide_minimized uses fWinIni = 0 and checks ARW_HIDE first, so this never re-enters.
+        WM_SETTINGCHANGE if startup::is_window_metrics_change(wp, lp) && !EXPLORER_UP.load(Relaxed) => {
+            startup::ensure_hide_minimized();
         }
         windows_sys::Win32::UI::WindowsAndMessaging::WM_ENDSESSION if wp != 0 => winrust_common::night_light::shutdown(),
         WM_WTSSESSION_CHANGE => session_changed(hwnd, wp as u32),

@@ -15,7 +15,9 @@ thread_local! {
     static NAV_DIRTY: Cell<bool> = const { Cell::new(false) };
 }
 
-pub(super) fn forget_frame() { STILL.set(None); SCROLL.set(None); }
+pub(super) fn forget_frame() { STILL.set(None); SCROLL.set(None); super::same::forget_look(); }
+/// The window shows a finished frame and nothing was reported to have changed since.
+pub(super) fn settled() -> bool { STILL.get().is_some() }
 
 pub(crate) unsafe fn invalidate_scroll(hwnd: HWND) {
     if let Some((w, h, dpi)) = STILL.get() && !NAV_DIRTY.get() && READY.get().is_none() {
@@ -178,7 +180,7 @@ unsafe fn render(hwnd: HWND, dc: HDC, rc: RECT, zoomed: bool, present: bool, ban
             if present { shape(dc, rc, theme().bg, 0); }
             return (60, false, false);
         }
-        let t = theme();
+        let t = super::same::painting(theme(), band.is_none());
         let hz = frame::display_refresh_hz(hwnd);
         fx::FX.with_borrow_mut(|f| f.begin(hz));
         let has = |id: i32| !GetDlgItem(hwnd, id).is_null();
@@ -361,6 +363,25 @@ mod tests {
         STILL.set(still);
         stale();
         assert!(!sidebar_only(side, rc, 144, STILL.get()));
+    }
+
+    #[test]
+    fn a_refresh_paints_unless_the_finished_frame_is_still_true() {
+        let row = || Row::Info("Memory".into(), "32 GB".into());
+        let painted = || { super::super::same::painting(theme(), true); STILL.set(Some((1280, 900, 96))); };
+        APP.with_borrow_mut(|a| (a.page, a.pages) = (0, vec![Page { title: String::new(), rows: vec![row()] }]));
+        painted();
+        assert!(page_unchanged(None, None) && page_unchanged(Some(&[row()]), None));
+        assert!(!page_unchanged(Some(&[]), None));
+        APP.with_borrow_mut(|a| a.nav_query = "mem".into());
+        assert!(!page_unchanged(None, None), "a search lists the rows of every page");
+        APP.with_borrow_mut(|a| a.nav_query.clear());
+        // leaving the compact view: the frame is made, the new size drops its values, then it is shown
+        stale();
+        STILL.set(Some((1280, 900, 96)));
+        assert!(!page_unchanged(None, None));
+        painted();
+        assert!(page_unchanged(None, None));
     }
 
     #[test]

@@ -52,7 +52,7 @@ pub(crate) const COMPACT_SPACING: Spacing = Spacing {
 pub(crate) fn metrics(compact: bool) -> Spacing { if compact { COMPACT_SPACING } else { NORMAL } }
 
 /// The spacing in effect now.
-pub(crate) fn cur() -> Spacing { metrics(on()) }
+pub(crate) fn cur() -> Spacing { crate::text_size::spacing(metrics(on())) }
 
 /// Held by the tests that switch the spacing or measure rows by it: they run at the same time.
 #[cfg(test)]

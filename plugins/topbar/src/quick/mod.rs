@@ -34,12 +34,14 @@ mod night_light;
 mod media;
 mod vpn;
 mod hdr;
+mod rotation;
 
 pub use radios::{refresh, take_radio_denied, wifi_radio, bluetooth, airplane, has_wifi, has_bluetooth, has_airplane, has_hotspot, set, set_wifi};
+pub use rotation::{rotation_lock, rotation_supported, toggle_rotation_lock};
 pub use system::{energy_saver, set_energy_saver, sticky_keys, filter_keys, set_keys, running, accessibility_on, hotspot, set_hotspot};
 pub use night_light::toggle_night_light;
-pub use media::{Media, wall_ms, MEDIA, media, seek};
-pub(crate) use media::{read_media, media_matches_app, ART_DATA, ART};
+pub use media::{Media, wall_ms, MEDIA, media, refresh_media, seek};
+pub(crate) use media::{read_media, media_matches_app, command_line as media_command_line, ART_DATA, ART};
 mod source;
 pub(crate) use source::open_source;
 pub(crate) use hdr::{hdr_key, hdr_notice};

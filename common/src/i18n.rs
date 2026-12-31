@@ -75,7 +75,7 @@ impl Lang {
     fn code(self) -> &'static str {
         ["en", "ru", "ja", "pt", "zh", "cs", "es", "de", "fr", "tr", "zh-TW", "ko", "uk", "ar", "pl", "id"][self as usize]
     }
-    /// The language of a code or a lang.txt line (`en`, `ru`, `ja`, `pt`, `zh`, `uk`, `ar`, `pl`; `zh-CN`, `zh_CN`, `ar-SA`, and `ar_SA` work too).
+    /// The language of a code or a lang.txt line (`en`, `ru`, `ja`, `pt`, `zh`, `uk`, `ar`, `pl`, `id`; `zh-CN`, `zh_CN`, `ar-SA`, and `ar_SA` work too).
     pub fn parse(s: &str) -> Lang {
         let s = s.strip_prefix('\u{feff}').unwrap_or(s).trim().to_ascii_lowercase().replace('_', "-");
         if ["zh-tw", "zh-hk", "zh-mo", "zh-hant"].iter().any(|p| s.starts_with(p)) {

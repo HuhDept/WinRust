@@ -171,14 +171,27 @@ fn new_window(dir: &Path) -> std::io::Result<()> {
     cmd.spawn().map(|_| ())
 }
 
+/// Opens `dir` in a new explorer window, warning on `h` if the process could not be started.
+fn spawn_new_window(h: HWND, dir: &Path) -> bool {
+    match new_window(dir) {
+        Ok(()) => true,
+        Err(e) => {
+            warn(h, &tf!("Не удалось открыть новое окно: {}", "Couldn't open a new window: {}", id: "Tidak dapat membuka jendela baru: {}", ar: "تعذر فتح نافذة جديدة: {}", ja: "新しいウィンドウを開けませんでした: {}", pt: "Não foi possível abrir uma nova janela: {}", zh: "无法打开新窗口：{}", es: "No se pudo abrir una ventana nueva: {}", de: "Neues Fenster konnte nicht geöffnet werden: {}", fr: "Impossible d’ouvrir une nouvelle fenêtre : {}", tr: "Yeni pencere açılamadı: {}", tw: "無法開啟新視窗：{}", ko: "새 창을 열 수 없습니다: {}", uk: "Не вдалося відкрити нове вікно: {}", pl: "Nie udało się otworzyć nowego okna: {}", e));
+            false
+        }
+    }
+}
+
+/// Opens a new explorer window on the page a new tab would open, leaving this window's tabs unchanged.
+pub(crate) fn tab_new_window(h: HWND) {
+    let _ = spawn_new_window(h, &start_dir::new_tab_dir());
+}
+
 /// Takes tab `i` out of the tab bar into a new explorer window (a drag below or outside the tab bar).
 pub(crate) fn tab_detach(h: HWND, i: usize) {
     let dir = ST.with_borrow(|st| (st.tabs.len() > 1).then(|| st.tabs.get(i).map(|t| t.dir.clone())).flatten());
     let Some(dir) = dir else { return };
-    if let Err(e) = new_window(&dir) {
-        warn(h, &tf!("Не удалось открыть новое окно: {}", "Couldn't open a new window: {}", id: "Tidak dapat membuka jendela baru: {}", ar: "تعذر فتح نافذة جديدة: {}", ja: "新しいウィンドウを開けませんでした: {}", pt: "Não foi possível abrir uma nova janela: {}", zh: "无法打开新窗口：{}", es: "No se pudo abrir una ventana nueva: {}", de: "Neues Fenster konnte nicht geöffnet werden: {}", fr: "Impossible d’ouvrir une nouvelle fenêtre : {}", tr: "Yeni pencere açılamadı: {}", tw: "無法開啟新視窗：{}", ko: "새 창을 열 수 없습니다: {}", uk: "Не вдалося відкрити нове вікно: {}", pl: "Nie udało się otworzyć nowego okna: {}", e));
-        return;
-    }
+    if !spawn_new_window(h, &dir) { return; }
     let (tab, was_active) = ST.with_borrow_mut(|st| {
         st.tabs.remove(i);
         let before = st.active;

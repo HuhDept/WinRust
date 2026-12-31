@@ -241,7 +241,7 @@ unsafe fn draw_footer(dc: HDC, w: i32, h: i32, f_small: HFONT, over: Option<Act>
         if !note.is_empty() {
             note
         } else {
-            let user = std::env::var("USERNAME").unwrap_or_default();
+            let user = i18n::account::display_name().to_string();
             if user.is_empty() {
                 t!("Войдите как", "Log on as", id: "Masuk sebagai", ar: "تسجيل الدخول باسم", ja: "ユーザーとしてログオン", pt: "Logar como", zh: "以此用户身份登录", cs: "Přihlásit se jako", es: "Iniciar sesión como", de: "Anmelden als", fr: "Ouvrir une session en tant que", tr: "Oturum aç", tw: "以此使用者身分登入", ko: "다음으로 로그인", uk: "Увійдіть як", pl: "Zaloguj jako").to_string()
             } else {

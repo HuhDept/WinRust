@@ -155,7 +155,7 @@ pub(crate) unsafe fn draw_icon(dc: HDC, ic: HICON, x: f32, y: f32, s: f32, dark:
 }
 
 /// Draws a tray icon like `draw_icon_temp`, its bitmap kept between frames: a hover repaints the whole dock at the
-/// screen's rate. Apps replace these icons and their handles are reused: `forget_tray_icons` whenever one changes.
+/// screen's rate. Apps replace these icons and their handles are reused: `forget_tray_icon` whenever one changes.
 pub(crate) unsafe fn draw_tray_icon(dc: HDC, ic: HICON, x: f32, y: f32, s: f32) -> bool {
     if ic.is_null() {
         return false;
@@ -171,7 +171,14 @@ pub(crate) unsafe fn draw_tray_icon(dc: HDC, ic: HICON, x: f32, y: f32, s: f32) 
     draw_bitmap(dc, b as *mut GpBitmap, x, y, s, 0.0)
 }
 
-/// Tray icons came, went or changed (see `draw_tray_icon`).
+/// A tray icon went or changed (see `draw_tray_icon`).
+pub(crate) unsafe fn forget_tray_icon(ic: HICON) {
+    if let Some((b, _)) = TRAY.with_borrow_mut(|m| m.remove(&(ic as isize))) {
+        GdipDisposeImage(b as *mut GpImage);
+    }
+}
+
+/// Drops the bitmaps of every tray icon.
 pub(crate) unsafe fn forget_tray_icons() {
     TRAY.with_borrow_mut(|m| forget_icons_in(m));
 }

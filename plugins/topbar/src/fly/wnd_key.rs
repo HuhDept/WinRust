@@ -149,7 +149,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
         }
         WM_KEYDOWN if !(k != Kind::Start || crate::start_mac() || start_letters_active() || crate::start_win7() && POWER_MENU.get())
             && matches!(wp as u16, VK_DOWN | VK_UP | VK_LEFT | VK_RIGHT) => {
-            if move_start_sel(size(Kind::Start).0, wp) {
+            if move_start_sel(phone::content_w(size(Kind::Start).0), wp) {
                 InvalidateRect(hw, null(), 0);
             }
         }
@@ -236,7 +236,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                             return 0;
                         }
                     } else if !crate::start_mac() {
-                        if activate_start_sel(size(Kind::Start).0) {
+                        if activate_start_sel(phone::content_w(size(Kind::Start).0)) {
                             return 0;
                         }
                     } else {

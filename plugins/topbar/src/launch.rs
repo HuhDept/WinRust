@@ -129,7 +129,11 @@ pub(super) unsafe fn start_menu(cx: i32) {
             "!term_admin" => open_terminal_admin(),
             "!run" => run_box(),
             "!desktop" => winrust_common::desktop::toggle(),
-            "!taskview" => keys(&[VK_LWIN, VK_TAB]), // virtual desktops (#83)
+            "!taskview" => if EXPLORER_UP.load(Relaxed) {
+                keys(&[VK_LWIN, VK_TAB]); // virtual desktops (#83)
+            } else {
+                PostMessageW(BAR.load(Relaxed) as HWND, WIN_TAB, 0, 0);
+            },
             "!lock" => if ask_power(0) { quiet(Command::new("rundll32.exe").args(["user32.dll,LockWorkStation"])) },
             "!sleep" => if ask_power(1) { fly::sleep_now() },
             "!hibernate" => if ask_power(4) { let _ = winrust_common::power::shutdown_exe(&["/h"]); },
@@ -180,6 +184,18 @@ pub(crate) unsafe fn open_files_shortcut() {
         open_file_manager(&rx, false);
     } else {
         open(&wide(winrust_common::THIS_PC));
+    }
+}
+
+/// Keyboard volume key step (matches Windows' default 2% step and mouse-wheel volume scrolling, #4711).
+pub(super) const VOLKEY_STEP: i32 = 2;
+
+/// Maps `VOLKEY` `wParam` (0 = up, 1 = down, 2 = mute) to a volume delta, or `None` for mute/unknown.
+pub(super) fn volkey_delta(wp: usize) -> Option<i32> {
+    match wp {
+        0 => Some(VOLKEY_STEP),
+        1 => Some(-VOLKEY_STEP),
+        _ => None,
     }
 }
 
@@ -236,5 +252,13 @@ mod tests {
         assert_eq!(files_shortcut_replacement(None, true), None);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn volume_key_step_matches_windows_default() {
+        assert_eq!(volkey_delta(0), Some(2));
+        assert_eq!(volkey_delta(1), Some(-2));
+        assert_eq!(volkey_delta(2), None);
+        assert_eq!(volkey_delta(99), None);
     }
 }

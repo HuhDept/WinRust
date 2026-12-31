@@ -1,6 +1,7 @@
 // Alt+Space opens a search card; results come from the `rs --serve` services (one pipe per drive).
 // Type to search, Up/Down or Ctrl+K/Ctrl+J (configurable) to pick, Enter to open, Shift+Enter for the
-// context menu, Ctrl+Enter to show in Explorer, Ctrl+Shift+C to copy the path, Esc to close.
+// context menu, Ctrl+Enter to show in Explorer, Ctrl+Shift+Enter or Win+Shift+Enter to run as administrator,
+// Ctrl+Shift+C to copy the path, Esc to close.
 // `rs-launcher --autostart` registers it to start at logon.
 //
 // Everything is drawn by hand into one back buffer (GDI+ for the anti-aliased shapes, GDI for ClearType
@@ -17,6 +18,8 @@ mod drives;
 mod regsweep;
 #[path = "../../run.rs"]
 mod run;
+#[path = "../../place.rs"]
+mod place;
 #[path = "../../quick.rs"]
 mod quick;
 #[path = "../../script.rs"]
@@ -74,6 +77,7 @@ use windows_sys::Win32::{
 
 use winrust_common::content;
 use winrust_common::style::{pal, style, ui_face};
+mod admin;
 mod format;
 mod hotkeys;
 mod ime;
@@ -89,6 +93,7 @@ mod render;
 mod render_purge;
 mod state;
 mod wndproc;
+use admin::*;
 use format::*;
 use hotkeys::*;
 use ime::*;
@@ -150,7 +155,7 @@ fn main() {
         if !FindWindowW(cls.as_ptr(), null()).is_null() { return; } // already running
         let main = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, cls.as_ptr(), wide(launcher_title()).as_ptr(), WS_POPUP, 0, 0, 10, 10, null_mut(), null_mut(), hi, null());
         if main.is_null() {
-            let msg = wide(&winrust_common::tf!("cannot create window (error {})", "cannot create window (error {})", id: "tidak dapat membuat jendela (kesalahan {})", ar: "تعذر إنشاء النافذة (الخطأ {})", zh: "无法创建搜索窗口（错误代码 {}）", es: "no se puede crear la ventana (error {})", tw: "無法建立視窗（錯誤 {}）", uk: "не вдалося створити вікно (помилка {})", fr: "impossible de créer la fenêtre (erreur {})", de: "Fenster kann nicht erstellt werden (Fehler {})", tr: "pencere oluşturulamadı (hata {})", pl: "nie można utworzyć okna (błąd {})", GetLastError()));
+            let msg = wide(&winrust_common::trf!("rust_search.cannot_create_window_error", GetLastError()));
             MessageBoxW(null_mut(), msg.as_ptr(), wide(launcher_title()).as_ptr(), MB_ICONERROR);
             return;
         }

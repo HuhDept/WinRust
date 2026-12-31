@@ -60,7 +60,7 @@ pub(crate) unsafe fn fill_icon_groups_at(list: HWND, keep_y: Option<i32>) {
         let specs: Vec<(String, i32)> = st.rows.iter().filter(|r| !r.hdr).map(|r| {
             let b = (r.grp.max(0) as usize).min(present.len() - 1);
             present[b] = true;
-            (display_label(&r.name, false, full_paths), b as i32 + 1)
+            (display_label(&r.name, false, full_paths, r.dir), b as i32 + 1)
         }).collect();
         (specs, present, st.groups.clone(), st.collapsed.clone())
     });

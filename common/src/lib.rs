@@ -7,7 +7,10 @@
 //! "style changed" message (`style::msg()`, which makes windows repaint and re-read it at once).
 use std::path::PathBuf;
 
+#[macro_use]
+pub mod locales;
 mod i18n;
+pub mod account;
 pub mod adaptive_brightness;
 #[cfg(feature = "audio")]
 pub mod audio;
@@ -27,6 +30,8 @@ pub mod dialog;
 pub mod dpi;
 #[cfg(feature = "dwrite")]
 pub mod dwrite;
+#[cfg(feature = "ui")]
+pub mod ui;
 pub mod eco;
 pub mod edits;
 pub mod fg;
@@ -39,6 +44,8 @@ pub mod launch;
 pub mod live_wallpaper;
 pub mod mem;
 pub mod mft;
+pub(crate) mod mft_io;
+pub(crate) mod mft_plan;
 pub(crate) mod mft_walk;
 pub mod mft_read;
 pub mod mft_runs;
@@ -50,6 +57,8 @@ pub mod motion;
 pub mod msg;
 pub mod night_light;
 pub mod place;
+pub mod plural;
+pub mod photo_order;
 pub mod window_memory;
 pub mod policy;
 pub mod portal;
@@ -81,6 +90,7 @@ pub mod usage;
 pub mod user_fs;
 pub mod utf16;
 pub mod svc;
+pub mod version;
 pub mod vulkan;
 pub mod wallpaper;
 pub mod window_list;
@@ -88,6 +98,7 @@ pub mod wintools;
 pub mod zip_temp;
 
 pub use i18n::{Lang, lang, oem_to_utf8, reload_lang, set_lang};
+pub use version::{build_ubr_at_least, win11, windows_build, windows_build_at_least, windows_version};
 #[cfg(test)]
 use i18n::file;
 
@@ -166,17 +177,6 @@ pub fn open_recycle_bin(address: &str) -> bool {
     is_recycle_bin_address(address) && replacement_file_manager().is_some_and(|exe| launch::executable_args(&exe, &[RECYCLE_BIN]))
 }
 
-/// The Windows build number (19045 = Windows 10 22H2, 22000 and up = Windows 11), read once. 0 if the registry will not say.
-pub fn windows_build() -> u32 {
-    static BUILD: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-    *BUILD.get_or_init(|| reg::get_text(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber").and_then(|s| s.trim().parse().ok()).unwrap_or(0))
-}
-
-/// Windows 11 or later: the taskbar moved its buttons to the middle there.
-pub fn win11() -> bool {
-    windows_build() >= 22000
-}
-
 /// `lang!()`: the current `Lang`. `cfg!(test)` is checked in the calling crate, so its unit tests keep their Russian expectations.
 #[macro_export]
 macro_rules! lang {
@@ -201,7 +201,7 @@ macro_rules! dot {
     };
 }
 
-/// `t!("русский", "english", id: "inggris", ar: "العربية", ja: "日本語", pt: "português", ..)`: a text in the current language. The named arms are
+/// `t!("русский", "english", ar: "العربية", ja: "日本語", pt: "português", ..)`: a text in the current language. The named arms are
 /// optional, in any order; a language without its arm shows the English text.
 #[macro_export]
 macro_rules! t {
@@ -215,7 +215,7 @@ macro_rules! t {
     }};
 }
 
-/// `tf!("русский {}", "english {}", id: "inggris {}", ar: "العربية {}", ja: "日本語 {}", .., args...)`: format! in the current language (all templates are
+/// `tf!("русский {}", "english {}", ar: "العربية {}", ja: "日本語 {}", .., args...)`: format! in the current language (all templates are
 /// checked at compile time). A language without its arm uses the English one.
 #[macro_export]
 macro_rules! tf {
@@ -263,14 +263,22 @@ macro_rules! __lang {
     (id) => { $crate::Lang::Id };
 }
 
+/// `tr!("common.ok")`: compile-time checked lookup from `locales/*.toml` in the current language (ADR-0002).
+#[macro_export]
+macro_rules! tr {
+    ($key:literal) => {
+        $crate::locales::lookup($crate::lang!(), const { $crate::locales::key_or_panic($key) })
+    };
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
     fn tests_run_in_russian() {
         assert_eq!(t!("да", "yes", id: "ya", ar: "نعم", pl: "tak"), "да");
         assert_eq!(tf!("{} шт", "{} pcs", id: "{} pcs", ar: "{} قطعة", pl: "{} szt.", 3), "3 шт");
-        assert_eq!(t!("да", "yes", id: "ya", ar: "نعم", ja: "はい", pt: "sim", zh: "是", uk: "так", pl: "tak"), "да");
-        assert_eq!(tf!("{} шт", "{} pcs", id: "{} pcs", ar: "{} قطعة", ja: "{} 個", pt: "{} un.", zh: "{} 个", uk: "{} шт", pl: "{} szt.", 3), "3 шт");
+        assert_eq!(t!("да", "yes", ar: "نعم", ja: "はい", pt: "sim", zh: "是", uk: "так", pl: "tak"), "да");
+        assert_eq!(tf!("{} шт", "{} pcs", ar: "{} قطعة", ja: "{} 個", pt: "{} un.", zh: "{} 个", uk: "{} шт", pl: "{} szt.", 3), "3 шт");
     }
 
     #[test]
@@ -482,13 +490,6 @@ mod tests {
         for other in [super::THIS_PC, "shell:ControlPanelFolder", r"C:\$Recycle.Bin", ""] {
             assert!(!super::is_recycle_bin_address(other), "{other}");
         }
-    }
-
-    #[test]
-    fn the_build_number_is_read() {
-        // any Windows these programs run on is 10 or later; 0 would mean the registry read broke
-        assert!(super::windows_build() >= 10240, "{}", super::windows_build());
-        assert_eq!(super::win11(), super::windows_build() >= 22000);
     }
 
     #[test]

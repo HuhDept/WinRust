@@ -53,7 +53,7 @@ pub(crate) fn label() -> &'static str {
 enum Source { Glyph, Shell(PathBuf), Stock(SHSTOCKICONID), Bin }
 
 /// A path on another computer or in a Linux system is never opened for its icon: that could wait for the network or start the system.
-fn source(path: &Path, home: &Path, onedrive: Option<&Path>) -> Source {
+fn source(path: &Path, home: &Path, onedrive: &[PathBuf]) -> Source {
     let text = path.to_string_lossy();
     match &*text {
         RECENT | FAVORITES | SAVENET => Source::Glyph,
@@ -65,7 +65,7 @@ fn source(path: &Path, home: &Path, onedrive: Option<&Path>) -> Source {
         t if t.starts_with(r"\\") => Source::Stock(SIID_SERVERSHARE),
         _ if crate::is_bin(path) => Source::Bin,
         _ if path == home => Source::Shell(HOME.into()),
-        _ if Some(path) == onedrive => Source::Shell(ONEDRIVE.into()),
+        _ if onedrive.iter().any(|root| pins::same_path(root, path)) => Source::Shell(ONEDRIVE.into()),
         _ => Source::Shell(path.into()),
     }
 }
@@ -73,7 +73,7 @@ fn source(path: &Path, home: &Path, onedrive: Option<&Path>) -> Source {
 fn read(path: &Path) -> i32 {
     let home = PathBuf::from(env::var_os("USERPROFILE").unwrap_or_default());
     let on_disk = || Some(own_icon(&w(&path.to_string_lossy()))).filter(|&i| i >= 0).unwrap_or_else(|| stock_icon(SIID_FOLDER)); // a pinned folder that is gone still shows a folder
-    match source(path, &home, onedrive().as_deref()) {
+    match source(path, &home, &onedrive_roots()) {
         Source::Glyph => -1,
         Source::Bin => icon_of(&path.to_path_buf(), true),
         Source::Stock(id) => stock_icon(id),
@@ -213,12 +213,14 @@ mod tests {
     #[test]
     fn a_row_s_icon_never_opens_another_computer() {
         let home = Path::new(r"C:\Users\me");
-        let of = |p: &str| source(Path::new(p), home, Some(Path::new(r"D:\OneDrive")));
+        let roots = [PathBuf::from(r"D:\OneDrive"), PathBuf::from(r"D:\OneDrive - Example")];
+        let of = |p: &str| source(Path::new(p), home, &roots);
         assert_eq!(of(r"\\nas\media"), Source::Stock(SIID_SERVERSHARE));
         assert_eq!(of(r"\\wsl.localhost\Ubuntu\"), Source::Shell(LINUX.into()));
         assert_eq!(of(MAPDRIVE), Source::Shell(NETWORK.into()));
         assert_eq!(of(r"C:\Users\me"), Source::Shell(HOME.into()));
         assert_eq!(of(r"D:\OneDrive"), Source::Shell(ONEDRIVE.into()));
+        assert_eq!(of(r"d:\onedrive - Example"), Source::Shell(ONEDRIVE.into()));
         assert_eq!(of(r"C:\Users\me\Pictures"), Source::Shell(r"C:\Users\me\Pictures".into()));
         assert_eq!((of(RECENT), of(FAVORITES)), (Source::Glyph, Source::Glyph));
         assert_eq!(of(&format!(r"{}\XPLORE 6", crate::sh::PORTABLE)), Source::Glyph);

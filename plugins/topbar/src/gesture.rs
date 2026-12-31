@@ -12,8 +12,8 @@ pub(crate) enum Act {
     ShowDesktop,
     /// open the app switcher on the next window (`back`: the one before), like Alt+Tab / Alt+Shift+Tab
     Switch { back: bool },
-    /// the fingers moved on by another step: select the next card (`back`: the one before)
-    Step { back: bool },
+    /// the fingers moved on by another step: select the next card (`back`: the one before / above; `by_row`: vertical)
+    Step { back: bool, by_row: bool },
     /// the fingers were lifted: switch to the selected window
     Commit,
     /// a fourth finger came: close the switcher without switching (four-finger gestures are Windows')
@@ -23,15 +23,17 @@ pub(crate) enum Act {
 /// How far the three fingers travel before the swipe counts, in mm.
 const MOVE: f32 = 10.0;
 /// After the switcher opened, how far the fingers travel sideways for each further card, in mm.
-const STEP: f32 = 15.0;
+const STEP_X: f32 = 15.0;
+/// After the switcher opened, how far the fingers travel vertically for each row jump, in mm.
+const STEP_Y: f32 = 15.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum State {
     Idle,
     /// three fingers down at this centroid; no direction yet
     Armed(f32, f32),
-    /// switching apps: the x where the last card was selected
-    Switching(f32),
+    /// switching apps: the (x, y) where the last card was selected
+    Switching(f32, f32),
     /// the gesture is decided (or is not ours): nothing more until every finger is lifted
     Done,
 }
@@ -62,13 +64,13 @@ impl Tracker {
     /// Feeds one frame of touching contacts; `take` says per direction (`Dir` order) what is the bar's.
     pub(crate) fn frame(&mut self, pts: &[(f32, f32)], take: [Take; 4]) -> Option<Act> {
         match (self.state, pts.len()) {
-            (State::Switching(_), 0) => {
+            (State::Switching(_, _), 0) => {
                 self.state = State::Idle;
                 return Some(Act::Commit);
             }
             (_, 0) => self.state = State::Idle,
             // four or more fingers are Windows' own (desktops, Task View): not ours until all are lifted
-            (State::Switching(_), n) if n > 3 => {
+            (State::Switching(_, _), n) if n > 3 => {
                 self.state = State::Done;
                 return Some(Act::Cancel);
             }
@@ -95,18 +97,23 @@ impl Tracker {
                 match take[dir as usize] {
                     Take::Desktop => return Some(Act::ShowDesktop),
                     Take::Switch => {
-                        self.state = State::Switching(x);
+                        self.state = State::Switching(x, y);
                         return Some(Act::Switch { back: dir == Dir::Left });
                     }
                     Take::None => {}
                 }
             }
-            (State::Switching(x0), 3) => {
-                let dx = centroid(pts).0 - x0;
-                if dx.abs() >= STEP {
+            (State::Switching(x0, y0), 3) => {
+                let (x, y) = centroid(pts);
+                let (dx, dy) = (x - x0, y - y0);
+                if dx.abs() >= STEP_X && dx.abs() >= dy.abs() {
                     // one card per step, from where the last one was picked: going back and forth stays where the fingers are
-                    self.state = State::Switching(x0 + STEP * dx.signum());
-                    return Some(Act::Step { back: dx < 0.0 });
+                    self.state = State::Switching(x0 + STEP_X * dx.signum(), y);
+                    return Some(Act::Step { back: dx < 0.0, by_row: false });
+                } else if dy.abs() >= STEP_Y {
+                    // y grows downwards on the pad: up is back (previous row), down is forward (next row)
+                    self.state = State::Switching(x, y0 + STEP_Y * dy.signum());
+                    return Some(Act::Step { back: dy < 0.0, by_row: true });
                 }
             }
             // a finger lifted or landed for a frame (the pad reports such blips mid-swipe): keep the start point
@@ -216,7 +223,11 @@ mod tests {
         let mut t = Tracker::default();
         // 35 mm to the right: opens past 10 mm (next window), then one more card 15 mm on
         let acts = swipe(&mut t, (35.0, 0.0), DEFAULT);
-        assert_eq!(acts, vec![Act::Switch { back: false }, Act::Step { back: false }, Act::Commit]);
+        assert_eq!(acts, vec![
+            Act::Switch { back: false },
+            Act::Step { back: false, by_row: false },
+            Act::Commit,
+        ]);
         let acts = swipe(&mut t, (-15.0, 2.0), DEFAULT);
         assert_eq!(acts, vec![Act::Switch { back: true }, Act::Commit]);
     }
@@ -226,11 +237,21 @@ mod tests {
         let mut t = Tracker::default();
         t.frame(&three(50.0, 30.0), DEFAULT);
         assert_eq!(t.frame(&three(62.0, 30.0), DEFAULT), Some(Act::Switch { back: false }));
-        assert_eq!(t.frame(&three(78.0, 30.0), DEFAULT), Some(Act::Step { back: false }));
+        assert_eq!(t.frame(&three(78.0, 30.0), DEFAULT), Some(Act::Step { back: false, by_row: false }));
         assert_eq!(t.frame(&three(70.0, 30.0), DEFAULT), None);
-        assert_eq!(t.frame(&three(61.0, 30.0), DEFAULT), Some(Act::Step { back: true }));
+        assert_eq!(t.frame(&three(61.0, 30.0), DEFAULT), Some(Act::Step { back: true, by_row: false }));
         assert_eq!(t.frame(&[(60.0, 30.0)], DEFAULT), None); // fingers lifting one by one
         assert!(t.busy());
+        assert_eq!(t.frame(&[], DEFAULT), Some(Act::Commit));
+    }
+
+    #[test]
+    fn vertical_movement_while_switching_steps_by_row() {
+        let mut t = Tracker::default();
+        t.frame(&three(50.0, 30.0), DEFAULT);
+        assert_eq!(t.frame(&three(62.0, 30.0), DEFAULT), Some(Act::Switch { back: false }));
+        assert_eq!(t.frame(&three(62.0, 48.0), DEFAULT), Some(Act::Step { back: false, by_row: true }));
+        assert_eq!(t.frame(&three(62.0, 29.0), DEFAULT), Some(Act::Step { back: true, by_row: true }));
         assert_eq!(t.frame(&[], DEFAULT), Some(Act::Commit));
     }
 

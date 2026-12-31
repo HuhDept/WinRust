@@ -187,6 +187,7 @@ unsafe fn take_in_place(h: HWND, fresh: &[Row]) { unsafe {
     for &i in &rows { put(list, LVM_REDRAWITEMS, i, i as isize); }
     if let Some(biggest) = biggest { ui::folder_size_fits(main, biggest); } // the Size column may need more room
     if avail_changed && SORT_COL.load(Relaxed) == 4 && !desk() && !ui::searching() { SetTimer(h, RESORT_TIMER, 120, None); }
+    if avail_changed { ui::measure_columns(main, true); } // the first cloud file brings the column, the last takes it away
     ui::status_dirty(h);
     details::refresh();
 }}

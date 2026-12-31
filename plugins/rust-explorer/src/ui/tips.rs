@@ -38,6 +38,7 @@ pub(crate) fn tip_text(k: i32) -> &'static str {
 
 /// The tooltip of element `k`: a tab says which folder it is, its name is often cut or the same as another tab's.
 pub(crate) fn tip_of(k: i32) -> String {
+    if let Some(t) = crumb_tip(k) { return t; }
     let dir = usize::try_from(k - TAB).ok().filter(|_| k < CLOSE).and_then(|i| ST.with(|c| c.try_borrow().ok().and_then(|st| st.tabs.get(i).map(|t| t.dir.clone()))));
     dir.map_or_else(|| tip_text(k).to_owned(), |d| if d.is_absolute() { d.display().to_string() } else { String::new() }) // This PC and a phone have no path
 }
@@ -53,6 +54,7 @@ pub(crate) fn key_rect(l: &Layout, k: i32) -> Option<RECT> {
         SCOPE => { let r = SCOPE_RECT.get(); (r.right > r.left).then_some(r) }
         k if (CMD..CMD_END).contains(&k) => l.cmds.get((k - CMD) as usize).copied(),
         k if (TAB..CLOSE).contains(&k) => l.tabs.get((k - TAB) as usize).copied().filter(|r| r.right > r.left),
+        k if k == CRUMB_OVERFLOW || (CRUMB..CRUMB_CHEV).contains(&k) => crumb_rect(k),
         _ => None,
     }
 }
@@ -133,8 +135,8 @@ pub(crate) unsafe fn show_tip(hwnd: HWND, k: i32) {
     let (x, y) = tip_pos(anchor, (t_w, t_h), area, sc(TIP_GAP));
     TIPTEXT.replace(text);
     SetWindowRgn(tw, CreateRoundRectRgn(0, 0, t_w + 1, t_h + 1, sc(8), sc(8)), 1);
-    SetWindowPos(tw, HWND_TOPMOST, x, y, t_w, t_h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    InvalidateRect(tw, ptr::null(), 1);
+    SetWindowPos(tw, HWND_TOPMOST, x, y, t_w, t_h, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOREDRAW);
+    InvalidateRect(tw, ptr::null(), 0);
 }
 
 /// Floating hint that follows the pointer while a dragged tab is outside the tab bar.
@@ -163,7 +165,7 @@ pub(crate) unsafe fn show_drag_hint(hwnd: HWND, x: i32, y: i32, text: &str) {
         TIPSIZE.set((t_w, t_h));
         TIPTEXT.replace(text.to_owned());
         SetWindowRgn(tw, CreateRoundRectRgn(0, 0, t_w + 1, t_h + 1, sc(8), sc(8)), 1);
-        InvalidateRect(tw, ptr::null(), 1);
+        InvalidateRect(tw, ptr::null(), 0);
     }
     let (t_w, t_h) = TIPSIZE.get();
     let mut pt = POINT { x, y };
@@ -177,7 +179,7 @@ pub(crate) unsafe fn show_drag_hint(hwnd: HWND, x: i32, y: i32, text: &str) {
     };
     let px = (pt.x + sc(16)).clamp(area.left, (area.right - t_w).max(area.left));
     let py = if pt.y + sc(18) + t_h <= area.bottom { pt.y + sc(18) } else { (pt.y - t_h - sc(12)).max(area.top) };
-    SetWindowPos(tw, HWND_TOPMOST, px, py, t_w, t_h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    SetWindowPos(tw, HWND_TOPMOST, px, py, t_w, t_h, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOREDRAW);
 }
 
 /// Hides the toolbar tooltip now (the window went inactive while the pointer still rested on a button).

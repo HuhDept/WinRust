@@ -86,6 +86,9 @@ pub(crate) fn label() -> &'static str {
         ko: "가용성 상태", uk: "Стан доступності", pl: "Stan dostępności")
 }
 
+/// Whether the column has anything to show: as in Windows Explorer, only where there are cloud files.
+pub(crate) fn any(mut states: impl Iterator<Item = u8>) -> bool { states.any(|st| st != NONE) }
+
 /// The heading of the availability column: empty on This PC, whose rows are drives.
 pub(crate) fn header(drives: bool) -> &'static str {
     if drives { "" } else { label() }
@@ -120,6 +123,13 @@ pub(crate) fn text(st: u8) -> &'static str {
 mod tests {
     use super::*;
     use winrust_common::{lang, Lang};
+
+    #[test]
+    fn the_column_needs_a_cloud_file() {
+        assert!(!super::any([NONE, NONE].into_iter()));
+        assert!(!super::any(std::iter::empty()));
+        assert!(super::any([NONE, ONLINE].into_iter()));
+    }
 
     #[test]
     fn states_follow_the_cloud_files_attribute_flags() {

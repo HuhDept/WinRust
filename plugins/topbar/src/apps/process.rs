@@ -151,18 +151,37 @@ pub(crate) unsafe fn end_app_later(wins: &[HWND]) {
             let w = h as HWND;
             (pid != 0 && owner(w) == pid).then_some(w)
         }).collect();
-        if !wins.is_empty() { end_app(&wins, false); }
+        if !wins.is_empty() { end_app_impl(&wins, false, opt(Opt::SkipEndConfirm) == 1); }
     });
 }
 
 /// "End process": ends every process of the app (see app_processes). `dry`: only says which, in the trace.
 pub(crate) unsafe fn end_app(wins: &[HWND], dry: bool) {
+    // The command-line entry point always retains its confirmation.
+    end_app_impl(wins, dry, false);
+}
+
+fn allow_end(dry: bool, skip: bool, own: usize, total: usize, confirm: impl FnOnce(usize) -> bool) -> bool {
+    !dry && (total <= own || skip || confirm(total))
+}
+
+#[test]
+fn end_process_prompts_only_for_extra_processes_unless_opted_out() {
+    let unexpected = |_| panic!("unexpected prompt");
+    assert!(allow_end(false, false, 1, 1, unexpected));
+    assert!(allow_end(false, true, 1, 3, unexpected));
+    assert!(!allow_end(true, true, 1, 3, unexpected));
+    assert!(!allow_end(true, false, 1, 3, unexpected));
+    assert!(!allow_end(false, false, 1, 3, |_| false));
+    assert!(allow_end(false, false, 1, 3, |count| count == 3));
+}
+
+unsafe fn end_app_impl(wins: &[HWND], dry: bool, skip: bool) {
     use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, GetLastError};
     let (root_sweep, pids) = app_processes(wins);
     let own = root_sweep.len();
     liquid::note(&format!("end app: {own} own the windows, all: {pids:?}"));
-    // more than the window's own processes (helpers, everything they started): say how many and ask first
-    if dry || (pids.len() > own && !confirm_end(pids.len())) {
+    if !allow_end(dry, skip, own, pids.len(), |n| confirm_end(n)) {
         return;
     }
     for (i, pid) in pids.into_iter().enumerate() {
