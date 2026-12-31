@@ -30,6 +30,14 @@ pub(super) fn target_name(sel: Option<(Name, bool)>) -> Option<Name> {
     sel.filter(|s| !s.1).map(|s| s.0)
 }
 
+/// Whether `make_primary` checks a display's move on its own with CDS_TEST before staging anything. The current main
+/// display cannot be: Windows refuses moving it off (0, 0) alone (DISP_CHANGE_FAILED) and accepts that move only in
+/// the same staged batch as the new main display's CDS_SET_PRIMARY, so testing it made every change of the main
+/// display fail without a word. Its mode does not change, only its position.
+pub(super) fn tested_alone(currently_primary: bool) -> bool {
+    !currently_primary
+}
+
 /// One display call of a mode change, in the order `run` makes them; the caller maps each step to its Win32 call.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Step {
@@ -95,6 +103,13 @@ mod tests {
         assert_eq!(target_name(Some((second, false))), Some(second)); // its own name reaches the Win32 calls
         assert_eq!(target_name(Some((main, true))), None); // the main display is the NULL device
         assert_eq!(target_name(None), None);
+    }
+
+    #[test]
+    fn making_another_display_main_does_not_test_the_old_main_display_alone() {
+        // the old main display's move off (0, 0) is refused by CDS_TEST on its own, but applied with the batch
+        assert!(!tested_alone(true));
+        assert!(tested_alone(false)); // every other move is still checked before anything is queued
     }
 
     fn drive(p: Plan, results: &[bool]) -> (bool, Vec<Step>) {

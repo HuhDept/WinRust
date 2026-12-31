@@ -278,7 +278,7 @@ pub fn make_primary() -> bool {
     let (ox, oy) = unsafe { (me.Anonymous1.Anonymous2.dmPosition.x, me.Anonymous1.Anonymous2.dmPosition.y) };
     // moves that Windows refuses are found out first: queued (CDS_NORESET) changes cannot be taken back
     let mut moves = vec![];
-    for (n, _) in attached() {
+    for (n, was_primary) in attached() {
         let Some(mut d) = get(&n) else { return false };
         unsafe {
             d.Anonymous1.Anonymous2.dmPosition.x -= ox;
@@ -286,7 +286,9 @@ pub fn make_primary() -> bool {
         }
         d.dmFields = DM_POSITION;
         let flags = CDS_UPDATEREGISTRY | CDS_NORESET | if n == name { CDS_SET_PRIMARY } else { 0 };
-        if unsafe { ChangeDisplaySettingsExW(n.as_ptr(), &d, null_mut(), CDS_TEST, null()) } != DISP_CHANGE_SUCCESSFUL {
+        if plan::tested_alone(was_primary)
+            && unsafe { ChangeDisplaySettingsExW(n.as_ptr(), &d, null_mut(), CDS_TEST, null()) } != DISP_CHANGE_SUCCESSFUL
+        {
             return false;
         }
         moves.push((n, d, flags));
