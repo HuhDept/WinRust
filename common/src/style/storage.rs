@@ -14,8 +14,21 @@ pub const SHARED_FILES: &[&str] = &[
     "explorer-icon.txt", "overrides.txt",
 ];
 
+#[cfg(test)]
+static TEST_DIR: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+/// Test-only: points the shared files at a fixture folder (None restores %ProgramData%\WinRust).
+#[cfg(test)]
+pub(super) fn set_test_data_dir(dir: Option<PathBuf>) {
+    *TEST_DIR.lock().unwrap_or_else(|e| e.into_inner()) = dir;
+}
+
 /// %ProgramData%\WinRust, where shared look and bar settings live.
 pub fn data_dir() -> Option<PathBuf> {
+    #[cfg(test)]
+    if let Some(dir) = TEST_DIR.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        return Some(dir);
+    }
     Some(PathBuf::from(crate::launch::program_data_dir()).join("WinRust"))
 }
 
