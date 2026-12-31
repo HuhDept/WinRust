@@ -66,7 +66,6 @@ pub fn synth_clean_pcm_wav(event: EraSoundEvent) -> Vec<u8> {
         let s = (2.0 * std::f32::consts::PI * f * t).sin();
         let v = (amp * s) as i16;
         pcm.extend_from_slice(&v.to_le_bytes());
-        pcm.extend_from_slice(&v.to_le_bytes());
     }
     let mut wav = wav_header(pcm.len());
     wav.extend_from_slice(&pcm);
