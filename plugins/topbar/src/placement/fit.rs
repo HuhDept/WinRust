@@ -108,7 +108,7 @@ pub(crate) unsafe fn keep_maximized_clear_of_bar(w: HWND) {
         }
         let (outer, visible) = (rect(outer), rect(visible));
         let next = gap::fit_reserved_edges(outer, visible, screen, work, style, || {
-            rect(mi.rcWork) == work && own_work_for(screen)[3] == work[3] && gap::chromium(w)
+            if rect(mi.rcWork) == work && own_work_for(screen)[3] == work[3] { gap::chromium_client(w) } else { None }
         });
         if next == outer || next[0] >= next[2] || next[1] >= next[3] || IsHungAppWindow(w) != 0 {
             return None;
