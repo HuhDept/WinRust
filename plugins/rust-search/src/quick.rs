@@ -112,7 +112,7 @@ fn answers_direct<F: FnOnce() -> Vec<(u32, String)>>(q: &str, mods: &[Mod], proc
         .filter(|k| !(ours && replaced(k.0) && !k.0.starts_with(&ql))).filter(|k| {
         let d = description(k).to_lowercase();
         d.contains(&ql)
-            || (k.0 == "ms-settings:" && winrust_common::apps::is_native_settings_alias(&ql))
+            || (k.0 == "ms-settings:" && winrust_common::apps::is_native_settings_alias(&ql, lang))
             || (!short_ideographs && (k.2.to_lowercase().contains(&ql) || k.0.to_lowercase().starts_with(&ql)))
     });
     for k in known.take(3) {
@@ -351,6 +351,8 @@ mod tests {
         assert_top("電卓", Lang::Ja, "電卓", "run:calc");
         assert_top("time zone", Lang::En, "Date and time, time zone", "run:ms-settings:dateandtime");
         assert!(actions(simplified, Lang::En).is_empty(), "match labels in the active locale only");
+        assert!(actions("系统设置", Lang::En).is_empty(), "reject non-active-locale Settings alias");
+        assert!(actions("系", Lang::Zh).is_empty(), "reject single-ideograph Settings fragment");
         assert!(actions("시각", Lang::En).is_empty(), "this is not a general short-query expansion");
         assert!(actions("Ter", Lang::Zh).iter().any(|(_, action)| action == "run:wt"));
         assert!(actions("te", Lang::En).is_empty(), "do not expand short Latin queries");

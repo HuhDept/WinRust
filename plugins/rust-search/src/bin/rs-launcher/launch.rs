@@ -124,8 +124,9 @@ pub(crate) unsafe fn start_cmd(file: String, args: String, admin: bool, line: Op
     if !admin && args.is_empty() && winrust_common::open_this_pc(&file) {
         return true;
     }
-    if !admin && args.is_empty() && file.trim().to_ascii_lowercase().starts_with("ms-settings:") {
-        winrust_common::settings::open_native(file.trim());
+    let trimmed = file.trim();
+    if !admin && args.is_empty() && trimmed.to_ascii_lowercase().starts_with("ms-settings:") && !trimmed.chars().any(|c| c.is_control() || c.is_whitespace() || c == '"') {
+        winrust_common::settings::open_native(trimmed);
         return true;
     }
     let (file, args) = run::control_applet(file, args);
