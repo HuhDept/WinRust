@@ -86,6 +86,9 @@
 "oxid_settings.always_2" = "Vždy"
 "oxid_settings.never_2" = "Nikdy"
 
+"rust_search.sort_alphabetical" = "abecedně"
+"rust_search.sort_most_used" = "nejpoužívanější"
+"rust_search.sort_last_used" = "nedávno použité"
 "rust_search.winrust_app_store" = "Obchod s aplikacemi WinRust"
 "rust_search.none_declared" = "žádná deklarovaná"
 "rust_search.install_claimed_permissions_reviewed_is" = "Nainstalovat {}?\n\nDeklarovaná oprávnění: {}\n\n„Zkontrolováno“ není zárukou bezpečnosti; oprávnění uvádí autor."

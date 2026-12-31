@@ -1,7 +1,10 @@
 //! How often each app was started: `%APPDATA%\topbar-usage.txt`, one "name<TAB>count" line per app, by lower-case name
 //! (a shortcut's file name, an Apps folder entry's display name). Start (topbar) and the search card (rs-launcher) both
 //! rank apps by it and both count launches into it, so each process rereads the file when the other one changed it,
-//! counts on top of what is on disk, and replaces the file in one step.
+//! counts on top of what is on disk, and replaces the file in one step. When each app was last started is read from
+//! topbar's own corpus, `%APPDATA%\topbar-recent.txt` (one "name<TAB>unix seconds" line per app, [`last_file`]):
+//! topbar writes it for its launches and, in its macOS style, for the app in front; this card only reads it, so the
+//! counts file and its format stay exactly as they were.
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -17,6 +20,13 @@ pub fn file() -> PathBuf {
     PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join(FILE)
 }
 
+/// Topbar's own last-used corpus: when each app was last started, unix seconds, by the same lower-case name
+/// [`file`] counts use — `%APPDATA%\topbar-recent.txt`. Written by topbar alone (its launches and, in its macOS
+/// style, the app in front); read here read-only, so it works with any topbar version and with none.
+pub fn last_file() -> PathBuf {
+    PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("topbar-recent.txt")
+}
+
 /// The counts in the file's text; lines that do not parse are skipped.
 pub fn parse(text: &str) -> HashMap<String, u32> {
     text.lines().filter_map(|l| l.rsplit_once('\t')).filter_map(|(k, n)| Some((k.to_string(), n.trim().parse().ok()?))).collect()
@@ -27,6 +37,21 @@ pub fn format(counts: &HashMap<String, u32>) -> String {
     let mut v: Vec<_> = counts.iter().collect();
     v.sort();
     v.into_iter().map(|(k, n)| format!("{k}\t{n}\n")).collect()
+}
+
+/// The stamps in the last-used file's text; lines that do not parse are skipped.
+pub fn parse_last(text: &str) -> HashMap<String, u64> {
+    text.lines().filter_map(|l| l.rsplit_once('\t')).filter_map(|(k, n)| Some((k.to_string(), n.trim().parse().ok()?))).collect()
+}
+
+/// All the last-started stamps, read fresh: a sort asks once per list, not per row like [`count`].
+pub fn last_all() -> HashMap<String, u64> {
+    last_all_at(&last_file())
+}
+
+/// [`last_all`] on a given file: the existing corpus format, "name<TAB>unix seconds" lines.
+fn last_all_at(path: &Path) -> HashMap<String, u64> {
+    parse_last(&crate::style::read_or_missing(path).unwrap_or_default())
 }
 
 #[derive(Default)]
@@ -155,5 +180,41 @@ mod tests {
             .collect();
         let _ = std::fs::remove_dir_all(&dir);
         assert!(leftovers.is_empty(), "leftover tmp files: {leftovers:?}");
+    }
+
+    #[test]
+    fn old_count_lines_keep_their_exact_meaning() {
+        // the counts file keeps its two-field format, so a version that knows only it reads it as before
+        let m = parse("visual studio code\t12\noutlook\t3\n");
+        assert_eq!(m, HashMap::from([("visual studio code".to_string(), 12), ("outlook".to_string(), 3)]));
+        assert_eq!(format(&m), "outlook\t3\nvisual studio code\t12\n", "written back sorted, as before");
+    }
+
+    #[test]
+    fn last_stamps_parse_the_existing_corpus_format() {
+        // topbar-recent.txt as topbar writes it: "name<TAB>unix seconds", bad lines skipped
+        let m = parse_last("notepad\t1700000000\nbroken line\noutlook\tnotanumber\nodd\tname\t42\n");
+        assert_eq!(m.len(), 2);
+        assert_eq!(m["notepad"], 1700000000);
+        assert_eq!(m["odd\tname"], 42, "the seconds stand after the last tab, like the counts");
+    }
+
+    #[test]
+    fn the_existing_topbar_corpus_is_read() {
+        // the real corpus path: topbar's own file, directly in %APPDATA%, not a companion of ours
+        let f = last_file();
+        assert_eq!(f.file_name().unwrap(), "topbar-recent.txt");
+        assert_eq!(f.parent().unwrap(), std::path::PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).as_path());
+
+        // a corpus file in topbar's exact write format is read through the helper last_all uses
+        let path = std::env::temp_dir().join(format!("winrust-topbar-recent-{}.txt", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        std::fs::write(&path, "notepad\t1700000000\nvisual studio code\t1700000100\n").unwrap();
+        let m = last_all_at(&path);
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(m.len(), 2);
+        assert_eq!(m["notepad"], 1700000000);
+        assert_eq!(m["visual studio code"], 1700000100);
+        assert!(last_all_at(&path).is_empty(), "a missing corpus reads as empty");
     }
 }

@@ -80,13 +80,14 @@ fn rename_in(f: &Path, old: &str, new: &str) {
     }
 }
 
-/// Paths of recently opened files, newest first. Some may be gone: see `gone`.
-pub fn paths() -> Vec<String> {
+/// Paths of recently opened files with the unix seconds they were opened at, newest first.
+/// Some may be gone: see `gone`.
+pub fn entries() -> Vec<(u64, String)> {
     let Some(f) = history_file() else { return vec![] };
-    read_file(&f).into_iter().map(|(_, p)| p).take(MAX).collect()
+    read_file(&f).into_iter().take(MAX).collect()
 }
 
-/// The ones of `paths` that are not there any more. Asks the disks, a sleeping one for seconds: not on the card's thread.
+/// The ones of `entries` that are not there any more. Asks the disks, a sleeping one for seconds: not on the card's thread.
 pub fn gone(mut paths: Vec<String>) -> Vec<String> {
     paths.retain(|p| !Path::new(p).exists());
     paths

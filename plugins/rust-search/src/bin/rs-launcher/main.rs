@@ -92,6 +92,7 @@ mod mods;
 mod purge;
 mod render;
 mod render_purge;
+mod sort;
 mod state;
 mod wndproc;
 use admin::*;

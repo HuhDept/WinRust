@@ -199,6 +199,7 @@
 "common_lib.shortcut_search_menu" = "Menú contextual"
 "common_lib.shortcut_search_open" = "Abrir búsqueda"
 "common_lib.shortcut_search_run" = "Abrir Ejecutar"
+"common_lib.shortcut_search_sort" = "Ordenar resultados"
 "common_lib.shortcut_search_up" = "Subir"
 "common_lib.shortcut_search_win_s" = "Abrir búsqueda (alternativa)"
 "common_lib.shortcut_shell_desktop_1" = "Cambiar al escritorio 1"

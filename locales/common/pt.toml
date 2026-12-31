@@ -196,6 +196,7 @@
 "common_lib.shortcut_search_menu" = "Menu de contexto"
 "common_lib.shortcut_search_open" = "Abrir pesquisa"
 "common_lib.shortcut_search_run" = "Abrir Executar"
+"common_lib.shortcut_search_sort" = "Classificar resultados"
 "common_lib.shortcut_search_up" = "Mover para cima"
 "common_lib.shortcut_search_win_s" = "Abrir pesquisa (alternativa)"
 "common_lib.shortcut_shell_desktop_1" = "Ir para área de trabalho 1"

@@ -6,6 +6,7 @@
 "common_lib.artifacts_lack_stable_publisher_signatur" = "Artefakty nemají ověření podpisu vydavatele Stable (Ed25519)."
 "common_lib.downloading_requires_git_for_windows_git" = "Stahování vyžaduje Git for Windows, Git Credential Manager (GCM) a přihlášení k GitHubu."
 "common_lib.enable_developer_builds_2" = "Povolit vývojářské sestavení"
+"common_lib.shortcut_search_sort" = "Seřadit výsledky"
 "common_lib.cancel" = "Zrušit"
 "common_lib.switch_back_to_stable" = "Přepnout zpět na Stable?"
 "common_lib.a_developer_build_is_currently_installed" = "Aktuálně je nainstalováno vývojářské sestavení. Vyberte způsob návratu k vydáním Stable:"

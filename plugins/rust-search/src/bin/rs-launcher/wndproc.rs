@@ -117,6 +117,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             0
         }
         WM_KEYDOWN | WM_SYSKEYDOWN if copy_path_key(wp as u32) => 0,
+        WM_KEYDOWN | WM_SYSKEYDOWN if lp & (1 << 30) == 0 && sort::cycle_key(h, wp as u32) => 0,
         drives::WM_DRIVES => { drives::receive(h); 0 }
         WM_KEYDOWN | WM_SYSKEYDOWN if lp & (1 << 30) == 0 && drives::key(h, wp as u32) => 0,
         WM_KEYDOWN | WM_SYSKEYDOWN => {

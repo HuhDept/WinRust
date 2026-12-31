@@ -87,6 +87,7 @@
 "common_lib.file_search" = "파일 검색"
 "common_lib.task_manager_2" = "작업 관리자"
 "common_lib.settings" = "설정"
+"common_lib.shortcut_search_sort" = "결과 정렬"
 "common_lib.shortcuts" = "단축키"
 "common_lib.photo_viewer" = "사진 뷰어"
 "common_lib.disk_analysis" = "디스크 분석"

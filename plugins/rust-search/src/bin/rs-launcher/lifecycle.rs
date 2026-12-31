@@ -95,9 +95,11 @@ pub(crate) unsafe fn show(h: HWND, run: bool) {
         st(|s| s.card_position(mi.rcWork))
     };
     let pins = if run { Vec::new() } else { winrust_common::search::pins() };
+    let sort_mode = sort::mode();
     winrust_common::apps::refresh_if_older(std::time::Duration::from_secs(30)); // apps installed or removed since
     st(|s| {
         s.pins = pins;
+        s.sort = sort_mode;
         s.run = run;
         s.missing.clear();
         (s.folder, s.folder_asked) = Default::default(); // read again: it may have changed since
@@ -106,7 +108,7 @@ pub(crate) unsafe fn show(h: HWND, run: bool) {
         (s.results, s.run_src) = if run {
             run::suggest("", &run::history(), &[], None).into_iter().unzip()
         } else if s.text.is_empty() {
-            (recent::paths(), vec![])
+            (sort::recent_rows(sort_mode), vec![])
         } else {
             (vec![], vec![])
         };
@@ -286,10 +288,10 @@ pub(crate) unsafe fn apply_results(h: HWND, res: Vec<String>) {
     start_anim(h);
 }
 
-/// Empty query: the files opened most recently.
+/// Empty query: the files opened most recently, in the saved sort order.
 pub(crate) unsafe fn apply_recent(h: HWND) {
     st(|s| {
-        s.results = recent::paths();
+        s.results = sort::recent_rows(s.sort);
         s.recent = !s.results.is_empty();
         s.menu = None;
         s.set_stale(false);
