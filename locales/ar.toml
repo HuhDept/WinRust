@@ -575,3 +575,7 @@
 "rust_search.mods_installed" = "{} إضافة  ·  {} مثبتة"
 "rust_search.winrust_mod_store" = "متجر إضافات WinRust"
 "rust_search.issue_from_winrust_store" = "مشكلة من متجر WinRust"
+
+"rust_settings.rename_this_pc" = "إعادة تسمية هذا الكمبيوتر…"
+"rust_settings.recovery_settings" = "الاسترداد…"
+"rust_settings.remote_desktop_settings" = "سطح المكتب البعيد…"

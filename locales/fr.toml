@@ -498,3 +498,7 @@
 "rust_search.mods_installed" = "{} mods  ·  {} installés"
 "rust_search.winrust_mod_store" = "Boutique de mods WinRust"
 "rust_search.issue_from_winrust_store" = "Problème depuis la boutique de mods WinRust"
+
+"rust_settings.rename_this_pc" = "Renommer ce PC…"
+"rust_settings.recovery_settings" = "Récupération…"
+"rust_settings.remote_desktop_settings" = "Bureau à distance…"

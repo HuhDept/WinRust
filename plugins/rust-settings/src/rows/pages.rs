@@ -111,6 +111,22 @@ mod device_rows_tests {
         assert_eq!(text.lines().count(), 2);
         assert!(!text.contains(name));
     }
+
+    #[test]
+    fn about_links_open_the_corresponding_windows_pages() {
+        let rows = windows_about_links();
+        assert!(matches!(&rows[0], Row::Item(_, _, Cmd::NativeSettings("ms-settings:about"))));
+        assert!(matches!(&rows[1], Row::Item(_, _, Cmd::NativeSettings("ms-settings:recovery"))));
+        assert!(matches!(&rows[2], Row::Item(_, _, Cmd::NativeSettings("ms-settings:remotedesktop"))));
+    }
+}
+
+fn windows_about_links() -> [Row; 3] {
+    [
+        Row::Item(tr!("rust_settings.rename_this_pc").into(), String::new(), Cmd::NativeSettings("ms-settings:about")),
+        Row::Item(tr!("rust_settings.recovery_settings").into(), String::new(), Cmd::NativeSettings("ms-settings:recovery")),
+        Row::Item(tr!("rust_settings.remote_desktop_settings").into(), String::new(), Cmd::NativeSettings("ms-settings:remotedesktop")),
+    ]
 }
 
 /// Windows details are safe to share on their own; leave device name and hardware outside the copy.
@@ -202,6 +218,7 @@ pub(crate) fn pages_for(build: impl Fn(usize) -> bool) -> Vec<Page> {
                     head("Windows"),
                 ]);
                 rows.extend(windows_rows(os_name(&reg("ProductName"), build), reg("DisplayVersion"), reg("CurrentBuild")));
+                rows.extend(windows_about_links());
                 rows.extend([
                     head("WinRust"),
                     Row::Info(tr!("rust_settings.version_2").into(), winrust_version()),

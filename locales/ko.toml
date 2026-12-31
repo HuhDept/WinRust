@@ -188,3 +188,7 @@
 "rust_search.retry" = "다시 시도"
 "rust_search.install_2" = "설치"
 "rust_search.issue_from_winrust_store" = "WinRust 모드 스토어에서 보낸 문제"
+
+"rust_settings.rename_this_pc" = "이 PC 이름 바꾸기…"
+"rust_settings.recovery_settings" = "복구…"
+"rust_settings.remote_desktop_settings" = "원격 데스크톱…"
