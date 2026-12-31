@@ -1,5 +1,5 @@
 use super::*;
-use super::layouts::{LANG_TRY, input_thread, update_own_switch};
+use super::layouts::{LANG_FIRST, LANG_TRY, input_thread, update_own_switch};
 use super::menu::follow_in_picker;
 use std::sync::mpsc;
 use windows_sys::Win32::{System::{SystemServices::{LANG_CHINESE, LANG_JAPANESE}, Threading::GetCurrentThreadId}, UI::Input::Ime::{IME_CMODE_FULLSHAPE, IME_CMODE_KATAKANA, IME_CMODE_NATIVE, ImmGetDefaultIMEWnd}};
@@ -52,12 +52,22 @@ pub(super) fn update_language_label(result: &(isize, isize, Option<String>)) -> 
 }
 
 /// What timer 7 does after a layout switch was requested: `Done` when the layout changed, `Cancel` when
-/// the user moved to another window meanwhile (a retry would reach the wrong editor, #1337), else `Retry`.
+/// the user moved to another window meanwhile (a retry would reach the wrong editor, #1337), else `Retry`, or `Wait` at the early look.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum LangRetry {
     Done,
     Cancel,
     Retry,
+    Wait,
+}
+
+/// Timer 7 looks once early, so that the indicator follows an app that switches at once (#4852); the retry keeps its time.
+const LANG_LOOK_MS: u32 = 40;
+pub(crate) const LANG_WAIT_MS: u32 = 250 - LANG_LOOK_MS;
+
+/// The first look never retries: an app that has not switched yet gets the rest of the time.
+pub(crate) fn first_look(first: bool, found: LangRetry) -> LangRetry {
+    if first && found == LangRetry::Retry { LangRetry::Wait } else { found }
 }
 
 pub(crate) fn lang_retry(before: usize, now: usize, asked: isize, current: isize) -> LangRetry {
@@ -78,7 +88,8 @@ pub(crate) unsafe fn set_lang(bar: HWND, next: HKL) {
     let target = focused_window(tid, w);
     PostMessageW(target, WM_INPUTLANGCHANGEREQUEST, 0, next as isize);
     LANG_TRY.set((tid, cur as usize, next as usize, target as isize));
-    SetTimer(bar, 7, 250, None);
+    LANG_FIRST.set(true);
+    SetTimer(bar, 7, LANG_LOOK_MS, None);
 }
 
 pub(super) const IMC_GETCONVERSIONMODE: WPARAM = 1;

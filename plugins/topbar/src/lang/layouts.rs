@@ -55,6 +55,7 @@ pub(super) unsafe fn update_own_switch(source: (isize, isize)) {
 }
 
 thread_local! {
+    pub(crate) static LANG_FIRST: Cell<bool> = const { Cell::new(false) }; // timer 7 has not looked at the last switch yet
     pub(crate) static LANG_TRY: Cell<(u32, usize, usize, isize)> = const { Cell::new((0, 0, 0, 0)) }; // (thread, layout before, layout asked for, window asked) of the last switch, checked by timer 7
 }
 use windows_sys::Win32::{System::SystemServices::LANG_CHINESE, UI::Input::Ime::ImmGetDefaultIMEWnd};
