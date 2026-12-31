@@ -81,7 +81,7 @@ fn same_cmd(a: &Cmd, b: &Cmd) -> bool {
     match (a, b) {
         (Cmd::Vpn(x), Cmd::Vpn(y)) => x.on == y.on,
         (Cmd::BtDevice(x), Cmd::BtDevice(y)) => x == y,
-        (Cmd::BtScan(x), Cmd::BtScan(y)) | (Cmd::DefaultApps(_, x), Cmd::DefaultApps(_, y)) => x == y,
+        (Cmd::DefaultApps(_, x), Cmd::DefaultApps(_, y)) => x == y,
         (Cmd::Uninstall(..), _) => false, // has a picture
         _ => std::mem::discriminant(a) == std::mem::discriminant(b),
     }
