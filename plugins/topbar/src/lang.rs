@@ -8,13 +8,13 @@ mod layouts;
 mod menu;
 mod worker;
 
-pub(crate) use layouts::{layouts, layout_names, CAN_SWITCH, OWN_SWITCH, LANG_TRY, takes_win_space};
+pub(crate) use layouts::{layouts, layout_names, CAN_SWITCH, OWN_SWITCH, LANG_FIRST, LANG_TRY, takes_win_space};
 #[cfg(test)]
 use layouts::{KlidHint, keyboard_tag, klid_hint, layout_short, splits_services};
 pub(crate) use menu::{lang_menu, own_foreground, next_lang, preview_picker};
 #[cfg(test)]
 use menu::{row_to_mark, switch_label};
-pub(crate) use worker::{lang_target, LangRetry, lang_retry, set_lang, init, stop, refresh_lang, lang_ready, sync_poll_rate, fast_poll_active, LANG_LABEL, SIG};
+pub(crate) use worker::{lang_target, LangRetry, LANG_WAIT_MS, first_look, lang_retry, set_lang, init, stop, refresh_lang, lang_ready, sync_poll_rate, fast_poll_active, LANG_LABEL, SIG};
 #[cfg(test)]
 use worker::LANG_FAST_MS;
 #[cfg(test)]
@@ -187,4 +187,14 @@ fn the_open_picker_marks_the_input_method_switched_to() {
     assert_eq!(row_to_mark(&rows, &"us", &"pinyin"), Some(0));
     assert_eq!(row_to_mark(&rows, &"us", &"us"), None, "nothing was switched: the mark stays");
     assert_eq!(row_to_mark(&rows, &"us", &"french"), None, "added after the menu opened: it has no row");
+}
+
+#[test]
+fn the_early_look_at_a_layout_switch_never_retries() {
+    use LangRetry::*;
+    assert_eq!(first_look(true, Retry), Wait);
+    assert_eq!(first_look(false, Retry), Retry);
+    for found in [Done, Cancel] {
+        assert_eq!(first_look(true, found), found);
+    }
 }

@@ -179,9 +179,10 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
         _ if wp == 7 => {
             KillTimer(hwnd, 7);
             let (tid, before, next, asked) = LANG_TRY.get();
-            match lang_retry(before, GetKeyboardLayout(tid) as usize, asked, lang_target() as isize) {
+            match first_look(LANG_FIRST.take(), lang_retry(before, GetKeyboardLayout(tid) as usize, asked, lang_target() as isize)) {
                 LangRetry::Cancel => {} // the user moved to another window: never retry into it (#1337)
                 LangRetry::Done => {}
+                LangRetry::Wait => { SetTimer(hwnd, 7, LANG_WAIT_MS, None); }
                 LangRetry::Retry if !system_switcher() => {
                     // no explorer, so no system switcher to fall back on: ask the app's top-level window as well (some apps
                     // only listen there, not on the focused child)
