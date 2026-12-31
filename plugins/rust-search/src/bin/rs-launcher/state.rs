@@ -15,6 +15,9 @@ pub(crate) fn c_bg() -> Rgb {
 pub(crate) fn c_border() -> Rgb {
     cr(pal().line)
 }
+pub(crate) fn card_outline_color() -> Rgb {
+    cr(mixc(pal().bg, pal().text, if style().light() { 0.31 } else { 0.37 }))
+}
 pub(crate) fn c_sel() -> Rgb {
     cr(pal().active)
 }
