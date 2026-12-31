@@ -217,6 +217,7 @@ fn physical_alt_release_passes_through_with_and_without_the_switcher() {
         unsafe { kb_hook(0, msg as _, &k as *const _ as LPARAM) }
     };
     struct RestoreAltState {
+        bar: isize,
         blocked: bool,
         down: u8,
         switching: bool,
@@ -224,6 +225,7 @@ fn physical_alt_release_passes_through_with_and_without_the_switcher() {
     }
     impl Drop for RestoreAltState {
         fn drop(&mut self) {
+            BAR.store(self.bar, Relaxed);
             SENDINPUT_BLOCKED.store(self.blocked, Relaxed);
             ALT_DOWN.store(self.down, Relaxed);
             SWITCHING.store(self.switching, Relaxed);
@@ -231,6 +233,7 @@ fn physical_alt_release_passes_through_with_and_without_the_switcher() {
         }
     }
     let _restore = RestoreAltState {
+        bar: BAR.swap(0, Relaxed),
         blocked: SENDINPUT_BLOCKED.load(Relaxed),
         down: ALT_DOWN.swap(0, Relaxed),
         switching: SWITCHING.swap(false, Relaxed),
