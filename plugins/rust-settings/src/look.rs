@@ -8,6 +8,7 @@ mod appearance;
 pub(crate) mod caelestia;
 pub(crate) mod colors;
 pub(crate) mod overrides_ui;
+pub(crate) mod switches;
 pub(crate) mod transparency;
 pub(crate) use appearance::{Appearance, appearance_rows};
 
@@ -84,7 +85,7 @@ pub(super) fn topbar_core_rows() -> Vec<Row> {
             tr!("rust_settings.scales_all_bar_icons_as_a_percentage")),
         row(tr!("rust_settings.bar_opacity"), value::<4>, 4),
         Row::Switch(st::click_through_label().into(), topbar_opts::flag_fn::<114>, Op::BarFlag(114)),
-        hinted(Row::Switch(tr!("rust_settings.opaque_when_a_window_is_maximized").into(), topbar_opts::flag_fn::<109>, Op::BarFlag(109)), tr!("rust_settings.turns_the_bar_fully_opaque_while_a_windo")),
+        hinted(Row::Switch(tr!("rust_settings.opaque_when_a_window_is_maximized").into(), switches::opaque_maximized_switch, Op::OpaqueMaximized), tr!("rust_settings.turns_the_bar_fully_opaque_while_a_windo")),
         hinted(Row::Switch(tr!("rust_settings.hide_the_line_before_the_tray").into(), topbar_opts::flag_fn::<110>, Op::BarFlag(110)), tr!("rust_settings.removes_the_thin_line_between_the_app_bu")),
         row(tr!("rust_settings.app_buttons"), value::<5>, 5),
         row(tr!("rust_settings.start_button"), value::<6>, 6),
