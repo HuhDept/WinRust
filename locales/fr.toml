@@ -320,6 +320,8 @@
 "rust_search.report_an_issue" = "Signaler un problème"
 "rust_search.issue_from_winrust_app_store" = "Problème depuis la boutique d’applications WinRust"
 "rust_search.reinstall_rust_search" = "Réinstallez rust-search"
+"rust_search.check_index" = "Vérifier les index de recherche : {drives}"
+"rust_search.resume_index" = "Démarrer la tâche de recherche existante pour {d} : ? Les tâches désactivées le resteront."
 "rust_search.not_indexed" = "Sans index : {drives}"
 "rust_search.create_a_system_task_to" = "Créer une tâche système pour indexer les noms de fichiers sur {d}: maintenant et à chaque démarrage de Windows ?"
 "rust_search.task_started_search_again_in" = "Tâche démarrée. Relancez la recherche dans quelques minutes."

@@ -443,6 +443,8 @@
 "rust_search.report_an_issue" = "回報問題"
 "rust_search.issue_from_winrust_app_store" = "來自 WinRust 應用程式商店的問題"
 "rust_search.reinstall_rust_search" = "請重新安裝 rust-search"
+"rust_search.check_index" = "檢查搜尋索引：{drives}"
+"rust_search.resume_index" = "要啟動 {d}: 的搜尋排程嗎？已停用的排程會維持停用。"
 "rust_search.not_indexed" = "尚未建立索引的磁碟機：{drives}"
 "rust_search.create_a_system_task_to" = "要新增系統排程，現在及每次 Windows 開機時為 {d}: 的檔名建立索引嗎？"
 "rust_search.task_started_search_again_in" = "已啟動索引排程，請稍候幾分鐘再搜尋。"

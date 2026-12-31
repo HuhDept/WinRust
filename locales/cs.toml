@@ -106,6 +106,8 @@
 "rust_search.report_an_issue" = "Nahlásit problém"
 "rust_search.issue_from_winrust_app_store" = "Problém z obchodu s aplikacemi WinRust"
 "rust_search.reinstall_rust_search" = "Přeinstalujte rust-search"
+"rust_search.check_index" = "Zkontrolovat indexy: {drives}"
+"rust_search.resume_index" = "Spustit stávající úlohu hledání pro disk {d}:? Zakázané úlohy zůstanou zakázané."
 "rust_search.not_indexed" = "Bez indexu: {drives}"
 "rust_search.create_a_system_task_to" = "Vytvořit systémovou úlohu pro indexování názvů souborů na {d}: nyní a při každém spuštění Windows?"
 "rust_search.task_started_search_again_in" = "Úloha byla spuštěna. Zkuste hledat znovu za několik minut."

@@ -316,6 +316,8 @@
 "rust_search.report_an_issue" = "Sorun bildir"
 "rust_search.issue_from_winrust_app_store" = "WinRust uygulama mağazasından sorun"
 "rust_search.reinstall_rust_search" = "rust-search uygulamasını yeniden yükleyin"
+"rust_search.check_index" = "Arama dizinlerini denetle: {drives}"
+"rust_search.resume_index" = "{d}: için mevcut arama görevi başlatılsın mı? Devre dışı görevler kapalı kalır."
 "rust_search.not_indexed" = "Dizine eklenmedi: {drives}"
 "rust_search.create_a_system_task_to" = "{d}: üzerindeki dosya adlarını şimdi ve her Windows başlangıcında dizine eklemek için sistem görevi oluşturulsun mu?"
 "rust_search.task_started_search_again_in" = "Görev başlatıldı. Birkaç dakika sonra tekrar arayın."

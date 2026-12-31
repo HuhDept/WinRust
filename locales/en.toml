@@ -451,6 +451,8 @@
 "rust_search.report_an_issue" = "Report an issue"
 "rust_search.issue_from_winrust_app_store" = "Issue from WinRust app store"
 "rust_search.reinstall_rust_search" = "Reinstall rust-search"
+"rust_search.check_index" = "Check search indexes: {drives}"
+"rust_search.resume_index" = "Start the existing search task for {d}:? Disabled tasks will stay disabled."
 "rust_search.not_indexed" = "Not indexed: {drives}"
 "rust_search.create_a_system_task_to" = "Create a system task to index file names on {d}: now and at every Windows startup?"
 "rust_search.task_started_search_again_in" = "Task started. Search again in a few minutes."

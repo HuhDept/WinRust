@@ -109,6 +109,8 @@
 "rust_search.report_an_issue" = "문제 신고"
 "rust_search.issue_from_winrust_app_store" = "WinRust 앱 스토어에서 보낸 문제"
 "rust_search.reinstall_rust_search" = "rust-search를 다시 설치하세요"
+"rust_search.check_index" = "검색 인덱스 확인: {drives}"
+"rust_search.resume_index" = "{d}:의 기존 검색 작업을 시작할까요? 비활성화된 작업은 그대로 유지됩니다."
 "rust_search.not_indexed" = "인덱스 없음: {drives}"
 "rust_search.create_a_system_task_to" = "지금과 Windows 시작 시마다 {d}:의 파일 이름을 인덱싱하는 시스템 작업을 만드시겠습니까?"
 "rust_search.task_started_search_again_in" = "작업을 시작했습니다. 몇 분 후에 다시 검색하세요."

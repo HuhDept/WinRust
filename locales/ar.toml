@@ -395,6 +395,8 @@
 "rust_search.report_an_issue" = "الإبلاغ عن مشكلة"
 "rust_search.issue_from_winrust_app_store" = "مشكلة من متجر تطبيقات WinRust"
 "rust_search.reinstall_rust_search" = "أعد تثبيت rust-search"
+"rust_search.check_index" = "فحص فهارس البحث: {drives}"
+"rust_search.resume_index" = "هل تريد تشغيل مهمة البحث الحالية لمحرك الأقراص {d}:؟ ستبقى المهام المعطلة معطلة."
 "rust_search.not_indexed" = "غير مفهرس: {drives}"
 "rust_search.create_a_system_task_to" = "هل تريد إنشاء مهمة نظام لفهرسة أسماء الملفات على {d}: الآن وعند كل بدء تشغيل لـ Windows؟"
 "rust_search.task_started_search_again_in" = "بدأت المهمة. أعد البحث بعد بضع دقائق."

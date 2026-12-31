@@ -427,6 +427,8 @@
 "rust_search.report_an_issue" = "Problem melden"
 "rust_search.issue_from_winrust_app_store" = "Problem aus dem WinRust App-Store"
 "rust_search.reinstall_rust_search" = "rust-search neu installieren"
+"rust_search.check_index" = "Suchindizes prüfen: {drives}"
+"rust_search.resume_index" = "Vorhandene Suchaufgabe für {d}: starten? Deaktivierte Aufgaben bleiben deaktiviert."
 "rust_search.not_indexed" = "Nicht indiziert: {drives}"
 "rust_search.create_a_system_task_to" = "Systemaufgabe erstellen, um Dateinamen auf {d}: jetzt und bei jedem Windows-Start zu indizieren?"
 "rust_search.task_started_search_again_in" = "Aufgabe gestartet. In einigen Minuten erneut suchen."

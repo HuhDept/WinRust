@@ -427,6 +427,8 @@
 "rust_search.report_an_issue" = "Zgłoś problem"
 "rust_search.issue_from_winrust_app_store" = "Zgłoszenie ze sklepu z aplikacjami WinRust"
 "rust_search.reinstall_rust_search" = "Zainstaluj ponownie rust-search"
+"rust_search.check_index" = "Sprawdź indeksy: {drives}"
+"rust_search.resume_index" = "Uruchomić istniejące zadanie wyszukiwania dla dysku {d}:? Wyłączone zadania pozostaną wyłączone."
 "rust_search.not_indexed" = "Brak indeksu: {drives}"
 "rust_search.create_a_system_task_to" = "Utworzyć zadanie systemowe indeksujące nazwy plików na {d}: teraz i przy każdym uruchomieniu systemu Windows?"
 "rust_search.task_started_search_again_in" = "Zadanie uruchomione. Wyszukaj ponownie za kilka minut."

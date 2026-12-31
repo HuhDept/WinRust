@@ -417,6 +417,8 @@
 "rust_search.report_an_issue" = "报告问题"
 "rust_search.issue_from_winrust_app_store" = "来自 WinRust 应用商店的问题"
 "rust_search.reinstall_rust_search" = "请重新安装 rust-search"
+"rust_search.check_index" = "检查搜索索引：{drives}"
+"rust_search.resume_index" = "要启动 {d}: 的现有搜索任务吗？已禁用的任务将保持禁用。"
 "rust_search.not_indexed" = "尚未建立索引的驱动器：{drives}"
 "rust_search.create_a_system_task_to" = "要创建系统任务，现在及每次 Windows 启动时为 {d}: 上的文件名建立索引吗？"
 "rust_search.task_started_search_again_in" = "任务已启动。请在几分钟后重新搜索。"

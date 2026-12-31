@@ -322,6 +322,8 @@
 "rust_search.report_an_issue" = "問題を報告"
 "rust_search.issue_from_winrust_app_store" = "WinRust アプリストアからの報告"
 "rust_search.reinstall_rust_search" = "rust-search を再インストールしてください"
+"rust_search.check_index" = "検索インデックスを確認：{drives}"
+"rust_search.resume_index" = "{d}: の既存の検索タスクを開始しますか？無効なタスクは無効のままです。"
 "rust_search.not_indexed" = "インデックス未作成のドライブ {drives}"
 "rust_search.create_a_system_task_to" = "今すぐ、また Windows の起動時に毎回、{d}: のファイル名を索引化するシステムタスクを作成しますか？"
 "rust_search.task_started_search_again_in" = "タスクを開始しました。数分後にもう一度検索してください。"
