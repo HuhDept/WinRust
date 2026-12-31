@@ -25,12 +25,12 @@ pub(crate) unsafe fn made_later(wp: WPARAM, lp: LPARAM) {
     if !expected { return; }
     negative().lock().unwrap_or_else(|e| e.into_inner()).remove_path(&key);
     let hit = ST.with_borrow(|st| if st.thumbs {
-        asked_row(&st.dir, &st.rows, &path).map(|i| (i, st.rows[i].time, st.rows[i].size))
+        asked_row(&st.dir, &st.rows, &path).map(|i| (i, st.dir.clone(), st.rows[i].name.clone(), st.rows[i].time, st.rows[i].size))
     } else { None });
-    if let Some((row, time, size)) = hit {
+    if let Some((row, dir, name, time, size)) = hit {
         // Counted like every other ask (#4267); a refusal un-asks the row so the drain's retry or the
         // next paint near it asks again instead of stranding it pending with nothing queued.
-        let ask = thumbq::Ask { era, cgen: cache_gen(), row, path, make: false, time, size };
+        let ask = thumbq::Ask::for_row(era, cache_gen(), row, &dir, &name, path, time, size);
         if !thumbq::THUMBS.push_admitted(ask, || wm::LISTING.current()) {
             set_pending_state(era, row, &key, time, size, -2);
         }

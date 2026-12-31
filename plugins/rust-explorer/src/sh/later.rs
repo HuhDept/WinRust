@@ -92,22 +92,37 @@ unsafe fn accept_or_reject_folder_thumb(path: &Path, bmp: HBITMAP) -> ThumbFetch
     }
 }
 
-/// The picture of `path`, at most `t` pixels on a side. `make`: None only looks into Windows' thumbnail cache, else
-/// real thumbnail extraction runs (`SIIGBF_THUMBNAILONLY`).
-pub(super) unsafe fn picture(path: &Path, t: i32, make: Option<(isize, u32)>) -> ThumbFetch {
+/// Cache-probe flags for the fast pass (`make == None`): HDD uses `SIIGBF_MEMORYONLY` (zero disk I/O),
+/// while SSD/NVMe keeps `SIIGBF_INCACHEONLY` so Windows' `thumbcache_*.db` stays fast without re-decoding.
+pub(super) fn cache_probe_flags(hdd: bool) -> SIIGBF {
+    if hdd {
+        SIIGBF_RESIZETOFIT | SIIGBF_THUMBNAILONLY | SIIGBF_MEMORYONLY
+    } else {
+        SIIGBF_RESIZETOFIT | SIIGBF_THUMBNAILONLY | SIIGBF_INCACHEONLY
+    }
+}
+
+/// The picture of `path`, at most `t` pixels on a side. `make`: None only looks into memory/cache (`cache_probe_flags`),
+/// else real thumbnail extraction runs (`SIIGBF_THUMBNAILONLY`).
+pub(super) unsafe fn picture(path: &Path, t: i32, make: Option<(isize, u32)>, hdd: bool) -> ThumbFetch {
     unsafe {
         let norm = PathBuf::from(path.to_string_lossy().replace('/', "\\"));
         let Ok(f) = SHCreateItemFromParsingName::<_, _, IShellItemImageFactory>(PCWSTR(wide(&norm).as_ptr()), None) else {
             return ThumbFetch::Transient;
         };
         if let Some((main, era)) = make { return make_thumb(&f, t, main, era, path); }
-        let Ok(bmp) = f.GetImage(SIZE { cx: t, cy: t }, SIIGBF_RESIZETOFIT | SIIGBF_THUMBNAILONLY | SIIGBF_INCACHEONLY) else {
-            return ThumbFetch::Transient; // cache miss -> caller upgrades to `make = true`
+        let Ok(bmp) = f.GetImage(SIZE { cx: t, cy: t }, cache_probe_flags(hdd)) else {
+            return ThumbFetch::Transient; // miss (incl. WTS_E_EXTRACTIONPENDING) -> caller upgrades to `make = true`
         };
         if fits_requested_size(bmp, t) { return accept_or_reject_folder_thumb(path, bmp); }
         windows_sys::Win32::Graphics::Gdi::DeleteObject(bmp.0 as _);
         ThumbFetch::Transient
     }
+}
+
+/// Whether a thumbnail request cancelled while waiting on the HDD permit should be re-enqueued for retry.
+pub(super) fn should_retry_after_cancel(era_live: bool, cgen: u32, cur_cgen: u32) -> bool {
+    era_live && cgen == cur_cgen
 }
 
 /// Requests only a real thumbnail (`SIIGBF_THUMBNAILONLY`) for `path` in listing `era`.
@@ -236,5 +251,26 @@ mod tests {
             assert!(!is_opaque_black_folder_fallback(HBITMAP(bmp_good as _)));
             DeleteObject(bmp_good as _);
         }
+    }
+
+    #[test]
+    fn cache_probe_flags_uses_memoryonly_on_hdd_and_incacheonly_on_ssd() {
+        let hdd = cache_probe_flags(true);
+        assert_ne!(hdd & SIIGBF_MEMORYONLY, SIIGBF(0), "HDD fast probe must use SIIGBF_MEMORYONLY");
+        assert_eq!(hdd & SIIGBF_INCACHEONLY, SIIGBF(0), "HDD fast probe must not hit thumbcache on disk");
+        assert_ne!(hdd & SIIGBF_THUMBNAILONLY, SIIGBF(0));
+
+        let ssd = cache_probe_flags(false);
+        assert_ne!(ssd & SIIGBF_INCACHEONLY, SIIGBF(0), "SSD fast probe preserves SIIGBF_INCACHEONLY");
+        assert_eq!(ssd & SIIGBF_MEMORYONLY, SIIGBF(0));
+        assert_ne!(ssd & SIIGBF_THUMBNAILONLY, SIIGBF(0));
+    }
+
+    #[test]
+    fn retry_after_cancel_requires_live_era_and_matching_cache_gen() {
+        assert!(should_retry_after_cancel(true, 7, 7));
+        assert!(!should_retry_after_cancel(false, 7, 7));
+        assert!(!should_retry_after_cancel(true, 6, 7));
+        assert!(!should_retry_after_cancel(false, 6, 7));
     }
 }

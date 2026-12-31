@@ -72,7 +72,7 @@ mod edits;
 mod clipboard_file;
 mod clipcue; // the cue on files waiting on the clipboard: cut = dimmed icon, copy = outline (#681)
 mod share; mod goto; mod ownstyle; // ownstyle: the file manager's own theme (#1426)
-mod thumbq; // which picture is made next: the rows on screen first
+mod thumbq; mod hdd_io; // which picture is made next + shared HDD disk serializer
 mod viewmode; mod selmenu; mod compact; // compact (#1786): "Decrease space between items", spacing numbers, pure and tested
 mod text_size;
 mod folder_dates; mod folders; mod shellbags; // each folder's sort order, view, visits, and Windows Explorer ShellBags fallback
