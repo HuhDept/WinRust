@@ -25,11 +25,11 @@ fn number(x: impl Hash) -> u64 {
 pub type Dress = (winrust_common::Lang, winrust_common::style::Style);
 
 /// The parts of the page with a table. None: it is painted as a whole.
-pub fn looks(ui: &Ui, d: &Data, scale: f64) -> Option<Vec<Look>> {
+pub fn looks(ui: &Ui, d: &Data, _scale: f64) -> Option<Vec<Look>> {
     let lay = ui.lay.as_ref().filter(|_| ui.has_table() && !ui.rows.is_empty())?;
     let th = &ui.th;
     let (cols, area) = (columns(ui.page), lay.rows_area);
-    let row_h = (crate::draw::ROW_H * scale).round() as i32;
+    let row_h = lay.row_h.max(1);
     let picked = ui.sel.as_deref().and_then(|k| ui.rows.iter().find(|r| r.key == k));
     // a service that starts or stops changes which of its buttons can be pressed
     let buttons: Vec<bool> = lay.buttons.iter().map(|b| mouse::enabled(ui, d, b.1)).collect();

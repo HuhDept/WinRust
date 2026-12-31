@@ -9,7 +9,7 @@ mod engine;
 mod glyphs;
 mod render;
 
-pub use engine::{PremultipliedGuard, invalidate_formats, premultiplied_scope};
+pub use engine::{GrayscaleGuard, PremultipliedGuard, grayscale_scope, invalidate_formats, premultiplied_scope};
 pub use glyphs::missing_glyphs;
 pub use render::{Run, begin_text_frame, caret_x, draw_runs, draw_text, draw_text_batch, draw_text_clipped, finish_text_frame, flush_text_frame, hit_test_x, measure_text};
 

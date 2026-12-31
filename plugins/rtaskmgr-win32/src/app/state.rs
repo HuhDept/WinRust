@@ -42,7 +42,8 @@ impl Ui {
     pub fn new(page: Page, cfg: &store::Settings) -> Self {
         Self {
             page,
-            nav_open: cfg.size.0 >= (tok::SIDE + tok::COL_MAX + 2 * tok::space::PAGE) as u32,
+            // Как в Windows 11: панель навигации по умолчанию раскрыта (249 px с подписями) и сворачивается гамбургером.
+            nav_open: cfg.size.0 >= 760,
             form_focus: None,
             row_focus: false,
             th: current_theme(true),

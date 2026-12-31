@@ -3,6 +3,76 @@ use std::collections::VecDeque;
 use winapi::shared::windef::POINT;
 use windows_sys::Win32::Graphics::GdiPlus::PointF;
 
+/// Синий индикатора выбранного раздела навигации Windows 11 (`#4CC2FF`, замер спецификации §1.3).
+pub(super) const WIN_BLUE_DARK: Rgb = Rgb(0x4C, 0xC2, 0xFF);
+/// Тот же акцент в светлой теме — системный синий `#0067C0` палитры Win11Light.
+pub(super) const WIN_BLUE_LIGHT: Rgb = Rgb(0x00, 0x67, 0xC0);
+/// Синий линии большого графика и рамки/разделителей полосы композиции памяти: приглушённый `#5C9EFA`
+/// (пиксельный замер реального Диспетчера 24H2; не путать с более циановым индикатором навигации).
+pub(super) const GRAPH_BLUE_DARK: Rgb = Rgb(0x5C, 0x9E, 0xFA);
+/// Светлый вариант линии графика (синий акцент Win11Light).
+pub(super) const GRAPH_BLUE_LIGHT: Rgb = Rgb(0x00, 0x67, 0xC0);
+/// Цвет мини-графика Wi-Fi в списке ресурсов (`#F5628E`, спецификация §1.3).
+pub(super) const SPARK_WIFI: Rgb = Rgb(0xF5, 0x62, 0x8E);
+
+/// Как рисуется график: большая диаграмма страницы ресурса или миниатюра в левом списке.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum PlotLook {
+    /// Миниатюра ресурса: сохраняет свой цвет (ЦП — синий, память — индиго, диск — зелёный, сеть — янтарный, ГП — фиолетовый).
+    Thumb,
+    /// Большой график (включая плитки логических процессоров): все ресурсы рисуются синим Windows с градиентной заливкой.
+    Main,
+}
+
+/// Цвет линии большого графика и рамки композиции памяти для темы (тёмная — `#5C9EFA`).
+pub(super) fn plot_line(dark: bool) -> Rgb {
+    if dark { GRAPH_BLUE_DARK } else { GRAPH_BLUE_LIGHT }
+}
+
+/// Цвет сетки: тонкие линии белого ~8.3% поверх фона графика (замер `#2C2C2C` на `#191919`).
+pub(super) fn plot_grid(th: &Theme) -> Rgb {
+    if th.contrast {
+        th.border.lerp(th.bg, 0.78)
+    } else if th.dark {
+        th.bg.lerp(Rgb(255, 255, 255), 0.083)
+    } else {
+        th.bg.lerp(Rgb(0, 0, 0), 0.10)
+    }
+}
+
+/// Рамка области графика: замер `#757575` на `#191919` — белое ~40%.
+pub(super) fn plot_frame(th: &Theme) -> Rgb {
+    if th.contrast {
+        th.border
+    } else if th.dark {
+        th.bg.lerp(Rgb(255, 255, 255), 0.40)
+    } else {
+        th.bg.lerp(Rgb(0, 0, 0), 0.22)
+    }
+}
+
+/// Остановки вертикального градиента заливки большой диаграммы: (цвет верха, альфа верха, цвет низа, альфа низа).
+/// Спецификация §8.3: верх — `rgba(92,158,250,.10–.18)`, низ — глубокий `rgba(8,26,52,.85)`;
+/// на пологом низком графике занятая область композитится в замеренный `#0F1D34`.
+pub(super) fn plot_fill_stops(dark: bool) -> (Rgb, u8, Rgb, u8) {
+    if dark {
+        (GRAPH_BLUE_DARK, 36, Rgb(0x0F, 0x1D, 0x34), 235)
+    } else {
+        (Rgb(0x00, 0x67, 0xC0), 60, Rgb(0x00, 0x67, 0xC0), 12)
+    }
+}
+
+/// Цвета сегментов полосы композиции памяти: (используется, изменено, ожидание/свободно).
+/// По спецификации §8.4 used и modified заливаются одним тёмно-синим `#0F1D34`, а standby/free
+/// остаются цветом фона страницы — их разделяют только синие линии рамки/разделителей.
+pub(super) fn memory_bar_colors(dark: bool) -> (Rgb, Rgb, Rgb) {
+    if dark {
+        (Rgb(0x0F, 0x1D, 0x34), Rgb(0x0F, 0x1D, 0x34), crate::ui::WIN11_PAGE)
+    } else {
+        (Rgb(0x2B, 0x7C, 0xD3), Rgb(0x7F, 0xBE, 0xF2), Rgb(0xF3, 0xF3, 0xF3))
+    }
+}
+
 /// The top of a graph that has no natural maximum (disk and network rates): 1, 2 or 5 times a power of ten, `least` or more.
 /// Such a label is easy to read, and the scale stays put while the peak wanders below it.
 pub(super) fn round_max(peak: f32, least: f32) -> f32 {
@@ -50,22 +120,32 @@ impl GraphBuffers {
     /// График: сетка, заливка под линией и сама линия; самое новое значение — справа.
     /// `shade` — слой одной заливкой, без линии (время ядра): рисуется поверх заливок рядов, но под их линиями.
     /// `tag` — метка типа ядра («P», «E», «LP») в левом верхнем углу плитки и тонкая акцентная полоска сверху.
+    /// `look` — большая диаграмма страницы (синий Windows и градиент) либо миниатюра ресурса (её собственный цвет).
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn draw(&mut self, g: &G, r: R, series: &[(&VecDeque<f32>, Rgb)], shade: Option<(&VecDeque<f32>, Rgb)>, ymax: f32, grid: bool, tag: Option<&str>) {
+    pub(super) fn draw(&mut self, g: &G, r: R, series: &[(&VecDeque<f32>, Rgb)], shade: Option<(&VecDeque<f32>, Rgb)>, ymax: f32, grid: bool, look: PlotLook, tag: Option<&str>) {
         if r.w() < 4 || r.h() < 4 || !g.shown(r) { return; }
         let th = g.th;
-        g.fill(r, th.bg);
+        let main = look == PlotLook::Main;
+        // Миниатюра в списке ресурсов лежит на собственной подложке `#292929` (спецификация §1.1/§8.1), а не на фоне страницы.
+        let thumb_bg = if th.dark && !th.contrast { crate::ui::WIN11_THUMB_BG } else { th.bg };
+        g.fill(r, if main { th.bg } else { thumb_bg });
         if grid {
-            let (cols, rows) = (20, 10);
-            let gc = th.border.lerp(th.bg, if th.contrast { 0.78 } else { 0.25 });
-            for i in 1..cols {
-                g.vline(r.l + r.w() * i / cols, r.t, r.b, gc);
-            }
+            // Горизонтали — 10 равных рядов (шаг 27 px на эталоне). Вертикали заякорены по правому краю
+            // с фиксированным шагом 37 DIP (спецификация §8.3): слева остаётся неполная ячейка, как в Windows 11.
+            let rows = 10;
+            let gc = plot_grid(&th);
             for i in 1..rows {
                 g.hline(r.l, r.r, r.t + r.h() * i / rows, gc);
             }
+            let pitch_x = g.px(37.0).max(1);
+            let mut gx = r.r - pitch_x;
+            while gx > r.l + 1 {
+                g.vline(gx, r.t, r.b, gc);
+                gx -= pitch_x;
+            }
         }
-        let width = ((if grid { 1.65 } else { 1.25 }) * g.s) as f32;
+        // Линия большой диаграммы — 1 physical px при 96 DPI (спецификация §8.3); миниатюры — той же толщины.
+        let width = ((if main { 1.0 } else { 1.1 }) * g.s) as f32;
         let lines = series.iter().filter(|(data, _)| data.len() >= 2).enumerate();
         let shade = shade.filter(|(data, _)| data.len() >= 2);
         for (i, &(data, _)) in lines.clone() {
@@ -74,29 +154,86 @@ impl GraphBuffers {
         if let Some((data, _)) = shade {
             self.polygon(series.len(), r, width, data, ymax);
         }
-        // Keep both fills below the strokes, including kernel time.
-        let areas = lines.clone().map(|(i, &(_, c))| (i, th.bg.lerp(c, 0.20)))
-            .chain(shade.map(|(_, c)| (series.len(), th.bg.lerp(c, 0.55))));
-        // Account for the tinted area too, especially for light-theme greens.
-        let ink = |c: Rgb| Rgb::from_color(winrust_common::ui::legible(c.c(), th.bg.lerp(c, 0.20).c(), tok::surface::CONTROL_TARGET));
+        // На большой диаграмме все ресурсы перекрашиваются в синий Windows; второй ряд (приём/передача) — светлее.
+        let line_col = |i: usize, c: Rgb| -> Rgb {
+            if !main {
+                return c;
+            }
+            let b = plot_line(th.dark);
+            if i == 0 { b } else { b.lerp(Rgb(255, 255, 255), if th.dark { 0.42 } else { 0.30 }) }
+        };
+        // Плоский цвет заливки для GDI-запаса: глубокий синий у низа градиента (для светлой темы — мягкий голубой тон);
+        // у миниатюр — прежняя лёгкая тонировка цветом ряда.
+        let flat_area = |c: Rgb| -> Rgb {
+            if main {
+                if th.dark { plot_fill_stops(true).2 } else { th.bg.lerp(plot_line(false), 0.14) }
+            } else {
+                thumb_bg.lerp(c, 0.24)
+            }
+        };
+        // Время ядра на большой диаграмме тоже держим в синей гамме, а не в зелёной/янтарной гамме гибридных ядер.
+        let shade_col = |c: Rgb| -> Rgb {
+            let base = if main {
+                plot_line(th.dark).lerp(Rgb(0, 0, 0), if th.dark { 0.45 } else { 0.30 })
+            } else {
+                c
+            };
+            th.bg.lerp(base, 0.55)
+        };
+        // Контрастная чернила нужна только цветным миниатюрам; синий большой график уже подобран по теме.
+        let ink = |c: Rgb, area: Rgb| -> Rgb {
+            if main {
+                c
+            } else {
+                Rgb::from_color(winrust_common::ui::legible(c.c(), area.c(), tok::surface::CONTROL_TARGET))
+            }
+        };
+        let stops = plot_fill_stops(th.dark);
         g.with_clip(r.inset(1), || {
-            if g.smooth(|canvas| {
-                areas.clone().all(|(i, c)| canvas.area(&self.polygons[i], c))
-                    && lines.clone().all(|(i, &(_, c))| canvas.stroke(self.line(i), ink(c), width))
-            }) { return; }
-            for (i, color) in areas {
+            let smooth_ok = g.smooth(|canvas| {
+                let mut ok = true;
+                for (i, &(_, c)) in lines.clone() {
+                    if main {
+                        ok &= canvas.area_gradient(&self.polygons[i], r, stops.0, stops.1, stops.2, stops.3);
+                    } else {
+                        ok &= canvas.area(&self.polygons[i], flat_area(c));
+                    }
+                }
+                if let Some((_, c)) = shade {
+                    ok &= canvas.area(&self.polygons[series.len()], shade_col(c));
+                }
+                for (i, &(_, c)) in lines.clone() {
+                    let col = line_col(i, c);
+                    ok &= canvas.stroke(self.line(i), ink(col, flat_area(c)), width);
+                }
+                ok
+            });
+            if smooth_ok { return; }
+            for (i, &(_, c)) in lines.clone() {
+                let color = flat_area(c);
                 self.fallback.clear();
                 self.fallback.extend(self.polygons[i].iter().map(|p| POINT { x: p.X.round() as i32, y: p.Y.round() as i32 }));
                 g.polygon(&self.fallback, color);
             }
+            if let Some((_, c)) = shade {
+                let color = shade_col(c);
+                self.fallback.clear();
+                self.fallback.extend(self.polygons[series.len()].iter().map(|p| POINT { x: p.X.round() as i32, y: p.Y.round() as i32 }));
+                g.polygon(&self.fallback, color);
+            }
             for (i, &(_, c)) in lines {
+                let col = line_col(i, c);
+                let color = ink(col, flat_area(c));
                 self.fallback.clear();
                 self.fallback.extend(self.polygons[i].iter().take(self.polygons[i].len() - 2)
                     .map(|p| POINT { x: p.X.round() as i32, y: p.Y.round() as i32 }));
-                g.polyline(&self.fallback, ink(c), width.round().max(1.0) as i32);
+                g.polyline(&self.fallback, color, width.round().max(1.0) as i32);
             }
         });
-        let first = series.first().map_or(th.border, |s| ink(s.1));
+        let first = series.first().map_or(plot_frame(&th), |s| {
+            let c = line_col(0, s.1);
+            ink(c, flat_area(s.1))
+        });
         if let Some(tag) = tag {
             let bar = g.px(2.0).max(2);
             if r.w() > 4 && r.h() > bar + 2 {
@@ -113,7 +250,8 @@ impl GraphBuffers {
                 g.text_center(badge, tag, Font::Small, first.readable_on(bg));
             }
         }
-        g.frame(r, th.border);
+        // У большой диаграммы и у миниатюры рамка `#757575` (1 px, белое 40 % поверх фона) — спецификация §1.1/§8.3.
+        g.frame(r, if main || (th.dark && !th.contrast) { plot_frame(&th) } else { th.border });
     }
 }
 
@@ -165,5 +303,30 @@ mod tests {
         assert_eq!(buffers.line(0).len(), short.len());
         let end = (r.r - 2) as f32;
         assert_eq!(xy, [(end - 1., 100.), (end, 2.), (end, 103.), (end - 1., 103.)]);
+    }
+
+    #[test]
+    fn main_plot_palette_is_windows_blue_in_both_themes() {
+        // Линия графика и рамка композиции — приглушённый #5C9EFA (замер 24H2); индикатор навигации — #4CC2FF.
+        assert_eq!(plot_line(true), Rgb(0x5C, 0x9E, 0xFA));
+        assert_eq!(WIN_BLUE_DARK, Rgb(0x4C, 0xC2, 0xFF));
+        assert_eq!(plot_line(false), Rgb(0x00, 0x67, 0xC0));
+        for dark in [true, false] {
+            let (top, ta, bottom, ba) = plot_fill_stops(dark);
+            assert!(ta > 0 && ba > 0);
+            // нижний цвет градиента не ярче верхнего по красному каналу: заливка уходит в глубину
+            assert!(bottom.0 <= top.0);
+            let _ = (plot_grid(&theme(dark)), plot_frame(&theme(dark)));
+        }
+        // тёмные цвета композиции памяти — синей, а не фиолетовой гаммы (синий канал доминирует)
+        let (used, modified, standby) = memory_bar_colors(true);
+        for c in [used, modified, standby] {
+            assert!(c.2 >= c.0, "ожидался синий оттенок, получен {c:?}");
+        }
+        // used-сегмент — глубокий тёмно-синий, а не яркий (как замеренный #0F1D34)
+        assert!(used.0 < 40 && used.2 > used.0 + 20);
+        // светлая рампа тоже остаётся синей
+        let (lu, lm, ls) = memory_bar_colors(false);
+        assert!(lu.2 > lu.0 && lm.2 > lm.0 && ls.2 >= ls.0);
     }
 }

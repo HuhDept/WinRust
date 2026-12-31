@@ -22,8 +22,43 @@ pub use perf_view::{GLayout, GraphSpec};
 
 pub const ROW_H: f64 = tok::FIELD_H as f64;
 pub const NAV_W: f64 = (tok::nav::ICON_SLOT + 2 * tok::space::CONTROL) as f64;
-pub const NAV_W_OPEN: f64 = tok::SIDE as f64;
-pub const BAND_H: f64 = tok::HEAD as f64;
+/// Ширина раскрытой навигационной панели по замеру Windows 11 24H2 (спецификация §4: x0–248).
+pub const NAV_W_OPEN: f64 = 241.0;
+/// Высота строки заголовка окна (капшена) и начало навигационных плиток под ним.
+pub const CAPTION_H: f64 = 48.0;
+pub const NAV_TOP: i32 = 94;
+/// Высота и шаг пункта навигации: пилюля 36 px + зазор 4 → шаг 40 (спецификация §4).
+pub const NAV_ITEM_H: i32 = 36;
+pub const NAV_ITEM_STEP: i32 = 40;
+/// Ширина колонки ресурсов на странице «Производительность» (карточки 204 + поля, спецификация §8.1).
+pub const PERF_LIST_W: i32 = 221;
+/// Высота карточки ресурса: 60 DIP для двух строк и 66 для трёх (спецификация §8.1).
+pub const PERF_ITEM_2L: f64 = 60.0;
+pub const PERF_ITEM_3L: f64 = 66.0;
+/// Жёлоб вертикальной полосы прокрутки таблицы (17 DIP, спецификация §5.6).
+pub const SCROLL_GUTTER_W: f64 = 17.0;
+/// Верхняя полоса: капшен 48 + командная строка 47 (y49–94, разделитель на y94) по замеру 24H2.
+pub const BAND_H: f64 = 95.0;
+
+/// Высота строки таблицы по странице (DIP, замеры 24H2): Processes 28, Details 19, Users/Startup 40.
+pub fn row_h_for(page: Page) -> f64 {
+    match page {
+        Page::Processes => 28.0,
+        Page::Details => 19.0,
+        Page::Users | Page::Startup => 40.0,
+        Page::History => 36.0,
+        _ => ROW_H,
+    }
+}
+
+/// Высота шапки таблицы по странице: двухстрочная с агрегатами 50, Details 26, прочие 36.
+pub fn header_h_for(page: Page) -> f64 {
+    match page {
+        Page::Processes | Page::Users => 50.0,
+        Page::Details => 26.0,
+        _ => tok::PICK_ROW as f64,
+    }
+}
 /// Минимальная ширина колонки при перетаскивании границы (логические px).
 pub const COL_MIN: f64 = 48.0;
 /// Максимальная ширина: дальше колонка просто уводит остальные за правый край.
@@ -35,7 +70,10 @@ pub fn perf_items(d: &Data) -> Vec<PerfItem<'_>> {
 }
 
 pub fn series_color(i: usize, dark: bool) -> Rgb {
-    let c = [Rgb(10, 132, 255), Rgb(94, 92, 230), Rgb(48, 209, 88), Rgb(255, 159, 10), Rgb(191, 90, 242)][i.min(4)]; // Apple system blue, indigo, green, orange, purple
+    // Цвета мини-графиков списка ресурсов сверены с эталоном Windows 11 24H2 (спецификация §1.3):
+    // ЦП — циан `#39B8E3`, память — синий графика `#5C9EFA`, диск — зелёный `#4CC26B`, сеть (Wi-Fi) — розовый `#F5628E`,
+    // ГП — маджента `#DE68F2`. Большие графики страницы ресурса рисуются синим `#5C9EFA` независимо от этих цветов.
+    let c = [Rgb(0x39, 0xB8, 0xE3), Rgb(0x5C, 0x9E, 0xFA), Rgb(0x4C, 0xC2, 0x6B), Rgb(0xF5, 0x62, 0x8E), Rgb(0xDE, 0x68, 0xF2)][i.min(4)];
     if dark { c } else { c.lerp(Rgb(0, 0, 0), 0.18) }
 }
 
@@ -115,7 +153,34 @@ pub(crate) fn draw_vbar(g: &G, track: R, content: f64, scroll: f64, active: bool
     let ty = track.t as f64 + (scroll / max_scroll) * (area - thumb_h);
     let rc = winrust_common::ui::chrome::scroll_indicator(track.r, ty as i32, (ty + thumb_h) as i32, g.dpi());
     let r = R::new(rc.left, rc.top, rc.right, rc.bottom);
-    g.round(r, r.w(), if active { g.th.text } else { g.th.dim }, None);
+    // Тонкий бегунок в покое — `#959595` (спецификация §5.6); при перетаскивании/наведении светлее.
+    let thumb = if active { g.th.text } else if g.th.dark && !g.th.contrast { WIN11_SCROLL_THUMB } else { g.th.dim };
+    g.round(r, r.w(), thumb, None);
+}
+
+/// Полоса прокрутки таблицы в жёлобе шириной `gutter_w` (17 DIP, `#171717`): 2 px бегунок `#959595` в покое,
+/// 12 px при перетаскивании/наведении — по замеру 24H2 (спецификация §5.6). `track.r` — левая граница жёлоба.
+pub(crate) fn draw_table_vbar(g: &G, track: R, gutter_w: i32, content: f64, scroll: f64, active: bool) {
+    let area = track.h() as f64;
+    if content <= area || area <= 0.0 || gutter_w <= 0 {
+        return;
+    }
+    let thumb_h = ((area / content) * area).max(g.px(24.0) as f64).min(area);
+    let max_scroll = content - area;
+    let ty = track.t as f64 + (scroll.clamp(0.0, max_scroll) / max_scroll) * (area - thumb_h);
+    let (w, cx) = if active {
+        (g.px(12.0).max(4), track.r + gutter_w / 2)
+    } else {
+        (g.px(2.0).max(2), track.r + (gutter_w as f64 * 0.53).round() as i32)
+    };
+    let r = R::new(cx - w / 2, ty.round() as i32, cx - w / 2 + w, ty.round() as i32 + thumb_h.round() as i32);
+    let thumb = if active { g.th.text } else if g.th.contrast || !g.th.dark { g.th.dim } else { WIN11_SCROLL_THUMB };
+    // Тонкий 2-пиксельный бегунок заливаем без скругления: на ширине 2 px GDI+-контур не оставляет видимых пикселей.
+    if w <= 3 {
+        g.fill(r, thumb);
+    } else {
+        g.round(r, w, thumb, None);
+    }
 }
 
 /// Splits a horizontal header line `[l, r)` between a left title and a right label without needless ellipsis.
@@ -369,40 +434,48 @@ mod tests {
         d.gpus = vec![gpu("AMD Radeon(TM) Graphics", 0x1002)];
         let kinds = perf_kinds(&d);
 
-        // Restored (~870x565), default (1000x740), intermediate (1280x800), and maximized (1920x1040) across 100%-200% DPI.
+        // Restored (~870x565), default (1000x740), the real 24H2 capture (1066x724), intermediate (1280x800),
+        // and maximized (1920x1040) across 100%-200% DPI. Client area = window minus 16 px horizontally and 8 px at the bottom.
         for scale in [1.0, 1.25, 1.5, 2.0] {
             let px = |v: f64| (v * scale).round() as i32;
-            for (win_w, win_h, nav_open) in [(870.0, 565.0, false), (870.0, 565.0, true), (1000.0, 740.0, false), (1280.0, 800.0, false), (1920.0, 1040.0, false)] {
+            for (win_w, win_h, nav_open) in [(870.0, 565.0, false), (870.0, 565.0, true), (1000.0, 740.0, false), (1066.0, 724.0, true), (1280.0, 800.0, false), (1920.0, 1040.0, false)] {
                 let cw = px(win_w - 16.0);
-                let ch = px(win_h - 39.0);
+                let ch = px(win_h - 8.0);
                 let nav_w = px(if nav_open { NAV_W_OPEN } else { NAV_W });
                 let body = R::new(nav_w, px(BAND_H), cw, ch);
-                let list_w = px(tok::SIDE as f64).min((body.w() / 3).max(px(200.0)));
-                let vp = R::new(body.l + list_w + px(24.0), body.t + px(8.0), body.r - px(24.0), body.b - px(12.0));
+                let list_w = px(PERF_LIST_W as f64);
+                let vp = R::new(body.l + list_w + px(17.0), body.t + px(8.0), body.r - px(24.0), body.b - px(8.0));
 
                 for &kind in &kinds {
                     let pl = perf_layout(vp, scale, perf_metrics(&d, kind));
                     assert!(pl.content_h >= 0 && pl.max_scroll >= 0);
                     // Scrolling to max_scroll must bring the bottom of the last stat/fact inside the viewport.
                     assert!(pl.last_bottom - pl.max_scroll <= vp.b, "clipped {kind:?} at {win_w}x{win_h} scale={scale}");
-                    // 2-column stats must stay within the viewport horizontally even when nav is expanded,
-                    // and never intrude into the facts column in side-by-side mode.
+                    // The stats grid and facts keep fixed offsets from the pane's left edge (24H2: +137 / +217 / +115).
                     let right_col_l = vp.l + (pl.stat_cols as i32 - 1) * (pl.col_w + pl.col_gap);
-                    assert!(right_col_l < pl.stats_r && pl.stats_r <= vp.r, "stat col off-screen for {kind:?} at {win_w}x{win_h} nav_open={nav_open}");
-                    if pl.side_by_side {
-                        assert!(pl.stats_r < pl.facts_x, "stats right edge overlaps facts for {kind:?} at {win_w}x{win_h} scale={scale}");
-                    } else {
-                        assert_eq!(pl.stats_r, vp.r);
+                    assert!(right_col_l < pl.stats_r, "stat col overlap for {kind:?} at {win_w}x{win_h} nav_open={nav_open}");
+                    assert_eq!(pl.facts_x, vp.l + px(super::perf_layout::FACTS_DX), "facts offset at {win_w}x{win_h}");
+                    assert_eq!(pl.stat_cols, 2);
+                    assert!(pl.side_by_side);
+                    // At the real 24H2 window size the Memory page fits completely without a scrollbar, like Windows 11.
+                    if win_w == 1066.0 && win_h == 724.0 && kind == PerfKind::Mem {
+                        assert_eq!(pl.hmax, 0, "Memory at 1066x724 should fit horizontally (scale={scale})");
+                        assert_eq!(pl.max_scroll, 0, "Memory at 1066x724 should fit without scrolling (scale={scale})");
+                        // Real graph geometry at 1066x724: graph bottom y435 and stats label top y549 (client coords).
+                        if scale == 1.0 {
+                            assert_eq!(pl.graph.b, 435);
+                            assert_eq!(pl.stats_y, 549);
+                        }
                     }
-                    // At 870x565, CPU, Disk, and GPU overflow vertically and therefore expose scroll range.
-                    if win_w == 870.0 && win_h == 565.0 && !nav_open && matches!(kind, PerfKind::Cpu | PerfKind::Disk(_) | PerfKind::Gpu(_)) {
-                        assert!(pl.max_scroll > 0, "expected scroll for {kind:?} at 870x565 scale={scale}");
-                        assert!(!pl.side_by_side);
-                    }
-                    // Maximized 1920x1040 places facts beside stats and fits without needing a scrollbar.
+                    // Maximized 1920x1040 fits without needing a scrollbar.
                     if win_w == 1920.0 && win_h == 1040.0 {
-                        assert!(pl.side_by_side, "expected side-by-side facts for {kind:?} when maximized");
                         assert_eq!(pl.max_scroll, 0, "maximized {kind:?} should fit without scrolling");
+                        assert_eq!(pl.hmax, 0);
+                    }
+                    // Compressed 860x560 keeps stats beside facts and scrolls horizontally instead of stacking.
+                    if win_w == 870.0 && nav_open && kind == PerfKind::Mem {
+                        assert!(pl.hmax > 0, "compressed {win_w} should scroll horizontally (scale={scale})");
+                        assert_eq!(pl.max_scroll, 0, "compressed Memory should still fit vertically (scale={scale})");
                     }
                 }
             }
@@ -463,7 +536,11 @@ mod tests {
         assert!((1.0 - painted - 42_200.0 / 64_000.0).abs() < 1e-4, "painted {painted}");
         assert!((segs[0].0 - 10_800.0 / 64_000.0).abs() < 1e-4, "in use {}", segs[0].0);
         let in_use = perf_items::gb(10_800 * MB);
-        assert!(label.contains(&in_use), "{label}");
+        // Подпись полосы — только заголовок «Состав памяти», без значения «в использовании» (как в Windows 11);
+        // само значение остаётся в первой строке сетки показателей.
+        let title = trf!("rtaskmgr.memory_composition", "").split([':', '：']).next().unwrap().trim().to_string();
+        assert_eq!(label, &title, "{label}");
+        assert!(!label.contains(&in_use), "{label}");
         assert!(mem.stats[0].1.starts_with(&in_use), "{}", mem.stats[0].1);
         // the total in the list on the left still counts them
         assert!(mem.line1.starts_with(&dec(12_000.0 / 1024.0, 1)), "{}", mem.line1);

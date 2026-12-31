@@ -1,6 +1,6 @@
 use crate::{data::*, model::*, ui::*};
 use std::collections::{HashMap, VecDeque};
-use super::{GLayout, GraphSpec, PerfItem, PerfKind, graph::round_max, mem_dimm_facts, perf_names::conn_name, perf_kinds, ru_date, series_color};
+use super::{GLayout, GraphSpec, PerfItem, PerfKind, graph::{GRAPH_BLUE_DARK, GRAPH_BLUE_LIGHT, SPARK_WIFI, memory_bar_colors, round_max}, mem_dimm_facts, perf_names::conn_name, perf_kinds, ru_date, series_color};
 
 pub(super) fn gb(b: u64) -> String {
     trf!("rtaskmgr.gb", dec(b as f64 / 1_073_741_824.0, 1))
@@ -79,15 +79,17 @@ pub(super) fn for_theme(d: &Data, only: Option<PerfKind>, dark: bool) -> Vec<Per
                     }
                 }
                 let t = total.max(1) as f32;
+                // Полоса композиции памяти в Windows 11 — синяя, а не индиго: тёмно-синий used, синий modified, приглушённый standby.
+                let (mem_used, mem_modified, mem_standby) = memory_bar_colors(dark);
                 let (mut seg, mut parts): (Vec<(f32, Rgb)>, Vec<String>) = (vec![], vec![]);
-                seg.push((in_use as f32 / t, col(1)));
+                seg.push((in_use as f32 / t, mem_used));
                 if full { parts.push(trf!("rtaskmgr.in_use", gb(in_use))) }
                 if full && d.sample.mem_modified > 0 {
-                    seg.push((d.sample.mem_modified as f32 / t, col(1).lerp(Rgb(255, 255, 255), 0.25)));
+                    seg.push((d.sample.mem_modified as f32 / t, mem_modified));
                     parts.push(trf!("rtaskmgr.modified", gb(d.sample.mem_modified)));
                 }
                 if full && d.sample.mem_standby > 0 {
-                    seg.push(((d.sample.mem_standby.min(avail)) as f32 / t, col(1).lerp(Rgb(128, 128, 128), 0.6)));
+                    seg.push(((d.sample.mem_standby.min(avail)) as f32 / t, mem_standby));
                     parts.push(trf!("rtaskmgr.standby", gb(d.sample.mem_standby)));
                 }
                 if full && d.sample.mem_free > 0 {
@@ -98,7 +100,7 @@ pub(super) fn for_theme(d: &Data, only: Option<PerfKind>, dark: bool) -> Vec<Per
                     title: tr!("rtaskmgr.memory").into(),
                     line1: format!("{}/{} ({:.0}%)", dec(used as f64 / 1_073_741_824.0, 1), gb(total), d.mem_pct),
                     line2: String::new(),
-                    graphs: vec![gspec(tr!("rtaskmgr.memory_usage"), &gb(total), &s.mem, col(1), 100.0)],
+                    graphs: vec![gspec(tr!("rtaskmgr.memory_usage"), &gb(total), &s.mem, if dark { GRAPH_BLUE_DARK } else { GRAPH_BLUE_LIGHT }, 100.0)],
                     layout: GLayout::Single,
                     big_title: tr!("rtaskmgr.memory").into(),
                     device: if kind_txt.is_empty() { gb(total) } else { format!("{} {}", gb(total), kind_txt) },
@@ -113,7 +115,14 @@ pub(super) fn for_theme(d: &Data, only: Option<PerfKind>, dark: bool) -> Vec<Per
                     stat_cols: 2,
                     facts,
                     thumb: None,
-                    composition: full.then(|| (trf!("rtaskmgr.memory_composition", parts.join(" · ")), seg)),
+                    // В Windows 11 под полосой стоит только заголовок «Memory composition»; расшифровка сегментов
+                    // выводится в плитках показателей ниже. Локали не трогаем: от локализованной строки с «{}»
+                    // оставляем часть до двоеточия.
+                    composition: full.then(|| {
+                        let full_txt = trf!("rtaskmgr.memory_composition", parts.join(" · "));
+                        let label = full_txt.split([':', '：']).next().unwrap_or(full_txt.as_str()).trim().to_string();
+                        (label, seg)
+                    }),
                     legend: vec![],
                     indent: 0,
                 });
@@ -134,7 +143,7 @@ pub(super) fn for_theme(d: &Data, only: Option<PerfKind>, dark: bool) -> Vec<Per
                     title: title.clone(),
                     line1: conn.into(),
                     line2: trf!("rtaskmgr.s_r", rate(tx), rate(rx)),
-                    graphs: vec![GraphSpec { label: tr!("rtaskmgr.throughput").into(), right: rate(ymax), series: vec![(&n.s_rx, col(3)), (&n.s_tx, col(3).lerp(Rgb(255, 255, 255), 0.4))], shade: None, ymax, tag: None }],
+                    graphs: vec![GraphSpec { label: tr!("rtaskmgr.throughput").into(), right: rate(ymax), series: vec![(&n.s_rx, if dark { SPARK_WIFI } else { SPARK_WIFI.lerp(Rgb(0, 0, 0), 0.18) }), (&n.s_tx, if dark { SPARK_WIFI.lerp(Rgb(255, 255, 255), 0.45) } else { SPARK_WIFI.lerp(Rgb(255, 255, 255), 0.25) })], shade: None, ymax, tag: None }],
                     layout: GLayout::Single,
                     big_title: title,
                     device: n.name.clone(),

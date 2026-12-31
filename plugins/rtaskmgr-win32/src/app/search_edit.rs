@@ -5,8 +5,8 @@ use winrust_common::Lang;
 
 /// Horizontal padding inside the search box: 12 logical px on the left, 34 on the right for the icon, plus edit margins.
 pub(crate) const SEARCH_PAD_LOGICAL: f64 = (2 * super::tok::control::TEXT_PAD + super::tok::control::ICON_SLOT) as f64;
-pub(crate) const SEARCH_MIN_LOGICAL: f64 = 160.0;
-pub(crate) const SEARCH_MAX_LOGICAL: f64 = 440.0;
+/// Ширина поля поиска в капшене (DIP): 353 px по замеру 24H2 (спецификация §2.3).
+pub(crate) const SEARCH_BOX_W: f64 = 353.0;
 
 pub(crate) fn search_placeholder_for(l: Lang) -> &'static str {
     match l {
@@ -52,17 +52,17 @@ pub(crate) fn search_placeholder() -> &'static str {
     search_placeholder_for(lang!())
 }
 
-/// Minimum width of the header search pill (physical px) so the placeholder fits without clipping.
-pub(crate) fn search_min_w(placeholder_w: i32, s: f64) -> i32 {
-    let px = |v: f64| (v * s).round() as i32;
-    (placeholder_w + px(SEARCH_PAD_LOGICAL)).clamp(px(SEARCH_MIN_LOGICAL), px(SEARCH_MAX_LOGICAL))
-}
-
 /// Picks the full placeholder when it fits inside the search box, or the short one in very narrow windows so Win32's
 /// EDIT cue banner never hard-clips mid-word.
 pub(crate) fn search_cue_for_width(box_w: i32, full_w: i32, s: f64, l: Lang) -> &'static str {
     let pad = (SEARCH_PAD_LOGICAL * s).round() as i32;
     if box_w >= full_w + pad { search_placeholder_for(l) } else { search_short_placeholder_for(l) }
+}
+
+/// Видно ли поле по стилю WS_VISIBLE: `nwg::TextInput::visible` зовёт IsWindowVisible, который зависит от видимости
+/// родителя и в тестах с HWND_MESSAGE всегда false, из-за чего поле не скрывалось бы при неизменной геометрии.
+pub(crate) fn is_visible(w: &nwg::TextInput) -> bool {
+    w.handle.hwnd().is_some_and(|h| unsafe { GetWindowLongW(h, GWL_STYLE) as u32 & WS_VISIBLE != 0 })
 }
 
 pub(crate) fn new_search_edit(parent: HWND, cue: &str, font: Option<HFONT>) -> nwg::TextInput {
@@ -141,16 +141,24 @@ mod tests {
                 let old = SelectObject(dc, bmp as _);
                 let g = G { dc, seen: std::ptr::null_mut(), s: scale, th: theme(true), gdiplus: &crate::ui::GdiPlus::start(), fonts: &fonts };
                 let pad = (SEARCH_PAD_LOGICAL * scale).round() as i32;
+                let box_w = (SEARCH_BOX_W * scale).round() as i32;
                 for l in ALL_LANGS {
                     let full = search_placeholder_for(l);
                     let short = search_short_placeholder_for(l);
                     let fw = g.text_w(full, Font::Ui);
                     let sw = g.text_w(short, Font::Ui);
-                    let reserved = search_min_w(fw, scale);
-                    assert!(reserved >= fw + pad, "{l:?} @ {scale}x: reserved {reserved} < needed {}", fw + pad);
-                    assert_eq!(search_cue_for_width(reserved, fw, scale, l), full);
-                    // Narrow window falls back cleanly to the short placeholder, which always fits the minimum box.
-                    let min_box = (SEARCH_MIN_LOGICAL * scale).round() as i32;
+                    // Поле поиска 353 DIP: полная подсказка, если она помещается целиком (текст с x+46, справа 12 DIP),
+                    // иначе — короткая; выбранная подсказка всегда помещается в поле и не обрезается посреди слова.
+                    let chosen = search_cue_for_width(box_w, fw, scale, l);
+                    if box_w >= fw + pad {
+                        assert_eq!(chosen, full, "{l:?} @ {scale}x");
+                    } else {
+                        assert_eq!(chosen, short, "{l:?} @ {scale}x: full cue {fw}+{pad} overflows box {box_w}");
+                    }
+                    let cw = g.text_w(chosen, Font::Ui);
+                    assert!(cw + pad <= box_w, "{l:?} @ {scale}x: cue {cw}+{pad} > box {box_w}");
+                    // A very narrow window falls back cleanly to the short placeholder.
+                    let min_box = (160.0 * scale).round() as i32;
                     assert!(min_box >= sw + pad, "{l:?} short cue @ {scale}x: {min_box} < {}", sw + pad);
                     assert_eq!(search_cue_for_width(min_box, fw, scale, l), short);
                 }

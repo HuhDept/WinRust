@@ -44,36 +44,53 @@ impl Lay {
     }
 
     /// Where the bar is: (the track's left, its width, the thumb's width). None when the columns fit.
+    /// Как в Windows 11, горизонтальная полоса тянется по всей ширине таблицы (от левого края строк), а не только
+    /// под прокручиваемой частью справа от закреплённой первой колонки.
     fn bar(&self, scale: f64) -> Option<(i32, f64, f64)> {
-        let area = (self.rows_area.r - self.pin) as f64;
+        if self.perf_hmax > 0 {
+            let left = self.perf_main.l + (15.0 * scale).round() as i32;
+            let area = (self.body.r - left) as f64;
+            let content = area + self.perf_hmax as f64;
+            return (area > 0.0).then(|| (left, area, ((area / content) * area).max(24.0 * scale).min(area)));
+        }
+        let left = self.rows_area.l + (18.0 * scale).round() as i32;
+        let area = (self.rows_area.r - left) as f64;
         let content = area + self.hmax as f64;
-        (self.hmax > 0 && area > 0.0).then(|| (self.pin, area, ((area / content) * area).max(24.0 * scale).min(area)))
+        (self.hmax > 0 && area > 0.0).then(|| (left, area, ((area / content) * area).max(24.0 * scale).min(area)))
     }
 }
 
 /// The thin bar along the bottom of the rows, the look of the vertical one.
 pub(crate) fn draw_bar(g: &G, lay: &Lay, scroll: f64, active: bool) {
     let Some((left, area, thumb)) = lay.bar(g.s) else { return };
-    let x = left as f64 + scroll / lay.hmax as f64 * (area - thumb);
-    let rc = winrust_common::ui::chrome::scroll_indicator(lay.body.b, 0, 0, g.dpi());
-    let (h, b) = (rc.right - rc.left, rc.right);
-    g.round(R::new(x as i32, b - h, (x + thumb) as i32, b), h, if active { g.th.text } else { g.th.dim }, None);
+    let max = if lay.perf_hmax > 0 { lay.perf_hmax } else { lay.hmax }.max(1) as f64;
+    let x = left as f64 + scroll / max * (area - thumb);
+    let dpi = g.dpi() as f64 / 96.0;
+    let h = (2.0 * dpi).round().max(1.0) as i32;
+    let b = lay.body.b - (7.0 * dpi).round() as i32;
+    let ink = if active { g.th.text } else if g.th.dark && !g.th.contrast { crate::ui::WIN11_SCROLL_THUMB } else { g.th.dim };
+    g.round(R::new(x as i32, b - h, (x + thumb) as i32, b), h, ink, None);
 }
 
 impl App {
     /// Is the point over the horizontal bar?
     pub(super) fn over_hbar(&self, lay: &Lay, x: i32, y: i32) -> bool {
+        if lay.perf_hmax > 0 {
+            return lay.bar(self.scale).is_some_and(|(left, ..)| x >= left && x < lay.body.r && y >= lay.perf_main.b - 8 && y < lay.body.b);
+        }
         lay.bar(self.scale).is_some_and(|(left, ..)| x >= left && x < lay.rows_area.r && y >= lay.rows_area.b && y < lay.body.b)
     }
 
     /// The horizontal wheel, a sideways swipe on a touchpad, or Shift with the wheel. Positive goes right.
     pub fn on_hwheel(&self, delta: i16) {
         let mut ui = self.ui.borrow_mut();
-        let Some(lay) = ui.lay.clone().filter(|l| ui.has_table() && l.hmax > 0) else { return };
-        let to = (ui.hscroll + delta as f64 / 120.0 * 48.0 * self.scale).clamp(0.0, lay.hmax as f64);
+        let perf = ui.page == Page::Performance;
+        let Some(lay) = ui.lay.clone().filter(|l| (ui.has_table() && l.hmax > 0) || (perf && l.perf_hmax > 0)) else { return };
+        let max = if perf { lay.perf_hmax } else { lay.hmax };
+        let to = (ui.hscroll + delta as f64 / 120.0 * 48.0 * self.scale).clamp(0.0, max as f64);
         let dx = ui.hscroll as i32 - to as i32;
         (ui.hscroll, ui.tip) = (to, None);
-        let whole = ui.rows.is_empty();
+        let whole = perf || ui.rows.is_empty();
         drop(ui);
         let Some(hwnd) = self.win.handle.hwnd().filter(|_| !whole) else { return self.invalidate() };
         // What is on the screen moves as it is, and only the strip that comes into sight is painted: painting the text
@@ -104,9 +121,9 @@ mod tests {
         let (col_x, hmax) = borders(left, right, widths, scroll);
         Lay {
             client: z, nav: z, nav_toggle: z, nav_items: vec![], band: z, title: z, search: z, search_cue: "", buttons: vec![], body: z,
-            header: R::new(left, 0, right, 30), rows_area: R::new(left, 30, right, 300), cols: (0..widths.len()).collect(), col_x,
+            header: R::new(left, 0, right, 30), rows_area: R::new(left, 30, right, 300), row_h: 32, cols: (0..widths.len()).collect(), col_x,
             col_w: widths.to_vec(), hmax, pin: left + widths.first().copied().unwrap_or(0), vbar: z, perf_list: z, perf_items: vec![],
-            perf_main: z, content_h: 0.0, perf_last_bottom: 0, form_rows: vec![], speed: vec![], run_panel: z, run_label: z, run_input: z,
+            perf_main: z, content_h: 0.0, perf_last_bottom: 0, perf_hmax: 0, form_rows: vec![], speed: vec![], run_panel: z, run_label: z, run_input: z,
             run_ok: z, run_cancel: z, run_browse: z,
         }
     }
@@ -139,7 +156,8 @@ mod tests {
     fn the_bar_is_there_only_when_there_is_something_to_scroll() {
         assert!(lay(0, 400, &[140, 100, 100], 0).bar(1.0).is_none());
         let (left, area, thumb) = lay(0, 400, &[140, 100, 100, 100, 100], 0).bar(1.0).unwrap();
-        assert_eq!((left, area), (140, 260.0));
+        // Полоса тянется по всей ширине таблицы (0..400), а не только справа от закреплённой колонки.
+        assert_eq!((left, area), (18, 382.0));
         assert!(thumb > 24.0 && thumb < area);
     }
 }

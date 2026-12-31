@@ -12,26 +12,27 @@ fn search_anchor_and_card_spacing_follow_the_shared_tokens() {
             for &(page, ..) in NAV.iter() {
                 ui.page = page;
                 ui.nav_open = true;
+                // Открытое поле ввода не сдвигает ни кнопки, ни заголовок, ни само поле поиска: поиск живёт в капшене.
+                ui.search_open = true;
+                let expanded = a.compute_layout(g, &ui, &d, w, h);
                 for open in [true, false] {
                     ui.search_open = open;
                     let l = a.compute_layout(g, &ui, &d, w, h);
                     if ui.page_has_search() {
-                        let first = l.buttons.first().unwrap();
-                        assert_eq!(l.search.r + g.dp(tok::space::TIGHT), first.0.l);
-                        if page == Page::Processes { assert_eq!(first.1, Btn::RunTask); }
-                        assert!(l.buttons.iter().all(|b| b.0.l > l.search.r && b.0.r <= l.band.r));
-                        if !open {
-                            let expanded = ui.lay.as_ref().unwrap();
-                            assert!(l.buttons == expanded.buttons);
-                            assert!(l.title == expanded.title);
-                            assert_eq!(l.search.r, expanded.search.r);
-                            assert!(expanded.search.l < l.search.l && expanded.search.l > l.title.r);
-                        }
-                        assert!(l.title.w() > 0);
-                        assert_eq!(l.search.w() > g.dp(tok::control::ICON_SLOT), open);
-                        let (x,y) = (l.search.r - 2, l.search.t + 3);
+                        assert!(l.buttons == expanded.buttons);
+                        assert!(l.title == expanded.title);
+                        assert!(l.search == expanded.search);
+                        if page == Page::Processes { assert_eq!(l.buttons.first().unwrap().1, Btn::RunTask); }
+                        assert!(l.buttons.iter().all(|b| b.0.l >= l.band.l && b.0.r <= l.band.r));
+                        assert!(l.title.w() > 0 && l.title.l >= l.band.l);
+                        assert!(l.title.r <= l.buttons.first().map_or(l.band.r, |b| b.0.l));
+                        assert_eq!((l.search.t, l.search.h()), (g.px(8.0), g.dp(32)));
+                        assert!(l.search.w() > 0 && l.search.w() <= g.px(SEARCH_BOX_W));
+                        // Крестик очистки — правые 32 DIP поля; остальная часть поля открывает поиск.
+                        let (x, y) = (l.search.r - g.px(8.0), l.search.t + g.px(4.0));
                         ui.lay = Some(l);
                         assert_eq!(a.hit_test(&ui, x, y), if open { Hit::CloseSearch } else { Hit::Search });
+                        assert_eq!(a.hit_test(&ui, ui.lay.as_ref().unwrap().search.l + g.px(4.0), y), Hit::Search);
                     } else if matches!(page, Page::Settings | Page::Insights) {
                         let edge = if page == Page::Settings { g.dp(tok::GROUP_EDGE) } else { 0 };
                         assert_eq!(l.form_rows[0].rect.t - edge - l.body.t, gap);
@@ -102,7 +103,8 @@ fn opening_and_closing_search_places_the_edit_and_clears_the_filter() {
         let mut rc = std::mem::zeroed();
         assert_ne!(GetWindowRect(edit, &mut rc), 0);
         MapWindowPoints(null_mut(), parent, (&raw mut rc).cast(), 2);
-        assert_eq!((rc.left, rc.right), (r.l + tok::control::TEXT_PAD, r.r - tok::control::ICON_SLOT));
+        // Текст начинается с x+43 (после значка лупы 10..32), справа остаётся слот 32 DIP под крестик очистки.
+        assert_eq!((rc.left, rc.right), (r.l + 43, r.r - 32));
         assert!(rc.top > r.t && rc.bottom < r.b);
         a.search.set_text("winrust");
         a.on_search_changed();

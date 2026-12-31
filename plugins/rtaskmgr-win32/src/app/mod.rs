@@ -35,9 +35,7 @@ pub use columns::HeadDrag;
 pub use layout::{ICON_BTN_W, REPAINT_TIMER, TOAST_TIMER};
 pub use menus::set_menu_theme;
 pub use navigate::{EDIT_KEYS, LIST_KEYS};
-pub(crate) use search_edit::{
-    SEARCH_MAX_LOGICAL, SEARCH_MIN_LOGICAL, new_search_edit, search_cue_for_width, search_min_w, search_placeholder,
-};
+pub(crate) use search_edit::{SEARCH_BOX_W, new_search_edit, search_cue_for_width, search_placeholder};
 #[cfg(test)]
 pub use row_actions::descendants;
 
@@ -99,6 +97,8 @@ pub struct Lay {
     pub body: R,
     pub header: R,
     pub rows_area: R,
+    /// Высота строки таблицы в физических пикселях для текущей страницы (Processes 28, Details 19, …).
+    pub row_h: i32,
     /// The shown columns, left to right, as indices in `columns()`; `col_x` has their borders, one more than columns.
     pub cols: Vec<usize>,
     pub col_x: Vec<i32>,
@@ -113,6 +113,7 @@ pub struct Lay {
     pub perf_main: R,
     pub content_h: f64,
     pub perf_last_bottom: i32,
+    pub perf_hmax: i32,
     pub form_rows: Vec<form::FormRow>,
     pub speed: Vec<speed::Card>,
     /// Окно «Запустить новую задачу»: панель, поле ввода (настоящий контрол поверх), кнопки.
@@ -241,8 +242,20 @@ pub(super) fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }
 
+/// Ширины колонок «Процессов» / «Пользователей» по умолчанию — как в Windows 11 24H2 (спецификация §5.2):
+/// Name 476, Status 120, метрики по 73 (CPU, Memory, Disk, GPU), Network 120. Сумма шире окна 1066 px,
+/// поэтому справа остаются за кадром Network/GPU/Suspicious и появляется горизонтальная прокрутка, как в оригинале.
+fn win11_col_width(page: Page, i: usize, default: f64) -> f64 {
+    match page {
+        Page::Processes => [476.0, 120.0, 73.0, 73.0, 73.0, 73.0, 73.0, 140.0].get(i).copied().unwrap_or(default),
+        Page::Users => [270.0, 112.0, 90.0, 90.0, 90.0, 120.0, 80.0].get(i).copied().unwrap_or(default),
+        _ => default,
+    }
+}
+
 /// Ширина колонки: заданная перетаскиванием границы или по умолчанию (0 — «всё оставшееся место»).
 pub fn col_width(cfg: &store::Settings, page: Page, i: usize, default: f64) -> f64 {
+    let default = win11_col_width(page, i, default);
     if default == 0.0 {
         return 0.0; // гибкая колонка всегда занимает остаток — её ширину не запоминаем
     }

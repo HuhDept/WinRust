@@ -26,15 +26,17 @@ impl App {
         if let Some(i) = lay.nav_items.iter().position(|r| r.contains(x, y)) {
             return Hit::Nav(i);
         }
-        if lay.band.contains(x, y) {
-            if ui.page_has_search() && lay.search.contains(x, y) {
-                let slot = (tok::control::ICON_SLOT as f64 * self.scale).round() as i32;
-                return if ui.search_open && x >= lay.search.r - slot { Hit::CloseSearch } else { Hit::Search };
-            }
+        // Поле поиска — в капшене (ширина 353 DIP), крестик очистки занимает правые 32 DIP поля.
+        if ui.page_has_search() && !ui.run && lay.search.w() > 0 && lay.search.contains(x, y) {
+            let slot = (32.0 * self.scale).round() as i32;
+            return if ui.search_open && x >= lay.search.r - slot { Hit::CloseSearch } else { Hit::Search };
+        }
+        if lay.band.contains(x, y) && y >= (48.0 * self.scale) as i32 {
             return lay.buttons.iter().find(|b| b.0.contains(x, y)).map_or(Hit::None, |b| Hit::Button(b.1));
         }
-        let strip = (tok::scrollbar::HIT_WIDTH as f64 * self.scale).round() as i32;
-        if lay.content_h > lay.vbar.h() as f64 && lay.vbar.contains(x, y) && x >= lay.vbar.r - strip {
+        // Вертикальная полоса прокрутки таблицы живёт в жёлобе справа от области строк (`vbar.r .. body.r`).
+        let gutter = lay.body.r - lay.rows_area.r;
+        if lay.content_h > lay.vbar.h() as f64 && y >= lay.vbar.t && y < lay.vbar.b && x >= lay.vbar.r && x < lay.rows_area.r + gutter.max(0) {
             return Hit::VBar;
         }
         match ui.page {
@@ -58,7 +60,7 @@ impl App {
                 }
                 if self.over_hbar(lay, x, y) { return Hit::HBar; }
                 if lay.rows_area.contains(x, y) {
-                    let i = ((y - lay.rows_area.t) as f64 + ui.scroll) / (ROW_H * self.scale).round();
+                    let i = ((y - lay.rows_area.t) as f64 + ui.scroll) / lay.row_h.max(1) as f64;
                     let i = i.floor() as usize;
                     if i < ui.rows.len() {
                         let r = &ui.rows[i];
@@ -66,8 +68,9 @@ impl App {
                             return Hit::None; // a section heading is no row to select
                         }
                         let dp = |v: i32| (v as f64 * self.scale).round() as i32;
-                        let chev_x = lay.col_x[0] + dp(tok::space::COMPACT) + r.depth as i32 * dp(22);
-                        if matches!(ui.page, Page::Processes | Page::Users) && r.expandable && x >= chev_x && x < chev_x + dp(tok::space::GROUP) {
+                        // Шеврон раскрытия стоит по центру x+15 (с учётом вложенности 22 DIP на уровень), зона попадания 18 DIP.
+                        let chev_x = lay.col_x[0] + r.depth as i32 * dp(22) + dp(6);
+                        if matches!(ui.page, Page::Processes | Page::Users) && r.expandable && x >= chev_x && x < chev_x + dp(18) {
                             return Hit::Chevron(i);
                         }
                         return Hit::Row(i);
@@ -96,7 +99,8 @@ impl App {
             let dc = GetDC(hwnd);
             let g = G { dc, seen: std::ptr::null_mut(), s: self.scale, th: ui.th, gdiplus: &self.gdiplus, fonts: &self.fonts.borrow() };
             let left = if c == 0 { name_x(&g, ui.page, row) } else { g.px(8.0) };
-            let w = left + g.text_w(text, Font::Compact) + g.px(8.0);
+            let font = if ui.page == Page::Details { Font::Small } else { Font::Compact };
+            let w = left + g.text_w(text, font) + g.px(8.0);
             ReleaseDC(hwnd, dc);
             w
         };
@@ -151,9 +155,6 @@ impl App {
         }
         // подсказка над ячейкой появляется после короткой паузы
         let mut want_tip: Option<(String, (i32, i32))> = None;
-        if hit == Hit::Search && !ui.search_open {
-            want_tip = Some((search_placeholder().into(), (x, y)));
-        }
         if let (Hit::Row(i), Some(lay)) = (hit, &ui.lay) {
             want_tip = self.cell_tip(hwnd, &ui, lay, i, x).map(|t| (t, (x, y)));
         }

@@ -93,7 +93,8 @@ impl App {
             let ui = self.ui.borrow();
             ui.sel.as_ref().and_then(|k| ui.rows.iter().position(|r| &r.key == k))
         };
-        let step = ((self.ui.borrow().lay.as_ref().map_or(10, |l| l.rows_area.h()) as f64 / (ROW_H * self.scale).round()) as usize).max(1);
+        let rh = (crate::draw::row_h_for(self.ui.borrow().page) * self.scale).round().max(1.0);
+        let step = ((self.ui.borrow().lay.as_ref().map_or(10, |l| l.rows_area.h()) as f64 / rh) as usize).max(1);
         let target = match vk as i32 {
             VK_DOWN => Some(cur.map_or(0, |c| (c + 1).min(n - 1))),
             VK_UP => Some(cur.map_or(0, |c| c.saturating_sub(1))),

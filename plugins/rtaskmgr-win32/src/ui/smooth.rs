@@ -88,6 +88,54 @@ impl Smooth {
         }
     }
 
+    /// Заливка полигона вертикальным градиентом в пределах `r` (цвет у верхней кромки -> цвет у нижней).
+    /// Альфа задаётся отдельно: синий у линии полупрозрачен, глубокий низ — почти плотный.
+    #[allow(clippy::too_many_arguments)]
+    pub fn area_gradient(&self, points: &[PointF], r: R, top: Rgb, top_a: u8, bottom: Rgb, bottom_a: u8) -> bool {
+        unsafe {
+            let rect = RectF { X: r.l as f32, Y: r.t as f32, Width: r.w() as f32, Height: r.h() as f32 };
+            let mut brush = null_mut();
+            // Линейная кисть GDI+ не принимает WrapModeClamp (InvalidParameter): только tile-режимы.
+            // Полигон заливки лежит внутри прямоугольника кисти, поэтому повторение не видно.
+            let created = GdipCreateLineBrushFromRect(
+                &rect,
+                argb_u8(top.c(), top_a),
+                argb_u8(bottom.c(), bottom_a),
+                LinearGradientModeVertical,
+                WrapModeTile,
+                &mut brush,
+            );
+            if created != Ok { return false; }
+            let status = GdipFillPolygon(self.0, brush.cast(), points.as_ptr(), points.len() as i32, FillModeWinding);
+            GdipDeleteBrush(brush.cast());
+            status == Ok
+        }
+    }
+
+    /// Контур скруглённого прямоугольника без заливки (рамка клавиатурного фокуса строки).
+    pub(super) fn rounded_stroke(&self, r: R, diameter: i32, color: Rgb, width: f32) -> bool {
+        let (x, y) = (r.l as f32 - 0.5, r.t as f32 - 0.5);
+        let d = diameter.min(r.w()).min(r.h()).max(1) as f32;
+        let (right, bottom) = (x + r.w() as f32 - d, y + r.h() as f32 - d);
+        unsafe {
+            let mut path = null_mut();
+            if GdipCreatePath(FillModeWinding, &mut path) != Ok { return false; }
+            let mut pen = null_mut();
+            let mut status = GdipCreatePen1(argb_u8(color.c(), 255), width, UnitPixel, &mut pen);
+            if status == Ok {
+                GdipSetPenLineJoin(pen, LineJoinRound);
+                for (l, t, start) in [(x, y, 180.), (right, y, 270.), (right, bottom, 0.), (x, bottom, 90.)] {
+                    GdipAddPathArc(path, l, t, d, d, start, 90.);
+                }
+                GdipClosePathFigure(path);
+                status = GdipDrawPath(self.0, pen, path);
+                GdipDeletePen(pen);
+            }
+            GdipDeletePath(path);
+            status == Ok
+        }
+    }
+
     pub fn stroke(&self, points: &[PointF], color: Rgb, width: f32) -> bool {
         unsafe {
             let mut pen = null_mut();

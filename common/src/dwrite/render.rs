@@ -15,13 +15,15 @@ use windows_sys::Win32::Graphics::Gdi::{
     DT_CALCRECT, DrawTextW, GetCurrentObject, GetObjectW, HDC, LOGFONTW, OBJ_FONT, SetTextColor,
 };
 
-use super::engine::{is_premultiplied, with_engine};
+use super::engine::{is_grayscale, is_premultiplied, with_engine};
 use super::{FontSpec, FormatKey, colorref_to_rgb, parse_flags};
 
 struct Label {
     font: windows_sys::Win32::Graphics::Gdi::HGDIOBJ, area: RECT, rgb: u32, style: u32,
     rect: D2D_RECT_F, clip: D2D_RECT_F, color: D2D1_COLOR_F,
     format: IDWriteTextFormat, flags: D2D1_DRAW_TEXT_OPTIONS, text: Vec<u16>,
+    /// 0 — opaque ClearType, 1 — opaque grayscale, 2 — premultiplied grayscale.
+    kind: u8,
 }
 
 thread_local! {
@@ -105,6 +107,7 @@ pub unsafe fn draw_text_clipped(
     let parsed = parse_flags(flags);
     let key = FormatKey::new(spec, parsed);
     let premul = is_premultiplied();
+    let kind: u8 = if premul { 2 } else if is_grayscale() { 1 } else { 0 };
     let (cr, cg, cb) = colorref_to_rgb(color);
     let d2d_col = D2D1_COLOR_F { r: cr, g: cg, b: cb, a: 1.0 };
     let wrc = WRECT { left: clip.left, top: clip.top, right: clip.right, bottom: clip.bottom };
@@ -124,14 +127,17 @@ pub unsafe fn draw_text_clipped(
             Some(f) => f.clone(),
             None => return false,
         };
-        let (rt, brush) = if premul {
+        let (rt, brush) = match kind {
             // Never fall back to opaque ClearType on translucent surfaces (avoids opaque halo).
-            match (&eng.rt_alpha, &eng.brush_alpha) {
+            2 => match (&eng.rt_alpha, &eng.brush_alpha) {
                 (Some(rt), Some(br)) => (rt, br),
                 _ => return false,
-            }
-        } else {
-            (&eng.rt_opaque, &eng.brush_opaque)
+            },
+            1 => match (&eng.rt_gray, &eng.brush_gray) {
+                (Some(rt), Some(br)) => (rt, br),
+                _ => return false,
+            },
+            _ => (&eng.rt_opaque, &eng.brush_opaque),
         };
         if LABELS.with_borrow_mut(|slot| {
             let Some(frame) = slot.as_mut().filter(|f| f.dc == dc && f.premul == premul) else { return false };
@@ -146,7 +152,7 @@ pub unsafe fn draw_text_clipped(
                 frame.labels.push(Label {
                     font: unsafe { GetCurrentObject(dc, OBJ_FONT as u32) }, area: r, rgb: color, style: flags,
                     rect: D2D_RECT_F { left: r.left as _, top: r.top as _, right: r.right as _, bottom: r.bottom as _ },
-                    clip: visible, color: d2d_col, format: fmt.clone(), flags: opts, text: text.encode_utf16().collect(),
+                    clip: visible, color: d2d_col, format: fmt.clone(), flags: opts, text: text.encode_utf16().collect(), kind,
                 });
             }
             true
