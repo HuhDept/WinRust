@@ -22,26 +22,7 @@ pub(super) use scrolls::{remember_scroll, restore as restore_scroll};
 
 pub(super) fn w(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 
-/// To Windows `D:` without a backslash is the current folder of this process on D:. Whoever types it means the drive.
-fn drive_root(path: &str) -> Option<PathBuf> {
-    matches!(path.as_bytes(), [d, b':'] if d.is_ascii_alphabetic()).then(|| format!(r"{path}\").into())
-}
-
-/// Expand a leading environment variable as a folder path, not as a command or its arguments.
-pub(super) fn address_path(raw: &str) -> PathBuf {
-    use std::{ffi::OsString, os::windows::ffi::OsStringExt};
-    use windows_sys::Win32::System::Environment::ExpandEnvironmentStringsW;
-    if !raw.starts_with('%') { return drive_root(raw).unwrap_or_else(|| raw.into()); }
-    let src: Vec<u16> = raw.encode_utf16().chain([0]).collect();
-    let n = unsafe { ExpandEnvironmentStringsW(src.as_ptr(), std::ptr::null_mut(), 0) };
-    if n == 0 || n > 32_768 { return raw.into(); }
-    let mut buf = vec![0u16; n as usize];
-    let used = unsafe { ExpandEnvironmentStringsW(src.as_ptr(), buf.as_mut_ptr(), n) };
-    if used == 0 || used > n { return raw.into(); }
-    let path = PathBuf::from(OsString::from_wide(&buf[..used as usize - 1]));
-    if let Some(root) = path.to_str().and_then(drive_root) { return root; } // %SystemDrive%
-    if path.is_absolute() { path } else { raw.into() }
-}
+pub(super) use winrust_common::files::address_path;
 
 /// Splits a bare command from the address bar into `(program, args)`.
 /// Rejects paths, URLs, URI schemes, and shell addresses so only command names hit `ShellExecuteExW`.

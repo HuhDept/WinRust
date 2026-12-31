@@ -428,6 +428,7 @@ mod tests {
         assert!(type_key("app.exe", false) < type_key("library.dll", false), "Application sorts before Application extension");
         assert!(type_key("a.txt", false) < type_key("b.txt", false), "same type: the name decides");
         assert!(type_key("file 2.txt", false) < type_key("file 10.txt", false), "names in Windows' logical order");
+        assert_eq!(type_text(r"\\fileserver", true), "Компьютер", "a computer of the network is no folder");
     }
 
     #[test]
@@ -534,7 +535,7 @@ mod tests {
         let txt = type_text("a.TXT", false);
         assert_eq!(titles.len(), 4);
         assert_eq!(titles[0], "Папка с файлами");
-        assert!(titles.contains(&"Файл".to_string()));
+        assert!(titles.contains(&type_text("Makefile", false))); // named by winrust-common, which is no test build here
         assert!(titles.contains(&png));
         assert!(titles.contains(&txt));
         let png_g = titles.iter().position(|t| t == &png).unwrap();
@@ -593,30 +594,6 @@ mod tests {
         assert_eq!(h.forward(), Some("x".into()));
         h.skip(Path::new("x"), Path::new("b")); // the same the other way
         assert_eq!((h.back(), h.forward()), (Some("a".into()), Some("b".into())));
-    }
-
-    #[test]
-    fn type_and_size_read_like_explorers() {
-        // the tests run in Russian (lang!() in a test build), like Explorer's own Type column
-        assert_eq!(type_text("x", true), "Папка с файлами");
-        assert!(!type_text("a.txt", false).is_empty());
-        assert_eq!(type_text("a.txt", false), type_text("A.TXT", false));
-        assert_eq!(type_text("C:\\d\\b.tar.gz", false), type_text("x.gz", false));
-        assert_eq!(type_text(".gitignore", false), "Файл"); // a dot file has no extension
-        assert_eq!(type_text("Makefile", false), "Файл");
-        assert_eq!(size_text(1), "1 KB");
-        assert_eq!(size_text(2048), "2 KB");
-        assert_eq!(size_text(5 << 20), "5.0 MB");
-        assert_eq!(size_text(3 << 30), "3.00 GB");
-        assert_eq!(size_text(1023 << 30), "1023.00 GB");
-        assert_eq!(size_text(7 << 38), "1.75 TB");
-    }
-
-    #[test]
-    fn dates_are_formatted_and_zero_is_blank() {
-        assert_eq!(date_text(0), "");
-        let t = date_text(132_000_000_000_000_000); // some day in 2019, local time zone
-        assert!(t.len() == 16 && t.starts_with("20"), "{t}");
     }
 
     #[test]

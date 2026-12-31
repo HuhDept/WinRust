@@ -1,65 +1,25 @@
 //! File Explorer's date display preference. Sorting and grouping use the original timestamps.
 use super::*;
 use std::sync::{OnceLock, atomic::AtomicU8};
-use windows_sys::Win32::Foundation::SYSTEMTIME;
+pub(crate) use winrust_common::file_text::DateFormat as Format;
+use winrust_common::file_text::ABSOLUTE;
 
 pub(super) const FIRST: usize = viewmode::CHECKS + 1;
 pub(super) const LAST: usize = FIRST + 3; // toggle Today / Yesterday separately from the order
-const ABSOLUTE: u8 = 4;
 static FORMAT: AtomicU8 = AtomicU8::new(0);
 
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub(crate) struct Format(u8);
-
-impl Format {
-    fn parse(text: &str) -> Self {
-        let mut fields = text.split_whitespace();
-        let order = match fields.next() {
-            Some("ymd") => 0,
-            Some("dmy") => 1,
-            Some("mdy") => 2,
-            _ => return Self::default(),
-        };
-        Self(order | if fields.next() == Some("absolute") { ABSOLUTE } else { 0 })
-    }
-
-    fn text(self) -> String {
-        let order = ["ymd", "dmy", "mdy"][self.index()];
-        let mode = if self.relative() { "relative" } else { "absolute" };
-        format!("{order} {mode}\n")
-    }
-
-    fn index(self) -> usize { (self.0 & !ABSOLUTE) as usize }
-    pub(crate) fn relative(self) -> bool { self.0 & ABSOLUTE == 0 }
-
-    fn picked(self, id: usize) -> Option<Self> {
-        match id {
-            LAST => Some(Self(self.0 ^ ABSOLUTE)),
-            FIRST..LAST => Some(Self((self.0 & ABSOLUTE) | (id - FIRST) as u8)),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn display(self, t: &SYSTEMTIME) -> String {
-        let (y, m, d, h, min) = (t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute);
-        match self.index() {
-            1 => format!("{d:02}.{m:02}.{y:04} {h:02}:{min:02}"),
-            2 => format!("{m:02}/{d:02}/{y:04} {h:02}:{min:02}"),
-            _ => format!("{y:04}-{m:02}-{d:02} {h:02}:{min:02}"),
-        }
+fn picked(now: Format, id: usize) -> Option<Format> {
+    match id {
+        LAST => Some(Format(now.0 ^ ABSOLUTE)),
+        FIRST..LAST => Some(Format((now.0 & ABSOLUTE) | (id - FIRST) as u8)),
+        _ => None,
     }
 }
 
 pub(crate) fn current() -> Format { Format(FORMAT.load(Relaxed)) }
 
-fn file() -> std::io::Result<PathBuf> {
-    env::var_os("APPDATA").map(PathBuf::from).filter(|p| p.is_absolute())
-        .map(|p| p.join("rust-explorer").join("date-format.txt"))
-        .ok_or_else(|| std::io::ErrorKind::NotFound.into())
-}
-
 pub(super) fn reload() -> bool {
-    let v = file().and_then(fs::read_to_string).map(|s| Format::parse(&s)).unwrap_or_default();
+    let v = Format::load();
     FORMAT.swap(v.0, Relaxed) != v.0
 }
 
@@ -82,9 +42,9 @@ pub(super) fn repaint() {
 }
 
 pub(super) fn pick(h: HWND, id: usize) {
-    let Some(next) = current().picked(id) else { return };
+    let Some(next) = picked(current(), id) else { return };
     if next == current() { return; }
-    if let Err(e) = file().and_then(|path| winrust_common::style::write_atomic_bytes(&path, next.text().as_bytes())) {
+    if let Err(e) = Format::file().and_then(|path| winrust_common::style::write_atomic_bytes(&path, next.text().as_bytes())) {
         warn(h, &e.to_string());
         return;
     }
@@ -111,28 +71,28 @@ pub(super) unsafe fn append(m: HMENU) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows_sys::Win32::Foundation::SYSTEMTIME;
 
     #[test]
     fn each_menu_order_retains_time_and_relative_choice() {
         let stamp = SYSTEMTIME { wYear: 2026, wMonth: 11, wDay: 8, wHour: 3, wMinute: 7, ..Default::default() };
         const { assert!(FIRST > viewmode::CHECKS && LAST < ownstyle::FIRST); }
         for (i, expected) in ["2026-11-08 03:07", "08.11.2026 03:07", "11/08/2026 03:07"].iter().enumerate() {
-            let f = Format::default().picked(FIRST + i).unwrap();
-            let abs = f.picked(LAST).unwrap();
+            let f = picked(Format::default(), FIRST + i).unwrap();
+            let abs = picked(f, LAST).unwrap();
             for choice in [f, abs] {
                 assert_eq!(choice.display(&stamp), *expected);
                 assert_eq!(Format::parse(&choice.text()), choice);
             }
             assert!(f.relative() && !abs.relative());
-            assert_eq!(abs.picked(LAST), Some(f));
-            assert!(!abs.picked(FIRST).unwrap().relative());
+            assert_eq!(picked(abs, LAST), Some(f));
+            assert!(!picked(abs, FIRST).unwrap().relative());
         }
     }
 
     #[test]
-    fn missing_preference_keeps_previous_layout() {
-        for s in ["", "invalid", "not-a-date absolute"] { assert_eq!(Format::parse(s), Format::default()); }
-        assert_eq!(Format::default().picked(viewmode::CHECKS), None);
-        assert_eq!(Format::default().picked(ownstyle::FIRST), None);
+    fn other_menu_items_pick_no_format() {
+        assert_eq!(picked(Format::default(), viewmode::CHECKS), None);
+        assert_eq!(picked(Format::default(), ownstyle::FIRST), None);
     }
 }

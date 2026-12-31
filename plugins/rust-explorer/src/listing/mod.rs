@@ -19,7 +19,6 @@ mod refresh;
 mod rows;
 mod select;
 pub(crate) mod size_watch;
-mod type_name;
 
 use super::*;
 pub(super) use group::{
@@ -37,8 +36,9 @@ pub(super) use refresh::{in_use, refresh_if_changed};
 pub(super) use rows::{
     calc_dir_folder_sizes, changed_at, date_text, desk_rows_changed, folder_names_for,
     maybe_auto_calc_folder_sizes, resort_by_column, size_text, sort_column,
+    type_text,
 };
-pub(crate) use type_name::{clear_type_cache, type_text};
+pub(crate) use winrust_common::type_name::clear_type_cache;
 pub(super) use select::{apply_selection, list_view, select_paths, selected, set_selection};
 pub(crate) use select::{chosen, rename_row, small_columns};
 pub(super) use winrust_common::files::name_key;

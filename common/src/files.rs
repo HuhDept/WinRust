@@ -1,5 +1,5 @@
 //! Only the file-system subset of Explorer's commands belongs to the replacement.
-use std::{fs, path::Path, ptr, time::{Duration, SystemTime}};
+use std::{fs, path::{Path, PathBuf}, ptr, time::{Duration, SystemTime}};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Target {
@@ -133,6 +133,27 @@ pub fn add_to_recent(path: &Path) {
     const SHARD_PATHW: u32 = 3;
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
     unsafe { SHAddToRecentDocs(SHARD_PATHW, wide.as_ptr().cast()) };
+}
+
+/// To Windows `D:` without a backslash is the current folder of this process on D:. Whoever types it means the drive.
+fn drive_root(path: &str) -> Option<PathBuf> {
+    matches!(path.as_bytes(), [d, b':'] if d.is_ascii_alphabetic()).then(|| format!(r"{path}\").into())
+}
+
+/// Expand a leading environment variable as a folder path, not as a command or its arguments.
+pub fn address_path(raw: &str) -> PathBuf {
+    use std::{ffi::OsString, os::windows::ffi::OsStringExt};
+    use windows_sys::Win32::System::Environment::ExpandEnvironmentStringsW;
+    if !raw.starts_with('%') { return drive_root(raw).unwrap_or_else(|| raw.into()); }
+    let src: Vec<u16> = raw.encode_utf16().chain([0]).collect();
+    let n = unsafe { ExpandEnvironmentStringsW(src.as_ptr(), std::ptr::null_mut(), 0) };
+    if n == 0 || n > 32_768 { return raw.into(); }
+    let mut buf = vec![0u16; n as usize];
+    let used = unsafe { ExpandEnvironmentStringsW(src.as_ptr(), buf.as_mut_ptr(), n) };
+    if used == 0 || used > n { return raw.into(); }
+    let path = PathBuf::from(OsString::from_wide(&buf[..used as usize - 1]));
+    if let Some(root) = path.to_str().and_then(drive_root) { return root; } // %SystemDrive%
+    if path.is_absolute() { path } else { raw.into() }
 }
 
 #[cfg(test)]

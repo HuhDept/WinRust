@@ -11,6 +11,7 @@ Use it with `#[macro_use] extern crate winrust_common;` at the crate root.
   A language without its arm shows English.
 - Languages: en, ru, ja, pt, zh, cs, es, de, fr, tr, zh-TW (`tw:`), ko, uk, ar, pl, id, nl, it, lo. The list is `Lang` in `src/i18n.rs` (re-exported from `src/lib.rs`); the choice is in `%ProgramData%\WinRust\lang.txt`.
 - `lang!()` and `en!()` return Russian under `cfg!(test)`, so unit tests keep Russian expectations. Use them, not `lang()`, in code that has tests.
+  In the tests of another crate the texts made in here are in the language of the PC: compare them with the same call, not with a string.
 - Static tables of texts go through `tables.rs` (keyed by the English text; exempt from ADR-0001 line limits as a lookup data table).
 - New UI strings can use `locales/*.toml` catalogs via `tr!("key")` and `trf!("key", args...)`, generated at build time by `common/build.rs` (`locales.rs`), with shared plural rules in `plural.rs` (ADR-0002).
 
@@ -38,6 +39,11 @@ Use it with `#[macro_use] extern crate winrust_common;` at the crate root.
 | `window_list.rs`, `bar_displays.rs` | which windows and displays the bar and Alt+Tab use (pure rules) |
 | `numbers.rs` | commas and percents as typed into the two calculators (wintools, rust-search) |
 | `user_fs.rs` | `std::fs` with the signed-in user's rights: every write to the profile from a program that runs elevated (topbar, rtaskmgr) |
+| `paint.rs` | the hand-drawn shapes of the file manager and the file picker: rounded anti-aliased `fill`, `fill_rect_solid`, one-line `text` (`gdiplus_start` once in `main`) |
+| `file_text.rs` | what a file list says: size, date (`DateFormat` = the file manager's choice, "Today, 09:48"), "3 items", free space |
+| `type_name.rs` | the Type column: Windows' registered type name, cached per extension |
+| `quick_access.rs` | the file manager's Quick access list (`%APPDATA%\WinRust\rust-explorer-pins.txt`) and the known folders; changed only in `plugins/rust-explorer/src/pins.rs` |
+| `drives.rs` | the drives of This PC: name, kind, capacity, icon; a network drive is never asked |
 | `files.rs`, `wallpaper.rs` | file-manager commands subset, age-aware Temp cleaning (`clean_dir`), the desktop wallpaper bitmap |
 | `msg.rs` | `msg::next`: GetMessageW for every message loop. Never write `GetMessageW(..) > 0`: a UAC prompt can fail one call and end the program (#1533) |
 | `frames.rs` | `frames::next(h, id)`: one `WM_TIMER` after the next screen frame. Use it for animation instead of a 15 / 16 ms `SetTimer` |

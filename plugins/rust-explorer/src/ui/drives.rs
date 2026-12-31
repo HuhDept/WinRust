@@ -2,6 +2,7 @@
 use super::*;
 use super::nav_pins::NAV;
 use std::cell::{Cell, RefCell};
+pub(crate) use winrust_common::drives::{Drive, capacity, inventory_fast as drive_inventory_fast, own_icon, stock_icon};
 
 /// The installed Linux distributions, from the registry: asking the \\wsl.localhost share would start them.
 pub(crate) fn wsl_distros() -> Vec<String> {
@@ -20,9 +21,6 @@ pub(crate) fn wsl_distros() -> Vec<String> {
     }
     out
 }
-
-#[derive(Clone, PartialEq, Eq)]
-pub(crate) struct Drive { pub(crate) root: String, pub(crate) title: String, pub(crate) kind: &'static str, pub(crate) cap: Option<(u64, u64)>, pub(crate) icon: SHSTOCKICONID, pub(crate) sys: i32 } // sys: the row's icon in the system image list (the drive's own, else the stock one), -1 = none
 
 thread_local! {
     pub(crate) static DRIVES: RefCell<Vec<Drive>> = const { RefCell::new(Vec::new()) };
@@ -60,85 +58,17 @@ pub(crate) fn portable_crumbs(dir: &Path) -> Option<Vec<(String, PathBuf)>> {
     Some(out)
 }
 
-fn logical_drives() -> Vec<(char, String, &'static str, SHSTOCKICONID)> {
-    use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
-    let mut out = Vec::new();
-    unsafe {
-        let mask = GetLogicalDrives();
-        for i in 0..26u32 {
-            if mask & (1 << i) == 0 { continue; }
-            let letter = (b'A' + i as u8) as char;
-            let root = format!("{letter}:\\");
-            let path = w(&root);
-            let (kind, icon) = match GetDriveTypeW(path.as_ptr()) {
-                2 => (tr!("rust_explorer.removable_drive"), SIID_DRIVEREMOVE),
-                3 => (tr!("rust_explorer.local_disk"), SIID_DRIVEFIXED),
-                4 => (tr!("rust_explorer.network_drive"), SIID_DRIVENET),
-                5 => (tr!("rust_explorer.optical_drive"), SIID_DRIVECD),
-                6 => (tr!("rust_explorer.ram_disk"), SIID_DRIVEFIXED),
-                _ => continue,
-            };
-            out.push((letter, root, kind, icon));
-        }
-    }
-    out
-}
-
-/// Kernel-only drive list with no disk, volume, network, or shell-drive I/O: populates the
-/// sidebar and This PC immediately while `drive_inventory()` runs on a background worker.
-pub(crate) fn drive_inventory_fast() -> Vec<Drive> {
-    logical_drives().into_iter().map(|(letter, root, kind, icon)| {
-        let sys = stock_icon(icon);
-        Drive { root, title: format!("{kind} ({letter}:)"), kind, cap: None, icon, sys }
-    }).collect()
-}
-
+/// Runs off the UI thread: besides the drives it reads which of them can be ejected, for the menu.
 pub(crate) fn drive_inventory() -> Vec<Drive> {
-    use windows_sys::Win32::Storage::FileSystem::GetVolumeInformationW;
-    let mut drives = Vec::new();
     let (mut probed_mask, mut eject_mask) = (0u32, 0u32);
-    unsafe {
-        for (letter, root, kind, icon) in logical_drives() {
-            let bit = 1u32 << (letter as u8 - b'A');
-            probed_mask |= bit;
-            if crate::context_menus::eject::probe_drive_ejectable(letter) { eject_mask |= bit; }
-            let path = w(&root);
-            // Do not query a network share's metadata: an unavailable share can stall the UI.
-            let mut label = [0u16; 64];
-            let mut cap = None;
-            if icon != SIID_DRIVENET && GetVolumeInformationW(path.as_ptr(), label.as_mut_ptr(), label.len() as u32,
-                ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 0) != 0
-            {
-                cap = capacity(&root);
-            }
-            let mut label = wstr(label.as_ptr());
-            if icon == SIID_DRIVENET {
-                // the local redirector's table, not the server: a dead share answers at once (#1109)
-                let (local, mut remote) = (w(&format!("{letter}:")), [0u16; 300]);
-                let mut len = remote.len() as u32;
-                if windows_sys::Win32::NetworkManagement::WNet::WNetGetConnectionW(local.as_ptr(), remote.as_mut_ptr(), &mut len) == 0 {
-                    let remote = wstr(remote.as_ptr());
-                    label = share_label(&remote).or_else(|| share_title(&remote)).unwrap_or_default();
-                }
-            }
-            let name = if label.is_empty() { kind } else { &label };
-            // The drive's own icon, as Explorer shows it (Windows logo on the system drive, Google Drive, a stick's autorun icon).
-            // A network drive keeps the stock icon: asking the shell about a dead share can stall the UI.
-            let sys = if icon == SIID_DRIVENET { -1 } else { own_icon(&path) };
-            let sys = if sys >= 0 { sys } else { stock_icon(icon) };
-            drives.push(Drive { root, title: format!("{name} ({letter}:)"), kind, cap, icon, sys });
-        }
+    let drives = winrust_common::drives::inventory(true);
+    for letter in drives.iter().map(|d| d.root.as_bytes()[0]) {
+        let bit = 1u32 << (letter - b'A');
+        probed_mask |= bit;
+        if crate::context_menus::eject::probe_drive_ejectable(letter as char) { eject_mask |= bit; }
     }
     crate::context_menus::eject::set_cached_masks(probed_mask, eject_mask);
     drives
-}
-
-/// (free, total) bytes of the drive with root `root`; None when Windows cannot tell.
-fn capacity(root: &str) -> Option<(u64, u64)> {
-    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
-    let (mut free, mut total) = (0u64, 0u64);
-    let ok = unsafe { GetDiskFreeSpaceExW(w(root).as_ptr(), &mut free, &mut total, ptr::null_mut()) };
-    (ok != 0 && total > 0).then_some((free, total))
 }
 
 /// What a drive's capacity looks like: the sizes in words, and the bar. Every program that writes anything moves the free
@@ -172,35 +102,6 @@ pub(crate) fn refresh_capacity() -> bool {
     });
     nav_dirty();
     true
-}
-
-/// `\\server\share` as Explorer names a mapped drive: `share (\\server)`.
-pub(crate) fn share_title(remote: &str) -> Option<String> {
-    let (server, share) = remote.strip_prefix(r"\\")?.trim_end_matches('\\').split_once('\\')?;
-    (!server.is_empty() && !share.is_empty()).then(|| format!(r"{share} (\\{server})"))
-}
-
-/// The name the user gave a mapped drive in Explorer (#1932). It is kept per share, not per letter.
-fn share_label(remote: &str) -> Option<String> {
-    winrust_common::reg::get_text(&share_label_key(remote), "_LabelFromReg").filter(|l| !l.trim().is_empty())
-}
-
-/// Explorer names the share's key after its path, with `#` for each `\`: `\\nas\leo` -> `##nas#leo`.
-fn share_label_key(remote: &str) -> String {
-    format!(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2\{}", remote.trim_end_matches('\\').replace('\\', "#"))
-}
-
-/// System image-list index of a drive root's own icon (`root` is a NUL-terminated wide string); -1 = the shell has none.
-pub(crate) fn own_icon(root: &[u16]) -> i32 {
-    let mut fi: SHFILEINFOW = unsafe { std::mem::zeroed() };
-    let ok = unsafe { SHGetFileInfoW(root.as_ptr(), 0, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_SYSICONINDEX | SHGFI_SMALLICON) };
-    if ok != 0 { fi.iIcon } else { -1 }
-}
-
-/// System image-list index of a stock icon; -1 = none.
-pub(crate) fn stock_icon(id: SHSTOCKICONID) -> i32 {
-    let mut info = SHSTOCKICONINFO { cbSize: size_of::<SHSTOCKICONINFO>() as u32, ..Default::default() };
-    if unsafe { SHGetStockIconInfo(id, SHGSI_SYSICONINDEX, &mut info) } >= 0 { info.iSysImageIndex } else { -1 }
 }
 
 /// The icon a drive row shows: its own, else the stock icon of its kind (both looked up once, in drive_inventory).
@@ -305,23 +206,6 @@ pub fn nav_path(i: usize) -> Option<PathBuf> {
 pub fn nav_dirty() {
     let h = NAVWND.get() as HWND;
     if !h.is_null() { unsafe { InvalidateRect(h, ptr::null(), 0) }; }
-}
-
-#[cfg(test)]
-mod share_title_tests {
-    #[test]
-    fn a_mapped_drive_is_named_like_in_explorer() {
-        assert_eq!(super::share_title(r"\\nas\leo").as_deref(), Some(r"leo (\\nas)"));
-        assert_eq!(super::share_title(r"\\nas"), None);
-    }
-
-    #[test]
-    fn a_share_s_own_name_is_read_from_its_key() {
-        for remote in [r"\\nas\leo", r"\\nas\leo\"] {
-            assert!(super::share_label_key(remote).ends_with(r"\Explorer\MountPoints2\##nas#leo"));
-        }
-        assert!(super::share_label_key(r"\\nas\leo\photos").ends_with(r"\##nas#leo#photos"));
-    }
 }
 
 #[cfg(test)]
