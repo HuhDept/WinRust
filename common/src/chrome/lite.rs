@@ -3,7 +3,7 @@
 
 use super::nc_frame::{apply_top_rounded_rgn, needs_top_rounded_rgn};
 use crate::{
-    style::{CornerMode, ResolvedTheme, color::ColorRef, set_dark_title_bar},
+    style::{CornerMode, ResolvedTheme, claim_caption, color::ColorRef, set_dark_title_bar},
     ui_metrics::DpiSnap,
 };
 use windows_sys::Win32::{
@@ -14,8 +14,6 @@ use windows_sys::Win32::{
 
 const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
 const DWMWA_BORDER_COLOR: u32 = 34;
-const DWMWA_CAPTION_COLOR: u32 = 35;
-const DWMWA_TEXT_COLOR: u32 = 36;
 
 /// `DWMWCP_DONOTROUND` (Win11 SDK).
 pub const DWMWCP_DONOTROUND: u32 = 1;
@@ -92,11 +90,10 @@ pub fn apply_chrome_lite_attrs(hwnd: isize, attrs: &ChromeLiteAttrs) {
     }
     // DWM 19 (Win10 1809–1909) or 20 (Win10 2004+ / Win11)
     set_dark_title_bar(hwnd, attrs.dark_mode);
+    claim_caption(hwnd, attrs.caption_color.raw(), attrs.text_color.raw());
     let pairs = [
         (DWMWA_WINDOW_CORNER_PREFERENCE, attrs.corner_preference),
         (DWMWA_BORDER_COLOR, attrs.border_color.raw()),
-        (DWMWA_CAPTION_COLOR, attrs.caption_color.raw()),
-        (DWMWA_TEXT_COLOR, attrs.text_color.raw()),
     ];
     for (attr, val) in pairs {
         unsafe {
