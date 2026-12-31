@@ -14,9 +14,10 @@ enum Level { Full, Compact, Disc } // tudo; capa e ondas; so a capa
 pub struct Anim { from: f64, to: f64, start: Instant, ms: f64 }
 impl Anim {
     pub fn at(v: f64) -> Anim { Anim { from: v, to: v, start: Instant::now(), ms: 0.0 } }
-    pub fn go(&mut self, to: f64, ms: u64, delay: u64) {
-        if self.to == to { return }
-        *self = Anim { from: self.now(), to, start: Instant::now() + Duration::from_millis(delay), ms: ms as f64 };
+    pub fn go(&mut self, to: f64, _ms: u64, _delay: u64) {
+        // Animations are removed in this build: every value is at its target at once (no tween, no delay).
+        if self.to == to && self.from == to { return }
+        *self = Anim { from: to, to, start: Instant::now(), ms: 0.0 };
     }
     pub fn now(&self) -> f64 {
         let p = Instant::now().saturating_duration_since(self.start).as_secs_f64() * 1000.0 / self.ms.max(0.001);

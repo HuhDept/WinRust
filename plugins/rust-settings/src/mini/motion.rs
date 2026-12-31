@@ -46,36 +46,47 @@ pub(super) fn reset() {
 pub(super) fn hover(hwnd: HWND, hot: Option<usize>) {
     let old = HOT.replace(hot);
     if old==hot { return; }
-    let now = Instant::now();
-    FX.with_borrow_mut(|fx| {
-        if let Some(i)=old { fx[i].aim(now,false); }
-        if let Some(i)=hot { fx[i].aim(now,true); }
-    });
+    // Animations are removed in this build: no fade in or out, the cell is lit or not at once.
+    if winrust_common::motion::enabled() {
+        let now = Instant::now();
+        FX.with_borrow_mut(|fx| {
+            if let Some(i)=old { fx[i].aim(now,false); }
+            if let Some(i)=hot { fx[i].aim(now,true); }
+        });
+    }
     unsafe { InvalidateRect(hwnd,null(),0); }
 }
 
 pub(super) fn track(hwnd: HWND, hot: Option<usize>, cells:&Cells, x:i32,y:i32) {
-    let prev = LAST.replace(Some((x,y)));
-    if let Some((px,py))=prev {
-        // Interpolate missed pointer samples, including diagonal passes between columns.
-        let steps = ((x-px).abs().max((y-py).abs()) / 12).min(64);
-        let now=Instant::now();
-        if steps>1 && hot!=HOT.get() {
-            FX.with_borrow_mut(|fx| {
-                for n in 1..steps {
-                    let Some(i)=target(cells,px+(x-px)*n/steps,py+(y-py)*n/steps) else { continue; };
-                    if i>=EXIT || hot==Some(i) { continue; }
-                    let f=&mut fx[i];
-                    let lit=f.value(now).0.max(0.39*n as f32/steps as f32);
-                    *f=Fade {started:Some(now),from:lit,to:0.,hold:false};
-                }
-            });
+    if winrust_common::motion::enabled() {
+        let prev = LAST.replace(Some((x,y)));
+        if let Some((px,py))=prev {
+            // Interpolate missed pointer samples, including diagonal passes between columns.
+            let steps = ((x-px).abs().max((y-py).abs()) / 12).min(64);
+            let now=Instant::now();
+            if steps>1 && hot!=HOT.get() {
+                FX.with_borrow_mut(|fx| {
+                    for n in 1..steps {
+                        let Some(i)=target(cells,px+(x-px)*n/steps,py+(y-py)*n/steps) else { continue; };
+                        if i>=EXIT || hot==Some(i) { continue; }
+                        let f=&mut fx[i];
+                        let lit=f.value(now).0.max(0.39*n as f32/steps as f32);
+                        *f=Fade {started:Some(now),from:lit,to:0.,hold:false};
+                    }
+                });
+            }
         }
     }
     hover(hwnd,hot);
 }
 
 pub(super) fn frame() -> ([f32;N],bool) {
+    if !winrust_common::motion::enabled() {
+        // No hover trails: the cell under the pointer is lit at full strength, everything else is dark.
+        let mut levels = [0.0f32; N];
+        if let Some(i) = HOT.get() { if i < N { levels[i] = 1.0; } }
+        return (levels, false);
+    }
     let now=Instant::now();
     let mut moving=false;
     let levels=FX.with_borrow(|fx|fx.map(|f|{
@@ -97,13 +108,14 @@ fn strength(now: Instant) -> f32 {
 }
 
 pub(super) fn pulse(hwnd: HWND) {
+    if !winrust_common::motion::enabled() { return; } // no press flash without motion
     let now=Instant::now();
     PULSE.set(Some((now,strength(now))));
     unsafe { InvalidateRect(hwnd,null(),0); }
 }
 
 pub(crate) unsafe fn flash(dc:HDC,r:RECT) -> bool {
-    if PULSE.get().is_none() { return false; }
+    if !winrust_common::motion::enabled() || PULSE.get().is_none() { return false; }
     let amount=strength(Instant::now());
     if amount>0. {
         let t=theme();
