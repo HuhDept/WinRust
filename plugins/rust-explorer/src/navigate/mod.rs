@@ -457,6 +457,7 @@ mod name_tests {
     #[test]
     fn archive_general_icons_never_return_blank_doc_icon() {
         use windows_sys::Win32::UI::Shell::SIID_DOCNOASSOC;
+        let _com = unsafe { crate::actions::ComGuard::init_sta() };
         let no_assoc = crate::ui::stock_icon(SIID_DOCNOASSOC);
         for name in ["x.zip", "x.rar", "x.7z", "x.tar"] {
             let icon = super::general_icon(name, false);

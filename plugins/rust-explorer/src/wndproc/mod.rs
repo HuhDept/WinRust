@@ -293,6 +293,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 0
             }
             WM_DESKCHANGED => { SetTimer(h, 8, 300, None); 0 } wm::WM_FENCE_PROBE => { fences::PROBE_DONE.store(true, Relaxed); 0 } // debounce; fence hang probe
+            wm::WM_BIN_ICON => { if desk() { desktop::show_bin(ST.with_borrow(|st| st.list)); } 0 }
             WM_CLIPBOARDUPDATE => { PostMessageW(h, wm::WM_CLIPCUE, 0, 0); 0 }
             wm::WM_CLIPCUE => { clipcue::refresh(); 0 }
             wm::WM_SHELL_BADGES => { crate::shell_badges::changed(h, wp, lp); 0 }
