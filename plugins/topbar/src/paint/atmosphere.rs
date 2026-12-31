@@ -18,7 +18,13 @@ fn alpha(opacity: u8, through: u8) -> u8 {
 }
 
 pub(super) fn bar_alpha() -> u8 {
-    alpha(i18n::style::bar_opacity(), transparency())
+    let r = i18n::style::resolved_bar();
+    let ctx = i18n::style::sys_ctx::system_theme_context();
+    let allow_hc_override = i18n::style::user_overrides()
+        .a11y_media.as_ref().and_then(|a| a.hc_override_system).unwrap_or(false);
+    let tier = i18n::style::sys_ctx::effective_tier(&ctx, r.material_tier, false, allow_hc_override);
+    let has_ov = i18n::style::user_overrides().bar_opacity.is_some();
+    i18n::style::bar_alpha(&r, tier, has_ov)
 }
 
 fn effective_bar_alpha(base_alpha: u8, opaque_when_maximized: bool, has_maximized: bool) -> u8 {
@@ -219,6 +225,43 @@ mod tests {
         assert_eq!(effective_bar_alpha(178, true, true), 255);
         assert_eq!(effective_bar_alpha(255, true, false), 255);
         assert_eq!(effective_bar_alpha(1, true, true), 255);
+    }
+
+    #[test]
+    fn aero_era_projects_win7_aero_surface_with_single_attenuation() {
+        use i18n::style::sys_ctx::MaterialTier;
+        use i18n::style::{
+            BarSurfaceKind, EraVariant, Style, UserOverrides, bar_alpha_with_transparency, bar_token_alpha,
+            is_aero_glass, resolve,
+        };
+        let empty = UserOverrides::default();
+        // Explicit Win7 Aero Glass era on a non-classic style reaches the bar painter.
+        let ov = UserOverrides { era_variant: Some(EraVariant::Win7AeroGlass), ..Default::default() };
+        let r = resolve(Style::Normal, &empty, &ov, true);
+        assert_eq!(r.bar_surface, BarSurfaceKind::Win7Aero);
+        assert!(is_aero_glass(&r));
+        assert_eq!(bar_token_alpha(&r), 205);
+        assert_eq!(bar_alpha_with_transparency(&r, MaterialTier::Tier2GpuHw, 0, false), 205);
+        // Win7 preset: 76 % of the 205 token = 156, not 255 * 76 % = 193.
+        let w7 = resolve(Style::Win7, &empty, &empty, true);
+        assert_eq!(w7.bar_surface, BarSurfaceKind::Win7Aero);
+        assert_eq!(w7.bar_opacity, 76);
+        assert_eq!(bar_alpha_with_transparency(&w7, MaterialTier::Tier2GpuHw, 0, false), 156);
+        // Atmosphere transparency 35 %: 156 * 65 % = 101.
+        assert_eq!(bar_alpha_with_transparency(&w7, MaterialTier::Tier2GpuHw, 35, false), 101);
+        // Degraded tiers fall back opaque unless the user set bar opacity explicitly.
+        assert_eq!(bar_alpha_with_transparency(&w7, MaterialTier::Tier1OpaqueGdi, 0, false), 255);
+        let ov80 = UserOverrides { bar_opacity: Some(80), ..Default::default() };
+        let w7_op = resolve(Style::Win7, &empty, &ov80, true);
+        assert_eq!(bar_alpha_with_transparency(&w7_op, MaterialTier::Tier1OpaqueGdi, 0, true), 164);
+        // Opaque/basic variants are not Aero Glass: token 255.
+        for variant in [EraVariant::Win7AeroOpaque, EraVariant::Win7AeroBasic] {
+            let ov = UserOverrides { era_variant: Some(variant), ..Default::default() };
+            let ro = resolve(Style::Normal, &empty, &ov, true);
+            assert_eq!(ro.bar_surface, BarSurfaceKind::Win7Aero);
+            assert!(!is_aero_glass(&ro));
+            assert_eq!(bar_token_alpha(&ro), 255);
+        }
     }
 
     #[test]
