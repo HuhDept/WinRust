@@ -12,8 +12,9 @@ use std::sync::Mutex;
 mod draw;
 mod gpu;
 mod net;
+mod npu;
 mod parts;
-use gpu::{gpu_load, vram_load};
+use gpu::vram_load;
 pub(crate) use net::island_stats;
 
 /// Whether the mods have widget lines to show (the Dynamic Island's row only draws while they do).
@@ -147,15 +148,15 @@ fn own() -> (Vec<String>, bool) {
             v.extend(r);
         }
     }
-    if crate::opt(Opt::GpuWidget) != 0 {
-        v.push(format!("GPU {}%", gpu_load()));
-    }
+    npu::pills(&mut v);
     if crate::opt(Opt::VramWidget) != 0 {
         v.push(format!("VRAM {}%", vram_load()));
     }
     let net_mode = crate::opt(Opt::NetWidget);
-    static LAST_NET: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    if LAST_NET.swap(net_mode, std::sync::atomic::Ordering::Relaxed) != net_mode {
+    // the network's unit and the NPU's form (percent or graph) change a pill's width: latch afresh
+    static LAST_FORM: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let form = net_mode << 1 | u32::from(crate::opt(Opt::CpuWidget) == 2);
+    if LAST_FORM.swap(form, std::sync::atomic::Ordering::Relaxed) != form {
         SLOTS.lock().unwrap().clear();
     }
     if net_mode != 0 {
@@ -350,5 +351,7 @@ mod tests {
     fn the_compact_pill_is_measured_at_both_lines_widest() {
         assert_eq!(super::sample("CPU 9%\nRAM 7%"), "CPU 100%\nRAM 100%");
         assert!(super::sample("CPU 9%\nRAM 7%").lines().all(|l| super::sample(l) == l)); // each line already stands at its widest
+        assert_eq!(super::sample("GPU 9%\nNPU 7%"), "GPU 100%\nNPU 100%");
+        assert_eq!(super::sample("NPU 7%"), "NPU 100%");
     }
 }

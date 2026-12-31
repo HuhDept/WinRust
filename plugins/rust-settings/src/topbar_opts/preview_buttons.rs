@@ -9,6 +9,7 @@ pub(super) unsafe fn paint_buttons(dc: HDC, ink: &mut Ink, b: RECT, t: &Theme, p
     let (ss, stv, rb) = (read_opt("topbar-no-search.txt") == 0, read_opt("topbar-no-taskview.txt") == 0, read_opt("topbar-recycle-bin.txt") != 0);
     let wide = ss && read_opt("topbar-search-pill.txt") != 0;
     let (cpu, mem, gpu, vram, net) = (read_opt("topbar-widget-cpu.txt"), read_opt("topbar-widget-memory.txt") != 0, read_opt("topbar-widget-gpu.txt") != 0, read_opt("topbar-widget-vram.txt") != 0, read_opt("topbar-widget-network.txt") != 0);
+    let (npu, compact_gn) = (read_opt("topbar-widget-npu.txt") != 0, read_opt("topbar-compact-gpu-npu.txt") != 0);
     let (compact, show_net, show_vol) = (read_opt("topbar-compact-stats.txt") != 0, read_opt("topbar-no-network.txt") == 0, read_opt("topbar-no-sound.txt") == 0);
     let order = super::position_ui::POWER_ORDERS[read_opt("topbar-power-order.txt").min(5) as usize];
     let p_glyphs = ["\u{E777}", "\u{E823}", "\u{E7E8}"];
@@ -45,12 +46,19 @@ pub(super) unsafe fn paint_buttons(dc: HDC, ink: &mut Ink, b: RECT, t: &Theme, p
     let mut sys_icons: Vec<(RECT, &str)> = Vec::new();
     if show_vol { sys_icons.push((RECT { left: rx - p(16), top: cy - p(9), right: rx, bottom: cy + p(9) }, "\u{E767}")); rx -= p(18); }
     if show_net { sys_icons.push((RECT { left: rx - p(16), top: cy - p(9), right: rx, bottom: cy + p(9) }, "\u{E839}")); rx -= p(18); }
-    let sep2 = (!sys_icons.is_empty() && (net || vram || gpu || mem || cpu != 0)).then_some(rx - p(2));
+    let sep2 = (!sys_icons.is_empty() && (net || vram || gpu || npu || mem || cpu != 0)).then_some(rx - p(2));
     if sep2.is_some() { rx -= p(6); }
     let mut wids: Vec<(RECT, u8)> = Vec::new();
     if net { wids.push((RECT { left: rx - p(34), top: cy - p(10), right: rx, bottom: cy + p(10) }, 0)); rx -= p(38); }
     if vram { wids.push((RECT { left: rx - p(38), top: cy - p(10), right: rx, bottom: cy + p(10) }, 6)); rx -= p(42); }
-    if gpu { wids.push((RECT { left: rx - p(30), top: cy - p(10), right: rx, bottom: cy + p(10) }, 1)); rx -= p(34); }
+    // laid right to left: the NPU first, so that the GPU stands left of it, as on the bar
+    if compact_gn && gpu && npu && cpu != 2 {
+        wids.push((RECT { left: rx - p(36), top: cy - p(13), right: rx, bottom: cy + p(13) }, 7));
+        rx -= p(40);
+    } else {
+        if npu { wids.push((RECT { left: rx - p(34), top: cy - p(10), right: rx, bottom: cy + p(10) }, if cpu == 2 { 9 } else { 8 })); rx -= p(38); }
+        if gpu { wids.push((RECT { left: rx - p(30), top: cy - p(10), right: rx, bottom: cy + p(10) }, 1)); rx -= p(34); }
+    }
     if compact && (cpu != 0 || mem) {
         wids.push((RECT { left: rx - p(36), top: cy - p(13), right: rx, bottom: cy + p(13) }, 5));
     } else {
@@ -80,7 +88,7 @@ pub(super) unsafe fn paint_buttons(dc: HDC, ink: &mut Ink, b: RECT, t: &Theme, p
             for &(cr, _, _) in &pwr { glass::fill_rounded_on(g, cr, t.fg, 0.1, rd(6)); }
             for &(wr, kind) in &wids {
                 glass::fill_rounded_on(g, wr, t.accent, 0.18, rd(8));
-                if kind == 4 {
+                if matches!(kind, 4 | 9) {
                     for (k, h) in [4, 7, 5, 9].into_iter().enumerate() {
                         let x = wr.left + p(7 + k as i32 * 5);
                         glass::fill_rounded_on(g, RECT { left: x, top: wr.bottom - p(4 + h), right: x + p(3), bottom: wr.bottom - p(4) }, t.accent, 0.95, rd(2));
@@ -108,6 +116,8 @@ pub(super) unsafe fn paint_buttons(dc: HDC, ink: &mut Ink, b: RECT, t: &Theme, p
                 2 => ink.body(9.5, "RAM", wr, t.fg, DT_CENTER),
                 3 => ink.body(9.5, "CPU%", wr, t.fg, DT_CENTER),
                 5 => { ink.body(8.5, "CPU", RECT { top: wr.top + p(1), bottom: cy + p(1), ..wr }, t.fg, DT_CENTER); ink.body(8.5, "RAM", RECT { top: cy - p(1), bottom: wr.bottom - p(1), ..wr }, t.dim, DT_CENTER); }
+                7 => { ink.body(8.5, "GPU", RECT { top: wr.top + p(1), bottom: cy + p(1), ..wr }, t.fg, DT_CENTER); ink.body(8.5, "NPU", RECT { top: cy - p(1), bottom: wr.bottom - p(1), ..wr }, t.dim, DT_CENTER); }
+                8 => ink.body(9.5, "NPU", wr, t.fg, DT_CENTER),
                 _ => {}
             }
         }

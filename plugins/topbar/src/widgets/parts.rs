@@ -8,13 +8,16 @@ pub(super) fn sample(s: &str) -> &str {
     // only a bare reading: a mod's "CPU 4% · RAM 38%" was measured as "CPU 100%" and cut
     let reading = |name: &str| s.strip_prefix(name).and_then(|v| v.strip_suffix('%')).is_some_and(|v| v.parse::<u8>().is_ok());
     if s.contains('\n') {
-        "CPU 100%\nRAM 100%" // the compact pill: each of its lines is measured at its own widest
+        // a compact pill: each of its lines is measured at its own widest
+        if s.starts_with("GPU ") { "GPU 100%\nNPU 100%" } else { "CPU 100%\nRAM 100%" }
     } else if reading("CPU ") {
         "CPU 100%"
     } else if reading("RAM ") {
         "RAM 100%"
     } else if reading("GPU ") {
         "GPU 100%"
+    } else if reading("NPU ") {
+        "NPU 100%"
     } else if reading("VRAM ") {
         "VRAM 100%"
     } else if s.starts_with('↓') {

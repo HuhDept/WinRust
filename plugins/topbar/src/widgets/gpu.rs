@@ -18,12 +18,13 @@ const REAL_VRAM_MIN: u64 = 256 * 1024 * 1024;
 
 /// Hand back `last`'s cached value while a worker runs `sample` to refresh it; `busy` keeps the refreshes from
 /// overlapping. The same shape as the network widget's `net_octets`: a slow system read stays off the caller's thread.
-fn cached_sample(last: &'static Mutex<Option<u32>>, busy: &'static AtomicBool, sample: impl Fn() -> u32 + Send + 'static) -> u32 {
+fn cached_sample<T>(last: &'static Mutex<Option<T>>, busy: &'static AtomicBool, sample: impl Fn() -> T + Send + 'static) -> T
+where T: Copy + Default + Send + 'static {
     crate::shared::spawn_one(busy, move || {
         let v = sample();
         *last.lock().unwrap_or_else(|e| e.into_inner()) = Some(v);
     });
-    last.lock().unwrap_or_else(|e| e.into_inner()).unwrap_or(0)
+    last.lock().unwrap_or_else(|e| e.into_inner()).unwrap_or_default()
 }
 
 /// Read all formatted double instances from a wildcard PDH counter.
@@ -57,8 +58,8 @@ unsafe fn pdh_array(counter: usize) -> Vec<(String, f64)> {
     }).collect()
 }
 
-/// Busy percent of the graphics card as Task Manager counts it: the processes of one engine add up, the busiest engine wins.
-fn gpu_sample() -> u32 {
+/// (GPU, NPU) busy percents as Task Manager counts them: the processes of one engine add up, the busiest engine wins.
+fn engine_sample() -> (u32, Option<u32>) {
     use windows_sys::Win32::System::Performance::*;
     static QUERY: OnceLock<Option<(usize, usize)>> = OnceLock::new();
     let &Some((query, counter)) = QUERY.get_or_init(|| unsafe {
@@ -72,21 +73,22 @@ fn gpu_sample() -> u32 {
             return None;
         }
         Some((q as usize, c as usize))
-    }) else { return 0 };
+    }) else { return (0, None) };
+    let npus = super::npu::luids();
     unsafe {
         if PdhCollectQueryData(query as _) != 0 {
-            return 0;
+            return (0, None);
         }
-        busiest_engine(pdh_array(counter).into_iter())
+        engine_loads_of(pdh_array(counter).into_iter(), &npus)
     }
 }
 
-/// The GPU percent as the bar shows it: `gpu_sample` runs on a worker, this hands back the last answer. PDH costs
+/// The percents as the bar shows them: `engine_sample` runs on a worker, this hands back the last answer. PDH costs
 /// about a millisecond and grows with the number of GPU processes, so the bar's thread must not pay it every second.
-pub(super) fn gpu_load() -> u32 {
-    static LAST: Mutex<Option<u32>> = Mutex::new(None);
+pub(super) fn engine_loads() -> (u32, Option<u32>) {
+    static LAST: Mutex<Option<(u32, Option<u32>)>> = Mutex::new(None);
     static BUSY: AtomicBool = AtomicBool::new(false);
-    cached_sample(&LAST, &BUSY, gpu_sample)
+    cached_sample(&LAST, &BUSY, engine_sample)
 }
 
 /// Hardware graphics adapters with their LUIDs and DXGI memory capacities.
@@ -167,13 +169,20 @@ pub(super) fn vram_load() -> u32 {
 }
 
 /// Instances are "pid_1_luid_A_B_phys_0_eng_3_engtype_3D": one engine is everything after the process id.
-fn busiest_engine(items: impl Iterator<Item = (String, f64)>) -> u32 {
+/// An NPU's engines are counted apart from the graphics card's; None without an NPU.
+fn engine_loads_of(items: impl Iterator<Item = (String, f64)>, npus: &[(u32, i32)]) -> (u32, Option<u32>) {
     let mut sum = HashMap::new();
     for (name, v) in items {
         let engine = name.find("luid_").map_or(name.as_str(), |i| &name[i..]).to_string();
         *sum.entry(engine).or_insert(0.0) += v;
     }
-    sum.into_values().fold(0.0, f64::max).clamp(0.0, 100.0).round() as u32
+    let (mut gpu, mut npu) = (0.0, 0.0);
+    for (engine, v) in sum {
+        let busiest = if parse_luid(&engine).is_some_and(|l| npus.contains(&l)) { &mut npu } else { &mut gpu };
+        *busiest = f64::max(*busiest, v);
+    }
+    let pct = |v: f64| v.clamp(0.0, 100.0).round() as u32;
+    (pct(gpu), (!npus.is_empty()).then(|| pct(npu)))
 }
 
 /// Parse adapter LUID from a PDH instance name like `luid_0x00000000_0x0000E4F8_phys_0` -> `(low, high)`.
@@ -242,7 +251,19 @@ mod tests {
     #[test]
     fn processes_of_one_engine_add_up() {
         let v = [("pid_1_luid_A_eng_0_engtype_3D", 20.0), ("pid_2_luid_A_eng_0_engtype_3D", 30.0), ("pid_1_luid_A_eng_1_engtype_Copy", 40.0)];
-        assert_eq!(busiest_engine(v.iter().map(|&(n, x)| (n.to_string(), x))), 50);
+        assert_eq!(engine_loads_of(v.iter().map(|&(n, x)| (n.to_string(), x)), &[]), (50, None));
+    }
+
+    #[test]
+    fn an_npus_engines_are_not_the_graphics_cards() {
+        let v = [
+            ("pid_1_luid_0x00000000_0x0000AAAA_phys_0_eng_0_engtype_3D", 20.0),
+            ("pid_1_luid_0x00000000_0x0000BBBB_phys_0_eng_0_engtype_Compute", 70.0),
+        ];
+        let loads = |npus: &[(u32, i32)]| engine_loads_of(v.iter().map(|&(n, x)| (n.to_string(), x)), npus);
+        assert_eq!(loads(&[(0xBBBB, 0)]), (20, Some(70)));
+        assert_eq!(loads(&[(0xCCCC, 0)]), (70, Some(0)), "an idle NPU");
+        assert_eq!(loads(&[]), (70, None));
     }
 
     #[test]

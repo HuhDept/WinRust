@@ -278,12 +278,24 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
         toggle(tr!("topbar.memory_in_use"), crate::opt(Opt::MemWidget) != 0, tb(|| {
             flip(Opt::MemWidget); crate::widgets::poll();
         })),
-        toggle(tr!("topbar.graphics_card_load"), crate::opt(Opt::GpuWidget) != 0, tb(|| {
+    ]);
+    let (has_gpu, has_npu) = (winrust_common::devices::has_gpu(), winrust_common::devices::has_npu());
+    if has_gpu {
+        rows.push(toggle(tr!("topbar.graphics_card_load"), crate::opt(Opt::GpuWidget) != 0, tb(|| {
             flip(Opt::GpuWidget); crate::widgets::poll();
-        })),
-        toggle(tr!("topbar.graphics_card_memory"), crate::opt(Opt::VramWidget) != 0, tb(|| {
+        })));
+    }
+    if has_npu {
+        rows.push(toggle(tr!("topbar.npu_load"), crate::opt(Opt::NpuWidget) != 0, tb(|| {
+            flip(Opt::NpuWidget); crate::widgets::poll();
+        })));
+    }
+    if has_gpu {
+        rows.push(toggle(tr!("topbar.graphics_card_memory"), crate::opt(Opt::VramWidget) != 0, tb(|| {
             flip(Opt::VramWidget); crate::widgets::poll();
-        })),
+        })));
+    }
+    rows.extend([
         choice(tr!("topbar.network_speed"), &[(0, cpu[0].1.clone()), (1, tr!("topbar.auto_2").into()), (2, "MB/s".into()), (3, "Mb/s".into())], match crate::opt(Opt::NetWidget) { 0 => 0, 2 => 2, 3 => 3, _ => 1 }, |v| {
             crate::set_opt(Opt::NetWidget, v); crate::widgets::poll(); crate::island::update(); relook(true);
         }),
@@ -292,5 +304,10 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
             flip(Opt::CompactStats); crate::widgets::poll(); relook(true);
         })).hint(tr!("topbar.one_pill_the_processor_over_the_memory")),
     ]);
+    if has_gpu && has_npu {
+        rows.push(toggle(tr!("topbar.compact_gpu_and_npu"), crate::opt(Opt::CompactGpuNpu) != 0, tb(|| {
+            flip(Opt::CompactGpuNpu); crate::widgets::poll(); relook(true);
+        })).hint(tr!("topbar.one_pill_the_gpu_over_the_npu")));
+    }
     rows
 }
