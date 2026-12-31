@@ -1160,3 +1160,4 @@
 "rust_settings.the_update_s_own_installer_failed" = "Güncellemenin kendi yükleyicisi başarısız oldu"
 "rust_settings.no_internet_connection" = "İnternet bağlantısı yok"
 "rust_settings.windows_gave_no_reason" = "Windows bir neden bildirmedi"
+"rust_settings.of_used" = "{} dolu / {} toplam"

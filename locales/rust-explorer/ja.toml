@@ -499,3 +499,8 @@
 "rust_explorer.broken_local_header" = "ローカルヘッダーが破損しています"
 "rust_explorer.compression_method_is_not_supported" = "圧縮方式 {m} はサポートされていません"
 "rust_explorer.the_data_is_damaged_checksum_or_size_dif" = "データが破損しています（チェックサムまたはサイズが不一致）"
+"rust_explorer.date_created" = "作成日時"
+"rust_explorer.length" = "長さ"
+"rust_explorer.of_files_2" = "{1} 個中 {0}"
+"rust_explorer.parent_folders" = "親フォルダー"
+"rust_explorer.verifying_the_copy_before_removing_the_o" = "元のファイルを削除する前にコピーを検証中"

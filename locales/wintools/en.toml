@@ -288,3 +288,4 @@
 "wintools.account" = "Account"
 "wintools.rights_read_full_or_remove_r_f" = "Rights: read, full or remove (r / f / -)"
 "wintools.change_what_may_do_with_this_key" = "Change what '{user}' may do with this key?\n{path}"
+"wintools.this_file_cannot_be_played_missing_codec" = "This file cannot be played (missing codec?)"

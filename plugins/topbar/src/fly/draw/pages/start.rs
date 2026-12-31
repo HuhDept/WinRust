@@ -214,10 +214,10 @@ unsafe fn paint_phone_panel(dc: HDC, w: i32, h: i32, card: u32, over: Option<Act
     SelectObject(dc, f_semi);
     text(dc, &phone.name, r(x0 + 72, 28, w - 18, 52), pal().text, DT_LEFT | DT_END_ELLIPSIS);
     SelectObject(dc, f_small);
-    text(dc, t!("Телефон", "Phone", ar: "هاتف", ja: "スマートフォン", pt: "Telefone", zh: "手机", cs: "Telefon", es: "Teléfono", de: "Smartphone", fr: "Téléphone", tr: "Telefon", tw: "手機", ko: "휴대폰", uk: "Телефон", pl: "Telefon"), r(x0 + 72, 50, w - 18, 70), pal().dim, DT_LEFT);
+    text(dc, tr!("topbar.phone"), r(x0 + 72, 50, w - 18, 70), pal().dim, DT_LEFT);
     for (rc, act, glyph, label) in [
-        (phone::send_rect(w, h), Act::PhoneSend, "\u{E724}", t!("Отправить файл", "Send file", ar: "إرسال ملف", ja: "ファイルを送信", pt: "Enviar arquivo", zh: "发送文件", cs: "Odeslat soubor", es: "Enviar archivo", de: "Datei senden", fr: "Envoyer un fichier", tr: "Dosya gönder", tw: "傳送檔案", ko: "파일 보내기", uk: "Надіслати файл", pl: "Wyślij plik")),
-        (phone::photos_rect(w, h), Act::PhonePhotos, "\u{E91B}", t!("Фото телефона", "Phone photos", ar: "صور الهاتف", ja: "スマートフォンの写真", pt: "Fotos do telefone", zh: "手机照片", cs: "Fotky telefonu", es: "Fotos del teléfono", de: "Smartphone-Fotos", fr: "Photos du téléphone", tr: "Telefon fotoğrafları", tw: "手機照片", ko: "휴대폰 사진", uk: "Фото телефону", pl: "Zdjęcia z telefonu")),
+        (phone::send_rect(w, h), Act::PhoneSend, "\u{E724}", tr!("topbar.send_file")),
+        (phone::photos_rect(w, h), Act::PhonePhotos, "\u{E91B}", tr!("topbar.phone_photos")),
     ] {
         let hot = over == Some(act);
         let base = mix(card, pal().text, if hot { 0.14 } else { 0.06 });

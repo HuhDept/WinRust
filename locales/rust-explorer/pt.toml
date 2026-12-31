@@ -502,3 +502,8 @@
 "rust_explorer.broken_local_header" = "Cabeçalho local danificado"
 "rust_explorer.compression_method_is_not_supported" = "Método de compressão {m} não aceito"
 "rust_explorer.the_data_is_damaged_checksum_or_size_dif" = "Dados danificados (soma de verificação ou tamanho incorreto)"
+"rust_explorer.date_created" = "Data de criação"
+"rust_explorer.length" = "Duração"
+"rust_explorer.of_files_2" = "{} de {} arquivos"
+"rust_explorer.parent_folders" = "Pastas anteriores"
+"rust_explorer.verifying_the_copy_before_removing_the_o" = "Verificando a cópia antes de remover o original"
