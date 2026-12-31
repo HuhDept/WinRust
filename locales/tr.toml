@@ -555,3 +555,8 @@
 "oxid_settings.icon_size" = "Simge boyutu"
 "oxid_settings.the_clock_and_the_status" = "Saat ve durum simgeleri dock boyutunu takip eder. Simgeler üstte ve altta biraz boşluk bırakır, bu yüzden küçük bir dock daha küçük simge taşır."
 "oxid_settings.roundness" = "Yuvarlaklık"
+"oxid_settings.maximized_apps" = "Tam ekran pencereler"
+"oxid_settings.with_the_dock_below" = "Dock altta olacak şekilde"
+"oxid_settings.full_screen" = "Tam ekran"
+"oxid_settings.maximized_apps_take_the_whole" = "Tam ekran pencereler tüm ekranı kaplar. Aşağıda açılan uygulamalar ise dock'u altlarında tutar."
+"oxid_settings.maximized_apps_stop_above_the" = "Tam ekran pencereler dock'un üstünde durur. Aşağıda açılan uygulamalar ise tüm ekranı kaplar."
