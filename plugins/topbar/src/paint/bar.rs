@@ -194,7 +194,7 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
 
     // a hairline between the app buttons and the tray side
     if crate::opt(Opt::NoTrayLine) == 0 {
-        let divider = l.apps.0.min(l.wid.0) - sc(5);
+        let divider = argus::tray_divider(l.apps.0, l.wid.0, l.sys.0);
         fill(dc, RECT { left: divider, top: mid - sc(9), right: divider + 1, bottom: mid + sc(9) }, pal().line, 0);
     }
 

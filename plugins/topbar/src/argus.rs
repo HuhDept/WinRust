@@ -59,6 +59,14 @@ fn notify_edge(apps: i32, widgets: i32, strip: i32, pad: i32) -> i32 {
     apps.min(if widgets == strip - pad { strip } else { widgets })
 }
 
+/// In a compact layout the leading pad belongs to Argus. Drawing the line before that pad puts
+/// it inside the music player's hover background. Split the existing gap without widening it.
+pub(super) fn tray_divider(apps: i32, widgets: i32, sys: i32) -> i32 {
+    let start = apps.min(widgets);
+    let edge = notify_edge(apps, widgets, sys - SPAN.get(), sc(6));
+    if edge > start { start + (edge - start) / 2 } else { start - sc(5) }
+}
+
 // An icon retry would make the strip's control window tear down a working monitor.
 // Keep asking the same process's other windows for their missing icons.
 pub(super) unsafe fn keep_control(recipient: HWND) -> bool {
@@ -237,6 +245,26 @@ mod tests {
         assert_eq!(notify_edge(2151, 1860, 1960, 10), 1860); // an extra status widget
         assert_eq!(notify_edge(1866, 1950, 1960, 10), 1866); // uncompressed tray
         assert_eq!(notify_edge(2109, 1908, 1918, 10), 1918); // one more visible tray icon
+    }
+
+    #[test]
+    fn divider_clears_the_full_player_hover_background_at_fractional_scales() {
+        let old_span = SPAN.replace(275);
+        let old_scale = SCALE.get();
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            SCALE.set(scale);
+            let pad = sc(6);
+            let player_end = 1960 - pad;
+            let divider = tray_divider(2151, player_end, 2235);
+            assert!(player_end < divider && divider + 1 < 1960);
+            assert!(((divider - player_end) - (1960 - divider - 1)).abs() <= 1);
+            assert_eq!(tray_divider(1866, player_end, 2235), 1866 - sc(5)); // standard tray
+            assert_eq!(tray_divider(2151, 1860, 2235), 1860 - sc(5)); // leading widget
+        }
+        SCALE.set(1.75);
+        assert_eq!(tray_divider(2151, 1950, 2235), 1955);
+        SPAN.set(old_span);
+        SCALE.set(old_scale);
     }
 
     #[test]
