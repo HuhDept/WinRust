@@ -254,3 +254,6 @@
 "common_lib.shortcut_wiztree_up" = "Subir um nível"
 "common_lib.remove_windows_junk_irreversible" = "Remover lixo do Windows (irreversível)"
 "common_lib.scan_worker_stopped_unexpectedly" = "um worker de verificação parou inesperadamente"
+"common_lib.the_mft_record_size_is_zero" = "o tamanho do registro MFT é zero"
+"common_lib.the_mft_valid_data_length_is_zero" = "o comprimento de dados válidos da MFT é zero"
+"common_lib.local_mod" = "Mod local"
