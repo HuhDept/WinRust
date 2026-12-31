@@ -217,13 +217,13 @@ pub(crate) unsafe fn opaque_selected_backing(list: HWND, cd: &NMLVCUSTOMDRAW) {
 }
 
 /// The NTFS mark's colour of item `i` — compressed blue, encrypted green — selected or not, and `None`
-/// when the row carries no mark or is a heading.
+/// when the row carries no mark, is a heading, or the View menu switch is off.
 pub(crate) unsafe fn ntfs_mark_ink(i: usize) -> Option<u32> {
     let mark = ST.with(|c| {
         let Ok(s) = c.try_borrow() else { return ntfs_marks::NONE };
         s.rows.get(i).filter(|r| !r.hdr).map_or(ntfs_marks::NONE, |r| r.ntfs)
     });
-    ntfs_marks::ink(mark, winrust_common::style::style().light())
+    ntfs_marks::shown_ink(mark, winrust_common::style::style().light())
 }
 
 /// The name colour of item `i` for the icon views' `clrText`: the NTFS mark's colour and `None` when the

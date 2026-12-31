@@ -439,6 +439,7 @@
 "rust_explorer.no_computers_found_network_discovery_may" = "找不到電腦。網路探索可能已關閉"
 "rust_explorer.this_folder_is_empty" = "此資料夾是空的"
 "rust_explorer.colored_icons_in_the_left_pane" = "左側窗格使用彩色圖示"
+"rust_explorer.compressed_and_encrypted_files_in_color" = "壓縮和加密的檔案顯示為彩色"
 "rust_explorer.drives_2" = "磁碟分區"
 "rust_explorer.network_2" = "網路"
 "rust_explorer.network_computers" = "網路電腦"

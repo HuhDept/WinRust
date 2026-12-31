@@ -8,9 +8,13 @@
 //! The properties dialog is the one place that changes the marks without touching the file's time or size,
 //! so the poll never catches it: the paths whose properties were asked are remembered in `WATCHED`, and when
 //! the window gets focus back `take_marks` reads exactly those rows again and repaints the ones that changed.
+//!
+//! The colouring is a View menu switch, off by default like the fitted columns and the coloured pane icons:
+//! the marks stay in the rows, only the painting asks `shown()`.
 
 use crate::*;
 use std::cell::RefCell;
+use std::sync::OnceLock;
 
 thread_local! {
     static WATCHED: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
@@ -70,6 +74,52 @@ pub(crate) fn ink(st: u8, light: bool) -> Option<u32> {
     })
 }
 
+// The View menu switch ("Compressed and encrypted files in color"), off by default: the marker file of
+// %APPDATA%\rust-explorer, the same pattern as ui/fitted.rs and ui/nav_icons.rs keep.
+
+const FILE: &str = "ntfs-marks";
+
+static ON: AtomicBool = AtomicBool::new(false);
+static INIT: OnceLock<()> = OnceLock::new();
+
+fn dir() -> PathBuf { PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join("rust-explorer") }
+
+fn load_in(dir: &Path) -> bool { dir.join(FILE).exists() }
+
+fn set_in(dir: &Path, on: bool) {
+    let p = dir.join(FILE);
+    if on {
+        let _ = fs::create_dir_all(dir);
+        let _ = fs::write(p, "1");
+    } else {
+        let _ = fs::remove_file(p);
+    }
+}
+
+/// The View menu switch is on: the marks of compressed and encrypted names are painted.
+pub(crate) fn shown() -> bool {
+    INIT.get_or_init(|| ON.store(load_in(&dir()), Relaxed));
+    ON.load(Relaxed)
+}
+
+/// The name colour of a row marked `st` with the switch honoured: while it is off the row keeps its usual colour.
+pub(crate) fn shown_ink(st: u8, light: bool) -> Option<u32> { ink_checked(shown(), st, light) }
+
+fn ink_checked(on: bool, st: u8, light: bool) -> Option<u32> { on.then_some(st).and_then(|s| ink(s, light)) }
+
+/// Flips the switch, persists it and repaints the main list, so the colours appear or disappear at once.
+pub(crate) fn toggle() {
+    let next = !shown();
+    ON.store(next, Relaxed);
+    set_in(&dir(), next);
+    let main = ST.with_borrow(|st| st.main_list);
+    unsafe { InvalidateRect(main, ptr::null(), 0) };
+}
+
+pub(crate) fn label() -> &'static str {
+    tr!("rust_explorer.compressed_and_encrypted_files_in_color")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -105,5 +155,13 @@ mod tests {
         assert_eq!(ink(ENCRYPTED, false), Some(rgb(96, 200, 128)));
         assert_eq!(ink(NONE, true), None);
         assert_eq!(ink(NONE, false), None);
+    }
+
+    #[test]
+    fn the_switch_hides_the_marks_while_it_is_off() {
+        assert_eq!(ink_checked(false, COMPRESSED, true), None);
+        assert_eq!(ink_checked(false, ENCRYPTED, false), None);
+        assert_eq!(ink_checked(true, COMPRESSED, true), ink(COMPRESSED, true));
+        assert_eq!(ink_checked(true, ENCRYPTED, false), ink(ENCRYPTED, false));
     }
 }

@@ -275,7 +275,7 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             } else if seen(rc(x[0], r.top, x[1], r.bottom)) {
                 // compressed and encrypted names take Explorer's colours, selected rows included:
                 // Explorer keeps the mark colour on a selection, and the soft tint stays readable
-                let name_ink = ntfs_marks::ink(ntfs, winrust_common::style::style().light()).unwrap_or(pal().text);
+                let name_ink = ntfs_marks::shown_ink(ntfs, winrust_common::style::style().light()).unwrap_or(pal().text);
                 text(dc, &shown, rc(x[0] + icon_x() + iw + sc(12), pill.top, x[1] - sc(8), pill.bottom), clipcue::ink(name_ink, card, clip), DT_LEFT);
             }
             SelectObject(dc, f_det as HFONT);

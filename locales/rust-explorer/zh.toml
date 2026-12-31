@@ -437,6 +437,7 @@
 "rust_explorer.no_computers_found_network_discovery_may" = "未找到计算机。网络发现可能已关闭"
 "rust_explorer.this_folder_is_empty" = "此文件夹为空"
 "rust_explorer.colored_icons_in_the_left_pane" = "左侧窗格使用彩色图标"
+"rust_explorer.compressed_and_encrypted_files_in_color" = "压缩和加密的文件显示为彩色"
 "rust_explorer.drives_2" = "磁盘分区"
 "rust_explorer.network_2" = "网络"
 "rust_explorer.network_computers" = "网络计算机"

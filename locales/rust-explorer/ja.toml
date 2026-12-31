@@ -422,6 +422,7 @@
 "rust_explorer.no_computers_found_network_discovery_may" = "コンピューターが見つかりません。ネットワーク探索が無効になっている可能性があります"
 "rust_explorer.this_folder_is_empty" = "このフォルダーは空です"
 "rust_explorer.colored_icons_in_the_left_pane" = "左ペインに色付きアイコンを表示"
+"rust_explorer.compressed_and_encrypted_files_in_color" = "圧縮および暗号化されたファイルを色で表示"
 "rust_explorer.drives_2" = "ドライブ"
 "rust_explorer.network_2" = "ネットワーク"
 "rust_explorer.network_computers" = "ネットワークのコンピューター"
