@@ -623,3 +623,7 @@
 "rs_du.they_are_rebuilt_on_the" = "Ils sont recréés lors de la prochaine compilation."
 "rs_du.node_modules_folders" = "Dossiers node_modules"
 "rs_du.projects_get_them_back_with" = "Les projets les restaurent avec npm install, mais les programmes portables qui en dépendent cessent de fonctionner."
+"debloat.label" = "{d} -> {data}"
+"debloat.label_2" = "{0}  {value} = {data}"
+"debloat.label_4" = "{0}  {value} = {data}"
+"debloat.label_5" = "{0}  {1}"
