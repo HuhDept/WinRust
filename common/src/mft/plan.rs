@@ -174,7 +174,7 @@ pub(crate) fn build_plan(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::{fixup, parse};
+    use crate::mft::{fixup, parse};
     use std::collections::BTreeMap;
 
     fn make_fixup_record(name: &str, usa_seq: u16, corrupt_magic: bool, corrupt_fixup: bool) -> Vec<u8> {

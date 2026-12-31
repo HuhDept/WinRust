@@ -267,7 +267,7 @@ pub(crate) fn read_plan_overlapped(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::plan::{MAX_COALESCE_GAP, build_plan};
+    use crate::mft::plan::{MAX_COALESCE_GAP, build_plan};
     use std::collections::BTreeMap;
     use std::os::windows::ffi::OsStrExt;
 
@@ -358,10 +358,10 @@ mod tests {
 
         assert_eq!(called, 0);
         assert!(!err.emitted);
-        assert!(super::plan::sector_compatible(512));
-        assert!(super::plan::sector_compatible(4096));
-        assert!(!super::plan::sector_compatible(0));
-        assert!(!super::plan::sector_compatible(3000));
+        assert!(crate::mft::plan::sector_compatible(512));
+        assert!(crate::mft::plan::sector_compatible(4096));
+        assert!(!crate::mft::plan::sector_compatible(0));
+        assert!(!crate::mft::plan::sector_compatible(3000));
     }
 
     #[test]
