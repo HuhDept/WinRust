@@ -8,6 +8,7 @@ const DIM_STRENGTHS: [u32; 6] = [40, 50, 60, 70, 80, 90];
 const DIM_DELAYS: [u32; 5] = [1, 300, 0, 1500, 3000];
 pub(super) const ISLAND_OPACITY_FILE: &str = "topbar-island-opacity.txt";
 pub(super) const ISLAND_SIZE_FILE: &str = "topbar-island-size.txt";
+pub(super) const SIDE_NAV_ROWS_FILE: &str = "topbar-side-nav-rows.txt";
 pub(super) const ISLAND_SIZE_VALS: [u32; 5] = [1, 0, 2, 3, 4];
 pub(super) fn island_size_percent(v: u32) -> u32 { [100, 80, 125, 150, 180].get(v as usize).copied().unwrap_or(100) }
 
@@ -142,6 +143,11 @@ pub(super) fn extra_choices(id: u8) -> Option<(Vec<String>, Option<usize>)> {
             Some((labels, Some(bar_monitor_index(&stored, &display_devices()))))
         }
         36 => Some((["80%", "100%", "125%", "150%", "180%"].into_iter().map(Into::into).collect(), ISLAND_SIZE_VALS.iter().position(|&v| v == read_opt(ISLAND_SIZE_FILE)))),
+        37 => Some((vec![
+            tr!("rust_settings.row_on_wide_bars").into(),
+            tr!("rust_settings.always_in_rows").into(),
+            tr!("rust_settings.one_per_row").into(),
+        ], Some(read_opt(SIDE_NAV_ROWS_FILE).min(2) as usize))),
         _ => None,
     }
 }
@@ -159,6 +165,7 @@ pub(super) fn extra_choose(id: u8, i: usize) -> bool {
             reload_topbar(0);
         }
         36 => if let Some(&v) = ISLAND_SIZE_VALS.get(i) { write_opt(ISLAND_SIZE_FILE, v, 0); },
+        37 => write_opt(SIDE_NAV_ROWS_FILE, i.min(2) as u32, 0),
         _ => return false,
     }
     true
@@ -207,7 +214,7 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
                     "topbar-dim-delay.txt", "topbar-no-power.txt", "topbar-primary-only.txt", "topbar-stick.txt",
                     "topbar-second-no-widgets.txt", "topbar-island-all-screens.txt", "topbar-alttab-pointer.txt",
                     "topbar-record-mic.txt", "topbar-start-program.txt", "topbar-flat.txt", "topbar-hide-start-power.txt", "topbar-start-icon.txt",
-                    "topbar-island-no-open.txt", BAR_MONITOR_FILE, "topbar-no-toasts.txt", "topbar-notify-side.txt",
+                    "topbar-island-no-open.txt", BAR_MONITOR_FILE, SIDE_NAV_ROWS_FILE, "topbar-no-toasts.txt", "topbar-notify-side.txt",
                 ] {
                     let _ = std::fs::remove_file(d.join(f));
                 }

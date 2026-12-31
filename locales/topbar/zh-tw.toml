@@ -975,3 +975,8 @@
 "topbar.ocr_recognizing" = "正在辨識文字..."
 "topbar.ocr_copy_all" = "複製所有文字"
 "topbar.ocr_back" = "返回"
+"topbar.side_bar_navigation_buttons" = "側邊欄導覽按鈕"
+"topbar.row_on_wide_bars" = "寬工作列橫向排列"
+"topbar.always_in_rows" = "始終按列排列"
+"topbar.one_per_row" = "每列一個"
+"topbar.start_search_task_view_recycle_bin_and_s" = "開始、搜尋、工作檢視、資源回收筒與設定"

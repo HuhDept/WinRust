@@ -24,10 +24,15 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     let cell = |y: i32, len: i32| RECT { left: lft, top: y, right: rgt, bottom: y + len };
     let titles = side_titles();
 
-    paint_lead(dc, &l, hot, f_glyph, cell);
+    if let Some(nav) = &l.nav {
+        paint_vert_nav(dc, nav, hot, f_glyph);
+    } else {
+        paint_lead(dc, &l, hot, f_glyph, cell);
+    }
 
     BTNS.with_borrow(|btns| {
         for (i, b) in btns.iter().take(PRIMARY_N.get()).enumerate() {
+            if i == 0 && l.nav.is_some() { continue; }
             let y = l.btn_pos(i as i32);
             let r = cell(y, l.bw);
             let mid = y + l.bw / 2;

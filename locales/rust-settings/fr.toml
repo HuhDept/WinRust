@@ -1178,3 +1178,8 @@
 "rust_settings.ctx_custom_prompt" = "Nom | Exécutable | Arguments ({path}, {dir}, {name}) | all/file/dir"
 "rust_settings.ctx_custom_invalid" = "Format : Nom | Exécutable | [Arguments] | [all/file/dir]"
 "rust_settings.ctx_custom_added" = "Élément personnalisé ajouté au menu contextuel"
+"rust_settings.side_bar_navigation_buttons" = "Boutons de navigation sur la barre latérale"
+"rust_settings.row_on_wide_bars" = "En ligne sur les barres larges"
+"rust_settings.always_in_rows" = "Toujours en lignes"
+"rust_settings.one_per_row" = "Un par ligne"
+"rust_settings.start_search_task_view_recycle_bin_and_s" = "Démarrer, Recherche, Vue des tâches, Corbeille et Paramètres"

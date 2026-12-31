@@ -975,3 +975,8 @@
 "topbar.could_not_prepare_the_screenshot" = "Не вдалося підготувати знімок екрана"
 "topbar.empty_answer_from_the_server" = "порожня відповідь від сервера"
 "topbar.uploading_the_screenshot" = "Завантаження знімка екрана…"
+"topbar.side_bar_navigation_buttons" = "Кнопки навігації на бічній панелі"
+"topbar.row_on_wide_bars" = "У ряд на широкій панелі"
+"topbar.always_in_rows" = "Завжди в ряд"
+"topbar.one_per_row" = "По одній у рядку"
+"topbar.start_search_task_view_recycle_bin_and_s" = "Пуск, Пошук, Подання завдань, Кошик і Параметри"

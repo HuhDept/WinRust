@@ -20,6 +20,7 @@ mod status;
 mod toast_gate;
 mod drag;
 mod layout;
+mod nav_grid;
 
 pub(crate) use build::{refresh_buttons, in_seen_order, in_seen_order_pairs, mon_id, primary_n};
 #[cfg(test)]
@@ -45,6 +46,7 @@ pub(crate) use drag::{slot_key, compute_widths, glide_frame, slide_x, button_key
 #[cfg(test)]
 pub(crate) use drag::{move_item, drag_slot};
 pub(crate) use layout::{layout, layout_with_inset, client_layout, system_center, system_hit, hit};
+pub(crate) use nav_grid::{VertNav, side_pair_rects};
 #[cfg(test)]
 use build::note_seen;
 

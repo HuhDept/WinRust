@@ -1178,3 +1178,8 @@
 "rust_settings.ctx_custom_prompt" = "名前 | 実行ファイル | 引数 ({path}, {dir}, {name}) | all/file/dir"
 "rust_settings.ctx_custom_invalid" = "形式: 名前 | 実行ファイル | [引数] | [all/file/dir]"
 "rust_settings.ctx_custom_added" = "カスタム項目を追加しました"
+"rust_settings.side_bar_navigation_buttons" = "サイドバーのナビゲーションボタン"
+"rust_settings.row_on_wide_bars" = "幅広バーで横並び"
+"rust_settings.always_in_rows" = "常に横並び"
+"rust_settings.one_per_row" = "1行に1つ"
+"rust_settings.start_search_task_view_recycle_bin_and_s" = "スタート、検索、タスクビュー、ごみ箱、設定"

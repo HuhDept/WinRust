@@ -157,3 +157,36 @@ pub(crate) unsafe fn paint_lead(dc: HDC, l: &Layout, hot: i32, f_glyph: HFONT, c
         lead_icon(dc, glyph, rc, hot == k, f_glyph);
     }
 }
+
+/// Paints packed multi-column navigation buttons on a vertical bar (Start, Gear, Search, Task View, Trash, Win7 Tools).
+pub(crate) unsafe fn paint_vert_nav(dc: HDC, nav: &buttons::VertNav, hot: i32, f_glyph: HFONT) {
+    let rad = bar_btn_rad();
+    for (k, rc) in nav.iter() {
+        if k == 0 {
+            let (th, tp) = (hv(0, hot == 0), press_t(0));
+            if th > 0.01 || tp > 0.0 {
+                fill(dc, rc, mix(mix(pal().bg, pal().hover, th), pal().accent, 0.5 * tp), rad);
+            }
+            crate::paint::start_logo(dc, rc, th, tp);
+            continue;
+        }
+        if k == TOOLS {
+            let open = fly::is_open(fly::Kind::Tools);
+            glow(dc, TOOLS, hot == TOOLS || open, rc, mix(pal().bg, pal().hover, 0.5), pal().hover, rad);
+            let turn = hv(900_001, open);
+            let deg = if at_top() { 180.0 } else { 0.0 } + 180.0 * turn;
+            let ink = mix(mix(pal().dim, icon_ink(), 0.6), pal().accent, turn);
+            chevron(dc, (rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2, icon_sc(5), deg, ink);
+            SelectObject(dc, f_glyph);
+            continue;
+        }
+        let glyph = match k {
+            GEAR => "\u{E713}",
+            SEARCH => SEARCH_GLYPH,
+            TASKVIEW => "\u{E7C4}",
+            _ => "\u{E74D}",
+        };
+        glow(dc, k, hot == k, rc, pal().bg, pal().hover, rad);
+        lead_icon(dc, glyph, rc, hot == k, f_glyph);
+    }
+}

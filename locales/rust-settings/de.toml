@@ -1178,3 +1178,8 @@
 "rust_settings.ctx_custom_prompt" = "Name | Programm | Argumente ({path}, {dir}, {name}) | all/file/dir"
 "rust_settings.ctx_custom_invalid" = "Format: Name | Programm | [Argumente] | [all/file/dir]"
 "rust_settings.ctx_custom_added" = "Benutzerdefinierter Kontextmenü-Eintrag hinzugefügt"
+"rust_settings.side_bar_navigation_buttons" = "Navigationsschaltflächen in der Seitenleiste"
+"rust_settings.row_on_wide_bars" = "In einer Reihe bei breiter Leiste"
+"rust_settings.always_in_rows" = "Immer in Reihen"
+"rust_settings.one_per_row" = "Eine pro Zeile"
+"rust_settings.start_search_task_view_recycle_bin_and_s" = "Start, Suche, Aufgabenansicht, Papierkorb und Einstellungen"

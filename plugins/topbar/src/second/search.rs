@@ -46,7 +46,11 @@ unsafe fn bounds(hwnd: HWND) -> Option<RECT> {
     let list = shown(hwnd);
     let is_v = edge_of(hwnd).is_vert();
     let axis = if is_v { c.bottom } else { c.right };
-    let (at, len) = span(&list, &slots_for(hwnd, axis, &list, right(hwnd).0.width()))?;
+    let slots = slots_for(hwnd, axis, &list, right(hwnd).0.width());
+    if is_v && let Some((keys, rects)) = vertical::nav_pair(c, &list, &slots) {
+        return Some(rects[usize::from(keys[1] == SEARCH_SLOT)]);
+    }
+    let (at, len) = span(&list, &slots)?;
     Some(if is_v { RECT { top: at, bottom: at + len, ..c } } else { RECT { left: at, right: at + len, ..c } })
 }
 

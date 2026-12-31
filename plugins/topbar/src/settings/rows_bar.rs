@@ -42,11 +42,15 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
     ];
     if crate::vert() {
         rows.insert(2, toggle(tr!("topbar.window_titles_on_the_side_bar"), crate::opt(Opt::SideTitles) != 0, || {
-            flip(Opt::SideTitles);
-            refresh_buttons();
-            second::invalidate();
-            relook(true);
+            flip(Opt::SideTitles); refresh_buttons(); second::invalidate(); relook(true);
         }).hint(tr!("topbar.the_bar_gets_wider_each_window_has_a_row")));
+        rows.insert(3, choice(tr!("topbar.side_bar_navigation_buttons"), &[
+            (crate::SideNavMode::Auto, tr!("topbar.row_on_wide_bars").to_string()),
+            (crate::SideNavMode::Always, tr!("topbar.always_in_rows").to_string()),
+            (crate::SideNavMode::Off, tr!("topbar.one_per_row").to_string()),
+        ], crate::side_nav_mode(), |m| {
+            crate::set_opt(Opt::SideNavRows, m as u32); second::invalidate(); relook(true);
+        }).hint(tr!("topbar.start_search_task_view_recycle_bin_and_s")));
     }
     if st::autohide() {
         // 1 ms is "immediately" (0 in the file still means unset: the 2 s default); listed first
@@ -272,25 +276,15 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
             &[(false, tr!("topbar.all_monitors").to_string()), (true, tr!("topbar.primary_monitor_only").to_string())],
             winrust_common::desktop::primary_only(), winrust_common::desktop::set_primary_only),
         head(tr!("topbar.widgets")),
-        choice(tr!("topbar.processor_load"), &cpu, crate::opt(Opt::CpuWidget), |v| {
-            crate::set_opt(Opt::CpuWidget, v); crate::widgets::poll(); relook(true);
-        }),
-        toggle(tr!("topbar.memory_in_use"), crate::opt(Opt::MemWidget) != 0, tb(|| {
-            flip(Opt::MemWidget); crate::widgets::poll();
-        })),
-        toggle(tr!("topbar.graphics_card_load"), crate::opt(Opt::GpuWidget) != 0, tb(|| {
-            flip(Opt::GpuWidget); crate::widgets::poll();
-        })),
-        toggle(tr!("topbar.graphics_card_memory"), crate::opt(Opt::VramWidget) != 0, tb(|| {
-            flip(Opt::VramWidget); crate::widgets::poll();
-        })),
+        choice(tr!("topbar.processor_load"), &cpu, crate::opt(Opt::CpuWidget), |v| { crate::set_opt(Opt::CpuWidget, v); crate::widgets::poll(); relook(true); }),
+        toggle(tr!("topbar.memory_in_use"), crate::opt(Opt::MemWidget) != 0, tb(|| { flip(Opt::MemWidget); crate::widgets::poll(); })),
+        toggle(tr!("topbar.graphics_card_load"), crate::opt(Opt::GpuWidget) != 0, tb(|| { flip(Opt::GpuWidget); crate::widgets::poll(); })),
+        toggle(tr!("topbar.graphics_card_memory"), crate::opt(Opt::VramWidget) != 0, tb(|| { flip(Opt::VramWidget); crate::widgets::poll(); })),
         choice(tr!("topbar.network_speed"), &[(0, cpu[0].1.clone()), (1, tr!("topbar.auto_2").into()), (2, "MB/s".into()), (3, "Mb/s".into())], match crate::opt(Opt::NetWidget) { 0 => 0, 2 => 2, 3 => 3, _ => 1 }, |v| {
             crate::set_opt(Opt::NetWidget, v); crate::widgets::poll(); crate::island::update(); relook(true);
         }),
         // compact: the two readings share one pill, CPU over RAM, instead of two pills of the row
-        toggle(tr!("topbar.compact_cpu_and_ram"), crate::opt(Opt::CompactStats) != 0, tb(|| {
-            flip(Opt::CompactStats); crate::widgets::poll(); relook(true);
-        })).hint(tr!("topbar.one_pill_the_processor_over_the_memory")),
+        toggle(tr!("topbar.compact_cpu_and_ram"), crate::opt(Opt::CompactStats) != 0, tb(|| { flip(Opt::CompactStats); crate::widgets::poll(); relook(true); })).hint(tr!("topbar.one_pill_the_processor_over_the_memory")),
     ]);
     rows
 }

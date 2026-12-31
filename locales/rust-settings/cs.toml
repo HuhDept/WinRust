@@ -1178,3 +1178,8 @@
 "rust_settings.downloading_and_installing_updates" = "Stahování a instalace aktualizací…"
 "rust_settings.could_not_install" = "Nepodařilo se nainstalovat: {}"
 "rust_settings.of_used" = "Využito {} z {}"
+"rust_settings.side_bar_navigation_buttons" = "Navigační tlačítka na bočním panelu"
+"rust_settings.row_on_wide_bars" = "V řadě na širokém panelu"
+"rust_settings.always_in_rows" = "Vždy v řadách"
+"rust_settings.one_per_row" = "Jedno na řádek"
+"rust_settings.start_search_task_view_recycle_bin_and_s" = "Start, Hledat, Zobrazení úkolů, Koš a Nastavení"

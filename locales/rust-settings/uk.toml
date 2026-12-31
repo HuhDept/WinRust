@@ -1178,3 +1178,8 @@
 "rust_settings.ctx_custom_prompt" = "Назва | Програма | Аргументи ({path}, {dir}, {name}) | all/file/dir"
 "rust_settings.ctx_custom_invalid" = "Формат: Назва | Програма | [Аргументи] | [all/file/dir]"
 "rust_settings.ctx_custom_added" = "Власний пункт контекстного меню додано"
+"rust_settings.side_bar_navigation_buttons" = "Кнопки навігації на бічній панелі"
+"rust_settings.row_on_wide_bars" = "У ряд на широкій панелі"
+"rust_settings.always_in_rows" = "Завжди в ряд"
+"rust_settings.one_per_row" = "По одній у рядку"
+"rust_settings.start_search_task_view_recycle_bin_and_s" = "Пуск, Пошук, Подання завдань, Кошик і Параметри"

@@ -21,6 +21,29 @@ pub(crate) fn start_win7_of(style_win7: bool, opt_val: u32) -> bool { style_win7
 pub(crate) fn start_mac() -> bool { start_mac_of(mac(), start_win7()) }
 pub(crate) fn start_mac_of(is_mac: bool, is_win7: bool) -> bool { is_mac && !is_win7 }
 
+/// How navigation buttons (Start, Search, Task View, Recycle Bin, Settings) arrange on a vertical bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub(crate) enum SideNavMode {
+    Auto = 0,
+    Always = 1,
+    Off = 2,
+}
+
+impl SideNavMode {
+    pub(crate) fn from_opt(v: u32) -> Self {
+        match v {
+            1 => Self::Always,
+            2 => Self::Off,
+            _ => Self::Auto,
+        }
+    }
+}
+
+pub(crate) fn side_nav_mode() -> SideNavMode {
+    SideNavMode::from_opt(opt(Opt::SideNavRows))
+}
+
 /// Whether the Settings gear shows at the bar's left end. The Windows 7 style keeps it in the tools dropdown.
 pub(crate) fn gear_on_bar() -> bool {
     opt(Opt::NoGear) == 0 && !win7()
@@ -195,5 +218,14 @@ mod tests {
         assert!(!cfg.taskview);
         assert!(apply_glass_opt(&mut cfg, Opt::NoStore, 0, false, false));
         assert!(cfg.store);
+    }
+
+    #[test]
+    fn side_nav_mode_defaults_to_auto_and_clamps_unknown_values() {
+        assert_eq!(SideNavMode::from_opt(0), SideNavMode::Auto);
+        assert_eq!(SideNavMode::from_opt(1), SideNavMode::Always);
+        assert_eq!(SideNavMode::from_opt(2), SideNavMode::Off);
+        assert_eq!(SideNavMode::from_opt(99), SideNavMode::Auto);
+        assert_eq!(SideNavMode::from_opt(u32::MAX), SideNavMode::Auto);
     }
 }

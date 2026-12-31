@@ -975,3 +975,8 @@
 "topbar.could_not_prepare_the_screenshot" = "Ekran görüntüsü hazırlanamadı"
 "topbar.empty_answer_from_the_server" = "sunucudan boş yanıt"
 "topbar.uploading_the_screenshot" = "Ekran görüntüsü yükleniyor…"
+"topbar.side_bar_navigation_buttons" = "Yan çubuktaki gezinme düğmeleri"
+"topbar.row_on_wide_bars" = "Geniş çubuklarda yan yana"
+"topbar.always_in_rows" = "Her zaman sıralı"
+"topbar.one_per_row" = "Her satırda bir tane"
+"topbar.start_search_task_view_recycle_bin_and_s" = "Başlat, Arama, Görev Görünümü, Geri Dönüşüm Kutusu ve Ayarlar"

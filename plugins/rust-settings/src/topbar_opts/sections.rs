@@ -228,20 +228,14 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
             preview_pair(&mut v, 1);
             v.extend([
                 Row::Header(tr!("rust_settings.general").into()),
-                sw_h::<0>(tr!("rust_settings.show_at_the_top_of_the_screen"),
-                    tr!("rust_settings.hover_top_edge_to_open_click_holds_10_s")),
+                sw_h::<0>(tr!("rust_settings.show_at_the_top_of_the_screen"), tr!("rust_settings.hover_top_edge_to_open_click_holds_10_s")),
                 ch::<0>(tr!("rust_settings.shape")),
-                ch_h::<1>(tr!("rust_settings.when_idle"),
-                    tr!("rust_settings.what_the_collapsed_pill_shows")),
-                ch_h::<36>(tr!("rust_settings.island_size"),
-                    tr!("rust_settings.scale_of_the_pill_and_expanded_panel")),
-                ch_h::<31>(tr!("rust_settings.island_opacity"),
-                    tr!("rust_settings.independent_of_taskbar_opacity")),
+                ch_h::<1>(tr!("rust_settings.when_idle"), tr!("rust_settings.what_the_collapsed_pill_shows")),
+                ch_h::<36>(tr!("rust_settings.island_size"), tr!("rust_settings.scale_of_the_pill_and_expanded_panel")),
+                ch_h::<31>(tr!("rust_settings.island_opacity"), tr!("rust_settings.independent_of_taskbar_opacity")),
                 Row::Header(tr!("rust_settings.alerts_stats").into()),
-                sw_h::<1>(tr!("rust_settings.brief_system_alerts"),
-                    tr!("rust_settings.volume_brightness_lock_keys_media_works")),
-                ch_h::<2>(tr!("rust_settings.alert_size"),
-                    tr!("rust_settings.previews_live_on_screen_when_changed")),
+                sw_h::<1>(tr!("rust_settings.brief_system_alerts"), tr!("rust_settings.volume_brightness_lock_keys_media_works")),
+                ch_h::<2>(tr!("rust_settings.alert_size"), tr!("rust_settings.previews_live_on_screen_when_changed")),
                 sw::<2>(tr!("rust_settings.show_cpu_memory_and_network")),
                 Row::Header(tr!("rust_settings.behavior").into()),
                 ch::<3>(tr!("rust_settings.animation_speed")),
@@ -259,8 +253,8 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
                 v.push(ch::<29>(tr!("rust_settings.slide_animation")));
             }
             if matches!(st::side(), st::Side::Left | st::Side::Right) {
-                v.push(sw_h::<4>(tr!("rust_settings.window_titles_on_the_side_bar"),
-                    tr!("rust_settings.the_bar_gets_wider_each_window_gets_its")));
+                v.push(sw_h::<4>(tr!("rust_settings.window_titles_on_the_side_bar"), tr!("rust_settings.the_bar_gets_wider_each_window_gets_its")));
+                v.push(ch_h::<37>(tr!("rust_settings.side_bar_navigation_buttons"), tr!("rust_settings.start_search_task_view_recycle_bin_and_s")));
             }
             v.extend([
                 sw_h::<5>(tr!("rust_settings.shrink_bar_to_fit_icons"),

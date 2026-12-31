@@ -975,3 +975,8 @@
 "topbar.could_not_prepare_the_screenshot" = "Impossible de préparer la capture d'écran"
 "topbar.empty_answer_from_the_server" = "réponse vide du serveur"
 "topbar.uploading_the_screenshot" = "Envoi de la capture d'écran…"
+"topbar.side_bar_navigation_buttons" = "Boutons de navigation sur la barre latérale"
+"topbar.row_on_wide_bars" = "En ligne sur les barres larges"
+"topbar.always_in_rows" = "Toujours en lignes"
+"topbar.one_per_row" = "Un par ligne"
+"topbar.start_search_task_view_recycle_bin_and_s" = "Démarrer, Recherche, Vue des tâches, Corbeille et Paramètres"

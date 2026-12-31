@@ -975,3 +975,8 @@
 "topbar.ocr_recognizing" = "Recognizing text..."
 "topbar.ocr_copy_all" = "Copy all text"
 "topbar.ocr_back" = "Back"
+"topbar.side_bar_navigation_buttons" = "Navigation buttons on the side bar"
+"topbar.row_on_wide_bars" = "Row on wide bars"
+"topbar.always_in_rows" = "Always in rows"
+"topbar.one_per_row" = "One per row"
+"topbar.start_search_task_view_recycle_bin_and_s" = "Start, Search, Task View, Recycle Bin and Settings"

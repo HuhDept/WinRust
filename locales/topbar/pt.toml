@@ -975,3 +975,8 @@
 "topbar.no_results" = "Sem resultados"
 "topbar.search_emoji" = "Pesquisar emoji"
 "topbar.search_symbols" = "Pesquisar símbolos"
+"topbar.side_bar_navigation_buttons" = "Botões de navegação na barra lateral"
+"topbar.row_on_wide_bars" = "Em linha em barras largas"
+"topbar.always_in_rows" = "Sempre em linhas"
+"topbar.one_per_row" = "Um por linha"
+"topbar.start_search_task_view_recycle_bin_and_s" = "Iniciar, Pesquisa, Visão de tarefas, Lixeira e Configurações"

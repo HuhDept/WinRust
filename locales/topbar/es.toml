@@ -975,3 +975,8 @@
 "topbar.could_not_prepare_the_screenshot" = "No se pudo preparar la captura de pantalla"
 "topbar.empty_answer_from_the_server" = "respuesta vacía del servidor"
 "topbar.uploading_the_screenshot" = "Subiendo la captura de pantalla…"
+"topbar.side_bar_navigation_buttons" = "Botones de navegación en la barra lateral"
+"topbar.row_on_wide_bars" = "En fila en barras anchas"
+"topbar.always_in_rows" = "Siempre en filas"
+"topbar.one_per_row" = "Uno por fila"
+"topbar.start_search_task_view_recycle_bin_and_s" = "Inicio, Búsqueda, Vista de tareas, Papelera y Configuración"

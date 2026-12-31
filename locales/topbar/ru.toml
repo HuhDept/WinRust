@@ -975,3 +975,8 @@
 "topbar.ocr_recognizing" = "Распознавание текста..."
 "topbar.ocr_copy_all" = "Копировать весь текст"
 "topbar.ocr_back" = "Назад"
+"topbar.side_bar_navigation_buttons" = "Кнопки навигации на боковой панели"
+"topbar.row_on_wide_bars" = "В ряд на широкой панели"
+"topbar.always_in_rows" = "Всегда в ряд"
+"topbar.one_per_row" = "По одной в строке"
+"topbar.start_search_task_view_recycle_bin_and_s" = "Пуск, Поиск, Представление задач, Корзина и Параметры"

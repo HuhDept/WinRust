@@ -1178,3 +1178,8 @@
 "rust_settings.ctx_custom_prompt" = "名稱 | 執行檔 | 參數 ({path}, {dir}, {name}) | all/file/dir"
 "rust_settings.ctx_custom_invalid" = "格式: 名稱 | 執行檔 | [參數] | [all/file/dir]"
 "rust_settings.ctx_custom_added" = "已新增自訂右鍵功能表項目"
+"rust_settings.side_bar_navigation_buttons" = "側邊欄導覽按鈕"
+"rust_settings.row_on_wide_bars" = "寬工作列橫向排列"
+"rust_settings.always_in_rows" = "始終按列排列"
+"rust_settings.one_per_row" = "每列一個"
+"rust_settings.start_search_task_view_recycle_bin_and_s" = "開始、搜尋、工作檢視、資源回收筒與設定"

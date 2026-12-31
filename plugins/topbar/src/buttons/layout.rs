@@ -10,7 +10,7 @@ pub(crate) fn client_layout(r: RECT) -> Layout {
 }
 
 pub(crate) fn layout_with_inset(w: i32, inset: i32) -> Layout {
-    measured(w, inset, if side_titles() { bar_h() } else { 0 })
+    measured(w, inset, if vert() { bar_h() } else { 0 })
 }
 
 fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
@@ -31,7 +31,7 @@ fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
         let bw = fit::dock_cell(n - 1, room, mac::cell(), sc(16));
         let btn_x = (0..n).map(|i| if i == 0 { pad } else { a0 + (i - 1) * bw }).collect();
         let btn_w = (0..n).map(|i| if i == 0 { start_w } else { bw }).collect();
-        return Layout { lead: 0, gear_x: -100_000, start_x: pad, x0: a0 - bw, bw, gap: 0, power, apps, sys, wid, clock, showdesk_x: clock.1, btn_x, btn_w, edge: false };
+        return Layout { lead: 0, gear_x: -100_000, start_x: pad, x0: a0 - bw, bw, gap: 0, power, apps, sys, wid, clock, showdesk_x: clock.1, btn_x, btn_w, edge: false, nav: None };
     }
     let gap = bar_gap();
     // Keep Show Desktop at the screen edge. Only the clock and the groups to its left move.
@@ -102,7 +102,12 @@ fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
             btn_w.push(w_i);
             cur += w_i + gap;
         }
-        return Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, showdesk_x, btn_x, btn_w, edge };
+        return Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, showdesk_x, btn_x, btn_w, edge, nav: None };
+    }
+    if let Some(nav) = VertNav::from_live(w, thickness, row_stop, gap) {
+        let gear_x = nav.rect_of(GEAR).map_or(sc(GEAR_X.0), |r| r.top);
+        let start_x = nav.rect_of(0).map_or(nav.x0, |r| r.top);
+        return Layout { lead, gear_x, start_x, x0: nav.x0, bw: nav.bw, gap, power, apps, sys, wid, clock, showdesk_x, btn_x: Vec::new(), btn_w: Vec::new(), edge: nav.edge, nav: Some(nav) };
     }
     // A Win 11 taskbar button has one fixed width: the icon plus the same air on both sides. Deriving it from "whatever is
     // left" made the whole row breathe with the tray, the clock and the widgets, so one digit more in "CPU 100%" shrank
@@ -127,7 +132,7 @@ fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
     let gear_x = if sl { sc(GEAR_X.0) + bw + gap } else { sc(GEAR_X.0) };
     let x0 = if i18n::style::align_left() { left_min } else { ((w - group_w) / 2).clamp(left_min, right_limit) };
     let start_x = if sl { start_left_x } else { x0 + if opt(Opt::StartFirst) != 0 { 0 } else { lead * (bw + gap) } };
-    Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, showdesk_x, btn_x: Vec::new(), btn_w: Vec::new(), edge: x0 == left_min }
+    Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, showdesk_x, btn_x: Vec::new(), btn_w: Vec::new(), edge: x0 == left_min, nav: None }
 }
 
 pub(crate) fn system_center(h: i32) -> i32 {
@@ -180,6 +185,10 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         }
         if x < l.apps.0 {
             return NONE; // a divider's air
+        }
+    } else if let Some(nav) = l.nav {
+        if let Some(k) = nav.hit(cross, y, r.right, sc(GEAR_X.0), bar_pos().1 <= 0) {
+            return k;
         }
     } else if sl {
         if x < l.start_x + l.bw {
@@ -269,6 +278,12 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
             }
         }
         return NONE;
+    }
+    if let Some(nav) = l.nav {
+        let app_n = (primary_n() as i32 - 1).max(0);
+        let step = (l.bw + l.gap).max(1);
+        let (d, slot) = (y - nav.apps_y0, (y - nav.apps_y0) / step);
+        return if d < 0 || d % step >= l.bw || slot >= app_n { NONE } else { 1 + slot };
     }
     let n = primary_n() as i32 + l.lead - i32::from(sl);
     let step = (l.bw + l.gap).max(1);

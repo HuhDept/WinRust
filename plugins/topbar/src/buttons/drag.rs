@@ -167,12 +167,14 @@ pub(crate) fn reorder_buttons(from: DragButton, to: DragButton) {
 pub(crate) unsafe fn drag_target(hwnd: HWND, x: i32, y: i32) -> Option<DragButton> {
     let mut rect: RECT = zeroed();
     GetClientRect(hwnd, &mut rect);
-    let (axis, length) = if vert() { (y, rect.bottom) } else { (x, rect.right) };
-    let layout = layout(length);
+    let axis = if vert() { y } else { x };
+    let layout = client_layout(rect);
     let count = primary_n() as i32;
     let lead = layout.lead - i32::from(i18n::style::start_left()); // the same slots as Layout::btn_pos
     let limit = if mac_dock() { layout.apps.0 - mac::divider_room() } else { layout.apps.0 };
-    let slot = if layout.btn_x.is_empty() {
+    let slot = if let Some(nav) = layout.nav {
+        drag_slot(axis, nav.apps_y0, layout.bw, layout.gap, count, limit, -1)
+    } else if layout.btn_x.is_empty() {
         drag_slot(axis, layout.x0, layout.bw, layout.gap, count, limit, lead)
     } else if count <= 1 || axis < if mac_dock() { mac::apps_x0() } else { layout.x0 } || axis >= limit {
         None
@@ -227,5 +229,13 @@ mod group_tests {
         assert_eq!(moved(4, 2), (true, vec![4, 1, 3]));
         assert_eq!(moved(1, 2), (false, vec![1, 3, 4])); // one button
         assert_eq!(moved(3, 9), (false, vec![1, 3, 4])); // gone meanwhile
+    }
+
+    #[test]
+    fn drag_slot_maps_apps_after_packed_vertical_nav_grid() {
+        assert_eq!(drag_slot(95, 100, 40, 2, 4, 500, -1), None);
+        assert_eq!(drag_slot(100, 100, 40, 2, 4, 500, -1), Some(1));
+        assert_eq!(drag_slot(142, 100, 40, 2, 4, 500, -1), Some(2));
+        assert_eq!(drag_slot(220, 100, 40, 2, 4, 500, -1), Some(3));
     }
 }

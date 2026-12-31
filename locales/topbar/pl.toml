@@ -975,3 +975,8 @@
 "topbar.ocr_recognizing" = "Rozpoznawanie tekstu..."
 "topbar.ocr_copy_all" = "Kopiuj cały tekst"
 "topbar.ocr_back" = "Wstecz"
+"topbar.side_bar_navigation_buttons" = "Przyciski nawigacji na pasku bocznym"
+"topbar.row_on_wide_bars" = "W rzędzie na szerokim pasku"
+"topbar.always_in_rows" = "Zawsze w rzędach"
+"topbar.one_per_row" = "Jeden w wierszu"
+"topbar.start_search_task_view_recycle_bin_and_s" = "Start, Wyszukiwanie, Widok zadań, Kosz i Ustawienia"

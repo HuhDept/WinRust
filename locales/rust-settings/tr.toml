@@ -1178,3 +1178,8 @@
 "rust_settings.ctx_custom_prompt" = "Ad | Uygulama | Parametreler ({path}, {dir}, {name}) | all/file/dir"
 "rust_settings.ctx_custom_invalid" = "Kullanım: Ad | Uygulama | [Parametreler] | [all/file/dir]"
 "rust_settings.ctx_custom_added" = "Özel bağlam menüsü öğesi eklendi"
+"rust_settings.side_bar_navigation_buttons" = "Yan çubuktaki gezinme düğmeleri"
+"rust_settings.row_on_wide_bars" = "Geniş çubuklarda yan yana"
+"rust_settings.always_in_rows" = "Her zaman sıralı"
+"rust_settings.one_per_row" = "Her satırda bir tane"
+"rust_settings.start_search_task_view_recycle_bin_and_s" = "Başlat, Arama, Görev Görünümü, Geri Dönüşüm Kutusu ve Ayarlar"
