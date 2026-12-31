@@ -176,6 +176,7 @@ fn base_win7() -> Snap {
         pal: PALS[7],
         bar_surface: BarSurfaceKind::Win7Aero,
         window_chrome: ChromeKind::Win7Gloss,
+        bar_opacity: EXPECTED_TOKEN_MIGRATION,
         icon_look: IconLook::Aero7,
         tools_placement: ToolsPlacement::Win7Dropdown,
         label_combine: LabelCombineMode::Titles,
