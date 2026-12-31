@@ -363,6 +363,13 @@ mod tests {
     use super::row_actions::tree_parents;
 
     #[test]
+    fn the_last_column_can_be_the_one_sorted_by_at_the_next_start() {
+        let sort = |sort| Ui::new(Page::Processes, &store::Settings { sort, desc: true, ..Default::default() }).sort_of(Page::Processes);
+        assert_eq!(sort(GPU_MEM_COL), (GPU_MEM_COL, true));
+        assert_eq!(sort(99).0, columns(Page::Processes).len() - 1);
+    }
+
+    #[test]
     fn priority_rule_selection_requires_one_noncritical_executable() {
         let proc = |pid, name: &str| Proc {
             pid, ppid: 0, name: name.into(), exe: None, cmd: String::new(), start_time: 0, cpu: 0.0, avg: 0.0,

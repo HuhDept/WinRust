@@ -11,7 +11,7 @@ pub(super) fn fold(eng: &[(String, f64)], ded: &[(String, f64)], shr: &[(String,
     let mut engines: HashMap<&str, f64> = HashMap::new();
     for (name, v) in eng {
         *engines.entry(&name[name.find("luid_").unwrap_or(0)..]).or_default() += v;
-        if let Some(pid) = name.strip_prefix("pid_").and_then(|r| r.split('_').next()).and_then(|p| p.parse::<u32>().ok()) {
+        if let Some(pid) = pid_of(name) {
             let e = s.gpu_by_pid.entry(pid).or_insert(0.0);
             *e = e.max(v.min(100.0) as f32);
         }
@@ -44,6 +44,20 @@ pub(super) fn fold(eng: &[(String, f64)], ded: &[(String, f64)], shr: &[(String,
             s.gpus.entry(l).or_default().shr += *v as u64;
         }
     }
+}
+
+/// "pid_1234_luid_0x00000000_0x0000E4F8_phys_0" -> 1234
+fn pid_of(name: &str) -> Option<u32> {
+    name.strip_prefix("pid_")?.split('_').next()?.parse().ok()
+}
+
+/// `GPU Process Memory(*)\Dedicated Usage`: a process has an instance for each adapter it uses.
+pub(super) fn memory_by_pid(ded: &[(String, f64)]) -> HashMap<u32, u64> {
+    let mut by_pid = HashMap::new();
+    for (pid, v) in ded.iter().filter_map(|(name, v)| Some((pid_of(name)?, v))) {
+        *by_pid.entry(pid).or_default() += *v as u64;
+    }
+    by_pid
 }
 
 #[cfg(test)]
@@ -89,6 +103,13 @@ mod tests {
         assert_eq!((s.gpu_ded, s.gpu_shr), (2_450_000_012, 330_000_002));
         assert_eq!((s.gpus[&(0xE4F8, 0)].ded, s.gpus[&(0xE4F8, 0)].shr), (1_900_000_000, 330_000_002));
         assert_eq!(s.gpus[&(0x1A2B3, 0)].ded, 550_000_000);
+    }
+
+    #[test]
+    fn the_memory_of_a_process_is_summed_over_its_adapters() {
+        let part = |pid: u32, luid: &str, v: f64| (format!("pid_{pid}_{luid}_phys_0"), v);
+        let got = memory_by_pid(&[part(4, NVIDIA, 2e9), part(4, INTEL, 5e6), part(9, INTEL, 0.0), ("nope".into(), 7.0)]);
+        assert_eq!(got, HashMap::from([(4, 2_005_000_000), (9, 0)]));
     }
 
     #[test]

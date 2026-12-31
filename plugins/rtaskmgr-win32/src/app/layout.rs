@@ -111,7 +111,7 @@ impl App {
             let hh = dp(if ui.page == Page::Processes { tok::ROW_H + space::TIGHT } else { tok::PICK_ROW });
             lay.header = R::new(body.l, body.t, body.r, body.t + hh);
             lay.rows_area = R::new(body.l, body.t + hh, body.r, body.b);
-            lay.cols = order::shown(&order::whole(d.cfg.cols.get(&(ui.page as usize)), cols.len()));
+            lay.cols = order::shown(&order::for_page(d.cfg.cols.get(&(ui.page as usize)), ui.page));
             // Keep the scrollbar strip out of the last cell and the last row.
             // Resolve both directions together, since one bar can require the other.
             let strip = dp(tok::scrollbar::HIT_WIDTH);

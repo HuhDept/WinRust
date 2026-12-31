@@ -53,6 +53,8 @@ pub fn agg_value(d: &Data, m: Metric) -> f64 {
         Metric::Disk => d.sample.disk_active as f64,
         Metric::Net => d.sample.net_util as f64,
         Metric::Gpu => d.sample.gpu_total as f64,
+        // of the fullest one: another adapter has memory of its own
+        Metric::GpuMem => d.gpus.iter().filter(|g| g.vram() > 0).map(|g| 100.0 * g.ded_used as f64 / g.vram() as f64).fold(0.0, f64::max).min(100.0),
     }
 }
 

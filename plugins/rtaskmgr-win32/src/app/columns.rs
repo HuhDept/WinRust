@@ -14,10 +14,15 @@ pub struct HeadDrag {
 impl App {
     /// The page's columns in their order, the hidden ones too.
     fn col_order(&self, page: Page) -> order::Order {
-        order::whole(self.data.borrow().cfg.cols.get(&(page as usize)), columns(page).len())
+        order::for_page(self.data.borrow().cfg.cols.get(&(page as usize)), page)
     }
 
     fn set_col_order(&self, page: Page, o: Option<order::Order>) {
+        // sorted by a column that is gone, the list would look unsorted: go back to the name
+        let unsort = !order::shown(&order::for_page(o.as_ref(), page)).contains(&self.ui.borrow().sort_of(page).0);
+        if unsort {
+            self.sort_by(page, (0, false));
+        }
         {
             let mut d = self.data.borrow_mut();
             match o {
@@ -48,11 +53,6 @@ impl App {
         let page = self.ui.borrow().page;
         let mut o = self.col_order(page);
         order::toggle(&mut o, col);
-        // sorted by a column that is gone, the list would look unsorted: go back to the name
-        let unsort = !order::shown(&o).contains(&self.ui.borrow().sort_of(page).0);
-        if unsort {
-            self.sort_by(page, (0, false));
-        }
         self.set_col_order(page, Some(o));
     }
 

@@ -32,6 +32,8 @@ pub struct Perf {
     gpu_eng: Option<Counter>,
     gpu_ded: Option<Counter>,
     gpu_shr: Option<Counter>,
+    /// `Some(None)`: asked for, but Windows has no such counter.
+    gpu_mem: Option<Option<Counter>>,
     net_rx: Option<Counter>,
     net_tx: Option<Counter>,
     net_bw: Option<Counter>,
@@ -84,6 +86,8 @@ pub struct Sample {
     pub gpu_total: f32,
     pub gpu_types: HashMap<String, f32>, // загрузка по типам движков: 3D, Copy, VideoEncode, VideoDecode ...
     pub gpu_by_pid: HashMap<u32, f32>,
+    /// Bytes of dedicated GPU memory by PID, on all adapters together; `None` while nobody asks.
+    pub gpu_mem_by_pid: Option<HashMap<u32, u64>>,
     pub gpu_ded: u64, // байт
     pub gpu_shr: u64,
     pub net: Option<NetIf>,
@@ -107,10 +111,7 @@ impl Perf {
             if PdhOpenQueryW(std::ptr::null(), 0, &mut query) != 0 {
                 return None;
             }
-            let add = |path: &str| -> Option<Counter> {
-                let mut c: PDH_HCOUNTER = null_mut();
-                (PdhAddEnglishCounterW(query, wide(path).as_ptr(), 0, &mut c) == 0).then_some(Counter(c as usize))
-            };
+            let add = |path: &str| Self::add(query, path);
             let p = Perf {
                 query: query as usize,
                 disk_read: add(r"\PhysicalDisk(_Total)\Disk Read Bytes/sec"),
@@ -132,6 +133,7 @@ impl Perf {
                 gpu_eng: add(r"\GPU Engine(*)\Utilization Percentage"),
                 gpu_ded: add(r"\GPU Adapter Memory(*)\Dedicated Usage"),
                 gpu_shr: add(r"\GPU Adapter Memory(*)\Shared Usage"),
+                gpu_mem: None,
                 net_rx: add(r"\Network Interface(*)\Bytes Received/sec"),
                 net_tx: add(r"\Network Interface(*)\Bytes Sent/sec"),
                 net_bw: add(r"\Network Interface(*)\Current Bandwidth"),
@@ -140,6 +142,22 @@ impl Perf {
             PdhCollectQueryData(query); // первый сбор нужен как точка отсчёта для скоростей
             Some(p)
         }
+    }
+
+    fn add(query: PDH_HQUERY, path: &str) -> Option<Counter> {
+        let mut c: PDH_HCOUNTER = null_mut();
+        (unsafe { PdhAddEnglishCounterW(query, wide(path).as_ptr(), 0, &mut c) } == 0).then_some(Counter(c as usize))
+    }
+
+    /// The GPU memory of the processes has an instance for each of them, so its counter is in the query only while it is shown.
+    fn ask_gpu_mem(&mut self, want: bool) {
+        if want == self.gpu_mem.is_some() {
+            return;
+        }
+        if let Some(c) = self.gpu_mem.take().flatten() {
+            unsafe { PdhRemoveCounter(c.0 as PDH_HCOUNTER) };
+        }
+        self.gpu_mem = want.then(|| Self::add(self.query as PDH_HQUERY, r"\GPU Process Memory(*)\Dedicated Usage"));
     }
 
     fn value(c: &Option<Counter>) -> f64 {
@@ -185,7 +203,8 @@ impl Perf {
         }
     }
 
-    pub fn sample(&mut self) -> Sample {
+    pub fn sample(&mut self, want_gpu_mem: bool) -> Sample {
+        self.ask_gpu_mem(want_gpu_mem);
         unsafe { PdhCollectQueryData(self.query as PDH_HQUERY) };
         let mut s = Sample {
             disk_read: Self::value(&self.disk_read),
@@ -196,6 +215,7 @@ impl Perf {
         };
         // каждый массив GPU читается из PDH один раз: общая сводка и сводка по адаптерам берутся из одних данных
         gpu::fold(&Self::array(&self.gpu_eng), &Self::array(&self.gpu_ded), &Self::array(&self.gpu_shr), &mut s);
+        s.gpu_mem_by_pid = self.gpu_mem.as_ref().filter(|c| c.is_some()).map(|c| gpu::memory_by_pid(&Self::array(c)));
 
         disk::fold(
             disk::PdhDiskArrays {
@@ -271,7 +291,7 @@ mod tests {
     fn pdh_counters_work_and_system_info_is_sane() {
         let mut p = Perf::new().expect("PDH доступен");
         std::thread::sleep(std::time::Duration::from_millis(1100));
-        let s = p.sample();
+        let s = p.sample(false);
         assert!((0.0..=100.0).contains(&s.disk_active));
         assert!((0.0..=100.0).contains(&s.gpu_total));
         let i = static_info();
@@ -283,7 +303,10 @@ mod tests {
         assert!(s.disks.iter().any(|d| d.letters.contains("C:")), "{:?}", s.disks);
         // Take a second sample so DiskIoctlSampler exercises its differential path too.
         std::thread::sleep(std::time::Duration::from_millis(120));
-        let s2 = p.sample();
+        let s2 = p.sample(true);
+        assert!(s.gpu_mem_by_pid.is_none(), "read without being asked for");
+        assert!(s2.gpu_ded == 0 || s2.gpu_mem_by_pid.as_ref().is_some_and(|m| m.values().any(|&b| b > 0)), "{:?}", s2.gpu_mem_by_pid);
+        assert!(p.sample(false).gpu_mem_by_pid.is_none(), "still read after it was hidden");
         assert_eq!(s2.disks.len(), s.disks.len());
         assert!((0.0..=100.0).contains(&s2.disk_active));
         assert!(s2.disks.iter().all(|d| (0.0..=100.0).contains(&d.active) && d.queue_len >= 0.0 && d.split_io >= 0.0));

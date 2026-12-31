@@ -154,7 +154,7 @@ pub(super) fn for_theme(d: &Data, only: Option<PerfKind>, dark: bool) -> Vec<Per
             PerfKind::Gpu(i) => {
                 let g = &d.gpus[i];
                 let a = &g.adapter;
-                let vram = a.dedicated.max(g.reg.vram);
+                let vram = g.vram();
                 let shared_total = a.shared;
                 let temp = g.temp.map(|t| format!("{} °C", dec(t as f64, 0)));
                 let name = a.name.clone();

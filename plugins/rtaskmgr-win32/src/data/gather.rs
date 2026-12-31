@@ -19,6 +19,7 @@ pub struct Sources {
     /// Were `nets` read the last time?
     pub(super) nets_read: bool,
     pub(super) perf: Option<perf::Perf>,
+    pub(super) want_gpu_mem: bool,
     pub(super) prev: Instant,
     pub(super) cpu: CpuReader,
     pub(super) slow: Slow,
@@ -52,7 +53,7 @@ pub fn gather(src: &Mutex<Sources>) -> Gathered {
     // processes: what sysinfo does for new ones takes a while.
     let cpu = s.cpu.read(&usage);
     s.read_processes(usage);
-    let sample = s.perf.as_mut().map(|p| p.sample()).unwrap_or_default();
+    let sample = s.perf.as_mut().map(|p| p.sample(s.want_gpu_mem)).unwrap_or_default();
     s.read_nets(sample.net.is_none());
     let slow = s.slow.read(dt, &s.sys, &sample.disks);
     Gathered { dt, real, cpu, sample, slow }
@@ -99,6 +100,7 @@ impl Data {
         let mut src = self.src();
         src.slow.temps_of = of;
         src.slow.want_disk_temps = self.want_disk_temps;
+        src.want_gpu_mem = self.want_gpu_mem;
         drop(src);
         self.src.clone()
     }
