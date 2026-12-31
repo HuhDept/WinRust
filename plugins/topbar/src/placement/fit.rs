@@ -115,9 +115,9 @@ pub(crate) unsafe fn keep_maximized_clear_of_bar(w: HWND) {
         }
         Some(((w as isize, outer, visible, work), next))
     };
-    if let Some((attempt, [l, t, r, b])) = candidate() {
+    if let Some((attempt, next @ [l, t, r, b])) = candidate() {
         if LAST_FIT_ATTEMPT.replace(Some(attempt)) != Some(attempt) {
-            SetWindowPos(w, null_mut(), l, t, r - l, b - t, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+            SetWindowPos(w, null_mut(), l, t, r - l, b - t, gap::position_flags(attempt.1, next));
         }
     } else {
         LAST_FIT_ATTEMPT.set(None);

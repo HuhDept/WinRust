@@ -25,6 +25,13 @@ pub(super) fn fit_reserved_edges(
     trim_reserved_edges(outer, visible, screen, work)
 }
 
+/// Chromium's OnWindowPosChanging replaces a combined move and resize with its expected maximized
+/// bounds, even if the supplied origin is unchanged. Request only a resize for the bottom inset.
+pub(super) fn position_flags(outer: [i32; 4], next: [i32; 4]) -> u32 {
+    let flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
+    if next[..3] == outer[..3] && next[3] > outer[3] { flags | SWP_NOMOVE } else { flags }
+}
+
 #[cfg(test)]
 mod gap_tests {
     use super::*;
@@ -33,6 +40,15 @@ mod gap_tests {
     const WORK: [i32; 4] = [0, 0, 2560, 1516];
     const VISIBLE: [i32; 4] = [0, 0, 2560, 1515];
     const ELECTRON: u32 = 0x1507_0000;
+
+    #[test]
+    fn only_the_bottom_inset_requests_a_size_only_change() {
+        let base = SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
+        let next = fit_reserved_edges(WORK, VISIBLE, SCREEN, WORK, ELECTRON, || true);
+        assert_eq!(position_flags(WORK, next), base | SWP_NOMOVE);
+        assert_eq!(position_flags(SCREEN, WORK), base);
+        assert_eq!(position_flags(WORK, [0, 40, 2560, 1600]), base);
+    }
 
     #[test]
     fn maximized_electron_closes_only_the_measured_gap_once() {
