@@ -35,12 +35,13 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
             Some((note, pal().dim))
         } else if !NET_READY.get() {
             None
+        } else if matches!(state, Link::NoInternet(_)) {
+            Some((tr!("topbar.connected_no_internet").to_string(), WARN))
         } else if NO_ACCESS.get() && NETS.with_borrow(|n| !n.is_empty()) {
             Some((tr!("topbar.location_is_off_for_desktop_apps_in_wind").to_string(), pal().dim))
         } else {
             match state {
-                Link::Wifi(_) => None,
-                Link::NoInternet(_) => Some((tr!("topbar.connected_no_internet").to_string(), WARN)),
+                Link::Wifi(_) | Link::NoInternet(_) => None,
                 Link::Cable => Some((tr!("topbar.online_over_a_cable").into(), pal().dim)),
                 Link::Offline if on => Some((tr!("topbar.not_connected").into(), pal().dim)),
                 Link::Offline => Some((tr!("topbar.turned_off").into(), pal().dim)),

@@ -150,7 +150,7 @@ pub(in crate::fly) unsafe fn read_nets(scan: bool) -> NetworkSnapshot {
     });
     let several = lists.len() > 1;
     let mut nets = merge(lists.into_iter().map(|(g, o)| (if several { adapter_name(&g) } else { String::new() }, o)).collect());
-    nets.truncate(12);
+    nets.truncate(7);
     NetworkSnapshot { nets, denied, radio }
 }
 
