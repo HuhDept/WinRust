@@ -14,7 +14,7 @@ documented Win32 or WinRT calls only: no `reg.exe`, no shell, no strings run as 
 | `overview/` (`mod`, `layout`, `state`, `paint`) | the first view: cards with the most used controls, on live data read in a thread |
 | `sidebar.rs`, `chrome.rs` | the sidebar with its search and badges; the window's own caption buttons and scroll thumb |
 | `glass/` (`mod`, `back`), `fx.rs`, `frame.rs` | cards, sliders and switches, the backdrop behind them; animations and their pacing |
-| `draw/` (`mod`, `paint`, `ink`, `rows`, `values`, `popups`, `cache`, `video`) | colours (`theme`) and shapes, one frame, its texts, page rows, their cached values, bottom bar and open list, GDI caches |
+| `draw/` (`mod`, `paint`, `ink`, `rows`, `values`, `same`, `popups`, `cache`, `video`) | colours (`theme`) and shapes, one frame, its texts, page rows, their cached values, whether a refresh changes what is drawn, bottom bar and open list, GDI caches |
 | `bright.rs` | brightness of the selected display (its own panel, or DDC/CI for a monitor on a cable) |
 | `handlers.rs`, `input/` (`mod`, `nav`, `commands`) | window-procedure helpers; clicks, navigation, and command dispatch |
 | `labels/` (`mod`, `picker`), `pick_keys.rs`, `prompts.rs`, `fields.rs` | formatted values, `ms-settings:` routing, and dropdown picker; its keys; text prompt and Wi-Fi dialogs; the text fields' key handling |
@@ -36,7 +36,8 @@ documented Win32 or WinRT calls only: no `reg.exe`, no shell, no strings run as 
 
 A frame draws its shapes first and all its texts in one pass at the end (`Ink`): every Direct2D pass copies the whole window, so
 do not call `text()` per row. Values of the rows on screen are cached between frames; `stale()` drops them after every message
-that can change something. Painting never waits for the compositor (`frame.rs` paces it). Check that a frame of a new view stays
+that can change something. The 4 s refresh repaints only when `same.rs` finds a difference: a row that starts drawing something
+new must be compared there. Painting never waits for the compositor (`frame.rs` paces it). Check that a frame of a new view stays
 near 10 ms at 1515 x 1110.
 
 A page that has no own implementation opens Windows' Settings page (`common::settings`), which works only while Explorer is the shell.

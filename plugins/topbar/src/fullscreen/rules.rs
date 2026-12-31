@@ -1,5 +1,10 @@
 //! When a fullscreen window counts as left, with no Windows call.
 
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    WS_CAPTION, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP, WS_THICKFRAME,
+};
+
 const FRONT_STABLE_MS: u64 = 200;
 
 /// A full screen window that is minimized or hidden while another program's window holds the front has been left (Win key,
@@ -59,6 +64,45 @@ pub(crate) fn needs_fs_poll(autohide: bool, dock: bool, desk_hide: bool, fullscr
     autohide || dock || desk_hide || fullscreen || fs_off_pending
 }
 
+/// A borderless overlay without `WS_EX_APPWINDOW` is a screen-capture overlay rather than a fullscreen
+/// game or video: either a topmost tool/layered/DirectComposition (`WS_EX_NOREDIRECTIONBITMAP`) window
+/// (including Chromium/Electron overlays like QQ's), or a non-activatable tool backdrop (`WS_EX_TOOLWINDOW
+/// | WS_EX_NOACTIVATE`, which some capture tools show before promoting it to topmost).
+pub(super) fn is_capture_overlay(ex: u32) -> bool {
+    if ex & WS_EX_APPWINDOW != 0 {
+        return false;
+    }
+    (ex & WS_EX_TOPMOST != 0 && ex & (WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOREDIRECTIONBITMAP | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE) != 0)
+        || (ex & WS_EX_TOOLWINDOW != 0 && ex & WS_EX_NOACTIVATE != 0)
+}
+
+/// True when the foreground window is a screen-capture overlay rather than a fullscreen game or video.
+/// Matches known capture tools first (portable builds rename Sniplite, so it is matched by prefix) and
+/// generic capture overlay styles (`is_capture_overlay`). QQ (#2566) keeps its broader topmost rule,
+/// while WeChat 4.x (`Weixin.exe`) and 3.x (`WeChat.exe`) are limited to frameless topmost `WS_POPUP` overlays.
+pub(super) fn is_capture_window(file: &str, style: u32, ex: u32, has_owner: impl FnOnce() -> bool) -> bool {
+    let name = file.rsplit(['\\', '/']).next().unwrap_or(file);
+    const CAPTURE_EXES: [&str; 11] = [
+        "snippingtool.exe", "screenclippinghost.exe", "snipaste.exe", "pixpin.exe", "fscapture.exe",
+        "greenshot.exe", "sharex.exe", "screentogif.exe", "flameshot.exe", "winshuncapture.exe", "picpick.exe",
+    ];
+    let known = name.get(..8).is_some_and(|p| p.eq_ignore_ascii_case("sniplite"))
+        || CAPTURE_EXES.iter().any(|&c| name.eq_ignore_ascii_case(c));
+    if known || is_capture_overlay(ex) {
+        return true;
+    }
+    if ex & WS_EX_TOPMOST == 0 || ex & WS_EX_APPWINDOW != 0 {
+        return false;
+    }
+    if name.eq_ignore_ascii_case("qq.exe") {
+        return style & WS_CAPTION != WS_CAPTION || has_owner();
+    }
+    (name.eq_ignore_ascii_case("weixin.exe") || name.eq_ignore_ascii_case("wechat.exe"))
+        && style & WS_POPUP != 0
+        && style & WS_CAPTION != WS_CAPTION
+        && style & WS_THICKFRAME == 0
+}
+
 /// Start brings the bar over a fullscreen game, and a menu opened from that bar keeps it: Start closes as the menu takes its
 /// place, and hiding the bar then closed the menu at once, so a game could not be closed from its button. A menu on another
 /// monitor's bar does not bring the main bar over the game.
@@ -75,8 +119,14 @@ pub(crate) fn raise_bars_for(open: Option<crate::fly::Kind>, on_bar_monitor: boo
 
 #[cfg(test)]
 mod tests {
-    use super::{FgSample, cloaked_on_other_desktop, fg_needs_exclusive_sample, flyout_holds_bar, needs_fs_poll, raise_bars_for, shell_hook_checks_fullscreen, win_event_checks_fullscreen};
+    use super::{
+        FgSample, cloaked_on_other_desktop, fg_needs_exclusive_sample, flyout_holds_bar,
+        is_capture_window, needs_fs_poll, raise_bars_for, shell_hook_checks_fullscreen,
+        win_event_checks_fullscreen, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+        WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_THICKFRAME,
+    };
     use crate::fly::Kind;
+    use windows_sys::Win32::UI::WindowsAndMessaging::WS_EX_WINDOWEDGE;
 
     #[test]
     fn exclusive_sample_follows_foreground_style_rect_and_monitor_changes() {
@@ -143,5 +193,56 @@ mod tests {
         assert!(!win_event_checks_fullscreen(0x8017, 0, 0));
         assert!(!win_event_checks_fullscreen(0x8018, 100, 100));
         assert!(!win_event_checks_fullscreen(0x8003, 100, 100));
+    }
+
+    #[test]
+    fn capture_window_exempts_wechat_topmost_popup_overlays() {
+        let popup_overlay = 0x9600_0000;
+        let no_owner = || false;
+        assert!(is_capture_window("Weixin.exe", popup_overlay, WS_EX_TOPMOST, no_owner));
+        assert!(is_capture_window(r"C:\Program Files\Tencent\Weixin\Weixin.exe", popup_overlay, WS_EX_TOPMOST, no_owner));
+        assert!(is_capture_window("C:/Program Files/Tencent/Weixin/Weixin.exe", popup_overlay, WS_EX_TOPMOST, no_owner));
+        assert!(is_capture_window("WeChat.exe", WS_POPUP | 0x1000_0000, WS_EX_TOPMOST, no_owner));
+    }
+
+    #[test]
+    fn capture_window_rejects_non_overlay_wechat_and_games() {
+        let popup_overlay = 0x9600_0000;
+        let no_owner = || false;
+        assert!(!is_capture_window("WeChatAppEx.exe", popup_overlay, WS_EX_TOPMOST, no_owner));
+        assert!(!is_capture_window("Weixin.exe", 0x1600_0000, WS_EX_TOPMOST, no_owner));
+        assert!(!is_capture_window("Weixin.exe", popup_overlay | WS_THICKFRAME, WS_EX_TOPMOST, no_owner));
+        assert!(!is_capture_window("Weixin.exe", popup_overlay | WS_CAPTION, WS_EX_TOPMOST, || true));
+        assert!(!is_capture_window("WeChat.exe", popup_overlay | WS_CAPTION, WS_EX_TOPMOST, || true));
+        for exe in ["Weixin.exe", "WeChat.exe", "QQ.exe"] {
+            assert!(!is_capture_window(exe, popup_overlay, 0, no_owner), "{exe} ex=0");
+            assert!(!is_capture_window(exe, popup_overlay, WS_EX_WINDOWEDGE, no_owner), "{exe} windowedge");
+            assert!(!is_capture_window(exe, popup_overlay, WS_EX_TOPMOST | WS_EX_APPWINDOW, no_owner), "{exe} appwindow");
+        }
+        assert!(!is_capture_window("game.exe", popup_overlay, WS_EX_TOPMOST, no_owner));
+    }
+
+    #[test]
+    fn capture_window_keeps_qq_and_generic_capture_rules() {
+        let popup_overlay = 0x9600_0000;
+        let no_owner = || false;
+        assert!(is_capture_window("QQ.exe", popup_overlay | WS_CAPTION, WS_EX_TOPMOST, || true));
+        assert!(is_capture_window("QQ.exe", popup_overlay, WS_EX_TOPMOST, no_owner));
+        assert!(is_capture_window("QQ.exe", popup_overlay | WS_CAPTION, WS_EX_TOPMOST | WS_EX_LAYERED, no_owner));
+        assert!(is_capture_window("QQ.exe", popup_overlay | WS_CAPTION, WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP, no_owner));
+        assert!(is_capture_window("Weixin.exe", WS_CAPTION, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, no_owner));
+        assert!(is_capture_window("game.exe", WS_CAPTION, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, no_owner));
+        assert!(is_capture_window("SnippingTool.exe", popup_overlay, 0, no_owner));
+        assert!(is_capture_window("ScreenClippingHost.exe", popup_overlay, 0, no_owner));
+        assert!(is_capture_window("Sniplite-portable.exe", popup_overlay, 0, no_owner));
+        assert!(!is_capture_window(r"C:\Tools\截图工具.exe", popup_overlay, WS_EX_TOPMOST, no_owner));
+    }
+
+    #[test]
+    fn capture_window_queries_owner_lazily() {
+        let panic_owner = || -> bool { panic!("owner must not be queried") };
+        assert!(is_capture_window("Weixin.exe", 0x9600_0000, WS_EX_TOPMOST, panic_owner));
+        assert!(!is_capture_window("game.exe", 0x9600_0000, WS_EX_TOPMOST, panic_owner));
+        assert!(is_capture_window("QQ.exe", 0x9600_0000, WS_EX_TOPMOST, panic_owner));
     }
 }

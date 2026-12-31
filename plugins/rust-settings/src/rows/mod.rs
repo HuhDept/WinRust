@@ -5,6 +5,7 @@ use super::*;
 
 
 mod app_meta;
+mod bt_picker;
 mod devices;
 mod layout;
 mod pages;

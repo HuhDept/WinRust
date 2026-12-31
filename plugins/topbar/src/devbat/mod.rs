@@ -26,6 +26,7 @@ use windows_sys::{
 pub(crate) struct Dev {
     pub name: String,
     pub pct: u8,
+    pub charging: bool,
     pub glyph: &'static str, // Segoe Fluent Icons
 }
 
@@ -78,11 +79,8 @@ pub(crate) fn start() {
             let tick = *WAKE.0.lock().unwrap_or_else(|e| e.into_inner());
             if crate::opt(crate::Opt::NoDeviceBattery) == 0 {
                 let mut v = unsafe { bluetooth() };
-                let ds = v.iter().any(|d| d.name.contains("DualSense"));
-                for d in unsafe { hid_devices(ds) } {
-                    if !v.iter().any(|x| x.name == d.name) {
-                        v.push(d);
-                    }
+                for d in unsafe { hid_devices() } {
+                    add_hid(&mut v, d);
                 }
                 let mut d = DEVS.lock().unwrap_or_else(|e| e.into_inner());
                 if crate::opt(crate::Opt::NoDeviceBattery) == 0 {
@@ -101,6 +99,17 @@ pub(crate) fn start() {
     });
 }
 
+/// Windows may supply a Bluetooth percentage but only the controller report says whether it is charging.
+fn add_hid(devs: &mut Vec<Dev>, d: Dev) {
+    let same = |other: &Dev| other.name == d.name || (d.name.starts_with("DualSense")
+        && other.name.contains("DualSense") && other.name.contains("DualSense Edge") == (d.name == "DualSense Edge"));
+    if let Some(other) = devs.iter_mut().find(|other| same(other)) {
+        other.charging |= d.charging;
+    } else {
+        devs.push(d);
+    }
+}
+
 unsafe fn prop(set: HDEVINFO, info: &SP_DEVINFO_DATA, key: &DEVPROPKEY) -> Option<Vec<u8>> {
     let (mut ty, mut n, mut buf) = (0u32, 0u32, [0u8; 512]);
     let ok = unsafe { SetupDiGetDevicePropertyW(set, info, key, &mut ty, buf.as_mut_ptr(), buf.len() as u32, &mut n, 0) } != 0;
@@ -115,7 +124,7 @@ fn read_u64(b: Option<Vec<u8>>) -> u64 {
     b.and_then(|c| c.get(..8).map(|x| u64::from_le_bytes([x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7]]))).unwrap_or(0)
 }
 
-fn valid_container(b: Option<Vec<u8>>) -> Option<[u8; 16]> {
+pub(super) fn valid_container(b: Option<Vec<u8>>) -> Option<[u8; 16]> {
     let raw = b?;
     let arr: [u8; 16] = raw.get(..16)?.try_into().ok()?;
     (arr != [0; 16] && arr != LOCAL_CONTAINER).then_some(arr)
@@ -210,7 +219,7 @@ fn resolve_bt_nodes(nodes: &[BtNode]) -> Vec<Dev> {
         } else {
             group.iter().map(|n| n.cod).find(|&c| c != 0).unwrap_or(0)
         };
-        out.push(Dev { glyph: glyph(cod, &name), name, pct });
+        out.push(Dev { glyph: glyph(cod, &name), name, pct, charging: false });
     }
     out
 }
@@ -286,8 +295,8 @@ mod tests {
         ];
         let devs = resolve_bt_nodes(&nodes);
         assert_eq!(devs, vec![
-            Dev { name: "LE-Will's Beats".into(), pct: 10, glyph: "\u{E7F6}" },
-            Dev { name: "MX Master 3S".into(), pct: 85, glyph: "\u{E962}" },
+            Dev { name: "LE-Will's Beats".into(), pct: 10, charging: false, glyph: "\u{E7F6}" },
+            Dev { name: "MX Master 3S".into(), pct: 85, charging: false, glyph: "\u{E962}" },
         ]);
     }
 
@@ -303,14 +312,32 @@ mod tests {
         let mut bt = [0u8; 78];
         bt[0] = 0x31;
         bt[54] = 0x07; // discharging, level 7
-        assert_eq!(battery_of_report(&bt), Some(75));
+        assert_eq!(battery_of_report(&bt), Some((75, false)));
+        bt[54] = 0x17;
+        assert_eq!(battery_of_report(&bt), Some((75, true)));
         bt[54] = 0x2a; // full
-        assert_eq!(battery_of_report(&bt), Some(100));
+        assert_eq!(battery_of_report(&bt), Some((100, false)));
         let mut usb = [0u8; 64];
         usb[0] = 0x01;
-        usb[53] = 0x1a; // charging, level 10
-        assert_eq!(battery_of_report(&usb), Some(100));
+        usb[53] = 0x10; // the same low reading, with and without a charge in progress
+        assert_eq!(battery_of_report(&usb), Some((5, true)));
+        usb[53] = 0;
+        assert_eq!(battery_of_report(&usb), Some((5, false)));
+        usb[53] = 0x1a;
+        assert_eq!(battery_of_report(&usb), Some((100, true)));
         assert_eq!(battery_of_report(&[0x01; 10]), None); // Bluetooth's short report has no battery
+        let mut padded = [0; 78];
+        padded[0] = 0x01;
+        assert_eq!(battery_of_report(&padded), None, "padded Bluetooth input must not show a false 5%");
+    }
+
+    #[test]
+    fn bluetooth_percentage_keeps_the_matching_controllers_charge_state() {
+        let pad = |name: &str, pct, charging| Dev { name: name.into(), pct, charging, glyph: "\u{E7FC}" };
+        let mut devs = vec![pad("DualSense Wireless Controller", 8, false)];
+        add_hid(&mut devs, pad("DualSense Edge", 65, false));
+        add_hid(&mut devs, pad("DualSense", 5, true));
+        assert_eq!(devs, [pad("DualSense Wireless Controller", 8, true), pad("DualSense Edge", 65, false)]);
     }
 
     #[test]
@@ -340,7 +367,7 @@ mod tests {
         let prev_devs = DEVS.lock().unwrap().clone();
         let _guard = Guard { prev_opt, prev_devs };
 
-        let sample = vec![Dev { name: "MX Master 3S".into(), pct: 80, glyph: "\u{E962}" }];
+        let sample = vec![Dev { name: "MX Master 3S".into(), pct: 80, charging: false, glyph: "\u{E962}" }];
         *DEVS.lock().unwrap() = sample.clone();
 
         slot.store(0, Relaxed);

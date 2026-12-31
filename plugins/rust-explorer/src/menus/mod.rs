@@ -24,9 +24,9 @@ pub(super) fn zip_menu(h: HWND, paths: &[PathBuf], at: Option<POINT>) {
     let id = unsafe {
         let m = CreatePopupMenu();
         let items = [
-            (1usize, "\u{E8E5}", t!("Открыть", "Open", ja: "開く", pt: "Abrir", zh: "打开", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기", uk: "Відкрити", ar: "فتح", pl: "Otwórz")),
-            (2, "\u{E8C8}", t!("Копировать", "Copy", ja: "コピー", pt: "Copiar", zh: "复制", es: "Copiar", de: "Kopieren", fr: "Copier", tr: "Kopyala", tw: "複製", uk: "Копіювати", ar: "نسخ", pl: "Kopiuj", ko: "복사")),
-            (3, "\u{E896}", t!("Извлечь сюда", "Extract here", ja: "ここに展開", pt: "Extrair aqui", zh: "解压到此处", es: "Extraer aquí", de: "Hier entpacken", fr: "Extraire ici", tr: "Buraya çıkar", tw: "解壓縮至此處", uk: "Розпакувати сюди", ar: "استخراج هنا", pl: "Wyodrębnij tutaj", ko: "여기에 압축 풀기")),
+            (1usize, "\u{E8E5}", tr!("rust_explorer.open_2")),
+            (2, "\u{E8C8}", tr!("rust_explorer.copy_3")),
+            (3, "\u{E896}", tr!("rust_explorer.extract_here")),
         ];
         for (i, glyph, label) in items { menu::item(m, i, glyph, label, false); }
         menu::track_at(h, m, at)
@@ -66,26 +66,26 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], shor
             let (run, edit) = script_verbs(p);
             let run = run || link_tgt.as_deref().is_some_and(|t| t.is_file() && script_verbs(t).0);
             if run && p.is_file() {
-                add(MENU_RUNAS, "\u{E7EF}", t!("Запуск от имени администратора", "Run as administrator", ar: "تشغيل كمسؤول", ja: "管理者として実行", pt: "Executar como administrador", zh: "以管理员身份运行", es: "Ejecutar como administrador", de: "Als Administrator ausführen", fr: "Exécuter en tant qu’administrateur", tr: "Yönetici olarak çalıştır", tw: "以系統管理員身分執行", ko: "관리자 권한으로 실행", uk: "Запуск від імені адміністратора", pl: "Uruchom jako administrator"));
+                add(MENU_RUNAS, "\u{E7EF}", tr!("rust_explorer.run_as_administrator"));
             }
             if edit && p.is_file() {
-                add(MENU_EDIT, "\u{E70F}", t!("Изменить", "Edit", ar: "تحرير", ja: "編集", pt: "Editar", zh: "编辑", es: "Editar", de: "Bearbeiten", fr: "Modifier", tr: "Düzenle", tw: "編輯", ko: "편집", uk: "Змінити", pl: "Edytuj"));
+                add(MENU_EDIT, "\u{E70F}", tr!("rust_explorer.edit_2"));
             }
             if p.is_file() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("ps1")) {
-                add(MENU_PS_RUN, "\u{E756}", t!("Выполнить с помощью PowerShell", "Run with PowerShell", ar: "تشغيل باستخدام PowerShell", ja: "PowerShell で実行", pt: "Executar com o PowerShell", zh: "使用 PowerShell 运行", cs: "Spustit pomocí PowerShellu", es: "Ejecutar con PowerShell", de: "Mit PowerShell ausführen", fr: "Exécuter avec PowerShell", tr: "PowerShell ile çalıştır", tw: "用 PowerShell 執行", ko: "PowerShell에서 실행", uk: "Запустити з PowerShell", pl: "Uruchom w programie PowerShell"));
+                add(MENU_PS_RUN, "\u{E756}", tr!("rust_explorer.run_with_powershell"));
             }
         }
         reuse(MENU_OPEN_TAB, "\u{E8A7}");
         if single && paths[0].is_file() {
-            add(MENU_OPEN_WITH, "\u{E7AC}", t!("Открыть с помощью…", "Open with…", ar: "فتح باستخدام…", pt: "Abrir com…", zh: "打开方式…", es: "Abrir con…", de: "Öffnen mit…", fr: "Ouvrir avec…", tw: "開啟檔案…", uk: "Відкрити за допомогою…", pl: "Otwórz za pomocą…", ko: "연결 프로그램…"));
+            add(MENU_OPEN_WITH, "\u{E7AC}", tr!("rust_explorer.open_with"));
         }
         reuse(MENU_WALLPAPER, "\u{E7F4}");
         for i in 0..WALLPAPER_SCREENS as u32 { reuse(MENU_WALLPAPER_SCREEN + i, "\u{E7F4}"); }
         reuse(MENU_LOCATION, "\u{E838}");
         reuse(MENU_LOCATION_WIN, "\u{E8A7}");
         menu::sep(m);
-        add(MENU_CUT, "\u{E8C6}", t!("Вырезать", "Cut", ar: "قص", ja: "切り取り", pt: "Recortar", zh: "剪切", es: "Cortar", de: "Ausschneiden", fr: "Couper", tw: "剪下", uk: "Вирізати", pl: "Wytnij", ko: "잘라내기"));
-        add(MENU_COPY, "\u{E8C8}", t!("Копировать", "Copy", ar: "نسخ", ja: "コピー", pt: "Copiar", zh: "复制", es: "Copiar", de: "Kopieren", fr: "Copier", tr: "Kopyala", tw: "複製", uk: "Копіювати", pl: "Kopiuj", ko: "복사"));
+        add(MENU_CUT, "\u{E8C6}", tr!("rust_explorer.cut"));
+        add(MENU_COPY, "\u{E8C8}", tr!("rust_explorer.copy_3"));
         add(MENU_COPY_PATH, "\u{E71B}", copy_path_label());
         let share_entries = share::append_submenu(m, paths);
         let goto_entries = goto::append_submenu(m, paths, None);
@@ -113,10 +113,10 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], shor
     }
 }
 
-pub(super) fn rename_label() -> &'static str { t!("Переименовать", "Rename", ar: "إعادة تسمية", ja: "名前の変更", pt: "Renomear", zh: "重命名", es: "Cambiar nombre", de: "Umbenennen", fr: "Renommer", tr: "Yeniden adlandır", tw: "重新命名", ko: "이름 바꾸기", uk: "Перейменувати", pl: "Zmień nazwę") }
+pub(super) fn rename_label() -> &'static str { tr!("rust_explorer.rename") }
 
 /// Windows 10's Delete row: the Chinese menus show its key as "(D)"; pressing D while the menu is open deletes.
-pub(super) fn delete_label() -> &'static str { t!("Удалить", "Delete", ar: "حذف", ja: "削除", pt: "Excluir", zh: "删除(D)", es: "Eliminar", de: "Löschen", fr: "Supprimer", tr: "Sil", tw: "刪除(D)", uk: "Видалити", pl: "Usuń", ko: "삭제") }
+pub(super) fn delete_label() -> &'static str { tr!("rust_explorer.delete") }
 
 /// WinRust's own Start pins cover shortcut and program entries; the bar reloads its list when Start opens.
 fn is_start_pin_candidate(path: &Path) -> bool {
@@ -125,15 +125,15 @@ fn is_start_pin_candidate(path: &Path) -> bool {
 
 fn start_pin_label(path: &Path) -> &'static str {
     if start_pins::is_pinned(path) {
-        t!("Открепить от меню «Пуск»", "Unpin from Start", ar: "إلغاء التثبيت من قائمة ابدأ", ja: "スタートからピン留めを解除", pt: "Desafixar do Iniciar", zh: "从开始菜单取消固定", es: "Desanclar de Inicio", de: "Vom Start lösen", fr: "Désépingler de Démarrer", tr: "Başlat'tan kaldır", tw: "從開始選單取消釘選", uk: "Відкріпити від «Пуску»", pl: "Odepnij od Start", ko: "시작 메뉴에서 고정 해제")
+        tr!("rust_explorer.unpin_from_start")
     } else {
-        t!("Закрепить в меню «Пуск»", "Pin to Start", ar: "التثبيت في قائمة ابدأ", ja: "スタートにピン留め", pt: "Fixar no Iniciar", zh: "固定到开始菜单", es: "Anclar a Inicio", de: "An Start anheften", fr: "Épingler à Démarrer", tr: "Başlat'a sabitle", tw: "釘選到開始選單", uk: "Закріпити в «Пуску»", pl: "Przypnij do Start", ko: "시작 메뉴에 고정")
+        tr!("rust_explorer.pin_to_start")
     }
 }
 
 /// The switch in the folder menu and in the desktop's View menu (#1425).
 pub(super) fn full_menu_label() -> &'static str {
-    t!("Полное меню Windows по правому щелчку", "Show the full Windows menu on right-click", ar: "إظهار قائمة Windows الكاملة عند النقر بزر الماوس الأيمن", ja: "右クリックで Windows の完全なメニューを表示", pt: "Mostrar o menu completo do Windows ao clicar com o botão direito", zh: "右键单击时显示完整的 Windows 菜单", es: "Mostrar el menú completo de Windows al hacer clic derecho", de: "Beim Rechtsklick das vollständige Windows-Menü anzeigen", fr: "Afficher le menu Windows complet au clic droit", tr: "Sağ tıklamada tam Windows menüsünü göster", tw: "按一下滑鼠右鍵時顯示完整的 Windows 功能表", ko: "마우스 오른쪽 단추를 클릭하면 전체 Windows 메뉴 표시", uk: "Повне меню Windows за правим клацанням", pl: "Pokazuj pełne menu Windows po kliknięciu prawym przyciskiem")
+    tr!("rust_explorer.show_the_full_windows_menu_on_right_clic")
 }
 
 /// (offers "Run as administrator", offers "Edit"), by extension: the types Windows registers those verbs for.
@@ -153,6 +153,94 @@ fn run_verb(h: HWND, path: &Path, verb: &str) {
     sei.lpVerb = v.as_ptr(); sei.lpFile = f.as_ptr(); sei.nShow = SW_SHOWNORMAL;
     sei.lpDirectory = dir.as_ref().map_or(ptr::null(), |d| d.as_ptr());
     unsafe { ShellExecuteExW(&mut sei) }; // failures and a refused UAC prompt are reported by the Shell itself
+}
+
+/// "Run with PowerShell": Windows 11 registers the verb as "Windows.PowerShell.Run", Windows 10 as the .ps1
+/// ProgID's shell key "0" — there the Windows 11 name has no registration and the Shell reports a
+/// file-association error (#4809).
+fn run_ps(h: HWND, path: &Path) {
+    let verb = ps_run_verb(verb_probed(path, "Windows.PowerShell.Run"), verb_probed(path, "0"));
+    run_verb(h, path, verb);
+}
+
+/// Whether the Shell's association data for a file type answers for a verb: found, confirmed absent, or not answerable.
+enum VerbProbe { Found, Missing, Unreadable }
+
+/// Asks the Shell, by the selected file's leading-dot extension (the documented form, as rust-settings resolves
+/// defaults), what a verb would run — the effective ProgID included, so a re-associated file type answers with its
+/// current verbs (#4809). Sized in two calls like default_apps' `resolved_exe`.
+fn verb_probed(path: &Path, verb: &str) -> VerbProbe {
+    let (ext, v) = (w(&format!(".{}", path.extension().map(|e| e.to_string_lossy()).unwrap_or_default())), w(verb));
+    let mut len = 0u32;
+    let hr = unsafe { AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_COMMAND, ext.as_ptr(), v.as_ptr(), ptr::null_mut(), &mut len) };
+    if hr != 0 && hr != 1 { return classified(hr, None); }
+    if !sized(len) { return VerbProbe::Unreadable; }
+    let mut buf = vec![0u16; len as usize];
+    let hr = unsafe { AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_COMMAND, ext.as_ptr(), v.as_ptr(), buf.as_mut_ptr(), &mut len) };
+    let command = String::from_utf16_lossy(&buf[..buf.iter().position(|&c| c == 0).unwrap_or(buf.len())]);
+    classified(hr, Some(command.as_str()))
+}
+
+/// The command length the Shell sized, within the cap default_apps reads with: none or oversized is no answer.
+fn sized(len: u32) -> bool { matches!(len, 1..=4096) }
+
+/// A verb is registered only when the Shell read a non-empty command for it; the two not-found codes confirm the
+/// verb is not registered; anything else — an empty command, a failed read — is no answer to switch verbs on.
+fn classified(hr: i32, command: Option<&str>) -> VerbProbe {
+    if hr == 0 && command.is_some_and(|c| !c.is_empty()) { return VerbProbe::Found }
+    if confirmed_absent(hr) { return VerbProbe::Missing }
+    VerbProbe::Unreadable
+}
+
+/// The two codes the Shell answers with when a file type has no such verb.
+fn confirmed_absent(hr: i32) -> bool {
+    hr == (0x8007_0000 | ERROR_NO_ASSOCIATION) as i32 || hr == (0x8007_0000 | ERROR_FILE_NOT_FOUND) as i32
+}
+
+/// The verb to pass to ShellExecute: only a "0" the file's own association confirms switches away from
+/// "Windows.PowerShell.Run", the verb this menu always used; an unreadable answer is no proof of absence.
+fn ps_run_verb(ps_run: VerbProbe, zero: VerbProbe) -> &'static str {
+    if matches!((ps_run, zero), (VerbProbe::Missing, VerbProbe::Found)) { "0" } else { "Windows.PowerShell.Run" }
+}
+
+#[cfg(test)]
+#[test]
+fn the_ps_run_verb_switches_only_on_a_confirmed_registration() {
+    use VerbProbe::{Found, Missing, Unreadable};
+    assert_eq!(ps_run_verb(Found, Found), "Windows.PowerShell.Run");
+    assert_eq!(ps_run_verb(Found, Missing), "Windows.PowerShell.Run"); // a customized ProgID with the verb: keep it
+    assert_eq!(ps_run_verb(Found, Unreadable), "Windows.PowerShell.Run");
+    assert_eq!(ps_run_verb(Missing, Found), "0"); // Windows 10: the ProgID's shell key "0"
+    assert_eq!(ps_run_verb(Missing, Missing), "Windows.PowerShell.Run"); // neither confirmed: keep the old verb
+    assert_eq!(ps_run_verb(Missing, Unreadable), "Windows.PowerShell.Run");
+    assert_eq!(ps_run_verb(Unreadable, Found), "Windows.PowerShell.Run"); // unreadable is not absence
+    assert_eq!(ps_run_verb(Unreadable, Missing), "Windows.PowerShell.Run");
+    assert_eq!(ps_run_verb(Unreadable, Unreadable), "Windows.PowerShell.Run");
+}
+
+#[cfg(test)]
+#[test]
+fn classification_follows_the_shells_answer() {
+    use VerbProbe::{Found, Missing, Unreadable};
+    let (no_assoc, not_found) = ((0x8007_0000 | ERROR_NO_ASSOCIATION) as i32, (0x8007_0000 | ERROR_FILE_NOT_FOUND) as i32);
+    assert!(matches!(classified(no_assoc, None), Missing)); // the sizing call already knows the verb is not registered
+    assert!(matches!(classified(not_found, None), Missing));
+    assert!(matches!(classified(0, Some(r"powershell.exe -file %1")), Found));
+    assert!(matches!(classified(0, Some("")), Unreadable)); // an empty command is no registration
+    assert!(matches!(classified(1, Some("sized but the read failed")), Unreadable)); // S_FALSE from the read call
+    assert!(matches!(classified((0x8007_0000 | ERROR_INSUFFICIENT_BUFFER) as i32, Some("")), Unreadable));
+    assert!(matches!(classified(E_FAIL, None), Unreadable));
+    assert!(sized(1) && sized(4096) && !sized(0) && !sized(4097));
+}
+
+#[cfg(test)]
+#[test]
+fn the_shell_answers_for_the_effective_association() {
+    sh::init();
+    // a verb no file type registers probes as absent
+    assert!(matches!(verb_probed(Path::new("x.ps1"), "WinRust.NoSuchVerb4809"), VerbProbe::Missing));
+    // the Shell's own way to run a program: a positive control no app choice removes
+    assert!(matches!(verb_probed(Path::new("x.exe"), "open"), VerbProbe::Found));
 }
 
 /// The folder `item` is worked on in. A search hit lies anywhere, not in `dir`, the folder the search started from. Elsewhere it
@@ -181,7 +269,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
     let screens = match paths { [p] if is_wallpaper_image(p) => screen_wallpaper_items(), _ => Vec::new() };
     let mut extra = vec![
         (MENU_CMD, cmd_label()),
-        (MENU_ZIP, t!("Сжать в ZIP", "Compress to ZIP", ar: "ضغط إلى ZIP", ja: "ZIP に圧縮", pt: "Compactar em ZIP", zh: "压缩为 ZIP", es: "Comprimir en ZIP", de: "In ZIP-Datei komprimieren", fr: "Compresser en ZIP", tr: "ZIP olarak sıkıştır", tw: "壓縮為 ZIP", uk: "Стиснути в ZIP", pl: "Kompresuj do ZIP", ko: "ZIP 파일로 압축")),
+        (MENU_ZIP, tr!("rust_explorer.compress_to_zip")),
     ];
     if can_make_shortcuts(paths, dir) { extra.insert(0, (MENU_SHORTCUT_DESKTOP, send_to_desktop_label())); }
     if !desk() && matches!(paths, [p] if p.is_dir()) { extra.insert(0, (MENU_OPEN_TAB, open_tab_label())); }
@@ -203,12 +291,12 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         extra.retain(|(id, _)| *id != MENU_CMD);
     }
     if paths.iter().all(|p| p.is_file() && jobs::is_archive(p)) {
-        extra.insert(0, (MENU_EXTRACT, t!("Извлечь сюда", "Extract here", ar: "استخراج هنا", ja: "ここに展開", pt: "Extrair aqui", zh: "解压到此处", es: "Extraer aquí", de: "Hier entpacken", fr: "Extraire ici", tr: "Buraya çıkar", tw: "解壓縮至此處", uk: "Розпакувати сюди", pl: "Wyodrębnij tutaj", ko: "여기에 압축 풀기")));
+        extra.insert(0, (MENU_EXTRACT, tr!("rust_explorer.extract_here")));
     }
     // the shell menu has no Rename here (it needs the shell's own folder view to answer it): the same command as F2
     if !paths.is_empty() { extra.push((MENU_RENAME, rename_label())); }
     // the shell's "Set as desktop background" needs Explorer's own verb handler (#571)
-    if let [p] = paths { if is_wallpaper_image(p) { extra.push((MENU_WALLPAPER, t!("Сделать фоновым изображением рабочего стола", "Set as desktop background", ja: "デスクトップの背景に設定", pt: "Definir como plano de fundo da área de trabalho", zh: "设置为桌面背景", es: "Establecer como fondo de escritorio", de: "Als Desktophintergrund festlegen", fr: "Choisir comme arrière-plan du Bureau", tr: "Masaüstü arka planı olarak ayarla", tw: "設定為桌面背景", uk: "Зробити фоновим зображенням робочого стола", ar: "تعيين كخلفية لسطح المكتب", pl: "Ustaw jako tło pulpitu", ko: "바탕 화면 배경으로 설정"))); } }
+    if let [p] = paths { if is_wallpaper_image(p) { extra.push((MENU_WALLPAPER, tr!("rust_explorer.set_as_desktop_background"))); } }
     extra.extend(screens.iter().map(|(id, label)| (*id, label.as_str())));
     let pin = match paths { [path] => ui::pin_action(path), _ => None };
     if let Some(action) = pin { extra.push((MENU_PIN, action.label())); }
@@ -250,11 +338,11 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         Ok(sh::MenuChoice::Custom(MENU_OPEN_WITH)) => openwith::open_with(h, &paths[0]),
         Ok(sh::MenuChoice::Custom(MENU_RUNAS)) => crate::actions::run_admin(h, &paths[0], None),
         Ok(sh::MenuChoice::Custom(MENU_EDIT)) => run_verb(h, &paths[0], "edit"),
-        Ok(sh::MenuChoice::Custom(MENU_PS_RUN)) => run_verb(h, &paths[0], "Windows.PowerShell.Run"),
+        Ok(sh::MenuChoice::Custom(MENU_PS_RUN)) => run_ps(h, &paths[0]),
         Ok(sh::MenuChoice::Custom(id @ (MENU_CUT | MENU_COPY))) => if let Err(e) = sh::clip_set(h, paths, id == MENU_CUT) { warn(h, &e.message()) },
         Ok(sh::MenuChoice::Custom(MENU_COPY_PATH)) => if let Err(e) = sh::clip_text(h, &path_text(paths)) { warn(h, &e.message()) },
         Ok(sh::MenuChoice::Custom(MENU_DELETE)) | Ok(sh::MenuChoice::Delete) => {
-            if unsafe { GetKeyState(0x10) } < 0 { delete_permanently(h, paths); } else { delete_in_background(h, paths); }
+            if unsafe { GetKeyState(0x10) } < 0 { delete_permanently(h, paths, true); } else { delete_key(h, paths); }
         }
         Ok(sh::MenuChoice::Paste) => {
             let target = match sh::paste_target(dir, paths) { Ok(p) => p, Err(e) => return warn(h, &e.message()) };

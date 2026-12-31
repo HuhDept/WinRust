@@ -7,7 +7,7 @@ mod look;
 mod notify;
 
 use super::*;
-pub(super) use keys::{allow_close_tab_globally, allow_fullscreen_key, handle_list_key};
+pub(super) use keys::{allow_close_tab_globally, allow_fullscreen_key, handle_list_key, swallow_new_window_repeat};
 pub(crate) use look::{look, look_at_row, look_soon, retry_look};
 pub(super) use look::ask_picture;
 pub(super) use notify::{keyboard_menu, on_notify, under_selected};
@@ -17,12 +17,13 @@ thread_local! { static TYPED: std::cell::Cell<Option<std::time::Instant>> = cons
 thread_local! { static RETRY: std::cell::RefCell<Option<(usize, String, String)>> = const { std::cell::RefCell::new(None) }; } // a rename refused for bad characters: (row, name it was for, typed text) to reopen the editor on (#683)
 
 pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
-        ui::set_dpi(GetDpiForWindow(h));
+        ui::set_dpi(ui::window_dpi(desk(), GetDpiForWindow(h), ui::dpi_default()));
         let inst = GetModuleHandleW(ptr::null());
         labels::reload(); desk_arrow::allow_broadcast(h); // before the pane and the tabs are painted
         // desktop mode has no tab bar / address bar: the null handles are harmless to every SendMessage below
         let (mut tab, mut edit) = (0 as HWND, 0 as HWND);
         if !desk() {
+            text_size::reload();
             ui::dark_title(h);
             // the chrome (tabs, toolbar, address pill) is one painted window; the address box is a real edit inside its pill
             tab = CreateWindowExW(0, w("RxChrome").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN, 0, 0, 0, 0, h, 0 as _, inst, ptr::null());
@@ -44,6 +45,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             desktop::shadow::init();
             // transparent background (the desktop paints it) and optional shadowed labels (ListviewShadow)
             put(list, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_TRANSPARENTBKGND as usize, LVS_EX_TRANSPARENTBKGND as isize);
+            if single_click() { put(list, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_ONECLICKACTIVATE as usize, LVS_EX_ONECLICKACTIVATE as isize); }
             desktop::shadow::apply_desktop_shadow_style(list);
             for msg in [LVM_SETBKCOLOR, LVM_SETTEXTBKCOLOR] { put(list, msg, 0, CLR_NONE); }
             put(list, LVM_SETTEXTCOLOR, 0, 0x00FF_FFFF);
@@ -71,10 +73,10 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             load_show_hidden();
             ST.with_borrow_mut(|st| { st.himl = himl; st.thumbs = thumbs; });
             // the same columns, in the same order, as Explorer's details view
-            col(list, 0, t!("Имя", "Name", ar: "الاسم", ja: "名前", pt: "Nome", zh: "名称", es: "Nombre", fr: "Nom", tr: "Ad", tw: "名稱", ko: "이름", uk: "Ім'я", de: "Name", pl: "Nazwa"), ui::sc(360));
-            col(list, 1, t!("Дата изменения", "Date modified", ar: "تاريخ التعديل", ja: "更新日時", pt: "Data de modificação", zh: "修改日期", es: "Fecha de modificación", de: "Änderungsdatum", fr: "Date de modification", tr: "Değiştirilme tarihi", tw: "修改日期", uk: "Дата змінення", pl: "Data modyfikacji", ko: "수정한 날짜"), ui::sc(160));
-            col(list, 2, t!("Тип", "Type", ar: "النوع", ja: "種類", pt: "Tipo", zh: "类型", es: "Tipo", de: "Typ", tr: "Tür", tw: "類型", ko: "유형", uk: "Тип", pl: "Typ"), ui::sc(140));
-            col(list, 3, t!("Размер", "Size", ar: "الحجم", ja: "サイズ", pt: "Tamanho", zh: "大小", es: "Tamaño", de: "Größe", fr: "Taille", tr: "Boyut", tw: "大小", ko: "크기", uk: "Розмір", pl: "Rozmiar"), ui::sc(96));
+            col(list, 0, tr!("rust_explorer.name_3"), ui::sc(360));
+            col(list, 1, tr!("rust_explorer.date_modified_4"), ui::sc(160));
+            col(list, 2, tr!("rust_explorer.type_3"), ui::sc(140));
+            col(list, 3, tr!("rust_explorer.size_3"), ui::sc(96));
             col(list, 4, crate::availability::label(), ui::sc(160));
             ui::style_browser_list(list, edit);
             if single_click() { put(list, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_ONECLICKACTIVATE as usize, LVS_EX_ONECLICKACTIVATE as isize); }
@@ -134,7 +136,7 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     10 | 11 if !paths.is_empty() => copy_paths(h, &paths, wp == 10),
                     12 if !no_folder(&dir) => paste_here(h, &dir),
                     13 if can_rename(&dir) => batch_rename::start(h),
-                    14 if !paths.is_empty() && !in_zip() => if lp != 0 { delete_permanently(h, &paths); } else { delete_in_background(h, &paths); }
+                    14 if !paths.is_empty() && !in_zip() => if lp != 0 { delete_permanently(h, &paths, true); } else { delete_key(h, &paths); }
                     _ => {}
                 }
             }
@@ -183,7 +185,7 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
         0
 }
 
-pub(super) fn bad_name_text() -> &'static str { t!("Имя файла не может содержать ни один из следующих символов:\n\\ / : * ? \" < > |", "A file name can't contain any of the following characters:\n\\ / : * ? \" < > |", ar: "لا يمكن أن يحتوي اسم ملف على أي من الأحرف التالية:\n\\ / : * ؟ \" < > |", ja: "ファイル名に次の文字を含めることはできません:\n\\ / : * ? \" < > |", pt: "Um nome de arquivo não pode conter nenhum dos seguintes caracteres:\n\\ / : * ? \" < > |", zh: "文件名不能包含以下任何字符:\n\\ / : * ? \" < > |", es: "Un nombre de archivo no puede contener ninguno de los siguientes caracteres:\n\\ / : * ? \" < > |", de: "Ein Dateiname darf keines der folgenden Zeichen enthalten:\n\\ / : * ? \" < > |", fr: "Un nom de fichier ne peut contenir aucun des caractères suivants :\n\\ / : * ? \" < > |", tr: "Dosya adı aşağıdaki karakterlerden hiçbirini içeremez:\n\\ / : * ? \" < > |", tw: "檔案名稱不能包含以下任何字元:\n\\ / : * ? \" < > |", uk: "Ім'я файлу не може містити жодного з таких символів:\n\\ / : * ? \" < > |", pl: "Nazwa pliku nie może zawierać żadnego z następujących znaków:\n\\ / : * ? \" < > |", ko: "파일 이름에는 다음 문자를 사용할 수 없습니다:\n\\ / : * ? \" < > |") }
+pub(super) fn bad_name_text() -> &'static str { tr!("rust_explorer.a_file_name_can_t_contain_any_of_the_fol") }
 
 /// A rename typed with bad characters was refused: say why (as Explorer does), then reopen the editor on the same row;
 /// LVN_BEGINLABELEDIT puts the typed text back and selects it (#683).
@@ -231,7 +233,8 @@ pub(super) unsafe fn show_renamed((i, name): (usize, String)) {
     let (list, grouped) = ST.with_borrow(|st| (st.list, st.grouped_icons));
     if !ST.with_borrow(|st| st.rows.get(i).is_some_and(|r| r.name == name)) { return; }
     if grouped {
-        let name = shown_name(&name, false);
+        let is_dir = ST.with_borrow(|st| st.rows.get(i).is_some_and(|r| r.dir));
+        let name = shown_name(&name, false, is_dir);
         let mut text = w(&name);
         icon_group_label(i, name);
         let mut it: LVITEMW = std::mem::zeroed();
@@ -267,7 +270,7 @@ mod tests {
     #[test]
     fn a_rename_lands_on_its_own_row_when_the_rows_moved_meanwhile() {
         let dir = Path::new(r"C:\folder");
-        let row = |name: &str| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: 0 };
+        let row = |name: &str| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: 0 };
         ST.with_borrow_mut(|st| { st.dir = dir.into(); st.rows = ["b.txt", "c.txt"].map(row).into(); }); // a.txt above them was deleted while the question was open
         let names = || ST.with_borrow(|st| st.rows.iter().map(|r| r.name.clone()).collect::<Vec<_>>());
         unsafe { renamed(ptr::null_mut(), "b.txt", &dir.join("b.txt"), "c (2).txt", dir, false) };

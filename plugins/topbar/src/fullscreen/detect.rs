@@ -1,5 +1,7 @@
 use super::*;
-use super::rules::{back_to_own_window, cloaked_on_other_desktop, left_for_real};
+use super::rules::{back_to_own_window, cloaked_on_other_desktop, is_capture_window, left_for_real};
+#[cfg(test)]
+use super::rules::is_capture_overlay;
 use windows_sys::Win32::Graphics::Dwm::DWMWA_CLOAKED;
 
 unsafe fn dwm_cloaked(w: HWND) -> u32 {
@@ -126,18 +128,6 @@ pub(crate) unsafe fn fullscreen_monitors(bar: HWND) -> Vec<[i32; 4]> {
     found
 }
 
-/// A borderless overlay without `WS_EX_APPWINDOW` is a screen-capture overlay rather than a fullscreen
-/// game or video: either a topmost tool/layered/DirectComposition (`WS_EX_NOREDIRECTIONBITMAP`) window
-/// (including Chromium/Electron overlays like QQ's), or a non-activatable tool backdrop (`WS_EX_TOOLWINDOW
-/// | WS_EX_NOACTIVATE`, which some capture tools show before promoting it to topmost).
-fn is_capture_overlay(ex: u32) -> bool {
-    if ex & WS_EX_APPWINDOW != 0 {
-        return false;
-    }
-    (ex & WS_EX_TOPMOST != 0 && ex & (WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOREDIRECTIONBITMAP | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE) != 0)
-        || (ex & WS_EX_TOOLWINDOW != 0 && ex & WS_EX_NOACTIVATE != 0)
-}
-
 /// Every monitor the foreground window covers whole (a spanning window covers several, #4317).
 pub(super) unsafe fn fg_covers(bar: HWND) -> Vec<RECT> {
     let fg = GetForegroundWindow();
@@ -184,19 +174,11 @@ pub(super) unsafe fn fg_covers(bar: HWND) -> Vec<RECT> {
     // the selection is made: the bar sliding away under it flickered (#224) and, for overlays held for the whole
     // capture, the bar sat the capture out and only came back ~1.5 s after it. Keep the bar in place for them.
     // Known exes first (portable builds rename the exe, so Sniplite is matched by its file-name prefix), then any
-    // borderless topmost tool/layered/DirectComposition window: a fullscreen game or video is none of these while covering the screen.
-    let exe = if fs { exe_of(fg).to_lowercase() } else { String::new() };
-    let file = exe.rsplit('\\').next().unwrap_or("");
-    let capture = file.starts_with("sniplite")
-        || ["snippingtool.exe", "screenclippinghost.exe", "snipaste.exe", "pixpin.exe", "fscapture.exe", "greenshot.exe",
-            "sharex.exe", "screentogif.exe", "flameshot.exe", "winshuncapture.exe", "picpick.exe"].contains(&file);
+    // borderless topmost tool/layered/DirectComposition window, then QQ (#2566) and WeChat 4.x/3.x topmost overlays:
+    // a fullscreen game or video is none of these while covering the screen.
+    let exe = if fs { exe_of(fg) } else { String::new() };
     let exs = GetWindowLongW(fg, GWL_EXSTYLE) as u32;
-    // QQ's screenshot overlay and its layers: topmost, no taskbar button, styles change while selecting (#2566)
-    let qq_shot = file == "qq.exe"
-        && exs & WS_EX_TOPMOST != 0 && exs & WS_EX_APPWINDOW == 0
-        && (exs & (WS_EX_TOOLWINDOW | WS_EX_LAYERED) != 0
-            || !GetWindow(fg, GW_OWNER).is_null() || exs & 0x0020_0000 != 0 || style & WS_CAPTION != WS_CAPTION);
-    if capture || is_capture_overlay(exs) || qq_shot {
+    if is_capture_window(&exe, style, exs, || !GetWindow(fg, GW_OWNER).is_null()) {
         return Vec::new();
     }
     if fs {

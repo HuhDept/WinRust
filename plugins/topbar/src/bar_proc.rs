@@ -65,13 +65,15 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 // HSHELL_WINDOWACTIVATED / RUDEAPPACTIVATED: clear the flash of this window AND of hidden windows
                 // of the same process (WeChat flashes a hidden window, so opening the chat window never cleared it, #632).
                 let pid = pid_of(w);
-                FLASH.with_borrow_mut(|f| attention::remaining_flash(f, w, pid, |x| pid_of(x)));
+                FLASH.with_borrow_mut(|f| attention::remaining_flash(f, w, pid, |x| pid_of(x), |x| IsWindowVisible(x) == 0));
             }
             2 => FLASH.with_borrow_mut(|f| f.retain(|&x| x != w)), // destroyed
             _ => return 0,
         }
         sync_attention(hwnd);
-        if shell_hook_checks_fullscreen(wp, lp, FS_WND.get()) { fs_update(hwnd); }
+        // A flash reveals an auto-hidden bar at once, not on the 250 ms poll: the popup that asked for
+        // attention can take the foreground and clear its flash before the poll ever sees it (#4962).
+        if wp == 0x8006 || shell_hook_checks_fullscreen(wp, lp, FS_WND.get()) { fs_update(hwnd); }
         return 0;
     }
     if msg != 0 && msg == TB_MSG.get() {
@@ -121,9 +123,12 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             dim::wake(hwnd);
         }
         BAR_TOGGLE => toggle_bar_reveal(hwnd),
-        HIDE_FLYOUTS => fly::close_now(),
+        SHOW_DESKTOP_SHORTCUT => {
+            fly::close_now();
+            switcher::recent::show_desktop();
+        }
         taskbar::DEFER_PLACE => taskbar::run_deferred_place(hwnd),
-        WIN_NUM => win_num(wp),
+        WIN_NUM => win_num(wp, lp != 0),
         WIN_ARROW => win_arrow(wp, lp == 1),
         WIN_MIN => min_windows(wp),
         WIN_X => start_menu(tip_cx(&bar_layout(hwnd), 0)),
@@ -161,8 +166,8 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         }
         SNIP if wp == 13 => say(hwnd, clip::color_notice(lp)), SNIP if wp == 14 => shot::auto_copy::show_pending(hwnd),
         SNIP if wp == 8 => clip::pin::global(lp as usize),
-        SNIP if wp == 9 => say(hwnd, t!("Нет изображения или текста", "No image or text in the clipboard", ar: "لا توجد صورة أو نص في الحافظة", ja: "クリップボードに画像もテキストもありません", pt: "Não há imagem nem texto na área de transferência", zh: "剪贴板中没有可贴出的图片或文字", cs: "Ve schránce není obrázek ani text", es: "No hay imágenes ni texto en el portapapeles", de: "Kein Bild oder Text in der Zwischenablage", fr: "Aucune image ni aucun texte dans le presse-papiers", tr: "Panoda görüntü veya metin yok", tw: "剪貼簿中沒有圖片或文字", ko: "클립보드에 이미지나 텍스트가 없습니다", pl: "W schowku nie ma obrazu ani tekstu").into()),
-        SNIP if wp == 10 => say(hwnd, t!("Вернуть мышь можно в настройках снимков", "Restore mouse input in Screenshots settings", ar: "استعد إدخال الفأرة في إعدادات لقطات الشاشة", ja: "スクリーンショット設定でマウス操作を元に戻せます", pt: "Reative o mouse nas configurações de captura de tela", zh: "可在截图设置中恢复贴图的鼠标操作", cs: "Ovládání myší obnovíte v nastavení snímků obrazovky", es: "Restablece el uso del ratón en los ajustes de capturas de pantalla", de: "Maussteuerung in den Screenshot-Einstellungen wieder aktivieren", fr: "Réactivez la souris dans les paramètres des captures d’écran", tr: "Ekran görüntüsü ayarlarından fare girişini geri yükleyin", tw: "可在螢幕擷取設定中還原滑鼠操作", ko: "스크린샷 설정에서 마우스 입력을 복원하세요", pl: "Przywróć obsługę myszy w ustawieniach Zrzutów ekranu").into()),
+        SNIP if wp == 9 => say(hwnd, tr!("topbar.no_image_or_text_in_the_clipboard").into()),
+        SNIP if wp == 10 => say(hwnd, tr!("topbar.restore_mouse_input_in_screenshots_setti").into()),
         SNIP if wp == 11 => clip::hint::show(hwnd, lp != 0),
         SNIP if wp == 1 && opt(Opt::PrtScWindows) != 0 => snip::windows_capture(),
         SNIP if wp == 12 => unsaved_notice(hwnd, lp != 0),
@@ -181,7 +186,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             clip::start(wp == 6, lp as u32);
         }
         VOLKEY => {
-            if wp == 2 { toggle_mute() } else { add_volume(if wp == 0 { 4 } else { -4 }) }
+            if wp == 2 { toggle_mute() } else if let Some(d) = volkey_delta(wp) { add_volume(d) }
             popups::show_vol_osd(hwnd);
             island::volume_changed();
             InvalidateRect(hwnd, null(), 0);
@@ -240,6 +245,10 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         WM_SETTINGCHANGE if wp == SPI_SETWORKAREA as usize => {
             hide_taskbar_if_shown();
             if work_area_drifted() && may_fix_drift() { fix_work_area_drift(hwnd); }
+        }
+        // ensure_hide_minimized uses fWinIni = 0 and checks ARW_HIDE first, so this never re-enters.
+        WM_SETTINGCHANGE if startup::is_window_metrics_change(wp, lp) && !EXPLORER_UP.load(Relaxed) => {
+            startup::ensure_hide_minimized();
         }
         windows_sys::Win32::UI::WindowsAndMessaging::WM_ENDSESSION if wp != 0 => winrust_common::night_light::shutdown(),
         WM_WTSSESSION_CHANGE => session_changed(hwnd, wp as u32),

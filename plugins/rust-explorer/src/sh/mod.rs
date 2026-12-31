@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Ole::*}, UI::Shell::*}};
 
 mod portable;
+mod portable_worker;
 #[allow(clippy::duplicate_mod)]
 mod fileop;
 mod copy_sink;
@@ -20,6 +21,7 @@ mod menu;
 mod ole_pump;
 mod bg_menu;
 mod drop_async;
+mod drop_menu;
 mod drop_util;
 mod drop;
 mod tab_drop;
@@ -40,7 +42,7 @@ pub use menu_util::{menu_msg, MenuChoice};
 pub(crate) use menu_util::{top_windows, keep_on_screen};
 
 pub use menu::{show, is_busy};
-pub use bg_menu::show_folder_bg;
+pub use bg_menu::{ShellEntry, show_desktop_bg, show_folder_bg};
 #[cfg(test)]
 pub use menu::menu_dump;
 

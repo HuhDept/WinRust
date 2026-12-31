@@ -72,15 +72,23 @@ pub unsafe fn drop_row(list: HWND, pt: POINT) -> isize {
     })
 }
 
-/// A double-click on the tile of `hit` that the list would give to another item: opens `hit`. False: the list handles it.
-pub(super) unsafe fn activate_drawn(h: HWND, pt: POINT, hit: isize) -> bool {
-    if !list_disagrees(h, pt, hit) { return false; }
+/// Sends LVN_ITEMACTIVATE to the desktop parent for tile `hit` with optional LVKF_* `keys`.
+pub(super) unsafe fn send_activate(h: HWND, pt: POINT, hit: isize, keys: u32) {
+    let parent = GetParent(h);
+    if parent.is_null() { return; }
     let id_from = GetDlgCtrlID(h) as u32 as usize;
     let mut nm: NMITEMACTIVATE = std::mem::zeroed();
     nm.hdr = NMHDR { hwndFrom: h, idFrom: id_from, code: LVN_ITEMACTIVATE };
     nm.iItem = hit as i32;
     nm.ptAction = pt;
-    SendMessageW(GetParent(h), WM_NOTIFY, id_from, &mut nm as *mut _ as isize);
+    nm.uKeyFlags = keys;
+    SendMessageW(parent, WM_NOTIFY, id_from, &mut nm as *mut _ as isize);
+}
+
+/// A double-click on the tile of `hit` that the list would give to another item: opens `hit`. False: the list handles it.
+pub(super) unsafe fn activate_drawn(h: HWND, pt: POINT, hit: isize) -> bool {
+    if !list_disagrees(h, pt, hit) { return false; }
+    send_activate(h, pt, hit, 0);
     true
 }
 

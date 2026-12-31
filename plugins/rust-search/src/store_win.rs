@@ -6,7 +6,7 @@
 use super::*;
 use std::sync::{Arc, Mutex};
 use windows_sys::Win32::Graphics::GdiPlus::{CombineModeReplace, GdipSetClipRectI};
-use winrust_common::{mods::{self, Entry}, t, tf};
+use winrust_common::{mods::{self, Entry}, tr, trf};
 
 // logical pixels, multiplied by the screen scale when drawn
 const SW: i32 = 940;

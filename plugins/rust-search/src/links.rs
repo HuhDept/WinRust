@@ -7,7 +7,7 @@ use winrust_common::mft_read::{Table, linked_names};
 /// Adds every further name on the drive to an index made by the USN enumeration. When that cannot be done the index is
 /// usable, but says that it is not complete.
 pub(crate) fn learn_links(drive: char, h: HANDLE, idx: &mut Index) {
-    let r = flush(drive).and_then(|_| Table::open(h, drive)).and_then(|t| {
+    let r = flush(drive).and_then(|_| Table::open(h, drive).map(Table::with_low_io_priority)).and_then(|t| {
         t.each(h, |rec, b| match linked_names(b, rec) {
             Some((frn, Some(names))) => names.iter().for_each(|(parent, name)| idx.add_link(frn, *parent, name)),
             Some((frn, None)) => idx.doubt.push(frn),

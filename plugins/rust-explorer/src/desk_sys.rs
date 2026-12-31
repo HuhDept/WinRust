@@ -4,7 +4,7 @@
 //! WinRust release cannot scatter conflicts across them.
 
 use super::*;
-use winrust_common::{deskicons, is_this_pc_address};
+use winrust_common::{deskicons, is_this_pc_address, tr};
 
 /// This PC, Control Panel and Network: the desktop's namespace rows next to the Recycle Bin. This PC uses the
 /// namespace form (`shell:MyComputerFolder` does not resolve for icons and shell menus); opening maps it to [`THIS_PC`].
@@ -16,6 +16,13 @@ pub(crate) const NETWORK: &str = "::{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}";
 
 /// The user's home folder as a desktop row: the real path, shown and opened like a folder but not a file to keep.
 pub(crate) fn home_row() -> Option<String> { std::env::var_os("USERPROFILE").map(|v| v.to_string_lossy().into_owned()) }
+
+/// The account's full name when `path` is the home folder. Windows cuts the folder's own name for Microsoft accounts.
+pub(crate) fn home_name(path: &Path) -> Option<String> {
+    let home = home_row()?;
+    let name = winrust_common::account::display_name();
+    (!name.is_empty() && path.as_os_str().eq_ignore_ascii_case(home)).then(|| name.into())
+}
 
 /// True for the desktop rows that are not files of the desktop folder: the namespace icons (Recycle Bin, This PC,
 /// Control Panel, Network) and the home folder row. None of them is renamed, copied, dragged or deleted.
@@ -62,22 +69,24 @@ pub(crate) fn special_desktop_rows() -> Vec<Row> {
     let mut rows = vec![];
     if !deskicons::hidden(deskicons::USERS_FILES) {
         if let Some(home) = home_row().filter(|p| Path::new(p).is_dir()) {
-            rows.push(Row { avail: 0, display_date: None, name: home, dir: true, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 });
+            rows.push(Row { avail: 0, display_date: None, name: home, dir: true, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 });
         }
     }
     for (name, clsid) in [(THIS_PC_NS, deskicons::THIS_PC), (NETWORK, deskicons::NETWORK)] {
-        if !deskicons::hidden(clsid) { rows.push(Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }); }
+        if !deskicons::hidden(clsid) { rows.push(Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }); }
     }
-    if bin_shown() { rows.push(Row { avail: 0, display_date: None, name: BIN.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }); }
-    if !deskicons::hidden(deskicons::CONTROL_PANEL) { rows.push(Row { avail: 0, display_date: None, name: CONTROL_PANEL.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }); }
+    if bin_shown() { rows.push(Row { avail: 0, display_date: None, name: BIN.into(), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }); }
+    if !deskicons::hidden(deskicons::CONTROL_PANEL) { rows.push(Row { avail: 0, display_date: None, name: CONTROL_PANEL.into(), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }); }
     rows
 }
 
-/// Display text of a namespace row (`None`: the caller's own rules apply, e.g. the file name of the home folder).
+/// Display text of a namespace row, and of the home folder: the account's full name, as on Windows' own desktop.
+/// `None`: the caller's own rules apply.
 pub(crate) fn display_name(name: &str) -> Option<String> {
+    if let Some(n) = home_name(Path::new(name)) { return Some(n); }
     if is_this_pc_address(name) { return Some(pc_label().into()); }
-    if name == CONTROL_PANEL { return Some(t!("Панель управления", "Control Panel", ja: "コントロール パネル", pt: "Painel de Controle", zh: "控制面板", es: "Panel de control", de: "Systemsteuerung", fr: "Panneau de configuration", tr: "Denetim Masası", tw: "控制台", ko: "제어판", uk: "Панель керування", pl: "Panel sterowania").into()); }
-    if name == NETWORK { return Some(t!("Сеть", "Network", ja: "ネットワーク", pt: "Rede", zh: "网络", es: "Red", de: "Netzwerk", fr: "Réseau", tr: "Ağ", tw: "網路", ko: "네트워크", uk: "Мережа", pl: "Sieć").into()); }
+    if name == CONTROL_PANEL { return Some(tr!("rust_explorer.control_panel").into()); }
+    if name == NETWORK { return Some(tr!("rust_explorer.network").into()); }
     None
 }
 
@@ -169,8 +178,21 @@ mod tests {
         let pc = if english { "This PC" } else { "Этот компьютер" };
         let control = if english { "Control Panel" } else { "Панель управления" };
         let network = if english { "Network" } else { "Сеть" };
-        assert_eq!(shown_name(THIS_PC_NS, true), pc);
-        assert_eq!(shown_name(CONTROL_PANEL, true), control);
-        assert_eq!(shown_name(NETWORK, true), network);
+        assert_eq!(shown_name(THIS_PC_NS, true, false), pc);
+        assert_eq!(shown_name(CONTROL_PANEL, true, false), control);
+        assert_eq!(shown_name(NETWORK, true, false), network);
+    }
+
+    #[test]
+    fn the_home_folder_carries_the_name_of_its_owner() {
+        let (Some(home), name) = (home_row(), winrust_common::account::display_name()) else { return };
+        if !name.is_empty() {
+            assert_eq!(shown_name(&home, true, true), name);
+            assert_eq!(label(Path::new(&home)), name);
+            let inside = ui::crumbs_of(&Path::new(&home).join("Documents"));
+            let [.., (shown, path), (last, _)] = &inside[..] else { panic!("{inside:?}") };
+            assert_eq!((shown.as_str(), path.as_path(), last.as_str()), (name, Path::new(&home), "Documents"));
+        }
+        assert_eq!(display_name(r"C:\Users\somebody else"), None);
     }
 }

@@ -272,7 +272,7 @@ mod tests {
 
     use super::*;
 
-    fn r(name: &str, dir: bool, size: u64, time: u64) -> Row { Row { avail: 0, display_date: None, name: name.into(), dir, size, time, icon: -1, thumb: -2 , hdr: false, grp: -1 } }
+    fn r(name: &str, dir: bool, size: u64, time: u64) -> Row { Row { avail: 0, display_date: None, name: name.into(), dir, size, time, created: 0, duration: None, icon: -1, thumb: -2 , hdr: false, grp: -1 } }
     #[test]
     fn port_display_date_sort_reverts_to_disk_order() {
         let mut rows = [r("one", true, 0, 10), r("two", true, 0, 20)];
@@ -283,6 +283,35 @@ mod tests {
         rows[1].display_date = None;
         sort_rows(&mut rows, 1, true, None);
         assert_eq!(names(&rows), ["one", "two"]);
+    }
+
+    #[test]
+    fn sort_by_created_orders_ascending_and_descending() {
+        let mut rows = [r("b", false, 0, 100), r("a", false, 0, 200)];
+        rows[0].created = 50;
+        rows[1].created = 10;
+        sort_rows(&mut rows, sort_extra::CREATED_COL, true, None);
+        assert_eq!(names(&rows), ["a", "b"]);
+        sort_rows(&mut rows, sort_extra::CREATED_COL, false, None);
+        assert_eq!(names(&rows), ["b", "a"]);
+    }
+
+    #[test]
+    fn sort_by_duration_handles_missing_and_known_lengths() {
+        let mut rows = [r("unknown", false, 0, 0), r("long", false, 0, 0), r("short", false, 0, 0)];
+        rows[1].duration = Some(900);
+        rows[2].duration = Some(120);
+        sort_rows(&mut rows, sort_extra::DURATION_COL, true, None);
+        assert_eq!(names(&rows), ["unknown", "short", "long"]);
+        sort_rows(&mut rows, sort_extra::DURATION_COL, false, None);
+        assert_eq!(names(&rows), ["long", "short", "unknown"]);
+    }
+
+    #[test]
+    fn parse_sort_accepts_created_and_duration_columns() {
+        assert_eq!(parse_sort("5 1"), Some((5, true)));
+        assert_eq!(parse_sort("6 0"), Some((6, false)));
+        assert_eq!(parse_sort("7 1"), None);
     }
     fn names(v: &[Row]) -> Vec<&str> { v.iter().map(|r| r.name.as_str()).collect() }
 
@@ -340,24 +369,26 @@ mod tests {
 
     #[test]
     fn chat_drag_distinguishes_files_from_shortcuts() {
-        assert_ne!(shown_name("照片.jpg.lnk", false), shown_name("照片.jpg", false));
+        let _h = hide_ext::force_for_test(hide_ext::ExtMode::Show, false);
+        assert_ne!(shown_name("照片.jpg.lnk", false, false), shown_name("照片.jpg", false, false));
     }
 
     #[test]
     fn folder_shortcuts_show_extensions_and_desktop_trims_paths() {
-        assert_eq!(shown_name(r"C:\Users\Public\Desktop\Steam.lnk", true), "Steam");
-        assert_eq!(shown_name("Notes.txt", true), "Notes.txt");
-        assert_eq!(shown_name(super::BIN, true), "Корзина");
-        assert_eq!(shown_name(r"C:\x\Game.URL", true), "Game");
-        assert_eq!(shown_name("Steam.lnk", false), "Steam.lnk");
-        assert_eq!(shown_name("Game.URL", false), "Game.URL");
-        assert_eq!(shown_name("Legacy.pif", false), "Legacy.pif");
-        assert_eq!(shown_name("Notes.txt", false), "Notes.txt");
-        assert_eq!(shown_name(r"C:\x\Steam.lnk", false), r"C:\x\Steam.lnk");
-        assert_eq!(shown_name(".lnk", false), ".lnk");
-        assert_eq!(shown_name(r"C:\x\.lnk", false), r"C:\x\.lnk");
-        assert_eq!(shown_name("日本語.lnk", false), "日本語.lnk");
-        assert_eq!(shown_name("日本語", false), "日本語");
+        let _h = hide_ext::force_for_test(hide_ext::ExtMode::Show, false);
+        assert_eq!(shown_name(r"C:\Users\Public\Desktop\Steam.lnk", true, false), "Steam");
+        assert_eq!(shown_name("Notes.txt", true, false), "Notes.txt");
+        assert_eq!(shown_name(super::BIN, true, false), "Корзина");
+        assert_eq!(shown_name(r"C:\x\Game.URL", true, false), "Game");
+        assert_eq!(shown_name("Steam.lnk", false, false), "Steam.lnk");
+        assert_eq!(shown_name("Game.URL", false, false), "Game.URL");
+        assert_eq!(shown_name("Legacy.pif", false, false), "Legacy.pif");
+        assert_eq!(shown_name("Notes.txt", false, false), "Notes.txt");
+        assert_eq!(shown_name(r"C:\x\Steam.lnk", false, false), r"C:\x\Steam.lnk");
+        assert_eq!(shown_name(".lnk", false, false), ".lnk");
+        assert_eq!(shown_name(r"C:\x\.lnk", false, false), r"C:\x\.lnk");
+        assert_eq!(shown_name("日本語.lnk", false, false), "日本語.lnk");
+        assert_eq!(shown_name("日本語", false, false), "日本語");
     }
 
     #[test]

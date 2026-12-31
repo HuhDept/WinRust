@@ -22,6 +22,8 @@ pub(crate) unsafe fn dispatch_loop_key(msg: &MSG, list: HWND) -> bool {
     }
     if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) && msg.hwnd == list {
         let mods = winrust_common::shortcuts::current_mods();
+        // A held NewWindow key auto-repeats (lParam bit 30): swallow the repeats so each one does not spawn another window.
+        if handlers::swallow_new_window_repeat(&winrust_common::shortcuts::snapshot(), msg.wParam as u32, mods, desk(), msg.lParam & (1 << 30) != 0) { return true; }
         if handlers::handle_list_key(GetAncestor(msg.hwnd, GA_ROOT), msg.wParam as u32, mods) {
             return true;
         }
@@ -184,7 +186,7 @@ pub(super) unsafe fn on_timer(h: HWND, wp: WPARAM) -> Option<LRESULT> {
                 KillTimer(h, RESORT_TIMER);
                 let col = SORT_COL.load(Relaxed);
                 // a name box was open: try again shortly
-                if matches!(col, 3 | 4) && !resort_by_column(ST.with_borrow(|st| st.list), col) { SetTimer(h, RESORT_TIMER, 300, None); }
+                if matches!(col, 3 | 4 | 6) && !resort_by_column(ST.with_borrow(|st| st.list), col) { SetTimer(h, RESORT_TIMER, 300, None); }
                 return Some(0);
             }
             _ => {}
