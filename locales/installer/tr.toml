@@ -374,3 +374,8 @@
 "installer.automatic_updates_enabled" = "otomatik güncellemeler etkinleştirildi"
 "installer.checks_disabled_but_could_not_disable_th" = "Kontroller devre dışı bırakıldı, ancak görev devre dışı bırakılamadı: {e}"
 "installer.automatic_updates_disabled" = "otomatik güncellemeler devre dışı bırakıldı"
+"installer.demo_all_updated_apps_restarted" = "Demo: güncellenen tüm uygulamalar yeniden başlatıldı."
+"installer.demo_mode_update_available_v0_8_8_click" = "Demo modu - güncelleme mevcut: v0.8.8 (ilerleme ve yeniden başlatmayı önizlemek için Şimdi güncelle'ye tıklayın)"
+"installer.demo_updating_to" = "Demo: {version} sürümüne güncelleniyor…"
+"installer.demo_complete_nothing_changed_on_disk" = "Demo tamamlandı ({version}) - diskte hiçbir şey değişmedi"
+"installer.already_replaced_by_another_program_left" = "zaten başka bir program tarafından değiştirilmiş, dokunulmadı"
