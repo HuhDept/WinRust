@@ -185,6 +185,11 @@ impl Store {
         Ok(true)
     }
 
+    /// Nothing was ever saved here. "Arrange" removes the live file and its backup but leaves history, so it stays arranged.
+    pub(super) fn is_new(&self) -> io::Result<bool> {
+        Ok(read(&self.live)?.is_none() && read(&self.backup())?.is_none() && self.history()?.is_empty())
+    }
+
     pub(super) fn history(&self) -> io::Result<Vec<CopyPoint>> {
         let mut v = Vec::new();
         for i in 0..LIMIT {

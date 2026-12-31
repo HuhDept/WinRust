@@ -157,3 +157,4 @@
 "common_lib.defender_s_scheduled_scans_at_low_cpu_pr" = "Defender 排程掃描使用低 CPU 優先順序"
 "common_lib.virtualization_based_security_off" = "關閉虛擬化型安全性"
 "common_lib.memory_integrity_hvci_off" = "關閉記憶體完整性（HVCI）"
+"common_lib.click_through_bar_gaps" = "主水平工作列不透明度為 0% 時允許點擊穿透空白區域"

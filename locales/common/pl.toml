@@ -157,3 +157,4 @@
 "common_lib.defender_s_scheduled_scans_at_low_cpu_pr" = "zaplanowane skanowania Defendera z niskim priorytetem procesora"
 "common_lib.virtualization_based_security_off" = "zabezpieczenia oparte na wirtualizacji wyłączone"
 "common_lib.memory_integrity_hvci_off" = "integralność pamięci (HVCI) wyłączona"
+"common_lib.click_through_bar_gaps" = "Klikaj przez przerwy na głównym poziomym pasku przy kryciu 0%"

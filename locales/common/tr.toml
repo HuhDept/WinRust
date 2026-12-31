@@ -149,3 +149,4 @@
 "common_lib.defender_s_scheduled_scans_at_low_cpu_pr" = "Defender'ın zamanlanmış taramaları düşük CPU önceliğiyle"
 "common_lib.virtualization_based_security_off" = "sanallaştırma tabanlı güvenlik kapalı"
 "common_lib.memory_integrity_hvci_off" = "bellek bütünlüğü (HVCI) kapalı"
+"common_lib.click_through_bar_gaps" = "Ana yatay çubuk %0 opakken boşluklardan arkaya tıkla"

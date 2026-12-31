@@ -65,13 +65,15 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 // HSHELL_WINDOWACTIVATED / RUDEAPPACTIVATED: clear the flash of this window AND of hidden windows
                 // of the same process (WeChat flashes a hidden window, so opening the chat window never cleared it, #632).
                 let pid = pid_of(w);
-                FLASH.with_borrow_mut(|f| attention::remaining_flash(f, w, pid, |x| pid_of(x)));
+                FLASH.with_borrow_mut(|f| attention::remaining_flash(f, w, pid, |x| pid_of(x), |x| IsWindowVisible(x) == 0));
             }
             2 => FLASH.with_borrow_mut(|f| f.retain(|&x| x != w)), // destroyed
             _ => return 0,
         }
         sync_attention(hwnd);
-        if shell_hook_checks_fullscreen(wp, lp, FS_WND.get()) { fs_update(hwnd); }
+        // A flash reveals an auto-hidden bar at once, not on the 250 ms poll: the popup that asked for
+        // attention can take the foreground and clear its flash before the poll ever sees it (#4962).
+        if wp == 0x8006 || shell_hook_checks_fullscreen(wp, lp, FS_WND.get()) { fs_update(hwnd); }
         return 0;
     }
     if msg != 0 && msg == TB_MSG.get() {

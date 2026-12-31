@@ -122,3 +122,4 @@
 "common_lib.ruby" = "루비"
 "common_lib.sakura" = "벚꽃"
 "common_lib.lagoon" = "라군"
+"common_lib.click_through_bar_gaps" = "불투명도 0%에서 기본 가로 작업 표시줄의 빈 공간 클릭 통과"

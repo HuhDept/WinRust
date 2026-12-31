@@ -11,6 +11,7 @@ mod cal_keys;
 mod cal_wheel;
 mod mixer;
 pub(crate) use mixer::prefetch as read_mixer_ahead;
+mod phone;
 mod calendar;
 mod cal_clock;
 mod quick_time;
@@ -113,6 +114,8 @@ enum Act {
     BrightPanel, // the button after the general brightness slider: display brightness flyout
     BrightBack,
     DisplaySlide(isize),
+    PhoneSend,
+    PhonePhotos,
     Mute,
     WifiBack,
     WifiSwitch,
@@ -179,6 +182,7 @@ const WIFI_CHANGED: u32 = WM_APP + 2;
 const BRIGHTNESS_CHANGED: u32 = WM_APP + 3;
 const RADIOS_CHANGED: u32 = WM_APP + 4;
 const BT_CHANGED: u32 = WM_APP + 5;
+const PHONE_STATUS_CHANGED: u32 = WM_APP + 6;
 static BT_NOTE: Mutex<Option<String>> = Mutex::new(None);
 static READ_TARGET: AtomicIsize = AtomicIsize::new(0);
 const ROWS: usize = 10;

@@ -176,7 +176,7 @@ pub(super) unsafe fn draw_start_footer(dc: HDC, w: i32, h: i32, f_glyph: HFONT, 
     }
     SelectObject(dc, f_small);
     let note = NOTE.with_borrow(|n| n.clone());
-    let hint = power_hint(over, CONFIRM.get(), &note, || std::env::var("USERNAME").unwrap_or_default());
+    let hint = power_hint(over, CONFIRM.get(), &note, || i18n::account::display_name().to_string());
     let (room, ink) = if asks_power() { (274, pal().text) } else { (16 + 44 * n + 8, pal().dim) }; // what the buttons take
     let mut label = r(24, h - 52, w - room, h - 12);
     if !asks_power() && i18n::style::atmos::current().is_some() && i18n::style::atmos::config().scenery {

@@ -181,7 +181,7 @@ impl Widget {
     /// Mede o espaco livre ate os icones. Vale depois de duas leituras iguais, para um aviso passageiro nao contar.
     fn scan(&mut self, app: &App, now: bool) {
         if self.dragging || app.menu_open() { return }
-        let Some(bar) = bars::get(self.index).filter(|b| b.usable) else { return };
+        let Some(bar) = bars::get(self.index).filter(|b| b.whole) else { return };
         let s = bar.scale;
         let right = self.x + self.w;
         let left = right - (self.pill.now().max(self.small) * s) as i32 - 1;

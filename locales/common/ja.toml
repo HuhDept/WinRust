@@ -154,3 +154,4 @@
 "common_lib.defender_s_scheduled_scans_at_low_cpu_pr" = "Defender の定期スキャンを低い CPU 優先度で実行"
 "common_lib.virtualization_based_security_off" = "仮想化ベースのセキュリティをオフ"
 "common_lib.memory_integrity_hvci_off" = "メモリ整合性 (HVCI) をオフ"
+"common_lib.click_through_bar_gaps" = "不透明度 0% のメイン横バーの空白をクリック透過"

@@ -156,3 +156,4 @@
 "common_lib.defender_s_scheduled_scans_at_low_cpu_pr" = "Defender 计划扫描使用低 CPU 优先级"
 "common_lib.virtualization_based_security_off" = "关闭基于虚拟化的安全性"
 "common_lib.memory_integrity_hvci_off" = "关闭内存完整性 (HVCI)"
+"common_lib.click_through_bar_gaps" = "主横向任务栏不透明度为 0% 时允许点击穿透空白区域"

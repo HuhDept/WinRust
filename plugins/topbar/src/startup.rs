@@ -44,6 +44,7 @@ pub(super) fn run() {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             std::process::exit(if activate_here(id) { 0 } else { 1 }); // the exit code tells whether the app started
         }
+        if let Some(uri) = open_uri_request(&argv) { std::process::exit(if open_uri_here(uri) { 0 } else { 1 }); }
         if winrust_common::launch::args().any(|a| a == "--restore") {
             init_dpi_awareness(); // monitor, bar and work-area rectangles in real pixels here too
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -265,14 +266,15 @@ pub(super) fn run() {
             set_opt(Opt::ShotKey, 0);
         }
         snip::watch_external_capture();
+        run::init_synth();
         thread::spawn(|| {
             // every key waits for this thread: a game using all cores must not delay it (#308)
             windows_sys::Win32::System::Threading::SetThreadPriority(windows_sys::Win32::System::Threading::GetCurrentThread(), 15); // THREAD_PRIORITY_TIME_CRITICAL
             let mut hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_hook), GetModuleHandleW(null()), 0);
-            // Windows silently drops a low-level hook that once answers too slowly (busy boot), leaving Win+R, Start and
-            // Alt+Tab dead with no explorer to fall back on: set it again now and then. Callbacks run only inside
-            // GetMessageW on this thread, so swapping here never delivers a key twice.
-            let refresh = SetTimer(null_mut(), 0, 30_000, None);
+            // Windows silently drops a low-level hook that once answers too slowly (busy boot or game launch), leaving
+            // Win+R, Start and Alt+Tab dead with no explorer to fall back on: re-install on a 5 s watchdog. Callbacks
+            // run only inside GetMessageW on this thread, so swapping here never delivers a key twice.
+            let refresh = SetTimer(null_mut(), 0, 5_000, None);
             let mut m: MSG = zeroed();
             while winrust_common::msg::next(&mut m) {
                 if m.message == WM_TIMER && m.wParam != refresh {

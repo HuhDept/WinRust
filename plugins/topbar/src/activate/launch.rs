@@ -140,6 +140,34 @@ pub(crate) fn activate_request(args: &[String]) -> Option<&str> {
     args.get(i + 1).map(String::as_str).filter(|id| !id.trim().is_empty())
 }
 
+/// `topbar --open-uri <uri>`: the helper of an elevated bar that hands a protocol URI to the shell with the desktop token.
+pub(crate) fn open_uri_request(args: &[String]) -> Option<&str> {
+    let i = args.iter().position(|a| a == "--open-uri")?;
+    args.get(i + 1).map(String::as_str).filter(|u| !u.trim().is_empty())
+}
+
+/// Only the Phone Link protocols this feature uses may pass to the shell.
+pub(crate) fn allowed_uri(uri: &str) -> bool {
+    ["ms-crossdevice-share:", "ms-phone:"].iter().any(|s| uri.get(..s.len()).is_some_and(|p| p.eq_ignore_ascii_case(s)))
+}
+
+/// Hands a protocol URI to the shell with this process's own token (no explorer.exe, which WinRust redirects).
+pub(crate) unsafe fn open_uri_here(uri: &str) -> bool {
+    if !allowed_uri(uri) { return false; }
+    let (verb, file) = (wide("open"), wide(uri));
+    ShellExecuteW(null_mut(), verb.as_ptr(), file.as_ptr(), null(), null(), SW_SHOWNORMAL) as isize > 32
+}
+
+/// Opens a protocol URI with the desktop user's normal token: an elevated bar runs the short `--open-uri` helper.
+pub(crate) unsafe fn open_uri(uri: &str) -> bool {
+    if !allowed_uri(uri) { return false; }
+    if winrust_common::proc::elevated() {
+        let Ok(exe) = std::env::current_exe() else { return false };
+        return winrust_common::launch::executable_args(&exe, &["--open-uri", uri]);
+    }
+    open_uri_here(uri)
+}
+
 /// Starts a Store app with this process's own token.
 pub(crate) unsafe fn activate_here(aumid: &str) -> bool {
     use windows::Win32::UI::Shell::{ACTIVATEOPTIONS, ApplicationActivationManager, IApplicationActivationManager};

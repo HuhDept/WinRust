@@ -39,7 +39,11 @@ pub(super) fn is_pic(p: &std::path::Path) -> bool {
     p.extension().and_then(|e| e.to_str()).is_some_and(|e| ["jpg", "jpeg", "jfif", "png", "bmp", "gif", "tif", "tiff", "webp", "heic", "avif"].contains(&e.to_ascii_lowercase().as_str()))
 }
 
+/// Home lists links to real items; the virtual page itself has no property sheet.
+pub(super) fn has_property_sheet(path: &Path) -> bool { !is_home(path) }
+
 pub(super) fn properties(path: &PathBuf) {
+    if !has_property_sheet(path) { return; }
     if sh::is_portable(path) {
         let _ = sh::portable_properties(ptr::null_mut(), path);
         return;
@@ -379,6 +383,14 @@ mod new_entry_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn home_itself_has_no_properties_but_real_items_keep_their_verb() {
+        assert!(!has_property_sheet(Path::new(HOME)));
+        for path in [r"C:\Work", r"C:\Work\paper.txt", r"\\server\share", sh::PORTABLE] {
+            assert!(has_property_sheet(Path::new(path)), "{path}");
+        }
+    }
 
     #[test]
     fn f2_renames_the_hits_of_a_search_from_a_page_without_files() {

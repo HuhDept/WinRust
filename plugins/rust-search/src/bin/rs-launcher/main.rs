@@ -1,6 +1,7 @@
 // Alt+Space opens a search card; results come from the `rs --serve` services (one pipe per drive).
 // Type to search, Up/Down or Ctrl+K/Ctrl+J (configurable) to pick, Enter to open, Shift+Enter for the
-// context menu, Ctrl+Enter to show in Explorer, Ctrl+Shift+C to copy the path, Esc to close.
+// context menu, Ctrl+Enter to show in Explorer, Ctrl+Shift+Enter or Win+Shift+Enter to run as administrator,
+// Ctrl+Shift+C to copy the path, Esc to close.
 // `rs-launcher --autostart` registers it to start at logon.
 //
 // Everything is drawn by hand into one back buffer (GDI+ for the anti-aliased shapes, GDI for ClearType
@@ -17,6 +18,8 @@ mod drives;
 mod regsweep;
 #[path = "../../run.rs"]
 mod run;
+#[path = "../../place.rs"]
+mod place;
 #[path = "../../quick.rs"]
 mod quick;
 #[path = "../../script.rs"]
@@ -74,6 +77,7 @@ use windows_sys::Win32::{
 
 use winrust_common::content;
 use winrust_common::style::{pal, style, ui_face};
+mod admin;
 mod filter;
 mod format;
 mod hotkeys;
@@ -90,6 +94,7 @@ mod render;
 mod render_purge;
 mod state;
 mod wndproc;
+use admin::*;
 use format::*;
 use hotkeys::*;
 use ime::*;

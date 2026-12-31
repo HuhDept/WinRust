@@ -235,7 +235,7 @@ pub(crate) unsafe fn refresh(h: HWND) {
         let n = found.iter().take_while(|p| winrust_common::search::is_pinned(&pins, p)).count();
         let mut res: Vec<String> = found.drain(..n).collect();
         if !types.is_empty() {
-            res.extend(found); // files only: an app, a sum or a mod has no type
+            res.extend(place::ordered(found)); // files only: an app, a sum or a mod has no type
             return answer(hw, seq, res);
         }
         // apps next, Start Menu shortcuts and Apps folder entries ranked together: Store apps (the new Outlook, Settings,
@@ -249,7 +249,7 @@ pub(crate) unsafe fn refresh(h: HWND) {
         res.extend(apps);
         res.extend(quick::answers(&q, &mods, winrust_common::proc::list));
         res.extend(mods_rt::search_rows(&q, &scripts));
-        res.extend(found);
+        res.extend(place::ordered(found));
         answer(hw, seq, res);
     });
 }
@@ -288,6 +288,7 @@ pub(crate) unsafe fn apply_results(h: HWND, res: Vec<String>) {
         }
         s.th = target_height(s);
     });
+    probe_results(h);
     start_anim(h);
 }
 

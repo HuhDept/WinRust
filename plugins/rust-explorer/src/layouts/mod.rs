@@ -29,6 +29,8 @@ pub fn on_first_fill(list: HWND) {
     let result = Store::local().and_then(|s| {
         // An update or crash that lost the live file gets the last saved arrangement back instead of a fresh auto grid.
         s.restore_backup()?;
+        // Never had a layout of ours: take over the places from Explorer's desktop.
+        if !cfg!(test) && s.is_new()? && let Some(text) = desk::explorer_import::first_run(list) { return s.persist(&text); }
         if let Some(raw) = read(&s.live)? {
             if let Some(text) = std::str::from_utf8(&raw).ok().filter(|t| validate(t).is_ok()) {
                 s.remember(text)?;
@@ -165,6 +167,17 @@ mod tests {
         let store = Store { live: dir.join("roaming").join("desktop-icons.txt"), root: dir.join("local") };
         test(&store);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn explorers_places_are_taken_over_only_before_the_first_layout() {
+        isolated(|s| {
+            assert!(s.is_new().unwrap());
+            s.persist(A).unwrap();
+            assert!(!s.is_new().unwrap());
+            s.arrange().unwrap(); // an arranged desktop must not get Explorer's old places back
+            assert!(!s.is_new().unwrap());
+        });
     }
 
     #[test]

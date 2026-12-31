@@ -29,7 +29,7 @@ Use it with `#[macro_use] extern crate winrust_common;` at the crate root.
 | `journal.rs` | format of the installer's change journal (old value first); pure, with tests |
 | `mft.rs`, `mft_read.rs`, `mft_plan.rs`, `mft_io.rs`, `mft_walk.rs`, `mft_runs.rs` | NTFS MFT reader, data-run decoding, HDD LCN-sorted coalesced read planning (`mft_plan.rs`) and QD=2 `OVERLAPPED` + `FILE_FLAG_NO_BUFFERING` I/O (`mft_io.rs`), plus directory-walk fallback for ReFS/other file systems (rust-search, wiztree, rs-du) |
 | `storage/` | shared physical disk topology (`volume_physical_disks`, `probe_physical_disk`, `probe_volume`), media classification (`Nvme`/`Ssd`/`Hdd`/`UnknownConservative`), `recommended_workers`, path/cache helpers, and `disk_temperature` (`mod.rs`, `parse.rs`, `temperature.rs`, no admin) |
-| `search/`, `apps/`, `content/`, `extract.rs` | rust-search pipe client and exclusion/pin rules (`search/{mod,rules}.rs`; `folder.rs` = names inside one folder; `wildcard.rs` = `*` and `?` in a term; `battery.rs` = the "Pause indexing on battery" option), Start Menu / AppsFolder catalog (`apps/{mod,shell}.rs`, feature `apps`), search inside files (`content/{mod,stamp,cache}.rs`), text extraction |
+| `search/`, `apps/`, `content/`, `extract.rs` | rust-search pipe client and exclusion/pin rules (`search/{mod,rules}.rs`; `folder.rs` = names inside one folder; `wildcard.rs` = `*` and `?` in a term; `battery.rs` = the "Pause indexing on battery" option), Start Menu / AppsFolder catalog (`apps/{mod,shell,admin}.rs`, feature `apps`; `admin.rs` = Run as administrator for an Apps folder entry), search inside files (`content/{mod,stamp,cache}.rs`), text extraction |
 | `power_mode.rs` | Windows' power mode (efficiency / balanced / performance), the undocumented overlay calls |
 | `launch/`, `settings/`, `power.rs`, `desktop.rs`, `fg.rs`, `place.rs`, `window_memory.rs` (a window opens with the size and place it closed with) | shell-less versions of what Explorer normally does (`launch/{mod,paths}.rs`, `launch::detach_console`, `settings/{mod,explorer,tray}.rs`: `ShellTray` / `find_shell_tray_wnd` validates `Shell_TrayWnd` against `%SystemRoot%\explorer.exe` PID); for elevated programs `launch::trust_env` and `launch::as_user` |
 | `startmenu.rs` | per-user Start menu appearance preferences (`%APPDATA%\WinRust\start-menu.txt`, legacy grid migration, reload broadcast) |
@@ -48,6 +48,7 @@ Use it with `#[macro_use] extern crate winrust_common;` at the crate root.
 | `mods.rs` | `.txt` mods (see `mods/README.md`) |
 | `edits.rs` | Ctrl+Backspace for a plain `EDIT` field, which would type a small box instead |
 | `brightness.rs` | brightness of the built-in panel |
+| `account.rs` | `display_name()`: the full name of the signed-in user. Not `USERNAME`, which Windows shortens for Microsoft accounts |
 | `adaptive_brightness.rs` | Windows adaptive brightness (`SUB_VIDEO` / `ADAPTBRIGHT`) read, write, and per-scheme uninstall restore |
 | `ipv4_backup.rs` | Per-adapter IPv4 configuration backup (`HKLM\Software\WinRust\Ipv4Backup`), `netsh` argument building, and uninstall restore |
 | `bt/` | Bluetooth audio endpoint matching across locales, Core Audio / Kernel Streaming connect & disconnect, `IOCTL_BTH_DISCONNECT_DEVICE` ACL teardown, and CoD-guarded `bluetoothapis.dll` audio service activation/fallback (`mod.rs`, `audio.rs`, `service.rs`) |
