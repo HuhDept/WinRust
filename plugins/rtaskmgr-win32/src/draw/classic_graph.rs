@@ -2,7 +2,7 @@
 //! a red `#FF0000` kernel fill. Zero window state, zero allocations in the hot path — just pure GDI
 //! per paint frame. Registered in `plugins/rtaskmgr-win32/src/draw/mod.rs`.
 
-#![allow(unsafe_op_in_unsafe_fn)]
+#![allow(unsafe_op_in_unsafe_fn, dead_code)] // staged classic graph painter, wired when the perf view consumes it
 
 use winapi::shared::windef::{HBRUSH, HDC, POINT, RECT};
 use winapi::um::wingdi::*;
