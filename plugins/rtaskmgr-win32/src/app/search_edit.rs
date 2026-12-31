@@ -94,9 +94,10 @@ mod tests {
     use winapi::shared::windef::RECT;
     use winapi::um::wingdi::{CreateBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, SelectObject};
 
-    const ALL_LANGS: [Lang; 14] = [
+    const ALL_LANGS: [Lang; 16] = [
         Lang::En, Lang::Ru, Lang::Ja, Lang::Pt, Lang::Zh, Lang::Cs, Lang::Es,
-        Lang::De, Lang::Fr, Lang::Tr, Lang::ZhTw, Lang::Ko, Lang::Uk, Lang::Pl,
+        Lang::De, Lang::Fr, Lang::Tr, Lang::ZhTw, Lang::Ko, Lang::Uk, Lang::Ar,
+        Lang::Lo, Lang::Pl,
     ];
 
     #[test]
