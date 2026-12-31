@@ -63,10 +63,29 @@ pub(crate) fn click_row(x: i32, right: i32, dpi: i32, entry_idx: usize, is_first
     }
     let mut entries = cm::load();
     let changed = match act {
-        0 => cm::shift(&mut entries, entry_idx, true),
-        1 => cm::shift(&mut entries, entry_idx, false),
+        0 | 1 => {
+            let up = act == 0;
+            let neighbor = if up {
+                entries.get(..entry_idx).and_then(|s| s.iter().rposition(|e| !matches!(e, cm::Entry::Sep)))
+            } else {
+                entries
+                    .get(entry_idx + 1..)
+                    .and_then(|s| s.iter().position(|e| !matches!(e, cm::Entry::Sep)).map(|o| entry_idx + 1 + o))
+            };
+            let ok = cm::shift(&mut entries, entry_idx, up);
+            if ok {
+                if let Some(new_idx) = neighbor {
+                    fx::FX.with_borrow_mut(|f| f.reorder_swap(entry_idx, new_idx, if up { -1.0 } else { 1.0 }));
+                }
+            }
+            ok
+        }
         2 => cm::toggle_sep(&mut entries, entry_idx),
-        _ => cm::remove(&mut entries, entry_idx),
+        _ => {
+            let ok = cm::remove(&mut entries, entry_idx);
+            if ok { fx::FX.with_borrow_mut(|f| f.reorder_clear()); }
+            ok
+        }
     };
     changed && cm::save(&entries).is_ok()
 }
@@ -150,7 +169,10 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
             None
         }
         2 => match cm::reset() {
-            Ok(()) => Some(tr!("rust_settings.ctx_reset_done").into()),
+            Ok(()) => {
+                fx::FX.with_borrow_mut(|f| f.reorder_clear());
+                Some(tr!("rust_settings.ctx_reset_done").into())
+            }
             Err(e) => Some(e.to_string()),
         },
         id if id >= HIDDEN_ID_BASE => {
