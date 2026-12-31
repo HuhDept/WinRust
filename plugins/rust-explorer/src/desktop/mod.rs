@@ -2,6 +2,7 @@
 //! (split out of main.rs; shares its items through `super::*`).
 
 use super::*;
+pub(crate) mod explorer_compat;
 
 mod background;
 pub(super) use background::*;

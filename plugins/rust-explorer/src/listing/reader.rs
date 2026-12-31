@@ -13,7 +13,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 const WAIT: std::time::Duration = std::time::Duration::from_millis(60);
 
 /// What the reader sends back in `WM_ROWS`.
-pub(crate) enum Answer { Opened(Opened), Again(Again), Changed(refresh::Changed), Gone(View), Recent(finding::Recent), Found(finding::Found) }
+pub(crate) enum Answer { Opened(Opened), Again(Again), Changed(refresh::Changed), Gone(View), Recent(finding::Recent), Found(finding::Found), Inherited }
 
 /// Where the rows of a folder go: the tab on screen (`trail`: by Back or Forward), a closed tab that comes back, or tab `Tab`,
 /// which is shown once they are there. `Start`: the window's first folder, with the row to select; `Front`: the tab in front, whose
@@ -45,12 +45,6 @@ pub(crate) fn loading() -> bool { LOADING.get().is_some() }
 pub(super) fn loaded() { LOADING.set(None); }
 #[cfg(test)]
 pub(super) fn set_loading_for_test(req: Option<u32>) { LOADING.set(req); }
-
-/// Reads a folder after its inherited Windows settings are available.
-fn read_on_worker(dir: PathBuf, portable_pidl: Option<sh::PortablePidl>) -> Read {
-    if !no_folder(&dir) && !sh::is_portable(&dir) { shellbags::load_on_worker(); }
-    read(dir, portable_pidl)
-}
 
 /// Reads `dir` in its own order.
 fn read(dir: PathBuf, portable_pidl: Option<sh::PortablePidl>) -> Read {
@@ -135,11 +129,12 @@ pub(crate) fn go_tab(h: HWND, i: usize, then: impl FnOnce() + 'static) {
 /// Shows the folder the window was started with. Even telling a file from a folder asks the disk, so all of it is done on a
 /// worker: the window is up at once.
 pub(crate) fn start(h: HWND) {
+    shellbags::warmup(h);
     let request = wm::NETWORK_NAV.bump();
     let work = move || {
         let (dir, pick) = window_target();
         let dir = folder_path::normalize(dir);
-        let read = if ui_only(&dir) { Read { dir, seen: None, sort: (0, true), rows: Err(None), gone: false, portable: None } } else { read_on_worker(dir, None) };
+        let read = if ui_only(&dir) { Read { dir, seen: None, sort: (0, true), rows: Err(None), gone: false, portable: None } } else { read(dir, None) };
         Opened { request, to: To::Start(pick), read }
     };
     match on_worker(h, work, Answer::Opened) {
@@ -178,7 +173,7 @@ fn open(h: HWND, to: To, dir: PathBuf, then: Box<dyn FnOnce()>) -> Result<bool, 
     let request = wm::NETWORK_NAV.bump();
     let portable_pidl = sh::marshal_portable_dir(&dir);
     OPENED.set(Some((request, then)));
-    if let Some(o) = on_worker(h, move || Opened { request, to, read: read_on_worker(dir, portable_pidl) }, Answer::Opened)? { opened(h, o); return Ok(true); }
+    if let Some(o) = on_worker(h, move || Opened { request, to, read: read(dir, portable_pidl) }, Answer::Opened)? { opened(h, o); return Ok(true); }
     Ok(false)
 }
 
@@ -199,7 +194,7 @@ pub(crate) fn reload_then(h: HWND, then: impl FnOnce() + 'static) {
     RELOADS.set(request);
     RELOADED.with_borrow_mut(|v| v.push((request, Box::new(then))));
     let portable_pidl = sh::marshal_portable_dir(&dir);
-    match on_worker(h, { let dir = dir.clone(); move || Again { request, search, read: read_on_worker(dir, portable_pidl) } }, Answer::Again) {
+    match on_worker(h, { let dir = dir.clone(); move || Again { request, search, read: read(dir, portable_pidl) } }, Answer::Again) {
         Ok(Some(a)) => again(h, a),
         Ok(None) => {}
         Err(()) => { load(h, dir); reloaded(); } // no thread to be had
@@ -233,6 +228,7 @@ pub(crate) fn answered(h: HWND, a: Answer) {
         Answer::Gone(view) => unsafe { refresh::leave(h, view) },
         Answer::Recent(r) => finding::recent_answered(h, r),
         Answer::Found(f) => finding::drives_searched(h, f),
+        Answer::Inherited => super::load::inherited(h),
     }
 }
 
@@ -300,6 +296,35 @@ fn opened(h: HWND, o: Opened) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn files_are_read_while_inherited_views_are_still_loading() {
+        use std::{sync::mpsc::channel, time::Duration};
+        let root = env::temp_dir().join(format!("rx-inherited-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("ready.txt"), b"ready").unwrap();
+        let (started, loading) = channel();
+        let (resume, paused) = channel();
+        let (ready, rows) = channel();
+        let answer = std::thread::scope(|scope| {
+            scope.spawn(move || {
+                shellbags::cache_for_test().get_or_init(|| {
+                    started.send(()).unwrap();
+                    let _ = paused.recv_timeout(Duration::from_secs(5));
+                    std::collections::HashMap::new()
+                });
+            });
+            loading.recv_timeout(Duration::from_secs(5)).unwrap();
+            let dir = root.clone();
+            scope.spawn(move || { let _ = ready.send(read(dir, None).rows); });
+            let answer = rows.recv_timeout(Duration::from_secs(2));
+            let _ = resume.send(());
+            answer
+        });
+        fs::remove_dir_all(&root).unwrap();
+        let rows = answer.expect("file enumeration waited for unrelated inherited views").unwrap();
+        assert!(rows.iter().any(|r| r.name == "ready.txt"));
+    }
 
     #[test]
     fn an_answer_reaches_the_waiting_window_or_is_posted_late_never_both_or_none() {

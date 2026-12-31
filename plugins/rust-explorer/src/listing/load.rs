@@ -32,6 +32,20 @@ pub(crate) fn relist(h: HWND) {
     load_rows(h, dir, SEEN_CHANGE.get(), rows, false);
 }
 
+/// The background ShellBags import finished. Reuse the visible rows; explicit WinRust choices still win.
+pub(super) fn inherited(h: HWND) {
+    let dir = cur_dir();
+    if super::reader::loading() || desk() || ui::searching() || no_folder(&dir) || sh::is_portable(&dir) || in_zip() { return; }
+    if shellbags::for_dir(&dir).is_none() { return; }
+    let keep = chosen();
+    let (sort, (thumbs, size)) = folders::for_dir(&dir);
+    SORT_COL.store(sort.0, Relaxed);
+    SORT_ASC.store(sort.1, Relaxed);
+    apply_folder_view(size, thumbs);
+    relist(h);
+    if !keep.is_empty() { unsafe { select_paths(&keep) }; }
+}
+
 thread_local! {
     /// Last directory published to `shellwin::navigated` for this window; prevents `show_loading` from suppressing
     /// registration when real rows arrive while still skipping redundant Shell IPC on same-dir relists/zooms.

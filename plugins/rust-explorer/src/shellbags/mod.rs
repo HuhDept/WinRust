@@ -199,21 +199,22 @@ fn load_all() -> HashMap<String, BagView> {
 
 static BAGS: OnceLock<HashMap<String, BagView>> = OnceLock::new();
 
-/// Starts loading HKCU ShellBags asynchronously on a background thread at startup so registry + PIDL
-/// parsing overlaps with window creation and drive enumeration instead of stalling the UI thread.
-pub(crate) fn warmup() {
+#[cfg(test)]
+pub(crate) fn cache_for_test() -> &'static OnceLock<HashMap<String, BagView>> { &BAGS }
+
+/// Imports Explorer's saved views independently of file enumeration, then lets the window apply them.
+pub(crate) fn warmup(h: windows_sys::Win32::Foundation::HWND) {
     if cfg!(test) { return; }
     static STARTED: OnceLock<()> = OnceLock::new();
+    let hw = h as isize;
     STARTED.get_or_init(|| {
         let _ = std::thread::Builder::new()
             .name("shellbags-warmup".into())
-            .spawn(load_on_worker);
+            .spawn(move || {
+                let _ = BAGS.get_or_init(load_all);
+                let _ = crate::wm::ROWS.post(hw, crate::listing::Answer::Inherited);
+            });
     });
-}
-
-/// Waits for the inherited folder settings before reading rows on a worker.
-pub(crate) fn load_on_worker() {
-    if !cfg!(test) { let _ = BAGS.get_or_init(load_all); }
 }
 
 /// Returns cached settings without waiting for the registry walk on the UI thread.
