@@ -7,7 +7,9 @@
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::HANDLE;
 use windows_sys::Win32::NetworkManagement::WiFi::{
-    WLAN_PROFILE_INFO_LIST, WlanFreeMemory, WlanGetProfile, WlanGetProfileList,
+    DOT11_AUTH_ALGO_80211_OPEN, DOT11_AUTH_ALGO_RSNA_PSK, DOT11_AUTH_ALGO_WPA_PSK,
+    DOT11_AUTH_ALGO_WPA3_SAE, WLAN_PROFILE_INFO_LIST, WlanFreeMemory, WlanGetProfile,
+    WlanGetProfileList,
 };
 use windows_sys::core::{GUID, PWSTR};
 
@@ -43,12 +45,12 @@ pub fn xml_tag<'a>(xml: &'a str, tag: &str) -> &'a str {
 /// `(auth algorithm, secured)` from a WLAN profile XML; unknowns read as WPA2-Personal.
 pub fn auth_from_xml(xml: &str) -> (i32, bool) {
     match xml_tag(xml, "authentication") {
-        "open" => (1, false),
-        "WPAPSK" => (4, true),
-        "WPA2PSK" => (7, true),
-        "WPA3SAE" => (9, true),
-        _ if xml_tag(xml, "encryption") == "none" => (1, false),
-        _ => (7, true),
+        "open" => (DOT11_AUTH_ALGO_80211_OPEN, false),
+        "WPAPSK" => (DOT11_AUTH_ALGO_WPA_PSK, true),
+        "WPA2PSK" => (DOT11_AUTH_ALGO_RSNA_PSK, true),
+        "WPA3SAE" => (DOT11_AUTH_ALGO_WPA3_SAE, true),
+        _ if xml_tag(xml, "encryption") == "none" => (DOT11_AUTH_ALGO_80211_OPEN, false),
+        _ => (DOT11_AUTH_ALGO_RSNA_PSK, true),
     }
 }
 
@@ -71,7 +73,7 @@ pub fn saved_profiles_with_current(
         out.push(SavedProfile { name, auth, secure, connected });
     }
     if let Some(name) = current.filter(|_| !matched) {
-        out.insert(0, SavedProfile { name: name.to_string(), auth: 7, secure: true, connected: true });
+        out.push(SavedProfile { name: name.to_string(), auth: DOT11_AUTH_ALGO_RSNA_PSK, secure: true, connected: true });
     }
     out.sort_by_key(|p| !p.connected);
     out
@@ -94,6 +96,9 @@ pub fn current_profile_name(g: &GUID) -> Option<String> {
     }
 
     let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+    if hr.is_err() && hr.0 != windows_sys::Win32::Foundation::RPC_E_CHANGED_MODE {
+        return None;
+    }
     let _com = ComGuard(hr.is_ok());
     unsafe {
         let nlm: INetworkListManager = CoCreateInstance::<_, INetworkListManager>(&NetworkListManager, None, CLSCTX_ALL).ok()?;
@@ -107,41 +112,58 @@ pub fn current_profile_name(g: &GUID) -> Option<String> {
             let Some(c) = one[0].take() else { break };
             let Ok(id) = c.GetAdapterId() else { continue };
             let gid = GUID { data1: id.data1, data2: id.data2, data3: id.data3, data4: id.data4 };
-            if same_guid(g, &gid) {
-                if let Ok(cn) = c.GetConnectivity() {
-                    if cn.0 != 0 {
-                        return c.GetNetwork().ok().and_then(|net| net.GetName().ok()).map(|b| b.to_string());
-                    }
-                }
+            if !same_guid(g, &gid) {
+                continue;
             }
+            let Ok(cn) = c.GetConnectivity() else { continue };
+            if cn.0 == 0 {
+                continue;
+            }
+            return c.GetNetwork().ok().and_then(|net| net.GetName().ok()).map(|b| b.to_string());
         }
         None
     }
 }
 
+struct WlanMem<T>(*mut T);
+impl<T> Drop for WlanMem<T> {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { WlanFreeMemory(self.0 as *const _) };
+        }
+    }
+}
+
 /// `(auth algorithm, secured)` of a saved profile, from its XML; unknowns read as WPA2-Personal.
-/// Caller must verify `winrust_common::wlan_api()` before calling.
+///
+/// # Safety
+/// Caller must verify `winrust_common::wlan_api()` and pass a valid open WLAN client handle `h`
+/// returned by `WlanOpenHandle`.
 pub unsafe fn profile_auth(h: HANDLE, g: &GUID, name: &str) -> (i32, bool) {
     let w: Vec<u16> = name.encode_utf16().chain([0]).collect();
     let mut xml: PWSTR = null_mut();
     if unsafe { WlanGetProfile(h, g, w.as_ptr(), null(), &mut xml, null_mut(), null_mut()) } != 0 || xml.is_null() {
-        return (7, true);
+        return (DOT11_AUTH_ALGO_RSNA_PSK, true);
     }
+    let _xml_guard = WlanMem(xml);
     let mut len = 0usize;
     while unsafe { *xml.add(len) } != 0 {
         len += 1;
     }
     let s = String::from_utf16_lossy(unsafe { core::slice::from_raw_parts(xml, len) });
-    unsafe { WlanFreeMemory(xml as *const _) };
     auth_from_xml(&s)
 }
 
 /// Saved profiles of one adapter as fallback rows, with the connected network first.
-/// Caller must verify `winrust_common::wlan_api()` before calling.
+///
+/// # Safety
+/// Caller must verify `winrust_common::wlan_api()` and pass a valid open WLAN client handle `h`
+/// returned by `WlanOpenHandle`.
 pub unsafe fn saved_profiles(h: HANDLE, g: &GUID, current: Option<String>) -> Vec<SavedProfile> {
     let mut raw = Vec::new();
     let mut list: *mut WLAN_PROFILE_INFO_LIST = null_mut();
     if unsafe { WlanGetProfileList(h, g, null(), &mut list) } == 0 && !list.is_null() {
+        let _list_guard = WlanMem(list);
         let l = unsafe { &*list };
         for i in 0..l.dwNumberOfItems as usize {
             let p = unsafe { &*l.ProfileInfo.as_ptr().add(i) };
@@ -152,7 +174,6 @@ pub unsafe fn saved_profiles(h: HANDLE, g: &GUID, current: Option<String>) -> Ve
             let (auth, secure) = unsafe { profile_auth(h, g, &name) };
             raw.push((name, auth, secure));
         }
-        unsafe { WlanFreeMemory(list as *const _) };
     }
     saved_profiles_with_current(raw, current.as_deref())
 }

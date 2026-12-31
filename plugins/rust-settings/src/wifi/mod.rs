@@ -188,9 +188,9 @@ pub fn list() -> Vec<Net> {
                         connected: p.connected,
                         profile: Some(p.name),
                         sec: Some(match p.auth {
-                            1 => Sec::Open,
-                            4 => Sec::Wpa { tkip: false },
-                            9 => Sec::Wpa3,
+                            DOT11_AUTH_ALGO_80211_OPEN => Sec::Open,
+                            DOT11_AUTH_ALGO_WPA_PSK => Sec::Wpa { tkip: false },
+                            DOT11_AUTH_ALGO_WPA3_SAE => Sec::Wpa3,
                             _ => Sec::Wpa2 { tkip: false },
                         }),
                         eap: None,
