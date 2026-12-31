@@ -388,3 +388,7 @@
 "installer.winlogon_shell_missing_after_install" = "Winlogon\\Shell 项未指向 {path}。"
 "installer.shell_config_restored" = "已恢复之前的 Windows 外壳配置。"
 "installer.shell_config_restore_failed" = "无法完全恢复之前的 Windows 外壳配置：{error}"
+"installer.overlay_start_failed" = "{path} 在安装期间未能启动或意外退出。"
+"installer.overlay_start_delayed" = "{path} 已注册，但启动有所延迟；它可能仍在启动中，或将在下次登录时启动。"
+"installer.upgrade_previous_shell_restored" = "已恢复上一个正常工作的 WinRust 外壳配置。"
+"installer.upgrade_previous_shell_restore_failed" = "无法恢复上一个 WinRust 外壳配置（{error}）；正在回退到恢复 Windows 资源管理器。"

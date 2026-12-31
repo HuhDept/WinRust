@@ -388,3 +388,7 @@
 "installer.winlogon_shell_missing_after_install" = "Wpis Winlogon\\Shell nie wskazuje na {path}."
 "installer.shell_config_restored" = "Przywrócono poprzednią konfigurację powłoki Windows."
 "installer.shell_config_restore_failed" = "Nie udało się w pełni przywrócić poprzedniej konfiguracji powłoki Windows: {error}"
+"installer.overlay_start_failed" = "Program {path} nie uruchomił się lub zakończył działanie nieoczekiwanie podczas instalacji."
+"installer.overlay_start_delayed" = "Program {path} został zarejestrowany, ale uruchomienie jest opóźnione; może się jeszcze uruchamiać lub uruchomi się przy następnym logowaniu."
+"installer.upgrade_previous_shell_restored" = "Przywrócono poprzednią działającą konfigurację powłoki WinRust."
+"installer.upgrade_previous_shell_restore_failed" = "Nie udało się przywrócić poprzedniej konfiguracji powłoki WinRust ({error}); następuje powrót do przywrócenia Eksploratora Windows."

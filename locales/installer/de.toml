@@ -388,3 +388,7 @@
 "installer.winlogon_shell_missing_after_install" = "Der Winlogon\\Shell-Eintrag verweist nicht auf {path}."
 "installer.shell_config_restored" = "Die vorherige Windows-Shell-Konfiguration wurde wiederhergestellt."
 "installer.shell_config_restore_failed" = "Die vorherige Windows-Shell-Konfiguration konnte nicht vollständig wiederhergestellt werden: {error}"
+"installer.overlay_start_failed" = "{path} wurde während der Installation nicht gestartet oder unerwartet beendet."
+"installer.overlay_start_delayed" = "{path} wurde registriert, der Start verzögert sich jedoch; das Programm startet möglicherweise noch oder bei der nächsten Anmeldung."
+"installer.upgrade_previous_shell_restored" = "Die vorherige funktionierende WinRust-Shell-Konfiguration wurde wiederhergestellt."
+"installer.upgrade_previous_shell_restore_failed" = "Die vorherige WinRust-Shell-Konfiguration konnte nicht wiederhergestellt werden ({error}); Windows-Explorer wird stattdessen wiederhergestellt."

@@ -388,3 +388,7 @@
 "installer.winlogon_shell_missing_after_install" = "Запись Winlogon\\Shell не указывает на {path}."
 "installer.shell_config_restored" = "Прежняя конфигурация оболочки Windows восстановлена."
 "installer.shell_config_restore_failed" = "Не удалось полностью восстановить прежнюю конфигурацию оболочки Windows: {error}"
+"installer.overlay_start_failed" = "{path} не запустился или неожиданно завершился во время установки."
+"installer.overlay_start_delayed" = "{path} зарегистрирован, но запуск задерживается; он ещё может запускаться или запустится при следующем входе в систему."
+"installer.upgrade_previous_shell_restored" = "Предыдущая рабочая конфигурация оболочки WinRust восстановлена."
+"installer.upgrade_previous_shell_restore_failed" = "Не удалось восстановить предыдущую конфигурацию оболочки WinRust ({error}); выполняется восстановление Проводника Windows."

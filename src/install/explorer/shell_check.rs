@@ -1,4 +1,4 @@
-//! Post-install verification and rollback helpers for `rs-shell.exe` and `rs-overlay`.
+//! Post-install verification, overlay startup confirmation, and rollback helpers for `rs-shell.exe` and `rs-overlay`.
 use super::*;
 
 pub(super) fn shell_issue_msg(issue: MissingShell, sh: &Path) -> String {
@@ -8,59 +8,159 @@ pub(super) fn shell_issue_msg(issue: MissingShell, sh: &Path) -> String {
         MissingShell::DirectShellBinding => trf!("installer.winlogon_shell_missing_after_install", path = path),
         MissingShell::OverlayTask => trf!("installer.rs_overlay_missing_after_install", path = path),
         MissingShell::OverlayRun => trf!("installer.rs_overlay_run_missing_after_install", path = path),
+        MissingShell::OverlayStart => trf!("installer.overlay_start_failed", path = path),
     }
+}
+
+pub(super) fn verify_overlay_task(sid: &str, sh: &Path) -> bool {
+    crate::task::verify_logon_task("rs-overlay", sh, "--overlay", sid, |raw, want_sid| {
+        raw.eq_ignore_ascii_case(want_sid) || name_sid(raw).is_some_and(|s| s.eq_ignore_ascii_case(want_sid))
+    })
 }
 
 pub(super) fn verify_active_exe(sh: &Path) -> Result<(), String> {
     verify_shell_install(sh.is_file(), LaunchMode::DirectShell, true).map_err(|i| shell_issue_msg(i, sh))
 }
 
-pub(super) fn verify_active_shell(sid: &str, sh: &Path, mode: LaunchMode) -> Result<(), String> {
+pub(super) fn verify_active_shell_kind(sid: &str, sh: &Path, mode: LaunchMode) -> Result<(), MissingShell> {
     let binding_ok = match mode {
         LaunchMode::DirectShell => our_winlogon_shell(sid),
-        LaunchMode::OverlayTask => crate::task::launches("rs-overlay", sh),
+        LaunchMode::OverlayTask => verify_overlay_task(sid, sh),
         LaunchMode::OverlayRun => i18n::reg::get_text(&i18n::reg::for_user(RUN_KEY, sid), "rs-overlay")
             .is_some_and(|v| matches_overlay_run_value(&v, sh)),
     };
-    verify_shell_install(sh.is_file(), mode, binding_ok).map_err(|i| shell_issue_msg(i, sh))
+    verify_shell_install(sh.is_file(), mode, binding_ok)
 }
 
-/// Restores the prior Windows shell, folder bindings, `AutoRestartShell`, and service settings after a failed install.
-pub(super) fn rollback_failed_install(
+pub(super) fn verify_active_shell(sid: &str, sh: &Path, mode: LaunchMode) -> Result<(), String> {
+    verify_active_shell_kind(sid, sh, mode).map_err(|i| shell_issue_msg(i, sh))
+}
+
+pub(super) fn overlay_process_running(sh: &Path) -> bool {
+    let want = sh.to_string_lossy();
+    winrust_common::proc::pids("rs-shell.exe").into_iter().any(|pid| {
+        if !winrust_common::proc::exe_path(pid).is_some_and(|p| p.eq_ignore_ascii_case(&want)) {
+            return false;
+        }
+        // Cross-account elevation can deny VM_READ for cmdline(); require --overlay whenever readable.
+        match winrust_common::proc::cmdline(pid) {
+            Some(c) => winrust_common::proc::split_exe(&c)
+                .is_some_and(|(_, rest)| rest.split_whitespace().any(|a| a.eq_ignore_ascii_case("--overlay"))),
+            None => true,
+        }
+    })
+}
+
+pub(super) fn dispatch_overlay(sh: &Path, task_ok: bool) -> bool {
+    if task_ok && crate::task::run("rs-overlay").is_ok() {
+        return true;
+    }
+    if winrust_common::launch::session_user_args(sh, &["--overlay"]) {
+        return true;
+    }
+    Command::new(winrust_common::launch::system_program("explorer.exe")).arg(rx_lnk()).spawn().is_ok()
+}
+
+pub(super) fn confirm_overlay_started(
+    sid: &str,
+    sh: &Path,
+    mode: LaunchMode,
+    launch_dispatched: bool,
+    max_polls: usize,
+) -> Result<(), String> {
+    let outcome = wait_for_overlay_start(
+        launch_dispatched,
+        max_polls,
+        2,
+        || overlay_process_running(sh),
+        || verify_active_shell_kind(sid, sh, mode),
+        || std::thread::sleep(std::time::Duration::from_millis(150)),
+    ).map_err(|i| shell_issue_msg(i, sh))?;
+    if outcome == StartupOutcome::DelayedPending {
+        WARN.lock().unwrap().push(trf!("installer.overlay_start_delayed", path = sh.display()));
+    }
+    Ok(())
+}
+
+pub(super) fn remove_file_if_present(path: &Path) -> Result<(), String> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    }
+}
+
+pub(super) fn kill_and_confirm(path: &Path) -> Result<(), String> {
+    let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+        return Ok(());
+    };
+    let want = path.to_string_lossy();
+    let matching = || -> Vec<u32> {
+        winrust_common::proc::pids(&name)
+            .into_iter()
+            .filter(|&pid| winrust_common::proc::exe_path(pid).is_some_and(|p| p.eq_ignore_ascii_case(&want)))
+            .collect()
+    };
+    let mut live = matching();
+    if live.is_empty() {
+        return Ok(());
+    }
+    for &pid in &live {
+        winrust_common::proc::kill(pid);
+    }
+    for _ in 0..10 {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        live = matching();
+        if live.is_empty() {
+            return Ok(());
+        }
+    }
+    Err(format!("{}: process still running (pid {:?})", path.display(), live))
+}
+
+/// Full rollback to stock Windows Explorer for failed fresh installs (or failed upgrade recovery fallback).
+/// Never silently discards cleanup failures or removes retry state when any step fails.
+pub(super) fn rollback_fresh(
     sid: &str,
     first_setup: bool,
     auto_restart_written: bool,
     service_trimmed: bool,
     has_snapshot: bool,
 ) -> Result<(), String> {
-    let _ = crate::task::stop("rs-overlay");
-    let _ = crate::task::delete("rs-overlay");
-    let _ = reg_del_val(&i18n::reg::for_user(RUN_KEY, sid), "rs-overlay");
     let mut errs = Vec::new();
+    let push = |errs: &mut Vec<String>, r: Result<(), String>| {
+        if let Err(e) = r {
+            errs.push(e);
+        }
+    };
+    push(&mut errs, crate::task::stop_if_present("rs-overlay"));
+    push(&mut errs, crate::task::delete_if_present("rs-overlay"));
+    push(&mut errs, reg_del_val(&i18n::reg::for_user(RUN_KEY, sid), "rs-overlay"));
     let j = rx_journal();
-    if let Err(e) = j.as_ref().map_err(Clone::clone).and_then(Journal::give_back) { errs.push(e); }
-    if let Err(e) = clear_user_our_winlogon_shell(sid) { errs.push(e); }
-    if let Err(e) = restore_folder_bindings(sid) { errs.push(e); }
+    push(&mut errs, j.as_ref().map_err(Clone::clone).and_then(Journal::give_back));
+    push(&mut errs, clear_user_our_winlogon_shell(sid));
+    push(&mut errs, restore_folder_bindings(sid));
     if auto_restart_written || first_setup {
-        if let Err(e) = AUTO_RESTART_SHELL.restore(trim_read, trim_write, remove_dword) { errs.push(e); }
+        push(&mut errs, AUTO_RESTART_SHELL.restore(trim_read, trim_write, remove_dword).map(|_| ()));
     }
     if service_trimmed {
-        if let Err(e) = restore_service_trim() { errs.push(e); }
+        push(&mut errs, restore_service_trim());
     }
     for n in ["rs-shell.exe", "rust-explorer.exe"] {
-        let _ = run("taskkill", &["/f", "/im", n]);
+        push(&mut errs, kill_and_confirm(&rx_dir().join(n)));
     }
     winrust_common::settings::ensure_explorer_shell();
-    if errs.is_empty() {
-        let _ = fs::remove_file(rx_lnk());
-        let _ = fs::remove_file(start_lnk("Rust Explorer"));
-        if first_setup && !has_snapshot {
-            let _ = remove_dword(RX_SETUP_PENDING);
-            let _ = reg_del_tree(RX_STATE);
-        }
-        if let Ok(j) = j { j.finish_if(!rx_dir().join("rs-shell.exe").is_file()); }
-        Ok(())
-    } else {
-        Err(errs.join("; "))
+    if !errs.is_empty() {
+        return join_errors(errs);
     }
+    push(&mut errs, remove_file_if_present(&rx_lnk()));
+    push(&mut errs, remove_file_if_present(&start_lnk("Rust Explorer")));
+    if first_setup && !has_snapshot {
+        push(&mut errs, remove_dword(RX_SETUP_PENDING));
+        push(&mut errs, reg_del_tree(RX_STATE));
+    }
+    if let Ok(j) = j {
+        push(&mut errs, j.finish_checked(!rx_dir().join("rs-shell.exe").is_file()));
+    }
+    join_errors(errs)
 }

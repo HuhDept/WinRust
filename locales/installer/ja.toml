@@ -388,3 +388,7 @@
 "installer.winlogon_shell_missing_after_install" = "Winlogon\\Shell の項目が {path} を指していません。"
 "installer.shell_config_restored" = "以前の Windows シェル設定を復元しました。"
 "installer.shell_config_restore_failed" = "以前の Windows シェル設定を完全に復元できませんでした: {error}"
+"installer.overlay_start_failed" = "インストール中に {path} が起動しなかったか、予期せず終了しました。"
+"installer.overlay_start_delayed" = "{path} は登録されましたが、起動が遅延しています。まだ起動中であるか、次回のサインイン時に起動します。"
+"installer.upgrade_previous_shell_restored" = "以前正常に動作していた WinRust シェル構成を復元しました。"
+"installer.upgrade_previous_shell_restore_failed" = "以前の WinRust シェル構成を復元できませんでした ({error})。Windows エクスプローラーの復元へフォールバックします。"

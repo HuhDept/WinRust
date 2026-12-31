@@ -388,3 +388,7 @@
 "installer.winlogon_shell_missing_after_install" = "L’entrée Winlogon\\Shell ne pointe pas vers {path}."
 "installer.shell_config_restored" = "La configuration précédente du shell Windows a été restaurée."
 "installer.shell_config_restore_failed" = "Impossible de restaurer entièrement la configuration précédente du shell Windows : {error}"
+"installer.overlay_start_failed" = "{path} ne s’est pas lancé ou s’est fermé de façon inattendue pendant l’installation."
+"installer.overlay_start_delayed" = "{path} a été enregistré, mais le démarrage est retardé ; il peut encore être en cours de démarrage ou démarrera à la prochaine ouverture de session."
+"installer.upgrade_previous_shell_restored" = "La précédente configuration fonctionnelle du shell WinRust a été restaurée."
+"installer.upgrade_previous_shell_restore_failed" = "Impossible de restaurer la précédente configuration du shell WinRust ({error}) ; retour à la restauration de l’Explorateur Windows."

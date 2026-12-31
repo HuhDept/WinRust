@@ -388,3 +388,7 @@
 "installer.winlogon_shell_missing_after_install" = "إدخال Winlogon\\Shell لا يشير إلى {path}."
 "installer.shell_config_restored" = "تمت استعادة إعدادات صدفة Windows السابقة."
 "installer.shell_config_restore_failed" = "تعذر استعادة إعدادات صدفة Windows السابقة بالكامل: {error}"
+"installer.overlay_start_failed" = "{path} لم يبدأ أو أُغلق بشكل غير متوقع أثناء التثبيت."
+"installer.overlay_start_delayed" = "تم تسجيل {path}، لكن بدء التشغيل متأخر؛ قد يكون لا يزال قيد البدء أو سيبدأ عند تسجيل الدخول التالي."
+"installer.upgrade_previous_shell_restored" = "تمت استعادة إعدادات غلاف WinRust السابقة التي كانت تعمل."
+"installer.upgrade_previous_shell_restore_failed" = "تعذر استعادة إعدادات غلاف WinRust السابقة ({error})؛ يتم الرجوع إلى استعادة Windows Explorer."

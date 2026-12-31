@@ -388,3 +388,7 @@
 "installer.winlogon_shell_missing_after_install" = "Winlogon\\Shell 項目未指向 {path}。"
 "installer.shell_config_restored" = "已還原先前的 Windows 殼層設定。"
 "installer.shell_config_restore_failed" = "無法完整還原先前的 Windows 殼層設定：{error}"
+"installer.overlay_start_failed" = "{path} 在安裝期間未能啟動或意外結束。"
+"installer.overlay_start_delayed" = "{path} 已註冊，但啟動有所延遲；它可能仍在啟動中，或將在下次登入時啟動。"
+"installer.upgrade_previous_shell_restored" = "已還原上一個運作正常的 WinRust 外殼設定。"
+"installer.upgrade_previous_shell_restore_failed" = "無法還原上一個 WinRust 外殼設定（{error}）；正在回復並還原 Windows 檔案總管。"

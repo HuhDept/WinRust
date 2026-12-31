@@ -388,3 +388,7 @@
 "installer.winlogon_shell_missing_after_install" = "Winlogon\\Shell 항목이 {path}을(를) 가리키지 않습니다."
 "installer.shell_config_restored" = "이전 Windows 셸 구성을 복원했습니다."
 "installer.shell_config_restore_failed" = "이전 Windows 셸 구성을 완전히 복원하지 못했습니다: {error}"
+"installer.overlay_start_failed" = "설치 중 {path}이(가) 시작되지 않았거나 예기치 않게 종료되었습니다."
+"installer.overlay_start_delayed" = "{path}이(가) 등록되었지만 시작이 지연되고 있습니다. 아직 시작 중이거나 다음 로그인 시 시작됩니다."
+"installer.upgrade_previous_shell_restored" = "이전에 정상 작동하던 WinRust 셸 구성을 복원했습니다."
+"installer.upgrade_previous_shell_restore_failed" = "이전 WinRust 셸 구성을 복원하지 못했습니다 ({error}). Windows 탐색기 복원으로 전환합니다."

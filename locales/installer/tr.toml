@@ -388,3 +388,7 @@
 "installer.winlogon_shell_missing_after_install" = "Winlogon\\Shell girdisi {path} konumunu göstermiyor."
 "installer.shell_config_restored" = "Önceki Windows kabuğu yapılandırması geri yüklendi."
 "installer.shell_config_restore_failed" = "Önceki Windows kabuğu yapılandırması tam olarak geri yüklenemedi: {error}"
+"installer.overlay_start_failed" = "{path} kurulum sırasında başlatılamadı veya beklenmedik şekilde kapandı."
+"installer.overlay_start_delayed" = "{path} kaydedildi ancak başlatma gecikti; hâlâ başlatılıyor olabilir veya bir sonraki oturum açılışında başlatılacaktır."
+"installer.upgrade_previous_shell_restored" = "Önceki çalışan WinRust kabuk yapılandırması geri yüklendi."
+"installer.upgrade_previous_shell_restore_failed" = "Önceki WinRust kabuk yapılandırması geri yüklenemedi ({error}); Windows Gezgini geri yükleme işlemine geçiliyor."

@@ -388,3 +388,7 @@
 "installer.winlogon_shell_missing_after_install" = "Položka Winlogon\\Shell neodkazuje na {path}."
 "installer.shell_config_restored" = "Předchozí nastavení prostředí Windows bylo obnoveno."
 "installer.shell_config_restore_failed" = "Nepodařilo se plně obnovit předchozí nastavení prostředí Windows: {error}"
+"installer.overlay_start_failed" = "{path} se během instalace nespustil nebo byl neočekávaně ukončen."
+"installer.overlay_start_delayed" = "{path} byl zaregistrován, ale spuštění se zpožďuje; může se ještě spouštět nebo se spustí při příštím přihlášení."
+"installer.upgrade_previous_shell_restored" = "Předchozí funkční konfigurace prostředí WinRust byla obnovena."
+"installer.upgrade_previous_shell_restore_failed" = "Nepodařilo se obnovit předchozí konfiguraci prostředí WinRust ({error}); vrací se k obnovení Průzkumníka Windows."
