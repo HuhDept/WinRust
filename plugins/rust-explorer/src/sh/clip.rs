@@ -1,5 +1,5 @@
 use std::{ffi::c_void, path::PathBuf};
-use windows::{core::*, Win32::{Foundation::*, System::{Com::*, DataExchange::{IsClipboardFormatAvailable, RegisterClipboardFormatW}, Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock}, Ole::*}, UI::Shell::{Common::ITEMIDLIST, *}}};
+use windows::{core::*, Win32::{Foundation::*, System::{Com::*, DataExchange::{IsClipboardFormatAvailable, RegisterClipboardFormatW}, Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock}, Ole::*}, UI::Shell::{Common::ITEMIDLIST, *}}};
 use super::{decode::{DecodeSlot, stale_gate}, fileop::{wide, item}, drop_util::hdrop_paths};
 
 /// Background thumbnail loaders: GetImage for each (era, row, path) asked for, result handed to `pictures`.
@@ -125,16 +125,27 @@ fn has_clipboard_format(name: PCWSTR) -> bool {
     unsafe { IsClipboardFormatAvailable(RegisterClipboardFormatW(name)).is_ok() }
 }
 
-pub(super) fn preferred_drop_effect(o: &IDataObject) -> Option<u32> {
+/// Reads the block of memory `o` gives for `format`. The answer can come from any program: a medium of another kind is
+/// released unread, and `read` gets no more bytes than the block has.
+fn read_block<R>(o: &IDataObject, format: PCWSTR, read: impl FnOnce(&[u8]) -> Option<R>) -> Option<R> {
     unsafe {
-        let fmt = FORMATETC { cfFormat: RegisterClipboardFormatW(w!("Preferred DropEffect")) as u16, ptd: std::ptr::null_mut(), dwAspect: DVASPECT_CONTENT.0, lindex: -1, tymed: TYMED_HGLOBAL.0 as u32 };
-        let mut m = o.GetData(&fmt).ok()?;
-        let p = GlobalLock(m.u.hGlobal) as *const u32;
-        let v = (!p.is_null()).then(|| *p);
-        let _ = GlobalUnlock(m.u.hGlobal);
-        ReleaseStgMedium(&mut m);
-        v
+        let fmt = FORMATETC { cfFormat: RegisterClipboardFormatW(format) as u16, ptd: std::ptr::null_mut(), dwAspect: DVASPECT_CONTENT.0, lindex: -1, tymed: TYMED_HGLOBAL.0 as u32 };
+        let mut med = o.GetData(&fmt).ok()?;
+        let mut out = None;
+        if med.tymed == TYMED_HGLOBAL.0 as u32 {
+            let p = GlobalLock(med.u.hGlobal) as *const u8;
+            if !p.is_null() {
+                out = read(std::slice::from_raw_parts(p, GlobalSize(med.u.hGlobal)));
+                let _ = GlobalUnlock(med.u.hGlobal);
+            }
+        }
+        ReleaseStgMedium(&mut med);
+        out
     }
+}
+
+pub(super) fn preferred_drop_effect(o: &IDataObject) -> Option<u32> {
+    read_block(o, w!("Preferred DropEffect"), |block| Some(u32::from_ne_bytes(block.get(..4)?.try_into().ok()?)))
 }
 
 /// What is on the system clipboard as files: (paths, cut?). None = no files there.
@@ -185,33 +196,22 @@ pub fn clip_portable() -> Option<(Vec<PathBuf>, bool)> {
 
 /// Absolute PIDLs from `Shell IDList Array`, mapped back to listed portable paths.
 fn idlist_paths(o: &IDataObject) -> Option<Vec<PathBuf>> {
-    unsafe {
-        let fmt = FORMATETC { cfFormat: RegisterClipboardFormatW(w!("Shell IDList Array")) as u16, ptd: std::ptr::null_mut(), dwAspect: DVASPECT_CONTENT.0, lindex: -1, tymed: TYMED_HGLOBAL.0 as u32 };
-        let mut med = o.GetData(&fmt).ok()?;
-        let base = GlobalLock(med.u.hGlobal) as *const u8;
-        let paths = (!base.is_null()).then(|| idlist_paths_from(base)).flatten();
-        let _ = GlobalUnlock(med.u.hGlobal);
-        ReleaseStgMedium(&mut med);
-        paths
-    }
+    read_block(o, w!("Shell IDList Array"), idlist_paths_from)
 }
 
-fn idlist_paths_from(base: *const u8) -> Option<Vec<PathBuf>> {
-    unsafe {
-        let cidl = std::ptr::read_unaligned(base as *const u32) as usize;
-        if cidl == 0 || cidl > 10_000 { return None; }
-        let offset = |i: usize| std::ptr::read_unaligned(base.add(4 + i * 4) as *const u32) as usize;
-        let parent = base.add(offset(0)) as *const ITEMIDLIST;
-        let mut out = Vec::with_capacity(cidl);
-        for i in 1..=cidl {
-            let child = base.add(offset(i)) as *const ITEMIDLIST;
-            let abs = ILCombine(Some(parent), Some(child));
+fn idlist_paths_from(block: &[u8]) -> Option<Vec<PathBuf>> {
+    let (parent, children) = super::idlist::ranges(block)?;
+    let parent = block[parent].as_ptr() as *const ITEMIDLIST;
+    let mut out = Vec::with_capacity(children.len());
+    for child in children {
+        unsafe {
+            let abs = ILCombine(Some(parent), Some(block[child].as_ptr() as *const ITEMIDLIST));
             if abs.is_null() { continue; }
             if let Some(path) = super::portable::path_for_pidl(abs) { out.push(path); }
             CoTaskMemFree(Some(abs as *const c_void));
         }
-        (!out.is_empty()).then_some(out)
     }
+    (!out.is_empty()).then_some(out)
 }
 
 pub fn clip_clear() { unsafe { let _ = OleSetClipboard(None); } }
@@ -245,7 +245,7 @@ pub fn clip_text(h: *mut c_void, text: &str) -> Result<()> {
 
 /// The text on the clipboard. Waits for a program that holds the clipboard or is slow to give the text: for worker threads.
 pub fn clip_text_get() -> Option<String> {
-    use windows::Win32::System::{DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard}, Memory::GlobalSize};
+    use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
     unsafe {
         IsClipboardFormatAvailable(CF_UNICODETEXT.0 as u32).ok()?;
         let mut tries = 0;
@@ -398,6 +398,98 @@ mod tests {
         assert_eq!(run(2, Ok(())), (3, Ok(())));
         assert_eq!(run(0, Err(E_FAIL.into())), (1, Err(E_FAIL)));
         assert_eq!(run(u32::MAX, Ok(())), (11, Err(CLIPBRD_E_CANT_OPEN)));
+    }
+
+    /// Data of another program without `CF_HDROP`, like a camera's: `Shell IDList Array` as this block or, for None, as a
+    /// stream nobody asked for, and a "Preferred DropEffect".
+    #[implement(IDataObject)]
+    struct Offer { idlist: Option<Vec<u8>>, effect: Vec<u8>, _alive: std::sync::Arc<()> }
+
+    impl Offer {
+        fn formats() -> [FORMATETC; 2] {
+            [w!("Shell IDList Array"), w!("Preferred DropEffect")].map(|name| FORMATETC { cfFormat: unsafe { RegisterClipboardFormatW(name) } as u16, ptd: std::ptr::null_mut(), dwAspect: DVASPECT_CONTENT.0, lindex: -1, tymed: TYMED_HGLOBAL.0 as u32 })
+        }
+    }
+
+    impl IDataObject_Impl for Offer_Impl {
+        fn GetData(&self, f: *const FORMATETC) -> Result<STGMEDIUM> {
+            use std::mem::ManuallyDrop;
+            unsafe {
+                let block = match Offer::formats().iter().position(|k| k.cfFormat == (*f).cfFormat) {
+                    Some(0) => self.idlist.as_ref(),
+                    Some(_) => Some(&self.effect),
+                    None => return Err(DV_E_FORMATETC.into()),
+                };
+                let Some(block) = block else {
+                    // whoever gets this medium holds `self` until it is released
+                    let owner: IDataObject = self.to_interface();
+                    return Ok(STGMEDIUM { tymed: TYMED_ISTREAM.0 as u32, u: STGMEDIUM_0 { pstm: ManuallyDrop::new(SHCreateMemStream(Some(&[0; 64]))) }, pUnkForRelease: ManuallyDrop::new(Some(owner.into())) });
+                };
+                let hg = GlobalAlloc(GMEM_MOVEABLE, block.len())?;
+                std::ptr::copy_nonoverlapping(block.as_ptr(), GlobalLock(hg) as *mut u8, block.len());
+                let _ = GlobalUnlock(hg);
+                Ok(STGMEDIUM { tymed: TYMED_HGLOBAL.0 as u32, u: STGMEDIUM_0 { hGlobal: hg }, pUnkForRelease: ManuallyDrop::new(None) })
+            }
+        }
+        fn GetDataHere(&self, _: *const FORMATETC, _: *mut STGMEDIUM) -> Result<()> { Err(E_NOTIMPL.into()) }
+        fn QueryGetData(&self, f: *const FORMATETC) -> HRESULT {
+            if Offer::formats().iter().any(|k| k.cfFormat == unsafe { (*f).cfFormat }) { S_OK } else { DV_E_FORMATETC }
+        }
+        fn GetCanonicalFormatEtc(&self, _: *const FORMATETC, out: *mut FORMATETC) -> HRESULT {
+            unsafe { if !out.is_null() { (*out).ptd = std::ptr::null_mut(); } }
+            DATA_S_SAMEFORMATETC
+        }
+        fn SetData(&self, _: *const FORMATETC, _: *const STGMEDIUM, _: BOOL) -> Result<()> { Err(E_NOTIMPL.into()) }
+        fn EnumFormatEtc(&self, dir: u32) -> Result<IEnumFORMATETC> {
+            if dir != DATADIR_GET.0 as u32 { return Err(E_NOTIMPL.into()); }
+            unsafe { SHCreateStdEnumFmtEtc(&Offer::formats()) }
+        }
+        fn DAdvise(&self, _: *const FORMATETC, _: u32, _: Ref<'_, IAdviseSink>) -> Result<u32> { Err(OLE_E_ADVISENOTSUPPORTED.into()) }
+        fn DUnadvise(&self, _: u32) -> Result<()> { Err(OLE_E_ADVISENOTSUPPORTED.into()) }
+        fn EnumDAdvise(&self) -> Result<IEnumSTATDATA> { Err(OLE_E_ADVISENOTSUPPORTED.into()) }
+    }
+
+    #[test]
+    fn malformed_shell_items_of_another_program_are_ignored() {
+        super::super::init();
+        let alive = std::sync::Arc::new(());
+        let read = |idlist: Option<&[u8]>, effect: &[u8]| {
+            let o: IDataObject = Offer { idlist: idlist.map(<[u8]>::to_vec), effect: effect.to_vec(), _alive: alive.clone() }.into();
+            (idlist_paths(&o), preferred_drop_effect(&o))
+        };
+        assert_eq!(read(Some(&[1, 0, 0]), &[2, 0]), (None, None)); // shorter than the first number of each
+        assert_eq!(read(Some(&[1, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0x7F, 12, 0, 0, 0, 0, 0]), &[2, 0, 0, 0]), (None, Some(2)));
+        assert_eq!(read(None, &[2, 0, 0, 0]), (None, Some(2)));
+        assert_eq!(std::sync::Arc::strong_count(&alive), 1, "the stream was not released");
+    }
+
+    #[test]
+    fn cut_portable_items_are_recognised_and_moved() {
+        use super::super::{fileop::paste_data_object, portable::{ITEMS, PORTABLE, portable_rows}};
+        super::super::init();
+        let root = std::env::temp_dir().join(format!("rx-portable-cut-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (camera, to) = (root.join("camera"), root.join("to"));
+        fs::create_dir_all(&camera).unwrap();
+        fs::create_dir_all(&to).unwrap();
+        for name in ["one", "two"] { fs::write(camera.join(name), b"photo").unwrap(); }
+        // a folder on disk stands in for the camera; it is listed and cut as a camera's folder is
+        let dir = PathBuf::from(PORTABLE).join("Synthetic camera");
+        let it = item(&camera).unwrap();
+        ITEMS.with_borrow_mut(|m| m.insert(dir.clone(), it));
+        assert_eq!(portable_rows(&dir).unwrap().len(), 2);
+        let listed = ["one", "two"].map(|name| dir.join(name));
+        let shell: IDataObject = ui(HWND::default(), &listed).unwrap();
+        let idlist = read_block(&shell, w!("Shell IDList Array"), |block| Some(block.to_vec()));
+        let o: IDataObject = Offer { idlist, effect: DROPEFFECT_MOVE.0.to_ne_bytes().to_vec(), _alive: Default::default() }.into();
+        let seen = idlist_paths(&o);
+        let pasted = paste_data_object(HWND::default(), &o, &to);
+        ITEMS.with_borrow_mut(|m| m.retain(|path, _| !path.starts_with(&dir)));
+        let places = ["one", "two"].map(|name| (camera.join(name).exists(), to.join(name).exists()));
+        let _ = fs::remove_dir_all(&root);
+        assert_eq!(pasted, Ok(true));
+        assert_eq!(places, [(false, true); 2]);
+        assert_eq!(seen.as_deref(), Some(&listed[..]));
     }
 
     #[test]
