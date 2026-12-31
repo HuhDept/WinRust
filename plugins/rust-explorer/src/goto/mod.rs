@@ -14,8 +14,8 @@ use windows_sys::Win32::{
 use winrust_common::tr;
 use crate::{menu, pins, sh};
 
-pub const MENU_GOTO_BASE: u32 = 0x9200;
-const MENU_GOTO_MAX: u32 = 0x93FF;
+pub const MENU_GOTO_BASE: u32 = 0x9400;
+const MENU_GOTO_MAX: u32 = 0x95FF;
 
 #[derive(Clone, Debug)]
 pub enum GotoAction {

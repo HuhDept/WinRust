@@ -280,6 +280,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn goto_commands_do_not_intercept_terminal_actions() {
+        for id in MENU_CUSTOM_TERM_BASE..=MENU_CUSTOM_TERM_EDIT {
+            assert!(!crate::goto::is_goto_id(id));
+        }
+        assert!(crate::goto::is_goto_id(crate::goto::MENU_GOTO_BASE));
+        assert!(!crate::goto::is_goto_id(0x9600));
+    }
+
+    #[test]
     fn parses_terminals_config_with_comments_bom_and_optional_args() {
         let txt = "\u{feff}\
 # comment
