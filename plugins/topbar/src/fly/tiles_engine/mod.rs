@@ -5,8 +5,10 @@ pub mod anim;
 pub mod grid;
 pub mod providers;
 
+#[allow(unused_imports)] // staged for the tile content providers
 pub use anim::{TileAnimPhase, TileAnimPolicy, animations_allowed, TileScheduler};
 pub use grid::{FlowAxis, PlacedTile, TileItem, TileSize, pack_tiles};
+#[allow(unused_imports)] // staged for the tile content providers
 pub use providers::{LiveTileContent, secondary_summary};
 
 /// Context menu actions available on a Live Tile.

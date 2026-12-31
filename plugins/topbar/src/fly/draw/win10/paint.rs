@@ -22,7 +22,7 @@ pub unsafe fn paint_win10_panel(
     scroll_y: i32,
     tiles: &[PlacedTile],
     f_txt: HFONT,
-    f_small: HFONT,
+    _f_small: HFONT,
     f_glyph: HFONT,
 ) {
     let light = style().light();

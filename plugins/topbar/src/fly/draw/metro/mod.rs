@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::mac::draw_icon;
-use crate::fly::tiles_engine::{FlowAxis, TileSize, pack_tiles};
+use crate::fly::tiles_engine::TileSize;
 use winrust_common::style::Pal;
 
 /// Panel logical dimensions (px).
@@ -203,7 +203,7 @@ mod paint_body;
 
 pub(crate) use hit::{metro_activate_sel, metro_item_count, metro_max_scroll, metro_move_sel, metro_pin_count};
 pub(in crate::fly) use hit::metro_rects;
-pub(crate) use layout::{custom_tile_sizes, power_menu_rows, viewport_bottom, viewport_top};
+pub(crate) use layout::{power_menu_rows, viewport_bottom, viewport_top};
 pub(crate) use paint::paint_start_metro;
 
 #[cfg(test)]

@@ -18,7 +18,7 @@ pub unsafe fn paint_action_center(
     pal: &Pal,
     expanded: bool,
     tile_count: usize,
-    f_txt: HFONT,
+    _f_txt: HFONT,
     f_small: HFONT,
     f_semi: HFONT,
     f_glyph: HFONT,

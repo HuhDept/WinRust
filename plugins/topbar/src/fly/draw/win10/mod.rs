@@ -3,15 +3,20 @@
 //! Files: `rail.rs`, `layout.rs`, `paint.rs`.
 
 use super::*;
-use crate::fly::tiles_engine::{pack_tiles, FlowAxis, PlacedTile, TileItem};
+use crate::fly::tiles_engine::PlacedTile;
 
 pub mod layout;
 pub mod paint;
 pub mod rail;
 
-pub use layout::{compute_win10_layout, place_tiles, Win10Layout};
-pub use paint::{paint_win10_panel, WIN10_DARK_BG, WIN10_LIGHT_BG};
-pub use rail::{rail_item_rects, RailItem, RAIL_COLLAPSED_DIP, RAIL_EXPANDED_DIP};
+use rail::RailItem;
+use layout::Win10Layout;
+#[cfg(test)]
+use layout::compute_win10_layout;
+#[cfg(test)]
+use rail::rail_item_rects;
+#[cfg(test)]
+use crate::fly::tiles_engine::{FlowAxis, TileItem, pack_tiles};
 
 /// Hit-test result for the Win10 Start panel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

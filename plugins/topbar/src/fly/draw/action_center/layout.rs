@@ -47,7 +47,7 @@ pub fn compute_action_center_rect(
     bar_thickness_px: i32,
     quick_expanded: bool,
     quick_tile_count: usize,
-    scale: f32,
+    _scale: f32,
 ) -> ActionCenterRect {
     let (wx, wy, ww, wh) = work_rect;
     let panel_w = ACTION_CENTER_WIDTH_DIP;
@@ -90,13 +90,13 @@ pub fn quick_action_tile_rects(
     area: (i32, i32, i32, i32),
     count: usize,
     expanded: bool,
-    scale: f32,
+    _scale: f32,
 ) -> Vec<(i32, i32, i32, i32)> {
-    let (ax, ay, aw, ah) = area;
+    let (ax, ay, aw, _ah) = area;
     let tile_h = QUICK_TILE_H;
     let tile_w = ((aw as f32 - (QUICK_COLS as i32 + 1) as f32 * QUICK_GAP as f32) / QUICK_COLS as f32) as i32;
 
-    let rows = if expanded {
+    let _rows = if expanded {
         count.div_ceil(QUICK_COLS)
     } else {
         1usize.min(count.div_ceil(QUICK_COLS))

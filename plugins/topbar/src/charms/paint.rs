@@ -118,7 +118,7 @@ unsafe fn label(hdc: HDC, a: CharmAction, r: &(i32, i32, i32, i32)) {
     let lr = (r.0, r.3 - 18, r.2, r.3);
     set_bk_transparent(hdc);
     SetTextColor(hdc, color(INK));
-    draw_text(hdc, &lr, &txt.to_string(), DT_CENTER | DT_BOTTOM | DT_SINGLELINE, 0);
+    draw_text(hdc, &lr, txt, DT_CENTER | DT_BOTTOM | DT_SINGLELINE, 0);
 }
 
 // ---- small GDI helpers shared by both panes ----

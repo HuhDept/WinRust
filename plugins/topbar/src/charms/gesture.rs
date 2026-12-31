@@ -131,7 +131,7 @@ pub enum HotCornerState {
 /// The whole state machine: feed it a sample, get the step. Pure, so tests run on the host.
 pub fn step(state: HotCornerState, s: &CornerSample) -> (HotCornerState, GestureStep) {
     if s.blocked() {
-        return (Idle_step(), GestureStep::IDLE);
+        return (idle_step(), GestureStep::IDLE);
     }
     let (sx, step) = match state {
         HotCornerState::Idle => {
@@ -171,7 +171,7 @@ pub fn step(state: HotCornerState, s: &CornerSample) -> (HotCornerState, Gesture
             // SLIDE_DY_DIP towards the center; from a bottom corner it must travel up.
             let down = corner.side().1 > 0; // bottom corners slide up; the top corner slides down
             let dy = if down { start_y - s.y } else { s.y - start_y };
-            let toward_center = if down { dy >= s.px(SLIDE_DY_DIP) } else { dy >= s.px(SLIDE_DY_DIP) };
+            let toward_center = dy >= s.px(SLIDE_DY_DIP);
             if toward_center && still_on_edge(corner, s) {
                 let open_start_preview = corner == CornerKind::BottomRight || corner == CornerKind::TopRight;
                 (
@@ -194,7 +194,7 @@ pub fn step(state: HotCornerState, s: &CornerSample) -> (HotCornerState, Gesture
 }
 
 /// Idle fallback used by the blocked branch.
-fn Idle_step() -> HotCornerState {
+fn idle_step() -> HotCornerState {
     HotCornerState::Idle
 }
 

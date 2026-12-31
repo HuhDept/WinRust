@@ -11,11 +11,15 @@ pub(crate) use win7::*;
 pub(crate) mod xp;
 pub(crate) mod metro;
 use metro::paint_start_metro;
+#[allow(dead_code)] // Win10 Start panel, dispatched later
 pub(crate) mod win10;
 pub(crate) use win10::*;
 pub(crate) mod action_center;
+#[allow(unused_imports)]
 pub(crate) use action_center::*;
+#[allow(dead_code)] // classic quick flyouts, dispatched later
 pub(crate) mod classic_quick;
+#[allow(unused_imports)]
 pub(crate) use classic_quick::*;
 use super::*;
 

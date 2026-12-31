@@ -195,28 +195,28 @@ fn run(a: CharmAction) {
             CharmAction::Search => {
                 let bar = crate::BAR.load(Relaxed) as HWND;
                 if !bar.is_null() {
-                    PostMessageW(bar, bar_state::WIN_START, 0, 0);
+                    PostMessageW(bar, crate::bar::state::WIN_START, 0, 0);
                 }
             }
             CharmAction::Share => {
                 let bar = crate::BAR.load(Relaxed) as HWND;
                 if !bar.is_null() {
-                    PostMessageW(bar, bar_state::WIN_V, 0, 0);
+                    PostMessageW(bar, crate::bar::state::WIN_V, 0, 0);
                 }
             }
             CharmAction::Start => {
                 let bar = crate::BAR.load(Relaxed) as HWND;
                 if !bar.is_null() {
-                    PostMessageW(bar, bar_state::WIN_START, 0, 0);
+                    PostMessageW(bar, crate::bar::state::WIN_START, 0, 0);
                 }
             }
             CharmAction::Devices => {
                 let bar = crate::BAR.load(Relaxed) as HWND;
                 if !bar.is_null() {
-                    PostMessageW(bar, bar_state::WIN_PANEL, b'N' as usize, 0);
+                    PostMessageW(bar, crate::bar::state::WIN_PANEL, b'N' as usize, 0);
                 }
             }
-            CharmAction::Settings => { crate::shared::spawn(|| { let _ = winrust_common::settings::open_shortcut("ms-settings:"); }); }
+            CharmAction::Settings => { crate::shared::spawn(|| { winrust_common::settings::open_shortcut("ms-settings:"); }); }
         }
     }
 }
@@ -225,7 +225,7 @@ fn run(a: CharmAction) {
 pub fn on_hot_corner_timer() {
     unsafe {
         let s = sample();
-        let (next, g) = gesture::step(GESTURE.lock().map(|mut g| *g).unwrap_or(gesture::HotCornerState::Idle), &s);
+        let (next, g) = gesture::step(GESTURE.lock().map(|g| *g).unwrap_or(gesture::HotCornerState::Idle), &s);
         if let Ok(mut g0) = GESTURE.lock() {
             *g0 = next;
         }
@@ -330,7 +330,7 @@ pub fn arm_poll() {
         }
         let active = GESTURE.lock().map(|g| *g != gesture::HotCornerState::Idle).unwrap_or(false);
         let (ms, tol) = if active { (gesture::ACTIVE_POLL_MS, 8) } else { (gesture::IDLE_POLL_MS, gesture::IDLE_TOLERANCE_MS) };
-        SetCoalescableTimer(target, CHARMS_TIMER, ms, None, tol as u32);
+        SetCoalescableTimer(target, CHARMS_TIMER, ms, None, tol);
     }
 }
 
