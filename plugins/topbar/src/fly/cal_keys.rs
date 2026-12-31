@@ -46,6 +46,29 @@ fn start((y, m): (i32, i32), picked: Day, today: Day) -> Day {
 pub(super) unsafe fn press(hw: HWND, vk: u16) -> bool {
     if vk == VK_HOME {
         run_panel_act(Act::CalToday, RECT::default(), 0);
+    } else if jalali_primary() {
+        let k = grid_key(vk, cal_rtl());
+        match k {
+            VK_PRIOR | VK_NEXT => {
+                let (jy, jm) = jalali_step_month(if k == VK_NEXT { 1 } else { -1 });
+                let cur = if SELDAY.get().0 == 0 { cal_today() } else { SELDAY.get() };
+                let jd = winrust_common::jalali::from_gregorian(cur.0, cur.1 as u32, cur.2 as u32).day as i32;
+                let clamped = jd.min(winrust_common::jalali::month_days(jy, jm)) as u32;
+                let (gy, gm, gd) = winrust_common::jalali::to_gregorian(jy, jm as u32, clamped);
+                SELDAY.set((gy, gm as i32, gd as i32));
+            }
+            VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN => {
+                let delta = match k { VK_LEFT => -1, VK_RIGHT => 1, VK_UP => -7, _ => 7 };
+                let cur = if SELDAY.get().0 == 0 { cal_today() } else { SELDAY.get() };
+                let day_no = winrust_common::jalali::days_from_gregorian(cur.0, cur.1 as u32, cur.2 as u32) + delta;
+                let (gy, gm, gd) = winrust_common::jalali::gregorian_from_days(day_no);
+                sync_jalali_to_greg(gy, gm, gd);
+                CAL.set((gy, gm));
+                SELDAY.set((gy, gm, gd));
+            }
+            _ => return false,
+        }
+        REM_PAST.set(false);
     } else {
         let Some(to) = step(start(CAL.get(), SELDAY.get(), cal_today()), grid_key(vk, cal_rtl())) else { return false };
         CAL.set((to.0, to.1));

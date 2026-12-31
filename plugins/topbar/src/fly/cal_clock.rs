@@ -6,9 +6,9 @@ use super::*;
 
 pub(super) const CAL_CLOCK_H: i32 = 76;
 
-/// Arabic reads the week from the right: the month is mirrored.
+/// Arabic and Persian (and Jalali primary calendar) read the week from the right: the month is mirrored.
 pub(super) fn cal_rtl() -> bool {
-    lang!() == i18n::Lang::Ar
+    matches!(lang!(), i18n::Lang::Ar | i18n::Lang::Fa) || winrust_common::jalali::primary_is_jalali()
 }
 
 /// Left edge, in the month's units, of day column `col` (0 = the week's first day).
@@ -177,12 +177,28 @@ pub(super) unsafe fn cal_clock_time(t: &SYSTEMTIME) -> String {
 
 /// Full localized date line shown under the Calendar live clock.
 pub(super) unsafe fn cal_clock_date(t: &SYSTEMTIME) -> String {
+    let cfg = winrust_common::jalali::config();
+    let l = lang!();
+    let use_j = cfg.use_jalali_clock(l);
+    let both = cfg.shows_secondary(l);
     let mut buf = [0u16; 80];
     let n = GetDateFormatW(0x0400, 2 /* DATE_LONGDATE */, t, null(), buf.as_mut_ptr(), buf.len() as i32);
-    if n > 1 {
+    let greg = if n > 1 {
         String::from_utf16_lossy(&buf[..n as usize - 1])
     } else {
         format!("{:04}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay)
+    };
+    if use_j {
+        let j = winrust_common::jalali::from_gregorian(t.wYear as i32, t.wMonth as u32, t.wDay as u32);
+        let wd = winrust_common::jalali::weekday_mon0_of_gregorian(t.wYear as i32, t.wMonth as u32, t.wDay as u32) as usize;
+        let j_str = winrust_common::jalali::format_long_with_weekday(j, wd, cfg.persian_digits);
+        if both { format!("{j_str} · {greg}") } else { j_str }
+    } else if both {
+        let j = winrust_common::jalali::from_gregorian(t.wYear as i32, t.wMonth as u32, t.wDay as u32);
+        let j_str = winrust_common::jalali::format_long(j, cfg.persian_digits);
+        format!("{greg} · {j_str}")
+    } else {
+        greg
     }
 }
 

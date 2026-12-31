@@ -254,8 +254,46 @@ fn personalization_rows() -> Vec<Row> {
         Row::Item(tr!("rust_settings.reset_ui_font").into(), tr!("rust_settings.default_3").into(), Cmd::ResetUiFont),
         head(tr!("rust_settings.language")),
         Row::Cycle(tr!("rust_settings.interface_language").into(), lang_text, Op::UiLang),
+        Row::Cycle(tr!("rust_settings.calendar_mode_label").into(), cal_mode_text, Op::CalMode),
+        Row::Cycle(tr!("rust_settings.calendar_digits_label").into(), cal_digits_text, Op::CalDigits),
+        Row::Cycle(tr!("rust_settings.calendar_clock_label").into(), cal_clock_text, Op::CalClock),
+        Row::Cycle(tr!("rust_settings.calendar_explorer_label").into(), cal_explorer_text, Op::CalExplorer),
     ]);
     rows
+}
+
+fn cal_mode_text() -> String {
+    match winrust_common::jalali::config().mode {
+        winrust_common::jalali::CalendarMode::Auto => tr!("rust_settings.calendar_mode_auto"),
+        winrust_common::jalali::CalendarMode::BothJalaliFirst => tr!("rust_settings.calendar_mode_both_jalali"),
+        winrust_common::jalali::CalendarMode::Jalali => tr!("rust_settings.calendar_mode_jalali"),
+        winrust_common::jalali::CalendarMode::BothGregFirst => tr!("rust_settings.calendar_mode_both_greg"),
+        winrust_common::jalali::CalendarMode::Gregorian => tr!("rust_settings.calendar_mode_gregorian"),
+    }.into()
+}
+
+fn cal_digits_text() -> String {
+    if winrust_common::jalali::config().persian_digits {
+        tr!("rust_settings.calendar_tristate_on")
+    } else {
+        tr!("rust_settings.calendar_tristate_off")
+    }.into()
+}
+
+fn cal_clock_text() -> String {
+    tristate_text(winrust_common::jalali::config().clock_jalali)
+}
+
+fn cal_explorer_text() -> String {
+    tristate_text(winrust_common::jalali::config().explorer_jalali)
+}
+
+fn tristate_text(s: winrust_common::jalali::TriState) -> String {
+    match s {
+        winrust_common::jalali::TriState::Auto => tr!("rust_settings.calendar_tristate_auto"),
+        winrust_common::jalali::TriState::On => tr!("rust_settings.calendar_tristate_on"),
+        winrust_common::jalali::TriState::Off => tr!("rust_settings.calendar_tristate_off"),
+    }.into()
 }
 
 #[cfg(test)]

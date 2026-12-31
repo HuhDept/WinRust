@@ -19,8 +19,103 @@ pub(super) fn month_name(m: i32) -> &'static str {
     ][(m.clamp(1, 12) - 1) as usize]
 }
 
-/// The calendar header: "Сентябрь 2026", "2026年9月".
+thread_local! {
+    /// Currently viewed Jalali `(year, month)` when Jalali is the primary calendar.
+    pub(super) static JALALI_CAL: Cell<(i32, i32)> = const { Cell::new((0, 0)) };
+}
+
+pub(super) fn jalali_primary() -> bool {
+    winrust_common::jalali::primary_is_jalali()
+}
+
+pub(super) fn jalali_secondary() -> bool {
+    winrust_common::jalali::shows_secondary()
+}
+
+/// Effective first day of week (`0 = Monday .. 6 = Sunday`): Saturday (`5`) when Jalali is primary.
+pub(super) fn effective_first_day() -> i32 {
+    if jalali_primary() { 5 } else { week_rule().first_day }
+}
+
+/// Ensures `JALALI_CAL` holds a valid Jalali month and returns it.
+pub(super) fn jalali_month() -> (i32, i32) {
+    let cur = JALALI_CAL.get();
+    if cur.0 != 0 {
+        return cur;
+    }
+    let t = cal_today();
+    let j = winrust_common::jalali::from_gregorian(t.0, t.1 as u32, t.2 as u32);
+    let m = (j.year, j.month as i32);
+    JALALI_CAL.set(m);
+    m
+}
+
+pub(super) fn set_jalali_month(jy: i32, jm: i32) {
+    JALALI_CAL.set((jy, jm));
+    let (gy, gm, _) = winrust_common::jalali::to_gregorian(jy, jm as u32, 15);
+    CAL.set((gy, gm as i32));
+}
+
+pub(super) fn sync_jalali_to_greg(gy: i32, gm: i32, gd: i32) {
+    let j = winrust_common::jalali::from_gregorian(gy, gm as u32, gd as u32);
+    JALALI_CAL.set((j.year, j.month as i32));
+}
+
+pub(super) fn jalali_step_month(delta: i32) -> (i32, i32) {
+    let (mut jy, mut jm) = jalali_month();
+    jm += delta;
+    while jm < 1 {
+        jy -= 1;
+        jm += 12;
+    }
+    while jm > 12 {
+        jy += 1;
+        jm -= 12;
+    }
+    set_jalali_month(jy, jm);
+    (jy, jm)
+}
+
+/// The calendar's first-day column (`0..7` relative to `first_day`) and days in the viewed Jalali month.
+pub(super) fn jalali_cal_grid(jy: i32, jm: i32) -> (i32, i32) {
+    let first_mon0 = winrust_common::jalali::weekday_mon0_of_jalali(jy, jm as u32, 1);
+    let first = (first_mon0 - effective_first_day()).rem_euclid(7);
+    (first, winrust_common::jalali::month_days(jy, jm))
+}
+
+/// Short Gregorian range label for the header when Jalali is primary and dual mode is enabled.
+pub(super) fn jalali_header_secondary(jy: i32, jm: i32) -> String {
+    let (y1, m1, _) = winrust_common::jalali::to_gregorian(jy, jm as u32, 1);
+    let dim = winrust_common::jalali::month_days(jy, jm) as u32;
+    let (y2, m2, _) = winrust_common::jalali::to_gregorian(jy, jm as u32, dim);
+    let s1 = month_name(m1 as i32);
+    let s2 = month_name(m2 as i32);
+    if y1 == y2 && m1 == m2 {
+        format!("{s1} {y1}")
+    } else if y1 == y2 {
+        format!("{s1} – {s2} {y1}")
+    } else {
+        format!("{s1} {y1} – {s2} {y2}")
+    }
+}
+
+/// Small Jalali label shown under a Gregorian day cell in `BothGregFirst` mode.
+pub(super) fn jalali_cell_label(y: i32, m: i32, d: i32) -> String {
+    let j = winrust_common::jalali::from_gregorian(y, m as u32, d as u32);
+    let persian = winrust_common::jalali::persian_digits();
+    if j.day == 1 {
+        winrust_common::jalali::month_name(j.month as i32).to_string()
+    } else {
+        winrust_common::jalali::digits(&j.day.to_string(), persian)
+    }
+}
+
+/// The calendar header: "Сентябрь 2026", "2026年9月", or "دی ۱۴۰۵".
 pub(super) fn month_title(y: i32, m: i32) -> String {
+    if jalali_primary() {
+        let (jy, jm) = jalali_month();
+        return winrust_common::jalali::format_month_year(jy, jm, winrust_common::jalali::persian_digits());
+    }
     match winrust_common::lang!() {
         winrust_common::Lang::Ja | winrust_common::Lang::Zh | winrust_common::Lang::ZhTw => format!("{y}年{m}月"),
         _ => format!("{} {y}", month_name(m)),
@@ -106,10 +201,21 @@ pub(super) fn pick_day() -> (i32, i32, i32) {
 /// The heading over the reminders: the picked day, with its name or kind when the user's file marks it. The name needs the
 /// room of the word "Reminders".
 pub(super) fn day_heading(picked: (i32, i32, i32), day: Option<&crate::days::Day>) -> String {
-    let month = month_title(picked.0, picked.1);
-    let date = match winrust_common::lang!() {
-        winrust_common::Lang::Ja | winrust_common::Lang::Zh | winrust_common::Lang::ZhTw => format!("{month}{}日", picked.2),
-        winrust_common::Lang::Pl => format!("{}.{:02}.{}", picked.2, picked.1, picked.0), _ => format!("{} {month}", picked.2),
+    let date = if jalali_primary() {
+        let j = winrust_common::jalali::from_gregorian(picked.0, picked.1 as u32, picked.2 as u32);
+        let j_str = winrust_common::jalali::format_long(j, winrust_common::jalali::persian_digits());
+        if jalali_secondary() {
+            format!("{j_str} ({:04}-{:02}-{:02})", picked.0, picked.1, picked.2)
+        } else {
+            j_str
+        }
+    } else {
+        let month = month_title(picked.0, picked.1);
+        match winrust_common::lang!() {
+            winrust_common::Lang::Ja | winrust_common::Lang::Zh | winrust_common::Lang::ZhTw => format!("{month}{}日", picked.2),
+            winrust_common::Lang::Pl => format!("{}.{:02}.{}", picked.2, picked.1, picked.0),
+            _ => format!("{} {month}", picked.2),
+        }
     };
     let Some(day) = day else {
         return format!("{} · {date}", tr!("topbar.reminders"));
@@ -199,6 +305,7 @@ pub(super) struct CalendarPage {
     scale: i32,
     every: crate::rem::Every,
     pub(super) marks: u32,
+    pub(super) marks_second: ((i32, i32), u32), // second Gregorian month overlapped by a Jalali month
     pub(super) days: Vec<crate::days::Day>, // the shown month's marked days (topbar-days.txt)
     pub(super) picked_day: Option<crate::days::Day>,
     pub(super) reminders: (Vec<crate::rem::Rem>, usize, usize), // `rem_rows::in_view`
@@ -278,10 +385,26 @@ pub(super) fn refresh_calendar() -> bool {
             list.iter().skip(first).take(crate::notif::ROWS).cloned().collect()
         })
     };
+    let (marks, marks_second) = if !cm.show_rem && !mini {
+        (0, ((0, 0), 0))
+    } else if jalali_primary() {
+        let (jy, jm) = jalali_month();
+        let (y1, m1, _) = winrust_common::jalali::to_gregorian(jy, jm as u32, 1);
+        let dim = winrust_common::jalali::month_days(jy, jm) as u32;
+        let (y2, m2, _) = winrust_common::jalali::to_gregorian(jy, jm as u32, dim);
+        let gm1 = (y1, m1 as i32);
+        let gm2 = (y2, m2 as i32);
+        let first_marks = if gm1 == month { crate::rem::marked_days(gm1) } else { crate::rem::marked_days(month) };
+        let other = if gm1 != month { gm1 } else { gm2 };
+        (first_marks, (other, if other != month { crate::rem::marked_days(other) } else { 0 }))
+    } else {
+        (crate::rem::marked_days(month), ((0, 0), 0))
+    };
     let next = CalendarPage {
-        month, today: cal_today(), picked, mini, layout: (cm.clock_h, cm.show_rem, cm.show_notifs, cm.total_h), scale: sc(96),
+        month: if jalali_primary() { jalali_month() } else { month }, today: cal_today(), picked, mini, layout: (cm.clock_h, cm.show_rem, cm.show_notifs, cm.total_h), scale: sc(96),
         every: REM_EVERY.get(),
-        marks: if !cm.show_rem && !mini { 0 } else { crate::rem::marked_days(month) },
+        marks,
+        marks_second,
         days: crate::days::of_month(month),
         picked_day: crate::days::on(picked),
         reminders: if !cm.show_rem { Default::default() } else { rem_rows::in_view(picked) },

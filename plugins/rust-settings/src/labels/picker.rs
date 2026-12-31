@@ -6,7 +6,7 @@ use crate::*;
 /// Rows whose value is picked from a list (the others act on a click). Screen modes need a second screen.
 pub(crate) fn listed(op: Op) -> bool {
     if let Op::Appearance(setting) = op { return setting.listed(); }
-    matches!(op, Op::Res | Op::Hz | Op::Orient | Op::Scale | Op::Monitor | Op::Plan | Op::PowerMode | Op::Screen | Op::Sleep | Op::Lid { .. } | Op::SaverAt | Op::OutDev | Op::InDev | Op::AppOut(_) | Op::UiLang | Op::CaelestiaMode | Op::Look(_) | Op::BarOpt(_) | Op::ExplorerOpt(_) | Op::PictureScreen | Op::PictureFit | Op::LiveScreen | Op::DnsAdapter | Op::DnsPreset | Op::IpMode)
+    matches!(op, Op::Res | Op::Hz | Op::Orient | Op::Scale | Op::Monitor | Op::Plan | Op::PowerMode | Op::Screen | Op::Sleep | Op::Lid { .. } | Op::SaverAt | Op::OutDev | Op::InDev | Op::AppOut(_) | Op::UiLang | Op::CalMode | Op::CalDigits | Op::CalClock | Op::CalExplorer | Op::CaelestiaMode | Op::Look(_) | Op::BarOpt(_) | Op::ExplorerOpt(_) | Op::PictureScreen | Op::PictureFit | Op::LiveScreen | Op::DnsAdapter | Op::DnsPreset | Op::IpMode)
         || (matches!(op, Op::Topology) && display::connected() > 1)
 }
 
@@ -14,6 +14,39 @@ pub(crate) fn listed(op: Op) -> bool {
 pub(crate) fn choices(op: Op) -> Option<(Vec<String>, Option<usize>)> {
     let list = match op {
         Op::UiLang => (LANGS.iter().map(|l| l.name().to_string()).collect(), LANGS.iter().position(|l| *l == lang!())),
+        Op::CalMode => {
+            use winrust_common::jalali::CalendarMode;
+            let modes = [CalendarMode::Auto, CalendarMode::BothJalaliFirst, CalendarMode::Jalali, CalendarMode::BothGregFirst, CalendarMode::Gregorian];
+            let labels = vec![
+                tr!("rust_settings.calendar_mode_auto").to_string(),
+                tr!("rust_settings.calendar_mode_both_jalali").to_string(),
+                tr!("rust_settings.calendar_mode_jalali").to_string(),
+                tr!("rust_settings.calendar_mode_both_greg").to_string(),
+                tr!("rust_settings.calendar_mode_gregorian").to_string(),
+            ];
+            let cur = winrust_common::jalali::config().mode;
+            (labels, modes.iter().position(|&m| m == cur))
+        }
+        Op::CalDigits => {
+            let labels = vec![
+                tr!("rust_settings.calendar_tristate_on").to_string(),
+                tr!("rust_settings.calendar_tristate_off").to_string(),
+            ];
+            let idx = if winrust_common::jalali::config().persian_digits { 0 } else { 1 };
+            (labels, Some(idx))
+        }
+        Op::CalClock | Op::CalExplorer => {
+            use winrust_common::jalali::TriState;
+            let states = [TriState::Auto, TriState::On, TriState::Off];
+            let labels = vec![
+                tr!("rust_settings.calendar_tristate_auto").to_string(),
+                tr!("rust_settings.calendar_tristate_on").to_string(),
+                tr!("rust_settings.calendar_tristate_off").to_string(),
+            ];
+            let cfg = winrust_common::jalali::config();
+            let cur = if matches!(op, Op::CalClock) { cfg.clock_jalali } else { cfg.explorer_jalali };
+            (labels, states.iter().position(|&s| s == cur))
+        }
         Op::Look(id) => look::choices(id),
         Op::CaelestiaMode => look::caelestia::choices(),
         Op::Appearance(setting) => return setting.choices(),
@@ -103,6 +136,42 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
         (Op::PictureScreen, _) => backdrop::pick(i),
         (Op::PictureFit, _) if !backdrop::pick_fit(i) => note(tr!("rust_settings.could_not_change_the_wallpaper_fit").into()),
         (Op::LiveScreen, _) => live::pick_screen(i),
+        (Op::CalMode, _) => {
+            use winrust_common::jalali::CalendarMode;
+            let modes = [CalendarMode::Auto, CalendarMode::BothJalaliFirst, CalendarMode::Jalali, CalendarMode::BothGregFirst, CalendarMode::Gregorian];
+            if let Some(&mode) = modes.get(i) {
+                let mut cfg = winrust_common::jalali::config();
+                cfg.mode = mode;
+                winrust_common::jalali::set_config(cfg);
+                let p = pages();
+                APP.with_borrow_mut(|a| a.pages = p);
+                unsafe { refresh_page(hwnd) };
+            }
+        }
+        (Op::CalDigits, _) => {
+            let mut cfg = winrust_common::jalali::config();
+            cfg.persian_digits = i == 0;
+            winrust_common::jalali::set_config(cfg);
+            let p = pages();
+            APP.with_borrow_mut(|a| a.pages = p);
+            unsafe { refresh_page(hwnd) };
+        }
+        (Op::CalClock | Op::CalExplorer, _) => {
+            use winrust_common::jalali::TriState;
+            let states = [TriState::Auto, TriState::On, TriState::Off];
+            if let Some(&st) = states.get(i) {
+                let mut cfg = winrust_common::jalali::config();
+                if matches!(op, Op::CalClock) {
+                    cfg.clock_jalali = st;
+                } else {
+                    cfg.explorer_jalali = st;
+                }
+                winrust_common::jalali::set_config(cfg);
+                let p = pages();
+                APP.with_borrow_mut(|a| a.pages = p);
+                unsafe { refresh_page(hwnd) };
+            }
+        }
         (Op::UiLang, _) => {
             if let Some(&l) = LANGS.get(i) {
                 if l != lang!() {

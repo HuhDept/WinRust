@@ -109,18 +109,23 @@ pub(super) unsafe fn clock_texts_for(t: &SYSTEMTIME, locale: u32, h24: bool, sec
         let n = GetTimeFormatW(locale, 0, t, null(), a.as_mut_ptr(), 40).max(1) as usize - 1;
         String::from_utf16_lossy(&a[..n])
     };
-    let date = CLOCK_DATE.with_borrow_mut(|last| {
-        let key = (locale, t.wYear, t.wMonth, t.wDay);
-        if let Some((_, text)) = last.as_ref().filter(|(day, _)| *day == key) {
-            return text.clone();
-        }
-        let mut b = [0u16; 40];
-        let m = GetDateFormatW(locale, 1, t, null(), b.as_mut_ptr(), 40); // DATE_SHORTDATE
-        if m <= 1 { return String::new(); }
-        let text = String::from_utf16_lossy(&b[..m as usize - 1]);
-        *last = Some((key, text.clone()));
-        text
-    });
+    let date = if winrust_common::jalali::use_jalali_clock() {
+        let j = winrust_common::jalali::from_gregorian(t.wYear as i32, t.wMonth as u32, t.wDay as u32);
+        winrust_common::jalali::format_short(j, winrust_common::jalali::persian_digits())
+    } else {
+        CLOCK_DATE.with_borrow_mut(|last| {
+            let key = (locale, t.wYear, t.wMonth, t.wDay);
+            if let Some((_, text)) = last.as_ref().filter(|(day, _)| *day == key) {
+                return text.clone();
+            }
+            let mut b = [0u16; 40];
+            let m = GetDateFormatW(locale, 1, t, null(), b.as_mut_ptr(), 40); // DATE_SHORTDATE
+            if m <= 1 { return String::new(); }
+            let text = String::from_utf16_lossy(&b[..m as usize - 1]);
+            *last = Some((key, text.clone()));
+            text
+        })
+    };
     (time, date)
 }
 

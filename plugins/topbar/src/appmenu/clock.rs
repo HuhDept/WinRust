@@ -38,6 +38,7 @@ pub(crate) fn windows_ru(n: usize) -> String {
             _ => "okien",
         },
         Lang::Ar => return windows_ar(n),
+        Lang::Fa => "پنجره",
     };
     format!("{n} {w}")
 }

@@ -38,10 +38,15 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
             phone::open_photos_window();
         }
         Act::CalPrev | Act::CalNext => {
-            let (mut y, mut m) = CAL.get();
-            m += if a == Act::CalNext { 1 } else { -1 };
-            (y, m) = if m < 1 { (y - 1, 12) } else if m > 12 { (y + 1, 1) } else { (y, m) };
-            CAL.set((y, m));
+            let delta = if a == Act::CalNext { 1 } else { -1 };
+            if jalali_primary() {
+                jalali_step_month(delta);
+            } else {
+                let (mut y, mut m) = CAL.get();
+                m += delta;
+                (y, m) = if m < 1 { (y - 1, 12) } else if m > 12 { (y + 1, 1) } else { (y, m) };
+                CAL.set((y, m));
+            }
         }
         Act::Note(id) => crate::notif::dismiss(id),
         Act::NoteOpen(id) => {
@@ -60,15 +65,25 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
         Act::CalToday => {
             let t = display_now();
             CAL.set((t.wYear as i32, t.wMonth as i32));
+            sync_jalali_to_greg(t.wYear as i32, t.wMonth as i32, t.wDay as i32);
             SELDAY.set((0, 0, 0));
             REM_PAST.set(false);
         }
         Act::CalDay(d) => {
             // a grey day of the month before or after turns the page to its month
-            let (y, m) = CAL.get();
-            let day = super::cal_wheel::glide::day_date(crate::lunar::days_from_civil(y, m as u32, 1) + d - 1);
-            CAL.set((day.0, day.1));
-            SELDAY.set(day);
+            if jalali_primary() {
+                let (jy, jm) = jalali_month();
+                let day_no = winrust_common::jalali::days_from_jalali(jy, jm as u32, 1) + d - 1;
+                let day = super::cal_wheel::glide::day_date(day_no);
+                sync_jalali_to_greg(day.0, day.1, day.2);
+                CAL.set((day.0, day.1));
+                SELDAY.set(day);
+            } else {
+                let (y, m) = CAL.get();
+                let day = super::cal_wheel::glide::day_date(crate::lunar::days_from_civil(y, m as u32, 1) + d - 1);
+                CAL.set((day.0, day.1));
+                SELDAY.set(day);
+            }
             REM_PAST.set(false);
         }
         Act::RemEvery => {
