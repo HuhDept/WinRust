@@ -88,22 +88,32 @@ jobs:
           path: target/release/plugin-launcher.exe
 
   build-taskmgr:
-    name: Build task manager (x64)
+    name: Build task manager (${{ matrix.arch }})
     if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86
+            target: i686-pc-windows-msvc
+          - arch: x64
+            target: x86_64-pc-windows-msvc
     steps:
       - uses: actions/checkout@v4
+      - name: Install Rust target
+        run: rustup target add ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: .
           cache-all-crates: true
       - name: Build rtaskmgr-win32
-        run: cargo build --release -p rtaskmgr-win32
+        run: cargo build --release -p rtaskmgr-win32 --target ${{ matrix.target }}
       - uses: actions/upload-artifact@v4
         with:
-          name: rtaskmgr-x64
-          path: target/release/rtaskmgr-win32.exe
+          name: rtaskmgr-${{ matrix.arch }}
+          path: target/${{ matrix.target }}/release/rtaskmgr-win32.exe
           if-no-files-found: error
 
   publish-dev:
