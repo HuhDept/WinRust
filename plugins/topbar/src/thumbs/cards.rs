@@ -64,7 +64,14 @@ pub(super) unsafe fn paint_cards_region(
         } else {
             frame.opaque(inner, sc(10));
         }
-        fill(mem, inner, if on { pal().active } else { pal().hover }, sc(10));
+        let inner_bg = if on {
+            pal().active
+        } else if pointed {
+            mix(pal().hover, pal().text, 0.08)
+        } else {
+            pal().hover
+        };
+        fill(mem, inner, inner_bg, sc(10));
         let ic = card_icon(host, k);
         let ic = if ic.is_null() { LoadIconW(null_mut(), IDI_APPLICATION) } else { ic };
         let t = sc(TITLE);

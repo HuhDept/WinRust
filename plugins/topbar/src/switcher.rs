@@ -13,6 +13,7 @@ thread_local! {
     pub(super) static SW_MON: Cell<RECT> = const { Cell::new(RECT { left: 0, top: 0, right: 0, bottom: 0 }) }; // the monitor it is shown on
     pub(super) static SW_CARDS: RefCell<(Vec<RECT>, Vec<Option<thumbs::Thumbnail>>)> = const { RefCell::new((Vec::new(), Vec::new())) }; // card rects, DWM previews
     pub(super) static SW_HOVER: Cell<Option<usize>> = const { Cell::new(None) };
+    pub(super) static SW_HOVER_ENABLED: Cell<bool> = const { Cell::new(false) };
     pub(super) static SW_ON_X: Cell<bool> = const { Cell::new(false) };
     pub(super) static SW_CLOSE_PRESS: Cell<Option<HWND>> = const { Cell::new(None) };
     // where the pointer was when the cards were laid out: a window appearing under a still pointer gets a WM_MOUSEMOVE,
@@ -98,6 +99,7 @@ pub(super) unsafe fn alt_tab(back: bool, by_row: bool) {
             SetTimer(sw, SW_CLIP_TIMER, 10, None);
         }
         sw_layout(sw);
+        SW_HOVER_ENABLED.set(!SW_TAB_DOWN.load(Relaxed));
         outside_click::watch();
         // Own the foreground until the handoff, even when the cursor was not clipped.
         SW_ACTIVATING.set(true);
@@ -105,6 +107,9 @@ pub(super) unsafe fn alt_tab(back: bool, by_row: bool) {
         SW_ACTIVATING.set(false);
         InvalidateRect(sw, null(), 0);
     } else {
+        if !by_row && SW_TAB_DOWN.load(Relaxed) {
+            SW_HOVER_ENABLED.set(false);
+        }
         navigation::step(sw, back, by_row);
     }
 }
@@ -129,8 +134,6 @@ pub(super) unsafe fn sw_layout(sw: HWND) {
     SetWindowRgn(sw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(18), rr(18)), 1);
     SetWindowPos(sw, HWND_TOPMOST, mon.left + (scr - w) / 2, mon.top + (sch - h) / 2, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     SW_CARDS.set((rects, wins.iter().map(|_| None).collect()));
-    let under = SW_CARDS.with_borrow(|(r, _)| thumbs::card_at(r, pt.0, pt.1));
-    switcher_hover::reset(sw, under);
     load::start(sw);
 }
 
@@ -211,7 +214,8 @@ pub(super) unsafe fn toggle_task_grid() {
 pub(super) unsafe fn alt_done(cancel: bool) {
     let sw = SWWND.get();
     KillTimer(sw, SW_CLIP_TIMER);
-    switcher_hover::reset(sw, None);
+    SW_TAB_DOWN.store(false, Relaxed);
+    SW_HOVER_ENABLED.set(false);
     outside_click::unwatch();
     let previous = ORIGIN.take();
     let selected = SW.with_borrow(|(v, i)| v.get(*i).copied()).filter(|&w| IsWindowVisible(w) != 0);
@@ -240,6 +244,40 @@ pub(super) unsafe fn alt_done(cancel: bool) {
     update_remote_fg(GetForegroundWindow());
 }
 
+pub(super) unsafe fn tab_released() {
+    let sw = SWWND.get();
+    if sw.is_null() || IsWindowVisible(sw) == 0 {
+        return;
+    }
+    SW_HOVER_ENABLED.set(true);
+    let cur = cursor();
+    if switcher_hover::can_hover(true, SW_PT.get(), cur, sc(10)) {
+        SW_PT.set(None);
+        let mut pt = POINT { x: cur.0, y: cur.1 };
+        if ScreenToClient(sw, &mut pt) != 0 {
+            update_hover(sw, pt.x, pt.y);
+        }
+    }
+}
+
+unsafe fn update_hover(sw: HWND, x: i32, y: i32) {
+    let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: sw, dwHoverTime: 0 };
+    TrackMouseEvent(&mut tme);
+    let hit = SW_CARDS.with_borrow(|(r, _)| thumbs::card_at(r, x, y));
+    let old_hover = SW_HOVER.replace(hit);
+    // the close box turns red under the pointer: repaint when it enters or leaves it, not only on a new card (#862)
+    let on_x = hit.is_some_and(|k| SW_CARDS.with_borrow(|(r, _)| {
+        let c = thumbs::close_rect(&r[k]);
+        x >= c.left && x < c.right && y >= c.top && y < c.bottom
+    }));
+    if old_hover != hit {
+        SW_ON_X.set(on_x);
+        invalidate_sw_cards(sw, &[old_hover, hit]);
+    } else if SW_ON_X.replace(on_x) != on_x {
+        invalidate_sw_cards(sw, &[hit]);
+    }
+}
+
 pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let (x, y) = ((lp & 0xffff) as i16 as i32, (lp >> 16) as i16 as i32);
     let at = || SW_CARDS.with_borrow(|(r, _)| thumbs::card_at(r, x, y));
@@ -265,27 +303,13 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
             }
         }
         WM_MOUSEMOVE => {
-            if SW_PT.get().is_some_and(|p| nudged(p, cursor(), sc(10))) {
+            if !switcher_hover::can_hover(SW_HOVER_ENABLED.get(), SW_PT.get(), cursor(), sc(10)) {
                 return 0;
             }
             SW_PT.set(None);
-            let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
-            TrackMouseEvent(&mut tme);
-            let hit = at();
-            let old_hover = SW_HOVER.replace(hit);
-            // Hover picking only arms a card here: the selection changes after its dwell (switcher_hover.rs).
-            switcher_hover::moved(hwnd, hit, opt(Opt::NoAltHover) == 0);
-            // the close box turns red under the pointer: repaint when it enters or leaves it, not only on a new card (#862)
-            let on_x = hit.is_some_and(close_at);
-            if old_hover != hit {
-                SW_ON_X.set(on_x);
-                invalidate_sw_cards(hwnd, &[old_hover, hit]);
-            } else if SW_ON_X.replace(on_x) != on_x {
-                invalidate_sw_cards(hwnd, &[hit]);
-            }
+            update_hover(hwnd, x, y);
         }
         WM_MOUSELEAVE => {
-            switcher_hover::left(hwnd);
             SW_ON_X.set(false);
             if let Some(old) = SW_HOVER.take() { invalidate_sw_cards(hwnd, &[Some(old)]); }
         }
@@ -312,7 +336,6 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
         WM_MBUTTONUP => { if let Some(k) = at() { alt_close(k); } }
         WM_MOUSEWHEEL => navigation::step(hwnd, (wp >> 16) as i16 > 0, true),
         WM_TIMER if wp == SW_CLIP_TIMER => { ClipCursor(null()); }
-        WM_TIMER if wp == switcher_hover::SW_HOVER_TIMER => switcher_hover::fired(hwnd),
         _ => return DefWindowProcW(hwnd, msg, wp, lp),
     }
     0

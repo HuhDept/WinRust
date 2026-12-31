@@ -253,30 +253,27 @@ mod bar_tests {
                 RECT { left: 110, top: 10, right: 200, bottom: 90 },
             ], Vec::new()));
             ShowWindow(sw, SW_SHOWNOACTIVATE);
-            crate::switcher_hover::reset(sw, None);
 
-            let opt = &opt_vals()[Opt::NoAltHover as usize];
-            let saved = opt.swap(1, Relaxed);
             let first_card = (50 << 16) | 50;
+            SW_HOVER_ENABLED.set(false);
+            SW_PT.set(None);
+            SendMessageW(sw, WM_MOUSEMOVE, 0, first_card);
+            assert!(SW_HOVER.get().is_none(), "hover must stay disabled while Tab is held");
+            assert_eq!(SW.with_borrow(|(_, i)| *i), 1);
+
+            SW_HOVER_ENABLED.set(true);
             SW_PT.set(Some(cursor()));
             SendMessageW(sw, WM_MOUSEMOVE, 0, first_card);
             assert!(SW_HOVER.get().is_none(), "a card appearing under a still mouse must not pick it");
             SW_PT.set(None);
             SendMessageW(sw, WM_MOUSEMOVE, 0, first_card);
             assert_eq!(SW_HOVER.get(), Some(0));
-            assert_eq!(SW.with_borrow(|(_, i)| *i), 1);
+            assert_eq!(SW.with_borrow(|(_, i)| *i), 1, "hovering must not change the Tab-focused card");
             SendMessageW(sw, WM_MOUSELEAVE, 0, 0);
             assert!(SW_HOVER.get().is_none());
-            opt.store(0, Relaxed);
             SendMessageW(sw, WM_MOUSEMOVE, 0, first_card);
-            assert_eq!(SW.with_borrow(|(_, i)| *i), 1, "entering a card must not pick it at once");
-            SendMessageW(sw, WM_TIMER, switcher_hover::SW_HOVER_TIMER, 0);
-            assert_eq!(SW.with_borrow(|(_, i)| *i), 1, "the hover timer must wait its whole dwell");
-            thread::sleep(std::time::Duration::from_millis(switcher_hover::HOVER_DWELL_MS + 30));
-            SendMessageW(sw, WM_TIMER, switcher_hover::SW_HOVER_TIMER, 0);
-            assert_eq!(SW.with_borrow(|(_, i)| *i), 0, "hover picks a card after the 0.2 s dwell");
-            opt.store(1, Relaxed);
-            alt_tab(false, false);
+            assert_eq!(SW_HOVER.get(), Some(0));
+            assert_eq!(SW.with_borrow(|(_, i)| *i), 1, "hovering must leave Tab focus on the recent card");
 
             let close = SW_CARDS.with_borrow(|(cards, _)| thumbs::close_rect(&cards[0]));
             let at_close = ((close.top + 2) << 16 | (close.left + 2)) as isize;
@@ -314,7 +311,6 @@ mod bar_tests {
             SW.with_borrow(|(wins, i)| assert_eq!((wins.as_slice(), *i), (&[selected][..], 0)));
             assert_ne!(IsWindowVisible(sw), 0);
 
-            opt.store(saved, Relaxed);
             alt_done(true);
             DestroyWindow(sw);
             DestroyWindow(selected);

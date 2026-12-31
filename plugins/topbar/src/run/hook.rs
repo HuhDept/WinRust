@@ -177,14 +177,24 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                     AltTabAction::PassDownstream(r) => r,
                     AltTabAction::StepSwitcher => {
                         SWITCHING.store(true, Relaxed);
+                        SW_TAB_DOWN.store(true, Relaxed);
                         PostMessageW(bar, ALT_TAB, (GetAsyncKeyState(VK_SHIFT as i32) < 0) as usize, 0);
                         1
                     }
-                    AltTabAction::Swallow => 1,
+                    AltTabAction::Swallow => {
+                        if !down && SW_TAB_DOWN.swap(false, Relaxed) {
+                            PostMessageW(bar, TAB_UP, 0, 0);
+                        }
+                        1
+                    }
                 };
             }
             if SWITCHING.load(Relaxed) {
                 let vk = k.vkCode as u16;
+                if vk == VK_TAB && !down && SW_TAB_DOWN.swap(false, Relaxed) {
+                    PostMessageW(bar, TAB_UP, 0, 0);
+                    return 1;
+                }
                 if vk == VK_ESCAPE && down {
                     SWITCHING.store(false, Relaxed);
                     PostMessageW(bar, ALT_UP, 1, 0);
