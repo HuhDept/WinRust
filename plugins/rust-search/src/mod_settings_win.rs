@@ -12,6 +12,7 @@ const WW: i32 = 580;
 const WH: i32 = 640;
 const TITLE_H: i32 = 46;
 const SIDE: i32 = 24;
+const UPDATE_BADGE_R: (i32, i32, i32, i32) = (WW - 274, 10, WW - 52, TITLE_H - 10);
 const SEARCH_R: (i32, i32, i32, i32) = (SIDE, 54, WW - SIDE - 12, 84);
 const LIST_TOP: i32 = 94;
 const FOOT_H: i32 = 58;
@@ -51,6 +52,7 @@ pub(crate) struct RowItem {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Hit {
     Close,
+    UpdateBadge,
     Search,
     RowControl(usize),
     Minus(usize),
@@ -62,6 +64,99 @@ enum Hit {
     GitHub,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum UpdateStatus {
+    Checking,
+    UpToDate,
+    Available(String),
+    Offline,
+}
+
+static UPDATE_STATUS: std::sync::Mutex<(String, UpdateStatus)> = std::sync::Mutex::new((String::new(), UpdateStatus::Checking));
+
+fn parse_semver(s: &str) -> Option<(u32, u32, u32)> {
+    let clean = s.trim().trim_start_matches('v').trim_start_matches('V');
+    let core = clean.split(|c: char| !c.is_ascii_digit() && c != '.').next()?;
+    let mut it = core.split('.');
+    let major = it.next()?.parse().ok()?;
+    let minor = it.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+    let patch = it.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+    Some((major, minor, patch))
+}
+
+fn is_newer_version(latest: &str, current: &str) -> bool {
+    match (parse_semver(latest), parse_semver(current)) {
+        (Some(l), Some(c)) => l > c,
+        _ => false,
+    }
+}
+
+fn parse_latest_version(body: &str) -> Option<String> {
+    if let Some(v) = script::header(body, "version") {
+        let v = v.trim().trim_start_matches('v').trim_start_matches('V');
+        if parse_semver(v).is_some() {
+            return Some(v.to_string());
+        }
+    }
+    for line in body.lines().take(20) {
+        let t = line.trim();
+        if let Some(rest) = t.strip_prefix("## v").or_else(|| t.strip_prefix("## V")) {
+            let ver = rest.split_whitespace().next().unwrap_or("").trim();
+            if parse_semver(ver).is_some() {
+                return Some(ver.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn spawn_update_check(hw: isize, current_ver: String) {
+    if let Ok(mut st) = UPDATE_STATUS.lock() {
+        *st = (current_ver.clone(), UpdateStatus::Checking);
+    }
+    std::thread::spawn(move || {
+        let remote = winrust_common::mods::fetch("https://raw.githubusercontent.com/alimul-avro/ByteOn-WinRust/main/mods/byteon-stats.rhai")
+            .and_then(|s| parse_latest_version(&s))
+            .or_else(|| {
+                winrust_common::mods::fetch("https://raw.githubusercontent.com/alimul-avro/ByteOn-WinRust/main/CHANGELOG.md")
+                    .and_then(|s| parse_latest_version(&s))
+            });
+        let next = match remote {
+            Some(latest) if is_newer_version(&latest, &current_ver) => UpdateStatus::Available(latest),
+            Some(_) => UpdateStatus::UpToDate,
+            None => UpdateStatus::Offline,
+        };
+        if let Ok(mut st) = UPDATE_STATUS.lock() {
+            *st = (current_ver, next);
+        }
+        let h = hw as HWND;
+        unsafe {
+            if !h.is_null() && IsWindow(h) != 0 {
+                InvalidateRect(h, null(), 0);
+            }
+        }
+    });
+}
+
+fn launch_byteon_updater() {
+    let candidates = [
+        std::env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("ByteOn-WinRust").join("Update.ps1")),
+        Some(PathBuf::from(r"D:\Projects\ByteOn-WinRust\scripts\update.ps1")),
+    ];
+    for c in candidates.into_iter().flatten() {
+        if c.is_file() {
+            let args = format!("-NoProfile -ExecutionPolicy Bypass -File \"{}\"", c.display());
+            unsafe {
+                ShellExecuteW(null_mut(), wide("open").as_ptr(), wide("powershell.exe").as_ptr(), wide(&args).as_ptr(), null(), SW_SHOWNORMAL);
+            }
+            return;
+        }
+    }
+    unsafe {
+        ShellExecuteW(null_mut(), wide("open").as_ptr(), wide("https://github.com/alimul-avro/ByteOn-WinRust/releases/latest").as_ptr(), null(), null(), SW_SHOWNORMAL);
+    }
+}
+
 #[derive(Default)]
 struct WinState {
     hwnd: isize,
@@ -69,6 +164,7 @@ struct WinState {
     scale: f32,
     fonts: Vec<isize>,
     title: String,
+    version: String,
     ini_path: PathBuf,
     rows: Vec<RowItem>,
     undo: Vec<Vec<RowItem>>,
@@ -281,7 +377,7 @@ fn push_undo(s: &mut WinState) {
 }
 
 fn hits() -> Vec<((i32, i32, i32, i32), Hit)> {
-    let mut v = vec![((WW - 44, 0, WW, TITLE_H), Hit::Close), (SEARCH_R, Hit::Search)];
+    let mut v = vec![((WW - 44, 0, WW, TITLE_H), Hit::Close), (UPDATE_BADGE_R, Hit::UpdateBadge), (SEARCH_R, Hit::Search)];
     let (scroll, rows, vis) = ms(|s| (s.scroll, s.rows.clone(), visible_indices(&s.rows, &s.filter)));
     for (slot, k) in vis.into_iter().enumerate() {
         let row = &rows[k];
@@ -325,7 +421,7 @@ fn hit_at(x: i32, y: i32) -> Option<Hit> {
                 && x < *r
                 && y >= *t
                 && y < *b
-                && (in_list || matches!(h, Hit::Close | Hit::Search | Hit::Save | Hit::OpenIni | Hit::Reset | Hit::GitHub))
+                && (in_list || matches!(h, Hit::Close | Hit::UpdateBadge | Hit::Search | Hit::Save | Hit::OpenIni | Hit::Reset | Hit::GitHub))
         })
         .map(|(_, h)| h)
 }
@@ -606,16 +702,22 @@ pub unsafe fn open(main: HWND, ctx: &script::Ctx) {
     }
     rows.extend(mod_rows);
     let title_name = script::header(&rhai_src, "name").unwrap_or(&ctx.name).to_string();
+    let current_ver = script::header(&rhai_src, "version")
+        .map(|v| v.trim().trim_start_matches('v').trim_start_matches('V').to_string())
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "2.3.1".to_string());
     let old = ms(|s| s.hwnd) as HWND;
     if !old.is_null() && IsWindow(old) != 0 {
         ms(|s| {
             s.title = title_name;
+            s.version = current_ver.clone();
             s.ini_path = ini;
             s.rows = rows;
             s.scroll = 0;
             s.editing = None;
             s.dirty = false;
         });
+        spawn_update_check(old as isize, current_ver);
         ShowWindow(old, SW_RESTORE);
         winrust_common::fg::force(old);
         InvalidateRect(old, null(), 0);
@@ -670,12 +772,14 @@ pub unsafe fn open(main: HWND, ctx: &script::Ctx) {
             main: main as isize,
             scale,
             title: title_name,
+            version: current_ver.clone(),
             ini_path: ini,
             rows,
             auto_apply: true,
             ..Default::default()
         };
     });
+    spawn_update_check(hw as isize, current_ver);
     restyle(hw);
     ShowWindow(hw, SW_SHOW);
     winrust_common::fg::force(hw);
@@ -948,7 +1052,33 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
         fill(dc, p(close_r.0), p(close_r.1), p(close_r.2), p(close_r.3), (0xC4, 0x2B, 0x1C));
     }
     let header_title = if title == "ByteOn Stats" { "ByteOnStats Settings".to_string() } else { format!("{title} — Settings") };
-    text(dc, fonts[F_TITLE], txt, rect((SIDE, 0, WW - 52, TITLE_H)), &header_title, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+    text(dc, fonts[F_TITLE], txt, rect((SIDE, 0, UPDATE_BADGE_R.0 - 8, TITLE_H)), &header_title, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+    let cur_ver = ms(|s| s.version.clone());
+    let upd_status = UPDATE_STATUS.lock().ok().map(|s| s.1.clone()).unwrap_or(UpdateStatus::Offline);
+    let (badge_txt, badge_bg, badge_fg) = match &upd_status {
+        UpdateStatus::Checking => (format!("v{cur_ver} · Checking…"), card_bg, dim),
+        UpdateStatus::UpToDate => (
+            format!("v{cur_ver} · Up to date"),
+            if hover == Some(Hit::UpdateBadge) { mix(card_bg, (48, 209, 88), 0.22) } else { mix(card_bg, (48, 209, 88), 0.12) },
+            (48, 209, 88),
+        ),
+        UpdateStatus::Available(latest) => (
+            format!("v{cur_ver} → v{latest} Update ↗"),
+            if hover == Some(Hit::UpdateBadge) { mix((10, 132, 255), txt, 0.18) } else { (10, 132, 255) },
+            (255, 255, 255),
+        ),
+        UpdateStatus::Offline => (
+            format!("v{cur_ver} · Check update"),
+            if hover == Some(Hit::UpdateBadge) { mix(card_bg, txt, 0.14) } else { card_bg },
+            dim,
+        ),
+    };
+    let mut gb: *mut GpGraphics = null_mut();
+    GdipCreateFromHDC(dc, &mut gb);
+    GdipSetSmoothingMode(gb, SmoothingModeAntiAlias);
+    rr(gb, UPDATE_BADGE_R, 12, badge_bg);
+    GdipDeleteGraphics(gb);
+    text(dc, fonts[F_SMALL], badge_fg, rect(UPDATE_BADGE_R), &badge_txt, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_END_ELLIPSIS);
     text(dc, fonts[F_BODY], if hover == Some(Hit::Close) { (255, 255, 255) } else { dim }, rect(close_r), "✕", DT_SINGLELINE | DT_VCENTER | DT_CENTER);
     fill(dc, 0, p(TITLE_H), w, p(TITLE_H) + 1, line);
     let mut gs: *mut GpGraphics = null_mut();
@@ -995,6 +1125,16 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
 unsafe fn handle_click(h: HWND, hit: Option<Hit>, right: bool) {
     match hit {
         Some(Hit::Close) => _ = DestroyWindow(h),
+        Some(Hit::UpdateBadge) => {
+            let status = UPDATE_STATUS.lock().ok().map(|s| s.1.clone()).unwrap_or(UpdateStatus::Offline);
+            if matches!(status, UpdateStatus::Available(_)) {
+                launch_byteon_updater();
+            } else {
+                let ver = ms(|s| s.version.clone());
+                spawn_update_check(h as isize, ver);
+                InvalidateRect(h, null(), 0);
+            }
+        }
         Some(Hit::Search) => {
             ms(|s| {
                 s.searching = true;
@@ -1455,5 +1595,15 @@ mod tests {
         assert!(saved.starts_with("# fresh\n"));
         assert!(saved.contains("show_gpu = false\n"));
         assert!(saved.contains("palette = nord\n"));
+    }
+
+    #[test]
+    fn semver_comparison_and_header_parsing() {
+        assert!(is_newer_version("2.3.1", "2.3.0"));
+        assert!(is_newer_version("v2.10.0", "2.3.1"));
+        assert!(!is_newer_version("2.3.1", "2.3.1"));
+        assert!(!is_newer_version("2.2.9", "2.3.0"));
+        assert_eq!(parse_latest_version("// name: ByteOn Stats\n// version: 2.4.0\n").as_deref(), Some("2.4.0"));
+        assert_eq!(parse_latest_version("# Changelog\n\n## v2.3.1 — 2026-12-31\n").as_deref(), Some("2.3.1"));
     }
 }
