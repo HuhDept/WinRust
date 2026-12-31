@@ -68,7 +68,7 @@ use windows_sys::Win32::{
     UI::{
         Input::KeyboardAndMouse::*,
         Shell::{
-            FO_DELETE, FOF_ALLOWUNDO, FOF_NOERRORUI, FOF_SILENT, SHFILEINFOW, SHFILEOPSTRUCTW, SHFileOperationW, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_USEFILEATTRIBUTES, SHGetFileInfoW,
+            FO_DELETE, FOF_ALLOWUNDO, FOF_NOERRORUI, FOF_SILENT, SHFILEINFOW, SHFILEOPSTRUCTW, SHFileOperationW, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_TYPENAME, SHGFI_USEFILEATTRIBUTES, SHGetFileInfoW,
             ShellExecuteW,
         },
         WindowsAndMessaging::*,
@@ -86,7 +86,9 @@ mod keys;
 mod launch;
 mod lifecycle;
 mod menu;
-mod menu_anim;
+mod detail;
+mod lines;
+mod rank;
 mod mods;
 mod native;
 mod purge;

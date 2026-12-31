@@ -1,17 +1,33 @@
-﻿use crate::*;
+use crate::*;
 
 // ---------------------------------------------------------------- drawing
 
+/// One visible entry of the result list: a section heading or a result row (already in device px relative to the card).
+pub(crate) struct EntryV {
+    pub(crate) y: i32,
+    pub(crate) h: i32,
+    pub(crate) kind: EntryKind,
+}
+
+pub(crate) enum EntryKind {
+    Header(String),
+    Row { title: String, sub: String, icon: isize, glyph: String },
+}
+
 pub(crate) struct View {
     pub(crate) scale: f32,
-    pub(crate) fonts: [isize; 6],
+    pub(crate) fonts: [isize; 8],
     pub(crate) text: Vec<u16>,
     pub(crate) query: String, // the typed text as a string, for match highlighting
-    pub(crate) top: usize,    // first visible result (scrollbar thumb position)
-    pub(crate) rows: Vec<(String, String, isize, String)>, // title, subtitle, icon, glyph (instant rows)
+    pub(crate) content_h: i32,       // logical height of the list + details area (CONTENT_H, or less on a short screen)
+    pub(crate) entries: Vec<EntryV>, // headings and rows in display order
+    pub(crate) selected: Option<(i32, i32)>, // device y and height of the selected row
+    pub(crate) scroll: Option<(f32, f32)>,   // scrollbar thumb position and length (fractions)
+    pub(crate) detail: Option<detail::Details>, // details pane content for the selected result
+    pub(crate) detail_icon: isize,
+    pub(crate) detail_glyph: String,
     pub(crate) total: usize,
     pub(crate) notice: Option<(RECT, String)>,
-    pub(crate) sel_f: f32,
     pub(crate) caret: bool,
     pub(crate) cursor: usize,
     pub(crate) range: std::ops::Range<usize>,
@@ -20,10 +36,9 @@ pub(crate) struct View {
     pub(crate) composing: std::ops::Range<usize>, // the input method's unfinished text
     pub(crate) renaming: bool,
     pub(crate) menu: Option<(i32, i32, usize, usize)>, // left, top, hot item, number of actions
-    pub(crate) menu_f: f32, // eased 0..1 menu opening
     pub(crate) menu_items: Vec<usize>, // the actions, as indexes into menu_labels()
-    pub(crate) menu_pinned: bool, // the menu's file is already in Start: item 3 reads "Remove from Start"
-    pub(crate) menu_search_pinned: bool, // the menu's file is pinned in search: item 4 reads "Unpin from search"
+    pub(crate) menu_pinned: bool, // the menu's file is already in Start: item 4 reads "Remove from Start"
+    pub(crate) menu_search_pinned: bool, // the menu's file is pinned in search: item 5 reads "Unpin from search"
     pub(crate) purge: Option<PView>,
     pub(crate) run: bool,
     pub(crate) recent: bool, // rows are the search history (empty query)

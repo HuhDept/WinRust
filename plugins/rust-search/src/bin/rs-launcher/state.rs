@@ -36,14 +36,18 @@ pub(crate) fn c_menu_bg() -> Rgb {
 }
 
 // logical pixels; multiplied by the screen scale when used.
-// Windows 11 Fluent metrics: 680 px card, 8 px radius, 40 px search box in a 56 px band (8 px margins),
-// 44 px two-line result rows (24 px icon, 14 px title over 12 px path), 32 px footer.
-pub(crate) const W: i32 = 680;
+// Windows 11 search flyout metrics: 760 px card, 8 px radius, 40 px search box in a 56 px band (8 px margins),
+// a 480 px result list (sections with 30 px headings, 52 px two-line rows with 32 px icons) and a 280 px details
+// pane on the right, 32 px footer. The content area has a fixed height, so the card never jumps between sizes.
+pub(crate) const W: i32 = 760;
+pub(crate) const LIST_W: i32 = 480;
 pub(crate) const INPUT_H: i32 = 56;
-pub(crate) const ROW_H: i32 = 44;
+pub(crate) const ROW_H: i32 = 52;
+pub(crate) const CONTENT_H: i32 = 320;
+pub(crate) const EMPTY_H: i32 = 104;
 pub(crate) const PAD: i32 = 4;
 pub(crate) const FOOT_H: i32 = 32;
-pub(crate) const MAX_ROWS: usize = 7;
+pub(crate) const MAX_ROWS: usize = 6;
 pub(crate) const RADIUS: i32 = 8;
 pub(crate) const FIELD_X: i32 = 8;
 pub(crate) const FIELD_Y: i32 = 8;
@@ -51,10 +55,9 @@ pub(crate) const FIELD_H: i32 = 40;
 pub(crate) const FIELD_RADIUS: i32 = 4;
 /// Left edge of the typed text inside the card: field inset 8 + glyph inset 12 + 16 glyph + 10 gap.
 pub(crate) const INPUT_TEXT_X: i32 = 46;
-pub(crate) const ROW_ICON: i32 = 24;
+pub(crate) const ROW_ICON: i32 = 32;
 
 pub(crate) const T_DEBOUNCE: usize = 1;
-pub(crate) const T_ANIM: usize = 2;
 pub(crate) const T_CARET: usize = 3;
 pub(crate) const T_SHORTCUTS: usize = 5;
 pub(crate) const T_DEACTIVATE: usize = 6; // re-check after the card loses the activation: a transient loss must not close it (#1829)
@@ -65,38 +68,36 @@ pub(crate) const F_PATH: usize = 2;
 pub(crate) const F_ICON: usize = 3;
 pub(crate) const F_HINT: usize = 4;
 pub(crate) const F_STRONG: usize = 5;
+pub(crate) const F_TILE: usize = 6;
+pub(crate) const F_ICON_BIG: usize = 7;
 
 #[derive(Default)]
 pub(crate) struct St {
     pub(crate) scale: f32,
     pub(crate) round_with_region: bool, // DWM could not round the corners (Windows 10): clip with a region instead
-    pub(crate) fonts: [isize; 6],
+    pub(crate) fonts: [isize; 8],
     pub(crate) edit: editor::Edit,
     pub(crate) text: Vec<u16>,
     pub(crate) pending_input: Option<u16>,
     pub(crate) results: Vec<String>,
+    pub(crate) lines: Vec<lines::Line>, // headings and rows the list shows, rebuilt with `results` / `run` / `recent`
     pub(crate) missing: Vec<char>,
     pub(crate) needs_install: bool,
     pub(crate) checking_drives: bool,
     pub(crate) room: i32,
     pub(crate) recent: bool, // `results` is the search history (empty query), not an answer to a query
-    pub(crate) top: usize, // first visible result
-    pub(crate) sel: usize,
+    pub(crate) top: usize, // first visible LINE of `lines` (a heading or a row)
+    pub(crate) sel: usize, // selected result index
     pub(crate) stale: bool, // the text changed, `results` still belong to the old one
     pub(crate) enter: Option<(Enter, Instant)>, // Enter pressed while they were stale, waiting for the new ones
-    pub(crate) sel_f: f32, // animated selection row, relative to `top`
-    pub(crate) height: f32,
-    pub(crate) th: f32, // target height
-    pub(crate) alpha: f32,
-    pub(crate) ta: f32, // target alpha
-    pub(crate) slide: f32,
+    pub(crate) open: bool, // the card is on screen (everything applies at once: no fade, slide or height easing)
     pub(crate) x: i32,
     pub(crate) y: i32,
-    pub(crate) last: Option<Instant>,
     pub(crate) caret: bool,
     pub(crate) all: bool, // Ctrl+A: the whole field is selected
     pub(crate) mouse: (i32, i32),
     pub(crate) icons: HashMap<String, isize>,
+    pub(crate) types: HashMap<String, String>, // Windows' own type name of a result ("PNG File", "Shortcut", ...)
     pub(crate) rename: Option<String>, // full path being renamed in the input box
     pub(crate) saved: Vec<u16>,        // the search text to restore when the rename ends
     pub(crate) busy: bool,             // a dialog is up: losing focus must not close the card
@@ -122,10 +123,15 @@ impl St {
         (work.left + (work.right - work.left - (W as f32 * self.scale) as i32) / 2, y)
     }
 
+    /// The headings and rows for the current `results`, `run` and `recent` flags.
+    pub(crate) fn rebuild(&mut self) {
+        self.lines = lines::build(&self.results, self.run, self.recent);
+    }
+
     /// Enter on the selected row: Some = open it now, None = wait, the rows are not those of the typed text yet.
     pub(crate) fn press_enter(&mut self, how: Enter, now: Instant) -> Option<Enter> {
-        if self.ta == 0.0 {
-            return None; // the card is fading out: a second or a held Enter must not open the row again
+        if !self.open {
+            return None; // the card is hidden: a second or a held Enter must not open the row again
         }
         self.enter = self.stale.then_some((how, now));
         (!self.stale).then_some(how)
@@ -214,10 +220,25 @@ pub(crate) fn run_labels(line: &str, src: Option<run::Src>) -> (String, String) 
     }
 }
 
+/// Height of the list + details area in logical px: `CONTENT_H`, or less when the work area is short, so the card
+/// (with the drive notice below the footer, when that is shown) always fits on screen.
+pub(crate) fn content_h(s: &St) -> i32 {
+    if s.room <= 0 {
+        return CONTENT_H;
+    }
+    let room = (s.room as f32 / s.scale.max(f32::EPSILON)) as i32;
+    let extra = if drives::visible(s) { FOOT_H + PAD } else { 0 };
+    let avail = room - (history_h(s) + INPUT_H + PAD + FOOT_H + extra);
+    avail.clamp(96, CONTENT_H)
+}
+
 pub(crate) fn target_height(s: &St) -> f32 {
     let p = |v: i32| v as f32 * s.scale;
-    let rows = s.results.len().clamp(1, drives::rows(s)) as i32;
-    let base = p(history_h(s)) + if s.text.is_empty() && s.results.is_empty() { p(INPUT_H) } else { p(INPUT_H + PAD + rows * ROW_H + if s.results.is_empty() { PAD } else { FOOT_H }) };
+    let base = p(history_h(s)) + if s.results.is_empty() {
+        if s.text.is_empty() { p(INPUT_H) } else { p(INPUT_H + PAD + EMPTY_H) } // just the box, or the empty state
+    } else {
+        p(INPUT_H + PAD + content_h(s) + FOOT_H) // list + details pane + footer: the same height for any number of hits
+    };
     if s.purge.is_some() {
         p(history_h(s)+INPUT_H + PAD + PANEL_H)
     } else if let Some(m) = &s.menu {
@@ -227,20 +248,30 @@ pub(crate) fn target_height(s: &St) -> f32 {
     }
 }
 
+/// Applies the card's current height and place at once: there are no animations, so nothing is ever eased or queued
+/// for a later frame. A hidden card is hidden here too.
 pub(crate) unsafe fn start_anim(h: HWND) {
-    if winrust_common::motion::enabled() {
-        winrust_common::frames::next(h, T_ANIM);
+    let (open, x, y, w, hgt, region, scale) = st(|s| (s.open, s.x, s.y, (W as f32 * s.scale) as i32, target_height(s).round() as i32, s.round_with_region, s.scale));
+    if open {
+        // no z-order change: show() put the card on top, and raising it every frame covered the IME candidate list (#138)
+        SetWindowPos(h, null_mut(), x, y, w, hgt, SWP_NOACTIVATE | SWP_NOZORDER);
+        if region {
+            let r = (RADIUS as f32 * scale) as i32 * 2;
+            SetWindowRgn(h, CreateRoundRectRgn(0, 0, w + 1, hgt + 1, r, r), 1);
+        }
+        InvalidateRect(h, null(), 0);
     } else {
-        step(h); // no easing: the new target applies right now, in this call
+        ShowWindow(h, SW_HIDE);
+        KillTimer(h, T_CARET);
     }
 }
 
-/// Whether a card that lost the activation closes: it must still be open (a target alpha above zero) and the
-/// foreground must still be somewhere else. The check runs after a short delay, because losing the activation is
-/// often transient: the card's own `fg::force` dance and a window taking the foreground back right after the card
-/// appeared both deactivate it for a few milliseconds, and the foreground returns on its own (#1829).
-pub(crate) fn close_after_deactivate(visible: bool, target_alpha: f32, foreground_is_card: bool) -> bool {
-    visible && target_alpha > 0.0 && !foreground_is_card
+/// Whether a card that lost the activation closes: it must still be open and the foreground must still be somewhere
+/// else. The check runs after a short delay, because losing the activation is often transient: the card's own
+/// `fg::force` dance and a window taking the foreground back right after the card appeared both deactivate it for a
+/// few milliseconds, and the foreground returns on its own (#1829).
+pub(crate) fn close_after_deactivate(visible: bool, open: bool, foreground_is_card: bool) -> bool {
+    visible && open && !foreground_is_card
 }
 
 #[cfg(test)]
@@ -256,7 +287,8 @@ mod tests {
     use std::time::Duration;
 
     fn typed() -> St {
-        let mut s = St { results: vec![r"C:\old.txt".into(), r"C:\old2.txt".into()], ta: 1.0, ..St::default() };
+        let mut s = St { results: vec![r"C:\old.txt".into(), r"C:\old2.txt".into()], open: true, ..St::default() };
+        s.rebuild();
         s.set_stale(true);
         s
     }
@@ -292,8 +324,8 @@ mod tests {
             s.set_stale(false);
             assert_eq!(s.waiting_enter(after(200)), None, "once");
             assert_eq!(s.press_enter(how, after(300)), Some(how), "the rows are there");
-            s.ta = 0.0; // as `hide` leaves it
-            assert_eq!(s.press_enter(how, after(400)), None, "the card is closing");
+            s.open = false; // as `hide` leaves it
+            assert_eq!(s.press_enter(how, after(400)), None, "the card is hidden");
         }
         let mut s = typed();
         s.press_enter(Enter::Open, now);
@@ -317,17 +349,17 @@ mod tests {
 
     #[test]
     fn an_open_card_closes_when_the_foreground_went_elsewhere_for_good() {
-        assert!(close_after_deactivate(true, 1.0, false));
+        assert!(close_after_deactivate(true, true, false));
     }
 
     #[test]
     fn a_card_that_regained_the_foreground_stays_open() {
-        assert!(!close_after_deactivate(true, 1.0, true));
+        assert!(!close_after_deactivate(true, true, true));
     }
 
     #[test]
     fn a_hidden_or_already_closing_card_is_left_alone() {
-        assert!(!close_after_deactivate(false, 1.0, false));
-        assert!(!close_after_deactivate(true, 0.0, false));
+        assert!(!close_after_deactivate(false, true, false));
+        assert!(!close_after_deactivate(true, false, false));
     }
 }

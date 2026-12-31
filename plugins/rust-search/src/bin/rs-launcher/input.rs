@@ -5,25 +5,53 @@ pub(crate) fn move_sel(delta: isize) {
         if s.results.is_empty() || s.rename.is_some() {
             return;
         }
-        let sel = (s.sel as isize + delta).clamp(0, s.results.len() as isize - 1) as usize;
+        let mut sel = s.sel;
+        let mut left = delta;
+        while left != 0 {
+            let Some(next) = lines::step_row(&s.lines, sel, left.signum() as i32) else { break };
+            sel = next;
+            left -= left.signum();
+        }
         if std::mem::replace(&mut s.sel, sel) != sel {
             s.set_stale(false); // picked among the rows on screen: Enter opens that one
         }
-        let page = drives::rows(s);
-        if s.sel >= s.top + page {
-            s.top = s.sel + 1 - page;
-        }
-        if s.sel < s.top {
-            s.top = s.sel;
-        }
+        s.top = lines::reveal(&s.lines, s.top, drives::rows(s), content_h(s), s.sel);
     });
 }
 
 pub(crate) fn row_at(y: i32) -> Option<usize> {
     st(|s| {
-        let rel = y as f32 - (history_h(s)+INPUT_H + PAD) as f32 * s.scale;
-        let row = (rel / (ROW_H as f32 * s.scale)).floor();
-        (s.purge.is_none() && rel >= 0.0 && (row as usize) < drives::rows(s) && s.top + (row as usize) < s.results.len()).then(|| s.top + row as usize)
+        let rows_top = (history_h(s) + INPUT_H + PAD) as f32 * s.scale;
+        let dy = (y as f32 - rows_top) / s.scale.max(f32::EPSILON);
+        if s.purge.is_some() || dy < 0.0 {
+            return None;
+        }
+        lines::row_at(&s.lines, s.top, drives::rows(s), content_h(s), dy)
+    })
+}
+
+/// Whether device x lies in the result list pane (the details pane on the right does not select rows).
+pub(crate) fn over_list(x: i32) -> bool {
+    st(|s| x < (LIST_W as f32 * s.scale) as i32)
+}
+
+/// How many result rows one Page Up / Page Down moves: the rows the list window shows.
+pub(crate) fn page() -> usize {
+    st(|s| lines::page(&s.lines, s.top, drives::rows(s), content_h(s)))
+}
+
+/// A click on one of the details pane's buttons (Open / Show in folder).
+pub(crate) fn detail_click(x: i32, y: i32) -> Option<detail::PaneAction> {
+    st(|s| {
+        if !s.open || s.results.is_empty() || s.purge.is_some() || s.menu.is_some() {
+            return None;
+        }
+        // the pane is cut at the bottom of the list area on a short screen: nothing below it is clickable
+        if y as f32 >= (history_h(s) + INPUT_H + PAD + content_h(s)) as f32 * s.scale {
+            return None;
+        }
+        let has_folder = s.results.get(s.sel).is_some_and(|r| !s.run && has_folder(r));
+        detail::hit(s.scale, has_folder, x, y)
     })
 }
 
@@ -91,13 +119,16 @@ pub(crate) unsafe fn apply_style(main: HWND) {
     };
     // Segoe UI Variable Text on Windows 11 (the Windows message face otherwise), the real Fluent Icons face for glyphs.
     let face = winrust_common::style::sans_face();
+    let icons = winrust_common::style::icon_face();
     let fonts = [
-        font(18, 400, face),                              // F_INPUT  search box text
-        font(14, 400, face),                              // F_NAME   result title, purge body
-        font(12, 400, face),                              // F_PATH   path line, chips, menu items
-        font(16, 400, winrust_common::style::icon_face()), // F_ICON   Fluent glyphs
-        font(12, 400, face),                              // F_HINT   footer hints, tags
-        font(14, 600, face),                              // F_STRONG section and purge titles
+        font(18, 400, face),  // F_INPUT    search box text
+        font(14, 400, face),  // F_NAME     result title, purge body
+        font(12, 400, face),  // F_PATH     path line, chips, menu items, property rows
+        font(16, 400, icons), // F_ICON     Fluent glyphs in rows
+        font(12, 400, face),  // F_HINT     footer hints, tags
+        font(14, 600, face),  // F_STRONG   section headings, buttons, purge titles
+        font(16, 600, face),  // F_TILE     details pane name
+        font(22, 400, icons), // F_ICON_BIG large glyph in the details tile
     ];
     for f in st(|s| std::mem::replace(&mut s.fonts, fonts)) {
         if f != 0 {
@@ -161,7 +192,8 @@ pub(crate) unsafe fn handle_pointer(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
                 }
                 far
             });
-            if let Some(i) = moved.then(|| row_at(pos.1)).flatten() {
+            // only the result list selects rows; the details pane on the right never changes the selection
+            if let Some(i) = moved.then(|| over_list(pos.0).then(|| row_at(pos.1)).flatten()).flatten() {
                 if st(|s| std::mem::replace(&mut s.sel, i)) != i {
                     start_anim(h);
                 }
@@ -210,9 +242,17 @@ pub(crate) unsafe fn handle_pointer(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
                 Some(None) => { close_menu(h); return Some(0); }
                 None => {}
             }
-            if st(|s| s.ta == 0.0) { return Some(0); } // fading out: a double click's second press must not open the row again
-            if drives::click(h, lp as i16 as i32, (lp >> 16) as i16 as i32) { return Some(0); }
-            if let Some(i) = row_at(((lp >> 16) & 0xffff) as i16 as i32) {
+            if st(|s| !s.open) { return Some(0); } // hidden: a double click's second press must not open the row again
+            let (cx, cy) = (lp as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
+            if let Some(act) = detail_click(cx, cy) {
+                match act {
+                    detail::PaneAction::Open => open(h, false),
+                    detail::PaneAction::Folder => open(h, true),
+                }
+                return Some(0);
+            }
+            if drives::click(h, cx, cy) { return Some(0); }
+            if over_list(cx) && let Some(i) = row_at(cy) {
                 st(|s| s.sel = i);
                 open(h, false);
             }
@@ -221,7 +261,7 @@ pub(crate) unsafe fn handle_pointer(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
         WM_RBUTTONUP => {
             finish_ime(h);
             let (x, y) = ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
-            match row_at(y) {
+            match row_at(y).filter(|_| over_list(x)) {
                 Some(i) if st(|s| s.rename.is_none() && s.purge.is_none() && s.results.get(i).is_some_and(|r| s.run || quick::split(r).is_none())) => open_menu(h, i, x, y),
                 _ => close_menu(h),
             }

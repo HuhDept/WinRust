@@ -27,6 +27,7 @@ pub(crate) struct Palette {
     pub(crate) menu_hot: Rgb,    // hot menu item #3A3A3A / #F0F0F0
     pub(crate) danger: Rgb,      // destructive action #FF99A4 / #C42B1C
     pub(crate) input_sel: Rgb,   // selected text in the field #386379 / #BDD8EF
+    pub(crate) on_accent: Rgb,   // text on an accent-filled button #101010 / #FFFFFF
 }
 
 /// Windows 11 dark mode (measured on 24H2: #202020 surface, #2D2D2D field, #CDCDCD secondary, #4CC2FF accent).
@@ -48,6 +49,7 @@ pub(crate) const DARK: Palette = Palette {
     menu_hot: (0x3A, 0x3A, 0x3A),
     danger: (0xFF, 0x99, 0xA4),
     input_sel: (0x38, 0x63, 0x79),
+    on_accent: (0x10, 0x10, 0x10),
 };
 
 /// Windows 11 light mode: light grey surface, white field, dark text, #0067C0 accent.
@@ -69,6 +71,7 @@ pub(crate) const LIGHT: Palette = Palette {
     menu_hot: (0xF0, 0xF0, 0xF0),
     danger: (0xC4, 0x2B, 0x1C),
     input_sel: (0xBD, 0xD8, 0xEF),
+    on_accent: (0xFF, 0xFF, 0xFF),
 };
 
 thread_local!(static LIGHT_MODE: Cell<bool> = const { Cell::new(false) });
@@ -152,6 +155,9 @@ pub(crate) fn n_danger() -> Rgb {
 }
 pub(crate) fn n_input_sel() -> Rgb {
     cur().input_sel
+}
+pub(crate) fn n_on_accent() -> Rgb {
+    cur().on_accent
 }
 
 /// UTF-16 ranges of `title` that match `query`, compared case-insensitively (one folded character at a time so the

@@ -72,7 +72,6 @@ pub(crate) struct MenuSt {
     pub(crate) y: i32,
     pub(crate) hot: usize,
     pub(crate) path: String,
-    pub(crate) f: f32, // eased 0..1 opening: the menu fades and slides a little into its place
 }
 
 /// Modal box over the card; `busy` keeps the card from closing when it loses focus to the box.
@@ -118,7 +117,7 @@ pub(crate) fn menu_rect(s: &St, m: &MenuSt) -> (i32, i32, i32, i32) {
     let p = |v: i32| (v as f32 * s.scale).round() as i32;
     let (w, h) = (p(MENU_W), p(MENU_PAD) * 2 + m.len as i32 * p(MENU_ITEM_H));
     let l = m.x.min(p(W) - w - p(6)).max(p(6));
-    let t = m.y.min(s.height.round() as i32 - h - p(6)).max(0);
+    let t = m.y.min(target_height(s).round() as i32 - h - p(6)).max(0);
     (l, t, l + w, t + h)
 }
 
@@ -147,8 +146,7 @@ pub(crate) unsafe fn open_menu(h: HWND, row: usize, x: i32, y: i32) {
             } else {
                 (0..menu_labels().len()).collect()
             };
-            s.menu = Some(MenuSt { x, y, hot: 0, path, len: items.len(), items, f: 0.0 });
-            s.th = target_height(s); // room for the menu even under a single result
+            s.menu = Some(MenuSt { x, y, hot: 0, path, len: items.len(), items });
         }
     });
     if let Some(id) = unknown { probe_first(h, &id); }
@@ -157,9 +155,7 @@ pub(crate) unsafe fn open_menu(h: HWND, row: usize, x: i32, y: i32) {
 
 pub(crate) unsafe fn close_menu(h: HWND) {
     st(|s| {
-        if s.menu.take().is_some() {
-            s.th = target_height(s);
-        }
+        s.menu.take();
     });
     start_anim(h);
     InvalidateRect(h, null(), 0);
@@ -238,6 +234,7 @@ pub(crate) unsafe fn end_rename(h: HWND, renamed_to: Option<String>) {
             if let Some(r) = s.results.iter_mut().find(|r| **r == old) {
                 *r = new;
             }
+            s.rebuild(); // the details pane reads the new name
         }
         s.text = std::mem::take(&mut s.saved);
         s.pending_input = None;
