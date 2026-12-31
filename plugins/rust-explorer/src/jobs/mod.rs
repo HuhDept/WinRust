@@ -166,7 +166,7 @@ pub struct Snapshot {
 fn snapshot_of(p: &Progress, live: bool) -> Snapshot {
     let (b, tb) = (p.bytes.load(Relaxed), p.total_bytes.load(Relaxed));
     let (f, tf) = (p.files.load(Relaxed), p.total_files.load(Relaxed));
-    let pct = if tb > 0 { (b * 100 / tb) as u32 } else if tf > 0 { (f * 100 / tf) as u32 } else { 0 };
+    let pct = if let Some(p) = (b * 100).checked_div(tb) { p as u32 } else { (f * 100).checked_div(tf).unwrap_or(0) as u32 };
     let active = p.active_secs();
     let (mut speed, mut eta) = (0u64, None);
     if active >= 0.15 {

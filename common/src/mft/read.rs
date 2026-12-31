@@ -1,5 +1,6 @@
 //! Raw reading of a volume's $MFT and of the names in its records.
-use crate::{mft::{MASK, data_runs, fixup, rd}, mft_io, mft_plan, storage::{MediaKind, cached_volume_profile}, tr};
+use super::{MASK, data_runs, fixup, io, plan, rd};
+use crate::{storage::{MediaKind, cached_volume_profile}, tr};
 use std::{mem::size_of, ptr};
 use windows_sys::Win32::{Foundation::*, Storage::FileSystem::*, System::{IO::DeviceIoControl, Ioctl::*}};
 
@@ -46,15 +47,15 @@ impl Table {
     /// the first overlapped read fails before emitting any record, it falls back cleanly to the synchronous VCN reader on `h`.
     /// Mid-stream I/O errors after records have already been delivered to `f` are returned directly.
     pub fn each(&self, h: HANDLE, mut f: impl FnMut(u32, &mut [u8])) -> Result<u64, String> {
-        if self.seeks && mft_plan::can_reorder_lcn(self.cluster, self.record) && mft_plan::sector_compatible(self.sector)
-            && let Ok(plan) = mft_plan::build_plan(
+        if self.seeks && plan::can_reorder_lcn(self.cluster, self.record) && plan::sector_compatible(self.sector)
+            && let Ok(plan) = plan::build_plan(
                 &self.runs, self.cluster, self.record, self.bytes, true,
-                mft_plan::HDD_CHUNK_BYTES, mft_plan::MAX_COALESCE_GAP, mft_plan::ALIGN,
+                plan::HDD_CHUNK_BYTES, plan::MAX_COALESCE_GAP, plan::ALIGN,
             )
             && (self.vol_bytes == 0 || plan.chunks.iter().all(|c| c.aligned_offset.saturating_add(c.aligned_len as u64) <= self.vol_bytes))
-            && let Some(vol) = mft_io::open_overlapped_no_buffering(self.drive, self.low_io_priority)
+            && let Some(vol) = io::open_overlapped_no_buffering(self.drive, self.low_io_priority)
         {
-            match mft_io::read_plan_overlapped(vol, &plan, self.record, mft_plan::HDD_CHUNK_BYTES, &mut f) {
+            match io::read_plan_overlapped(vol, &plan, self.record, plan::HDD_CHUNK_BYTES, &mut f) {
                 Ok(()) => return Ok(plan.left),
                 Err(e) if !e.emitted => {} // no record delivered yet: safe to fall back to synchronous VCN reader
                 Err(e) => return Err(read_err(e.pos as i64, e.code)),

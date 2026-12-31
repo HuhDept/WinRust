@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Ole::*}, UI::Shell::*}};
 
 mod portable;
+mod portable_worker;
 #[allow(clippy::duplicate_mod)]
 mod fileop;
 mod copy_sink;
@@ -20,6 +21,7 @@ mod menu;
 mod ole_pump;
 mod bg_menu;
 mod drop_async;
+mod drop_menu;
 mod drop_util;
 mod drop;
 mod tab_drop;

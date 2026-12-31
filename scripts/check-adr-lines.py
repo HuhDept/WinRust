@@ -7,6 +7,7 @@ or makes a file already over 500 longer. A file that is too long on the base bra
 A moved file keeps its old length as the allowance; `git add` the move first, git does not see it otherwise.
 Without --base every file is judged, and a file listed in GRANDFATHERED may shrink but not grow.
 The generated/static data tables the ADR names are listed in TABLES.
+Vendored sources under vendor/rust-glass/src/ are summarized as warnings only so their >500-line files stay visible.
 
 Run from the repository root:  python -X utf8 scripts/check-adr-lines.py [--base origin/main] [--warn-only]
 """
@@ -30,10 +31,7 @@ TABLES = {
 
 # Files already over LIMIT when the check was added: the count they had then. They may shrink, not grow.
 # Remove an entry once the file is at or below LIMIT.
-GRANDFATHERED = {
-    'plugins/view-bar-spotify/src/scene.rs': 708,
-    'plugins/view-bar-spotify/src/widget.rs': 733,
-}
+GRANDFATHERED = {}
 
 MOD_OPEN = re.compile(r'\s*mod\s+\w+\s*\{')
 
@@ -180,6 +178,28 @@ class Base:
         return git('show', f'{self.commit}:{old}') if is_checked(old) else None
 
 
+def report_vendor_summary():
+    """Print a warnings-only summary of vendor/rust-glass/src/ files over WARN and LIMIT."""
+    vendor_src = ROOT / 'vendor' / 'rust-glass' / 'src'
+    if not vendor_src.is_dir():
+        return
+    over_warn = 0
+    over_limit = []
+    for path in sorted(vendor_src.rglob('*.rs')):
+        rel = path.relative_to(ROOT).as_posix()
+        if is_test_file(rel):
+            continue
+        count = code_lines(path.read_text(encoding='utf-8'))
+        if count > WARN:
+            over_warn += 1
+        if count > LIMIT:
+            over_limit.append((count, rel))
+    if over_warn or over_limit:
+        print(f'ADR-0001 (vendor/rust-glass/src, warnings only): {over_warn} file(s) over {WARN} lines, {len(over_limit)} over {LIMIT}')
+        for count, rel in sorted(over_limit, reverse=True):
+            print(f'  {rel}: {count} lines')
+
+
 def warning(rel, message):
     # on GitHub the warning also shows up on the pull request's Files tab
     print(f'::warning file={rel}::{message}' if os.environ.get('GITHUB_ACTIONS') else f'warning: {message}')
@@ -230,6 +250,7 @@ def main():
     result = f'{over_limit} of them over {LIMIT} (warnings only)' if args.warn_only else f'{errors} error(s)'
     scope = 'changed file(s)' if base else 'file(s)'
     print(f'ADR-0001: {long_files} {scope} over {WARN} lines, {result}')
+    report_vendor_summary()
     return bool(errors)
 
 
