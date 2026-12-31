@@ -870,6 +870,7 @@
 "rust_settings.animation_speed" = "سرعة الرسوم المتحركة"
 "rust_settings.hover_delay_to_open" = "تأخير الفتح عند التمرير"
 "rust_settings.show_over_full_screen_apps" = "الإظهار فوق التطبيقات بملء الشاشة"
+"rust_settings.show_over_maximized_windows" = "الإظهار فوق النوافذ المكبّرة"
 "rust_settings.size_spacing" = "الحجم والتباعد"
 "rust_settings.auto_hide_delay" = "تأخير الإخفاء التلقائي"
 "rust_settings.window_titles_on_the_side_bar" = "عناوين النوافذ على الشريط الجانبي"

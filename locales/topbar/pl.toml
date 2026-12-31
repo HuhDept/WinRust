@@ -789,6 +789,7 @@
 "topbar.animation_speed" = "Szybkość animacji"
 "topbar.delay_before_it_opens" = "Opóźnienie przed otwarciem"
 "topbar.show_over_full_screen_apps_too" = "Pokazuj także nad aplikacjami pełnoekranowymi"
+"topbar.show_over_maximized_windows" = "Pokazuj nad zmaksymalizowanymi oknami"
 "topbar.rest_the_pointer_on_the_top_edge_of_the" = "Zatrzymaj wskaźnik na górnej krawędzi ekranu, aby otworzyć; kliknięcie utrzymuje otwarcie przez dziesięć sekund, prawy przycisk zamyka"
 "topbar.the_menu_as_a_right_click_shows_it" = "Menu takie, jakie pokazuje prawy przycisk"
 "topbar.remove_move_a_divider_over_the_row" = "✕ — usuń · ↑↓ — przenieś · ─ — separator nad wierszem"

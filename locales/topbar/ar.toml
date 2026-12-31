@@ -764,6 +764,7 @@
 "topbar.animation_speed" = "سرعة الرسوم المتحركة"
 "topbar.delay_before_it_opens" = "التأخير قبل فتحه"
 "topbar.show_over_full_screen_apps_too" = "الإظهار فوق تطبيقات ملء الشاشة أيضًا"
+"topbar.show_over_maximized_windows" = "الإظهار فوق النوافذ المكبّرة"
 "topbar.rest_the_pointer_on_the_top_edge_of_the" = "أبقِ المؤشر على الحافة العليا للشاشة لفتحها؛ النقر يبقيها مفتوحة عشر ثوانٍ، والنقر الأيمن يغلقها"
 "topbar.the_menu_as_a_right_click_shows_it" = "القائمة كما يعرضها النقر الأيمن"
 "topbar.remove_move_a_divider_over_the_row" = "✕ — إزالة · ↑↓ — نقل · ─ — فاصل فوق الصف"

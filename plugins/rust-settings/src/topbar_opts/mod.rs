@@ -20,6 +20,7 @@ pub(crate) use cards::{card_at, card_count, card_rect, click_card, close_view, g
 const FLAGS: &[(usize, &str, bool)] = &[
     (2, "topbar-island-stats.txt", false),
     (3, "topbar-island-fullscreen.txt", false),
+    (116, "topbar-island-over-maximized.txt", false), // 1: the resting pill stays over a maximized window (#5031)
     (4, "topbar-side-titles.txt", false),
     (5, "topbar-fit-content.txt", false),
     (6, "topbar-no-icon-contrast.txt", true),
@@ -600,6 +601,7 @@ mod tests {
         assert_eq!(labels, ["80%", "100%", "125%", "150%", "180%"]);
         let island_rows = sections::rows_for(cards::TopbarView::Island);
         assert!(island_rows.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Cycle(_, _, Op::BarOpt(36))))));
+        assert!(island_rows.iter().any(|r| matches!(r, Row::Switch(_, _, Op::BarFlag(116)))), "stay over maximized windows (#5031)");
         assert!(include_str!("editors.rs").contains("ISLAND_SIZE_FILE"));
         assert_eq!(editors::island_size_percent(0), 100);
         assert_eq!(editors::island_size_percent(1), 80);

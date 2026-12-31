@@ -888,6 +888,7 @@
 "rust_settings.animation_speed" = "动画速度"
 "rust_settings.hover_delay_to_open" = "悬停展开延迟"
 "rust_settings.show_over_full_screen_apps" = "在全屏应用上显示"
+"rust_settings.show_over_maximized_windows" = "在最大化窗口上显示"
 "rust_settings.size_spacing" = "大小与间距"
 "rust_settings.auto_hide_delay" = "自动隐藏延迟"
 "rust_settings.slide_animation" = "滑动动画"

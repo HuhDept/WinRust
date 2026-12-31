@@ -893,6 +893,7 @@
 "rust_settings.animation_speed" = "Animasyon hızı"
 "rust_settings.hover_delay_to_open" = "Üzerine gelince açılma gecikmesi"
 "rust_settings.show_over_full_screen_apps" = "Tam ekran uygulamaların üstünde göster"
+"rust_settings.show_over_maximized_windows" = "Ekranı kaplayan pencerelerin üstünde göster"
 "rust_settings.size_spacing" = "Boyut ve aralık"
 "rust_settings.auto_hide_delay" = "Otomatik gizleme gecikmesi"
 "rust_settings.slide_animation" = "Kayma animasyonu"

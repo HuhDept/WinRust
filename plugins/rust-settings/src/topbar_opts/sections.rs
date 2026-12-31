@@ -247,6 +247,7 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
                 ch::<3>(tr!("rust_settings.animation_speed")),
                 ch::<4>(tr!("rust_settings.hover_delay_to_open")),
                 sw::<3>(tr!("rust_settings.show_over_full_screen_apps")),
+                sw::<116>(tr!("rust_settings.show_over_maximized_windows")),
             ]);
             v
         }

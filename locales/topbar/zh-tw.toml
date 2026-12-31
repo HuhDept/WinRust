@@ -789,6 +789,7 @@
 "topbar.animation_speed" = "動畫速度"
 "topbar.delay_before_it_opens" = "展開前的延遲"
 "topbar.show_over_full_screen_apps_too" = "在全螢幕應用程式上也顯示"
+"topbar.show_over_maximized_windows" = "在最大化視窗上顯示"
 "topbar.rest_the_pointer_on_the_top_edge_of_the" = "將滑鼠游標停在螢幕頂端邊緣即可展開；按一下可維持展開十秒，按一下滑鼠右鍵可關閉"
 "topbar.the_menu_as_a_right_click_shows_it" = "右鍵顯示的選單"
 "topbar.remove_move_a_divider_over_the_row" = "✕ — 移除 · ↑↓ — 移動 · ─ — 在該列上方加分隔線"

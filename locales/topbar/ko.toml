@@ -469,6 +469,7 @@
 "topbar.animation_speed" = "애니메이션 속도"
 "topbar.delay_before_it_opens" = "열리기 전 지연 시간"
 "topbar.show_over_full_screen_apps_too" = "전체 화면 앱 위에도 표시"
+"topbar.show_over_maximized_windows" = "최대화된 창 위에도 표시"
 "topbar.the_menu_as_a_right_click_shows_it" = "오른쪽 클릭으로 보이는 메뉴"
 "topbar.remove_move_a_divider_over_the_row" = "✕ — 제거 · ↑↓ — 이동 · ─ — 행 위에 구분선"
 "topbar.not_in_the_menu" = "메뉴에 없음"

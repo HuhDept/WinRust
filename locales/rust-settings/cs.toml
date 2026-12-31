@@ -52,6 +52,7 @@
 "rust_settings.winrust_look_in_terminal" = "Vzhled WinRust v Terminálu"
 "rust_settings.windows_terminal_theme_colors_for_cmd_an" = "Windows Terminal: barvy motivu pro cmd a PowerShell, logo při otevření cmd. Restartujte Terminál"
 "rust_settings.opaque_when_a_window_is_maximized" = "Neprůhledná při maximalizovaném okně"
+"rust_settings.show_over_maximized_windows" = "Zobrazit nad maximalizovanými okny"
 "rust_settings.turns_the_bar_fully_opaque_while_a_windo" = "Při maximalizovaném okně na daném monitoru je panel zcela neprůhledný"
 "rust_settings.hide_the_line_before_the_tray" = "Skrýt čáru před oznamovací oblastí"
 "rust_settings.removes_the_thin_line_between_the_app_bu" = "Odstraní tenkou čáru mezi tlačítky aplikací a ikonami v oznamovací oblasti"

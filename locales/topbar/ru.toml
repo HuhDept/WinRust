@@ -789,6 +789,7 @@
 "topbar.animation_speed" = "Скорость анимации"
 "topbar.delay_before_it_opens" = "Задержка перед раскрытием"
 "topbar.show_over_full_screen_apps_too" = "Показывать и над полноэкранными приложениями"
+"topbar.show_over_maximized_windows" = "Показывать над развёрнутыми окнами"
 "topbar.rest_the_pointer_on_the_top_edge_of_the" = "Задержите указатель у верхнего края экрана, чтобы раскрыть; клик удерживает его на десять секунд, правый клик закрывает"
 "topbar.the_menu_as_a_right_click_shows_it" = "Меню при правом клике"
 "topbar.remove_move_a_divider_over_the_row" = "✕ — убрать · ↑↓ — передвинуть · ─ — разделитель над строкой"

@@ -701,6 +701,7 @@
 "topbar.animation_speed" = "Velocidade da animação"
 "topbar.delay_before_it_opens" = "Atraso antes de abrir"
 "topbar.show_over_full_screen_apps_too" = "Mostrar também sobre aplicativos em tela cheia"
+"topbar.show_over_maximized_windows" = "Mostrar sobre janelas maximizadas"
 "topbar.the_menu_as_a_right_click_shows_it" = "O menu como um clique direito o mostra"
 "topbar.remove_move_a_divider_over_the_row" = "✕ — tira · ↑↓ — move · ─ — um separador sobre a linha"
 "topbar.not_in_the_menu" = "Fora do menu"

@@ -141,6 +141,9 @@ unsafe fn window_covers(w: HWND) -> bool {
 }
 
 pub(super) unsafe fn covered() -> bool {
+    if crate::opt(Opt::IslandOverMaximized) != 0 {
+        return false; // asked to keep the pill there (#5031)
+    }
     thread_local! { static LAST: Cell<isize> = const { Cell::new(0) }; }
     let fg = GetForegroundWindow();
     if fg.is_null() {
