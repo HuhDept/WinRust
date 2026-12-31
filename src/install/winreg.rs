@@ -19,6 +19,10 @@ pub(crate) fn reg_add_str(key: &str, name: &str, data: &str) -> Result<(), Strin
     i18n::reg::set_str_err(key, name, data, false).map_err(|rc| reg_err("add", key, name, rc))
 }
 
+pub(crate) fn reg_add_none(key: &str, name: &str) -> Result<(), String> {
+    i18n::reg::set_none_err(key, name).map_err(|rc| reg_err("add", key, name, rc))
+}
+
 pub(crate) fn reg_add_dword(key: &str, name: &str, data: u32) -> Result<(), String> {
     i18n::reg::set_dword_err(key, name, data).map_err(|rc| reg_err("add", key, name, rc))
 }

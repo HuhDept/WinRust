@@ -27,6 +27,7 @@ fn resolve_explorer_shortcut(table: &winrust_common::shortcuts::Table, vk: u32, 
             Action::ExplorerAddress,
             Action::ExplorerToggleView,
             Action::ExplorerNewTab,
+            Action::ExplorerNewWindow,
             Action::ExplorerCloseTab,
             Action::ExplorerNextTab,
             Action::ExplorerBack,
@@ -55,7 +56,10 @@ fn resolve_explorer_shortcut(table: &winrust_common::shortcuts::Table, vk: u32, 
         if is(a) { return Some(a); }
     }
     // Ctrl+N: another tab in normal folders, or a new folder on the desktop (unless an Explorer shortcut overrides Ctrl+N).
-    let free = |m: u32, k: u32| !ALL.iter().any(|&a| a.tool() == Tool::Explorer && table[a as usize].matches(m, k));
+    // ExplorerNewWindow never routes on the desktop, so it must not reserve keys there: the desktop keeps the
+    // Ctrl+N new-folder and Ctrl+D fallbacks below whatever NewWindow is bound to. In folders it has already
+    // routed above, so excluding it here changes nothing there.
+    let free = |m: u32, k: u32| !ALL.iter().any(|&a| a.tool() == Tool::Explorer && a != Action::ExplorerNewWindow && table[a as usize].matches(m, k));
     if mods == MOD_CONTROL && vk == 0x44 && !table[Action::ExplorerDelete as usize].is_none() && free(MOD_CONTROL, 0x44) {
         return Some(Action::ExplorerDelete);
     }
@@ -63,6 +67,13 @@ fn resolve_explorer_shortcut(table: &winrust_common::shortcuts::Table, vk: u32, 
         return Some(if is_desk { Action::ExplorerNewFolder } else { Action::ExplorerNewTab });
     }
     None
+}
+
+/// True when a held key (auto-repeat) resolves to ExplorerNewWindow: spawning a process per repeat is wasteful, so the
+/// caller swallows those repeats. Every other key keeps its existing repeat behavior. `is_this_pc` cannot change the
+/// answer (it only gates the Ctrl+N tab fallback), so the routing check passes false for it.
+pub(crate) fn swallow_new_window_repeat(table: &winrust_common::shortcuts::Table, vk: u32, mods: u32, is_desk: bool, is_repeat: bool) -> bool {
+    is_repeat && resolve_explorer_shortcut(table, vk, mods, is_desk, false) == Some(winrust_common::shortcuts::Action::ExplorerNewWindow)
 }
 
 /// Alt+P (the preview pane of Windows' Explorer) and Alt+Shift+P (its details pane): here one pane is both. A shortcut the
@@ -117,6 +128,7 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
             Action::ExplorerAddress => address_focus(),
             Action::ExplorerToggleView => toggle_view(h),
             Action::ExplorerNewTab => tab_new(h),
+            Action::ExplorerNewWindow => tab_new_window(h),
             Action::ExplorerCloseTab => tab_close(h),
             Action::ExplorerNextTab => {
                 let next = ST.with_borrow(|st| (st.active + 1) % st.tabs.len());
@@ -125,9 +137,9 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
             Action::ExplorerBack => unsafe { PostMessageW(h, WM_NAV, 1, 0); },
             Action::ExplorerForward => unsafe { PostMessageW(h, WM_NAV, 2, 0); },
             Action::ExplorerProperties => unsafe { PostMessageW(h, WM_NAV, 3, 0); },
-            Action::ExplorerRename => if !no_folder(&dir) && !in_zip() { batch_rename::start(h); }
+            Action::ExplorerRename => if can_rename(&dir) { batch_rename::start(h); }
             Action::ExplorerDelete => if !paths.is_empty() && !in_zip() {
-                delete_in_background(h, &paths);
+                delete_key(h, &paths);
             }
             Action::ExplorerCopyPath => if !paths.is_empty() {
                 let _ = sh::clip_text(h, &path_text(&paths));
@@ -160,7 +172,7 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
         return true;
     }
     if mods == sc::MOD_SHIFT && vk == 0x2E && !paths.is_empty() && !in_zip() {
-        delete_permanently(h, &paths);
+        delete_permanently(h, &paths, true);
         return true;
     }
     if mods == 0 && vk == 0x5D && !desk() {
@@ -260,6 +272,58 @@ mod tests {
         // F3 -> Search, Alt+D -> Address bar
         assert_eq!(super::resolve_explorer_shortcut(&t, 0x72, 0, false, false), Some(Action::ExplorerSearch));
         assert_eq!(super::resolve_explorer_shortcut(&t, 0x44, winrust_common::shortcuts::MOD_ALT, false, false), Some(Action::ExplorerAddress));
+    }
+
+    #[test]
+    fn explorer_new_window_is_unbound_by_default_and_routs_when_assigned() {
+        use winrust_common::shortcuts::{defaults, parse_table, Action, MOD_ALT, MOD_CONTROL};
+        let t = defaults();
+        assert!(Action::ExplorerNewWindow.default().is_none());
+        let resolve = |t: &winrust_common::shortcuts::Table, vk: u32, mods: u32, desk: bool, pc: bool| super::resolve_explorer_shortcut(t, vk, mods, desk, pc);
+
+        // By default (unbound): Ctrl+N opens a tab in a folder, a new folder on the desktop, nothing on This PC.
+        assert_eq!(resolve(&t, 0x4E, MOD_CONTROL, false, false), Some(Action::ExplorerNewTab));
+        assert_eq!(resolve(&t, 0x4E, MOD_CONTROL, true, false), Some(Action::ExplorerNewFolder));
+        assert_eq!(resolve(&t, 0x4E, MOD_CONTROL, false, true), None);
+
+        // Assigned to Ctrl+N: it opens a separate window instead of a tab, Ctrl+T still opens a tab,
+        // and the explicit binding works on This PC, where the Ctrl+N fallback stays off.
+        let assigned = parse_table("explorer.new_window = Ctrl+N\n");
+        assert_eq!(resolve(&assigned, 0x4E, MOD_CONTROL, false, false), Some(Action::ExplorerNewWindow));
+        assert_eq!(resolve(&assigned, 0x54, MOD_CONTROL, false, false), Some(Action::ExplorerNewTab));
+        assert_eq!(resolve(&assigned, 0x4E, MOD_CONTROL, false, true), Some(Action::ExplorerNewWindow));
+
+        // Unset again: Ctrl+N is the original tab fallback.
+        let unset = parse_table("explorer.new_window = none\n");
+        assert_eq!(resolve(&unset, 0x4E, MOD_CONTROL, false, false), Some(Action::ExplorerNewTab));
+
+        // Remapped elsewhere: that chord opens the window and Ctrl+N opens a tab again.
+        let remapped = parse_table("explorer.new_window = Ctrl+Alt+N\n");
+        assert_eq!(resolve(&remapped, 0x4E, MOD_CONTROL, false, false), Some(Action::ExplorerNewTab));
+        assert_eq!(resolve(&remapped, 0x4E, MOD_ALT | MOD_CONTROL, false, false), Some(Action::ExplorerNewWindow));
+
+        // The desktop never routes NewWindow, so it keeps its own fallbacks whatever NewWindow is bound to.
+        assert_eq!(resolve(&assigned, 0x4E, MOD_CONTROL, true, false), Some(Action::ExplorerNewFolder));
+        assert_eq!(resolve(&remapped, 0x4E, MOD_CONTROL, true, false), Some(Action::ExplorerNewFolder));
+        let on_delete_key = parse_table("explorer.new_window = Ctrl+D\n");
+        assert_eq!(resolve(&on_delete_key, 0x44, MOD_CONTROL, true, false), Some(Action::ExplorerDelete));
+        assert_eq!(resolve(&on_delete_key, 0x44, MOD_CONTROL, false, false), Some(Action::ExplorerNewWindow));
+    }
+
+    #[test]
+    fn held_new_window_key_repeats_are_swallowed_for_that_action_only() {
+        use winrust_common::shortcuts::{defaults, parse_table, MOD_CONTROL};
+        let swallow = |t: &winrust_common::shortcuts::Table, vk: u32, mods: u32, desk: bool, repeat: bool| super::swallow_new_window_repeat(t, vk, mods, desk, repeat);
+        let assigned = parse_table("explorer.new_window = Ctrl+N\n");
+
+        // Held key (repeat): swallowed, so no extra window process per repeat. First press: not swallowed.
+        assert!(swallow(&assigned, 0x4E, MOD_CONTROL, false, true));
+        assert!(!swallow(&assigned, 0x4E, MOD_CONTROL, false, false));
+        // Other keys keep their existing repeat behavior: Ctrl+T tabs and the default Ctrl+N tab are not swallowed.
+        assert!(!swallow(&assigned, 0x54, MOD_CONTROL, false, true));
+        assert!(!swallow(&defaults(), 0x4E, MOD_CONTROL, false, true));
+        // On the desktop the chord makes a folder, not a window, so its repeats are untouched too.
+        assert!(!swallow(&assigned, 0x4E, MOD_CONTROL, true, true));
     }
 
     #[test]

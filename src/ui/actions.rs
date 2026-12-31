@@ -34,7 +34,7 @@ pub(crate) fn start(hwnd: HWND, which: usize, job: impl FnOnce() -> Result<Strin
     thread::spawn(move || {
         *MSG.lock().unwrap() = match job() {
             Ok(m) => (m, true),
-            Err(e) => (tf!("Ошибка: {e}", "Error: {e}", ar: "خطأ: {e}", ja: "エラー: {e}", pt: "Erro: {e}", zh: "错误：{e}", es: "Error: {e}", de: "Fehler: {e}", fr: "Erreur : {e}", tr: "Hata: {e}", tw: "錯誤：{e}", uk: "Помилка: {e}", pl: "Błąd: {e}"), false),
+            Err(e) => (trf!("installer.error_4", e = e), false),
         };
         refresh();
         wt_sync_installed_from_disk();
@@ -52,7 +52,7 @@ pub(crate) fn switch_windows_search(hwnd: HWND) {
     thread::spawn(move || {
         *MSG.lock().unwrap() = match set_keep_windows_search(!keep_windows_search()) {
             Ok(()) => (String::new(), true),
-            Err(e) => (tf!("Ошибка: {e}", "Error: {e}", ar: "خطأ: {e}", ja: "エラー: {e}", pt: "Erro: {e}", zh: "错误：{e}", es: "Error: {e}", de: "Fehler: {e}", fr: "Erreur : {e}", tr: "Hata: {e}", tw: "錯誤：{e}", uk: "Помилка: {e}", pl: "Błąd: {e}"), false),
+            Err(e) => (trf!("installer.error_5", e = e), false),
         };
         BUSY.store(false, Relaxed);
         unsafe { InvalidateRect(h as HWND, null(), 0) };
@@ -78,10 +78,19 @@ pub(crate) fn apply(h: isize) -> Result<String, String> {
 pub(crate) fn apply_steps(h: isize, steps: Vec<(usize, bool)>, update: bool) -> Result<String, String> {
     *STEPS.lock().unwrap() = steps.clone();
     let (mut added, mut removed, mut failed, mut warned) = (Vec::new(), Vec::new(), Vec::new(), false);
+    let mut failed_removals: Vec<&'static str> = Vec::new();
     for (i, install) in steps {
         JOB.store(i, Relaxed);
         unsafe { InvalidateRect(h as HWND, null(), 0) };
-        let r = if install { install_plugin(i) } else { uninstall_plugin(i) };
+        let r = if install {
+            install_plugin(i)
+        } else if let Some(dep) = blocked_by_failed_removal(PLUGINS[i].name, &failed_removals) {
+            let e = format!("skipped because {dep} failed to uninstall");
+            log(&format!("{}: {e}", PLUGINS[i].name));
+            Err(e)
+        } else {
+            uninstall_plugin(i)
+        };
         match r {
             Ok(_) => {
                 warned |= !WARN.lock().unwrap().is_empty(); // each step clears the list first
@@ -89,6 +98,9 @@ pub(crate) fn apply_steps(h: isize, steps: Vec<(usize, bool)>, update: bool) -> 
                 RESULTS.lock().unwrap().push((i, install, None));
             }
             Err(e) => {
+                if !install {
+                    failed_removals.push(PLUGINS[i].name);
+                }
                 failed.push(format!("{}: {e}", PLUGINS[i].title.get()));
                 RESULTS.lock().unwrap().push((i, install, Some(e)));
             }
@@ -99,16 +111,16 @@ pub(crate) fn apply_steps(h: isize, steps: Vec<(usize, bool)>, update: bool) -> 
     STEPS.lock().unwrap().clear();
     let mut done = vec![];
     if !added.is_empty() {
-        done.push(format!("{} {}", if update { t!("Обновлено:", "Updated:", ar: "المحدّثة:", ja: "更新:", pt: "Atualizados:", zh: "已更新：", es: "Actualizado:", de: "Aktualisiert:", fr: "Mis à jour :", tr: "Güncellendi:", tw: "已更新：", uk: "Оновлено:", pl: "Zaktualizowano:") } else { t!("Установлено:", "Installed:", ar: "المثبّتة:", ja: "インストール:", pt: "Instalados:", zh: "已安装：", es: "Instalado:", de: "Installiert:", fr: "Installé :", tr: "Yüklendi:", tw: "已安裝：", uk: "Установлено:", pl: "Zainstalowano:") }, added.join(", ")));
+        done.push(format!("{} {}", if update { tr!("installer.updated_2") } else { tr!("installer.installed_2") }, added.join(", ")));
     }
     if !removed.is_empty() {
-        done.push(format!("{} {}", t!("Удалено:", "Removed:", ar: "المزالة:", ja: "削除:", pt: "Removidos:", zh: "已移除：", es: "Quitado:", de: "Entfernt:", fr: "Supprimé :", tr: "Kaldırıldı:", tw: "已移除：", uk: "Видалено:", pl: "Usunięto:"), removed.join(", ")));
+        done.push(format!("{} {}", tr!("installer.removed_3"), removed.join(", ")));
     }
     let done = done.join(". ");
     if !failed.is_empty() {
         return Err(format!("{}.{}", failed.join("; "), if done.is_empty() { String::new() } else { format!(" {done}.") }));
     }
-    let note = if warned { t!(" Есть предупреждения (см. %ProgramData%\\plugin-launcher\\install.log).", " There are warnings (see %ProgramData%\\plugin-launcher\\install.log).", ar: " توجد تحذيرات (راجع %ProgramData%\\plugin-launcher\\install.log).", ja: " 警告があります (%ProgramData%\\plugin-launcher\\install.log を参照)。", pt: " Há avisos (veja %ProgramData%\\plugin-launcher\\install.log).", zh: " 有警告（见 %ProgramData%\\plugin-launcher\\install.log）。", es: " Hay advertencias (consulta %ProgramData%\\plugin-launcher\\install.log).", de: " Es gibt Warnungen (siehe %ProgramData%\\plugin-launcher\\install.log).", fr: " Il y a des avertissements (voir %ProgramData%\\plugin-launcher\\install.log).", tr: " Uyarılar var (bkz. %ProgramData%\\plugin-launcher\\install.log).", tw: " 發生警告（請參閱 %ProgramData%\\plugin-launcher\\install.log）。", uk: " Є попередження (див. %ProgramData%\\plugin-launcher\\install.log).", pl: " Są ostrzeżenia (zobacz %ProgramData%\\plugin-launcher\\install.log).") } else { "" };
+    let note = if warned { tr!("installer.there_are_warnings_see_programdata_plugi") } else { "" };
     Ok(format!("{done}.{note}"))
 }
 
@@ -131,7 +143,13 @@ pub(crate) unsafe fn close_dialog(hwnd: HWND, run: bool) {
         return;
     }
     match d.act {
-        Act::Rollback => start(hwnd, PLUGINS.len(), || rollback(Settings::Ask)),
+        Act::Rollback => start(hwnd, PLUGINS.len(), || {
+            rollback_with(Settings::Ask, |i, r| {
+                RESULTS.lock().unwrap().push((i, false, r.err().map(str::to_string)));
+                refresh();
+                wt_sync_installed_from_disk();
+            })
+        }),
         Act::InstallAll => {
             let h = hwnd as isize;
             start(hwnd, STARTING, move || apply(h))

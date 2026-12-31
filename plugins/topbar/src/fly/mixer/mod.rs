@@ -1,21 +1,28 @@
 //! topbar flyouts: built-in Volume Mixer window (master output + per-app sliders).
 
+mod ahead;
 mod audio;
+pub(in crate::fly) mod context;
+mod rename;
+pub(in crate::fly) mod devices;
+pub(in crate::fly) mod labels;
 mod layout;
 mod meta;
 mod writer;
 
 pub(in crate::fly) use audio::MixerApp;
 pub(in crate::fly) use layout::{
-    APPS_CARD_TOP, APPS_LABEL_TOP, MASTER_CARD_H, MASTER_OUT_H, MASTER_TOP,
+    APPS_CARD_TOP, MASTER_CARD_H, MASTER_OUT_H, MASTER_TOP,
     app_row_y, app_slide_rect, clamp_scroll, current_metrics, mixer_rects, mixer_size,
     scrollbar_thumb,
 };
+pub(crate) use ahead::prefetch;
 pub(in crate::fly) use meta::{sound_settings_label, title};
 
 use super::*;
 
 pub(in crate::fly) struct MixerSnapshot {
+    devices: Option<devices::Snapshot>,
     pub apps: Vec<MixerApp>,
     pub new_icons: Vec<(String, isize)>,
 }
@@ -50,32 +57,31 @@ pub(in crate::fly) unsafe fn open(back: bool, bar: Option<HWND>) {
 
 /// Initializes mixer state when `Kind::Mixer` opens.
 pub(in crate::fly) unsafe fn on_open() {
+    devices::reset();
     MIXER_BACK.set(MIXER_BACK_NEXT.replace(false));
-    MIXER_APPS.set(Vec::new());
-    MIXER_READY.set(false);
+    ahead::take(); // and the list of last time stays: made for an empty one, the panel would grow as it is looked at
+    MIXER_READY.set(MIXER_APPS.with_borrow(|a| !a.is_empty()));
     MIXER_SCROLL.set(0);
     MIXER_WHEEL_REM.set(0);
     MIXER_DRAG_ID.set(None);
-    clear_icons();
     read_volume();
 }
 
-/// Releases cached app icons and clears drag/navigation state when the flyout closes.
+/// Clears drag/navigation state when the flyout closes.
 pub(in crate::fly) unsafe fn on_close() {
     MIXER_DRAG_ID.set(None);
     MIXER_BACK_NEXT.set(false);
     writer::release_cache();
-    clear_icons();
 }
 
-unsafe fn clear_icons() {
-    MIXER_ICONS.with_borrow_mut(|m| {
-        for (_, ic) in m.drain() {
-            if !ic.is_null() {
-                DestroyIcon(ic);
-            }
-        }
-    });
+/// The icons of apps that are gone go too.
+fn drop_old_icons() {
+    let used: HashSet<String> = MIXER_APPS.with_borrow(|apps| apps.iter().map(|a| a.exe.to_lowercase()).collect());
+    MIXER_ICONS.with_borrow_mut(|m| m.retain(|exe, ic| {
+        let keep = used.contains(exe);
+        if !keep && !ic.is_null() { unsafe { DestroyIcon(*ic); } }
+        keep
+    }));
 }
 
 /// Cached icon loaded off-thread for an app's executable path (or null when unavailable).
@@ -108,9 +114,19 @@ pub(in crate::fly) fn cancel_drag() {
 
 /// Delivers any completed background snapshot and absorbs newly loaded icons.
 pub(in crate::fly) fn deliver(generation: u64) -> bool {
-    let Some(mut snap) = MIXER_READ.with_borrow_mut(|slot| slot.take(generation)) else {
-        return false;
-    };
+    let changed = devices::finish_write();
+    let Some(snap) = MIXER_READ.with_borrow_mut(|slot| slot.take(generation)) else { return changed };
+    absorb(snap);
+    true
+}
+
+fn absorb(mut snap: MixerSnapshot) {
+    if let Some(list) = snap.devices.take() {
+        devices::install(list);
+        MIXER_READY.set(true);
+        MIXER_SCROLL.set(clamp_scroll(MIXER_SCROLL.get(), current_metrics().max_scroll));
+        return;
+    }
     MIXER_ICONS.with_borrow_mut(|m| {
         for (exe, raw) in snap.new_icons.drain(..) {
             let ic = raw as HICON;
@@ -134,15 +150,17 @@ pub(in crate::fly) fn deliver(generation: u64) -> bool {
         }
         *cur = next;
     });
+    drop_old_icons();
     MIXER_READY.set(true);
     let m = current_metrics();
     MIXER_SCROLL.set(clamp_scroll(MIXER_SCROLL.get(), m.max_scroll));
-    true
 }
 
 pub(in crate::fly) fn start_read(generation: u64, wake: impl FnOnce() + Send + 'static) {
     // Wait until queued volume/mute writes finish so a timer poll cannot snap the UI back.
-    if writer::busy() {
+    if writer::busy() || devices::busy() { return; }
+    if devices::PAGE.get() != devices::Page::Apps {
+        MIXER_READ.with_borrow_mut(|slot| slot.start(generation, devices::reader(), wake));
         return;
     }
     let known: HashSet<String> = MIXER_ICONS.with_borrow(|m| m.keys().cloned().collect());
@@ -151,7 +169,7 @@ pub(in crate::fly) fn start_read(generation: u64, wake: impl FnOnce() + Send + '
             generation,
             move || {
                 let (apps, new_icons) = audio::read_snapshot(&known);
-                MixerSnapshot { apps, new_icons }
+                MixerSnapshot { apps, new_icons, devices: None }
             },
             wake,
         );
@@ -202,14 +220,10 @@ pub(in crate::fly) fn step_app(id: u64, delta: i32) -> bool {
 /// Handles mixer-specific actions from `run_act`.
 pub(in crate::fly) unsafe fn handle_act(a: Act, rect: RECT, x: i32) -> bool {
     match a {
-        Act::MixerBack => {
-            toggle_on(Kind::Quick, second_bar());
-            true
-        }
-        Act::MixerOutputs => {
-            output_menu_returning(Some(Kind::Mixer));
-            true
-        }
+        Act::MixerPage(page) => { devices::switch(page); true }
+        Act::Endpoint(id, change) => { devices::change(id, change); true }
+        Act::MixerBack => { on_escape(); true }
+        Act::MixerOutputs => { devices::switch(devices::Page::Output); true }
         Act::AppMute(id) => {
             let next = MIXER_APPS.with_borrow_mut(|apps| {
                 let a = apps.iter_mut().find(|a| a.id == id)?;
@@ -279,13 +293,13 @@ pub(in crate::fly) unsafe fn touch_pan(hw: HWND, lp: LPARAM) -> bool {
     true
 }
 
-/// Esc returns to Quick Settings when opened from it; otherwise lets the caller close the flyout.
+/// Escape cancels confirmation first, then backs out of a device page and finally the mixer.
 pub(in crate::fly) unsafe fn on_escape() -> bool {
-    if MIXER_BACK.get() {
-        toggle_on(Kind::Quick, second_bar());
-        return true;
-    }
-    false
+    if devices::CONFIRM.take().is_some() { InvalidateRect(FH.get(), null(), 0); }
+    else if devices::PAGE.get() != devices::Page::Apps { devices::switch(devices::Page::Apps); }
+    else if MIXER_BACK.get() { toggle_on(Kind::Quick, second_bar()); }
+    else { return false; }
+    true
 }
 
 #[cfg(test)]
@@ -316,6 +330,7 @@ mod tests {
                 assert!(slot.start(
                     42,
                     || MixerSnapshot {
+                        devices: None,
                         apps: vec![MixerApp { id: 9, pids: vec![9], name: "OldDeviceApp".into(), exe: String::new(), vol: 50, muted: false }],
                         new_icons: Vec::new(),
                     },
@@ -336,7 +351,7 @@ mod tests {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
             while std::time::Instant::now() < deadline {
                 assert!(!deliver(42), "stale pre-switch snapshot must never be delivered");
-                if MIXER_READ.with_borrow_mut(|slot| slot.start(42, || MixerSnapshot { apps: Vec::new(), new_icons: Vec::new() }, || {})) {
+                if MIXER_READ.with_borrow_mut(|slot| slot.start(42, || MixerSnapshot { apps: Vec::new(), new_icons: Vec::new(), devices: None }, || {})) {
                     break;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(5));

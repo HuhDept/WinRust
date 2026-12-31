@@ -5,38 +5,60 @@ use crate::*;
 // item 4 is "Add to Start" / "Remove from Start", item 5 "Pin to top of search" / "Unpin from search" (labels picked when drawing)
 pub(crate) fn menu_labels() -> [&'static str; 9] {
     [
-        winrust_common::t!("Открыть", "Open", ar: "فتح", ja: "開く", pt: "Abrir", zh: "打开", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기", uk: "Відкрити", pl: "Otwórz"),
-        winrust_common::t!("Запуск от имени администратора", "Run as administrator", ar: "تشغيل كمسؤول", ja: "管理者として実行", pt: "Executar como administrador", zh: "以管理员身份运行", es: "Ejecutar como administrador", de: "Als Administrator ausführen", fr: "Exécuter en tant qu’administrateur", tr: "Yönetici olarak çalıştır", tw: "以系統管理員身分執行", ko: "관리자 권한으로 실행", uk: "Запуск від імені адміністратора", pl: "Uruchom jako administrator"),
-        winrust_common::t!("Показать в папке", "Show in folder", ar: "إظهار في المجلد", ja: "フォルダーで表示", pt: "Mostrar na pasta", zh: "在文件夹中显示", es: "Mostrar en la carpeta", de: "Im Ordner anzeigen", fr: "Afficher dans le dossier", tr: "Klasörde göster", tw: "在資料夾中顯示", ko: "폴더에서 보기", uk: "Показати в теці", pl: "Pokaż w folderze"),
-        winrust_common::t!("Копировать как путь", "Copy as path", ar: "نسخ كمسار", ja: "パスとしてコピー", pt: "Copiar como caminho", zh: "复制文件地址", es: "Copiar como ruta", de: "Als Pfad kopieren", fr: "Copier en tant que chemin d’accès", tr: "Yol olarak kopyala", tw: "複製為路徑", ko: "경로로 복사", uk: "Копіювати як шлях", pl: "Kopiuj jako ścieżkę"),
-        winrust_common::t!("Добавить в Пуск", "Add to Start", ar: "الإضافة إلى ابدأ", ja: "スタートに追加", pt: "Adicionar ao Iniciar", zh: "添加到开始菜单", es: "Agregar a Inicio", de: "Zum Startmenü hinzufügen", fr: "Ajouter à Démarrer", tr: "Başlat'a ekle", tw: "新增至開始功能表", ko: "시작 메뉴에 추가", uk: "Додати до Пуску", pl: "Dodaj do menu Start"),
-        winrust_common::t!("Закрепить вверху поиска", "Pin to top of search", ar: "التثبيت في أعلى البحث", ja: "検索の先頭にピン留め", pt: "Fixar no topo da busca", zh: "在搜索中置顶", es: "Fijar al principio de la búsqueda", de: "In der Suche oben anheften", fr: "Épingler en haut de la recherche", tr: "Aramada en üste sabitle", tw: "在搜尋中置頂", ko: "검색 결과 맨 위에 고정", uk: "Закріпити вгорі пошуку", pl: "Przypnij na górze wyszukiwania"),
-        winrust_common::t!("Переименовать", "Rename", ar: "إعادة تسمية", ja: "名前の変更", pt: "Renomear", zh: "重命名", es: "Cambiar nombre", de: "Umbenennen", fr: "Renommer", tr: "Yeniden adlandır", tw: "重新命名", ko: "이름 바꾸기", uk: "Перейменувати", pl: "Zmień nazwę"),
-        winrust_common::t!("В корзину", "Move to Recycle Bin", ar: "النقل إلى سلة المحذوفات", ja: "ごみ箱に移動", pt: "Mover para a Lixeira", zh: "移动到回收站", es: "Mover a la Papelera de reciclaje", de: "In den Papierkorb verschieben", fr: "Déplacer vers la Corbeille", tr: "Geri Dönüşüm Kutusu'na taşı", tw: "移至資源回收筒", ko: "휴지통으로 이동", uk: "У Кошик", pl: "Przenieś do Kosza"),
-        winrust_common::t!("Удалить навсегда и очистить реестр", "Delete forever + clean registry", ar: "الحذف نهائيًا + تنظيف السجل", ja: "完全に削除してレジストリを整理", pt: "Excluir para sempre e limpar o registro", zh: "永久删除并清理注册表", es: "Eliminar para siempre + limpiar el registro", de: "Endgültig löschen + Registrierung bereinigen", fr: "Supprimer définitivement et nettoyer le registre", tr: "Kalıcı sil + kayıt defterini temizle", tw: "永久刪除並清理登錄檔", ko: "영구 삭제 및 레지스트리 정리", uk: "Видалити назавжди й очистити реєстр", pl: "Usuń na zawsze + wyczyść rejestr"),
+        winrust_common::tr!("rust_search.open"),
+        winrust_common::tr!("rust_search.run_as_administrator"),
+        winrust_common::tr!("rust_search.show_in_folder"),
+        winrust_common::tr!("rust_search.copy_as_path"),
+        winrust_common::tr!("rust_search.add_to_start"),
+        winrust_common::tr!("rust_search.pin_to_top_of_search"),
+        winrust_common::tr!("rust_search.rename"),
+        winrust_common::tr!("rust_search.move_to_recycle_bin"),
+        winrust_common::tr!("rust_search.delete_forever_clean_registry"),
     ]
 }
 
-/// topbar's Start list: one path per line (the same file topbar reads when its Start panel opens).
+/// topbar's Start list: one path per line, and `[Name]` before the apps of a group, which are indented by two spaces (the
+/// same file topbar reads when its Start panel opens, see its `start_pins`).
 pub(crate) fn start_file() -> std::path::PathBuf {
     std::path::PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("topbar-start.txt")
 }
 
-pub(crate) fn start_pins() -> Vec<String> {
-    fs::read_to_string(start_file()).map(|s| s.lines().filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default()
+fn same_pin(line: &str, path: &str) -> bool {
+    line.trim_start_matches('\u{feff}').trim().to_lowercase() == path.trim().to_lowercase()
 }
 
 pub(crate) fn start_pinned(p: &str) -> bool {
-    start_pins().iter().any(|x| x.eq_ignore_ascii_case(p))
+    fs::read_to_string(start_file()).is_ok_and(|s| s.lines().any(|l| same_pin(l, p)))
+}
+
+/// The Start list with `path` added at the end, or taken out wherever it is.
+fn toggled(list: &str, path: &str) -> String {
+    let mut lines: Vec<&str> = list.trim_start_matches('\u{feff}').lines().filter(|l| !l.trim().is_empty()).collect();
+    let before = lines.len();
+    lines.retain(|l| !same_pin(l, path));
+    if lines.len() == before {
+        lines.push(path);
+        return lines.join("\n");
+    }
+    let member = |i: usize| lines.get(i).is_some_and(|l| l.starts_with([' ', '\t']));
+    let mut out = vec![];
+    for (i, line) in lines.iter().enumerate() {
+        if line.starts_with('[') && line.trim_end().ends_with(']') && !(member(i + 1) && member(i + 2)) {
+            continue; // the group has one app left, which is a pin of its own then, or none
+        }
+        let alone = member(i) && !member(i + 1) && (i == 0 || !member(i - 1));
+        out.push(if alone { line.trim() } else { line });
+    }
+    out.join("\n")
 }
 
 pub(crate) fn start_toggle(p: &str) {
-    let mut v = start_pins();
-    match v.iter().position(|x| x.eq_ignore_ascii_case(p)) {
-        Some(i) => drop(v.remove(i)),
-        None => v.push(p.to_string()),
-    }
-    let _ = fs::write(start_file(), v.join("\n"));
+    let list = match fs::read_to_string(start_file()) {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(_) => return, // unreadable: a list with this one app would replace all pins
+    };
+    let _ = winrust_common::style::write_atomic_bytes(&start_file(), toggled(&list, p).as_bytes());
 }
 pub(crate) const MENU_W: i32 = 270;
 pub(crate) const MENU_ITEM_H: i32 = 32;
@@ -111,14 +133,17 @@ pub(crate) fn menu_hit(x: i32, y: i32) -> Option<Option<usize>> {
 }
 
 pub(crate) unsafe fn open_menu(h: HWND, row: usize, x: i32, y: i32) {
+    let mut unknown = None;
     st(|s| {
         if let Some(path) = s.results.get(row).cloned() {
             s.sel = row;
             s.enter = None; // the user went on with the mouse
             let items: Vec<usize> = if s.run {
                 (0..run::menu_len(&path)).collect()
-            } else if winrust_common::apps::id_of(&path).is_some() {
-                vec![0, 4, 5] // open, add to Start, pin in search
+            } else if let Some(id) = winrust_common::apps::id_of(&path) {
+                let admin = known_admin(id);
+                if admin.is_none() { unknown = Some(id.to_string()); }
+                app_menu(admin == Some(true))
             } else {
                 (0..menu_labels().len()).collect()
             };
@@ -126,6 +151,7 @@ pub(crate) unsafe fn open_menu(h: HWND, row: usize, x: i32, y: i32) {
             s.th = target_height(s); // room for the menu even under a single result
         }
     });
+    if let Some(id) = unknown { probe_first(h, &id); }
     start_anim(h);
 }
 
@@ -147,13 +173,7 @@ pub(crate) unsafe fn run_menu(h: HWND, i: usize) {
     }
     match item {
         0 => open(h, false),
-        1 => {
-            hide(h);
-            if quick::split(&p).is_none() {
-                recent::remember(&p);
-            }
-            ShellExecuteW(null_mut(), wide("runas").as_ptr(), wide(&p).as_ptr(), null(), null(), SW_SHOWNORMAL);
-        }
+        1 => open_admin(h, &p),
         2 => open(h, true),
         3 => set_clip(&format!("\"{p}\"")), // quoted, as Explorer writes it (#847)
         4 => start_toggle(&p),
@@ -164,7 +184,7 @@ pub(crate) unsafe fn run_menu(h: HWND, i: usize) {
                 refresh(h); // re-rank now: the pinned row moves to the top (an unpinned one back to its place)
             }
             Err(e) => {
-                ask_box(h, &winrust_common::tf!("Не удалось сохранить закрепление:\n{}", "Cannot save the pin:\n{}", ar: "تعذر حفظ التثبيت:\n{}", ja: "ピン留めを保存できません:\n{}", pt: "Não foi possível salvar o item fixado:\n{}", zh: "无法保存固定项：\n{}", es: "No se puede guardar el anclaje:\n{}", de: "Anheften kann nicht gespeichert werden:\n{}", fr: "Impossible d’enregistrer l’épingle :\n{}", tr: "Sabitleme kaydedilemedi:\n{}", tw: "無法儲存釘選項目：\n{}", uk: "Не вдалося зберегти закріплення:\n{}", pl: "Nie można zapisać przypięcia:\n{}", e), MB_OK | MB_ICONERROR);
+                ask_box(h, &winrust_common::trf!("rust_search.cannot_save_the_pin", e), MB_OK | MB_ICONERROR);
             }
         },
         6 => begin_rename(h, &p),
@@ -197,7 +217,7 @@ pub(crate) unsafe fn copy_path_key(vk: u32) -> bool {
 /// Rename happens in the input box itself: it shows the current name, Enter applies, Esc cancels.
 pub(crate) unsafe fn begin_rename(h: HWND, p: &str) {
     if protected(p) {
-        ask_box(h, winrust_common::t!("Это защищённое системное расположение.", "This is a protected system location.", ar: "هذا موقع نظام محمي.", ja: "これは保護されたシステムの場所です。", pt: "Este é um local protegido do sistema.", zh: "这是受保护的系统位置。", es: "Esta es una ubicación protegida del sistema.", de: "Dies ist ein geschützter Systemspeicherort.", fr: "Cet emplacement système est protégé.", tr: "Burası korumalı bir sistem konumu.", tw: "這是受保護的系統位置。", uk: "Це захищене системне розташування.", pl: "To chroniona lokalizacja systemowa."), MB_OK | MB_ICONWARNING);
+        ask_box(h, winrust_common::tr!("rust_search.this_is_a_protected_system"), MB_OK | MB_ICONWARNING);
         return;
     }
     KillTimer(h, T_DEBOUNCE);
@@ -234,7 +254,7 @@ pub(crate) unsafe fn finish_rename(h: HWND) {
     let new = st(|s| String::from_utf16_lossy(&s.text)).trim().to_string();
     let (dir, cur) = old.rsplit_once('\\').unwrap_or(("", &old));
     if new.is_empty() || new.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|']) {
-        ask_box(h, winrust_common::t!("Имя не может быть пустым или содержать \\ / : * ? \" < > |", "A name cannot be empty or contain \\ / : * ? \" < > |", ar: "لا يمكن أن يكون الاسم فارغًا أو أن يحتوي على \\ / : * ؟ \" < > |", ja: "名前を空にしたり \\ / : * ? \" < > | を含めたりすることはできません", pt: "O nome não pode ficar vazio nem conter \\ / : * ? \" < > |", zh: "名称不能为空，也不能包含 \\ / : * ? \" < > |", cs: "Název nesmí být prázdný ani obsahovat \\ / : * ? \" < > |", es: "El nombre no puede estar vacío ni contener \\ / : * ? \" < > |", de: "Ein Name darf nicht leer sein und \\ / : * ? \" < > | nicht enthalten", fr: "Un nom ne peut pas être vide ni contenir \\ / : * ? \" < > |", tr: "Ad boş olamaz ve \\ / : * ? \" < > | içeremez", tw: "名稱不能空白，也不能包含 \\ / : * ? \" < > |", ko: "이름은 비워 둘 수 없으며 \\ / : * ? \" < > | 문자를 포함할 수 없습니다", uk: "Назва не може бути порожньою або містити \\ / : * ? \" < > |", pl: "Nazwa nie może być pusta ani zawierać znaków \\ / : * ? \" < > |"), MB_OK | MB_ICONWARNING);
+        ask_box(h, winrust_common::tr!("rust_search.a_name_cannot_be_empty"), MB_OK | MB_ICONWARNING);
         return; // stay in rename mode so it can be fixed
     }
     let dst = format!("{dir}\\{new}");
@@ -243,7 +263,7 @@ pub(crate) unsafe fn finish_rename(h: HWND) {
         let taken = new.to_lowercase() != cur.to_lowercase() && fs::symlink_metadata(&dst).is_ok();
         let renamed = if taken { Err(std::io::ErrorKind::AlreadyExists.into()) } else { fs::rename(&old, &dst) };
         if let Err(e) = renamed {
-            ask_box(h, &format!("{}:\n{e}", winrust_common::t!("Не удалось переименовать", "Cannot rename", ar: "تعذر إعادة التسمية", zh: "无法重命名", tw: "無法重新命名", ja: "名前を変更できません", pt: "Não foi possível renomear", cs: "Nelze přejmenovat", es: "No se puede cambiar el nombre", de: "Umbenennen nicht möglich", fr: "Impossible de renommer", tr: "Yeniden adlandırılamadı", ko: "이름을 바꿀 수 없습니다", uk: "Не вдалося перейменувати", pl: "Nie można zmienić nazwy")), MB_OK | MB_ICONERROR);
+            ask_box(h, &format!("{}:\n{e}", winrust_common::tr!("rust_search.cannot_rename")), MB_OK | MB_ICONERROR);
             return;
         }
         recent::rename(&old, &dst);
@@ -266,7 +286,7 @@ pub(crate) fn recycle(p: &str) -> Result<(), String> {
     op.fFlags = (FOF_ALLOWUNDO | FOF_SILENT | FOF_NOERRORUI) as u16;
     let rc = unsafe { SHFileOperationW(&mut op) };
     let aborted = op.fAnyOperationsAborted;
-    if rc != 0 || aborted != 0 { Err(winrust_common::tf!("Корзина не приняла файл (код {})", "Recycle Bin refused it (code {})", ar: "رفضته سلة المحذوفات (الرمز {})", ja: "ごみ箱が受け付けませんでした (コード {})", pt: "A Lixeira recusou (código {})", zh: "回收站拒绝了该项目（代码 {}）", es: "La Papelera lo rechazó (código {})", de: "Der Papierkorb hat die Datei abgelehnt (Code {})", fr: "La Corbeille l’a refusé (code {})", tr: "Geri Dönüşüm Kutusu reddetti (kod {})", tw: "資源回收筒拒絕了（代碼 {}）", uk: "Кошик не прийняв файл (код {})", pl: "Kosz odrzucił element (kod {})", rc)) } else { Ok(()) }
+    if rc != 0 || aborted != 0 { Err(winrust_common::trf!("rust_search.recycle_bin_refused_it_code", rc)) } else { Ok(()) }
 }
 
 pub(crate) fn note(text: &str, flags: u32) {
@@ -276,7 +296,7 @@ pub(crate) fn note(text: &str, flags: u32) {
 /// Recycle Bin: reversible, no question asked. "Delete forever" opens the purge panel instead.
 pub(crate) unsafe fn remove(h: HWND, p: &str, purge: bool) {
     if protected(p) {
-        ask_box(h, winrust_common::t!("Это защищённое системное расположение.", "This is a protected system location.", ar: "هذا موقع نظام محمي.", ja: "これは保護されたシステムの場所です。", pt: "Este é um local protegido do sistema.", zh: "这是受保护的系统位置。", es: "Esta es una ubicación protegida del sistema.", de: "Dies ist ein geschützter Systemspeicherort.", fr: "Cet emplacement système est protégé.", tr: "Burası korumalı bir sistem konumu.", tw: "這是受保護的系統位置。", uk: "Це захищене системне розташування.", pl: "To chroniona lokalizacja systemowa."), MB_OK | MB_ICONWARNING);
+        ask_box(h, winrust_common::tr!("rust_search.this_is_a_protected_system"), MB_OK | MB_ICONWARNING);
         return;
     }
     if purge {
@@ -287,8 +307,37 @@ pub(crate) unsafe fn remove(h: HWND, p: &str, purge: bool) {
     let p = p.to_string();
     std::thread::spawn(move || {
         if let Err(e) = recycle(&p) {
-            note(&format!("{}:\n{e}", winrust_common::t!("Не удалось удалить", "Cannot delete", ar: "تعذر الحذف", zh: "无法删除", tw: "無法刪除", ja: "削除できません", pt: "Não foi possível excluir", cs: "Nelze odstranit", es: "No se puede eliminar", de: "Löschen nicht möglich", fr: "Suppression impossible", tr: "Silinemedi", ko: "삭제할 수 없습니다", uk: "Не вдалося видалити", pl: "Nie można usunąć")), MB_OK | MB_ICONERROR);
+            note(&format!("{}:\n{e}", winrust_common::tr!("rust_search.cannot_delete")), MB_OK | MB_ICONERROR);
         }
     });
 }
 
+#[cfg(test)]
+mod tests {
+    use super::{same_pin, toggled};
+
+    const LIST: &str = "C:\\a.lnk\n[Tools]\n  C:\\b.lnk\n  C:\\c.lnk\n  C:\\d.lnk\nC:\\e.lnk";
+
+    #[test]
+    fn a_pin_inside_a_group_is_found_and_taken_out() {
+        assert!(LIST.lines().any(|l| same_pin(l, r"c:\B.lnk")));
+        assert_eq!(toggled(LIST, r"c:\B.lnk"), "C:\\a.lnk\n[Tools]\n  C:\\c.lnk\n  C:\\d.lnk\nC:\\e.lnk");
+        assert_eq!(toggled(LIST, r"C:\a.lnk"), "[Tools]\n  C:\\b.lnk\n  C:\\c.lnk\n  C:\\d.lnk\nC:\\e.lnk");
+        assert_eq!(toggled(LIST, r"C:\new.lnk"), format!("{LIST}\nC:\\new.lnk"));
+    }
+
+    #[test]
+    fn a_group_with_one_app_left_becomes_a_plain_pin() {
+        let two = "[Tools]\r\n  C:\\b.lnk\r\n  C:\\c.lnk\r\nC:\\e.lnk\r\n";
+        assert_eq!(toggled(two, r"C:\b.lnk"), "C:\\c.lnk\nC:\\e.lnk");
+        assert_eq!(toggled("[Tools]\n  C:\\b.lnk", r"C:\b.lnk"), "");
+        assert_eq!(toggled("[One]\n  C:\\b.lnk\n  C:\\c.lnk\n[Two]\n  C:\\f.lnk\n  C:\\g.lnk", r"C:\g.lnk"), "[One]\n  C:\\b.lnk\n  C:\\c.lnk\nC:\\f.lnk");
+    }
+
+    #[test]
+    fn a_byte_order_mark_and_other_letters_do_not_hide_a_pin() {
+        assert!(same_pin("\u{feff}C:\\a.lnk", r"C:\a.lnk") && same_pin(r"  C:\ИГРА.lnk", r"C:\игра.lnk"));
+        assert_eq!(toggled("\u{feff}C:\\a.lnk\nC:\\e.lnk", r"C:\a.lnk"), "C:\\e.lnk");
+        assert_eq!(toggled("", r"C:\a.lnk"), r"C:\a.lnk");
+    }
+}

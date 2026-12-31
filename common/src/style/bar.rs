@@ -154,6 +154,7 @@ fn saved_side(text: Option<&str>) -> u8 {
 
 /// The bar's edge (bottom unless %ProgramData%\WinRust\side.txt names another edge). Re-read once a second.
 pub fn side() -> Side {
+    if super::caelestia() { return Side::Left; }
     match SIDE.get(|s| saved_side(s.as_deref())) {
         1 => Side::Left,
         2 => Side::Right,
@@ -182,6 +183,10 @@ pub fn tiling_top() -> bool {
 
 fn tiling_top_of(style: Style, side: u8) -> bool {
     style == Style::Tiling && side == 0
+}
+
+pub fn click_through_label() -> &'static str {
+    crate::tr!("common_lib.click_through_bar_gaps")
 }
 
 static OPACITY: CachedU8 = CachedU8::new("bar-opacity.txt", 100);

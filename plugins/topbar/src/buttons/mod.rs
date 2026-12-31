@@ -4,7 +4,7 @@
 use super::*;
 
 pub(super) static SHELL_EXPLORER: AtomicBool = AtomicBool::new(true); // Explorer is the shell, even without a taskbar of its own
-pub(super) static NATIVE_TOAST_HOST: AtomicBool = AtomicBool::new(false); // Windows 11 ShellExperienceHost/ShellAppRuntime/ShellHost active with ToastEnabled
+pub(super) static NATIVE_TOAST_HOST: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1); // 1/0: there or not, -1: not looked for; Windows 11 ShellExperienceHost/ShellAppRuntime/ShellHost active with ToastEnabled
 thread_local! {
     pub(super) static TICK: Cell<u32> = const { Cell::new(0) };
     // hwnd -> (pid, when read, AppUserModelID, icon): the AUMID is a COM call and a host app's icon up to two 40 ms
@@ -15,16 +15,18 @@ thread_local! {
 
 mod build;
 mod order;
+mod moved;
 mod status;
 mod toast_gate;
 mod drag;
 mod layout;
 
-pub(crate) use build::{refresh_buttons, in_seen_order, mon_id, primary_n};
+pub(crate) use build::{refresh_buttons, in_seen_order, in_seen_order_pairs, mon_id, primary_n};
 #[cfg(test)]
 pub(crate) use build::by_monitor;
 pub(crate) use status::{on_power_broadcast, refresh, refresh_windows, refresh_status, prune_eject_icons};
 pub(crate) use status::win_meta;
+pub(crate) use moved::follow_moved_windows;
 pub(crate) use toast_gate::{ToastMode, detect_native_toast_host, should_poll_native_toast_host, should_poll_notifs, should_pop_toasts, toast_enabled, toast_mode_from_opt};
 
 /// Reads an already-cached window icon by lower-case AUMID without querying COM or window messages.

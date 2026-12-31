@@ -30,7 +30,7 @@ pub(crate) fn wifi_changed() { wake_reads(WIFI_CHANGED); }
 /// A Bluetooth connect/disconnect finished. Ask the current panel for a fresh list.
 pub(crate) fn bt_changed() { wake_reads(BT_CHANGED); }
 
-/// Brightness changed outside Quick Settings: refresh its slider if open.
+/// Brightness changed outside the sliders: refresh the open brightness panel or Quick Settings.
 pub(crate) fn brightness_changed() { wake_reads(BRIGHTNESS_CHANGED); }
 
 /// Radio presence or state finished refreshing in `quick`: resize and repaint Quick Settings if open.
@@ -65,18 +65,16 @@ pub(super) unsafe fn deliver_reads(hw: HWND, k: Kind) {
     let generation = READ_GENERATION.get();
     let quick = QUICK_READ.with_borrow_mut(|slot| slot.take(generation));
     let network = NET_READ.with_borrow_mut(|slot| slot.take(generation));
-    let bright = BRIGHT_READ.with_borrow_mut(|slot| slot.take(generation));
     let bt_snap = BT_READ.with_borrow_mut(|slot| slot.take(generation));
     let mut redraw = false;
-    if k == Kind::Quick {
+    if matches!(k, Kind::Quick | Kind::Night) {
         if let Some(s) = quick {
             QUICK_CACHE.set(s);
             redraw = true;
         }
-        if let Some(v) = bright.filter(|_| DRAG.get() != 2) {
-            BRIGHT.set(v);
-            redraw = true;
-        }
+    }
+    if matches!(k, Kind::Quick | Kind::Brightness) && displays::deliver(generation) {
+        redraw = true;
     }
     if matches!(k, Kind::Quick | Kind::Wifi) {
         crate::show_wifi();
@@ -119,33 +117,9 @@ pub(super) unsafe fn deliver_reads(hw: HWND, k: Kind) {
                 });
                 if let Some((name, want)) = timed_out {
                     let msg = if want {
-                        tf!(
-                            "Не удалось подключить «{}»",
-                            "Could not connect \"{}\"", ar: "تعذر الاتصال بـ\"{}\"",
-                            ja: "「{}」に接続できませんでした",
-                            pt: "Não foi possível conectar \"{}\"",
-                            zh: "无法连接“{}”",
-                            es: "No se pudo conectar «{}»",
-                            de: "„{}“ konnte nicht verbunden werden",
-                            fr: "Impossible de connecter « {} »",
-                            tr: "\"{}\" bağlanamadı",
-                            tw: "無法連線至「{}」", uk: "Не вдалося підключити «{}»", pl: "Nie udało się połączyć z „{}”",
-                            name
-                        )
+                        trf!("topbar.could_not_connect", name)
                     } else {
-                        tf!(
-                            "Не удалось отключить «{}»",
-                            "Could not disconnect \"{}\"", ar: "تعذر قطع اتصال \"{}\"",
-                            ja: "「{}」を切断できませんでした",
-                            pt: "Não foi possível desconectar \"{}\"",
-                            zh: "无法断开“{}”",
-                            es: "No se pudo desconectar «{}»",
-                            de: "„{}“ konnte nicht getrennt werden",
-                            fr: "Impossible de déconnecter « {} »",
-                            tr: "\"{}\" bağlantısı kesilemedi",
-                            tw: "無法中斷「{}」的連線", uk: "Не вдалося від'єднати «{}»", pl: "Nie udało się rozłączyć „{}”",
-                            name
-                        )
+                        trf!("topbar.could_not_disconnect", name)
                     };
                     NOTE.set(msg);
                 }
@@ -170,11 +144,11 @@ pub(super) unsafe fn deliver_reads(hw: HWND, k: Kind) {
     }
 
     let wake = || wake_reads(READS_READY);
-    if k == Kind::Quick {
+    if matches!(k, Kind::Quick | Kind::Night) {
         QUICK_READ.with_borrow_mut(|slot| slot.start(generation, QuickState::read, wake));
-        if DRAG.get() != 2 {
-            BRIGHT_READ.with_borrow_mut(|slot| slot.start(generation, read_brightness, wake));
-        }
+    }
+    if matches!(k, Kind::Quick | Kind::Brightness) {
+        displays::start_read(generation, wake);
     }
     if matches!(k, Kind::Quick | Kind::Wifi) && PASS.with_borrow(|p| p.is_none()) {
         let scan = SCAN_NETWORKS.get();

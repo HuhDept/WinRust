@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use windows_sys::Win32::Foundation::{ERROR_TIMEOUT, GetLastError, SetLastError};
 use windows_sys::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
 use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
-use windows_sys::Win32::UI::WindowsAndMessaging::SMTO_BLOCK;
+use windows_sys::Win32::UI::WindowsAndMessaging::{SMTO_BLOCK, SMTO_ERRORONEXIT};
 
 type ShAllocShared = unsafe extern "system" fn(*const core::ffi::c_void, u32, u32) -> HANDLE;
 type ShLockShared = unsafe extern "system" fn(HANDLE, u32) -> *mut core::ffi::c_void;
@@ -34,6 +34,9 @@ impl Slots {
     fn set_pos(&mut self, hwnd: isize, mon: [i32; 4], pos: (u32, [i32; 4])) {
         if let Some(slot) = self.bars.iter_mut().find(|b| b.hwnd == hwnd) { slot.mon = mon; slot.last_pos = Some(pos); }
     }
+    fn invalidate_pos(&mut self, hwnd: isize) {
+        if let Some(slot) = self.bars.iter_mut().find(|b| b.hwnd == hwnd) { slot.last_pos = None; }
+    }
     fn remove(&mut self, hwnd: isize) -> bool {
         let before = self.bars.len();
         self.bars.retain(|b| b.hwnd != hwnd);
@@ -47,8 +50,9 @@ thread_local! {
     static SLOTS: RefCell<Slots> = RefCell::new(Slots::default());
 }
 
-/// Whether the user enabled "Use Windows snapping" (`topbar-win-snap.txt`).
-pub(crate) fn enabled() -> bool { opt(Opt::WinSnap) != 0 }
+/// Always on so primary and secondary bars register directly with Explorer (#5052).
+/// Falls back to `SHAppBarMessage` / `SPI_SETWORKAREA`; `Opt::WinSnap` only suspends drag snapping.
+pub(crate) fn enabled() -> bool { true }
 
 pub(crate) fn edge_code(edge: workarea::Edge) -> u32 {
     match edge {
@@ -67,6 +71,15 @@ pub(crate) fn work_excluding_bar([mx, my, mr, mb]: [i32; 4], edge: workarea::Edg
         workarea::Edge::Top => [mx, rc[3], mr, mb],
         workarea::Edge::Bottom => [mx, my, mr, rc[1]],
     }
+}
+
+/// True when `cur_work` still respects every edge that `own_work` carved out of `mon`
+/// (third-party AppBars may shrink `cur_work` further without counting as drift).
+pub(crate) fn strip_intact(mon: [i32; 4], own_work: [i32; 4], cur_work: [i32; 4]) -> bool {
+    (own_work[0] <= mon[0] || cur_work[0] >= own_work[0])
+        && (own_work[1] <= mon[1] || cur_work[1] >= own_work[1])
+        && (own_work[2] >= mon[2] || cur_work[2] <= own_work[2])
+        && (own_work[3] >= mon[3] || cur_work[3] <= own_work[3])
 }
 
 /// Initial requested AppBar strip rectangle on `mon` for `edge` and thickness `strip`.
@@ -134,9 +147,9 @@ impl SharedAppBar {
     unsafe fn new(init: &[u8], target_pid: u32) -> Option<Self> {
         if init.len() < APPBAR_DATA_V2_SIZE as usize { return None; }
         let (alloc, lock, unlock, free) = shlwapi_fns()?;
-        // Allocate in Explorer's PID when known so an unelevated Explorer can lock it even when topbar runs elevated.
-        // If allocating in target_pid fails, bail cleanly instead of falling back to our own PID.
-        let owner_pid = if target_pid != 0 { target_pid } else { std::process::id() };
+        // Allocate in Explorer's PID so unelevated Explorer can lock it; bail if PID is unknown.
+        if target_pid == 0 { return None; }
+        let owner_pid = target_pid;
         let handle = alloc(init.as_ptr().cast(), APPBAR_DATA_V2_SIZE, owner_pid);
         if handle.is_null() { return None; }
         Some(Self { handle, owner_pid, lock, unlock, free })
@@ -163,7 +176,7 @@ unsafe fn send_raw(tray: HWND, hwnd: HWND, buf: &[u8]) -> SendOutcome {
     let cd = COPYDATASTRUCT { dwData: 0, cbData: buf.len() as u32, lpData: buf.as_ptr() as *mut _ };
     let mut res = 0usize;
     SetLastError(0);
-    if SendMessageTimeoutW(tray, WM_COPYDATA, hwnd as WPARAM, &cd as *const COPYDATASTRUCT as LPARAM, SMTO_ABORTIFHUNG | SMTO_BLOCK, TIMEOUT_MS, &mut res) != 0 {
+    if SendMessageTimeoutW(tray, WM_COPYDATA, hwnd as WPARAM, &cd as *const COPYDATASTRUCT as LPARAM, SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT, TIMEOUT_MS, &mut res) != 0 {
         if res != 0 { SendOutcome::Ok } else { SendOutcome::Failed }
     } else if GetLastError() == ERROR_TIMEOUT {
         SendOutcome::TimedOut
@@ -172,10 +185,11 @@ unsafe fn send_raw(tray: HWND, hwnd: HWND, buf: &[u8]) -> SendOutcome {
     }
 }
 
-unsafe fn send_simple(tray: HWND, hwnd: HWND, callback: u32, message: u32) -> bool {
+unsafe fn send_simple_outcome(tray: HWND, hwnd: HWND, callback: u32, message: u32) -> SendOutcome {
     let buf = pack_appbar_msg(hwnd as usize as u32, callback, 0, [0; 4], message, 0, std::process::id());
-    send_raw(tray, hwnd, &buf) == SendOutcome::Ok
+    send_raw(tray, hwnd, &buf)
 }
+unsafe fn send_simple(tray: HWND, hwnd: HWND, callback: u32, message: u32) -> bool { send_simple_outcome(tray, hwnd, callback, message) == SendOutcome::Ok }
 
 unsafe fn send_with_shared(tray: HWND, hwnd: HWND, callback: u32, edge: u32, rc: [i32; 4], message: u32) -> Option<[i32; 4]> {
     let init = pack_appbar_msg(hwnd as usize as u32, callback, edge, rc, message, 0, 0);
@@ -196,10 +210,12 @@ unsafe fn live_tray() -> Option<HWND> {
 
 unsafe fn ensure_registered(tray: HWND, hwnd: HWND, callback: u32, mon: [i32; 4]) -> bool {
     if SLOTS.with_borrow_mut(|s| { s.sync_tray(tray as isize); s.has(hwnd as isize) }) { return true; }
-    // If the bar was previously registered via legacy SHAppBarMessage before WinSnap was toggled on,
+    // If the bar was previously registered via legacy SHAppBarMessage,
     // remove the stale entry once and retry ABM_NEW cleanly.
-    let ok = send_simple(tray, hwnd, callback, ABM_NEW)
-        || (send_simple(tray, hwnd, 0, ABM_REMOVE) && send_simple(tray, hwnd, callback, ABM_NEW));
+    let ok = match send_simple_outcome(tray, hwnd, callback, ABM_NEW) {
+        SendOutcome::Ok => true, SendOutcome::TimedOut => false,
+        SendOutcome::Failed => send_simple(tray, hwnd, 0, ABM_REMOVE) && send_simple(tray, hwnd, callback, ABM_NEW),
+    };
     if ok { SLOTS.with_borrow_mut(|s| s.insert(hwnd as isize, mon)); }
     ok
 }
@@ -213,7 +229,10 @@ pub(crate) unsafe fn sync_bar(hwnd: HWND, callback: u32, mon: [i32; 4], edge: wo
     let code = edge_code(edge);
     let queried = send_with_shared(tray, hwnd, callback, code, edge_rect(mon, edge, strip), ABM_QUERYPOS)?;
     let want = clamp_queried_rect(mon, edge, strip, queried);
-    if SLOTS.with_borrow(|s| s.last_pos(hwnd as isize)) == Some((code, want)) {
+    let own_work = work_excluding_bar(mon, edge, want);
+    if SLOTS.with_borrow(|s| s.last_pos(hwnd as isize)) == Some((code, want))
+        && current_work_area(mon).is_some_and(|cur| strip_intact(mon, own_work, cur))
+    {
         SLOTS.with_borrow_mut(|s| s.set_pos(hwnd as isize, mon, (code, want)));
         return Some(want);
     }
@@ -244,6 +263,19 @@ pub(crate) unsafe fn remove_all() {
     if !tray.is_null() && IsWindow(tray) != 0 {
         for slot in bars { let _ = send_simple(tray, slot.hwnd as HWND, 0, ABM_REMOVE); }
     }
+}
+
+unsafe fn current_work_area(mon: [i32; 4]) -> Option<[i32; 4]> {
+    let r = RECT { left: mon[0], top: mon[1], right: mon[2], bottom: mon[3] };
+    let mut mi: MONITORINFO = zeroed();
+    mi.cbSize = size_of::<MONITORINFO>() as u32;
+    (GetMonitorInfoW(MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST), &mut mi) != 0)
+        .then_some([mi.rcWork.left, mi.rcWork.top, mi.rcWork.right, mi.rcWork.bottom])
+}
+
+/// Clears cached AppBar coordinates for `hwnd` so the next `sync_bar` re-sends `ABM_SETPOS`.
+pub(crate) fn invalidate_pos(hwnd: HWND) {
+    if !hwnd.is_null() { SLOTS.with_borrow_mut(|s| s.invalidate_pos(hwnd as isize)); }
 }
 
 pub(crate) fn has_any() -> bool { SLOTS.with_borrow(|s| !s.bars.is_empty()) }

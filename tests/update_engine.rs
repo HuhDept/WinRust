@@ -138,6 +138,34 @@ fn a_missing_installed_copy_is_put_in_place() {
     let _ = fs::remove_dir_all(&root);
 }
 
+/// An antivirus took WinRust.exe and an older installer put its own copy there: the next check has to bring the newer
+/// release back, also for the plugins that installer has put in.
+#[test]
+fn an_older_installer_in_place_of_a_missing_exe_is_updated_again() {
+    use winrust_common::install::{plugins_refresh_pending_in, record_own_release_in, write_plugin_markers_in};
+    let root = temp_root("older-installer");
+    let (work, home) = (root.join("work"), root.join("home"));
+    fs::create_dir_all(&work).unwrap();
+    fs::create_dir_all(&home).unwrap();
+    fs::write(home.join("version.txt"), "v0.9.1").unwrap();
+    write_plugin_markers_in(&home, "v0.9.1", "stable:v0.9.1").unwrap();
+    let (installer, exe) = (root.join("installer.exe"), home.join("WinRust.exe"));
+    fs::write(&installer, b"0.9.0").unwrap();
+    place_own(&installer, &exe, &copy_place).unwrap();
+    record_own_release_in(&home, "v0.9.0").unwrap();
+    assert!(!plugins_refresh_pending_in(&home, "v0.9.0"), "the older installer must not put its plugins over newer ones");
+
+    let base = "https://example.test/releases";
+    let (transport, pubkey) = build_release(base, "v0.9.1", &[("WinRust.exe", b"0.9.1")]);
+    let resolve = |name: &str| if name == "WinRust.exe" { vec![exe.clone()] } else { vec![] };
+    let cfg = ReleaseConfig { base, work: &work, home: &home, running_own: Some(&[0, 9, 0]), key: &pubkey, approved: None };
+    check_release(&cfg, &transport, &resolve, &copy_place).unwrap();
+    assert_eq!(fs::read(&exe).unwrap(), b"0.9.1");
+    assert_eq!(fs::read_to_string(home.join("version.txt")).unwrap(), "v0.9.1");
+    assert!(plugins_refresh_pending_in(&home, "v0.9.1"), "the plugins are looked at again");
+    let _ = fs::remove_dir_all(&root);
+}
+
 #[test]
 fn refuses_rollback_and_hash_mismatch_without_advancing_version_marker() {
     let root = temp_root("guards");

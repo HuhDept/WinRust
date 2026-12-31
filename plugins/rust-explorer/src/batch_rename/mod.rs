@@ -52,25 +52,30 @@ pub(super) fn run(h: HWND, pairs: &[(PathBuf, PathBuf)], stop: bool) -> (Vec<Pat
     // a swap that could be neither finished nor taken back: say where the file is
     text.extend(pairs.iter().zip(&at).filter(|((from, to), at)| *at != from && *at != to).map(|((from, _), at)| format!("{} → {}", name_of(from), name_of(at))));
     let done = pairs.iter().zip(&at).filter(|((_, to), at)| *at == to).count();
-    let text = tf!("Не удалось переименовать:\n{}\n\nПереименовано: {} из {}", "Couldn't rename:\n{}\n\nRenamed: {} of {}", ar: "تعذرت إعادة التسمية:\n{}\n\nأُعيدت تسمية: {} من {}", ja: "名前を変更できませんでした:\n{}\n\n変更済み: {} / {}", pt: "Não foi possível renomear:\n{}\n\nRenomeados: {} de {}", zh: "无法重命名：\n{}\n\n已重命名：{} / {}", es: "No se pudo cambiar el nombre:\n{}\n\nCambiados: {} de {}", de: "Konnte nicht umbenannt werden:\n{}\n\nUmbenannt: {} von {}", fr: "Impossible de renommer :\n{}\n\nRenommés : {} sur {}", tr: "Yeniden adlandırılamadı:\n{}\n\nYeniden adlandırılan: {} / {}", tw: "無法重新命名：\n{}\n\n已重新命名：{} / {}", ko: "이름을 바꿀 수 없습니다:\n{}\n\n바꾼 항목: {} / {}", uk: "Не вдалося перейменувати:\n{}\n\nПерейменовано: {} з {}", pl: "Nie udało się zmienić nazwy:\n{}\n\nZmieniono: {} z {}", text.join("\n"), done, pairs.len());
+    let text = trf!("rust_explorer.couldn_t_rename_renamed_of", text.join("\n"), done, pairs.len());
     (at, Some(text))
 }
 
 /// The rows on screen take the new names of `moved` (old path -> new path); returns their (old, new) names.
 fn rename_rows(moved: &HashMap<&PathBuf, &PathBuf>) -> Vec<(String, String)> {
-    let (list, names) = ST.with_borrow_mut(|st| {
+    let (list, names, olds) = ST.with_borrow_mut(|st| {
         let mut names = Vec::new();
+        let mut olds = Vec::new();
         for (i, r) in st.rows.iter_mut().enumerate().filter(|(_, r)| !r.hdr) {
-            let Some(to) = moved.get(&exact::row_path(&st.dir, &r.name)) else { continue };
+            let old_path = exact::row_path(&st.dir, &r.name);
+            let Some(to) = moved.get(&old_path) else { continue };
             // a search result and an icon of the public desktop carry their whole path
             let new = Path::new(&r.name).with_file_name(name_of(to)).to_string_lossy().into_owned();
             names.push((std::mem::replace(&mut r.name, new.clone()), new));
             r.icon = -1;
-            if r.thumb == -1 { r.thumb = -2; } // a picture asked for under the old path has to be asked for again
+            if r.thumb == -1 { r.thumb = -2; olds.push(old_path); } // a picture asked for under the old path has to be asked for again
             if let Some(l) = st.labels.get_mut(i) { l.clear(); }
         }
-        (st.list, names)
+        (st.list, names, olds)
     });
+    // the queued asks for those old paths go with the reset (#4267): they must not count against the
+    // thumbnail queue cap or decode a file that is no longer there
+    listing::pictures::forget_paths(&olds);
     unsafe { InvalidateRect(list, ptr::null(), 0) };
     names
 }

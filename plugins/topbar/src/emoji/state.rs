@@ -95,7 +95,7 @@ pub(super) fn utf16_inputs(s: &str) -> Vec<INPUT> {
             let mut inp: INPUT = unsafe { zeroed() };
             inp.r#type = INPUT_KEYBOARD;
             inp.Anonymous = INPUT_0 {
-                ki: KEYBDINPUT { wVk: 0, wScan: code, dwFlags: flags, time: 0, dwExtraInfo: 0 },
+                ki: KEYBDINPUT { wVk: 0, wScan: code, dwFlags: flags, time: 0, dwExtraInfo: crate::SYNTH_TAG },
             };
             out.push(inp);
         }

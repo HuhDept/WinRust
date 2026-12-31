@@ -15,7 +15,7 @@ pub(crate) unsafe fn layout_nav_and_list(cw: i32, ch: i32) {
         GetWindowRect(main_list, &mut wr);
         GetClientRect(main_list, &mut lr);
         nc_w = ((wr.right - wr.left) - lr.right).max(0);
-        if main_details { rest = (1..4).map(|k| SendMessageW(main_list, LVM_GETCOLUMNWIDTH, k, 0) as i32).sum(); }
+        if main_details { rest = (1..5).map(|k| SendMessageW(main_list, LVM_GETCOLUMNWIDTH, k, 0) as i32).sum(); }
         old_client_w = lr.right;
     }
     let mut nw = if cw > sc(760) { sc(clamp_nav_w(nav_w_vis().round() as i32, cw, SCALE.get())) } else { 0 };
@@ -182,7 +182,7 @@ mod tests {
     #[test]
     fn drives_keep_their_capacity_and_click_area_in_folders_and_this_pc() {
         let _guard = compact::TESTING.lock().unwrap_or_else(|e| e.into_inner());
-        let row = |p: &str, cap| NavItem { path: p.into(), title: String::new(), glyph: "", cap, sec: None };
+        let row = |p: &str, cap| NavItem { path: p.into(), title: String::new(), glyph: "", cap, sec: None, depth: 0 };
         let mut rows: Vec<_> = (0..13).map(|_| row("pin", None)).collect();
         rows.extend([row(THIS_PC, None), row("C:", Some((12, 100))), row("D:", Some((20, 200))),
             row("E:", Some((10, 10))), row(MAPDRIVE, None)]);

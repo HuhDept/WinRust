@@ -98,13 +98,30 @@ pub(super) fn draw_button(c: &NMCUSTOMDRAW) -> Option<LRESULT> {
             let border = if level > 0.0 { mix(border, p.accent, level * 0.6) } else { border };
             fill(c.hdc, &c.rc, p.bg);
             draw::round(c.hdc, &c.rc, radius, back, Some(border));
-            label(c.hdc, &caption, c.rc, p.text, DT_CENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+            let ink = if c.uItemState & CDIS_DISABLED != 0 { mix(p.bg, p.text, 0.35) } else { p.text };
+            label(c.hdc, &caption, c.rc, ink, DT_CENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
             if active {
                 fill(c.hdc, &RECT { left: c.rc.left + px(8), right: c.rc.right - px(8), top: c.rc.bottom - px(3), bottom: c.rc.bottom - px(1) }, p.accent);
             }
         }
     }
     Some(CDRF_SKIPDEFAULT as LRESULT)
+}
+
+/// Windows draws a light line under a menu bar, also in a dark window: this takes it away.
+pub(super) fn cover_menu_line(h: HWND) {
+    unsafe {
+        if GetMenu(h).is_null() || style::style().light() {
+            return;
+        }
+        let (mut r, mut at): (RECT, POINT) = (std::mem::zeroed(), std::mem::zeroed());
+        GetWindowRect(h, &mut r);
+        ClientToScreen(h, &mut at);
+        let (x, y) = (at.x - r.left, at.y - r.top);
+        let dc = GetWindowDC(h);
+        fill(dc, &RECT { left: x, right: x + client(h).0, top: y - 1, bottom: y }, pal().bg);
+        ReleaseDC(h, dc);
+    }
 }
 
 /// DarkMode_Explorer has no edge for an edit box or a list box and Windows draws a thick white one: this puts the grey line of the other boxes there.

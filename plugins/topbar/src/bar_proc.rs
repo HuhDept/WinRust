@@ -22,6 +22,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         bar_settings();
         return 0;
     }
+    winrust_common::launch::refresh_env(msg, lp); // a bar without administrator rights starts programs with its own
     if msg == WM_SETTINGCHANGE {
         clear_clock_date(); // regional formats can change during the day
         clear_clock_prefs();
@@ -64,23 +65,22 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 // HSHELL_WINDOWACTIVATED / RUDEAPPACTIVATED: clear the flash of this window AND of hidden windows
                 // of the same process (WeChat flashes a hidden window, so opening the chat window never cleared it, #632).
                 let pid = pid_of(w);
-                FLASH.with_borrow_mut(|f| f.retain(|&x| x != w && !(pid != 0 && pid_of(x) == pid)));
+                FLASH.with_borrow_mut(|f| attention::remaining_flash(f, w, pid, |x| pid_of(x), |x| IsWindowVisible(x) == 0));
             }
             2 => FLASH.with_borrow_mut(|f| f.retain(|&x| x != w)), // destroyed
             _ => return 0,
         }
         sync_attention(hwnd);
-        if shell_hook_checks_fullscreen(wp, lp, FS_WND.get()) { fs_update(hwnd); }
+        // A flash reveals an auto-hidden bar at once, not on the 250 ms poll: the popup that asked for
+        // attention can take the foreground and clear its flash before the poll ever sees it (#4962).
+        if wp == 0x8006 || shell_hook_checks_fullscreen(wp, lp, FS_WND.get()) { fs_update(hwnd); }
         return 0;
     }
     if msg != 0 && msg == TB_MSG.get() {
-        // also our own announce(): act only when explorer's taskbar is a new window (explorer restarted / came back)
-        let t = tray()[0];
-        if !t.is_null() && t != EXP_TRAY.get() {
-            reset_drift_gate();
-            appbar_new(hwnd);
-            hide_taskbar();
-            place(hwnd);
+        // also our own announce(): act only when explorer's taskbar is a new window or PID (explorer restarted / came back)
+        if !CLOSING.load(Relaxed) && taskbar::explorer_changed() {
+            reset_drift_gate(); appbar_new(hwnd);
+            hide_taskbar(); place(hwnd);
         }
         return 0;
     }
@@ -104,13 +104,13 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         ATTENTION_CHANGED => sync_attention(hwnd),
         DIM_CHANGED => dim::sync(hwnd),
         LANG_READY => lang_ready(hwnd),
-        START_CHANGED => {
+        FLYOUT_CHANGED => {
             fs_update(hwnd);
             dim::wake(hwnd);
-            // a game can sit topmost over a bar that never hid: Start came up alone, without it. Raise the bar with Start
-            if fly::is_open(fly::Kind::Start) {
-                SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-            }
+            // a game can sit topmost over a bar that never hid: raise the bar with the flyout that owns it
+            let (main, all) = fullscreen::raise_bars_for(fly::open_kind(), fly::open_on(crate::barmon::hmon()));
+            if main { SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
+            if all { crate::second::raise(); }
         }
         WIN_START => {
             // wp 1: the program chosen for Start did not start
@@ -123,8 +123,12 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             dim::wake(hwnd);
         }
         BAR_TOGGLE => toggle_bar_reveal(hwnd),
-        HIDE_FLYOUTS => fly::close_now(),
-        WIN_NUM => win_num(wp),
+        SHOW_DESKTOP_SHORTCUT => {
+            fly::close_now();
+            switcher::recent::show_desktop();
+        }
+        taskbar::DEFER_PLACE => taskbar::run_deferred_place(hwnd),
+        WIN_NUM => win_num(wp, lp != 0),
         WIN_ARROW => win_arrow(wp, lp == 1),
         WIN_MIN => min_windows(wp),
         WIN_X => start_menu(tip_cx(&bar_layout(hwnd), 0)),
@@ -162,8 +166,8 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         }
         SNIP if wp == 13 => say(hwnd, clip::color_notice(lp)), SNIP if wp == 14 => shot::auto_copy::show_pending(hwnd),
         SNIP if wp == 8 => clip::pin::global(lp as usize),
-        SNIP if wp == 9 => say(hwnd, t!("Нет изображения или текста", "No image or text in the clipboard", ar: "لا توجد صورة أو نص في الحافظة", ja: "クリップボードに画像もテキストもありません", pt: "Não há imagem nem texto na área de transferência", zh: "剪贴板中没有可贴出的图片或文字", cs: "Ve schránce není obrázek ani text", es: "No hay imágenes ni texto en el portapapeles", de: "Kein Bild oder Text in der Zwischenablage", fr: "Aucune image ni aucun texte dans le presse-papiers", tr: "Panoda görüntü veya metin yok", tw: "剪貼簿中沒有圖片或文字", ko: "클립보드에 이미지나 텍스트가 없습니다", pl: "W schowku nie ma obrazu ani tekstu").into()),
-        SNIP if wp == 10 => say(hwnd, t!("Вернуть мышь можно в настройках снимков", "Restore mouse input in Screenshots settings", ar: "استعد إدخال الفأرة في إعدادات لقطات الشاشة", ja: "スクリーンショット設定でマウス操作を元に戻せます", pt: "Reative o mouse nas configurações de captura de tela", zh: "可在截图设置中恢复贴图的鼠标操作", cs: "Ovládání myší obnovíte v nastavení snímků obrazovky", es: "Restablece el uso del ratón en los ajustes de capturas de pantalla", de: "Maussteuerung in den Screenshot-Einstellungen wieder aktivieren", fr: "Réactivez la souris dans les paramètres des captures d’écran", tr: "Ekran görüntüsü ayarlarından fare girişini geri yükleyin", tw: "可在螢幕擷取設定中還原滑鼠操作", ko: "스크린샷 설정에서 마우스 입력을 복원하세요", pl: "Przywróć obsługę myszy w ustawieniach Zrzutów ekranu").into()),
+        SNIP if wp == 9 => say(hwnd, tr!("topbar.no_image_or_text_in_the_clipboard").into()),
+        SNIP if wp == 10 => say(hwnd, tr!("topbar.restore_mouse_input_in_screenshots_setti").into()),
         SNIP if wp == 11 => clip::hint::show(hwnd, lp != 0),
         SNIP if wp == 1 && opt(Opt::PrtScWindows) != 0 => snip::windows_capture(),
         SNIP if wp == 12 => unsaved_notice(hwnd, lp != 0),
@@ -182,7 +186,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             clip::start(wp == 6, lp as u32);
         }
         VOLKEY => {
-            if wp == 2 { toggle_mute() } else { add_volume(if wp == 0 { 4 } else { -4 }) }
+            if wp == 2 { toggle_mute() } else if let Some(d) = volkey_delta(wp) { add_volume(d) }
             popups::show_vol_osd(hwnd);
             island::volume_changed();
             InvalidateRect(hwnd, null(), 0);
@@ -196,7 +200,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             if wp == ABN_FULLSCREENAPP as usize {
                 fs_update(hwnd);
             } else if wp == ABN_POSCHANGED as usize && (placement::explorer_appbar::manages_hwnd(hwnd) || work_area_drifted()) && may_fix_drift() {
-                place(hwnd);
+                placement::explorer_appbar::invalidate_pos(hwnd); place(hwnd);
             }
         }
         WM_DPICHANGED => {
@@ -205,6 +209,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             // Win opened it. Only the scale of the bar's own monitor counts, not the one of the monitor it is passing over.
             let s = main_bar_scale();
             if (SCALE.get() - s).abs() < 0.001 {
+                fs_update(hwnd);
                 return 0;
             }
             fly::close_now();
@@ -214,6 +219,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             barmon::apply();
             apply_main_scale(s);
             place(hwnd);
+            fs_update(hwnd);
         }
         WM_DISPLAYCHANGE => {
             snapview::invalidate_monitors();
@@ -227,7 +233,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 second::clear_icons();
             }
             hide_taskbar_if_shown();
-            place(hwnd);
+            place(hwnd); fs_update(hwnd); // display mode changes can turn exclusive fullscreen on/off in place (Alt+Enter)
         }
         // WM_DEVICECHANGE: DBT_DEVICEREMOVECOMPLETE / DBT_DEVICEREMOVEPENDING. Let the shell send NIM_DELETE first, then prune
         // any leftover Safely Remove icon once the last removable device is confirmed gone.
@@ -240,9 +246,15 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             hide_taskbar_if_shown();
             if work_area_drifted() && may_fix_drift() { fix_work_area_drift(hwnd); }
         }
+        // ensure_hide_minimized uses fWinIni = 0 and checks ARW_HIDE first, so this never re-enters.
+        WM_SETTINGCHANGE if startup::is_window_metrics_change(wp, lp) && !EXPLORER_UP.load(Relaxed) => {
+            startup::ensure_hide_minimized();
+        }
+        windows_sys::Win32::UI::WindowsAndMessaging::WM_ENDSESSION if wp != 0 => winrust_common::night_light::shutdown(),
         WM_WTSSESSION_CHANGE => session_changed(hwnd, wp as u32),
         0x0218 if on_power_broadcast(hwnd, wp) => return 1, // WM_POWERBROADCAST
         WM_DESTROY => {
+            taskbar::begin_shutdown();
             snapview::stop();
             tiler::close(); always_on_top::cleanup(); dim::shutdown(hwnd); outside_click::shutdown(); // the tiled windows go back where they were
             liquid::stop(); shelf::release(); mac::release_unused();
@@ -255,8 +267,8 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 SHAppBarMessage(ABM_REMOVE, &mut ab);
                 set_work_area(RECT { left: l, top: t, right: r, bottom: b }); // ours: give the strip back
             }
-            second::release();
-            release_host(hwnd); touchpad::give_back(); system_theme::restore();
+            second::release(); paint::start_icon::release();
+            release_host(hwnd); touchpad::give_back(); system_theme::restore_at_exit();
             show_taskbar(OLD_STATE.get());
             forget_taskbar_state();
             rec::finish(); // a recording's file does not play until it is closed
@@ -279,7 +291,7 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     let diff = |o: Opt| old[o as usize] != next[o as usize];
     let clock_changed = settings::clock_format::reload();
     if clock_changed { clear_clock_prefs(); }
-    snap::reload_stick(); tiler::reload();
+    let start_icon_changed = paint::start_icon::reload(); snap::reload_stick(); tiler::reload();
     if diff(Opt::Attention) { PostMessageW(hwnd, ATTENTION_CHANGED, 0, 0); }
     if diff(Opt::DimIdle) || diff(Opt::DimStrength) || diff(Opt::DimDelay) { PostMessageW(hwnd, DIM_CHANGED, 0, 0); }
     if diff(Opt::NoStartPins) { fly::pinned_page_option_changed(); }
@@ -296,5 +308,5 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     if diff(Opt::NeverCombine) || diff(Opt::SideTitles) || diff(Opt::AppIconPx) || diff(Opt::JoinCopies) { refresh_buttons(); }
     if diff(Opt::NotifySide) || diff(Opt::NoToasts) || diff(Opt::FloatDock) { notify_ui::on_theme_changed(); }
     sync_glass_diffs(&old, &next); second::invalidate();
-    if second::follow_settings() | clock_changed | moved || old != next { relook(true); }
+    if second::follow_settings() | clock_changed | start_icon_changed | moved || old != next { relook(true); }
 }

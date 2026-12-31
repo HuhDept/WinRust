@@ -27,8 +27,14 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
             for (from, end) in groups(&heads) {
                 let r = RECT { left: cl, top: row_y(from) + if heads[from] { p(HEAD_GAP) } else { 0 }, right: cr, bottom: row_y(end) };
                 if r.bottom > view.top && r.top < view.bottom {
-                    // a list of hundreds of rows: only its part near the window is a shape
-                    glass::card(g, RECT { top: r.top.max(view.top - p(60)), bottom: r.bottom.min(view.bottom + p(60)), ..r }, &t, rd(28));
+                    // Keep normal cards unclipped so corners and gradients stay consistent across scroll tiles.
+                    const FULL_CARD_MAX_H: i32 = 8192;
+                    let card = if r.bottom - r.top <= FULL_CARD_MAX_H {
+                        r
+                    } else {
+                        RECT { top: r.top.max(view.top - p(60)), bottom: r.bottom.min(view.bottom + p(60)), ..r }
+                    };
+                    glass::card(g, card, &t, rd(28));
                 }
             }
         });
@@ -62,6 +68,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     glass::fill_rounded_on(g, inset(r, p(4)), t.fg, 0.07 * k, rd(20));
                 }
             });
+            let is_new = whats_new::is_row_new(a.page, row);
             let (row, hint) = match row { Row::Hint(inner, h) => (inner.as_ref(), Some(h.as_str())), r => (r, None) };
             match row {
                 Row::Header(_) | Row::Hint(..) => {}
@@ -74,16 +81,18 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     ink.body(14.5, title, RECT { right: inner.right - p(60), ..inner }, t.fg, DT_LEFT);
                     switch(i, inner, r, Some(*on));
                 }
-                Row::Toggle { label, key, name, on_when, default } => {
+                Row::Toggle { label, .. } => {
                     let lr = if hint.is_some() { RECT { right: inner.right - p(58), ..inner } } else { switch_text(inner) };
                     row_label(ink, label, hint, r, lr, t.fg, t.dim, &p);
-                    switch(i, inner, r, value_switch(i, || Some(is_on(sys::dword(HKEY_CURRENT_USER, key, name), *on_when, *default))));
+                    if is_new { menu_ui::paint_new_chip(mem, ink, a, &t, r, inner.left, inner.right - p(58), label, hint.is_some(), &p); }
+                    switch(i, inner, r, value_switch(i, row));
                 }
-                Row::Switch(label, value, op) => {
+                Row::Switch(label, _, op) => {
                     let hint = if t.themed && matches!(op, Op::Aurora) { Some(look::colors::original_hint()) } else { hint };
-                    let v = value_switch(i, value);
+                    let v = value_switch(i, row);
                     let lr = if hint.is_some() { RECT { right: inner.right - p(58), ..inner } } else { switch_text(inner) };
                     row_label(ink, label, hint, r, lr, if v.is_some() { t.fg } else { t.dim }, t.dim, &p);
+                    if is_new { menu_ui::paint_new_chip(mem, ink, a, &t, r, inner.left, inner.right - p(58), label, hint.is_some(), &p); }
                     switch(i, inner, r, v);
                 }
                 Row::Info(label, value) => {
@@ -123,17 +132,21 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                         glass::fill_rounded_on(g, RECT { right: bar.left + w, ..bar }, t.accent, 1.0, rd(6));
                     });
                 }
-                Row::Cycle(label, value, op) => {
+                Row::Cycle(label, _, op) => {
                     let chev = !matches!(op, Op::Nop | Op::Hidden) && (listed(*op) || !matches!(op, Op::Topology));
                     let vr = RECT { right: inner.right - if chev { p(22) } else { 0 }, ..inner };
                     let gallery = matches!(op, Op::Gallery);
                     let open = if gallery { matches!(pg.rows.get(i + 1), Some(Row::Styles(0))) }
                         else { a.pick.as_ref().is_some_and(|pk| pk.row == i) };
-                    let value = value_text(i, || if let Op::AppOut(pid) = op { audio::app_out::text(*pid) } else { value() });
+                    let value = value_text(i, row);
                     let list = gallery || listed(*op);
                     let fw = if list || hint.is_some() || t.themed { (text_width(mem, body, &value) + p(42)).min((inner.right - inner.left) * 3 / 5) } else { 0 };
                     let lr = if hint.is_some() || t.themed { RECT { right: (inner.right - fw - p(10)).max(inner.left), ..inner } } else { inner };
                     row_label(ink, label, hint, r, lr, if matches!(op, Op::Hidden) { t.accent } else { t.fg }, t.dim, &p);
+                    if is_new {
+                        let lim = if list { inner.right - fw - p(8) } else { vr.right - text_width(mem, body, &value) - p(8) };
+                        menu_ui::paint_new_chip(mem, ink, a, &t, r, inner.left, lim, label, hint.is_some(), &p);
+                    }
                     if list {
                         let f = RECT { left: inner.right - fw, right: inner.right + p(6), top: r.top + p(10), bottom: r.bottom - p(10) };
                         glass::with_canvas(mem, |g| glass::field(g, f, &t, rd(16), if open { 1.0 } else { 0.0 }));
@@ -183,7 +196,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     }
                     let tl = inner.left + p(34);
                     ink.body(14.5, &nw.ssid, RECT { left: tl, top: r.top + p(7), right: inner.right - p(52), bottom: r.top + p(29) }, t.fg, DT_LEFT);
-                    let sub = if busy { t!("Подключение…", "Connecting…", ar: "جارٍ الاتصال…", ja: "接続中…", pt: "Conectando…", zh: "正在连接…", es: "Conectando…", de: "Verbindung wird hergestellt …", fr: "Connexion…", tr: "Bağlanıyor…", tw: "正在連線…", uk: "Підключення…", pl: "Łączenie…").into() } else { note.clone() };
+                    let sub = if busy { tr!("rust_settings.connecting").into() } else { note.clone() };
                     ink.body(12.0, &sub, RECT { left: tl, top: r.top + p(27), right: inner.right - p(52), bottom: r.bottom - p(7) }, if busy { t.accent } else if nw.connected { connected } else { t.dim }, DT_LEFT);
                     if nw.connected {
                         ink.icon(13.0, "\u{E73E}", inner, connected, DT_RIGHT);
@@ -191,7 +204,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                         ink.icon(13.0, "\u{E72E}", inner, t.dim, DT_RIGHT);
                     }
                 }
-                Row::Item(label, value, cmd) => paint_item(mem, ink, a, &t, r, inner, hint, label, value, cmd, &p),
+                Row::Item(label, value, cmd) => paint_item(mem, ink, a, &t, r, inner, hint, is_new, label, value, cmd, &p),
                 Row::Preview(k) => {
                     let top = r.top - p(ROW_H * *k as i32);
                     let (h, mid) = (p(ROW_H * 4 - 20), (r.left + r.right) / 2);
@@ -273,13 +286,14 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                         lab.left += sz + p(12);
                     }
                     ink.body(14.5, label, lab, t.fg, DT_LEFT);
-                    let v = match value(i, || Value::Level(dial.level())) {
-                        Value::Level(v) => v,
-                        _ => None,
+                    let (v, measured) = match value(i, row) {
+                        Some(Value::Kelvin(Some(k))) => (Some(winrust_common::night_light::fraction(k)), format!("{k} K")),
+                        Some(Value::Level(v)) => (v, percent_text(v)),
+                        _ => (None, percent_text(None)),
                     };
                     let colors = if matches!(dial, Dial::Bright) { glass::blue(&t) } else { glass::sound(&t) };
                     glass::with_canvas(mem, |g| glass::slider(g, l, rt, (r.top + r.bottom) / 2, v, colors, &t, a.dpi));
-                    ink.body(14.5, &percent_text(v), RECT { left: l - p(64), right: l - p(16), ..inner }, t.dim, DT_RIGHT);
+                    ink.body(if matches!(dial, Dial::Night) { 13.0 } else { 14.5 }, &measured, RECT { left: l - p(64), right: l - p(16), ..inner }, t.dim, DT_RIGHT);
                 }
             }
         }

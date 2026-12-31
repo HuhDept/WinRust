@@ -17,7 +17,7 @@ enum DeleteOutcome {
     Cancelled,
     Failed(i32),
 }
-use winrust_common::{t, tf};
+use winrust_common::{tr, trf};
 
 pub(super) fn double_null(path: &Path) -> Option<Vec<u16>> {
     if !path.is_absolute() {
@@ -39,37 +39,9 @@ pub(super) fn double_null(path: &Path) -> Option<Vec<u16>> {
 pub(super) fn confirm_text(path: &Path) -> String {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     if is_video(path) {
-        tf!(
-            "Вы уверены, что хотите удалить это видео?\n\n{name}",
-            "Are you sure you want to delete this video?\n\n{name}",
-            ar: "هل أنت متأكد من أنك تريد حذف هذا الفيديو؟\n\n{name}",
-            ja: "この動画を削除してもよろしいですか？\n\n{name}",
-            pt: "Tem certeza de que deseja excluir este vídeo?\n\n{name}",
-            zh: "确定要删除此视频吗？\n\n{name}",
-            es: "¿Seguro que quieres eliminar este vídeo?\n\n{name}",
-            de: "Möchten Sie dieses Video wirklich löschen?\n\n{name}",
-            fr: "Voulez-vous vraiment supprimer cette vidéo ?\n\n{name}",
-            tr: "Bu videoyu silmek istediğinizden emin misiniz?\n\n{name}",
-            tw: "確定要刪除此影片嗎？\n\n{name}",
-            uk: "Ви впевнені, що хочете видалити це відео?\n\n{name}",
-            pl: "Czy na pewno chcesz usunąć ten film?\n\n{name}"
-        )
+        trf!("wintools.are_you_sure_you_want_to_delete_this_vid", name = name)
     } else {
-        tf!(
-            "Вы уверены, что хотите удалить этот файл?\n\n{name}",
-            "Are you sure you want to delete this file?\n\n{name}",
-            ar: "هل أنت متأكد من أنك تريد حذف هذا الملف؟\n\n{name}",
-            ja: "このファイルを削除してもよろしいですか？\n\n{name}",
-            pt: "Tem certeza de que deseja excluir este arquivo?\n\n{name}",
-            zh: "确定要删除此文件吗？\n\n{name}",
-            es: "¿Seguro que quieres eliminar este archivo?\n\n{name}",
-            de: "Möchten Sie diese Datei wirklich löschen?\n\n{name}",
-            fr: "Voulez-vous vraiment supprimer ce fichier ?\n\n{name}",
-            tr: "Bu dosyayı silmek istediğinizden emin misiniz?\n\n{name}",
-            tw: "確定要刪除此檔案嗎？\n\n{name}",
-            uk: "Ви впевнені, що хочете видалити цей файл?\n\n{name}",
-            pl: "Czy na pewno chcesz usunąć ten plik?\n\n{name}"
-        )
+        trf!("wintools.are_you_sure_you_want_to_delete_this_fil", name = name)
     }
 }
 
@@ -96,7 +68,7 @@ fn reset_empty(h: HWND) {
     if SCREEN_HWND.get() != 0 {
         unsafe { InvalidateRect(SCREEN_HWND.get() as HWND, std::ptr::null(), 0) };
     }
-    set_text(h, t!("Плеер", "Player", ar: "المشغّل", ja: "プレーヤー", pt: "Reprodutor", zh: "播放器", es: "Reproductor", de: "Player", fr: "Lecteur", tr: "Oynatıcı", tw: "媒體播放器", uk: "Плеєр", pl: "Odtwarzacz"));
+    set_text(h, tr!("wintools.player"));
     layout(h);
 }
 
@@ -129,41 +101,37 @@ fn remove_and_advance(h: HWND, cur: Option<usize>, path: &Path) {
     }
 }
 
-pub(super) fn delete_current(h: HWND) {
-    let Some(path) = current_file() else { return };
-    if !confirm(h, &confirm_text(&path)) {
-        return;
-    }
-    if current_file().as_ref() != Some(&path) {
-        return;
-    }
-    let cur = CURRENT.get();
+// Both the prompt and MFPlay shutdown can dispatch messages. Check the original
+// track again after each, without keeping a borrow across either call.
+fn confirmed_target(ask: impl FnOnce(&Path) -> bool) -> Result<Option<Track>, ()> {
+    let Some(track) = current_track() else { return Ok(None) };
+    if !track.unchanged() { return Err(()); }
+    if !ask(&track.path) || current_track().as_ref() != Some(&track) { return Ok(None); }
+    if !track.unchanged() { return Err(()); }
     // Release MFPlay before moving the file so Windows does not reject the delete with a sharing violation.
     if let Some(old) = PLAYER.take() {
         let _ = unsafe { old.Shutdown() };
     }
+    if current_track().as_ref() != Some(&track) { return Ok(None); }
     PLAYING.set(false);
     PLAYED.set(false);
     WAIT.set(0);
+    if !track.unchanged() { return Err(()); }
+    Ok(Some(track))
+}
+
+pub(super) fn delete_current(h: HWND) {
+    let path = match confirmed_target(|p| confirm(h, &confirm_text(p))) {
+        Ok(Some(track)) => track.path,
+        Ok(None) => return,
+        Err(()) => return info(h, tr!("wintools.could_not_verify_the_original_file_nothi")),
+    };
+    let cur = CURRENT.get();
     match move_to_recycle_bin(h, &path) {
         DeleteOutcome::Deleted => remove_and_advance(h, cur, &path),
         outcome => {
             if let DeleteOutcome::Failed(rc) = outcome {
-                let msg = tf!(
-                    "Не удалось переместить файл в корзину (код {rc})",
-                    "Could not move file to the Recycle Bin (code {rc})",
-                    ar: "تعذّر نقل الملف إلى سلة المحذوفات (الرمز {rc})",
-                    ja: "ファイルをごみ箱に移動できませんでした (コード {rc})",
-                    pt: "Não foi possível mover o arquivo para a Lixeira (código {rc})",
-                    zh: "无法将文件移至回收站（错误代码 {rc}）",
-                    es: "No se pudo mover el archivo a la Papelera de reciclaje (código {rc})",
-                    de: "Die Datei konnte nicht in den Papierkorb verschoben werden (Code {rc})",
-                    fr: "Impossible de déplacer le fichier vers la Corbeille (code {rc})",
-                    tr: "Dosya Geri Dönüşüm Kutusuna taşınamadı (kod {rc})",
-                    tw: "無法將檔案移至資源回收筒（代碼 {rc}）",
-                    uk: "Не вдалося перемістити файл до кошика (код {rc})",
-                    pl: "Nie udało się przenieść pliku do Kosza (kod {rc})"
-                );
+                let msg = trf!("wintools.could_not_move_file_to_the_recycle_bin_c", rc = rc);
                 info(h, &msg);
             }
             if !path.exists() {
@@ -178,4 +146,36 @@ pub(super) fn delete_current(h: HWND) {
             }
         }
     }
+}
+
+#[test]
+fn trash_does_not_target_a_replacement_during_confirmation() {
+    use std::fs;
+    let dir = std::env::temp_dir().join(format!("player-confirm-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("clip.wav");
+    let original = dir.join("original.wav");
+    fs::write(&path, b"first").unwrap();
+    set_current(&Track::file(path.clone()).unwrap());
+    let target = confirmed_target(|p| {
+        fs::rename(p, &original).unwrap();
+        fs::write(p, b"other").unwrap();
+        let time = fs::metadata(&original).unwrap().modified().unwrap();
+        fs::File::options().write(true).open(p).unwrap().set_modified(time).unwrap();
+        true
+    });
+    assert!(target.is_err());
+    assert!(confirmed_target(|_| panic!("already replaced")).is_err());
+    assert_eq!(fs::read(&original).unwrap(), b"first");
+    assert_eq!(fs::read(&path).unwrap(), b"other");
+    set_current(&Track::file(path.clone()).unwrap());
+    assert!(matches!(confirmed_target(|_| false), Ok(None)));
+    assert_eq!(confirmed_target(|_| true).unwrap().unwrap().path, path);
+    fs::remove_file(&path).unwrap();
+    assert!(confirmed_target(|_| true).is_err());
+    set_current(&Track::file(path.clone()).unwrap());
+    fs::write(&path, b"later").unwrap();
+    assert!(confirmed_target(|_| true).is_err());
+    clear_file();
+    fs::remove_dir_all(dir).unwrap();
 }

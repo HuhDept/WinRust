@@ -171,14 +171,27 @@ fn new_window(dir: &Path) -> std::io::Result<()> {
     cmd.spawn().map(|_| ())
 }
 
+/// Opens `dir` in a new explorer window, warning on `h` if the process could not be started.
+fn spawn_new_window(h: HWND, dir: &Path) -> bool {
+    match new_window(dir) {
+        Ok(()) => true,
+        Err(e) => {
+            warn(h, &trf!("rust_explorer.couldn_t_open_a_new_window", e));
+            false
+        }
+    }
+}
+
+/// Opens a new explorer window on the page a new tab would open, leaving this window's tabs unchanged.
+pub(crate) fn tab_new_window(h: HWND) {
+    let _ = spawn_new_window(h, &start_dir::new_tab_dir());
+}
+
 /// Takes tab `i` out of the tab bar into a new explorer window (a drag below or outside the tab bar).
 pub(crate) fn tab_detach(h: HWND, i: usize) {
     let dir = ST.with_borrow(|st| (st.tabs.len() > 1).then(|| st.tabs.get(i).map(|t| t.dir.clone())).flatten());
     let Some(dir) = dir else { return };
-    if let Err(e) = new_window(&dir) {
-        warn(h, &tf!("Не удалось открыть новое окно: {}", "Couldn't open a new window: {}", ar: "تعذر فتح نافذة جديدة: {}", ja: "新しいウィンドウを開けませんでした: {}", pt: "Não foi possível abrir uma nova janela: {}", zh: "无法打开新窗口：{}", es: "No se pudo abrir una ventana nueva: {}", de: "Neues Fenster konnte nicht geöffnet werden: {}", fr: "Impossible d’ouvrir une nouvelle fenêtre : {}", tr: "Yeni pencere açılamadı: {}", tw: "無法開啟新視窗：{}", ko: "새 창을 열 수 없습니다: {}", uk: "Не вдалося відкрити нове вікно: {}", pl: "Nie udało się otworzyć nowego okna: {}", e));
-        return;
-    }
+    if !spawn_new_window(h, &dir) { return; }
     let (tab, was_active) = ST.with_borrow_mut(|st| {
         st.tabs.remove(i);
         let before = st.active;
@@ -228,9 +241,95 @@ pub(crate) fn tab_close_at(h: HWND, i: usize) {
     }
 }
 
+/// Duplicates tab `i` right next to it and activates the copy.
+pub(crate) fn tab_duplicate(h: HWND, i: usize) {
+    let dir = ST.with_borrow(|st| st.tabs.get(i).map(|t| t.dir.clone()));
+    if let Some(dir) = dir {
+        tab_insert(h, i + 1, dir, true);
+    }
+}
+
+/// Closes every tab except `keep`, remembering closed tabs for Ctrl+Shift+T.
+pub(crate) fn tab_close_others(h: HWND, keep: usize) {
+    save_tab_view();
+    let (tab, reload_active) = ST.with_borrow_mut(|st| {
+        if st.tabs.len() < 2 || keep >= st.tabs.len() { return (st.tab, false); }
+        let before = st.active;
+        let kept = st.tabs.remove(keep);
+        for (idx, t) in st.tabs.drain(..).enumerate().rev() {
+            let orig = if idx >= keep { idx + 1 } else { idx };
+            closed::remember(orig, t);
+        }
+        st.tabs.push(kept);
+        st.active = 0;
+        (st.tab, before != keep)
+    });
+    if reload_active {
+        closed::show_active(h);
+    } else {
+        ui::reveal_active_tab();
+        tab_text(tab, 0, "", false);
+    }
+}
+
+/// Closes all tabs to the right of `i`, remembering them for Ctrl+Shift+T.
+pub(crate) fn tab_close_right(h: HWND, i: usize) {
+    save_tab_view();
+    let (tab, reload_active) = ST.with_borrow_mut(|st| {
+        if i + 1 >= st.tabs.len() { return (st.tab, false); }
+        let before = st.active;
+        while st.tabs.len() > i + 1 {
+            let idx = st.tabs.len() - 1;
+            let t = st.tabs.pop().unwrap();
+            closed::remember(idx, t);
+        }
+        let active_closed = before > i;
+        if active_closed { st.active = i; }
+        (st.tab, active_closed)
+    });
+    if reload_active {
+        closed::show_active(h);
+    } else {
+        ui::reveal_active_tab();
+        tab_text(tab, 0, "", false);
+    }
+}
+
+/// Dispatches `WM_UI` commands posted by the tab right-click menu (`31..=34`).
+pub(crate) fn tab_menu_cmd(h: HWND, cmd: usize, idx: usize) {
+    match cmd {
+        31 => tab_duplicate(h, idx),
+        32 => tab_close_others(h, idx),
+        33 => tab_close_right(h, idx),
+        34 => closed::tab_reopen(h),
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tab_drag_tests {
     use super::*;
+
+    #[test]
+    fn close_others_and_close_right_preserve_remaining_tabs_and_active_index() {
+        let [a, b, c, d] = [r"C:\a", r"C:\b", r"C:\c", r"C:\d"].map(PathBuf::from);
+        ST.with_borrow_mut(|st| {
+            st.dir = PathBuf::new();
+            st.tabs = [&a, &b, &c, &d].map(|p| Tab::new(p.clone())).into();
+            st.active = 1;
+        });
+        tab_close_right(ptr::null_mut(), 1);
+        ST.with_borrow(|st| {
+            assert_eq!(st.tabs.iter().map(|t| t.dir.clone()).collect::<Vec<_>>(), vec![a.clone(), b.clone()]);
+            assert_eq!(st.active, 1);
+        });
+        tab_close_others(ptr::null_mut(), 1);
+        ST.with_borrow(|st| {
+            assert_eq!(st.tabs.iter().map(|t| t.dir.clone()).collect::<Vec<_>>(), vec![b.clone()]);
+            assert_eq!(st.active, 0);
+        });
+        ST.with_borrow_mut(|st| { st.tabs.clear(); st.active = 0; });
+    }
 
     #[test]
     fn dropped_tab_lands_in_the_gap_it_was_released_on() {
@@ -283,7 +382,7 @@ mod tab_drag_tests {
             assert_eq!(put(list, LVM_GETTOPINDEX, 0, 0), row as isize);
         }
         let dir = PathBuf::from(r"C:\fixture");
-        let rows = |names: [&str; 3]| names.into_iter().map(|name| Row { display_date: None, name: name.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+        let rows = |names: [&str; 3]| names.into_iter().map(|name| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
         ST.with_borrow_mut(|st| {
             st.list = list; st.tabs.push(Tab::new(dir.clone())); st.dir = dir.clone(); st.rows = rows(["a", "b", "c"]);
         });

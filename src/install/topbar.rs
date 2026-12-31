@@ -20,6 +20,44 @@ pub(crate) fn user_roaming_appdata() -> Option<PathBuf> {
     winrust_common::launch::user_profile().map(|p| p.join(r"AppData\Roaming"))
 }
 
+/// The bar's theme backups that are still there: it could not be started as the user, or did not finish. Done with the
+/// user's own rights (a registry or folder link of theirs then leads nowhere they could not write anyway). With another
+/// account's UAC, `HKCU` here is aimed at the signed-in user (WINRUST_SID). A failed write keeps the backup.
+/// The backup names, the "none" value and the notice match `plugins/topbar/src/system_theme.rs`: keep them in step.
+fn restore_theme_left_behind() {
+    const KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+    let Some(roaming) = user_roaming_appdata() else { return };
+    let restored = winrust_common::launch::as_user(|| {
+        let mut restored = false;
+        for (file, name) in [("topbar-system-theme.txt", "SystemUsesLightTheme"), ("topbar-apps-theme.txt", "AppsUseLightTheme")] {
+            let file = roaming.join(file);
+            let Ok(text) = fs::read_to_string(&file) else { continue };
+            let done = match text.trim() {
+                "none" => i18n::reg::delete_value(KEY, name),
+                v => v.parse().is_ok_and(|v| i18n::reg::set_dword(KEY, name, v)),
+            };
+            if done {
+                let _ = fs::remove_file(file);
+                restored = true;
+            }
+        }
+        restored
+    });
+    if restored == Some(true) {
+        theme_changed();
+    }
+}
+
+/// Tells running programs and the taskbar to read the light/dark switches again.
+fn theme_changed() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE};
+    let what: Vec<u16> = "ImmersiveColorSet\0".encode_utf16().collect();
+    // SAFETY: `what` is NUL-terminated and outlives the call; no result is asked for
+    unsafe {
+        SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, what.as_ptr() as isize, SMTO_ABORTIFHUNG, 200, std::ptr::null_mut());
+    }
+}
+
 pub(crate) const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 
 // topbar.cfg next to topbar.exe (the bar re-reads it every few seconds). Missing file = OneDrive hidden.
@@ -160,7 +198,7 @@ pub(crate) fn bar_install() -> Result<(), String> {
         if user_task("topbar", &dst, "", true, crate::task::When::Logon).is_ok() && crate::task::run("topbar").is_ok() {
             let _ = reg_del_val(RUN_KEY, "topbar");
         } else {
-            WARN.lock().unwrap().push(t!("задача topbar не создана: запуск через Run, без прав администратора", "topbar task was not created: it starts via Run, without administrator rights", ar: "لم تُنشأ مهمة topbar: فهي تبدأ عبر Run، دون صلاحيات المسؤول", ja: "topbar タスクを作成できませんでした: 管理者権限なしで Run 経由で起動します", pt: "a tarefa topbar não foi criada: ela inicia pelo Run, sem direitos de administrador", zh: "topbar 计划任务未创建：它将通过 Run 启动，没有管理员权限", es: "no se creó la tarea topbar: se inicia mediante Run, sin permisos de administrador", de: "Aufgabe topbar wurde nicht erstellt: Start über Run, ohne Administratorrechte", fr: "la tâche topbar n’a pas été créée : elle démarre via Run, sans droits d’administrateur", tr: "topbar görevi oluşturulamadı: yönetici izni olmadan Çalıştır üzerinden başlayacak", tw: "未建立 topbar 排程工作：它將透過 Run 機碼啟動，且不具系統管理員權限", uk: "завдання topbar не створено: запуск через Run, без прав адміністратора", pl: "nie utworzono zadania topbar: uruchamia się przez Run, bez uprawnień administratora").into());
+            WARN.lock().unwrap().push(tr!("installer.topbar_task_was_not_created_it_starts_vi").into());
             reg_add_str(RUN_KEY, "topbar", &format!("\"{}\"", dst.display()))?;
             let _ = winrust_common::launch::program(&dst.to_string_lossy()); // normal user token, like rs-launcher
         }
@@ -170,7 +208,7 @@ pub(crate) fn bar_install() -> Result<(), String> {
                 soft("feeds-policy", apply_feeds_policy(&j));
             }
         }
-        soft(t!("профиль PowerShell не записан", "PowerShell profile was not written", ar: "لم يُكتب ملف تعريف PowerShell", ja: "PowerShell プロファイルを書き込めませんでした", pt: "o perfil do PowerShell não foi gravado", zh: "PowerShell 配置文件未写入", es: "no se escribió el perfil de PowerShell", de: "Das PowerShell-Profil wurde nicht geschrieben", fr: "le profil PowerShell n’a pas été écrit", tr: "PowerShell profili yazılamadı", tw: "未寫入 PowerShell 設定檔", uk: "профіль PowerShell не записано", pl: "nie zapisano profilu PowerShell"), profile_install()); // a shell nicety, must not fail the bar install
+        soft(tr!("installer.powershell_profile_was_not_written"), profile_install()); // a shell nicety, must not fail the bar install
         Ok(())
     })
 }
@@ -187,18 +225,45 @@ fn unblock_start() {
 }
 
 pub(crate) fn bar_uninstall() -> Result<(), String> {
-    let journal = topbar_journal().ok();
-    if let Some(ref j) = journal {
-        soft("feeds-policy", j.give_back());
+    if rx_installed() {
+        return Err(tr!("installer.uninstall_the_explorer_replacement_rust").into());
     }
+    let journal = topbar_journal().ok();
+    let feeds_restored = match journal.as_ref() {
+        Some(j) => {
+            let gr = j.give_back();
+            let ok = gr.is_ok();
+            soft("feeds-policy", gr);
+            ok
+        }
+        None => true,
+    };
     unblock_start();
     let _ = reg_del_val(RUN_KEY, "topbar");
+    let _ = crate::task::stop("topbar");
     let _ = crate::task::delete("topbar");
     let _ = reg_del_val(RUN_KEY, "reshell");
+    let _ = crate::task::stop("reshell");
     let _ = crate::task::delete("reshell");
     let _ = run("taskkill", &["/f", "/im", "reshell.exe"]);
     let _ = run("taskkill", &["/f", "/im", "topbar.exe"]);
     winrust_common::calm::wake_all(); // the bar was the one to wake the programs it had slowed
+    // give Windows back the light/dark setting the Caelestia style changed
+    let bar = bar_dir().join("topbar.exe");
+    // runs with the signed-in user's token (their HKCU and %LOCALAPPDATA%), never as the account that answered UAC
+    if bar.is_file() && winrust_common::launch::session_user_args(&bar, &["--caelestia-restore"]) {
+        // wait for it: it deletes each backup when done, and tool_remove below kills every topbar.exe
+        if let Some(roaming) = user_roaming_appdata() {
+            let backups = ["topbar-system-theme.txt", "topbar-apps-theme.txt"].map(|n| roaming.join(n));
+            for _ in 0..150 {
+                if !backups.iter().any(|b| b.exists()) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        }
+    }
+    restore_theme_left_behind();
     let _ = run("taskkill", &["/f", "/im", "oxid-settings.exe"]);
     let _ = run("taskkill", &["/f", "/im", "rusty-lyrics.exe"]);
     let _ = run("taskkill", &["/f", "/im", "view-bar-spotify.exe"]);
@@ -217,22 +282,20 @@ pub(crate) fn bar_uninstall() -> Result<(), String> {
             let _ = fs::remove_file(la.join(r"Microsoft\WindowsApps\viewbar.cmd"));
         });
     }
-    let _ = profile_uninstall();
-    // Claude Code must not keep calling an exe that is about to go. The copy runs as the user (their settings.json).
+    soft("PowerShell profile", profile_uninstall());
+    // Hook settings must not keep pointing to an exe that is about to go. Runs as the session user (their settings.json).
     let exe = bar_dir().join("topbar.exe");
-    if exe.is_file() && winrust_common::launch::executable_args(&exe, &["--claude-hooks", "off"]) {
-        std::thread::sleep(std::time::Duration::from_millis(1500)); // shortcut: not awaited, see that it ran if hooks stay behind
+    if exe.is_file() {
+        let _ = winrust_common::launch::session_user_args_wait(&exe, &["--claude-hooks", "off"], std::time::Duration::from_secs(5));
     }
     let exe = bar_dir().join("topbar.exe"); // a killed bar cannot restore the taskbar itself
     let r = if exe.is_file() { run(exe.to_str().unwrap(), &["--restore"]) } else { Ok(()) };
     if !rx_dir().join("rust-explorer.exe").is_file() {
         winrust_common::settings::ensure_explorer_shell(); // with rust-explorer still there, rs-shell keeps the session
     }
-    if r.is_ok() {
-        tool_remove("topbar"); // a failed restore keeps the exe, so the uninstall can be repeated
-    }
+    let r = r.and_then(|()| tool_remove("topbar")); // a failed restore keeps the exe, so the uninstall can be repeated
     if let Some(ref j) = journal {
-        j.finish_if(r.is_ok() && !bar_dir().join("topbar.exe").is_file());
+        j.finish_if(feeds_restored && r.is_ok() && !bar_dir().join("topbar.exe").is_file());
     }
     cleaner_release(tm_dir().join("rtaskmgr-win32.exe").is_file());
     r

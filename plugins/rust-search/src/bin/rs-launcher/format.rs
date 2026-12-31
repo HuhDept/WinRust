@@ -1,5 +1,5 @@
 pub(crate) fn launcher_title() -> &'static str {
-    winrust_common::t!("Поиск WinRust", "WinRust Search", ar: "بحث WinRust", zh: "WinRust 搜索", tw: "WinRust 搜尋", ja: "WinRust 検索", pt: "Pesquisa WinRust", cs: "Vyhledávání WinRust", es: "Búsqueda de WinRust", de: "WinRust-Suche", fr: "Recherche WinRust", tr: "WinRust Arama", ko: "WinRust 검색", uk: "Пошук WinRust", pl: "Wyszukiwanie WinRust")
+    winrust_common::tr!("rust_search.winrust_search")
 }
 
 pub(crate) fn size_text(b: u64) -> String {
@@ -106,16 +106,25 @@ pub(crate) fn count_text(n: usize, ru: (&str, &str, &str), en: &str, ja: &str, p
         winrust_common::Lang::Ja => format!("{n} {ja}"),
         winrust_common::Lang::Pt => format!("{n} {pt}"),
         winrust_common::Lang::Zh => format!("{n} {zh}"),
-        winrust_common::Lang::Ar => {
-            let forms = match en {
-                "file" => ("ملف", "ملفان", "ملفات", "ملفًا"),
-                "item" => ("عنصر", "عنصران", "عناصر", "عنصرًا"),
-                "registry entry" => ("إدخال في السجل", "إدخالان في السجل", "إدخالات في السجل", "إدخالًا في السجل"),
-                _ => ("نتيجة", "نتيجتان", "نتائج", "نتيجةً"),
-            };
-            format!("{n} {}", match (n, n % 100) { (1, _) => forms.0, (2, _) => forms.1, (_, 3..=10) => forms.2, (_, 11..=99) => forms.3, _ => forms.0 })
-        }
+        winrust_common::Lang::Ar => count_ar(n, en),
         winrust_common::Lang::En | winrust_common::Lang::Cs => format!("{n} {en}{}", if n == 1 { "" } else { "s" }),
+    }
+}
+
+fn count_ar(n: usize, en: &str) -> String {
+    // one, two, 3..=10, 11..=99, the rest; one and two are said by the noun itself, so they take no digit
+    let (one, two, few, many, bare) = match en {
+        "file" => ("ملف واحد", "ملفان", "ملفات", "ملفًا", "ملف"),
+        "item" => ("عنصر واحد", "عنصران", "عناصر", "عنصرًا", "عنصر"),
+        "registry entry" => ("إدخال واحد في السجل", "إدخالان في السجل", "إدخالات في السجل", "إدخالًا في السجل", "إدخال في السجل"),
+        _ => ("نتيجة واحدة", "نتيجتان", "نتائج", "نتيجةً", "نتيجة"),
+    };
+    match (n, n % 100) {
+        (1, _) => one.into(),
+        (2, _) => two.into(),
+        (_, 3..=10) => format!("{n} {few}"),
+        (_, 11..=99) => format!("{n} {many}"),
+        _ => format!("{n} {bare}"),
     }
 }
 
@@ -139,9 +148,27 @@ pub(crate) fn results_text(n: usize) -> String {
 pub(crate) fn purge_working_hint(open: winrust_common::shortcuts::Shortcut, alt: winrust_common::shortcuts::Shortcut) -> String {
     let sc = if !open.is_none() { open } else { alt };
     if sc.is_none() {
-        winrust_common::t!("Esc скроет карточку; результат появится при следующем открытии поиска.", "Esc hides this card; the result waits until you open search again.", ar: "يخفي Esc هذه البطاقة؛ وتنتظر النتيجة حتى تفتح البحث مجددًا.", ja: "Esc でこのカードを閉じます。結果は次回検索を開いたときに表示されます。", pt: "Esc oculta este cartão; o resultado aparece na próxima vez que abrir a pesquisa.", zh: "按 Esc 隐藏此卡片，结果会在下次打开搜索时显示。", es: "Esc oculta esta tarjeta; el resultado espera hasta la próxima vez que abras la búsqueda.", de: "Esc blendet diese Karte aus; das Ergebnis erscheint beim nächsten Öffnen der Suche.", fr: "Échap masque cette fenêtre\u{00A0}; le résultat s’affichera à la prochaine ouverture de la recherche.", tr: "Esc bu kartı gizler; sonuç aramayı bir sonraki açışında görünür.", tw: "按 Esc 隱藏此卡片；結果將在下次開啟搜尋時顯示。", uk: "Esc приховає картку; результат з'явиться під час наступного відкриття пошуку.", pl: "Esc ukrywa tę kartę; wynik czeka, aż ponownie otworzysz wyszukiwanie.").into()
+        winrust_common::tr!("rust_search.esc_hides_this_card_the").into()
     } else {
-        winrust_common::tf!("Esc скроет карточку; результат появится при следующем {}.", "Esc hides this card; the result waits for the next {}.", ar: "يخفي Esc هذه البطاقة؛ وتنتظر النتيجة {} التالية.", ja: "Esc でこのカードを閉じます。結果は次回の {} で表示されます。", pt: "Esc oculta este cartão; o resultado aparece no próximo {}.", zh: "按 Esc 隐藏此卡片，结果会在下次 {} 时显示。", es: "Esc oculta esta tarjeta; el resultado espera al próximo {}.", de: "Esc blendet diese Karte aus; das Ergebnis erscheint beim nächsten {}.", fr: "Échap masque cette fenêtre\u{00A0}; le résultat s’affichera au prochain {}.", tr: "Esc bu kartı gizler; sonucu sonraki {} açılışında görürsün.", tw: "按 Esc 隱藏此卡片；結果將在下次按下 {} 時顯示。", uk: "Esc приховає картку; результат з'явиться під час наступного {}.", pl: "Esc ukrywa tę kartę; wynik czeka na następne {}.", sc.format())
+        winrust_common::trf!("rust_search.esc_hides_this_card_the_2", sc.format())
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::count_ar;
+
+    #[test]
+    fn arabic_one_and_two_have_no_digit() {
+        assert_eq!(count_ar(1, "file"), "ملف واحد");
+        assert_eq!(count_ar(2, "file"), "ملفان");
+        assert_eq!(count_ar(1, "item"), "عنصر واحد");
+        assert_eq!(count_ar(1, "registry entry"), "إدخال واحد في السجل");
+        assert_eq!(count_ar(2, "registry entry"), "إدخالان في السجل");
+        assert_eq!(count_ar(1, "result"), "نتيجة واحدة");
+        assert_eq!(count_ar(2, "result"), "نتيجتان");
+        assert_eq!(count_ar(3, "file"), "3 ملفات");
+        assert_eq!(count_ar(11, "file"), "11 ملفًا");
+        assert_eq!(count_ar(100, "file"), "100 ملف");
+    }
+}

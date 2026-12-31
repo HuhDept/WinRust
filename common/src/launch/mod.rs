@@ -7,34 +7,53 @@
 //! and why the installer's own "start it now" steps started nothing at all.
 //!
 //! [`program`] starts those the way Explorer would. From an elevated caller (the bar runs as admin, so does the installer)
-//! the program gets the session's own token, borrowed from sihost.exe (or Explorer), so it can still ask UAC for more.
-//! `runas /trustlevel:0x20000` made a "basic user" token out of the caller's admin one instead, and UAC cannot raise that:
-//! an app opened from the bar that asked for admin rights got a copy without them, quietly (WinRust Disk relaunched
-//! itself that way forever). Elevated callers only fall back to `runas /trustlevel` when no session token can be
-//! borrowed; unelevated callers start executables directly (with ShellExecuteW for apps that ask UAC).
+//! the program gets the session's own token, borrowed from sihost.exe (or Explorer): a non-elevated token whenever the
+//! session has one, so it can still ask UAC for more. Only when every session donor is elevated — UAC off, or an
+//! administrator account that is never filtered (the built-in Administrator with Admin Approval Mode off), where the
+//! desktop itself runs programs elevated — is the elevated token used. `runas /trustlevel:0x20000` made a "basic user"
+//! token out of the caller's admin one instead, and UAC cannot raise that: an app opened from the bar that asked for
+//! admin rights got a copy without them, quietly (WinRust Disk relaunched itself that way forever). Elevated callers
+//! only fall back to `runas /trustlevel` when no session token can be borrowed; unelevated callers start executables
+//! directly (with ShellExecuteW for apps that ask UAC).
 
 mod as_user;
 mod env;
 mod job;
 mod lnk;
+mod manifest;
 mod paths;
 mod session;
+mod uiaccess;
 mod url;
 
-pub use as_user::{as_user, user_profile};
-pub use env::{system_modules, trust_env};
+pub use as_user::{as_user, user_profile, with_user_rights};
+pub use env::{refresh_env, system_modules, trust_env};
 pub use job::{leave_job, uac_disabled};
-pub use lnk::shortcut_arguments;
+pub use lnk::{shortcut_arguments, shortcut_target};
+pub use manifest::{highest_available_exe, manifest_wants_ui_access, ui_access_exe};
 pub use paths::{desktop_dir, downloads_dir, file_command_lines, is_program, program_data_dir, program_files_dir, program_files_x86_dir, quoted_arg, system32_dir, system_program, syswow64_dir, windows_dir};
-pub use session::has_session_user_token;
+pub use session::{all_session_donors_elevated, has_session_user_token};
 pub use url::{is_safe_http_url, url};
 
 use paths::{args_cmdline, cpl_target, exe_target, explorer_select_arg, ext_of, line_params, script_line, shortcut_line};
-use session::as_session_user;
+use session::{as_session_user, as_session_user_wait};
 use std::{path::Path, process::Command};
 
 /// CreateProcessW flag: no console window for the helper.
-const NO_WINDOW: u32 = 0x0800_0000;
+pub const NO_WINDOW: u32 = 0x0800_0000;
+
+/// Detaches this process from its console and clears the standard handles.
+/// `FreeConsole` closes the console's handles but leaves them registered as the std handles, so a later `Command`
+/// inherits invalid handles and fails with `ERROR_INVALID_HANDLE` (os error 6). Clearing them lets children start cleanly.
+pub fn detach_console() {
+    use windows_sys::Win32::System::Console::{FreeConsole, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle};
+    unsafe {
+        FreeConsole();
+        for id in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+            SetStdHandle(id, std::ptr::null_mut());
+        }
+    }
+}
 
 /// `std::env::args`, but a name with half a surrogate pair (NTFS allows it) does not end the program: that half becomes U+FFFD.
 pub fn args() -> impl Iterator<Item = String> {
@@ -43,14 +62,18 @@ pub fn args() -> impl Iterator<Item = String> {
 
 #[derive(Debug, PartialEq, Eq)]
 enum ProgramAction {
-    /// Elevated launch: session user token first, then `runas /trustlevel:0x20000` (never `ShellExecuteW`).
-    DeElevate { cmdline: String, cwd: Option<std::path::PathBuf> },
+    /// Elevated launch through the session token: a non-elevated donor whenever one exists, an elevated donor only when
+    /// every donor is elevated (the desktop itself runs elevated), then `runas /trustlevel:0x20000` (never
+    /// `ShellExecuteW`).
+    SessionToken { cmdline: String, cwd: Option<std::path::PathBuf> },
     /// Elevated fallback for non-program targets: hand off to `explorer.exe` via `executable_args`.
     Explorer { exe: String, target: String },
     /// Unelevated executable: `CreateProcessW` first, then `ShellExecuteW` for apps that ask UAC.
     CreateProcessOrShell { cmdline: String, target: String, cwd: Option<std::path::PathBuf> },
     /// Unelevated `ShellExecuteW("open", file, args)` (empty `args` for a direct open).
     ShellExecute { file: String, args: String },
+    /// UIAccess exe: only the shell can start it; see [`uiaccess::shell_start_exe`].
+    UiAccess { exe: String },
 }
 
 fn plan_program(target: &str, is_elevated: bool) -> Option<ProgramAction> {
@@ -64,7 +87,7 @@ fn plan_program(target: &str, is_elevated: bool) -> Option<ProgramAction> {
         let cpl = cpl_target(target);
         let control = system_program("control.exe");
         return Some(if is_elevated {
-            ProgramAction::DeElevate { cmdline: args_cmdline(Path::new(&control), &[&cpl]), cwd: None }
+            ProgramAction::SessionToken { cmdline: args_cmdline(Path::new(&control), &[&cpl]), cwd: None }
         } else {
             ProgramAction::ShellExecute { file: control, args: cpl }
         });
@@ -73,8 +96,12 @@ fn plan_program(target: &str, is_elevated: bool) -> Option<ProgramAction> {
         let exe = exe_target(target);
         let dir = exe_dir(Path::new(&exe));
         let cmdline = quoted_arg(&exe);
+        if manifest::ui_access_exe(Path::new(&exe)) {
+            // only the shell's AppInfo service can grant UIAccess; CreateProcess makes such an app exit at once (#4011)
+            return Some(ProgramAction::UiAccess { exe });
+        }
         return Some(if is_elevated {
-            ProgramAction::DeElevate { cmdline, cwd: dir }
+            ProgramAction::SessionToken { cmdline, cwd: dir }
         } else {
             ProgramAction::CreateProcessOrShell { cmdline, target: exe, cwd: dir }
         });
@@ -82,7 +109,7 @@ fn plan_program(target: &str, is_elevated: bool) -> Option<ProgramAction> {
     if matches!(ext.as_str(), "bat" | "cmd" | "msc") && is_elevated {
         // never with the caller's admin rights: no ShellExecute fallback here
         let line = script_line(&exe_target("cmd.exe"), &exe_target(target), ext == "msc");
-        return Some(ProgramAction::DeElevate { cmdline: line, cwd: None });
+        return Some(ProgramAction::SessionToken { cmdline: line, cwd: None });
     }
     Some(if is_elevated {
         ProgramAction::Explorer { exe: system_program("explorer.exe"), target: target.to_string() }
@@ -91,25 +118,36 @@ fn plan_program(target: &str, is_elevated: bool) -> Option<ProgramAction> {
     })
 }
 
-/// Starts a program with the desktop user's normal token, without a UAC prompt: true when something was started.
-/// From an elevated caller every target stays de-elevated: `.cpl` goes through `control.exe`, scripts through `cmd.exe`,
-/// executables directly via the session user token (falling back to `runas /trustlevel:0x20000`), and any other target
-/// through `explorer.exe` via [`executable_args`] — never direct elevated `ShellExecuteW`.
+/// Starts a program with the session's token, without a UAC prompt: true when something was started. The token is the
+/// desktop user's normal non-elevated token whenever a donor exists, and the elevated donor only when every session donor
+/// is elevated (UAC off, or an administrator account that is never filtered), where the desktop itself runs programs
+/// elevated.
+/// From an elevated caller every target stays in the session user's token (a non-elevated donor whenever one exists;
+/// an elevated one only when every donor is elevated, i.e. the desktop runs elevated too): `.cpl` goes through
+/// `control.exe`, scripts through `cmd.exe`, executables directly via the session user token (falling back to
+/// `runas /trustlevel:0x20000`), any other target through `explorer.exe` via [`executable_args`], and a UIAccess exe
+/// (osk.exe, which only the shell can start) through a temporary shortcut handed to `explorer.exe`
+/// ([`uiaccess::shell_start_exe`]) — never direct elevated `ShellExecuteW`.
 /// `control.exe appwiz.cpl` finds the applet in System32 and hosts it the way the Run box does; a bare `.cpl` file
 /// handed to ShellExecuteW has no "open" verb on Windows 11 (SE_ERR_NOASSOC, returns 31), so it is mapped to `control.exe`.
 pub fn program(target: &str) -> bool {
     match plan_program(target, elevated()) {
         None => false,
-        Some(ProgramAction::DeElevate { cmdline, cwd }) => as_session_user(&cmdline, cwd.as_deref()) || runas_basic(&cmdline, cwd.as_deref()),
+        Some(ProgramAction::SessionToken { cmdline, cwd }) => as_session_user(&cmdline, cwd.as_deref()) || runas_basic(&cmdline, cwd.as_deref()),
         Some(ProgramAction::Explorer { exe, target }) => executable_args(Path::new(&exe), &[target.as_str()]),
         Some(ProgramAction::CreateProcessOrShell { cmdline, target, cwd }) => create_process(&cmdline, cwd.as_deref()) || shell_execute(&target),
         Some(ProgramAction::ShellExecute { file, args }) => shell_execute_args(&file, &args),
+        Some(ProgramAction::UiAccess { exe }) => uiaccess::shell_start_exe(Path::new(&exe), ""),
     }
 }
 
-/// Starts an executable with arguments using the desktop user's normal token.
+/// Starts an executable with arguments using the session's token: non-elevated whenever a session donor has a
+/// non-elevated token, otherwise the desktop's own elevated token when every donor is elevated.
 pub fn executable_args(exe: &Path, args: &[&str]) -> bool {
     use std::process::Stdio;
+    if manifest::ui_access_exe(exe) {
+        return uiaccess::shell_start_exe(exe, &line_params(&args_cmdline(exe, args)));
+    }
     let dir = exe_dir(exe);
     if elevated() {
         let cmdline = args_cmdline(exe, args);
@@ -121,6 +159,38 @@ pub fn executable_args(exe: &Path, args: &[&str]) -> bool {
         c.current_dir(d);
     }
     c.spawn().is_ok()
+}
+
+/// [`executable_args`] without the `runas` fallback, which keeps the elevating account: for work on the signed-in user's
+/// own settings. From an elevated caller, false when nothing could be started as that user.
+pub fn session_user_args(exe: &Path, args: &[&str]) -> bool {
+    if elevated() {
+        return as_session_user(&args_cmdline(exe, args), exe_dir(exe).as_deref());
+    }
+    executable_args(exe, args)
+}
+
+/// Starts `exe` with `args` as the signed-in session user and waits up to `timeout` for it to finish.
+pub fn session_user_args_wait(exe: &Path, args: &[&str], timeout: std::time::Duration) -> bool {
+    use std::process::Stdio;
+    let ms = timeout.as_millis().min(u32::MAX as u128) as u32;
+    if elevated() {
+        return as_session_user_wait(&args_cmdline(exe, args), exe_dir(exe).as_deref(), Some(ms));
+    }
+    let mut c = Command::new(exe);
+    c.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    if let Some(d) = exe_dir(exe) {
+        c.current_dir(d);
+    }
+    let Ok(mut child) = c.spawn() else { return false };
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        if child.try_wait().ok().flatten().is_some() || std::time::Instant::now() >= deadline {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    true
 }
 
 /// Opens `path` selected in Windows Explorer using the desktop user's normal token.
@@ -191,8 +261,8 @@ fn shortcut_dir(shortcut: &str) -> Option<std::path::PathBuf> {
 }
 
 /// Opens `files` with the program `exe` (and the `args` its shortcut passes), as a drop on its taskbar button does, using the
-/// desktop user's normal token: from an elevated bar the app must not come up elevated with a file that was dragged in from
-/// a normal window. True when something was started.
+/// session's token: from an elevated bar the app must not come up elevated with a file that was dragged in from a normal
+/// window unless every session donor is elevated and the desktop itself runs elevated. True when something was started.
 pub fn open_files_with(exe: &str, args: &str, files: &[String]) -> bool {
     let mut started = false;
     for line in file_command_lines(exe, args, files) {
@@ -219,10 +289,14 @@ fn any_machine(mut runas: impl FnMut(Option<&str>) -> Option<i32>) -> bool {
 }
 
 fn start_line(line: &str, exe: &str, params: &str, start_in: Option<&Path>) -> bool {
+    if manifest::ui_access_exe(Path::new(exe)) {
+        return uiaccess::shell_start_exe(Path::new(exe), params);
+    }
     // a shortcut's Start in wins over the program's own folder; a console program gets neither
     let dir = start_in.map(Path::to_path_buf).or_else(|| exe_dir(Path::new(exe)));
     if elevated() {
-        // never the bar's own rights, and no ShellExecute fallback (it would start an app that wants admin silently elevated)
+        // the session's token, never the bar's own rights except when every session donor is elevated (the desktop
+        // itself runs elevated), and no ShellExecute fallback (it would start an app that wants admin silently elevated)
         return as_session_user(line, dir.as_deref()) || runas_basic(line, dir.as_deref());
     }
     // an app that asks for admin rights cannot be created with CreateProcessW; the shell starts it (and asks UAC)
@@ -252,11 +326,14 @@ fn create_process(line: &str, cwd: Option<&Path>) -> bool {
 }
 
 /// [`executable_args`] with the arguments as one command line, kept as written (a jump list task's own, such as
-/// `--incognito` or `--profile-directory="Profile 1"`), again with the desktop user's normal token.
+/// `--incognito` or `--profile-directory="Profile 1"`), again with the session's token.
 pub fn executable_cmdline(exe: &Path, args: &str) -> bool {
     use std::{os::windows::process::CommandExt, process::Stdio};
     if args.trim().is_empty() {
         return executable_args(exe, &[]);
+    }
+    if manifest::ui_access_exe(exe) {
+        return uiaccess::shell_start_exe(exe, args);
     }
     let dir = exe_dir(exe);
     if elevated() {
@@ -502,67 +579,67 @@ mod tests {
         let explorer = system_program("explorer.exe");
         let cmd = exe_target("cmd.exe");
 
-        // .cpl: bare name, full path with spaces, quoted, uppercase — all de-elevate through control.exe (no ShellExecute fallback)
+        // .cpl: bare name, full path with spaces, quoted, uppercase — all launch through control.exe in the session token (no ShellExecute fallback)
         assert_eq!(
             plan_program("appwiz.cpl", true),
-            Some(ProgramAction::DeElevate {
+            Some(ProgramAction::SessionToken {
                 cmdline: args_cmdline(Path::new(&control), &[&cpl_target("appwiz.cpl")]),
                 cwd: None,
             })
         );
         assert_eq!(
             plan_program(r#" "C:\Program Files\My App\custom applet.CPL" "#, true),
-            Some(ProgramAction::DeElevate {
+            Some(ProgramAction::SessionToken {
                 cmdline: format!("\"{control}\" \"C:\\Program Files\\My App\\custom applet.CPL\""),
                 cwd: None,
             })
         );
 
-        // .exe / .com / .scr: de-elevate directly (console keeps None cwd, windowed gets parent dir)
+        // .exe / .com / .scr: launch directly in the session token (console keeps None cwd, windowed gets parent dir)
         assert_eq!(
             plan_program("cmd.exe", true),
-            Some(ProgramAction::DeElevate { cmdline: format!("\"{cmd}\""), cwd: None })
+            Some(ProgramAction::SessionToken { cmdline: format!("\"{cmd}\""), cwd: None })
         );
         assert_eq!(
             plan_program("explorer.exe", true),
-            Some(ProgramAction::DeElevate {
+            Some(ProgramAction::SessionToken {
                 cmdline: format!("\"{explorer}\""),
                 cwd: exe_dir(Path::new(&explorer)),
             })
         );
         assert_eq!(
             plan_program(r"C:\Program Files\My App\tool.com", true),
-            Some(ProgramAction::DeElevate {
+            Some(ProgramAction::SessionToken {
                 cmdline: r#""C:\Program Files\My App\tool.com""#.into(),
                 cwd: Some(Path::new(r"C:\Program Files\My App").to_path_buf()),
             })
         );
         assert_eq!(
             plan_program(r"C:\Windows\System32\mystify.scr", true),
-            Some(ProgramAction::DeElevate {
+            Some(ProgramAction::SessionToken {
                 cmdline: r#""C:\Windows\System32\mystify.scr""#.into(),
                 cwd: Some(Path::new(r"C:\Windows\System32").to_path_buf()),
             })
         );
 
-        // .bat / .cmd / .msc: de-elevate through cmd.exe
+        // .bat / .cmd / .msc: launch through cmd.exe in the session token
         assert_eq!(
             plan_program(r"C:\Scripts\build app.bat", true),
-            Some(ProgramAction::DeElevate {
+            Some(ProgramAction::SessionToken {
                 cmdline: script_line(&cmd, r"C:\Scripts\build app.bat", false),
                 cwd: None,
             })
         );
         assert_eq!(
             plan_program(r"C:\Scripts\run.cmd", true),
-            Some(ProgramAction::DeElevate {
+            Some(ProgramAction::SessionToken {
                 cmdline: script_line(&cmd, r"C:\Scripts\run.cmd", false),
                 cwd: None,
             })
         );
         assert_eq!(
             plan_program("devmgmt.msc", true),
-            Some(ProgramAction::DeElevate {
+            Some(ProgramAction::SessionToken {
                 cmdline: script_line(&cmd, &exe_target("devmgmt.msc"), true),
                 cwd: None,
             })
@@ -660,5 +737,18 @@ mod tests {
                 "unelevated target {target:?} should use ShellExecute"
             );
         }
+    }
+
+    #[test]
+    fn ui_access_programs_go_through_the_shell() {
+        let dir = std::env::temp_dir().join(format!("winrust-uiaccess-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("uiaccess.exe").to_string_lossy().into_owned();
+        std::fs::write(format!("{exe}.manifest"), r#"<requestedExecutionLevel level="asInvoker" uiAccess="true"/>"#).unwrap();
+        assert_eq!(plan_program(&exe, true), Some(ProgramAction::UiAccess { exe: exe.clone() }));
+        assert_eq!(plan_program(&exe, false), Some(ProgramAction::UiAccess { exe }));
+        let normal = dir.join("normal.exe").to_string_lossy().into_owned();
+        assert!(matches!(plan_program(&normal, true), Some(ProgramAction::SessionToken { .. })), "a normal app stays direct");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -3,11 +3,11 @@ use super::copy::{remove_entry};
 use super::volume::{io_threads};
 use super::walk::{JobError, JobProduct, begin, complete, outermost, spawn, walk_in};
 use std::{path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicU64, Ordering::Relaxed}}};
-use winrust_common::{t, tf};
+use winrust_common::{tr, trf};
 use crate::undo::{UndoAction, copies::CopyRecord};
 
 fn delete_title() -> String {
-    t!("Удаление", "Deleting", ar: "جارٍ الحذف", ja: "削除中", pt: "Excluindo", zh: "正在删除", es: "Eliminando", de: "Löschen", fr: "Suppression", tr: "Siliniyor", tw: "正在刪除", ko: "삭제 중", uk: "Видалення", pl: "Usuwanie").to_string()
+    tr!("rust_explorer.deleting").to_string()
 }
 
 /// Deletes files and folders on the background thread instead of blocking the UI on a huge tree. Files are removed
@@ -75,14 +75,14 @@ pub fn delete(h: isize, from: Vec<PathBuf>) -> bool {
         }
         let errors = errors.into_inner().unwrap_or_else(|e| e.into_inner());
         if !errors.is_empty() {
-            return Err(JobError { message: tf!("Не удалено: {}", "Could not delete: {}", ar: "تعذر الحذف: {}", ja: "削除できませんでした: {}", pt: "Não foi possível excluir: {}", zh: "无法删除：{}", es: "No se pudo eliminar: {}", de: "Konnte nicht gelöscht werden: {}", fr: "Impossible de supprimer : {}", tr: "Silinemedi: {}", tw: "無法刪除：{}", uk: "Не видалено: {}", pl: "Nie udało się usunąć: {}", errors[..errors.len().min(5)].join("\n")), invalidate_undo: true });
+            return Err(JobError { message: trf!("rust_explorer.could_not_delete", errors[..errors.len().min(5)].join("\n")), invalidate_undo: true });
         }
         Ok(JobProduct::Invalidate)
     })
 }
 
 fn recycle_title() -> String {
-    t!("Удаление в корзину", "Deleting to the Recycle Bin", ar: "جارٍ الحذف إلى سلة المحذوفات", ja: "ごみ箱へ削除中", pt: "Excluindo para a Lixeira", zh: "正在删除到回收站", cs: "Přesouvání do koše", es: "Eliminando a la Papelera de reciclaje", de: "In den Papierkorb löschen", fr: "Suppression vers la Corbeille", tr: "Geri Dönüşüm Kutusuna siliniyor", tw: "正在刪除至資源回收筒", ko: "휴지통으로 이동 중", uk: "Видалення до Кошика", pl: "Przenoszenie do Kosza").to_string()
+    tr!("rust_explorer.deleting_to_the_recycle_bin").to_string()
 }
 
 pub(crate) struct Recycled {
@@ -109,14 +109,55 @@ impl Drop for OleGuard {
     fn drop(&mut self) { unsafe { windows::Win32::System::Ole::OleUninitialize() }; }
 }
 
-// Retry only the failed input, retaining the actual bin entries even on a later
-// cancellation. A skipped item is not a successful MOVE for an OLE drag source.
+// Batch items into one IFileOperation so Windows shows one combined confirmation when items cannot be recycled.
+// Retry only the remaining items after a lock error; a skipped item is not a successful MOVE for an OLE drag source.
 fn recycle_queue(h: isize, from: &[PathBuf], asked: bool, p: &Arc<Progress>) -> Recycled {
     let _ole = match OleGuard::init() {
         Ok(g) => g,
         Err(e) => return Recycled::empty(crate::sh::Outcome::Failed(e)),
     };
-    recycle_with(from, p, |src| crate::sh::delete_recycle(h as *mut _, src, asked, p.clone()))
+    recycle_batch_with(from, p, |batch| crate::sh::delete_recycle(h as *mut _, batch, asked, p.clone()))
+}
+
+fn same_or_inside(path: &Path, root: &Path) -> bool { path.ancestors().any(|a| crate::pins::same_path(a, root)) }
+
+fn recycle_batch_with(from: &[PathBuf], p: &Progress, mut delete: impl FnMut(&[PathBuf]) -> crate::sh::DeleteResult) -> Recycled {
+    use crate::sh::Outcome;
+    let mut remaining = outermost(from);
+    let total = remaining.len();
+    p.total_files.store(total as u64, Relaxed);
+    let (mut result, mut missing, mut skipped) = (Recycled::empty(Outcome::Done), Vec::new(), false);
+    while !remaining.is_empty() && p.wait() {
+        p.set_current(&remaining[0]);
+        let r = delete(&remaining);
+        let fresh: Vec<_> = r.new_paths.iter().filter_map(|path| crate::recycle::item_for_data(path)).collect();
+        missing.extend(r.deleted.iter().filter(|d| !fresh.iter().any(|item| crate::pins::same_path(&item.orig, d.as_path()))).cloned());
+        result.fresh.extend(fresh);
+        if !r.deleted.is_empty() {
+            remaining.retain(|src| !r.deleted.iter().any(|d| crate::pins::same_path(d, src)));
+            result.deleted.extend(r.deleted);
+        }
+        p.files.store((total - remaining.len()) as u64, Relaxed);
+        if p.cancelled() { break; }
+        if let Some(path) = r.locked {
+            if p.conflicts.retry(&path, &p.cancel) { continue; }
+            skipped = true;
+            let n = remaining.len();
+            remaining.retain(|src| !same_or_inside(&path, src));
+            if remaining.len() == n { break; }
+            p.files.store((total - remaining.len()) as u64, Relaxed);
+            continue;
+        }
+        match r.outcome {
+            Outcome::Done => break,
+            Outcome::Cancelled => { p.cancel.store(true, Relaxed); break; }
+            Outcome::Failed(e) => { result.outcome = Outcome::Failed(format!("{}: {e}", remaining.first().unwrap_or(&from[0]).display())); break; }
+        }
+    }
+    if !missing.is_empty() { result.fresh.extend(crate::recycle::list_for(&missing)); }
+    if p.cancelled() || (skipped && matches!(result.outcome, Outcome::Done)) { result.outcome = Outcome::Cancelled; }
+    if matches!(result.outcome, Outcome::Done) { p.files.store(total as u64, Relaxed); }
+    result
 }
 
 fn permanent_queue(h: isize, from: &[PathBuf], pidls: Vec<(PathBuf, crate::sh::PortablePidl)>, p: &Arc<Progress>) -> Recycled {
@@ -222,7 +263,7 @@ pub(crate) fn undo_copies(h: isize, items: &[CopyRecord]) -> (Recycled, std::col
             Ok(g) => g,
             Err(e) => return Recycled::empty(crate::sh::Outcome::Failed(e)),
         };
-        recycle_copies(items, p, &mut skipped, |src| crate::sh::delete_recycle(h as _, src, false, p.clone()))
+        recycle_copies(items, p, &mut skipped, |src| crate::sh::delete_recycle(h as _, std::slice::from_ref(src), false, p.clone()))
     });
     (result, skipped)
 }
@@ -255,7 +296,7 @@ fn recycle_copies(items: &[CopyRecord], p: &Progress, retired: &mut std::collect
     });
     result.deleted = completed;
     if let Some(path) = skipped {
-        let message = tf!("Копия изменилась или её не удалось проверить. Сохранено: {}", "Copy changed or could not be verified. Kept: {}", ja: "コピーが変更されたか確認できないため保持しました: {}", pt: "Cópia alterada ou não verificada. Mantida: {}", zh: "副本已更改或无法验证，已保留：{}", cs: "Kopie se změnila nebo ji nelze ověřit. Zachováno: {}", es: "La copia cambió o no se pudo verificar. Se conservó: {}", de: "Kopie geändert oder nicht überprüfbar. Beibehalten: {}", fr: "Copie modifiée ou invérifiable. Conservée : {}", tr: "Kopya değişti veya doğrulanamadı. Korundu: {}", tw: "副本已變更或無法驗證，已保留：{}", ko: "복사본이 변경되었거나 확인할 수 없어 유지했습니다: {}", uk: "Копію змінено або не вдалося перевірити. Збережено: {}", ar: "تغيّرت النسخة أو تعذّر التحقق منها. تم الاحتفاظ بها: {}", pl: "Kopia zmieniła się lub nie udało się jej sprawdzić. Zachowano: {}", path.display());
+        let message = trf!("rust_explorer.copy_changed_or_could_not_be_verified_ke", path.display());
         result.outcome = Outcome::Failed(match result.outcome {
             Outcome::Failed(e) => format!("{message}\n{e}"),
             _ => message,
@@ -408,5 +449,42 @@ mod copy_tests {
             DeleteResult { outcome: Outcome::Failed(err.clone()), new_paths: vec![], deleted: vec![], locked: None }
         });
         assert!(matches!(result.outcome, Outcome::Failed(ref s) if s.contains("sample.mp4") && s.contains("0x80270035")), "{:?}", result.outcome);
+    }
+
+    #[test]
+    fn recycle_batch_sends_all_outermost_items_in_one_call() {
+        let paths = [PathBuf::from(r"E:\a.txt"), PathBuf::from(r"E:\dir"), PathBuf::from(r"E:\dir\inside.txt"), PathBuf::from(r"E:\b.txt")];
+        let p = Progress::new(String::new());
+        let mut calls = Vec::new();
+        let result = recycle_batch_with(&paths, &p, |batch| {
+            calls.push(batch.to_vec());
+            DeleteResult { outcome: Outcome::Done, new_paths: vec![], deleted: batch.to_vec(), locked: None }
+        });
+        assert_eq!(result.outcome, Outcome::Done);
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0], [PathBuf::from(r"E:\a.txt"), PathBuf::from(r"E:\dir"), PathBuf::from(r"E:\b.txt")]);
+        assert_eq!(p.files.load(Relaxed), 3);
+    }
+
+    #[test]
+    fn recycle_batch_retries_and_skips_only_remaining_items() {
+        let a = PathBuf::from(r"E:\a.txt");
+        let dir = PathBuf::from(r"E:\dir");
+        let nested = PathBuf::from(r"E:\DIR\locked.txt");
+        let b = PathBuf::from(r"E:\b.txt");
+        let p = Progress::new(String::new());
+        p.conflicts.skip_all_for_test();
+        let mut calls = Vec::new();
+        let result = recycle_batch_with(&[a.clone(), dir.clone(), b.clone()], &p, |batch| {
+            calls.push(batch.to_vec());
+            match calls.len() {
+                1 => DeleteResult { outcome: Outcome::Failed("locked".into()), new_paths: vec![], deleted: vec![a.clone()], locked: Some(nested.clone()) },
+                _ => DeleteResult { outcome: Outcome::Done, new_paths: vec![], deleted: batch.to_vec(), locked: None },
+            }
+        });
+        assert_eq!(calls, vec![vec![a.clone(), dir, b.clone()], vec![b.clone()]]);
+        assert_eq!(result.deleted, vec![a, b]);
+        assert_eq!(result.outcome, Outcome::Cancelled);
+        assert_eq!(p.files.load(Relaxed), 3);
     }
 }

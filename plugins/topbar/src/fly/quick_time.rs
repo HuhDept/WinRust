@@ -14,16 +14,12 @@ const TIMES: [Preset; 7] = [After(30), After(60), After(240), After(720), After(
 impl Preset {
     fn label(self) -> String {
         match self {
-            After(30) => t!("+30 мин", "+30 min", ar: "+30 دقيقة", ja: "30分後", pt: "+30 min", zh: "半小时后", tw: "半小時後",
-                cs: "+30 min", es: "+30 min", de: "+30 Min.", fr: "+30 min", tr: "+30 dk.", ko: "30분 후", uk: "+30 хв", pl: "+30 min").into(),
+            After(30) => tr!("topbar.k_30_min").into(),
             After(minutes) => {
                 let h = minutes / 60;
-                tf!("+{h} ч", "+{h} h", ar: "+{h} س", ja: "{h}時間後", pt: "+{h} h", zh: "{h} 小时后", tw: "{h} 小時後",
-                    cs: "+{h} h", es: "+{h} h", de: "+{h} Std.", fr: "+{h} h", tr: "+{h} sa.", ko: "{h}시간 후", uk: "+{h} год", pl: "+{h} godz.")
+                trf!("topbar.h", h = h)
             }
-            Tomorrow(h) => tf!("Завтра, {h}:00", "Tomorrow, {h}:00", ar: "غدًا، {h}:00", ja: "明日 {h}:00", pt: "Amanhã, {h}:00",
-                zh: "明天 {h}:00", tw: "明天 {h}:00", cs: "Zítra v {h}:00", es: "Mañana, {h}:00", de: "Morgen, {h}:00",
-                fr: "Demain, {h}:00", tr: "Yarın {h}:00", ko: "내일 {h}:00", uk: "Завтра, {h}:00", pl: "Jutro, {h}:00"),
+            Tomorrow(h) => trf!("topbar.tomorrow_00", h = h),
         }
     }
 
@@ -74,11 +70,11 @@ pub(super) fn activate(choice: Option<usize>) {
 
 fn top() -> i32 { cal_metrics().rem_y + 28 - CTX_ROW * TIMES.len() as i32 }
 
-fn button() -> RECT { let y = cal_metrics().rem_y; r(CAL_W - 102, y + 38, CAL_W - 72, y + 68) }
+fn button() -> RECT { let y = cal_metrics().rem_y; side_r(CAL_W, CAL_W - 102, y + 38, CAL_W - 72, y + 68) }
 
 fn row(i: usize) -> RECT {
     let y = top() + i as i32 * CTX_ROW;
-    r(CAL_W - 211, y, CAL_W - 72, y + CTX_ROW)
+    side_r(CAL_W, CAL_W - 211, y, CAL_W - 72, y + CTX_ROW)
 }
 
 fn enabled() -> bool {
@@ -109,12 +105,13 @@ pub(super) unsafe fn paint(dc: HDC, glyph: HFONT, label: HFONT) {
     text(dc, "\u{E823}", button(), if enabled() { icon_ink() } else { pal().dim }, DT_CENTER);
     if !open() { return; }
     // The grid text batch has already been flushed, so its numbers stay under this surface.
-    draw::surface(dc, r(CAL_W - 217, top() - 6, CAL_W - 66, cal_metrics().rem_y + 34), base, sc(12));
+    draw::surface(dc, side_r(CAL_W, CAL_W - 217, top() - 6, CAL_W - 66, cal_metrics().rem_y + 34), base, sc(12));
     SelectObject(dc, label);
     for (i, preset) in TIMES.iter().enumerate() {
         let rc = row(i);
         if hot(Some(i)) { fill(dc, rc, accent, sc(8)); }
-        text(dc, &preset.label(), RECT { left: rc.left + sc(12), ..rc }, pal().text, DT_LEFT);
+        let (pad, align) = if cal_rtl() { (RECT { right: rc.right - sc(12), ..rc }, DT_RIGHT) } else { (RECT { left: rc.left + sc(12), ..rc }, DT_LEFT) };
+        text(dc, &preset.label(), pad, pal().text, align);
     }
 }
 

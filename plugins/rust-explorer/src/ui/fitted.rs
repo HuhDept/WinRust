@@ -48,7 +48,7 @@ pub(crate) fn toggle() {
 }
 
 pub(crate) fn label() -> &'static str {
-    t!("Столбцы по ширине содержимого", "Size columns to fit", ja: "列のサイズを内容に合わせる", pt: "Dimensionar colunas para caber", zh: "将列调整为合适的大小", cs: "Přizpůsobit šířku sloupců obsahu", es: "Ajustar el tamaño de las columnas", de: "Spaltenbreite an Inhalt anpassen", fr: "Ajuster la taille des colonnes", tr: "Sütunları sığacak şekilde boyutlandır", tw: "將欄位調整為適當大小", ko: "열 크기를 내용에 맞추기", uk: "Стовпці за шириною вмісту", pl: "Dopasuj szerokość kolumn")
+    tr!("rust_explorer.size_columns_to_fit")
 }
 
 /// Name's width when `fits` px fit its names; `keep` leaves a width the user dragged alone.
@@ -72,13 +72,13 @@ pub(crate) unsafe fn measure(list: HWND, dc: HDC, drives: bool, keep: bool) {
     ImageList_GetIconSize(himl as _, &mut iw, &mut ih);
     let around = icon_x() + iw + sc(24);
     let names = ST.with_borrow(|st| {
-        longest(st.rows.iter().filter(|r| !r.hdr).take(2000).map(|r| row_title(&r.name, drives)), NAME.map(|w| sc(w) - around), sc(16), |s| label_width(dc, s))
+        longest(st.rows.iter().filter(|r| !r.hdr).take(2000).map(|r| row_title(&r.name, drives, r.dir)), NAME.map(|w| sc(w) - around), sc(16), |s| label_width(dc, s))
     });
     WIDTH.set(wanted(WIDTH.get(), around + names, keep));
 }
 
 /// `widths` as they fill the list, with Name no wider than it needs to be while the option is on.
-pub(crate) unsafe fn fit(list: HWND, mut widths: [i32; 4]) -> [i32; 4] {
+pub(crate) unsafe fn fit(list: HWND, mut widths: [i32; 5]) -> [i32; 5] {
     if of(list) && WIDTH.get().0 > 0 { widths[0] = widths[0].min(WIDTH.get().0); }
     widths
 }
@@ -94,8 +94,8 @@ pub(crate) unsafe fn rows_right(list: HWND, client_width: i32) -> i32 {
 
 /// Column widths after a drag of the divider right of column `k` to `target` px, in a list with room for `avail`: the other columns
 /// keep their widths. Before that a minimum that grew is met, Name gives the room when there is none left.
-pub(crate) fn resized(mut cur: [i32; 4], mins: [i32; 4], k: usize, target: i32, avail: i32) -> [i32; 4] {
-    for j in 1..4 { cur[j] = cur[j].max(mins[j]); }
+pub(crate) fn resized(mut cur: [i32; 5], mins: [i32; 5], k: usize, target: i32, avail: i32) -> [i32; 5] {
+    for j in 1..5 { cur[j] = cur[j].max(mins[j]); }
     cur[0] = cur[0].min(avail - cur[1..].iter().sum::<i32>());
     let others = cur.iter().sum::<i32>() - cur[k];
     cur[k] = target.min(avail - others).max(mins[k]);
@@ -106,22 +106,22 @@ pub(crate) fn resized(mut cur: [i32; 4], mins: [i32; 4], k: usize, target: i32, 
 mod tests {
     use super::*;
 
-    const MINS: [i32; 4] = [200, 100, 60, 50];
+    const MINS: [i32; 5] = [200, 100, 60, 50, 40];
 
     #[test]
     fn a_drag_moves_one_column_only() {
-        let cur = [400, 120, 80, 60];
-        assert_eq!(resized(cur, MINS, 0, 450, 1000), [450, 120, 80, 60]);
-        assert_eq!(resized(cur, MINS, 0, 90, 1000), [200, 120, 80, 60], "not below the minimum");
-        assert_eq!(resized(cur, MINS, 3, 90, 1000), [400, 120, 80, 90], "the last column has a divider too");
-        assert_eq!(resized(cur, MINS, 1, 900, 700), [400, 160, 80, 60], "the columns never leave the list");
-        assert_eq!(resized(cur, MINS, 2, 80, 660), cur, "a full list");
+        let cur = [400, 120, 80, 60, 80];
+        assert_eq!(resized(cur, MINS, 0, 450, 1000), [450, 120, 80, 60, 80]);
+        assert_eq!(resized(cur, MINS, 0, 90, 1000), [200, 120, 80, 60, 80], "not below the minimum");
+        assert_eq!(resized(cur, MINS, 4, 90, 1000), [400, 120, 80, 60, 90], "the last column has a divider too");
+        assert_eq!(resized(cur, MINS, 1, 900, 780), [400, 160, 80, 60, 80], "the columns never leave the list");
+        assert_eq!(resized(cur, MINS, 2, 80, 740), cur, "a full list");
     }
 
     #[test]
     fn a_minimum_that_grew_is_met() {
-        assert_eq!(resized([400, 120, 80, 40], MINS, 0, 400, 1000), [400, 120, 80, 50]);
-        assert_eq!(resized([400, 120, 80, 40], MINS, 2, 80, 640), [390, 120, 80, 50], "no room left: Name gives it");
+        assert_eq!(resized([400, 120, 80, 40, 80], MINS, 0, 400, 1000), [400, 120, 80, 50, 80]);
+        assert_eq!(resized([400, 120, 80, 40, 80], MINS, 2, 80, 720), [390, 120, 80, 50, 80], "no room left: Name gives it");
     }
 
     #[test]

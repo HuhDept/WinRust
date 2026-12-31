@@ -106,15 +106,7 @@ pub(crate) unsafe fn point_on_row(h: HWND, cr: RECT, pt: POINT) -> bool {
 
 /// True when the client point is on a thumbnail grid item card; the gaps between the cards are margins.
 pub(crate) unsafe fn point_on_grid(h: HWND, cr: RECT, pt: POINT) -> bool {
-    if pt.x < 0 || pt.y < 0 || pt.x >= cr.right || pt.y >= cr.bottom { return false; }
-    let mut ht: LVHITTESTINFO = std::mem::zeroed();
-    ht.pt = pt;
-    let i = SendMessageW(h, LVM_HITTEST, 0, &mut ht as *mut _ as isize);
-    let Some(i) = usize::try_from(i).ok() else { return false };
-    let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
-    if SendMessageW(h, LVM_GETITEMRECT, i, &mut r as *mut _ as isize) == 0 { return false; }
-    let card = grid_card_rect(r);
-    pt.x >= card.left && pt.x < card.right && pt.y >= card.top && pt.y < card.bottom
+    grid_item_at(h, cr, pt).is_some()
 }
 
 pub(crate) fn marquee_rect_for(h: HWND) -> Option<RECT> {
@@ -205,7 +197,7 @@ pub(crate) unsafe fn move_margin_drag(h: HWND, pt: POINT) {
                 if cell.right < new_r.left - slack || cell.left > new_r.right + slack || cell.bottom < new_r.top - slack || cell.top > new_r.bottom + slack { continue; }
                 let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
                 if SendMessageW(h, LVM_GETITEMRECT, i, &mut r as *mut _ as isize) == 0 { continue; }
-                let card = grid_card_rect(r);
+                let card = grid_item_rect(h, r);
                 wanted[i] = card.right > new_r.left && card.left < new_r.right && card.bottom > new_r.top && card.top < new_r.bottom;
             }
         }

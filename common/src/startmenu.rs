@@ -1,11 +1,23 @@
-//! Per-user Start menu appearance preferences shared by topbar and rust-settings.
+//! Per-user Start menu preferences shared by topbar and rust-settings.
 //!
 //! The old grid switch lived only in `%APPDATA%\topbar-start-grid.txt` and was read once by topbar. The typed file here
 //! is the new source of truth; when it is absent its layout is migrated from that legacy value. `broadcast()` tells a
 //! running topbar to reload immediately, while a modified-time check on the reader side is the fallback.
 
+use crate::tr;
 use std::path::PathBuf;
 use std::sync::OnceLock;
+
+/// Stored with the bar's other keyboard options, independently of the layout file.
+pub const IGNORE_DOUBLE_WIN_FILE: &str = "topbar-ignore-double-win.txt";
+
+pub fn ignore_double_win_label() -> &'static str {
+    tr!("common_lib.ignore_double_taps_of_the_windows_key")
+}
+
+pub fn ignore_double_win_hint() -> &'static str {
+    tr!("common_lib.a_single_tap_opens_start_after_300_ms")
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StartLayout {
@@ -76,11 +88,11 @@ pub fn load() -> StartPrefs {
 pub fn save(prefs: StartPrefs) -> bool {
     let Some(p) = path() else { return false };
     let Some(dir) = p.parent() else { return false };
-    if std::fs::create_dir_all(dir).is_err() { return false; }
+    if crate::user_fs::create_dir_all(dir).is_err() { return false; }
     let tmp = dir.join(format!("start-menu.tmp-{}", std::process::id()));
-    if std::fs::write(&tmp, encode(prefs)).is_err() { return false; }
-    if std::fs::rename(&tmp, &p).is_err() {
-        let _ = std::fs::remove_file(&tmp);
+    if crate::user_fs::write(&tmp, encode(prefs)).is_err() { return false; }
+    if crate::user_fs::rename(&tmp, &p).is_err() {
+        let _ = crate::user_fs::remove_file(&tmp);
         return false;
     }
     true

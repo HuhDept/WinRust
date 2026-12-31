@@ -2,6 +2,24 @@
 
 use super::*;
 
+/// True when a `WH_KEYBOARD_LL` event was injected by `topbar` itself (`SendInput` / `keybd_event`).
+/// External injected keys (e.g. Sunshine / Apollo at same or lower IL, macros, Precision Touchpad) return `false` (#3816).
+pub(super) fn is_own_injected(flags: u32, extra_info: usize) -> bool {
+    flags & LLKHF_INJECTED != 0 && matches!(extra_info, SYNTH_TAG | PROBE_TAG)
+}
+
+/// True when a `WH_KEYBOARD_LL` event was injected by an external process (e.g. Sunshine / Apollo, same or lower IL).
+pub(super) fn is_external_injected(flags: u32, extra_info: usize) -> bool {
+    flags & LLKHF_INJECTED != 0 && !is_own_injected(flags, extra_info)
+}
+
+/// True when `kb_hook` should run its Win-key, Alt+Tab, and capture/record tracking pipeline:
+/// physical keys and external injected keys (Sunshine / Apollo), never `topbar`'s own synthetic input (#3816).
+/// Elevated launchers and other non-capture shortcuts remain gated to physical input in `hook.rs` / `hook_shortcuts.rs`.
+pub(super) fn should_handle_hook_event(flags: u32, extra_info: usize) -> bool {
+    !is_own_injected(flags, extra_info)
+}
+
 /// The modifiers Windows holds around the F22 it injects for a three-finger tap set to "Search": exactly Win+Ctrl+Shift.
 pub(super) fn touchpad_search_tap(mods: u32) -> bool {
     mods == sc::MOD_WIN | sc::MOD_CONTROL | sc::MOD_SHIFT
@@ -20,9 +38,8 @@ pub(super) fn match_touchpad_gesture(
     mods: u32,
     remote_fg: bool,
     explorer_up: bool,
-    own_probe: bool,
 ) -> Option<TouchpadGesture> {
-    if remote_fg || own_probe {
+    if remote_fg {
         return None;
     }
     if vk == VK_F22 as u32 && touchpad_search_tap(mods) {
@@ -132,6 +149,36 @@ pub(super) fn match_window_mgmt_hook(table: &i18n::shortcuts::Table, cur: u32, v
     None
 }
 
+/// Default Win+Q closes the foreground window, but yields to any other global action the user explicitly bound
+/// to that chord (e.g. `search.win_s = Win+Q`): the launcher skips Win global hotkeys while the bar runs, so
+/// shadowing it here would silently retarget the user's configured search. An explicit close remap wins on its chord.
+pub(super) fn matches_close_foreground(table: &sc::Table, cur: u32, vk: u32) -> bool {
+    let configured = table[Action::BarCloseWindow as usize];
+    configured.matches(cur, vk)
+        && (configured != Action::BarCloseWindow.default()
+            || !sc::ALL.iter().any(|&a| a != Action::BarCloseWindow && a.global()
+                && table[a as usize] != a.default() && table[a as usize].matches(cur, vk)))
+}
+
+/// `TaskmgrToggle` (default Ctrl+Alt+T) or the system `Ctrl+Shift+Esc` chord while `rtaskmgr-win32` is installed.
+/// Default `TaskmgrToggle` yields to any other global action explicitly bound to the same chord, and `Ctrl+Shift+Esc`
+/// yields to any global action bound to it (mirroring `ctrl_esc_start`).
+pub(super) fn matches_taskmgr_hook(table: &sc::Table, cur: u32, vk: u32, installed: bool) -> bool {
+    if !installed {
+        return false;
+    }
+    let configured = table[Action::TaskmgrToggle as usize];
+    if configured.matches(cur, vk) {
+        return configured != Action::TaskmgrToggle.default()
+            || !sc::ALL.iter().any(|&a| {
+                a != Action::TaskmgrToggle && a.global() && table[a as usize] != a.default() && table[a as usize].matches(cur, vk)
+            });
+    }
+    cur == sc::MOD_CONTROL | sc::MOD_SHIFT
+        && vk == VK_ESCAPE as u32
+        && !sc::ALL.iter().any(|&a| a.global() && table[a as usize].matches(cur, vk))
+}
+
 pub(super) fn matches_win_q_fallback(table: &i18n::shortcuts::Table, cur: u32, vk: u32) -> bool {
     use i18n::shortcuts::{self as sc, Action};
     vk == 0x51
@@ -140,9 +187,17 @@ pub(super) fn matches_win_q_fallback(table: &i18n::shortcuts::Table, cur: u32, v
         && !sc::ALL.iter().any(|&a| a.global() && table[a as usize].matches(sc::MOD_WIN, 0x51))
 }
 
-/// The app button (`WIN_NUM`'s wParam) that Win and a digit alone stand for; None leaves the key to other programs.
-pub(super) fn win_digit(mods: u32, vk: u32, disabled: bool) -> Option<usize> {
-    (!disabled && mods == sc::MOD_WIN && (0x31..=0x39).contains(&vk)).then(|| vk as usize - 0x31)
+/// The app button and whether to launch a new instance. Zero is the tenth button, as in Windows.
+pub(super) fn win_digit(mods: u32, vk: u32, disabled: bool, table: impl FnOnce() -> sc::Table) -> Option<(usize, bool)> {
+    if disabled || (mods != sc::MOD_WIN && mods != (sc::MOD_WIN | sc::MOD_SHIFT)) { return None; }
+    let n = match vk { 0x31..=0x39 => vk as usize - 0x31, 0x30 => 9, _ => return None };
+    let new_instance = mods & sc::MOD_SHIFT != 0;
+    // The new bindings must not steal a chord the user already configured for another global action.
+    if new_instance || n == 9 {
+        let table = table();
+        if sc::ALL.iter().any(|&a| a.global() && table[a as usize].matches(mods, vk)) { return None; }
+    }
+    Some((n, new_instance))
 }
 
 /// The volume step (`VOLKEY`'s wParam) of a key the bar takes for itself without Explorer; None leaves the key to other programs.
@@ -193,7 +248,18 @@ pub(super) fn held_after(held: u32, vk: u32, down: bool) -> u32 {
 
 /// The Alt keys Windows still holds down although their release already went by.
 pub(super) fn stuck_alt(seen: u8, system: u8) -> u8 {
-    system & !seen
+    let mut stuck = system & !seen;
+    if seen != 0 { stuck &= !4; }
+    stuck
+}
+
+/// System Alt state as recovery bits: LAlt (1), RAlt (2), and generic `VK_MENU` (4) when neither L/R key reports
+/// down. Windows keeps the generic `VK_MENU` state set by injected Alt-down apart from L/R; an L/R release or
+/// L/R-only recovery never clears it, so a game that exits fullscreen mid-injection leaves every key Alt+key (#4387).
+/// Windows can set generic `VK_MENU` just before L/R for a real press, so bit 4 is only reported when L/R are up.
+pub(super) fn alt_system_bits(lmenu_down: bool, rmenu_down: bool, generic_down: bool) -> u8 {
+    let lr = lmenu_down as u8 | (rmenu_down as u8) << 1;
+    lr | ((generic_down && lr == 0) as u8) << 2
 }
 
 /// Tracks LAlt (1) and RAlt (2) from events the hook sees.
@@ -209,16 +275,32 @@ pub(super) fn win_recovery_mask(seen: u8, system: u8, remote_fg: bool) -> u8 {
 }
 
 /// Stuck Alt keys to release on a non-Alt key-down, skipping AltGr (`Ctrl+RAlt`), remote desktop, and active Alt+Tab.
+/// Generic `VK_MENU` (4) is also masked under Ctrl: Windows may set it just before RAlt for a real AltGr chord.
 pub(super) fn alt_recovery_mask(seen: u8, system: u8, ctrl_down: bool, remote_fg: bool, switching: bool) -> u8 {
     if remote_fg || switching { return 0; }
     let stuck = stuck_alt(seen, system);
-    if ctrl_down { stuck & !2 } else { stuck }
+    if ctrl_down { stuck & !(2 | 4) } else { stuck }
+}
+
+/// `(vk, extended)` releases for the bits `alt_recovery_mask` returns: LAlt (1), RAlt (2), generic Alt (4).
+pub(super) fn alt_release_targets(stuck: u8) -> impl Iterator<Item = (u16, bool)> {
+    [(1, VK_LMENU, false), (2, VK_RMENU, true), (4, VK_MENU, false)]
+        .into_iter()
+        .filter_map(move |(bit, vk, ext)| (stuck & bit != 0).then_some((vk, ext)))
+}
+
+/// The lock keys: the system toggles them on the press itself, so a key the hook eats never reaches the
+/// toggle (no Caps/Num/Scroll Lock state, LED included, #2936). The generic swallow paths must let them
+/// through; an explicit configured shortcut on one still goes through `handle_shortcuts`.
+pub(super) fn is_lock_key(vk: u32) -> bool {
+    matches!(vk as u16, VK_CAPITAL | VK_NUMLOCK | VK_SCROLL)
 }
 
 /// Only swallow a key-down during stuck-modifier recovery when a synthetic release was actually queued and the key
-/// itself is not another modifier (eating a modifier desyncs its own tracked state; eating when blocked freezes input).
-pub(super) fn should_swallow_on_recovery(queued: bool, is_modifier: bool) -> bool {
-    queued && !is_modifier
+/// itself is neither a modifier nor a lock key (eating a modifier desyncs its own tracked state, eating a lock
+/// key loses the toggle; eating when blocked freezes input).
+pub(super) fn should_swallow_on_recovery(queued: bool, vk: u32) -> bool {
+    queued && !sc::is_modifier_vk(vk) && !is_lock_key(vk)
 }
 
 /// Swallow a fresh `Win` down when `SendInput` is blocked and Explorer is running (so stock Start cannot be
@@ -228,10 +310,42 @@ pub(super) fn should_swallow_win_down(blocked: bool, sys_down: bool, explorer_up
     explorer_up && blocked && !sys_down
 }
 
-/// Whether a lone `Win` release opens our Start menu: when `[0xE8, Win-up]` was queued to suppress Explorer's Start,
-/// or whenever Explorer is absent (no stock Start can double-open even if `SendInput` is blocked, #3941).
-pub(super) fn should_open_start_on_win_up(queued: bool, explorer_up: bool) -> bool {
-    queued || !explorer_up
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum WinUpAction {
+    /// Leave the real release to the OS, fullscreen game, or remote desktop without opening WinRust Start.
+    Pass,
+    /// Open WinRust Start and let the real release pass (Explorer is absent, so stock Start cannot open).
+    OpenAndPass,
+    /// Open WinRust Start and swallow the real release so Windows' native Start menu cannot open.
+    OpenAndSwallow,
+}
+
+/// Decides how a lone `Win` release is handled:
+/// - over a remote desktop (`remote_fg`), pass through cleanly;
+/// - if `WM_KEYDOWN` was swallowed by `topbar` or `kb-synth` queued `[0xE8, Win-up]`, swallow `WM_KEYUP` and open our Start;
+/// - without Explorer (`!explorer_up`), open our Start and pass the real release (no stock Start can double-open, #3941);
+/// - with Explorer running and `SendInput` blocked (`!queued`), keep the fullscreen game exception (`fullscreen` -> `Pass`),
+///   otherwise swallow the orphan `WM_KEYUP` and open our Start so an elevated foreground window cannot trigger stock Start.
+pub(super) fn lone_win_up_action(
+    swallowed_down: bool,
+    queued: bool,
+    explorer_up: bool,
+    fullscreen: bool,
+    remote_fg: bool,
+) -> WinUpAction {
+    if remote_fg {
+        return WinUpAction::Pass;
+    }
+    if swallowed_down || queued {
+        return WinUpAction::OpenAndSwallow;
+    }
+    if !explorer_up {
+        return WinUpAction::OpenAndPass;
+    }
+    if fullscreen {
+        return WinUpAction::Pass;
+    }
+    WinUpAction::OpenAndSwallow
 }
 
 /// Synthetic mask events that mark `Win` as used by a chord (`0xE8` key-down used by Windows/WinRust, or `0xFF`
@@ -259,6 +373,16 @@ pub(super) fn uipi_blocks_send_input(my_il: u32, my_uiaccess: bool, fg_il: u32, 
 }
 
 #[test]
+fn lock_keys_are_the_three_toggles_only() {
+    for vk in [VK_CAPITAL, VK_NUMLOCK, VK_SCROLL] {
+        assert!(is_lock_key(vk as u32), "vk {vk:#x}");
+    }
+    for vk in [b'A' as u16, VK_F1, VK_LWIN, VK_CAPITAL + 1, VK_SCROLL + 1] {
+        assert!(!is_lock_key(vk as u32), "vk {vk:#x}");
+    }
+}
+
+#[test]
 fn a_held_win_shortcut_acts_once_per_press() {
     const WIN: u32 = VK_LWIN as u32;
     let presses = |keys: &[(u32, bool)]| {
@@ -274,4 +398,30 @@ fn a_held_win_shortcut_acts_once_per_press() {
     assert_eq!(presses(&[win, one, two, two]), 2, "another key");
     // UAC or the lock screen took the releases: the next Win press starts over
     assert_eq!(presses(&[win, one, win, one]), 2, "a lost release");
+}
+
+#[test]
+fn lone_win_up_suppresses_native_start_when_sendinput_blocked_and_keeps_fullscreen_remote_exceptions() {
+    // SENDINPUT_BLOCKED (queued == false) after swallowed key-down: swallow key-up and open WinRust Start (never native).
+    assert_eq!(lone_win_up_action(true, false, true, false, false), WinUpAction::OpenAndSwallow);
+    assert_eq!(lone_win_up_action(true, false, true, true, false), WinUpAction::OpenAndSwallow);
+    assert_eq!(lone_win_up_action(true, false, false, false, false), WinUpAction::OpenAndSwallow);
+
+    // SENDINPUT_BLOCKED on normal desktop with Explorer up (e.g. elevated foreground dialog): do not leak orphan key-up.
+    assert_eq!(lone_win_up_action(false, false, true, false, false), WinUpAction::OpenAndSwallow);
+
+    // Explorer up with fullscreen game (QUNS_BUSY / fullscreen) or remote desktop: pass cleanly to OS/game/remote.
+    assert_eq!(lone_win_up_action(false, false, true, true, false), WinUpAction::Pass);
+    assert_eq!(lone_win_up_action(false, false, true, false, true), WinUpAction::Pass);
+    assert_eq!(lone_win_up_action(false, true, true, false, true), WinUpAction::Pass);
+    assert_eq!(lone_win_up_action(true, false, true, false, true), WinUpAction::Pass);
+
+    // Normal unblocked kb-synth queues [0xE8, Win-up] -> swallow real release and open WinRust Start.
+    assert_eq!(lone_win_up_action(false, true, true, false, false), WinUpAction::OpenAndSwallow);
+    assert_eq!(lone_win_up_action(false, true, true, true, false), WinUpAction::OpenAndSwallow);
+    assert_eq!(lone_win_up_action(false, true, false, false, false), WinUpAction::OpenAndSwallow);
+
+    // Without Explorer and SendInput blocked: no stock Start exists, so open WinRust Start and pass real release (#3941).
+    assert_eq!(lone_win_up_action(false, false, false, false, false), WinUpAction::OpenAndPass);
+    assert_eq!(lone_win_up_action(false, false, false, true, false), WinUpAction::OpenAndPass);
 }

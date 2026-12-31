@@ -76,7 +76,7 @@ pub(crate) fn reload_stick() { STICK.store(0xFF, Relaxed); }
 
 pub(crate) fn set_stick(on: bool) {
     STICK.store(on as u8, Relaxed);
-    let _ = std::fs::write(stick_file(), if on { "1" } else { "0" });
+    let _ = winrust_common::user_fs::write(stick_file(), if on { "1" } else { "0" });
 }
 
 /// The window's visible frame (without the invisible resize borders Windows 10/11 add around it).
@@ -123,9 +123,19 @@ pub(super) unsafe fn magnet_window(w: HWND, r: RECT) {
     }
 }
 
-/// Win+1..9: opens the n-th app button's pin, or brings its window up (a second press on the only window minimizes it,
-/// with several windows each press moves on to the next one).
-pub(super) unsafe fn win_num(n: usize) {
+/// The same target used by Shift-click, including a pin's arguments and unpinned app groups.
+fn numbered_instance(n: usize) -> Option<DragButton> {
+    if n >= 10 { return None; }
+    buttons::button_key((n + 1) as i32)
+}
+
+/// Win+1..9,0 switches to an app button (or opens an idle pin), with Shift requesting a new instance.
+pub(super) unsafe fn win_num(n: usize, new_instance: bool) {
+    if n >= 10 { return; }
+    if new_instance {
+        if let Some(button) = numbered_instance(n) { launch_instance(button); }
+        return;
+    }
     let Some((wins, pin)) = BTNS.with_borrow(|b| b.get(n + 1).map(|b| (b.wins.clone(), b.pin))) else { return };
     if wins.is_empty() {
         if let Some(l) = pin.and_then(|p| PINS.with_borrow(|p2| p2.get(p).map(|x| x.lnk.clone()))) {
@@ -140,6 +150,25 @@ pub(super) unsafe fn win_num(n: usize) {
     } else {
         bring(w);
     }
+}
+
+#[test]
+fn numbered_new_instance_uses_the_same_target_as_shift_click() {
+    let btn = |pin, wins| Btn { pin, wins, icon: null_mut(), mon: 0, title: String::new() };
+    PINS.set(vec![Pin { lnk: wide("fixture.lnk"), target: String::new(), args: String::new(),
+        aumid: String::new(), icon: null_mut(), file_manager: false }]);
+    let mut entries = vec![btn(None, vec![99usize as HWND]), btn(Some(0), vec![1usize as HWND, 2usize as HWND])];
+    entries.extend((2..=10).map(|n| btn(None, vec![n as HWND])));
+    BTNS.set(entries);
+    assert!(matches!(numbered_instance(0), Some(DragButton::Pin(p)) if p == wide("fixture.lnk")));
+    assert!(matches!(numbered_instance(9), Some(DragButton::Window(10))));
+    assert!(numbered_instance(10).is_none());
+    assert!(numbered_instance(usize::MAX).is_none());
+    BTNS.with_borrow_mut(|b| { b[1].wins.clear(); b.truncate(2); });
+    assert!(matches!(numbered_instance(0), Some(DragButton::Pin(_))), "idle pin");
+    assert!(numbered_instance(1).is_none(), "absent button");
+    BTNS.set(Vec::new());
+    PINS.set(Vec::new());
 }
 
 thread_local! {

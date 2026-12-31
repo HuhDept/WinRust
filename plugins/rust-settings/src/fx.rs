@@ -110,7 +110,11 @@ impl Fx {
         if std::mem::take(&mut self.jump) {
             self.scroll = target as f32;
         }
-        self.scroll = self.step(self.scroll, target as f32, 14.0);
+        // Once both positions round to the same physical pixel the remaining
+        // exponential tail cannot change the image. Preserve other active effects.
+        let next = if self.still { target as f32 } else { approach(self.scroll, target as f32, self.dt, 14.0) };
+        self.scroll = if next.round() as i32 == target { target as f32 } else { next };
+        self.moving |= self.scroll != target as f32;
         self.scroll.round() as i32
     }
     /// The rows follow a dragged scrollbar thumb at once instead of gliding after it.
@@ -177,6 +181,25 @@ mod tests {
     fn painting_never_waits_for_the_compositor() {
         assert!(!include_str!("draw/paint.rs").contains("DwmFlush"));
         assert!(!include_str!("draw/mod.rs").contains("DwmFlush"));
+    }
+
+    #[test]
+    fn scroll_stops_at_first_matching_pixel_at_any_refresh_rate() {
+        for hz in [60, 120, 144, 165, 240, 360] {
+            let mut fx = Fx { dt: 1.0 / hz as f32, ..Fx::default() };
+            for target in [150, 0, 1, 0] {
+                for _ in 0..hz {
+                    fx.moving = false;
+                    if fx.scroll(target) == target { break; }
+                    assert!(fx.moving());
+                }
+                assert_eq!(fx.scroll, target as f32);
+                assert!(!fx.moving());
+                fx.moving = true;
+                fx.scroll(target);
+                assert!(fx.moving());
+            }
+        }
     }
 
     #[test]

@@ -23,7 +23,7 @@ mod tray;
 mod view;
 mod window;
 
-use app::{App, FRAME, TICK, TICK_MS, WATCH, WATCH_MS};
+use app::{App, FRAME, TICK, TICK_MS, WATCH};
 use menu::Picked;
 use settings::Click;
 use std::cell::RefCell;
@@ -105,7 +105,6 @@ fn main() {
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: GetModuleHandleW(null()), hCursor: LoadCursorW(null_mut(), IDC_ARROW), lpszClassName: view::CLASS, ..std::mem::zeroed() });
         let first = App::new(set);
         SetTimer(first.hwnd(), TICK, TICK_MS, None);
-        SetTimer(first.hwnd(), WATCH, WATCH_MS, None);
         APP.set(Some(first));
         let mut m = MSG::default();
         while winrust_common::msg::next(&mut m) { DispatchMessageW(&m); }

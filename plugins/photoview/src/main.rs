@@ -34,7 +34,7 @@ use windows_sys::Win32::{
 };
 
 pub const EXTS: [&str; 11] = winrust_common::assoc::PV_EXTS;
-pub(crate) const WM_IMG: u32 = WM_APP + 1; // lparam = Box<(u32, Result<(Img, bool), String>)>
+pub(crate) const WM_IMG: u32 = WM_APP + 1; // lparam = Box<ahead::Loaded>
 pub(crate) const WM_SCALED: u32 = WM_APP + 2; // lparam = Box<(u32, cache::ScaleKey, Vec<u8>)>
 pub(crate) const TIMER_HQ: usize = 1;
 pub(crate) const HQ_DELAY_MS: u32 = 80;
@@ -51,6 +51,7 @@ pub(crate) struct App {
     pub(crate) files: Vec<PathBuf>,
     pub(crate) idx: usize,
     pub(crate) img: Option<Arc<decode::Img>>,
+    pub(crate) shown_stamp: Option<ahead::Stamp>,
     pub(crate) anim_pbgra: Option<Arc<decode::Img>>, // unrotated premultiplied frame of a translucent animation, for printing
     pub(crate) has_alpha: bool, // current picture had translucent pixels composited over BG
     pub(crate) note: String,
@@ -78,11 +79,18 @@ pub(crate) fn is_pic(p: &Path) -> bool {
 }
 
 pub(crate) fn open(hwnd: HWND, path: &Path) {
+    open_with_order(hwnd, path, None);
+}
+
+fn open_with_order(hwnd: HWND, path: &Path, order: Option<&[String]>) {
     // a bare name from a command line: it has no folder to list, and the Recycle Bin takes full paths only
     let path = &std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let folder = path.is_dir(); // dropped, or given on the command line: its first picture is shown
     let Some(dir) = (if folder { Some(path.as_path()) } else { path.parent() }) else { return };
     let mut files = album::pictures(dir);
+    if !folder && let Some(ordered) = order.and_then(|names| album::ordered(&files, names, path.as_os_str())) {
+        files = ordered;
+    }
     let idx = album::index_of(&files, path.as_os_str()).unwrap_or_else(|| {
         if !folder {
             files.insert(0, path.to_path_buf());
@@ -105,6 +113,7 @@ pub(crate) fn load(hwnd: HWND) {
         a.small.clear();
         a.immediate_hq = true;
         a.note = "...".into();
+        a.shown_stamp = None;
         a.files.get(a.idx).is_some()
     });
     GEN.fetch_add(1, Relaxed); // also drops a decode still running for a picture that is gone
@@ -130,8 +139,10 @@ pub(crate) fn start_decode(hwnd: HWND) {
     let (h, ahead) = (hwnd as isize, ahead::take(&path));
     std::thread::spawn(move || {
         decode::com_init();
-        let r = ahead::picture(ahead, &path).map_or_else(|| decode::decode_with_alpha(&path.to_string_lossy(), BG, decode::MAX_PIXELS).map_err(|e| e.message()), Ok);
-        unsafe { PostMessageW(h as HWND, WM_IMG, 0, Box::into_raw(Box::new((g, r))) as isize) };
+        let (stamp, cached) = ahead::picture(ahead, &path);
+        let r = cached.map_or_else(|| decode::decode_with_alpha(&path.to_string_lossy(), BG, decode::MAX_PIXELS).map_err(|e| e.message()), Ok);
+        let loaded: ahead::Loaded = (g, stamp, r);
+        unsafe { PostMessageW(h as HWND, WM_IMG, 0, Box::into_raw(Box::new(loaded)) as isize) };
         anim::play(h, g, &path, BG);
     });
 }
@@ -204,9 +215,9 @@ pub(crate) fn title(hwnd: HWND) {
                 let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 let size = img.as_ref().map_or(String::new(), |i| format!("  {}x{}", i.w, i.h));
                 let zoom = view(a, rc.right as f64, rc.bottom as f64).map_or(String::new(), |(z, _, _)| format!("  {} %", (z * 100.0).round()));
-                format!("{name}  ({}/{}){size}{zoom}  - {}", a.idx + 1, a.files.len(), winrust_common::t!("Просмотр фото", "Photo viewer", ar: "عارض الصور", ja: "フォト ビューアー", pt: "Visualizador de fotos", zh: "图片查看器", es: "Visor de fotos", de: "Fotoanzeige", fr: "Visionneuse de photos", tr: "Fotoğraf görüntüleyici", tw: "相片檢視器", uk: "Перегляд фото", pl: "Przeglądarka zdjęć"))
+                format!("{name}  ({}/{}){size}{zoom}  - {}", a.idx + 1, a.files.len(), winrust_common::tr!("photoview.title"))
             }
-            _ => winrust_common::t!("Просмотр фото", "Photo viewer", ar: "عارض الصور", ja: "フォト ビューアー", pt: "Visualizador de fotos", zh: "图片查看器", es: "Visor de fotos", de: "Fotoanzeige", fr: "Visionneuse de photos", tr: "Fotoğraf görüntüleyici", tw: "相片檢視器", uk: "Перегляд фото", pl: "Przeglądarka zdjęć").into(),
+            _ => winrust_common::tr!("photoview.title").into(),
         };
         if t == a.last_title {
             None
@@ -229,13 +240,17 @@ fn main() {
         let wc = WNDCLASSW { style: CS_DBLCLKS, lpfnWndProc: Some(wndproc::proc), cbClsExtra: 0, cbWndExtra: 0, hInstance: inst, hIcon: null_mut(), hCursor: LoadCursorW(null_mut(), IDC_ARROW), hbrBackground: null_mut(), lpszMenuName: null(), lpszClassName: class.as_ptr() };
         RegisterClassW(&wc);
         let p = winrust_common::place::centered(1280, 800);
-        let hwnd = CreateWindowExW(0, class.as_ptr(), wide(winrust_common::t!("Просмотр фото", "Photo viewer", ar: "عارض الصور", ja: "フォト ビューアー", pt: "Visualizador de fotos", zh: "图片查看器", es: "Visor de fotos", de: "Fotoanzeige", fr: "Visionneuse de photos", tr: "Fotoğraf görüntüleyici", tw: "相片檢視器", uk: "Перегляд фото", pl: "Przeglądarka zdjęć")).as_ptr(), WS_OVERLAPPEDWINDOW, p.x, p.y, p.w, p.h, null_mut(), null_mut(), inst, null());
+        let hwnd = CreateWindowExW(0, class.as_ptr(), wide(winrust_common::tr!("photoview.title")).as_ptr(), WS_OVERLAPPEDWINDOW, p.x, p.y, p.w, p.h, null_mut(), null_mut(), inst, null());
         if hwnd.is_null() { return; }
         winrust_common::icons::apply(hwnd, 1);
         frame::apply(hwnd);
         ShowWindow(hwnd, winrust_common::window_memory::restore(hwnd, "photoview"));
-        if let Some(p) = std::env::args_os().nth(1) {
-            open(hwnd, Path::new(&p));
+        let mut args = std::env::args_os().skip(1);
+        if let Some(p) = args.next() {
+            let order = if args.next().is_some_and(|arg| arg == winrust_common::photo_order::FLAG) {
+                winrust_common::photo_order::read(std::io::stdin().lock())
+            } else { None };
+            open_with_order(hwnd, Path::new(&p), order.as_deref());
         }
         let mut m: MSG = std::mem::zeroed();
         while winrust_common::msg::next(&mut m) {

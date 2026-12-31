@@ -35,10 +35,10 @@ pub enum DnsError { InvalidAddress, MixedFamily, Duplicate, TooMany }
 impl DnsError {
     pub fn message(self) -> &'static str {
         match self {
-            DnsError::InvalidAddress => t!("Укажите корректные адреса IPv4 или IPv6", "Enter valid IPv4 or IPv6 addresses", ar: "أدخل عناوين IPv4 أو IPv6 صالحة", ja: "有効な IPv4 または IPv6 アドレスを入力してください", pt: "Digite endereços IPv4 ou IPv6 válidos", zh: "请输入有效的 IPv4 或 IPv6 地址", cs: "Zadejte platné adresy IPv4 nebo IPv6", es: "Escribe direcciones IPv4 o IPv6 válidas", de: "Gültige IPv4- oder IPv6-Adressen eingeben", fr: "Saisissez des adresses IPv4 ou IPv6 valides", tr: "Geçerli IPv4 veya IPv6 adresleri girin", tw: "請輸入有效的 IPv4 或 IPv6 位址", ko: "올바른 IPv4 또는 IPv6 주소를 입력하세요", uk: "Вкажіть коректні адреси IPv4 або IPv6", pl: "Podaj prawidłowe adresy IPv4 lub IPv6"),
-            DnsError::MixedFamily => t!("Основной и запасной DNS должны быть одной версии IP", "Primary and secondary DNS must use the same IP version", ar: "يجب أن يستخدم DNS الأساسي والثانوي نفس إصدار IP", ja: "優先と代替 DNS は同じ IP バージョンにしてください", pt: "O DNS primário e secundário devem usar a mesma versão de IP", zh: "首选和备用 DNS 必须使用相同的 IP 版本", cs: "Primární a sekundární DNS musí používat stejnou verzi IP", es: "El DNS primario y secundario deben usar la misma versión de IP", de: "Primärer und sekundärer DNS müssen dieselbe IP-Version nutzen", fr: "Les DNS primaire et secondaire doivent utiliser la même version IP", tr: "Birincil ve ikincil DNS aynı IP sürümünü kullanmalıdır", tw: "主要與次要 DNS 必須使用相同的 IP 版本", ko: "기본 및 보조 DNS는 같은 IP 버전을 사용해야 합니다", uk: "Основний і запасний DNS мають використовувати одну версію IP", pl: "Podstawowy i zapasowy DNS muszą używać tej samej wersji IP"),
-            DnsError::Duplicate => t!("Основной и запасной DNS не должны совпадать", "Primary and secondary DNS must be different", ar: "يجب أن يختلف DNS الأساسي عن الثانوي", ja: "優先と代替 DNS は異なるアドレスにしてください", pt: "O DNS primário e secundário devem ser diferentes", zh: "首选和备用 DNS 不能相同", cs: "Primární a sekundární DNS se musí lišit", es: "El DNS primario y secundario deben ser distintos", de: "Primärer und sekundärer DNS müssen unterschiedlich sein", fr: "Les DNS primaire et secondaire doivent être différents", tr: "Birincil ve ikincil DNS farklı olmalıdır", tw: "主要與次要 DNS 不得相同", ko: "기본 및 보조 DNS는 서로 달라야 합니다", uk: "Основний і запасний DNS не повинні збігатися", pl: "Podstawowy i zapasowy DNS muszą się różnić"),
-            DnsError::TooMany => t!("Укажите один или два адреса DNS", "Enter one or two DNS addresses", ar: "أدخل عنوان DNS واحدًا أو عنوانين", ja: "DNS アドレスは 1 つまたは 2 つ入力してください", pt: "Digite um ou dois endereços DNS", zh: "请输入一个或两个 DNS 地址", cs: "Zadejte jednu nebo dvě adresy DNS", es: "Escribe una o dos direcciones DNS", de: "Eine oder zwei DNS-Adressen eingeben", fr: "Saisissez une ou deux adresses DNS", tr: "Bir veya iki DNS adresi girin", tw: "請輸入一個或兩個 DNS 位址", ko: "DNS 주소를 1개 또는 2개 입력하세요", uk: "Вкажіть одну або дві адреси DNS", pl: "Podaj jeden lub dwa adresy DNS"),
+            DnsError::InvalidAddress => tr!("rust_settings.enter_valid_ipv4_or_ipv6_addresses"),
+            DnsError::MixedFamily => tr!("rust_settings.primary_and_secondary_dns_must_use_the_s"),
+            DnsError::Duplicate => tr!("rust_settings.primary_and_secondary_dns_must_be_differ"),
+            DnsError::TooMany => tr!("rust_settings.enter_one_or_two_dns_addresses"),
         }
     }
 }
@@ -223,33 +223,34 @@ pub fn active_adapter<'a>(adapters: &'a [Adapter], selected_guid: Option<&str>) 
         .or_else(|| adapters.first())
 }
 
-/// Formats the current DNS addresses of `adapter` to pre-fill the Custom DNS prompt.
+/// The prompt edits one IP family at a time, even when the adapter lists both.
+pub(super) fn dns_pair(mut servers: impl Iterator<Item = IpAddr>) -> Vec<IpAddr> {
+    let Some(first) = servers.next() else { return Vec::new() };
+    let second = servers.find(|ip| ip.is_ipv4() == first.is_ipv4() && *ip != first);
+    std::iter::once(first).chain(second).collect()
+}
+
 pub fn format_dns_input(adapter: &Adapter) -> String {
-    if !adapter.static_dns.is_empty() {
-        return adapter.static_dns.iter().take(2).map(ToString::to_string).collect::<Vec<_>>().join(", ");
-    }
-    if adapter.up {
-        return adapter
-            .dns
-            .iter()
-            .filter(|s| IpAddr::from_str(s).is_ok_and(|ip| !is_placeholder_dns(ip)))
-            .take(2)
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(", ");
-    }
-    String::new()
+    let pair = if !adapter.static_dns.is_empty() {
+        dns_pair(adapter.static_dns.iter().copied())
+    } else if adapter.up {
+        let servers = adapter.dns.iter().filter_map(|s| s.parse().ok());
+        dns_pair(servers.filter(|&ip| valid_dns_ip(ip) && !is_placeholder_dns(ip)))
+    } else {
+        return String::new();
+    };
+    pair.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")
 }
 
 /// Short label shown in the `DNS server` row's picker pill.
 pub fn preset_label(preset: DnsPreset) -> &'static str {
     match preset {
-        DnsPreset::Automatic => t!("Автоматически (DHCP)", "Automatic (DHCP)", ar: "تلقائي (DHCP)", ja: "自動 (DHCP)", pt: "Automático (DHCP)", zh: "自动 (DHCP)", cs: "Automaticky (DHCP)", es: "Automático (DHCP)", de: "Automatisch (DHCP)", fr: "Automatique (DHCP)", tr: "Otomatik (DHCP)", tw: "自動 (DHCP)", ko: "자동 (DHCP)", uk: "Автоматично (DHCP)", pl: "Automatycznie (DHCP)"),
+        DnsPreset::Automatic => tr!("rust_settings.automatic_dhcp"),
         DnsPreset::Cloudflare => "Cloudflare (1.1.1.1)",
         DnsPreset::Google => "Google (8.8.8.8)",
         DnsPreset::Quad9 => "Quad9 (9.9.9.9)",
         DnsPreset::AdGuard => "AdGuard (94.140.14.14)",
-        DnsPreset::Custom => t!("Свой", "Custom", ar: "مخصّص", ja: "カスタム", pt: "Personalizado", zh: "自定义", cs: "Vlastní", es: "Personalizado", de: "Benutzerdefiniert", fr: "Personnalisé", tr: "Özel", tw: "自訂", ko: "사용자 지정", uk: "Власний", pl: "Własny"),
+        DnsPreset::Custom => tr!("rust_settings.custom"),
     }
 }
 
@@ -261,13 +262,13 @@ pub fn preset_choice_labels() -> Vec<String> {
         "Google (8.8.8.8, 8.8.4.4)".into(),
         "Quad9 (9.9.9.9, 149.112.112.112)".into(),
         "AdGuard (94.140.14.14, 94.140.15.15)".into(),
-        t!("Свой…", "Custom…", ar: "مخصّص…", ja: "カスタム…", pt: "Personalizado…", zh: "自定义…", cs: "Vlastní…", es: "Personalizado…", de: "Benutzerdefiniert…", fr: "Personnalisé…", tr: "Özel…", tw: "自訂…", ko: "사용자 지정…", uk: "Власний…", pl: "Własny…").into(),
+        tr!("rust_settings.custom_2").into(),
     ]
 }
 
 /// Hint line under `DNS server`: shows the adapter (when single), status, and what DNS resolution does.
 pub fn preset_hint(adapter: &Adapter, single_adapter: bool) -> String {
-    let desc = t!("Преобразует имена сайтов в IP (нужны права администратора)", "Resolves website names to IPs (needs admin)", ar: "يحوّل أسماء المواقع إلى عناوين IP (يتطلب مسؤولاً)", ja: "サイト名を IP に変換します（管理者権限が必要）", pt: "Converte nomes de sites em IPs (requer administrador)", zh: "将网站域名解析为 IP（需要管理员权限）", cs: "Překládá názvy webů na IP (vyžaduje správce)", es: "Traduce nombres de sitios a IP (requiere administrador)", de: "Löst Webseiten-Namen in IPs auf (erfordert Adminrechte)", fr: "Traduit les noms de sites en IP (droits admin requis)", tr: "Site adlarını IP'ye çevirir (yönetici gerekir)", tw: "將網站網域名稱解析為 IP（需要系統管理員權限）", ko: "웹사이트 이름을 IP로 변환합니다 (관리자 권한 필요)", uk: "Перетворює імена сайтів на IP (потрібні права адміністратора)", pl: "Tłumaczy nazwy stron na adresy IP (wymaga uprawnień administratora)");
+    let desc = tr!("rust_settings.resolves_website_names_to_ips_needs_admi");
     if single_adapter {
         format!("{} · {} · {desc}", adapter.name, adapter.status())
     } else {
@@ -422,6 +423,14 @@ mod tests {
         assert_eq!(format_dns_input(&placeholder), "192.168.8.1");
         assert!(preset_hint(&placeholder, true).starts_with("Wi-Fi · Интернет · "));
         assert!(preset_hint(&placeholder, false).starts_with("Интернет · "));
+    }
+
+    #[test]
+    fn custom_dns_prefill_keeps_the_first_family() {
+        let mut ad = mk_adapter("Ethernet", "{1}", true, None, &["::1", "127.0.0.1", "::2"], &["127.0.0.1", "::1"]);
+        assert_eq!(format_dns_input(&ad), "127.0.0.1");
+        ad.static_dns.clear();
+        assert_eq!(format_dns_input(&ad), "::1, ::2");
     }
 
     #[test]

@@ -20,10 +20,10 @@ pub use perf_layout::{PerfItem, PerfKind, graph_span, perf_kinds, perf_layout, p
 use perf_layout::mem_dimm_facts;
 pub use perf_view::{GLayout, GraphSpec};
 
-pub const ROW_H: f64 = 28.0;
-pub const NAV_W: f64 = 48.0;
-pub const NAV_W_OPEN: f64 = 220.0;
-pub const BAND_H: f64 = 52.0;
+pub const ROW_H: f64 = tok::FIELD_H as f64;
+pub const NAV_W: f64 = (tok::nav::ICON_SLOT + 2 * tok::space::CONTROL) as f64;
+pub const NAV_W_OPEN: f64 = tok::SIDE as f64;
+pub const BAND_H: f64 = tok::HEAD as f64;
 /// Минимальная ширина колонки при перетаскивании границы (логические px).
 pub const COL_MIN: f64 = 48.0;
 /// Максимальная ширина: дальше колонка просто уводит остальные за правый край.
@@ -76,20 +76,20 @@ pub enum SettingId {
 
 pub(super) fn tray_desc(sc: winrust_common::shortcuts::Shortcut) -> String {
     if sc.is_none() {
-        t!("Программа продолжит собирать историю и применять правила; вернуть окно можно через значок в трее", "The program keeps collecting history and applying rules; bring the window back from the tray icon", ar: "يواصل البرنامج جمع السجل وتطبيق القواعد؛ أعد النافذة من أيقونة علبة النظام", ja: "プログラムは履歴の収集とルールの適用を続けます。ウィンドウはトレイ アイコンから戻せます", pt: "O programa continua coletando o histórico e aplicando as regras; traga a janela de volta pelo ícone na bandeja", zh: "程序会持续收集历史记录并应用规则；可通过托盘图标将窗口调回来", es: "El programa sigue recopilando el historial y aplicando las reglas; vuelve a abrir la ventana desde el icono de la bandeja", de: "Das Programm sammelt weiter den Verlauf und wendet Regeln an; das Fenster holen Sie über das Symbol im Infobereich zurück", fr: "Le programme continue à collecter l’historique et à appliquer les règles\u{00A0}; affichez de nouveau la fenêtre depuis l’icône de la zone de notification", tr: "Program geçmiş toplamaya ve kuralları uygulamaya devam eder; tepsi simgesinden pencereyi geri getir", tw: "程式會持續收集歷程記錄並套用規則；可從系統匣圖示重新喚出視窗", uk: "Програма й далі збиратиме історію та застосовуватиме правила; повернути вікно можна через значок у треї", pl: "Program nadal zbiera historię i stosuje reguły; okno przywrócisz ikoną w zasobniku").into()
+        tr!("rtaskmgr.the_program_keeps_collecting_history_and").into()
     } else {
-        tf!("Программа продолжит собирать историю и применять правила; вернуть окно можно по {}", "The program keeps collecting history and applying rules; bring the window back with {}", ar: "يواصل البرنامج جمع السجل وتطبيق القواعد؛ أعد النافذة باستخدام {}", ja: "プログラムは履歴の収集とルールの適用を続けます。ウィンドウは {} で戻せます", pt: "O programa continua coletando o histórico e aplicando as regras; traga a janela de volta com {}", zh: "程序会持续收集历史记录并应用规则；按 {} 可将窗口调回来", es: "El programa sigue recopilando el historial y aplicando las reglas; vuelve a abrir la ventana con {}", de: "Das Programm sammelt weiter den Verlauf und wendet Regeln an; das Fenster holen Sie mit {} zurück", fr: "Le programme continue à collecter l’historique et à appliquer les règles\u{00A0}; affichez de nouveau la fenêtre avec {}", tr: "Program geçmiş toplamaya ve kuralları uygulamaya devam eder; {} ile pencereyi geri getir", tw: "程式會持續收集歷程記錄並套用規則；按 {} 可重新喚出視窗", uk: "Програма й далі збиратиме історію та застосовуватиме правила; повернути вікно можна за {}", pl: "Program nadal zbiera historię i stosuje reguły; okno przywrócisz skrótem {}", sc.format())
+        trf!("rtaskmgr.the_program_keeps_collecting_history_and_2", sc.format())
     }
 }
 
 pub fn setting_text(id: SettingId) -> (&'static str, String) {
     match id {
-        SettingId::Theme => (t!("Тема оформления", "Theme", ar: "السمة", ja: "テーマ", pt: "Tema", zh: "主题", es: "Tema", de: "Design", fr: "Thème", tr: "Tema", tw: "佈景主題", uk: "Тема оформлення", pl: "Motyw"), t!("Светлая, тёмная или как в системе", "Light, dark or follow the system", ar: "فاتح أو داكن أو اتباع النظام", ja: "ライト、ダーク、またはシステムに従う", pt: "Claro, escuro ou seguir o sistema", zh: "浅色、深色或跟随系统", es: "Claro, oscuro o según el sistema", de: "Hell, dunkel oder wie im System", fr: "Clair, sombre ou selon le système", tr: "Açık, koyu veya sistemi izle", tw: "淺色、深色或跟隨系統", uk: "Світла, темна або як у системі", pl: "Jasny, ciemny lub zgodny z systemem").into()),
-        SettingId::Tray => (t!("Закрытие окна сворачивает в трей", "Closing the window minimizes to tray", ar: "إغلاق النافذة يصغّرها إلى علبة النظام", ja: "ウィンドウを閉じるとトレイに最小化", pt: "Fechar a janela minimiza para a bandeja", zh: "关闭窗口时最小化到托盘", es: "Cerrar la ventana la minimiza a la bandeja", de: "Beim Schließen des Fensters in den Infobereich minimieren", fr: "La fermeture de la fenêtre réduit l’application dans la zone de notification", tr: "Pencereyi kapatınca tepsiye küçült", tw: "關閉視窗時最小化至系統匣", uk: "Закриття вікна згортає його в трей", pl: "Zamknięcie okna minimalizuje do zasobnika"), tray_desc(winrust_common::shortcuts::get(winrust_common::shortcuts::Action::TaskmgrToggle))),
-        SettingId::Autostart => (t!("Запускать при входе в Windows", "Start with Windows", ar: "البدء مع Windows", ja: "Windows と同時に起動", pt: "Iniciar com o Windows", zh: "随 Windows 启动", es: "Iniciar con Windows", de: "Mit Windows starten", fr: "Démarrer avec Windows", tr: "Windows ile başlat", tw: "隨 Windows 啟動", uk: "Запускати під час входу в Windows", pl: "Uruchamiaj z Windows"), t!("Сразу в трей, без окна", "Straight to the tray, no window", ar: "مباشرة إلى علبة النظام، دون نافذة", ja: "ウィンドウを表示せず、直接トレイへ", pt: "Direto na bandeja, sem janela", zh: "直接进托盘，不显示窗口", es: "Directo a la bandeja, sin ventana", de: "Direkt in den Infobereich, ohne Fenster", fr: "Directement dans la zone de notification, sans fenêtre", tr: "Doğrudan tepsiye, pencere açma", tw: "直接進入系統匣，不顯示視窗", uk: "Одразу в трей, без вікна", pl: "Od razu do zasobnika, bez okna").into()),
-        SettingId::Etw => (t!("Сеть по процессам", "Per-process network", ar: "الشبكة لكل عملية", ja: "プロセスごとのネットワーク", pt: "Rede por processo", zh: "按进程统计网络", es: "Red por proceso", de: "Netzwerk pro Prozess", fr: "Réseau par processus", tr: "İşlem başına ağ", tw: "個別處理程序網路流量", uk: "Мережа за процесами", pl: "Sieć według procesów"), t!("Колонка «Сеть» в процессах (ETW). Требуются права администратора", "'Network' column in Processes (ETW). Needs administrator rights", ar: "عمود «الشبكة» في العمليات (ETW). يتطلب حقوق المسؤول", ja: "「プロセス」の「ネットワーク」列 (ETW)。管理者権限が必要です", pt: "Coluna 'Rede' em Processos (ETW). Exige direitos de administrador", zh: "进程中的「网络」列（ETW）。需要管理员权限", es: "Columna «Red» en Procesos (ETW). Necesita permisos de administrador", de: "Spalte „Netzwerk“ in den Prozessen (ETW). Erfordert Administratorrechte", fr: "Colonne « Réseau » dans Processus (ETW). Nécessite les droits d’administrateur", tr: "İşlemler'deki 'Ağ' sütunu (ETW). Yönetici izni gerekiyor", tw: "處理程序中的「網路」欄（ETW）。需要系統管理員權限", uk: "Стовпець «Мережа» у процесах (ETW). Потрібні права адміністратора", pl: "Kolumna „Sieć” w Procesach (ETW). Wymaga uprawnień administratora").into()),
-        SettingId::GpuTemp => (t!("Всегда читать температуру GPU", "Always read GPU temperature", ar: "قراءة درجة حرارة GPU دائمًا", ja: "GPU 温度を常に読み取る", pt: "Sempre ler a temperatura da GPU", zh: "始终读取 GPU 温度", es: "Leer siempre la temperatura de la GPU", de: "GPU-Temperatur immer lesen", fr: "Toujours lire la température du GPU", tr: "GPU sıcaklığını sürekli oku", tw: "一律讀取 GPU 溫度", uk: "Завжди читати температуру GPU", pl: "Zawsze odczytuj temperaturę GPU"), t!("Иначе температура читается только на странице GPU. Постоянный опрос может будить дискретную видеокарту ноутбука", "Otherwise the temperature is read only on the GPU page. Constant polling can wake a laptop's discrete GPU", ar: "وإلا تُقرأ درجة الحرارة فقط في صفحة GPU. قد يؤدي الاستعلام المستمر إلى إيقاظ GPU المنفصل في الكمبيوتر المحمول", ja: "オフの場合、温度は GPU ページでのみ読み取られます。常時ポーリングするとノート PC の外部 GPU が起動することがあります", pt: "Caso contrário, a temperatura é lida só na página da GPU. A leitura constante pode acordar a GPU dedicada de um notebook", zh: "否则温度仅在 GPU 页面读取。持续轮询可能唤醒笔记本的独立显卡", es: "Si no, la temperatura solo se lee en la página de la GPU. Consultarla todo el tiempo puede despertar la GPU dedicada de un portátil", de: "Sonst wird die Temperatur nur auf der GPU-Seite gelesen. Ständiges Abfragen kann die dedizierte GPU eines Laptops aufwecken", fr: "Sinon, la température n’est lue que dans la page GPU. Les interrogations constantes peuvent réveiller le GPU dédié d’un ordinateur portable.", tr: "Aksi hâlde sıcaklık yalnızca GPU sayfasında okunur. Sürekli ölçüm dizüstünün harici GPU'sunu uyandırabilir", tw: "否則僅在 GPU 頁面讀取溫度。持續輪詢可能會喚醒筆電的獨立顯示卡", uk: "Інакше температура зчитується лише на сторінці GPU. Постійне опитування може пробуджувати дискретну відеокарту ноутбука", pl: "W przeciwnym razie temperatura jest odczytywana tylko na stronie GPU. Stałe odpytywanie może wybudzać dedykowany GPU laptopa").into()),
-        SettingId::AskEnd => (t!("Спрашивать перед завершением процессов", "Ask before ending processes", ar: "السؤال قبل إنهاء العمليات", ja: "プロセスを終了する前に確認する", pt: "Perguntar antes de finalizar processos", zh: "结束进程前询问", es: "Preguntar antes de finalizar procesos", de: "Vor dem Beenden von Prozessen nachfragen", fr: "Demander avant de terminer des processus", tr: "İşlemleri sonlandırmadan önce sor", tw: "結束處理程序前先詢問", uk: "Запитувати перед завершенням процесів", pl: "Pytaj przed zakończeniem procesów"), t!("Когда завершается несколько процессов сразу или дерево процессов", "When several processes end at once, or a process tree", ar: "عند إنهاء عدة عمليات دفعة واحدة، أو شجرة عمليات", ja: "複数のプロセスまたはプロセス ツリーをまとめて終了するとき", pt: "Quando vários processos são finalizados de uma vez, ou uma árvore de processos", zh: "同时结束多个进程或结束进程树时", es: "Cuando se finalizan varios procesos a la vez o un árbol de procesos", de: "Wenn mehrere Prozesse auf einmal oder eine Prozessstruktur beendet werden", fr: "Quand plusieurs processus ou une arborescence sont terminés d’un coup", tr: "Birden fazla işlem birden veya bir işlem ağacı sonlandırılırken", tw: "同時結束多個處理程序或處理程序樹狀目錄時", uk: "Коли завершується кілька процесів одразу або дерево процесів", pl: "Gdy kończy się kilka procesów naraz lub drzewo procesów").into()),
+        SettingId::Theme => (tr!("rtaskmgr.theme_2"), tr!("rtaskmgr.light_dark_or_follow_the_system").into()),
+        SettingId::Tray => (tr!("rtaskmgr.closing_the_window_minimizes_to_tray"), tray_desc(winrust_common::shortcuts::get(winrust_common::shortcuts::Action::TaskmgrToggle))),
+        SettingId::Autostart => (tr!("rtaskmgr.start_with_windows"), tr!("rtaskmgr.straight_to_the_tray_no_window").into()),
+        SettingId::Etw => (tr!("rtaskmgr.per_process_network"), tr!("rtaskmgr.network_column_in_processes_etw_needs_ad").into()),
+        SettingId::GpuTemp => (tr!("rtaskmgr.always_read_gpu_temperature"), tr!("rtaskmgr.otherwise_the_temperature_is_read_only_o").into()),
+        SettingId::AskEnd => (tr!("rtaskmgr.ask_before_ending_processes"), tr!("rtaskmgr.when_several_processes_end_at_once_or_a").into()),
     }
 }
 
@@ -105,7 +105,7 @@ pub fn setting_on(id: SettingId, d: &Data) -> bool {
 }
 
 
-pub(super) fn draw_vbar(g: &G, track: R, content: f64, scroll: f64, active: bool) {
+pub(crate) fn draw_vbar(g: &G, track: R, content: f64, scroll: f64, active: bool) {
     let area = track.h() as f64;
     if content <= area || area <= 0.0 {
         return;
@@ -113,8 +113,9 @@ pub(super) fn draw_vbar(g: &G, track: R, content: f64, scroll: f64, active: bool
     let thumb_h = ((area / content) * area).max(g.px(24.0) as f64).min(area);
     let max_scroll = content - area;
     let ty = track.t as f64 + (scroll / max_scroll) * (area - thumb_h);
-    let w = if active { g.px(6.0) } else { g.px(3.0) };
-    g.round(R::new(track.r - w - g.px(2.0), ty as i32, track.r - g.px(2.0), (ty + thumb_h) as i32), g.px(2.0), Some(g.th.dim.lerp(g.th.bg, if active { 0.0 } else { 0.35 })), None);
+    let rc = winrust_common::ui::chrome::scroll_indicator(track.r, ty as i32, (ty + thumb_h) as i32, g.dpi());
+    let r = R::new(rc.left, rc.top, rc.right, rc.bottom);
+    g.round(r, r.w(), if active { g.th.text } else { g.th.dim }, None);
 }
 
 /// Splits a horizontal header line `[l, r)` between a left title and a right label without needless ellipsis.
@@ -221,6 +222,8 @@ mod tests {
             rd: 0.0,
             wr: 0.0,
             ms: 0.0,
+            queue_len: 0.0,
+            split_io: 0.0,
             s_active: Default::default(),
             s_rd: Default::default(),
             s_wr: Default::default(),
@@ -374,8 +377,8 @@ mod tests {
                 let ch = px(win_h - 39.0);
                 let nav_w = px(if nav_open { NAV_W_OPEN } else { NAV_W });
                 let body = R::new(nav_w, px(BAND_H), cw, ch);
-                let list_w = px(268.0).min((body.w() / 3).max(px(200.0)));
-                let vp = R::new(body.l + list_w + px(24.0), body.t + px(16.0), body.r - px(24.0), body.b - px(12.0));
+                let list_w = px(tok::SIDE as f64).min((body.w() / 3).max(px(200.0)));
+                let vp = R::new(body.l + list_w + px(24.0), body.t + px(8.0), body.r - px(24.0), body.b - px(12.0));
 
                 for &kind in &kinds {
                     let pl = perf_layout(vp, scale, perf_metrics(&d, kind));
@@ -418,9 +421,9 @@ mod tests {
         d.series.cores = vec![VecDeque::new(); 8];
         let pairs = |items: &[PerfItem]| items.iter().map(|i| i.stats.len() + i.facts.len()).sum::<usize>();
         let full = perf_items(&d);
-        // CPU 6+8, memory 6+6, two disks 4+5, two adapters 2+3, two GPUs 4+5
-        assert_eq!(pairs(&full), 72);
-        assert_eq!(pairs(&perf_items_for(&d, Some(PerfKind::Disk(1)))), 9);
+        // CPU 6+8, memory 6+6, two disks 6+6, two adapters 2+3, two GPUs 4+5
+        assert_eq!(pairs(&full), 78);
+        assert_eq!(pairs(&perf_items_for(&d, Some(PerfKind::Disk(1)))), 12);
         for sel in perf_kinds(&d) {
             let part = perf_items_for(&d, Some(sel));
             assert_eq!(part.len(), full.len());
@@ -443,6 +446,27 @@ mod tests {
         let gone = perf_items_for(&d, Some(PerfKind::Gpu(9)));
         assert_eq!(gone[0].metrics(), full[0].metrics());
         assert_eq!(pairs(&gone), pairs(&full[..1]));
+    }
+
+    #[test]
+    fn memory_composition_counts_modified_pages_once() {
+        const MB: u64 = 1 << 20;
+        let mut d = Data::new(crate::store::Settings::default());
+        // Windows' "available" is standby + free, so `mem_used` includes the modified pages
+        (d.mem_total, d.mem_used) = (64_000 * MB, 12_000 * MB);
+        (d.sample.mem_modified, d.sample.mem_standby, d.sample.mem_free) = (1_200 * MB, 9_800 * MB, 42_200 * MB);
+        let items = perf_items_for(&d, Some(PerfKind::Mem));
+        let mem = items.iter().find(|i| i.kind == PerfKind::Mem).unwrap();
+        let (label, segs) = mem.composition.as_ref().unwrap();
+        let painted: f32 = segs.iter().map(|s| s.0).sum();
+        // what the bar leaves unpainted is the free memory
+        assert!((1.0 - painted - 42_200.0 / 64_000.0).abs() < 1e-4, "painted {painted}");
+        assert!((segs[0].0 - 10_800.0 / 64_000.0).abs() < 1e-4, "in use {}", segs[0].0);
+        let in_use = perf_items::gb(10_800 * MB);
+        assert!(label.contains(&in_use), "{label}");
+        assert!(mem.stats[0].1.starts_with(&in_use), "{}", mem.stats[0].1);
+        // the total in the list on the left still counts them
+        assert!(mem.line1.starts_with(&dec(12_000.0 / 1024.0, 1)), "{}", mem.line1);
     }
 
     #[test]

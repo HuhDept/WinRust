@@ -3,6 +3,7 @@ use crate::*;
 use super::owned;
 
 mod apps;
+mod assoc;
 mod wintools;
 
 pub(crate) use apps::*;
@@ -39,16 +40,17 @@ pub(crate) fn wz_old_install() -> bool {
 
 /// Takes our old exe out of Program Files\wiztree. Only that file: the folder goes only if it is empty afterwards, so the
 /// real WizTree living there keeps everything of its own.
-pub(super) fn wz_drop_old() {
+pub(super) fn wz_drop_old() -> Result<(), String> {
     let old = wz_old();
     if !wz_old_install() {
-        return;
+        return Ok(());
     }
     i18n::proc::kill_exe(&old);
-    soft(&old.display().to_string(), owned::remove_file(&old));
+    owned::remove_file(&old).map_err(|e| format!("{}: {e}", old.display()))?;
     if let Some(d) = old.parent() {
         let _ = fs::remove_dir(d); // fails while anything else is in there, as it should
     }
+    Ok(())
 }
 
 pub(crate) fn pv_dir() -> PathBuf {
@@ -79,7 +81,7 @@ pub(crate) fn tool_install(exe: &str, dir: &Path, lnk: Option<&str>) -> Result<(
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         put(&d.join(exe), &dst)?;
         if let Some(n) = lnk {
-            soft(&tf!("ярлык «{n}» в меню Пуск не создан, поиск его не увидит", "Start menu shortcut '{n}' was not created, search will not find it", ar: "لم يُنشأ اختصار قائمة ابدأ '{n}'، فلن يجده البحث", ja: "スタート メニューのショートカット '{n}' を作成できませんでした。検索で見つかりません", pt: "O atalho '{n}' do menu Iniciar não foi criado; a pesquisa não o encontrará", zh: "开始菜单快捷方式「{n}」未创建，搜索将找不到它", es: "no se creó el acceso directo «{n}» del menú Inicio; la búsqueda no lo encontrará", de: "Die Startmenü-Verknüpfung „{n}“ wurde nicht erstellt, die Suche findet sie nicht", fr: "le raccourci « {n} » du menu Démarrer n’a pas été créé ; il ne sera pas trouvé par la recherche", tr: "Başlat menüsünde '{n}' kısayolu oluşturulamadı; aramada görünmeyecek", tw: "未建立「開始」功能表捷徑「{n}」，搜尋將找不到它", uk: "ярлик «{n}» у меню «Пуск» не створено, пошук його не побачить", pl: "nie utworzono skrótu „{n}” w menu Start, wyszukiwanie go nie znajdzie"), shortcut(&start_lnk(n), &dst, ""));
+            soft(&trf!("installer.start_menu_shortcut_was_not_created_sear_2", n = n), shortcut(&start_lnk(n), &dst, ""));
         }
         Ok(())
     })
@@ -132,17 +134,14 @@ pub(crate) fn tool_link(name: &str) -> Option<PathBuf> {
     (matches(&exe) || (name == "wiztree" && wz_old_install() && matches(&wz_old()))).then_some(link)
 }
 
-pub(crate) fn tool_remove(name: &str) {
+pub(crate) fn tool_remove(name: &str) -> Result<(), String> {
     if let Some(link) = tool_link(name) {
         soft(name, owned::remove_file(&link));
     }
-    let files = match tool_files(name) {
-        Ok(files) => files,
-        Err(e) => return soft(name, Err(e)),
-    };
-    let Some(dir) = files.first().and_then(|p| p.parent()) else { return };
+    let files = tool_files(name)?;
+    let Some(dir) = files.first().and_then(|p| p.parent()) else { return Ok(()) };
     for exe in i18n::install::component_exe_paths(name) {
         i18n::proc::kill_exe(&exe);
     }
-    soft(name, owned::remove(dir, &files));
+    owned::remove(dir, &files)
 }

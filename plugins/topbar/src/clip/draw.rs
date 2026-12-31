@@ -247,6 +247,9 @@ pub(super) unsafe fn draw_stroke(dc: HDC, src: HDC, stroke: &Stroke, ox: i32, oy
                 GdipDrawLine(g, pen, rr, bb, l, bb);
                 GdipDrawLine(g, pen, l, bb, l, t);
             }
+            Stroke::Line(a, b) => {
+                GdipDrawLine(g, pen, (a.0 - ox) as f32, (a.1 - oy) as f32, (b.0 - ox) as f32, (b.1 - oy) as f32);
+            }
             Stroke::Arrow(a, b) => {
                 let (ax, ay, bx, by) = ((a.0 - ox) as f32, (a.1 - oy) as f32, (b.0 - ox) as f32, (b.1 - oy) as f32);
                 GdipDrawLine(g, pen, ax, ay, bx, by);
@@ -270,7 +273,8 @@ pub(super) fn current_top_bar(s: &St) -> TopBarLayout {
 /// Where the selection's toolbar and size may go: its own monitor, as the virtual screen has corners no monitor shows. And
 /// what they keep clear of: the top bar where it is, else nothing but the edge.
 pub(super) fn sel_bounds(s: &St, sel: Rect) -> (Rect, Rect) {
-    let m = super::scroll::monitor(s, sel);
+    // the work area: a toolbar at the edge of the monitor ends up under the taskbar (#4064)
+    let m = super::scroll::monitor_areas(s, sel).1;
     (m, if s.top_bar.bar.intersects(m) { s.top_bar.bar } else { Rect { right: m.left, bottom: m.top, ..m } })
 }
 
@@ -296,4 +300,47 @@ pub(super) fn current_upload_menu(s: &St) -> Option<ui::UploadMenuLayout> {
     let anchor = ui::sel_action_rect(&sb, SelAction::Upload)?;
     let (bounds, _) = sel_bounds(s, sel);
     Some(ui::upload_menu_layout(anchor, bounds, s.scale))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows_sys::Win32::Graphics::GdiPlus::{GdiplusShutdown, GdiplusStartup, GdiplusStartupInput};
+
+    #[test]
+    fn line_renders_only_the_shaft_and_respects_capture_offset() {
+        unsafe {
+            let mut startup: GdiplusStartupInput = zeroed();
+            startup.GdiplusVersion = 1;
+            let mut token = 0;
+            assert_eq!(GdiplusStartup(&mut token, &startup, null_mut()), 0);
+            let dc = CreateCompatibleDC(null_mut());
+            let mut info: BITMAPINFO = zeroed();
+            info.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: 96, biHeight: -64, biPlanes: 1, biBitCount: 32, ..zeroed() };
+            let mut data = null_mut();
+            let bmp = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut data, null_mut(), 0);
+            assert!(!dc.is_null() && !bmp.is_null() && !data.is_null());
+            let old = SelectObject(dc, bmp);
+            let render = |stroke: Stroke| {
+                let pixels = std::slice::from_raw_parts_mut(data.cast::<u32>(), 96 * 64);
+                pixels.fill(0x00ff_ffff);
+                draw_stroke(dc, dc, &stroke, 10, 20, 1.0, ink::Ink { color: rgb(24, 80, 192), width: 2.5 });
+                GdiFlush();
+                pixels.iter().map(|p| p & 0x00ff_ffff).collect::<Vec<_>>()
+            };
+            let line = render(Stroke::Line((20, 50), (90, 50)));
+            let arrow = render(Stroke::Arrow((20, 50), (90, 50)));
+            assert_ne!(line[30 * 96 + 45], 0x00ff_ffff);
+            assert_eq!(line[30 * 96 + 45], arrow[30 * 96 + 45]);
+            for (i, pixel) in line.iter().enumerate() {
+                if !(27..=33).contains(&(i / 96)) { assert_eq!(*pixel, 0x00ff_ffff); }
+            }
+            assert!(arrow.iter().enumerate().any(|(i, p)| (!(27..=33).contains(&(i / 96))) && *p != 0x00ff_ffff));
+            SelectObject(dc, old);
+            DeleteObject(bmp);
+            DeleteDC(dc);
+            GdiplusShutdown(token);
+        }
+    }
 }

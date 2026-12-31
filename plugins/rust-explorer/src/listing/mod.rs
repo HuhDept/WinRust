@@ -33,7 +33,7 @@ pub(super) use reader::{Answer, answered, go, go_tab, front, go_then, loading, o
 pub(super) use refresh::{in_use, refresh_if_changed};
 pub(super) use rows::{
     calc_dir_folder_sizes, changed_at, date_text, desk_rows_changed, folder_names_for,
-    maybe_auto_calc_folder_sizes, resort_by_size, size_text, sort_column,
+    maybe_auto_calc_folder_sizes, resort_by_column, size_text, sort_column,
     type_text,
 };
 pub(super) use select::{apply_selection, list_view, select_paths, selected, set_selection};
@@ -68,17 +68,20 @@ pub(super) fn desk_sort_col(id: i32) -> Option<usize> {
     }
 }
 
-/// Folders first (unless "Folders first" is off in the folder's menu, #162); inside each group by the column (0 name, 1 modified, 2 type, 3 size), ties by name.
+/// Folders first (unless "Folders first" is off in the folder's menu, #162); inside each group by the column (0 name, 1 modified, 2 type, 3 size, 4 availability, 5 created, 6 duration), ties by name.
 /// With `by` the rows are then ordered by date bucket or by type, so each heading is followed by its files.
 pub(crate) fn sort_rows(rows: &mut [Row], col: usize, asc: bool, by: Option<Group>) {
     fn key(r: &Row) -> &str { r.name.rsplit('\\').next().unwrap_or("") }
     let mixed = !desk() && (mixed_marker().exists() || (col == 3 && winrust_common::reg::get_dword(r"HKCU\Software\WinRust\Enhancements", "MixedBySize").unwrap_or(0) != 0));
     // by name first: each later sort keeps the order of the rows that are equal for it
-    if col != 2 { sort_by(rows, asc || (1..=3).contains(&col), |r| name_key(key(r))); } // the type key has the name in it
+    if col != 2 { sort_by(rows, asc || (1..=6).contains(&col), |r| name_key(key(r))); } // the type key has the name in it
     match col {
         1 => sort_by(rows, asc, |r| r.shown_time()),
         2 => sort_by(rows, asc, |r| type_key(&r.name, r.dir)),
         3 => sort_by(rows, asc, |r| if r.size == SIZE_UNKNOWN { 0 } else { r.size }),
+        4 => sort_by(rows, asc, |r| r.avail),
+        5 => sort_by(rows, asc, |r| r.created),
+        6 => sort_by(rows, asc, |r| r.duration.unwrap_or(0)),
         _ => {}
     }
     if !mixed { rows.sort_by_key(|r| !r.dir); }

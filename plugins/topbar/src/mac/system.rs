@@ -32,24 +32,7 @@ pub(crate) unsafe fn welcome() {
     i18n::launch::executable_args(&app, &["--welcome"]);
 }
 
-/// The name of the account the bar runs as, as Windows shows it ("Ada Lovelace"); a local account has only its user
-/// name. Asked once.
-pub(crate) fn user_name() -> String {
-    #[link(name = "secur32")]
-    unsafe extern "system" {
-        fn GetUserNameExW(format: i32, name: *mut u16, len: *mut u32) -> u8;
-    }
-    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    NAME.get_or_init(|| {
-        let mut b = [0u16; 256];
-        let mut n = b.len() as u32;
-        let full = if unsafe { GetUserNameExW(3 /* NameDisplay */, b.as_mut_ptr(), &mut n) } != 0 { String::from_utf16_lossy(&b[..(n as usize).min(b.len())]).trim().to_string() } else { String::new() };
-        if full.is_empty() { std::env::var("USERNAME").unwrap_or_default() } else { full }
-    })
-    .clone()
-}
-
-/// The picture of that account, or null when it has none: Windows keeps the sizes it made of it listed under
+/// The picture of the account the bar runs as, or null when it has none: Windows keeps the sizes it made of it listed under
 /// HKLM\...\AccountPicture\Users\<the account's SID>. Loaded once.
 unsafe fn account_picture() -> *mut GpImage {
     use windows_sys::Win32::{

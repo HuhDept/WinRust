@@ -1,6 +1,6 @@
 [package]
 name = "plugin-launcher"
-version = "0.9.0"
+version = "0.9.1"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 
@@ -16,6 +16,10 @@ path = "common/src/install/owned.rs"
 [[test]]
 name = "wintools-links"
 path = "src/install/wintools_links.rs"
+
+[[test]]
+name = "install-assoc"
+path = "src/install/tools/assoc.rs"
 
 [[test]]
 name = "install-selection"
@@ -44,6 +48,10 @@ path = "src/cli/wintools.rs"
 [[test]]
 name = "ui-wintools-state"
 path = "src/ui/wintools_state.rs"
+
+[[test]]
+name = "ui-model"
+path = "src/ui/model.rs"
 
 [[test]]
 name = "update-manifest"
@@ -83,6 +91,9 @@ path = "src/update/dev_install_logic.rs"
 [[test]]
 name = "install-put"
 path = "src/install/put.rs"
+[[test]]
+name = "install-stage-dir"
+path = "src/install/stage_dir.rs"
 
 [[test]]
 name = "install-shell"
@@ -164,8 +175,13 @@ path = "src/install/explorer/service_state.rs"
 name = "explorer-guests"
 path = "src/install/explorer/guests.rs"
 
+[[test]]
+name = "explorer-shell-opt-in"
+path = "src/install/explorer/shell_opt_in.rs"
+
 [workspace.lints.clippy]
-# Handles are raw pointers everywhere in this WinAPI code; the rest are layout taste, not bugs.
+# Handles are raw pointers everywhere in this WinAPI code; the rest are layout/style taste, not bugs.
+# Bug-finding lints (if_same_then_else, manual_checked_ops) are enabled with targeted #[allow] where intentional.
 not_unsafe_ptr_arg_deref = "allow"
 collapsible_if = "allow"
 collapsible_match = "allow"
@@ -183,8 +199,6 @@ doc_lazy_continuation = "allow"
 unnecessary_fold = "allow"
 filter_map_bool_then = "allow"
 chunks_exact_to_as_chunks = "allow"
-manual_checked_ops = "allow"
-if_same_then_else = "allow"
 vec_box = "allow"
 unnecessary_sort_by = "allow"
 

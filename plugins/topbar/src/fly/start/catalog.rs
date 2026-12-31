@@ -26,7 +26,7 @@ pub(in crate::fly) enum Shown {
 
 /// The folder row Windows 11 has in place of Administrative Tools, Accessories, System Tools and Windows PowerShell.
 pub(super) fn windows_tools() -> &'static str {
-    t!("Инструменты Windows", "Windows Tools", ar: "أدوات Windows", ja: "Windows ツール", pt: "Ferramentas do Windows", zh: "Windows 工具", es: "Herramientas de Windows", de: "Windows-Tools", fr: "Outils Windows", tr: "Windows Araçları", tw: "Windows 工具", ko: "Windows 도구", uk: "Інструменти Windows", pl: "Narzędzia Windows")
+    tr!("topbar.windows_tools")
 }
 
 /// How Windows' own Start shows an entry. `folder`: its Start menu folder (None at the top), `target`: what it opens, in lower
@@ -121,6 +121,24 @@ pub(in crate::fly) fn grouped(keys: &[(Option<&str>, Option<&str>)], first: Vec<
         }
     }
     v
+}
+
+/// Orders the list by the letter each row is shown under (stable). The open folder's apps stay under their folder: they
+/// take its letter, not their own. `open_row`: the open folder's row; `in_open`: an app listed in that folder.
+pub(super) fn by_section(v: &mut [usize], open_row: impl Fn(usize) -> bool, in_open: impl Fn(usize) -> bool, bucket: impl Fn(usize) -> String) {
+    let (mut inside, mut current) = (false, String::new());
+    let mut keyed: Vec<(String, usize)> = v
+        .iter()
+        .map(|&i| {
+            if !(inside && in_open(i)) {
+                current = bucket(i);
+                inside = open_row(i);
+            }
+            (current.clone(), i)
+        })
+        .collect();
+    keyed.sort_by(|a, b| a.0.cmp(&b.0));
+    v.iter_mut().zip(keyed).for_each(|(slot, (_, i))| *slot = i);
 }
 
 /// The .exe an entry starts, for the search by a program's file name: the Apps folder id of a desktop program, or what a

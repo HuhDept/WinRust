@@ -17,7 +17,7 @@ use places::*;
 use actions::*;
 pub(crate) use actions::{adopt, dropped, follow, released, settle, under_pointer};
 pub(crate) use anim::{cancel, glide};
-pub(crate) use windows::{Aware, put};
+pub(crate) use windows::{Aware, put, restore};
 
 static ON: AtomicBool = AtomicBool::new(false);
 static RING: AtomicBool = AtomicBool::new(true);
@@ -88,7 +88,7 @@ fn save() {
             (o.w as isize, o.pid, o.before.showCmd, [r.left, r.top, r.right, r.bottom])
         }).collect(),
     });
-    let _ = std::fs::write(file(), store::format(&saved));
+    let _ = winrust_common::user_fs::write(file(), store::format(&saved));
 }
 
 /// At the bar's start: the choice from last time, and the places of windows a killed bar left tiled.
@@ -186,9 +186,7 @@ pub(crate) unsafe fn sync(open: &[HWND]) {
         (moves, s.order.iter().any(|o| o.w == s.framed).then_some(s.framed))
     });
     let moved = !moves.is_empty();
-    for (w, to) in moves {
-        if Some(w) == opened { put_now(w, to) } else { put(w, to) }
-    }
+    put_moves(&moves, opened);
     anim::ring(framed.filter(|&w| ringed() && w != held()).map(|w| (w, pal().accent)));
     if added {
         save();

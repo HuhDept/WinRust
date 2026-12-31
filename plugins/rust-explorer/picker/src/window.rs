@@ -59,13 +59,15 @@ pub(crate) unsafe fn layout(h: HWND,v: &View) {
     place(UP,50,12,34,32);
     place(LOCATION,94,12,width-306,32);
     place(QUERY,width-202,12,190,32);
-    for i in 0..5 { place(PLACE+i,12,58+i*39,142,34); }
+    for i in 0..=LAST_PLACE-PLACE { place(PLACE+i,12,58+i*39,142,34); }
     place(LIST,164,56,width-176,height-153);
     place(STATUS,14,height-91,width-28,19);
     place(NAME,14,height-67,width-245,28);
     place(TYPES,width-220,height-67,208,240);
+    place(NEW,width-220,height-67,208,28); // there is one or the other
     place(NATIVE,12,height-35,168,29);
-    place(IDOK,width-220,height-35,98,29);
+    let ok=if GetDlgItem(h,NEW).is_null() { 98 } else { 168 };
+    place(IDOK,width-122-ok,height-35,ok,29);
     place(IDCANCEL,width-114,height-35,102,29);
 }
 
@@ -83,6 +85,24 @@ unsafe fn fit(h: HWND,v: &View) {
     layout(h,v);
 }
 
+pub(crate) fn accept_label(folders: bool) -> &'static str {
+    if folders { tr!("rust_explorer.select_folder") }
+    else { tr!("rust_explorer.open") }
+}
+
+pub(crate) fn new_folder() -> &'static str {
+    tr!("rust_explorer.new_folder")
+}
+
+fn this_pc() -> &'static str {
+    tr!("rust_explorer.this_pc")
+}
+
+/// `path` as the address field has it.
+pub(crate) fn shown(path: &Path) -> String {
+    if path==Path::new(THIS_PC) { this_pc().into() } else { path.to_string_lossy().into_owned() }
+}
+
 pub(crate) unsafe fn controls(h: HWND,v:&View, filters:&[(&str,&str)]) -> bool {
     let mut ok = true;
     let mut add = |id,class:&str,label:&str,flags:u32| {
@@ -94,28 +114,33 @@ pub(crate) unsafe fn controls(h: HWND,v:&View, filters:&[(&str,&str)]) -> bool {
     add(BACK,"BUTTON","←",button);
     add(UP,"BUTTON","↑",button);
     let edit = WS_TABSTOP|WS_BORDER|ES_AUTOHSCROLL as u32;
-    let search=t!("Поиск","Search", ar: "البحث",ja:"検索",pt:"Pesquisar",zh:"搜索", es: "Buscar",tw:"搜尋", uk: "Пошук", de: "Suchen", pl: "Szukaj");
-    let filename=t!("Имя файла","File name", ar: "اسم الملف",ja:"ファイル名",pt:"Nome do arquivo",zh:"文件名", es: "Nombre de archivo",tw:"檔案名稱", uk: "Ім'я файлу", de: "Dateiname", pl: "Nazwa pliku");
+    let search=tr!("rust_explorer.search");
+    let filename=if filters.is_empty() {
+        tr!("rust_explorer.folder")
+    } else { tr!("rust_explorer.file_name") };
     add(LOCATION,"EDIT","",edit);
     let query = add(QUERY,"EDIT","",edit);
     SendMessageW(query,EM_SETCUEBANNER,1,w(search).as_ptr() as _);
     for (i,label) in [
-        t!("Главная","Home", ar: "الرئيسية",ja:"ホーム",pt:"Início",zh:"主页", es: "Inicio",tw:"首頁", uk: "Головна", de: "Start", pl: "Strona główna"),
-        t!("Рабочий стол","Desktop", ar: "سطح المكتب",ja:"デスクトップ",pt:"Área de trabalho",zh:"桌面", es: "Escritorio",tw:"桌面", uk: "Робочий стіл", de: "Desktop", pl: "Pulpit"),
-        t!("Загрузки","Downloads", ar: "التنزيلات",ja:"ダウンロード",pt:"Downloads",zh:"下载", es: "Descargas",tw:"下載", uk: "Завантаження", de: "Downloads", pl: "Pobrane"),
-        t!("Документы","Documents", ar: "المستندات",ja:"ドキュメント",pt:"Documentos",zh:"文档", es: "Documentos",tw:"文件", uk: "Документи", de: "Dokumente", pl: "Dokumenty"),
-        t!("Изображения","Pictures", ar: "الصور",ja:"画像",pt:"Imagens",zh:"图片", es: "Imágenes",tw:"圖片", uk: "Зображення", de: "Bilder", pl: "Obrazy"),
+        tr!("rust_explorer.home"),
+        tr!("rust_explorer.desktop"),
+        tr!("rust_explorer.downloads"),
+        tr!("rust_explorer.documents"),
+        tr!("rust_explorer.pictures"),
+        this_pc(),
     ].into_iter().enumerate() { add(PLACE+i as i32,"BUTTON",label,button); }
     add(LIST,"LISTBOX","",WS_TABSTOP|WS_VSCROLL|WS_BORDER|(LBS_NODATA|LBS_OWNERDRAWFIXED|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY) as u32);
     add(STATUS,"STATIC","",0);
     let name=add(NAME,"EDIT","",edit);
     SendMessageW(name,EM_SETCUEBANNER,1,w(filename).as_ptr() as _);
-    let types=add(TYPES,"COMBOBOX","",WS_VSCROLL|WS_TABSTOP|CBS_DROPDOWNLIST as u32);
-    for &(label,_) in filters { SendMessageW(types,CB_ADDSTRING,0,w(label).as_ptr() as _); }
-    SendMessageW(types,CB_SETCURSEL,0,0);
-    add(IDOK,"BUTTON",t!("Открыть","Open", ar: "فتح",ja:"開く",pt:"Abrir",zh:"打开", es: "Abrir",tw:"開啟", uk: "Відкрити", de: "Öffnen", pl: "Otwórz"),button);
-    add(IDCANCEL,"BUTTON",t!("Отмена","Cancel", ar: "إلغاء الأمر",ja:"キャンセル",pt:"Cancelar",zh:"取消", es: "Cancelar",tw:"取消", uk: "Скасувати", de: "Abbrechen", pl: "Anuluj"),button);
-    add(NATIVE,"BUTTON",t!("Диалог Windows","Windows dialog", ar: "مربع حوار Windows",ja:"Windows ダイアログ",pt:"Diálogo do Windows",zh:"Windows 对话框", es: "Diálogo de Windows",tw:"Windows 對話方塊", uk: "Діалог Windows", de: "Windows-Dialog", pl: "Okno systemu Windows"),button);
+    if filters.is_empty() { add(NEW,"BUTTON",new_folder(),button); } else {
+        let types=add(TYPES,"COMBOBOX","",WS_VSCROLL|WS_TABSTOP|CBS_DROPDOWNLIST as u32);
+        for &(label,_) in filters { SendMessageW(types,CB_ADDSTRING,0,w(label).as_ptr() as _); }
+        SendMessageW(types,CB_SETCURSEL,0,0);
+    }
+    add(IDOK,"BUTTON",accept_label(filters.is_empty()),button);
+    add(IDCANCEL,"BUTTON",tr!("rust_explorer.cancel"),button);
+    add(NATIVE,"BUTTON",tr!("rust_explorer.windows_dialog"),button);
     if !style().light() {
         for id in [LIST, TYPES] { SetWindowTheme(GetDlgItem(h,id),windows_sys::core::w!("DarkMode_Explorer"),null()); }
     }
@@ -129,7 +154,7 @@ pub(crate) fn home() -> PathBuf {
 
 pub(crate) fn place(index: i32) -> PathBuf {
     use windows_sys::Win32::UI::Shell::*;
-    let id = match index { 1=>FOLDERID_Desktop,2=>FOLDERID_Downloads,3=>FOLDERID_Documents,4=>FOLDERID_Pictures,_=>return home() };
+    let id = match index { 1=>FOLDERID_Desktop,2=>FOLDERID_Downloads,3=>FOLDERID_Documents,4=>FOLDERID_Pictures,5=>return THIS_PC.into(),_=>return home() };
     known_folder(&id).unwrap_or_else(home)
 }
 
@@ -164,7 +189,7 @@ pub(crate) fn known_folder(id: &windows_sys::core::GUID) -> Option<PathBuf> {
 pub(crate) unsafe fn refresh(h: HWND,v:&View,filters:&[(&str,&str)]) {
     let query=text(GetDlgItem(h,QUERY)).to_lowercase();
     let index=SendDlgItemMessageW(h,TYPES,CB_GETCURSEL,0,0) as usize;
-    let mask=filters.get(index).map_or("*.*",|pair|pair.1);
+    let mask=if filters.is_empty() { "" } else { filters.get(index).map_or("*.*",|pair|pair.1) }; // "": no file
     let mut visible=v.visible.borrow_mut();
     visible.clear();
     for (i,row) in v.rows.borrow().iter().enumerate() {
@@ -176,7 +201,7 @@ pub(crate) unsafe fn refresh(h: HWND,v:&View,filters:&[(&str,&str)]) {
     SendMessageW(list,LB_SETCURSEL,usize::MAX,0);
     SendMessageW(list,LB_SETCOUNT,count,0);
     InvalidateRect(list,null(),1);
-    SetDlgItemTextW(h,STATUS,w(&format!("{}  ·  {count}",t!("Элементы","Items", ar: "العناصر",ja:"項目",pt:"Itens",zh:"项目", es: "Elementos",tw:"項目", uk: "Елементи", de: "Elemente", pl: "Elementy"))).as_ptr());
+    SetDlgItemTextW(h,STATUS,w(&format!("{}  ·  {count}",tr!("rust_explorer.items"))).as_ptr());
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

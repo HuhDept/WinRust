@@ -9,7 +9,7 @@ use std::{
     },
     time::Instant,
 };
-use winrust_common::{t, tf};
+use winrust_common::{tf, tr, trf};
 use super::in_use::{self, Choice, Conflicts};
 #[cfg(test)]
 use std::{fs, path::PathBuf};
@@ -29,6 +29,8 @@ pub struct Progress {
     started: Instant,
     paused_at_ms: AtomicU64, // when the pause began (milliseconds since `started`; 0 = running)
     paused_total_ms: AtomicU64, // all completed pauses, so speed and ETA ignore paused time
+    rate: Mutex<rate::Rate>, // speed over the last seconds
+    verifying: AtomicBool, // the move's copy is being read back before the sources go (`verify.rs`)
 }
 
 impl Progress {
@@ -38,7 +40,7 @@ impl Progress {
             files: 0.into(), total_files: 0.into(),
             bytes: 0.into(), total_bytes: 0.into(),
             cancel: false.into(), pause: false.into(), conflicts: Conflicts::default(),
-            started: Instant::now(), paused_at_ms: 0.into(), paused_total_ms: 0.into(),
+            started: Instant::now(), paused_at_ms: 0.into(), paused_total_ms: 0.into(), rate: Default::default(), verifying: false.into(),
         })
     }
 
@@ -80,6 +82,12 @@ impl Progress {
         }
     }
 
+    /// Current transfer speed in bytes per second (the last few seconds, not the average of the whole job).
+    fn speed(&self, bytes: u64) -> u64 {
+        let secs = self.active_secs();
+        self.rate.lock().unwrap_or_else(|e| e.into_inner()).update(secs, bytes)
+    }
+
     /// Time the job was actually running (pauses excluded), in seconds.
     fn active_secs(&self) -> f64 {
         let elapsed = self.started.elapsed().as_millis() as u64;
@@ -105,17 +113,16 @@ fn shown_files(done: u64, total: u64) -> u64 {
 pub fn status_text() -> Option<String> {
     let p = JOB.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
     let (b, tb, f, tf) = (p.bytes.load(Relaxed), p.total_bytes.load(Relaxed), p.files.load(Relaxed), p.total_files.load(Relaxed));
-    let secs = p.active_secs().max(0.1);
-    let mut s = p.what.clone();
+    let mut s = p.title();
     if tf > 0 {
         let count = tf!("файлов: {} из {}", "{} of {} files", ar: "{} من {} من الملفات", ja: "{1} 個中 {0}", pt: "{} de {} arquivos", zh: "第 {} 个文件，共 {} 个", es: "{} de {} archivos", de: "{} von {} Dateien", fr: "{} sur {} fichiers", tr: "{} / {} dosya", tw: "第 {} 個檔案，共 {} 個", uk: "{} з {} файлів", pl: "Pliki: {} z {}", shown_files(f, tf), tf);
         s += &format!("  \u{00B7}  {count}");
     }
     if tb > 0 {
-        s += &format!("  \u{00B7}  {}", tf!("{} из {} ({}%)  \u{00B7}  {}/с", "{} of {} ({}%)  \u{00B7}  {}/s", ar: "{} من {} ({}%)  ·  {}/s", ja: "{}/{} ({}%)  \u{00B7}  {}/秒", pt: "{} de {} ({}%)  \u{00B7}  {}/s", zh: "{} / {}（{}%）  \u{00B7}  {}/秒", es: "{} de {} ({}%)  \u{00B7}  {}/s", de: "{} von {} ({}%)  ·  {}/s", fr: "{} sur {} ({} %)  ·  {}/s", tr: "{} / {} (%{})  ·  {}/sn", tw: "{} / {}（{}%）  \u{00B7}  {}/秒", uk: "{} із {} ({}%)  \u{00B7}  {}/с", pl: "{} z {} ({}%)  \u{00B7}  {}/s", super::size_text(b), super::size_text(tb), b * 100 / tb.max(1), super::size_text((b as f64 / secs) as u64)));
+        s += &format!("  \u{00B7}  {}", trf!("rust_explorer.of_s", super::size_text(b), super::size_text(tb), b * 100 / tb.max(1), super::size_text(p.speed(b))));
     }
     if p.is_paused() {
-        s += &format!("  \u{00B7}  {}", t!("пауза", "Paused", ar: "متوقف مؤقتًا", ja: "一時停止中", pt: "Pausado", zh: "已暂停", es: "En pausa", de: "Angehalten", fr: "En pause", tr: "Duraklatıldı", tw: "已暫停", uk: "пауза", pl: "Wstrzymane"));
+        s += &format!("  \u{00B7}  {}", tr!("rust_explorer.paused"));
     }
     Some(s + "\u{2026}")
 }
@@ -159,12 +166,12 @@ pub struct Snapshot {
 fn snapshot_of(p: &Progress, live: bool) -> Snapshot {
     let (b, tb) = (p.bytes.load(Relaxed), p.total_bytes.load(Relaxed));
     let (f, tf) = (p.files.load(Relaxed), p.total_files.load(Relaxed));
-    let pct = if tb > 0 { (b * 100 / tb) as u32 } else if tf > 0 { (f * 100 / tf) as u32 } else { 0 };
+    let pct = if let Some(p) = (b * 100).checked_div(tb) { p as u32 } else { (f * 100).checked_div(tf).unwrap_or(0) as u32 };
     let active = p.active_secs();
     let (mut speed, mut eta) = (0u64, None);
     if active >= 0.15 {
         if tb > 0 {
-            speed = (b as f64 / active) as u64;
+            speed = p.speed(b);
             if speed > 0 { eta = Some(((tb.saturating_sub(b) as f64 / speed as f64).ceil() as u64).min(359_999)); }
         } else if tf > 0 && f > 0 {
             let rate = f as f64 / active;
@@ -173,7 +180,7 @@ fn snapshot_of(p: &Progress, live: bool) -> Snapshot {
     }
     Snapshot {
         notice: if p.cancelled() { None } else { p.conflicts.notice() },
-        what: p.what.clone(),
+        what: p.title(),
         current: p.current.lock().ok().map(|s| s.clone()).unwrap_or_default(),
         files: if live { shown_files(f, tf) } else { f }, total_files: tf, bytes: b, total_bytes: tb,
         pct: pct.min(100), paused: p.is_paused(), speed, eta,
@@ -245,8 +252,10 @@ pub fn toggle_pause() -> bool {
 mod archive;
 mod copy;
 mod delete;
+mod rate;
 mod tar_rar;
 mod under;
+mod verify;
 mod volume;
 mod walk;
 pub use archive::{zip, is_archive, extract, extract_names, take_out};
@@ -717,22 +726,32 @@ mod tests {
         let src = d.join("src");
         fs::create_dir(&src).unwrap();
         fs::write(src.join("a.txt"), "source").unwrap();
-        for foreign in [false, true] {
-            let dst = d.join(format!("dst-{foreign}"));
+        for (case, foreign, moving) in [
+            ("empty", None, false),
+            ("different", Some("someone else's"), false),
+            ("same", Some("source"), false),
+            ("move", Some("source"), true),
+        ] {
+            let dst = d.join(case);
             fs::create_dir(&dst).unwrap();
+            let file = dst.join("src/a.txt");
             let p = Progress::new(String::new());
             std::thread::scope(|s| {
                 let hold = p.current.lock().unwrap(); // the copy thread stops here, just before its first file
-                let job = s.spawn(|| copy_now(std::slice::from_ref(&src), &dst, false, &p));
+                let job = s.spawn(|| copy_now(std::slice::from_ref(&src), &dst, moving, &p));
                 while !dst.join("src").is_dir() && !job.is_finished() { std::thread::sleep(std::time::Duration::from_millis(5)); }
-                std::thread::sleep(std::time::Duration::from_millis(200));
-                if foreign { fs::write(dst.join("src/a.txt"), "someone else's").unwrap(); }
+                // A separate copy has the same size, timestamp and bytes but does not belong to the job.
+                if let Some(text) = foreign {
+                    fs::copy(src.join("a.txt"), &file).unwrap();
+                    if text != "source" { fs::write(&file, text).unwrap(); }
+                }
                 p.cancel.store(true, Relaxed);
                 drop(hold);
                 assert!(matches!(job.join().unwrap(), Ok(Copied::Cancelled)));
             });
-            assert_eq!(dst.join("src").exists(), foreign, "nothing of the job itself is left");
-            if foreign { assert_eq!(fs::read_to_string(dst.join("src/a.txt")).unwrap(), "someone else's"); }
+            assert_eq!(dst.join("src").exists(), foreign.is_some(), "{case}");
+            if let Some(text) = foreign { assert_eq!(fs::read_to_string(&file).unwrap(), text); }
+            assert_eq!(fs::read_to_string(src.join("a.txt")).unwrap(), "source");
         }
         let _ = fs::remove_dir_all(&d);
     }

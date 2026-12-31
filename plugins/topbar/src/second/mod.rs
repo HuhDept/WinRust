@@ -1,6 +1,6 @@
 //! topbar: a bar on every other monitor (#124), like Windows 11's: Start, the same pins and windows, the clock, and the
 //! tray icons chosen for that monitor (#305). The system group stays on the main bar. With the Oxid style it is the main
-//! dock itself, drawn a second time (dock.rs); on the Left and Right edges it stands vertically along the monitor's height.
+//! dock itself, drawn a second time (dock.rs); a floating dock of another style stands there too (pill.rs); on the Left and Right edges it stands vertically along the monitor's height.
 //! A button with windows shows their previews on hover, and a click on one with several steps through them. A right click
 //! opens the same menus as on the primary bar (app menu, the bar menu, Start, the clock), next to this bar at the click.
 use super::*;
@@ -16,15 +16,18 @@ mod dock_mouse;
 mod drag;
 mod notch;
 mod own; // the settings a dock has of its own
+mod pill; // the floating dock of the other styles
 pub(crate) use dock::{hides, icon_for, lent, tick};
 pub(crate) use dock_anim::is_sliding as dock_sliding;
 pub(crate) use dock_mouse::fly_pos;
 pub(crate) use notch::{notch, notches};
 pub(crate) use own::{any_bell, any_liquid};
+pub(crate) use pill::follow_content;
 
 thread_local! {
     pub(super) static FRAMES: RefCell<HashMap<HWND, Cell<FrameBuf>>> = RefCell::new(HashMap::new());
     pub(super) static BARS: RefCell<Vec<(HWND, [i32; 4])>> = const { RefCell::new(Vec::new()) }; // window and its monitor (l, t, r, b)
+    pub(super) static EXTRA_META: RefCell<HashMap<HWND, crate::panels::Panel>> = RefCell::new(HashMap::new()); // extra panels on the main bar's monitor (#4243)
     // the scale the rest of the bar (and the shared icon caches) run at, noted while a bar is drawn at its own monitor's scale
     static BASE: Cell<f32> = const { Cell::new(1.0) };
     static DEPTH: Cell<u32> = const { Cell::new(0) };
@@ -113,7 +116,7 @@ pub(crate) fn enabled() -> bool {
 }
 
 pub(crate) fn set_enabled(on: bool) {
-    let _ = if on { std::fs::remove_file(off_marker()) } else { std::fs::write(off_marker(), "1") };
+    let _ = if on { winrust_common::user_fs::remove_file(off_marker()) } else { winrust_common::user_fs::write(off_marker(), "1") };
     if !on {
         for &t in unsafe { tray() }.iter().skip(1).filter(|&&t| !unsafe { hidden_at(t) || on_bar_monitor(t) }) {
             unsafe { give_back(t, OLD_STATE.get()) }; // our bars go: explorer's own come back on those monitors (not on a display without a taskbar, nor under the main bar)
@@ -237,13 +240,58 @@ pub(crate) fn current_edge() -> workarea::Edge {
     }
 }
 
-mod clock_width;
+/// Whether `w` is an extra panel instance on the main bar's monitor (as opposed to another monitor's bar).
+pub(crate) fn is_extra(w: HWND) -> bool {
+    EXTRA_META.with_borrow(|m| m.contains_key(&w))
+}
+
+pub(super) fn extra_of(w: HWND) -> Option<crate::panels::Panel> {
+    EXTRA_META.with_borrow(|m| m.get(&w).copied())
+}
+
+/// The screen edge a specific secondary bar or extra panel `w` stands on.
+pub(crate) fn edge_of(w: HWND) -> workarea::Edge {
+    extra_of(w).map_or_else(current_edge, |p| p.edge)
+}
+
+/// Per-panel module visibility for `w` (extra panel's own config, or secondary-monitor defaults).
+pub(super) fn modules_of(w: HWND) -> crate::panels::PanelModules {
+    if let Some(p) = extra_of(w) {
+        return p.modules;
+    }
+    crate::panels::PanelModules {
+        start: opt(Opt::SecondNoStart) == 0,
+        pins: opt(Opt::SecondNoPins) == 0,
+        windows: true,
+        search: opt(Opt::SecondNoSearch) == 0,
+        tray: opt(Opt::SecondNoTray) == 0,
+        clock: opt(Opt::SecondNoClock) == 0,
+        widgets: opt(Opt::SecondNoWidgets) == 0,
+    }
+}
+
+/// Extra panels always render as standard edge bars rather than floating Oxid docks.
+pub(super) fn use_dock(w: HWND) -> bool {
+    crate::mac_dock() && !is_extra(w)
+}
+
+/// The bar `w` is a floating dock, Oxid's or another style's: the main bar's row stands on it. Never an extra panel.
+pub(super) fn floats(w: HWND) -> bool {
+    pill::floats() && !is_extra(w)
+}
+
+pub(super) fn bar_side_titles(w: HWND) -> bool {
+    edge_of(w).is_vert() && opt(Opt::SideTitles) != 0 && !crate::mac()
+}
+
+pub(crate) mod clock_width;
 mod draw;
 mod fades;
 mod layout;
 mod tray_prefs;
 mod monitors;
 mod search;
+pub(crate) use search::position_fallback as position_search_fallback;
 mod vertical;
 mod wnd;
 #[cfg(test)]
@@ -251,12 +299,13 @@ mod second_tests;
 
 pub use monitors::others;
 pub(crate) use layout::{button_at_cursor, tray_icon_rects};
+pub(crate) use tray_prefs::tray_drawn;
 pub(crate) use monitors::{drifted, invalidate, invalidate_widgets, keep_bar_awake, own_work_area, release, repair_work_areas, reserved_work_area, restore_work_areas, sync, update};
 
 /// Where button `i` is on the bar of `w`'s monitor, on screen: a window there minimizes into it. None on the main bar's monitor.
 pub(crate) unsafe fn button_rect(w: HWND, i: i32) -> Option<RECT> {
     let bar = bar_on(&bars(), crate::mon_id(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST)))?;
-    let c = at_monitor(bar, || if crate::mac_dock() { dock::button_cx(bar, i) } else { wnd::button_cx(bar, i) })?;
+    let c = at_monitor(bar, || if floats(bar) { dock::button_cx(bar, i) } else { wnd::button_cx(bar, i) })?;
     Some(button_box(dock::stands(bar), c, vert()))
 }
 

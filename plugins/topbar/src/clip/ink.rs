@@ -44,7 +44,7 @@ impl Ink {
     }
 
     pub(super) fn save(self) {
-        let _ = winrust_common::style::write_atomic_bytes(&crate::appdata_file(FILE), self.encode().as_bytes());
+        let _ = winrust_common::user_fs::write_atomic(crate::appdata_file(FILE), self.encode().as_bytes());
     }
 }
 
@@ -63,7 +63,7 @@ impl std::ops::Deref for Mark {
 pub(super) struct Palette { bar: Rect, cell: i32, sep: i32 }
 
 pub(super) fn palette(s: &St) -> Option<Palette> {
-    if s.video || s.open_menu.is_some() || !matches!(s.tool, Some(Tool::Pen | Tool::Rect | Tool::Ellipse | Tool::Arrow | Tool::Text)) { return None; }
+    if s.video || s.open_menu.is_some() || !matches!(s.tool, Some(Tool::Pen | Tool::Rect | Tool::Ellipse | Tool::Arrow | Tool::Line | Tool::Text)) { return None; }
     let sel = s.sel?;
     let sb = current_sel_bar(s)?;
     let (bounds, _) = draw::sel_bounds(s, sel);

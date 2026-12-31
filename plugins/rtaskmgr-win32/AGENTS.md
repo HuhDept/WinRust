@@ -6,11 +6,14 @@ Task Manager opens this one. Test with `scripts\check.ps1 -p rtaskmgr-win32`. Us
 | File under `src/` | What |
 |---|---|
 | `main.rs`, `events.rs` | entry point, ETW self-check, and Win32/NWG event loop bindings |
-| `app/` (`mod`, `layout`, `mouse`, `clicks`, `columns`, `keyboard`, `menus`, `actions`, `row_actions`, `lifecycle`) | the window: UI state, layout, input, menus, actions, and lifecycle |
+| `app/` (`mod`, `state`, `frame`, `layout`, `looks`, `lifecycle`) | window state, integrated caption, page geometry, repaint tracking and lifecycle |
+| `app/` (`mouse`, `clicks`, `columns`, `hscroll`, `keyboard`, `navigate`, `search_edit`, `menus`, `actions`, `row_actions`) | input, navigation, native search edit, table controls and commands |
+| `app/` (`form`, `speed`, `prompts`, `review` and `review/interaction`) | Settings and hint rows, expandable Speed cards, confirmations, offscreen rendering and interaction tests |
 | `model/` (`mod`, `rows`, `build`, `order`) | pages, columns, table rows, per-page row construction, and which columns are shown in what order (cells, sort and widths keep the index in `columns()`) |
-| `data/` (`mod`, `gather`, `slow`, `cpu`, `refresh`, `warm`, `hints`) | system data: processes, services, startup, history, rules, and diagnostic hints; `gather` is the slow polling (a thread of its own per tick) with `slow` for what is read every few seconds (services, titles, GPU temperature), `cpu` computes CPU usage from kernel counters and `GetProcessTimes`, `refresh` puts its result into `Data` on the UI thread |
-| `draw/` (`mod`, `table`, `overlays`, `perf_view`, `perf_layout`, `perf_items`, `perf_names`), `ui/` (`mod`, `canvas`) | painting each page (GDI); theme, fonts, and drawing primitives |
-| `perf/` (`mod`, `disk`, `gpu`, `sysinfo`), `gpu.rs`, `hw/` (`mod`, `mem`, `disk`, `gpu`), `net.rs` | PDH counters and static system info; GPUs through DXGI/D3DKMT; SMBIOS, disk, NVML; per-process network through an ETW session |
+| `data/` (`mod`, `gather`, `slow`, `cpu`, `refresh`, `warm`, `hints`) | system data: processes, services, startup, history, rules, and diagnostic hints; `gather` is the slow polling (a thread of its own per tick) with `slow` for what is read every few seconds (services, titles, GPU and disk temperature), `cpu` computes CPU usage from kernel counters and `GetProcessTimes`, `refresh` puts its result into `Data` on the UI thread |
+| `draw/` (`mod`, `table`, `overlays`, `graph`, `perf_view`, `perf_layout`, `perf_items`, `perf_names`, `perf_cpu`, `perf_disk`, `perf_npu`) | page painters and performance plots |
+| `ui/` (`mod`, `canvas`, `contrast`, `run`, `smooth`) | theme, fonts, cached text runs and drawing primitives. The app owns the GDI+ session for rounded controls and plots, with plain GDI fallback. |
+| `perf/` (`mod`, `disk`, `disk_ioctl`, `gpu`, `sysinfo`), `gpu.rs`, `hw/` (`mod`, `mem`, `disk`, `gpu`), `net.rs` | PDH counters (incl. `\Memory\Pages/sec`), differential `IOCTL_DISK_PERFORMANCE` sampler (zero-access, saturating `u32` deltas, clean PDH fallback, RAM↔HDD paging saturation) and static system info; GPUs through DXGI/D3DKMT; SMBIOS, disk, NVML; per-process network through an ETW session |
 | `res.rs` | icons, description and publisher of exes (background thread, cached) |
 | `startup/` (`mod`, `sources`, `apps`, `switch`, `boot_log`) | Run keys, Startup folders, Store apps, scheduled tasks, services, StartupApproved toggle (`switch`: in the background, through an elevated copy `--startup-set` when it takes administrator rights), and boot log impact |
 | `boost/` (`mod`, `profiles`, `shell`) | the "Boost" page: Game / Work profiles, memory cache, extra shell processes |

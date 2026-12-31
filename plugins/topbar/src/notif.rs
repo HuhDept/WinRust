@@ -178,9 +178,10 @@ pub fn mark_seen(id: u32) {
     mark_seen_in(&mut SEEN.lock().unwrap_or_else(|e| e.into_inner()), list.as_deref(), id);
 }
 
+/// The effective notification state (#4136): a framed app window's BUSY/D3D report reads as accepting
+/// notifications, so toasts are not suppressed for a merely maximized ChatGPT.
 pub(crate) fn current_quns() -> Option<i32> {
-    let mut quns = 0i32;
-    (unsafe { windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut quns) } >= 0).then_some(quns)
+    unsafe { crate::effective_quns() }
 }
 
 pub fn welcome() -> bool { !crate::quiet::on() && quns_allows_toast(current_quns()) }

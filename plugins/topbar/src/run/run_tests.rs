@@ -1,10 +1,12 @@
 use super::desktops::{index_in, lock_pressed};
-use super::hook_match::{alt_down_after, alt_recovery_mask, stuck_alt, touchpad_search_tap};
-use super::synth::{
-    PostMsg, SynthKey, arm_suppress, dispatch_alt_up, is_remote_desktop_window, remote_win, run_synth_cmd,
-    should_probe_win, stuck_win, win_down_after,
+use super::hook_match::{
+    alt_down_after, alt_recovery_mask, alt_release_targets, alt_system_bits, stuck_alt, touchpad_search_tap,
 };
-use std::sync::atomic::AtomicBool;
+use super::synth::{
+    PostMsg, SynthKey, arm_suppress, dispatch_alt_up, is_remote_desktop_window, recover_alt_modifiers, remote_win,
+    run_synth_cmd, should_probe_win, should_release_stuck_alt, stuck_win, track_alt_state, win_down_after,
+};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_LMENU, VK_LWIN, VK_MENU, VK_RMENU, VK_RWIN};
 
 #[test]
@@ -25,34 +27,33 @@ fn match_touchpad_gesture_classifies_injected_chords_and_guards() {
 
     // 3/4-finger tap: Win+Ctrl+Shift+F22 -> Search regardless of Explorer state
     let search_mods = MOD_WIN | MOD_CONTROL | MOD_SHIFT;
-    assert_eq!(match_touchpad_gesture(VK_F22 as u32, search_mods, false, true, false), Some(TouchpadGesture::Search));
-    assert_eq!(match_touchpad_gesture(VK_F22 as u32, search_mods, false, false, false), Some(TouchpadGesture::Search));
-    assert_eq!(match_touchpad_gesture(VK_F22 as u32, MOD_WIN | MOD_SHIFT, false, false, false), None);
-    assert_eq!(match_touchpad_gesture(VK_F22 as u32, search_mods | MOD_ALT, false, false, false), None);
+    assert_eq!(match_touchpad_gesture(VK_F22 as u32, search_mods, false, true), Some(TouchpadGesture::Search));
+    assert_eq!(match_touchpad_gesture(VK_F22 as u32, search_mods, false, false), Some(TouchpadGesture::Search));
+    assert_eq!(match_touchpad_gesture(VK_F22 as u32, MOD_WIN | MOD_SHIFT, false, false), None);
+    assert_eq!(match_touchpad_gesture(VK_F22 as u32, search_mods | MOD_ALT, false, false), None);
 
     // 3/4-finger swipe down: Win+D -> ShowDesktop (both with and without Explorer; extra mods excluded)
-    assert_eq!(match_touchpad_gesture(b'D' as u32, MOD_WIN, false, true, false), Some(TouchpadGesture::ShowDesktop));
-    assert_eq!(match_touchpad_gesture(b'D' as u32, MOD_WIN, false, false, false), Some(TouchpadGesture::ShowDesktop));
-    assert_eq!(match_touchpad_gesture(b'D' as u32, MOD_WIN | MOD_CONTROL, false, false, false), None);
-    assert_eq!(match_touchpad_gesture(b'D' as u32, MOD_WIN | MOD_SHIFT, false, false, false), None);
-    assert_eq!(match_touchpad_gesture(b'D' as u32, MOD_WIN | MOD_ALT, false, false, false), None);
-    assert_eq!(match_touchpad_gesture(b'D' as u32, 0, false, false, false), None);
+    assert_eq!(match_touchpad_gesture(b'D' as u32, MOD_WIN, false, true), Some(TouchpadGesture::ShowDesktop));
+    assert_eq!(match_touchpad_gesture(b'D' as u32, MOD_WIN, false, false), Some(TouchpadGesture::ShowDesktop));
+    assert_eq!(match_touchpad_gesture(b'D' as u32, MOD_WIN | MOD_CONTROL, false, false), None);
+    assert_eq!(match_touchpad_gesture(b'D' as u32, MOD_WIN | MOD_SHIFT, false, false), None);
+    assert_eq!(match_touchpad_gesture(b'D' as u32, MOD_WIN | MOD_ALT, false, false), None);
+    assert_eq!(match_touchpad_gesture(b'D' as u32, 0, false, false), None);
 
     // 3/4-finger swipe up: Win+Tab -> TaskView only when Explorer is absent
-    assert_eq!(match_touchpad_gesture(VK_TAB as u32, MOD_WIN, false, false, false), Some(TouchpadGesture::TaskView));
-    assert_eq!(match_touchpad_gesture(VK_TAB as u32, MOD_WIN, false, true, false), None);
-    assert_eq!(match_touchpad_gesture(VK_TAB as u32, MOD_WIN | MOD_SHIFT, false, false, false), None);
-    assert_eq!(match_touchpad_gesture(VK_TAB as u32, MOD_WIN | MOD_CONTROL, false, false, false), None);
-    assert_eq!(match_touchpad_gesture(VK_TAB as u32, MOD_ALT, false, false, false), None);
+    assert_eq!(match_touchpad_gesture(VK_TAB as u32, MOD_WIN, false, false), Some(TouchpadGesture::TaskView));
+    assert_eq!(match_touchpad_gesture(VK_TAB as u32, MOD_WIN, false, true), None);
+    assert_eq!(match_touchpad_gesture(VK_TAB as u32, MOD_WIN | MOD_SHIFT, false, false), None);
+    assert_eq!(match_touchpad_gesture(VK_TAB as u32, MOD_WIN | MOD_CONTROL, false, false), None);
+    assert_eq!(match_touchpad_gesture(VK_TAB as u32, MOD_ALT, false, false), None);
 
     // 4-finger swipe left/right (virtual desktops) stays untouched
-    assert_eq!(match_touchpad_gesture(VK_LEFT as u32, MOD_WIN | MOD_CONTROL, false, false, false), None);
-    assert_eq!(match_touchpad_gesture(VK_RIGHT as u32, MOD_WIN | MOD_CONTROL, false, false, false), None);
+    assert_eq!(match_touchpad_gesture(VK_LEFT as u32, MOD_WIN | MOD_CONTROL, false, false), None);
+    assert_eq!(match_touchpad_gesture(VK_RIGHT as u32, MOD_WIN | MOD_CONTROL, false, false), None);
 
-    // Remote desktop / VM foreground and own SendInput probe never hijack gestures
+    // Remote desktop / VM foreground never hijacks gestures
     for (vk, mods) in [(VK_F22 as u32, search_mods), (b'D' as u32, MOD_WIN), (VK_TAB as u32, MOD_WIN)] {
-        assert_eq!(match_touchpad_gesture(vk, mods, true, false, false), None);
-        assert_eq!(match_touchpad_gesture(vk, mods, false, false, true), None);
+        assert_eq!(match_touchpad_gesture(vk, mods, true, false), None);
     }
 }
 
@@ -66,7 +67,7 @@ fn injected_gesture_step_suppresses_repeats_and_handles_out_of_order_releases() 
     let swallowed = AtomicU32::new(0);
     let mask_win = AtomicBool::new(false);
     let step = |vk: u32, down: bool, mods: u32, explorer_up: bool| {
-        let g = match_touchpad_gesture(vk, mods, false, explorer_up, false);
+        let g = match_touchpad_gesture(vk, mods, false, explorer_up);
         step_injected_gesture(&swallowed, &mask_win, vk, down, g)
     };
 
@@ -146,6 +147,7 @@ fn a_win_key_the_remote_client_leaves_opens_our_start() {
 #[test]
 fn a_win_release_over_a_remote_client_clears_only_its_swallowed_press() {
     use super::*;
+    let _guard = super::hook::HOOK_GLOBALS.lock().unwrap_or_else(|e| e.into_inner());
     // Both Win presses and K were swallowed locally. Focus moved to a VM before the Win releases.
     let k = KBDLLHOOKSTRUCT { vkCode: b'K' as u32, ..Default::default() };
     SWALLOWED_KEYS.with_borrow_mut(|keys| keys.push(k.vkCode));
@@ -286,10 +288,144 @@ fn alt_down_and_stuck_alt_cover_lalt_ralt_release_stuck_stale_and_guards() {
     assert_eq!(alt_recovery_mask(0, 1, false, false, false), 1);
     assert_eq!(alt_recovery_mask(0, 2, false, false, false), 2);
     assert_eq!(alt_recovery_mask(0, 2, true, false, false), 0); // leave AltGr alone
+    assert_eq!(alt_recovery_mask(0, 4, true, false, false), 0); // generic VK_MENU under Ctrl may be a real AltGr
     assert_eq!(alt_recovery_mask(0, 3, true, false, false), 1); // recover LAlt even while Ctrl is held
     assert_eq!(alt_recovery_mask(0, 1, false, true, false), 0); // leave remote desktop alone
     assert_eq!(alt_recovery_mask(0, 1, false, false, true), 0); // leave active Alt+Tab alone
     assert_eq!(alt_recovery_mask(1, 0, false, false, false), 0); // stale hook state does not queue a release
+}
+
+#[test]
+fn generic_vk_menu_left_down_is_recovered_as_generic_alt() {
+    // #4387: physical Alt press/release leaves the hook clean; a game/Windows can still leave the generic VK_MENU
+    // slot down (GetAsyncKeyState(VK_MENU) < 0 while both L/R report up), which L/R releases and physical Alt never clear.
+    let seen = alt_down_after(alt_down_after(0, VK_LMENU as u32, true), VK_LMENU as u32, false);
+    assert_eq!(seen, 0);
+    let sys = alt_system_bits(false, false, true);
+    assert_eq!(sys, 4);
+    assert_eq!(stuck_alt(seen, sys), 4);
+    assert_eq!(alt_recovery_mask(seen, sys, false, false, false), 4);
+    assert_eq!(alt_release_targets(4).collect::<Vec<_>>(), [(VK_MENU, false)]);
+    assert_eq!(alt_recovery_mask(seen, sys, true, false, false), 0); // Ctrl guards generic Alt (AltGr race)
+    assert_eq!(alt_recovery_mask(seen, sys, false, true, false), 0); // remote desktop guard
+    assert_eq!(alt_recovery_mask(seen, sys, false, false, true), 0); // active Alt+Tab guard
+
+    // A real L/R Alt also makes GetAsyncKeyState(VK_MENU) true, but must stay L/R recovery, not generic.
+    assert_eq!(alt_system_bits(true, false, true), 1);
+    assert_eq!(alt_system_bits(false, true, true), 2);
+    assert_eq!(alt_system_bits(false, false, false), 0);
+    assert_eq!(stuck_alt(1, 4), 0); // stale hook view waits for reset before releasing generic Alt
+
+    // RecoverRelease skips a re-pressed key and keeps Ctrl+RAlt/generic AltGr safe, while still releasing LAlt.
+    assert!(should_release_stuck_alt(VK_LMENU, true, false, true));
+    assert!(!should_release_stuck_alt(VK_RMENU, true, false, true));
+    assert!(!should_release_stuck_alt(VK_MENU, true, false, true));
+    assert!(should_release_stuck_alt(VK_MENU, true, false, false));
+    assert!(!should_release_stuck_alt(VK_MENU, false, false, false));
+    assert!(!should_release_stuck_alt(VK_MENU, true, true, false));
+}
+
+#[test]
+fn stale_alt_state_with_generic_vk_menu_recovers_on_first_key_and_foreground_switch() {
+    let sys = alt_system_bits(false, false, true);
+    assert_eq!(sys, 4);
+
+    // Lost LAlt-up: hook still holds LAlt bit while Windows has both physical keys up and generic VK_MENU stuck.
+    let state = AtomicU8::new(1);
+    let mut queued = Vec::new();
+    let mut swallowed = Vec::new();
+    let did_swallow = track_alt_state(
+        &state, b'A' as u32, true, false, sys, false, false, false,
+        |vk, ext| {
+            queued.push((vk, ext));
+            true
+        },
+        |vk| swallowed.push(vk),
+    );
+    assert!(did_swallow, "first unwanted Alt+key-down is swallowed while recovery runs");
+    assert_eq!(state.load(Relaxed), 0, "stale ALT_DOWN bits clear before the recovery decision");
+    assert_eq!(queued, vec![(VK_MENU, false)]);
+    assert_eq!(swallowed, vec![b'A' as u32]);
+
+    // Key-up of the swallowed key and a later repeat neither queue again nor get swallowed.
+    assert!(!track_alt_state(
+        &state, b'A' as u32, false, false, 0, false, false, false,
+        |_, _| panic!("key-up must not queue recovery"),
+        |_| panic!("key-up is paired by SWALLOWED_KEYS in hook.rs"),
+    ));
+    assert!(!track_alt_state(
+        &state, b'A' as u32, true, false, 0, false, false, false,
+        |_, _| panic!("repeat after recovery must pass"),
+        |_| panic!("repeat after recovery must pass"),
+    ));
+
+    // Foreground change with the same stale/generic state clears ALT_DOWN and yields RecoverRelease(VK_MENU,false).
+    let fg_state = AtomicU8::new(1);
+    let mut cmds = Vec::new();
+    recover_alt_modifiers(&fg_state, sys, false, false, false, |vk, ext| {
+        cmds.push(SynthKey::RecoverRelease { vk, extended: ext });
+    });
+    assert_eq!(fg_state.load(Relaxed), 0);
+    assert_eq!(cmds, vec![SynthKey::RecoverRelease { vk: VK_MENU, extended: false }]);
+
+    // Genuine LAlt held (generic reports true too): no release on key-down or foreground change.
+    let held = AtomicU8::new(1);
+    let sys_held = alt_system_bits(true, false, true);
+    assert_eq!(sys_held, 1);
+    assert!(!track_alt_state(
+        &held, b'A' as u32, true, false, sys_held, false, false, false,
+        |_, _| panic!("held LAlt must not queue recovery"),
+        |_| panic!("held LAlt key must pass"),
+    ));
+    assert_eq!(held.load(Relaxed), 1);
+    recover_alt_modifiers(&held, sys_held, false, false, false, |_, _| panic!("held LAlt must not release"));
+    assert_eq!(held.load(Relaxed), 1);
+    // Physical LAlt key-up pairing clears tracked state without recovery.
+    assert!(!track_alt_state(
+        &held, VK_LMENU as u32, false, false, 0, false, false, false,
+        |_, _| panic!("normal Alt-up must not queue recovery"),
+        |_| panic!("normal Alt-up must pass"),
+    ));
+    assert_eq!(held.load(Relaxed), 0);
+}
+
+#[test]
+fn alt_recovery_swallow_rechecks_alt_down_and_respects_switcher_and_ctrl_altgr() {
+    let sys = alt_system_bits(false, false, true);
+    // Physical Alt re-pressed between queueing recovery and the swallow decision: do not swallow the key, since
+    // kb-synth will skip the release when ALT_DOWN is set.
+    let state = AtomicU8::new(1);
+    let did_swallow = track_alt_state(
+        &state, b'B' as u32, true, false, sys, false, false, false,
+        |_, _| {
+            state.store(1, Relaxed); // simulated Alt-down race before swallow
+            true
+        },
+        |_| panic!("racing physical Alt must not lose the key"),
+    );
+    assert!(!did_swallow);
+
+    // Active Alt+Tab keeps both tracked state and no recovery.
+    let switching_state = AtomicU8::new(1);
+    assert!(!track_alt_state(
+        &switching_state, b'C' as u32, true, false, sys, false, false, true,
+        |_, _| panic!("switching must not queue recovery"),
+        |_| panic!("switching must not swallow"),
+    ));
+    assert_eq!(switching_state.load(Relaxed), 1);
+    recover_alt_modifiers(&switching_state, sys, false, false, true, |_, _| panic!("switching must not release"));
+    assert_eq!(switching_state.load(Relaxed), 1);
+
+    // Ctrl+RAlt AltGr (generic may also report down): neither recovery nor RecoverRelease touches RAlt/generic.
+    assert!(!track_alt_state(
+        &AtomicU8::new(2), b'A' as u32, true, false, alt_system_bits(false, true, true), true, false, false,
+        |_, _| panic!("AltGr must not queue recovery"),
+        |_| panic!("AltGr key must pass"),
+    ));
+    recover_alt_modifiers(
+        &AtomicU8::new(0), alt_system_bits(false, false, true), true, false, false,
+        |_, _| panic!("generic VK_MENU under Ctrl must not release"),
+    );
 }
 
 #[test]
@@ -318,6 +454,9 @@ fn detects_remote_desktop_and_vm_windows_without_catching_dialogs_or_local_apps(
         ("SDL_app", "Moonlight.exe"),
         ("VMUIFrame", "vmware.exe"),
         ("VMPlayerFrame", "vmplayer.exe"),
+        ("Session", "Horizon-Protocol.exe"),
+        ("Session", "vmware-remotemks.exe"),
+        ("Session", "remotemks.exe"),
         ("QWidget", "VirtualBoxVM.exe"),
         ("HwndWrapper[vmconnect.exe]", "vmconnect.exe"),
         ("SDL_app", "qemu-system-x86_64.exe"),
@@ -328,6 +467,8 @@ fn detects_remote_desktop_and_vm_windows_without_catching_dialogs_or_local_apps(
     // Standard dialogs on remote clients and ordinary local apps stay local
     assert!(!is_remote_desktop_window("#32770", "SunloginClient.exe"));
     assert!(!is_remote_desktop_window("#32768", "ToDesk.exe"));
+    assert!(!is_remote_desktop_window("#32770", "horizon-protocol.exe"));
+    assert!(!is_remote_desktop_window("Session", "horizon-client.exe"));
     assert!(!is_remote_desktop_window("Chrome_WidgetWin_1", "chrome.exe"));
     assert!(!is_remote_desktop_window("CabinetWClass", "explorer.exe"));
     assert!(!is_remote_desktop_window("QWidget", "obs64.exe"));
@@ -337,15 +478,21 @@ fn detects_remote_desktop_and_vm_windows_without_catching_dialogs_or_local_apps(
 fn win_digits_are_ours_until_turned_off() {
     use super::hook_match::win_digit;
     use crate::i18n::shortcuts as sc;
-    for (i, vk) in (b'1'..=b'9').enumerate() {
-        assert_eq!(win_digit(sc::MOD_WIN, vk as u32, false), Some(i));
-        assert_eq!(win_digit(sc::MOD_WIN, vk as u32, true), None);
-        for more in [sc::MOD_CONTROL, sc::MOD_ALT, sc::MOD_SHIFT] {
-            assert_eq!(win_digit(sc::MOD_WIN | more, vk as u32, false), None);
+    for (i, vk) in b"1234567890".iter().copied().enumerate() {
+        for (mods, new_instance) in [(sc::MOD_WIN, false), (sc::MOD_WIN | sc::MOD_SHIFT, true)] {
+            assert_eq!(win_digit(mods, vk as u32, false, sc::defaults), Some((i, new_instance)));
+            assert_eq!(win_digit(mods, vk as u32, true, sc::defaults), None);
+            for more in [sc::MOD_CONTROL, sc::MOD_ALT] {
+                assert_eq!(win_digit(mods | more, vk as u32, false, sc::defaults), None);
+            }
         }
-        assert_eq!(win_digit(0, vk as u32, false), None);
+        assert_eq!(win_digit(0, vk as u32, false, sc::defaults), None);
     }
-    assert_eq!(win_digit(sc::MOD_WIN, b'0' as u32, false), None);
+    assert_eq!(win_digit(sc::MOD_WIN, b'A' as u32, false, sc::defaults), None);
+    let remapped = sc::parse_table("topbar.clipboard = Win+Shift+1\nsearch.win_s = Win+0\n");
+    assert_eq!(win_digit(sc::MOD_WIN | sc::MOD_SHIFT, b'1' as u32, false, || remapped), None);
+    assert_eq!(win_digit(sc::MOD_WIN, b'0' as u32, false, || remapped), None);
+    assert_eq!(win_digit(sc::MOD_WIN, b'1' as u32, false, || remapped), Some((0, false)));
 }
 
 #[test]
@@ -375,7 +522,8 @@ fn emoji_and_win_q_fallbacks_respect_remaps_and_disables() {
     assert!(!matches_emoji_hook(&t, MOD_WIN, semi, true, false));
     assert!(!matches_emoji_hook(&t, MOD_WIN, dot, false, true));
     assert!(!matches_emoji_hook(&t, MOD_WIN, semi, false, true));
-    assert!(matches_win_q_fallback(&t, MOD_WIN, 0x51));
+    // Default Win+Q belongs to BarCloseWindow, so the legacy search fallback yields
+    assert!(!matches_win_q_fallback(&t, MOD_WIN, 0x51));
 
     // Remapping BarEmoji takes over even while Explorer runs, and stops Win+; fallback
     let mut custom = t;
@@ -565,11 +713,17 @@ fn stuck_win_and_alt_recovery_never_freezes_when_blocked_or_swallows_modifiers()
     assert_eq!(win_recovery_mask(1, 0, false), 0);
     assert_eq!(win_recovery_mask(0, 1, true), 0);
 
-    // #3152: never swallow a key when SendInput is blocked (queued == false) or when the key is a modifier.
-    assert!(should_swallow_on_recovery(true, false));
-    assert!(!should_swallow_on_recovery(false, false));
-    assert!(!should_swallow_on_recovery(true, true));
-    assert!(!should_swallow_on_recovery(false, true));
+    // #3152: never swallow a key when SendInput is blocked (queued == false) or when the key is a modifier;
+    // #2936: a lock key is exempt the same way (eaten, it never toggles).
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_CAPITAL, VK_NUMLOCK, VK_SCROLL, VK_SHIFT};
+    assert!(should_swallow_on_recovery(true, b'A' as u32));
+    assert!(!should_swallow_on_recovery(false, b'A' as u32));
+    assert!(!should_swallow_on_recovery(true, VK_SHIFT as u32));
+    assert!(!should_swallow_on_recovery(false, VK_SHIFT as u32));
+    for vk in [VK_CAPITAL, VK_NUMLOCK, VK_SCROLL] {
+        assert!(!should_swallow_on_recovery(true, vk as u32), "lock vk {vk:#x} is exempt from recovery");
+        assert!(!should_swallow_on_recovery(false, vk as u32), "lock vk {vk:#x} is exempt from recovery");
+    }
 
     // #3152: if SendInput is blocked AND Windows already holds Win stuck down, let hardware Win pass through to clear it.
     assert!(should_swallow_win_down(true, false, true));
@@ -624,8 +778,8 @@ fn synth_cmd_dispatches_chord_mask_and_recover_release() {
 #[test]
 fn win_ctrl_t_and_third_party_win_chords_pass_through_without_explorer() {
     use super::hook_match::{
-        ctrl_esc_start, is_win_mask_vk, match_shell_hook, match_window_mgmt_hook, matches_emoji_hook, panel_key,
-        should_open_start_on_win_up, should_swallow_win_down, win_digit,
+        WinUpAction, ctrl_esc_start, is_win_mask_vk, lone_win_up_action, match_shell_hook, match_window_mgmt_hook,
+        matches_emoji_hook, panel_key, should_swallow_win_down, win_digit,
     };
     use crate::i18n::shortcuts::{defaults, MOD_CONTROL, MOD_WIN};
 
@@ -639,7 +793,7 @@ fn win_ctrl_t_and_third_party_win_chords_pass_through_without_explorer() {
         assert!(!matches_emoji_hook(&t, mods, vk_t, explorer_up, false));
         assert!(!panel_key(&t, mods, vk_t, explorer_up));
     }
-    assert_eq!(win_digit(mods, vk_t, false), None);
+    assert_eq!(win_digit(mods, vk_t, false, crate::i18n::shortcuts::defaults), None);
     assert!(!ctrl_esc_start(&t, mods, vk_t));
 
     // Without Explorer, Win down is never swallowed even when SendInput is blocked, so third-party hooks still see Win+Ctrl+T.
@@ -649,10 +803,10 @@ fn win_ctrl_t_and_third_party_win_chords_pass_through_without_explorer() {
     assert!(!should_probe_win(true, true, false, false));
 
     // Lone Win release still opens our Start without Explorer even if SendInput is blocked (no stock Start can double-open).
-    assert!(should_open_start_on_win_up(true, true));
-    assert!(!should_open_start_on_win_up(false, true));
-    assert!(should_open_start_on_win_up(true, false));
-    assert!(should_open_start_on_win_up(false, false));
+    assert_eq!(lone_win_up_action(false, true, true, false, false), WinUpAction::OpenAndSwallow);
+    assert_eq!(lone_win_up_action(false, false, true, true, false), WinUpAction::Pass);
+    assert_eq!(lone_win_up_action(false, true, false, false, false), WinUpAction::OpenAndSwallow);
+    assert_eq!(lone_win_up_action(false, false, false, false, false), WinUpAction::OpenAndPass);
 
     // Both Windows/WinRust's 0xE8 key-down and PowerToys/AHK's injected 0xFF key-up/down mark Win as used by a chord.
     assert!(is_win_mask_vk(0xE8, true));
@@ -663,4 +817,318 @@ fn win_ctrl_t_and_third_party_win_chords_pass_through_without_explorer() {
     assert!(!is_win_mask_vk(vk_t, false));
     assert!(!is_win_mask_vk(VK_LWIN as u32, true));
     assert!(!is_win_mask_vk(VK_LWIN as u32, false));
+}
+
+#[test]
+fn close_foreground_chord_resolution_and_win_q_fallback() {
+    use super::hook_match::{matches_close_foreground, matches_win_q_fallback};
+    use super::sc::{self, Action, MOD_ALT, MOD_WIN, NONE, parse_table};
+
+    let t = sc::defaults();
+    assert!(matches_close_foreground(&t, MOD_WIN, 0x51));
+    assert!(!matches_close_foreground(&t, MOD_WIN | MOD_ALT, 0x51));
+    assert!(!matches_close_foreground(&t, MOD_WIN, 0x53));
+    // Default Win+Q closes the window, so the guarded Win+Q search fallback yields
+    assert!(!matches_win_q_fallback(&t, MOD_WIN, 0x51));
+
+    // Disabling it frees Win+Q for the search fallback; remapping retargets the close action
+    let off = parse_table("topbar.close_window = none\n");
+    assert!(!matches_close_foreground(&off, MOD_WIN, 0x51));
+    assert!(matches_win_q_fallback(&off, MOD_WIN, 0x51));
+    let remapped = parse_table("topbar.close_window = Win+Alt+Q\n");
+    assert!(!matches_close_foreground(&remapped, MOD_WIN, 0x51));
+    assert!(matches_close_foreground(&remapped, MOD_WIN | MOD_ALT, 0x51));
+    assert!(matches_win_q_fallback(&remapped, MOD_WIN, 0x51));
+    assert_eq!(t[Action::BarCloseWindow as usize], Action::BarCloseWindow.default());
+    assert_eq!(off[Action::BarCloseWindow as usize], NONE);
+
+    // Default close yields to another global action explicitly configured on Win+Q (no tracker shadowing)
+    let search = parse_table("search.win_s = Win+Q\n");
+    assert!(!matches_close_foreground(&search, MOD_WIN, 0x51));
+    assert!(search[Action::SearchWinS as usize].matches(MOD_WIN, 0x51));
+    assert!(!matches_win_q_fallback(&search, MOD_WIN, 0x51));
+    let search_open = parse_table("search.open = Win+Q\n");
+    assert!(!matches_close_foreground(&search_open, MOD_WIN, 0x51));
+    assert!(search_open[Action::SearchOpen as usize].matches(MOD_WIN, 0x51));
+    let clip = parse_table("topbar.clipboard = Win+Q\n");
+    assert!(!matches_close_foreground(&clip, MOD_WIN, 0x51));
+    assert!(clip[Action::BarClip as usize].matches(MOD_WIN, 0x51));
+    assert!(!matches_win_q_fallback(&clip, MOD_WIN, 0x51));
+
+    // An explicit close remap still wins on its chord, even if another global action is on the same chord
+    let explicit = parse_table("topbar.close_window = Win+Alt+Q\ntopbar.clipboard = Win+Alt+Q\n");
+    assert!(matches_close_foreground(&explicit, MOD_WIN | MOD_ALT, 0x51));
+    assert!(explicit[Action::BarClip as usize].matches(MOD_WIN | MOD_ALT, 0x51));
+}
+
+#[test]
+fn close_dispatch_precedes_tile_hdr_and_always_on_top_groups() {
+    use super::*;
+    use super::hook_match::matches_close_foreground;
+    use super::hook_shortcuts::handle_shortcuts;
+    use super::sc::{self, Action, MOD_ALT, MOD_CONTROL, MOD_WIN, Shortcut, parse_table};
+    use super::{TILE_KEY_DOWN, TILE_VK, WIN_DOWN, WIN_HELD};
+    use std::sync::atomic::Ordering::Relaxed;
+    let _guard = super::hook::HOOK_GLOBALS.lock().unwrap_or_else(|e| e.into_inner());
+
+    // Every global group dispatched after the close hook can be claimed by an explicit close remap
+    let base = sc::defaults();
+    for (id, mods, vk) in [
+        ("topbar.tile", MOD_WIN | MOD_ALT, 0x54),
+        ("tiler.toggle", MOD_WIN | MOD_ALT, 0x59),
+        ("tiler.focus_left", MOD_WIN | MOD_ALT, 0x25),
+        ("topbar.hdr", MOD_WIN | MOD_ALT, 0x42),
+        ("topbar.always_on_top", MOD_WIN | MOD_CONTROL, 0x54),
+    ] {
+        let chord = Shortcut::new(mods, vk).format();
+        let t = parse_table(&format!("{id} = {chord}\ntopbar.close_window = {chord}\n"));
+        assert!(matches_close_foreground(&t, mods, vk), "{id}");
+        assert!(!matches_close_foreground(&base, mods, vk), "{id} default");
+    }
+    // Conversely, an earlier global group explicitly bound to Win+Q beats default close
+    let tile_q = parse_table("topbar.tile = Win+Q\n");
+    assert!(!matches_close_foreground(&tile_q, MOD_WIN, 0x51));
+    assert!(tile_q[Action::BarTile as usize].matches(MOD_WIN, 0x51));
+
+    // Real dispatch: default BarTile still runs, and its key-up swallow stays ahead of the close hook
+    WIN_DOWN.store(1, Relaxed);
+    WIN_HELD.store(0, Relaxed);
+    TILE_VK.store(0, Relaxed);
+    TILE_KEY_DOWN.store(false, Relaxed);
+    let down = KBDLLHOOKSTRUCT { vkCode: 0x54, flags: LLKHF_ALTDOWN, ..Default::default() };
+    let tile_taken = unsafe { handle_shortcuts(&down, true, false) };
+    let tile_down = TILE_KEY_DOWN.load(Relaxed);
+    let tile_vk = TILE_VK.load(Relaxed);
+    let held = WIN_HELD.load(Relaxed);
+    WIN_HELD.store(0x54, Relaxed);
+    let up = KBDLLHOOKSTRUCT { vkCode: 0x54, flags: LLKHF_ALTDOWN, ..Default::default() };
+    let swallowed = unsafe { handle_shortcuts(&up, false, false) };
+    let tile_down_after_up = TILE_KEY_DOWN.load(Relaxed);
+    let held_after_up = WIN_HELD.load(Relaxed);
+    WIN_HELD.store(0, Relaxed);
+    WIN_DOWN.store(0, Relaxed);
+    assert!(tile_taken);
+    assert!(tile_down);
+    assert_eq!(tile_vk, 0x54);
+    assert_eq!(held, 0, "close hook must not claim default BarTile's chord");
+    assert!(swallowed);
+    assert!(!tile_down_after_up);
+    assert_eq!(held_after_up, 0x54);
+}
+
+#[test]
+fn lock_keys_pass_the_hook_even_with_a_swallowed_win_bit() {
+    use super::*;
+    use std::sync::atomic::Ordering::Relaxed;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_CAPITAL, VK_NUMLOCK, VK_SCROLL};
+    let _guard = super::hook::HOOK_GLOBALS.lock().unwrap_or_else(|e| e.into_inner());
+    REMOTE_FG.store(false, Relaxed);
+    let pair = |vk: u32| [WM_KEYDOWN, WM_KEYUP].map(|msg| {
+        let k = KBDLLHOOKSTRUCT { vkCode: vk, ..Default::default() };
+        unsafe { kb_hook(0, msg as _, &k as *const _ as LPARAM) }
+    });
+    // #2936: a lock key the hook eats never toggles in the system, LED included. They pass in the
+    // ordinary state, and must keep passing when a swallowed Win bit is still set (the generic
+    // anti-leak swallow below), while an ordinary key is still swallowed with that bit set.
+    for vk in [VK_SCROLL as u32, VK_CAPITAL as u32, VK_NUMLOCK as u32] {
+        assert_eq!(pair(vk), [0, 0], "vk {vk:#x} passes normally");
+    }
+    SWALLOWED_WIN.store(1, Relaxed);
+    for vk in [VK_SCROLL as u32, VK_CAPITAL as u32, VK_NUMLOCK as u32] {
+        assert_eq!(pair(vk), [0, 0], "vk {vk:#x} passes with a swallowed Win bit");
+    }
+    assert_eq!(pair(b'A' as u32)[0], 1, "an ordinary key is still swallowed with that bit set");
+    SWALLOWED_WIN.store(0, Relaxed);
+    SWALLOWED_KEYS.with_borrow_mut(|keys| keys.retain(|&vk| vk != b'A' as u32));
+}
+
+#[test]
+fn taskmgr_hook_matches_toggle_and_ctrl_shift_esc() {
+    use super::VK_ESCAPE;
+    use super::hook_match::matches_taskmgr_hook;
+    use super::sc::{self, Action, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, parse_table};
+    const ESC: u32 = VK_ESCAPE as u32;
+    let base = sc::defaults();
+
+    // Nothing matches when rtaskmgr-win32 is not installed
+    assert!(!matches_taskmgr_hook(&base, MOD_CONTROL | MOD_ALT, 0x54, false));
+    assert!(!matches_taskmgr_hook(&base, MOD_CONTROL | MOD_SHIFT, ESC, false));
+
+    // Default Ctrl+Alt+T and system Ctrl+Shift+Esc both match when installed
+    assert!(matches_taskmgr_hook(&base, MOD_CONTROL | MOD_ALT, 0x54, true));
+    assert!(matches_taskmgr_hook(&base, MOD_CONTROL | MOD_SHIFT, ESC, true));
+    assert!(!matches_taskmgr_hook(&base, MOD_CONTROL, ESC, true));
+    assert!(!matches_taskmgr_hook(&base, MOD_WIN | MOD_ALT, 0x54, true));
+
+    // Explicit remap to Win+Alt+T wins over default BarTile, and Ctrl+Shift+Esc still works
+    let remapped = parse_table("taskmgr.toggle = Win+Alt+T\n");
+    assert!(matches_taskmgr_hook(&remapped, MOD_WIN | MOD_ALT, 0x54, true));
+    assert!(!matches_taskmgr_hook(&remapped, MOD_CONTROL | MOD_ALT, 0x54, true));
+    assert!(matches_taskmgr_hook(&remapped, MOD_CONTROL | MOD_SHIFT, ESC, true));
+
+    // Default TaskmgrToggle yields when another global action explicitly claims Ctrl+Alt+T
+    let claimed = parse_table("topbar.tile = Ctrl+Alt+T\n");
+    assert!(!matches_taskmgr_hook(&claimed, MOD_CONTROL | MOD_ALT, 0x54, true));
+    assert!(claimed[Action::BarTile as usize].matches(MOD_CONTROL | MOD_ALT, 0x54));
+
+    // Ctrl+Shift+Esc yields when another global action claims it, and still works when TaskmgrToggle is disabled
+    let esc_claimed = parse_table("topbar.clipboard = Ctrl+Shift+Esc\n");
+    assert!(!matches_taskmgr_hook(&esc_claimed, MOD_CONTROL | MOD_SHIFT, ESC, true));
+    let disabled = parse_table("taskmgr.toggle = none\n");
+    assert!(!matches_taskmgr_hook(&disabled, MOD_CONTROL | MOD_ALT, 0x54, true));
+    assert!(matches_taskmgr_hook(&disabled, MOD_CONTROL | MOD_SHIFT, ESC, true));
+}
+
+#[test]
+fn alt_tab_delegates_to_downstream_hooks_before_opening_switcher() {
+    use super::remote::{AltTabAction, alt_tab_action};
+
+    // Switcher closed: downstream grab hook consumes key-down -> pass through without opening switcher
+    assert_eq!(alt_tab_action(false, true, Some(1)), AltTabAction::PassDownstream(1));
+    // Switcher closed: key-up passes downstream result (whether 1 or 0) so key-up is never stranded
+    assert_eq!(alt_tab_action(false, false, Some(1)), AltTabAction::PassDownstream(1));
+    assert_eq!(alt_tab_action(false, false, Some(0)), AltTabAction::PassDownstream(0));
+    // Switcher closed: no downstream hook consumed key-down -> open switcher
+    assert_eq!(alt_tab_action(false, true, Some(0)), AltTabAction::StepSwitcher);
+    // Switcher already open: keep owning Tab down/up without forwarding downstream
+    assert_eq!(alt_tab_action(true, true, None), AltTabAction::StepSwitcher);
+    assert_eq!(alt_tab_action(true, false, None), AltTabAction::Swallow);
+}
+
+#[test]
+fn hook_accepts_physical_and_external_injected_keys_but_skips_own_synth() {
+    use super::{LLKHF_INJECTED, PROBE_TAG, SYNTH_TAG, synth_tag};
+    use super::hook_match::{is_own_injected, match_touchpad_gesture, should_handle_hook_event, TouchpadGesture};
+    use super::sc::{MOD_CONTROL, MOD_SHIFT, MOD_WIN};
+    const LOWER_IL_INJECTED: u32 = LLKHF_INJECTED | 0x02;
+
+    assert_eq!(synth_tag(0), SYNTH_TAG);
+    assert_eq!(synth_tag(SYNTH_TAG), SYNTH_TAG);
+    assert_eq!(synth_tag(PROBE_TAG), PROBE_TAG);
+
+    // Physical keys (LLKHF_INJECTED == 0) are always accepted regardless of dwExtraInfo.
+    for extra in [0, 0xDEAD_BEEF, SYNTH_TAG, PROBE_TAG] {
+        assert!(!is_own_injected(0, extra));
+        assert!(should_handle_hook_event(0, extra));
+    }
+
+    // External injected keys (Sunshine / Apollo, same or lower IL) are accepted.
+    for flags in [LLKHF_INJECTED, LOWER_IL_INJECTED] {
+        for extra in [0, 0x1234, 0xDEAD_BEEF] {
+            assert!(!is_own_injected(flags, extra));
+            assert!(should_handle_hook_event(flags, extra));
+        }
+    }
+
+    // topbar's own synthetic SendInput / keybd_event events are discarded to prevent loops.
+    for flags in [LLKHF_INJECTED, LOWER_IL_INJECTED] {
+        for extra in [SYNTH_TAG, PROBE_TAG] {
+            assert!(is_own_injected(flags, extra));
+            assert!(!should_handle_hook_event(flags, extra));
+        }
+    }
+
+    // Precision Touchpad gestures still match external injected chords (own injected is gated in kb_hook).
+    let f22 = super::VK_F22 as u32;
+    let search_mods = MOD_WIN | MOD_CONTROL | MOD_SHIFT;
+    assert_eq!(match_touchpad_gesture(f22, search_mods, false, true), Some(TouchpadGesture::Search));
+    assert_eq!(match_touchpad_gesture(b'D' as u32, MOD_WIN, false, true), Some(TouchpadGesture::ShowDesktop));
+    assert_eq!(match_touchpad_gesture(super::VK_TAB as u32, MOD_WIN, false, false), Some(TouchpadGesture::TaskView));
+    assert_eq!(match_touchpad_gesture(super::VK_TAB as u32, MOD_WIN, false, true), None);
+}
+
+#[test]
+fn external_injected_win_shift_s_chord_tracks_win_and_skips_own_masked_release() {
+    use super::{LLKHF_INJECTED, SYNTH_TAG, VK_LSHIFT};
+    use super::hook_match::{first_press, held_after, should_handle_hook_event};
+    use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+
+    // Sunshine / Apollo injects LWin down -> LShift down -> S down (with repeat) -> S up -> LShift up -> LWin up.
+    let seq = [
+        (VK_LWIN as u32, true, LLKHF_INJECTED, 0usize),
+        (VK_LSHIFT as u32, true, LLKHF_INJECTED, 0usize),
+        (b'S' as u32, true, LLKHF_INJECTED, 0usize),
+        (b'S' as u32, true, LLKHF_INJECTED, 0usize),
+        (b'S' as u32, false, LLKHF_INJECTED, 0usize),
+        (VK_LSHIFT as u32, false, LLKHF_INJECTED, 0usize),
+        (VK_LWIN as u32, false, LLKHF_INJECTED, 0usize),
+    ];
+    let mut win_down = 0u8;
+    let held = AtomicU32::new(0);
+    let mut s_fires = 0u32;
+    let mut win_trace = Vec::new();
+    for (vk, down, flags, extra) in seq {
+        assert!(should_handle_hook_event(flags, extra));
+        win_down = win_down_after(win_down, vk, down);
+        win_trace.push(win_down);
+        held.store(held_after(held.load(Relaxed), vk, down), Relaxed);
+        if vk == b'S' as u32 && win_down != 0 && first_press(&held, vk, down) {
+            s_fires += 1;
+        }
+    }
+    assert_eq!(win_trace, [1, 1, 1, 1, 1, 1, 0]);
+    assert_eq!(s_fires, 1, "external injected Win+Shift+S fires once and ignores auto-repeat");
+    assert_eq!(held.load(Relaxed), 0);
+
+    // Follow-up own masked_release [0xE8 down, 0xE8 up, LWin up] tagged with SYNTH_TAG is skipped (zero loop),
+    // while still clearing win_down if a Win key was still tracked down.
+    let mut own_win = 1u8;
+    for (vk, down) in [(0xE8u32, true), (0xE8u32, false), (VK_LWIN as u32, false)] {
+        assert!(!should_handle_hook_event(LLKHF_INJECTED, SYNTH_TAG));
+        own_win = win_down_after(own_win, vk, down);
+    }
+    assert_eq!(own_win, 0);
+}
+
+#[test]
+fn external_injected_blocks_elevated_launchers_and_key_input_tags_zero() {
+    use super::*;
+    use super::hook_match::{is_external_injected, is_own_injected};
+    use super::hook_shortcuts::handle_shortcuts;
+    use std::sync::atomic::Ordering::Relaxed;
+    const LOWER_IL_INJECTED: u32 = LLKHF_INJECTED | 0x02;
+
+    // key_input maps unspecified tag 0 to SYNTH_TAG so no emitted event is ever untagged.
+    let inp_zero = key_input(0xE8, 0, 0);
+    let inp_probe = key_input(0xE8, 0, PROBE_TAG);
+    assert_eq!(unsafe { inp_zero.Anonymous.ki.dwExtraInfo }, SYNTH_TAG);
+    assert_eq!(unsafe { inp_probe.Anonymous.ki.dwExtraInfo }, PROBE_TAG);
+
+    // Physical events are neither own nor external injected.
+    assert!(!is_own_injected(0, 0));
+    assert!(!is_external_injected(0, 0));
+    // Untagged / lower-IL injected events are classified as external injected.
+    assert!(is_external_injected(LLKHF_INJECTED, 0));
+    assert!(is_external_injected(LOWER_IL_INJECTED, 0));
+    // Tagged own events are never external injected.
+    assert!(!is_external_injected(LLKHF_INJECTED, SYNTH_TAG));
+    assert!(!is_external_injected(LOWER_IL_INJECTED, PROBE_TAG));
+
+    // Security boundary: external injected input (even with Win held) must NOT fire elevated launchers
+    // or non-capture shortcuts (Win+R, Win+T, Win+X, Win+E, Win+I, Win+V, Win+Alt+T).
+    let _guard = super::hook::HOOK_GLOBALS.lock().unwrap_or_else(|e| e.into_inner());
+    let prev_win = WIN_DOWN.swap(1, Relaxed);
+    let prev_held = WIN_HELD.swap(0, Relaxed);
+    for (vk, flags) in [
+        (b'R' as u32, LLKHF_INJECTED),
+        (b'T' as u32, LLKHF_INJECTED),
+        (b'X' as u32, LLKHF_INJECTED),
+        (b'E' as u32, LOWER_IL_INJECTED),
+        (b'I' as u32, LOWER_IL_INJECTED),
+        (b'V' as u32, LOWER_IL_INJECTED),
+        (0x54u32, LLKHF_INJECTED | LLKHF_ALTDOWN),
+    ] {
+        let k = KBDLLHOOKSTRUCT { vkCode: vk, flags, ..Default::default() };
+        assert!(!unsafe { handle_shortcuts(&k, true, true) }, "external injected vk {vk:#x} must not fire launcher");
+    }
+    // External injected Win+. / Win+; (emoji picker) is allowed when Explorer is absent (in-process popup, no elevation).
+    let prev_exp = EXPLORER_UP.swap(false, Relaxed);
+    for vk in [0xBEu32, 0xBAu32] {
+        WIN_HELD.store(0, Relaxed);
+        let k = KBDLLHOOKSTRUCT { vkCode: vk, flags: LOWER_IL_INJECTED, ..Default::default() };
+        assert!(unsafe { handle_shortcuts(&k, true, true) }, "external injected emoji vk {vk:#x} must be allowed");
+    }
+    EXPLORER_UP.store(prev_exp, Relaxed);
+    WIN_DOWN.store(prev_win, Relaxed);
+    WIN_HELD.store(prev_held, Relaxed);
 }

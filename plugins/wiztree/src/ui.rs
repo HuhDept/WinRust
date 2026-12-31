@@ -9,7 +9,7 @@ use windows_sys::Win32::{
     UI::{HiDpi::GetDpiForSystem, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
 use winrust_common::mft::*;
-use winrust_common::{t, tf};
+use winrust_common::{tr, trf};
 
 const WM_DONE: u32 = WM_APP + 1; // lparam = Box<Result<(Tree, Vec<ScanIssue>), String>>, wparam = the scan it answers
 const DRIVE_FIXED: u32 = 3;
@@ -48,7 +48,7 @@ pub(crate) fn rescan(hwnd: HWND, drive: char) {
         a.history.clear();
         a.navigate(ROOT, 0);
         (a.tree, a.drive) = (None, drive);
-        a.status = tf!("Чтение диска {drive}: ...", "Reading drive {drive}: ...", ar: "جارٍ قراءة محرك الأقراص {drive}: ...", ja: "ドライブ {drive}: を読み込んでいます...", pt: "Lendo a unidade {drive}: ...", zh: "正在读取 {drive}: 驱动器…", cs: "Čtení disku {drive}: ...", es: "Leyendo la unidad {drive}: ...", de: "Laufwerk {drive}: wird gelesen ...", fr: "Lecture du lecteur {drive}…", tr: "{drive} sürücüsü okunuyor: ...", tw: "正在讀取磁碟機 {drive}:…", ko: "드라이브 {drive}: 읽는 중...", uk: "Читання диска {drive}: ...", pl: "Odczytywanie dysku {drive}: ...");
+        a.status = trf!("wiztree.reading_drive", drive = drive);
         a.scan += 1;
         a.scan
     });
@@ -152,18 +152,18 @@ unsafe fn paint(hwnd: HWND) {
 
 pub(crate) fn footer_hint(up: winrust_common::shortcuts::Shortcut, drive: winrust_common::shortcuts::Shortcut, refresh: winrust_common::shortcuts::Shortcut) -> String {
     let mut parts = vec![
-        t!("Щелчок: открыть папку / показать файл    Ctrl+щелчок: открыть в проводнике", "Click: open folder / show file    Ctrl+click: reveal in Explorer", ar: "النقر: فتح المجلد / عرض الملف    Ctrl+النقر: الإظهار في مستكشف الملفات", ja: "クリック: フォルダーを開く / ファイルを表示    Ctrl+クリック: エクスプローラーで開く", pt: "Clique: abrir pasta / mostrar arquivo    Ctrl+clique: abrir no Explorer", zh: "单击：打开文件夹 / 定位文件    Ctrl+单击：在资源管理器中定位", es: "Clic: abrir carpeta / mostrar archivo    Ctrl+clic: mostrar en el Explorador", fr: "Clic\u{00A0}: ouvrir le dossier / afficher le fichier    Ctrl+clic\u{00A0}: afficher dans l’Explorateur", tw: "按一下：開啟資料夾／顯示檔案    Ctrl+按一下：在檔案總管中顯示", uk: "Клік: відкрити теку / показати файл    Ctrl+клік: показати в Провіднику", de: "Klick: Ordner öffnen / Datei anzeigen    Strg+Klick: im Explorer anzeigen", pl: "Kliknięcie: otwórz folder / pokaż plik    Ctrl+kliknięcie: pokaż w Eksploratorze").to_string(),
+        tr!("wiztree.hint.click").to_string(),
         if up.is_none() {
-            t!("ПКМ: вверх", "Right click: up", ar: "النقر بزر الماوس الأيمن: إلى الأعلى", ja: "右クリック: 上へ", pt: "Botão direito: subir", zh: "右键：上一层", es: "Clic derecho: subir", fr: "Clic droit\u{00A0}: remonter", tw: "右鍵：上一層", uk: "ПКМ: угору", de: "Rechtsklick: nach oben", pl: "Prawy przycisk: w górę").into()
+            tr!("wiztree.hint.right_click_up").into()
         } else {
-            tf!("ПКМ, {}: вверх", "Right click, {}: up", ar: "النقر بزر الماوس الأيمن، {}: إلى الأعلى", ja: "右クリック、{}: 上へ", pt: "Botão direito, {}: subir", zh: "右键、{}：上一层", es: "Clic derecho, {}: subir", fr: "Clic droit, {}\u{00A0}: remonter", tw: "右鍵、{}：上一層", uk: "ПКМ, {}: угору", de: "Rechtsklick, {}: nach oben", pl: "Prawy przycisk, {}: w górę", up.format())
+            trf!("wiztree.hint.right_click_key_up", up.format())
         },
     ];
     if !drive.is_none() {
-        parts.push(tf!("{}: диск", "{}: drive", ar: "{}: محرك أقراص", ja: "{}: ドライブ", pt: "{}: unidade", zh: "{}：磁盘", es: "{}: unidad", fr: "{}\u{00A0}: lecteur", tw: "{}：磁碟機", uk: "{}: диск", de: "{}: Laufwerk", pl: "{}: dysk", drive.format()));
+        parts.push(trf!("wiztree.hint.drive", drive.format()));
     }
     if !refresh.is_none() {
-        parts.push(tf!("{}: обновить", "{}: rescan", ar: "{}: إعادة الفحص", ja: "{}: 再スキャン", pt: "{}: examinar", zh: "{}：重新扫描", es: "{}: volver a analizar", fr: "{}\u{00A0}: réanalyser", tw: "{}：重新掃描", uk: "{}: оновити", de: "{}: neu einlesen", pl: "{}: skanuj ponownie", refresh.format()));
+        parts.push(trf!("wiztree.hint.rescan", refresh.format()));
     }
     parts.join("    ")
 }
@@ -187,6 +187,11 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 let dpi = GetDpiForSystem() as i32;
                 let f = CreateFontW(-(15 * dpi / 96), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::sans_face()).as_ptr());
                 APP.with_borrow_mut(|a| (a.dpi, a.font) = (dpi, f as isize));
+                0
+            }
+            WM_SIZE => {
+                // The treemap and footer move with the client size, including pixels that were already visible.
+                InvalidateRect(hwnd, null(), 0);
                 0
             }
             WM_PAINT => {
@@ -294,6 +299,37 @@ mod tests {
     use super::*;
     use crate::scan::{ScanQueue, ScanReq, post_or_drop, run_loop};
     use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
+
+    // Use the real Win32 size message on an owned window without starting a disk scan.
+    #[test]
+    fn resizing_invalidates_the_whole_client() {
+        unsafe extern "system" fn size_proc(w: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+            if m == WM_SIZE { return unsafe { proc(w, m, wp, lp) }; }
+            unsafe { DefWindowProcW(w, m, wp, lp) }
+        }
+        unsafe {
+            use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+            let instance = GetModuleHandleW(null());
+            let class = wide("WinRustDiskResizeTest");
+            assert_ne!(RegisterClassW(&WNDCLASSW {
+                lpfnWndProc: Some(size_proc), hInstance: instance, lpszClassName: class.as_ptr(), ..std::mem::zeroed()
+            }), 0);
+            let w = CreateWindowExW(WS_EX_NOACTIVATE, class.as_ptr(), null(), WS_POPUP,
+                0, 0, 240, 180, std::ptr::null_mut(), std::ptr::null_mut(), instance, null());
+            assert!(!w.is_null());
+            ShowWindow(w, SW_SHOWNOACTIVATE);
+            ValidateRect(w, null());
+            // Windows need not invalidate old pixels on growth without CS_H/VREDRAW.
+            // A size message must explicitly request a whole-client redraw.
+            SendMessageW(w, WM_SIZE, SIZE_RESTORED as usize, (180 << 16) | 240);
+            let mut update: RECT = std::mem::zeroed();
+            let pending = GetUpdateRect(w, &mut update, 0) != 0;
+            DestroyWindow(w);
+            UnregisterClassW(class.as_ptr(), instance);
+            assert!(pending);
+            assert_eq!((update.left, update.top, update.right, update.bottom), (0, 0, 240, 180));
+        }
+    }
 
     #[test]
     fn key_repeat_detects_previous_key_state_bit() {

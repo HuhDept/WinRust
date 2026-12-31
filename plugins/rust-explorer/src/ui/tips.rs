@@ -10,25 +10,25 @@ pub(crate) const TIP_GAP: i32 = 6;
 /// Tooltip text of a toolbar element ("" = none), so every button says what it does.
 pub(crate) fn tip_text(k: i32) -> &'static str {
     match k {
-        BACK => t!("Назад", "Back", ar: "رجوع", ja: "戻る", pt: "Voltar", zh: "后退", es: "Atrás", de: "Zurück", fr: "Précédent", tr: "Geri", tw: "上一頁", uk: "Назад", pl: "Wstecz", cs: "Zpět", ko: "뒤로"),
-        FWD => t!("Вперёд", "Forward", ar: "إلى الأمام", ja: "進む", pt: "Avançar", zh: "前进", es: "Adelante", de: "Vorwärts", fr: "Suivant", tr: "İleri", tw: "下一頁", uk: "Уперед", pl: "Dalej", cs: "Vpřed", ko: "앞으로"),
-        UP => t!("Вверх", "Up", ar: "إلى الأعلى", ja: "上へ", pt: "Acima", zh: "向上一级", es: "Subir", de: "Nach oben", fr: "Monter", tr: "Yukarı", tw: "上一層", uk: "Угору", pl: "W górę", cs: "Nahoru", ko: "위로"),
-        RELOAD => t!("Обновить", "Refresh", ar: "التحديث", ja: "最新の情報に更新", pt: "Atualizar", zh: "刷新", es: "Actualizar", de: "Aktualisieren", fr: "Actualiser", tr: "Yenile", tw: "重新整理", uk: "Оновити", pl: "Odśwież", cs: "Aktualizovat", ko: "새로 고침"),
+        BACK => tr!("rust_explorer.back_2"),
+        FWD => tr!("rust_explorer.forward"),
+        UP => tr!("rust_explorer.up"),
+        RELOAD => tr!("rust_explorer.refresh_2"),
         NEW => new_label(),
-        SEARCH => t!("Поиск", "Search", ar: "البحث", ja: "検索", pt: "Pesquisar", zh: "搜索", es: "Buscar", de: "Suchen", fr: "Rechercher", tr: "Ara", tw: "搜尋", uk: "Пошук", pl: "Szukaj", cs: "Hledat", ko: "검색"),
+        SEARCH => tr!("rust_explorer.search_2"),
         VIEW => viewmode::title(),
-        MORE => t!("Меню папки", "Folder menu", ja: "フォルダー メニュー", pt: "Menu da pasta", zh: "文件夹菜单", es: "Menú de carpeta", de: "Ordner-Menü", fr: "Menu du dossier", tr: "Klasör menüsü", tw: "資料夾功能表", uk: "Меню теки", ar: "قائمة المجلد", pl: "Menu folderu", cs: "Nabídka složky", ko: "폴더 메뉴"),
-        SCOPE => t!("Область поиска (нажмите для смены)", "Search scope (click to switch)", ja: "検索範囲（クリックして切替）", pt: "Escopo da pesquisa (clique para alternar)", zh: "搜索范围（点击切换）", es: "Ámbito de búsqueda (clic para cambiar)", de: "Suchbereich (Klick zum Wechseln)", fr: "Portée de recherche (cliquer pour changer)", tr: "Arama kapsamı (değiştirmek için tıklayın)", tw: "搜尋範圍（按一下即可切換）", ko: "검색 범위 (클릭하여 전환)", uk: "Область пошуку (натисніть для зміни)", ar: "نطاق البحث (انقر للتبديل)", pl: "Zakres wyszukiwania (kliknij, aby zmienić)", cs: "Rozsah hledání (kliknutím přepnete)"),
-        SIDE => t!("Панель сведений", "Details pane", ja: "詳細ウィンドウ", pt: "Painel de detalhes", zh: "详细信息窗格", es: "Panel de detalles", de: "Detailbereich", fr: "Volet Détails", tr: "Ayrıntılar bölmesi", tw: "詳細資料窗格", ko: "세부 정보 창", uk: "Панель відомостей", ar: "جزء التفاصيل", pl: "Okienko szczegółów", cs: "Podokno podrobností"),
-        TABS_PREV => t!("Предыдущие вкладки", "Previous tabs", ar: "علامات التبويب السابقة", ja: "前のタブ", pt: "Guias anteriores", zh: "前面的标签页", cs: "Předchozí karty", es: "Pestañas anteriores", de: "Vorherige Tabs", fr: "Onglets précédents", tr: "Önceki sekmeler", tw: "較早的分頁", ko: "이전 탭", uk: "Попередні вкладки", pl: "Poprzednie karty"),
-        TABS_NEXT => t!("Следующие вкладки", "Next tabs", ar: "علامات التبويب التالية", ja: "次のタブ", pt: "Próximas guias", zh: "后面的标签页", cs: "Další karty", es: "Pestañas siguientes", de: "Nächste Tabs", fr: "Onglets suivants", tr: "Sonraki sekmeler", tw: "後續的分頁", ko: "다음 탭", uk: "Наступні вкладки", pl: "Następne karty"),
-        PLUS => t!("Новая вкладка", "New tab", ja: "新しいタブ", pt: "Nova guia", zh: "新建标签页", es: "Nueva pestaña", de: "Neuer Tab", fr: "Nouvel onglet", tr: "Yeni sekme", tw: "新增分頁", uk: "Нова вкладка", ar: "علامة تبويب جديدة", pl: "Nowa karta", cs: "Nová karta", ko: "새 탭"),
+        MORE => tr!("rust_explorer.folder_menu"),
+        SCOPE => tr!("rust_explorer.search_scope_click_to_switch"),
+        SIDE => tr!("rust_explorer.details_pane"),
+        TABS_PREV => tr!("rust_explorer.previous_tabs"),
+        TABS_NEXT => tr!("rust_explorer.next_tabs"),
+        PLUS => tr!("rust_explorer.new_tab"),
         k if (CMD..CMD_END).contains(&k) => [
-            t!("Вырезать", "Cut", ar: "قص", ja: "切り取り", pt: "Recortar", zh: "剪切", es: "Cortar", de: "Ausschneiden", fr: "Couper", tw: "剪下", uk: "Вирізати", pl: "Wytnij", cs: "Vyjmout", ko: "잘라내기", tr: "Kes"),
-            t!("Копировать", "Copy", ar: "نسخ", ja: "コピー", pt: "Copiar", zh: "复制", es: "Copiar", de: "Kopieren", fr: "Copier", tr: "Kopyala", tw: "複製", uk: "Копіювати", pl: "Kopiuj", cs: "Kopírovat", ko: "복사"),
-            t!("Вставить", "Paste", ar: "لصق", ja: "貼り付け", pt: "Colar", zh: "粘贴", es: "Pegar", de: "Einfügen", fr: "Coller", tr: "Yapıştır", tw: "貼上", uk: "Вставити", pl: "Wklej", cs: "Vložit", ko: "붙여넣기"),
-            t!("Переименовать", "Rename", ar: "إعادة تسمية", ja: "名前の変更", pt: "Renomear", zh: "重命名", es: "Cambiar nombre", de: "Umbenennen", fr: "Renommer", tr: "Yeniden adlandır", tw: "重新命名", ko: "이름 바꾸기", uk: "Перейменувати", pl: "Zmień nazwę", cs: "Přejmenovat"),
-            t!("Удалить", "Delete", ar: "حذف", ja: "削除", pt: "Excluir", zh: "删除", es: "Eliminar", de: "Löschen", fr: "Supprimer", tr: "Sil", tw: "刪除", uk: "Видалити", pl: "Usuń", cs: "Odstranit", ko: "삭제"),
+            tr!("rust_explorer.cut_2"),
+            tr!("rust_explorer.copy_4"),
+            tr!("rust_explorer.paste_2"),
+            tr!("rust_explorer.rename_2"),
+            tr!("rust_explorer.delete_3"),
             ps_label(),
             ps_admin_label(),
         ][(k - CMD) as usize],
@@ -38,6 +38,7 @@ pub(crate) fn tip_text(k: i32) -> &'static str {
 
 /// The tooltip of element `k`: a tab says which folder it is, its name is often cut or the same as another tab's.
 pub(crate) fn tip_of(k: i32) -> String {
+    if let Some(t) = crumb_tip(k) { return t; }
     let dir = usize::try_from(k - TAB).ok().filter(|_| k < CLOSE).and_then(|i| ST.with(|c| c.try_borrow().ok().and_then(|st| st.tabs.get(i).map(|t| t.dir.clone()))));
     dir.map_or_else(|| tip_text(k).to_owned(), |d| if d.is_absolute() { d.display().to_string() } else { String::new() }) // This PC and a phone have no path
 }
@@ -53,6 +54,7 @@ pub(crate) fn key_rect(l: &Layout, k: i32) -> Option<RECT> {
         SCOPE => { let r = SCOPE_RECT.get(); (r.right > r.left).then_some(r) }
         k if (CMD..CMD_END).contains(&k) => l.cmds.get((k - CMD) as usize).copied(),
         k if (TAB..CLOSE).contains(&k) => l.tabs.get((k - TAB) as usize).copied().filter(|r| r.right > r.left),
+        k if k == CRUMB_OVERFLOW || (CRUMB..CRUMB_CHEV).contains(&k) => crumb_rect(k),
         _ => None,
     }
 }
@@ -133,8 +135,8 @@ pub(crate) unsafe fn show_tip(hwnd: HWND, k: i32) {
     let (x, y) = tip_pos(anchor, (t_w, t_h), area, sc(TIP_GAP));
     TIPTEXT.replace(text);
     SetWindowRgn(tw, CreateRoundRectRgn(0, 0, t_w + 1, t_h + 1, sc(8), sc(8)), 1);
-    SetWindowPos(tw, HWND_TOPMOST, x, y, t_w, t_h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    InvalidateRect(tw, ptr::null(), 1);
+    SetWindowPos(tw, HWND_TOPMOST, x, y, t_w, t_h, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOREDRAW);
+    InvalidateRect(tw, ptr::null(), 0);
 }
 
 /// Floating hint that follows the pointer while a dragged tab is outside the tab bar.
@@ -163,7 +165,7 @@ pub(crate) unsafe fn show_drag_hint(hwnd: HWND, x: i32, y: i32, text: &str) {
         TIPSIZE.set((t_w, t_h));
         TIPTEXT.replace(text.to_owned());
         SetWindowRgn(tw, CreateRoundRectRgn(0, 0, t_w + 1, t_h + 1, sc(8), sc(8)), 1);
-        InvalidateRect(tw, ptr::null(), 1);
+        InvalidateRect(tw, ptr::null(), 0);
     }
     let (t_w, t_h) = TIPSIZE.get();
     let mut pt = POINT { x, y };
@@ -177,7 +179,7 @@ pub(crate) unsafe fn show_drag_hint(hwnd: HWND, x: i32, y: i32, text: &str) {
     };
     let px = (pt.x + sc(16)).clamp(area.left, (area.right - t_w).max(area.left));
     let py = if pt.y + sc(18) + t_h <= area.bottom { pt.y + sc(18) } else { (pt.y - t_h - sc(12)).max(area.top) };
-    SetWindowPos(tw, HWND_TOPMOST, px, py, t_w, t_h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    SetWindowPos(tw, HWND_TOPMOST, px, py, t_w, t_h, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOREDRAW);
 }
 
 /// Hides the toolbar tooltip now (the window went inactive while the pointer still rested on a button).

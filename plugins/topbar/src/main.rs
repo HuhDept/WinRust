@@ -57,6 +57,7 @@ mod lang;
 mod settings;
 mod shared; // the look files other programs may write
 mod second; // a bar on every other monitor
+mod panels; // extra panels on other edges of the main bar's monitor (#4243)
 mod drop_target; // files dropped on the bar as an OLE drop target: a file opens with the app under the button
 mod workarea; // the strip a monitor's bar reserves: pure geometry, testable on the host
 mod barmon; // which monitor hosts the main bar (topbar-bar-monitor.txt)
@@ -86,6 +87,7 @@ mod agent; // Claude Code's hooks, shown in the island
 mod island; // the Dynamic Island: a collapsible pill / notch at the top of the screen
 mod thumbs;
 mod fit;
+mod elevate; // "Run as administrator" through a normal-rights copy, so that UAC asks
 mod preview_material;
 mod wmi;
 mod grouping; // which windows share one taskbar button
@@ -97,6 +99,7 @@ mod outside_click;
 mod switcher;
 mod switcher_hover; // when an Alt+Tab hover may take the selection
 mod taskbar;
+mod taskbar_rehide;
 mod placement;
 mod desk_icons;
 mod apps;
@@ -109,6 +112,7 @@ mod dim;
 mod fullscreen;
 mod activate;
 mod attention;
+mod frame;
 mod paint;
 mod progress; // an app's progress on its button
 mod events;
@@ -132,6 +136,7 @@ mod bar_click;
 mod bar_proc;
 mod bar_timer;
 mod bar_input;
+mod menu_dismiss; // dismissing foreign tray menus on empty bar clicks (#4209)
 mod bar_wheel;
 mod startup;
 mod start_program; // the program Start opens instead of ours
@@ -186,7 +191,7 @@ use windows_sys::Win32::{
     },
     NetworkManagement::WiFi::*,
     System::{
-        LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW},
+        LibraryLoader::{GetModuleHandleW, GetProcAddress},
         Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS},
         SystemInformation::{GetLocalTime, GetSystemTime, GetTickCount64},
         Threading::{OpenProcess, QueryFullProcessImageNameW, TerminateProcess},
@@ -231,6 +236,9 @@ const WINX_KEYS: [&str; 22] = ["b", "f", "o", "v", "y", "m", "w", "k", "g", "i",
 fn main() {
     winrust_common::launch::trust_env();
     winrust_common::crash::log_panics("topbar");
+    if elevate::run_child() {
+        return;
+    }
     #[cfg(feature = "notify-preview")]
     if std::env::args().nth(1).is_some_and(|a| a == "--notify-preview" || a == "--export-v4" || a == "--export-v5" || a == "--bench-v5")
         || std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase().contains("notify-preview"))).unwrap_or(false)

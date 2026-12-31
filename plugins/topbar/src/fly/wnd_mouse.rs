@@ -5,7 +5,7 @@ use super::*;
 /// Opens the menu of a power button of Start over the click at `at`: beside the bar of the monitor Start is on.
 unsafe fn power_menu_at(hw: HWND, mut at: POINT, open: impl FnOnce(i32)) {
     let monitor = MonitorFromWindow(hw, MONITOR_DEFAULTTONEAREST);
-    let bar = crate::second::bars().into_iter().map(|(b, _)| b).find(|&b| MonitorFromWindow(b, MONITOR_DEFAULTTONEAREST) == monitor);
+    let bar = crate::second::bars().into_iter().map(|(b, _)| b).find(|&b| !crate::second::is_extra(b) && MonitorFromWindow(b, MONITOR_DEFAULTTONEAREST) == monitor);
     match bar {
         Some(bar) => {
             crate::second::at_monitor(bar, || ClientToScreen(hw, &mut at));
@@ -23,6 +23,16 @@ unsafe fn power_menu_at(hw: HWND, mut at: POINT, open: impl FnOnce(i32)) {
 pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind, x: i32, y: i32) -> LRESULT {
     match msg {
         WM_MOUSEMOVE => {
+            if k == Kind::Start && ime::mouse_dragging() {
+                if wp & 1 != 0 {
+                    ime::mouse_move(x);
+                    InvalidateRect(hw, null(), 0);
+                } else {
+                    ime::mouse_up();
+                    if GetCapture() == hw { ReleaseCapture(); }
+                }
+                return 0;
+            }
             if start_bar::drag(hw, y, wp & 1 != 0) {
                 return 0;
             }
@@ -58,8 +68,10 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
             if DRAG.get() != 0 {
                 let changed = if DRAG.get() == 3 {
                     mixer::drag_move(x)
+                } else if DRAG.get() == DRAG_DISPLAY {
+                    displays::drag_move(x)
                 } else {
-                    let want = if DRAG.get() == 1 { Act::VolSlide } else { Act::BrightSlide };
+                    let want = match DRAG.get() { 1 => Act::VolSlide, DRAG_NIGHT => Act::NightSlide, _ => Act::BrightSlide };
                     rects(k).into_iter().find(|(_, a)| *a == want).is_some_and(|(rc, a)| slide(k, a, x, rc))
                 };
                 if changed {
@@ -92,6 +104,16 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
             if k == Kind::Start && start_letters_active() && !matches!(hit, Some((_, Act::JumpLetter(_)))) {
                 close_start_letters(); // a click beside the letter grid closes it
             }
+            if k == Kind::Start {
+                let (w, h) = size(Kind::Start);
+                if start_search_rect(w, h).is_some_and(|rc| x >= rc.left && x < rc.right && y >= rc.top && y < rc.bottom) {
+                    if needs_focus_on_start_click(GetFocus(), hw, PREVIEW.load(Relaxed)) { crate::force_fg(hw); }
+                    ime::mouse_down(x);
+                    SetCapture(hw);
+                    InvalidateRect(hw, null(), 0);
+                    return 0;
+                }
+            }
             if CTX.with_borrow(|c| c.is_some()) && !matches!(hit, Some((_, Act::Ctx(_)))) {
                 CTX.set(None); // a click beside the open menu only closes it
             } else if let Some((rc, a)) = hit {
@@ -116,9 +138,9 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                     if let Act::StartLetter(i) = a { start_bar::press_letter(hw, i, rc); }
                     run_act(a, rc, x);
                 }
-            } else if k == Kind::Start && GetActiveWindow() == hw && GetFocus().is_null() {
+            } else if k == Kind::Start && needs_focus_on_start_click(GetFocus(), hw, PREVIEW.load(Relaxed)) {
                 // Search is painted by Start itself. No edit control takes focus when the user clicks the field.
-                SetFocus(hw);
+                crate::force_fg(hw);
             }
             if FLY.get().is_some() {
                 if k == Kind::Cal && refresh_calendar() { hover_calendar(hw); }
@@ -127,6 +149,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
         }
         WM_RBUTTONUP => {
             match (k, act_at(k, x, y)) {
+                (Kind::Mixer, _) => mixer::context::show(hw, x, y),
                 (Kind::Start, Some((_, Act::App(i)))) => app_menu(hw, i, x, y),
                 (Kind::Start, Some((_, Act::Fav(ai)))) => app_menu_of(hw, ai, x, y), // a tile has the menu of its app
                 (Kind::Start, Some((_, Act::PinItem(idx)))) => {
@@ -179,6 +202,12 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
             }
         }
         WM_LBUTTONUP => {
+            if k == Kind::Start && ime::mouse_dragging() {
+                ime::mouse_up();
+                if GetCapture() == hw { ReleaseCapture(); }
+                InvalidateRect(hw, null(), 0);
+                return 0;
+            }
             let letter = start_bar::held_letter().is_some();
             if start_bar::release(hw) {
                 if letter { OVER.set(act_at(k, x, y).map(|(_, a)| a)); }
@@ -206,12 +235,16 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
             }
             let d = DRAG.replace(0);
             if d != 0 {
-                if d == 3 {
-                    mixer::drag_end(); // clear drag state before ReleaseCapture triggers WM_CAPTURECHANGED
+                // ReleaseCapture synchronously cancels any remaining drag in WM_CAPTURECHANGED.
+                match d {
+                    3 => mixer::drag_end(),
+                    DRAG_DISPLAY => displays::drag_end(),
+                    DRAG_NIGHT => winrust_common::night_light::end_drag(),
+                    _ => {}
                 }
                 ReleaseCapture();
                 if d == 2 {
-                    set_brightness(BRIGHT.get());
+                    displays::set_all(BRIGHT.get());
                 } else if d == 1 {
                     read_volume();
                 }
@@ -233,16 +266,22 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                 if steps != 0 { add_volume(2 * steps); InvalidateRect(hw, null(), 0); repaint_bar(); }
             } else if k == Kind::Mixer {
                 mixer::wheel(hw, delta);
+            } else if k == Kind::Brightness {
+                displays::wheel(hw, delta);
             } else if k == Kind::Start && start_bar::held_letter().is_none() {
                 wheel_start(hw, delta);
             }
         }
-        winrust_common::touch::WM_GESTURENOTIFY if matches!(k, Kind::Start | Kind::Mixer) => {
+        winrust_common::touch::WM_GESTURENOTIFY if matches!(k, Kind::Start | Kind::Mixer | Kind::Brightness) => {
             winrust_common::touch::allow_vertical_pan(hw);
             return DefWindowProcW(hw, msg, wp, lp);
         }
         winrust_common::touch::WM_GESTURE if k == Kind::Mixer => {
             if mixer::touch_pan(hw, lp) { return 0; }
+            return DefWindowProcW(hw, msg, wp, lp);
+        }
+        winrust_common::touch::WM_GESTURE if k == Kind::Brightness => {
+            if displays::touch_pan(hw, lp) { return 0; }
             return DefWindowProcW(hw, msg, wp, lp);
         }
         winrust_common::touch::WM_GESTURE if k == Kind::Start => {
@@ -285,7 +324,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                 return 0;
             } else if let Some(dy) = winrust_common::touch::vertical_pan_logical(hw, lp, crate::sc(96).max(96) as u32) {
                 if dy != 0 {
-                    let max_y = max_scroll_y(start_layout(size(Kind::Start).0).content_h);
+                    let max_y = max_scroll_y(start_layout(phone::content_w(size(Kind::Start).0)).content_h);
                     SCROLL_Y.set(SCROLL_Y.get().saturating_add(dy).clamp(0, max_y));
                     clear_tile_glide();
                     InvalidateRect(hw, null(), 0);

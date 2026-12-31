@@ -7,7 +7,7 @@ use crate::gui::*;
 use windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED;
 use windows_sys::Win32::System::{DataExchange::*, Memory::*, Registry::KEY_QUERY_VALUE};
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
-use winrust_common::tf;
+use winrust_common::trf;
 
 const SHORT: [&str; 5] = ["HKCR", "HKCU", "HKLM", "HKU", "HKCC"]; // in the order of ROOTS
 
@@ -17,11 +17,13 @@ fn root(name: &str) -> Option<&'static str> {
 }
 
 /// The path as the tree writes it. Takes what other programs give: short root names, `Registry::`, quotes,
-/// forward or doubled slashes, the brackets of a .reg file and the "Computer" in front of the root.
+/// forward or doubled slashes, the brackets of a .reg file and the "Computer" in front of the root. A `/` in a path with
+/// backslashes belongs to a key's name (`Content Type\text/plain`).
 fn full(typed: &str) -> Option<String> {
     let s = typed.trim().trim_matches('"').trim();
     let s = s.strip_prefix('[').and_then(|s| s.strip_suffix(']')).map(str::trim).unwrap_or(s);
-    let mut parts = s.rsplit("::").next()?.split(['\\', '/']).filter(|p| !p.is_empty());
+    let path = s.rsplit("::").next()?;
+    let mut parts = path.split(if path.contains('\\') { '\\' } else { '/' }).filter(|p| !p.is_empty());
     let root = root(parts.next()?).or_else(|| root(parts.next()?))?;
     Some(std::iter::once(root).chain(parts).collect::<Vec<_>>().join("\\"))
 }
@@ -94,7 +96,7 @@ fn enter(edit: HWND) {
     // a key that may not be read still opens the tree as far as it goes
     match path.filter(|p| matches!(open(p, KEY_QUERY_VALUE), Ok(_) | Err(ERROR_ACCESS_DENIED))) {
         Some(path) => go_to(&path, None),
-        None => info(unsafe { GetParent(edit) }, &tf!("Такого раздела нет:\n{}", "There is no such key:\n{}", ar: "لا يوجد مفتاح كهذا:\n{}", ja: "このキーはありません:\n{}", pt: "Essa chave não existe:\n{}", zh: "没有此项:\n{}", tw: "沒有此機碼：\n{}", uk: "Такого розділу немає:\n{}", es: "No existe esa clave:\n{}", fr: "Cette clé n’existe pas :\n{}", de: "Diesen Schlüssel gibt es nicht:\n{}", tr: "Böyle bir anahtar yok:\n{}", pl: "Nie ma takiego klucza:\n{}", typed.trim())),
+        None => info(unsafe { GetParent(edit) }, &trf!("wintools.there_is_no_such_key", typed.trim())),
     }
 }
 
@@ -150,6 +152,8 @@ mod tests {
         assert_eq!(full("HKU").as_deref(), Some("HKEY_USERS"));
         assert_eq!(full("HKCC").as_deref(), Some("HKEY_CURRENT_CONFIG"));
         assert_eq!(full(r"HKCR\[x]").as_deref(), Some(r"HKEY_CLASSES_ROOT\[x]"));
+        let mime = r"HKEY_CLASSES_ROOT\MIME\Database\Content Type\text/plain";
+        assert_eq!(full(mime).as_deref(), Some(mime), "a slash in a key's name");
         assert_eq!(full(r"C:\Windows"), None);
         assert_eq!(full(r"Computer\Unknown\Key"), None);
         assert_eq!(full("Software"), None);

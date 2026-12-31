@@ -11,8 +11,10 @@ pub(super) fn size(k: Kind) -> (i32, i32) {
         Kind::Cal if CAL_MINI.get() => (mz(CAL_W), mz(CAL_H)), // the month alone, from the island's date
         Kind::Cal => (CAL_W, cal_metrics().total_h),
         Kind::Wifi => (360, wifi_rows().2),
+        Kind::Night => (360, 174),
         Kind::Bt => (360, bt_rows().2),
         Kind::Mixer => mixer::mixer_size(),
+        Kind::Brightness => displays::panel_size(),
         Kind::Start => (start_w(), start_h()),
         Kind::Menu => (mw(), menu_rows().1),
         Kind::Tools => crate::fly::draw::tools_size(),
@@ -26,6 +28,7 @@ pub(super) struct TileCaps {
     pub airplane: bool,
     pub hotspot: bool,
     pub vpn: bool,
+    pub rotation: bool,
 }
 
 pub(super) fn tile_caps() -> TileCaps {
@@ -36,6 +39,7 @@ pub(super) fn tile_caps() -> TileCaps {
         hotspot: crate::quick::has_hotspot(),
         // not on the glass panel: its row of round switches has room for five
         vpn: crate::quick::has_vpn() && !crate::mac(),
+        rotation: crate::quick::rotation_supported(),
     }
 }
 
@@ -47,6 +51,7 @@ pub(super) fn visible_order(order: [u8; TILES as usize], caps: TileCaps) -> Vec<
         2 => caps.airplane,
         6 => caps.hotspot,
         9 => caps.vpn,
+        12 => caps.rotation,
         _ => true,
     }).collect()
 }
@@ -94,8 +99,8 @@ const Q_ROUND: (i32, i32) = (76, 80);
 const Q_ROUND_Y: i32 = QM + 2 * (60 + 8) + 2;
 const Q_OUT: i32 = 40; // the sound output's row under the volume slider
 /// The order when nothing was moved: Wi-Fi, Bluetooth, the hotspot and airplane mode wide; then energy saver, night
-/// light, accessibility, live captions and projecting.
-const Q_ORDER: [u8; TILES as usize] = [0, 1, 6, 2, 4, 7, 3, 5, 8, 9, 10, 11];
+/// light, accessibility, live captions, projecting, VPN, Windows mode, do not disturb and rotation lock.
+const Q_ORDER: [u8; TILES as usize] = [0, 1, 6, 2, 4, 7, 3, 5, 8, 9, 10, 11, 12];
 
 /// The sound output's capsule in the glass panel: `y` is the top of its row, right under the volume slider.
 pub(super) fn out_row(w: i32, y: i32) -> RECT {
@@ -142,7 +147,12 @@ pub(super) fn more_rect(id: u8) -> Option<(RECT, Act)> {
     if !crate::mac() {
         return Some((tile_more_rect(l, t), a));
     }
+    if p >= 4 && id == 7 { return Some((night_arrow(l, t), a)); }
     (p < 4).then(|| (r(l + Q_WIDE.0 - 36, t + 15, l + Q_WIDE.0 - 6, t + 45), a))
+}
+
+pub(super) fn night_arrow(l: i32, t: i32) -> RECT {
+    r(l + 50, t + 9, l + 76, t + 39)
 }
 
 /// The VPN tile's cross, while Mullvad is left running with the VPN off.
@@ -198,8 +208,8 @@ pub(super) fn set_order(o: [u8; TILES as usize]) {
     ORDER.set(Some(o));
     ORDER_OXID.set(Some(crate::mac()));
     let f = order_file();
-    let _ = f.parent().map(std::fs::create_dir_all);
-    let _ = std::fs::write(f, o.map(|i| i.to_string()).join(" "));
+    let _ = f.parent().map(winrust_common::user_fs::create_dir_all);
+    let _ = winrust_common::user_fs::write(f, o.map(|i| i.to_string()).join(" "));
 }
 
 /// Top left of grid place `p`, in unscaled pixels.
@@ -291,5 +301,5 @@ pub(super) fn media_card(w: i32) -> RECT {
 }
 
 pub(super) fn sliders() -> i32 {
-    if BRIGHT.get() >= 0 { 2 } else { 1 }
+    1 + i32::from(BRIGHT.get() >= 0)
 }

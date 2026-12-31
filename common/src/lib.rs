@@ -7,7 +7,10 @@
 //! "style changed" message (`style::msg()`, which makes windows repaint and re-read it at once).
 use std::path::PathBuf;
 
+#[macro_use]
+pub mod locales;
 mod i18n;
+pub mod account;
 pub mod adaptive_brightness;
 #[cfg(feature = "audio")]
 pub mod audio;
@@ -27,6 +30,8 @@ pub mod dialog;
 pub mod dpi;
 #[cfg(feature = "dwrite")]
 pub mod dwrite;
+#[cfg(feature = "ui")]
+pub mod ui;
 pub mod eco;
 pub mod edits;
 pub mod fg;
@@ -39,16 +44,17 @@ pub mod launch;
 pub mod live_wallpaper;
 pub mod mem;
 pub mod mft;
-pub(crate) mod mft_walk;
-pub mod mft_read;
-pub mod mft_runs;
+pub use mft::{read as mft_read, runs as mft_runs};
 pub mod mods;
 pub mod numbers;
 pub mod frames;
 pub mod hdr;
 pub mod motion;
 pub mod msg;
+pub mod night_light;
 pub mod place;
+pub mod plural;
+pub mod photo_order;
 pub mod window_memory;
 pub mod policy;
 pub mod portal;
@@ -59,6 +65,8 @@ pub mod proxy;
 pub mod quiet;
 #[cfg(feature = "radios")]
 pub mod radios;
+#[cfg(feature = "radios")]
+pub mod wifi;
 pub mod reg;
 pub mod content;
 pub mod extract;
@@ -77,14 +85,18 @@ pub mod terminal;
 pub mod touch;
 pub mod tweaks;
 pub mod usage;
+pub mod user_fs;
 pub mod utf16;
 pub mod svc;
+pub mod version;
 pub mod vulkan;
 pub mod wallpaper;
 pub mod window_list;
 pub mod wintools;
+pub mod zip_temp;
 
 pub use i18n::{Lang, lang, oem_to_utf8, reload_lang, set_lang};
+pub use version::{build_ubr_at_least, win11, windows_build, windows_build_at_least, windows_version};
 #[cfg(test)]
 use i18n::file;
 
@@ -102,16 +114,19 @@ pub fn utf8_console() {
     }
 }
 
+/// Loads a Windows system DLL from System32 only, never from the current directory or PATH.
+pub fn load_system_dll(name: &str) -> windows_sys::Win32::Foundation::HMODULE {
+    use windows_sys::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
+    let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();
+    unsafe { LoadLibraryExW(wide.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32) }
+}
+
 /// wlanapi.dll exists. Windows Server without the Wireless LAN Service feature has none; topbar and rust-settings load it
 /// only on first use (/DELAYLOAD in their build.rs) so they start there anyway (#390). Ask this before any Wlan* call:
 /// a delay-loaded call into a missing DLL ends the process.
 pub fn wlan_api() -> bool {
     static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *OK.get_or_init(|| {
-        use windows_sys::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
-        let name: Vec<u16> = "wlanapi.dll".encode_utf16().chain([0]).collect();
-        !unsafe { LoadLibraryExW(name.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32) }.is_null() // stays loaded for the delay-load stubs
-    })
+    *OK.get_or_init(|| !load_system_dll("wlanapi.dll").is_null()) // stays loaded for the delay-load stubs
 }
 
 /// The installed rust-explorer.
@@ -158,17 +173,6 @@ pub fn is_recycle_bin_address(address: &str) -> bool {
 /// address opens Windows Explorer's bin instead, and leaves an Explorer process behind on every click.
 pub fn open_recycle_bin(address: &str) -> bool {
     is_recycle_bin_address(address) && replacement_file_manager().is_some_and(|exe| launch::executable_args(&exe, &[RECYCLE_BIN]))
-}
-
-/// The Windows build number (19045 = Windows 10 22H2, 22000 and up = Windows 11), read once. 0 if the registry will not say.
-pub fn windows_build() -> u32 {
-    static BUILD: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-    *BUILD.get_or_init(|| reg::get_text(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber").and_then(|s| s.trim().parse().ok()).unwrap_or(0))
-}
-
-/// Windows 11 or later: the taskbar moved its buttons to the middle there.
-pub fn win11() -> bool {
-    windows_build() >= 22000
 }
 
 /// `lang!()`: the current `Lang`. `cfg!(test)` is checked in the calling crate, so its unit tests keep their Russian expectations.
@@ -254,6 +258,14 @@ macro_rules! __lang {
     (uk) => { $crate::Lang::Uk };
     (ar) => { $crate::Lang::Ar };
     (pl) => { $crate::Lang::Pl };
+}
+
+/// `tr!("common.ok")`: compile-time checked lookup from `locales/*.toml` in the current language (ADR-0002).
+#[macro_export]
+macro_rules! tr {
+    ($key:literal) => {
+        $crate::locales::lookup($crate::lang!(), const { $crate::locales::key_or_panic($key) })
+    };
 }
 
 #[cfg(test)]
@@ -475,9 +487,10 @@ mod tests {
     }
 
     #[test]
-    fn the_build_number_is_read() {
-        // any Windows these programs run on is 10 or later; 0 would mean the registry read broke
-        assert!(super::windows_build() >= 10240, "{}", super::windows_build());
-        assert_eq!(super::win11(), super::windows_build() >= 22000);
+    fn load_system_dll_loads_system32_and_rejects_missing() {
+        let h = super::load_system_dll("kernel32.dll");
+        assert!(!h.is_null(), "kernel32.dll must load from System32");
+        unsafe { windows_sys::Win32::Foundation::FreeLibrary(h) };
+        assert!(super::load_system_dll("no_such_winrust_dll_4106.dll").is_null());
     }
 }

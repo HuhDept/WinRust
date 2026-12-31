@@ -15,10 +15,10 @@ use windows::{
         Graphics::Gdi::ScreenToClient,
         System::{
             Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, DVASPECT_CONTENT, FORMATETC, IDataObject, STGMEDIUM, TYMED_HGLOBAL},
-            Ole::{CF_HDROP, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_NONE, IDropTarget, IDropTarget_Impl, OleInitialize, RegisterDragDrop, ReleaseStgMedium, RevokeDragDrop},
+            Ole::{CF_HDROP, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_MOVE, DROPEFFECT_NONE, IDropTarget, IDropTarget_Impl, OleInitialize, RegisterDragDrop, ReleaseStgMedium, RevokeDragDrop},
             SystemServices::MODIFIERKEYS_FLAGS,
         },
-        UI::Shell::{CLSID_DragDropHelper, DragQueryFileW, HDROP, IDropTargetHelper},
+        UI::Shell::{CLSID_DragDropHelper, DragQueryFileW, FO_DELETE, FOF_ALLOWUNDO, FOF_WANTNUKEWARNING, HDROP, IDropTargetHelper, SHFILEOPSTRUCTW, SHFileOperationW},
     },
     core::{Ref, implement},
 };
@@ -59,6 +59,10 @@ fn recent_pick<T: Copy + PartialEq>(wins: &[T], front: T, recent: &[T]) -> Optio
 /// the next button brings that app up just as instantly, its window covering the screen as it arrives.
 const BRING_REST_MS: u32 = 30;
 
+/// How long a drag rests on the Show desktop strip before the windows minimize. Longer than on an app button: the strip
+/// is in the screen's corner, where a drag on its way elsewhere may pass (#4228).
+const DESK_REST_MS: u32 = 500;
+
 /// The tick of timer 46 while a drag is over the bar: the jobs that must keep running while the pointer holds
 /// still, because DragOver only answers while it moves.
 const DRAG_TICK_MS: u32 = 30;
@@ -68,3 +72,4 @@ mod com;
 mod dwell;
 
 pub(crate) use dwell::{install, uninstall, bar_press, poll, drag_active, bring_rest, drag_tick};
+pub(crate) use com::recycle;

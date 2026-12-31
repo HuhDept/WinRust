@@ -20,7 +20,7 @@ pub(crate) fn is_home_address(address: &str) -> bool {
 }
 
 pub(crate) fn home_label() -> &'static str {
-    t!("Главная", "Home", ar: "الرئيسية", ja: "ホーム", pt: "Início", zh: "主页", cs: "Domů", es: "Inicio", de: "Start", fr: "Accueil", tr: "Ana sayfa", tw: "首頁", ko: "홈", uk: "Головна", pl: "Strona główna")
+    tr!("rust_explorer.home_2")
 }
 
 /// Section headings for Home in group-id order: 0 = Quick access, 1 = Favorites, 2 = Recent files.
@@ -36,7 +36,7 @@ fn folder_row(path: &Path, grp: i32) -> Row {
     } else {
         0
     };
-    Row { display_date: None, name: path.to_string_lossy().into_owned(), dir: true, size: SIZE_UNKNOWN, time, icon: -1, thumb: -2, hdr: false, grp }
+    Row { avail: 0, display_date: None, name: path.to_string_lossy().into_owned(), dir: true, size: SIZE_UNKNOWN, time, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp }
 }
 
 /// Builds the Home page rows on a worker thread: Quick access pins, Favorites, and local Recent files.
@@ -106,8 +106,8 @@ mod tests {
 
     #[test]
     fn sort_rows_in_groups_preserves_section_order() {
-        let mk = |name: &str, dir: bool, grp: i32| Row {
-            display_date: None, name: name.into(), dir, size: 10, time: 0, icon: -1, thumb: -2, hdr: false, grp,
+        let mk = |name: &str, dir: bool, grp: i32| Row { avail: 0,
+            display_date: None, name: name.into(), dir, size: 10, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp,
         };
         let mut rows = vec![
             mk(r"C:\Users\me\Videos", true, 0),

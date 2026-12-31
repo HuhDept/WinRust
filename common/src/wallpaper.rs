@@ -37,11 +37,23 @@ fn value() -> Option<String> {
     Some(String::from_utf16_lossy(&buf)).filter(|s| !s.trim().is_empty())
 }
 
-/// The picture to show: the WallPaper value, else Explorer's own decoded copy (Spotlight, slideshow and a moved or deleted
-/// source still leave it). None = a solid colour.
+/// Whether Windows is set to a solid colour (`BackgroundType` 1): there is no picture, and Explorer's cached
+/// TranscodedWallpaper or a leftover WallPaper path must not come back.
+pub fn solid_color() -> bool {
+    crate::reg::get_dword(BACKGROUND, "BackgroundType") == Some(1)
+}
+
+/// The picture to show: None when Windows is in solid-colour mode, else the WallPaper value, else Explorer's own
+/// decoded copy (Spotlight, slideshow and a moved or deleted source still leave it).
+fn pick_source(value: Option<PathBuf>, transcoded: Option<PathBuf>, solid: bool, exists: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    if solid { return None; }
+    if let Some(p) = value.filter(|p| exists(p)) { return Some(p); }
+    transcoded.filter(|p| exists(p))
+}
+
 fn source() -> Option<PathBuf> {
     let transcoded = std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join(r"Microsoft\Windows\Themes\TranscodedWallpaper"));
-    value().map(PathBuf::from).into_iter().chain(transcoded).find(|p| p.is_file())
+    pick_source(value().map(PathBuf::from), transcoded, solid_color(), |p| p.is_file())
 }
 
 fn copy_path() -> Option<PathBuf> {
@@ -146,8 +158,12 @@ fn notify_fit_change() {
 /// Sets the Windows desktop wallpaper to the given image file (any format GDI+ decodes).
 pub fn set(path: &str) -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SystemParametersInfoW};
+    let was_solid = !path.is_empty() && solid_color();
+    if was_solid { crate::reg::set_dword(BACKGROUND, "BackgroundType", 0); }
     let w = wide(path);
-    unsafe { SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, w.as_ptr() as *mut _, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE) != 0 }
+    let ok = unsafe { SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, w.as_ptr() as *mut _, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE) != 0 };
+    if !ok && was_solid { crate::reg::set_dword(BACKGROUND, "BackgroundType", 1); }
+    ok
 }
 
 /// Changes when another picture is chosen or the current one is rewritten.
@@ -181,9 +197,9 @@ pub fn slideshow() -> bool {
     crate::reg::get_dword(BACKGROUND, "BackgroundType") == Some(2)
 }
 
-/// The user chose one picture: the slideshow must not replace it at its next turn (#1934).
+/// The user chose one picture: leave slideshow or solid-colour mode so the picture is shown (#1934, #4693).
 pub fn end_slideshow() {
-    if slideshow() { crate::reg::set_dword(BACKGROUND, "BackgroundType", 0); }
+    if slideshow() || solid_color() { crate::reg::set_dword(BACKGROUND, "BackgroundType", 0); }
 }
 
 /// What the desktop shows: the common picture, then each screen's own, with the time each file was written.
@@ -237,7 +253,13 @@ fn replace_file(tmp: &Path, dst: &Path) -> bool {
 /// older image before restart is never skipped (#108, #111, #3771).
 pub fn bmp(changed: bool) -> Option<PathBuf> {
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let (src, dst) = (source()?, copy_path()?);
+    let dst = copy_path()?;
+    let Some(src) = source() else {
+        // a solid colour (or no picture): drop the old BMP so the desktop paints the colour instead of the last picture
+        let _ = std::fs::remove_file(&dst);
+        let _ = std::fs::remove_file(dst.with_extension("src"));
+        return None;
+    };
     let src_s = src.to_string_lossy();
     // the system wallpaper may be our own copy (rs-shell sets it): removing it here would delete the source
     if src_s.eq_ignore_ascii_case(&dst.to_string_lossy()) { return Some(src); }
@@ -286,6 +308,24 @@ mod tests {
         }
         unsafe { windows_sys::Win32::System::Registry::RegDeleteTreeW(windows_sys::Win32::System::Registry::HKEY_CURRENT_USER, wide(&sub).as_ptr()) };
         assert_eq!(read_fit_from(&key), Fit::Fill); // missing key defaults to Fill
+    }
+
+    #[test]
+    fn a_solid_color_desktop_does_not_fall_back_to_the_last_picture() {
+        use std::path::{Path, PathBuf};
+        use super::pick_source;
+        let transcoded = Some(PathBuf::from(r"C:\Users\u\AppData\Roaming\Microsoft\Windows\Themes\TranscodedWallpaper"));
+        let picture = Some(PathBuf::from(r"C:\Walls\dark.bmp"));
+        let any = |_: &Path| true;
+        assert_eq!(pick_source(None, transcoded.clone(), true, any), None); // BackgroundType 1: solid colour, not the cached old picture
+        assert_eq!(pick_source(None, transcoded.clone(), false, any), transcoded); // Spotlight or slideshow may use the cached copy
+        assert_eq!(pick_source(picture.clone(), transcoded.clone(), true, any), None); // BackgroundType 1 wins over a stale WallPaper path (#4693)
+        assert_eq!(pick_source(picture.clone(), transcoded.clone(), false, any), picture); // picture mode uses WallPaper
+        let only_transcoded = |p: &Path| p == Path::new(r"C:\trans");
+        let gone = Some(PathBuf::from(r"C:\gone.jpg"));
+        let cached = Some(PathBuf::from(r"C:\trans"));
+        assert_eq!(pick_source(gone.clone(), cached.clone(), false, only_transcoded), cached);
+        assert_eq!(pick_source(gone, cached, true, only_transcoded), None);
     }
 
     #[test]

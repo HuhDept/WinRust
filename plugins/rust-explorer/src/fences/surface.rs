@@ -2,7 +2,8 @@ use super::*;
 
 // ---------- painting ----------
 
-/// The fence's colours follow the bar: the bar's background colour and the bar's opacity. The sheet tabs sit on it
+/// The fence's colours follow the bar's background colour; its background opacity is the fence's own choice
+/// (see fence_opacity), which follows the bar only until the user sets one. The sheet tabs sit on it
 /// with a lifted tint (grey on a dark bar, white on a light one) so they read against the body; the text is the
 /// theme's own text colour, which is white in dark mode and black in light mode.
 pub(crate) struct Colors { pub(crate) body: u32, pub(crate) tab: u32, pub(crate) tab_active: u32, pub(crate) accent: u32, pub(crate) text: u32, pub(crate) dim: u32, pub(crate) line: u32, pub(crate) dark: bool }
@@ -11,8 +12,8 @@ pub(crate) fn colors() -> Colors {
     let p = style::pal();
     // luminance of the bar colour: below half is a dark bar
     let dark = luminance(p.bg) < 0.5;
-    let lift = if dark { style::mix(p.bg, 0xFFFFFF, 0.10) } else { style::mix(p.bg, 0x000000, 0.08) };
-    let lift_active = if dark { style::mix(p.bg, 0xFFFFFF, 0.20) } else { style::mix(p.bg, 0x000000, 0.16) };
+    let lift = if dark { style::mix(p.bg, 0xFFFFFF, 0.06) } else { style::mix(p.bg, 0x000000, 0.06) };
+    let lift_active = if dark { style::mix(p.bg, 0xFFFFFF, 0.24) } else { style::mix(p.bg, 0xFFFFFF, 0.65) };
     Colors {
         body: p.bg,
         tab: lift,
@@ -25,14 +26,59 @@ pub(crate) fn colors() -> Colors {
     }
 }
 
+/// ARGB fill for a sheet tab pill. In multi-sheet fences the active tab gets a stronger alpha lift so it remains
+/// immediately readable even on translucent fences, while inactive tabs step back softly. The one exception is a
+/// fence set to its own 0 %: there every tab background is tint-free (the indicator and bold label still mark the
+/// active tab). While following the bar the lift is unchanged, including at a fully transparent bar.
+pub(crate) fn tab_fill_argb(c: &Colors, body_a: u8, setting: Option<u8>, active: bool, multi: bool, picked: bool) -> u32 {
+    let tint = if active { c.tab_active } else { c.tab };
+    if picked { return desk_icons::argb(fence_drag_alpha(body_a), tint); }
+    let a = if active && multi && setting != Some(0) {
+        body_a.saturating_add(90).clamp(140, 235)
+    } else if !active && multi {
+        if body_a == 0 { 0 } else { ((body_a as u32 * 2) / 3).max(16) as u8 }
+    } else {
+        body_a
+    };
+    desk_icons::argb(a, tint)
+}
+
+/// Text colour for a sheet tab label: active tab uses full text contrast, while inactive tabs soften in multi-sheet
+/// fences so the active sheet stands out at a glance.
+pub(crate) fn tab_text_color(c: &Colors, active: bool, multi: bool, picked: bool) -> u32 {
+    if picked { c.dim } else if !active && multi { style::mix(c.text, c.dim, 0.55) } else { c.text }
+}
+
+/// Bottom accent indicator rect for the active sheet tab when a fence has multiple sheets.
+pub(crate) fn tab_indicator_rect(tab: RECT, multi: bool, active: bool, picked: bool) -> Option<RECT> {
+    if !multi || !active || picked { return None; }
+    let tw = tab.right - tab.left;
+    if tw <= 0 { return None; }
+    let ind_w = (tw / 2).clamp(sc(14), sc(28)).min((tw - sc(4)).max(sc(4)));
+    let ind_h = sc(2).max(2);
+    let cx = (tab.left + tab.right) / 2;
+    Some(RECT { left: cx - ind_w / 2, top: tab.bottom - ind_h, right: cx + ind_w / 2, bottom: tab.bottom })
+}
+
 /// Alpha mask for an icon shadow. Dark surfaces keep a near-black shadow for depth; light surfaces use a much lighter
-/// neutral-gray drop shadow so colored icons do not acquire a heavy black outline. Text never uses this mask anymore:
-/// DirectWrite draws crisp glyphs directly, while any underlay behind them only blurs the edges.
+/// neutral-gray drop shadow so colored icons do not acquire a heavy black outline. Icons use this mask at every
+/// opacity; text uses `text_shadow_pixels` only, and only on a translucent body (see `fence_text_shadow`).
 pub(crate) fn icon_shadow_pixels(pixels: &[u32], dark: bool) -> Vec<u32> {
     const GRAY: u32 = 0x0080_8080;
     pixels.iter().map(|p| {
         let a = (p >> 24) & 255;
         if a == 0 { 0 } else if dark { (a / 2) << 24 } else { (((a * 64 + 127) / 255) << 24) | GRAY }
+    }).collect()
+}
+
+/// The glyph coverage of a text scratch recolored as a halo: black behind light text, white behind dark text,
+/// each glyph pixel keeping its own alpha so antialiased edges fade into the halo. The painter stamps this mask
+/// one pixel to every side under the text itself (see `fence_text_shadow`), which keeps the glyph readable on a
+/// wallpaper of either shade showing through a transparent fence.
+pub(crate) fn text_shadow_pixels(pixels: &[u32], light_text: bool) -> Vec<u32> {
+    pixels.iter().map(|p| {
+        let a = (p >> 24) & 255;
+        if a == 0 { 0 } else if light_text { a << 24 } else { (a << 24) | 0x00FF_FFFF }
     }).collect()
 }
 

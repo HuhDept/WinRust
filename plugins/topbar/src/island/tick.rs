@@ -10,7 +10,7 @@ pub(super) unsafe fn watch(t: u64) {
         let rang = s.timer_end != 0 && t >= s.timer_end;
         if rang {
             s.timer_end = 0;
-            s.flash(G_TIMER, t!("Таймер закончился", "Timer finished", ar: "انتهى المؤقّت", tw: "計時器時間到", zh: "计时结束", es: "Temporizador terminado", uk: "Таймер завершився", fr: "Minuteur terminé", de: "Timer abgelaufen", tr: "Zamanlayıcı bitti", pl: "Minutnik zakończony").to_string(), -1, 6000);
+            s.flash(G_TIMER, tr!("topbar.timer_finished").to_string(), -1, 6000);
         }
         rang
     });
@@ -39,7 +39,7 @@ pub(super) unsafe fn watch(t: u64) {
         sync_volume(s, vol, name);
         let plugged = pct >= 0 && s.ac.is_some_and(|a| a != ac);
         if plugged && !open {
-            let what = if ac { t!("Заряжается", "Charging", ar: "جارٍ الشحن", tw: "充電中", zh: "正在充电", es: "Cargando", uk: "Заряджається", fr: "En charge", de: "Wird geladen", tr: "Şarj oluyor", pl: "Ładowanie") } else { t!("От батареи", "On battery", ar: "على البطارية", tw: "使用電池", zh: "使用电池", es: "Con batería", uk: "Від батареї", fr: "Sur batterie", de: "Akkubetrieb", tr: "Pilde", pl: "Na baterii") };
+            let what = if ac { tr!("topbar.charging") } else { tr!("topbar.on_battery") };
             s.flash(if ac { "\u{E83E}" } else { "\u{E83F}" }, format!("{what} {pct}%"), -1, 2400);
         }
         if pct >= 0 {
@@ -67,9 +67,7 @@ pub(super) unsafe fn watch(t: u64) {
 
 /// One frame: the spring, the fade, the window's place, the drawing; returns whether anything still moves.
 pub(super) unsafe fn step(screen: Screen) -> bool {
-    let m = media();
-    let has_media = m.is_some();
-    let playing = m.as_ref().is_some_and(|m| m.playing);
+    let mut shown = media();
     let t = now();
     if ST.with_borrow(|s| t < s.out_until) {
         return true; // a screenshot is being taken
@@ -77,18 +75,32 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
     let cov = covered();
     let show = alerting();
     let (hwnd, moving, draw, alert) = ST.with_borrow_mut(|s| {
-        // the player closed or finished its track: fold away so the island never stays open with a dead session
-        if s.had_media && !has_media {
-            if s.hover || s.pinned {
-                (s.hover, s.pinned, s.hot, s.block, s.fg, s.fg_set) = (false, false, None, true, null_mut(), false);
+        let open = s.hover || s.pinned;
+        if let Some(m) = shown.as_ref() {
+            s.had_media = true;
+            s.media_gone = 0;
+            s.media_kept = Some(m.clone());
+        } else if s.had_media {
+            if s.media_gone == 0 {
+                s.media_gone = t;
             }
-            s.had_media = false;
-            s.dirty = true;
-        } else {
-            s.had_media = has_media;
+            if media_grace(open, s.media_gone, t) {
+                shown = s.media_kept.clone();
+            } else {
+                // the player closed or finished its track: fold away so the island never stays open with a dead session
+                if open {
+                    (s.hover, s.pinned, s.hot, s.block, s.fg, s.fg_set) = (false, false, None, true, null_mut(), false);
+                }
+                s.had_media = false;
+                s.media_gone = 0;
+                s.media_kept = None;
+                s.dirty = true;
+            }
         }
+        let has_media = shown.is_some();
+        let playing = shown.as_ref().is_some_and(|m| m.playing);
         // a new track is named for a moment; compare in place so the steady 10 Hz tick does not allocate the title twice
-        let title = m.as_ref().map_or("", |m| m.title.as_str());
+        let title = shown.as_ref().map_or("", |m| m.title.as_str());
         if !title.is_empty() && title != s.track && !s.track.is_empty() && show && !(s.hover || s.pinned) {
             s.flash(G_NOTE, title.to_string(), -1, 2600);
         }
@@ -114,7 +126,8 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
             size = Size::Agent;
         }
         let wide = playing && !timer;
-        let (tw, th) = dims(size, wide, m.is_some());
+        let mods = size == Size::Expanded && !has_media && crate::widgets::has_mod_lines();
+        let (tw, th) = dims(size, wide, has_media, mods);
         // real elapsed time: a late WM_TIMER must not slow the animation down (clamped after a rest)
         // Instant, not the tick count: that one only moves every 16 ms, and frames come closer than that
         let at = std::time::Instant::now();
@@ -173,7 +186,7 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
         return moving;
     }
     if draw {
-        render(hwnd, m.as_ref(), alert);
+        render(hwnd, shown.as_ref(), alert);
     }
     moving
 }
@@ -203,7 +216,7 @@ pub(super) fn sync_volume(s: &mut State, vol: Option<(i32, bool)>, name: String)
     } else if s.vol.is_some_and(|old| old != v) {
         if !open {
             if v.1 {
-                s.answer(G_MUTE, t!("Без звука", "Muted", ar: "مكتوم", tw: "已靜音", zh: "已静音", es: "Silenciado", uk: "Без звуку", fr: "Son coupé", de: "Stumm", tr: "Ses kapalı", pl: "Wyciszono").to_string(), -1, 1600);
+                s.answer(G_MUTE, tr!("topbar.muted").to_string(), -1, 1600);
             } else {
                 s.answer(vol_glyph(v.0), String::new(), v.0, 1600);
             }
@@ -252,7 +265,7 @@ mod tests {
     fn fresh_state() -> State {
         State {
             hwnd: null_mut(), w: 0.0, h: 0.0, vw: 0.0, vh: 0.0, alpha: 0.0, hover: false, pinned: false, block: false,
-            fg: null_mut(), fg_set: false, had_media: false,
+            fg: null_mut(), fg_set: false, had_media: false, media_kept: None, media_gone: 0,
             enter: 0, left: 0, pt: (0, 0), moved: 0, hot: None, hot_f: 0.0, hud: None, track: String::new(), phase: 0.0,
             shown: false, through: true, dirty: false, last_frame: None, last_draw: 0, last_poll: 0, last_watch: 0,
             last_top: 0, burst: 0, timer_end: 0, vol: None, out: String::new(), ac: None, bright: None,

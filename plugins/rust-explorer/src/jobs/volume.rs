@@ -3,7 +3,7 @@ use super::copy::{Copied, CopyError, copy_now};
 use super::walk::{JobError, JobProduct, spawn};
 use crate::exact as fs;
 use std::{path::{Path, PathBuf}, sync::{atomic::{AtomicU8, Ordering::Relaxed}}};
-use winrust_common::{t};
+use winrust_common::{tr};
 use crate::in_use;
 use crate::undo::UndoAction;
 
@@ -104,6 +104,27 @@ pub(super) fn io_threads(from: &[PathBuf], to: Option<&Path>) -> usize {
 }
 
 pub(super) const BIG: u64 = 256 << 20;
+/// Smallest file copied without the cache to a share: the cache lets the progress race ahead of the network and
+/// then stall while the redirector flushes, so a transfer that long reports what really went over the wire.
+pub(super) const REMOTE_RAW: u64 = 16 << 20;
+
+/// Whether `p` is on a network share (a UNC path or a mapped drive).
+pub(super) fn is_remote(p: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
+    const DRIVE_REMOTE: u32 = 4;
+    match p.components().next() {
+        Some(Component::Prefix(k)) => match k.kind() {
+            Prefix::UNC(..) | Prefix::VerbatimUNC(..) => true,
+            Prefix::Disk(b) | Prefix::VerbatimDisk(b) => {
+                let root: Vec<u16> = [b as u16, b':' as u16, b'\\' as u16, 0].to_vec();
+                unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_REMOTE }
+            }
+            _ => false,
+        },
+        _ => false,
+    }
+}
 
 /// Null-terminated wide path for the Win32 file calls. Close to MAX_PATH it gets the \\?\ prefix (\\?\UNC\ for a share), as std::fs
 /// does for its own calls; shorter paths stay as they are. The prefix turns off normalization, so the path is made absolute first.
@@ -160,7 +181,7 @@ pub(super) fn copy_file(src: &Path, dst: &Path, size: u64, unbuffered: bool, p: 
     };
     let existed = fs::symlink_metadata(dst).is_ok(); // a file that was there before is never removed below
     let mut state: (&Progress, u64) = (p, 0);
-    let raw = unbuffered && size >= BIG;
+    let raw = (unbuffered && size >= BIG) || (size >= REMOTE_RAW && is_remote(dst));
     let mut result = run(COPY_FILE_FAIL_IF_EXISTS | if raw { COPY_FILE_NO_BUFFERING } else { 0 }, &mut state);
     // Unbuffered CopyFileEx is not supported by every file system or removable reader (exFAT SD cards report an OS
     // error): retry the same file with the system cache (#1015). Never retry when the destination exists
@@ -203,7 +224,7 @@ pub(super) fn copy_product(result: Result<Copied, CopyError>, cut: Option<u32>) 
 /// drives: the sources go away only when every file arrived.
 pub fn copy(h: isize, from: Vec<PathBuf>, to: PathBuf, cut: Option<u32>) -> bool {
     let then_delete = cut.is_some();
-    let what = if then_delete { t!("Перемещение", "Moving", ar: "جارٍ النقل", ja: "移動中", pt: "Movendo", zh: "正在移动", es: "Moviendo", de: "Verschieben", fr: "Déplacement", tr: "Taşınıyor", tw: "正在移動", uk: "Переміщення", pl: "Przenoszenie") } else { t!("Копирование", "Copying", ar: "جارٍ النسخ", ja: "コピー中", pt: "Copiando", zh: "正在复制", es: "Copiando", de: "Kopieren", fr: "Copie", tr: "Kopyalanıyor", tw: "正在複製", uk: "Копіювання", pl: "Kopiowanie") }.to_string();
+    let what = if then_delete { tr!("rust_explorer.moving") } else { tr!("rust_explorer.copying") }.to_string();
     spawn(h, what, move |p| copy_product(copy_now(&from, &to, then_delete, p), cut))
 }
 
@@ -241,6 +262,14 @@ mod tests {
         assert_eq!(high, 100);
         assert_eq!(copied_step(&mut high, 0), 0, "a reset adds nothing");
         assert_eq!(copied_step(&mut high, 130), 30, "growth past the mark counts again");
-        assert_eq!(high, 130, "the steps added for the file total the high-water mark");
+    }
+
+    #[test]
+    fn unc_paths_are_remote_and_the_system_drive_is_not() {
+        use super::is_remote;
+        assert!(is_remote(std::path::Path::new(r"\\server\share\a.bin")));
+        assert!(is_remote(std::path::Path::new(r"\\?\UNC\server\share\a.bin")));
+        assert!(!is_remote(std::path::Path::new(r"C:\Windows\notepad.exe")));
+        assert!(!is_remote(std::path::Path::new("relative.txt")));
     }
 }

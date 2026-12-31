@@ -5,6 +5,7 @@ mod anim;
 mod calc;
 mod devices;
 mod draw;
+mod elevate;
 mod disks;
 mod events;
 mod gui;
@@ -40,11 +41,22 @@ fn alone(name: &str, env: &[(&str, &str)]) -> bool {
 /// Order = icon resource ids 1.. in app.rc.
 const TOOLS: [&str; 8] = ["notepad", "calc", "regedit", "events", "devices", "disks", "player", "notify"];
 
+/// The app chooser keeps only a shortcut's target and drops its arguments, so picking
+/// WinRust Notepad there runs `wintools.exe "<file>"` with no tool name. A first
+/// argument that is an existing file opens in Notepad instead of showing the usage box.
+fn bare_file(tool: &str, is_file: bool) -> Option<std::path::PathBuf> {
+    if is_file && !TOOLS.contains(&tool) {
+        Some(std::path::PathBuf::from(tool))
+    } else {
+        None
+    }
+}
+
 fn main() {
     let mut args = std::env::args_os().skip(1);
     let tool = args.next().and_then(|a| a.into_string().ok()).unwrap_or_default();
     let rest: Vec<std::ffi::OsString> = args.collect();
-    let rest_strings: Vec<String> = rest.iter().map(|a| a.to_string_lossy().into_owned()).collect();
+    let mut rest_strings: Vec<String> = rest.iter().map(|a| a.to_string_lossy().into_owned()).collect();
     let mut file = rest.first().map(std::path::PathBuf::from);
     // started by Windows in place of one of its own programs (IFEO): the first argument is that program
     let tool = if let Some(program) = redirect::program(&tool) {
@@ -59,9 +71,16 @@ fn main() {
         }
     } else if redirect::is_reg_invocation(&tool, &rest_strings) {
         return redirect::pass_through_reg();
+    } else if let Some(path) = bare_file(&tool, std::path::Path::new(&tool).is_file()) {
+        file = Some(path);
+        "notepad".to_string()
     } else {
         tool
     };
+    if elevate::maybe_elevate(&tool, &rest_strings) {
+        return;
+    }
+    elevate::strip_sentinel(&tool, &mut rest_strings);
     if let Some(i) = TOOLS.iter().position(|&t| t == tool) {
         gui::ICON.store(i + 1, std::sync::atomic::Ordering::Relaxed);
         // separate taskbar buttons, each with its own icon
@@ -77,6 +96,25 @@ fn main() {
         "disks" => disks::run(),
         "player" => player::run(file),
         "notify" => notify::run(&rest_strings),
-        _ => gui::info(std::ptr::null_mut(), winrust_common::t!("wintools notepad | calc | regedit | events | devices | disks | player | notify <title> <text>", "wintools notepad | calc | regedit | events | devices | disks | player | notify <title> <text>", ar: "wintools notepad | calc | regedit | events | devices | disks | player | notify <title> <text>", zh: "用法：wintools notepad | calc | regedit | events | devices | disks | player | notify <标题> <内容>", tw: "用法：wintools notepad | calc | regedit | events | devices | disks | player | notify <標題> <內容>", uk: "wintools notepad | calc | regedit | events | devices | disks | player | notify <заголовок> <текст>", es: "wintools notepad | calc | regedit | events | devices | disks | player | notify <título> <texto>", de: "wintools notepad | calc | regedit | events | devices | disks | player | notify <title> <text>", pl: "wintools notepad | calc | regedit | events | devices | disks | player | notify <tytuł> <tekst>")),
+        _ => gui::info(std::ptr::null_mut(), winrust_common::tr!("wintools.wintools_notepad_calc_regedit_events_dev")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bare_file;
+
+    #[test]
+    fn bare_existing_file_opens_in_notepad() {
+        assert_eq!(bare_file("Dockerfile", true), Some(std::path::PathBuf::from("Dockerfile")));
+        assert_eq!(bare_file(r"C:\notes\todo.txt", true), Some(std::path::PathBuf::from(r"C:\notes\todo.txt")));
+    }
+
+    #[test]
+    fn tool_names_and_missing_files_stay_usage() {
+        assert_eq!(bare_file("notepad", true), None);
+        assert_eq!(bare_file("calc", true), None);
+        assert_eq!(bare_file("no-such-file", false), None);
+        assert_eq!(bare_file("", false), None);
     }
 }

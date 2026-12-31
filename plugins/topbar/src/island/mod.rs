@@ -18,6 +18,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeySt
 
 mod canvas;
 mod card;
+mod dashboard;
 mod draw;
 mod feed;
 mod gfx;
@@ -61,6 +62,7 @@ fn stats() -> bool {
     crate::opt(Opt::IslandStats) != 0
 }
 const GRACE_MS: u64 = 220; // and may leave an open island this long without closing it
+const MEDIA_GRACE_MS: u64 = 1500; // an open island keeps its player controls across a transient missing session
 const IDLE_MS: u64 = 5000; // a pointer that lies still on the open island this long closes it: a player hides the pointer where it was left
 const PIN_MS: u64 = 10_000; // a click keeps it open this long after the pointer last moved on it, or left
 const WM_MEDIA: u32 = WM_APP + 41; // a media event came in: show it now
@@ -113,6 +115,7 @@ enum Btn {
     Shot,
     Timer,
     Date, // the date under the clock: opens the month
+    Level, // the dashboard's volume slider
     Deny,
     Term,
     Allow,
@@ -171,6 +174,8 @@ struct State {
     fg: HWND,        // foreground window when the island opened; a switch folds it back to rest
     fg_set: bool,    // `fg` was recorded (it may legitimately be zero on the desktop)
     had_media: bool, // a player was showing on the last step: its session ending folds the island back too
+    media_kept: Option<crate::quick::Media>, // last player seen: shown briefly while an open island waits for the next track
+    media_gone: u64, // tick the live session first went missing (0: it is live or nothing was shown)
     track: String, // the last title seen, to notice a new one
     phase: f32,    // the equalizer's animation clock
     shown: bool,
@@ -195,7 +200,7 @@ struct State {
 thread_local! {
     static ST: RefCell<State> = const { RefCell::new(State {
         hwnd: null_mut(), w: 0.0, h: 0.0, vw: 0.0, vh: 0.0, alpha: 0.0, hover: false, pinned: false, block: false, enter: 0, left: 0, pt: (0, 0), moved: 0,
-        hot: None, hot_f: 0.0, hud: None, fg: null_mut(), fg_set: false, had_media: false, track: String::new(), phase: 0.0, shown: false, through: true, dirty: false, last_frame: None, last_draw: 0,
+        hot: None, hot_f: 0.0, hud: None, fg: null_mut(), fg_set: false, had_media: false, media_kept: None, media_gone: 0, track: String::new(), phase: 0.0, shown: false, through: true, dirty: false, last_frame: None, last_draw: 0,
         last_poll: 0, last_watch: 0, last_top: 0, burst: 0, timer_end: 0, vol: None, out: String::new(), ac: None, bright: None,
         last_bright: 0, out_until: 0,
     }) };
@@ -219,6 +224,13 @@ mod tests {
         hud.hold(800, false);
         assert!(!hud.expired(849));
         assert!(hud.expired(850));
+    }
+
+    #[test]
+    fn transient_media_loss_keeps_an_open_island_for_a_short_grace() {
+        assert!(media_grace(true, 1000, 2499));
+        assert!(!media_grace(true, 1000, 2500));
+        assert!(!media_grace(false, 1000, 1000));
     }
 
     #[test]
@@ -326,20 +338,64 @@ mod tests {
 
     #[test]
     fn buttons_sit_inside_the_open_island_and_apart() {
-        for (size, has_media) in [(EXPANDED, true), (EXPANDED_IDLE, false)] {
-            for (timer, date_w) in [(false, 0), (true, 0), (false, sc(140)), (true, sc(400))] {
-                let (w, h) = (sc(size.0 as i32), sc(size.1 as i32));
-                let b = buttons(w, h, has_media, timer, date_w);
-                // the date is a button only without a player, and only once it has been drawn
-                assert_eq!(b.len(), if has_media { 9 } else if date_w > 0 { 5 } else { 4 });
-                assert!(b.iter().all(|(r, _)| r.left >= 0 && r.right <= w && r.top >= 0 && r.bottom <= h && r.left < r.right));
-                for (i, (a, _)) in b.iter().enumerate() {
-                    for (c, _) in &b[i + 1..] {
-                        assert!(a.right <= c.left || c.right <= a.left || a.bottom <= c.top || c.bottom <= a.top, "{timer} {has_media}");
+        for &(_, pct) in &SIZES {
+            let zoom = pct as f32 / 100.0;
+            for (size, has_media) in [(EXPANDED, true), (EXPANDED_IDLE, false)] {
+                for (timer, date_w) in [(false, 0), (true, 0), (false, isc(140, zoom)), (true, isc(400, zoom))] {
+                    let (w, h) = (isc(size.0 as i32, zoom), isc(size.1 as i32, zoom));
+                    assert!(has_controls(h, zoom), "controls missing at {pct}%");
+                    let b = buttons(w, h, has_media, timer, date_w, false, zoom);
+                    // the date is a button only without a player, and only once it has been drawn
+                    assert_eq!(b.len(), if has_media { 9 } else if date_w > 0 { 5 } else { 4 });
+                    assert!(b.iter().all(|(r, _)| r.left >= 0 && r.right <= w && r.top >= 0 && r.bottom <= h && r.left < r.right));
+                    for (i, (a, _)) in b.iter().enumerate() {
+                        for (c, _) in &b[i + 1..] {
+                            assert!(a.right <= c.left || c.right <= a.left || a.bottom <= c.top || c.bottom <= a.top, "{pct}% {timer} {has_media}");
+                        }
                     }
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_open_island_grows_for_the_mods_widgets() {
+        assert_eq!(dims(Size::Expanded, false, false, false), EXPANDED_IDLE);
+        let (w, h) = dims(Size::Expanded, false, false, true);
+        assert_eq!((w, h), (EXPANDED_IDLE.0, EXPANDED_IDLE.1 + MOD_ROW), "the mods' row");
+        assert_eq!(dims(Size::Expanded, false, true, true), EXPANDED, "a player keeps its own height");
+        // the row fits between the buttons and the date line, clear of both, and inside the grown island
+        let (w, h) = (sc(w as i32), sc(h as i32));
+        let row = mod_row(w, h, 1.0);
+        let f = |r: RECT| (r.left, r.top, r.right, r.bottom);
+        assert!(row.left >= 0 && row.right <= w && row.top >= 0 && row.bottom <= h && row.top < row.bottom, "row {:?} in {w}x{h}", f(row));
+        for (timer, date_w) in [(false, 0), (true, 0), (false, sc(140)), (true, sc(400))] {
+            let b = buttons(w, h, false, timer, date_w, true, 1.0);
+            assert!(b.iter().all(|(r, _)| r.top >= 0 && r.bottom <= h), "buttons stay inside the island");
+            for (r, btn) in &b {
+                assert!(row.bottom <= r.top || r.bottom <= row.top, "{btn:?} overlaps the mods' row: {:?} vs {:?}", f(*r), f(row));
+            }
+            let date = b.iter().find(|(_, btn)| *btn == Btn::Date).map(|(r, _)| *r);
+            if let Some(d) = date {
+                assert!(row.bottom + sc(4) <= d.top, "clear gap above the date: {:?} vs {:?}", f(row), f(d));
+            }
+            for (r, btn) in b.iter().filter(|(_, btn)| *btn != Btn::Date) {
+                assert!(r.bottom <= row.top, "{btn:?} sits under the mods' row: {:?} vs {:?}", f(*r), f(row));
+            }
+        }
+    }
+
+    #[test]
+    fn island_size_scales_island_states_independently_of_alerts_and_nub() {
+        // Nub and Hidden stay thin regardless of IslandSize.
+        assert_eq!(dims_at(Size::Nub, false, false, false, 1.8, 0.8, true, false, false), NUB);
+        assert_eq!(dims_at(Size::Hidden, false, false, false, 1.8, 0.8, true, false, false), (NUB.0, 2.0));
+        // Compact, Expanded, and Card scale with island zoom; Hud uses its own alert zoom.
+        assert_eq!(dims_at(Size::Compact, false, false, false, 1.5, 0.8, false, false, false), (COMPACT.0 * 1.5, COMPACT.1 * 1.5));
+        assert_eq!(dims_at(Size::Expanded, false, true, false, 1.25, 0.8, true, false, false), (EXPANDED.0 * 1.25, (EXPANDED.1 + NOTCH_EXTRA) * 1.25));
+        assert_eq!(dims_at(Size::Expanded, false, false, true, 1.25, 0.8, false, false, false), (EXPANDED_IDLE.0 * 1.25, (EXPANDED_IDLE.1 + MOD_ROW) * 1.25));
+        assert_eq!(dims_at(Size::Card, false, false, false, 1.5, 0.8, false, false, false), (card::SIZE.0 * 1.5, card::SIZE.1 * 1.5));
+        assert_eq!(dims_at(Size::Hud, false, false, false, 1.8, 0.8, false, false, false), (HUD.0 * 0.8, HUD.1 * 0.8));
     }
 
     #[test]

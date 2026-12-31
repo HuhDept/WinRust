@@ -7,14 +7,16 @@
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering};
 use windows_sys::{
-    Win32::{Foundation::*, NetworkManagement::WiFi::*, UI::WindowsAndMessaging::PostMessageW},
+    Win32::{Foundation::*, NetworkManagement::WiFi::*},
     core::GUID,
 };
 
 /// The message a WLAN event posts to the window: wParam = the ACM notification code.
 /// For `wlan_notification_acm_connection_complete` lParam is a `Box<(u32 reason, String profile)>` the window takes back.
 mod profile;
+mod watch;
 pub use profile::{add_and_connect, add_eap_and_connect, saved};
+pub use watch::watch;
 
 pub const WM_WIFI: u32 = 0x8000 + 1; // WM_APP + 1
 
@@ -103,11 +105,13 @@ pub(super) fn wide(s: &str) -> Vec<u16> {
 }
 
 /// One entry per SSID: Windows lists a saved network twice (with and without its profile), so the entries are merged
-/// (strongest signal, the profile, the connected flag); the connected one first, then by signal.
+/// (strongest signal, the profile, the connected flag); the connected one first, then by signal. Two adapters connected
+/// to the same SSID stay separate entries so each connection can be disconnected on its own (#1335).
 fn tidy(v: Vec<Net>) -> Vec<Net> {
     let mut out: Vec<Net> = vec![];
     for n in v.into_iter().filter(|n| !n.raw.is_empty()) {
-        match out.iter_mut().find(|o| o.raw == n.raw) {
+        let merges = |o: &Net| o.raw == n.raw && !(o.connected && n.connected && !same_iface(&o.iface, &n.iface));
+        match out.iter_mut().find(|o| merges(o)) {
             Some(o) => {
                 // the adapter that is connected, else the one that has the profile (each keeps its own), else the better signal
                 if n.connected || (!o.connected && (n.profile.is_some(), n.quality) > (o.profile.is_some(), o.quality)) {
@@ -172,6 +176,29 @@ pub fn list() -> Vec<Net> {
         let mut nl: *mut WLAN_AVAILABLE_NETWORK_LIST = null_mut();
         let err = unsafe { WlanGetAvailableNetworkList(c.0, &guid, 0, null(), &mut nl) };
         denied = merge_denied(denied, err);
+        if err == ERROR_ACCESS_DENIED {
+            let current = winrust_common::wifi::current_profile_name(&guid);
+            out.extend(
+                unsafe { winrust_common::wifi::saved_profiles(c.0, &guid, current) }
+                    .into_iter()
+                    .map(|p| Net {
+                        ssid: p.name.clone(),
+                        raw: p.name.as_bytes().to_vec(),
+                        quality: if p.connected { 100 } else { 0 },
+                        connected: p.connected,
+                        profile: Some(p.name),
+                        sec: Some(match p.auth {
+                            DOT11_AUTH_ALGO_80211_OPEN => Sec::Open,
+                            DOT11_AUTH_ALGO_WPA_PSK => Sec::Wpa { tkip: false },
+                            DOT11_AUTH_ALGO_WPA3_SAE => Sec::Wpa3,
+                            _ => Sec::Wpa2 { tkip: false },
+                        }),
+                        eap: None,
+                        iface: guid,
+                    }),
+            );
+            continue;
+        }
         if err != 0 || nl.is_null() {
             continue;
         }
@@ -255,34 +282,7 @@ pub fn reason_text(code: u32) -> String {
             return s;
         }
     }
-    tf!("код {}", "code {}", ar: "الرمز {}", ja: "コード {}", pt: "código {}", zh: "代码 {}", es: "código {}", de: "Code {}", tr: "kod {}", tw: "代碼 {}", uk: "код {}", fr: "code {}", de: "Code {}", tr: "kod {}", pl: "kod {}", code)
-}
-
-unsafe extern "system" fn on_event(d: *mut L2_NOTIFICATION_DATA, ctx: *mut core::ffi::c_void) {
-    let d = unsafe { &*d };
-    if d.NotificationSource != WLAN_NOTIFICATION_SOURCE_ACM {
-        return;
-    }
-    let code = d.NotificationCode as i32;
-    let lp = if code == wlan_notification_acm_connection_complete && !d.pData.is_null() && d.dwDataSize as usize >= size_of::<WLAN_CONNECTION_NOTIFICATION_DATA>() {
-        let c = unsafe { &*(d.pData as *const WLAN_CONNECTION_NOTIFICATION_DATA) };
-        Box::into_raw(Box::new((c.wlanReasonCode, utf16(&c.strProfileName)))) as isize
-    } else if [wlan_notification_acm_scan_complete, wlan_notification_acm_scan_fail, wlan_notification_acm_disconnected, wlan_notification_acm_interface_arrival, wlan_notification_acm_interface_removal].contains(&code) {
-        0
-    } else {
-        return;
-    };
-    if unsafe { PostMessageW(ctx as HWND, WM_WIFI, code as usize, lp) } == 0 && lp != 0 {
-        drop(unsafe { Box::from_raw(lp as *mut (u32, String)) }); // the window is gone
-    }
-}
-
-/// Sends the window WLAN events for as long as the process lives (the handle is kept open on purpose).
-pub fn watch(hwnd: HWND) {
-    let (mut ver, mut h) = (0u32, null_mut());
-    if winrust_common::wlan_api() && unsafe { WlanOpenHandle(WLAN_API_VERSION_2_0, null(), &mut ver, &mut h) } == 0 {
-        unsafe { WlanRegisterNotification(h, WLAN_NOTIFICATION_SOURCE_ACM, 1, Some(on_event), hwnd as _, null(), null_mut()) };
-    }
+    trf!("rust_settings.code", code)
 }
 
 #[cfg(test)]
@@ -300,6 +300,21 @@ mod tests {
         let got: Vec<_> = v.iter().map(|x| (x.ssid.as_str(), x.quality, x.connected, x.profile.is_some())).collect();
         // "a" keeps its saved profile although the stronger entry had none
         assert_eq!(got, [("b", 20, true, true), ("a", 90, false, true), ("c", 60, false, false)]);
+    }
+
+    #[test]
+    fn connected_duplicates_on_two_adapters_stay_separate() {
+        let mut a = n("campus", 70, true, Some("campus"));
+        a.iface = GUID::from_u128(1);
+        let mut b = n("campus", 80, true, Some("campus"));
+        b.iface = GUID::from_u128(2);
+        let mut spare = n("campus", 90, false, None);
+        spare.iface = GUID::from_u128(2);
+        let v = tidy(vec![a, spare, b]);
+        let connected: Vec<_> = v.iter().filter(|x| x.connected).collect();
+        assert_eq!(connected.len(), 2);
+        assert!(connected.iter().any(|x| same_iface(&x.iface, &GUID::from_u128(1))));
+        assert!(connected.iter().any(|x| same_iface(&x.iface, &GUID::from_u128(2))));
     }
 
     #[test]

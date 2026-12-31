@@ -4,7 +4,7 @@ mod types;
 mod layout;
 mod hit;
 
-pub(crate) use types::{Mode, Tool, ToolGroup, TopAction, SelAction, Handle, DragKind, Rect, RectF, Stroke, TopBarLayout, SelBarLayout};
+pub(crate) use types::{Mode, Tool, ToolGroup, TopAction, SelAction, Handle, Rect, RectF, Stroke, TopBarLayout, SelBarLayout};
 pub(crate) use layout::{ease_out_cubic, anim_offset, lerp_rect, indicator_rect, top_bar_layout, selection_layout, group_tools, dim_chip_rect, upload_menu_layout, UploadMenuLayout};
 pub(crate) use hit::{hit_top_bar, hit_sel_bar, top_rect, sel_tool_rect, sel_tool_indicator_rect, sel_action_rect, hit_upload_menu, hit_handle, apply_resize, apply_move, pin_aspect_rect, window_at, arrow_wings};
 
@@ -31,7 +31,7 @@ mod tests {
             let mut stroke = Stroke::begin(tool, (100, 100));
             stroke.extend_even(p);
             match stroke {
-                Stroke::Rect(_, b) | Stroke::Ellipse(_, b) | Stroke::Arrow(_, b) => b,
+                Stroke::Rect(_, b) | Stroke::Ellipse(_, b) | Stroke::Arrow(_, b) | Stroke::Line(_, b) => b,
                 Stroke::Pen(v) => v[1],
                 _ => unreachable!(),
             }
@@ -43,6 +43,14 @@ mod tests {
         assert_eq!(to(Tool::Arrow, (110, 20)), (100, 20));
         assert_eq!(to(Tool::Arrow, (200, 150)), (200, 200)); // 27 degrees: the diagonal
         assert_eq!(to(Tool::Arrow, (100, 100)), (100, 100));
+        for p in [(200, 130), (110, 20), (200, 150), (20, 150), (20, 20), (180, 20), (100, 100)] {
+            assert_eq!(to(Tool::Line, p), to(Tool::Arrow, p));
+        }
+        let mut line = Stroke::begin(Tool::Line, (100, 100));
+        line.extend_even((200, 130));
+        assert!(matches!(line, Stroke::Line((100, 100), (200, 100))));
+        line.extend((200, 130));
+        assert!(matches!(line, Stroke::Line((100, 100), (200, 130))));
         assert_eq!(to(Tool::Pen, (160, 130)), (160, 130)); // drawn as it is
     }
 
@@ -75,6 +83,9 @@ mod tests {
         assert_eq!(shapes.w(), 44);
         assert_eq!(sel_tool_rect(&bar, Tool::Ellipse), Some(shapes));
         assert_eq!(sel_tool_rect(&bar, Tool::Arrow), Some(shapes));
+        assert_eq!(sel_tool_rect(&bar, Tool::Line), Some(shapes));
+        assert!(group_tools(ToolGroup::Shapes, &[]).contains(&Tool::Line));
+        assert!(!group_tools(ToolGroup::Shapes, &[(SelAction::Tool(Tool::Line), false)]).contains(&Tool::Line));
         let privacy = sel_tool_rect(&bar, Tool::Blur).unwrap();
         assert_eq!(privacy.w(), 44);
         assert_eq!(sel_tool_rect(&bar, Tool::Redact), Some(privacy));
@@ -134,9 +145,9 @@ mod tests {
         let mid = Rect { left: 200, top: 200, right: 600, bottom: 400 };
         let sb_no_undo = sel_bar_layout(mid, bounds, tb.bar, false, false, 1.0);
         let sb_with_undo = sel_bar_layout(mid, bounds, tb.bar, false, true, 1.0);
-        assert_eq!(sb_no_undo.items.len(), crate::clip::toolbar::BUTTONS.len() - 2);
+        assert_eq!(sb_no_undo.items.len(), 12);
         assert!(!sb_no_undo.items.iter().any(|(a, _)| *a == SelAction::Undo));
-        assert_eq!(sb_with_undo.items.len(), crate::clip::toolbar::BUTTONS.len() - 1);
+        assert_eq!(sb_with_undo.items.len(), 13);
         assert!(sb_with_undo.items.iter().any(|(a, _)| *a == SelAction::Undo));
         assert!(sb_no_undo.bar.top > mid.bottom && !sb_no_undo.above);
         let oval = sel_tool_rect(&sb_with_undo, Tool::Ellipse).unwrap();
@@ -155,6 +166,22 @@ mod tests {
 
         for &(act, r) in &sb_low.items {
             assert_eq!(hit_sel_bar(&sb_low, ((r.left + r.right) / 2, (r.top + r.bottom) / 2)), Some(act));
+        }
+    }
+
+    #[test]
+    fn full_selection_bar_stays_above_taskbar() {
+        // A full-screen snip selects the whole monitor. Its bounds are the work area, which ends above the taskbar strip
+        // and starts below the topbar, so the toolbar falls back inside it rather than onto the strip.
+        let monitor = Rect { left: 0, top: 0, right: 1920, bottom: 1080 };
+        let work = Rect { left: 0, top: 40, right: 1920, bottom: 1040 };
+        let top = Rect { left: 0, top: 0, right: 1920, bottom: 40 };
+        let sb = sel_bar_layout(monitor, work, top, false, false, 1.0);
+        assert!(!sb.above, "a full-screen selection has no room above the toolbar");
+        assert!(sb.bar.top >= work.top && sb.bar.bottom <= work.bottom, "bar {:?} leaves the work area {:?}", sb.bar, work);
+        for &(act, r) in &sb.items {
+            assert!(r.top >= work.top && r.bottom <= work.bottom, "button {:?} lies on the taskbar strip", act);
+            assert_eq!(hit_sel_bar(&sb, ((r.left + r.right) / 2, (r.top + r.bottom) / 2)), Some(act));
         }
     }
 

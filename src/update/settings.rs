@@ -45,22 +45,22 @@ pub(super) fn probe() -> Result<Option<String>, String> {
 
 pub(crate) fn manual_check(confirm: impl FnOnce(&str) -> bool) -> Result<String, String> {
     if i18n::install::update_channel() == i18n::install::UpdateChannel::Developer {
-        return Err(t!("Канал обновлён до Developer — переключитесь на Stable для установки выпусков.", "Update channel is set to Developer — switch to Stable to install releases.", ar: "تم ضبط القناة على المطور — انتقل إلى القناة المستقرة لتثبيت الإصدارات.", ja: "更新チャンネルが開発者に設定されています。リリースをインストールするには安定版に切り替えてください。", pt: "O canal está em Desenvolvedor — mude para Estável para instalar lançamentos.", zh: "更新频道已设为开发者，请先切回稳定版以安装正式版本。", cs: "Kanál aktualizací je nastaven na Vývojář — pro instalaci vydání přepněte na Stable.", es: "El canal está en Desarrollador; cambia a Estable para instalar versiones.", de: "Der Update-Kanal ist Entwickler — wechseln Sie zu Stable, um Releases zu installieren.", fr: "Le canal est défini sur Développeur — passez à Stable pour installer les versions.", tr: "Güncelleme kanalı Geliştirici olarak ayarlı — sürümleri yüklemek için Kararlı’ya geçin.", tw: "更新頻道目前為開發者，請先切換回穩定版以安裝正式發行。", ko: "업데이트 채널이 개발자로 설정되어 있습니다. 릴리스를 설치하려면 안정판으로 전환하세요.", uk: "Канал оновлень налаштовано на Developer — перемкніться на Stable для встановлення випусків.", pl: "Kanał aktualizacji to Deweloper — przełącz na Stable, aby instalować wydania.").into());
+        return Err(tr!("installer.update_channel_is_set_to_developer_switc").into());
     }
     let result = probe().map(|opt| opt.filter(|v| dev_channel::stable_allowed_by_wait(v)));
     let available = matches!(result, Ok(Some(_)));
     let applied = engine::manual_update(result, confirm, |v| autoupdate(Some(v)))?;
     Ok(applied.unwrap_or_else(|| if available {
-        t!("Обновление отменено", "Update canceled", ar: "أُلغي التحديث", ja: "更新がキャンセルされました", pt: "Atualização cancelada", zh: "已取消更新", cs: "Aktualizace zrušena", es: "Actualización cancelada", de: "Update abgebrochen", fr: "Mise à jour annulée", tr: "Güncelleme iptal edildi", tw: "已取消更新", ko: "업데이트가 취소되었습니다", uk: "Оновлення скасовано", pl: "Anulowano aktualizację").into()
+        tr!("installer.update_canceled").into()
     } else { String::new() }))
 }
 
 pub(super) fn check(work: &Path, approved: Option<&str>) -> Result<String, String> {
     if i18n::install::update_channel() == i18n::install::UpdateChannel::Developer {
-        return Err(t!("Канал обновлён до Developer — переключитесь на Stable для установки выпусков.", "Update channel is set to Developer — switch to Stable to install releases.", ar: "تم ضبط القناة على المطور — انتقل إلى القناة المستقرة لتثبيت الإصدارات.", ja: "更新チャンネルが開発者に設定されています。リリースをインストールするには安定版に切り替えてください。", pt: "O canal está em Desenvolvedor — mude para Estável para instalar lançamentos.", zh: "更新频道已设为开发者，请先切回稳定版以安装正式版本。", cs: "Kanál aktualizací je nastaven na Vývojář — pro instalaci vydání přepněte na Stable.", es: "El canal está en Desarrollador; cambia a Estable para instalar versiones.", de: "Der Update-Kanal ist Entwickler — wechseln Sie zu Stable, um Releases zu installieren.", fr: "Le canal est défini sur Développeur — passez à Stable pour installer les versions.", tr: "Güncelleme kanalı Geliştirici olarak ayarlı — sürümleri yüklemek için Kararlı’ya geçin.", tw: "更新頻道目前為開發者，請先切換回穩定版以安裝正式發行。", ko: "업데이트 채널이 개발자로 설정되어 있습니다. 릴리스를 설치하려면 안정판으로 전환하세요.", uk: "Канал оновлень налаштовано на Developer — перемкніться на Stable для встановлення випусків.", pl: "Kanał aktualizacji to Deweloper — przełącz na Stable, aby instalować wydania.").into());
+        return Err(tr!("installer.update_channel_is_set_to_developer_switc").into());
     }
     if let Some(v) = approved && !dev_channel::stable_allowed_by_wait(v) {
-        return Ok(t!("Ожидание следующего выпуска Stable", "Waiting for next Stable release", ar: "بانتظار الإصدار المستقر التالي", ja: "次の安定版リリースを待機中", pt: "Aguardando próxima versão Estável", zh: "正在等待下一个稳定版", cs: "Čekání na další vydání Stable", es: "Esperando la próxima versión Estable", de: "Warten auf nächstes Stable-Release", fr: "En attente de la prochaine version Stable", tr: "Sonraki Kararlı sürüm bekleniyor", tw: "正在等待下一個穩定版發行", ko: "다음 안정판 릴리스 대기 중", uk: "Очікування наступного випуску Stable", pl: "Oczekiwanie na kolejne wydanie Stable").into());
+        return Ok(tr!("installer.waiting_for_next_stable_release").into());
     }
     if !i18n::install::RELEASES_FIT_CPU {
         return Ok(i18n::install::no_release_for_cpu()); // not an error: the scheduled run still applies this build's own payload
@@ -80,16 +80,16 @@ pub(super) fn check(work: &Path, approved: Option<&str>) -> Result<String, Strin
 /// After install / uninstall: the task and the installer copy exist exactly while at least one plugin is installed. An
 /// antivirus can take the search's exe; its uninstall still needs the journal in home() to give Windows Search back.
 pub(crate) fn updater_sync() {
-    if PLUGINS.iter().any(|p| (p.installed)()) || leftovers("rust-search") {
-        soft(t!("автообновление не включено", "automatic updates were not enabled", ar: "لم تُفعّل التحديثات التلقائية", ja: "自動更新は有効になりませんでした", pt: "as atualizações automáticas não foram ativadas", zh: "未启用自动更新", es: "no se activaron las actualizaciones automáticas", de: "automatische Updates wurden nicht aktiviert", fr: "les mises à jour automatiques n’étaient pas activées", tr: "otomatik güncellemeler etkinleştirilmedi", tw: "未啟用自動更新", uk: "автооновлення не ввімкнено", pl: "nie włączono automatycznych aktualizacji"), enable());
+    if PLUGINS.iter().any(|p| (p.installed)()) || leftovers("rust-search") || leftovers("topbar") {
+        soft(tr!("installer.automatic_updates_were_not_enabled"), enable());
     } else {
         let _ = crate::task::stop(TASK); // fails when the watcher is not running; what matters is that home() goes below
         let _ = crate::task::delete(TASK);
-        let _ = fs::remove_file(start_lnk(UPDATER_LNK));
-        let _ = fs::remove_file(i18n::install::updater_exe());
-        let _ = fs::remove_file(i18n::install::dev_dl_exe());
+        soft(UPDATER_LNK, i18n::install::owned::remove_file(&start_lnk(UPDATER_LNK)));
+        soft("WinRust Updater.exe", i18n::install::owned::remove_file(&i18n::install::updater_exe()));
+        soft("winrust-dev-dl.exe", i18n::install::owned::remove_file(&i18n::install::dev_dl_exe()));
         notify_ui::unregister_toast();
-        let _ = run("reg", &["delete", ARP, "/f"]);
+        soft(ARP, reg_del_tree(ARP));
         // removed from "Installed apps" this very copy runs from there: its own exe has to stay
         let own = env::current_exe().and_then(|p| p.canonicalize()).ok().zip(home().canonicalize().ok()).is_some_and(|(me, h)| me.starts_with(h));
         let r = swap::remove_dir(&home(), if own { 1 } else { 50 });
@@ -103,9 +103,9 @@ pub(crate) fn updater_sync() {
 pub(crate) fn set_notify_only(on: bool) -> Result<String, String> {
     run("reg", &["add", ARP, "/v", "AutoUpdateNotifyOnly", "/t", "REG_DWORD", "/d", if on { "1" } else { "0" }, "/f"])?;
     let msg = if on {
-        t!("уведомления перед установкой включены", "notify before installing enabled", ar: "الإعلام قبل التثبيت مفعّل", ja: "インストール前の通知を有効にしました", pt: "notificação antes de instalar ativada", zh: "已启用安装前通知", es: "aviso antes de instalar activado", de: "Benachrichtigung vor der Installation aktiviert", fr: "notification avant installation activée", tr: "yüklemeden önce bildirim etkin", tw: "已啟用安裝前通知", ko: "설치 전 알림 사용", uk: "сповіщення перед встановленням увімкнено", pl: "włączono powiadamianie przed instalacją").to_string()
+        tr!("installer.notify_before_installing_enabled").to_string()
     } else {
-        t!("тихая автоустановка включена", "silent auto-install enabled", ar: "التثبيت التلقائي الصامت مفعّل", ja: "サイレント自動インストールを有効にしました", pt: "instalação automática silenciosa ativada", zh: "已启用静默自动安装", es: "instalación automática silenciosa activada", de: "stille automatische Installation aktiviert", fr: "installation automatique silencieuse activée", tr: "sessiz otomatik yükleme etkin", tw: "已啟用靜默自動安裝", ko: "자동 무음 설치 사용", uk: "тихе автовстановлення увімкнено", pl: "włączono cichą automatyczną instalację").to_string()
+        tr!("installer.silent_auto_install_enabled").to_string()
     };
     log(&format!("autoupdate: {msg}"));
     Ok(msg)
@@ -119,15 +119,15 @@ pub(crate) fn set_autoupdate(on: bool) -> Result<String, String> {
     run("reg", &["add", ARP, "/v", "AutoUpdate", "/t", "REG_DWORD", "/d", if on { "1" } else { "0" }, "/f"])?;
     if on {
         enable()?;
-        let msg = t!("автообновление включено", "automatic updates enabled", ar: "التحديثات التلقائية مفعّلة", ja: "自動更新を有効にしました", pt: "atualizações automáticas ativadas", zh: "已启用自动更新", es: "actualizaciones automáticas activadas", tw: "已啟用自動更新", uk: "автооновлення ввімкнено", de: "Automatische Updates aktiviert", pl: "włączono automatyczne aktualizacje").to_string();
+        let msg = tr!("installer.automatic_updates_enabled").to_string();
         log(&format!("autoupdate: {msg}"));
         Ok(msg)
     } else {
         if let Err(e) = crate::task::set_enabled(TASK, false) {
             log(&format!("autoupdate: disable task: {e}"));
-            return Err(tf!("Проверка отключена, но задача не отключена: {e}", "Checks disabled, but could not disable the task: {e}", ar: "عُطّلت عمليات التحقق، لكن تعذر تعطيل المهمة: {e}", tw: "已關閉自動更新，但無法停用排程工作：{e}", uk: "Перевірку вимкнено, але завдання не вимкнено: {e}", es: "Comprobaciones desactivadas, pero no se pudo desactivar la tarea: {e}", de: "Prüfung deaktiviert, aber die Aufgabe konnte nicht deaktiviert werden: {e}", pl: "Sprawdzanie wyłączono, ale nie udało się wyłączyć zadania: {e}"));
+            return Err(trf!("installer.checks_disabled_but_could_not_disable_th", e = e));
         }
-        let msg = t!("автообновление отключено", "automatic updates disabled", ar: "التحديثات التلقائية معطّلة", ja: "自動更新を無効にしました", pt: "atualizações automáticas desativadas", zh: "已禁用自动更新", es: "actualizaciones automáticas desactivadas", tw: "已停用自動更新", uk: "автооновлення вимкнено", de: "Automatische Updates deaktiviert", pl: "wyłączono automatyczne aktualizacje").to_string();
+        let msg = tr!("installer.automatic_updates_disabled").to_string();
         log(&format!("autoupdate: {msg}"));
         Ok(msg)
     }
@@ -212,12 +212,8 @@ pub(super) fn enable() -> Result<(), String> {
     let mut need_plugin_refresh = false;
     if !same && newer.is_none() {
         place_own(&me, &self_exe(), &put)?;
-        // installed by hand over an older release (or fresh install with no marker yet): keep version.txt current (#836)
-        let marker = version_file();
-        let existing = fs::read_to_string(&marker).ok();
-        if existing.as_deref().is_none_or(|s| s.trim().is_empty() || marker_outdated(s, current())) {
-            soft("version.txt", fs::write(&marker, current()).map_err(|e| e.to_string()));
-        }
+        // installed by hand over another release (or fresh install with no marker yet): keep version.txt current (#836)
+        soft("version.txt", i18n::install::record_own_release_in(&home(), current()));
         match dev_channel::record_manual_build_in(&home(), same, newer.is_some(), current(), dev_meta.as_ref()) {
             Ok(pl) => need_plugin_refresh = pl.need_plugin_refresh,
             Err(e) => soft("dev-build.txt", Err(e.to_string())),
@@ -227,7 +223,7 @@ pub(super) fn enable() -> Result<(), String> {
     let uninstall = format!("\"{exe}\" rollback --yes --ask");
     let vals = [("DisplayName", "REG_SZ", "WinRust"), ("DisplayVersion", "REG_SZ", env!("CARGO_PKG_VERSION")), ("Publisher", "REG_SZ", "Lemxy"), ("DisplayIcon", "REG_SZ", &exe), ("UninstallString", "REG_SZ", &uninstall), ("NoModify", "REG_DWORD", "1"), ("NoRepair", "REG_DWORD", "1")];
     for (name, kind, data) in vals {
-        soft(t!("нет записи в «Установленных приложениях»", "no entry in Installed apps", ar: "لا يوجد إدخال في التطبيقات المثبّتة", ja: "インストール済みアプリに登録されませんでした", pt: "sem entrada em Aplicativos instalados", zh: "未添加到“已安装的应用”", es: "no hay entrada en Aplicaciones instaladas", de: "kein Eintrag unter „Installierte Apps“", fr: "aucune entrée dans les applications installées", tr: "Yüklü uygulamalar listesinde kayıt yok", tw: "「已安裝的應用程式」中沒有項目", uk: "немає запису в «Установлених програмах»", pl: "brak wpisu w Zainstalowanych aplikacjach"), run("reg", &["add", ARP, "/v", name, "/t", kind, "/d", data, "/f"]));
+        soft(tr!("installer.no_entry_in_installed_apps"), run("reg", &["add", ARP, "/v", name, "/t", kind, "/d", data, "/f"]));
     }
     if let Some(v) = &newer {
         sync_arp_version(v); // the loop above wrote this older copy's version

@@ -100,7 +100,7 @@ Windows Search isteğe bağlıdır. Bu hizmetin çıkarıldığı sadeleştirilm
 
 Kullanıcı Hesabı Denetimi (UAC) **başka bir yöneticinin** parolasını isterse kullanıcıya özel ayarlar yine oturum açmış kullanıcıya uygulanır. Bunlara başlangıç girdileri, zamanlanmış görevler, PowerShell profili ve arama izinleri dahildir. Kurulum programı oturum açan kullanıcıyı belirleyemezse hiçbir değişiklik yapmadan durur.
 
-**Otomatik güncellemeler.** İlk kurulumdan sonra `WinRust-update` adlı zamanlanmış görev, SYSTEM hesabıyla UAC istemi göstermeden sistem açılışında ve çevrimiçiyken her saat başı son sürümü denetler (`rs-du`’nun 30 günlük karantina temizliğini de arka planda başlatır). Yeni `WinRust.exe` dosyasını ve sürümle ayrıca dağıtılan programları indirir. Her dosyayı proje anahtarıyla imzalanmış dosya listesine göre doğrular. Değiştirilmiş veya imzasız sürümleri reddeder. Yeni `WinRust.exe` yalnızca önceden kurulmuş ve pakettekinden farklı olan dosyaları değiştirir. Açık programlar bir sonraki çalıştırmada, örneğin oturum açıldığında veya bilgisayar yeniden başlatıldığında yeni sürüme geçer. Günlük için `%ProgramData%\plugin-launcher\install.log` dosyasındaki `autoupdate:` satırlarına bakın. Otomatik güncellemeleri kapatmak için Görev Zamanlayıcı’da `WinRust-update` görevini devre dışı bırakın. **WinRust’ı kaldır** seçeneği bu görevi siler.
+**Otomatik güncellemeler.** İlk kurulumdan sonra `WinRust-update` adlı zamanlanmış görev, SYSTEM hesabıyla UAC istemi göstermeden sistem açılışında ve çevrimiçiyken her saat başı son sürümü denetler (`rs-du`’nun 30 günlük karantina temizliğini de arka planda başlatır). Yeni `WinRust.exe` dosyasını ve sürümle ayrıca dağıtılan programları indirir. Her dosyayı proje anahtarıyla imzalanmış dosya listesine göre doğrular. Değiştirilmiş veya imzasız sürümleri reddeder. Yeni `WinRust.exe` yalnızca önceden kurulmuş ve pakettekinden farklı olan dosyaları değiştirir. Açık programlar bir sonraki çalıştırmada, örneğin oturum açıldığında veya bilgisayar yeniden başlatıldığında yeni sürüme geçer. Tarifeli bir bağlantıda (örneğin telefonun mobil etkin noktasında) bir sürümü indirmeden önce sorar. Günlük için `%ProgramData%\plugin-launcher\install.log` dosyasındaki `autoupdate:` satırlarına bakın. Otomatik güncellemeleri kapatmak için Görev Zamanlayıcı’da `WinRust-update` görevini devre dışı bırakın. **WinRust’ı kaldır** seçeneği bu görevi siler.
 
 **Güncel `main` derlemeleri.** Bir sonraki sürümden önce birleştirilmiş düzeltmeleri denemek için her `main` gönderiminde **Actions → `build`** altında yüklenen **`WinRust`** (x64) ve **`WinRust-arm64`** paketlerini indirebilirsiniz. Ayrıca **WinRust Ayarları → WinRust Güncellemeleri** veya **WinRust Updater** içinde **Geliştirici derlemelerini al** seçeneğini (varsayılan olarak kapalı) açabilirsiniz. Denetimler anonimdir. Otomatik güncelleme açık ve yalnızca bildirim kapalıysa imzası doğrulanan derlemeler otomatik yüklenir. İmzasız Actions derlemeleri yönetici izni olmadan Git Credential Manager ile indirilir. Her kurulum onay gerektirir. Kapatırken imzalı kararlı sürümü geri yükleyebilir veya sonraki kararlı sürümü bekleyebilirsiniz.
 
@@ -143,7 +143,7 @@ Kaldırma sırasında `rust-explorer`, hizmetlerin başlangıç ayarlarını ve 
 
 ### rust-search
 
-Alt+Boşluk ile tüm NTFS sürücülerinde dosya arayın. topbar kuruluysa Win+R, geçmiş ve Tab ile klasör tamamlama özelliklerini içeren Çalıştır modunu açar. Ctrl+Shift+Enter komutu yönetici olarak çalıştırır. Win+S ve Win+Q da aramayı açar.
+Alt+Boşluk ile tüm NTFS sürücülerinde dosya arayın. topbar kuruluysa Win+R, geçmiş ve Tab ile klasör tamamlama özelliklerini içeren Çalıştır modunu açar. Ctrl+Shift+Enter komutu yönetici olarak çalıştırır. Win+S aramayı açar; Win+Q etkin pencereyi kapatır (yapılandırılabilir).
 
 Dosya sonuçlarının üzerinde hesap makinesi (`2+2*2` yazın, Enter ile sonucu kopyalayın), ada göre Windows araçları ve ayarları, program sonlandırma (`kill <name>`) ve mod komutları görünür.
 
@@ -185,7 +185,7 @@ Windows 11 tarzı çubukta pencereler, saat, ses düzeyi ve menüler bulunur. Ex
 | Kısayol | İşlev |
 |---|---|
 | Win+Ctrl+1/2/3 veya Win+&#96; | Masaüstleri arasında geçiş |
-| Win+1…9 | Çubuktaki ilgili uygulamayı açma |
+| Win+1…9,0 / Win+Shift+1…9,0 | Çubuktaki ilgili uygulamayı açma |
 | Win+D | Masaüstünü gösterme |
 | Win+I | Ayarlar’ı açma |
 | Win+E | Dosya yöneticisini açma |
@@ -213,6 +213,7 @@ Sekmeli dosya yöneticisini ve masaüstünü sağlar. Sol bölmede Geri Dönüş
 - Sağ tıklama menüsünden **ZIP olarak sıkıştır** (tüm çekirdekler) veya **Buraya çıkar** (ZIP ve 7z) seçilebilir. WinRust kendi ZIP motorunu kullanır. `.zip` dosyalarını klasör gibi gezebilir, içlerinden dosya kopyalayabilir veya açabilirsiniz.
 - Diğer programlardaki **Klasörde göster** komutu dosyayı seçer. İndirilenler, Belgeler, Masaüstü, Resimler, Müzik, Videolar ve sabitlenmiş klasörlerde açık pencere yokken de çalışır. Farenin geri ve ileri düğmeleri desteklenir.
 - Masaüstüne sağ tıklayarak simge ve metinleri gizleyebilir veya boyutlandırabilir, Görüntü ayarları ve Kişiselleştir seçeneklerine ulaşabilirsiniz. Masaüstü ve klasör menülerinden o konumda cmd veya PowerShell’i yönetici olarak açabilirsiniz.
+- Masaüstü çitleri simgeleri sekmeli panellerde toplar. Masaüstünde boş bir yere sağ tıklayıp **Yeni çit**'i seçin, simgeleri üzerine bırakın (bir klasörse kopyalama mı taşıma mı diye sorar) ya da geri alın; bir sekmeyi bir klasöre yöneltirseniz içeriğini canlı gösterir. Çitin kendi menüsünden simge / liste görünümü, simge boyutu ve sıralama değiştirilir; **Çiti dağıt** simgeleri masaüstüne geri verir. Yerleşim `%APPDATA%\WinRust\fences.txt` dosyasında tutulur ve çubuğun temasıyla saydamlığına uyar. `rust-explorer --import-fences <dosya> --preview` hazır bir yerleşimi içe aktarır ([biçim](docs/fences-import.md)).
 - Telefonlar ve kameralar Taşınabilir cihazlar altında görünür. İçeriklerine göz atabilir ve dosyaları açabilirsiniz.
 
 ### rust-explorer-app
@@ -252,7 +253,7 @@ Yalnızca dosya ve kısayol eklenir. Win+I ve çubuk menüleri WinRust Ayarları
 
 Başlat menüsündeki **WinRust Shortcuts** ile kayıtlı altı aracın (`rust-search`, `topbar`, `rust-explorer`, `rtaskmgr-win32`, `photoview`, `wiztree`) genel ve pencere içi kısayollarını görüntüleyip değiştirebilirsiniz. Tuş birleşimlerini kaydetme, çakışma denetimi, değişiklikleri anında uygulama ve varsayılanlara dönme desteklenir.
 
-Program dosyası, kısayol ve `%APPDATA%\WinRust\shortcuts.txt` eklenir. Standart Windows, iletişim kutusu ve kabuk kısayolları (`Ctrl+C`, `Ctrl+X`, `Ctrl+V`, `Ctrl+A`, `Esc`, `Shift+Delete`, `Alt+Tab`, `Win+1..9` vb.), `wintools`, `rust-settings` ve `rust-search` mod kısayolları bilinçli olarak bu dosyanın dışında tutulur.
+Program dosyası, kısayol ve `%APPDATA%\WinRust\shortcuts.txt` eklenir. Standart Windows, iletişim kutusu ve kabuk kısayolları (`Ctrl+C`, `Ctrl+X`, `Ctrl+V`, `Ctrl+A`, `Esc`, `Shift+Delete`, `Alt+Tab`, `Win+1..9,0 / Win+Shift+1..9,0` vb.), `wintools`, `rust-settings` ve `rust-search` mod kısayolları bilinçli olarak bu dosyanın dışında tutulur.
 
 ### debloat
 
@@ -301,6 +302,8 @@ Kaldırma işlemi değişikliklerden önce kaydedilen ayarları geri yükler. `p
 <td width="33%" valign="top"><img src="docs/screenshots/styles/lagoon.webp" alt="Lagün"><br><b>Lagün</b><br><sub>Yeşilden maviye geçişli koyu turkuaz</sub></td>
 </tr>
 </table>
+
+**Caelestia**, çubuğu yuvarlatılmış bir ekran çerçevesi içinde sola yerleştirir ve renklerini duvar kâğıdından alır. Stil seçiliyken **Ayarlar → Kişiselleştirme** altında **Dinamik renk düzeni** (Otomatik, Açık veya Koyu) bulunur. Stili gösteren her WinRust programı, çubuk olsun olmasın bu renkleri kullanır; çubuk Windows’u da buna göre değiştirir. Bu çubuktaki bir uygulama simgesini değiştirmek için `%LOCALAPPDATA%\caelestia-icons\` klasörüne uygulamanın çalıştırılabilir dosyasıyla aynı adlı bir SVG koyun (`code.exe` için `code.svg`); yalnızca `<path>` öğeleri okunur ve vurgu rengiyle çizilir. PNG dosyaları da olur.
 
 <details>
 <summary><b>Kayıtlı görünümler, tema dosyaları ve önizleme saydamlığı</b></summary>
@@ -378,7 +381,7 @@ Aynı bilgisayarda sürekli çalışan programlar, v0.5.7’de olay tabanlı iş
 
 [Discord topluluğunda](https://discord.gg/5H4r7kBsxP) diğer kullanıcılarla ve geliştiriciyle İngilizce veya Rusça sohbet edebilir, yardım alabilir, fikirlerinizi ve masaüstü düzeninizi paylaşabilirsiniz.
 
-- **Hata mı buldunuz veya bir özellik mi istiyorsunuz?** [Yeni bir kayıt açın](https://github.com/HuhDept/WinRust/issues/new). Windows sürümünüzü ve kurulu eklentileri belirtin. Sorun kurulumla ilgiliyse `%ProgramData%\plugin-launcher\install.log` dosyasının son kısmını ekleyin. İngilizce veya Rusça yazabilirsiniz.
+- **Hata mı buldunuz veya bir özellik mi istiyorsunuz?** [Yeni bir kayıt açın](https://github.com/HuhDept/WinRust/issues/new). Windows sürümünüzü ve kurulu eklentileri belirtin. Sorun kurulumla ilgiliyse `%ProgramData%\plugin-launcher\install.log`, `rs-shell` ile ilgiliyse `%LOCALAPPDATA%\rs-shell\log.txt` dosyasının son kısmını ekleyin. İngilizce veya Rusça yazabilirsiniz.
 - **Çekme isteklerinizi bekliyoruz.** Her çekme isteği (PR) tek bir düzeltme veya özellik içermelidir. Kodu derleyip test edin (`cargo test --workspace`). Çok sayıda farklı değişikliği birleştiren büyük PR’lar incelemesi zor olduğundan kapatılır.
 - **Çeviriler** kaynak kodda, `common/` içindeki `t!` ve `tf!` makrolarında yer alır. Yeni bir dili hem burada hem de her metinde tanımlamanız gerekir.
 

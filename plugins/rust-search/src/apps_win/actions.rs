@@ -25,7 +25,7 @@ pub(super) unsafe fn manifest_done(h: HWND, entry: store::IndexEntry, manifest: 
 
 /// A Yes/No question over the store window; Enter answers No.
 unsafe fn confirm(h: HWND, ask: &str) -> bool {
-    let title = wide(t!("Магазин приложений WinRust", "WinRust app store", ar: "متجر تطبيقات WinRust", ja: "WinRust アプリストア", pt: "Loja de apps da WinRust", zh: "WinRust 应用商店", cs: "Obchod s aplikacemi WinRust", es: "Tienda de apps de WinRust", de: "WinRust App-Store", fr: "Boutique d’applications WinRust", tr: "WinRust uygulama mağazası", tw: "WinRust 應用程式商店", ko: "WinRust 앱 스토어", uk: "Магазин застосунків WinRust", pl: "Sklep z aplikacjami WinRust"));
+    let title = wide(tr!("rust_search.winrust_app_store"));
     MessageBoxW(h, wide(ask).as_ptr(), title.as_ptr(), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_TOPMOST | MB_SETFOREGROUND) == IDYES
 }
 
@@ -46,27 +46,11 @@ fn permission_list(permissions: &[String]) -> String {
 /// claims, with the usual reminder.
 fn prompt(name: &str, permissions: &[String]) -> String {
     let perms = if permissions.is_empty() {
-        t!("не заявлены", "none declared", ar: "غير معلنة", ja: "申告なし", pt: "nenhuma declarada", zh: "未声明", cs: "žádná deklarovaná", es: "ninguno declarado", de: "keine angegeben", fr: "aucune déclarée", tr: "bildirilmedi", tw: "未宣告", ko: "선언되지 않음", uk: "не заявлені", pl: "brak deklaracji").to_string()
+        tr!("rust_search.none_declared").to_string()
     } else {
         permission_list(permissions)
     };
-    tf!(
-        "Установить {}?\n\nЗаявленные разрешения: {}\n\n«Проверено» — не гарантия безопасности; разрешения заявлены автором.",
-        "Install {}?\n\nClaimed permissions: {}\n\n\"Reviewed\" is not a safety guarantee; permissions are claims by the author.",
-        ar: "تثبيت {}؟\n\nالأذونات المعلنة: {}\n\n«تمت مراجعته» ليس ضمانًا للأمان؛ الأذونات ادعاءات من المؤلف.",
-        ja: "{} をインストールしますか?\n\n申告された権限: {}\n\n「レビュー済み」は安全を保証するものではありません。権限は作者の申告です。",
-        pt: "Instalar {}?\n\nPermissões declaradas: {}\n\n\"Revisado\" não é uma garantia de segurança; as permissões são declarações do autor.",
-        zh: "安装 {}？\n\n声明的权限：{}\n\n“已审核”不是安全保证；权限由作者声明。",
-        cs: "Nainstalovat {}?\n\nDeklarovaná oprávnění: {}\n\n„Zkontrolováno“ není zárukou bezpečnosti; oprávnění uvádí autor.",
-        es: "¿Instalar {}?\n\nPermisos declarados: {}\n\n«Revisado» no es una garantía de seguridad; los permisos son afirmaciones del autor.",
-        de: "{} installieren?\n\nAngegebene Berechtigungen: {}\n\n„Geprüft“ ist keine Sicherheitsgarantie; Berechtigungen sind Angaben des Autors.",
-        fr: "Installer {} ?\n\nAutorisations déclarées : {}\n\n« Vérifié » n’est pas une garantie de sécurité ; les autorisations sont déclarées par l’auteur.",
-        tr: "{} yüklensin mi?\n\nBildirilen izinler: {}\n\n\"İncelendi\" bir güvenlik garantisi değildir; izinler yazarın beyanıdır.",
-        tw: "安裝 {}？\n\n宣告的權限：{}\n\n「已審核」不保證安全；權限由作者宣告。",
-        ko: "{}을(를) 설치할까요?\n\n선언된 권한: {}\n\n\"검토됨\"은 안전을 보장하지 않습니다. 권한은 작성자의 주장입니다.",
-        uk: "Установити {}?\n\nЗаявлені дозволи: {}\n\n«Перевірено» — не гарантія безпеки; дозволи заявлені автором.",
-        pl: "Zainstalować {}?\n\nDeklarowane uprawnienia: {}\n\n„Sprawdzone” nie jest gwarancją bezpieczeństwa; uprawnienia to deklaracja autora.",
-        name, perms)
+    trf!("rust_search.install_claimed_permissions_reviewed_is", name, perms)
 }
 
 unsafe fn start_install(h: HWND, entry: store::IndexEntry) {
@@ -95,38 +79,22 @@ pub(super) unsafe fn remove(h: HWND, name: &str) {
 /// Remove deletes the program's own uninstaller together with the folder, so what the program added to Windows has to
 /// be undone before.
 fn remove_prompt(name: &str, folder: &str) -> String {
-    tf!(
-        "Удалить {}?\n\nБудет удалена только папка программы:\n{}\n\nЕсли программа добавила что-то в Windows (автозапуск, пункты меню), сначала закройте её и запустите её собственный деинсталлятор из этой папки: он удалится вместе с ней.",
-        "Remove {}?\n\nThis only deletes the program's folder:\n{}\n\nIf the program added anything to Windows (auto-start, menu entries), first close it and run its own uninstaller from that folder: it is deleted too.",
-        ar: "إزالة {}؟\n\nسيؤدي هذا إلى حذف مجلد البرنامج فقط:\n{}\n\nإذا أضاف البرنامج شيئًا إلى Windows (التشغيل التلقائي، عناصر القائمة)، فأغلقه أولًا وشغّل أداة إلغاء التثبيت الخاصة به من هذا المجلد، لأنها ستُحذف معه.",
-        ja: "{} を削除しますか?\n\n削除されるのはプログラムのフォルダーだけです:\n{}\n\nプログラムが Windows に何か (自動起動、メニュー項目) を追加した場合は、先にプログラムを終了し、このフォルダーにある専用のアンインストーラーを実行してください。アンインストーラーも一緒に削除されます。",
-        pt: "Remover {}?\n\nIsto exclui apenas a pasta do programa:\n{}\n\nSe o programa adicionou algo ao Windows (início automático, itens de menu), primeiro feche-o e execute o desinstalador dele nessa pasta: ele também será excluído.",
-        zh: "移除 {}？\n\n这只会删除该程序的文件夹：\n{}\n\n如果该程序向 Windows 添加了内容（自动启动、菜单项），请先关闭它，并运行该文件夹中它自带的卸载程序：卸载程序也会一并删除。",
-        cs: "Odebrat {}?\n\nTím se odstraní jen složka programu:\n{}\n\nPokud program něco přidal do Windows (automatické spouštění, položky nabídky), nejprve ho zavřete a spusťte z této složky jeho vlastní odinstalátor: odstraní se také.",
-        es: "¿Quitar {}?\n\nEsto solo elimina la carpeta del programa:\n{}\n\nSi el programa añadió algo a Windows (inicio automático, entradas de menú), primero ciérralo y ejecuta su propio desinstalador desde esa carpeta: también se eliminará.",
-        de: "{} entfernen?\n\nDabei wird nur der Ordner des Programms gelöscht:\n{}\n\nWenn das Programm etwas zu Windows hinzugefügt hat (Autostart, Menüeinträge), schließen Sie es zuerst und führen Sie sein eigenes Deinstallationsprogramm aus diesem Ordner aus: Es wird mit gelöscht.",
-        fr: "Supprimer {} ?\n\nCela supprime uniquement le dossier du programme :\n{}\n\nSi le programme a ajouté des éléments à Windows (démarrage automatique, entrées de menu), fermez-le d’abord et lancez son propre programme de désinstallation depuis ce dossier : il sera supprimé aussi.",
-        tr: "{} kaldırılsın mı?\n\nBu yalnızca programın klasörünü siler:\n{}\n\nProgram Windows'a bir şey eklediyse (otomatik başlatma, menü öğeleri), önce programı kapatın ve bu klasördeki kendi kaldırma aracını çalıştırın: o da silinir.",
-        tw: "移除 {}？\n\n這只會刪除該程式的資料夾：\n{}\n\n如果該程式在 Windows 中新增了內容（自動啟動、選單項目），請先關閉它，並執行該資料夾中它自己的解除安裝程式：解除安裝程式也會一併刪除。",
-        ko: "{}을(를) 제거할까요?\n\n프로그램 폴더만 삭제됩니다:\n{}\n\n프로그램이 Windows에 추가한 항목(자동 시작, 메뉴 항목)이 있으면 먼저 프로그램을 닫고 이 폴더에 있는 자체 제거 프로그램을 실행하세요. 제거 프로그램도 함께 삭제됩니다.",
-        uk: "Видалити {}?\n\nБуде видалено лише папку програми:\n{}\n\nЯкщо програма додала щось у Windows (автозапуск, пункти меню), спершу закрийте її та запустіть її власний деінсталятор із цієї папки: він видалиться разом із нею.",
-        pl: "Usunąć {}?\n\nSpowoduje to usunięcie tylko folderu programu:\n{}\n\nJeśli program dodał coś do Windows (autostart, pozycje menu), najpierw go zamknij i uruchom jego własny deinstalator z tego folderu: on też zostanie usunięty.",
-        name, folder)
+    trf!("rust_search.remove_this_only_deletes_the", name, folder)
 }
 
 fn remove_folder(name: &str) -> String {
     match store::remove_project(name) {
         Ok(()) => String::new(),
-        Err(err) => tf!("Не удалось удалить: {err}", "Remove failed: {err}", ar: "فشلت الإزالة: {err}", ja: "削除に失敗しました: {err}", pt: "Falha ao remover: {err}", zh: "移除失败：{err}", cs: "Odebrání se nezdařilo: {err}", es: "Error al quitar: {err}", de: "Entfernen fehlgeschlagen: {err}", fr: "Échec de la suppression : {err}", tr: "Kaldırma başarısız: {err}", tw: "移除失敗：{err}", ko: "제거 실패: {err}", uk: "Не вдалося видалити: {err}", pl: "Nie udało się usunąć: {err}"),
+        Err(err) => trf!("rust_search.remove_failed", err = err),
     }
 }
 
 fn checking() -> String {
-    t!("Проверка…", "Checking…", ar: "جارٍ التحقق…", ja: "確認中…", pt: "Verificando…", zh: "正在检查…", cs: "Kontroluji…", es: "Comprobando…", de: "Wird geprüft…", fr: "Vérification…", tr: "Denetleniyor…", tw: "檢查中…", ko: "확인 중…", uk: "Перевірка…", pl: "Sprawdzanie…").to_string()
+    tr!("rust_search.checking").to_string()
 }
 
 fn install_error(err: &str) -> String {
-    tf!("Не удалось установить: {err}", "Install failed: {err}", ar: "فشل التثبيت: {err}", ja: "インストールに失敗しました: {err}", pt: "Falha na instalação: {err}", zh: "安装失败：{err}", cs: "Instalace selhala: {err}", es: "Error de instalación: {err}", de: "Installation fehlgeschlagen: {err}", fr: "Échec de l’installation : {err}", tr: "Yükleme başarısız: {err}", tw: "安裝失敗：{err}", ko: "설치 실패: {err}", uk: "Не вдалося встановити: {err}", pl: "Instalacja nie powiodła się: {err}")
+    trf!("rust_search.install_failed", err = err)
 }
 
 #[cfg(test)]

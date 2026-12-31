@@ -16,6 +16,21 @@ mod tile_glide_tests {
 }
 
 #[cfg(test)]
+mod focus_tests {
+    use super::*;
+
+    #[test]
+    fn a_search_click_claims_focus_from_null_or_another_window() {
+        let start = 1usize as HWND;
+        let other = 2usize as HWND;
+        assert!(needs_focus_on_start_click(null_mut(), start, false)); // Start active with no keyboard focus (#3162)
+        assert!(needs_focus_on_start_click(other, start, false)); // another window has focus, Start may not be active
+        assert!(!needs_focus_on_start_click(start, start, false)); // Start already owns the keyboard
+        assert!(!needs_focus_on_start_click(other, start, true)); // --preview never takes focus
+    }
+}
+
+#[cfg(test)]
 mod group_tests {
     #[test]
     fn folders_keep_their_apps_until_opened() {
@@ -81,7 +96,7 @@ mod group_tests {
 mod fly_tests {
     #[test]
     fn flyout_timer_ids_are_distinct() {
-        let mut ids = [1, 2, 3, 6, super::ICON_TIMER, super::RECLAIM_TIMER, super::CARET_TIMER_ID];
+        let mut ids = [1, 2, 3, 6, super::ICON_TIMER, super::RECLAIM_TIMER, super::search_caret::TIMER, super::CARET_TIMER_ID, super::WIFI_RESIZE_TIMER];
         ids.sort_unstable();
         for w in ids.windows(2) {
             assert_ne!(w[0], w[1], "duplicate flyout timer id {}", w[0]);
@@ -327,6 +342,29 @@ mod fly_tests {
     }
 
     #[test]
+    fn start_takes_keyboard_focus_when_activated_without_it() {
+        let _guard = START_PANEL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        unsafe {
+            SetProcessDPIAware();
+            init(GetModuleHandleW(null()));
+            toggle(Kind::Start);
+            assert!(is_open(Kind::Start));
+            let live = FH.get();
+            assert!(!live.is_null() && IsWindow(live) != 0);
+            use super::{GetActiveWindow, GetFocus, SendMessageW, SetActiveWindow, SetFocus, WA_ACTIVE, WM_ACTIVATE};
+
+            // Windows can activate the owner-drawn Start without giving it keyboard focus: typing must reach Start.
+            SetActiveWindow(live);
+            SetFocus(null_mut());
+            assert_eq!(GetActiveWindow(), live);
+            assert!(GetFocus().is_null());
+            SendMessageW(live, WM_ACTIVATE, WA_ACTIVE as usize, 0);
+            assert_eq!(GetFocus(), live, "activation must restore keyboard focus to Start");
+            close_now();
+        }
+    }
+
+    #[test]
     fn oxid_flyout_never_uses_deferred_ghost_fade_out() {
         use super::should_fade_out;
         assert!(!should_fade_out(true, true));
@@ -431,14 +469,53 @@ mod fly_tests {
 
     #[test]
     fn repeated_menu_replaces_previous_window_cleanly_and_dismisses_on_esc() {
+        use super::*;
+        struct Reset { prev_bar: isize, bar: HWND }
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                super::close_now();
+                crate::BAR.store(self.prev_bar, std::sync::atomic::Ordering::Relaxed);
+                unsafe { DestroyWindow(self.bar) };
+            }
+        }
         let _guard = START_PANEL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         unsafe {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{MSG, PM_REMOVE, PeekMessageW};
             SetProcessDPIAware();
             init(GetModuleHandleW(null()));
+            close_now();
+            let class = crate::wide("STATIC");
+            let bar = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class.as_ptr(), null(), WS_POPUP, -32000, -32000, 10, 10, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+            assert!(!bar.is_null() && IsWindow(bar) != 0);
+            let prev_bar = crate::BAR.swap(bar as isize, std::sync::atomic::Ordering::Relaxed);
+            let _reset = Reset { prev_bar, bar };
+            let drain = || {
+                let mut n = 0;
+                let mut msg: MSG = std::mem::zeroed();
+                while PeekMessageW(&mut msg, bar, crate::FLYOUT_CHANGED, crate::FLYOUT_CHANGED, PM_REMOVE) != 0 {
+                    assert_eq!(msg.hwnd, bar);
+                    assert_eq!(msg.message, crate::FLYOUT_CHANGED);
+                    n += 1;
+                }
+                n
+            };
+
+            toggle(Kind::Start);
+            let start = FH.get();
+            assert!(is_open(Kind::Start) && !start.is_null() && IsWindow(start) != 0);
+            assert_eq!(drain(), 1, "Start opening notifies the bar");
+
+            // Replacing Start with a right-click menu posts both the Start handoff and the Menu opening;
+            // when the bar handles them the menu is current and owns the main bar as well as secondary ones.
             super::menu(200, None, vec![super::MItem::new("First")], |_| {});
             let hw1 = FH.get();
             assert!(is_open(Kind::Menu) && !hw1.is_null() && IsWindow(hw1) != 0);
+            assert_ne!(hw1, start);
+            assert_eq!(IsWindow(start), 0, "Start window must be destroyed after menu handoff");
             assert_eq!(super::active_hwnd(), hw1);
+            assert_eq!(drain(), 2, "Start teardown and Menu opening both post FLYOUT_CHANGED to the bar");
+            assert_eq!(crate::fly::open_kind(), Some(Kind::Menu));
+            assert_eq!(crate::fullscreen::raise_bars_for(crate::fly::open_kind(), true), (true, true));
 
             // Second right-click while the menu is already open replaces hw1 cleanly without leaving a ghost/orphan.
             super::menu(260, None, vec![super::MItem::new("Second")], |_| {});
@@ -449,11 +526,13 @@ mod fly_tests {
             assert!(super::REPLACING.get().is_null());
             assert!(super::GHOST.get().0.is_null());
             assert_eq!(super::active_hwnd(), hw2);
+            assert_eq!(drain(), 2, "menu replacement notifies the bar on both the old and new menu");
 
             // Bare Esc delivered to the menu window closes it and clears active_hwnd().
             proc(hw2, super::WM_KEYDOWN, super::VK_ESCAPE as usize, 0);
             assert!(!is_open(Kind::Menu));
             assert!(super::active_hwnd().is_null());
+            assert_eq!(drain(), 1, "closing the menu notifies the bar");
             close_now();
         }
     }
@@ -497,23 +576,41 @@ mod tile_tests {
     use super::*;
 
     #[test]
-    fn night_menu_lists_every_strength_light_to_strong() {
-        let k = crate::quick::NIGHT_STEPS;
-        assert!(k.windows(2).all(|w| w[0] > w[1]), "warmer down the list");
-        let labels: Vec<String> = k.iter().map(|&k| night_step_label(k)).collect();
-        assert!(labels.iter().zip(k).all(|(l, k)| l.ends_with(&format!("{k} K"))));
-        assert_eq!(labels.iter().collect::<std::collections::HashSet<_>>().len(), k.len(), "no two rows alike");
+    fn night_arrow_and_slider_have_separate_targets_at_each_scale() {
+        let old = QUICK_CACHE.get();
+        QUICK_CACHE.set(QuickState { night_k: Some(2500), ..old });
+        let scale = SCALE.get();
+        for dpi in [1.0, 1.25, 1.5, 2.0] {
+            SCALE.set(dpi);
+            let hit = |k, rc: RECT| act_at(k, (rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2).map(|(_, a)| a);
+            let tile = tile_rect(7).unwrap();
+            let arrow = more_rect(7).unwrap().0;
+            assert!(hit(Kind::Quick, tile) == Some(Act::Tile(7)));
+            assert!(hit(Kind::Quick, arrow) == Some(Act::NightMore));
+            assert!(!rects(Kind::Quick).iter().any(|(_, a)| *a == Act::NightSlide));
+            let compact = night_arrow(0, 0);
+            assert!(compact.left >= sc(49) && compact.right <= sc(76));
+            let (back, _, switch, slider) = night_rects(size(Kind::Night).0);
+            assert!(hit(Kind::Night, back) == Some(Act::NightBack));
+            assert!(hit(Kind::Night, switch) == Some(Act::NightSwitch));
+            assert!(hit(Kind::Night, slider) == Some(Act::NightSlide));
+            assert!(panel_keys::has(Kind::Night));
+            let mid = (slider.left + slider.right) / 2;
+            assert_eq!([slider.left, mid, slider.right - 1].map(|x| night_at(x, slider)), [0, 50, 100]);
+        }
+        SCALE.set(scale);
+        QUICK_CACHE.set(old);
     }
 
     #[test]
     fn saved_order_survives_junk_and_moves() {
-        assert_eq!(parse_order(""), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
-        assert_eq!(parse_order("2 2 99 x 0"), [2, 0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+        assert_eq!(parse_order(""), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+        assert_eq!(parse_order("2 2 99 x 0"), [2, 0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
         // an order saved before the VPN tile came keeps its places, the newer tiles last
-        assert_eq!(parse_order("8 7 6 5 4 3 2 1 0"), [8, 7, 6, 5, 4, 3, 2, 1, 0, 9, 10, 11]);
+        assert_eq!(parse_order("8 7 6 5 4 3 2 1 0"), [8, 7, 6, 5, 4, 3, 2, 1, 0, 9, 10, 11, 12]);
         let o = parse_order("");
-        assert_eq!(moved(o, 0, 2), [1, 2, 0, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
-        assert_eq!(moved(o, 8, 0), [8, 0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11]);
+        assert_eq!(moved(o, 0, 2), [1, 2, 0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+        assert_eq!(moved(o, 8, 0), [8, 0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12]);
         assert_eq!(moved(o, 4, 4), o);
     }
 
@@ -660,16 +757,16 @@ mod tile_tests {
     #[test]
     fn visible_order_hides_missing_radios_and_preserves_saved_order() {
         let base = parse_order("");
-        let none = TileCaps { wifi: false, bluetooth: false, airplane: false, hotspot: false, vpn: false };
+        let none = TileCaps { wifi: false, bluetooth: false, airplane: false, hotspot: false, vpn: false, rotation: false };
         let vis = visible_order(base, none);
         assert_eq!(vis, vec![3, 4, 5, 7, 8, 10, 11]);
         assert_eq!(tile_rows_for(vis.len()), 3);
         // Reordering visible tiles preserves hidden IDs so plugging in a USB adapter restores them.
         let reordered = moved(base, 8, 3);
         assert_eq!(visible_order(reordered, none), vec![8, 3, 4, 5, 7, 10, 11]);
-        assert_eq!(visible_order(reordered, TileCaps { wifi: true, bluetooth: false, airplane: true, hotspot: true, vpn: false }), vec![0, 2, 8, 3, 4, 5, 6, 7, 10, 11]);
-        // the VPN tile shows only where there is a VPN to switch
-        assert_eq!(visible_order(base, TileCaps { wifi: true, bluetooth: true, airplane: true, hotspot: true, vpn: true }), (0..12).collect::<Vec<u8>>());
+        assert_eq!(visible_order(reordered, TileCaps { wifi: true, bluetooth: false, airplane: true, hotspot: true, vpn: false, rotation: false }), vec![0, 2, 8, 3, 4, 5, 6, 7, 10, 11]);
+        // the VPN tile shows only where there is a VPN to switch, and rotation lock only with an orientation sensor
+        assert_eq!(visible_order(base, TileCaps { wifi: true, bluetooth: true, airplane: true, hotspot: true, vpn: true, rotation: true }), (0..13).collect::<Vec<u8>>());
         assert_eq!(tile_rows_for(10), 4);
         assert_eq!(tile_rows_for(9), 3);
         // the glass panel: four wide ones, the rest round, five a row
@@ -814,6 +911,101 @@ mod disconnect_tests {
         set_wlan_radio(prev_radio);
         NETS.set(prev_nets);
         WIFI.set(prev_wifi);
+    }
+
+    #[test]
+    fn wifi_resize_quiet_covers_double_click_and_repeated_toggles_extend() {
+        let prev_until = WIFI_RESIZE_UNTIL.replace(0);
+        assert_eq!(wifi_resize_quiet_ms(500), 800);
+        assert_eq!(wifi_resize_quiet_ms(1_200), 1_200);
+        assert!(!wifi_resize_deferred(1_000, 0), "no switch press: nothing deferred");
+
+        defer_wifi_resize(1_000, 500);
+        let until = WIFI_RESIZE_UNTIL.get();
+        assert_eq!(until, 1_800);
+        assert!(wifi_resize_deferred(1_000, until));
+        assert!(wifi_resize_deferred(1_799, until));
+        assert!(!wifi_resize_deferred(1_800, until), "the quiet interval expires on its own, no refresh needed");
+
+        // a repeated toggle restarts the interval instead of letting the first expiry resize
+        defer_wifi_resize(1_500, 500);
+        let until = WIFI_RESIZE_UNTIL.get();
+        assert_eq!(until, 2_300);
+        assert!(wifi_resize_deferred(1_900, until), "repeated toggles must not bypass the deferral");
+        assert!(!wifi_resize_deferred(2_300, until));
+
+        WIFI_RESIZE_UNTIL.set(prev_until);
+    }
+
+    #[test]
+    fn wifi_panel_geometry_stays_put_until_quiet_interval_expires() {
+        let prev_wifi = WIFI.replace(-1);
+        let prev_nets = NETS.replace(Vec::new());
+        let prev_until = WIFI_RESIZE_UNTIL.replace(0);
+        let prev_pass = PASS.replace(None);
+
+        let g = 0x2222_2222_2222_2222_2222_2222_2222_2222u128;
+        // unconnected rows are unsaved networks on one adapter: joining one with an unsupported
+        // (enterprise) auth type is what opens Settings (actions_panel Net arm -> join_with)
+        let make_nets = || {
+            let mut nets: Vec<Net> = (0..7).map(|i| net(&format!("net{i}"), i == 0, g)).collect();
+            for n in nets.iter_mut().skip(1) {
+                n.profile = None;
+                n.ways = vec![Way { g: n.g, name: String::new(), profile: None }];
+            }
+            nets
+        };
+        let (sw, _) = rects(Kind::Wifi).into_iter().find(|(_, a)| *a == Act::WifiSwitch).unwrap();
+        let (cx, cy) = ((sw.left + sw.right) / 2, (sw.top + sw.bottom) / 2);
+
+        // growth: Wi-Fi off (compact panel), the switch turns it on and the networks come back
+        let h_small = size(Kind::Wifi).1;
+        defer_wifi_resize(1_000, 500); // what wifi_radio does on the actual switch action
+        NETS.set(make_nets());
+        let h_large = size(Kind::Wifi).1;
+        assert!(h_large > h_small);
+        // deferred: the window keeps its old size and place, so the cursor's client point is
+        // unchanged and still on the switch (paint and hit tests use the same rects in the
+        // old-sized window: clipped when grown, blank below when shrunk)
+        assert!(wifi_resize_deferred(1_200, WIFI_RESIZE_UNTIL.get()));
+        assert!(
+            act_at(Kind::Wifi, cx, cy).is_some_and(|(_, a)| a == Act::WifiSwitch),
+            "second press during the quiet interval still hits the switch"
+        );
+        // expired by time alone, no new refresh: the bottom-anchored panel grows upward and the
+        // same screen point is now down among the network rows (the original #4473 misroute)
+        assert!(!wifi_resize_deferred(1_800, WIFI_RESIZE_UNTIL.get()));
+        let cy_grown = cy + (sc(h_large) - sc(h_small));
+        let displaced = act_at(Kind::Wifi, cx, cy_grown).map(|(_, a)| a);
+        assert!(matches!(displaced, Some(Act::Net(_))), "after expiry the old point lands on a network row");
+        if let Some(Act::Net(i)) = displaced {
+            let settings_capable = NETS.with_borrow(|ns| {
+                let n = &ns[i];
+                !n.connected && n.ways.len() == 1 && n.secure && n.profile.is_none() && n.ways[0].profile.is_none() && !matches!(n.auth, 1 | 4 | 7 | 9)
+            });
+            assert!(settings_capable, "joining the displaced row takes the ms-settings:network-wifi fallback");
+        }
+
+        // shrink: Wi-Fi on (tall panel), the switch turns it off and the networks go away
+        defer_wifi_resize(2_000, 500);
+        NETS.set(Vec::new());
+        let h_small2 = size(Kind::Wifi).1;
+        assert!(h_small2 < h_large);
+        assert!(wifi_resize_deferred(2_200, WIFI_RESIZE_UNTIL.get()));
+        assert!(
+            act_at(Kind::Wifi, cx, cy).is_some_and(|(_, a)| a == Act::WifiSwitch),
+            "shrink deferred: second press still hits the switch"
+        );
+        // expired: the panel shrinks downward-anchored, the old switch point is above the window
+        // and a press there never reaches the panel at all
+        assert!(!wifi_resize_deferred(2_800, WIFI_RESIZE_UNTIL.get()));
+        let cy_shrunk = cy - (sc(h_large) - sc(h_small2));
+        assert!(act_at(Kind::Wifi, cx, cy_shrunk).is_none(), "after a shrink the old switch point is outside the panel");
+
+        NETS.set(prev_nets);
+        WIFI.set(prev_wifi);
+        WIFI_RESIZE_UNTIL.set(prev_until);
+        PASS.set(prev_pass);
     }
 
     #[test]
@@ -979,7 +1171,7 @@ mod classic_flyout_tests {
 
     fn drawn_thumb_x(k: Kind, mac: bool, rc: RECT, pct: i32) -> i32 {
         let frac = pct as f32 / 100.0;
-        if mac && k != Kind::Mixer {
+        if mac && !matches!(k, Kind::Mixer | Kind::Brightness) {
             let c = slider_capsule(k, rc);
             crate::slider::capsule_draw(c.left, c.top, c.right, c.bottom, frac).center_x().round() as i32
         } else {
@@ -991,7 +1183,7 @@ mod classic_flyout_tests {
     fn quick_and_volume_sliders_round_trip_drawn_thumb_under_scaling() {
         const SCALES: [f32; 6] = [1.0, 1.25, 1.5, 1.75, 2.0, 2.5];
 
-        // 96 DPI regression values from #3460: non-Oxid Quick Settings volume row 64..296 and brightness row 64..336
+        // 96 DPI regression values from #3460: non-Oxid Quick Settings volume and brightness rows 64..296
         {
             let _g = ScaleGuard::set(1.0);
             let vrc = quick_slider_rect(360, 200, false, Act::VolSlide);
@@ -1005,9 +1197,9 @@ mod classic_flyout_tests {
             assert_eq!(slide_pick(Kind::Quick, false, Act::VolSlide, 0, 74, vrc), (0, None));
 
             let brc = quick_slider_rect(360, 156, false, Act::BrightSlide);
-            assert_eq!((brc.left, brc.right), (64, 336));
+            assert_eq!((brc.left, brc.right), (64, 296));
             let bspan = slider_span(Kind::Quick, false, brc);
-            assert_eq!(crate::slider::track_draw(bspan, 1.0).thumb_x, 280);
+            assert_eq!(crate::slider::track_draw(bspan, 1.0).thumb_x, 240);
             assert_eq!(slide_pick(Kind::Quick, false, Act::BrightSlide, 100, 280, brc), (100, None));
             assert_eq!(slide_pick(Kind::Quick, false, Act::BrightSlide, 50, brc.left, brc), (1, Some(1)));
             assert_eq!(slide_pick(Kind::Quick, false, Act::BrightSlide, 1, brc.left, brc), (1, None));
@@ -1074,5 +1266,24 @@ mod classic_flyout_tests {
             }
             BRIGHT.set(prev_bright);
         }
+    }
+
+    #[test]
+    fn general_brightness_row_has_a_display_panel_button() {
+        let _g = ScaleGuard::set(1.0);
+        let prev = BRIGHT.replace(50);
+        let (_, one_h) = size(Kind::Quick);
+        BRIGHT.set(-1);
+        let (_, none_h) = size(Kind::Quick);
+        BRIGHT.set(50);
+        assert_eq!(one_h, none_h + 44, "one general brightness row adds 44 px");
+        let rs = rects(Kind::Quick);
+        let brc = rs.iter().find(|(_, a)| *a == Act::BrightSlide).unwrap().0;
+        let pc = rs.iter().find(|(_, a)| *a == Act::BrightPanel).unwrap().0;
+        assert_eq!((brc.left, brc.right, brc.top), (64, 296, pc.top));
+        assert!(!overlaps(brc, pc));
+        assert!(act_at(Kind::Quick, (brc.left + brc.right) / 2, (brc.top + brc.bottom) / 2).is_some_and(|t| t.1 == Act::BrightSlide));
+        assert!(act_at(Kind::Quick, (pc.left + pc.right) / 2, (pc.top + pc.bottom) / 2).is_some_and(|t| t.1 == Act::BrightPanel));
+        BRIGHT.set(prev);
     }
 }

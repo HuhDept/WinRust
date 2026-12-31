@@ -12,6 +12,8 @@ mod load;
 mod store;
 pub(crate) use store::{pin_store_app, store_window_id};
 pub(crate) use load::{key_line, load_pins};
+mod watch;
+pub(crate) use watch::{rescan_if_changed, seed};
 use load::{unpinned_file, real_dir};
 #[cfg(test)]
 use load::{arrange_pins, order_rank, unique_by_key};
@@ -95,7 +97,7 @@ fn list_manager(file: &std::path::Path, unpin: bool) -> bool {
     }
     let mut text: String = text.lines().filter(|l| *l != file_manager::UNPINNED).map(|l| format!("{l}\n")).collect();
     if unpin { text.push_str(file_manager::UNPINNED); text.push('\n'); }
-    file.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok()) && std::fs::write(file, text).is_ok()
+    file.parent().is_some_and(|d| winrust_common::user_fs::create_dir_all(d).is_ok()) && winrust_common::user_fs::write(file, text).is_ok()
 }
 
 /// Adds an app to the unpinned list, unless the list cannot be read: writing it would forget every other unpinned app.
@@ -103,7 +105,7 @@ fn list_unpinned(file: &std::path::Path, key: &(String, String)) {
     let Ok(mut t) = winrust_common::style::read_or_missing(file) else { return };
     t.push_str(&key_line(key));
     t.push('\n');
-    let _ = std::fs::write(file, t);
+    let _ = winrust_common::user_fs::write(file, t);
 }
 
 pub(super) unsafe fn unpin(i: usize) {
@@ -118,12 +120,12 @@ pub(super) unsafe fn unpin(i: usize) {
     // remembered, or the next start would bring it back from the Windows taskbar's list
     let key = pin_key(&p.lnk);
     if !key.0.is_empty() {
-        let _ = std::fs::create_dir_all(appdata_file("topbar-taskband"));
+        let _ = winrust_common::user_fs::create_dir_all(appdata_file("topbar-taskband"));
         list_unpinned(&unpinned_file(), &key);
     }
     let lnk = PathBuf::from(String::from_utf16_lossy(&p.lnk[..n]));
     if lnk.parent().is_some_and(real_dir) {
-        let _ = std::fs::remove_file(lnk);
+        let _ = winrust_common::user_fs::remove_file(lnk);
     }
     DestroyIcon(p.icon);
 }
@@ -147,6 +149,17 @@ unsafe fn new_pin(lnk: Vec<u16>, exe: &str, args: String, file_manager: bool) ->
     Pin { lnk, target: exe.to_string(), args, aumid, icon, file_manager }
 }
 
+/// Writes the shortcut `sl` to `file`, which may be there already.
+pub(crate) unsafe fn save_link(sl: &IShellLinkW, file: &std::path::Path) -> windows::core::Result<()> {
+    let pf: IPersistFile = sl.cast()?;
+    let mut saved = Ok(());
+    let done = winrust_common::user_fs::write_by(file, |p| {
+        saved = pf.Save(PCWSTR(wide(&p.to_string_lossy()).as_ptr()), true);
+        saved.is_ok()
+    });
+    if done { Ok(()) } else { saved.and(Err(windows::Win32::Foundation::E_ACCESSDENIED.into())) }
+}
+
 /// A free name: two pins of one exe with different arguments (two browser profiles) must not overwrite each other.
 fn free_pin_file(name: &str) -> Option<PathBuf> {
     (1..).map(|n| pin_dir().join(if n == 1 { format!("{name}.lnk") } else { format!("{name} ({n}).lnk") })).find(|p| !p.exists())
@@ -156,7 +169,7 @@ fn free_pin_file(name: &str) -> Option<PathBuf> {
 fn forget_unpinned(key: &(String, String)) {
     let line = key_line(key);
     if let Ok(t) = std::fs::read_to_string(unpinned_file()) {
-        let _ = std::fs::write(unpinned_file(), t.lines().filter(|l| *l != line).map(|l| format!("{l}\n")).collect::<String>());
+        let _ = winrust_common::user_fs::write(unpinned_file(), t.lines().filter(|l| *l != line).map(|l| format!("{l}\n")).collect::<String>());
     }
 }
 
@@ -185,10 +198,10 @@ pub(super) unsafe fn pin_exe(path: &str, args: &str) {
     }
     let stem = std::path::Path::new(if is_lnk || manager.is_none() { path } else { exe }).file_stem().unwrap_or_default().to_string_lossy().to_string();
     let name: String = stem.chars().enumerate().map(|(i, c)| if i == 0 { c.to_ascii_uppercase() } else { c }).collect();
-    let _ = std::fs::create_dir_all(pin_dir());
+    let _ = winrust_common::user_fs::create_dir_all(pin_dir());
     let Some(file) = free_pin_file(&name) else { return };
     let lnk = wide(&file.to_string_lossy());
-    let ok = if is_lnk && std::fs::copy(path, &file).is_ok() {
+    let ok = if is_lnk && winrust_common::user_fs::copy(path, &file).is_ok() {
         Some(())
     } else {
         (|| -> Option<()> {
@@ -197,7 +210,7 @@ pub(super) unsafe fn pin_exe(path: &str, args: &str) {
             if !args.is_empty() {
                 sl.SetArguments(PCWSTR(wide(&args).as_ptr())).ok()?;
             }
-            sl.cast::<IPersistFile>().ok()?.Save(PCWSTR(lnk.as_ptr()), true).ok()
+            save_link(&sl, &file).ok()
         })()
     };
     if ok.is_some() {
@@ -251,7 +264,9 @@ pub(super) unsafe fn drop_files(hwnd: HWND, h: i32, files: Vec<String>) {
     if hwnd == BAR.load(Relaxed) as HWND {
         press(if h == NONE { 0 } else { h });
     }
-    if h == 0 {
+    if h == TRASH {
+        drop_target::recycle(files); // the path every drop from a normal-rights app takes to an elevated bar
+    } else if h == 0 {
         let added: Vec<&String> = files.iter().filter(|f| fly::start_pin(f)).collect();
         let name = |p: &str| std::path::Path::new(p).file_stem().unwrap_or_default().to_string_lossy().to_string();
         if !fly::is_open(fly::Kind::Start) {
@@ -260,7 +275,7 @@ pub(super) unsafe fn drop_files(hwnd: HWND, h: i32, files: Vec<String>) {
         fly::note(&match added.len() {
             0 => t!("Уже в «Пуске»", "Already in Start", ar: "موجود في قائمة ابدأ بالفعل", zh: "已在开始菜单中", es: "Ya está en Inicio", tw: "已釘選到「開始」", uk: "Уже в Пуску", fr: "Déjà dans Démarrer", de: "Bereits in Start", tr: "Zaten Başlat'ta", pl: "Już w menu Start").to_string(),
             1 => tf!("Добавлено в «Пуск»: {}", "Added to Start: {}", ar: "أُضيف إلى قائمة ابدأ: {}", zh: "已添加到开始菜单：{}", es: "Agregado a Inicio: {}", tw: "已將「{}」釘選到「開始」", uk: "Додано до Пуску: {}", fr: "Ajouté à Démarrer : {}", de: "Zu Start hinzugefügt: {}", tr: "Başlat'a eklendi: {}", pl: "Dodano do menu Start: {}", name(added[0])),
-            n => tf!("Добавлено в «Пуск» элементов: {n}", "Added {n} items to Start", ar: "أُضيفت {n} عناصر إلى قائمة ابدأ", zh: "已将 {n} 项添加到开始菜单", es: "Se agregaron {n} elementos a Inicio", tw: "已將 {n} 個項目釘選到「開始」", uk: "Додано елементів до Пуску: {n}", fr: "{n} éléments ajoutés à Démarrer", de: "{n} Elemente zu Start hinzugefügt", tr: "Başlat'a {n} öğe eklendi", pl: "Elementy dodane do menu Start: {n}"),
+            n => trf!("topbar.added_items_to_start", n = n),
         });
     } else if let Some((exe, args, manager)) = button_app(h) {
         // the app that starts from here must be allowed to come to the front, the bar never holds the foreground
@@ -302,7 +317,7 @@ mod tests {
                     ps.SetValue(&key, &PROPVARIANT::from(id)).unwrap();
                     ps.Commit().unwrap();
                 }
-                sl.cast::<IPersistFile>().unwrap().Save(PCWSTR(lnk.as_ptr()), true).unwrap();
+                save_link(&sl, std::path::Path::new(&wstr_of(&lnk))).unwrap();
                 let pin = new_pin(lnk, &exe, String::new(), false);
                 DestroyIcon(pin.icon);
                 assert_eq!(pin.aumid, id.to_lowercase(), "{name}");

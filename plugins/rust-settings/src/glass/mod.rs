@@ -15,21 +15,25 @@ pub(super) use style::argb;
 /// Runs `f` on an anti-aliased GDI+ canvas for `dc`, always releasing it afterwards. When `dc` draws into a `dib`, GDI+
 /// writes its pixels directly: through the DC every translucent shape is read back and copied, ten times slower.
 pub(super) unsafe fn with_canvas(dc: HDC, f: impl FnOnce(*mut GpGraphics)) {
+    const PARGB32: i32 = 0x000e_200b; // PixelFormat32bppPARGB
     const RGB32: i32 = 0x0002_2009; // PixelFormat32bppRGB
     unsafe {
         let (mut g, mut img) = (null_mut(), null_mut());
         let mut d: DIBSECTION = std::mem::zeroed();
         let n = GetObjectW(GetCurrentObject(dc, OBJ_BITMAP as u32), size_of::<DIBSECTION>() as i32, &mut d as *mut _ as _);
+        let layer = draw::wheel::transparent(dc);
         if n == size_of::<DIBSECTION>() as i32 && !d.dsBm.bmBits.is_null() && d.dsBm.bmBitsPixel == 32 && d.dsBmih.biHeight < 0 {
             GdiFlush();
-            if GdipCreateBitmapFromScan0(d.dsBm.bmWidth, d.dsBm.bmHeight, d.dsBm.bmWidthBytes, RGB32, d.dsBm.bmBits as _, &mut img) == Ok && GdipGetImageGraphicsContext(img as _, &mut g) == Ok {
+            let format = if layer { PARGB32 } else { RGB32 };
+            if GdipCreateBitmapFromScan0(d.dsBm.bmWidth, d.dsBm.bmHeight, d.dsBm.bmWidthBytes, format, d.dsBm.bmBits as _, &mut img) == Ok && GdipGetImageGraphicsContext(img as _, &mut g) == Ok {
                 let mut c: RECT = std::mem::zeroed();
                 GetClipBox(dc, &mut c); // the window clips by rectangles only
                 GdipSetClipRectI(g, c.left, c.top, c.right - c.left, c.bottom - c.top, CombineModeReplace);
             }
-        } else {
+        } else if !layer {
             GdipCreateFromHDC(dc, &mut g);
         }
+        if layer && g.is_null() { draw::wheel::failed(); }
         if !g.is_null() {
             GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
             GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
