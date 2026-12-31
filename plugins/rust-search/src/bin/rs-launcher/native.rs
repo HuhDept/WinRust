@@ -17,7 +17,7 @@ pub(crate) struct Palette {
     pub(crate) text: Rgb,        // primary #FFFFFF / #1A1A1A
     pub(crate) dim: Rgb,         // secondary text and placeholder #CDCDCD / #5D5D5D
     pub(crate) faint: Rgb,       // hints, tertiary #8F8F8F / #767676
-    pub(crate) accent: Rgb,      // #4CC2FF / #0067C0 (caret, indicator, matched text)
+    pub(crate) accent: Rgb,      // Win11 dark accent #60CDFF / light #0067C0 (caret, indicator, matched text, accent buttons)
     pub(crate) sel: Rgb,         // selected row pill (white 6 % over bg) #2D2D2D / #E4E4E4
     pub(crate) chip: Rgb,        // search history chip #2D2D2D / #E6E6E6
     pub(crate) divider: Rgb,     // footer rule #2E2E2E / #E0E0E0
@@ -27,19 +27,21 @@ pub(crate) struct Palette {
     pub(crate) menu_hot: Rgb,    // hot menu item #3A3A3A / #F0F0F0
     pub(crate) danger: Rgb,      // destructive action #FF99A4 / #C42B1C
     pub(crate) input_sel: Rgb,   // selected text in the field #386379 / #BDD8EF
-    pub(crate) on_accent: Rgb,   // text on an accent-filled button #101010 / #FFFFFF
+    pub(crate) on_accent: Rgb,   // text on an accent-filled button #000000 / #FFFFFF
 }
 
-/// Windows 11 dark mode (measured on 24H2: #202020 surface, #2D2D2D field, #CDCDCD secondary, #4CC2FF accent).
+/// Windows 11 dark mode (the Fluent 2 dark tokens: #202020 surface, #2D2D2D field, #CDCDCD secondary, #60CDFF accent,
+/// #000000 ink on accent — the same accent as WinRust's Windows 11 dark style, slightly softer and less cyan than the
+/// Task Manager's #4CC2FF indicator).
 pub(crate) const DARK: Palette = Palette {
     bg: (0x20, 0x20, 0x20),
     border: (0x30, 0x30, 0x30),
     field: (0x2D, 0x2D, 0x2D),
-    field_line: (0x4C, 0xC2, 0xFF),
+    field_line: (0x60, 0xCD, 0xFF),
     text: (0xFF, 0xFF, 0xFF),
     dim: (0xCD, 0xCD, 0xCD),
     faint: (0x8F, 0x8F, 0x8F),
-    accent: (0x4C, 0xC2, 0xFF),
+    accent: (0x60, 0xCD, 0xFF),
     sel: (0x2D, 0x2D, 0x2D),
     chip: (0x2D, 0x2D, 0x2D),
     divider: (0x2E, 0x2E, 0x2E),
@@ -49,7 +51,7 @@ pub(crate) const DARK: Palette = Palette {
     menu_hot: (0x3A, 0x3A, 0x3A),
     danger: (0xFF, 0x99, 0xA4),
     input_sel: (0x38, 0x63, 0x79),
-    on_accent: (0x10, 0x10, 0x10),
+    on_accent: (0x00, 0x00, 0x00),
 };
 
 /// Windows 11 light mode: light grey surface, white field, dark text, #0067C0 accent.
@@ -225,7 +227,9 @@ mod tests {
         let l = palette(true);
         assert_eq!(d.bg, (0x20, 0x20, 0x20));
         assert_eq!(d.field, (0x2D, 0x2D, 0x2D));
-        assert_eq!(d.accent, (0x4C, 0xC2, 0xFF));
+        assert_eq!(d.accent, (0x60, 0xCD, 0xFF));
+        assert_eq!(d.field_line, d.accent);
+        assert_eq!(d.on_accent, (0x00, 0x00, 0x00));
         assert_eq!(d.dim, (0xCD, 0xCD, 0xCD));
         assert_eq!(l.bg, (0xF3, 0xF3, 0xF3));
         assert_eq!(l.field, (0xFF, 0xFF, 0xFF));

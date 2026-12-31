@@ -65,13 +65,13 @@ pub(crate) fn theme(light: bool) -> Theme {
             on_accent: rgb(0xFF, 0xFF, 0xFF),
         }
     } else {
-        // dark: #202020 window, #2B2B2B cards, #4CC2FF accent, #CDCDCD secondary text
+        // dark: #202020 window, #2B2B2B cards, #60CDFF accent, #CDCDCD secondary text
         Theme {
             bg: rgb(0x20, 0x20, 0x20),
             card: rgb(0x2B, 0x2B, 0x2B),
             sep: rgb(0x38, 0x38, 0x38),
             hover: rgb(0x33, 0x33, 0x33),
-            accent: rgb(0x4C, 0xC2, 0xFF),
+            accent: rgb(0x60, 0xCD, 0xFF),
             fg: rgb(0xFF, 0xFF, 0xFF),
             dim: rgb(0xCD, 0xCD, 0xCD),
             off: rgb(0x8A, 0x8A, 0x8A),
@@ -83,7 +83,7 @@ pub(crate) fn theme(light: bool) -> Theme {
             online: None,
             warn: rgb(0xFC, 0xE1, 0x00),
             bad: rgb(0xFF, 0x99, 0xA4),
-            on_accent: rgb(0x10, 0x10, 0x10),
+            on_accent: rgb(0x00, 0x00, 0x00),
         }
     }
 }
@@ -112,7 +112,9 @@ mod tests {
     fn native_palettes_match_windows_11() {
         let d = theme(false);
         let l = theme(true);
-        assert_eq!((d.bg, d.card, d.accent, d.fg, d.dim), (rgb(0x20, 0x20, 0x20), rgb(0x2B, 0x2B, 0x2B), rgb(0x4C, 0xC2, 0xFF), rgb(0xFF, 0xFF, 0xFF), rgb(0xCD, 0xCD, 0xCD)));
+        assert_eq!((d.bg, d.card, d.accent, d.fg, d.dim), (rgb(0x20, 0x20, 0x20), rgb(0x2B, 0x2B, 0x2B), rgb(0x60, 0xCD, 0xFF), rgb(0xFF, 0xFF, 0xFF), rgb(0xCD, 0xCD, 0xCD)));
+        assert_eq!(d.on_accent, rgb(0x00, 0x00, 0x00));
+        assert_eq!(l.on_accent, rgb(0xFF, 0xFF, 0xFF));
         assert_eq!((l.bg, l.card, l.accent, l.fg, l.dim), (rgb(0xF3, 0xF3, 0xF3), rgb(0xFF, 0xFF, 0xFF), rgb(0x00, 0x67, 0xC0), rgb(0x1A, 0x1A, 0x1A), rgb(0x5D, 0x5D, 0x5D)));
         for t in [d, l] {
             assert!(!t.themed && !t.glass && !t.square);
