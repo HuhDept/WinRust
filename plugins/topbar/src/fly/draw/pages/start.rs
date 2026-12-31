@@ -70,11 +70,19 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32
     let now = std::time::Instant::now();
     for (node_idx, node) in layout.nodes.iter().enumerate() {
         match node {
-            StartNode::SectionHeader { text: heading, top, bottom } => {
+            StartNode::SectionHeader { text: heading, top, bottom, hint } => {
                 let rc = start_node_rect(24, *top + 2, w - 24, *bottom - 6, sy);
                 if RectVisible(dc, &rc) != 0 {
                     SelectObject(dc, f_semi);
                     text(dc, heading, rc, pal().text, DT_LEFT);
+                    if let Some((label, right)) = hint {
+                        let width = winrust_common::dwrite::measure_text(dc, heading, 0, DT_SINGLELINE | DT_NOPREFIX).0;
+                        let area = RECT { left: rc.left + width + sc(12), right: sc(*right), ..rc };
+                        if area.left < area.right {
+                            SelectObject(dc, f_small);
+                            text(dc, label, area, pal().dim, DT_LEFT);
+                        }
+                    }
                     SelectObject(dc, f_txt);
                 }
             }
