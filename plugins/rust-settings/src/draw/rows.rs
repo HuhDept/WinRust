@@ -28,7 +28,12 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                 let r = RECT { left: cl, top: row_y(from) + if heads[from] { p(HEAD_GAP) } else { 0 }, right: cr, bottom: row_y(end) };
                 if r.bottom > view.top && r.top < view.bottom {
                     // a list of hundreds of rows: only its part near the window is a shape
-                    glass::card(g, RECT { top: r.top.max(view.top - p(60)), bottom: r.bottom.min(view.bottom + p(60)), ..r }, &t, rd(28));
+                    let card = if r.bottom - r.top <= 8192 {
+                        r
+                    } else {
+                        RECT { top: r.top.max(view.top - p(60)), bottom: r.bottom.min(view.bottom + p(60)), ..r }
+                    };
+                    glass::card(g, card, &t, rd(28));
                 }
             }
         });
