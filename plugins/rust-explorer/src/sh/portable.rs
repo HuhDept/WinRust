@@ -1,5 +1,5 @@
 use std::{cell::RefCell, ffi::c_void, path::{Path, PathBuf}};
-use windows::{core::*, Win32::{Foundation::*, System::Com::*, UI::{Shell::{Common::ITEMIDLIST, *}, WindowsAndMessaging::SW_SHOWNORMAL}}};
+use windows::{core::*, Win32::{Foundation::*, System::Com::*, UI::{Shell::*, WindowsAndMessaging::SW_SHOWNORMAL}}};
 
 // ---------- phones, cameras and other portable (MTP) devices ----------
 // They are not drives: Windows shows them under This PC through the shell. Their folders get readable paths here
@@ -161,7 +161,7 @@ pub(super) unsafe fn enumerate_portable_devices() -> (Vec<PortableDevice>, Vec<(
 
 
 pub use super::portable_worker::{
-    PortableListing, PortablePidl, PortableScan, PortableScope, enter_portable,
+    PortablePidl, PortableScan, enter_portable,
     fetch_portable_devices, hydrate_portable_items, marshal_portable, marshal_portable_dir,
     portable_rows_worker,
 };

@@ -174,6 +174,8 @@ pub fn write_shortcut(src: &Path, args: &str, lnk: PathBuf) -> std::result::Resu
 }
 
 
+#[repr(C)]
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) struct DropDesc { pub(super) kind: i32, pub(super) message: [u16; 260], pub(super) insert: [u16; 260] }
 
 fn drop_desc_format() -> FORMATETC {

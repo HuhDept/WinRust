@@ -192,8 +192,6 @@ fn drag_data(hwnd: HWND, paths: &[PathBuf]) -> Result<IDataObject> {
     }
     Ok(data)
 }
-#[repr(C)]
-
 #[cfg(test)]
 mod tests {
     use super::*;
