@@ -166,6 +166,15 @@ mod tests {
     }
 
     #[test]
+    fn every_catalog_has_the_names() {
+        for lang in LANGS.into_iter().filter(|l| *l != Lang::En) {
+            for (name, english) in words(lang).into_iter().zip(words(Lang::En)) {
+                assert!(name != english || (lang == Lang::Fr && name == "Images"), "{lang:?}: {name} is not translated");
+            }
+        }
+    }
+
+    #[test]
     fn a_click_finds_a_name_and_a_finger_has_the_room_for_it() {
         for scale in [1.0, 1.25, 1.5, 2.0] {
             for history in [vec![], vec!["old".to_string()]] {
