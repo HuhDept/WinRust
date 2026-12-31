@@ -121,6 +121,10 @@ pub(crate) fn restore_defender_exclusion(
 /// An undo file sits in ProgramData, where another user could have planted one: only what debloat itself changes is put back.
 pub(crate) fn known(entry: &UndoEntry<'_>) -> bool {
     match *entry {
+        // Older Debloat releases saved WerSvc's original mode before disabling it.
+        UndoEntry::Service { name, mode } if name.eq_ignore_ascii_case("WerSvc") => {
+            matches!(mode, "auto" | "delayed-auto" | "demand")
+        }
         UndoEntry::Service { name, .. } => services().iter().chain(&upd_services()).any(|s| s.0.eq_ignore_ascii_case(name)),
         // debloat up to 0.8.8 wrote SubscribedContent-<id>Value, a name Windows does not read: its undo files must still work
         UndoEntry::Registry { key, value, .. } if value.starts_with("SubscribedContent-") && value.ends_with("Value") => known(&UndoEntry::Registry { key, value: &value.replace("Value", "Enabled"), previous: "-" }),

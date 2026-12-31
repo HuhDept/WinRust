@@ -237,6 +237,15 @@ mod tests {
     }
 
     #[test]
+    fn undo_accepts_legacy_wersvc_modes_that_keep_the_service_available() {
+        for mode in ["auto", "delayed-auto", "demand"] {
+            let line = format!("svc|WerSvc|{mode}");
+            assert!(known(&parse_undo_line(&line).unwrap()), "{line}");
+        }
+        assert!(!known(&parse_undo_line("svc|WerSvc|disabled").unwrap()));
+    }
+
+    #[test]
     fn undo_accepts_a_service_that_is_gone() {
         let gone = upd_services().into_iter().map(|s| s.0).find(|s| !winrust_common::svc::exists(s));
         if let Some(name) = gone {

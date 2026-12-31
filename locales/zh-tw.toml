@@ -363,7 +363,6 @@
 "debloat.wap_push_message_routing_telemetry" = "WAP 推播訊息路由（遙測輔助服務）"
 "debloat.downloaded_maps" = "已下載的地圖"
 "debloat.retail_demo_mode" = "零售示範模式"
-"debloat.windows_error_reporting" = "Windows 錯誤報告"
 "debloat.fax" = "傳真"
 "debloat.diagnostic_policy_service_troubleshooters" = "診斷原則服務（疑難排解員）"
 "debloat.diagnostic_service_host_needs_dps" = "診斷服務主機（需要 DPS）"

@@ -350,6 +350,25 @@ mod tests {
     }
 
     #[test]
+    fn base_debloat_leaves_windows_error_reporting_available() {
+        let (mut log, path) = temp_log();
+        let mut changes = Vec::new();
+        apply_services_with(
+            &services(),
+            &mut log,
+            |svc| svc.eq_ignore_ascii_case("WerSvc").then_some("demand"),
+            |svc, mode| {
+                changes.push((svc.to_owned(), mode.to_owned()));
+                true
+            },
+            |_| true,
+        ).unwrap();
+        drop(log);
+        fs::remove_file(path).unwrap();
+        assert!(changes.is_empty(), "changed WerSvc startup: {changes:?}");
+    }
+
+    #[test]
     fn apply_services_skips_stop_and_rolls_back_when_set_start_fails() {
         let (mut log, path) = temp_log();
         let mut stopped = Vec::new();
