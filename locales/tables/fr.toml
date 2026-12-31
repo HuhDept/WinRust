@@ -160,3 +160,8 @@
 "tables.remove_apps" = "Supprimer des applications"
 "tables.shortcuts" = "Raccourcis"
 "tables.turn_off_the_junk" = "Désactiver le superflu"
+"tables.notepad_calculator_regedit_event_viewer_device_m" = "Bloc-notes, Calculatrice, regedit, Observateur d'événements, Gestionnaire de périphériques, Gestion des disques et Lecteur Windows Media seront REMPLACÉS par ceux de WinRust (via le registre, les fichiers système restent intacts). Désinstaller wintools les restaure."
+"tables.nothing_in_the_system_is_changed_a_file_in_progr_3" = "Rien n'est modifié dans le système : un fichier dans Program Files et un raccourci 'WinRust Shortcuts' dans le menu Démarrer."
+"tables.own_notepad_calculator_registry_editor_event_vie" = "Bloc-notes, Calculatrice, Éditeur du Registre, Observateur d'événements, Gestionnaire de périphériques, Gestion des disques, lecteur multimédia et notifications propres : raccourcis 'WinRust ...' dans le menu Démarrer."
+"tables.shortcut_settings_for_every_installed_winrust_to" = "Paramètres des raccourcis pour chaque outil WinRust installé : touches globales et internes, avec détection de conflits."
+"tables.the_regular_explorer_will_be_disabled_after_inst_2" = "L'Explorateur NORMAL sera DÉSACTIVÉ : après installation, topbar et rust-explorer fournissent la barre des tâches, le bureau et les fenêtres de dossiers. Installez d'abord topbar, sinon il n'y aura pas de barre. Pour économiser la RAM, le service InventorySvc est aussi désactivé, DoSvc est mis en manuel, et les services svchost sont fusionnés (pleinement après redémarrage) ; désinstaller le plugin les restaure. En cas de problème : Ctrl+Alt+Suppr, Gestionnaire des tâches, Exécuter une nouvelle tâche, explorer.exe ; puis désinstallez le plugin."
