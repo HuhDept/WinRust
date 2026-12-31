@@ -1,0 +1,40 @@
+# Groups minor and patch dependency updates to keep PR volume manageable while leaving major bumps individual.
+# vendor/rust-glass has no Cargo.lock (it is a vendored crate excluded from the workspace); its dependencies are
+# locked and updated through the root Cargo.lock.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      cargo-workspace:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: cargo
+    directory: /plugins/rust-search
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      cargo-rust-search:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      github-actions:
+        update-types:
+          - minor
+          - patch

@@ -7,7 +7,9 @@ on:
       - '**.md'
       - 'docs/**'
       - '.github/ISSUE_TEMPLATE/**'
+      - '.github/dependabot.yml'
       - '.github/labeler.yml'
+      - '.github/security-audit-exceptions.json'
       - '.github/workflows/ai-moderator.yml'
       - '.github/moderation/**'
       - '.github/workflows/comment-moderation.yml'
@@ -15,6 +17,7 @@ on:
       - '.github/workflows/labeler.yml'
       - '.github/workflows/moderation-tests.yml'
       - '.github/workflows/no-claude-credit.yml'
+      - '.github/workflows/security-audit.yml'
       - '.github/workflows/store-manifest.yml'
       - 'tests/moderation/**'
   pull_request:
@@ -48,10 +51,10 @@ jobs:
             "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=lld-link" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
             "CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_LINKER=lld-link" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           }
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 2 # the ADR-0001 check compares a pull request with the main it merges into (HEAD^1)
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: |
             .
@@ -89,7 +92,7 @@ jobs:
         env:
           WINRUST_STUB_PAYLOAD: ${{ github.event_name == 'pull_request' && '1' || '0' }}
         run: powershell -ExecutionPolicy Bypass -File scripts\check.ps1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: github.event_name == 'push'
         with:
           name: ${{ matrix.artifact }}
@@ -107,10 +110,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: dev-artifacts
       - name: Prepare developer release manifests (no signing secret)

@@ -1,0 +1,198 @@
+# Audits both Rust lockfiles for RustSec advisories without requiring secrets or admin privileges.
+# Security vulnerabilities fail the job unless covered by a temporary entry in .github/security-audit-exceptions.json.
+# Informational notices (unmaintained, unsound, notice, yanked) are reported separately and do not fail the job.
+name: security audit
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Cargo.lock'
+      - 'Cargo.toml'
+      - 'plugins/rust-search/Cargo.lock'
+      - 'plugins/rust-search/Cargo.toml'
+      - 'vendor/rust-glass/Cargo.toml'
+      - '.github/security-audit-exceptions.json'
+      - '.github/workflows/security-audit.yml'
+  pull_request:
+    paths:
+      - 'Cargo.lock'
+      - 'Cargo.toml'
+      - 'plugins/rust-search/Cargo.lock'
+      - 'plugins/rust-search/Cargo.toml'
+      - 'vendor/rust-glass/Cargo.toml'
+      - '.github/security-audit-exceptions.json'
+      - '.github/workflows/security-audit.yml'
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: security-audit-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: cargo-audit
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@2e53f2042a857e0917426871cbe3f2a9280eba17 # v2.91.14
+        with:
+          tool: cargo-audit
+          fallback: none
+      - name: Update RustSec advisory database
+        run: cargo-audit audit update-db
+      - name: Audit Cargo.lock and plugins/rust-search/Cargo.lock
+        env:
+          EXCEPTIONS_FILE: .github/security-audit-exceptions.json
+        run: |
+          python3 - <<'PY'
+          import datetime
+          import json
+          import os
+          import pathlib
+          import subprocess
+          import sys
+
+          lockfiles = ["Cargo.lock", "plugins/rust-search/Cargo.lock"]
+          exceptions_path = pathlib.Path(os.environ["EXCEPTIONS_FILE"])
+          exceptions = json.loads(exceptions_path.read_text(encoding="utf-8")).get("exceptions", [])
+
+          exc_map = {}
+          for exc in exceptions:
+              for lf in exc.get("lockfiles", []):
+                  key = (exc["id"], exc["package"], exc["version"], lf)
+                  if key in exc_map:
+                      print(f"::error::Duplicate security-audit exception key: {key}", file=sys.stderr)
+                      sys.exit(2)
+                  exc_map[key] = exc
+
+          today = datetime.date.today().isoformat()
+          matched_keys = set()
+          unexcepted_vulns = []
+          excepted_vulns = []
+          info_notices = []
+          lock_summaries = []
+
+          for lf in lockfiles:
+              proc = subprocess.run(
+                  ["cargo-audit", "audit", "--json", "--quiet", "--no-fetch", "--file", lf],
+                  capture_output=True,
+                  text=True,
+              )
+              if proc.returncode not in (0, 1):
+                  print(f"::error::cargo-audit failed for {lf} (exit {proc.returncode}): {proc.stderr.strip()}", file=sys.stderr)
+                  sys.exit(2)
+              try:
+                  report = json.loads(proc.stdout)
+              except json.JSONDecodeError as err:
+                  print(f"::error::Invalid JSON from cargo-audit for {lf}: {err}", file=sys.stderr)
+                  if proc.stderr.strip():
+                      print(proc.stderr.strip(), file=sys.stderr)
+                  sys.exit(2)
+              if "vulnerabilities" not in report or "warnings" not in report:
+                  print(f"::error::Unexpected cargo-audit JSON schema for {lf}", file=sys.stderr)
+                  sys.exit(2)
+
+              dep_count = report.get("lockfile", {}).get("dependency-count", "?")
+              db_updated = (report.get("database", {}).get("last-updated") or "unknown")[:10]
+              lock_summaries.append((lf, dep_count, db_updated))
+
+              for v in report["vulnerabilities"].get("list", []):
+                  adv = v.get("advisory", {})
+                  pkg = v.get("package", {})
+                  aid = adv.get("id", "unknown")
+                  pname = pkg.get("name", "unknown")
+                  pver = pkg.get("version", "unknown")
+                  title = adv.get("title", "")
+                  url = adv.get("url") or f"https://rustsec.org/advisories/{aid}.html"
+                  patched = ", ".join(v.get("versions", {}).get("patched", [])) or "none"
+                  key = (aid, pname, pver, lf)
+                  if key in exc_map:
+                      matched_keys.add(key)
+                      excepted_vulns.append((lf, aid, pname, pver, url, exc_map[key]))
+                  else:
+                      unexcepted_vulns.append((lf, aid, pname, pver, patched, title, url))
+
+              for kind, items in sorted(report.get("warnings", {}).items()):
+                  for item in items:
+                      pkg = item.get("package", {})
+                      adv = item.get("advisory") or {}
+                      aid = adv.get("id", kind)
+                      title = adv.get("title", f"Package is {kind}")
+                      url = adv.get("url") or ""
+                      info_notices.append((lf, kind, aid, pkg.get("name", "unknown"), pkg.get("version", "unknown"), title, url))
+
+          lines = ["## Rust Dependency Advisory Report", ""]
+          lines.append("| Lockfile | Packages | Advisory DB updated |")
+          lines.append("| --- | ---: | --- |")
+          for lf, dep_count, db_updated in lock_summaries:
+              lines.append(f"| `{lf}` | {dep_count} | {db_updated} |")
+          lines.append("")
+
+          lines.append(f"### Security vulnerabilities (blocking): {len(unexcepted_vulns)}")
+          if unexcepted_vulns:
+              lines.append("")
+              lines.append("| Lockfile | Advisory | Crate | Fixed in | Title |")
+              lines.append("| --- | --- | --- | --- | --- |")
+              for lf, aid, pname, pver, patched, title, url in unexcepted_vulns:
+                  print(f"::error file={lf}::{aid} affects {pname} {pver} (fixed in: {patched}): {title}")
+                  lines.append(f"| `{lf}` | [{aid}]({url}) | `{pname} {pver}` | `{patched}` | {title} |")
+          else:
+              lines.append("None outside documented exceptions.")
+          lines.append("")
+
+          lines.append(f"### Documented temporary exceptions (non-blocking): {len(excepted_vulns)}")
+          if excepted_vulns:
+              lines.append("")
+              lines.append("| Lockfile | Advisory | Crate | Affected targets | Review by | Reason |")
+              lines.append("| --- | --- | --- | --- | --- | --- |")
+              for lf, aid, pname, pver, url, exc in excepted_vulns:
+                  review_by = exc.get("review_by", "unspecified")
+                  targets = ", ".join(exc.get("affected_targets", [])) or "unspecified"
+                  reason = exc.get("reason", "")
+                  print(f"::warning file={lf}::Temporary exception {aid} for {pname} {pver} (targets: {targets}, review by {review_by})")
+                  if review_by != "unspecified" and today > review_by:
+                      print(f"::warning file={exceptions_path.as_posix()}::Exception {aid} ({pname} {pver} in {lf}) is past review_by {review_by}")
+                  lines.append(f"| `{lf}` | [{aid}]({url}) | `{pname} {pver}` | `{targets}` | `{review_by}` | {reason} |")
+          else:
+              lines.append("None active.")
+          lines.append("")
+
+          unused_keys = sorted(set(exc_map.keys()) - matched_keys)
+          if unused_keys:
+              lines.append(f"### Unused exceptions to review: {len(unused_keys)}")
+              lines.append("")
+              for aid, pname, pver, lf in unused_keys:
+                  print(f"::warning file={exceptions_path.as_posix()}::Unused exception {aid} for {pname} {pver} in {lf}")
+                  lines.append(f"- `{aid}` (`{pname} {pver}` in `{lf}`)")
+              lines.append("")
+
+          lines.append(f"### Informational notices (non-blocking): {len(info_notices)}")
+          if info_notices:
+              lines.append("")
+              lines.append("| Lockfile | Kind | Advisory | Crate | Title |")
+              lines.append("| --- | --- | --- | --- | --- |")
+              for lf, kind, aid, pname, pver, title, url in info_notices:
+                  ref = f"[{aid}]({url})" if url else f"`{aid}`"
+                  print(f"::notice file={lf}::{kind}: {aid} ({pname} {pver}): {title}")
+                  lines.append(f"| `{lf}` | `{kind}` | {ref} | `{pname} {pver}` | {title} |")
+          else:
+              lines.append("None.")
+          lines.append("")
+
+          summary_md = "\n".join(lines)
+          print(summary_md)
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as fh:
+                  fh.write(summary_md)
+
+          sys.exit(1 if unexcepted_vulns else 0)
+          PY
