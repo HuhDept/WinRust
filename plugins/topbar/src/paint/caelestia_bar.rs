@@ -97,7 +97,7 @@ pub(super) unsafe fn paint_bar(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     let has_chevron = tray::chevron_shown();
     let bar = bar_idx();
     // the same grid that layout and hit testing use
-    let grid = titles.then(|| tray::Rows::side(cr.right, bar.len() + usize::from(has_chevron)));
+    let grid = tray::Rows::primary(cr.right, bar.len() + usize::from(has_chevron));
     let tray_cell = |k: usize| grid.map_or_else(|| cell(l.apps.0 + k as i32 * sc(24), sc(24)), |g| g.bounds(l.apps.0, k));
     if has_chevron {
         let c = tray_cell(0);

@@ -21,6 +21,7 @@ pub(super) fn row(w: i32, n: i32, gap: i32, min: i32, max: i32, side: i32, left:
 pub(super) struct Side {
     pub(super) system: i32,
     pub(super) grid: Option<tray::Rows>,
+    pub(super) footer_h: i32,
     pub(super) tray: bool,
     pub(super) clock: bool,
     pub(super) icons: usize, // the tray icons shown: 0 with the tray hidden
@@ -31,7 +32,7 @@ pub(super) struct Side {
 
 impl Side {
     pub(super) fn new(tray: bool, clock: bool, icons: usize, clock_w: i32, cell: i32) -> Side {
-        Side { system: 0, grid: None, tray, clock, icons: if tray { icons } else { 0 }, clock_w: if clock { clock_w.max(0) } else { 0 }, cell: cell.max(1), widgets_w: 0 }
+        Side { system: 0, grid: None, footer_h: 0, tray, clock, icons: if tray { icons } else { 0 }, clock_w: if clock { clock_w.max(0) } else { 0 }, cell: cell.max(1), widgets_w: 0 }
     }
 
     pub(super) fn with_widgets(self, widgets_w: i32) -> Side {
@@ -40,6 +41,7 @@ impl Side {
 
     /// The room the row of buttons leaves free on the right: the clock, the chevron, the icons shown and the widgets, 0 with all hidden.
     pub(super) fn width(&self) -> i32 {
+        if self.footer_h > 0 { return self.footer_h; }
         self.widgets_w + self.clock_w + self.system + if self.tray { self.grid.map_or((self.icons as i32 + 1) * self.cell, tray::Rows::height) } else { 0 }
     }
 
@@ -95,12 +97,14 @@ pub(super) fn right(hwnd: HWND) -> (Side, Vec<usize>) {
     let clock_len = if !clock { 0 } else if is_v { vertical::clock_h() } else { clock_w() };
     let widgets = if mods.widgets && !is_v { crate::widgets::width() } else { 0 };
     let mut side = Side::new(tray, clock, shown.len(), clock_len, sc(TRAY_W)).with_widgets(widgets);
-    if tray && is_v && (bar_side_titles(hwnd) || is_extra(hwnd)) {
+    if is_v && !floats(hwnd) && (tray || clock) {
         let mut client = RECT::default();
         unsafe { GetClientRect(hwnd, &mut client); }
-        side.grid = Some(tray::Rows::side(client.right, shown.len() + 1));
-        let sys = sys_w_for_vert(true);
-        side.system = if sys > 0 { sys + sc(4) } else { 0 };
+        if let Some(f) = vertical::footer(hwnd, client, shown.len() + 1) { // + 1 for the tray chooser chevron
+            side.footer_h = (f.end_y - f.top) + if clock { sc(6) } else { 0 };
+            side.grid = tray.then_some(f.tray);
+            side.system = f.status.height;
+        }
     }
     (side, shown)
 }
@@ -122,8 +126,12 @@ pub(crate) unsafe fn tray_icon_rects(index: usize) -> Vec<(HWND, RECT)> {
             let mut client = RECT::default();
             let size = sc(crate::tray::tray_px());
             let is_v = edge_of(window).is_vert();
-            (GetClientRect(window, &mut client) != 0)
-                .then_some((window, if is_v { vertical::tray_icon_bounds(client, &side, slot, size) } else { tray_icon_bounds(client, &side, slot, size) }))
+            (GetClientRect(window, &mut client) != 0).then_some((window, if is_v {
+                vertical::footer(window, client, shown.len() + 1)
+                    .map_or_else(|| vertical::tray_icon_bounds(client, &side, slot, size), |f| f.tray.icon(f.tray_top, slot + 1, size))
+            } else {
+                tray_icon_bounds(client, &side, slot, size)
+            }))
         })
     }).collect()
 }
@@ -226,14 +234,10 @@ pub(super) unsafe fn slots_for(w: HWND, width: i32, list: &[usize], side: i32) -
     let gap = sc(2); // Keep the existing gap for labeled buttons.
     let own = crate::opt(crate::Opt::OwnMonitor) != 0;
     let extra = is_extra(w);
-    let labeled: Vec<bool> = BTNS.with_borrow(|btns| {
-        list.iter()
-            .map(|&i| i > 0 && btns.get(i).is_some_and(|b| {
-                let away = own && if extra { b.mon != 0 } else { b.mon == 0 };
-                !(away || b.wins.is_empty())
-            }))
-            .collect()
-    });
+    let labeled: Vec<bool> = BTNS.with_borrow(|btns| list.iter().map(|&i| i > 0 && btns.get(i).is_some_and(|b| {
+        let away = own && if extra { b.mon != 0 } else { b.mon == 0 };
+        !(away || b.wins.is_empty())
+    })).collect());
     let labeled_n = labeled.iter().filter(|&&on| on).count() as i32;
     let compact_n = labeled.len() as i32 - labeled_n;
     let avail = (width - side - 2 * gap).max(1);
@@ -242,15 +246,7 @@ pub(super) unsafe fn slots_for(w: HWND, width: i32, list: &[usize], side: i32) -
     let row_w = compact_n * bw + labeled_n * lw + (labeled.len() as i32 - 1).max(0) * gap;
     let right_limit = width - side - gap - row_w;
     let mut cur = if i18n::style::align_left() { gap } else { ((width - row_w) / 2).min(right_limit).max(gap) };
-    labeled
-        .into_iter()
-        .map(|on| {
-            let w_i = if on { lw } else { bw };
-            let out = (cur, w_i);
-            cur += w_i + gap;
-            out
-        })
-        .collect()
+    labeled.into_iter().map(|on| { let w_i = if on { lw } else { bw }; let out = (cur, w_i); cur += w_i + gap; out }).collect()
 }
 
 /// The right group's element at `x`, else the button `list[slot]` whose slot holds `x`, else NONE: the hit test of a bar
@@ -274,19 +270,18 @@ pub(super) unsafe fn hit(w: HWND, x: i32, y: i32) -> i32 {
     GetClientRect(w, &mut r);
     let axis = if is_v { r.bottom } else { r.right };
     let (side, _) = right(w);
-    if let Some(g) = side.grid {
-        let (sys, end) = side.system_span(axis);
-        if (sys..end).contains(&y) { return if y < end - sc(4) { system_hit(y - sys) } else { NONE }; }
-        let start = side.tray_x(axis, 0);
-        if (start..sys).contains(&y) {
-            return match g.hit(start, x, y) {
-                Some(0) => CHEV,
-                Some(k) => TAPP + k as i32 - 1,
-                None => NONE,
+    if let Some(f) = vertical::footer(w, r, side.icons + 1) {
+        if let Some(fh) = f.hit(x, y) {
+            return match fh {
+                crate::tray_grid::FooterHit::Clock => CLOCK,
+                crate::tray_grid::FooterHit::Status(k) => k,
+                crate::tray_grid::FooterHit::Tray(0) => CHEV,
+                crate::tray_grid::FooterHit::Tray(k) => TAPP + k as i32 - 1,
+                _ => NONE,
             };
         }
-    }
-    if let Some(h) = side.hit(axis, pos) {
+        if y >= f.end_y { return NONE; }
+    } else if let Some(h) = side.hit(axis, pos) {
         return h;
     }
     let list = shown(w);

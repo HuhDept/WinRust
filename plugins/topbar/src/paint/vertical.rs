@@ -14,7 +14,8 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     }
     let [f_txt, f_small, f_glyph, f_bold] = fonts;
     let l = client_layout(cr);
-    tray::note_notify_span(argus::tray_start(l.apps.0, l.sys.0), l.clock.1, cr.bottom, true);
+    let f = tray_grid::primary_footer_for_client(cr);
+    tray::note_notify_span(argus::tray_start(l.apps.0, l.sys.0), f.map_or(l.clock.1, |f| f.end_y), cr.bottom, true);
     let fg = GetForegroundWindow();
     let (lft, rgt) = (sc(6), cr.right - sc(6));
     let cx = (lft + rgt) / 2;
@@ -77,14 +78,22 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
         }
     });
 
-    if crate::opt(Opt::NoTrayLine) == 0 {
-        fill(dc, RECT { left: cx - sc(9), top: l.apps.0 - sc(5), right: cx + sc(9), bottom: l.apps.0 - sc(5) + 1 }, pal().line, 0);
-    }
-
     let has_chevron = tray::chevron_shown();
     let bar = bar_idx();
-    let grid = titles.then(|| tray::Rows::side(cr.right, bar.len() + usize::from(has_chevron)));
-    let tray_cell = |k: usize| grid.map_or_else(|| cell(l.apps.0 + k as i32 * sc(24), sc(24)), |g| g.bounds(l.apps.0, k));
+    let (tray_top, grid, top_line) = match f {
+        Some(f) => (f.tray_top, Some(f.tray), f.top_line),
+        None => {
+            let g = tray::Rows::primary(cr.right, bar.len() + usize::from(has_chevron));
+            let half = g.map_or(sc(9), |g| g.divider_half(sc(9)));
+            (l.apps.0, g, (cx - half, cx + half))
+        }
+    };
+    if crate::opt(Opt::NoTrayLine) == 0 {
+        let sep_y = f.map_or(l.apps.0, |f| f.top) - sc(5);
+        fill(dc, RECT { left: top_line.0, top: sep_y, right: top_line.1, bottom: sep_y + 1 }, pal().line, 0);
+    }
+
+    let tray_cell = |k: usize| grid.map_or_else(|| cell(tray_top + k as i32 * sc(24), sc(24)), |g| g.bounds(tray_top, k));
     if has_chevron {
         let c = tray_cell(0);
         glow(dc, TAPP, hot == TAPP, c, pal().bg, pal().hover, sc(8));
@@ -99,7 +108,7 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let slot = tray::tray_slot(k, has_chevron);
             glow(dc, TAPP + id as i32, hot == TAPP + id as i32, tray_cell(slot), pal().bg, pal().hover, sc(8));
             if !ti.icon.is_null() {
-                let r = tray::slot_bounds(cr, l.apps.0, slot, grid);
+                let r = tray::slot_bounds(cr, tray_top, slot, grid);
                 let size = r.right - r.left;
                 icon_contrast::draw_tray(dc, r.left, r.top, ti.icon, size);
                 tray_attention(dc, ix, r.left, r.top, size);
@@ -108,10 +117,17 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     });
 
     paint_power(dc, &l, hot, f_glyph, cell);
-    tray_grid::paint_system_v(dc, l.sys, hot, lft, rgt, f_small, f_bold);
+    let status = f.map_or_else(|| tray_grid::VertStatus::from_live(l.sys.0, cr.right), |f| f.status);
+    tray_grid::paint_system_v_at(dc, &status, hot, [f_txt, f_small, f_bold]);
+    if let Some(vd) = f.and_then(|f| f.v_div) {
+        fill(dc, vd, pal().line, 0);
+    }
 
-    if l.clock.1 <= l.clock.0 { return; }
-    let cb = side_clock_rect(cr.right, l.clock.0, l.clock.1, titles, sc(NARROW_PAD_X), sc(6));
+    let cb = match f {
+        Some(f) => match f.clock { Some(r) => r, None => return },
+        None if l.clock.1 <= l.clock.0 => return,
+        None => side_clock_rect(cr.right, l.clock.0, l.clock.1, titles, sc(NARROW_PAD_X), sc(6)),
+    };
     glow(dc, CLOCK, hot == CLOCK || fly::is_open(fly::Kind::Cal) && !fly::month_only(), cb, pal().bg, pal().hover, sc(8));
     paint_vert_clock(dc, cb, f_bold, f_small);
 }

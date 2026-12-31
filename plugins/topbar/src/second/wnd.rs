@@ -114,7 +114,8 @@ unsafe fn right_click(hwnd: HWND, x: i32, y: i32) {
         GetWindowRect(hwnd, &mut b);
         let fallback = if v { b.top + y } else { b.left + x };
         let cx = match h {
-            CLOCK => if v { b.bottom - right(hwnd).0.clock_w / 2 } else { b.right - clock_w() / 2 },
+            CLOCK if v => vertical::clock_center(hwnd, b),
+            CLOCK => b.right - clock_w() / 2,
             0.. => button_cx(hwnd, h).unwrap_or(fallback),
             _ => fallback,
         };
@@ -207,22 +208,22 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                     let mut cr = RECT::default();
                     GetClientRect(hwnd, &mut cr);
                     let (side, shown) = right(hwnd);
+                    let foot = vertical::footer(hwnd, cr, shown.len() + 1);
                     if matches!(now.1, LANG | WIFI_I | VOL_I | BAT_I) {
-                        let top = side.system_span(cr.bottom).0 + system_center(now.1);
-                        tray::hover::start(hwnd, None, now.1, RECT { top, bottom: top, ..cr });
+                        let cell = foot.and_then(|f| f.status.rect_of(now.1)).unwrap_or(cr);
+                        tray::hover::start(hwnd, None, now.1, cell);
                     } else if matches!(now.1, CLOCK | CHEV) {
-                        let is_v = edge_of(hwnd).is_vert();
-                        let cell = match (now.1, is_v) {
-                            (CLOCK, true) => RECT { top: cr.bottom - side.clock_w, bottom: cr.bottom - sc(6), ..cr },
-                            (CLOCK, false) => RECT { left: cr.right - side.clock_w, right: cr.right - sc(6), ..cr },
-                            (_, true) => vertical::tray_cell(cr, &side, 0),
-                            (_, false) => { let left = side.tray_x(cr.right, 0); RECT { left, right: left + side.cell, ..cr } }
+                        let cell = match (now.1, foot) {
+                            (CLOCK, Some(f)) => f.clock.unwrap_or(cr),
+                            (_, Some(f)) => f.tray.bounds(f.tray_top, 0),
+                            (CLOCK, None) => RECT { left: cr.right - side.clock_w, right: cr.right - sc(6), ..cr },
+                            (_, None) => { let left = side.tray_x(cr.right, 0); RECT { left, right: left + side.cell, ..cr } }
                         };
                         tray::hover::start(hwnd, None, if now.1 == CHEV { TAPP } else { CLOCK }, cell);
                     } else {
                         let slot = (now.1 - TAPP) as usize;
                         let size = sc(tray::tray_px());
-                        let cell = if edge_of(hwnd).is_vert() { vertical::tray_icon_bounds(cr, &side, slot, size) } else { tray_icon_bounds(cr, &side, slot, size) };
+                        let cell = foot.map_or_else(|| tray_icon_bounds(cr, &side, slot, size), |f| f.tray.icon(f.tray_top, slot + 1, size));
                         tray::hover::start(hwnd, shown.get(slot).copied(), NONE, cell);
                     }
                 }); }
@@ -296,14 +297,18 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
 }
 
 #[cfg(test)]
-#[test]
-fn secondary_preview_targets_an_app_on_the_hovered_bar() {
-    let bar = std::ptr::without_provenance_mut(1);
-    let other = std::ptr::without_provenance_mut(2);
-    assert_eq!(preview_target(bar, (bar, 1)), Some(1));
-    assert_eq!(preview_target(bar, (other, 1)), None);
-    for hit in [NONE, 0, CLOCK, CHEV, TAPP, TAPP + 1] {
-        assert_eq!(preview_target(bar, (bar, hit)), None);
+mod tests {
+    use super::*;
+
+    #[test]
+    fn secondary_preview_targets_an_app_on_the_hovered_bar() {
+        let bar = std::ptr::without_provenance_mut(1);
+        let other = std::ptr::without_provenance_mut(2);
+        assert_eq!(preview_target(bar, (bar, 1)), Some(1));
+        assert_eq!(preview_target(bar, (other, 1)), None);
+        for hit in [NONE, 0, CLOCK, CHEV, TAPP, TAPP + 1] {
+            assert_eq!(preview_target(bar, (bar, hit)), None);
+        }
     }
 }
 

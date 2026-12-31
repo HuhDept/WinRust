@@ -3,11 +3,15 @@
 
 use super::*;
 
+mod footer;
 mod glyph;
 mod paint;
+mod vert;
 
-pub(crate) use glyph::{ink_glyph, ink_text, invalidate, metrics};
-pub(crate) use paint::{paint_system_h, paint_system_v};
+pub(crate) use footer::{FooterHit, VertFooter, primary_footer, primary_footer_for_client, secondary_footer};
+pub(crate) use glyph::{ink_glyph, ink_text, invalidate, metrics, metrics_for};
+pub(crate) use paint::{paint_system_h, paint_system_v_at};
+pub(crate) use vert::{VertInput, VertStatus, vert_system_height};
 
 pub(crate) const SYS_LANG_FULL: i32 = 42;
 pub(crate) const SYS_END_PAD: i32 = 2;

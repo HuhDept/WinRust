@@ -1,8 +1,9 @@
-//! Notification icons on a wide side bar. The chevron, when present, occupies slot zero.
+//! Multi-column notification icon grid on vertical side bars. The chevron, when present, occupies slot zero.
 use super::*;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Rows {
+    left: i32,
     width: i32,
     cell: i32,
     cols: usize,
@@ -10,13 +11,30 @@ pub(crate) struct Rows {
 }
 
 impl Rows {
-    fn new(width: i32, pad: i32, cell: i32, count: usize) -> Self {
+    pub(crate) fn new(width: i32, pad: i32, cell: i32, count: usize) -> Self {
+        let cell = cell.max(1);
         let cols = ((width - 2 * pad) / cell).max(1) as usize;
-        Self { width, cell, cols, count }
+        Self { left: 0, width, cell, cols, count }
+    }
+
+    pub(crate) fn in_band(left: i32, width: i32, cell: i32, count: usize) -> Self {
+        let cell = cell.max(1);
+        let cols = (width / cell).max(1) as usize;
+        Self { left, width, cell, cols, count }
     }
 
     pub(crate) fn side(width: i32, count: usize) -> Self {
         Self::new(width, sc(6), sc(24).max(1), count)
+    }
+
+    pub(crate) fn primary(width: i32, count: usize) -> Option<Self> {
+        (vert() && !mac_dock() && (!winrust_common::style::caelestia() || side_titles()))
+            .then(|| Self::side(width, count))
+    }
+
+    pub(crate) fn divider_half(self, min_half: i32) -> i32 {
+        let top_span = self.count.min(self.cols) as i32 * self.cell;
+        (top_span / 2 - min_half * 2 / 3).max(min_half)
     }
 
     pub(crate) fn height(self) -> i32 {
@@ -25,7 +43,7 @@ impl Rows {
 
     fn inset(self, row: usize) -> i32 {
         let n = self.count.saturating_sub(row * self.cols).min(self.cols);
-        (self.width - n as i32 * self.cell) / 2
+        self.left + (self.width - n as i32 * self.cell) / 2
     }
 
     pub(crate) fn bounds(self, start: i32, slot: usize) -> RECT {
@@ -55,8 +73,14 @@ impl Rows {
 
 pub(crate) fn tip_center(start: i32, key: i32) -> i32 {
     let slot = (key - TAPP - i32::from(!chevron_shown())).max(0);
-    let at = if side_titles() { Rows::side(bar_h(), tray_count()).bounds(start, slot as usize).top } else { start + slot * sc(24) };
-    at + sc(12)
+    if let Some(f) = tray_grid::primary_footer(0, vert_bar_w()) {
+        let r = f.tray.bounds(start + (f.tray_top - f.top), slot as usize);
+        return (r.top + r.bottom) / 2;
+    }
+    Rows::primary(vert_bar_w(), tray_count()).map_or(start + slot * sc(24) + sc(12), |g| {
+        let r = g.bounds(start, slot as usize);
+        (r.top + r.bottom) / 2
+    })
 }
 
 #[cfg(test)]
@@ -74,6 +98,32 @@ mod tests {
         assert_eq!(g.hit(100, 132, 100), None);
         assert_eq!(g.hit(100, 72, 148), None);
         assert_eq!(Rows::new(144, 6, 24, 0).height(), 0);
+    }
+
+    #[test]
+    fn narrow_vertical_widths_wrap_two_columns_at_60px_and_scale_divider() {
+        for (w, pad, cell, want_cols) in [
+            (48, 6, 24, 1), (54, 6, 24, 1), (60, 6, 24, 2), (68, 6, 24, 2),
+            (75, 7, 30, 2), (90, 9, 36, 2), (105, 10, 42, 2), (120, 12, 48, 2), (135, 13, 54, 2),
+        ] {
+            let g = Rows::new(w, pad, cell, 3);
+            assert_eq!(g.cols, want_cols, "w={w} pad={pad} cell={cell}");
+            assert_eq!(g.height(), 3usize.div_ceil(want_cols) as i32 * cell);
+        }
+        assert_eq!(Rows::new(220, 6, 24, 0).divider_half(9), 9);
+        assert_eq!(Rows::new(220, 6, 24, 1).divider_half(9), 9);
+        assert_eq!(Rows::new(60, 6, 24, 3).divider_half(9), 18);
+        assert_eq!(Rows::new(220, 6, 24, 3).divider_half(9), 30);
+        assert_eq!(Rows::new(220, 6, 24, 12).divider_half(9), 90);
+
+        let band = Rows::in_band(20, 96, 24, 4);
+        assert_eq!(band.height(), 24);
+        assert_eq!(band.bounds(100, 0).left, 20);
+        assert_eq!(band.bounds(100, 3).right, 116);
+        assert_eq!(band.hit(100, 19, 112), None);
+        assert_eq!(band.hit(100, 20, 112), Some(0));
+        assert_eq!(band.hit(100, 115, 112), Some(3));
+        assert_eq!(band.hit(100, 116, 112), None);
     }
 
     #[test]

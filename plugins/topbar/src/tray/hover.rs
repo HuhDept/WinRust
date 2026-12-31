@@ -88,9 +88,17 @@ pub(crate) unsafe fn primary(hwnd: HWND, key: i32) {
     if (TAPP+1..TAPP+100).contains(&key) {
         let n = (key - TAPP - 1) as usize;
         if let Some(&index) = bar_idx().get(n) {
-            let grid = side_titles().then(|| Rows::side(client.right, tray_count()));
-            start(hwnd, Some(index), NONE, slot_bounds(client, layout.apps.0, tray_slot(n, chevron_shown()), grid));
+            let slot = tray_slot(n, chevron_shown());
+            start(hwnd, Some(index), NONE, super::proc::primary_slot_bounds(client, slot));
         }
+    } else if let Some(f) = tray_grid::primary_footer_for_client(client)
+        && let Some(icon) = match key {
+            TAPP => Some(f.tray.bounds(f.tray_top, 0)),
+            CLOCK => f.clock,
+            _ => f.status.rect_of(key),
+        }
+    {
+        start(hwnd, None, key, icon);
     } else {
         let along = tip_cx(&layout, key) - if vert() { crate::barmon::top() } else { bar_x_w().0 };
         let icon = if vert() { RECT { top: along, bottom: along, ..client } }
