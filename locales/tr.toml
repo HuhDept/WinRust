@@ -551,3 +551,7 @@
 "oxid_settings.choose_a_custom_font_in" = "WinRust Ayarları'ndan (Kişiselleştirme → Görünüm) özel bir yazı tipi seçin."
 "oxid_settings.selected_in_winrust_settings" = "WinRust Ayarları'nda seçildi"
 "oxid_settings.inter_is_the_open_font" = "Inter, Mac'in kendi yazı tipine en yakın açık kaynaklı yazı tipidir."
+"oxid_settings.dock_size" = "Dock boyutu"
+"oxid_settings.icon_size" = "Simge boyutu"
+"oxid_settings.the_clock_and_the_status" = "Saat ve durum simgeleri dock boyutunu takip eder. Simgeler üstte ve altta biraz boşluk bırakır, bu yüzden küçük bir dock daha küçük simge taşır."
+"oxid_settings.roundness" = "Yuvarlaklık"
