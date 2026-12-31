@@ -245,7 +245,7 @@ pub(super) fn tick(h: HWND) {
             WAIT.set(WAIT.get() + 1);
             if WAIT.get() > 20 {
                 WAIT.set(0);
-                info(h, &tr!("wintools.id_this_file_cannot_be_played_missing_codec"));
+                info(h, tr!("wintools.id_this_file_cannot_be_played_missing_codec"));
             }
         }
     } else if st == MFP_MEDIAPLAYER_STATE_STOPPED && PLAYED.take() {
