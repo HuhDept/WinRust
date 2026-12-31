@@ -247,7 +247,7 @@ pub(crate) const OPTS: [(Opt, &str); 129] = [
     (Opt::CalJump, "topbar-cal-jump.txt"), (Opt::WheelBright, "topbar-wheel-brightness.txt"), // 1: calendar months jump; 1: wheel on left/top half adjusts brightness (#3271)
     (Opt::NotifySide, "topbar-notify-side.txt"), // notification position (standard & floating): 0 right (default), 1 left
     (Opt::NoBatteryPct, "topbar-no-battery-pct.txt"), // 1: hide the PC battery percentage text beside the icon
-    (Opt::WinSnap, "topbar-win-snap.txt"), // 1: register bars directly with Explorer as appbars and suspend topbar's own drag snapping (#3875)
+    (Opt::WinSnap, "topbar-win-snap.txt"), // 1: suspend topbar's own drag snapping (direct Explorer AppBar reservation is always on, #5052)
     (Opt::VramWidget, "topbar-widget-vram.txt"), // (#3858)
     (Opt::NoAlwaysOnTopBorder, "topbar-no-aot-border.txt"), // 1: no accent border on always-on-top windows (#3943)
     (Opt::OpaqueMaximized, "topbar-opaque-maximized.txt"), // 1: bar turns 100% opaque while a window is maximized on its monitor (#4153)
