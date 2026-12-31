@@ -278,3 +278,6 @@
 "common_lib.widget_umm_al_qura_18_5_isha_90_min" = "Umm al-Qura (18,5°, Isha +90 min)"
 "common_lib.widget_egyptian_19_5_17_5" = "Egito (19,5°/17,5°)"
 "common_lib.widget_karachi_18_18_hanafi_asr" = "Karachi (18°/18°, Asr hanafita)"
+"common_lib.the_mft_record_size_is_zero" = "o tamanho do registro MFT é zero"
+"common_lib.the_mft_valid_data_length_is_zero" = "o comprimento de dados válidos da MFT é zero"
+"common_lib.local_mod" = "Mod local"
