@@ -179,6 +179,13 @@ pub fn delete_if_present(name: &str) -> Result<(), String> {
     }
 }
 
+/// Returns whether a registered task is currently enabled.
+pub fn is_enabled(name: &str) -> Result<bool, String> {
+    unsafe { root()?.GetTask(&BSTR::from(name)).and_then(|t| t.Enabled()) }
+        .map(|v| v == VARIANT_TRUE)
+        .map_err(|e| format!("task {name}: {e}"))
+}
+
 /// Enables or disables a task without changing its definition.
 pub fn set_enabled(name: &str, on: bool) -> Result<(), String> {
     match unsafe { root()?.GetTask(&BSTR::from(name)) } {

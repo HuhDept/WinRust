@@ -3,6 +3,8 @@ use std::path::Path;
 
 #[path = "upgrade_state.rs"]
 pub(crate) mod upgrade_state;
+#[path = "fallback_state.rs"]
+pub(crate) mod fallback_state;
 
 /// How the installer configured `rs-shell.exe` to start at logon.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

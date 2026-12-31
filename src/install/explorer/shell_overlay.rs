@@ -61,6 +61,11 @@ pub(crate) fn rx_disable_shell_overlay() -> Result<(), String> {
     let _ = fs::remove_file(rx_dir().join("rs-shell.exe"));
     let _ = fs::remove_file(rx_lnk());
     let shell_gone = !rx_dir().join("rs-shell.exe").is_file();
+    if errs.is_empty() && shell_gone {
+        soft("upgrade backup", remove_upgrade_backup(&rx_dir()));
+        let _ = remove_dword(RX_UPGRADE_PENDING);
+        let _ = remove_dword(RX_SETUP_PENDING);
+    }
     if let Ok(j) = &j {
         j.finish_if(errs.is_empty() && shell_gone);
     }

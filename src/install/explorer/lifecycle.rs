@@ -12,7 +12,9 @@ pub(crate) fn rx_install() -> Result<(), String> {
     // An older installation may already have applied the tweaks without saving the originals.
     let has_snapshot = AUTO_RESTART_SHELL.load(trim_read)?.is_some();
     let setup_pending = trim_read(RX_SETUP_PENDING)? == Some(1);
-    let upgrade_pending_state = PendingState::from_dword(trim_read(RX_UPGRADE_PENDING)?);
+    let retired_file_exists = upgrade_backup_dir(&rx_dir()).join(UPGRADE_RETIRED_FILE).is_file();
+    let upgrade_pending_state = PendingState::from_dword(trim_read(RX_UPGRADE_PENDING)?)
+        .with_retired_marker(retired_file_exists);
     let upgrade_pending = replace_shell && upgrade_pending_state == PendingState::Active;
     let first_shell_setup = replace_shell && (setup_pending || (!upgrade_pending && !rx_dir().join("rs-shell.exe").is_file() && !has_snapshot));
     let kind = if first_shell_setup { InstallKind::Fresh } else { InstallKind::Upgrade };
@@ -104,13 +106,46 @@ pub(crate) fn rx_install() -> Result<(), String> {
     match r {
         Ok(None) => Ok(()),
         Ok(Some(StartupOutcome::Running)) => {
-            if let Some(prior) = prior { soft("upgrade backup", prior.clear_retry_state()); }
-            Ok(())
+            let prior = prior.expect("prior captured when replace_shell is true");
+            match prior.clear_retry_state() {
+                Ok(RetryCleanup::Cleared) => match resume_topbar_after_recovery(sid) {
+                    Ok(()) => Ok(()),
+                    Err(e) => {
+                        RX_SELF_HANDLED.store(true, Relaxed);
+                        let fb = fallback_after_topbar_resume_failure(sid, first_shell_setup, auto_restart_written, service_trimmed, has_snapshot);
+                        let tail = match fb {
+                            Ok(()) => tr!("installer.shell_config_restored").to_string(),
+                            Err(re) => trf!("installer.shell_config_restore_failed", error = re),
+                        };
+                        Err(format!("topbar resume: {e} {tail}"))
+                    }
+                },
+                Ok(RetryCleanup::RetiredPendingSweep(e)) => {
+                    soft("upgrade backup", Err(e));
+                    match resume_topbar_after_recovery(sid) {
+                        Ok(()) => Ok(()),
+                        Err(re) => {
+                            RX_SELF_HANDLED.store(true, Relaxed);
+                            let fb = fallback_after_topbar_resume_failure(sid, first_shell_setup, auto_restart_written, service_trimmed, has_snapshot);
+                            let tail = match fb {
+                                Ok(()) => tr!("installer.shell_config_restored").to_string(),
+                                Err(fe) => trf!("installer.shell_config_restore_failed", error = fe),
+                            };
+                            Err(format!("topbar resume: {re} {tail}"))
+                        }
+                    }
+                }
+                Err(e) => {
+                    // Backup could not be durably retired: do not return clean success or trigger outer uninstall of confirmed v2.
+                    RX_SELF_HANDLED.store(true, Relaxed);
+                    Err(trf!("installer.upgrade_backup_retire_failed", error = e))
+                }
+            }
         }
         Ok(Some(StartupOutcome::DelayedPending)) => {
             // Preserve pending markers, files, and upgrade backups; prevent outer install_plugin() from uninstalling.
             RX_SELF_HANDLED.store(true, Relaxed);
-            ensure_explorer_fallback();
+            ensure_explorer_fallback(sid, true);
             Err(if kind == InstallKind::Upgrade {
                 tr!("installer.upgrade_start_delayed_pending").into()
             } else {
@@ -128,9 +163,22 @@ pub(crate) fn rx_install() -> Result<(), String> {
             );
             finalize_recovery(
                 &rb,
-                || soft("upgrade backup", prior.clear_retry_state()),
-                ensure_explorer_fallback,
+                || match prior.clear_retry_state() {
+                    Ok(RetryCleanup::Cleared) => {}
+                    Ok(RetryCleanup::RetiredPendingSweep(e)) | Err(e) => soft("upgrade backup", Err(e)),
+                },
+                || ensure_explorer_fallback(sid, true),
             );
+            if matches!(rb, Ok(RecoveryOutcome::PreviousShellRestored))
+                && let Err(e) = resume_topbar_after_recovery(sid)
+            {
+                let fb = fallback_after_topbar_resume_failure(sid, first_shell_setup, auto_restart_written, service_trimmed, has_snapshot);
+                let tail = match fb {
+                    Ok(()) => tr!("installer.shell_config_restored").to_string(),
+                    Err(fe) => trf!("installer.shell_config_restore_failed", error = fe),
+                };
+                return Err(format!("{err} topbar resume: {e} {tail}"));
+            }
             match rb {
                 Ok(RecoveryOutcome::PreviousShellRestored) => Err(format!("{err} {}", tr!("installer.upgrade_previous_shell_restored"))),
                 Ok(RecoveryOutcome::PreviousShellDelayed) => Err(format!("{err} {}", tr!("installer.upgrade_previous_shell_delayed"))),
@@ -141,7 +189,10 @@ pub(crate) fn rx_install() -> Result<(), String> {
         }
         Err(err) => {
             if let Some(prior) = prior && should_cleanup_on_unrecovered_error(prior.is_reused()) {
-                soft("upgrade backup", prior.clear_retry_state());
+                match prior.clear_retry_state() {
+                    Ok(RetryCleanup::Cleared) => {}
+                    Ok(RetryCleanup::RetiredPendingSweep(e)) | Err(e) => soft("upgrade backup", Err(e)),
+                }
             }
             Err(err)
         }
@@ -297,7 +348,9 @@ pub(crate) fn rx_uninstall() -> Result<(), String> {
     }
     let _ = fs::remove_file(start_lnk("Rust Explorer"));
     super::super::owned::remove(&rx_dir(), &tool_files("rust-explorer")?)?;
-    remove_upgrade_backup(&rx_dir())?;
+    if shell_replaced {
+        remove_upgrade_backup(&rx_dir())?;
+    }
     let remove_snapshot = reg_del_tree(RX_STATE);
     if has_snapshot || saved_sid.is_some() {
         remove_snapshot?;

@@ -173,19 +173,25 @@ impl PriorShell {
         confirm_overlay_started(sid, &sh, mode, true, dispatched, 15)
     }
 
-    /// Retires the persisted upgrade backup safely: marks `RX_UPGRADE_PENDING = 2` before deleting files,
-    /// and clears `RX_UPGRADE_PENDING` only after `remove_upgrade_backup()` succeeds.
-    pub(super) fn clear_retry_state(&self) -> Result<(), String> {
+    /// Retires the persisted upgrade backup safely via BOTH `RX_UPGRADE_PENDING = 2` and `upgrade-prev\retired`.
+    /// Returns `Err` only if neither retirement marker could be persisted (so callers never report clean success
+    /// while leaving an active stale backup behind).
+    pub(super) fn clear_retry_state(&self) -> Result<RetryCleanup, String> {
         let rx = rx_dir();
-        let has_backup = upgrade_backup_dir(&rx).exists();
+        let bdir = upgrade_backup_dir(&rx);
+        let has_backup = bdir.exists();
+        let retired_file = bdir.join(UPGRADE_RETIRED_FILE);
+        let retired_file_exists = retired_file.is_file();
         let pending = PendingState::from_dword(trim_read(RX_UPGRADE_PENDING)?);
         clear_retry_state_with(
             has_backup,
             pending,
+            retired_file_exists,
             || {
                 reg_create_key(RX_STATE)?;
                 trim_write(RX_UPGRADE_PENDING, UPGRADE_PENDING_RETIRED)
             },
+            || fs::write(&retired_file, b"1").map_err(|e| format!("{}: {e}", retired_file.display())),
             || remove_upgrade_backup(&rx),
             || remove_dword(RX_UPGRADE_PENDING),
         )

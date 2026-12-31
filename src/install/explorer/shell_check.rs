@@ -94,11 +94,39 @@ pub(super) fn confirm_overlay_started(
     Ok(outcome)
 }
 
-pub(super) fn ensure_explorer_fallback() {
-    winrust_common::settings::ensure_explorer_shell();
-    if !winrust_common::settings::explorer_ready() {
-        log("rust-explorer: Windows Explorer fallback was not confirmed ready after recovery");
+pub(super) fn ensure_explorer_fallback(sid: &str, restore_auto_restart: bool) {
+    pause_topbar_and_restore_explorer(sid, restore_auto_restart);
+}
+
+/// Falls back cleanly to native Windows Explorer when `topbar` fails to resume after `rs-shell` started.
+/// On upgrades, preserves `rx_dir` files and the `AutoRestartShell` snapshot so future retries keep working.
+pub(super) fn fallback_after_topbar_resume_failure(
+    sid: &str,
+    first_setup: bool,
+    auto_restart_written: bool,
+    service_trimmed: bool,
+    has_snapshot: bool,
+) -> Result<(), String> {
+    if first_setup {
+        return rollback_fresh(sid, first_setup, auto_restart_written, service_trimmed, has_snapshot);
     }
+    let mut errs = Vec::new();
+    let push = |errs: &mut Vec<String>, r: Result<(), String>| {
+        if let Err(e) = r {
+            errs.push(e);
+        }
+    };
+    push(&mut errs, crate::task::stop_if_present("rs-overlay"));
+    push(&mut errs, crate::task::delete_if_present("rs-overlay"));
+    push(&mut errs, reg_del_val(&i18n::reg::for_user(RUN_KEY, sid), "rs-overlay"));
+    push(&mut errs, rx_journal().and_then(|j| j.give_back()));
+    push(&mut errs, clear_user_our_winlogon_shell(sid));
+    push(&mut errs, restore_folder_bindings(sid));
+    for n in ["rs-shell.exe", "rust-explorer.exe"] {
+        push(&mut errs, kill_and_confirm(&rx_dir().join(n)));
+    }
+    ensure_explorer_fallback(sid, true);
+    join_errors(errs)
 }
 
 pub(super) fn remove_file_if_present(path: &Path) -> Result<(), String> {
@@ -168,7 +196,8 @@ pub(super) fn rollback_fresh(
     for n in ["rs-shell.exe", "rust-explorer.exe"] {
         push(&mut errs, kill_and_confirm(&rx_dir().join(n)));
     }
-    winrust_common::settings::ensure_explorer_shell();
+    // On upgrade fallback to Explorer, restore AutoRestartShell while keeping the backup snapshot for future update/uninstall.
+    ensure_explorer_fallback(sid, !first_setup);
     if !errs.is_empty() {
         return join_errors(errs);
     }

@@ -4,6 +4,7 @@ use super::{InstallKind, LaunchMode, StartupOutcome};
 
 pub(crate) const UPGRADE_BACKUP_DIR: &str = "upgrade-prev";
 pub(crate) const UPGRADE_STATE_FILE: &str = "state.txt";
+pub(crate) const UPGRADE_RETIRED_FILE: &str = "retired";
 pub(crate) const UPGRADE_PENDING_ACTIVE: u32 = 1;
 pub(crate) const UPGRADE_PENDING_RETIRED: u32 = 2;
 
@@ -22,6 +23,18 @@ impl PendingState {
             _ => Self::None,
         }
     }
+
+    /// Treats a backup as retired when either `RX_UPGRADE_PENDING == 2` or the on-disk `retired` marker exists.
+    pub(crate) fn with_retired_marker(self, retired_file_exists: bool) -> Self {
+        if retired_file_exists { Self::Retired } else { self }
+    }
+}
+
+/// Outcome of retiring/removing persisted upgrade retry state after a confirmed install or recovery.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum RetryCleanup {
+    Cleared,
+    RetiredPendingSweep(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -78,28 +91,66 @@ pub(crate) fn backup_action(
 }
 
 /// Retires upgrade retry state safely:
-/// 1. When backup files exist, marks `RX_UPGRADE_PENDING = 2` (retired) BEFORE attempting deletion.
-/// 2. Removes `upgrade-prev`. If deletion fails, returns `Err` and leaves `RX_UPGRADE_PENDING = 2`
-///    so future upgrades purge the stale backup instead of reusing it or being blocked.
+/// 1. When backup files exist and are not yet retired, marks BOTH `RX_UPGRADE_PENDING = 2` and `upgrade-prev\retired`.
+///    If neither durable marker can be written, returns `Err` so callers never report clean success with an active stale backup.
+/// 2. Removes `upgrade-prev`. If deletion fails after retirement succeeded, returns `Ok(RetiredPendingSweep(err))`
+///    leaving the retired marker(s) intact so the next upgrade purges the stale backup instead of reusing it.
 /// 3. Deletes `RX_UPGRADE_PENDING` ONLY after `remove_backup()` succeeds.
 pub(crate) fn clear_retry_state_with(
     has_backup: bool,
     pending: PendingState,
-    mark_retired: impl FnOnce() -> Result<(), String>,
+    retired_file_exists: bool,
+    mark_retired_reg: impl FnOnce() -> Result<(), String>,
+    mark_retired_file: impl FnOnce() -> Result<(), String>,
     remove_backup: impl FnOnce() -> Result<(), String>,
     clear_pending: impl FnOnce() -> Result<(), String>,
-) -> Result<(), String> {
-    if !has_backup && pending == PendingState::None {
-        return Ok(());
+) -> Result<RetryCleanup, String> {
+    let eff = pending.with_retired_marker(retired_file_exists);
+    if !has_backup && eff == PendingState::None {
+        return Ok(RetryCleanup::Cleared);
     }
-    if has_backup && pending != PendingState::Retired {
-        mark_retired()?;
+    let mut retire_errs = Vec::new();
+    let mut is_retired = eff == PendingState::Retired;
+    if has_backup {
+        let reg_ok = if pending == PendingState::Retired {
+            true
+        } else {
+            match mark_retired_reg() {
+                Ok(()) => true,
+                Err(e) => { retire_errs.push(e); false }
+            }
+        };
+        let file_ok = if retired_file_exists {
+            true
+        } else {
+            match mark_retired_file() {
+                Ok(()) => true,
+                Err(e) => { retire_errs.push(e); false }
+            }
+        };
+        is_retired |= reg_ok || file_ok;
+        if !is_retired {
+            return Err(retire_errs.join("; "));
+        }
+        // Keep the on-disk `retired` marker intact if the registry flag could not be updated,
+        // so deleting `upgrade-prev` cannot leave a bare `UpgradePending=1` behind.
+        if !reg_ok {
+            return Ok(RetryCleanup::RetiredPendingSweep(retire_errs.join("; ")));
+        }
     }
-    remove_backup()?;
-    if pending != PendingState::None || has_backup {
-        clear_pending()?;
+    if let Err(e) = remove_backup() {
+        retire_errs.push(e);
+        return Ok(RetryCleanup::RetiredPendingSweep(retire_errs.join("; ")));
     }
-    Ok(())
+    if let Err(e) = clear_pending() {
+        retire_errs.push(e);
+        return Ok(RetryCleanup::RetiredPendingSweep(retire_errs.join("; ")));
+    }
+    if retire_errs.is_empty() {
+        Ok(RetryCleanup::Cleared)
+    } else {
+        Ok(RetryCleanup::RetiredPendingSweep(retire_errs.join("; ")))
+    }
 }
 
 /// Only confirmed startup clears pending markers and retained upgrade backups.
@@ -361,6 +412,7 @@ pub(crate) fn load_upgrade_backup(rx_dir: &Path, expected_sid: &str) -> Result<(
 }
 
 /// Removes persisted upgrade backup files and the `upgrade-prev` directory, propagating non-`NotFound` errors.
+/// Keeps `retired` on disk until every backup file is removed so a partial sweep stays visibly retired.
 pub(crate) fn remove_upgrade_backup(rx_dir: &Path) -> Result<(), String> {
     let dir = upgrade_backup_dir(rx_dir);
     let mut errs = Vec::new();
@@ -370,10 +422,18 @@ pub(crate) fn remove_upgrade_backup(rx_dir: &Path) -> Result<(), String> {
             errs.push(format!("{}: {e}", p.display()));
         }
     }
-    if let Err(e) = fs::remove_dir(&dir)
-        && !matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::DirectoryNotEmpty)
-    {
-        errs.push(format!("{}: {e}", dir.display()));
+    if errs.is_empty() {
+        let retired = dir.join(UPGRADE_RETIRED_FILE);
+        if let Err(e) = fs::remove_file(&retired) && e.kind() != std::io::ErrorKind::NotFound {
+            errs.push(format!("{}: {e}", retired.display()));
+        }
+    }
+    if errs.is_empty() {
+        if let Err(e) = fs::remove_dir(&dir)
+            && !matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::DirectoryNotEmpty)
+        {
+            errs.push(format!("{}: {e}", dir.display()));
+        }
     }
     if errs.is_empty() { Ok(()) } else { Err(errs.join("; ")) }
 }
@@ -431,52 +491,74 @@ mod tests {
     fn partial_cleanup_failure_marks_retired_keeps_flag_and_allows_subsequent_upgrade() {
         use std::cell::{Cell, RefCell};
         // Case 1: Nothing on disk or in registry -> no-op.
-        clear_retry_state_with(false, PendingState::None, || panic!("no mark"), || panic!("no rm"), || panic!("no clear")).unwrap();
+        let r = clear_retry_state_with(
+            false, PendingState::None, false,
+            || panic!("no mark reg"), || panic!("no mark file"), || panic!("no rm"), || panic!("no clear"),
+        );
+        assert_eq!(r, Ok(RetryCleanup::Cleared));
 
-        // Case 2: mark_retired() fails -> neither remove_backup nor clear_pending runs.
-        let err = clear_retry_state_with(
-            true,
-            PendingState::Active,
+        // Case 2: BOTH registry and file retirement fail -> Err returned, delete/clear skipped.
+        let r = clear_retry_state_with(
+            true, PendingState::Active, false,
             || Err("registry denied".into()),
+            || Err("dir denied".into()),
             || panic!("must not remove before retiring"),
             || panic!("must not clear before retiring"),
         );
-        assert_eq!(err, Err("registry denied".into()));
+        assert_eq!(r, Err("registry denied; dir denied".into()));
 
-        // Case 3: remove_upgrade_backup() fails -> marks Retired BEFORE delete, NEVER clears RX_UPGRADE_PENDING.
+        // Case 3: Registry retirement fails on v2, on-disk retired marker succeeds -> skips delete so `retired`
+        // cannot be removed while RX_UPGRADE_PENDING remains Active, returns RetiredPendingSweep,
+        // and subsequent v3 sees effective Retired state (never reuses stale v1 backup).
         let pending = Cell::new(PendingState::Active);
+        let retired_file = Cell::new(false);
+        let r = clear_retry_state_with(
+            true, pending.get(), retired_file.get(),
+            || Err("HKLM write denied".into()),
+            || { retired_file.set(true); Ok(()) },
+            || panic!("must keep retired marker intact while registry flag is still Active"),
+            || panic!("must not clear pending before backup deletion"),
+        );
+        assert_eq!(r, Ok(RetryCleanup::RetiredPendingSweep("HKLM write denied".into())));
+        assert_eq!(pending.get(), PendingState::Active);
+        assert!(retired_file.get());
+        let eff_v3 = pending.get().with_retired_marker(retired_file.get());
+        assert_eq!(eff_v3, PendingState::Retired);
+        assert_eq!(backup_action(InstallKind::Upgrade, eff_v3, true, true), BackupAction::PurgeStaleThenCapture);
+
+        // Case 4: Registry retirement succeeds, remove_upgrade_backup() fails -> marks Retired BEFORE delete, keeps flag.
+        let pending = Cell::new(PendingState::Active);
+        let retired_file = Cell::new(false);
         let steps = RefCell::new(Vec::new());
-        let err = clear_retry_state_with(
-            true,
-            pending.get(),
-            || { steps.borrow_mut().push("mark_retired"); pending.set(PendingState::Retired); Ok(()) },
+        let r = clear_retry_state_with(
+            true, pending.get(), retired_file.get(),
+            || { steps.borrow_mut().push("mark_reg"); pending.set(PendingState::Retired); Ok(()) },
+            || { steps.borrow_mut().push("mark_file"); retired_file.set(true); Ok(()) },
             || { steps.borrow_mut().push("remove_backup"); Err("rs-shell.exe locked".into()) },
             || { steps.borrow_mut().push("clear_pending"); pending.set(PendingState::None); Ok(()) },
         );
-        assert_eq!(err, Err("rs-shell.exe locked".into()));
-        assert_eq!(*steps.borrow(), vec!["mark_retired", "remove_backup"]);
-        assert_eq!(pending.get(), PendingState::Retired, "pending flag must remain Retired when backup delete fails");
+        assert_eq!(r, Ok(RetryCleanup::RetiredPendingSweep("rs-shell.exe locked".into())));
+        assert_eq!(*steps.borrow(), vec!["mark_reg", "mark_file", "remove_backup"]);
+        assert_eq!(pending.get(), PendingState::Retired);
 
-        // Next upgrade sees Retired (even with stale state.txt OR missing state.txt + leftover exe) -> PurgeStaleThenCapture.
-        assert_eq!(backup_action(InstallKind::Upgrade, pending.get(), true, true), BackupAction::PurgeStaleThenCapture);
-        assert_eq!(backup_action(InstallKind::Upgrade, pending.get(), false, true), BackupAction::PurgeStaleThenCapture);
-
-        // Case 4: Subsequent cleanup after lock releases clears backup FIRST, then removes RX_UPGRADE_PENDING.
+        // Case 5: Subsequent cleanup after lock releases clears backup FIRST, then removes RX_UPGRADE_PENDING.
         steps.borrow_mut().clear();
-        clear_retry_state_with(
-            true,
-            pending.get(),
-            || { steps.borrow_mut().push("mark_retired"); Ok(()) },
-            || { steps.borrow_mut().push("remove_backup"); Ok(()) },
+        let r = clear_retry_state_with(
+            true, pending.get(), retired_file.get(),
+            || { steps.borrow_mut().push("mark_reg"); Ok(()) },
+            || { steps.borrow_mut().push("mark_file"); Ok(()) },
+            || { steps.borrow_mut().push("remove_backup"); retired_file.set(false); Ok(()) },
             || { steps.borrow_mut().push("clear_pending"); pending.set(PendingState::None); Ok(()) },
-        ).unwrap();
+        );
+        assert_eq!(r, Ok(RetryCleanup::Cleared));
         assert_eq!(*steps.borrow(), vec!["remove_backup", "clear_pending"]);
         assert_eq!(pending.get(), PendingState::None);
 
-        // Case 5: Even if backup dir was already gone while Retired flag lingered, next upgrade purges flag cleanly.
+        // Case 6: Lingering Retired flag without directory clears cleanly on next upgrade.
         assert_eq!(backup_action(InstallKind::Upgrade, PendingState::Retired, false, false), BackupAction::PurgeStaleThenCapture);
         let mut cleared = false;
-        clear_retry_state_with(false, PendingState::Retired, || panic!("no mark"), || Ok(()), || { cleared = true; Ok(()) }).unwrap();
+        let r = clear_retry_state_with(false, PendingState::Retired, false, || panic!("no mark"), || panic!("no file"), || Ok(()), || { cleared = true; Ok(()) });
+        assert_eq!(r, Ok(RetryCleanup::Cleared));
         assert!(cleared);
     }
 
@@ -487,16 +569,29 @@ mod tests {
         fs::write(rx.join("rust-explorer.exe"), b"v1-explorer").unwrap();
         fs::write(rx.join("rs-shell.exe"), b"v1-shell").unwrap();
         save_upgrade_backup(&rx, &sample_state(sid)).unwrap();
-        // v2 is now installed and confirmed; stale v1 backup lingered under PendingState::Retired.
+        // v2 installed & confirmed; registry mark_retired failed (PendingState::Active) while on-disk retired marker succeeded.
+        let bdir = upgrade_backup_dir(&rx);
+        fs::write(bdir.join(UPGRADE_RETIRED_FILE), b"1").unwrap();
         fs::write(rx.join("rust-explorer.exe"), b"v2-explorer").unwrap();
         fs::write(rx.join("rs-shell.exe"), b"v2-shell").unwrap();
 
-        let bdir = upgrade_backup_dir(&rx);
+        // Subsequent v3 upgrade MUST NOT reuse stale v1 backup.
+        let eff = PendingState::Active.with_retired_marker(bdir.join(UPGRADE_RETIRED_FILE).is_file());
         assert_eq!(
-            backup_action(InstallKind::Upgrade, PendingState::Retired, bdir.join(UPGRADE_STATE_FILE).is_file(), true),
+            backup_action(InstallKind::Upgrade, eff, bdir.join(UPGRADE_STATE_FILE).is_file(), true),
             BackupAction::PurgeStaleThenCapture
         );
+        // A partial sweep (e.g. locked rs-shell.exe) must keep `retired` on disk until removal finishes.
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let locked = fs::OpenOptions::new().read(true).share_mode(3).open(bdir.join("rs-shell.exe")).unwrap();
+            assert!(remove_upgrade_backup(&rx).is_err());
+            assert!(bdir.join(UPGRADE_RETIRED_FILE).is_file(), "retired marker must survive partial removal");
+            drop(locked);
+        }
         remove_upgrade_backup(&rx).unwrap();
+        assert!(!bdir.join(UPGRADE_RETIRED_FILE).exists());
         save_upgrade_backup(&rx, &sample_state(sid)).unwrap();
         assert_eq!(fs::read(bdir.join("rust-explorer.exe")).unwrap(), b"v2-explorer");
         assert_eq!(fs::read(bdir.join("rs-shell.exe")).unwrap(), b"v2-shell");

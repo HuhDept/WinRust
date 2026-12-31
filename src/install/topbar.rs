@@ -202,6 +202,7 @@ pub(crate) fn bar_install() -> Result<(), String> {
             reg_add_str(RUN_KEY, "topbar", &format!("\"{}\"", dst.display()))?;
             let _ = winrust_common::launch::program(&dst.to_string_lossy()); // normal user token, like rs-launcher
         }
+        clear_topbar_pause_state();
         lyrics_install(d);
         if feeds_hidden()
             && let Ok(j) = topbar_journal() {
@@ -294,6 +295,9 @@ pub(crate) fn bar_uninstall() -> Result<(), String> {
     let r = r.and_then(|()| tool_remove("topbar")); // a failed restore keeps the exe, so the uninstall can be repeated
     if let Some(ref j) = journal {
         j.finish_if(feeds_restored && r.is_ok() && !bar_dir().join("topbar.exe").is_file());
+    }
+    if r.is_ok() {
+        clear_topbar_pause_state();
     }
     cleaner_release(tm_dir().join("rtaskmgr-win32.exe").is_file());
     r

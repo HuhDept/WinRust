@@ -55,15 +55,23 @@ mod shell_check;
 mod shell_opt_in;
 mod shell_overlay;
 mod shell_verify;
+mod topbar_pause;
 mod upgrade_backup;
 
 pub(crate) use folder_bindings::rx_folders_bak;
 pub(crate) use lifecycle::{rx_install, rx_uninstall};
 pub(crate) use shell_overlay::{rx_disable_shell_overlay, rx_folder_only_warn, rx_shell_replaced, rx_will_replace_shell};
+pub(crate) use topbar_pause::clear_topbar_pause_state;
+use topbar_pause::{pause_topbar_and_restore_explorer, resume_topbar_after_recovery};
+use shell_verify::fallback_state::{
+    FallbackReadiness, TopbarResumePlan, matches_topbar_process, merged_shell_mask,
+    should_pause_topbar, should_restore_ifeo_bit, should_save_run_backup, topbar_resume_plan,
+    wait_for_topbar_healthy,
+};
 use shell_check::{
-    confirm_overlay_started, dispatch_overlay, ensure_explorer_fallback, kill_and_confirm,
-    restore_folders, rollback_fresh, shell_issue_msg, verify_active_exe,
-    verify_active_shell, verify_overlay_task,
+    confirm_overlay_started, dispatch_overlay, ensure_explorer_fallback,
+    fallback_after_topbar_resume_failure, kill_and_confirm, restore_folders, rollback_fresh,
+    shell_issue_msg, verify_active_exe, verify_active_shell, verify_overlay_task,
 };
 use folder_bindings::{any_our_winlogon_shell, clear_all_our_winlogon_shells, clear_remaining_our_bindings, clear_user_our_winlogon_shell, clear_user_switches, ensure_user_hive_loaded, export_folder_binding, export_sids, folder_verb_exists, our_folder_binding, our_winlogon_shell, restore_folder_bindings};
 use service_trim::{
@@ -83,10 +91,11 @@ use shell_verify::{
 };
 use upgrade_backup::PriorShell;
 use shell_verify::upgrade_state::{
-    BackupAction, PendingState, PersistedUpgrade, UPGRADE_PENDING_ACTIVE, UPGRADE_PENDING_RETIRED,
-    UPGRADE_STATE_FILE, backup_action, clear_retry_state_with, complete_partial_backup,
-    load_upgrade_backup, remove_upgrade_backup, save_upgrade_backup,
-    should_cleanup_after_install, should_cleanup_on_unrecovered_error, upgrade_backup_dir,
+    BackupAction, PendingState, PersistedUpgrade, RetryCleanup, UPGRADE_PENDING_ACTIVE,
+    UPGRADE_PENDING_RETIRED, UPGRADE_RETIRED_FILE, UPGRADE_STATE_FILE, backup_action,
+    clear_retry_state_with, complete_partial_backup, load_upgrade_backup, remove_upgrade_backup,
+    save_upgrade_backup, should_cleanup_after_install, should_cleanup_on_unrecovered_error,
+    upgrade_backup_dir,
 };
 
 pub(crate) fn rx_journal() -> Result<Journal, String> {
