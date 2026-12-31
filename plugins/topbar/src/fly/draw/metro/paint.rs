@@ -64,7 +64,7 @@ pub(crate) unsafe fn paint_start_metro(
     draw_header_btn(dc, hdr.search_btn, "\u{E721}", over == Some(Act::MetroSearch), search_on, &mp, f_glyph);
     draw_header_btn(dc, hdr.power_btn, "\u{E7E8}", over == Some(Act::PowerMenu), POWER_MENU.get(), &mp, f_glyph);
     if w > 800 {
-        let user = crate::mac::user_name();
+        let user = i18n::account::display_name().to_string();
         if !user.is_empty() {
             SelectObject(dc, f_txt);
             let ur = LRect::new((hdr.search_btn.left - 220).max(hdr.title.left + 160), hdr.search_btn.top, hdr.search_btn.left - 14, hdr.search_btn.bottom);
