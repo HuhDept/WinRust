@@ -143,6 +143,7 @@ pub(crate) enum Op {
     LivePause,
     DeskColor, // a solid color as the desktop background
     WallpaperLink, // the picture behind the link on the clipboard
+    ThemeWallpaper(crate::wall::theme::Action),
     FwDomain, FwPrivate, FwPublic, SmartScreen, Pua,
     EdgeSmartScreen, EdgePua, Cfa, MemoryIntegrity,
 }

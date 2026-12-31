@@ -40,20 +40,7 @@ fn decode_backup(text: &str) -> Option<Option<u32>> {
     }
 }
 
-pub(crate) fn broadcast_theme_change() {
-    let change = crate::wide("ImmersiveColorSet");
-    unsafe {
-        SendMessageTimeoutW(
-            HWND_BROADCAST,
-            WM_SETTINGCHANGE,
-            0,
-            change.as_ptr() as isize,
-            SMTO_ABORTIFHUNG,
-            200,
-            null_mut(),
-        );
-    }
-}
+use winrust_common::style::windows_theme::broadcast as broadcast_theme_change;
 
 /// Sets one switch, saving the user's value first. False: Windows was not changed as asked.
 fn set_saved(key: &str, backup: &str, want: u32) -> bool {

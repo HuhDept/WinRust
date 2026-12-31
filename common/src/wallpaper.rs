@@ -3,6 +3,7 @@
 use std::{path::{Path, PathBuf}, ptr, time::SystemTime};
 
 mod screens;
+pub mod theme;
 pub use screens::{clear_screens, screens, set_everywhere, set_screen};
 
 fn wide(s: &str) -> Vec<u16> {
