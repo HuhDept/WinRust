@@ -945,3 +945,8 @@
 "topbar.ocr_recognizing" = "جارٍ التعرف على النص..."
 "topbar.ocr_copy_all" = "نسخ كل النص"
 "topbar.ocr_back" = "رجوع"
+"topbar.that_time_has_already_passed_pick_a_late" = "هذا الوقت قد مضى: اختر وقتاً لاحقاً"
+"topbar.e_g_15_30_call_mum_then_enter" = "مثال: 15:30 الاتصال بأمي، ثم Enter"
+"topbar.add" = "إضافة"
+"topbar.mod_store_2" = "متجر التعديلات"
+"topbar.features_from_the_community_checked_by_a" = "ميزات من المجتمع تمت مراجعتها من قبل مشرف"
