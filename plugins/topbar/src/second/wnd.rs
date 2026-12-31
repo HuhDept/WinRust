@@ -286,8 +286,8 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             sync();
         }
         m if m == CALLBACK && wp == ABN_POSCHANGED as usize => {
-            if placement::explorer_appbar::manages_hwnd(hwnd) && may_fix_drift() {
-                sync();
+            if placement::explorer_appbar::manages_hwnd(hwnd) && work_area_drifted() && may_fix_drift() {
+                repair_work_areas();
             }
         }
         _ => return DefWindowProcW(hwnd, msg, wp, lp),
