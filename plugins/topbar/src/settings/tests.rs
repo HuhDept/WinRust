@@ -337,3 +337,8 @@ fn wheel_brightness_option_has_stable_filename_and_settings_row() {
     let row = page.iter().find(|r| r.label == "Колесо на левой половине панели меняет яркость").expect("wheel brightness toggle");
     assert!(matches!(row.kind, Kind::Toggle(_)));
 }
+
+#[test]
+fn no_wheel_cycle_option_has_stable_filename() {
+    assert_eq!(crate::OPTS[Opt::NoWheelCycle as usize].1, "topbar-no-wheel-cycle.txt");
+}
