@@ -965,3 +965,8 @@
 "topbar.allow" = "Autoriser"
 "topbar.dynamic_island" = "Dynamic Island"
 "topbar.normal" = "Normal"
+"topbar.claude_code_status_and_permissions_in_th" = "Claude Code : statut et autorisations dans l'îlot"
+"topbar.adds_hooks_to_claude_code_s_settings_jso" = "ajoute des hooks au fichier settings.json de Claude Code et en conserve une copie ; sans l'îlot, les questions restent dans le terminal"
+"topbar.could_not_prepare_the_screenshot" = "Impossible de préparer la capture d'écran"
+"topbar.empty_answer_from_the_server" = "réponse vide du serveur"
+"topbar.uploading_the_screenshot" = "Envoi de la capture d'écran…"
