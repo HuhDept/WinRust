@@ -69,6 +69,8 @@ pub mod proxy;
 pub mod quiet;
 #[cfg(feature = "radios")]
 pub mod radios;
+#[cfg(feature = "radios")]
+pub mod wifi;
 pub mod reg;
 pub mod content;
 pub mod extract;
