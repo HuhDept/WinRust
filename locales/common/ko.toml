@@ -170,3 +170,8 @@
 "common_lib.shortcut_explorer_fullscreen" = "전체 화면"
 "common_lib.shortcut_explorer_toggle_hidden" = "숨김 파일"
 "common_lib.shortcut_explorer_toggle_view" = "목록 / 썸네일"
+"common_lib.shortcut_explorer_new_tab" = "새 탭"
+"common_lib.shortcut_explorer_close_tab" = "탭 닫기"
+"common_lib.shortcut_explorer_next_tab" = "다음 탭"
+"common_lib.shortcut_explorer_reopen_tab" = "닫은 탭 다시 열기"
+"common_lib.shortcut_explorer_new_window" = "새 창"
