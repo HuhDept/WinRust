@@ -73,10 +73,10 @@ pub(crate) fn click_row(x: i32, right: i32, dpi: i32, entry_idx: usize, is_first
                     .and_then(|s| s.iter().position(|e| !matches!(e, cm::Entry::Sep)).map(|o| entry_idx + 1 + o))
             };
             let ok = cm::shift(&mut entries, entry_idx, up);
-            if ok {
-                if let Some(new_idx) = neighbor {
-                    fx::FX.with_borrow_mut(|f| f.reorder_swap(entry_idx, new_idx, if up { -1.0 } else { 1.0 }));
-                }
+            if ok
+                && let Some(new_idx) = neighbor
+            {
+                fx::FX.with_borrow_mut(|f| f.reorder_swap(entry_idx, new_idx, if up { -1.0 } else { 1.0 }));
             }
             ok
         }
@@ -161,8 +161,10 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
         }
         1 => {
             let path = cm::config_path()?;
-            if !path.exists() {
-                if let Err(e) = cm::save(&cm::load()) { return Some(e.to_string()); }
+            if !path.exists()
+                && let Err(e) = cm::save(&cm::load())
+            {
+                return Some(e.to_string());
             }
             let notepad = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_default()).join(r"System32\notepad.exe");
             let _ = winrust_common::launch::executable_args(&notepad, &[&path.to_string_lossy()]);
@@ -178,8 +180,10 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
         id if id >= HIDDEN_ID_BASE => {
             let &item = cm::CATALOG.get((id - HIDDEN_ID_BASE) as usize)?;
             let mut entries = cm::load();
-            if cm::restore(&mut entries, item) {
-                if let Err(e) = cm::save(&entries) { return Some(e.to_string()); }
+            if cm::restore(&mut entries, item)
+                && let Err(e) = cm::save(&entries)
+            {
+                return Some(e.to_string());
             }
             None
         }
