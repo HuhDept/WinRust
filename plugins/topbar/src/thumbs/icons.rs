@@ -85,6 +85,12 @@ pub(super) unsafe fn shared_card_icon(key: ExeIcon, load: impl FnOnce() -> HICON
     Some(CardIcon { exe, own })
 }
 
+/// Exe key for `EXE_CARDS`: empty for generic hosts and cross-package hosted windows so the host's
+/// executable icon cannot replace the window's own icon when `CARD_ICON_READY` arrives (#5105).
+pub(super) fn card_icon_exe(exe: &str, host: bool, cross_pkg: bool) -> String {
+    if host || cross_pkg { String::new() } else { exe.to_string() }
+}
+
 pub(super) unsafe fn load_card_icon(host: HWND, w: HWND) -> CardIcon {
     // A window that names its own icon (the tools of wintools share one exe) keeps it, as the bar button does.
     // The key is no file path, so the icon worker is never asked for it.
@@ -100,17 +106,23 @@ pub(super) unsafe fn load_card_icon(host: HWND, w: HWND) -> CardIcon {
             if let Some(c) = shared_card_icon(key, || store_icon_at(w, &aumid, sc(48))) { return c; }
         }
     }
-    // Generic hosts represent many unrelated applications; preserve the window's icon.
-    let exe = if is_host(&exe) { String::new() } else { exe };
+    // the bar's icon and app id of this window are at hand; asking the window itself can wait 40 ms for a busy one
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(w, &mut pid);
+    let meta = META.with_borrow(|m| m.get(&(w as usize)).filter(|e| e.0 == pid).map(|e| (e.2.clone(), e.3)));
+    let host_exe = is_host(&exe);
+    let (aumid, bar) = match meta {
+        Some((id, ic)) => (id, ic),
+        None => (if host_exe { String::new() } else { win_aumid(w) }, null_mut()),
+    };
+    let cross_pkg = !host_exe && !aumid.is_empty() && different_package_family(&aumid, &proc_aumid(pid));
+    // Generic hosts and cross-package hosted windows represent unrelated applications; preserve the window's icon.
+    let exe = card_icon_exe(&exe, host_exe, cross_pkg);
     if !exe.is_empty() {
         let key = (exe.clone(), sc(48));
         if EXE_CARDS.with_borrow(|m| m.contains_key(&key)) { return CardIcon { exe, own: null_mut() }; }
         ask_exe_icon(host, key);
     }
-    // the bar's icon of this window is at hand; asking the window itself can wait 40 ms twice for a busy one
-    let mut pid = 0u32;
-    GetWindowThreadProcessId(w, &mut pid);
-    let bar = META.with_borrow(|m| m.get(&(w as usize)).filter(|e| e.0 == pid).map_or(null_mut(), |e| e.3));
     let icon = if bar.is_null() { icon_of(w) } else { bar };
     CardIcon { exe, own: if icon.is_null() { null_mut() } else { CopyIcon(icon) } }
 }

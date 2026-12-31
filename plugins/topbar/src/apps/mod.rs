@@ -56,7 +56,7 @@ pub(crate) fn cached_stem_exact(app: &str) -> Option<HICON> {
 use icons::msix_exe_icon;
 pub(crate) use icon_watch::watch_icons;
 pub(crate) use process::{end_app, end_app_later};
-pub(crate) use win_icon::{is_app_frame, win_icon, store_frame_aumid, store_icon_at, proc_aumid};
+pub(crate) use win_icon::{different_package_family, is_app_frame, win_icon, store_frame_aumid, store_icon_at, proc_aumid};
 pub(crate) use msix::{msix_family, fix_msix_pin, package_dir, pin_order_file, save_pin_order, pin_key, lnk_aumid, win_text_prop, icon_res, win_relaunch_icon, win_relaunch_name, relaunch_icon, win_aumid};
 pub(crate) use msix::{version_strings, exe_names};
 pub(crate) use msix_id::pick_app_id;
@@ -67,7 +67,10 @@ use icons::{is_apps_folder, family_app_id, with_app_ids, AppIds};
 #[cfg(test)]
 use process::{may_sweep_descendants};
 #[cfg(test)]
-use win_icon::{cached_aumid_icon, cached_icon_with, own_app_id, store_aumid};
+use win_icon::{
+    MissingAumidIconFallback, aumid_package_family, cached_aumid_icon, cached_icon_with,
+    missing_aumid_icon_fallback, own_app_icon, own_app_id, store_aumid,
+};
 
 #[cfg(test)]
 mod tests {
@@ -215,6 +218,296 @@ mod tests {
         assert!(may_sweep_descendants(r"c:\program files\google\chrome\application\chrome.exe", false));
         assert!(may_sweep_descendants(r"c:\windows\system32\notepad.exe", false));
         assert!(may_sweep_descendants(r"c:\users\dev\appdata\local\programs\microsoft vs code\code.exe", false));
+    }
+
+    #[test]
+    fn aumid_package_family_handles_msix_and_non_msix_ids() {
+        let name50 = format!("{}_8wekyb3d8bbwe!App", "a".repeat(50));
+        let name51 = format!("{}_8wekyb3d8bbwe!App", "a".repeat(51));
+        assert_eq!(aumid_package_family("Microsoft.YourPhone_8wekyb3d8bbwe!App"), Some("Microsoft.YourPhone_8wekyb3d8bbwe"));
+        assert_eq!(aumid_package_family("  5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App  "), Some("5319275A.WhatsAppDesktop_cv1g1gvanyjgm"));
+        assert_eq!(aumid_package_family("OpenAI.Codex_2p2nqsd0c76g0!Skydive"), Some("OpenAI.Codex_2p2nqsd0c76g0"));
+        assert_eq!(aumid_package_family("12345.My-App_8WEKYB3D8BBWE!HostedApp"), Some("12345.My-App_8WEKYB3D8BBWE"));
+        assert_eq!(aumid_package_family("App_8wekyb3d8bbwe!App"), Some("App_8wekyb3d8bbwe"));
+        assert_eq!(aumid_package_family(&name50), Some(&name50[..64]));
+
+        for invalid in [
+            "",
+            "   ",
+            "Microsoft.VisualStudioCode",
+            "chrome",
+            "chrome._crx_abcdef",
+            "MSEdge._crx_abcdef",
+            "electron.app.Notion",
+            "brave.profile2",
+            "Vendor.App_1!Sub",
+            "Vendor.Other_2!Main",
+            "Claude_pzs8!Claude",
+            "!HostedApp",
+            "Microsoft.YourPhone_8wekyb3d8bbwe!",
+            "Microsoft.YourPhone_8wekyb3d8bbwe!   ",
+            "Microsoft.YourPhone!App",
+            "Microsoft.YourPhone_!App",
+            "_8wekyb3d8bbwe!App",
+            "Ab_8wekyb3d8bbwe!App",
+            name51.as_str(),
+            "Foo..Bar_8wekyb3d8bbwe!App",
+            "App_1234567890abi!Sub",
+            "App_1234567890abl!Sub",
+            "App_1234567890abo!Sub",
+            "App_1234567890abu!Sub",
+            "App_8wekyb3d8bbw!Sub",
+            "App_8wekyb3d8bbwee!Sub",
+            "chrome._crx_abcdef!App",
+            "foo_bar_baz!App",
+            "Pkg_bad-hash12345!App",
+            "Pkg name_8wekyb3d8bbwe!App",
+            ".Pkg_8wekyb3d8bbwe!App",
+            "Pkg._8wekyb3d8bbwe!App",
+            "Pkg_8wekyb3d8bbwe!bad\\path",
+            "Pkg_8wekyb3d8bbwe!bad/path",
+            "Pkg_8wekyb3d8bbwe!bad\0app",
+            "Appé_8wekyb3d8bbwe!App",
+        ] {
+            assert_eq!(aumid_package_family(invalid), None, "should reject {invalid:?}");
+        }
+    }
+
+    #[test]
+    fn cross_package_family_fallback_is_scoped_cleanly() {
+        let host = "Microsoft.YourPhone_8wekyb3d8bbwe!App";
+        assert!(different_package_family("Microsoft.YourPhone.Hosted_8wekyb3d8bbwe!HostedApp", host));
+        assert!(different_package_family("Microsoft.YourPhone_1234567890abc!HostedApp", host));
+        assert!(different_package_family("com.example.android_cv1g1gvanyjgm!HostedApp", host));
+        assert_eq!(missing_aumid_icon_fallback("com.example.android_cv1g1gvanyjgm!HostedApp", host), MissingAumidIconFallback::WindowIconFirst);
+
+        // Same package family (different app id or case): preserve default fallback.
+        assert!(!different_package_family("microsoft.yourphone_8wekyb3d8bbwe!hostedapp", host));
+        assert_eq!(missing_aumid_icon_fallback("microsoft.yourphone_8wekyb3d8bbwe!hostedapp", host), MissingAumidIconFallback::Default);
+        assert!(!different_package_family("OpenAI.Codex_2p2nqsd0c76g0!Skydive", "openai.codex_2p2nqsd0c76g0!app"));
+
+        // Empty, desktop, non-MSIX `_<short>!`, and PWA ids: preserve default fallback.
+        for (win, proc_id) in [
+            ("", host),
+            ("com.example.android_cv1g1gvanyjgm!HostedApp", ""),
+            ("Microsoft.VisualStudioCode", host),
+            ("com.example.android_cv1g1gvanyjgm!HostedApp", "Microsoft.VisualStudioCode"),
+            ("Vendor.App_1!Sub", "Vendor.Other_2!Main"),
+            ("MSEdge._crx_abcdef", "msedge"),
+            ("chrome._crx_abcdef", "chrome"),
+            ("chrome._crx_abcdef", ""),
+            ("electron.app.Notion", ""),
+        ] {
+            assert!(!different_package_family(win, proc_id), "should not match {win:?} vs {proc_id:?}");
+            assert_eq!(missing_aumid_icon_fallback(win, proc_id), MissingAumidIconFallback::Default);
+        }
+    }
+
+    #[test]
+    fn own_app_icon_keeps_apps_folder_priority_and_checks_wm_icon_only_cross_package() {
+        let host = "Microsoft.YourPhone_8wekyb3d8bbwe!App";
+        let hosted = "com.example.android_cv1g1gvanyjgm!HostedApp";
+
+        // Same AUMID: skips both lookups.
+        let mut calls = (0, 0);
+        assert_eq!(own_app_icon("microsoft.yourphone_8wekyb3d8bbwe!app", host, || { calls.0 += 1; Some(1) }, || { calls.1 += 1; Some(2) }), None);
+        assert_eq!(calls, (0, 0));
+
+        // Cross-package with AppsFolder icon: AppsFolder wins, WM_GETICON is never queried.
+        let mut calls = (0, 0);
+        assert_eq!(own_app_icon(hosted, host, || { calls.0 += 1; Some(1) }, || { calls.1 += 1; Some(2) }), Some(1));
+        assert_eq!(calls, (1, 0));
+
+        // Cross-package without AppsFolder icon: explicit WM_GETICON wins.
+        let mut calls = (0, 0);
+        assert_eq!(own_app_icon(hosted, host, || { calls.0 += 1; None }, || { calls.1 += 1; Some(2) }), Some(2));
+        assert_eq!(calls, (1, 1));
+
+        // Cross-package without AppsFolder or WM_GETICON: returns None so caller keeps default fallback.
+        let mut calls = (0, 0);
+        assert_eq!(own_app_icon::<i32>(hosted, host, || { calls.0 += 1; None }, || { calls.1 += 1; None }), None);
+        assert_eq!(calls, (1, 1));
+
+        // Same-package multi-app MSIX without AppsFolder icon: never queries WM_GETICON.
+        let mut calls = (0, 0);
+        assert_eq!(own_app_icon("OpenAI.Codex_2p2nqsd0c76g0!Skydive", "OpenAI.Codex_2p2nqsd0c76g0!App", || { calls.0 += 1; None }, || { calls.1 += 1; Some(2) }), None);
+        assert_eq!(calls, (1, 0));
+
+        // PWA / desktop app without AppsFolder icon: never queries WM_GETICON.
+        let mut calls = (0, 0);
+        assert_eq!(own_app_icon("chrome._crx_abcdef", "chrome", || { calls.0 += 1; None }, || { calls.1 += 1; Some(2) }), None);
+        assert_eq!(calls, (1, 0));
+    }
+
+    #[test]
+    fn wm_get_icon_returns_explicit_seticon_without_class_fallback() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            CopyIcon, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyWindow, ICON_BIG, ICON_SMALL,
+            IDI_APPLICATION, IDI_ERROR, IDI_INFORMATION, IDI_WARNING, LoadIconW, RegisterClassExW, SendMessageW,
+            UnregisterClassW, WM_SETICON, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_POPUP,
+        };
+        let class_name = wide(&format!("TopbarHostedIconTest_{}", std::process::id()));
+        unsafe {
+            let hinst = GetModuleHandleW(null());
+            let class_icon = CopyIcon(LoadIconW(null_mut(), IDI_APPLICATION));
+            let class_sm_icon = CopyIcon(LoadIconW(null_mut(), IDI_ERROR));
+            let small_icon = CopyIcon(LoadIconW(null_mut(), IDI_INFORMATION));
+            let big_icon = CopyIcon(LoadIconW(null_mut(), IDI_WARNING));
+            assert!(!class_icon.is_null() && !class_sm_icon.is_null() && !small_icon.is_null() && !big_icon.is_null());
+            assert_ne!(small_icon, big_icon);
+            assert_ne!(class_icon, small_icon);
+
+            let wc = WNDCLASSEXW {
+                cbSize: size_of::<WNDCLASSEXW>() as u32,
+                lpfnWndProc: Some(DefWindowProcW),
+                hInstance: hinst,
+                hIcon: class_icon,
+                hIconSm: class_sm_icon,
+                lpszClassName: class_name.as_ptr(),
+                ..zeroed()
+            };
+            assert_ne!(RegisterClassExW(&wc), 0);
+            let hwnd = CreateWindowExW(
+                WS_EX_NOACTIVATE,
+                class_name.as_ptr(),
+                null(),
+                WS_POPUP,
+                -32000,
+                -32000,
+                16,
+                16,
+                null_mut(),
+                null_mut(),
+                hinst,
+                null(),
+            );
+            assert!(!hwnd.is_null());
+
+            // Class hIcon and hIconSm alone must not be returned as an explicit WM_GETICON result.
+            let initial = paint::wm_get_icon(hwnd);
+            // Explicit ICON_SMALL then ICON_BIG (preferred over ICON_SMALL).
+            SendMessageW(hwnd, WM_SETICON, ICON_SMALL as usize, small_icon as isize);
+            let got_small = paint::wm_get_icon(hwnd);
+            SendMessageW(hwnd, WM_SETICON, ICON_BIG as usize, big_icon as isize);
+            let got_big = paint::wm_get_icon(hwnd);
+            let via_resolver = own_app_icon(
+                "com.example.android_cv1g1gvanyjgm!HostedApp",
+                "Microsoft.YourPhone_8wekyb3d8bbwe!App",
+                || None,
+                || { let ic = paint::wm_get_icon(hwnd); (!ic.is_null()).then_some(ic) },
+            );
+
+            DestroyWindow(hwnd);
+            UnregisterClassW(class_name.as_ptr(), hinst);
+            DestroyIcon(big_icon);
+            DestroyIcon(small_icon);
+            DestroyIcon(class_sm_icon);
+            DestroyIcon(class_icon);
+
+            assert!(initial.is_null(), "class icon/hIconSm must not be treated as explicit WM_GETICON");
+            assert_eq!(got_small, small_icon);
+            assert_eq!(got_big, big_icon);
+            assert_eq!(via_resolver, Some(big_icon));
+        }
+    }
+
+    #[test]
+    fn wm_get_icon_falls_back_through_small2_and_small() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            CopyIcon, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyWindow, GetWindowLongPtrW,
+            GWLP_USERDATA, ICON_SMALL, ICON_SMALL2, IDI_INFORMATION, IDI_WARNING, LoadIconW,
+            RegisterClassW, SetWindowLongPtrW, UnregisterClassW, WM_GETICON, WNDCLASSW, WS_EX_NOACTIVATE, WS_POPUP,
+        };
+        struct Icons { small2: Cell<usize>, small: Cell<usize> }
+        unsafe extern "system" fn proc_fn(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+            if msg == WM_GETICON {
+                let p = unsafe { GetWindowLongPtrW(h, GWLP_USERDATA) as *const Icons };
+                if !p.is_null() {
+                    let icons = unsafe { &*p };
+                    if wp == ICON_SMALL2 as usize { return icons.small2.get() as LRESULT; }
+                    if wp == ICON_SMALL as usize { return icons.small.get() as LRESULT; }
+                }
+                return 0;
+            }
+            unsafe { DefWindowProcW(h, msg, wp, lp) }
+        }
+        let class_name = wide(&format!("TopbarIconSmall2Test_{}", std::process::id()));
+        unsafe {
+            let hinst = GetModuleHandleW(null());
+            let small2_icon = CopyIcon(LoadIconW(null_mut(), IDI_INFORMATION));
+            let small_icon = CopyIcon(LoadIconW(null_mut(), IDI_WARNING));
+            assert!(!small2_icon.is_null() && !small_icon.is_null() && small2_icon != small_icon);
+            let wc = WNDCLASSW {
+                lpfnWndProc: Some(proc_fn),
+                hInstance: hinst,
+                lpszClassName: class_name.as_ptr(),
+                ..zeroed()
+            };
+            assert_ne!(RegisterClassW(&wc), 0);
+            let hwnd = CreateWindowExW(WS_EX_NOACTIVATE, class_name.as_ptr(), null(), WS_POPUP, -32000, -32000, 16, 16, null_mut(), null_mut(), hinst, null());
+            assert!(!hwnd.is_null());
+
+            let icons = Icons { small2: Cell::new(small2_icon as usize), small: Cell::new(small_icon as usize) };
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, std::ptr::addr_of!(icons) as isize);
+            let got_small2 = paint::wm_get_icon(hwnd);
+            icons.small2.set(0);
+            let got_small = paint::wm_get_icon(hwnd);
+            icons.small.set(0);
+            let got_none = paint::wm_get_icon(hwnd);
+
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+            DestroyWindow(hwnd);
+            UnregisterClassW(class_name.as_ptr(), hinst);
+            DestroyIcon(small_icon);
+            DestroyIcon(small2_icon);
+
+            assert_eq!(got_small2, small2_icon);
+            assert_eq!(got_small, small_icon);
+            assert!(got_none.is_null());
+        }
+    }
+
+    #[test]
+    fn wm_get_icon_returns_null_promptly_for_unresponsive_window() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            CopyIcon, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyWindow, ICON_BIG,
+            IDI_WARNING, LoadIconW, SendMessageW, WM_SETICON, WS_EX_NOACTIVATE, WS_POPUP,
+        };
+        let (tx_hwnd, rx_hwnd) = std::sync::mpsc::channel::<isize>();
+        let (tx_stop, rx_stop) = std::sync::mpsc::channel::<()>();
+        let handle = std::thread::spawn(move || unsafe {
+            let ic = CopyIcon(LoadIconW(null_mut(), IDI_WARNING));
+            let hwnd = CreateWindowExW(
+                WS_EX_NOACTIVATE,
+                wide("STATIC").as_ptr(),
+                null(),
+                WS_POPUP,
+                -32000,
+                -32000,
+                16,
+                16,
+                null_mut(),
+                null_mut(),
+                GetModuleHandleW(null()),
+                null(),
+            );
+            assert!(!hwnd.is_null() && !ic.is_null());
+            SendMessageW(hwnd, WM_SETICON, ICON_BIG as usize, ic as isize);
+            let _ = DefWindowProcW(hwnd, 0, 0, 0);
+            tx_hwnd.send(hwnd as isize).unwrap();
+            // Block without pumping messages so WM_GETICON hits SendMessageTimeoutW's 40 ms timeout.
+            let _ = rx_stop.recv();
+            DestroyWindow(hwnd);
+            DestroyIcon(ic);
+        });
+        let hwnd = rx_hwnd.recv().unwrap() as HWND;
+        let start = std::time::Instant::now();
+        let got = unsafe { paint::wm_get_icon(hwnd) };
+        let elapsed = start.elapsed();
+        tx_stop.send(()).unwrap();
+        handle.join().unwrap();
+        assert!(got.is_null(), "timed-out window must return null");
+        assert!(elapsed < std::time::Duration::from_millis(500), "wm_get_icon took too long: {elapsed:?}");
     }
 
     #[test]
