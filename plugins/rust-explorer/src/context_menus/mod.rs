@@ -296,11 +296,11 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
     // the shell menu has no Rename here (it needs the shell's own folder view to answer it): the same command as F2
     if !paths.is_empty() { extra.push((MENU_RENAME, rename_label())); }
     // the shell's "Set as desktop background" needs Explorer's own verb handler (#571)
-    if let [p] = paths { if is_wallpaper_image(p) { extra.push((MENU_WALLPAPER, tr!("rust_explorer.set_as_desktop_background"))); } }
+    if let [p] = paths && is_wallpaper_image(p) { extra.push((MENU_WALLPAPER, tr!("rust_explorer.set_as_desktop_background"))); }
     extra.extend(screens.iter().map(|(id, label)| (*id, label.as_str())));
     let pin = match paths { [path] => ui::pin_action(path), _ => None };
     if let Some(action) = pin { extra.push((MENU_PIN, action.label())); }
-    if let [path] = paths { if is_start_pin_candidate(path) { extra.push((MENU_START_PIN, start_pin_label(path))); } }
+    if let [path] = paths && is_start_pin_candidate(path) { extra.push((MENU_START_PIN, start_pin_label(path))); }
     if matches!(paths, [p] if p.is_dir()) { extra.push((MENU_LABEL, labels::menu_label())); }
     if can_calc_folder_sizes(dir) && ST.with_borrow(|st| !folder_names_for(dir, &st.rows, paths).is_empty()) {
         extra.push((MENU_CALC_SIZE, calc_size_label()));

@@ -338,13 +338,11 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(25));
             }
             let timed_out = status.is_none();
-            if timed_out {
-                if let Err(err) = child.kill() {
-                    if child.try_wait().unwrap().is_none() {
+            if timed_out
+                && let Err(err) = child.kill()
+                    && child.try_wait().unwrap().is_none() {
                         panic!("failed to terminate timed-out child test: {err}");
                     }
-                }
-            }
             let status = status.unwrap_or_else(|| child.wait().unwrap());
             let stdout = String::from_utf8_lossy(&out_reader.join().unwrap()).into_owned();
             let stderr = String::from_utf8_lossy(&err_reader.join().unwrap()).into_owned();

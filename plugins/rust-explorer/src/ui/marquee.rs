@@ -239,7 +239,7 @@ pub(crate) unsafe fn move_margin_drag(h: HWND, pt: POINT) {
         SendMessageW(h, LVM_SETITEMSTATE, i, &it as *const _ as isize);
         if custom_rows(h) { redraw_row(h, i as isize); }
     }
-    MARQUEE.with_borrow_mut(|m| if let Some(m) = m.as_mut() { if m.hwnd == h { m.cur = pt; } });
+    MARQUEE.with_borrow_mut(|m| if let Some(m) = m.as_mut() && m.hwnd == h { m.cur = pt; });
     let mut dirty = old_r;
     if new_r.right > new_r.left || new_r.bottom > new_r.top {
         if dirty.right <= dirty.left && dirty.bottom <= dirty.top { dirty = new_r; } else {
@@ -253,9 +253,8 @@ pub(crate) unsafe fn move_margin_drag(h: HWND, pt: POINT) {
 pub(crate) unsafe fn finish_margin_drag(h: HWND, release: bool, pt: Option<POINT>) {
     if !marquee_active(h) { return; }
     if let Some(p) = pt { move_margin_drag(h, p); }
-    if let Some(m) = MARQUEE.with_borrow_mut(|m| m.take()) {
-        if m.hwnd == h { invalidate_marquee(h, norm_rect(m.start, m.cur)); }
-    }
+    if let Some(m) = MARQUEE.with_borrow_mut(|m| m.take())
+        && m.hwnd == h { invalidate_marquee(h, norm_rect(m.start, m.cur)); }
     if release && GetCapture() == h { ReleaseCapture(); }
 }
 
