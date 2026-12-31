@@ -967,3 +967,6 @@
 "topbar.undo_show_windows_side_by_side" = "Отменить «Окна рядом»"
 "topbar.undo_show_windows_stacked" = "Отменить «Окна стопкой»"
 "topbar.volume_2" = "Громкость"
+"topbar.ocr_recognizing" = "Распознавание текста..."
+"topbar.ocr_copy_all" = "Копировать весь текст"
+"topbar.ocr_back" = "Назад"

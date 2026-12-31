@@ -882,3 +882,6 @@
 "topbar.undo_show_windows_side_by_side" = "Скасувати «Вікна поруч»"
 "topbar.undo_show_windows_stacked" = "Скасувати «Вікна стосом»"
 "topbar.volume_2" = "Гучність"
+"topbar.ocr_recognizing" = "Розпізнавання тексту..."
+"topbar.ocr_copy_all" = "Копіювати весь текст"
+"topbar.ocr_back" = "Назад"

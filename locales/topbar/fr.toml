@@ -948,3 +948,6 @@
 "topbar.undo_show_windows_side_by_side" = "Annuler Afficher les fenêtres côte à côte"
 "topbar.undo_show_windows_stacked" = "Annuler Afficher les fenêtres empilées"
 "topbar.volume_2" = "Volume"
+"topbar.ocr_recognizing" = "Reconnaissance du texte..."
+"topbar.ocr_copy_all" = "Tout copier"
+"topbar.ocr_back" = "Retour"

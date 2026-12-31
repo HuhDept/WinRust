@@ -939,3 +939,6 @@
 "topbar.undo_show_windows_side_by_side" = "Pencereleri yan yana göster geri al"
 "topbar.undo_show_windows_stacked" = "Pencereleri yığın yap geri al"
 "topbar.volume_2" = "Ses"
+"topbar.ocr_recognizing" = "Metin tanınıyor..."
+"topbar.ocr_copy_all" = "Tüm metni kopyala"
+"topbar.ocr_back" = "Geri"
