@@ -577,3 +577,5 @@
 "rust_search.issue_from_winrust_store" = "مشكلة من متجر WinRust"
 "photoview.menu.exit_fullscreen" = "الخروج من ملء الشاشة\tF11"
 "photoview.menu.fullscreen" = "ملء الشاشة\tF11"
+"rs_shell.dry_run.runonce" = "runonce: {} = {}"
+"rs_shell.dry_run.topbar" = "topbar: {} ({})"
