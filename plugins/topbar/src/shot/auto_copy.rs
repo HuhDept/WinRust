@@ -169,12 +169,11 @@ pub(crate) unsafe fn finish(piece: HBITMAP, app: &str) -> bool {
     let _guard = FINISH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dup = duplicate_bitmap(piece);
     let (w, h) = dup.as_ref().map_or_else(|| bitmap_size(piece), |&(_, w, h)| (w, h));
-    if wants_file(opt(Opt::ShotNoFile)) {
-        if let Some((copy, _, _)) = duplicate_bitmap(piece) {
+    if wants_file(opt(Opt::ShotNoFile))
+        && let Some((copy, _, _)) = duplicate_bitmap(piece) {
             let _ = super::capture::save_file(copy, app);
             DeleteObject(copy);
         }
-    }
     let copied = super::capture::copy_bitmap(piece);
     let bar = BAR.load(Relaxed) as HWND;
     if bar.is_null() {

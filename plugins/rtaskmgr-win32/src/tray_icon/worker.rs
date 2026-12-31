@@ -204,11 +204,10 @@ impl TrayBackend for ShellBackend {
         };
 
         if ok {
-            if let Some(fresh) = new_icon {
-                if let Some(old) = self.icon.replace(fresh) {
+            if let Some(fresh) = new_icon
+                && let Some(old) = self.icon.replace(fresh) {
                     unsafe { DestroyIcon(old) };
                 }
-            }
             self.last = Some(state);
         } else if let Some(fresh) = new_icon {
             unsafe { DestroyIcon(fresh) };

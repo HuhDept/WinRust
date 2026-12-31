@@ -31,13 +31,12 @@ pub fn on_first_fill(list: HWND) {
         s.restore_backup()?;
         // Never had a layout of ours: take over the places from Explorer's desktop.
         if !cfg!(test) && s.is_new()? && let Some(text) = desk::explorer_import::first_run(list) { return s.persist(&text); }
-        if let Some(raw) = read(&s.live)? {
-            if let Some(text) = std::str::from_utf8(&raw).ok().filter(|t| validate(t).is_ok()) {
+        if let Some(raw) = read(&s.live)?
+            && let Some(text) = std::str::from_utf8(&raw).ok().filter(|t| validate(t).is_ok()) {
                 s.remember(text)?;
                 // a layout edited by hand (or restored from an older backup) becomes the update-safe copy too
                 atomic(&s.backup(), &raw)?;
             }
-        }
         Ok(())
     });
     if let Err(e) = result { report(unsafe { GetParent(list) }, e); }

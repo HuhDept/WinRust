@@ -93,9 +93,8 @@ pub(super) fn changed_since_copy_counting(src: &Path, copy: &Path, seen: impl Fn
     };
     let Ok(b) = fs::metadata(copy) else { return true };
     if a.len() != b.len() { return true; }
-    if let (Ok(x), Ok(y)) = (a.modified(), b.modified()) {
-        if x.duration_since(y).unwrap_or_else(|e| e.duration()) > std::time::Duration::from_secs(2) { return true; }
-    }
+    if let (Ok(x), Ok(y)) = (a.modified(), b.modified())
+        && x.duration_since(y).unwrap_or_else(|e| e.duration()) > std::time::Duration::from_secs(2) { return true; }
     !same_bytes(src, copy, a.len(), seen).unwrap_or(false) // unreadable: keep it
 }
 
@@ -128,9 +127,8 @@ fn remove_copied(root: &Path, dst: &Path, under: &Under, entries: &[Entry], p: &
         } else {
             remove_entry(src, size.is_none())
         };
-        if let Err(e) = r {
-            if e.kind() != std::io::ErrorKind::NotFound { left.push((src.clone(), e)); }
-        }
+        if let Err(e) = r
+            && e.kind() != std::io::ErrorKind::NotFound { left.push((src.clone(), e)); }
         if size.is_some() { p.files.fetch_add(1, Relaxed); }
     }
     left.len() == before

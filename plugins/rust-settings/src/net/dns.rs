@@ -104,11 +104,10 @@ pub fn parse_dns_input(input: &str) -> Result<DnsConfig, DnsError> {
 pub fn parse_registry_nameservers(raw: &str) -> Vec<IpAddr> {
     let mut out = Vec::new();
     for tok in raw.split(|c: char| c == ',' || c.is_whitespace()).filter(|s| !s.is_empty()) {
-        if let Ok(ip) = IpAddr::from_str(tok) {
-            if valid_dns_ip(ip) && !out.contains(&ip) {
+        if let Ok(ip) = IpAddr::from_str(tok)
+            && valid_dns_ip(ip) && !out.contains(&ip) {
                 out.push(ip);
             }
-        }
     }
     out
 }

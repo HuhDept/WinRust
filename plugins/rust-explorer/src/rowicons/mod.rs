@@ -215,9 +215,8 @@ pub(super) unsafe fn drain(h: HWND) {
                 if !wm::LISTING.is_live(f.era) || f.epoch != cur_gen { continue; }
                 ST.with_borrow_mut(|st| {
                     let thumbs_active = st.thumbs && !viewmode::compact_icon() && !icons_only::on();
-                    if let Some(i) = place(st, &f) && !(thumbs_active && st.rows[i].thumb >= 0) {
-                        if cached_fallback(&f.name, f.is_dir).unwrap_or(-1) != f.icon { dirty.push(i); }
-                    }
+                    if let Some(i) = place(st, &f) && !(thumbs_active && st.rows[i].thumb >= 0)
+                        && cached_fallback(&f.name, f.is_dir).unwrap_or(-1) != f.icon { dirty.push(i); }
                 });
                 processed += 1;
             }

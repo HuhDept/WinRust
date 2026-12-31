@@ -99,11 +99,10 @@ pub(super) fn color_text() -> String {
 
 /// A click on the "Solid color" row.
 pub(super) fn pick_color(hwnd: HWND) {
-    if let Some(c) = sys::pick_color(hwnd, unsafe { GetSysColor(COLOR_DESKTOP) }) {
-        if let Err(e) = set_color(c) {
+    if let Some(c) = sys::pick_color(hwnd, unsafe { GetSysColor(COLOR_DESKTOP) })
+        && let Err(e) = set_color(c) {
             note(e);
         }
-    }
 }
 
 /// Makes `c` the desktop color (kept in the registry for the next sign-in) and a picture of it the wallpaper: with no

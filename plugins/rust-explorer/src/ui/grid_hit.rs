@@ -109,11 +109,10 @@ unsafe fn grid_item_in_range(h: HWND, base: usize, count: usize, cx: i32, cy: i3
 /// Selected items take priority when expanded.
 pub(crate) unsafe fn grid_item_at(h: HWND, cr: RECT, pt: POINT) -> Option<usize> {
     if !pt_in_rect(cr, pt) { return None; }
-    if let Ok(i) = usize::try_from(native_hit(h, pt)) {
-        if let Some(r) = item_bounds(h, i) && pt_in_rect(grid_item_rect(h, r), pt) {
+    if let Ok(i) = usize::try_from(native_hit(h, pt))
+        && let Some(r) = item_bounds(h, i) && pt_in_rect(grid_item_rect(h, r), pt) {
             return Some(i);
         }
-    }
     let Ok(n) = usize::try_from(SendMessageW(h, LVM_GETITEMCOUNT, 0, 0)) else { return None };
     if n == 0 { return None; }
     let view = SendMessageW(h, LVM_GETVIEW, 0, 0) as u32;
@@ -127,11 +126,10 @@ pub(crate) unsafe fn grid_item_at(h: HWND, cr: RECT, pt: POINT) -> Option<usize>
 /// inside the matching expanded group without misidentifying group headings or empty space.
 pub(crate) unsafe fn grouped_icon_item_at(h: HWND, cr: RECT, pt: POINT) -> Option<usize> {
     if !pt_in_rect(cr, pt) || heading_at(h, pt.x, pt.y).is_some() { return None; }
-    if let Ok(i) = usize::try_from(native_hit(h, pt)) {
-        if let Some(r) = item_bounds(h, i) && pt_in_rect(r, pt) {
+    if let Ok(i) = usize::try_from(native_hit(h, pt))
+        && let Some(r) = item_bounds(h, i) && pt_in_rect(r, pt) {
             return Some(i);
         }
-    }
     let Ok(n) = usize::try_from(SendMessageW(h, LVM_GETITEMCOUNT, 0, 0)) else { return None };
     if n == 0 { return None; }
     let small = is_small_native(h);

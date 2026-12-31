@@ -100,7 +100,7 @@ pub(crate) unsafe fn apply_style(main: HWND) {
     let hr = DwmSetWindowAttribute(main, 33, &round as *const _ as _, 4);
     DwmSetWindowAttribute(main, 20, &dark as *const _ as _, 4);
     DwmSetWindowAttribute(main, 34, &border as *const _ as _, 4);
-    let region = hr != 0 && !square;
+    let region = use_region_fallback(hr, square);
     st(|s| {
         s.round_with_region = region;
         if !region { s.last_rgn = None; }

@@ -56,7 +56,6 @@ impl OcrState {
         Self { status: OcrStatus::Loading, lines: Vec::new(), anchor: None, focus: None, hover_action: None }
     }
 
-    #[allow(dead_code)] // wired up when overlay OCR result posting lands
     pub(crate) fn ready(lines: Vec<OcrLine>) -> Self {
         let has_words = lines.iter().any(|l| l.words.iter().any(|w| !w.text.trim().is_empty()));
         let status = if has_words { OcrStatus::Ready } else { OcrStatus::Empty };
@@ -109,7 +108,6 @@ impl OcrState {
     }
 
     /// Handles a click in overlay coordinates; clears selection when clicking outside any word.
-    #[allow(dead_code)] // wired up by OCR mouse input
     pub(crate) fn click_at(&mut self, sel: Rect, pt: (i32, i32)) -> bool {
         match self.hit_word(sel, pt) {
             Some(pos) => { self.select_word(pos); true }
@@ -118,7 +116,6 @@ impl OcrState {
     }
 
     /// Extends the active drag selection in reading order to the word under `pt`.
-    #[allow(dead_code)] // wired up by OCR mouse input
     pub(crate) fn drag_to(&mut self, sel: Rect, pt: (i32, i32)) -> bool {
         let Some(pos) = self.hit_word(sel, pt) else { return false };
         if self.anchor.is_none() {
@@ -128,7 +125,6 @@ impl OcrState {
         true
     }
 
-    #[allow(dead_code)] // wired up by Ctrl+A in OCR mode
     pub(crate) fn select_all(&mut self) {
         let first = self.lines.iter().enumerate().find_map(|(li, l)| (!l.words.is_empty()).then_some((li, 0)));
         let last = self.lines.iter().enumerate().rev().find_map(|(li, l)| l.words.len().checked_sub(1).map(|wi| (li, wi)));
@@ -136,7 +132,6 @@ impl OcrState {
         self.focus = last;
     }
 
-    #[allow(dead_code)] // wired up by Esc/background click in OCR mode
     pub(crate) fn clear_selection(&mut self) { self.anchor = None; self.focus = None; }
 
     fn join_words(&self, mut keep: impl FnMut(usize, usize) -> bool) -> Option<String> {
@@ -149,13 +144,11 @@ impl OcrState {
         (!out.is_empty()).then(|| out.join("\r\n"))
     }
 
-    #[allow(dead_code)] // wired up by OCR Copy action
     pub(crate) fn selected_text(&self) -> Option<String> {
         let (lo, hi) = self.selection_range()?;
         self.join_words(|li, wi| (li, wi) >= lo && (li, wi) <= hi)
     }
 
-    #[allow(dead_code)] // wired up by OCR Copy All action
     pub(crate) fn all_text(&self) -> Option<String> { self.join_words(|_, _| true) }
 }
 
@@ -164,6 +157,10 @@ impl OcrState {
 pub(crate) struct OcrBarLayout {
     pub(crate) bar: Rect,
     pub(crate) items: [(OcrAction, Rect); 3],
+}
+
+pub(crate) fn hit_action_bar(layout: &OcrBarLayout, pt: (i32, i32)) -> Option<OcrAction> {
+    layout.items.iter().find(|(_, r)| r.contains(pt)).map(|(act, _)| *act)
 }
 
 /// Centered "Recognizing text..." status chip inside `sel`, clamped to `bounds`.
@@ -224,6 +221,8 @@ mod tests {
         let mid = action_bar_layout(rect(200, 150, 600, 300), bounds, top_bar, 1.0);
         assert!(mid.bar.top >= 300 && mid.bar.bottom <= bounds.bottom);
         assert_eq!(mid.items.map(|i| i.0), [OcrAction::CopyAll, OcrAction::Copy, OcrAction::Back]);
+        assert_eq!(hit_action_bar(&mid, (mid.items[1].1.left + 2, mid.items[1].1.top + 2)), Some(OcrAction::Copy));
+        assert_eq!(hit_action_bar(&mid, (0, 0)), None);
         let near_bottom = action_bar_layout(rect(200, 450, 600, 590), bounds, top_bar, 1.0);
         assert!(near_bottom.bar.bottom <= 450 && near_bottom.bar.top >= bounds.top);
         let near_edge = action_bar_layout(rect(920, 150, 995, 250), bounds, top_bar, 1.0);

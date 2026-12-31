@@ -126,8 +126,8 @@ pub(super) fn save(ask: bool) -> bool {
                 return false;
             }
         };
-        if let Some(on_disk) = on_disk {
-            if d.disk.as_deref() != Some(on_disk.as_slice()) {
+        if let Some(on_disk) = on_disk
+            && d.disk.as_deref() != Some(on_disk.as_slice()) {
                 match external_choice(main, &name(&d)) {
                     Choice::Cancel => return false,
                     Choice::Reload => {
@@ -154,7 +154,6 @@ pub(super) fn save(ask: bool) -> bool {
                     }
                 }
             }
-        }
     }
     let mut s = text(d.edit as HWND).replace("\r\n", "\n").replace('\r', "\n");
     if !d.lf {
