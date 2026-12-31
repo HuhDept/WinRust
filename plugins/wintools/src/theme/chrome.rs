@@ -117,7 +117,8 @@ pub(super) fn apply_frame(hwnd: HWND) {
         apply_chrome_lite_attrs(hwnd as isize, &attrs);
     } else {
         apply_chrome_lite(hwnd as isize, &r);
-        let tier = effective_tier(&system_theme_context(), r.material_tier, false, false);
+        let allow_hc_override = style::user_overrides().a11y_media.as_ref().and_then(|a| a.hc_override_system).unwrap_or(false);
+        let tier = effective_tier(&system_theme_context(), r.material_tier, false, allow_hc_override);
         let act = select_os_backdrop(winrust_common::windows_build(), spec.backdrop_request, tier, false, false, spec.surface_bg.to_colorref());
         let _ = apply_os_backdrop(hwnd as isize, act);
     }
