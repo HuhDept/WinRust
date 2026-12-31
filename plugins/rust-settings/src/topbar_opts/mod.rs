@@ -711,7 +711,7 @@ mod tests {
         assert_ne!(109, tiler::FLAG);
         assert!(editors::extra_flag_state(109).is_none());
         let taskbar = sections::rows_for(cards::TopbarView::Taskbar);
-        assert!(taskbar.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(109))))));
+        assert!(taskbar.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::OpaqueMaximized)))));
     }
 
     #[test]

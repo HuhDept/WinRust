@@ -130,6 +130,7 @@ pub(crate) enum Op {
     CaelestiaMode, // light, dark or auto when dynamic wallpaper palette is active
     PresetOverride(crate::look::overrides_ui::PresetOverride),
     KeepOverrides, // keep overrides when switching presets (off by default)
+    OpaqueMaximized, // the bar turns fully opaque while a window is maximized on its monitor
     Gallery, // show or hide the standard WinRust styles below this row
     BarOpt(u8), // a %APPDATA% choice of topbar, see topbar_opts
     BarFlag(u8), StartList, StartGroups, // topbar flag; Start list and letter groups
