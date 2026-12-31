@@ -60,9 +60,9 @@ const SURFACE_OPTS: [BarSurfaceKind; 7] = [
 /// Returns the localized inheritance badge label: "Custom" when overridden, "From preset" otherwise.
 pub(crate) fn override_status_label(overridden: bool) -> &'static str {
     if overridden {
-        t!("Своё", "Custom", ar: "مخصص", ja: "カスタム", pt: "Personalizado", zh: "自定义", cs: "Vlastní", es: "Personalizado", de: "Benutzerdefiniert", fr: "Personnalisé", tr: "Özel", tw: "自訂", ko: "사용자 지정", uk: "Власне", pl: "Własne")
+        tr!("rust_settings.look.overrides_custom")
     } else {
-        t!("Из пресета", "From preset", ar: "من الإعداد المسبق", ja: "プリセットから", pt: "Do preset", zh: "跟随预设", cs: "Z předvolby", es: "Del preset", de: "Aus Vorlage", fr: "Du préréglage", tr: "Ön ayardan", tw: "跟隨預設", ko: "프리셋 기본값", uk: "З пресету", pl: "Z motywu")
+        tr!("rust_settings.look.overrides_from_preset")
     }
 }
 
@@ -86,11 +86,11 @@ fn from_preset_choice() -> String {
 
 fn tools_name(v: ToolsPlacement) -> &'static str {
     match v {
-        ToolsPlacement::LeftLead => t!("Слева", "Left", es: "Izquierda", de: "Links", fr: "À gauche", tw: "左側", uk: "Ліворуч"),
-        ToolsPlacement::RightBeforeTray => t!("Справа перед треем", "Right before tray", es: "Derecha antes del tray", de: "Rechts vor Infobereich", fr: "À droite avant la zone", tw: "系統匣左側", uk: "Праворуч перед треєм"),
-        ToolsPlacement::Win7Dropdown => t!("Меню Win7", "Win7 menu", es: "Menú Win7", de: "Win7-Menü", fr: "Menu Win7", tw: "Win7 功能表", uk: "Меню Win7"),
-        ToolsPlacement::DockMinimal => t!("Минимум (Dock)", "Dock minimal", es: "Mínimo Dock", de: "Minimal (Dock)", fr: "Minimal (Dock)", tw: "精簡 Dock", uk: "Мінімум (Dock)"),
-        ToolsPlacement::CaelestiaVertical => t!("Вертикально (Caelestia)", "Caelestia vertical", es: "Vertical Caelestia", de: "Vertikal (Caelestia)", fr: "Vertical (Caelestia)", tw: "Caelestia 垂直", uk: "Вертикально (Caelestia)"),
+        ToolsPlacement::LeftLead => tr!("rust_settings.look.overrides_tools_left"),
+        ToolsPlacement::RightBeforeTray => tr!("rust_settings.look.overrides_tools_right_before_tray"),
+        ToolsPlacement::Win7Dropdown => tr!("rust_settings.look.overrides_tools_win7_menu"),
+        ToolsPlacement::DockMinimal => tr!("rust_settings.look.overrides_tools_dock_minimal"),
+        ToolsPlacement::CaelestiaVertical => tr!("rust_settings.look.overrides_tools_caelestia_vertical"),
     }
 }
 
@@ -116,18 +116,18 @@ fn start_logo_name(v: StartLogoKind) -> &'static str {
 
 fn layout_name(v: BarLayoutMode) -> &'static str {
     match v {
-        BarLayoutMode::FullWidth => t!("Во всю ширину", "Full width", es: "Barra completa", de: "Volle Breite", fr: "Pleine largeur", tw: "全寬", uk: "На всю ширину"),
-        BarLayoutMode::FloatingDock => t!("Плавающий док", "Floating dock", es: "Dock flotante", de: "Schwebendes Dock", fr: "Dock flottant", tw: "浮動 Dock", uk: "Плавучий док"),
+        BarLayoutMode::FullWidth => tr!("rust_settings.look.overrides_layout_full_width"),
+        BarLayoutMode::FloatingDock => tr!("rust_settings.look.overrides_layout_floating_dock"),
         BarLayoutMode::MacDock => "Mac Dock",
-        BarLayoutMode::TopStrip => t!("Верхняя полоса", "Top strip", es: "Barra superior", de: "Obere Leiste", fr: "Bande supérieure", tw: "頂部橫條", uk: "Верхня смуга"),
-        BarLayoutMode::VerticalRail => t!("Боковая панель", "Vertical rail", es: "Riel vertical", de: "Vertikale Leiste", fr: "Barre verticale", tw: "側邊直欄", uk: "Бічна панель"),
+        BarLayoutMode::TopStrip => tr!("rust_settings.look.overrides_layout_top_strip"),
+        BarLayoutMode::VerticalRail => tr!("rust_settings.look.overrides_layout_vertical_rail"),
     }
 }
 
 fn surface_name(v: BarSurfaceKind) -> &'static str {
     match v {
-        BarSurfaceKind::Frosted => t!("Матовая", "Frosted", es: "Esmerilada", de: "Mattiert", fr: "Dépolie", tw: "霧面", uk: "Матова"),
-        BarSurfaceKind::Solid => t!("Сплошная", "Solid", es: "Plana", de: "Einfarbig", fr: "Unie", tw: "純色", uk: "Суцільна"),
+        BarSurfaceKind::Frosted => tr!("rust_settings.look.overrides_surface_frosted"),
+        BarSurfaceKind::Solid => tr!("rust_settings.look.overrides_surface_solid"),
         BarSurfaceKind::Win98Bevel => "Win98",
         BarSurfaceKind::Win7Aero => "Win7 Aero",
         BarSurfaceKind::Win7Dark => "Win7 Dark",
@@ -185,7 +185,7 @@ pub(crate) fn toggle_keep_overrides() {
 
 pub(crate) fn reset_to_preset() -> bool {
     if !has_any_preset_overrides(&st::user_overrides(), st::custom_colors().is_some()) {
-        note(t!("Нет изменённых параметров пресета.", "No preset overrides to reset.", es: "No hay cambios respecto al preset.", de: "Keine Vorlagen-Überschreibungen zum Zurücksetzen.", fr: "Aucune personnalisation à réinitialiser.", tw: "沒有可重設的預設覆寫。", uk: "Немає змінених параметрів пресету.").into());
+        note(tr!("rust_settings.look.overrides_nothing_to_reset").into());
         return false;
     }
     if st::try_reset_overrides_to_preset().is_err() {
@@ -193,7 +193,7 @@ pub(crate) fn reset_to_preset() -> bool {
         return false;
     }
     st::broadcast();
-    note(t!("Параметры восстановлены к пресету.", "Restored settings to the active preset.", es: "Personalizaciones restauradas al preset.", de: "Einstellungen auf Vorlage zurückgesetzt.", fr: "Paramètres rétablis au préréglage.", tw: "已將設定還原為目前預設。", uk: "Параметри відновлено до пресету.").into());
+    note(tr!("rust_settings.look.overrides_restored").into());
     true
 }
 
@@ -251,7 +251,7 @@ fn reset_status_label() -> &'static str {
     if has_any_preset_overrides(&st::user_overrides(), st::custom_colors().is_some()) {
         override_status_label(true)
     } else {
-        t!("Без изменений", "No changes", es: "Sin cambios", de: "Keine Änderungen", fr: "Aucun changement", tw: "無變更", uk: "Без змін")
+        tr!("rust_settings.look.overrides_no_changes")
     }
 }
 
@@ -274,22 +274,22 @@ pub(crate) fn sync_reset_row() -> bool {
 pub(crate) fn rows() -> Vec<Row> {
     let reset_status = reset_status_label();
     vec![
-        Row::Header(t!("Настройка пресета", "Preset overrides", es: "Personalización del preset", de: "Vorlagen-Anpassungen", fr: "Personnalisation du préréglage", tw: "預設覆寫", uk: "Налаштування пресету").into()),
-        Row::Cycle(t!("Расположение инструментов", "Tools placement", es: "Posición de herramientas", de: "Werkzeugposition", fr: "Position des outils", tw: "工具位置", uk: "Розташування інструментів").into(), tools_value, Op::PresetOverride(ToolsPlacement)),
-        Row::Cycle(t!("Стиль меню «Пуск»", "Start menu style", es: "Estilo de Menú Inicio", de: "Startmenü-Stil", fr: "Style du menu Démarrer", tw: "開始功能表樣式", uk: "Стиль меню «Пуск»").into(), start_value, Op::PresetOverride(StartMenu)),
-        Row::Cycle(t!("Кнопка «Пуск»", "Start button", es: "Botón Inicio", de: "Start-Schaltfläche", fr: "Bouton Démarrer", tw: "開始按鈕", uk: "Кнопка «Пуск»").into(), start_logo_value, Op::PresetOverride(StartLogo)),
-        Row::Cycle(t!("Режим панели задач", "Taskbar layout mode", es: "Modo de barra", de: "Taskleisten-Modus", fr: "Mode de la barre", tw: "工作列版面模式", uk: "Режим панелі завдань").into(), layout_value, Op::PresetOverride(BarLayout)),
-        Row::Cycle(t!("Поверхность панели задач", "Taskbar surface", es: "Superficie de barra", de: "Taskleisten-Oberfläche", fr: "Surface de la barre", tw: "工作列外觀材質", uk: "Поверхня панелі завдань").into(), surface_value, Op::PresetOverride(BarSurface)),
+        Row::Header(tr!("rust_settings.look.overrides_header").into()),
+        Row::Cycle(tr!("rust_settings.look.overrides_tools_placement").into(), tools_value, Op::PresetOverride(ToolsPlacement)),
+        Row::Cycle(tr!("rust_settings.look.overrides_start_menu_style").into(), start_value, Op::PresetOverride(StartMenu)),
+        Row::Cycle(tr!("rust_settings.look.overrides_start_button").into(), start_logo_value, Op::PresetOverride(StartLogo)),
+        Row::Cycle(tr!("rust_settings.look.overrides_taskbar_layout").into(), layout_value, Op::PresetOverride(BarLayout)),
+        Row::Cycle(tr!("rust_settings.look.overrides_taskbar_surface").into(), surface_value, Op::PresetOverride(BarSurface)),
         Row::Hint(
             Box::new(Row::Switch(
-                t!("Сохранять настройки при смене темы", "Keep customizations when switching themes", es: "Mantener personalizaciones al cambiar de tema", de: "Anpassungen beim Themenwechsel behalten", fr: "Conserver les personnalisations au changement de thème", tw: "切換佈景主題時保留自訂設定", uk: "Зберігати налаштування при зміні теми").into(),
+                tr!("rust_settings.look.overrides_keep_customizations").into(),
                 keep_overrides_switch,
                 Op::KeepOverrides,
             )),
-            t!("Выкл. по умолчанию: смена темы применяет новый пресет целиком", "Off by default: switching themes applies the new preset cleanly", es: "Apagado por defecto: cambiar de tema aplica el nuevo preset completo", de: "Standardmäßig aus: Ein Themenwechsel übernimmt die neue Vorlage vollständig", fr: "Désactivé par défaut : changer de thème applique entièrement le nouveau préréglage", tw: "預設關閉：切換佈景主題時會完整套用新預設", uk: "Вимк. за замовчуванням: зміна теми застосовує новий пресет цілком").into(),
+            tr!("rust_settings.look.overrides_keep_customizations_hint").into(),
         ),
         Row::Item(
-            t!("Сбросить к пресету", "Reset to preset", es: "Restaurar al preset", de: "Auf Vorlage zurücksetzen", fr: "Rétablir le préréglage", tw: "重設為預設值", uk: "Скинути до пресету").into(),
+            tr!("rust_settings.look.overrides_reset_to_preset").into(),
             reset_status.into(),
             Cmd::ResetToPreset,
         ),

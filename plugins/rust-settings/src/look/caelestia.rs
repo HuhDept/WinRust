@@ -68,11 +68,11 @@ pub(crate) fn toggle_wallpaper_palette() {
 fn palette_toggle_row() -> Row {
     Row::Hint(
         Box::new(Row::Switch(
-            t!("Динамическая палитра из обоев", "Dynamic wallpaper palette", es: "Paleta dinámica del wallpaper", de: "Dynamische Hintergrundbild-Palette", fr: "Palette dynamique du fond d’écran", tw: "動態桌布調色盤", uk: "Динамічна палітра зі шпалер").into(),
+            tr!("rust_settings.look.caelestia_dynamic_palette").into(),
             dynamic_palette_switch,
             Op::WallpaperPalette,
         )),
-        t!("Подбирает цвета интерфейса из текущих обоев для любого стиля", "Derives UI colors from the current wallpaper on any preset", es: "Deriva los colores de la interfaz desde el fondo de pantalla en cualquier tema", de: "Leitet die Oberflächenfarben in jeder Vorlage aus dem Hintergrundbild ab", fr: "Adapte les couleurs de l’interface au fond d’écran dans n’importe quel thème", tw: "在任意預設下依據目前桌布產生介面色彩", uk: "Підбирає кольори інтерфейсу з поточних шпалер для будь-якого стилю").into(),
+        tr!("rust_settings.look.caelestia_dynamic_palette_hint").into(),
     )
 }
 
