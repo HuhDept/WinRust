@@ -41,6 +41,7 @@ fn list_subfolders_capped(parent: &Path, active_child: Option<&Path>, max_scan: 
     if !has_active {
         if let Some(active) = active_child.filter(|p| p.is_dir()) {
             let name = active.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| active.display().to_string());
+            out.truncate(max_dirs.saturating_sub(1)); // its place, however late its name sorts
             out.push((name, active.to_path_buf()));
         }
     }
@@ -90,6 +91,16 @@ pub(crate) unsafe fn open_chevron_menu(chrome: HWND, i: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_full_dropdown_still_has_the_active_child() {
+        let dir = std::env::temp_dir().join(format!("rx-crumb-full-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        for n in ["a", "b", "c", "zzz"] { fs::create_dir_all(dir.join(n)).unwrap(); }
+        let items = list_subfolders_capped(&dir, Some(&dir.join("zzz")), 2000, 3);
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(items.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["a", "b", "zzz"]);
+    }
 
     #[test]
     fn scan_budget_stops_even_with_few_subdirs_and_keeps_active_child() {
