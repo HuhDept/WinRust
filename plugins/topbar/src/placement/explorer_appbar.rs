@@ -50,8 +50,11 @@ thread_local! {
     static SLOTS: RefCell<Slots> = RefCell::new(Slots::default());
 }
 
-/// Whether the user enabled "Use Windows snapping" (`topbar-win-snap.txt`).
-pub(crate) fn enabled() -> bool { opt(Opt::WinSnap) != 0 }
+/// Whether direct `WM_COPYDATA` AppBar registration with Explorer's `Shell_TrayWnd` is enabled.
+/// Always on so primary and secondary bars reserve their strips directly with Explorer (#5052);
+/// falls back to legacy `SHAppBarMessage` / `SPI_SETWORKAREA` when Explorer is absent or rejects the call.
+/// `Opt::WinSnap` (`topbar-win-snap.txt`) only controls suspending topbar's own drag snapping.
+pub(crate) fn enabled() -> bool { true }
 
 pub(crate) fn edge_code(edge: workarea::Edge) -> u32 {
     match edge {
@@ -208,7 +211,7 @@ unsafe fn live_tray() -> Option<HWND> {
 
 unsafe fn ensure_registered(tray: HWND, hwnd: HWND, callback: u32, mon: [i32; 4]) -> bool {
     if SLOTS.with_borrow_mut(|s| { s.sync_tray(tray as isize); s.has(hwnd as isize) }) { return true; }
-    // If the bar was previously registered via legacy SHAppBarMessage before WinSnap was toggled on,
+    // If the bar was previously registered via legacy SHAppBarMessage,
     // remove the stale entry once and retry ABM_NEW cleanly.
     let ok = send_simple(tray, hwnd, callback, ABM_NEW)
         || (send_simple(tray, hwnd, 0, ABM_REMOVE) && send_simple(tray, hwnd, callback, ABM_NEW));

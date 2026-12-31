@@ -75,3 +75,8 @@ fn strip_intact_detects_lost_edge_and_allows_third_party_appbars() {
     // Autohide / floating bar reserves no strip.
     assert!(strip_intact(mon, mon, mon));
 }
+
+#[test]
+fn direct_explorer_appbar_is_enabled_by_default() {
+    assert!(enabled());
+}
