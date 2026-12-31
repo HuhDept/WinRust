@@ -154,7 +154,7 @@ mod tests {
     fn native_settings_aliases_match_system_settings_queries() {
         let path = format!(r"shell:AppsFolder\{}", crate::settings::NATIVE_SETTINGS_AUMID);
         let names = system_aliases(&path).expect("native settings aliases");
-        for q in ["settings", "system settings", "windows settings", "设置", "系统设置", "windows 设置", "設定", "系統設定"] {
+        for q in ["settings", "system settings", "windows settings", "设置", "系统设置", "windows 设置", "設定", "系統設定", "configuració", "configuració de windows", "configuració del sistema"] {
             assert!(score_query(&names, "", &Query::new(q)).is_some(), "{q}");
         }
         assert!(is_native_settings_alias("system settings", Lang::En));

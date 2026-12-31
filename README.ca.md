@@ -2,6 +2,8 @@
 
 <h1 align="center">WinRust</h1>
 
+<p align="center"><b>Aquesta és una síntesi en català.</b> La documentació completa es troba a la <a href="README.md">versió anglesa</a>.</p>
+
 <p align="center"><b>El teu Windows, sense brossa.</b><br>La barra de tasques, l’Explorador de fitxers, la cerca de fitxers i l’Administrador de tasques reconstruïts en Rust: natius, petits i ràpids.</p>
 
 <p align="center">
@@ -10,9 +12,13 @@
   <a href="README.md">Documentació completa en anglès</a>
 </p>
 
+<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a> · <a href="README.lo.md">ພາສາລາວ</a> · <a href="README.ar.md">العربية</a> · <b>Català</b></p>
+
 ## Per què WinRust
 
 WinRust reconstrueix parts de Windows amb programes Win32 natius, sense .NET ni Electron. Ofereix una barra de tasques, un gestor de fitxers, una cerca de fitxers i un administrador de tasques més lleugers, amb estils personalitzables i 20 idiomes.
+
+<a id="install"></a>
 
 ## Instal·la
 
@@ -36,7 +42,7 @@ WinRust reconstrueix parts de Windows amb programes Win32 natius, sense .NET ni 
 
 ## Idiomes
 
-La interfície està disponible en 20 idiomes, inclòs el català. La llengua es pot canviar des del selector de l’instal·lador, la configuració de la barra o **WinRust Settings → Personalització → Llengua de la interfície**. L’elecció es desa a `%ProgramData%\WinRust\lang.txt` amb el codi `ca`.
+La interfície està disponible en 20 idiomes, inclòs el català. La llengua es pot canviar des del selector de l’instal·lador, la configuració de la barra o **WinRust Settings → Personalització → Llengua de la interfície**. L’elecció es desa a `%ProgramData%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`, `ar`, `pl`, `id`, `nl`, `it`, `lo`, `ca`); en català s’usa el codi `ca`.
 
 Els texts que no tenen traducció mostren l’anglès, com en altres idiomes incomplets. S’han prioritzat els texts natius de l’Explorador i de les opcions de Windows.
 

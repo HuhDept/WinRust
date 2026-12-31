@@ -104,6 +104,8 @@ mod tests {
         assert_eq!(category(Lang::En, 0), PluralForm::Other);
         assert_eq!(category(Lang::En, 1), PluralForm::One);
         assert_eq!(category(Lang::En, 2), PluralForm::Other);
+        assert_eq!(category(Lang::Ca, 1), PluralForm::One);
+        assert_eq!(category(Lang::Ca, 2), PluralForm::Other);
         assert_eq!(category(Lang::Fr, 0), PluralForm::One);
         assert_eq!(category(Lang::Fr, 1), PluralForm::One);
         assert_eq!(category(Lang::Fr, 2), PluralForm::Other);
