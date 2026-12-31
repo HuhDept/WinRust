@@ -89,6 +89,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (112, winrust_common::startmenu::IGNORE_DOUBLE_WIN_FILE, false),
     (114, "topbar-click-through-gaps.txt", false),
     (113, "topbar-prtsc-primary.txt", false), // 1: PrtSc captures the primary display only (#3813)
+    (116, "topbar-no-wheel-cycle.txt", true), // 1: wheel over a grouped taskbar button does not cycle windows
 ];
 fn appdata_dir() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(PathBuf::from)
@@ -764,6 +765,28 @@ mod tests {
         write_opt_in(&dir, "topbar-prtsc-primary.txt", 0);
         assert_eq!(read_opt_in(&dir, "topbar-prtsc-primary.txt"), None);
         assert!(!dir.join("topbar-prtsc-primary.txt").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn no_wheel_cycle_flag_is_unique_defaults_on_and_persists() {
+        let mut seen = std::collections::HashSet::new();
+        for &(id, _, _) in FLAGS {
+            assert!(seen.insert(id), "duplicate flag id {id}");
+        }
+        assert!(FLAGS.contains(&(116, "topbar-no-wheel-cycle.txt", true)));
+        assert!(!(START_POWER_FLAG_BASE..=96).contains(&116));
+        assert_ne!(116, tiler::FLAG);
+        assert!(editors::extra_flag_state(116).is_none());
+        let dir = std::env::temp_dir().join(format!("wr_no_wheel_cycle_opt_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(read_opt_in(&dir, "topbar-no-wheel-cycle.txt"), None);
+        write_opt_in(&dir, "topbar-no-wheel-cycle.txt", 1);
+        assert_eq!(read_opt_in(&dir, "topbar-no-wheel-cycle.txt"), Some(1));
+        write_opt_in(&dir, "topbar-no-wheel-cycle.txt", 0);
+        assert_eq!(read_opt_in(&dir, "topbar-no-wheel-cycle.txt"), None);
+        assert!(!dir.join("topbar-no-wheel-cycle.txt").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
