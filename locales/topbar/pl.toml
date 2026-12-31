@@ -967,3 +967,6 @@
 "topbar.undo_show_windows_side_by_side" = "Cofnij ułożenie obok siebie"
 "topbar.undo_show_windows_stacked" = "Cofnij ułożenie w stos"
 "topbar.volume_2" = "Głośność"
+"topbar.ocr_recognizing" = "Rozpoznawanie tekstu..."
+"topbar.ocr_copy_all" = "Kopiuj cały tekst"
+"topbar.ocr_back" = "Wstecz"

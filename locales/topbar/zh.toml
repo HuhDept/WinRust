@@ -961,3 +961,6 @@
 "topbar.undo_show_windows_side_by_side" = "撤销并排显示窗口"
 "topbar.undo_show_windows_stacked" = "撤销堆叠显示窗口"
 "topbar.volume_2" = "音量"
+"topbar.ocr_recognizing" = "正在识别文字..."
+"topbar.ocr_copy_all" = "复制全部文字"
+"topbar.ocr_back" = "返回"

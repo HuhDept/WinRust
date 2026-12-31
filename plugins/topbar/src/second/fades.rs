@@ -25,3 +25,29 @@ pub(super) unsafe fn with(hwnd: HWND, draw: impl FnOnce()) {
 pub(super) fn forget(hwnd: HWND) {
     KEPT.with_borrow_mut(|k| k.remove(&(hwnd as isize)));
 }
+
+#[cfg(test)]
+#[test]
+fn each_bar_draws_with_its_own_fades_and_leaves_the_main_bars_alone() {
+    let (a, b) = (1 as HWND, 2 as HWND);
+    let level = |key: i32| HV.with_borrow(|m| m.get(&key).map(|e| e.0));
+    let light = |v: f32| HV.with_borrow_mut(|m| m.insert(3, (v, 0)));
+    light(1.0);
+    PRESS.set((3, 7));
+    crate::BUSY.set(true);
+    unsafe {
+        with(a, || {
+            assert_eq!((level(3), PRESS.get().0, crate::BUSY.get()), (None, i32::MIN, false));
+            light(0.5);
+        });
+        with(b, || assert_eq!(level(3), None));
+        assert_eq!((level(3), PRESS.get(), crate::BUSY.get()), (Some(1.0), (3, 7), true));
+        with(a, || assert_eq!(level(3), Some(0.5)));
+        forget(a);
+        with(a, || assert_eq!(level(3), None));
+    }
+    // with one test thread the next test would start with a lit button, a press and a running fade
+    HV.with_borrow_mut(|m| m.clear());
+    PRESS.set((i32::MIN, 0));
+    crate::BUSY.set(false);
+}

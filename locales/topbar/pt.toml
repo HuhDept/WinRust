@@ -866,3 +866,6 @@
 "topbar.undo_show_windows_side_by_side" = "Desfazer Mostrar janelas lado a lado"
 "topbar.undo_show_windows_stacked" = "Desfazer Mostrar janelas empilhadas"
 "topbar.volume_2" = "Volume"
+"topbar.ocr_recognizing" = "Reconhecendo texto..."
+"topbar.ocr_copy_all" = "Copiar todo o texto"
+"topbar.ocr_back" = "Voltar"

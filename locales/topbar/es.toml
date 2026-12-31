@@ -960,3 +960,6 @@
 "topbar.undo_show_windows_side_by_side" = "Deshacer Mostrar ventanas en paralelo"
 "topbar.undo_show_windows_stacked" = "Deshacer Mostrar ventanas apiladas"
 "topbar.volume_2" = "Volumen"
+"topbar.ocr_recognizing" = "Reconociendo texto..."
+"topbar.ocr_copy_all" = "Copiar todo el texto"
+"topbar.ocr_back" = "Atrás"

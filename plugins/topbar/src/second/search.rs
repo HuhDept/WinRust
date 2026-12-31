@@ -34,7 +34,7 @@ pub(super) fn span(list: &[usize], slots: &[(i32, i32)]) -> Option<(i32, i32)> {
 pub(super) unsafe fn paint(dc: HDC, r: RECT, hot: bool, f_glyph: HFONT) {
     let font = SelectObject(dc, f_glyph);
     let wide = search_slots() > 1;
-    if hot { fill(dc, r, pal().hover, if wide { sc(16) } else { bar_btn_rad() }); }
+    glow(dc, SEARCH, hot, r, pal().bg, pal().hover, if wide { sc(16) } else { bar_btn_rad() });
     if wide { crate::search_field(dc, r, f_glyph) } else { crate::lead_icon(dc, crate::SEARCH_GLYPH, r, hot, f_glyph) }
     SelectObject(dc, font);
 }

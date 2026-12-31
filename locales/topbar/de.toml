@@ -967,3 +967,6 @@
 "topbar.undo_show_windows_side_by_side" = "Fenster nebeneinander anzeigen rückgängig machen"
 "topbar.undo_show_windows_stacked" = "Fenster stapeln rückgängig machen"
 "topbar.volume_2" = "Lautstärke"
+"topbar.ocr_recognizing" = "Text wird erkannt..."
+"topbar.ocr_copy_all" = "Gesamten Text kopieren"
+"topbar.ocr_back" = "Zurück"

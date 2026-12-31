@@ -942,3 +942,6 @@
 "topbar.undo_show_windows_side_by_side" = "التراجع عن إظهار النوافذ جنبًا إلى جنب"
 "topbar.undo_show_windows_stacked" = "التراجع عن إظهار النوافذ مكدّسة"
 "topbar.volume_2" = "مستوى الصوت"
+"topbar.ocr_recognizing" = "جارٍ التعرف على النص..."
+"topbar.ocr_copy_all" = "نسخ كل النص"
+"topbar.ocr_back" = "رجوع"

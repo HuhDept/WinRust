@@ -599,3 +599,6 @@
 "topbar.send_file" = "파일 보내기"
 "topbar.start_3" = "시작"
 "topbar.volume_2" = "볼륨"
+"topbar.ocr_recognizing" = "텍스트 인식 중..."
+"topbar.ocr_copy_all" = "모든 텍스트 복사"
+"topbar.ocr_back" = "뒤로"

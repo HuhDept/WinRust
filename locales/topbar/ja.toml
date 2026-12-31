@@ -866,3 +866,6 @@
 "topbar.undo_show_windows_side_by_side" = "「横に並べて表示」を元に戻す"
 "topbar.undo_show_windows_stacked" = "「上下に並べて表示」を元に戻す"
 "topbar.volume_2" = "音量"
+"topbar.ocr_recognizing" = "テキストを認識中..."
+"topbar.ocr_copy_all" = "すべてのテキストをコピー"
+"topbar.ocr_back" = "戻る"
