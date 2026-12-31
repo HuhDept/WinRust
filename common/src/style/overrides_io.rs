@@ -56,7 +56,10 @@ pub fn migrate_from_legacy(snap: &LegacySnapshot) -> UserOverrides {
     }
 }
 
-fn load_in(dir: Option<&Path>) -> UserOverrides {
+/// Reads `overrides.txt`; when that file does not exist yet, folds the legacy `.txt` mirrors (corners, side,
+/// align-left, start-left, floating, bar-opacity, ui-font) into a `UserOverrides` in memory instead. Reading
+/// never writes, deletes or alters a mirror file.
+fn load_in_with_legacy(dir: Option<&Path>) -> UserOverrides {
     if let Some(text) = read_file_in(dir, FILE) {
         return parse_overrides(&text);
     }
@@ -75,11 +78,11 @@ fn load_in(dir: Option<&Path>) -> UserOverrides {
 static CACHE: LazyLock<Mutex<UserOverrides>> = LazyLock::new(|| Mutex::new(UserOverrides::default()));
 static AT: AtomicU64 = AtomicU64::new(0);
 
-/// Returns the cached `UserOverrides`, lazily migrating from legacy `.txt` files when `overrides.txt` is absent.
+/// Returns the cached `UserOverrides`, lazily folding the legacy `.txt` mirrors when `overrides.txt` is absent.
 pub fn user_overrides() -> UserOverrides {
     let mut slot = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if stale(AT.load(Relaxed)) {
-        *slot = load_in(data_dir().as_deref());
+        *slot = load_in_with_legacy(data_dir().as_deref());
         AT.store(now_ms().max(1), Relaxed);
     }
     slot.clone()
@@ -93,13 +96,21 @@ fn save_in(dir: Option<&Path>, next: &UserOverrides) -> io::Result<()> {
     write_file_in(dir, FILE, &serialize_overrides(next))
 }
 
+/// The first write of `overrides.txt` (no file yet): starts from the folded legacy mirrors, applies `f`,
+/// and writes the file once. The mirror files stay as they are. With an `overrides.txt` in place this is
+/// the old in-place update and the mirrors are ignored.
+fn update_overrides_in<F: FnOnce(&mut UserOverrides)>(dir: Option<&Path>, f: F) -> io::Result<UserOverrides> {
+    let mut next = load_in_with_legacy(dir);
+    f(&mut next);
+    save_in(dir, &next)?;
+    Ok(next)
+}
+
 /// Atomically updates `overrides.txt` in-place via `f` and refreshes the in-process cache.
 pub fn try_update_overrides<F: FnOnce(&mut UserOverrides)>(f: F) -> io::Result<()> {
     let dir = data_dir();
     let mut slot = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    let mut next = load_in(dir.as_deref());
-    f(&mut next);
-    save_in(dir.as_deref(), &next)?;
+    let next = update_overrides_in(dir.as_deref(), f)?;
     *slot = next;
     AT.store(now_ms().max(1), Relaxed);
     Ok(())
@@ -123,7 +134,7 @@ fn clear_legacy_mirrors(dir: Option<&Path>) {
 pub fn try_reset_overrides_to_preset() -> io::Result<()> {
     let dir = data_dir();
     let mut slot = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    let cur = load_in(dir.as_deref());
+    let cur = load_in_with_legacy(dir.as_deref());
     let next = UserOverrides { keep_overrides_on_preset_switch: cur.keep_overrides_on_preset_switch, ..Default::default() };
     save_in(dir.as_deref(), &next)?;
     clear_legacy_mirrors(dir.as_deref());
@@ -132,15 +143,22 @@ pub fn try_reset_overrides_to_preset() -> io::Result<()> {
     Ok(())
 }
 
+/// A preset switch: starts from `load_in_with_legacy`, keeps everything when the user asked for that, and
+/// otherwise resets on disk and clears the legacy mirrors, which the reset replaces.
+fn preset_switch_in(dir: Option<&Path>) -> io::Result<UserOverrides> {
+    let cur = load_in_with_legacy(dir);
+    let next = switch_preset_overrides(&cur);
+    if !cur.keep_overrides_on_preset_switch {
+        save_in(dir, &next)?;
+        clear_legacy_mirrors(dir);
+    }
+    Ok(next)
+}
+
 pub(super) fn on_preset_switch() -> io::Result<()> {
     let dir = data_dir();
     let mut slot = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    let cur = load_in(dir.as_deref());
-    let next = switch_preset_overrides(&cur);
-    if !cur.keep_overrides_on_preset_switch {
-        save_in(dir.as_deref(), &next)?;
-        clear_legacy_mirrors(dir.as_deref());
-    }
+    let next = preset_switch_in(dir.as_deref())?;
     *slot = next;
     AT.store(now_ms().max(1), Relaxed);
     Ok(())
@@ -228,12 +246,80 @@ mod tests {
         std::fs::write(dir.join("corners.txt"), "round").unwrap();
         std::fs::write(dir.join("side.txt"), "bottom").unwrap();
         std::fs::write(dir.join("align-left.txt"), "0").unwrap();
-        let loaded = load_in(Some(&dir));
+        let loaded = load_in_with_legacy(Some(&dir));
         assert_eq!(loaded.corners, Some(CornerMode::Round));
         assert_eq!(loaded.side, Some(Side::Bottom));
         assert_eq!(loaded.align_left, Some(false));
         assert!(!dir.join("overrides.txt").exists(), "read must not write overrides.txt");
         assert!(dir.join("corners.txt").exists(), "legacy files must remain untouched");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn temp_dir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("winrust-overrides-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn first_overrides_write_folds_the_legacy_mirrors_and_leaves_them_alone() {
+        let dir = temp_dir("fold-a");
+        std::fs::write(dir.join("corners.txt"), "square").unwrap();
+        let next = update_overrides_in(Some(&dir), |o| o.light = Some(true)).unwrap();
+        assert_eq!(next.corners, Some(CornerMode::Square));
+        assert_eq!(next.light, Some(true));
+        let saved = std::fs::read_to_string(dir.join("overrides.txt")).unwrap();
+        assert!(saved.contains("corners=square") && saved.contains("light=1"), "{saved}");
+        assert_eq!(std::fs::read_to_string(dir.join("corners.txt")).unwrap(), "square", "mirror untouched");
+        assert!(!dir.join("side.txt").exists(), "no mirror is created");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_existing_overrides_file_ignores_the_legacy_mirrors() {
+        let dir = temp_dir("fold-b");
+        std::fs::write(dir.join("overrides.txt"), "bar_opacity=70\n").unwrap();
+        std::fs::write(dir.join("corners.txt"), "square").unwrap();
+        let next = update_overrides_in(Some(&dir), |o| o.light = Some(true)).unwrap();
+        assert_eq!(next.corners, None, "legacy ignored once overrides.txt exists");
+        assert_eq!(next.bar_opacity, Some(70));
+        assert_eq!(next.light, Some(true));
+        assert_eq!(std::fs::read_to_string(dir.join("corners.txt")).unwrap(), "square");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_legacy_bar_opacity_file_folds_into_the_user_opacity_and_keeps_its_key() {
+        let dir = temp_dir("fold-c");
+        std::fs::write(dir.join("bar-opacity.txt"), "85").unwrap();
+        let next = update_overrides_in(Some(&dir), |o| o.align_left = Some(true)).unwrap();
+        assert_eq!(next.bar_opacity, Some(85));
+        assert_eq!(next.align_left, Some(true));
+        let saved = std::fs::read_to_string(dir.join("overrides.txt")).unwrap();
+        assert!(saved.contains("bar_opacity=85") && saved.contains("align_left=1"), "{saved}");
+        assert_eq!(std::fs::read_to_string(dir.join("bar-opacity.txt")).unwrap(), "85", "mirror untouched");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn preset_switch_starts_from_the_folded_legacy_and_keeps_or_resets() {
+        // keep=false: the switch clears every property override and writes overrides.txt once.
+        let dir = temp_dir("fold-sw");
+        std::fs::write(dir.join("corners.txt"), "square").unwrap();
+        let next = preset_switch_in(Some(&dir)).unwrap();
+        assert_eq!(next, UserOverrides::default());
+        assert!(dir.join("overrides.txt").exists(), "the switch wrote overrides.txt");
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // keep=true: the file's overrides stay, nothing is rewritten, and no mirror is touched.
+        let dir = temp_dir("fold-keep");
+        write_file_in(Some(&dir), "overrides.txt", "keep_overrides_on_preset_switch=1\ncorners=square\n").unwrap();
+        let before = std::fs::read_to_string(dir.join("overrides.txt")).unwrap();
+        let next = preset_switch_in(Some(&dir)).unwrap();
+        assert_eq!(next.corners, Some(CornerMode::Square));
+        assert!(next.keep_overrides_on_preset_switch);
+        assert_eq!(std::fs::read_to_string(dir.join("overrides.txt")).unwrap(), before);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
