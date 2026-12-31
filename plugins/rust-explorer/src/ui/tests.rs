@@ -1153,7 +1153,7 @@ mod tab_overflow_tests {
             for width_dip in [0, 40, 80, 120, 150, 220, 300, 400, 520, 760, 790, 900, 1200] {
                 let cw = sc(width_dip);
                 for n in [0, 1, 2, 3, 15, 16, 17, 30, 120] {
-                    let actives: &[usize] = if n == 0 { &[0] } else if n == 1 { &[0] } else { &[0, n / 2, n - 1] };
+                    let actives: &[usize] = if n <= 1 { &[0] } else { &[0, n / 2, n - 1] };
                     for &active in actives {
                         reset_tab_scroll();
                         set_tabs(n, active);
