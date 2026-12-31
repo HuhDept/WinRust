@@ -133,12 +133,23 @@ pub(crate) fn expand_env(s: &str) -> String {
                 None => { out.push('%'); out.push_str(var); out.push('%'); }
             }
         } else {
-            out.push('%'); out.push_str(var); out.push('%');
+            out.push('%'); // a plain sign: the next one may start a variable
+            rest = after;
+            continue;
         }
         rest = &after[j + 1..];
     }
     out.push_str(rest);
     out
+}
+
+#[cfg(test)]
+#[test]
+fn a_lone_percent_sign_does_not_take_the_next_variable() {
+    let root = env::var("SystemRoot").unwrap();
+    assert_eq!(expand_env(r"C:\50%\%SystemRoot%\x"), format!(r"C:\50%\{root}\x"));
+    assert_eq!(expand_env("50% %SystemRoot%"), format!("50% {root}"));
+    for same in ["100%", "50% of 20%", "%%", "%no such variable%", "%NO_SUCH_VARIABLE_HERE%"] { assert_eq!(expand_env(same), same); }
 }
 
 // ---------- adding a new file type (registered per user under HKCU\Software\Classes) ----------
