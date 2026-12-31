@@ -43,11 +43,13 @@ impl Theme {
     }
     /// Reads a code made by `share_code`; whitespace and text around it (such as backticks) are ignored.
     pub fn from_share_code(code: &str) -> Option<Theme> {
-        let compact: String = code.chars().filter(|c| !c.is_whitespace()).collect();
-        let start = compact.find(LOOK_CODE_PREFIX)? + LOOK_CODE_PREFIX.len();
-        let data: String = compact[start..].chars().take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '+' | '/' | '=')).collect();
-        let bytes = b64url_decode(&data)?;
-        Theme::parse(std::str::from_utf8(&bytes).ok()?)
+        let read = |text: &str| {
+            let start = text.find(LOOK_CODE_PREFIX)? + LOOK_CODE_PREFIX.len();
+            let data: String = text[start..].chars().take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '+' | '/' | '=')).collect();
+            Theme::parse(std::str::from_utf8(&b64url_decode(&data)?).ok()?)
+        };
+        // as `share_code` made it, up to the first space; else a code that was broken into lines
+        read(code).or_else(|| read(&code.chars().filter(|c| !c.is_whitespace()).collect::<String>()))
     }
 }
 
