@@ -69,7 +69,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `mac/mod.rs` | macOS dock sizing, status layout, bell, width animation, and submodule re-exports. |
 | `mac/shapes.rs` | macOS dock rounded primitives and vector glyphs. |
 | `mac/system.rs` | macOS dock welcome page, user avatar, DIB helper, and update-aware power actions. |
-| `notif.rs` | The notifications under the calendar (#126): Windows keeps them, UserNotificationListener reads and dismisses |
+| `notif/` | notifications under the calendar (#126): WinRT reads/dismissal (`mod.rs`), app activation (`activate.rs`), pure dedup/backoff/QUNS state (`state.rs`), and wpndatabase watcher (`watch.rs`). |
 | `options.rs` | the settings files and use counters. |
 | `paint/` | drawing the bar (`mod.rs`, `bar.rs`, `icons.rs`, `logo.rs`, `side_clock.rs`, `surface.rs`, `vertical.rs`, `paint_tests.rs`). |
 | `paint/app_logo.rs`, `paint/symbols.rs` | the user's own app logos (`%LOCALAPPDATA%\caelestia-icons`); Material Symbols outlines. |

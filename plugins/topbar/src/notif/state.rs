@@ -1,6 +1,6 @@
 //! Pure notification deduplication, polling backoff, trailing-retry state, read diagnostics, and cache rules.
 
-use super::notif::Note;
+use super::Note;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant, SystemTime};
 

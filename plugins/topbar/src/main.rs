@@ -67,10 +67,7 @@ mod start_prefs; // live Start layout/grouping preferences shared with rust-sett
 mod start_index; // locale-aware first-letter index and navigation arithmetic (pure, tested)
 mod loose; // which loose .exe files rust-search finds become Start rows: pure, testable on the host
 mod dropopen; // what a drop on an app's button does: pure, testable on the host
-mod notif; // notifications under the calendar
-mod notif_activate; // documented app-notification activation and fallbacks
-mod notif_state; // pure deduplication, backoff, batch sizing, and QUNS gating
-mod notif_watch; // event-driven wpndatabase watcher + metadata-only timing log
+mod notif; // notifications under the calendar, activation, state, and wpndatabase watcher
 mod notify_ui; // unified adaptive theme-aware notification cards
 mod lowbat; // the low battery notice without Explorer: once a level, the rule is pure
 mod quiet; // "Do not disturb"

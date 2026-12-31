@@ -161,7 +161,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         TOAST => {
             notify_ui::drain_and_show();
         }
-        crate::notif_activate::ACTIVATE_DONE => {
+        crate::notif::activate::ACTIVATE_DONE => {
             notify_ui::apply_activate_result(wp as u64, lp);
         }
         SNIP if wp == 13 => say(hwnd, clip::color_notice(lp)), SNIP if wp == 14 => shot::auto_copy::show_pending(hwnd),

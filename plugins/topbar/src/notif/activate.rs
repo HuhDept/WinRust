@@ -2,7 +2,7 @@
 //! Uses exact AUMID matching first, then OS-registered executable paths and unambiguous stem equality; never spawns
 //! a stale `LocalServer32` copy when a matching process is already running, and never fakes success.
 
-use super::*;
+use crate::*;
 use crate::notify_ui::app_icon::exact_stem_matches;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
@@ -248,7 +248,7 @@ fn run_activation(trays: &[TraySnap], aumid: &str, app: &str) -> isize {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::*;
     fn cand(hwnd: isize, aumid: &str, exe: &str, cls: &str, vis: bool, iconic: bool, z: usize) -> WinCand {
         WinCand { hwnd, pid: hwnd as u32, aumid: aumid.into(), exe: exe.into(), cls: cls.into(), visible: vis, iconic, app_style: true, w: 1200, h: 800, z_order: z }
     }
