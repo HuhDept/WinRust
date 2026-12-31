@@ -61,7 +61,7 @@ pub(crate) use msix_id::pick_app_id;
 #[cfg(test)]
 pub(crate) use exe::app_style;
 #[cfg(test)]
-use icons::{is_apps_folder, family_app_id, with_app_ids, AppIds};
+use icons::{is_apps_folder, is_packaged_app, family_app_id, with_app_ids, AppIds};
 #[cfg(test)]
 use process::{may_sweep_descendants};
 #[cfg(test)]
@@ -85,6 +85,13 @@ mod tests {
     fn a_window_named_like_its_process_is_the_process() {
         assert!(!own_app_id("microsoft.windowscalculator_8wekyb3d8bbwe!app", "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"));
         assert!(!own_app_id("", "chrome"), "a window with no id has nothing to tell");
+    }
+
+    #[test]
+    fn only_store_app_ids_are_packaged() {
+        assert!(is_packaged_app(r"shell:AppsFolder\Microsoft.MicrosoftStickyNotes_8wekyb3d8bbwe!App"));
+        assert!(!is_packaged_app(r"shell:AppsFolder\Chrome"));
+        assert!(!is_packaged_app(r"C:\Tools\wow!\app.exe"));
     }
 
     #[test]
