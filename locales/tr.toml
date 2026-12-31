@@ -516,3 +516,8 @@
 "rs_shell.dry_run.runonce" = "runonce: {} = {}"
 "rs_shell.dry_run.topbar" = "topbar: {} ({})"
 "rs_shell.dry_run.wallpaper" = "duvar kağıdı: {:?}"
+"wiztree.hint.click" = "Tık: klasörü aç / dosyayı göster    Ctrl+tık: Explorer'da göster"
+"wiztree.hint.drive" = "{}: sürücü"
+"wiztree.hint.rescan" = "{}: yeniden tara"
+"wiztree.hint.right_click_key_up" = "Sağ tık, {}: yukarı"
+"wiztree.hint.right_click_up" = "Sağ tık: yukarı"
