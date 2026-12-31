@@ -110,11 +110,7 @@ mod tests {
         let rects = bar.layout(area, 1.0);
         assert_eq!(rects.len(), bar.buttons.len());
         for r in &rects {
-            assert!(
-                r.left >= area.left && r.right <= area.right,
-                "a button escaped the bar: {}..{} outside {}..{}",
-                r.left, r.right, area.left, area.right
-            );
+            assert!(r.left >= area.left && r.right <= area.right, "a button escaped the bar: {}..{}", r.left, r.right);
             assert!(r.bottom <= area.bottom && r.top >= area.top);
         }
         for (r, b) in rects.iter().zip(&bar.buttons) {

@@ -92,7 +92,7 @@ pub(crate) unsafe fn draw(cd: &NMLVCUSTOMDRAW) -> LRESULT {
             SendMessageW(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize);
             let mid = (r.left + r.right) / 2;
             let cell = rc(mid - sc(t.w) / 2, r.top, mid - sc(t.w) / 2 + sc(t.w), r.top + sc(t.h));
-            let b = CreateSolidBrush(listbg());
+            let r = super::theme_bridge::resolve_theme(); let b = CreateSolidBrush(super::theme_bridge::listbg_resolved(&r));
             FillRect(dc, &cell, b);
             DeleteObject(b);
             let sel = SendMessageW(list, LVM_GETITEMSTATE, i, (LVIS_SELECTED | LVIS_DROPHILITED) as isize) != 0; // or a drag is over it
@@ -105,7 +105,7 @@ pub(crate) unsafe fn draw(cd: &NMLVCUSTOMDRAW) -> LRESULT {
 
 unsafe fn draw_tile(dc: HDC, card: RECT, t: Tile, root: &str, icon: i32, back: u32) {
     let Some((title, kind, cap)) = drive_info(root) else { return };
-    if back != listbg() { fill(dc, card, back, sc(10)); }
+    let r = super::theme_bridge::resolve_theme(); if back != super::theme_bridge::listbg_resolved(&r) { fill(dc, card, back, sc(10)); }
     let (pad, px) = (sc(PAD), sc(t.icon));
     let text_h = sc(if cap.is_some() { TEXT_H } else { TITLE_H + NOTE_H }); // a drive without a known capacity has no bar
     let (ix, iy, left, mut y) = if t.beside {

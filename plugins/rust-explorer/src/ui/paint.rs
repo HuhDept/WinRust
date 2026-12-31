@@ -120,12 +120,22 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     let dc = FRAME.with(|f| f.get(wdc, cr.right, cr.bottom));
     if dc.is_null() { EndPaint(hwnd, &ps); return; }
     BUSY.set(false);
-    fill_rect_solid(dc, &cr, pal().bg);
+    let theme = super::theme_bridge::resolve_theme();
+    let accent = super::theme_bridge::selection_fill(&theme);
+    let ctrl_rad = sc(super::theme_bridge::control_radius_dip(&theme) * 2);
+    let (body_fam, body_px, body_w) = super::theme_bridge::body_font(&theme);
+    let (cap_fam, cap_px, cap_w) = super::theme_bridge::caption_font(&theme);
+    fill_rect_solid(dc, &cr, super::theme_bridge::window_bg(&theme));
     winrust_common::style::backdrop(dc, cr, sc(100) as f32 / 100.0);
     SetBkMode(dc, TRANSPARENT as i32);
     let l = layout(cr.right, labels.len());
     let hot = HOT.get();
-    let (f_txt, f_glyph, f_small, f_chip) = (kept_font(13, 400, ui_face()) as HFONT, kept_font(16, 400, winrust_common::style::icon_face()) as HFONT, kept_font(12, 400, winrust_common::style::icon_face()) as HFONT, kept_font(12, 400, ui_face()) as HFONT);
+    let (f_txt, f_glyph, f_small, f_chip) = (
+        kept_font(body_px, body_w, &body_fam) as HFONT,
+        kept_font(16, 400, winrust_common::style::icon_face()) as HFONT,
+        kept_font(12, 400, winrust_common::style::icon_face()) as HFONT,
+        kept_font(cap_px, cap_w, &cap_fam) as HFONT,
+    );
     let of = SelectObject(dc, f_txt);
 
     // tabs
@@ -142,7 +152,7 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
         if ta > 0.01 {
             let half = sc(12).min((t.right - t.left) / 2);
             let cx = (t.left + t.right) / 2;
-            fill(dc, rc(cx - half, t.bottom - sc(3), cx + half, t.bottom), mix(pal().active, pal().accent, ta), sc(3));
+            fill(dc, rc(cx - half, t.bottom - sc(3), cx + half, t.bottom), mix(pal().active, accent, ta), sc(3));
         }
         let close = l.close[i];
         let (mut text_r, has_spot) = tab_caption(*t, close, colors[i].is_some());
@@ -189,7 +199,7 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     SelectObject(dc, f_glyph);
     for (k, r, g, enabled) in [(BACK, l.back, "\u{E72B}", can_back), (FWD, l.fwd, "\u{E72A}", can_fwd), (UP, l.up, "\u{E74A}", true), (RELOAD, l.reload, "\u{E72C}", true), (SEARCH, l.search, "\u{E721}", true), (VIEW, l.view, if thumbs { "\u{E80A}" } else { "\u{E8FD}" }, true), (MORE, l.more, "\u{E712}", true)] {
         if r.right <= r.left { continue; }
-        if enabled { glow(dc, k, r, pal().bg, pal().hover, sc(8), hot == k); }
+        if enabled { glow(dc, k, r, pal().bg, pal().hover, ctrl_rad, hot == k); }
         text(dc, g, r, if enabled { pal().text } else { off() }, DT_CENTER);
     }
     // the details pane toggle: lit while the pane is shown

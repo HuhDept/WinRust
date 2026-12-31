@@ -22,8 +22,11 @@ pub unsafe fn paint_status(h: HWND) {
     thread_local!(static FRAME: BackBuffer = const { BackBuffer::new() });
     let dc = FRAME.with(|f| f.get(wdc, cr.right, cr.bottom));
     if dc.is_null() { EndPaint(h, &ps); return; }
+    let theme = super::theme_bridge::resolve_theme();
+    let kind = super::theme_bridge::status_kind(&theme);
+    let status_h = sc(super::theme_bridge::status_h_dip(&theme));
     // The window paints the left margin. The list and its header paint the right one, before the scrollbar.
-    let (top, bottom) = (chrome_height(cr.right), cr.bottom - sc(STATUS_H));
+    let (top, bottom) = (chrome_height(cr.right), cr.bottom - status_h);
     let nav = NAVWND.get() as HWND;
     let mut nw = if cr.right > sc(760) { sc(clamp_nav_w(nav_w_vis().round() as i32, cr.right, SCALE.get())) } else { 0 };
     if !nav.is_null() {
@@ -36,7 +39,7 @@ pub unsafe fn paint_status(h: HWND) {
     }
     if bottom > top {
         let right = nw + sc(LIST_MARGIN);
-        fill(dc, rc(nw, top, right, bottom), listbg(), 0);
+        { let r = super::theme_bridge::resolve_theme(); fill(dc, rc(nw, top, right, bottom), super::theme_bridge::listbg_resolved(&r), 0); }
         let list = ST.with(|c| c.try_borrow().ok().map_or(ptr::null_mut(), |s| s.list));
         let hdr: HWND = if list.is_null() { ptr::null_mut() } else { SendMessageW(list, LVM_GETHEADER, 0, 0) as HWND };
         let mut hr: RECT = std::mem::zeroed();
@@ -54,12 +57,14 @@ pub unsafe fn paint_status(h: HWND) {
         BitBlt(wdc, nw, top, right - nw, bottom - top, dc, nw, top, SRCCOPY);
     }
 
-    let strip = rc(0, cr.bottom - sc(STATUS_H), cr.right, cr.bottom);
+    let strip = rc(0, cr.bottom - status_h, cr.right, cr.bottom);
     let bg = CreateSolidBrush(pal().bg);
     FillRect(dc, &strip, bg);
     DeleteObject(bg);
-    winrust_common::style::backdrop(dc, strip, sc(100) as f32 / 100.0);
-    fill(dc, rc(0, strip.top, cr.right, strip.top + 1), pal().line, 0); // hairline above the status line
+    if kind == super::era::EraStatusKind::Win11Minimal {
+        winrust_common::style::backdrop(dc, strip, sc(100) as f32 / 100.0);
+        fill(dc, rc(0, strip.top, cr.right, strip.top + 1), pal().line, 0); // hairline above the status line
+    }
     let snap = ST.with(|c| {
         c.try_borrow().ok().map(|s| {
             // selected count and the total size of the selected files
@@ -93,24 +98,31 @@ pub unsafe fn paint_status(h: HWND) {
             crate::sort_extra::duration_label(),
         ][SORT_COL.load(Relaxed).min(6)];
         let right = format!("{by} {}", if SORT_ASC.load(Relaxed) { "\u{2191}" } else { "\u{2193}" });
-        let f = font(12, 400, ui_face()) as HFONT;
+        let (fam, px, w) = super::theme_bridge::caption_font(&theme);
+        let f = kept_font(px, w, &fam) as HFONT;
         let of = SelectObject(dc, f);
         SetBkMode(dc, TRANSPARENT as i32);
-        text(dc, &left, rc(strip.left + sc(14), strip.top, strip.right / 2, strip.bottom), pal().dim, DT_LEFT);
-        if !drives {
-            text(dc, &right, rc(strip.right / 2, strip.top, strip.right - sc(14), strip.bottom), pal().dim, DT_RIGHT);
+        if kind == super::era::EraStatusKind::Win11Minimal {
+            text(dc, &left, rc(strip.left + sc(14), strip.top, strip.right / 2, strip.bottom), pal().dim, DT_LEFT);
+            if !drives {
+                text(dc, &right, rc(strip.right / 2, strip.top, strip.right - sc(14), strip.bottom), pal().dim, DT_RIGHT);
+            }
+        } else {
+            let era_snap = super::era::EraStatusSnapshot { left_text: left, right_text: if drives { String::new() } else { right }, enabled: true };
+            super::era::paint_status_era(dc, strip, kind, &era_snap, SCALE.get());
         }
         SelectObject(dc, of);
-        DeleteObject(f);
     }
-    BitBlt(wdc, 0, strip.top, cr.right, sc(STATUS_H), dc, 0, strip.top, SRCCOPY);
+    BitBlt(wdc, 0, strip.top, cr.right, status_h, dc, 0, strip.top, SRCCOPY);
     EndPaint(h, &ps);
 }
 
 pub unsafe fn status_dirty(h: HWND) {
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(h, &mut cr);
-    let strip = rc(0, cr.bottom - sc(STATUS_H), cr.right, cr.bottom);
+    let theme = super::theme_bridge::resolve_theme();
+    let status_h = sc(super::theme_bridge::status_h_dip(&theme));
+    let strip = rc(0, cr.bottom - status_h, cr.right, cr.bottom);
     InvalidateRect(h, &strip, 0);
     if checks::on() { // the box over the list tells whether all are selected
         let hdr = ST.with(|c| c.try_borrow().map_or(ptr::null_mut(), |st| put(st.list, LVM_GETHEADER, 0, 0) as HWND));

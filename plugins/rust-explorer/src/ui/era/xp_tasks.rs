@@ -142,11 +142,7 @@ mod tests {
         // no two rows overlap
         let sorted = hits.clone();
         for w in sorted.windows(2) {
-            assert!(
-                w[0].0.bottom <= w[1].0.top,
-                "rows overlap: bottom {} > top {}",
-                w[0].0.bottom, w[1].0.top
-            );
+            assert!(w[0].0.bottom <= w[1].0.top, "rows overlap: {} vs {}", w[0].0.bottom, w[1].0.top);
         }
     }
 

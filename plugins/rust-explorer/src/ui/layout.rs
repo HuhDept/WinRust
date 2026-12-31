@@ -41,7 +41,11 @@ pub(crate) fn new_button_w() -> i32 {
 fn separate_address(cw: i32) -> bool { cw < sc(1100) }
 
 pub(crate) fn chrome_height(cw: i32) -> i32 {
-    sc(CHROME_H) + if separate_address(cw) { sc(44) } else { 0 }
+    // Consume engine axes (era_variant + geometry) for chrome metrics.
+    let theme = super::theme_bridge::resolve_theme();
+    let m = super::theme_bridge::chrome_metrics(&theme, cw, SCALE.get());
+    let base = m.chrome_h.max(sc(CHROME_H));
+    base + if separate_address(cw) { sc(44) } else { 0 }
 }
 
 pub(crate) fn layout(cw: i32, n: usize) -> Layout {

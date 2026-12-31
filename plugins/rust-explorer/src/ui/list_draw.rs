@@ -98,7 +98,7 @@ pub(crate) unsafe fn clear_below_rows(list: HWND, dc: HDC, cr: RECT, count: isiz
         None
     };
     if let Some(top) = empty_below_top(hdr_h, last_bottom, cr.bottom) {
-        fill_rect_solid(dc, &rc(0, top, cr.right, cr.bottom), listbg());
+        { let r = super::theme_bridge::resolve_theme(); fill_rect_solid(dc, &rc(0, top, cr.right, cr.bottom), super::theme_bridge::listbg_resolved(&r)); }
     }
 }
 
@@ -116,10 +116,10 @@ pub(crate) const USAGE_W: i32 = 110;
 /// The colour of a row or tile card: the selection (stronger while the list has the focus), a soft one under the pointer.
 pub(crate) fn card_bg(sel: bool, hot: bool, focus: bool) -> u32 {
     match (sel, focus) {
-        (true, true) => mix(listbg(), pal().accent, if hot { 0.26 } else { 0.20 }),
-        (true, false) => mix(listbg(), pal().text, 0.10),
-        _ if hot => mix(listbg(), pal().text, 0.055),
-        _ => listbg(),
+        (true, true) => { let r = super::theme_bridge::resolve_theme(); mix(super::theme_bridge::listbg_resolved(&r), super::theme_bridge::selection_fill(&r), if hot { 0.26 } else { 0.20 }) },
+        (true, false) => { let r = super::theme_bridge::resolve_theme(); mix(super::theme_bridge::listbg_resolved(&r), super::theme_bridge::text_primary(&r), 0.10) },
+        _ if hot => { let r = super::theme_bridge::resolve_theme(); mix(super::theme_bridge::listbg_resolved(&r), super::theme_bridge::text_primary(&r), 0.055) },
+        _ => { let r = super::theme_bridge::resolve_theme(); super::theme_bridge::listbg_resolved(&r) },
     }
 }
 
@@ -187,7 +187,7 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
                 SetBkMode(dc, TRANSPARENT as i32);
                 let mid = cr.bottom / 3;
                 let of = SelectObject(dc, f_big);
-                text(dc, "\u{E8B7}", rc(0, mid - sc(40), cr.right, mid + sc(10)), mix(listbg(), pal().dim, 0.5), DT_CENTER);
+                { let r = super::theme_bridge::resolve_theme(); text(dc, "\u{E8B7}", rc(0, mid - sc(40), cr.right, mid + sc(10)), mix(super::theme_bridge::listbg_resolved(&r), super::theme_bridge::text_secondary(&r), 0.5), DT_CENTER); }
                 SelectObject(dc, f_txt);
                 let msg = if crate::listing::loading() {
                     tr!("rust_explorer.loading_3")
@@ -231,8 +231,8 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
             SendMessageW(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize);
             let right = fitted::rows_right(list, cr.right);
-            let base = listbg();
-            let row_bg = zebra::stripe_bg(base, winrust_common::style::resolved().light, zebra::on(), i, hdr);
+            let theme = super::theme_bridge::resolve_theme(); let base = super::theme_bridge::listbg_resolved(&theme);
+            let row_bg = zebra::stripe_bg(base, theme.light, zebra::on(), i, hdr);
             let row_r = rc(0, r.top, cr.right, r.bottom);
             fill_rect_solid(dc, &row_r, row_bg);
             if hdr {
