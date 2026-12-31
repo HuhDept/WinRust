@@ -125,4 +125,4 @@
 "common_lib.sakura" = "벚꽃"
 "common_lib.lagoon" = "라군"
 "common_lib.click_through_bar_gaps" = "불투명도 0%에서 기본 가로 작업 표시줄의 빈 공간 클릭 통과"
-"common_lib.id_scan_worker_stopped_unexpectedly" = "스캔 작업 스레드가 예기치 않게 중지되었습니다"
+"common_lib.scan_worker_stopped_unexpectedly" = "스캔 작업 스레드가 예기치 않게 중지되었습니다"

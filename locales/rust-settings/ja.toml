@@ -1119,4 +1119,4 @@
 "rust_settings.the_update_s_own_installer_failed" = "更新プログラム自体のインストーラーが失敗しました"
 "rust_settings.no_internet_connection" = "インターネットに接続されていません"
 "rust_settings.windows_gave_no_reason" = "Windows から理由は通知されませんでした"
-"rust_settings.id_of_used" = "{1} 中 {0} を使用"
+"rust_settings.of_used" = "{1} 中 {0} を使用"

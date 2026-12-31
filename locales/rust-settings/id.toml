@@ -1163,4 +1163,4 @@
 "rust_settings.the_update_s_own_installer_failed" = "Penginstal pembaruan itu sendiri gagal"
 "rust_settings.no_internet_connection" = "Tidak ada koneksi internet"
 "rust_settings.windows_gave_no_reason" = "Windows tidak memberikan alasan"
-"rust_settings.id_of_used" = "{0} dari {1} terpakai"
+"rust_settings.of_used" = "{} dari {} terpakai"

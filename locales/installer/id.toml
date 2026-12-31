@@ -378,4 +378,4 @@
 "installer.updating_2" = "Memperbarui: {label}  ({} / {total})"
 "installer.demo_complete_nothing_changed_on_disk" = "Demo selesai ({version}) — tidak ada yang berubah di disk"
 "installer.update_complete" = "Pembaruan selesai"
-"installer.id_already_replaced_by_another_program_left_alone" = "sudah diganti oleh program lain, dibiarkan apa adanya"
+"installer.already_replaced_by_another_program_left" = "sudah diganti oleh program lain, dibiarkan apa adanya"

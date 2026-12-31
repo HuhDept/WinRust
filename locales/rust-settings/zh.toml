@@ -1155,4 +1155,4 @@
 "rust_settings.the_update_s_own_installer_failed" = "更新自带的安装程序失败"
 "rust_settings.no_internet_connection" = "没有互联网连接"
 "rust_settings.windows_gave_no_reason" = "Windows 未提供原因"
-"rust_settings.id_of_used" = "已用 {0} / 共 {1}"
+"rust_settings.of_used" = "已用 {} / 共 {}"

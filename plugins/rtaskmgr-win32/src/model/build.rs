@@ -134,7 +134,7 @@ pub fn build_rows(d: &Data, c: &BuildCtx) -> Vec<Row> {
                     cells: vec![s.name.clone(), company, (if s.enabled { tr!("rtaskmgr.enabled_4") } else { tr!("rtaskmgr.disabled_2") }).into(), impact_txt, s.command.clone()],
                     sortv: vec![f64::NAN, f64::NAN, f64::NAN, impact.map_or(f64::NAN, |ms| ms as f64), f64::NAN],
                     heat: vec![None; 5],
-                    tip: trf!("rtaskmgr.source", s.source_label(), if s.needs_admin() && !d.is_admin { tr!("rtaskmgr.id_administrator_rights_are_needed_to_change_it") } else { "" }),
+                    tip: trf!("rtaskmgr.source", s.source_label(), if s.needs_admin() && !d.is_admin { tr!("rtaskmgr.administrator_rights_are_needed_to_chang") } else { "" }),
                     ..Default::default()
                 }
             })
@@ -184,7 +184,7 @@ pub fn build_rows(d: &Data, c: &BuildCtx) -> Vec<Row> {
                 key: i.to_string(),
                 cells: vec![
                     if r.proc == "*" { tr!("rtaskmgr.any").into() } else { r.proc.clone() },
-                    if !r.enabled { tr!("rtaskmgr.disabled_3").into() } else if matches!(r.act, crate::store::RuleAct::Priority(_)) { tr!("rtaskmgr.while_the_process_is_running").into() } else { trf!("rtaskmgr.id_cpu_0_for_over_s", r.cpu, r.secs) },
+                    if !r.enabled { tr!("rtaskmgr.disabled_3").into() } else if matches!(r.act, crate::store::RuleAct::Priority(_)) { tr!("rtaskmgr.while_the_process_is_running").into() } else { trf!("rtaskmgr.cpu_0_for_over_s", r.cpu, r.secs) },
                     if let crate::store::RuleAct::Priority(class) = r.act { crate::sys::PRIORITIES.iter().find(|p| p.1 == class).map_or("—", |p| p.0).into() } else { (if r.act == crate::store::RuleAct::Lower { tr!("rtaskmgr.lower_priority") } else { tr!("rtaskmgr.notify") }).into() },
                     r.hits.to_string(),
                 ],

@@ -83,7 +83,7 @@ pub(super) fn item<'a>(d: &'a Data, dark: bool, full: bool) -> PerfItem<'a> {
     PerfItem {
         kind: PerfKind::Cpu,
         title: title.into(),
-        line1: trf!("rtaskmgr.id_0_ghz", last(&s.cpu), dec(speed as f64, 2)),
+        line1: trf!("rtaskmgr.0_ghz", last(&s.cpu), dec(speed as f64, 2)),
         line2: String::new(),
         graphs,
         layout: if logical_cpu { GLayout::Tiles } else { GLayout::Single },

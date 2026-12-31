@@ -1,0 +1,9 @@
+# Static table translations (ja)
+"tables.winrust_calculator" = "WinRust 電卓"
+"tables.winrust_device_manager" = "WinRust デバイス マネージャー"
+"tables.winrust_disk_management" = "WinRust ディスクの管理"
+"tables.winrust_event_viewer" = "WinRust イベント ビューアー"
+"tables.winrust_notepad" = "WinRust メモ帳"
+"tables.winrust_notifications" = "WinRust 通知"
+"tables.winrust_player" = "WinRust プレーヤー"
+"tables.winrust_registry_editor" = "WinRust レジストリ エディター"

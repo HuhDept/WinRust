@@ -231,7 +231,7 @@ pub(crate) fn walk_dir(root_path: Vec<u16>, label: &str, buf_size: usize, thread
     });
     if let Some(e) = jobs.error.lock().unwrap_or_else(|e| e.into_inner()).take() { return Err(e); }
     if let Some(code) = spawn_error { issues.push(ScanIssue { path: String::new(), kind: IssueKind::WorkerStart, code }); }
-    if worker_failed { return Err(tr!("common_lib.id_scan_worker_stopped_unexpectedly").to_string()); }
+    if worker_failed { return Err(tr!("common_lib.scan_worker_stopped_unexpectedly").to_string()); }
     let mut recs = HashMap::with_capacity(all.len() + 1);
     recs.insert(ROOT, Rec { parent: 0, name: String::new(), dir: true, alloc: 0, logical: 0 });
     recs.extend(all);

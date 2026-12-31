@@ -88,4 +88,4 @@
 "common_lib.ignore_double_taps_of_the_windows_key" = "Ignorovat dvojí stisk klávesy Windows"
 "common_lib.a_single_tap_opens_start_after_300_ms" = "Jedno stisknutí otevře Start po 300 ms."
 "common_lib.click_through_bar_gaps" = "Prokliknout mezery hlavního vodorovného panelu při 0% krytí"
-"common_lib.id_scan_worker_stopped_unexpectedly" = "pracovní vlákno skenování se neočekávaně zastavilo"
+"common_lib.scan_worker_stopped_unexpectedly" = "pracovní vlákno skenování se neočekávaně zastavilo"

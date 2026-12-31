@@ -515,3 +515,8 @@
 "rust_explorer.broken_local_header" = "header lokal rusak"
 "rust_explorer.compression_method_is_not_supported" = "metode kompresi {m} tidak didukung"
 "rust_explorer.the_data_is_damaged_checksum_or_size_dif" = "data rusak (checksum atau ukuran berbeda)"
+"rust_explorer.date_created" = "Tanggal dibuat"
+"rust_explorer.length" = "Panjang"
+"rust_explorer.of_files_2" = "{} dari {} file"
+"rust_explorer.parent_folders" = "Folder induk"
+"rust_explorer.verifying_the_copy_before_removing_the_o" = "Memverifikasi salinan sebelum menghapus aslinya"

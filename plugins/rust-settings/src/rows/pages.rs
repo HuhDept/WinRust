@@ -66,7 +66,7 @@ pub(crate) fn drive_used(free: u64, total: u64) -> String {
 }
 
 pub(crate) fn drive_used_text(used: &str, total: &str) -> String {
-    trf!("rust_settings.id_of_used", used, total)
+    trf!("rust_settings.of_used", used, total)
 }
 
 /// The Storage section of About: one row per fixed drive with how much of it is used.

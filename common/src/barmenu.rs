@@ -95,7 +95,7 @@ pub fn label(i: Item, op: u8) -> String {
         Hardware => tr!("common_lib.safely_remove_hardware").to_string(),
         Opacity => trf!("common_lib.bar_opacity_next", op),
         Oxid => tr!("common_lib.oxid_settings").to_string(),
-        Purge => tr!("common_lib.id_remove_windows_junk_irreversible").to_string(),
+        Purge => tr!("common_lib.remove_windows_junk_irreversible").to_string().to_string(),
         CloseBar => tr!("common_lib.close_the_bar").to_string(),
     }
 }

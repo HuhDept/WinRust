@@ -207,7 +207,7 @@ pub fn heat(th: &Theme, value: f64, scale: f64) -> Rgb {
 /// Человекочитаемые единицы.
 pub fn fmt_mem(bytes: u64) -> String {
     let mb = bytes as f64 / 1_048_576.0;
-    if mb >= 1000.0 { trf!("rtaskmgr.mb_2", group_thousands(mb as u64)) } else if mb >= 100.0 { trf!("rtaskmgr.id_0_mb", mb) } else { trf!("rtaskmgr.id_1_mb", mb) }
+    if mb >= 1000.0 { trf!("rtaskmgr.mb_2", group_thousands(mb as u64)) } else if mb >= 100.0 { trf!("rtaskmgr.0_mb", mb) } else { trf!("rtaskmgr.1_mb", mb) }
 }
 
 pub fn group_thousands(n: u64) -> String {

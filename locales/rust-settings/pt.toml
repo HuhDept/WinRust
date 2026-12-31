@@ -1116,4 +1116,4 @@
 "rust_settings.the_update_s_own_installer_failed" = "O instalador da própria atualização falhou"
 "rust_settings.no_internet_connection" = "Sem conexão com a Internet"
 "rust_settings.windows_gave_no_reason" = "O Windows não informou o motivo"
-"rust_settings.id_of_used" = "{0} de {1} usado"
+"rust_settings.of_used" = "{} de {} usado"

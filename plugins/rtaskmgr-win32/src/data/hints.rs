@@ -29,12 +29,12 @@ impl Data {
                             RuleAct::Lower => {
                                 let now = sys::priority_name(p.pid); // «Низкий» уже ниже: не повышать
                                 if now != sys::PRIORITIES[0].0 && now != sys::PRIORITIES[1].0 && sys::set_priority(p.pid, sys::PRIORITIES[1].1) {
-                                    notes.push(trf!("rtaskmgr.id_rule_pid_used_cpu_0_priority_lowered", p.name, p.pid, rule.cpu));
+                                    notes.push(trf!("rtaskmgr.rule_pid_used_cpu_0_priority_lowered", p.name, p.pid, rule.cpu));
                                     self.rules[ri].hits += 1;
                                 }
                             }
                             RuleAct::Notify => {
-                                notes.push(trf!("rtaskmgr.id_pid_has_used_more_than_0_cpu_for_s", p.name, p.pid, rule.cpu, rule.secs));
+                                notes.push(trf!("rtaskmgr.pid_has_used_more_than_0_cpu_for_s", p.name, p.pid, rule.cpu, rule.secs));
                                 self.rules[ri].hits += 1;
                             }
                         }
@@ -71,7 +71,7 @@ impl Data {
         for g in gs.iter().take(3) {
             let (a, now): (f32, f32) = (avg(g), g.iter().map(|p| p.cpu).sum());
             if a >= 8.0 {
-                let mut t = trf!("rtaskmgr.id_cpu_averages_a_0_over_the_last_30_s_now_now_0", disp(g), a = a, now = now);
+                let mut t = trf!("rtaskmgr.cpu_averages_a_0_over_the_last_30_s_now", disp(g), a = a, now = now);
                 if g[0].name.eq_ignore_ascii_case("svchost.exe") {
                     let top = g.iter().max_by(|x, y| x.avg.total_cmp(&y.avg)).unwrap();
                     if let Some(s) = self.svc_pids.get(&top.pid) {
@@ -84,18 +84,18 @@ impl Data {
         if self.mem_pct >= 80.0 {
             gs.sort_by_key(|g| std::cmp::Reverse(g.iter().map(|p| p.mem).sum::<u64>()));
             let top: Vec<String> = gs.iter().take(3).map(|g| format!("{} — {}", disp(g), crate::ui::fmt_mem(g.iter().map(|p| p.mem).sum()))).collect();
-            out.push(trf!("rtaskmgr.id_memory_is_0_used_biggest_users", self.mem_pct, top.join("; ")));
+            out.push(trf!("rtaskmgr.memory_is_0_used_biggest_users", self.mem_pct, top.join("; ")));
         }
         let io = self.sample.disk_read + self.sample.disk_write;
         if io > 150.0 * 1_048_576.0 || self.sample.disk_active > 90.0 {
-            out.push(trf!("rtaskmgr.id_disk_is_0_busy_read_write_0_mb_s", self.sample.disk_active, io / 1_048_576.0));
+            out.push(trf!("rtaskmgr.disk_is_0_busy_read_write_0_mb_s", self.sample.disk_active, io / 1_048_576.0));
         }
         if self.etw.is_some() {
             gs.sort_by(|a, b| b.iter().map(|p| p.net).sum::<f64>().total_cmp(&a.iter().map(|p| p.net).sum::<f64>()));
             if let Some(g) = gs.first() {
                 let n: f64 = g.iter().map(|p| p.net).sum();
                 if n > 1_000_000.0 {
-                    out.push(trf!("rtaskmgr.id_network_moves_1_mb_s_more_than_any_other", disp(g), n / 1e6));
+                    out.push(trf!("rtaskmgr.network_moves_1_mb_s_more_than_any_other", disp(g), n / 1e6));
                 }
             }
         }
@@ -112,16 +112,16 @@ impl Data {
         }
         let drv = self.dpc_pct + self.intr_pct;
         if drv >= 5.0 {
-            out.push(trf!("rtaskmgr.id_drivers_took_1_of_cpu_time_dpc_1_interrupts_1_no", drv, self.dpc_pct, self.intr_pct));
+            out.push(trf!("rtaskmgr.drivers_took_1_of_cpu_time_dpc_1_interru", drv, self.dpc_pct, self.intr_pct));
         }
         if self.sample.disk_ms > 50.0 && self.sample.disk_active > 50.0 {
-            out.push(trf!("rtaskmgr.id_the_disk_responds_slowly_0_ms_per_request_at_0_b", self.sample.disk_ms, self.sample.disk_active));
+            out.push(trf!("rtaskmgr.the_disk_responds_slowly_0_ms_per_reques", self.sample.disk_ms, self.sample.disk_active));
         }
         if let Some(dk) = paging_thrash_disk(&self.sample.disks, self.sample.mem_pages_per_sec, self.mem_pct, |dk| {
             crate::hw::has_page_file(&dk.letters)
                 || self.pools.iter().any(|p| p.members.contains(&dk.number) && crate::hw::has_page_file(&p.letters))
         }) {
-            out.push(trf!("rtaskmgr.id_ram_disk_paging_thrash_disk_0_pages_s_at_1_ms_la", dk.number, self.sample.mem_pages_per_sec, dk.ms));
+            out.push(trf!("rtaskmgr.ram_disk_paging_thrash_disk_0_pages_s_at", dk.number, self.sample.mem_pages_per_sec, dk.ms));
         }
         let total = self.mem_total;
         if total > 0 && self.sample.mem_free < total / 20 && self.sample.mem_standby > 1 << 30 {
@@ -131,7 +131,7 @@ impl Data {
             out.push(tr!("rtaskmgr.all_good_no_process_uses_noticeably_more").into());
         }
         if self.cpu_has_prev && drv < 5.0 {
-            out.push(trf!("rtaskmgr.id_drivers_are_fine_dpc_1_interrupts_1_of_cpu_time", self.dpc_pct, self.intr_pct));
+            out.push(trf!("rtaskmgr.drivers_are_fine_dpc_1_interrupts_1_of_c", self.dpc_pct, self.intr_pct));
         }
         if self.is_admin {
             out.extend(boot_hint(crate::startup::boot_log()));

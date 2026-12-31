@@ -515,3 +515,8 @@
 "rust_explorer.broken_local_header" = "Повреждён локальный заголовок"
 "rust_explorer.compression_method_is_not_supported" = "Метод сжатия {m} не поддерживается"
 "rust_explorer.the_data_is_damaged_checksum_or_size_dif" = "Данные повреждены (не совпадает контрольная сумма или размер)"
+"rust_explorer.date_created" = "Дата создания"
+"rust_explorer.length" = "Продолжительность"
+"rust_explorer.of_files_2" = "файлов: {} из {}"
+"rust_explorer.parent_folders" = "Предыдущие папки"
+"rust_explorer.verifying_the_copy_before_removing_the_o" = "Проверка копии перед удалением оригинала"
