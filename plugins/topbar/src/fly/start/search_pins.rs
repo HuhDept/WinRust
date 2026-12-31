@@ -1,6 +1,7 @@
 //! The pins that the app list does not hold, added to it off the UI thread so typing never stalls.
 
 use std::collections::HashMap;
+use std::sync::atomic::Ordering::SeqCst;
 use super::*;
 use super::favorites::pin_alive;
 use super::pins_io::{resolved_pin_target, same_start_app_by};
@@ -8,14 +9,24 @@ use super::pins_io::{resolved_pin_target, same_start_app_by};
 static SYNC_BUSY: AtomicBool = AtomicBool::new(false);
 static SYNC_DIRTY: AtomicBool = AtomicBool::new(false);
 
-/// Lower-cased path -> lower-cased shortcut target extracted from `LNK_SEEN`.
+struct SyncBusyGuard;
+impl Drop for SyncBusyGuard {
+    fn drop(&mut self) {
+        SYNC_BUSY.store(false, SeqCst);
+    }
+}
+
+fn fold_key(p: &str) -> String {
+    p.trim().to_lowercase()
+}
+
+/// Trimmed, lower-cased path -> lower-cased shortcut target (including empty negative entries) from `LNK_SEEN`.
 pub(super) fn target_cache_from_links(links: &HashMap<Vec<u16>, (String, bool)>) -> HashMap<String, String> {
     links
         .iter()
-        .filter(|(_, (target, _))| !target.is_empty())
         .map(|(path, (target, _))| {
             let end = path.iter().position(|&c| c == 0).unwrap_or(path.len());
-            (String::from_utf16_lossy(&path[..end]).trim().to_lowercase(), target.clone())
+            (fold_key(&String::from_utf16_lossy(&path[..end])), target.to_lowercase())
         })
         .collect()
 }
@@ -31,17 +42,19 @@ pub(super) fn request_search_pin_sync() {
     if START_HW.load(Relaxed) == 0 && APPS_GEN.load(Acquire) == 0 {
         return;
     }
-    SYNC_DIRTY.store(true, Release);
-    if SYNC_BUSY.swap(true, Acquire) {
+    SYNC_DIRTY.store(true, SeqCst);
+    if SYNC_BUSY.swap(true, SeqCst) {
         return;
     }
     crate::shared::spawn(|| {
+        let _guard = SyncBusyGuard;
         loop {
-            while SYNC_DIRTY.swap(false, std::sync::atomic::Ordering::AcqRel) {
+            while SYNC_DIRTY.swap(false, SeqCst) {
                 sync_search_pins_now();
             }
-            SYNC_BUSY.store(false, Release);
-            if !SYNC_DIRTY.load(Acquire) || SYNC_BUSY.swap(true, Acquire) {
+            SYNC_BUSY.store(false, SeqCst);
+            if !SYNC_DIRTY.load(SeqCst) || SYNC_BUSY.swap(true, SeqCst) {
+                std::mem::forget(_guard);
                 break;
             }
         }
@@ -59,12 +72,9 @@ pub(super) fn sync_search_pins_now() {
         .map(target_cache_from_links)
         .unwrap_or_default();
     for p in &search_pins {
-        let key = p.trim().to_lowercase();
+        let key = fold_key(p);
         if key.ends_with(".lnk") && !cached_targets.contains_key(&key) {
-            let target = resolved_pin_target(p);
-            if !target.is_empty() {
-                cached_targets.insert(key, target);
-            }
+            cached_targets.insert(key, resolved_pin_target(p));
         }
     }
     let mut apps = lock_apps();
@@ -80,20 +90,20 @@ pub(super) fn sync_search_pins_now() {
 }
 
 /// Pins from outside the catalog must still be searchable by the label shown on their tile.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub(super) fn sync_search_pins(apps: &mut Vec<AppEntry>, pins: &[String]) -> bool {
     sync_search_pins_by(apps, pins, resolved_pin_target)
 }
 
-/// Same as `sync_search_pins`, reusing already-resolved shortcut targets before touching COM/disk.
+/// Same as `sync_search_pins`, reusing cached shortcut targets (including empty negative entries) before touching COM/disk.
 pub(super) fn sync_search_pins_with_cache(
     apps: &mut Vec<AppEntry>,
     pins: &[String],
     cached_targets: &HashMap<String, String>,
 ) -> bool {
     sync_search_pins_by(apps, pins, |p| {
-        let key = p.trim().to_lowercase();
-        if let Some(target) = cached_targets.get(&key).filter(|t| !t.is_empty()) {
+        let key = fold_key(p);
+        if let Some(target) = cached_targets.get(&key) {
             return target.clone();
         }
         resolved_pin_target(p)
@@ -104,7 +114,7 @@ pub(super) fn sync_search_pins_by(apps: &mut Vec<AppEntry>, pins: &[String], res
     // Cache each resolved target for the duration of this sync pass so every path is resolved once at most.
     let mut targets = HashMap::<String, String>::new();
     let mut target = |p: &str| targets.entry(p.to_string()).or_insert_with(|| resolve(p)).clone();
-    let folded: Vec<String> = pins.iter().map(|p| p.to_lowercase()).collect();
+    let folded: Vec<String> = pins.iter().map(|p| fold_key(p)).collect();
     let before = apps.len();
     let catalog: Vec<String> = apps.iter().filter(|a| !a.pin_search && !a.is_group).map(|a| a.path_str.clone()).collect();
     apps.retain(|a| !a.pin_search || (folded.iter().any(|p| a.path_is(p))
