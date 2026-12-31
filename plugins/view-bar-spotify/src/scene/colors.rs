@@ -60,11 +60,11 @@ mod tests {
 
     #[test]
     fn opposite_shifts_hue_for_primary_and_gray() {
+        // Gray (d == 0) starts at hue 0.0, same as red, shifting by +2.6/6 into green-cyan.
         let g = opposite(Rgb(128, 128, 128));
-        assert!(g.0 > g.1 && g.0 > g.2);
+        assert_eq!(g, Rgb(35, 255, 167));
         let red_opp = opposite(Rgb(255, 0, 0));
-        assert_ne!(red_opp, Rgb(255, 0, 0));
-        assert!(red_opp.2 > red_opp.0);
+        assert_eq!(red_opp, g);
     }
 
     #[test]
