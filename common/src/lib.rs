@@ -129,6 +129,23 @@ pub fn wlan_api() -> bool {
     *OK.get_or_init(|| !load_system_dll("wlanapi.dll").is_null()) // stays loaded for the delay-load stubs
 }
 
+/// The DLLs without which Windows refuses to start this exe (its ordinary imports, in lower case). For tests: what a
+/// smaller Windows does not have must be loaded on first use only.
+pub fn needed_dlls() -> Vec<String> {
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    let mut names = vec![];
+    unsafe {
+        let base = GetModuleHandleW(std::ptr::null()) as *const u8;
+        let dword = |at: usize| base.add(at).cast::<u32>().read_unaligned() as usize;
+        let mut entry = dword(dword(0x3C) + 0x90); // the import directory of a 64-bit image
+        while dword(entry + 12) != 0 {
+            names.push(std::ffi::CStr::from_ptr(base.add(dword(entry + 12)).cast()).to_string_lossy().to_lowercase());
+            entry += 20;
+        }
+    }
+    names
+}
+
 /// The installed rust-explorer.
 pub fn file_manager() -> Option<PathBuf> {
     Some(PathBuf::from(launch::program_files_dir()).join(r"rust-explorer\rust-explorer.exe")).filter(|p| p.is_file())
